@@ -14,19 +14,9 @@ env:
 
 jobs:
   debug:
-    name: ${{ matrix.name }}
+    name: line-censor-nan
     runs-on: ubuntu-latest
-    timeout-minutes: 120
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: two-files
-            paths: tests/contract/test_band_projection_sweep.py tests/contract/test_channel_engine_sweep.py tests/contract/test_redshift_runtime_sweep.py
-            extra: --tb=long -rf
-          - name: full-contract
-            paths: tests/contract
-            extra: --maxfail=1 --tb=long -rf
+    timeout-minutes: 60
     env:
       TENGRI_JAX_CACHE_MAX_GB: "1.55"
     steps:
@@ -42,38 +32,41 @@ jobs:
           key: ssp-mist_c3k_hr_wNE-v1
       - if: steps.ssp_cache.outputs.cache-hit != 'true'
         run: python -c "from tengri._data_setup import download_ssp; download_ssp('mist_c3k_hr_chabrier_wNE')"
-      - id: ssp_cache_noNE
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: data/ssp_mist_c3k_hr_chabrier_noNE.h5
-          key: ssp-mist_c3k_hr_noNE-v1
-      - if: steps.ssp_cache_noNE.outputs.cache-hit != 'true'
-        run: python -c "from tengri._data_setup import download_ssp; download_ssp('mist_c3k_hr_chabrier_noNE')"
-      - id: jaxver
-        run: echo "v=$(python -c "from importlib.metadata import version; print(version('jax'))")" >> "$GITHUB_OUTPUT"
-      - id: week
-        run: echo "w=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
-      - id: jax_cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/tengri_jax_cache
-          key: tengri-jax-test-contract-${{ hashFiles('pyproject.toml') }}-jax${{ steps.jaxver.outputs.v }}-${{ steps.week.outputs.w }}
-          restore-keys: |
-            tengri-jax-test-contract-${{ hashFiles('pyproject.toml') }}-
-            tengri-jax-test-contract-
-      # Monitor runs in the pytest step so its lines land in the live log even if the runner dies.
-      - name: pytest with memory monitor
+      - name: probe the censored line term
         run: |
-          (while true; do date; free -m; ps -eo pid,rss,etime,args --sort=-rss | head -6 | cut -c1-200; sleep 30; done) &
-          monitor=$!
-          s=0
-          pytest ${{ matrix.paths }} -v -n 2 \
-            --timeout=600 --timeout-method=signal \
-            --durations=60 --durations-min=5 \
-            --ignore=tests/crossval \
-            --ignore=tests/regression/paper/test_draine2021_pah_loader.py \
-            --ignore=tests/regression/synthesizer_parity/test_nebular_continuum.py \
-            --ignore=tests/regression/synthesizer_parity/test_nebular_fesc.py \
-            ${{ matrix.extra }} || s=$?
-          kill $monitor
-          exit $s
+          cat > tests/contract/test_zz_probe_line_censor.py <<'EOF'
+          import jax
+          import jax.numpy as jnp
+          import numpy as np
+
+          from tengri.inference.channels import _line_censor_loglik
+          from tengri.inference.likelihoods.terms import censored_term
+          from tests.contract import test_channel_engine_sweep as t
+
+
+          def test_probe():
+              print("PROBE jax", jax.__version__, "x64", jax.config.jax_enable_x64)
+              print("PROBE hypot_grad_at_origin", jax.grad(lambda m: jnp.hypot(0.0 * m, 0.0 * m))(1.5))
+              preds, data, noise = t._synthetic("line_censor", "gaussian")
+              lf = jnp.asarray(preds.line_fluxes)
+              obs, err = jnp.asarray(data["line_flux_obs"]), jnp.asarray(data["line_flux_err"])
+              mask = jnp.asarray(data["line_flux_limit_mask"])
+              sf = jnp.asarray(data["line_flux_model_sigma_frac"])
+              print("PROBE lf", np.asarray(lf), "obs", np.asarray(obs), "err", np.asarray(err))
+              print("PROBE mask", np.asarray(mask), "sigma_frac", np.asarray(sf))
+              sig_lim = jnp.hypot(err, sf * jnp.abs(lf))
+              print("PROBE z_upper", np.asarray((obs - lf) / sig_lim))
+              print("PROBE z_lower", np.asarray((lf - obs) / sig_lim))
+              L = lambda x: _line_censor_loglik(t.Predictions(**{**preds.__dict__, "line_fluxes": x}), data, noise)
+              print("PROBE full_value", float(L(lf)))
+              print("PROBE full_grad", np.asarray(jax.grad(L)(lf)))
+              for label, s in (("as_given", sf), ("band2_1e-12", sf.at[2].set(1e-12))):
+                  g = jax.grad(lambda x: censored_term(x, obs, err, mask, 0.0, None, s))(lf)
+                  print("PROBE censored_term", label, np.asarray(g))
+              g_hyp = jax.grad(lambda x: jnp.sum(jnp.hypot(0.0 * x, sf * jnp.abs(x))))(lf)
+              print("PROBE grad_of_hypot_sigma_model", np.asarray(g_hyp))
+          EOF
+          pytest tests/contract/test_zz_probe_line_censor.py -s -q -n 0 -p no:cacheprovider 2>&1 | grep PROBE || true
+      - name: target test
+        run: |
+          pytest "tests/contract/test_channel_engine_sweep.py::test_engine_scores_channel_under_noise[sequential-line_censor-gaussian]" -v -n 0 --tb=long -p no:cacheprovider
