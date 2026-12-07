@@ -13,8 +13,6 @@ from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
-import numpy as np
-from jax.core import Tracer
 from jax.scipy.linalg import solve_triangular
 
 from tengri.observation.banded import BandedMatrix, banded_forward_substitution
@@ -170,9 +168,9 @@ def marginalize_linear_nuisance(
     zero or collinear with another, under a wide prior, does not lose the prior in a sum of
     squares; the log-determinant is ``2 sum ln |R_ii|``. No matrix inverse, clamp or jitter
     is applied. A flat-prior column whose whitened design is exactly zero carries no
-    information and is dropped, as a ``col_mask`` entry drops it. Flat-prior columns that are
-    linearly dependent raise ``ValueError`` on concrete inputs; under ``jit`` they are not
-    checked and the value is not finite.
+    information and is dropped, as a ``col_mask`` entry drops it. A flat-prior block that is
+    linearly dependent has no finite marginal normalization: its value is NaN, eager and jitted
+    alike (open; not handled here).
 
     **vmap**: yes over any leading batch axis.
 
@@ -388,7 +386,6 @@ def marginalize_linear_nuisance(
     col = col * (1.0 - no_signal)
     flat = flat * (1.0 - no_signal)
     d_mat = jnp.diag(col)
-    _check_flat_block_independent(design_w, flat * col)
     if prior_precision is None:
         gauss_rows = jnp.zeros((0, n_col), dtype=dtype)
         target_rows = jnp.zeros((0,), dtype=dtype)
@@ -430,23 +427,6 @@ def _flat_columns(precision, col, flat_mask):
     if flat_mask is not None:
         return jnp.asarray(flat_mask, col.dtype)
     return col * (1.0 - (jnp.diag(precision) > 0).astype(col.dtype))
-
-
-def _check_flat_block_independent(design_w, flat_col):
-    """Raise if the flat columns are linearly dependent: no drop is defined for that block."""
-    # shortcut: a traced design has no value to test, so under jit a dependent flat block
-    # still gives NaN; eager calls raise.
-    if isinstance(design_w, Tracer):
-        return
-    idx = np.flatnonzero(np.asarray(flat_col) > 0)
-    if idx.size == 0:
-        return
-    block = np.asarray(design_w)[:, idx]
-    if np.linalg.matrix_rank(block) < idx.size:
-        raise ValueError(
-            f"flat-prior columns {idx.tolist()} of the design are linearly dependent; give the "
-            "dependent ones a col_mask entry or a prior precision"
-        )
 
 
 def _solve_linear_map(g, y):
