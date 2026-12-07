@@ -27,8 +27,8 @@ def _write_synthetic_x1d(path, grating="PRISM"):
     flux_ujy[10] = np.nan
 
     col_w = pyfits.Column(name="WAVELENGTH", format="D", array=wave_um)
-    col_f = pyfits.Column(name="FLUX", format="D", array=flux_ujy)
-    col_e = pyfits.Column(name="FLUX_ERROR", format="D", array=err_ujy)
+    col_f = pyfits.Column(name="FLUX", format="D", unit="uJy", array=flux_ujy)
+    col_e = pyfits.Column(name="FLUX_ERROR", format="D", unit="uJy", array=err_ujy)
     tbhdu = pyfits.BinTableHDU.from_columns([col_w, col_f, col_e])
     tbhdu.header["GRATING"] = grating
 
@@ -100,11 +100,11 @@ class TestFromJwstX1d:
         spec, _, _ = Spectroscopy.from_jwst_x1d(fpath)
         assert spec.resolution is not None
 
-    def test_unknown_grating_no_resolution(self, tmp_path):
+    def test_unknown_grating_no_resolution_refused(self, tmp_path):
         fpath = str(tmp_path / "test_x1d.fits")
         _write_synthetic_x1d(fpath, grating="UNKNOWN")
-        spec, _, _ = Spectroscopy.from_jwst_x1d(fpath)
-        assert spec.resolution is None
+        with pytest.raises(ValueError, match="resolution="):
+            Spectroscopy.from_jwst_x1d(fpath)
 
     def test_kwargs_forwarded(self, tmp_path):
         fpath = str(tmp_path / "test_x1d.fits")

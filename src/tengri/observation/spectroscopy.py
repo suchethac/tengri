@@ -61,6 +61,42 @@ def _kinematics_as_mapping(
     return {str(g): dict(spec) for g, spec in kinematics.items()}
 
 
+def _x1d_flux_to_cgs(values: np.ndarray, unit: str | None, wave_aa: np.ndarray) -> np.ndarray:
+    """Convert one x1d flux column from its TUNIT to erg/s/cm2/Hz (#3544).
+
+    Parameters
+    ----------
+    values : ndarray, shape (n_pix,)
+        Column values in ``unit``.
+    unit : str or None
+        The column's TUNIT. None or empty is refused.
+    wave_aa : ndarray, shape (n_pix,)
+        Wavelength [Angstrom], used to convert F_lambda units per pixel.
+
+    Returns
+    -------
+    ndarray, shape (n_pix,)
+        Spectral flux density [erg/s/cm2/Hz].
+
+    Raises
+    ------
+    ValueError
+        If the unit is missing or astropy cannot convert it to a flux density.
+    """
+    import astropy.units as u
+
+    if not unit:
+        raise ValueError("x1d flux column has no TUNIT; cannot tell its flux unit")
+    try:
+        quantity = values * u.Unit(unit)
+        return quantity.to_value(
+            u.erg / u.s / u.cm**2 / u.Hz,
+            equivalencies=u.spectral_density(wave_aa * u.AA),
+        )
+    except ValueError as exc:
+        raise ValueError(f"x1d flux unit {unit!r} is not convertible to erg/s/cm2/Hz") from exc
+
+
 @dataclasses.dataclass(frozen=True)
 class Spectroscopy:
     """Spectroscopic observation configuration.
@@ -1109,9 +1145,9 @@ class Spectroscopy:
     ) -> tuple[Spectroscopy, jnp.ndarray, jnp.ndarray]:
         """Load from a JWST x1d/x1dints FITS spectrum.
 
-        Reads WAVELENGTH (µm), FLUX (µJy), and FLUX_ERROR (µJy) from the
-        specified extension and converts to tengri internal units
-        (Angstrom, erg/s/cm²/Hz).
+        Reads WAVELENGTH (µm), FLUX and FLUX_ERROR from the specified extension
+        and converts to tengri internal units (Angstrom, erg/s/cm²/Hz). Each flux
+        column is converted from its own TUNIT (Jy, µJy, nJy, or F_λ units).
 
         Parameters
         ----------
@@ -1120,8 +1156,9 @@ class Spectroscopy:
         ext : int or str
             FITS extension containing the spectrum table. Default: 1.
         resolution : float, ndarray, or None
-            Spectral resolution override.  If None, auto-selects based on
-            the ``FILTER`` or ``GRATING`` header keyword. Default: None.
+            Spectral resolution override.  If None, the ``GRATING`` header keyword
+            selects ``PRISM`` or ``G140M``; any other grating needs an explicit
+            ``resolution=``. Default: None.
             Additional keyword arguments passed to ``Spectroscopy``.
 
         Returns
@@ -1129,6 +1166,12 @@ class Spectroscopy:
         tuple[Spectroscopy, ndarray, ndarray]
             ``(spec_config, flux_obs, flux_err)`` where flux values are in
             erg/s/cm²/Hz and wavelengths in Angstrom.
+
+        Raises
+        ------
+        ValueError
+            If a flux column has no TUNIT or one astropy cannot convert, or if
+            ``resolution`` is None and the grating has no built-in LSF.
 
         Notes
         -----
@@ -1138,7 +1181,7 @@ class Spectroscopy:
         Unit conversions:
 
         - Wavelength: µm → Å (×10⁴)
-        - Flux: µJy → erg/s/cm²/Hz (×10⁻²⁹)
+        - Flux: the column's TUNIT → erg/s/cm²/Hz, via ``astropy.units``
 
         """
         from astropy.io import fits as pyfits
@@ -1148,13 +1191,15 @@ class Spectroscopy:
             header = hdul[ext].header if hasattr(hdul[ext], "header") else {}
             primary_header = hdul[0].header
 
-            wave_um = jnp.asarray(data["WAVELENGTH"], dtype=jnp.float64)
-            flux_ujy = jnp.asarray(data["FLUX"], dtype=jnp.float64)
-            err_ujy = jnp.asarray(data["FLUX_ERROR"], dtype=jnp.float64)
+            wave_um = np.asarray(data["WAVELENGTH"], dtype=np.float64)
+            flux_raw = np.asarray(data["FLUX"], dtype=np.float64)
+            err_raw = np.asarray(data["FLUX_ERROR"], dtype=np.float64)
+            flux_unit = data.columns["FLUX"].unit
+            err_unit = data.columns["FLUX_ERROR"].unit
 
         wave_aa = wave_um * 1e4
-        flux_cgs = flux_ujy * 1e-29
-        err_cgs = err_ujy * 1e-29
+        flux_cgs = jnp.asarray(_x1d_flux_to_cgs(flux_raw, flux_unit, wave_aa))
+        err_cgs = jnp.asarray(_x1d_flux_to_cgs(err_raw, err_unit, wave_aa))
 
         nan_mask = ~(jnp.isfinite(flux_cgs) & jnp.isfinite(err_cgs) & (err_cgs > 0.0))
         err_cgs = jnp.where(nan_mask, jnp.inf, err_cgs)
@@ -1171,9 +1216,12 @@ class Spectroscopy:
 
                 resolution = nirspec_g140m_resolution(wave_um)
             else:
-                resolution = None
+                raise ValueError(
+                    f"no built-in LSF for GRATING={grating!r}; pass resolution= "
+                    "(a float R or a per-pixel array) to from_jwst_x1d"
+                )
 
-        spec = cls._from_resolution(wave_aa, resolution, **kwargs)
+        spec = cls._from_resolution(jnp.asarray(wave_aa), resolution, **kwargs)
         return spec, flux_cgs, err_cgs
 
     @classmethod
