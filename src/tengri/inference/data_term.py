@@ -37,6 +37,7 @@ from tengri.inference.likelihoods.gaussian import inv_noise_std
 from tengri.inference.likelihoods.noise_spec import ColumnBuilders, noise_spec_of
 from tengri.inference.likelihoods.protocol import log_normalization_of
 from tengri.observation.banded import banded_cholesky
+from tengri.observation.line_treatment import LineTreatment
 
 __all__ = [
     "DataTerm",
@@ -522,9 +523,9 @@ def resolve_data_term_options(model: Any, options: DataTermOptions) -> ResolvedD
     resolves both to ``False`` whatever the config says.
     """
     obs = getattr(model, "observation", None)
-    spec_config = obs.spectroscopy if obs is not None else None
+    treatment = obs.line_treatment if obs is not None else LineTreatment()
     has_spec = options.data_type in ("spectroscopy", "joint")
-    eline_mode = getattr(spec_config, "eline_mode", None)
+    eline_mode = treatment.mode
 
     eline_marginalize = options.eline_marginalize
     if eline_marginalize is None:
@@ -535,11 +536,7 @@ def resolve_data_term_options(model: Any, options: DataTermOptions) -> ResolvedD
 
     eline_prior_type = options.eline_prior_type
     if eline_prior_type is None:
-        if spec_config is not None and hasattr(spec_config, "eline_prior_type"):
-            _raw = spec_config.eline_prior_type
-            eline_prior_type = _raw if isinstance(_raw, str) else "flat"
-        else:
-            eline_prior_type = "flat"
+        eline_prior_type = treatment.prior_type
 
     resolved = ResolvedDataTerm(
         options=replace(
@@ -559,28 +556,21 @@ def resolve_data_term_options(model: Any, options: DataTermOptions) -> ResolvedD
     )
     if not (eline_marginalize or eline_fitted):
         return resolved
-    return _resolve_eline_catalog(resolved, spec_config)
+    return _resolve_eline_catalog(resolved, treatment)
 
 
-def _resolve_eline_catalog(resolved: ResolvedDataTerm, spec_config: Any) -> ResolvedDataTerm:
+def _resolve_eline_catalog(
+    resolved: ResolvedDataTerm, treatment: LineTreatment
+) -> ResolvedDataTerm:
     """Fill the catalog arrays, constraint matrix and fitted-amplitude priors."""
-    from tengri.observation.line_list import LineList
-
-    if spec_config is not None:
-        catalog = spec_config.effective_catalog
-    else:
-        catalog = LineList.default_13()
-
-    fix_doublets = True
-    if spec_config is not None and hasattr(spec_config, "eline_fix_doublets"):
-        fix_doublets = spec_config.eline_fix_doublets
-    if fix_doublets:
+    catalog = treatment.effective_catalog
+    if treatment.fix_doublets:
         constraint = catalog.build_constraint_matrix()
     else:
         constraint = jnp.eye(catalog.n_lines)
 
-    prior_sigma = getattr(spec_config, "eline_prior_sigma", 100.0) if spec_config else 100.0
-    prior_width = getattr(spec_config, "eline_prior_width_dex", 0.3) if spec_config else 0.3
+    prior_sigma = treatment.prior_sigma
+    prior_width = treatment.prior_width_dex
 
     amplitude_names: list = []
     amp_priors: dict = {}

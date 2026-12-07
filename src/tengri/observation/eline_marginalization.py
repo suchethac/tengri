@@ -1175,10 +1175,9 @@ def kinematic_membership(observation, rest_wavelengths) -> KinematicMembership:
     redshift.
     """
     waves = np.asarray(rest_wavelengths, dtype=np.float64).reshape(-1)
-    spectroscopy = getattr(observation, "spectroscopy", None)
-    catalog = getattr(spectroscopy, "effective_catalog", None)
-    if catalog is None:
+    if getattr(observation, "spectroscopy", None) is None:
         return KinematicMembership(("",), np.zeros(waves.shape, dtype=int))
+    catalog = observation.line_treatment.effective_catalog
     primary = np.array(["__" not in n for n in catalog.names], dtype=bool)
     groups = ("", *(g for g in catalog.kinematic_groups if g != ""))
     order = {g: i for i, g in enumerate(groups)}

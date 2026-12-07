@@ -820,7 +820,7 @@ def _build_eline_G_eff(params, fixed_values, model, eline_wavelengths, constrain
     # Every line reads its kinematic group's width and offset (the default group's
     # ``eline_sigma_kms`` / ``eline_delta_v_kms`` when no group is named), sampled or
     # Fixed, through the one lookup the batched path also uses.
-    catalog = model.observation.spectroscopy.effective_catalog
+    catalog = model.observation.line_treatment.effective_catalog
     sigma_kms, delta_v = line_kinematics(params, fixed_values, catalog)
     resolution = _eline_line_resolution(model, eline_wavelengths, z)
     G = build_eline_design_matrix(

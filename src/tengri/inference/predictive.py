@@ -350,7 +350,7 @@ def _fitted_line_sibling(fitter):
         )
     observation = dataclasses.replace(
         fitter.model.observation,
-        spectroscopy=dataclasses.replace(spectroscopy, eline_mode="fitted"),
+        line_treatment=dataclasses.replace(fitter.model.observation.line_treatment, mode="fitted"),
     )
     model = SEDModel(fitter.model.spec, fitter.model.ssp_data, observation=observation)
     data_args = fitter._data_args

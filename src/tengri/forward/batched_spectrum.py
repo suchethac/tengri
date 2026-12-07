@@ -152,19 +152,20 @@ def check_template_model(model) -> None:
             "observation grid; build it with spectrum_precomp off"
         )
     spectroscopy = observation.spectroscopy
+    line_treatment = observation.line_treatment
     if spectroscopy.covariance is not None:
         raise ValueError(
             "template model carries a spectral covariance; the batched path reads each "
             "GalaxySpectrum's own covariance (give every record its BandedMatrix and "
             "build the template without one)"
         )
-    if spectroscopy.eline_mode == "marginalized" and spectroscopy.eline_prior_type == "cloudy":
+    if line_treatment.mode == "marginalized" and line_treatment.prior_type == "cloudy":
         raise ValueError(
             "template model marginalizes emission lines with a Cloudy prior "
             "(eline_prior_type='cloudy'), which the batched likelihood does not evaluate; "
             "use eline_prior_type='flat', or eline_mode='fitted' or 'off'"
         )
-    if spectroscopy.eline_mode == "marginalized" and spectroscopy.eline_prior_type == "model":
+    if line_treatment.mode == "marginalized" and line_treatment.prior_type == "model":
         model_line_match(model, batched_line_set(model).independent_wavelengths)
     for name in _UNSUPPORTED_CHANNELS:
         if getattr(observation, name, None) is not None:
@@ -348,10 +349,10 @@ class BatchedLineSet:
 
 def _template_line_count(model) -> int:
     """Return the number of catalog lines the template fits, or 0 when lines are off."""
-    spectroscopy = model.observation.spectroscopy
-    if spectroscopy.eline_mode == "off":
+    line_treatment = model.observation.line_treatment
+    if line_treatment.mode == "off":
         return 0
-    return int(spectroscopy.effective_catalog.n_lines)
+    return int(line_treatment.effective_catalog.n_lines)
 
 
 def batched_line_set(model) -> BatchedLineSet | None:
@@ -373,17 +374,17 @@ def batched_line_set(model) -> BatchedLineSet | None:
     Mirrors ``Fitter._init_eline_arrays`` for the line centers and the constraint
     matrix.
     """
-    spectroscopy = model.observation.spectroscopy
-    if spectroscopy.eline_mode == "off":
+    line_treatment = model.observation.line_treatment
+    if line_treatment.mode == "off":
         return None
-    catalog = spectroscopy.effective_catalog
+    catalog = line_treatment.effective_catalog
     constraint = (
         catalog.build_constraint_matrix()
-        if spectroscopy.eline_fix_doublets
+        if line_treatment.fix_doublets
         else jnp.eye(catalog.n_lines)
     )
     independent = (
-        catalog.independent_wavelengths if spectroscopy.eline_fix_doublets else catalog.wavelengths
+        catalog.independent_wavelengths if line_treatment.fix_doublets else catalog.wavelengths
     )
     return BatchedLineSet(
         amplitude_names=tuple(eline_amplitude_names(catalog)),
@@ -609,6 +610,7 @@ def predict_batched_observables(
         out["phot_fnu"] = jnp.zeros((0,))
 
     spectroscopy = observation.spectroscopy
+    line_treatment = observation.line_treatment
     sigma_lib = resolve_sigma_lib_kms(obs.wave, z, model._sigma_lib_kms, _curve(ssp_data))
     spec_fnu = project_spectrum_kernel_split(
         state,
@@ -630,11 +632,11 @@ def predict_batched_observables(
         lsf_pad_pixels=spec.lsf_pad_pixels,
         nebular_lines=spectroscopy.nebular_lines,
     )
-    if line_set is not None and spectroscopy.eline_mode == "fitted":
+    if line_set is not None and line_treatment.mode == "fitted":
         amps = jnp.asarray([params[nm] for nm in line_set.amplitude_names])
         spec_fnu = spec_fnu + batched_eline_design(line_set, obs, full) @ amps
     out["spec_fnu"] = spec_fnu * obs.pix_mask
-    if spectroscopy.eline_mode == "marginalized" and spectroscopy.eline_prior_type == "model":
+    if line_treatment.mode == "marginalized" and line_treatment.prior_type == "model":
         derived = state.derived
         out["log_line_lums_attenuated"] = derived.get(
             "log_line_lums_attenuated", derived.get("log_line_lums")

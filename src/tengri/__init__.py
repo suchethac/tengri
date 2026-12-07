@@ -718,6 +718,7 @@ __all__ = [  # noqa: RUF022
     # Observations: the instrument-schema family, re-promoted (#1338)
     "Observation",
     "Photometry",
+    "LineTreatment",
     "Spectroscopy",
     "NoiseModel",
     "LineList",
@@ -908,6 +909,7 @@ from tengri.inference.vi_config import VIConfig
 from tengri.observation.data import Data
 from tengri.observation.instrument import Instrument, list_instruments
 from tengri.observation.line_list import LineList
+from tengri.observation.line_treatment import LineTreatment
 from tengri.observation.noise_model import NoiseModel
 from tengri.observation.observation import Observation
 from tengri.observation.photometry_config import Photometry
@@ -988,6 +990,7 @@ _CURATED_DIR = (
     "fit_batch",
     "Observation",
     "Photometry",
+    "LineTreatment",
     "Spectroscopy",
     "NoiseModel",
     "LineList",

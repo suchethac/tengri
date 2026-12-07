@@ -293,12 +293,13 @@ def _latent_spec(model):
     ``b = 10 * eline_prior_sigma``, the same prior as ``Fitter._init_eline_arrays``.
     """
     spectroscopy = model.observation.spectroscopy
+    line_treatment = model.observation.line_treatment
     extra = {}
     if spectroscopy.cal_scale_prior is not None:
         extra[CAL_LOG_Q] = Gaussian(0.0, 1.0)
-    if spectroscopy.eline_mode not in ("off", "marginalized"):
-        names = eline_amplitude_names(spectroscopy.effective_catalog)
-        bound = 10.0 * spectroscopy.eline_prior_sigma
+    if line_treatment.mode not in ("off", "marginalized"):
+        names = eline_amplitude_names(line_treatment.effective_catalog)
+        bound = 10.0 * line_treatment.prior_sigma
         extra.update({nm: Uniform(-bound, bound) for nm in names})
     return model.spec.merge_observation_params(**extra) if extra else model.spec
 
@@ -335,10 +336,10 @@ def _line_unit_prior(
     With a foreground screen the model-centered mean is screened at each line's observed
     wavelength with the galaxy's own E(B-V), as the projected spectrum is.
     """
-    spectroscopy = model.observation.spectroscopy
+    line_treatment = model.observation.line_treatment
     if match is None:
         return unit_line_prior(
-            g_eff, spectroscopy.eline_prior_sigma, noise=scatter, pix_mask=obs.pix_mask
+            g_eff, line_treatment.prior_sigma, noise=scatter, pix_mask=obs.pix_mask
         )
     transmission = None
     if has_foreground:
@@ -357,7 +358,7 @@ def _line_unit_prior(
         obs.z,
         jnp.asarray(luminosity_distance(obs.z)).reshape(()),
         full.get("eline_aperture_frac", 1.0),
-        spectroscopy.eline_prior_width_dex,
+        line_treatment.prior_width_dex,
         transmission=transmission,
     )
     return unit_model_line_prior(g_eff, prior, noise=scatter, pix_mask=obs.pix_mask)

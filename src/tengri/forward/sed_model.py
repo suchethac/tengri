@@ -14185,17 +14185,16 @@ class SEDModel:
         # eline_delta_v_kms) register without the user setting eline_mode twice
         # (#653). An explicit eline_mode in the build kwargs wins.
         if "eline_mode" not in groups and observation is not None:
-            _spec_obs = getattr(observation, "spectroscopy", None)
-            _obs_eline = getattr(_spec_obs, "eline_mode", None)
-            if _obs_eline is not None and _obs_eline != "off":
+            _obs_eline = observation.line_treatment.mode
+            if _obs_eline != "off":
                 groups["eline_mode"] = _obs_eline
         # Named kinematic groups of the observation register their width and
         # offset parameters the same way (#3332).
         if "eline_groups" not in groups and observation is not None:
-            _spec_obs = getattr(observation, "spectroscopy", None)
-            if getattr(_spec_obs, "eline_kinematics", None):
+            treatment = observation.line_treatment
+            if treatment.kinematics:
                 groups["eline_groups"] = tuple(
-                    g for g in _spec_obs.effective_catalog.kinematic_groups if g
+                    g for g in treatment.effective_catalog.kinematic_groups if g
                 )
 
         # One place where the grid is chosen for the nebular backend (#3465): a default
