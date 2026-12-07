@@ -98,7 +98,6 @@ Public API (`from tengri import ...`) unchanged.
 | `src/tengri/components/sps/precompute.py` | SSP precompute Protocol (reference implementation) | SPS precompute |
 | `src/tengri/components/agn/disc.py` | AGN disc models (K&D 3-zone, powerlaw, multicolor) | AGN |
 | `src/tengri/components/agn/unified.py` | Unified AGN (disc + torus + BLR/NLR + polar dust) | AGN assembly |
-| `src/tengri/components/agn/kd_precompute.py` | K&D preintegration (Protocol stub; full wiring deferred) | AGN K&D |
 | `src/tengri/components/nebular/cue.py` | Cue NN nebular emulator | Nebular emission |
 | `src/tengri/components/nebular/cloudy_precompute.py` | CLOUDY Protocol marker (auto-collapse inside CloudyGridBackend) | Nebular precompute |
 | `src/tengri/components/radio/radio.py` | Radio emission (synchrotron, free-free, AGN) | Radio |
@@ -444,13 +443,6 @@ All major components are implemented and tested:
   `components/dust/dust_emission_precompute.py` (template models) and
   `dust_analytic_precompute.py` (analytic), with models mapped to their module
   by `forward/precompute/registry.py`.
-- **K&D 3-zone disc Protocol wiring.** `components/agn/kd_precompute.py` exposes
-  `AXIS_PARAMS = ()` and `precompute()` raises `NotImplementedError`. Actual
-  K&D preintegration runs via the original `kubota_done_disc_preintegrated`
-  call path from `forward/sed_model.py`. Full Protocol wiring requires either
-  extending the Protocol to accept a custom `KDPreintegratedData` dataclass or
-  refactoring K&D to use the generic `PreintegratedGrid` shape. Tracked as
-  `IMP-07`.
 - **Auto-collapse-on-Fixed gaps pre-restructure.** Before the refactor, only
   SPS + CLOUDY auto-collapsed on Fixed parameters; DL07/SKIRTOR did not. The
   Protocol adapters now add this uniformly, but the auto-collapse runs only

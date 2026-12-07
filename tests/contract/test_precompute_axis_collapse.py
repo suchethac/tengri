@@ -421,7 +421,6 @@ def test_cb19_hbfrac_parameter(filter_set_radio, tmp_path):
 #: a decision, not a dismissal -- ``test_every_adapter_with_axes_is_listed``
 #: fails when a new adapter appears in neither this map nor ``_CASES``.
 _UNCOVERED: dict[str, str] = {
-    "disc_precompute": "signature-driven collapse mismatches; cause not decidable from here",
     # Fix round 2: measured to mismatch through this harness (~0.06-2.2% at each axis):
     # the shared collapse contracts the axis with triweight, the lookup reads PCHIP.
     # The power-weighted torus tables (#3093) record a Fixed axis and read the whole

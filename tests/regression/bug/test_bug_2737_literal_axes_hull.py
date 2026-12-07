@@ -38,18 +38,6 @@ class _Spec:
 # (module, parameter, literal default axis, Fixed value outside the literal range)
 _ADAPTER_CASES = [
     (
-        "tengri.components.agn.kd_precompute",
-        "agn_gamma_hard",
-        np.linspace(1.4, 3.0, 20),
-        3.3,
-    ),
-    (
-        "tengri.components.agn.kd_precompute",
-        "agn_kt_hot",
-        np.geomspace(10.0, 500.0, 15),
-        650.0,
-    ),
-    (
         "tengri.components.radio.radio_precompute",
         "radio_alpha_sf",
         np.linspace(0.5, 1.0, 8),

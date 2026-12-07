@@ -301,7 +301,6 @@ CENSUS: dict[str, str] = {
         "registered as GRID_SUPPORT nenkova_agnfitter, Fritz psy extended)"
     ),
     "components/agn/silva04.py": "fitted-ok",
-    "components/agn/disc_precompute.py": "fitted-ok by construction (axes over prior)",
     "components/agn/disc.py": "fitted-physical-registered (GRID_SUPPORT relagn, gap 6.3 spacings)",
     "components/agn/torus.py": "fitted-ok (agn_tau hull = prior)",
     "components/agn/blocks/torus_library_transmission.py": (

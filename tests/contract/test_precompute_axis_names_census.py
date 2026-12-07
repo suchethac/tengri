@@ -175,8 +175,8 @@ def _dead_names(module_path: str) -> frozenset[str]:
 def test_the_census_is_not_empty():
     """Guard the guard: a broken enumeration must not read as universal success."""
     modules = _modules_with_axes()
-    # lowered 15 -> 9 with the unreached-adapter deletion (refactor/3505)
-    assert len(modules) >= 9, (
+    # lowered 15 -> 8 with the unreached-adapter deletions (refactor/3505)
+    assert len(modules) >= 8, (
         f"only {len(modules)} precompute modules declare axis parameters; the "
         "registry enumeration is probably broken, which would make every other "
         "assertion in this file vacuous"
@@ -241,8 +241,8 @@ def test_most_modules_resolve_their_axis_names():
     """
     modules = _modules_with_axes()
     healthy = [m for m in modules if not _dead_names(m)]
-    # lowered 13 -> 9 with the unreached-adapter deletion (refactor/3505)
-    assert len(healthy) >= 9, (
+    # lowered 13 -> 8 with the unreached-adapter deletions (refactor/3505)
+    assert len(healthy) >= 8, (
         f"only {len(healthy)}/{len(modules)} precompute modules resolve every "
         f"declared axis name: {sorted(set(modules) - set(healthy))} (#1738)"
     )

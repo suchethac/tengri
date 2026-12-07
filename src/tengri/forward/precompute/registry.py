@@ -42,13 +42,6 @@ _REGISTRY: dict[str, str] = {
     # the exact band response always applies) are not registered for the same reason.
     "modified_blackbody": "tengri.components.dust.dust_analytic_precompute",
     "graybody": "tengri.components.dust.dust_analytic_precompute",
-    # AGN K&D 3-zone disc (custom dataclass, but still Protocol-shaped)
-    "kd_disc": "tengri.components.agn.kd_precompute",
-    "kubota_done": "tengri.components.agn.kd_precompute",
-    # AGN analytic disc models
-    "powerlaw_disc": "tengri.components.agn.disc_precompute",
-    "ss_disc": "tengri.components.agn.disc_precompute",
-    "cigale_disc": "tengri.components.agn.disc_precompute",
     # AGN empirical quasar model
     # Radio analytic components
     "radio_synchrotron": "tengri.components.radio.radio_precompute",
