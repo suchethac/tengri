@@ -275,6 +275,41 @@ class _single_thread_blas:
 
 _LOG_H = np.log10(_H_PLANCK)
 _LN10 = np.log(10.0)
+#: Below this ``|alpha|`` the direct power-law integral cancels to 0/0 [dimensionless].
+_ALPHA_LIMIT_EPS = 1e-8
+
+
+def _power_integral(alpha: float, xmin: float, xmax: float) -> tuple[float, float]:
+    r"""Return ``R = (xmax**a - xmin**a) / a`` and ``d ln R / d a`` for a power-law integral.
+
+    Parameters
+    ----------
+    alpha : float
+        Power-law slope ``a`` [dimensionless].
+    xmin, xmax : float
+        Integration limits, ``0 < xmin < xmax`` [Å].
+
+    Returns
+    -------
+    ratio : float
+        ``R`` [Å^alpha]; the limit ``ln(xmax/xmin)`` is used for ``|alpha| < 1e-8``.
+    dlog_ratio : float
+        ``d ln R / d a``; the limit ``(ln xmax + ln xmin)/2`` is used for ``|alpha| < 1e-8``.
+
+    Notes
+    -----
+    The limits are the ``a -> 0`` expansion of ``R``, dropping ``O(a)`` terms that are
+    below ``1e-8`` relative at the switch-over. The direct form is kept unchanged above
+    it, so non-zero slopes are bit-identical to the unguarded expression.
+    """
+    ln_xmin, ln_xmax = np.log(xmin), np.log(xmax)
+    if abs(alpha) < _ALPHA_LIMIT_EPS:
+        return ln_xmax - ln_xmin, 0.5 * (ln_xmax + ln_xmin)
+    x_max_alpha = xmax**alpha
+    x_min_alpha = xmin**alpha
+    denom = x_max_alpha - x_min_alpha
+    dlog_ratio = (x_max_alpha * ln_xmax - x_min_alpha * ln_xmin) / denom - 1.0 / alpha
+    return denom / alpha, dlog_ratio
 
 
 def _fit_segment(
@@ -350,18 +385,15 @@ def _fit_segment(
     log_Q = np.log10(max(Q_seg, 1e-99))
 
     # Precompute constants used by both objective and gradient
-    xmin = seg_wave[0]
-    xmax = seg_wave[-1]
-    ln_xmin = np.log(xmin)
-    ln_xmax = np.log(xmax)
+    xmin = float(seg_wave[0])
+    xmax = float(seg_wave[-1])
     n_data = len(seg_wave)
 
     def objective(params):
         alpha, b = params[0], params[1]
         pred = b + alpha * log_wave
-        x_max_alpha = xmax**alpha
-        x_min_alpha = xmin**alpha
-        log_Q_pred = b - _LOG_H + np.log10(np.abs((x_max_alpha - x_min_alpha) / alpha))
+        ratio, _ = _power_integral(alpha, xmin, xmax)
+        log_Q_pred = b - _LOG_H + np.log10(np.abs(ratio))
         term1 = 0.5 * np.sum((log_flux - pred) ** 2)
         term2 = 0.5 * n_data * (log_Q - log_Q_pred) ** 2
         return term1 + term2
@@ -370,12 +402,9 @@ def _fit_segment(
         # Analytical gradient: mirrors Cue's gradient_func_loglinear_analytical
         # (https://github.com/yi-jia-li/cue/blob/main/src/cue/utils.py).
         alpha, b = params[0], params[1]
-        x_max_alpha = xmax**alpha
-        x_min_alpha = xmin**alpha
-        denom = x_max_alpha - x_min_alpha
-        term_Q = b + np.log10(np.abs(denom / alpha)) - log_Q - _LOG_H
+        ratio, d_logQ_dα = _power_integral(alpha, xmin, xmax)
+        term_Q = b + np.log10(np.abs(ratio)) - log_Q - _LOG_H
         term_sum = b + alpha * log_wave - log_flux
-        d_logQ_dα = (x_max_alpha * ln_xmax - x_min_alpha * ln_xmin) / denom - 1.0 / alpha
         grad_slope = np.sum(term_sum * log_wave) + (n_data / _LN10) * term_Q * d_logQ_dα
         grad_norm = np.sum(term_sum) + n_data * term_Q
         return np.array([grad_slope, grad_norm])
