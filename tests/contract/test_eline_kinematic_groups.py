@@ -15,7 +15,16 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from tengri import DEFAULT, FREE, Fixed, Observation, SEDModel, Spectroscopy, Uniform
+from tengri import (
+    DEFAULT,
+    FREE,
+    Fixed,
+    LineTreatment,
+    Observation,
+    SEDModel,
+    Spectroscopy,
+    Uniform,
+)
 from tengri.inference.fitter import Fitter
 from tengri.inference.loss_functions import build_loglikelihood_fn
 from tengri.observation.eline_marginalization import (
@@ -59,17 +68,16 @@ def _gaussian(wave, rest, sigma_kms, delta_v_kms, resolution=_R, z=_Z):
 
 
 def _model(ssp, kinematics=_GROUPS, redshift=None, **priors):
-    spectroscopy = Spectroscopy(
-        wave_obs=jnp.asarray(_WAVE),
-        resolution=_R,
-        eline_mode="marginalized",
-        eline_catalog=LineList.from_names(_LINES),
-        eline_prior_sigma=1.0e-14,
-        eline_kinematics=kinematics,
+    spectroscopy = Spectroscopy(wave_obs=jnp.asarray(_WAVE), resolution=_R)
+    line = LineTreatment(
+        mode="marginalized",
+        catalog=LineList.from_names(_LINES),
+        prior_sigma=1.0e-14,
+        kinematics=kinematics,
     )
     return SEDModel.build(
         ssp_data=ssp,
-        observation=Observation(spectroscopy=spectroscopy),
+        observation=Observation(spectroscopy=spectroscopy, line_treatment=line),
         sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
         neb={"type": "none"},
         redshift=Fixed(_Z) if redshift is None else redshift,
@@ -102,7 +110,7 @@ def mock(synthetic_ssp_module):
     model = _model(synthetic_ssp_module, **_free_all())
     # The continuum does not read the line kinematics; any values serve.
     continuum = np.asarray(model.predict_spectrum(_truth_params()))
-    catalog = model.observation.spectroscopy.effective_catalog
+    catalog = model.observation.line_treatment.effective_catalog
     rest = np.asarray(catalog.wavelengths)
     lines = np.zeros_like(_WAVE)
     for name, lam, group in zip(catalog.names, rest, catalog.line_groups):
@@ -407,17 +415,16 @@ def test_no_kinematics_matches_explicit_single_group_arithmetic(synthetic_ssp_mo
 def test_fitted_mode_reads_the_group_kinematics(mock, synthetic_ssp_module):
     """With sampled amplitudes the added component is its own amplitude parameter."""
     _, flux, noise = mock
-    spectroscopy = Spectroscopy(
-        wave_obs=jnp.asarray(_WAVE),
-        resolution=_R,
-        eline_mode="fitted",
-        eline_catalog=LineList.from_names(_LINES),
-        eline_prior_sigma=1.0e-14,
-        eline_kinematics=_GROUPS,
+    spectroscopy = Spectroscopy(wave_obs=jnp.asarray(_WAVE), resolution=_R)
+    line = LineTreatment(
+        mode="fitted",
+        catalog=LineList.from_names(_LINES),
+        prior_sigma=1.0e-14,
+        kinematics=_GROUPS,
     )
     model = SEDModel.build(
         ssp_data=synthetic_ssp_module,
-        observation=Observation(spectroscopy=spectroscopy),
+        observation=Observation(spectroscopy=spectroscopy, line_treatment=line),
         sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
         neb={"type": "none"},
         redshift=Fixed(_Z),
@@ -501,8 +508,8 @@ def test_kinematic_priors_survive_a_round_trip(synthetic_ssp_module):
 
 
 def test_eline_broad_is_retired_with_a_pointer():
-    with pytest.raises(ValueError, match="eline_kinematics"):
-        Spectroscopy(wave_obs=jnp.asarray(_WAVE), eline_mode="marginalized", eline_broad=True)
+    with pytest.raises(TypeError, match="eline_broad"):
+        Spectroscopy(wave_obs=jnp.asarray(_WAVE), eline_broad=True)
     from tengri import Parameters
 
     with pytest.raises(ValueError, match="eline_kinematics"):
@@ -511,22 +518,20 @@ def test_eline_broad_is_retired_with_a_pointer():
 
 def test_bad_group_fails_at_spectroscopy_construction():
     with pytest.raises(ValueError, match="not in the catalog"):
-        Spectroscopy(
-            wave_obs=jnp.asarray(_WAVE),
-            eline_mode="marginalized",
-            eline_catalog=LineList.from_names(_LINES),
-            eline_kinematics={"a": {"lines": ["CIV_1549"]}},
+        LineTreatment(
+            mode="marginalized",
+            catalog=LineList.from_names(_LINES),
+            kinematics={"a": {"lines": ["CIV_1549"]}},
         )
 
 
 def test_added_component_needs_the_flat_amplitude_prior():
     with pytest.raises(ValueError, match="eline_prior_type='flat'"):
-        Spectroscopy(
-            wave_obs=jnp.asarray(_WAVE),
-            eline_mode="marginalized",
-            eline_catalog=LineList.from_names(_LINES),
-            eline_prior_type="model",
-            eline_kinematics={"broad": {"lines": ["Halpha"], "add": True}},
+        LineTreatment(
+            mode="marginalized",
+            catalog=LineList.from_names(_LINES),
+            prior_type="model",
+            kinematics={"broad": {"lines": ["Halpha"], "add": True}},
         )
 
 

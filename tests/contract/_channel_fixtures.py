@@ -12,7 +12,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from tengri import Fitter, Fixed, Parameters, SEDModel, Uniform
+from tengri import Fitter, Fixed, LineTreatment, Parameters, SEDModel, Uniform
 from tengri.observation.line_list import LineList
 from tengri.observation.observation import Observation
 from tengri.observation.photometry_config import Photometry
@@ -117,13 +117,13 @@ def _photometry_fitter(noise=None, *, mask=None, presence=None) -> Fitter:
 
 
 def _spectroscopy_model(noise, *, eline=None, covariance=None):
-    spec_cfg = Spectroscopy(
-        wave_obs=WAVE_OBS,
-        eline_mode=eline or "off",
-        eline_catalog=LineList.default_13() if eline else None,
-        covariance=covariance,
+    spec_cfg = Spectroscopy(wave_obs=WAVE_OBS, covariance=covariance)
+    obs = Observation(
+        spectroscopy=spec_cfg,
+        line_treatment=LineTreatment(
+            mode=eline or "off", catalog=LineList.default_13() if eline else None
+        ),
     )
-    obs = Observation(spectroscopy=spec_cfg)
     return SEDModel(_parameters(noise), _small_ssp(), observation=obs)
 
 

@@ -19,6 +19,7 @@ import pytest
 
 from tengri.inference.fitter import Fitter
 from tengri.observation.line_list import LineList
+from tengri.observation.line_treatment import LineTreatment
 from tengri.observation.spectroscopy import Spectroscopy
 from tengri.parameters.parameters import Parameters
 from tengri.parameters.priors import Fixed, Uniform
@@ -46,27 +47,24 @@ def _spec(eline_broad: bool):
         )
 
 
-def _model(wave, spec, spec_cfg):
+def _model(wave, spec, spec_cfg, line):
     continuum = jnp.ones(len(wave)) * 10.0
     return types.SimpleNamespace(
         spec=spec,
         wave_obs=wave,
         _spectral_resolution=2000.0,
         predict_spectrum=lambda params, w=None, **kwargs: continuum,
-        observation=types.SimpleNamespace(spectroscopy=spec_cfg, photometry=None),
+        observation=types.SimpleNamespace(
+            spectroscopy=spec_cfg, line_treatment=line, photometry=None
+        ),
     )
 
 
 def _fit(eline_broad_spec: bool, eline_broad_params: bool):
     wave = _wave()
-    cfg = Spectroscopy(
-        wave_obs=wave,
-        resolution=2000.0,
-        eline_mode="marginalized",
-        eline_catalog=LineList.default_13(),
-        eline_broad=eline_broad_spec,
-    )
-    model = _model(wave, _spec(eline_broad_params), cfg)
+    cfg = Spectroscopy(wave_obs=wave, resolution=2000.0)
+    line = LineTreatment(mode="marginalized", catalog=LineList.default_13())
+    model = _model(wave, _spec(eline_broad_params), cfg, line)
     return Fitter(
         model, jnp.ones(len(wave)) * 10.0, jnp.ones(len(wave)) * 0.1, data_type="spectroscopy"
     )

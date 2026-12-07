@@ -19,7 +19,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from tengri import DEFAULT, Fixed, Observation, Photometry, SEDModel, Spectroscopy
+from tengri import DEFAULT, Fixed, LineTreatment, Observation, Photometry, SEDModel, Spectroscopy
 
 FIXTURE_DIR = Path(__file__).resolve().parent.parent / "fixtures" / "line_kinematics_parity"
 _SSP = "fsps_prsc_miles_chabrier.h5"
@@ -61,12 +61,14 @@ def photometry_model_full_catalog():
 
 def spectroscopy_model():
     spectroscopy = Spectroscopy(
-        wave_obs=jnp.linspace(4500.0, 7500.0, _N_PIXELS),
-        resolution=1500.0,
-        eline_mode="marginalized",
-        eline_prior_sigma=1.0e-14,
+        wave_obs=jnp.linspace(4500.0, 7500.0, _N_PIXELS), resolution=1500.0
     )
-    return build(Observation(spectroscopy=spectroscopy))
+    return build(
+        Observation(
+            spectroscopy=spectroscopy,
+            line_treatment=LineTreatment(mode="marginalized", prior_sigma=1.0e-14),
+        )
+    )
 
 
 CASES = {"cue_photometry": photometry_model, "cue_spectroscopy": spectroscopy_model}

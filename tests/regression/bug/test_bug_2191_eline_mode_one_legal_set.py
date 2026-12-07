@@ -12,7 +12,7 @@ import pytest
 
 from tengri.config.settings import NebularConfig
 from tengri.observation.constants import ELINE_MODES
-from tengri.observation.spectroscopy import Spectroscopy
+from tengri.observation.line_treatment import LineTreatment
 
 pytestmark = pytest.mark.regression_bug
 
@@ -21,7 +21,7 @@ def test_spectroscopy_eline_mode_fixed_retired() -> None:
     """Spectroscopy('fixed') is rejected with a helpful error."""
     wave = pytest.importorskip("jax.numpy").linspace(4000.0, 9000.0, 100)
     with pytest.raises(ValueError) as exc_info:
-        Spectroscopy(wave_obs=wave, eline_mode="fixed")
+        LineTreatment(mode="fixed")
     error_msg = str(exc_info.value)
     assert "fixed" in error_msg
     assert "modes" in error_msg.lower()
@@ -55,7 +55,7 @@ def test_validators_agree_on_eline_modes() -> None:
         # Test Spectroscopy acceptance
         spectroscopy_accepted = False
         try:
-            Spectroscopy(wave_obs=wave, eline_mode=mode_str)
+            LineTreatment(mode=mode_str)
             spectroscopy_accepted = True
         except ValueError:
             spectroscopy_accepted = False
@@ -104,7 +104,7 @@ def test_fitter_spectroscopy_config_read_path() -> None:
 
     # Create Spectroscopy with eline_mode='off'
     wave = jnp.linspace(4000.0, 7000.0, 300)
-    spec = Spectroscopy(wave_obs=wave, eline_mode="off")
+    spec = Spectroscopy(wave_obs=wave)
 
     # Create mock model with spectroscopy
     continuum = jnp.ones(len(wave)) * 10.0
@@ -121,7 +121,7 @@ def test_fitter_spectroscopy_config_read_path() -> None:
     model._spectroscopy_config = object()
 
     # Construct the Fitter. This calls _init_emission_lines which should
-    # read model.observation.spectroscopy.eline_mode, NOT the stray attribute.
+    # read model.observation.line_treatment.mode, NOT the stray attribute.
     # Pass spectroscopy data (continuum and noise arrays).
     noise = jnp.ones(len(wave)) * 0.1
     fitter = Fitter(model, continuum, noise, data_type="spectroscopy")

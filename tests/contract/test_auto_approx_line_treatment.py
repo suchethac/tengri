@@ -13,7 +13,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from tengri import DEFAULT, Fitter, Fixed, Observation, SEDModel, Uniform
+from tengri import DEFAULT, Fitter, Fixed, LineTreatment, Observation, SEDModel, Uniform
 from tengri.observation.line_list import LineList
 from tengri.observation.spectroscopy import Spectroscopy
 from tests.contract._engagement import assert_declined
@@ -35,23 +35,24 @@ LINE_TREATMENTS = [
 BACKEND_PRIORS = {"model", "cloudy"}
 
 
-def _spectroscopy(treatment):
-    return Spectroscopy(
-        wave_obs=np.linspace(3800.0, 9000.0, _N_PIX),
-        eline_catalog=LineList.default_13(),
-        **treatment,
-    )
+def _spectroscopy():
+    return Spectroscopy(wave_obs=np.linspace(3800.0, 9000.0, _N_PIX))
 
 
-def _baked_in_model(spectroscopy):
-    observation = Observation(spectroscopy=spectroscopy)
+def _line(treatment):
+    fields = {k.removeprefix("eline_"): v for k, v in treatment.items()}
+    return LineTreatment(catalog=LineList.default_13(), **fields)
+
+
+def _baked_in_model(spectroscopy, treatment):
+    observation = Observation(spectroscopy=spectroscopy, line_treatment=_line(treatment))
     return SEDModel(_base_spec(), _small_ssp(), observation=observation)
 
 
-def _cue_model(spectroscopy, ssp):
+def _cue_model(spectroscopy, ssp, treatment):
     return SEDModel.build(
         ssp_data=ssp,
-        observation=Observation(spectroscopy=spectroscopy),
+        observation=Observation(spectroscopy=spectroscopy, line_treatment=_line(treatment)),
         redshift=Fixed(0.1),
         sfh={
             "type": "delayed",
@@ -75,12 +76,12 @@ def _fit(model):
 
 @pytest.mark.parametrize("treatment", LINE_TREATMENTS)
 def test_auto_approx_builds_on_the_baked_in_backend(treatment):
-    spectroscopy = _spectroscopy(treatment)
+    spectroscopy = _spectroscopy()
     if treatment.get("eline_prior_type") in BACKEND_PRIORS:
         with pytest.raises(ValueError, match="eline_prior_type="):
-            _fit(_baked_in_model(spectroscopy))
+            _fit(_baked_in_model(spectroscopy, treatment))
         return
-    fitter = _fit(_baked_in_model(spectroscopy))
+    fitter = _fit(_baked_in_model(spectroscopy, treatment))
     assert fitter.model is not None
     if treatment["eline_mode"] != "off":
         # Auto declined the line table and says why, in the one decline store.
@@ -105,4 +106,5 @@ def test_auto_approx_builds_for_photometry_with_a_line_treatment(treatment):
 
 @pytest.mark.parametrize("treatment", LINE_TREATMENTS)
 def test_auto_approx_builds_on_the_cue_backend(treatment, synthetic_ssp_wide):
-    assert _fit(_cue_model(_spectroscopy(treatment), synthetic_ssp_wide)).model is not None
+    spectroscopy = _spectroscopy()
+    assert _fit(_cue_model(spectroscopy, synthetic_ssp_wide, treatment)).model is not None
