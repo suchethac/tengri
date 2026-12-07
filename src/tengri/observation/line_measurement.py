@@ -384,11 +384,6 @@ def measure_line_fluxes_from_window_lut(
     return jnp.stack(out)
 
 
-#: Distance within which a catalog line takes the curated DESI measurement window of the same
-#: name [Angstrom]: the curated and catalog wavelengths are different rounded literature values.
-_CURATED_WINDOW_TOL_AA: float = 1.0
-
-
 def default_line_defs(
     wavelengths,
     names=None,
@@ -500,17 +495,13 @@ def resolve_line_defs(line_defs, observation=None):
     # Rebuilding a generic window for, say, [OIII] 5007 measures a measurably
     # different flux -- enough to move it ~19% against the direct nebular
     # luminosity. Curated where available, generic only for the rest.
-    from tengri.observation.eline_marginalization import _match_to_catalog
-
     curated = {d.name: d for d in DESI_LINES}
     waves = _np.asarray(lfd.wavelengths)
     names = tuple(lfd.names)
     out = []
     for name, wave in zip(names, waves):
         known = curated.get(name)
-        if known is not None and bool(
-            _match_to_catalog(float(wave), [float(known.wavelength)], _CURATED_WINDOW_TOL_AA)[1]
-        ):
+        if known is not None and abs(float(known.wavelength) - float(wave)) < 1.0:
             out.append(known)
         else:
             out.append(default_line_defs(_np.asarray([wave]), (name,))[0])

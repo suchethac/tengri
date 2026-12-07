@@ -36,6 +36,7 @@ from tengri.observation.eline_catalog import (
     DEFAULT_LINE_NAMES,  # noqa: F401, re-exported for convenience
     DEFAULT_LINE_WAVELENGTHS,  # noqa: F401, re-exported for convenience
 )
+from tengri.observation.line_list import blend_span
 from tengri.observation.linear_marginal import marginalize_linear_nuisance
 from tengri.utils.physics_constants import C_AA, C_KM_S, GAUSSIAN_FWHM_PER_SIGMA
 from tengri.utils.scale import diag_gaussian_log_normalization, log10_four_pi_dl2
@@ -1031,11 +1032,9 @@ def kinematic_param_names(group: str) -> tuple[str, str]:
 #: nebular catalog snap.
 LINE_IDENTITY_TOL_AA: float = 0.5
 
-#: Largest distance from a rendered line to every component of one catalog multiplet at which
-#: the rendered line is that multiplet blended [Angstrom]: the widest resolved UV doublet in
-#: the catalogs is Si IV 1393.76/1402.77, its blended row at 1396.76 sits 6 A from the far
-#: component.
-LINE_BLEND_TOL_AA: float = 10.0
+#: Lines of one species closer together than this are one multiplet [Angstrom]; the widest
+#: resolved UV doublet in the catalogs is Si IV 1393.76/1402.77 (9 A).
+_MULTIPLET_GAP_AA: float = 10.0
 
 
 def _match_to_catalog(targets, catalog_wavelengths, tol_aa):
@@ -1158,21 +1157,22 @@ def kinematic_membership(observation, rest_wavelengths) -> KinematicMembership:
     Raises
     ------
     ValueError
-        When a rendered line is equally near two catalog lines of different groups, or
-        blends a multiplet whose components sit in different groups.
+        When a rendered line is equally near two catalog lines of different groups, or lies
+        inside a multiplet whose components sit in different groups.
 
     Notes
     -----
     A rendered line takes the group of the nearest primary catalog line within
     :data:`LINE_IDENTITY_TOL_AA` (two such lines of one group are not ambiguous, and of two
-    groups the nearer wins). A rendered line with none within it is a blend when every
-    component of one catalog multiplet (the lines of one species) lies within
-    :data:`LINE_BLEND_TOL_AA`, as C IV 1549.48 does against the resolved 1548.19 and 1550.77;
-    it takes the components' group. Conversely a catalog blend (C IV 1549.48) covers the resolved
-    rendered components (1548.19, 1550.77) when two or more lie within :data:`LINE_BLEND_TOL_AA`
-    of it; they take its group. Every other rendered line takes the default group. Added
-    components (``<line>__<group>``) are spectrum-side columns only and never rendered. Rest
-    wavelengths are used, so the membership does not depend on the redshift.
+    groups the nearer wins). A rendered line with none within it is a blend when it lies inside
+    the span of one catalog multiplet (lines of one species within ``_MULTIPLET_GAP_AA`` of
+    each other, widened by the identity tolerance), as C IV 1549.48 lies inside the resolved
+    1548.19 and 1550.77; it takes the components' group. Conversely the resolved rendered
+    components inside the span of a catalog row that is itself a blend (``blend_span``: C IV
+    1549.48, N V 1240.81, Si IV 1396.76) take that row's group. Every other rendered line takes
+    the default group. Added components (``<line>__<group>``) are spectrum-side columns only
+    and never rendered. Rest wavelengths are used, so the membership does not depend on the
+    redshift.
     """
     waves = np.asarray(rest_wavelengths, dtype=np.float64).reshape(-1)
     spectroscopy = getattr(observation, "spectroscopy", None)
@@ -1184,17 +1184,19 @@ def kinematic_membership(observation, rest_wavelengths) -> KinematicMembership:
     order = {g: i for i, g in enumerate(groups)}
     cat_group = np.array([order[g] for g in catalog.line_groups], dtype=int)[primary]
     cat_waves = np.asarray(catalog.wavelengths, dtype=np.float64)[primary]
+    cat_names = np.asarray(catalog.names)[primary]
     species = np.asarray(catalog.species)[primary]
 
     nearest, matched, _ = (
         np.asarray(a) for a in _match_to_catalog(waves, cat_waves, LINE_IDENTITY_TOL_AA)
     )
+    if not cat_waves.size:
+        return KinematicMembership(groups, np.zeros(waves.shape, dtype=int))
     # Groups holding a line as near as the nearest one: two groups is an exact tie.
-    reach = np.abs(waves - cat_waves[nearest]) if cat_waves.size else np.zeros(waves.shape)
+    reach = np.abs(waves - cat_waves[nearest])
+    in_group = [cat_group == g for g in range(len(groups))]
     at_reach = [
-        np.asarray(_match_to_catalog(waves, cat_waves[cat_group == g], reach)[1])
-        for g in range(len(groups))
-        if (cat_group == g).any()
+        np.asarray(_match_to_catalog(waves, cat_waves[m], reach)[1]) for m in in_group if m.any()
     ]
     tied = matched & (np.sum(at_reach, axis=0) > 1)
     if tied.any():
@@ -1202,47 +1204,33 @@ def kinematic_membership(observation, rest_wavelengths) -> KinematicMembership:
             f"rendered line at {waves[tied][0]:.2f} A is equally near catalog lines of two "
             "kinematic groups, so its group is ambiguous"
         )
-    index = np.where(matched, cat_group[nearest] if cat_waves.size else 0, 0)
-    resolved = matched.copy()
+    index = np.where(matched, cat_group[nearest], 0)
+
+    # Spans of the catalog multiplets and of the catalog rows that are blends: (lo, hi, groups).
+    spans = []
     for sp in dict.fromkeys(species):
-        components = cat_waves[species == sp]
-        n_within = np.asarray(_match_to_catalog(waves, components, LINE_BLEND_TOL_AA)[2])
-        blend = ~matched & (components.size > 1) & (n_within == components.size)
-        resolved |= blend
-        member_groups = set(cat_group[species == sp])
-        if blend.any() and len(member_groups) > 1:
+        members = np.flatnonzero(species == sp)
+        members = members[np.argsort(cat_waves[members])]
+        for run in np.split(
+            members, np.flatnonzero(np.diff(cat_waves[members]) > _MULTIPLET_GAP_AA) + 1
+        ):
+            if run.size > 1:
+                spans.append((cat_waves[run[0]], cat_waves[run[-1]], set(cat_group[run]), sp))
+    for k, name in enumerate(cat_names):
+        span = blend_span(str(name))
+        if span is not None:
+            spans.append((*span, {cat_group[k]}, str(name)))
+    free = ~matched
+    for lo, hi, member_groups, label in spans:
+        inside = free & (waves >= lo - LINE_IDENTITY_TOL_AA) & (waves <= hi + LINE_IDENTITY_TOL_AA)
+        if inside.any() and len(member_groups) > 1:
             raise ValueError(
-                f"rendered line at {waves[blend][0]:.2f} A blends {sp} components that sit in "
-                "different kinematic groups, so its group is ambiguous"
+                f"rendered line at {waves[inside][0]:.2f} A lies inside the {label} multiplet, "
+                "whose components sit in different kinematic groups, so its group is ambiguous"
             )
-        if blend.any():
-            index[blend] = member_groups.pop()
-    # Reverse blend: a catalog entry with two or more unresolved rendered lines within the blend
-    # tolerance is their blend; they take its group, and two such entries of different groups
-    # are ambiguous.
-    free = ~resolved
-    if free.any() and cat_waves.size:
-        covered = np.asarray(_match_to_catalog(cat_waves, waves[free], LINE_BLEND_TOL_AA)[2]) > 1
-        found = [
-            (
-                g,
-                np.asarray(
-                    _match_to_catalog(
-                        waves, cat_waves[covered & (cat_group == g)], LINE_BLEND_TOL_AA
-                    )[1]
-                ),
-            )
-            for g in range(len(groups))
-            if (covered & (cat_group == g)).any()
-        ]
-        n_groups = np.sum([hit for _, hit in found], axis=0) if found else np.zeros(waves.shape)
-        if (free & (n_groups > 1)).any():
-            raise ValueError(
-                f"rendered line at {waves[free & (n_groups > 1)][0]:.2f} A is covered by blended "
-                "catalog entries of two kinematic groups, so its group is ambiguous"
-            )
-        for g, hit in found:
-            index[free & hit] = g
+        if inside.any():
+            index[inside] = next(iter(member_groups))
+            free &= ~inside
     return KinematicMembership(groups, index)
 
 

@@ -421,17 +421,18 @@ def _build_param_registry(
             registry[pname] = (desc, check, err)
             defaults[pname] = default
 
-    # The default kinematic pair (eline_sigma_kms, eline_delta_v_kms) is declared when a
-    # spectrum fits lines or the nebular backend renders them. On a model that only
-    # renders lines it is declared; not read by the forward model.
+    # A spectrum that fits lines reads every eline parameter. A model that only renders lines
+    # declares just the default kinematic pair (eline_sigma_kms, eline_delta_v_kms); declared,
+    # not read by the forward model.
     from tengri.components.nebular._models import nebular_mode_renders_lines
 
-    renders_lines = isinstance(nebular, str) and nebular_mode_renders_lines(nebular)
-    if eline_mode in ("marginalized", "fitted") or renders_lines:
+    fits_lines = eline_mode in ("marginalized", "fitted")
+    if fits_lines or (isinstance(nebular, str) and nebular_mode_renders_lines(nebular)):
         eline_bucket = _resolve_lazy_bucket("_ELINE_PARAMS")
         for pname, (desc, check, err, default) in eline_bucket.items():
-            registry[pname] = (desc, check, err)
-            defaults[pname] = default
+            if fits_lines or pname in ("eline_sigma_kms", "eline_delta_v_kms"):
+                registry[pname] = (desc, check, err)
+                defaults[pname] = default
 
     if eline_mode in ("marginalized", "fitted"):
         from tengri.components.nebular._params import eline_group_params

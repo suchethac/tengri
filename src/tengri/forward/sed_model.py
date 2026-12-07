@@ -2898,8 +2898,8 @@ _VALID_CSP_INTEGRATION = ("trapz", "log_trapz", "log_interp", "dsps_native", "ds
 _DEFAULT_CSP_INTEGRATION = "trapz"
 
 
-def _snap_to_nebular_catalog(model, target_wavelengths, *, tol_aa=None):
-    r"""Snap each target wavelength within ``tol_aa`` of a catalog line to it.
+def _snap_to_nebular_catalog(model, target_wavelengths):
+    r"""Snap each target wavelength within the identity tolerance of a catalog line to it.
 
     :meth:`SEDModel.enable_fast_nebular`'s reconstruction serves photometry
     and line fluxes at exactly ``target_wavelengths``, as given by the
@@ -2925,14 +2925,11 @@ def _snap_to_nebular_catalog(model, target_wavelengths, *, tol_aa=None):
     target_wavelengths : array_like, shape (n_lines,)
         Rest-frame vacuum target line wavelengths [Angstrom], as given by
         the caller.
-    tol_aa : float, optional
-        Snap tolerance [Angstrom]. Default
-        :data:`~tengri.observation.eline_marginalization.LINE_IDENTITY_TOL_AA`.
 
     Returns
     -------
     ndarray, shape (n_lines,)
-        ``target_wavelengths``, with each entry within ``tol_aa`` of a
+        ``target_wavelengths``, with each entry within the identity tolerance of a
         catalog line replaced by that line's exact catalog wavelength.
         Unchanged if the active backend publishes no ``line_waves``.
 
@@ -2954,9 +2951,7 @@ def _snap_to_nebular_catalog(model, target_wavelengths, *, tol_aa=None):
     from tengri.observation.eline_marginalization import LINE_IDENTITY_TOL_AA, _match_to_catalog
 
     catalog = np.asarray(catalog, dtype=dtype)
-    nearest, matched, _ = _match_to_catalog(
-        target, catalog, LINE_IDENTITY_TOL_AA if tol_aa is None else tol_aa
-    )
+    nearest, matched, _ = _match_to_catalog(target, catalog, LINE_IDENTITY_TOL_AA)
     return jnp.asarray(np.where(np.asarray(matched), catalog[np.asarray(nearest)], target))
 
 
