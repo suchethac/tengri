@@ -275,8 +275,6 @@ class _single_thread_blas:
 
 _LOG_H = np.log10(_H_PLANCK)
 _LN10 = np.log(10.0)
-#: Below this ``|alpha|`` the direct power-law integral cancels to 0/0 [dimensionless].
-_ALPHA_LIMIT_EPS = 1e-8
 
 
 def _power_integral(alpha: float, xmin: float, xmax: float) -> tuple[float, float]:
@@ -292,18 +290,17 @@ def _power_integral(alpha: float, xmin: float, xmax: float) -> tuple[float, floa
     Returns
     -------
     ratio : float
-        ``R`` [Å^alpha]; the limit ``ln(xmax/xmin)`` is used for ``|alpha| < 1e-8``.
+        ``R`` [Å^alpha]; the limit ``ln(xmax/xmin)`` is used at ``alpha == 0``.
     dlog_ratio : float
-        ``d ln R / d a``; the limit ``(ln xmax + ln xmin)/2`` is used for ``|alpha| < 1e-8``.
+        ``d ln R / d a``; the limit ``(ln xmax + ln xmin)/2`` is used at ``alpha == 0``.
 
     Notes
     -----
-    The limits are the ``a -> 0`` expansion of ``R``, dropping ``O(a)`` terms that are
-    below ``1e-8`` relative at the switch-over. The direct form is kept unchanged above
-    it, so non-zero slopes are bit-identical to the unguarded expression.
+    The limits are the ``a -> 0`` expansion of ``R``. The switch is exact zero only, so
+    every non-zero slope (including tiny ones) is bit-identical to the unguarded expression.
     """
     ln_xmin, ln_xmax = np.log(xmin), np.log(xmax)
-    if abs(alpha) < _ALPHA_LIMIT_EPS:
+    if alpha == 0.0:
         return ln_xmax - ln_xmin, 0.5 * (ln_xmax + ln_xmin)
     x_max_alpha = xmax**alpha
     x_min_alpha = xmin**alpha
@@ -385,8 +382,8 @@ def _fit_segment(
     log_Q = np.log10(max(Q_seg, 1e-99))
 
     # Precompute constants used by both objective and gradient
-    xmin = float(seg_wave[0])
-    xmax = float(seg_wave[-1])
+    xmin = seg_wave[0]
+    xmax = seg_wave[-1]
     n_data = len(seg_wave)
 
     def objective(params):
