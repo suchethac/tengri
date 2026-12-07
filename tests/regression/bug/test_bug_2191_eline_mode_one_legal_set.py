@@ -110,7 +110,7 @@ def test_fitter_spectroscopy_config_read_path() -> None:
     continuum = jnp.ones(len(wave)) * 10.0
     model = types.SimpleNamespace(
         spec=model_spec,
-        observation=types.SimpleNamespace(spectroscopy=spec),
+        observation=types.SimpleNamespace(spectroscopy=spec, line_treatment=LineTreatment()),
         predict_spectrum=lambda params, w=None, **kwargs: continuum,
     )
 

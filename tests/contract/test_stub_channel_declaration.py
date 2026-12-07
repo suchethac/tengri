@@ -78,7 +78,11 @@ def _model(*, declare_observation: bool) -> MagicMock:
     model.predict_photometry.return_value = jnp.ones(3) * 1e-18
     if declare_observation:
         model.observation = SimpleNamespace(
-            spectroscopy=None, line_fluxes=None, line_ratios=None, spectral_indices=None
+            spectroscopy=None,
+            line_treatment=LineTreatment(),
+            line_fluxes=None,
+            line_ratios=None,
+            spectral_indices=None,
         )
     else:
         # A bare mock answers every attribute with a truthy mock; the stub carries the

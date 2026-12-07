@@ -75,8 +75,13 @@ def _fit(eline_broad_spec: bool, eline_broad_params: bool):
 )
 def test_enabling_broad_component_refuses(spec_flag, params_flag):
     """A broad component that no likelihood evaluates must not be accepted silently."""
-    with pytest.raises(ValueError, match="eline_broad"):
-        _fit(spec_flag, params_flag)
+    if spec_flag:
+        # Spectroscopy no longer has the field (#3505): the spelling is a TypeError at construction.
+        with pytest.raises(TypeError, match="eline_broad"):
+            Spectroscopy(wave_obs=_wave(), eline_broad=True)
+    if params_flag:
+        with pytest.raises(ValueError, match="eline_broad"):
+            _fit(False, True)
 
 
 def test_broad_off_still_builds():
