@@ -347,8 +347,10 @@ def line_band_weights(
         if sigma_kms is None:
             cols.append(delta)
             continue
+        # The same normalization as the delta branch, floored where that branch floors it.
+        denom = norm if per_hz else jnp.maximum(norm, representable_denominator(1e-30))
         gauss = _gaussian_line_response(
-            obs, jnp.asarray(z), sigma_kms, fw, ft, norm, spec.convention, per_hz
+            obs, jnp.asarray(z), sigma_kms, fw, ft, denom, spec.convention, per_hz
         )
         cols.append(jnp.where(jnp.asarray(sigma_kms) > 0.0, gauss, delta))
     return jnp.stack(cols, axis=-1)
@@ -394,7 +396,7 @@ def _gaussian_line_response(obs, z, sigma_kms, fw, ft, norm, convention, per_hz)
     )
     if per_hz:
         return total / ((1.0 + z) * C_AA * norm)
-    return total / jnp.maximum(norm, representable_denominator(1e-30))
+    return total / norm
 
 
 def delta_line_matrix(

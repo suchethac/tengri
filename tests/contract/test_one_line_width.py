@@ -345,9 +345,9 @@ def _per_hz(lam_rest, dv, sigma, fw, ft, norm):
     """Response per Hz of a Gaussian line: the profile average of the delta response (numpy)."""
     c_aa = 2.99792458e18
     width = sigma / C_KM_S
-    centre = lam_rest * (1.0 + dv / C_KM_S) * (1.0 + _Z)
+    center = lam_rest * (1.0 + dv / C_KM_S) * (1.0 + _Z)
     s = np.linspace(-9.0 * width, 9.0 * width, 40001)
-    lam = centre * np.exp(s)
+    lam = center * np.exp(s)
     profile = np.exp(-0.5 * (s / width) ** 2) / (width * np.sqrt(2.0 * np.pi))
     trans = np.interp(lam, fw, ft, left=0.0, right=0.0)
     delta_response = lam_rest * (1.0 + dv / C_KM_S) * trans / (c_aa * norm)
