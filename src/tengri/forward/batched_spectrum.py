@@ -124,8 +124,8 @@ def check_template_model(model) -> None:
         Template model. Its spectroscopy must be configured, and it must not use the
         spectrum LUT, line fluxes, line ratios, spectral indices, emission lines with a Cloudy
         prior, a spectral covariance or a Student-t or calibration-floor noise model.
-        Emission lines with ``eline_mode='fitted'`` or ``'marginalized'`` (flat or
-        model-centered prior) are accepted, in kinematic groups (``eline_kinematics``)
+        Emission lines with ``mode='fitted'`` or ``'marginalized'`` (flat or
+        model-centered prior) are accepted, in kinematic groups (``LineTreatment.kinematics``)
         as on the per-galaxy path. The redshift may be free, fixed or a
         ``catalog_z_range`` window: each galaxy's ``obs.z`` is the redshift used. A pixel
         covariance is a per-galaxy input (:class:`~tengri.observation.batched.GalaxySpectrum`)
@@ -162,8 +162,8 @@ def check_template_model(model) -> None:
     if line_treatment.mode == "marginalized" and line_treatment.prior_type == "cloudy":
         raise ValueError(
             "template model marginalizes emission lines with a Cloudy prior "
-            "(eline_prior_type='cloudy'), which the batched likelihood does not evaluate; "
-            "use eline_prior_type='flat', or eline_mode='fitted' or 'off'"
+            "(prior_type='cloudy'), which the batched likelihood does not evaluate; "
+            "use prior_type='flat', or mode='fitted' or 'off'"
         )
     if line_treatment.mode == "marginalized" and line_treatment.prior_type == "model":
         model_line_match(model, batched_line_set(model).independent_wavelengths)
@@ -516,14 +516,14 @@ def predict_batched_observables(
     -------
     dict
         ``"spec_fnu"`` of shape ``(n_max,)``, F_nu [erg/s/cm^2/Hz], zero on padded
-        and masked pixels. With ``eline_mode="fitted"`` the line model
+        and masked pixels. With ``mode="fitted"`` the line model
         ``G_eff @ a`` is added to the calibrated continuum before the pixel mask,
         with ``a`` the ``eline_amp_*`` entries of ``params``. With
-        ``eline_mode="marginalized"`` ``spec_fnu`` is the calibrated continuum alone:
+        ``mode="marginalized"`` ``spec_fnu`` is the calibrated continuum alone:
         the line columns enter the likelihood through :func:`batched_eline_design`.
         ``"phot_fnu"`` of
         shape ``(n_filt,)`` when ``spec.has_phot``, otherwise shape ``(0,)``.
-        With ``eline_mode="marginalized"`` and ``eline_prior_type="model"`` the dict also
+        With ``mode="marginalized"`` and ``prior_type="model"`` the dict also
         carries ``"log_line_lums_attenuated"``, shape ``(n_model_lines,)``
         [dex, log10 erg/s], the attenuated line luminosities of the same forward that
         paints the spectrum.

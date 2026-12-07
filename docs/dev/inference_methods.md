@@ -1695,7 +1695,7 @@ and a `(n_draws, n_pixels)` memory spike on spectroscopy models
 - `data_type` one of `"photometry"`, `"spectroscopy"`, or `"joint"` (any concatenation
   of these fitter data types, scored via `loss_functions._build_prediction`);
 - no emission-line channel whose *amplitudes* are nuisance parameters -- either already
-  marginalized (`eline_marginalize`) or free (`eline_mode="fitted"`). A **measured**
+  marginalized (`eline_marginalize`) or free (`mode="fitted"`). A **measured**
   line-flux channel is admitted (#2360): its prediction is proportional to `M` by the same
   structure photometry is, since the nebular grid tabulates luminosity per ionizing photon
   and multiplies by `Q_H` afterwards with `neb_logU` an independent grid axis, so

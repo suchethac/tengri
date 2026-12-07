@@ -246,14 +246,14 @@ def pointwise_log_likelihood(fitter, samples: Mapping, *, n_draws: int | None = 
 
     **Marginalized emission lines.** Integrating the line amplitudes out couples
     the pixels, so the marginal likelihood has no pointwise terms. With the flat
-    amplitude prior (``eline_prior_type="flat"``), each draw :math:`\theta_s` is
+    amplitude prior (``prior_type="flat"``), each draw :math:`\theta_s` is
     paired with amplitudes :math:`a_s` drawn from their Gaussian conditional
     posterior :math:`p(a \mid \theta_s, d)`, which makes :math:`(\theta_s, a_s)`
     a draw of the joint posterior, and the terms are those of the same model
-    with the amplitudes as parameters (``eline_mode="fitted"``). The conditional
+    with the amplitudes as parameters (``mode="fitted"``). The conditional
     moments come from that model's own likelihood (one gradient and one Hessian
     with respect to the amplitudes, exact because it is quadratic in them) and
-    the Gaussian prior of width ``eline_prior_sigma``.
+    the Gaussian prior of width ``LineTreatment.prior_sigma``.
 
     Likelihoods that couple data points or are not Gaussian otherwise fail the
     check and are refused: the model- or Cloudy-centered line priors,
@@ -317,7 +317,7 @@ def pointwise_log_likelihood(fitter, samples: Mapping, *, n_draws: int | None = 
             f"({sums[1]:.6g} without the normalization) and "
             f"the log-likelihood is {reference:.6g}. Marginalized emission lines or "
             "calibration, a pixel covariance, Student-t noise and upper limits are not "
-            "supported; sample the line amplitudes with eline_mode='fitted', or pass your "
+            "supported; sample the line amplitudes with mode='fitted', or pass your "
             "own (n_draws, n_data) array to waic() or loo()."
         )
     matrix = jax.lax.map(lambda params: terms(params)[0], draws)
@@ -327,7 +327,7 @@ def pointwise_log_likelihood(fitter, samples: Mapping, *, n_draws: int | None = 
 def _fitted_line_sibling(fitter):
     """The fitter's model with the emission-line amplitudes as parameters.
 
-    Same model, data and noise, with ``eline_mode="fitted"`` on the spectroscopy and
+    Same model, data and noise, with ``mode="fitted"`` on the spectroscopy and
     the exact forward path. Refuses a line prior other than the flat one, whose
     conditional posterior has no closed form here.
     """
@@ -339,7 +339,7 @@ def _fitted_line_sibling(fitter):
     if prior_type != "flat":
         raise ValueError(
             "pointwise log-likelihood with marginalized emission lines supports "
-            f"eline_prior_type='flat' only, got {prior_type!r}; its amplitudes are "
+            f"prior_type='flat' only, got {prior_type!r}; its amplitudes are "
             "redrawn from their conditional posterior, which has no closed form under "
             "the model- or Cloudy-centered prior"
         )

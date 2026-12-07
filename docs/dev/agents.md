@@ -429,7 +429,7 @@ All major components are implemented and tested:
 
 ## What is NOT yet implemented
 
-- `eline_mode="fitted"` full posterior — line amplitudes as free params works for MAP/VI but broad component model still has rough edges
+- `mode="fitted"` full posterior — line amplitudes as free params works for MAP/VI but broad component model still has rough edges
 - Feltre+2016 NLR backend (`NotImplementedError` stub in `nlr.py`)
 - GPU benchmarks (all timing numbers are CPU)
 - ADAF model equations verified against Mahadevan (1997) — flagged for rewrite
