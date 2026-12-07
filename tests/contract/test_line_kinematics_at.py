@@ -327,3 +327,22 @@ def test_the_declaration_moves_no_value(name):
             assert np.array_equal(fresh[key], want), key
         else:
             chex.assert_trees_all_close(fresh[key], want, rtol=1e-12, atol=_noise_floor(want))
+
+
+def test_resolved_rendered_components_take_the_group_of_a_catalog_blend():
+    """Cue renders C IV as 1548.19 and 1550.77; the optical catalog carries one 1549.48 entry."""
+    waves = _cue_rendered_waves()
+    civ = np.isclose(waves, 1548.19, atol=0.01) | np.isclose(waves, 1550.77, atol=0.01)
+    assert civ.sum() == 2
+    obs = _grouped(LineList.default_optical(), {"broad": {"lines": ["CIV_1549"]}})
+    index = kinematic_membership(obs, waves).index
+    np.testing.assert_array_equal(index[civ], [1, 1])
+    assert index[~civ].max() == 0
+
+
+def test_a_rendered_component_between_blends_of_two_groups_is_refused():
+    catalog = LineList.from_names(["CIV_1549", "HeII_1640"])
+    catalog = dataclasses.replace(catalog, wavelengths=jnp.array([1549.0, 1555.0]))
+    obs = _grouped(catalog, {"a": {"lines": ["CIV_1549"]}, "b": {"lines": ["HeII_1640"]}})
+    with pytest.raises(ValueError, match="covered by blended"):
+        kinematic_membership(obs, np.array([1551.0, 1552.0]))

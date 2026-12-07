@@ -1168,7 +1168,9 @@ def kinematic_membership(observation, rest_wavelengths) -> KinematicMembership:
     groups the nearer wins). A rendered line with none within it is a blend when every
     component of one catalog multiplet (the lines of one species) lies within
     :data:`LINE_BLEND_TOL_AA`, as C IV 1549.48 does against the resolved 1548.19 and 1550.77;
-    it takes the components' group. Every other rendered line takes the default group. Added
+    it takes the components' group. Conversely a catalog blend (C IV 1549.48) covers the resolved
+    rendered components (1548.19, 1550.77) when two or more lie within :data:`LINE_BLEND_TOL_AA`
+    of it; they take its group. Every other rendered line takes the default group. Added
     components (``<line>__<group>``) are spectrum-side columns only and never rendered. Rest
     wavelengths are used, so the membership does not depend on the redshift.
     """
@@ -1201,10 +1203,12 @@ def kinematic_membership(observation, rest_wavelengths) -> KinematicMembership:
             "kinematic groups, so its group is ambiguous"
         )
     index = np.where(matched, cat_group[nearest] if cat_waves.size else 0, 0)
+    resolved = matched.copy()
     for sp in dict.fromkeys(species):
         components = cat_waves[species == sp]
         n_within = np.asarray(_match_to_catalog(waves, components, LINE_BLEND_TOL_AA)[2])
         blend = ~matched & (components.size > 1) & (n_within == components.size)
+        resolved |= blend
         member_groups = set(cat_group[species == sp])
         if blend.any() and len(member_groups) > 1:
             raise ValueError(
@@ -1213,6 +1217,32 @@ def kinematic_membership(observation, rest_wavelengths) -> KinematicMembership:
             )
         if blend.any():
             index[blend] = member_groups.pop()
+    # Reverse blend: a catalog entry with two or more unresolved rendered lines within the blend
+    # tolerance is their blend; they take its group, and two such entries of different groups
+    # are ambiguous.
+    free = ~resolved
+    if free.any() and cat_waves.size:
+        covered = np.asarray(_match_to_catalog(cat_waves, waves[free], LINE_BLEND_TOL_AA)[2]) > 1
+        found = [
+            (
+                g,
+                np.asarray(
+                    _match_to_catalog(
+                        waves, cat_waves[covered & (cat_group == g)], LINE_BLEND_TOL_AA
+                    )[1]
+                ),
+            )
+            for g in range(len(groups))
+            if (covered & (cat_group == g)).any()
+        ]
+        n_groups = np.sum([hit for _, hit in found], axis=0) if found else np.zeros(waves.shape)
+        if (free & (n_groups > 1)).any():
+            raise ValueError(
+                f"rendered line at {waves[free & (n_groups > 1)][0]:.2f} A is covered by blended "
+                "catalog entries of two kinematic groups, so its group is ambiguous"
+            )
+        for g, hit in found:
+            index[free & hit] = g
     return KinematicMembership(groups, index)
 
 
