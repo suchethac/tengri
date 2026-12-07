@@ -1,0 +1,79 @@
+# TEMPORARY debug workflow. Never merge. Branch debug/main-ci-reds only.
+name: Debug main CI reds
+
+on:
+  push:
+    branches: [debug/main-ci-reds]
+
+permissions:
+  contents: read
+
+env:
+  SETUPTOOLS_SCM_PRETEND_VERSION_FOR_DSPS: "0.4.7"
+  PIP_CONSTRAINT: ${{ github.workspace }}/.github/ci-constraints.txt
+
+jobs:
+  debug:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: two-files
+            paths: tests/contract/test_band_projection_sweep.py tests/contract/test_channel_engine_sweep.py tests/contract/test_redshift_runtime_sweep.py
+            extra: --tb=long -rf
+          - name: full-contract
+            paths: tests/contract
+            extra: --maxfail=1 --tb=long -rf
+    env:
+      TENGRI_JAX_CACHE_MAX_GB: "1.55"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - id: ssp_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: data/ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5
+          key: ssp-mist_c3k_hr_wNE-v1
+      - if: steps.ssp_cache.outputs.cache-hit != 'true'
+        run: python -c "from tengri._data_setup import download_ssp; download_ssp('mist_c3k_hr_chabrier_wNE')"
+      - id: ssp_cache_noNE
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: data/ssp_mist_c3k_hr_chabrier_noNE.h5
+          key: ssp-mist_c3k_hr_noNE-v1
+      - if: steps.ssp_cache_noNE.outputs.cache-hit != 'true'
+        run: python -c "from tengri._data_setup import download_ssp; download_ssp('mist_c3k_hr_chabrier_noNE')"
+      - id: jaxver
+        run: echo "v=$(python -c "from importlib.metadata import version; print(version('jax'))")" >> "$GITHUB_OUTPUT"
+      - id: week
+        run: echo "w=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+      - id: jax_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/tengri_jax_cache
+          key: tengri-jax-test-contract-${{ hashFiles('pyproject.toml') }}-jax${{ steps.jaxver.outputs.v }}-${{ steps.week.outputs.w }}
+          restore-keys: |
+            tengri-jax-test-contract-${{ hashFiles('pyproject.toml') }}-
+            tengri-jax-test-contract-
+      # Monitor runs in the pytest step so its lines land in the live log even if the runner dies.
+      - name: pytest with memory monitor
+        run: |
+          (while true; do date; free -m; ps -eo pid,rss,etime,args --sort=-rss | head -6 | cut -c1-200; sleep 30; done) &
+          monitor=$!
+          s=0
+          pytest ${{ matrix.paths }} -v -n 2 \
+            --timeout=600 --timeout-method=signal \
+            --durations=60 --durations-min=5 \
+            --ignore=tests/crossval \
+            --ignore=tests/regression/paper/test_draine2021_pah_loader.py \
+            --ignore=tests/regression/synthesizer_parity/test_nebular_continuum.py \
+            --ignore=tests/regression/synthesizer_parity/test_nebular_fesc.py \
+            ${{ matrix.extra }} || s=$?
+          kill $monitor
+          exit $s
