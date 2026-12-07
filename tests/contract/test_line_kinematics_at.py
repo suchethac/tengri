@@ -1,30 +1,41 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """The one width/offset lookup for lines a model renders: ``line_kinematics_at``.
 
-The observation's kinematic groups are the single source of an emission line's
-width and velocity offset (owner ruling 2026-11-16). Lines the model renders (the
-nebular backend's catalog, for the forward spectrum and the band tables) take the
-group of the spectroscopic catalog line they are, matched by rest wavelength at
-build with the one tolerance; every other line, and every line of a
-photometry-only observation, takes the default group. These tests pin the
-membership rule, its refusals and records, its independence of redshift, its use
-under ``jit``, and the declaration of the default pair whenever lines are rendered.
+The observation's kinematic groups are the single source of an emission line's width and
+velocity offset. Lines the model renders (the nebular backend's catalog, for the forward
+spectrum and the band tables) take the group of the spectroscopic catalog line they are,
+matched by rest wavelength at build with the one matcher; every other line, and every line of
+a photometry-only observation, takes the default group. These tests pin the membership rule
+on the real line catalogs, its refusals, its independence of redshift, its use under ``jit``,
+the declaration of the default pair whenever lines are rendered, and that declaring it moves
+no value.
 """
 
 from __future__ import annotations
 
+import dataclasses
 from types import SimpleNamespace
+from unittest import mock
 
+import chex
 import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from tengri import Fixed, Observation, Photometry, Spectroscopy, Uniform
+from tengri.config.exceptions import ConfigError
 from tengri.observation.eline_marginalization import (
-    LINE_MATCH_TOL_AA,
+    LINE_BLEND_TOL_AA,
+    LINE_IDENTITY_TOL_AA,
+    _match_to_catalog,
     kinematic_membership,
     line_kinematics_at,
 )
+from tengri.observation.line_list import LineList
+from tests._data_skip import requires_cue_weights
+from tests._jit_parity import _noise_floor
+from tests.contract import _line_kinematics_cases as cases
 
 pytestmark = pytest.mark.contract
 
@@ -38,15 +49,17 @@ _PARAMS = {
 }
 
 
-def _observation(names, waves, groups):
-    """An observation stand-in whose spectroscopy carries a grouped catalog."""
-    catalog = SimpleNamespace(
-        names=tuple(names),
-        wavelengths=np.asarray(waves, dtype=float),
-        line_groups=tuple(groups),
-        kinematic_groups=tuple(dict.fromkeys(groups)),
-    )
+def _observation(catalog):
+    """An observation stand-in whose spectroscopy carries a real, grouped catalog."""
     return SimpleNamespace(spectroscopy=SimpleNamespace(effective_catalog=catalog))
+
+
+def _grouped(base, groups):
+    return _observation(base.with_kinematics(groups))
+
+
+def _at(wave):
+    return np.array([wave])
 
 
 def test_photometry_only_puts_every_rendered_line_in_the_default_group():
@@ -57,58 +70,116 @@ def test_photometry_only_puts_every_rendered_line_in_the_default_group():
 
 
 def test_a_rendered_line_takes_its_catalog_lines_group():
-    """H-alpha in the 'broad' group reads the broad pair; the other lines read the default."""
-    obs = _observation(["Hbeta", "Halpha"], [4862.69, 6564.61], ["", "broad"])
+    obs = _grouped(LineList.default_optical(), {"broad": {"lines": ["Halpha"]}})
     sigma, dv = line_kinematics_at(_PARAMS, {}, obs, _RENDERED)
     np.testing.assert_array_equal(np.asarray(sigma), [80.0, 80.0, 1500.0, 80.0])
     np.testing.assert_array_equal(np.asarray(dv), [10.0, 10.0, 300.0, 10.0])
 
 
 def test_fixed_values_are_read_when_not_sampled():
-    obs = _observation(["Halpha"], [6564.61], ["broad"])
+    obs = _grouped(LineList.default_optical(), {"broad": {"lines": ["Halpha"]}})
     sigma, _ = line_kinematics_at({}, {"eline_sigma_kms_broad": 900.0}, obs, _RENDERED)
     np.testing.assert_array_equal(np.asarray(sigma), [0.0, 0.0, 900.0, 0.0])
 
 
 def test_added_components_are_never_rendered():
     """'<line>__<group>' columns are spectrum-side only: the rendered H-alpha stays default."""
-    obs = _observation(["Halpha", "Halpha__broad"], [6564.61, 6564.61], ["", "broad"])
-    membership = kinematic_membership(obs, _RENDERED)
-    np.testing.assert_array_equal(membership.index, [0, 0, 0, 0])
+    obs = _grouped(LineList.default_optical(), {"broad": {"lines": ["Halpha"], "add": True}})
+    assert "Halpha__broad" in obs.spectroscopy.effective_catalog.names
+    np.testing.assert_array_equal(kinematic_membership(obs, _RENDERED).index, [0, 0, 0, 0])
 
 
-def test_a_line_matching_two_catalog_lines_is_refused():
-    obs = _observation(["A", "B"], [6564.40, 6564.80], ["", "broad"])
-    with pytest.raises(ValueError, match="ambiguous"):
-        kinematic_membership(obs, _RENDERED)
+# ---- ambiguity: the real HeI 3889 / H8 pair, 0.41 A apart ----------------------------------
+
+_HEI, _H8 = 3889.74, 3890.15
 
 
-def test_a_grouped_line_nothing_renders_is_recorded():
-    """A group set on a line the model does not render is reported, not dropped silently."""
-    obs = _observation(["Halpha", "HeII_1640"], [6564.61, 1640.42], ["broad", "broad"])
-    membership = kinematic_membership(obs, _RENDERED)
-    assert membership.unrendered == ("HeII_1640",)
+def test_near_pair_in_one_group_is_not_ambiguous():
+    """The real default catalog carries the pair; both in the default group is no conflict."""
+    catalog = LineList.default_optical()
+    assert {"HeI_3889", "H8"} <= set(catalog.names)
+    membership = kinematic_membership(_observation(catalog), np.array([_HEI, _H8]))
+    np.testing.assert_array_equal(membership.index, [0, 0])
 
 
-def test_the_match_tolerance_is_the_one_constant():
-    obs = _observation(["Halpha"], [6564.61 + 0.9 * LINE_MATCH_TOL_AA], ["broad"])
-    assert kinematic_membership(obs, _RENDERED).index[2] == 1
-    obs = _observation(["Halpha"], [6564.61 + 1.1 * LINE_MATCH_TOL_AA], ["broad"])
-    assert kinematic_membership(obs, _RENDERED).index[2] == 0
+def test_near_pair_in_two_groups_takes_the_nearest_line():
+    obs = _grouped(
+        LineList.default_optical(), {"a": {"lines": ["HeI_3889"]}, "b": {"lines": ["H8"]}}
+    )
+    membership = kinematic_membership(obs, np.array([_HEI, _H8]))
+    assert membership.groups == ("", "a", "b")
+    np.testing.assert_array_equal(membership.index, [1, 2])
 
 
-def test_membership_does_not_depend_on_the_redshift():
-    """Rest wavelengths decide membership, so a per-galaxy runtime redshift cannot change it."""
-    obs = _observation(["Halpha"], [6564.61], ["broad"])
-    at_low = line_kinematics_at({**_PARAMS, "redshift": 0.1}, {}, obs, _RENDERED)
-    at_high = line_kinematics_at({**_PARAMS, "redshift": 2.0}, {}, obs, _RENDERED)
-    for a, b in zip(at_low, at_high):
-        np.testing.assert_array_equal(np.asarray(a), np.asarray(b))
+def test_real_rendered_catalog_resolves_against_the_default_catalog():
+    """The full Cue catalog (HeI 3889 and H8 both rendered) matches the real catalog."""
+    waves = _cue_rendered_waves()
+    assert {_HEI, _H8} <= {round(float(w), 2) for w in waves}
+    obs = _grouped(
+        LineList.default_optical(), {"a": {"lines": ["HeI_3889"]}, "b": {"lines": ["H8"]}}
+    )
+    index = kinematic_membership(obs, waves).index
+    assert index[np.isclose(waves, _HEI, atol=0.01)][0] == 1
+    assert index[np.isclose(waves, _H8, atol=0.01)][0] == 2
+
+
+def test_an_exact_tie_between_two_groups_is_refused():
+    catalog = LineList.from_names(["HeI_3889", "H8"])
+    catalog = dataclasses.replace(catalog, wavelengths=jnp.array([1000.0, 1001.0]))
+    obs = _grouped(catalog, {"a": {"lines": ["HeI_3889"]}, "b": {"lines": ["H8"]}})
+    with pytest.raises(ValueError, match="equally near"):
+        kinematic_membership(obs, _at(1000.5))
+    # An exact tie inside one group is no conflict.
+    same = _grouped(catalog, {"a": {"lines": ["HeI_3889", "H8"]}})
+    assert kinematic_membership(same, _at(1000.5)).index[0] == 1
+
+
+def test_the_identity_tolerance_is_the_one_constant():
+    base = LineList.default_optical()
+    groups = {"broad": {"lines": ["Halpha"]}}
+    inside = dataclasses.replace(base, wavelengths=jnp.asarray(base.wavelengths))
+    halpha = float(base.wavelengths[list(base.names).index("Halpha")])
+    obs = _grouped(inside, groups)
+    assert kinematic_membership(obs, _at(halpha + 0.9 * LINE_IDENTITY_TOL_AA)).index[0] == 1
+    assert kinematic_membership(obs, _at(halpha + 1.1 * LINE_IDENTITY_TOL_AA)).index[0] == 0
+
+
+def test_an_empty_catalog_puts_every_line_in_the_default_group():
+    obs = _observation(LineList.from_names([]))
+    np.testing.assert_array_equal(kinematic_membership(obs, _RENDERED).index, [0, 0, 0, 0])
+
+
+# ---- blended multiplets -------------------------------------------------------------------
+
+_CIV_BLEND = 1549.48  # the blended entry of the optical catalog and of CB_19
+
+
+def test_a_rendered_blend_takes_the_group_of_its_resolved_components():
+    catalog = LineList.default_uv()
+    assert {"CIV_1548", "CIV_1551"} <= set(catalog.names)
+    obs = _grouped(catalog, {"broad": {"lines": ["CIV_1548", "CIV_1551"]}})
+    membership = kinematic_membership(obs, np.array([_CIV_BLEND, 3000.0, 1640.42]))
+    np.testing.assert_array_equal(membership.index, [1, 0, 0])
+
+
+def test_a_blend_across_two_groups_is_refused():
+    obs = _grouped(LineList.default_uv(), {"broad": {"lines": ["CIV_1548"]}})
+    with pytest.raises(ValueError, match="blends C4"):
+        kinematic_membership(obs, _at(_CIV_BLEND))
+
+
+def test_a_line_between_unrelated_catalog_lines_stays_default():
+    obs = _grouped(LineList.default_uv(), {"broad": {"lines": ["CIV_1548", "CIV_1551"]}})
+    far = 1548.19 + 1.5 * LINE_BLEND_TOL_AA
+    np.testing.assert_array_equal(kinematic_membership(obs, _at(far)).index, [0])
+
+
+# ---- jit, matcher, snap ---------------------------------------------------------------------
 
 
 def test_jit_traces_only_parameter_values():
     """Under jit the membership is static; a traced wavelength array is refused."""
-    obs = _observation(["Halpha"], [6564.61], ["broad"])
+    obs = _grouped(LineList.default_optical(), {"broad": {"lines": ["Halpha"]}})
     fn = jax.jit(lambda p: line_kinematics_at(p, {}, obs, _RENDERED))
     sigma, _ = fn({k: jnp.asarray(v) for k, v in _PARAMS.items()})
     np.testing.assert_array_equal(np.asarray(sigma), [80.0, 80.0, 1500.0, 80.0])
@@ -122,28 +193,137 @@ def test_jit_traces_only_parameter_values():
         jax.jit(lambda w: line_kinematics_at(_PARAMS, {}, obs, w))(jnp.asarray(_RENDERED))
 
 
-def test_the_default_pair_is_declared_whenever_lines_are_rendered(ssp_data_fsps):
-    """A photometry-only model with Cue declares the pair, Fixed at the line-fitting defaults."""
-    from tengri import DEFAULT, Fixed, Observation, Photometry, SEDModel
+def test_the_matcher_runs_on_traced_arrays():
+    catalog = jnp.array([4862.69, 5008.24, 6564.61])
+    nearest, matched, n_within = jax.jit(
+        lambda t: _match_to_catalog(t, catalog, LINE_IDENTITY_TOL_AA)
+    )(jnp.array([5008.0, 4000.0]))
+    np.testing.assert_array_equal(np.asarray(nearest)[0], 1)
+    np.testing.assert_array_equal(np.asarray(matched), [True, False])
+    np.testing.assert_array_equal(np.asarray(n_within), [1, 0])
+
+
+@requires_cue_weights
+def test_the_nebular_catalog_snap_goes_through_the_shared_matcher():
+    from tengri.forward.sed_model import _snap_to_nebular_catalog
+
+    model = cases.photometry_model()
+    with mock.patch(
+        "tengri.observation.eline_marginalization._match_to_catalog", wraps=_match_to_catalog
+    ) as matcher:
+        snapped = np.asarray(_snap_to_nebular_catalog(model, np.array([6564.5, 4000.0])))
+    assert matcher.call_count == 1
+    assert snapped[0] != 6564.5 and snapped[1] == 4000.0
+
+
+# ---- real models -----------------------------------------------------------------------------
+
+
+def _cue_rendered_waves():
+    model = cases.photometry_model_full_catalog()
+    return np.asarray(model.predict_state({}).derived["line_waves"])
+
+
+@requires_cue_weights
+def test_membership_does_not_depend_on_the_redshift():
+    """Two real models at different redshifts render the same rest lines, so the same groups."""
+    memberships = []
+    for z in (0.1, 1.5):
+        spectroscopy = Spectroscopy(
+            wave_obs=jnp.linspace(4500.0, 7500.0, 50),
+            resolution=1500.0,
+            eline_mode="marginalized",
+            eline_prior_sigma=1.0e-14,
+            eline_kinematics={"broad": {"lines": ["Halpha"]}},
+        )
+        model = cases.build(Observation(spectroscopy=spectroscopy), redshift=Fixed(z))
+        waves = np.asarray(model.predict_state({}).derived["line_waves"])
+        memberships.append(kinematic_membership(model.observation, waves))
+    assert memberships[0].groups == memberships[1].groups == ("", "broad")
+    np.testing.assert_array_equal(memberships[0].index, memberships[1].index)
+    assert memberships[0].index.max() == 1
+
+
+def test_observation_cache_key_sees_group_membership():
+    def key(lines):
+        spectroscopy = Spectroscopy(
+            wave_obs=jnp.linspace(4500.0, 7500.0, 50),
+            resolution=1500.0,
+            eline_mode="marginalized",
+            eline_prior_sigma=1.0e-14,
+            eline_kinematics={"broad": {"lines": lines}},
+        )
+        return Observation(spectroscopy=spectroscopy).cache_key()
+
+    assert key(["Halpha"]) != key(["Hbeta"])
+    assert key(["Halpha"]) == key(["Halpha"])
+
+
+# ---- declaration -------------------------------------------------------------------------------
+
+_PAIR = ("eline_sigma_kms", "eline_delta_v_kms")
+_RENDERING = ("cue", "cloudy", "cb19", "gutkin16", "mappings")
+_NOT_RENDERING = ("ssp", "off", "none", "mappings_agn")
+
+
+def _declared(mode):
+    from tengri.parameters._builders import _build_param_registry
+
+    registry, _ = _build_param_registry(["delayed"], nebular=mode)
+    return set(registry)
+
+
+@pytest.mark.parametrize("mode", _RENDERING)
+def test_the_pair_is_declared_for_every_line_rendering_backend(mode):
+    from tengri.components.nebular._models import nebular_mode_renders_lines
+
+    assert nebular_mode_renders_lines(mode)
+    assert set(_PAIR) <= _declared(mode)
+
+
+@pytest.mark.parametrize("mode", _NOT_RENDERING)
+def test_the_pair_is_absent_when_no_lines_are_rendered(mode):
+    from tengri.components.nebular._models import nebular_mode_renders_lines
+
+    assert not nebular_mode_renders_lines(mode)
+    assert not set(_PAIR) & _declared(mode)
+
+
+@requires_cue_weights
+def test_a_cue_photometry_model_declares_the_pair_fixed():
     from tengri.components.nebular._params import ELINE_PARAMS
 
     defaults = {d.name: float(d.prior.value) for d in ELINE_PARAMS}
-    with_lines = SEDModel.build(
-        ssp_data=ssp_data_fsps,
-        observation=Observation(photometry=Photometry.from_names(["sdss_r"])),
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
-        redshift=Fixed(0.1),
-    )
-    fixed = dict(with_lines.spec.get_fixed_values())
-    for name in ("eline_sigma_kms", "eline_delta_v_kms"):
-        assert name not in with_lines.spec.free_params, name
+    model = cases.photometry_model()
+    fixed = dict(model.spec.get_fixed_values())
+    for name in _PAIR:
+        assert name not in model.spec.free_params, name
         assert float(fixed[name]) == defaults[name], name
 
-    no_lines = SEDModel.build(
-        ssp_data=ssp_data_fsps,
-        observation=Observation(photometry=Photometry.from_names(["sdss_r"])),
-        neb={"type": "none"},
-        redshift=Fixed(0.1),
-    )
-    names = set(no_lines.spec.free_params) | set(no_lines.spec.get_fixed_values())
-    assert "eline_sigma_kms" not in names
+
+@requires_cue_weights
+def test_freeing_a_pair_nothing_reads_is_refused():
+    observation = Observation(photometry=Photometry.from_names(["sdss_r"]))
+    with pytest.raises(ConfigError, match="eline_sigma_kms cannot be free"):
+        cases.build(observation, eline_sigma_kms=Uniform(0.0, 500.0))
+
+
+# ---- declaring the pair moves no value ----------------------------------------------------------
+
+
+@requires_cue_weights
+@pytest.mark.parametrize("name", list(cases.CASES))
+def test_the_declaration_moves_no_value(name):
+    """Outputs and free parameters equal the golden captured on main before the pair existed.
+
+    Exact on the platform and jax version that captured it; elsewhere compared at a tolerance
+    derived from the stored values, since XLA's last bits differ across platforms and releases.
+    """
+    golden, stored = cases.load_golden(name)
+    record, fresh = cases.capture(name)
+    assert record["free_params"] == golden["free_params"]
+    for key, want in stored.items():
+        if record["environment"] == golden["environment"]:
+            assert np.array_equal(fresh[key], want), key
+        else:
+            chex.assert_trees_all_close(fresh[key], want, rtol=1e-12, atol=_noise_floor(want))
