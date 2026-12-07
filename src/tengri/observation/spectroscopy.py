@@ -39,7 +39,11 @@ from tengri.observation.calibration_segments import (
 from tengri.observation.constants import ELINE_BROAD_RETIRED, ELINE_MODES
 from tengri.observation.spectrum import first_invalid_wavelength
 from tengri.parameters.priors import Distribution, Gaussian
-from tengri.utils.wave_unit import check_wavelength_plausible, to_angstrom
+from tengri.utils.wave_unit import (
+    check_wavelength_plausible,
+    convert_spectral_flux,
+    to_angstrom,
+)
 
 if TYPE_CHECKING:
     from tengri.observation.line_list import LineList
@@ -64,20 +68,6 @@ def _kinematics_as_mapping(
 def _x1d_flux_to_cgs(values: np.ndarray, unit: str | None, wave_aa: np.ndarray) -> np.ndarray:
     """Convert one x1d flux column from its TUNIT to erg/s/cm2/Hz (#3544).
 
-    Parameters
-    ----------
-    values : ndarray, shape (n_pix,)
-        Column values in ``unit``.
-    unit : str or None
-        The column's TUNIT. None or empty is refused.
-    wave_aa : ndarray, shape (n_pix,)
-        Wavelength [Angstrom], used to convert F_lambda units per pixel.
-
-    Returns
-    -------
-    ndarray, shape (n_pix,)
-        Spectral flux density [erg/s/cm2/Hz].
-
     Raises
     ------
     ValueError
@@ -87,14 +77,7 @@ def _x1d_flux_to_cgs(values: np.ndarray, unit: str | None, wave_aa: np.ndarray) 
 
     if not unit:
         raise ValueError("x1d flux column has no TUNIT; cannot tell its flux unit")
-    try:
-        quantity = values * u.Unit(unit)
-        return quantity.to_value(
-            u.erg / u.s / u.cm**2 / u.Hz,
-            equivalencies=u.spectral_density(wave_aa * u.AA),
-        )
-    except ValueError as exc:
-        raise ValueError(f"x1d flux unit {unit!r} is not convertible to erg/s/cm2/Hz") from exc
+    return convert_spectral_flux(values, unit, wave_aa, u.erg / u.s / u.cm**2 / u.Hz)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1191,13 +1174,13 @@ class Spectroscopy:
             header = hdul[ext].header if hasattr(hdul[ext], "header") else {}
             primary_header = hdul[0].header
 
-            wave_um = np.asarray(data["WAVELENGTH"], dtype=np.float64)
+            wave_um = jnp.asarray(data["WAVELENGTH"], dtype=jnp.float64)
             flux_raw = np.asarray(data["FLUX"], dtype=np.float64)
             err_raw = np.asarray(data["FLUX_ERROR"], dtype=np.float64)
             flux_unit = data.columns["FLUX"].unit
             err_unit = data.columns["FLUX_ERROR"].unit
 
-        wave_aa = wave_um * 1e4
+        wave_aa = np.asarray(wave_um) * 1e4
         flux_cgs = jnp.asarray(_x1d_flux_to_cgs(flux_raw, flux_unit, wave_aa))
         err_cgs = jnp.asarray(_x1d_flux_to_cgs(err_raw, err_unit, wave_aa))
 
