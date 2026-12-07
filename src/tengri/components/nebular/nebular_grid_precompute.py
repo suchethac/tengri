@@ -54,7 +54,6 @@ import jax.numpy as jnp
 import numpy as np
 
 from tengri.components.nebular._params import (
-    DEFAULT_NEB_ELINE_SIGMA_KMS,
     DEFAULT_NEB_FDUST_FRAC,
     DEFAULT_NEB_FESC,
     PARAMS as _NEB_PARAM_DECLARATIONS,
@@ -79,6 +78,7 @@ from tengri.components.nebular.nebular_grid_dust_build import (
 )
 from tengri.components.stellar.reference_history import reference_history_params
 from tengri.config.exceptions import PrecomputeRefusal
+from tengri.observation.eline_marginalization import line_kinematics_at
 from tengri.parameters.resolve import merge_fixed_params
 from tengri.parameters.timing import reference_timing_fracs
 from tengri.parameters.translate import LOG10_ZSUN
@@ -86,6 +86,7 @@ from tengri.protocols.component import declared_default
 from tengri.utils.filter_convention import FilterConvention
 from tengri.utils.grid_interp import interp_nd_pchip
 from tengri.utils.host_array import device_table
+from tengri.utils.physics_constants import C_KM_S
 from tengri.utils.scale import apply_log10_scale, pow10, representable_floor
 
 #: Parameters that may become grid axes when free. ``met_logzsol`` sets the
@@ -1967,7 +1968,9 @@ def _split_band_fields(
     if request is None:
         lnz = ln1pz_grid(ref_z, ref_z, 1)
         profiles = jax.vmap(
-            lambda unit: render_nebular_lines(shifted_waves, unit, jnp.asarray(wave_np), 0.0, sigma)
+            lambda unit: render_nebular_lines(
+                shifted_waves, unit, jnp.asarray(wave_np), 0.0, sigma
+            )
         )(jnp.eye(n_lines))
         kernel = rendered_line_band_kernel(
             profiles, wave_np, filter_waves, filter_trans, ref_z, convention=convention

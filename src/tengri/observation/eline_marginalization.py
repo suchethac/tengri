@@ -1136,6 +1136,7 @@ class KinematicMembership(NamedTuple):
     index: np.ndarray
 
 
+@jax.ensure_compile_time_eval()
 def kinematic_membership(observation, rest_wavelengths) -> KinematicMembership:
     """Assign each rendered line to the kinematic group of the catalog line it is.
 
@@ -1172,7 +1173,8 @@ def kinematic_membership(observation, rest_wavelengths) -> KinematicMembership:
     1549.48, N V 1240.81, Si IV 1396.76) take that row's group. Every other rendered line takes
     the default group. Added components (``<line>__<group>``) are spectrum-side columns only
     and never rendered. Rest wavelengths are used, so the membership does not depend on the
-    redshift.
+    redshift. Evaluated at compile time, so a call inside a trace (a nebular render) reads the
+    catalog as concrete values.
     """
     waves = np.asarray(rest_wavelengths, dtype=np.float64).reshape(-1)
     spectroscopy = getattr(observation, "spectroscopy", None)

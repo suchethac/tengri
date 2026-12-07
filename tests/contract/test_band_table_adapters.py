@@ -72,7 +72,7 @@ def _stub_bands() -> BandSpec:
 
 
 def _cloudy_spec(**overrides) -> Parameters:
-    """A CLOUDY-nebular spec with a fixed redshift and line width, the table's engaged case."""
+    """A CLOUDY-nebular spec with a fixed redshift: the table's engaged case."""
     kwargs = {
         "mean_sfh_type": "dpl",
         "nebular": "cloudy",
@@ -81,7 +81,6 @@ def _cloudy_spec(**overrides) -> Parameters:
         "cloudy_grid_path": __file__,
         "redshift": Fixed(_REDSHIFT),
         "neb_logU": Uniform(-3.0, -1.0),
-        "neb_eline_sigma_kms": Fixed(100.0),
     }
     kwargs.update(overrides)
     return Parameters(**kwargs)
@@ -107,6 +106,10 @@ def _context(spec: Parameters, *, chain=(), wave_precomp=True) -> BandTableConte
 def _cloudy_backend(grid_interp: str = "pchip") -> CloudyGridBackend:
     backend = object.__new__(CloudyGridBackend)
     object.__setattr__(backend, "_grid_interp", grid_interp)
+    # The gate reads the backend's line catalog for the kinematic groups of its lines.
+    object.__setattr__(
+        backend, "grid", types.SimpleNamespace(line_wavelengths=np.array([4861.3, 6562.8]))
+    )
     return backend
 
 
@@ -160,11 +163,12 @@ def test_cloudy_declines_on_a_free_redshift():
 
 def test_cloudy_declines_on_a_free_line_width():
     ctx = _context(
-        _cloudy_spec(neb_eline_sigma_kms=Uniform(50.0, 150.0)),
+        _cloudy_spec(eline_sigma_kms=Uniform(50.0, 150.0)),
         chain=[_nebular(_cloudy_backend())],
     )
     assert _cloudy_decline(ctx) == (
-        "neb_eline_sigma_kms is free (line band coefficients are fixed at one width)"
+        "eline_sigma_kms is free (line band coefficients are fixed at one width and offset "
+        "per line)"
     )
 
 

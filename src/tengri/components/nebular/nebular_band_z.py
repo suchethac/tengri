@@ -214,7 +214,8 @@ def delta_line_band_kernel(
     sigma_kms, delta_v_kms : array_like, shape (n_lines,), optional
         Velocity dispersion and offset of each line [km/s], the observation's kinematic
         groups through ``line_kinematics_at``; ``None`` is a delta line. A line of finite
-        width is a Gaussian in :math:`\ln\lambda` (:func:`~tengri.utils.band_projection.line_band_weights`).
+        width is a Gaussian in :math:`\ln\lambda`
+        (:func:`~tengri.utils.band_projection.line_band_weights`).
 
     Returns
     -------

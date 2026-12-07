@@ -228,7 +228,7 @@ The installed extents, read from the grid files by `grid_support('neb', <backend
 
 - **Density.** CIGALE's `ne` selects one of three tabulated electron densities (10, 100 and 1000 cm$^{-3}$). tengri's density axes are hydrogen densities: `gas_logn` ($\log_{10}n_{\rm H}$; the Cue gas parameters above give its range) for the `cue` backend and `neb_log_nH` (grid range 1 to 4) for `cb19`. The `cloudy` grid backend carries no density axis.
 
-- **Emission-line profile.** The default tengri profile is a compact-support triweight kernel of velocity dispersion `neb_eline_sigma_kms` $= 100$ km s$^{-1}$, whose FWHM is $2\,(3\sigma)\sqrt{1 - 2^{-1/3}} \approx 272$ km s$^{-1}$. CIGALE broadens each line with a Gaussian of FWHM `lines_width` $= 300$ km s$^{-1}$ by default.
+- **Emission-line profile.** The default tengri profile is a compact-support triweight kernel of velocity dispersion `eline_sigma_kms` $= 100$ km s$^{-1}$ (the observation's kinematic groups set it per line; see the observation guide), whose FWHM is $2\,(3\sigma)\sqrt{1 - 2^{-1/3}} \approx 272$ km s$^{-1}$. CIGALE broadens each line with a Gaussian of FWHM `lines_width` $= 300$ km s$^{-1}$ by default.
 
 ## References
 

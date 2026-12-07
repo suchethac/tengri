@@ -5,7 +5,7 @@ The default spectroscopy path used to convolve the whole summed SED
 (stellar continuum plus nebular lines) with a single kernel,
 sqrt(sigma_v^2 + sigma_inst^2 - sigma_lib(lambda)^2). Nebular and shock
 emission are painted at their own intrinsic velocity width
-(``neb_eline_sigma_kms``) when the rest-frame SED is built and were never
+(``eline_sigma_kms``) when the rest-frame SED is built and were never
 broadened by the SSP template library, so that kernel over-broadened them
 by the stellar velocity dispersion and, wherever the instrument resolved
 the library better than the library's own resolution, "deconvolved" a
@@ -203,7 +203,7 @@ def _hbeta_widths_across_sigma_v_and_library(ssp, neb, sigma_inst_kms):
     wave_obs = jnp.linspace(hbeta_obs - 15.0, hbeta_obs + 15.0, 2000)
     resolution = _resolution_for_sigma_inst(sigma_inst_kms)
     model = _build_model_free_sigma_v(z, wave_obs, resolution, ssp, neb)
-    sigma_gas = float(model.spec.get_distribution("neb_eline_sigma_kms").value)
+    sigma_gas = float(model.spec.get_distribution("eline_sigma_kms").value)
     p0 = dict(model.spec.sample(jax.random.PRNGKey(1)))
     p0["sfh_dpl_log_total_mass"] = jnp.asarray(10.0)
     p0["dust_tau_bc"] = jnp.asarray(0.0)
@@ -265,7 +265,7 @@ def test_hbeta_width_matches_instrument_only_formula():
     point-sampling and flux-conserving resample, which agree with each
     other and both read ~8% high there. The wider sigma_inst=150 km/s
     kernel (sqrt(100^2+150^2) = 180 km/s, ~3.1 A) clears that floor.
-    ``sigma_gas`` is read from the model's own ``neb_eline_sigma_kms``
+    ``sigma_gas`` is read from the model's own ``eline_sigma_kms``
     (Fixed at build time here), not a literal, so this tracks whatever the
     model actually painted the line at.
     """

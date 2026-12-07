@@ -178,19 +178,6 @@ PARAMS: tuple[ParamDeclaration, ...] = (
         free_prior=Uniform(-4.0, 0.0, "DIG log10(U) offset", units="dex", default=-1.0),
         units="dex",
     ),
-    ParamDeclaration(
-        "neb_eline_sigma_kms",
-        Fixed(100.0),
-        "Intrinsic nebular emission-line velocity dispersion [km/s]: sets the "
-        "triweight line profile width in the forward SED. Distinct from "
-        "sigma_v_kms (stellar LOSVD) and eline_sigma_kms (line-fitting template).",
-        lambda lo, hi: lo >= 0 and hi <= 2000,
-        "must be in [0, 2000] km/s",
-        free_prior=Uniform(
-            0.0, 2000.0, "Nebular line velocity dispersion", units="km/s", default=100.0
-        ),
-        units="km/s",
-    ),
 )
 
 # CB_19 extra continuous axes (nebular == "cb19").
@@ -287,17 +274,18 @@ GUTKIN16_PARAMS: tuple[ParamDeclaration, ...] = (
 ELINE_PARAMS: tuple[ParamDeclaration, ...] = (
     ParamDeclaration(
         "eline_sigma_kms",
-        Fixed(0.0),  # Default: instrument resolution only
-        "Emission line velocity dispersion in km/s (added in quadrature to instrument resolution)",
+        Fixed(100.0),
+        "Intrinsic emission-line velocity dispersion in km/s: the width of every line of the "
+        "default kinematic group, as rendered in the forward model and band tables and added "
+        "in quadrature to the instrument resolution in a spectrum. Distinct from sigma_v_kms "
+        "(stellar LOSVD).",
         lambda lo, hi: lo >= 0,
         "must have lo >= 0",
         units="km/s",
-        # 0 (the default) means "instrument resolution only" and is a genuine
-        # value here, not a sentinel. The ceiling is narrow-line: broad AGN
-        # components are named kinematic groups (eline_group_params), and the sibling
-        # ``neb_eline_sigma_kms`` carries the wider [0, 2000] precisely because
-        # it must also describe those.
-        free_prior=Uniform(0.0, 500.0, "Line velocity dispersion", units="km/s", default=0.0),
+        # 0 is a genuine value (instrument resolution only, a delta line in a band table),
+        # not a sentinel. Broad AGN components are named kinematic groups
+        # (eline_group_params) with a wider ceiling.
+        free_prior=Uniform(0.0, 2000.0, "Line velocity dispersion", units="km/s", default=100.0),
     ),
     ParamDeclaration(
         "eline_delta_v_kms",
@@ -592,7 +580,6 @@ DEFAULT_NEB_CO = declared_default(CB19_PARAMS, "neb_co")
 DEFAULT_NEB_DIG_DELTA_LOGU = declared_default(PARAMS, "neb_dig_delta_logU")
 DEFAULT_NEB_DIG_FRAC = declared_default(PARAMS, "neb_dig_frac")
 DEFAULT_NEB_DNO = declared_default(CB19_PARAMS, "neb_dno")
-DEFAULT_NEB_ELINE_SIGMA_KMS = declared_default(PARAMS, "neb_eline_sigma_kms")
 DEFAULT_NEB_FDUST_FRAC = declared_default(PARAMS, "neb_fdust_frac")
 DEFAULT_NEB_FESC = declared_default(PARAMS, "neb_fesc")
 DEFAULT_NEB_FESC_LYA = declared_default(PARAMS, "neb_fesc_lya")
@@ -613,7 +600,6 @@ __all__ = [
     "DEFAULT_NEB_DIG_DELTA_LOGU",
     "DEFAULT_NEB_DIG_FRAC",
     "DEFAULT_NEB_DNO",
-    "DEFAULT_NEB_ELINE_SIGMA_KMS",
     "DEFAULT_NEB_FDUST_FRAC",
     "DEFAULT_NEB_FESC",
     "DEFAULT_NEB_FESC_LYA",

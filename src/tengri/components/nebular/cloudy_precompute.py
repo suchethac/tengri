@@ -15,6 +15,8 @@ cloudy_grid.py:360-434).  This module documents the axis mapping.
 
 from __future__ import annotations
 
+import numpy as np
+
 from tengri.utils.filter_convention import FilterConvention
 
 # CLOUDY continuum grid axes: (log_met, log_age, log_U). The line grid uses
