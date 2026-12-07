@@ -1025,46 +1025,57 @@ def kinematic_param_names(group: str) -> tuple[str, str]:
     return f"eline_sigma_kms{suffix}", f"eline_delta_v_kms{suffix}"
 
 
-#: Largest rest-wavelength distance at which a line is the same line as a catalog
-#: entry [Angstrom]: rounded literature values and air/vacuum slips sit inside it,
-#: distinct transitions outside it. The one tolerance of every wavelength match.
-LINE_MATCH_TOL_AA: float = 0.5
+#: Largest rest-wavelength distance at which a rendered line is the same line as a catalog
+#: entry [Angstrom]: rounded literature values and air/vacuum slips sit inside it, distinct
+#: transitions outside it. The tolerance of line identity, in the kinematic membership and the
+#: nebular catalog snap.
+LINE_IDENTITY_TOL_AA: float = 0.5
+
+#: Largest distance from a rendered line to every component of one catalog multiplet at which
+#: the rendered line is that multiplet blended [Angstrom]: the widest resolved UV doublet in
+#: the catalogs is Si IV 1393.76/1402.77, its blended row at 1396.76 sits 6 A from the far
+#: component.
+LINE_BLEND_TOL_AA: float = 10.0
 
 
-def _match_to_catalog(targets, catalog_wavelengths, tol_aa=LINE_MATCH_TOL_AA):
+def _match_to_catalog(targets, catalog_wavelengths, tol_aa):
     """Nearest catalog line of each target, whether it is within ``tol_aa``, and how many are.
 
     Parameters
     ----------
-    targets : array_like, shape (n,)
+    targets : array_like, shape (n,) or scalar
         Rest-frame vacuum wavelengths to match [Angstrom].
     catalog_wavelengths : array_like, shape (m,)
         Rest-frame vacuum catalog wavelengths [Angstrom].
-    tol_aa : float
-        Match tolerance [Angstrom].
+    tol_aa : float or array_like
+        Match tolerance [Angstrom], one value or one per target. Each site names its own.
 
     Returns
     -------
-    nearest : ndarray of int, shape (n,)
+    nearest : array of int, shape of ``targets``
         Index of the nearest catalog line (0 when the catalog is empty).
-    matched : ndarray of bool, shape (n,)
+    matched : array of bool
         True where the nearest catalog line is within ``tol_aa``.
-    n_within : ndarray of int, shape (n,)
+    n_within : array of int
         Number of catalog lines within ``tol_aa``.
 
     Notes
     -----
-    Build-time NumPy, not traced. Shared by the nebular catalog snap and the
-    kinematic membership, so both use one rule.
+    **JIT-compatible**: yes for jax-array inputs (the shapes are static); NumPy in, NumPy out.
+    The one line-wavelength comparison of the package, so every site shares one rule.
     """
-    targets = np.asarray(targets, dtype=np.float64)
-    catalog = np.asarray(catalog_wavelengths, dtype=np.float64)
+    # NumPy for concrete inputs (build time, no XLA program), jnp when either is a jax array.
+    xp = (
+        jnp if isinstance(targets, jax.Array) or isinstance(catalog_wavelengths, jax.Array) else np
+    )
+    catalog = xp.asarray(catalog_wavelengths)
+    targets = xp.asarray(targets, dtype=catalog.dtype)
     if catalog.size == 0:
-        zeros = np.zeros(targets.shape, dtype=int)
-        return zeros, np.zeros(targets.shape, dtype=bool), zeros
-    diffs = np.abs(targets[:, None] - catalog[None, :])
-    within = diffs <= tol_aa
-    return np.argmin(diffs, axis=1), within.any(axis=1), within.sum(axis=1)
+        zeros = xp.zeros(targets.shape, dtype=int)
+        return zeros, xp.zeros(targets.shape, dtype=bool), zeros
+    diffs = xp.abs(targets[..., None] - catalog)
+    within = diffs <= xp.asarray(tol_aa)[..., None]
+    return xp.argmin(diffs, axis=-1), within.any(axis=-1), within.sum(axis=-1)
 
 
 def _gather_kinematics(params, fixed_values, groups, index):
@@ -1120,15 +1131,10 @@ class KinematicMembership(NamedTuple):
         Group names, the default group ``""`` first.
     index : ndarray of int, shape (n,)
         Index into ``groups`` of each rendered line.
-    unrendered : tuple of str
-        Catalog lines assigned to a named group that no rendered line matches: the
-        group's width and offset reach the spectrum's fitted columns but nothing the
-        model renders (photometry, the forward spectrum).
     """
 
     groups: tuple[str, ...]
     index: np.ndarray
-    unrendered: tuple[str, ...]
 
 
 def kinematic_membership(observation, rest_wavelengths) -> KinematicMembership:
@@ -1152,43 +1158,62 @@ def kinematic_membership(observation, rest_wavelengths) -> KinematicMembership:
     Raises
     ------
     ValueError
-        When a rendered line lies within :data:`LINE_MATCH_TOL_AA` of two primary
-        catalog lines, so its group is ambiguous.
+        When a rendered line is equally near two catalog lines of different groups, or
+        blends a multiplet whose components sit in different groups.
 
     Notes
     -----
-    A rendered line takes the group of the primary catalog line it matches (the
-    rule of :func:`_match_to_catalog`); every other rendered line takes the default
-    group. Added components (``<line>__<group>``) are spectrum-side columns only and
-    are never rendered, so they are not matched. Rest wavelengths are used, so the
-    membership does not depend on the redshift.
+    A rendered line takes the group of the nearest primary catalog line within
+    :data:`LINE_IDENTITY_TOL_AA` (two such lines of one group are not ambiguous, and of two
+    groups the nearer wins). A rendered line with none within it is a blend when every
+    component of one catalog multiplet (the lines of one species) lies within
+    :data:`LINE_BLEND_TOL_AA`, as C IV 1549.48 does against the resolved 1548.19 and 1550.77;
+    it takes the components' group. Every other rendered line takes the default group. Added
+    components (``<line>__<group>``) are spectrum-side columns only and never rendered. Rest
+    wavelengths are used, so the membership does not depend on the redshift.
     """
     waves = np.asarray(rest_wavelengths, dtype=np.float64).reshape(-1)
     spectroscopy = getattr(observation, "spectroscopy", None)
     catalog = getattr(spectroscopy, "effective_catalog", None)
     if catalog is None:
-        return KinematicMembership(("",), np.zeros(waves.shape, dtype=int), ())
-    names = tuple(catalog.names)
-    primary = np.array(["__" not in n for n in names], dtype=bool)
+        return KinematicMembership(("",), np.zeros(waves.shape, dtype=int))
+    primary = np.array(["__" not in n for n in catalog.names], dtype=bool)
     groups = ("", *(g for g in catalog.kinematic_groups if g != ""))
     order = {g: i for i, g in enumerate(groups)}
     cat_group = np.array([order[g] for g in catalog.line_groups], dtype=int)[primary]
-    cat_names = tuple(n for n, keep in zip(names, primary) if keep)
     cat_waves = np.asarray(catalog.wavelengths, dtype=np.float64)[primary]
-    nearest, matched, n_within = _match_to_catalog(waves, cat_waves)
-    ambiguous = np.where(n_within > 1)[0]
-    if ambiguous.size:
-        raise ValueError(
-            f"rendered line at {waves[ambiguous[0]]:.2f} A matches {int(n_within[ambiguous[0]])} "
-            f"catalog lines within {LINE_MATCH_TOL_AA} A, so its kinematic group is ambiguous"
-        )
-    index = np.where(matched, cat_group[nearest], 0)
-    rendered = np.zeros(cat_waves.shape, dtype=bool)
-    rendered[nearest[matched]] = True
-    unrendered = tuple(
-        cat_names[j] for j in range(len(cat_names)) if cat_group[j] != 0 and not rendered[j]
+    species = np.asarray(catalog.species)[primary]
+
+    nearest, matched, _ = (
+        np.asarray(a) for a in _match_to_catalog(waves, cat_waves, LINE_IDENTITY_TOL_AA)
     )
-    return KinematicMembership(groups, index, unrendered)
+    # Groups holding a line as near as the nearest one: two groups is an exact tie.
+    reach = np.abs(waves - cat_waves[nearest]) if cat_waves.size else np.zeros(waves.shape)
+    at_reach = [
+        np.asarray(_match_to_catalog(waves, cat_waves[cat_group == g], reach)[1])
+        for g in range(len(groups))
+        if (cat_group == g).any()
+    ]
+    tied = matched & (np.sum(at_reach, axis=0) > 1)
+    if tied.any():
+        raise ValueError(
+            f"rendered line at {waves[tied][0]:.2f} A is equally near catalog lines of two "
+            "kinematic groups, so its group is ambiguous"
+        )
+    index = np.where(matched, cat_group[nearest] if cat_waves.size else 0, 0)
+    for sp in dict.fromkeys(species):
+        components = cat_waves[species == sp]
+        n_within = np.asarray(_match_to_catalog(waves, components, LINE_BLEND_TOL_AA)[2])
+        blend = ~matched & (components.size > 1) & (n_within == components.size)
+        member_groups = set(cat_group[species == sp])
+        if blend.any() and len(member_groups) > 1:
+            raise ValueError(
+                f"rendered line at {waves[blend][0]:.2f} A blends {sp} components that sit in "
+                "different kinematic groups, so its group is ambiguous"
+            )
+        if blend.any():
+            index[blend] = member_groups.pop()
+    return KinematicMembership(groups, index)
 
 
 def line_kinematics_at(

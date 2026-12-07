@@ -801,7 +801,9 @@ def apply_lya_escape(
 
     """
     # Find the Lyα line (1215.67 Angstrom, the Lyman-alpha line of neutral hydrogen)
-    lya_idx = jnp.argmin(jnp.abs(line_wavelengths - 1215.67))
+    from tengri.observation.eline_marginalization import LINE_IDENTITY_TOL_AA, _match_to_catalog
+
+    lya_idx, _, _ = _match_to_catalog(1215.67, line_wavelengths, LINE_IDENTITY_TOL_AA)
 
     # Scale Lyα only by neb_fesc_lya, after k_factor was already applied
     lya_scale = neb_fesc_lya

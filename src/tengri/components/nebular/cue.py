@@ -1156,12 +1156,20 @@ class _BalmerExtension(NamedTuple):
     names: tuple
 
 
+#: Largest distance from H-beta at which the Cue catalog's H-beta entry anchors the Balmer
+#: series [Angstrom]; the catalog carries H-beta at the library wavelength.
+_HBETA_ANCHOR_TOL_AA: float = 0.1
+
+
 def _build_balmer_extension(sorted_wav: np.ndarray, n_max: int | None) -> _BalmerExtension | None:
     """Locate H-beta in the sorted catalog and tabulate the lines appended after it."""
     if n_max is None or n_max < BALMER_SERIES_N_FIRST:
         return None
-    hbeta_index = int(np.argmin(np.abs(sorted_wav - HBETA_VACUUM_AA)))
-    if abs(float(sorted_wav[hbeta_index]) - HBETA_VACUUM_AA) > 0.1:
+    from tengri.observation.eline_marginalization import _match_to_catalog
+
+    nearest, matched, _ = _match_to_catalog(HBETA_VACUUM_AA, sorted_wav, _HBETA_ANCHOR_TOL_AA)
+    hbeta_index = int(nearest)
+    if not bool(matched):
         raise ValueError(
             f"Cue catalog has no H-beta within 0.1 A of {HBETA_VACUUM_AA} A "
             f"(nearest {float(sorted_wav[hbeta_index])} A); cannot anchor the Balmer series."

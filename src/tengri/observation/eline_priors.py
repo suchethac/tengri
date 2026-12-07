@@ -28,6 +28,7 @@ from tengri.observation.eline_catalog import (
     CLOUDY_LINE_NAMES,  # noqa: F401, re-exported for convenience
     CLOUDY_LINE_WAVELENGTHS,
 )
+from tengri.observation.eline_marginalization import LINE_IDENTITY_TOL_AA, _match_to_catalog
 from tengri.utils.host_array import device_table, host_array
 
 # ── CLOUDY reference line ratios (relative to Hbeta = 1.0) ────────
@@ -386,7 +387,7 @@ def cloudy_grid_line_priors(
 
     # Normalize to Hbeta = 1.0 (find Hbeta by nearest wavelength to 4861 Å)
     grid_wavs = np.array(grid_data.line_wavelengths)
-    hbeta_idx = int(np.argmin(np.abs(grid_wavs - 4862.68)))  # vacuum Hβ
+    hbeta_idx = int(_match_to_catalog(4862.68, grid_wavs, LINE_IDENTITY_TOL_AA)[0])  # vacuum Hβ
     hbeta_lum = lin_lum[hbeta_idx]
     if not hbeta_lum >= 1e-30:
         raise ValueError(
