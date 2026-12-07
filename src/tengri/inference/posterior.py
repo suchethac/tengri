@@ -417,7 +417,7 @@ class Posterior:
 
     **Emission line diagnostics**: Methods ``line_fluxes()``, ``bpt_nii()``,
     and ``balmer_decrement()`` provide astrophysical diagnostics on emission
-    lines. Require ``eline_mode != "none"`` in Spectroscopy config.
+    lines. Require ``observation.line_treatment.mode`` other than "off".
 
     **Convergence diagnostics**: Use ``check_convergence()``, ``autocorrelation()``,
     and ``effective_sample_size()`` to assess MCMC chain quality.
@@ -893,7 +893,7 @@ class Posterior:
         if self.eline_fluxes is None:
             raise ValueError(
                 "No emission line fluxes available. "
-                "Set eline_mode='marginalized' or 'fitted' in Spectroscopy."
+                "Set LineTreatment(mode='marginalized' or 'fitted') on the observation."
             )
         result = {}
         for i, name in enumerate(self.eline_names):
@@ -1366,7 +1366,7 @@ class Posterior:
         if self.eline_fluxes is None or self.eline_wavelengths is None:
             raise ValueError(
                 "No emission line fluxes available. "
-                "Set eline_mode='marginalized' or 'fitted' in Spectroscopy."
+                "Set LineTreatment(mode='marginalized' or 'fitted') on the observation."
             )
         if self._model is None:
             raise ValueError(

@@ -65,6 +65,7 @@ from tengri.inference.batched_spectro import fit_spectra_catalog_mcmc, fit_spect
 from tengri.observation.banded import BandedMatrix, gaussian_resolution_bands
 from tengri.observation.batched import GalaxySpectrum, build_spectro_batches
 from tengri.observation.line_list import LineList
+from tengri.observation.line_treatment import LineTreatment
 
 warnings.filterwarnings("ignore", message=".*SFHBeyondOldest.*")
 plot.setup_style()
@@ -226,19 +227,22 @@ def build_template():
         resolution=resolution_curve(WAVE),
         resolution_matrix=gaussian_resolution_bands(jnp.asarray(WAVE), resolution_curve(WAVE), 11),
         resample="conserving",
-        eline_mode="marginalized",
-        eline_catalog=LineList.default_optical(),
-        eline_prior_sigma=PRIOR_SIGMA,
-        eline_prior_type="model",
-        eline_broad=False,
         calibration_segments=camera_ids(WAVE),
         cal_prior="scale_free",
         cal_scale_prior=(0.0, 0.1),
     )
+    line_treatment = LineTreatment(
+        mode="marginalized",
+        catalog=LineList.default_optical(),
+        prior_sigma=PRIOR_SIGMA,
+        prior_type="model",
+    )
     model = SEDModel.build(
         ssp_data=tengri.load_ssp("fsps_mist_c3k_a_chabrier", download=True),
         observation=Observation(
-            spectroscopy=spectroscopy, photometry=Photometry.from_names(FILTERS)
+            spectroscopy=spectroscopy,
+            line_treatment=line_treatment,
+            photometry=Photometry.from_names(FILTERS),
         ),
         sfh={
             "type": "continuity",

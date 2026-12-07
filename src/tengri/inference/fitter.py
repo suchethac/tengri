@@ -2023,7 +2023,7 @@ class Fitter:
     eline_prior_type : str or None, optional
         Prior type for emission line marginalization: ``"flat"`` (uniform) or
         ``"cloudy"`` (grid-interpolated from Cloudy models).
-        ``None`` auto-detects from ``Spectroscopy.eline_prior_type``.
+        ``None`` auto-detects from ``LineTreatment.prior_type``.
         Default ``None``.
     compile_modes : tuple[str, ...] or str or None, optional
         Control background JIT compilation during ``__init__``. Accepted values:

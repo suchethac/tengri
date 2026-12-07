@@ -38,6 +38,7 @@ from tengri import (
 )
 from tengri.observation.banded import gaussian_resolution_bands
 from tengri.observation.line_list import LineList
+from tengri.observation.line_treatment import LineTreatment
 
 wave = np.linspace(4000.0, 7500.0, 600)
 resolution = 2000.0 + 3000.0 * (wave - 3600.0) / (9800.0 - 3600.0)
@@ -46,15 +47,18 @@ spectroscopy = Spectroscopy(
     resolution=resolution,
     resolution_matrix=gaussian_resolution_bands(jnp.asarray(wave), resolution, 11),
     resample="conserving",
-    eline_mode="marginalized",
-    eline_catalog=LineList.default_optical(),
-    eline_prior_sigma=1e-27,
-    eline_prior_type="flat",
+)
+line_treatment = LineTreatment(
+    mode="marginalized",
+    catalog=LineList.default_optical(),
+    prior_sigma=1e-27,
+    prior_type="flat",
 )
 template = SEDModel.build(
     ssp_data=ssp,
     observation=Observation(
         spectroscopy=spectroscopy,
+        line_treatment=line_treatment,
         photometry=Photometry.from_names(["sdss_g", "sdss_r", "sdss_i"]),
     ),
     sfh={

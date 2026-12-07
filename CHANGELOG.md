@@ -1,5 +1,24 @@
 ## [Unreleased]
 
+### Breaking
+- **Emission-line settings moved from `Spectroscopy` to `Observation.line_treatment` (#3505).** One frozen `LineTreatment` holds the line mode, catalog, amplitude priors, doublet constraint and kinematic groups; `Spectroscopy` keeps `nebular_lines`. No alias and no deprecation shim: the old keywords raise `TypeError`.
+
+  | Before (`Spectroscopy`) | After |
+  | --- | --- |
+  | `eline_mode=` | `Observation(line_treatment=LineTreatment(mode=))` |
+  | `eline_catalog=` | `LineTreatment(catalog=)` |
+  | `eline_prior_sigma=` | `LineTreatment(prior_sigma=)` |
+  | `eline_prior_type=` | `LineTreatment(prior_type=)` |
+  | `eline_prior_width_dex=` | `LineTreatment(prior_width_dex=)` |
+  | `eline_fix_doublets=` | `LineTreatment(fix_doublets=)` |
+  | `eline_kinematics=` | `LineTreatment(kinematics=)` |
+  | `eline_broad=` (retired) | deleted; write a kinematic group with `'add': True` |
+  | `eline_broad_fwhm_min_kms=` (unused) | deleted |
+  | `spec.effective_catalog`, `spec.has_eline_fitting` | `line_treatment.effective_catalog`, `line_treatment.has_fitting` |
+  | `Spectroscopy.desi_like(wave)` | still returns the resolution and calibration; pass `line_treatment=LineTreatment.desi_like()` to `Observation` for the DESI line fit |
+
+  Fits built with the same settings are bit-identical (one marginalized fit with two kinematic groups: log-likelihood and all gradient entries `np.array_equal`). The `Parameters` and `NebularConfig` `eline_*` keywords are not changed by this entry.
+
 ### Fixed
 - **The marginalized-line likelihood was inaccurate when line columns differ greatly in norm or are collinear (#3505).** The normal equations `X^T X + P` were formed and factored in float64, so under a wide amplitude prior a column that is zero (a line outside the wavelength range, 1e-30 to 1e-150 in whitened norm) or collinear with another lost the prior in a sum of squares 25 orders of magnitude above it. On the contract fixture (11 columns, 3 informative, a prior width of 100 against fluxes of 1e-10) the log-density was low by 5.9 nat jitted and 5.2 nat eager, and the eager and jitted values differed by 0.69 nat; the value is now within 3e-16 of an exact dense reference, eager and jitted agree to 1e-13, and the calibration-and-lines joint on the same fixture moves by 5.7 nat. The solve is one QR of the design stacked on a factor of the prior, shared by the per-galaxy, batched, Student-t and banded-covariance paths. The marginalization step costs about 2.6 times more at 30 columns and 4000 pixels with diagonal noise; a full likelihood evaluation (value and gradient) of the 4000-pixel, 11-column test fixture is about 45% slower. The Student-t Laplace correction took its curvature determinant from a determinant of the covariance and lost the same digits (eager 857.31 and jitted 856.71 nat on that fixture, 2 nat from the Gaussian limit); it now reads the factor's log-determinant. Values change only in that regime; well-conditioned designs agree with the previous values to rounding.
 - **The log-probability of analytically marginalized emission lines now carries the Gaussian normalization (#3505).** `DataTerm.log_prob` of a spectrum with `eline_mode="marginalized"`, alone or with marginalized calibration, was the marginal without its constant; it is now the normalized log-density, so it is higher by `-(n/2) ln 2 pi - sum_i ln sigma_i` over the unmasked pixels (971.96 nats on the 40-pixel contract fixture; the calibration-only marginal already included it and is unchanged). With fitted lines `log_prob` is unchanged and `log_normalization` now returns the constant, as for every other term. The posterior, the MAP and the sampler's draws are unchanged, since the shift does not depend on any parameter; reported log-likelihoods and evidences of such fits move by that data-dependent constant, and Bayes factors between models that share the data are unchanged.
