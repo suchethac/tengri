@@ -226,9 +226,10 @@ _CB19_AIR_MATCH_AA: float = 0.05
 
 def _cb19_air_mask(waves) -> np.ndarray:
     """Which CB_19 line wavelengths are Cloudy air labels (see :data:`_CB19_AIR_LABELS_AA`)."""
+    from tengri.observation.eline_marginalization import _match_to_catalog
+
     wave = np.asarray(waves, dtype=np.float64)
-    labels = np.asarray(_CB19_AIR_LABELS_AA)
-    return np.any(np.abs(wave[:, None] - labels[None, :]) < _CB19_AIR_MATCH_AA, axis=1)
+    return np.asarray(_match_to_catalog(wave, _CB19_AIR_LABELS_AA, _CB19_AIR_MATCH_AA)[1])
 
 
 # ── Ionizing spectrum warnings ────────────────────────────────────

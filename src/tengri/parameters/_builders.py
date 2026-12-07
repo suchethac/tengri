@@ -87,13 +87,6 @@ _LAZY_DECL_SOURCES: dict[str, tuple[str, str]] = {
 }
 
 
-#: Nebular modes whose backend renders emission lines into the model (``"ssp"`` lines are
-#: baked into the SSP grid, ``"off"`` has none).
-_LINE_RENDERING_NEBULAR: frozenset[str] = frozenset(
-    {"cloudy", "cue", "cb19", "gutkin16", "mappings", "mappings_agn"}
-)
-
-
 def _resolve_lazy_bucket(name: str) -> dict:
     """Resolve a lazily-imported parameter bucket.
 
@@ -428,15 +421,18 @@ def _build_param_registry(
             registry[pname] = (desc, check, err)
             defaults[pname] = default
 
-    # The default kinematic pair (eline_sigma_kms, eline_delta_v_kms) is declared
-    # whenever the model renders emission lines (a nebular backend), not only when a
-    # spectrum fits them: it is the one source of a rendered line's width and offset
-    # (owner ruling 2026-11-16), read through line_kinematics_at.
-    if eline_mode in ("marginalized", "fitted") or nebular in _LINE_RENDERING_NEBULAR:
+    # A spectrum that fits lines reads every eline parameter. A model that only renders lines
+    # declares just the default kinematic pair (eline_sigma_kms, eline_delta_v_kms); declared,
+    # not read by the forward model.
+    from tengri.components.nebular._models import nebular_mode_renders_lines
+
+    fits_lines = eline_mode in ("marginalized", "fitted")
+    if fits_lines or (isinstance(nebular, str) and nebular_mode_renders_lines(nebular)):
         eline_bucket = _resolve_lazy_bucket("_ELINE_PARAMS")
         for pname, (desc, check, err, default) in eline_bucket.items():
-            registry[pname] = (desc, check, err)
-            defaults[pname] = default
+            if fits_lines or pname in ("eline_sigma_kms", "eline_delta_v_kms"):
+                registry[pname] = (desc, check, err)
+                defaults[pname] = default
 
     if eline_mode in ("marginalized", "fitted"):
         from tengri.components.nebular._params import eline_group_params

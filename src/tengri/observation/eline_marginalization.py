@@ -25,7 +25,6 @@ the continuum model (enabling gradient-based inference of physical
 parameters).
 """
 
-import math
 from typing import NamedTuple
 
 import jax
@@ -37,9 +36,10 @@ from tengri.observation.eline_catalog import (
     DEFAULT_LINE_NAMES,  # noqa: F401, re-exported for convenience
     DEFAULT_LINE_WAVELENGTHS,  # noqa: F401, re-exported for convenience
 )
+from tengri.observation.line_list import blend_span
 from tengri.observation.linear_marginal import marginalize_linear_nuisance
 from tengri.utils.physics_constants import C_AA, C_KM_S, GAUSSIAN_FWHM_PER_SIGMA
-from tengri.utils.scale import log10_four_pi_dl2
+from tengri.utils.scale import diag_gaussian_log_normalization, log10_four_pi_dl2
 
 # ── Public API ────────────────────────────────────────────────────
 
@@ -700,6 +700,67 @@ def unit_model_line_prior(
     )
 
 
+def line_marginal(
+    residual,
+    noise,
+    design_matrix,
+    prior_variance=None,
+    *,
+    pix_mask=None,
+    col_mask=None,
+    scale=None,
+    prior_sigma=None,
+    chol_data=None,
+    chol_offsets=None,
+    dof=None,
+):
+    r"""The normalized marginal of line amplitudes under a Gaussian prior, as a primitive result.
+
+    Builds the unit-width line prior of :func:`marginalize_emission_lines` and calls
+    :func:`~tengri.observation.linear_marginal.marginalize_linear_nuisance` on it, with a
+    zero model offset so the residual is the data. Arguments are those of
+    :func:`marginalize_emission_lines`.
+
+    Returns
+    -------
+    tuple
+        ``(result, width, scatter)``: the
+        :class:`~tengri.observation.linear_marginal.MarginalResult` in units of the prior
+        width (its ``log_like`` is the full normalized density, constants included), the prior
+        width of each line [data units], and the noise scale the width was built with
+        (``noise``, or the diagonal of the Cholesky factor) [data units].
+    """
+    n_lines = design_matrix.shape[1]
+    if prior_sigma is not None and prior_variance is not None:
+        raise ValueError("pass prior_variance or prior_sigma, not both")
+    if prior_sigma is None:
+        _pv = jnp.full((n_lines,), 1e10) if prior_variance is None else prior_variance
+        width = jnp.sqrt(jnp.broadcast_to(jnp.atleast_1d(_pv), (n_lines,)))
+    else:
+        width = jnp.broadcast_to(jnp.atleast_1d(prior_sigma), (n_lines,))
+    if chol_data is None:
+        scatter, whitening = noise, {"sigma": noise}
+    else:
+        factor = BandedMatrix(np.asarray(chol_offsets, dtype=int), chol_data)
+        scatter, whitening = chol_data[0], {"chol_lower": factor}
+    line = unit_line_prior(design_matrix, width, noise=scatter, pix_mask=pix_mask)
+    coef_scale = line.scale if scale is None else scale
+
+    result = marginalize_linear_nuisance(
+        residual,
+        jnp.zeros_like(residual),
+        line.design,
+        **whitening,
+        pix_mask=pix_mask,
+        prior_mean=line.prior_mean,
+        prior_precision=line.prior_precision,
+        col_mask=col_mask,
+        scale=coef_scale,
+        dof=dof,
+    )
+    return result, width, scatter
+
+
 def marginalize_emission_lines(
     residual: jnp.ndarray,
     noise: jnp.ndarray | None,
@@ -712,6 +773,7 @@ def marginalize_emission_lines(
     prior_sigma: jnp.ndarray | None = None,
     chol_data: jnp.ndarray | None = None,
     chol_offsets: tuple[int, ...] | None = None,
+    dof: jnp.ndarray | None = None,
 ) -> tuple:
     r"""Analytically marginalize emission-line amplitudes under a Gaussian prior.
 
@@ -759,6 +821,13 @@ def marginalize_emission_lines(
     chol_offsets : tuple of int, optional
         Diagonal offsets ``(0, -1, ..., -p)`` of ``chol_data``. Static. Required with
         ``chol_data``.
+    dof : float, optional
+        Student-t degrees of freedom of the noise. Given, the value is the Laplace
+        approximation at the iteratively reweighted mode of
+        :func:`~tengri.observation.linear_marginal.marginalize_linear_nuisance` (independent
+        Student-t data, or one multivariate Student-t with ``chol_data``), and the Gaussian
+        normalization added back below is the one the caller removes again. Default: None
+        (Gaussian, exact).
 
     Returns
     -------
@@ -803,37 +872,20 @@ def marginalize_emission_lines(
     line or pixel is selected out rather than floored.
 
     """
-    n_lines = design_matrix.shape[1]
-    if prior_sigma is not None and prior_variance is not None:
-        raise ValueError("pass prior_variance or prior_sigma, not both")
-    if prior_sigma is None:
-        _pv = jnp.full((n_lines,), 1e10) if prior_variance is None else prior_variance
-        width = jnp.sqrt(jnp.broadcast_to(jnp.atleast_1d(_pv), (n_lines,)))
-    else:
-        width = jnp.broadcast_to(jnp.atleast_1d(prior_sigma), (n_lines,))
-    if chol_data is None:
-        scatter, whitening = noise, {"sigma": noise}
-    else:
-        factor = BandedMatrix(np.asarray(chol_offsets, dtype=int), chol_data)
-        scatter, whitening = chol_data[0], {"chol_lower": factor}
-    line = unit_line_prior(design_matrix, width, noise=scatter, pix_mask=pix_mask)
-    weight = jnp.ones_like(scatter) if pix_mask is None else pix_mask
-    n_eff = jnp.sum(weight)
-    log_noise_sum = jnp.sum(weight * jnp.log(scatter))
-    coef_scale = line.scale if scale is None else scale
-
-    result = marginalize_linear_nuisance(
+    result, width, scatter = line_marginal(
         residual,
-        jnp.zeros_like(residual),
-        line.design,
-        **whitening,
+        noise,
+        design_matrix,
+        prior_variance,
         pix_mask=pix_mask,
-        prior_mean=line.prior_mean,
-        prior_precision=line.prior_precision,
         col_mask=col_mask,
-        scale=coef_scale,
+        scale=scale,
+        prior_sigma=prior_sigma,
+        chol_data=chol_data,
+        chol_offsets=chol_offsets,
+        dof=dof,
     )
-    ln_l_marg = result.log_like + 0.5 * n_eff * math.log(2.0 * math.pi) + log_noise_sum
+    ln_l_marg = result.log_like - diag_gaussian_log_normalization(scatter, pix_mask)
     a_hat = width * result.coef_hat
     a_cov = (width[:, None] * width[None, :]) * result.coef_cov
     return ln_l_marg, a_hat, a_cov
@@ -974,46 +1026,55 @@ def kinematic_param_names(group: str) -> tuple[str, str]:
     return f"eline_sigma_kms{suffix}", f"eline_delta_v_kms{suffix}"
 
 
-#: Largest rest-wavelength distance at which a line is the same line as a catalog
-#: entry [Angstrom]: rounded literature values and air/vacuum slips sit inside it,
-#: distinct transitions outside it. The one tolerance of every wavelength match.
-LINE_MATCH_TOL_AA: float = 0.5
+#: Largest rest-wavelength distance at which a rendered line is the same line as a catalog
+#: entry [Angstrom]: rounded literature values and air/vacuum slips sit inside it, distinct
+#: transitions outside it. The tolerance of line identity, in the kinematic membership and the
+#: nebular catalog snap.
+LINE_IDENTITY_TOL_AA: float = 0.5
+
+#: Lines of one species closer together than this are one multiplet [Angstrom]; the widest
+#: resolved UV doublet in the catalogs is Si IV 1393.76/1402.77 (9 A).
+_MULTIPLET_GAP_AA: float = 10.0
 
 
-def _match_to_catalog(targets, catalog_wavelengths, tol_aa=LINE_MATCH_TOL_AA):
+def _match_to_catalog(targets, catalog_wavelengths, tol_aa):
     """Nearest catalog line of each target, whether it is within ``tol_aa``, and how many are.
 
     Parameters
     ----------
-    targets : array_like, shape (n,)
+    targets : array_like, shape (n,) or scalar
         Rest-frame vacuum wavelengths to match [Angstrom].
     catalog_wavelengths : array_like, shape (m,)
         Rest-frame vacuum catalog wavelengths [Angstrom].
-    tol_aa : float
-        Match tolerance [Angstrom].
+    tol_aa : float or array_like
+        Match tolerance [Angstrom], one value or one per target. Each site names its own.
 
     Returns
     -------
-    nearest : ndarray of int, shape (n,)
+    nearest : array of int, shape of ``targets``
         Index of the nearest catalog line (0 when the catalog is empty).
-    matched : ndarray of bool, shape (n,)
+    matched : array of bool
         True where the nearest catalog line is within ``tol_aa``.
-    n_within : ndarray of int, shape (n,)
+    n_within : array of int
         Number of catalog lines within ``tol_aa``.
 
     Notes
     -----
-    Build-time NumPy, not traced. Shared by the nebular catalog snap and the
-    kinematic membership, so both use one rule.
+    **JIT-compatible**: yes for jax-array inputs (the shapes are static); NumPy in, NumPy out.
+    The one line-wavelength comparison of the package, so every site shares one rule.
     """
-    targets = np.asarray(targets, dtype=np.float64)
-    catalog = np.asarray(catalog_wavelengths, dtype=np.float64)
+    # NumPy for concrete inputs (build time, no XLA program), jnp when either is a jax array.
+    xp = (
+        jnp if isinstance(targets, jax.Array) or isinstance(catalog_wavelengths, jax.Array) else np
+    )
+    catalog = xp.asarray(catalog_wavelengths)
+    targets = xp.asarray(targets, dtype=catalog.dtype)
     if catalog.size == 0:
-        zeros = np.zeros(targets.shape, dtype=int)
-        return zeros, np.zeros(targets.shape, dtype=bool), zeros
-    diffs = np.abs(targets[:, None] - catalog[None, :])
-    within = diffs <= tol_aa
-    return np.argmin(diffs, axis=1), within.any(axis=1), within.sum(axis=1)
+        zeros = xp.zeros(targets.shape, dtype=int)
+        return zeros, xp.zeros(targets.shape, dtype=bool), zeros
+    diffs = xp.abs(targets[..., None] - catalog)
+    within = diffs <= xp.asarray(tol_aa)[..., None]
+    return xp.argmin(diffs, axis=-1), within.any(axis=-1), within.sum(axis=-1)
 
 
 def _gather_kinematics(params, fixed_values, groups, index):
@@ -1069,15 +1130,10 @@ class KinematicMembership(NamedTuple):
         Group names, the default group ``""`` first.
     index : ndarray of int, shape (n,)
         Index into ``groups`` of each rendered line.
-    unrendered : tuple of str
-        Catalog lines assigned to a named group that no rendered line matches: the
-        group's width and offset reach the spectrum's fitted columns but nothing the
-        model renders (photometry, the forward spectrum).
     """
 
     groups: tuple[str, ...]
     index: np.ndarray
-    unrendered: tuple[str, ...]
 
 
 def kinematic_membership(observation, rest_wavelengths) -> KinematicMembership:
@@ -1101,43 +1157,81 @@ def kinematic_membership(observation, rest_wavelengths) -> KinematicMembership:
     Raises
     ------
     ValueError
-        When a rendered line lies within :data:`LINE_MATCH_TOL_AA` of two primary
-        catalog lines, so its group is ambiguous.
+        When a rendered line is equally near two catalog lines of different groups, or lies
+        inside a multiplet whose components sit in different groups.
 
     Notes
     -----
-    A rendered line takes the group of the primary catalog line it matches (the
-    rule of :func:`_match_to_catalog`); every other rendered line takes the default
-    group. Added components (``<line>__<group>``) are spectrum-side columns only and
-    are never rendered, so they are not matched. Rest wavelengths are used, so the
-    membership does not depend on the redshift.
+    A rendered line takes the group of the nearest primary catalog line within
+    :data:`LINE_IDENTITY_TOL_AA` (two such lines of one group are not ambiguous, and of two
+    groups the nearer wins). A rendered line with none within it is a blend when it lies inside
+    the span of one catalog multiplet (lines of one species within ``_MULTIPLET_GAP_AA`` of
+    each other, widened by the identity tolerance), as C IV 1549.48 lies inside the resolved
+    1548.19 and 1550.77; it takes the components' group. Conversely the resolved rendered
+    components inside the span of a catalog row that is itself a blend (``blend_span``: C IV
+    1549.48, N V 1240.81, Si IV 1396.76) take that row's group. Every other rendered line takes
+    the default group. Added components (``<line>__<group>``) are spectrum-side columns only
+    and never rendered. Rest wavelengths are used, so the membership does not depend on the
+    redshift.
     """
     waves = np.asarray(rest_wavelengths, dtype=np.float64).reshape(-1)
     spectroscopy = getattr(observation, "spectroscopy", None)
     catalog = getattr(spectroscopy, "effective_catalog", None)
     if catalog is None:
-        return KinematicMembership(("",), np.zeros(waves.shape, dtype=int), ())
-    names = tuple(catalog.names)
-    primary = np.array(["__" not in n for n in names], dtype=bool)
+        return KinematicMembership(("",), np.zeros(waves.shape, dtype=int))
+    primary = np.array(["__" not in n for n in catalog.names], dtype=bool)
     groups = ("", *(g for g in catalog.kinematic_groups if g != ""))
     order = {g: i for i, g in enumerate(groups)}
     cat_group = np.array([order[g] for g in catalog.line_groups], dtype=int)[primary]
-    cat_names = tuple(n for n, keep in zip(names, primary) if keep)
     cat_waves = np.asarray(catalog.wavelengths, dtype=np.float64)[primary]
-    nearest, matched, n_within = _match_to_catalog(waves, cat_waves)
-    ambiguous = np.where(n_within > 1)[0]
-    if ambiguous.size:
+    cat_names = np.asarray(catalog.names)[primary]
+    species = np.asarray(catalog.species)[primary]
+
+    nearest, matched, _ = (
+        np.asarray(a) for a in _match_to_catalog(waves, cat_waves, LINE_IDENTITY_TOL_AA)
+    )
+    if not cat_waves.size:
+        return KinematicMembership(groups, np.zeros(waves.shape, dtype=int))
+    # Groups holding a line as near as the nearest one: two groups is an exact tie.
+    reach = np.abs(waves - cat_waves[nearest])
+    in_group = [cat_group == g for g in range(len(groups))]
+    at_reach = [
+        np.asarray(_match_to_catalog(waves, cat_waves[m], reach)[1]) for m in in_group if m.any()
+    ]
+    tied = matched & (np.sum(at_reach, axis=0) > 1)
+    if tied.any():
         raise ValueError(
-            f"rendered line at {waves[ambiguous[0]]:.2f} A matches {int(n_within[ambiguous[0]])} "
-            f"catalog lines within {LINE_MATCH_TOL_AA} A, so its kinematic group is ambiguous"
+            f"rendered line at {waves[tied][0]:.2f} A is equally near catalog lines of two "
+            "kinematic groups, so its group is ambiguous"
         )
     index = np.where(matched, cat_group[nearest], 0)
-    rendered = np.zeros(cat_waves.shape, dtype=bool)
-    rendered[nearest[matched]] = True
-    unrendered = tuple(
-        cat_names[j] for j in range(len(cat_names)) if cat_group[j] != 0 and not rendered[j]
-    )
-    return KinematicMembership(groups, index, unrendered)
+
+    # Spans of the catalog multiplets and of the catalog rows that are blends: (lo, hi, groups).
+    spans = []
+    for sp in dict.fromkeys(species):
+        members = np.flatnonzero(species == sp)
+        members = members[np.argsort(cat_waves[members])]
+        for run in np.split(
+            members, np.flatnonzero(np.diff(cat_waves[members]) > _MULTIPLET_GAP_AA) + 1
+        ):
+            if run.size > 1:
+                spans.append((cat_waves[run[0]], cat_waves[run[-1]], set(cat_group[run]), sp))
+    for k, name in enumerate(cat_names):
+        span = blend_span(str(name))
+        if span is not None:
+            spans.append((*span, {cat_group[k]}, str(name)))
+    free = ~matched
+    for lo, hi, member_groups, label in spans:
+        inside = free & (waves >= lo - LINE_IDENTITY_TOL_AA) & (waves <= hi + LINE_IDENTITY_TOL_AA)
+        if inside.any() and len(member_groups) > 1:
+            raise ValueError(
+                f"rendered line at {waves[inside][0]:.2f} A lies inside the {label} multiplet, "
+                "whose components sit in different kinematic groups, so its group is ambiguous"
+            )
+        if inside.any():
+            index[inside] = next(iter(member_groups))
+            free &= ~inside
+    return KinematicMembership(groups, index)
 
 
 def line_kinematics_at(
