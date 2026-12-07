@@ -49,7 +49,9 @@ _PARAMS = {
 
 def _observation(catalog):
     """An observation stand-in whose spectroscopy carries a real, grouped catalog."""
-    return SimpleNamespace(spectroscopy=SimpleNamespace(effective_catalog=catalog))
+    return SimpleNamespace(
+        spectroscopy=object(), line_treatment=SimpleNamespace(effective_catalog=catalog)
+    )
 
 
 def _grouped(base, groups):
@@ -61,7 +63,7 @@ def _at(wave):
 
 
 def test_photometry_only_puts_every_rendered_line_in_the_default_group():
-    for observation in (None, SimpleNamespace(spectroscopy=None)):
+    for observation in (None, SimpleNamespace(spectroscopy=None, line_treatment=None)):
         sigma, dv = line_kinematics_at(_PARAMS, {}, observation, _RENDERED)
         np.testing.assert_array_equal(np.asarray(sigma), np.full(4, 80.0))
         np.testing.assert_array_equal(np.asarray(dv), np.full(4, 10.0))
@@ -83,7 +85,7 @@ def test_fixed_values_are_read_when_not_sampled():
 def test_added_components_are_never_rendered():
     """'<line>__<group>' columns are spectrum-side only: the rendered H-alpha stays default."""
     obs = _grouped(LineList.default_optical(), {"broad": {"lines": ["Halpha"], "add": True}})
-    assert "Halpha__broad" in obs.spectroscopy.effective_catalog.names
+    assert "Halpha__broad" in obs.line_treatment.effective_catalog.names
     np.testing.assert_array_equal(kinematic_membership(obs, _RENDERED).index, [0, 0, 0, 0])
 
 

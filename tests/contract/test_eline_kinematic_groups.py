@@ -526,7 +526,7 @@ def test_bad_group_fails_at_spectroscopy_construction():
 
 
 def test_added_component_needs_the_flat_amplitude_prior():
-    with pytest.raises(ValueError, match="eline_prior_type='flat'"):
+    with pytest.raises(ValueError, match="prior_type='flat'"):
         LineTreatment(
             mode="marginalized",
             catalog=LineList.from_names(_LINES),
