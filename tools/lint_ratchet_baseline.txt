@@ -31,15 +31,12 @@ BLE001	src/tengri/utils/interpolation.py	2
 BLE001	src/tengri/utils/jax_cache.py	1
 ERA001	src/tengri/components/agn/blocks/_consumes.py	1
 ERA001	src/tengri/components/agn/blr_precompute.py	1
-ERA001	src/tengri/components/agn/cat3d_precompute.py	1
 ERA001	src/tengri/components/agn/component.py	1
 ERA001	src/tengri/components/agn/disc.py	1
 ERA001	src/tengri/components/agn/grahsp/lines.py	1
 ERA001	src/tengri/components/agn/kd_precompute.py	2
-ERA001	src/tengri/components/agn/nenkova_agnfitter_precompute.py	3
 ERA001	src/tengri/components/agn/nlr.py	1
 ERA001	src/tengri/components/agn/polar_dust.py	1
-ERA001	src/tengri/components/agn/silva04_precompute.py	1
 ERA001	src/tengri/components/agn/skirtor.py	1
 ERA001	src/tengri/components/dust/_params.py	1
 ERA001	src/tengri/components/dust/attenuation.py	6

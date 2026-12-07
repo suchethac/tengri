@@ -66,9 +66,7 @@ pytestmark = pytest.mark.contract
 #: assertion instructs. The ledger is an equality, not a floor: it fails just as
 #: loudly on a name that got fixed as on one that broke, which is what caught
 #: this. Only ``agn_plslp1`` remains dead.
-DEAD_AXIS_NAMES: dict[str, frozenset[str]] = {
-    "tengri.components.agn.qsogen_precompute": frozenset({"agn_plslp1"}),
-}
+DEAD_AXIS_NAMES: dict[str, frozenset[str]] = {}
 
 #: Modules whose dead names still collapse, because they pass ``defaults=`` to
 #: :func:`collapse_fixed_axes` for parameters the model never declares. The
@@ -78,7 +76,7 @@ DEAD_AXIS_NAMES: dict[str, frozenset[str]] = {
 #: GRAHSP and the composable AGN runner do the same and are absent only because
 #: neither is in the precompute ``_REGISTRY``; they are reached through the AGN
 #: block machinery, so this census never sees them.
-COLLAPSE_VIA_DEFAULTS: frozenset[str] = frozenset({"tengri.components.agn.qsogen_precompute"})
+COLLAPSE_VIA_DEFAULTS: frozenset[str] = frozenset()
 
 
 @functools.lru_cache(maxsize=1)
@@ -177,7 +175,8 @@ def _dead_names(module_path: str) -> frozenset[str]:
 def test_the_census_is_not_empty():
     """Guard the guard: a broken enumeration must not read as universal success."""
     modules = _modules_with_axes()
-    assert len(modules) >= 15, (
+    # lowered 15 -> 9 with the unreached-adapter deletion (refactor/3505)
+    assert len(modules) >= 9, (
         f"only {len(modules)} precompute modules declare axis parameters; the "
         "registry enumeration is probably broken, which would make every other "
         "assertion in this file vacuous"
@@ -242,7 +241,8 @@ def test_most_modules_resolve_their_axis_names():
     """
     modules = _modules_with_axes()
     healthy = [m for m in modules if not _dead_names(m)]
-    assert len(healthy) >= 13, (
+    # lowered 13 -> 9 with the unreached-adapter deletion (refactor/3505)
+    assert len(healthy) >= 9, (
         f"only {len(healthy)}/{len(modules)} precompute modules resolve every "
         f"declared axis name: {sorted(set(modules) - set(healthy))} (#1738)"
     )

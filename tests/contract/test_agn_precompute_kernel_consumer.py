@@ -59,12 +59,6 @@ import pytest
 from tengri import Fixed, Uniform
 from tengri.parameters.parameters import Parameters
 from tengri.utils.filter_convention import FilterConvention
-from tests._data_skip import (
-    CAT3D_WIND_GRID,
-    SILVA04_GRID,
-    requires_cat3d_wind,
-    requires_silva04,
-)
 from tests._jit_parity import assert_jit_matches_eager
 
 pytestmark = pytest.mark.contract
@@ -153,38 +147,6 @@ _ADAPTERS = [
         1,
         _DECADE,
         id="cigale_disc_free_delta",
-    ),
-    pytest.param(
-        "qsogen_precompute",
-        {},
-        {},
-        (-0.35, 0.1),
-        {},
-        1,
-        _DECADE,
-        id="qsogen",
-    ),
-    pytest.param(
-        "silva04_precompute",
-        {"grid_path": str(SILVA04_GRID)},
-        {},
-        (21.5,),
-        {"agn_torus_frac": 0.5},
-        1,
-        _DECADE,
-        id="silva04",
-        marks=requires_silva04,
-    ),
-    pytest.param(
-        "cat3d_precompute",
-        {"grid_path": str(CAT3D_WIND_GRID)},
-        {},
-        (0.5, 0.5, 0.3),
-        {"agn_torus_frac": 0.5},
-        1,
-        _DECADE,
-        id="cat3d_wind",
-        marks=requires_cat3d_wind,
     ),
 ]
 

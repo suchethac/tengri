@@ -98,7 +98,6 @@ Public API (`from tengri import ...`) unchanged.
 | `src/tengri/components/sps/precompute.py` | SSP precompute Protocol (reference implementation) | SPS precompute |
 | `src/tengri/components/agn/disc.py` | AGN disc models (K&D 3-zone, powerlaw, multicolor) | AGN |
 | `src/tengri/components/agn/unified.py` | Unified AGN (disc + torus + BLR/NLR + polar dust) | AGN assembly |
-| `src/tengri/components/agn/skirtor_precompute.py` | Protocol adapter for SKIRTOR torus | AGN precompute |
 | `src/tengri/components/agn/kd_precompute.py` | K&D preintegration (Protocol stub; full wiring deferred) | AGN K&D |
 | `src/tengri/components/nebular/cue.py` | Cue NN nebular emulator | Nebular emission |
 | `src/tengri/components/nebular/cloudy_precompute.py` | CLOUDY Protocol marker (auto-collapse inside CloudyGridBackend) | Nebular precompute |

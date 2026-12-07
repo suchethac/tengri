@@ -136,40 +136,6 @@ def test_synthesizer_nlr_lookup_reproduces_grid_nodes():
         np.testing.assert_allclose(np.asarray(lum), 10.0 ** log_line[idx], rtol=1e-10, atol=0.0)
 
 
-def _synthetic_feltre_preint() -> dict:
-    rng = np.random.default_rng(2)
-    axes = tuple(
-        jnp.asarray(_ascending_axis(3, lo, hi))
-        for lo, hi in [(-2.0, -1.2), (-4.0, -1.0), (2.0, 4.0), (-2.0, 0.2), (0.1, 0.5)]
-    )
-    shape = tuple(a.shape[0] for a in axes)
-    return {
-        "line_wavelengths": np.array([5007.0, 6563.0]),
-        "logHB_per_logq": jnp.asarray(rng.uniform(-14.0, -12.0, size=shape)),
-        "line_ratios": jnp.asarray(rng.uniform(-1.0, 1.0, size=(*shape, 2))),
-        "line_weight_matrix": np.eye(2),
-        "grid_axes": axes,
-        "_collapsed_axes": {},
-    }
-
-
-def test_feltre_precompute_lookup_reproduces_grid_nodes():
-    from tengri.components.nebular import feltre_precompute as fp
-
-    preint = _synthetic_feltre_preint()
-    lookup = fp.build_lookup(preint)
-    axes = preint["grid_axes"]
-    for idx in np.ndindex(*(a.shape[0] for a in axes)):
-        point = [float(a[i]) for a, i in zip(axes, idx, strict=True)]
-        _, lum = lookup["predict_lines"](0.0, *point)
-        expected = (
-            np.asarray(preint["line_ratios"])[idx]
-            * 10.0 ** np.asarray(preint["logHB_per_logq"])[idx]
-            / an._LSUN_ERG
-        )
-        np.testing.assert_allclose(np.asarray(lum), expected, rtol=1e-10, atol=0.0)
-
-
 def test_cb19_precompute_lookup_reproduces_grid_nodes():
     from tengri.components.nebular import cb19_precompute as cp
 
@@ -236,20 +202,6 @@ def test_synthesizer_nlr_gradient_nonzero_on_every_axis():
         return jnp.sum(lum)
 
     _assert_each_axis_moves(total, _interior_point(axes, seed=5))
-
-
-def test_feltre_precompute_gradient_nonzero_on_every_axis():
-    from tengri.components.nebular import feltre_precompute as fp
-
-    preint = _synthetic_feltre_preint()
-    lookup = fp.build_lookup(preint)
-    axes = [np.asarray(a) for a in preint["grid_axes"]]
-
-    def total(*pt):
-        _, lum = lookup["predict_lines"](0.0, *pt)
-        return jnp.sum(lum)
-
-    _assert_each_axis_moves(total, _interior_point(axes, seed=6))
 
 
 def test_synthesizer_log_qh_specific_lookup_reproduces_grid_nodes():
@@ -355,33 +307,3 @@ def test_mappings_shock_lookup_reproduces_grid_nodes():
         row = np.asarray(ratios[idx])
         expected = (row / row[-1]) * 1.0 / an._LSUN_ERG
         np.testing.assert_allclose(np.asarray(lum), expected, rtol=1e-10)
-
-
-def test_skirtor_photometry_lookup_reproduces_grid_nodes():
-    from tengri.components.agn import skirtor_precompute as sp
-
-    rng = np.random.default_rng(10)
-    axes = tuple(
-        jnp.asarray(_ascending_axis(3, lo, hi))
-        for lo, hi in [(3.0, 11.0), (0.0, 1.5), (0.0, 2.0), (20.0, 60.0), (0.0, 1.0)]
-    )
-    from tengri.utils.physics_constants import C_AA, L_SUN
-
-    # Three template wavelengths, read on themselves, folded into two bands.
-    wave = np.array([1.0e4, 2.0e4, 4.0e4])
-    fold = rng.uniform(0.0, 1.0, size=(3, 2))
-    table = jnp.asarray(rng.uniform(0.1, 3.0, size=(3, 3, 3, 3, 3, 4)))
-    precomp = {
-        "grid_phot": table,
-        "axes": axes,
-        "wave_read": jnp.asarray(wave),
-        "wave_quad": jnp.asarray(wave),
-        "fold": jnp.asarray(fold),
-    }
-    fn = sp.build_skirtor_photometry_lookup(precomp)
-    for idx in np.ndindex(3, 3, 3, 3, 3):
-        point = [float(a[i]) for a, i in zip(axes, idx, strict=True)]
-        got = fn(45.0, *point, 0.5)
-        row = np.asarray(table[idx])
-        expected = 10.0**45.0 * 0.5 * (L_SUN * row[:-1] / row[-1] * wave**2 / C_AA) @ fold
-        np.testing.assert_allclose(np.asarray(got), expected, rtol=1e-10)
