@@ -415,7 +415,6 @@ from tengri.components.stellar.sfh.gp_sfh import compute_sqrt_power_drw
 from tengri.components.stellar.sps.dsps_wrapper import SSPData
 from tengri.utils.grid import grid_spacing, make_log_age_grid
 from tengri.utils.physics_constants import LOG10_ZSUN
-from tests.contract._heap import release_heap
 
 # Enable 64-bit for numerical precision in tests
 jax.config.update("jax_enable_x64", True)
@@ -708,17 +707,6 @@ def _isolate_component_registry():
     yield
     _REGISTRY.clear()
     _REGISTRY.update(saved)
-
-
-@pytest.fixture(scope="module", autouse=True)
-def _release_compiled_programs():
-    """Free each module's compiled JAX programs before the next module starts.
-
-    Compiled executables are never released otherwise, so one xdist worker grows
-    across a whole run (12 GB of a 16 GB CI runner) until XLA fails to compile.
-    """
-    yield
-    release_heap()
 
 
 def pytest_configure(config):
