@@ -114,8 +114,10 @@ def _model(dusty, neb_extra):
             "type": "cue",
             "all_params": Fixed(DEFAULT),
             "neb_logU": Uniform(-3.5, -2.0),
-            **neb_extra,
+            **{k: v for k, v in neb_extra.items() if not k.startswith("eline_")},
         },
+        # The line width and offset are build keywords of the observation's groups, not `neb` keys.
+        **{k: v for k, v in neb_extra.items() if k.startswith("eline_")},
     )
     if dusty:
         kw["dust_attenuation"] = _TWO

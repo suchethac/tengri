@@ -536,6 +536,14 @@ class Gutkin16Backend(NebularBackendDefaults):
         luminosities = apply_lya_escape(pow10(log_all), wavelengths, neb_fesc_lya)
         return wavelengths, luminosities
 
+    def published_line_wavelengths(self, *, cloudyfsps_only: bool = False) -> np.ndarray:
+        """Rest-frame vacuum wavelengths of the rendered lines (grid lines, then Lyα) [Angstrom].
+
+        Plain NumPy, never traced, in the order :meth:`predict_nebular_line_luminosities`
+        returns; ``cloudyfsps_only`` is accepted for the shared signature and ignored.
+        """
+        return np.concatenate([np.asarray(self.grid.line_wavelengths_aa), [LYA_WAVE_AA]])
+
     def predict_nebular_continuum(
         self,
         ssp_weights: jnp.ndarray,

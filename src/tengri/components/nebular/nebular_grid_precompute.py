@@ -1046,8 +1046,13 @@ def _refuse_freed_optional_axes(spec):
     if not offenders:
         return
 
-    short_keys = [name.removeprefix("neb_") for name in offenders]
     detail = ", ".join(offenders)
+    first = offenders[0]
+    pin = (
+        f"{first}=Fixed(value) (a build keyword of the model)"
+        if first.startswith(_LINE_KINEMATIC_STEMS)
+        else f"neb={{..., '{first.removeprefix('neb_')}': Fixed(value)}}"
+    )
 
     raise PrecomputeRefusal(
         f"enable_fast_nebular refuses to proceed with free parameters the grid bakes in: "
@@ -1056,8 +1061,7 @@ def _refuse_freed_optional_axes(spec):
         f"freed one is held fixed by the grid while the sampler varies it, and "
         f"the likelihood never sees the freed dimension.\n"
         f"Fix (one of):\n"
-        f"  1. Pin the parameters instead: "
-        f"neb={{..., '{short_keys[0]}': Fixed(value)}}.\n"
+        f"  1. Pin the parameters instead: {pin}.\n"
         f"  2. Do not call enable_fast_nebular; the exact line path takes "
         f"every parameter."
     )

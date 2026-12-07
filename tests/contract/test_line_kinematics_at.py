@@ -7,8 +7,7 @@ spectrum and the band tables) take the group of the spectroscopic catalog line t
 matched by rest wavelength at build with the one matcher; every other line, and every line of
 a photometry-only observation, takes the default group. These tests pin the membership rule
 on the real line catalogs, its refusals, its independence of redshift, its use under ``jit``,
-the declaration of the default pair whenever lines are rendered, and that declaring it moves
-no value.
+the declaration of the default pair whenever lines are rendered, and its default values.
 """
 
 from __future__ import annotations
@@ -24,7 +23,6 @@ import numpy as np
 import pytest
 
 from tengri import Fixed, Observation, Photometry, Spectroscopy, Uniform
-from tengri.config.exceptions import ConfigError
 from tengri.observation.eline_marginalization import (
     _match_to_catalog,
     kinematic_membership,
@@ -312,19 +310,20 @@ def test_a_cue_photometry_model_declares_the_pair_fixed():
 
 
 @requires_cue_weights
-def test_freeing_a_pair_nothing_reads_is_refused():
+def test_the_default_width_may_be_freed_on_a_photometry_model():
+    """The forward model reads the pair wherever lines are rendered, so a free width is a fit."""
     observation = Observation(photometry=Photometry.from_names(["sdss_r"]))
-    with pytest.raises(ConfigError, match="eline_sigma_kms cannot be free"):
-        cases.build(observation, eline_sigma_kms=Uniform(0.0, 500.0))
+    model = cases.build(observation, eline_sigma_kms=Uniform(0.0, 500.0))
+    assert "eline_sigma_kms" in model.spec.free_params
 
 
-# ---- declaring the pair moves no value ----------------------------------------------------------
+# ---- the default pair's values ------------------------------------------------------------
 
 
 @requires_cue_weights
 @pytest.mark.parametrize("name", list(cases.CASES))
-def test_the_declaration_moves_no_value(name):
-    """Outputs and free parameters equal the golden captured on main before the pair existed.
+def test_the_default_pair_outputs_equal_the_golden(name):
+    """Outputs and free parameters equal the golden captured at the default width of 100 km/s.
 
     Exact on the platform and jax version that captured it. Elsewhere the XLA build differs, and
     a full Cue forward pass (a neural-network emulator and a marginalized-line solve) carries
