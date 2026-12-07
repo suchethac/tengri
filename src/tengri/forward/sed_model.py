@@ -1820,6 +1820,31 @@ def _validate_fracagn_norm_policy(spec) -> None:
     )
 
 
+def _validate_eline_kinematics_are_read(spec) -> None:
+    """Raise when the default line width or offset is freed on a model that reads neither.
+
+    Only a spectrum that marginalizes or fits its lines reads ``eline_sigma_kms`` and
+    ``eline_delta_v_kms``. On a model that merely renders lines they are declared, not
+    read by the forward model, so a free one would return the prior as a result.
+
+    Raises
+    ------
+    ConfigError
+        If either name is free and ``eline_mode`` is neither ``"marginalized"`` nor ``"fitted"``.
+    """
+    from tengri.config.exceptions import ConfigError
+
+    if getattr(spec, "eline_mode", None) in ("marginalized", "fitted"):
+        return
+    freed = [n for n in ("eline_sigma_kms", "eline_delta_v_kms") if n in set(spec.free_params)]
+    if freed:
+        raise ConfigError(
+            f"{', '.join(freed)} cannot be free: nothing in this model reads it, so the "
+            "posterior would return the prior. Fit the lines with a spectrum whose "
+            "eline_mode is 'marginalized' or 'fitted', or pin it with Fixed(...)."
+        )
+
+
 def _validate_firrc_requires_dust(spec) -> None:
     """Raise if any FIRRC radio block is enabled without a dust component (#2106).
 
@@ -2902,8 +2927,7 @@ def _snap_to_nebular_catalog(model, target_wavelengths, *, tol_aa=None):
         the caller.
     tol_aa : float, optional
         Snap tolerance [Angstrom]. Default
-        :data:`~tengri.observation.eline_marginalization.LINE_MATCH_TOL_AA`, the one
-        tolerance of every line-wavelength match.
+        :data:`~tengri.observation.eline_marginalization.LINE_IDENTITY_TOL_AA`.
 
     Returns
     -------
@@ -2927,13 +2951,13 @@ def _snap_to_nebular_catalog(model, target_wavelengths, *, tol_aa=None):
     if catalog is None:
         return jnp.asarray(target)
 
-    from tengri.observation.eline_marginalization import LINE_MATCH_TOL_AA, _match_to_catalog
+    from tengri.observation.eline_marginalization import LINE_IDENTITY_TOL_AA, _match_to_catalog
 
     catalog = np.asarray(catalog, dtype=dtype)
     nearest, matched, _ = _match_to_catalog(
-        target, catalog, LINE_MATCH_TOL_AA if tol_aa is None else tol_aa
+        target, catalog, LINE_IDENTITY_TOL_AA if tol_aa is None else tol_aa
     )
-    return jnp.asarray(np.where(matched, catalog[nearest], target))
+    return jnp.asarray(np.where(np.asarray(matched), catalog[np.asarray(nearest)], target))
 
 
 #: Content keys of the builds whose #2069 ``agn_log_lbol`` probe already passed,
@@ -14189,6 +14213,7 @@ class SEDModel:
         _validate_torus_frac_fracagn_conflict(spec)
         _validate_fracagn_norm_policy(spec)
         _validate_firrc_requires_dust(spec)
+        _validate_eline_kinematics_are_read(spec)
         _validate_radio_q_total_support(spec)
         _validate_radio_firrc_domain(spec)
         _validate_dale2014_requires_no_sf_radio(spec)
