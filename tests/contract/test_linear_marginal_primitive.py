@@ -492,3 +492,87 @@ def test_masked_column_with_nonzero_prior_mean_equals_deleting_it():
         prior_precision=jnp.eye(2),
     )
     np.testing.assert_allclose(float(masked.log_like), float(deleted.log_like), rtol=1e-12)
+
+
+def _flat_zero_column_problem(dtype=np.float64):
+    """Thirty pixels, three columns, the third identically zero and flat (no prior precision)."""
+    rng = np.random.default_rng(1)
+    design = rng.normal(size=(30, 3)).astype(dtype)
+    design[:, 2] = 0.0
+    data = rng.normal(size=30).astype(dtype)
+    return jnp.asarray(data), jnp.asarray(design), jnp.ones(30, dtype)
+
+
+def test_flat_zero_column_is_dropped_and_equals_masking_it():
+    """A flat column with no flux carries no information: same value as masking it out."""
+    data, design, sigma = _flat_zero_column_problem()
+    model0 = jnp.zeros(30)
+    dropped = marginalize_linear_nuisance(data, model0, design, sigma=sigma)
+    masked = marginalize_linear_nuisance(
+        data, model0, design, sigma=sigma, col_mask=jnp.array([1.0, 1.0, 0.0])
+    )
+    assert np.isfinite(float(dropped.log_like))
+    np.testing.assert_allclose(float(dropped.log_like), float(masked.log_like), rtol=1e-12)
+    np.testing.assert_allclose(np.asarray(dropped.coef_hat), np.asarray(masked.coef_hat), atol=0)
+
+
+def test_flat_zero_column_with_partial_prior_precision_equals_masking_it():
+    """Same drop when the other columns carry a Gaussian prior and the zero column is flat."""
+    data, design, sigma = _flat_zero_column_problem()
+    model0 = jnp.zeros(30)
+    precision = jnp.diag(jnp.array([1.0, 1.0, 0.0]))
+    dropped = marginalize_linear_nuisance(
+        data, model0, design, sigma=sigma, prior_precision=precision
+    )
+    masked = marginalize_linear_nuisance(
+        data,
+        model0,
+        design,
+        sigma=sigma,
+        prior_precision=precision,
+        col_mask=jnp.array([1.0, 1.0, 0.0]),
+    )
+    assert np.isfinite(float(dropped.log_like))
+    np.testing.assert_allclose(float(dropped.log_like), float(masked.log_like), rtol=1e-12)
+
+
+def test_flat_zero_column_gradient_is_finite_and_nonzero_eager_and_jit():
+    """Gradients with respect to sigma and the model stay finite where the drop happens."""
+    data, design, sigma = _flat_zero_column_problem()
+
+    def loglike(sig, m0):
+        return marginalize_linear_nuisance(data, m0, design, sigma=sig).log_like
+
+    grads_eager = jax.grad(loglike, argnums=(0, 1))(sigma, jnp.zeros(30))
+    grads_jit = jax.jit(jax.grad(loglike, argnums=(0, 1)))(sigma, jnp.zeros(30))
+    for g_eager, g_jit in zip(grads_eager, grads_jit):
+        assert np.all(np.isfinite(np.asarray(g_eager)))
+        assert np.any(np.asarray(g_eager) != 0.0)
+        np.testing.assert_allclose(np.asarray(g_jit), np.asarray(g_eager), rtol=1e-10)
+
+
+def test_flat_zero_column_value_is_finite_in_float32_and_jit_agrees_with_eager():
+    """Float32 stays finite and jit reproduces the eager value."""
+    data, design, sigma = _flat_zero_column_problem(np.float32)
+    model0 = jnp.zeros(30, jnp.float32)
+    eager = marginalize_linear_nuisance(data, model0, design, sigma=sigma)
+    jitted = jax.jit(lambda d, m, x, s: marginalize_linear_nuisance(d, m, x, sigma=s))(
+        data, model0, design, sigma
+    )
+    assert np.isfinite(float(eager.log_like))
+    assert np.all(np.isfinite(np.asarray(eager.coef_hat)))
+    np.testing.assert_allclose(float(jitted.log_like), float(eager.log_like), rtol=1e-5)
+
+
+def test_collinear_flat_pair_raises_naming_the_columns():
+    """Two flat columns that are exactly collinear have no well-defined drop: raise, not NaN."""
+    rng = np.random.default_rng(2)
+    base = rng.normal(size=30)
+    design = np.stack([base, 2.0 * base, rng.normal(size=30)], axis=1)
+    with pytest.raises(ValueError, match=r"flat-prior columns \[0, 1, 2\]"):
+        marginalize_linear_nuisance(
+            jnp.asarray(rng.normal(size=30)),
+            jnp.zeros(30),
+            jnp.asarray(design),
+            sigma=jnp.ones(30),
+        )
