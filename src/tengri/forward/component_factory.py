@@ -310,7 +310,8 @@ class IonizingQuantities(NamedTuple):
 
     Fields:
 
-    - ``xi_ion`` (Hz/erg), production efficiency q_h / νLν(1500 Å).
+    - ``xi_ion`` (Hz/erg), production efficiency Q_H over the mean L_nu in
+      1000-1700 Å (the FUV band of ``compute_fuv_flux``).
 
     ``q_h`` (photons/s) was retired with no alias (#1206 §C): it overflows
     float32 at every physical ionizing rate. Read ``log_q_h`` from
