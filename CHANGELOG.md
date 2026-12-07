@@ -128,6 +128,7 @@
 
 ### Removed
 
+- Precompute adapter modules nothing reaches: `components/agn/{skirtor,skirtor_agnfitter,skirtor_agnfitter_1p,skirtor_agnfitter_2p,silva04,nenkova_agnfitter,nenkova_agnfitter_2p,nenkova_agnfitter_3p,cat3d,cat3d_wind_lowfwd,qsogen}_precompute.py`, `components/agn/grahsp/precompute.py`, `components/nebular/feltre_precompute.py`, and the helpers `components/_collapsed_lookup.py` and `components/agn/_template_power_table.py`, with their `_REGISTRY` keys. No model path reached them: the composable AGN, the dust-emission, radio and X-ray keys that `resolve()` is called with never name them, and every AGN type builds the same under `approx=WavePrecomp()` without importing them.
 - `tengri.Model`, use `SEDModel.build(...)`, or a recipe from `tengri.recipes`. Removed without a changelog entry; `from tengri import Model` raises `AttributeError`.
 - `tengri.ParamSpec`, use `tengri.Parameters` (the flat-kwarg form, the expert escape hatch) or the nested-dict grammar of `SEDModel.build`. Removed without a changelog entry (#3358).
 - `tengri.HierarchicalFitter`, use `tengri.PopulationFitter`. Removed without a changelog entry (#3358).
