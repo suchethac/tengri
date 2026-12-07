@@ -26,8 +26,6 @@ import pytest
 from tengri import Fixed, Observation, Photometry, Spectroscopy, Uniform
 from tengri.config.exceptions import ConfigError
 from tengri.observation.eline_marginalization import (
-    LINE_BLEND_TOL_AA,
-    LINE_IDENTITY_TOL_AA,
     _match_to_catalog,
     kinematic_membership,
     line_kinematics_at,
@@ -94,21 +92,19 @@ def test_added_components_are_never_rendered():
 _HEI, _H8 = 3889.74, 3890.15
 
 
-def test_near_pair_in_one_group_is_not_ambiguous():
-    """The real default catalog carries the pair; both in the default group is no conflict."""
+@pytest.mark.parametrize(
+    ("groups", "expected"),
+    [
+        ({}, [0, 0]),  # one group: not ambiguous
+        ({"a": {"lines": ["HeI_3889"]}, "b": {"lines": ["H8"]}}, [1, 2]),  # the nearer wins
+    ],
+)
+def test_the_real_near_pair_resolves_to_the_nearest_line(groups, expected):
+    """The default catalog carries HeI 3889 and H8, 0.41 A apart, and Cue renders both."""
     catalog = LineList.default_optical()
     assert {"HeI_3889", "H8"} <= set(catalog.names)
-    membership = kinematic_membership(_observation(catalog), np.array([_HEI, _H8]))
-    np.testing.assert_array_equal(membership.index, [0, 0])
-
-
-def test_near_pair_in_two_groups_takes_the_nearest_line():
-    obs = _grouped(
-        LineList.default_optical(), {"a": {"lines": ["HeI_3889"]}, "b": {"lines": ["H8"]}}
-    )
-    membership = kinematic_membership(obs, np.array([_HEI, _H8]))
-    assert membership.groups == ("", "a", "b")
-    np.testing.assert_array_equal(membership.index, [1, 2])
+    obs = _grouped(catalog, groups) if groups else _observation(catalog)
+    np.testing.assert_array_equal(kinematic_membership(obs, np.array([_HEI, _H8])).index, expected)
 
 
 def test_real_rendered_catalog_resolves_against_the_default_catalog():
@@ -134,16 +130,6 @@ def test_an_exact_tie_between_two_groups_is_refused():
     assert kinematic_membership(same, _at(1000.5)).index[0] == 1
 
 
-def test_the_identity_tolerance_is_the_one_constant():
-    base = LineList.default_optical()
-    groups = {"broad": {"lines": ["Halpha"]}}
-    inside = dataclasses.replace(base, wavelengths=jnp.asarray(base.wavelengths))
-    halpha = float(base.wavelengths[list(base.names).index("Halpha")])
-    obs = _grouped(inside, groups)
-    assert kinematic_membership(obs, _at(halpha + 0.9 * LINE_IDENTITY_TOL_AA)).index[0] == 1
-    assert kinematic_membership(obs, _at(halpha + 1.1 * LINE_IDENTITY_TOL_AA)).index[0] == 0
-
-
 def test_an_empty_catalog_puts_every_line_in_the_default_group():
     obs = _observation(LineList.from_names([]))
     np.testing.assert_array_equal(kinematic_membership(obs, _RENDERED).index, [0, 0, 0, 0])
@@ -156,22 +142,43 @@ _CIV_BLEND = 1549.48  # the blended entry of the optical catalog and of CB_19
 
 def test_a_rendered_blend_takes_the_group_of_its_resolved_components():
     catalog = LineList.default_uv()
-    assert {"CIV_1548", "CIV_1551"} <= set(catalog.names)
     obs = _grouped(catalog, {"broad": {"lines": ["CIV_1548", "CIV_1551"]}})
-    membership = kinematic_membership(obs, np.array([_CIV_BLEND, 3000.0, 1640.42]))
-    np.testing.assert_array_equal(membership.index, [1, 0, 0])
+    index = kinematic_membership(obs, np.array([_CIV_BLEND, 1396.76, 3000.0, 1640.42])).index
+    np.testing.assert_array_equal(index, [1, 0, 0, 0])
+    obs = _grouped(catalog, {"broad": {"lines": ["SiIV_1394", "SiIV_1403"]}})
+    assert kinematic_membership(obs, _at(1396.76)).index[0] == 1  # Si IV's blended row
 
 
 def test_a_blend_across_two_groups_is_refused():
     obs = _grouped(LineList.default_uv(), {"broad": {"lines": ["CIV_1548"]}})
-    with pytest.raises(ValueError, match="blends C4"):
+    with pytest.raises(ValueError, match="C4 multiplet"):
         kinematic_membership(obs, _at(_CIV_BLEND))
 
 
-def test_a_line_between_unrelated_catalog_lines_stays_default():
-    obs = _grouped(LineList.default_uv(), {"broad": {"lines": ["CIV_1548", "CIV_1551"]}})
-    far = 1548.19 + 1.5 * LINE_BLEND_TOL_AA
-    np.testing.assert_array_equal(kinematic_membership(obs, _at(far)).index, [0])
+def test_lines_beside_a_multiplet_but_outside_its_span_stay_default():
+    """H14 and H13 flank [O II] 3727 but are not [O II]; only the multiplet's span counts."""
+    catalog = LineList.from_names(["OII_3726", "OII_3729"])
+    obs = _grouped(catalog, {"outflow": {"lines": ["OII_3726", "OII_3729"]}})
+    index = kinematic_membership(obs, np.array([3723.00, 3735.43, 3728.0])).index
+    np.testing.assert_array_equal(index, [0, 0, 1])
+
+
+def test_a_neighbor_of_a_singlet_catalog_row_is_not_captured():
+    """[Ne III] 3968 is no blend: HeI 3964.73 and H-epsilon 3971.20 keep the default group."""
+    obs = _grouped(LineList.from_names(["NeIII_3968"]), {"wind": {"lines": ["NeIII_3968"]}})
+    index = kinematic_membership(obs, np.array([3964.73, 3971.20, 3968.59])).index
+    np.testing.assert_array_equal(index, [0, 0, 1])
+
+
+def test_resolved_rendered_components_take_the_group_of_a_catalog_blend():
+    """Cue renders C IV as 1548.19 and 1550.77; the optical catalog carries one 1549.48 entry."""
+    waves = _cue_rendered_waves()
+    civ = np.isclose(waves, 1548.19, atol=0.01) | np.isclose(waves, 1550.77, atol=0.01)
+    assert civ.sum() == 2
+    obs = _grouped(LineList.default_optical(), {"broad": {"lines": ["CIV_1549"]}})
+    index = kinematic_membership(obs, waves).index
+    np.testing.assert_array_equal(index[civ], [1, 1])
+    assert index[~civ].max() == 0
 
 
 # ---- jit, matcher, snap ---------------------------------------------------------------------
@@ -193,14 +200,15 @@ def test_jit_traces_only_parameter_values():
         jax.jit(lambda w: line_kinematics_at(_PARAMS, {}, obs, w))(jnp.asarray(_RENDERED))
 
 
-def test_the_matcher_runs_on_traced_arrays():
-    catalog = jnp.array([4862.69, 5008.24, 6564.61])
-    nearest, matched, n_within = jax.jit(
-        lambda t: _match_to_catalog(t, catalog, LINE_IDENTITY_TOL_AA)
-    )(jnp.array([5008.0, 4000.0]))
-    np.testing.assert_array_equal(np.asarray(nearest)[0], 1)
-    np.testing.assert_array_equal(np.asarray(matched), [True, False])
-    np.testing.assert_array_equal(np.asarray(n_within), [1, 0])
+def test_the_line_index_lookup_runs_under_jit():
+    """``_matched_line_indices`` matches traced catalog wavelengths inside a jitted function."""
+    from tengri.utils.sed_quantities import _matched_line_indices
+
+    def keep(catalog):
+        return jnp.stack(_matched_line_indices(catalog, (5008.24, 4000.0))[1])
+
+    kept = jax.jit(keep)(jnp.array([4862.69, 5008.24, 6564.61]))
+    np.testing.assert_array_equal(np.asarray(kept), [True, False])
 
 
 @requires_cue_weights
@@ -278,7 +286,9 @@ def test_the_pair_is_declared_for_every_line_rendering_backend(mode):
     from tengri.components.nebular._models import nebular_mode_renders_lines
 
     assert nebular_mode_renders_lines(mode)
-    assert set(_PAIR) <= _declared(mode)
+    declared = _declared(mode)
+    assert set(_PAIR) <= declared
+    assert "eline_aperture_frac" not in declared  # read only by a spectrum that fits lines
 
 
 @pytest.mark.parametrize("mode", _NOT_RENDERING)
@@ -316,8 +326,10 @@ def test_freeing_a_pair_nothing_reads_is_refused():
 def test_the_declaration_moves_no_value(name):
     """Outputs and free parameters equal the golden captured on main before the pair existed.
 
-    Exact on the platform and jax version that captured it; elsewhere compared at a tolerance
-    derived from the stored values, since XLA's last bits differ across platforms and releases.
+    Exact on the platform and jax version that captured it. Elsewhere the XLA build differs, and
+    a full Cue forward pass (a neural-network emulator and a marginalized-line solve) carries
+    accumulated last-bit differences, so the values are compared at rtol 1e-9 with a floor
+    derived from the stored values.
     """
     golden, stored = cases.load_golden(name)
     record, fresh = cases.capture(name)
@@ -326,23 +338,4 @@ def test_the_declaration_moves_no_value(name):
         if record["environment"] == golden["environment"]:
             assert np.array_equal(fresh[key], want), key
         else:
-            chex.assert_trees_all_close(fresh[key], want, rtol=1e-12, atol=_noise_floor(want))
-
-
-def test_resolved_rendered_components_take_the_group_of_a_catalog_blend():
-    """Cue renders C IV as 1548.19 and 1550.77; the optical catalog carries one 1549.48 entry."""
-    waves = _cue_rendered_waves()
-    civ = np.isclose(waves, 1548.19, atol=0.01) | np.isclose(waves, 1550.77, atol=0.01)
-    assert civ.sum() == 2
-    obs = _grouped(LineList.default_optical(), {"broad": {"lines": ["CIV_1549"]}})
-    index = kinematic_membership(obs, waves).index
-    np.testing.assert_array_equal(index[civ], [1, 1])
-    assert index[~civ].max() == 0
-
-
-def test_a_rendered_component_between_blends_of_two_groups_is_refused():
-    catalog = LineList.from_names(["CIV_1549", "HeII_1640"])
-    catalog = dataclasses.replace(catalog, wavelengths=jnp.array([1549.0, 1555.0]))
-    obs = _grouped(catalog, {"a": {"lines": ["CIV_1549"]}, "b": {"lines": ["HeII_1640"]}})
-    with pytest.raises(ValueError, match="covered by blended"):
-        kinematic_membership(obs, np.array([1551.0, 1552.0]))
+            chex.assert_trees_all_close(fresh[key], want, rtol=1e-9, atol=_noise_floor(want))
