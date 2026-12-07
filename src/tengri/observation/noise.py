@@ -446,7 +446,9 @@ def censored_neg_log_likelihood(
         # the same underflow guard as compute_effective_noise. The model term
         # is a function of the traced prediction, so its ln is kept below.
         model_term = jnp.abs(predicted)
-        sigma_model = jnp.hypot(f_cal * model_term, model_sigma_frac * model_term)
+        # |m| factors out: hypot(f|m|, s|m|) = |m| hypot(f, s). hypot's derivative at (0, 0)
+        # is NaN, so a band with f_cal = s = 0 would poison the gradient through |m|.
+        sigma_model = model_term * jnp.hypot(f_cal, model_sigma_frac)
         sigma_eff = jnp.hypot(noise_obs, sigma_model)
         sigma_lim = jnp.hypot(noise_obs, model_sigma_frac * model_term)
 
