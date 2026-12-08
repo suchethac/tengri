@@ -59,16 +59,18 @@ _QUENCHED = (0.3, 10.0)
 #: per-age slopes. Halpha moved by -0.141, -0.140, -0.140 and -0.140 % (old: 9.566780466105229e29,
 #: 1.1611200717310071e39, 4.5446609399766484e42, 8.968849307789703e40); Q_H is unchanged.
 _CUT_BASELINE = {
-    (0.3, 10.0): (9.553305693376621e29, 5.022708261307399e50),
-    (1.0, 10.0): (1.1594931978863514e39, 1.3491399391532043e51),
-    (3.0, 1.0): (4.5383156915765114e42, 3.316081435046156e54),
-    (1.0, 5.0): (8.956282459558719e40, 6.59186374342154e52),
+    (0.3, 10.0): (9.556443772700868e29, 5.022708261307399e50),
+    (1.0, 10.0): (1.1598752356347635e39, 1.3491399391532043e51),
+    (3.0, 1.0): (4.539814059678934e42, 3.316081435046156e54),
+    (1.0, 5.0): (8.959233821758099e40, 6.59186374342154e52),
 }
 #: Combine output of the cut at the last case above (tau = 1, age = 5), float64: the shape is
 #: the composite fit (re-pinned 2026-11-16; the weighted-mean rule gave index1..4 = 22.010,
-#: 10.797, 6.447, 2.629 and logLratio1..3 = 2.623, 0.412, 0.663). gas_logqion is unchanged.
+#: 10.797, 6.447, 2.629 and logLratio1..3 = 2.623, 0.412, 0.663). The shape is unchanged by
+#: the PCHIP metallicity read (#3573); gas_logqion moved by 1.4e-4 dex (was 52.81579674083042)
+#: because the Z here, -1.848, is off-node and the Q_H read is now PCHIP across Z.
 _CUT_COMBINE = {
-    "gas_logqion": 52.81579674083042,
+    "gas_logqion": 52.81593351165531,
     "ionspec_index1": 20.692083535901862,
     "ionspec_index2": 9.882302525315282,
     "ionspec_index3": 6.298561790569011,

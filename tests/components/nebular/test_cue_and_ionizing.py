@@ -207,6 +207,66 @@ class TestIonizingParamsTable:
 # ── Cue backend ───────────────────────────────────────────────────
 
 
+class TestMetallicityReadRule:
+    """#3560: the metallicity step is native-slope PCHIP, and a sentinel node cannot leak."""
+
+    @staticmethod
+    def _tables(bad_q=None, bad_shape=None):
+        # n_met = 6 so the 4-node PCHIP stencil runs; the metallicity curvature is real.
+        lgmet = jnp.array([-3.0, -2.5, -2.0, -1.5, -1.0, -0.5])
+        log_age = jnp.array([6.0, 7.0, 8.0])
+        z = lgmet[:, None, None]
+        a = jnp.arange(3.0)[None, :, None]
+        k = jnp.arange(1.0, 8.0)[None, None, :]
+        ionspec = (jnp.sin(1.7 * z) + 2.0 + 0.1 * a) * k
+        logqion = 44.0 + (z[:, :, 0] + 3.0) ** 2 + 0.2 * a[:, :, 0]
+        if bad_q is not None:
+            ionspec = ionspec.at[3].set(bad_shape)
+            logqion = logqion.at[3].set(bad_q)
+        return ionspec, logqion, lgmet, log_age
+
+    def test_node_exact_and_between_nodes_differs_from_linear(self):
+        from tengri.components.nebular.ionizing_spectrum import interpolate_ionizing_params
+
+        ionspec, logqion, lgmet, log_age = self._tables()
+        # Age 6.5 is midway between columns 0 and 1, so the age step is an exact average.
+        _, q_node = interpolate_ionizing_params(ionspec, logqion, lgmet, log_age, -2.0, 6.5)
+        assert float(q_node) == pytest.approx(
+            float(0.5 * (logqion[2, 0] + logqion[2, 1])), rel=1e-12
+        )
+
+        _, q_mid = interpolate_ionizing_params(ionspec, logqion, lgmet, log_age, -2.25, 6.5)
+        linear_mid = 0.5 * (
+            0.5 * (logqion[1, 0] + logqion[1, 1]) + 0.5 * (logqion[2, 0] + logqion[2, 1])
+        )
+        assert abs(float(q_mid) - float(linear_mid)) > 1e-6
+
+    @pytest.mark.parametrize("bad_q,bad_shape", [(jnp.nan, jnp.nan), (-99.0, 0.0)])
+    def test_sentinel_in_stencil_does_not_leak(self, bad_q, bad_shape):
+        """Node 3 is the stencil node past the cell [-2.5, -2.0]; the read must equal the
+        2-node linear read of the clean nodes, with a finite value and gradient."""
+        from tengri.components.nebular.ionizing_spectrum import interpolate_ionizing_params
+
+        ionspec, logqion, lgmet, log_age = self._tables(bad_q, bad_shape)
+        clean_q = self._tables()[1]
+        args = (lgmet, log_age)
+
+        def read_q(z):
+            return interpolate_ionizing_params(ionspec, logqion, *args, z, 6.5)[1]
+
+        expected = 0.5 * (
+            0.5 * (clean_q[1, 0] + clean_q[1, 1]) + 0.5 * (clean_q[2, 0] + clean_q[2, 1])
+        )
+        q = read_q(-2.25)
+        assert np.isfinite(float(q))
+        assert float(q) == pytest.approx(float(expected), rel=1e-12)
+        slope = (
+            float(0.5 * (clean_q[2, 0] + clean_q[2, 1]) - 0.5 * (clean_q[1, 0] + clean_q[1, 1]))
+            / 0.5
+        )
+        assert float(jax.grad(read_q)(-2.25)) == pytest.approx(slope, rel=1e-12)
+
+
 class TestCueBackend:
     """Test the Cue neural net emulator backend."""
 

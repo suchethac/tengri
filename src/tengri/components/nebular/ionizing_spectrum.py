@@ -1008,10 +1008,11 @@ def interpolate_ionizing_params(
     log_z: float,
     log_age_yr: float,
 ) -> tuple[jnp.ndarray, float]:
-    """Bilinearly interpolate ionizing spectrum parameters at target (Z, age).
+    """Interpolate ionizing spectrum parameters at target (Z, age).
 
     Looks up precomputed ionizing parameters on the (metallicity, age) SSP grid
-    and returns bilinearly interpolated values at the target point.
+    and returns the interpolated values at the target point: linear in age,
+    PCHIP across metallicity.
 
     Parameters
     ----------
@@ -1039,14 +1040,21 @@ def interpolate_ionizing_params(
     Notes
     -----
     **JIT-compatible**: yes, all operations use ``jnp`` primitives with
-    searchsorted and linear interpolation.
+    searchsorted, linear interpolation and :func:`read_met`.
 
     **Clipping**: Target (log_z, log_age_yr) are clipped to grid bounds
     before interpolation to prevent extrapolation artifacts.
 
-    **Bilinear interpolation**: Uses 2×2 neighborhood of grid points,
-    with fractional weights (fz, fa) computed from target position within
-    the bracketing cell.
+    **Metallicity read** (#3560): the two bracketing age columns are interpolated
+    linearly in age, then read across metallicity by the native-slope PCHIP
+    :func:`read_met`. This is the one metallicity read rule for SSP-derived tables.
+    Measured: per-age Cue lines with PCHIP-read rows are within 2.3% of a reference
+    that reads the SSP spectra themselves with PCHIP and refits, against 3.9% for the
+    linear read. The PCHIP stencil reaches two nodes each side, so a target whose
+    stencil holds a sentinel node (``logqion_table = -99``, no Lyman continuum, zero
+    shape row) falls back to the 2-node linear read, which never touched that node.
+    The sentinel is finite and NaN fails the same test, so no NaN enters the forward
+    value or its gradient.
 
     **Infinite grid edges** (#1001): SSP grids with an age-0 anchor bin
     carry ``log10(age) = -inf`` as the first age entry, making the first
@@ -1060,7 +1068,9 @@ def interpolate_ionizing_params(
 
     """
 
-    # Bilinear interpolation
+    # Local import: stellar/__init__ imports this module (circular at package load).
+    from tengri.components.stellar.sps.met_pchip import read_met
+
     log_z_c = jnp.clip(log_z, ssp_lgmet[0], ssp_lgmet[-1])
     log_age_c = jnp.clip(log_age_yr, ssp_log_age_yr[0], ssp_log_age_yr[-1])
 
@@ -1070,20 +1080,25 @@ def interpolate_ionizing_params(
     fz = _cell_fraction(log_z_c, ssp_lgmet, iz)
     fa = _cell_fraction(log_age_c, ssp_log_age_yr, ia)
 
-    # Bilinear for 7-vector
-    t00 = ionspec_table[iz, ia]
-    t01 = ionspec_table[iz, ia + 1]
-    t10 = ionspec_table[iz + 1, ia]
-    t11 = ionspec_table[iz + 1, ia + 1]
+    # Age step: linear between the two bracketing columns, shapes (n_met, 7) and (n_met,).
+    col_ion = (1 - fa) * ionspec_table[:, ia] + fa * ionspec_table[:, ia + 1]
+    col_q = (1 - fa) * logqion_table[:, ia] + fa * logqion_table[:, ia + 1]
 
-    ionspec = (1 - fz) * (1 - fa) * t00 + (1 - fz) * fa * t01 + fz * (1 - fa) * t10 + fz * fa * t11
+    # Metallicity step: PCHIP across Z (#3560). Its 4-node stencil is iz-1..iz+2, so a
+    # sentinel node there (Q_H = -99, zero shape, finite) would pull the read; such a target
+    # keeps the 2-node linear read, which never touched that node.
+    n_met = len(ssp_lgmet)
+    stencil = jnp.clip(iz + jnp.arange(-1, 3), 0, n_met - 1)
+    real = (logqion_table[:, ia] > _NO_IONIZING_LOG_Q) & (
+        logqion_table[:, ia + 1] > _NO_IONIZING_LOG_Q
+    )
+    clean = jnp.all(real[stencil])
+    pchip_ion = read_met(col_ion, ssp_lgmet, log_z_c)
+    pchip_q = read_met(col_q, ssp_lgmet, log_z_c)
+    lin_ion = (1 - fz) * col_ion[iz] + fz * col_ion[iz + 1]
+    lin_q = (1 - fz) * col_q[iz] + fz * col_q[iz + 1]
 
-    # Bilinear for scalar Q_H
-    q00 = logqion_table[iz, ia]
-    q01 = logqion_table[iz, ia + 1]
-    q10 = logqion_table[iz + 1, ia]
-    q11 = logqion_table[iz + 1, ia + 1]
-
-    logqion = (1 - fz) * (1 - fa) * q00 + (1 - fz) * fa * q01 + fz * (1 - fa) * q10 + fz * fa * q11
+    ionspec = jnp.where(clean, pchip_ion, lin_ion)
+    logqion = jnp.where(clean, pchip_q, lin_q)
 
     return ionspec, logqion
