@@ -6,11 +6,14 @@ initial slope of exactly 0, so SLSQP's first objective call hits the singular
 point and warns "invalid value encountered in scalar divide" (CI Linux).
 
 Fix: :func:`_power_integral` returns the analytic limits
-``ln(xmax/xmin)`` and ``(ln xmax + ln xmin)/2`` for ``|a| < 1e-8``.
+``ln(xmax/xmin)`` and ``(ln xmax + ln xmin)/2`` whenever the two powers are equal in
+floating point (``denom == 0``): at ``a == 0`` and at tiny slopes such as ``a = 1e-17``,
+where ``xmax**a`` rounds to 1 and the direct form gives 0/0.
 
 Guards:
 1. A flat segment fits with warnings as errors and returns finite coefficients.
 2. The limit matches the direct form evaluated at ``a = 1e-6``.
+3. A tiny non-zero slope (``a = 1e-17``) returns the limit, not 0 from 0/0.
 """
 
 import warnings
@@ -43,3 +46,13 @@ def test_power_integral_limit_matches_small_alpha():
     # The direct form at 1e-6 differs from the limit by O(alpha), about 6e-6 relative here.
     assert ratio_s == pytest.approx(ratio_0, rel=1e-4)
     assert dlog_s == pytest.approx(dlog_0, rel=1e-4)
+
+
+def test_power_integral_tiny_nonzero_slope_returns_limit():
+    from tengri.components.nebular.ionizing_spectrum import _power_integral
+
+    xmin, xmax = 100.0, 912.0
+    ratio, dlog = _power_integral(1e-17, xmin, xmax)
+    assert np.isfinite(ratio) and np.isfinite(dlog)
+    assert ratio == pytest.approx(np.log(xmax / xmin), rel=1e-12)
+    assert dlog == pytest.approx(0.5 * (np.log(xmax) + np.log(xmin)), rel=1e-12)
