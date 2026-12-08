@@ -2,7 +2,7 @@
 name: debug-probe
 on:
   push:
-    branches: ["debug/main-ci-reds"]
+    branches: ["review/3598-linux-probe"]
   workflow_dispatch:
 permissions:
   contents: read
