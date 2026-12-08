@@ -139,7 +139,7 @@ def _line_band_coefficients(
     shifted = line_wavelengths * (1.0 + delta_v_kms / _C_KM_S)
 
     def _one(lum_vec):
-        sed = render_nebular_lines(shifted, lum_vec, wave, 0.0, sigma_kms) * _LSUN_ERG
+        sed = render_nebular_lines(shifted, lum_vec, wave, sigma_kms) * _LSUN_ERG
         return _band_both_frames(
             sed, wave, filter_waves, filter_trans, redshift, convention=convention
         )

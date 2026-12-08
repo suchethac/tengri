@@ -36,7 +36,7 @@ from tengri.components.nebular._params import (
     DEFAULT_NEB_FESC,
     DEFAULT_NEB_FESC_LYA,
 )
-from tengri.components.nebular._shared import render_nebular_lines
+from tengri.components.nebular._shared import line_kinematics_for, render_nebular_lines
 from tengri.components.nebular.dig import (
     mix_dig_emission,
     mix_dig_grid_reconstruction,
@@ -46,7 +46,6 @@ from tengri.components.template_threading import TemplateThreading
 from tengri.config.exceptions import BackendError
 from tengri.config.settings import CUE_FULL_CATALOG_DEFAULT
 from tengri.forward.energy_balance import log10_fdust_lyc_credit
-from tengri.observation.eline_marginalization import line_kinematics_at
 from tengri.parameters.resolve import require_redshift
 from tengri.protocols.component import (
     DerivedKey,
@@ -553,12 +552,7 @@ class NebularSEDComponent(TemplateThreading):
         return common_kwargs
 
     def _line_kinematics(self, params):
-        """Return ``kinematics(line_wavelengths) -> (sigma_kms, delta_v_kms)`` for the backend.
-
-        Membership in the observation's kinematic groups is decided from the backend's
-        concrete catalog, because the wavelengths reaching a render can be traced (threaded
-        template data); the catalog is the array the backend renders, in its order.
-        """
+        """The backend's per-line width and offset: groups matched on its concrete catalog."""
         from tengri.forward.properties import static_line_wavelengths
 
         catalog = (
@@ -567,18 +561,7 @@ class NebularSEDComponent(TemplateThreading):
             # The render is always the full catalog.
             else static_line_wavelengths(self.backend, True)
         )
-
-        def kinematics(line_wavelengths):
-            if catalog is not None and catalog.shape != jnp.shape(line_wavelengths):
-                raise ValueError(
-                    f"the backend renders {jnp.shape(line_wavelengths)} lines but publishes a "
-                    f"catalog of {catalog.shape}; the kinematic groups cannot be matched"
-                )
-            return line_kinematics_at(
-                params, {}, self.observation, catalog if catalog is not None else line_wavelengths
-            )
-
-        return kinematics
+        return line_kinematics_for(params, self.observation, catalog)
 
     def _stellar_log_z(self, state, params):
         """Present-day stellar ``log10(Z)`` (absolute) that the backends consume.
@@ -842,13 +825,12 @@ class NebularSEDComponent(TemplateThreading):
             # (HII only, DIG inactive by the config check), kept as two halves so the line
             # share can be published for the spectrum-only line removal.
             split_kwargs = dict(call)
-            line_sigma_aa = split_kwargs.pop("line_sigma_aa", 0.0)
             line_sigma_kms = split_kwargs.pop("line_sigma_kms", 0.0)
             cont_lsun, line_wav, line_lum = self.backend.predict_nebular_split(
                 **split_kwargs, template_data=template_data
             )
             lines_lsun = render_nebular_lines(
-                line_wav, line_lum, split_kwargs["ssp_wave"], line_sigma_aa, line_sigma_kms
+                line_wav, line_lum, split_kwargs["ssp_wave"], line_sigma_kms
             )
             total_lsun = cont_lsun + lines_lsun
             # CueBackend.lsun_erg: the L_sun the network was trained on, the

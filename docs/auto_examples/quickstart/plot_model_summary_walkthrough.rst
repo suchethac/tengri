@@ -49,7 +49,7 @@ Understanding model structure through parameter provenance tags
     The fit will run with that physics held constant. Pass explicit priors for the ones you meant to vary, e.g. sfh={'tsnorm_peak_lbt_gyr': Uniform(lo, hi)}, or filter WildcardPartialFreeWarning if this is deliberate.
       spec = parse_groups(ssp_data=ssp_data, **groups)
     /tengri/examples/quickstart/plot_model_summary_walkthrough.py:31: DefaultFixedParametersWarning: Group 'neb' states no 'all_params' disposition, so its remaining 8 parameters were fixed at declared defaults:
-      neb_dig_delta_logU=-1, neb_dig_frac=0, neb_eline_sigma_kms=100, neb_fdust_frac=0, neb_fesc=0, neb_fesc_lya=1, neb_logU=-3, neb_logZ_gas=-0.3
+      neb_dig_delta_logU=-1, neb_dig_frac=0, neb_fdust_frac=0, neb_fesc=0, neb_fesc_lya=1, neb_logU=-3, neb_logZ_gas=-0.3
 
     To fit them, pass 'all_params': FREE:
       neb={'all_params': FREE, ...}

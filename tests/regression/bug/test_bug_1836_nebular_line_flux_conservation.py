@@ -94,7 +94,7 @@ def test_gaussian_conserves_flux_at_every_width(sigma_kms):
     """The default forward path returns the flux it was given, on a coarse grid."""
     from tengri.components.nebular._shared import render_nebular_lines
 
-    sed = render_nebular_lines(_LINES, _LUMS, _GRID, 0.0, sigma_kms)
+    sed = render_nebular_lines(_LINES, _LUMS, _GRID, sigma_kms)
     assert _integral_dnu(sed, _GRID) == pytest.approx(_LUMS.sum(), rel=1e-6)
 
 
@@ -108,7 +108,7 @@ def test_every_line_individually_conserves(sigma_kms):
     from tengri.components.nebular._shared import render_nebular_lines
 
     for w, lum in zip(_LINES, _LUMS):
-        sed = render_nebular_lines(np.array([w]), np.array([lum]), _GRID, 0.0, sigma_kms)
+        sed = render_nebular_lines(np.array([w]), np.array([lum]), _GRID, sigma_kms)
         assert _integral_dnu(sed, _GRID) == pytest.approx(lum, rel=1e-6), (
             f"line {w} A lost/invented flux at sigma_v={sigma_kms}"
         )
@@ -124,14 +124,14 @@ def test_flux_is_independent_of_the_width_parameter():
 
     lya, lum = np.array([1215.7]), np.array([7.2e41])
     fluxes = [
-        _integral_dnu(render_nebular_lines(lya, lum, _GRID, 0.0, s), _GRID)
+        _integral_dnu(render_nebular_lines(lya, lum, _GRID, s), _GRID)
         for s in (25.0, 50.0, 100.0, 200.0, 400.0)
     ]
     assert np.ptp(fluxes) / np.mean(fluxes) < 1e-6
     assert fluxes[0] == pytest.approx(float(lum[0]), rel=1e-6)
 
 
-def test_the_three_placement_modes_agree_on_flux():
+def test_the_widths_agree_on_flux():
     """Duplicate paths to one physics must not disagree about how much light there is.
 
     They differ legitimately in profile *shape*; before #1836 they also differed in
@@ -139,9 +139,9 @@ def test_the_three_placement_modes_agree_on_flux():
     """
     from tengri.components.nebular._shared import render_nebular_lines
 
-    velocity = render_nebular_lines(_LINES, _LUMS, _GRID, 0.0, 100.0)
-    gaussian = render_nebular_lines(_LINES, _LUMS, _GRID, 2.0, 0.0)
-    delta = render_nebular_lines(_LINES, _LUMS, _GRID, 0.0, 0.0)
+    velocity = render_nebular_lines(_LINES, _LUMS, _GRID, 100.0)
+    gaussian = render_nebular_lines(_LINES, _LUMS, _GRID, 300.0)
+    delta = render_nebular_lines(_LINES, _LUMS, _GRID, 0.0)
     for name, sed in (("velocity", velocity), ("gaussian", gaussian), ("delta", delta)):
         assert _integral_dnu(sed, _GRID) == pytest.approx(_LUMS.sum(), rel=1e-6), name
 
@@ -155,8 +155,8 @@ def test_width_still_changes_the_profile_shape():
     from tengri.components.nebular._shared import render_nebular_lines
 
     ha, lum = np.array([6564.6]), np.array([8.5e40])
-    narrow = np.asarray(render_nebular_lines(ha, lum, _GRID, 0.0, 50.0))
-    wide = np.asarray(render_nebular_lines(ha, lum, _GRID, 0.0, 300.0))
+    narrow = np.asarray(render_nebular_lines(ha, lum, _GRID, 50.0))
+    wide = np.asarray(render_nebular_lines(ha, lum, _GRID, 300.0))
     # Same flux, but the wide line is lower and broader.
     assert narrow.max() > 3.0 * wide.max()
     assert int(np.sum(wide > wide.max() / 2)) > 3 * int(np.sum(narrow > narrow.max() / 2))
@@ -176,7 +176,7 @@ def test_a_sub_pixel_line_occupies_one_pixel_not_two():
     grid = np.linspace(3000.0, 8000.0, 5000)  # uniform, ~1.0 A
     lines = np.array([4000.0, 5000.5, 6123.7])
     lums = np.array([1.0e40, 2.0e40, 3.0e40])
-    sed = np.asarray(render_nebular_lines(lines, lums, grid, 0.0, 0.0))
+    sed = np.asarray(render_nebular_lines(lines, lums, grid, 0.0))
     assert int(np.sum(sed > 0)) <= lines.shape[0]
     assert _integral_dnu(sed, grid) == pytest.approx(lums.sum(), rel=1e-6)
 
@@ -193,7 +193,7 @@ def test_a_line_exactly_between_two_nodes_is_not_lost():
     grid = np.linspace(3000.0, 8000.0, 5001)  # spacing exactly 1.0 A
     midpoint = np.array([(grid[100] + grid[101]) / 2.0])
     lum = np.array([5.0e40])
-    sed = np.asarray(render_nebular_lines(midpoint, lum, grid, 0.0, 0.0))
+    sed = np.asarray(render_nebular_lines(midpoint, lum, grid, 0.0))
     assert np.all(np.isfinite(sed))
     assert _integral_dnu(sed, grid) == pytest.approx(float(lum[0]), rel=1e-6)
 
@@ -202,9 +202,7 @@ def test_line_outside_the_grid_contributes_nothing_and_is_not_nan():
     """The guarded divisor must leave an off-grid line at zero, never at NaN."""
     from tengri.components.nebular._shared import render_nebular_lines
 
-    sed = np.asarray(
-        render_nebular_lines(np.array([1.0e9]), np.array([1.0e40]), _GRID, 0.0, 100.0)
-    )
+    sed = np.asarray(render_nebular_lines(np.array([1.0e9]), np.array([1.0e40]), _GRID, 100.0))
     assert np.all(np.isfinite(sed))
     assert _integral_dnu(sed, _GRID) == pytest.approx(0.0, abs=1e-30)
 
@@ -222,30 +220,27 @@ def test_a_degenerate_single_node_grid_stays_finite():
     from tengri.components.nebular._shared import render_nebular_lines
 
     sed = np.asarray(
-        render_nebular_lines(
-            np.array([5000.0]), np.array([1.0e40]), np.array([5000.0]), 0.0, 100.0
-        )
+        render_nebular_lines(np.array([5000.0]), np.array([1.0e40]), np.array([5000.0]), 100.0)
     )
     assert np.all(np.isfinite(sed)), f"single-node grid returned {sed}"
 
 
-def test_delta_mode_places_an_edge_line_on_the_edge_node():
-    """The nearest node is the nearest node, including the first and the last.
+def test_an_end_node_line_keeps_half_its_flux_at_every_width():
+    """A line exactly on an end node of the grid renders the half that lies inside it.
 
-    Self-review catch. Delta mode clipped its index to ``[1, n_wave - 2]``, a
-    constraint inherited from the old Delta-nu, which read ``obs[i +/- 1]``. The
-    quadrature weight that replaced it is defined at every node, so the clip
-    only displaced a line landing on either end by a full pixel -- measured at
-    5 A on a 5 A grid.
+    Width 0 and any positive width follow one rule, so the flux is continuous in the width; the
+    delta line lands on the first and the last node, not a pixel inside.
     """
     from tengri.components.nebular._shared import render_nebular_lines
 
     grid = np.linspace(3000.0, 8000.0, 1001)  # 5 A spacing
     edges = np.array([grid[0], grid[-1]])
     lums = np.array([1.0e40, 2.0e40])
-    sed = np.asarray(render_nebular_lines(edges, lums, grid, 0.0, 0.0))
-    assert np.array_equal(np.nonzero(sed)[0], np.array([0, grid.shape[0] - 1]))
-    assert _integral_dnu(sed, grid) == pytest.approx(lums.sum(), rel=1e-6)
+    for sigma in (0.0, 1e-3, 5.0, 100.0):
+        sed = np.asarray(render_nebular_lines(edges, lums, grid, sigma))
+        assert _integral_dnu(sed, grid) == pytest.approx(0.5 * lums.sum(), rel=1e-6), sigma
+    delta = np.asarray(render_nebular_lines(edges, lums, grid, 0.0))
+    assert np.array_equal(np.nonzero(delta)[0], np.array([0, grid.shape[0] - 1]))
 
 
 def test_jit_and_grad_survive_the_rescale():
@@ -260,7 +255,7 @@ def test_jit_and_grad_survive_the_rescale():
 
     @jax.jit
     def total(sigma):
-        sed = render_nebular_lines(lines, lums, grid, 0.0, sigma)
+        sed = render_nebular_lines(lines, lums, grid, sigma)
         return jnp.abs(jnp.trapezoid(sed, _C_CGS / (grid * 1e-8)))
 
     assert float(total(100.0)) == pytest.approx(float(_LUMS.sum()), rel=1e-6)
@@ -273,7 +268,7 @@ def test_jit_and_grad_survive_the_rescale():
 
     @jax.jit
     def peak_density(sigma):
-        return render_nebular_lines(lines, lums, grid, 0.0, sigma)[peak]
+        return render_nebular_lines(lines, lums, grid, sigma)[peak]
 
     g_peak = float(jax.grad(peak_density)(100.0))
     assert np.isfinite(g_peak), "the width gradient of the peak density is not finite"

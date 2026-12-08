@@ -77,7 +77,20 @@ def test_a_rendered_line_takes_its_catalog_lines_group():
 def test_fixed_values_are_read_when_not_sampled():
     obs = _grouped(LineList.default_optical(), {"broad": {"lines": ["Halpha"]}})
     sigma, _ = line_kinematics_at({}, {"eline_sigma_kms_broad": 900.0}, obs, _RENDERED)
-    np.testing.assert_array_equal(np.asarray(sigma), [0.0, 0.0, 900.0, 0.0])
+    np.testing.assert_array_equal(np.asarray(sigma), [100.0, 100.0, 900.0, 100.0])
+
+
+def test_a_name_in_neither_mapping_reads_the_declared_default():
+    """A params dict without the pair reads the declared 100 km/s and 0 offset, not delta lines."""
+    from tengri.components.nebular._params import ELINE_PARAMS
+    from tengri.protocols.component import declared_default
+
+    obs = _grouped(LineList.default_optical(), {"broad": {"lines": ["Halpha"]}})
+    sigma, dv = line_kinematics_at({}, {}, obs, _RENDERED)
+    want = declared_default(ELINE_PARAMS, "eline_sigma_kms")
+    assert want == 100.0
+    np.testing.assert_array_equal(np.asarray(sigma), np.full(4, want))
+    np.testing.assert_array_equal(np.asarray(dv), np.zeros(4))
 
 
 def test_added_components_are_never_rendered():

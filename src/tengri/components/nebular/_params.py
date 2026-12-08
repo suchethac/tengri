@@ -316,7 +316,7 @@ ELINE_PARAMS: tuple[ParamDeclaration, ...] = (
 
 #: Upper edge of the width prior of a named kinematic group [km/s]. A named group
 #: can be a broad component, so its range covers stellar-wind and AGN broad lines
-#: (FWHM to about 12000 km/s), wider than the default group's narrow-line 500 km/s.
+#: (FWHM to about 12000 km/s), wider than the default group's 2000 km/s.
 ELINE_GROUP_SIGMA_MAX_KMS = 5000.0
 
 

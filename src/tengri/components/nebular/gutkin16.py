@@ -612,7 +612,6 @@ class Gutkin16Backend(NebularBackendDefaults):
         neb_log_nH: float = _DEFAULT_LOG_NH,
         neb_xi_d: float = _DEFAULT_XI_D,
         neb_co_ratio: float = _DEFAULT_CO_RATIO,
-        line_sigma_aa: float = 0.0,
         line_sigma_kms: float = 0.0,
         template_data: Any | None = None,
         **_kwargs,
@@ -632,11 +631,8 @@ class Gutkin16Backend(NebularBackendDefaults):
         neb_logU, neb_logZ_gas, neb_fesc, neb_fesc_lya, neb_fdust_frac, neb_log_nH,
         neb_xi_d, neb_co_ratio, template_data
             As in :meth:`predict_nebular_line_luminosities`.
-        line_sigma_aa : float, optional
-            Fixed Gaussian line width [Angstrom]. Takes precedence when positive.
-            Default 0.
         line_sigma_kms : float, optional
-            Gaussian line width [km/s]. Used when ``line_sigma_aa`` is 0.
+            Gaussian line width [km/s].
             Default 0.
 
         Returns
@@ -666,9 +662,7 @@ class Gutkin16Backend(NebularBackendDefaults):
             neb_co_ratio=neb_co_ratio,
             template_data=template_data,
         )
-        lines_sed = render_nebular_lines(
-            waves, lums, jnp.asarray(ssp_wave), line_sigma_aa, line_sigma_kms
-        )
+        lines_sed = render_nebular_lines(waves, lums, jnp.asarray(ssp_wave), line_sigma_kms)
         continuum = self.predict_nebular_continuum(
             ssp_weights,
             ssp_wave,

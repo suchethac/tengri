@@ -349,10 +349,10 @@ def line_band_weights(
             continue
         # The same normalization as the delta branch, floored where that branch floors it.
         denom = norm if per_hz else jnp.maximum(norm, representable_denominator(1e-30))
-        gauss = _gaussian_line_response(
+        positive, gauss = _gaussian_line_response(
             obs, jnp.asarray(z), sigma_kms, fw, ft, denom, spec.convention, per_hz
         )
-        cols.append(jnp.where(jnp.asarray(sigma_kms) > 0.0, gauss, delta))
+        cols.append(jnp.where(positive, gauss, delta))
     return jnp.stack(cols, axis=-1)
 
 
@@ -361,15 +361,14 @@ def _gaussian_line_response(obs, z, sigma_kms, fw, ft, norm, convention, per_hz)
 
     The Gaussian average of the delta response over the piecewise-linear transmission,
     one segment at a time (see :func:`line_band_weights`). ``sigma_kms`` of 0 is replaced
-    by a stand-in width so no division by zero reaches the graph; the caller selects the
-    delta result there.
+    by a stand-in width so no division by zero reaches the graph; returns ``(positive, response)``
+    and the caller selects the delta result where the width is 0.
     """
     from tengri.utils.filter_convention import FilterConvention
-    from tengri.utils.gaussian_segments import gaussian_exp_moments, ndtr_diff
+    from tengri.utils.gaussian_segments import gaussian_exp_moments, ndtr_diff, positive_width
     from tengri.utils.physics_constants import C_AA, C_KM_S
 
-    sigma = jnp.asarray(sigma_kms)
-    width = jnp.where(sigma > 0.0, sigma / C_KM_S, 1.0)  # ln-lambda width, never 0
+    positive, width = positive_width(jnp.asarray(sigma_kms) / C_KM_S)  # ln-lambda width, never 0
     energy = convention == FilterConvention.ENERGY
     # F(lambda) = lambda**q T(lambda): the delta response is T w J up to the constant below,
     # with J = lambda**2 (per_hz) or 1, and w = lambda**-1 or lambda**-2.
@@ -395,8 +394,8 @@ def _gaussian_line_response(obs, z, sigma_kms, fw, ft, norm, convention, per_hz)
         alpha * lam_c**q * moment(q) + slope * lam_c ** (q + 1) * moment(q + 1), axis=-1
     )
     if per_hz:
-        return total / ((1.0 + z) * C_AA * norm)
-    return total / norm
+        return positive, total / ((1.0 + z) * C_AA * norm)
+    return positive, total / norm
 
 
 def delta_line_matrix(

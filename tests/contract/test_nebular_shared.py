@@ -68,26 +68,26 @@ class TestPlaceLineProfiles:
         """Output has same shape as obs_wavelengths."""
         from tengri.components.nebular._shared import render_nebular_lines
 
-        sed = render_nebular_lines(single_line_wave, single_line_lum, obs_wave, line_sigma_aa=10.0)
+        sed = render_nebular_lines(single_line_wave, single_line_lum, obs_wave, line_sigma_kms=600)
         chex.assert_equal_shape([sed, obs_wave])
 
     def test_gaussian_finite(self, obs_wave, single_line_wave, single_line_lum):
         from tengri.components.nebular._shared import render_nebular_lines
 
-        sed = render_nebular_lines(single_line_wave, single_line_lum, obs_wave, line_sigma_aa=10.0)
+        sed = render_nebular_lines(single_line_wave, single_line_lum, obs_wave, line_sigma_kms=600)
         chex.assert_tree_all_finite(sed)
 
     def test_gaussian_non_negative(self, obs_wave, single_line_wave, single_line_lum):
         from tengri.components.nebular._shared import render_nebular_lines
 
-        sed = render_nebular_lines(single_line_wave, single_line_lum, obs_wave, line_sigma_aa=10.0)
+        sed = render_nebular_lines(single_line_wave, single_line_lum, obs_wave, line_sigma_kms=600)
         assert_non_negative(sed, name="sed")
 
     def test_gaussian_peaks_near_line_center(self, obs_wave, single_line_wave, single_line_lum):
         """Gaussian profile peaks close to the specified line wavelength."""
         from tengri.components.nebular._shared import render_nebular_lines
 
-        sed = render_nebular_lines(single_line_wave, single_line_lum, obs_wave, line_sigma_aa=10.0)
+        sed = render_nebular_lines(single_line_wave, single_line_lum, obs_wave, line_sigma_kms=600)
         peak_wave = float(obs_wave[jnp.argmax(sed)])
         # Should be within 50 Å of Hα
         assert abs(peak_wave - 6564.61) < 50.0
@@ -97,20 +97,20 @@ class TestPlaceLineProfiles:
         from tengri.components.nebular._shared import render_nebular_lines
 
         lum_zero = jnp.array([0.0])
-        sed = render_nebular_lines(single_line_wave, lum_zero, obs_wave, line_sigma_aa=10.0)
+        sed = render_nebular_lines(single_line_wave, lum_zero, obs_wave, line_sigma_kms=600)
         assert jnp.allclose(sed, 0.0)
 
     def test_delta_function_output_shape(self, obs_wave, single_line_wave, single_line_lum):
         """Delta-function path (sigma <= 0) has correct shape."""
         from tengri.components.nebular._shared import render_nebular_lines
 
-        sed = render_nebular_lines(single_line_wave, single_line_lum, obs_wave, line_sigma_aa=0.0)
+        sed = render_nebular_lines(single_line_wave, single_line_lum, obs_wave, line_sigma_kms=0)
         chex.assert_equal_shape([sed, obs_wave])
 
     def test_delta_function_finite_non_negative(self, obs_wave, single_line_wave, single_line_lum):
         from tengri.components.nebular._shared import render_nebular_lines
 
-        sed = render_nebular_lines(single_line_wave, single_line_lum, obs_wave, line_sigma_aa=-1.0)
+        sed = render_nebular_lines(single_line_wave, single_line_lum, obs_wave, line_sigma_kms=0)
         chex.assert_tree_all_finite(sed)
         assert_non_negative(sed, name="sed")
 
@@ -121,7 +121,7 @@ class TestPlaceLineProfiles:
         # Hβ + Hα vacuum
         line_waves = jnp.array([4862.68, 6564.61])
         line_lums = jnp.array([1.0e39, 2.8e39])
-        sed = render_nebular_lines(line_waves, line_lums, obs_wave, line_sigma_aa=5.0)
+        sed = render_nebular_lines(line_waves, line_lums, obs_wave, line_sigma_kms=300)
         chex.assert_equal_shape([sed, obs_wave])
         chex.assert_tree_all_finite(sed)
         assert jnp.all(sed >= 0.0)
@@ -136,10 +136,10 @@ class TestPlaceLineProfiles:
         from tengri.components.nebular._shared import render_nebular_lines
 
         sed_narrow = render_nebular_lines(
-            single_line_wave, single_line_lum, obs_wave, line_sigma_aa=5.0
+            single_line_wave, single_line_lum, obs_wave, line_sigma_kms=300
         )
         sed_wide = render_nebular_lines(
-            single_line_wave, single_line_lum, obs_wave, line_sigma_aa=50.0
+            single_line_wave, single_line_lum, obs_wave, line_sigma_kms=3000
         )
         # Narrower has higher peak
         assert float(jnp.max(sed_narrow)) > float(jnp.max(sed_wide))
@@ -150,8 +150,8 @@ class TestPlaceLineProfiles:
 
         lum1 = jnp.array([1.0e39])
         lum2 = jnp.array([2.0e39])
-        sed1 = render_nebular_lines(single_line_wave, lum1, obs_wave, line_sigma_aa=10.0)
-        sed2 = render_nebular_lines(single_line_wave, lum2, obs_wave, line_sigma_aa=10.0)
+        sed1 = render_nebular_lines(single_line_wave, lum1, obs_wave, line_sigma_kms=600)
+        sed2 = render_nebular_lines(single_line_wave, lum2, obs_wave, line_sigma_kms=600)
         ratio = sed2 / jnp.maximum(sed1, 1e-100)
         # Mask pixels far from the line (where both are ~0)
         near_line = (obs_wave > 6500.0) & (obs_wave < 6630.0)

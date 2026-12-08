@@ -414,7 +414,7 @@ def test_a_sub_pixel_line_keeps_its_flux_on_a_non_uniform_grid():
     lums = jnp.array([1.0, 3.0, 2.0, 5.0, 0.5])
     weights = _nu_quadrature_weights(grid)
     for sigma in (0.0, 1.0, 5.0, 100.0, 2000.0):
-        sed = render_nebular_lines(lines, lums, grid, 0.0, sigma)
+        sed = render_nebular_lines(lines, lums, grid, sigma)
         assert float((sed * weights).sum()) == pytest.approx(float(lums.sum()), rel=1e-12)
 
 
@@ -429,7 +429,7 @@ def test_float32_render_gradient_wrt_the_width_is_finite_and_non_zero():
         weights = jnp.linspace(0.5, 1.5, wave.shape[0], dtype=jnp.float32)
 
         def edge_flux(s):
-            return (render_nebular_lines(line, lum, wave, 0.0, s) * weights).sum()
+            return (render_nebular_lines(line, lum, wave, s) * weights).sum()
 
         for sigma in (0.0, 1e-3, 30.0, 300.0):
             value = float(edge_flux(jnp.float32(sigma)))
@@ -455,3 +455,64 @@ def test_no_triweight_line_profile_remains_in_src():
     ]
     assert not offenders, offenders
     assert "triweight" not in Path(_shared.__file__).read_text(encoding="utf-8").lower()
+
+
+# ---- the composable shock reads the same width --------------------------------------------------
+
+
+def _shock_model(*, approx, **top):
+    from tengri import WavePrecomp
+
+    ssp = _bare_ssp()
+    return SEDModel.build(
+        ssp_data=ssp,
+        observation=Observation(
+            photometry=Photometry.from_names(["sdss_g", "sdss_r", "2mass_ks"])
+        ),
+        sfh={"type": "delayed", "all_params": Fixed(DEFAULT)},
+        dust_attenuation={"type": "none"},
+        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        shock={"norm": "lhalpha", "log_lhalpha": Fixed(40.0), "velocity": Fixed(300.0)},
+        redshift=Fixed(0.1),
+        approx=WavePrecomp() if approx else None,
+        **top,
+    )
+
+
+def _bare_ssp():
+    from tengri import load_ssp_data
+
+    path = find_data_str("fsps_prsc_miles_chabrier.h5")
+    if path is None:
+        pytest.skip("needs data/fsps_prsc_miles_chabrier.h5")
+    return load_ssp_data(path)
+
+
+@requires_cue_weights
+def test_shock_lines_have_the_group_width():
+    """The shock SED is the same flux at every width, lower and broader at a larger one."""
+    from tengri.components.nebular._shared import _nu_quadrature_weights
+
+    peaks, fluxes = [], []
+    for sigma in (0.0, 100.0, 600.0):
+        model = _shock_model(approx=False, eline_sigma_kms=Fixed(sigma))
+        state = model.predict_state({})
+        shock = np.asarray(state.derived["sed_shock"])
+        peaks.append(shock.max())
+        fluxes.append(float((shock * np.asarray(_nu_quadrature_weights(state.wave))).sum()))
+    assert peaks[0] > peaks[1] > peaks[2]
+    np.testing.assert_allclose(fluxes, fluxes[0], rtol=1e-3)
+
+
+@requires_cue_weights
+def test_shock_table_follows_the_width_and_declines_a_free_one():
+    fixed = _shock_model(approx=True, eline_sigma_kms=Fixed(300.0))
+    exact = _shock_model(approx=False, eline_sigma_kms=Fixed(300.0))
+    assert fixed.band_table_decline("shock", "band_table") is None
+    np.testing.assert_allclose(
+        np.asarray(fixed.predict_photometry({})),
+        np.asarray(exact.predict_photometry({})),
+        rtol=1e-3,
+    )
+    free = _shock_model(approx=True, eline_sigma_kms=Uniform(50.0, 500.0))
+    assert "eline_sigma_kms" in free.band_table_decline("shock", "band_table").reason

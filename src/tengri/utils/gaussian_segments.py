@@ -76,6 +76,21 @@ def gaussian_exp_moments(s_lo, s_hi, sigma):
     return m1, m2
 
 
+def positive_width(width):
+    """Split a Gaussian width into where it is positive and a stand-in that never divides by 0.
+
+    Returns
+    -------
+    positive : ndarray of bool
+        ``width > 0``.
+    safe : ndarray
+        ``width`` where positive, 1 elsewhere, so a division by it is finite and its gradient
+        too; the caller selects the zero-width result with ``jnp.where(positive, ...)``.
+    """
+    positive = width > 0.0
+    return positive, jnp.where(positive, width, 1.0)
+
+
 def gaussian_cell_fractions(lam_lo, lam_hi, lam_center, width):
     r"""Share of a unit Gaussian line, in :math:`\ln\lambda`, that falls in a cell.
 
@@ -86,7 +101,8 @@ def gaussian_cell_fractions(lam_lo, lam_hi, lam_center, width):
 
     with the cell :math:`[\lambda_a, \lambda_b]`, the line center :math:`\lambda_0` and
     :math:`w = \sigma/c` its width in :math:`\ln\lambda`. A width of 0 puts the whole line in the
-    cell holding its center.
+    cell holding its center (half in each of two cells when it sits on their shared edge, and
+    half when it sits on the edge of the grid, as the Gaussian does in the limit).
 
     Parameters
     ----------
@@ -109,10 +125,15 @@ def gaussian_cell_fractions(lam_lo, lam_hi, lam_center, width):
     where it is positive (a stand-in elsewhere), so the value and gradient are finite at 0. The
     limits are ``log1p((edge - center) / center)``, accurate in float32 for a narrow cell.
     """
-    positive = width > 0.0
-    safe = jnp.where(positive, width, 1.0)
+    positive, safe = positive_width(width)
     s_lo = jnp.log1p((lam_lo - lam_center) / lam_center)
     s_hi = jnp.log1p((lam_hi - lam_center) / lam_center)
     share = ndtr_diff(s_hi / safe, s_lo / safe)
-    inside = ((lam_lo <= lam_center) & (lam_center < lam_hi)).astype(share.dtype)
+    # A delta line on a cell edge is shared between the cells that meet there, as the Gaussian
+    # is in the limit of zero width; on the edge of the grid the other half is not rendered.
+    inside = (
+        ((lam_lo < lam_center) & (lam_center < lam_hi)).astype(share.dtype)
+        + 0.5 * (lam_center == lam_lo)
+        + 0.5 * (lam_center == lam_hi)
+    )
     return jnp.where(positive, share, inside)

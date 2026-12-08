@@ -11,6 +11,7 @@ from collections.abc import Callable
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 from tengri.components.nebular._constants import (
     _C_CGS,
@@ -78,9 +79,7 @@ def _cell_edges(obs_wavelengths: jnp.ndarray) -> jnp.ndarray:
         Edge ``i`` and ``i + 1`` bound the cell of node ``i`` [Å].
     """
     inner = 2.0 / (1.0 / obs_wavelengths[:-1] + 1.0 / obs_wavelengths[1:])
-    # The last cell is closed: its edge is the next float above the last node.
-    last = jnp.nextafter(obs_wavelengths[-1:], jnp.inf)
-    return jnp.concatenate([obs_wavelengths[:1], inner, last])
+    return jnp.concatenate([obs_wavelengths[:1], inner, obs_wavelengths[-1:]])
 
 
 def _render_cells(idx, valid, centers, luminosities, width, edges, cell_nu):
@@ -117,11 +116,63 @@ def _render_dense(centers, luminosities, width, edges, cell_nu):
     )
 
 
+def line_kinematics_for(params, observation, catalog):
+    """Return ``kinematics(line_wavelengths) -> (sigma_kms, delta_v_kms)`` for a renderer.
+
+    The observation's kinematic groups are matched on ``catalog``, the concrete rest
+    wavelengths the renderer draws (``None``: on the wavelengths it is handed, which must then
+    be concrete), because the wavelengths reaching a render can be traced.
+    """
+    from tengri.observation.eline_marginalization import line_kinematics_at
+
+    def kinematics(line_wavelengths):
+        if catalog is not None and np.shape(catalog) != jnp.shape(line_wavelengths):
+            raise ValueError(
+                f"the renderer draws {jnp.shape(line_wavelengths)} lines but its catalog has "
+                f"{np.shape(catalog)}; the kinematic groups cannot be matched"
+            )
+        return line_kinematics_at(
+            params, {}, observation, catalog if catalog is not None else line_wavelengths
+        )
+
+    return kinematics
+
+
+def rendered_line_kinematics(ctx, waves):
+    """Width, offset and parameter names of the lines a band table renders.
+
+    Returns ``(sigma_kms, delta_v_kms, names)``: the per-line values from the observation's
+    kinematic groups at the spec's Fixed values, and the names of the group parameters any
+    rendered line reads.
+    """
+    from tengri.observation.eline_marginalization import (
+        kinematic_membership,
+        kinematic_param_names,
+        line_kinematics_at,
+    )
+
+    waves = np.asarray(waves, dtype=np.float64)
+    membership = kinematic_membership(ctx.observation, waves)
+    names = tuple(
+        name
+        for index in sorted(set(membership.index.tolist()))
+        for name in kinematic_param_names(membership.groups[index])
+    )
+    fixed = {n: float(ctx.spec.fixed_value(n)) for n in names if n in ctx.spec.fixed_params}
+    sigma, delta_v = line_kinematics_at({}, fixed, ctx.observation, waves)
+    return np.asarray(sigma), np.asarray(delta_v), names
+
+
+def free_line_kinematics(ctx, waves) -> str:
+    """Names of the free kinematic parameters a rendered line reads, comma-joined ('' if none)."""
+    _, _, names = rendered_line_kinematics(ctx, waves)
+    return ", ".join(n for n in names if n in ctx.spec.free_params)
+
+
 def render_nebular_lines(
     line_wavelengths: jnp.ndarray,
     line_luminosities: jnp.ndarray,
     obs_wavelengths: jnp.ndarray,
-    line_sigma_aa: float = 0.0,
     line_sigma_kms: float | jnp.ndarray | Callable = 0.0,
 ) -> jnp.ndarray:
     r"""Render nebular emission lines as Gaussians integrated over the cells of the grid.
@@ -141,7 +192,9 @@ def render_nebular_lines(
     frequency between nodes, and the density at the node is :math:`L f/\Delta\nu`
     [erg/s/Hz] with :math:`\Delta\nu` the cell's width [Hz]. The integral over the grid
     returns :math:`L` to round-off for a line inside it, for any width, including a line
-    narrower than a cell. A width of 0 puts the line in the cell holding its center.
+    narrower than a cell. A width of 0 puts the line in the cell holding its center. A line
+    exactly on an end node of the grid keeps half of :math:`L` at every width, zero included:
+    the other half lies outside the grid and is not rendered.
 
     Parameters
     ----------
@@ -151,9 +204,6 @@ def render_nebular_lines(
         Integrated line luminosities [erg/s].
     obs_wavelengths : ndarray, shape (n_wave,)
         Output wavelength grid, increasing [Å].
-    line_sigma_aa : float, optional
-        Static fixed width in wavelength [Å]; when positive it replaces ``line_sigma_kms``
-        (as the equal velocity width at each line).
     line_sigma_kms : float, array_like of shape (n_lines,) or callable, optional
         Velocity dispersion [km/s]; may be traced. A callable
         ``kinematics(line_wavelengths) -> (sigma_kms, delta_v_kms)`` (the observation's
@@ -177,8 +227,6 @@ def render_nebular_lines(
         line_sigma_kms, delta_v_kms = line_sigma_kms(line_wavelengths)
         line_wavelengths = line_wavelengths * (1.0 + delta_v_kms / _C_KM_S)
     centers = jnp.asarray(line_wavelengths)
-    if line_sigma_aa > 0:
-        line_sigma_kms = _C_KM_S * line_sigma_aa / centers
     width = jnp.broadcast_to(jnp.asarray(line_sigma_kms), centers.shape) / _C_KM_S
     luminosities = jnp.asarray(line_luminosities)
     edges = _cell_edges(obs_wavelengths)

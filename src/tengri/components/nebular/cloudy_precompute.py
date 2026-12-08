@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from tengri.components.nebular._shared import free_line_kinematics, rendered_line_kinematics
 from tengri.utils.filter_convention import FilterConvention
 
 # CLOUDY continuum grid axes: (log_met, log_age, log_U). The line grid uses
@@ -185,35 +186,9 @@ CLOUDY_TABLE_FREE_OK: frozenset[str] = frozenset(
 )
 
 
-def _rendered_line_kinematics(ctx, nebular):
-    """Width, offset and parameter names of the lines the CLOUDY backend renders.
-
-    Returns ``(sigma_kms, delta_v_kms, names)``: the per-line values from the
-    observation's kinematic groups at the spec's Fixed values (``line_kinematics_at``),
-    and the names of the group parameters any rendered line reads.
-    """
-    from tengri.observation.eline_marginalization import (
-        kinematic_membership,
-        kinematic_param_names,
-        line_kinematics_at,
-    )
-
-    waves = np.asarray(nebular.backend.grid.line_wavelengths, dtype=np.float64)
-    membership = kinematic_membership(ctx.observation, waves)
-    names = tuple(
-        name
-        for index in sorted(set(membership.index.tolist()))
-        for name in kinematic_param_names(membership.groups[index])
-    )
-    fixed = {n: float(ctx.spec.fixed_value(n)) for n in names if n in ctx.spec.fixed_params}
-    sigma, delta_v = line_kinematics_at({}, fixed, ctx.observation, waves)
-    return np.asarray(sigma), np.asarray(delta_v), names
-
-
-def _free_line_kinematics(ctx, nebular) -> str:
-    """Names of the free kinematic parameters a rendered line reads, comma-joined ('' if none)."""
-    _, _, names = _rendered_line_kinematics(ctx, nebular)
-    return ", ".join(n for n in names if n in ctx.spec.free_params)
+def _line_waves(nebular):
+    """Rest wavelengths of the lines the CLOUDY backend renders [Angstrom]."""
+    return np.asarray(nebular.backend.grid.line_wavelengths, dtype=np.float64)
 
 
 def _band_table_refusal(ctx, nebular) -> str | None:
@@ -242,7 +217,7 @@ def _band_table_refusal(ctx, nebular) -> str | None:
         return "the diffuse ionized gas may be active (neb_dig_frac is not pinned to zero)"
     if "redshift" not in ctx.spec.fixed_params or ctx.z_nodes is not None:
         return "redshift is a runtime input (the band table is built at one redshift)"
-    free_kinematics = _free_line_kinematics(ctx, nebular)
+    free_kinematics = free_line_kinematics(ctx, _line_waves(nebular))
     if free_kinematics:
         return (
             f"{free_kinematics} is free (line band coefficients are fixed at one width and offset "
@@ -274,7 +249,7 @@ def band_table(ctx, *, component: str, slot: str):
     reason = _band_table_refusal(ctx, nebular)
     if reason is not None:
         return Decline(reason)
-    sigma_kms, delta_v_kms, _ = _rendered_line_kinematics(ctx, nebular)
+    sigma_kms, delta_v_kms, _ = rendered_line_kinematics(ctx, _line_waves(nebular))
     table = precompute(
         nebular._state.filter_waves,
         nebular._state.filter_trans,
