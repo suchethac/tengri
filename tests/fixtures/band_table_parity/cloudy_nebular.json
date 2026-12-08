@@ -3,7 +3,8 @@
   "sfh_dpl_log_total_mass": 8.444870947551594
  },
  "platform": "darwin-arm64",
- "signature_sha256": "ef1b7b2901c27029d6aafb587d473acb74435e2e70fe3229f0dc19710f40cde2",
+ "repin_note": "Re-captured 2026-12-09 on the merge of #3606 with main c6f952787, twice, bit-identical: the compile signature moved because Observation gained the line_treatment field (the observation's cache key now holds the LineTreatment, default mode off); with that one key entry excluded the digest equals the previous golden. No leaf, array, parameter or engagement summary moved (array_equal against the previous golden).",
+ "signature_sha256": "93bc66681cd947a9255f60471aa5b88b482cee0a15adad91359acbf1e78c4ce3",
  "summary": "Precompute Engagement Summary\n===========================\n\n\u2022 Energy-balance LUT: DECLINED\n  Reason: no dust attenuation component in the chain\n\u2022 Dust band response: DECLINED\n  Reason: no dust emission component configured\n\n\u2022 Observed facts:\n  components: stellar, nebular\n  dust_emission_configured: False\n  free_params: sfh_dpl_log_total_mass\n  igm_fold: declared=auto, resolved=None\n  redshift_fixed: 0.1\n  wave_precomp_enabled: True\n  ztable_enabled: False",
  "tree": [
   {
