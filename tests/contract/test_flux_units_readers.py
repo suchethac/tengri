@@ -109,6 +109,14 @@ class TestGenericFitsUnits:
         np.testing.assert_allclose(spec.flux, SDSS_FLUX * 1e-17, rtol=1e-12)
         np.testing.assert_allclose(spec.flux_err, [0.5e-17, 0.25e-17, 0.125e-17], rtol=1e-12)
 
+    def test_declared_non_flux_unit_is_refused(self, tmp_path):
+        pytest.importorskip("astropy")
+        from tengri.io.fits_reader import read_generic_fits_spectrum
+
+        path = _write_generic(tmp_path / "s.fits", "ct/s")
+        with pytest.raises(ValueError, match="Cannot convert flux units"):
+            read_generic_fits_spectrum(str(path))
+
     def test_absent_tunit_passes_through(self, tmp_path):
         pytest.importorskip("astropy")
         from tengri.io.fits_reader import read_generic_fits_spectrum

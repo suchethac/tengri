@@ -6,10 +6,10 @@ from __future__ import annotations
 import numpy as np
 
 from tengri.io.arrays import SpectrumTuple
-from tengri.io.flux_units import bunit_scale
+from tengri.utils.wave_unit import convert_spectral_flux
 
-#: SDSS spectra store FLUX in units of 1e-17 erg/s/cm^2/A.
-SDSS_FLUX_SCALE = 1e-17
+#: SDSS spectra store FLUX in units of 1e-17 erg/s/cm^2/A when the file gives no TUNIT.
+SDSS_DEFAULT_FLUX_UNIT = "1e-17 erg/(s cm2 Angstrom)"
 
 
 def read_sdss(path: str) -> SpectrumTuple:
@@ -82,11 +82,15 @@ def read_sdss(path: str) -> SpectrumTuple:
             f"FLUX column not found in SDSS file. Available columns: {list(data.dtype.names)}"
         )
 
+    import astropy.units as u
+
     loglam = np.asarray(data[colnames["LOGLAM"]], dtype=np.float64)
     wave = 10.0**loglam
 
-    flux_unit = columns[colnames["FLUX"]].unit
-    scale = bunit_scale(flux_unit) if flux_unit else SDSS_FLUX_SCALE
+    flux_unit = columns[colnames["FLUX"]].unit or SDSS_DEFAULT_FLUX_UNIT
+    scale = convert_spectral_flux(
+        np.ones_like(wave), flux_unit, wave, u.erg / u.s / u.cm**2 / u.AA
+    )
     flux = np.asarray(data[colnames["FLUX"]], dtype=np.float64) * scale
 
     if "IVAR" in colnames:

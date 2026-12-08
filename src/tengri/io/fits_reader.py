@@ -6,7 +6,7 @@ from __future__ import annotations
 import numpy as np
 
 from tengri.io.arrays import SpectrumTuple
-from tengri.io.flux_units import bunit_scale
+from tengri.utils.wave_unit import convert_spectral_flux
 
 
 def read_generic_fits_spectrum(
@@ -97,8 +97,15 @@ def read_generic_fits_spectrum(
     if not flux_col_name:
         raise ValueError(f"Could not find flux column. Available: {list(hdu_data.dtype.names)}")
 
-    scale = bunit_scale(columns[flux_col_name].unit)
+    import astropy.units as u
+
     wave = np.asarray(hdu_data[wave_col_name], dtype=np.float64)
+    unit = columns[flux_col_name].unit
+    scale = (
+        convert_spectral_flux(np.ones_like(wave), unit, wave, u.erg / u.s / u.cm**2 / u.AA)
+        if unit
+        else 1.0
+    )
     flux = np.asarray(hdu_data[flux_col_name], dtype=np.float64) * scale
 
     if err_col is None:
