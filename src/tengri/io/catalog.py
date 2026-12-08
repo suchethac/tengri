@@ -37,6 +37,7 @@ import numpy as np
 
 from tengri.utils.catalog_status import (
     FLUX_UNITS,
+    CatalogTable,
     assign_cell_status,
     flag_specs,
     normalize_sentinels,
@@ -275,7 +276,7 @@ def load_catalog(
         the prebuilt :data:`CIGALE_TO_TENGRI` and :data:`CANDELS_TO_TENGRI` maps can
         be passed whole. Default ``None``.
     id_col : str, optional
-        Name of the galaxy identifier column, returned as ``"ids"``. If ``None``
+        Name of the galaxy identifier column, returned as ``"id"``. If ``None``
         (default), the column ``id`` is used when present and no ids are returned.
         An explicitly named column that is absent raises ``KeyError``.
     delimiter : str, optional
@@ -301,7 +302,9 @@ def load_catalog(
 
     Returns
     -------
-    dict of str to ndarray
+    CatalogTable
+        A dict of str to ndarray, carrying the ``flux_unit`` it was read in as
+        ``table.flux_unit``. ``Catalog`` refuses a different ``flux_unit``.
         A flat column table: every value is an array of shape ``(n_rows,)``, so it
         can be passed straight to :class:`tengri.Catalog` as its ``table``. Columns:
 
@@ -471,7 +474,7 @@ def load_catalog(
         if band_sentinels is not None or flag_cols is not None:
             censor = status.censor if status.censor is not None else np.zeros(flux.shape, int)
             _put_column(out, f"{band}_censor", censor[:, 0])
-    return out
+    return CatalogTable(out, flux_unit)
 
 
 def _check_flag_declaration(flag_cols, flag_map, sentinels, band_cols, by_name) -> None:

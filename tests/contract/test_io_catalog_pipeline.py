@@ -59,9 +59,10 @@ def pipeline_csv(tmp_path: Path) -> Path:
 def _load(path):
     from tengri.io import load_catalog
 
+    # The fixture's values are read as cgs_fnu, so the assertions below hold unconverted.
     return load_catalog(
         path,
-        flux_unit="mJy",
+        flux_unit="cgs_fnu",
         filter_mapping={b: b for b in BANDS},
         sentinels={NODATA: "nodata", UPPER: ("upper_limit", 3.0)},
     )

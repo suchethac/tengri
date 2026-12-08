@@ -24,14 +24,16 @@ import numpy as np
 from tengri.utils.conversions import maggies_to_fnu, ujy_to_fnu
 
 __all__ = [
-    "PLACEHOLDER_FLUXES",
     "EMPTY_FLAG",
     "FLUX_UNITS",
     "LIMIT_STATUSES",
     "LIM_FLAGS",
+    "PLACEHOLDER_FLUXES",
+    "CatalogTable",
     "CellStatus",
     "assign_cell_status",
     "convert_flux_to_cgs",
+    "declared_flux_unit",
     "flag_specs",
     "normalize_sentinels",
     "sentinel_specs",
@@ -51,6 +53,24 @@ LIMIT_STATUSES = ("upper_limit", "lower_limit")
 #: The flag key that matches an empty cell: an empty string after ``strip()``, or NaN/None.
 EMPTY_FLAG = ""
 _SENTINEL_DEFAULT = "*"
+
+
+class CatalogTable(dict):
+    """A flat column table that also records the flux unit its columns were read in.
+
+    The unit is an attribute, not a key, so it can never be mistaken for a band column.
+    Copying the table with ``dict(table)`` drops it.
+    """
+
+    def __init__(self, columns, flux_unit):
+        super().__init__(columns)
+        self.flux_unit = flux_unit
+
+
+def declared_flux_unit(table):
+    """Return the flux unit a :class:`CatalogTable` records, or None for any other table."""
+    unit = getattr(table, "flux_unit", None) if isinstance(table, CatalogTable) else None
+    return unit if isinstance(unit, str) else None
 
 
 def convert_flux_to_cgs(
