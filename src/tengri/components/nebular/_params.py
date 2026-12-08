@@ -332,7 +332,7 @@ def eline_group_params(group: str) -> tuple[ParamDeclaration, ...]:
     Parameters
     ----------
     group : str
-        Group name from ``Spectroscopy(eline_kinematics=...)``.
+        Group name from the observation's line kinematic groups.
 
     Returns
     -------

@@ -48,7 +48,7 @@ from tengri.components.nebular._params import (
     DEFAULT_SHOCK_LOG_DENSITY,
 )
 from tengri.components.nebular._shared import (
-    render_nebular_lines as _place_line_profiles,
+    render_nebular_lines as _render_lines,
 )
 
 # Physical constants
@@ -844,7 +844,7 @@ def compute_shock_sed(
     Notes
     -----
     **JIT-compatible**: yes, all operations use ``jnp`` primitives and
-    calls to ``_shock_line_arrays`` and ``_place_line_profiles``.
+    calls to ``_shock_line_arrays`` and ``_render_lines``.
 
     **Line placement**: Emission lines are placed as Gaussian profiles
     (if ``line_sigma_aa > 0``) or delta functions (if ``line_sigma_aa = 0``).
@@ -862,4 +862,4 @@ def compute_shock_sed(
         templates=templates,
     )
 
-    return _place_line_profiles(line_waves, line_lums, wavelength, line_sigma_aa, line_sigma_kms)
+    return _render_lines(line_waves, line_lums, wavelength, line_sigma_aa, line_sigma_kms)

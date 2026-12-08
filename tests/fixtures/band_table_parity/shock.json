@@ -6,7 +6,7 @@
   "shock_velocity": 782.0199742671562
  },
  "platform": "darwin-arm64",
- "repin_note": "Re-captured 2026-11-16 on main 45e59ac86 + #3560 (native-slope table reads, #3541), twice, bit-identical. Against 45e59ac86's golden, matched by leaf path: 6 new native-slope sibling leaves; 0 existing leaves moved, max rel 0 (none); photometry max rel 2.66e-05; compile signature unchanged.  Re-captured 2026-12-08: the compile signature moved because neb_eline_sigma_kms left the parameter registry and the default eline_sigma_kms is now Fixed(100.0) with prior Uniform(0, 2000); no existing leaf value and no photometry moved (array_equal against the previous golden).",
+ "repin_note": "Re-captured 2026-11-16 on main 45e59ac86 + #3560 (native-slope table reads, #3541), twice, bit-identical. Against 45e59ac86's golden, matched by leaf path: 6 new native-slope sibling leaves; 0 existing leaves moved, max rel 0 (none); photometry max rel 2.66e-05; compile signature unchanged.  Re-captured 2026-12-08: the compile signature moved because neb_eline_sigma_kms left the parameter registry and the default eline_sigma_kms is now Fixed(100.0) with prior Uniform(0, 2000); no existing leaf value and no photometry moved (array_equal against the previous golden). Re-captured 2026-12-08: triweight replaced by the exact Gaussian integrated per cell (owner ruling 2026-12-08); a width-0 line is one cell instead of a ~1-pixel spread, which moves single table entries at band edges. Compile signature unchanged; only the digests of the moved leaves changed.",
  "signature_sha256": "71f704bd9fd2fba0f1f0cc337770f87562e90a7066355eda2561529939e0be30",
  "summary": "Precompute Engagement Summary\n===========================\n\n\u2022 Energy-balance LUT: DECLINED\n  Reason: no dust attenuation component in the chain\n\u2022 Dust band response: DECLINED\n  Reason: no dust emission component configured\n\n\u2022 Observed facts:\n  components: stellar, nebular, shock\n  dust_emission_configured: False\n  free_params: sfh_dpl_log_total_mass, shock_log_density, shock_log_lhalpha, shock_velocity\n  igm_fold: declared=auto, resolved=None\n  redshift_fixed: 0.1\n  wave_precomp_enabled: True\n  ztable_enabled: False",
  "tree": [
@@ -138,7 +138,7 @@
    "dtype": "float64",
    "kind": "array",
    "path": "/shock_band_table",
-   "sha256": "c7adfc0404d118acb4fbc388d15c583ad1f589b77199a078132225825b002366",
+   "sha256": "c33ea7a15760fb3eaceb61b6bd2d5708a85b130a29d6e40536dde5e9a0ac61c3",
    "shape": [
     24,
     2,

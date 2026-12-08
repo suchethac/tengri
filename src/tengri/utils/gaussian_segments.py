@@ -74,3 +74,45 @@ def gaussian_exp_moments(s_lo, s_hi, sigma):
     m1 = jnp.exp(0.5 * s2) * ndtr_diff((s_hi - s2) / sigma, (s_lo - s2) / sigma)
     m2 = jnp.exp(2.0 * s2) * ndtr_diff((s_hi - 2.0 * s2) / sigma, (s_lo - 2.0 * s2) / sigma)
     return m1, m2
+
+
+def gaussian_cell_fractions(lam_lo, lam_hi, lam_center, width):
+    r"""Share of a unit Gaussian line, in :math:`\ln\lambda`, that falls in a cell.
+
+    .. math::
+
+        f = \Phi\!\left(\frac{\ln(\lambda_b/\lambda_0)}{w}\right)
+          - \Phi\!\left(\frac{\ln(\lambda_a/\lambda_0)}{w}\right),
+
+    with the cell :math:`[\lambda_a, \lambda_b]`, the line center :math:`\lambda_0` and
+    :math:`w = \sigma/c` its width in :math:`\ln\lambda`. A width of 0 puts the whole line in the
+    cell holding its center.
+
+    Parameters
+    ----------
+    lam_lo, lam_hi : array_like
+        Cell edges :math:`\lambda_a \le \lambda_b` [Angstrom], broadcastable.
+    lam_center : array_like
+        Line centers [Angstrom], broadcastable.
+    width : array_like
+        Line width in :math:`\ln\lambda`, :math:`\sigma/c` [dimensionless], broadcastable.
+
+    Returns
+    -------
+    ndarray
+        The share :math:`f` [dimensionless], in the broadcast shape; the shares of a partition
+        of the axis sum to 1.
+
+    Notes
+    -----
+    **JIT-compatible**: yes. **Gradient-safe**: yes; the width is divided into the limits only
+    where it is positive (a stand-in elsewhere), so the value and gradient are finite at 0. The
+    limits are ``log1p((edge - center) / center)``, accurate in float32 for a narrow cell.
+    """
+    positive = width > 0.0
+    safe = jnp.where(positive, width, 1.0)
+    s_lo = jnp.log1p((lam_lo - lam_center) / lam_center)
+    s_hi = jnp.log1p((lam_hi - lam_center) / lam_center)
+    share = ndtr_diff(s_hi / safe, s_lo / safe)
+    inside = ((lam_lo <= lam_center) & (lam_center < lam_hi)).astype(share.dtype)
+    return jnp.where(positive, share, inside)

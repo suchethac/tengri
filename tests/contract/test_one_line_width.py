@@ -31,6 +31,9 @@ pytestmark = pytest.mark.contract
 
 _Z = 0.1
 _H_BETA_REST = 4862.68
+# Exact path against the fine-grid Gaussian: measured 5.0e-3 (cue; the rest-frame grid's 0.9 A
+# nodes against the 1 A filter ramp), 1e-6 for line_band_weights.
+_EXACT_RTOL = 8e-3
 _WIDTHS = (150.0, 400.0, 800.0)  # resolved on the SSP grid (0.9 A) at every width
 
 
@@ -42,14 +45,14 @@ def _edge_filter(lam_obs: float) -> FilterCurve:
     )
 
 
-def _triweight_response(lam0, sigma_kms, fw, ft, weight):
-    """The same for the rendered profile: a triweight in lambda of standard deviation sigma_kms."""
-    half = 3.0 * sigma_kms / C_KM_S * lam0
-    lam = np.linspace(lam0 - half, lam0 + half, 40001)
-    u = (lam - lam0) / half
-    profile = 35.0 / 32.0 * (1.0 - u**2) ** 3 / half
+def _gaussian_response(lam0, sigma_kms, fw, ft, weight):
+    """Band response of a unit line, Gaussian in ln lambda, integrated on a fine grid (numpy)."""
+    width = sigma_kms / C_KM_S
+    s = np.linspace(-9.0 * width, 9.0 * width, 40001)
+    lam = lam0 * np.exp(s)
+    profile = np.exp(-0.5 * (s / width) ** 2) / (width * np.sqrt(2.0 * np.pi))
     trans = np.interp(lam, fw, ft, left=0.0, right=0.0)
-    return np.trapezoid(trans * weight(lam) * lam * profile, lam)
+    return np.trapezoid(trans * weight(lam) * lam * lam * profile, s)
 
 
 def _ratio(values):
@@ -100,8 +103,8 @@ def test_exact_photometry_follows_the_group_width(neb):
     phot = _photometry_at_widths(build, filt)
     assert np.all(np.diff(phot) != 0.0)
     fw, ft = np.asarray(filt.wave), np.asarray(filt.trans)
-    ref = np.array([_triweight_response(lam0, s, fw, ft, lambda lam: 1.0 / lam) for s in _WIDTHS])
-    assert _ratio(phot) == pytest.approx(_ratio(ref), rel=5e-3)
+    ref = np.array([_gaussian_response(lam0, s, fw, ft, lambda lam: 1.0 / lam) for s in _WIDTHS])
+    assert _ratio(phot) == pytest.approx(_ratio(ref), rel=_EXACT_RTOL)
 
 
 @pytest.fixture(scope="module")
@@ -146,7 +149,7 @@ def _cloudy_builder(source, approx, **top):
 
 
 def test_band_table_photometry_follows_the_group_width(cloudy_source):
-    """The CLOUDY band table renders each line as the spectrum does; its band change follows."""
+    """The CLOUDY band table renders each line as the spectrum does: the same Gaussian."""
     build = _cloudy_builder(cloudy_source, approx=True)
     lam0 = 4861.0 * (1.0 + _Z)
     filt = _edge_filter(lam0)
@@ -154,8 +157,8 @@ def test_band_table_photometry_follows_the_group_width(cloudy_source):
     assert probe.band_table_decline("nebular", "band_table") is None
     phot = _photometry_at_widths(build, filt)
     fw, ft = np.asarray(filt.wave), np.asarray(filt.trans)
-    ref = np.array([_triweight_response(lam0, s, fw, ft, lambda lam: 1.0 / lam) for s in _WIDTHS])
-    assert _ratio(phot) == pytest.approx(_ratio(ref), rel=5e-3)
+    ref = np.array([_gaussian_response(lam0, s, fw, ft, lambda lam: 1.0 / lam) for s in _WIDTHS])
+    assert _ratio(phot) == pytest.approx(_ratio(ref), rel=_EXACT_RTOL)
 
 
 def test_table_matches_the_exact_path_at_a_fixed_width_and_declines_a_free_one(cloudy_source):
@@ -204,9 +207,10 @@ def test_a_named_group_changes_only_its_own_lines():
         state = model.predict_state({})
         seds.append((np.asarray(state.wave), np.asarray(state.derived["sed_nebular"])))
     wave, narrow = seds[0]
-    moved = seds[0][1] != seds[1][1]
+    # Round-off from the render switching to the whole grid for the wide line is not a move.
+    moved = np.abs(seds[0][1] - seds[1][1]) > 1e-9 * np.abs(seds[0][1]).max()
     assert moved.any()
-    assert np.all(np.abs(wave[moved] - 6564.61) < 80.0)
+    assert np.all(np.abs(wave[moved] - 6564.61) < 200.0)
     assert not (moved & (np.abs(wave - 5008.24) < 40.0)).any()
     np.testing.assert_array_equal(
         narrow[np.abs(wave - 4862.68) < 20.0], seds[1][1][np.abs(wave - 4862.68) < 20.0]
@@ -391,3 +395,63 @@ def test_exact_photometry_gradient_wrt_the_width_is_finite_and_nonzero():
     grad = jax.grad(lambda p: model.predict_photometry(p).sum() * 1e27)(params)
     value = float(grad["eline_sigma_kms"])
     assert np.isfinite(value) and value != 0.0
+
+
+def test_a_sub_pixel_line_keeps_its_flux_on_a_non_uniform_grid():
+    """Cells integrate the Gaussian: a line narrower than a node spacing returns its luminosity."""
+    from tengri.components.nebular._shared import _nu_quadrature_weights, render_nebular_lines
+
+    grid = jnp.asarray(
+        np.concatenate(
+            [
+                np.geomspace(3000.0, 3500.0, 40)[:-1],
+                np.arange(3500.0, 7500.0, 0.9),
+                np.geomspace(7500.0, 30000.0, 200),
+            ]
+        )
+    )
+    lines = jnp.array([3300.0, 4862.68, 5008.24, 6564.61, 12000.0])
+    lums = jnp.array([1.0, 3.0, 2.0, 5.0, 0.5])
+    weights = _nu_quadrature_weights(grid)
+    for sigma in (0.0, 1.0, 5.0, 100.0, 2000.0):
+        sed = render_nebular_lines(lines, lums, grid, 0.0, sigma)
+        assert float((sed * weights).sum()) == pytest.approx(float(lums.sum()), rel=1e-12)
+
+
+def test_float32_render_gradient_wrt_the_width_is_finite_and_non_zero():
+    from tengri.components.nebular._shared import render_nebular_lines
+
+    grid = np.arange(4800.0, 4930.0, 0.9)
+    with jax.enable_x64(False):
+        wave = jnp.asarray(grid, dtype=jnp.float32)
+        line = jnp.asarray([4862.68], dtype=jnp.float32)
+        lum = jnp.asarray([1.0], dtype=jnp.float32)
+        weights = jnp.linspace(0.5, 1.5, wave.shape[0], dtype=jnp.float32)
+
+        def edge_flux(s):
+            return (render_nebular_lines(line, lum, wave, 0.0, s) * weights).sum()
+
+        for sigma in (0.0, 1e-3, 30.0, 300.0):
+            value = float(edge_flux(jnp.float32(sigma)))
+            grad = float(jax.grad(edge_flux)(jnp.float32(sigma)))
+            assert np.isfinite(value) and np.isfinite(grad), sigma
+            if sigma >= 30.0:
+                assert grad != 0.0, sigma
+
+
+def test_no_triweight_line_profile_remains_in_src():
+    from pathlib import Path
+
+    import tengri
+    from tengri.components.nebular import _shared
+
+    for name in ("place_line_profiles", "place_line_profiles_velocity", "VELOCITY_WINDOW_NODES"):
+        assert not hasattr(_shared, name), name
+    src = Path(tengri.__file__).parent
+    offenders = [
+        str(path.relative_to(src))
+        for path in src.rglob("*.py")
+        if "place_line_profiles" in path.read_text(encoding="utf-8")
+    ]
+    assert not offenders, offenders
+    assert "triweight" not in Path(_shared.__file__).read_text(encoding="utf-8").lower()
