@@ -51,20 +51,11 @@ _SIGMA_NOISE = 2.0e-19
 
 
 def _gaussian(wave, rest, sigma_kms, delta_v_kms, resolution=_R, z=_Z):
-    """Unit-area Gaussian line (in ln lambda) integrated over each pixel of ``wave``, NumPy only.
-
-    The pixel edges are the midpoints between pixels, the ends mirrored outward; the share of the
-    line in a pixel is divided by its width [1/Angstrom].
-    """
-    from scipy.special import ndtr
-
+    """Unit-area Gaussian line profile on ``wave`` [1/Angstrom], NumPy only."""
     lam = rest * (1.0 + z)
     center = lam * (1.0 + delta_v_kms / _C_KMS)
-    width = np.hypot(1.0 / (_FWHM_PER_SIGMA * resolution), sigma_kms / _C_KMS)
-    mid = 0.5 * (wave[:-1] + wave[1:])
-    edges = np.concatenate([[2 * wave[0] - mid[0]], mid, [2 * wave[-1] - mid[-1]]])
-    share = ndtr(np.log(edges[1:] / center) / width) - ndtr(np.log(edges[:-1] / center) / width)
-    return share / np.diff(edges)
+    width = np.hypot(lam / (_FWHM_PER_SIGMA * resolution), lam * sigma_kms / _C_KMS)
+    return np.exp(-0.5 * ((wave - center) / width) ** 2) / (np.sqrt(2.0 * np.pi) * width)
 
 
 def _model(ssp, kinematics=_GROUPS, redshift=None, **priors):
@@ -249,7 +240,7 @@ def test_per_line_arrays_match_numpy_gaussians():
     )
     for j in range(3):
         ref = _gaussian(_WAVE, rest[j], sigma[j], delta_v[j], resolution[j])
-        np.testing.assert_allclose(design[:, j], ref, rtol=1e-9, atol=1e-12 * ref.max())
+        np.testing.assert_allclose(design[:, j], ref, rtol=1e-9, atol=1e-300)
 
 
 def test_scalar_arguments_agree_with_equal_arrays():
