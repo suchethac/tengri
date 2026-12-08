@@ -133,11 +133,18 @@ def test_amplitude_times_column_is_the_model_line(rendered):
 
 
 def test_a_fit_of_the_model_lines_recovers_their_amplitudes(rendered):
-    """Fitting the lines-only spectrum with the columns returns the model amplitudes."""
+    """Fitting the lines-only spectrum with the columns returns the model amplitudes.
+
+    Only the six strongest lines are fitted, so the weaker lines blended into their wings
+    move the amplitudes (measured 1.8e-3 at most); the bound is 5e-3.
+    """
     _, _, _, lines_only, mean, columns = rendered
-    strong = np.argsort(mean)[-6:]
-    fit, *_ = np.linalg.lstsq(columns[:, strong] * mean[strong], lines_only, rcond=None)
-    np.testing.assert_allclose(fit, 1.0, rtol=1e-4)
+    strong = np.argsort(np.abs(columns * mean).max(axis=0))[-6:]  # lines on the grid
+    scale = np.abs(lines_only).max()  # F_nu is ~1e-27: scale it up for the least squares
+    fit, *_ = np.linalg.lstsq(
+        columns[:, strong] * mean[strong] / scale, lines_only / scale, rcond=None
+    )
+    np.testing.assert_allclose(fit, 1.0, rtol=5e-3)
 
 
 def test_a_conserving_column_integrates_to_one():

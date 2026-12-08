@@ -90,7 +90,7 @@ def build_eline_design_matrix(
     r"""Build the ``(n_pix, n_lines)`` design matrix of unit-flux emission lines.
 
     Column :math:`j` is the spectrum the model gives for a line of unit integrated flux:
-    :func:`~tengri.components.nebular._shared.render_nebular_lines` draws the line on the
+    ``render_nebular_lines`` draws the line on the
     rest grid (exact Gaussian per cell, width and offset of its kinematic group), and
     :func:`~tengri.observation.observation.project_spectrum_kernel_split` projects it with the
     instrument-only group of the forward model (the redshift, the resampling mode and the

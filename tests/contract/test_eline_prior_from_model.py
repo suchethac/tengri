@@ -107,7 +107,8 @@ def _hbeta_prior_ratio(ssp, foreground=None):
     assert bool(matched[0])
     mu = float(prior.prior_mean[0])
     lam_obs = _HBETA_REST_AA * (1.0 + _Z)
-    sigma_obs = lam_obs / (2.355 * _RESOLUTION)
+    # The lines carry the default 100 km/s intrinsic width beside the instrumental one.
+    sigma_obs = np.hypot(lam_obs / (2.355 * _RESOLUTION), lam_obs * 100.0 / 299792.458)
     win = np.abs(_WAVE - lam_obs) <= 5.0 * sigma_obs
     integral = np.trapezoid((f_on - f_off)[win], _WAVE[win])
     return integral / mu

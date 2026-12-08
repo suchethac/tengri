@@ -33,6 +33,10 @@ _WAVE = np.linspace(4000.0, 7500.0, 3000)
 _R_CURVE = np.linspace(1000.0, 2000.0, _WAVE.size)
 _LINES = ["Hbeta", "OIII_5007", "Halpha"]
 _SIGMA_TRUE = 60.0
+# The model renders its lines on the SSP grid, so the grid must resolve a 60 km/s line.
+_N_SSP = 7000
+# Measured second-moment width over the model width (variable-R LSF with 16 bins): see test.
+WIDTH_RTOL = 5e-3
 _SIGMA_NOISE = 2.0e-19
 _AMPS = {"Hbeta": 4.0e-16, "OIII_4959": 6.0e-16 / 2.98, "OIII_5007": 6.0e-16, "Halpha": 1.2e-15}
 
@@ -40,9 +44,9 @@ _AMPS = {"Hbeta": 4.0e-16, "OIII_4959": 6.0e-16 / 2.98, "OIII_5007": 6.0e-16, "H
 def _ssp():
     from tengri.components.stellar.sps.dsps_wrapper import SSPData
 
-    flux = jnp.abs(jax.random.normal(jax.random.PRNGKey(0), (3, 20, 100))) * 1e-3 + 1e-5
+    flux = jnp.abs(jax.random.normal(jax.random.PRNGKey(0), (3, 20, _N_SSP))) * 1e-3 + 1e-5
     return SSPData(
-        ssp_wave=jnp.linspace(3000.0, 10000.0, 100),
+        ssp_wave=jnp.linspace(3000.0, 10000.0, _N_SSP),
         ssp_flux=flux,
         ssp_lg_age_gyr=jnp.linspace(-1.0, 1.14, 20),
         ssp_lgmet=jnp.array([-2.0, -1.0, 0.0]),
@@ -112,14 +116,16 @@ def test_design_columns_have_the_instrumental_width_at_each_line():
         )
     )
     for j, lam in enumerate(rest):
-        column = design[:, j]
-        centre = np.sum(_WAVE * column) / np.sum(column)
-        width = np.sqrt(np.sum((_WAVE - centre) ** 2 * column) / np.sum(column))
         expected = np.hypot(
             lam * (1.0 + _Z) / (_FWHM_PER_SIGMA * np.interp(lam * (1.0 + _Z), _WAVE, _R_CURVE)),
             lam * (1.0 + _Z) * _SIGMA_TRUE / _C_KMS,
         )
-        assert width == pytest.approx(expected, rel=0.03)
+        column = design[:, j]
+        window = np.abs(_WAVE - lam * (1.0 + _Z)) < 8.0 * expected
+        weight = column[window]
+        center = np.sum(_WAVE[window] * weight) / np.sum(weight)
+        width = np.sqrt(np.sum((_WAVE[window] - center) ** 2 * weight) / np.sum(weight))
+        assert width == pytest.approx(expected, rel=WIDTH_RTOL)
 
 
 def test_intrinsic_width_is_recovered_with_a_varying_resolution(mock):
@@ -147,6 +153,7 @@ def test_column_derivative_with_respect_to_redshift_is_finite():
 
     grad = float(jax.grad(total)(_Z))
     assert np.isfinite(grad)
+    assert grad != 0.0
 
 
 def _fitted_model(redshift):

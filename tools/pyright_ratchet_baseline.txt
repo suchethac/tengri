@@ -22,7 +22,7 @@ pyright	src/tengri/inference/backends/nested/utils.py	1
 pyright	src/tengri/inference/backends/sbi.py	3
 pyright	src/tengri/inference/backends/vi/native.py	5
 pyright	src/tengri/inference/backends/vi/nifty.py	15
-pyright	src/tengri/inference/batched_spectro.py	7
+pyright	src/tengri/inference/batched_spectro.py	5
 pyright	src/tengri/inference/bma.py	3
 pyright	src/tengri/inference/catalog.py	3
 pyright	src/tengri/inference/catalog_fitter.py	32
@@ -50,7 +50,7 @@ pyright	src/tengri/observation/linear_marginal.py	3
 pyright	src/tengri/observation/noise.py	2
 pyright	src/tengri/observation/noise_model.py	1
 pyright	src/tengri/observation/observables.py	1
-pyright	src/tengri/observation/observation.py	30
+pyright	src/tengri/observation/observation.py	29
 pyright	src/tengri/observation/photometry.py	3
 pyright	src/tengri/observation/photometry_config.py	6
 pyright	src/tengri/observation/photometry_model.py	1
