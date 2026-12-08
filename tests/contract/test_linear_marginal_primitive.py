@@ -574,7 +574,7 @@ def test_flat_zero_column_value_is_finite_in_float32_and_jit_agrees_with_eager()
     ),
 )
 def test_collinear_flat_pair_raises_naming_the_columns():
-    """Two exactly collinear flat columns: the intended behaviour is a ValueError (xfail today)."""
+    """Two exactly collinear flat columns: the intended behavior is a ValueError (xfail today)."""
     rng = np.random.default_rng(2)
     base = rng.normal(size=30)
     design = np.stack([base, 2.0 * base, rng.normal(size=30)], axis=1)
