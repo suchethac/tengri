@@ -1917,8 +1917,11 @@ class Posterior:
         """Scalar columns as ``(n_chains, n_draw)``: the view the ESS checks pool over."""
         from tengri.analysis.diagnostics.autocorrelation import chain_matrix
 
+        samples = self.samples
+        if samples is None:
+            raise ValueError("chain view requires samples (not a MAP result)")
         n_chains = self._n_chains()
-        return {k: chain_matrix(v, n_chains) for k, v in self.samples.items() if np.ndim(v) == 1}
+        return {k: chain_matrix(v, n_chains) for k, v in samples.items() if np.ndim(v) == 1}
 
     def rhat(self, exclude_prefixes: tuple[str, ...] = ("psd_xi",)) -> dict[str, float]:
         r"""Per-parameter split-:math:`\hat R` (Gelman-Rubin).
