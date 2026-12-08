@@ -388,7 +388,7 @@ def test_hbeta_width_unchanged_with_igm_on():
         )
         merged = base.spec.merge_observation_params(sigma_v_kms=Uniform(0.0, 2000.0))
         model = SEDModel(merged, ssp, observation=obs)
-    sigma_gas = float(model.spec.get_distribution("neb_eline_sigma_kms").value)
+    sigma_gas = float(model.spec.get_distribution("eline_sigma_kms").value)
     p0 = dict(model.spec.sample(jax.random.PRNGKey(1)))
     p0["sfh_dpl_log_total_mass"] = jnp.asarray(10.0)
     p0["dust_tau_bc"] = jnp.asarray(0.0)
