@@ -71,4 +71,5 @@ def test_zero_ir_emission_keeps_log_luminosity_and_gradient_finite_in_float32():
         grad = jax.grad(log_l_emergent)(t_diff)
 
     assert bool(jnp.isfinite(value))
+    # grad-assert: finite-only — zero IR SED makes the output independent of transmission
     assert bool(jnp.all(jnp.isfinite(grad)))
