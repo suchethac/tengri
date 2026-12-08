@@ -1,6 +1,7 @@
 ## [Unreleased]
 
 ### Fixed
+- **The line renderer's float32 cell edges and frequency weights keep their precision.** `_cell_edges` rounded the harmonic-midpoint edge three times (errors up to 1e-3 Å at 6565 Å), and `_nu_quadrature_weights` cancelled two ~4.6e14 Hz values in the cell width. Both are now exact rewrites: the edge is `lo + (hi − lo)·lo/(lo + hi)` and the width is `c·|Δλ|/(λᵢλⱼ)` from the Å difference, so a float32 shock SED with Gaussian lines matches float64 to 5.1e-5 instead of 1.24e-4. Float64 values move only at round-off (≤ 1e-11 relative in the band-table goldens, recaptured for cloudy_nebular and shock). (#3627)
 - **The cgs elementary charge is exact, so DLA Lyman-alpha optical depths drop by 2.3e-5 (#3624).** `E_CHARGE_ESU` was 4.80326e-10, 1.15e-5 above its own derivation 1.602176634e-19 C x 2.99792458e9 statC/C; its square sets the DLA cross-section. `slice_fixed_axes` keeps `subband_num_rest` through a slice (it was dropped to `None`) and no longer takes the unused `index_space_interp` argument. `library_lookup` with a population mask and default `extrapolate` holds the first axis instead of raising. The dead `log_det_jacobian_to_bounded` and `log_det_jacobian_to_unbounded` are removed.
 
 - **The model-error floor in the photometry noise model no longer takes a NaN gradient on jax 0.12 (CI).** `sigma_model` is now `|m| * hypot(f_cal, model_sigma_frac)`, algebraically the same as `hypot(f_cal |m|, model_sigma_frac |m|)`, so a zero predicted flux no longer puts `hypot(0, 0)` in the gradient unless both coefficients are zero.
