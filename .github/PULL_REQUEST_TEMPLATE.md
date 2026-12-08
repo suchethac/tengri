@@ -46,7 +46,7 @@ have failed PRs that looked green locally.
 - [ ] Units in brackets, e.g. `[erg/s/Hz]`, `[yr]`
 - [ ] Equations checked against the primary source, and cited
 - [ ] Regression test added if physics changed
-- [ ] CHANGELOG entry if user-facing
+- [ ] If user-facing: a `changelog.d/<PR-or-slug>.md` fragment (see `changelog.d/README.md`), not an edit to `CHANGELOG.md`
 - [ ] New physics module has a VERIFICATION entry
 - [ ] New public names exported from `__init__.py`
 
