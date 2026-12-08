@@ -12,6 +12,8 @@ from __future__ import annotations
 import jax
 import jax.numpy as jnp
 
+from tengri.inference.curvature import derivatives
+
 
 def loss_derivatives(logdensity_fn, position, data_args):
     """Gradient and symmetric Hessian of the loss ``-logdensity`` at a point.
@@ -36,9 +38,7 @@ def loss_derivatives(logdensity_fn, position, data_args):
     -----
     JIT/vmap-safe.
     """
-    grad = jax.grad(logdensity_fn)(position, data_args)
-    hessian = jax.hessian(logdensity_fn)(position, data_args)
-    hessian = 0.5 * (hessian + hessian.T)
+    _, grad, hessian = derivatives(logdensity_fn, position, data_args)
     return -grad, -hessian
 
 

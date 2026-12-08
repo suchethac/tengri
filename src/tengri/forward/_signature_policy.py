@@ -292,11 +292,5 @@ SIGNATURE_POLICY: KeyPolicy = {
         "ways and recompiled the whole model to compute the same numbers. "
         "Measured: 5 distinct signatures, 0 differing outputs."
     ),
-    "_forward_dtype": exclude(
-        "deliberately NOT part of this key (#1433). It is retired and casts "
-        "nothing, so two models differing only in it compute bit-identical "
-        "results; keying on it bought a second compile of an identical kernel "
-        "and nothing else. Anyone who wires it must put it back here in the "
-        "same change, or the two precisions will share a kernel."
-    ),
+    "_forward_dtype": content("the two precisions compile different kernels"),
 }

@@ -2980,6 +2980,18 @@ _PROBE_DTYPE_FLOAT64 = "float64"
 _PROBE_DTYPE_FLOAT32 = "float32"
 
 
+def _cast_floats(tree, dtype):
+    """Cast every floating leaf of ``tree`` to ``dtype``; other leaves are untouched."""
+    return jax.tree.map(
+        lambda leaf: (
+            leaf.astype(dtype)
+            if hasattr(leaf, "dtype") and jnp.issubdtype(leaf.dtype, jnp.floating)
+            else leaf
+        ),
+        tree,
+    )
+
+
 def _agn_lbol_probe_key(spec, ssp_data, *, forward_dtype, csp_integration, agn_config) -> tuple:
     """Everything the #2069 probe's verdict depends on, as ``(content, dtype)``.
 
@@ -3153,40 +3165,12 @@ class SEDModel:
         issue). Default True; leave it unless you know you need the legacy
         container. Set False to skip building it.
     forward_dtype : str or jnp.dtype, optional
-        Dtype for forward model computation. Default ``"float64"``.
-
-        .. deprecated:: 2026-07
-
-           **Retired (#1433).** Passing anything but ``"float64"`` emits a
-           ``DeprecationWarning``, a warning, not an exception; the call
-           proceeds, and does nothing else. ``"float32"`` cast
-           nothing and changed nothing, measured bit-for-bit identical
-           photometry to ``"float64"`` on both the exact and the ``WavePrecomp``
-           path. It no longer enters :meth:`compile_signature` either, so it no
-           longer costs the second compile of an identical kernel that it used to.
-
-           Retired rather than repaired because there is no second float32 mode
-           worth maintaining: pure float32 is what the range protections in
-           ``components/`` gate on, it is what #1206 delivers, and the knob sat
-           dead for two months without a single report. Wiring it instead would
-           mean reviving a distinct mixed-precision path with its own gate
-           semantics and re-earning a speed claim that was never re-measured.
-
-           The casts it names were real until ``1e57d973d`` (2026-05-20) deleted
-           ``forward/_kernels/``; the kwarg, this docstring, the state field and
-           the signature entry survived that refactor, and the six casts did not.
-           This description previously promised "halves memory and gives ~1.5x
-           speedup with <0.1% accuracy loss", none of which has held since.
-
-           For float32 today use **pure** float32: enter a
-           ``jax.enable_x64(False)`` context. That is a different mechanism (it
-           changes JAX's default dtype rather than casting captured arrays), it is
-           the mode the float32 range protections in ``components/`` gate on, and
-           it is the one #1206 is making work end to end.
-
-           The argument is still accepted so that existing callers keep working,
-           nothing they compute was ever different, and it will be removed once
-           the warning has been in a release.
+        ``"float64"`` (default) or ``"float32"``. The SSP tables and the parameters
+        enter the forward pass in this dtype, and the forward state and observables
+        come out in it. Intermediates built from untyped constants may compute in the
+        wider dtype between the cast on entry and the cast on exit. It is part of
+        :meth:`compile_signature`, so the two precisions never share a kernel. For
+        float32 arithmetic throughout, run inside ``jax.enable_x64(False)``.
 
         Independently of this knob, the multiplicative flux/distance seams
         (photometry, spectrum, line flux projections) apply cosmological factors as
@@ -3626,23 +3610,14 @@ class SEDModel:
             _agb_dust_w = self.spec.get_fixed_values().get("agb_dust_weight", 1.0)
             self.ssp_data = bake_agb_dust_shell(self.ssp_data, float(_agb_dust_w))
         self._forward_dtype = jnp.dtype(forward_dtype)
-        if self._forward_dtype != jnp.dtype("float64"):
-            # Retired, not merely undocumented (#1433). The knob has cast nothing
-            # since ``1e57d973d`` deleted ``forward/_kernels/`` (2026-05-20), so
-            # accepting it silently hands the caller float64 arithmetic under a
-            # float32 name. Warn rather than raise: it is inert, so no result
-            # changes either way, and a hard error would break callers for whom
-            # nothing was ever different.
-            warnings.warn(
-                f"forward_dtype={str(self._forward_dtype)!r} is ignored and has been "
-                "since 2026-05-20 (#1433): it casts nothing, returns bit-identical "
-                "results to float64, and only costs an extra compile because it "
-                "still enters the model's cache key. For float32, run inside a "
-                "`with jax.enable_x64(False):` context; that is the mechanism the "
-                "float32 range protections in components/ are written against.",
-                DeprecationWarning,
-                stacklevel=2,
+        if self._forward_dtype not in (jnp.dtype("float64"), jnp.dtype("float32")):
+            raise ValueError(
+                f"forward_dtype must be 'float64' or 'float32', got {str(self._forward_dtype)!r}"
             )
+        # The tables enter the forward in the requested precision; its inputs and
+        # outputs are cast alike (predict_state, the observables kernel).
+        if self._forward_dtype == jnp.dtype("float32"):
+            self.ssp_data = _cast_floats(self.ssp_data, self._forward_dtype)
         self._wave_chunk_size = wave_chunk_size
 
         # ── Observables NamedTuple (synthesized per model) ───────
@@ -11467,6 +11442,7 @@ class SEDModel:
 
             full_params = route_timing_fracs({**fixed_values, **params}, params)
 
+        full_params = _cast_floats(full_params, self._forward_dtype)
         if self._spectrum_lut_active():
             # The stellar component broadens its spectrum family on the model grid with
             # this draw's velocity dispersion; it cannot read the observation-level
@@ -11493,13 +11469,16 @@ class SEDModel:
         # Thread ssp_data, template_data, and ztable_data as JIT inputs.
         # A None default makes components fall back to their
         # closure-captured copies (self.ssp_data / internal templates / z-tables).
-        return run_components(
-            chain,
-            state0,
-            full_params,
-            ssp_data=ssp_data,
-            template_data=template_data,
-            ztable_data=ztable_data,
+        return _cast_floats(
+            run_components(
+                chain,
+                state0,
+                full_params,
+                ssp_data=ssp_data,
+                template_data=template_data,
+                ztable_data=ztable_data,
+            ),
+            self._forward_dtype,
         )
 
     def predict_observables(self, params, *, ssp_data=None, template_data=None, ztable_data=None):
@@ -11800,12 +11779,14 @@ class SEDModel:
             return observation.predict(state, full, observables_type=observables_type), state
 
         def _impl(params, fixed_values, ssp_data, template_data, ztable_data):
-            return _forward(params, fixed_values, ssp_data, template_data, ztable_data)[0]
+            obs = _forward(params, fixed_values, ssp_data, template_data, ztable_data)[0]
+            return _cast_floats(obs, self._forward_dtype)
 
         def _impl_with_lines(params, fixed_values, ssp_data, template_data, ztable_data):
             obs, state = _forward(params, fixed_values, ssp_data, template_data, ztable_data)
             derived = state.derived
-            return obs, derived.get("log_line_lums_attenuated", derived.get("log_line_lums"))
+            lines = derived.get("log_line_lums_attenuated", derived.get("log_line_lums"))
+            return _cast_floats((obs, lines), self._forward_dtype)
 
         jit_fn = jax.jit(_impl)
         cache["predict_observables_jit"] = jit_fn
@@ -14011,8 +13992,7 @@ class SEDModel:
             ``__init__``.
         **model_kwargs
             Additional keywords forwarded to :meth:`__init__` (e.g.,
-            ``approx``, ``precompute``). ``forward_dtype`` is retired and
-            ignored (#1433).
+            ``approx``, ``precompute``, ``forward_dtype``).
 
         Returns
         -------

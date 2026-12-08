@@ -334,33 +334,15 @@ finiteness guard passes that mutation clean.
 
 ## Summary
 
-> **Correction (#1433): `forward_dtype` is retired; it had been inert since 2026-05-20.**
-> This summary used to open "Tier A is CUDA mixed-precision-ready today:
-> `forward_dtype="float32"` with `jax_enable_x64=True` provides production inference
-> on V100/A100, validated against float64 (rtol ≤ 3e−3)."
->
-> The knob casts nothing. Its casts lived in `forward/_kernels/` and went out with
-> `1e57d973d`; `state.forward_dtype` has had no readers since, and photometry is
-> **bit-identical** between the two settings on both the exact and the `WavePrecomp`
-> path (measured, `4.71095648058788324e-28` either way). It does still enter
-> `compile_signature`, so passing it costs an extra compile and buys nothing.
->
-> "Validated against float64 (rtol ≤ 3e−3)" was true but vacuous: the tests behind it
-> compared float64 against float64. Everything below that says "mixed precision also
-> works" means "the float64 path also works", which it does.
->
-> **Now retired (2026-07-28).** Passing a non-default `forward_dtype` raises a
-> `DeprecationWarning` and does nothing else, and it no longer enters the compile
-> key, so the redundant compile is gone. Retired rather than wired: pure float32
-> is what `components/` gates on and what this document measures, and reviving a
-> second float32 path would mean maintaining separate gate semantics.
->
-> **Nothing about Tier A's real content changes.** The log-offset reparametrizations
-> are unconditional — they do not consult `forward_dtype` — so the range-safety work
-> stands exactly as described. What is withdrawn is the claim that a *distinct*
-> mixed-precision execution mode exists and is validated. The only float32 mode that
-> runs float32 arithmetic is **pure** float32, `jax.enable_x64(False)`, which is what
-> the rest of this document measures.
+> **Update: `forward_dtype` is real again.** It was inert from 2026-05-20 (the casts went
+> out with `1e57d973d`) until it was wired back in: the SSP tables and the parameters enter
+> the forward pass in the requested dtype, the forward state and the observables leave in
+> it, and it is part of `compile_signature` so the two precisions never share a kernel.
+> Intermediates built from untyped constants may compute in the wider dtype between the
+> casts. The only mode that runs float32 arithmetic throughout is **pure** float32,
+> `jax.enable_x64(False)`, which is what the rest of this document measures. The
+> "validated against float64 (rtol <= 3e-3)" claim quoted in older revisions compared
+> float64 with float64 while the knob was inert.
 
 **Tier B (pure float32 / Metal end-to-end) requires:**
 1. ~~Q_H integral reparametrization (log10 contract) and consumer update.~~ **DONE** — the
