@@ -14,7 +14,10 @@ import urllib.parse
 import urllib.request
 import warnings
 from pathlib import Path
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
+
+if TYPE_CHECKING:
+    from tengri.registry import _RegistryTable
 
 __all__ = [
     "KNOWN_SSP_FILENAMES",
@@ -785,12 +788,12 @@ def list_known_ssps():
     return _RegistryTable(sorted(rows, key=lambda r: r["name"]))
 
 
-def list_available_ssps() -> list[dict]:
+def list_available_ssps() -> "_RegistryTable":
     """Structured view of the SSP catalog grouped by family and IMF (#307).
 
     Returns
     -------
-    list of dict
+    _RegistryTable
         One row per registered SSP. Keys per row::
 
             {
