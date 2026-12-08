@@ -292,5 +292,6 @@ SIGNATURE_POLICY: KeyPolicy = {
         "ways and recompiled the whole model to compute the same numbers. "
         "Measured: 5 distinct signatures, 0 differing outputs."
     ),
+    "_ssp_data_as_given": exclude("the SSP grid before the forward_dtype cast; ssp_data is keyed"),
     "_forward_dtype": content("the two precisions compile different kernels"),
 }

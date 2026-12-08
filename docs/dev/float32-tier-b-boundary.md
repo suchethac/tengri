@@ -335,11 +335,11 @@ finiteness guard passes that mutation clean.
 ## Summary
 
 > **Update: `forward_dtype` is real again.** It was inert from 2026-05-20 (the casts went
-> out with `1e57d973d`) until it was wired back in: the SSP tables and the parameters enter
-> the forward pass in the requested dtype, the forward state and the observables leave in
-> it, and it is part of `compile_signature` so the two precisions never share a kernel.
-> Intermediates built from untyped constants may compute in the wider dtype between the
-> casts. The only mode that runs float32 arithmetic throughout is **pure** float32,
+> out with `1e57d973d`) until it was wired back in: the SSP tables are held in the
+> requested dtype, the observables leave in it, and it is part of `compile_signature`
+> so the two precisions never share a kernel. Parameters are not cast (a float32
+> parameter in a float64 chain overflows the AGN luminosities, measured), and the
+> forward state keeps the dtype the chain computes in. The only mode that runs float32 arithmetic throughout is **pure** float32,
 > `jax.enable_x64(False)`, which is what the rest of this document measures. The
 > "validated against float64 (rtol <= 3e-3)" claim quoted in older revisions compared
 > float64 with float64 while the knob was inert.

@@ -156,6 +156,7 @@ def _curvature_pair(fixture: str):
 def test_float32_hessian_is_finite_and_matches_float64(fixture):
     _, hess64, _, hess32 = _curvature_pair(fixture)
     assert np.all(np.isfinite(hess32))
+    assert np.any(hess32 != 0.0)
     assert np.max(np.abs(hess32 - hess64)) / np.max(np.abs(hess64)) < HESSIAN_BAR[fixture]
     cov64, cov32 = np.linalg.inv(-hess64), np.linalg.inv(-hess32)
     assert np.max(np.abs(cov32 - cov64)) / np.max(np.abs(cov64)) < COV_AT_MAP_BAR[fixture]
@@ -171,6 +172,7 @@ def test_float32_gradient_is_finite_and_nonzero(fixture):
 def test_float32_laplace_is_served_and_matches_float64(fixture):
     (mean64, cov64), (mean32, cov32) = _runs(fixture)
     assert np.all(np.isfinite(mean32)) and np.all(np.isfinite(cov32))
+    assert np.any(mean32 != 0.0) and np.any(cov32 != 0.0)
     mean_bar, cov_bar = LAPLACE_BAR[fixture]
     assert np.max(np.abs(mean32 - mean64) / np.sqrt(np.diag(cov64))) < mean_bar
     assert np.max(np.abs(cov32 - cov64)) / np.max(np.abs(cov64)) < cov_bar
@@ -182,6 +184,7 @@ def test_float32_laplace_on_an_ill_conditioned_posterior_runs_and_says_it_is_off
     with pytest.warns(LaplaceNotAtModeWarning):
         mean32, cov32 = _laplace_moments("spec", False)
     assert np.all(np.isfinite(mean32)) and np.all(np.isfinite(cov32))
+    assert np.any(mean32 != 0.0) and np.any(cov32 != 0.0)
 
 
 def _forward_outputs(dtype: str, x64: bool):
@@ -195,17 +198,16 @@ def _forward_outputs(dtype: str, x64: bool):
         )
         params = model.spec.sample(jax.random.PRNGKey(0))
         grad = jax.grad(lambda p: jnp.sum(jnp.log10(model.predict_photometry(p))))(params)
-        return model, model.predict_photometry(params), model.predict_state(params), grad
+        return model, model.predict_photometry(params), grad
 
 
 @pytest.mark.parametrize("dtype", ["float32", "float64"])
 def test_forward_dtype_sets_the_forward_output_dtype(dtype):
-    model, phot, state, grad = _forward_outputs(dtype, True)
+    model, phot, grad = _forward_outputs(dtype, True)
     assert phot.dtype == jnp.dtype(dtype)
-    assert state.sed_observed.dtype == jnp.dtype(dtype)
     assert model.ssp_data.ssp_flux.dtype == jnp.dtype(dtype)
-    finite = [np.all(np.isfinite(np.asarray(g))) for g in grad.values()]
-    assert all(finite) and any(np.any(np.asarray(g) != 0.0) for g in grad.values())
+    assert all(np.all(np.isfinite(np.asarray(g))) for g in grad.values())
+    assert any(np.any(np.asarray(g) != 0.0) for g in grad.values())
 
 
 def test_forward_dtype_separates_compile_signatures_and_is_quiet():

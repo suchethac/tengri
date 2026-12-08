@@ -3165,17 +3165,15 @@ class SEDModel:
         issue). Default True; leave it unless you know you need the legacy
         container. Set False to skip building it.
     forward_dtype : str or jnp.dtype, optional
-        ``"float64"`` (default) or ``"float32"``. The SSP tables and the parameters
-        enter the forward pass in this dtype, and the forward state and observables
-        come out in it. Intermediates built from untyped constants may compute in the
-        wider dtype between the cast on entry and the cast on exit. It is part of
-        :meth:`compile_signature`, so the two precisions never share a kernel. For
-        float32 arithmetic throughout, run inside ``jax.enable_x64(False)``.
+        ``"float64"`` (default) or ``"float32"``. The SSP tables are held in this
+        dtype and the observables (photometry, spectrum) come out in it. The
+        parameters are not cast: a float32 parameter switches the float32 range
+        gates on inside an otherwise float64 chain, and the AGN luminosities
+        overflow there. The forward state's arrays keep the dtype the chain
+        computes in. It is part of :meth:`compile_signature`, so the two
+        precisions never share a kernel. For float32 arithmetic throughout, run
+        inside ``jax.enable_x64(False)``.
 
-        Independently of this knob, the multiplicative flux/distance seams
-        (photometry, spectrum, line flux projections) apply cosmological factors as
-        range-safe log offsets (see :mod:`tengri.utils.scale`), so float32 arrays do
-        not materialize out-of-range intermediates there.
     approx : dict or bool, optional
         Control which approximations enter the component chain. Default True enables
         all approximations (fastest). False disables all (forces exact path
@@ -3614,8 +3612,10 @@ class SEDModel:
             raise ValueError(
                 f"forward_dtype must be 'float64' or 'float32', got {str(self._forward_dtype)!r}"
             )
-        # The tables enter the forward in the requested precision; its inputs and
-        # outputs are cast alike (predict_state, the observables kernel).
+        # The tables are held in the requested precision and the observables leave in
+        # it. Parameters stay as given: a float32 parameter in a float64 chain turns
+        # the float32 range gates on and overflows the AGN luminosities.
+        self._ssp_data_as_given = self.ssp_data  # the probe memo keys on the grid, not its cast
         if self._forward_dtype == jnp.dtype("float32"):
             self.ssp_data = _cast_floats(self.ssp_data, self._forward_dtype)
         self._wave_chunk_size = wave_chunk_size
@@ -4047,7 +4047,7 @@ class SEDModel:
         if self._needs_agn_lbol_flat_check:
             probe_key = _agn_lbol_probe_key(
                 self.spec,
-                self.ssp_data,
+                self._ssp_data_as_given,
                 forward_dtype=self._forward_dtype,
                 csp_integration=csp_integration,
                 agn_config=self._agn_config,
@@ -11442,7 +11442,6 @@ class SEDModel:
 
             full_params = route_timing_fracs({**fixed_values, **params}, params)
 
-        full_params = _cast_floats(full_params, self._forward_dtype)
         if self._spectrum_lut_active():
             # The stellar component broadens its spectrum family on the model grid with
             # this draw's velocity dispersion; it cannot read the observation-level
@@ -11469,17 +11468,20 @@ class SEDModel:
         # Thread ssp_data, template_data, and ztable_data as JIT inputs.
         # A None default makes components fall back to their
         # closure-captured copies (self.ssp_data / internal templates / z-tables).
-        return _cast_floats(
-            run_components(
-                chain,
-                state0,
-                full_params,
-                ssp_data=ssp_data,
-                template_data=template_data,
-                ztable_data=ztable_data,
-            ),
-            self._forward_dtype,
+        return run_components(
+            chain,
+            state0,
+            full_params,
+            ssp_data=ssp_data,
+            template_data=template_data,
+            ztable_data=ztable_data,
         )
+
+    def _in_forward_dtype(self, tree):
+        """``tree`` with its floating leaves cast to ``forward_dtype`` (a no-op for float64)."""
+        if self._forward_dtype == jnp.dtype("float64"):
+            return tree
+        return _cast_floats(tree, self._forward_dtype)
 
     def predict_observables(self, params, *, ssp_data=None, template_data=None, ztable_data=None):
         """Project the orchestrator state into every configured observable.
@@ -11780,13 +11782,13 @@ class SEDModel:
 
         def _impl(params, fixed_values, ssp_data, template_data, ztable_data):
             obs = _forward(params, fixed_values, ssp_data, template_data, ztable_data)[0]
-            return _cast_floats(obs, self._forward_dtype)
+            return self._in_forward_dtype(obs)
 
         def _impl_with_lines(params, fixed_values, ssp_data, template_data, ztable_data):
             obs, state = _forward(params, fixed_values, ssp_data, template_data, ztable_data)
             derived = state.derived
             lines = derived.get("log_line_lums_attenuated", derived.get("log_line_lums"))
-            return _cast_floats((obs, lines), self._forward_dtype)
+            return self._in_forward_dtype((obs, lines))
 
         jit_fn = jax.jit(_impl)
         cache["predict_observables_jit"] = jit_fn
