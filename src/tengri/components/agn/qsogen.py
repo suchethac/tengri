@@ -658,6 +658,7 @@ def _qsogen_components(
     agn_ebv: float,
     agn_log_lbol: float,
     agn_bcnorm: float,
+    agn_log_lbol_shape: float | None = None,
 ) -> dict[str, jnp.ndarray]:
     """Compute per-component ``L_nu`` for a QSOgen recipe.
 
@@ -710,7 +711,8 @@ def _qsogen_components(
 
     # Emission lines anchor on the normalized continuum-only L_nu (matches
     # upstream order: lines added before BC, BC sees lines).
-    m_i = _lbol_to_m_i(agn_log_lbol)
+    # The Baldwin blend follows the true L_bol; float32 evaluates at the reference value.
+    m_i = _lbol_to_m_i(agn_log_lbol if agn_log_lbol_shape is None else agn_log_lbol_shape)
     emission_lines = _empirical_emission_lines(
         wavelength,
         continuum + hot_dust,
