@@ -1,0 +1,30 @@
+# Throwaway: lives only on debug/main-ci-reds. Probes the Cue ionizing segment fits on Linux.
+name: debug-probe
+on:
+  push:
+    branches: ["debug/main-ci-reds"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    env:
+      JAX_ENABLE_X64: "1"
+      JAX_PLATFORMS: "cpu"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          path: mainsrc
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - name: Probe fix tree
+        run: python debug/probe_ci.py "$GITHUB_WORKSPACE/src" "$GITHUB_WORKSPACE" fix
+      - name: Probe main tree
+        run: python debug/probe_ci.py "$GITHUB_WORKSPACE/mainsrc/src" "$GITHUB_WORKSPACE" main
+      - name: Compare
+        run: python debug/compare.py
