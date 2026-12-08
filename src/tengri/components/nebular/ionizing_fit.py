@@ -63,11 +63,11 @@ from tengri.utils.scale import LN10 as _LN10
 
 #: Newton iterations of the scalar slope root, from the least-squares start. Measured on
 #: the 279 real SSP rows (3 metallicities x 93 ages) and their 10%-zeroed copies: 8 agrees
-#: with 60 only on clean rows (zero-padded rows off by up to 163), 28 is the smallest
-#: count within 1e-8 of 60 (5.7e-10 vs 200 iterations); 27 is off by 3e-4. Counts near
-#: the threshold are not monotone, so 28 is a measured minimum, not a margin. Pinned by
+#: with 60 only on clean rows (zero-padded rows off by up to 163). 28 is the measured
+#: minimum within 1e-8 of 60, 27 fails by 2.9e-4, and convergence is not monotone, so 32
+#: is used: the minimum plus margin (4e-13 on the zeroed rows). Pinned by
 #: ``test_ionizing_fit.py::test_newton_count_matches_sixty_iterations_on_real_rows``.
-NEWTON_ITERATIONS: int = 28
+NEWTON_ITERATIONS: int = 32
 
 #: Below this ``|z|`` the series ``log1p(z/2 + z**2/6)`` replaces ``log(expm1(z)/z)``.
 _EXPM1_SERIES_CUTOFF: float = 1e-4
