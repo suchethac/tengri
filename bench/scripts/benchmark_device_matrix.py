@@ -67,6 +67,7 @@ import numpy as np
 # Deliberately no jax.config.update("jax_enable_x64", ...) here: tengri's import
 # honors JAX_ENABLE_X64 and holds the choice for the whole import (#1880).
 import tengri  # noqa: F401  (import for side effect: the x64 guard)
+from tengri.profiling import compiled_flops
 
 DEFAULT_OUT = os.path.join("bench", "results", "device_matrix.json")
 DEFAULT_DUMP_DIR = os.path.join("bench", "results", "device_matrix_arrays")
@@ -205,15 +206,15 @@ def bench_rotated(fn, reps: int, n_runs: int) -> dict:
 
 
 def flops(fn, *args) -> int | None:
-    """Compiled-HLO FLOP count — machine-independent, unlike a wall clock.
+    """Compiled-HLO FLOP count from ``compiled_flops``, or None if the backend cannot lower it.
 
-    The house instrument whenever the question is "does this path do less
-    work"; device choice is not that question, so this is reported beside the
-    wall clock as the invariant, never instead of it.
+    A backend that cannot lower one cell must not abort the whole device-matrix run,
+    so the failure is reported on stderr and the cell records ``None``.
     """
     try:
-        return int(jax.jit(fn).lower(*args).compile().cost_analysis()["flops"])
-    except Exception:
+        return compiled_flops(fn, *args)
+    except Exception as exc:
+        print(f"flops: no count ({type(exc).__name__}: {exc})", file=sys.stderr)
         return None
 
 
