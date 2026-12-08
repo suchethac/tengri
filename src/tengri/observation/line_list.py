@@ -172,6 +172,20 @@ _RESOLVED_UV: frozenset[str] = frozenset(
 #: ``_RESOLVED_UV``. The default view's C III] row is the 1908.73 A component itself.
 _BLENDED_UV: frozenset[str] = frozenset({"NV_1240", "SiIV_1396", "CIV_1549"})
 
+
+def blend_span(name: str) -> tuple[float, float] | None:
+    """Wavelength span [Angstrom] of the resolved components of a blended catalog row.
+
+    Returns ``None`` for a row that is not a blend. The catalog marks a blend by name
+    (``_BLENDED_UV``); its components are the resolved rows of the same species.
+    """
+    if name not in _BLENDED_UV:
+        return None
+    species = next(t[2] for t in _CATALOG_LINES if t[0] == name)
+    waves = [t[1] for t in _CATALOG_LINES if t[2] == species and t[0] in _RESOLVED_ONLY]
+    return min(waves), max(waves)
+
+
 #: Components that exist only in the resolved view.
 _RESOLVED_ONLY: frozenset[str] = _RESOLVED_UV - {"Lya", "HeII_1640", "SiIII_1892", "CIII_1908"}
 

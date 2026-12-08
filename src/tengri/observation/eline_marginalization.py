@@ -36,6 +36,7 @@ from tengri.observation.eline_catalog import (
     DEFAULT_LINE_NAMES,  # noqa: F401, re-exported for convenience
     DEFAULT_LINE_WAVELENGTHS,  # noqa: F401, re-exported for convenience
 )
+from tengri.observation.line_list import blend_span
 from tengri.observation.linear_marginal import marginalize_linear_nuisance
 from tengri.utils.physics_constants import C_AA, C_KM_S, GAUSSIAN_FWHM_PER_SIGMA
 from tengri.utils.scale import diag_gaussian_log_normalization, log10_four_pi_dl2
@@ -1025,6 +1026,71 @@ def kinematic_param_names(group: str) -> tuple[str, str]:
     return f"eline_sigma_kms{suffix}", f"eline_delta_v_kms{suffix}"
 
 
+#: Largest rest-wavelength distance at which a rendered line is the same line as a catalog
+#: entry [Angstrom]: rounded literature values and air/vacuum slips sit inside it, distinct
+#: transitions outside it. The tolerance of line identity, in the kinematic membership and the
+#: nebular catalog snap.
+LINE_IDENTITY_TOL_AA: float = 0.5
+
+#: Lines of one species closer together than this are one multiplet [Angstrom]; the widest
+#: resolved UV doublet in the catalogs is Si IV 1393.76/1402.77 (9 A).
+_MULTIPLET_GAP_AA: float = 10.0
+
+
+def _match_to_catalog(targets, catalog_wavelengths, tol_aa):
+    """Nearest catalog line of each target, whether it is within ``tol_aa``, and how many are.
+
+    Parameters
+    ----------
+    targets : array_like, shape (n,) or scalar
+        Rest-frame vacuum wavelengths to match [Angstrom].
+    catalog_wavelengths : array_like, shape (m,)
+        Rest-frame vacuum catalog wavelengths [Angstrom].
+    tol_aa : float or array_like
+        Match tolerance [Angstrom], one value or one per target. Each site names its own.
+
+    Returns
+    -------
+    nearest : array of int, shape of ``targets``
+        Index of the nearest catalog line (0 when the catalog is empty).
+    matched : array of bool
+        True where the nearest catalog line is within ``tol_aa``.
+    n_within : array of int
+        Number of catalog lines within ``tol_aa``.
+
+    Notes
+    -----
+    **JIT-compatible**: yes for jax-array inputs (the shapes are static); NumPy in, NumPy out.
+    The one line-wavelength comparison of the package, so every site shares one rule.
+    """
+    # NumPy for concrete inputs (build time, no XLA program), jnp when either is a jax array.
+    xp = (
+        jnp if isinstance(targets, jax.Array) or isinstance(catalog_wavelengths, jax.Array) else np
+    )
+    catalog = xp.asarray(catalog_wavelengths)
+    targets = xp.asarray(targets, dtype=catalog.dtype)
+    if catalog.size == 0:
+        zeros = xp.zeros(targets.shape, dtype=int)
+        return zeros, xp.zeros(targets.shape, dtype=bool), zeros
+    diffs = xp.abs(targets[..., None] - catalog)
+    within = diffs <= xp.asarray(tol_aa)[..., None]
+    return xp.argmin(diffs, axis=-1), within.any(axis=-1), within.sum(axis=-1)
+
+
+def _gather_kinematics(params, fixed_values, groups, index):
+    """Width and offset of every line from its group's parameters (the one gather)."""
+    values = [
+        tuple(
+            jnp.asarray(params.get(name, fixed_values.get(name, 0.0)))
+            for name in kinematic_param_names(group)
+        )
+        for group in groups
+    ]
+    sigma = jnp.stack([v[0] for v in values])[index]
+    delta_v = jnp.stack([v[1] for v in values])[index]
+    return sigma, delta_v
+
+
 def line_kinematics(params, fixed_values, catalog) -> tuple[jnp.ndarray, jnp.ndarray]:
     r"""Return the intrinsic width and velocity offset of every catalog line.
 
@@ -1052,17 +1118,156 @@ def line_kinematics(params, fixed_values, catalog) -> tuple[jnp.ndarray, jnp.nda
     parameters are absent from both mappings reads zero, the instrument-limited
     line at the systemic redshift.
     """
-    values = [
-        tuple(
-            jnp.asarray(params.get(name, fixed_values.get(name, 0.0)))
-            for name in kinematic_param_names(group)
-        )
-        for group in catalog.kinematic_groups
+    return _gather_kinematics(params, fixed_values, catalog.kinematic_groups, catalog.group_index)
+
+
+class KinematicMembership(NamedTuple):
+    """Which kinematic group each rendered line belongs to, resolved at build.
+
+    Attributes
+    ----------
+    groups : tuple of str
+        Group names, the default group ``""`` first.
+    index : ndarray of int, shape (n,)
+        Index into ``groups`` of each rendered line.
+    """
+
+    groups: tuple[str, ...]
+    index: np.ndarray
+
+
+def kinematic_membership(observation, rest_wavelengths) -> KinematicMembership:
+    """Assign each rendered line to the kinematic group of the catalog line it is.
+
+    Parameters
+    ----------
+    observation : Observation or None
+        The model's observation. Its spectroscopy's effective catalog, when there is
+        one, names the groups; a photometry-only observation (or ``None``) puts every
+        line in the default group.
+    rest_wavelengths : array_like, shape (n,)
+        Rest-frame vacuum wavelengths of the lines the model renders (a nebular
+        backend's catalog) [Angstrom]. Concrete values: membership is decided at
+        build, never inside a trace.
+
+    Returns
+    -------
+    KinematicMembership
+
+    Raises
+    ------
+    ValueError
+        When a rendered line is equally near two catalog lines of different groups, or lies
+        inside a multiplet whose components sit in different groups.
+
+    Notes
+    -----
+    A rendered line takes the group of the nearest primary catalog line within
+    :data:`LINE_IDENTITY_TOL_AA` (two such lines of one group are not ambiguous, and of two
+    groups the nearer wins). A rendered line with none within it is a blend when it lies inside
+    the span of one catalog multiplet (lines of one species within ``_MULTIPLET_GAP_AA`` of
+    each other, widened by the identity tolerance), as C IV 1549.48 lies inside the resolved
+    1548.19 and 1550.77; it takes the components' group. Conversely the resolved rendered
+    components inside the span of a catalog row that is itself a blend (``blend_span``: C IV
+    1549.48, N V 1240.81, Si IV 1396.76) take that row's group. Every other rendered line takes
+    the default group. Added components (``<line>__<group>``) are spectrum-side columns only
+    and never rendered. Rest wavelengths are used, so the membership does not depend on the
+    redshift.
+    """
+    waves = np.asarray(rest_wavelengths, dtype=np.float64).reshape(-1)
+    spectroscopy = getattr(observation, "spectroscopy", None)
+    catalog = getattr(spectroscopy, "effective_catalog", None)
+    if catalog is None:
+        return KinematicMembership(("",), np.zeros(waves.shape, dtype=int))
+    primary = np.array(["__" not in n for n in catalog.names], dtype=bool)
+    groups = ("", *(g for g in catalog.kinematic_groups if g != ""))
+    order = {g: i for i, g in enumerate(groups)}
+    cat_group = np.array([order[g] for g in catalog.line_groups], dtype=int)[primary]
+    cat_waves = np.asarray(catalog.wavelengths, dtype=np.float64)[primary]
+    cat_names = np.asarray(catalog.names)[primary]
+    species = np.asarray(catalog.species)[primary]
+
+    nearest, matched, _ = (
+        np.asarray(a) for a in _match_to_catalog(waves, cat_waves, LINE_IDENTITY_TOL_AA)
+    )
+    if not cat_waves.size:
+        return KinematicMembership(groups, np.zeros(waves.shape, dtype=int))
+    # Groups holding a line as near as the nearest one: two groups is an exact tie.
+    reach = np.abs(waves - cat_waves[nearest])
+    in_group = [cat_group == g for g in range(len(groups))]
+    at_reach = [
+        np.asarray(_match_to_catalog(waves, cat_waves[m], reach)[1]) for m in in_group if m.any()
     ]
-    index = catalog.group_index
-    sigma = jnp.stack([v[0] for v in values])[index]
-    delta_v = jnp.stack([v[1] for v in values])[index]
-    return sigma, delta_v
+    tied = matched & (np.sum(at_reach, axis=0) > 1)
+    if tied.any():
+        raise ValueError(
+            f"rendered line at {waves[tied][0]:.2f} A is equally near catalog lines of two "
+            "kinematic groups, so its group is ambiguous"
+        )
+    index = np.where(matched, cat_group[nearest], 0)
+
+    # Spans of the catalog multiplets and of the catalog rows that are blends: (lo, hi, groups).
+    spans = []
+    for sp in dict.fromkeys(species):
+        members = np.flatnonzero(species == sp)
+        members = members[np.argsort(cat_waves[members])]
+        for run in np.split(
+            members, np.flatnonzero(np.diff(cat_waves[members]) > _MULTIPLET_GAP_AA) + 1
+        ):
+            if run.size > 1:
+                spans.append((cat_waves[run[0]], cat_waves[run[-1]], set(cat_group[run]), sp))
+    for k, name in enumerate(cat_names):
+        span = blend_span(str(name))
+        if span is not None:
+            spans.append((*span, {cat_group[k]}, str(name)))
+    free = ~matched
+    for lo, hi, member_groups, label in spans:
+        inside = free & (waves >= lo - LINE_IDENTITY_TOL_AA) & (waves <= hi + LINE_IDENTITY_TOL_AA)
+        if inside.any() and len(member_groups) > 1:
+            raise ValueError(
+                f"rendered line at {waves[inside][0]:.2f} A lies inside the {label} multiplet, "
+                "whose components sit in different kinematic groups, so its group is ambiguous"
+            )
+        if inside.any():
+            index[inside] = next(iter(member_groups))
+            free &= ~inside
+    return KinematicMembership(groups, index)
+
+
+def line_kinematics_at(
+    params, fixed_values, observation, rest_wavelengths
+) -> tuple[jnp.ndarray, jnp.ndarray]:
+    r"""Width and offset of every line a model renders, from the observation's groups.
+
+    Parameters
+    ----------
+    params : mapping
+        Sampled parameter values.
+    fixed_values : mapping
+        Fixed parameter values, read when a name is absent from ``params``.
+    observation : Observation or None
+        The model's observation (see :func:`kinematic_membership`).
+    rest_wavelengths : array_like, shape (n,)
+        Rest-frame vacuum wavelengths of the rendered lines [Angstrom]; concrete.
+
+    Returns
+    -------
+    sigma_kms : ndarray, shape (n,)
+        Intrinsic velocity dispersion of each line [km/s].
+    delta_v_kms : ndarray, shape (n,)
+        Velocity offset of each line from the systemic redshift [km/s].
+
+    Notes
+    -----
+    The one lookup for rendered lines (the nebular forward spectrum, band tables,
+    the band line projection); :func:`line_kinematics` serves the spectrum's
+    catalog. Both use the same gather. **JIT-compatible**: yes, the membership is
+    resolved from concrete wavelengths before tracing and only parameter values are
+    traced; a traced ``rest_wavelengths`` is refused by NumPy. **Gradient-safe**:
+    yes, the gather is linear.
+    """
+    membership = kinematic_membership(observation, rest_wavelengths)
+    return _gather_kinematics(params, fixed_values, membership.groups, membership.index)
 
 
 def line_resolution(resolution, wave_obs, line_wavelengths, redshift):

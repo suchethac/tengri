@@ -1820,6 +1820,31 @@ def _validate_fracagn_norm_policy(spec) -> None:
     )
 
 
+def _validate_eline_kinematics_are_read(spec) -> None:
+    """Raise when the default line width or offset is freed on a model that reads neither.
+
+    Only a spectrum that marginalizes or fits its lines reads ``eline_sigma_kms`` and
+    ``eline_delta_v_kms``. On a model that merely renders lines they are declared, not
+    read by the forward model, so a free one would return the prior as a result.
+
+    Raises
+    ------
+    ConfigError
+        If either name is free and ``eline_mode`` is neither ``"marginalized"`` nor ``"fitted"``.
+    """
+    from tengri.config.exceptions import ConfigError
+
+    if getattr(spec, "eline_mode", None) in ("marginalized", "fitted"):
+        return
+    freed = [n for n in ("eline_sigma_kms", "eline_delta_v_kms") if n in set(spec.free_params)]
+    if freed:
+        raise ConfigError(
+            f"{', '.join(freed)} cannot be free: nothing in this model reads it, so the "
+            "posterior would return the prior. Fit the lines with a spectrum whose "
+            "eline_mode is 'marginalized' or 'fitted', or pin it with Fixed(...)."
+        )
+
+
 def _validate_firrc_requires_dust(spec) -> None:
     """Raise if any FIRRC radio block is enabled without a dust component (#2106).
 
@@ -2873,8 +2898,8 @@ _VALID_CSP_INTEGRATION = ("trapz", "log_trapz", "log_interp", "dsps_native", "ds
 _DEFAULT_CSP_INTEGRATION = "trapz"
 
 
-def _snap_to_nebular_catalog(model, target_wavelengths, *, tol_aa=0.5):
-    r"""Snap each target wavelength within ``tol_aa`` of a catalog line to it.
+def _snap_to_nebular_catalog(model, target_wavelengths):
+    r"""Snap each target wavelength within the identity tolerance of a catalog line to it.
 
     :meth:`SEDModel.enable_fast_nebular`'s reconstruction serves photometry
     and line fluxes at exactly ``target_wavelengths``, as given by the
@@ -2900,13 +2925,11 @@ def _snap_to_nebular_catalog(model, target_wavelengths, *, tol_aa=0.5):
     target_wavelengths : array_like, shape (n_lines,)
         Rest-frame vacuum target line wavelengths [Angstrom], as given by
         the caller.
-    tol_aa : float, optional
-        Snap tolerance [Angstrom]. Default 0.5.
 
     Returns
     -------
     ndarray, shape (n_lines,)
-        ``target_wavelengths``, with each entry within ``tol_aa`` of a
+        ``target_wavelengths``, with each entry within the identity tolerance of a
         catalog line replaced by that line's exact catalog wavelength.
         Unchanged if the active backend publishes no ``line_waves``.
 
@@ -2925,11 +2948,11 @@ def _snap_to_nebular_catalog(model, target_wavelengths, *, tol_aa=0.5):
     if catalog is None:
         return jnp.asarray(target)
 
+    from tengri.observation.eline_marginalization import LINE_IDENTITY_TOL_AA, _match_to_catalog
+
     catalog = np.asarray(catalog, dtype=dtype)
-    diffs = np.abs(target[:, None] - catalog[None, :])
-    nearest_val = catalog[np.argmin(diffs, axis=1)]
-    nearest_dist = np.min(diffs, axis=1)
-    return jnp.asarray(np.where(nearest_dist <= tol_aa, nearest_val, target))
+    nearest, matched, _ = _match_to_catalog(target, catalog, LINE_IDENTITY_TOL_AA)
+    return jnp.asarray(np.where(np.asarray(matched), catalog[np.asarray(nearest)], target))
 
 
 #: Content keys of the builds whose #2069 ``agn_log_lbol`` probe already passed,
@@ -14185,6 +14208,7 @@ class SEDModel:
         _validate_torus_frac_fracagn_conflict(spec)
         _validate_fracagn_norm_policy(spec)
         _validate_firrc_requires_dust(spec)
+        _validate_eline_kinematics_are_read(spec)
         _validate_radio_q_total_support(spec)
         _validate_radio_firrc_domain(spec)
         _validate_dale2014_requires_no_sf_radio(spec)

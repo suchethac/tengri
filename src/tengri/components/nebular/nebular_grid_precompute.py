@@ -827,17 +827,22 @@ def _log10_line_per_qh_eager(model, p, wavelengths):
         return np.log10(np.asarray(flux, dtype=float)) - log_nion
 
 
+#: Distance to a catalog line within which a probe target is labeled by that line [Angstrom]; the
+#: label is display only, so it is looser than line identity.
+_LINE_NAME_TOL_AA: float = 1.0
+
+
 def _line_names(wavelengths) -> list[str]:
     """Catalog names for the target lines, falling back to the wavelength."""
+    from tengri.observation.eline_marginalization import _match_to_catalog
     from tengri.observation.line_list import LineList
 
     cat = LineList.default_optical()
-    names = []
-    for w in np.asarray(wavelengths, dtype=float):
-        near = np.argmin(np.abs(np.asarray(cat.wavelengths, dtype=float) - w))
-        ok = abs(float(cat.wavelengths[near]) - w) < 1.0
-        names.append(str(cat.names[near]) if ok else f"{w:.1f} A")
-    return names
+    targets = np.asarray(wavelengths, dtype=float)
+    near, ok, _ = _match_to_catalog(targets, cat.wavelengths, _LINE_NAME_TOL_AA)
+    return [
+        str(cat.names[int(n)]) if bool(m) else f"{w:.1f} A" for w, n, m in zip(targets, near, ok)
+    ]
 
 
 def _probe_wavelengths(wavelengths):
