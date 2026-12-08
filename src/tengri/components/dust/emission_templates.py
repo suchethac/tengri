@@ -50,8 +50,6 @@ from tengri.components.dust._params import (
     SCHREIBER2018_T_K_DEFAULT,
     SCHREIBER_T_K_DEFAULT,
 )
-from tengri.components.grid_support import is_contained
-from tengri.config.exceptions import ParameterError
 from tengri.utils.grid_interp import loglog_integral, resample_template
 from tengri.utils.physics_constants import (
     AA_TO_CM as _AA_TO_CM,
@@ -94,43 +92,6 @@ def _expm1_over_u(u):
     series = 1.0 + u / 2.0 + (u**2) / 6.0 + (u**3) / 24.0
     ratio = jnp.expm1(u_safe) / u_safe
     return jnp.where(jnp.abs(u) < 1e-3, series, ratio)
-
-
-def _refuse_outside_support(name, value, support):
-    """Raise for a concrete input outside its template support; traced inputs pass.
-
-    Clipping onto an edge node (DL07 ``umin``/``qpah``) or a negative mixing fraction
-    (``gamma``) would return a wrong SED silently. Under ``jit`` nothing can raise, so
-    traced values are left to the build-time check (``grid_support``, declared bounds).
-
-    Parameters
-    ----------
-    name : str
-        Parameter name, for the message.
-    value : float or array_like
-        Input value [dimensionless or as declared].
-    support : tuple of float
-        ``(lo, hi)`` the template covers, in the same units as ``value``.
-
-    Raises
-    ------
-    ParameterError
-        If ``value`` is concrete and lies outside ``support``.
-
-    Notes
-    -----
-    **JIT-compatible**: yes, a traced value or grid returns without checking.
-    """
-    lo_edge, hi_edge = support[0], support[-1]
-    if any(isinstance(x, jax.core.Tracer) for x in (value, lo_edge, hi_edge)):
-        return
-    lo, hi = float(lo_edge), float(hi_edge)
-    if not is_contained((float(value), float(value)), (lo, hi)):
-        raise ParameterError(
-            f"DL07 {name}={float(value):g} is outside the template support [{lo:g}, {hi:g}]. "
-            f"It would be clipped onto an edge node (or give a non-physical mixture), so it is "
-            f"refused rather than returned; narrow {name} to [{lo:g}, {hi:g}]."
-        )
 
 
 def _pdr_luminosity_weight(umin, umax, alpha):
@@ -269,9 +230,6 @@ def create_dl07_from_grid(grid_path: str | dict) -> Callable:
 
         **Gradient-safe**: yes, differentiable everywhere.
         """
-        _refuse_outside_support("dust_umin", dust_umin, umin_grid)
-        _refuse_outside_support("dust_qpah", dust_qpah, qpah_grid)
-        _refuse_outside_support("dust_gamma_dl", dust_gamma_dl, (0.0, 1.0))
         dust_umin_c = jnp.clip(dust_umin, umin_grid[0], umin_grid[-1])
         dust_qpah_c = jnp.clip(dust_qpah, qpah_grid[0], qpah_grid[-1])
 
