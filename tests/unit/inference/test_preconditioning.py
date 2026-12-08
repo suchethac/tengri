@@ -23,6 +23,7 @@ import numpy as np
 import pytest
 
 from tengri import Uniform
+from tengri.config.exceptions import NonFiniteGradientError
 from tengri.inference.preconditioning import (
     metric_preconditioner,
     negative_hessian_metric,
@@ -268,7 +269,7 @@ def test_building_the_preconditioner_is_documented_as_not_jit_safe():
     """
     metric = np.diag([1.0, 4.0])
     log_p = _gaussian_logdensity(metric)
-    with pytest.raises(jax.errors.TracerBoolConversionError):
+    with pytest.raises(jax.errors.TracerArrayConversionError):
         jax.jit(lambda x: preconditioned_logdensity(log_p, x, 0.0)[2])(jnp.zeros(2))
 
 
@@ -628,7 +629,7 @@ class TestNonFiniteExpansionPoint:
         return prepare_preconditioning(cls._quartic, bad_init, 0.0, precondition=True)
 
     def test_a_nonfinite_expansion_point_is_named_as_the_cause(self):
-        with pytest.raises(ValueError) as excinfo:
+        with pytest.raises(NonFiniteGradientError) as excinfo:
             self._fail_at_a_nan_point()
         msg = str(excinfo.value).lower()
         assert "finite" in msg or "nan" in msg, (
@@ -637,14 +638,14 @@ class TestNonFiniteExpansionPoint:
 
     def test_it_does_not_repeat_advice_that_is_already_in_force(self):
         """The old message sent the caller to the function already being used."""
-        with pytest.raises(ValueError) as excinfo:
+        with pytest.raises(NonFiniteGradientError) as excinfo:
             self._fail_at_a_nan_point()
         assert "negative_hessian_metric" not in str(excinfo.value), (
             "still telling the caller to do the thing this function just did"
         )
 
     def test_the_message_offers_a_reachable_next_step(self):
-        with pytest.raises(ValueError) as excinfo:
+        with pytest.raises(NonFiniteGradientError) as excinfo:
             self._fail_at_a_nan_point()
         msg = str(excinfo.value)
         assert "precondition=False" in msg or "init" in msg.lower(), (
@@ -662,7 +663,7 @@ class TestNonFiniteExpansionPoint:
     def test_a_nonfinite_metric_is_not_blamed_on_definiteness(self):
         from tengri.inference.preconditioning import metric_preconditioner
 
-        with pytest.raises(ValueError) as excinfo:
+        with pytest.raises(NonFiniteGradientError) as excinfo:
             metric_preconditioner(jnp.full((3, 3), jnp.nan))
         msg = str(excinfo.value).lower()
         # Assert the DISTINCTION, not one phrasing of it. "non-finite" and "not
