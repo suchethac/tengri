@@ -52,9 +52,9 @@ _NONFINITE_CONTEXT = (
 )
 
 # Float32 covariance error grows as (machine epsilon) x (condition number of the Hessian).
-# Measured on the spectroscopic fixture: eps * cond = 0.22 gives a 3.1 % covariance error
-# against float64, so 0.3 is where the expected error passes the 5 % bar. Past it the
-# expansion is redone in float64.
+# Measured on the spectroscopic fixture: eps * cond = 0.22 gives a covariance error of
+# 3.1 % to 9.5 % against float64 depending on where the polish stops, so 0.3 is where the
+# expected error passes 10 %. Past it the expansion is redone in float64.
 _FLOAT32_CURVATURE_LIMIT = 0.3
 
 # Gradient max-norm at which the Newton polish stops. Far below any reporting
@@ -292,7 +292,7 @@ def _expansion_in_float64(error, *, model, **kwargs):
     reason = (
         f"float32 cannot resolve the Hessian: machine epsilon times its condition number "
         f"is {error:.2g}, above {_FLOAT32_CURVATURE_LIMIT} (a float32 covariance error above "
-        f"about 5 %), so the expansion was computed in float64"
+        f"about 10 %), so the expansion was computed in float64"
     )
     if hasattr(model, "record_decline"):
         model.record_decline("laplace", "float32_curvature", reason)

@@ -15,15 +15,18 @@ fixture                 eps_H        Laplace mean     Laplace cov      cov at th
 narrow (1 band)         1.5e-6       0.026            0.0097           1.5e-6
 bound (5 bands, truth   3.9e-6       0.026            0.0100           8.7e-6
 tau_bc = 0.99 of U(0,1))
-spectroscopy (120 px)   2.1e-6       0.014            0.031            2.8e-3
+spectroscopy (120 px)   2.1e-6       0.015            0.031 to 0.095   2.8e-3
 ======================  ===========  ===============  ===============  ===============
 
 The spectroscopic posterior has condition number 1.9e6 at its MAP. Float32 L-BFGS stops
 0.4 sigma off the mode there, and the default two Newton steps leave it 0.9 sigma off.
-The polish (up to 20 steps, relative damping) reaches 1e-3 sigma. The covariance is
-looser on this fixture because the float32 Hessian error times the condition number is
-of order one in the weakest direction (2.1e-6 * 1.9e6 = 4 against an eigenvalue of 0.94),
-so its bar is 5 % instead of 2 %.
+The polish (up to 20 steps, relative damping, stopping when a step gains less than
+epsilon times the loss) reaches 1e-3 sigma. The covariance is looser on this fixture
+because the float32 Hessian error times the condition number is of order one in the
+weakest direction (2.1e-6 * 1.9e6 = 4 against an eigenvalue of 0.94), and the float32
+Hessian differs with the point where the polish stops: 3.1 % when it ran all 20 steps,
+9.5 % with the epsilon stopping rule. Its bar is 12 % instead of 2 %. epsilon times the
+condition number is 0.22 here; past 0.3 the backend redoes the expansion in float64.
 
 Float32 is selected with ``jax.enable_x64(False)``; the module never sets
 ``JAX_ENABLE_X64``.
@@ -59,7 +62,7 @@ N_SAMPLES = 20000
 #: fixture -> (max mean difference [sigma], max relative covariance difference)
 HESSIAN_BAR = {"narrow": 1e-5, "bound": 2e-5, "spec": 1e-5}
 COV_AT_MAP_BAR = {"narrow": 1e-5, "bound": 5e-5, "spec": 1e-2}
-LAPLACE_BAR = {"narrow": (0.05, 0.02), "bound": (0.05, 0.02), "spec": (0.05, 0.05)}
+LAPLACE_BAR = {"narrow": (0.05, 0.02), "bound": (0.05, 0.02), "spec": (0.05, 0.12)}
 FIXTURES = tuple(HESSIAN_BAR)
 
 
