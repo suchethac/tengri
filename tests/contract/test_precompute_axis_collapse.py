@@ -421,61 +421,14 @@ def test_cb19_hbfrac_parameter(filter_set_radio, tmp_path):
 #: a decision, not a dismissal -- ``test_every_adapter_with_axes_is_listed``
 #: fails when a new adapter appears in neither this map nor ``_CASES``.
 _UNCOVERED: dict[str, str] = {
-    "disc_precompute": "signature-driven collapse mismatches; cause not decidable from here",
-    "qsogen_precompute": "signature-driven collapse mismatches; cause not decidable from here",
-    "nenkova_agnfitter_precompute": "signature-driven collapse mismatches; not diagnosed",
-    "skirtor_precompute": (
-        "Fixed axes read off the whole table, not contracted; collapsed lookup vs runtime "
-        "covered by test_skirtor_precompute_matches_runtime.py::"
-        "test_fixed_axis_read_matches_runtime"
-    ),
     # Fix round 2: measured to mismatch through this harness (~0.06-2.2% at each axis):
     # the shared collapse contracts the axis with triweight, the lookup reads PCHIP.
-    "skirtor_agnfitter_1p_precompute": (
-        "signature-driven collapse mismatches; cause not decidable from here"
-    ),
     # The power-weighted torus tables (#3093) record a Fixed axis and read the whole
     # table at its coordinate, in the runtime's axis order, so the triweight-contraction
     # mismatch this harness measured for them (0.05-2.2% per axis; 5.19e-05 for silva04
     # at a node) no longer applies. Their Fixed-axis lookups are checked against the
     # runtime itself, off-node on every free axis, in the test named below.
-    "cat3d_precompute": (
-        "Fixed axes read off the whole power-weighted table, not contracted; collapsed lookup vs "
-        "runtime covered by test_precompute_runtime_equivalence.py::"
-        "test_torus_table_fixed_axis_lookup_matches_exact"
-    ),
-    "cat3d_wind_lowfwd_precompute": (
-        "Fixed axes read off the whole power-weighted table, not contracted; collapsed lookup vs "
-        "runtime covered by test_precompute_runtime_equivalence.py::"
-        "test_torus_table_fixed_axis_lookup_matches_exact"
-    ),
-    "nenkova_agnfitter_2p_precompute": (
-        "Fixed axes read off the whole power-weighted table, not contracted; collapsed lookup vs "
-        "runtime covered by test_precompute_runtime_equivalence.py::"
-        "test_torus_table_fixed_axis_lookup_matches_exact"
-    ),
-    "nenkova_agnfitter_3p_precompute": (
-        "Fixed axes read off the whole power-weighted table, not contracted; collapsed lookup vs "
-        "runtime covered by test_precompute_runtime_equivalence.py::"
-        "test_torus_table_fixed_axis_lookup_matches_exact"
-    ),
-    "skirtor_agnfitter_precompute": (
-        "Fixed axes read off the whole power-weighted table, not contracted; collapsed lookup vs "
-        "runtime covered by test_precompute_runtime_equivalence.py::"
-        "test_torus_table_fixed_axis_lookup_matches_exact"
-    ),
-    "skirtor_agnfitter_2p_precompute": (
-        "Fixed axes read off the whole power-weighted table, not contracted; collapsed lookup vs "
-        "runtime covered by test_precompute_runtime_equivalence.py::"
-        "test_torus_table_fixed_axis_lookup_matches_exact"
-    ),
-    "silva04_precompute": (
-        "Fixed axes read off the whole power-weighted table, not contracted; collapsed lookup vs "
-        "runtime covered by test_precompute_runtime_equivalence.py::"
-        "test_torus_table_fixed_axis_lookup_matches_exact"
-    ),
     "cloudy_precompute": "3 axes; needs the untracked CLOUDY MIST grid",
-    "feltre_precompute": "5 axes; no collapse test written",
     "mappings_photo_precompute": "4 axes; no collapse test written",
     "mappings_shock_precompute": "3 axes; no collapse test written",
     "dust_emission_precompute": "8 models with axes; no collapse test written",
