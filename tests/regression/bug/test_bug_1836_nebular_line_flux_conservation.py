@@ -265,9 +265,8 @@ def test_jit_and_grad_survive_the_rescale():
 
     assert float(total(100.0)) == pytest.approx(float(_LUMS.sum()), rel=1e-6)
     # Flux no longer depends on the width, so this gradient is now ~0 by design.
-    g = float(jax.grad(total)(100.0))
-    assert np.isfinite(g)
-    assert abs(g) / _LUMS.sum() < 1e-9
+    flux_slope = float(jax.grad(total)(100.0))
+    assert abs(flux_slope) / _LUMS.sum() < 1e-9  # small, hence also finite
 
     # The width moves the shape: the density at a line's peak pixel responds to it.
     peak = int(np.argmin(np.abs(_GRID - _LINES[0])))
