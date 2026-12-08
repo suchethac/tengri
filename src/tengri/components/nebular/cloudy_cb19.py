@@ -195,6 +195,7 @@ from tengri.components.nebular._shared import (
 )
 from tengri.components.nebular.ionizing_spectrum import require_ionizing_coverage
 from tengri.config.exceptions import ParameterError, TengriIOError
+from tengri.utils.filter_convention import FilterConvention
 from tengri.utils.grid_interp import (
     PreintegratedGrid,
     PreintegratedLines,
@@ -225,9 +226,10 @@ _CB19_AIR_MATCH_AA: float = 0.05
 
 def _cb19_air_mask(waves) -> np.ndarray:
     """Which CB_19 line wavelengths are Cloudy air labels (see :data:`_CB19_AIR_LABELS_AA`)."""
+    from tengri.observation.eline_marginalization import _match_to_catalog
+
     wave = np.asarray(waves, dtype=np.float64)
-    labels = np.asarray(_CB19_AIR_LABELS_AA)
-    return np.any(np.abs(wave[:, None] - labels[None, :]) < _CB19_AIR_MATCH_AA, axis=1)
+    return np.asarray(_match_to_catalog(wave, _CB19_AIR_LABELS_AA, _CB19_AIR_MATCH_AA)[1])
 
 
 # ── Ionizing spectrum warnings ────────────────────────────────────
@@ -762,6 +764,14 @@ _compute_log_qh_grid = jax.vmap(
 # ── Main backend class ────────────────────────────────────────────
 
 
+class CB19WNESSPError(ValueError):
+    """Raised when CB19Backend is constructed with an explicitly named wNE SSP (#3465).
+
+    Mirrors :class:`~tengri.components.nebular.cue.CueWNESSPError`. Not bypassable by a
+    switch: the flag is metadata, with no false-positive mode.
+    """
+
+
 class CB19Backend(NebularBackendDefaults):
     """CB_19 CLOUDY grid-based nebular emission backend.
 
@@ -900,6 +910,17 @@ class CB19Backend(NebularBackendDefaults):
         ionizing_source_warning: str = "warn",
         continuum_warning: str = "warn",
     ) -> None:
+        # Metadata check first (#3465, mirrors CueBackend and CloudyGridBackend): a grid
+        # flagged nebular-included already carries CLOUDY emission, and CB19 on top would
+        # double-count it. Checked before the grid loads, so it is the refusal a user sees.
+        # The default wNE grid never reaches here: build() pairs it with its bare twin.
+        if ssp_data is not None and getattr(ssp_data, "nebular", "unknown") == "included":
+            raise CB19WNESSPError(
+                "CB19Backend received an SSP flagged nebular-included (wNE): nebular "
+                "continuum and lines are already baked into the templates, so adding CB_19 "
+                "on top double-counts nebular emission. Fix: use the bare stellar twin of "
+                "this grid, or neb={'type': 'ssp'} to keep the baked-in emission."
+            )
         _emit_cb19_warnings(ionizing_source_warning, continuum_warning)
 
         self.has_continuum = False
@@ -957,6 +978,7 @@ class CB19Backend(NebularBackendDefaults):
         neb_co: float = DEFAULT_NEB_CO,
         neb_dno: float = DEFAULT_NEB_DNO,
         neb_hbfrac: float = DEFAULT_NEB_HBFRAC,
+        convention: FilterConvention,
     ) -> None:
         """Preintegrate CB19 lines through filters; expose CLOUDY-shaped surface.
 
@@ -1079,6 +1101,7 @@ class CB19Backend(NebularBackendDefaults):
             filter_trans,
             redshift,
             axes=surface_axes,
+            convention=convention,
         )
 
         # 6. Apply caller-provided fixed dict (axes are CLOUDY-shape indices: 0,1,2).
@@ -1424,7 +1447,6 @@ class CB19Backend(NebularBackendDefaults):
         neb_co: float = DEFAULT_NEB_CO,
         neb_dno: float = DEFAULT_NEB_DNO,
         neb_hbfrac: float | None = None,
-        line_sigma_aa: float = 0.0,
         line_sigma_kms: float = 0.0,
         template_data: Any | None = None,
         **_kwargs,
@@ -1432,8 +1454,8 @@ class CB19Backend(NebularBackendDefaults):
         r"""Compute CB_19 nebular emission lines on the SSP wavelength grid.
 
         Emission lines from CB_19 are placed onto the SSP wavelength grid as
-        Gaussian profiles (if ``line_sigma_aa > 0``) or delta functions added
-        to the nearest pixel. There is no nebular continuum component.
+        Gaussians of velocity width ``line_sigma_kms`` integrated over the grid cells
+        (width 0 puts a line in its cell). There is no nebular continuum component.
 
         **Hβ conversion and k-factor**: CB_19 stores L_line/L_Hβ (ratios). This
         method converts to absolute L_line via the Case B factor L_Hβ/Q_H =
@@ -1486,9 +1508,6 @@ class CB19Backend(NebularBackendDefaults):
             HbFrac = L_Hβ(matter-bounded)/L_Hβ(radiation-bounded)
             [dimensionless]. Grid range [0, 1] (#2213). ``None`` falls back to
             ``self.hbfrac`` (see :meth:`predict_nebular_line_luminosities`).
-        line_sigma_aa : float
-            Gaussian line width (σ) for line profiles [Å]. 0 = nearest-pixel
-            delta function. Default 0.0.
         template_data : CB19GridData, optional
             Pre-loaded grid, forwarded to
             :meth:`predict_nebular_line_luminosities` so it threads as a JIT
@@ -1543,7 +1562,7 @@ class CB19Backend(NebularBackendDefaults):
         )
 
         neb_sed = render_nebular_lines(
-            jnp.asarray(line_wave), jnp.asarray(line_lum), ssp_wave, line_sigma_aa, line_sigma_kms
+            jnp.asarray(line_wave), jnp.asarray(line_lum), ssp_wave, line_sigma_kms
         )
 
         return neb_sed * _LSUN_ERG  # convert Lsun/Hz → erg/s/Hz, matching CloudyGridBackend

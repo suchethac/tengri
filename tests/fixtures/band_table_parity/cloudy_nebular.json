@@ -3,8 +3,9 @@
   "sfh_dpl_log_total_mass": 8.444870947551594
  },
  "platform": "darwin-arm64",
- "signature_sha256": "7d3d5a714a12ae922a3e4d81688200965ad0023f1d195ca098cf526b5d7dc27d",
- "summary": "Precompute Engagement Summary\n===========================\n\n\u2022 Energy-balance LUT: DECLINED\n  Reason: no two-component dust attenuation component\n\u2022 Dust band response: DECLINED\n  Reason: no dust emission component configured\n\n\u2022 Observed facts:\n  components: stellar, nebular\n  dust_emission_configured: False\n  free_params: sfh_dpl_log_total_mass\n  igm_fold: declared=auto, resolved=None\n  redshift_fixed: 0.1\n  wave_precomp_enabled: True\n  ztable_enabled: False",
+ "repin_note": "Re-captured 2026-11-16 on main 45e59ac86 + #3560 (native-slope table reads, #3541), twice, bit-identical. Against 45e59ac86's golden, matched by leaf path: 8 new native-slope sibling leaves; 0 existing leaves moved, max rel 0 (none); photometry max rel 0; compile signature unchanged. Re-captured 2026-12-08: the compile signature moved only because the default line-kinematics pair (eline_sigma_kms, eline_delta_v_kms) is now declared Fixed on a model whose backend renders lines; the tree, photometry and params are bit-identical to the previous golden.  Re-captured 2026-12-08: the compile signature moved because neb_eline_sigma_kms left the parameter registry and the default eline_sigma_kms is now Fixed(100.0) with prior Uniform(0, 2000); the table's scalar line width became per-line width and offset arrays (leaf_035, leaf_036 added; the scalar leaf at /nebular_band_table/9 became an array); no existing leaf value and no photometry moved (array_equal against the previous golden). Re-captured 2026-12-08: triweight replaced by the exact Gaussian integrated per cell (owner ruling 2026-12-08); a width-0 line is one cell instead of a ~1-pixel spread, which moves single table entries at band edges. Compile signature unchanged; only the digests of the moved leaves changed.",
+ "signature_sha256": "ef1b7b2901c27029d6aafb587d473acb74435e2e70fe3229f0dc19710f40cde2",
+ "summary": "Precompute Engagement Summary\n===========================\n\n\u2022 Energy-balance LUT: DECLINED\n  Reason: no dust attenuation component in the chain\n\u2022 Dust band response: DECLINED\n  Reason: no dust emission component configured\n\n\u2022 Observed facts:\n  components: stellar, nebular\n  dust_emission_configured: False\n  free_params: sfh_dpl_log_total_mass\n  igm_fold: declared=auto, resolved=None\n  redshift_fixed: 0.1\n  wave_precomp_enabled: True\n  ztable_enabled: False",
  "tree": [
   {
    "dtype": "float64",
@@ -189,6 +190,90 @@
   {
    "dtype": "float64",
    "kind": "array",
+   "path": "/stellar/ssp_phot_lut/slopes/ssp_phot",
+   "sha256": "82e50efb25a62a6024c1e6845effa49f500ced85bb27d2b505298e43b68974d5",
+   "shape": [
+    3,
+    25,
+    4
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/stellar/ssp_phot_lut/slopes/effective_wavelengths",
+   "sha256": "6e8d78b37ad56e72f4ea9d98555db239a27505719c7e0bc87e034ee716397e6b",
+   "shape": [
+    4
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/stellar/ssp_phot_lut/slopes/effective_wavelengths_rest",
+   "sha256": "de451cc96ce0dc1cffc73c5590617e4a4fad7a9ca558433146c7ad68e4883a32",
+   "shape": [
+    4
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/stellar/ssp_phot_lut/slopes/log10_flux_scale",
+   "sha256": "5490a4173a02c5980b25017f486d3f899d9e9c205290ca9d9b47b12605271091",
+   "shape": [
+    1
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/stellar/ssp_phot_lut/slopes/ssp_subband_phot",
+   "sha256": "708260d34f8a725a3f93e7cad301eb5b31617bdbe772595f4f89fa1d51d9a6d1",
+   "shape": [
+    3,
+    25,
+    4,
+    6
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/stellar/ssp_phot_lut/slopes/ssp_subband_waves_rest",
+   "sha256": "3dcdf3cbcbbdeea0055d8a50542812dfc82ebe34239b5d2a91c659fd30a0a39d",
+   "shape": [
+    3,
+    25,
+    4,
+    6
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/stellar/ssp_phot_lut/slopes/ssp_phot_lyc",
+   "sha256": "a0ee989ed2a0a2e3626520afa4032e06144865c8c8f6357293c9f4cd2069eaf2",
+   "shape": [
+    3,
+    25,
+    4
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/stellar/ssp_phot_lut/slopes/ssp_phot_nolyc",
+   "sha256": "82e50efb25a62a6024c1e6845effa49f500ced85bb27d2b505298e43b68974d5",
+   "shape": [
+    3,
+    25,
+    4
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
    "path": "/nebular_band_table/0",
    "sha256": "de0a2312d06666b67cbc6cdb9b94e772f41a80689731f9667175f6f3a1e814fc",
    "shape": [
@@ -260,7 +345,7 @@
    "dtype": "float64",
    "kind": "array",
    "path": "/nebular_band_table/7",
-   "sha256": "da358de0ead586d88e4221a84f8022a888cafbdf05e9bee2366f2d725e1cbcc1",
+   "sha256": "f30ccffc9168095ebb549bf67131140cf0cdc1f7d46040f5c5736281682151cb",
    "shape": [
     6,
     2,
@@ -277,13 +362,26 @@
    ]
   },
   {
-   "kind": "scalar",
+   "dtype": "float64",
+   "kind": "array",
    "path": "/nebular_band_table/9",
-   "repr": "100.0"
+   "sha256": "12b1860fd350dd86ce580a06dc6ff537dafc08c2c6df72af09caf8135ccfefd3",
+   "shape": [
+    6
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/nebular_band_table/10",
+   "sha256": "17b0761f87b081d5cf10757ccc89f12be355c70e2e29df288b65b30710dcbcd1",
+   "shape": [
+    6
+   ]
   },
   {
    "kind": "scalar",
-   "path": "/nebular_band_table/10",
+   "path": "/nebular_band_table/11",
    "repr": "0.1"
   }
  ]

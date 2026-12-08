@@ -239,7 +239,7 @@ from collections.abc import Sequence
 #: closed-form ``cmb_luminosity_boost``, which takes ``jnp.maximum(T_dust, 1.0)`` once. The
 #: old helper's clamped division is gone; the floor is unchanged.
 #:
-#: 78 -> 77 (#3232, kubota_done zones): ``components/agn/kd_precompute.py`` no longer rescales
+#: 78 -> 77 (#3232, kubota_done zones): the Kubota-Done disc precompute (since deleted) no longer rescaled
 #: the disc by ``l_bol_unit * |1 - f_hot| / jnp.maximum(l_disc_unnorm, ...)``. The zones carry
 #: their own Page-Thorne dissipation (#3015), so there is no denominator left to clamp. A removal
 #: with no clamp moved elsewhere; ``--list`` at fdeaee1a3 differs from ``--list`` at 0c751bdb5
@@ -257,6 +257,13 @@ from collections.abc import Sequence
 #: only keeps the sigmoid width finite. Its sibling, ``dsps_wrapper._native_joint``'s
 #: normalization, was added with a clamp and converted in the same PR to the NaN-propagating
 #: form (the joint is normalized to 1, so a vanishing sum is an upstream bug), netting zero.
+#: 74 -> 75 (#3541, native-slope tables): ``utils/grid_interp.subband_quadrature`` also returns
+#: the sub-band numerator ``int lambda L T w``, normalized by the same clamped filter mass as
+#: ``phi`` (``np.maximum(denom, representable_denominator(1e-30))``). Same kind as the existing
+#: ``phi`` site: ``denom`` is the filter's own integrated transmission, a scale floor that is zero
+#: only for an empty filter. Both divisions are written inline so this inventory sees them.
+#: 75 -> 74 with one band projection: emitters that normalized a band integral themselves now
+#: call it, so their clamped divisions are gone.
 EXPECTED_SITES = 74
 
 SRC = pathlib.Path(__file__).resolve().parent.parent / "src" / "tengri"

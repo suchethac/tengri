@@ -141,6 +141,8 @@ def _shards(result: dict[str, str]) -> list[str]:
 CHEAP = ["physics", "regression-c"]
 DOCS = [
     "contract",
+    "contract-heavy",
+    "contract-redshift",
     "components",
     "regression-a1",
     "regression-a2",
@@ -149,6 +151,8 @@ DOCS = [
 ]
 EVERY = [
     "contract",
+    "contract-heavy",
+    "contract-redshift",
     "components",
     "regression-a1",
     "regression-a2",

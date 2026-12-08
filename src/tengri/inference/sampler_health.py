@@ -23,7 +23,8 @@ import warnings
 
 import numpy as np
 
-from tengri.analysis.diagnostics.autocorrelation import effective_sample_size, split_rhat
+from tengri.analysis.diagnostics.autocorrelation import chain_matrix, split_rhat
+from tengri.config.exceptions import warn_measured
 
 #: Split R-hat above this marks a run that has not mixed. Looser than the
 #: Vehtari+2021 value of 1.01 on purpose: the check speaks only for clear failures.
@@ -53,30 +54,46 @@ def _scalar_columns(posterior) -> dict[str, np.ndarray]:
 
 
 def _worst_rhat(columns: dict[str, np.ndarray], n_chains: int) -> tuple[float, str] | None:
-    """Largest finite split R-hat over the columns, with its parameter name."""
+    """Largest split R-hat over the columns, with its parameter name."""
     worst = None
     for name, arr in columns.items():
-        if n_chains >= 2 and arr.size % n_chains == 0:
-            value = split_rhat(arr.reshape(n_chains, -1))
-        else:
-            value = split_rhat(arr)
+        value = split_rhat(chain_matrix(arr, n_chains))
         if np.isfinite(value) and (worst is None or value > worst[0]):
             worst = (float(value), name)
     return worst
 
 
-def _worst_ess(columns: dict[str, np.ndarray]) -> tuple[float, str, int] | None:
-    """Smallest finite bulk ESS over the columns, with its name and draw count."""
-    info = effective_sample_size(columns)
+def _worst_ess(columns: dict[str, np.ndarray], n_chains: int) -> tuple[float, str, int] | None:
+    """Smallest bulk ESS over the columns, with its name and draw count.
+
+    The ESS of a column is the sum of its per-chain ESS (:func:`summed_chain_ess`), the same
+    estimator the sampling driver judges a run by.
+    """
+    from tengri.inference.sampling.health import summed_chain_ess
+
     worst = None
     for name, arr in columns.items():
-        value = float(info[name]["ess"])
+        value = summed_chain_ess(np.atleast_2d(chain_matrix(arr, n_chains)), name)
         if np.isfinite(value) and (worst is None or value < worst[0]):
             worst = (value, name, int(arr.size))
     return worst
 
 
-def _smc_ess_problem(diagnostics: dict) -> str | None:
+def rhat_problem(value: float, name: str) -> str | None:
+    """Describe a split R-hat above :data:`RHAT_WARN`, or None when it is within it."""
+    if value > RHAT_WARN:
+        return f"R-hat {value:.3f} for '{name}' (above {RHAT_WARN})"
+    return None
+
+
+def ess_problem(value: float, name: str, n_draws: int) -> str | None:
+    """Describe a bulk ESS below :data:`ESS_FRACTION_WARN` of ``n_draws``, or None."""
+    if value < ESS_FRACTION_WARN * n_draws:
+        return f"ESS {value:.1f} for '{name}' of {n_draws} draws (below {ESS_FRACTION_WARN:.0%})"
+    return None
+
+
+def smc_ess_problem(diagnostics: dict) -> str | None:
     """Describe the SMC particle-ESS failure, or None when the population is healthy."""
     ancestor = diagnostics.get("min_ancestor_ess")
     n_particles = diagnostics.get("n_particles")
@@ -94,25 +111,27 @@ def _problems(posterior, backend: str) -> list[str]:
     """Every convergence failure found in this run, as short phrases."""
     diagnostics = posterior.diagnostics or {}
     n_chains = max(int(diagnostics.get("n_chains", 1)), 1)
+    from tengri.inference.sampling.health import nonfinite_problems
+
     columns = _scalar_columns(posterior)
     found = []
+    # A column with a non-finite draw is named and judged by no estimator that would drop it.
+    for name in [n for n, arr in columns.items() if not np.all(np.isfinite(arr))]:
+        found += nonfinite_problems(columns.pop(name)[None, :, None], [name])[1]
 
     if columns:
         worst_rhat = _worst_rhat(columns, n_chains)
-        if worst_rhat is not None and worst_rhat[0] > RHAT_WARN:
-            found.append(f"R-hat {worst_rhat[0]:.3f} for '{worst_rhat[1]}' (above {RHAT_WARN})")
+        if worst_rhat is not None and (problem := rhat_problem(*worst_rhat)):
+            found.append(problem)
 
     if backend == _SMC_BACKEND:
-        smc_problem = _smc_ess_problem(diagnostics)
+        smc_problem = smc_ess_problem(diagnostics)
         if smc_problem is not None:
             found.append(smc_problem)
     elif columns:
-        worst_ess = _worst_ess(columns)
-        if worst_ess is not None and worst_ess[0] < ESS_FRACTION_WARN * worst_ess[2]:
-            found.append(
-                f"ESS {worst_ess[0]:.1f} for '{worst_ess[1]}' of {worst_ess[2]} draws "
-                f"(below {ESS_FRACTION_WARN:.0%})"
-            )
+        worst_ess = _worst_ess(columns, n_chains)
+        if worst_ess is not None and (problem := ess_problem(*worst_ess)):
+            found.append(problem)
     return found
 
 
@@ -151,4 +170,84 @@ def check_sampler_convergence(posterior, *, backend: str):
         warnings.warn(message, RuntimeWarning, stacklevel=3)
 
     posterior.diagnostics = {**(posterior.diagnostics or {}), "convergence_warning": message}
+    return posterior
+
+
+def check_student_t_mode(fitter, posterior):
+    """Warn once when a Student-t marginal of a finished fit may not have reached its best mode.
+
+    Not an entry of :func:`check_sampler_convergence`: that one reads the draws of a chain
+    sampler, while this one applies to every backend (MAP and variational fits too) and needs
+    the fitter's data term. The marginal is evaluated once more, eagerly, at the posterior's
+    point estimate; no draw is touched.
+
+    A warning is emitted when the weights of the iteratively reweighted mode still move by
+    more than ``WEIGHT_CHANGE_WARN``, when the two starting points reach marginals more than
+    ``START_GAP_WARN`` nats apart, or when the ratio of nuisance columns to data reaches
+    ``RELIABLE_COLUMN_RATIO``. The measured values are recorded in ``posterior.diagnostics`` under
+    ``student_t_weight_change``, ``student_t_start_gap`` and ``student_t_column_ratio``.
+
+    Parameters
+    ----------
+    fitter : Fitter
+        The fitter that produced ``posterior``.
+    posterior : Posterior
+        The result; returned unchanged apart from ``diagnostics``.
+
+    Returns
+    -------
+    Posterior
+        The same object. Without a Student-t marginal nothing is recorded.
+    """
+    from tengri.inference.loss_functions import build_data_term_for_fitter
+    from tengri.observation.linear_marginal import (
+        RELIABLE_COLUMN_RATIO,
+        START_GAP_WARN,
+        WEIGHT_CHANGE_WARN,
+    )
+    from tengri.observation.noise import uses_student_t
+
+    marginalized = getattr(fitter, "_calibration_marginalize", False) or getattr(
+        fitter, "_eline_marginalize", False
+    )
+    if not (marginalized and uses_student_t(fitter.spec)) or not posterior.params:
+        return posterior
+    params = {
+        name: posterior.params[name] for name in fitter._free_names if name in posterior.params
+    }
+    params.update(fitter._fixed_values)
+    params = fitter.spec.resolve_mirrors(params)
+    report = build_data_term_for_fitter(fitter).mode_report(params, fitter._data_args)
+    if report is None:
+        return posterior
+
+    ratio = report["n_columns"] / max(report["n_data"], 1.0)
+    found = []
+    if report["weight_change"] > WEIGHT_CHANGE_WARN:
+        found.append(f"the weights still change by {report['weight_change']:.1e}")
+    if report["start_gap"] > START_GAP_WARN:
+        found.append(f"two starting points reach marginals {report['start_gap']:.2f} nat apart")
+    if ratio >= RELIABLE_COLUMN_RATIO:
+        found.append(
+            f"{report['n_columns']} nuisance columns for {report['n_data']:.0f} data "
+            f"(ratio {ratio:.2f}, at or above {RELIABLE_COLUMN_RATIO})"
+        )
+    if found:
+        warn_measured(
+            "Student-t marginal over the nuisance coefficients: "
+            + "; ".join(found)
+            + ". Its posterior can have several modes and the reported one may not be the "
+            "global one; compare with Gaussian noise or fewer nuisance columns.",
+            RuntimeWarning,
+            stacklevel=3,
+            weight_change=report["weight_change"],
+            start_gap=report["start_gap"],
+            column_ratio=ratio,
+        )
+    posterior.diagnostics = {
+        **(posterior.diagnostics or {}),
+        "student_t_weight_change": report["weight_change"],
+        "student_t_start_gap": report["start_gap"],
+        "student_t_column_ratio": ratio,
+    }
     return posterior

@@ -1719,9 +1719,9 @@ class Posterior:
         if self.samples is None:
             raise ValueError("ESS requires samples (not MAP)")
 
-        from tengri.analysis.diagnostics.autocorrelation import effective_sample_size
+        from tengri.analysis.diagnostics.autocorrelation import effective_sample_size_by_chain
 
-        ess_info = effective_sample_size({k: np.asarray(v) for k, v in self.samples.items()})
+        ess_info = effective_sample_size_by_chain(self._chain_samples())
         return {name: info["ess"] for name, info in ess_info.items()}
 
     def autocorrelation_time(self) -> dict:
@@ -1761,9 +1761,9 @@ class Posterior:
         if self.samples is None:
             raise ValueError("Autocorrelation time requires samples (not MAP)")
 
-        from tengri.analysis.diagnostics.autocorrelation import effective_sample_size
+        from tengri.analysis.diagnostics.autocorrelation import effective_sample_size_by_chain
 
-        return effective_sample_size({k: np.asarray(v) for k, v in self.samples.items()})
+        return effective_sample_size_by_chain(self._chain_samples())
 
     def check_convergence(self, verbose: bool = True) -> dict:
         """Check chain convergence using autocorrelation diagnostics.
@@ -1802,10 +1802,7 @@ class Posterior:
 
         from tengri.analysis.diagnostics.autocorrelation import check_chain_length
 
-        return check_chain_length(
-            {k: np.asarray(v) for k, v in self.samples.items()},
-            verbose=verbose,
-        )
+        return check_chain_length(self._chain_samples(), verbose=verbose)
 
     def posterior_predictive(
         self,
@@ -1913,6 +1910,19 @@ class Posterior:
             "chi2_hi": float(hi),
         }
 
+    def _n_chains(self) -> int:
+        return max(int((self.diagnostics or {}).get("n_chains", 1) or 1), 1)
+
+    def _chain_samples(self) -> dict[str, np.ndarray]:
+        """Scalar columns as ``(n_chains, n_draw)``: the view the ESS checks pool over."""
+        from tengri.analysis.diagnostics.autocorrelation import chain_matrix
+
+        samples = self.samples
+        if samples is None:
+            raise ValueError("chain view requires samples (not a MAP result)")
+        n_chains = self._n_chains()
+        return {k: chain_matrix(v, n_chains) for k, v in samples.items() if np.ndim(v) == 1}
+
     def rhat(self, exclude_prefixes: tuple[str, ...] = ("psd_xi",)) -> dict[str, float]:
         r"""Per-parameter split-:math:`\hat R` (Gelman-Rubin).
 
@@ -1952,10 +1962,11 @@ class Posterior:
         """
         if self.samples is None:
             raise ValueError("R-hat requires samples (not a MAP result).")
-        from tengri.analysis.diagnostics.autocorrelation import rhat as _rhat
+        from tengri.analysis.diagnostics.autocorrelation import chain_matrix, rhat as _rhat
 
+        n_chains = self._n_chains()
         result = _rhat(
-            {k: np.asarray(v) for k, v in self.samples.items()},
+            {k: chain_matrix(v, n_chains) for k, v in self.samples.items()},
             exclude_prefixes=exclude_prefixes,
         )
         # A frozen chain must not leave silently (#1438). Static parameters are
@@ -2516,7 +2527,8 @@ class Posterior:
         -----
         Requires arviz to be installed: ``pip install arviz``.
         High-dimensional latent fields (``psd_xi``) are excluded.
-        Samples are reshaped to (1, n_samples) format (1 chain).
+        Samples are reshaped to (n_chains, n_draws), or (1, n_samples) for a
+        single chain.
         Use ArviZ tools for advanced visualization and diagnostics
         (forest plots, rank plots, etc.).
 
@@ -2530,6 +2542,7 @@ class Posterior:
             import arviz as az
         except ImportError:
             raise ImportError("arviz required: pip install arviz") from None
+        from tengri.analysis.diagnostics.autocorrelation import chain_matrix
 
         if self.samples is None:
             raise ValueError("Cannot convert MAP result to ArviZ (no samples)")
@@ -2540,8 +2553,8 @@ class Posterior:
                 continue  # skip high-dimensional latent
             arr_np = np.array(arr)
             if arr_np.ndim == 1:
-                # Add chain dimension: (1, n_samples)
-                posterior[name] = arr_np[np.newaxis, :]
+                # (n_chains, n_draw) for a multi-chain run, (1, n_samples) otherwise
+                posterior[name] = np.atleast_2d(chain_matrix(arr_np, self._n_chains()))
 
         return az.from_dict(posterior=posterior)
 
@@ -2569,6 +2582,8 @@ class Posterior:
 
         - ``samples``: posterior samples (if available)
         - ``params``: best-fit or MAP parameters
+        - ``runtime_values``: this galaxy's runtime values, e.g. its redshift
+          (if any); restored into ``_runtime_values`` by ``load()``
         - ``loss_history``: optimization loss over iterations (if available)
         - ``diagnostics``: method-specific convergence metrics
         - ``eline``: emission line fluxes, covariances, names, wavelengths
@@ -2610,6 +2625,16 @@ class Posterior:
             grp = f.create_group("params")
             for name, val in self.params.items():
                 grp.create_dataset(name, data=np.asarray(val))
+
+            # This galaxy's runtime values (its redshift), the model's runtime keys
+            # only. Without them a reloaded posterior evaluates the model at the
+            # build-time placeholder. Absent when there are none, so files without
+            # the group load exactly as before.
+            runtime = self.runtime_values
+            if runtime:
+                rt_grp = f.create_group("runtime_values")
+                for name, val in runtime.items():
+                    rt_grp.create_dataset(name, data=np.asarray(val))
 
             if self.loss_history is not None:
                 f.create_dataset("loss_history", data=np.asarray(self.loss_history))
@@ -2761,6 +2786,13 @@ class Posterior:
 
             params = {name: _read_ds(ds) for name, ds in f["params"].items()}
 
+            # Absent in files written before runtime values were saved; those load
+            # with none, exactly as they did before.
+            runtime_values = None
+            rt_grp = f.get("runtime_values")
+            if isinstance(rt_grp, h5py.Group):
+                runtime_values = {name: _read_ds(ds) for name, ds in rt_grp.items()} or None
+
             loss_history = None
             if "loss_history" in f:
                 loss_history = jnp.asarray(f["loss_history"][:])
@@ -2790,6 +2822,7 @@ class Posterior:
             loss_history=loss_history,
             log_evidence=log_evidence,
             _model=model,
+            _runtime_values=runtime_values,
             eline_fluxes=eline_fluxes,
             eline_flux_cov=eline_flux_cov,
             eline_names=eline_names,

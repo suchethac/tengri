@@ -83,6 +83,7 @@ from tengri.components.nebular._shared import (
 from tengri.components.nebular.ionizing_spectrum import require_ionizing_coverage
 from tengri.config.exceptions import TengriIOError
 from tengri.protocols.component import declared_default
+from tengri.utils.filter_convention import FilterConvention
 from tengri.utils.grid_interp import (
     PreintegratedGrid,
     PreintegratedLines,
@@ -838,6 +839,7 @@ class MappingsPhotoStellarBackend(NebularBackendDefaults):
         fixed: dict[int, float] | None = None,
         *,
         neb_logn: float = 2.0,
+        convention: FilterConvention,
     ) -> None:
         """Preintegrate MAPPINGS V lines through filters; expose CLOUDY-shaped surface.
 
@@ -947,6 +949,7 @@ class MappingsPhotoStellarBackend(NebularBackendDefaults):
             filter_trans,
             redshift,
             axes=surface_axes,
+            convention=convention,
         )
 
         # 5. Compute line luminosity grid: L_line/Q_H = ratio × 10^logHB_per_logq
@@ -993,14 +996,13 @@ class MappingsPhotoStellarBackend(NebularBackendDefaults):
         neb_logn: float = 2.0,
         neb_fesc: float = DEFAULT_NEB_FESC,
         neb_fesc_lya: float = DEFAULT_NEB_FESC_LYA,
-        line_sigma_aa: float = 0.0,
         line_sigma_kms: float = 0.0,
         **_kwargs,
     ) -> jnp.ndarray:
         """Compute nebular emission line SED on the SSP wavelength grid.
 
-        Lines are added as Gaussians (if line_sigma_aa > 0) or delta functions
-        (nearest pixel). No nebular continuum: use CloudyGridBackend for that.
+        Lines are added as Gaussians of width ``line_sigma_kms`` (0: one cell). No nebular
+        continuum: use CloudyGridBackend for that.
 
         Parameters
         ----------
@@ -1022,8 +1024,6 @@ class MappingsPhotoStellarBackend(NebularBackendDefaults):
             Ionizing photon escape fraction [0, 1]. Default: 0.0.
         neb_fesc_lya : float, optional
             Ly-alpha specific escape fraction [0, 1]. Default: 0.0.
-        line_sigma_aa : float, optional
-            Gaussian line width [Angstrom]. Default: 0.0 (delta function).
 
         Returns
         -------
@@ -1033,14 +1033,14 @@ class MappingsPhotoStellarBackend(NebularBackendDefaults):
         Notes
         -----
         **JIT-compatible**: yes, delegates to predict_nebular_line_luminosities
-        and place_line_profiles, both JIT-compatible.
+        and render_nebular_lines, both JIT-compatible.
 
         **Continuum**: This backend returns lines only; no nebular continuum.
         For continuum predictions, use CloudyGridBackend or compose with
         NebularContinuumFallback.
 
         **Line profile**: Gaussian width is constant across all wavelengths.
-        For wavelength-dependent broadening, modify place_line_profiles.
+        For wavelength-dependent broadening, modify render_nebular_lines.
 
         References
         ----------
@@ -1064,11 +1064,7 @@ class MappingsPhotoStellarBackend(NebularBackendDefaults):
 
         # The SED is in erg/s/Hz, so the Lsun line luminosities are converted here.
         return render_nebular_lines(
-            jnp.asarray(line_wave),
-            jnp.asarray(line_lum) * _LSUN_ERG,
-            ssp_wave,
-            line_sigma_aa,
-            line_sigma_kms,
+            jnp.asarray(line_wave), jnp.asarray(line_lum) * _LSUN_ERG, ssp_wave, line_sigma_kms
         )
 
     def cache_key(self) -> tuple:
@@ -1328,7 +1324,6 @@ class MappingsPhotoAGNBackend(NebularBackendDefaults):
         neb_logn: float = 3.0,
         neb_fesc: float = DEFAULT_NEB_FESC,
         neb_fesc_lya: float = DEFAULT_NEB_FESC_LYA,
-        line_sigma_aa: float = 0.0,
         line_sigma_kms: float = 0.0,
         **_kwargs,
     ) -> jnp.ndarray:
@@ -1364,8 +1359,6 @@ class MappingsPhotoAGNBackend(NebularBackendDefaults):
             Ionizing photon escape fraction [0, 1]. Default: 0.0.
         neb_fesc_lya : float, optional
             UNUSED for AGN grids.
-        line_sigma_aa : float, optional
-            Gaussian line width [Angstrom]. Default: 0.0.
         line_sigma_kms : float, optional
             Gaussian line width [km/s]. Default: 0.0.
 

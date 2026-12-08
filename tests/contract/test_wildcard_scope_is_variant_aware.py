@@ -41,7 +41,7 @@ wrong answer before being caught:
 **The observable must be able to see the parameter.** An earlier version probed
 ``predict_photometry`` and reported four live nebular parameters as inert:
 broadband photometry genuinely cannot see line broadening
-(``neb_eline_sigma_kms`` redistributes flux *within* a band), so "photometry did
+(``eline_sigma_kms`` redistributes flux *within* a band), so "photometry did
 not move" conflates *the model ignores this* with *this observable cannot
 resolve it*. Photometry is a linear functional of the SED — if the SED is
 unchanged the photometry is too — so the SED is strictly more sensitive and is

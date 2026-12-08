@@ -197,6 +197,25 @@ def nebular_backends_with_freefree_continuum() -> frozenset[str]:
     )
 
 
+def nebular_mode_renders_lines(mode: str) -> bool:
+    """Check whether a nebular grammar mode renders a discrete emission-line catalog.
+
+    Parameters
+    ----------
+    mode : str
+        A ``spec.nebular_mode`` value: a :data:`NEBULAR_MODELS` key, or ``"off"``.
+
+    Returns
+    -------
+    bool
+        True when the mode's backend class defines ``predict_nebular_line_luminosities``,
+        the capability the forward model reads as "publishes lines". False for ``"ssp"``
+        and ``"off"`` (lines are baked into the SSP), ``"none"`` and ``"mappings_agn"``.
+    """
+    entry = NEBULAR_MODELS.get(_MODE_ENTRY_NAME.get(mode, mode))
+    return entry is not None and hasattr(entry.callable, "predict_nebular_line_luminosities")
+
+
 @functools.cache
 def nebular_photoionized_backends() -> frozenset[str]:
     """Return the config names of the photoionized nebular backends.

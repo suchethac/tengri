@@ -253,7 +253,7 @@ def test_render_helper_is_the_sed_path(backend):
     weights, log_ages = _young_weights(backend, _LOG_Z_NODE)
     wave = jnp.asarray(np.linspace(1000.0, 9000.0, 400))
     waves, lums = _lines(backend, weights, log_ages, _LOG_Z_NODE, **_node_kwargs())
-    lines_only = render_nebular_lines(jnp.asarray(waves), jnp.asarray(lums), wave, 0.0, 100.0)
+    lines_only = render_nebular_lines(jnp.asarray(waves), jnp.asarray(lums), wave, 100.0)
     sed = backend.predict_nebular_sed(
         weights, wave, log_ages, _LOG_Z_NODE, **_node_kwargs(line_sigma_kms=100.0)
     )

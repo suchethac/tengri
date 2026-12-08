@@ -14,9 +14,10 @@ filters with a fixed band coefficient per line. Band-level tabulation of the
 line sum is not used: lines with different (Z, U) slopes make the log of the
 sum differ from the sum of the logs by more than 1e-3.
 
-Band coefficients depend on the velocity width the lines are rendered at, so
-a table holds one fixed ``line_sigma_kms``. A caller whose width is free must
-not use it.
+Band coefficients depend on the velocity width and offset the lines are rendered at
+(one per line, from the observation's kinematic groups), so a table holds fixed
+``line_sigma_kms`` and ``line_delta_v_kms``. A caller whose width or offset is free
+must not use it.
 
 Units: band values are in erg/s/Hz (``_LSUN_ERG`` applied), matching
 ``lnu_filter_integral`` on ``predict_nebular_sed``.
@@ -40,7 +41,9 @@ from tengri.components.nebular._shared import (
     render_nebular_lines,
 )
 from tengri.observation.photometry import lnu_filter_integral
+from tengri.utils.filter_convention import FilterConvention
 from tengri.utils.grid_interp import interp_nd_pchip
+from tengri.utils.physics_constants import C_KM_S as _C_KM_S
 from tengri.utils.scale import pow10
 
 #: log10 floor for a band that is exactly zero (no filter overlap).
@@ -74,8 +77,10 @@ class CloudyBandTable(NamedTuple):
         Rest-frame line wavelengths [Angstrom]; the Ly-alpha escape is applied
         through ``apply_lya_escape`` (in ``tengri.components.nebular._shared``) on
         these, the same helper the per-call backend uses.
-    line_sigma_kms : float
-        Velocity width the line coefficients were rendered at.
+    line_sigma_kms : ndarray, shape (n_lines,)
+        Velocity width of each line the coefficients were rendered at [km/s].
+    line_delta_v_kms : ndarray, shape (n_lines,)
+        Velocity offset of each line the coefficients were rendered at [km/s].
     redshift : float
         Redshift of the observed frame.
     """
@@ -89,29 +94,40 @@ class CloudyBandTable(NamedTuple):
     log_lines: np.ndarray
     line_coeff: np.ndarray
     line_wavelengths: np.ndarray
-    line_sigma_kms: float
+    line_sigma_kms: np.ndarray
+    line_delta_v_kms: np.ndarray
     redshift: float
 
 
-def _band_row(sed, wave, filter_waves, filter_trans, redshift):
+def _band_row(sed, wave, filter_waves, filter_trans, redshift, *, convention: FilterConvention):
     """Filter-integrated L_nu of one SED through every filter, shape (n_filt,)."""
     return jnp.stack(
         [
-            lnu_filter_integral(sed, wave, fw, ft, redshift=redshift)
+            lnu_filter_integral(sed, wave, fw, ft, redshift=redshift, convention=convention)
             for fw, ft in zip(filter_waves, filter_trans, strict=True)
         ]
     )
 
 
-def _band_both_frames(sed, wave, filter_waves, filter_trans, redshift):
+def _band_both_frames(
+    sed, wave, filter_waves, filter_trans, redshift, *, convention: FilterConvention
+):
     """Observed (index 0) and rest (index 1) band rows, shape (2, n_filt)."""
-    obs = _band_row(sed, wave, filter_waves, filter_trans, redshift)
-    rest = _band_row(sed, wave, filter_waves, filter_trans, 0.0)
+    obs = _band_row(sed, wave, filter_waves, filter_trans, redshift, convention=convention)
+    rest = _band_row(sed, wave, filter_waves, filter_trans, 0.0, convention=convention)
     return jnp.stack([obs, rest])
 
 
 def _line_band_coefficients(
-    wave, line_wavelengths, sigma_kms, filter_waves, filter_trans, redshift
+    wave,
+    line_wavelengths,
+    sigma_kms,
+    delta_v_kms,
+    filter_waves,
+    filter_trans,
+    redshift,
+    *,
+    convention: FilterConvention,
 ) -> np.ndarray:
     """Band of one unit-luminosity line per line, shape (n_lines, 2, n_filt).
 
@@ -120,10 +136,13 @@ def _line_band_coefficients(
     """
     n_lines = line_wavelengths.shape[0]
     eye = jnp.eye(n_lines)
+    shifted = line_wavelengths * (1.0 + delta_v_kms / _C_KM_S)
 
     def _one(lum_vec):
-        sed = render_nebular_lines(line_wavelengths, lum_vec, wave, 0.0, sigma_kms) * _LSUN_ERG
-        return _band_both_frames(sed, wave, filter_waves, filter_trans, redshift)
+        sed = render_nebular_lines(shifted, lum_vec, wave, sigma_kms) * _LSUN_ERG
+        return _band_both_frames(
+            sed, wave, filter_waves, filter_trans, redshift, convention=convention
+        )
 
     return np.asarray(jax.vmap(_one)(eye))
 
@@ -147,7 +166,10 @@ def build_cloudy_band_table(
     filter_waves,
     filter_trans,
     redshift: float,
-    line_sigma_kms: float,
+    line_sigma_kms,
+    line_delta_v_kms,
+    *,
+    convention: FilterConvention,
 ) -> CloudyBandTable:
     """Tabulate the CLOUDY nebular band projection per age and node.
 
@@ -161,8 +183,9 @@ def build_cloudy_band_table(
         Filter curves, one per band.
     redshift : float
         Source redshift for the observed frame.
-    line_sigma_kms : float
-        Fixed line velocity width the lines are rendered at.
+    line_sigma_kms, line_delta_v_kms : array_like, shape (n_lines,)
+        Fixed velocity width and offset of each line the lines are rendered at [km/s]
+        (``line_kinematics_at`` over the backend's line catalog).
 
     Returns
     -------
@@ -199,7 +222,9 @@ def build_cloudy_band_table(
         """Continuum band (2, n_filt) at one (Z, U) node for one age."""
         lum = pow10(interp_cont(p[0], age, p[1]) + scale)
         sed = interp_continuum_with_freefree_tail(wave, cont_wave, lum) * _LSUN_ERG
-        return _band_both_frames(sed, wave, filter_waves, filter_trans, redshift)
+        return _band_both_frames(
+            sed, wave, filter_waves, filter_trans, redshift, convention=convention
+        )
 
     def _line_lum(p, age):
         """Unit-Q_H per-line luminosity (n_lines,) at one (Z, U) node for one age."""
@@ -218,7 +243,14 @@ def build_cloudy_band_table(
         line_tab.append(np.asarray(line_block(line_nodes, age)).reshape(len(lz), len(lu), -1))
 
     coeff = _line_band_coefficients(
-        wave, jnp.asarray(line_wave), line_sigma_kms, filter_waves, filter_trans, redshift
+        wave,
+        jnp.asarray(line_wave),
+        jnp.asarray(line_sigma_kms, dtype=jnp.asarray(line_wave).dtype),
+        jnp.asarray(line_delta_v_kms, dtype=jnp.asarray(line_wave).dtype),
+        filter_waves,
+        filter_trans,
+        redshift,
+        convention=convention,
     )
     # (n_young, n_cont_z, n_cont_u, 2, n_filt) -> (2, n_young, n_cont_z, n_cont_u, n_filt)
     log_cont = np.moveaxis(_to_log(np.stack(cont_tab)), 3, 0)
@@ -234,7 +266,8 @@ def build_cloudy_band_table(
         log_lines=jnp.asarray(_to_log(np.stack(line_tab))),
         line_coeff=jnp.asarray(coeff),
         line_wavelengths=np.asarray(line_wave),
-        line_sigma_kms=float(line_sigma_kms),
+        line_sigma_kms=np.asarray(line_sigma_kms, dtype=np.float64),
+        line_delta_v_kms=np.asarray(line_delta_v_kms, dtype=np.float64),
         redshift=float(redshift),
     )
 

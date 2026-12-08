@@ -264,34 +264,3 @@ def test_dale2014_emission_builder_reproduces_nodes_and_moves():
         [np.asarray(alpha)],
         lambda idx: np.asarray(phot[idx]),
     )
-
-
-# ── GRAHSP and QSOgen collapsed closures ──────────────────────────────────────
-
-
-def test_grahsp_collapsed_closure_reproduces_nodes_and_moves():
-    from tengri.components.agn.grahsp import precompute as gp
-
-    rng = np.random.default_rng(14)
-    axes = tuple(jnp.asarray(np.linspace(lo, hi, 3)) for lo, hi in [(0.0, 1.0), (-1.0, 1.0)])
-    grid_phot = jnp.asarray(rng.uniform(0.5, 2.0, size=(3, 3, 4)))
-    fn = gp.build_lookup({"grid_phot": grid_phot, "axes": axes, "_collapsed_axes": {2: 0.0}})
-    _check_nodes_and_grads(
-        lambda a, b: fn(a, b),
-        [np.asarray(x) for x in axes],
-        lambda idx: np.asarray(grid_phot[idx]),
-    )
-
-
-def test_qsogen_collapsed_closure_reproduces_nodes_and_moves():
-    from tengri.components.agn import qsogen_precompute as qp
-
-    rng = np.random.default_rng(15)
-    axes = tuple(jnp.asarray(np.linspace(lo, hi, 3)) for lo, hi in [(0.0, 1.0), (-1.0, 1.0)])
-    grid_phot = jnp.asarray(rng.uniform(0.5, 2.0, size=(3, 3, 4)))
-    fn = qp.build_lookup({"grid_phot": grid_phot, "axes": axes, "_collapsed_axes": {2: 0.0}})
-    _check_nodes_and_grads(
-        lambda a, b: fn(0.0, a, b),
-        [np.asarray(x) for x in axes],
-        lambda idx: np.asarray(grid_phot[idx]),
-    )

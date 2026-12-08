@@ -278,7 +278,7 @@ def test_state_to_emission_lines_headlines_finite_except_civ_on_legacy_subset(st
     ``civ_1549`` is the one exception: C IV is a Cue-only line, absent from
     the legacy 128-index CLOUDY/FSPS subset ``state_with_cue`` builds
     (:func:`_build_cue_state`), so no catalog entry lies within the 5 A
-    match tolerance (``_LINE_MATCH_TOL_AA`` in
+    match tolerance (``_CROSS_CATALOG_LINE_TOL_AA`` in
     ``tengri.utils.sed_quantities``) and ``extract_line_luminosity``
     returns NaN -- the intended #2192 answer for a genuinely absent line,
     not a lookup bug. This test used to assert all 11 finite: that was
