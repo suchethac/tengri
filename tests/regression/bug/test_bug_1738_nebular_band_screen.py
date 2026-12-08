@@ -76,6 +76,7 @@ import numpy as np
 import pytest
 
 from tengri.profiling import compiled_flops
+from tengri.utils.filter_convention import FilterConvention
 
 pytestmark = pytest.mark.regression_bug
 
@@ -207,7 +208,12 @@ def test_published_reddened_nebular_term_is_the_exact_band_integral(
         [
             float(
                 lnu_filter_integral(
-                    state.derived["sed_nebular"], state.wave, f.wave, f.trans, redshift=z
+                    state.derived["sed_nebular"],
+                    state.wave,
+                    f.wave,
+                    f.trans,
+                    redshift=z,
+                    convention=FilterConvention.BESSELL,
                 )
             )
             for f in model.observation.photometry.filters

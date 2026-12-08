@@ -62,11 +62,6 @@ def test_matmul_reports_positive_flops_scaling_cubically():
     assert 6.0 <= big / small <= 10.0
 
 
-def test_trivial_function_returns_int_or_none_without_raising():
-    value = compiled_flops(lambda x: x + 1.0, jnp.float32(1.0))
-    assert value is None or isinstance(value, int)
-
-
 def test_list_shape_cost_analysis_is_handled(monkeypatch):
     _patch_analysis(monkeypatch, [{"flops": 1234.0, "bytes accessed": 8.0}])
     assert compiled_flops(lambda x: x, 0.0) == 1234

@@ -205,6 +205,19 @@ def bench_rotated(fn, reps: int, n_runs: int) -> dict:
     }
 
 
+def flops(fn, *args) -> int | None:
+    """Compiled-HLO FLOP count from ``compiled_flops``, or None if the backend cannot lower it.
+
+    A backend that cannot lower one cell must not abort the whole device-matrix run,
+    so the failure is reported on stderr and the cell records ``None``.
+    """
+    try:
+        return compiled_flops(fn, *args)
+    except Exception as exc:
+        print(f"flops: no count ({type(exc).__name__}: {exc})", file=sys.stderr)
+        return None
+
+
 # ── fixture ───────────────────────────────────────────────────────────────
 
 
@@ -326,7 +339,7 @@ def cell_forward(model, args) -> dict:
         **row,
         "compile_ms": compile_ms,
         "out_dtype": dtype,
-        "flops": compiled_flops(single, p),
+        "flops": flops(single, p),
     }
 
 
@@ -346,7 +359,7 @@ def cell_gradient(model, args) -> dict:
         **row,
         "compile_ms": compile_ms,
         "out_dtype": dtype,
-        "flops": compiled_flops(jax.grad(loss), p),
+        "flops": flops(jax.grad(loss), p),
     }
 
 

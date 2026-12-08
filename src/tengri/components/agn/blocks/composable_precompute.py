@@ -45,7 +45,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from tengri.components.agn._params import DEFAULT_AGN_LOG_LBOL, DEFAULT_AGN_TORUS_FRAC
-from tengri.components.agn.blocks._protocol import collect_block_templates
+from tengri.components.agn.blocks._protocol import BlockTemplates, collect_block_templates
 from tengri.components.agn.blocks.recipe import Recipe
 from tengri.components.agn.blocks.runner import composable_agn_l_nu
 from tengri.forward.precompute.band_table import BandTable, BandTableContext, Decline
@@ -54,6 +54,7 @@ from tengri.forward.precompute.templates import (
     collapse_fixed_axes,
     precompute_template_photometry,
 )
+from tengri.utils.filter_convention import FilterConvention
 from tengri.utils.grid_interp import (
     library_lookup,
 )
@@ -125,19 +126,20 @@ _INTERP_AXIS_TRANSFORM_JAX: dict[str, Any] = {
 AXIS_PARAMS: tuple[str, ...] = ()
 
 
-def _build_template_state(recipe: Recipe) -> dict[str, Any] | None:
+def _build_template_state(recipe: Recipe) -> BlockTemplates:
     """Load the recipe's template libraries per stage, as the model build threads them.
 
     Keyed ``"<category>/<name>"`` (:func:`collect_block_templates`), so each stage reads its
     own library. A flat ``{"grahsp": ...}`` bundle is handed by the runner to every stage, which
-    gives a non-GRAHSP block (the disc, the torus) the GRAHSP library as its own. ``None`` when
-    no block of the recipe declares a loader.
+    gives a non-GRAHSP block (the disc, the torus) the GRAHSP library as its own. The result's
+    ``templates`` is empty when no block of the recipe declares a loader; its ``declines`` name
+    every loader whose data file could not be read.
     """
     stages = {
         key.removeprefix("agn_").removesuffix("_block"): name
         for key, name in recipe.as_selector_dict().items()
     }
-    return collect_block_templates(stages) or None
+    return collect_block_templates(stages)
 
 
 def _evaluate_recipe_on_grid(
@@ -153,7 +155,7 @@ def _evaluate_recipe_on_grid(
     template-photometry helper.
     """
     fixed_values = dict(fixed_values or {})
-    template_state = _build_template_state(recipe)
+    template_state = _build_template_state(recipe).templates or None
     axis_names = recipe.axis_params or tuple(axis_grids.keys())
     grids = [np.asarray(axis_grids[name], dtype=np.float64) for name in axis_names]
     grid_shape = tuple(g.size for g in grids)
@@ -267,6 +269,7 @@ def precompute(
     wave_rest: np.ndarray | None = None,
     agn_log_lbol_default: float = DEFAULT_AGN_LOG_LBOL,
     extra_redshifts: tuple[float, ...] = (),
+    convention: FilterConvention,
 ) -> dict:
     r"""Build a preintegrated photometry grid for a composable AGN recipe.
 
@@ -424,6 +427,7 @@ def precompute(
         # via L_nu = L_lambda * lambda^2 / c again.
         energy_normalize=False,
         units="lnu",
+        convention=convention,
     )
 
     def _ln_band_flux(grid) -> np.ndarray:
@@ -444,6 +448,7 @@ def precompute(
                 dl_cm=1.0,
                 energy_normalize=False,
                 units="lnu",
+                convention=convention,
             )
         )
         for z_extra in extra_redshifts
@@ -819,7 +824,7 @@ def _build_agn_band_table(ctx: BandTableContext) -> tuple[dict | None, str | Non
         attenuation=selectors["attenuation"],
         axis_params=tuple(axis_grids) if fixed_only else tuple(axes_names),
     )
-    filter_waves, filter_trans = ctx.filters
+    filter_waves, filter_trans = ctx.bands.filters
 
     def _tabulate(grids):
         return module.table_arrays(
@@ -833,6 +838,7 @@ def _build_agn_band_table(ctx: BandTableContext) -> tuple[dict | None, str | Non
                 fixed_values=fixed_values,
                 wave_rest=np.asarray(ctx.wave, dtype=np.float64),
                 extra_redshifts=(0.0,),
+                convention=ctx.bands.convention,
             ),
             "composable_agn",
         )
