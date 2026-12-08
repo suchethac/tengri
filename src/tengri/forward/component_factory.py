@@ -364,6 +364,9 @@ def build_components(
     # ``Spectroscopy(nebular_lines=False)``. Resolved from
     # ``Parameters.cue_publish_line_fraction`` on the grammar path.
     cue_publish_line_fraction: bool = False,
+    # The model's observation: its kinematic groups set each rendered nebular line's
+    # width and offset.
+    observation: Any | None = None,
     # When ``True`` (spec has ``neb_dig_frac`` free or fixed nonzero),
     # both HII and DIG nebular components are evaluated and mixed (#2262).
     # When ``False`` (spec pins ``neb_dig_frac`` at the default 0.0),
@@ -798,6 +801,7 @@ def build_components(
                     publish_line_fraction=cue_publish_line_fraction,
                 ),
                 backend=nebular_backend_instance,
+                observation=observation,
             )
         )
 
@@ -814,6 +818,7 @@ def build_components(
         # seam and set the per-model config as an instance attribute, the same
         # post-construction configuration pattern the seam uses for ``name``.
         shock_component_obj = _resolve_registry_component("nebular", "shock")
+        shock_component_obj.observation = observation
         shock_component_obj.config = ShockNebularConfig(
             norm=shock_norm,
             abundance=shock_abundance,

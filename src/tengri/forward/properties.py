@@ -425,13 +425,31 @@ def _published_line_wavelengths_static(model, backend):
     vacuum ``KEY_LINES`` target shrank every optical headline line's margin
     from the true ~0.1 A to ~1.9 A against the 5 A tolerance).
     """
+    return static_line_wavelengths(
+        backend,
+        bool(getattr(getattr(model, "spec", None), "cue_full_catalog", CUE_FULL_CATALOG_DEFAULT)),
+    )
+
+
+def static_line_wavelengths(backend, cue_full_catalog):
+    """The catalog wavelengths ``backend`` publishes, concrete (see the model-level reader).
+
+    Parameters
+    ----------
+    backend : object
+        The active nebular backend.
+    cue_full_catalog : bool
+        Which Cue catalog is published (ignored by every other backend).
+
+    Returns
+    -------
+    ndarray or None
+        Rest-frame vacuum wavelengths [Angstrom]; ``None`` when no static source is known.
+    """
     import numpy as np
 
     if hasattr(backend, "published_line_wavelengths"):
-        cloudyfsps_only = not bool(
-            getattr(getattr(model, "spec", None), "cue_full_catalog", CUE_FULL_CATALOG_DEFAULT)
-        )
-        raw = backend.published_line_wavelengths(cloudyfsps_only=cloudyfsps_only)
+        raw = backend.published_line_wavelengths(cloudyfsps_only=not cue_full_catalog)
     else:
         grid = getattr(backend, "grid", None)
         raw = getattr(grid, "line_wavelengths", None)
