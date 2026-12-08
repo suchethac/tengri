@@ -5,15 +5,15 @@
 ``_PL_BAND_HI_AA``, both edges inclusive) and is zero outside that band: the band is the model's
 definition, and beyond it the power-law tail carried up to 1e4 times the budget, counted by
 nothing. The three callers are the standalone ``PowerLawDisc``, the composable
-``disc='powerlaw'`` block, and its photometry lookup table (``disc_precompute``). This file
+``disc='powerlaw'`` block, and its band-limited photometry through a filter. This file
 holds all three to the band:
 
 * edges: nonzero at exactly 10 A and 1e8 A, exactly zero at 9.999 A and 1.0001e8 A;
 * the block's ledger: its power on the normalization's own nodes is the budget
   ``10**agn_log_lbol L_sun`` to 1e-10 (C2), and a dense integral over 1e-3 A to 1e10 A, far
   past both edges, is the budget to 1e-6 (C3); its registered closed-form power is 1;
-* the lookup table agrees with the band-limited SED on filters straddling either edge, and
-  holds nothing for a filter outside the band;
+* its band-limited photometry agrees with an independent numpy integral of the closed form
+  on filters straddling either edge, and is zero for a filter outside the band;
 * downstream, a model whose only AGN emitter is this disc puts nothing at 1.4 GHz or in the
   hard X-ray: by design, since other components own those regimes.
 """
@@ -28,15 +28,12 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from tengri.components.agn import disc_precompute
-from tengri.components.agn._params import DEFAULT_AGN_LUM_RATIO
 from tengri.components.agn._publication import log10_native_bolometric
 from tengri.components.agn.blocks import _protocol, resolve_agn_block
 from tengri.components.agn.blocks.runner import composable_agn_l_nu
 from tengri.components.agn.disc import _PL_BAND_HI_AA, _PL_BAND_LO_AA, powerlaw_disc
 from tengri.components.agn.powerlaw_disc_model import PowerLawDisc
-from tengri.utils.filter_convention import FilterConvention
-from tengri.utils.physics_constants import C_AA, L_SUN
+from tengri.utils.physics_constants import C_AA, H_PLANCK, K_BOLTZ, L_SUN
 
 pytestmark = [
     pytest.mark.contract,
@@ -164,7 +161,7 @@ def test_block_gradients_stay_finite_across_the_edges():
     assert all(np.isfinite(float(g)) and float(g) != 0.0 for g in grads), grads
 
 
-# ── The lookup table ────────────────────────────────────────────────────────────────
+# ── Band-limited photometry against an independent integral ───────────────────────
 
 
 def _tophat(lo, hi):
@@ -173,26 +170,37 @@ def _tophat(lo, hi):
     return wave, np.ones_like(wave)
 
 
-def _band_limited_photometry(fw, z, alpha):
-    """Photon-weighted band average of the band-limited SED [erg/s/Hz per L_sun].
+def _closed_form_l_nu(wave, lbol, alpha, t_max):
+    """Independent numpy reference: L_nu = C nu**alpha exp(-h nu / k T_max) inside the band.
 
-    Integrated over the in-band part of the filter only, with that part's ends as nodes:
-    independent of the table's grid and of any interpolation across the step.
+    C is set so the frequency integral over the band is 10**lbol L_sun, the disc's own
+    definition; zero outside the band. Written here, not taken from the disc module.
+    """
+    lo, hi = _PL_BAND_LO_AA, _PL_BAND_HI_AA
+    nu_grid = np.geomspace(C_AA / hi, C_AA / lo, 400_001)
+    shape = nu_grid**alpha * np.exp(-H_PLANCK * nu_grid / (K_BOLTZ * t_max))
+    norm = 10.0**lbol * L_SUN / np.trapezoid(shape, nu_grid)
+    wave = np.asarray(wave, dtype=float)
+    nu = C_AA / wave
+    inside = (wave >= lo) & (wave <= hi)
+    return np.where(inside, norm * nu**alpha * np.exp(-H_PLANCK * nu / (K_BOLTZ * t_max)), 0.0)
+
+
+def _band_photometry(fw, l_nu_rest, z):
+    """Photon-weighted band average of L_nu, over the in-band part of the filter only.
+
+    Integrated on a fine observed-frame grid over that part, with its ends as nodes, so it is
+    independent of the filter's own sampling and of any step at the band edges.
     """
     lo, hi = max(fw[0], _PL_BAND_LO_AA * (1 + z)), min(fw[-1], _PL_BAND_HI_AA * (1 + z))
     if lo >= hi:
         return 0.0
     x = np.geomspace(lo, hi, 200_001)
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        l_nu = np.asarray(
-            powerlaw_disc(jnp.asarray(x / (1 + z)), 0.0, DEFAULT_AGN_LUM_RATIO, alpha, 1.0e5)
-        )
-    return np.trapezoid(l_nu / x, x) / np.trapezoid(1.0 / fw, fw)
+    return np.trapezoid(l_nu_rest(x / (1 + z)) / x, x) / np.trapezoid(1.0 / fw, fw)
 
 
 #: Rest-frame filter ranges [Angstrom] and the relative tolerance of each.
-_LUT_FILTERS = {
+_BAND_FILTERS = {
     # Away from the low edge the floor is linear interpolation of L_nu ~ lambda**-alpha between
     # nodes 0.004 dex apart: zero for alpha = -1, measured at most 1.2e-5 (alpha = -1.5).
     "optical (in band)": ((2.0e3, 3.0e3), 3e-5),
@@ -204,49 +212,31 @@ _LUT_FILTERS = {
     "straddles 10 A": ((8.0, 12.0), 2e-4),
     "straddles 10 A, wide": ((5.0, 20.0), 2e-4),
 }
-_LUT_OUTSIDE = {"hard X-ray": (1.0, 9.0), "radio": (2.0e8, 5.0e8)}
+_BAND_OUTSIDE = {"hard X-ray": (1.0, 9.0), "radio": (2.0e8, 5.0e8)}
 
 
 @pytest.mark.conservation
 @pytest.mark.parametrize("z", [0.0, 1.0, 2.7])
-def test_lookup_table_matches_the_band_limited_sed(z):
-    """The table agrees with the band-limited SED on filters straddling either edge."""
-    names = list(_LUT_FILTERS) + list(_LUT_OUTSIDE)
-    ranges = [_LUT_FILTERS[n][0] for n in _LUT_FILTERS] + list(_LUT_OUTSIDE.values())
-    filters = [_tophat(lo * (1 + z), hi * (1 + z)) for lo, hi in ranges]
-    alpha_grid = np.linspace(-2.0, 0.0, 9)
-    table = disc_precompute.precompute(
-        [f[0] for f in filters],
-        [f[1] for f in filters],
-        redshift=z,
-        parameters=None,
-        model="powerlaw_disc",
-        alpha_grid=alpha_grid,
-        convention=FilterConvention.BESSELL,
-    )
-    lookup = disc_precompute.build_lookup(table, model="powerlaw_disc")
-    for alpha in (-1.5, -1.0, -0.25):  # on the table's alpha nodes
-        lut = np.asarray(lookup(jnp.float64(0.0), jnp.float64(alpha)))
-        scale = float(np.max(lut))
-        for i, name in enumerate(names):
-            if name in _LUT_OUTSIDE:
-                assert lut[i] < 1e-280 * scale, f"z={z} a={alpha} {name}: table holds {lut[i]}"
-                continue
-            ref = _band_limited_photometry(filters[i][0], z, alpha)
-            err = abs(lut[i] / ref - 1.0)
-            rtol = _LUT_FILTERS[name][1]
-            assert err < rtol, f"z={z} a={alpha} {name}: table / exact - 1 = {err:.2e}"
+def test_block_photometry_matches_the_closed_form_through_the_filter(z):
+    """The live block's band-limited photometry agrees with an independent numpy integral.
 
-
-@pytest.mark.contract
-def test_lookup_table_grid_spans_the_band_exactly():
-    """The table's nodes reach both edges, with a zero-valued node just outside each."""
-    wave = disc_precompute._POWERLAW_REST_WAVE_AA
-    assert np.all(np.diff(wave) > 0.0)
-    assert _PL_BAND_LO_AA in wave and _PL_BAND_HI_AA in wave
-    assert wave[0] < _PL_BAND_LO_AA and wave[-1] > _PL_BAND_HI_AA
-    outer = _shared(wave[[0, -1]], 0.0, -1.0, 1.0e5)
-    assert np.all(outer == 0.0)
+    Filters straddle either edge. The block is the composable ``disc='powerlaw'`` block that
+    the model runs; the reference is ``_closed_form_l_nu`` integrated through the same filter.
+    """
+    scale = float(np.max(_block_l_nu(_BAND_NODES, 0.0, -1.0, 1.0e5)))
+    for alpha in (-1.5, -1.0, -0.25):
+        block = lambda w, a=alpha: _block_l_nu(w, 0.0, a, 1.0e5)  # noqa: E731
+        ref = lambda w, a=alpha: _closed_form_l_nu(w, 0.0, a, 1.0e5)  # noqa: E731
+        for name, ((lo, hi), rtol) in _BAND_FILTERS.items():
+            fw = _tophat(lo * (1 + z), hi * (1 + z))[0]
+            got = _band_photometry(fw, block, z)
+            want = _band_photometry(fw, ref, z)
+            err = abs(got / want - 1.0)
+            assert err < rtol, f"z={z} a={alpha} {name}: block / closed form - 1 = {err:.2e}"
+        for name, (lo, hi) in _BAND_OUTSIDE.items():
+            outside = np.geomspace(lo, hi, 2001)
+            leak = float(np.max(np.abs(block(outside))))
+            assert leak < 1e-280 * scale, f"z={z} a={alpha} {name}: block holds {leak}"
 
 
 # ── Downstream: radio and hard X-ray ───────────────────────────────────────────────

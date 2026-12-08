@@ -77,7 +77,6 @@ def _grid_builder(module_path, **kwargs):
 BUILDERS = {
     "nlr_gaussian": _nlr,
     "blr": _blr,
-    "feltre": _grid_builder("tengri.components.nebular.feltre_precompute"),
     "cb19": _grid_builder("tengri.components.nebular.cb19_precompute"),
     "mappings_photo": _grid_builder("tengri.components.nebular.mappings_photo_precompute"),
     "mappings_shock": _grid_builder("tengri.components.nebular.mappings_shock_precompute"),
