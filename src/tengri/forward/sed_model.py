@@ -1197,6 +1197,9 @@ _ALPHA_FE_MIN_RESOLVING_POWER = 1000.0
 _ALPHA_FE_REST_WINDOW_AA = (4800.0, 5400.0)
 
 
+#: Opening of the record an engaged spectrum table leaves when it differs from the exact path.
+_SERVED_PREFIX = "served, not exact: "
+
 #: Rest wavelength of Lyman-alpha [Angstrom]; the IGM transmission is unity redward of it.
 _LYMAN_ALPHA_AA = 1215.67
 
@@ -3583,6 +3586,19 @@ class SEDModel:
             )
         return None
 
+    def _record_spectrum_table_bound(self, difference: str) -> None:
+        """Record that the served spectrum table differs from the exact path by a known amount.
+
+        The table is engaged; the record sits in its own slot,
+        ``_band_tables["stellar"]["spectrum_table_bound"]``, so the engagement report can
+        state the bound beside the table. Several differences are joined in one reason.
+        """
+        earlier = self.band_table_decline("stellar", "spectrum_table_bound")
+        parts = ([] if earlier is None else [earlier.reason.removeprefix(_SERVED_PREFIX)]) + [
+            difference
+        ]
+        self.record_decline("stellar", "spectrum_table_bound", _SERVED_PREFIX + "; ".join(parts))
+
     def record_spectrum_table_decline(self, reason: str) -> Decline:
         """Record that the spectrum table does not serve this model, with the reason."""
         return self.record_decline("stellar", "spectrum_table", reason)
@@ -3664,6 +3680,10 @@ class SEDModel:
                 stacklevel=3,
                 dust_law_step=step,
             )
+            self._record_spectrum_table_bound(
+                f"dust-law step of {step:.2g} in k/k_V in the rest range: up to 3.8e-3 of "
+                f"peak (point) and 9.5e-4 (flux-conserving) from the exact path at the step"
+            )
         if self._igm_edge_in_spectrum(observation):
             from tengri.config.exceptions import warn_measured
 
@@ -3678,6 +3698,10 @@ class SEDModel:
                 UserWarning,
                 stacklevel=3,
                 igm_edge_bound=bound,
+            )
+            self._record_spectrum_table_bound(
+                f"IGM with pixels blueward of rest Lyman-alpha: up to {bound:.1e} of peak "
+                f"from the exact path at the transmission edges"
             )
 
     def _joint_spectrum_lut_promotion_blocked(self, observation) -> bool:

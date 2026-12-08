@@ -303,12 +303,37 @@ def test_every_decline_is_recorded_with_its_reason(ssp_data_wne, cell):
     assert text in _recorded_reason(model)
 
 
+@pytest.mark.parametrize(
+    ("overrides", "texts"),
+    [
+        (dict(dust_attenuation=_SCREEN), ("dust-law step",)),
+        (dict(redshift=Fixed(3.0), igm={"type": "madau"}), ("Lyman-alpha",)),
+    ],
+)
+def test_an_explicit_table_serving_with_a_known_difference_records_it(
+    ssp_data_wne, overrides, texts
+):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        model = _build(ssp_data_wne, approx=SpectrumPrecomp(), **{**_SERVED, **overrides})
+    assert model._approx.get("spectrum_precomp")
+    assert _recorded_reason(model) is None
+    bound = model.band_table_decline("stellar", "spectrum_table_bound").reason
+    assert bound.startswith("served, not exact: ")
+    assert all(text in bound for text in texts)
+    # A second difference joins the first in the one record.
+    model._record_spectrum_table_bound("a second difference")
+    joined = model.band_table_decline("stellar", "spectrum_table_bound").reason
+    assert joined == bound + "; a second difference"
+
+
 def test_auto_takes_the_table_where_it_serves_and_records_nothing(ssp_data_wne):
     from tengri.inference.fitter import _spectrum_lut_for_auto
 
     model = _build(ssp_data_wne, approx=None, **_SERVED)
     assert isinstance(_spectrum_lut_for_auto(model), SpectrumPrecomp)
     assert _recorded_reason(model) is None
+    assert model.band_table_decline("stellar", "spectrum_table_bound") is None
 
 
 def test_conserving_pixels_are_served_at_any_kernel_width(ssp_data_wne):
