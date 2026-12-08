@@ -10,8 +10,6 @@ from __future__ import annotations
 
 import dataclasses
 import math
-from collections.abc import Mapping
-from typing import TYPE_CHECKING
 
 import jax
 import jax.numpy as jnp
@@ -36,7 +34,6 @@ from tengri.observation.calibration_segments import (
     segment_ids,
     window_mask,
 )
-from tengri.observation.constants import ELINE_BROAD_RETIRED, ELINE_MODES
 from tengri.observation.spectrum import first_invalid_wavelength
 from tengri.parameters.priors import Distribution, Gaussian
 from tengri.utils.wave_unit import (
@@ -44,25 +41,6 @@ from tengri.utils.wave_unit import (
     convert_spectral_flux,
     to_angstrom,
 )
-
-if TYPE_CHECKING:
-    from tengri.observation.line_list import LineList
-
-
-#: Frozen form of ``eline_kinematics``: ``(group, lines, add)`` per group, hashable.
-KinematicGroups = tuple[tuple[str, tuple[str, ...], bool], ...]
-
-
-def _kinematics_as_mapping(
-    kinematics: Mapping[str, Mapping] | KinematicGroups,
-) -> dict[str, dict]:
-    """Return ``eline_kinematics`` as ``{group: {"lines": [...], "add": bool}}``.
-
-    Accepts the user's mapping or the frozen tuple :class:`Spectroscopy` stores.
-    """
-    if isinstance(kinematics, tuple):
-        return {g: {"lines": list(lines), "add": add} for g, lines, add in kinematics}
-    return {str(g): dict(spec) for g, spec in kinematics.items()}
 
 
 def _x1d_flux_to_cgs(values: np.ndarray, unit: str | None, wave_aa: np.ndarray) -> np.ndarray:
@@ -149,47 +127,6 @@ class Spectroscopy:
         ``(lo, hi)`` [Angstrom] inside the grid over which ``q`` is averaged.
         Default: None, every fitted pixel of the segment that contains the r band's
         effective wavelength (6231 Angstrom). Needs ``cal_scale_prior``.
-    eline_prior_sigma : float
-        Width ``w`` [data units] of the zero-mean Gaussian prior on each emission-line
-        amplitude that is marginalized. The marginal is exact at that finite width, not the
-        improper-prior limit, so each constrained line lowers the evidence by about
-        ``ln w`` nats; compare the evidences of models with different numbers of
-        marginalized lines only at the same width. Default: 100.0.
-    eline_mode : str
-        Emission line fitting mode. One of:
-
-        - ``"off"``: No emission line fitting (default).
-        - ``"marginalized"``: Analytically marginalize line amplitudes
-          (recommended for spectroscopic fitting).
-        - ``"fitted"``: Line amplitudes as free MCMC parameters.
-
-        Default: ``"off"``.
-
-        **Retired mode:** ``"fixed"`` was accepted but unused; pass ``"off"`` instead.
-    eline_catalog : LineList or None
-        Line catalog. ``None`` falls back to ``LineList.default_13()`` for
-        Use ``LineList.default_optical()`` for
-        FastSpecFit parity. Default: None.
-    eline_prior_type : str
-        Prior type for line amplitudes. One of ``"flat"`` (uninformative) or
-        ``"cloudy"`` (CLOUDY-grid-interpolated), or ``"model"`` (a Gaussian centered on the
-        model's own attenuated line luminosity, on the per-galaxy and the batched path).
-        Default: ``"flat"``.
-    eline_prior_width_dex : float
-        Prior scatter in dex for the ``"cloudy"`` and ``"model"`` priors. Default: 0.3.
-    eline_fix_doublets : bool
-        Enforce atomic physics doublet ratios. Default: True.
-    eline_broad : bool
-        Retired; ``True`` raises. Use ``eline_kinematics`` with ``"add": True``.
-    eline_broad_fwhm_min_kms : float
-        Unused; kept so existing configurations load.
-    eline_kinematics : mapping or None
-        Kinematic groups, ``{group: {"lines": [names], "add": bool}}``. Every line
-        of a group shares ``eline_sigma_kms_<group>`` and
-        ``eline_delta_v_kms_<group>``; lines named in no group keep
-        ``eline_sigma_kms`` and ``eline_delta_v_kms``. ``"add": True`` gives the
-        named lines a second component with its own amplitude (a broad component).
-        See :meth:`LineList.with_kinematics`. Default: None (one group).
     nebular_lines : bool
         Whether the predicted spectrum carries the nebular emission lines.
         ``True`` (default) projects the full ``sed_nebular``. ``False`` drops
@@ -226,22 +163,6 @@ class Spectroscopy:
         Number of LSF approximation bins.
     calibration_order : int
         Chebyshev polynomial order.
-    eline_prior_sigma : float
-        Emission line prior width.
-    eline_mode : str
-        Emission line fitting mode.
-    eline_catalog : LineList or None
-        Emission line catalog.
-    eline_prior_type : str
-        Prior type for line marginalization.
-    eline_prior_width_dex : float
-        Prior scatter [dex].
-    eline_fix_doublets : bool
-        Whether to enforce doublet ratios.
-    eline_broad : bool
-        Whether broad AGN component is enabled.
-    eline_broad_fwhm_min_kms : float
-        Minimum broad component FWHM [km/s].
     nebular_lines : bool
         Whether ``spec_fnu`` carries the nebular emission lines.
     covariance : ndarray, shape (n_pix, n_pix), BandedMatrix or None
@@ -301,16 +222,6 @@ class Spectroscopy:
     lsf_n_bins: int = 16
     calibration_order: int = 0
     resample: str = "auto"
-    eline_prior_sigma: float = 100.0
-    eline_mode: str = "off"
-    eline_catalog: object | None = dataclasses.field(default=None, hash=False)
-    eline_prior_type: str = "flat"
-    eline_prior_width_dex: float = 0.3
-    eline_fix_doublets: bool = True
-    eline_broad: bool = False
-    eline_broad_fwhm_min_kms: float = 500.0
-    #: ``{group: {"lines": [...], "add": bool}}``; stored as a hashable tuple.
-    eline_kinematics: Mapping[str, Mapping] | KinematicGroups | None = None
     nebular_lines: bool = True
     covariance: jnp.ndarray | BandedMatrix | None = dataclasses.field(default=None, hash=False)
     resolution_matrix: object | None = dataclasses.field(default=None, hash=False)
@@ -373,39 +284,6 @@ class Spectroscopy:
             )
 
         self._validate_calibration_options(w)
-
-        if self.eline_mode not in ELINE_MODES:
-            if self.eline_mode == "fixed":
-                raise ValueError(
-                    f"eline_mode='fixed' is no longer supported. "
-                    f"Pass 'off' for no emission line fitting, or "
-                    f"'marginalized'/'fitted' for the analysis modes. "
-                    f"Valid modes: {ELINE_MODES}"
-                )
-            else:
-                raise ValueError(
-                    f"eline_mode must be one of {ELINE_MODES}, got {self.eline_mode!r}"
-                )
-
-        if self.eline_broad:
-            raise ValueError(ELINE_BROAD_RETIRED)
-        if self.eline_kinematics is not None:
-            groups = _kinematics_as_mapping(self.eline_kinematics)
-            # Validate against the catalog now, so a bad group fails at construction.
-            self._base_catalog().with_kinematics(groups)
-            has_added = any(spec.get("add", False) for spec in groups.values())
-            if has_added and self.eline_prior_type != "flat":
-                raise ValueError(
-                    f"eline_prior_type={self.eline_prior_type!r} centers each line's "
-                    "amplitude on a predicted flux, which has no share for a second "
-                    "component ('add': True in eline_kinematics); use "
-                    "eline_prior_type='flat'"
-                )
-            frozen = tuple(
-                (g, tuple(spec.get("lines", ())), bool(spec.get("add", False)))
-                for g, spec in groups.items()
-            )
-            object.__setattr__(self, "eline_kinematics", frozen)
 
         _valid_resample = ("point", "conserving", "auto")
         if self.resample not in _valid_resample:
@@ -783,55 +661,6 @@ class Spectroscopy:
         """
         return self.calibration_order > 0
 
-    @property
-    def has_eline_fitting(self) -> bool:
-        """True if emission lines are being fit (marginalized or fitted mode).
-
-        Returns
-        -------
-        bool
-            True if eline_mode is "marginalized" or "fitted".
-
-        Notes
-        -----
-        Read-only property; determines whether emission line amplitudes are
-        treated as free parameters or analytically marginalized.
-
-        """
-        return self.eline_mode in ("marginalized", "fitted")
-
-    @property
-    def effective_catalog(self) -> object:
-        """Return the catalog, falling back to default_13() if not set.
-
-        Returns
-        -------
-        LineList
-            The active line catalog (either explicitly configured or default).
-
-        Notes
-        -----
-        Provides convenient fallback logic: if eline_catalog is None,
-        automatically returns the default 13-line catalog.
-
-        """
-        catalog = self._base_catalog()
-        if self.eline_kinematics:
-            return catalog.with_kinematics(_kinematics_as_mapping(self.eline_kinematics))
-        return catalog
-
-    def _base_catalog(self) -> LineList:
-        """The configured catalog before kinematic groups, or ``LineList.default_13()``."""
-        from tengri.observation.line_list import LineList
-
-        if self.eline_catalog is None:
-            return LineList.default_13()
-        if not isinstance(self.eline_catalog, LineList):
-            raise TypeError(
-                f"eline_catalog must be a LineList, got {type(self.eline_catalog).__name__}"
-            )
-        return self.eline_catalog
-
     # ── Parameter helpers ─────────────────────────────────────────
 
     def get_calibration_params(self) -> dict[str, Distribution]:
@@ -1064,14 +893,11 @@ class Spectroscopy:
         wave_unit: str = "AA",
         **kwargs,
     ) -> Spectroscopy:
-        """DESI-like spectroscopic configuration with full line fitting.
+        """DESI-like spectroscopic configuration: resolution and calibration.
 
-        Pre-configured with:
-
-        - ~40-line optical catalog (FastSpecFit parity)
-        - Marginalized emission lines with CLOUDY priors
-        - Doublet constraints enabled
-        - Calibration polynomial order 3
+        Pre-configured with a calibration polynomial of order 3. The line fit lives in
+        :class:`~tengri.observation.line_treatment.LineTreatment`; pass
+        ``LineTreatment.desi_like()`` as ``Observation(line_treatment=...)``.
 
         Parameters
         ----------
@@ -1101,17 +927,11 @@ class Spectroscopy:
         surveys of emission-line galaxies.
 
         """
-        from tengri.observation.line_list import LineList
-
         return cls(
             wave_obs=wave_obs,
             wave_unit=wave_unit,
             resolution=resolution,
             calibration_order=3,
-            eline_mode="marginalized",
-            eline_catalog=LineList.default_optical(),
-            eline_prior_type="cloudy",
-            eline_fix_doublets=True,
             **kwargs,
         )
 
@@ -1307,8 +1127,6 @@ class Spectroscopy:
                 parts.append(f"R={float(r_arr.min()):.0f}-{float(r_arr.max()):.0f}")
         if self.has_calibration:
             parts.append(f"cal order={self.calibration_order}")
-        if self.eline_mode != "off":
-            parts.append(f"eline={self.eline_mode}")
         if self.has_covariance:
             parts.append("cov_matrix")
         return ", ".join(parts)
@@ -1435,17 +1253,6 @@ _SPECTROSCOPY_CACHE_KEY_POLICY: KeyPolicy = {
     "lsf_n_bins": content("number of bins in LSF approximation affects accuracy"),
     "calibration_order": content("calibration polynomial order adds free parameters"),
     "resample": content("resample mode (point vs conserving) changes the integral"),
-    "eline_prior_sigma": content("emission line prior width affects marginalization"),
-    "eline_mode": content("emission line fitting mode changes the likelihood"),
-    "eline_catalog": content("emission line catalog determines which lines to fit"),
-    "eline_prior_type": content(
-        "emission line prior type (flat vs cloudy) affects marginalization"
-    ),
-    "eline_prior_width_dex": content("emission line prior width in dex affects marginalization"),
-    "eline_fix_doublets": content("doublet ratio constraints affect the likelihood"),
-    "eline_broad": content("broad component option affects line fitting model"),
-    "eline_broad_fwhm_min_kms": content("minimum broad FWHM affects the fit model"),
-    "eline_kinematics": content("kinematic groups set the line widths, offsets and components"),
     "nebular_lines": content("dropping the nebular lines changes the predicted spectrum"),
     "covariance": exclude(
         "per-galaxy data: keyed through the tail by factor offsets and shape; "

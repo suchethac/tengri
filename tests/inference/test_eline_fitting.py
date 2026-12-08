@@ -27,6 +27,7 @@ from tengri.observation.eline_marginalization import (
     marginalize_emission_lines,
 )
 from tengri.observation.line_list import LineList
+from tengri.observation.line_treatment import LineTreatment
 from tengri.observation.spectroscopy import Spectroscopy
 
 
@@ -272,7 +273,7 @@ class TestFittedMode:
                 redshift=Fixed(0.1),
             )
 
-    def _make_model(self, wave, model_spec, spec_cfg):
+    def _make_model(self, wave, model_spec, spec_cfg, line):
         """Minimal model mock as a SimpleNamespace."""
         continuum = jnp.ones(len(wave)) * 10.0
         return types.SimpleNamespace(
@@ -282,6 +283,7 @@ class TestFittedMode:
             predict_spectrum=lambda params, w=None, **kwargs: continuum,
             observation=types.SimpleNamespace(
                 spectroscopy=spec_cfg,
+                line_treatment=line,
                 photometry=None,
             ),
         )
@@ -291,14 +293,16 @@ class TestFittedMode:
     def test_spectroscopy_fitted_mode_no_error(self):
         """Spectroscopy(eline_mode='fitted') must not raise NotImplementedError."""
         wave = self._wave()
-        cfg = Spectroscopy(wave_obs=wave, eline_mode="fitted")
-        assert cfg.eline_mode == "fitted"
+        cfg = Spectroscopy(wave_obs=wave)
+        line = LineTreatment(mode="fitted")
+        assert line.mode == "fitted"
 
     def test_has_eline_fitting_true_for_fitted(self):
         """has_eline_fitting property must return True for 'fitted' mode."""
         wave = self._wave()
-        cfg = Spectroscopy(wave_obs=wave, eline_mode="fitted")
-        assert cfg.has_eline_fitting is True
+        cfg = Spectroscopy(wave_obs=wave)
+        line = LineTreatment(mode="fitted")
+        assert line.has_fitting is True
 
     # ── Parameters-level test ──────────────────────────────────────
 
@@ -325,8 +329,9 @@ class TestFittedMode:
         from tengri.inference.fitter import Fitter
 
         wave = self._wave()
-        cfg = Spectroscopy(wave_obs=wave, eline_mode="fitted")
-        model = self._make_model(wave, self._make_spec(), cfg)
+        cfg = Spectroscopy(wave_obs=wave)
+        line = LineTreatment(mode="fitted")
+        model = self._make_model(wave, self._make_spec(), cfg, line)
 
         fitter = Fitter(
             model, jnp.ones(len(wave)) * 10.0, jnp.ones(len(wave)) * 0.1, data_type="spectroscopy"
@@ -341,8 +346,9 @@ class TestFittedMode:
         from tengri.inference.fitter import Fitter
 
         wave = self._wave()
-        cfg = Spectroscopy(wave_obs=wave, eline_mode="fitted")
-        model = self._make_model(wave, self._make_spec(), cfg)
+        cfg = Spectroscopy(wave_obs=wave)
+        line = LineTreatment(mode="fitted")
+        model = self._make_model(wave, self._make_spec(), cfg, line)
 
         fitter = Fitter(
             model, jnp.ones(len(wave)) * 10.0, jnp.ones(len(wave)) * 0.1, data_type="spectroscopy"
@@ -359,10 +365,9 @@ class TestFittedMode:
 
         wave = self._wave()
         cat = LineList.default_13()
-        cfg = Spectroscopy(
-            wave_obs=wave, eline_mode="fitted", eline_catalog=cat, eline_fix_doublets=True
-        )
-        model = self._make_model(wave, self._make_spec(), cfg)
+        cfg = Spectroscopy(wave_obs=wave)
+        line = LineTreatment(mode="fitted", catalog=cat, fix_doublets=True)
+        model = self._make_model(wave, self._make_spec(), cfg, line)
 
         fitter = Fitter(
             model, jnp.ones(len(wave)) * 10.0, jnp.ones(len(wave)) * 0.1, data_type="spectroscopy"
@@ -375,8 +380,9 @@ class TestFittedMode:
         from tengri.inference.fitter import Fitter
 
         wave = self._wave()
-        cfg = Spectroscopy(wave_obs=wave, eline_mode="fitted")
-        model = self._make_model(wave, self._make_spec(), cfg)
+        cfg = Spectroscopy(wave_obs=wave)
+        line = LineTreatment(mode="fitted")
+        model = self._make_model(wave, self._make_spec(), cfg, line)
 
         n_pix = len(wave)
         data = jnp.ones(n_pix) * 10.0
@@ -394,8 +400,9 @@ class TestFittedMode:
         from tengri.inference.fitter import Fitter
 
         wave = self._wave()
-        cfg = Spectroscopy(wave_obs=wave, eline_mode="fitted")
-        model = self._make_model(wave, self._make_spec(), cfg)
+        cfg = Spectroscopy(wave_obs=wave)
+        line = LineTreatment(mode="fitted")
+        model = self._make_model(wave, self._make_spec(), cfg, line)
 
         n_pix = len(wave)
         data = jnp.ones(n_pix) * 10.0
@@ -424,9 +431,8 @@ class TestFittedMode:
         # Fine grid centered on Hα: 0.3 Å/pix → line well-sampled at R=2000
         wave = jnp.linspace(6500.0, 6630.0, 440)
         cat = LineList.default_13()
-        cfg = Spectroscopy(
-            wave_obs=wave, eline_mode="fitted", eline_catalog=cat, eline_fix_doublets=True
-        )
+        cfg = Spectroscopy(wave_obs=wave)
+        line = LineTreatment(mode="fitted", catalog=cat, fix_doublets=True)
 
         # Build G_eff to inject Hα into the mock spectrum
         G_full = build_eline_design_matrix(wave, cat.wavelengths, 2000.0, 0.0)
@@ -467,6 +473,7 @@ class TestFittedMode:
             predict_spectrum=lambda params, w=None, **kwargs: continuum,
             observation=types.SimpleNamespace(
                 spectroscopy=cfg,
+                line_treatment=line,
                 photometry=None,
             ),
         )
@@ -481,7 +488,7 @@ class TestFittedMode:
 
         # Loss with Hα amplitude set to the injected value (convert to unbounded space)
         ha_amp_name = "eline_amp_Halpha"
-        amp_bound = 10.0 * cfg.eline_prior_sigma  # 1000.0
+        amp_bound = 10.0 * line.prior_sigma  # 1000.0
         u_ha = float(to_unbounded(jnp.array(true_amp), -amp_bound, amp_bound))
         params_true = {**params_zero, ha_amp_name: jnp.array(u_ha)}
         loss_true = float(loss_fn(params_true, data_args))

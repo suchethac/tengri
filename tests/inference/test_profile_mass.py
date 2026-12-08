@@ -20,6 +20,7 @@ from tengri import (
     FREE,
     Fixed,
     ForwardModel,
+    LineTreatment,
     SEDModel,
     Spectroscopy,
     builders,
@@ -306,12 +307,8 @@ class TestGuards:
 
         wave = jnp.linspace(4000.0, 7500.0, 200)
         obs = Observation(
-            spectroscopy=Spectroscopy(
-                wave_obs=wave,
-                resolution=2000.0,
-                eline_mode="marginalized",
-                eline_catalog=LineList.default_13(),
-            )
+            spectroscopy=Spectroscopy(wave_obs=wave, resolution=2000.0),
+            line_treatment=LineTreatment(mode="marginalized", catalog=LineList.default_13()),
         )
         model = SEDModel.build(
             ssp_data=ssp_data_fsps, observation=obs, **recipes.mock_recovery_minimal()

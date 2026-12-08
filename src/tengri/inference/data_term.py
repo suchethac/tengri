@@ -37,6 +37,7 @@ from tengri.inference.likelihoods.gaussian import inv_noise_std
 from tengri.inference.likelihoods.noise_spec import ColumnBuilders, noise_spec_of
 from tengri.inference.likelihoods.protocol import log_normalization_of
 from tengri.observation.banded import banded_cholesky
+from tengri.observation.line_treatment import LineTreatment
 
 __all__ = [
     "DataTerm",
@@ -69,6 +70,9 @@ class DataTermOptions:
         Line-amplitude prior, ``"flat"`` or ``"model"``. ``None`` takes the config's value.
     use_components : bool, optional
         Route the forward model through its component-split path.
+    eline_band_columns : bool, optional
+        The emission lines have columns in the photometric bands (see
+        :func:`line_column_decline`).
 
     Notes
     -----
@@ -82,6 +86,7 @@ class DataTermOptions:
     eline_marginalize: bool | None = None
     eline_prior_type: str | None = None
     use_components: bool = False
+    eline_band_columns: bool = False
 
     @classmethod
     def from_fitter(cls, fitter: Any) -> DataTermOptions:
@@ -105,6 +110,7 @@ class DataTermOptions:
             eline_marginalize=getattr(fitter, "_eline_marginalize", None),
             eline_prior_type=getattr(fitter, "_eline_prior_type", None),
             use_components=bool(getattr(fitter, "use_components", False)),
+            eline_band_columns=bool(getattr(fitter, "_eline_band_columns", False)),
         )
 
 
@@ -167,6 +173,7 @@ class DataTermContext:
     eline_independent_wavelengths: Any
     eline_constraint_matrix: Any
     eline_amplitude_names: list
+    eline_band_columns: bool = False
 
     @classmethod
     def from_fitter(cls, fitter: Any) -> DataTermContext:
@@ -204,6 +211,7 @@ class DataTermContext:
             eline_independent_wavelengths=fitter._eline_independent_wavelengths,
             eline_constraint_matrix=fitter._eline_constraint_matrix,
             eline_amplitude_names=fitter._eline_amplitude_names,
+            eline_band_columns=getattr(fitter, "_eline_band_columns", False),
         )
 
 
@@ -499,13 +507,13 @@ def _add_jit_inputs(args, model, params_override):
 
 
 def resolve_data_term_options(model: Any, options: DataTermOptions) -> ResolvedDataTerm:
-    """Resolve emission-line defaults from the model's spectroscopy config.
+    """Resolve emission-line defaults from the model's line treatment.
 
     Parameters
     ----------
     model : SEDModel
-        The forward model whose ``observation.spectroscopy`` carries ``eline_mode``,
-        ``eline_prior_type`` and the line catalog.
+        The forward model whose ``observation.line_treatment`` carries the mode, the prior
+        type and the line catalog.
     options : DataTermOptions
         The requested options. ``eline_marginalize`` and ``eline_prior_type`` may be
         ``None`` to take the config's value.
@@ -518,28 +526,24 @@ def resolve_data_term_options(model: Any, options: DataTermOptions) -> ResolvedD
 
     Notes
     -----
-    Marginalization and fitted modes both require spectroscopy: a photometry-only fit
-    resolves both to ``False`` whatever the config says.
+    Marginalization and fitted modes read the spectrum pixels or, for a photometry-only
+    fit, the band responses of the lines; the line block of a joint fit is the spectrum's.
     """
     obs = getattr(model, "observation", None)
-    spec_config = obs.spectroscopy if obs is not None else None
-    has_spec = options.data_type in ("spectroscopy", "joint")
-    eline_mode = getattr(spec_config, "eline_mode", None)
+    treatment = obs.line_treatment if obs is not None else LineTreatment()
+    has_lines_data = options.data_type in ("spectroscopy", "joint", "photometry")
+    eline_mode = treatment.mode
 
     eline_marginalize = options.eline_marginalize
     if eline_marginalize is None:
         eline_marginalize = eline_mode == "marginalized"
-    eline_marginalize = bool(eline_marginalize) and has_spec
+    eline_marginalize = bool(eline_marginalize) and has_lines_data
 
-    eline_fitted = eline_mode == "fitted" and has_spec
+    eline_fitted = eline_mode == "fitted" and has_lines_data
 
     eline_prior_type = options.eline_prior_type
     if eline_prior_type is None:
-        if spec_config is not None and hasattr(spec_config, "eline_prior_type"):
-            _raw = spec_config.eline_prior_type
-            eline_prior_type = _raw if isinstance(_raw, str) else "flat"
-        else:
-            eline_prior_type = "flat"
+        eline_prior_type = treatment.prior_type
 
     resolved = ResolvedDataTerm(
         options=replace(
@@ -559,28 +563,75 @@ def resolve_data_term_options(model: Any, options: DataTermOptions) -> ResolvedD
     )
     if not (eline_marginalize or eline_fitted):
         return resolved
-    return _resolve_eline_catalog(resolved, spec_config)
+    return _resolve_eline_catalog(resolved, treatment)
 
 
-def _resolve_eline_catalog(resolved: ResolvedDataTerm, spec_config: Any) -> ResolvedDataTerm:
+def line_column_decline(
+    data_type: str,
+    *,
+    calibration_marginalize: bool,
+    covariance: bool,
+    mask: bool,
+    presence: bool,
+) -> str | None:
+    """Why the lines are not scored as asked (or get no band columns), or ``None``.
+
+    Photometry-only and joint fits give each line one amplitude with a column in the bands
+    (a joint fit stacks it under the spectrum pixel profile). A structure whose marginal over
+    the stacked data is not the one kernel call returns its reason. Censored data returns one
+    for every data type: the lines are then off.
+    """
+    if mask:
+        return (
+            "censored data is scored by the censoring term, which has no line block: the line "
+            "amplitudes are neither marginalized nor fitted, in the bands or the spectrum"
+        )
+    if data_type not in ("photometry", "joint"):
+        return None
+    if presence:
+        return "a per-band presence mask has no marginal over line amplitudes in the bands"
+    if data_type == "photometry":
+        return None
+    if calibration_marginalize:
+        return (
+            "marginalized spectrum calibration shares its nuisance block with the lines only "
+            "on the spectrum pixels; the bands carry no line columns"
+        )
+    if covariance:
+        return (
+            "a correlated spectrum covariance does not stack with the diagonal band errors "
+            "in one whitened marginal; the bands carry no line columns"
+        )
+    return None
+
+
+def without_lines(resolved: ResolvedDataTerm) -> ResolvedDataTerm:
+    """The resolved term with every emission-line block switched off."""
+    return replace(
+        resolved,
+        options=replace(resolved.options, eline_marginalize=False),
+        eline_fitted=False,
+        eline_wavelengths=None,
+        eline_independent_wavelengths=None,
+        eline_names=None,
+        eline_constraint_matrix=None,
+        eline_amplitude_names=[],
+        eline_amp_priors={},
+    )
+
+
+def _resolve_eline_catalog(
+    resolved: ResolvedDataTerm, treatment: LineTreatment
+) -> ResolvedDataTerm:
     """Fill the catalog arrays, constraint matrix and fitted-amplitude priors."""
-    from tengri.observation.line_list import LineList
-
-    if spec_config is not None:
-        catalog = spec_config.effective_catalog
-    else:
-        catalog = LineList.default_13()
-
-    fix_doublets = True
-    if spec_config is not None and hasattr(spec_config, "eline_fix_doublets"):
-        fix_doublets = spec_config.eline_fix_doublets
-    if fix_doublets:
+    catalog = treatment.effective_catalog
+    if treatment.fix_doublets:
         constraint = catalog.build_constraint_matrix()
     else:
         constraint = jnp.eye(catalog.n_lines)
 
-    prior_sigma = getattr(spec_config, "eline_prior_sigma", 100.0) if spec_config else 100.0
-    prior_width = getattr(spec_config, "eline_prior_width_dex", 0.3) if spec_config else 0.3
+    prior_sigma = treatment.prior_sigma
+    prior_width = treatment.prior_width_dex
 
     amplitude_names: list = []
     amp_priors: dict = {}
@@ -801,8 +852,11 @@ def _noise_of(likelihood, options, data_args, noise_dof):
     resolved = noise_spec_of(likelihood, options.data_type, data_args.keys())
     if resolved is None:
         return None, None
-    validate(resolved[0], data_args.keys())
-    return resolved
+    spec, builders = resolved
+    if spec.lines is not None and options.eline_band_columns:
+        spec = replace(spec, lines=replace(spec.lines, band_columns=True))
+    validate(spec, data_args.keys())
+    return spec, builders
 
 
 def _signature_parameters(fn) -> set:
