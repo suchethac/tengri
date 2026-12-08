@@ -15,18 +15,19 @@ fixture                 eps_H        Laplace mean     Laplace cov      cov at th
 narrow (1 band)         1.5e-6       0.026            0.0097           1.5e-6
 bound (5 bands, truth   3.9e-6       0.026            0.0100           8.7e-6
 tau_bc = 0.99 of U(0,1))
-spectroscopy (120 px)   2.1e-6       0.015            0.031 to 0.095   2.8e-3
+spectroscopy (120 px)   2.1e-6       1.6e-5 (f64      3.7e-7 (f64      2.8e-3
+                                     curvature)       curvature)
 ======================  ===========  ===============  ===============  ===============
 
-The spectroscopic posterior has condition number 1.9e6 at its MAP. Float32 L-BFGS stops
-0.4 sigma off the mode there, and the default two Newton steps leave it 0.9 sigma off.
-The polish (up to 20 steps, relative damping, stopping when a step gains less than
-epsilon times the loss) reaches 1e-3 sigma. The covariance is looser on this fixture
-because the float32 Hessian error times the condition number is of order one in the
-weakest direction (2.1e-6 * 1.9e6 = 4 against an eigenvalue of 0.94), and the float32
-Hessian differs with the point where the polish stops: 3.1 % when it ran all 20 steps,
-9.5 % with the epsilon stopping rule. Its bar is 12 % instead of 2 %. epsilon times the
-condition number is 0.22 here; past 0.3 the backend redoes the expansion in float64.
+The spectroscopic posterior has condition number 1.9e6 at its MAP, so epsilon times the
+condition number is 0.22, above the 5 % covariance bar (``FLOAT32_COVARIANCE_BAR``). The
+float32 curvature there gives a Laplace mean 0.015 sigma and a covariance 3.1 % to
+9.5 % off, depending on where the polish stops (the float32 Hessian error times the
+condition number is 2.1e-6 * 1.9e6 = 4 against an eigenvalue of 0.94), so the
+backend takes the curvature in float64, records the
+decline and serves the result; the row above is that path. The photometric fixtures stay in
+float32. The Newton polish (up to 20 steps, relative damping, stopping when a step gains
+less than epsilon times the loss) takes float32 L-BFGS from 0.4 sigma to 1e-3 sigma.
 
 Float32 is selected with ``jax.enable_x64(False)``; the module never sets
 ``JAX_ENABLE_X64``.
@@ -51,6 +52,7 @@ from tengri import (
     recipes,
 )
 from tengri.components.stellar.sps.dsps_wrapper import load_ssp_data
+from tengri.inference.backends.laplace import FLOAT32_COVARIANCE_BAR
 from tengri.inference.fitter import Fitter
 
 pytestmark = pytest.mark.regression_bug
@@ -62,7 +64,13 @@ N_SAMPLES = 20000
 #: fixture -> (max mean difference [sigma], max relative covariance difference)
 HESSIAN_BAR = {"narrow": 1e-5, "bound": 2e-5, "spec": 1e-5}
 COV_AT_MAP_BAR = {"narrow": 1e-5, "bound": 5e-5, "spec": 1e-2}
-LAPLACE_BAR = {"narrow": (0.05, 0.02), "bound": (0.05, 0.02), "spec": (0.05, 0.12)}
+LAPLACE_BAR = {
+    "narrow": (0.05, 0.02),
+    "bound": (0.05, 0.02),
+    "spec": (0.05, FLOAT32_COVARIANCE_BAR),
+}
+#: Which curvature each fixture takes: epsilon x condition number against the bar.
+CURVATURE_DTYPE = {"narrow": "float32", "bound": "float32", "spec": "float64"}
 FIXTURES = tuple(HESSIAN_BAR)
 
 
@@ -177,7 +185,10 @@ def test_float32_laplace_is_served_and_matches_float64(fixture):
     (mean64, cov64, _), (mean32, cov32, diagnostics32) = _runs(fixture)
     assert np.all(np.isfinite(mean32)) and np.all(np.isfinite(cov32))
     assert np.any(mean32 != 0.0) and np.any(cov32 != 0.0)
-    assert diagnostics32["curvature_dtype"] == "float32"  # below the float64 fallback limit
+    assert diagnostics32["curvature_dtype"] == CURVATURE_DTYPE[fixture]
+    assert ("float32_curvature_decline" in diagnostics32) == (
+        CURVATURE_DTYPE[fixture] == "float64"
+    )
     mean_bar, cov_bar = LAPLACE_BAR[fixture]
     assert np.max(np.abs(mean32 - mean64) / np.sqrt(np.diag(cov64))) < mean_bar
     assert np.max(np.abs(cov32 - cov64)) / np.max(np.abs(cov64)) < cov_bar
@@ -275,9 +286,9 @@ def _run_rotated(condition: float, x64: bool, model):
 def test_float32_laplace_past_the_curvature_limit_is_redone_in_float64_and_recorded():
     """Condition number 1e8: float32 cannot hold the covariance, so float64 serves it.
 
-    Measured: epsilon * condition = 12 against the limit 0.3 (the 1.9e6 fixture above sits
-    at 0.22 and stays in float32); the float32 Hessian of this posterior is wrong by more
-    than its weakest eigenvalue.
+    Measured: epsilon * condition = 12 against the 0.05 bar. The 1.9e6 fixture above
+    (0.22) also takes the float64 curvature; the photometric fixtures stay in float32.
+    The float32 Hessian of this posterior is wrong by more than its weakest eigenvalue.
     """
     model = _RecordingModel()
     cov32, post32 = _run_rotated(1e8, False, model)

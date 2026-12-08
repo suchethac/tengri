@@ -51,11 +51,11 @@ _NONFINITE_CONTEXT = (
     "named parameter(s), or use a gradient-free method such as method='nss'"
 )
 
-# Float32 covariance error grows as (machine epsilon) x (condition number of the Hessian).
-# Measured on the spectroscopic fixture: eps * cond = 0.22 gives a covariance error of
-# 3.1 % to 9.5 % against float64 depending on where the polish stops, so 0.3 is where the
-# expected error passes 10 %. Past it the expansion is redone in float64.
-_FLOAT32_CURVATURE_LIMIT = 0.3
+#: Covariance accuracy float32 Laplace promises, relative. The float32 covariance error is
+#: of order (machine epsilon) x (condition number of the Hessian), so a fit whose estimate
+#: exceeds this takes its curvature in float64. Measured: the spectroscopic fixture
+#: (epsilon x condition = 0.22) differs from float64 by 3.1 % to 9.5 % in covariance.
+FLOAT32_COVARIANCE_BAR = 0.05
 
 # Gradient max-norm at which the Newton polish stops. Far below any reporting
 # tolerance: the polish is for reaching the mode, not for passing the check.
@@ -291,16 +291,18 @@ def _expansion_in_float64(error, *, model, **kwargs):
     """
     reason = (
         f"float32 cannot resolve the Hessian: machine epsilon times its condition number "
-        f"is {error:.2g}, above {_FLOAT32_CURVATURE_LIMIT} (a float32 covariance error above "
-        f"about 10 %), so the expansion was computed in float64"
+        f"is {error:.2g}, above the {FLOAT32_COVARIANCE_BAR:.0%} covariance bar, so the "
+        f"expansion was computed in float64"
     )
     if hasattr(model, "record_decline"):
         model.record_decline("laplace", "float32_curvature", reason)
 
     def as_float64(tree):
-        return jax.tree.map(
-            lambda a: a.astype(jnp.float64) if jnp.issubdtype(a.dtype, jnp.floating) else a, tree
-        )
+        def cast(leaf):
+            leaf = jnp.asarray(leaf)
+            return leaf.astype(jnp.float64) if jnp.issubdtype(leaf.dtype, jnp.floating) else leaf
+
+        return jax.tree.map(cast, tree)
 
     with jax.enable_x64(True):
         posterior = run_laplace(
@@ -532,7 +534,7 @@ def run_laplace(
         eigenvalues = np.asarray(jnp.linalg.eigvalsh(hessian), dtype=float)
         error = float(jnp.finfo(jnp.float32).eps) * np.max(np.abs(eigenvalues))
         error = error / eigenvalues.min() if eigenvalues.min() > 0 else np.inf
-        if error > _FLOAT32_CURVATURE_LIMIT:
+        if error > FLOAT32_COVARIANCE_BAR:
             return _expansion_in_float64(
                 error,
                 model=model,
