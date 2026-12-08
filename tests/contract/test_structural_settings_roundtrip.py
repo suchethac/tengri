@@ -143,6 +143,15 @@ CASES = [
         1.0e8,
     ),
     (
+        "neb.ionizing_combine",
+        dict(
+            sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
+            neb={"type": "cue", "all_params": Fixed(DEFAULT), "ionizing_combine": "per_age"},
+        ),
+        "cue_ionizing_combine",
+        "per_age",
+    ),
+    (
         "shock.norm",
         dict(sfh={"type": "dpl", "all_params": Fixed(DEFAULT)}, shock={"norm": "lhalpha"}),
         "shock_norm",

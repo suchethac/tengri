@@ -593,6 +593,33 @@ def validate_lyc_max_age_yr(value: object) -> str | float:
     return float(value)
 
 
+#: How the counted stellar ages are grouped into Cue calls, ``neb={'type': 'cue',
+#: 'ionizing_combine': ...}``. ``composite``: one call on the summed spectrum (default);
+#: ``young_old``: ages below and at/above 1e7 yr; ``per_age``: every SSP age bin.
+IONIZING_COMBINE_MODES: tuple[str, ...] = ("composite", "young_old", "per_age")
+IONIZING_COMBINE_DEFAULT: str = "composite"
+
+#: Age [yr] splitting the ``young_old`` groups: the young/old split of Prospector's add_cue.
+YOUNG_OLD_AGE_YR: float = 1.0e7
+
+
+def validate_ionizing_combine(value: object) -> str:
+    """Validate an ``ionizing_combine`` value: one of :data:`IONIZING_COMBINE_MODES`.
+
+    Raises
+    ------
+    ConfigError
+        If ``value`` is not one of the modes.
+    """
+    from tengri.config.exceptions import ConfigError
+
+    if not isinstance(value, str) or value not in IONIZING_COMBINE_MODES:
+        raise ConfigError(
+            f"neb ionizing_combine must be one of {IONIZING_COMBINE_MODES}; got {value!r}."
+        )
+    return value
+
+
 def lyc_max_log_age(value: str | float) -> float | None:
     """The cutoff as log10(age/yr), or ``None`` when every age is counted.
 

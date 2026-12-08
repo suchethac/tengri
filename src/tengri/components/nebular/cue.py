@@ -174,11 +174,14 @@ from tengri.components.nebular._balmer_series import (
 )
 from tengri.components.nebular.ionizing_spectrum import (
     _CLIP_RANGES,
+    IONIZING_COMBINE_DEFAULT,
     IONSPEC_NAMES,
     LYC_ALL_AGES,
     MAX_NEB_LOG_AGE as _MAX_NEB_LOG_AGE,  # noqa: F401  (re-exported for importers)
+    YOUNG_OLD_AGE_YR,
     clamp_ionspec_straight_through,
     lyc_max_log_age,
+    validate_ionizing_combine,
     validate_lyc_max_age_yr,
 )
 
@@ -780,6 +783,21 @@ def _param_input(value) -> jnp.ndarray:
         ``value`` as a strongly typed array in its own (canonical) dtype.
     """
     return jnp.asarray(value, dtype=jnp.result_type(value))
+
+
+def _rescale_groups_to_total(logq_groups: jnp.ndarray, total_logqion) -> jnp.ndarray:
+    """Shift each group's log Q_H by one common amount so the groups sum to ``total_logqion``.
+
+    Empty groups (the -99 sentinel) stay at -99. With no occupied group nothing is shifted.
+    """
+    occupied = logq_groups > -99.0
+    q_safe = jnp.where(occupied, logq_groups, 0.0)
+    # Weights of 1 when nothing is occupied keep the log finite (the shift is then unused).
+    weights = jnp.where(jnp.any(occupied), occupied.astype(q_safe.dtype), 1.0)
+    shift = jnp.where(
+        jnp.any(occupied), total_logqion - logsumexp(LN10 * q_safe, b=weights) / LN10, 0.0
+    )
+    return jnp.where(occupied, logq_groups + shift, -99.0)
 
 
 def _effective_gas_logno(p: dict, nitrogen: str = "absolute") -> jnp.ndarray:
@@ -1416,6 +1434,7 @@ class CueBackend(NebularBackendDefaults):
             ssp_data=ssp_data,
             nitrogen=getattr(spec, "cue_nitrogen", "absolute"),
             lyc_max_age_yr=getattr(spec, "cue_lyc_max_age_yr", "all"),
+            ionizing_combine=getattr(spec, "cue_ionizing_combine", IONIZING_COMBINE_DEFAULT),
             balmer_series_n_max=getattr(
                 spec, "cue_balmer_series_n_max", BALMER_SERIES_N_MAX_DEFAULT
             ),
@@ -1429,6 +1448,7 @@ class CueBackend(NebularBackendDefaults):
         nitrogen: str = "absolute",
         lyc_max_age_yr: str | float = LYC_ALL_AGES,
         balmer_series_n_max: int | None = BALMER_SERIES_N_MAX_DEFAULT,
+        ionizing_combine: str = IONIZING_COMBINE_DEFAULT,
     ) -> None:
         if nitrogen not in CUE_NITROGEN_MODES:
             raise ValueError(
@@ -1440,6 +1460,8 @@ class CueBackend(NebularBackendDefaults):
         # ``_compute_weighted_cue_params`` reads it, so the two cannot drift apart.
         self.lyc_max_age_yr = validate_lyc_max_age_yr(lyc_max_age_yr)
         self._lyc_max_log_age = lyc_max_log_age(self.lyc_max_age_yr)
+        # How the counted ages are grouped into Cue calls (see _weighted_cue_params_raw).
+        self.ionizing_combine = validate_ionizing_combine(ionizing_combine)
         self.name = "cue"
         self.has_free_params = True
         self.has_continuum = True
@@ -1767,6 +1789,7 @@ class CueBackend(NebularBackendDefaults):
         if ssp_weights is not None and ssp_lnu_ion is None and not explicit_shape:
             raise ValueError(_NEEDS_LNU_AGE_ION)
         if ssp_weights is not None:
+            # An explicit shape is one Cue call on the total Q_H: no per-group fit is needed.
             derived = self._compute_weighted_cue_params(
                 ssp_weights,
                 ssp_log_ages_yr,
@@ -1776,10 +1799,18 @@ class CueBackend(NebularBackendDefaults):
                 gas_logn=gas_logn,
                 gas_logno=gas_logno,
                 gas_logco=gas_logco,
-                ssp_lnu_ion=ssp_lnu_ion,
+                ssp_lnu_ion=None if explicit_shape else ssp_lnu_ion,
             )
         else:
             derived = {}
+        if jnp.ndim(derived.get("gas_logqion", 0.0)) == 1:
+            # Grouped ionizing_combine. An explicit total Q_H rescales the groups (their
+            # relative Q_H kept); without one, the groups stand as derived.
+            q_groups = derived["gas_logqion"]
+            if gas_logqion is not None:
+                q_groups = _rescale_groups_to_total(q_groups, gas_logqion)
+            derived = {**derived, "gas_logqion": q_groups}
+            gas_logqion = q_groups
 
         # Check if we're about to silently use the built-in young-starburst defaults
         # This happens when: (1) no SSP data at construction time, (2) no SSP weights passed,
@@ -1862,30 +1893,7 @@ class CueBackend(NebularBackendDefaults):
     ):
         """Low-level line prediction from resolved param dict."""
         weights = template_data if template_data is not None else self.weights
-        nn_params = _prepare_nn_params(
-            _param_input(p["ionspec_index1"]),
-            _param_input(p["ionspec_index2"]),
-            _param_input(p["ionspec_index3"]),
-            _param_input(p["ionspec_index4"]),
-            _param_input(p["ionspec_logLratio1"]),
-            _param_input(p["ionspec_logLratio2"]),
-            _param_input(p["ionspec_logLratio3"]),
-            _param_input(p["gas_logu"]),
-            _param_input(p["gas_logn"]),
-            _param_input(p["gas_logz"]),
-            _effective_gas_logno(p, self.nitrogen),
-            _param_input(p["gas_logco"]),
-        )
-        gas_logq = _logq_from_logu(
-            _param_input(p["gas_logu"]),
-            _param_input(p["gas_logn"]),
-        )
-        wav, lum = predict_all_lines(
-            nn_params,
-            weights,
-            gas_logq,
-            _param_input(p["gas_logqion"]),
-        )
+        wav, lum = self._predict_emulator(p, predict_all_lines, weights)
         # Apply nebular emission scaling from ionizing photon loss.
         # Following CIGALE nebular.py, use the k-factor (Inoue 2011) which
         # accounts for both escape fraction and dust absorption via the
@@ -2019,33 +2027,39 @@ class CueBackend(NebularBackendDefaults):
         added = balmer_series_sigma_frac(float(sigma[ext.hbeta_index]), ext.sensitivity)
         return np.concatenate([sigma, added.astype(np.float32)])
 
+    def _predict_emulator(self, p: dict, predictor, weights):
+        """Run one emulator predictor on the resolved params, summed over the Cue calls.
+
+        Builds the network inputs from ``p`` and calls ``predictor``. A grouped
+        ``ionizing_combine`` gives ``gas_logqion`` a leading group axis: the keys that
+        carry it are mapped over, one call per group, and the luminosities are summed
+        (exact: a line or continuum value is linear in each group's Q_H). The wavelength
+        grid is that of one call.
+        """
+
+        def one(q):
+            nn_params = _prepare_nn_params(
+                *(_param_input(q[k]) for k in IONSPEC_NAMES),
+                _param_input(q["gas_logu"]),
+                _param_input(q["gas_logn"]),
+                _param_input(q["gas_logz"]),
+                _effective_gas_logno(q, self.nitrogen),
+                _param_input(q["gas_logco"]),
+            )
+            gas_logq = _logq_from_logu(_param_input(q["gas_logu"]), _param_input(q["gas_logn"]))
+            return predictor(nn_params, weights, gas_logq, _param_input(q["gas_logqion"]))
+
+        if jnp.ndim(p["gas_logqion"]) == 0:
+            return one(p)
+        groups = {k: p[k] for k in (*IONSPEC_NAMES, "gas_logqion")}
+        in_axes = {k: (0 if jnp.ndim(v) == 1 else None) for k, v in groups.items()}
+        wav, lum = jax.vmap(lambda g: one({**p, **g}), in_axes=(in_axes,))(groups)
+        return wav[0], lum.sum(axis=0)
+
     def _forward_continuum(self, p: dict, template_data=None):
         """Low-level continuum prediction from resolved param dict."""
         weights = template_data if template_data is not None else self.weights
-        nn_params = _prepare_nn_params(
-            _param_input(p["ionspec_index1"]),
-            _param_input(p["ionspec_index2"]),
-            _param_input(p["ionspec_index3"]),
-            _param_input(p["ionspec_index4"]),
-            _param_input(p["ionspec_logLratio1"]),
-            _param_input(p["ionspec_logLratio2"]),
-            _param_input(p["ionspec_logLratio3"]),
-            _param_input(p["gas_logu"]),
-            _param_input(p["gas_logn"]),
-            _param_input(p["gas_logz"]),
-            _effective_gas_logno(p, self.nitrogen),
-            _param_input(p["gas_logco"]),
-        )
-        gas_logq = _logq_from_logu(
-            _param_input(p["gas_logu"]),
-            _param_input(p["gas_logn"]),
-        )
-        return predict_continuum(
-            nn_params,
-            weights,
-            gas_logq,
-            _param_input(p["gas_logqion"]),
-        )
+        return self._predict_emulator(p, predict_continuum, weights)
 
     def _compute_weighted_cue_params(
         self,
@@ -2078,8 +2092,9 @@ class CueBackend(NebularBackendDefaults):
         gas = dict(gas_logu=neb_logU, gas_logn=gas_logn, gas_logno=gas_logno, gas_logco=gas_logco)
         if IONSPEC_NAMES[0] not in out:
             return {**gas, **out}
-        i7 = clamp_ionspec_straight_through(jnp.stack([out[k] for k in IONSPEC_NAMES]))
-        return {**gas, **out, **{k: i7[j] for j, k in enumerate(IONSPEC_NAMES)}}
+        # Stacked on the last axis: (7,) for the composite, (n_group, 7) for grouped modes.
+        i7 = clamp_ionspec_straight_through(jnp.stack([out[k] for k in IONSPEC_NAMES], axis=-1))
+        return {**gas, **out, **{k: i7[..., j] for j, k in enumerate(IONSPEC_NAMES)}}
 
     def _weighted_cue_params_raw(
         self,
@@ -2164,6 +2179,17 @@ class CueBackend(NebularBackendDefaults):
         lse = logsumexp(LN10 * logq_safe, b=w_valid)  # ln( sum w*10**logqion )
         any_valid = jnp.any(valid)
         total_logqion = jnp.where(any_valid, lse / LN10, -99.0)
+        if self.ionizing_combine != "composite" and ssp_lnu_ion is not None:
+            return self._grouped_ionizing_params(
+                ssp_weights,
+                ssp_log_ages_yr,
+                counted_mask,
+                ionspec_all,
+                logqion_all,
+                finite_q,
+                neb_logZ_gas if neb_logZ_gas is not None else log_z,
+                ssp_lnu_ion,
+            )
 
         # ── Ionizing-spectrum shape: the four-segment fit of the composite ──
         # Cue takes the shape of the population's TOTAL ionizing spectrum (Li et al.
@@ -2198,6 +2224,73 @@ class CueBackend(NebularBackendDefaults):
             ionspec_logLratio1=i7[4],
             ionspec_logLratio2=i7[5],
             ionspec_logLratio3=i7[6],
+        )
+
+    def _grouped_ionizing_params(
+        self,
+        ssp_weights,
+        ssp_log_ages_yr,
+        counted_mask,
+        ionspec_all,
+        logqion_all,
+        finite_q,
+        gas_logz_abs,
+        ssp_lnu_ion,
+    ) -> dict:
+        """Per-group Q_H and ionizing shape for ``young_old`` and ``per_age``.
+
+        A group is a set of counted age bins. Its log Q_H is the log-domain sum of its
+        bins with the composite's guards; an empty group gets -99 and emits nothing. Its
+        shape is the composite fit of its own summed spectrum (``young_old``) or the
+        table row of its age (``per_age``, no fit: the table is the same solver's fit).
+
+        Returns
+        -------
+        dict
+            ``gas_logz`` (scalar) and, with a leading group axis of length n_group,
+            ``gas_logqion`` (n_group,) and ``ionspec_index1..4``, ``ionspec_logLratio1..3``
+            (n_group,).
+        """
+        n_age = ssp_log_ages_yr.shape[0]
+        per_age = self.ionizing_combine == "per_age"
+        if per_age:
+            members = jnp.eye(n_age, dtype=bool) & counted_mask[None, :]
+        else:
+            young = ssp_log_ages_yr < np.log10(YOUNG_OLD_AGE_YR)
+            members = jnp.stack([counted_mask & young, counted_mask & ~young])
+        valid = members & (ssp_weights > 0)[None, :] & finite_q[None, :]  # (n_group, n_age)
+        logq_safe = jnp.where(finite_q, logqion_all, 0.0)
+        w_valid = jnp.where(valid, ssp_weights[None, :], 0.0)
+        lse = logsumexp(LN10 * logq_safe[None, :], b=w_valid, axis=1)
+        any_valid = jnp.any(valid, axis=1)
+        logq_groups = jnp.where(any_valid, lse / LN10, -99.0)  # (n_group,)
+
+        if per_age:
+            # Non-finite table rows take the composite shape; their Q_H is already -99.
+            fallback = self._composite_ionizing_shape(counted_mask, ssp_lnu_ion)
+            rows_ok = jnp.all(jnp.isfinite(ionspec_all), axis=1)
+            shape = jnp.where(rows_ok[:, None], ionspec_all, fallback[None, :])
+        else:
+            # An empty group fits the counted bins instead of an empty spectrum (its Q_H is
+            # -99, so the fit only has to be finite).
+            shape = jnp.stack(
+                [
+                    self._composite_ionizing_shape(
+                        jnp.where(any_valid[g], members[g], counted_mask), ssp_lnu_ion
+                    )
+                    for g in range(members.shape[0])
+                ]
+            )
+        return dict(
+            gas_logz=gas_logz_abs - _LOG10_ZSUN,
+            gas_logqion=logq_groups,
+            ionspec_index1=shape[:, 0],
+            ionspec_index2=shape[:, 1],
+            ionspec_index3=shape[:, 2],
+            ionspec_index4=shape[:, 3],
+            ionspec_logLratio1=shape[:, 4],
+            ionspec_logLratio2=shape[:, 5],
+            ionspec_logLratio3=shape[:, 6],
         )
 
     def _composite_ionizing_shape(self, counted_mask, ssp_lnu_ion):

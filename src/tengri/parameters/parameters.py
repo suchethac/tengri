@@ -1139,6 +1139,11 @@ class Parameters:
         from tengri.components.nebular.ionizing_spectrum import validate_lyc_max_age_yr
 
         self.cue_lyc_max_age_yr = validate_lyc_max_age_yr(kwargs.pop("cue_lyc_max_age_yr", "all"))
+        from tengri.components.nebular.ionizing_spectrum import validate_ionizing_combine
+
+        self.cue_ionizing_combine = validate_ionizing_combine(
+            kwargs.pop("cue_ionizing_combine", "composite")
+        )
         from tengri.components.nebular._balmer_series import (
             BALMER_SERIES_N_MAX_DEFAULT,
             validate_balmer_series_n_max,
@@ -3403,6 +3408,9 @@ _PARAMETERS_CACHE_KEY_POLICY: KeyPolicy = {
     ),
     "cue_lyc_max_age_yr": content(
         "oldest stellar age whose ionizing photons Cue counts changes Q_H and the shape"
+    ),
+    "cue_ionizing_combine": content(
+        "how Cue groups stellar ages into calls (composite, young_old, per_age) changes the lines"
     ),
     "cue_balmer_series_n_max": content(
         "highest Balmer level Cue appends above H10 changes the published line catalog"

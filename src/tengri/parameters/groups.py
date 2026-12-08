@@ -5463,6 +5463,12 @@ def _translate_neb(neb_dict: dict, result: dict) -> None:
             from tengri.components.nebular.ionizing_spectrum import validate_lyc_max_age_yr
 
             result["cue_lyc_max_age_yr"] = validate_lyc_max_age_yr(neb_dict["lyc_max_age_yr"])
+        if "ionizing_combine" in neb_dict:
+            from tengri.components.nebular.ionizing_spectrum import validate_ionizing_combine
+
+            result["cue_ionizing_combine"] = validate_ionizing_combine(
+                neb_dict["ionizing_combine"]
+            )
         # Highest Balmer level appended above Cue's last native line (H10): None or 10-50.
         if "balmer_series_n_max" in neb_dict:
             from tengri.components.nebular._balmer_series import validate_balmer_series_n_max
@@ -6321,7 +6327,13 @@ _NEB_TYPE_SPECIFIC_KEYS: dict[str, frozenset[str]] = {
     # continuum switch. ``mup`` and ``continuum`` are not read by any other type.
     "gutkin16": frozenset({"grid", "mup", "continuum"}),
     "cue": frozenset(
-        {"nitrogen", "lyc_max_age_yr", "balmer_series_n_max", "publish_line_fraction"}
+        {
+            "nitrogen",
+            "lyc_max_age_yr",
+            "ionizing_combine",
+            "balmer_series_n_max",
+            "publish_line_fraction",
+        }
     ),
     # "mappings" (stellar): grid plus its own model/density/warning knobs.
     "mappings": frozenset({"model", "density", "ionizing_source_warning", "grid"}),
@@ -6473,6 +6485,7 @@ _STRUCTURAL_ROUNDTRIP: dict[str, tuple[_Structural, ...]] = {
         ),
         _Structural("nitrogen", "cue_nitrogen", "absolute", only_types=("cue",)),
         _Structural("lyc_max_age_yr", "cue_lyc_max_age_yr", "all", only_types=("cue",)),
+        _Structural("ionizing_combine", "cue_ionizing_combine", "composite", only_types=("cue",)),
         _Structural(
             "balmer_series_n_max",
             "cue_balmer_series_n_max",
@@ -7296,6 +7309,12 @@ def _validate_user_keys(
                     f"neb 'lyc_max_age_yr' is only available for type 'cue' (got {neb_type!r}): "
                     "it sets the oldest stellar age whose ionizing photons Cue counts, and "
                     "the other backends read a fixed age range from their own grids."
+                )
+
+            if "ionizing_combine" in top_val and "ionizing_combine" not in neb_type_specific_keys:
+                raise ConfigError(
+                    f"neb 'ionizing_combine' is only available for type 'cue' (got {neb_type!r}): "
+                    "it sets how Cue groups the stellar ages into calls."
                 )
 
             if (
