@@ -55,7 +55,7 @@ import jax
 import jax.numpy as jnp
 
 from tengri._cache_keys import KeyPolicy, content, derive_key, exclude
-from tengri.inference.curvature import derivatives
+from tengri.inference.curvature import derivatives, require_finite_derivatives
 
 __all__ = [
     "DEFAULT_WHITENING_STRENGTH",
@@ -304,6 +304,8 @@ def metric_preconditioner(metric: jnp.ndarray) -> LinearPreconditioner:
 
     Raises
     ------
+    NonFiniteGradientError
+        If ``metric`` has a NaN or infinite entry.
     ValueError
         If ``metric`` is not positive definite.
 
@@ -320,16 +322,16 @@ def metric_preconditioner(metric: jnp.ndarray) -> LinearPreconditioner:
     # point where the log-density or its Hessian was already NaN. The eigenvalue
     # floor in ``negative_hessian_metric`` cannot help there: ``jnp.maximum(nan,
     # floor)`` is ``nan``, so the floor is a no-op exactly when it is needed.
-    if not bool(jnp.all(jnp.isfinite(metric))):
-        raise ValueError(
-            "metric is non-finite (NaN or inf), so it cannot be factorized. This "
-            "is an upstream failure, not a curvature one: the metric is built at "
-            "the expansion point (normally the MAP), so a non-finite value there "
-            "(a diverged MAP, or a log-density that is NaN at that point) "
-            "propagates straight into the metric. The eigenvalue floor cannot "
-            "repair it. Check the initial point is finite, or pass "
-            "precondition=False to sample without whitening."
-        )
+    require_finite_derivatives(
+        None,
+        metric,
+        refusal="metric cannot be factorized",
+        remedy=(
+            "so a diverged MAP or a log-density that is NaN at the expansion point reached "
+            "the metric; the eigenvalue floor cannot repair it. Check the initial point is "
+            "finite, or pass precondition=False to sample without whitening."
+        ),
+    )
     lower = jnp.linalg.cholesky(metric)
     if not bool(jnp.all(jnp.isfinite(lower))):
         raise ValueError(
@@ -431,15 +433,15 @@ def _reject_nonfinite_expansion_point(init_flat: jnp.ndarray) -> None:
     gives, so "you traced this" has one failure mode instead of two. The count is only
     computed for the message.
     """
-    if bool(jnp.any(~jnp.isfinite(init_flat))):
-        n_bad = int(jnp.sum(~jnp.isfinite(init_flat)))
-        raise ValueError(
-            f"the expansion point is non-finite ({n_bad} of {init_flat.size} "
-            "coordinates are NaN or inf), so no metric can be built at it. This "
-            "normally means the MAP initialization diverged. Fix the starting "
-            "point (pass an explicit init_from=, or adjust the MAP settings) "
-            f"or pass precondition=False to sample without whitening."
-        )
+    require_finite_derivatives(
+        init_flat,
+        refusal="no metric can be built",
+        remedy=(
+            "which normally means the MAP initialization diverged. Fix the starting point "
+            "(pass an explicit init_from=, or adjust the MAP settings) or pass "
+            "precondition=False to sample without whitening."
+        ),
+    )
 
 
 def _preconditioner_with_conditioning(

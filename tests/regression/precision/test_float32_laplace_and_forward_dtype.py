@@ -15,14 +15,15 @@ fixture                 eps_H        Laplace mean     Laplace cov      cov at th
 narrow (1 band)         1.5e-6       0.026            0.0097           1.5e-6
 bound (5 bands, truth   3.9e-6       0.026            0.0100           8.7e-6
 tau_bc = 0.99 of U(0,1))
-spectroscopy (120 px)   2.1e-6       0.99 (see below) 0.22 (see below) 2.8e-3
+spectroscopy (120 px)   2.1e-6       0.014            0.031            2.8e-3
 ======================  ===========  ===============  ===============  ===============
 
-The spectroscopic posterior has a condition number of 1.9e6 at its MAP. The float32
-gradient there is 0.31 where float64 gives 2.8e-6, so float32 cannot locate the mode
-along the weak direction: the Hessian is accurate, the optimizer's endpoint is not. The
-float32 Laplace run says so through ``LaplaceNotAtModeWarning`` (Newton decrement above
-its tolerance) instead of refusing; the test pins that warning.
+The spectroscopic posterior has condition number 1.9e6 at its MAP. Float32 L-BFGS stops
+0.4 sigma off the mode there, and the default two Newton steps leave it 0.9 sigma off.
+The polish (up to 20 steps, relative damping) reaches 1e-3 sigma. The covariance is
+looser on this fixture because the float32 Hessian error times the condition number is
+of order one in the weakest direction (2.1e-6 * 1.9e6 = 4 against an eigenvalue of 0.94),
+so its bar is 5 % instead of 2 %.
 
 Float32 is selected with ``jax.enable_x64(False)``; the module never sets
 ``JAX_ENABLE_X64``.
@@ -58,7 +59,7 @@ N_SAMPLES = 20000
 #: fixture -> (max mean difference [sigma], max relative covariance difference)
 HESSIAN_BAR = {"narrow": 1e-5, "bound": 2e-5, "spec": 1e-5}
 COV_AT_MAP_BAR = {"narrow": 1e-5, "bound": 5e-5, "spec": 1e-2}
-LAPLACE_BAR = {"narrow": (0.05, 0.02), "bound": (0.05, 0.02)}
+LAPLACE_BAR = {"narrow": (0.05, 0.02), "bound": (0.05, 0.02), "spec": (0.05, 0.05)}
 FIXTURES = tuple(HESSIAN_BAR)
 
 
@@ -168,7 +169,7 @@ def test_float32_gradient_is_finite_and_nonzero(fixture):
     assert np.all(np.isfinite(grad32)) and np.any(grad32 != 0.0)
 
 
-@pytest.mark.parametrize("fixture", ["narrow", "bound"])
+@pytest.mark.parametrize("fixture", FIXTURES)
 def test_float32_laplace_is_served_and_matches_float64(fixture):
     (mean64, cov64), (mean32, cov32) = _runs(fixture)
     assert np.all(np.isfinite(mean32)) and np.all(np.isfinite(cov32))
@@ -176,15 +177,6 @@ def test_float32_laplace_is_served_and_matches_float64(fixture):
     mean_bar, cov_bar = LAPLACE_BAR[fixture]
     assert np.max(np.abs(mean32 - mean64) / np.sqrt(np.diag(cov64))) < mean_bar
     assert np.max(np.abs(cov32 - cov64)) / np.max(np.abs(cov64)) < cov_bar
-
-
-def test_float32_laplace_on_an_ill_conditioned_posterior_runs_and_says_it_is_off_mode():
-    from tengri.config.exceptions import LaplaceNotAtModeWarning
-
-    with pytest.warns(LaplaceNotAtModeWarning):
-        mean32, cov32 = _laplace_moments("spec", False)
-    assert np.all(np.isfinite(mean32)) and np.all(np.isfinite(cov32))
-    assert np.any(mean32 != 0.0) and np.any(cov32 != 0.0)
 
 
 def _forward_outputs(dtype: str, x64: bool):

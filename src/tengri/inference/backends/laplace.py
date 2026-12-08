@@ -283,7 +283,7 @@ def run_laplace(
     regularize=True,
     min_eigenvalue=1e-6,
     stationarity_tol=DEFAULT_STATIONARITY_TOL,
-    newton_steps=2,
+    newton_steps=20,
     importance_draws=0,
     importance_df=5.0,
     verbose=True,
@@ -323,7 +323,8 @@ def run_laplace(
     newton_steps : int, optional
         Maximum number of damped saddle-free Newton polish steps taken from the
         expansion point before the expansion (see Notes). ``0`` disables the
-        polish. Default 2.
+        polish. Default 20; the polish stops at the first round that raises nothing, so
+        a converged endpoint takes one.
     importance_draws : int, optional
         Number of Student-t proposal draws for the importance check (see Notes).
         ``0`` disables the check and the samples are Gaussian. A positive value

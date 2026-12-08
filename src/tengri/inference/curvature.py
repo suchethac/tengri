@@ -56,42 +56,65 @@ def derivatives(fn: Callable, x, *args):
     return value, grad, 0.5 * (hess + hess.T)
 
 
-def require_finite_derivatives(grad_flat, hessian, unravel_fn) -> None:
-    """Refuse a Laplace expansion whose gradient or Hessian is non-finite (#3546).
+def require_finite_derivatives(
+    grad_flat,
+    hessian=None,
+    unravel_fn=None,
+    *,
+    refusal: str = "Laplace approximation refused",
+    remedy: str = (
+        "so there is no covariance or evidence to report. Fix the named parameter(s), "
+        "or use a gradient-free method such as method='nss'."
+    ),
+) -> None:
+    """Refuse a curvature consumer whose gradient or Hessian is non-finite (#3546).
 
-    The covariance is the inverse Hessian and the evidence its log-determinant, so
-    one NaN entry makes every draw and the log-evidence NaN.
+    The one non-finite check on the derivatives of the log-density: a NaN entry makes
+    the covariance, the metric and the evidence NaN, so it is named here instead of
+    reaching an eigensolver.
 
     Parameters
     ----------
-    grad_flat : array_like, shape (D,)
-        Gradient of the loss at the expansion point.
-    hessian : array_like, shape (D, D)
-        Hessian of the loss at the expansion point.
-    unravel_fn : callable
-        Maps a flat ``(D,)`` vector to the parameter dict.
+    grad_flat : array_like, shape (D,) or None
+        Gradient of the loss at the expansion point (or any flat vector that must be
+        finite there).
+    hessian : array_like, shape (D, D), optional
+        Hessian or metric at the expansion point.
+    unravel_fn : callable, optional
+        Maps a flat ``(D,)`` vector to the parameter dict; without it the coordinates
+        are named ``x[i]``.
+    refusal : str, optional
+        Leading words of the message: which consumer refuses.
+    remedy : str, optional
+        What the caller can do, last words of the message.
 
     Raises
     ------
     NonFiniteGradientError
-        If the gradient or the Hessian has a NaN or infinite entry, naming the
-        parameters whose row is affected.
+        If an entry is NaN or infinite, naming the parameters whose row is affected.
     """
-    bad_grad = ~np.isfinite(np.asarray(grad_flat, dtype=float))
-    hessian_finite = np.isfinite(np.asarray(hessian, dtype=float))
-    # A parameter's own curvature names it; cross terms alone fall back to the rows.
-    bad_hessian = ~np.diag(hessian_finite)
-    if not bad_hessian.any():
-        bad_hessian = ~hessian_finite.all(axis=1)
+    bad_grad = np.zeros(0, dtype=bool)
+    if grad_flat is not None:
+        bad_grad = ~np.isfinite(np.asarray(grad_flat, dtype=float))
+    bad_hessian = np.zeros(0, dtype=bool)
+    if hessian is not None:
+        hessian_finite = np.isfinite(np.asarray(hessian, dtype=float))
+        # A parameter's own curvature names it; cross terms alone fall back to the rows.
+        bad_hessian = ~np.diag(hessian_finite)
+        if not bad_hessian.any():
+            bad_hessian = ~hessian_finite.all(axis=1)
     if not (bad_grad.any() or bad_hessian.any()):
         return
     which = "gradient" if bad_grad.any() else "Hessian"
-    names = nonfinite_parameter_names(bad_grad if bad_grad.any() else bad_hessian, unravel_fn)
+    flagged = bad_grad if bad_grad.any() else bad_hessian
+    if unravel_fn is None:
+        names = tuple(f"x[{i}]" for i in np.flatnonzero(flagged))
+    else:
+        names = nonfinite_parameter_names(flagged, unravel_fn)
     raise NonFiniteGradientError(
-        f"Laplace approximation refused: the {which} of the objective with respect to "
+        f"{refusal}: the {which} of the objective with respect to "
         f"{', '.join(repr(name) for name in names)} is non-finite at the expansion point, "
-        f"so there is no covariance or evidence to report. Fix the named parameter(s), "
-        f"or use a gradient-free method such as method='nss'.",
+        f"{remedy}",
         parameters=names,
     )
 

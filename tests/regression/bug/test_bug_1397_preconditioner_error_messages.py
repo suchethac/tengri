@@ -30,6 +30,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from tengri.config.exceptions import NonFiniteGradientError
 from tengri.inference.preconditioning import (
     metric_preconditioner,
     negative_hessian_metric,
@@ -48,7 +49,7 @@ class TestNonFiniteIsDistinguishedFromIndefinite:
         upstream.
         """
         metric = jnp.full((3, 3), jnp.nan)
-        with pytest.raises(ValueError) as excinfo:
+        with pytest.raises(NonFiniteGradientError) as excinfo:
             metric_preconditioner(metric)
         message = str(excinfo.value)
         assert "non-finite" in message.lower()
@@ -58,7 +59,7 @@ class TestNonFiniteIsDistinguishedFromIndefinite:
 
     def test_non_finite_message_points_upstream(self):
         """The fix is at the expansion point, so the message must say so."""
-        with pytest.raises(ValueError) as excinfo:
+        with pytest.raises(NonFiniteGradientError) as excinfo:
             metric_preconditioner(jnp.full((2, 2), jnp.inf))
         message = str(excinfo.value).lower()
         assert any(hint in message for hint in ("expansion point", "initial point", "map")), (
@@ -67,7 +68,7 @@ class TestNonFiniteIsDistinguishedFromIndefinite:
 
     def test_non_finite_message_names_the_escape_hatch(self):
         """`precondition=False` is the one-word workaround; it must be discoverable."""
-        with pytest.raises(ValueError) as excinfo:
+        with pytest.raises(NonFiniteGradientError) as excinfo:
             metric_preconditioner(jnp.full((2, 2), jnp.nan))
         assert "precondition=False" in str(excinfo.value)
 
@@ -108,7 +109,7 @@ class TestTheFloorCannotRescueNaN:
         def healthy(position, data_args):
             return -0.5 * jnp.sum(position**2)
 
-        with pytest.raises(ValueError) as excinfo:
+        with pytest.raises(NonFiniteGradientError) as excinfo:
             preconditioned_logdensity(healthy, jnp.full(3, jnp.nan), None)
         message = str(excinfo.value).lower()
         assert "non-finite" in message
@@ -129,7 +130,7 @@ class TestTheFloorCannotRescueNaN:
 
         assert bool(jnp.isfinite(nan_curvature(jnp.zeros(3), None))), "premise: value is finite"
 
-        with pytest.raises(ValueError) as excinfo:
+        with pytest.raises(NonFiniteGradientError) as excinfo:
             preconditioned_logdensity(nan_curvature, jnp.zeros(3), None)
         message = str(excinfo.value).lower()
         assert "non-finite" in message
