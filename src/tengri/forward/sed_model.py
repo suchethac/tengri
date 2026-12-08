@@ -1197,6 +1197,10 @@ _ALPHA_FE_MIN_RESOLVING_POWER = 1000.0
 _ALPHA_FE_REST_WINDOW_AA = (4800.0, 5400.0)
 
 
+#: Rest wavelength of Lyman-alpha [Angstrom]; the IGM transmission is unity redward of it.
+_LYMAN_ALPHA_AA = 1215.67
+
+
 def _redshift_ends(spec, catalog_z_range=None) -> list[float]:
     """The redshifts a model can take, as the ends of their range (#3487, #3436).
 
@@ -3500,6 +3504,23 @@ class SEDModel:
             largest = max(largest, float(steps.max()) if steps.size else 0.0)
         return largest
 
+    def _igm_edge_in_spectrum(self, observation) -> bool:
+        """Whether an IGM is configured and the spectrum reaches below rest Lyman-alpha.
+
+        The IGM transmission is unity redward of Lyman-alpha, so the table and the exact
+        path agree there. Blueward, the exact path interpolates the product of the SED
+        and the transmission between model-grid nodes and the table multiplies the two
+        interpolants; they differ inside the grid interval that holds a transmission
+        edge (measured 1.0e-2 of peak on a 10 Angstrom grid at z = 3, 1.4e-4 in the
+        median). Build-time (NumPy).
+        """
+        spectro = getattr(observation, "spectroscopy", None)
+        if spectro is None or not self.spec.apply_igm:
+            return False
+        z_hi = max(_redshift_ends(self.spec, getattr(self, "_catalog_z_range", None)))
+        wave_blue = float(np.min(np.asarray(spectro.wave_obs, dtype=np.float64)))
+        return not np.isfinite(z_hi) or wave_blue / (1.0 + z_hi) < _LYMAN_ALPHA_AA
+
     def _spectrum_lut_serves_exactly(self, observation) -> bool:
         """Whether ``approx="auto"`` puts this spectrum channel on the spectrum table (#2958).
 
@@ -3508,8 +3529,9 @@ class SEDModel:
         table can serve the channel (:meth:`_spectrum_table_decline_reason`),
         ``sigma_v_kms`` is Fixed (a free one is convolved on the lattice every draw, and
         once per age row with two-component dust, where it is slower than the exact
-        path), and no dust law has a step inside the spectrum's rest range
-        (:meth:`_dust_law_step_in_spectrum`). The table applies dust after the velocity
+        path), no dust law has a step inside the spectrum's rest range
+        (:meth:`_dust_law_step_in_spectrum`), and no IGM acts on the pixels
+        (:meth:`_igm_edge_in_spectrum`). The table applies dust after the velocity
         kernel and the exact path before it, so at a step the two differ by the step's
         smoothing; an explicit ``SpectrumPrecomp()`` serves such a model and says so.
 
@@ -3526,6 +3548,8 @@ class SEDModel:
         if self._spectrum_table_decline_reason(observation) is not None:
             return False
         if self._dust_law_step_in_spectrum(observation) > 0.0:
+            return False
+        if self._igm_edge_in_spectrum(observation):
             return False
         return self._fixed_sigma_v_kms() is not None
 
@@ -3605,6 +3629,21 @@ class SEDModel:
                 UserWarning,
                 stacklevel=3,
                 dust_law_step=step,
+            )
+        if self._igm_edge_in_spectrum(observation):
+            from tengri.config.exceptions import warn_measured
+
+            bound = 1.0e-2
+            warn_measured(
+                f"approx=SpectrumPrecomp(): the spectrum reaches below rest Lyman-alpha "
+                f"with an IGM. Inside the model-grid interval that holds a transmission "
+                f"edge the table multiplies the interpolated SED and transmission and the "
+                f"exact path interpolates their product, so the two differ there: measured "
+                f"{bound:.1e} of peak on a 10 Angstrom grid at z = 3 and 1.4e-4 in the "
+                f"median.",
+                UserWarning,
+                stacklevel=3,
+                igm_edge_bound=bound,
             )
 
     def _joint_spectrum_lut_promotion_blocked(self, observation) -> bool:

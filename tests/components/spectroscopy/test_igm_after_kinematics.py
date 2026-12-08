@@ -509,13 +509,15 @@ def test_banded_path_agrees_with_igm(sigma_v):
     chex.assert_trees_all_close(flux_eager, flux_pred, rtol=1e-10, atol=0.0)
 
 
-def test_spectrum_precomp_lut_agrees_at_zero_sigma_v():
-    """SpectrumPrecomp (the spectrum LUT path) must still agree with the exact
-    path with IGM configured and no instrument kernel. The point pixels need a
-    kinematic kernel of at least 20 km/s for the table to serve them (#3500), so
-    sigma_v=150 is fixed on both the table and its exact twin; the table convolves
-    the stellar spectrum on its lattice. #2589 does not touch
-    ``predict_spectrum_via_precomp`` and does not change this agreement.
+def test_spectrum_precomp_lut_agrees_under_igm_to_the_edge_bound():
+    """SpectrumPrecomp against the exact path with an IGM, blueward of Lyman-alpha (#3500).
+
+    The point pixels need a kernel of at least 20 km/s for the table to serve them, so
+    sigma_v = 150 is fixed on both. Both paths apply the IGM after the kernel. On this
+    10 Angstrom grid they differ inside the grid interval that holds a transmission edge
+    (the exact path interpolates the product, the table multiplies the interpolants):
+    measured 1.03e-2 of peak next to 912 and 1216 Angstrom, 1.4e-4 in the median. The
+    bound was 1e-6 when both sides sampled the same nodes with no kernel.
     """
     from tengri import SpectrumPrecomp
 
@@ -523,18 +525,32 @@ def test_spectrum_precomp_lut_agrees_at_zero_sigma_v():
     z = 3.0
     wave_obs = jnp.linspace(900.0 * (1 + z), 1300.0 * (1 + z), 200)
     model_exact = _build_igm_model(ssp, wave_obs, z, resolution=None, sigma_v=150.0)
-    model_lut = _build_igm_model(
-        ssp, wave_obs, z, resolution=None, sigma_v=150.0, approx=SpectrumPrecomp()
-    )
+    with pytest.warns(UserWarning, match="reaches below rest Lyman-alpha"):
+        model_lut = SEDModel(
+            model_exact.spec, ssp, observation=model_exact.observation, approx=SpectrumPrecomp()
+        )
     assert model_lut._approx.get("spectrum_precomp")
+    # approx="auto" keeps such a spectrum on the exact path.
+    assert not model_lut._spectrum_lut_serves_exactly(model_lut.observation)
     p = dict(model_exact.spec.sample(jax.random.PRNGKey(11)))
     p["sfh_dpl_log_total_mass"] = jnp.asarray(10.0)
     p["dust_tau_bc"] = jnp.asarray(0.0)
     p["dust_tau_diff"] = jnp.asarray(0.0)
 
-    flux_exact = model_exact.predict_spectrum(p)
-    flux_lut = model_lut.predict_spectrum(p)
-    chex.assert_trees_all_close(flux_exact, flux_lut, rtol=1e-6, atol=0.0)
+    flux_exact = np.asarray(model_exact.predict_spectrum(p))
+    flux_lut = np.asarray(model_lut.predict_spectrum(p))
+    of_peak = np.abs(flux_lut - flux_exact) / np.max(np.abs(flux_exact))
+    assert np.max(of_peak) < 1.3e-2
+    assert np.median(of_peak) < 3e-4
+
+
+def test_igm_edge_gate_is_off_redward_of_lyman_alpha():
+    """Redward of Lyman-alpha the transmission is unity and the gate does not fire."""
+    ssp = _ssp_or_skip(_MILES_BARE)
+    z = 3.0
+    wave_obs = jnp.linspace(1300.0 * (1 + z), 1700.0 * (1 + z), 50)
+    model = _build_igm_model(ssp, wave_obs, z, resolution=None, sigma_v=150.0)
+    assert not model._igm_edge_in_spectrum(model.observation)
 
 
 # ── (f) mutation: restore IGM-before-kinematics ──
