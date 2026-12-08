@@ -1640,12 +1640,12 @@ def compute_xi_ion_from_log_qh(
 ) -> jnp.ndarray:
     r"""Ionizing photon production efficiency :math:`\xi_{\rm ion}` [Hz/erg] from log10(Q_H).
 
-    Computed in the log domain so the FUV energy density :math:`\nu L_\nu \sim 10^{43}` erg/s
-    never materializes in float32 (#1206).
+    Computed in the log domain so the FUV luminosity density never materializes as a
+    linear float32 intermediate (#1206). Units: photons/s over erg/s/Hz gives Hz/erg (#3543).
 
     .. math::
 
-        \xi_{\rm ion} = \frac{Q_H}{\nu_{1500}\, L_{\nu,\rm FUV}}
+        \xi_{\rm ion} = \frac{Q_H}{L_{\nu,\rm FUV}}
 
     Parameters
     ----------
@@ -1661,17 +1661,13 @@ def compute_xi_ion_from_log_qh(
     ndarray, shape ()
         :math:`\xi_{\rm ion}` [Hz/erg]; float32-finite.
     """
-    from tengri.utils.physics_constants import C_AA
     from tengri.utils.scale import pow10
 
     fuv = compute_fuv_flux(sed, wave)
-    nu_uv = C_AA / 1500.0
     fuv_pos = fuv > 0
-    log_nu_l_uv = jnp.where(
-        fuv_pos, jnp.log10(jnp.where(fuv_pos, fuv, 1.0)) + jnp.log10(nu_uv), jnp.log10(_TINY)
-    )
-    log_nu_l_uv = jnp.maximum(log_nu_l_uv, jnp.log10(_TINY))
-    return pow10(log_q_h - log_nu_l_uv)
+    log_l_nu_uv = jnp.where(fuv_pos, jnp.log10(jnp.where(fuv_pos, fuv, 1.0)), jnp.log10(_TINY))
+    log_l_nu_uv = jnp.maximum(log_l_nu_uv, jnp.log10(_TINY))
+    return pow10(log_q_h - log_l_nu_uv)
 
 
 def compute_q_ir(l_tir_lsun: jnp.ndarray, l_1p4ghz: jnp.ndarray) -> jnp.ndarray:
