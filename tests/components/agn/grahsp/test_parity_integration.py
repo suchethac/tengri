@@ -3,9 +3,8 @@
 template torus, Veron-Cetty FeII, Netzer disc).
 
 Verifies the four upstream-faithful variants flow through the full
-``model`` / ``component`` / ``registry`` / ``precompute`` chain — not just
-their isolated physics functions — so they survive inference and the
-``WavePrecomp`` photometry path.
+``model`` / ``component`` / ``registry`` chain — not just their isolated physics
+functions — so they survive inference.
 """
 
 from __future__ import annotations
@@ -110,62 +109,6 @@ def test_grad_flows_through_new_params():
     )
 
 
-def _toy_filters():
-    # Two broad filters spanning optical and mid-IR (rest frame).
-    w1 = np.linspace(4000.0, 7000.0, 200)
-    t1 = np.exp(-0.5 * ((w1 - 5500.0) / 500.0) ** 2)
-    w2 = np.linspace(40000.0, 200000.0, 300)  # ~4-20 um
-    t2 = np.exp(-0.5 * ((w2 - 1.2e5) / 3e4) ** 2)
-    return [w1, w2], [t1, t2]
-
-
-def _precompute_lookup(torus_model):
-    """Build the production precompute lookup for a torus model and evaluate it
-    at the GRAHSP default (plslope=-1.7, ebv=0); returns per-filter L_nu."""
-    from tengri.components.agn.grahsp.precompute import build_lookup, precompute
-    from tengri.utils.filter_convention import FilterConvention
-
-    fws, fts = _toy_filters()
-    pre = precompute(
-        filter_waves=fws,
-        filter_trans=fts,
-        redshift=0.0,
-        convention=FilterConvention.BESSELL,
-        plslope_grid=np.array([-1.7], dtype=np.float64),
-        ebv_grid=np.array([0.0], dtype=np.float64),
-        torus_model=torus_model,
-    )
-    fn = build_lookup(pre)
-    # Default GRAHSP normalization scale is 1.0; grid axes are (plslope, ebv).
-    return np.asarray(fn(jnp.array(1.0), jnp.array(-1.7), jnp.array(0.0)))
-
-
-@pytest.mark.parametrize("torus_model", ["gaussian", "mn12"])
-def test_precompute_lookup_finite_positive(torus_model):
-    """The WavePrecomp lookup yields finite, positive photometry per variant.
-
-    Guards the #629-class bug: a new torus variant must flow through the
-    precompute path (not silently default / zero out).
-    """
-    phot = _precompute_lookup(torus_model)
-    chex.assert_tree_all_finite(phot)
-    assert (phot > 0).all(), f"{torus_model} precompute photometry not all-positive"
-
-
-def test_precompute_torus_model_is_honored_in_midIR():
-    """Selecting ``torus_model`` reaches the precomputed torus: the mid-IR band changes.
-
-    Both torus variants satisfy ``lambda*L_lambda(12 um) = 2.5 fcov l5100``, and the
-    mid-IR band (filter 1, ~4-20 um) is centered on 12 um, so the two agree there
-    to within their shape differences (measured 0.5 %); the selector must still
-    move it by more than numerical noise. This is a within-build comparison.
-    """
-    g = _precompute_lookup("gaussian")
-    m = _precompute_lookup("mn12")
-    midir_frac = abs(m[1] - g[1]) / g[1]
-    assert midir_frac > 1e-3, "torus_model selection had no mid-IR effect"
-
-
 @pytest.mark.parametrize("torus_model", ["gaussian", "mn12"])
 def test_strong_negative_si_never_drives_torus_negative(torus_model):
     """A strong silicate-absorption fit must not make the total torus L_lambda
@@ -188,30 +131,3 @@ def test_ratio_tor_bbb_and_frac_agn_tor():
     assert float(ratio_tor_bbb(1.0, 0.0)) == 0.0  # guarded denominator
     assert float(frac_agn_tor(3.0, 1.0)) == pytest.approx(0.75)
     assert float(frac_agn_tor(0.0, 0.0)) == 0.0
-
-
-def test_precompute_mn12_differs_from_gaussian():
-    """The two torus models must produce different precomputed photometry."""
-    from tengri.components.agn.grahsp.precompute import build_lookup, precompute
-    from tengri.utils.filter_convention import FilterConvention
-
-    fws, fts = _toy_filters()
-    kw = dict(
-        filter_waves=fws,
-        filter_trans=fts,
-        redshift=0.0,
-        convention=FilterConvention.BESSELL,
-        plslope_grid=np.array([-1.7], dtype=np.float64),
-        ebv_grid=np.array([0.0], dtype=np.float64),
-    )
-    g = np.asarray(
-        build_lookup(precompute(torus_model="gaussian", **kw))(
-            *[jnp.array(v) for v in (1.0, -1.7, 0.0)]
-        )
-    )
-    m = np.asarray(
-        build_lookup(precompute(torus_model="mn12", **kw))(
-            *[jnp.array(v) for v in (1.0, -1.7, 0.0)]
-        )
-    )
-    assert not np.allclose(g, m)

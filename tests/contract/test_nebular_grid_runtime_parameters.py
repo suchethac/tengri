@@ -51,7 +51,7 @@ _BAKED = {
     "neb_fesc_lya": ("fesc_lya", Uniform(0.0, 0.9)),
     "ionspec_index1": ("ionspec_index1", Uniform(1.0, 20.0)),
     "gas_logco": ("gas_logco", Uniform(-1.0, 0.5)),
-    "neb_eline_sigma_kms": ("eline_sigma_kms", Uniform(50.0, 300.0)),
+    "eline_sigma_kms": ("eline_sigma_kms", Uniform(50.0, 300.0)),
 }
 
 _TWO = {
@@ -114,8 +114,10 @@ def _model(dusty, neb_extra):
             "type": "cue",
             "all_params": Fixed(DEFAULT),
             "neb_logU": Uniform(-3.5, -2.0),
-            **neb_extra,
+            **{k: v for k, v in neb_extra.items() if not k.startswith("eline_")},
         },
+        # The line width and offset are build keywords of the observation's groups, not `neb` keys.
+        **{k: v for k, v in neb_extra.items() if k.startswith("eline_")},
     )
     if dusty:
         kw["dust_attenuation"] = _TWO
