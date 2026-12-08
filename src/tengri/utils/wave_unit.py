@@ -53,12 +53,16 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from tengri.config.exceptions import ParameterError, warn_measured
 from tengri.utils.physics_constants import C_AA, HC_KEV_ANGSTROM
 from tengri.utils.wavelength import RADIO_WAVE_MAX
+
+if TYPE_CHECKING:
+    from astropy.units import UnitBase
 
 __all__ = [
     "EUV_GAP_BLUE_EDGE_AA",
@@ -177,6 +181,47 @@ def to_angstrom(wave: np.ndarray, wave_unit: str) -> np.ndarray:
     raise ValueError(
         f"Unknown wave_unit={wave_unit!r}. Accepted names (case-insensitive): {_accepted_units()}."
     )
+
+
+def convert_spectral_flux(values, unit, wave_aa, target: UnitBase) -> np.ndarray:
+    """Convert flux values from their unit to a spectral density via astropy.
+
+    Shared by the raw-FITS readers so every flux column takes one refusal path.
+
+    Parameters
+    ----------
+    values : array_like, shape (n_pix,)
+        Flux values in ``unit``.
+    unit : str or astropy.units.UnitBase
+        The flux unit (F_nu, F_lambda, Jy, ... or a bare name such as ``"ct/s"``).
+    wave_aa : array_like, shape (n_pix,)
+        Wavelength [Angstrom], used for the per-pixel spectral equivalency.
+    target : astropy.units.UnitBase
+        Target spectral density unit, e.g. ``u.erg / u.s / u.cm**2 / u.Hz``.
+
+    Returns
+    -------
+    ndarray, shape (n_pix,)
+        Values in ``target``.
+
+    Raises
+    ------
+    ValueError
+        If astropy cannot parse ``unit`` or cannot convert it to ``target``.
+    """
+    import astropy.units as u
+
+    try:
+        quantity = np.asarray(values) * u.Unit(unit)
+        return quantity.to_value(
+            target,
+            equivalencies=u.spectral_density(np.asarray(wave_aa) * u.AA),
+        )
+    except (u.UnitConversionError, ValueError) as exc:
+        raise ValueError(
+            f"Cannot convert flux units {unit} to {target}. "
+            "Check that flux is a valid spectral density."
+        ) from exc
 
 
 def ascending_in_angstrom(

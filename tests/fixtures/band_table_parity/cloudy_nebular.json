@@ -3,7 +3,8 @@
   "sfh_dpl_log_total_mass": 8.444870947551594
  },
  "platform": "darwin-arm64",
- "signature_sha256": "ef1b7b2901c27029d6aafb587d473acb74435e2e70fe3229f0dc19710f40cde2",
+ "repin_note": "#3630 keys forward_dtype (float32 compiles a different kernel)  Re-captured 2026-12-09 on the merge of #3606 with main 9c4aa97b0, twice, bit-identical: the compile signature moved for two reasons, the forward_dtype entry of the key (#3630, already in main's digest) and the line_treatment field of Observation (#3606: the observation's cache key now holds the LineTreatment, default mode off); with the line_treatment entry excluded the digest equals main's golden. No leaf, array, parameter or engagement summary moved (array_equal against main's golden).",
+ "signature_sha256": "0d6033ed235eb5d249fe7aea57ad6813a8ed4efcd3c2303de73e6087bc08de2d",
  "summary": "Precompute Engagement Summary\n===========================\n\n\u2022 Energy-balance LUT: DECLINED\n  Reason: no dust attenuation component in the chain\n\u2022 Dust band response: DECLINED\n  Reason: no dust emission component configured\n\n\u2022 Observed facts:\n  components: stellar, nebular\n  dust_emission_configured: False\n  free_params: sfh_dpl_log_total_mass\n  igm_fold: declared=auto, resolved=None\n  redshift_fixed: 0.1\n  wave_precomp_enabled: True\n  ztable_enabled: False",
  "tree": [
   {

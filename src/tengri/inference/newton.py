@@ -12,6 +12,8 @@ from __future__ import annotations
 import jax
 import jax.numpy as jnp
 
+from tengri.inference.curvature import derivatives
+
 
 def loss_derivatives(logdensity_fn, position, data_args):
     """Gradient and symmetric Hessian of the loss ``-logdensity`` at a point.
@@ -36,9 +38,7 @@ def loss_derivatives(logdensity_fn, position, data_args):
     -----
     JIT/vmap-safe.
     """
-    grad = jax.grad(logdensity_fn)(position, data_args)
-    hessian = jax.hessian(logdensity_fn)(position, data_args)
-    hessian = 0.5 * (hessian + hessian.T)
+    _, grad, hessian = derivatives(logdensity_fn, position, data_args)
     return -grad, -hessian
 
 
@@ -61,34 +61,42 @@ def newton_trial_steps(grad, hessian, *, n_trials=8, damping_growth=10.0):
     steps : jnp.ndarray, shape (n_trials, n_dim)
         Row ``k`` is the step at damping ``dampings[k]``.
     dampings : jnp.ndarray, shape (n_trials,)
-        Damping added to the absolute eigenvalues. The first entry is zero.
+        Relative damping: each step is the undamped step divided by ``1 + dampings[k]``.
+        The first entry is zero.
 
     Notes
     -----
-    With :math:`H = V \\operatorname{diag}(\\lambda) V^{T}` and
-    :math:`s = \\max_i |\\lambda_i|`, the step at damping :math:`\\mu_k` is
+    With :math:`H = V \\operatorname{diag}(\\lambda) V^{T}`,
+    :math:`s = \\max_i |\\lambda_i|` and :math:`\\epsilon` the machine epsilon of the
+    dtype, the step at damping :math:`\\mu_k` is
 
     .. math::
 
         \\Delta x_k = -V\\, \\operatorname{diag}\\!\\left(
-        \\frac{1}{|\\lambda| + \\mu_k}\\right) V^{T} g,
-        \\qquad \\mu_0 = 0,\\quad \\mu_k = 10^{-3}\\, s\\, c^{\\,k-1},
+        \\frac{1}{\\max(|\\lambda|, \\epsilon s)\\,(1 + \\mu_k)}\\right) V^{T} g,
+        \\qquad \\mu_0 = 0,\\quad \\mu_k = 10^{-3}\\, c^{\\,k-1},
 
     where :math:`g` is ``grad`` and :math:`c` is ``damping_growth``. Taking
     absolute eigenvalues is the saddle-free Newton method of Dauphin et al.
     (2014): along a negative-curvature direction the step still descends
-    instead of climbing toward the saddle. A zero eigenvalue at
-    :math:`\\mu_0 = 0` gives a non-finite step, which
-    :func:`first_accepted_step` rejects. JIT/vmap-safe.
+    instead of climbing toward the saddle. The damping is relative to each
+    eigenvalue, so every trial is the Newton step shortened by the same factor:
+    an absolute damping of order :math:`10^{-3} s` would freeze every direction
+    whose curvature is below it, which is all of them on a posterior with
+    condition number above :math:`10^{3}`. The floor :math:`\\epsilon s` is the
+    resolution of the Hessian; a direction below it takes a finite step instead
+    of an infinite one. JIT/vmap-safe.
     """
     sym = 0.5 * (hessian + hessian.T)
     eigenvalues, eigenvectors = jnp.linalg.eigh(sym)
     abs_eigenvalues = jnp.abs(eigenvalues)
-    scale = jnp.max(abs_eigenvalues)
-    k = jnp.arange(n_trials, dtype=float)
-    dampings = jnp.where(k == 0, 0.0, 1e-3 * scale * damping_growth ** (k - 1.0))
+    resolved = jnp.maximum(
+        abs_eigenvalues, jnp.finfo(abs_eigenvalues.dtype).eps * jnp.max(abs_eigenvalues)
+    )
+    k = jnp.arange(n_trials, dtype=resolved.dtype)
+    dampings = jnp.where(k == 0, 0.0, 1e-3 * damping_growth ** (k - 1.0))
     projected = eigenvectors.T @ grad
-    denominators = abs_eigenvalues[None, :] + dampings[:, None]
+    denominators = resolved[None, :] * (1.0 + dampings[:, None])
     steps = -(projected[None, :] / denominators) @ eigenvectors.T
     return steps, dampings
 
@@ -256,7 +264,9 @@ def newton_polish(
 
     Notes
     -----
-    Stops at the first trial round that accepts nothing. Python loop; each
+    Stops at the first trial round that accepts nothing, and after an accepted step
+    that lowers the loss by no more than the machine epsilon of its dtype times
+    ``|loss|``, since a further step cannot be told from rounding. Python loop; each
     round is one call to the compiled trial-loss kernel. Derivatives come from
     the compiled :func:`loss_derivatives` kernel.
     """
@@ -264,10 +274,15 @@ def newton_polish(
     if loss_grad is None or loss_hessian is None:
         loss_grad, loss_hessian = _loss_derivatives_jit(logdensity_fn, position, data_args)
     n_accepted = 0
+    resolution = float(jnp.finfo(position.dtype).eps)
+    previous_loss = None
     for _ in range(max_steps):
         if float(jnp.max(jnp.abs(loss_grad))) <= tol:
             break
         loss0 = float(_trial_losses_jit(logdensity_fn, position[None, :], data_args)[0])
+        if previous_loss is not None and previous_loss - loss0 <= resolution * abs(loss0):
+            break
+        previous_loss = loss0
         new_position, accepted = _step_from(
             position,
             loss_grad,

@@ -27,7 +27,7 @@ _C_KM_S = 299792.458
 _HALPHA = 6564.61  # vacuum [Angstrom]
 
 
-def _skewed_bands(wave, resolution, n_diag=21, skew=1.8):
+def _skewed_bands(wave, resolution, n_diag=39, skew=1.8):
     """Gaussian bands with an inflated red wing — an asymmetry a symmetric
     Gaussian LSF cannot represent, re-normalized so flux is still conserved."""
     bm = gaussian_resolution_bands(jnp.asarray(wave), resolution, n_diag)

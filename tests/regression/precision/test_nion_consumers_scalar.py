@@ -92,7 +92,6 @@ class TestXiIonLogDomain:
         Build a synthetic stellar SED (1000-1700 Å FUV range plus filler)
         and verify xi_ion parity across a grid of log_q_h.
         """
-        from tengri.utils.physics_constants import C_AA
         from tengri.utils.sed_quantities import compute_xi_ion_from_log_qh
 
         # Synthetic wave grid (Angstrom, ascending)
@@ -107,13 +106,11 @@ class TestXiIonLogDomain:
             # Compute via log-domain helper
             xi_ion_log = compute_xi_ion_from_log_qh(log_q_h, sed_flux, wave)
 
-            # Compute via frozen reference (old xi arithmetic)
+            # Reference: xi_ion = Q_H / L_nu(FUV) [Hz/erg] (#3543)
             q_h_linear = pow10(log_q_h)
             fuv = jnp.mean(sed_flux[(wave >= 1000.0) & (wave <= 1700.0)])
-            nu_1500 = C_AA / 1500.0
-            nu_l_uv = fuv * nu_1500
             _TINY = 1e-30
-            xi_ion_ref = q_h_linear / jnp.maximum(nu_l_uv, _TINY)
+            xi_ion_ref = q_h_linear / jnp.maximum(fuv, _TINY)
 
             assert_allclose(xi_ion_log, xi_ion_ref, rtol=1e-12)
 

@@ -308,6 +308,9 @@ class FlatTarget:
         ``(mean, precision_factor)`` of a Gaussian prior ``N(mean, (P^T P)^-1)`` that is not
         the standard one, as left by :meth:`whiten`; None for the standard prior and for a
         prior that is not Gaussian.
+    log_normalization : float
+        The Gaussian normalization ``log_likelihood`` omits [nats], so the evidence a sampler
+        publishes is the exact ``ln Z`` of the data density (#3639). Zero when there is none.
     """
 
     logdensity: Callable[[Any, Any], Any]
@@ -317,6 +320,7 @@ class FlatTarget:
     log_likelihood: Callable | None = None
     prior_is_standard: bool = True
     prior: tuple | None = None
+    log_normalization: float = 0.0
     extras: dict = field(default_factory=dict, compare=False)
 
     @property
@@ -384,6 +388,7 @@ class FlatTarget:
             log_likelihood=(whiten_logdensity(self.likelihood()) if has_likelihood else None),
             prior_is_standard=False,
             prior=prior,
+            log_normalization=self.log_normalization,
             extras={**self.extras, "whitened": True},
         )
 
