@@ -313,7 +313,7 @@ def require_ionizing_coverage(ssp_wave, *, backend: str) -> None:
 # auto-derived (SSP-fit) ionspec coefficients so the Cue neural emulator is never
 # evaluated outside the range it was trained on.
 #
-# Source: the Cue reference code (github.com/efburnham/cue; ``emulator.py``
+# Source: the Cue reference code (github.com/yi-jia-li/cue; ``emulator.py``
 # docstring and the ``np.clip`` bounds of the SSP-fit routine in ``utils.py``):
 # index1 [1, 42], index2 [-0.3, 30], index3 [-1, 14], index4 [-1.7, 8],
 # logLratio1 [-1, 10.1], logLratio2 [-0.5, 1.9], logLratio3 [-0.4, 2.2].

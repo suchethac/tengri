@@ -412,6 +412,10 @@ class NebularGridTable:
     #: Bandpass weight the table's band channels were integrated with (the observation's
     #: ``BandSpec.convention``); the runtime kernels read it, so build and apply agree.
     band_convention: FilterConvention | None = None
+    #: Cue ``cue_clamped_qh_share`` at the build's reference history (#3573). The grid fixes
+    #: the ionizing shape at build, so the published share is this constant: the build-time
+    #: reference history's share; the shape is fixed at build.
+    cue_clamped_qh_share: float | None = None
 
     @property
     def serves_split_bands(self) -> bool:
@@ -1899,7 +1903,9 @@ def precompute_nebular_grid(
         convention=convention,
     )
 
+    ref_share = model.predict_state(ref_params, fixed_values={}).derived.get("cue_clamped_qh_share")
     return NebularGridTable(
+        cue_clamped_qh_share=None if ref_share is None else float(ref_share),
         axis_names=axis_names,
         axes=axes,
         log_line_per_qh=log_line,
