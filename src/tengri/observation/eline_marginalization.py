@@ -1077,18 +1077,32 @@ def _match_to_catalog(targets, catalog_wavelengths, tol_aa):
     return xp.argmin(diffs, axis=-1), within.any(axis=-1), within.sum(axis=-1)
 
 
-def _gather_kinematics(params, fixed_values, groups, index):
-    """Width and offset of every line from its group's parameters (the one gather)."""
+def _gather_kinematics(params, fixed_values, groups, index, absent=(0.0, 0.0)):
+    """Width and offset of every line from its group's parameters (the one gather).
+
+    A name in neither mapping reads ``absent`` (width, offset).
+    """
     values = [
         tuple(
-            jnp.asarray(params.get(name, fixed_values.get(name, 0.0)))
-            for name in kinematic_param_names(group)
+            jnp.asarray(params.get(name, fixed_values.get(name, default)))
+            for name, default in zip(kinematic_param_names(group), absent, strict=True)
         )
         for group in groups
     ]
     sigma = jnp.stack([v[0] for v in values])[index]
     delta_v = jnp.stack([v[1] for v in values])[index]
     return sigma, delta_v
+
+
+def _declared_pair_defaults() -> tuple[float, float]:
+    """The declared default width and offset of the default group, the one declaration."""
+    from tengri.components.nebular._params import ELINE_PARAMS
+    from tengri.protocols.component import declared_default
+
+    return (
+        float(declared_default(ELINE_PARAMS, "eline_sigma_kms")),
+        float(declared_default(ELINE_PARAMS, "eline_delta_v_kms")),
+    )
 
 
 def line_kinematics(params, fixed_values, catalog) -> tuple[jnp.ndarray, jnp.ndarray]:
@@ -1246,7 +1260,8 @@ def line_kinematics_at(
     params : mapping
         Sampled parameter values.
     fixed_values : mapping
-        Fixed parameter values, read when a name is absent from ``params``.
+        Fixed parameter values, read when a name is absent from ``params``; a name in neither
+        reads the declared default of the default pair (100 km/s, 0 km/s).
     observation : Observation or None
         The model's observation (see :func:`kinematic_membership`).
     rest_wavelengths : array_like, shape (n,)
@@ -1269,7 +1284,9 @@ def line_kinematics_at(
     yes, the gather is linear.
     """
     membership = kinematic_membership(observation, rest_wavelengths)
-    return _gather_kinematics(params, fixed_values, membership.groups, membership.index)
+    return _gather_kinematics(
+        params, fixed_values, membership.groups, membership.index, _declared_pair_defaults()
+    )
 
 
 def line_resolution(resolution, wave_obs, line_wavelengths, redshift):

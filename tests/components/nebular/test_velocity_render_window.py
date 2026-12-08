@@ -53,7 +53,7 @@ def _dense(wav, lum, grid, sigma):
 
 
 def _windowed(wav, lum, grid, sigma):
-    return render_nebular_lines(wav, lum, grid, 0.0, sigma)
+    return render_nebular_lines(wav, lum, grid, sigma)
 
 
 def _midpoint_lines(grid: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

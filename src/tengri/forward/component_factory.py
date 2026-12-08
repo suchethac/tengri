@@ -818,6 +818,7 @@ def build_components(
         # seam and set the per-model config as an instance attribute, the same
         # post-construction configuration pattern the seam uses for ``name``.
         shock_component_obj = _resolve_registry_component("nebular", "shock")
+        shock_component_obj.observation = observation
         shock_component_obj.config = ShockNebularConfig(
             norm=shock_norm,
             abundance=shock_abundance,

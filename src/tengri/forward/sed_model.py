@@ -8660,6 +8660,9 @@ class SEDModel:
         # fallback for producers that cannot, and is bit-identical there.
         log_all_lums = None
         all_lums = None
+        # Concrete rest wavelengths of the catalog the lines are taken from (matched to the
+        # observation's kinematic groups); ``None`` when the backend publishes no static one.
+        catalog_np = None
         grid = getattr(self, "_nebular_grid_table", None)
         # A grid tabulates only the wavelengths its own ``enable_fast_nebular``
         # call named (#2561): a grid attached for a photometry-only fit (the
@@ -8734,6 +8737,7 @@ class SEDModel:
                 log_nion = jnp.squeeze(log_nion) if jnp.ndim(log_nion) else log_nion
             log_nion = reconstruction_amplitude_log10(log_nion, full_params)
             all_waves = jnp.asarray(grid.wavelengths)
+            catalog_np = np.asarray(grid.wavelengths)
             # Both lookups (HII and DIG) go through the log10 form: the
             # linear sibling ``reconstruct_nebular_line_lums`` is ~1e40
             # erg/s, out of float32 range (#2269), and mixing two such linear
@@ -8772,6 +8776,9 @@ class SEDModel:
                 )
             all_waves = jnp.asarray(state.derived["line_waves"])
             all_lums = jnp.asarray(state.derived["line_lums"])
+            from tengri.forward.properties import _published_line_wavelengths_static
+
+            catalog_np = _published_line_wavelengths_static(self, self._nebular_backend)
             # ``line_lums`` is the LINEAR erg/s catalog and a strong optical line is
             # ~1e40 against a float32 max of 3.4e38, so it arrives here already
             # ``inf`` in float32 (measured: 84 of Cue's 128 lines). The backend
@@ -8927,17 +8934,15 @@ class SEDModel:
         if full_params is None:
             full_params = self._evaluation_params(params, fixed_values)
         z_line = self._get_redshift(params, fixed_values=fixed_values)
-        from tengri.forward.properties import _published_line_wavelengths_static
-
+        if catalog_np is not None and target_wavelengths is not None:
+            nearest = np.argmin(
+                np.abs(catalog_np[None, :] - np.asarray(target_wavelengths)[:, None]), axis=1
+            )
+            kinematic_waves = catalog_np[nearest]
+        else:
+            kinematic_waves = catalog_np
         igm_T = self._line_igm_transmission(
-            full_params,
-            selected_waves,
-            z_line,
-            kinematic_waves=(
-                _published_line_wavelengths_static(self, self._nebular_backend)
-                if target_wavelengths is None
-                else np.asarray(target_wavelengths)
-            ),
+            full_params, selected_waves, z_line, kinematic_waves=kinematic_waves
         )
         # ``log10_magnitude``, not a bare ``jnp.log10``: a line
         # blueward of the Lyman limit at high z (or deep in a Gunn-Peterson

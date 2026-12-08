@@ -1972,9 +1972,7 @@ def _split_band_fields(
     if request is None:
         lnz = ln1pz_grid(ref_z, ref_z, 1)
         profiles = jax.vmap(
-            lambda unit: render_nebular_lines(
-                shifted_waves, unit, jnp.asarray(wave_np), 0.0, sigma
-            )
+            lambda unit: render_nebular_lines(shifted_waves, unit, jnp.asarray(wave_np), sigma)
         )(jnp.eye(n_lines))
         kernel = rendered_line_band_kernel(
             profiles, wave_np, filter_waves, filter_trans, ref_z, convention=convention
@@ -2019,9 +2017,9 @@ def _split_band_fields(
             "cont_subband_frac": jnp.asarray(frac),
             "cont_subband_waves_rest": jnp.asarray(lam),
         }
-    unit = jax.vmap(
-        lambda e: render_nebular_lines(shifted_waves, e, jnp.asarray(wave_np), 0.0, sigma)
-    )(jnp.eye(n_lines))  # (n_lines, n_wave): each line's rendered profile [1/Hz]
+    unit = jax.vmap(lambda e: render_nebular_lines(shifted_waves, e, jnp.asarray(wave_np), sigma))(
+        jnp.eye(n_lines)
+    )  # (n_lines, n_wave): each line's rendered profile [1/Hz]
     unit = np.asarray(unit)
     dlam = np.gradient(wave_np)
     center = np.clip(np.searchsorted(wave_np, np.asarray(sed_line_waves)), 2, wave_np.size - 3)

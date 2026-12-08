@@ -129,7 +129,7 @@ def test_halpha_kernel_matches_instrument_only_formula():
     wave_rest = jnp.linspace(6500.0, 6630.0, 20000)
     sigma_gas = 100.0
     line_sed = render_nebular_lines(
-        jnp.array([_HALPHA_REST]), jnp.array([1e40]), wave_rest, 0.0, sigma_gas
+        jnp.array([_HALPHA_REST]), jnp.array([1e40]), wave_rest, sigma_gas
     )
     for z in (0.0, 0.05):
         wave_obs = wave_rest * (1.0 + z)
@@ -416,7 +416,7 @@ def test_mutation_line_routed_back_through_stellar_kernel_would_fail_invariance(
     wave_rest = jnp.linspace(6500.0, 6630.0, 20000)
     sigma_gas = 100.0
     line_sed = render_nebular_lines(
-        jnp.array([_HALPHA_REST]), jnp.array([1e40]), wave_rest, 0.0, sigma_gas
+        jnp.array([_HALPHA_REST]), jnp.array([1e40]), wave_rest, sigma_gas
     )
     sigma_inst_kms = 150.0
     resolution = _resolution_for_sigma_inst(sigma_inst_kms)

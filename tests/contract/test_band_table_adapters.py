@@ -221,7 +221,7 @@ def test_shock_coefficients_equal_the_integral_of_each_delta_line():
     assert coeff.shape == (n_lines, 2, len(_CENTERS))
     for i in range(n_lines):
         lum = jnp.eye(n_lines)[i]
-        sed = render_nebular_lines(line_waves, lum, wave, 0.0, 0.0)
+        sed = render_nebular_lines(line_waves, lum, wave, 0.0)
         expected = jnp.stack(
             [
                 lnu_filter_integral_batch(

@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import functools
 import warnings
+from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 
@@ -804,14 +805,13 @@ def compute_shock_sed(
     shock_b_over_sqrt_n: float = DEFAULT_SHOCK_B_OVER_SQRT_N,
     shock_abundance: str = "solar",
     shock_component: str = "combined",
-    line_sigma_aa: float = 0.0,
-    line_sigma_kms: float = 0.0,
+    line_sigma_kms: float | Callable = 0.0,
     templates: ShockTemplateGrid | None = None,
 ) -> jnp.ndarray:
     """Compute shock emission line SED.
 
     Places MAPPINGS V (3MdBs) shock emission lines on an arbitrary wavelength
-    grid as Gaussians (``line_sigma_aa > 0``) or delta functions.
+    grid as Gaussians of velocity width ``line_sigma_kms`` (a width of 0 is a delta line).
 
     Parameters
     ----------
@@ -829,8 +829,10 @@ def compute_shock_sed(
         Abundance set (see ``shock_line_ratios``).
     shock_component : str
         ``"shock"``, ``"precursor"``, or ``"combined"``.
-    line_sigma_aa : float
-        Gaussian line width in Å.  ``0`` → delta function into nearest pixel.
+    line_sigma_kms : float, array_like or callable, optional
+        Line velocity dispersion [km/s]: a scalar, a width per line, or a callable
+        ``kinematics(line_wavelengths) -> (sigma_kms, delta_v_kms)`` (see
+        :func:`~tengri.components.nebular._shared.render_nebular_lines`).
     templates : ShockTemplateGrid, optional
         Pre-loaded ratio cubes threaded as a JIT argument instead of baked into
         the graph as 3.73 MB of constants (#1694). Forwarded to
@@ -846,10 +848,8 @@ def compute_shock_sed(
     **JIT-compatible**: yes, all operations use ``jnp`` primitives and
     calls to ``_shock_line_arrays`` and ``_render_lines``.
 
-    **Line placement**: Emission lines are placed as Gaussian profiles
-    (if ``line_sigma_aa > 0``) or delta functions (if ``line_sigma_aa = 0``).
-    Delta functions scatter energy into the nearest pixel, normalized
-    by pixel width to preserve flux.
+    **Line placement**: Emission lines are Gaussians integrated over the grid cells
+    (a width of 0 puts a line in its cell), normalized by cell width to preserve flux.
 
     """
     line_waves, line_lums = _shock_line_arrays(
@@ -862,4 +862,4 @@ def compute_shock_sed(
         templates=templates,
     )
 
-    return _render_lines(line_waves, line_lums, wavelength, line_sigma_aa, line_sigma_kms)
+    return _render_lines(line_waves, line_lums, wavelength, line_sigma_kms)

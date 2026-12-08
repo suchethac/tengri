@@ -35,8 +35,7 @@ def test_velocity_profile_conserves_flux_across_widths():
     """∫ profile dν == Σ line_lum, independent of the line width."""
     wave = jnp.geomspace(3000.0, 9000.0, 30000)  # all three lines well inside
     totals = [
-        _integrate_nu(wave, render_nebular_lines(_LW, _LL, wave, 0.0, s))
-        for s in (50.0, 100.0, 300.0)
+        _integrate_nu(wave, render_nebular_lines(_LW, _LL, wave, s)) for s in (50.0, 100.0, 300.0)
     ]
     for t in totals:
         assert t == pytest.approx(float(_LL.sum()), rel=2e-3)
@@ -49,7 +48,7 @@ def test_velocity_scaling_equal_fwhm_in_kms():
     """A constant km/s width gives every line the same velocity FWHM (Δλ ∝ λ)."""
     sig = 150.0
     wave = jnp.linspace(4700.0, 6700.0, 60000)
-    sed = np.asarray(render_nebular_lines(_LW, _LL, wave, 0.0, sig))
+    sed = np.asarray(render_nebular_lines(_LW, _LL, wave, sig))
     w = np.asarray(wave)
 
     def fwhm_kms(c):
@@ -68,7 +67,7 @@ def test_velocity_scaling_equal_fwhm_in_kms():
 def test_compact_support_zero_far_from_lines():
     """Far from any line the render is zero to the 9-sigma window."""
     wave = jnp.linspace(3900.0, 4100.0, 500)  # no line within (nearest is Hβ 4861)
-    sed = np.asarray(render_nebular_lines(_LW, _LL, wave, 0.0, 100.0))
+    sed = np.asarray(render_nebular_lines(_LW, _LL, wave, 100.0))
     assert np.all(sed == 0.0)
 
 
@@ -76,9 +75,9 @@ def test_compact_support_zero_far_from_lines():
 def test_velocity_profile_jit_and_grad_safe():
     """The width may be a *traced* (fittable) parameter under jax.jit / jax.grad."""
     wave = jnp.linspace(4800.0, 5100.0, 4000)
-    out = jax.jit(lambda s: render_nebular_lines(_LW, _LL, wave, 0.0, s))(100.0)
+    out = jax.jit(lambda s: render_nebular_lines(_LW, _LL, wave, s))(100.0)
     assert np.all(np.isfinite(np.asarray(out)))
-    g = jax.jit(jax.grad(lambda s: jnp.sum(render_nebular_lines(_LW, _LL, wave, 0.0, s))))(100.0)
+    g = jax.jit(jax.grad(lambda s: jnp.sum(render_nebular_lines(_LW, _LL, wave, s))))(100.0)
     assert np.isfinite(g)
     assert np.any(g != 0.0), (
         "`g` is identically zero — finite is not enough, "
@@ -89,21 +88,20 @@ def test_velocity_profile_jit_and_grad_safe():
 def test_zero_width_keeps_the_line_flux():
     """Width 0 puts each line in its cell: finite, and the flux is the line luminosity."""
     wave = jnp.geomspace(3000.0, 9000.0, 30000)
-    sed = render_nebular_lines(_LW, _LL, wave, 0.0, 0.0)
+    sed = render_nebular_lines(_LW, _LL, wave, 0.0)
     assert np.all(np.isfinite(np.asarray(sed)))
     assert _integrate_nu(wave, sed) == pytest.approx(float(_LL.sum()), rel=2e-3)
 
 
-def test_render_dispatch_prefers_velocity_then_aa():
-    """render_nebular_lines: velocity by default; legacy Å Gaussian when set."""
+def test_a_wider_line_has_a_lower_peak():
+    """The width is a velocity dispersion: a wider line spreads the same flux lower."""
     wave = jnp.linspace(4800.0, 5100.0, 4000)
-    vel = np.asarray(render_nebular_lines(_LW, _LL, wave, 0.0, 100.0))
-    aa = np.asarray(render_nebular_lines(_LW, _LL, wave, 5.0, 0.0))  # legacy Å Gaussian path
-    # Both render real lines but with different profiles → different peak heights.
-    assert vel.max() > 0 and aa.max() > 0
-    # atol=0: the absolute luminosities are tiny (~1e-12), so the default atol
-    # would mask a real difference in peak height.
-    assert not np.isclose(vel.max(), aa.max(), rtol=0.1, atol=0.0)
+    narrow = np.asarray(render_nebular_lines(_LW, _LL, wave, 100.0))
+    wide = np.asarray(render_nebular_lines(_LW, _LL, wave, 300.0))
+    assert wide.max() > 0
+    # atol=0: the absolute luminosities are tiny (~1e-12), so the default atol would mask a
+    # real difference in peak height.
+    assert not np.isclose(narrow.max(), wide.max(), rtol=0.1, atol=0.0)
 
 
 def test_param_registers_with_nebular_fittable():
