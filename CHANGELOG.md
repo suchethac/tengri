@@ -1,6 +1,7 @@
 ## [Unreleased]
 
 ### Fixed
+- **The log-likelihood of a runtime-redshift model follows each fit's redshift (#3607).** `build_loglikelihood_fn` and `build_loglikelihood_unbounded_fn` ignored the per-fit redshift in `data_args`, so a second Fitter on the same model at another `params_override` redshift returned the first fitter's log-likelihood while its loss was correct. All three builders now resolve the physical parameters through one helper, `_physical_params`, in `tengri.inference.loss_functions`.
 - **The energy-balance LUT holds its edge value beyond the optical-depth grid instead of absorbing all intrinsic light (#3611).** `_interp_bracket` returned zero weights more than one grid spacing outside the grid, so the absorbed luminosity jumped to the full intrinsic value (a toy with 50% transmission read 100% absorbed beyond the grid); the query is now held at the nearest node, as the other hull clamps do. A zero infrared flux in float32 gave a NaN `log_L_ir_emergent` and gradient, because the log floor 1e-40 is subnormal there: the floor is now `representable_floor(1e-40)` and the transmission divide is guarded so a zero-flux gradient is finite (#3611).
 
 - **Feltre and Synthesizer NLR line luminosities stay finite in float32 at Q_H ~ 1e53.** The line is now summed in log10 and exponentiated once, so `10**log_qh` is never formed linearly, and the gradient with respect to `log_qh` is finite. (#3626)
