@@ -1001,6 +1001,20 @@ def _cell_fraction(target, grid, idx):
     return jnp.where(finite, frac, jnp.where(target == left, 0.0, 1.0))
 
 
+def _hold_nearest_photon(ionspec_col, logq_col):
+    """Replace each no-photon metallicity node by its nearest photon-bearing node (#3573).
+
+    ``ionspec_col`` (n_met, 7) and ``logq_col`` (n_met,) at one age. Ties go to the lower
+    node. A column with no photons is returned unchanged (argmin picks its own row 0).
+    Index-based, so a NaN in a no-photon row is gathered away, never arithmetically mixed.
+    """
+    real = logq_col > _NO_IONIZING_LOG_Q
+    node = jnp.arange(logq_col.shape[0])
+    dist = jnp.where(real[None, :], jnp.abs(node[:, None] - node[None, :]), logq_col.shape[0])
+    src = jnp.argmin(dist, axis=1)
+    return ionspec_col[src], logq_col[src]
+
+
 def interpolate_ionizing_params(
     ionspec_table: jnp.ndarray,
     logqion_table: jnp.ndarray,
@@ -1046,17 +1060,17 @@ def interpolate_ionizing_params(
     **Clipping**: Target (log_z, log_age_yr) are clipped to grid bounds
     before interpolation to prevent extrapolation artifacts.
 
-    **Metallicity read** (#3560): the two bracketing age columns are interpolated
-    linearly in age, then read across metallicity in one PCHIP read with a
-    no-photon mask. The metallicity read is native-slope PCHIP over the nodes that
-    carry ionizing photons; a stencil that reaches a no-photon node (``logqion_table
-    <= -99``, no Lyman continuum, zero shape row) is masked to its bracketing pair
-    (2-node linear), so the sentinel never enters a read. The sentinel is finite and
-    NaN fails the same test, so no NaN enters the forward value or its gradient.
-    Measured reason for the mask: reading Q_H in linear space with PCHIP everywhere
-    (no sentinel) was 0.85% worst H-beta against a reference that re-reads the SSP
-    spectra, above the 0.8% of this read, so the mask stays. The shipped table has
-    17 masked cells.
+    **Metallicity read** (#3560, #3573): before the age step, each of the two
+    bracketing age columns is held: every no-photon metallicity node (``logqion_table
+    <= -99``, zero shape row) takes the ``ionspec`` and ``logqion`` of its nearest
+    photon-bearing node at that age (ties to the lower node). The age step is linear,
+    and the metallicity read is one native-slope PCHIP over the held column, so no
+    sentinel enters a read. A column with no photons is kept at the sentinel. Held
+    values are gathered by index, so no NaN enters the forward value or its gradient.
+    On the shipped table (15 metallicity x 93 age nodes, 202 no-photon cells in 21
+    age columns) the hold changes the read of 220 (metallicity cell, age) pairs: those
+    whose 4-node stencil (``iz-1..iz+2``) reaches a no-photon node in either bracketing
+    column. Of these, 203 have a no-photon bracket node and 17 only a stencil end node.
 
     **Infinite grid edges** (#1001): SSP grids with an age-0 anchor bin
     carry ``log10(age) = -inf`` as the first age entry, making the first
@@ -1076,31 +1090,17 @@ def interpolate_ionizing_params(
     log_z_c = jnp.clip(log_z, ssp_lgmet[0], ssp_lgmet[-1])
     log_age_c = jnp.clip(log_age_yr, ssp_log_age_yr[0], ssp_log_age_yr[-1])
 
-    iz = jnp.clip(jnp.searchsorted(ssp_lgmet, log_z_c) - 1, 0, len(ssp_lgmet) - 2)
     ia = jnp.clip(jnp.searchsorted(ssp_log_age_yr, log_age_c) - 1, 0, len(ssp_log_age_yr) - 2)
 
-    fz = _cell_fraction(log_z_c, ssp_lgmet, iz)
     fa = _cell_fraction(log_age_c, ssp_log_age_yr, ia)
 
-    # Age step: linear between the two bracketing columns, shapes (n_met, 7) and (n_met,).
-    col_ion = (1 - fa) * ionspec_table[:, ia] + fa * ionspec_table[:, ia + 1]
-    col_q = (1 - fa) * logqion_table[:, ia] + fa * logqion_table[:, ia + 1]
+    # Hold (#3573) each bracketing column, then the age step and the metallicity read.
+    ion_a, q_a = _hold_nearest_photon(ionspec_table[:, ia], logqion_table[:, ia])
+    ion_b, q_b = _hold_nearest_photon(ionspec_table[:, ia + 1], logqion_table[:, ia + 1])
+    col_ion = (1 - fa) * ion_a + fa * ion_b
+    col_q = (1 - fa) * q_a + fa * q_b
 
-    # Metallicity step (#3560): one PCHIP read across Z, masked where the 4-node stencil
-    # (iz-1..iz+2) reaches a no-photon node. Masked targets take the 2-node linear read
-    # instead, so the sentinel (Q_H = -99, zero shape, finite) never enters a read.
-    n_met = len(ssp_lgmet)
-    stencil = jnp.clip(iz + jnp.arange(-1, 3), 0, n_met - 1)
-    real = (logqion_table[:, ia] > _NO_IONIZING_LOG_Q) & (
-        logqion_table[:, ia + 1] > _NO_IONIZING_LOG_Q
-    )
-    photon_stencil = jnp.all(real[stencil])
-    pchip_ion = read_met(col_ion, ssp_lgmet, log_z_c)
-    pchip_q = read_met(col_q, ssp_lgmet, log_z_c)
-    lin_ion = (1 - fz) * col_ion[iz] + fz * col_ion[iz + 1]
-    lin_q = (1 - fz) * col_q[iz] + fz * col_q[iz + 1]
-
-    ionspec = jnp.where(photon_stencil, pchip_ion, lin_ion)
-    logqion = jnp.where(photon_stencil, pchip_q, lin_q)
+    ionspec = read_met(col_ion, ssp_lgmet, log_z_c)
+    logqion = read_met(col_q, ssp_lgmet, log_z_c)
 
     return ionspec, logqion
