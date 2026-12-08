@@ -150,3 +150,12 @@ class TestTheFloorCannotRescueNaN:
         eigenvalues = np.linalg.eigvalsh(np.asarray(metric))
         assert np.all(np.isfinite(metric))
         assert np.all(eigenvalues > 0), eigenvalues
+
+
+class TestTracedInputIsRefusedByName:
+    def test_a_traced_metric_raises_array_conversion_not_a_wrong_diagnosis(self):
+        """The finiteness check reads the concrete array, so tracing it fails loudly."""
+        import jax
+
+        with pytest.raises(jax.errors.TracerArrayConversionError):
+            jax.jit(metric_preconditioner)(jnp.eye(2))

@@ -268,7 +268,7 @@ def test_building_the_preconditioner_is_documented_as_not_jit_safe():
     """
     metric = np.diag([1.0, 4.0])
     log_p = _gaussian_logdensity(metric)
-    with pytest.raises(jax.errors.TracerBoolConversionError):
+    with pytest.raises(jax.errors.TracerArrayConversionError):
         jax.jit(lambda x: preconditioned_logdensity(log_p, x, 0.0)[2])(jnp.zeros(2))
 
 

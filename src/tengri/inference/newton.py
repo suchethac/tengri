@@ -264,7 +264,9 @@ def newton_polish(
 
     Notes
     -----
-    Stops at the first trial round that accepts nothing. Python loop; each
+    Stops at the first trial round that accepts nothing, and after an accepted step
+    that lowers the loss by no more than the machine epsilon of its dtype times
+    ``|loss|``, since a further step cannot be told from rounding. Python loop; each
     round is one call to the compiled trial-loss kernel. Derivatives come from
     the compiled :func:`loss_derivatives` kernel.
     """
@@ -272,10 +274,15 @@ def newton_polish(
     if loss_grad is None or loss_hessian is None:
         loss_grad, loss_hessian = _loss_derivatives_jit(logdensity_fn, position, data_args)
     n_accepted = 0
+    resolution = float(jnp.finfo(position.dtype).eps)
+    previous_loss = None
     for _ in range(max_steps):
         if float(jnp.max(jnp.abs(loss_grad))) <= tol:
             break
         loss0 = float(_trial_losses_jit(logdensity_fn, position[None, :], data_args)[0])
+        if previous_loss is not None and previous_loss - loss0 <= resolution * abs(loss0):
+            break
+        previous_loss = loss0
         new_position, accepted = _step_from(
             position,
             loss_grad,

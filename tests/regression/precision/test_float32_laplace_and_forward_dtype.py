@@ -118,7 +118,7 @@ def _laplace_moments(fixture: str, x64: bool):
         post = _fitter(fixture).run("laplace", key=jax.random.PRNGKey(2), n_samples=N_SAMPLES)
         names = sorted(post.samples)
         draws = np.stack([np.asarray(post.samples[n], dtype=np.float64) for n in names], axis=1)
-    return draws.mean(axis=0), np.cov(draws.T)
+    return draws.mean(axis=0), np.cov(draws.T), post.diagnostics
 
 
 @functools.cache
@@ -171,9 +171,10 @@ def test_float32_gradient_is_finite_and_nonzero(fixture):
 
 @pytest.mark.parametrize("fixture", FIXTURES)
 def test_float32_laplace_is_served_and_matches_float64(fixture):
-    (mean64, cov64), (mean32, cov32) = _runs(fixture)
+    (mean64, cov64, _), (mean32, cov32, diagnostics32) = _runs(fixture)
     assert np.all(np.isfinite(mean32)) and np.all(np.isfinite(cov32))
     assert np.any(mean32 != 0.0) and np.any(cov32 != 0.0)
+    assert diagnostics32["curvature_dtype"] == "float32"  # below the float64 fallback limit
     mean_bar, cov_bar = LAPLACE_BAR[fixture]
     assert np.max(np.abs(mean32 - mean64) / np.sqrt(np.diag(cov64))) < mean_bar
     assert np.max(np.abs(cov32 - cov64)) / np.max(np.abs(cov64)) < cov_bar
@@ -221,3 +222,120 @@ def test_forward_dtype_rejects_other_dtypes():
             forward_dtype="float16",
             **recipes.mock_recovery_minimal(),
         )
+
+
+class _RecordingModel:
+    """The slice of a model the Laplace backend touches: the decline record."""
+
+    def __init__(self):
+        self.declines = []
+
+    def record_decline(self, name, slot, reason):
+        self.declines.append((name, slot, reason))
+
+
+def _rotated_posterior(condition: float):
+    """A zero-mean Gaussian whose precision ``Q^T diag(w) Q`` has the given condition number.
+
+    ``Q`` and ``w`` are float64 numpy constants, so float32 mode rounds ``Q`` to 6e-8 and
+    that rounding alone moves the weakest eigenvalue by ``1e-7 * condition``.
+    """
+    rng = np.random.RandomState(3)
+    q, _ = np.linalg.qr(rng.normal(size=(4, 4)))
+    w = np.logspace(0.0, np.log10(condition), 4)
+
+    def logdensity(x, _data_args):
+        z = jnp.asarray(q) @ x
+        return -0.5 * jnp.sum(jnp.asarray(w) * z * z)
+
+    return logdensity
+
+
+def _run_rotated(condition: float, x64: bool, model):
+    from tengri.inference.backends.laplace import run_laplace
+
+    with jax.enable_x64(x64):
+        post = run_laplace(
+            key=jax.random.PRNGKey(5),
+            logdensity_fn=_rotated_posterior(condition),
+            data_args=None,
+            position=jnp.zeros(4),
+            unravel_fn=lambda v: {"x": v},
+            to_physical_fn=lambda p: p,
+            model=model,
+            n_samples=N_SAMPLES,
+            verbose=False,
+        )
+        return np.cov(np.asarray(post.samples["x"], dtype=np.float64).T), post
+
+
+def test_float32_laplace_past_the_curvature_limit_is_redone_in_float64_and_recorded():
+    """Condition number 1e8: float32 cannot hold the covariance, so float64 serves it.
+
+    Measured: epsilon * condition = 12 against the limit 0.3 (the 1.9e6 fixture above sits
+    at 0.22 and stays in float32); the float32 Hessian of this posterior is wrong by more
+    than its weakest eigenvalue.
+    """
+    model = _RecordingModel()
+    cov32, post32 = _run_rotated(1e8, False, model)
+    cov64, post64 = _run_rotated(1e8, True, _RecordingModel())
+    assert post64.diagnostics["curvature_dtype"] == "float64"
+    assert post32.diagnostics["curvature_dtype"] == "float64"
+    assert [(n, s) for n, s, _ in model.declines] == [("laplace", "float32_curvature")]
+    assert "float32 cannot resolve" in model.declines[0][2]
+    assert post32.samples["x"].dtype == jnp.float32
+    assert np.max(np.abs(cov32 - cov64)) / np.max(np.abs(cov64)) < 0.05
+
+
+def _line_model(dtype: str):
+    """Photometry, spectroscopy and Cue lines on the bare-stellar grid, under x64."""
+    from tengri import DEFAULT, Fixed
+
+    obs = Observation(
+        photometry=Photometry.from_names(["sdss_g", "sdss_r"]),
+        spectroscopy=Spectroscopy(wave_obs=jnp.logspace(3.5, 3.9, 40), calibration_order=0),
+    )
+    recipe = recipes.mock_recovery_minimal()
+    recipe["neb"] = {"type": "cue", "all_params": Fixed(DEFAULT)}
+    model = SEDModel.build(
+        ssp_data=load_ssp_data(_SSP), observation=obs, forward_dtype=dtype, **recipe
+    )
+    return model, model.spec.sample(jax.random.PRNGKey(0))
+
+
+@functools.cache
+def _line_outputs(dtype: str):
+    with jax.enable_x64(True):
+        model, params = _line_model(dtype)
+        halpha = jnp.asarray([6564.61])
+        return {
+            "predict_spectrum": model.predict_spectrum(params).dtype,
+            "predict_magnitudes": model.predict_magnitudes(params).dtype,
+            "predict_line_fluxes": model.predict_line_fluxes(
+                params, target_wavelengths=halpha
+            ).dtype,
+            # The kernel the Fitter evaluates.
+            "fitter_observables": {
+                str(leaf.dtype) for leaf in jax.tree.leaves(model.predict_observables_jit(params))
+            },
+            # The forward state: not cast, so it shows the dtype the chain computes in.
+            "state_sed": model.predict_state(params).sed_observed.dtype,
+        }
+
+
+@pytest.mark.parametrize("dtype", ["float32", "float64"])
+def test_forward_dtype_sets_every_output_path(dtype):
+    out = _line_outputs(dtype)
+    for name in ("predict_spectrum", "predict_magnitudes", "predict_line_fluxes"):
+        assert out[name] == jnp.dtype(dtype), name
+    assert out["fitter_observables"] == {dtype}
+
+
+def test_forward_dtype_float32_is_tables_and_outputs_not_arithmetic():
+    """With float64 parameters under x64 the chain promotes back to float64.
+
+    The forward state is the intermediate the chain returns: it is float64 although
+    ``forward_dtype="float32"``, which is why the knob is documented as float32 tables
+    plus a float32 output cast and not as float32 arithmetic end to end.
+    """
+    assert _line_outputs("float32")["state_sed"] == jnp.float64

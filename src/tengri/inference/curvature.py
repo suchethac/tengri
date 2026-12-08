@@ -56,67 +56,50 @@ def derivatives(fn: Callable, x, *args):
     return value, grad, 0.5 * (hess + hess.T)
 
 
-def require_finite_derivatives(
-    grad_flat,
-    hessian=None,
-    unravel_fn=None,
-    *,
-    refusal: str = "Laplace approximation refused",
-    remedy: str = (
-        "so there is no covariance or evidence to report. Fix the named parameter(s), "
-        "or use a gradient-free method such as method='nss'."
-    ),
-) -> None:
-    """Refuse a curvature consumer whose gradient or Hessian is non-finite (#3546).
+def _by_index(flat):
+    """Name the coordinates of a flat vector ``x[i]``: the default ``unravel_fn``."""
+    return {f"x[{i}]": flat[i] for i in range(flat.shape[0])}
 
-    The one non-finite check on the derivatives of the log-density: a NaN entry makes
-    the covariance, the metric and the evidence NaN, so it is named here instead of
-    reaching an eigensolver.
+
+def require_finite_derivatives(quantities, unravel_fn=_by_index, *, context: str) -> None:
+    """Refuse a curvature consumer whose derivatives or expansion point are non-finite.
+
+    The one non-finite check: a NaN entry makes the covariance, the metric and the
+    evidence NaN, so it is named here instead of reaching an eigensolver.
 
     Parameters
     ----------
-    grad_flat : array_like, shape (D,) or None
-        Gradient of the loss at the expansion point (or any flat vector that must be
-        finite there).
-    hessian : array_like, shape (D, D), optional
-        Hessian or metric at the expansion point.
+    quantities : mapping of str to array_like
+        What must be finite, by name: ``{"gradient": g, "Hessian": H}``, or
+        ``{"expansion point": x}``. A vector is checked entry by entry, a matrix by
+        its diagonal, then its rows.
     unravel_fn : callable, optional
-        Maps a flat ``(D,)`` vector to the parameter dict; without it the coordinates
-        are named ``x[i]``.
-    refusal : str, optional
-        Leading words of the message: which consumer refuses.
-    remedy : str, optional
-        What the caller can do, last words of the message.
+        Maps a flat ``(D,)`` vector to the parameter dict; the default names the
+        coordinates ``x[i]``.
+    context : str
+        The consumer and what the caller can do, e.g. ``"Laplace approximation refused
+        (...)"``; the first words of the message.
 
     Raises
     ------
     NonFiniteGradientError
-        If an entry is NaN or infinite, naming the parameters whose row is affected.
+        Naming the quantity and the parameters whose entries or rows are non-finite.
     """
-    bad_grad = np.zeros(0, dtype=bool)
-    if grad_flat is not None:
-        bad_grad = ~np.isfinite(np.asarray(grad_flat, dtype=float))
-    bad_hessian = np.zeros(0, dtype=bool)
-    if hessian is not None:
-        hessian_finite = np.isfinite(np.asarray(hessian, dtype=float))
-        # A parameter's own curvature names it; cross terms alone fall back to the rows.
-        bad_hessian = ~np.diag(hessian_finite)
-        if not bad_hessian.any():
-            bad_hessian = ~hessian_finite.all(axis=1)
-    if not (bad_grad.any() or bad_hessian.any()):
-        return
-    which = "gradient" if bad_grad.any() else "Hessian"
-    flagged = bad_grad if bad_grad.any() else bad_hessian
-    if unravel_fn is None:
-        names = tuple(f"x[{i}]" for i in np.flatnonzero(flagged))
-    else:
-        names = nonfinite_parameter_names(flagged, unravel_fn)
-    raise NonFiniteGradientError(
-        f"{refusal}: the {which} of the objective with respect to "
-        f"{', '.join(repr(name) for name in names)} is non-finite at the expansion point, "
-        f"{remedy}",
-        parameters=names,
-    )
+    for which, value in quantities.items():
+        finite = np.isfinite(np.asarray(value, dtype=float))
+        if finite.ndim == 2:
+            # A parameter's own curvature names it; cross terms alone fall back to the rows.
+            flagged = ~np.diag(finite)
+            flagged = flagged if flagged.any() else ~finite.all(axis=1)
+        else:
+            flagged = ~finite
+        if flagged.any():
+            names = nonfinite_parameter_names(flagged, unravel_fn)
+            raise NonFiniteGradientError(
+                f"{context}: non-finite {which} entries for "
+                f"{', '.join(repr(name) for name in names)}.",
+                parameters=names,
+            )
 
 
 def nonfinite_parameter_names(nonfinite_flat, unravel_fn: Callable) -> tuple[str, ...]:

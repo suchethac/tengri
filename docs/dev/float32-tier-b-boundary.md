@@ -334,15 +334,18 @@ finiteness guard passes that mutation clean.
 
 ## Summary
 
-> **Update: `forward_dtype` is real again.** It was inert from 2026-05-20 (the casts went
-> out with `1e57d973d`) until it was wired back in: the SSP tables are held in the
-> requested dtype, the observables leave in it, and it is part of `compile_signature`
-> so the two precisions never share a kernel. Parameters are not cast (a float32
-> parameter in a float64 chain overflows the AGN luminosities, measured), and the
-> forward state keeps the dtype the chain computes in. The only mode that runs float32 arithmetic throughout is **pure** float32,
-> `jax.enable_x64(False)`, which is what the rest of this document measures. The
-> "validated against float64 (rtol <= 3e-3)" claim quoted in older revisions compared
-> float64 with float64 while the knob was inert.
+> **Update: `forward_dtype` is real again, as float32 tables and a float32 output cast.**
+> It was inert from 2026-05-20 (the casts went out with `1e57d973d`) until it was wired
+> back in: the SSP tables are held in the requested dtype, and photometry, spectrum,
+> magnitudes, line fluxes and the observables the `Fitter` evaluates are returned in it.
+> It is not float32 arithmetic end to end. Parameters are not cast (a float32 parameter
+> in a float64 chain overflows the AGN luminosities, measured), so with float64
+> parameters under x64 the chain promotes back to float64 after the tables, and
+> `predict_state` and `predict(...)` are not cast. It is part of `compile_signature` so
+> the two precisions never share a kernel. The only mode that runs float32 arithmetic
+> throughout is **pure** float32, `jax.enable_x64(False)`, which is what the rest of
+> this document measures. The "validated against float64 (rtol <= 3e-3)" claim quoted
+> in older revisions compared float64 with float64 while the knob was inert.
 
 **Tier B (pure float32 / Metal end-to-end) requires:**
 1. ~~Q_H integral reparametrization (log10 contract) and consumer update.~~ **DONE** — the

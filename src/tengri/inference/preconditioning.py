@@ -323,13 +323,11 @@ def metric_preconditioner(metric: jnp.ndarray) -> LinearPreconditioner:
     # floor in ``negative_hessian_metric`` cannot help there: ``jnp.maximum(nan,
     # floor)`` is ``nan``, so the floor is a no-op exactly when it is needed.
     require_finite_derivatives(
-        None,
-        metric,
-        refusal="metric cannot be factorized",
-        remedy=(
-            "so a diverged MAP or a log-density that is NaN at the expansion point reached "
-            "the metric; the eigenvalue floor cannot repair it. Check the initial point is "
-            "finite, or pass precondition=False to sample without whitening."
+        {"metric": metric},
+        context=(
+            "metric cannot be factorized: a diverged MAP or a log-density that is NaN at the "
+            "expansion point reached it, and the eigenvalue floor cannot repair it. Check the "
+            "initial point is finite, or pass precondition=False to sample without whitening"
         ),
     )
     lower = jnp.linalg.cholesky(metric)
@@ -391,8 +389,8 @@ def preconditioned_logdensity(
     Notes
     -----
     **Not JIT-safe**, the positive-definiteness check in
-    :func:`metric_preconditioner` reads a concrete boolean and raises
-    ``TracerBoolConversionError`` under trace. Call once per fit, outside any
+    :func:`metric_preconditioner` reads concrete values and raises
+    ``TracerArrayConversionError`` under trace. Call once per fit, outside any
     transform, then pass ``wrapped`` to the sampler as its static log-density.
     The returned ``wrapped`` callable is itself fully traceable.
     """
@@ -428,18 +426,16 @@ def _reject_nonfinite_expansion_point(init_flat: jnp.ndarray) -> None:
     that function is documented JIT/grad/vmap-safe and reading a concrete boolean
     inside it would break that contract; every caller of this one is already non-JIT.
 
-    ``bool`` rather than ``int`` on the gate: under trace this raises
-    ``TracerBoolConversionError``, the same signal ``metric_preconditioner``'s guard
-    gives, so "you traced this" has one failure mode instead of two. The count is only
-    computed for the message.
+    The check reads the concrete array, so under trace it raises
+    ``TracerArrayConversionError``, the same signal ``metric_preconditioner``'s guard
+    gives: "you traced this" has one failure mode instead of two.
     """
     require_finite_derivatives(
-        init_flat,
-        refusal="no metric can be built",
-        remedy=(
-            "which normally means the MAP initialization diverged. Fix the starting point "
-            "(pass an explicit init_from=, or adjust the MAP settings) or pass "
-            "precondition=False to sample without whitening."
+        {"expansion point": init_flat},
+        context=(
+            "no metric can be built: the MAP initialization normally diverged. Fix the starting "
+            "point (pass an explicit init_from=, or adjust the MAP settings) or pass "
+            "precondition=False to sample without whitening"
         ),
     )
 
@@ -489,7 +485,7 @@ def _preconditioner_with_conditioning(
 # Everything above this line reads a concrete boolean somewhere -- the finiteness
 # gate in :func:`metric_preconditioner`, the expansion-point gate in
 # :func:`_reject_nonfinite_expansion_point`, the ``float()`` casts on the
-# condition numbers -- and raises ``TracerBoolConversionError`` under trace. That
+# condition numbers -- and raises ``TracerArrayConversionError`` under trace. That
 # is the right behavior for a single fit, where the caller is standing there and
 # a refusal is actionable.
 #

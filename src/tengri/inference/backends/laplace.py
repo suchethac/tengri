@@ -46,6 +46,17 @@ from tengri.inference.newton import _loss_derivatives_jit, newton_polish
 # ones 1.3 upward (issue #1537).
 DEFAULT_STATIONARITY_TOL = 0.1
 
+_NONFINITE_CONTEXT = (
+    "Laplace approximation refused: there is no covariance or evidence to report. Fix the "
+    "named parameter(s), or use a gradient-free method such as method='nss'"
+)
+
+# Float32 covariance error grows as (machine epsilon) x (condition number of the Hessian).
+# Measured on the spectroscopic fixture: eps * cond = 0.22 gives a 3.1 % covariance error
+# against float64, so 0.3 is where the expected error passes the 5 % bar. Past it the
+# expansion is redone in float64.
+_FLOAT32_CURVATURE_LIMIT = 0.3
+
 # Gradient max-norm at which the Newton polish stops. Far below any reporting
 # tolerance: the polish is for reaching the mode, not for passing the check.
 _NEWTON_POLISH_GRAD_TOL = 1e-10
@@ -270,6 +281,42 @@ def _importance_check(
     return samples_flat, diagnostics
 
 
+def _expansion_in_float64(error, *, model, **kwargs):
+    """Redo the expansion in float64 when float32 cannot resolve the curvature.
+
+    The Hessian, its inverse and the draws all come from the same float64 pass of
+    :func:`run_laplace`; the samples and parameters are returned in the caller's dtype.
+    The decline is recorded on the model's record, and on ``diagnostics`` where the model
+    has none.
+    """
+    reason = (
+        f"float32 cannot resolve the Hessian: machine epsilon times its condition number "
+        f"is {error:.2g}, above {_FLOAT32_CURVATURE_LIMIT} (a float32 covariance error above "
+        f"about 5 %), so the expansion was computed in float64"
+    )
+    if hasattr(model, "record_decline"):
+        model.record_decline("laplace", "float32_curvature", reason)
+
+    def as_float64(tree):
+        return jax.tree.map(
+            lambda a: a.astype(jnp.float64) if jnp.issubdtype(a.dtype, jnp.floating) else a, tree
+        )
+
+    with jax.enable_x64(True):
+        posterior = run_laplace(
+            model=model,
+            **{
+                **kwargs,
+                "data_args": as_float64(kwargs["data_args"]),
+                "position": as_float64(jnp.asarray(kwargs["position"])),
+            },
+        )
+    posterior.samples = jax.tree.map(lambda a: a.astype(jnp.float32), posterior.samples)
+    posterior.params = jax.tree.map(lambda a: a.astype(jnp.float32), posterior.params)
+    posterior.diagnostics["float32_curvature_decline"] = reason
+    return posterior
+
+
 def run_laplace(
     *,
     key,
@@ -454,7 +501,9 @@ def run_laplace(
 
     # Loss gradient and exact Hessian at the optimizer's endpoint.
     grad_flat, hessian = _loss_derivatives_jit(logdensity_fn, theta_flat, data_args)
-    require_finite_derivatives(grad_flat, hessian, unravel_fn)
+    require_finite_derivatives(
+        {"gradient": grad_flat, "Hessian": hessian}, unravel_fn, context=_NONFINITE_CONTEXT
+    )
 
     # Decrement at the endpoint, before any polish, on the raw spectrum.
     initial_eigenvalues, initial_eigenvectors = jnp.linalg.eigh(hessian)
@@ -473,9 +522,36 @@ def run_laplace(
             loss_grad=grad_flat,
             loss_hessian=hessian,
         )
-        require_finite_derivatives(grad_flat, hessian, unravel_fn)
+        require_finite_derivatives(
+            {"gradient": grad_flat, "Hessian": hessian}, unravel_fn, context=_NONFINITE_CONTEXT
+        )
     if verbose:
         print(f"  Newton polish: {n_newton_accepted} step(s) accepted")
+
+    if hessian.dtype == jnp.float32:
+        eigenvalues = np.asarray(jnp.linalg.eigvalsh(hessian), dtype=float)
+        error = float(jnp.finfo(jnp.float32).eps) * np.max(np.abs(eigenvalues))
+        error = error / eigenvalues.min() if eigenvalues.min() > 0 else np.inf
+        if error > _FLOAT32_CURVATURE_LIMIT:
+            return _expansion_in_float64(
+                error,
+                model=model,
+                key=key,
+                logdensity_fn=logdensity_fn,
+                data_args=data_args,
+                position=theta_flat,
+                unravel_fn=unravel_fn,
+                to_physical_fn=to_physical_fn,
+                n_samples=n_samples,
+                regularize=regularize,
+                min_eigenvalue=min_eigenvalue,
+                stationarity_tol=stationarity_tol,
+                newton_steps=newton_steps,
+                importance_draws=importance_draws,
+                importance_df=importance_df,
+                verbose=verbose,
+                log_evidence_normalization=log_evidence_normalization,
+            )
 
     (
         _eigenvalues_raw,
@@ -605,6 +681,7 @@ def run_laplace(
             "newton_decrement_initial": decrement_initial,
             "newton_steps_accepted": n_newton_accepted,
             "grad_norm_at_expansion": grad_norm,
+            "curvature_dtype": str(hessian.dtype),
             **importance_diagnostics,
         },
         loss_history=None,

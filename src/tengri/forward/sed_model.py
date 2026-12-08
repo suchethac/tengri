@@ -3165,14 +3165,17 @@ class SEDModel:
         issue). Default True; leave it unless you know you need the legacy
         container. Set False to skip building it.
     forward_dtype : str or jnp.dtype, optional
-        ``"float64"`` (default) or ``"float32"``. The SSP tables are held in this
-        dtype and the observables (photometry, spectrum) come out in it. The
-        parameters are not cast: a float32 parameter switches the float32 range
-        gates on inside an otherwise float64 chain, and the AGN luminosities
-        overflow there. The forward state's arrays keep the dtype the chain
-        computes in. It is part of :meth:`compile_signature`, so the two
-        precisions never share a kernel. For float32 arithmetic throughout, run
-        inside ``jax.enable_x64(False)``.
+        ``"float64"`` (default) or ``"float32"``. This is float32 SSP tables plus a
+        float32 cast of the outputs, **not float32 arithmetic end to end**. The SSP
+        tables are held in float32, and ``predict_photometry``, ``predict_spectrum``,
+        ``predict_magnitudes``, ``predict_line_fluxes`` and the observables the
+        ``Fitter`` evaluates are returned in float32. The parameters are not cast, so
+        with float64 parameters under x64 the chain promotes back to float64 after the
+        tables (a float32 parameter would switch the float32 range gates on inside that
+        float64 chain and overflow the AGN luminosities). The forward state
+        (``predict_state``) and the ``predict(...)`` accessors are not cast. It is part
+        of :meth:`compile_signature`, so the two precisions never share a kernel. For
+        float32 arithmetic throughout, run inside ``jax.enable_x64(False)``.
 
     approx : dict or bool, optional
         Control which approximations enter the component chain. Default True enables
@@ -8948,9 +8951,9 @@ class SEDModel:
             # backend, and it never got it.
             from tengri.utils.scale import pow10
 
-            return pow10(selected_log_lums + log10_scale)
+            return self._in_forward_dtype(pow10(selected_log_lums + log10_scale))
         flux = apply_log10_scale(selected_lums, log10_scale)
-        return flux
+        return self._in_forward_dtype(flux)
 
     def enable_fast_nebular(self, target_wavelengths, *, n_grid=16, ranges=None):
         r"""Attach a per-Q_H nebular grid so lines + photometry skip the Cue forward.
