@@ -246,7 +246,7 @@ RESULTS["Setup BAGPIPES sampling"] = ("band average, 2x vs 1x sampling", max(abs
 # | Birth cloud | `t_bc`: step at 0.01 Gyr | `t_birth_yr`: hard step at 10 Myr on the exact formed-mass share of each SSP node (§7) |
 # | Dust emission | `dust`: `qpah`, `umin`, `gamma`; a `dust` block present adds DL07 emission with $q_{\rm PAH} = 2$, $U_{\min} = 1$, $\gamma = 0.01$ unless set | `dust_emission={"type": "draine_li2007", "qpah": 2, "umin": 1, "gamma_dl": 0.01}` (or the values set in the block); without it tengri returns attenuated starlight only |
 # | Nebular | `nebular`: `logU`, `metallicity`, `fesc` | `neb={"type": "cue", "neb_logU": logU, "neb_logZ_gas": log10(metallicity), "neb_fesc": fesc}`; U is defined at the inner face of a cloud at $R = 10^{19}$ cm, $n_{\rm H} = 100$ cm$^{-3}$ in both codes; gas metallicity is on the shared Dopita et al. (2000) solar scale; [N/O] follows BAGPIPES's relation to the gas metallicity (`gas_logno`, §9); the escape fraction scales the lines differently (§9) |
-# | Velocity dispersion | `veldisp` [km/s]; BAGPIPES's lines have no width of their own | `velocity_broaden(sed, wave, sigma_kms)` applied to the SED with `neb_eline_sigma_kms = 0`; tengri's default adds a 100 km/s width to each nebular line before the broadening (§10) |
+# | Velocity dispersion | `veldisp` [km/s]; BAGPIPES's lines have no width of their own | `velocity_broaden(sed, wave, sigma_kms)` applied to the SED with `eline_sigma_kms = 0`; tengri's default adds a 100 km/s width to each nebular line before the broadening (§10) |
 # | Redshift, IGM | Inoue et al. (2014) table, always on; flat $\Lambda$CDM | `redshift=Fixed(z)` with the Inoue et al. (2014) transmission; default Planck-like cosmology with radiation, with no build-time override: the two $D_L(z)$ differ by the cosmology parameters printed above (§12) |
 
 # %% [markdown]
@@ -2450,7 +2450,7 @@ caveat(
 # BAGPIPES applies Gaussian velocity broadening, `veldisp`, by convolving on its model grid with a kernel
 # of $\sigma_v / v_{\rm pix}$ pixels; tengri's `velocity_broaden` convolves in $\log\lambda$. At
 # $\sigma_v = 150$ km/s the kernel alone has FWHM $2.355\,\sigma_v \lambda/c$ at H$\alpha$. Each code's nebular
-# line has no width of its own, while tengri's lines carry `neb_eline_sigma_kms` (default 100 km/s), so the
+# line has no width of its own, while tengri's lines carry `eline_sigma_kms` (default 100 km/s), so the
 # matched tengri model sets it to 0. The cell fits a Gaussian to the H$\alpha$ profile on each code's own grid,
 # prints the pixel size, and also gives tengri at its default width with the quadrature expectation.
 
@@ -2508,10 +2508,10 @@ def _tengri_broadened_halpha(sigma_line_kms):
             "type": "cue",
             "neb_logU": Fixed(-2.0),
             "neb_logZ_gas": Fixed(0.0),
-            "neb_eline_sigma_kms": Fixed(sigma_line_kms),
             "all_params": Fixed(DEFAULT),
         },
         redshift=Fixed(0.0),
+        eline_sigma_kms=Fixed(sigma_line_kms),
     )
     st = m.predict_state({})
     w, L = np.asarray(st.wave), np.asarray(st.derived["sed_nebular"])
@@ -2520,7 +2520,7 @@ def _tengri_broadened_halpha(sigma_line_kms):
     return w_uni, np.asarray(_tng_broaden(np.interp(w_uni, w[keep], L[keep]), w_uni, VELDISP_KMS))
 
 
-_SIG_DEFAULT_KMS = float(m_neb_on.spec.get_distribution("neb_eline_sigma_kms").bounds[0])
+_SIG_DEFAULT_KMS = float(m_neb_on.spec.get_distribution("eline_sigma_kms").bounds[0])
 _w_t_uni, L_t_lsf = _tengri_broadened_halpha(0.0)
 _, L_t_lsf_default = _tengri_broadened_halpha(_SIG_DEFAULT_KMS)
 
@@ -2591,7 +2591,7 @@ print(
     f"tengri's `sed_nebular` matches its nebular-on minus nebular-off spectrum to {_neb_sub_check:.1e} of the peak"
 )
 print(
-    f"§10 Hα FWHM, tengri with neb_eline_sigma_kms = 0: {_fw_t:.3f} Å (native grid pixel {_pix_t_native:.3f} Å, "
+    f"§10 Hα FWHM, tengri with eline_sigma_kms = 0: {_fw_t:.3f} Å (native grid pixel {_pix_t_native:.3f} Å, "
     f"resampled log-λ grid pixel {_pix_t:.3f} Å)"
 )
 print(
@@ -2610,7 +2610,7 @@ caveat(
     f"from the {_expected_fwhm:.3f} Å kernel) and {_fw_b:.3f} Å in BAGPIPES ({(_fw_b / _expected_fwhm - 1.0) * 100:+.1f} %), whose "
     f"lines sit in single {_pix_b:.3f} Å pixels. At tengri's default of {_SIG_DEFAULT_KMS:g} km/s it is {_fw_t_default:.3f} Å "
     f"against {_quad_default:.3f} Å for the quadrature sum ({(_fw_t_default / _quad_default - 1.0) * 100:+.1f} %). "
-    f"A comparison of line widths between the codes needs `neb_eline_sigma_kms` set to 0 in tengri; BAGPIPES's fitted "
+    f"A comparison of line widths between the codes needs `eline_sigma_kms` set to 0 in tengri; BAGPIPES's fitted "
     f"width carries its pixel."
 )
 
