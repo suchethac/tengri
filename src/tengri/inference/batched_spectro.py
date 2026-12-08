@@ -376,7 +376,7 @@ def _marginal_lines_loglik(
     cal_n_poly: int,
     cal_prior_sigma: float,
     has_foreground: bool,
-    spec: SpectroBatchSpec | None = None,
+    spec: SpectroBatchSpec,
     log_q=None,
     chol: BandedMatrix | None = None,
 ) -> jax.Array:
@@ -391,7 +391,7 @@ def _marginal_lines_loglik(
     """
     model0 = out["spec_fnu"]
     full = {**dict(model.spec.get_fixed_values()), **params}
-    g_eff = batched_eline_design(line_set, obs, full)
+    g_eff = batched_eline_design(model, spec, line_set, obs, full)
     line_cols = jnp.sum(jnp.abs(g_eff), axis=0) > 0
     scatter = obs.sigma if chol is None else chol.data[0]
     line = _line_unit_prior(model, line_set, out, full, g_eff, obs, match, has_foreground, scatter)

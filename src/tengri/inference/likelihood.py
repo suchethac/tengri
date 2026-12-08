@@ -768,24 +768,6 @@ def _n_phot_split(context: InferenceContext) -> int:
     return n_phot
 
 
-def _eline_line_resolution(model, line_wavelengths, redshift):
-    """R at each line for the e-line design matrix, from the model's observation.
-
-    The old probe read ``model._spectral_resolution``, an attribute nothing
-    in the codebase has ever set, so the 2000 fallback always won and the
-    instrument's declared resolution never reached the line profiles. A scalar
-    ``Spectroscopy.resolution`` passes through; a per-pixel array is read at each
-    line's observed center (#3343). 2000 remains the fallback only when the
-    observation declares no resolution at all.
-    """
-    from tengri.observation.eline_marginalization import line_resolution
-
-    spec_cfg = getattr(getattr(model, "observation", None), "spectroscopy", None)
-    return line_resolution(
-        getattr(spec_cfg, "resolution", None), model.wave_obs, line_wavelengths, redshift
-    )
-
-
 def _build_eline_G_eff(
     params, fixed_values, model, eline_wavelengths, constraint_matrix, *, bands=False
 ):
@@ -798,7 +780,6 @@ def _build_eline_G_eff(
     """
     from tengri.observation.eline_marginalization import (
         apply_doublet_constraints,
-        build_eline_design_matrix,
         line_kinematics,
     )
 
@@ -820,15 +801,7 @@ def _build_eline_G_eff(
             delta_v_kms=delta_v,
         ).T
     else:
-        resolution = _eline_line_resolution(model, eline_wavelengths, z)
-        G = build_eline_design_matrix(
-            model.wave_obs,
-            eline_wavelengths,
-            resolution,
-            z,
-            eline_sigma_kms=sigma_kms,
-            eline_delta_v_kms=delta_v,
-        )
+        G = model.line_design({**fixed_values, **params}, eline_wavelengths, sigma_kms, delta_v)
     return apply_doublet_constraints(G, constraint_matrix)
 
 
