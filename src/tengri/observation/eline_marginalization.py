@@ -38,10 +38,19 @@ from tengri.observation.eline_catalog import (
 )
 from tengri.observation.line_list import blend_span
 from tengri.observation.linear_marginal import marginalize_linear_nuisance
+from tengri.utils.gaussian_segments import gaussian_cell_fractions
 from tengri.utils.physics_constants import C_AA, C_KM_S, GAUSSIAN_FWHM_PER_SIGMA
 from tengri.utils.scale import diag_gaussian_log_normalization, log10_four_pi_dl2
 
 # ── Public API ────────────────────────────────────────────────────
+
+
+def _pixel_edges(wave_obs: jnp.ndarray) -> jnp.ndarray:
+    """Pixel edges of a wavelength grid: midpoints between pixels, the ends mirrored outward."""
+    inner = 0.5 * (wave_obs[:-1] + wave_obs[1:])
+    first = 2.0 * wave_obs[0] - inner[0]
+    last = 2.0 * wave_obs[-1] - inner[-1]
+    return jnp.concatenate([first[None], inner, last[None]])
 
 
 @jax.jit
@@ -53,24 +62,23 @@ def _build_eline_design_matrix_jitted(
     eline_sigma_kms: jnp.ndarray,
     eline_delta_v_kms: jnp.ndarray,
 ) -> jnp.ndarray:
-    """Gaussian line profiles, one column per line; per-line arrays of shape ``(n_lines,)``."""
+    """Gaussian line profiles integrated over each pixel, one column per line.
 
-    def _single_column(lam_rest, resolution_j, sigma_j, delta_v_j):
-        """Build a normalized Gaussian profile for a single emission line."""
-        lam_obs = lam_rest * (1.0 + redshift)
-        lam_center = lam_obs + lam_obs * delta_v_j / C_KM_S
-        sigma_inst = lam_obs / (GAUSSIAN_FWHM_PER_SIGMA * resolution_j)
-        sigma_vel = lam_obs * sigma_j / C_KM_S
-        sigma = jnp.sqrt(sigma_inst**2 + sigma_vel**2)
-        return jnp.exp(-0.5 * ((wave_obs - lam_center) / sigma) ** 2) / (
-            jnp.sqrt(2.0 * jnp.pi) * sigma
-        )
-
-    # vmap over lines -> (n_lines, n_pix), then transpose -> (n_pix, n_lines)
-    columns = jax.vmap(_single_column)(
-        line_wavelengths, spectral_resolution, eline_sigma_kms, eline_delta_v_kms
+    Per-line arrays have shape ``(n_lines,)``. The Gaussian is in ln lambda, as everywhere a
+    line is drawn, and its share in each pixel (:func:`gaussian_cell_fractions`) is divided by
+    the pixel width, so the column is a density per Angstrom that sums to one over the grid.
+    """
+    lam_obs = line_wavelengths * (1.0 + redshift)
+    lam_center = lam_obs * (1.0 + eline_delta_v_kms / C_KM_S)
+    width_inst = 1.0 / (GAUSSIAN_FWHM_PER_SIGMA * spectral_resolution)
+    width_vel = eline_sigma_kms / C_KM_S
+    # The instrument width is positive, so the root of the sum of squares is never at 0.
+    width = jnp.sqrt(width_inst**2 + width_vel**2)
+    edges = _pixel_edges(wave_obs)
+    share = gaussian_cell_fractions(
+        edges[:-1, None], edges[1:, None], lam_center[None, :], width[None, :]
     )
-    return columns.T
+    return share / jnp.diff(edges)[:, None]
 
 
 def build_eline_design_matrix(
@@ -83,14 +91,15 @@ def build_eline_design_matrix(
 ) -> jnp.ndarray:
     """Build the (n_pix, n_lines) Gaussian design matrix.
 
-    Each column *j* is a normalized Gaussian profile centered at the
-    redshifted line wavelength::
+    Each column *j* is a Gaussian line profile in ln lambda centered at the
+    redshifted line wavelength, integrated over each pixel (the pixel edges are the
+    midpoints between pixels) and divided by the pixel width::
 
-        G_j(lambda) = exp(-0.5 * ((lambda - lam_j*(1+z)) / sig_j)^2)
-                      / (sqrt(2*pi) * sig_j)
+        G_ij = [Phi(ln(b_i / lam_j) / w_j) - Phi(ln(a_i / lam_j) / w_j)] / (b_i - a_i)
 
-    where ``sig_j = sqrt(sig_inst^2 + sig_vel^2)`` combines instrument
-    resolution and intrinsic velocity broadening. The profile can also
+    where ``[a_i, b_i]`` is pixel *i*, ``Phi`` the normal CDF and
+    ``w_j = sqrt(w_inst^2 + w_vel^2)`` combines the instrument width
+    ``1 / (2.355 R)`` and the intrinsic width ``sigma / c``. The profile can also
     be offset by a velocity shift (eline_delta_v_kms).
 
     Parameters
