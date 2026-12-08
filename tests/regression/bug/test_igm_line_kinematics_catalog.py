@@ -74,7 +74,7 @@ def test_the_fast_grid_matches_groups_on_its_own_requested_lines(ssp):
     model.enable_fast_nebular(_LINES)
     fast = np.asarray(model.predict_line_fluxes(params))
     assert fast.shape == exact.shape
-    np.testing.assert_allclose(fast, exact, rtol=2e-2)
+    np.testing.assert_allclose(fast, exact, rtol=5e-3)
 
 
 def jax_key():

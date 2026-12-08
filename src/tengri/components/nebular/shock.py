@@ -832,7 +832,7 @@ def compute_shock_sed(
     line_sigma_kms : float, array_like or callable, optional
         Line velocity dispersion [km/s]: a scalar, a width per line, or a callable
         ``kinematics(line_wavelengths) -> (sigma_kms, delta_v_kms)`` (see
-        :func:`~tengri.components.nebular._shared.render_nebular_lines`).
+        ``render_nebular_lines``).
     templates : ShockTemplateGrid, optional
         Pre-loaded ratio cubes threaded as a JIT argument instead of baked into
         the graph as 3.73 MB of constants (#1694). Forwarded to

@@ -199,12 +199,12 @@ def _shock_context(fw: np.ndarray, ft: np.ndarray) -> BandTableContext:
 
 
 def test_shock_coefficients_equal_the_integral_of_each_delta_line():
-    """Each row of the table is the band integral of one delta line, at z and at rest.
+    """Each row of the table is the band integral of one 100 km/s line, at z and at rest.
 
-    The delta placement is ``render_nebular_lines`` with zero width, the call the per-call
-    shock path makes. The table is built with one ``vmap`` over the lines and the reference
-    one line at a time; the two differ in the last bit (measured max relative difference
-    1.2e-16 over the 24 lines), so the bound is rtol = 1e-12 with atol = 0.
+    The placement is ``render_nebular_lines`` at the declared default width of 100 km/s, the
+    call the per-call shock path makes. The table is built with one ``vmap`` over the lines and
+    the reference one line at a time; the two differ in the last bit (measured max relative
+    difference 1.2e-16 over the 24 lines), so the bound is rtol = 1e-12 with atol = 0.
     """
     fw, ft = _padded_filters()
     result = mappings_shock_precompute.band_table(
@@ -221,7 +221,7 @@ def test_shock_coefficients_equal_the_integral_of_each_delta_line():
     assert coeff.shape == (n_lines, 2, len(_CENTERS))
     for i in range(n_lines):
         lum = jnp.eye(n_lines)[i]
-        sed = render_nebular_lines(line_waves, lum, wave, 0.0)
+        sed = render_nebular_lines(line_waves, lum, wave, 100.0)
         expected = jnp.stack(
             [
                 lnu_filter_integral_batch(
