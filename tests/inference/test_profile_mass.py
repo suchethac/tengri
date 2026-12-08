@@ -479,8 +479,11 @@ class TestSamplerParity:
             b = np.asarray(post_on.samples[name]).reshape(n_chains, -1)
             if a.std() == 0.0 and b.std() == 0.0:
                 continue  # Fixed parameter, both sides constant.
-            ess_a = max(float(effective_sample_size(jnp.asarray(a))), 1.0)
-            ess_b = max(float(effective_sample_size(jnp.asarray(b))), 1.0)
+            ess_a = float(effective_sample_size(jnp.asarray(a)))
+            ess_b = float(effective_sample_size(jnp.asarray(b)))
+            # Floor: half the smallest ESS seen on this fit (24.6, met_logzsol).
+            assert np.isfinite(ess_a) and ess_a > 12.0, f"{name}: off ESS {ess_a:.3g}"
+            assert np.isfinite(ess_b) and ess_b > 12.0, f"{name}: on ESS {ess_b:.3g}"
             se = float(np.sqrt(a.std() ** 2 / ess_a + b.std() ** 2 / ess_b))
             z = abs(a.mean() - b.mean()) / se if se > 0 else 0.0
             assert z < 3.0, f"{name}: off_mean={a.mean():.4g} on_mean={b.mean():.4g} z={z:.2f}"

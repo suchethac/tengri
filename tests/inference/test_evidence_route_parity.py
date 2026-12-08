@@ -127,19 +127,9 @@ def laplace_result(model_and_fitter):
 
 
 @pytest.fixture(scope="module")
-def hmc_is_result(model_and_fitter):
-    """HMC+IS with importance sampling evidence."""
-    _, fitter = model_and_fitter
-    return fitter.run(
-        "hmc_is",
-        n_warmup=300,
-        n_burnin=100,
-        n_samples=800,
-        n_is_draws=50_000,
-        proposal_inflation=1.5,
-        key=jax.random.PRNGKey(0),
-        verbose=False,
-    )
+def hmc_is_result(hmc_is_baseline):
+    """HMC+IS with importance sampling evidence (the session fit in conftest.py)."""
+    return hmc_is_baseline
 
 
 class TestEvidenceFiniteness:
