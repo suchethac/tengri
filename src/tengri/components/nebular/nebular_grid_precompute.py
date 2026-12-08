@@ -78,6 +78,7 @@ from tengri.components.nebular.nebular_grid_dust_build import (
     _nebular_subband_channels,
 )
 from tengri.components.stellar.reference_history import reference_history_params
+from tengri.config.exceptions import PrecomputeRefusal
 from tengri.parameters.resolve import merge_fixed_params
 from tengri.parameters.timing import reference_timing_fracs
 from tengri.parameters.translate import LOG10_ZSUN
@@ -741,7 +742,7 @@ def _refuse_tabulated_metallicity(model):
     cfg = stellar_config_of(model)
     if cfg is None or getattr(cfg, "metallicity_model", None) != "table":
         return
-    raise ValueError(
+    raise PrecomputeRefusal(
         "FeaturePrecomp cannot serve a tabulated metallicity. Its grid axes are "
         "the model's free parameters, and met={'type': 'table'} declares "
         "none: so met_logzsol is absent, the metallicity axis silently drops, "
@@ -772,7 +773,7 @@ _SHAPE_DRIFT_TOL = 0.05
 _SHAPE_PROBE_LINE_FLOOR = 1e-3
 
 
-class NebularShapeDriftError(ValueError):
+class NebularShapeDriftError(PrecomputeRefusal):
     """An explicit FeaturePrecomp whose ionizing shape departs from its stand-in (#3526).
 
     The ``approx="auto"`` policy catches exactly this class and falls back to the exact
@@ -826,17 +827,22 @@ def _log10_line_per_qh_eager(model, p, wavelengths):
         return np.log10(np.asarray(flux, dtype=float)) - log_nion
 
 
+#: Distance to a catalog line within which a probe target is labeled by that line [Angstrom]; the
+#: label is display only, so it is looser than line identity.
+_LINE_NAME_TOL_AA: float = 1.0
+
+
 def _line_names(wavelengths) -> list[str]:
     """Catalog names for the target lines, falling back to the wavelength."""
+    from tengri.observation.eline_marginalization import _match_to_catalog
     from tengri.observation.line_list import LineList
 
     cat = LineList.default_optical()
-    names = []
-    for w in np.asarray(wavelengths, dtype=float):
-        near = np.argmin(np.abs(np.asarray(cat.wavelengths, dtype=float) - w))
-        ok = abs(float(cat.wavelengths[near]) - w) < 1.0
-        names.append(str(cat.names[near]) if ok else f"{w:.1f} A")
-    return names
+    targets = np.asarray(wavelengths, dtype=float)
+    near, ok, _ = _match_to_catalog(targets, cat.wavelengths, _LINE_NAME_TOL_AA)
+    return [
+        str(cat.names[int(n)]) if bool(m) else f"{w:.1f} A" for w, n, m in zip(targets, near, ok)
+    ]
 
 
 def _probe_wavelengths(wavelengths):
@@ -1032,7 +1038,7 @@ def _refuse_freed_optional_axes(spec):
     short_keys = [name.removeprefix("neb_") for name in offenders]
     detail = ", ".join(offenders)
 
-    raise ValueError(
+    raise PrecomputeRefusal(
         f"enable_fast_nebular refuses to proceed with free parameters the grid bakes in: "
         f"{detail}. The fast grid's axes are {', '.join(_CANDIDATE_AXES)} only; "
         f"every other parameter is baked in at its reference value, so a "

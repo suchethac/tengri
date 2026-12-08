@@ -121,6 +121,22 @@ class ConfigError(TengriError, ValueError):
     """
 
 
+class PrecomputeRefusal(ConfigError):
+    """A precompute table declines a configuration it cannot serve exactly.
+
+    Raised only at the refusal site of a table (nothing to tabulate, a free parameter the
+    table bakes in, an unsupported backend). ``approx='auto'`` catches exactly this class to
+    keep the exact path and record the reason, so a bug that raises a plain ``ValueError``
+    inside a table build can never be mistaken for a decline (#3505 X1). It is a
+    :class:`ConfigError`, so callers that catch ``ValueError`` are unaffected.
+
+    Parameters
+    ----------
+    message : str
+        Human-readable reason, naming the setting and the alternative.
+    """
+
+
 class BackendError(TengriError, RuntimeError):
     """Backend initialization or computation failure.
 
@@ -969,7 +985,7 @@ class ShockPhotoionizedMixedWarning(UserWarning):
 _RESERVED_MEASUREMENT_NAMES = frozenset({"args", "with_traceback", "add_note", "measurements"})
 
 
-def warn_measured(message, category=UserWarning, *, stacklevel=2, **measurements):
+def warn_measured(message, category: type[Warning] = UserWarning, *, stacklevel=2, **measurements):
     """Emit a warning that carries the quantities it reports (#1645).
 
     A warn site that renders a computed number into prose and discards the value
