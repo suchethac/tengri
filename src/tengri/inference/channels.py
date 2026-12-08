@@ -603,7 +603,7 @@ def _lines_applies(data, noise):
 
 
 def _line_block(preds, data, noise):
-    """Model, data and error of the block carrying the line columns: the bands, else the spectrum."""
+    """Model, data and error of the block carrying the line columns."""
     block, model = (
         ("phot", preds.phot_fnu) if _band_lines_marginalized(noise) else ("spec", preds.spec_fnu)
     )
