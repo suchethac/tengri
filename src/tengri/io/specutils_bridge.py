@@ -8,6 +8,7 @@ from typing import Any
 import numpy as np
 
 from tengri.io.arrays import SpectrumTuple
+from tengri.utils.wave_unit import convert_spectral_flux
 
 
 def from_spectrum1d(sp: Any) -> SpectrumTuple:
@@ -77,18 +78,7 @@ def from_spectrum1d(sp: Any) -> SpectrumTuple:
     wave = sp.wavelength.to(u.AA).value
     wave = np.asarray(wave, dtype=np.float64)
 
-    flux_unit = u.erg / u.s / u.cm**2 / u.AA
-    try:
-        flux = sp.flux.to(
-            flux_unit,
-            equivalencies=u.spectral_density(sp.wavelength),
-        ).value
-    except (u.UnitConversionError, ValueError):
-        raise ValueError(
-            f"Cannot convert flux units {sp.flux.unit} to {flux_unit}. "
-            f"Check that flux is a valid spectral density."
-        ) from None
-
+    flux = convert_spectral_flux(sp.flux.value, sp.flux.unit, wave, u.erg / u.s / u.cm**2 / u.AA)
     flux = np.asarray(flux, dtype=np.float64)
 
     if sp.uncertainty is not None and hasattr(sp.uncertainty, "array"):
