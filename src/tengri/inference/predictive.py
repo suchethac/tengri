@@ -33,6 +33,7 @@ import numpy as np
 from scipy.special import logsumexp
 
 from tengri.inference.backends._psis import pareto_k_threshold, psis
+from tengri.inference.curvature import derivatives
 
 #: ``Fitter(approx=None)``: the exact forward path. ``Fitter`` infers ``approx`` as
 #: ``str`` from its ``"auto"`` default, though ``None`` is documented and accepted.
@@ -395,9 +396,7 @@ def _conditional_line_moments(log_lik, theta, names, width):
     def scaled(u):
         return log_lik({**theta, **{nm: width * u[k] for k, nm in enumerate(names)}})
 
-    zero = jnp.zeros(n, dtype=jnp.float64)
-    grad = jax.grad(scaled)(zero)
-    hess = jax.hessian(scaled)(zero)
+    _, grad, hess = derivatives(scaled, jnp.zeros(n))
     precision = jnp.eye(n) - hess
     chol = jnp.linalg.cholesky(precision)
     mean_u = jax.scipy.linalg.cho_solve((chol, True), grad)

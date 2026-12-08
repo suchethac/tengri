@@ -341,21 +341,13 @@ _L_IR = 1.0e44  # erg/s
 def _delv_L(log_mstar, z):
     from tengri.components.radio import radio_sfr_delvecchio2021
 
-    return float(
-        radio_sfr_delvecchio2021(
-            _WAVE_1P4, _L_IR, log_mstar=log_mstar, redshift=z, apply_suppression=False
-        )[0]
-    )
+    return float(radio_sfr_delvecchio2021(_WAVE_1P4, _L_IR, log_mstar=log_mstar, redshift=z)[0])
 
 
 def _mcch_L(log_mstar, z):
     from tengri.components.radio import radio_sfr_mccheyne2022
 
-    return float(
-        radio_sfr_mccheyne2022(
-            _WAVE_150MHZ, _L_IR, log_mstar=log_mstar, redshift=z, apply_suppression=False
-        )[0]
-    )
+    return float(radio_sfr_mccheyne2022(_WAVE_150MHZ, _L_IR, log_mstar=log_mstar, redshift=z)[0])
 
 
 @pytest.mark.parametrize("logm", [6.5, 7.0, 7.9])
@@ -401,11 +393,7 @@ def test_delvecchio_gradient_is_finite_and_zero_outside_the_domain(log_mstar, z)
     from tengri.components.radio import radio_sfr_delvecchio2021
 
     def total(lm, zz):
-        return jnp.sum(
-            radio_sfr_delvecchio2021(
-                _WAVE_1P4, _L_IR, log_mstar=lm, redshift=zz, apply_suppression=False
-            )
-        )
+        return jnp.sum(radio_sfr_delvecchio2021(_WAVE_1P4, _L_IR, log_mstar=lm, redshift=zz))
 
     g_m, g_z = jax.grad(total, argnums=(0, 1))(jnp.asarray(log_mstar), jnp.asarray(z))
     assert np.isfinite(float(g_m)) and np.isfinite(float(g_z))
@@ -422,11 +410,7 @@ def test_mccheyne_gradient_is_finite_and_zero_outside_the_domain(log_mstar, z):
     from tengri.components.radio import radio_sfr_mccheyne2022
 
     def total(lm, zz):
-        return jnp.sum(
-            radio_sfr_mccheyne2022(
-                _WAVE_150MHZ, _L_IR, log_mstar=lm, redshift=zz, apply_suppression=False
-            )
-        )
+        return jnp.sum(radio_sfr_mccheyne2022(_WAVE_150MHZ, _L_IR, log_mstar=lm, redshift=zz))
 
     g_m, g_z = jax.grad(total, argnums=(0, 1))(jnp.asarray(log_mstar), jnp.asarray(z))
     assert np.isfinite(float(g_m)) and np.isfinite(float(g_z))

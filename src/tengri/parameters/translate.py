@@ -610,7 +610,7 @@ def _recognized_param_keys(param_map):
     backwards compat). Pure-Python; cheap enough to call per predict.
     """
     recognized = set(param_map.keys())
-    recognized.update(_REVERSE_ALIASES.keys())
+    recognized.update(_REVERSE_ALIASES.values())
     recognized.update({"sfh_field_xi", "psd_xi"})
     recognized.update({"sfh_t_gyr", "sfh_sfr", "met_history"})
     # Optional runtime scalars for the tabulated SFH (#2621): an age cut and

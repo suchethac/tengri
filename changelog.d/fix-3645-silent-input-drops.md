@@ -1,0 +1,3 @@
+Fixed
+- **Legacy SFH parameter names are accepted by the model they belong to, and another model's canonical names are rejected.** The recognized-key set read the alias table from the wrong side, so `sfh_alpha` on a double-power-law model was flagged unknown while `sfh_dpl_alpha` on a tsnorm model passed and was ignored. A legacy name now warns once with its DeprecationWarning and is used (#3645).
+- **Missing inputs are refused where they enter, not scored.** Batched spectroscopy refuses a galaxy whose photometry width differs from the template's filters, instead of scoring every band against one value. `LineFluxData` and `LineRatioData` refuse non-finite fluxes or ratios and errors that are non-finite or not positive (#3646).
