@@ -1585,15 +1585,22 @@ def _bcast_axis0(vec: jnp.ndarray, ndim: int) -> jnp.ndarray:
 
 
 def _pchip_edge_slope(
-    h0: jnp.ndarray, h1: jnp.ndarray, m0: jnp.ndarray, m1: jnp.ndarray
+    h0: jnp.ndarray, h1: jnp.ndarray, m0: jnp.ndarray, m1: jnp.ndarray, *, fence: bool = False
 ) -> jnp.ndarray:
     """Shape-preserving one-sided endpoint slope (Fritsch & Carlson 1980).
 
     Mirrors SciPy's ``PchipInterpolator`` ``_edge_case`` so the endpoints stay
     monotone and never overshoot. ``h0, h1`` are the two boundary interval
     widths (scalars); ``m0, m1`` are the corresponding secant slopes (arrays).
+    ``fence=True`` keeps the two products apart under jit, so a jitted program
+    returns the eager bits (XLA otherwise contracts the cancelling difference
+    into an FMA, which moves the slope by about 1e-13 relative).
     """
-    d = ((2.0 * h0 + h1) * m0 - h0 * m1) / (h0 + h1)
+    p = (2.0 * h0 + h1) * m0
+    q = h0 * m1
+    if fence:
+        p, q = jax.lax.optimization_barrier((p, q))
+    d = (p - q) / (h0 + h1)
     # Zero the slope at a local extremum; otherwise cap at 3x the boundary
     # secant so the cubic cannot overshoot.
     mask_extremum = jnp.sign(d) != jnp.sign(m0)
@@ -1603,7 +1610,7 @@ def _pchip_edge_slope(
     return d
 
 
-def _pchip_slopes(x: jnp.ndarray, y: jnp.ndarray) -> jnp.ndarray:
+def _pchip_slopes(x: jnp.ndarray, y: jnp.ndarray, *, fence: bool = False) -> jnp.ndarray:
     """Monotone Hermite slopes at each node (Fritsch & Carlson 1980).
 
     Parameters
@@ -1612,6 +1619,8 @@ def _pchip_slopes(x: jnp.ndarray, y: jnp.ndarray) -> jnp.ndarray:
         Strictly ascending node coordinates.
     y : jnp.ndarray, shape (n, *rest)
         Node values; interpolation is over the leading axis.
+    fence : bool, optional
+        Keep the endpoint products apart under jit (see :func:`_pchip_edge_slope`).
 
     Returns
     -------
@@ -1650,8 +1659,8 @@ def _pchip_slopes(x: jnp.ndarray, y: jnp.ndarray) -> jnp.ndarray:
     harmonic = (w1 + w2) / (w1 / d_left_safe + w2 / d_right_safe)
     interior = jnp.where(mono, harmonic, 0.0)  # (n-2, *rest)
 
-    first = _pchip_edge_slope(h[0], h[1], delta[0], delta[1])
-    last = _pchip_edge_slope(h[-1], h[-2], delta[-1], delta[-2])
+    first = _pchip_edge_slope(h[0], h[1], delta[0], delta[1], fence=fence)
+    last = _pchip_edge_slope(h[-1], h[-2], delta[-1], delta[-2], fence=fence)
 
     return jnp.concatenate([first[None], interior, last[None]], axis=0)
 

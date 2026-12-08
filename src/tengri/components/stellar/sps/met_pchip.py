@@ -204,12 +204,13 @@ def _chunked_node_slopes(x, table):
 
     Each window has one shape and the last is clamped to the grid end and trimmed to the
     columns it owns. Compiled once per grid shape: run eagerly, each of the ~30 ops per window
-    was its own XLA program (the build-compile budget, #2914).
+    was its own XLA program (the build-compile budget, #2914). The fenced slopes are the
+    eager bits (``fence=True``, see :func:`_pchip_edge_slope`).
     """
     n_wave = table.shape[-1]
     k = min(_SLOPE_CHUNKS, n_wave)
     if k <= 1:
-        return _pchip_slopes(x, table)
+        return _pchip_slopes(x, table, fence=True)
     width = -(-n_wave // k)
     pieces = []
     for i in range(k):
@@ -218,7 +219,9 @@ def _chunked_node_slopes(x, table):
             break
         hi = min(lo + width, n_wave)
         start = min(lo, n_wave - width)
-        window = _pchip_slopes(x, lax.dynamic_slice_in_dim(table, start, width, axis=-1))
+        window = _pchip_slopes(
+            x, lax.dynamic_slice_in_dim(table, start, width, axis=-1), fence=True
+        )
         pieces.append(window[..., lo - start : hi - start])
     return jnp.concatenate(pieces, axis=-1)
 
