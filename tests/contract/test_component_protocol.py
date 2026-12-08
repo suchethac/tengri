@@ -146,9 +146,11 @@ def test_precompute_returns_typed_marker(adapter):
 def test_apply_returns_new_state(adapter, state):
     """apply() returns a new ForwardState — never mutates the input."""
     sliced = slice_params_for_component(adapter, _full_params())
+    keys_before = list(state.derived.keys())
     new_state = adapter.apply(state, sliced)
     assert isinstance(new_state, ForwardState)
     assert new_state is not state
+    assert list(state.derived.keys()) == keys_before
 
 
 def test_two_adapters_exist():

@@ -1208,8 +1208,8 @@ def test_unscorable_noise_is_refused_by_name():
 
 
 def test_the_fitter_takes_heavy_tailed_noise_and_a_floor_with_marginalization():
-    assert fixtures.fitter_of("spec_student_t_cal") is not None
-    assert fixtures.fitter_of("spec_floor_cal") is not None
+    fixtures.fitter_of("spec_student_t_cal")
+    fixtures.fitter_of("spec_floor_cal")
 
 
 # ── Seams that read the mask outside the loss ─────────────────────────────────────────

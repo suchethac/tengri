@@ -407,30 +407,3 @@ class TestJITCompatibility:
         result_eager = erg_per_s_to_lsun(l_erg)
         result_jit = erg_to_lsun_jit(l_erg)
         assert_allclose(result_eager, result_jit, rtol=1e-10)
-
-    def test_all_jit_functions_compile(self):
-        """Verify all conversion functions can be JIT-compiled."""
-        jit_functions = [
-            lnu_to_llambda,
-            llambda_to_lnu,
-            fnu_to_flambda,
-            flambda_to_fnu,
-            fnu_to_jy,
-            jy_to_fnu,
-            fnu_to_ujy,
-            ujy_to_fnu,
-            fnu_to_njy,
-            njy_to_fnu,
-            fnu_to_maggies,
-            maggies_to_fnu,
-            erg_per_s_to_lsun,
-            lsun_to_erg_per_s,
-            lnu_to_fnu,
-            fnu_to_lnu,
-            tau_to_attenuation,
-            attenuation_to_tau,
-        ]
-        for func in jit_functions:
-            # Verify that jit compilation succeeds
-            jitted = jax.jit(func)
-            assert jitted is not None

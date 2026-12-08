@@ -55,12 +55,8 @@ class TestDraine2021PAHIRComponent:
         comp = Draine2021PAHIRSEDComponent()
         wave = jnp.logspace(0, 4, 100)
         sed_in = jnp.ones_like(wave)
-        # ``predict`` receives parameters with the prefix already stripped by
-        # ``slice_params`` -- ``p["lgU"]``, not ``p["dust_lgU"]`` (ADR-0011).
-        # Calling predict directly, as this test does, has to strip it too.
-        # This read ``dust_lgU`` and still passed, because predict returned at
-        # the ``hasattr(self, "data")`` guard before reaching any parameter:
-        # nothing called load(), so the body under test never ran (#1738/#1278).
+        # predict gets prefix-stripped names (``lgU``, not ``dust_lgU``), as slice_params
+        # gives them.
         params = {"lgU": jnp.array(2.0)}
         inputs = {"L_ir": jnp.array(1e10)}
 
@@ -70,7 +66,8 @@ class TestDraine2021PAHIRComponent:
 
         assert isinstance(sed_out, jnp.ndarray)
         assert sed_out.shape == sed_in.shape
-        assert isinstance(published, dict)
+        assert "sed_dust_ir" in published
+        assert jnp.any(sed_out != sed_in)
 
     def test_inputs_outputs_contract(self):
         """Draine2021PAHIR declares the shared emission-component contract.

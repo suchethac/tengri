@@ -196,7 +196,7 @@ class TestResolutionReachesTheOperator:
         for cam in cameras:
             assert cam.resolution.dtype.byteorder in ("=", "|")
         # The end-to-end proof: a big-endian array would raise TypeError here.
-        assert desi_resolution_matrix(cameras) is not None
+        desi_resolution_matrix(cameras)
 
     def test_meta_carries_the_resolution(self, coadd):
         from tengri.io import read_desi

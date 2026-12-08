@@ -500,8 +500,11 @@ class TestUnifiedAGNPhysics:
 
     def test_all_registered_models_produce_valid_sed(self):
         """Every registered AGN model must produce finite positive SED."""
+        import inspect
+
         from tengri.components.agn import AGN_MODELS
 
+        checked = 0
         for name in AGN_MODELS:
             if name == "composable":
                 # The composable container is the sum of its selected blocks and
@@ -510,10 +513,11 @@ class TestUnifiedAGNPhysics:
                 # the per-block emission census covers the blocks (#1956, #1488).
                 continue
             model_fn = AGN_MODELS[name]
-            try:
-                l_nu = model_fn(WAVE, agn_log_lbol=11.0)
-                assert jnp.all(jnp.isfinite(l_nu)), f"AGN model '{name}' has non-finite values"
-                assert float(jnp.sum(l_nu)) > 0, f"AGN model '{name}' has zero total flux"
-            except TypeError:
-                # Some models need extra kwargs — that's fine, skip
-                pass
+            kwargs = {}
+            if "agn_log_lbol" in inspect.signature(model_fn).parameters:
+                kwargs["agn_log_lbol"] = 11.0
+            l_nu = model_fn(WAVE, **kwargs)
+            assert jnp.all(jnp.isfinite(l_nu)), f"AGN model '{name}' has non-finite values"
+            assert float(jnp.sum(l_nu)) > 0, f"AGN model '{name}' has zero total flux"
+            checked += 1
+        assert checked >= 1, "no registered AGN model was checked"

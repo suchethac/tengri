@@ -93,7 +93,8 @@ def test_run_returns_galaxy_axis_on_every_per_galaxy_leaf(synthetic_ssp, simple_
     pop = _population(template, _N)
     params = _per_galaxy_params(template, _N)
     out = pop.run(_root_state(synthetic_ssp), params, chunk_size=3)
-    assert out.sed_observed.shape[0] == _N
+    for leaf in jax.tree_util.tree_leaves(out):
+        assert leaf.shape[0] == _N, leaf.shape
 
 
 def test_chunked_program_holds_no_full_population_cube(synthetic_ssp, simple_observation):

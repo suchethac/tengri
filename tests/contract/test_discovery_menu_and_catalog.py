@@ -67,8 +67,8 @@ def test_every_listed_model_is_describable():
 def test_search_finds_agn_blocks_and_igm():
     """search() walks the composable AGN blocks and the igm menu, not just
     the monolithic AGN model list."""
-    assert len(tengri.search("skirtor")) > 0  # skirtor is an AGN *block*
-    assert len(tengri.search("madau")) > 0  # madau is an IGM model
+    assert any("skirtor" in n for n in tengri.search("skirtor").names())  # an AGN *block*
+    assert any("madau" in n for n in tengri.search("madau").names())  # an IGM model
     assert len(tengri.search("torus")) > 0  # unchanged behavior still works
 
 

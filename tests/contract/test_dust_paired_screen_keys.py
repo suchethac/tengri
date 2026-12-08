@@ -76,7 +76,8 @@ def test_lone_pair_member_raises_naming_the_partner(stem, named, missing):
 @pytest.mark.parametrize("stem", PAIR_STEMS)
 def test_both_members_together_are_accepted(stem):
     spec = _build(_atten_for(stem, **{f"{stem}_bc": 0.5, f"{stem}_diff": 0.4}))
-    assert spec is not None
+    assert spec.get_fixed_values()[f"dust_{stem}_bc"] == 0.5
+    assert spec.get_fixed_values()[f"dust_{stem}_diff"] == 0.4
 
 
 @pytest.mark.parametrize("stem", PAIR_STEMS)
@@ -102,7 +103,7 @@ def test_the_partner_is_not_required_when_its_law_cannot_read_it(stem):
             f"{stem}_bc": 0.5,
         }
     )
-    assert spec is not None
+    assert spec.get_fixed_values()[f"dust_{stem}_bc"] == 0.5
 
 
 def test_naming_neither_member_still_takes_declared_defaults():
@@ -123,8 +124,7 @@ def test_single_component_has_one_screen_so_nothing_is_paired():
 
 def test_the_neb_channel_is_not_paired():
     """`_neb` is a third optional channel, not half of a pair."""
-    spec = _build(_atten(law_neb="smc"))
-    assert spec is not None
+    _build(_atten(law_neb="smc"))
 
 
 def test_the_error_shows_all_three_accepted_spellings():

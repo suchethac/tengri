@@ -127,6 +127,7 @@ def test_contributions_finite(ref_file):
 
             # Check finite (all contributions must have finite values)
             assert np.all(np.isfinite(data)), f"{group_name}/{ds_name} has non-finite values"
+            assert np.all(data >= 0), f"{group_name}/{ds_name} has negative contributions"
 
 
 def test_fiducial_bbb_nonzero_at_510nm(ref_file):
@@ -183,9 +184,8 @@ def test_sweep_sets_differ_from_fiducial(ref_file):
         # Count differences
         diffs = [k for k in fid_params if fid_params.get(k) != grp_params.get(k)]
 
-        # Most sweeps should have exactly 1 difference (unless AGNtype=2 which might affect more)
-        # For now, just check there's at least 1
-        assert len(diffs) >= 1, f"Sweep {group_name} identical to fiducial"
+        assert len(diffs) == 1, f"Sweep {group_name} differs in {diffs}, expected one parameter"
+        assert group_name.startswith(diffs[0] + "_"), f"Sweep {group_name} varies {diffs[0]}"
 
 
 def test_attenuation_identity(ref_file):

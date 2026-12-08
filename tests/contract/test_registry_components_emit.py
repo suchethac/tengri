@@ -39,7 +39,6 @@ Runtime: ~60-120 seconds (builds and predicts 80+ components).
 
 from __future__ import annotations
 
-import functools
 import inspect
 import warnings
 
@@ -132,35 +131,24 @@ def _testable_menus() -> dict[str, list[dict]]:
     return entries
 
 
-@functools.cache
-def _all_testable_names() -> set[str]:
-    """Every name in testable menus."""
-    names = set()
-    for menu_entries in _testable_menus().values():
-        for entry in menu_entries:
-            if "name" in entry:
-                names.add(entry["name"])
-    return names
-
-
 # ── Completeness Tests ───────────────────────────────────────────────
 
 
 class TestMenuCompleteness:
     """Every testable menu entry is either tested or exempted."""
 
-    def test_every_testable_entry_is_accounted_for(self):
-        """Completeness gate: every entry is tested or exempted."""
-        all_names = _all_testable_names()
-        exempt_names = set(BUILD_EXEMPT.keys())
-        unaccounted = all_names - exempt_names
-
-        # Unaccounted entries will be tested; that's fine
-        # (fail if they break the build). But we must know about them.
-        pytest.skip(
-            f"Census scope: {len(all_names)} total names in testable menus, "
-            f"{len(exempt_names)} exempted, {len(unaccounted)} to test."
-        )
+    def test_every_production_entry_is_tested_or_exempt(self):
+        """Every production menu entry is either tested or exempted, and something is tested."""
+        production = {
+            entry["name"]
+            for menu in _testable_menus().values()
+            for entry in menu
+            if "name" in entry and entry.get("status", "production") == "production"
+        }
+        tested = {name for name, _, _ in _gather_testable_entries()}
+        assert tested, "no production entries were gathered; the census is empty"
+        untested = production - set(BUILD_EXEMPT)
+        assert untested == tested, sorted(untested ^ tested)
 
 
 # ── Build and Emission Test ──────────────────────────────────────────
@@ -436,47 +424,6 @@ class TestRegistryComponentsEmit:
             f"{kind}:{name} failed: {msg}. "
             f"Production-status components must build and contribute output."
         )
-
-
-# ── Census Report ────────────────────────────────────────────────────
-
-
-class TestRegistryCensus:
-    """Final report and statistics."""
-
-    def test_census_report(self):
-        """Report what the census covers and what it exempts."""
-        all_names = _all_testable_names()
-        exempt_names = set(BUILD_EXEMPT.keys())
-        tested_names = all_names - exempt_names
-
-        menus = _testable_menus()
-
-        report = (
-            "\n"
-            "  ╔════════════════════════════════════════════════════════════╗\n"
-            "  ║         Registry Component Emission Census Report           ║\n"
-            "  ╚════════════════════════════════════════════════════════════╝\n"
-            f"  Menus tested:         {len(menus)}\n"
-            f"  Total names:          {len(all_names)}\n"
-            f"  Production (tested):  {len(tested_names)}\n"
-            f"  Exempted:             {len(exempt_names)}\n"
-            "\n  Scope: dust_emission, dust_attenuation, sfh_model,\n"
-            "         nebular_backend, agn_model, xray_model, radio_model, igm_model\n"
-            "\n  Out of scope: recipes (test_recipes.py), AGN blocks (require\n"
-            "               composite specs), config knobs (metallicity_mode,\n"
-            "               radio_block, dust_model), list components\n"
-        )
-
-        if exempt_names:
-            report += "\n  Exempted entries:\n"
-            for name in sorted(exempt_names):
-                reason = BUILD_EXEMPT[name]
-                if len(reason) > 50:
-                    reason = reason[:47] + "..."
-                report += f"    - {name:40s} ({reason})\n"
-
-        print(report)
 
 
 # ── AGN composable blocks: selectable means it emits (#1488) ─────────────────

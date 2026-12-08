@@ -399,23 +399,6 @@ class TestLi08Physics:
 class TestWG00GeometryPhysics:
     """Witt & Gordon (2000) dust-star geometry ordering."""
 
-    def test_geometry_ordering(self):
-        """Geometries produce different transmission for same tau_v.
-
-        Shell (foreground screen) gives exp(-tau*k). Cloudy and dusty
-        are grayer due to mixed dust-star geometry.
-        """
-        from tengri.components.dust.attenuation import wg00_cloudy, wg00_dusty, wg00_shell
-
-        tau_v = 1.0
-        t_shell = wg00_shell(WAVE, tau_v=tau_v)
-        t_cloudy = wg00_cloudy(WAVE, tau_v=tau_v)
-        t_dusty = wg00_dusty(WAVE, tau_v=tau_v)
-
-        # All should be valid transmissions
-        for t, name in [(t_shell, "shell"), (t_cloudy, "cloudy"), (t_dusty, "dusty")]:
-            assert jnp.all(jnp.isfinite(t)), f"{name} has non-finite values"
-
     def test_zero_tau_full_transmission(self):
         """τ=0 → T=1 for all geometries (no dust)."""
         from tengri.components.dust.attenuation import wg00_cloudy, wg00_dusty, wg00_shell

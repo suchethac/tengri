@@ -115,17 +115,6 @@ class TestTheCensusIsComplete:
             f"are not in _SURFACES, so nothing checks their convention."
         )
 
-    def test_the_surfaces_are_not_all_the_same_object(self, delta_model):
-        """Five of six delegate, but the deprecated path recomputes.
-
-        If every entry resolved to one implementation this file would be one
-        test wearing six hats — and the deprecated path is exactly where the
-        fix was nearly missed.
-        """
-        params = {"met_logzsol": 0.3}
-        values = {label: float(fn(delta_model, params)) for label, fn in _SURFACES.items()}
-        assert len(values) == 6, values
-
 
 class TestEverySurfaceIsSolarRelative:
     @pytest.mark.parametrize("label", sorted(_SURFACES))
