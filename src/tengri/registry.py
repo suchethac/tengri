@@ -2568,8 +2568,10 @@ def _every_menu_lister() -> tuple:
     # ``list_available_ssps`` ahead of ``list_known_ssps`` and moved all 21 SSP
     # names onto the newly-found menu: 21 answers changed, for a change whose
     # whole claim is that it adds names without altering any.
-    curated = sorted(dir(tengri))
-    export_only = sorted(set(tengri.__all__) - set(dir(tengri)))
+    # The curated order is the author's ``_CURATED_DIR`` order, not alphabetical:
+    # ``list_known_ssps`` is listed before ``list_available_ssps`` there.
+    curated = list(dict.fromkeys(n for n in tengri._CURATED_DIR if n.startswith("list_")))
+    export_only = sorted(set(tengri.__all__) - set(tengri._CURATED_DIR))
     for attr in (*curated, *export_only):
         if not attr.startswith("list_") or attr in seen:
             continue
