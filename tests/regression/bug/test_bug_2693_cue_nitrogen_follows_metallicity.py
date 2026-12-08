@@ -46,6 +46,8 @@ def _build(neb_type: str, log_z_rel: float, **neb_extra):
     )
     neb = {"type": neb_type, "all_params": Fixed(DEFAULT), "logZ_gas": log_z_rel, "logU": -2.0}
     neb.update(neb_extra)
+    if neb_type == "cue":
+        neb["ionizing_combine"] = "composite"
     if neb_type == "cloudy":
         neb["grid"] = _GRID
     spec = parse_groups(

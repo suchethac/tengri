@@ -155,18 +155,18 @@ def test_group_q_h_sums_to_composite_total(mode):
     np.testing.assert_allclose(float(jnp.log10(jnp.sum(10.0**groups))), float(total), rtol=1e-9)
 
 
-def test_default_is_composite_and_per_age_builds():
+def test_default_is_per_age_and_composite_is_selectable():
     neb = {"type": "cue", "all_params": Fixed(DEFAULT)}
     spec = parse_groups(
         sfh={"type": "dpl", "all_params": Fixed(DEFAULT)}, neb=neb, redshift=Fixed(0.1)
     )
-    assert spec.cue_ionizing_combine == "composite"
-    per_age = parse_groups(
+    assert spec.cue_ionizing_combine == "per_age"
+    composite = parse_groups(
         sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-        neb={**neb, "ionizing_combine": "per_age"},
+        neb={**neb, "ionizing_combine": "composite"},
         redshift=Fixed(0.1),
     )
-    assert per_age.cue_ionizing_combine == "per_age"
+    assert composite.cue_ionizing_combine == "composite"
 
 
 @pytest.mark.parametrize("value", ["young", "Composite", None, 3])

@@ -124,7 +124,7 @@ def test_clamped_weighted_shape_jacobian_is_finite(synthetic_ssp_wide):
     """
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        be = CueBackend(_CUE_WEIGHTS, ssp_data=synthetic_ssp_wide)
+        be = CueBackend(_CUE_WEIGHTS, ssp_data=synthetic_ssp_wide, ionizing_combine="composite")
     log_age = jnp.asarray(be._ssp_log_age_yr)
     w0 = jnp.ones(log_age.shape[0])
     log_z = float(jnp.asarray(synthetic_ssp_wide.ssp_lgmet)[1])

@@ -1139,10 +1139,13 @@ class Parameters:
         from tengri.components.nebular.ionizing_spectrum import validate_lyc_max_age_yr
 
         self.cue_lyc_max_age_yr = validate_lyc_max_age_yr(kwargs.pop("cue_lyc_max_age_yr", "all"))
-        from tengri.components.nebular.ionizing_spectrum import validate_ionizing_combine
+        from tengri.components.nebular.ionizing_spectrum import (
+            IONIZING_COMBINE_DEFAULT,
+            validate_ionizing_combine,
+        )
 
         self.cue_ionizing_combine = validate_ionizing_combine(
-            kwargs.pop("cue_ionizing_combine", "composite")
+            kwargs.pop("cue_ionizing_combine", IONIZING_COMBINE_DEFAULT)
         )
         from tengri.components.nebular._balmer_series import (
             BALMER_SERIES_N_MAX_DEFAULT,

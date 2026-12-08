@@ -224,7 +224,7 @@ def test_float32_gradient_from_lnu_age_ion_to_a_line_flux():
     ssp = load_ssp_data(_BARE)
     with jax.enable_x64(False), warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        be = CueBackend("data/cue_weights.npz", ssp_data=ssp)
+        be = CueBackend("data/cue_weights.npz", ssp_data=ssp, ionizing_combine="composite")
         ages = jnp.asarray(be._ssp_log_age_yr, dtype=jnp.float32)
         weights = jnp.where(ages <= 7.5, 1.0, 1e-3).astype(jnp.float32)
         log_z = jnp.float32(-1.85)

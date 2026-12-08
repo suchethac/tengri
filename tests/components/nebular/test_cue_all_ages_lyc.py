@@ -95,6 +95,7 @@ def _ssp():
 def _model(lyc_max_age_yr=None, fesc=0.0, fdust_frac=0.0):
     neb = {
         "type": "cue",
+        "ionizing_combine": "composite",
         "neb_fesc": Fixed(fesc),
         "neb_fdust_frac": Fixed(fdust_frac),
         "neb_logZ_gas": Fixed(0.0),

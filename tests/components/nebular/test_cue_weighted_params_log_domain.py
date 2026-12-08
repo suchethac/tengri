@@ -102,7 +102,7 @@ def _raw_seven(be, ssp, weights, ages, log_z):
 def test_f64_exactness_vs_linear_composite_reference():
     """Q_H at rtol 1e-10 and the unclipped shape at 1e-8, against the linear composite."""
     ssp = _load_ssp()
-    be = CueBackend(_CUE_WEIGHTS, ssp_data=ssp)
+    be = CueBackend(_CUE_WEIGHTS, ssp_data=ssp, ionizing_combine="composite")
     ages, young = _grid(be)
     lgmet = np.asarray(ssp.ssp_lgmet)
 
@@ -130,7 +130,7 @@ def test_pure_float32_correctness():
     mask any overflow, and the dtype is asserted.
     """
     ssp = _load_ssp()
-    be64 = CueBackend(_CUE_WEIGHTS, ssp_data=ssp)
+    be64 = CueBackend(_CUE_WEIGHTS, ssp_data=ssp, ionizing_combine="composite")
     ages, _ = _grid(be64)
     n_age = ages.shape[0]
     ssp_weights_f64 = np.ones(n_age) / n_age
@@ -140,7 +140,7 @@ def test_pure_float32_correctness():
     gas_logqion_f64 = raw64["gas_logqion"]
 
     with jax.enable_x64(False):
-        be32 = CueBackend(_CUE_WEIGHTS, ssp_data=ssp)
+        be32 = CueBackend(_CUE_WEIGHTS, ssp_data=ssp, ionizing_combine="composite")
         assert be32._logqion_table.dtype == jnp.float32, (
             f"CueBackend was NOT rebuilt in f32 context: dtype={be32._logqion_table.dtype}"
         )
@@ -171,7 +171,7 @@ def test_degenerate_population():
     counted (see ``test_all_old_population_counts_its_photons_by_default``).
     """
     ssp = _load_ssp()
-    be = CueBackend(_CUE_WEIGHTS, ssp_data=ssp, lyc_max_age_yr=1.0e8)
+    be = CueBackend(_CUE_WEIGHTS, ssp_data=ssp, lyc_max_age_yr=1.0e8, ionizing_combine="composite")
     ages, young = _grid(be)
 
     weights_old = np.where(young, 0.0, 1.0)
@@ -204,7 +204,7 @@ def test_degenerate_population():
 def test_gradient_nonzero_and_smooth():
     """d gas_logqion / d weights: non-zero and finite on a young population."""
     ssp = _load_ssp()
-    be = CueBackend(_CUE_WEIGHTS, ssp_data=ssp)
+    be = CueBackend(_CUE_WEIGHTS, ssp_data=ssp, ionizing_combine="composite")
     ages, _ = _grid(be)
     ssp_weights = jnp.ones(ages.shape[0]) / ages.shape[0]
     log_z = -2.0
@@ -228,7 +228,7 @@ def test_gradient_nonzero_and_smooth():
 def test_gradient_finite_on_all_old_population():
     """No young bins: the gradient is finite (the emission is zero on purpose)."""
     ssp = _load_ssp()
-    be = CueBackend(_CUE_WEIGHTS, ssp_data=ssp)
+    be = CueBackend(_CUE_WEIGHTS, ssp_data=ssp, ionizing_combine="composite")
     ages, young = _grid(be)
     log_z = -2.0
     w_old = jnp.asarray(np.where(young, 0.0, 1.0) / np.sum(~young))
@@ -249,7 +249,7 @@ def test_gradient_finite_on_all_old_population():
 def test_all_old_population_counts_its_photons_by_default():
     """With every age counted an all-old population has a finite Q_H, not the -99 of the cut."""
     ssp = _load_ssp()
-    be = CueBackend(_CUE_WEIGHTS, ssp_data=ssp)
+    be = CueBackend(_CUE_WEIGHTS, ssp_data=ssp, ionizing_combine="composite")
     ages, _ = _grid(be)
     weights = _weights(ages, "old_only")
     weights = weights / np.sum(weights)
@@ -266,8 +266,10 @@ def test_all_old_population_counts_its_photons_by_default():
 def test_cut_composite_uses_exactly_the_counted_bins():
     """With lyc_max_age_yr=1e8 the shape is the fit of the young bins alone."""
     ssp = _load_ssp()
-    be_all = CueBackend(_CUE_WEIGHTS, ssp_data=ssp)
-    be_cut = CueBackend(_CUE_WEIGHTS, ssp_data=ssp, lyc_max_age_yr=1.0e8)
+    be_all = CueBackend(_CUE_WEIGHTS, ssp_data=ssp, ionizing_combine="composite")
+    be_cut = CueBackend(
+        _CUE_WEIGHTS, ssp_data=ssp, lyc_max_age_yr=1.0e8, ionizing_combine="composite"
+    )
     ages, young = _grid(be_all)
     w = _weights(ages, "young_burst") + 0.5 * _weights(ages, "old_only")
     log_z = float(np.asarray(ssp.ssp_lgmet)[7])

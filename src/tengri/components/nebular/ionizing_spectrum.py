@@ -594,10 +594,11 @@ def validate_lyc_max_age_yr(value: object) -> str | float:
 
 
 #: How the counted stellar ages are grouped into Cue calls, ``neb={'type': 'cue',
-#: 'ionizing_combine': ...}``. ``composite``: one call on the summed spectrum (default);
-#: ``young_old``: ages below and at/above 1e7 yr; ``per_age``: every SSP age bin.
+#: 'ionizing_combine': ...}``. ``per_age`` (default): every SSP age bin is its own HII
+#: region, lines summed; ``young_old``: ages below and at/above 1e7 yr; ``composite``: one
+#: call on the summed ionizing spectrum (the previous behavior, faster).
 IONIZING_COMBINE_MODES: tuple[str, ...] = ("composite", "young_old", "per_age")
-IONIZING_COMBINE_DEFAULT: str = "composite"
+IONIZING_COMBINE_DEFAULT: str = "per_age"
 
 #: Age [yr] splitting the ``young_old`` groups: the young/old split of Prospector's add_cue.
 YOUNG_OLD_AGE_YR: float = 1.0e7

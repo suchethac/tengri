@@ -59,7 +59,7 @@ def _ssp():
 def _shape_warnings(ssp):
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        be = CueBackend(_CUE_WEIGHTS, ssp_data=ssp)
+        be = CueBackend(_CUE_WEIGHTS, ssp_data=ssp, ionizing_combine="composite")
     return be, [w for w in caught if issubclass(w.category, CueIonizingShapeWarning)]
 
 
@@ -166,7 +166,7 @@ def test_agn_lines_monotonic_in_alpha_pl():
     assert all(b > a for a, b in itertools.pairwise(lr1)), lr1  # strictly rising, unclipped
     assert lr1[0] == pytest.approx(-0.860, abs=1e-3)
 
-    be = CueBackend(_CUE_WEIGHTS)
+    be = CueBackend(_CUE_WEIGHTS, ionizing_combine="composite")
     ratios = []
     for a in alphas:
         shape = {k: float(v) for k, v in agn_ionspec_from_alpha_pl(a).items()}

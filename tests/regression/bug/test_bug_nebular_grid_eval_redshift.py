@@ -60,7 +60,7 @@ class _Models:
     def get(self, redshift, approx, *, free_gas=False):
         key = (repr(redshift), repr(approx), free_gas)
         if key not in self._cache:
-            neb = {"type": "cue", "all_params": Fixed(DEFAULT)}
+            neb = {"type": "cue", "ionizing_combine": "composite", "all_params": Fixed(DEFAULT)}
             if free_gas:
                 neb["logU"] = Uniform(-3.5, -1.5)
             self._cache[key] = SEDModel.build(

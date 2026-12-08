@@ -106,6 +106,7 @@ from typing import NamedTuple
 from tengri.components.dust.foreground import FOREGROUND_LAWS
 from tengri.components.dust.laws._registry import refuse_diffuse_only_law
 from tengri.components.nebular._balmer_series import BALMER_SERIES_N_MAX_DEFAULT
+from tengri.components.nebular.ionizing_spectrum import IONIZING_COMBINE_DEFAULT
 from tengri.config.exceptions import (
     AdvisoryWarning,
     ConfigError,
@@ -6485,7 +6486,12 @@ _STRUCTURAL_ROUNDTRIP: dict[str, tuple[_Structural, ...]] = {
         ),
         _Structural("nitrogen", "cue_nitrogen", "absolute", only_types=("cue",)),
         _Structural("lyc_max_age_yr", "cue_lyc_max_age_yr", "all", only_types=("cue",)),
-        _Structural("ionizing_combine", "cue_ionizing_combine", "composite", only_types=("cue",)),
+        _Structural(
+            "ionizing_combine",
+            "cue_ionizing_combine",
+            IONIZING_COMBINE_DEFAULT,
+            only_types=("cue",),
+        ),
         _Structural(
             "balmer_series_n_max",
             "cue_balmer_series_n_max",

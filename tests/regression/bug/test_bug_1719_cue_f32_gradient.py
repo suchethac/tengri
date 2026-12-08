@@ -53,7 +53,7 @@ def test_f32_gradient_finite_on_degenerate_input():
     ssp = _load_ssp()
 
     # Compute reference f64 first (outside f32 context)
-    be64 = CueBackend(_CUE_WEIGHTS, ssp_data=ssp)
+    be64 = CueBackend(_CUE_WEIGHTS, ssp_data=ssp, ionizing_combine="composite")
     n_age = len(np.asarray(be64._ssp_log_age_yr))
     # Degenerate: all weights are ZERO, so all log terms become -inf
     ssp_weights_f64 = jnp.zeros(n_age)
@@ -70,7 +70,7 @@ def test_f32_gradient_finite_on_degenerate_input():
 
     # Now test f32 gradient
     with jax.enable_x64(False):
-        be32 = CueBackend(_CUE_WEIGHTS, ssp_data=ssp)
+        be32 = CueBackend(_CUE_WEIGHTS, ssp_data=ssp, ionizing_combine="composite")
         assert be32._logqion_table.dtype == jnp.float32, (
             f"CueBackend was NOT rebuilt in f32: {be32._logqion_table.dtype}"
         )
@@ -113,7 +113,7 @@ def test_f64_guarded_expression_matches_unguarded_on_finite():
     cause this test to fail and alert the reviewer.
     """
     ssp = _load_ssp()
-    be64 = CueBackend(_CUE_WEIGHTS, ssp_data=ssp)
+    be64 = CueBackend(_CUE_WEIGHTS, ssp_data=ssp, ionizing_combine="composite")
 
     n_age = len(np.asarray(be64._ssp_log_age_yr))
     ssp_weights = jnp.ones(n_age) / n_age

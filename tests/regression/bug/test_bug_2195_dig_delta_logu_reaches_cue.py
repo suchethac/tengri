@@ -104,7 +104,12 @@ def _build(neb_extra, *, approx=None):
             "all_params": Fixed(DEFAULT),
         },
         dust_emission={"type": "dale2014", "all_params": Fixed(DEFAULT)},
-        neb={"type": "cue", "all_params": Fixed(DEFAULT), **neb_extra},
+        neb={
+            "type": "cue",
+            "ionizing_combine": "composite",
+            "all_params": Fixed(DEFAULT),
+            **neb_extra,
+        },
         redshift=Fixed(_REDSHIFT),
     )
     if approx is not None:
