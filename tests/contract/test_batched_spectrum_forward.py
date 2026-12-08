@@ -333,7 +333,11 @@ def test_varying_r_on_log_uniform_grid_is_not_replaced_by_its_first_pixel(synthe
 
     ref = _free_z_model(synthetic_ssp, wave, {"resolution": r_rising})
     ref_spec = np.asarray(ref.predict_spectrum({**params, "redshift": z}))
-    np.testing.assert_allclose(out_rising, ref_spec, rtol=1e-10, atol=0.0)
+    # A varying R is applied in lsf_n_bins segments of the ln-lambda lattice (#3500). The
+    # per-galaxy model lays them on the lattice of its redshift prior and the batch on the
+    # lattice of this galaxy's redshift, so the two agree to the segmentation, not to
+    # round-off: measured 8.0e-5 relative. The bound was 1e-10 when both segmented the pixels.
+    np.testing.assert_allclose(out_rising, ref_spec, rtol=2e-4, atol=0.0)
 
 
 def test_constant_per_pixel_r_on_log_uniform_grid_keeps_the_scalar_path(synthetic_ssp):
@@ -351,7 +355,7 @@ def test_constant_per_pixel_r_on_log_uniform_grid_keeps_the_scalar_path(syntheti
 
 
 def test_padding_refusal_names_the_reason_of_the_grid_kind(synthetic_ssp):
-    """Padding a varying-R galaxy takes the nonuniform reason; a constant-R one, the log reason."""
+    """Padding a varying-R galaxy is exact; a constant-R log-uniform one is refused by name."""
     wave = np.geomspace(4000.0, 7000.0, 160)
     template = _free_z_model(synthetic_ssp, wave, {"resolution": 1000.0})
     rising = GalaxySpectrum(
@@ -364,7 +368,10 @@ def test_padding_refusal_names_the_reason_of_the_grid_kind(synthetic_ssp):
     constant = GalaxySpectrum(
         wave=wave, flux=np.ones(160), ivar=np.ones(160), resolution=1500.0, z=0.05
     )
-    with pytest.raises(ValueError, match="rest-frame range"):
-        build_spectro_batches([rising], quantum=192, model=template)
+    # A linearly padded grid is exact under the flux-conserving Gaussian kernel since #3500
+    # (the kernel acts on a lattice the real pixels set), so the varying-R galaxy builds;
+    # tests/contract/test_batched_padding_exactness.py holds the padded-against-unpadded check.
+    [(spec, _, _)] = build_spectro_batches([rising], quantum=192, model=template)
+    assert spec.n_max == 192 and spec.grid_kind == "nonuniform"
     with pytest.raises(ValueError, match="geometrically"):
         build_spectro_batches([constant], quantum=192, model=template)
