@@ -64,6 +64,7 @@ from tengri.inference._model_cache import _default_owner as _model_cache_owner
 from tengri.inference.backends.mcmc import _shared as S, chain_program as cp
 from tengri.inference.context import InferenceContext
 from tengri.inference.fitter import Fitter
+from tengri.profiling import compiled_flops
 
 N_CHAINS = 4
 N_WARMUP = 150
@@ -125,11 +126,6 @@ def cmd_grad(args):
         jax.block_until_ready(out)
         return (time.perf_counter() - t0) / n * 1e3
 
-    def flops(f, *a):
-        c = f.lower(*a).compile().cost_analysis()
-        c = c[0] if isinstance(c, list) else c
-        return int(c.get("flops", 0)), int(c.get("bytes accessed", 0))
-
     print(f"D: harness profiled {x_h.size}, library profiled {l_flat.size}, full {flat0.size}")
     for rep in range(3):
         print(
@@ -137,7 +133,12 @@ def cmd_grad(args):
             f"library profiled {per_call_ms(l_grad, l_flat, l_dargs):.3f} ms | "
             f"library unprofiled full-D {per_call_ms(u_grad, flat0, dargs):.3f} ms"
         )
-    print("flops/bytes: harness", flops(h_grad, x_h), "library", flops(l_grad, l_flat, l_dargs))
+    print(
+        "flops: harness",
+        compiled_flops(h_grad, x_h),
+        "library",
+        compiled_flops(l_grad, l_flat, l_dargs),
+    )
 
 
 def _library_flat(lib, key_fit):
