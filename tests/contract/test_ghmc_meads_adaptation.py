@@ -131,16 +131,13 @@ class TestTheEnsembleResolver:
 
 class TestTheRunnerNoLongerBorrowsHMCsAdaptation:
     def test_run_ghmc_uses_meads_scan(self):
-        """run_ghmc must run GHMC under the MEADS adaptation on the chain runner.
-
-        GHMC's nonreversible kernel requires MEADS for proper tuning,
-        which is a structural requirement verified via source.
-        """
+        """run_ghmc runs GHMC under MEADS on the chain runner, never window_adaptation."""
         source = "".join(inspect.getsource(run_ghmc).split())
         assert "run_chain(GHMC,MEADS," in source, (
             "run_ghmc must call run_chain(GHMC, MEADS, ...) to adapt alpha and delta; "
             "see the defect in the docstring if this was changed"
         )
+        assert "window_adaptation" not in source
 
     def test_alpha_and_delta_default_to_adapted(self):
         """``0.8`` / ``0.65`` were guesses; MEADS derives both."""

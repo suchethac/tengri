@@ -41,8 +41,9 @@ What this file pins, per law, through the public API:
 2. every per-screen key the grammar admits moves the photometry;
 3. every per-screen key it refuses raises :class:`ParameterError`;
 4. the issue's seven (law, parameter) pairs raise on build;
-5. ``dust_tau_diff`` moves in the same model -- the in-model control that says
-   a null result is the parameter's, not the fixture's.
+5. the in-model control: ``dust_tau_diff`` moves in the same model, checked in
+   ``test_every_wildcard_freed_parameter_moves``, so a null result is the
+   parameter's, not the fixture's.
 
 References
 ----------

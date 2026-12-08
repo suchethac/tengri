@@ -70,10 +70,6 @@ def test_sedmodel_preloads_dale2014_at_construction():
         # in that case to stay focused on the preload behavior itself.
         pytest.skip(f"dale2014 fixture unavailable: {exc}")
 
-    # If the build path reached this line without raising, the preload
-    # ran at factory time — first-call-inside-JIT can no longer leak a
-    # tracer. The "_resolved" set is best-effort (depends on whether the
-    # template loader has any data to resolve in the test environment);
-    # the load-bearing assertion is the static membership check in
-    # ``test_template_models_listed_for_preload`` above.
+    # This assert is the preload check: dale2014 was resolved at factory time,
+    # so first-call-inside-JIT cannot leak a tracer.
     assert "dale2014" in _resolved

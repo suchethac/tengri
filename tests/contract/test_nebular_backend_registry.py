@@ -91,6 +91,14 @@ def test_grammar_names_lower_to_the_expected_config_backend():
     }
 
 
+def test_every_registered_config_backend_resolves():
+    """Every registered config backend resolves; a raise is the failure."""
+    for entry in NEBULAR_MODELS.values():
+        if entry.config_backend is None:
+            continue
+        resolve_nebular_backend(entry.config_backend)
+
+
 def test_shock_is_not_a_nebular_config_name():
     with pytest.raises(ConfigError, match="Unknown nebular backend 'shock'"):
         resolve_nebular_backend("shock")

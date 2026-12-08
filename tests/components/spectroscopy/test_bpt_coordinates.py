@@ -17,7 +17,7 @@ import numpy as np
 import pytest
 
 from tengri import DEFAULT, Fixed, SEDModel
-from tengri.components.nebular.component import _bpt_sii_fn
+from tengri.components.nebular.component import _bpt_sii_fn, _line_ratio_floor
 from tengri.utils.sed_quantities import KEY_LINES
 
 pytestmark = pytest.mark.bounds
@@ -100,4 +100,4 @@ def test_zero_sii_flux_returns_the_float64_ratio_floor():
             derived={"line_waves": jnp.asarray(waves), "line_lums": jnp.asarray(lums)}
         )
         value = float(_bpt_sii_fn(state, None))
-    assert value == pytest.approx(-300.0, abs=1e-9)
+        assert value == pytest.approx(float(np.log10(_line_ratio_floor())), abs=1e-9)

@@ -69,9 +69,13 @@ def test_zero_absorbed_luminosity_gives_zero_ir_sed(dust_model):
 
 
 @pytest.mark.conservation
-def test_ir_luminosity_doubles_with_absorbed_luminosity(dust_model):
-    """Doubling the stellar mass at fixed attenuation doubles L_ir for every type."""
+def test_ir_luminosity_and_sed_double_with_absorbed_luminosity(dust_model, request):
+    """Doubling the stellar mass doubles L_ir for every type.
+
+    The IR SED doubles too, unless its template shape depends on L_ir.
+    """
     model, spec = dust_model
+    dust_type = request.node.callspec.params["dust_model"]
     base = {**spec.sample(jax.random.PRNGKey(0)), "dust_tau_bc": 0.5, "dust_tau_diff": 0.3}
     single = model.predict_state({**base, "sfh_dpl_log_total_mass": 10.0})
     double = model.predict_state({**base, "sfh_dpl_log_total_mass": 10.0 + np.log10(2.0)})
@@ -80,16 +84,6 @@ def test_ir_luminosity_doubles_with_absorbed_luminosity(dust_model):
         2.0 * float(np.asarray(single.derived["L_ir"])),
         rtol=1e-6,
     )
-
-
-@pytest.mark.conservation
-def test_ir_sed_doubles_with_absorbed_luminosity(dust_model, request):
-    """The per-wavelength IR SED doubles, except for types whose shape depends on L_ir."""
-    model, spec = dust_model
-    dust_type = request.node.callspec.params["dust_model"]
-    base = {**spec.sample(jax.random.PRNGKey(0)), "dust_tau_bc": 0.5, "dust_tau_diff": 0.3}
-    single = model.predict_state({**base, "sfh_dpl_log_total_mass": 10.0})
-    double = model.predict_state({**base, "sfh_dpl_log_total_mass": 10.0 + np.log10(2.0)})
     sed_single = np.asarray(single.derived["sed_dust_ir"])
     sed_double = np.asarray(double.derived["sed_dust_ir"])
     if dust_type in _SHAPE_DEPENDS_ON_L_IR:

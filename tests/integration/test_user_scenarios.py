@@ -222,6 +222,7 @@ def measure_jit_and_runtime(
         "error_msg": None,
     }
 
+    posterior_jit = None
     try:
         # Clear JAX compilation cache to get true first-call JIT time
         jax.clear_caches()
@@ -241,15 +242,6 @@ def measure_jit_and_runtime(
 
         result["t_runtime_sec"] = result["t_jit_sec"]
 
-        # A returned fit must be usable, not merely returned without raising.
-        for name, value in posterior_jit.params.items():
-            assert np.all(np.isfinite(np.asarray(value))), f"non-finite parameter {name}"
-        losses = posterior_jit.loss_history
-        if method == "map" and losses is not None and len(losses) >= 2:
-            assert float(losses[-1]) < float(losses[0]), (
-                f"MAP loss did not decrease: {float(losses[0]):.6g} -> {float(losses[-1]):.6g}"
-            )
-
         # Get peak memory
         _current, peak = tracemalloc.get_traced_memory()
         result["peak_ram_mb"] = peak / (1024**2)  # Convert bytes → MB
@@ -265,6 +257,16 @@ def measure_jit_and_runtime(
         result["success"] = False
         result["error_type"] = type(e).__name__
         result["error_msg"] = str(e)
+
+    # A returned fit must be usable, not merely returned without raising.
+    if result["success"]:
+        for name, value in posterior_jit.params.items():
+            assert np.all(np.isfinite(np.asarray(value))), f"non-finite parameter {name}"
+        losses = posterior_jit.loss_history
+        if method == "map" and losses is not None and len(losses) >= 2:
+            assert float(losses[-1]) < float(losses[0]), (
+                f"MAP loss did not decrease: {float(losses[0]):.6g} -> {float(losses[-1]):.6g}"
+            )
 
     return result
 
