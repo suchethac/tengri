@@ -165,9 +165,10 @@ def test_absolute_mode_compares_gas_logno_directly():
 #: +2.90 % and +1.86 %, the harder composite shape (old values: [75.18929410578725,
 #: 28.47307308760556] and [74.0587312723305, 19.449414612749163]).
 #: Re-pinned for #3573's PCHIP metallicity read (34d28f056); the old pins hold at 34d28f056^.
+# Q_H from the stellar component's ionizing integral, read like the stellar flux (#3573)
 _CUT_DEFAULT_FLUXES = {
-    0.0: [75.16119493657064, 29.30721039326715],
-    math.log10(0.3): [74.01354166811524, 19.817423655778104],
+    0.0: [75.1551233429673, 29.304842928629256],
+    math.log10(0.3): [74.00756278304654, 19.815822785238407],
 }
 
 #: The same fluxes with every stellar age counted (the default). This SFH forms stars
@@ -178,9 +179,10 @@ _CUT_DEFAULT_FLUXES = {
 #: is 6e-9 relative on the float32 Cue and 2e-7 on float64. The float64 value is recorded
 #: as measured; it is not separately attributed to the old-star photon share above.
 #: Re-pinned for #3573's PCHIP metallicity read (34d28f056), as the cut pins above.
+# Q_H from the stellar component's ionizing integral, read like the stellar flux (#3573)
 _ALL_AGES_DEFAULT_FLUXES = {
-    0.0: [75.16121036066667, 29.30721811457544],
-    math.log10(0.3): [74.01355690601578, 19.817428708877053],
+    0.0: [75.15513875823683, 29.30485064635942],
+    math.log10(0.3): [74.00757801225143, 19.815827835929795],
 }
 
 

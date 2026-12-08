@@ -27,7 +27,7 @@ import pytest
 from tengri import DEFAULT, FREE, Fixed, Observation, Photometry, SEDModel
 from tengri.components.nebular._recombination_coeffs import lyc_dust_escape_factor
 from tengri.cosmology import age_at_z
-from tests._cue_lnu import cue_lnu_age_ion
+from tests._cue_lnu import cue_population_kwargs
 from tests._old_lyc_ssp import FSPS_PRSC, ssp_with_old_lyc
 
 _HALPHA_AA = 6564.61
@@ -58,26 +58,28 @@ _QUENCHED = (0.3, 10.0)
 #: ages' summed spectrum (Li et al. 2025, Sec. VI.4), not the luminosity-weighted mean of the
 #: per-age slopes. Halpha moved by -0.141, -0.140, -0.140 and -0.140 % (old: 9.566780466105229e29,
 #: 1.1611200717310071e39, 4.5446609399766484e42, 8.968849307789703e40); Q_H is unchanged.
+# Q_H from the stellar component's ionizing integral, read like the stellar flux (#3573)
 _CUT_BASELINE = {
-    (0.3, 10.0): (9.556443772700868e29, 5.022708261307399e50),
-    (1.0, 10.0): (1.1598752356347635e39, 1.3491399391532043e51),
-    (3.0, 1.0): (4.539814059678934e42, 3.316081435046156e54),
-    (1.0, 5.0): (8.959233821758099e40, 6.59186374342154e52),
+    (0.3, 10.0): (9.555669400401188e29, 5.022708261405042e50),
+    (1.0, 10.0): (1.1597814585435865e39, 1.3491399391532043e51),
+    (3.0, 1.0): (4.5394475654356446e42, 3.316081435046156e54),
+    (1.0, 5.0): (8.958509528220643e40, 6.59186374342154e52),
 }
 #: Combine output of the cut at the last case above (tau = 1, age = 5), float64: the shape is
 #: the composite fit (re-pinned 2026-11-16; the weighted-mean rule gave index1..4 = 22.010,
 #: 10.797, 6.447, 2.629 and logLratio1..3 = 2.623, 0.412, 0.663). The shape is unchanged by
 #: the PCHIP metallicity read (#3573); gas_logqion moved by 1.4e-4 dex (was 52.81579674083042)
 #: because the Z here, -1.848, is off-node and the Q_H read is now PCHIP across Z.
+# Q_H from the stellar component's ionizing integral, read like the stellar flux (#3573)
 _CUT_COMBINE = {
-    "gas_logqion": 52.81593351165531,
+    "gas_logqion": 52.815897658084836,
     "ionspec_index1": 20.692083535901862,
-    "ionspec_index2": 9.882302525315282,
+    "ionspec_index2": 9.882302525315275,
     "ionspec_index3": 6.298561790569011,
-    "ionspec_index4": 2.3997647391898367,
-    "ionspec_logLratio1": 2.638200046390864,
-    "ionspec_logLratio2": 0.41472462812336097,
-    "ionspec_logLratio3": 0.6645987907998769,
+    "ionspec_index4": 2.3997647391898376,
+    "ionspec_logLratio1": 2.6382000463908604,
+    "ionspec_logLratio2": 0.4147246281233645,
+    "ionspec_logLratio3": 0.6645987907998787,
 }
 
 pytestmark = pytest.mark.skipif(
@@ -206,7 +208,7 @@ def test_cut_option_combine_pins_the_composite_fit_under_the_cut():
         weights,
         jnp.log10(jnp.asarray(derived["ssp_ages_yr"])),
         _LOG_Z_ABS,
-        ssp_lnu_ion=cue_lnu_age_ion(_ssp(), weights, _LOG_Z_ABS),
+        **cue_population_kwargs(_ssp(), weights, _LOG_Z_ABS),
     )
     for key, want in _CUT_COMBINE.items():
         assert float(got[key]) == pytest.approx(want, rel=tol, abs=tol), key
@@ -293,12 +295,12 @@ def test_combine_gradient_wrt_weights_is_finite_with_zero_weight_bins():
 
     def gas_qion(w):
         return backend._compute_weighted_cue_params(
-            w, log_ages, _LOG_Z_ABS, ssp_lnu_ion=cue_lnu_age_ion(_ssp(), w, _LOG_Z_ABS)
+            w, log_ages, _LOG_Z_ABS, **cue_population_kwargs(_ssp(), w, _LOG_Z_ABS)
         )["gas_logqion"]
 
     def shape_index(w):
         return backend._compute_weighted_cue_params(
-            w, log_ages, _LOG_Z_ABS, ssp_lnu_ion=cue_lnu_age_ion(_ssp(), w, _LOG_Z_ABS)
+            w, log_ages, _LOG_Z_ABS, **cue_population_kwargs(_ssp(), w, _LOG_Z_ABS)
         )["ionspec_index4"]
 
     for fn in (gas_qion, shape_index):
@@ -323,7 +325,7 @@ def test_cue_qh_and_stellar_log_nion_are_the_same_quantity(case):
         weights,
         jnp.log10(jnp.asarray(derived["ssp_ages_yr"])),
         _LOG_Z_ABS,
-        ssp_lnu_ion=cue_lnu_age_ion(_ssp(), weights, _LOG_Z_ABS),
+        **cue_population_kwargs(_ssp(), weights, _LOG_Z_ABS),
     )["gas_logqion"]
     assert float(got) == pytest.approx(float(derived["log_nion"]), abs=0.02)
 
@@ -349,7 +351,7 @@ def test_empty_population_gets_no_emission_and_a_finite_gradient():
 
     def combine(w):
         return backend._compute_weighted_cue_params(
-            w, log_ages, _LOG_Z_ABS, ssp_lnu_ion=cue_lnu_age_ion(_ssp(), w, _LOG_Z_ABS)
+            w, log_ages, _LOG_Z_ABS, **cue_population_kwargs(_ssp(), w, _LOG_Z_ABS)
         )
 
     zeros = jnp.zeros(log_ages.shape)

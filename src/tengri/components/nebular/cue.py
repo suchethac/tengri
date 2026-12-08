@@ -195,6 +195,12 @@ _NEEDS_LNU_AGE_ION = (
     "(shape (n_age, n_ion)), or give the shape directly with all seven ionspec_* values."
 )
 
+#: Raised when the cube is given without the stellar total log_nion it is normalised to.
+_NEEDS_LOG_NION = (
+    "Cue's per-group Q_H is the stellar component's published total 'log_nion' split by the "
+    "cube; pass it as ssp_log_nion alongside ssp_lnu_ion."
+)
+
 #: Share of a constant-star-formation population's Q_H, at one metallicity, above
 #: which an SSP row whose shape was clamped to Cue's trained range is reported.
 _BOX_CHECK_MIN_QH_SHARE: float = 0.01
@@ -1362,6 +1368,8 @@ class CueBackend(NebularBackendDefaults):
             lnu_age_ion = state.derived.get("lnu_age_ion")
             if lnu_age_ion is not None:
                 population["ssp_lnu_ion"] = jnp.asarray(lnu_age_ion)
+                log_nion = state.derived.get("log_nion")
+                population["ssp_log_nion"] = None if log_nion is None else jnp.asarray(log_nion)
         else:
             log_nion = state.derived.get("log_nion")
             if log_nion is not None:
@@ -1374,6 +1382,7 @@ class CueBackend(NebularBackendDefaults):
         call.setdefault("ssp_weights", None)
         call.setdefault("ssp_log_ages_yr", None)
         call.setdefault("ssp_lnu_ion", None)
+        call.setdefault("ssp_log_nion", None)
         call.update(population)
         call.update(overrides)
         return call
@@ -1745,6 +1754,7 @@ class CueBackend(NebularBackendDefaults):
         self,
         ssp_weights=None,
         ssp_lnu_ion=None,
+        ssp_log_nion=None,
         ssp_log_ages_yr=None,
         log_z=None,
         neb_logU=DEFAULT_NEB_LOGU,
@@ -1802,6 +1812,7 @@ class CueBackend(NebularBackendDefaults):
                 gas_logno=gas_logno,
                 gas_logco=gas_logco,
                 ssp_lnu_ion=None if explicit_shape else ssp_lnu_ion,
+                ssp_log_nion=None if explicit_shape else ssp_log_nion,
             )
         else:
             derived = {}
@@ -2074,6 +2085,7 @@ class CueBackend(NebularBackendDefaults):
         gas_logno: float = DEFAULT_GAS_LOGNO,
         gas_logco: float = DEFAULT_GAS_LOGCO,
         ssp_lnu_ion: jnp.ndarray | None = None,
+        ssp_log_nion: jnp.ndarray | None = None,
     ) -> dict:
         """Derive Cue parameters from SSP weights, shape clamped to the trained box.
 
@@ -2089,7 +2101,11 @@ class CueBackend(NebularBackendDefaults):
         quantities and the other parameters are those of :meth:`_weighted_cue_params_raw`.
         """
         out = self._weighted_cue_params_raw(
-            ssp_weights, ssp_log_ages_yr, log_z, neb_logZ_gas=neb_logZ_gas, ssp_lnu_ion=ssp_lnu_ion
+            ssp_weights,
+            ssp_log_ages_yr,
+            log_z,
+            neb_logZ_gas=neb_logZ_gas,
+            ssp_lnu_ion=ssp_lnu_ion, ssp_log_nion=ssp_log_nion,
         )
         gas = dict(gas_logu=neb_logU, gas_logn=gas_logn, gas_logno=gas_logno, gas_logco=gas_logco)
         if IONSPEC_NAMES[0] not in out:
@@ -2105,13 +2121,14 @@ class CueBackend(NebularBackendDefaults):
         log_z: float,
         neb_logZ_gas: float | None = None,
         ssp_lnu_ion: jnp.ndarray | None = None,
+        ssp_log_nion: jnp.ndarray | None = None,
     ) -> dict:
         """Derive Cue parameters from SSP weights.
 
-        Computes total Q_H by summing mass-weighted per-Msun Q_H over every
-        SSP age bin (or those up to ``lyc_max_age_yr``), and the ionizing-spectrum
-        shape as the four-segment fit of the same bins' summed spectrum
-        (:meth:`_composite_ionizing_shape`).
+        With the stellar ionizing cube (``ssp_lnu_ion``), each group of counted SSP ages
+        gets its ionizing shape and its Q_H from the cube (:meth:`_cube_ionizing_params`),
+        so both follow the population's metallicity history. Without it (an explicit
+        shape), the total Q_H is read from the per-SSP table at the scalar ``log_z``.
 
         Parameters
         ----------
@@ -2123,10 +2140,12 @@ class CueBackend(NebularBackendDefaults):
             Stellar metallicity log10(Z) (absolute).
         neb_logZ_gas : float or None
             Gas metallicity log10(Z) (absolute). None = tie to stellar.
-        ssp_lnu_ion : array, shape (n_age, n_ion)
+        ssp_lnu_ion : array, shape (n_age, n_ion), or None
             The stellar component's per-age ionizing spectrum (``lnu_age_ion``):
-            age-weighted, per unit stellar mass, on the SSP grid's ionizing prefix.
-            Required: the shape is the fit of its age sum.
+            age-weighted, on the SSP grid's ionizing prefix.
+        ssp_log_nion : scalar or None
+            The stellar component's published log10(Q_H) (``log_nion``) of the same
+            population. Required with ``ssp_lnu_ion``.
 
         Returns
         -------
@@ -2140,23 +2159,27 @@ class CueBackend(NebularBackendDefaults):
                 "interface.  Pass ssp_data= to the constructor."
             )
 
-        # Vectorized, JIT-safe computation over all age bins.
-        # Use jnp.where masks instead of boolean fancy indexing.
         # Which age bins count: all of them by default, those up to ``lyc_max_age_yr``
         # otherwise (1e8 yr is the former 100 Myr cut, the same comparison as before).
         if self._lyc_max_log_age is None:
             counted_mask = jnp.ones(ssp_log_ages_yr.shape, dtype=bool)  # (n_age,) bool
         else:
             counted_mask = ssp_log_ages_yr <= self._lyc_max_log_age
+        gas_logz = neb_logZ_gas if neb_logZ_gas is not None else log_z
 
-        # Vectorize interpolate_ionizing_params over all ages at once.
-        # ionspec_table is (n_met, n_age, 7), logqion_table is (n_met, n_age).
-        # We need logqion at each age bin for the given metallicity.
+        if ssp_lnu_ion is not None:
+            if ssp_log_nion is None:
+                raise ValueError(_NEEDS_LOG_NION)
+            return self._cube_ionizing_params(
+                counted_mask, ssp_lnu_ion, ssp_log_nion, ssp_log_ages_yr, gas_logz
+            )
+
+        # Explicit shape: the total Q_H from the per-SSP table at the scalar log_z.
+        # Q_H is summed in the log domain (#1206): log10( sum_a w_a * 10**logqion_a ),
+        # so float32 does not overflow (10**52). Non-finite table rows are masked out.
         from tengri.components.nebular.ionizing_spectrum import interpolate_ionizing_params
 
-        # Vectorize over age axis: get (ionspec_7, logqion) for each age
-        # ionspec_all: (n_age, 7), logqion_all: (n_age,)
-        ionspec_all, logqion_all = jax.vmap(
+        logqion_all = jax.vmap(
             lambda log_age_yr: interpolate_ionizing_params(
                 self._ionspec_table,
                 self._logqion_table,
@@ -2164,173 +2187,84 @@ class CueBackend(NebularBackendDefaults):
                 self._ssp_log_age_yr,
                 log_z,
                 log_age_yr,
-            )
+            )[1]
         )(ssp_log_ages_yr)
-
-        # Q_H via log-domain logsumexp (#1206): log10( sum_a w_a * 10**logqion_a )
-        # Prevents float32 overflow (10**52 -> inf). Old linear arithmetic overflows
-        # on young populations (logqion ~ 44-52 in f32 range), silently zeroing
-        # emission via the #1001 isfinite guard. The log-domain formulation is
-        # exact in f64 and finite-and-correct in f32.
-        # #1001 defense: non-finite table rows are sanitized (replaced with 0.0 log)
-        # so they don't poison the exponent (0*exp(nan) is still nan).
-        finite_q = jnp.isfinite(logqion_all)  # (n_age,)
-        valid = counted_mask & (ssp_weights > 0) & finite_q  # (n_age,) bool
+        finite_q = jnp.isfinite(logqion_all)
+        valid = counted_mask & (ssp_weights > 0) & finite_q
         logq_safe = jnp.where(finite_q, logqion_all, 0.0)
         w_valid = jnp.where(valid, ssp_weights, 0.0)
-        lse = logsumexp(LN10 * logq_safe, b=w_valid)  # ln( sum w*10**logqion )
-        any_valid = jnp.any(valid)
-        total_logqion = jnp.where(any_valid, lse / LN10, -99.0)
-        if self.ionizing_combine != "composite" and ssp_lnu_ion is not None:
-            return self._grouped_ionizing_params(
-                ssp_weights,
-                ssp_log_ages_yr,
-                counted_mask,
-                ionspec_all,
-                logqion_all,
-                finite_q,
-                neb_logZ_gas if neb_logZ_gas is not None else log_z,
-                ssp_lnu_ion,
-            )
+        lse = logsumexp(LN10 * logq_safe, b=w_valid)
+        total_logqion = jnp.where(jnp.any(valid), lse / LN10, -99.0)
+        return dict(gas_logz=gas_logz - _LOG10_ZSUN, gas_logqion=total_logqion)
 
-        # ── Ionizing-spectrum shape: the four-segment fit of the composite ──
-        # Cue takes the shape of the population's TOTAL ionizing spectrum (Li et al.
-        # 2025, Sec. VI.4: the emulator prediction "based on the integrated ionizing
-        # spectrum"), so the counted age bins are summed pixel by pixel and the sum is
-        # fitted once, by the same solver that builds the per-SSP table.
-        if ssp_lnu_ion is None:
-            # The resolver only gets here with all seven ionspec_* given explicitly.
-            gas_logz = neb_logZ_gas if neb_logZ_gas is not None else log_z
-            return dict(gas_logz=gas_logz - _LOG10_ZSUN, gas_logqion=total_logqion)
-        i7_composite = self._composite_ionizing_shape(counted_mask, ssp_lnu_ion)
-
-        # Empty population (no counted bin with weight and a finite Q_H): dominant-bin
-        # fallback, picked in LOG space so the index selection never materializes
-        # 10**logqion. total_logqion == -99 already zeros emission.
-        w_pos = ssp_weights > 0
-        log_w = jnp.where(w_pos, jnp.log10(jnp.where(w_pos, ssp_weights, 1.0)), -jnp.inf)
-        log_terms = jnp.where(valid, logq_safe + log_w, -jnp.inf)  # (n_age,)
-        i7 = jnp.where(any_valid, i7_composite, ionspec_all[jnp.argmax(log_terms)])
-
-        # Gas metallicity: convert absolute → Z/Zsun for Cue
-        gas_logz = neb_logZ_gas if neb_logZ_gas is not None else log_z
-        gas_logz_rel = gas_logz - _LOG10_ZSUN
-
-        return dict(
-            gas_logz=gas_logz_rel,
-            gas_logqion=total_logqion,
-            ionspec_index1=i7[0],
-            ionspec_index2=i7[1],
-            ionspec_index3=i7[2],
-            ionspec_index4=i7[3],
-            ionspec_logLratio1=i7[4],
-            ionspec_logLratio2=i7[5],
-            ionspec_logLratio3=i7[6],
-        )
-
-    def _grouped_ionizing_params(
-        self,
-        ssp_weights,
-        ssp_log_ages_yr,
-        counted_mask,
-        ionspec_all,
-        logqion_all,
-        finite_q,
-        gas_logz_abs,
-        ssp_lnu_ion,
+    def _cube_ionizing_params(
+        self, counted_mask, ssp_lnu_ion, ssp_log_nion, ssp_log_ages_yr, gas_logz_abs
     ) -> dict:
-        """Per-group Q_H and ionizing shape for ``young_old`` and ``per_age``.
+        """Per-group Q_H and ionizing shape from the stellar ionizing cube.
 
-        A group is a set of counted age bins. Its log Q_H is the log-domain sum of its
-        bins with the composite's guards; an empty group gets -99 and emits nothing. Its
-        shape is the composite fit of its own summed spectrum (``young_old``) or the
-        table row of its age (``per_age``, no fit: the table is the same solver's fit).
+        A group is a set of counted SSP ages: all of them (``composite``, one group), the
+        ages below and above ``YOUNG_OLD_AGE_YR`` (``young_old``), or each age (``per_age``).
+        Its spectrum is the sum of its cube rows (the cube carries the age weights and the
+        metallicity history). Its shape is the four-segment fit of that spectrum. Its Q_H
+        is its share of the stellar total, ``log_nion + I(group) - I(all rows)``, with I the
+        stellar Q_H integral. A group with no ionizing photon gets -99 and a dummy spectrum
+        inside the fit, so no NaN enters the forward value or its gradient.
 
         Returns
         -------
         dict
-            ``gas_logz`` (scalar) and, with a leading group axis of length n_group,
-            ``gas_logqion`` (n_group,) and ``ionspec_index1..4``, ``ionspec_logLratio1..3``
-            (n_group,).
+            ``gas_logz`` and Cue's ionizing parameters: scalars for ``composite``, with a
+            leading group axis otherwise.
         """
-        n_age = ssp_log_ages_yr.shape[0]
-        per_age = self.ionizing_combine == "per_age"
-        if per_age:
+        from tengri.components.nebular.ionizing_fit import compiled_fit, fit_ionizing_shape
+        from tengri.components.nebular.ionizing_spectrum import SEGMENT_EDGES
+        from tengri.components.stellar.component import _integrate_nion_log10
+        from tengri.utils.scale import log10_magnitude
+
+        cube = self._checked_ionizing_cube(ssp_lnu_ion)
+        n_age, n_ion = cube.shape
+        if self.ionizing_combine == "composite":
+            members = counted_mask[None, :]
+        elif self.ionizing_combine == "per_age":
             members = jnp.eye(n_age, dtype=bool) & counted_mask[None, :]
         else:
             young = ssp_log_ages_yr < np.log10(YOUNG_OLD_AGE_YR)
             members = jnp.stack([counted_mask & young, counted_mask & ~young])
-        valid = members & (ssp_weights > 0)[None, :] & finite_q[None, :]  # (n_group, n_age)
-        logq_safe = jnp.where(finite_q, logqion_all, 0.0)
-        w_valid = jnp.where(valid, ssp_weights[None, :], 0.0)
-        lse = logsumexp(LN10 * logq_safe[None, :], b=w_valid, axis=1)
-        any_valid = jnp.any(valid, axis=1)
-        logq_groups = jnp.where(any_valid, lse / LN10, -99.0)  # (n_group,)
-
-        if per_age:
-            # Non-finite table rows take the composite shape; their Q_H is already -99.
-            fallback = self._composite_ionizing_shape(counted_mask, ssp_lnu_ion)
-            rows_ok = jnp.all(jnp.isfinite(ionspec_all), axis=1)
-            shape = jnp.where(rows_ok[:, None], ionspec_all, fallback[None, :])
-        else:
-            # An empty group fits the counted bins instead of an empty spectrum (its Q_H is
-            # -99, so the fit only has to be finite).
-            shape = jnp.stack(
-                [
-                    self._composite_ionizing_shape(
-                        jnp.where(any_valid[g], members[g], counted_mask), ssp_lnu_ion
-                    )
-                    for g in range(members.shape[0])
-                ]
-            )
+        spec = members.astype(cube.dtype) @ cube  # (n_group, n_ion)
+        live = jnp.sum(spec, axis=1) > 0  # an empty group has no ionizing photon
+        total = jnp.where(jnp.any(live), jnp.sum(cube, axis=0), 1.0)
+        # An empty group takes the whole population's spectrum as a finite dummy (its Q_H is -99).
+        spec = jnp.where(live[:, None], spec, total[None, :])
+        wave_ion = jnp.asarray(self._ssp_wave_host[:n_ion])
+        log_i = jax.vmap(lambda s: _integrate_nion_log10(s, wave_ion))(spec)
+        log_i_all = _integrate_nion_log10(total, wave_ion)
+        logq = jnp.where(live, ssp_log_nion + log_i - log_i_all, -99.0)
+        layout, _ = compiled_fit(self._ssp_wave_host[:n_ion], np.asarray(SEGMENT_EDGES))
+        shape = jax.vmap(lambda s: fit_ionizing_shape(log10_magnitude(s), layout).i7)(spec)
+        if self.ionizing_combine == "composite":
+            logq, shape = logq[0], shape[0]
         return dict(
             gas_logz=gas_logz_abs - _LOG10_ZSUN,
-            gas_logqion=logq_groups,
-            ionspec_index1=shape[:, 0],
-            ionspec_index2=shape[:, 1],
-            ionspec_index3=shape[:, 2],
-            ionspec_index4=shape[:, 3],
-            ionspec_logLratio1=shape[:, 4],
-            ionspec_logLratio2=shape[:, 5],
-            ionspec_logLratio3=shape[:, 6],
+            gas_logqion=logq,
+            ionspec_index1=shape[..., 0],
+            ionspec_index2=shape[..., 1],
+            ionspec_index3=shape[..., 2],
+            ionspec_index4=shape[..., 3],
+            ionspec_logLratio1=shape[..., 4],
+            ionspec_logLratio2=shape[..., 5],
+            ionspec_logLratio3=shape[..., 6],
         )
 
-    def _composite_ionizing_shape(self, counted_mask, ssp_lnu_ion):
-        """Four-segment fit of the counted age bins' summed ionizing spectrum.
-
-        Parameters
-        ----------
-        counted_mask : array of bool, shape (n_age,)
-            Age bins that ionize the gas (all, or those up to ``lyc_max_age_yr``).
-        ssp_lnu_ion : array, shape (n_age, n_ion)
-            Per-age, age-weighted ionizing spectrum from the stellar component
-            (``lnu_age_ion``) on the ionizing prefix of this backend's SSP grid
-            [erg/s/Hz/Msun, up to a constant].
-
-        Returns
-        -------
-        jnp.ndarray, shape (7,)
-            Cue's shape parameters, unclamped.
+    def _checked_ionizing_cube(self, ssp_lnu_ion) -> jnp.ndarray:
+        """The stellar ionizing cube, checked to be one row per SSP age on this grid's prefix.
 
         Raises
         ------
         ValueError
-            When ``ssp_lnu_ion`` is absent, or its shape is not one row per SSP age
-            bin over the stellar ionizing prefix of this backend's SSP grid.
-
-        Notes
-        -----
-        The log of the sum follows :func:`~tengri.utils.scale.log10_magnitude`: a
-        pixel with no flux is ``-inf`` and is floored by the fit as the reference
-        floors it. JIT/grad/vmap-safe.
+            When the shape is not ``(n_age, n_ion)`` for this backend's SSP grid.
         """
         from tengri.components.lyc import LYMAN_LIMIT_AA
-        from tengri.components.nebular.ionizing_fit import compiled_fit, fit_ionizing_shape
-        from tengri.components.nebular.ionizing_spectrum import SEGMENT_EDGES
-        from tengri.utils.scale import log10_magnitude
 
-        if ssp_lnu_ion is None:
-            raise ValueError(_NEEDS_LNU_AGE_ION)
         cube = jnp.asarray(ssp_lnu_ion)
         # The stellar slice is the prefix of the SSP grid below 2 x the Lyman limit
         # (stellar component, ``n_ion_bins``); the shapes are static, so this holds
@@ -2344,14 +2278,13 @@ class CueBackend(NebularBackendDefaults):
                 "per-age ionizing spectrum must come from the SSP grid the backend was "
                 "built with."
             )
-        total = jnp.sum(jnp.where(counted_mask[:, None], cube, 0.0), axis=0)
-        layout, _ = compiled_fit(self._ssp_wave_host[:n_ion_grid], np.asarray(SEGMENT_EDGES))
-        return fit_ionizing_shape(log10_magnitude(total), layout).i7
+        return cube
 
     def predict_nebular_line_luminosities(
         self,
         ssp_weights: jnp.ndarray | None = None,
         ssp_lnu_ion: jnp.ndarray | None = None,
+        ssp_log_nion: jnp.ndarray | None = None,
         ssp_log_ages_yr: jnp.ndarray | None = None,
         log_z: float | None = None,
         neb_logU: float = DEFAULT_NEB_LOGU,
@@ -2465,6 +2398,7 @@ class CueBackend(NebularBackendDefaults):
         p = self._resolve_cue_params(
             ssp_weights=ssp_weights,
             ssp_lnu_ion=ssp_lnu_ion,
+            ssp_log_nion=ssp_log_nion,
             ssp_log_ages_yr=ssp_log_ages_yr,
             log_z=log_z,
             neb_logU=neb_logU,
@@ -2497,6 +2431,7 @@ class CueBackend(NebularBackendDefaults):
         self,
         ssp_weights: jnp.ndarray | None = None,
         ssp_lnu_ion: jnp.ndarray | None = None,
+        ssp_log_nion: jnp.ndarray | None = None,
         ssp_log_ages_yr: jnp.ndarray | None = None,
         log_z: float | None = None,
         neb_logU: float = DEFAULT_NEB_LOGU,
@@ -2583,6 +2518,7 @@ class CueBackend(NebularBackendDefaults):
         p = self._resolve_cue_params(
             ssp_weights=ssp_weights,
             ssp_lnu_ion=ssp_lnu_ion,
+            ssp_log_nion=ssp_log_nion,
             ssp_log_ages_yr=ssp_log_ages_yr,
             log_z=log_z,
             neb_logU=neb_logU,
@@ -2615,6 +2551,7 @@ class CueBackend(NebularBackendDefaults):
         ssp_wave: jnp.ndarray | None = None,
         ssp_weights: jnp.ndarray | None = None,
         ssp_lnu_ion: jnp.ndarray | None = None,
+        ssp_log_nion: jnp.ndarray | None = None,
         ssp_log_ages_yr: jnp.ndarray | None = None,
         log_z: float | None = None,
         neb_logU: float = DEFAULT_NEB_LOGU,
@@ -2705,6 +2642,7 @@ class CueBackend(NebularBackendDefaults):
             ssp_wave=ssp_wave,
             ssp_weights=ssp_weights,
             ssp_lnu_ion=ssp_lnu_ion,
+            ssp_log_nion=ssp_log_nion,
             ssp_log_ages_yr=ssp_log_ages_yr,
             log_z=log_z,
             neb_logU=neb_logU,
@@ -2731,6 +2669,7 @@ class CueBackend(NebularBackendDefaults):
         ssp_wave: jnp.ndarray | None = None,
         ssp_weights: jnp.ndarray | None = None,
         ssp_lnu_ion: jnp.ndarray | None = None,
+        ssp_log_nion: jnp.ndarray | None = None,
         ssp_log_ages_yr: jnp.ndarray | None = None,
         log_z: float | None = None,
         neb_logU: float = DEFAULT_NEB_LOGU,
@@ -2795,6 +2734,7 @@ class CueBackend(NebularBackendDefaults):
         p = self._resolve_cue_params(
             ssp_weights=ssp_weights,
             ssp_lnu_ion=ssp_lnu_ion,
+            ssp_log_nion=ssp_log_nion,
             ssp_log_ages_yr=ssp_log_ages_yr,
             log_z=log_z,
             neb_logU=neb_logU,

@@ -1056,7 +1056,7 @@ def interpolate_ionizing_params(
     Measured reason for the mask: reading Q_H in linear space with PCHIP everywhere
     (no sentinel) was 0.85% worst H-beta against a reference that re-reads the SSP
     spectra, above the 0.8% of this read, so the mask stays. The shipped table has
-    15 masked cells.
+    17 masked cells.
 
     **Infinite grid edges** (#1001): SSP grids with an age-0 anchor bin
     carry ``log10(age) = -inf`` as the first age entry, making the first

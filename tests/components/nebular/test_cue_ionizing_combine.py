@@ -23,7 +23,9 @@ from tengri import DEFAULT, Fixed
 from tengri.components.nebular.cue import CueBackend
 from tengri.config.exceptions import ConfigError
 from tengri.parameters.groups import parse_groups
-from tests._cue_lnu import cue_lnu_age_ion
+from tengri.components.lyc import LYMAN_LIMIT_AA
+from tengri.components.nebular.ionizing_spectrum import IONSPEC_NAMES
+from tests._cue_lnu import cue_log_nion, cue_population_kwargs
 from tests._old_lyc_ssp import FSPS_PRSC, ssp_with_old_lyc
 
 _CUE_WEIGHTS = Path("data/cue_weights.npz")
@@ -59,7 +61,7 @@ def _lines(mode, weights, log_z, neb_logU=None):
     kwargs = {} if neb_logU is None else {"neb_logU": neb_logU}
     wav, lum = _backend(mode).predict_nebular_line_luminosities(
         ssp_weights=w,
-        ssp_lnu_ion=cue_lnu_age_ion(_ssp(), w, log_z),
+        **cue_population_kwargs(_ssp(), w, log_z),
         ssp_log_ages_yr=_log_ages(),
         log_z=log_z,
         **kwargs,
@@ -126,7 +128,7 @@ def test_gradient_is_finite_for_every_mode(mode, case):
     def total(log_z, neb_logU):
         _, lum = _backend(mode).predict_nebular_line_luminosities(
             ssp_weights=w,
-            ssp_lnu_ion=cue_lnu_age_ion(_ssp(), w, log_z),
+            **cue_population_kwargs(_ssp(), w, log_z),
             ssp_log_ages_yr=_log_ages(),
             log_z=log_z,
             neb_logU=neb_logU,
@@ -144,11 +146,11 @@ def test_group_q_h_sums_to_composite_total(mode):
     weights = np.zeros_like(ages)
     weights[::2] = 1.0e6
     w = jnp.asarray(weights)
-    lnu = cue_lnu_age_ion(_ssp(), w, log_z)
+    pop = cue_population_kwargs(_ssp(), w, log_z)
     total = _backend("composite")._compute_weighted_cue_params(
-        w, _log_ages(), log_z, ssp_lnu_ion=lnu
+        w, _log_ages(), log_z, **pop
     )["gas_logqion"]
-    groups = _backend(mode)._compute_weighted_cue_params(w, _log_ages(), log_z, ssp_lnu_ion=lnu)[
+    groups = _backend(mode)._compute_weighted_cue_params(w, _log_ages(), log_z, **pop)[
         "gas_logqion"
     ]
     assert groups.ndim == 1
@@ -186,3 +188,130 @@ def test_only_cue_accepts_ionizing_combine():
             neb={"type": "cloudy", "ionizing_combine": "per_age"},
             redshift=Fixed(0.1),
         )
+
+
+def _single_row_cube(cube, index):
+    """The cube with every age row but ``index`` zeroed (one occupied age)."""
+    return jnp.zeros_like(cube).at[index].set(cube[index])
+
+
+@pytest.mark.parametrize("age_index", [0, 20, 40])
+def test_per_age_row_shape_equals_composite_of_the_single_row_cube(age_index):
+    """One occupied age: the per-age shape is the composite fit of that row, exactly."""
+    log_z = _met_node(3)
+    weights = np.zeros(_ages_yr().shape[0])
+    weights[age_index] = 1.0e6
+    w = jnp.asarray(weights)
+    pop = cue_population_kwargs(_ssp(), w, log_z)
+    per_age = _backend("per_age")._compute_weighted_cue_params(w, _log_ages(), log_z, **pop)
+    single = _single_row_cube(pop["ssp_lnu_ion"], age_index)
+    composite = _backend("composite")._compute_weighted_cue_params(
+        w,
+        _log_ages(),
+        log_z,
+        ssp_lnu_ion=single,
+        ssp_log_nion=pop["ssp_log_nion"],
+    )
+    names = [k for k in composite if k.startswith("ionspec_")]
+    for k in names:
+        # same fit; vmap batching moves the last bit
+        np.testing.assert_allclose(float(per_age[k][age_index]), float(composite[k]), rtol=1e-12, atol=0)
+
+
+@pytest.mark.parametrize("history", ["constant", "burst"])
+def test_per_age_group_q_h_sums_to_the_published_log_nion(history):
+    log_z = _met_node(3)
+    ages = _ages_yr()
+    if history == "constant":
+        weights = np.diff(np.concatenate([[0.0], ages]))
+    else:
+        weights = np.zeros_like(ages)
+        weights[12] = 1.0e9
+    w = jnp.asarray(weights)
+    pop = cue_population_kwargs(_ssp(), w, log_z)
+    logq = np.asarray(
+        _backend("per_age")._compute_weighted_cue_params(w, _log_ages(), log_z, **pop)[
+            "gas_logqion"
+        ]
+    )
+    np.testing.assert_allclose(np.log10(np.sum(10.0**logq)), float(pop["ssp_log_nion"]), rtol=1e-6)
+
+
+def test_per_age_shape_follows_the_evolving_metallicity_history():
+    """Each age's shape is the fit of its own row of the per-age cube, not of the scalar Z.
+
+    The cube stands in for the stellar component's ``lnu_age_ion`` under an evolving
+    metallicity: each SSP age bin is read at its own log Z (``interpolate_metallicity_evolving``,
+    the stellar component's per-age read), then weighted.
+    """
+    from tengri.components.stellar.sps.dsps_wrapper import interpolate_metallicity_evolving
+
+    ssp = _ssp()
+    ages = _ages_yr()
+    weights = np.diff(np.concatenate([[0.0], ages]))
+    w = jnp.asarray(weights)
+    lgmet = np.asarray(ssp.ssp_lgmet)
+    n_ion = int(np.count_nonzero(np.asarray(ssp.ssp_wave) < 2.0 * LYMAN_LIMIT_AA))
+    flux = jnp.asarray(ssp.ssp_flux)[..., :n_ion]
+    # Young bins at the lowest node, old bins at the highest: a history, not a scalar.
+    log_z_age = jnp.asarray(np.where(np.log10(ages) < 8.0, lgmet[0], lgmet[-1]))
+    cube = w[:, None] * interpolate_metallicity_evolving(flux, jnp.asarray(lgmet), log_z_age)
+    log_nion = cue_log_nion(ssp, cube)
+    log_ages = _log_ages()
+    per_age = _backend("per_age")._compute_weighted_cue_params(
+        w, log_ages, float(lgmet[3]), ssp_lnu_ion=cube, ssp_log_nion=log_nion
+    )
+    shape = np.stack([np.asarray(per_age[k]) for k in IONSPEC_NAMES], axis=-1)
+    young = int(np.argmax(np.log10(ages) >= 7.0))
+    scalar_cube = w[:, None] * interpolate_metallicity_evolving(
+        flux, jnp.asarray(lgmet), jnp.full(ages.shape, float(lgmet[3]))
+    )
+    scalar = _backend("per_age")._compute_weighted_cue_params(
+        w, log_ages, float(lgmet[3]), ssp_lnu_ion=scalar_cube, ssp_log_nion=cue_log_nion(ssp, scalar_cube)
+    )
+    scalar_shape = np.stack([np.asarray(scalar[k]) for k in IONSPEC_NAMES], axis=-1)
+    for a in (2, young, 60):
+        row = _single_row_cube(cube, a)
+        fit = _backend("composite")._compute_weighted_cue_params(
+            w, log_ages, float(lgmet[3]), ssp_lnu_ion=row, ssp_log_nion=log_nion
+        )
+        # same fit; vmap batching moves the last bit
+        np.testing.assert_allclose(shape[a], np.array([float(fit[k]) for k in IONSPEC_NAMES]), rtol=1e-12, atol=0)
+    assert np.any(np.abs(shape[young] - scalar_shape[young]) > 1e-6)
+
+
+@pytest.mark.gradient
+@pytest.mark.parametrize("x64", [False, True])
+@pytest.mark.parametrize("mode", ["per_age", "young_old"])
+@pytest.mark.parametrize("history", ["constant", "burst"])
+def test_weight_gradient_is_finite_and_nonzero_with_empty_groups(x64, mode, history):
+    """d(summed line luminosity)/d(SSP weights), through the cube and log_nion, in f32 and f64.
+
+    The burst history leaves most per-age groups (and the young_old old group) empty.
+    """
+    ages = _ages_yr()
+    if history == "constant":
+        base = np.diff(np.concatenate([[0.0], ages]))
+    else:
+        base = np.zeros_like(ages)
+        base[12] = 1.0e9
+    log_z = _met_node(3)
+    with jax.enable_x64(x64):
+        dtype = jnp.float64 if x64 else jnp.float32
+        ssp = _ssp()
+        be = CueBackend(str(_CUE_WEIGHTS), ssp_data=ssp, ionizing_combine=mode)
+        log_ages = jnp.log10(jnp.asarray(ages, dtype=dtype))
+
+        def total(w):
+            _, lum = be.predict_nebular_line_luminosities(
+                ssp_weights=w,
+                **cue_population_kwargs(ssp, w, log_z),
+                ssp_log_ages_yr=log_ages,
+                log_z=log_z,
+            )
+            return jnp.sum(lum)
+
+        grad = jax.grad(total)(jnp.asarray(base, dtype=dtype))
+    g = np.asarray(grad)
+    assert np.all(np.isfinite(g))
+    assert np.any(g != 0.0)

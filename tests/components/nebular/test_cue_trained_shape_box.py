@@ -31,7 +31,7 @@ from tengri.components.nebular.ionizing_spectrum import (
     clamp_ionspec_straight_through,
 )
 from tengri.config.exceptions import CueIonizingShapeWarning
-from tests._cue_lnu import cue_lnu_age_ion
+from tests._cue_lnu import cue_population_kwargs
 
 pytestmark = pytest.mark.regression_paper
 
@@ -98,9 +98,9 @@ def test_dense_fsps_does_not_warn_and_weighted_shape_is_unclamped():
     ages = np.asarray(be._ssp_log_age_yr)
     w = jnp.asarray(np.where(ages <= 7.5, np.gradient(10.0**ages), 0.0))
     kw = dict(neb_logU=-2.0)
-    lnu = cue_lnu_age_ion(ssp, w, -1.7)
-    raw = be._weighted_cue_params_raw(w, jnp.asarray(ages), -1.7, ssp_lnu_ion=lnu)
-    out = be._compute_weighted_cue_params(w, jnp.asarray(ages), -1.7, ssp_lnu_ion=lnu, **kw)
+    pop = cue_population_kwargs(ssp, w, -1.7)
+    raw = be._weighted_cue_params_raw(w, jnp.asarray(ages), -1.7, **pop)
+    out = be._compute_weighted_cue_params(w, jnp.asarray(ages), -1.7, **pop, **kw)
     for k in _TABLE_1:
         assert float(out[k]) == float(raw[k])
     # neb_logU reaches Cue as gas_logu through the clamped wrapper
@@ -122,9 +122,9 @@ def test_out_of_box_shape_warns_and_is_clamped():
     assert "fsps_mist_c3k_a_chabrier" in msg
     ages = np.asarray(be._ssp_log_age_yr)
     w = jnp.asarray(np.where(ages <= 7.5, np.gradient(10.0**ages), 0.0))
-    lnu = cue_lnu_age_ion(bad, w, -1.7)
-    raw = be._weighted_cue_params_raw(w, jnp.asarray(ages), -1.7, ssp_lnu_ion=lnu)
-    out = be._compute_weighted_cue_params(w, jnp.asarray(ages), -1.7, ssp_lnu_ion=lnu)
+    pop = cue_population_kwargs(bad, w, -1.7)
+    raw = be._weighted_cue_params_raw(w, jnp.asarray(ages), -1.7, **pop)
+    out = be._compute_weighted_cue_params(w, jnp.asarray(ages), -1.7, **pop)
     assert float(raw["ionspec_logLratio3"]) > _TABLE_1["ionspec_logLratio3"][1]
     assert float(out["ionspec_logLratio3"]) == _TABLE_1["ionspec_logLratio3"][1]
 

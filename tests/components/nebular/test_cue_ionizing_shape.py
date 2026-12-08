@@ -170,8 +170,14 @@ def test_effective_shape_matches_a_refit_of_the_composite_spectrum():
     truth = fit_ionizing_spectrum(wave, cube[young].sum(axis=0))
     t_raw = np.concatenate([truth["powerlaw_params"][:, 0], np.diff(truth["log_seglum"])])
 
-    got = be._composite_ionizing_shape(jnp.asarray(young), st.derived["lnu_age_ion"])
-    np.testing.assert_allclose(np.asarray(got), t_raw, rtol=0, atol=1e-6)
+    from tengri.components.nebular.cue import CueBackend
+
+    comp = CueBackend("data/cue_weights.npz", ssp_data=ssp, ionizing_combine="composite")
+    got = comp._cube_ionizing_params(
+        jnp.asarray(young), st.derived["lnu_age_ion"], st.derived["log_nion"], jnp.asarray(log_ages), 0.0
+    )
+    names = [f"ionspec_index{i}" for i in range(1, 5)] + [f"ionspec_logLratio{i}" for i in range(1, 4)]
+    np.testing.assert_allclose(np.array([float(got[k]) for k in names]), t_raw, rtol=0, atol=1e-6)
 
 
 def test_forward_pass_fits_the_stellar_components_published_spectrum(monkeypatch):
@@ -187,13 +193,13 @@ def test_forward_pass_fits_the_stellar_components_published_spectrum(monkeypatch
     from tengri.components.nebular.cue import CueBackend
 
     calls = []
-    original = CueBackend._composite_ionizing_shape
+    original = CueBackend._cube_ionizing_params
 
-    def recording(self, counted_mask, ssp_lnu_ion):
+    def recording(self, counted_mask, ssp_lnu_ion, *args):
         calls.append(None if ssp_lnu_ion is None else tuple(ssp_lnu_ion.shape))
-        return original(self, counted_mask, ssp_lnu_ion)
+        return original(self, counted_mask, ssp_lnu_ion, *args)
 
-    monkeypatch.setattr(CueBackend, "_composite_ionizing_shape", recording)
+    monkeypatch.setattr(CueBackend, "_cube_ionizing_params", recording)
     m, _lw, _ssp = _model()
     # Building the backend only tabulates the per-SSP shape and never fits the composite,
     # so the recording starts empty; only the forward pass is under test here.
@@ -217,7 +223,7 @@ def test_float32_gradient_from_lnu_age_ion_to_a_line_flux():
     import warnings
 
     from tengri.components.nebular.cue import CueBackend
-    from tests._cue_lnu import cue_lnu_age_ion
+    from tests._cue_lnu import cue_lnu_age_ion, cue_log_nion
 
     if not Path(_BARE).is_file():
         pytest.skip(f"missing bare SSP {_BARE}")
@@ -232,7 +238,11 @@ def test_float32_gradient_from_lnu_age_ion_to_a_line_flux():
 
         def lines(c):
             lum = be.predict_nebular_line_luminosities(
-                ssp_weights=weights, ssp_log_ages_yr=ages, log_z=log_z, ssp_lnu_ion=c
+                ssp_weights=weights,
+                ssp_log_ages_yr=ages,
+                log_z=log_z,
+                ssp_lnu_ion=c,
+                ssp_log_nion=cue_log_nion(ssp, c),
             )
             return jnp.log10(jnp.sum(jnp.asarray(lum)))
 

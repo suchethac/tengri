@@ -29,7 +29,7 @@ import pytest
 from tengri import load_ssp_data
 from tengri.components.nebular.cue import _MAX_NEB_LOG_AGE, CueBackend
 from tengri.components.nebular.ionizing_spectrum import fit_ionizing_spectrum
-from tests._cue_lnu import cue_lnu_age_ion
+from tests._cue_lnu import cue_population_kwargs
 
 pytestmark = pytest.mark.regression_bug
 
@@ -94,7 +94,7 @@ def _raw_seven(be, ssp, weights, ages, log_z):
         jnp.asarray(weights),
         jnp.asarray(ages),
         log_z,
-        ssp_lnu_ion=cue_lnu_age_ion(ssp, weights, log_z),
+        **cue_population_kwargs(ssp, weights, log_z),
     )
     return raw, jnp.stack([raw[k] for k in _IONSPEC_KEYS])
 
@@ -149,7 +149,7 @@ def test_pure_float32_correctness():
             w32,
             jnp.asarray(ages, dtype=jnp.float32),
             jnp.float32(log_z),
-            ssp_lnu_ion=cue_lnu_age_ion(ssp, w32, jnp.float32(log_z)),
+            **cue_population_kwargs(ssp, w32, jnp.float32(log_z)),
         )
         gas_logqion_f32 = raw32["gas_logqion"]
         i7_f32 = jnp.stack([raw32[k] for k in _IONSPEC_KEYS])
@@ -179,7 +179,7 @@ def test_degenerate_population():
         jnp.asarray(weights_old),
         jnp.asarray(ages),
         log_z=-2.0,
-        ssp_lnu_ion=cue_lnu_age_ion(ssp, weights_old, -2.0),
+        **cue_population_kwargs(ssp, weights_old, -2.0),
     )
     assert result_old["gas_logqion"] == -99.0, (
         f"all-old population should have gas_logqion=-99.0, got {result_old['gas_logqion']}"
@@ -192,7 +192,7 @@ def test_degenerate_population():
         zeros,
         jnp.asarray(ages),
         log_z=-2.0,
-        ssp_lnu_ion=cue_lnu_age_ion(ssp, zeros, -2.0),
+        **cue_population_kwargs(ssp, zeros, -2.0),
     )
     assert result_zero["gas_logqion"] == -99.0, (
         f"zero weights should have gas_logqion=-99.0, got {result_zero['gas_logqion']}"
@@ -214,7 +214,7 @@ def test_gradient_nonzero_and_smooth():
             w,
             jnp.asarray(ages),
             log_z,
-            ssp_lnu_ion=cue_lnu_age_ion(ssp, w, log_z),
+            **cue_population_kwargs(ssp, w, log_z),
         )["gas_logqion"]
 
     g_young = jax.grad(gas_logqion_fn)(ssp_weights)
@@ -238,7 +238,7 @@ def test_gradient_finite_on_all_old_population():
             w,
             jnp.asarray(ages),
             log_z,
-            ssp_lnu_ion=cue_lnu_age_ion(ssp, w, log_z),
+            **cue_population_kwargs(ssp, w, log_z),
         )["gas_logqion"]
 
     g_old = jax.grad(gas_logqion_fn)(w_old)
@@ -257,7 +257,7 @@ def test_all_old_population_counts_its_photons_by_default():
         jnp.asarray(weights),
         jnp.asarray(ages),
         log_z=-2.0,
-        ssp_lnu_ion=cue_lnu_age_ion(ssp, weights, -2.0),
+        **cue_population_kwargs(ssp, weights, -2.0),
     )
     assert float(result["gas_logqion"]) > -99.0
     assert all(np.isfinite(float(v)) for v in result.values())

@@ -23,7 +23,7 @@ import pytest
 from numpy.testing import assert_allclose
 
 from tengri.components.nebular.ionizing_spectrum import interpolate_ionizing_params
-from tests._cue_lnu import cue_lnu_age_ion
+from tests._cue_lnu import cue_population_kwargs
 
 pytestmark = pytest.mark.regression_bug
 
@@ -105,7 +105,7 @@ class TestQuiescentCueParamsFinite:
             weights,
             jnp.asarray(backend._ssp_log_age_yr),
             log_z=-1.79,
-            ssp_lnu_ion=cue_lnu_age_ion(ssp_data_bc03, weights, -1.79),
+            **cue_population_kwargs(ssp_data_bc03, weights, -1.79),
         )
         vals = np.array([float(params[k]) for k in sorted(params)])
         assert np.all(np.isfinite(vals)), f"non-finite Cue params: {params}"

@@ -99,7 +99,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from tests._cue_lnu import cue_lnu_age_ion
+from tests._cue_lnu import cue_population_kwargs
 from tests._data_skip import (
     CB19_TEMPLATES,
     CLOUDY_GRID_MIST,
@@ -247,7 +247,7 @@ def test_logu_gradient_matches_finite_difference(
     # Only Cue reads the per-age ionizing spectrum; the other backends take weights alone.
     extra = {}
     if backend_fixture == "cue_backend":
-        extra["ssp_lnu_ion"] = cue_lnu_age_ion(ssp_data_fsps, ssp_weights, -1.848)
+        extra.update(cue_population_kwargs(ssp_data_fsps, ssp_weights, -1.848))
 
     def fn(neb_logU):
         return jnp.sum(

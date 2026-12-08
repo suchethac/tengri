@@ -23,7 +23,7 @@ import pytest
 
 from tengri import load_ssp_data
 from tengri.components.nebular.cue import CueBackend
-from tests._cue_lnu import cue_lnu_age_ion
+from tests._cue_lnu import cue_population_kwargs
 
 pytestmark = pytest.mark.regression_bug
 
@@ -64,7 +64,7 @@ def test_f32_gradient_finite_on_degenerate_input():
         ssp_weights_f64,
         ssp_log_ages,
         log_z,
-        ssp_lnu_ion=cue_lnu_age_ion(ssp, ssp_weights_f64, log_z),
+        **cue_population_kwargs(ssp, ssp_weights_f64, log_z),
     )
     gas_logqion_f64 = result_f64["gas_logqion"]
 
@@ -84,7 +84,7 @@ def test_f32_gradient_finite_on_degenerate_input():
                 w,
                 ssp_log_ages_f32,
                 log_z,
-                ssp_lnu_ion=cue_lnu_age_ion(ssp, w, log_z),
+                **cue_population_kwargs(ssp, w, log_z),
             )
             return result["gas_logqion"]
 
@@ -125,7 +125,7 @@ def test_f64_guarded_expression_matches_unguarded_on_finite():
         ssp_weights,
         ssp_log_ages,
         log_z,
-        ssp_lnu_ion=cue_lnu_age_ion(ssp, ssp_weights, log_z),
+        **cue_population_kwargs(ssp, ssp_weights, log_z),
     )
     gas_logqion = result["gas_logqion"]
     i7 = jnp.array(
@@ -150,7 +150,7 @@ def test_f64_guarded_expression_matches_unguarded_on_finite():
             w,
             ssp_log_ages,
             log_z,
-            ssp_lnu_ion=cue_lnu_age_ion(ssp, w, log_z),
+            **cue_population_kwargs(ssp, w, log_z),
         )
         return jnp.sum(result["gas_logqion"])
 
