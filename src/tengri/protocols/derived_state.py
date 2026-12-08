@@ -819,6 +819,8 @@ class DerivedState:
     shock_log_lhalpha: jnp.ndarray | None = None
     # Absolute [N/O] (dex) the Cue backend is fed: gas_logno, or relation + offset (#2693).
     neb_log_no: jnp.ndarray | None = None
+    # Q_H-weighted share of Cue groups whose ionizing shape the trained-box clamp moved (#3573).
+    cue_clamped_qh_share: jnp.ndarray | None = None
 
     # Spatial: 2D surface-brightness profile and the (x, y) kpc grid that
     # underlies it. Published by spatial components (Sersic, Exponential,

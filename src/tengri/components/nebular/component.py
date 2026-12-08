@@ -919,7 +919,7 @@ class NebularSEDComponent(TemplateThreading):
         derived_overrides = dict(sed_nebular=nebular_sed, sed_shock=zeros)
         if line_frac is not None:
             derived_overrides["nebular_line_frac"] = line_frac
-        derived_overrides.update(self.backend.extra_derived(common_kwargs, params))
+        derived_overrides.update(self.backend.extra_derived(common_kwargs, params, state))
         grid = self.grid_table
         # ``use_grid``, not a second re-derivation of it: when a downstream
         # consumer forces the exact continuum above, photometry must come from

@@ -1736,7 +1736,7 @@ class NebularBackendDefaults:
         """Extra keywords for the discrete line-catalog call (none by default)."""
         return {}
 
-    def extra_derived(self, common: dict, params) -> dict:
+    def extra_derived(self, common: dict, params, state) -> dict:
         """Derived keys published beyond ``sed_nebular`` and the line catalog (none by default)."""
         return {}
 

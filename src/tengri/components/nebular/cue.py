@@ -190,9 +190,9 @@ _SHAPE_CHECKED: dict[int, dict] = {}
 
 #: Raised when the shape must be derived but no per-age ionizing spectrum was given.
 _NEEDS_LNU_AGE_ION = (
-    "Cue's ionizing shape is the fit of the population's summed ionizing spectrum, "
+    "Cue's Q_H and ionizing shape come from the population's per-age ionizing spectrum, "
     "which the stellar component publishes as 'lnu_age_ion'; pass it as ssp_lnu_ion "
-    "(shape (n_age, n_ion)), or give the shape directly with all seven ionspec_* values."
+    "(shape (n_age, n_ion)). Without a population, give gas_logqion instead."
 )
 
 #: Raised when the cube is given without the stellar total log_nion it is normalised to.
@@ -1320,8 +1320,11 @@ class CueBackend(NebularBackendDefaults):
     cube rows and its Q_H is its share of the stellar total (``per_age``: one group
     per age bin; ``young_old``: the ages below and above 1e7 yr; ``composite``: all
     counted ages). The group shapes are clamped to Cue's trained box at run time
-    with the same straight-through clamp, silently, as ``composite`` already was.
-    For burst or quenched histories some groups sit on the clamp.
+    with the same straight-through clamp. The clamp is no longer silent: the derived scalar
+    ``cue_clamped_qh_share`` is the Q_H-weighted share of the groups whose shape it moved
+    (0 with explicit ``ionspec_*``, which replace the shape). Burst or quenched histories
+    put most of their Q_H on the clamp (a single age at 1e8 yr gives 1); a young constant
+    SFR gives about 0.006.
 
     **Calling conventions**: Two modes are supported:
 
@@ -1406,15 +1409,40 @@ class CueBackend(NebularBackendDefaults):
         """The 128-line Cloudy/FSPS subset, or the full ~271-species catalog on request (#303)."""
         return {"cloudyfsps_only": not full_catalog}
 
-    def extra_derived(self, common: dict, params) -> dict:
-        """Publish ``neb_log_no``: the absolute [N/O] Cue is fed (#2693)."""
+    def extra_derived(self, common: dict, params, state) -> dict:
+        """Publish ``neb_log_no`` (#2693) and ``cue_clamped_qh_share`` (see below)."""
         return {
             "neb_log_no": self.effective_log_no(
                 neb_logZ_gas=common["neb_logZ_gas"],
                 gas_logno=jnp.asarray(params.get("gas_logno", DEFAULT_GAS_LOGNO)),
                 **({"gas_logz": jnp.asarray(params["gas_logz"])} if "gas_logz" in params else {}),
-            )
+            ),
+            "cue_clamped_qh_share": self._clamped_qh_share(
+                self.call_kwargs(state, params, common)
+            ),
         }
+
+    def _clamped_qh_share(self, call: dict) -> jnp.ndarray:
+        """Q_H-weighted share of the groups whose ionizing shape the clamp moved.
+
+        Zero without a stellar cube (no group shapes are fitted) and with all seven
+        ``ionspec_*`` explicit (they replace the shape, which the clamp never reaches).
+        """
+        if call.get("ssp_lnu_ion") is None or call.get("ssp_weights") is None:
+            return jnp.zeros(())
+        if call.get("ssp_log_nion") is None or all(
+            call.get(k) is not None for k in IONSPEC_NAMES
+        ):
+            return jnp.zeros(())
+        # gas_logz is not read here, so the scalar log_z is a placeholder.
+        out = self._compute_weighted_cue_params(
+            call["ssp_weights"],
+            call["ssp_log_ages_yr"],
+            0.0,
+            ssp_lnu_ion=call["ssp_lnu_ion"],
+            ssp_log_nion=call["ssp_log_nion"],
+        )
+        return out["cue_clamped_qh_share"]
 
     def split_nebular(self, call: dict, template_data):
         """Return ``(continuum, line_wave, line_lum)`` from :meth:`predict_nebular_split`."""
@@ -1794,8 +1822,11 @@ class CueBackend(NebularBackendDefaults):
         from SSP.  Explicit overrides take precedence over derived values.
         Low-level (ssp_weights=None): fills from defaults.
 
-        With all seven ``ionspec_*`` given explicitly, every ``ionizing_combine`` mode acts
-        as one call with the user's shape and the summed Q_H (no per-group fit).
+        Q_H always comes from the stellar cube when a population is given. All seven
+        ``ionspec_*`` given explicitly replace the shape of every group. This is an exact
+        identity, not an approximation: a Cue line is linear in Q_H and every group then
+        has the same shape, so every ``ionizing_combine`` mode returns the lines of one
+        call with the summed Q_H. An explicit ``gas_logqion`` rescales the groups to it.
 
         Unit conventions: `neb_logZ_gas` is ABSOLUTE log10(Z) while Cue's
         `gas_logz` is RELATIVE log10(Z/Zsun). Low-level path converts with
@@ -1803,22 +1834,10 @@ class CueBackend(NebularBackendDefaults):
 
         Returns a flat dict with all 12 Cue params + gas_logqion.
         """
-        explicit_shape = all(
-            v is not None
-            for v in (
-                ionspec_index1,
-                ionspec_index2,
-                ionspec_index3,
-                ionspec_index4,
-                ionspec_logLratio1,
-                ionspec_logLratio2,
-                ionspec_logLratio3,
-            )
-        )
-        if ssp_weights is not None and ssp_lnu_ion is None and not explicit_shape:
+        if ssp_weights is not None and ssp_lnu_ion is None:
             raise ValueError(_NEEDS_LNU_AGE_ION)
         if ssp_weights is not None:
-            # An explicit shape is one Cue call on the total Q_H: no per-group fit is needed.
+            # Q_H always comes from the cube; an explicit ionspec_* replaces the shape only.
             derived = self._compute_weighted_cue_params(
                 ssp_weights,
                 ssp_log_ages_yr,
@@ -1828,8 +1847,8 @@ class CueBackend(NebularBackendDefaults):
                 gas_logn=gas_logn,
                 gas_logno=gas_logno,
                 gas_logco=gas_logco,
-                ssp_lnu_ion=None if explicit_shape else ssp_lnu_ion,
-                ssp_log_nion=None if explicit_shape else ssp_log_nion,
+                ssp_lnu_ion=ssp_lnu_ion,
+                ssp_log_nion=ssp_log_nion,
             )
         else:
             derived = {}
@@ -2125,11 +2144,16 @@ class CueBackend(NebularBackendDefaults):
             ssp_lnu_ion=ssp_lnu_ion, ssp_log_nion=ssp_log_nion,
         )
         gas = dict(gas_logu=neb_logU, gas_logn=gas_logn, gas_logno=gas_logno, gas_logco=gas_logco)
-        if IONSPEC_NAMES[0] not in out:
-            return {**gas, **out}
         # Stacked on the last axis: (7,) for the composite, (n_group, 7) for grouped modes.
-        i7 = clamp_ionspec_straight_through(jnp.stack([out[k] for k in IONSPEC_NAMES], axis=-1))
-        return {**gas, **out, **{k: i7[..., j] for j, k in enumerate(IONSPEC_NAMES)}}
+        raw7 = jnp.stack([out[k] for k in IONSPEC_NAMES], axis=-1)
+        i7 = clamp_ionspec_straight_through(raw7)
+        share = _qh_weighted_share(out["gas_logqion"], jnp.any(i7 != raw7, axis=-1))
+        return {
+            **gas,
+            **out,
+            **{k: i7[..., j] for j, k in enumerate(IONSPEC_NAMES)},
+            "cue_clamped_qh_share": share,
+        }
 
     def _weighted_cue_params_raw(
         self,
@@ -2142,10 +2166,10 @@ class CueBackend(NebularBackendDefaults):
     ) -> dict:
         """Derive Cue parameters from SSP weights.
 
-        With the stellar ionizing cube (``ssp_lnu_ion``), each group of counted SSP ages
-        gets its ionizing shape and its Q_H from the cube (:meth:`_cube_ionizing_params`),
-        so both follow the population's metallicity history. Without it (an explicit
-        shape), the total Q_H is read from the per-SSP table at the scalar ``log_z``.
+        Each group of counted SSP ages gets its ionizing shape and its Q_H from the
+        stellar ionizing cube (:meth:`_cube_ionizing_params`), so both follow the
+        population's metallicity history. An explicit ``ionspec_*`` is applied by the
+        caller on top of this shape and does not change the Q_H.
 
         Parameters
         ----------
@@ -2184,35 +2208,13 @@ class CueBackend(NebularBackendDefaults):
             counted_mask = ssp_log_ages_yr <= self._lyc_max_log_age
         gas_logz = neb_logZ_gas if neb_logZ_gas is not None else log_z
 
-        if ssp_lnu_ion is not None:
-            if ssp_log_nion is None:
-                raise ValueError(_NEEDS_LOG_NION)
-            return self._cube_ionizing_params(
-                counted_mask, ssp_lnu_ion, ssp_log_nion, ssp_log_ages_yr, gas_logz
-            )
-
-        # Explicit shape: the total Q_H from the per-SSP table at the scalar log_z.
-        # Q_H is summed in the log domain (#1206): log10( sum_a w_a * 10**logqion_a ),
-        # so float32 does not overflow (10**52). Non-finite table rows are masked out.
-        from tengri.components.nebular.ionizing_spectrum import interpolate_ionizing_params
-
-        logqion_all = jax.vmap(
-            lambda log_age_yr: interpolate_ionizing_params(
-                self._ionspec_table,
-                self._logqion_table,
-                self._ssp_lgmet,
-                self._ssp_log_age_yr,
-                log_z,
-                log_age_yr,
-            )[1]
-        )(ssp_log_ages_yr)
-        finite_q = jnp.isfinite(logqion_all)
-        valid = counted_mask & (ssp_weights > 0) & finite_q
-        logq_safe = jnp.where(finite_q, logqion_all, 0.0)
-        w_valid = jnp.where(valid, ssp_weights, 0.0)
-        lse = logsumexp(LN10 * logq_safe, b=w_valid)
-        total_logqion = jnp.where(jnp.any(valid), lse / LN10, -99.0)
-        return dict(gas_logz=gas_logz - _LOG10_ZSUN, gas_logqion=total_logqion)
+        if ssp_lnu_ion is None:
+            raise ValueError(_NEEDS_LNU_AGE_ION)
+        if ssp_log_nion is None:
+            raise ValueError(_NEEDS_LOG_NION)
+        return self._cube_ionizing_params(
+            counted_mask, ssp_lnu_ion, ssp_log_nion, ssp_log_ages_yr, gas_logz
+        )
 
     def _cube_ionizing_params(
         self, counted_mask, ssp_lnu_ion, ssp_log_nion, ssp_log_ages_yr, gas_logz_abs
@@ -2224,8 +2226,8 @@ class CueBackend(NebularBackendDefaults):
         Its spectrum is the sum of its cube rows (the cube carries the age weights and the
         metallicity history). Its shape is the four-segment fit of that spectrum. Its Q_H
         is its share of the stellar total, ``log_nion + I(group) - I(all rows)``, with I the
-        stellar Q_H integral. A group with no ionizing photon gets -99 and a dummy spectrum
-        inside the fit, so no NaN enters the forward value or its gradient.
+        stellar Q_H integral. A group with no ionizing photon gets Q_H -99, so its shape
+        (fitted to a zero spectrum, finite) carries no weight.
 
         Returns
         -------
@@ -2250,8 +2252,6 @@ class CueBackend(NebularBackendDefaults):
         spec = members.astype(cube.dtype) @ cube  # (n_group, n_ion)
         live = jnp.sum(spec, axis=1) > 0  # an empty group has no ionizing photon
         total = jnp.where(jnp.any(live), jnp.sum(cube, axis=0), 1.0)
-        # An empty group takes the whole population's spectrum as a finite dummy (its Q_H is -99).
-        spec = jnp.where(live[:, None], spec, total[None, :])
         wave_ion = jnp.asarray(self._ssp_wave_host[:n_ion])
         log_i = jax.vmap(lambda s: _integrate_nion_log10(s, wave_ion))(spec)
         log_i_all = _integrate_nion_log10(total, wave_ion)
@@ -2810,6 +2810,9 @@ _CUE_BACKEND_CACHE_KEY_POLICY: KeyPolicy = {
     "default_gas_logqion": content("default ionizing-photon normalization"),
     "nitrogen": content("meaning of gas_logno (absolute [N/O] or offset from a relation)"),
     "lyc_max_age_yr": content("oldest stellar age whose ionizing photons are counted"),
+    "ionizing_combine": content(
+        "how the counted ages are grouped into Cue calls (per_age, young_old, composite)"
+    ),
     "balmer_series_n_max": content("highest Balmer level appended to the full line catalog"),
     "_balmer": exclude(
         "static arrays derived from weights and balmer_series_n_max, both content-keyed"
@@ -2916,6 +2919,19 @@ def predict_continuum_jit(
 
 
 # ── JAX pytree registration for CueWeights (enables JIT with string fields)
+
+
+def _qh_weighted_share(logq, moved):
+    """Q_H-weighted share of the groups flagged in ``moved``; 0 when no group has photons.
+
+    Weights are ``10**(logq - max)``, so float32 cannot overflow (#1206); a group at -99
+    (no ionizing photon) has no weight.
+    """
+    live = logq > -99.0
+    q = jnp.where(live, 10.0 ** (logq - jnp.max(logq)), 0.0)
+    total = jnp.sum(q)
+    safe_total = jnp.where(total > 0.0, total, 1.0)
+    return jnp.where(total > 0.0, jnp.sum(jnp.where(moved, q, 0.0)) / safe_total, 0.0)
 
 
 def _cue_weights_flatten(cw):

@@ -236,8 +236,14 @@ def test_cue_extra_derived_publishes_neb_log_no_from_effective_log_no():
         def effective_log_no(self, **kwargs):
             return kwargs
 
-    out = CueBackend.extra_derived(_Fake(), {"neb_logZ_gas": 1.5}, {"gas_logno": 0.25})
-    assert set(out) == {"neb_log_no"}
+        def call_kwargs(self, state, params, common):
+            return {}
+
+        _clamped_qh_share = CueBackend._clamped_qh_share
+
+    out = CueBackend.extra_derived(_Fake(), {"neb_logZ_gas": 1.5}, {"gas_logno": 0.25}, None)
+    assert set(out) == {"neb_log_no", "cue_clamped_qh_share"}
+    assert float(out["cue_clamped_qh_share"]) == 0.0
     assert out["neb_log_no"]["neb_logZ_gas"] == 1.5
     assert float(out["neb_log_no"]["gas_logno"]) == 0.25
     assert "gas_logz" not in out["neb_log_no"]
@@ -247,7 +253,7 @@ def test_default_extra_derived_publishes_nothing():
     class _Stub(NebularBackendDefaults):
         config_name = "gutkin16"
 
-    assert _Stub().extra_derived({}, {}) == {}
+    assert _Stub().extra_derived({}, {}, None) == {}
 
 
 def test_default_split_nebular_has_a_zero_continuum():
