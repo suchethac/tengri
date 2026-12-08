@@ -224,3 +224,39 @@ def test_all_zero_spectrum_is_finite_in_float32(ion_grid):
         grad = jax.grad(readout)(lf)
     assert np.isfinite(float(value))
     assert np.all(np.isfinite(np.asarray(grad)))
+
+
+def _rows_zero_padded(flux, seed=0, frac=0.10):
+    """Each row with ``frac`` of its positive pixels zeroed (seeded), as in old rows."""
+    rng = np.random.default_rng(seed)
+    out = np.array(flux, copy=True)
+    for idx in np.ndindex(out.shape[:-1]):
+        pix = np.flatnonzero(out[idx] > 0)
+        kill = rng.choice(pix, size=max(1, round(frac * pix.size)), replace=False)
+        out[(*idx, kill)] = 0.0
+    return out
+
+
+def test_newton_count_matches_sixty_iterations_on_real_rows(ion_grid, monkeypatch):
+    """The default Newton count agrees with 60 iterations to 1e-8, clean and zero-padded.
+
+    Measured outside the repo: 8 iterations miss by up to 163 on the zero-padded rows;
+    the default is the smallest count within 1e-8 of 60 on all 279 rows.
+    """
+    from tengri.components.nebular import ionizing_fit as fit_module
+
+    _, flux, _, layout = ion_grid
+    default_count = fit_module.NEWTON_ITERATIONS
+    picks = [0, flux.shape[0] // 2, flux.shape[0] - 1]
+    clean = np.stack([flux[m, a] for m in picks for a in range(0, flux.shape[1], 7)])
+    padded = _rows_zero_padded(clean)
+
+    def fitted(batch, n_iter):
+        monkeypatch.setattr(fit_module, "NEWTON_ITERATIONS", n_iter)
+        fn = jax.jit(jax.vmap(lambda lf: fit_ionizing_shape(lf, layout).i7))
+        return np.asarray(fn(jnp.asarray(_log10(batch))))
+
+    for batch in (clean, padded):
+        np.testing.assert_allclose(
+            fitted(batch, default_count), fitted(batch, 60), rtol=0, atol=1e-8
+        )

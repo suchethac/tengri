@@ -59,11 +59,15 @@ import numpy as np
 from jax.scipy.special import logsumexp
 
 from tengri.components.nebular._constants import _C_AA, _H_PLANCK
+from tengri.utils.scale import LN10 as _LN10
 
-#: Newton iterations of the scalar slope root. The start is the least-squares slope
-#: of the segment, and the root is reached to round-off within this count for every
-#: SSP row and population tested (``tests/components/nebular/test_ionizing_fit.py``).
-NEWTON_ITERATIONS: int = 8
+#: Newton iterations of the scalar slope root, from the least-squares start. Measured on
+#: the 279 real SSP rows (3 metallicities x 93 ages) and their 10%-zeroed copies: 8 agrees
+#: with 60 only on clean rows (zero-padded rows off by up to 163), 28 is the smallest
+#: count within 1e-8 of 60 (5.7e-10 vs 200 iterations); 27 is off by 3e-4. Counts near
+#: the threshold are not monotone, so 28 is a measured minimum, not a margin. Pinned by
+#: ``test_ionizing_fit.py::test_newton_count_matches_sixty_iterations_on_real_rows``.
+NEWTON_ITERATIONS: int = 28
 
 #: Below this ``|z|`` the series ``log1p(z/2 + z**2/6)`` replaces ``log(expm1(z)/z)``.
 _EXPM1_SERIES_CUTOFF: float = 1e-4
@@ -75,7 +79,6 @@ _LOG_CLIP_FLOOR: float = -70.0
 #: log10 of the reference ``max(., 1e-99)`` floors on the log flux and on ``Q_seg``.
 _LOG_TINY: float = -99.0
 
-_LN10: float = float(np.log(10.0))
 _LOG_H: float = float(np.log10(_H_PLANCK))
 _LOG10_2: float = float(np.log10(2.0))
 
@@ -165,6 +168,10 @@ def ionizing_layout(wave: np.ndarray, edges: np.ndarray) -> IonizingLayout:
         seg_mask[k, :n] = True
         x_mean[k] = x.mean()
         x_centered[k, :n] = x - x_mean[k]
+        # Plain trapezoid over each segment's own pixels, as the reference objective
+        # (Cue fit_4loglinear_ionparam). Not tengri's edge_trapezoid / _integrate_nion_log10:
+        # those step-model the Lyman cell and return one total, not per-pixel weights
+        # (one SSP row: 0.028 dex apart on the ionizing sum).
         log_qweight[k, :n] = np.log10(trap / (_H_PLANCK * nu))
         sum_xx[k] = np.sum((x - x_mean[k]) ** 2)
         log10_xmax[k] = np.log10(seg[-1])
@@ -277,9 +284,11 @@ def _solve_slope(stats, alpha0):
         return jax.lax.fori_loop(0, NEWTON_ITERATIONS, body, x0)
 
     def tangent_solve(g, y):
-        # The implicit derivative divides by the curvature at the root. It is positive
-        # at a minimum; a segment with no usable flux could leave it at zero, so the
-        # same rule as the Newton step applies and the gradient stays finite.
+        # The implicit derivative divides by the curvature at the root, positive at a
+        # minimum. Measured on the real rows: 0 of 1116 segments (clean and zero-padded)
+        # have it <= 0. Where it is <= 0 there is no minimum and this gradient is not the
+        # implicit one; the divide-by-1 keeps it finite rather than NaN (shortcut: no
+        # minimum, no defined gradient; raise or flag such a segment if one appears).
         curvature = g(jnp.ones_like(y))
         return y / jnp.where(curvature > 0.0, curvature, 1.0)
 
