@@ -26,18 +26,15 @@ References
 
 from __future__ import annotations
 
-import re
 from typing import Any, NamedTuple
 
 import numpy as np
 
 from tengri.io.arrays import SpectrumTuple
+from tengri.io.flux_units import bunit_scale
 
 #: DESI camera names, in the order their grids are concatenated.
 DESI_CAMERAS: tuple[str, ...] = ("B", "R", "Z")
-
-# ``10**-17 erg/(s cm2 Angstrom)`` / ``1e-17 ...`` -> the decimal exponent.
-_BUNIT_SCALE_RE = re.compile(r"^\s*(?:10\*\*|1e|10\^)\s*([+-]?\d+)", re.IGNORECASE)
 
 
 class DesiCamera(NamedTuple):
@@ -79,31 +76,6 @@ def _import_fits():
     except ImportError:
         raise ImportError("read_desi requires astropy: pip install astropy") from None
     return fits
-
-
-def bunit_scale(bunit: str | None) -> float:
-    """Decimal scale factor a ``BUNIT`` string declares.
-
-    DESI flux HDUs carry ``BUNIT = '10**-17 erg/(s cm2 Angstrom)'``; the stored
-    values must be multiplied by ``1e-17`` to reach the erg/s/cm^2/A that
-    :class:`~tengri.io.arrays.SpectrumTuple` documents.
-
-    Parameters
-    ----------
-    bunit : str or None
-        The ``BUNIT`` header value, or ``None`` when absent.
-
-    Returns
-    -------
-    float
-        The multiplicative scale, or ``1.0`` when no leading power of ten is
-        declared (an unlabelled file is passed through unchanged rather than
-        guessed at).
-    """
-    if not bunit:
-        return 1.0
-    match = _BUNIT_SCALE_RE.match(str(bunit))
-    return 10.0 ** int(match.group(1)) if match else 1.0
 
 
 def desi_resolution_offsets(n_diag: int) -> np.ndarray:

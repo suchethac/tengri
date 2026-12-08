@@ -6,6 +6,7 @@ from __future__ import annotations
 import numpy as np
 
 from tengri.io.arrays import SpectrumTuple
+from tengri.io.flux_units import bunit_scale
 
 
 def read_generic_fits_spectrum(
@@ -18,8 +19,9 @@ def read_generic_fits_spectrum(
     """Read a generic FITS spectrum from a table-HDU.
 
     Detects common column name variants and auto-converts inverse variance
-    to 1-sigma error. Wavelengths are assumed to be in Angstrom; flux is
-    assumed to be in erg/s/cm^2/A.
+    to 1-sigma error. Wavelengths are assumed to be in Angstrom. Flux and
+    error are scaled to erg/s/cm^2/A by the flux column's TUNIT (for example
+    ``1E-17 erg/(s cm2 Angstrom)``); a column with no unit is taken as is.
 
     Parameters
     ----------
@@ -71,6 +73,7 @@ def read_generic_fits_spectrum(
     with fits.open(path) as hdul:
         hdu_data = hdul[hdu].data
         hdu_header = hdul[hdu].header
+        columns = hdul[hdu].columns
 
     if hdu_data is None:
         raise ValueError(f"HDU {hdu} is empty or not a binary table")
@@ -94,18 +97,19 @@ def read_generic_fits_spectrum(
     if not flux_col_name:
         raise ValueError(f"Could not find flux column. Available: {list(hdu_data.dtype.names)}")
 
+    scale = bunit_scale(columns[flux_col_name].unit)
     wave = np.asarray(hdu_data[wave_col_name], dtype=np.float64)
-    flux = np.asarray(hdu_data[flux_col_name], dtype=np.float64)
+    flux = np.asarray(hdu_data[flux_col_name], dtype=np.float64) * scale
 
     if err_col is None:
         flux_err = np.full_like(flux, np.nan)
     elif err_col.upper() == "IVAR":
         ivar = np.asarray(hdu_data["IVAR"], dtype=np.float64)
-        flux_err = np.where(ivar > 0, 1.0 / np.sqrt(ivar), np.nan)
+        flux_err = np.where(ivar > 0, scale / np.sqrt(ivar), np.nan)
     else:
         err_col_name = find_col(err_col, ["FLUX_ERR", "FLUX_ERROR", "ERR", "ERROR"])
         if err_col_name:
-            flux_err = np.asarray(hdu_data[err_col_name], dtype=np.float64)
+            flux_err = np.asarray(hdu_data[err_col_name], dtype=np.float64) * scale
         else:
             flux_err = np.full_like(flux, np.nan)
 
