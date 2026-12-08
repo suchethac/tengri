@@ -47,9 +47,25 @@ _FINE = np.linspace(4000.0, 7900.0, 1800)
 _COARSE = np.linspace(4000.0, 7900.0, 300)
 
 
-def _build(ssp, *, approx, wave_obs, resample, resolution, sigma_v, redshift=None, **components):
+def _build(
+    ssp,
+    *,
+    approx,
+    wave_obs,
+    resample,
+    resolution,
+    sigma_v,
+    redshift=None,
+    resolution_matrix=None,
+    **components,
+):
     obs = Observation(
-        spectroscopy=Spectroscopy(resample=resample, wave_obs=wave_obs, resolution=resolution)
+        spectroscopy=Spectroscopy(
+            resample=resample,
+            wave_obs=wave_obs,
+            resolution=resolution,
+            resolution_matrix=resolution_matrix,
+        )
     )
     base = SEDModel.build(
         ssp_data=ssp,
@@ -153,10 +169,11 @@ def test_conserving_table_with_a_single_screen_at_the_calzetti_join(ssp_data_wne
     assert _max_rel(table.predict_spectrum({}), exact.predict_spectrum({})) < 5e-4
 
 
-def test_one_table_serves_a_free_redshift(ssp_data_wne):
+@pytest.mark.parametrize("resample", ["point", "conserving"])
+def test_one_table_serves_a_free_redshift(ssp_data_wne, resample):
     kwargs = dict(
         wave_obs=_FINE,
-        resample="point",
+        resample=resample,
         resolution=2000.0,
         sigma_v=Fixed(150.0),
         redshift=Uniform(0.05, 0.3),
@@ -206,6 +223,92 @@ def test_table_declines_a_kernel_the_lattice_does_not_resolve(ssp_data_wne):
             sigma_v=Fixed(0.0),
         )
     assert not model._approx.get("spectrum_precomp")
+
+
+# A runtime redshift with no declared range has no static lattice. Point pixels take the
+# closed form (measured 1.0e-4 of peak from a build fixed at that redshift, which reads the
+# lattice). Flux-conserving pixels take the kernel on the model grid, as on main: measured
+# 5.5e-3 on these 13 Angstrom pixels, the model-grid kernel's own error.
+@pytest.mark.parametrize(("resample", "bound"), [("point", 3e-4), ("conserving", 7e-3)])
+def test_runtime_redshift_is_not_read_from_the_placeholder_lattice(ssp_data_wne, resample, bound):
+    """The lattice of the placeholder redshift returned fluxes 36 to 150 times the peak."""
+    kwargs = dict(wave_obs=_COARSE, resample=resample, resolution=2000.0, sigma_v=Fixed(150.0))
+    promoted = _build(ssp_data_wne, approx=None, **kwargs).with_runtime_redshift()
+    for z in (0.1, 0.25):
+        fixed = _build(ssp_data_wne, approx=None, redshift=Fixed(z), **kwargs)
+        got = promoted.predict_spectrum({"redshift": z})
+        rel = _max_rel(got, fixed.predict_spectrum({}))
+        print(f"NUMBERS #3500 runtime z={z} {resample}: {rel:.3e} of peak")
+        assert rel < bound
+
+
+def test_runtime_redshift_without_a_range_refuses_the_no_resolution_lattice(ssp_data_wne):
+    """Flux-conserving pixels, sigma_v and no resolution need a lattice: a clear error."""
+    kwargs = dict(wave_obs=_COARSE, resample="conserving", resolution=None, sigma_v=Fixed(150.0))
+    promoted = _build(ssp_data_wne, approx=None, **kwargs).with_runtime_redshift()
+    with pytest.raises(ValueError, match="static redshift"):
+        promoted.predict_spectrum({"redshift": 0.25})
+
+
+def _recorded_reason(model):
+    decline = model.band_table_decline("stellar", "spectrum_table")
+    return None if decline is None else decline.reason
+
+
+_SCREEN = {"type": "single_component", "law": "calzetti", "all_params": Fixed(DEFAULT)}
+_SERVED = dict(wave_obs=_COARSE, resample="conserving", resolution=2000.0, sigma_v=Fixed(150.0))
+# name -> (how the table is asked for, build overrides, text of the recorded reason)
+_DECLINE_CELLS = {
+    "explicit_narrow_kernel": (
+        "explicit",
+        dict(resample="point", sigma_v=Fixed(0.0), wave_obs=_FINE),
+        "lattice does not resolve",
+    ),
+    "explicit_banded_matrix": ("explicit", dict(resolution=None, matrix=True), "banded"),
+    "auto_narrow_kernel": (
+        "auto",
+        dict(resample="point", sigma_v=Fixed(0.0), wave_obs=_FINE),
+        "lattice does not resolve",
+    ),
+    "auto_dust_step": ("auto", dict(dust_attenuation=_SCREEN), "dust law with a step"),
+    "auto_igm_edge": (
+        "auto",
+        dict(redshift=Fixed(3.0), igm={"type": "madau"}),
+        "blueward of rest Lyman-alpha",
+    ),
+    "auto_free_sigma_v": ("auto", dict(sigma_v=Uniform(20.0, 2000.0)), "free sigma_v_kms"),
+}
+
+
+@pytest.mark.parametrize("cell", sorted(_DECLINE_CELLS))
+def test_every_decline_is_recorded_with_its_reason(ssp_data_wne, cell):
+    """Each way the table does not serve leaves one Decline in the model's store."""
+    from tengri.inference.fitter import _spectrum_lut_for_auto
+    from tengri.observation.banded import gaussian_resolution_bands
+
+    how, overrides, text = _DECLINE_CELLS[cell]
+    kwargs = {**_SERVED, **overrides}
+    if kwargs.pop("matrix", False):
+        wave = jnp.asarray(kwargs["wave_obs"])
+        kwargs["resolution_matrix"] = gaussian_resolution_bands(wave, 2000.0, 11)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        if how == "explicit":
+            model = _build(ssp_data_wne, approx=SpectrumPrecomp(), **kwargs)
+            assert not model._approx.get("spectrum_precomp")
+        else:
+            model = _build(ssp_data_wne, approx=None, **kwargs)
+            assert _recorded_reason(model) is None
+            assert _spectrum_lut_for_auto(model) is None
+    assert text in _recorded_reason(model)
+
+
+def test_auto_takes_the_table_where_it_serves_and_records_nothing(ssp_data_wne):
+    from tengri.inference.fitter import _spectrum_lut_for_auto
+
+    model = _build(ssp_data_wne, approx=None, **_SERVED)
+    assert isinstance(_spectrum_lut_for_auto(model), SpectrumPrecomp)
+    assert _recorded_reason(model) is None
 
 
 def test_conserving_pixels_are_served_at_any_kernel_width(ssp_data_wne):

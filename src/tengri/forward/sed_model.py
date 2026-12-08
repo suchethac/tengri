@@ -3359,12 +3359,21 @@ class SEDModel:
         """Static ln-lambda lattice for the velocity dispersion on this spectrum (#3436).
 
         The redshift range is the fixed value, the catalog range, or the finite bounds of
-        the redshift prior. Returns ``None`` when the range is not static, so the projection
-        raises a clear error instead of spanning an unbounded lattice.
+        the redshift prior. Returns ``None`` when the range is not static (also for a
+        runtime redshift with no declared range), so the projection takes its route with
+        no static lattice or raises a clear error instead of reading outside the lattice.
         """
         from tengri.observation.spectrum import lattice_span
 
         if wave_obs_np is None:
+            return None
+        if (
+            self._z_runtime
+            and self._catalog_z_range is None
+            and self.spec.get_distribution("redshift").is_fixed
+        ):
+            # A runtime redshift with no declared range: the spec's fixed value is a
+            # placeholder, and a lattice built for it does not cover the galaxy.
             return None
         ends = _redshift_ends(self.spec, self._catalog_z_range)
         if not ends or len(ends) > 2 or not np.all(np.isfinite(ends)):
@@ -3545,13 +3554,40 @@ class SEDModel:
         bool
             True if the spectrum channel may be served by :class:`SpectrumPrecomp`.
         """
-        if self._spectrum_table_decline_reason(observation) is not None:
-            return False
-        if self._dust_law_step_in_spectrum(observation) > 0.0:
-            return False
+        return self._spectrum_auto_exact_reason(observation) is None
+
+    def _spectrum_auto_exact_reason(self, observation) -> str | None:
+        """Why ``approx="auto"`` keeps this spectrum channel exact, or ``None`` if it does not.
+
+        The reasons, in order: the table cannot serve the channel
+        (:meth:`_spectrum_table_decline_reason`), a dust law has a step in the spectrum's
+        rest range, an IGM acts on the pixels, ``sigma_v_kms`` is free. Callers record the
+        reason with :meth:`record_spectrum_table_decline`.
+        """
+        reason = self._spectrum_table_decline_reason(observation)
+        if reason is not None:
+            return reason
+        step = self._dust_law_step_in_spectrum(observation)
+        if step > 0.0:
+            return (
+                f"a dust law with a step of {step:.2g} in k/k_V inside the spectrum's rest "
+                f"range under approx='auto'; the table and the exact path differ there"
+            )
         if self._igm_edge_in_spectrum(observation):
-            return False
-        return self._fixed_sigma_v_kms() is not None
+            return (
+                "an IGM with pixels blueward of rest Lyman-alpha under approx='auto'; the "
+                "table and the exact path differ at the transmission edges"
+            )
+        if self._fixed_sigma_v_kms() is None:
+            return (
+                "a free sigma_v_kms under approx='auto'; the table convolves it on the "
+                "lattice every draw, which is slower than the exact path"
+            )
+        return None
+
+    def record_spectrum_table_decline(self, reason: str) -> Decline:
+        """Record that the spectrum table does not serve this model, with the reason."""
+        return self.record_decline("stellar", "spectrum_table", reason)
 
     def _resolve_wave_precomp(self, cfg) -> None:
         """Activate the photometry SSP × filter LUT for one ``WavePrecomp`` config.
@@ -3599,7 +3635,7 @@ class SEDModel:
                 f"approx=None to silence this.",
                 stacklevel=3,
             )
-            self.record_decline("approx", "spectrum_precomp", reason)
+            self.record_spectrum_table_decline(reason)
             self._approx = self._approx.replace(spectrum_precomp=False)
             self._approx_config_spec = None
             return
@@ -3670,12 +3706,11 @@ class SEDModel:
         bool
             True if the spectrum channel must not be promoted onto the LUT.
         """
-        if self._spectrum_lut_serves_exactly(observation):
+        reason = self._spectrum_auto_exact_reason(observation)
+        if reason is None:
             return False
-        if (
-            self._fixed_sigma_v_kms() is None
-            and self._spectrum_table_decline_reason(observation) is None
-        ):
+        self.record_spectrum_table_decline(reason)
+        if reason.startswith("a free sigma_v_kms"):
             import warnings
 
             warnings.warn(

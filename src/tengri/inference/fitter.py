@@ -473,8 +473,10 @@ def _spectrum_lut_for_auto(model):
     from tengri.forward.sed_model import SpectrumPrecomp
 
     inner = _inner_sed(model)
-    if inner._spectrum_lut_serves_exactly(inner.observation):
+    reason = inner._spectrum_auto_exact_reason(inner.observation)
+    if reason is None:
         return SpectrumPrecomp()
+    inner.record_spectrum_table_decline(reason)
     if inner._fixed_sigma_v_kms() is None:
         import warnings
 
