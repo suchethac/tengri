@@ -790,20 +790,26 @@ def _share_nearest_fit(
 
 
 def _check_no_empty_age_column(logqion_table: np.ndarray, log_age: np.ndarray) -> None:
-    """Refuse a table with an age column that has no photon node next to one that has.
+    """Refuse an interior age column with no photon at any metallicity (#3573).
 
-    The age step of :func:`interpolate_ionizing_params` mixes the two bracketing
-    columns, so a column with no photon at any metallicity (every ``logqion <= -99``)
-    next to a real one would pull the sentinel into the read (#3573).
+    A column is interior when photon columns lie on both sides of it. Its
+    ``logqion`` is every ``<= -99`` sentinel, and the age step of
+    :func:`interpolate_ionizing_params` would mix that sentinel into the read from
+    both sides, which is meaningless. A contiguous block of empty columns at the old
+    end (or the young end) is allowed: it means no photons beyond that age. An
+    off-grid age between the last photon column and the first empty one reads a
+    steeply falling log Q toward -99, effectively zero photons, never a positive leak.
     """
     real = np.any(logqion_table > _NO_IONIZING_LOG_Q, axis=0)
-    padded = np.concatenate(([False], real, [False]))
-    near_real = padded[:-2] | padded[2:]
-    bad = np.where(~real & near_real)[0]
+    if not real.any():
+        return
+    idx = np.arange(real.size)
+    first, last = idx[real][0], idx[real][-1]
+    bad = np.where(~real & (idx > first) & (idx < last))[0]
     if bad.size:
         listed = ", ".join(f"{i} (log10 age {log_age[i]:.3f})" for i in bad)
         raise ValueError(
-            f"Cue ionizing table has a fully no-photon age column next to a real one: "
+            f"Cue ionizing table has a fully no-photon age column between real ones: "
             f"age index {listed}. Interpolation would mix the -99 sentinel into the "
             f"age step. Check the SSP age grid and the fit."
         )

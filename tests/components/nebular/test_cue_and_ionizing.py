@@ -810,12 +810,13 @@ class TestEmptyAgeColumnGuard:
         with pytest.raises(ValueError, match=r"age index 2 \(log10 age 7\.600\)"):
             _check_no_empty_age_column(logq, log_age)
 
-    def test_trailing_empty_column_is_still_refused(self):
+    @pytest.mark.parametrize("empty_cols", [(5,), (4, 5), (0,), (0, 1)])
+    def test_edge_empty_block_passes(self, empty_cols):
+        """An empty block at the old or young end means no photons beyond that age."""
         from tengri.components.nebular.ionizing_spectrum import _check_no_empty_age_column
 
-        logq, log_age = self._table(empty_cols=(5,))
-        with pytest.raises(ValueError, match="age index 5"):
-            _check_no_empty_age_column(logq, log_age)
+        logq, log_age = self._table(empty_cols=empty_cols)
+        _check_no_empty_age_column(logq, log_age)
 
     def test_all_columns_real_passes(self):
         from tengri.components.nebular.ionizing_spectrum import _check_no_empty_age_column
