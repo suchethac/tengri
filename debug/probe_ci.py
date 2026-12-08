@@ -5,8 +5,12 @@ Writes /tmp/probe_TAG.npz (tables) and /tmp/probe_TAG.json (per-segment SLSQP re
 """
 
 import json
+import os
 import sys
 
+# The ionspec table cache is keyed on the SSP content and a version, not the source:
+# each tree needs its own cache dir or the second run reads the first run's tables.
+os.environ["TENGRI_JAX_CACHE_DIR"] = "/tmp/jc_" + sys.argv[3]
 sys.path.insert(0, sys.argv[1])
 import jax  # noqa: E402,F401
 import numpy as np  # noqa: E402
