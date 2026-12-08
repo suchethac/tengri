@@ -3,8 +3,8 @@
   "sfh_dpl_log_total_mass": 8.444870947551594
  },
  "platform": "darwin-arm64",
- "repin_note": "Re-captured 2026-11-16 on main 45e59ac86 + #3560 (native-slope table reads, #3541), twice, bit-identical. Against 45e59ac86's golden, matched by leaf path: 8 new native-slope sibling leaves; 0 existing leaves moved, max rel 0 (none); photometry max rel 0; compile signature unchanged. Re-captured 2026-12-08: the compile signature moved only because the default line-kinematics pair (eline_sigma_kms, eline_delta_v_kms) is now declared Fixed on a model whose backend renders lines; the tree, photometry and params are bit-identical to the previous golden. ",
- "signature_sha256": "85b14c84b155d8aa9fd9b811fd9b1359fe24a7cd07f9e31e03d009a4beef2903",
+ "repin_note": "Re-captured 2026-11-16 on main 45e59ac86 + #3560 (native-slope table reads, #3541), twice, bit-identical. Against 45e59ac86's golden, matched by leaf path: 8 new native-slope sibling leaves; 0 existing leaves moved, max rel 0 (none); photometry max rel 0; compile signature unchanged. Re-captured 2026-12-08: the compile signature moved only because the default line-kinematics pair (eline_sigma_kms, eline_delta_v_kms) is now declared Fixed on a model whose backend renders lines; the tree, photometry and params are bit-identical to the previous golden.  Re-captured 2026-12-08: the compile signature moved because neb_eline_sigma_kms left the parameter registry and the default eline_sigma_kms is now Fixed(100.0) with prior Uniform(0, 2000); the table's scalar line width became per-line width and offset arrays (leaf_035, leaf_036 added; the scalar leaf at /nebular_band_table/9 became an array); no existing leaf value and no photometry moved (array_equal against the previous golden). Re-captured 2026-12-08: triweight replaced by the exact Gaussian integrated per cell (owner ruling 2026-12-08); a width-0 line is one cell instead of a ~1-pixel spread, which moves single table entries at band edges. Compile signature unchanged; only the digests of the moved leaves changed.",
+ "signature_sha256": "ef1b7b2901c27029d6aafb587d473acb74435e2e70fe3229f0dc19710f40cde2",
  "summary": "Precompute Engagement Summary\n===========================\n\n\u2022 Energy-balance LUT: DECLINED\n  Reason: no dust attenuation component in the chain\n\u2022 Dust band response: DECLINED\n  Reason: no dust emission component configured\n\n\u2022 Observed facts:\n  components: stellar, nebular\n  dust_emission_configured: False\n  free_params: sfh_dpl_log_total_mass\n  igm_fold: declared=auto, resolved=None\n  redshift_fixed: 0.1\n  wave_precomp_enabled: True\n  ztable_enabled: False",
  "tree": [
   {
@@ -345,7 +345,7 @@
    "dtype": "float64",
    "kind": "array",
    "path": "/nebular_band_table/7",
-   "sha256": "da358de0ead586d88e4221a84f8022a888cafbdf05e9bee2366f2d725e1cbcc1",
+   "sha256": "f30ccffc9168095ebb549bf67131140cf0cdc1f7d46040f5c5736281682151cb",
    "shape": [
     6,
     2,
@@ -362,13 +362,26 @@
    ]
   },
   {
-   "kind": "scalar",
+   "dtype": "float64",
+   "kind": "array",
    "path": "/nebular_band_table/9",
-   "repr": "100.0"
+   "sha256": "12b1860fd350dd86ce580a06dc6ff537dafc08c2c6df72af09caf8135ccfefd3",
+   "shape": [
+    6
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/nebular_band_table/10",
+   "sha256": "17b0761f87b081d5cf10757ccc89f12be355c70e2e29df288b65b30710dcbcd1",
+   "shape": [
+    6
+   ]
   },
   {
    "kind": "scalar",
-   "path": "/nebular_band_table/10",
+   "path": "/nebular_band_table/11",
    "repr": "0.1"
   }
  ]

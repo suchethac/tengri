@@ -37,9 +37,12 @@ from dataclasses import dataclass
 from typing import Any, ClassVar
 
 import jax.numpy as jnp
+import numpy as np
 
+from tengri.components.nebular._shared import line_kinematics_for
 from tengri.components.nebular.shock import (
     SHOCK_LHA_LOG_REF,
+    _load_mappings_grids,
     _shock_line_arrays,
     compute_shock_sed,
     factored_l_bol,
@@ -139,6 +142,14 @@ class ShockNebular(SEDModelComponent):
     # docstring and shock.compute_shock_sed). Missing template data is not an error.
     requires_template_data: ClassVar[bool] = False
 
+    #: Parameters beyond the ``shock_`` prefix the component reads: the width and offset of its
+    #: lines, which the observation's kinematic groups set like those of every rendered line.
+    extra_parameter_prefixes: ClassVar[tuple[str, ...]] = ("eline_",)
+
+    #: The model's observation (its kinematic groups give each line its width); ``None`` is a
+    #: photometry-only model. Set by the component factory.
+    observation: Any | None = None
+
     # Params are supplied by the ``shock_*`` bucket, not auto-declared here.
     inputs: ClassVar[dict[str, str]] = {}
     outputs: ClassVar[dict[str, str]] = {"sed_shock": "erg/s/Hz"}
@@ -171,6 +182,17 @@ class ShockNebular(SEDModelComponent):
         from tengri.components.nebular.shock import load_shock_template_grid
 
         return load_shock_template_grid()
+
+    def slice_params(self, params):
+        """The ``shock_`` parameters without their prefix, plus the line-kinematic ones whole."""
+        p = super().slice_params(params)
+        return {**p, **{k: v for k, v in params.items() if k.startswith("eline_")}}
+
+    def _line_kinematics(self, p):
+        """Per-line width and offset: the observation's groups matched on the MAPPINGS V lines."""
+        grids = _load_mappings_grids()
+        catalog = None if grids is None else np.asarray(grids["mappings5"]["line_wavelengths_aa"])
+        return line_kinematics_for(p, self.observation, catalog)
 
     def _band_table_bands(self, p, sed_in, wave, coeff, templates):
         """Observed and rest shock bands from the per-line band coefficients.
@@ -317,6 +339,7 @@ class ShockNebular(SEDModelComponent):
             shock_b_over_sqrt_n=p["b_over_sqrt_n"],
             shock_abundance=self.config.abundance,
             shock_component=self.config.component,
+            line_sigma_kms=self._line_kinematics(p),
             templates=templates,
         )
         if _f32:
