@@ -691,8 +691,8 @@ def _check_guards(fitter: Fitter, params_override: dict | None) -> tuple[str | N
     if getattr(fitter, "_eline_fitted", False):
         return (
             "an emission-line channel with fitted amplitudes is configured "
-            "(eline_mode='fitted'), so those free amplitudes absorb the mass scale in the "
-            "line channel"
+            "(LineTreatment(mode='fitted')), so those free amplitudes absorb the mass scale "
+            "in the line channel"
         ), {}
     if fitter._fits_line_fluxes(fitter.model):
         # A measured line-flux channel IS linear in the mass amplitude: the grid

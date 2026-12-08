@@ -875,7 +875,7 @@ class Posterior:
         ------
         ValueError
             If no emission line fluxes are available. Set
-            ``eline_mode="marginalized"`` or ``"fitted"`` in ``Spectroscopy`` to enable.
+            ``LineTreatment(mode="marginalized")`` or ``"fitted"`` on the observation to enable.
 
         Notes
         -----

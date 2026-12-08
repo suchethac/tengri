@@ -14180,6 +14180,15 @@ class SEDModel:
         for _key in [k for k in model_kwargs if k not in _init_kw]:
             groups[_key] = model_kwargs.pop(_key)
 
+        # The line-treatment reads below need an Observation, so a bare component
+        # (``observation=Photometry(...)``) is wrapped here, the same way
+        # ``_init_observation`` wraps it, before anything reads its fields.
+        if observation is not None:
+            from tengri.observation.observation import Observation
+
+            if not isinstance(observation, Observation):
+                observation = cls._wrap_as_observation(observation)
+
         # Auto-propagate the emission-line velocity mode from a Spectroscopy
         # observation so the line-velocity params (eline_sigma_kms,
         # eline_delta_v_kms) register without the user setting eline_mode twice

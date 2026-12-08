@@ -512,7 +512,7 @@ def test_eline_broad_is_retired_with_a_pointer():
         Spectroscopy(wave_obs=jnp.asarray(_WAVE), eline_broad=True)
     from tengri import Parameters
 
-    with pytest.raises(ValueError, match="eline_kinematics"):
+    with pytest.raises(ValueError, match="LineTreatment\\(kinematics"):
         Parameters(eline_mode="marginalized", eline_broad=True)
 
 

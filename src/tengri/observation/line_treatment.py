@@ -80,7 +80,7 @@ class LineTreatment:
         if self.mode not in ELINE_MODES:
             if self.mode == "fixed":
                 raise ValueError(
-                    f"eline_mode='fixed' is no longer supported. "
+                    f"LineTreatment(mode='fixed') is no longer supported. "
                     f"Pass 'off' for no emission line fitting, or "
                     f"'marginalized'/'fitted' for the analysis modes. "
                     f"Valid modes: {ELINE_MODES}"

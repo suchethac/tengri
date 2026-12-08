@@ -38,7 +38,7 @@ ELINE_MODES = ("off", "marginalized", "fitted")
 ELINE_BROAD_RETIRED = (
     "eline_broad=True is retired: it registered a width parameter that no likelihood "
     "read. Write a broad component as a kinematic group, "
-    "eline_kinematics={'broad': {'lines': ['Halpha'], 'add': True}}, and give "
+    "LineTreatment(kinematics={'broad': {'lines': ['Halpha'], 'add': True}}), and give "
     "eline_sigma_kms_broad a prior."
 )
 

@@ -209,7 +209,7 @@ def make_record(lo, hi, z, edges, mask, flux, ivar, phot, perr, ebmv, covariance
 # The Cue nebular lines are rendered at `neb_eline_sigma_kms` = 100 km/s, the default of that
 # parameter, and the mocks come from this same template at the same 100 km/s width, so the mock and
 # the fit use one line profile. The catalog line amplitudes carry a Gaussian prior centered on the
-# model's own prediction for each line (`eline_prior_type="model"`, width at its default), so the
+# model's own prediction for each line (`LineTreatment(prior_type="model")`, width at its default), so the
 # Balmer decrement constrains the dust as the model predicts it.
 #
 # The redshift is free in the template. A batch carries each galaxy's redshift, and every galaxy is
@@ -517,9 +517,10 @@ plt.show()
 # ## One galaxy's window
 #
 # The data of galaxy 0 with the MAP continuum. The marginal line amplitudes are not returned by
-# `fit_spectra_map_vmap` or by the catalog sampler when `eline_mode="marginalized"`. The model below is
-# the template's prediction at the MAP, with its Cue nebular lines, and it does not include the
-# marginal catalog-line amplitudes. Set `eline_mode="fitted"` to return the `eline_amp_*` amplitudes.
+# `fit_spectra_map_vmap` or by the catalog sampler when `LineTreatment(mode="marginalized")`. The
+# model below is the template's prediction at the MAP, with its Cue nebular lines, and it does not
+# include the marginal catalog-line amplitudes. Set `LineTreatment(mode="fitted")` to return the
+# `eline_amp_*` amplitudes.
 
 # %%
 g = 0
