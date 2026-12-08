@@ -628,7 +628,7 @@ class TestDeltaLines:
         wave = jnp.linspace(3000.0, 9000.0, 60001)  # 0.1 A
         fw = jnp.asarray([5400.0, 5500.0, 5700.0, 6300.0, 6500.0, 6600.0])
         ft = jnp.asarray([0.0, 0.0, 0.8, 0.8, 0.0, 0.0])
-        profile = render_nebular_lines(jnp.asarray([5000.0]), jnp.asarray([1.0]), wave, 0.0, 30.0)
+        profile = render_nebular_lines(jnp.asarray([5000.0]), jnp.asarray([1.0]), wave, 30.0)
         return wave, fw, ft, profile
 
     def test_matches_a_rendered_line_swept_across_a_filter_edge(self):

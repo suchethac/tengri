@@ -415,7 +415,7 @@ def test_shock_line_coefficients_equal_project_bands(convention):
     assert lit, "no line reaches a band"
     for i in lit[:: max(1, len(lit) // 8)]:
         unit = jnp.zeros(n_lines).at[i].set(1.0)
-        sed = render_nebular_lines(line_waves, unit, wave, 0.0, 0.0)
+        sed = render_nebular_lines(line_waves, unit, wave, 100.0)  # the declared default width
         for j, z in enumerate((0.1, 0.0)):
             expected = np.asarray(project_bands(sed, wave, ctx.bands, z))
             np.testing.assert_allclose(coeff[i, j], expected, rtol=NODE_RTOL, atol=0.0)

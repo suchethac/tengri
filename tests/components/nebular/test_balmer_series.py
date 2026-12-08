@@ -128,9 +128,9 @@ def test_added_lines_carry_the_escape_and_dust_factors(on, off):
 
 def test_sed_gains_exactly_the_added_luminosity_and_nothing_above_3800(on, off):
     """Flux in 3600-3800 A rises by sum(L_added); the SED above 3800 A is bit-identical."""
-    sigma_aa = 0.5
-    sed_on = np.asarray(on.predict_nebular_sed(ssp_wave=_WAVE, line_sigma_aa=sigma_aa, **_KW))
-    sed_off = np.asarray(off.predict_nebular_sed(ssp_wave=_WAVE, line_sigma_aa=sigma_aa, **_KW))
+    sigma_kms = 30.0  # ~0.5 A at 5000 A
+    sed_on = np.asarray(on.predict_nebular_sed(ssp_wave=_WAVE, line_sigma_kms=sigma_kms, **_KW))
+    sed_off = np.asarray(off.predict_nebular_sed(ssp_wave=_WAVE, line_sigma_kms=sigma_kms, **_KW))
     wave = np.asarray(_WAVE)
     win = (wave >= 3600.0) & (wave <= 3800.0)
     integrand = (sed_on - sed_off)[win] * _C_AA_PER_S / wave[win] ** 2

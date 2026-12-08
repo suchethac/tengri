@@ -149,11 +149,10 @@ class TestTorusFracGradientContinuity:
 
 
 class TestShockSigmaNuConversion:
-    """Regression: line_sigma_aa must be converted from Å to cm for sigma_nu.
+    """Regression: the shock line width is its physical width, not ~1e8× too narrow.
 
-    Bug: sigma_nu used line_sigma_aa directly in Å, giving sigma_nu ~1e8× too
-    large, so line widths were ~1e8× too narrow.
-    Fix: shock.py now converts line_sigma_aa × 1e-8 before the c/λ² formula.
+    Bug: sigma_nu used the width directly in Å, giving sigma_nu ~1e8× too large, so line
+    widths were ~1e8× too narrow. The width is now a velocity dispersion.
     """
 
     def test_line_width_physical(self):
@@ -162,7 +161,7 @@ class TestShockSigmaNuConversion:
 
         wave = jnp.linspace(6550.0, 6580.0, 1000)
         sigma_aa = 2.0
-        sed = compute_shock_sed(wave, 300.0, 1e8, line_sigma_aa=sigma_aa)
+        sed = compute_shock_sed(wave, 300.0, 1e8, line_sigma_kms=sigma_aa / 6564.6 * 299792.458)
 
         # Find FWHM of the Hα peak
         peak = float(jnp.max(sed))
