@@ -164,9 +164,10 @@ def test_absolute_mode_compares_gas_logno_directly():
 #: summed spectrum. H-beta moved -0.071 % (solar) and -0.093 % (0.3 Zsun); [N II] 6584 moved
 #: +2.90 % and +1.86 %, the harder composite shape (old values: [75.18929410578725,
 #: 28.47307308760556] and [74.0587312723305, 19.449414612749163]).
+#: Re-pinned for #3573's PCHIP metallicity read (34d28f056); the old pins hold at 34d28f056^.
 _CUT_DEFAULT_FLUXES = {
-    0.0: [75.13640947882801, 29.29754592977148],
-    math.log10(0.3): [73.98913466512727, 19.810888582499906],
+    0.0: [75.16119493657064, 29.30721039326715],
+    math.log10(0.3): [74.01354166811524, 19.817423655778104],
 }
 
 #: The same fluxes with every stellar age counted (the default). This SFH forms stars
@@ -176,9 +177,10 @@ _CUT_DEFAULT_FLUXES = {
 #: Re-pinned with the Cue float64 move (#3253). The default-minus-cut difference at 0.3 Zsun
 #: is 6e-9 relative on the float32 Cue and 2e-7 on float64. The float64 value is recorded
 #: as measured; it is not separately attributed to the old-star photon share above.
+#: Re-pinned for #3573's PCHIP metallicity read (34d28f056), as the cut pins above.
 _ALL_AGES_DEFAULT_FLUXES = {
-    0.0: [75.1364248834525, 29.297553642924388],
-    math.log10(0.3): [73.9891498838373, 19.81089363013963],
+    0.0: [75.16121036066667, 29.30721811457544],
+    math.log10(0.3): [74.01355690601578, 19.817428708877053],
 }
 
 

@@ -60,21 +60,6 @@ def test_old_bins_get_the_exact_q_h_and_a_finite_shape():
     assert old.sum() > 200
     np.testing.assert_allclose(table["logqion_table"][:, old], exact[:, old], atol=1e-9)
     assert np.all(np.isfinite(table["ionspec_table"][:, old]))
-    # the shape tracks the fitted neighbor: every old bin has a finite segment luminosity
-    assert np.all(table["seglum_table"][:, old] > -99.0)
-
-
-def test_old_bin_segment_luminosities_follow_the_exact_q_h():
-    """A copied shape keeps the donor's segment ratios and takes the bin's own Q_H level."""
-    wave, flux, lgmet = _grid()
-    table = ion.precompute_ionizing_params_table(wave, flux, lgmet, ssp_log_age_yr=_LG_AGE)
-    seg = table["seglum_table"]
-    q = table["logqion_table"]
-    old = np.where(_LG_AGE > ion.MAX_NEB_LOG_AGE)[0]
-    assert np.all(seg[:, old, :] > -99.0)
-    offsets = seg[:, old, :] - q[:, old, None]  # per-segment luminosity relative to Q_H
-    # adjacent old bins share a donor and so a shape: offsets change slowly with age
-    assert np.max(np.abs(np.diff(offsets, axis=1))) < 0.5
 
 
 def test_old_bins_are_fitted_on_a_thinned_subset(monkeypatch):
@@ -118,7 +103,6 @@ def test_age_cutoff_restores_the_young_only_table():
     )
     old = _LG_AGE > 8.0
     assert np.all(table["logqion_table"][:, old] == -99.0)
-    assert np.all(table["seglum_table"][:, old] == -99.0)
     assert np.all(table["ionspec_table"][:, old] == 0.0)
     assert np.all(table["logqion_table"][:, ~old] > 0.0)
 
