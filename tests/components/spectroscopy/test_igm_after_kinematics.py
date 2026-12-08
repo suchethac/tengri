@@ -424,7 +424,9 @@ def test_hbeta_width_unchanged_with_igm_on():
 # ── (e) cross-path agreement with IGM on, incl. the LUT and banded paths ──
 
 
-def _build_igm_model(ssp, wave_obs, z, *, resolution=None, resolution_matrix=None, approx=None):
+def _build_igm_model(
+    ssp, wave_obs, z, *, resolution=None, resolution_matrix=None, approx=None, sigma_v=None
+):
     spec = Spectroscopy(
         wave_obs=wave_obs,
         resolution=resolution,
@@ -442,10 +444,10 @@ def _build_igm_model(ssp, wave_obs, z, *, resolution=None, resolution_matrix=Non
             neb={"type": "none"},
             igm={"type": "inoue14"},
             redshift=Fixed(z),
-            approx=approx,
         )
-        merged = base.spec.merge_observation_params(sigma_v_kms=Uniform(0.0, 2000.0))
-        return SEDModel(merged, ssp, observation=obs)
+        sigma_prior = Uniform(0.0, 2000.0) if sigma_v is None else Fixed(sigma_v)
+        merged = base.spec.merge_observation_params(sigma_v_kms=sigma_prior)
+        return SEDModel(merged, ssp, observation=obs, approx=approx)
 
 
 def _params_for(model, sigma_v):
@@ -508,23 +510,27 @@ def test_banded_path_agrees_with_igm(sigma_v):
 
 
 def test_spectrum_precomp_lut_agrees_at_zero_sigma_v():
-    """SpectrumPrecomp (the spectrum LUT path) applies no kinematic
-    broadening at all -- a documented, pre-existing limitation orthogonal to
-    #2589 (``src/tengri/forward/sed_model.py``, the ``spec_lut`` branch of
-    the compiled-kernel ``_impl``: "Velocity dispersion / LSF are not
-    applied on the per-pixel continuum LUT"). At sigma_v=0 there is no
-    kinematics to misorder against IGM, so the LUT must still agree with
-    the exact path; #2589 does not touch ``predict_spectrum_via_precomp``
-    and does not change this agreement.
+    """SpectrumPrecomp (the spectrum LUT path) must still agree with the exact
+    path with IGM configured and no instrument kernel. The point pixels need a
+    kinematic kernel of at least 20 km/s for the table to serve them (#3500), so
+    sigma_v=150 is fixed on both the table and its exact twin; the table convolves
+    the stellar spectrum on its lattice. #2589 does not touch
+    ``predict_spectrum_via_precomp`` and does not change this agreement.
     """
     from tengri import SpectrumPrecomp
 
     ssp = _ssp_or_skip(_MILES_BARE)
     z = 3.0
     wave_obs = jnp.linspace(900.0 * (1 + z), 1300.0 * (1 + z), 200)
-    model_exact = _build_igm_model(ssp, wave_obs, z, resolution=None)
-    model_lut = _build_igm_model(ssp, wave_obs, z, resolution=None, approx=SpectrumPrecomp())
-    p = _params_for(model_exact, 0.0)
+    model_exact = _build_igm_model(ssp, wave_obs, z, resolution=None, sigma_v=150.0)
+    model_lut = _build_igm_model(
+        ssp, wave_obs, z, resolution=None, sigma_v=150.0, approx=SpectrumPrecomp()
+    )
+    assert model_lut._approx.get("spectrum_precomp")
+    p = dict(model_exact.spec.sample(jax.random.PRNGKey(11)))
+    p["sfh_dpl_log_total_mass"] = jnp.asarray(10.0)
+    p["dust_tau_bc"] = jnp.asarray(0.0)
+    p["dust_tau_diff"] = jnp.asarray(0.0)
 
     flux_exact = model_exact.predict_spectrum(p)
     flux_lut = model_lut.predict_spectrum(p)

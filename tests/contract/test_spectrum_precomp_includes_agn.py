@@ -87,8 +87,17 @@ def test_spectrum_precomp_matches_exact_with_agn(synthetic_ssp_wide):
     non-zero per the test above).
     """
     sf = {}
-    s_exact = np.asarray(_build(synthetic_ssp_wide, None).predict_spectrum(sf))
-    s_lut = np.asarray(_build(synthetic_ssp_wide, SpectrumPrecomp()).predict_spectrum(sf))
+    # sigma_v_kms=150 keeps the table serving these point-sampled pixels (#3500); the exact
+    # twin takes the same dispersion.
+    base = _build(synthetic_ssp_wide, None)
+    spec = base.spec.merge_observation_params(sigma_v_kms=Fixed(150.0))
+    exact = SEDModel(spec, synthetic_ssp_wide, observation=base.observation, approx=None)
+    table = SEDModel(
+        spec, synthetic_ssp_wide, observation=base.observation, approx=SpectrumPrecomp()
+    )
+    assert table._approx.get("spectrum_precomp")
+    s_exact = np.asarray(exact.predict_spectrum(sf))
+    s_lut = np.asarray(table.predict_spectrum(sf))
     ratio = s_lut / np.where(s_exact == 0, np.nan, s_exact)
     worst = float(np.nanmax(np.abs(ratio - 1.0)))
     assert worst < 0.01, f"AGN spectrum LUT diverges from exact: worst |ratio-1| = {worst}"

@@ -85,9 +85,10 @@ def test_composite_tuple_is_order_independent(synthetic_ssp_wide, joint_obs_cons
     assert m._approx["spectrum_precomp"] is True
 
 
-def test_composite_predicts_both_channels_finite(synthetic_ssp_wide, joint_obs):
+def test_composite_predicts_both_channels_finite(synthetic_ssp_wide, joint_obs_conserving):
     """A joint composite model produces finite photometry AND spectroscopy."""
-    m = _build(joint_obs, synthetic_ssp_wide, (WavePrecomp(), SpectrumPrecomp()))
+    m = _build(joint_obs_conserving, synthetic_ssp_wide, (WavePrecomp(), SpectrumPrecomp()))
+    assert m._approx.get("spectrum_precomp")
     params = {p: 0.5 for p in m.spec.free_params}
     phot = m.predict_photometry(params)
     spec = m.predict_spectrum(params)
@@ -97,11 +98,13 @@ def test_composite_predicts_both_channels_finite(synthetic_ssp_wide, joint_obs):
     assert jnp.all(jnp.isfinite(spec))
 
 
-def test_composite_has_distinct_compile_signature(synthetic_ssp_wide, joint_obs):
+def test_composite_has_distinct_compile_signature(synthetic_ssp_wide, joint_obs_conserving):
     """Composite differs from single-LUT and from a different ztable sampling."""
-    composite = _build(joint_obs, synthetic_ssp_wide, (WavePrecomp(), SpectrumPrecomp()))
+    composite = _build(
+        joint_obs_conserving, synthetic_ssp_wide, (WavePrecomp(), SpectrumPrecomp())
+    )
     composite_fine = _build(
-        joint_obs, synthetic_ssp_wide, (WavePrecomp(n_z=200), SpectrumPrecomp())
+        joint_obs_conserving, synthetic_ssp_wide, (WavePrecomp(n_z=200), SpectrumPrecomp())
     )
     assert composite.compile_signature() != composite_fine.compile_signature()
 
@@ -113,9 +116,12 @@ def test_illegal_approx_forms_raise(synthetic_ssp_wide, joint_obs):
         _build(joint_obs, synthetic_ssp_wide, (WavePrecomp(), "nope"))
 
 
-def test_spectrum_precomp_compile_signature_does_not_crash(synthetic_ssp_wide, joint_obs):
+def test_spectrum_precomp_compile_signature_does_not_crash(
+    synthetic_ssp_wide, joint_obs_conserving
+):
     """#609: SpectrumPrecomp() reaches compile_signature + predict cleanly."""
-    m = _build(joint_obs, synthetic_ssp_wide, SpectrumPrecomp())
+    m = _build(joint_obs_conserving, synthetic_ssp_wide, SpectrumPrecomp())
+    assert m._approx.get("spectrum_precomp")
     sig = m.compile_signature()  # used to raise AttributeError on cfg.n_z
     assert isinstance(sig, tuple)
     params = {p: 0.5 for p in m.spec.free_params}

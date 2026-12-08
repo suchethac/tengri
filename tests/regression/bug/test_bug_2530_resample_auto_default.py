@@ -470,7 +470,10 @@ def test_spectrum_lut_serves_a_pixel_integral(ssp):
 
     served = SEDModel.build(observation=obs("auto"), **kwargs)
     assert served._approx.get("spectrum_precomp"), "the table did not serve the pixel integral"
-    SEDModel.build(observation=obs("point"), **kwargs)
+    # Point pixels at this kernel width are declined, with a warning and the exact path (#3500).
+    with pytest.warns(UserWarning, match="cannot serve"):
+        declined = SEDModel.build(observation=obs("point"), **kwargs)
+    assert not declined._approx.get("spectrum_precomp")
 
 
 def test_joint_photometry_lut_promotes_coarse_spectrum_onto_the_table(ssp):
