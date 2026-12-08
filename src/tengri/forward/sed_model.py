@@ -1820,31 +1820,6 @@ def _validate_fracagn_norm_policy(spec) -> None:
     )
 
 
-def _validate_eline_kinematics_are_read(spec) -> None:
-    """Raise when the default line width or offset is freed on a model that reads neither.
-
-    Only a spectrum that marginalizes or fits its lines reads ``eline_sigma_kms`` and
-    ``eline_delta_v_kms``. On a model that merely renders lines they are declared, not
-    read by the forward model, so a free one would return the prior as a result.
-
-    Raises
-    ------
-    ConfigError
-        If either name is free and ``eline_mode`` is neither ``"marginalized"`` nor ``"fitted"``.
-    """
-    from tengri.config.exceptions import ConfigError
-
-    if getattr(spec, "eline_mode", None) in ("marginalized", "fitted"):
-        return
-    freed = [n for n in ("eline_sigma_kms", "eline_delta_v_kms") if n in set(spec.free_params)]
-    if freed:
-        raise ConfigError(
-            f"{', '.join(freed)} cannot be free: nothing in this model reads it, so the "
-            "posterior would return the prior. Fit the lines with a spectrum whose "
-            "eline_mode is 'marginalized' or 'fitted', or pin it with Fixed(...)."
-        )
-
-
 def _validate_firrc_requires_dust(spec) -> None:
     """Raise if any FIRRC radio block is enabled without a dust component (#2106).
 
@@ -14235,7 +14210,6 @@ class SEDModel:
         _validate_torus_frac_fracagn_conflict(spec)
         _validate_fracagn_norm_policy(spec)
         _validate_firrc_requires_dust(spec)
-        _validate_eline_kinematics_are_read(spec)
         _validate_radio_q_total_support(spec)
         _validate_radio_firrc_domain(spec)
         _validate_dale2014_requires_no_sf_radio(spec)

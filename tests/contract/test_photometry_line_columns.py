@@ -203,11 +203,12 @@ def test_one_amplitude_reproduces_the_line_in_both_channels():
     for band, (fw, ft) in enumerate(zip(model.filter_waves, model.filter_trans, strict=True)):
         fw, ft = np.asarray(fw), np.asarray(ft)
         weight = ft * filter_weight_np(fw, convention)
-        average = np.trapezoid(np.interp(fw, wave, pixels) * weight, fw) / np.trapezoid(weight, fw)
+        on_pixels = np.interp(wave, fw, weight, left=0.0, right=0.0)
+        average = np.trapezoid(pixels * on_pixels, wave) / np.trapezoid(weight, fw)
         # The pixel profile carries the instrument width and the band response does not;
         # a line well inside a band averages the same.
         if bands[band] > 1e-6:
-            assert bands[band] == pytest.approx(average, rel=2e-2)
+            assert bands[band] == pytest.approx(average, rel=1e-5)
 
 
 def test_joint_fitted_equals_the_profile_at_the_numpy_least_squares_amplitudes():
@@ -258,7 +259,7 @@ def test_a_joint_fit_with_marginalized_calibration_records_a_decline():
 @pytest.mark.parametrize(
     ("kwargs", "reason"),
     [
-        ({"mask": jnp.array([0, 1, -1])}, "censored photometry"),
+        ({"mask": jnp.array([0, 1, -1])}, "censored data"),
         ({"presence": jnp.array([1.0, 0.0, 1.0])}, "presence mask"),
     ],
 )
