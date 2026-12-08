@@ -9,7 +9,6 @@ BLE001	src/tengri/analysis/plotting/posterior_1d.py	1
 BLE001	src/tengri/citations/bibliography.py	1
 BLE001	src/tengri/citations/collect.py	2
 BLE001	src/tengri/components/agn/_nthcomp.py	1
-BLE001	src/tengri/components/agn/blocks/_protocol.py	1
 BLE001	src/tengri/components/agn/fritz.py	1
 BLE001	src/tengri/components/igm/_subband_cache.py	1
 BLE001	src/tengri/config/display.py	2
@@ -20,7 +19,7 @@ BLE001	src/tengri/inference/_sample_utils.py	2
 BLE001	src/tengri/inference/_strategy.py	1
 BLE001	src/tengri/inference/backends/mcmc/_shared.py	2
 BLE001	src/tengri/inference/catalog_fitter.py	1
-BLE001	src/tengri/inference/fitter.py	6
+BLE001	src/tengri/inference/fitter.py	4
 BLE001	src/tengri/inference/mass_profile.py	1
 BLE001	src/tengri/inference/posterior.py	1
 BLE001	src/tengri/observation/filters/__init__.py	2
@@ -32,15 +31,11 @@ BLE001	src/tengri/utils/interpolation.py	2
 BLE001	src/tengri/utils/jax_cache.py	1
 ERA001	src/tengri/components/agn/blocks/_consumes.py	1
 ERA001	src/tengri/components/agn/blr_precompute.py	1
-ERA001	src/tengri/components/agn/cat3d_precompute.py	1
 ERA001	src/tengri/components/agn/component.py	1
 ERA001	src/tengri/components/agn/disc.py	1
 ERA001	src/tengri/components/agn/grahsp/lines.py	1
-ERA001	src/tengri/components/agn/kd_precompute.py	2
-ERA001	src/tengri/components/agn/nenkova_agnfitter_precompute.py	3
 ERA001	src/tengri/components/agn/nlr.py	1
 ERA001	src/tengri/components/agn/polar_dust.py	1
-ERA001	src/tengri/components/agn/silva04_precompute.py	1
 ERA001	src/tengri/components/agn/skirtor.py	1
 ERA001	src/tengri/components/dust/_params.py	1
 ERA001	src/tengri/components/dust/attenuation.py	6
@@ -87,7 +82,7 @@ T201	src/tengri/citations/papers.py	1
 T201	src/tengri/citations/registry.py	2
 T201	src/tengri/components/stellar/sps/dsps_wrapper.py	1
 T201	src/tengri/forward/convenience.py	5
-T201	src/tengri/inference/_hierarchical_flat.py	5
+T201	src/tengri/inference/_hierarchical_flat.py	4
 T201	src/tengri/inference/_sample_utils.py	3
 T201	src/tengri/inference/backends/evidence.py	3
 T201	src/tengri/inference/backends/laplace.py	8
