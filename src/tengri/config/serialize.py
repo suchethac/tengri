@@ -62,6 +62,7 @@ except ImportError:
 from tengri.config.exceptions import ConfigError
 from tengri.parameters.priors import Distribution, _is_default_fixed
 from tengri.parameters.sentinels import DEFAULT, FREE, _Sentinel
+from tengri.utils.atomic_io import atomic_path
 
 __all__ = [
     "deserialize_config",
@@ -466,14 +467,14 @@ def save_config_to_file(
     serialized = serialize_config(config)
 
     if format == "json" or path.suffix.lower() == ".json":
-        with open(path, "w") as f:
+        with atomic_path(path) as tmp, open(tmp, "w") as f:
             json.dump(serialized, f, indent=2)
     elif format in ("yaml", "yml") or path.suffix.lower() in (".yaml", ".yml"):
         if yaml is None:
             raise ConfigError(
                 "YAML support requires 'pyyaml' package. Install with: pip install pyyaml"
             )
-        with open(path, "w") as f:
+        with atomic_path(path) as tmp, open(tmp, "w") as f:
             yaml.dump(serialized, f, default_flow_style=False, sort_keys=False)
     else:
         raise ConfigError(f"Unknown format: {format}")

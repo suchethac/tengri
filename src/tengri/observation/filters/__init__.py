@@ -100,6 +100,7 @@ from tengri.observation.filters.synthetic import (
 )
 from tengri.observation.photometry import FilterCurve
 from tengri.registry import _RegistryTable
+from tengri.utils.atomic_io import atomic_path
 from tengri.utils.physics_constants import C_AA
 
 # Speed of light (legacy alias for backward compatibility)
@@ -473,7 +474,8 @@ def _svo_name_to_key() -> dict[str, str]:
 def _save_filter(filepath: Path, wave: np.ndarray, trans: np.ndarray) -> None:
     """Write wavelength and transmission columns to a two-column text file."""
     header = "# Wavelength(Angstrom)  Transmission"
-    np.savetxt(str(filepath), np.column_stack([wave, trans]), header=header, fmt="%.6e")
+    with atomic_path(filepath) as tmp:
+        np.savetxt(tmp, np.column_stack([wave, trans]), header=header, fmt="%.6e")
 
 
 def _sanitize_filter_curve(wave: np.ndarray, trans: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
