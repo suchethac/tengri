@@ -168,8 +168,11 @@ def ionizing_layout(wave: np.ndarray, edges: np.ndarray) -> IonizingLayout:
         seg_mask[k, :n] = True
         x_mean[k] = x.mean()
         x_centered[k, :n] = x - x_mean[k]
-        # Plain trapezoid over each segment's own pixels, as the reference objective
-        # (Cue fit_4loglinear_ionparam). Not tengri's edge_trapezoid / _integrate_nion_log10:
+        # Plain trapezoid over each segment's own pixels, as the reference objective: Li et al.
+        # 2025 (ApJ 986, 9) fit objective (module docstring; paper eq. number not checked), and
+        # Cue yi-jia-li/cue src/cue/utils.py fit_4loglinear_ionparam, line 326
+        # (np.trapz(this_spec*this_x/(h*c), x=c/this_x) over the segment slice).
+        # Not tengri's edge_trapezoid / _integrate_nion_log10:
         # those step-model the Lyman cell and return one total, not per-pixel weights
         # (one SSP row: 0.028 dex apart on the ionizing sum).
         log_qweight[k, :n] = np.log10(trap / (_H_PLANCK * nu))

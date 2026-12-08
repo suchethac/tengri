@@ -789,6 +789,26 @@ def _share_nearest_fit(
         logq[im, todo] = exact
 
 
+def _check_no_empty_age_column(logqion_table: np.ndarray, log_age: np.ndarray) -> None:
+    """Refuse a table with an age column that has no photon node next to one that has.
+
+    The age step of :func:`interpolate_ionizing_params` mixes the two bracketing
+    columns, so a column with no photon at any metallicity (every ``logqion <= -99``)
+    next to a real one would pull the sentinel into the read (#3573).
+    """
+    real = np.any(logqion_table > _NO_IONIZING_LOG_Q, axis=0)
+    padded = np.concatenate(([False], real, [False]))
+    near_real = padded[:-2] | padded[2:]
+    bad = np.where(~real & near_real)[0]
+    if bad.size:
+        listed = ", ".join(f"{i} (log10 age {log_age[i]:.3f})" for i in bad)
+        raise ValueError(
+            f"Cue ionizing table has a fully no-photon age column next to a real one: "
+            f"age index {listed}. Interpolation would mix the -99 sentinel into the "
+            f"age step. Check the SSP age grid and the fit."
+        )
+
+
 def _memoize_ionspec_table(key: tuple, table: dict) -> Mapping:
     """Store ``table`` in the process memo as a read-only mapping and return it.
 
@@ -899,6 +919,12 @@ def precompute_ionizing_params_table(
         return cached
     disk_cached = _load_ionspec_disk(key)
     if disk_cached is not None:
+        _check_no_empty_age_column(
+            disk_cached["logqion_table"],
+            np.zeros(disk_cached["logqion_table"].shape[1])
+            if ssp_log_age_yr is None
+            else np.asarray(ssp_log_age_yr, dtype=np.float64),
+        )
         return _memoize_ionspec_table(key, disk_cached)
 
     n_met, n_age, _ = ssp_flux.shape
@@ -974,6 +1000,7 @@ def precompute_ionizing_params_table(
             live,
         )
 
+    _check_no_empty_age_column(logqion_table, log_age)
     result = {
         "ionspec_table": ionspec_table,
         "logqion_table": logqion_table,

@@ -792,3 +792,45 @@ class TestCueIonspecDefaultsWarning:
         assert not user_warnings_with_defaults, (
             f"Unexpected warning(s): {user_warnings_with_defaults}"
         )
+
+
+class TestEmptyAgeColumnGuard:
+    """A fully no-photon age column next to a real one is refused (#3573)."""
+
+    @staticmethod
+    def _table(empty_cols: tuple[int, ...]) -> tuple[np.ndarray, np.ndarray]:
+        logq = np.full((3, 6), 47.0)
+        logq[:, list(empty_cols)] = -99.0
+        return logq, np.linspace(6.0, 10.0, 6)
+
+    def test_raises_naming_index_between_real_columns(self):
+        from tengri.components.nebular.ionizing_spectrum import _check_no_empty_age_column
+
+        logq, log_age = self._table(empty_cols=(2,))
+        with pytest.raises(ValueError, match=r"age index 2 \(log10 age 7\.600\)"):
+            _check_no_empty_age_column(logq, log_age)
+
+    def test_trailing_empty_column_is_still_refused(self):
+        from tengri.components.nebular.ionizing_spectrum import _check_no_empty_age_column
+
+        logq, log_age = self._table(empty_cols=(5,))
+        with pytest.raises(ValueError, match="age index 5"):
+            _check_no_empty_age_column(logq, log_age)
+
+    def test_all_columns_real_passes(self):
+        from tengri.components.nebular.ionizing_spectrum import _check_no_empty_age_column
+
+        logq, log_age = self._table(empty_cols=())
+        _check_no_empty_age_column(logq, log_age)
+
+    def test_shipped_table_passes(self, ssp_data_fsps):
+        from tengri.components.nebular import _DEFAULT_CUE_WEIGHTS_PATH
+        from tengri.components.nebular.cue import CueBackend
+        from tengri.components.nebular.ionizing_spectrum import _check_no_empty_age_column
+
+        if not _DEFAULT_CUE_WEIGHTS_PATH.exists():
+            pytest.skip("Cue weights not found")
+        be = CueBackend(str(_DEFAULT_CUE_WEIGHTS_PATH), ssp_data=ssp_data_fsps)
+        _check_no_empty_age_column(
+            np.asarray(be._logqion_table), np.asarray(be._ssp_log_age_yr)
+        )
