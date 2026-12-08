@@ -809,7 +809,6 @@ class RadioSEDComponent(TemplateThreading):
                 q0=firrc_q0,
                 mass_slope=firrc_mass_slope,
                 z_slope=firrc_z_slope,
-                apply_suppression=False,
                 log_L_ir=_log_L_ir,
                 q_is_total=self.config.q_is_total,
                 sf_nu_ref=self.config.sf_nu_ref,

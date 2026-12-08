@@ -245,15 +245,9 @@ class ShockNebular(SEDModelComponent):
         # Gate on ``sed_in``: the SED actually being accumulated. This is the
         # quantity whose range is at stake, so it is the honest thing to key on.
         #
-        # The justification here used to be that ``wave`` "arrives as float64 even
-        # when the pipeline runs in float32", and that ``sed_in`` is float32 in the
-        # mixed-precision ``forward_dtype="float32"`` mode as well. Both were
-        # measured false (#1411, #1433): ``wave`` and ``sed_in`` carry the *same*
-        # dtype at every gate-bearing component, in all four configurations
-        # (exact/WavePrecomp x float64/pure float32), and ``forward_dtype`` casts
-        # nothing so mixed mode leaves both in float64. Gating on ``sed_in`` and
-        # gating on ``wave`` are therefore equivalent today: this one is kept
-        # because it names the array whose magnitude the rescale exists to protect.
+        # ``wave`` and ``sed_in`` carry the same dtype at every gate-bearing component
+        # (measured in exact/WavePrecomp x float64/pure float32), so gating on either
+        # is equivalent; this one names the array whose magnitude the rescale protects.
         _f32 = jnp.asarray(sed_in).dtype == jnp.float32
 
         if self.config.norm == "lhalpha":

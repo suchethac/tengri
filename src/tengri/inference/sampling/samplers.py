@@ -19,6 +19,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from tengri.config.exceptions import warn_measured
+from tengri.inference.curvature import derivatives
 from tengri.inference.newton import newton_polish
 from tengri.inference.sampling import guards
 from tengri.inference.sampling.chains import (
@@ -101,7 +102,7 @@ def _independent(single, target: FlatTarget, key, n_chains: int, cfg: dict) -> S
     chain is a complete, independent run, so a split R-hat over them is a real test.
     """
     if n_chains == 1:
-        return single(target, key)
+        return _stack_chains([single(target, key)])
     keys = jax.random.split(key, n_chains)
     starts = jittered_starts(
         target.init, key, n_chains, _jitter(cfg, target) or UNADAPTED_START_SCALE
@@ -110,11 +111,23 @@ def _independent(single, target: FlatTarget, key, n_chains: int, cfg: dict) -> S
         single(FlatTarget(**{**_fields(target), "init": starts[c]}), keys[c])
         for c in range(n_chains)
     ]
+    return _stack_chains(runs)
+
+
+def _stack_chains(runs: list[SamplerResult]) -> SamplerResult:
+    """Stack independent chain runs, keeping every chain's evidence (#3639).
+
+    ``log_evidence`` is one value per chain, as a list, the way the SMC family publishes it;
+    chain 0's value alone would hide the spread between independent runs.
+    """
     div = [r.divergent for r in runs]
+    diagnostics = {**runs[0].diagnostics, "n_chains": len(runs)}
+    if "log_evidence" in diagnostics:
+        diagnostics["log_evidence"] = [float(r.diagnostics["log_evidence"]) for r in runs]
     return SamplerResult(
         draws=jnp.concatenate([r.draws for r in runs], axis=0),
         divergent=None if any(d is None for d in div) else jnp.concatenate(div, axis=0),
-        diagnostics={**runs[0].diagnostics, "n_chains": n_chains},
+        diagnostics=diagnostics,
     )
 
 
@@ -127,6 +140,7 @@ def _fields(target: FlatTarget) -> dict:
         "log_likelihood": target.log_likelihood,
         "prior_is_standard": target.prior_is_standard,
         "prior": target.prior,
+        "log_normalization": target.log_normalization,
         "extras": target.extras,
     }
 
@@ -366,7 +380,8 @@ def _run_nss(target, key, n_chains, metric, cfg):
             chain[None],
             None,
             {
-                "log_evidence": log_z,
+                # The data-term normalization is added here so the value is the exact ln Z (#3639).
+                "log_evidence": log_z + float(tgt.log_normalization),
                 "ess": float(ns_ess(ess_key, ns_run)),
                 "n_live": cfg["nss_n_live"],
                 "num_delete": cfg["nss_num_delete"],
@@ -401,7 +416,7 @@ def _curvature_pilot(target, key, n_chains, metric, cfg):
     """
     logp = _bound(target)
     mode = guards.adam_map_ascent(logp, target.init, cfg["map_steps"], cfg["map_learning_rate"])
-    values, vectors = jnp.linalg.eigh(-jax.hessian(logp)(mode))
+    values, vectors = jnp.linalg.eigh(-derivatives(logp, mode)[2])
     magnitude = jnp.abs(values)
     floor = 1e-6 * jnp.max(magnitude)
     n_negative = int(jnp.sum(values < 0))
@@ -467,7 +482,7 @@ def _run_laplace(target, key, n_chains, metric, cfg):
         guards._require_converged_mode(
             grad_at_mode, "laplace", cfg["map_steps"], tol=cfg["laplace_grad_tol"]
         )
-        chol = jnp.linalg.cholesky(-jax.hessian(logp)(mode))
+        chol = jnp.linalg.cholesky(-derivatives(logp, mode)[2])
         guards._require_psd_curvature(chol, "laplace")
         eps = jax.random.normal(k, (cfg["n_samples"], tgt.n_dim))
         # cov = (-H)^{-1}: -H = L L^T, draw = mode + solve(L^T, eps).
@@ -615,7 +630,9 @@ def _run_smc(target, key, n_chains, metric, cfg):
         particles.reshape(n_chains, -1, target.n_dim),
         None,
         {
-            "log_evidence": [float(v) for v in np.asarray(log_z).reshape(-1)],
+            "log_evidence": [
+                float(v) + float(target.log_normalization) for v in np.asarray(log_z).reshape(-1)
+            ],
             "n_temperatures": [int(v) for v in np.asarray(n_temp).reshape(-1)],
             "reached_target": reached,
             "min_ancestor_ess": float(jnp.min(min_ess)),
@@ -743,7 +760,8 @@ def _run_hmc_is(target, key, n_chains, metric, cfg):
         chain.divergent,
         {
             **chain.diagnostics,
-            "log_evidence": float(result.log_z),
+            # The importance sum is over the chi-square form; add the normalization (#3639).
+            "log_evidence": float(result.log_z) + float(target.log_normalization),
             "log_evidence_err": float(result.log_z_err),
             "is_ess": float(result.ess),
             "max_weight_frac": float(result.max_weight_frac),

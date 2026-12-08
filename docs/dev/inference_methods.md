@@ -1234,7 +1234,7 @@ comparison toward higher-dimensional models.
 error, since SED posteriors are mildly curved in ξ-space). Laplace breaks on
 prior-boundary pileup (posterior mass clustering at uniform-prior edges).
 
-**Newton polish:** Before the Gaussian is built, the optimizer's endpoint is polished with up to `newton_steps` (default 2) damped saddle-free Newton steps on the exact Hessian of the shared log-density, the same flat log-density the samplers use. A step is kept only if it raises the log-density. The covariance comes from that exact Hessian; the inverse-Hessian estimate that L-BFGS builds along the way is never used for the covariance.
+**Newton polish:** Before the Gaussian is built, the optimizer's endpoint is polished with up to `newton_steps` (default 20; it stops at the first round that raises nothing) damped saddle-free Newton steps on the exact Hessian of the shared log-density, the same flat log-density the samplers use. A step is kept only if it raises the log-density. The covariance comes from that exact Hessian; the inverse-Hessian estimate that L-BFGS builds along the way is never used for the covariance.
 
 **Importance check:** `fitter.run("laplace", importance_draws=4000)` draws from a Student-t proposal centered on the mode with the Laplace covariance and reweights the draws with Pareto-smoothed importance weights (Vehtari et al. 2024). `pareto_k` is the shape estimate of the weight tail. Below the threshold min(1 - 1/log10 n, 0.7), the Gaussian is adequate and the reweighted draws and importance-sampling evidence are usable. Above it, the Gaussian is not reliable and `ImportanceSamplingUnreliableWarning` is emitted; use `mcmc_nuts` or `nss` instead.
 
@@ -1669,18 +1669,12 @@ and a `(n_draws, n_pixels)` memory spike on spectroscopy models
 
 - the parameter spec exposes `_distributions` (a plain `Parameters` instance, not a subclass
   or wrapper that lacks this interface);
-- float64 **only for `laplace`** — the sole member of `HESSIAN_BACKEND_SET`, which is the
-  set this guard matches on. (Preconditioning also differentiates the objective twice, via
-  `negative_hessian_metric`, but `precondition=` is not part of the match; see #2378.) Profiling is
-  **available in float32 on every gradient-only sampler**: `mcmc_nuts`, `mcmc_hmc`,
-  `mcmc_mclmc`, `mcmc_barker`, `mcmc_mala`, `mcmc_smc` and the rest of
-  `PROFILE_MASS_BACKENDS`. Two things this bullet used to get wrong, both worth stating
-  because they pointed a float32 user away from a path that works:
-  - The NaN is **not** the marginal's. It is the SED model's photometry Hessian under
-    `jax.hessian` — a forward-over-reverse seam that **reproduces with
-    `profile_mass=False`** on the same fixture (measured 2026-09-11,
-    `bench/reports/2026-09-11_profile_mass_20s.md` Finding 8). The refusal names which
-    objective is being differentiated twice, not which fitting path asked for it.
+- no dtype restriction: `laplace` and the other Hessian consumers take the same path in
+  float32 and float64 (`tengri.inference.curvature.derivatives`). Profiling is **available in
+  float32 on every backend in `PROFILE_MASS_BACKENDS`**, `laplace` and every gradient-only
+  sampler: `mcmc_nuts`, `mcmc_hmc`, `mcmc_mclmc`, `mcmc_barker`, `mcmc_mala`, `mcmc_smc` and
+  the rest. The float32 Laplace agreement with float64 is measured in
+  `tests/regression/precision/test_float32_laplace_and_forward_dtype.py`.
   - The quadratic itself is *built* for float32 rather than hindered by it. `_profile_stats`
     whitens by the per-entry errors before squaring (`snr_pred = whiten(pred, noise)`), so
     no erg/s-scale intermediate is ever formed: raw `sum f**2` on a photometry vector would

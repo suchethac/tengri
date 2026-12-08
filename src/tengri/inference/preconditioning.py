@@ -55,6 +55,7 @@ import jax
 import jax.numpy as jnp
 
 from tengri._cache_keys import KeyPolicy, content, derive_key, exclude
+from tengri.inference.curvature import derivatives, require_finite_derivatives
 
 __all__ = [
     "DEFAULT_WHITENING_STRENGTH",
@@ -77,15 +78,6 @@ __all__ = [
 #: Gauss-Newton drops. Flooring there keeps the metric positive definite without
 #: needing the residual Jacobian.
 PRIOR_METRIC_FLOOR: float = 1.0
-
-#: Shared float32 Hessian artifact note for non-finite metric errors. The SED model's
-#: photometry Hessian is all-NaN in float32 due to a JAX forward-over-reverse seam,
-#: so non-finiteness under float32 is a candidate cause.
-FLOAT32_HESSIAN_NAN_NOTE: str = (
-    "float32 mode; the SED model's photometry Hessian is all-NaN in float32 "
-    "at the converged MAP (a forward-over-reverse seam in the model); "
-    "bench/reports/2026-09-11_profile_mass_20s.md, Finding 8"
-)
 
 #: Default whitening strength :math:`\alpha` in :math:`A A^\top = G^{-\alpha}`.
 #:
@@ -155,7 +147,7 @@ def negative_hessian_metric(
     is identical to a plain floor.
 
     **JIT/grad/vmap-safe**: builds the dense ``(D, D)`` Hessian via
-    :func:`jax.hessian` (:math:`O(D)` backward passes) and symmetrizes it, then
+    :func:`~tengri.inference.curvature.derivatives` (:math:`O(D)` backward passes), then
     rescales the eigenvalues through an :func:`jax.numpy.linalg.eigh` reconstruction.
     Intended to be called once per fit, not inside a chain.
 
@@ -165,8 +157,8 @@ def negative_hessian_metric(
        in high-dimensional non-convex optimization," NeurIPS 27 (2014).
        arXiv:1406.2572.
     """
-    hess = jax.hessian(lambda v: logdensity_fn(v, data_args))(jnp.asarray(position))
-    metric = -0.5 * (hess + hess.T)
+    _, _, hess = derivatives(logdensity_fn, position, data_args)
+    metric = -hess
     eigenvalues, eigenvectors = jnp.linalg.eigh(metric)
     scale = jnp.maximum(jnp.abs(eigenvalues), floor)
     return (eigenvectors * scale) @ eigenvectors.T
@@ -312,6 +304,8 @@ def metric_preconditioner(metric: jnp.ndarray) -> LinearPreconditioner:
 
     Raises
     ------
+    NonFiniteGradientError
+        If ``metric`` has a NaN or infinite entry.
     ValueError
         If ``metric`` is not positive definite.
 
@@ -328,19 +322,14 @@ def metric_preconditioner(metric: jnp.ndarray) -> LinearPreconditioner:
     # point where the log-density or its Hessian was already NaN. The eigenvalue
     # floor in ``negative_hessian_metric`` cannot help there: ``jnp.maximum(nan,
     # floor)`` is ``nan``, so the floor is a no-op exactly when it is needed.
-    if not bool(jnp.all(jnp.isfinite(metric))):
-        dtype_clause = ""
-        if jnp.result_type(float) == jnp.float32:
-            dtype_clause = f" ({FLOAT32_HESSIAN_NAN_NOTE})"
-        raise ValueError(
-            "metric is non-finite (NaN or inf), so it cannot be factorized. This "
-            "is an upstream failure, not a curvature one: the metric is built at "
-            "the expansion point (normally the MAP), so a non-finite value there "
-            "(a diverged MAP, or a log-density that is NaN at that point) "
-            "propagates straight into the metric. The eigenvalue floor cannot "
-            "repair it. Check the initial point is finite, or pass "
-            f"precondition=False to sample without whitening{dtype_clause}."
-        )
+    require_finite_derivatives(
+        {"metric": metric},
+        context=(
+            "metric cannot be factorized: a diverged MAP or a log-density that is NaN at the "
+            "expansion point reached it, and the eigenvalue floor cannot repair it. Check the "
+            "initial point is finite, or pass precondition=False to sample without whitening"
+        ),
+    )
     lower = jnp.linalg.cholesky(metric)
     if not bool(jnp.all(jnp.isfinite(lower))):
         raise ValueError(
@@ -400,8 +389,8 @@ def preconditioned_logdensity(
     Notes
     -----
     **Not JIT-safe**, the positive-definiteness check in
-    :func:`metric_preconditioner` reads a concrete boolean and raises
-    ``TracerBoolConversionError`` under trace. Call once per fit, outside any
+    :func:`metric_preconditioner` reads concrete values and raises
+    ``TracerArrayConversionError`` under trace. Call once per fit, outside any
     transform, then pass ``wrapped`` to the sampler as its static log-density.
     The returned ``wrapped`` callable is itself fully traceable.
     """
@@ -437,23 +426,18 @@ def _reject_nonfinite_expansion_point(init_flat: jnp.ndarray) -> None:
     that function is documented JIT/grad/vmap-safe and reading a concrete boolean
     inside it would break that contract; every caller of this one is already non-JIT.
 
-    ``bool`` rather than ``int`` on the gate: under trace this raises
-    ``TracerBoolConversionError``, the same signal ``metric_preconditioner``'s guard
-    gives, so "you traced this" has one failure mode instead of two. The count is only
-    computed for the message.
+    The check reads the concrete array, so under trace it raises
+    ``TracerArrayConversionError``, the same signal ``metric_preconditioner``'s guard
+    gives: "you traced this" has one failure mode instead of two.
     """
-    if bool(jnp.any(~jnp.isfinite(init_flat))):
-        n_bad = int(jnp.sum(~jnp.isfinite(init_flat)))
-        dtype_clause = ""
-        if jnp.result_type(float) == jnp.float32:
-            dtype_clause = f" ({FLOAT32_HESSIAN_NAN_NOTE})"
-        raise ValueError(
-            f"the expansion point is non-finite ({n_bad} of {init_flat.size} "
-            "coordinates are NaN or inf), so no metric can be built at it. This "
-            "normally means the MAP initialization diverged. Fix the starting "
-            "point (pass an explicit init_from=, or adjust the MAP settings) "
-            f"or pass precondition=False to sample without whitening{dtype_clause}."
-        )
+    require_finite_derivatives(
+        {"expansion point": init_flat},
+        context=(
+            "no metric can be built: the MAP initialization normally diverged. Fix the starting "
+            "point (pass an explicit init_from=, or adjust the MAP settings) or pass "
+            "precondition=False to sample without whitening"
+        ),
+    )
 
 
 def _preconditioner_with_conditioning(
@@ -501,7 +485,7 @@ def _preconditioner_with_conditioning(
 # Everything above this line reads a concrete boolean somewhere -- the finiteness
 # gate in :func:`metric_preconditioner`, the expansion-point gate in
 # :func:`_reject_nonfinite_expansion_point`, the ``float()`` casts on the
-# condition numbers -- and raises ``TracerBoolConversionError`` under trace. That
+# condition numbers -- and raises ``TracerArrayConversionError`` under trace. That
 # is the right behavior for a single fit, where the caller is standing there and
 # a refusal is actionable.
 #
@@ -681,8 +665,8 @@ def traced_metric_conditioning(
 #: is the caller's to own. This is **advisory**; it does not enable anything.
 #:
 #: Measured on the field model (CPU, f64): the Hessian is **flat at ~2 s** from D=25 to
-#: D=521, ``jax.hessian`` is ``jacfwd(jacrev)``, which vectorizes rather than taking D
-#: sequential backward passes, and ``eigh`` + Cholesky is 0.11 s with 2.2 MB of storage
+#: D=521, ``jacfwd`` of the gradient vectorizes rather than taking D sequential
+#: backward passes, and ``eigh`` + Cholesky is 0.11 s with 2.2 MB of storage
 #: at D=521. Only the ``O(D^3)`` factorization grows, so this sits an octave above the
 #: largest configuration measured.
 PRECONDITION_MAX_DIM: int = 1024

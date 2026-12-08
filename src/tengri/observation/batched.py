@@ -975,6 +975,11 @@ def _prepare_galaxy(
                 )
 
         has_phot, p_flux, p_err, p_pres = _prepare_photometry(g)
+        if policy is not None and has_phot and policy.n_filters != p_flux.shape[0]:
+            raise ValueError(
+                f"galaxy {index} has {p_flux.shape[0]} photometric filters but the template "
+                f"has {policy.n_filters}; the photometry must match the template's filters"
+            )
         sfh_edges = _prepare_sfh_edges(g)
         if eline is None:
             rest_lines = np.zeros((0,))
@@ -1245,7 +1250,9 @@ def build_spectro_batches(
         ``z`` lies outside the template's ``catalog_z_range`` (the message names the
         galaxy index, its ``z`` and the range), or if
         padding would change the real pixels of a galaxy (the message names the
-        galaxies, their n_real and n_max, the reason, and the remedy).
+        galaxies, their n_real and n_max, the reason, and the remedy), or if a galaxy's
+        photometry width differs from the template's filters (the message names the
+        galaxy index and both widths).
 
     Notes
     -----

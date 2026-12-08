@@ -205,7 +205,7 @@ def save_sbi_training_data(data: dict[str, Any], path: str) -> None:
     filepath = Path(path)
     filepath.parent.mkdir(parents=True, exist_ok=True)
 
-    with h5py.File(str(filepath), "w") as f:
+    with atomic_path(filepath) as tmp, h5py.File(tmp, "w") as f:
         f.create_dataset("theta", data=data["theta"])
         f.create_dataset("x", data=data["x"])
         f.attrs["param_names"] = data["param_names"]
