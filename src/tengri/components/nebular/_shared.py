@@ -582,7 +582,7 @@ def render_nebular_lines(
     line_luminosities: jnp.ndarray,
     obs_wavelengths: jnp.ndarray,
     line_sigma_aa: float = 0.0,
-    line_sigma_kms: float = 0.0,
+    line_sigma_kms: float | jnp.ndarray | Callable = 0.0,
 ) -> jnp.ndarray:
     """Render nebular emission lines, preferring the velocity-triweight profile.
 
@@ -592,12 +592,18 @@ def render_nebular_lines(
       :func:`place_line_profiles`. ``line_sigma_aa`` is a *static* keyword (never
       a fittable parameter), so this Python branch is JIT-safe.
     * otherwise → velocity triweight via :func:`place_line_profiles_velocity`,
-      which accepts a *traced* ``line_sigma_kms`` (the fittable
-      ``neb_eline_sigma_kms``). A vanishing width floors to a ~1-pixel line.
+      which accepts a *traced* ``line_sigma_kms``. A vanishing width floors to a
+      ~1-pixel line. ``line_sigma_kms`` is a scalar, a width per line, or a callable
+      ``kinematics(line_wavelengths) -> (sigma_kms, delta_v_kms)`` (the observation's
+      kinematic groups, :func:`~tengri.observation.eline_marginalization.line_kinematics_at`):
+      each line is then shifted by its offset and given its width.
 
     Replaces the previous nearest-pixel delta default so nebular lines carry an
     intrinsic velocity width in the rest-frame SED (Prospector-style).
     """
+    if callable(line_sigma_kms):
+        line_sigma_kms, delta_v_kms = line_sigma_kms(line_wavelengths)
+        line_wavelengths = line_wavelengths * (1.0 + delta_v_kms / _C_KM_S)
     if line_sigma_aa > 0:
         return place_line_profiles(
             line_wavelengths, line_luminosities, obs_wavelengths, line_sigma_aa

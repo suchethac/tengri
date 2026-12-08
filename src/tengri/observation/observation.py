@@ -217,7 +217,7 @@ def _split_stellar_and_instrument_only_sed(
     (continuum and lines, ``state.derived["sed_nebular"]``) and shock
     emission (``state.derived["sed_shock"]``) satisfy neither: both are
     painted onto the rest-frame grid at their own intrinsic gas width
-    (``neb_eline_sigma_kms``, e.g. the ``line_sigma_kms`` argument of
+    (``eline_sigma_kms``, e.g. the ``line_sigma_kms`` argument of
     ``NebularBackend.predict_nebular_sed``) with no dependence on the
     stellar template library or the stellar LOSVD.
 

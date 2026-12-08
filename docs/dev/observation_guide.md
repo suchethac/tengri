@@ -325,8 +325,9 @@ stellar velocity dispersion:
   `sqrt(sigma_line^2 + sigma_inst^2)` and does not move with `sigma_v_kms`.
 - **Nebular and shock emission lines** (continuum and lines together):
   the instrument kernel only, `sigma_eff = sigma_inst(lambda)`. Lines are
-  painted at their own intrinsic width (`neb_eline_sigma_kms`) when the
-  rest-frame SED is built; they were never broadened by the SSP library
+  painted at their own intrinsic width (`eline_sigma_kms`, or
+  `eline_sigma_kms_<group>` for a named kinematic group of the observation; default
+  100 km/s) when the rest-frame SED is built; they were never broadened by the SSP library
   and do not share `sigma_v_kms`. This matches Prospector's convention
   (Johnson et al. 2021, ApJS, 254, 22): lines added with their own
   width, after the continuum's instrumental smoothing.

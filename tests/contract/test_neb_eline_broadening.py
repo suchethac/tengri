@@ -2,7 +2,7 @@
 """Intrinsic nebular emission-line broadening (velocity triweight profiles).
 
 Tengri renders nebular emission lines with an intrinsic velocity-width triweight
-profile (``neb_eline_sigma_kms``, default 100 km/s) rather than delta functions —
+profile (``eline_sigma_kms``, default 100 km/s) rather than delta functions —
 matching Prospector's ``eline_sigma`` treatment. These tests lock the renderer's
 physics (flux conservation, velocity scaling, compact support), its JIT/gradient
 safety (the width is a *fittable* parameter), and the parameter wiring.
@@ -118,18 +118,18 @@ def test_render_dispatch_prefers_velocity_then_aa():
 
 
 def test_param_registers_with_nebular_fittable():
-    """neb_eline_sigma_kms registers with nebular (default 100), is fittable, off otherwise."""
+    """eline_sigma_kms registers with a line-rendering nebular (default 100), is fittable."""
     import tengri
     from tengri.parameters.parameters import Parameters
 
     p = Parameters(mean_sfh_type="dpl", nebular_cue=True)
-    assert "neb_eline_sigma_kms" in p.all_params
-    assert float(p.get_distribution("neb_eline_sigma_kms").sample(jax.random.PRNGKey(0))) == 100.0
+    assert "eline_sigma_kms" in p.all_params
+    assert float(p.get_distribution("eline_sigma_kms").sample(jax.random.PRNGKey(0))) == 100.0
 
     p_free = Parameters(
-        mean_sfh_type="dpl", nebular_cue=True, neb_eline_sigma_kms=tengri.Uniform(30.0, 300.0)
+        mean_sfh_type="dpl", nebular_cue=True, eline_sigma_kms=tengri.Uniform(30.0, 300.0)
     )
-    assert "neb_eline_sigma_kms" in p_free.free_params
+    assert "eline_sigma_kms" in p_free.free_params
 
     p_off = Parameters(mean_sfh_type="dpl")
-    assert "neb_eline_sigma_kms" not in p_off.all_params
+    assert "eline_sigma_kms" not in p_off.all_params

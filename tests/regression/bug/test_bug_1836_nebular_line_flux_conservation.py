@@ -12,7 +12,7 @@ Emission lines are rendered as profiles normalized to **unit area in frequency**
 which is exact in the continuum limit and false on a grid that does not resolve
 :math:`\phi_i`. The triweight support is :math:`2h_i = 6\sigma_{\lambda,i}
 = 6(\sigma_v/c)\lambda_i` — 2.4 Å at Lyα for the default
-``neb_eline_sigma_kms = 100``.
+``eline_sigma_kms = 100``.
 
 The FSPS/MILES SSP grid is not uniform: 4423 of its 6185 points lie inside
 3500–7500 Å at 0.9 Å spacing, and the rest is 8 Å (< 1000 Å), 10 Å (1000–3000 Å),

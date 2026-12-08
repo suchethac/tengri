@@ -32,7 +32,6 @@ from tengri.components.nebular._models import resolve_nebular_backend
 from tengri.components.nebular._params import (
     DEFAULT_NEB_DIG_DELTA_LOGU,
     DEFAULT_NEB_DIG_FRAC,
-    DEFAULT_NEB_ELINE_SIGMA_KMS,
     DEFAULT_NEB_FDUST_FRAC,
     DEFAULT_NEB_FESC,
     DEFAULT_NEB_FESC_LYA,
@@ -47,6 +46,7 @@ from tengri.components.template_threading import TemplateThreading
 from tengri.config.exceptions import BackendError
 from tengri.config.settings import CUE_FULL_CATALOG_DEFAULT
 from tengri.forward.energy_balance import log10_fdust_lyc_credit
+from tengri.observation.eline_marginalization import line_kinematics_at
 from tengri.parameters.resolve import require_redshift
 from tengri.protocols.component import (
     DerivedKey,
@@ -295,7 +295,10 @@ class NebularSEDComponent(TemplateThreading):
     # ``gas_*``) flow through the standard prefix-stripping path. Backends
     # silently ignore keys they don't consume. ``shock_*`` stays in the tuple
     # so the parameter partition of the nebular component is unchanged.
-    parameter_prefix: tuple[str, ...] = ("neb_", "shock_", "ionspec_", "gas_")
+    parameter_prefix: tuple[str, ...] = ("neb_", "shock_", "ionspec_", "gas_", "eline_")
+    #: The model's observation, whose kinematic groups give each rendered line its width
+    #: and offset (``line_kinematics_at``); ``None`` is a photometry-only model.
+    observation: Any | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         """Resolve the backend class from the config string once; the component keeps it."""
@@ -534,11 +537,10 @@ class NebularSEDComponent(TemplateThreading):
             # #2436: the fraction of the NON-escaping budget dust absorbs, not
             # the retired absolute share -- backends convert via `lyc_shares`.
             "neb_fdust_frac": jnp.asarray(params.get("neb_fdust_frac", DEFAULT_NEB_FDUST_FRAC)),
-            # Intrinsic nebular line velocity dispersion → triweight line
-            # profile width (Prospector-style). Default 100 km/s.
-            "line_sigma_kms": jnp.asarray(
-                params.get("neb_eline_sigma_kms", DEFAULT_NEB_ELINE_SIGMA_KMS)
-            ),
+            # Width and offset of each rendered line, from the observation's kinematic
+            # groups (``eline_sigma_kms[_<group>]``, ``eline_delta_v_kms[_<group>]``),
+            # resolved where the backend knows its line wavelengths.
+            "line_sigma_kms": self._line_kinematics(params),
         }
         # Axes only some backends model (CB19's log_nH / log_CO / dNO / hbfrac).
         # Passed only to a backend that names them; a value absent from
@@ -549,6 +551,34 @@ class NebularSEDComponent(TemplateThreading):
             if _name in params:
                 common_kwargs[_name] = jnp.asarray(params[_name])
         return common_kwargs
+
+    def _line_kinematics(self, params):
+        """Return ``kinematics(line_wavelengths) -> (sigma_kms, delta_v_kms)`` for the backend.
+
+        Membership in the observation's kinematic groups is decided from the backend's
+        concrete catalog, because the wavelengths reaching a render can be traced (threaded
+        template data); the catalog is the array the backend renders, in its order.
+        """
+        from tengri.forward.properties import static_line_wavelengths
+
+        catalog = (
+            None
+            if self.backend is None
+            # The render is always the full catalog.
+            else static_line_wavelengths(self.backend, True)
+        )
+
+        def kinematics(line_wavelengths):
+            if catalog is not None and catalog.shape != jnp.shape(line_wavelengths):
+                raise ValueError(
+                    f"the backend renders {jnp.shape(line_wavelengths)} lines but publishes a "
+                    f"catalog of {catalog.shape}; the kinematic groups cannot be matched"
+                )
+            return line_kinematics_at(
+                params, {}, self.observation, catalog if catalog is not None else line_wavelengths
+            )
+
+        return kinematics
 
     def _stellar_log_z(self, state, params):
         """Present-day stellar ``log10(Z)`` (absolute) that the backends consume.

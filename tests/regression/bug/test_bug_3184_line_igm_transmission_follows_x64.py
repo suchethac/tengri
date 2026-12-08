@@ -18,7 +18,7 @@ from tengri import Fixed, SEDModel, recipes
 pytestmark = pytest.mark.regression_bug
 
 _WAVES = np.array([1215.67, 1549.0, 6564.61])
-_PARAMS = {"neb_eline_sigma_kms": 100.0}
+_PARAMS = {"eline_sigma_kms": 100.0}
 
 
 def _build(ssp_data, igm_type, z=3.0):

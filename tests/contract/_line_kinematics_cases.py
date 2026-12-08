@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""Two Cue builds whose outputs pin that declaring the default line-kinematics pair moves no value.
+"""Two Cue builds whose outputs pin the default line-kinematics pair (width 100 km/s, offset 0).
 
 One photometry-only model and one spectroscopy model (lines marginalized), both on the
 bare-stellar FSPS SSP with every parameter pinned. The golden stores the free-parameter set,
@@ -32,7 +32,7 @@ def environment() -> str:
     return f"{sys.platform}-{_platform.machine()}-jax{jax.__version__}"
 
 
-def build(observation, *, redshift=None, full_catalog=False, **priors):
+def build(observation, *, redshift=None, full_catalog=False, neb=None, **priors):
     from tengri._data_setup import find_data_str
     from tengri.components.stellar.sps.dsps_wrapper import load_ssp_data
 
@@ -45,7 +45,7 @@ def build(observation, *, redshift=None, full_catalog=False, **priors):
             "law": "calzetti",
             "all_params": Fixed(DEFAULT),
         },
-        neb={"type": "cue", "all_params": Fixed(DEFAULT), "full_catalog": full_catalog},
+        neb=neb or {"type": "cue", "all_params": Fixed(DEFAULT), "full_catalog": full_catalog},
         redshift=Fixed(0.1) if redshift is None else redshift,
         **priors,
     )
