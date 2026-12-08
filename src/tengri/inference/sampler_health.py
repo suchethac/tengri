@@ -23,7 +23,7 @@ import warnings
 
 import numpy as np
 
-from tengri.analysis.diagnostics.autocorrelation import split_rhat
+from tengri.analysis.diagnostics.autocorrelation import chain_matrix, split_rhat
 from tengri.config.exceptions import warn_measured
 
 #: Split R-hat above this marks a run that has not mixed. Looser than the
@@ -57,10 +57,7 @@ def _worst_rhat(columns: dict[str, np.ndarray], n_chains: int) -> tuple[float, s
     """Largest split R-hat over the columns, with its parameter name."""
     worst = None
     for name, arr in columns.items():
-        if n_chains >= 2 and arr.size % n_chains == 0:
-            value = split_rhat(arr.reshape(n_chains, -1))
-        else:
-            value = split_rhat(arr)
+        value = split_rhat(chain_matrix(arr, n_chains))
         if np.isfinite(value) and (worst is None or value > worst[0]):
             worst = (float(value), name)
     return worst
@@ -76,8 +73,7 @@ def _worst_ess(columns: dict[str, np.ndarray], n_chains: int) -> tuple[float, st
 
     worst = None
     for name, arr in columns.items():
-        chains = n_chains if n_chains >= 2 and arr.size % n_chains == 0 else 1
-        value = summed_chain_ess(arr.reshape(chains, -1), name)
+        value = summed_chain_ess(np.atleast_2d(chain_matrix(arr, n_chains)), name)
         if np.isfinite(value) and (worst is None or value < worst[0]):
             worst = (value, name, int(arr.size))
     return worst

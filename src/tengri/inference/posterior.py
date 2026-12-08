@@ -1719,9 +1719,9 @@ class Posterior:
         if self.samples is None:
             raise ValueError("ESS requires samples (not MAP)")
 
-        from tengri.analysis.diagnostics.autocorrelation import effective_sample_size
+        from tengri.analysis.diagnostics.autocorrelation import effective_sample_size_by_chain
 
-        ess_info = effective_sample_size({k: np.asarray(v) for k, v in self.samples.items()})
+        ess_info = effective_sample_size_by_chain(self._chain_samples())
         return {name: info["ess"] for name, info in ess_info.items()}
 
     def autocorrelation_time(self) -> dict:
@@ -1761,9 +1761,9 @@ class Posterior:
         if self.samples is None:
             raise ValueError("Autocorrelation time requires samples (not MAP)")
 
-        from tengri.analysis.diagnostics.autocorrelation import effective_sample_size
+        from tengri.analysis.diagnostics.autocorrelation import effective_sample_size_by_chain
 
-        return effective_sample_size({k: np.asarray(v) for k, v in self.samples.items()})
+        return effective_sample_size_by_chain(self._chain_samples())
 
     def check_convergence(self, verbose: bool = True) -> dict:
         """Check chain convergence using autocorrelation diagnostics.
@@ -1802,10 +1802,7 @@ class Posterior:
 
         from tengri.analysis.diagnostics.autocorrelation import check_chain_length
 
-        return check_chain_length(
-            {k: np.asarray(v) for k, v in self.samples.items()},
-            verbose=verbose,
-        )
+        return check_chain_length(self._chain_samples(), verbose=verbose)
 
     def posterior_predictive(
         self,
@@ -1913,6 +1910,16 @@ class Posterior:
             "chi2_hi": float(hi),
         }
 
+    def _n_chains(self) -> int:
+        return max(int((self.diagnostics or {}).get("n_chains", 1) or 1), 1)
+
+    def _chain_samples(self) -> dict[str, np.ndarray]:
+        """Scalar columns as ``(n_chains, n_draw)``: the view the ESS checks pool over."""
+        from tengri.analysis.diagnostics.autocorrelation import chain_matrix
+
+        n_chains = self._n_chains()
+        return {k: chain_matrix(v, n_chains) for k, v in self.samples.items() if np.ndim(v) == 1}
+
     def rhat(self, exclude_prefixes: tuple[str, ...] = ("psd_xi",)) -> dict[str, float]:
         r"""Per-parameter split-:math:`\hat R` (Gelman-Rubin).
 
@@ -1952,10 +1959,11 @@ class Posterior:
         """
         if self.samples is None:
             raise ValueError("R-hat requires samples (not a MAP result).")
-        from tengri.analysis.diagnostics.autocorrelation import rhat as _rhat
+        from tengri.analysis.diagnostics.autocorrelation import chain_matrix, rhat as _rhat
 
+        n_chains = self._n_chains()
         result = _rhat(
-            {k: np.asarray(v) for k, v in self.samples.items()},
+            {k: chain_matrix(v, n_chains) for k, v in self.samples.items()},
             exclude_prefixes=exclude_prefixes,
         )
         # A frozen chain must not leave silently (#1438). Static parameters are
@@ -2516,7 +2524,8 @@ class Posterior:
         -----
         Requires arviz to be installed: ``pip install arviz``.
         High-dimensional latent fields (``psd_xi``) are excluded.
-        Samples are reshaped to (1, n_samples) format (1 chain).
+        Samples are reshaped to (n_chains, n_draws), or (1, n_samples) for a
+        single chain.
         Use ArviZ tools for advanced visualization and diagnostics
         (forest plots, rank plots, etc.).
 
@@ -2530,6 +2539,7 @@ class Posterior:
             import arviz as az
         except ImportError:
             raise ImportError("arviz required: pip install arviz") from None
+        from tengri.analysis.diagnostics.autocorrelation import chain_matrix
 
         if self.samples is None:
             raise ValueError("Cannot convert MAP result to ArviZ (no samples)")
@@ -2540,8 +2550,8 @@ class Posterior:
                 continue  # skip high-dimensional latent
             arr_np = np.array(arr)
             if arr_np.ndim == 1:
-                # Add chain dimension: (1, n_samples)
-                posterior[name] = arr_np[np.newaxis, :]
+                # (n_chains, n_draw) for a multi-chain run, (1, n_samples) otherwise
+                posterior[name] = np.atleast_2d(chain_matrix(arr_np, self._n_chains()))
 
         return az.from_dict(posterior=posterior)
 
