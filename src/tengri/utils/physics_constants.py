@@ -222,12 +222,12 @@ Held at the full CODATA 2018 value; a 5-digit rounding (9.1094e-28) moves
 theta_e = k T_e / (m_e c^2) by 1.8e-6 relative.
 """
 
-E_CHARGE_ESU: float = 4.80326e-10
+E_CHARGE_ESU: float = 4.803204712570263e-10
 """Elementary charge e [statcoulomb (esu)].
 
 Derivation: e = 1.602176634e-19 C  (exact, SI 2019)
             × 2.99792458e9 statC/C  (SI → Gaussian CGS)
-            = 4.80326e-10 statC
+            = 4.803204712570263e-10 statC
 
 Used in Ly-alpha cross-section for DLA absorption models:
 σ_α = (√π e² f) / (m_e c Δν_D) × H(a, x).
@@ -273,12 +273,13 @@ Z_SUN: float = 0.0142
 Reference: Asplund et al. (2009), ARA&A 47, 481, "The Chemical Composition of
 the Sun", https://doi.org/10.1146/annurev.astro.46.060407.145222
 
-This is the photospheric present-day value, and matches the MIST/DSPS
-convention. ``met_logzsol`` is log10(Z_total / Z_SUN) with this value on every
-SSP grid (#3411). Other libraries quote their nodes against a different solar
-scale (BC03/Padova 0.0190, PARSEC 0.0152, BASTI 0.0200; listed in
-``LOG10_ZSUN_BY_LIBRARY``, :mod:`tengri.parameters.translate`): those label the
-nodes and never enter the interpolation. To reproduce another code bit-exactly,
+This is the proto-solar value of Asplund et al. (2009) (the photospheric value
+there is 0.0134), and matches the MIST/DSPS convention. ``met_logzsol`` is
+log10(Z_total / Z_SUN) with this value on every SSP grid (#3411). Other libraries
+quote their nodes against a different solar scale (BC03/Padova 0.0190, PARSEC
+0.0152, BASTI 0.0200; listed in ``LOG10_ZSUN_BY_LIBRARY``,
+:mod:`tengri.parameters.translate`): those label the nodes and never enter the
+interpolation. To reproduce another code bit-exactly,
 convert its metallicity to absolute Z and pin ``met_logzsol = log10(Z / Z_SUN)``.
 """
 
