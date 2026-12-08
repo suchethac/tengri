@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""Every log-likelihood builder honours the per-fit runtime redshift (#3607).
+"""Every log-likelihood builder honors the per-fit runtime redshift (#3607).
 
 Two Fitters on one runtime-redshift model, each with its own ``params_override``
 redshift, must evaluate their own data. The log-likelihood must agree with the
