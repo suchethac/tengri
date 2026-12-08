@@ -25,7 +25,6 @@ import pytest
 pytestmark = pytest.mark.contract
 
 LINE_ADAPTERS = (
-    ("feltre_nlr", "tengri.components.nebular.feltre_precompute"),
     ("mappings_shock", "tengri.components.nebular.mappings_shock_precompute"),
     ("cb19", "tengri.components.nebular.cb19_precompute"),
     ("blr", "tengri.components.agn.blr_precompute"),

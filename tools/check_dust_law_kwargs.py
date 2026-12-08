@@ -17,7 +17,7 @@ three are the same *shape* of call rather than the same physics:
   ``params.get("dust_slope", -0.7)``, so a spectroscopic fit reddened its pixels
   with a different curve from the model it was fitting (#1856, fixed in
   ``db75b3fa6``);
-- ``emission_helpers.attenuate_emission`` had no ``dust_delta`` or ``dust_Rv``
+- ``emission_helpers.attenuate_emission`` (module since removed) had no ``dust_delta`` or ``dust_Rv``
   parameter at all, so lines and continuum sat on different curves whenever
   either was free (#1858, fixed in #2223 by deleting the function and routing
   its one caller through the dust component's own ``attenuate_line_catalog``).

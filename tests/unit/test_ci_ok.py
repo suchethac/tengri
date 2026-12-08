@@ -433,6 +433,8 @@ class TestUnrelatedLabelEvents:
 
 _ALL_SHARDS = [
     "contract",
+    "contract-heavy",
+    "contract-redshift",
     "components",
     "regression-a1",
     "regression-a2",

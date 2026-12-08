@@ -54,7 +54,6 @@ import jax.numpy as jnp
 import numpy as np
 
 from tengri.components.nebular._params import (
-    DEFAULT_NEB_ELINE_SIGMA_KMS,
     DEFAULT_NEB_FDUST_FRAC,
     DEFAULT_NEB_FESC,
     PARAMS as _NEB_PARAM_DECLARATIONS,
@@ -79,6 +78,7 @@ from tengri.components.nebular.nebular_grid_dust_build import (
 )
 from tengri.components.stellar.reference_history import reference_history_params
 from tengri.config.exceptions import PrecomputeRefusal
+from tengri.observation.eline_marginalization import line_kinematics_at
 from tengri.parameters.resolve import merge_fixed_params
 from tengri.parameters.timing import reference_timing_fracs
 from tengri.parameters.translate import LOG10_ZSUN
@@ -86,6 +86,7 @@ from tengri.protocols.component import declared_default
 from tengri.utils.filter_convention import FilterConvention
 from tengri.utils.grid_interp import interp_nd_pchip
 from tengri.utils.host_array import device_table
+from tengri.utils.physics_constants import C_KM_S
 from tengri.utils.scale import apply_log10_scale, pow10, representable_floor
 
 #: Parameters that may become grid axes when free. ``met_logzsol`` sets the
@@ -102,6 +103,9 @@ _CANDIDATE_AXES = ("met_logzsol", "neb_logU", "neb_logZ_gas")
 _RECONSTRUCTION_SCALED = ("neb_fesc", "neb_fdust_frac")
 #: Nebular parameters applied at reconstruction by mixing two lookups (#2222).
 _RECONSTRUCTION_MIXED = ("neb_dig_frac", "neb_dig_delta_logU")
+#: Name stems of the kinematic parameters (width and offset of the default and every named
+#: group): the grid renders its lines at the build-time values, so a free one is baked.
+_LINE_KINEMATIC_STEMS = ("eline_sigma_kms", "eline_delta_v_kms")
 #: Prefixes of the parameters the nebular component owns.
 _NEBULAR_PREFIXES = ("neb_", "ionspec_", "gas_")
 
@@ -128,7 +132,8 @@ def grid_baked_free_params(spec) -> tuple[str, ...]:
         sorted(
             name
             for name in spec.free_params
-            if name.startswith(_NEBULAR_PREFIXES) and name not in handled
+            if (name.startswith(_NEBULAR_PREFIXES) and name not in handled)
+            or name.startswith(_LINE_KINEMATIC_STEMS)
         )
     )
 
@@ -339,6 +344,10 @@ class NebularGridTable:
     log_sed_lines_per_qh : ndarray, shape ``(*grid_dims, n_sed_lines)`` or None
         ``log10`` of every SED line's luminosity per unit ``nion`` [erg/s per
         (photons/s)], floored at -300 for a dark line.
+    line_sigma_kms, line_delta_v_kms : ndarray, shape (n_sed_lines,) or None
+        Velocity width and offset of each SED line [km/s] (the observation's kinematic
+        groups at the build-time values; a free width or offset refuses the grid), read by
+        the runtime line kernel of a redshift-tabulated table.
     line_band_kernel_fixed : ndarray, shape (n_sed_lines, n_filter) or None
         Exact band response of each rendered unit-luminosity line [1/Hz] at
         ``reference_redshift``. Present only for a model whose redshift is a
@@ -398,6 +407,8 @@ class NebularGridTable:
     log_restband_per_qh: jnp.ndarray | None = None
     reference_redshift: float | None = None
     sed_line_waves: jnp.ndarray | None = None
+    line_sigma_kms: jnp.ndarray | None = None
+    line_delta_v_kms: jnp.ndarray | None = None
     sed_line_node_waves: jnp.ndarray | None = None
     sed_line_node_weights: jnp.ndarray | None = None
     log_sed_lines_per_qh: jnp.ndarray | None = None
@@ -827,17 +838,22 @@ def _log10_line_per_qh_eager(model, p, wavelengths):
         return np.log10(np.asarray(flux, dtype=float)) - log_nion
 
 
+#: Distance to a catalog line within which a probe target is labeled by that line [Angstrom]; the
+#: label is display only, so it is looser than line identity.
+_LINE_NAME_TOL_AA: float = 1.0
+
+
 def _line_names(wavelengths) -> list[str]:
     """Catalog names for the target lines, falling back to the wavelength."""
+    from tengri.observation.eline_marginalization import _match_to_catalog
     from tengri.observation.line_list import LineList
 
     cat = LineList.default_optical()
-    names = []
-    for w in np.asarray(wavelengths, dtype=float):
-        near = np.argmin(np.abs(np.asarray(cat.wavelengths, dtype=float) - w))
-        ok = abs(float(cat.wavelengths[near]) - w) < 1.0
-        names.append(str(cat.names[near]) if ok else f"{w:.1f} A")
-    return names
+    targets = np.asarray(wavelengths, dtype=float)
+    near, ok, _ = _match_to_catalog(targets, cat.wavelengths, _LINE_NAME_TOL_AA)
+    return [
+        str(cat.names[int(n)]) if bool(m) else f"{w:.1f} A" for w, n, m in zip(targets, near, ok)
+    ]
 
 
 def _probe_wavelengths(wavelengths):
@@ -1030,8 +1046,13 @@ def _refuse_freed_optional_axes(spec):
     if not offenders:
         return
 
-    short_keys = [name.removeprefix("neb_") for name in offenders]
     detail = ", ".join(offenders)
+    first = offenders[0]
+    pin = (
+        f"{first}=Fixed(value) (a build keyword of the model)"
+        if first.startswith(_LINE_KINEMATIC_STEMS)
+        else f"neb={{..., '{first.removeprefix('neb_')}': Fixed(value)}}"
+    )
 
     raise PrecomputeRefusal(
         f"enable_fast_nebular refuses to proceed with free parameters the grid bakes in: "
@@ -1040,8 +1061,7 @@ def _refuse_freed_optional_axes(spec):
         f"freed one is held fixed by the grid while the sampler varies it, and "
         f"the likelihood never sees the freed dimension.\n"
         f"Fix (one of):\n"
-        f"  1. Pin the parameters instead: "
-        f"neb={{..., '{short_keys[0]}': Fixed(value)}}.\n"
+        f"  1. Pin the parameters instead: {pin}.\n"
         f"  2. Do not call enable_fast_nebular; the exact line path takes "
         f"every parameter."
     )
@@ -1858,6 +1878,7 @@ def precompute_nebular_grid(
             n_z=n_z,
             n_subbands=n_subbands if collect_sed else None,
             convention=convention,
+            observation=model.observation,
         )
     dust_channels = _build_dust_channels(
         model,
@@ -1902,14 +1923,18 @@ def _split_band_fields(
     n_z,
     n_subbands=None,
     convention: FilterConvention,
+    observation=None,
 ) -> dict:
     """The redshift-dependent band channels of :class:`NebularGridTable`.
 
     Parameters
     ----------
     params0 : dict
-        Resolved reference parameters at the first grid node (source of the line
-        width, the same ``neb_eline_sigma_kms`` the exact path renders with).
+        Resolved reference parameters at the first grid node (source of the width and
+        offset of each line, through ``line_kinematics_at``).
+    observation : Observation or None, keyword-only
+        The model's observation, whose kinematic groups assign each line its width and
+        offset.
     wave : array_like, shape (n_wave,)
         The model's rest wavelength grid [Angstrom].
     cont_nodes : ndarray, shape (n_nodes, n_wave)
@@ -1942,13 +1967,12 @@ def _split_band_fields(
     filter_waves, filter_trans = filters
     wave_np = np.asarray(wave, dtype=np.float64)
     n_lines = int(np.asarray(sed_line_waves).shape[0])
+    sigma, delta_v = line_kinematics_at(params0, {}, observation, np.asarray(sed_line_waves))
+    shifted_waves = jnp.asarray(sed_line_waves) * (1.0 + delta_v / C_KM_S)
     if request is None:
         lnz = ln1pz_grid(ref_z, ref_z, 1)
-        sigma = jnp.asarray(params0.get("neb_eline_sigma_kms", DEFAULT_NEB_ELINE_SIGMA_KMS))
         profiles = jax.vmap(
-            lambda unit: render_nebular_lines(
-                jnp.asarray(sed_line_waves), unit, jnp.asarray(wave_np), 0.0, sigma
-            )
+            lambda unit: render_nebular_lines(shifted_waves, unit, jnp.asarray(wave_np), sigma)
         )(jnp.eye(n_lines))
         kernel = rendered_line_band_kernel(
             profiles, wave_np, filter_waves, filter_trans, ref_z, convention=convention
@@ -1993,12 +2017,9 @@ def _split_band_fields(
             "cont_subband_frac": jnp.asarray(frac),
             "cont_subband_waves_rest": jnp.asarray(lam),
         }
-    sigma = jnp.asarray(params0.get("neb_eline_sigma_kms", DEFAULT_NEB_ELINE_SIGMA_KMS))
-    unit = jax.vmap(
-        lambda e: render_nebular_lines(
-            jnp.asarray(sed_line_waves), e, jnp.asarray(wave_np), 0.0, sigma
-        )
-    )(jnp.eye(n_lines))  # (n_lines, n_wave): each line's rendered profile [1/Hz]
+    unit = jax.vmap(lambda e: render_nebular_lines(shifted_waves, e, jnp.asarray(wave_np), sigma))(
+        jnp.eye(n_lines)
+    )  # (n_lines, n_wave): each line's rendered profile [1/Hz]
     unit = np.asarray(unit)
     dlam = np.gradient(wave_np)
     center = np.clip(np.searchsorted(wave_np, np.asarray(sed_line_waves)), 2, wave_np.size - 3)
@@ -2011,6 +2032,8 @@ def _split_band_fields(
         "sed_line_node_waves": jnp.asarray(wave_np[idx]),
         "sed_line_node_weights": jnp.asarray(weights),
         "sed_line_waves": jnp.asarray(sed_line_waves),
+        "line_sigma_kms": sigma,
+        "line_delta_v_kms": delta_v,
         "log_sed_lines_per_qh": jnp.asarray(log_sed_lines).reshape(*grid_shape, n_lines),
         "line_band_kernel_fixed": None if kernel is None else jnp.asarray(kernel),
         "cont_lnz": jnp.asarray(lnz),
@@ -2269,6 +2292,8 @@ def reconstruct_nebular_phot(
             table.band_filter_waves,
             table.band_filter_trans,
             convention=table.band_convention,
+            sigma_kms=table.line_sigma_kms,
+            delta_v_kms=table.line_delta_v_kms,
         )
     lit = kernel > 0.0
     safe = jnp.where(lit, kernel, 1.0)
@@ -2338,7 +2363,7 @@ def nebular_subband_decomposition(packed, redshift, table):
         lam_c = (1.0 - w) * l2[0] + w * l2[1]
     n_filt = cont.shape[0]
     # Each line is spread over its rendered profile: a few points weighted by the
-    # triweight kernel, so a screen that steps across the line (IGM at Lyman-alpha)
+    # rendered Gaussian, so a screen that steps across the line (IGM at Lyman-alpha)
     # is averaged over the profile rather than sampled at its center.
     line_lam = jnp.asarray(table.sed_line_node_waves).reshape(-1)  # (n_lines*m,)
     w_u = jnp.asarray(table.sed_line_node_weights)  # (n_lines, m)

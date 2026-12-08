@@ -205,7 +205,7 @@ def make_record(lo, hi, z, edges, mask, flux, ivar, phot, perr, ebmv, covariance
 # prior of 0.1 dex. The emission lines are marginalized jointly with the calibration. The Milky Way
 # screen is switched on through `foreground`; each galaxy supplies its own E(B−V).
 #
-# The Cue nebular lines are rendered at `neb_eline_sigma_kms` = 100 km/s, the default of that
+# The Cue nebular lines are rendered at `eline_sigma_kms` = 100 km/s, the default of that
 # parameter, and the mocks come from this same template at the same 100 km/s width, so the mock and
 # the fit use one line profile. The catalog line amplitudes carry a Gaussian prior centered on the
 # model's own prediction for each line (`eline_prior_type="model"`, width at its default), so the

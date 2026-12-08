@@ -128,13 +128,6 @@ def test_the_refused_free_prior_ledger_no_longer_lists_it():
     assert "neb_xid" not in mod.REFUSED
 
 
-def test_the_feltre_precompute_reads_the_owned_axis_name():
-    from tengri.components.nebular import feltre_precompute
-
-    assert "agn_nlr_xi_d" in feltre_precompute.AXIS_PARAMS
-    assert "neb_xid" not in feltre_precompute.AXIS_PARAMS
-
-
 # ── The retired key is refused loudly, wherever it is written ─────────────
 
 

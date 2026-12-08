@@ -3,8 +3,7 @@
   "sfh_dpl_log_total_mass": 8.444870947551594
  },
  "platform": "darwin-arm64",
- "repin_note": "Re-captured 2026-11-16 on main 45e59ac86 + #3560 (native-slope table reads, #3541), twice, bit-identical. Against 45e59ac86's golden, matched by leaf path: 8 new native-slope sibling leaves; 0 existing leaves moved, max rel 0 (none); photometry max rel 0; compile signature unchanged. ",
- "signature_sha256": "7d3d5a714a12ae922a3e4d81688200965ad0023f1d195ca098cf526b5d7dc27d",
+ "signature_sha256": "ef1b7b2901c27029d6aafb587d473acb74435e2e70fe3229f0dc19710f40cde2",
  "summary": "Precompute Engagement Summary\n===========================\n\n\u2022 Energy-balance LUT: DECLINED\n  Reason: no dust attenuation component in the chain\n\u2022 Dust band response: DECLINED\n  Reason: no dust emission component configured\n\n\u2022 Observed facts:\n  components: stellar, nebular\n  dust_emission_configured: False\n  free_params: sfh_dpl_log_total_mass\n  igm_fold: declared=auto, resolved=None\n  redshift_fixed: 0.1\n  wave_precomp_enabled: True\n  ztable_enabled: False",
  "tree": [
   {
@@ -345,7 +344,7 @@
    "dtype": "float64",
    "kind": "array",
    "path": "/nebular_band_table/7",
-   "sha256": "da358de0ead586d88e4221a84f8022a888cafbdf05e9bee2366f2d725e1cbcc1",
+   "sha256": "c0baa62e8165e2487a015decbc01f5e8f8620f2efb78d4d313b0867348664091",
    "shape": [
     6,
     2,
@@ -362,13 +361,26 @@
    ]
   },
   {
-   "kind": "scalar",
+   "dtype": "float64",
+   "kind": "array",
    "path": "/nebular_band_table/9",
-   "repr": "100.0"
+   "sha256": "12b1860fd350dd86ce580a06dc6ff537dafc08c2c6df72af09caf8135ccfefd3",
+   "shape": [
+    6
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/nebular_band_table/10",
+   "sha256": "17b0761f87b081d5cf10757ccc89f12be355c70e2e29df288b65b30710dcbcd1",
+   "shape": [
+    6
+   ]
   },
   {
    "kind": "scalar",
-   "path": "/nebular_band_table/10",
+   "path": "/nebular_band_table/11",
    "repr": "0.1"
   }
  ]

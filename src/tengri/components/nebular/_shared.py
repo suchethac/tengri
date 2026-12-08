@@ -11,6 +11,7 @@ from collections.abc import Callable
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 from tengri.components.nebular._constants import (
     _C_CGS,
@@ -21,6 +22,7 @@ from tengri.components.nebular._constants import (
     _LYMAN_LIMIT,
     NEBULAR_FREEFREE_TAIL_ALPHA_NU,
 )
+from tengri.utils.gaussian_segments import gaussian_cell_fractions
 from tengri.utils.physics_constants import C_KM_S as _C_KM_S, K_BOLTZ as _K_BOLTZ
 from tengri.utils.scale import apply_log10_scale, pow10, representable_denominator
 from tengri.utils.ssp_anchor import ZERO_AGE_ANCHOR_FLOOR_LG_AGE_YR
@@ -36,13 +38,15 @@ _LOG10_H_PLANCK = float(_math.log10(_H_PLANCK))
 
 # ── Line placement ────────────────────────────────────────────────
 
+#: Nodes of a line's window on the rendering grid; a wider line is rendered on the whole grid.
+LINE_WINDOW_NODES = 256
+
+#: Half-width of a line's window in units of its Gaussian width; the flux beyond is 1e-19.
+_LINE_WINDOW_SIGMAS = 9.0
+
 
 def _nu_quadrature_weights(obs_wavelengths: jnp.ndarray) -> jnp.ndarray:
     r"""Trapezoid weights in frequency for a wavelength grid.
-
-    The single definition of "what the grid weighs each node by", shared by all
-    three placement modes so they agree on flux by construction rather than by
-    three separate arguments (#1836).
 
     Parameters
     ----------
@@ -52,559 +56,200 @@ def _nu_quadrature_weights(obs_wavelengths: jnp.ndarray) -> jnp.ndarray:
     Returns
     -------
     ndarray, shape (n_wave,)
-        Weights :math:`w_i` with :math:`\sum_i w_i f_i = |\int f\,d\nu|` under
-        the trapezoid rule. [Hz]
+        Weights :math:`w_i` with :math:`\sum_i w_i f_i = |\int f\,d\nu|` under the
+        trapezoid rule, which is the frequency width of the cell of node :math:`i` whose
+        edges are the midpoints in frequency to its neighbors (the grid's end nodes keep
+        half a cell). [Hz]
 
     Notes
     -----
     **JIT-compatible**: yes.
     """
-    nu = _C_CGS / (obs_wavelengths * 1e-8)  # (n_wave,) [Hz]
-    dnu = jnp.abs(jnp.diff(nu))
-    return jnp.zeros_like(nu).at[:-1].add(0.5 * dnu).at[1:].add(0.5 * dnu)
+    # Cell width 1e8 c |dlambda| / (lambda_i lambda_j), with the difference taken in Angstrom so
+    # float32 does not cancel two ~4.6e14 Hz values to a ~4e11 Hz difference.
+    dnu = (
+        1e8
+        * _C_CGS
+        * jnp.abs(jnp.diff(obs_wavelengths))
+        / (obs_wavelengths[:-1] * obs_wavelengths[1:])
+    )  # (n_wave-1,) [Hz]
+    return jnp.zeros_like(obs_wavelengths).at[:-1].add(0.5 * dnu).at[1:].add(0.5 * dnu)
 
 
-def _grid_bracket(
-    obs_wavelengths: jnp.ndarray, line_wavelengths: jnp.ndarray
-) -> tuple[jnp.ndarray, jnp.ndarray]:
-    r"""Local grid spacing and nearest-node index for each line, from one search.
-
-    Both facts come from the same bracketing interval, and both are needed on
-    every render (#1836): the spacing floors the profile width, a *local*
-    question, since the MILES SSP grid runs 0.9 Å inside 3500–7500 Å and 10 Å at
-    Lyα, so a global statistic answers it wrongly: and the nearest node is where
-    a line the grid cannot resolve gets placed.
-
-    Returned together because they share the search, not because the search is
-    expensive; measured, it is not: an ablation on an isolated (6185, 128) block
-    put the whole of ``searchsorted`` + containment mask + scatter at **768**
-    gradient FLOPs against 38,006,660 for the render. What costs is the discrete
-    area itself (``quad_w @ profiles``, +41 % over the un-rescaled form), and
-    that is the fix, not an accident of how it is written. Do not go looking for
-    savings here; an earlier draft of this docstring blamed a second
-    ``searchsorted`` call and the ablation refuted it.
-
-    Parameters
-    ----------
-    obs_wavelengths : ndarray, shape (n_wave,)
-        Wavelength grid, increasing. [Å]
-    line_wavelengths : ndarray, shape (n_lines,)
-        Line centers. [Å]
+def _cell_edges(obs_wavelengths: jnp.ndarray) -> jnp.ndarray:
+    """Wavelength edges of the grid's cells: midpoints in frequency, the end nodes themselves.
 
     Returns
     -------
-    spacing : ndarray, shape (n_lines,)
-        Width of the grid interval containing each line. [Å]
-    nearest : ndarray, shape (n_lines,)
-        Index of the closest grid node.
-
-    Notes
-    -----
-    **JIT-compatible**: yes, ``searchsorted`` accepts traced operands.
+    ndarray, shape (n_wave + 1,)
+        Edge ``i`` and ``i + 1`` bound the cell of node ``i`` [Å].
     """
-    hi = jnp.clip(
-        jnp.searchsorted(obs_wavelengths, line_wavelengths), 1, obs_wavelengths.shape[0] - 1
+    # Harmonic midpoint 2 lo hi / (lo + hi), as lo + (hi - lo) lo / (lo + hi): the difference is
+    # exact, so float32 rounds the edge once instead of three times (about 1e-3 A at 6565 A).
+    lo, hi = obs_wavelengths[:-1], obs_wavelengths[1:]
+    inner = lo + (hi - lo) * (lo / (lo + hi))
+    return jnp.concatenate([obs_wavelengths[:1], inner, obs_wavelengths[-1:]])
+
+
+def _render_cells(idx, valid, centers, luminosities, width, edges, cell_nu):
+    """Spectral luminosity density of Gaussian lines over the cells ``idx`` (one per line)."""
+    fractions = gaussian_cell_fractions(
+        edges[idx], edges[idx + 1], centers[:, None], width[:, None]
     )
-    lo = hi - 1
-    left, right = obs_wavelengths[lo], obs_wavelengths[hi]
-    nearest = jnp.where((line_wavelengths - left) <= (right - line_wavelengths), lo, hi)
-    return right - left, nearest
-
-
-def _render_conserving(
-    profiles: jnp.ndarray,
-    obs_wavelengths: jnp.ndarray,
-    line_wavelengths: jnp.ndarray,
-    line_luminosities: jnp.ndarray,
-    support_half_width: jnp.ndarray,
-    nearest: jnp.ndarray,
-) -> jnp.ndarray:
-    r"""Sum analytically-normalized line profiles, conserving flux exactly (#1836).
-
-    Both profile shapes here (triweight, Gaussian) are normalized so that
-    :math:`\int \phi\,d\nu = 1` in the continuum limit. The caller integrates on
-    a discrete grid, where that holds only if the grid resolves the profile:
-    and the SSP grids in use do not, outside their high-resolution window. Each
-    profile is therefore divided by its own trapezoid area, making the rendered
-    flux exact on whatever grid it was handed.
-
-    A profile can still vanish on the grid: a sub-pixel line centered between two
-    nodes puts both at :math:`|u| = 1`, where the compact-support triweight is
-    *exactly* zero. Those lines are scattered into their nearest pixel instead:
-    the grid cannot represent a width, but it must not lose the light. This is
-    the one case the pre-#1836 code got wrong in the *quiet* direction, dropping
-    the line with nothing raised.
-
-    Parameters
-    ----------
-    profiles : ndarray, shape (n_wave, n_lines)
-        Analytically normalized profiles [1/Hz].
-    obs_wavelengths : ndarray, shape (n_wave,)
-        Wavelength grid the profiles were rendered on, increasing. [Å]
-    line_wavelengths : ndarray, shape (n_lines,)
-        Line centers. [Å]
-    line_luminosities : ndarray, shape (n_lines,)
-        Integrated line luminosities. [erg/s] or [erg/s/Msun]
-    support_half_width : ndarray, shape (n_lines,)
-        Half-width beyond which each profile is negligible: exact for the
-        compact-support triweight, a 4-sigma convention for the Gaussian. Used
-        only to decide containment, never to shape the profile. [Å]
-    nearest : ndarray, shape (n_lines,)
-        Index of the grid node closest to each line, from :func:`_grid_bracket`.
-        Where a profile vanishes on the grid entirely, its luminosity is
-        scattered here instead.
-
-    Returns
-    -------
-    ndarray, shape (n_wave,)
-        Spectral luminosity density. For lines the grid fully contains,
-        ``|∫ sed dν| == sum(line_luminosities)`` to rounding; a line straddling
-        the grid edge keeps only the fraction that falls in range.
-        [erg/s/Hz] or [erg/s/Hz/Msun]
-
-    Notes
-    -----
-    **JIT-compatible**: yes. **Gradient-safe**: yes, *both* divisors are
-    guarded (the profile area and the quadrature weight), so no NaN reaches the
-    tape even on a degenerate single-node grid.
-    """
-    quad_w = _nu_quadrature_weights(obs_wavelengths)  # (n_wave,) [Hz]
-    area = quad_w @ profiles  # (n_lines,)
-
-    # Rescale ONLY the profiles the grid fully contains. The rescale corrects
-    # *quadrature* error (too few nodes under the profile) and a truncated
-    # profile is a different thing that must not be corrected: a line near or
-    # past the grid edge legitimately contributes only the part that lands in
-    # range. Dividing its visible sliver by that sliver's own area would inflate
-    # it to carry the line's entire luminosity, inventing flux at the boundary.
-    # Measured when this guard was missing: [NII] 6583 A, outside a
-    # 6550-6580 A grid, had its in-grid tail boosted until it out-peaked Halpha
-    # and the rendered Halpha FWHM read 0.84 A instead of 4.71 A.
-    #
-    # Containment is exact for the compact-support triweight and a 4-sigma
-    # convention for the Gaussian; ``support_half_width`` carries whichever.
-    contained = (line_wavelengths - support_half_width >= obs_wavelengths[0]) & (
-        line_wavelengths + support_half_width <= obs_wavelengths[-1]
+    nu_w = cell_nu[idx]
+    usable = valid & (nu_w > 0.0)
+    density = jnp.where(
+        usable, fractions * luminosities[:, None] / jnp.where(usable, nu_w, 1.0), 0.0
     )
-    rescale = contained & (area > 0.0)
-    scaled = profiles / jnp.where(rescale, area, 1.0)[None, :]
-    sed = scaled @ line_luminosities
-
-    # Nearest-pixel placement for a contained line the grid still could not
-    # represent: a sub-pixel profile centered between two nodes puts both at
-    # |u| = 1, where the triweight is exactly zero. ``L / quad_w`` is the
-    # density whose trapezoid integral is exactly ``L``, so this conserves flux
-    # by the same rule the rescale uses. Its ``scaled`` column is all-zero, so
-    # there is nothing to double-count.
-    #
-    # Both divisors are guarded the same way, and for the same reason: a
-    # single-node grid has zero extent in ν, so ``quad_w`` is identically zero
-    # there and an unguarded ``0/0`` puts a NaN on the tape. Guarding only
-    # ``area`` left that hole: a 1-point grid returned ``nan`` where the
-    # pre-#1836 code returned a finite value. Zero flux is the honest answer: a
-    # grid of one point cannot carry a line, because it has no measure to
-    # integrate over.
-    w_near = quad_w[nearest]  # (n_lines,) [Hz]
-    representable = w_near > 0.0
-    dropped = jnp.where(contained & (area <= 0.0) & representable, line_luminosities, 0.0)
-    return sed.at[nearest].add(dropped / jnp.where(representable, w_near, 1.0))
+    return jnp.zeros_like(cell_nu).at[idx].add(density)
 
 
-def velocity_window_nodes(
-    line_wavelengths: jnp.ndarray, obs_wavelengths: jnp.ndarray, line_sigma_kms: float
-) -> jnp.ndarray:
-    """Largest number of grid nodes that any line's support window holds (JIT-safe scalar)."""
-    h, _ = _velocity_half_width(line_wavelengths, obs_wavelengths, line_sigma_kms)
-    lo = jnp.searchsorted(obs_wavelengths, line_wavelengths - h, side="left")
-    hi = jnp.searchsorted(obs_wavelengths, line_wavelengths + h, side="left")
-    return jnp.max(hi - lo)
-
-
-def _render_velocity_windowed(
-    line_wavelengths: jnp.ndarray,
-    line_luminosities: jnp.ndarray,
-    obs_wavelengths: jnp.ndarray,
-    h: jnp.ndarray,
-    nearest: jnp.ndarray,
-    lo: jnp.ndarray,
-) -> jnp.ndarray:
-    """Windowed form of :func:`place_line_profiles_velocity_dense`, same conservation rule.
-
-    Each line is evaluated on the :data:`VELOCITY_WINDOW_NODES` nodes starting at ``lo``.
-    Nodes past the window are masked out and the rest are exact zeros in the dense form,
-    so the spectrum is the same; only the summation order differs (round-off).
-    """
-    n_wave = obs_wavelengths.shape[0]
-    raw = lo[:, None] + jnp.arange(VELOCITY_WINDOW_NODES)[None, :]  # (n_lines, K)
-    in_window = raw < n_wave
-    idx = jnp.minimum(raw, n_wave - 1)
-    u = (obs_wavelengths[idx] - line_wavelengths[:, None]) / h[:, None]
-    kernel = jnp.where(in_window & (jnp.abs(u) < 1.0), (35.0 / 32.0) * (1.0 - u**2) ** 3, 0.0)
-    lam2_over_c = (line_wavelengths * 1e-8) ** 2 / _C_CGS  # (n_lines,) [s·cm]
-    profiles = kernel / (h[:, None] * 1e-8) * lam2_over_c[:, None]  # (n_lines, K) [1/Hz]
-    quad_w = _nu_quadrature_weights(obs_wavelengths)  # (n_wave,) [Hz]
-    area = jnp.sum(quad_w[idx] * profiles, axis=1)  # (n_lines,)
-    # Same containment and rescale rules as _render_conserving (see its comments).
-    contained = (line_wavelengths - h >= obs_wavelengths[0]) & (
-        line_wavelengths + h <= obs_wavelengths[-1]
-    )
-    rescale = contained & (area > 0.0)
-    scaled = profiles / jnp.where(rescale, area, 1.0)[:, None]
-    sed = jnp.zeros(n_wave, dtype=scaled.dtype).at[idx].add(scaled * line_luminosities[:, None])
-    w_near = quad_w[nearest]
-    representable = w_near > 0.0
-    dropped = jnp.where(contained & (area <= 0.0) & representable, line_luminosities, 0.0)
-    return sed.at[nearest].add(dropped / jnp.where(representable, w_near, 1.0))
-
-
-def place_line_profiles_velocity(
-    line_wavelengths: jnp.ndarray,
-    line_luminosities: jnp.ndarray,
-    obs_wavelengths: jnp.ndarray,
-    line_sigma_kms: float,
-) -> jnp.ndarray:
-    """Render emission lines as velocity-width triweight profiles (JIT/trace-safe).
-
-    Same spectrum as :func:`place_line_profiles_velocity_dense` (the physics, the flux
-    conservation and the gradient are documented there), computed on each line's support
-    window instead of the full grid. The window is a static :data:`VELOCITY_WINDOW_NODES`
-    nodes; a traced check falls back to the dense form when a line's window is wider,
-    so the result is exact for every width.
-    """
-    if obs_wavelengths.shape[0] <= 1:
-        return place_line_profiles_velocity_dense(
-            line_wavelengths, line_luminosities, obs_wavelengths, line_sigma_kms
-        )
-    h, _ = _velocity_half_width(line_wavelengths, obs_wavelengths, line_sigma_kms)
-    lo = jnp.searchsorted(obs_wavelengths, line_wavelengths - h, side="left")
-    hi = jnp.searchsorted(obs_wavelengths, line_wavelengths + h, side="left")
-    fits = jnp.max(hi - lo) <= VELOCITY_WINDOW_NODES
-    # Each branch is checkpointed. Without it, the backward pass of the cond stores the
-    # untaken dense branch's (n_wave, n_lines) residuals as zeros, which cost more than
-    # the windowed render itself (measured 3.6 ms against 1.4 ms per value-and-grad on
-    # MIST). Checkpointing keeps only the branch inputs as residuals and recomputes the
-    # taken branch in the backward pass, so forward-mode (jvp, hessian) still works.
-    return jax.lax.cond(
-        fits,
-        jax.checkpoint(_render_velocity_windowed_from_inputs),
-        jax.checkpoint(place_line_profiles_velocity_dense),
-        line_wavelengths,
-        line_luminosities,
-        obs_wavelengths,
-        line_sigma_kms,
+def _render_window(centers, luminosities, width, edges, cell_nu):
+    """Each line on its own window of :data:`LINE_WINDOW_NODES` cells."""
+    n_wave = cell_nu.shape[0]
+    half = _LINE_WINDOW_SIGMAS * width * centers
+    below = jnp.searchsorted(edges, centers - half) - 1
+    first = jnp.where(below < 0, 0, jnp.minimum(below, n_wave - 1))
+    raw = first[:, None] + jnp.arange(LINE_WINDOW_NODES)[None, :]
+    return _render_cells(
+        jnp.minimum(raw, n_wave - 1), raw < n_wave, centers, luminosities, width, edges, cell_nu
     )
 
 
-def _render_velocity_windowed_from_inputs(
-    line_wavelengths: jnp.ndarray,
-    line_luminosities: jnp.ndarray,
-    obs_wavelengths: jnp.ndarray,
-    line_sigma_kms: float,
-) -> jnp.ndarray:
-    """Windowed render from the public inputs (the window start is derived here)."""
-    h, nearest = _velocity_half_width(line_wavelengths, obs_wavelengths, line_sigma_kms)
-    lo = jnp.searchsorted(obs_wavelengths, line_wavelengths - h, side="left")
-    return _render_velocity_windowed(
-        line_wavelengths, line_luminosities, obs_wavelengths, h, nearest, lo
+def _render_dense(centers, luminosities, width, edges, cell_nu):
+    """Each line on every cell of the grid."""
+    n_wave = cell_nu.shape[0]
+    idx = jnp.broadcast_to(jnp.arange(n_wave), (centers.shape[0], n_wave))
+    return _render_cells(
+        idx, jnp.ones(idx.shape, bool), centers, luminosities, width, edges, cell_nu
     )
 
 
-def place_line_profiles(
-    line_wavelengths: jnp.ndarray,
-    line_luminosities: jnp.ndarray,
-    obs_wavelengths: jnp.ndarray,
-    line_sigma_aa: float,
-    line_sigma_kms: float = 0.0,
-) -> jnp.ndarray:
-    r"""Place emission lines onto a wavelength grid with an intrinsic line profile.
+def line_kinematics_for(params, observation, catalog):
+    """Return ``kinematics(line_wavelengths) -> (sigma_kms, delta_v_kms)`` for a renderer.
 
-    Converts line luminosities (point-like) to spectral luminosity density on a
-    wavelength grid using one of three modes, in priority order:
-
-    1. **Velocity triweight** (``line_sigma_kms > 0``), the recommended path:
-       each line is a triweight kernel whose width scales with wavelength,
-       :math:`\sigma_\lambda = (\sigma_v / c)\,\lambda`, giving every line the
-       same velocity dispersion (as a real emission line has). Mirrors
-       Prospector's ``eline_sigma`` treatment (Johnson et al. 2021 [1]_).
-    2. **Fixed-Å Gaussian** (``line_sigma_aa > 0``): legacy; one width in Å for
-       every line.
-    3. **Delta function** (both <= 0): nearest-pixel scatter-add.
-
-    Parameters
-    ----------
-    line_wavelengths : array, shape (n_lines,)
-        Rest-frame line centers in Å (vacuum wavelength). [Å]
-    line_luminosities : array, shape (n_lines,)
-        Line luminosities in consistent units [erg/s] or [erg/s/Msun].
-    obs_wavelengths : array, shape (n_wave,)
-        Output wavelength grid in Å (rest-frame, increasing). [Å]
-    line_sigma_aa : float
-        Fixed Gaussian line width in Å (legacy). Used only when
-        ``line_sigma_kms <= 0``. [Å]
-    line_sigma_kms : float, optional
-        Velocity dispersion in km/s. When > 0, lines are rendered as triweight
-        profiles with per-line width :math:`\sigma_\lambda=(\sigma_v/c)\lambda`.
-        Default 0 (fall back to ``line_sigma_aa`` / delta). [km/s]
-
-    Returns
-    -------
-    array, shape (n_wave,)
-        Spectral luminosity density on ``obs_wavelengths``. [erg/s/Hz] or [erg/s/Hz/Msun]
-
-    References
-    ----------
-    .. [1] B. D. Johnson, J. Leja, C. Conroy, J. S. Speagle 2021, "Stellar
-       Population Inference with Prospector", ApJS, 254, 22.
-       arXiv:2012.01426. DOI: 10.3847/1538-4365/abef67
-    .. [2] Hearin, A. P., Chaves-Montero, J., Alarcon, A., Becker, M. R.,
-       Benson, A. 2023, "DSPS: Differentiable stellar population synthesis",
-       MNRAS, 521, 1741. arXiv:2112.06830. DOI: 10.1093/mnras/stad456
-
-    Notes
-    -----
-    **JIT-compatible**: yes, all operations use ``jnp`` primitives and are
-    vectorized over lines and wavelengths.
-
-    **Velocity triweight mode** (``line_sigma_kms > 0``):
-        Each line is the compact-support triweight kernel
-        :math:`K(u) = \tfrac{35}{32}(1-u^2)^3` for :math:`|u|<1`, with
-        :math:`u=(\lambda-\lambda_i)/h_i` and half-width :math:`h_i = 3\sigma_{\lambda,i}`
-        (the triweight kernel has variance :math:`h^2/9`, so :math:`h=3\sigma`).
-        The profile is normalized to unit area in frequency, so the integrated
-        line flux equals ``line_luminosity``. Preferred over a Gaussian: it is a
-        polynomial (no ``exp``), has finite support, and is C²-continuous:
-        gradient-safe for a fitted ``line_sigma_kms``.
-
-    **Fixed-Å Gaussian mode** (``line_sigma_aa > 0``):
-        Converts σ_λ to σ_ν via :math:`\sigma_\nu = \sigma_\lambda\,c/\lambda^2`
-        and normalizes each line to unit flux.
-
-    **Delta function mode** (both widths <= 0):
-        Places each line in the nearest wavelength pixel by scatter-add,
-        normalized by the local frequency spacing Δν. Carries no line width, and
-        places the line up to half a pixel off center: negligible through a
-        broadband filter, wrong for spectroscopy.
-
-    **All three modes conserve flux** (#1836): each rescales its profiles to
-    unit *discrete* area in ν, so ``|∫ sed dν| == sum(line_luminosities)`` on
-    any grid. They therefore differ only in profile **shape**, which is the only
-    reason to prefer one. Before #1836 they differed in flux too: on the MILES
-    SSP grid the same 128 Cue lines integrated to 2.2489x (triweight), 1.5711x
-    (Gaussian, σ=2 Å) and 1.0000x (delta) of their true total, and the resulting
-    broadband photometry differed between modes by up to 3.04x.
-
-    **Reference**: line-placement approach follows Prospector
-    (Johnson et al. 2021 [1]_); triweight kernel after Hearin et al. 2023 [2]_.
-
+    The observation's kinematic groups are matched on ``catalog``, the concrete rest
+    wavelengths the renderer draws (``None``: on the wavelengths it is handed, which must then
+    be concrete), because the wavelengths reaching a render can be traced.
     """
-    n_wave = obs_wavelengths.shape[0]
+    from tengri.observation.eline_marginalization import line_kinematics_at
 
-    # NOTE: ``line_sigma_kms`` here is only honored for *concrete* values; the
-    # ``if`` below is a Python branch. The forward model, where the velocity
-    # width is a fittable (traced) parameter, must call
-    # :func:`place_line_profiles_velocity` directly to stay JIT-safe.
-    if line_sigma_kms > 0:
-        sed = place_line_profiles_velocity(
-            line_wavelengths, line_luminosities, obs_wavelengths, line_sigma_kms
-        )
-    elif line_sigma_aa > 0:
-        # Vectorized Gaussian profiles: broadcast (n_wave, 1) × (n_lines,)
-        # σ_ν = σ_λ[cm] × c / λ[cm]²
-        # Widen to the local grid spacing where the requested width would fall
-        # between nodes, for the same reason the triweight path does (#1836):
-        # a 2 Å Gaussian on the 3100 Å-spaced far-IR section of the MILES grid
-        # renders as all zeros, and the line is lost outright.
-        dwave_local, nearest = _grid_bracket(obs_wavelengths, line_wavelengths)
-        sigma_eff = jnp.maximum(jnp.asarray(line_sigma_aa), 0.5 * dwave_local)  # (n_lines,) [Å]
-        sigma_nu = sigma_eff * 1e-8 * _C_CGS / (line_wavelengths * 1e-8) ** 2  # (n_lines,)
-        dwave = obs_wavelengths[:, None] - line_wavelengths[None, :]  # (n_wave, n_lines)
-        profiles = jnp.exp(-0.5 * (dwave / sigma_eff[None, :]) ** 2)
-        profiles = profiles / (jnp.sqrt(2.0 * jnp.pi) * sigma_nu[None, :])
-        # Same conserving render as the triweight path, so the two modes agree on
-        # flux and differ only in profile shape (#1836). Unrescaled, this mode
-        # recovered 1.5711x of the true total at sigma=2 Å, and lost the far-IR
-        # lines outright where a 2 Å Gaussian underflowed on a 3100 Å grid.
-        # 4 sigma: the Gaussian has no compact support, so containment is a
-        # convention. Beyond 4 sigma it carries 6e-5 of its area.
-        sed = _render_conserving(
-            profiles,
-            obs_wavelengths,
-            line_wavelengths,
-            line_luminosities,
-            4.0 * sigma_eff,
-            nearest,
-        )
-    else:
-        # Vectorized delta functions: nearest-pixel placement via scatter-add.
-        # Via searchsorted, not an (n_wave, n_lines) argmin: see
-        # :func:`_grid_bracket` for why that matrix is worth avoiding.
-        #
-        # NOT clipped to [1, n_wave - 2]. That clip belonged to the old Δν,
-        # which read ``obs[i ± 1]`` and so could not be evaluated at either end;
-        # the quadrature weight below is defined at every node, so the clip is a
-        # dead constraint that only displaces a line by a whole pixel when it
-        # lands on the first or last one (#1836).
-        indices = _grid_bracket(obs_wavelengths, line_wavelengths)[1]  # (n_lines,)
-        # Divide by the SAME quadrature weight the caller will integrate with,
-        # rather than a separately-derived Δν, so ``sum(w*sed) == sum(L)`` to
-        # rounding instead of to the ~1e-4 the two spellings used to differ by
-        # (#1836).
-        quad_w = _nu_quadrature_weights(obs_wavelengths)  # (n_wave,) [Hz]
-        sed = (
-            jnp.zeros(n_wave, dtype=obs_wavelengths.dtype)
-            .at[indices]
-            .add(line_luminosities / quad_w[indices])
+    def kinematics(line_wavelengths):
+        if catalog is not None and np.shape(catalog) != jnp.shape(line_wavelengths):
+            raise ValueError(
+                f"the renderer draws {jnp.shape(line_wavelengths)} lines but its catalog has "
+                f"{np.shape(catalog)}; the kinematic groups cannot be matched"
+            )
+        return line_kinematics_at(
+            params, {}, observation, catalog if catalog is not None else line_wavelengths
         )
 
-    return sed
+    return kinematics
 
 
-#: Grid nodes a line's support window may hold before the renderer falls back to the
-#: dense profile matrix. Covers the 0-500 km/s prior with room to spare on the SSP grids
-#: in use (a 100 km/s line spans 10-60 nodes); a wider window is still rendered exactly.
-VELOCITY_WINDOW_NODES = 256
+def rendered_line_kinematics(ctx, waves):
+    """Width, offset and parameter names of the lines a band table renders.
 
-
-def _velocity_half_width(
-    line_wavelengths: jnp.ndarray, obs_wavelengths: jnp.ndarray, line_sigma_kms: float
-) -> tuple[jnp.ndarray, jnp.ndarray]:
-    """Support half-width [Å] and nearest grid node of each line (shared by both renderers)."""
-    sigma_aa = (line_sigma_kms / _C_KM_S) * line_wavelengths  # (n_lines,) [Å]
-    h_raw = 3.0 * sigma_aa
-    if obs_wavelengths.shape[0] > 1:
-        dwave_local, nearest = _grid_bracket(obs_wavelengths, line_wavelengths)
-        return jnp.maximum(h_raw, 0.5 * dwave_local), nearest
-    h = jnp.maximum(h_raw, line_wavelengths * 1e-6)  # degenerate grid: tiny floor
-    return h, jnp.zeros(line_wavelengths.shape, dtype=jnp.int32)
-
-
-def place_line_profiles_velocity_dense(
-    line_wavelengths: jnp.ndarray,
-    line_luminosities: jnp.ndarray,
-    obs_wavelengths: jnp.ndarray,
-    line_sigma_kms: float,
-) -> jnp.ndarray:
-    r"""Reference renderer: the full ``(n_wave, n_lines)`` profile matrix.
-
-    :func:`place_line_profiles_velocity` returns the same spectrum; this dense form is
-    kept as its reference and as the fallback for a window wider than
-    :data:`VELOCITY_WINDOW_NODES`.
-
-    Render emission lines as velocity-width triweight profiles (JIT/trace-safe).
-
-    Each line is a compact-support triweight kernel
-    :math:`K(u)=\tfrac{35}{32}(1-u^2)^3` (``|u|<1``) with a width that scales
-    with wavelength, :math:`\sigma_\lambda=(\sigma_v/c)\,\lambda`, so every line
-    shares the same velocity dispersion: the intrinsic nebular line width, as in
-    Prospector's ``eline_sigma`` treatment (Johnson et al. 2021 [1]_). Each
-    profile is normalized to unit area in frequency, conserving the integrated
-    line flux.
-
-    Unlike :func:`place_line_profiles`, this function has **no Python branch on
-    the width**, so ``line_sigma_kms`` may be a *traced* (fittable) value under
-    ``jax.jit`` / ``jax.grad`` / ``jax.vmap``. The support half-width is floored
-    at the *local* grid spacing so a vanishing ``line_sigma_kms`` degrades to a
-    ~1-pixel profile (rather than dividing by zero) instead of a true delta.
-
-    The rendered flux is **exact on any grid**: each profile is rescaled by its
-    own discrete integral in ν, so ``∫ sed dν`` returns ``line_luminosities``
-    whether or not the grid resolves the line (#1836).
-
-    Parameters
-    ----------
-    line_wavelengths : array, shape (n_lines,)
-        Rest-frame line centers in Å (vacuum). [Å]
-    line_luminosities : array, shape (n_lines,)
-        Integrated line luminosities [erg/s] or [erg/s/Msun].
-    obs_wavelengths : array, shape (n_wave,)
-        Output wavelength grid in Å (increasing). [Å]
-    line_sigma_kms : float
-        Velocity dispersion. May be traced. [km/s]
-
-    Returns
-    -------
-    array, shape (n_wave,)
-        Spectral luminosity density [erg/s/Hz] or [erg/s/Hz/Msun].
-
-    References
-    ----------
-    .. [1] B. D. Johnson, J. Leja, C. Conroy, J. S. Speagle 2021, "Stellar
-       Population Inference with Prospector", ApJS, 254, 22.
-       arXiv:2012.01426. DOI: 10.3847/1538-4365/abef67
-    .. [2] Hearin, A. P., Chaves-Montero, J., Alarcon, A., Becker, M. R.,
-       Benson, A. 2023, "DSPS: Differentiable stellar population synthesis",
-       MNRAS, 521, 1741. arXiv:2112.06830. DOI: 10.1093/mnras/stad456
-
-    Notes
-    -----
-    **JIT-compatible**: yes. **Gradient-safe**: yes, the triweight kernel is
-    C²-continuous, so ``line_sigma_kms`` survives ``jax.grad``.
-
-    **Flux is exact on any grid** (#1836). The analytic unit-area normalization
-    is followed by a rescale to the profile's *discrete* area in ν, so
-    ``|∫ sed dν| == sum(line_luminosities)`` to rounding for any grid, resolved
-    or not. This also fixes the gradient's meaning: before the rescale a line's
-    integrated flux varied with ``line_sigma_kms`` (Lyα on the MILES SSP grid
-    ran 0.0000 → 3.0436 → 2.7072 of its true flux across σ_v = 50, 100,
-    300 km/s), so ``d(flux)/d(sigma_v)`` was non-zero for a parameter that
-    physically sets only the shape.
+    Returns ``(sigma_kms, delta_v_kms, names)``: the per-line values from the observation's
+    kinematic groups at the spec's Fixed values, and the names of the group parameters any
+    rendered line reads.
     """
-    # Triweight variance is h²/9, so the support half-width h = 3σ.
-    # Floor h at the LOCAL grid spacing, per line (#1836). The floor exists so
-    # σ→0 stays finite, but it also decides whether the grid samples the profile
-    # at all: and a *global* statistic cannot answer a local question. The
-    # previous floor was 0.5·median(diff(grid)): on the MILES SSP grid that
-    # median is 0.9 Å, set by the 4423 points inside the 3500–7500 Å window,
-    # while the same grid is 10 Å at Lyα and 29000 Å in the far-IR. So it never
-    # fired where the grid was actually coarse: 0 of 128 Cue lines were floored
-    # while 86 of them were rendered onto fewer than 4 points.
-    # A window of half-width ≥ the local spacing always contains a grid node,
-    # which is what makes the discrete renormalization below well-posed.
-    # ``obs_wavelengths.shape`` is static, so the size guard is JIT-safe.
-    h, nearest = _velocity_half_width(line_wavelengths, obs_wavelengths, line_sigma_kms)
-    u = (obs_wavelengths[:, None] - line_wavelengths[None, :]) / h[None, :]
-    kernel = jnp.where(jnp.abs(u) < 1.0, (35.0 / 32.0) * (1.0 - u**2) ** 3, 0.0)
-    # Unit area in λ is K(u)/h; the λ²/c Jacobian converts to unit area in ν.
-    lam2_over_c = (line_wavelengths * 1e-8) ** 2 / _C_CGS  # (n_lines,) [s·cm]
-    profiles = kernel / (h[None, :] * 1e-8) * lam2_over_c[None, :]  # [1/Hz]
-    # That normalization is ANALYTIC: ∫profile dν = 1 in the continuum limit.
-    # On a grid that under-resolves the profile it is not, so make the flux
-    # exact (#1836). Before this, recovered flux ran from 0.0026x (line silently
-    # lost) to 3.04x (Lyα), and it was a function of ``line_sigma_kms``, so
-    # fitting a width was partly fitting a flux.
-    return _render_conserving(
-        profiles, obs_wavelengths, line_wavelengths, line_luminosities, h, nearest
+    from tengri.observation.eline_marginalization import (
+        kinematic_membership,
+        kinematic_param_names,
+        line_kinematics_at,
     )
+
+    waves = np.asarray(waves, dtype=np.float64)
+    membership = kinematic_membership(ctx.observation, waves)
+    names = tuple(
+        name
+        for index in sorted(set(membership.index.tolist()))
+        for name in kinematic_param_names(membership.groups[index])
+    )
+    fixed = {n: float(ctx.spec.fixed_value(n)) for n in names if n in ctx.spec.fixed_params}
+    sigma, delta_v = line_kinematics_at({}, fixed, ctx.observation, waves)
+    return np.asarray(sigma), np.asarray(delta_v), names
+
+
+def free_line_kinematics(ctx, waves) -> str:
+    """Names of the free kinematic parameters a rendered line reads, comma-joined ('' if none)."""
+    _, _, names = rendered_line_kinematics(ctx, waves)
+    return ", ".join(n for n in names if n in ctx.spec.free_params)
 
 
 def render_nebular_lines(
     line_wavelengths: jnp.ndarray,
     line_luminosities: jnp.ndarray,
     obs_wavelengths: jnp.ndarray,
-    line_sigma_aa: float = 0.0,
-    line_sigma_kms: float = 0.0,
+    line_sigma_kms: float | jnp.ndarray | Callable = 0.0,
 ) -> jnp.ndarray:
-    """Render nebular emission lines, preferring the velocity-triweight profile.
+    r"""Render nebular emission lines as Gaussians integrated over the cells of the grid.
 
-    The dispatcher used by every nebular backend's ``predict_nebular_sed``:
+    The dispatcher used by every nebular backend's ``predict_nebular_sed``. A line of
+    luminosity :math:`L` at :math:`\lambda_0` is a Gaussian in :math:`\ln\lambda` of width
+    :math:`\sigma/c`, so the share of it in the cell :math:`[\lambda_a, \lambda_b]` of a grid
+    node is
 
-    * ``line_sigma_aa > 0`` → legacy fixed-Å Gaussian via
-      :func:`place_line_profiles`. ``line_sigma_aa`` is a *static* keyword (never
-      a fittable parameter), so this Python branch is JIT-safe.
-    * otherwise → velocity triweight via :func:`place_line_profiles_velocity`,
-      which accepts a *traced* ``line_sigma_kms`` (the fittable
-      ``neb_eline_sigma_kms``). A vanishing width floors to a ~1-pixel line.
+    .. math::
 
-    Replaces the previous nearest-pixel delta default so nebular lines carry an
-    intrinsic velocity width in the rest-frame SED (Prospector-style).
+        f = \Phi\!\left(\frac{\ln(\lambda_b/\lambda_0)}{\sigma/c}\right)
+          - \Phi\!\left(\frac{\ln(\lambda_a/\lambda_0)}{\sigma/c}\right),
+
+    where :math:`\Phi` is the normal CDF, :math:`\sigma` the line's velocity dispersion
+    [km/s] and :math:`c` the speed of light [km/s]; the cells' edges are the midpoints in
+    frequency between nodes, and the density at the node is :math:`L f/\Delta\nu`
+    [erg/s/Hz] with :math:`\Delta\nu` the cell's width [Hz]. The integral over the grid
+    returns :math:`L` to round-off for a line inside it, for any width, including a line
+    narrower than a cell. A width of 0 puts the line in the cell holding its center. A line
+    exactly on an end node of the grid keeps half of :math:`L` at every width, zero included:
+    the other half lies outside the grid and is not rendered.
+
+    Parameters
+    ----------
+    line_wavelengths : ndarray, shape (n_lines,)
+        Rest-frame line centers [Å].
+    line_luminosities : ndarray, shape (n_lines,)
+        Integrated line luminosities [erg/s].
+    obs_wavelengths : ndarray, shape (n_wave,)
+        Output wavelength grid, increasing [Å].
+    line_sigma_kms : float, array_like of shape (n_lines,) or callable, optional
+        Velocity dispersion [km/s]; may be traced. A callable
+        ``kinematics(line_wavelengths) -> (sigma_kms, delta_v_kms)`` (the observation's
+        kinematic groups, :func:`~tengri.observation.eline_marginalization.line_kinematics_at`)
+        also shifts each line by its offset.
+
+    Returns
+    -------
+    ndarray, shape (n_wave,)
+        Spectral luminosity density [erg/s/Hz].
+
+    Notes
+    -----
+    **JIT-compatible**: yes. **Gradient-safe**: yes, the width enters only as
+    ``sigma / c`` divided into the cell edges, with a stand-in where the width is 0, so the
+    gradient is finite at and near 0. Each line is evaluated on a window of
+    :data:`LINE_WINDOW_NODES` cells, or on the whole grid when its 9-sigma span is wider.
+    Light beyond the ends of the grid is not rendered.
     """
-    if line_sigma_aa > 0:
-        return place_line_profiles(
-            line_wavelengths, line_luminosities, obs_wavelengths, line_sigma_aa
-        )
-    return place_line_profiles_velocity(
-        line_wavelengths, line_luminosities, obs_wavelengths, line_sigma_kms
-    )
+    if callable(line_sigma_kms):
+        line_sigma_kms, delta_v_kms = line_sigma_kms(line_wavelengths)
+        line_wavelengths = line_wavelengths * (1.0 + delta_v_kms / _C_KM_S)
+    centers = jnp.asarray(line_wavelengths)
+    width = jnp.broadcast_to(jnp.asarray(line_sigma_kms), centers.shape) / _C_KM_S
+    luminosities = jnp.asarray(line_luminosities)
+    edges = _cell_edges(obs_wavelengths)
+    cell_nu = _nu_quadrature_weights(obs_wavelengths)
+    args = (centers, luminosities, width, edges, cell_nu)
+    n_wave = obs_wavelengths.shape[0]
+    if n_wave <= LINE_WINDOW_NODES:
+        return _render_dense(*args)
+    half = _LINE_WINDOW_SIGMAS * width * centers
+    first = jnp.searchsorted(edges, centers - half)
+    last = jnp.searchsorted(edges, centers + half)
+    fits = jnp.max(last - first) + 1 <= LINE_WINDOW_NODES
+    # Each branch is checkpointed so the backward pass of the cond keeps only its inputs.
+    return jax.lax.cond(fits, jax.checkpoint(_render_window), jax.checkpoint(_render_dense), *args)
 
 
 def interp_continuum_with_freefree_tail(

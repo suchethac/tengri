@@ -311,7 +311,7 @@ def test_ism_attenuation_reduces_shock_sed():
     wave = jnp.linspace(3000.0, 10000.0, 2000)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", DeprecationWarning)
-        shock_raw = compute_shock_sed(wave, 300.0, 1e7, line_sigma_aa=2.0)
+        shock_raw = compute_shock_sed(wave, 300.0, 1e7, line_sigma_kms=120)
 
     # Apply diffuse ISM screen — same expression as sed_pipeline.py. power_law
     # reads only its slope; since #2185 a law refuses a keyword it does not read.
