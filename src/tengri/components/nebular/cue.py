@@ -2820,6 +2820,7 @@ _CUE_BACKEND_CACHE_KEY_POLICY: KeyPolicy = {
         "how the counted ages are grouped into Cue calls (per_age, young_old, composite)"
     ),
     "balmer_series_n_max": content("highest Balmer level appended to the full line catalog"),
+    "keep_age_axis": exclude("build-only, never set at run time"),
     "_balmer": exclude(
         "static arrays derived from weights and balmer_series_n_max, both content-keyed"
     ),
@@ -2838,6 +2839,10 @@ _CUE_BACKEND_CACHE_KEY_POLICY: KeyPolicy = {
     "_ssp_wave_host": exclude(
         "stashed ssp_data.ssp_wave (host copy for the ionizing-fit layout), already "
         "content-keyed at the model level"
+    ),
+    "_alpha_fe_table_node": exclude(
+        "[alpha/Fe] node the ionizing tables were fitted at, set from ssp_data (content-keyed "
+        "at the model level); deterministic function of an already-keyed input"
     ),
     "_ssp_log_age_yr": exclude(
         "stashed ssp_data age grid, already content-keyed at the model level"

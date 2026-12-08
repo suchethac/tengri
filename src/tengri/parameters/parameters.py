@@ -1144,7 +1144,8 @@ class Parameters:
             validate_ionizing_combine,
         )
 
-        self.cue_ionizing_combine = validate_ionizing_combine(
+        # Set only on Cue specs (below, with nebular_mode), so non-Cue keys stay unchanged.
+        cue_ionizing_combine = validate_ionizing_combine(
             kwargs.pop("cue_ionizing_combine", IONIZING_COMBINE_DEFAULT)
         )
         from tengri.components.nebular._balmer_series import (
@@ -1223,6 +1224,7 @@ class Parameters:
         # Resolve mode
         if nebular_cue:
             self.nebular_mode = "cue"
+            self.cue_ionizing_combine = cue_ionizing_combine
             if self.cue_weights_path is None:
                 from tengri.components.nebular import _DEFAULT_CUE_WEIGHTS_PATH
 
