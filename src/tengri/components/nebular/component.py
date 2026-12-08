@@ -32,12 +32,11 @@ from tengri.components.nebular._models import resolve_nebular_backend
 from tengri.components.nebular._params import (
     DEFAULT_NEB_DIG_DELTA_LOGU,
     DEFAULT_NEB_DIG_FRAC,
-    DEFAULT_NEB_ELINE_SIGMA_KMS,
     DEFAULT_NEB_FDUST_FRAC,
     DEFAULT_NEB_FESC,
     DEFAULT_NEB_FESC_LYA,
 )
-from tengri.components.nebular._shared import render_nebular_lines
+from tengri.components.nebular._shared import line_kinematics_for, render_nebular_lines
 from tengri.components.nebular.dig import (
     mix_dig_emission,
     mix_dig_grid_reconstruction,
@@ -295,7 +294,10 @@ class NebularSEDComponent(TemplateThreading):
     # ``gas_*``) flow through the standard prefix-stripping path. Backends
     # silently ignore keys they don't consume. ``shock_*`` stays in the tuple
     # so the parameter partition of the nebular component is unchanged.
-    parameter_prefix: tuple[str, ...] = ("neb_", "shock_", "ionspec_", "gas_")
+    parameter_prefix: tuple[str, ...] = ("neb_", "shock_", "ionspec_", "gas_", "eline_")
+    #: The model's observation, whose kinematic groups give each rendered line its width
+    #: and offset (``line_kinematics_at``); ``None`` is a photometry-only model.
+    observation: Any | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         """Resolve the backend class from the config string once; the component keeps it."""
@@ -534,11 +536,10 @@ class NebularSEDComponent(TemplateThreading):
             # #2436: the fraction of the NON-escaping budget dust absorbs, not
             # the retired absolute share -- backends convert via `lyc_shares`.
             "neb_fdust_frac": jnp.asarray(params.get("neb_fdust_frac", DEFAULT_NEB_FDUST_FRAC)),
-            # Intrinsic nebular line velocity dispersion → triweight line
-            # profile width (Prospector-style). Default 100 km/s.
-            "line_sigma_kms": jnp.asarray(
-                params.get("neb_eline_sigma_kms", DEFAULT_NEB_ELINE_SIGMA_KMS)
-            ),
+            # Width and offset of each rendered line, from the observation's kinematic
+            # groups (``eline_sigma_kms[_<group>]``, ``eline_delta_v_kms[_<group>]``),
+            # resolved where the backend knows its line wavelengths.
+            "line_sigma_kms": self._line_kinematics(params),
         }
         # Axes only some backends model (CB19's log_nH / log_CO / dNO / hbfrac).
         # Passed only to a backend that names them; a value absent from
@@ -549,6 +550,18 @@ class NebularSEDComponent(TemplateThreading):
             if _name in params:
                 common_kwargs[_name] = jnp.asarray(params[_name])
         return common_kwargs
+
+    def _line_kinematics(self, params):
+        """The backend's per-line width and offset: groups matched on its concrete catalog."""
+        from tengri.forward.properties import static_line_wavelengths
+
+        catalog = (
+            None
+            if self.backend is None
+            # The render is always the full catalog.
+            else static_line_wavelengths(self.backend, True)
+        )
+        return line_kinematics_for(params, self.observation, catalog)
 
     def _stellar_log_z(self, state, params):
         """Present-day stellar ``log10(Z)`` (absolute) that the backends consume.
@@ -812,13 +825,12 @@ class NebularSEDComponent(TemplateThreading):
             # (HII only, DIG inactive by the config check), kept as two halves so the line
             # share can be published for the spectrum-only line removal.
             split_kwargs = dict(call)
-            line_sigma_aa = split_kwargs.pop("line_sigma_aa", 0.0)
             line_sigma_kms = split_kwargs.pop("line_sigma_kms", 0.0)
             cont_lsun, line_wav, line_lum = self.backend.predict_nebular_split(
                 **split_kwargs, template_data=template_data
             )
             lines_lsun = render_nebular_lines(
-                line_wav, line_lum, split_kwargs["ssp_wave"], line_sigma_aa, line_sigma_kms
+                line_wav, line_lum, split_kwargs["ssp_wave"], line_sigma_kms
             )
             total_lsun = cont_lsun + lines_lsun
             if jnp.ndim(total_lsun) > 1:

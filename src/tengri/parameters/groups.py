@@ -1035,7 +1035,7 @@ _TOP_LEVEL_SETTINGS = {
     # ``eline_delta_v_kms``). ``SEDModel.build`` auto-propagates this from a
     # ``Spectroscopy`` observation so it need not be set twice (#653).
     "eline_mode",
-    # Names of the kinematic groups of ``Spectroscopy(eline_kinematics=...)``; each
+    # Names of the kinematic groups of ``LineTreatment(kinematics=...)``; each
     # registers ``eline_sigma_kms_<group>`` and ``eline_delta_v_kms_<group>`` (#3332).
     "eline_groups",
     # Line aperture factor of the model-centered emission-line prior; registered with

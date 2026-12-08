@@ -20,6 +20,7 @@ from tengri.inference.backends.laplace import run_laplace
 from tengri.inference.newton import (
     damped_newton_step,
     first_accepted_step,
+    newton_polish,
     newton_trial_steps,
 )
 
@@ -225,3 +226,41 @@ def test_run_laplace_without_the_polish_warns_and_accepts_nothing():
 def test_negative_newton_steps_raises():
     with pytest.raises(ValueError, match="newton_steps"):
         _run_smooth(jnp.asarray([0.0, 1.0]), newton_steps=-1)
+
+
+def _flat_direction_with_tail(x, _data_args):
+    """A stiff coordinate (curvature 200) and a quartic one, flat at its mode.
+
+    The quartic's second derivative vanishes at 0, so the Hessian loses a direction as
+    the polish converges, and its tail ``-y**4`` is not quadratic.
+    """
+    return -100.0 * (x[0] - 1.0) ** 2 - x[1] ** 4
+
+
+def test_polish_converges_along_a_flat_direction_with_a_non_quadratic_tail():
+    """Relative damping keeps taking Newton steps where absolute damping fell to gradient descent.
+
+    Measured with this fixture: the stiff coordinate is exact after one step, the quartic
+    one shrinks by 2/3 per step, and the polish stops without a non-finite value.
+    """
+    x0 = jnp.asarray([0.0, 1.0])
+    x, n_accepted, grad, hessian = newton_polish(
+        x0, _flat_direction_with_tail, None, max_steps=40, tol=0.0
+    )
+    assert np.all(np.isfinite(np.asarray(x))) and np.all(np.isfinite(np.asarray(hessian)))
+    assert np.any(np.asarray(hessian) != 0.0)
+    assert n_accepted >= 10
+    assert float(_flat_direction_with_tail(x, None)) > float(_flat_direction_with_tail(x0, None))
+    assert abs(float(x[0]) - 1.0) < 1e-8
+    assert abs(float(x[1])) < 0.02
+    assert float(jnp.max(jnp.abs(grad))) < 1e-4
+
+
+def test_a_converged_point_spends_no_steps_on_rounding_gains():
+    """A quadratic is exact after one Newton step; the polish stops there, not at max_steps."""
+    precision = _spd_matrix(3)
+    mode = jnp.asarray([0.3, -0.2, 0.1])
+    logd = _quadratic_logdensity(mode, precision)
+    x, n_accepted, _, _ = newton_polish(mode + 0.1, logd, None, max_steps=20, tol=0.0)
+    np.testing.assert_allclose(np.asarray(x), np.asarray(mode), atol=1e-10)
+    assert 1 <= n_accepted <= 3

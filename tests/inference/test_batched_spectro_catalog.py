@@ -388,7 +388,7 @@ def _matched_fitted_lines(ssp, n_gal, n_warmup, n_samples, seed=0):
     """
     wave = _grid(600, 4000.0, 7500.0)
     template = _template(ssp, wave, banded=True, prior=_LINE_PRIOR)
-    line_names = eline_amplitude_names(template.observation.spectroscopy.effective_catalog)
+    line_names = eline_amplitude_names(template.observation.line_treatment.effective_catalog)
     rng = np.random.default_rng(seed)
     bands = gaussian_resolution_bands(jnp.asarray(wave), _R, 21)
     records, noises, models = [], [], []

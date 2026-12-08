@@ -298,7 +298,7 @@ class TestCB19BackendMocked:
         from tengri.components.nebular._constants import _LSUN_ERG
 
         backend = backend_with_fake_grid
-        # Wavelength grid centered on Hα (6564.61 Å) with line_sigma_aa > 0
+        # Wavelength grid centered on Hα (6564.61 Å) with a finite line width
         n_wave = 200
         ssp_wave = jnp.linspace(5000.0, 8000.0, n_wave)
         # A single line at 6564.61 Å with luminosity 1.0 Lsun
@@ -316,7 +316,7 @@ class TestCB19BackendMocked:
                 ssp_wave,
                 jnp.array([7.0]),
                 log_z=-1.848,
-                line_sigma_aa=10.0,
+                line_sigma_kms=600,
             )
         finally:
             backend.predict_nebular_line_luminosities = original_fn

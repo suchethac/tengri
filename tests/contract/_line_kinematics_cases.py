@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""Two Cue builds whose outputs pin that declaring the default line-kinematics pair moves no value.
+"""Two Cue builds whose outputs pin the default line-kinematics pair (width 100 km/s, offset 0).
 
 One photometry-only model and one spectroscopy model (lines marginalized), both on the
 bare-stellar FSPS SSP with every parameter pinned. The golden stores the free-parameter set,
@@ -19,7 +19,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from tengri import DEFAULT, Fixed, Observation, Photometry, SEDModel, Spectroscopy
+from tengri import DEFAULT, Fixed, LineTreatment, Observation, Photometry, SEDModel, Spectroscopy
 
 FIXTURE_DIR = Path(__file__).resolve().parent.parent / "fixtures" / "line_kinematics_parity"
 _SSP = "fsps_prsc_miles_chabrier.h5"
@@ -32,7 +32,7 @@ def environment() -> str:
     return f"{sys.platform}-{_platform.machine()}-jax{jax.__version__}"
 
 
-def build(observation, *, redshift=None, full_catalog=False, **priors):
+def build(observation, *, redshift=None, full_catalog=False, neb=None, **priors):
     from tengri._data_setup import find_data_str
     from tengri.components.stellar.sps.dsps_wrapper import load_ssp_data
 
@@ -45,12 +45,7 @@ def build(observation, *, redshift=None, full_catalog=False, **priors):
             "law": "calzetti",
             "all_params": Fixed(DEFAULT),
         },
-        neb={
-            "type": "cue",
-            "ionizing_combine": "composite",
-            "all_params": Fixed(DEFAULT),
-            "full_catalog": full_catalog,
-        },
+        neb=neb or {"type": "cue", "ionizing_combine": "composite", "all_params": Fixed(DEFAULT), "full_catalog": full_catalog},
         redshift=Fixed(0.1) if redshift is None else redshift,
         **priors,
     )
@@ -66,12 +61,14 @@ def photometry_model_full_catalog():
 
 def spectroscopy_model():
     spectroscopy = Spectroscopy(
-        wave_obs=jnp.linspace(4500.0, 7500.0, _N_PIXELS),
-        resolution=1500.0,
-        eline_mode="marginalized",
-        eline_prior_sigma=1.0e-14,
+        wave_obs=jnp.linspace(4500.0, 7500.0, _N_PIXELS), resolution=1500.0
     )
-    return build(Observation(spectroscopy=spectroscopy))
+    return build(
+        Observation(
+            spectroscopy=spectroscopy,
+            line_treatment=LineTreatment(mode="marginalized", prior_sigma=1.0e-14),
+        )
+    )
 
 
 CASES = {"cue_photometry": photometry_model, "cue_spectroscopy": spectroscopy_model}

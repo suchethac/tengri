@@ -60,8 +60,9 @@ def _filters():
     )
 
 
-def _template(ssp, *, approx=None):
+def _template(ssp, *, approx=None, line_treatment=None):
     """Free-redshift spectroscopic template with photometry, optionally on the LUT."""
+    extra = {} if line_treatment is None else {"line_treatment": line_treatment}
     observation = Observation(
         spectroscopy=Spectroscopy(
             wave_obs=jnp.asarray(_WAVE),
@@ -69,6 +70,7 @@ def _template(ssp, *, approx=None):
             resolution_matrix=gaussian_resolution_bands(jnp.asarray(_WAVE), _R_BANDED, _N_DIAG),
         ),
         photometry=Photometry(filters=_filters()),
+        **extra,
     )
     kwargs = {} if approx is None else {"approx": approx}
     return SEDModel.build(
@@ -165,3 +167,24 @@ def test_batched_loglik_gradient_is_finite_and_nonzero(synthetic_ssp):
     assert np.asarray(values).dtype == np.float64
     assert np.all(np.isfinite(g))
     assert np.any(g != 0.0)
+
+
+@pytest.mark.parametrize("mode", ["marginalized", "fitted"])
+def test_batched_photometry_with_lines_records_that_the_bands_have_no_line_columns(
+    synthetic_ssp, mode
+):
+    """The batched bands have no line columns, so this likelihood differs from the Fitter's."""
+    from tengri import LineTreatment
+    from tengri.observation.line_list import LineList
+    from tests.contract._engagement import assert_declined
+
+    treatment = LineTreatment(mode=mode, catalog=LineList.from_names(["Hbeta", "Halpha"]))
+    model = _template(synthetic_ssp, line_treatment=treatment)
+    model = SEDModel(
+        model.spec.with_fixed_value("eline_sigma_kms", 100.0),
+        model.ssp_data,
+        observation=model.observation,
+    )
+    [(spec, _batch, _)] = build_spectro_batches([_record(0.1)], model=model)
+    batched_log_likelihood(model, spec)
+    assert_declined(model, "line_treatment.line_columns", "batched fit")

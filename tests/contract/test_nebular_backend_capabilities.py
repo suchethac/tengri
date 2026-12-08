@@ -331,7 +331,6 @@ _DEFAULT_CONSTANT_DECLARATIONS = {
     "DEFAULT_NEB_DIG_DELTA_LOGU": ("PARAMS", "neb_dig_delta_logU"),
     "DEFAULT_NEB_DIG_FRAC": ("PARAMS", "neb_dig_frac"),
     "DEFAULT_NEB_DNO": ("CB19_PARAMS", "neb_dno"),
-    "DEFAULT_NEB_ELINE_SIGMA_KMS": ("PARAMS", "neb_eline_sigma_kms"),
     "DEFAULT_NEB_FDUST_FRAC": ("PARAMS", "neb_fdust_frac"),
     "DEFAULT_NEB_FESC": ("PARAMS", "neb_fesc"),
     "DEFAULT_NEB_FESC_LYA": ("PARAMS", "neb_fesc_lya"),

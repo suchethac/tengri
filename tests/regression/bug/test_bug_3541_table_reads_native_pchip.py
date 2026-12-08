@@ -22,6 +22,7 @@ import pytest
 from tengri import (
     DEFAULT,
     Fixed,
+    LineTreatment,
     Observation,
     Photometry,
     SEDModel,
@@ -54,19 +55,15 @@ def _synthetic_ssp():
 
 def _spectro_obs():
     wave = np.linspace(5200.0, 7400.0, 2000)
-    sp = Spectroscopy(
-        wave_obs=jnp.asarray(wave),
-        resolution=1500.0,
-        eline_mode="marginalized",
-        eline_catalog=LineList.from_names(["Hbeta", "OIII_4959", "OIII_5007", "Halpha"]),
-        eline_prior_sigma=1.0e-14,
-        # SpectrumPrecomp samples the model at the pixel centers, so the exact path it is
-        # compared with must too. resample="auto" resolves to the flux-conserving pixel
-        # integral on a fine-grained hosted grid, which the LUT refuses; this test is about the
-        # metallicity read, not the resample, so it states the one both routes share.
-        resample="point",
+    sp = Spectroscopy(wave_obs=jnp.asarray(wave), resolution=1500.0, resample="point")
+    return Observation(
+        spectroscopy=sp,
+        line_treatment=LineTreatment(
+            mode="marginalized",
+            catalog=LineList.from_names(["Hbeta", "OIII_4959", "OIII_5007", "Halpha"]),
+            prior_sigma=1.0e-14,
+        ),
     )
-    return Observation(spectroscopy=sp)
 
 
 def _sfh():

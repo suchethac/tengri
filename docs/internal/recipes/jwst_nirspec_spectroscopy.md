@@ -24,21 +24,25 @@ print(f"Flux shape: {flux.shape}, Signal-to-noise: {(flux / err).mean():.1f}")
 
 ## Fit the spectrum
 
-`Spectroscopy` carries the wavelength grid and instrument setup; the
+`Spectroscopy` carries the wavelength grid and instrument setup, and
+`LineTreatment` on the `Observation` the emission-line treatment; the
 flux and error arrays go to `Fitter`:
 
 ```python
 import tengri
 from tengri import (
-    SEDModel, ForwardModel, Fitter, Spectroscopy, Observation, recipes, load_ssp_data,
+    SEDModel, ForwardModel, Fitter, LineTreatment, Spectroscopy, Observation, recipes,
+    load_ssp_data,
 )
 
 spec = Spectroscopy(
     wave_obs=wave,
     resolution=1000.0,             # R of your grating/filter combination
-    eline_mode="marginalized",     # analytic emission-line amplitudes
 )
-obs = Observation(spectroscopy=spec)
+obs = Observation(
+    spectroscopy=spec,
+    line_treatment=LineTreatment(mode="marginalized"),  # analytic emission-line amplitudes
+)
 
 ssp = load_ssp_data(tengri.download_ssp())
 model = SEDModel.build(ssp_data=ssp, observation=obs,

@@ -6,6 +6,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from tengri import LineTreatment
 from tengri.observation.eline_marginalization import marginalize_emission_lines
 
 pytestmark = pytest.mark.contract
@@ -155,21 +156,21 @@ def _marg_template(
         else {}
     )
     spectroscopy = Spectroscopy(
-        wave_obs=jnp.asarray(_MARG_WAVE),
-        resolution=_MARG_R,
-        resample="conserving",
-        **extra,
-        eline_mode=eline_mode,
-        eline_catalog=LineList.from_names(list(lines)),
-        eline_prior_sigma=prior_sigma,
-        eline_prior_type=prior_type,
-        eline_broad=False,
+        wave_obs=jnp.asarray(_MARG_WAVE), resolution=_MARG_R, resample="conserving", **extra
     )
     from tengri import DEFAULT
 
     model = SEDModel.build(
         ssp_data=ssp,
-        observation=Observation(spectroscopy=spectroscopy),
+        observation=Observation(
+            spectroscopy=spectroscopy,
+            line_treatment=LineTreatment(
+                mode=eline_mode,
+                catalog=LineList.from_names(list(lines)),
+                prior_sigma=prior_sigma,
+                prior_type=prior_type,
+            ),
+        ),
         sfh={
             "type": "dpl",
             "all_params": Fixed(DEFAULT),
@@ -197,7 +198,7 @@ def _marg_line_design(model, z):
         build_eline_design_matrix,
     )
 
-    catalog = model.observation.spectroscopy.effective_catalog
+    catalog = model.observation.line_treatment.effective_catalog
     g = build_eline_design_matrix(
         jnp.asarray(_MARG_WAVE),
         jnp.asarray(catalog.wavelengths),
@@ -773,17 +774,16 @@ def test_calibration_alone_equals_calibration_with_every_line_masked_batched(syn
 
 
 def test_batched_and_per_galaxy_lines_agree_at_the_default_prior_width(synthetic_ssp):
-    """Both paths read Spectroscopy.eline_prior_sigma (default 100) as the flat-prior width."""
+    """Both paths read LineTreatment.prior_sigma (default 100) as the flat-prior width."""
     from tengri.inference.batched_spectro import batched_log_likelihood
     from tengri.inference.likelihoods.marginalized import ELineMarginalizedLikelihood
     from tengri.observation.batched import GalaxySpectrum, build_spectro_batches
-    from tengri.observation.spectroscopy import Spectroscopy
 
-    width = Spectroscopy(wave_obs=_MARG_WAVE).eline_prior_sigma
+    width = LineTreatment().prior_sigma
     assert width == 100.0
     z = 0.1
     template = _marg_template(synthetic_ssp, prior_sigma=width)
-    assert template.observation.spectroscopy.eline_prior_sigma == width
+    assert template.observation.line_treatment.prior_sigma == width
     flux, sigma = _marg_data()
     gal = GalaxySpectrum(wave=_MARG_WAVE, flux=flux, ivar=1.0 / sigma**2, z=z, resolution=_MARG_R)
     spec, batch, _ = build_spectro_batches([gal], model=template)[0]
