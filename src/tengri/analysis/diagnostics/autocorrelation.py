@@ -275,6 +275,84 @@ def effective_sample_size(
     return result
 
 
+RHAT_MAX = 1.01  # Vehtari et al. 2021 split-R-hat threshold
+
+
+def chain_matrix(arr, n_chains: int) -> np.ndarray:
+    """Reshape a chain-major flattened draw column to ``(n_chains, n_draw)``.
+
+    Parameters
+    ----------
+    arr : array_like, shape (n_chains * n_draw,)
+        Draws of one parameter, flattened chain by chain.
+    n_chains : int
+        Number of chains the run was sampled with.
+
+    Returns
+    -------
+    ndarray, shape (n_chains, n_draw) or unchanged
+        The chain matrix when ``n_chains >= 2`` and ``arr`` is 1-D with a length
+        divisible by ``n_chains``; otherwise ``arr`` as an array, unchanged.
+    """
+    arr = np.asarray(arr)
+    if n_chains >= 2 and arr.ndim == 1 and arr.size % n_chains == 0:
+        return arr.reshape(n_chains, -1)
+    return arr
+
+
+def _pooled_chain_info(chains: np.ndarray) -> dict:
+    """Pool per-chain autocorrelation of a ``(n_chain, n)`` matrix (#3615).
+
+    The per-chain ESS values are summed, and the pooled tau is the total draw
+    count over that sum. A frozen chain contributes no ESS.
+    """
+    total = chains.size
+    n = chains.shape[1]
+    infos = [autocorrelation_time_combined(c) for c in chains if not _never_moved(c)]
+    out = {}
+    for key in ("tau_standard", "tau_absolute", "tau_max"):
+        ess = sum(n / i[key] if i[key] > 0 else float(n) for i in infos)
+        out[key] = total / ess if ess > 0 else float("inf")
+    out["ess"] = total / out["tau_max"] if np.isfinite(out["tau_max"]) else 0.0
+    out["chain_converged"] = bool(out["tau_max"] * 5 <= total)
+    return out
+
+
+def effective_sample_size_by_chain(
+    chains: dict[str, np.ndarray],
+    exclude_prefixes: tuple[str, ...] = ("psd_xi",),
+) -> dict:
+    """ESS and autocorrelation info per parameter, chain-aware.
+
+    A 1-D value is one chain and is handled by :func:`effective_sample_size`.
+    A 2-D value is ``(n_chain, n)`` and is pooled per chain, so chains are
+    never concatenated (a two-mode run is not one slow series).
+
+    Parameters
+    ----------
+    chains : dict
+        Parameter name → array of shape (N,) or (n_chain, n).
+    exclude_prefixes : tuple of str
+        Parameter name prefixes to skip.
+
+    Returns
+    -------
+    dict
+        Parameter name → dict as in :func:`autocorrelation_time_combined`.
+    """
+    arrays = {
+        name: np.asarray(arr)
+        for name, arr in chains.items()
+        if not any(name.startswith(p) for p in exclude_prefixes)
+    }
+    flat = {name: a for name, a in arrays.items() if a.ndim == 1}
+    result = effective_sample_size(flat, exclude_prefixes=())
+    for name, a in arrays.items():
+        if a.ndim == 2 and not _never_moved(a.reshape(-1)):
+            result[name] = _pooled_chain_info(a)
+    return result
+
+
 def check_chain_length(
     chains: dict[str, np.ndarray],
     exclude_prefixes: tuple[str, ...] = ("psd_xi",),
@@ -283,12 +361,14 @@ def check_chain_length(
     """Check chain convergence using autocorrelation time estimates.
 
     Follows Behroozi's criterion: chain is converged when N > 5τ for
-    all parameters. Reports both standard and absolute ACT.
+    all parameters. Reports both standard and absolute ACT. A 2-D value
+    ``(n_chain, n)`` also needs split R-hat below :data:`RHAT_MAX`, because
+    chains in different modes each mix well on their own.
 
     Parameters
     ----------
     chains : dict
-        Parameter name → array of shape (N,).
+        Parameter name → array of shape (N,) or (n_chain, n).
     exclude_prefixes : tuple of str
         Prefixes to skip.
     verbose : bool
@@ -300,12 +380,12 @@ def check_chain_length(
         Keys: 'all_converged' (bool), 'params' (per-parameter info),
         'warnings' (list of str).
     """
-    ess_info = effective_sample_size(chains, exclude_prefixes)
+    ess_info = effective_sample_size_by_chain(chains, exclude_prefixes)
 
     if not ess_info:
         return {"all_converged": True, "params": {}, "warnings": []}
 
-    n = len(next(iter(chains.values())))
+    n = int(np.asarray(next(iter(chains.values()))).size)
     warnings = []
     all_converged = True
 
@@ -316,6 +396,14 @@ def check_chain_length(
                 f"{name}: τ={info['tau_max']:.1f} but need N > 5τ = "
                 f"{5 * info['tau_max']:.0f} (have N={n}). "
                 f"Autocorrelation time is likely underestimated."
+            )
+
+    multi = {k: np.asarray(v) for k, v in chains.items() if np.ndim(v) == 2}
+    for name, value in rhat(multi, exclude_prefixes=exclude_prefixes).items():
+        if name in ess_info and np.isfinite(value) and value > RHAT_MAX:
+            all_converged = False
+            warnings.append(
+                f"{name}: split R-hat {value:.3f} > {RHAT_MAX} across chains (chains disagree)."
             )
 
     if verbose:
