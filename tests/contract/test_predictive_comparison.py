@@ -26,6 +26,7 @@ from tengri.inference.predictive import (
     waic,
 )
 from tengri.observation.line_list import LineList
+from tests._line_columns import line_columns
 
 pytestmark = pytest.mark.contract
 
@@ -339,7 +340,6 @@ def test_conditional_line_moments_match_the_marginalization_primitive():
     from tengri.inference.predictive import _conditional_line_moments, _fitted_line_sibling
     from tengri.observation.eline_marginalization import (
         apply_doublet_constraints,
-        build_eline_design_matrix,
         marginalize_emission_lines,
     )
 
@@ -353,7 +353,7 @@ def test_conditional_line_moments_match_the_marginalization_primitive():
     )
     catalog = model.observation.line_treatment.effective_catalog
     design = apply_doublet_constraints(
-        build_eline_design_matrix(jnp.asarray(_WAVE), catalog.wavelengths, 500.0, _Z),
+        line_columns(jnp.asarray(_WAVE), catalog.wavelengths, 500.0, _Z),
         catalog.build_constraint_matrix(),
     )
     residual = jnp.asarray(data) - model.predict_spectrum(theta)

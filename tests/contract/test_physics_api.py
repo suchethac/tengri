@@ -38,7 +38,6 @@ class TestPlanckLnuExtracted:
         - _phys module (physics constants and helpers)
         - disc, torus, skirtor (AGN models using _planck_lnu)
         - eline_catalog (emission line catalog)
-        - build_line_design_matrix (unified line matrix builder)
         """
         # _phys module must import cleanly
         from tengri.components.agn import _phys
@@ -59,10 +58,6 @@ class TestPlanckLnuExtracted:
         from tengri.observation import eline_catalog
 
         assert eline_catalog is not None
-
-        from tengri.observation.eline_marginalization import build_line_design_matrix
-
-        assert callable(build_line_design_matrix)
 
     def test_planck_lnu_finite_for_solar_T(self):
         from tengri.components.agn._phys import planck_lnu
@@ -243,37 +238,6 @@ class TestEmissionLineCatalog:
 
         assert len(CLOUDY_LINE_NAMES) == 12
         chex.assert_shape(CLOUDY_LINE_WAVELENGTHS, (12,))
-
-
-# ── Task 5: Unified build_line_design_matrix ──────────────────────
-
-
-class TestBuildLineDesignMatrix:
-    def test_narrow_only_matches_eline_design_matrix(self):
-        from tengri.observation.eline_marginalization import (
-            build_eline_design_matrix,
-            build_line_design_matrix,
-        )
-
-        wave = jnp.linspace(4000.0, 7000.0, 300)
-        line_wav = jnp.array([4862.68, 6564.61])
-
-        A_old = build_eline_design_matrix(wave, line_wav, spectral_resolution=2000.0, redshift=0.0)
-        A_new = build_line_design_matrix(wave, line_wav)
-
-        chex.assert_equal_shape([A_old, A_new])
-        assert jnp.allclose(A_old, A_new, atol=1e-6)
-
-    def test_narrow_plus_broad_has_extra_columns(self):
-        from tengri.observation.eline_marginalization import build_line_design_matrix
-
-        wave = jnp.linspace(4000.0, 7000.0, 300)
-        narrow = jnp.array([4862.68, 6564.61])  # 2 narrow
-        broad = jnp.array([4862.68])  # 1 broad
-
-        A_combined = build_line_design_matrix(wave, narrow, broad_wavelengths=broad)
-
-        assert A_combined.shape == (300, 3)  # 2 narrow + 1 broad
 
 
 # ── Task 8: AGNConfig dataclass ───────────────────────────────────

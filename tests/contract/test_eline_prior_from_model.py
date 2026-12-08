@@ -10,7 +10,6 @@ from tengri import DEFAULT, Fixed, LineTreatment, Observation, SEDModel, Spectro
 from tengri.components.stellar.sps.dsps_wrapper import SSPData
 from tengri.observation.eline_marginalization import (
     ModelLinePrior,
-    build_eline_design_matrix,
     line_foreground_transmission,
     match_model_lines,
     model_line_prior,
@@ -18,6 +17,7 @@ from tengri.observation.eline_marginalization import (
 )
 from tengri.observation.linear_marginal import marginalize_linear_nuisance
 from tengri.utils.cosmology import luminosity_distance
+from tests._line_columns import line_columns
 
 pytestmark = pytest.mark.contract
 
@@ -146,9 +146,7 @@ def _toy_problem(seed=0):
     rng = np.random.default_rng(seed)
     wave = np.linspace(4800.0, 5400.0, 60)
     catalog = np.array([4900.0, 5100.0])
-    design = np.asarray(
-        build_eline_design_matrix(jnp.asarray(wave), jnp.asarray(catalog), 500.0, 0.0)
-    )
+    design = np.asarray(line_columns(jnp.asarray(wave), jnp.asarray(catalog), 500.0, 0.0))
     sigma = np.full(wave.size, 0.05)
     data = 0.8 * design[:, 0] * 10.0 + 0.4 * design[:, 1] * 10.0 + rng.normal(0.0, 0.05, wave.size)
     return data, design, sigma
@@ -238,9 +236,7 @@ def _class_setup(data, sigma, matched_mask, dl_cm=_DL_CM):
     from tengri.inference.likelihoods.marginalized import ModelELineMarginalizedLikelihood
 
     waves = np.linspace(4800.0, 5400.0, _N_PIX)
-    design = np.asarray(
-        build_eline_design_matrix(jnp.asarray(waves), jnp.asarray(_CAT), 500.0, 0.0)
-    )
+    design = np.asarray(line_columns(jnp.asarray(waves), jnp.asarray(_CAT), 500.0, 0.0))
     index, _ = match_model_lines(_CAT, _CAT)
     return design, ModelELineMarginalizedLikelihood(
         fnu_obs=jnp.asarray(data),
@@ -438,6 +434,7 @@ def _per_galaxy_pieces(template, z, params):
     """Prediction dict, design matrix, independent wavelengths and match map at redshift ``z``."""
     from tengri.observation.eline_marginalization import (
         apply_doublet_constraints,
+        line_kinematics,
         model_line_match,
     )
 
@@ -449,10 +446,10 @@ def _per_galaxy_pieces(template, z, params):
             "log_line_lums_attenuated"
         ],
     }
+    merged = {**dict(template.spec.get_fixed_values()), **full}
+    sigma_kms, delta_v_kms = line_kinematics(merged, {}, catalog)
     design = apply_doublet_constraints(
-        build_eline_design_matrix(
-            jnp.asarray(_BW), jnp.asarray(catalog.wavelengths), _BR, z, _BSIG_KMS, 0.0
-        ),
+        template.line_design(merged, jnp.asarray(catalog.wavelengths), sigma_kms, delta_v_kms),
         catalog.build_constraint_matrix(),
     )
     independent = np.asarray(catalog.independent_wavelengths)

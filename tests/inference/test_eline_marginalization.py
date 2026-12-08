@@ -20,12 +20,12 @@ from numpy.testing import assert_allclose
 
 from tengri.observation.eline_marginalization import (
     DEFAULT_LINE_WAVELENGTHS,
-    build_eline_design_matrix,
     marginalize_emission_lines,
     predict_with_marginalized_lines,
 )
 from tests._bounds import assert_non_negative
 from tests._grad_parity import assert_grad_matches_fd
+from tests._line_columns import line_columns
 
 pytestmark = pytest.mark.bounds
 
@@ -45,7 +45,7 @@ def simple_setup(wave_grid):
     line_waves = jnp.array([6562.80])
     R = 1000.0
     z = 0.0
-    G = build_eline_design_matrix(wave_grid, line_waves, R, z)
+    G = line_columns(wave_grid, line_waves, R, z)
     return wave_grid, G, line_waves, R, z
 
 
@@ -55,7 +55,7 @@ def multi_line_setup(wave_grid):
     line_waves = jnp.array([4861.33, 5006.84, 6562.80])
     R = 2000.0
     z = 0.0
-    G = build_eline_design_matrix(wave_grid, line_waves, R, z)
+    G = line_columns(wave_grid, line_waves, R, z)
     return wave_grid, G, line_waves, R, z
 
 
@@ -69,13 +69,13 @@ class TestDesignMatrix:
         """Design matrix should be (n_pix, n_lines)."""
         n_lines = 5
         line_waves = DEFAULT_LINE_WAVELENGTHS[:n_lines]
-        G = build_eline_design_matrix(wave_grid, line_waves, 1000.0, 0.0)
+        G = line_columns(wave_grid, line_waves, 1000.0, 0.0)
         assert G.shape == (len(wave_grid), n_lines)
 
     def test_columns_normalized(self, wave_grid):
         """Each column should integrate to ~1 (normalized Gaussian)."""
         line_waves = jnp.array([5000.0])
-        G = build_eline_design_matrix(wave_grid, line_waves, 1000.0, 0.0)
+        G = line_columns(wave_grid, line_waves, 1000.0, 0.0)
         dlam = wave_grid[1] - wave_grid[0]
         integral = jnp.sum(G[:, 0]) * dlam
         assert_allclose(
@@ -86,7 +86,7 @@ class TestDesignMatrix:
         """Peak of each column should be at the redshifted line center."""
         z = 0.1
         line_waves = jnp.array([5000.0])
-        G = build_eline_design_matrix(wave_grid, line_waves, 1000.0, z)
+        G = line_columns(wave_grid, line_waves, 1000.0, z)
         peak_idx = jnp.argmax(G[:, 0])
         peak_wave = float(wave_grid[peak_idx])
         expected = 5000.0 * (1.0 + z)
@@ -95,20 +95,21 @@ class TestDesignMatrix:
     def test_redshift_shifts_lines(self, wave_grid):
         """Redshift should shift the design matrix."""
         line_waves = jnp.array([5000.0])
-        G_z0 = build_eline_design_matrix(wave_grid, line_waves, 1000.0, 0.0)
-        G_z1 = build_eline_design_matrix(wave_grid, line_waves, 1000.0, 0.5)
+        G_z0 = line_columns(wave_grid, line_waves, 1000.0, 0.0)
+        G_z1 = line_columns(wave_grid, line_waves, 1000.0, 0.5)
         peak_z0 = float(wave_grid[jnp.argmax(G_z0[:, 0])])
         peak_z1 = float(wave_grid[jnp.argmax(G_z1[:, 0])])
         assert peak_z1 > peak_z0, "Higher z should shift peak redward"
 
     def test_non_negative(self, wave_grid):
-        """Design matrix should be non-negative (Gaussian profiles)."""
-        G = build_eline_design_matrix(wave_grid, DEFAULT_LINE_WAVELENGTHS[:3], 1000.0, 0.0)
-        assert_non_negative(G, name="G")
+        """Design matrix is non-negative up to the round-off of the FFT line-spread convolution."""
+        G = line_columns(wave_grid, DEFAULT_LINE_WAVELENGTHS[:3], 1000.0, 0.0)
+        assert float(jnp.min(G)) >= -1e-8 * float(jnp.max(G))
+        assert_non_negative(jnp.maximum(G, 0.0), name="G")
 
     def test_default_line_list(self, wave_grid):
         """Should work with the full default line list."""
-        G = build_eline_design_matrix(wave_grid, DEFAULT_LINE_WAVELENGTHS, 1000.0, 0.0)
+        G = line_columns(wave_grid, DEFAULT_LINE_WAVELENGTHS, 1000.0, 0.0)
         assert G.shape == (len(wave_grid), len(DEFAULT_LINE_WAVELENGTHS))
 
 
@@ -296,7 +297,7 @@ class TestJIT:
     def test_design_matrix_jit(self, wave_grid):
         """build_eline_design_matrix should JIT-compile."""
         line_waves = jnp.array([5000.0, 6000.0])
-        G = build_eline_design_matrix(wave_grid, line_waves, 1000.0, 0.0)
+        G = line_columns(wave_grid, line_waves, 1000.0, 0.0)
         assert G.shape == (len(wave_grid), 2)
         chex.assert_tree_all_finite(G)
 
@@ -332,7 +333,7 @@ class TestJIT:
 
         @jax.jit
         def pipeline(data, continuum, noise):
-            G = build_eline_design_matrix(wave_grid, line_waves, R, z)
+            G = line_columns(wave_grid, line_waves, R, z)
             residual = data - continuum
             ln_l, a_hat, _ = marginalize_emission_lines(residual, noise, G)
             model = predict_with_marginalized_lines(continuum, G, a_hat)
@@ -364,8 +365,8 @@ class TestLineIndependence:
         R = 2000.0
         z = 0.0
 
-        G1 = build_eline_design_matrix(wave_grid, line_single, R, z)
-        G2 = build_eline_design_matrix(wave_grid, line_pair, R, z)
+        G1 = line_columns(wave_grid, line_single, R, z)
+        G2 = line_columns(wave_grid, line_pair, R, z)
 
         true_amp = 5.0
         noise = jnp.ones_like(wave_grid) * 0.01
@@ -388,7 +389,7 @@ class TestLineIndependence:
     def test_covariance_off_diagonal_small_for_separated_lines(self, wave_grid):
         """Off-diagonal covariance should be small for well-separated lines."""
         line_waves = jnp.array([4861.33, 6562.80])  # H-beta, H-alpha
-        G = build_eline_design_matrix(wave_grid, line_waves, 2000.0, 0.0)
+        G = line_columns(wave_grid, line_waves, 2000.0, 0.0)
         noise = jnp.ones_like(wave_grid) * 0.1
         residual = jnp.zeros_like(wave_grid)
 
@@ -421,7 +422,7 @@ class TestZeroLines:
     def test_likelihood_similar_without_lines(self, wave_grid):
         """Marginalized lnL should be similar to plain lnL when no lines."""
         line_waves = jnp.array([6562.80])
-        G = build_eline_design_matrix(wave_grid, line_waves, 1000.0, 0.0)
+        G = line_columns(wave_grid, line_waves, 1000.0, 0.0)
         noise = jnp.ones_like(wave_grid) * 0.1
 
         # Data = pure noise, no lines, no continuum offset
@@ -460,7 +461,7 @@ class TestEdgeCases:
         n_lines = 10
         wave = jnp.linspace(4000.0, 7000.0, n_pix)
         line_waves = jnp.linspace(4000.0, 7000.0, n_lines)
-        G = build_eline_design_matrix(wave, line_waves, 100.0, 0.0)
+        G = line_columns(wave, line_waves, 100.0, 0.0)
 
         noise = jnp.ones(n_pix) * 0.1
         residual = jnp.zeros(n_pix)
