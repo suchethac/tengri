@@ -3599,6 +3599,13 @@ class SEDModel:
         ]
         self.record_decline("stellar", "spectrum_table_bound", _SERVED_PREFIX + "; ".join(parts))
 
+    def record_spectrum_auto_exact_reason(self) -> str | None:
+        """Why ``approx="auto"`` keeps this model's spectrum exact, recorded; ``None`` if not."""
+        reason = self._spectrum_auto_exact_reason(self.observation)
+        if reason is not None:
+            self.record_spectrum_table_decline(reason)
+        return reason
+
     def record_spectrum_table_decline(self, reason: str) -> Decline:
         """Record that the spectrum table does not serve this model, with the reason."""
         return self.record_decline("stellar", "spectrum_table", reason)

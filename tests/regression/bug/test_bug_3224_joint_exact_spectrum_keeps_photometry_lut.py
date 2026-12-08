@@ -113,16 +113,15 @@ def test_free_redshift_with_an_igm_keeps_the_same_parity(ssp_data_fsps):
     extra = {"redshift": Uniform(0.3, 2.5), "igm": {"type": "inoue14"}}
     phot = _model(ssp_data_fsps, joint=False, approx=WavePrecomp(), **extra)
     base = _model(ssp_data_fsps, joint=True, approx=None, **extra)
-    # Since #3500 the spectrum table serves these flux-conserving pixels, and this rest range
-    # (1143-5385 A) holds no dust-law step, so a Fixed dispersion would promote the spectrum
-    # onto the table. A free one keeps it exact, which is the mixed route under test.
-    with pytest.warns(UserWarning, match="stays on the exact path"):
-        joint = SEDModel(
-            base.spec.merge_observation_params(sigma_v_kms=Uniform(0.0, 300.0)),
-            ssp_data_fsps,
-            observation=base.observation,
-            approx=WavePrecomp(),
-        )
+    # The pixels reach below rest Lyman-alpha (1143-5385 A) under an IGM, so the joint
+    # promotion keeps the spectrum exact (#3500) and records why: the mixed route under test.
+    joint = SEDModel(
+        base.spec.merge_observation_params(sigma_v_kms=Uniform(0.0, 300.0)),
+        ssp_data_fsps,
+        observation=base.observation,
+        approx=WavePrecomp(),
+    )
+    assert "Lyman-alpha" in joint.band_table_decline("stellar", "spectrum_table").reason
     assert joint._approx.get("wave_precomp")
     assert not joint._approx.get("spectrum_precomp")
     _assert_joint_matches_references(phot, joint, seeds=(1, 2), extra={"sigma_v_kms": 100.0})

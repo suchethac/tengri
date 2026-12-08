@@ -27,7 +27,7 @@ pyright	src/tengri/inference/bma.py	3
 pyright	src/tengri/inference/catalog.py	3
 pyright	src/tengri/inference/catalog_fitter.py	32
 pyright	src/tengri/inference/data_term.py	2
-pyright	src/tengri/inference/fitter.py	29
+pyright	src/tengri/inference/fitter.py	28
 pyright	src/tengri/inference/hierarchical.py	7
 pyright	src/tengri/inference/jit_engine.py	4
 pyright	src/tengri/inference/lbfgs_driver.py	5
