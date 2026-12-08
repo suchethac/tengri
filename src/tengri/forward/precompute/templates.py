@@ -9,7 +9,7 @@ energy-normalization for templates scaled by L_absorbed / L_bol at runtime,
 and a standard JIT lookup closure.
 
 Component-specific adapters (``components/dust/dust_emission_precompute.py``,
-``components/agn/skirtor_precompute.py``, etc.) should call these functions
+etc.) should call these functions
 rather than talk to ``preintegrate_grid`` directly, so their shapes remain
 consistent under the Precompute Protocol.
 """

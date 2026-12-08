@@ -442,11 +442,12 @@ def censored_neg_log_likelihood(
         sigma_eff = compute_effective_noise(noise_obs, predicted, f_cal)
         sigma_lim = noise_obs
     else:
-        # hypot of the two flux-proportional terms first, then with sigma_obs:
+        # hypot of the two coefficients, scaled by |m|, then with sigma_obs:
         # the same underflow guard as compute_effective_noise. The model term
         # is a function of the traced prediction, so its ln is kept below.
         model_term = jnp.abs(predicted)
-        sigma_model = jnp.hypot(f_cal * model_term, model_sigma_frac * model_term)
+        # jax 0.12 (CI) gives hypot(0, 0) a NaN gradient; local jax 0.11.1 gives 0.
+        sigma_model = model_term * jnp.hypot(f_cal, model_sigma_frac)
         sigma_eff = jnp.hypot(noise_obs, sigma_model)
         sigma_lim = jnp.hypot(noise_obs, model_sigma_frac * model_term)
 
