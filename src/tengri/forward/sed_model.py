@@ -1820,31 +1820,6 @@ def _validate_fracagn_norm_policy(spec) -> None:
     )
 
 
-def _validate_eline_kinematics_are_read(spec) -> None:
-    """Raise when the default line width or offset is freed on a model that reads neither.
-
-    Only a spectrum that marginalizes or fits its lines reads ``eline_sigma_kms`` and
-    ``eline_delta_v_kms``. On a model that merely renders lines they are declared, not
-    read by the forward model, so a free one would return the prior as a result.
-
-    Raises
-    ------
-    ConfigError
-        If either name is free and ``eline_mode`` is neither ``"marginalized"`` nor ``"fitted"``.
-    """
-    from tengri.config.exceptions import ConfigError
-
-    if getattr(spec, "eline_mode", None) in ("marginalized", "fitted"):
-        return
-    freed = [n for n in ("eline_sigma_kms", "eline_delta_v_kms") if n in set(spec.free_params)]
-    if freed:
-        raise ConfigError(
-            f"{', '.join(freed)} cannot be free: nothing in this model reads it, so the "
-            "posterior would return the prior. Fit the lines with a spectrum whose "
-            "eline_mode is 'marginalized' or 'fitted', or pin it with Fixed(...)."
-        )
-
-
 def _validate_firrc_requires_dust(spec) -> None:
     """Raise if any FIRRC radio block is enabled without a dust component (#2106).
 
@@ -8346,7 +8321,7 @@ class SEDModel:
                 return component
         return None
 
-    def _line_igm_transmission(self, params, line_wave_rest, z):
+    def _line_igm_transmission(self, params, line_wave_rest, z, kinematic_waves=None):
         r"""Profile-averaged IGM transmission at each line (#2520).
 
         An integrated line flux is subject to the same intergalactic
@@ -8372,14 +8347,17 @@ class SEDModel:
         ----------
         params : dict
             Evaluation parameters (Fixed values merged in, e.g. via
-            :meth:`_evaluation_params`). Reads ``neb_eline_sigma_kms`` (the
-            gas velocity dispersion, default 100 km/s, matching the nebular
-            component's own fallback) plus any ``igm_*`` / ``dla_*`` free
+            :meth:`_evaluation_params`). Reads each line's width and offset from the
+            observation's kinematic groups (``line_kinematics_at``) plus any ``igm_*`` /
+            ``dla_*`` free
             parameters the IGM component's config declares live.
         line_wave_rest : ndarray, shape (n_line,)
             Rest-frame vacuum line center(s) [Angstrom].
         z : scalar
             Source redshift.
+        kinematic_waves : array_like, shape (n_line,), optional
+            Concrete rest wavelengths of the same lines, when ``line_wave_rest`` is
+            traced; the observation's kinematic groups are matched on these.
 
         Returns
         -------
@@ -8402,17 +8380,20 @@ class SEDModel:
         """
         # The input is stated in the trace's canonical dtype, so the no-IGM early return
         # and the quadrature both return it for every caller (#3184, the #3086 contract).
+        # Concrete wavelengths for the kinematic groups, which are matched on host values.
+        rest_input = line_wave_rest if kinematic_waves is None else kinematic_waves
         line_wave_rest = device_table(line_wave_rest)
         component = self._line_igm_component()
         if component is None:
             return jnp.ones_like(line_wave_rest)
 
         from tengri.components.igm.component import igm_absorption_for_component
+        from tengri.observation.eline_marginalization import line_kinematics_at
         from tengri.utils.physics_constants import C_KM_S
 
         z = jnp.asarray(z)
-        sigma_kms = jnp.asarray(params.get("neb_eline_sigma_kms", 100.0))
-        line_wave_obs = line_wave_rest * (1.0 + z)
+        sigma_kms, delta_v_kms = line_kinematics_at(params, {}, self.observation, rest_input)
+        line_wave_obs = line_wave_rest * (1.0 + delta_v_kms / C_KM_S) * (1.0 + z)
         sigma_obs_aa = sigma_kms / C_KM_S * line_wave_obs
 
         n_points = _IGM_LINE_PROFILE_N_POINTS
@@ -8679,6 +8660,9 @@ class SEDModel:
         # fallback for producers that cannot, and is bit-identical there.
         log_all_lums = None
         all_lums = None
+        # Concrete rest wavelengths of the catalog the lines are taken from (matched to the
+        # observation's kinematic groups); ``None`` when the backend publishes no static one.
+        catalog_np = None
         grid = getattr(self, "_nebular_grid_table", None)
         # A grid tabulates only the wavelengths its own ``enable_fast_nebular``
         # call named (#2561): a grid attached for a photometry-only fit (the
@@ -8753,6 +8737,7 @@ class SEDModel:
                 log_nion = jnp.squeeze(log_nion) if jnp.ndim(log_nion) else log_nion
             log_nion = reconstruction_amplitude_log10(log_nion, full_params)
             all_waves = jnp.asarray(grid.wavelengths)
+            catalog_np = np.asarray(grid.wavelengths)
             # Both lookups (HII and DIG) go through the log10 form: the
             # linear sibling ``reconstruct_nebular_line_lums`` is ~1e40
             # erg/s, out of float32 range (#2269), and mixing two such linear
@@ -8791,6 +8776,9 @@ class SEDModel:
                 )
             all_waves = jnp.asarray(state.derived["line_waves"])
             all_lums = jnp.asarray(state.derived["line_lums"])
+            from tengri.forward.properties import _published_line_wavelengths_static
+
+            catalog_np = _published_line_wavelengths_static(self, self._nebular_backend)
             # ``line_lums`` is the LINEAR erg/s catalog and a strong optical line is
             # ~1e40 against a float32 max of 3.4e38, so it arrives here already
             # ``inf`` in float32 (measured: 84 of Cue's 128 lines). The backend
@@ -8946,7 +8934,16 @@ class SEDModel:
         if full_params is None:
             full_params = self._evaluation_params(params, fixed_values)
         z_line = self._get_redshift(params, fixed_values=fixed_values)
-        igm_T = self._line_igm_transmission(full_params, selected_waves, z_line)
+        if catalog_np is not None and target_wavelengths is not None:
+            nearest = np.argmin(
+                np.abs(catalog_np[None, :] - np.asarray(target_wavelengths)[:, None]), axis=1
+            )
+            kinematic_waves = catalog_np[nearest]
+        else:
+            kinematic_waves = catalog_np
+        igm_T = self._line_igm_transmission(
+            full_params, selected_waves, z_line, kinematic_waves=kinematic_waves
+        )
         # ``log10_magnitude``, not a bare ``jnp.log10``: a line
         # blueward of the Lyman limit at high z (or deep in a Gunn-Peterson
         # trough) profile-averages to an ``igm_T`` that underflows to exactly
@@ -9097,7 +9094,7 @@ class SEDModel:
         * The grid applies ``neb_fesc`` and ``neb_fdust_frac`` at reconstruction
           (computed per-galaxy from parameters), not at table build (which uses
           zero for both); every other free nebular parameter held at the build
-          value (``neb_fesc_lya``, ``ionspec_*``, ``gas_*``, ``neb_eline_sigma_kms``,
+          value (``neb_fesc_lya``, ``ionspec_*``, ``gas_*``, ``eline_sigma_kms*``,
           ``neb_log_nH``, ``neb_co``, ``neb_dno``, ``neb_hbfrac``) is refused by
           enumeration of the namespace.
         * The grid holds the ionizing spectrum shape at the reference star
@@ -9980,7 +9977,7 @@ class SEDModel:
         # ``full_params`` (Fixed values merged in) is needed either way now: the
         # ``approx`` branch already required it for ``compute_joint_weights`` /
         # ``compute_transmission``, and the IGM step below (#2520) reads
-        # ``neb_eline_sigma_kms`` from it on both branches. Computed once here
+        # the line widths from it on both branches. Computed once here
         # rather than twice inside ``approx``. Every caller of this method
         # (population mock generation, ``CatalogFitter``, the joint-likelihood
         # feature channel) hands it the same free-only ``params`` a user
@@ -12984,6 +12981,7 @@ class SEDModel:
             atten_free_ok=self._BAND_RESPONSE_ATTEN_FREE_OK,
             agn_axis_grids=getattr(self.spec, "agn_axis_grids", None),
             ask=self._band_table,
+            observation=self.observation,
         )
 
     #: Provenance tags that mean a caller asked for this parameter's value.
@@ -13300,6 +13298,7 @@ class SEDModel:
             ),
             dig_active=_dig_may_be_active(self.spec),
             cue_publish_line_fraction=bool(getattr(self.spec, "cue_publish_line_fraction", False)),
+            observation=self.observation,
             agn_model=getattr(self, "_agn_model", None),
             agn_disc_block=getattr(self, "_agn_disc_block", "none"),
             agn_nlr_block=getattr(self, "_agn_nlr_block", "none"),
@@ -14208,7 +14207,6 @@ class SEDModel:
         _validate_torus_frac_fracagn_conflict(spec)
         _validate_fracagn_norm_policy(spec)
         _validate_firrc_requires_dust(spec)
-        _validate_eline_kinematics_are_read(spec)
         _validate_radio_q_total_support(spec)
         _validate_radio_firrc_domain(spec)
         _validate_dale2014_requires_no_sf_radio(spec)

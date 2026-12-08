@@ -53,7 +53,7 @@ class MockNebularBackend:
         neb_logZ_gas=None,
         neb_fesc=0.0,
         neb_fesc_lya=1.0,
-        line_sigma_aa=0.0,
+        line_sigma_kms=0,
         **kwargs,
     ) -> jnp.ndarray:
         """Return wave * (logU + offset) so the SED depends linearly on logU."""
@@ -81,7 +81,7 @@ def common_kw():
         log_z=-1.848,
         neb_fesc=0.0,
         neb_fesc_lya=1.0,
-        line_sigma_aa=0.0,
+        line_sigma_kms=0,
     )
 
 
