@@ -249,6 +249,13 @@ def gaussian_resolution_bands(wave_obs: jnp.ndarray, resolution, n_diag: int = 1
     BandedMatrix
         Row-normalized Gaussian LSF operator.
 
+    Raises
+    ------
+    ValueError
+        If ``n_diag // 2`` is below ``4 * max(sigma_pix)``: the kernel would be
+        truncated while still wide, so the delivered LSF would be narrower than
+        requested. Raise ``n_diag`` to the size named in the message.
+
     Notes
     -----
     Build-time helper (NumPy). The Gaussian ``apply_lsf`` is only an
@@ -273,6 +280,17 @@ def gaussian_resolution_bands(wave_obs: jnp.ndarray, resolution, n_diag: int = 1
     dlnwave = np.gradient(np.log(wave))  # (n,)
     sigma_pix = (_C_KM_S / (_FWHM_TO_SIGMA * R)) / _C_KM_S / dlnwave  # (n,)
     half = n_diag // 2
+    # Truncation at +-half pixels is exact only if the kernel has decayed there
+    # (4 sigma); a narrower band would renormalize a clipped Gaussian and deliver
+    # an LSF narrower than requested (#3621).
+    sigma_max = float(np.max(sigma_pix))
+    if half < 4.0 * sigma_max:
+        raise ValueError(
+            f"n_diag={n_diag} gives a half-width of {half} pixels, below 4 x max sigma_pix "
+            f"= {4.0 * sigma_max:.2f}; the LSF would be truncated and delivered narrower "
+            f"than requested. Pass n_diag >= {2 * int(np.ceil(4.0 * sigma_max)) + 1} "
+            "or lower the resolution."
+        )
     offsets = np.arange(-half, half + 1)
     data = np.zeros((offsets.shape[0], n))
     for k, o in enumerate(offsets):

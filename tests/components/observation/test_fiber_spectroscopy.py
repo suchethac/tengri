@@ -55,13 +55,13 @@ def test_passes_through_when_no_spec_key(state_with_profile) -> None:
     assert "spec_fnu" not in pred
 
 
-def test_passes_through_when_no_spatial_profile(state_no_profile) -> None:
-    """If the state has no spatial profile, no scaling happens (flat-slab fallback)."""
+def test_raises_when_no_spatial_profile(state_no_profile) -> None:
+    """Without a SpatialModel the fiber spectrum would be fitted as total light: refuse."""
     spec = jnp.array([10.0, 20.0, 30.0])
     base = _StubObservation(fixed_output={"spec_fnu": spec})
     obs = FiberSpectroscopyObservation(observation=base, fiber_radius_arcsec=1.0)
-    pred = obs.predict(state_no_profile, {"redshift": jnp.float64(0.05)})
-    assert jnp.allclose(pred["spec_fnu"], spec)
+    with pytest.raises(ValueError, match="SpatialModel"):
+        obs.predict(state_no_profile, {"redshift": jnp.float64(0.05)})
 
 
 def test_scales_spec_by_aperture_fraction(state_with_profile) -> None:
