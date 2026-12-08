@@ -31,7 +31,6 @@ Usage
     python tools/check_model_wheel.py --strict
     python tools/check_model_wheel.py --list
 """
-
 from __future__ import annotations
 
 import argparse
@@ -71,9 +70,7 @@ def main(argv: list[str] | None = None) -> int:
     for e in axis_errors:
         print("FAIL" if args.strict else "PENDING", e)
     failing = len(reg_errors) + (len(axis_errors) if args.strict else 0)
-    print(
-        f"{failing} problem(s); {drawn} registry entries drawn; {len(axis_errors)} SSP axis gap(s)"
-    )
+    print(f"{failing} problem(s); {drawn} registry entries drawn; {len(axis_errors)} SSP axis gap(s)")
     return 1 if failing else 0
 
 
