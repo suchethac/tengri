@@ -79,6 +79,7 @@ from tengri.inference.data_term import (
     DataTermOptions,
     build_data_args,
     resolve_data_term_options,
+    without_lines,
 )
 from tengri.inference.jit_engine import build_jit_engine
 from tengri.inference.likelihoods.gaussian import inv_noise_std
@@ -2372,6 +2373,8 @@ class Fitter:
             )
         self._lut_bias_checked = False
         self.spec = self.model.spec
+        if getattr(self, "_line_columns_reason", None) is not None:
+            self.model.record_decline("line_treatment", "line_columns", self._line_columns_reason)
 
         # Re-apply the fitted-mode emission-line amplitude merge. The
         # reassignment above replaces self.spec with the approx-resolved
@@ -3035,7 +3038,30 @@ class Fitter:
                 eline_prior_type=eline_prior_type,
             ),
         )
+        reason = self._line_columns_decline(resolved)
+        if reason is not None:
+            self._line_columns_reason = reason
+            if self.data_type == "photometry":
+                resolved = without_lines(resolved)
         self._init_eline_arrays(resolved)
+
+    def _line_columns_decline(self, resolved) -> str | None:
+        """Why the band columns of the emission lines are not scored here, or ``None``."""
+        if not (resolved.options.eline_marginalize or resolved.eline_fitted):
+            return None
+        if self.data_type == "joint":
+            return (
+                "joint fit: the line amplitudes are columns of the spectrum only, and the "
+                "photometric block scores the model's own lines; one amplitude set shared by "
+                "both blocks has no rule yet"
+            )
+        if self.data_type != "photometry":
+            return None
+        if self.data_mask is not None:
+            return "censored photometry has no marginal over line amplitudes"
+        if self.presence is not None:
+            return "a per-band presence mask has no marginal over line amplitudes"
+        return None
 
     def _init_eline_arrays(self, resolved):
         """Assign the resolved emission-line state; merge fitted amplitude priors into the spec."""

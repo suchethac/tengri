@@ -132,11 +132,12 @@ def _line_spec_of(member):
     return LineSpec(mode="marginalized", prior_type="flat", prior_variance=member.prior_variance)
 
 
-def _marginal_routes_data(member):
+def _marginal_routes_data(member, data_type):
+    channel = "phot_fnu" if data_type == "photometry" else "spec_fnu"
     return (
         getattr(member, "fnu_obs_key", None) == "data"
         and getattr(member, "fnu_err_key", None) == "noise"
-        and member.channel == "spec_fnu"
+        and member.channel == channel
     )
 
 
@@ -151,7 +152,7 @@ def _split(member, fields, data_type, data_keys):
     if isinstance(member, _MARGINAL_TYPES):
         if isinstance(member, ELineFittedLikelihood) and member.student_t:
             fields.update(student_t=True, dof=member.dof, f_cal_param=member.f_cal_param)
-        return _fold_marginal(member, fields)
+        return _fold_marginal(member, fields, data_type)
     if isinstance(member, StudentTLikelihood):
         ok = member.channel in ("phot_fnu", "spec_fnu") and _routes_data(member)
         fields.update(student_t=True, dof=member.dof, f_cal_param=member.f_cal_param)
@@ -199,8 +200,8 @@ def _fold_censored(member, fields):
     return member.mask_key == "data_mask" and member.model_sigma_frac_key is None
 
 
-def _fold_marginal(member, fields):
-    if not _marginal_routes_data(member) or not _flat_prior_is_supported(member):
+def _fold_marginal(member, fields, data_type):
+    if not _marginal_routes_data(member, data_type) or not _flat_prior_is_supported(member):
         return False
     if isinstance(member, CalibrationMarginalizedLikelihood):
         fields["calibration"] = _calibration_of(member)

@@ -23,7 +23,6 @@ import numpy as np
 import pytest
 
 from tengri import Fixed, LineTreatment, Observation, Photometry, Spectroscopy, Uniform
-from tengri.config.exceptions import ConfigError
 from tengri.observation.eline_marginalization import (
     _match_to_catalog,
     kinematic_membership,

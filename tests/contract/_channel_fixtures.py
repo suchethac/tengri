@@ -63,7 +63,15 @@ EXTRA_KINDS = (
     "spec_student_t_dense",
     "spec_floor_banded",
     "spec_student_t_dense_lines_fitted",
+    "phot_lines",
+    "phot_lines_fitted",
+    "phot_student_t_lines",
+    "phot_student_t_lines_fitted",
 )
+
+#: Width [flux units x Angstrom] of the line amplitude prior of the photometry kinds, so that
+#: ``G Lambda G^T`` is of the order of the band errors.
+PHOT_LINE_PRIOR_SIGMA = 2.0e-8
 
 
 def _parameters(noise: str | None) -> Parameters:
@@ -99,13 +107,20 @@ def _covariance(noise: np.ndarray, *, banded: bool) -> np.ndarray:
     return cov
 
 
-def _photometry_model(noise: str | None):
-    obs = Observation(photometry=Photometry.from_names(BANDS))
+def _line_treatment(eline, **kw) -> LineTreatment:
+    catalog = kw.pop("catalog", LineList.default_13()) if eline else None
+    return LineTreatment(mode=eline or "off", catalog=catalog, **kw)
+
+
+def _photometry_model(noise: str | None, *, eline=None, **line_kw):
+    obs = Observation(
+        photometry=Photometry.from_names(BANDS), line_treatment=_line_treatment(eline, **line_kw)
+    )
     return SEDModel(_parameters(noise), _small_ssp(), observation=obs)
 
 
-def _photometry_fitter(noise=None, *, mask=None, presence=None) -> Fitter:
-    model = _photometry_model(noise)
+def _photometry_fitter(noise=None, *, mask=None, presence=None, eline=None, **line_kw) -> Fitter:
+    model = _photometry_model(noise, eline=eline, **line_kw)
     pred = model.predict_photometry(_reference_free(model))
     data, err = _perturb(pred, 0.1)
     if presence is not None:
@@ -118,12 +133,7 @@ def _photometry_fitter(noise=None, *, mask=None, presence=None) -> Fitter:
 
 def _spectroscopy_model(noise, *, eline=None, covariance=None):
     spec_cfg = Spectroscopy(wave_obs=WAVE_OBS, covariance=covariance)
-    obs = Observation(
-        spectroscopy=spec_cfg,
-        line_treatment=LineTreatment(
-            mode=eline or "off", catalog=LineList.default_13() if eline else None
-        ),
-    )
+    obs = Observation(spectroscopy=spec_cfg, line_treatment=_line_treatment(eline))
     return SEDModel(_parameters(noise), _small_ssp(), observation=obs)
 
 
@@ -171,6 +181,10 @@ def fitter_of(kind: str) -> Fitter:
     if kind in ("presence_student_t", "presence_floor"):
         noise = kind.removeprefix("presence_")
         return _photometry_fitter(noise, presence=jnp.array([1.0, 0.0, 1.0]))
+    if kind.startswith("phot") and kind.endswith(("lines", "lines_fitted")):
+        noise = "student_t" if "student_t" in kind else None
+        mode = "fitted" if kind.endswith("fitted") else "marginalized"
+        return _photometry_fitter(noise, eline=mode, prior_sigma=PHOT_LINE_PRIOR_SIGMA)
     if kind == "mask_presence":
         return _photometry_fitter(mask=jnp.array([0, 1, -1]), presence=jnp.array([1.0, 1.0, 0.0]))
     if kind in ("spec_dense_cal", "spec_banded_cal"):

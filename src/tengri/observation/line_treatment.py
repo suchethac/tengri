@@ -3,7 +3,7 @@
 
 One frozen object holds how emission lines are fit: the mode, the catalog, the
 amplitude priors, the doublet constraint and the kinematic groups. ``Observation``
-holds it and both the spectroscopy and (later) the photometry read it.
+holds it and both the spectroscopy and the photometry read it.
 """
 
 from __future__ import annotations

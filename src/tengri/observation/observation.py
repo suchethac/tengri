@@ -1071,13 +1071,17 @@ class Observation:
                 "Observation requires at least one of photometry, spectroscopy, "
                 "line_fluxes, line_ratios, or spectral_indices."
             )
-        if self.line_treatment.mode != "off" and self.spectroscopy is None:
+        if (
+            self.line_treatment.mode != "off"
+            and self.spectroscopy is None
+            and self.photometry is None
+        ):
             raise ValueError(
                 f"LineTreatment(mode={self.line_treatment.mode!r}) fits emission lines in "
-                "the spectrum, but this Observation has no spectroscopy: the line "
-                "parameters would register and nothing would read them. Add "
-                "spectroscopy=Spectroscopy(...), or leave mode='off'. Photometry line "
-                "columns come in a later PR."
+                "the spectrum or the bands, but this Observation has neither spectroscopy "
+                "nor photometry: the line parameters would register and nothing would read "
+                "them. Add spectroscopy=Spectroscopy(...) or photometry=Photometry(...), or "
+                "leave mode='off'."
             )
 
     def cache_key(self) -> tuple:

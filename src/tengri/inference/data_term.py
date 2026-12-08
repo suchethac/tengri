@@ -500,13 +500,13 @@ def _add_jit_inputs(args, model, params_override):
 
 
 def resolve_data_term_options(model: Any, options: DataTermOptions) -> ResolvedDataTerm:
-    """Resolve emission-line defaults from the model's spectroscopy config.
+    """Resolve emission-line defaults from the model's line treatment.
 
     Parameters
     ----------
     model : SEDModel
-        The forward model whose ``observation.spectroscopy`` carries ``eline_mode``,
-        ``eline_prior_type`` and the line catalog.
+        The forward model whose ``observation.line_treatment`` carries the mode, the prior
+        type and the line catalog.
     options : DataTermOptions
         The requested options. ``eline_marginalize`` and ``eline_prior_type`` may be
         ``None`` to take the config's value.
@@ -519,20 +519,20 @@ def resolve_data_term_options(model: Any, options: DataTermOptions) -> ResolvedD
 
     Notes
     -----
-    Marginalization and fitted modes both require spectroscopy: a photometry-only fit
-    resolves both to ``False`` whatever the config says.
+    Marginalization and fitted modes read the spectrum pixels or, for a photometry-only
+    fit, the band responses of the lines; the line block of a joint fit is the spectrum's.
     """
     obs = getattr(model, "observation", None)
     treatment = obs.line_treatment if obs is not None else LineTreatment()
-    has_spec = options.data_type in ("spectroscopy", "joint")
+    has_lines_data = options.data_type in ("spectroscopy", "joint", "photometry")
     eline_mode = treatment.mode
 
     eline_marginalize = options.eline_marginalize
     if eline_marginalize is None:
         eline_marginalize = eline_mode == "marginalized"
-    eline_marginalize = bool(eline_marginalize) and has_spec
+    eline_marginalize = bool(eline_marginalize) and has_lines_data
 
-    eline_fitted = eline_mode == "fitted" and has_spec
+    eline_fitted = eline_mode == "fitted" and has_lines_data
 
     eline_prior_type = options.eline_prior_type
     if eline_prior_type is None:
@@ -557,6 +557,21 @@ def resolve_data_term_options(model: Any, options: DataTermOptions) -> ResolvedD
     if not (eline_marginalize or eline_fitted):
         return resolved
     return _resolve_eline_catalog(resolved, treatment)
+
+
+def without_lines(resolved: ResolvedDataTerm) -> ResolvedDataTerm:
+    """The resolved term with every emission-line block switched off."""
+    return replace(
+        resolved,
+        options=replace(resolved.options, eline_marginalize=False),
+        eline_fitted=False,
+        eline_wavelengths=None,
+        eline_independent_wavelengths=None,
+        eline_names=None,
+        eline_constraint_matrix=None,
+        eline_amplitude_names=[],
+        eline_amp_priors={},
+    )
 
 
 def _resolve_eline_catalog(

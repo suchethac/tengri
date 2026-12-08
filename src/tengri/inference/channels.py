@@ -91,9 +91,10 @@ class Predictions:
         Predicted line ratios and spectral indices.
     log_line_lums_attenuated : array_like, optional
         Model line luminosities [log10 Lsun] centering a model-centered line prior.
-    eline_design : array_like, shape (n_pix, n_lines), optional
-        Emission-line design columns with the doublet constraints applied. Produced by the
-        engine, so redshift and line width move it like any other observable.
+    eline_design : array_like, shape (n_pix, n_lines) or (n_bands, n_lines), optional
+        Emission-line design columns with the doublet constraints applied: profiles on the
+        spectrum pixels, or the lines' band responses of a photometry-only fit. Produced by
+        the engine, so redshift and line width move it like any other observable.
     eline_prior_inputs : tuple, optional
         ``(redshift, dl_cm, aperture_frac, transmission)`` of a model-centered line prior.
     params : mapping, optional
@@ -328,7 +329,12 @@ def _is_spec(noise):
 
 
 def _photometry_applies(data, noise):
-    return _is_phot(noise)
+    return _is_phot(noise) and not _band_lines_marginalized(noise)
+
+
+def _band_lines_marginalized(noise):
+    """Photometry-only data whose line amplitudes are integrated out of the bands."""
+    return noise.data_type == "photometry" and _lines_marginalized(noise)
 
 
 def _present(data, noise):
@@ -397,6 +403,8 @@ def _n_present(obs, present):
 
 def _photometry_loglik(preds, data, noise):
     pred, obs, err, present = _phot_inputs(preds, data, noise)
+    if _band_lines_fitted(noise):
+        pred = fitted_line_model(pred, preds.eline_design, _fitted_amplitudes(preds, noise))
     if noise.student_t:
         return _student_t_with_presence(
             pred, obs, err, floor_value(preds.params, noise.f_cal_param), noise.dof, present
@@ -459,6 +467,14 @@ def _fitted(noise):
     return noise.lines is not None and noise.lines.mode == "fitted"
 
 
+def _band_lines_fitted(noise):
+    return noise.data_type == "photometry" and _fitted(noise)
+
+
+def _fitted_amplitudes(preds, noise):
+    return jnp.array([preds.params[name] for name in noise.lines.amplitude_names])
+
+
 def _marginalizes(noise):
     lines = noise.lines is not None and noise.lines.mode == "marginalized"
     return noise.calibration is not None or lines
@@ -474,8 +490,7 @@ def _spectrum_model(preds, noise):
     """The predicted spectrum, with fitted line amplitudes added when they are latent."""
     if not _fitted(noise):
         return preds.spec_fnu
-    amplitudes = jnp.array([preds.params[name] for name in noise.lines.amplitude_names])
-    return fitted_line_model(preds.spec_fnu, preds.eline_design, amplitudes)
+    return fitted_line_model(preds.spec_fnu, preds.eline_design, _fitted_amplitudes(preds, noise))
 
 
 def _chol(data, noise):
@@ -578,15 +593,26 @@ def _flat_variance(lines):
 
 
 def _lines_applies(data, noise):
+    carries = _is_spec(noise) or _band_lines_marginalized(noise)
     return (
-        _marginal_active(data, noise) and _lines_marginalized(noise) and noise.calibration is None
+        carries
+        and not _has_mask(data)
+        and _lines_marginalized(noise)
+        and noise.calibration is None
     )
+
+
+def _line_block(preds, data, noise):
+    """Model, data and error of the block carrying the line columns: the bands, else the spectrum."""
+    block, model = (
+        ("phot", preds.phot_fnu) if _band_lines_marginalized(noise) else ("spec", preds.spec_fnu)
+    )
+    return model, _part(data["data"], block, noise), _part(data["noise"], block, noise)
 
 
 def _lines_loglik(preds, data, noise, diagnostics=False):
     lines = noise.lines
-    obs, err = _part(data["data"], "spec", noise), _part(data["noise"], "spec", noise)
-    model = preds.spec_fnu
+    model, obs, err = _line_block(preds, data, noise)
     design = preds.eline_design
     chol, offsets = _chol(data, noise)
     if lines.prior_type == "cloudy":
