@@ -148,11 +148,9 @@ def test_leading_axis_passes_render_nebular_lines():
     line_wav = jnp.asarray([1215.67, 1500.0, 1640.0])
     lum = jnp.asarray([[1.0, 2.0, 3.0], [0.5, 0.0, 4.0]])
     obs = jnp.linspace(1000.0, 2000.0, 300)
-    for sigma_aa, sigma_kms in ((0.0, 200.0), (2.0, 0.0)):
-        got = render_nebular_lines(line_wav, lum, obs, sigma_aa, sigma_kms)
-        want = jnp.stack(
-            [render_nebular_lines(line_wav, row, obs, sigma_aa, sigma_kms) for row in lum]
-        )
+    for sigma_kms in (0.0, 200.0):
+        got = render_nebular_lines(line_wav, lum, obs, sigma_kms)
+        want = jnp.stack([render_nebular_lines(line_wav, row, obs, sigma_kms) for row in lum])
         np.testing.assert_allclose(np.asarray(got), np.asarray(want), rtol=1e-12, atol=0)
 
 
