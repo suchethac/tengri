@@ -168,8 +168,9 @@ class TestSDSSReader:
             spec = read_sdss(temp_path)
             wave_expected = 10.0**loglam_data
             assert np.allclose(spec.wave, wave_expected)
-            assert np.allclose(spec.flux, flux_data)
-            assert np.allclose(spec.flux_err, 1.0 / np.sqrt(ivar_data))
+            # No TUNIT in the file: the SDSS 1e-17 erg/s/cm^2/A convention applies.
+            assert np.allclose(spec.flux, flux_data * 1e-17)
+            assert np.allclose(spec.flux_err, 1e-17 / np.sqrt(ivar_data))
             assert spec.meta["redshift"] == 0.5
             assert spec.meta["instrument"] == "SDSS"
         finally:
