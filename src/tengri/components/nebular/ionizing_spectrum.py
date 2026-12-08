@@ -1047,15 +1047,16 @@ def interpolate_ionizing_params(
     before interpolation to prevent extrapolation artifacts.
 
     **Metallicity read** (#3560): the two bracketing age columns are interpolated
-    linearly in age, then read across metallicity by the native-slope PCHIP
-    :func:`read_met`. This is the one metallicity read rule for SSP-derived tables.
-    Measured: per-age Cue lines with PCHIP-read rows are within 2.3% of a reference
-    that reads the SSP spectra themselves with PCHIP and refits, against 3.9% for the
-    linear read. The PCHIP stencil reaches two nodes each side, so a target whose
-    stencil holds a sentinel node (``logqion_table = -99``, no Lyman continuum, zero
-    shape row) falls back to the 2-node linear read, which never touched that node.
-    The sentinel is finite and NaN fails the same test, so no NaN enters the forward
-    value or its gradient.
+    linearly in age, then read across metallicity in one PCHIP read with a
+    no-photon mask. The metallicity read is native-slope PCHIP over the nodes that
+    carry ionizing photons; a stencil that reaches a no-photon node (``logqion_table
+    <= -99``, no Lyman continuum, zero shape row) is masked to its bracketing pair
+    (2-node linear), so the sentinel never enters a read. The sentinel is finite and
+    NaN fails the same test, so no NaN enters the forward value or its gradient.
+    Measured reason for the mask: reading Q_H in linear space with PCHIP everywhere
+    (no sentinel) was 0.85% worst H-beta against a reference that re-reads the SSP
+    spectra, above the 0.8% of this read, so the mask stays. The shipped table has
+    15 masked cells.
 
     **Infinite grid edges** (#1001): SSP grids with an age-0 anchor bin
     carry ``log10(age) = -inf`` as the first age entry, making the first
@@ -1085,21 +1086,21 @@ def interpolate_ionizing_params(
     col_ion = (1 - fa) * ionspec_table[:, ia] + fa * ionspec_table[:, ia + 1]
     col_q = (1 - fa) * logqion_table[:, ia] + fa * logqion_table[:, ia + 1]
 
-    # Metallicity step: PCHIP across Z (#3560). Its 4-node stencil is iz-1..iz+2, so a
-    # sentinel node there (Q_H = -99, zero shape, finite) would pull the read; such a target
-    # keeps the 2-node linear read, which never touched that node.
+    # Metallicity step (#3560): one PCHIP read across Z, masked where the 4-node stencil
+    # (iz-1..iz+2) reaches a no-photon node. Masked targets take the 2-node linear read
+    # instead, so the sentinel (Q_H = -99, zero shape, finite) never enters a read.
     n_met = len(ssp_lgmet)
     stencil = jnp.clip(iz + jnp.arange(-1, 3), 0, n_met - 1)
     real = (logqion_table[:, ia] > _NO_IONIZING_LOG_Q) & (
         logqion_table[:, ia + 1] > _NO_IONIZING_LOG_Q
     )
-    clean = jnp.all(real[stencil])
+    photon_stencil = jnp.all(real[stencil])
     pchip_ion = read_met(col_ion, ssp_lgmet, log_z_c)
     pchip_q = read_met(col_q, ssp_lgmet, log_z_c)
     lin_ion = (1 - fz) * col_ion[iz] + fz * col_ion[iz + 1]
     lin_q = (1 - fz) * col_q[iz] + fz * col_q[iz + 1]
 
-    ionspec = jnp.where(clean, pchip_ion, lin_ion)
-    logqion = jnp.where(clean, pchip_q, lin_q)
+    ionspec = jnp.where(photon_stencil, pchip_ion, lin_ion)
+    logqion = jnp.where(photon_stencil, pchip_q, lin_q)
 
     return ionspec, logqion

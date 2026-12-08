@@ -266,6 +266,38 @@ class TestMetallicityReadRule:
         )
         assert float(jax.grad(read_q)(-2.25)) == pytest.approx(slope, rel=1e-12)
 
+    def test_real_table_masked_cell_reads_two_node_linear(self, ssp_data_fsps):
+        """Shipped table, met cell 11, age node 72: row 13 is a no-photon sentinel inside the
+        4-node stencil while the bracketing pair (rows 11, 12) is clean. The read must be the
+        2-node linear read of rows 11 and 12 at that age, finite, with a finite gradient."""
+        import os
+
+        from tengri.components.nebular.cue import CueBackend
+        from tengri.components.nebular.ionizing_spectrum import interpolate_ionizing_params
+
+        if not os.path.exists("data/cue_weights.npz"):
+            pytest.skip("Cue weights not found")
+        backend = CueBackend("data/cue_weights.npz", ssp_data=ssp_data_fsps)
+        lgmet = backend._ssp_lgmet
+        log_age = backend._ssp_log_age_yr
+        q_tab = backend._logqion_table
+        ion_tab = backend._ionspec_table
+        iz, node = 11, 72
+        assert float(q_tab[13, node]) <= -99.0
+        assert float(q_tab[11, node]) > -99.0 and float(q_tab[12, node]) > -99.0
+
+        log_z = 0.5 * (float(lgmet[iz]) + float(lgmet[iz + 1]))
+        log_age_node = float(log_age[node])
+
+        def read_q(z):
+            return interpolate_ionizing_params(ion_tab, q_tab, lgmet, log_age, z, log_age_node)[1]
+
+        expected = 0.5 * (float(q_tab[iz, node]) + float(q_tab[iz + 1, node]))
+        q = read_q(log_z)
+        assert np.isfinite(float(q))
+        assert float(q) == pytest.approx(expected, rel=1e-12)
+        assert np.isfinite(float(jax.grad(read_q)(log_z)))
+
 
 class TestCueBackend:
     """Test the Cue neural net emulator backend."""
