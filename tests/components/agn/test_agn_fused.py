@@ -525,7 +525,7 @@ class TestSKIRTORPreintegration:
             f"SKIRTOR preintegrated vs full-wave max relative error = {max_rel_error:.2%}. "
             f"Preint: {phot_hybrid}, Full-wave: {phot_exact}. "
             "If error >> 1% this likely indicates a normalization mismatch in "
-            "skirtor_precompute.py (frequency-space vs wavelength-space integral)."
+            "the SKIRTOR template integral (frequency-space vs wavelength-space)."
         )
 
     def test_lbol_sensitivity(self, skirtor_spec, synthetic_ssp, simple_filters):

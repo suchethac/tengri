@@ -108,7 +108,6 @@ def test_all_params_free_frees_exactly_the_declared_axes():
 _GUTKIN16_SHARED_FREE = {
     "neb_dig_delta_logU",
     "neb_dig_frac",
-    "neb_eline_sigma_kms",
     "neb_fdust_frac",
     "neb_fesc",
     "neb_fesc_lya",

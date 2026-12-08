@@ -20,7 +20,7 @@ class TestShockEmissionUnits:
         Both branches represent the same physical emission, so the total luminosity
         (integral of SED over nu) must be approximately equal for the same input.
 
-        Uses line_sigma_aa=200 Å to ensure the Gaussian is well-sampled by the
+        Uses line_sigma_kms=12000 Å to ensure the Gaussian is well-sampled by the
         log-spaced wavelength grid (grid spacing ~38 Å at Halpha → sigma/spacing ≈ 5).
         A 3 Å sigma would be unresolved and the integral would underestimate power.
         """
@@ -33,11 +33,11 @@ class TestShockEmissionUnits:
 
         # Gaussian branch — wide sigma (200 Å) to be well-sampled by the grid
         sed_gaussian = compute_shock_sed(
-            wave, shock_velocity=200.0, l_shock_halpha=1.0, line_sigma_aa=200.0
+            wave, shock_velocity=200.0, l_shock_halpha=1.0, line_sigma_kms=12000
         )
         # Delta branch
         sed_delta = compute_shock_sed(
-            wave, shock_velocity=200.0, l_shock_halpha=1.0, line_sigma_aa=0.0
+            wave, shock_velocity=200.0, l_shock_halpha=1.0, line_sigma_kms=0
         )
 
         # Sort for integration (nu decreases as wave increases)
@@ -61,7 +61,7 @@ class TestShockEmissionUnits:
         from tengri.components.nebular.shock import compute_shock_sed
 
         wave = jnp.logspace(2.5, 5.0, 500)
-        sed = compute_shock_sed(wave, shock_velocity=200.0, l_shock_halpha=1.0, line_sigma_aa=3.0)
+        sed = compute_shock_sed(wave, shock_velocity=200.0, l_shock_halpha=1.0, line_sigma_kms=180)
         peak = float(jnp.max(sed))
         # If units were erg/s/Hz, peak would be ~3.828e33 × (1/sigma_nu) >> 1
         # In Lsun/Hz, peak should be << 3.828e33

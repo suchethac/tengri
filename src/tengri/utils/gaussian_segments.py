@@ -134,3 +134,66 @@ def gaussian_exp_moments_between_edges(s_edges, sigma):
         return jnp.exp(0.5 * k * k * s2) * _cdf_differences((s_edges - k * s2) / sigma)
 
     return moment(1.0), moment(2.0)
+
+
+def positive_width(width):
+    """Split a Gaussian width into where it is positive and a stand-in that never divides by 0.
+
+    Returns
+    -------
+    positive : ndarray of bool
+        ``width > 0``.
+    safe : ndarray
+        ``width`` where positive, 1 elsewhere, so a division by it is finite and its gradient
+        too; the caller selects the zero-width result with ``jnp.where(positive, ...)``.
+    """
+    positive = width > 0.0
+    return positive, jnp.where(positive, width, 1.0)
+
+
+def gaussian_cell_fractions(lam_lo, lam_hi, lam_center, width):
+    r"""Share of a unit Gaussian line, in :math:`\ln\lambda`, that falls in a cell.
+
+    .. math::
+
+        f = \Phi\!\left(\frac{\ln(\lambda_b/\lambda_0)}{w}\right)
+          - \Phi\!\left(\frac{\ln(\lambda_a/\lambda_0)}{w}\right),
+
+    with the cell :math:`[\lambda_a, \lambda_b]`, the line center :math:`\lambda_0` and
+    :math:`w = \sigma/c` its width in :math:`\ln\lambda`. A width of 0 puts the whole line in the
+    cell holding its center (half in each of two cells when it sits on their shared edge, and
+    half when it sits on the edge of the grid, as the Gaussian does in the limit).
+
+    Parameters
+    ----------
+    lam_lo, lam_hi : array_like
+        Cell edges :math:`\lambda_a \le \lambda_b` [Angstrom], broadcastable.
+    lam_center : array_like
+        Line centers [Angstrom], broadcastable.
+    width : array_like
+        Line width in :math:`\ln\lambda`, :math:`\sigma/c` [dimensionless], broadcastable.
+
+    Returns
+    -------
+    ndarray
+        The share :math:`f` [dimensionless], in the broadcast shape; the shares of a partition
+        of the axis sum to 1.
+
+    Notes
+    -----
+    **JIT-compatible**: yes. **Gradient-safe**: yes; the width is divided into the limits only
+    where it is positive (a stand-in elsewhere), so the value and gradient are finite at 0. The
+    limits are ``log1p((edge - center) / center)``, accurate in float32 for a narrow cell.
+    """
+    positive, safe = positive_width(width)
+    s_lo = jnp.log1p((lam_lo - lam_center) / lam_center)
+    s_hi = jnp.log1p((lam_hi - lam_center) / lam_center)
+    share = ndtr_diff(s_hi / safe, s_lo / safe)
+    # A delta line on a cell edge is shared between the cells that meet there, as the Gaussian
+    # is in the limit of zero width; on the edge of the grid the other half is not rendered.
+    inside = (
+        ((lam_lo < lam_center) & (lam_center < lam_hi)).astype(share.dtype)
+        + 0.5 * (lam_center == lam_lo)
+        + 0.5 * (lam_center == lam_hi)
+    )
+    return jnp.where(positive, share, inside)

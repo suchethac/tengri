@@ -265,6 +265,8 @@ def shock_band_coefficients(
     filter_trans: list,
     redshift: float,
     wave: object,
+    line_sigma_kms: object,
+    line_delta_v_kms: object,
     *,
     convention: FilterConvention,
 ) -> object:
@@ -284,6 +286,9 @@ def shock_band_coefficients(
         Source redshift for the observed frame. A single Fixed value.
     wave : array_like, shape (n_wave,)
         Rest-frame SED wavelength grid [Angstrom].
+    line_sigma_kms, line_delta_v_kms : array_like, shape (n_lines,)
+        Width and offset of each MAPPINGS V line [km/s], from the observation's kinematic
+        groups (``line_kinematics_at``).
 
     Returns
     -------
@@ -317,9 +322,10 @@ def shock_band_coefficients(
         )
 
     def _unit(lum_vec):
-        # Delta-function placement: the same call compute_shock_sed makes with
-        # its default line_sigma_aa=0 and line_sigma_kms=0.
-        sed = render_nebular_lines(line_waves, lum_vec, wave, 0.0, 0.0)
+        # The same call compute_shock_sed makes, with the widths of the fixed kinematics.
+        sed = render_nebular_lines(
+            line_waves, lum_vec, wave, lambda _: (line_sigma_kms, line_delta_v_kms)
+        )
         return jnp.stack([_bands(sed, float(redshift)), _bands(sed, 0.0)])
 
     return jax.vmap(_unit)(jnp.eye(n_lines))
@@ -349,6 +355,7 @@ def band_table(ctx, *, component: str, slot: str):
     The coefficients are built at the model's one fixed redshift on the chain's photometry
     filter cache, and the line list is the MAPPINGS V grid's.
     """
+    from tengri.components.nebular._shared import free_line_kinematics, rendered_line_kinematics
     from tengri.components.nebular.shock_model import ShockNebular
     from tengri.forward.precompute.band_table import BandTable, Decline
 
@@ -357,12 +364,24 @@ def band_table(ctx, *, component: str, slot: str):
     reason = _band_table_refusal(ctx, shock, stellar)
     if reason is not None:
         return Decline(reason)
+    grids = _load_mappings_grids()
+    if grids is None or "mappings5" not in grids:
+        return Decline("the MAPPINGS V line grid is absent, so the line list is not fixed")
+    waves = grids["mappings5"]["line_wavelengths_aa"]
+    free = free_line_kinematics(ctx, waves)
+    if free:
+        return Decline(
+            f"{free} is free (line band coefficients are fixed at one width and offset per line)"
+        )
+    sigma_kms, delta_v_kms, _ = rendered_line_kinematics(ctx, waves)
     st = stellar._state
     coeff = shock_band_coefficients(
         st.phot_fw_padded,
         st.phot_ft_padded,
         float(ctx.spec.fixed_value("redshift")),
         ctx.wave,
+        sigma_kms,
+        delta_v_kms,
         convention=ctx.bands.convention,
     )
     if coeff is None:

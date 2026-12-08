@@ -5,7 +5,7 @@ The default spectroscopy path used to convolve the whole summed SED
 (stellar continuum plus nebular lines) with a single kernel,
 sqrt(sigma_v^2 + sigma_inst^2 - sigma_lib(lambda)^2). Nebular and shock
 emission are painted at their own intrinsic velocity width
-(``neb_eline_sigma_kms``) when the rest-frame SED is built and were never
+(``eline_sigma_kms``) when the rest-frame SED is built and were never
 broadened by the SSP template library, so that kernel over-broadened them
 by the stellar velocity dispersion and, wherever the instrument resolved
 the library better than the library's own resolution, "deconvolved" a
@@ -24,7 +24,7 @@ same constant bias at every sigma_v), so they measure directly on a real
 predicted spectrum. The absolute sqrt(sigma_gas^2 + sigma_inst^2) formula
 check instead isolates H-alpha with a clean, single-line synthetic probe
 built from the exact same rendering primitive
-(``place_line_profiles_velocity``) the real backends use, put through the
+(``render_nebular_lines``) the real backends use, put through the
 exact same kernel (``apply_lsf`` with ``sigma_lib_kms=0, sigma_v_kms=0``)
 ``Observation.predict`` now applies to the nebular/shock group.
 """
@@ -41,7 +41,7 @@ import pytest
 from scipy.optimize import curve_fit
 
 from tengri import DEFAULT, FREE, Fixed, Observation, SEDModel, Uniform, load_ssp_data
-from tengri.components.nebular._shared import place_line_profiles_velocity
+from tengri.components.nebular._shared import render_nebular_lines
 from tengri.observation.observation import _split_stellar_and_instrument_only_sed
 from tengri.observation.spectroscopy import Spectroscopy
 from tengri.observation.spectrum import apply_lsf, project_spectrum
@@ -128,7 +128,7 @@ def test_halpha_kernel_matches_instrument_only_formula():
     """
     wave_rest = jnp.linspace(6500.0, 6630.0, 20000)
     sigma_gas = 100.0
-    line_sed = place_line_profiles_velocity(
+    line_sed = render_nebular_lines(
         jnp.array([_HALPHA_REST]), jnp.array([1e40]), wave_rest, sigma_gas
     )
     for z in (0.0, 0.05):
@@ -211,7 +211,7 @@ def _hbeta_widths_across_sigma_v_and_library(ssp, neb, sigma_inst_kms):
     resolution = _resolution_for_sigma_inst(sigma_inst_kms)
     model = _build_model_free_sigma_v(z, wave_obs, resolution, ssp, neb)
     stellar_only = _build_model_free_sigma_v(z, wave_obs, resolution, ssp, {"type": "none"})
-    sigma_gas = float(model.spec.get_distribution("neb_eline_sigma_kms").value)
+    sigma_gas = float(model.spec.get_distribution("eline_sigma_kms").value)
     p0 = dict(model.spec.sample(jax.random.PRNGKey(1)))
     p0["sfh_dpl_log_total_mass"] = jnp.asarray(10.0)
     p0["dust_tau_bc"] = jnp.asarray(0.0)
@@ -279,7 +279,7 @@ def test_hbeta_width_matches_instrument_only_formula():
     point-sampling and flux-conserving resample, which agree with each
     other and both read ~8% high there. The wider sigma_inst=150 km/s
     kernel (sqrt(100^2+150^2) = 180 km/s, ~3.1 A) clears that floor.
-    ``sigma_gas`` is read from the model's own ``neb_eline_sigma_kms``
+    ``sigma_gas`` is read from the model's own ``eline_sigma_kms``
     (Fixed at build time here), not a literal, so this tracks whatever the
     model actually painted the line at.
     """
@@ -429,7 +429,7 @@ def test_mutation_line_routed_back_through_stellar_kernel_would_fail_invariance(
     """
     wave_rest = jnp.linspace(6500.0, 6630.0, 20000)
     sigma_gas = 100.0
-    line_sed = place_line_profiles_velocity(
+    line_sed = render_nebular_lines(
         jnp.array([_HALPHA_REST]), jnp.array([1e40]), wave_rest, sigma_gas
     )
     sigma_inst_kms = 150.0
