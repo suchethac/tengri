@@ -167,8 +167,10 @@ def marginalize_linear_nuisance(
     design stacked on a factor of the prior (square-root form), so a design column that is
     zero or collinear with another, under a wide prior, does not lose the prior in a sum of
     squares; the log-determinant is ``2 sum ln |R_ii|``. No matrix inverse, clamp or jitter
-    is applied. A flat-prior column that is zero or collinear has no prior to regularize it
-    and the value is not finite, as for the normal equations; give it a ``col_mask`` entry.
+    is applied. A flat-prior column whose whitened design is exactly zero carries no
+    information and is dropped, as a ``col_mask`` entry drops it. A flat-prior block that is
+    linearly dependent has no finite marginal normalization: its value is NaN, eager and jitted
+    alike (open; not handled here).
 
     **vmap**: yes over any leading batch axis.
 
@@ -356,8 +358,6 @@ def marginalize_linear_nuisance(
     precision = (
         jnp.zeros((n_col, n_col), dtype=dtype) if prior_precision is None else prior_precision
     )
-    d_mat = jnp.diag(col)
-
     if (sigma is None) == (chol_lower is None):
         raise ValueError("exactly one of sigma and chol_lower must be given")
     if chol_lower is None:
@@ -379,13 +379,18 @@ def marginalize_linear_nuisance(
     # gives ``M' = R^T R`` without forming ``X~^T X~``: the prior stays an added block, so a
     # null or collinear column of the design is regularized by it instead of being lost in a
     # sum of squares that differs from it by 25 orders of magnitude.
+    flat = col if prior_precision is None else _flat_columns(precision, col, flat_mask)
+    # A flat column with no whitened signal carries no information: it is dropped as a masked
+    # column is. Multiplicative, so no NaN reaches the value or the gradient under jit.
+    no_signal = flat * (jnp.sum(design_w * design_w, axis=0) == 0).astype(dtype)
+    col = col * (1.0 - no_signal)
+    flat = flat * (1.0 - no_signal)
+    d_mat = jnp.diag(col)
     if prior_precision is None:
         gauss_rows = jnp.zeros((0, n_col), dtype=dtype)
         target_rows = jnp.zeros((0,), dtype=dtype)
         prior_term = jnp.zeros((), dtype=dtype)
     else:
-        gaussian = (jnp.diag(precision) > 0).astype(dtype)
-        flat = col * (1.0 - gaussian) if flat_mask is None else jnp.asarray(flat_mask, dtype)
         # Positive definite: a flat or masked column is the identity, decoupled from the rest.
         prior_unscaled = d_mat @ precision @ d_mat + (eye - d_mat) + jnp.diag(flat)
         upper = jnp.linalg.cholesky(prior_unscaled).T
@@ -415,6 +420,13 @@ def marginalize_linear_nuisance(
         coef_cov=coef_scale**2 * cov_s,
         log_det_cov=2.0 * n_col * jnp.log(coef_scale) - logdet_m,
     )
+
+
+def _flat_columns(precision, col, flat_mask):
+    """Columns whose prior is flat: a zero prior-precision diagonal, or ``flat_mask``."""
+    if flat_mask is not None:
+        return jnp.asarray(flat_mask, col.dtype)
+    return col * (1.0 - (jnp.diag(precision) > 0).astype(col.dtype))
 
 
 def _solve_linear_map(g, y):
