@@ -48,7 +48,9 @@ def logged_minimize(fun, x0, jac=None, method=None, bounds=None, **kw):
     return res
 
 
-ion.minimize = logged_minimize
+import scipy.optimize as _so  # _fit_segment imports minimize locally: patch the source module
+
+_so.minimize = logged_minimize
 ssp = load_ssp_data(sys.argv[2] + "/data/fsps_prsc_miles_chabrier.h5", top_z="raw")
 wave = np.asarray(ssp.ssp_wave)
 flux = np.asarray(ssp.ssp_flux)
