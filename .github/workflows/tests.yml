@@ -1667,8 +1667,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
 
-  # Full-suite coverage → Codecov, WITHOUT slowing PR feedback. Runs on
-  # push-to-main, the nightly schedule, and manual dispatch — not on PRs.
+  # Full-suite coverage → Codecov, WITHOUT slowing PR feedback. Runs on the
+  # nightly schedule and manual dispatch only — not on push or PRs (see `if:`).
   #
   # SHARDED, across the same three trees the `test` job uses (2026-07). This job ran
   # the entire fast tier in ONE process under coverage instrumentation, and it does
@@ -1905,6 +1905,22 @@ jobs:
         with:
           path: data/ssp_mist_c3k_hr_chabrier_noNE.h5
           key: ssp-mist_c3k_hr_noNE-v1
+      # Restore-only copy of the `test` job's JAX compile cache (same key and restore-keys,
+      # no save: `test` already saves, and two savers would race on one key). Without it
+      # this job compiled cold every nightly; the file measures 468 s cold vs 307 s warm.
+      - id: jaxver
+        run: echo "v=$(python -c "from importlib.metadata import version; print(version('jax'))")" >> "$GITHUB_OUTPUT"
+      - id: week
+        run: echo "w=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: jax_cache
+        with:
+          path: ~/.cache/tengri_jax_cache
+          key: tengri-jax-test-${{ matrix.shard }}-${{ hashFiles('pyproject.toml') }}-jax${{ steps.jaxver.outputs.v }}-${{ steps.week.outputs.w }}
+          restore-keys: |
+            tengri-jax-test-${{ matrix.shard }}-${{ hashFiles('pyproject.toml') }}-
+            tengri-jax-test-${{ matrix.shard }}-
+            ${{ startsWith(matrix.shard, 'regression-a') && 'tengri-jax-test-regression-a-' || '' }}
       # `${{ matrix.nproc }}` (not `-n auto`): `--cov` adds ~30–50 % memory on top of
       # the test job, so this job OOM-killed the runner even more often than `test`
       # (the dominant cause of red `main`). Sharding does not change peak RSS per
