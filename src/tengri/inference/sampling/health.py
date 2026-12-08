@@ -15,7 +15,7 @@ import warnings
 import jax
 import numpy as np
 
-from tengri.analysis.diagnostics.autocorrelation import effective_sample_size, split_rhat
+from tengri.analysis.diagnostics.autocorrelation import _pooled_chain_info, split_rhat
 from tengri.inference.sampler_health import ess_problem, rhat_problem
 
 #: Fraction of divergent steps above which a chain is dead rather than merely inexact: it
@@ -106,11 +106,7 @@ def summed_chain_ess(column, name: str) -> float:
     name : str
         Its name.
     """
-    total = 0.0
-    for chain in column:
-        entry = effective_sample_size({name: chain}, exclude_prefixes=())
-        total += float(entry[name]["ess"]) if name in entry else 0.0
-    return total
+    return float(_pooled_chain_info(np.asarray(column))["ess"])
 
 
 def chain_diagnostics(

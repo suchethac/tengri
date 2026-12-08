@@ -4,7 +4,7 @@ r"""#2239: a headline line the selected catalog cannot carry must say so, not Na
 https://github.com/suchethac/tengri/issues/2239
 
 Cue's legacy 128-line CLOUDY/FSPS-matched subset (``full_catalog: False``)
-carries no entry within ``_LINE_MATCH_TOL_AA`` of C IV 1549 (nearest is He II
+carries no entry within ``_CROSS_CATALOG_LINE_TOL_AA`` of C IV 1549 (nearest is He II
 1640, ~90 A away), so ``civ_1549`` returns NaN there while every other
 headline accessor is unaffected. Before this fix nothing said so:
 ``warn_if_lines_are_unavailable`` only checked whether the active backend

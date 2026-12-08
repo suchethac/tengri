@@ -291,6 +291,8 @@ def _line_mock(lines, *, eline_prior_type="flat", sample=True):
         },
         neb={"type": "none"},
         redshift=Fixed(_Z),
+        # The mock lines carry the instrument width only.
+        eline_sigma_kms=Fixed(0.0),
     )
     continuum = np.asarray(model.predict_spectrum({"sfh_dpl_log_total_mass": 10.0}))
     lam = np.array([4862.68, 6564.61]) * (1 + _Z)

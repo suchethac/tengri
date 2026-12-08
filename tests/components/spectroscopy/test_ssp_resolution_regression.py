@@ -166,11 +166,11 @@ def test_sigma_lib_curve_does_not_reach_predict_state():
     ``Observation.predict``/``project_spectrum``/``apply_lsf`` (the
     post-``predict_state`` projection step). ``predict_state`` -- the SFH,
     stellar, dust and nebular physics, including every discrete line
-    luminosity and any ``neb_eline_sigma_kms`` broadening choice -- must be
+    luminosity and any ``eline_sigma_kms`` broadening choice -- must be
     bit-identical whether the loaded grid carries a resolution curve or
     not. The line-painting seam for spectroscopic fitting
     (``build_eline_design_matrix``) lives entirely outside this call and
-    combines only instrument resolution and ``neb_eline_sigma_kms``
+    combines only instrument resolution and ``eline_sigma_kms``
     (#2519); this test pins that the SSP curve introduced by #2518 cannot
     have created a new path into it.
     """

@@ -124,7 +124,7 @@ def test_unstandardize_publishes_both_field_spellings():
 
     xi = jnp.arange(4.0)
     out = _unstandardize_parameters(
-        {"psd_xi": xi}, _Spec(), free_names=(), fixed_values={}, stochastic=True
+        {"psd_xi": xi}, _Spec(), free_names=(), fixed_values={}, stochastic=True, data_args={}
     )
     assert "psd_xi" in out, "sampler/prior key must be published"
     assert "sfh_field_xi" in out, (

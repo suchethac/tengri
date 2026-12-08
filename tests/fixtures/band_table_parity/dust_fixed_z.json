@@ -3,8 +3,8 @@
   "sfh_dpl_log_total_mass": 8.444870947551594
  },
  "platform": "darwin-arm64",
- "repin_note": "Re-captured 2026-11-16 on main 45e59ac86 + #3560 (native-slope table reads, #3541), twice, bit-identical. Against 45e59ac86's golden, matched by leaf path: 12 new native-slope sibling leaves; 0 existing leaves moved, max rel 0 (none); photometry max rel 1.09e-05; compile signature unchanged. ",
- "signature_sha256": "c3d1e86a06529cb1a037cc9fa7bca1e42339fcbc8fc0d39aa7caf38302df1b26",
+ "repin_note": "Re-captured 2026-11-16 on main 45e59ac86 + #3560 (native-slope table reads, #3541), twice, bit-identical. Against 45e59ac86's golden, matched by leaf path: 12 new native-slope sibling leaves; 0 existing leaves moved, max rel 0 (none); photometry max rel 1.09e-05; compile signature unchanged.  Re-captured 2026-12-08: the compile signature moved because neb_eline_sigma_kms left the parameter registry and the default eline_sigma_kms is now Fixed(100.0) with prior Uniform(0, 2000); no existing leaf value and no photometry moved (array_equal against the previous golden).",
+ "signature_sha256": "67192afae6d65c240efc55e476c52e04af448e6cd0fdc7392a108f5bb94b951f",
  "summary": "Precompute Engagement Summary\n===========================\n\n\u2022 Energy-balance LUT: ENGAGED\n\u2022 Dust band response: ENGAGED\n\n\u2022 Observed facts:\n  components: stellar, nebular, dust, dust_emission\n  dust_emission_configured: True\n  free_params: sfh_dpl_log_total_mass\n  igm_fold: declared=auto, resolved=None\n  redshift_fixed: 0.1\n  wave_precomp_enabled: True\n  ztable_enabled: False",
  "tree": [
   {

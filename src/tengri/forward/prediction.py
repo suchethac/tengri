@@ -135,6 +135,10 @@ class _SEDCallable:
 
 # ── Module-level warn-once guard ──────────────────────────────────
 
+#: Default distance within which a user-supplied wavelength finds a published line [Angstrom]:
+#: users give rounded or air wavelengths, so it is looser than line identity.
+_USER_LINE_LOOKUP_TOL_AA: float = 2.0
+
 _WARNED_RUNTIME_PHOTOMETRY = False
 
 
@@ -396,7 +400,7 @@ class EmissionLines(NamedTuple):
     all_waves: jnp.ndarray
     all_lums: jnp.ndarray
 
-    def get(self, wavelength: float, tol_aa: float = 2.0) -> jnp.ndarray:
+    def get(self, wavelength: float, tol_aa: float = _USER_LINE_LOOKUP_TOL_AA) -> jnp.ndarray:
         """Return the luminosity at the species nearest ``wavelength`` Å.
 
         Parameters
@@ -416,9 +420,10 @@ class EmissionLines(NamedTuple):
         """
         if self.all_waves.size == 0:
             return jnp.asarray(jnp.nan)
-        diff = jnp.abs(self.all_waves - jnp.asarray(wavelength))
-        idx = jnp.argmin(diff)
-        return jnp.where(diff[idx] <= tol_aa, self.all_lums[idx], jnp.asarray(jnp.nan))
+        from tengri.observation.eline_marginalization import _match_to_catalog
+
+        idx, matched, _ = _match_to_catalog(wavelength, self.all_waves, tol_aa)
+        return jnp.where(matched, self.all_lums[idx], jnp.asarray(jnp.nan))
 
 
 class DerivedQuantities(NamedTuple):
@@ -1452,7 +1457,7 @@ class LineProperties(_CachedBase):
         self._pred._ensure_lines()
         return self._pred._cache.get("line_lums", jnp.array([]))
 
-    def get(self, wavelength: float, tol_aa: float = 2.0) -> jnp.ndarray:
+    def get(self, wavelength: float, tol_aa: float = _USER_LINE_LOOKUP_TOL_AA) -> jnp.ndarray:
         """Return the luminosity at the species nearest *wavelength* Å.
 
         Matches the semantics of :meth:`EmissionLines.get` for parity between
@@ -1488,9 +1493,10 @@ class LineProperties(_CachedBase):
         all_lums = self.all_lums
         if all_waves.size == 0:
             return jnp.asarray(jnp.nan)
-        diff = jnp.abs(all_waves - jnp.asarray(wavelength))
-        idx = jnp.argmin(diff)
-        return jnp.where(diff[idx] <= tol_aa, all_lums[idx], jnp.asarray(jnp.nan))
+        from tengri.observation.eline_marginalization import _match_to_catalog
+
+        idx, matched, _ = _match_to_catalog(wavelength, all_waves, tol_aa)
+        return jnp.where(matched, all_lums[idx], jnp.asarray(jnp.nan))
 
 
 # ── Radio properties (lazy) ───────────────────────────────────────
