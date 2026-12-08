@@ -57,6 +57,7 @@ import numpy as np
 
 from tengri.observation.banded import BandedMatrix, banded_cholesky
 from tengri.observation.calibration_segments import check_cal_scale_prior, segment_ids
+from tengri.observation.eline_marginalization import line_on_grid
 from tengri.observation.spectroscopy import resolve_resample_mode
 from tengri.observation.spectrum import (
     _LSF_MAX_SIGMA_KMS,
@@ -846,13 +847,6 @@ def padding_exact(policy: TemplatePolicy, spec: SpectroBatchSpec, log_grid: bool
     )
 
 
-def _line_mask(wave: np.ndarray, rest_lines: np.ndarray, z: float) -> np.ndarray:
-    """Return the 0/1 mask of catalog lines whose redshifted center lies on the grid."""
-    lam_obs = rest_lines * (1.0 + z)
-    inside = (lam_obs >= wave.min()) & (lam_obs <= wave.max())
-    return inside.astype(np.float64)
-
-
 def _prepare_segments(g: GalaxySpectrum, n: int, n_max: int) -> tuple[np.ndarray, int]:
     """Return the padded per-pixel segment ids and the segment count (0 without ids)."""
     if g.segment_ids is None:
@@ -959,7 +953,7 @@ def _prepare_galaxy(
             line_mask = np.zeros((0,))
         else:
             rest_lines = np.asarray(eline, dtype=np.float64)
-            line_mask = _line_mask(wave, rest_lines, z)
+            line_mask = np.asarray(line_on_grid(wave, rest_lines, z), dtype=np.float64)
         seg_row, n_segments = _prepare_segments(g, n, n_max)
         cal_prior = check_cal_scale_prior(
             g.cal_scale_prior if g.cal_scale_prior is not None else template_cal_prior

@@ -781,6 +781,7 @@ def _build_eline_G_eff(
     from tengri.observation.eline_marginalization import (
         apply_doublet_constraints,
         line_kinematics,
+        line_on_grid,
     )
 
     z = params.get("redshift", fixed_values.get("redshift", 0.0))
@@ -801,7 +802,9 @@ def _build_eline_G_eff(
             delta_v_kms=delta_v,
         ).T
     else:
-        G = model.line_design({**fixed_values, **params}, eline_wavelengths, sigma_kms, delta_v)
+        G = model.line_design(
+            {**fixed_values, **params}, eline_wavelengths, sigma_kms, delta_v
+        ) * line_on_grid(model.wave_obs, eline_wavelengths, z)
     return apply_doublet_constraints(G, constraint_matrix)
 
 

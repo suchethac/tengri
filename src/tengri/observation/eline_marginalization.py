@@ -147,6 +147,35 @@ def build_eline_design_matrix(
     )
 
 
+def line_on_grid(wave_obs, line_wavelengths, redshift):
+    """1.0 for each line whose redshifted center lies on the pixel grid, else 0.0.
+
+    A line off the grid has no column: its projected light is the round-off of the line-spread
+    convolution, which a fit would otherwise treat as a column of its own.
+
+    Parameters
+    ----------
+    wave_obs : array_like, shape (n_pix,)
+        Observed pixel grid, increasing [Angstrom].
+    line_wavelengths : array_like, shape (n_lines,)
+        Rest-frame vacuum wavelengths [Angstrom].
+    redshift : float
+        Source redshift [dimensionless].
+
+    Returns
+    -------
+    array, shape (n_lines,)
+        The mask [dimensionless].
+
+    Notes
+    -----
+    **JIT-compatible**: yes; piecewise constant, so its derivative is zero.
+    """
+    lam_obs = jnp.asarray(line_wavelengths) * (1.0 + redshift)
+    wave = jnp.asarray(wave_obs)
+    return ((lam_obs >= wave.min()) & (lam_obs <= wave.max())).astype(lam_obs.dtype)
+
+
 def apply_doublet_constraints(
     design_matrix: jnp.ndarray,
     constraint_matrix: jnp.ndarray,
