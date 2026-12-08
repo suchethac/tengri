@@ -379,6 +379,7 @@ def build_base_likelihood(context: InferenceContext):
         spec_obs = context.data[n_phot:]
         spec_err = context.noise[n_phot:]
         channel = _line_channel(context)
+        band_columns = _band_columns(context)
         line_slice = (n_phot, len(context.data)) if context.data_type == "joint" else None
         builder = _make_eline_design_builder(context)
         if builder is None:
@@ -397,6 +398,7 @@ def build_base_likelihood(context: InferenceContext):
                 design_matrix_builder=builder,
                 amplitude_names=tuple(context.eline_amplitude_names),
                 channel=channel,
+                band_columns=band_columns,
                 cov_inv=context.data_args.get("spec_cov_inv"),
                 **(chol_kw if "spec_chol_data" in context.data_args else {}),
             )
@@ -414,6 +416,7 @@ def build_base_likelihood(context: InferenceContext):
                 line_wavelengths=context.eline_independent_wavelengths,
                 prior_width_dex=context.eline_prior_width_dex,
                 channel=channel,
+                band_columns=band_columns,
                 **chol_kw,
             )
         elif context.eline_prior_type == "model":
@@ -433,6 +436,7 @@ def build_base_likelihood(context: InferenceContext):
                 line_wavelengths=context.eline_independent_wavelengths,
                 prior_width_dex=context.eline_prior_width_dex,
                 channel=channel,
+                band_columns=band_columns,
                 **chol_kw,
             )
         else:
@@ -447,6 +451,7 @@ def build_base_likelihood(context: InferenceContext):
                 design_matrix_builder=builder,
                 prior_variance=(context.eline_prior_sigma or 1e10) ** 2,
                 channel=channel,
+                band_columns=band_columns,
                 **chol_kw,
             )
         if context.data_type != "joint":
@@ -675,6 +680,23 @@ def _student_t_covariance(context, dof):
     )
 
 
+def _band_columns(context) -> bool:
+    """Whether the lines have columns in the bands of this fit (see ``line_column_decline``)."""
+    from tengri.inference.data_term import line_column_decline
+
+    spectroscopy = getattr(context.model.observation, "spectroscopy", None)
+    return context.data_type in ("photometry", "joint") and (
+        line_column_decline(
+            context.data_type,
+            calibration_marginalize=bool(context.calibration_marginalize),
+            covariance=getattr(spectroscopy, "covariance", None) is not None,
+            mask=context.data_mask is not None,
+            presence="presence" in context.data_args,
+        )
+        is None
+    )
+
+
 def _line_channel(context):
     """The prediction key whose block carries the line columns: the bands, else the spectrum."""
     return "phot_fnu" if context.data_type == "photometry" else "spec_fnu"
@@ -704,6 +726,7 @@ def _student_t_fitted_lines(context, dof):
         design_matrix_builder=builder,
         amplitude_names=tuple(context.eline_amplitude_names),
         channel=_line_channel(context),
+        band_columns=_band_columns(context),
         student_t=True,
         dof=dof,
         f_cal_param="noise_frac_cal",
@@ -944,11 +967,20 @@ def _make_eline_design_builder(context: InferenceContext):
     wavelengths = context.eline_wavelengths
     constraint_matrix = context.eline_constraint_matrix
 
-    bands = context.data_type == "photometry"
+    import jax.numpy as jnp
+
+    columns = _band_columns(context)
+    joint = context.data_type == "joint"
 
     def builder(params):
-        return _build_eline_G_eff(
-            params, fixed_values, model, wavelengths, constraint_matrix, bands=bands
-        )
+        def rows(bands):
+            return _build_eline_G_eff(
+                params, fixed_values, model, wavelengths, constraint_matrix, bands=bands
+            )
+
+        if not columns:
+            return rows(False)
+        # A joint fit stacks the band responses over the pixel profiles: one amplitude per line.
+        return jnp.concatenate([rows(True), rows(False)]) if joint else rows(True)
 
     return builder

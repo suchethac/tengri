@@ -559,6 +559,41 @@ def resolve_data_term_options(model: Any, options: DataTermOptions) -> ResolvedD
     return _resolve_eline_catalog(resolved, treatment)
 
 
+def line_column_decline(
+    data_type: str,
+    *,
+    calibration_marginalize: bool,
+    covariance: bool,
+    mask: bool,
+    presence: bool,
+) -> str | None:
+    """Why the lines get no band columns in this fit, or ``None`` when they do.
+
+    Photometry-only and joint fits give each line one amplitude with a column in the bands
+    (a joint fit stacks it under the spectrum pixel profile). A structure whose marginal over
+    the stacked data is not the one kernel call returns its reason.
+    """
+    if data_type not in ("photometry", "joint"):
+        return None
+    if mask:
+        return "censored data has no marginal over line amplitudes in the bands"
+    if presence:
+        return "a per-band presence mask has no marginal over line amplitudes in the bands"
+    if data_type == "photometry":
+        return None
+    if calibration_marginalize:
+        return (
+            "marginalized spectrum calibration shares its nuisance block with the lines only "
+            "on the spectrum pixels; the bands carry no line columns"
+        )
+    if covariance:
+        return (
+            "a correlated spectrum covariance does not stack with the diagonal band errors "
+            "in one whitened marginal; the bands carry no line columns"
+        )
+    return None
+
+
 def without_lines(resolved: ResolvedDataTerm) -> ResolvedDataTerm:
     """The resolved term with every emission-line block switched off."""
     return replace(

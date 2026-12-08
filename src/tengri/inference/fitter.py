@@ -78,6 +78,7 @@ from tengri.inference.data_term import (
     DataTermContext,
     DataTermOptions,
     build_data_args,
+    line_column_decline,
     resolve_data_term_options,
     without_lines,
 )
@@ -3046,22 +3047,17 @@ class Fitter:
         self._init_eline_arrays(resolved)
 
     def _line_columns_decline(self, resolved) -> str | None:
-        """Why the band columns of the emission lines are not scored here, or ``None``."""
+        """Why the emission lines get no band columns in this fit, or ``None``."""
         if not (resolved.options.eline_marginalize or resolved.eline_fitted):
             return None
-        if self.data_type == "joint":
-            return (
-                "joint fit: the line amplitudes are columns of the spectrum only, and the "
-                "photometric block scores the model's own lines; one amplitude set shared by "
-                "both blocks has no rule yet"
-            )
-        if self.data_type != "photometry":
-            return None
-        if self.data_mask is not None:
-            return "censored photometry has no marginal over line amplitudes"
-        if self.presence is not None:
-            return "a per-band presence mask has no marginal over line amplitudes"
-        return None
+        spectroscopy = getattr(self.model.observation, "spectroscopy", None)
+        return line_column_decline(
+            self.data_type,
+            calibration_marginalize=bool(self._calibration_marginalize),
+            covariance=getattr(spectroscopy, "covariance", None) is not None,
+            mask=self.data_mask is not None,
+            presence=self.presence is not None,
+        )
 
     def _init_eline_arrays(self, resolved):
         """Assign the resolved emission-line state; merge fitted amplitude priors into the spec."""

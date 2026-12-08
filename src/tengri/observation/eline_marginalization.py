@@ -1143,9 +1143,8 @@ def kinematic_membership(observation, rest_wavelengths) -> KinematicMembership:
     Parameters
     ----------
     observation : Observation or None
-        The model's observation. Its spectroscopy's effective catalog, when there is
-        one, names the groups; a photometry-only observation (or ``None``) puts every
-        line in the default group.
+        The model's observation. Its line treatment's effective catalog names the
+        groups; ``None`` puts every line in the default group.
     rest_wavelengths : array_like, shape (n,)
         Rest-frame vacuum wavelengths of the lines the model renders (a nebular
         backend's catalog) [Angstrom]. Concrete values: membership is decided at
@@ -1177,7 +1176,7 @@ def kinematic_membership(observation, rest_wavelengths) -> KinematicMembership:
     catalog as concrete values.
     """
     waves = np.asarray(rest_wavelengths, dtype=np.float64).reshape(-1)
-    if getattr(observation, "spectroscopy", None) is None:
+    if getattr(observation, "line_treatment", None) is None:
         return KinematicMembership(("",), np.zeros(waves.shape, dtype=int))
     catalog = observation.line_treatment.effective_catalog
     primary = np.array(["__" not in n for n in catalog.names], dtype=bool)

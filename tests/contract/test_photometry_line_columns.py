@@ -16,11 +16,8 @@ import numpy as np
 import pytest
 from scipy.stats import multivariate_normal, norm
 
-from tengri import Fitter, LineTreatment, Observation, SEDModel
 from tengri.inference.channels import log_normalization, selected_channels
 from tengri.observation.line_list import LineList
-from tengri.observation.photometry_config import Photometry
-from tengri.observation.spectroscopy import Spectroscopy
 from tests.contract import _channel_fixtures as fixtures
 
 pytestmark = pytest.mark.contract
@@ -146,22 +143,116 @@ def test_the_float32_gradient_is_finite_and_nonzero():
     assert np.all(np.isfinite(values)) and np.any(values != 0.0)
 
 
-def test_a_joint_fit_records_the_decline_of_the_photometric_columns():
-    observation = Observation(
-        photometry=Photometry.from_names(fixtures.BANDS),
-        spectroscopy=Spectroscopy(wave_obs=fixtures.WAVE_OBS),
-        line_treatment=LineTreatment(mode="marginalized", catalog=LineList.default_13()),
+def _joint_arrays(fitter, preds):
+    """Stacked data, errors, model and design: the bands first, then the pixels."""
+    n_phot = len(fixtures.BANDS)
+    data = np.asarray(fitter._data_args["data"])
+    err = np.asarray(fitter._data_args["noise"])
+    model = np.concatenate([np.asarray(preds.phot_fnu), np.asarray(preds.spec_fnu)])
+    assert data.size == model.size == n_phot + len(np.asarray(preds.spec_fnu))
+    return data, err, model, np.asarray(preds.eline_design)
+
+
+def _joint_setup(kind, **kw):
+    fitter = fixtures.fitter_of(kind) if not kw else fixtures._joint_fitter(**kw)
+    term, physical = fixtures.build_term(fitter)
+    return fitter, term, physical, term.predictions(physical, fitter._data_args)
+
+
+def test_joint_marginal_equals_the_dense_multivariate_normal_over_the_stacked_data():
+    fitter, term, physical, preds = _joint_setup("joint_lines")
+    data, err, model, design = _joint_arrays(fitter, preds)
+    assert design.shape[0] == data.size
+    cov = np.diag(err**2) + SIGMA**2 * design @ design.T
+    expected = multivariate_normal.logpdf(data, mean=model, cov=cov)
+    assert float(term.log_prob(physical, fitter._data_args)) == pytest.approx(expected, rel=1e-10)
+
+
+def test_a_line_only_in_the_bands_and_one_in_both_blocks_share_one_amplitude():
+    catalog = LineList.from_names(["Hbeta", "Halpha"])
+    wave = np.linspace(4000.0, 6000.0, fixtures.N_PIX)  # Halpha at z = 0.1 is 7221 A: bands only
+    fitter, term, physical, preds = _joint_setup(
+        None, eline="marginalized", catalog=catalog, prior_sigma=SIGMA, wave_obs=wave
     )
-    model = SEDModel(fixtures._parameters(None), fixtures._small_ssp(), observation=observation)
-    free = fixtures._reference_free(model)
-    pd, pe = fixtures._perturb(model.predict_photometry(free), 0.1)
-    sd, se = fixtures._perturb(model.predict_spectrum(free), 0.1)
-    fitter = Fitter(
-        model, jnp.concatenate([pd, sd]), jnp.concatenate([pe, se]), data_type="joint", approx=None
+    data, err, model, design = _joint_arrays(fitter, preds)
+    n_phot = len(fixtures.BANDS)
+    assert design.shape[1] == 2
+    hbeta, halpha = design[:, 0], design[:, 1]
+    assert np.any(hbeta[:n_phot] != 0.0) and np.any(hbeta[n_phot:] != 0.0)
+    assert np.any(halpha[:n_phot] != 0.0) and not np.any(halpha[n_phot:] != 0.0)
+    cov = np.diag(err**2) + SIGMA**2 * design @ design.T
+    expected = multivariate_normal.logpdf(data, mean=model, cov=cov)
+    assert float(term.log_prob(physical, fitter._data_args)) == pytest.approx(expected, rel=1e-10)
+
+
+def test_one_amplitude_reproduces_the_line_in_both_channels():
+    """A line of integrated flux A is A x the pixel profile and A x its band average."""
+    from tengri.utils.filter_convention import filter_weight_np
+
+    wave = np.linspace(4000.0, 8000.0, 4001)
+    catalog = LineList.from_names(["Hgamma"])
+    fitter, _term, _physical, preds = _joint_setup(
+        None, eline="marginalized", catalog=catalog, prior_sigma=SIGMA, wave_obs=wave
     )
+    design = np.asarray(preds.eline_design)
+    n_phot = len(fixtures.BANDS)
+    pixels, bands = design[n_phot:, 0], design[:n_phot, 0]
+    assert np.trapezoid(pixels, wave) == pytest.approx(1.0, rel=1e-6)  # unit area, per Angstrom
+    model = fitter.model
+    convention = model.observation.photometry.convention
+    for band, (fw, ft) in enumerate(zip(model.filter_waves, model.filter_trans, strict=True)):
+        fw, ft = np.asarray(fw), np.asarray(ft)
+        weight = ft * filter_weight_np(fw, convention)
+        average = np.trapezoid(np.interp(fw, wave, pixels) * weight, fw) / np.trapezoid(weight, fw)
+        # The pixel profile carries the instrument width and the band response does not;
+        # a line well inside a band averages the same.
+        if bands[band] > 1e-6:
+            assert bands[band] == pytest.approx(average, rel=2e-2)
+
+
+def test_joint_fitted_equals_the_profile_at_the_numpy_least_squares_amplitudes():
+    catalog = LineList.from_names(["Hbeta", "Halpha"])
+    wave = np.linspace(4000.0, 6000.0, fixtures.N_PIX)
+    fitter, term, physical, preds = _joint_setup(
+        None, eline="fitted", catalog=catalog, prior_sigma=SIGMA, wave_obs=wave
+    )
+    data, err, model, design = _joint_arrays(fitter, preds)
+    coef, *_ = np.linalg.lstsq(design / err[:, None], (data - model) / err, rcond=None)
+    for name, value in zip(fitter._eline_amplitude_names, coef, strict=True):
+        physical[name] = value
+    expected = norm.logpdf(data, model + design @ coef, err).sum()
+    actual = float(term.log_prob(physical, fitter._data_args)) + float(
+        log_normalization(fitter._data_args, term.noise)
+    )
+    assert actual == pytest.approx(expected, rel=1e-10)
+
+
+def test_joint_student_t_goes_through_the_one_scale_mixture_marginal():
+    fitter, term, physical, preds = _joint_setup("joint_student_t_lines")
+    assert term.mode_report(physical, fitter._data_args) is not None
+    data, _err, _model, design = _joint_arrays(fitter, preds)
+    n_data = data.size
+    assert design.shape[0] == n_data == term.mode_report(physical, fitter._data_args)["n_data"]
+
+
+@pytest.mark.parametrize("kind", ["joint_lines", "joint_student_t_lines", "joint_lines_fitted"])
+def test_joint_eager_equals_jit_and_the_gradient_is_finite_and_nonzero(kind):
+    fitter, term, physical, _ = _joint_setup(kind)
+    free = {n: physical[n] for n in fitter._free_names if n in physical}
+
+    def total(values):
+        return term.log_prob({**physical, **values}, fitter._data_args)
+
+    assert float(jax.jit(total)(free)) == pytest.approx(float(total(free)), rel=1e-12)
+    values = np.array([float(v) for v in jax.grad(total)(free).values()])
+    assert np.all(np.isfinite(values)) and np.any(values != 0.0)
+
+
+def test_a_joint_fit_with_marginalized_calibration_records_a_decline():
     from tests.contract._engagement import assert_declined
 
-    assert_declined(fitter, "line_treatment.line_columns", "no rule yet")
+    fitter = fixtures._joint_fitter(eline="marginalized", fit_kw={"calibration_marginalize": True})
+    assert_declined(fitter, "line_treatment.line_columns", "calibration")
 
 
 @pytest.mark.parametrize(

@@ -10,7 +10,7 @@ user's own) returns ``None`` and is called directly.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from tengri.inference.channels import CalibrationSpec, LineSpec, NoiseSpec
@@ -101,6 +101,11 @@ def _calibration_of(member):
 
 
 def _line_spec_of(member):
+    spec = _line_spec_without_columns(member)
+    return replace(spec, band_columns=getattr(member, "band_columns", False))
+
+
+def _line_spec_without_columns(member):
     if isinstance(member, ELineFittedLikelihood):
         return LineSpec(mode="fitted", amplitude_names=tuple(member.amplitude_names))
     if isinstance(member, CloudyELineMarginalizedLikelihood):

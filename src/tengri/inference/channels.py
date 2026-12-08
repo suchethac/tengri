@@ -195,6 +195,10 @@ class LineSpec:
         Catalog-to-model line matching of a model prior.
     amplitude_names : tuple of str, optional
         Parameters holding fitted amplitudes.
+    band_columns : bool, optional
+        The lines also have columns in the photometric bands: ``eline_design`` stacks the band
+        responses (first) over the spectrum pixel profiles of a joint fit, so each line has
+        one amplitude shared by both blocks; a photometry-only fit has only the band rows.
     """
 
     mode: str
@@ -206,6 +210,7 @@ class LineSpec:
     match_index: Any = None
     matched: Any = None
     amplitude_names: tuple = ()
+    band_columns: bool = False
 
 
 @dataclass(frozen=True, eq=False)
@@ -332,9 +337,23 @@ def _photometry_applies(data, noise):
     return _is_phot(noise) and not _band_lines_marginalized(noise)
 
 
+def _band_lines(noise):
+    """The lines have columns in the bands (one amplitude per line, shared with the spectrum)."""
+    return noise.lines is not None and noise.lines.band_columns
+
+
 def _band_lines_marginalized(noise):
-    """Photometry-only data whose line amplitudes are integrated out of the bands."""
-    return noise.data_type == "photometry" and _lines_marginalized(noise)
+    """Line amplitudes integrated out of the bands, with the spectrum's when there is one."""
+    return _band_lines(noise) and _lines_marginalized(noise)
+
+
+def _design_rows(preds, noise, block):
+    """Rows of the line design of one block: a joint fit stacks the bands over the pixels."""
+    design = preds.eline_design
+    if noise.data_type != "joint" or not _band_lines(noise):
+        return design
+    n_phot = jnp.shape(preds.phot_fnu)[0]
+    return design[:n_phot] if block == "phot" else design[n_phot:]
 
 
 def _present(data, noise):
@@ -404,7 +423,8 @@ def _n_present(obs, present):
 def _photometry_loglik(preds, data, noise):
     pred, obs, err, present = _phot_inputs(preds, data, noise)
     if _band_lines_fitted(noise):
-        pred = fitted_line_model(pred, preds.eline_design, _fitted_amplitudes(preds, noise))
+        design = _design_rows(preds, noise, "phot")
+        pred = fitted_line_model(pred, design, _fitted_amplitudes(preds, noise))
     if noise.student_t:
         return _student_t_with_presence(
             pred, obs, err, floor_value(preds.params, noise.f_cal_param), noise.dof, present
@@ -468,7 +488,7 @@ def _fitted(noise):
 
 
 def _band_lines_fitted(noise):
-    return noise.data_type == "photometry" and _fitted(noise)
+    return _band_lines(noise) and _fitted(noise)
 
 
 def _fitted_amplitudes(preds, noise):
@@ -490,7 +510,8 @@ def _spectrum_model(preds, noise):
     """The predicted spectrum, with fitted line amplitudes added when they are latent."""
     if not _fitted(noise):
         return preds.spec_fnu
-    return fitted_line_model(preds.spec_fnu, preds.eline_design, _fitted_amplitudes(preds, noise))
+    design = _design_rows(preds, noise, "spec")
+    return fitted_line_model(preds.spec_fnu, design, _fitted_amplitudes(preds, noise))
 
 
 def _chol(data, noise):
@@ -603,11 +624,20 @@ def _lines_applies(data, noise):
 
 
 def _line_block(preds, data, noise):
-    """Model, data and error of the block carrying the line columns."""
-    block, model = (
-        ("phot", preds.phot_fnu) if _band_lines_marginalized(noise) else ("spec", preds.spec_fnu)
-    )
-    return model, _part(data["data"], block, noise), _part(data["noise"], block, noise)
+    """Model, data and error the line amplitudes are marginalized over.
+
+    The spectrum, the bands of a photometry-only fit, or the bands then the pixels of a joint
+    fit with band columns (the order of ``eline_design``); each datum keeps its own error.
+    """
+    if not _band_lines(noise):
+        return (
+            preds.spec_fnu,
+            _part(data["data"], "spec", noise),
+            _part(data["noise"], "spec", noise),
+        )
+    if noise.data_type == "joint":
+        return jnp.concatenate([preds.phot_fnu, preds.spec_fnu]), data["data"], data["noise"]
+    return preds.phot_fnu, data["data"], data["noise"]
 
 
 def _lines_loglik(preds, data, noise, diagnostics=False):
