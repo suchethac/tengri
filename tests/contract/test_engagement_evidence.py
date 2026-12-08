@@ -265,3 +265,47 @@ def test_engagement_report_reads_the_batch_refusal_by_its_approx_key(
     state = engagement_reports(model)[0].state_of("approx.wave_precomp")
     assert state.state == "declined"
     assert "age_binned" in state.reason
+
+
+def _cue_model(obs, mode, approx):
+    """A photometry Cue model on the FSPS ssp; per-age and young/old have no table (#3573)."""
+    from pathlib import Path
+
+    from tests._old_lyc_ssp import ssp_with_old_lyc
+
+    if not Path("data/cue_weights.npz").is_file():
+        pytest.skip("needs data/cue_weights.npz")
+    return SEDModel.build(
+        ssp_data=ssp_with_old_lyc(),
+        observation=obs,
+        sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "all_params": Fixed(DEFAULT), "ionizing_combine": mode},
+        redshift=Fixed(0.1),
+        approx=approx,
+    )
+
+
+@pytest.mark.parametrize("mode", ["per_age", "young_old"])
+def test_explicit_feature_precomp_refuses_non_composite_cue(mode, synthetic_tophat_obs):
+    from tengri.forward.sed_model import FeaturePrecomp
+
+    model = _cue_model(synthetic_tophat_obs, mode, approx=None)
+    with pytest.raises(PrecomputeRefusal, match=f"Cue has no table.*ionizing_combine='{mode}'"):
+        model.with_approx(FeaturePrecomp())
+
+
+@pytest.mark.parametrize(
+    ("mode", "prefix"),
+    [
+        ("per_age", "per-age Cue has no table; the exact path serves"),
+        ("young_old", "young_old Cue has no table; the exact path serves"),
+    ],
+)
+def test_auto_records_non_composite_cue_decline(monkeypatch, mode, prefix, synthetic_tophat_obs):
+    from tengri.inference import fitter
+
+    monkeypatch.setattr(fitter, "_has_line_adjacent_channel", lambda m: False)
+    monkeypatch.setattr(fitter, "_feature_precomp_can_pay", lambda m, **kw: True)
+    model = _cue_model(synthetic_tophat_obs, mode, approx=None)
+    assert fitter.Fitter._add_feature_precomp(None, model, warn_on_failure=False) is model
+    assert model.band_table_decline("approx", "feature_precomp").reason.startswith(prefix)

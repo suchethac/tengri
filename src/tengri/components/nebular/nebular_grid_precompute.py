@@ -756,6 +756,25 @@ def _refuse_tabulated_metallicity(model):
     )
 
 
+def _refuse_non_composite_cue(model):
+    """Refuse a per-age or young/old Cue: its per-photon lines depend on the SFH.
+
+    The per-Q_H table assumes per-photon line output independent of the SFH. That holds
+    roughly for ``composite``; under ``per_age`` [O III] per photon moves ~17% between a
+    constant SFR and a 3 Myr burst, so the table cannot serve it.
+    """
+    backend = getattr(_nebular_component(model), "backend", None)
+    combine = getattr(backend, "ionizing_combine", "composite")
+    if combine == "composite":
+        return
+    label = "per-age" if combine == "per_age" else combine
+    raise PrecomputeRefusal(
+        f"{label} Cue has no table; the exact path serves. Its per-photon line output "
+        "depends on the star formation history, which the per-Q_H table does not carry "
+        f"(ionizing_combine={combine!r})."
+    )
+
+
 # Shape probe (#3526). The per-Q_H table is built on a constant-SFR stand-in, and the
 # per-photon line luminosity depends on the ionizing spectrum, which depends on the
 # SFH: a quenched history's ionizing mix differs from the stand-in's. A tabulated SFH
@@ -1498,6 +1517,7 @@ def precompute_nebular_grid(
     )
 
     _refuse_tabulated_metallicity(model)
+    _refuse_non_composite_cue(model)
 
     met_nodes = _ssp_met_nodes(model) if snap_met_to_ssp_nodes else None
 

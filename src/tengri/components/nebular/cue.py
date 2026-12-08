@@ -1267,9 +1267,10 @@ class CueBackend(NebularBackendDefaults):
     **Precomputation**: If ``ssp_data`` is provided, ionizing spectrum
     parameters are precomputed once at init time via
     ``precompute_ionizing_params_table``. At inference time, values are
-    interpolated bilinearly on the (metallicity, age) grid for fast
-    gradient evaluation. Warnings are emitted if the SSP appears to have
-    baked-in nebular emission (wNE), which violates Cue's assumptions.
+    interpolated on the (metallicity, age) grid (linear in age, native-slope
+    PCHIP across metallicity) for fast gradient evaluation. Warnings are emitted
+    if the SSP appears to have baked-in nebular emission (wNE), which violates
+    Cue's assumptions.
 
     **Response to ``neb_logU``**: ``neb_logU`` is passed unchanged as
     Cue's ``gas_logu``, the inner-face U at R = 10^19 cm (trained range
@@ -1682,8 +1683,9 @@ class CueBackend(NebularBackendDefaults):
     ) -> tuple[jnp.ndarray, float]:
         """Get precomputed ionizing params at (Z, age) via interpolation.
 
-        Retrieves cached ionizing spectrum parameters and Q_H via bilinear
-        interpolation on the SSP (metallicity, age) grid. Returns (None, None)
+        Retrieves cached ionizing spectrum parameters and Q_H via interpolation
+        on the SSP (metallicity, age) grid: linear in age, native-slope PCHIP
+        across metallicity. Returns (None, None)
         if precomputation was not requested at initialization.
 
         Parameters
@@ -1705,7 +1707,7 @@ class CueBackend(NebularBackendDefaults):
 
         Notes
         -----
-        **JIT-compatible**: yes, bilinear interpolation uses ``jnp`` primitives.
+        **JIT-compatible**: yes, the interpolation uses ``jnp`` primitives.
 
         **Caching**: Results are precomputed once at CueBackend.__init__ if
         ``ssp_data`` is provided. Subsequent calls perform fast interpolation
