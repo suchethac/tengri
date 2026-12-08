@@ -2299,40 +2299,40 @@ def _rows_from_registry(registry: dict, *, kind: str) -> list[dict]:
     ]
 
 
-def list_components(*, status: str | None = None) -> _RegistryTable:
-    """List the SEDModelComponent classes registered by name.
+def list_components() -> _RegistryTable:
+    """List every SEDModelComponent class the build dispatches to.
 
-    Reads the live component registry, so a component that declares itself
-    with ``name = ...`` appears here without any edit to this module.
-
-    Parameters
-    ----------
-    status : str, optional
-        Filter to one status.
+    The build reaches each component through ``_REGISTRY`` (single dispatch),
+    except stellar, which ``component_factory`` imports directly (the one
+    permanent exception). Both are read here, so a component that declares
+    itself with ``name = ...`` appears without any edit to this module.
 
     Returns
     -------
     _RegistryTable
         One row per component: ``name``, ``kind``, ``status``, ``citation``,
-        ``module``, ``short_doc``, ``use``.
+        ``family`` (the ``tengri.components`` subpackage: ``stellar``, ``dust``,
+        ``agn``, ...), ``module``, ``short_doc``, ``use``.
     """
     from tengri.components.sed_model_component import _REGISTRY
+    from tengri.components.stellar.component import StellarSEDComponent
 
-    out = _rows_from_registry(_REGISTRY, kind="component")
-    for row, cls in zip(out, _REGISTRY.values(), strict=True):
+    classes = {**_REGISTRY, StellarSEDComponent.name: StellarSEDComponent}
+    out = _rows_from_registry(classes, kind="component")
+    for row in out:
+        cls = classes[row["name"]]
+        parts = cls.__module__.split(".")
+        # ``tengri.components.<family>.…``; a class defined in a notebook has no family.
+        row["family"] = parts[2] if parts[:2] == ["tengri", "components"] else "external"
         row["module"] = cls.__module__
-    out = _filter_menu(out, "status", status, listing="list_components")
     return _RegistryTable(sorted(out, key=lambda m: m["name"]))
 
 
-def list_imfs(*, status: str | None = None) -> _RegistryTable:
+def list_imfs() -> _RegistryTable:
     """List the initial mass functions the stellar population model implements.
 
     Parameters
     ----------
-    status : str, optional
-        Filter to one status.
-
     Returns
     -------
     _RegistryTable
@@ -2342,18 +2342,14 @@ def list_imfs(*, status: str | None = None) -> _RegistryTable:
     from tengri.components.stellar.sps.mass_remaining import _IMF_REGISTRY
 
     out = _rows_from_registry(_IMF_REGISTRY, kind="imf")
-    out = _filter_menu(out, "status", status, listing="list_imfs")
     return _RegistryTable(sorted(out, key=lambda m: m["name"]))
 
 
-def list_foreground_laws(*, status: str | None = None) -> _RegistryTable:
+def list_foreground_laws() -> _RegistryTable:
     """List the extinction laws usable for the Milky Way foreground screen.
 
     Parameters
     ----------
-    status : str, optional
-        Filter to one status.
-
     Returns
     -------
     _RegistryTable
@@ -2363,18 +2359,14 @@ def list_foreground_laws(*, status: str | None = None) -> _RegistryTable:
     from tengri.components.dust.foreground import FOREGROUND_LAWS
 
     out = _rows_from_registry(FOREGROUND_LAWS, kind="foreground_law")
-    out = _filter_menu(out, "status", status, listing="list_foreground_laws")
     return _RegistryTable(sorted(out, key=lambda m: m["name"]))
 
 
-def list_spatial_models(*, status: str | None = None) -> _RegistryTable:
+def list_spatial_models() -> _RegistryTable:
     """List the spatial morphology models (``SpatialModelComponent`` subclasses).
 
     Parameters
     ----------
-    status : str, optional
-        Filter to one status.
-
     Returns
     -------
     _RegistryTable
@@ -2384,7 +2376,6 @@ def list_spatial_models(*, status: str | None = None) -> _RegistryTable:
     from tengri.components.spatial_model_component import _SPATIAL_REGISTRY
 
     out = _rows_from_registry(_SPATIAL_REGISTRY, kind="spatial_model")
-    out = _filter_menu(out, "status", status, listing="list_spatial_models")
     return _RegistryTable(sorted(out, key=lambda m: m["name"]))
 
 
@@ -2393,8 +2384,8 @@ def list_approx_configs(*, status: str | None = None) -> _RegistryTable:
 
     Each row is a component whose photometry or line response can be served
     from a precomputed table. ``short_doc`` is the first line of the adapter
-    module's docstring. An adapter whose module fails to import is listed with
-    ``status='broken'`` and the import error as its summary, not dropped.
+    module's docstring. An adapter whose module raises ``ImportError`` on import is
+    listed with ``status='broken'`` and the import error as its summary, not dropped.
 
     Parameters
     ----------

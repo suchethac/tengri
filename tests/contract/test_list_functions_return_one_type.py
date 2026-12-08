@@ -391,12 +391,46 @@ def test_list_presets_is_the_presets_module_function():
     assert tengri.list_presets is presets_list
 
 
-def test_list_components_reads_the_real_component_registry():
-    """No hand table: the rows are exactly the SEDModelComponent registry keys."""
+def test_list_components_lists_every_class_a_built_model_chains(
+    synthetic_ssp_wide, synthetic_tophat_obs
+):
+    """Checked against a model the build constructs, not against the registry.
+
+    Comparing the lister with ``_REGISTRY`` cannot see stellar, which the build
+    imports directly, nor a family whose rows the registry keys under variant
+    names (dust is ``two_component``, ``single_component``, ...). The chain a
+    built default model holds is the ground truth: each class in it must be
+    listed, and the stellar and dust families must appear.
+    """
+    from tengri import DEFAULT, FREE, Fixed, SEDModel
+
+    model = SEDModel.build(
+        ssp_data=synthetic_ssp_wide,
+        observation=synthetic_tophat_obs,
+        sfh={"type": "dpl", "all_params": FREE},
+        dust_attenuation={"type": "two_component", "law": "calzetti", "all_params": FREE},
+        dust_emission={"type": "dale2014", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        redshift=Fixed(0.05),
+    )
+    rows = tengri.list_components()
+    listed_modules = {row["module"] for row in rows}
+    chained_modules = {type(c).__module__ for c in model._build_component_chain()}
+    assert chained_modules <= listed_modules, (
+        f"built but not listed: {sorted(chained_modules - listed_modules)}"
+    )
+    families = {row["family"] for row in rows}
+    assert {"stellar", "dust"} <= families, f"families listed: {sorted(families)}"
+
+
+def test_list_components_gives_a_notebook_class_an_external_family(monkeypatch):
+    """A component defined in a notebook (``__main__``) must list, not raise."""
     from tengri.components.sed_model_component import _REGISTRY
 
-    names = tengri.list_components().names()
-    assert sorted(names) == sorted(_REGISTRY)
+    probe = type("Probe", (), {"__module__": "__main__", "__doc__": "probe component"})
+    monkeypatch.setitem(_REGISTRY, "probe_external", probe)
+    row = next(r for r in tengri.list_components() if r["name"] == "probe_external")
+    assert row["family"] == "external"
 
 
 def test_the_hand_component_table_is_gone():
@@ -430,7 +464,14 @@ def test_list_spatial_models_names_are_the_spatial_registry():
 
 
 @pytest.mark.parametrize(
-    "lister", ["list_imfs", "list_foreground_laws", "list_approx_configs", "list_spatial_models"]
+    "lister",
+    [
+        "list_components",
+        "list_imfs",
+        "list_foreground_laws",
+        "list_approx_configs",
+        "list_spatial_models",
+    ],
 )
 def test_new_listers_carry_the_menu_columns(lister):
     rows = getattr(tengri, lister)()
