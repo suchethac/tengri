@@ -422,12 +422,13 @@ def _build_param_registry(
             defaults[pname] = default
 
     # A spectrum that fits lines reads every eline parameter. A model that only renders lines
-    # declares just the default kinematic pair (eline_sigma_kms, eline_delta_v_kms); declared,
-    # not read by the forward model.
+    # (a line-rendering nebular backend, or the composable shock) declares just the default
+    # kinematic pair (eline_sigma_kms, eline_delta_v_kms), which sets the width of its lines.
     from tengri.components.nebular._models import nebular_mode_renders_lines
 
     fits_lines = eline_mode in ("marginalized", "fitted")
-    if fits_lines or (isinstance(nebular, str) and nebular_mode_renders_lines(nebular)):
+    renders_lines = shock or (isinstance(nebular, str) and nebular_mode_renders_lines(nebular))
+    if fits_lines or renders_lines:
         eline_bucket = _resolve_lazy_bucket("_ELINE_PARAMS")
         for pname, (desc, check, err, default) in eline_bucket.items():
             if fits_lines or pname in ("eline_sigma_kms", "eline_delta_v_kms"):

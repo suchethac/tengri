@@ -199,20 +199,20 @@ class TestShockEmissionSed:
 
     def test_sed_has_peaks_at_line_wavelengths(self, wavelength):
         """SED should have peaks near Hα 6563 Å."""
-        sed = compute_shock_sed(wavelength, 300.0, 1e8, line_sigma_aa=2.0)
+        sed = compute_shock_sed(wavelength, 300.0, 1e8, line_sigma_kms=120)
         ha_region = jnp.abs(wavelength - 6563.0) < 10.0
         assert jnp.max(sed[ha_region]) > jnp.median(sed[sed > 0]) * 10
 
     def test_delta_function_mode(self, wavelength):
         """Delta-function mode should produce at most N_lines non-zero pixels."""
-        sed = compute_shock_sed(wavelength, 300.0, 1e6, line_sigma_aa=0.0)
+        sed = compute_shock_sed(wavelength, 300.0, 1e6, line_sigma_kms=0)
         n_nonzero = int(jnp.sum(sed > 0))
         assert n_nonzero <= _n_lines()
 
     def test_gaussian_mode_broader(self, wavelength):
         """Gaussian mode should spread flux over more pixels than narrow mode."""
-        sed_narrow = compute_shock_sed(wavelength, 300.0, 1e6, line_sigma_aa=1.0)
-        sed_broad = compute_shock_sed(wavelength, 300.0, 1e6, line_sigma_aa=5.0)
+        sed_narrow = compute_shock_sed(wavelength, 300.0, 1e6, line_sigma_kms=60)
+        sed_broad = compute_shock_sed(wavelength, 300.0, 1e6, line_sigma_kms=300)
         assert int(jnp.sum(sed_broad > 1e-30)) > int(jnp.sum(sed_narrow > 1e-30))
 
     def test_luminosity_scales_linearly(self, wavelength):
@@ -257,7 +257,7 @@ class TestShockDifferentiable:
         wave = jnp.linspace(3000.0, 8000.0, 500)
 
         def _total_flux(v):
-            return jnp.sum(compute_shock_sed(wave, v, 1e6, line_sigma_aa=2.0))
+            return jnp.sum(compute_shock_sed(wave, v, 1e6, line_sigma_kms=120))
 
         grad_jax = float(jax.grad(_total_flux)(300.0))
         grad_fd = fd_grad(_total_flux, 300.0)
@@ -277,7 +277,7 @@ class TestShockDifferentiable:
         wave = jnp.linspace(3000.0, 8000.0, 500)
 
         def _total_flux(lum):
-            return jnp.sum(compute_shock_sed(wave, 300.0, lum, line_sigma_aa=2.0))
+            return jnp.sum(compute_shock_sed(wave, 300.0, lum, line_sigma_kms=120))
 
         grad_jax = float(jax.grad(_total_flux)(1e6))
         grad_fd = fd_grad(_total_flux, 1e6)
