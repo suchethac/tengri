@@ -79,6 +79,7 @@ def _resolve_qsogen_kwargs(params: dict, agn_log_lbol: float) -> dict:
         agn_emline_scale=params.get("agn_emline_scale", _QSOGEN_KW_DEFAULTS["agn_emline_scale"]),
         agn_ebv=params.get("agn_ebv", _QSOGEN_KW_DEFAULTS["agn_ebv"]),
         agn_bcnorm=params.get("agn_bcnorm", _QSOGEN_KW_DEFAULTS["agn_bcnorm"]),
+        agn_log_lbol_shape=params.get("agn_log_lbol_shape"),
     )
 
 
