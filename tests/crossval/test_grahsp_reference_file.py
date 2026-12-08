@@ -113,7 +113,21 @@ def test_parameter_sets(ref_file):
 
 
 def test_contributions_finite(ref_file):
-    """All contribution spectra have finite non-negative values."""
+    """All contribution spectra have finite values; all but the signed terms are non-negative.
+
+    Signed terms: the silicate feature (emission and absorption) and the dust
+    attenuation deltas, which remove flux (non-positive, or a 1e-9 sign flip).
+    """
+    signed = {
+        "agn.activate_Torus_Si",
+        "netzer_mn12.agn.activate_TorusSi",
+        "attenuation.agn.activate_Disk",
+        "attenuation.agn.activate_EmLines_BL",
+        "attenuation.agn.activate_EmLines_NL",
+        "attenuation.agn.activate_FeLines",
+        "attenuation.agn.activate_Torus",
+        "attenuation.agn.activate_Torus_Si",
+    }
     grid = ref_file["wavelength_nm"][:]
 
     for group_name in ref_file:
@@ -127,7 +141,8 @@ def test_contributions_finite(ref_file):
 
             # Check finite (all contributions must have finite values)
             assert np.all(np.isfinite(data)), f"{group_name}/{ds_name} has non-finite values"
-            assert np.all(data >= 0), f"{group_name}/{ds_name} has negative contributions"
+            if ds_name not in signed:
+                assert np.all(data >= 0), f"{group_name}/{ds_name} has negative contributions"
 
 
 def test_fiducial_bbb_nonzero_at_510nm(ref_file):

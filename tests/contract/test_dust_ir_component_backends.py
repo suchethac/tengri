@@ -53,7 +53,8 @@ class TestDraine2021PAHIRComponent:
     def test_predict_signature(self):
         """Draine2021PAHIR.predict has correct signature."""
         comp = Draine2021PAHIRSEDComponent()
-        wave = jnp.logspace(0, 4, 100)
+        # Angstrom grid inside the PAHspec range (1.006-8000 um); outside it emission is zero.
+        wave = jnp.logspace(4, 7, 100)
         sed_in = jnp.ones_like(wave)
         # predict gets prefix-stripped names (``lgU``, not ``dust_lgU``), as slice_params
         # gives them.
@@ -66,7 +67,10 @@ class TestDraine2021PAHIRComponent:
 
         assert isinstance(sed_out, jnp.ndarray)
         assert sed_out.shape == sed_in.shape
+        assert isinstance(published, dict)
         assert "sed_dust_ir" in published
+        assert jnp.all(jnp.isfinite(published["sed_dust_ir"]))
+        assert jnp.max(published["sed_dust_ir"]) > 0
         assert jnp.any(sed_out != sed_in)
 
     def test_inputs_outputs_contract(self):
