@@ -18,7 +18,7 @@ script separates the two questions the gap raises:
    and appends a JSONL row with cold/warm walls and gradient counts, the
    library-side twin of ``benchmark_laplace_nuts_20s.py``'s harness rows.
 
-Every wall here is a *warm* wall (second call in the process) unless labelled
+Every wall here is a *warm* wall (second call in the process) unless labeled
 cold. ``row`` also records the cold wall, which is what a notebook sees, and
 which the persistent JAX compile cache halves between the first and second
 process on a box.
