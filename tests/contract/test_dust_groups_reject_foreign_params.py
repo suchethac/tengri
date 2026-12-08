@@ -562,6 +562,32 @@ class TestFullNameSpelling:
         assert "dust_tau_bc" in spec.free_params
 
 
+class TestAstrodustRefusesQpah:
+    """The shipped astrodust grid has one fiducial size distribution, no qPAH axis.
+
+    ``dust_qpah`` is therefore not a parameter the astrodust variant reads: a set
+    value, a FREE prior and the ``all_params`` wildcard must all leave it out.
+    """
+
+    def test_fixed_qpah_is_refused(self):
+        with pytest.raises(ParameterError) as exc_info:
+            build_groups(
+                dust_emission={"type": "astrodust", "all_params": WILDCARD, "qpah": Fixed(2.5)}
+            )
+        message = str(exc_info.value)
+        assert "'qpah'" in message
+        assert "astrodust" in message
+
+    def test_free_qpah_is_refused(self):
+        with pytest.raises(ParameterError):
+            build_groups(dust_emission={"type": "astrodust", "all_params": WILDCARD, "qpah": FREE})
+
+    def test_all_params_free_does_not_free_qpah(self):
+        spec = build_groups(dust_emission={"type": "astrodust", "all_params": FREE})
+        assert not [p for p in spec.free_params if "qpah" in p]
+        assert "dust_lgU" in spec.free_params
+
+
 class TestWildcardOnlyBuildsUnaffected:
     """A group with no per-parameter key at all is untouched by the guard."""
 
