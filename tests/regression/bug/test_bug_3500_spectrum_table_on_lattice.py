@@ -250,6 +250,51 @@ def test_runtime_redshift_without_a_range_refuses_the_no_resolution_lattice(ssp_
         promoted.predict_spectrum({"redshift": 0.25})
 
 
+def test_table_declines_a_runtime_redshift_with_no_range(ssp_data_wne):
+    """The table's cells are built for a redshift range; a rangeless promotion runs exact."""
+    kwargs = dict(wave_obs=_COARSE, resample="point", resolution=2000.0, sigma_v=Fixed(150.0))
+    table = _build(ssp_data_wne, approx=SpectrumPrecomp(), **kwargs)
+    assert table._approx.get("spectrum_precomp")
+    with pytest.warns(UserWarning, match="runtime redshift with no declared range"):
+        promoted = table.with_runtime_redshift()
+    assert not promoted._approx.get("spectrum_precomp")
+    assert "runtime redshift" in _recorded_reason(promoted)
+    fixed = _build(ssp_data_wne, approx=None, redshift=Fixed(0.25), **kwargs)
+    # Measured 150 times the peak when the placeholder's table was read.
+    assert (
+        _max_rel(promoted.predict_spectrum({"redshift": 0.25}), fixed.predict_spectrum({})) < 3e-4
+    )
+
+
+def test_joint_promotion_judges_the_catalog_range_not_the_placeholder(ssp_data_wne):
+    """At the placeholder z = 0.1 no pixel is blueward of Lyman-alpha; at z = 3 they are."""
+    from tengri import Photometry, WavePrecomp
+
+    obs = Observation(
+        photometry=Photometry.from_names(["sdss_g", "sdss_r", "sdss_i"]),
+        spectroscopy=Spectroscopy(resample="conserving", wave_obs=_COARSE, resolution=2000.0),
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        base = SEDModel.build(
+            ssp_data=ssp_data_wne,
+            observation=obs,
+            redshift=Fixed(_Z),
+            sfh={"type": "tsnorm", "all_params": Fixed(DEFAULT)},
+            neb={"type": "none"},
+            igm={"type": "madau"},
+        )
+        model = SEDModel(
+            base.spec.merge_observation_params(sigma_v_kms=Fixed(150.0)),
+            ssp_data_wne,
+            observation=obs,
+            approx=WavePrecomp(catalog_z_range=(0.05, 3.0)),
+        )
+    assert not model._approx.get("spectrum_precomp")
+    assert "Lyman-alpha" in _recorded_reason(model)
+    assert "Lyman-alpha" in model._spectrum_auto_exact_reason(model.observation)
+
+
 def _recorded_reason(model):
     decline = model.band_table_decline("stellar", "spectrum_table")
     return None if decline is None else decline.reason

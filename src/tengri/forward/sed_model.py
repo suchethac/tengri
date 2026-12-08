@@ -3356,6 +3356,18 @@ class SEDModel:
             return None
         return self._fixed_sigma_v_kms()
 
+    def _runtime_redshift_has_no_range(self) -> bool:
+        """Whether redshift is a runtime input with no declared range.
+
+        The spec's fixed value is then a placeholder, and a lattice built for it does not
+        cover the galaxy.
+        """
+        return (
+            self._z_runtime
+            and self._catalog_z_range is None
+            and self.spec.get_distribution("redshift").is_fixed
+        )
+
     def _lattice_window_static(self, wave_obs_np):
         """Static ln-lambda lattice for the velocity dispersion on this spectrum (#3436).
 
@@ -3368,13 +3380,7 @@ class SEDModel:
 
         if wave_obs_np is None:
             return None
-        if (
-            self._z_runtime
-            and self._catalog_z_range is None
-            and self.spec.get_distribution("redshift").is_fixed
-        ):
-            # A runtime redshift with no declared range: the spec's fixed value is a
-            # placeholder, and a lattice built for it does not cover the galaxy.
+        if self._runtime_redshift_has_no_range():
             return None
         ends = _redshift_ends(self.spec, self._catalog_z_range)
         if not ends or len(ends) > 2 or not np.all(np.isfinite(ends)):
@@ -3422,11 +3428,7 @@ class SEDModel:
         resolution = np.asarray(spectro.resolution) / self._prior_lower_bound("lsf_scale", 1.0)
         wave_obs = np.asarray(spectro.wave_obs)
         curve = self._sigma_lib_curve_for(self.ssp_data)
-        ends = [
-            z
-            for z in _redshift_ends(self.spec, getattr(self, "_catalog_z_range", None))
-            if np.isfinite(z)
-        ]
+        ends = [z for z in _redshift_ends(self.spec, self._catalog_z_range) if np.isfinite(z)]
         widths = [
             lsf_sigma_eff_kms(
                 resolution,
@@ -3471,6 +3473,11 @@ class SEDModel:
             return "an observation with no spectroscopy"
         if getattr(spectro, "resolution_matrix", None) is not None:
             return "a banded resolution matrix; it applies a Gaussian instrument kernel"
+        if self._runtime_redshift_has_no_range():
+            return (
+                "a runtime redshift with no declared range; its lattice is built for a "
+                "redshift range"
+            )
         if self._spectrum_lut_needs_pixel_integral(observation):
             return None
         floor = _POINT_NARROW_KERNEL_KMS[0]
@@ -3499,11 +3506,7 @@ class SEDModel:
         spectro = getattr(observation, "spectroscopy", None)
         if spectro is None or self.spec.dust_model in ("off", "wg00"):
             return 0.0
-        ends = [
-            z
-            for z in _redshift_ends(self.spec, getattr(self, "_catalog_z_range", None))
-            if np.isfinite(z)
-        ]
+        ends = [z for z in _redshift_ends(self.spec, self._catalog_z_range) if np.isfinite(z)]
         wave_obs = np.asarray(spectro.wave_obs, dtype=np.float64)
         rest = np.arange(wave_obs[0] / (1.0 + max(ends)), wave_obs[-1] / (1.0 + min(ends)), 0.05)
         largest = 0.0
@@ -3527,7 +3530,7 @@ class SEDModel:
         spectro = getattr(observation, "spectroscopy", None)
         if spectro is None or not self.spec.apply_igm:
             return False
-        z_hi = max(_redshift_ends(self.spec, getattr(self, "_catalog_z_range", None)))
+        z_hi = max(_redshift_ends(self.spec, self._catalog_z_range))
         wave_blue = float(np.min(np.asarray(spectro.wave_obs, dtype=np.float64)))
         return not np.isfinite(z_hi) or wave_blue / (1.0 + z_hi) < _LYMAN_ALPHA_AA
 
@@ -3831,6 +3834,12 @@ class SEDModel:
         check_ssp_flux_not_splat(ssp_data.ssp_flux)
         self.ssp_data = ssp_data
         self._band_tables: dict[str, dict[str, BandTable | Decline]] = {}
+        # Runtime redshift (#3505): z arrives through ``params`` at every call, so no
+        # build-time quantity may bake it. Set by ``with_runtime_redshift``; a catalog
+        # range (``WavePrecomp(catalog_z_range=...)``, read where ``approx`` is parsed)
+        # implies it.
+        self._catalog_z_range: tuple[float, float] | None = None
+        self._z_runtime: bool = bool(z_runtime)
 
         # AGB circumstellar dust-shell weighting (#2534): a Fixed weight is
         # baked directly into a NEW ssp_data here, before anything (the
@@ -3949,6 +3958,12 @@ class SEDModel:
                     "approx=True, approx='wave_precomp') were removed."
                 )
             self._approx = self._DEFAULT_APPROX
+            # The catalog range is read before the tables are resolved: their gates judge
+            # the pixels over the redshifts the model can take, not at the placeholder.
+            cz = wave_cfgs[0].catalog_z_range if wave_cfgs else None
+            if cz is not None:
+                self._catalog_z_range = (float(cz[0]), float(cz[1]))
+                self._z_runtime = True
             if wave_cfgs:
                 self._resolve_wave_precomp(wave_cfgs[0])
             if spec_cfgs:
@@ -4024,11 +4039,6 @@ class SEDModel:
         # forward pass then reads ``params["redshift"]`` at runtime, so a
         # single SEDModel handles many per-galaxy ``Fixed(z)`` values
         # without recompiling. See ``docs/dev/cross-compile-fixed-z-design.md``.
-        self._catalog_z_range: tuple[float, float] | None = None
-        # Runtime redshift (#3505): z arrives through ``params`` at every call, so no
-        # build-time quantity may bake it. Set by ``with_runtime_redshift``; a
-        # catalog range implies it (checked below).
-        self._z_runtime: bool = bool(z_runtime)
         if self._approx["wave_precomp"]:
             redshift_dist = spec.get_distribution("redshift")
             # ``catalog_z_range`` is a WavePrecomp-only knob, so read it from the
