@@ -1036,14 +1036,14 @@ class MappingsPhotoStellarBackend(NebularBackendDefaults):
         Notes
         -----
         **JIT-compatible**: yes, delegates to predict_nebular_line_luminosities
-        and place_line_profiles, both JIT-compatible.
+        and render_nebular_lines, both JIT-compatible.
 
         **Continuum**: This backend returns lines only; no nebular continuum.
         For continuum predictions, use CloudyGridBackend or compose with
         NebularContinuumFallback.
 
         **Line profile**: Gaussian width is constant across all wavelengths.
-        For wavelength-dependent broadening, modify place_line_profiles.
+        For wavelength-dependent broadening, modify render_nebular_lines.
 
         References
         ----------

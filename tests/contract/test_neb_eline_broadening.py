@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""Intrinsic nebular emission-line broadening (velocity triweight profiles).
+"""Intrinsic nebular emission-line broadening (Gaussian profiles integrated over the grid cells).
 
-Tengri renders nebular emission lines with an intrinsic velocity-width triweight
+Tengri renders nebular emission lines with an intrinsic velocity-width Gaussian
 profile (``eline_sigma_kms``, default 100 km/s) rather than delta functions —
 matching Prospector's ``eline_sigma`` treatment. These tests lock the renderer's
 physics (flux conservation, velocity scaling, compact support), its JIT/gradient
@@ -15,10 +15,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from tengri.components.nebular._shared import (
-    place_line_profiles_velocity,
-    render_nebular_lines,
-)
+from tengri.components.nebular._shared import render_nebular_lines
 from tengri.utils.physics_constants import C_CGS, C_KM_S
 
 pytestmark = pytest.mark.contract
@@ -38,7 +35,7 @@ def test_velocity_profile_conserves_flux_across_widths():
     """∫ profile dν == Σ line_lum, independent of the line width."""
     wave = jnp.geomspace(3000.0, 9000.0, 30000)  # all three lines well inside
     totals = [
-        _integrate_nu(wave, place_line_profiles_velocity(_LW, _LL, wave, s))
+        _integrate_nu(wave, render_nebular_lines(_LW, _LL, wave, 0.0, s))
         for s in (50.0, 100.0, 300.0)
     ]
     for t in totals:
@@ -52,7 +49,7 @@ def test_velocity_scaling_equal_fwhm_in_kms():
     """A constant km/s width gives every line the same velocity FWHM (Δλ ∝ λ)."""
     sig = 150.0
     wave = jnp.linspace(4700.0, 6700.0, 60000)
-    sed = np.asarray(place_line_profiles_velocity(_LW, _LL, wave, sig))
+    sed = np.asarray(render_nebular_lines(_LW, _LL, wave, 0.0, sig))
     w = np.asarray(wave)
 
     def fwhm_kms(c):
@@ -62,16 +59,16 @@ def test_velocity_scaling_equal_fwhm_in_kms():
         return (above.max() - above.min()) / c * C_KM_S
 
     f_hb, f_ha = fwhm_kms(4861.0), fwhm_kms(6563.0)
-    # Equal in velocity space (grid-limited tolerance); triweight FWHM ≈ 2.72σ.
+    # Equal in velocity space (grid-limited tolerance); Gaussian FWHM = 2.355 sigma.
     assert f_hb == pytest.approx(f_ha, rel=0.05)
-    assert f_ha == pytest.approx(2.72 * sig, rel=0.1)
+    assert f_ha == pytest.approx(2.355 * sig, rel=0.05)
 
 
 @pytest.mark.bounds
 def test_compact_support_zero_far_from_lines():
-    """Triweight has finite support: zero well away from any line."""
+    """Far from any line the render is zero to the 9-sigma window."""
     wave = jnp.linspace(3900.0, 4100.0, 500)  # no line within (nearest is Hβ 4861)
-    sed = np.asarray(place_line_profiles_velocity(_LW, _LL, wave, 100.0))
+    sed = np.asarray(render_nebular_lines(_LW, _LL, wave, 0.0, 100.0))
     assert np.all(sed == 0.0)
 
 
@@ -79,11 +76,9 @@ def test_compact_support_zero_far_from_lines():
 def test_velocity_profile_jit_and_grad_safe():
     """The width may be a *traced* (fittable) parameter under jax.jit / jax.grad."""
     wave = jnp.linspace(4800.0, 5100.0, 4000)
-    out = jax.jit(lambda s: place_line_profiles_velocity(_LW, _LL, wave, s))(100.0)
+    out = jax.jit(lambda s: render_nebular_lines(_LW, _LL, wave, 0.0, s))(100.0)
     assert np.all(np.isfinite(np.asarray(out)))
-    g = jax.jit(jax.grad(lambda s: jnp.sum(place_line_profiles_velocity(_LW, _LL, wave, s))))(
-        100.0
-    )
+    g = jax.jit(jax.grad(lambda s: jnp.sum(render_nebular_lines(_LW, _LL, wave, 0.0, s))))(100.0)
     assert np.isfinite(g)
     assert np.any(g != 0.0), (
         "`g` is identically zero — finite is not enough, "
@@ -91,18 +86,12 @@ def test_velocity_profile_jit_and_grad_safe():
     )
 
 
-def test_zero_width_floors_to_finite_profile():
-    """σ→0 floors to a ~1-pixel profile: finite (no NaN/Inf), positive flux.
-
-    The floored degenerate width is not flux-exact on a variable (geomspace)
-    grid — that is the σ=0 corner. The guarantee is finiteness; flux exactness
-    holds for the realistic σ ≳ grid-resolution regime (see the conservation
-    test, which checks σ = 50/100/300 km/s).
-    """
+def test_zero_width_keeps_the_line_flux():
+    """Width 0 puts each line in its cell: finite, and the flux is the line luminosity."""
     wave = jnp.geomspace(3000.0, 9000.0, 30000)
-    sed = place_line_profiles_velocity(_LW, _LL, wave, 0.0)
+    sed = render_nebular_lines(_LW, _LL, wave, 0.0, 0.0)
     assert np.all(np.isfinite(np.asarray(sed)))
-    assert _integrate_nu(wave, sed) > 0.0
+    assert _integrate_nu(wave, sed) == pytest.approx(float(_LL.sum()), rel=2e-3)
 
 
 def test_render_dispatch_prefers_velocity_then_aa():

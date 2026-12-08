@@ -24,7 +24,7 @@ same constant bias at every sigma_v), so they measure directly on a real
 predicted spectrum. The absolute sqrt(sigma_gas^2 + sigma_inst^2) formula
 check instead isolates H-alpha with a clean, single-line synthetic probe
 built from the exact same rendering primitive
-(``place_line_profiles_velocity``) the real backends use, put through the
+(``render_nebular_lines``) the real backends use, put through the
 exact same kernel (``apply_lsf`` with ``sigma_lib_kms=0, sigma_v_kms=0``)
 ``Observation.predict`` now applies to the nebular/shock group.
 """
@@ -41,7 +41,7 @@ import pytest
 from scipy.optimize import curve_fit
 
 from tengri import DEFAULT, FREE, Fixed, Observation, SEDModel, Uniform, load_ssp_data
-from tengri.components.nebular._shared import place_line_profiles_velocity
+from tengri.components.nebular._shared import render_nebular_lines
 from tengri.observation.observation import _split_stellar_and_instrument_only_sed
 from tengri.observation.spectroscopy import Spectroscopy
 from tengri.observation.spectrum import apply_lsf, project_spectrum
@@ -128,8 +128,8 @@ def test_halpha_kernel_matches_instrument_only_formula():
     """
     wave_rest = jnp.linspace(6500.0, 6630.0, 20000)
     sigma_gas = 100.0
-    line_sed = place_line_profiles_velocity(
-        jnp.array([_HALPHA_REST]), jnp.array([1e40]), wave_rest, sigma_gas
+    line_sed = render_nebular_lines(
+        jnp.array([_HALPHA_REST]), jnp.array([1e40]), wave_rest, 0.0, sigma_gas
     )
     for z in (0.0, 0.05):
         wave_obs = wave_rest * (1.0 + z)
@@ -415,8 +415,8 @@ def test_mutation_line_routed_back_through_stellar_kernel_would_fail_invariance(
     """
     wave_rest = jnp.linspace(6500.0, 6630.0, 20000)
     sigma_gas = 100.0
-    line_sed = place_line_profiles_velocity(
-        jnp.array([_HALPHA_REST]), jnp.array([1e40]), wave_rest, sigma_gas
+    line_sed = render_nebular_lines(
+        jnp.array([_HALPHA_REST]), jnp.array([1e40]), wave_rest, 0.0, sigma_gas
     )
     sigma_inst_kms = 150.0
     resolution = _resolution_for_sigma_inst(sigma_inst_kms)

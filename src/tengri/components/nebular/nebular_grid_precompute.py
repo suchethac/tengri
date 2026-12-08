@@ -2365,7 +2365,7 @@ def nebular_subband_decomposition(packed, redshift, table):
         lam_c = (1.0 - w) * l2[0] + w * l2[1]
     n_filt = cont.shape[0]
     # Each line is spread over its rendered profile: a few points weighted by the
-    # triweight kernel, so a screen that steps across the line (IGM at Lyman-alpha)
+    # rendered Gaussian, so a screen that steps across the line (IGM at Lyman-alpha)
     # is averaged over the profile rather than sampled at its center.
     line_lam = jnp.asarray(table.sed_line_node_waves).reshape(-1)  # (n_lines*m,)
     w_u = jnp.asarray(table.sed_line_node_weights)  # (n_lines, m)

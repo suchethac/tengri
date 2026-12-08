@@ -636,7 +636,7 @@ class Gutkin16Backend(NebularBackendDefaults):
             Fixed Gaussian line width [Angstrom]. Takes precedence when positive.
             Default 0.
         line_sigma_kms : float, optional
-            Velocity-triweight line width [km/s]. Used when ``line_sigma_aa`` is 0.
+            Gaussian line width [km/s]. Used when ``line_sigma_aa`` is 0.
             Default 0.
 
         Returns

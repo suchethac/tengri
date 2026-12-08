@@ -2555,9 +2555,8 @@ class CueBackend(NebularBackendDefaults):
             **neb_params,
         )
 
-        # Add emission lines via the shared renderer: velocity triweight when
-        # ``line_sigma_kms > 0`` (Prospector-style intrinsic width), else the
-        # fixed-Å Gaussian / nearest-pixel delta fallbacks.
+        # Add emission lines via the shared renderer: Gaussians of the
+        # lines' velocity widths integrated over the grid cells (a width of 0 is a delta).
         neb_sed = cont_lsun + render_nebular_lines(
             line_wav, line_lum, ssp_wave, line_sigma_aa, line_sigma_kms
         )
