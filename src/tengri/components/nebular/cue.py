@@ -2466,7 +2466,6 @@ class CueBackend(NebularBackendDefaults):
         neb_fesc: float = DEFAULT_NEB_FESC,
         neb_fesc_lya: float = DEFAULT_NEB_FESC_LYA,
         neb_fdust_frac: float = DEFAULT_NEB_FDUST_FRAC,
-        line_sigma_aa: float = 0.0,
         line_sigma_kms: float = 0.0,
         template_data: Any | None = None,
         **neb_params,
@@ -2499,8 +2498,6 @@ class CueBackend(NebularBackendDefaults):
             (#2436). Reduces nebular emission via the CIGALE k-factor
             (Inoue 2011), applied to the absolute f_dust share
             ``lyc_shares(neb_fesc, neb_fdust_frac)[1]``.
-        line_sigma_aa : float
-            Gaussian width for emission lines (Angstrom). 0 = delta function.
         template_data : Any | None, optional
             Cue weights object. When provided, overrides ``self.weights``
             for JIT purposes (threading as a runtime parameter instead of
@@ -2524,10 +2521,8 @@ class CueBackend(NebularBackendDefaults):
         wavelength grid. For efficiency, parameters are resolved once and
         reused for both predictions (avoiding double computation).
 
-        **Line profiles**: Emission lines can be placed as Gaussians
-        (``line_sigma_aa > 0``) or delta functions (``line_sigma_aa = 0``).
-        Delta functions use nearest-pixel scatter-add with bin-width
-        averaging to produce proper flux units.
+        **Line profiles**: Emission lines are Gaussians of velocity width
+        ``line_sigma_kms`` integrated over the grid cells (width 0 puts a line in its cell).
 
         **Ionizing photon loss**: Controlled via ``neb_fesc`` (escape fraction)
         and ``neb_fdust_frac`` (fraction of the non-escaping budget dust
@@ -2555,12 +2550,9 @@ class CueBackend(NebularBackendDefaults):
             **neb_params,
         )
 
-        # Add emission lines via the shared renderer: velocity triweight when
-        # ``line_sigma_kms > 0`` (Prospector-style intrinsic width), else the
-        # fixed-Å Gaussian / nearest-pixel delta fallbacks.
-        neb_sed = cont_lsun + render_nebular_lines(
-            line_wav, line_lum, ssp_wave, line_sigma_aa, line_sigma_kms
-        )
+        # Add emission lines via the shared renderer: Gaussians of the
+        # lines' velocity widths integrated over the grid cells (a width of 0 is a delta).
+        neb_sed = cont_lsun + render_nebular_lines(line_wav, line_lum, ssp_wave, line_sigma_kms)
 
         # Convert from internal Lsun/Hz to erg/s/Hz
         return neb_sed * _LSUN_ERG

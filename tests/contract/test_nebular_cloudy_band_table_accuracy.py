@@ -94,8 +94,16 @@ def setup(cloudy_source):
     weights = jnp.asarray(t_gyr / tau**2 * np.exp(-t_gyr / tau) * dt * 1e9)
 
     t0 = time.perf_counter()
+    n_lines = int(np.asarray(backend.grid.line_wavelengths).shape[0])
     table = build_cloudy_band_table(
-        backend, wave, fw, ft, _REDSHIFT, _LINE_SIGMA_KMS, convention=FilterConvention.BESSELL
+        backend,
+        wave,
+        fw,
+        ft,
+        _REDSHIFT,
+        np.full(n_lines, _LINE_SIGMA_KMS),
+        np.zeros(n_lines),
+        convention=FilterConvention.BESSELL,
     )
     build_s = time.perf_counter() - t0
     return {

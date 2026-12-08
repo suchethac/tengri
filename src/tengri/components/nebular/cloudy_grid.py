@@ -1160,7 +1160,6 @@ class CloudyGridBackend(NebularBackendDefaults):
         neb_fesc: float = DEFAULT_NEB_FESC,
         neb_fesc_lya: float = DEFAULT_NEB_FESC_LYA,
         neb_fdust_frac: float = DEFAULT_NEB_FDUST_FRAC,
-        line_sigma_aa: float = 0.0,
         line_sigma_kms: float = 0.0,
         template_data: Any | None = None,
         **_kwargs,
@@ -1198,9 +1197,6 @@ class CloudyGridBackend(NebularBackendDefaults):
             Fraction of the non-escaping ionizing budget (1 - neb_fesc)
             absorbed by dust in HII regions [dimensionless, in [0, 1]].
             Default 0.0 (#2436).
-        line_sigma_aa : float
-            Gaussian line width (σ) [Angstrom]. 0 = delta function
-            (add to nearest pixel).
 
         Returns
         -------
@@ -1240,7 +1236,7 @@ class CloudyGridBackend(NebularBackendDefaults):
 
         # Add emission lines
         neb_sed = cont + render_nebular_lines(
-            jnp.asarray(line_wave), jnp.asarray(line_lum), ssp_wave, line_sigma_aa, line_sigma_kms
+            jnp.asarray(line_wave), jnp.asarray(line_lum), ssp_wave, line_sigma_kms
         )
 
         # Convert from internal Lsun/Hz to erg/s/Hz
