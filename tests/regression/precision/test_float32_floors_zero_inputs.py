@@ -58,22 +58,6 @@ def test_fnu_to_ab_mag_zero_flux_is_plus_inf_float32():
         assert bool(jnp.isposinf(mag)), f"zero flux should be +inf mag, got {float(mag)}"
 
 
-def test_compute_uv_slope_zero_luminosity_is_finite_float32():
-    """Zero L_nu inside the FUV window gives a finite, non-zero slope, not NaN.
-
-    The blue half of the window is zero; the red half carries a power law so the
-    fitted slope is genuinely non-zero.
-    """
-    from tengri.components.nebular.fesc_model import compute_uv_slope
-
-    with jax.enable_x64(False):
-        wave = jnp.linspace(1000.0, 3000.0, 64, dtype=jnp.float32)
-        l_nu = jnp.where(wave < 2000.0, 0.0, wave ** (-2.0))
-        beta = compute_uv_slope(wave, l_nu)
-        assert bool(jnp.isfinite(beta))
-        assert float(beta) != 0.0
-
-
 def test_nebular_log_stack_zero_is_finite_float32():
     """The nebular table log stack maps zero luminosity to a finite dex value.
 

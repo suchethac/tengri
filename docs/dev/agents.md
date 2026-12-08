@@ -66,7 +66,7 @@ The forward model is mid-migration from the monolithic `SEDModel` class onto the
 3. No feature flag. The monolith branch for the migrated block is deleted in the same PR that introduces the component.
 4. No placeholders, no `TODO`, no commented-out code, no stub methods.
 5. Structural conformance to the previous merged component.
-6. CHANGELOG entry must list the monolith lines deleted; an empty deletion list means the PR is not entropy-reducing.
+6. Add a `changelog.d/<slug>.md` fragment (see `changelog.d/README.md`); never edit `CHANGELOG.md` directly. It must list the monolith lines deleted; an empty deletion list means the PR is not entropy-reducing.
 
 **The `Parameters.from_components(...)` builder is deferred** until ≥5 components have landed. Until then, `_param_defs.py` continues feeding `Parameters` unchanged. Do not pre-build the component-driven parameter constructor.
 

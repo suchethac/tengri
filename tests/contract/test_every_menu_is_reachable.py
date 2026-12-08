@@ -135,21 +135,29 @@ class TestTheCensus:
             "The sweep is reading one export list; tengri has two."
         )
 
-    def test_the_two_export_lists_really_do_differ(self):
-        """Anti-vacuity for the test above.
+    def test_every_exported_menu_is_in_the_census_and_describe_reaches_it(self):
+        """Anti-vacuity for the export sweep above.
 
-        If ``dir()`` and ``__all__`` ever agreed, that test would pass without
-        exercising the union and would stop guarding anything. It would then
-        be the *census* that had quietly narrowed, which is this file's whole
-        subject, so say so out loud rather than going green.
+        ``dir()`` and ``__all__`` now agree on every ``list_*`` (all are
+        curated), so the sweep above no longer has an export-only menu to
+        find by itself. This replaces the old "the two lists differ" premise:
+        it asserts what that premise guarded, that every exported menu is
+        walked by the census and that describe() answers its first row.
         """
-        curated = {n for n in dir(tengri) if n.startswith("list_")}
-        exported = {n for n in tengri.__all__ if n.startswith("list_")}
-        assert exported - curated, (
-            "every exported list_* is now curated into dir(); the union above "
-            "no longer proves anything. Re-derive the population before "
-            "trusting these tests."
-        )
+        census = {fn.__name__ for fn in _every_menu_lister()}
+        menus = {}
+        for name in tengri.__all__:
+            fn = getattr(tengri, name, None) if name.startswith("list_") else None
+            if name == "list_all" or not callable(fn):
+                continue  # list_all is the meta-lister; census excludes it by design
+            rows = fn()
+            if isinstance(rows, list) and rows and isinstance(rows[0], dict) and "name" in rows[0]:
+                menus[name] = str(rows[0]["name"])
+        assert menus, "tengri.__all__ exports no row menu; the sweep has nothing to check."
+        absent = sorted(n for n in menus if n not in census)
+        assert not absent, f"exported menus missing from the census: {absent}"
+        unreachable = {n: first for n, first in menus.items() if not _resolves(first)}
+        assert not unreachable, f"describe() refuses the first row of these menus: {unreachable}"
 
     def test_a_curated_menu_answers_a_name_an_export_only_menu_also_prints(self):
         """Widening the population must not re-point an existing answer.
@@ -167,8 +175,16 @@ class TestTheCensus:
         appended the new menus at the end, which is not where discovery puts
         them. Hence a test, over the real census, rather than another probe.
         """
-        census = [fn for fn in _every_menu_lister()]
-        curated = {n for n in dir(tengri) if n.startswith("list_")}
+        # Every list_* is curated, so the premise is the menu order: physics menus
+        # first by design (_menu_listers), then the author's _CURATED_DIR order.
+        # A name printed by several menus must be answered by the first of them.
+        census = list(_every_menu_lister())
+        order = {n: i for i, n in enumerate(tengri._CURATED_DIR)}
+        physics = {fn.__name__ for fn in _menu_listers()}
+        rank = {
+            m: (0, 0) if m in physics else (1, order.get(m, len(order)))
+            for m in (fn.__name__ for fn in census)
+        }
         rows = {fn.__name__: fn() for fn in census}
 
         by_name: dict[str, list[str]] = {}
@@ -177,24 +193,23 @@ class TestTheCensus:
                 if entry.get("name"):
                     by_name.setdefault(str(entry["name"]), []).append(menu)
 
-        shared = {
-            name: menus
-            for name, menus in by_name.items()
-            if len(menus) > 1
-            and any(m in curated for m in menus)
-            and any(m not in curated for m in menus)
-        }
-        assert shared, (
-            "no name is printed by both a curated and an export-only menu, so "
-            "this test proves nothing — re-derive it before trusting it."
-        )
+        shared = {name: menus for name, menus in by_name.items() if len(menus) > 1}
+        assert shared, "no name is printed by two menus, so this test proves nothing."
 
-        misrouted = {name: menus[0] for name, menus in shared.items() if menus[0] not in curated}
+        misrouted = {
+            name: menus[0]
+            for name, menus in shared.items()
+            if min(menus, key=rank.__getitem__) != menus[0]
+        }
         assert not misrouted, (
-            f"{len(misrouted)} names are answered by an export-only menu while a "
-            f"curated menu also prints them, e.g. {sorted(misrouted.items())[:3]}. "
-            "Curated menus must be discovered first, or widening the population "
-            "silently re-points existing lookups."
+            f"{len(misrouted)} names are answered by a menu that comes after another "
+            f"menu printing them in the menu order, e.g. "
+            f"{sorted(misrouted.items())[:3]}. Widening the population must not "
+            "re-point existing lookups."
+        )
+        assert by_name["fsps_mist_c3k_a_chabrier"][0] == "list_known_ssps", (
+            "describe() must answer an SSP name from the canonical known-SSP menu, "
+            "not the filename listing."
         )
 
     def test_no_lister_is_walked_twice(self):

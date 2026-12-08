@@ -1698,10 +1698,8 @@ def build_profiled_loss_fn(fitter: Fitter):
     def loss_fn(params_unbounded, data_args):
         """-log p(d | xi) with the mass profiled out, plus 1/2 xi^T xi on the rest."""
         params = _unstandardize_parameters(
-            params_unbounded, spec, free_names, fixed_values, stochastic
+            params_unbounded, spec, free_names, fixed_values, stochastic, data_args
         )
-        if "redshift" in data_args:
-            params = {**params, "redshift": data_args["redshift"]}
 
         A_ref, a_star, chi2_min, ell_ref = _profile_stats(
             model,
@@ -1767,10 +1765,8 @@ def build_profiled_loglikelihood_unbounded_fn(fitter: Fitter):
     def loglik_unbounded(params_unbounded, data_args):
         """log p(d | xi) with the mass profiled out; no prior term."""
         params = _unstandardize_parameters(
-            params_unbounded, spec, free_names, fixed_values, stochastic
+            params_unbounded, spec, free_names, fixed_values, stochastic, data_args
         )
-        if "redshift" in data_args:
-            params = {**params, "redshift": data_args["redshift"]}
         A_ref, a_star, chi2_min, ell_ref = _profile_stats(
             model,
             mass_name,
