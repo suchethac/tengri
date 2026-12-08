@@ -19,6 +19,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from tengri.config.exceptions import warn_measured
+from tengri.inference.curvature import derivatives
 from tengri.inference.newton import newton_polish
 from tengri.inference.sampling import guards
 from tengri.inference.sampling.chains import (
@@ -401,7 +402,7 @@ def _curvature_pilot(target, key, n_chains, metric, cfg):
     """
     logp = _bound(target)
     mode = guards.adam_map_ascent(logp, target.init, cfg["map_steps"], cfg["map_learning_rate"])
-    values, vectors = jnp.linalg.eigh(-jax.hessian(logp)(mode))
+    values, vectors = jnp.linalg.eigh(-derivatives(logp, mode)[2])
     magnitude = jnp.abs(values)
     floor = 1e-6 * jnp.max(magnitude)
     n_negative = int(jnp.sum(values < 0))
@@ -467,7 +468,7 @@ def _run_laplace(target, key, n_chains, metric, cfg):
         guards._require_converged_mode(
             grad_at_mode, "laplace", cfg["map_steps"], tol=cfg["laplace_grad_tol"]
         )
-        chol = jnp.linalg.cholesky(-jax.hessian(logp)(mode))
+        chol = jnp.linalg.cholesky(-derivatives(logp, mode)[2])
         guards._require_psd_curvature(chol, "laplace")
         eps = jax.random.normal(k, (cfg["n_samples"], tgt.n_dim))
         # cov = (-H)^{-1}: -H = L L^T, draw = mode + solve(L^T, eps).

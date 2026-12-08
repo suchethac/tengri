@@ -3,11 +3,11 @@
 
 ``prepare_preconditioning`` cannot cross the catalog seam, and the reason is
 structural rather than incidental. It reads three concrete values --
-``bool(jnp.all(jnp.isfinite(metric)))`` in ``metric_preconditioner``, the
+the finiteness check on the metric in ``metric_preconditioner``, the
 expansion-point gate in ``_reject_nonfinite_expansion_point``, and the
 ``float()`` casts on the condition numbers -- and it returns a **Python closure**
 over one concrete matrix. Under ``jax.vmap`` the first three raise
-``TracerBoolConversionError`` and the fourth is a single matrix where the problem
+``TracerArrayConversionError`` and the fourth is a single matrix where the problem
 needs one per galaxy: the metric is ``J^T N^-1 J + I`` with ``J`` the Jacobian at
 *that* galaxy's MAP and ``N`` *its* noise, so it has a galaxy axis.
 
@@ -127,7 +127,7 @@ class TestItVmaps:
         metrics = jnp.stack([jnp.asarray(_pd_matrix(seed=s)) for s in range(3)])
         position = jnp.zeros(metrics.shape[-1])
 
-        with pytest.raises(jax.errors.TracerBoolConversionError):
+        with pytest.raises(jax.errors.TracerArrayConversionError):
             jax.vmap(
                 lambda m: (
                     prepare_preconditioning(

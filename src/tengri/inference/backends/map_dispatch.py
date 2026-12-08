@@ -21,12 +21,12 @@ from jax.scipy.optimize import minimize as _jax_minimize
 from tengri.config.exceptions import NonFiniteGradientError, warn_measured
 from tengri.inference._model_cache import _default_owner as _model_cache_owner
 from tengri.inference.context import InferenceContext
+from tengri.inference.curvature import nonfinite_parameter_names
 from tengri.inference.lbfgs_driver import BoundLoss, lbfgs_to_gtol
 from tengri.inference.likelihoods.gaussian import inv_noise_std
 from tengri.inference.map_stationarity import (
     MAP_DECREMENT_BAR,
     compiled_derivatives,
-    nonfinite_parameter_names,
     stationarity,
 )
 
