@@ -196,12 +196,20 @@ def pchip_node_slopes(table, ssp_lgmet):
     x = jnp.asarray(ssp_lgmet)
     if x.shape[0] == 1:
         return jnp.zeros_like(table)
+    return _node_slopes_program(x, table)
+
+
+def _chunked_node_slopes(x, table):
+    """Tangents of ``table`` column by column in fixed-width windows (traced, one program).
+
+    Each window has one shape and the last is clamped to the grid end and trimmed to the
+    columns it owns. Compiled once per grid shape: run eagerly, each of the ~30 ops per window
+    was its own XLA program (the build-compile budget, #2914).
+    """
     n_wave = table.shape[-1]
     k = min(_SLOPE_CHUNKS, n_wave)
     if k <= 1:
         return _pchip_slopes(x, table)
-    # Fixed-width windows: every call has one shape, so the eager ops compile once. The last
-    # window is clamped to the grid end and trimmed to the columns it owns.
     width = -(-n_wave // k)
     pieces = []
     for i in range(k):
@@ -213,6 +221,9 @@ def pchip_node_slopes(table, ssp_lgmet):
         window = _pchip_slopes(x, lax.dynamic_slice_in_dim(table, start, width, axis=-1))
         pieces.append(window[..., lo - start : hi - start])
     return jnp.concatenate(pieces, axis=-1)
+
+
+_node_slopes_program = jax.jit(_chunked_node_slopes)
 
 
 @contextmanager
