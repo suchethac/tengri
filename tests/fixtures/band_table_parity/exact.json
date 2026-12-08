@@ -3,8 +3,8 @@
   "sfh_dpl_log_total_mass": 8.444870947551594
  },
  "platform": "darwin-arm64",
- "repin_note": "Re-captured 2026-12-08: the compile signature moved because neb_eline_sigma_kms left the parameter registry and the default eline_sigma_kms is now Fixed(100.0) with prior Uniform(0, 2000); no existing leaf value and no photometry moved (array_equal against the previous golden).",
- "signature_sha256": "8a6237bbe73be5cef88a1aca350cb431cc39d5ec3b8b12a89de8ea3dc8f0403a",
+ "repin_note": "Re-captured 2026-12-08: the compile signature moved because neb_eline_sigma_kms left the parameter registry and the default eline_sigma_kms is now Fixed(100.0) with prior Uniform(0, 2000); no existing leaf value and no photometry moved (array_equal against the previous golden).  Re-captured 2026-12-09: #3630 keys forward_dtype (float32 compiles a different kernel); signature only, no array or photometry moved.",
+ "signature_sha256": "5d99c3402dfcf0123643893e5c938e47f2f9272b0cbceaccbced0828ead707fc",
  "summary": "Precompute Engagement Summary\n===========================\n\n\u2022 Energy-balance LUT: DECLINED\n  Reason: approx=WavePrecomp() not enabled\n\u2022 Dust band response: DECLINED\n  Reason: approx=WavePrecomp() not enabled\n\n\u2022 Observed facts:\n  components: stellar, nebular, dust, dust_emission\n  dust_emission_configured: True\n  free_params: sfh_dpl_log_total_mass\n  igm_fold: declared=None, resolved=None\n  redshift_fixed: 0.1\n  wave_precomp_enabled: False\n  ztable_enabled: False",
  "tree": []
 }

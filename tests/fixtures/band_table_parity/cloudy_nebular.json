@@ -3,7 +3,8 @@
   "sfh_dpl_log_total_mass": 8.444870947551594
  },
  "platform": "darwin-arm64",
- "signature_sha256": "ef1b7b2901c27029d6aafb587d473acb74435e2e70fe3229f0dc19710f40cde2",
+ "repin_note": "#3630 keys forward_dtype (float32 compiles a different kernel)",
+ "signature_sha256": "93d5211a950426e7ca8df91b23cf9edff99abfc50d7b636949d466584b97f1f8",
  "summary": "Precompute Engagement Summary\n===========================\n\n\u2022 Energy-balance LUT: DECLINED\n  Reason: no dust attenuation component in the chain\n\u2022 Dust band response: DECLINED\n  Reason: no dust emission component configured\n\n\u2022 Observed facts:\n  components: stellar, nebular\n  dust_emission_configured: False\n  free_params: sfh_dpl_log_total_mass\n  igm_fold: declared=auto, resolved=None\n  redshift_fixed: 0.1\n  wave_precomp_enabled: True\n  ztable_enabled: False",
  "tree": [
   {

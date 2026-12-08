@@ -1,0 +1,3 @@
+Fixed
+- **PopulationFitter keeps the chain axis of its shared hyperparameters and publishes a per-chain evidence on the full Gaussian normalization (#3639).** The flat seam concatenated chains, so population R-hat and ESS missed chains offset from the others. The driver now adds the data-term normalization to nss, SMC and hmc_is evidence and keeps one value per chain. (#3639)
+- **PopulationFitter refuses galaxies carrying presence, data_mask, redshift or emission-line channels on the VI, native-VI and ray-trace paths, naming the flat sampler seam, instead of dropping those channels (#3640).** The refusal reads the same GALAXY_CHANNELS table CatalogFitter uses. (#3640)
