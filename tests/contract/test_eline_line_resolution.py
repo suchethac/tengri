@@ -101,8 +101,28 @@ def _best_sigma(model, flux):
     return float(grid[int(np.argmax(values))])
 
 
+def _column_variances(design, rest):
+    """Variance of each column over a window around its line, and the formula's parts."""
+    out = []
+    for j, lam in enumerate(rest):
+        lam_obs = lam * (1.0 + _Z)
+        sigma_inst = lam_obs / (_FWHM_PER_SIGMA * np.interp(lam_obs, _WAVE, _R_CURVE))
+        sigma_v = lam_obs * _SIGMA_TRUE / _C_KMS
+        window = np.abs(_WAVE - lam_obs) < 8.0 * np.hypot(sigma_inst, sigma_v)
+        weight = design[window, j]
+        center = np.sum(_WAVE[window] * weight) / np.sum(weight)
+        variance = np.sum((_WAVE[window] - center) ** 2 * weight) / np.sum(weight)
+        out.append((variance, sigma_inst**2, sigma_v**2))
+    return np.array(out)
+
+
 def test_design_columns_have_the_instrumental_width_at_each_line():
-    """Each column's width follows R at its line: the declared curve, not its median."""
+    """Each column's width follows R at its line: the declared curve, not its median.
+
+    The projection integrates over the pixel and the rest-frame cell, which adds the same
+    variance to every column; it is taken from the first line, and the others must then follow
+    their own instrumental width.
+    """
     model = _model(jnp.asarray(_R_CURVE))
     catalog = model.observation.line_treatment.effective_catalog
     rest = np.asarray(catalog.wavelengths)
@@ -115,17 +135,10 @@ def test_design_columns_have_the_instrumental_width_at_each_line():
             jnp.eye(rest.size),
         )
     )
-    for j, lam in enumerate(rest):
-        expected = np.hypot(
-            lam * (1.0 + _Z) / (_FWHM_PER_SIGMA * np.interp(lam * (1.0 + _Z), _WAVE, _R_CURVE)),
-            lam * (1.0 + _Z) * _SIGMA_TRUE / _C_KMS,
-        )
-        column = design[:, j]
-        window = np.abs(_WAVE - lam * (1.0 + _Z)) < 8.0 * expected
-        weight = column[window]
-        center = np.sum(_WAVE[window] * weight) / np.sum(weight)
-        width = np.sqrt(np.sum((_WAVE[window] - center) ** 2 * weight) / np.sum(weight))
-        assert width == pytest.approx(expected, rel=WIDTH_RTOL)
+    variance, inst2, vel2 = _column_variances(design, rest).T
+    extra = variance[0] - inst2[0] - vel2[0]
+    assert extra > 0.0
+    np.testing.assert_allclose(variance, inst2 + vel2 + extra, rtol=WIDTH_RTOL)
 
 
 def test_intrinsic_width_is_recovered_with_a_varying_resolution(mock):

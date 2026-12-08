@@ -33,7 +33,6 @@ from tengri.observation.eline_marginalization import (
     eline_amplitude_names,
 )
 from tengri.observation.line_list import LineList
-from tests._line_columns import line_columns
 
 pytestmark = pytest.mark.contract
 
@@ -120,10 +119,14 @@ def _stellar_params(model, mass: float = 10.0) -> dict:
     return {"sfh_dpl_log_total_mass": mass}
 
 
-def _line_design(model, wave, z):
-    """Doublet-constrained design matrix of the template's catalog on ``wave``."""
+def _line_design(model, wave, z, sigma_kms=_SIGMA_KMS):
+    """Doublet-constrained design matrix of the template's catalog, as the model projects it."""
     catalog = model.observation.line_treatment.effective_catalog
-    G = line_columns(jnp.asarray(wave), jnp.asarray(catalog.wavelengths), _R, z, _SIGMA_KMS, 0.0)
+    n_lines = len(catalog.wavelengths)
+    full = {**dict(model.spec.get_fixed_values()), "redshift": z}
+    G = model.line_design(
+        full, jnp.asarray(catalog.wavelengths), jnp.full(n_lines, sigma_kms), jnp.zeros(n_lines)
+    )
     return apply_doublet_constraints(G, catalog.build_constraint_matrix())
 
 
@@ -742,3 +745,5 @@ def test_per_galaxy_builder_reads_a_fixed_default_width(synthetic_ssp):
         {"redshift": z}, fixed, template, catalog.wavelengths, catalog.build_constraint_matrix()
     )
     np.testing.assert_allclose(got, _line_design(template, wave, z), rtol=1e-12, atol=1e-30)
+    unresolved = _line_design(template, wave, z, sigma_kms=0.0)
+    assert float(jnp.max(jnp.abs(got - unresolved))) > 1e-3 * float(jnp.max(got))
