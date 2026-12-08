@@ -141,7 +141,8 @@ def ingest_catalog(
         Not available with ``flux_unit="ab_mag"`` (a magnitude error is not a
         fraction of the flux).
 
-        A table with CIGALE's sentinels (a flux below -9990) needs ``lim_flag``
+        A table with CIGALE's sentinels (a flux equal to one of
+        :data:`~tengri.utils.catalog_status.PLACEHOLDER_FLUXES`) needs ``lim_flag``
         together with this option: CIGALE always follows the default error with its
         invalid-data check, which ``lim_flag`` reproduces. Without ``lim_flag`` the
         sentinel is refused, not given the error ``default_relative_error * |flux|``.
@@ -149,19 +150,18 @@ def ingest_catalog(
         CIGALE's ``lim_flag`` convention (Boquien et al. 2019, A&A 622, A103) for
         a table whose error column encodes limits (pcigale
         ``managers/observations.py`` ``_check_invalid``). ``"none"``: a band
-        with ``err <= 0`` (or a flux below -9990) is dropped (``presence``
+        with ``err <= 0`` (or a placeholder flux) is dropped (``presence``
         False). ``"noscaling"`` and ``"full"``: a band with ``err < 0`` is an
         upper limit at the flux value with sigma = ``|err|`` (``censor`` = 1,
-        ``noise`` = ``|err|``); ``err == 0`` or a flux below -9990 is dropped.
+        ``noise`` = ``|err|``); ``err == 0`` or a placeholder flux is dropped.
 
-        The -9990 threshold is compared with the table's own numbers, in
-        ``flux_unit`` (CIGALE tables are in mJy): a table in another unit with a
-        different sentinel (for example -99) is not caught by it.
+        The placeholder fluxes (-99, -999, -9999, -99999) are matched exactly, in the
+        table's own ``flux_unit``. Any other negative flux is real data and is kept.
 
         ``"noscaling"`` and ``"full"`` give the same arrays here: CIGALE's
         ``"full"`` adds an analytic rescaling of the model amplitude that tengri
         does not perform (the amplitude is a fitted parameter). ``None`` (default)
-        refuses a table that carries either encoding: a flux below -9990 or a
+        refuses a table that carries either encoding: a placeholder flux or a
         negative error raises ``ValueError`` naming the column and the row count,
         and asks for ``lim_flag="full"`` (the declaration of the CIGALE convention).
         Otherwise errors are untouched. The two limit-producing options refuse
@@ -267,7 +267,7 @@ def ingest_catalog(
     err_raw = np.column_stack(err_arrays)  # (N, n_bands)
     n_galaxies = flux_raw.shape[0]
     if lim_flag is None:
-        # Refuses an undeclared sentinel flux or negative error (#3547 D4).
+        # Refuses an undeclared placeholder flux or negative error.
         assign_cell_status(
             flux_raw,
             err_raw,

@@ -56,3 +56,43 @@ def test_declared_lim_flag_full_reads_the_same_table():
     ca = ingest_catalog(t, photometry=_phot(), flux_unit="mJy", lim_flag="full")
     assert not ca.presence[1, 0]
     assert ca.censor[1, 1] == 1
+
+
+@pytest.mark.parametrize("value", [-99.0, -999.0, -9999.0, -99999.0])
+def test_placeholder_flux_without_declaration_is_refused(value):
+    """Each exact placeholder value is refused as undeclared, whatever the magnitude."""
+    from tengri.inference.catalog_ingest import ingest_catalog
+
+    t = _table(sdss_g=np.array([1.0, value]))
+    with pytest.raises(ValueError, match="sdss_g"):
+        ingest_catalog(t, photometry=_phot(), flux_unit="mJy")
+
+
+def test_large_negative_flux_is_real_data_and_passes():
+    """A flux that is not a placeholder value is read as it is, however negative."""
+    from tengri.inference.catalog_ingest import ingest_catalog
+
+    t = _table(sdss_g=np.array([-10000.5, -3.2]))
+    ca = ingest_catalog(t, photometry=_phot(), flux_unit="mJy")
+    assert ca.presence.all()
+
+
+def test_declared_placeholder_flux_is_dropped_by_lim_flag():
+    """Declared with lim_flag, -99 is dropped, and a real -10000.5 beside it is kept."""
+    from tengri.inference.catalog_ingest import ingest_catalog
+
+    t = _table(sdss_g=np.array([-99.0, -10000.5]))
+    ca = ingest_catalog(t, photometry=_phot(), flux_unit="mJy", lim_flag="full")
+    assert not ca.presence[0, 0]
+    assert ca.presence[1, 0]
+
+
+def test_declared_placeholder_flux_is_honored_by_load_catalog(tmp_path):
+    """load_catalog sentinels= maps -99 to a nodata cell; the declaration is honored."""
+    from tengri.io import load_catalog
+
+    path = tmp_path / "cat.csv"
+    path.write_text("flux_sdss_g,flux_err_sdss_g\n-99,0.1\n2.0,0.1\n")
+    table = load_catalog(path, flux_unit="mJy", sentinels={-99.0: "nodata"})
+    assert np.isnan(table["sdss_g"][0])
+    assert table["sdss_g"][1] == 2.0

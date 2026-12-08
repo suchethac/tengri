@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""Catalog cell status: the one home of flux-unit conversion and per-cell status (#3547 D4).
+"""Catalog cell status: the one home of flux-unit conversion and per-cell status.
 
 A catalog cell (one galaxy in one band) is detected, an upper or lower limit, or absent
 (``nodata``). Several entry points declare that status: sentinel flux values
@@ -24,7 +24,7 @@ import numpy as np
 from tengri.utils.conversions import maggies_to_fnu, ujy_to_fnu
 
 __all__ = [
-    "CIGALE_INVALID_FLUX",
+    "PLACEHOLDER_FLUXES",
     "EMPTY_FLAG",
     "FLUX_UNITS",
     "LIMIT_STATUSES",
@@ -41,9 +41,10 @@ __all__ = [
 FLUX_UNITS = ("cgs_fnu", "mJy", "uJy", "maggies", "ab_mag")
 #: CIGALE ``pdf_analysis`` ``lim_flag`` options (pcigale 2025.1).
 LIM_FLAGS = ("none", "noscaling", "full")
-#: Sentinel below which CIGALE's ``_check_invalid`` treats a flux as invalid (in the
-#: table's own flux unit).
-CIGALE_INVALID_FLUX = -9990.0
+#: Placeholder flux values a table writes for an absent or invalid cell, matched exactly
+#: (in the table's own flux unit). A flux equal to one of them is refused unless the caller
+#: declares its meaning, and ``lim_flag`` drops it. Any other negative flux is real data.
+PLACEHOLDER_FLUXES = (-99.0, -999.0, -9999.0, -99999.0)
 #: Limit statuses. A sentinel or a flag may give one as a tuple with its depth
 #: ``(kind, n_sigma)``; a flag may also give the bare name, meaning the flux is the limit.
 LIMIT_STATUSES = ("upper_limit", "lower_limit")
@@ -396,17 +397,18 @@ def assign_cell_status(
         :func:`sentinel_specs` and :func:`flag_specs`); None entries are detected.
     lim_flag : {"none", "noscaling", "full"}, optional
         CIGALE's ``lim_flag`` rule (pcigale ``_check_invalid``). ``"none"``: a cell with
-        ``err <= 0`` or a flux below -9990 is dropped. ``"noscaling"`` / ``"full"``: a
-        cell with ``err < 0`` is an upper limit at its flux with sigma ``|err|``; ``err == 0``
-        or a flux below -9990 is dropped.
+        ``err <= 0`` or a flux in :data:`PLACEHOLDER_FLUXES` is dropped. ``"noscaling"`` /
+        ``"full"``: a cell with ``err < 0`` is an upper limit at its flux with sigma ``|err|``;
+        ``err == 0`` or a placeholder flux is dropped.
     censor_flags : sequence of array_like, optional
         One flag array per band (0, 1 or -1; a boolean array is refused). Used as the
         censor column of the cells.
     flag_names : tuple of str, optional
         Censor column names for messages.
     refuse_undeclared : bool, default False
-        When True and no declaration was given, a CIGALE sentinel flux (below -9990) or a
-        negative error raises, naming the column and row count and both declarations.
+        When True and no declaration was given, a placeholder flux (one of
+        :data:`PLACEHOLDER_FLUXES`) or a negative error raises, naming the column and row
+        count and both declarations.
 
     Returns
     -------
@@ -512,16 +514,16 @@ def _describe_offending(kind, offending, columns):
 
 
 def _refuse_undeclared(flux, err, names, err_names):
-    """Refuse a CIGALE sentinel flux or negative error that no declaration covers (#3547)."""
-    # A non-finite flux is an absent band (the missing= policy), not a sentinel value.
-    sentinel = np.isfinite(flux) & (flux < CIGALE_INVALID_FLUX)
+    """Refuse a placeholder flux or a negative error that no declaration covers."""
+    # A non-finite flux is an absent band (the missing= policy), not a placeholder value.
+    sentinel = np.isin(flux, PLACEHOLDER_FLUXES)
     negative = np.isfinite(err) & (err < 0.0)
     if not (sentinel.any() or negative.any()):
         return
     parts = []
     if sentinel.any():
         parts.append(
-            _describe_offending(f"sentinel flux (below {CIGALE_INVALID_FLUX:g})", sentinel, names)
+            _describe_offending(f"placeholder flux {PLACEHOLDER_FLUXES}", sentinel, names)
         )
     if negative.any():
         parts.append(_describe_offending("negative error", negative, err_names))
@@ -535,7 +537,7 @@ def _refuse_undeclared(flux, err, names, err_names):
 
 def _apply_lim_flag(flux, err, present, lim_flag):
     """CIGALE ``lim_flag`` rule (pcigale ``_check_invalid``); returns new arrays."""
-    invalid_flux = flux < CIGALE_INVALID_FLUX
+    invalid_flux = np.isin(flux, PLACEHOLDER_FLUXES)
     if lim_flag == "none":
         drop = invalid_flux | (err <= 0.0)
         limit = np.zeros(drop.shape, dtype=bool)
