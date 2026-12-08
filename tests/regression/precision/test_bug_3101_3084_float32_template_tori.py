@@ -9,7 +9,7 @@ float32:
   call returned ``inf`` across the declared prior.
 * #3101: the anisotropy table of the Nenkova and SKIRTOR ``mean_1p`` libraries was formed
   after casting record powers of ~1e-55 to float32, which flushes them to zero: 0/0, NaN at
-  every luminosity, in the kernels and in the precompute lookups.
+  every luminosity, in the kernels and in the jitted and eager outputs.
 * The same libraries store their records at ~1e-68 to 1e-71. A host table is rescaled
   before the cast, but a table threaded through ``jit`` as an argument (the composable
   runner's path) was cast first and the torus came back as exactly 0, silently.
@@ -17,9 +17,9 @@ float32:
 Each case is measured in float32 against float64 *inside the test*
 (``jax.enable_x64(False)``), with every grid built fresh in its own mode, over
 ``agn_log_lbol`` in {6, 8, 10, 12, 14} and several sightlines: the eager kernel, the kernel
-jitted with its grid threaded as an argument, forward and reverse derivatives, and the
-precompute photometry lookup. The float32 power switches from a linear product to a
-``log10`` offset at ``agn_log_lbol = -12`` (``_template_grid._FLOAT32_LINEAR_MAX_LOG_LBOL``);
+jitted with its grid threaded as an argument, forward and reverse derivatives. The float32
+power switches from a linear product to a ``log10`` offset at
+``agn_log_lbol = -12`` (``_template_grid._FLOAT32_LINEAR_MAX_LOG_LBOL``);
 values and both derivative modes are checked on either side of it, and at the reference
 luminosity the runner evaluates at. The float64 output is pinned bit for bit to a reference
 frozen on main before the fix (``fixtures/float64_template_tori_reference.npz``, written by
@@ -46,66 +46,105 @@ _LBOLS = np.array([6.0, 8.0, 10.0, 12.0, 14.0])
 _COS = (0.02, 0.55, 1.0)
 _WAVE = np.geomspace(1.0e2, 1.0e7, 400)  # Angstrom, UV to the far-IR tail
 _FRAC = 0.4
-_Z = 0.5
 
 #: Float32 vs float64, ``max|Delta| / max|L_nu|`` over the grid, per point. Measured
 #: maximum over every case here: see the PR (the floor is float32 rounding through the
 #: PCHIP lookup and the log-power resampling, a few 1e-6).
 _RTOL_SED = 1.5e-5
 
-# name: module, grid loader, grid finder, kernel, sightline key, sightlines, extra kwargs,
-# precompute module (None when the library has no photometry table).
+# name: module, grid loader, grid finder, kernel, sightline key, sightlines, extra kwargs.
 _CASES = {
     "fritz": (
-        "fritz", "load_fritz_grid", "_find_fritz_grid", "fritz_sed_from_grid",
-        "agn_fritz_psy", (0.001, 41.3, 89.99), {}, None,
+        "fritz",
+        "load_fritz_grid",
+        "_find_fritz_grid",
+        "fritz_sed_from_grid",
+        "agn_fritz_psy",
+        (0.001, 41.3, 89.99),
+        {},
     ),
     "nenkova_agnfitter": (
-        "nenkova_agnfitter", "load_nenkova_agnfitter_grid", "_find_nenkova_agnfitter_grid",
-        "nenkova_agnfitter_sed_from_grid", "agn_cos_inc", _COS, {},
-        "nenkova_agnfitter_precompute",
+        "nenkova_agnfitter",
+        "load_nenkova_agnfitter_grid",
+        "_find_nenkova_agnfitter_grid",
+        "nenkova_agnfitter_sed_from_grid",
+        "agn_cos_inc",
+        (0.02, 0.55, 1.0),
+        {},
     ),
     "nenkova_agnfitter_2p": (
-        "nenkova_agnfitter_2p", "load_nenkova_agnfitter_2p_grid",
-        "_find_nenkova_agnfitter_2p_grid", "nenkova_agnfitter_2p_sed_from_grid",
-        "agn_cos_inc", _COS, {"agn_oa_nenkova": 35.0}, "nenkova_agnfitter_2p_precompute",
+        "nenkova_agnfitter_2p",
+        "load_nenkova_agnfitter_2p_grid",
+        "_find_nenkova_agnfitter_2p_grid",
+        "nenkova_agnfitter_2p_sed_from_grid",
+        "agn_cos_inc",
+        (0.02, 0.55, 1.0),
+        {"agn_oa_nenkova": 35.0},
     ),
     "nenkova_agnfitter_3p": (
-        "nenkova_agnfitter_3p", "load_nenkova_agnfitter_3p_grid",
-        "_find_nenkova_agnfitter_3p_grid", "nenkova_agnfitter_3p_sed_from_grid",
-        "agn_cos_inc", _COS, {"agn_oa_nenkova": 35.0, "agn_tv_nenkova": 60.0},
-        "nenkova_agnfitter_3p_precompute",
+        "nenkova_agnfitter_3p",
+        "load_nenkova_agnfitter_3p_grid",
+        "_find_nenkova_agnfitter_3p_grid",
+        "nenkova_agnfitter_3p_sed_from_grid",
+        "agn_cos_inc",
+        (0.02, 0.55, 1.0),
+        {"agn_oa_nenkova": 35.0, "agn_tv_nenkova": 60.0},
     ),
     "skirtor_agnfitter": (
-        "skirtor_agnfitter", "load_skirtor_agnfitter_grid", "_find_skirtor_agnfitter_grid",
-        "skirtor_agnfitter_sed_from_grid", "agn_cos_inc", _COS, {},
-        "skirtor_agnfitter_precompute",
+        "skirtor_agnfitter",
+        "load_skirtor_agnfitter_grid",
+        "_find_skirtor_agnfitter_grid",
+        "skirtor_agnfitter_sed_from_grid",
+        "agn_cos_inc",
+        (0.02, 0.55, 1.0),
+        {},
     ),
     "skirtor_agnfitter_1p": (
-        "skirtor_agnfitter_1p", "load_skirtor_agnfitter_1p_grid",
-        "_find_skirtor_agnfitter_1p_grid", "skirtor_agnfitter_1p_sed_from_grid",
-        "agn_cos_inc", _COS, {}, "skirtor_agnfitter_1p_precompute",
+        "skirtor_agnfitter_1p",
+        "load_skirtor_agnfitter_1p_grid",
+        "_find_skirtor_agnfitter_1p_grid",
+        "skirtor_agnfitter_1p_sed_from_grid",
+        "agn_cos_inc",
+        (0.02, 0.55, 1.0),
+        {},
     ),
     "skirtor_agnfitter_2p": (
-        "skirtor_agnfitter_2p", "load_skirtor_agnfitter_2p_grid",
-        "_find_skirtor_agnfitter_2p_grid", "skirtor_agnfitter_2p_sed_from_grid",
-        "agn_cos_inc", _COS, {}, "skirtor_agnfitter_2p_precompute",
+        "skirtor_agnfitter_2p",
+        "load_skirtor_agnfitter_2p_grid",
+        "_find_skirtor_agnfitter_2p_grid",
+        "skirtor_agnfitter_2p_sed_from_grid",
+        "agn_cos_inc",
+        (0.02, 0.55, 1.0),
+        {},
     ),
     "cat3d_wind": (
-        "cat3d_wind", "load_cat3d_wind_grid", "_find_cat3d_grid", "cat3d_wind_sed_from_grid",
-        "agn_cos_inc", _COS, {"agn_a_cat3d": -1.6, "agn_fwd_cat3d": 1.4}, "cat3d_precompute",
+        "cat3d_wind",
+        "load_cat3d_wind_grid",
+        "_find_cat3d_grid",
+        "cat3d_wind_sed_from_grid",
+        "agn_cos_inc",
+        (0.02, 0.55, 1.0),
+        {"agn_a_cat3d": -1.6, "agn_fwd_cat3d": 1.4},
     ),
     "cat3d_wind_lowfwd": (
-        "cat3d_wind_lowfwd", "load_cat3d_wind_lowfwd_grid", "_find_cat3d_wind_lowfwd_grid",
-        "cat3d_wind_lowfwd_sed_from_grid", "agn_cos_inc", _COS,
+        "cat3d_wind_lowfwd",
+        "load_cat3d_wind_lowfwd_grid",
+        "_find_cat3d_wind_lowfwd_grid",
+        "cat3d_wind_lowfwd_sed_from_grid",
+        "agn_cos_inc",
+        (0.02, 0.55, 1.0),
         {"agn_a_cat3d_lowfwd": -2.0, "agn_fwd_cat3d_lowfwd": 0.45},
-        "cat3d_wind_lowfwd_precompute",
     ),
     "silva04": (
-        "silva04", "load_silva04_grid", "_find_silva04_grid", "silva04_sed_from_grid",
-        "agn_log_nh_silva", (22.0, 23.3, 24.0), {}, "silva04_precompute",
+        "silva04",
+        "load_silva04_grid",
+        "_find_silva04_grid",
+        "silva04_sed_from_grid",
+        "agn_log_nh_silva",
+        (22.0, 23.3, 24.0),
+        {},
     ),
-}  # fmt: skip
+}
 
 
 def _fritz_point(psy):
@@ -157,20 +196,12 @@ def _clear_caches(*modules):
                 value.cache_clear()
 
 
-def _filters():
-    """Five top-hat bands from 1.2 to 200 micron rest frame, observed at ``_Z``."""
-    centers = np.geomspace(1.2e4, 2.0e6, 5) * (1.0 + _Z)
-    waves = [np.linspace(c * 0.85, c * 1.15, 64) for c in centers]
-    return waves, [np.ones(64) for _ in centers]
-
-
 def _evaluate(name, x64):
     """Every measured output of one torus, in one precision mode, as float64 NumPy."""
-    mod_name, loader, finder, kernel, key, sights, extra, pre_name = _CASES[name]
+    mod_name, loader, finder, kernel, key, sights, extra = _CASES[name]
     mod = _module(mod_name)
-    pre = _module(pre_name) if pre_name else None
     with jax.enable_x64(x64):
-        _clear_caches(mod, *([pre] if pre else []))
+        _clear_caches(mod)
         dtype = jnp.float64 if x64 else jnp.float32
         try:
             path = getattr(mod, finder)()
@@ -211,16 +242,7 @@ def _evaluate(name, x64):
             out["ledger"] = np.array(
                 [float(_ledger(name, mod, grid, jnp.asarray(lb, dtype), s)) for lb, s in points]
             )
-        if pre is not None:
-            waves, trans = _filters()
-            lookup = pre.build_lookup(pre.precompute(waves, trans, _Z, None, grid_path=path))
-            out["lookup"] = np.stack(
-                [
-                    np.asarray(lookup(**kwargs(jnp.asarray(lb, dtype), jnp.asarray(s, dtype))))
-                    for lb, s in points
-                ]
-            ).astype(np.float64)
-        _clear_caches(mod, *([pre] if pre else []))
+        _clear_caches(mod)
     return out
 
 
@@ -244,9 +266,9 @@ def measured(request):
 
 
 def test_float32_sed_is_finite_and_matches_float64(measured):
-    """Threaded, eager and lookup outputs: finite, and float64's to ``_RTOL_SED``."""
+    """Threaded and eager outputs: finite, and float64's to ``_RTOL_SED``."""
     name, f64, f32 = measured
-    for kind in ("threaded", "eager", "lookup"):
+    for kind in ("threaded", "eager"):
         if kind not in f64:
             continue
         assert np.all(np.isfinite(f32[kind])), f"{name} {kind}: non-finite in float32"
@@ -302,7 +324,7 @@ def _switch_evaluate(name, x64, cotangents=None):
     float64 arm, ``cotangents``) so that ``cotangent x L_nu`` is O(1) at every luminosity,
     as a likelihood's is; a fixed cotangent would underflow at the faint points.
     """
-    mod_name, loader, finder, kernel, key, sights, extra, _ = _CASES[name]
+    mod_name, loader, finder, kernel, key, sights, extra = _CASES[name]
     mod = _module(mod_name)
     with jax.enable_x64(x64):
         _clear_caches(mod)

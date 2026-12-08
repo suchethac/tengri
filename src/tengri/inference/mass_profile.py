@@ -1323,6 +1323,10 @@ def _profile_stats(
     )
     ell_ref = jnp.asarray(phys[mass_name])
 
+    if presence is not None and jnp.ndim(presence) == 1 and presence.shape[0] < data.shape[-1]:
+        # Presence of joint data has one entry per photometric band; the spectrum is present.
+        presence = jnp.concatenate([presence, jnp.ones(data.shape[-1] - presence.shape[0])])
+
     # Concatenate the line-flux block if supplied, matching the data side
     # to the prediction side. Both must be resolved here and in matching order.
     if line_flux_block is not None:
@@ -1460,6 +1464,13 @@ def _quad_nodes(
     den_ok = den_edge > representable_denominator(1e-20)
     sigma_edge = jnp.where(den_ok, 1.0 / jnp.where(den_ok, den_edge, 1.0), jnp.nan)
     sigma_u = jnp.where(inside, sigma_in, sigma_edge)
+    # A far-off amplitude (a flux units mistake) makes the edge window narrower than the
+    # spacing of floats at ``center``: lo == hi, every trapezoid weight is 0 and the
+    # log-integral is -inf, so the MAP objective is inf at its start (#3403, #3546). The
+    # window keeps at least a few ulp of ``center`` so the integral stays finite.
+    ulp_floor = 4.0 * jnp.finfo(center.dtype).eps
+    ulp_floor = ulp_floor * jnp.maximum(1.0, jnp.abs(center))
+    sigma_u = jnp.maximum(sigma_u, ulp_floor / _QUAD_HALF_WIDTH_SIGMAS)
     lo = jnp.maximum(u_lo, center - _QUAD_HALF_WIDTH_SIGMAS * sigma_u)
     hi = jnp.minimum(u_hi, center + _QUAD_HALF_WIDTH_SIGMAS * sigma_u)
     u_nodes = jnp.linspace(lo, hi, quad_nodes)

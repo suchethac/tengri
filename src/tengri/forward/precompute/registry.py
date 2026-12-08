@@ -30,7 +30,6 @@ _REGISTRY: dict[str, str] = {
     # Nebular (CLOUDY emulator / tabulated grid)
     "cloudy": "tengri.components.nebular.cloudy_precompute",
     # Feltre+2016 AGN NLR (CLOUDY c13.03)
-    "feltre_nlr": "tengri.components.nebular.feltre_precompute",
     # MAPPINGS shock
     "mappings_shock": "tengri.components.nebular.mappings_shock_precompute",
     # Dust IR emission, template-based models. Only dale2014 has a free-shape gap table
@@ -43,26 +42,7 @@ _REGISTRY: dict[str, str] = {
     # the exact band response always applies) are not registered for the same reason.
     "modified_blackbody": "tengri.components.dust.dust_analytic_precompute",
     "graybody": "tengri.components.dust.dust_analytic_precompute",
-    # AGN torus templates
-    "skirtor": "tengri.components.agn.skirtor_precompute",
-    "skirtor_agnfitter": "tengri.components.agn.skirtor_agnfitter_precompute",
-    "silva04": "tengri.components.agn.silva04_precompute",
-    "nenkova_agnfitter": "tengri.components.agn.nenkova_agnfitter_precompute",
-    "nenkova_agnfitter_2p": "tengri.components.agn.nenkova_agnfitter_2p_precompute",
-    "nenkova_agnfitter_3p": "tengri.components.agn.nenkova_agnfitter_3p_precompute",
-    "skirtor_agnfitter_1p": "tengri.components.agn.skirtor_agnfitter_1p_precompute",
-    "skirtor_agnfitter_2p": "tengri.components.agn.skirtor_agnfitter_2p_precompute",
-    "cat3d_wind": "tengri.components.agn.cat3d_precompute",
-    "cat3d_wind_lowfwd": "tengri.components.agn.cat3d_wind_lowfwd_precompute",
-    # AGN K&D 3-zone disc (custom dataclass, but still Protocol-shaped)
-    "kd_disc": "tengri.components.agn.kd_precompute",
-    "kubota_done": "tengri.components.agn.kd_precompute",
-    # AGN analytic disc models
-    "powerlaw_disc": "tengri.components.agn.disc_precompute",
-    "ss_disc": "tengri.components.agn.disc_precompute",
-    "cigale_disc": "tengri.components.agn.disc_precompute",
     # AGN empirical quasar model
-    "qsogen": "tengri.components.agn.qsogen_precompute",
     # Radio analytic components
     "radio_synchrotron": "tengri.components.radio.radio_precompute",
     "radio_freefree": "tengri.components.radio.radio_precompute",

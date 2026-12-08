@@ -759,33 +759,6 @@ def test_disc_zone_luminosity_rescale_mechanism():
     _assert_f64_floor_unchanged(1e-100)
 
 
-def test_kd_precompute_bolometric_rescale_mechanism():
-    """``components/agn/kd_precompute.py`` (~1185) inside ``kubota_done_disc_preintegrated``.
-
-    Requires the full filter-preintegrated Kubota-Done disc setup. Guarded
-    line: ``scale = l_bol_requested / jnp.maximum(l_bol_unnorm, floor)``,
-    floor ``1e-100`` -- the filter-space analog of the disc.py mechanism
-    above, with the identical residual-overflow caveat: no downstream clip
-    protects this division, so at the real ``l_bol_requested`` magnitude the
-    reciprocal-squared term can still overflow past representable_denominator's
-    ~4x margin. ``l_bol_requested = 1.0`` isolates this fix's own mechanism.
-    """
-    with jax.enable_x64(False):
-
-        def quotient(l_bol_unnorm):
-            l_bol_requested = 1.0
-            return l_bol_requested / jnp.maximum(l_bol_unnorm, representable_denominator(1e-100))
-
-        g = jax.grad(quotient)(jnp.asarray(0.0, dtype=jnp.float32))
-        assert g.dtype == jnp.float32
-        # grad-assert: finite-only — the input sits below the floor, so the floor binds
-        # and d/dx max(x, floor) is exactly zero by construction; the claim under test
-        # is that the VJP's 1/floor**2 term is representable (no NaN), not its size.
-        assert np.isfinite(g), f"non-finite grad: {g}"
-
-    _assert_f64_floor_unchanged(1e-100)
-
-
 def test_xray_stellar_age_mechanism():
     """``components/xray/component.py:387`` inside ``emitter_inputs``, floor ``1e-30``.
 
