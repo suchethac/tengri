@@ -613,14 +613,7 @@ def _extract_param_details(entry: Any, kind: str) -> list[dict]:
 
 def _entry_to_dict(name: str, entry: Any, *, kind: str) -> dict:
     """Normalize a registry entry (varied dataclass shapes) into a uniform dict."""
-    out = {
-        "name": name,
-        "kind": kind,
-        "status": getattr(entry, "status", "production"),
-        "citation": getattr(entry, "citation", ""),
-        "short_doc": getattr(entry, "short_doc", ""),
-        "use": _usage_hint(name, kind),
-    }
+    out = _component_entry(name, entry, kind=kind)
     doc = getattr(entry, "doc", "")
     if doc:
         out["doc"] = doc
@@ -633,28 +626,24 @@ def _entry_to_dict(name: str, entry: Any, *, kind: str) -> dict:
     return out
 
 
-def _component_entry(name: str, *, kind: str) -> dict:
-    """Build a menu row for a name that lives in the ``SEDModelComponent`` registry.
+def _component_entry(name: str, obj: Any, *, kind: str) -> dict:
+    """Build the menu row for one registry object (a legacy dataclass or a component class).
 
-    Several grammar axes accept the union of a legacy ``*_MODELS`` dict and the
-    ``_REGISTRY`` components carrying the matching prefix. The legacy entries
-    are dataclasses with ``status`` / ``citation`` / ``short_doc`` attributes;
-    the component classes carry none of those, so their summary is taken from
-    the first line of the class docstring. Deriving it here: rather than
-    listing these names in a metadata table; keeps the menu honest when a new
-    component is registered: the row appears with whatever docstring it has,
-    instead of the name silently going missing.
+    ``status`` and ``citation`` are read only when the object declares them. The
+    summary is the object's own ``short_doc`` when it has one (the legacy
+    dataclasses), and otherwise the first line of its docstring (the component
+    classes carry no summary attribute). The row therefore appears for a newly
+    registered component with whatever docstring it has, instead of going missing.
+    ``obj`` may be ``None`` for a name with no registered object; the row is then
+    empty but still listed.
     """
-    from tengri.forward.component_factory import _REGISTRY
-
-    cls = _REGISTRY.get(name)
-    doc_lines = (getattr(cls, "__doc__", "") or "").strip().splitlines()
+    short_doc = obj.short_doc if hasattr(obj, "short_doc") else _first_doc_line(obj)
     return {
         "name": name,
         "kind": kind,
-        "status": getattr(cls, "status", "production"),
-        "citation": getattr(cls, "citation", ""),
-        "short_doc": doc_lines[0].strip() if doc_lines else "",
+        "status": getattr(obj, "status", "production"),
+        "citation": getattr(obj, "citation", ""),
+        "short_doc": short_doc,
         "use": _usage_hint(name, kind),
     }
 
@@ -1320,12 +1309,13 @@ def list_xray_models(*, status: str | None = None) -> _RegistryTable:
     :mod:`tengri.builders.xray`.
     """
     from tengri.components.xray._models import XRAY_MODELS
+    from tengri.forward.component_factory import _REGISTRY
     from tengri.parameters.groups import _valid_xray_types
 
     out = [
         _entry_to_dict(n, XRAY_MODELS[n], kind="xray_model")
         if n in XRAY_MODELS
-        else _component_entry(n, kind="xray_model")
+        else _component_entry(n, _REGISTRY.get(n), kind="xray_model")
         for n in _valid_xray_types()
     ]
     out = _filter_menu(out, "status", status, listing="list_xray_models")
@@ -1352,12 +1342,13 @@ def list_radio_models(*, status: str | None = None) -> _RegistryTable:
     :mod:`tengri.builders.radio`.
     """
     from tengri.components.radio._models import RADIO_MODELS
+    from tengri.forward.component_factory import _REGISTRY
     from tengri.parameters.groups import _valid_radio_types
 
     out = [
         _entry_to_dict(n, RADIO_MODELS[n], kind="radio_model")
         if n in RADIO_MODELS
-        else _component_entry(n, kind="radio_model")
+        else _component_entry(n, _REGISTRY.get(n), kind="radio_model")
         for n in _valid_radio_types()
     ]
     # Mark all radio menu rows as not builder-available: the legacy
@@ -2280,25 +2271,6 @@ def _first_doc_line(obj: object) -> str:
     return lines[0].strip() if lines else ""
 
 
-def _rows_from_registry(registry: dict, *, kind: str) -> list[dict]:
-    """Menu rows for a ``name -> object`` registry, read live from the registry.
-
-    The summary is the object's first docstring line; ``status`` and
-    ``citation`` are carried only when the object itself declares them.
-    """
-    return [
-        {
-            "name": name,
-            "kind": kind,
-            "status": getattr(obj, "status", "production"),
-            "citation": getattr(obj, "citation", ""),
-            "short_doc": _first_doc_line(obj),
-            "use": _usage_hint(name, kind),
-        }
-        for name, obj in registry.items()
-    ]
-
-
 def list_components() -> _RegistryTable:
     """List every SEDModelComponent class the build dispatches to.
 
@@ -2318,7 +2290,7 @@ def list_components() -> _RegistryTable:
     from tengri.components.stellar.component import StellarSEDComponent
 
     classes = {**_REGISTRY, StellarSEDComponent.name: StellarSEDComponent}
-    out = _rows_from_registry(classes, kind="component")
+    out = [_component_entry(n, o, kind="component") for n, o in classes.items()]
     for row in out:
         cls = classes[row["name"]]
         parts = cls.__module__.split(".")
@@ -2341,7 +2313,7 @@ def list_imfs() -> _RegistryTable:
     """
     from tengri.components.stellar.sps.mass_remaining import _IMF_REGISTRY
 
-    out = _rows_from_registry(_IMF_REGISTRY, kind="imf")
+    out = [_component_entry(n, o, kind="imf") for n, o in _IMF_REGISTRY.items()]
     return _RegistryTable(sorted(out, key=lambda m: m["name"]))
 
 
@@ -2358,7 +2330,7 @@ def list_foreground_laws() -> _RegistryTable:
     """
     from tengri.components.dust.foreground import FOREGROUND_LAWS
 
-    out = _rows_from_registry(FOREGROUND_LAWS, kind="foreground_law")
+    out = [_component_entry(n, o, kind="foreground_law") for n, o in FOREGROUND_LAWS.items()]
     return _RegistryTable(sorted(out, key=lambda m: m["name"]))
 
 
@@ -2375,7 +2347,7 @@ def list_spatial_models() -> _RegistryTable:
     """
     from tengri.components.spatial_model_component import _SPATIAL_REGISTRY
 
-    out = _rows_from_registry(_SPATIAL_REGISTRY, kind="spatial_model")
+    out = [_component_entry(n, o, kind="spatial_model") for n, o in _SPATIAL_REGISTRY.items()]
     return _RegistryTable(sorted(out, key=lambda m: m["name"]))
 
 
