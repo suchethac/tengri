@@ -219,6 +219,7 @@ def test_warning_reads_the_lowest_redshift_of_a_free_range(ssp_data_fsps, obs):
             sfh={"type": "const", "all_params": Fixed(DEFAULT), "log_total_mass": 10.0},
         )
     assert len(_warn_classes(rec)) == 1
+    assert "at redshift 0." in str(_warn_classes(rec)[0].message)
 
 
 ALPHA_NODES = jnp.array([-0.2, 0.0, 0.2, 0.4])

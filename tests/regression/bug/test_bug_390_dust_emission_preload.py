@@ -76,4 +76,4 @@ def test_sedmodel_preloads_dale2014_at_construction():
     # template loader has any data to resolve in the test environment);
     # the load-bearing assertion is the static membership check in
     # ``test_template_models_listed_for_preload`` above.
-    assert isinstance(_resolved, set)
+    assert "dale2014" in _resolved

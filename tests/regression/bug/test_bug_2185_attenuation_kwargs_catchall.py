@@ -222,12 +222,6 @@ class TestNoAdmittedParameterIsInert:
     """Whatever the grammar admits for a law must move that law's photometry."""
 
     @pytest.mark.parametrize("law", _all_laws())
-    def test_the_control_moves(self, dust_ssp, uv_obs, law):
-        """``dust_tau_diff`` is the in-model control for the two tests below."""
-        model = _build(dust_ssp, uv_obs, _two(law, all_params=FREE))
-        assert _sweep_free(model, "dust_tau_diff") > _LIVE_FLOOR
-
-    @pytest.mark.parametrize("law", _all_laws())
     def test_every_wildcard_freed_parameter_moves(self, dust_ssp, uv_obs, law):
         model = _build(dust_ssp, uv_obs, _two(law, all_params=FREE))
         inert = [

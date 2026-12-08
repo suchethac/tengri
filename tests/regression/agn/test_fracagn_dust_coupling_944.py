@@ -18,6 +18,7 @@ d) Equivalence suite xfails remain xfail (or pass if config changed)
 
 from __future__ import annotations
 
+import jax.numpy as jnp
 import pytest
 
 from tengri import DEFAULT, Fixed, SEDModel, Uniform
@@ -138,6 +139,7 @@ class TestFracAGNDustCoupling944:
         pred = model_torus.predict(params)
         assert pred is not None
         assert pred.rest_sed() is not None
+        assert float(jnp.max(jnp.abs(pred.rest_sed()))) > 0.0
 
     def test_dust_present_fracagn_builds(self, synthetic_ssp_wide, synthetic_tophat_obs):
         """Dust two_component + fracAGN=0.3 → model builds.

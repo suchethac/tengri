@@ -22,6 +22,7 @@ from pathlib import Path
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 
 from tengri.components.stellar.sps.dsps_wrapper import load_ssp_data
@@ -78,6 +79,7 @@ def test_predict_spectrum_falls_back_to_observation_grid(ssp, base_spec, wave_ob
     flux = model.predict_spectrum(params)  # used to raise ValueError
     assert flux.shape == (100,)
     assert jnp.all(jnp.isfinite(flux))
+    np.testing.assert_array_equal(flux, model.predict_spectrum(params, wave_obs=wave_obs_grid))
 
 
 def test_predict_spectrum_components_falls_back(ssp, base_spec, wave_obs_grid):
@@ -90,6 +92,9 @@ def test_predict_spectrum_components_falls_back(ssp, base_spec, wave_obs_grid):
     flux = model.predict_spectrum_components(params)
     assert flux.shape == (100,)
     assert jnp.all(jnp.isfinite(flux))
+    np.testing.assert_array_equal(
+        flux, model.predict_spectrum_components(params, wave_obs=wave_obs_grid)
+    )
 
 
 def test_wave_obs_property_resolves_observation_grid(ssp, base_spec, wave_obs_grid):

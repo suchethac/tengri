@@ -115,7 +115,7 @@ class TestComputeGridWindowOnOutOfGridParameter:
         grid = jnp.linspace(0, 1, 10)
         x = 2.0  # far outside
         _, w = compute_grid_window(x, grid, on_out_of_grid="nan")
-        assert jnp.any(jnp.isnan(w)), "Expected NaN in window for out-of-grid query"
+        assert jnp.all(jnp.isnan(w)), "Expected all-NaN window for out-of-grid query"
 
 
 class TestSpsBackendDeprecation:

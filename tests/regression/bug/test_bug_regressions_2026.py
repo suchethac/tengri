@@ -394,15 +394,3 @@ class TestCloudyLineGridCollapse:
         )
         # Values must be finite
         chex.assert_tree_all_finite(collapsed)
-
-    def test_no_fixed_axes_preserves_shape(self):
-        """Without fixed axes, line_lum_collapsed must equal the original grid."""
-        import numpy as np
-
-        rng = np.random.default_rng(7)
-        line_lum = jnp.asarray(rng.standard_normal((4, 5, 3, 10)))
-        # No fixed axes — collapsed should be identical
-        collapsed = line_lum  # the else branch: self._line_lum_collapsed = jnp.asarray(grid)
-        assert collapsed.shape == (4, 5, 3, 10), (
-            f"No-fixed-axes shape {collapsed.shape}, expected (4, 5, 3, 10)."
-        )

@@ -60,13 +60,12 @@ def test_normal_window_bit_identical_to_prefix_formula():
     np.testing.assert_allclose(float(got), -3.0, atol=1e-6)
 
 
-def test_gradient_finite_at_single_point_window():
+def test_gradient_zero_at_single_point_window():
     wave = jnp.asarray([1000.0, 1300.0, 3000.0, 5000.0])
 
     def f(flux):
-        return jnp.nan_to_num(_measure_slope(wave, flux, UV))
+        return _measure_slope(wave, flux, UV)
 
     grad = jax.grad(f)(jnp.asarray([1.0, 2.0, 3.0, 4.0]) * 1e25)
-    # grad-assert: finite-only — nan_to_num clamps the NaN at a zero
-    # denominator, so the gradient is zero by design (see module docstring)
-    assert bool(jnp.all(jnp.isfinite(grad)))
+    # The window has no spread, so the gradient is exactly zero by design.
+    assert bool(jnp.all(grad == 0.0))

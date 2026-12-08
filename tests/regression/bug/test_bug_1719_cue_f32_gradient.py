@@ -81,6 +81,9 @@ def test_f32_gradient_finite_on_degenerate_input():
         grad_fn = jax.grad(loss_fn)
         grad = grad_fn(ssp_weights_f32)
 
+        np.testing.assert_allclose(
+            np.asarray(loss_fn(ssp_weights_f32)), np.asarray(gas_logqion_f64), rtol=1e-5
+        )
         # The gradient MUST be finite even on degenerate input
         # grad-assert: finite-only — all weights are zero by construction here
         assert jnp.all(jnp.isfinite(grad)), (
