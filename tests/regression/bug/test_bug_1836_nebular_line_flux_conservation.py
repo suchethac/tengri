@@ -210,23 +210,26 @@ def test_line_outside_the_grid_contributes_nothing_and_is_not_nan():
 
 
 def test_a_degenerate_single_node_grid_stays_finite():
-    """A grid with no extent in nu must return zero flux, never NaN.
+    """A one-node grid returns the line-centre density, never NaN.
 
-    Self-review catch. ``_render_conserving`` divides twice -- by the profile's
-    discrete area, and by the quadrature weight of the nearest node -- and only
-    the first was guarded. A one-node grid has ``quad_w == 0`` identically, so
-    the second division was ``0.0 / 0.0`` and put a NaN on the tape. The
-    velocity path has an explicit ``shape[0] > 1`` branch, so the degenerate
-    grid is a supported input, and pre-#1836 it returned a finite value.
+    The grid has no width in nu, so the frequency integral over it is zero. The
+    single node is not contained by the line, so nothing is rescaled and the value
+    is the analytic triweight density at its centre, K(0)/h * lambda^2/c * L.
+    ``_render_conserving`` divides by the nearest node's quadrature weight, which
+    is identically zero here, so that division must stay guarded.
     """
-    from tengri.components.nebular._shared import place_line_profiles_velocity
+    from tengri.components.nebular._shared import _C_CGS, place_line_profiles_velocity
+    from tengri.utils.physics_constants import C_KM_S
 
+    lam, lum, sigma_kms = 5000.0, 1.0e40, 100.0
     sed = np.asarray(
-        place_line_profiles_velocity(
-            np.array([5000.0]), np.array([1.0e40]), np.array([5000.0]), 100.0
-        )
+        place_line_profiles_velocity(np.array([lam]), np.array([lum]), np.array([lam]), sigma_kms)
     )
     assert np.all(np.isfinite(sed)), f"single-node grid returned {sed}"
+    # Mirrors _velocity_half_width's one-node branch: 3 sigma, floored at lambda * 1e-6.
+    half_width = max(3.0 * (sigma_kms / C_KM_S) * lam, lam * 1e-6)
+    expected = (35.0 / 32.0) / (half_width * 1e-8) * (lam * 1e-8) ** 2 / _C_CGS * lum
+    assert float(sed.reshape(-1)[0]) == pytest.approx(expected, rel=1e-6)
 
 
 def test_delta_mode_places_an_edge_line_on_the_edge_node():

@@ -82,9 +82,17 @@ def test_both_members_together_are_accepted(stem):
 
 @pytest.mark.parametrize("stem", PAIR_STEMS)
 def test_a_wildcard_is_an_accepted_way_to_free_the_partner(stem):
-    """The wildcard states 'free the rest', which covers the partner."""
+    """For ``tau`` the wildcard frees the partner optical depth. For the shape stems it
+    frees the shared ``dust_<stem>`` that the other screen follows, never the per-screen
+    key itself (those twelve keys are wildcard-inert).
+    """
     spec = _build(_atten_for(stem, **{f"{stem}_bc": 0.5, "all_params": FREE}))
-    assert spec is not None
+    if stem == "tau":
+        assert f"dust_{stem}_diff" in spec.free_params
+    else:
+        assert f"dust_{stem}" in spec.free_params
+        assert f"dust_{stem}_diff" not in spec.free_params
+        assert spec.get_fixed_values()[f"dust_{stem}_bc"] == 0.5
 
 
 @pytest.mark.parametrize("stem", ("Rv", "delta", "slope", "bump_strength"))

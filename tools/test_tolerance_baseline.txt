@@ -75,7 +75,7 @@ tests/crossval/test_2785_meiksin06_vs_pcigale.py	1
 tests/crossval/test_agn_crossval.py	7
 tests/crossval/test_agn_exact_crossval.py	9
 tests/crossval/test_agn_models_crossval.py	4
-tests/crossval/test_anti_laziness.py	8
+tests/crossval/test_anti_laziness.py	7
 tests/crossval/test_attenuation_physics.py	2
 tests/crossval/test_bagpipes_feature_parity.py	3
 tests/crossval/test_carvajal2025_stochastic_sfh_crossval.py	4
