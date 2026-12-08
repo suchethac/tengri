@@ -99,7 +99,7 @@ def build_eline_design_matrix(
 
     where ``[a_i, b_i]`` is pixel *i*, ``Phi`` the normal CDF and
     ``w_j = sqrt(w_inst^2 + w_vel^2)`` combines the instrument width
-    ``1 / (2.355 R)`` and the intrinsic width ``sigma / c``. The profile can also
+    ``1 / (FWHM-per-sigma * R)`` and the intrinsic width ``sigma / c``. The profile can also
     be offset by a velocity shift (eline_delta_v_kms).
 
     Parameters
