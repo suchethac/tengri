@@ -81,6 +81,9 @@ def test_frac_path_matches_shock_template_at_frac_anchor_bit_exact():
         "velocity": jnp.asarray(350.0),
         "log_density": jnp.asarray(0.5),
         "b_over_sqrt_n": jnp.asarray(1.0),
+        # The legacy helper draws width-0 lines; the component reads the declared 100 km/s
+        # unless it is told otherwise.
+        "eline_sigma_kms": jnp.asarray(0.0),
     }
     sed_out, published = comp.predict(p, jnp.asarray(sed_in), jnp.asarray(wave))
     mine = np.asarray(published["sed_shock"])
