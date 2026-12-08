@@ -10,10 +10,10 @@ user's own) returns ``None`` and is called directly.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Any
 
-from tengri.inference.channels import CalibrationSpec, LineSpec, NoiseSpec
+from tengri.inference.channels import CalibrationSpec, LineSpec, NoiseSpec, line_channel
 from tengri.inference.composite_likelihood import CompositeLikelihood
 from tengri.inference.likelihoods.marginalized import (
     CalibrationELineMarginalizedLikelihood,
@@ -101,11 +101,6 @@ def _calibration_of(member):
 
 
 def _line_spec_of(member):
-    spec = _line_spec_without_columns(member)
-    return replace(spec, band_columns=getattr(member, "band_columns", False))
-
-
-def _line_spec_without_columns(member):
     if isinstance(member, ELineFittedLikelihood):
         return LineSpec(mode="fitted", amplitude_names=tuple(member.amplitude_names))
     if isinstance(member, CloudyELineMarginalizedLikelihood):
@@ -138,7 +133,7 @@ def _line_spec_without_columns(member):
 
 
 def _marginal_routes_data(member, data_type):
-    channel = "phot_fnu" if data_type == "photometry" else "spec_fnu"
+    channel = line_channel(data_type)
     return (
         getattr(member, "fnu_obs_key", None) == "data"
         and getattr(member, "fnu_err_key", None) == "noise"

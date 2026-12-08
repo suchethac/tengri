@@ -70,6 +70,9 @@ class DataTermOptions:
         Line-amplitude prior, ``"flat"`` or ``"model"``. ``None`` takes the config's value.
     use_components : bool, optional
         Route the forward model through its component-split path.
+    eline_band_columns : bool, optional
+        The emission lines have columns in the photometric bands (see
+        :func:`line_column_decline`).
 
     Notes
     -----
@@ -83,6 +86,7 @@ class DataTermOptions:
     eline_marginalize: bool | None = None
     eline_prior_type: str | None = None
     use_components: bool = False
+    eline_band_columns: bool = False
 
     @classmethod
     def from_fitter(cls, fitter: Any) -> DataTermOptions:
@@ -106,6 +110,7 @@ class DataTermOptions:
             eline_marginalize=getattr(fitter, "_eline_marginalize", None),
             eline_prior_type=getattr(fitter, "_eline_prior_type", None),
             use_components=bool(getattr(fitter, "use_components", False)),
+            eline_band_columns=bool(getattr(fitter, "_eline_band_columns", False)),
         )
 
 
@@ -168,6 +173,7 @@ class DataTermContext:
     eline_independent_wavelengths: Any
     eline_constraint_matrix: Any
     eline_amplitude_names: list
+    eline_band_columns: bool = False
 
     @classmethod
     def from_fitter(cls, fitter: Any) -> DataTermContext:
@@ -205,6 +211,7 @@ class DataTermContext:
             eline_independent_wavelengths=fitter._eline_independent_wavelengths,
             eline_constraint_matrix=fitter._eline_constraint_matrix,
             eline_amplitude_names=fitter._eline_amplitude_names,
+            eline_band_columns=getattr(fitter, "_eline_band_columns", False),
         )
 
 
@@ -567,16 +574,20 @@ def line_column_decline(
     mask: bool,
     presence: bool,
 ) -> str | None:
-    """Why the lines get no band columns in this fit, or ``None`` when they do.
+    """Why the lines are not scored as asked (or get no band columns), or ``None``.
 
     Photometry-only and joint fits give each line one amplitude with a column in the bands
     (a joint fit stacks it under the spectrum pixel profile). A structure whose marginal over
-    the stacked data is not the one kernel call returns its reason.
+    the stacked data is not the one kernel call returns its reason. Censored data returns one
+    for every data type: the lines are then off.
     """
+    if mask:
+        return (
+            "censored data is scored by the censoring term, which has no line block: the line "
+            "amplitudes are neither marginalized nor fitted, in the bands or the spectrum"
+        )
     if data_type not in ("photometry", "joint"):
         return None
-    if mask:
-        return "censored data has no marginal over line amplitudes in the bands"
     if presence:
         return "a per-band presence mask has no marginal over line amplitudes in the bands"
     if data_type == "photometry":
@@ -841,8 +852,11 @@ def _noise_of(likelihood, options, data_args, noise_dof):
     resolved = noise_spec_of(likelihood, options.data_type, data_args.keys())
     if resolved is None:
         return None, None
-    validate(resolved[0], data_args.keys())
-    return resolved
+    spec, builders = resolved
+    if spec.lines is not None and options.eline_band_columns:
+        spec = replace(spec, lines=replace(spec.lines, band_columns=True))
+    validate(spec, data_args.keys())
+    return spec, builders
 
 
 def _signature_parameters(fn) -> set:

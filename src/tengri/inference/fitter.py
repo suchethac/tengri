@@ -3042,12 +3042,17 @@ class Fitter:
         reason = self._line_columns_decline(resolved)
         if reason is not None:
             self._line_columns_reason = reason
-            if self.data_type == "photometry":
+            if self.data_type == "photometry" or self.data_mask is not None:
                 resolved = without_lines(resolved)
         self._init_eline_arrays(resolved)
+        self._eline_band_columns = (
+            reason is None
+            and self.data_type in ("photometry", "joint")
+            and bool(self._eline_marginalize or self._eline_fitted)
+        )
 
     def _line_columns_decline(self, resolved) -> str | None:
-        """Why the emission lines get no band columns in this fit, or ``None``."""
+        """Why the emission lines are not scored as asked in this fit, or ``None``."""
         if not (resolved.options.eline_marginalize or resolved.eline_fitted):
             return None
         spectroscopy = getattr(self.model.observation, "spectroscopy", None)

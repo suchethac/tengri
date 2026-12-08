@@ -531,6 +531,14 @@ def batched_log_likelihood(
             "use mode='marginalized', or drop the covariance"
         )
     marginal_lines = resolved.options.eline_marginalize
+    if spec.has_phot and (marginal_lines or resolved.eline_fitted):
+        model.record_decline(
+            "line_treatment",
+            "line_columns",
+            "batched fit: the line amplitudes are columns of the spectrum only, and the "
+            "photometric block scores the model's own lines; the Fitter gives the bands the "
+            "same amplitudes, so the two likelihoods differ for this galaxy",
+        )
     if calibration_marginalize:
         _refuse_calibration_order(model)
         if resolved.eline_fitted:

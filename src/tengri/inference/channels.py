@@ -59,6 +59,7 @@ __all__ = [
     "channel_keys",
     "data_keys",
     "has_student_t_marginal",
+    "line_channel",
     "log_normalization",
     "score",
     "selected_channels",
@@ -335,6 +336,11 @@ def _is_spec(noise):
 
 def _photometry_applies(data, noise):
     return _is_phot(noise) and not _band_lines_marginalized(noise)
+
+
+def line_channel(data_type):
+    """The prediction key of the block the line adapters score: the bands, else the spectrum."""
+    return "phot_fnu" if data_type == "photometry" else "spec_fnu"
 
 
 def _band_lines(noise):

@@ -268,7 +268,6 @@ class ELineMarginalizedLikelihood:
     prior_variance: jnp.ndarray | None = None
     prior_sigma: jnp.ndarray | None = None
     channel: str = "spec_fnu"
-    band_columns: bool = False
     name: str = "eline_marginalized"
     fnu_obs_key: str | None = None
     fnu_err_key: str | None = None
@@ -368,9 +367,6 @@ _ELINE_MARGINALIZED_LIKELIHOOD_CACHE_KEY_POLICY: KeyPolicy = {
     "prior_variance": content("per-line amplitude prior variance is baked into the marginal"),
     "prior_sigma": content("per-line amplitude prior width is baked into the marginal"),
     "channel": content("which prediction-dict key to read determines the graph"),
-    "band_columns": content(
-        "the lines also have band-response columns, which changes the program"
-    ),
     "name": content("diagnostic identifier, cheap and harmless to key"),
     "fnu_obs_key": content("data_args routing key changes which traced input is read"),
     "fnu_err_key": content("data_args routing key changes which traced input is read"),
@@ -432,7 +428,6 @@ class CloudyELineMarginalizedLikelihood:
     line_wavelengths: jnp.ndarray
     prior_width_dex: float = 0.5
     channel: str = "spec_fnu"
-    band_columns: bool = False
     name: str = "eline_marginalized_cloudy"
     fnu_obs_key: str | None = None
     fnu_err_key: str | None = None
@@ -492,9 +487,6 @@ _CLOUDY_ELINE_MARGINALIZED_LIKELIHOOD_CACHE_KEY_POLICY: KeyPolicy = {
     ),
     "prior_width_dex": content("Cloudy prior width in dex is baked into the marginal"),
     "channel": content("which prediction-dict key to read determines the graph"),
-    "band_columns": content(
-        "the lines also have band-response columns, which changes the program"
-    ),
     "name": content("diagnostic identifier, cheap and harmless to key"),
     "fnu_obs_key": content("data_args routing key changes which traced input is read"),
     "fnu_err_key": content("data_args routing key changes which traced input is read"),
@@ -554,7 +546,6 @@ class ModelELineMarginalizedLikelihood:
     line_wavelengths: jnp.ndarray
     prior_width_dex: float = 0.3
     channel: str = "spec_fnu"
-    band_columns: bool = False
     name: str = "eline_marginalized_model"
     fnu_obs_key: str | None = None
     fnu_err_key: str | None = None
@@ -614,9 +605,6 @@ _MODEL_ELINE_MARGINALIZED_LIKELIHOOD_CACHE_KEY_POLICY: KeyPolicy = {
     "line_wavelengths": content("catalog wavelengths enter the prior's observed lines"),
     "prior_width_dex": content("prior width in dex is baked into the marginal"),
     "channel": content("which prediction-dict key to read determines the graph"),
-    "band_columns": content(
-        "the lines also have band-response columns, which changes the program"
-    ),
     "name": content("diagnostic identifier, cheap and harmless to key"),
     "fnu_obs_key": content("data_args routing key changes which traced input is read"),
     "fnu_err_key": content("data_args routing key changes which traced input is read"),
@@ -670,7 +658,6 @@ class ELineFittedLikelihood:
     design_matrix_builder: Callable[[Mapping[str, jnp.ndarray]], jnp.ndarray]
     amplitude_names: tuple[str, ...] = ()
     channel: str = "spec_fnu"
-    band_columns: bool = False
     name: str = "eline_fitted"
     fnu_obs_key: str | None = None
     fnu_err_key: str | None = None
@@ -735,9 +722,6 @@ _ELINE_FITTED_LIKELIHOOD_CACHE_KEY_POLICY: KeyPolicy = {
         "structure; redundant with _eline_amplitude_names, kept content here too"
     ),
     "channel": content("which prediction-dict key to read determines the graph"),
-    "band_columns": content(
-        "the lines also have band-response columns, which changes the program"
-    ),
     "name": content("diagnostic identifier, cheap and harmless to key"),
     "fnu_obs_key": content("data_args routing key changes which traced input is read"),
     "fnu_err_key": content("data_args routing key changes which traced input is read"),

@@ -64,6 +64,13 @@ class LineTreatment:
 
     Notes
     -----
+    With photometry and spectroscopy together, each line has one amplitude shared by the
+    bands and the pixels, which assumes both are on one flux scale: an aperture loss, or a
+    fitted spectrum calibration, must be modeled for the two to agree. With Student-t noise
+    every datum has its own mixing weight, so an outlier in one channel reaches the other only
+    through the shared amplitudes, and the marginal is evaluated at the Laplace mode (an
+    approximation).
+
     Plain data, no JAX arrays: safe to build at import time and to key a cache.
     ``kinematics`` is stored as a hashable tuple after validation against the catalog.
     """

@@ -200,6 +200,7 @@ def test_one_amplitude_reproduces_the_line_in_both_channels():
     assert np.trapezoid(pixels, wave) == pytest.approx(1.0, rel=1e-6)  # unit area, per Angstrom
     model = fitter.model
     convention = model.observation.photometry.convention
+    compared = 0
     for band, (fw, ft) in enumerate(zip(model.filter_waves, model.filter_trans, strict=True)):
         fw, ft = np.asarray(fw), np.asarray(ft)
         weight = ft * filter_weight_np(fw, convention)
@@ -209,6 +210,8 @@ def test_one_amplitude_reproduces_the_line_in_both_channels():
         # a line well inside a band averages the same.
         if bands[band] > 1e-6:
             assert bands[band] == pytest.approx(average, rel=1e-5)
+            compared += 1
+    assert compared >= 1, "no band holds the line: the comparison would pass vacuously"
 
 
 def test_joint_fitted_equals_the_profile_at_the_numpy_least_squares_amplitudes():
@@ -228,12 +231,58 @@ def test_joint_fitted_equals_the_profile_at_the_numpy_least_squares_amplitudes()
     assert actual == pytest.approx(expected, rel=1e-10)
 
 
-def test_joint_student_t_goes_through_the_one_scale_mixture_marginal():
-    fitter, term, physical, preds = _joint_setup("joint_student_t_lines")
-    assert term.mode_report(physical, fitter._data_args) is not None
-    data, _err, _model, design = _joint_arrays(fitter, preds)
-    n_data = data.size
-    assert design.shape[0] == n_data == term.mode_report(physical, fitter._data_args)["n_data"]
+def test_joint_student_t_marginal_equals_the_laplace_value_computed_in_numpy():
+    """The scale-mixture marginal at the penalized mode, for data with one 20-sigma outlier.
+
+    ln L = sum ln t_nu(r_i; sigma_i) + ln N(beta; 0, Lambda) + (k/2) ln 2 pi - 1/2 ln det H,
+    with H = (nu + 1)/(nu + 3) X^T Sigma^-1 X + Lambda^-1 and the mode found by BFGS from the
+    Gaussian solution and from the prior mean; sigma_i^2 = err_i^2 + (f_cal m_i)^2.
+    """
+    from scipy.optimize import minimize
+    from scipy.stats import t as student_t
+
+    catalog = LineList.from_names(["Hbeta", "Halpha"])
+    wave = np.linspace(4000.0, 6000.0, fixtures.N_PIX)
+    fitter, term, physical, preds = _joint_setup(
+        None,
+        noise="student_t",
+        eline="marginalized",
+        catalog=catalog,
+        prior_sigma=SIGMA,
+        wave_obs=wave,
+    )
+    data, err, model, design = _joint_arrays(fitter, preds)
+    data = data.copy()
+    data[0] += 20.0 * err[0]
+    nu, f_cal = float(physical["noise_dof"]), float(physical["noise_frac_cal"])
+    sigma = np.sqrt(err**2 + (f_cal * model) ** 2)
+    x = design * SIGMA  # coefficients in units of the prior width
+
+    def penalized(u):
+        z = (data - model - x @ u) / sigma
+        return -(student_t.logpdf(z, nu).sum() - np.log(sigma).sum() + norm.logpdf(u).sum())
+
+    gaussian_start = np.linalg.lstsq(x / sigma[:, None], (data - model) / sigma, rcond=None)[0]
+    best = min(
+        (
+            minimize(penalized, u0, method="BFGS", tol=1e-12)
+            for u0 in (gaussian_start, 0 * gaussian_start)
+        ),
+        key=lambda r: r.fun,
+    )
+    u = best.x
+    z = (data - model - x @ u) / sigma
+    hessian = (nu + 1.0) / (nu + 3.0) * (x / sigma[:, None]).T @ (x / sigma[:, None]) + np.eye(2)
+    expected = (
+        student_t.logpdf(z, nu).sum()
+        - np.log(sigma).sum()
+        + norm.logpdf(u).sum()
+        + 0.5 * 2 * np.log(2.0 * np.pi)
+        - 0.5 * np.linalg.slogdet(hessian)[1]
+    )
+    data_args = {**fitter._data_args, "data": jnp.asarray(data)}
+    assert float(term.log_prob(physical, data_args)) == pytest.approx(expected, rel=1e-7)
+    assert term.mode_report(physical, data_args) is not None
 
 
 @pytest.mark.parametrize("kind", ["joint_lines", "joint_student_t_lines", "joint_lines_fitted"])
@@ -247,6 +296,17 @@ def test_joint_eager_equals_jit_and_the_gradient_is_finite_and_nonzero(kind):
     assert float(jax.jit(total)(free)) == pytest.approx(float(total(free)), rel=1e-12)
     values = np.array([float(v) for v in jax.grad(total)(free).values()])
     assert np.all(np.isfinite(values)) and np.any(values != 0.0)
+
+
+@pytest.mark.parametrize("mode", ["marginalized", "fitted"])
+def test_a_censored_joint_fit_drops_the_lines_in_both_blocks_and_says_so(mode):
+    from tests.contract._engagement import assert_declined
+
+    mask = np.r_[[0, 1, 0], np.zeros(fixtures.N_PIX, dtype=int)]
+    fitter = fixtures._joint_fitter(mask=mask, eline=mode, prior_sigma=SIGMA)
+    assert_declined(fitter, "line_treatment.line_columns", "spectrum")
+    assert not (fitter._eline_marginalize or fitter._eline_fitted or fitter._eline_band_columns)
+    assert not any(name.startswith("eline_amp") for name in fitter._free_names)
 
 
 def test_a_joint_fit_with_marginalized_calibration_records_a_decline():
@@ -268,4 +328,4 @@ def test_censored_or_absent_bands_record_a_decline_and_score_without_line_column
     from tests.contract._engagement import assert_declined
 
     assert_declined(fitter, "line_treatment.line_columns", reason)
-    assert not fitter._eline_marginalize
+    assert not (fitter._eline_marginalize or fitter._eline_fitted)
