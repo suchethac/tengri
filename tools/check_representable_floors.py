@@ -93,8 +93,8 @@ _GUARD_CALLS = {"maximum", "clip", "where"}
 # 22 -> 18: the float32 floor pass on the magnitude, nebular-grid and fesc-slope seams
 # (#1492). ``magnitudes.py`` ``surface brightness`` conversions floored ``area_arcsec2`` at
 # ``1e-300`` (two sites), ``nebular_grid_precompute.py``'s table log stack and
-# ``fesc_model.py``'s UV-slope regression floored at ``1e-300`` and ``1e-50``. All four
-# now use ``representable_floor``. Migrations, not deletions.
+# ``fesc_model.py`` (since removed, #3627), whose UV-slope regression floored at
+# ``1e-300`` and ``1e-50``. All four now use ``representable_floor``. Migrations, not deletions.
 # 18 -> 7: round 3 of the float32 floor pass (#1492, #2921). Eleven literal floors
 # migrated: ``xray.py`` (the wabs log floor, the L_2500 fallback and the Duras log
 # floor, ``representable_floor``); ``spectral_indices.py`` (the slope log floor,

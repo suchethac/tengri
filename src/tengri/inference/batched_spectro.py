@@ -669,7 +669,12 @@ def batched_neg_log_posterior(
         params_unbounded: dict, obs: SpectroBatch, tables: tuple = threaded_default
     ) -> jax.Array:
         physical = _unstandardize_parameters(
-            params_unbounded, latent_spec, free_names, fixed_values, stochastic=False
+            params_unbounded,
+            latent_spec,
+            free_names,
+            fixed_values,
+            stochastic=False,
+            data_args=_spectral_data_args(obs),
         )
         phys_free = {n: physical[n] for n in free_names}
         prior = standardized_neg_log_prior(
@@ -749,7 +754,7 @@ def _to_physical(model, params_unbounded_batch: dict) -> dict:
 
     def one(p):
         physical = _unstandardize_parameters(
-            p, latent_spec, free_names, fixed_values, stochastic=False
+            p, latent_spec, free_names, fixed_values, stochastic=False, data_args={}
         )
         return {n: physical[n] for n in free_names}
 
