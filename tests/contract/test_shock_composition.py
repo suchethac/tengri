@@ -11,8 +11,7 @@ ignored entirely (only the legacy ``nonstell`` kernel — dead code removed in
 Covers:
 
 * **Physics equivalence** — the composable component's ``norm="frac"`` path
-  reproduces :func:`tengri.forward.emission_helpers.shock_emission` bit-for-bit
-  (the legacy path it supersedes).
+  reproduces the shock template at the ``frac`` anchor bit-for-bit.
 * **Both knobs** — relative ``frac`` (scales the galaxy Hα) and absolute
   ``log_lhalpha`` (decoupled from the SFR).
 * **Composition** — shock and photoionized emission are independent and
@@ -37,8 +36,8 @@ import numpy as np
 import pytest
 
 import tengri
+from tengri.components.nebular.shock import compute_shock_sed, factored_l_bol
 from tengri.components.nebular.shock_model import ShockNebular, ShockNebularConfig
-from tengri.forward.emission_helpers import shock_emission
 from tengri.parameters.parameters import Parameters
 from tengri.utils.physics_constants import C_AA
 
@@ -50,20 +49,31 @@ pytestmark = [pytest.mark.contract, pytest.mark.regression_bug]
 # ─────────────────────────────────────────────────────────────────────
 
 
-def test_frac_path_matches_legacy_shock_emission_bit_exact():
-    """``norm="frac"`` reproduces the legacy ``shock_emission`` helper exactly.
+def test_frac_path_matches_shock_template_at_frac_anchor_bit_exact():
+    """``norm="frac"`` scales the shock template to ``frac * max(1e-3 L_bol, 1e-30)``.
 
-    Both use the same order-of-magnitude Hα proxy
-    (``L(Hα) ~ 1e-3 L_bol`` of ``sed_in``) and the same ``compute_shock_sed``
-    template, so the component-chain path introduces zero physics drift.
+    The reference assembles that anchor from the bolometric helper and calls
+    ``compute_shock_sed`` directly, with the same ``L(H-alpha) ~ 1e-3 L_bol``
+    proxy, so the component's anchor is checked against an independent
+    assembly of the same formula.
     """
     wave = np.geomspace(1.0e3, 1.0e7, 4000)
     sed_in = np.geomspace(1.0e28, 1.0e20, 4000)
-    kw = dict(shock_velocity=350.0, shock_log_density=0.5, shock_b_over_sqrt_n=1.0)
 
-    legacy = np.asarray(
-        shock_emission(jnp.asarray(wave), jnp.asarray(sed_in), shock_frac=0.7, **kw)
+    hat_l_bol, exponent = factored_l_bol(jnp.asarray(sed_in), C_AA / jnp.asarray(wave))
+    l_halpha = jnp.asarray(0.7) * jnp.maximum(jnp.ldexp(hat_l_bol, exponent) * 1e-3, 1e-30)
+    reference = np.asarray(
+        compute_shock_sed(
+            jnp.asarray(wave),
+            350.0,
+            l_halpha,
+            shock_log_density=0.5,
+            shock_b_over_sqrt_n=1.0,
+            shock_abundance="solar",
+            shock_component="combined",
+        )
     )
+
     comp = ShockNebular()  # default norm="frac"
     p = {
         "frac": jnp.asarray(0.7),
@@ -75,7 +85,7 @@ def test_frac_path_matches_legacy_shock_emission_bit_exact():
     sed_out, published = comp.predict(p, jnp.asarray(sed_in), jnp.asarray(wave))
     mine = np.asarray(published["sed_shock"])
 
-    assert np.array_equal(mine, legacy)
+    assert np.array_equal(mine, reference)
     assert np.allclose(np.asarray(sed_out), sed_in + mine)
 
 

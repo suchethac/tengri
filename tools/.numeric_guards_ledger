@@ -74,7 +74,6 @@ src/tengri/components/nebular/agn_nebular.py | jnp.maximum with floor 0.0 < 1e-2
 src/tengri/components/nebular/agn_nebular.py | jnp.maximum with floor 1e-99 < 1e-20 -> 2
 src/tengri/components/nebular/cloudy_cb19.py | jnp.clip with floor 0.0 < 1e-20 -> 1
 src/tengri/components/nebular/cue.py | jnp.maximum with floor 0.0 < 1e-20 -> 1
-src/tengri/components/nebular/fesc_model.py | jnp.clip with floor 0.0 < 1e-20 -> 1
 src/tengri/components/nebular/ionizing_spectrum.py | jnp.clip with floor 0.0 < 1e-20 -> 4
 src/tengri/components/nebular/line_precompute.py | jnp.maximum with floor -30.0 < 1e-20 -> 1
 src/tengri/components/nebular/nebular_band_z.py | jnp.clip with floor -30.0 < 1e-20 -> 1
@@ -106,7 +105,6 @@ src/tengri/components/stellar/sps/dsps_wrapper.py | jnp.maximum with floor 1e-30
 src/tengri/components/xray/xray.py | jnp.maximum with floor 0.0 < 1e-20 -> 3
 src/tengri/components/xray/xray.py | jnp.maximum with floor 1e-30 < 1e-20 -> 1
 src/tengri/forward/component_factory.py | jnp.maximum with floor 0.0 < 1e-20 -> 1
-src/tengri/forward/emission_helpers.py | jnp.maximum with floor 1e-30 < 1e-20 -> 1
 src/tengri/forward/prediction.py | jnp.maximum with floor 1e-30 < 1e-20 -> 1
 src/tengri/inference/backends/nested/utils.py | jnp.maximum with floor 0.0 < 1e-20 -> 1
 src/tengri/inference/posterior.py | jnp.maximum with floor 1e-30 < 1e-20 -> 4

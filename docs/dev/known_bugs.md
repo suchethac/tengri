@@ -115,7 +115,7 @@ Most already had working code; the gap was parameter registry wiring and physics
 - BOSA: Added da Cunha+2013 CMB contrast correction for consistency with Astrodust and THEMIS models at high redshift.
 
 **New implementations:**
-- `src/tengri/models/nebular/fesc_model.py`: Chisholm+2022 LyC escape fraction model (f_esc from UV slope β)
+- `src/tengri/models/nebular/fesc_model.py`: Chisholm+2022 LyC escape fraction model (f_esc from UV slope β) — REMOVED 2026-12-08 (#3627): dead code, wrong Chisholm+2022 pivot
 - `src/tengri/models/dust/attenuation.py`: Rémy-Ruyer+2014 metallicity-dependent dust-to-gas ratio scaling
 
 ---

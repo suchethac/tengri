@@ -39,7 +39,6 @@ src/tengri/                  # (key files only — not exhaustive)
 │   ├── sed_model.py         # SEDModel orchestrator
 │   ├── sed_model_types.py   # Typed data containers for SEDModel I/O
 │   ├── pipeline.py          # Non-fused SED engine + component tracking
-│   ├── emission_helpers.py  # Shared emission functions (single source of truth)
 │   ├── energy_balance.py    # Canonical dust energy-balance integral (L_absorbed)
 │   ├── components_assembly.py  # Component wiring + dependency injection
 │   ├── prediction.py        # Photometry / spectroscopy prediction utilities
@@ -210,14 +209,14 @@ No separate prior penalty terms. No per-distribution special cases.
 ## Emission physics architecture
 
 Both the non-fused pipeline (`pipeline.py`) and fused JIT kernels
-(`_kernels/`) call the same pure functions from `emission_helpers.py`.
+(`_kernels/`) call the same component implementations in `components/`.
 This guarantees identical physics across code paths:
 
 ```
-emission_helpers.py          ← single source of truth
+components/                 ← single source of truth
     compute_nebular_sed()      wNE SSP detection + SFR-based Q_H fallback
     apply_dust_attenuation()   dust on nebular/shock; returns L_absorbed
-    compute_shock_sed()        MAPPINGS V line emission
+    ShockNebular (norm=frac)   MAPPINGS V line emission; the one shock implementation
     compute_agn_sed()          K&D 3-zone + SKIRTOR + polar dust
     compute_dust_ir_sed()      DL07/DL14/Dale/MBB (energy-balanced)
     compute_radio_sed()        SF synchrotron + AGN jets + free-free
@@ -231,8 +230,8 @@ _kernels/*.py                ← fused JIT orchestrators (private)
     closure captures at build time, calls same helpers inside @jax.jit
 ```
 
-**Adding a new parameter:** update the helper function signature in
-`emission_helpers.py` → both paths inherit the change automatically.
+**Adding a new parameter:** update the component's `predict` signature
+in `components/` → both paths inherit the change automatically.
 
 **Energy conservation:** `L_absorbed = L_absorbed_stellar + L_absorbed_nebular`.
 The `apply_dust_attenuation()` helper returns the absorbed luminosity as a side

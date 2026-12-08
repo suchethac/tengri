@@ -19,8 +19,7 @@ Normalization (two knobs, selected by the static ``norm`` config)
 * ``norm="frac"`` (**default**) is *relative*: the shock Hα luminosity is a
   fraction ``shock_frac`` of the galaxy's approximate Hα
   (``L(Hα) ~ 1e-3 L_bol`` of the SED accumulated so far). Intuitive "how
-  much of the line budget is shock-driven"; reproduces the legacy
-  :func:`tengri.forward.emission_helpers.shock_emission` bit-for-bit.
+  much of the line budget is shock-driven".
 * ``norm="lhalpha"``: *absolute*: the shock Hα luminosity is set directly by
   ``shock_log_lhalpha`` (``log10(L_Hα / [erg/s])``), decoupled from the star
   formation rate. Preferred for AGN narrow-line-region / outflow / SN-remnant
@@ -244,8 +243,7 @@ class ShockNebular(SEDModelComponent):
             )
         else:
             # Relative: fraction of the galaxy's approximate Hα. Same
-            # order-of-magnitude proxy (L(Hα) ~ 1e-3 L_bol) as the legacy
-            # ``shock_emission`` helper, so the two paths agree bit-for-bit.
+            # order-of-magnitude proxy (L(Hα) ~ 1e-3 L_bol).
             # ``l_bol`` ~1e44 erg/s overflows float32, so both branches take it in
             # the same peak-factored form (#3149). Float32 carries the anchor in
             # log10 (#1436); float64 restores the linear value, exact because the
@@ -310,9 +308,7 @@ class ShockNebular(SEDModelComponent):
         with :math:`L_{\rm bol} = -\int S_\nu\,d\nu` over ``sed_in`` [erg/s]
         and :math:`\epsilon = 10^{-30}` guarding the log. The shock template is
         then scaled to this Hα anchor by
-        :func:`tengri.components.nebular.shock.compute_shock_sed`. The ``frac``
-        branch reproduces
-        :func:`tengri.forward.emission_helpers.shock_emission` exactly.
+        :func:`tengri.components.nebular.shock.compute_shock_sed`.
         """
         l_shock_halpha, _f32 = self._halpha_anchor(p, sed_in, wave)
         shock_sed = compute_shock_sed(

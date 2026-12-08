@@ -162,7 +162,7 @@ UNCURATED_DOIS = frozenset(
         "10.1086/171637",  # attenuation.py
         "10.1086/174330",  # spectral.py
         "10.1086/174348",  # attenuation.py
-        "10.1086/307523",  # fesc_model.py +1
+        "10.1086/307523",  # properties.py
         "10.1086/308056",  # spectral.py
         "10.1086/311810",  # disc.py
         "10.1086/318651",  # attenuation.py
@@ -217,11 +217,9 @@ UNCURATED_DOIS = frozenset(
         "10.3847/1538-4357/aae8e0",  # psd_models.py
         "10.3847/1538-4357/aaf563",  # dense_basis.py
         "10.3847/1538-4357/ab2052",  # dense_basis.py
-        "10.3847/1538-4357/ab7cc9",  # fesc_model.py
         "10.3847/1538-4357/ac062c",  # nonparametric.py
         "10.3847/1538-4357/ac1aa7",  # _closures.py
         "10.3847/1538-4357/ac3aca",  # nonparametric.py
-        "10.3847/1538-4357/ac4867",  # dsps_wrapper.py
         "10.3847/1538-4357/ac4971",  # xray.py +1
         "10.3847/1538-4357/ac6959",  # _apply.py
         "10.3847/1538-4365/aa6541",  # mappings_photo.py +3
