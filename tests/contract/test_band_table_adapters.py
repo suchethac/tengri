@@ -72,7 +72,7 @@ def _stub_bands() -> BandSpec:
 
 
 def _cloudy_spec(**overrides) -> Parameters:
-    """A CLOUDY-nebular spec with a fixed redshift and line width, the table's engaged case."""
+    """A CLOUDY-nebular spec with a fixed redshift: the table's engaged case."""
     kwargs = {
         "mean_sfh_type": "dpl",
         "nebular": "cloudy",
@@ -81,7 +81,6 @@ def _cloudy_spec(**overrides) -> Parameters:
         "cloudy_grid_path": __file__,
         "redshift": Fixed(_REDSHIFT),
         "neb_logU": Uniform(-3.0, -1.0),
-        "neb_eline_sigma_kms": Fixed(100.0),
     }
     kwargs.update(overrides)
     return Parameters(**kwargs)
@@ -107,6 +106,10 @@ def _context(spec: Parameters, *, chain=(), wave_precomp=True) -> BandTableConte
 def _cloudy_backend(grid_interp: str = "pchip") -> CloudyGridBackend:
     backend = object.__new__(CloudyGridBackend)
     object.__setattr__(backend, "_grid_interp", grid_interp)
+    # The gate reads the backend's line catalog for the kinematic groups of its lines.
+    object.__setattr__(
+        backend, "grid", types.SimpleNamespace(line_wavelengths=np.array([4861.3, 6562.8]))
+    )
     return backend
 
 
@@ -160,11 +163,12 @@ def test_cloudy_declines_on_a_free_redshift():
 
 def test_cloudy_declines_on_a_free_line_width():
     ctx = _context(
-        _cloudy_spec(neb_eline_sigma_kms=Uniform(50.0, 150.0)),
+        _cloudy_spec(eline_sigma_kms=Uniform(50.0, 150.0)),
         chain=[_nebular(_cloudy_backend())],
     )
     assert _cloudy_decline(ctx) == (
-        "neb_eline_sigma_kms is free (line band coefficients are fixed at one width)"
+        "eline_sigma_kms is free (line band coefficients are fixed at one width and offset "
+        "per line)"
     )
 
 
@@ -195,12 +199,12 @@ def _shock_context(fw: np.ndarray, ft: np.ndarray) -> BandTableContext:
 
 
 def test_shock_coefficients_equal_the_integral_of_each_delta_line():
-    """Each row of the table is the band integral of one delta line, at z and at rest.
+    """Each row of the table is the band integral of one 100 km/s line, at z and at rest.
 
-    The delta placement is ``render_nebular_lines`` with zero width, the call the per-call
-    shock path makes. The table is built with one ``vmap`` over the lines and the reference
-    one line at a time; the two differ in the last bit (measured max relative difference
-    1.2e-16 over the 24 lines), so the bound is rtol = 1e-12 with atol = 0.
+    The placement is ``render_nebular_lines`` at the declared default width of 100 km/s, the
+    call the per-call shock path makes. The table is built with one ``vmap`` over the lines and
+    the reference one line at a time; the two differ in the last bit (measured max relative
+    difference 1.2e-16 over the 24 lines), so the bound is rtol = 1e-12 with atol = 0.
     """
     fw, ft = _padded_filters()
     result = mappings_shock_precompute.band_table(
@@ -217,7 +221,7 @@ def test_shock_coefficients_equal_the_integral_of_each_delta_line():
     assert coeff.shape == (n_lines, 2, len(_CENTERS))
     for i in range(n_lines):
         lum = jnp.eye(n_lines)[i]
-        sed = render_nebular_lines(line_waves, lum, wave, 0.0, 0.0)
+        sed = render_nebular_lines(line_waves, lum, wave, 100.0)
         expected = jnp.stack(
             [
                 lnu_filter_integral_batch(

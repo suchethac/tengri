@@ -1447,7 +1447,6 @@ class CB19Backend(NebularBackendDefaults):
         neb_co: float = DEFAULT_NEB_CO,
         neb_dno: float = DEFAULT_NEB_DNO,
         neb_hbfrac: float | None = None,
-        line_sigma_aa: float = 0.0,
         line_sigma_kms: float = 0.0,
         template_data: Any | None = None,
         **_kwargs,
@@ -1455,8 +1454,8 @@ class CB19Backend(NebularBackendDefaults):
         r"""Compute CB_19 nebular emission lines on the SSP wavelength grid.
 
         Emission lines from CB_19 are placed onto the SSP wavelength grid as
-        Gaussian profiles (if ``line_sigma_aa > 0``) or delta functions added
-        to the nearest pixel. There is no nebular continuum component.
+        Gaussians of velocity width ``line_sigma_kms`` integrated over the grid cells
+        (width 0 puts a line in its cell). There is no nebular continuum component.
 
         **Hβ conversion and k-factor**: CB_19 stores L_line/L_Hβ (ratios). This
         method converts to absolute L_line via the Case B factor L_Hβ/Q_H =
@@ -1509,9 +1508,6 @@ class CB19Backend(NebularBackendDefaults):
             HbFrac = L_Hβ(matter-bounded)/L_Hβ(radiation-bounded)
             [dimensionless]. Grid range [0, 1] (#2213). ``None`` falls back to
             ``self.hbfrac`` (see :meth:`predict_nebular_line_luminosities`).
-        line_sigma_aa : float
-            Gaussian line width (σ) for line profiles [Å]. 0 = nearest-pixel
-            delta function. Default 0.0.
         template_data : CB19GridData, optional
             Pre-loaded grid, forwarded to
             :meth:`predict_nebular_line_luminosities` so it threads as a JIT
@@ -1566,7 +1562,7 @@ class CB19Backend(NebularBackendDefaults):
         )
 
         neb_sed = render_nebular_lines(
-            jnp.asarray(line_wave), jnp.asarray(line_lum), ssp_wave, line_sigma_aa, line_sigma_kms
+            jnp.asarray(line_wave), jnp.asarray(line_lum), ssp_wave, line_sigma_kms
         )
 
         return neb_sed * _LSUN_ERG  # convert Lsun/Hz → erg/s/Hz, matching CloudyGridBackend
