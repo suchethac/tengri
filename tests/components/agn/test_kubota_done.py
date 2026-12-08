@@ -158,47 +158,48 @@ class TestHotCoronaSeedRollover:
         chex.assert_tree_all_finite(l_nu)
         assert float(l_nu[0]) > float(l_nu[1]), "X-ray corona flux lost relative to radio"
 
-    def test_preintegrated_matches_full_wavelength_uv(self):
-        """Preintegrated photometry must track the (now-corrected) full path.
+    def test_block_photometry_matches_fine_quadrature_uv(self):
+        """Band-limited photometry of the live block matches a fine-grid numpy integral.
 
-        The seed rollover is wavelength-dependent within a band, so it is baked
-        into the corona lookup table along a seed-temperature axis. A UV filter
-        straddling the rollover knee is the sensitive case.
+        The seed rollover is wavelength-dependent within a band, so a UV filter straddling the
+        knee is the sensitive case. The block is the composable ``disc='kubota_done'`` block
+        the model runs, integrated through a narrow filter on 64 nodes. The reference is the
+        disc function integrated on 40001 nodes in numpy. Measured agreement is 2e-8, so the
+        tolerance is 1e-4: a 1 % error in the block fails it.
         """
         import numpy as np
 
+        from tengri.components.agn.blocks import resolve_agn_block
         from tengri.components.agn.disc import kubota_done_disc
-        from tengri.components.agn.kd_precompute import (
-            kubota_done_disc_preintegrated,
-            preintegrate_kd_components,
-        )
+        from tengri.utils.physics_constants import C_AA
 
-        # A narrow UV bandpass near the seed-rollover knee (~2500 A).
-        center = 2500.0
-        fw = [np.linspace(center - 200.0, center + 200.0, 64)]
-        ft = [np.exp(-0.5 * ((fw[0] - center) / 80.0) ** 2)]
-        z = 0.0
-        kd = preintegrate_kd_components(fw, ft, redshift=z)
-
+        block = resolve_agn_block("disc", "kubota_done")
         kw = dict(
-            agn_log_lbol=12.22,
             agn_log_mbh=8.0,
             agn_log_ledd=-1.0,
             agn_a_spin=0.0,
             agn_cos_inc=0.5,
         )
-        preint = kubota_done_disc_preintegrated(kd, **kw)[0]
 
-        # Full-wavelength band flux through the same filter.
-        wave = jnp.asarray(fw[0])
-        l_nu_full = kubota_done_disc(wave, **kw)
-        trans = jnp.asarray(ft[0])
-        full = float(
-            jnp.trapezoid(l_nu_full * trans / wave, wave) / jnp.trapezoid(trans / wave, wave)
-        )
+        def band(n, l_nu):
+            # A narrow UV bandpass near the seed-rollover knee (~2500 A).
+            center = 2500.0
+            fw = np.linspace(center - 200.0, center + 200.0, n)
+            trans = np.exp(-0.5 * ((fw - center) / 80.0) ** 2)
+            return float(np.trapezoid(l_nu(fw) * trans / fw, fw) / np.trapezoid(trans / fw, fw))
 
-        rel_err = abs(float(preint) - full) / full
-        assert rel_err < 0.12, f"preint {float(preint):.3e} vs full {full:.3e}, err {rel_err:.1%}"
+        def block_l_nu(wave):
+            """The live block's L_nu [erg/s/Hz]; the block returns L_lambda."""
+            w = jnp.asarray(wave, dtype=jnp.float64)
+            return np.asarray(block(w, 12.22, **kw)) * np.asarray(wave) ** 2 / C_AA
+
+        def disc_l_nu(wave):
+            """The disc function the block wraps, on the fine grid; independent of the block."""
+            return np.asarray(kubota_done_disc(jnp.asarray(wave), agn_log_lbol=12.22, **kw))
+
+        got, want = band(64, block_l_nu), band(40_001, disc_l_nu)
+        rel_err = abs(got - want) / want
+        assert rel_err < 1e-4, f"block {got:.6e} vs fine quadrature {want:.6e}, err {rel_err:.1e}"
 
 
 @pytest.mark.regression_bug

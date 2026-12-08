@@ -10,7 +10,7 @@ path the issue names:
 (a) the conserving resample, on the bright synthetic SSP at log10 M = 6;
 (b) float64 bit-identity of the conserving resample against the unfactored integral;
 (c) spectral indices from a real SSP at log10 M = 10 through the window LUT;
-(d) the shock path, both the model and the ``emission_helpers`` helper;
+(d) the shock path, both the model and the ``ShockNebular`` component;
 (e) the published stellar mass scale, which is log10 only.
 """
 
@@ -245,30 +245,40 @@ def test_float32_shock_spectrum_on_real_ssp_matches_float64():
     assert _max_relative_error(spectrum32.astype(np.float64), reference) < 1e-4
 
 
-def test_float32_emission_helper_shock_matches_float64():
-    """``emission_helpers.shock_emission`` at a 1e10 Msun peak: finite and matches float64.
+def test_float32_shock_component_frac_matches_float64():
+    """``ShockNebular`` ``norm="frac"`` at a 1e10 Msun peak: finite and matches float64.
 
     The SED peaks at ~1e31 erg/s/Hz, so its bolometric integral (~1e46 erg/s) and
     the shock anchor (~1e41 erg/s) are both past float32's ceiling in linear form.
     """
-    from tengri.forward.emission_helpers import shock_emission
+    from tengri.components.nebular.shock_model import ShockNebular
 
+    comp = ShockNebular()
     wave = np.linspace(1000.0, 10000.0, 1500)
     sed = 1e31 * np.exp(-0.5 * ((wave - 4000.0) / 800.0) ** 2) + 1e29
-    reference = np.asarray(shock_emission(jnp.asarray(wave), jnp.asarray(sed), shock_frac=0.5))
+    params = {
+        "frac": 0.5,
+        "log_lhalpha": 41.0,
+        "velocity": 300.0,
+        "log_density": 0.0,
+        "b_over_sqrt_n": 1.0,
+    }
+    _, pub64 = comp.predict(
+        {k: jnp.asarray(v) for k, v in params.items()}, jnp.asarray(sed), jnp.asarray(wave)
+    )
+    reference = np.asarray(pub64["sed_shock"])
     assert np.all(np.isfinite(reference))
     assert np.any(reference != 0.0), "reference is identically zero"
 
     with jax.enable_x64(False):
-        out32 = np.asarray(
-            shock_emission(
-                jnp.asarray(wave, dtype=jnp.float32),
-                jnp.asarray(sed, dtype=jnp.float32),
-                shock_frac=0.5,
-            )
+        _, pub32 = comp.predict(
+            {k: jnp.asarray(v, dtype=jnp.float32) for k, v in params.items()},
+            jnp.asarray(sed, dtype=jnp.float32),
+            jnp.asarray(wave, dtype=jnp.float32),
         )
+        out32 = np.asarray(pub32["sed_shock"])
 
-    assert np.all(np.isfinite(out32)), "float32 shock_emission non-finite (#3149)"
+    assert np.all(np.isfinite(out32)), "float32 ShockNebular frac non-finite (#3149)"
     assert np.any(out32 != 0.0), "out32 is identically zero"
     assert _max_relative_error(out32.astype(np.float64), reference) < 1e-4
 

@@ -102,13 +102,6 @@ def test_the_partition_gives_the_axis_one_owner():
     )
 
 
-def test_the_feltre_precompute_reads_the_owned_axis_name():
-    from tengri.components.nebular import feltre_precompute
-
-    assert "agn_nlr_alpha_pl" in feltre_precompute.AXIS_PARAMS
-    assert "agn_alpha_ion" not in feltre_precompute.AXIS_PARAMS
-
-
 # ── The retired key is refused loudly, wherever it is written ─────────────
 
 

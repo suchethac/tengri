@@ -230,7 +230,6 @@ def mix_dig_emission(
     neb_fesc_lya: float = DEFAULT_NEB_FESC_LYA,
     neb_dig_frac: float = DEFAULT_NEB_DIG_FRAC,
     neb_dig_delta_logU: float = DEFAULT_NEB_DIG_DELTA_LOGU,
-    line_sigma_aa: float = 0.0,
     *,
     dig_active: bool | None = None,
     **kwargs,
@@ -269,9 +268,6 @@ def mix_dig_emission(
     neb_dig_delta_logU : float, optional
         Offset in ionization parameter for DIG (negative). Default: −1.0 dex.
         [dex]
-    line_sigma_aa : float, optional
-        Gaussian line width for emission-line placement. Default: 0.0 (delta).
-        [Å]
     dig_active : bool, optional
         Whether DIG mixing is active. When ``True``, both HII and DIG are
         evaluated. When ``False``, only HII is evaluated (skip DIG entirely).
@@ -346,7 +342,6 @@ def mix_dig_emission(
         neb_logZ_gas=neb_logZ_gas,
         neb_fesc=neb_fesc,
         neb_fesc_lya=neb_fesc_lya,
-        line_sigma_aa=line_sigma_aa,
         **kwargs,
     )
 
@@ -373,7 +368,6 @@ def mix_dig_line_luminosities(
     neb_fesc_lya: float = DEFAULT_NEB_FESC_LYA,
     neb_dig_frac: float = DEFAULT_NEB_DIG_FRAC,
     neb_dig_delta_logU: float = DEFAULT_NEB_DIG_DELTA_LOGU,
-    line_sigma_aa: float = 0.0,
     *,
     dig_active: bool | None = None,
     **kwargs,
@@ -417,10 +411,6 @@ def mix_dig_line_luminosities(
     neb_dig_delta_logU : float, optional
         Offset in ionization parameter for DIG (negative). Default: −1.0 dex.
         [dex]
-    line_sigma_aa : float, optional
-        Unused by the line-luminosity channel (kept for a signature identical
-        to :func:`mix_dig_emission`; forwarded via ``**kwargs`` to the backend,
-        which ignores it). Default: 0.0. [Å]
     dig_active : bool, optional
         Whether DIG mixing is active. When ``True``, both HII and DIG are
         evaluated. When ``False``, only HII is evaluated (skip DIG entirely).
@@ -482,7 +472,6 @@ def mix_dig_line_luminosities(
         neb_logZ_gas=neb_logZ_gas,
         neb_fesc=neb_fesc,
         neb_fesc_lya=neb_fesc_lya,
-        line_sigma_aa=line_sigma_aa,
         **kwargs,
     )
 

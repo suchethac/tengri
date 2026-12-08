@@ -123,7 +123,7 @@ def test_coefficients_are_built_through_the_registry(monkeypatch):
     model = _build(approx=True)
     model._template_data_for_jit()
     assert model.band_table_decline("shock", "band_table") is None
-    assert len(seen) == 1 and seen[0] == 4
+    assert len(seen) == 1 and seen[0] == 6  # filters (2), redshift, wave, width, offset
     assert "shock_band_table" in model._template_data_for_jit()
 
 

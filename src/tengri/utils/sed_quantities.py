@@ -1377,7 +1377,7 @@ def compute_luminosity_weighted_metallicity(
 #: miss is at least 47.9 A away ([OIII] 4959, which
 #: that catalog does not carry). 5 A separates the two populations with an
 #: order of magnitude of margin on the miss side.
-_LINE_MATCH_TOL_AA: float = 5.0
+_CROSS_CATALOG_LINE_TOL_AA: float = 5.0
 
 
 def _matched_line_indices(
@@ -1397,7 +1397,7 @@ def _matched_line_indices(
     indices : list of ndarray
         Nearest catalog index per target, one scalar array each.
     keep : list of ndarray
-        Per-target boolean: within :data:`_LINE_MATCH_TOL_AA` **and** not
+        Per-target boolean: within :data:`_CROSS_CATALOG_LINE_TOL_AA` **and** not
         already counted under an earlier target.
     any_match : ndarray
         Boolean: at least one target found a catalog line within tolerance.
@@ -1412,11 +1412,13 @@ def _matched_line_indices(
     members of those doublets match the *same* index; summing the matches
     without de-duplicating would double the blend.
     """
-    indices = [jnp.argmin(jnp.abs(line_waves - tw)) for tw in target_waves]
-    within = [
-        jnp.abs(line_waves[idx] - tw) <= _LINE_MATCH_TOL_AA
-        for idx, tw in zip(indices, target_waves)
-    ]
+    from tengri.observation.eline_marginalization import _match_to_catalog
+
+    nearest, matched, _ = _match_to_catalog(
+        jnp.asarray(target_waves), line_waves, _CROSS_CATALOG_LINE_TOL_AA
+    )
+    indices = [nearest[j] for j in range(len(target_waves))]
+    within = [matched[j] for j in range(len(target_waves))]
     keep: list[jnp.ndarray] = []
     for j, idx in enumerate(indices):
         duplicate = jnp.zeros((), dtype=bool)
@@ -1455,7 +1457,7 @@ def extract_line_luminosity(
     float
         Total line luminosity, in the same unit as ``line_lums``. Returns NaN
         if ``line_waves`` is empty (no nebular model) **or** if no catalog
-        line lies within :data:`_LINE_MATCH_TOL_AA` of any target.
+        line lies within :data:`_CROSS_CATALOG_LINE_TOL_AA` of any target.
 
     Notes
     -----

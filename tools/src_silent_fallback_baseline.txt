@@ -10,7 +10,6 @@ src/tengri/citations/bibliography.py	Bibliography.from_object	1
 src/tengri/citations/collect.py	_citations_from_components	1
 src/tengri/citations/collect.py	_collect_keys_for_one	1
 src/tengri/components/agn/_nthcomp.py	_load_nthcomp_templates_impl	1
-src/tengri/components/igm/_subband_cache.py	store	1
 src/tengri/config/display.py	_safe_call	1
 src/tengri/forward/sed_model.py	SEDModel.__repr__	1
 src/tengri/inference/_dimension_guard.py	_threshold	1

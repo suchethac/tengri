@@ -1555,8 +1555,8 @@ def csp_age_dt(ssp_ages_yr: jnp.ndarray, method: str = "trapz") -> jnp.ndarray:
     References
     ----------
     .. [1] C. Johnson et al., "Prospector: Bayesian Stellar Population
-       Inference with Separable Star Formation Histories," ApJ, 927, 74
-       (2021). https://doi.org/10.3847/1538-4357/ac4867
+       Inference with Separable Star Formation Histories," ApJS, 254, 22
+       (2021). https://doi.org/10.3847/1538-4365/abef67
 
     """
     if method == "trapz":

@@ -298,7 +298,7 @@ class TestMappingsPhotoStellarBackend:
         ssp_weights = jnp.ones(4)
         ssp_log_ages = jnp.array([6.0, 6.5, 7.0, 7.5])
         sed = self.backend.predict_nebular_sed(
-            ssp_weights, ssp_wave, ssp_log_ages, log_z=-2.0, line_sigma_aa=5.0
+            ssp_weights, ssp_wave, ssp_log_ages, log_z=-2.0, line_sigma_kms=300
         )
         chex.assert_shape(sed, (200,))
         chex.assert_tree_all_finite(sed)
