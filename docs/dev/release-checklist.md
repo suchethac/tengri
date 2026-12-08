@@ -84,7 +84,7 @@ this order.
    version string — survivors should only be the `jax-metal` floor and the
    publish.yml example tag.
 
-   Run `python tools/assemble_changelog.py` and commit the folded `CHANGELOG.md`
+   Run `python tools/assemble_changelog.py --write` and commit the folded `CHANGELOG.md`
    together with the bump — `## [Unreleased]`
    becomes the version heading, per Keep a Changelog.
 
