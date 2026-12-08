@@ -150,6 +150,7 @@ def _dense_weight_vector_reference(lut, joint_weights, mass_scale, tau_bc, tau_d
         if n == 1:
             return jnp.ones((1,), dtype=grid.dtype)
         dx = grid[1] - grid[0]
+        x = jnp.clip(x, grid[0], grid[-1])  # hold the edge value beyond the grid (#3611)
         return jnp.clip(1.0 - jnp.abs(x - grid) / dx, 0.0, 1.0)
 
     g_interp = jnp.einsum(
@@ -177,9 +178,9 @@ def _lut_args(lut):
     return joint_weights, jnp.asarray(1.234e40)
 
 
-# node, midpoint, both edges, and outside the grid on either side — the dense
-# form returns all-zero weights beyond one spacing out, and the sparse bracket
-# must reproduce that quirk rather than clamping to the edge value.
+# node, midpoint, both edges, and outside the grid on either side. Beyond the
+# grid both forms hold the edge node's value (#3611), so the sparse bracket
+# must agree with the dense contraction there too.
 @pytest.mark.parametrize(
     "tau_bc,tau_diff",
     [
@@ -188,8 +189,8 @@ def _lut_args(lut):
         (0.0, 0.0),  # lower edge
         (4.0, 3.0),  # upper edge
         (-0.05, 0.5),  # just below the grid
-        (-9.0, 0.5),  # far below: all-zero weights
-        (99.0, 0.5),  # far above: all-zero weights
+        (-9.0, 0.5),  # far below: held at the lower edge
+        (99.0, 0.5),  # far above: held at the upper edge
         (1.8, 1.0),  # the DESI corner
     ],
 )
