@@ -268,3 +268,14 @@ def test_jit_and_grad_survive_the_rescale():
     g = float(jax.grad(total)(100.0))
     assert np.isfinite(g)
     assert abs(g) / _LUMS.sum() < 1e-9
+
+    # The width moves the shape: the density at a line's peak pixel responds to it.
+    peak = int(np.argmin(np.abs(_GRID - _LINES[0])))
+
+    @jax.jit
+    def peak_density(sigma):
+        return render_nebular_lines(lines, lums, grid, 0.0, sigma)[peak]
+
+    g_peak = float(jax.grad(peak_density)(100.0))
+    assert np.isfinite(g_peak), "the width gradient of the peak density is not finite"
+    assert g_peak != 0.0, "the width gradient of the peak density is identically zero"

@@ -100,7 +100,8 @@ def _render_window(centers, luminosities, width, edges, cell_nu):
     """Each line on its own window of :data:`LINE_WINDOW_NODES` cells."""
     n_wave = cell_nu.shape[0]
     half = _LINE_WINDOW_SIGMAS * width * centers
-    first = jnp.clip(jnp.searchsorted(edges, centers - half) - 1, 0, n_wave - 1)
+    below = jnp.searchsorted(edges, centers - half) - 1
+    first = jnp.where(below < 0, 0, jnp.minimum(below, n_wave - 1))
     raw = first[:, None] + jnp.arange(LINE_WINDOW_NODES)[None, :]
     return _render_cells(
         jnp.minimum(raw, n_wave - 1), raw < n_wave, centers, luminosities, width, edges, cell_nu
