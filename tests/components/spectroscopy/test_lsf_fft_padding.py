@@ -512,7 +512,7 @@ def _kernel_split(sed, wave_rest, wave_obs, z, **kwargs):
             z,
             dl_cm,
             resolution=None,
-        resolution_matrix=_bands(wave_obs, _R_SCALAR),
+            resolution_matrix=_bands(wave_obs, _R_SCALAR),
             sigma_lib_kms=0.0,
             sigma_v_kms=150.0,
             conserving=True,

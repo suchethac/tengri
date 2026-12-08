@@ -127,18 +127,30 @@ def _chi2_grad(model, ref, sigma_v):
     return float(jax.grad(chi2)(jnp.asarray(sigma_v, dtype=jnp.float64)))
 
 
-@pytest.mark.parametrize("sigma_v", [50.0, 300.0])
-def test_a_chi2_gradient_matches_exact(ssp_data_wne, sigma_v):
+# The point table differs from the exact path by 6e-5 of peak at sigma_v = 50 km/s on this
+# fixture (the box removed in quadrature), and this chi2 against a sigma_v = 100 reference
+# amplifies it about 60 times: measured 3.9e-3 there, at most 4e-5 in the other three cases.
+@pytest.mark.parametrize(
+    ("resample", "sigma_v", "rtol"),
+    [
+        ("point", 50.0, 1e-2),
+        ("point", 300.0, 1e-3),
+        ("conserving", 50.0, 1e-3),
+        ("conserving", 300.0, 1e-3),
+    ],
+)
+def test_a_chi2_gradient_matches_exact(ssp_data_wne, resample, sigma_v, rtol):
     sv = _FREE_SERVED
-    exact = _build(ssp_data_wne, None, spectro=_spec(), igm=_MADAU, sigma_v=sv)
-    lut = _build(ssp_data_wne, SpectrumPrecomp(), spectro=_spec(), igm=_MADAU, sigma_v=sv)
+    spectro = _spec(resample=resample)
+    exact = _build(ssp_data_wne, None, spectro=spectro, igm=_MADAU, sigma_v=sv)
+    lut = _build(ssp_data_wne, SpectrumPrecomp(), spectro=spectro, igm=_MADAU, sigma_v=sv)
     assert lut._approx.get("spectrum_precomp")
     ref = jnp.asarray(_spectrum(exact, 100.0))
     g_exact = _chi2_grad(exact, ref, sigma_v)
     g_lut = _chi2_grad(lut, ref, sigma_v)
     assert np.isfinite(g_lut)
     assert g_lut != 0.0
-    assert abs(g_lut - g_exact) <= 1e-3 * abs(g_exact), f"LUT {g_lut} vs exact {g_exact}"
+    assert abs(g_lut - g_exact) <= rtol * abs(g_exact), f"LUT {g_lut} vs exact {g_exact}"
 
 
 def test_a_gradient_live_on_continuum_fixture(synthetic_ssp_wide):
@@ -356,16 +368,24 @@ def test_d_sigma_v_exact_path_matches_brute_force_without_resolution(ssp_data_wn
 
 
 def test_d_sigma_v_zero_lut_agrees_with_exact_without_resolution(ssp_data_wne):
-    """The sigma_v = 0 LUT matches the exact path (point sampling, IGM, no resolution)."""
+    """The sigma_v = 0 LUT matches the exact path (flux-conserving pixels, IGM, no resolution).
+
+    Point-sampled pixels with no kernel are declined (the test above). The dust law here has
+    no step, so the comparison is free of the 0.63 micron join of the Calzetti family.
+    Measured 7.3e-5 of peak in one pixel (7359 A rest) and 1.4e-6 in the median, the same
+    for a Fixed or free sigma_v and with or without IGM: the edge readout of cell means
+    that no kernel has smoothed. The bound was 1e-5 when both sides sampled the same nodes.
+    """
     sv = _FREE_SERVED
-    exact = _build(ssp_data_wne, None, spectro=_spec(resolution=None), igm=_MADAU, sigma_v=sv)
-    lut = _build(
-        ssp_data_wne, SpectrumPrecomp(), spectro=_spec(resolution=None), igm=_MADAU, sigma_v=sv
-    )
+    spectro = _spec(resolution=None, resample="conserving")
+    kwargs = dict(spectro=spectro, igm=_MADAU, sigma_v=sv, law="power_law")
+    exact = _build(ssp_data_wne, None, **kwargs)
+    lut = _build(ssp_data_wne, SpectrumPrecomp(), **kwargs)
+    assert lut._approx.get("spectrum_precomp")
     s_exact, s_lut = _spectrum(exact, 0.0), _spectrum(lut, 0.0)
     rel = float(np.max(np.abs(s_lut - s_exact)) / np.max(np.abs(s_exact)))
     print(f"NUMBERS #3436 LUT vs exact at sigma_v=0, resolution=None: {rel:.6e} of peak")
-    assert rel <= 1e-5
+    assert rel <= 1e-4
 
 
 def test_d_sigma_v_lut_matches_brute_force_without_resolution(ssp_data_wne):

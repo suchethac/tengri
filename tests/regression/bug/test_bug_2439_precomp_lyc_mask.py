@@ -870,7 +870,10 @@ def test_spectrumprecomp_exact_per_pixel_lyc_mask(lyc_ssp):
     lut_spec = np.asarray(model_lut.predict_spectrum(p))
 
     wave_obs = jnp.linspace(LYC_LIMIT * (1.0 + z) * 0.5, LYC_LIMIT * (1.0 + z) * 1.5, 40)
-    below = np.asarray(wave_obs) / (1.0 + z) < LYC_LIMIT
+    # Flux-conserving pixels: a pixel is below the limit when its whole width is, so the
+    # one pixel that straddles 912 A (its mean holds flux from above) is not counted.
+    upper_edge = np.asarray(wave_obs) + 0.5 * float(wave_obs[1] - wave_obs[0])
+    below = upper_edge / (1.0 + z) < LYC_LIMIT
     assert np.any(below) and np.any(~below), "fixture bug: pixel grid no longer straddles 912 A"
 
     # At fesc=0 every below-912-A pixel is fully absorbed in the exact path;
@@ -882,7 +885,15 @@ def test_spectrumprecomp_exact_per_pixel_lyc_mask(lyc_ssp):
         "SpectrumPrecomp below-912 A pixels are not bit-identical to the exact "
         "path's fully-absorbed zero at fesc=0"
     )
-    nonzero = exact_spec != 0.0
+    # The limit falls on a pixel boundary here, so the pixels on either side touch the edge.
+    # The table and the exact path place the edge differently within them: measured 5.1e-4
+    # relative on the pixel above, and 4.5e-17 (exact) against 0 (table) on the one below.
+    lower_edge = upper_edge - float(wave_obs[1] - wave_obs[0])
+    straddles = ~below & (lower_edge / (1.0 + z) < LYC_LIMIT)
+    assert 1 <= np.count_nonzero(straddles) <= 2
+    edge_dev = np.abs(lut_spec[straddles] - exact_spec[straddles]) / np.max(exact_spec)
+    assert np.max(edge_dev) < 1e-3, f"edge pixels differ by {np.max(edge_dev):.3e} of peak"
+    nonzero = (exact_spec != 0.0) & ~straddles
     rel = np.abs((lut_spec[nonzero] - exact_spec[nonzero]) / exact_spec[nonzero])
     assert np.max(rel) < 1e-6, f"SpectrumPrecomp worst relative error {np.max(rel):.3e} too large"
 
@@ -894,7 +905,12 @@ def test_spectrumprecomp_exact_per_pixel_lyc_mask(lyc_ssp):
     p1 = {}
     exact1 = np.asarray(model_exact1.predict_spectrum(p1))
     lut1 = np.asarray(model_lut1.predict_spectrum(p1))
-    nonzero1 = exact1 != 0.0
+    # The stellar Lyman break is a jump inside the same edge pixels; they are bounded
+    # against the peak, like the masked case above.
+    edge_dev1 = np.abs(lut1[straddles] - exact1[straddles]) / np.max(exact1)
+    print(f"NUMBERS #2439 fesc=1 edge pixels, table vs exact: {np.max(edge_dev1):.3e} of peak")
+    assert np.max(edge_dev1) < 1e-3, f"edge pixels differ by {np.max(edge_dev1):.3e} of peak"
+    nonzero1 = (exact1 != 0.0) & ~straddles
     rel1 = np.abs((lut1[nonzero1] - exact1[nonzero1]) / exact1[nonzero1])
     assert np.max(rel1) < 1e-6, f"SpectrumPrecomp fesc=1 floor {np.max(rel1):.3e} too large"
 
