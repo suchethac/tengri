@@ -1,6 +1,11 @@
 ## [Unreleased]
 
 ### Fixed
+- **The log-likelihood of a runtime-redshift model follows each fit's redshift (#3607).** `build_loglikelihood_fn` and `build_loglikelihood_unbounded_fn` ignored the per-fit redshift in `data_args`, so a second Fitter on the same model at another `params_override` redshift returned the first fitter's log-likelihood while its loss was correct. All three builders now resolve the physical parameters through one helper, `_physical_params`, in `tengri.inference.loss_functions`.
+- **The energy-balance LUT holds its edge value beyond the optical-depth grid instead of absorbing all intrinsic light (#3611).** `_interp_bracket` returned zero weights more than one grid spacing outside the grid, so the absorbed luminosity jumped to the full intrinsic value (a toy with 50% transmission read 100% absorbed beyond the grid); the query is now held at the nearest node, as the other hull clamps do. A zero infrared flux in float32 gave a NaN `log_L_ir_emergent` and gradient, because the log floor 1e-40 is subnormal there: the floor is now `representable_floor(1e-40)` and the transmission divide is guarded so a zero-flux gradient is finite (#3611).
+
+- **Feltre and Synthesizer NLR line luminosities stay finite in float32 at Q_H ~ 1e53.** The line is now summed in log10 and exponentiated once, so `10**log_qh` is never formed linearly, and the gradient with respect to `log_qh` is finite. (#3626)
+
 - **The cgs elementary charge is exact, so DLA Lyman-alpha optical depths drop by 2.3e-5 (#3624).** `E_CHARGE_ESU` was 4.80326e-10, 1.15e-5 above its own derivation 1.602176634e-19 C x 2.99792458e9 statC/C; its square sets the DLA cross-section. `slice_fixed_axes` keeps `subband_num_rest` through a slice (it was dropped to `None`) and no longer takes the unused `index_space_interp` argument. `library_lookup` with a population mask and default `extrapolate` holds the first axis instead of raising. The dead `log_det_jacobian_to_bounded` and `log_det_jacobian_to_unbounded` are removed.
 
 - **The model-error floor in the photometry noise model no longer takes a NaN gradient on jax 0.12 (CI).** `sigma_model` is now `|m| * hypot(f_cal, model_sigma_frac)`, algebraically the same as `hypot(f_cal |m|, model_sigma_frac |m|)`, so a zero predicted flux no longer puts `hypot(0, 0)` in the gradient unless both coefficients are zero.
