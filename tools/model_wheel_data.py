@@ -12,6 +12,7 @@ Model sources in the YAML:
 * ``ssp:<regex>`` — matched against ``tengri.list_known_ssps()`` names.
 * ``param:<text>`` — a build option with no registry row; the text is its ``use``.
 """
+
 from __future__ import annotations
 
 import fnmatch
@@ -96,9 +97,17 @@ def resolve(wheel: dict | None = None) -> dict:
                 _resolve_model(md, rows, ssps, f"{m['id']}/{g['id']}/{md['label']}")
                 for md in g["models"]
             ]
-            groups.append({"id": g["id"], "label": g["label"], "short": g.get("short", ""), "models": models})
+            groups.append(
+                {"id": g["id"], "label": g["label"], "short": g.get("short", ""), "models": models}
+            )
         modules.append(
-            {"id": m["id"], "label": m["label"], "short": m.get("short", ""), "color": m["color"], "groups": groups}
+            {
+                "id": m["id"],
+                "label": m["label"],
+                "short": m.get("short", ""),
+                "color": m["color"],
+                "groups": groups,
+            }
         )
     return {"modules": modules}
 
@@ -130,7 +139,9 @@ def coverage_problems(wheel: dict | None = None) -> tuple[list[str], list[str], 
             if m["id"] == "stellar" and g["id"] in SSP_AXES:
                 missed = sorted(set(ssps) - axis_hit)
                 if missed:
-                    axis_errors.append(f"stellar/{g['id']}: {len(missed)} SSP grids unassigned: {missed}")
+                    axis_errors.append(
+                        f"stellar/{g['id']}: {len(missed)} SSP grids unassigned: {missed}"
+                    )
     excluded = wheel.get("excluded", {}).get("entries", [])
     for key in sorted(set(rows) - used):
         if not any(fnmatch.fnmatch(key, pat) for pat in excluded):
