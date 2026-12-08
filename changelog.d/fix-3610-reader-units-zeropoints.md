@@ -1,0 +1,2 @@
+Fixed
+- **SDSS, generic FITS and DESI readers now scale flux by the unit the file declares, and `apply_zeropoints` keeps integer inputs as floats.** `read_sdss` applies the FLUX column's TUNIT (1e-17 erg/s/cm^2/A when none is given), `read_generic_fits_spectrum` applies its flux column's TUNIT, and DESI and SDSS share one unit parser. `apply_zeropoints` no longer truncates integer flux or error arrays. (#3610)
