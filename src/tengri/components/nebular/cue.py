@@ -1522,6 +1522,10 @@ class CueBackend(NebularBackendDefaults):
         self._lyc_max_log_age = lyc_max_log_age(self.lyc_max_age_yr)
         # How the counted ages are grouped into Cue calls (see _weighted_cue_params_raw).
         self.ionizing_combine = validate_ionizing_combine(ionizing_combine)
+        # Build-only, static: keep the leading per-group axis (one row per Cue call)
+        # through the lines, continuum and rendering instead of summing it in
+        # _predict_emulator. Read at trace time; the default False is the summed path.
+        self.keep_age_axis = False
         self.name = "cue"
         self.has_free_params = True
         self.has_continuum = True
@@ -1965,12 +1969,12 @@ class CueBackend(NebularBackendDefaults):
         lum = apply_lya_escape(lum, wav, neb_fesc_lya)
         if cloudyfsps_only:
             old_idx = weights.line_old_idx
-            return wav[old_idx], lum[old_idx]
+            return wav[old_idx], lum[..., old_idx]
         ext = self._balmer
         if ext is None:
             return wav, lum
-        added = lum[ext.hbeta_index] * jnp.asarray(ext.ratio, dtype=lum.dtype)
-        lum_all = jnp.concatenate([lum, added])
+        added = lum[..., ext.hbeta_index, None] * jnp.asarray(ext.ratio, dtype=lum.dtype)
+        lum_all = jnp.concatenate([lum, added], axis=-1)
         xp = np if isinstance(wav, np.ndarray) else jnp
         wav_all = xp.concatenate([wav, ext.wavelength])
         return wav_all, lum_all
@@ -2111,6 +2115,8 @@ class CueBackend(NebularBackendDefaults):
         groups = {k: p[k] for k in (*IONSPEC_NAMES, "gas_logqion")}
         in_axes = {k: (0 if jnp.ndim(v) == 1 else None) for k, v in groups.items()}
         wav, lum = jax.vmap(lambda g: one({**p, **g}), in_axes=(in_axes,))(groups)
+        if self.keep_age_axis:
+            return wav[0], lum
         return wav[0], lum.sum(axis=0)
 
     def _forward_continuum(self, p: dict, template_data=None):

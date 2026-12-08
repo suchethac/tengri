@@ -821,6 +821,11 @@ class NebularSEDComponent(TemplateThreading):
                 line_wav, line_lum, split_kwargs["ssp_wave"], line_sigma_aa, line_sigma_kms
             )
             total_lsun = cont_lsun + lines_lsun
+            if jnp.ndim(total_lsun) > 1:
+                raise BackendError(
+                    "line fraction with a kept per-age axis: the age sum must come "
+                    "before lines_lsun / total_lsun (stage 2, not built yet)"
+                )
             # CueBackend.lsun_erg: the L_sun the network was trained on, the
             # constant predict_nebular_sed converts with.
             nebular_sed = total_lsun * self.backend.lsun_erg
@@ -887,6 +892,11 @@ class NebularSEDComponent(TemplateThreading):
                 # value is already ``inf`` and its log carries nothing.
                 # ``log10_magnitude`` keeps a dark line (``-inf``) distinct from
                 # a corrupt one (``+inf``), #1527.
+                if jnp.ndim(line_lums) > 1:
+                    raise BackendError(
+                        "line catalog publish with a kept per-age axis: the age sum must "
+                        "come before log10_magnitude (stage 2, not built yet)"
+                    )
                 log_line_lums = log10_magnitude(line_lums) + float(np.log10(lsun_erg))
                 state = state.with_(
                     derived=state.derived.with_(
@@ -998,7 +1008,7 @@ class NebularSEDComponent(TemplateThreading):
                     phi_sub, lam_sub = nebular_subband_decomposition(packed, z, grid)
                     derived_overrides["nebular_phot_lnu_subband_precomp"] = phi_sub
                     derived_overrides["nebular_subband_waves_rest_precomp"] = lam_sub
-                derived_overrides["nebular_phot_lnu_precomp"] = line_bands.sum(axis=0) + cont_band
+                derived_overrides["nebular_phot_lnu_precomp"] = line_bands.sum(axis=-2) + cont_band
             else:
                 derived_overrides["nebular_phot_lnu_precomp"] = mix_dig_grid_reconstruction(
                     reconstruct_nebular_phot,
