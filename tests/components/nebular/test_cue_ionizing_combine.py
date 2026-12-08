@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Cue ``ionizing_combine``: how the counted stellar ages are grouped into Cue calls.
 
-``composite`` (default) is one call on the summed ionizing spectrum. ``young_old`` splits
-the counted ages at 1e7 yr (Prospector's add_cue), one call per group. ``per_age`` gives
-every SSP age bin its own call, with the shape of that age's table row. All three are
-served by the one ``CueBackend``; grouped line luminosities are summed over the calls.
+``per_age`` (default) gives every SSP age bin its own call, with the shape of that age's
+row of the stellar ionizing cube. ``young_old`` (selectable) splits the counted ages at
+1e7 yr (Prospector's add_cue), one call per group. ``composite`` (selectable) is one call
+on the summed ionizing spectrum. All three are served by the one ``CueBackend``; grouped
+line luminosities are summed over the calls.
 
 Data-gated: needs ``data/fsps_prsc_miles_chabrier.h5`` and ``data/cue_weights.npz``.
 """
@@ -275,9 +276,16 @@ def test_per_age_shape_follows_the_evolving_metallicity_history():
         fit = _backend("composite")._compute_weighted_cue_params(
             w, log_ages, float(lgmet[3]), ssp_lnu_ion=row, ssp_log_nion=log_nion
         )
-        # same fit; vmap batching moves the last bit
-        np.testing.assert_allclose(shape[a], np.array([float(fit[k]) for k in IONSPEC_NAMES]), rtol=1e-12, atol=0)
+        # same fit; vmap batching moves the last bit; atol for near-zero slopes (e.g. -2.7e-5 moves by 1e-14)
+        np.testing.assert_allclose(shape[a], np.array([float(fit[k]) for k in IONSPEC_NAMES]), rtol=1e-12, atol=1e-12)
     assert np.any(np.abs(shape[young] - scalar_shape[young]) > 1e-6)
+
+
+@cache
+def _grad_backend(x64, mode):
+    """One backend per (precision, mode): built inside the precision context, reused by cases."""
+    with jax.enable_x64(x64):
+        return CueBackend(str(_CUE_WEIGHTS), ssp_data=_ssp(), ionizing_combine=mode)
 
 
 @pytest.mark.gradient
@@ -299,7 +307,7 @@ def test_weight_gradient_is_finite_and_nonzero_with_empty_groups(x64, mode, hist
     with jax.enable_x64(x64):
         dtype = jnp.float64 if x64 else jnp.float32
         ssp = _ssp()
-        be = CueBackend(str(_CUE_WEIGHTS), ssp_data=ssp, ionizing_combine=mode)
+        be = _grad_backend(x64, mode)
         log_ages = jnp.log10(jnp.asarray(ages, dtype=dtype))
 
         def total(w):
@@ -315,3 +323,32 @@ def test_weight_gradient_is_finite_and_nonzero_with_empty_groups(x64, mode, hist
     g = np.asarray(grad)
     assert np.all(np.isfinite(g))
     assert np.any(g != 0.0)
+
+
+@pytest.mark.parametrize("mode", ["per_age", "young_old"])
+def test_explicit_gas_logqion_rescales_groups_to_the_total(mode):
+    """An explicit total Q_H rescales every group to it; the group ratios are kept."""
+    log_z = _met_node(3)
+    ages = _ages_yr()
+    w = jnp.asarray(np.diff(np.concatenate([[0.0], ages])))  # constant SFR
+    pop = cue_population_kwargs(_ssp(), w, log_z)
+    kwargs = dict(
+        ssp_weights=w,
+        ssp_lnu_ion=pop["ssp_lnu_ion"],
+        ssp_log_nion=pop["ssp_log_nion"],
+        ssp_log_ages_yr=_log_ages(),
+        log_z=log_z,
+    )
+    with jax.enable_x64(True):
+        be = _grad_backend(True, mode)
+        natural = np.asarray(be._resolve_cue_params(**kwargs)["gas_logqion"], dtype=np.float64)
+        explicit = float(np.log10(np.sum(10.0**natural[natural > -99.0]))) + 0.3
+        got = np.asarray(
+            be._resolve_cue_params(**kwargs, gas_logqion=explicit)["gas_logqion"],
+            dtype=np.float64,
+        )
+    occupied = natural > -99.0
+    assert occupied.sum() > 1
+    np.testing.assert_allclose(np.log10(np.sum(10.0**got[occupied])), explicit, rtol=1e-9)
+    shift = got[occupied] - natural[occupied]
+    np.testing.assert_allclose(shift, shift[0], rtol=1e-9, atol=1e-9)

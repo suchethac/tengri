@@ -795,6 +795,8 @@ def _rescale_groups_to_total(logq_groups: jnp.ndarray, total_logqion) -> jnp.nda
     """Shift each group's log Q_H by one common amount so the groups sum to ``total_logqion``.
 
     Empty groups (the -99 sentinel) stay at -99. With no occupied group nothing is shifted.
+    Used for an explicit ``gas_logqion``: every group's Q_H is rescaled so the total equals
+    it, each group's shape unchanged.
     """
     occupied = logq_groups > -99.0
     q_safe = jnp.where(occupied, logq_groups, 0.0)
@@ -1254,6 +1256,11 @@ class CueBackend(NebularBackendDefaults):
         Highest hydrogen Balmer upper level appended to the full catalog above
         Cue's last native line (H10), from 10 to 50; ``None`` (or 10) appends
         none. Default 50. The legacy 128-line subset is never extended.
+    ionizing_combine : {"per_age", "composite", "young_old"}, optional
+        How the counted SSP ages are grouped into Cue calls; the group line
+        luminosities are summed. ``per_age`` (default) gives each age bin its own
+        call with that row's shape, ``young_old`` splits at 1e7 yr, and
+        ``composite`` is one call on the summed spectrum. See the Notes.
 
     Notes
     -----
@@ -1308,6 +1315,13 @@ class CueBackend(NebularBackendDefaults):
     ``fsps_mist_c3k_a_chabrier`` or ``fsps_prsc_miles_chabrier``); the
     ionizing-shape fit needs points in each of the four segments
     (1-228, 228-353, 353-504 and 504-912 Å).
+
+    **Ionizing combine**: each group's ionizing shape is the four-segment fit of its
+    cube rows and its Q_H is its share of the stellar total (``per_age``: one group
+    per age bin; ``young_old``: the ages below and above 1e7 yr; ``composite``: all
+    counted ages). The group shapes are clamped to Cue's trained box at run time
+    with the same straight-through clamp, silently, as ``composite`` already was.
+    For burst or quenched histories some groups sit on the clamp.
 
     **Calling conventions**: Two modes are supported:
 
@@ -1779,6 +1793,9 @@ class CueBackend(NebularBackendDefaults):
         High-level (ssp_weights provided): derives Q_H, ionspec, gas_logz
         from SSP.  Explicit overrides take precedence over derived values.
         Low-level (ssp_weights=None): fills from defaults.
+
+        With all seven ``ionspec_*`` given explicitly, every ``ionizing_combine`` mode acts
+        as one call with the user's shape and the summed Q_H (no per-group fit).
 
         Unit conventions: `neb_logZ_gas` is ABSOLUTE log10(Z) while Cue's
         `gas_logz` is RELATIVE log10(Z/Zsun). Low-level path converts with
