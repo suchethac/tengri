@@ -168,6 +168,7 @@ from tengri.components.nebular._params import (
 )
 from tengri.components.nebular.ionizing_spectrum import _CLIP_RANGES, SEGMENT_EDGES
 from tengri.protocols.component import declared_default
+from tengri.utils.scale import pow10, representable_floor
 
 # Default path for the Feltre+2016 HDF5 grid. Honors $TENGRI_DATA_DIR (#1431).
 _DEFAULT_FELTRE_GRID_PATH = package_or_env_data_path("feltre_grid.h5")
@@ -897,7 +898,13 @@ class SynthesizerNLRBackend:
 
         # Convert to linear luminosity and scale by Q_H and escape fraction
         # L_line = 10^(log_line_per_qh) × Q_H × (1 - fesc)  [L_sun]
-        line_lum = (10.0**log_line_per_qh_interp) * (10.0**log_qh) * (1.0 - neb_fesc)
+        # Summed in log10 and exponentiated once, as in the Feltre path (#3626).
+        log_line = (
+            log_line_per_qh_interp
+            + log_qh
+            + jnp.log10(jnp.maximum(1.0 - neb_fesc, representable_floor(1e-300)))
+        )
+        line_lum = pow10(log_line)
 
         return grid.line_wavelengths_aa, line_lum
 
@@ -1354,8 +1361,14 @@ class FeltreNLRBackend:
 
         # L_Hβ = 10^{logHB_per_logq} × Q_H  [erg/s]
         # L_line = ratio × L_Hβ × (1 − fesc) / L_sun
-        l_hb_erg = (10.0**logHB_interp) * (10.0**log_qh)
-        line_lum = ratios_interp * l_hb_erg * (1.0 - neb_fesc) / _LSUN_ERG
+        # Summed in log10, one power at the end: 10**log_qh overflows float32 (#3626).
+        log_line = (
+            logHB_interp
+            + log_qh
+            + jnp.log10(jnp.maximum(ratios_interp * (1.0 - neb_fesc), representable_floor(1e-300)))
+            - jnp.log10(_LSUN_ERG)
+        )
+        line_lum = pow10(log_line)
 
         return self.grid.line_wavelengths_aa, line_lum
 
