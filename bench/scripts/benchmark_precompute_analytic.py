@@ -168,21 +168,6 @@ CASES: list[BenchCase] = [
         lookup_args=(1.0, 1.8, -1.4),
     ),
     BenchCase(
-        name="powerlaw_disc",
-        adapter_module_path="tengri.components.agn.disc_precompute",
-        model_kwarg="powerlaw_disc",
-        filter_set=_FILTERS_UV_OPT,
-        redshift=1.0,
-        runtime_fn_path="tengri.components.agn.disc:powerlaw_disc",
-        runtime_kwargs={
-            "agn_log_lbol": 45.0,
-            "agn_lum_ratio": 1.0,
-            "agn_alpha": -1.5,
-            "agn_T_max": 1.0e5,
-        },
-        lookup_args=(1.0, -1.5),
-    ),
-    BenchCase(
         name="modified_blackbody",
         adapter_module_path="tengri.components.dust.dust_analytic_precompute",
         model_kwarg="modified_blackbody",

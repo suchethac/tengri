@@ -40,8 +40,8 @@ Each `components/<component>/<name>_precompute.py` file defines:
        of them came to declare axis names that could never match and how two
        shipped declarations that disagree with their own grid, with no error in
        either case (#1738). The shared helper carries both checks.
-    5. Returning a precompute result (``PreintegratedGrid`` or component
-       dataclass such as ``KDPreintegratedData``).
+    5. Returning a precompute result (``PreintegratedGrid`` or a component
+       dataclass).
 
 - ``build_lookup(preint, **kwargs)``: return a JIT-compiled callable that takes
   (scale, *free_params) → filter photometry. The free_params list matches
@@ -50,8 +50,7 @@ Each `components/<component>/<name>_precompute.py` file defines:
 AGN adapters: convention for the leading argument
 --------------------------------------------------
 
-Every AGN precompute adapter (``disc_precompute``, ``qsogen_precompute``,
-``silva04_precompute``, ``cat3d_precompute``) returns a lookup function
+Every AGN precompute adapter returns a lookup function
 whose leading argument is **agn_log_lbol = log10(L_bol / L_sun)**. The
 lookup internally applies ``10.0**agn_log_lbol`` to convert to linear erg/s,
 so its output scales as ``10**x`` in the leading argument. All adapters use
@@ -75,8 +74,7 @@ class PreintegratedResult(Protocol):
     this Protocol. Implementations may be:
 
     - A :class:`~tengri.utils.grid_interp.PreintegratedGrid` (most common).
-    - A custom frozen dataclass such as
-      :class:`~tengri.components.agn.kd_precompute.KDPreintegratedData` (K&D disc).
+    - A custom frozen dataclass of the component.
     - A dict-like object with documented keys (legacy paths, being phased out).
 
     Attributes
@@ -158,8 +156,7 @@ class PrecomputeModule(Protocol):
         PreintegratedResult
             Preintegrated result satisfying the result shape contract.
             Typically :class:`~tengri.utils.grid_interp.PreintegratedGrid`
-            or a component-specific frozen dataclass like
-            :class:`~tengri.components.agn.kd_precompute.KDPreintegratedData`.
+            or a component-specific frozen dataclass.
 
         Notes
         -----
