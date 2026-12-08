@@ -296,15 +296,17 @@ def _power_integral(alpha: float, xmin: float, xmax: float) -> tuple[float, floa
 
     Notes
     -----
-    The limits are the ``a -> 0`` expansion of ``R``. The switch is exact zero only, so
-    every non-zero slope (including tiny ones) is bit-identical to the unguarded expression.
+    The limits are the ``a -> 0`` expansion of ``R``. The switch is taken only when the
+    powers are equal in floating point (``denom == 0``), which covers ``a == 0`` and tiny
+    slopes whose powers round to 1. Every other slope is bit-identical to the unguarded
+    expression.
     """
     ln_xmin, ln_xmax = np.log(xmin), np.log(xmax)
-    if alpha == 0.0:
-        return ln_xmax - ln_xmin, 0.5 * (ln_xmax + ln_xmin)
     x_max_alpha = xmax**alpha
     x_min_alpha = xmin**alpha
     denom = x_max_alpha - x_min_alpha
+    if denom == 0.0:
+        return ln_xmax - ln_xmin, 0.5 * (ln_xmax + ln_xmin)
     dlog_ratio = (x_max_alpha * ln_xmax - x_min_alpha * ln_xmin) / denom - 1.0 / alpha
     return denom / alpha, dlog_ratio
 
