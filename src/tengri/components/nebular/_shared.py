@@ -65,9 +65,15 @@ def _nu_quadrature_weights(obs_wavelengths: jnp.ndarray) -> jnp.ndarray:
     -----
     **JIT-compatible**: yes.
     """
-    nu = _C_CGS / (obs_wavelengths * 1e-8)  # (n_wave,) [Hz]
-    dnu = jnp.abs(jnp.diff(nu))
-    return jnp.zeros_like(nu).at[:-1].add(0.5 * dnu).at[1:].add(0.5 * dnu)
+    # Cell width 1e8 c |dlambda| / (lambda_i lambda_j), with the difference taken in Angstrom so
+    # float32 does not cancel two ~4.6e14 Hz values to a ~4e11 Hz difference.
+    dnu = (
+        1e8
+        * _C_CGS
+        * jnp.abs(jnp.diff(obs_wavelengths))
+        / (obs_wavelengths[:-1] * obs_wavelengths[1:])
+    )  # (n_wave-1,) [Hz]
+    return jnp.zeros_like(obs_wavelengths).at[:-1].add(0.5 * dnu).at[1:].add(0.5 * dnu)
 
 
 def _cell_edges(obs_wavelengths: jnp.ndarray) -> jnp.ndarray:
@@ -78,7 +84,10 @@ def _cell_edges(obs_wavelengths: jnp.ndarray) -> jnp.ndarray:
     ndarray, shape (n_wave + 1,)
         Edge ``i`` and ``i + 1`` bound the cell of node ``i`` [Å].
     """
-    inner = 2.0 / (1.0 / obs_wavelengths[:-1] + 1.0 / obs_wavelengths[1:])
+    # Harmonic midpoint 2 lo hi / (lo + hi), as lo + (hi - lo) lo / (lo + hi): the difference is
+    # exact, so float32 rounds the edge once instead of three times (about 1e-3 A at 6565 A).
+    lo, hi = obs_wavelengths[:-1], obs_wavelengths[1:]
+    inner = lo + (hi - lo) * (lo / (lo + hi))
     return jnp.concatenate([obs_wavelengths[:1], inner, obs_wavelengths[-1:]])
 
 
