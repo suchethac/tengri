@@ -11,15 +11,18 @@ scaled by its tabulated log10 ratio.
 Every gradient assertion checks finite AND nonzero (check_gradient_assertions).
 """
 
-from pathlib import Path
-
 import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from tengri.components.nebular.agn_nebular import FeltreNLRBackend, SynthesizerNLRBackend
+from tengri.components.nebular import agn_nebular
+from tengri.components.nebular.agn_nebular import (
+    FeltreNLRBackend,
+    SynthesizerGridData,
+    SynthesizerNLRBackend,
+)
 
 pytestmark = pytest.mark.regression_bug
 
@@ -29,9 +32,35 @@ ABS_TOL = 1e-30
 FESC_VALUES = [0.0, 0.5, 1.0]
 FESC_GRADIENT = [0.0, 0.5]
 
-_SYNTH_NLR = (
-    Path(__file__).resolve().parents[3] / "data" / "synthesizer_grids" / "test_grid_agn-nlr.hdf5"
-)
+N_NODES = 3
+SYNTH_LOG_LINE_PER_QH = -46.0  # Hbeta-like L_line / Q_H, log10(L_sun s / photon) ~ -45.9
+
+
+def _synthetic_synthesizer_grid() -> SynthesizerGridData:
+    """Tiny in-memory Synthesizer grid in the loader's layout (no HDF5 file)."""
+    shape = (N_NODES,) * 6
+    idx = np.indices(shape).sum(axis=0)[..., None]
+    n_lines = 3
+    log_line = SYNTH_LOG_LINE_PER_QH + 0.5 * idx + 0.2 * np.arange(n_lines)
+
+    def axis(lo, hi):
+        return jnp.linspace(lo, hi, N_NODES)
+
+    return SynthesizerGridData(
+        mass_axis=axis(7.0, 9.0),
+        eddington_axis=axis(-1.0, 0.0),
+        cosine_axis=axis(0.0, 1.0),
+        metallicity_axis=axis(-1.0, 1.0),
+        logU_axis=axis(-3.0, 0.0),
+        logn_axis=axis(2.0, 6.0),
+        line_wavelengths_aa=jnp.array([4861.0, 5007.0, 6563.0]),
+        log_line_per_qh=jnp.asarray(log_line),
+        log_qh_specific=jnp.zeros(shape),
+        log_line_per_lbol=jnp.zeros((*shape, n_lines)),
+        line_ids={},
+        spectra_wavelengths_aa=None,
+        nebular_per_lbol=None,
+    )
 
 
 @pytest.fixture(scope="module")
@@ -41,9 +70,12 @@ def feltre_backend():
 
 @pytest.fixture(scope="module")
 def synthesizer_backend():
-    if not _SYNTH_NLR.exists():
-        pytest.skip(f"Synthesizer NLR test grid not found at {_SYNTH_NLR}")
-    return SynthesizerNLRBackend(str(_SYNTH_NLR))
+    # The loader is swapped for an in-memory grid so no data file is needed.
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(
+            agn_nebular, "_load_synthesizer_nlr_grid", lambda _path: _synthetic_synthesizer_grid()
+        )
+        return SynthesizerNLRBackend("in-memory-synthetic-grid")
 
 
 def _lines_f64(backend, fesc):

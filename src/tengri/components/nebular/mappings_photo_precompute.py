@@ -49,7 +49,7 @@ from tengri.components.nebular.mappings_photo import (
 )
 from tengri.utils.band_projection import delta_line_matrix
 from tengri.utils.filter_convention import FilterConvention
-from tengri.utils.scale import pow10, representable_floor
+from tengri.utils.scale import pow10
 
 # Continuous axes of the stellar MAPPINGS V grid. (The discrete
 # stellar_lib axis (sb99 or bpass) is selected at build time.)
@@ -275,14 +275,11 @@ def build_lookup(preint: dict, **kwargs: Any) -> dict:
         ratios_interp = _multilinear_4d(ratios_slice, table_axes, point)
 
         # Convert to luminosity: L_Hβ = 10^{logHB_per_logq} × Q_H
-        # Summed in log10, one power at the end: 10**log_qh overflows float32 (#3626).
-        log_line = (
-            logHB_interp
-            + log_qh
-            + jnp.log10(jnp.maximum(ratios_interp * (1.0 - neb_fesc), representable_floor(1e-300)))
-            - jnp.log10(_LSUN_ERG)
+        # Only the Q_H scaling is taken in log10 (10**log_qh overflows float32, #3626); the
+        # bounded ratio and escape factors multiply linearly, so fesc = 1 gives exactly 0.
+        line_lum = (
+            ratios_interp * pow10(logHB_interp + log_qh - jnp.log10(_LSUN_ERG)) * (1.0 - neb_fesc)
         )
-        line_lum = pow10(log_line)
 
         return line_wavelengths, line_lum
 
