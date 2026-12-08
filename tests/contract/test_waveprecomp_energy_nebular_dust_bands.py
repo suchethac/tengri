@@ -77,9 +77,11 @@ DUST = {
 
 def test_energy_nebular_grid_band_matches_the_exact_energy_path(ssp):
     """The grid-served nebular band follows the energy weight, not the Bessell one."""
+    # the FeaturePrecomp table serves composite Cue only (#3573)
+    neb = {"neb": {**NEB["neb"], "ionizing_combine": "composite"}}
     approx = (WavePrecomp(), FeaturePrecomp())
-    exact = _phot(_build(ssp, NEB_BANDS, FilterConvention.ENERGY, None, **NEB))
-    lut = _phot(_build(ssp, NEB_BANDS, FilterConvention.ENERGY, approx, **NEB))
+    exact = _phot(_build(ssp, NEB_BANDS, FilterConvention.ENERGY, None, **neb))
+    lut = _phot(_build(ssp, NEB_BANDS, FilterConvention.ENERGY, approx, **neb))
     rel = np.abs(lut / exact - 1.0)
     assert np.all(rel < LUT_TOL), f"energy nebular grid band vs exact: {rel}"
 

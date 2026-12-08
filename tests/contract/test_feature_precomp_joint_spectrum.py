@@ -87,7 +87,8 @@ def _template(ssp, *, approx=None):
         observation=observation,
         sfh={"type": "delayed", "all_params": Fixed(DEFAULT), _MASS: Uniform(9.0, 11.0)},
         dust_attenuation={"type": "none"},
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        # the FeaturePrecomp table serves composite Cue only (#3573)
+        neb={"type": "cue", "all_params": Fixed(DEFAULT), "ionizing_combine": "composite"},
         redshift=Uniform(0.0, 0.5),
         **kwargs,
     )

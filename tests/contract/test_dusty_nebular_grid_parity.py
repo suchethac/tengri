@@ -123,7 +123,13 @@ _RTOL_LINES = {
     "single_dale": 1e-3,
     "two_dale_dig": 1e-3,
 }
-_NEB = {"type": "cue", "all_params": Fixed(DEFAULT), "neb_logU": Uniform(-3.5, -2.0)}
+# the FeaturePrecomp table serves composite Cue only (#3573)
+_NEB = {
+    "type": "cue",
+    "all_params": Fixed(DEFAULT),
+    "neb_logU": Uniform(-3.5, -2.0),
+    "ionizing_combine": "composite",
+}
 _CASES = {
     "two_dl14": dict(
         dust_attenuation={

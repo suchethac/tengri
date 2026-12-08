@@ -145,7 +145,8 @@ CASES = {
     ),
     "feature_precomp_dale_cue": dict(
         dust=_dust(width=0.3),
-        neb=_CUE_FESC,
+        # the FeaturePrecomp table serves composite Cue only (#3573)
+        neb={**_CUE_FESC, "ionizing_combine": "composite"},
         emission=True,
         kinds=("phot", "props"),
         spectroscopy=False,

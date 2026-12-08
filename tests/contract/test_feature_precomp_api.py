@@ -87,11 +87,13 @@ def _line_data(fluxes=None):
 def _build(ssp, *, cue, approx, line_data=None, emission=True, dust=True):
     kw = {}
     if cue:
+        # the FeaturePrecomp table serves composite Cue only (#3573)
         kw["neb"] = {
             "type": "cue",
             "all_params": Fixed(DEFAULT),
             "logU": Uniform(-4.0, -1.0),
             "logZ_gas": Uniform(-1.5, 0.3),
+            "ionizing_combine": "composite",
         }
     if dust:
         d = {
