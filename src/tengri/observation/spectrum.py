@@ -1171,6 +1171,62 @@ def lattice_window(lo: float, hi: float) -> tuple[float, int]:
     return k0 * h, k1 - k0
 
 
+def lattice_cells_for(wave_obs) -> int:
+    """Cell count of a lattice covering these pixels at any one redshift (#3500).
+
+    The rest-frame pixel range has the same width in ln-lambda at every redshift, so the
+    count is static where the origin is not; :func:`lattice_window_at` gives the origin.
+    Build-time (NumPy).
+
+    Parameters
+    ----------
+    wave_obs : array_like, shape (n_pix,)
+        Observed-frame pixel centers [Angstrom], strictly increasing.
+
+    Returns
+    -------
+    int
+        Number of lattice cells, the kernel margin on each side included.
+    """
+    w = np.asarray(wave_obs, dtype=np.float64)
+    lo = w[0] - 0.5 * (w[1] - w[0])
+    hi = w[-1] + 0.5 * (w[-1] - w[-2])
+    return int(np.ceil(np.log(hi / lo) / _LATTICE_DLNLAMBDA)) + 1 + 2 * _lattice_pad_cells()
+
+
+def lattice_window_at(wave_obs, redshift, n_cells: int):
+    """Lattice ``(origin, n_cells)`` for one galaxy at its own redshift (#3500).
+
+    The origin is the lattice node at or below the rest-frame lower edge of the first
+    pixel, less the kernel margin, so nodes stay on integer multiples of the cell size as
+    in :func:`lattice_window`. ``n_cells`` is :func:`lattice_cells_for` of the widest pixel
+    range the program serves.
+
+    Parameters
+    ----------
+    wave_obs : ndarray, shape (n_pix,)
+        Observed-frame pixel centers [Angstrom]; the first pixel is a real one.
+    redshift : float or tracer
+        Source redshift [dimensionless].
+    n_cells : int
+        Static cell count.
+
+    Returns
+    -------
+    origin : ndarray, scalar
+        ``ln`` of the first lattice node [dimensionless]; traced with ``redshift``.
+    n_cells : int
+        The cell count, unchanged.
+
+    Notes
+    -----
+    **JIT-compatible**: yes; ``n_cells`` is static.
+    """
+    h = _LATTICE_DLNLAMBDA
+    lo = (wave_obs[0] - 0.5 * (wave_obs[1] - wave_obs[0])) / (1.0 + redshift)
+    return (jnp.floor(jnp.log(lo) / h) - _lattice_pad_cells()) * h, n_cells
+
+
 def _pixel_edges(wave_query):
     """Bin edges of pixel centers: midpoints between neighbors, half a pixel at each end."""
     mid = 0.5 * (wave_query[1:] + wave_query[:-1])

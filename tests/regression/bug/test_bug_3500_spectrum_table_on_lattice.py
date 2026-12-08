@@ -295,6 +295,17 @@ def test_joint_promotion_judges_the_catalog_range_not_the_placeholder(ssp_data_w
     assert "Lyman-alpha" in model._spectrum_auto_exact_reason(model.observation)
 
 
+@pytest.mark.parametrize("z", [0.0, 0.1, 0.37, 1.5, 6.2])
+def test_the_runtime_lattice_window_is_the_static_one_at_that_redshift(z):
+    """Same origin as the static lattice of one redshift, and at least as many cells."""
+    from tengri.observation.spectrum import lattice_cells_for, lattice_window_at
+
+    origin, n_cells = lattice_window_at(jnp.asarray(_COARSE), z, lattice_cells_for(_COARSE))
+    static_origin, static_cells = lattice_span(_COARSE, z, z)
+    assert float(origin) == pytest.approx(static_origin, abs=1e-12)
+    assert static_cells <= n_cells <= static_cells + 2
+
+
 def _recorded_reason(model):
     decline = model.band_table_decline("stellar", "spectrum_table")
     return None if decline is None else decline.reason

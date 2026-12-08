@@ -63,6 +63,7 @@ from tengri.observation.spectrum import (
     _LSF_MAX_SIGMA_KMS,
     _lsf_pad_pixels,
     _lsf_sigma_bound_kms,
+    lattice_cells_for,
 )
 from tengri.utils.conversions import flambda_to_fnu
 
@@ -330,6 +331,13 @@ class SpectroBatchSpec:
         the bucket on :func:`~tengri.inference.fitter.promote_to_runtime_redshift`
         of this span, so each galaxy's photometry is projected at its own ``obs.z``.
         ``None`` (default) when the template needs no such twin.
+    lattice_cells : int or None
+        Cell count of the ln-lambda lattice the projection applies its kernels on, enough
+        for the widest real pixel range in the bucket. A galaxy's rest-frame range has the
+        same width in ln-lambda at any redshift, so the count does not depend on the
+        redshifts; the lattice origin follows each galaxy's own redshift at run time
+        (:func:`~tengri.observation.spectrum.lattice_window_at`). Set when the bucket is
+        built with a template; ``None`` otherwise.
 
     Raises
     ------
@@ -358,6 +366,7 @@ class SpectroBatchSpec:
     n_segments: int = 0
     cov_offsets: tuple[int, ...] = ()
     z_span: tuple[float, float] | None = None
+    lattice_cells: int | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.n_max, int) or self.n_max < 1:
@@ -1343,7 +1352,13 @@ def build_spectro_batches(
         rows = [row for _, row, _, _ in members]
         if model is not None:
             spec = replace(
-                spec, lsf_pad_pixels=_bucket_lsf_pad(model, spec, rows), z_span=call_span
+                spec,
+                lsf_pad_pixels=_bucket_lsf_pad(model, spec, rows),
+                z_span=call_span,
+                lattice_cells=max(
+                    lattice_cells_for(np.asarray(row["wave"], dtype=np.float64)[:n_real])
+                    for _, row, n_real, _ in members
+                ),
             )
         out.append(
             (spec, _stack_bucket(rows), np.asarray([i for i, _, _, _ in members], dtype=int))

@@ -550,7 +550,7 @@ def predict_batched_observables(
     from tengri.cosmology import luminosity_distance
     from tengri.observation.observation import project_spectrum_kernel_split
     from tengri.observation.photometry import project_photometry
-    from tengri.observation.spectrum import resolve_sigma_lib_kms
+    from tengri.observation.spectrum import lattice_window_at, resolve_sigma_lib_kms
 
     model = batched_template(model, spec)
     require_model_spec(model, spec)
@@ -629,6 +629,11 @@ def predict_batched_observables(
         resolution_matrix=_banded_operator(spec, obs),
         lsf_pad_pixels=spec.lsf_pad_pixels,
         nebular_lines=spectroscopy.nebular_lines,
+        lattice_window=(
+            None
+            if spec.lattice_cells is None
+            else lattice_window_at(obs.wave, z, spec.lattice_cells)
+        ),
     )
     if line_set is not None and spectroscopy.eline_mode == "fitted":
         amps = jnp.asarray([params[nm] for nm in line_set.amplitude_names])
