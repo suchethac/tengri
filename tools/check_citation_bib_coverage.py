@@ -194,7 +194,6 @@ UNCURATED_DOIS = frozenset(
         "10.1093/mnras/stt2056",  # nlr.py +1
         "10.1093/mnras/stv1950",  # xray.py
         "10.1093/mnras/stv2794",  # nlr_cloudy.py +2
-        "10.1093/mnras/stw044",  # feltre_precompute.py
         "10.1103/revmodphys.81.969",  # dig.py
         "10.1111/j.1365-2966.2004.07473.x",  # xray.py +1
         "10.1111/j.1365-2966.2006.09866.x",  # fritz.py
