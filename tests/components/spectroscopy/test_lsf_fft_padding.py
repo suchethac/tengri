@@ -875,7 +875,7 @@ def test_project_spectrum_threads_lsf_pad_pixels():
     wave, spec = _log_grid_and_spectrum()
     obs = jnp.asarray(wave)
     rest = jnp.asarray(wave)
-    matrix = gaussian_resolution_bands(obs, 300.0)
+    matrix = gaussian_resolution_bands(obs, 300.0, 25)
 
     def project(**kwargs):
         return project_spectrum(

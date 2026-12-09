@@ -1253,6 +1253,36 @@ def _cumulative_flux(wave_rest, sed_rest, x):
     return node_cum[i] + f0 * t + 0.5 * (sed_rest[i + 1] - f0) / h[i] * t * t
 
 
+def _lattice_cell_integrals(wave_rest, sed_rest, nodes, h):
+    """Integrals of the piecewise-linear model over the lattice cells, without cancellation.
+
+    For a cell ``[a, b]`` of width ``w`` the integral is ``w`` times the line through the
+    model at ``a`` evaluated at mid-cell, plus ``0.5 * dslope * (b - x_j)**2`` for every
+    model node ``x_j`` inside the cell. The width is ``a * expm1(h)``, not ``b - a``: in
+    float32 that difference of two wavelengths carries a relative error of about 1e-3 per
+    cell, and a difference of cumulative sums more (#3149, #3500). The model is flat
+    outside its grid, as in :func:`_cumulative_flux`.
+    """
+    lo, hi = wave_rest[0], wave_rest[-1]
+    a = jnp.clip(nodes[:-1], lo, hi)
+    b = jnp.clip(nodes[1:], lo, hi)
+    inside = (nodes[:-1] >= lo) & (nodes[1:] <= hi)
+    width = jnp.where(inside, nodes[:-1] * jnp.expm1(h), b - a)
+    step = jnp.diff(wave_rest)
+    slope = jnp.diff(sed_rest) / step
+    i = jnp.clip(jnp.searchsorted(wave_rest, a, side="right") - 1, 0, slope.shape[0] - 1)
+    at_a = sed_rest[i] + slope[i] * (a - wave_rest[i])
+    base = width * (at_a + 0.5 * slope[i] * width)
+    # Interior model nodes: each adds its change of slope over the part of its cell above it.
+    inner = wave_rest[1:-1]
+    cell = jnp.searchsorted(nodes, inner, side="left") - 1
+    n_cells = width.shape[0]
+    held = (cell >= 0) & (cell < n_cells)
+    cell = jnp.clip(cell, 0, n_cells - 1)
+    kink = 0.5 * jnp.diff(slope) * jnp.square(b[cell] - inner)
+    return base + jax.ops.segment_sum(jnp.where(held, kink, 0.0), cell, num_segments=n_cells)
+
+
 def _peak_factors(*seds):
     """Power-of-two factors that keep the lattice cumulative inside the dtype range (#3149)."""
     peak = jnp.max(jnp.stack([jnp.max(jnp.abs(s)) for s in seds]))
@@ -1275,21 +1305,35 @@ def _model_cumulative(wave_rest, sed_rest, x, edge_aa):
 def _lattice_cell_means(wave_rest, sed_rest, origin, n_cells, edge_aa):
     """Cell means of ``lambda * F`` over the lattice cells: the flux per unit ln lambda."""
     h = _LATTICE_DLNLAMBDA
-    nodes = jnp.exp(origin + h * jnp.arange(n_cells + 1, dtype=jnp.result_type(float)))
-    cum = _model_cumulative(wave_rest, sed_rest, nodes, edge_aa)
-    return (cum[1:] - cum[:-1]) / h
+    nodes = _lattice_nodes(origin, n_cells)
+    increments = _lattice_cell_integrals(wave_rest, sed_rest, nodes, h)
+    if edge_aa is not None:
+        e = jnp.clip(nodes, wave_rest[0], wave_rest[-1])
+        step = _step_minus_ramp(wave_rest, sed_rest, e, edge_aa)
+        increments = increments + step[1:] - step[:-1]
+    return increments / h
 
 
 def lattice_centers(origin, n_cells: int) -> jnp.ndarray:
     """Rest wavelengths [Angstrom] of the lattice cell centers, shape (n_cells,)."""
     k = jnp.arange(n_cells, dtype=jnp.result_type(float))
-    return jnp.exp(origin + _LATTICE_DLNLAMBDA * (k + 0.5))
+    return jnp.exp(origin) * jnp.exp(_LATTICE_DLNLAMBDA * (k + 0.5))
+
+
+def _lattice_position(lam, origin):
+    """Position of ``lam`` [Angstrom] on the lattice, in cells from the first node.
+
+    The log of a wavelength ratio, not a difference of two logs: in float32 that difference
+    is good to about 1e-6, which is 2% of a cell. The nodes and centers are built from the
+    same ``exp(origin)``, so loading and reading agree.
+    """
+    return jnp.log(lam / jnp.exp(origin)) / _LATTICE_DLNLAMBDA
 
 
 def _lattice_nodes(origin, n_cells: int) -> jnp.ndarray:
     """Rest wavelengths [Angstrom] of the lattice cell edges, shape (n_cells + 1,)."""
     k = jnp.arange(n_cells + 1, dtype=jnp.result_type(float))
-    return jnp.exp(origin + _LATTICE_DLNLAMBDA * k)
+    return jnp.exp(origin) * jnp.exp(_LATTICE_DLNLAMBDA * k)
 
 
 def lattice_cell_fraction_below(cell_centers, edge_aa: float) -> jnp.ndarray:
@@ -1352,13 +1396,12 @@ def _lattice_edge_readout(g, origin, n_cells, edges):
     neighboring cell means. ``origin`` may be traced.
     """
     h = _LATTICE_DLNLAMBDA
-    le = jnp.log(edges)
+    x = _lattice_position(edges, origin)
     zero = jnp.zeros((1,), dtype=g.dtype)
     cum = jnp.concatenate([zero, jnp.cumsum(g * h)])
     slope = jnp.concatenate([g[:1], 0.5 * (g[1:] + g[:-1]), g[-1:]])
-    kb = jnp.clip(jnp.floor((le - origin) / h).astype(jnp.int32), 0, n_cells - 1)
-    cell_lo = origin + h * jnp.arange(n_cells, dtype=le.dtype)
-    t = (le - cell_lo[kb]) / h
+    kb = jnp.clip(jnp.floor(x).astype(jnp.int32), 0, n_cells - 1)
+    t = x - kb
     t2 = t * t
     t3 = t2 * t
     cum_edge = (
@@ -1587,13 +1630,11 @@ def sigma_v_lattice_correction(
         Correction to the observed spectral flux density [erg/s/cm^2/Hz].
     """
     origin, n_cells = span
-    h = _LATTICE_DLNLAMBDA
     edge_aa = LYMAN_LIMIT_AA if has_lyc_edge else None
     scale_in, scale_out = _peak_factors(stellar_rest)
     pad = _lattice_pad_cells()
     wave_q = wave_obs / (1.0 + redshift)
-    ell_c = origin + h * (jnp.arange(n_cells, dtype=jnp.result_type(float)) + 0.5)
-    lam_c = jnp.exp(ell_c)
+    lam_c = lattice_centers(origin, n_cells)
     t_c = None if igm_rest is None else jnp.interp(lam_c, wave_rest, igm_rest)
     if conserving:
         plain = _lattice_cell_means(wave_rest, stellar_rest * scale_in, origin, n_cells, edge_aa)
@@ -1999,7 +2040,7 @@ def _lattice_center_readout(g, origin, n_cells, lam):
     A 4-point cubic through the two centers on each side, so the read is fourth order in
     the lattice spacing. ``origin`` may be traced.
     """
-    x = (jnp.log(lam) - origin) / _LATTICE_DLNLAMBDA - 0.5
+    x = _lattice_position(lam, origin) - 0.5
     i = jnp.clip(jnp.floor(x).astype(jnp.int32), 1, n_cells - 3)
     t = x - i
     return (
