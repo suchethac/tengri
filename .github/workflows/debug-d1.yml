@@ -1,0 +1,54 @@
+# TEMPORARY bisect workflow for test_d1_high_dimensional_viable. Never merge. Branches dbg/d1-* only.
+name: Debug bisect D1
+
+on:
+  push:
+    branches: ["dbg/d1-*"]
+
+permissions:
+  contents: read
+
+env:
+  SETUPTOOLS_SCM_PRETEND_VERSION_FOR_DSPS: "0.4.7"
+  PIP_CONSTRAINT: ${{ github.workspace }}/.github/ci-constraints.txt
+
+jobs:
+  bisect:
+    name: bisect-d1
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - id: ssp_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: data/ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5
+          key: ssp-mist_c3k_hr_wNE-v1
+      - if: steps.ssp_cache.outputs.cache-hit != 'true'
+        run: python -c "from tengri._data_setup import download_ssp; download_ssp('mist_c3k_hr_chabrier_wNE')"
+      - id: ssp_cache_noNE
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: data/ssp_mist_c3k_hr_chabrier_noNE.h5
+          key: ssp-mist_c3k_hr_noNE-v1
+      - if: steps.ssp_cache_noNE.outputs.cache-hit != 'true'
+        run: python -c "from tengri._data_setup import download_ssp; download_ssp('mist_c3k_hr_chabrier_noNE')"
+      - name: test_d1 only, serial, loss history printed (CI-only print, not committed)
+        run: |
+          python - <<'PY'
+          import pathlib
+          p = pathlib.Path("tests/integration/test_user_scenarios.py")
+          src = p.read_text()
+          anchor = "        losses = posterior_jit.loss_history\n"
+          if anchor in src:
+              add = anchor + '        print("LOSSHIST", method, None if losses is None else (len(losses), float(losses[0]), float(losses[-1])), flush=True)\n'
+              p.write_text(src.replace(anchor, add, 1))
+              print("instrumented")
+          else:
+              print("ANCHOR MISSING")
+          PY
+          python -m pytest "tests/integration/test_user_scenarios.py::TestInferenceStressTests::test_d1_high_dimensional_viable" -m '' -n 0 -rA -rP --tb=short -s -p no:cacheprovider
