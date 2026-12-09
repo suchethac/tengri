@@ -9,9 +9,8 @@ checks the compression against the exact matrix at every node, for the build his
 for the four delayed-tau probe histories (:data:`PER_AGE_PROBES`), and refuses above
 :data:`PER_AGE_BOUND`.
 
-This module is the build only. The read is a later change; the public
-:func:`~tengri.components.nebular.nebular_grid_precompute.precompute_nebular_grid`
-refuses per-age Cue until the read lands.
+The read is :mod:`~tengri.components.nebular.nebular_grid_per_age_read`: a fit reads the
+history-weighted window of its own query point, so the build history's lines are not kept.
 """
 
 from __future__ import annotations
@@ -153,11 +152,13 @@ def _band_twin(model, *, keep_age_axis: bool):
     would serve the twin from a grid that is being built.
     """
     from tengri import WavePrecomp
+    from tengri.forward.sed_model import agn_lbol_probe_suspended
 
     twin = _tabulated_sfh_twin(model)
     band_configs = tuple(c for c in model.approx_configs if isinstance(c, WavePrecomp))
     if band_configs:
-        twin = twin.with_approx(band_configs)
+        with agn_lbol_probe_suspended():  # the table SFH has no runtime arrays yet
+            twin = twin.with_approx(band_configs)
     twin._cached_component_chain = twin._build_component_chain()
     _neb_backend(twin).keep_age_axis = keep_age_axis
     return twin
@@ -235,6 +236,7 @@ class PerAgeSetup:
     eb_tau_grids: Any
     n_subbands: Any
     eb_weights: Any
+    has_bands: bool = True
 
     @property
     def needs_sed(self) -> bool:
@@ -328,6 +330,7 @@ def make_per_age_setup(
         eb_weights=_eb_weights(dust_component, base, wave_rest, eb_tau_grids)
         if dust_component is not None and eb_tau_grids is not None
         else None,
+        has_bands=state.derived.get("nebular_phot_lnu_precomp") is not None,
     )
 
 
@@ -428,14 +431,15 @@ def _core_row(setup: PerAgeSetup, row) -> dict:
         "lines_pp": jnp.where(
             valid[:, None], apply_log10_scale(flux, setup.log10_div + neg[:, None]), 0.0
         ),
-        "phot_pp": _per_photon(state.derived["nebular_phot_lnu_precomp"], valid, neg),
-        "rest_pp": _per_photon(state.derived["nebular_restband_lnu_precomp"], valid, neg),
         "share": jnp.where(valid, jnp.power(10.0, logq), 0.0),
         "share_probes": {
             name: jnp.where(lq > _ZERO_LOG_QH, jnp.power(10.0, lq), 0.0)
             for name, lq in probe_logq.items()
         },
     }
+    if setup.has_bands:
+        out["phot_pp"] = _per_photon(state.derived["nebular_phot_lnu_precomp"], valid, neg)
+        out["rest_pp"] = _per_photon(state.derived["nebular_restband_lnu_precomp"], valid, neg)
     if setup.needs_sed:
         out["sed_pp"] = _per_photon(state.derived["sed_nebular"], valid, neg)
     return out
@@ -446,10 +450,13 @@ def _per_photon(values, valid, neg):
     return jnp.where(valid[:, None], apply_log10_scale(values, neg[:, None]), 0.0)
 
 
-def _layout(n_band: int, n_subbands, eb_width: int) -> tuple:
-    """Column layout ``(name, start, stop)`` of the per-age channel matrix."""
-    spec = [("band_obs", n_band), ("band_rest", n_band)]
-    if n_subbands is not None:
+def _layout(n_band, n_subbands, eb_width: int) -> tuple:
+    """Column layout ``(name, start, stop)`` of the per-age channel matrix.
+
+    ``n_band`` is None for a line-only model (no band channel): no band or sub-band columns.
+    """
+    spec = [] if n_band is None else [("band_obs", n_band), ("band_rest", n_band)]
+    if n_band is not None and n_subbands is not None:
         k = int(n_subbands)
         spec += [
             ("sub_obs", n_band * k),
@@ -500,17 +507,23 @@ class PerAgeNode:
 
 def _node_result(setup: PerAgeSetup, out: dict) -> PerAgeNode:
     """Assemble one node's exact matrices from the core output (numpy, float64)."""
-    phot = np.asarray(out["phot_pp"], dtype=np.float64)
-    rest = np.asarray(out["rest_pp"], dtype=np.float64)
-    channels = {"band_obs": phot, "band_rest": rest}
+    channels = {}
+    if setup.has_bands:
+        channels["band_obs"] = np.asarray(out["phot_pp"], dtype=np.float64)
+        channels["band_rest"] = np.asarray(out["rest_pp"], dtype=np.float64)
     if setup.needs_sed:
         channels.update(_sed_channels(setup, np.asarray(out["sed_pp"], dtype=np.float64)))
     columns = _layout(
-        phot.shape[1],
+        channels["band_obs"].shape[1] if setup.has_bands else None,
         setup.n_subbands if setup.filters is not None else None,
         _eb_width(setup.dust_component, setup.eb_tau_grids),
     )
-    matrix = np.concatenate([channels[name] for name, _, _ in columns], axis=1)
+    n_age = out["lines_pp"].shape[0]
+    matrix = (
+        np.concatenate([channels[name] for name, _, _ in columns], axis=1)
+        if columns
+        else np.zeros((n_age, 0))
+    )
     return PerAgeNode(
         M=matrix,
         lines_pp=np.asarray(out["lines_pp"], dtype=np.float64),
@@ -651,7 +664,11 @@ def _chunk_factors(setup: PerAgeSetup, out: dict) -> tuple:
         node = _node_result(setup, {k: _take(v, i) for k, v in out.items()})
         with np.errstate(divide="ignore"):
             lines_lg = np.where(node.lines_pp > 0, np.log10(node.lines_pp), -np.inf)
-        uf, vf = compress_per_age(node.M, node.qc, PER_AGE_RANK)
+        if node.M.shape[1]:
+            uf, vf = compress_per_age(node.M, node.qc, PER_AGE_RANK)
+        else:  # line-only: the lines are stored exactly, there are no channel factors
+            uf = np.zeros((node.M.shape[0], PER_AGE_RANK), dtype=np.float32)
+            vf = np.zeros((PER_AGE_RANK, 0), dtype=np.float32)
         errs = _node_bound(setup, node, uf, vf, lines_lg)
         lg.append(lines_lg.astype(np.float32))
         us.append(uf)
@@ -691,8 +708,11 @@ def _take(value, i):
 
 
 def _stored_bytes(n_nodes: int, n_age: int, n_line: int, n_ch: int) -> int:
-    """Bytes of the stored factors: the line table and the two rank-15 factors per node."""
-    return int(n_nodes * (n_age * n_line * 4 + n_age * PER_AGE_RANK * 4 + PER_AGE_RANK * n_ch * 4))
+    """Bytes of the stored per-age table: the line table, and the rank-15 factors if any."""
+    per_node = n_age * n_line * 4
+    if n_ch:
+        per_node += n_age * PER_AGE_RANK * 4 + PER_AGE_RANK * n_ch * 4
+    return int(n_nodes * per_node)
 
 
 def _describe_shapes(n_age, n_line, n_ch) -> str:
@@ -730,8 +750,18 @@ def build_per_age_table(
         On a free redshift, a stored size above :data:`PER_AGE_MAX_BYTES`, or a bound
         departure above :data:`PER_AGE_BOUND` at any node.
     """
-    from tengri.components.nebular.nebular_grid_precompute import NebularGridTable
+    from tengri.components.nebular.nebular_grid_precompute import (
+        NebularGridTable,
+        grid_baked_free_params,
+    )
 
+    baked = grid_baked_free_params(model.spec)
+    if baked:
+        raise PrecomputeRefusal(
+            "per-age grid: free "
+            f"{', '.join(baked)} would be held at its build value by the table; the fit "
+            "stays on the exact path."
+        )
     setup = make_per_age_setup(
         model,
         ref_params=ref_params,
@@ -747,11 +777,11 @@ def build_per_age_table(
     shapes = jax.eval_shape(lambda row: _core_row(setup, row), pts[0])
     n_age, n_line = shapes["lines_pp"].shape
     layout = _layout(
-        shapes["phot_pp"].shape[1],
+        shapes["phot_pp"].shape[1] if setup.has_bands else None,
         n_subbands if setup.filters is not None else None,
         _eb_width(dust_component, eb_tau_grids),
     )
-    n_ch = layout[-1][2]
+    n_ch = layout[-1][2] if layout else 0
     stored = _stored_bytes(n_nodes, n_age, n_line, n_ch)
     if "redshift" in model.spec.free_params:
         raise PrecomputeRefusal(
@@ -801,9 +831,9 @@ def build_per_age_table(
         per_age_subband_fallback_obs=sub_obs,
         per_age_subband_fallback_rest=sub_rest,
         per_age_log_line_per_qh=lg.reshape(*grid, n_age, n_line),
-        per_age_u=us.reshape(*grid, n_age, PER_AGE_RANK),
-        per_age_v=vs.reshape(*grid, PER_AGE_RANK, n_ch),
-        per_age_columns=layout,
+        per_age_u=us.reshape(*grid, n_age, PER_AGE_RANK) if n_ch else None,
+        per_age_v=vs.reshape(*grid, PER_AGE_RANK, n_ch) if n_ch else None,
+        per_age_columns=layout or None,
         per_age_bytes=stored,
         per_age_worst_error=worst_error,
         per_age_worst_where=where_text,

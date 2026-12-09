@@ -112,14 +112,14 @@ def _composite_fields(table, u, v, lg, log_shares) -> dict:
         Composite :class:`NebularGridTable` field names to arrays.
     """
     dtype = jnp.result_type(float)
+    out = {"log_line_per_qh": _history_lines(lg, log_shares, dtype)}
+    if table.per_age_columns is None:  # line-only model: no channel factors
+        return out
     cols = {name: (start, stop) for name, start, stop in table.per_age_columns}
     m = _history_sum(u, v, log_shares, dtype)
     span = {name: m[..., a:b] for name, (a, b) in cols.items()}
-    out = {
-        "log_line_per_qh": _history_lines(lg, log_shares, dtype),
-        "log_phot_per_qh": _log10_floored(span["band_obs"]),
-        "log_restband_per_qh": _log10_floored(span["band_rest"]),
-    }
+    out["log_phot_per_qh"] = _log10_floored(span["band_obs"])
+    out["log_restband_per_qh"] = _log10_floored(span["band_rest"])
     if "sub_obs" in cols:
         n_band = cols["band_obs"][1] - cols["band_obs"][0]
         for tag, fallback in (
@@ -167,8 +167,9 @@ def per_age_window(table, point, log_shares):
         _axis_stencil(ax, jnp.asarray(point[name]).reshape(()), kind, False)
         for name, ax, kind in zip(table.axis_names, table.axes, kinds, strict=True)
     ]
-    u = _slice_window(table.per_age_u, stencils)
-    v = _slice_window(table.per_age_v, stencils)
+    has_channels = table.per_age_u is not None
+    u = _slice_window(table.per_age_u, stencils) if has_channels else None
+    v = _slice_window(table.per_age_v, stencils) if has_channels else None
     lg = _slice_window(table.per_age_log_line_per_qh, stencils)
     fields = _composite_fields(table, u, v, lg, jnp.asarray(log_shares))
     return dataclasses.replace(
@@ -185,3 +186,23 @@ def per_age_window(table, point, log_shares):
         per_age_subband_fallback_rest=None,
         **fields,
     )
+
+
+def grid_reader(fn, log_shares):
+    """A composite reader ``fn(amplitude, point, table)`` that reads the window of each point.
+
+    With no shares the table is composite and ``fn`` is returned unchanged, so the composite
+    path runs exactly as before.
+    """
+    if log_shares is None:
+        return fn
+
+    def read(amplitude, point, table):
+        return fn(amplitude, point, per_age_window(table, point, log_shares))
+
+    return read
+
+
+def grid_at(table, point, log_shares):
+    """The table a single-point composite reader reads: its window when per-age."""
+    return table if log_shares is None else per_age_window(table, point, log_shares)

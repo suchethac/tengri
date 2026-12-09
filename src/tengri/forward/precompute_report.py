@@ -288,6 +288,17 @@ def _gather_observed_facts(model: Any) -> dict[str, Any]:
         facts["wave_precomp_enabled"] = model._approx.get("wave_precomp", False)
         facts["ztable_enabled"] = model._approx.get("ztable", False)
 
+    # A per-age Cue grid: its stored factors, read through a window per query point (#3573)
+    from tengri.components.nebular.component import NebularSEDComponent
+
+    chain = getattr(model, "_cached_component_chain", None) or ()
+    grid = next(
+        (c.grid_table for c in chain if isinstance(c, NebularSEDComponent)),
+        None,
+    )
+    if grid is not None and grid.per_age_bytes is not None:
+        facts["per_age_grid_bytes"] = int(grid.per_age_bytes)
+
     # Free parameters
     if hasattr(model, "spec"):
         free = model.spec.free_params

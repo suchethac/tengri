@@ -428,7 +428,7 @@ class NebularGridTable:
     #: reference history's share; the shape is fixed at build.
     cue_clamped_qh_share: float | None = None
     #: Per-age build (#3573, build only; ``None`` on every composite table). Every field below
-    #: is ``None`` unless the table was built with ``_per_age_build=True``.
+    #: is ``None`` unless the table is a per-age Cue table (``ionizing_combine='per_age'``).
     #:
     #: ``per_age_log_line_per_qh`` : ndarray, shape ``(*grid_dims, n_age, n_line)``, float32
     #:     ``log10`` of each SSP age's line luminosity per ionizing photon of that age
@@ -482,10 +482,32 @@ class NebularGridTable:
     eb_tau_b_grid: jnp.ndarray | None = None
     lyc_in_energy_balance: bool = False
 
+    def _per_age_has(self, *names: str) -> bool:
+        """Whether a per-age table stores every named channel group (its column layout)."""
+        stored = {name for name, _, _ in self.per_age_columns or ()}
+        return set(names) <= stored
+
+    @property
+    def serves_bands(self) -> bool:
+        """Whether the grid serves the observed and rest-band photometry channels.
+
+        A per-age table serves them through its window (:func:`per_age_window`), so the
+        composite fields are read off its column layout instead.
+        """
+        if self.per_age_columns is not None:
+            return self._per_age_has("band_obs", "band_rest")
+        return self.log_phot_per_qh is not None and self.log_restband_per_qh is not None
+
     @property
     def serves_dust(self) -> bool:
         """True iff all seven dust-channel arrays (and, when the band photometry is
         split by redshift, the continuum chunk channels) are not None."""
+        if self.per_age_columns is not None:
+            return (
+                self._per_age_has("sub_obs", "sub_rest", "prod_obs", "prod_rest", "eb")
+                and self.eb_tau_a_grid is not None
+                and self.per_age_subband_fallback_obs is not None
+            )
         if self.serves_split_bands and self.cont_subband_frac is None:
             return False
         return all(
@@ -802,12 +824,20 @@ def _refuse_tabulated_metallicity(model):
     )
 
 
+def _is_per_age_cue(model) -> bool:
+    """Whether the model's nebular is Cue with ``ionizing_combine='per_age'``."""
+    backend = getattr(_nebular_component(model), "backend", None)
+    return getattr(backend, "ionizing_combine", "composite") == "per_age"
+
+
 def _refuse_non_composite_cue(model):
-    """Refuse a per-age or young/old Cue: its per-photon lines depend on the SFH.
+    """Refuse a young/old Cue: its per-photon lines depend on the SFH.
 
     The per-Q_H table assumes per-photon line output independent of the SFH. That holds
-    roughly for ``composite``; under ``per_age`` [O III] per photon moves ~17% between a
-    constant SFR and a 3 Myr burst, so the table cannot serve it.
+    roughly for ``composite``; under ``young_old`` the split moves the per-photon lines with
+    the SFH. A ``per_age`` table keeps the SFH dependence per age (see
+    :func:`~tengri.components.nebular.nebular_grid_per_age.build_per_age_table`) and is not
+    refused here.
     """
     backend = getattr(_nebular_component(model), "backend", None)
     combine = getattr(backend, "ionizing_combine", "composite")
@@ -997,11 +1027,11 @@ def _tabulated_sfh_twin(model):
     Exception
         Whatever the build raises; the caller turns it into a refusal (#3526).
     """
-    from tengri.forward.sed_model import SEDModel
+    from tengri.forward.sed_model import SEDModel, agn_lbol_probe_suspended
 
     groups = dict(model.to_dict())
     groups["sfh"] = {"type": "table"}
-    with warnings.catch_warnings():
+    with warnings.catch_warnings(), agn_lbol_probe_suspended():
         warnings.simplefilter("ignore")
         return SEDModel.build(ssp_data=model.ssp_data, observation=model.observation, **groups)
 
@@ -1462,7 +1492,6 @@ def precompute_nebular_grid(
     dust_component=None,
     eb_tau_grids=None,
     n_subbands=None,
-    _per_age_build: bool = False,
 ) -> NebularGridTable:
     """Build the adaptive-axis per-Q_H line grid for ``model``.
 
@@ -1633,7 +1662,10 @@ def precompute_nebular_grid(
     )
 
     _refuse_tabulated_metallicity(model)
-    if not _per_age_build:
+    # A per-age Cue table carries the SFH dependence in its per-age rows (#3573); the
+    # composite and young/old splits are the ones a per-Q_H table can stand for.
+    per_age = _is_per_age_cue(model)
+    if not per_age:
         _refuse_non_composite_cue(model)
 
     met_nodes = _ssp_met_nodes(model) if snap_met_to_ssp_nodes else None
@@ -1723,7 +1755,7 @@ def precompute_nebular_grid(
     # the tolerance (#3526).
     # The per-age table carries the SFH dependence itself (its per-photon rows are per
     # age), so the stand-in drift probe, which judges a single stand-in table, does not apply.
-    if not _per_age_build:
+    if not per_age:
         _refuse_ionizing_shape_drift(
             model,
             ref_params,
@@ -1890,7 +1922,7 @@ def precompute_nebular_grid(
             return jnp.concatenate(parts, axis=0)
         return tuple(jnp.concatenate([p[k] for p in parts], axis=0) for k in range(n_out))
 
-    if _per_age_build:
+    if per_age:
         from tengri.components.nebular.nebular_grid_per_age import build_per_age_table
 
         return build_per_age_table(

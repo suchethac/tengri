@@ -285,7 +285,7 @@ def _cue_model(obs, mode, approx):
     )
 
 
-@pytest.mark.parametrize("mode", ["per_age", "young_old"])
+@pytest.mark.parametrize("mode", ["young_old"])
 def test_explicit_feature_precomp_refuses_non_composite_cue(mode, synthetic_tophat_obs):
     from tengri.forward.sed_model import FeaturePrecomp
 
@@ -297,7 +297,6 @@ def test_explicit_feature_precomp_refuses_non_composite_cue(mode, synthetic_toph
 @pytest.mark.parametrize(
     ("mode", "prefix"),
     [
-        ("per_age", "per-age Cue has no table; the exact path serves"),
         ("young_old", "young_old Cue has no table; the exact path serves"),
     ],
 )

@@ -121,16 +121,31 @@ def node(model_and_setup):
     return per_age_exact_node(setup, _CENTER)
 
 
-def test_public_build_still_refuses_per_age(model_and_setup):
-    m, _, dust, eb_grids, _ = model_and_setup
-    with pytest.raises(PrecomputeRefusal):
+def test_public_build_serves_per_age_cue(read_table):
+    """The public build of a per-age Cue model is the per-age table (no private flag)."""
+    assert read_table.per_age_u is not None
+    assert read_table.serves_bands and read_table.serves_dust
+
+
+def test_young_old_cue_is_refused_with_a_reason(model_and_setup):
+    _, _, dust, eb_grids, ssp = model_and_setup
+    m = SEDModel.build(
+        ssp_data=ssp,
+        observation=Observation(photometry=Photometry.from_names(_BANDS)),
+        approx=WavePrecomp(n_subbands=_K),
+        redshift=Fixed(0.15),
+        sfh={"type": "delayed_bq", "all_params": Fixed(DEFAULT), "log_total_mass": Uniform(8, 12)},
+        dust_attenuation=_TWO,
+        neb={
+            "type": "cue",
+            "ionizing_combine": "young_old",
+            "all_params": Fixed(DEFAULT),
+            "neb_logU": Uniform(-3.5, -2.0),
+        },
+    )
+    with pytest.raises(PrecomputeRefusal, match="young_old"):
         precompute_nebular_grid(
-            m,
-            _WL,
-            n_grid=2,
-            dust_component=dust,
-            eb_tau_grids=eb_grids,
-            n_subbands=_K,
+            m, _WL, n_grid=2, dust_component=dust, eb_tau_grids=eb_grids, n_subbands=_K
         )
 
 
@@ -213,7 +228,6 @@ def test_table_records_bound_size_and_factor_shapes(model_and_setup):
         dust_component=dust,
         eb_tau_grids=eb_grids,
         n_subbands=_K,
-        _per_age_build=True,
     )
     grid = tuple(len(a) for a in table.axes)
     n_age, n_line = table.per_age_log_line_per_qh.shape[-2:]
@@ -248,10 +262,9 @@ def test_free_redshift_refuses_per_age(model_and_setup):
     )
     chain = m._build_component_chain()
     assert any(isinstance(c, NebularSEDComponent) for c in chain)
-    with pytest.raises(PrecomputeRefusal, match="free redshift"):
-        precompute_nebular_grid(
-            m, _WL, n_grid=2, dust_component=None, n_subbands=None, _per_age_build=True
-        )
+    with pytest.raises(PrecomputeRefusal, match="free redshift") as info:
+        precompute_nebular_grid(m, _WL, n_grid=2, dust_component=None, n_subbands=None)
+    assert "bytes" in str(info.value)
 
 
 _READ_NODES = 3
@@ -267,7 +280,6 @@ def read_table(model_and_setup):
         dust_component=dust,
         eb_tau_grids=eb_grids,
         n_subbands=_K,
-        _per_age_build=True,
     )
 
 

@@ -2997,6 +2997,25 @@ def _agn_lbol_probe_key(spec, ssp_data, *, forward_dtype, csp_integration, agn_c
     return content, str(jax.dtypes.canonicalize_dtype(jnp.dtype(forward_dtype)))
 
 
+_AGN_LBOL_PROBE_SUSPENDED = [False]
+
+
+@contextlib.contextmanager
+def agn_lbol_probe_suspended():
+    """Skip the ``agn_log_lbol`` flat-direction probe while a tabulated-SFH twin is built.
+
+    The probe evaluates the model's own SFH at construction, and a ``table`` SFH has no
+    runtime arrays until its caller attaches them. The twin is the caller's model with the
+    SFH swapped, so the caller has already run the same AGN block's probe.
+    """
+    previous = _AGN_LBOL_PROBE_SUSPENDED[0]
+    _AGN_LBOL_PROBE_SUSPENDED[0] = True
+    try:
+        yield
+    finally:
+        _AGN_LBOL_PROBE_SUSPENDED[0] = previous
+
+
 def _agn_lbol_probe_passed(key: tuple) -> bool:
     """Whether this build inherits a passed probe; refreshes the entry's age.
 
@@ -4030,7 +4049,7 @@ class SEDModel:
                 csp_integration=csp_integration,
                 agn_config=self._agn_config,
             )
-            if not _agn_lbol_probe_passed(probe_key):
+            if not _agn_lbol_probe_passed(probe_key) and not _AGN_LBOL_PROBE_SUSPENDED[0]:
                 self._check_agn_lbol_flat_direction(self.spec)
                 _remember_agn_lbol_probe(probe_key)
 
@@ -8714,6 +8733,19 @@ class SEDModel:
                 log_nion = self._compute_log_nion(params, fixed_values=fixed_values)
                 log_nion = jnp.squeeze(log_nion) if jnp.ndim(log_nion) else log_nion
             log_nion = reconstruction_amplitude_log10(log_nion, full_params)
+            # A per-age table is read through the history-weighted window of each point; its
+            # shares are the stellar ionizing cube's, so the forward is run only to get them.
+            shares = None
+            if grid.per_age_log_line_per_qh is not None:
+                from tengri.components.nebular.nebular_grid_per_age_read import (
+                    per_age_log_shares,
+                )
+
+                if state is None:
+                    state = self.predict_state(params, fixed_values=fixed_values)
+                shares = per_age_log_shares(
+                    state.derived["lnu_age_ion"], state.derived["ssp_wave_ion"]
+                )
             all_waves = jnp.asarray(grid.wavelengths)
             catalog_np = np.asarray(grid.wavelengths)
             # Both lookups (HII and DIG) go through the log10 form: the
@@ -8726,8 +8758,10 @@ class SEDModel:
             # JAX array here (never a Python literal), so the zero-fraction
             # short-circuit never fires on this path -- both lookups always
             # run, even at the declared ``Fixed(0.0)`` default (#2262).
+            from tengri.components.nebular.nebular_grid_per_age_read import grid_reader
+
             log_all_lums = mix_dig_grid_reconstruction(
-                reconstruct_nebular_line_log_lums,
+                grid_reader(reconstruct_nebular_line_log_lums, shares),
                 log_nion,
                 full_params,
                 grid,
@@ -11978,6 +12012,14 @@ class SEDModel:
                         "log_cont_ztable_per_qh": grid.log_cont_ztable_per_qh,
                         "cont_keep": grid.cont_keep,
                         "cont_lnz": grid.cont_lnz,
+                    }
+                elif grid.per_age_log_line_per_qh is not None:
+                    # Per-age factors: the largest arrays of a table, so they enter as
+                    # arguments too (a baked constant would be recompiled and cached whole).
+                    result["nebular_grid"] = {
+                        "per_age_u": grid.per_age_u,
+                        "per_age_v": grid.per_age_v,
+                        "per_age_log_line_per_qh": grid.per_age_log_line_per_qh,
                     }
                 break
 

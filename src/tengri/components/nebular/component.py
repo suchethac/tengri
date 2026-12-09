@@ -812,8 +812,7 @@ class NebularSEDComponent(TemplateThreading):
         # what that costs. The conditions compose: every one of them must hold.
         use_grid = (
             self.grid_table is not None
-            and getattr(self.grid_table, "log_phot_per_qh", None) is not None
-            and getattr(self.grid_table, "log_restband_per_qh", None) is not None
+            and self.grid_table.serves_bands
             and not self.must_materialize_sed
         )
 
@@ -961,6 +960,11 @@ class NebularSEDComponent(TemplateThreading):
             # changes. ``nebular_sed`` (the Cue continuum) is now unread by the
             # photometry channel, so XLA prunes the Cue forward from
             # ``predict_photometry``. log10(Q_H) is the stellar-published ``log_nion``.
+            from tengri.components.nebular.nebular_grid_per_age_read import (
+                grid_at,
+                grid_reader,
+                per_age_log_shares,
+            )
             from tengri.components.nebular.nebular_grid_precompute import (
                 nebular_subband_decomposition,
                 reconstruct_nebular_eb_absorbed_per_qh,
@@ -979,6 +983,13 @@ class NebularSEDComponent(TemplateThreading):
             )
             if grid_arrays is not None:
                 grid = replace(grid, **grid_arrays)
+            # A per-age table is read through the history-weighted window of each point
+            # (``shares`` None for a composite table: its readers run unchanged).
+            shares = None
+            if grid.per_age_log_line_per_qh is not None:
+                shares = per_age_log_shares(
+                    state.derived["lnu_age_ion"], state.derived["ssp_wave_ion"]
+                )
             # DIG mixing (#2222): two lookups against this same table (HII at
             # interp_point["neb_logU"], DIG at neb_logU + neb_dig_delta_logU),
             # mixed by neb_dig_frac -- the grid-path counterpart of the exact
@@ -1023,7 +1034,7 @@ class NebularSEDComponent(TemplateThreading):
                 derived_overrides["nebular_phot_lnu_precomp"] = line_bands.sum(axis=-2) + cont_band
             else:
                 derived_overrides["nebular_phot_lnu_precomp"] = mix_dig_grid_reconstruction(
-                    reconstruct_nebular_phot,
+                    grid_reader(reconstruct_nebular_phot, shares),
                     log_nion,
                     interp_point,
                     grid,
@@ -1036,7 +1047,7 @@ class NebularSEDComponent(TemplateThreading):
             # left every rest-frame consumer summing a band with the nebular
             # emission missing: 13/13 spectral indices wrong, worst +1733 %.
             derived_overrides["nebular_restband_lnu_precomp"] = mix_dig_grid_reconstruction(
-                reconstruct_nebular_restband,
+                grid_reader(reconstruct_nebular_restband, shares),
                 log_nion,
                 interp_point,
                 grid,
@@ -1057,7 +1068,7 @@ class NebularSEDComponent(TemplateThreading):
                 if not grid.serves_split_bands:
                     derived_overrides["nebular_phot_lnu_subband_precomp"] = (
                         mix_dig_grid_reconstruction(
-                            reconstruct_nebular_phot_subband,
+                            grid_reader(reconstruct_nebular_phot_subband, shares),
                             log_nion,
                             interp_point,
                             grid,
@@ -1067,11 +1078,13 @@ class NebularSEDComponent(TemplateThreading):
                         )
                     )
                     derived_overrides["nebular_subband_waves_rest_precomp"] = (
-                        reconstruct_nebular_subband_waves(interp_point, grid, rest=False)
+                        reconstruct_nebular_subband_waves(
+                            interp_point, grid_at(grid, interp_point, shares), rest=False
+                        )
                     )
                 derived_overrides["nebular_restband_lnu_subband_precomp"] = (
                     mix_dig_grid_reconstruction(
-                        reconstruct_nebular_restband_subband,
+                        grid_reader(reconstruct_nebular_restband_subband, shares),
                         log_nion,
                         interp_point,
                         grid,
@@ -1082,14 +1095,19 @@ class NebularSEDComponent(TemplateThreading):
                 )
                 # Rest-band wavelengths: HII point only, linear per unit Q_H
                 derived_overrides["nebular_restband_subband_waves_precomp"] = (
-                    reconstruct_nebular_subband_waves(interp_point, grid, rest=True)
+                    reconstruct_nebular_subband_waves(
+                        interp_point, grid_at(grid, interp_point, shares), rest=True
+                    )
                 )
                 # Energy balance: linear per unit Q_H, mixed linearly
                 derived_overrides["nebular_eb_absorbed_per_qh_grid_precomp"] = (
                     reconstruction_escape_factor(params)
                     * mix_dig_grid_reconstruction(
-                        lambda log_nion_, point, tbl: reconstruct_nebular_eb_absorbed_per_qh(
-                            point, tbl
+                        grid_reader(
+                            lambda _amplitude, point, tbl: reconstruct_nebular_eb_absorbed_per_qh(
+                                point, tbl
+                            ),
+                            shares,
                         ),
                         jnp.zeros(()),
                         interp_point,
