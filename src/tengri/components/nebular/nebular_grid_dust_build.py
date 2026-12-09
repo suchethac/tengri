@@ -18,6 +18,7 @@ the vmapped per-node forward.
 
 from __future__ import annotations
 
+import functools
 import itertools
 import math
 from collections.abc import Mapping, Sequence
@@ -226,6 +227,28 @@ def _tau_params(dust, ref_params: Mapping, tau_a: float, tau_b: float) -> dict:
     return q
 
 
+#: Rows per batched energy-balance call; bounds the (rows, n_wave) intermediates of one call.
+_EB_ROW_BLOCK = 128
+
+
+@functools.partial(jax.jit, static_argnames=("cutoff",))
+def _eb_rows(seds, t_stack, nu, wave, cutoff):
+    """Absorbed log10 magnitude and sign of each row under each screen of ``t_stack``.
+
+    Module-level so the compile is shared by every node of a build (one compile per
+    row-block shape, not per call).
+    """
+
+    def one_row(sed):
+        def one(t):
+            return bolometric_absorbed_log10(sed, sed * t, nu, wave=wave, lyman_cutoff_aa=cutoff)
+
+        log_abs, sign = jax.lax.map(one, t_stack)
+        return jnp.stack([log_abs, sign])
+
+    return jax.vmap(one_row)(seds)  # (n_rows, 2, n_a * n_b)
+
+
 def _nebular_eb_channel(
     sed_nodes_rest: np.ndarray,
     neg_log_qh: np.ndarray,
@@ -284,16 +307,6 @@ def _nebular_eb_channel(
         for weights in channels
     ]  # each (n_a * n_b, n_wave)
 
-    @jax.jit
-    def _node(sed, t_stack):
-        def one(t):
-            log_abs, sign = bolometric_absorbed_log10(
-                sed, sed * t, nu, wave=wave, lyman_cutoff_aa=cutoff
-            )
-            return log_abs, sign
-
-        return jax.lax.map(one, t_stack)
-
     # Build mode (Cue keep_age_axis): (n_points, n_age, n_wave) is flattened to one row per
     # (node, age). Each row is its own log, so no log sees the age axis; the screen is shared.
     seds = np.asarray(sed_nodes_rest)
@@ -302,8 +315,14 @@ def _nebular_eb_channel(
     neg = np.repeat(neg_log_qh, seds.shape[1]) if per_age else neg_log_qh
     channel_tables = []
     for t_stack in t_stacks:
-        results = np.stack(
-            [np.asarray(_node(jnp.asarray(row), t_stack), dtype=np.float64) for row in rows]
+        results = np.concatenate(
+            [
+                np.asarray(
+                    _eb_rows(jnp.asarray(rows[i : i + _EB_ROW_BLOCK]), t_stack, nu, wave, cutoff),
+                    dtype=np.float64,
+                )
+                for i in range(0, rows.shape[0], _EB_ROW_BLOCK)
+            ]
         )  # (n_rows, 2, n_a * n_b)
         log_abs = results[:, 0, :]
         sign = results[:, 1, :]
