@@ -47,10 +47,11 @@ from tengri.utils.scale import apply_log10_scale
 PER_AGE_RANK = 15
 #: Largest tolerated relative departure of a factorized channel from the exact matrix.
 PER_AGE_BOUND = 1e-3
-#: Grid nodes evaluated per chunk. Measured: with the age axis kept, peak RSS is about
-#: 1.26 GB plus 50 MB per node, so the per-age build uses 48 nodes where the composite
-#: build uses ``_BUILD_CHUNK_NODES`` in ``nebular_grid_precompute``.
-PER_AGE_CHUNK_NODES = 48
+#: Grid nodes evaluated per chunk. Measured on the full default grid (5632 nodes): chunk 8
+#: peaks at 4.25 GB in 414 s; chunk 16 at 5.07 GB in 366 s; chunk 48 at 7.49 GB in 327 s.
+#: The ~3.4 GB base is not chunk-dependent. The per-age build uses this chunk where the
+#: composite build uses ``_BUILD_CHUNK_NODES`` in ``nebular_grid_precompute``.
+PER_AGE_CHUNK_NODES = 8
 #: Stored-table size gate [bytes]; a build whose factors exceed it is refused before any node.
 PER_AGE_MAX_BYTES = 0.9e9
 #: Log10 Q_H below which an SSP age has no ionizing photon (Cue's ``-99`` sentinel).
