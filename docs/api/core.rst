@@ -192,6 +192,13 @@ Spectroscopy
    :members:
    :show-inheritance:
 
+Line treatment
+--------------
+
+.. autoclass:: tengri.LineTreatment
+   :members:
+   :show-inheritance:
+
 Line list
 ---------
 

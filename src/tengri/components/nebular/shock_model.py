@@ -19,8 +19,7 @@ Normalization (two knobs, selected by the static ``norm`` config)
 * ``norm="frac"`` (**default**) is *relative*: the shock Hα luminosity is a
   fraction ``shock_frac`` of the galaxy's approximate Hα
   (``L(Hα) ~ 1e-3 L_bol`` of the SED accumulated so far). Intuitive "how
-  much of the line budget is shock-driven"; reproduces the legacy
-  :func:`tengri.forward.emission_helpers.shock_emission` bit-for-bit.
+  much of the line budget is shock-driven".
 * ``norm="lhalpha"``: *absolute*: the shock Hα luminosity is set directly by
   ``shock_log_lhalpha`` (``log10(L_Hα / [erg/s])``), decoupled from the star
   formation rate. Preferred for AGN narrow-line-region / outflow / SN-remnant
@@ -246,15 +245,9 @@ class ShockNebular(SEDModelComponent):
         # Gate on ``sed_in``: the SED actually being accumulated. This is the
         # quantity whose range is at stake, so it is the honest thing to key on.
         #
-        # The justification here used to be that ``wave`` "arrives as float64 even
-        # when the pipeline runs in float32", and that ``sed_in`` is float32 in the
-        # mixed-precision ``forward_dtype="float32"`` mode as well. Both were
-        # measured false (#1411, #1433): ``wave`` and ``sed_in`` carry the *same*
-        # dtype at every gate-bearing component, in all four configurations
-        # (exact/WavePrecomp x float64/pure float32), and ``forward_dtype`` casts
-        # nothing so mixed mode leaves both in float64. Gating on ``sed_in`` and
-        # gating on ``wave`` are therefore equivalent today: this one is kept
-        # because it names the array whose magnitude the rescale exists to protect.
+        # ``wave`` and ``sed_in`` carry the same dtype at every gate-bearing component
+        # (measured in exact/WavePrecomp x float64/pure float32), so gating on either
+        # is equivalent; this one names the array whose magnitude the rescale protects.
         _f32 = jnp.asarray(sed_in).dtype == jnp.float32
 
         if self.config.norm == "lhalpha":
@@ -266,8 +259,7 @@ class ShockNebular(SEDModelComponent):
             )
         else:
             # Relative: fraction of the galaxy's approximate Hα. Same
-            # order-of-magnitude proxy (L(Hα) ~ 1e-3 L_bol) as the legacy
-            # ``shock_emission`` helper, so the two paths agree bit-for-bit.
+            # order-of-magnitude proxy (L(Hα) ~ 1e-3 L_bol).
             # ``l_bol`` ~1e44 erg/s overflows float32, so both branches take it in
             # the same peak-factored form (#3149). Float32 carries the anchor in
             # log10 (#1436); float64 restores the linear value, exact because the
@@ -332,9 +324,7 @@ class ShockNebular(SEDModelComponent):
         with :math:`L_{\rm bol} = -\int S_\nu\,d\nu` over ``sed_in`` [erg/s]
         and :math:`\epsilon = 10^{-30}` guarding the log. The shock template is
         then scaled to this Hα anchor by
-        :func:`tengri.components.nebular.shock.compute_shock_sed`. The ``frac``
-        branch reproduces
-        :func:`tengri.forward.emission_helpers.shock_emission` exactly.
+        :func:`tengri.components.nebular.shock.compute_shock_sed`.
         """
         l_shock_halpha, _f32 = self._halpha_anchor(p, sed_in, wave)
         shock_sed = compute_shock_sed(

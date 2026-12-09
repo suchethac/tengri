@@ -1,0 +1,2 @@
+Fixed
+- **A user defaults file overlays the packaged defaults instead of replacing them (#3647).** A `~/.tengri/defaults.toml` with only `[from_config]` no longer changes the fit method to a hard-coded value or empties the `[inference]` kwargs, and `method="auto"` no longer raises for a missing `mcmc_auto_d`. The unread `[dust]`, `[nebular]` and `[multiwavelength]` tables are removed from `defaults.toml`. (#3647)

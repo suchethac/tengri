@@ -131,6 +131,10 @@ class LineFluxData:
                 f"wavelengths shape {wavelengths.shape} does not match "
                 f"expected ({n},) for {n} lines"
             )
+        if not bool(jnp.all(jnp.isfinite(fluxes))):
+            raise ValueError("fluxes must be finite; drop missing lines instead of passing NaN")
+        if not bool(jnp.all(jnp.isfinite(errors) & (errors > 0.0))):
+            raise ValueError("errors must be finite and > 0; drop missing lines instead")
 
         for field_name in ("is_upper_limit", "is_lower_limit"):
             mask = getattr(self, field_name)

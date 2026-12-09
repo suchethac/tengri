@@ -226,5 +226,6 @@ def find_short_param(params: dict[str, Any], target_public_name: str) -> Any | N
     """
     old_name = _REVERSE_ALIASES.get(target_public_name)
     if old_name and old_name in params:
+        _warn_once_if_legacy(old_name, target_public_name)
         return params[old_name]
     return None

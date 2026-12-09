@@ -37,6 +37,7 @@ from tengri.components.sed_model_component import SEDModelComponent
 from tengri.parameters.resolve import require_redshift
 from tengri.protocols.component import BARE_NAME_ALLOWLIST, ForwardState
 from tengri.utils.band_projection import project_bands
+from tengri.utils.scale import representable_floor
 
 __all__ = ["EmissionComponent"]
 
@@ -113,13 +114,15 @@ def _apply_diffuse_screen(
     # pre-screen IR budget that escapes.
     integral_full = integrate_lnu_over_nu(sed_ir, wave)
     integral_transmitted = integrate_lnu_over_nu(sed_ir * dust_diff_t, wave)
-    # Avoid division by zero or log of zero.
+    # Avoid division by zero or log of zero. The denominator is made safe before
+    # the divide too: a 0/0 in the unselected branch would turn the gradient NaN.
+    has_flux = integral_full > 0
     transmission_factor = jnp.where(
-        integral_full > 0,
-        integral_transmitted / integral_full,
+        has_flux,
+        integral_transmitted / jnp.where(has_flux, integral_full, 1.0),
         0.0,
     )
-    transmission_factor = jnp.maximum(transmission_factor, 1e-40)  # Floor for log safety.
+    transmission_factor = jnp.maximum(transmission_factor, representable_floor(1e-40))  # log floor
     if log_l_ir is not None:
         new_published["log_L_ir_emergent"] = jnp.asarray(log_l_ir) + jnp.log10(transmission_factor)
 

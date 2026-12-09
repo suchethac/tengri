@@ -67,6 +67,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 # (`rest_frame_colour()` -> `rest_frame_color()`). Normalising it rewrites both
 # sides of the arrow and turns the entry into `X -> X`, destroying the very
 # thing the line exists to record. Measured: --fix produced 23 such entries.
+# New entries are written as `changelog.d/` fragments, which are scanned.
 DEFAULT_ROOTS = (
     "src",
     "tests",
@@ -75,6 +76,7 @@ DEFAULT_ROOTS = (
     "notebooks",
     "scripts",
     ".github",
+    "changelog.d",
     "README.md",
     "CONTRIBUTING.md",
     "ROADMAP.md",

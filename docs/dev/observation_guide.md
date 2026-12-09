@@ -498,7 +498,8 @@ spec_config = Spectroscopy.nirspec_prism(
     wave_obs,
     eline_marginalize=True,
     eline_wavelengths=custom_lines,
-    eline_prior_sigma=50.0,        # prior width on line amplitudes (default: 100.0)
+    # prior width on line amplitudes (default: 100.0) lives on the line treatment:
+    # Observation(spectroscopy=spec_config, line_treatment=LineTreatment(prior_sigma=50.0))
 )
 ```
 
@@ -1139,7 +1140,7 @@ Frozen dataclass. Declares the spectroscopic instrument.
 | `calibration_order` | `int`                             | `0`      | Chebyshev calibration polynomial order (0 = disabled)   |
 | `eline_marginalize` | `bool`                            | `False`  | Analytically marginalize emission line amplitudes       |
 | `eline_wavelengths` | `jnp.ndarray` or `None`           | `None`   | Custom emission line wavelengths (rest-frame Angstrom)  |
-| `eline_prior_sigma` | `float`                           | `100.0`  | Prior width on emission line amplitudes                 |
+| `LineTreatment.prior_sigma` | `float`                   | `100.0`  | Prior width on emission line amplitudes                 |
 
 **Properties:**
 

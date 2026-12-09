@@ -237,8 +237,8 @@ model = SEDModel.build(
   shock emission as a **separate additive** component that composes with any
   photoionized `neb` backend (both on at once). `shock={'norm': 'frac' |
   'lhalpha', 'abundance': ..., 'component': ..., 'frac'/'log_lhalpha'/
-  'velocity'/...: prior}`. `'frac'` (default) scales the galaxy Hα (bit-exact
-  with the legacy `shock_emission`); `'lhalpha'` sets an absolute
+  'velocity'/...: prior}`. `'frac'` (default) scales the galaxy Hα (the `ShockNebular`
+  frac branch in `components/nebular/shock_model.py` is the one implementation); `'lhalpha'` sets an absolute
   `shock_log_lhalpha` (decoupled from the SFR — for AGN NLR/outflow shocks).
   `shock={'type':'none'}` disables. `'all_params':FREE` frees only the params
   with declared priors and warns about the Fixed-only rest; explicit priors

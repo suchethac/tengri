@@ -360,8 +360,8 @@ def apply_zeropoints(
     >>> err = np.array([5.0, 3.0])
     >>> flux_c, err_c = apply_zeropoints(flux, err, entries)
     """
-    flux_arr = np.asarray(flux)
-    err_arr = np.asarray(flux_err)
+    flux_arr = np.asarray(flux, dtype=float)
+    err_arr = np.asarray(flux_err, dtype=float)
 
     if flux_arr.shape[-1] != len(entries):
         raise ValueError(

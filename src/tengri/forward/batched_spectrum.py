@@ -124,8 +124,8 @@ def check_template_model(model) -> None:
         Template model. Its spectroscopy must be configured, and it must not use the
         spectrum LUT, line fluxes, line ratios, spectral indices, emission lines with a Cloudy
         prior, a spectral covariance or a Student-t or calibration-floor noise model.
-        Emission lines with ``eline_mode='fitted'`` or ``'marginalized'`` (flat or
-        model-centered prior) are accepted, in kinematic groups (``eline_kinematics``)
+        Emission lines with ``mode='fitted'`` or ``'marginalized'`` (flat or
+        model-centered prior) are accepted, in kinematic groups (``LineTreatment.kinematics``)
         as on the per-galaxy path. The redshift may be free, fixed or a
         ``catalog_z_range`` window: each galaxy's ``obs.z`` is the redshift used. A pixel
         covariance is a per-galaxy input (:class:`~tengri.observation.batched.GalaxySpectrum`)
@@ -152,19 +152,20 @@ def check_template_model(model) -> None:
             "observation grid; build it with spectrum_precomp off"
         )
     spectroscopy = observation.spectroscopy
+    line_treatment = observation.line_treatment
     if spectroscopy.covariance is not None:
         raise ValueError(
             "template model carries a spectral covariance; the batched path reads each "
             "GalaxySpectrum's own covariance (give every record its BandedMatrix and "
             "build the template without one)"
         )
-    if spectroscopy.eline_mode == "marginalized" and spectroscopy.eline_prior_type == "cloudy":
+    if line_treatment.mode == "marginalized" and line_treatment.prior_type == "cloudy":
         raise ValueError(
             "template model marginalizes emission lines with a Cloudy prior "
-            "(eline_prior_type='cloudy'), which the batched likelihood does not evaluate; "
-            "use eline_prior_type='flat', or eline_mode='fitted' or 'off'"
+            "(prior_type='cloudy'), which the batched likelihood does not evaluate; "
+            "use prior_type='flat', or mode='fitted' or 'off'"
         )
-    if spectroscopy.eline_mode == "marginalized" and spectroscopy.eline_prior_type == "model":
+    if line_treatment.mode == "marginalized" and line_treatment.prior_type == "model":
         model_line_match(model, batched_line_set(model).independent_wavelengths)
     for name in _UNSUPPORTED_CHANNELS:
         if getattr(observation, name, None) is not None:
@@ -348,10 +349,10 @@ class BatchedLineSet:
 
 def _template_line_count(model) -> int:
     """Return the number of catalog lines the template fits, or 0 when lines are off."""
-    spectroscopy = model.observation.spectroscopy
-    if spectroscopy.eline_mode == "off":
+    line_treatment = model.observation.line_treatment
+    if line_treatment.mode == "off":
         return 0
-    return int(spectroscopy.effective_catalog.n_lines)
+    return int(line_treatment.effective_catalog.n_lines)
 
 
 def batched_line_set(model) -> BatchedLineSet | None:
@@ -373,17 +374,17 @@ def batched_line_set(model) -> BatchedLineSet | None:
     Mirrors ``Fitter._init_eline_arrays`` for the line centers and the constraint
     matrix.
     """
-    spectroscopy = model.observation.spectroscopy
-    if spectroscopy.eline_mode == "off":
+    line_treatment = model.observation.line_treatment
+    if line_treatment.mode == "off":
         return None
-    catalog = spectroscopy.effective_catalog
+    catalog = line_treatment.effective_catalog
     constraint = (
         catalog.build_constraint_matrix()
-        if spectroscopy.eline_fix_doublets
+        if line_treatment.fix_doublets
         else jnp.eye(catalog.n_lines)
     )
     independent = (
-        catalog.independent_wavelengths if spectroscopy.eline_fix_doublets else catalog.wavelengths
+        catalog.independent_wavelengths if line_treatment.fix_doublets else catalog.wavelengths
     )
     return BatchedLineSet(
         amplitude_names=tuple(eline_amplitude_names(catalog)),
@@ -515,14 +516,14 @@ def predict_batched_observables(
     -------
     dict
         ``"spec_fnu"`` of shape ``(n_max,)``, F_nu [erg/s/cm^2/Hz], zero on padded
-        and masked pixels. With ``eline_mode="fitted"`` the line model
+        and masked pixels. With ``mode="fitted"`` the line model
         ``G_eff @ a`` is added to the calibrated continuum before the pixel mask,
         with ``a`` the ``eline_amp_*`` entries of ``params``. With
-        ``eline_mode="marginalized"`` ``spec_fnu`` is the calibrated continuum alone:
+        ``mode="marginalized"`` ``spec_fnu`` is the calibrated continuum alone:
         the line columns enter the likelihood through :func:`batched_eline_design`.
         ``"phot_fnu"`` of
         shape ``(n_filt,)`` when ``spec.has_phot``, otherwise shape ``(0,)``.
-        With ``eline_mode="marginalized"`` and ``eline_prior_type="model"`` the dict also
+        With ``mode="marginalized"`` and ``prior_type="model"`` the dict also
         carries ``"log_line_lums_attenuated"``, shape ``(n_model_lines,)``
         [dex, log10 erg/s], the attenuated line luminosities of the same forward that
         paints the spectrum.
@@ -609,6 +610,7 @@ def predict_batched_observables(
         out["phot_fnu"] = jnp.zeros((0,))
 
     spectroscopy = observation.spectroscopy
+    line_treatment = observation.line_treatment
     sigma_lib = resolve_sigma_lib_kms(obs.wave, z, model._sigma_lib_kms, _curve(ssp_data))
     spec_fnu = project_spectrum_kernel_split(
         state,
@@ -635,11 +637,11 @@ def predict_batched_observables(
             else lattice_window_at(obs.wave, z, spec.lattice_cells)
         ),
     )
-    if line_set is not None and spectroscopy.eline_mode == "fitted":
+    if line_set is not None and line_treatment.mode == "fitted":
         amps = jnp.asarray([params[nm] for nm in line_set.amplitude_names])
         spec_fnu = spec_fnu + batched_eline_design(line_set, obs, full) @ amps
     out["spec_fnu"] = spec_fnu * obs.pix_mask
-    if spectroscopy.eline_mode == "marginalized" and spectroscopy.eline_prior_type == "model":
+    if line_treatment.mode == "marginalized" and line_treatment.prior_type == "model":
         derived = state.derived
         out["log_line_lums_attenuated"] = derived.get(
             "log_line_lums_attenuated", derived.get("log_line_lums")

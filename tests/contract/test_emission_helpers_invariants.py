@@ -1,5 +1,8 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""Invariant tests for emission_helpers.py.
+"""Invariant tests for the emission path (the emission_helpers module was removed in #3627).
+
+The shock path that helper once served is ShockNebular's ``norm="frac"`` branch,
+covered in ``tests/regression/precision/test_float32_erg_intermediates.py``.
 
 Bug classes covered:
 - IGM: z=0 → transmission=1, no NaN for short-wavelength photons.

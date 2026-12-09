@@ -59,6 +59,7 @@ __all__ = [
     "channel_keys",
     "data_keys",
     "has_student_t_marginal",
+    "line_channel",
     "log_normalization",
     "score",
     "selected_channels",
@@ -91,9 +92,10 @@ class Predictions:
         Predicted line ratios and spectral indices.
     log_line_lums_attenuated : array_like, optional
         Model line luminosities [log10 Lsun] centering a model-centered line prior.
-    eline_design : array_like, shape (n_pix, n_lines), optional
-        Emission-line design columns with the doublet constraints applied. Produced by the
-        engine, so redshift and line width move it like any other observable.
+    eline_design : array_like, shape (n_pix, n_lines) or (n_bands, n_lines), optional
+        Emission-line design columns with the doublet constraints applied: profiles on the
+        spectrum pixels, or the lines' band responses of a photometry-only fit. Produced by
+        the engine, so redshift and line width move it like any other observable.
     eline_prior_inputs : tuple, optional
         ``(redshift, dl_cm, aperture_frac, transmission)`` of a model-centered line prior.
     params : mapping, optional
@@ -194,6 +196,10 @@ class LineSpec:
         Catalog-to-model line matching of a model prior.
     amplitude_names : tuple of str, optional
         Parameters holding fitted amplitudes.
+    band_columns : bool, optional
+        The lines also have columns in the photometric bands: ``eline_design`` stacks the band
+        responses (first) over the spectrum pixel profiles of a joint fit, so each line has
+        one amplitude shared by both blocks; a photometry-only fit has only the band rows.
     """
 
     mode: str
@@ -205,6 +211,7 @@ class LineSpec:
     match_index: Any = None
     matched: Any = None
     amplitude_names: tuple = ()
+    band_columns: bool = False
 
 
 @dataclass(frozen=True, eq=False)
@@ -328,7 +335,31 @@ def _is_spec(noise):
 
 
 def _photometry_applies(data, noise):
-    return _is_phot(noise)
+    return _is_phot(noise) and not _band_lines_marginalized(noise)
+
+
+def line_channel(data_type):
+    """The prediction key of the block the line adapters score: the bands, else the spectrum."""
+    return "phot_fnu" if data_type == "photometry" else "spec_fnu"
+
+
+def _band_lines(noise):
+    """The lines have columns in the bands (one amplitude per line, shared with the spectrum)."""
+    return noise.lines is not None and noise.lines.band_columns
+
+
+def _band_lines_marginalized(noise):
+    """Line amplitudes integrated out of the bands, with the spectrum's when there is one."""
+    return _band_lines(noise) and _lines_marginalized(noise)
+
+
+def _design_rows(preds, noise, block):
+    """Rows of the line design of one block: a joint fit stacks the bands over the pixels."""
+    design = preds.eline_design
+    if noise.data_type != "joint" or not _band_lines(noise):
+        return design
+    n_phot = jnp.shape(preds.phot_fnu)[0]
+    return design[:n_phot] if block == "phot" else design[n_phot:]
 
 
 def _present(data, noise):
@@ -397,6 +428,9 @@ def _n_present(obs, present):
 
 def _photometry_loglik(preds, data, noise):
     pred, obs, err, present = _phot_inputs(preds, data, noise)
+    if _band_lines_fitted(noise):
+        design = _design_rows(preds, noise, "phot")
+        pred = fitted_line_model(pred, design, _fitted_amplitudes(preds, noise))
     if noise.student_t:
         return _student_t_with_presence(
             pred, obs, err, floor_value(preds.params, noise.f_cal_param), noise.dof, present
@@ -459,6 +493,14 @@ def _fitted(noise):
     return noise.lines is not None and noise.lines.mode == "fitted"
 
 
+def _band_lines_fitted(noise):
+    return _band_lines(noise) and _fitted(noise)
+
+
+def _fitted_amplitudes(preds, noise):
+    return jnp.array([preds.params[name] for name in noise.lines.amplitude_names])
+
+
 def _marginalizes(noise):
     lines = noise.lines is not None and noise.lines.mode == "marginalized"
     return noise.calibration is not None or lines
@@ -474,8 +516,8 @@ def _spectrum_model(preds, noise):
     """The predicted spectrum, with fitted line amplitudes added when they are latent."""
     if not _fitted(noise):
         return preds.spec_fnu
-    amplitudes = jnp.array([preds.params[name] for name in noise.lines.amplitude_names])
-    return fitted_line_model(preds.spec_fnu, preds.eline_design, amplitudes)
+    design = _design_rows(preds, noise, "spec")
+    return fitted_line_model(preds.spec_fnu, design, _fitted_amplitudes(preds, noise))
 
 
 def _chol(data, noise):
@@ -578,15 +620,35 @@ def _flat_variance(lines):
 
 
 def _lines_applies(data, noise):
+    carries = _is_spec(noise) or _band_lines_marginalized(noise)
     return (
-        _marginal_active(data, noise) and _lines_marginalized(noise) and noise.calibration is None
+        carries
+        and not _has_mask(data)
+        and _lines_marginalized(noise)
+        and noise.calibration is None
     )
+
+
+def _line_block(preds, data, noise):
+    """Model, data and error the line amplitudes are marginalized over.
+
+    The spectrum, the bands of a photometry-only fit, or the bands then the pixels of a joint
+    fit with band columns (the order of ``eline_design``); each datum keeps its own error.
+    """
+    if not _band_lines(noise):
+        return (
+            preds.spec_fnu,
+            _part(data["data"], "spec", noise),
+            _part(data["noise"], "spec", noise),
+        )
+    if noise.data_type == "joint":
+        return jnp.concatenate([preds.phot_fnu, preds.spec_fnu]), data["data"], data["noise"]
+    return preds.phot_fnu, data["data"], data["noise"]
 
 
 def _lines_loglik(preds, data, noise, diagnostics=False):
     lines = noise.lines
-    obs, err = _part(data["data"], "spec", noise), _part(data["noise"], "spec", noise)
-    model = preds.spec_fnu
+    model, obs, err = _line_block(preds, data, noise)
     design = preds.eline_design
     chol, offsets = _chol(data, noise)
     if lines.prior_type == "cloudy":
@@ -859,9 +921,9 @@ def _refuse_unscorable(noise: NoiseSpec) -> None:
     lines = noise.lines
     if noise.calibration is not None and lines is not None and lines.mode == "fitted":
         raise NotImplementedError(
-            "calibration_marginalize=True cannot be combined with eline_mode='fitted': the "
-            "two cannot share one marginal. Use eline_mode='marginalized' (with optional "
-            "eline_prior_type) for the standard Prospector-style configuration, or set "
+            "calibration_marginalize=True cannot be combined with LineTreatment(mode='fitted'): "
+            "the two cannot share one marginal. Use LineTreatment(mode='marginalized') (with "
+            "optional prior_type) for the standard Prospector-style configuration, or set "
             "calibration_marginalize=False."
         )
 

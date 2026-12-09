@@ -22,7 +22,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from tengri import Fixed, Observation, Photometry, Spectroscopy, Uniform
+from tengri import Fixed, LineTreatment, Observation, Photometry, Spectroscopy, Uniform
 from tengri.observation.eline_marginalization import (
     _match_to_catalog,
     kinematic_membership,
@@ -47,7 +47,9 @@ _PARAMS = {
 
 def _observation(catalog):
     """An observation stand-in whose spectroscopy carries a real, grouped catalog."""
-    return SimpleNamespace(spectroscopy=SimpleNamespace(effective_catalog=catalog))
+    return SimpleNamespace(
+        spectroscopy=object(), line_treatment=SimpleNamespace(effective_catalog=catalog)
+    )
 
 
 def _grouped(base, groups):
@@ -59,7 +61,7 @@ def _at(wave):
 
 
 def test_photometry_only_puts_every_rendered_line_in_the_default_group():
-    for observation in (None, SimpleNamespace(spectroscopy=None)):
+    for observation in (None, SimpleNamespace(spectroscopy=None, line_treatment=None)):
         sigma, dv = line_kinematics_at(_PARAMS, {}, observation, _RENDERED)
         np.testing.assert_array_equal(np.asarray(sigma), np.full(4, 80.0))
         np.testing.assert_array_equal(np.asarray(dv), np.full(4, 10.0))
@@ -94,7 +96,7 @@ def test_a_name_in_neither_mapping_reads_the_declared_default():
 def test_added_components_are_never_rendered():
     """'<line>__<group>' columns are spectrum-side only: the rendered H-alpha stays default."""
     obs = _grouped(LineList.default_optical(), {"broad": {"lines": ["Halpha"], "add": True}})
-    assert "Halpha__broad" in obs.spectroscopy.effective_catalog.names
+    assert "Halpha__broad" in obs.line_treatment.effective_catalog.names
     np.testing.assert_array_equal(kinematic_membership(obs, _RENDERED).index, [0, 0, 0, 0])
 
 
@@ -248,14 +250,18 @@ def test_membership_does_not_depend_on_the_redshift():
     """Two real models at different redshifts render the same rest lines, so the same groups."""
     memberships = []
     for z in (0.1, 1.5):
-        spectroscopy = Spectroscopy(
-            wave_obs=jnp.linspace(4500.0, 7500.0, 50),
-            resolution=1500.0,
-            eline_mode="marginalized",
-            eline_prior_sigma=1.0e-14,
-            eline_kinematics={"broad": {"lines": ["Halpha"]}},
+        spectroscopy = Spectroscopy(wave_obs=jnp.linspace(4500.0, 7500.0, 50), resolution=1500.0)
+        model = cases.build(
+            Observation(
+                spectroscopy=spectroscopy,
+                line_treatment=LineTreatment(
+                    mode="marginalized",
+                    prior_sigma=1.0e-14,
+                    kinematics={"broad": {"lines": ["Halpha"]}},
+                ),
+            ),
+            redshift=Fixed(z),
         )
-        model = cases.build(Observation(spectroscopy=spectroscopy), redshift=Fixed(z))
         waves = np.asarray(model.predict_state({}).derived["line_waves"])
         memberships.append(kinematic_membership(model.observation, waves))
     assert memberships[0].groups == memberships[1].groups == ("", "broad")
@@ -265,14 +271,13 @@ def test_membership_does_not_depend_on_the_redshift():
 
 def test_observation_cache_key_sees_group_membership():
     def key(lines):
-        spectroscopy = Spectroscopy(
-            wave_obs=jnp.linspace(4500.0, 7500.0, 50),
-            resolution=1500.0,
-            eline_mode="marginalized",
-            eline_prior_sigma=1.0e-14,
-            eline_kinematics={"broad": {"lines": lines}},
-        )
-        return Observation(spectroscopy=spectroscopy).cache_key()
+        spectroscopy = Spectroscopy(wave_obs=jnp.linspace(4500.0, 7500.0, 50), resolution=1500.0)
+        return Observation(
+            spectroscopy=spectroscopy,
+            line_treatment=LineTreatment(
+                mode="marginalized", prior_sigma=1.0e-14, kinematics={"broad": {"lines": lines}}
+            ),
+        ).cache_key()
 
     assert key(["Halpha"]) != key(["Hbeta"])
     assert key(["Halpha"]) == key(["Halpha"])

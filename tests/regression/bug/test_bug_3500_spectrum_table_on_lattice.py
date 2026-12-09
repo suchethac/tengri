@@ -28,6 +28,7 @@ from tengri.components.stellar.sps.precompute import (
     SpectrumLatticeTable,
     spectrum_lattice_table_nbytes,
 )
+from tengri.forward.precompute_report import precompute_engagement_report
 from tengri.forward.sed_model import SpectrumPrecomp
 from tengri.observation.spectroscopy import Spectroscopy
 from tengri.observation.spectrum import (
@@ -357,6 +358,8 @@ def test_every_decline_is_recorded_with_its_reason(ssp_data_wne, cell):
             assert _recorded_reason(model) is None
             assert _spectrum_lut_for_auto(model) is None
     assert text in _recorded_reason(model)
+    summary = precompute_engagement_report(model).summary_text()
+    assert "Spectrum table: DECLINED" in summary and text in summary
 
 
 @pytest.mark.parametrize(
@@ -381,6 +384,7 @@ def test_an_explicit_table_serving_with_a_known_difference_records_it(
     model._record_spectrum_table_bound("a second difference")
     joined = model.band_table_decline("stellar", "spectrum_table_bound").reason
     assert joined == bound + "; a second difference"
+    assert f"Spectrum table: {joined}" in precompute_engagement_report(model).summary_text()
 
 
 def test_auto_takes_the_table_where_it_serves_and_records_nothing(ssp_data_wne):

@@ -104,6 +104,11 @@ class LineRatioData:
                     f"{field_name} shape {arr.shape} does not match expected ({n},) "
                     f"for {n} ratios."
                 )
+        if not bool(jnp.all(jnp.isfinite(jnp.asarray(self.ratios)))):
+            raise ValueError("ratios must be finite; drop missing ratios instead")
+        errors = jnp.asarray(self.errors)
+        if not bool(jnp.all(jnp.isfinite(errors) & (errors > 0.0))):
+            raise ValueError("errors must be finite and > 0; drop missing ratios instead")
 
     def cache_key(self) -> tuple:
         """Return a hashable cache key for this line ratio data.
