@@ -110,6 +110,7 @@ def test_measure_line_fluxes_still_works_for_cue_backend():
     params = dict(m.spec.sample(jax.random.PRNGKey(0)))
     result = m.measure_line_fluxes(params, [_HALPHA])
     assert result.shape == (1,)
+    assert bool(jnp.all(result > 0.0))
 
 
 def test_bare_stamped_grid_with_neb_ssp_refuses_at_build_naming_the_remedy():

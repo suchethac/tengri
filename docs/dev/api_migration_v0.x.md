@@ -1582,3 +1582,9 @@ New derived outputs of the composable AGN with the `adaf` disc: `agn_adaf_mdot` 
 Mahadevan 1997 Eq. 4) and `log_L_agn_adaf_accretion` (`log10(mdot L_Edd) = log10(eta_eff Mdot
 c^2)` [dex re erg/s], `eta_eff = 0.1`), the power the paper compares `L_ADAF` against; the
 rest-mass rate `Mdot c^2` is 10 times larger.
+
+## `LineTreatment` becomes a top-level name (#3606)
+
+| New top-level name | Lives in                              | Purpose                                                                                  |
+| ------------------ | ------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `LineTreatment`    | `tengri.observation.line_treatment`   | Emission-line treatment option object, passed as `Observation(line_treatment=...)`.      |

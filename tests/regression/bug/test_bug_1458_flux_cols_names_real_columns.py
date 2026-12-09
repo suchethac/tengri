@@ -39,18 +39,6 @@ def table():
     }
 
 
-def test_arbitrary_flux_column_names_are_accepted(phot, table):
-    """The reproducer from the issue: survey-style names must ingest."""
-    out = ingest_catalog(
-        table,
-        photometry=phot,
-        flux_unit="cgs_fnu",
-        flux_cols=["FLUX_G", "FLUX_R"],
-        err_cols=["ERR_G", "ERR_R"],
-    )
-    assert np.asarray(out.flux).shape == (2, 2)
-
-
 def test_the_binding_is_positional_and_reads_the_named_column(phot, table):
     """Not just "it does not raise" — the right column reaches the right band.
 
@@ -118,6 +106,8 @@ def test_band_names_still_work_as_flux_cols(phot):
         err_cols=["sdss_g_err", "sdss_r_err"],
     )
     assert np.asarray(out.flux).shape == (1, 2)
+    np.testing.assert_allclose(np.asarray(out.flux)[:, 0], band_table["sdss_g"])
+    np.testing.assert_allclose(np.asarray(out.flux)[:, 1], band_table["sdss_r"])
 
 
 def test_the_count_check_survives(phot, table):

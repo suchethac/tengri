@@ -235,6 +235,7 @@ class TestAFailedEstimatorIsNeverConverged:
             _posterior({"a": rng.normal(size=600), "b": rng.normal(size=600)}),
             _posterior({"a": rng.normal(size=8)}),
         ]
+        assert galaxy_health(posteriors[0]).verdict == "converged"
         for post in posteriors:
             health = galaxy_health(post)
             if health.verdict == "converged":

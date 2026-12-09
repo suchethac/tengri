@@ -43,8 +43,8 @@ def test_all_zero_weights_give_minus_inf_value():
 
 def test_all_zero_weights_give_finite_gradient_in_metallicity():
     grad = float(jax.grad(lambda lz: _total(jnp.zeros(6), log_z=lz))(_LOG_Z))
-    # grad-assert: finite-only — value is -inf at every metallicity, so zero is correct
-    assert np.isfinite(grad), f"d log q_h_total / d log Z is {grad} with no young mass"
+    # The value is -inf at every metallicity, so its derivative is exactly zero.
+    assert grad == 0.0, f"d log q_h_total / d log Z is {grad} with no young mass"
 
 
 def test_all_zero_weights_give_finite_gradient_in_weights_and_fesc():

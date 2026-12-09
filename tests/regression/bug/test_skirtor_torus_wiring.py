@@ -553,9 +553,11 @@ class TestSkirtorRadiusRatioGridNodes:
         assert jnp.all(jnp.isfinite(components.disk)), (
             f"disk component contains non-finite values at radius_ratio={radius_ratio}"
         )
+        assert float(jnp.max(jnp.abs(components.disk))) > 0.0
         assert jnp.all(jnp.isfinite(components.dust)), (
             f"dust component contains non-finite values at radius_ratio={radius_ratio}"
         )
+        assert float(jnp.max(jnp.abs(components.dust))) > 0.0
 
     def test_nodes_are_mutually_distinct(self, make_components):
         """The three radius_ratio grid nodes must give mutually DIFFERENT

@@ -253,14 +253,14 @@ class TestNativeGeoVISchedule:
     """Verify native engine uses resample+update schedule (same as fast path)."""
 
     def test_geovi_mode_stable_convergence(self, engine, data_args):
-        """The 'geovi' sample_mode should not oscillate wildly."""
+        """The 'geovi' sample_mode runs every requested iteration and moves the mean."""
         flatten = engine["flatten"]
         d_total = engine["d_total"]
         # Need a position to start from
         pos_flat = jnp.zeros(d_total)
 
         # Run 8 iterations with geovi schedule
-        m, _iters = engine["run_evi_geovi"](
+        m, iters = engine["run_evi_geovi"](
             pos_flat,
             jax.random.PRNGKey(42),
             data_args,
@@ -269,5 +269,7 @@ class TestNativeGeoVISchedule:
             kl_rtol=0.0,
             sample_mode="geovi",
         )
-        # Should produce a finite result
+        # kl_rtol=0 never converges, so the loop stops only at the iteration cap
+        assert int(iters) == 8
         assert bool(jnp.all(jnp.isfinite(m))), "geovi schedule produced non-finite result"
+        assert bool(jnp.any(m != 0.0)), "geovi schedule left the mean at its starting point"

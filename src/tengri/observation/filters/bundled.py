@@ -98,10 +98,9 @@ def load_bundled_filter(name: str) -> FilterCurve:
     >>> bool(fc.wave.min() > 3000.0)
     True
     """
-    from tengri.observation.filters.custom import _load_filter_file, _sanitize_filter_curve
+    from tengri.observation.filters.custom import _load_filter_file
 
     wave, trans = _load_filter_file(_resource_path(name))
-    wave, trans = _sanitize_filter_curve(wave, trans)
     return FilterCurve(wave=jnp.array(wave), trans=jnp.array(trans), name=name)
 
 

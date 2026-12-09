@@ -255,8 +255,8 @@ class TestNebularBackendGrids:
         """
         # Direct construction should work (grid check moved to model path)
         backend = MappingsPhotoStellarBackend(ionizing_source_warning="suppress")
-        assert backend is not None, "Backend construction should succeed"
-        assert backend.grid is not None, "Grid should be loaded in backend"
+        self._axis_is_usable(backend.grid.log_age_yr_axis, "mappings log_age_yr_axis")
+        self._axis_is_usable(backend.grid.logU_axis, "mappings logU_axis")
 
     def test_bare_mappings_construction_refuses_loudly(self):
         """Constructing without acknowledging the ionizing-source mismatch raises.

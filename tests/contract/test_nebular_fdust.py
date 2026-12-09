@@ -360,4 +360,4 @@ class TestNebFdustRetired:
         groups = self._parse(
             neb={"type": "cue", "neb_fdust_frac": Fixed(0.2), "all_params": Fixed(DEFAULT)},
         )
-        assert groups is not None
+        assert "neb_fdust_frac" in groups.all_params

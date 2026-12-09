@@ -161,8 +161,11 @@ class TestJaxoptPosteriorStructure:
             n_steps=50,
             verbose=False,
         )
-        for name, val in result.params.items():
-            assert jnp.isfinite(val).all(), f"{name} is not finite"
+        spec = fitter.model.spec
+        for name in spec.free_params:
+            lo, hi = spec.get_distribution(name).bounds
+            val = float(result.params[name])
+            assert lo <= val <= hi, f"{name}={val} outside prior bounds [{lo}, {hi}]"
 
 
 class TestOptimizerErrors:

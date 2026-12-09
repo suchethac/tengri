@@ -447,11 +447,10 @@ class TestDenseBasisRegistry:
         assert "sfh_db_tx_frac_2" in params
 
     def test_alias_db(self) -> None:
-        fn1, _, _, _ = resolve_sfh("dense_basis")
-        fn2, _, _, _ = resolve_sfh("db")
-        # Both should resolve successfully (may not be same object due to closure)
-        assert fn1 is not None
-        assert fn2 is not None
+        _, params1, pmap1, _ = resolve_sfh("dense_basis")
+        _, params2, pmap2, _ = resolve_sfh("db")
+        assert set(params2) == set(params1)
+        assert pmap2 == pmap1
 
     def test_internal_param_map(self) -> None:
         _, _, pmap, _ = resolve_sfh("dense_basis")

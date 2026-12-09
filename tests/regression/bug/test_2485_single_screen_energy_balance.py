@@ -97,17 +97,24 @@ def _single_screen(ssp):
     )
 
 
-def test_the_single_screen_model_builds_its_energy_balance_lut(synthetic_ssp_wide):
-    """The defect. Fails on all three blockers before the fix."""
-    model = _single_screen(synthetic_ssp_wide)
+@pytest.fixture(scope="module")
+def single_screen_pair(synthetic_ssp_wide):
+    """(LUT arm, control arm) of the single screen; the control has the LUT switched off."""
+    lut_model = _single_screen(synthetic_ssp_wide)
+    mp = pytest.MonkeyPatch()
+    try:
+        mp.setattr(
+            SEDModel,
+            "_EB_ATTEN_FREE_OK",
+            frozenset(SEDModel._EB_ATTEN_FREE_OK - {"dust_tau_v"}),
+        )
+        exact_model = _single_screen(synthetic_ssp_wide)
+    finally:
+        mp.undo()
+    return lut_model, exact_model
 
-    assert model._energy_balance_lut_cache is not None, (
-        "no energy-balance LUT, so this model evaluates the full-grid "
-        "L_absorbed integral on every gradient call"
-    )
 
-
-def test_the_lut_agrees_with_the_exact_integral_at_its_nodes(synthetic_ssp_wide, monkeypatch):
+def test_the_lut_agrees_with_the_exact_integral_at_its_nodes(single_screen_pair):
     """The gate. A LUT on the wrong axes, or with a different Lyman-continuum
     cutoff baked in than the runtime uses, fails here and passes everything else.
 
@@ -122,17 +129,11 @@ def test_the_lut_agrees_with_the_exact_integral_at_its_nodes(synthetic_ssp_wide,
     toggled, by removing ``dust_tau_v`` from the allowlist -- the pre-fix state.
     Switching ``approx`` instead would also move the photometry LUT.
     """
-    lut_model = _single_screen(synthetic_ssp_wide)
+    lut_model, exact_model = single_screen_pair
     assert lut_model._energy_balance_lut_cache is not None, "LUT arm did not engage"
     nodes = np.asarray(lut_model._energy_balance_lut_cache.tau_diff_grid)
     assert nodes.shape[0] > 1, "fixture assumption: tau_v is free, so the grid has nodes"
 
-    monkeypatch.setattr(
-        SEDModel,
-        "_EB_ATTEN_FREE_OK",
-        frozenset(SEDModel._EB_ATTEN_FREE_OK - {"dust_tau_v"}),
-    )
-    exact_model = _single_screen(synthetic_ssp_wide)
     assert exact_model._energy_balance_lut_cache is None, (
         "the control arm also built the LUT, so this compares a path with itself"
     )
@@ -154,7 +155,7 @@ def test_the_lut_agrees_with_the_exact_integral_at_its_nodes(synthetic_ssp_wide,
     )
 
 
-def test_the_interpolation_error_between_nodes_stays_bounded(synthetic_ssp_wide, monkeypatch):
+def test_the_interpolation_error_between_nodes_stays_bounded(single_screen_pair):
     """Bounds a pre-existing LUT property so it cannot grow unnoticed.
 
     Between nodes the LUT interpolates and the error is real -- up to ~6% at
@@ -162,15 +163,8 @@ def test_the_interpolation_error_between_nodes_stays_bounded(synthetic_ssp_wide,
     the same behavior on the same grid, so this is not a defect of the single
     screen; it is the resolution of the grid both share.
     """
-    lut_model = _single_screen(synthetic_ssp_wide)
+    lut_model, exact_model = single_screen_pair
     nodes = np.asarray(lut_model._energy_balance_lut_cache.tau_diff_grid)
-
-    monkeypatch.setattr(
-        SEDModel,
-        "_EB_ATTEN_FREE_OK",
-        frozenset(SEDModel._EB_ATTEN_FREE_OK - {"dust_tau_v"}),
-    )
-    exact_model = _single_screen(synthetic_ssp_wide)
 
     base = dict(lut_model.spec.sample(jax.random.PRNGKey(0)))
     worst, worst_tau = 0.0, None
