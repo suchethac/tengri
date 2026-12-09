@@ -255,6 +255,21 @@ def _format_pyright_baseline(counts: Mapping[Key, int]) -> str:
     return header + body
 
 
+def _write_pyright_baseline(counts: Mapping[Key, int], path: Path = PYRIGHT_BASELINE_PATH) -> int:
+    """Write the pyright baseline, refusing on macOS to drop a line or lower a count."""
+    recorded = _read_baseline(path) if path.exists() else {}
+    if sys.platform == "darwin" and any(counts.get(k, 0) < n for k, n in recorded.items()):
+        print(
+            "check_lint_ratchet pyright: refusing to lower the baseline on macOS. The pyright "
+            "baseline is the Linux CI count and macOS undercounts; lower it from a Linux run "
+            "or CI.",
+            file=sys.stderr,
+        )
+        return 2
+    path.write_text(_format_pyright_baseline(counts))
+    return 0
+
+
 def _run_pyright(args: argparse.Namespace) -> int:
     """Measure, then compare, write or list, for the pyright subcommand."""
     pyright = _pyright_executable()
@@ -267,7 +282,8 @@ def _run_pyright(args: argparse.Namespace) -> int:
     total = sum(counts.values())
 
     if args.write_baseline:
-        PYRIGHT_BASELINE_PATH.write_text(_format_pyright_baseline(counts))
+        if status := _write_pyright_baseline(counts):
+            return status
         print(
             f"check_lint_ratchet: wrote {len(counts)} entries to "
             f"{PYRIGHT_BASELINE_PATH.name} ({version})"
