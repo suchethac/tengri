@@ -55,12 +55,13 @@ def _vmap_samples_to_physical(
     """
     owner = getattr(to_physical_fn, "__self__", None)
     fitter = getattr(owner, "fitter", owner)  # InferenceContext wraps its Fitter
-    if getattr(fitter, "compile_signature", None) is None:
+    compile_signature = getattr(fitter, "compile_signature", None)
+    if compile_signature is None:
         # No bound-method fitter → can't cache safely; fall back to per-call vmap.
         return jax.vmap(lambda p: to_physical_fn(unravel_fn(p)))(samples)
 
     n_dim = int(samples.shape[-1])
-    key = (fitter.compile_signature(), n_dim)
+    key = (compile_signature(), n_dim)
     with _VMAP_TO_PHYSICAL_CACHE_LOCK:
         cached = _VMAP_TO_PHYSICAL_CACHE.get(key)
         if cached is None:
