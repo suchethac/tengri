@@ -278,3 +278,67 @@ def test_degenerate_trained_logu_range_drops_the_axis_and_matches_the_edge():
     rel = np.max(np.abs(grid - exact_edge) / np.maximum(np.abs(exact_edge), 1e-300))
     assert np.all(np.isfinite(grid))
     assert rel < 3e-2, f"collapsed-axis grid read off the edge by {rel:.2e}"
+
+
+_DOUBLE_HOLD_VALUES = (-6.5, -5.0, -4.0, -3.3, -1.0, 0.7, float("inf"), float("-inf"))
+
+
+@pytest.mark.parametrize("value", _DOUBLE_HOLD_VALUES)
+def test_double_hold_is_bitwise_equal_to_single_hold(value):
+    """A held logU held again is unchanged: the exact path and the grid path both clamp."""
+    from tengri.components.nebular.dig import hold_in_trained_range
+
+    x = jnp.float64(value)
+    single = hold_in_trained_range(x, CUE_TRAINED_LOG_U)
+    double = hold_in_trained_range(single, CUE_TRAINED_LOG_U)
+    assert np.asarray(double).tobytes() == np.asarray(single).tobytes()
+
+
+def test_double_hold_gradient_is_unity_inside_and_outside_the_range():
+    from tengri.components.nebular.dig import hold_in_trained_range
+
+    def twice(x):
+        held = hold_in_trained_range(x, CUE_TRAINED_LOG_U)
+        return hold_in_trained_range(held, CUE_TRAINED_LOG_U)
+
+    for value in (-6.5, -3.3, -0.5):
+        grad = jax.grad(twice)(jnp.float64(value))
+        assert float(grad) == 1.0, (value, float(grad))
+
+
+def _cue_model_with_precomp(*, grid: bool):
+    """Cue with HII logU, DIG fraction and DIG offset free; the FeaturePrecomp grid if asked."""
+    from tengri import FeaturePrecomp
+
+    _require_data()
+    approx = (WavePrecomp(), FeaturePrecomp()) if grid else WavePrecomp()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return SEDModel.build(
+            ssp_data=load_ssp_data(str(_SSP_PATH)),
+            observation=Observation(photometry=Photometry.from_names(_BANDS)),
+            sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
+            dust_attenuation=None,
+            neb={
+                "type": "cue",
+                "all_params": Fixed(DEFAULT),
+                "logU": Uniform(-5.0, -1.0),
+                "dig_frac": FREE,
+                "dig_delta_logU": Uniform(-4.0, 0.0),
+            },
+            redshift=Fixed(0.05),
+            approx=approx,
+        )
+
+
+@pytest.mark.parametrize("grid", [False, True], ids=["exact", "grid"])
+def test_published_shares_come_from_the_raw_query(grid):
+    """HII -5 and DIG query -6.5: both held; the shares are the raw-input values, on both paths."""
+    model = _cue_model_with_precomp(grid=grid)
+    p = dict(model.spec.sample(jax.random.PRNGKey(0)))
+    p["neb_logU"] = jnp.float64(-5.0)
+    p["neb_dig_frac"] = jnp.float64(0.3)
+    p["neb_dig_delta_logU"] = jnp.float64(-1.5)
+    st = model.predict_state(p)
+    assert float(st.derived["neb_logU_clamped"]) == 1.0
+    assert float(st.derived["neb_dig_clamped_frac"]) == 0.3
