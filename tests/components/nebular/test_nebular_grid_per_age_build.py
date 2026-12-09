@@ -30,9 +30,11 @@ from tengri import (
     load_ssp_data,
 )
 from tengri.components.nebular.component import NebularSEDComponent
+from tengri.components.nebular.nebular_grid_dust_build import _nebular_eb_channel
 from tengri.components.nebular.nebular_grid_per_age import (
     PER_AGE_BOUND,
     PER_AGE_RANK,
+    _core_row,
     compress_per_age,
     make_per_age_setup,
     per_age_exact_node,
@@ -126,6 +128,30 @@ def test_public_build_still_refuses_per_age(model_and_setup):
             eb_tau_grids=eb_grids,
             n_subbands=_K,
         )
+
+
+def test_eb_weights_reproduce_per_row_energy_balance(model_and_setup):
+    """The EB map ``row @ W`` equals the per-row energy-balance channel on real age SEDs.
+
+    Metric: per row, the largest absolute difference over all grid points, relative to the
+    row's largest absolute energy-balance value (the values cross zero).
+    """
+    _, setup, dust, eb_grids, _ = model_and_setup
+    rows = np.asarray(
+        _core_row(setup, jnp.asarray([_CENTER[n] for n in _AXES]))["sed_pp"], dtype=np.float64
+    )
+    rng = np.random.default_rng(7)
+    live = np.flatnonzero(np.any(rows != 0, axis=1))
+    sed = rows[rng.choice(live, size=4, replace=False)]
+    ref = _nebular_eb_channel(
+        sed, np.zeros(sed.shape[0]), setup.wave_rest, dust, setup.params, eb_grids
+    ).reshape(sed.shape[0], -1)
+    got = sed @ setup.eb_weights
+    scale = np.max(np.abs(ref), axis=1)
+    assert np.all(scale > 0)
+    worst = np.max(np.abs(got - ref), axis=1) / scale
+    assert np.all(worst <= 1e-10), worst
+    assert np.any(ref == 0) and np.all(got[ref == 0] == 0), "unit screen must stay exact zero"
 
 
 def test_full_rank_factors_reproduce_exact_matrix(node):

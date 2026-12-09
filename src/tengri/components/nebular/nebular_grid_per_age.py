@@ -17,6 +17,7 @@ refuses per-age Cue until the read lands.
 from __future__ import annotations
 
 import dataclasses
+import itertools
 from collections.abc import Mapping
 from typing import Any
 
@@ -27,9 +28,11 @@ import numpy as np
 from tengri.components.nebular.cue import per_age_log_qion
 from tengri.components.nebular.line_precompute import _log10_four_pi_dl2
 from tengri.components.nebular.nebular_grid_dust_build import (
-    _nebular_eb_channel,
+    _lyc_cutoff_for,
     _nebular_filters,
+    _nebular_screen_for,
     _nebular_subband_channels,
+    _tau_params,
 )
 from tengri.components.nebular.nebular_grid_precompute import (
     _DUST_TAU_NAMES,
@@ -39,6 +42,8 @@ from tengri.components.nebular.nebular_grid_precompute import (
     _twin_probe_params,
 )
 from tengri.config.exceptions import PrecomputeRefusal
+from tengri.forward.energy_balance import bolometric_absorbed
+from tengri.utils.physics_constants import C_AA
 from tengri.utils.scale import apply_log10_scale
 
 #: Rank of the per-age factorization (the stored U and V have this many columns).
@@ -208,6 +213,9 @@ class PerAgeSetup:
         ``(tau_a_grid, tau_b_grid)`` of the stellar energy-balance LUT.
     n_subbands : int or None
         Sub-band count K; None for no sub-band channels.
+    eb_weights : ndarray, shape (n_wave, n_eb) or None
+        Linear map from a per-photon age SED to its energy-balance columns, built once per
+        build by :func:`_eb_weights`; None when there is no energy-balance channel.
     """
 
     model: Any
@@ -226,6 +234,7 @@ class PerAgeSetup:
     dust_component: Any
     eb_tau_grids: Any
     n_subbands: Any
+    eb_weights: Any
 
     @property
     def needs_sed(self) -> bool:
@@ -297,6 +306,7 @@ def make_per_age_setup(
         probe_weights[name] = np.asarray(state.derived["age_weights"], dtype=np.float64)
     igm_t_ref = model._line_igm_transmission(ref_params, jnp.asarray(wavelengths), ref_z)
     neb_state = _nebular_component(twin)._state
+    wave_rest = np.asarray(twin._rest_wavelength, dtype=np.float64)
     convention = None if neb_state.band_spec is None else neb_state.band_spec.convention
     return PerAgeSetup(
         model=model,
@@ -309,13 +319,75 @@ def make_per_age_setup(
         probe_weights=probe_weights,
         t_univ_gyr=t_univ,
         ref_z=float(ref_z),
-        wave_rest=np.asarray(twin._rest_wavelength, dtype=np.float64),
+        wave_rest=wave_rest,
         filters=_nebular_filters(twin) if n_subbands is not None else None,
         convention=convention,
         dust_component=dust_component,
         eb_tau_grids=eb_tau_grids,
         n_subbands=n_subbands,
+        eb_weights=_eb_weights(dust_component, base, wave_rest, eb_tau_grids)
+        if dust_component is not None and eb_tau_grids is not None
+        else None,
     )
+
+
+def _eb_weights(dust, params: Mapping, wave_rest, eb_tau_grids) -> np.ndarray:
+    """Linear map from a rest-frame SED to its absorbed-luminosity columns, once per build.
+
+    ``bolometric_absorbed`` is linear in the SED at fixed optical depth (its integrand is
+    ``sed - sed * transmission``), so the energy-balance columns of any row are ``row @ W``.
+    W is the reverse-mode Jacobian of that integral over the same screens, LyC cutoff and
+    tau grid that :func:`~tengri.components.nebular.nebular_grid_dust_build._nebular_eb_channel`
+    uses. Columns are ordered ``(channel, tau_a, tau_b)`` as there.
+
+    Parameters
+    ----------
+    dust : SEDModelComponent
+        The chain's dust attenuator, for the nebular screens and the LyC cutoff.
+    params : Mapping
+        Reference parameters of the twin (the dust optical depths zeroed).
+    wave_rest : ndarray, shape (n_wave,)
+        Rest-frame wavelength grid [Angstrom].
+    eb_tau_grids : tuple
+        ``(tau_a_grid, tau_b_grid)`` of the stellar energy-balance LUT.
+
+    Returns
+    -------
+    ndarray, shape (n_wave, n_eb)
+        Signed absorbed luminosity per unit SED sample [erg/s per (erg/s/Hz)], ``n_eb =
+        K * n_tau_a * n_tau_b``.
+
+    Notes
+    -----
+    **JIT-compatible**: no; build-time precompute, evaluated once per build. The Jacobian is
+    taken at a unit SED, which is exact for a linear map.
+    """
+    tau_a = np.asarray(eb_tau_grids[0], dtype=float)
+    tau_b = np.asarray(eb_tau_grids[1], dtype=float)
+    wave = jnp.asarray(np.asarray(wave_rest, dtype=np.float64))
+    nu = C_AA / wave
+    cutoff = _lyc_cutoff_for(dust)
+    channels = getattr(dust, "nebular_weight_channels", None) or (None,)
+    screens = [
+        jnp.stack(
+            [
+                _nebular_screen_for(dust, _tau_params(dust, params, ta, tb), wave, weights)
+                for ta, tb in itertools.product(tau_a, tau_b)
+            ]
+        )
+        for weights in channels
+    ]  # each (n_a * n_b, n_wave)
+
+    def absorbed(sed, t):
+        return bolometric_absorbed(sed, sed * t, nu, wave=wave, lyman_cutoff_aa=cutoff)
+
+    def weights(stack):
+        return jax.vmap(lambda t: jax.grad(absorbed)(jnp.ones(wave.shape[0]), t))(stack)
+
+    w = np.concatenate([np.asarray(weights(stack), dtype=np.float64) for stack in screens])
+    if not np.all(np.isfinite(w)):
+        raise PrecomputeRefusal("per-age grid: the energy-balance weights are not finite.")
+    return w.T
 
 
 def _core_row(setup: PerAgeSetup, row) -> dict:
@@ -459,16 +531,8 @@ def _sed_channels(setup: PerAgeSetup, sed_pp: np.ndarray) -> dict:
             )
             out[f"sub_{tag}"] = phi.reshape(phi.shape[0], -1)
             out[f"prod_{tag}"] = (phi * lam).reshape(phi.shape[0], -1)
-    if setup.dust_component is not None and setup.eb_tau_grids is not None:
-        eb = _nebular_eb_channel(
-            sed_pp,
-            np.zeros(sed_pp.shape[0]),
-            setup.wave_rest,
-            setup.dust_component,
-            setup.params,
-            setup.eb_tau_grids,
-        )
-        out["eb"] = eb.reshape(eb.shape[0], -1)
+    if setup.eb_weights is not None:
+        out["eb"] = sed_pp @ setup.eb_weights
     return out
 
 
