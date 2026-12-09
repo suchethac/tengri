@@ -8764,7 +8764,9 @@ class SEDModel:
             # overflow has a way round (#1859); prefer it and never materialize the
             # linear form. See the ``log_all_lums`` note above.
             _log_lums = state.derived.get("log_line_lums")
-            if _log_lums is not None:
+            # Build mode (Cue keep_age_axis): a per-age linear catalog is read linearly,
+            # since the published log is the age sum.
+            if _log_lums is not None and jnp.ndim(all_lums) == 1:
                 log_all_lums = jnp.asarray(_log_lums)
 
         # Dust-redden the lines at their wavelengths. Reads the catalog the dust
@@ -8884,7 +8886,7 @@ class SEDModel:
                         f"Pass tolerance_aa=None to disable, or pick a backend "
                         f"that publishes the missing line(s)."
                     )
-            selected_lums = None if all_lums is None else all_lums[indices]
+            selected_lums = None if all_lums is None else all_lums[..., indices]
             selected_log_lums = None if log_all_lums is None else log_all_lums[indices]
             selected_waves = all_waves[indices]
         else:

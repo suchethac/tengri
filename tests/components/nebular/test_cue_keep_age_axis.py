@@ -15,16 +15,34 @@ from __future__ import annotations
 from functools import cache
 from pathlib import Path
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from tengri import (
+    DEFAULT,
+    Fixed,
+    Observation,
+    Photometry,
+    SEDModel,
+    Uniform,
+    WavePrecomp,
+    load_ssp_data,
+)
 from tengri.components.nebular._shared import (
     apply_lya_escape,
     interp_continuum_with_freefree_tail,
     render_nebular_lines,
 )
+from tengri.components.nebular.component import NebularSEDComponent
 from tengri.components.nebular.cue import CueBackend
+from tengri.components.nebular.nebular_grid_dust_build import (
+    _nebular_eb_channel,
+    _nebular_filters,
+    _nebular_subband_channels,
+)
+from tengri.components.nebular.nebular_grid_precompute import _log_nion_of_state
 from tengri.utils.sed_quantities import band_integral
 from tests._cue_lnu import cue_population_kwargs
 from tests._old_lyc_ssp import FSPS_PRSC, ssp_with_old_lyc
@@ -161,3 +179,93 @@ def test_leading_axis_passes_freefree_continuum_interp():
     got = interp_continuum_with_freefree_tail(wave, cont_wave, lum)
     want = jnp.stack([interp_continuum_with_freefree_tail(wave, cont_wave, r) for r in lum])
     np.testing.assert_allclose(np.asarray(got), np.asarray(want), rtol=1e-12, atol=0)
+
+
+_WHOLE_BANDS = ["galex_nuv", "des_g", "des_r", "des_i", "des_z", "wise_w1"]
+_WHOLE_TWO = {
+    "type": "two_component",
+    "law": "calzetti",
+    "all_params": Fixed(DEFAULT),
+    "tau_bc": Uniform(0.0, 2.0),
+    "tau_diff": Uniform(0.0, 2.0),
+}
+
+
+def _whole_model(keep: bool):
+    """A dusty delayed-SFH Cue model at one resolved node, with the switch set or not."""
+    ssp = load_ssp_data(str(FSPS_PRSC))
+    m = SEDModel.build(
+        ssp_data=ssp,
+        observation=Observation(photometry=Photometry.from_names(_WHOLE_BANDS)),
+        approx=WavePrecomp(n_subbands=5),
+        redshift=Fixed(0.15),
+        sfh={"type": "delayed_bq", "all_params": Fixed(DEFAULT), "log_total_mass": Uniform(8, 12)},
+        met={"logzsol": Uniform(-1.0, 0.2)},
+        dust_attenuation=_WHOLE_TWO,
+        dust_emission={"type": "dale2014", "all_params": Fixed(DEFAULT)},
+        neb={
+            "type": "cue",
+            "ionizing_combine": "per_age",
+            "all_params": Fixed(DEFAULT),
+            "neb_logU": Uniform(-3.5, -2.0),
+            "neb_logZ_gas": Uniform(-1.0, 0.2),
+        },
+    )
+    chain = m._build_component_chain()
+    for comp in chain:
+        if isinstance(comp, NebularSEDComponent):
+            comp.backend.keep_age_axis = keep
+    m._cached_component_chain = chain
+    p = dict(m.spec.get_fixed_values())
+    p.update(m.spec.sample(jax.random.PRNGKey(0)))
+    p["neb_dig_frac"] = 0.0
+    return m, p, m.predict_state(p, fixed_values={})
+
+
+@pytest.mark.conservation
+def test_kept_age_axis_whole_model_build_sums_to_default():
+    """With the switch on, every build-side nebular value sums over ages to the default."""
+    m0, p, st0 = _whole_model(False)
+    m1, _, st1 = _whole_model(True)
+    n_age = len(load_ssp_data(str(FSPS_PRSC)).ssp_lg_age_gyr)
+    rtol = 1e-10
+
+    lw = jnp.asarray(np.asarray(st0.derived["line_waves"])[::12])
+    f0 = m0.predict_line_fluxes(
+        p, target_wavelengths=lw, redden=False, state=st0, params_are_resolved=True
+    )
+    f1 = m1.predict_line_fluxes(
+        p, target_wavelengths=lw, redden=False, state=st1, params_are_resolved=True
+    )
+    assert np.shape(f1) == (n_age, len(lw))
+    np.testing.assert_allclose(np.asarray(f1).sum(axis=0), np.asarray(f0), rtol=rtol)
+
+    for key in ("nebular_phot_lnu_precomp", "nebular_restband_lnu_precomp"):
+        b0 = np.asarray(st0.derived[key])
+        b1 = np.asarray(st1.derived[key])
+        assert b1.shape == (n_age, *b0.shape), key
+        np.testing.assert_allclose(b1.sum(axis=0), b0, rtol=rtol, err_msg=key)
+
+    chain = m0._build_component_chain()
+    eb_lut = m0._energy_balance_lut(chain)
+    dust = next(c for c in chain if c.name in ("dust", "dust_attenuation"))
+    nebc = next(c for c in chain if isinstance(c, NebularSEDComponent))
+    filters = _nebular_filters(m0)
+    convention = nebc._state.band_spec.convention
+    z = float(p["redshift"])
+    wave = np.asarray(st0.wave)
+    neg = np.asarray([-max(float(_log_nion_of_state(st0)), -30.0)])
+    eb_grids = (eb_lut.tau_bc_grid, eb_lut.tau_diff_grid)
+
+    sed0 = np.asarray(st0.derived["sed_nebular"])[None]
+    sed1 = np.asarray(st1.derived["sed_nebular"])[None]
+    assert sed1.shape == (1, n_age, wave.size)
+    phi0, lam0 = _nebular_subband_channels(sed0, wave, filters, z, 5, convention)
+    phi1, lam1 = _nebular_subband_channels(sed1, wave, filters, z, 5, convention)
+    np.testing.assert_allclose(phi1.sum(axis=1), phi0, rtol=rtol)
+    np.testing.assert_allclose(lam1, lam0, rtol=rtol)
+
+    eb0 = _nebular_eb_channel(sed0, neg, wave, dust, p, eb_grids)
+    eb1 = _nebular_eb_channel(sed1, neg, wave, dust, p, eb_grids)
+    assert eb1.shape == (1, n_age, *eb0.shape[1:])
+    np.testing.assert_allclose(eb1.sum(axis=1), eb0, rtol=rtol, atol=0)

@@ -94,18 +94,29 @@ def _nebular_subband_channels(
     -----
     **JIT-compatible**: no; build-time numpy precompute.
     """
-    sed_T = np.ascontiguousarray(np.asarray(sed_nodes_rest, dtype=np.float64).T)
     spec = BandSpec(
         filters=([fw for fw, _ in filters], [ft for _, ft in filters]),
         convention=convention,
         n_subbands=n_subbands,
         lyc_gate=False,
     )
-    grid = project_bands(sed_T, wave_rest, spec, redshift, grid_dims=(sed_T.shape[1],))
-    return (
-        np.asarray(grid.subband_phot, dtype=np.float64),
-        np.asarray(grid.subband_waves_rest, dtype=np.float64),
-    )
+
+    def _project(seds):
+        sed_T = np.ascontiguousarray(seds.T)
+        grid = project_bands(sed_T, wave_rest, spec, redshift, grid_dims=(sed_T.shape[1],))
+        return (
+            np.asarray(grid.subband_phot, dtype=np.float64),
+            np.asarray(grid.subband_waves_rest, dtype=np.float64),
+        )
+
+    seds = np.asarray(sed_nodes_rest, dtype=np.float64)
+    if seds.ndim == 2:
+        return _project(seds)
+    # Build mode (Cue keep_age_axis): (n_points, n_age, n_wave). The sub-band integrals are
+    # linear, so they keep the age axis; the flux-weighted wavelengths come from the age sum.
+    phi, _ = _project(seds.reshape(-1, seds.shape[-1]))
+    _, lam = _project(seds.sum(axis=1))
+    return phi.reshape(*seds.shape[:2], *phi.shape[1:]), lam
 
 
 def _nebular_screen_for(
@@ -283,23 +294,27 @@ def _nebular_eb_channel(
 
         return jax.lax.map(one, t_stack)
 
+    # Build mode (Cue keep_age_axis): (n_points, n_age, n_wave) is flattened to one row per
+    # (node, age). Each row is its own log, so no log sees the age axis; the screen is shared.
+    seds = np.asarray(sed_nodes_rest)
+    per_age = seds.ndim == 3
+    rows = seds.reshape(-1, seds.shape[-1]) if per_age else seds
+    neg = np.repeat(neg_log_qh, seds.shape[1]) if per_age else neg_log_qh
     channel_tables = []
     for t_stack in t_stacks:
         results = np.stack(
-            [
-                np.asarray(_node(jnp.asarray(row), t_stack), dtype=np.float64)
-                for row in np.asarray(sed_nodes_rest)
-            ]
-        )  # (n_points, 2, n_a * n_b)
+            [np.asarray(_node(jnp.asarray(row), t_stack), dtype=np.float64) for row in rows]
+        )  # (n_rows, 2, n_a * n_b)
         log_abs = results[:, 0, :]
         sign = results[:, 1, :]
         finite = np.isfinite(log_abs)
-        exponent = np.where(
-            finite, log_abs + np.asarray(neg_log_qh, dtype=np.float64)[:, None], 0.0
-        )
+        exponent = np.where(finite, log_abs + np.asarray(neg, dtype=np.float64)[:, None], 0.0)
         eb = np.where(finite, sign * 10.0**exponent, 0.0)
         channel_tables.append(eb.reshape(eb.shape[0], tau_a.size, tau_b.size))
-    return np.stack(channel_tables, axis=1)  # (n_points, K, n_a, n_b)
+    out = np.stack(channel_tables, axis=1)  # (n_rows, K, n_a, n_b)
+    if per_age:
+        return out.reshape(seds.shape[0], seds.shape[1], *out.shape[1:])
+    return out  # (n_points, K, n_a, n_b)
 
 
 _SUBBAND_NODE_CHUNK = 128

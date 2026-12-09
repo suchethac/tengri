@@ -639,10 +639,12 @@ class NebularSEDComponent(TemplateThreading):
         call = backend.call_kwargs(state, params, common)
         cont, line_wave, line_lum = backend.split_nebular(call, template_data)
         lsun_erg = getattr(backend, "lsun_erg", _LSUN_ERG)
+        # Build mode (Cue keep_age_axis): the log takes the age sum; the continuum keeps its axis.
+        summed_lum = line_lum.sum(axis=0) if jnp.ndim(line_lum) > 1 else line_lum
         return (
             cont * lsun_erg,
             jnp.asarray(line_wave),
-            log10_magnitude(line_lum) + float(np.log10(lsun_erg)),
+            log10_magnitude(summed_lum) + float(np.log10(lsun_erg)),
         )
 
     def _grid_interp_point(self, grid, params, state, *, neb_logU=None):
@@ -904,12 +906,10 @@ class NebularSEDComponent(TemplateThreading):
                 # value is already ``inf`` and its log carries nothing.
                 # ``log10_magnitude`` keeps a dark line (``-inf``) distinct from
                 # a corrupt one (``+inf``), #1527.
-                if jnp.ndim(line_lums) > 1:
-                    raise BackendError(
-                        "line catalog publish with a kept per-age axis: the age sum must "
-                        "come before log10_magnitude (stage 2, not built yet)"
-                    )
-                log_line_lums = log10_magnitude(line_lums) + float(np.log10(lsun_erg))
+                # Build mode (Cue keep_age_axis): the log takes the age sum, so the
+                # per-age linear catalog is the only thing that keeps the axis.
+                summed_lums = line_lums.sum(axis=0) if jnp.ndim(line_lums) > 1 else line_lums
+                log_line_lums = log10_magnitude(summed_lums) + float(np.log10(lsun_erg))
                 state = state.with_(
                     derived=state.derived.with_(
                         line_waves=line_waves,
@@ -1129,7 +1129,7 @@ class NebularSEDComponent(TemplateThreading):
                 derived_overrides["nebular_phot_lnu_precomp"] = bands[0]
                 derived_overrides["nebular_restband_lnu_precomp"] = bands[1]
             else:
-                nebular_phot_lnu_precomp = jnp.asarray(
+                nebular_phot_lnu_precomp = jnp.stack(
                     [
                         lnu_filter_integral(
                             nebular_sed,
@@ -1144,7 +1144,8 @@ class NebularSEDComponent(TemplateThreading):
                             self._state.filter_trans,
                             strict=False,
                         )
-                    ]
+                    ],
+                    axis=-1,
                 )
                 derived_overrides["nebular_phot_lnu_precomp"] = nebular_phot_lnu_precomp
                 # The REST band (#1148). ``phot_rest_fnu`` is the SED reprojected at
@@ -1152,7 +1153,7 @@ class NebularSEDComponent(TemplateThreading):
                 # its own pivot: the SAME integral with redshift=0, not the observed-band
                 # value reused. Reusing it is what made the LUT report a different
                 # physical quantity from the exact path (769 % in des_g at z=0.5).
-                derived_overrides["nebular_restband_lnu_precomp"] = jnp.asarray(
+                derived_overrides["nebular_restband_lnu_precomp"] = jnp.stack(
                     [
                         lnu_filter_integral(
                             nebular_sed,
@@ -1167,7 +1168,8 @@ class NebularSEDComponent(TemplateThreading):
                             self._state.filter_trans,
                             strict=False,
                         )
-                    ]
+                    ],
+                    axis=-1,
                 )
 
         # Spectrum LUT family (SpectrumPrecomp): point-sample the *un-attenuated*
@@ -1396,10 +1398,11 @@ class NebularSEDComponent(TemplateThreading):
             # bracket-cell conventions.
             derived_overrides["log_L_lyc"] = log_L_lyc
 
+        # Build mode (Cue keep_age_axis): the stellar total takes the age sum, so it keeps
+        # its (n_wave,) shape; only ``sed_nebular`` above keeps the per-age axis.
+        neb_total = nebular_sed.sum(axis=0) if jnp.ndim(nebular_sed) > 1 else nebular_sed
         return state.with_(
-            sed_intrinsic=(sed_intrinsic + nebular_sed)
-            if sed_intrinsic is not None
-            else nebular_sed,
+            sed_intrinsic=(sed_intrinsic + neb_total) if sed_intrinsic is not None else neb_total,
             derived=state.derived.with_(**derived_overrides),
         )
 
