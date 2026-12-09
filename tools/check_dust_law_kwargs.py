@@ -129,7 +129,6 @@ EXEMPT_FILES: dict[str, str] = {
 # rather than evaluating a law with them. Applies to the dict-literal check
 # only; these files are still checked for hand-bound call kwargs.
 DECLARATION_FILES: dict[str, str] = {
-    "components/dust/laws/_registry.py": "declares which parameters each law accepts",
     "components/dust/priors.py": "declares the priors, keyed by parameter name",
     "presets/synthesizer.py": "a preset's parameter values, not a law evaluation",
 }
