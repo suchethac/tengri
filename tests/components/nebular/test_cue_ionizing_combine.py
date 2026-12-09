@@ -22,7 +22,7 @@ import pytest
 
 from tengri import DEFAULT, Fixed
 from tengri.components.lyc import LYMAN_LIMIT_AA
-from tengri.components.nebular.cue import CueBackend
+from tengri.components.nebular.cue import CueBackend, per_age_log_qion
 from tengri.components.nebular.ionizing_spectrum import IONSPEC_NAMES
 from tengri.config.exceptions import ConfigError
 from tengri.parameters.groups import parse_groups
@@ -238,6 +238,29 @@ def test_per_age_group_q_h_sums_to_the_published_log_nion(history):
         ]
     )
     np.testing.assert_allclose(np.log10(np.sum(10.0**logq)), float(pop["ssp_log_nion"]), rtol=1e-6)
+
+
+@pytest.mark.parametrize("history", ["constant", "quenched"])
+def test_per_age_log_qion_shares_sum_to_one_and_empty_ages_are_minus_99(history):
+    """The per-age split is a partition of the cube's Q_H; a row with no photon gets -99."""
+    ages = _ages_yr()
+    weights = np.diff(np.concatenate([[0.0], ages]))
+    if history == "quenched":
+        weights = weights * (ages > 1.0e9)  # SFR off in the last 1 Gyr: young rows empty
+    log_z = _met_node(3)
+    pop = cue_population_kwargs(_ssp(), jnp.asarray(weights), log_z)
+    cube = pop["ssp_lnu_ion"]
+    n_ion = cube.shape[1]
+    log_nion = float(pop["ssp_log_nion"])
+    logq = np.asarray(
+        per_age_log_qion(cube, jnp.asarray(np.asarray(_ssp().ssp_wave)[:n_ion]), log_nion)
+    )
+    occupied = np.asarray(jnp.sum(cube, axis=1) > 0)
+    assert abs(np.sum(10.0 ** (logq - log_nion)) - 1.0) < 1e-12
+    assert np.all(np.isfinite(logq[occupied]))
+    np.testing.assert_array_equal(logq[~occupied], -99.0)
+    if history == "quenched":
+        assert np.any(~occupied) and np.any(occupied)
 
 
 def _evolving_population():

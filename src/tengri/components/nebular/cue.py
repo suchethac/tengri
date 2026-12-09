@@ -808,6 +808,43 @@ def _rescale_groups_to_total(logq_groups: jnp.ndarray, total_logqion) -> jnp.nda
     return jnp.where(occupied, logq_groups + shift, -99.0)
 
 
+def per_age_log_qion(lnu_age_ion, ssp_wave_ion, log_nion) -> jnp.ndarray:
+    """Log10 Q_H of each SSP age row, as a share of the summed cube.
+
+    Row ``a`` gets ``log_nion + I(row a) - I(sum of all rows)``, with ``I`` the stellar
+    Q_H integral, so the rows' shares ``10**(log Q_a - log_nion)`` sum to one. A row with
+    no ionizing photon gets -99.
+
+    Parameters
+    ----------
+    lnu_age_ion : array_like, shape (n_age, n_ion)
+        Age-weighted ionizing L_nu per SSP age row [erg/s/Hz].
+    ssp_wave_ion : array_like, shape (n_ion,)
+        Rest-frame wavelength of the ionizing prefix [Angstrom].
+    log_nion : scalar
+        Log10 of the total ionizing photon rate of the cube [dex photons/s].
+
+    Returns
+    -------
+    ndarray, shape (n_age,)
+        Log10 Q_H of each age row [dex photons/s]; -99 where the row has no photon.
+
+    Notes
+    -----
+    **JIT-compatible**: yes. Differentiable in ``lnu_age_ion`` and ``log_nion``: the
+    empty-row branch is selected with ``jnp.where`` after a finite-peak normalization, so
+    its gradient is finite (pinned by the gradient tests in
+    ``tests/components/nebular/test_cue_ionizing_combine.py``).
+    """
+    from tengri.components.stellar.component import _integrate_nion_log10
+
+    live = jnp.sum(lnu_age_ion, axis=1) > 0  # an empty row has no ionizing photon
+    total = jnp.where(jnp.any(live), jnp.sum(lnu_age_ion, axis=0), 1.0)
+    log_i = jax.vmap(lambda s: _integrate_nion_log10(s, ssp_wave_ion))(lnu_age_ion)
+    log_i_all = _integrate_nion_log10(total, ssp_wave_ion)
+    return jnp.where(live, log_nion + log_i - log_i_all, -99.0)
+
+
 def _effective_gas_logno(p: dict, nitrogen: str = "absolute") -> jnp.ndarray:
     """The absolute [N/O] fed to the network (#2693).
 
@@ -2264,12 +2301,15 @@ class CueBackend(NebularBackendDefaults):
             young = ssp_log_ages_yr < np.log10(YOUNG_OLD_AGE_YR)
             members = jnp.stack([counted_mask & young, counted_mask & ~young])
         spec = members.astype(cube.dtype) @ cube  # (n_group, n_ion)
-        live = jnp.sum(spec, axis=1) > 0  # an empty group has no ionizing photon
-        total = jnp.where(jnp.any(live), jnp.sum(cube, axis=0), 1.0)
         wave_ion = jnp.asarray(self._ssp_wave_host[:n_ion])
-        log_i = jax.vmap(lambda s: _integrate_nion_log10(s, wave_ion))(spec)
-        log_i_all = _integrate_nion_log10(total, wave_ion)
-        logq = jnp.where(live, ssp_log_nion + log_i - log_i_all, -99.0)
+        if self.ionizing_combine == "per_age":
+            logq = jnp.where(counted_mask, per_age_log_qion(cube, wave_ion, ssp_log_nion), -99.0)
+        else:
+            live = jnp.sum(spec, axis=1) > 0  # an empty group has no ionizing photon
+            total = jnp.where(jnp.any(live), jnp.sum(cube, axis=0), 1.0)
+            log_i = jax.vmap(lambda s: _integrate_nion_log10(s, wave_ion))(spec)
+            log_i_all = _integrate_nion_log10(total, wave_ion)
+            logq = jnp.where(live, ssp_log_nion + log_i - log_i_all, -99.0)
         layout, _ = compiled_fit(self._ssp_wave_host[:n_ion], np.asarray(SEGMENT_EDGES))
         shape = jax.vmap(lambda s: fit_ionizing_shape(log10_magnitude(s), layout).i7)(spec)
         if self.ionizing_combine == "composite":
