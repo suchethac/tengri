@@ -132,15 +132,36 @@ def test_real_rendered_catalog_resolves_against_the_default_catalog():
     assert index[np.isclose(waves, _H8, atol=0.01)][0] == 2
 
 
-def test_an_exact_tie_between_two_groups_is_refused():
+def _tie_catalog():
     catalog = LineList.from_names(["HeI_3889", "H8"])
-    catalog = dataclasses.replace(catalog, wavelengths=jnp.array([1000.0, 1001.0]))
-    obs = _grouped(catalog, {"a": {"lines": ["HeI_3889"]}, "b": {"lines": ["H8"]}})
-    with pytest.raises(ValueError, match="equally near"):
-        kinematic_membership(obs, _at(1000.5))
+    return dataclasses.replace(catalog, wavelengths=jnp.array([1000.0, 1001.0]))
+
+
+def _declaring(obs, waves):
+    """``obs`` plus a declared line-flux target list at ``waves`` (static, build-time)."""
+    return SimpleNamespace(
+        line_treatment=obs.line_treatment,
+        line_fluxes=SimpleNamespace(wavelengths=np.asarray(waves, dtype=float)),
+    )
+
+
+def test_an_undeclared_exact_tie_between_two_groups_is_marked_not_refused():
+    obs = _grouped(_tie_catalog(), {"a": {"lines": ["HeI_3889"]}, "b": {"lines": ["H8"]}})
+    membership = kinematic_membership(obs, _at(1000.5))
+    assert membership.ambiguous[0]
+    assert membership.index[0] == 0
     # An exact tie inside one group is no conflict.
-    same = _grouped(catalog, {"a": {"lines": ["HeI_3889", "H8"]}})
+    same = _grouped(_tie_catalog(), {"a": {"lines": ["HeI_3889", "H8"]}})
     assert kinematic_membership(same, _at(1000.5)).index[0] == 1
+    assert not kinematic_membership(same, _at(1000.5)).ambiguous[0]
+
+
+def test_a_declared_target_on_an_exact_tie_is_refused_by_name():
+    obs = _grouped(_tie_catalog(), {"a": {"lines": ["HeI_3889"]}, "b": {"lines": ["H8"]}})
+    with pytest.raises(ValueError, match=r"1000\.50 A is equally near"):
+        kinematic_membership(_declaring(obs, [1000.5]), _at(1000.5))
+    # The same tie, rendered but not declared as a target, builds and predicts.
+    assert kinematic_membership(_declaring(obs, [5000.0]), _at(1000.5)).ambiguous[0]
 
 
 def test_an_empty_catalog_puts_every_line_in_the_default_group():
@@ -162,10 +183,11 @@ def test_a_rendered_blend_takes_the_group_of_its_resolved_components():
     assert kinematic_membership(obs, _at(1396.76)).index[0] == 1  # Si IV's blended row
 
 
-def test_a_blend_across_two_groups_is_refused():
+def test_a_blend_across_two_groups_is_marked_and_refused_only_when_declared():
     obs = _grouped(LineList.default_uv(), {"broad": {"lines": ["CIV_1548"]}})
-    with pytest.raises(ValueError, match="C4 multiplet"):
-        kinematic_membership(obs, _at(_CIV_BLEND))
+    assert kinematic_membership(obs, _at(_CIV_BLEND)).ambiguous[0]
+    with pytest.raises(ValueError, match="multiplet"):
+        kinematic_membership(_declaring(obs, [_CIV_BLEND]), _at(_CIV_BLEND))
 
 
 def test_lines_beside_a_multiplet_but_outside_its_span_stay_default():

@@ -8299,7 +8299,9 @@ class SEDModel:
                 return component
         return None
 
-    def _line_igm_transmission(self, params, line_wave_rest, z, kinematic_waves=None):
+    def _line_igm_transmission(
+        self, params, line_wave_rest, z, kinematic_waves=None, kinematic_index=None
+    ):
         r"""Profile-averaged IGM transmission at each line (#2520).
 
         An integrated line flux is subject to the same intergalactic
@@ -8333,9 +8335,12 @@ class SEDModel:
             Rest-frame vacuum line center(s) [Angstrom].
         z : scalar
             Source redshift.
-        kinematic_waves : array_like, shape (n_line,), optional
-            Concrete rest wavelengths of the same lines, when ``line_wave_rest`` is
-            traced; the observation's kinematic groups are matched on these.
+        kinematic_waves : array_like, shape (n_cat,), optional
+            Concrete rest wavelengths of the catalog the lines come from; the observation's
+            kinematic groups are matched on these, once per catalog line.
+        kinematic_index : array_like of int, shape (n_line,), optional
+            Row of ``kinematic_waves`` each line takes; may be traced. Needed when
+            ``line_wave_rest`` is traced and is a subset or reordering of the catalog.
 
         Returns
         -------
@@ -8371,6 +8376,9 @@ class SEDModel:
 
         z = jnp.asarray(z)
         sigma_kms, delta_v_kms = line_kinematics_at(params, {}, self.observation, rest_input)
+        if kinematic_index is not None:
+            # Membership is decided on the concrete catalog; a traced target picks its row here.
+            sigma_kms, delta_v_kms = sigma_kms[kinematic_index], delta_v_kms[kinematic_index]
         line_wave_obs = line_wave_rest * (1.0 + delta_v_kms / C_KM_S) * (1.0 + z)
         sigma_obs_aa = sigma_kms / C_KM_S * line_wave_obs
 
@@ -8912,15 +8920,17 @@ class SEDModel:
         if full_params is None:
             full_params = self._evaluation_params(params, fixed_values)
         z_line = self._get_redshift(params, fixed_values=fixed_values)
-        if catalog_np is not None and target_wavelengths is not None:
-            nearest = np.argmin(
-                np.abs(catalog_np[None, :] - np.asarray(target_wavelengths)[:, None]), axis=1
-            )
-            kinematic_waves = catalog_np[nearest]
-        else:
-            kinematic_waves = catalog_np
+        # The catalog is aligned with ``all_waves`` (bit-identical by construction), so the
+        # traced ``indices`` above select each line's row of the concrete kinematic lookup.
+        kinematic_index = (
+            indices if target_wavelengths is not None and catalog_np is not None else None
+        )
         igm_T = self._line_igm_transmission(
-            full_params, selected_waves, z_line, kinematic_waves=kinematic_waves
+            full_params,
+            selected_waves,
+            z_line,
+            kinematic_waves=catalog_np,
+            kinematic_index=kinematic_index,
         )
         # ``log10_magnitude``, not a bare ``jnp.log10``: a line
         # blueward of the Lyman limit at high z (or deep in a Gunn-Peterson

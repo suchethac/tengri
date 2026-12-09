@@ -1143,11 +1143,16 @@ class KinematicMembership(NamedTuple):
     groups : tuple of str
         Group names, the default group ``""`` first.
     index : ndarray of int, shape (n,)
-        Index into ``groups`` of each rendered line.
+        Index into ``groups`` of each rendered line; the default group where the line is
+        ``ambiguous``.
+    ambiguous : ndarray of bool, shape (n,)
+        ``True`` where a line is equally near catalog lines of two groups, or lies inside a
+        mixed-group multiplet. Only a declared line-flux target that is ambiguous is refused.
     """
 
     groups: tuple[str, ...]
     index: np.ndarray
+    ambiguous: np.ndarray
 
 
 @jax.ensure_compile_time_eval()
@@ -1171,8 +1176,9 @@ def kinematic_membership(observation, rest_wavelengths) -> KinematicMembership:
     Raises
     ------
     ValueError
-        When a rendered line is equally near two catalog lines of different groups, or lies
-        inside a multiplet whose components sit in different groups.
+        When a declared line-flux target (``observation.line_fluxes``) is equally near two
+        catalog lines of different groups, or lies inside a multiplet whose components sit in
+        different groups. Other ambiguous rendered lines are marked in ``ambiguous``.
 
     Notes
     -----
@@ -1189,9 +1195,19 @@ def kinematic_membership(observation, rest_wavelengths) -> KinematicMembership:
     redshift. Evaluated at compile time, so a call inside a trace (a nebular render) reads the
     catalog as concrete values.
     """
-    waves = np.asarray(rest_wavelengths, dtype=np.float64).reshape(-1)
+    membership = _resolve_membership(
+        observation, np.asarray(rest_wavelengths, dtype=np.float64).reshape(-1)
+    )
+    _refuse_ambiguous_declared_lines(observation)
+    return membership
+
+
+def _resolve_membership(observation, waves) -> KinematicMembership:
+    """Groups of ``waves``, with ambiguous lines marked rather than refused."""
     if getattr(observation, "line_treatment", None) is None:
-        return KinematicMembership(("",), np.zeros(waves.shape, dtype=int))
+        return KinematicMembership(
+            ("",), np.zeros(waves.shape, dtype=int), np.zeros(waves.shape, dtype=bool)
+        )
     catalog = observation.line_treatment.effective_catalog
     primary = np.array(["__" not in n for n in catalog.names], dtype=bool)
     groups = ("", *(g for g in catalog.kinematic_groups if g != ""))
@@ -1205,7 +1221,9 @@ def kinematic_membership(observation, rest_wavelengths) -> KinematicMembership:
         np.asarray(a) for a in _match_to_catalog(waves, cat_waves, LINE_IDENTITY_TOL_AA)
     )
     if not cat_waves.size:
-        return KinematicMembership(groups, np.zeros(waves.shape, dtype=int))
+        return KinematicMembership(
+            groups, np.zeros(waves.shape, dtype=int), np.zeros(waves.shape, dtype=bool)
+        )
     # Groups holding a line as near as the nearest one: two groups is an exact tie.
     reach = np.abs(waves - cat_waves[nearest])
     in_group = [cat_group == g for g in range(len(groups))]
@@ -1213,12 +1231,8 @@ def kinematic_membership(observation, rest_wavelengths) -> KinematicMembership:
         np.asarray(_match_to_catalog(waves, cat_waves[m], reach)[1]) for m in in_group if m.any()
     ]
     tied = matched & (np.sum(at_reach, axis=0) > 1)
-    if tied.any():
-        raise ValueError(
-            f"rendered line at {waves[tied][0]:.2f} A is equally near catalog lines of two "
-            "kinematic groups, so its group is ambiguous"
-        )
-    index = np.where(matched, cat_group[nearest], 0)
+    ambiguous = tied.copy()
+    index = np.where(matched & ~tied, cat_group[nearest], 0)
 
     # Spans of the catalog multiplets and of the catalog rows that are blends: (lo, hi, groups).
     spans = []
@@ -1235,17 +1249,36 @@ def kinematic_membership(observation, rest_wavelengths) -> KinematicMembership:
         if span is not None:
             spans.append((*span, {cat_group[k]}, str(name)))
     free = ~matched
-    for lo, hi, member_groups, label in spans:
+    for lo, hi, member_groups, _label in spans:
         inside = free & (waves >= lo - LINE_IDENTITY_TOL_AA) & (waves <= hi + LINE_IDENTITY_TOL_AA)
         if inside.any() and len(member_groups) > 1:
-            raise ValueError(
-                f"rendered line at {waves[inside][0]:.2f} A lies inside the {label} multiplet, "
-                "whose components sit in different kinematic groups, so its group is ambiguous"
-            )
+            ambiguous |= inside
+            free &= ~inside
+            continue
         if inside.any():
             index[inside] = next(iter(member_groups))
             free &= ~inside
-    return KinematicMembership(groups, index)
+    return KinematicMembership(groups, index, ambiguous)
+
+
+def _refuse_ambiguous_declared_lines(observation) -> None:
+    """Refuse when a declared line-flux target has no unique kinematic group.
+
+    Only the observation's declared targets are refused: an ambiguous catalog line that no
+    fit targets is marked by :func:`kinematic_membership` and renders in the default group.
+    """
+    fluxes = getattr(observation, "line_fluxes", None)
+    if fluxes is None or getattr(observation, "line_treatment", None) is None:
+        return
+    targets = np.asarray(fluxes.wavelengths, dtype=np.float64).reshape(-1)
+    bad = _resolve_membership(observation, targets).ambiguous
+    if bad.any():
+        k = int(np.flatnonzero(bad)[0])
+        raise ValueError(
+            f"declared line-flux target at {targets[k]:.2f} A is equally near catalog lines of "
+            "two kinematic groups, or lies inside a multiplet whose components sit in different "
+            "groups, so its group is ambiguous"
+        )
 
 
 def line_kinematics_at(
