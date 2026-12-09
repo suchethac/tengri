@@ -1593,7 +1593,7 @@ def _pchip_edge_slope(
     monotone and never overshoot. ``h0, h1`` are the two boundary interval
     widths (scalars); ``m0, m1`` are the corresponding secant slopes (arrays).
     ``fence=True`` keeps the two products apart under jit, so a jitted program
-    returns the eager bits (XLA otherwise contracts the cancelling difference
+    returns the eager bits (XLA otherwise contracts the canceling difference
     into an FMA, which moves the slope by about 1e-13 relative).
     """
     p = (2.0 * h0 + h1) * m0
