@@ -37,8 +37,9 @@ References
 .. [3] E. Lusso et al., "The X-ray to optical-UV luminosity ratio of X-ray
    selected type 1 AGN in XMM-COSMOS," A&A, 512, A34 (2010).
    https://doi.org/10.1051/0004-6361/200913298
-.. [4] G. López et al., "An α-IRX relation for AGN," 2024 (paper credited in
-   xray.py source docstring).
+.. [4] I. E. Lopez et al., "A CIGALE module tailored (not only) for
+   low-luminosity active galactic nuclei," A&A, 692, A209 (2024).
+   arXiv:2404.16938. https://doi.org/10.1051/0004-6361/202450510
 .. [5] G. Yang et al., "Inclination-dependent anisotropy of AGN X-ray
    emission," ApJ, 927, 192 (2022).
    https://doi.org/10.3847/1538-4357/ac4971
