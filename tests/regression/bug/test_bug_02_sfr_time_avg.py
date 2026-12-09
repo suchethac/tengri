@@ -7,6 +7,8 @@ See ADR / docs/known_bugs.md for full context.
 import jax.numpy as jnp
 import pytest
 
+from tengri.components.stellar.sfh.sfr_window import time_weighted_sfr
+
 pytestmark = pytest.mark.regression_bug
 
 
@@ -24,11 +26,7 @@ class TestBug02SfrTimeAvg:
         age_yr = jnp.logspace(6, 10, 100)  # 1 Myr to 10 Gyr
         sfr = jnp.full_like(age_yr, 10.0)  # constant SFR = 10 Msun/yr
 
-        dt = jnp.gradient(age_yr)
-        mask_100 = age_yr <= 1e8
-        numerator = jnp.sum(jnp.where(mask_100, sfr * dt, 0.0))
-        denom = jnp.maximum(jnp.sum(jnp.where(mask_100, dt, 0.0)), 1.0)
-        sfr_100myr = jnp.where(jnp.sum(mask_100) > 1, numerator / denom, sfr[0])
+        sfr_100myr = time_weighted_sfr(sfr, age_yr, 1e8)
 
         assert float(sfr_100myr) > 0, "sfr_100myr must be positive"
         assert abs(float(sfr_100myr) - 10.0) < 0.5, (
@@ -42,10 +40,6 @@ class TestBug02SfrTimeAvg:
         tau_yr = 1e9
         sfr = 100.0 * jnp.exp(-age_yr / tau_yr)
 
-        dt = jnp.gradient(age_yr)
-        mask_100 = age_yr <= 1e8
-        numerator = jnp.sum(jnp.where(mask_100, sfr * dt, 0.0))
-        denom = jnp.maximum(jnp.sum(jnp.where(mask_100, dt, 0.0)), 1.0)
-        sfr_100myr = jnp.where(jnp.sum(mask_100) > 1, numerator / denom, sfr[0])
+        sfr_100myr = time_weighted_sfr(sfr, age_yr, 1e8)
 
         assert float(sfr_100myr) > 0, "sfr_100myr must be positive for declining SFH"

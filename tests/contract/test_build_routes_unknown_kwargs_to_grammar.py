@@ -109,5 +109,4 @@ def test_real_init_keywords_are_not_misrouted(synthetic_ssp, simple_observation,
     right. If it drifts, these become "Unknown group key" — a loud failure, but
     on the working path rather than the broken one.
     """
-    model = _build(synthetic_ssp, simple_observation, **kwargs)
-    assert model is not None
+    _build(synthetic_ssp, simple_observation, **kwargs)

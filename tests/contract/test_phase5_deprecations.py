@@ -139,6 +139,8 @@ def test_the_library_does_not_warn_at_itself(model, params):
                 else:
                     _ = attr
                     exercised.add(name)
+            except DeprecationWarning:
+                raise
             except Exception:
                 # Some properties may fail on this minimal model; that's OK
                 pass

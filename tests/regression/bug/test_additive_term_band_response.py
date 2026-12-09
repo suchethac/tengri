@@ -219,11 +219,8 @@ def test_the_emitter_band_is_not_vacuous(name):
     Both passed. Only a neuter check (break the fix on purpose, watch the test stay green)
     exposed them. So: assert, explicitly, that removing the emitter changes its band.
     """
-    with_em = np.asarray(
-        _model(name, approx=WavePrecomp()).predict_photometry(
-            _params(_model(name, approx=WavePrecomp()))
-        )
-    )
+    with_model = _model(name, approx=WavePrecomp())
+    with_em = np.asarray(with_model.predict_photometry(_params(with_model)))
     ref = _model(None, approx=WavePrecomp(), bands=name)
     without = np.asarray(ref.predict_photometry(_params(ref)))
 

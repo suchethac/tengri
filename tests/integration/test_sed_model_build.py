@@ -73,7 +73,13 @@ class TestFromGroupsConstruction:
             neb=None,
             redshift=Fixed(0.1),
         )
-        assert isinstance(model, SEDModel)
+        omitted = SEDModel.build(
+            ssp_data=ssp,
+            sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
+            redshift=Fixed(0.1),
+        )
+        assert model.spec.free_params == omitted.spec.free_params
+        assert model.spec.fixed_params == omitted.spec.fixed_params
 
 
 # ── Equivalence with flat-kwarg form ─────────────────────────────

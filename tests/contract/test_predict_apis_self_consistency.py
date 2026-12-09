@@ -130,7 +130,8 @@ class TestMetallicityBoundsValidation:
         # The FSPS / MILES / Chabrier grid covers ~ -2.3 to +0.6 log10(Z/Zsun)
         # — solar (0.0) is well inside.
         m = self._build_with_met_logzsol(ssp, Fixed(0.0))
-        assert m is not None
+        dist = m.spec.get_distribution("met_logzsol")
+        assert isinstance(dist, Fixed) and dist.value == 0.0
 
     def test_fixed_above_grid_warns(self, ssp):
         """A Fixed value above the grid max must warn at build time.
@@ -157,7 +158,8 @@ class TestMetallicityBoundsValidation:
         from tengri import Uniform
 
         m = self._build_with_met_logzsol(ssp, Uniform(-1.0, 0.3))
-        assert m is not None
+        dist = m.spec.get_distribution("met_logzsol")
+        assert isinstance(dist, Uniform) and (dist.lo, dist.hi) == (-1.0, 0.3)
 
     def test_uniform_extending_above_grid_warns(self, ssp):
         """A Uniform prior whose upper bound escapes the grid must warn.

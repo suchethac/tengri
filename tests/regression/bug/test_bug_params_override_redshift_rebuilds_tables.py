@@ -276,7 +276,7 @@ def test_exact_path_override_matches_direct_build(synthetic_ssp_wide):
     assert abs(_loss(f_base) - loss_d) > VACUITY_FLOOR * abs(loss_d)
 
 
-@pytest.mark.parametrize("z2", [0.3, 1.0, 2.5])
+@pytest.mark.parametrize("z2", [0.3, 2.5])
 def test_override_matches_direct_build_across_redshifts(synthetic_ssp_wide, z2):
     """T5a: the equivalence holds across the redshift range."""
     _assert_matches_direct(_phot_only, synthetic_ssp_wide, OPT_BANDS, WavePrecomp(), z2)

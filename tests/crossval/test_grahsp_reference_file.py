@@ -113,7 +113,21 @@ def test_parameter_sets(ref_file):
 
 
 def test_contributions_finite(ref_file):
-    """All contribution spectra have finite non-negative values."""
+    """All contribution spectra have finite values; all but the signed terms are non-negative.
+
+    Signed terms: the silicate feature (emission and absorption) and the dust
+    attenuation deltas, which remove flux (non-positive, or a 1e-9 sign flip).
+    """
+    signed = {
+        "agn.activate_Torus_Si",
+        "netzer_mn12.agn.activate_TorusSi",
+        "attenuation.agn.activate_Disk",
+        "attenuation.agn.activate_EmLines_BL",
+        "attenuation.agn.activate_EmLines_NL",
+        "attenuation.agn.activate_FeLines",
+        "attenuation.agn.activate_Torus",
+        "attenuation.agn.activate_Torus_Si",
+    }
     grid = ref_file["wavelength_nm"][:]
 
     for group_name in ref_file:
@@ -127,6 +141,8 @@ def test_contributions_finite(ref_file):
 
             # Check finite (all contributions must have finite values)
             assert np.all(np.isfinite(data)), f"{group_name}/{ds_name} has non-finite values"
+            if ds_name not in signed:
+                assert np.all(data >= 0), f"{group_name}/{ds_name} has negative contributions"
 
 
 def test_fiducial_bbb_nonzero_at_510nm(ref_file):
@@ -183,9 +199,8 @@ def test_sweep_sets_differ_from_fiducial(ref_file):
         # Count differences
         diffs = [k for k in fid_params if fid_params.get(k) != grp_params.get(k)]
 
-        # Most sweeps should have exactly 1 difference (unless AGNtype=2 which might affect more)
-        # For now, just check there's at least 1
-        assert len(diffs) >= 1, f"Sweep {group_name} identical to fiducial"
+        assert len(diffs) == 1, f"Sweep {group_name} differs in {diffs}, expected one parameter"
+        assert group_name.startswith(diffs[0] + "_"), f"Sweep {group_name} varies {diffs[0]}"
 
 
 def test_attenuation_identity(ref_file):

@@ -109,15 +109,22 @@ def _model_kwargs(ssp, bands, dusty=True, z_prior=(0.01, 2.0)):
 
 
 @functools.cache
+def _exact_model(ssp_id, bands, dusty=True, z_prior=(0.01, 2.0)):
+    """The exact model for one composition; it does not depend on the LUT's n_z."""
+    from tengri import SEDModel
+
+    return SEDModel.build(approx=None, **_model_kwargs(_SSP[ssp_id], bands, dusty, z_prior))
+
+
+@functools.cache
 def _pair(ssp_id, bands, n_z, dusty=True, z_prior=(0.01, 2.0), z_range=None):
     """(exact model, LUT model) for one composition; cached across the cells."""
     from tengri import SEDModel, WavePrecomp
 
-    ssp = _SSP[ssp_id]
-    kw = _model_kwargs(ssp, bands, dusty, z_prior)
+    kw = _model_kwargs(_SSP[ssp_id], bands, dusty, z_prior)
     zmin, zmax = (None, None) if z_range is None else z_range
     return (
-        SEDModel.build(approx=None, **kw),
+        _exact_model(ssp_id, bands, dusty, z_prior),
         SEDModel.build(approx=WavePrecomp(n_z=n_z, z_min=zmin, z_max=zmax), **kw),
     )
 
