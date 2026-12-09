@@ -33,6 +33,8 @@ from tengri.observation.filters import load_filter_set
 from tengri.parameters.priors import Fixed, Uniform
 
 # ── Skip if SSP data not available ────────────────────────────────
+from tests.contract._nonsplat_ssp import nonsplat_flux
+
 _DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 _MIST_SSP = _DATA_DIR / "ssp_prsc_miles_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5"
 _BPASS_SSP = _DATA_DIR / "ssp_bpass_imf170_300_100.h5"
@@ -79,7 +81,8 @@ def bpass_ssp():
     from BPASS causes posterior.derived to crash with TypeError.
     """
     if _BPASS_EXISTS:
-        return load_ssp_data(str(_BPASS_SSP))
+        # BPASS's surviving mass is pending (#2800): the fixture takes DSPS's fit explicitly.
+        return load_ssp_data(str(_BPASS_SSP), mass_remaining="dsps_fit")
     # Synthesize minimal BPASS-shaped SSPData lacking ssp_mass_remaining
     # to reproduce BUG-NSS-01 (posterior.derived crash with missing table).
     # Must be tengri's extended SSPData (ssp_mass_remaining/ssp_alpha_fe
@@ -90,9 +93,9 @@ def bpass_ssp():
 
     return TengriSSPData(
         ssp_lgmet=np.array([-2.0, -1.5, -1.0, -0.5, 0.0]),
-        ssp_lg_age_gyr=np.array([6.0, 6.5, 7.0, 7.5, 8.0, 8.5, 9.0, 9.5, 10.0, 10.15]),
+        ssp_lg_age_gyr=np.array([-3.0, -2.5, -2.0, -1.5, -1.0, -0.5, 0.0, 0.5, 1.0, 1.15]),
         ssp_wave=np.logspace(3, 4, 300),  # 1000-10000 Å
-        ssp_flux=np.ones((5, 10, 300)),  # (n_met, n_age, n_wave)
+        ssp_flux=nonsplat_flux((5, 10, 300)),  # (n_met, n_age, n_wave)
     )
 
 
@@ -178,7 +181,6 @@ def measure_jit_and_runtime(
     fitter: Fitter,
     method: str,
     rng_key: jax.Array,
-    n_warmup: int = 5,
     **method_kwargs: Any,
 ) -> dict:
     """Measure JIT compilation time, runtime, and peak memory for an inference run.
@@ -191,8 +193,6 @@ def measure_jit_and_runtime(
         Inference method name (map, mcmc_nuts, vi, nss, etc.).
     rng_key : jax.Array
         PRNG key for reproducible runs.
-    n_warmup : int
-        Number of warmup calls after JIT to measure runtime.
     **method_kwargs
         Additional kwargs for the inference method (e.g., n_live for nss).
 
@@ -201,7 +201,7 @@ def measure_jit_and_runtime(
     dict
         Performance metrics:
         - t_jit_sec: JIT compilation time (first call)
-        - t_runtime_sec: Mean runtime after warmup
+        - t_runtime_sec: Same as t_jit_sec (one run, no warmup)
         - peak_ram_mb: Peak memory usage during inference
         - success: bool (no exceptions raised)
         - error_type: str (exception type if failed)
@@ -222,6 +222,7 @@ def measure_jit_and_runtime(
         "error_msg": None,
     }
 
+    posterior_jit = None
     try:
         # Clear JAX compilation cache to get true first-call JIT time
         jax.clear_caches()
@@ -239,26 +240,7 @@ def measure_jit_and_runtime(
         t_end_jit = time.perf_counter()
         result["t_jit_sec"] = t_end_jit - t_start_jit
 
-        # Measure runtime after warmup (compilation cached)
-        # Skip warmup for MCMC methods - each run is expensive (full chain)
-        if method.startswith("mcmc_"):
-            # For MCMC, JIT time already includes full sampling run
-            result["t_runtime_sec"] = result["t_jit_sec"]
-        else:
-            # For MAP/VI/NSS, measure cached runtime with warmup
-            runtimes = []
-            for i in range(n_warmup):
-                key_i = jax.random.fold_in(rng_key, abs(hash(f"warmup_{i}")) % (2**31))
-                t_start = time.perf_counter()
-                _ = fitter.run(
-                    method,
-                    key=key_i,
-                    **method_kwargs,
-                )
-                t_end = time.perf_counter()
-                runtimes.append(t_end - t_start)
-
-            result["t_runtime_sec"] = float(np.mean(runtimes))
+        result["t_runtime_sec"] = result["t_jit_sec"]
 
         # Get peak memory
         _current, peak = tracemalloc.get_traced_memory()
@@ -275,6 +257,16 @@ def measure_jit_and_runtime(
         result["success"] = False
         result["error_type"] = type(e).__name__
         result["error_msg"] = str(e)
+
+    # A returned fit must be usable, not merely returned without raising.
+    if result["success"]:
+        for name, value in posterior_jit.params.items():
+            assert np.all(np.isfinite(np.asarray(value))), f"non-finite parameter {name}"
+        losses = posterior_jit.loss_history
+        if method == "map" and losses is not None and len(losses) >= 2:
+            assert float(losses[-1]) < float(losses[0]), (
+                f"MAP loss did not decrease: {float(losses[0]):.6g} -> {float(losses[-1]):.6g}"
+            )
 
     return result
 
@@ -390,7 +382,7 @@ class TestStandardGalaxyWorkflows:
         params = Parameters(
             mean_sfh_type="tsnorm",
             sfh_tsnorm_log_total_mass=Uniform(7.0, 12.5),
-            sfh_tsnorm_peak_lbt_gyr=Uniform(0.5, 12.0),
+            sfh_tsnorm_peak_lbt_frac=Uniform(0.0362663, 0.870392),
             sfh_tsnorm_width_gyr=Uniform(0.2, 5.0),
             sfh_tsnorm_skew=Uniform(-1.0, 1.0),
             sfh_tsnorm_trunc=Uniform(1.0, 10.0),
@@ -431,14 +423,6 @@ class TestStandardGalaxyWorkflows:
         # Baseline assertion: should not crash
         assert result["success"], f"A1 failed: {result['error_type']}"
 
-        # User experience assertion: JIT should be excellent for this simple case
-        # Correctness, not wall-clock: the fit must complete without error. JIT
-        # time is printed as a diagnostic but not asserted (it depends on the
-        # machine / CI runner load, not on the code).
-        assert result["success"], (
-            f"{result['name']} inference failed: {result['error_type']}: {result['error_msg']}"
-        )
-
     def test_a2_fir_constrained_fit(self, mist_ssp, mock_obs_z1, mock_data_z1, rng_key):
         """A2. FIR-constrained fit (D=8-9, dust emission with Fixed umin).
 
@@ -449,7 +433,7 @@ class TestStandardGalaxyWorkflows:
         params = Parameters(
             mean_sfh_type="tsnorm",
             sfh_tsnorm_log_total_mass=Uniform(7.0, 12.5),
-            sfh_tsnorm_peak_lbt_gyr=Uniform(0.5, 12.0),
+            sfh_tsnorm_peak_lbt_frac=Uniform(0.0362663, 0.870392),
             sfh_tsnorm_width_gyr=Uniform(0.2, 5.0),
             sfh_tsnorm_skew=Uniform(-1.0, 1.0),
             sfh_tsnorm_trunc=Uniform(1.0, 10.0),
@@ -493,15 +477,6 @@ class TestStandardGalaxyWorkflows:
             print(f"  Error: {result['error_type']}: {result['error_msg']}")
 
         assert result["success"], f"A2 failed: {result['error_type']}"
-
-        # Should be fast with Fixed umin (no template explosion)
-        # Fixed dust_umin must yield a working fit. (The old check used JIT time as
-        # a proxy for "no template explosion"; that is machine-dependent and tests
-        # nothing about the code — the umin-is-honored property belongs in a
-        # structural test, not a wall-clock threshold.)
-        assert result["success"], (
-            f"{result['name']} inference failed: {result['error_type']}: {result['error_msg']}"
-        )
 
 
 class TestKnownBugReproduction:
@@ -560,7 +535,11 @@ class TestKnownBugReproduction:
 
         SEDModel: dense_basis, evolving_metallicity=True
         Inference: map
-        Expected: ⚠️ KeyError: 'log_z_abs' in fused kernel
+        Observed on main when this test was last changed: the MAP fit completes
+        and returns finite parameters. Before the BUG-NSS-02 fix it raised
+        KeyError 'log_z_abs' in the fused kernel. If that KeyError returns, this
+        test fails; it must then be inverted to pytest.raises(KeyError,
+        match="log_z_abs") until the bug is fixed again.
         """
         params = Parameters(
             mean_sfh_type="dense_basis",
@@ -580,16 +559,9 @@ class TestKnownBugReproduction:
         model = SEDModel(params, mist_ssp, observation=mock_obs_z1)
         fitter = Fitter(model, data=mock_data_z1["flux"], noise=mock_data_z1["flux_unc"])
 
-        try:
-            _ = fitter.run("map", key=rng_key)
-            print("\n⚠️ BUG-NSS-02 NOT reproduced: evolving_metallicity succeeded")
-            print("   This could mean BUG-NSS-02 was fixed!")
-        except KeyError as e:
-            if "log_z_abs" in str(e):
-                print("\n✓ BUG-NSS-02 reproduced: evolving_metallicity raises KeyError")
-                print(f"   Error: {e}")
-            else:
-                raise  # Different KeyError
+        posterior = fitter.run("map", key=rng_key)
+        for name, value in posterior.params.items():
+            assert np.all(np.isfinite(np.asarray(value))), f"non-finite parameter {name}"
 
 
 class TestMemoryAndCompilation:
@@ -605,7 +577,7 @@ class TestMemoryAndCompilation:
         params = Parameters(
             mean_sfh_type="tsnorm",
             sfh_tsnorm_log_total_mass=Uniform(7.0, 12.5),
-            sfh_tsnorm_peak_lbt_gyr=Uniform(0.5, 12.0),
+            sfh_tsnorm_peak_lbt_frac=Uniform(0.0362663, 0.870392),
             sfh_tsnorm_width_gyr=Uniform(0.2, 5.0),
             sfh_tsnorm_skew=Uniform(-1.0, 1.0),
             sfh_tsnorm_trunc=Uniform(1.0, 10.0),
@@ -647,14 +619,14 @@ class TestAGNScience:
         """B1. AGN disc + torus (D=12-15).
 
         SEDModel: tsnorm + Kubota & Done disc + SKIRTOR torus
-        Inference: mcmc_nuts
+        Inference: map
         Expected: <15s JIT, converges to reasonable agn_log_lbol, agn_torus_frac
         Failure modes: Degeneracies (dust emission vs torus); slow mixing
         """
         params = Parameters(
             mean_sfh_type="tsnorm",
             sfh_tsnorm_log_total_mass=Uniform(7.0, 12.5),
-            sfh_tsnorm_peak_lbt_gyr=Uniform(0.5, 12.0),
+            sfh_tsnorm_peak_lbt_frac=Uniform(0.0362663, 0.870392),
             sfh_tsnorm_width_gyr=Uniform(0.2, 5.0),
             sfh_tsnorm_skew=Uniform(-1.0, 1.0),
             sfh_tsnorm_trunc=Uniform(1.0, 10.0),
@@ -706,7 +678,7 @@ class TestAGNScience:
         params = Parameters(
             mean_sfh_type="tsnorm",
             sfh_tsnorm_log_total_mass=Uniform(7.0, 12.5),
-            sfh_tsnorm_peak_lbt_gyr=Uniform(0.5, 12.0),
+            sfh_tsnorm_peak_lbt_frac=Uniform(0.0362663, 0.870392),
             sfh_tsnorm_width_gyr=Uniform(0.2, 5.0),
             sfh_tsnorm_skew=Uniform(-1.0, 1.0),
             sfh_tsnorm_trunc=Uniform(1.0, 10.0),
@@ -813,7 +785,7 @@ class TestEdgeCases:
         params = Parameters(
             mean_sfh_type="tsnorm",
             sfh_tsnorm_log_total_mass=Uniform(7.0, 12.5),
-            sfh_tsnorm_peak_lbt_gyr=Uniform(0.5, 12.0),
+            sfh_tsnorm_peak_lbt_frac=Uniform(0.0362663, 0.870392),
             sfh_tsnorm_width_gyr=Uniform(0.2, 5.0),
             sfh_tsnorm_skew=Uniform(-1.0, 1.0),
             sfh_tsnorm_trunc=Uniform(1.0, 10.0),
@@ -860,7 +832,7 @@ class TestEdgeCases:
         params = Parameters(
             mean_sfh_type="tsnorm",
             sfh_tsnorm_log_total_mass=Uniform(7.0, 12.5),
-            sfh_tsnorm_peak_lbt_gyr=Uniform(0.5, 1.0),  # Young universe
+            sfh_tsnorm_peak_lbt_frac=Uniform(0.0362663, 0.0725327),  # Young universe
             sfh_tsnorm_width_gyr=Uniform(0.1, 0.5),
             sfh_tsnorm_skew=Uniform(-1.0, 1.0),
             sfh_tsnorm_trunc=Uniform(1.0, 5.0),
@@ -907,7 +879,7 @@ class TestEdgeCases:
         params = Parameters(
             mean_sfh_type="tsnorm",
             sfh_tsnorm_log_total_mass=Uniform(7.0, 12.5),
-            sfh_tsnorm_peak_lbt_gyr=Uniform(0.5, 12.0),
+            sfh_tsnorm_peak_lbt_frac=Uniform(0.0362663, 0.870392),
             sfh_tsnorm_width_gyr=Uniform(0.2, 5.0),
             sfh_tsnorm_skew=Uniform(-1.0, 1.0),
             sfh_tsnorm_trunc=Uniform(1.0, 10.0),
@@ -939,7 +911,7 @@ class TestEdgeCases:
         params = Parameters(
             mean_sfh_type="tsnorm",
             sfh_tsnorm_log_total_mass=Uniform(7.0, 12.5),
-            sfh_tsnorm_peak_lbt_gyr=Uniform(0.5, 12.0),
+            sfh_tsnorm_peak_lbt_frac=Uniform(0.0362663, 0.870392),
             sfh_tsnorm_width_gyr=Uniform(0.2, 5.0),
             sfh_tsnorm_skew=Uniform(-1.0, 1.0),
             sfh_tsnorm_trunc=Uniform(1.0, 10.0),

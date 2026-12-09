@@ -197,7 +197,74 @@ from collections.abc import Sequence
 #: and in erg/s on float64, with ``numer`` in the matching unit, so one division serves both.
 #: A merge of two identical sites, not a retirement and not a hoist: the floor is still there
 #: and still counted.
-EXPECTED_SITES = 84
+#:
+#: 84 -> 85 with #2766: ``cmb_luminosity_boost`` (components/dust/emission/_cmb.py) forms
+#: ``(T_eff / jnp.maximum(T_dust, 1.0)) ** (4 + beta)``. A scale floor: ``T_dust`` is the declared
+#: ``dust_T`` (prior 20-80 K, validated > 0) and the Schreiber libraries that apply the boost
+#: tabulate 15-99 K, so the 1 K floor never binds for a valid model; it only keeps a traced
+#: zero from producing inf.
+#:
+#: 85 -> 84 with the #2683 follow-up merged onto #2766: the follow-up's own count (83, one
+#: clamp retired with the histogram kernel) plus #2766's ``cmb_luminosity_boost`` site.
+#:
+#: 84 -> 83 with #2745: the SKIRTOR publication path integrates the disc and dust in closed
+#: form (``native_bolometric_nu``) instead of dividing a grid trapezoid by a clamped integral;
+#: one clamped-denominator division is gone.
+#:
+#: 83 -> 82 with #2783: the ``adaf_spectrum_from_state`` normalization no longer divides by
+#: ``jnp.maximum(integral, representable_floor(1e-100))``. It forms the same ratio in log space,
+#: ``exp(log numer - log integral + log(S + B))``, with ``log_integral`` a ``logsumexp`` of the
+#: segment and bremsstrahlung log powers, so the denominator is never clamped and never divided.
+#: A removal, not a relabel: a zero power would now show as -inf in the log, not as a floored
+#: quotient.
+#:
+#: 82 -> 81 with #2825: the ``alpha_c < 1`` branch of ``_adaf_electron_temperature`` no longer
+#: evaluates Eq. 43 with ``jnp.maximum(alpha_c, 1e-3)`` in the exponent (the former
+#: ``tau_es ** (-1.0 / jnp.maximum(alpha_c, 1e-3))`` in adaf.py). The energy-balance solve
+#: (``_adaf_solve_te_balance``) replaces Eq. 43 on the T_e path, so a degenerate input now fails
+#: loudly through the balance residual rather than flooring the exponent.
+#:
+#: 81 -> 80 (round 3, #2921): ``inference/posterior.py``'s ``agn_fraction`` divided by
+#: ``jnp.maximum(total, 1e-300)`` inside a ``jnp.where(total > 0, ...)``. The divisor is now
+#: selected before the division (``jnp.where(total > 0, total, 1.0)``), so the clamped
+#: denominator is gone rather than moved. A removal: the zero case was already excluded by
+#: the select, so no zero is newly exposed.
+#:
+#: 80 -> 79 (#2944): ``components/xray/component.py``'s LMXB age divided by
+#: ``jnp.maximum(_w_sum, ...)``. The shared ``xray.lmxb_stellar_age_gyr`` helper now selects
+#: its denominator before the division (surviving weights, then formed, then 1 Gyr), so the
+#: clamped denominator is gone rather than moved.
+#:
+#: 79 -> 78 (#2806): the Schreiber CMB boost and the analytic closures now share one
+#: closed-form ``cmb_luminosity_boost``, which takes ``jnp.maximum(T_dust, 1.0)`` once. The
+#: old helper's clamped division is gone; the floor is unchanged.
+#:
+#: 78 -> 77 (#3232, kubota_done zones): the Kubota-Done disc precompute (since deleted) no longer rescaled
+#: the disc by ``l_bol_unit * |1 - f_hot| / jnp.maximum(l_disc_unnorm, ...)``. The zones carry
+#: their own Page-Thorne dissipation (#3015), so there is no denominator left to clamp. A removal
+#: with no clamp moved elsewhere; ``--list`` at fdeaee1a3 differs from ``--list`` at 0c751bdb5
+#: only by that one site and by line shifts.
+#:
+#: 77 -> 74 (#1404): ``_measure_slope`` (``observation/spectral_indices.py``) selects
+#: its window-fit denominators before dividing, via ``utils/scale.ratio_or_nan``, so a
+#: one-point window gives NaN instead of a fitted slope of -2.0. Three divisions retired,
+#: no clamp moved. Not converted, on purpose: ``compute_dn4000``, ``compute_balmer_break``,
+#: ``_break_from_means`` and ``_ew_from_means``. A NaN at a zero denominator severs the
+#: gradient there (zero, not finite-nonzero), which the #2100 precision tests reject.
+#: 74 -> 75 (#3462, Gunn-Peterson blue side in ``components/igm/igm.py``): one clamp per
+#: mask, both ``jnp.maximum(x_bubble * 0.1, 1e-8)``, mirroring the red-side ``bubble_mask``.
+#: The blue one is a case where zero is legitimate (R_bubble = 0 is a valid input); the floor
+#: only keeps the sigmoid width finite. Its sibling, ``dsps_wrapper._native_joint``'s
+#: normalization, was added with a clamp and converted in the same PR to the NaN-propagating
+#: form (the joint is normalized to 1, so a vanishing sum is an upstream bug), netting zero.
+#: 74 -> 75 (#3541, native-slope tables): ``utils/grid_interp.subband_quadrature`` also returns
+#: the sub-band numerator ``int lambda L T w``, normalized by the same clamped filter mass as
+#: ``phi`` (``np.maximum(denom, representable_denominator(1e-30))``). Same kind as the existing
+#: ``phi`` site: ``denom`` is the filter's own integrated transmission, a scale floor that is zero
+#: only for an empty filter. Both divisions are written inline so this inventory sees them.
+#: 75 -> 74 with one band projection: emitters that normalized a band integral themselves now
+#: call it, so their clamped divisions are gone.
+EXPECTED_SITES = 74
 
 SRC = pathlib.Path(__file__).resolve().parent.parent / "src" / "tengri"
 

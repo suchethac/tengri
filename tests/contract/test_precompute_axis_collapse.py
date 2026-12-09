@@ -95,6 +95,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from tengri.utils.filter_convention import FilterConvention
 from tests._data_skip import requires_cb19
 
 pytestmark = pytest.mark.contract
@@ -182,7 +183,9 @@ def _assert_collapse_matches(adapter, filter_set, *, model, fix_idx, n_axes, kw=
         kw["model"] = model
     redshift = 0.5
 
-    full = adapter.precompute(waves, trans, redshift, parameters=None, **kw)
+    full = adapter.precompute(
+        waves, trans, redshift, parameters=None, **kw, convention=FilterConvention.BESSELL
+    )
     lookup_kw = {"model": model} if model is not None else {}
     full_lookup = adapter.build_lookup(full, **lookup_kw)
     assert len(full["axes"]) == n_axes, (
@@ -194,7 +197,12 @@ def _assert_collapse_matches(adapter, filter_set, *, model, fix_idx, n_axes, kw=
     param_name = _axis_params(adapter, model)[fix_idx]
 
     coll = adapter.precompute(
-        waves, trans, redshift, parameters=_mock_params({param_name: midpoints[fix_idx]}), **kw
+        waves,
+        trans,
+        redshift,
+        parameters=_mock_params({param_name: midpoints[fix_idx]}),
+        **kw,
+        convention=FilterConvention.BESSELL,
     )
     coll_lookup = adapter.build_lookup(coll, **lookup_kw)
     assert len(coll["axes"]) == n_axes - 1, (
@@ -283,7 +291,12 @@ def test_cb19_collapse_axis0(filter_set_radio, usable_cb19_grid_path):
 
     waves, trans = filter_set_radio
     full = adapter.precompute(
-        waves, trans, 0.5, parameters=None, filepath=str(usable_cb19_grid_path)
+        waves,
+        trans,
+        0.5,
+        parameters=None,
+        filepath=str(usable_cb19_grid_path),
+        convention=FilterConvention.BESSELL,
     )
     assert len(full["axes"]) == 6, f"CB19 should have 6 axes, got {len(full['axes'])}"
 
@@ -304,6 +317,7 @@ def test_cb19_collapse_axis0(filter_set_radio, usable_cb19_grid_path):
         0.5,
         parameters=_mock_params({adapter.AXIS_PARAMS[0]: midpoints[0]}),
         filepath=str(usable_cb19_grid_path),
+        convention=FilterConvention.BESSELL,
     )
     coll_lookup_dict = adapter.build_lookup(coll)
     coll_lookup = coll_lookup_dict["predict_lines"]
@@ -358,7 +372,13 @@ def test_cb19_hbfrac_parameter(filter_set_radio, tmp_path):
         "tengri.components.nebular.cb19_precompute.load_cb19_grid", wraps=adapter.load_cb19_grid
     ) as mock_loader:
         result_hb0 = adapter.precompute(
-            waves, trans, 0.5, parameters=None, filepath=str(grid_path), hbfrac=0.0
+            waves,
+            trans,
+            0.5,
+            parameters=None,
+            filepath=str(grid_path),
+            hbfrac=0.0,
+            convention=FilterConvention.BESSELL,
         )
 
         # The loader itself no longer takes hbfrac -- it always loads both nodes.
@@ -370,7 +390,13 @@ def test_cb19_hbfrac_parameter(filter_set_radio, tmp_path):
         )
 
     result_hb1 = adapter.precompute(
-        waves, trans, 0.5, parameters=None, filepath=str(grid_path), hbfrac=1.0
+        waves,
+        trans,
+        0.5,
+        parameters=None,
+        filepath=str(grid_path),
+        hbfrac=1.0,
+        convention=FilterConvention.BESSELL,
     )
 
     # Verify the results are valid
@@ -395,60 +421,14 @@ def test_cb19_hbfrac_parameter(filter_set_radio, tmp_path):
 #: a decision, not a dismissal -- ``test_every_adapter_with_axes_is_listed``
 #: fails when a new adapter appears in neither this map nor ``_CASES``.
 _UNCOVERED: dict[str, str] = {
-    "cat3d_precompute": "signature-driven collapse mismatches; cause not decidable from here",
-    # Fix round 2: run through the same Silva04-shaped harness this round
-    # (grid_path kwarg, agn_torus_frac keyword, PCHIP collapse) -- it mismatches
-    # the same way cat3d_precompute does (measured ~0.1-1.5% at each of its
-    # three axes, non-zero, not an exception), so it gets the same honest
-    # reason rather than the untested "no collapse test written" placeholder.
-    "cat3d_wind_lowfwd_precompute": (
-        "signature-driven collapse mismatches; cause not decidable from here"
-    ),
-    "disc_precompute": "signature-driven collapse mismatches; cause not decidable from here",
-    "qsogen_precompute": "signature-driven collapse mismatches; cause not decidable from here",
-    "nenkova_agnfitter_precompute": "signature-driven collapse mismatches; not diagnosed",
-    # Fix round 2: both siblings mismatch the same way when run through the
-    # same harness (measured ~0.05-0.2% at each axis, non-zero, not an
-    # exception) -- registered with their sibling's exact reason.
-    "nenkova_agnfitter_2p_precompute": "signature-driven collapse mismatches; not diagnosed",
-    "nenkova_agnfitter_3p_precompute": "signature-driven collapse mismatches; not diagnosed",
-    "skirtor_precompute": "5 axes; no collapse test written",
-    "skirtor_agnfitter_precompute": "3 axes; no collapse test written",
-    # Fix round 2: unlike the 3p sibling above (never tested), both of these
-    # WERE run through the harness this round and measured to mismatch
-    # (~0.06-2.2% at each axis, non-zero, not an exception) -- the same
-    # signature-driven-mismatch finding as cat3d_precompute/nenkova_agnfitter_precompute
-    # above, so they get that honest reason rather than "no collapse test
-    # written" (which their own testing this round has made untrue).
-    "skirtor_agnfitter_1p_precompute": (
-        "signature-driven collapse mismatches; cause not decidable from here"
-    ),
-    "skirtor_agnfitter_2p_precompute": (
-        "signature-driven collapse mismatches; cause not decidable from here"
-    ),
-    # Task 16 (AGNfitter-rX parity plan, item 14): WAS in _CASES until Task 3
-    # (RULING R11) migrated this adapter's runtime lookup kernel from
-    # triweight to node-exact PCHIP without also updating the shared
-    # collapse machinery it calls (collapse_fixed_axes -> slice_fixed_axes,
-    # forward/precompute/templates.py / utils/grid_interp.py), which always
-    # collapses via triweight regardless of the calling adapter's own
-    # runtime kernel. Measured: pinning the single agn_log_nh_silva axis at
-    # an EXACT grid node (test's own `a[len(a) // 2]`, a genuine tabulated
-    # value, not an interpolated midpoint) still gives a max relative
-    # mismatch of 5.19e-05 between the collapsed (triweight-collapsed then
-    # evaluated) and full (direct PCHIP) lookups -- non-zero, reproducible,
-    # not floating-point noise, and not fixable by pinning at a different
-    # node or by reordering axes (there is only one axis). A real fix means
-    # threading a kernel choice through the shared collapse utility for
-    # every one of the ~11 adapters that call it, out of scope for a
-    # AGN-parameter-ownership/wildcard-scope/grammar task.
-    "silva04_precompute": (
-        "triweight-collapse vs PCHIP-runtime kernel mismatch (Task 3 R11 migrated the "
-        "runtime kernel, not the shared collapse machinery); measured 5.19e-05 max rel "
-        "diff pinned exactly at a grid node"
-    ),
+    # Fix round 2: measured to mismatch through this harness (~0.06-2.2% at each axis):
+    # the shared collapse contracts the axis with triweight, the lookup reads PCHIP.
+    # The power-weighted torus tables (#3093) record a Fixed axis and read the whole
+    # table at its coordinate, in the runtime's axis order, so the triweight-contraction
+    # mismatch this harness measured for them (0.05-2.2% per axis; 5.19e-05 for silva04
+    # at a node) no longer applies. Their Fixed-axis lookups are checked against the
+    # runtime itself, off-node on every free axis, in the test named below.
     "cloudy_precompute": "3 axes; needs the untracked CLOUDY MIST grid",
-    "feltre_precompute": "4 axes; no collapse test written",
     "mappings_photo_precompute": "4 axes; no collapse test written",
     "mappings_shock_precompute": "3 axes; no collapse test written",
     "dust_emission_precompute": "8 models with axes; no collapse test written",

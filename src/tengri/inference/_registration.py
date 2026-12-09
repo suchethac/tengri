@@ -27,6 +27,8 @@ See ADR-0010 for the full Protocol contract.
 
 from __future__ import annotations
 
+import inspect
+
 from tengri.inference._backend_registry import register_backend
 from tengri.inference.backends.evidence import run_nss as _ctx_run_nss
 from tengri.inference.backends.map_dispatch import (
@@ -50,9 +52,29 @@ from tengri.inference.backends.mcmc import (
     run_smc as _ctx_run_smc,
 )
 from tengri.inference.backends.mcmc._shared import _pmap_hint_applies
+from tengri.inference.backends.mcmc.chain_program import (
+    DUAL_AVERAGING,
+    DYNAMIC_HMC,
+    DYNAMIC_HMC_TUNING_LEAPFROG_STEPS,
+    FIRST_ORDER,
+    GHMC,
+    HMC,
+    MEADS,
+    NUTS,
+    WINDOW_GHMC,
+    WINDOW_HMC,
+    CompilePlan,
+    FirstOrderConfig,
+    GHMCConfig,
+    HMCConfig,
+    NUTSConfig,
+    NUTSSamplerConfig,
+    nuts_adaptation,
+)
 from tengri.inference.backends.mcmc.elliptical_slice import (
     run_elliptical_slice_fitter as _ctx_run_elliptical_slice,
 )
+from tengri.inference.backends.mcmc.nuts import resolve_dense_mass_gate
 from tengri.inference.backends.vi.gaussian import (
     run_gaussian_vi_fitter as _ctx_run_gaussian_vi,
 )
@@ -61,6 +83,7 @@ from tengri.inference.backends.vi.nifty import (
     run_nifty_fast_vi as _ctx_run_nifty_fast_vi,
     run_nifty_vi as _ctx_run_nifty_vi,
 )
+from tengri.inference.sampling.samplers import SAMPLERS
 
 
 def _mcmc_auto_pick(context, *, key, init_from=None, precondition=None, **kw):
@@ -76,9 +99,9 @@ def _mcmc_auto_pick(context, *, key, init_from=None, precondition=None, **kw):
     Which one *is* capable comes from the registry, not from a name written here.
     """
     from tengri.inference._backend_registry import check_capabilities, get_backend
-    from tengri.inference.fitter import _MCMC_AUTO_D_THRESHOLD
+    from tengri.parameters.defaults import get_mcmc_auto_d
 
-    if context.spec.n_latent <= _MCMC_AUTO_D_THRESHOLD:
+    if context.spec.n_latent <= get_mcmc_auto_d():
         return _ctx_run_nuts(
             context, key=key, init_from=init_from, precondition=precondition, **kw
         )
@@ -120,6 +143,7 @@ def _run_meanfield_vi(context, *, key, init_from=None, precondition=None, **kw):
 # ── Primary backends ─────────────────────────────────────────────────────
 register_backend(
     "map",
+    sampler=SAMPLERS["map"],
     tier="primary",
     short_doc="Adam MAP optimization",
     requires=("optax",),
@@ -229,6 +253,8 @@ register_backend(
 # It picks the concrete runner from ``context.spec.n_free``.
 register_backend(
     "mcmc",
+    sampler=SAMPLERS["nuts"],  # the flat seam pins the generic name to NUTS, never the auto-pick
+    sampler_is_pin=True,
     tier="primary",
     short_doc="Auto MCMC: NUTS for low-D, raytrace for high-D",
     requires=("blackjax",),  # NUTS branch needs it; raytrace branch is pure JAX
@@ -236,8 +262,124 @@ register_backend(
     accepts_precondition=True,
 )(_mcmc_auto_pick)
 
+
+#: Leapfrog steps per HMC proposal when the caller names none (``run_hmc`` default).
+_HMC_DEFAULT_LEAPFROG_STEPS = 10
+
+
+def _nuts_adaptation_rule(kwargs: dict):
+    """Return the NUTS adaptation for ``kwargs``: Pathfinder when its flag is set."""
+    return nuts_adaptation(bool(kwargs.get("pathfinder_warmstart", False)))
+
+
+def _hmc_adaptation_rule(kwargs: dict):
+    """Return the HMC window adaptation for the leapfrog count and mass policy in ``kwargs``.
+
+    ``dense_mass_matrix`` must already be resolved to a bool: ``run_hmc`` turns
+    the ``None`` (auto) policy into a decision through
+    :func:`~tengri.inference.backends.mcmc.nuts.resolve_dense_mass_gate`, which
+    needs the parameter count, so this rule refuses ``None`` rather than
+    adapting a diagonal metric where the backend would adapt a dense one.
+    """
+    dense = kwargs.get("dense_mass_matrix")
+    if dense is None:
+        raise ValueError(
+            "mcmc_hmc adaptation rule needs dense_mass_matrix resolved to True or "
+            "False; resolve the auto policy with resolve_dense_mass_gate first"
+        )
+    return WINDOW_HMC(
+        int(kwargs.get("n_leapfrog_steps", _HMC_DEFAULT_LEAPFROG_STEPS)), not bool(dense)
+    )
+
+
+def _runner_default(entry, name: str):
+    """Return the default of ``name`` on the runner ``entry`` registers.
+
+    ``compile()`` must warm the policy the run it precompiles for would adapt, so the
+    statics are read from the runner's signature rather than restated here.
+    """
+    return inspect.signature(entry.runner).parameters[name].default
+
+
+def _nuts_compile_plan(entry, n_dim, spec):
+    """Return the NUTS statics of the window warmup and the sampling scan."""
+    use_dense = resolve_dense_mass_gate(
+        _runner_default(entry, "dense_mass_matrix"),
+        n_dim,
+        method=entry.name,
+        verbose=False,
+        spec=spec,
+    )
+    cap = _runner_default(entry, "max_num_doublings")
+    target = _runner_default(entry, "target_accept_rate")
+    return CompilePlan(
+        kwargs={"dense_mass_matrix": use_dense, "pathfinder_warmstart": False},
+        adapt_cfg=NUTSConfig(max_doublings=cap, use_dense=use_dense, target_accept_rate=target),
+        sample_cfg=NUTSSamplerConfig(max_doublings=cap),
+    )
+
+
+def _hmc_compile_plan(entry, n_dim, spec):
+    """Return the HMC statics, which the warmup and the sampling scan share."""
+    use_dense = resolve_dense_mass_gate(
+        _runner_default(entry, "dense_mass_matrix"),
+        n_dim,
+        method=entry.name,
+        verbose=False,
+        spec=spec,
+    )
+    n_leapfrog = _runner_default(entry, "n_leapfrog_steps")
+    cfg = HMCConfig(
+        n_leapfrog=n_leapfrog,
+        use_dense=use_dense,
+        target_accept_rate=_runner_default(entry, "target_accept_rate"),
+    )
+    return CompilePlan(
+        kwargs={"dense_mass_matrix": use_dense, "n_leapfrog_steps": n_leapfrog},
+        adapt_cfg=cfg,
+        sample_cfg=cfg,
+    )
+
+
+def _dynamic_hmc_compile_plan(entry, n_dim, spec):
+    """Return the dynamic HMC statics: window warmup at the tuning length, no sampling statics."""
+    use_dense = resolve_dense_mass_gate(
+        _runner_default(entry, "dense_mass_matrix"),
+        n_dim,
+        method=entry.name,
+        verbose=False,
+        spec=spec,
+    )
+    cfg = HMCConfig(
+        n_leapfrog=DYNAMIC_HMC_TUNING_LEAPFROG_STEPS,
+        use_dense=use_dense,
+        target_accept_rate=_runner_default(entry, "target_accept_rate"),
+    )
+    return CompilePlan(kwargs={"dense_mass_matrix": use_dense}, adapt_cfg=cfg, sample_cfg=None)
+
+
+def _ghmc_compile_plan(entry, n_dim, spec):
+    """Return the GHMC window statics that the flat seam's fused window program runs."""
+    cfg = GHMCConfig(alpha=0.85, delta=0.8, target_accept_rate=0.65)
+    return CompilePlan(kwargs={}, adapt_cfg=cfg, sample_cfg=cfg, fused=True)
+
+
+def _first_order_compile_plan_for(proposal: str):
+    """Return the compile plan of one first-order proposal, with the runner's target rate."""
+
+    def _plan(entry, n_dim, spec):
+        cfg = FirstOrderConfig(
+            proposal=proposal,
+            target_accept_rate=float(_runner_default(entry, "target_accept_rate")),
+        )
+        return CompilePlan(kwargs={}, adapt_cfg=cfg, sample_cfg=cfg, fused=True)
+
+    return _plan
+
+
 register_backend(
     "mcmc_nuts",
+    sampler=SAMPLERS["nuts"],
     tier="primary",
     short_doc=(
         "No-U-Turn Sampler (cold ~90s at D=6 DPL; warmup blows past 5 min on "
@@ -246,6 +388,9 @@ register_backend(
     requires=("blackjax",),
     legacy_fitter=False,
     accepts_precondition=True,
+    chain_program=NUTS,
+    adaptation_rule=_nuts_adaptation_rule,
+    compile_plan=_nuts_compile_plan,
 )(_ctx_run_nuts)
 
 register_backend(
@@ -302,6 +447,7 @@ def _run_nuts_fast(context, *, key, init_from=None, precondition=None, **kw):
 
 register_backend(
     "mcmc_nuts_fast",
+    sampler=SAMPLERS["nuts_fast"],
     tier="primary",
     short_doc=(
         "NUTS photometry recipe: 4 chains x (150 warmup + 300 draws), no burn-in, target 0.8; "
@@ -318,6 +464,7 @@ register_backend(
 # on 2026-05-22 (issue #231). See docs/dev/benchmarks/2026-05-22_inference_backend_validation.md.
 register_backend(
     "laplace",
+    sampler=SAMPLERS["laplace"],
     tier="primary",
     short_doc="Laplace approximation around the MAP (cold ~5-9s, warm ~1-2s, ~3 GB)",
     legacy_fitter=False,
@@ -325,6 +472,7 @@ register_backend(
 
 register_backend(
     "mcmc_hmc",
+    sampler=SAMPLERS["hmc"],
     tier="primary",
     short_doc=(
         "Hamiltonian Monte Carlo (cold ~21s, ~5 GB on D=6-7). "
@@ -336,10 +484,14 @@ register_backend(
     requires=("blackjax",),
     legacy_fitter=False,
     accepts_precondition=True,
+    chain_program=HMC,
+    adaptation_rule=_hmc_adaptation_rule,
+    compile_plan=_hmc_compile_plan,
 )(_ctx_run_hmc)
 
 register_backend(
     "hmc_is",
+    sampler=SAMPLERS["hmc_is"],
     tier="experimental",
     short_doc=(
         "HMC posterior + importance-sampled log-evidence (cold ~30s at D=6; "
@@ -350,8 +502,25 @@ register_backend(
     accepts_precondition=True,
 )(_ctx_run_hmc_is)
 
+
+def _dynamic_hmc_adaptation_rule(kwargs: dict):
+    """Return the HMC window adaptation dynamic HMC tunes with, for the mass policy in ``kwargs``.
+
+    As for :func:`_hmc_adaptation_rule`, ``dense_mass_matrix`` must already be resolved to
+    a bool; the ``None`` (auto) policy goes through ``resolve_dense_mass_gate`` first.
+    """
+    dense = kwargs.get("dense_mass_matrix")
+    if dense is None:
+        raise ValueError(
+            "mcmc_dynamic_hmc adaptation rule needs dense_mass_matrix resolved to True or "
+            "False; resolve the auto policy with resolve_dense_mass_gate first"
+        )
+    return WINDOW_HMC(DYNAMIC_HMC_TUNING_LEAPFROG_STEPS, not bool(dense))
+
+
 register_backend(
     "mcmc_dynamic_hmc",
+    sampler=SAMPLERS["dynamic_hmc"],
     tier="experimental",
     short_doc=(
         "Dynamic HMC, fast (cold ~19s) but chains under-mix at default "
@@ -361,10 +530,33 @@ register_backend(
     requires=("blackjax",),
     legacy_fitter=False,
     accepts_precondition=True,
+    chain_program=DYNAMIC_HMC,
+    adaptation_rule=_dynamic_hmc_adaptation_rule,
+    compile_plan=_dynamic_hmc_compile_plan,
 )(_ctx_run_dynamic_hmc)
+
+
+def _ghmc_adaptation_rule(kwargs: dict):
+    """Return the MEADS adaptation GHMC always runs; its ``dense_mass_matrix`` is inert.
+
+    GHMC's momentum generator is diagonal whatever the mass policy, so no policy in
+    ``kwargs`` changes the adaptation.
+    """
+    return MEADS
+
+
+def _ghmc_compile_adaptation_rule(kwargs: dict):
+    """Return the diagonal HMC window that ``compile()`` warms GHMC with.
+
+    The precompilation pass has always warmed the window pairing, which the flat seam
+    also runs; ``run()`` uses MEADS (:func:`_ghmc_adaptation_rule`).
+    """
+    return WINDOW_GHMC
+
 
 register_backend(
     "mcmc_ghmc",
+    sampler=SAMPLERS["ghmc"],
     tier="broken",
     short_doc=(
         "[POOR MIXING] Generalized HMC, fast (cold ~17s) but R-hat ≈ 2.5-3.1 "
@@ -379,10 +571,15 @@ register_backend(
     ),
     requires=("blackjax",),
     legacy_fitter=False,
+    chain_program=GHMC,
+    adaptation_rule=_ghmc_adaptation_rule,
+    compile_adaptation_rule=_ghmc_compile_adaptation_rule,
+    compile_plan=_ghmc_compile_plan,
 )(_ctx_run_ghmc)
 
 register_backend(
     "mcmc_mclmc",
+    sampler=SAMPLERS["mclmc"],
     tier="broken",
     short_doc=(
         "[POOR MIXING] Microcanonical Langevin MC. The earlier quarantine "
@@ -414,6 +611,7 @@ register_backend(
 # ── Experimental backends ────────────────────────────────────────────────
 register_backend(
     "mcmc_chees",
+    sampler=SAMPLERS["chees"],
     tier="experimental",
     short_doc=(
         "ChEES-HMC: one trajectory length learned from cross-chain statistics, "
@@ -431,6 +629,7 @@ register_backend(
 
 register_backend(
     "mcmc_smc",
+    sampler=SAMPLERS["smc"],
     tier="experimental",
     short_doc=(
         "Tempered Sequential Monte Carlo: a particle population annealed from "
@@ -451,8 +650,19 @@ register_backend(
     accepts_precondition=True,
 )(_ctx_run_smc)
 
+
+def _first_order_adaptation_rule(kwargs: dict):
+    """Return dual averaging on the step size: the first-order family has no mass to tune.
+
+    Barker and MALA keep the identity metric whatever ``precondition`` says, so no
+    policy in ``kwargs`` changes the adaptation.
+    """
+    return DUAL_AVERAGING
+
+
 register_backend(
     "mcmc_barker",
+    sampler=SAMPLERS["barker"],
     tier="experimental",
     short_doc=(
         "Barker-proposal MCMC: one gradient per step, no trajectory, no tree, "
@@ -465,10 +675,14 @@ register_backend(
     requires=("blackjax",),
     legacy_fitter=False,
     accepts_precondition=True,
+    chain_program=FIRST_ORDER,
+    adaptation_rule=_first_order_adaptation_rule,
+    compile_plan=_first_order_compile_plan_for("barker"),
 )(_ctx_run_barker)
 
 register_backend(
     "mcmc_mala",
+    sampler=SAMPLERS["mala"],
     tier="experimental",
     short_doc=(
         "MALA. Exists as the CONTROL for mcmc_barker -- same code path, same "
@@ -480,10 +694,14 @@ register_backend(
     requires=("blackjax",),
     legacy_fitter=False,
     accepts_precondition=True,
+    chain_program=FIRST_ORDER,
+    adaptation_rule=_first_order_adaptation_rule,
+    compile_plan=_first_order_compile_plan_for("mala"),
 )(_ctx_run_mala)
 
 register_backend(
     "mcmc_hmc_lowrank",
+    sampler=SAMPLERS["hmc_lowrank"],
     tier="experimental",
     short_doc=(
         "Fixed-L HMC whose mass matrix is a rank-k correction to a diagonal, "
@@ -501,6 +719,7 @@ register_backend(
 
 register_backend(
     "mcmc_adjusted_mclmc",
+    sampler=SAMPLERS["adjusted_mclmc"],
     tier="experimental",
     short_doc=(
         "Adjusted microcanonical Langevin (cold ~60s, ~3x compile premium over "
@@ -513,6 +732,7 @@ register_backend(
 
 register_backend(
     "mcmc_ess",
+    sampler=SAMPLERS["ess"],
     tier="experimental",
     short_doc=(
         "Elliptical slice sampling, cheap (cold ~10s, ~2 GB) but assumes a "
@@ -524,6 +744,7 @@ register_backend(
 
 register_backend(
     "vi_fullrank",
+    sampler=SAMPLERS["vi_fullrank"],
     tier="experimental",
     short_doc=(
         "Full-rank Gaussian VI (BlackJAX fullrank_vi): SGD on the ELBO over a "
@@ -546,6 +767,7 @@ register_backend(
 
 register_backend(
     "vi_meanfield",
+    sampler=SAMPLERS["vi_meanfield"],
     tier="experimental",
     short_doc=(
         "Mean-field Gaussian VI (BlackJAX meanfield_vi): a DIAGONAL Gaussian, "
@@ -566,6 +788,7 @@ register_backend(
 
 register_backend(
     "nss",
+    sampler=SAMPLERS["nss"],
     tier="primary",
     short_doc=(
         "Vectorized nested sampling: returns Bayesian evidence (log Z) and posterior samples. "
@@ -576,6 +799,7 @@ register_backend(
 
 register_backend(
     "pathfinder",
+    sampler=SAMPLERS["nuts_pathfinder"],
     tier="experimental",
     short_doc=(
         "[NARROW ERROR BARS] Pathfinder reports uncertainties up to 9x too small "

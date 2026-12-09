@@ -53,7 +53,11 @@ pytestmark = pytest.mark.contract
 # Substrings that mark a refusal as designed rather than broken.
 ALLOWED_REFUSALS = (
     "not yet validated against the DSPS forward path",
+    "is the diffuse-ISM screen law only",  # chevallard13 as a non-law_diff slot (#3178)
     "At least one additive (smooth) SFH component required",
+    # Current-episode types (#3177) splice over a smooth member, so they are
+    # refused alone and built as ``['delayed', name]``.
+    "needs a smooth member to splice over",
     "model protocol surface incomplete",  # MAPPINGS AGN backend (#2082)
     # FIRRC radio blocks normalize against L_ir and refuse to build without a
     # dust component rather than returning a silently zero SED (#2106).
@@ -62,6 +66,9 @@ ALLOWED_REFUSALS = (
     # because it composes into custom models but refused as a model's only dust
     # emitter — standalone it re-emits a measured 1.8925e-04 of L_ir.
     "is a PAH building block, not an energy-balanced dust emission model",
+    # ``met={'type': 'table'}`` with no Z(t) source refuses at build (#2425); the
+    # grammar carries no table, so it builds only under ``sfh={'type': 'table'}``.
+    "requires met_table_log_age_yr",
 )
 
 #: Wordings that mark a ``ValueError`` as *absent data* rather than a refusal.

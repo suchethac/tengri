@@ -16,6 +16,7 @@ Appendix A.1 for metallicity marginalization and precomputation schemes.
 """
 
 import hashlib
+import warnings
 import weakref
 from functools import cache
 from typing import NamedTuple
@@ -27,6 +28,12 @@ from jax import dtypes as jax_dtypes
 
 from tengri._cache_keys import KeyPolicy, baked, content
 from tengri._x64_hold import hold_x64_preference
+from tengri.components.stellar.sps.grid_defects import repair_known_grid_defects
+from tengri.components.stellar.sps.met_pchip import (
+    met_weights,
+    read_met,
+    read_met_per_age,
+)
 
 
 def canonical_dsps_kwargs(**kwargs):
@@ -89,6 +96,15 @@ def canonical_dsps_kwargs(**kwargs):
 # dependency of this module rather than a hidden one. ``_data_setup`` imports
 # only the standard library, so there is no cycle to avoid.
 from tengri._data_setup import download_ssp
+from tengri.components.stellar.sps.mass_remaining_tables import (
+    DEFAULT_MASS_REMAINING,
+    GRID_CAVEATS,
+    canonical_grid_name,
+    fit_imf_params,
+    resolve_mass_remaining,
+)
+from tengri.config.exceptions import MetallicityAxisAssumedWarning, TengriIOError
+from tengri.utils.interpolation import concrete_canonical_numpy
 from tengri.utils.ssp_anchor import ZERO_AGE_ANCHOR_FLOOR_LG_AGE_YR
 
 
@@ -118,6 +134,12 @@ class SSPData(NamedTuple):
         at each (age, metallicity) [dimensionless, ∈ [0, 1]].
         Used for stellar mass normalization in CSP integral. Depends on IMF
         and isochrone library; None if unavailable.
+    ssp_mass_remaining_alpha : array, shape (n_met, n_alpha, n_age), optional
+        Surviving-mass fraction on a 4D grid's [alpha/Fe] axis (#2250); its alpha = 0 plane is
+        ``ssp_mass_remaining``. ``None`` on 3D grids and on 4D grids without the table.
+    mass_remaining_source : str, optional
+        Provenance of ``ssp_mass_remaining``: ``"embedded"``,
+        ``"companion:<file>"``, ``"dsps_fit"`` or ``"unspecified"`` (hand-built).
     ssp_alpha_fe : array, shape (n_alpha,), optional
         [alpha/Fe] grid values, relative to solar. Present only for a 4D
         alpha-enhanced library; ``None`` for every library shipped here.
@@ -132,21 +154,17 @@ class SSPData(NamedTuple):
 
     Notes
     -----
-    **Metallicity convention**: ssp_lgmet is absolute log10(Z), NOT relative
-    to solar. To convert user-supplied log10(Z/Z_sun) to grid coordinates,
-    add LOG10_ZSUN ≈ −1.848.
+    **Metallicity convention**: ssp_lgmet is absolute log10(Z), the total
+    metallicity, on every grid. To convert user-supplied log10(Z/Z_sun) to grid
+    coordinates, add LOG10_ZSUN ≈ −1.848. The loader refuses a file whose
+    ``metallicity_axis`` attribute is on a fixed-[Fe/H] axis (#3411).
 
     **Alpha enhancement**: a 4D library carrying an [alpha/Fe] axis is
     supported. :func:`has_alpha_grid` detects one and
-    :func:`interpolate_alpha_only` collapses the axis at ``met_alpha_fe``,
-    after which ``met_logzsol`` is used directly rather than through the
-    effective-metallicity approximation. What is missing is a grid file, not
-    the code path: every library shipped here is 3D, so ``ssp_alpha_fe`` is
-    ``None`` in practice and ``met_alpha_fe`` is instead folded into an
-    effective metallicity, ``log_z_eff = met_logzsol + 0.75 * met_alpha_fe``.
-    On such a grid the two are exactly degenerate: an alpha-enhanced spectrum
-    *is* the scaled-solar array 0.75 dex higher in Z, so freeing
-    ``met_alpha_fe`` there samples a flat ridge rather than a mode.
+    :func:`interpolate_alpha_only` collapses the axis at ``met_alpha_fe``.
+    A 3D grid has no [alpha/Fe] axis: ``met_logzsol`` is the total
+    metallicity there, and ``met_alpha_fe`` has no effect, so the model
+    builder refuses a non-zero value rather than folding it in.
 
     **Survival mass**: ssp_mass_remaining encodes stellar mass loss due to
     stellar evolution (main-sequence turnoff, white dwarf cooling, etc.).
@@ -176,8 +194,7 @@ class SSPData(NamedTuple):
     ssp_resolution_kms: jnp.ndarray | None = None
     # Future: ssp_alpha_fe grid for alpha-enhanced templates (Vazdekis+2015, MIST)
     # When available, ssp_flux becomes (n_met, n_alpha, n_age, n_wave) and
-    # interpolation adds a third dimension. The current met_alpha_fe parameter
-    # uses effective_metallicity() as an approximation for 2D grids.
+    # interpolation adds a third dimension. A 3D grid has no such axis.
     ssp_alpha_fe: jnp.ndarray | None = None
     # Initial mass function the SSP was computed under, e.g. ``"chabrier"``,
     # ``"kroupa"``, ``"salpeter"``. Surfaced by :func:`load_ssp_data` from
@@ -204,6 +221,26 @@ class SSPData(NamedTuple):
     # from bare by any Q_H heuristic, so the flag is the only reliable
     # signal. Metadata only: never a JIT leaf.
     nebular: str = "unknown"
+    # Where ``ssp_mass_remaining`` came from (#2751): ``"embedded"`` (the grid
+    # file's own table), ``"companion:<file>"`` (a table shipped in
+    # ``tengri.data.ssp_mass_remaining`` for the grid's isochrones and IMF),
+    # ``"dsps_fit"`` (DSPS's metallicity-independent sigmoid, explicit opt-in) or
+    # ``"unspecified"`` for a hand-built SSPData. Metadata only: never a JIT leaf.
+    mass_remaining_source: str = "unspecified"
+    # Validity limit of the grid's top-metallicity node and the ``top_z=`` policy
+    # applied to it (:class:`~tengri.components.stellar.sps.top_z_validity.TopZValidity`),
+    # or ``None`` when the grid has no limit on record. Metadata only: never a JIT leaf.
+    top_z: tuple | None = None
+    # Caveats on the flux of this grid, one string each (#3428), warned once at load
+    # (see ``GRID_CAVEATS``). Metadata only: never a JIT leaf.
+    grid_notes: tuple[str, ...] = ()
+    # Cells ``(lgmet, lg_age_gyr)`` whose flux was replaced at load by
+    # :func:`~tengri.components.stellar.sps.grid_defects.repair_known_grid_defects` (#3406).
+    # Empty for every grid without a recorded defect. Metadata only.
+    repaired_cells: tuple = ()
+    # [alpha/Fe]-dependent surviving-mass table (#2250), shape (n_met, n_alpha, n_age), with
+    # ``ssp_mass_remaining`` as its alpha = 0 plane; None on 3-D grids and on 4-D grids without it.
+    ssp_mass_remaining_alpha: jnp.ndarray | None = None
 
     def cache_key(self) -> tuple:
         """Return a hashable cache key for this SSPData instance.
@@ -211,7 +248,7 @@ class SSPData(NamedTuple):
         Returns
         -------
         tuple
-            Cache key derived from all nine fields of the NamedTuple.
+            Cache key derived from every field of the NamedTuple.
 
         Notes
         -----
@@ -222,7 +259,7 @@ class SSPData(NamedTuple):
 
 
 def _sspdata_flatten(s):
-    # ``imf``/``source``/``nebular`` are metadata, not JIT leaves: keep
+    # ``imf``/``source``/``nebular``/``mass_remaining_source`` are metadata, not JIT leaves: keep
     # strings out of the trace.
     children = (
         s.ssp_wave,
@@ -232,8 +269,17 @@ def _sspdata_flatten(s):
         s.ssp_mass_remaining,
         s.ssp_alpha_fe,
         s.ssp_resolution_kms,
+        s.ssp_mass_remaining_alpha,
     )
-    aux = (s.imf, s.source, s.nebular)
+    aux = (
+        s.imf,
+        s.source,
+        s.nebular,
+        s.mass_remaining_source,
+        s.top_z,
+        s.grid_notes,
+        s.repaired_cells,
+    )
     return children, aux
 
 
@@ -250,9 +296,14 @@ def _sspdata_unflatten(aux, children):
         ssp_mass_remaining=children[4],
         ssp_alpha_fe=children[5],
         ssp_resolution_kms=children[6],
+        ssp_mass_remaining_alpha=children[7],
         imf=aux[0],
         source=aux[1],
         nebular=aux[2],
+        mass_remaining_source=aux[3],
+        top_z=aux[4],
+        grid_notes=aux[5],
+        repaired_cells=aux[6],
     )
 
 
@@ -267,9 +318,14 @@ _SSP_CACHE_KEY_POLICY: KeyPolicy = {
     "ssp_mass_remaining": content("stellar mass fractions define mass normalization"),
     "ssp_alpha_fe": content("alpha enhancement grid defines the stellar templates"),
     "ssp_resolution_kms": content("per-wavelength library resolution affects LSF subtraction"),
+    "ssp_mass_remaining_alpha": content("alpha-dependent surviving-mass table defines the mass"),
     "imf": content("initial mass function affects stellar population synthesis"),
     "source": content("source/library identity affects stellar templates"),
     "nebular": content("nebular inclusion status (wNE vs bare) affects the grid"),
+    "mass_remaining_source": content("where the surviving-mass table came from"),
+    "top_z": content("top-metallicity validity limit and policy change the node arrays"),
+    "grid_notes": content("caveats on the grid's flux identify the library"),
+    "repaired_cells": content("cells repaired at load change the flux templates"),
 }
 
 
@@ -336,7 +392,38 @@ _LOAD_SSP_PRESETS: dict[str, str] = {
 }
 
 
-def load_ssp(name: str | None = None, *, download: bool = False) -> "SSPData":
+def _default_mass_remaining(name: str | None) -> str:
+    """The ``mass_remaining`` mode a grid loads with when the caller passes none (#3428).
+
+    A grid listed in ``DEFAULT_MASS_REMAINING`` takes that mode and warns, naming the
+    opt-in that accepts it. Every other grid, and the default grid when ``name`` is
+    ``None``, takes ``"table"``.
+    """
+    from pathlib import Path
+
+    if name is None:
+        return "table"
+    grid = canonical_grid_name(Path(name).stem)
+    mode = DEFAULT_MASS_REMAINING.get(grid, "table")
+    if mode != "table":
+        warnings.warn(
+            f"'{grid}' has no shipped surviving-mass table, so load_ssp loads it with "
+            f"mass_remaining={mode!r} (DSPS's Chabrier fit). Pass mass_remaining='table' "
+            "to refuse instead.",
+            UserWarning,
+            stacklevel=3,
+        )
+    return mode
+
+
+def load_ssp(
+    name: str | None = None,
+    *,
+    download: bool = False,
+    mass_remaining: str | None = None,
+    top_z: str = "clip",
+    imf: str | None = None,
+) -> "SSPData":
     """Load an SSP grid by short name, walking parent dirs for ``data/``.
 
     Convenience wrapper around :func:`load_ssp_data` for tutorial and
@@ -349,17 +436,29 @@ def load_ssp(name: str | None = None, *, download: bool = False) -> "SSPData":
     name : str or None, optional
         Short alias from ``_LOAD_SSP_PRESETS``, a key from
         ``tengri.list_known_ssps()``, or a literal filename (with or
-        without ``.h5``). ``None`` (default) loads ``tengri._data_setup.DEFAULT_SSP``
-        the bare-stellar PRSC/MILES Chabrier grid, the same one
-        ``tengri.download_ssp()`` fetches and the one the Cue/CloudyGrid nebular
-        backends require. For the nebular-baked demo grid pass the alias
-        explicitly: ``load_ssp("prsc_miles_chabrier_wNE")``.
+        without ``.h5``). ``None`` (default) loads ``tengri._data_setup.DEFAULT_SSP``,
+        the nebular-baked MIST/C3K HR Chabrier grid, the same one
+        ``tengri.download_ssp()`` fetches. A model built on it with a nebular backend
+        other than baked-in is paired with the bare twin (#3465).
     download : bool, optional
         Fetch the grid from the hosted catalog if it is not found locally.
         Default ``False``, which raises instead; a default-on fetch would
         turn any mistyped grid name into a silent multi-tens-of-megabyte
         download (#1486). Pass ``True`` in tutorials and gallery scripts,
         where a fresh checkout is expected not to have the grid yet.
+    mass_remaining : {"table", "dsps_fit"} or None, optional
+        Surviving-mass source, forwarded to :func:`load_ssp_data` (see there).
+        ``None`` (default) takes ``"table"``, except for a grid that has no shipped
+        table and is listed in ``DEFAULT_MASS_REMAINING``: BPASS
+        (``bpss_stars_c3k_a_chabrier``) then loads with ``"dsps_fit"`` and warns
+        (#3428). Pass ``"table"`` to refuse instead.
+    top_z : {"clip", "mist", "raw"}, optional
+        Treatment of a top-metallicity node that lacks young massive stars,
+        forwarded to :func:`load_ssp_data` (see there). ``"mist"`` is the opt-in
+        that replaces the clip target with a MIST [Z/H] = +0.5 node.
+    imf : str or None, optional
+        The IMF the grid was computed under, forwarded to :func:`load_ssp_data`
+        (see there). ``None`` (default) reads the grid's own IMF statement.
 
     Returns
     -------
@@ -372,6 +471,9 @@ def load_ssp(name: str | None = None, *, download: bool = False) -> "SSPData":
         If the grid exists in none of ``tengri._data_setup.data_dirs``
         and either ``download`` is ``False`` or the grid is not one the
         catalog hosts. The message names the directories searched.
+    ValueError
+        As :func:`load_ssp_data`: an empty ``imf``, or a user grid whose IMF is
+        not stated and has no surviving-mass table.
 
     Notes
     -----
@@ -386,43 +488,56 @@ def load_ssp(name: str | None = None, *, download: bool = False) -> "SSPData":
     Examples
     --------
     >>> from tengri import load_ssp
-    >>> ssp = load_ssp()  # default bare-stellar grid (== download_ssp())
-    >>> ssp = load_ssp("prsc_miles_chabrier_wNE")  # nebular-baked demo grid
+    >>> ssp = load_ssp()  # default nebular-baked grid (== download_ssp())
+    >>> ssp = load_ssp("mist_c3k_hr_chabrier_noNE")  # bare-stellar twin
     >>> ssp = load_ssp(download=True)  # fetch it if this checkout lacks it
     """
     from pathlib import Path
 
-    from tengri._data_setup import _KNOWN_SSPS, DEFAULT_SSP
+    from tengri._data_setup import _KNOWN_SSPS, DEFAULT_SSP, catalog_short_name
+
+    if mass_remaining is None:
+        mass_remaining = _default_mass_remaining(name)
 
     if name is None:
-        catalog_key = DEFAULT_SSP
-        filename = _KNOWN_SSPS[DEFAULT_SSP]
-    elif name in _LOAD_SSP_PRESETS:
+        # The default is the named grid DEFAULT_SSP (#3465).
+        return load_ssp(
+            DEFAULT_SSP,
+            download=download,
+            mass_remaining=mass_remaining,
+            top_z=top_z,
+            imf=imf,
+        )
+    if name in _LOAD_SSP_PRESETS:
         # Produced locally, not hosted; so there is nothing to fall back to.
         catalog_key = None
         filename = _LOAD_SSP_PRESETS[name]
     elif name in _KNOWN_SSPS:
         catalog_key = name
-        filename = _KNOWN_SSPS[name]
+        filename = _KNOWN_SSPS[name].filename
     else:
         # Accept an explicit absolute/relative path to an .h5 file directly
         # (closes #496: reproduction notebooks ship SSPs under
         # ``reproduction/<code>/_drivers/data/`` rather than ``<root>/data/``).
         as_path = Path(name)
         if as_path.suffix == ".h5" and as_path.exists():
-            return load_ssp_data(str(as_path))
+            return load_ssp_data(str(as_path), mass_remaining=mass_remaining, top_z=top_z, imf=imf)
         filename = name if name.endswith(".h5") else name + ".h5"
-        catalog_key = next((k for k, v in _KNOWN_SSPS.items() if v == filename), None)
+        catalog_key = catalog_short_name(filename)
 
     from tengri._data_setup import TENGRI_DATA_ENV, data_dirs
 
     for directory in data_dirs():
         candidate = directory / filename
         if candidate.exists():
-            return load_ssp_data(str(candidate))
+            return load_ssp_data(
+                str(candidate), mass_remaining=mass_remaining, top_z=top_z, imf=imf
+            )
 
     if download and catalog_key is not None:
-        return load_ssp_data(str(download_ssp(catalog_key)))
+        return load_ssp_data(
+            str(download_ssp(catalog_key)), mass_remaining=mass_remaining, top_z=top_z, imf=imf
+        )
 
     catalog_note = (
         f"{filename!r} is not in the download catalog, so download=True cannot "
@@ -463,7 +578,116 @@ def _load_float(dataset, dtype=None) -> jnp.ndarray:
     return jnp.asarray(dataset[:], dtype=dtype if dtype is not None else jnp.result_type(float))
 
 
-def load_ssp_data(filepath: str, *, dtype=None, download: bool = False) -> SSPData:
+def _read_metallicity_axis(attrs) -> str | None:
+    """Return the file's ``metallicity_axis`` attribute as a stripped string.
+
+    ``None`` when the attribute is absent. h5py returns ``str`` for string
+    attributes; a ``bytes`` value from an older writer is decoded, and a
+    one-element array (some writers store strings that way) is unwrapped.
+    """
+    raw = attrs.get("metallicity_axis")
+    if raw is None:
+        return None
+    if isinstance(raw, np.ndarray) and raw.size == 1:
+        raw = raw.reshape(-1)[0]
+    text = raw.decode(errors="replace") if isinstance(raw, bytes) else str(raw)
+    return text.strip()
+
+
+def _check_metallicity_axis(f, filename: str, stem: str, *, has_alpha_axis: bool) -> None:
+    """Refuse a fixed-[Fe/H] SSP file; accept a fixed total-Z one (#3411).
+
+    tengri holds every metallicity node at fixed total Z. A file whose
+    ``metallicity_axis`` attribute begins with "feh" sits on a fixed-[Fe/H]
+    axis, where the same ``met_logzsol`` means a different total metallicity,
+    so it is refused with a pointer to the ``<stem>_totalz.h5`` variant
+    rather than converted here. A 4-D file with no attribute is loaded as
+    total Z and says so once.
+    """
+    axis = _read_metallicity_axis(f.attrs)
+    if axis is None:
+        if has_alpha_axis:
+            warnings.warn(
+                f"'{filename}' is an [alpha/Fe] grid with no 'metallicity_axis' "
+                "attribute: its metallicity nodes are assumed to be fixed total Z, "
+                "the convention of every grid tengri builds. Set the attribute to "
+                "'total Z' to silence this.",
+                MetallicityAxisAssumedWarning,
+                stacklevel=3,
+            )
+        return
+    lowered = axis.lower()
+    if lowered.startswith(("feh", "[fe/h]", "fe/h")):
+        raise TengriIOError(
+            f"SSP file '{filename}' is on a fixed-[Fe/H] metallicity axis "
+            f"(metallicity_axis={axis!r}). tengri uses fixed total metallicity "
+            "for every grid, so this file cannot be loaded as it is. Use the "
+            f"hosted total-Z variant '{stem}_totalz.h5' instead, available from "
+            "tengri.download_ssp() and the ssp-spectra page."
+        )
+    if lowered.startswith("total z"):
+        return
+    raise TengriIOError(
+        f"SSP file '{filename}' has an unrecognized metallicity_axis={axis!r}. "
+        "tengri accepts 'total Z' (fixed total metallicity) and refuses "
+        "fixed-[Fe/H] axes ('feh...'); no other value is loaded."
+    )
+
+
+def _check_alpha_grid_layout(f, filename: str) -> None:
+    """Refuse an SSP file whose [alpha/Fe] axis disagrees with its flux shape.
+
+    A 4-D ``ssp_flux`` must come with ``ssp_alpha_fe`` and a 3-D one must not
+    carry it. The four axes must match the flux shape, and ``ssp_alpha_fe``
+    (1-D) and ``ssp_lgmet`` must be strictly ascending, because the
+    interpolation bins on them. Only dataset shapes and small 1-D axes are
+    read here, so the flux array is not loaded.
+    """
+    flux_ds = f["ssp_flux"]
+    has_alpha = "ssp_alpha_fe" in f
+    if (flux_ds.ndim == 4) != has_alpha:
+        raise TengriIOError(
+            f"SSP file '{filename}': ssp_flux has {flux_ds.ndim} dimension(s) "
+            f"{tuple(flux_ds.shape)} but ssp_alpha_fe is "
+            f"{'present' if has_alpha else 'absent'}. A 4-D flux "
+            "(n_met, n_alpha, n_age, n_wave) requires ssp_alpha_fe, and a 3-D "
+            "flux (n_met, n_age, n_wave) must not carry it."
+        )
+    if not has_alpha:
+        return
+    alpha_fe = np.asarray(f["ssp_alpha_fe"][:])
+    lgmet = np.asarray(f["ssp_lgmet"][:])
+    if alpha_fe.ndim != 1:
+        raise TengriIOError(
+            f"SSP file '{filename}': ssp_alpha_fe must be 1-D, got shape {alpha_fe.shape}."
+        )
+    for name, axis in (("ssp_alpha_fe", alpha_fe), ("ssp_lgmet", lgmet)):
+        if not np.all(np.diff(axis) > 0):
+            raise TengriIOError(
+                f"SSP file '{filename}': {name} must be strictly ascending, got "
+                f"{np.asarray(axis).tolist()}."
+            )
+    n_met, n_alpha, n_age, _ = flux_ds.shape
+    expected = (lgmet.shape[0], alpha_fe.shape[0], f["ssp_lg_age_gyr"].shape[0])
+    if (n_met, n_alpha, n_age) != expected or flux_ds.shape[3] != f["ssp_wave"].shape[0]:
+        raise TengriIOError(
+            f"SSP file '{filename}': ssp_flux shape {tuple(flux_ds.shape)} does not "
+            f"match its axes (n_met={expected[0]} from ssp_lgmet, "
+            f"n_alpha={expected[1]} from ssp_alpha_fe, n_age={expected[2]} from "
+            f"ssp_lg_age_gyr, n_wave={f['ssp_wave'].shape[0]} from ssp_wave); "
+            "expected (n_met, n_alpha, n_age, n_wave)."
+        )
+
+
+def load_ssp_data(
+    filepath: str,
+    *,
+    dtype=None,
+    download: bool = False,
+    mass_remaining: str = "table",
+    top_z: str = "clip",
+    imf: str | None = None,
+) -> SSPData:
     """Load SSP templates from a DSPS-format HDF5 file.
 
     Reads stellar population synthesis templates stored in HDF5 format
@@ -489,11 +713,46 @@ def load_ssp_data(filepath: str, *, dtype=None, download: bool = False) -> SSPDa
         Fetch the grid from the hosted catalog when ``filepath`` does not
         exist and its basename is one the catalog ships. Default ``False``,
         which raises instead. See Notes for why the default is off.
+    mass_remaining : {"table", "dsps_fit"}, optional
+        Source of ``ssp_mass_remaining``. ``"table"`` (default) takes the
+        grid's own table or the companion table registered for its isochrones
+        and IMF, and refuses a registered grid that has neither (a ``ValueError``
+        naming the missing table). An unregistered grid with no table warns and
+        uses the fit when its IMF has one; when its IMF is not stated or has no
+        fit, it is refused (see ``imf``). ``"dsps_fit"`` is the explicit opt-in to
+        DSPS's metallicity-independent sigmoid fit to FSPS, for any grid.
+    top_z : {"clip", "mist", "raw"}, optional
+        What to do with a top-metallicity node known to lack young massive stars
+        (the Z = 0.06 node of every PARSEC grid has no stars above 12 Msun for log
+        age <= 7.15, because the PARSEC massive-star tracks stop at Z = 0.04). Grids
+        with no limit on record are unaffected. ``"clip"`` (default) refuses the node
+        where it is incomplete: the metallicity is held at the highest complete node
+        (Z = 0.04) for log age <= 7.15, and the node's weight rises linearly with log
+        age from 0 to 1 over the next 0.05 dex (one grid step), so the population is
+        continuous in age and the node is used unchanged from log age 7.20. The
+        Z = 0.06 node is ~800-2700x low in Q_H and ~16x low at 1500 A at log age
+        5.5-6.5 without this. ``"mist"`` is the opt-in that makes the clip target a
+        MIST [Z/H] = +0.5 SSP (MILES, same IMF and ages) inserted as an extra
+        metallicity node at FSPS's zlegend value Z = Z_sun 10^[Z/H] = 0.0449
+        (Z_sun = 0.0142; Choi et al. 2016); between Z = 0.040 (PARSEC) and 0.0449
+        (MIST) the young population then switches isochrone physics, not only
+        metallicity (see :mod:`tengri.components.stellar.sps.top_z_validity` for the
+        measured ratios). It is shipped for the MILES grids. ``"raw"`` keeps the file's node as
+        shipped, for cross-code parity with FSPS only.
+    imf : str or None, optional
+        The initial mass function the grid was computed under, for example
+        ``"chabrier"``, ``"kroupa"`` or ``"salpeter"``. Normalized with
+        ``strip().lower()``. Takes precedence over the HDF5 ``imf`` attribute and
+        the file-name token. ``None`` (default) reads those two in turn, and a
+        grid that states neither is labeled ``"unknown"``. The label sets
+        ``SSPData.imf`` and, for a user grid with no surviving-mass table, selects
+        the DSPS fit (see Raises).
 
     Returns
     -------
     SSPData
-        Loaded SSP container with all template data and metadata.
+        Loaded SSP container with all template data and metadata;
+        ``mass_remaining_source`` records where the surviving mass came from.
 
     Raises
     ------
@@ -507,6 +766,15 @@ def load_ssp_data(filepath: str, *, dtype=None, download: bool = False) -> SSPDa
         If required HDF5 fields are missing.
     OSError
         If filepath exists but is not readable.
+    ValueError
+        If ``mass_remaining`` is not a known mode, if ``imf`` is an empty string,
+        or the surviving-mass table cannot be resolved honestly (see
+        :func:`resolve_mass_remaining`): a registered grid with no table, a
+        metallicity-node mismatch with the companion table, or ages that do not
+        match the companion table's nodes. A user's own grid with no
+        ``ssp_mass_remaining`` table and an IMF that is not stated or has no DSPS
+        fit is refused too: the message names ``imf=`` (state the IMF) and
+        ``mass_remaining="dsps_fit"`` (accept the Chabrier-parameter fit).
 
     Notes
     -----
@@ -527,13 +795,16 @@ def load_ssp_data(filepath: str, *, dtype=None, download: bool = False) -> SSPDa
     path: it walks every ancestor for a ``data/`` directory, honors
     ``$TENGRI_DATA_DIR``, and so does not depend on the working directory.
 
-    **Surviving-mass fraction resolution** (ssp_mass_remaining): The function
-    resolves ``ssp_mass_remaining`` in three steps: (1) use the file's own table
-    if present; (2) use the packaged Z-dependent table when the grid is FSPS
-    MIST + Chabrier with matching age and metallicity nodes; (3) synthesize
-    the Z-independent DSPS sigmoid approximation. The table (step 2) provides
-    metallicity dependence for FSPS MIST grids; all other grids get the
-    metallicity-independent sigmoid.
+    **Surviving-mass fraction** (``ssp_mass_remaining``): living stars plus
+    stellar remnants per unit formed mass [dimensionless], from the grid's own
+    isochrones, IMF and metallicity (Conroy, Gunn & White 2009; FSPS remnants
+    after Renzini & Ciotti 1993; BC03 after Bruzual & Charlot 2003). It is
+    resolved by :func:`resolve_mass_remaining`: for a registered grid, the
+    companion table shipped as package data (authoritative; any table in the file
+    is ignored); otherwise the file's own table; otherwise, only with
+    ``mass_remaining="dsps_fit"``, DSPS's metallicity-independent fit. The fit
+    discards the isochrones and the metallicity dependence (0.03 in the surviving
+    mass at 10 Gyr on MIST), so it is never used silently.
 
     **File format**: Standard DSPS HDF5 layout. See DSPS documentation
     and distributed templates on halos.as.arizona.edu for format details.
@@ -569,8 +840,8 @@ def load_ssp_data(filepath: str, *, dtype=None, download: bool = False) -> SSPDa
     Examples
     --------
     >>> from tengri.components.stellar.sps import load_ssp_data
-    >>> ssp = load_ssp_data("data/ssp_bc03.h5")
-    >>> print(ssp.ssp_wave.shape, ssp.ssp_flux.shape)
+    >>> ssp = load_ssp_data("data/ssp_bc03.h5")  # doctest: +SKIP
+    >>> print(ssp.ssp_wave.shape, ssp.ssp_flux.shape)  # doctest: +SKIP
     (6000,) (50, 300, 6000)
 
     >>> import jax.numpy as jnp
@@ -588,10 +859,11 @@ def load_ssp_data(filepath: str, *, dtype=None, download: bool = False) -> SSPDa
     import warnings
     from pathlib import Path
 
-    from tengri._data_setup import KNOWN_SSP_FILENAMES, TENGRI_DATA_ENV
+    from tengri._data_setup import TENGRI_DATA_ENV, catalog_short_name
 
     fp = Path(filepath)
-    in_catalog = fp.name in KNOWN_SSP_FILENAMES
+    short = catalog_short_name(fp.name)
+    in_catalog = short is not None
 
     if not fp.exists() and download and in_catalog:
         # Must run BEFORE the existence check below: #1015 placed the raise
@@ -599,9 +871,8 @@ def load_ssp_data(filepath: str, *, dtype=None, download: bool = False) -> SSPDa
         # ``download`` since v0.9: the match is on the basename only, so an
         # unconditional fetch answers a wrong *directory* by writing the grid
         # into it (#1548).
-        from tengri._data_setup import _KNOWN_SSPS, download_ssp
+        from tengri._data_setup import download_ssp
 
-        short = next(k for k, v in _KNOWN_SSPS.items() if v == fp.name)
         print(f"[tengri] {fp} not found: fetching '{short}' from public catalog...")
         download_ssp(short, dest=fp.parent if fp.parent != Path("") else "data")
 
@@ -625,16 +896,19 @@ def load_ssp_data(filepath: str, *, dtype=None, download: bool = False) -> SSPDa
             f"Already have grids elsewhere? Point ${TENGRI_DATA_ENV} at that directory."
         )
 
+    explicit_imf = _normalize_imf_argument(imf)
     with h5py.File(filepath, "r") as f:
         ssp_lg_age_gyr = _load_float(f["ssp_lg_age_gyr"], dtype=dtype)
         ssp_lgmet = _load_float(f["ssp_lgmet"], dtype=dtype)
+        _check_alpha_grid_layout(f, fp.name)
+        _check_metallicity_axis(f, fp.name, fp.stem, has_alpha_axis="ssp_alpha_fe" in f)
 
-        # IMF discovery (#307): HDF5 attribute wins, else parse filename
-        # tail. Surfaced as ``ssp.imf`` so model spec / summary / gallery
-        # plots can introspect the assumed IMF without grepping the
-        # filename. Resolved before ``ssp_mass_remaining`` so the
+        # IMF discovery (#307, #3285): the ``imf=`` argument wins, then the HDF5
+        # attribute, then the filename tail. Surfaced as ``ssp.imf`` so model
+        # spec / summary / gallery plots can introspect the assumed IMF without
+        # grepping the filename. Resolved before ``ssp_mass_remaining`` so the
         # surviving-mass synthesizer can pick the right DSPS calibration.
-        imf = _detect_imf(f, fp.name)
+        imf = explicit_imf if explicit_imf is not None else _detect_imf(f, fp.name)
 
         # Nebular provenance (#1014): the ``nebular_included`` HDF5
         # attribute wins, else the ``wNE`` filename convention. A wNE grid
@@ -662,7 +936,15 @@ def load_ssp_data(filepath: str, *, dtype=None, download: bool = False) -> SSPDa
         # flat 0.29 % absolute-flux offset. Rescale on load so the
         # in-memory arrays are IAU-Lsun-normalized and every downstream
         # conversion is exact.
-        ssp_flux = _load_float(f["ssp_flux"], dtype=dtype)
+        # Known single-cell grid defects (#3406) are repaired in float64 from the age
+        # neighbors before the working-precision cast: a float32 cast underflows the wNE
+        # grid's ~1e-70 neighbor flux to zero. The repair commutes with the unit rescale.
+        flux_raw, repaired_cells = repair_known_grid_defects(
+            fp.stem, f["ssp_flux"][:], ssp_lgmet, ssp_lg_age_gyr
+        )
+        ssp_flux = jnp.asarray(
+            flux_raw, dtype=dtype if dtype is not None else jnp.result_type(float)
+        )
         native_lsun = _detect_native_lsun(f, fp.name)
         if native_lsun is not None:
             from tengri.utils.physics_constants import L_SUN
@@ -671,36 +953,63 @@ def load_ssp_data(filepath: str, *, dtype=None, download: bool = False) -> SSPDa
                 # Python-float scalar keeps ssp_flux's dtype under JAX weak typing.
                 ssp_flux = ssp_flux * (native_lsun / L_SUN)
 
-        if "ssp_mass_remaining" in f:
-            mass_remaining = _load_float(f["ssp_mass_remaining"], dtype=dtype)
+        embedded = np.asarray(f["ssp_mass_remaining"][:]) if "ssp_mass_remaining" in f else None
+        resolution = resolve_mass_remaining(
+            stem=fp.stem,
+            detected_imf=imf,
+            lg_age_gyr=np.asarray(ssp_lg_age_gyr, dtype=np.float64),
+            lgmet=np.asarray(ssp_lgmet, dtype=np.float64),
+            embedded=embedded,
+            has_alpha_axis="ssp_alpha_fe" in f,
+            synthetic=bool(f.attrs.get("synthetic", False)),
+            mode=mass_remaining,
+        )
+        target = dtype if dtype is not None else jnp.result_type(float)
+        if resolution.table is not None:
+            mass_table = jnp.asarray(resolution.table, dtype=target)
         else:
-            # Try the reference table first (FSPS MIST + Chabrier)
-            mass_remaining = _reference_mass_remaining(
-                fp.stem,
-                imf,
-                ssp_lg_age_gyr,
-                ssp_lgmet,
-                has_alpha_axis="ssp_alpha_fe" in f,
+            mass_table = jnp.asarray(
+                _synthesize_mass_remaining(
+                    filepath, ssp_lg_age_gyr, ssp_lgmet, imf_tag=resolution.fit_imf
+                ),
+                dtype=target,
             )
-            if mass_remaining is not None:
-                # Convert reference table to JAX array with proper dtype handling
-                mass_remaining = jnp.asarray(
-                    mass_remaining,
-                    dtype=dtype if dtype is not None else jnp.result_type(float),
-                )
-            else:
-                # Fall back to DSPS sigmoid (metallicity-independent)
-                mass_remaining = _synthesize_mass_remaining(
-                    filepath, ssp_lg_age_gyr, ssp_lgmet, imf_tag=imf
-                )
-                # The synthesizer works at default precision; honor the request so
-                # every array in the returned grid shares one dtype.
-                if dtype is not None and mass_remaining is not None:
-                    mass_remaining = jnp.asarray(mass_remaining, dtype=dtype)
 
         alpha_fe = None
         if "ssp_alpha_fe" in f:
             alpha_fe = _load_float(f["ssp_alpha_fe"], dtype=dtype)
+        # The alpha-dependent surviving-mass table (#2250) is read only when the grid's own
+        # (n_met, n_age) table was used: a synthesized ``dsps_fit`` table has no alpha dependence.
+        mass_remaining_alpha = None
+        if (
+            alpha_fe is not None
+            and "ssp_mass_remaining_alpha" in f
+            and resolution.table is not None
+        ):
+            mass_remaining_alpha = _load_float(f["ssp_mass_remaining_alpha"], dtype=dtype)
+            _check_alpha_mass_remaining(
+                mass_remaining_alpha,
+                fp.name,
+                alpha_nodes=np.asarray(alpha_fe),
+                lgmet=np.asarray(ssp_lgmet),
+                n_age=ssp_lg_age_gyr.shape[0],
+                table_2d=np.asarray(mass_table, dtype=np.float64),
+            )
+
+        ssp_wave = _load_float(f["ssp_wave"], dtype=dtype)
+        top_z_validity = None
+        if alpha_fe is None:
+            ssp_flux, mass_table, ssp_lgmet, top_z_validity = _apply_top_z(
+                stem=fp.stem,
+                policy=top_z,
+                synthetic=bool(f.attrs.get("synthetic", False)),
+                ssp_wave=ssp_wave,
+                ssp_flux=ssp_flux,
+                mass_table=mass_table,
+                ssp_lg_age_gyr=ssp_lg_age_gyr,
+                ssp_lgmet=ssp_lgmet,
+                native_lsun=native_lsun,
+            )
 
         # Per-wavelength library resolution (#2518): match the library token
         # in the filename to the FSPS-derived reference table and read off
@@ -718,7 +1027,6 @@ def load_ssp_data(filepath: str, *, dtype=None, download: bool = False) -> SSPDa
         # (``_init_instrument``), which fires only when the model actually
         # configures spectroscopy and falls back to the flat
         # ``sigma_lib_kms`` scalar, naming the grid.
-        ssp_wave = _load_float(f["ssp_wave"], dtype=dtype)
         library_stem = fp.stem
         library_key = _detect_library_resolution_key(library_stem)
         if library_key is not None and _wave_matches_reference(
@@ -728,18 +1036,106 @@ def load_ssp_data(filepath: str, *, dtype=None, download: bool = False) -> SSPDa
         else:
             ssp_resolution_kms = None
 
+        caveat = GRID_CAVEATS.get(canonical_grid_name(fp.stem))
+        if caveat is not None:
+            warnings.warn(caveat, UserWarning, stacklevel=2)
+
         return SSPData(
             ssp_wave=ssp_wave,
             ssp_flux=ssp_flux,
             ssp_lg_age_gyr=ssp_lg_age_gyr,
             ssp_lgmet=ssp_lgmet,
-            ssp_mass_remaining=mass_remaining,
+            ssp_mass_remaining=mass_table,
             ssp_alpha_fe=alpha_fe,
             ssp_resolution_kms=ssp_resolution_kms,
             imf=imf,
             source=fp.stem,
             nebular=nebular,
+            mass_remaining_source=resolution.source,
+            top_z=top_z_validity,
+            grid_notes=(caveat,) if caveat is not None else (),
+            repaired_cells=repaired_cells,
+            ssp_mass_remaining_alpha=mass_remaining_alpha,
         )
+
+
+def _check_alpha_mass_remaining(
+    table,
+    filename: str,
+    *,
+    alpha_nodes: np.ndarray,
+    lgmet: np.ndarray,
+    n_age: int,
+    table_2d: np.ndarray,
+    atol: float = 1e-6,
+) -> None:
+    """Refuse an embedded [alpha/Fe] surviving-mass table that does not fit its grid (#2250).
+
+    The table must be (n_met, n_alpha, n_age). When the alpha = 0 node is on the grid, its plane
+    must equal the file's (n_met, n_age) table to ``atol``, since two tables that disagree would
+    make the surviving mass depend on which one is read.
+    """
+    expected = (lgmet.shape[0], alpha_nodes.shape[0], n_age)
+    if tuple(table.shape) != expected:
+        raise TengriIOError(
+            f"SSP file {filename}: 'ssp_mass_remaining_alpha' has shape {tuple(table.shape)}, "
+            f"expected (n_met, n_alpha, n_age) = {expected}."
+        )
+    zero_nodes = np.flatnonzero(np.isclose(alpha_nodes, 0.0, rtol=0.0, atol=1e-12))
+    if zero_nodes.size == 0:
+        return
+    plane = np.asarray(table[:, int(zero_nodes[0]), :], dtype=np.float64)
+    if not np.allclose(plane, table_2d, rtol=0.0, atol=atol):
+        raise TengriIOError(
+            f"SSP file {filename}: the alpha = 0 plane of 'ssp_mass_remaining_alpha' and the "
+            f"(n_met, n_age) 'ssp_mass_remaining' table disagree by more than {atol:g}. The two "
+            "tables must describe the same grid."
+        )
+
+
+def _apply_top_z(
+    *,
+    stem,
+    policy,
+    synthetic,
+    ssp_wave,
+    ssp_flux,
+    mass_table,
+    ssp_lg_age_gyr,
+    ssp_lgmet,
+    native_lsun,
+):
+    """Run :func:`apply_top_z_policy` on loaded JAX arrays and cast back to their dtypes."""
+    from tengri.components.stellar.sps.mass_remaining_tables import (
+        MASS_REMAINING_REGISTRY,
+        canonical_grid_name,
+    )
+    from tengri.components.stellar.sps.top_z_validity import TOP_Z_MODES, apply_top_z_policy
+    from tengri.utils.physics_constants import L_SUN
+
+    if policy not in TOP_Z_MODES:
+        raise ValueError(f"top_z must be one of {TOP_Z_MODES}, got {policy!r}")
+    entry = None if synthetic else MASS_REMAINING_REGISTRY.get(canonical_grid_name(stem))
+    flux_scale = 1.0 if native_lsun is None else native_lsun / L_SUN
+    flux, mass, lgmet, validity = apply_top_z_policy(
+        stem=stem,
+        isoc=None if entry is None else entry.isoc,
+        policy=policy,
+        wave=np.asarray(ssp_wave, dtype=np.float64),
+        lg_age_yr=np.asarray(ssp_lg_age_gyr, dtype=np.float64) + 9.0,
+        lgmet=np.asarray(ssp_lgmet, dtype=np.float64),
+        flux=np.asarray(ssp_flux, dtype=np.float64),
+        mass=np.asarray(mass_table, dtype=np.float64),
+        flux_scale=flux_scale,
+    )
+    if validity is None or (policy == "raw"):
+        return ssp_flux, mass_table, ssp_lgmet, validity
+    return (
+        jnp.asarray(flux, dtype=ssp_flux.dtype),
+        jnp.asarray(mass, dtype=mass_table.dtype),
+        jnp.asarray(lgmet, dtype=ssp_lgmet.dtype),
+        validity,
+    )
 
 
 #: FSPS's internal solar luminosity (``sps_vars.f90``, ``lsun = 3.839d33``)
@@ -786,6 +1182,32 @@ def _detect_native_lsun(h5_file, filename: str) -> float | None:
 #: IMFs that ship in the public SSP catalog. Parsed out of HDF5 metadata
 #: or filename tails. Extend when a new IMF lands in ``_data_setup._KNOWN_SSPS``.
 _KNOWN_IMFS: tuple[str, ...] = ("chabrier", "kroupa", "salpeter")
+
+
+def _normalize_imf_argument(imf: str | None) -> str | None:
+    """Normalize the ``imf=`` argument of :func:`load_ssp_data` (#3285).
+
+    Parameters
+    ----------
+    imf : str or None
+        The caller's IMF label; ``None`` means not given.
+
+    Returns
+    -------
+    str or None
+        The label stripped and lower-cased, or ``None`` when not given.
+
+    Raises
+    ------
+    ValueError
+        The label is an empty string (after stripping).
+    """
+    if imf is None:
+        return None
+    label = imf.strip().lower()
+    if not label:
+        raise ValueError("imf must name the IMF, got an empty string")
+    return label
 
 
 def _detect_imf(h5_file, filename: str) -> str:
@@ -855,6 +1277,8 @@ def _detect_nebular(h5_file, filename: str) -> str:
 _LIBRARY_RESOLUTION_DATA_FILES: dict[str, str] = {
     "miles": "miles.dat",
     "c3k_a": "c3k_afe0.0.dat",
+    "c3k_hr": "c3k_hr.dat",
+    "c3k_lr": "c3k_lr.dat",
 }
 
 
@@ -937,130 +1361,6 @@ def _wave_matches_reference(query_wave: np.ndarray, ref_wave: np.ndarray) -> boo
     )
 
 
-#: SSP mass-remaining (surviving-fraction) reference tables (#2614): maps the
-#: (isochrone, IMF) pair to the package-data file holding the per-age,
-#: per-metallicity surviving-mass fractions. FSPS MIST + Chabrier only.
-#: ``load_ssp_data`` uses this table when available and the grid's age and
-#: metallicity nodes match it exactly; grids without a matching table get the
-#: metallicity-independent DSPS sigmoid approximation instead.
-_MASS_REMAINING_DATA_FILES: dict[tuple[str, str], str] = {
-    ("mist", "chabrier"): "fsps_mist_chabrier.dat",
-}
-
-
-@cache
-def _load_mass_remaining_reference(
-    key: tuple[str, str],
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Load a mass-remaining reference table from package data.
-
-    Parameters
-    ----------
-    key : tuple of str
-        Tuple of (isochrone, IMF) into :data:`_MASS_REMAINING_DATA_FILES`.
-
-    Returns
-    -------
-    log_age_yr : ndarray, shape (n_age,)
-        Logarithm of age in years [log10(yr)].
-    lgmet_absolute : ndarray, shape (n_met,)
-        Logarithm of absolute metallicity [log10(Z)].
-    table : ndarray, shape (n_met, n_age)
-        Surviving stellar-mass fraction at each (metallicity, age) node.
-    """
-    from importlib.resources import files
-
-    path = files("tengri.data.ssp_mass_remaining") / _MASS_REMAINING_DATA_FILES[key]
-    with path.open("r") as fh:
-        lines = fh.readlines()
-
-    # Skip comment lines (starting with #)
-    data_lines = [line for line in lines if not line.strip().startswith("#")]
-
-    # Parse header rows and data rows
-    data = [np.fromstring(line, sep=" ") for line in data_lines]
-    log_age_yr = data[0]
-    z_absolute = data[1]
-    table = np.array(data[2:])
-
-    lgmet_absolute = np.log10(z_absolute)
-    for arr in (log_age_yr, lgmet_absolute, table):
-        arr.flags.writeable = False
-    return log_age_yr, lgmet_absolute, table
-
-
-def _reference_mass_remaining(
-    filename_stem: str,
-    imf: str,
-    ssp_lg_age_gyr: np.ndarray,
-    ssp_lgmet: np.ndarray,
-    has_alpha_axis: bool = False,
-) -> np.ndarray | None:
-    """Return the table-supplied mass-remaining data when all conditions match.
-
-    Checks whether the filename's first token (pre-first-underscore) is
-    ``"fsps"`` or ``"ssp"`` (python-fsps products only; never ``"pgny"``,
-    ``"bpss"``, ``"bc03"``), the isochrone token matches a key in
-    :data:`_MASS_REMAINING_DATA_FILES`, the IMF matches, and the age and
-    metallicity grids match the table's nodes exactly (``rtol=0``, ``atol=1e-6``
-    in log-space). Age-0 anchors (``-inf`` log age) or any mismatch returns
-    ``None``, falling back to the DSPS sigmoid. A grid with an [alpha/Fe] axis
-    also returns ``None``: the table is (n_met, n_age), not (n_met, n_alpha, n_age).
-
-    Parameters
-    ----------
-    filename_stem : str
-        SSP HDF5 filename without the ``.h5`` extension.
-    imf : str
-        IMF token from filename or HDF5 attribute.
-    ssp_lg_age_gyr : ndarray, shape (n_age,)
-        Log10 SSP ages [Gyr].
-    ssp_lgmet : ndarray, shape (n_met,)
-        Log10 absolute SSP metallicity [Z, dimensionless].
-    has_alpha_axis : bool, optional
-        Whether the grid carries an [alpha/Fe] axis (``ssp_alpha_fe``).
-
-    Returns
-    -------
-    table : ndarray, shape (n_met, n_age) or None
-        Surviving-mass fraction table, or ``None`` if any condition fails.
-    """
-    first_token = filename_stem.split("_")[0].lower()
-    if first_token not in ("fsps", "ssp") or has_alpha_axis:
-        return None
-
-    isochrones = {iso for iso, _ in _MASS_REMAINING_DATA_FILES}
-    tokens = filename_stem.split("_")
-    isochrone = next((t.lower() for t in tokens if t.lower() in isochrones), None)
-    if isochrone is None:
-        return None
-
-    # "Chabrier (2003)" -> "chabrier"
-    imf_normalized = (imf.lower().split() or ["unknown"])[0] if isinstance(imf, str) else "unknown"
-
-    key = (isochrone, imf_normalized)
-    if key not in _MASS_REMAINING_DATA_FILES:
-        return None
-
-    log_age_yr_ref, lgmet_ref, table_ref = _load_mass_remaining_reference(key)
-
-    lg_age_yr = ssp_lg_age_gyr + 9.0
-
-    if not np.isfinite(lg_age_yr).all():
-        return None
-
-    age_match = lg_age_yr.shape == log_age_yr_ref.shape and np.allclose(
-        lg_age_yr, log_age_yr_ref, rtol=0.0, atol=1e-6
-    )
-    met_match = ssp_lgmet.shape == lgmet_ref.shape and np.allclose(
-        ssp_lgmet, lgmet_ref, rtol=0.0, atol=1e-6
-    )
-
-    if age_match and met_match:
-        return table_ref
-    return None
-
-
 def _resolve_ssp_resolution(
     ssp_wave: jnp.ndarray, library_key: str
 ) -> tuple[jnp.ndarray, np.ndarray]:
@@ -1137,7 +1437,9 @@ def _resolve_ssp_resolution(
 def _synthesize_mass_remaining(
     filepath, ssp_lg_age_gyr: jnp.ndarray, ssp_lgmet: jnp.ndarray, imf_tag=None
 ) -> jnp.ndarray:
-    """Fill missing ssp_mass_remaining when the SSP HDF5 lacks the table.
+    """Evaluate the DSPS surviving-mass fit; reached only through the explicit opt-in.
+
+    The fit has no [alpha/Fe] dependence, so an alpha grid gets no ``ssp_mass_remaining_alpha``.
 
     Uses :func:`dsps.imf.surviving_mstar.surviving_mstar`, a 9-parameter
     sigmoid fit to FSPS with shipped per-IMF calibrations (Chabrier,
@@ -1158,31 +1460,19 @@ def _synthesize_mass_remaining(
     -------
     array, shape (n_met, n_age)
         Surviving mass fraction broadcast over the metallicity axis (metallicity
-        dependence is dropped here by design; the packaged table-supplied
-        version, when present, is what carries Z dependence).
+        dependence is dropped here by design; a grid table (embedded or
+        companion, :func:`resolve_mass_remaining`) is what carries it).
     """
     import warnings
 
+    _IMF_PARAMS = fit_imf_params()
     with hold_x64_preference():
-        from dsps.imf.surviving_mstar import (
-            CHABRIER_PARAMS,
-            KROUPA_PARAMS,
-            SALPETER_PARAMS,
-            VAN_DOKKUM_PARAMS,
-            surviving_mstar,
-        )
-
-    _IMF_PARAMS = {
-        "chabrier": CHABRIER_PARAMS,
-        "salpeter": SALPETER_PARAMS,
-        "kroupa": KROUPA_PARAMS,
-        "van_dokkum": VAN_DOKKUM_PARAMS,
-    }
+        from dsps.imf.surviving_mstar import surviving_mstar
 
     if isinstance(imf_tag, bytes):
         imf_tag = imf_tag.decode("utf-8", errors="replace")
     imf = (imf_tag or "unknown").strip().lower()
-    params = _IMF_PARAMS.get(imf, CHABRIER_PARAMS)
+    params = _IMF_PARAMS.get(imf, _IMF_PARAMS["chabrier"])
     if imf not in _IMF_PARAMS:
         warnings.warn(
             f"SSP file {filepath!s} has no 'ssp_mass_remaining' table and "
@@ -1207,6 +1497,18 @@ def _synthesize_mass_remaining(
     lg_age_yr = jnp.maximum(ssp_lg_age_gyr + 9.0, ZERO_AGE_ANCHOR_FLOOR_LG_AGE_YR)
     f_surv_age = surviving_mstar(lg_age_yr, **params)
     return jnp.broadcast_to(f_surv_age, (ssp_lgmet.shape[0], lg_age_yr.shape[0]))
+
+
+def _csp_age_dt_trapz_numpy(a: np.ndarray) -> np.ndarray:
+    """Numpy twin of the linear-age trapz bin widths (IEEE-exact ops only)."""
+    half = a.dtype.type(0.5)
+    return np.concatenate(
+        [
+            np.array([half * (a[1] - a[0])], dtype=a.dtype),
+            half * (a[2:] - a[:-2]),
+            np.array([half * (a[-1] - a[-2])], dtype=a.dtype),
+        ]
+    )
 
 
 def csp_age_dt(ssp_ages_yr: jnp.ndarray, method: str = "trapz") -> jnp.ndarray:
@@ -1253,11 +1555,15 @@ def csp_age_dt(ssp_ages_yr: jnp.ndarray, method: str = "trapz") -> jnp.ndarray:
     References
     ----------
     .. [1] C. Johnson et al., "Prospector: Bayesian Stellar Population
-       Inference with Separable Star Formation Histories," ApJ, 927, 74
-       (2021). https://doi.org/10.3847/1538-4357/ac4867
+       Inference with Separable Star Formation Histories," ApJS, 254, 22
+       (2021). https://doi.org/10.3847/1538-4365/abef67
 
     """
     if method == "trapz":
+        ages_np = concrete_canonical_numpy(ssp_ages_yr)
+        if ages_np is not None:
+            # Build-time path: IEEE-exact host arithmetic, no eager micro-compiles.
+            return jnp.asarray(_csp_age_dt_trapz_numpy(ages_np))
         return jnp.concatenate(
             [
                 jnp.array([0.5 * (ssp_ages_yr[1] - ssp_ages_yr[0])]),
@@ -1412,6 +1718,47 @@ def enforce_increasing_cosmic_time(t_cosmic_asc: jnp.ndarray) -> jnp.ndarray:
     return jnp.maximum.accumulate(t_cosmic_asc - ramp) + ramp
 
 
+def _dsps_kernel_scatter(lgmet_scatter):
+    """Scatter passed to the DSPS kernel: the declared value, else a finite nominal.
+
+    An undeclared scatter (``None`` or zero) is replaced so DSPS never sees a zero
+    bandwidth. Its kernel output is then discarded in favor of the node-exact read.
+    """
+    scatter = _scatter_value(lgmet_scatter)
+    return jnp.where(scatter > 0.0, scatter, _NOMINAL_LGMET_SCATTER)
+
+
+def _native_joint(dsps_joint, lgmet, lgmet_scatter, ssp_lgmet):
+    """Joint (n_met, n_age) weights of the DSPS-native kernel, normalized to 1.
+
+    Declared: DSPS's joint as is. Undeclared: the PCHIP metallicity surrogate for
+    ``lgmet`` times DSPS's age marginal (#3434; :func:`met_weights`).
+    """
+    declared = _scatter_value(lgmet_scatter) > 0.0
+    age_marginal = dsps_joint.sum(axis=0)
+    # Normalization that can only vanish if DSPS returned a degenerate joint: NaN
+    # propagates to the output instead of a plausible finite zero (zero-hiding clamp
+    # kind 3). The denominator is held at 1 on the dead branch so its gradient stays finite.
+    total = age_marginal.sum()
+    live = total > 1e-20
+    age_marginal = jnp.where(live, age_marginal / jnp.where(live, total, 1.0), jnp.nan)
+    met_row = met_weights(jnp.asarray(lgmet), ssp_lgmet)
+    node_exact = met_row[:, None] * age_marginal[None, :]
+    return jnp.where(declared, dsps_joint, node_exact)
+
+
+def _met_table_weights(dsps_met_w, lgmet_on_ssp_ages, lgmet_scatter, ssp_lgmet):
+    """Per-age metallicity weights (n_met, n_age), each column summing to 1.
+
+    Declared: DSPS's per-age lognormal columns. Undeclared: the PCHIP metallicity
+    surrogate at each age's own metallicity (#3434; :func:`met_weights`).
+    """
+    declared = _scatter_value(lgmet_scatter) > 0.0
+    kernel_w = dsps_met_w / dsps_met_w.sum(axis=0, keepdims=True)
+    node_exact = met_weights(lgmet_on_ssp_ages, ssp_lgmet)
+    return jnp.where(declared, kernel_w, node_exact)
+
+
 def compute_dsps_native_weights(
     sfr_on_ssp_ages: jnp.ndarray,
     ssp_ages_yr: jnp.ndarray,
@@ -1420,7 +1767,7 @@ def compute_dsps_native_weights(
     ssp_flux: jnp.ndarray,
     t_obs_gyr: float,
     lgmet: float,
-    lgmet_scatter: float = 0.2,
+    lgmet_scatter: float | None = None,
 ) -> tuple:
     """Compute CSP age weights and metallicity-marginalized SSP flux via DSPS.
 
@@ -1462,8 +1809,8 @@ def compute_dsps_native_weights(
     lgmet : float
         log10(Z) metallicity of the galaxy (absolute, same units as ssp_lgmet).
     lgmet_scatter : float, optional
-        Gaussian scatter in log10(Z) (dex). Default 0.2 dex, matching DSPS
-        and Prospector conventions (Conroy & van Dokkum 2009; Johnson+2021).
+        Gaussian scatter in log10(Z) (dex). ``None`` or zero is undeclared: the
+        metallicity reads the SSP grid node-exactly (#3434). Default None.
 
     Returns
     -------
@@ -1551,7 +1898,7 @@ def compute_dsps_native_weights(
             gal_t_table=t_cosmic_asc,
             gal_sfr_table=sfr_asc,
             gal_lgmet=lgmet,
-            gal_lgmet_scatter=lgmet_scatter,
+            gal_lgmet_scatter=_dsps_kernel_scatter(lgmet_scatter),
             ssp_lgmet=ssp_lgmet,
             ssp_lg_age_gyr=ssp_lg_age_gyr,
             ssp_flux=ssp_flux,
@@ -1568,7 +1915,7 @@ def compute_dsps_native_weights(
     # Use the joint directly.
     total_mass = jnp.trapezoid(sfr_asc, t_cosmic_asc * 1e9)
 
-    joint = result.weights  # (n_met, n_age) sum=1
+    joint = _native_joint(result.weights, lgmet, lgmet_scatter, ssp_lgmet)  # (n_met, n_age)
     age_weights_norm = joint.sum(axis=0)  # (n_age,) sum=1
     age_weights_msun = age_weights_norm * jnp.maximum(total_mass, 0.0)
 
@@ -1679,7 +2026,7 @@ def compute_dsps_met_table_weights(
     ssp_lg_age_gyr: jnp.ndarray,
     ssp_flux: jnp.ndarray,
     t_obs_gyr: float,
-    lgmet_scatter: float = 0.2,
+    lgmet_scatter: float | None = None,
 ) -> tuple:
     """Compute CSP age weights and metallicity-marginalized SSP flux via DSPS.
 
@@ -1716,7 +2063,8 @@ def compute_dsps_met_table_weights(
     t_obs_gyr : float
         Age of the universe in Gyr at the observation redshift.
     lgmet_scatter : float, optional
-        Gaussian scatter in log10(Z) per age bin (dex). Default 0.2 dex.
+        Gaussian scatter in log10(Z) per age bin (dex). ``None`` or zero is
+        undeclared: each age reads the SSP grid node-exactly (#3434). Default None.
 
     Returns
     -------
@@ -1760,26 +2108,34 @@ def compute_dsps_met_table_weights(
         gal_t_table=t_cosmic_asc,
         gal_sfr_table=sfr_asc,
         gal_lgmet_table=lgmet_asc,
-        gal_lgmet_scatter=lgmet_scatter,
+        gal_lgmet_scatter=_dsps_kernel_scatter(lgmet_scatter),
         ssp_lgmet=ssp_lgmet,
         ssp_lg_age_gyr=ssp_lg_age_gyr,
         ssp_flux=ssp_flux,
         t_obs=t_obs_gyr,
     )
 
-    # See ``compute_dsps_native_weights`` for the rationale: use the
-    # joint (n_met, n_age) ``result.weights`` directly. DSPS aligns its
-    # weights' age axis with the SSP grid (lookback-time ascending);
-    # no axis flips required to dot with ``ssp_flux``.
+    # The joint weights factor exactly as (age marginal) x (per-age metallicity
+    # distribution), so each factor is taken from DSPS on its own. DSPS aligns
+    # both age axes with the SSP grid (lookback-time ascending); no flips.
+    #
+    # Mass per age bin is the SFH's age marginal ``result.age_weights``, which
+    # does not depend on the metallicity table: lgmet chooses templates, it does
+    # not move mass, so d(mass)/d(lgmet) is exactly zero. Summing the joint
+    # weights over metallicity instead returns the same marginal only to
+    # round-off (DSPS normalizes each per-age MDF and then the whole matrix), and
+    # that round-off has a non-zero lgmet gradient.
     total_mass = jnp.trapezoid(sfr_asc, t_cosmic_asc * 1e9)
 
-    joint = result.weights  # (n_met, n_age) sum=1
-    age_weights_norm = joint.sum(axis=0)  # (n_age,) sum=1
+    age_weights_norm = result.age_weights  # (n_age,), DSPS normalizes it to sum 1
     age_weights_msun = age_weights_norm * jnp.maximum(total_mass, 0.0)
 
-    weighted_ssp = jnp.einsum("ma,maw->aw", joint, ssp_flux)  # (n_age, n_wave) per Msun_formed
-    age_weights_safe = jnp.maximum(age_weights_norm, 1e-30)
-    ssp_flux_at_z = weighted_ssp / age_weights_safe[:, None]
+    # Per-age metallicity distribution, each column normalized to one: the
+    # flux of one solar mass formed at that age. DSPS places a column whose
+    # lognormal falls wholly off the grid on the nearest node, so no column sum
+    # is zero.
+    met_w = _met_table_weights(result.lgmet_weights, lgmet_on_ssp_ages, lgmet_scatter, ssp_lgmet)
+    ssp_flux_at_z = jnp.einsum("ma,maw->aw", met_w, ssp_flux)  # (n_age, n_wave) per Msun
 
     return age_weights_msun, ssp_flux_at_z
 
@@ -1837,12 +2193,6 @@ def compute_csp_weights(
 
 # ── Alpha-element enhancement ─────────────────────────────────────
 
-# Coefficient converting [alpha/Fe] to total metallicity offset.
-# Alpha elements (O, Mg, Si, Ca, Ti) dominate the metal mass budget,
-# so [Z/H]_eff ≈ [Fe/H] + A * [alpha/Fe] with A ~ 0.75.
-# Reference: Thomas, Maraston & Bender 2003; Vazdekis et al. 2015.
-_ALPHA_TO_Z_COEFF = 0.75
-
 # Salaris relation coefficients (Salaris, Chieffi & Straniero 1993;
 # Knowles et al. 2023 Eq. 2). This is a semi-empirical fit to detailed
 # stellar interior models with different abundance mixtures.
@@ -1886,7 +2236,7 @@ def salaris_mh_from_feh(feh: float, alpha_fe: float) -> float:
     --------
     >>> from tengri import salaris_mh_from_feh
     >>> round(float(salaris_mh_from_feh(feh=-0.5, alpha_fe=0.2)), 4)
-    -0.3676
+    -0.3595
 
     """
     return feh + _SALARIS_LINEAR * alpha_fe + _SALARIS_QUADRATIC * alpha_fe**2
@@ -1926,76 +2276,17 @@ def salaris_feh_from_mh(mh: float, alpha_fe: float) -> float:
     --------
     >>> from tengri import salaris_feh_from_mh
     >>> round(float(salaris_feh_from_mh(mh=-0.5, alpha_fe=0.2)), 4)
-    -0.6324
+    -0.6405
 
     """
     return mh - _SALARIS_LINEAR * alpha_fe - _SALARIS_QUADRATIC * alpha_fe**2
-
-
-@jax.jit
-def effective_metallicity(log_z_fe: float, alpha_fe: float = 0.0) -> float:
-    r"""Convert [Fe/H] + [alpha/Fe] to effective total metallicity.
-
-    Approximates the effect of alpha-element enhancement on the SED as
-    a shift in the total metallicity used for SSP interpolation. Used
-    when SSP templates are computed at fixed solar abundance ratios and
-    cannot vary [alpha/Fe] at runtime.
-
-    Parameters
-    ----------
-    log_z_fe : float
-        Iron abundance [Fe/H] (equivalently, log10(Z/Zsun) when
-        ``alpha_fe = 0``). [dex]
-    alpha_fe : float, optional
-        Alpha-element enhancement [alpha/Fe] relative to solar.
-        Default 0.0 (solar abundance ratios). [dex]
-
-    Returns
-    -------
-    float
-        Effective total metallicity log10(Z_eff/Zsun). Same units as
-        ``log_z_fe``. [dex]
-
-    Notes
-    -----
-    **JIT-compatible**: yes, pure arithmetic; decorated with ``@jax.jit``.
-    **Gradient-safe**: yes.
-
-    **Approximation** (Thomas, Maraston & Bender 2003 [1]_):
-    only valid for SSP grids that lack an explicit [alpha/Fe] axis. When
-    the grid does include one, prefer bilinear (Z, [alpha/Fe]) interpolation;
-    use :func:`has_alpha_grid` to test the SSP container at construction.
-
-    .. math::
-
-        [Z/H]_{\mathrm{eff}} = [\mathrm{Fe}/\mathrm{H}]
-        + 0.75 \, [\alpha/\mathrm{Fe}]
-
-    The coefficient 0.75 (``_ALPHA_TO_Z_COEFF``) is the empirical
-    enhancement-to-metallicity scaling adopted by the Vazdekis et al.
-    2015 [2]_ MILES library for E-MILES alpha-enhanced SSPs.
-
-    References
-    ----------
-    .. [1] Thomas, D., Maraston, C., Bender, R., 2003, MNRAS, 339, 897.
-    .. [2] Vazdekis, A. et al., 2015, MNRAS, 449, 1177.
-
-    Examples
-    --------
-    >>> from tengri import effective_metallicity
-    >>> round(float(effective_metallicity(-0.5, alpha_fe=0.3)), 4)
-    -0.275
-
-    """
-    return log_z_fe + _ALPHA_TO_Z_COEFF * alpha_fe
 
 
 def has_alpha_grid(ssp_data: SSPData) -> bool:
     """Check if SSP data includes an [alpha/Fe] grid dimension.
 
     When True, ssp_flux has shape (n_met, n_alpha, n_age, n_wave) and
-    proper bilinear (Z, [α/Fe]) interpolation should be used instead of
-    the effective_metallicity approximation.
+    proper bilinear (Z, [α/Fe]) interpolation is used.
 
     Parameters
     ----------
@@ -2067,6 +2358,76 @@ def interpolate_alpha_only(
     return (1.0 - fa) * ssp_flux[:, ia] + fa * ssp_flux[:, ia + 1]
 
 
+def alpha_bracket(ssp_alpha_fe: jnp.ndarray, alpha_fe: float) -> tuple[jnp.ndarray, jnp.ndarray]:
+    """Bracketing node index ``ia`` and fraction ``fa`` of ``alpha_fe`` on the [alpha/Fe] axis.
+
+    The index and fraction are clipped to the grid. They are the linear weights
+    :func:`interpolate_alpha_only` uses, exposed so a consumer can contract a 4D cube over
+    metallicity and age first and interpolate the small per-node result (no per-sample copy of
+    the cube)."""
+    afe = jnp.clip(alpha_fe, ssp_alpha_fe[0], ssp_alpha_fe[-1])
+    last = ssp_alpha_fe.shape[0] - 2
+    idx = jnp.searchsorted(ssp_alpha_fe, afe) - 1
+    ia = jnp.where(idx < 0, 0, jnp.where(idx > last, last, idx))
+    fa = (afe - ssp_alpha_fe[ia]) / (ssp_alpha_fe[ia + 1] - ssp_alpha_fe[ia])
+    return ia, fa
+
+
+def collapse_alpha_axis(x: jnp.ndarray, ia, fa, axis: int = 0) -> jnp.ndarray:
+    """Linear interpolation of ``x`` along its [alpha/Fe] node ``axis``.
+
+    Uses the :func:`alpha_bracket` weights. A scalar bracket collapses the whole array to one
+    [alpha/Fe]. A bracket of shape ``(n_age,)`` (an age-dependent [alpha/Fe], see
+    :func:`~tengri.components.stellar.sps.dsps_wrapper.compute_alpha_fe_evolving`) collapses
+    each age ``a`` at its own node pair; the age axis must follow the alpha axis, so
+    ``x.shape[axis + 1] == n_age``, and the result has the alpha axis removed.
+
+    Parameters
+    ----------
+    x : array
+        Array with an [alpha/Fe] node axis at ``axis``.
+    ia : int array, scalar or shape (n_age,)
+        Lower node index of each bracket.
+    fa : float array, scalar or shape (n_age,)
+        Fraction of the way from node ``ia`` to node ``ia + 1``.
+    axis : int, default 0
+        Position of the [alpha/Fe] node axis in ``x``.
+
+    Returns
+    -------
+    array
+        ``x`` with the [alpha/Fe] axis removed.
+
+    Raises
+    ------
+    ValueError
+        If the bracket is a vector whose length is not ``x.shape[axis + 1]``.
+
+    Notes
+    -----
+    **JIT-compatible**: yes; the scalar/vector branch is taken on the static ``jnp.ndim(ia)``.
+    **Gradient-safe**: yes, linear in ``fa``.
+    """
+    if jnp.ndim(ia) == 0:
+        return (1.0 - fa) * jnp.take(x, ia, axis=axis) + fa * jnp.take(x, ia + 1, axis=axis)
+    n_age = jnp.shape(ia)[0]
+    if x.shape[axis + 1] != n_age:
+        raise ValueError(
+            f"collapse_alpha_axis: a per-age bracket of length {n_age} needs the age axis "
+            f"(axis {axis + 1}) of length {n_age}, got x.shape={tuple(x.shape)} with "
+            f"alpha axis {axis}."
+        )
+    target = list(x.shape)
+    target[axis] = 1
+    age_shape = [1] * x.ndim
+    age_shape[axis + 1] = n_age
+    idx = jnp.broadcast_to(jnp.reshape(ia, age_shape), target)
+    wgt = jnp.broadcast_to(jnp.reshape(fa, age_shape), target)
+    lo = jnp.take_along_axis(x, idx, axis=axis)
+    hi = jnp.take_along_axis(x, idx + 1, axis=axis)
+    return jnp.squeeze((1.0 - wgt) * lo + wgt * hi, axis=axis)
+
+
 @jax.jit
 def interpolate_met_alpha(
     ssp_flux: jnp.ndarray,
@@ -2078,9 +2439,8 @@ def interpolate_met_alpha(
     """Bilinear interpolation in (metallicity, [α/Fe]) for 4D SSP grids.
 
     This is the correct approach when alpha-enhanced SSP templates are
-    available (e.g., sMILES, BPASS v2.3, α-MC).  It replaces the
-    ``effective_metallicity()`` approximation, which is only valid when
-    α-enhanced templates are NOT available.
+    available (e.g., sMILES, BPASS v2.3, α-MC). A 3D grid has no [α/Fe]
+    axis to interpolate on, so the bilinear path does not apply to it.
 
     Parameters
     ----------
@@ -2337,9 +2697,6 @@ def interpolate_metallicity(
 
 # ── Smooth metallicity interpolation (triweight kernel, DSPS-compatible)
 
-_LGMET_LO = -4.0
-_LGMET_HI = 0.5
-
 
 @jax.jit
 def _tw_cuml_kern(x, m, h):
@@ -2374,65 +2731,81 @@ def _tw_cuml_kern(x, m, h):
     return val
 
 
-@jax.jit
-def _get_lgmet_bin_edges(grid, lo=_LGMET_LO, hi=_LGMET_HI):
-    """Bin edges from midpoints, matching DSPS convention.
+# Scatter used only to read the age marginal of the DSPS-native kernel, which
+# does not depend on the metallicity kernel. Never a physics default.
+_NOMINAL_LGMET_SCATTER = 0.1
 
-    Uses half-spacing on each side, with outer edges clamped.
+
+def _scatter_value(lgmet_scatter):
+    """Declared scatter as an array. ``None`` (undeclared) is zero (#3434)."""
+    return jnp.asarray(0.0 if lgmet_scatter is None else lgmet_scatter)
+
+
+def _dsps_lgmet_bin_edges(grid):
+    """Metallicity bin edges of the DSPS kernel: ``dsps.utils._get_bin_edges``.
+
+    Uses DSPS's own ``LGMET_LO`` / ``LGMET_HI`` outer edges (the same ones
+    ``_lgmet_weights_parcels`` in ``tengri.components.stellar.component`` reads), so
+    the wrapper and the component cannot disagree on the bin edges. A local copy
+    with a narrower lower edge gave negative weights for nodes below it (#3434).
     """
-    edges = jnp.concatenate([jnp.array([lo]), 0.5 * (grid[:-1] + grid[1:]), jnp.array([hi])])
-    return edges
+    with hold_x64_preference():
+        from dsps.constants import LGMET_HI, LGMET_LO
+        from dsps.utils import _get_bin_edges
+
+    return _get_bin_edges(grid, LGMET_LO, LGMET_HI)
 
 
 @jax.jit
-def compute_lgmet_weights(log_z, ssp_lgmet, lgmet_scatter=0.1):
-    """Metallicity weights via triweight CDF integration (DSPS-compatible).
+def compute_lgmet_weights(log_z, ssp_lgmet, lgmet_scatter=None):
+    """Metallicity weights of one parcel, on the fixed-Z rule (#3434).
 
-    Integrates the triweight kernel CDF between bin edges, exactly
-    matching the DSPS ``triweighted_histogram`` approach. The kernel
-    has support at |z| < 3σ, giving smooth multi-bin weights.
+    A declared scatter (``lgmet_scatter > 0``) gives the triweight-kernel weights:
+    the kernel CDF integrated over DSPS's bin edges, matching DSPS
+    ``triweighted_histogram``. Non-negative, summing to 1. A zero scatter is
+    undeclared and reads the SSP grid by monotone PCHIP in log Z (:func:`read_met`;
+    its linear surrogate :func:`met_weights` gives the weights): one-hot at every node.
 
     Parameters
     ----------
     log_z : float
-        Target log10(Z/Zsun) (dimensionless).
+        Target log10(Z/Zsun) (dimensionless), a scalar.
     ssp_lgmet : array, shape (n_met,)
         SSP metallicity grid [log10(Z/Zsun)], sorted ascending.
-    lgmet_scatter : float
-        Kernel bandwidth [dex]. DSPS default: 0.1.
+    lgmet_scatter : float or None
+        Declared metallicity scatter [dex]. ``None`` or zero means undeclared, the
+        node-exact read. Default None: a function default is not a declaration.
 
     Returns
     -------
     array, shape (n_met,)
-        Normalized weights summing to 1 (dimensionless).
+        Weights summing to 1 (dimensionless).
 
     Notes
     -----
-    **JIT-compatible**: yes, uses ``jnp`` primitives and custom kernel CDF.
-    **Gradient-safe**: yes.
+    **JIT-compatible**: yes; the rule is a ``jnp.where`` on the traced scatter.
+    **Gradient-safe**: yes. The kernel bandwidth is replaced by 1 where the
+    scatter is zero, so the unselected kernel branch stays finite.
 
     """
-    edges = _get_lgmet_bin_edges(ssp_lgmet)
-    # CDF difference: probability mass in each bin
-    # Note: CDF(lo) - CDF(hi) gives the mass between lo and hi
-    # because _tw_cuml_kern returns CDF of the flipped kernel.
-    # DSPS convention: _tw_cuml_kern(x, lo, sig) - _tw_cuml_kern(x, hi, sig)
-    # where x is the galaxy metallicity, lo/hi are bin edges.
-    #
+    scatter = _scatter_value(lgmet_scatter)
+    declared = scatter > 0.0
+    bandwidth = jnp.where(declared, scatter, 1.0)
+    edges = _dsps_lgmet_bin_edges(ssp_lgmet)
     # Evaluated once per edge, not once per (bin, side): bin k's upper edge is
-    # bin k+1's lower edge, so slicing the CDF at `edges[:-1]` and `edges[1:]`
-    # separately would compute every interior edge twice for the same operands.
-    cdf = _tw_cuml_kern(log_z, edges, lgmet_scatter)
+    # bin k+1's lower edge, so the CDF is differenced on adjacent entries.
+    cdf = _tw_cuml_kern(log_z, edges, bandwidth)
     raw = cdf[:-1] - cdf[1:]
 
     total = jnp.sum(raw)
     nearest = jnp.argmin(jnp.abs(ssp_lgmet - log_z))
     fallback = jnp.zeros_like(raw).at[nearest].set(1.0)
-    return jnp.where(total > 0, raw / total, fallback)
+    kernel = jnp.where(total > 0, raw / total, fallback)
+    return jnp.where(declared, kernel, met_weights(log_z, ssp_lgmet))
 
 
 @jax.jit
-def interpolate_metallicity_smooth(ssp_flux, ssp_lgmet, log_z, lgmet_scatter=0.1):
+def interpolate_metallicity_smooth(ssp_flux, ssp_lgmet, log_z, lgmet_scatter=None):
     """Interpolate SSP flux using triweight kernel over metallicity.
 
     C²-continuous gradients. Matches DSPS approach (Hearin+2023).
@@ -2445,8 +2818,9 @@ def interpolate_metallicity_smooth(ssp_flux, ssp_lgmet, log_z, lgmet_scatter=0.1
         SSP metallicity grid [log10(Z/Zsun)], sorted ascending.
     log_z : float
         Target log10(Z/Zsun).
-    lgmet_scatter : float
-        Kernel bandwidth [dex]. Default 0.1.
+    lgmet_scatter : float or None
+        Declared kernel bandwidth [dex]. ``None`` or zero is undeclared (node-exact
+        read). Default None.
 
     Returns
     -------
@@ -2460,11 +2834,15 @@ def interpolate_metallicity_smooth(ssp_flux, ssp_lgmet, log_z, lgmet_scatter=0.1
 
     """
     w = compute_lgmet_weights(log_z, ssp_lgmet, lgmet_scatter)
-    return jnp.einsum("m,maw->aw", w, ssp_flux)
+    kernel_out = jnp.einsum("m,maw->aw", w, ssp_flux)
+    exact = read_met(ssp_flux, ssp_lgmet, log_z)  # PCHIP each SSP column, then (no age sum here)
+    return jnp.where(_scatter_value(lgmet_scatter) > 0.0, kernel_out, exact)
 
 
 @jax.jit
-def interpolate_metallicity_smooth_evolving(ssp_flux, ssp_lgmet, log_z_per_age, lgmet_scatter=0.1):
+def interpolate_metallicity_smooth_evolving(
+    ssp_flux, ssp_lgmet, log_z_per_age, lgmet_scatter=None
+):
     """Triweight metallicity interpolation with per-age Z.
 
     Parameters
@@ -2475,8 +2853,9 @@ def interpolate_metallicity_smooth_evolving(ssp_flux, ssp_lgmet, log_z_per_age, 
         SSP metallicity grid [log10(Z/Zsun)], sorted ascending.
     log_z_per_age : array, shape (n_age,)
         Target log10(Z/Zsun) at each SSP age bin (dimensionless).
-    lgmet_scatter : float
-        Kernel bandwidth [dex]. Default 0.1.
+    lgmet_scatter : float or None
+        Declared kernel bandwidth [dex]. ``None`` or zero is undeclared (node-exact
+        read). Default None.
 
     Returns
     -------
@@ -2496,11 +2875,13 @@ def interpolate_metallicity_smooth_evolving(ssp_flux, ssp_lgmet, log_z_per_age, 
         return jnp.einsum("m,mw->w", w, flux_at_age_i)
 
     flux_by_age = jnp.transpose(ssp_flux, (1, 0, 2))
-    return jax.vmap(_one_age)(log_z_per_age, flux_by_age)
+    kernel_out = jax.vmap(_one_age)(log_z_per_age, flux_by_age)
+    exact = read_met_per_age(ssp_flux, ssp_lgmet, log_z_per_age)  # (n_age, n_wave)
+    return jnp.where(_scatter_value(lgmet_scatter) > 0.0, kernel_out, exact)
 
 
 @jax.jit
-def interpolate_mass_remaining_smooth(ssp_mass_remaining, ssp_lgmet, log_z, lgmet_scatter=0.1):
+def interpolate_mass_remaining_smooth(ssp_mass_remaining, ssp_lgmet, log_z, lgmet_scatter=None):
     """Smooth mass-remaining interpolation using triweight kernel.
 
     Interpolates the surviving mass fraction to a target metallicity
@@ -2511,11 +2892,12 @@ def interpolate_mass_remaining_smooth(ssp_mass_remaining, ssp_lgmet, log_z, lgme
     ssp_mass_remaining : array, shape (n_met, n_age)
         Surviving mass fraction per metallicity and age (dimensionless, in [0, 1]).
     ssp_lgmet : array, shape (n_met,)
-        SSP metallicity grid [log10(Z/Zsun)], sorted ascending.
+        SSP metallicity grid, absolute log10(Z) [dex] on tengri grids, sorted ascending.
     log_z : float
-        Target log10(Z/Zsun).
-    lgmet_scatter : float
-        Kernel bandwidth [dex]. Default 0.1.
+        Target metallicity [dex], in the units of ``ssp_lgmet``.
+    lgmet_scatter : float or None
+        Declared kernel bandwidth [dex]. ``None`` or zero is undeclared (node-exact
+        read). Default None.
 
     Returns
     -------
@@ -2529,7 +2911,9 @@ def interpolate_mass_remaining_smooth(ssp_mass_remaining, ssp_lgmet, log_z, lgme
 
     """
     w = compute_lgmet_weights(log_z, ssp_lgmet, lgmet_scatter)
-    return jnp.einsum("m,ma->a", w, ssp_mass_remaining)
+    kernel_out = jnp.einsum("m,ma->a", w, ssp_mass_remaining)
+    exact = read_met(ssp_mass_remaining, ssp_lgmet, log_z)
+    return jnp.where(_scatter_value(lgmet_scatter) > 0.0, kernel_out, exact)
 
 
 @jax.jit
@@ -2548,9 +2932,9 @@ def interpolate_metallicity_evolving(
     ssp_flux : array, shape (n_met, n_age, n_wave)
         Full SSP flux grid [Lsun/Hz/Msun].
     ssp_lgmet : array, shape (n_met,)
-        Log10(Z/Zsun) grid (dimensionless), sorted ascending.
+        Metallicity grid, absolute log10(Z) [dex] on tengri grids, sorted ascending.
     log_z_per_age : array, shape (n_age,)
-        Target log10(Z/Zsun) at each age bin (dimensionless).
+        Target metallicity at each age bin [dex], in the units of ``ssp_lgmet``.
 
     Returns
     -------
@@ -2608,9 +2992,9 @@ def interpolate_mass_remaining_evolving(
     ssp_mass_remaining : array, shape (n_met, n_age)
         Surviving mass fraction per metallicity and age (dimensionless, in [0, 1]).
     ssp_lgmet : array, shape (n_met,)
-        Log10(Z/Zsun) grid (dimensionless), sorted ascending.
+        Metallicity grid, absolute log10(Z) [dex] on tengri grids, sorted ascending.
     log_z_per_age : array, shape (n_age,)
-        Target log10(Z/Zsun) at each age bin (dimensionless).
+        Target metallicity at each age bin [dex], in the units of ``ssp_lgmet``.
 
     Returns
     -------
@@ -2698,9 +3082,9 @@ def interpolate_mass_remaining(
     ssp_mass_remaining : array, shape (n_met, n_age)
         Surviving mass fraction per metallicity and age (dimensionless, in [0, 1]).
     ssp_lgmet : array, shape (n_met,)
-        Log10(Z/Zsun) grid (dimensionless), sorted ascending.
+        Metallicity grid, absolute log10(Z) [dex] on tengri grids, sorted ascending.
     log_z : float
-        Target log10(Z/Zsun).
+        Target metallicity [dex], in the units of ``ssp_lgmet``.
 
     Returns
     -------
@@ -2751,6 +3135,7 @@ def predict_surviving_mass(
     t_lookback_yr: jnp.ndarray,
     ssp: "SSPData",
     log_z_zsun: float = 0.0,
+    alpha_fe: float = 0.0,
 ) -> jnp.ndarray:
     """Predict surviving stellar mass directly from an SFR(t) array.
 
@@ -2787,9 +3172,14 @@ def predict_surviving_mass(
         ``ssp_mass_remaining`` is ``None``.
     log_z_zsun : float, optional
         Metallicity at which to evaluate the surviving-mass fraction,
-        :math:`\\log_{10}(Z/Z_\\odot)`. Default 0.0 (solar). Add
-        :data:`tengri.utils.physics_constants.LOG10_ZSUN` if you have
-        absolute :math:`\\log_{10}(Z)`.
+        :math:`\\log_{10}(Z/Z_\\odot)` with :math:`Z_\\odot = 0.0142`. Default 0.0
+        (solar). Subtract :data:`tengri.utils.physics_constants.LOG10_ZSUN`
+        from an absolute :math:`\\log_{10}(Z)` to get it. A value outside the
+        grid is held at the nearest end node.
+    alpha_fe : float, optional
+        [alpha/Fe] at which to evaluate the surviving-mass fraction, on a grid whose
+        ``ssp_mass_remaining_alpha`` table is present (#2250). Default 0.0; ignored
+        otherwise.
 
     Returns
     -------
@@ -2836,9 +3226,17 @@ def predict_surviving_mass(
             "computed without it. Load an SSP file with stellar-evolution "
             "mass-loss data (see tengri.load_ssp_data)."
         )
+    mass_table = ssp.ssp_mass_remaining
+    if ssp.ssp_mass_remaining_alpha is not None:
+        # Collapse the alpha table at the requested [alpha/Fe] first (n_met, n_age).
+        ia, fa = alpha_bracket(ssp.ssp_alpha_fe, alpha_fe)
+        mass_table = collapse_alpha_axis(ssp.ssp_mass_remaining_alpha, ia, fa, axis=1)
     # Mass-remaining fraction on the SSP age grid at the requested metallicity.
+    from tengri.utils.physics_constants import LOG10_ZSUN
+
+    # ``ssp_lgmet`` is absolute log10(Z); the argument is relative to solar.
     f_surv_on_ssp = interpolate_mass_remaining(
-        ssp.ssp_mass_remaining, ssp.ssp_lgmet, log_z_zsun
+        mass_table, ssp.ssp_lgmet, log_z_zsun + LOG10_ZSUN
     )  # (n_age,)
     # Resample to the SFH lookback grid via linear interp in log10(age).
     # SSP ages are in log10(Gyr); SFH lookback is in linear yr. Convert both

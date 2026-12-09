@@ -13,12 +13,14 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
+from jax.flatten_util import ravel_pytree
 
 from tengri import (
     DEFAULT,
     FREE,
     Fixed,
     ForwardModel,
+    LineTreatment,
     SEDModel,
     Spectroscopy,
     builders,
@@ -35,16 +37,59 @@ pytestmark = pytest.mark.contract
 _FILTERS = ["sdss_u", "sdss_g", "sdss_r", "sdss_i", "sdss_z", "des_g", "des_r", "des_i"]
 _MASS_NAME = "sfh_tsnorm_log_total_mass"
 
-#: Absolute bar on each MAP parameter's profiled-vs-unprofiled difference.
-#: Measured at snr=300 over mock seeds 0-5 (FSPS minimal recipe, same fit
-#: kwargs as the test): the worst single-parameter difference was 0.076
-#: (sfh_tsnorm_trunc, seed 1) and 0.025 (seed 2); seed 5, the test's own
-#: draw, is 4.96e-3. Profiled and unprofiled MAP are different optimization
-#: problems, so the difference is set by optimizer tolerance and the
-#: Occam-factor term, not by a shared fixed point. The bar sits above the
-#: measured maximum with margin; a 1e-3 bar failed on this draw (#2424).
-_MAP_PARITY_BAR = 0.1
+#: Profiled-vs-unprofiled MAP parameter difference, as a fraction of that
+#: parameter's own posterior sigma (Laplace, from the unprofiled Hessian). The
+#: bar is scale-aware: sigma runs from 0.046 (met_logzsol) to 3.7
+#: (sfh_tsnorm_trunc) on this fit, so no absolute number fits all of them.
+#: Measured on the test's draw (seed 5, snr 300) on jax 0.11.1 and 0.12.0: the
+#: worst parameter is 0.0041 sigma, and the two builds agree to 4 figures. The
+#: bar is 0.02 sigma, 5x that. A fit that is wrong in the way #2841 was wrong
+#: (scipy's relative-decrease rule stopping early, 0.19 off on
+#: sfh_tsnorm_trunc = 0.05 sigma, 1.4e-3 nats above the minimum) fails it, and
+#: 0.02 sigma costs 2e-4 nats in the loss (0.5 * 0.02**2), a shift nobody would
+#: read off a posterior.
+_MAP_PARITY_SIGMA_FRACTION = 0.02
+#: Newton decrement 0.5 g^T H^-1 g [nats] at the reported MAP: the loss drop a
+#: quadratic model predicts between that point and the minimum. Unlike |g| it is
+#: invariant under reparameterization, and unlike |g| it does not read the
+#: gradient's round-off floor: where f has stopped changing at float64
+#: round-off, |g| is 2e-5 to 4e-4 depending on the XLA build (#3083), while the
+#: decrement is 5e-14 on both. Measured 5e-14 (unprofiled) and 1e-14 to 5e-14
+#: (profiled); the #2841 early stop sat 1.4e-3 above the minimum. 1e-8 lies
+#: five decades from each, and is an offset of 1.4e-4 sigma.
+_NEWTON_DECREMENT_BAR = 1e-8
 _SPEC_WAVE = jnp.linspace(4000.0, 7000.0, 40)
+
+
+def _newton_decrement_and_sigma_xi(fitter, post):
+    """Newton decrement [nats] and Laplace sigma per free parameter at a MAP.
+
+    Both are read from the Hessian of the fitter's own negative log posterior
+    at the posterior's unbounded point. ``sigma`` is in the unbounded
+    (standardized) coordinate; see :func:`_physical_sigma`.
+    """
+    ctx = InferenceContext.from_target(fitter)
+    flat, unravel = ravel_pytree(ctx.unbounded_from_posterior(post))
+
+    def loss(vec):
+        return ctx.neg_log_posterior_fn(unravel(vec), ctx.data_args)
+
+    grad = jax.grad(loss)(flat)
+    hessian = jax.hessian(loss)(flat)
+    eigenvalues, eigenvectors = jnp.linalg.eigh(hessian)
+    assert bool(jnp.all(eigenvalues > 0)), "Hessian at the MAP is not positive definite"
+    decrement = 0.5 * float(jnp.sum((eigenvectors.T @ grad) ** 2 / eigenvalues))
+    sigma = np.sqrt(np.diag(np.linalg.inv(np.asarray(hessian))))
+    return decrement, dict(zip(unravel(flat).keys(), (float(x) for x in sigma), strict=True))
+
+
+def _physical_sigma(fitter, name, post, sigma_unbounded):
+    """Convert a sigma in the unbounded coordinate to the parameter's own units."""
+    ctx = InferenceContext.from_target(fitter)
+    x = float(ctx.unbounded_from_posterior(post)[name])
+    dist = fitter.spec.get_distribution(name)
+    slope = jax.grad(lambda v: dist.unstandardize(v))(jnp.asarray(x))
+    return abs(float(slope)) * sigma_unbounded
 
 
 def _minimal_model(ssp_data):
@@ -262,12 +307,8 @@ class TestGuards:
 
         wave = jnp.linspace(4000.0, 7500.0, 200)
         obs = Observation(
-            spectroscopy=Spectroscopy(
-                wave_obs=wave,
-                resolution=2000.0,
-                eline_mode="marginalized",
-                eline_catalog=LineList.default_13(),
-            )
+            spectroscopy=Spectroscopy(wave_obs=wave, resolution=2000.0),
+            line_treatment=LineTreatment(mode="marginalized", catalog=LineList.default_13()),
         )
         model = SEDModel.build(
             ssp_data=ssp_data_fsps, observation=obs, **recipes.mock_recovery_minimal()
@@ -291,13 +332,14 @@ class TestGuards:
 
         Issue #2359: the refusal message previously hardcoded 'photometry' regardless
         of fitter.data_type (spectroscopy or joint fits were misdiagnosed), and always
-        blamed an AGN continuum even when the stochastic SFH was the real cause. The
-        measured deviations do not distinguish the two: O(1) for a mass-independent
-        component, O(1e-5) for the coarse age kernel. The alternative cause is the coarse
-        age kernel (age_kernel="dsps"), measured to cost roughly 1e-5 of mass-linearity.
-        The probe evaluates only one parameter set (every other free parameter at its prior
-        median, stochastic field latents at zero), so the message must say so and present
-        both causes rather than naming one confidently.
+        blamed an AGN continuum even when the stochastic SFH was the real cause.
+
+        It also used to offer the coarse histogram age kernel (age_kernel="dsps") as the
+        alternative cause, measured then at roughly 1e-5 of mass-linearity. Since #2683
+        both kernel names select one cloud-in-cell integration whose normalized weights are
+        scaled by the formed mass, so the age integral is proportional to round-off
+        (1e-13 measured, either name): the message must rule the age integration out
+        rather than send the reader to a kernel that no longer differs.
         """
         model = _agn_model(ssp_data_fsps)
         forward = ForwardModel.build(sed=model)
@@ -321,9 +363,15 @@ class TestGuards:
             f"reason contains old hardcoded blame phrase: {reason}"
         )
 
-        # 3. The reason must mention BOTH candidate causes: AGN continuum and age kernel.
+        # 3. The reason names the additive component this model carries, and rules the
+        #    age integration out as a cause instead of blaming a kernel choice (#2683).
         assert "AGN continuum" in reason, f"reason does not mention AGN continuum: {reason}"
-        assert "dsps" in reason, f"reason does not mention the coarse age kernel (dsps): {reason}"
+        assert "age integration is not a candidate cause" in reason, (
+            f"reason does not rule out the age integration: {reason}"
+        )
+        assert "dsps" not in reason and "coarse age kernel" not in reason, (
+            f"reason still blames an age-kernel choice, which no longer differs: {reason}"
+        )
 
         # 4. The reason must still report the measured number and tolerance.
         assert "max|ratio(+1 dex) - 10|" in reason, (
@@ -353,13 +401,33 @@ class TestMapParity:
         assert post_on.diagnostics["profile_mass_resolved"] is True
         assert post_off.diagnostics["profile_mass_resolved"] is False
 
-        for name in post_off.params:
-            if name == _MASS_NAME:
-                diff = abs(float(post_off.params[name]) - float(post_on.params[name]))
-                assert diff < _MAP_PARITY_BAR, f"mass MAP differs by {diff:.3e} dex"
-            elif name in forward.spec.free_params:
-                diff = abs(float(post_off.params[name]) - float(post_on.params[name]))
-                assert diff < _MAP_PARITY_BAR, f"{name} MAP differs by {diff:.3e}"
+        # Both optimizers reached a stationary point: the remaining improvement
+        # a Newton step predicts is negligible. (The raw gradient norm is not the
+        # measure: at the minimum it is round-off noise that depends on the XLA
+        # build, #3083.) scipy's default relative-decrease test once stopped the
+        # unprofiled fit 1.4e-3 nats above the joint minimum, which was the whole
+        # of the parity gap it left.
+        fitter_off = Fitter(forward, data=flux, noise=noise, profile_mass=False)
+        fitter_on = Fitter(forward, data=flux, noise=noise, profile_mass=True)
+        for label, fitter, post in (
+            ("unprofiled", fitter_off, post_off),
+            ("profiled", fitter_on, post_on),
+        ):
+            decrement, _ = _newton_decrement_and_sigma_xi(fitter, post)
+            assert np.isfinite(decrement) and decrement < _NEWTON_DECREMENT_BAR, (
+                f"{label} MAP is not at a minimum: a Newton step would lower the loss "
+                f"by {decrement:.3g} nats (bar {_NEWTON_DECREMENT_BAR:g})"
+            )
+
+        # Parity on the parameters, in units of each one's own posterior sigma.
+        _, sigma_xi = _newton_decrement_and_sigma_xi(fitter_off, post_off)
+        for name, sigma_unbounded in sigma_xi.items():
+            sigma = _physical_sigma(fitter_off, name, post_off, sigma_unbounded)
+            diff = abs(float(post_off.params[name]) - float(post_on.params[name]))
+            assert diff < _MAP_PARITY_SIGMA_FRACTION * sigma, (
+                f"{name} MAP differs by {diff:.3e} = {diff / sigma:.3g} sigma "
+                f"(bar {_MAP_PARITY_SIGMA_FRACTION} sigma, sigma = {sigma:.3g})"
+            )
 
     # Deliberately no joint/spectroscopy-mock counterpart, in any tolerance:
     # the profiled (marginal) MAP and the joint (theta, mass) MAP are
@@ -400,7 +468,7 @@ class TestSamplerParity:
         # not the raw draw count: a short, dense-mass-matrix NUTS run mixes
         # slowly enough that the naive std/sqrt(n) badly understates the
         # Monte Carlo error and manufactures spurious disagreement.
-        from blackjax.diagnostics import effective_sample_size
+        from tengri.inference.sampling.health import summed_chain_ess
 
         n_chains = int(post_off.diagnostics["n_chains"])
         for name in post_off.samples:
@@ -408,13 +476,42 @@ class TestSamplerParity:
             b = np.asarray(post_on.samples[name]).reshape(n_chains, -1)
             if a.std() == 0.0 and b.std() == 0.0:
                 continue  # Fixed parameter, both sides constant.
-            ess_a = max(float(effective_sample_size(jnp.asarray(a))), 1.0)
-            ess_b = max(float(effective_sample_size(jnp.asarray(b))), 1.0)
+            ess_a = summed_chain_ess(a, name)
+            ess_b = summed_chain_ess(b, name)
+            # Production flags a run this short as under 10% effective draws, so this
+            # checks agreement of the two arms, not convergence.
+            assert np.isfinite(ess_a) and ess_a > n_chains, f"{name}: off ESS {ess_a:.3g}"
+            assert np.isfinite(ess_b) and ess_b > n_chains, f"{name}: on ESS {ess_b:.3g}"
             se = float(np.sqrt(a.std() ** 2 / ess_a + b.std() ** 2 / ess_b))
             z = abs(a.mean() - b.mean()) / se if se > 0 else 0.0
             assert z < 3.0, f"{name}: off_mean={a.mean():.4g} on_mean={b.mean():.4g} z={z:.2f}"
 
+    # Two NUTS runs (2 chains, 400 warmup steps, dense mass matrix) of the joint
+    # photometry+spectrum model. Measured on a GitHub runner at 3,652 s (run
+    # 41294360604, before #3224's ~10 % cut), against 83 s for the photometry
+    # sibling: the spectrum stays on the exact pixel-integral path by design. Too
+    # long for the nightly legs, so it carries `weekly` and runs only in the
+    # `slow-weekly` job (`-m weekly`, --timeout=4500).
+    @pytest.mark.weekly
+    @pytest.mark.timeout(4500)
     def test_nuts_posterior_means_agree_joint(self, ssp_data_fsps):
+        """Joint photometry+spectrum posterior means agree with and without profiling.
+
+        The profiled objective is exact: over 20 prior draws and the age kernel
+        (``cic`` and ``dsps`` name the same integration), the joint prediction
+        is linear in the mass to 3e-14 relative, the profiled prediction vector
+        equals the joint one bit for bit, the reference mass drops out of
+        ``(a_star, chi2_min)`` to 7e-14, and ``chi2(M)`` equals the quadratic
+        ``chi2_min + A (M/M_ref - a_star)^2`` to 9e-14, including draws whose
+        SFH extends past ``age(z)``. So the two arms sample the same posterior
+        and only the Monte Carlo error separates the means. At 100 warmup
+        steps the dense mass matrix was not yet adapted (ESS 3 to 40 on
+        ``met_logzsol``) and one draw gave z = 4.4; the run is therefore 400
+        warmup steps. Measured z (profiled minus unprofiled, per parameter),
+        mock seed 0, sampler keys 7 / 0 / 1 / 2: worst |z| 1.36 / 0.99 / 1.67 /
+        1.95, and ``met_logzsol`` z = +0.22 / +0.91 / -0.76 / -0.77, so no
+        parameter is offset in a consistent direction.
+        """
         model = _joint_model(ssp_data_fsps)
         forward = ForwardModel.build(sed=model)
         _, data, noise = _joint_mock(model, seed=0)
@@ -422,7 +519,7 @@ class TestSamplerParity:
         kw = dict(
             method="mcmc_nuts",
             dense_mass_matrix=True,
-            n_warmup=100,
+            n_warmup=400,
             n_samples=150,
             n_chains=2,
             key=jax.random.PRNGKey(7),
@@ -715,14 +812,8 @@ def test_profile_mass_float32_end_to_end(ssp_data_fsps):
             )
 
 
-def test_profile_mass_laplace_rejects_float32(ssp_data_fsps):
-    """Verify laplace method rejects float32 due to Hessian NaN.
-
-    Guard test: float32 refusal for laplace occurs at method resolution time
-    (resolve_profile_mass_for_method), not at Fitter construction. This reflects
-    the true cause: the SED model's Hessian NaN is a forward-model seam,
-    not a profiling defect.
-    """
+def test_profile_mass_laplace_serves_float32(ssp_data_fsps):
+    """Laplace resolves in float32 and keeps profiling on: the Hessian is finite there."""
     with jax.enable_x64(False):
         model = _minimal_model(ssp_data_fsps)
         obs = Observation(photometry=Photometry.from_names(_FILTERS))
@@ -735,15 +826,12 @@ def test_profile_mass_laplace_rejects_float32(ssp_data_fsps):
 
         forward = ForwardModel.build(sed=model, observation=obs)
         fitter = Fitter(forward, flux, noise, profile_mass="auto")
-
-        # profile_mass=True at construction (profiling is allowed in float32)
         assert fitter._profile_mass is True
 
-        # But laplace method should refuse at resolution time
         from tengri.inference.mass_profile import resolve_profile_mass_for_method
 
-        with pytest.raises(ValueError, match="float32 mode"):
-            resolve_profile_mass_for_method(fitter, "laplace", "auto")
+        resolve_profile_mass_for_method(fitter, "laplace", "auto")
+        assert fitter._profile_mass is True
 
 
 def test_reinsertion_scratch_is_bounded_by_chunk_size(ssp_data_fsps, monkeypatch):
@@ -837,14 +925,19 @@ def test_reinsertion_chunk_size_never_exceeds_ceiling(ssp_data_fsps):
     assert 1 <= chunk <= mass_profile._REINSERT_CHUNK_MAX
 
 
-def test_chunking_changes_reinserted_draws_by_at_most_one_ulp(ssp_data_fsps, monkeypatch):
+def test_chunking_changes_reinserted_draws_by_reduction_noise_only(ssp_data_fsps, monkeypatch):
     """Chunk width must not change the answer beyond reduction-reordering noise.
 
     Two claims, both measured. With the width at or above ``n_draws`` the map
     degenerates to a single vmap and the draws are *bit-identical*, so a model
     that does not need chunking pays nothing at all. With the width biting, the
-    draws agree to about one ulp -- the chunk boundary reorders reductions but
-    the per-draw PRNG keys are untouched.
+    draws agree to a few ulp -- the chunk boundary reorders reductions but the
+    per-draw PRNG keys are untouched. Measured worst case over widths 16 / 7 / 1:
+    0.9 / 0.9 / 1.7 ulp before the young-sliver integral (#2635) and up to
+    4.7 ulp with it: the sliver adds its log-spaced samples to the summed
+    history, and each chunk width fuses those reductions differently. The bound
+    is sized to that measurement (the zero-SFH guard that once contributed is
+    gone since #2841).
     """
     from tengri.inference import mass_profile
     from tengri.inference._model_cache import _default_owner
@@ -885,7 +978,9 @@ def test_chunking_changes_reinserted_draws_by_at_most_one_ulp(ssp_data_fsps, mon
     for width in (16, 7, 1):
         chunked = draws_at(width)
         rel = np.max(np.abs((chunked - reference) / reference))
-        assert rel < 1e-15, f"chunk width {width} moved draws by {rel:.3e} relative"
+        assert rel < 8 * np.finfo(float).eps, (
+            f"chunk width {width} moved draws by {rel:.3e} relative"
+        )
 
 
 def test_reinsertion_logs_the_chunk_width_and_whether_chunking_engaged(

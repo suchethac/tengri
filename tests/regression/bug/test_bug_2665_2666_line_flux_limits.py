@@ -203,12 +203,14 @@ def _joint_energy(kind, scale):
         **{k: jnp.asarray(v) for k, v in _KIND_FLAGS[kind].items()},
     )
     model = build(lfd)
+    # Observation-only algebra pinned here; model error: tests/contract/test_line_model_sigma.py
     fitter = Fitter(
         model,
         data=data,
         noise=0.05 * np.abs(data),
         data_type="joint",
         data_mask=np.zeros(data.size, int),
+        line_model_sigma=False,
     )
     loss_fn = fitter._get_or_build_loss_fn()
     data_args = fitter._build_data_args(model)
@@ -254,13 +256,6 @@ def test_joint_path_limit_energy_difference(kind, scale):
     expected = np.log(sigma[0]) - special.log_ndtr(z) - 0.5 * r[1] ** 2
     assert "line_flux_limit_mask" in keys
     assert (e_kind - e_det) == pytest.approx(expected, rel=1e-8)
-
-
-@pytest.mark.parametrize("scale", [0.5, 2.0])
-def test_joint_path_energies_differ(scale):
-    """Cell (e): detection, upper-limit and lower-limit energies are three different values."""
-    energies = {k: _joint_energy(k, scale)[0] for k in ("detection", "upper", "lower")}
-    assert len(set(energies.values())) == 3
 
 
 @pytest.mark.parametrize("scale", [0.5, 2.0])

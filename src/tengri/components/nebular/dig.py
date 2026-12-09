@@ -36,6 +36,13 @@ backend forward, for the ``FeaturePrecomp`` fast path (#2222).
 
 import jax.numpy as jnp
 
+from tengri.components.nebular._params import (
+    DEFAULT_NEB_DIG_DELTA_LOGU,
+    DEFAULT_NEB_DIG_FRAC,
+    DEFAULT_NEB_FESC,
+    DEFAULT_NEB_FESC_LYA,
+    DEFAULT_NEB_LOGU,
+)
 from tengri.utils.scale import pow10
 
 
@@ -217,13 +224,12 @@ def mix_dig_emission(
     ssp_weights: jnp.ndarray,
     ssp_log_ages_yr: jnp.ndarray,
     log_z: float,
-    neb_logU: float = -3.0,
+    neb_logU: float = DEFAULT_NEB_LOGU,
     neb_logZ_gas: float | None = None,
-    neb_fesc: float = 0.0,
-    neb_fesc_lya: float = 0.0,
-    neb_dig_frac: float = 0.0,
-    neb_dig_delta_logU: float = -1.0,
-    line_sigma_aa: float = 0.0,
+    neb_fesc: float = DEFAULT_NEB_FESC,
+    neb_fesc_lya: float = DEFAULT_NEB_FESC_LYA,
+    neb_dig_frac: float = DEFAULT_NEB_DIG_FRAC,
+    neb_dig_delta_logU: float = DEFAULT_NEB_DIG_DELTA_LOGU,
     *,
     dig_active: bool | None = None,
     **kwargs,
@@ -262,9 +268,6 @@ def mix_dig_emission(
     neb_dig_delta_logU : float, optional
         Offset in ionization parameter for DIG (negative). Default: −1.0 dex.
         [dex]
-    line_sigma_aa : float, optional
-        Gaussian line width for emission-line placement. Default: 0.0 (delta).
-        [Å]
     dig_active : bool, optional
         Whether DIG mixing is active. When ``True``, both HII and DIG are
         evaluated. When ``False``, only HII is evaluated (skip DIG entirely).
@@ -339,7 +342,6 @@ def mix_dig_emission(
         neb_logZ_gas=neb_logZ_gas,
         neb_fesc=neb_fesc,
         neb_fesc_lya=neb_fesc_lya,
-        line_sigma_aa=line_sigma_aa,
         **kwargs,
     )
 
@@ -360,13 +362,12 @@ def mix_dig_line_luminosities(
     ssp_weights: jnp.ndarray,
     ssp_log_ages_yr: jnp.ndarray,
     log_z: float,
-    neb_logU: float = -3.0,
+    neb_logU: float = DEFAULT_NEB_LOGU,
     neb_logZ_gas: float | None = None,
-    neb_fesc: float = 0.0,
-    neb_fesc_lya: float = 0.0,
-    neb_dig_frac: float = 0.0,
-    neb_dig_delta_logU: float = -1.0,
-    line_sigma_aa: float = 0.0,
+    neb_fesc: float = DEFAULT_NEB_FESC,
+    neb_fesc_lya: float = DEFAULT_NEB_FESC_LYA,
+    neb_dig_frac: float = DEFAULT_NEB_DIG_FRAC,
+    neb_dig_delta_logU: float = DEFAULT_NEB_DIG_DELTA_LOGU,
     *,
     dig_active: bool | None = None,
     **kwargs,
@@ -410,10 +411,6 @@ def mix_dig_line_luminosities(
     neb_dig_delta_logU : float, optional
         Offset in ionization parameter for DIG (negative). Default: −1.0 dex.
         [dex]
-    line_sigma_aa : float, optional
-        Unused by the line-luminosity channel (kept for a signature identical
-        to :func:`mix_dig_emission`; forwarded via ``**kwargs`` to the backend,
-        which ignores it). Default: 0.0. [Å]
     dig_active : bool, optional
         Whether DIG mixing is active. When ``True``, both HII and DIG are
         evaluated. When ``False``, only HII is evaluated (skip DIG entirely).
@@ -475,7 +472,6 @@ def mix_dig_line_luminosities(
         neb_logZ_gas=neb_logZ_gas,
         neb_fesc=neb_fesc,
         neb_fesc_lya=neb_fesc_lya,
-        line_sigma_aa=line_sigma_aa,
         **kwargs,
     )
 

@@ -51,8 +51,7 @@ and that these columns measurably carry.
 | `cb19_templates.h5` | Charlot & Bruzual 2019 (CB19) | upstream CB19 release | Not redistributed at the upstream — request from authors; cite Charlot & Bruzual 2003, 2019. **Do not redistribute as part of tengri sdist/wheel.** |
 | `fsps_prsc_miles_chabrier.h5` | FSPS with PARSEC isochrones and the MILES library, Chabrier IMF — the default grid (`DEFAULT_SSP`) | generated from upstream FSPS / python-fsps | FSPS itself MIT; python-fsps MIT; SSP grid derived under those terms |
 | `ssp_prsc_miles_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5` | The same PARSEC / MILES / Chabrier grid with FSPS nebular emission switched on (log U = -3.0, log Z_gas = 0.0) | generated from upstream FSPS / python-fsps | as above |
-| `bpss_stars_c3k_a_chabrier.h5` | BPASS binary population synthesis with the C3K alpha-enhanced library, Chabrier IMF | generated from upstream BPASS | Paper-published data; cite Eldridge, Stanway et al. 2017 (PASA 34, e058) |
-| `fsps_mass_remaining_chabrier.h5` | Per-(age, metallicity) surviving-mass fraction for FSPS MIST isochrones + Chabrier IMF; `load_ssp_data` attaches it to matching grids | derived from FSPS | FSPS itself MIT; python-fsps MIT |
+| `bpss_stars_c3k_a_chabrier.h5` | BPASS v2.2.1 binary populations, `imf_chab300` (Chabrier, 0.1-300 Msun), 13 Z, 51 ages; BPASS supplies its own stellar atmospheres, and the `c3k_a` token in the file name does not describe a BPASS library | repackaged from ProSpect's `BPASS_St_Ch300.fits` (Robotham et al. 2020) by `scripts/convert_bpass_to_h5.py`, which reproduces it to float32 round-off | Paper-published data; cite Eldridge et al. 2017 (PASA 34, e058), Stanway & Eldridge 2018 (MNRAS 479, 75) and Robotham et al. 2020 (MNRAS 495, 905) |
 
 SSP filenames follow `<code>_<isochrone>_<library>_<imf>`. The token tables that
 turn each field into a citation live in
@@ -66,9 +65,10 @@ its own isochrones internally.
 
 | File | Scientific source | Build path | Usage |
 | --- | --- | --- | --- |
-| `cue_weights.npz` | Cue nebular emulator — Li et al. 2025 (ApJ 986, 9; arXiv:2405.04598) | `scripts/convert_cue_weights.py` converts the trained Speculator pickles shipped with upstream Cue (github.com/yi-jia-li/cue) | Upstream Cue is MIT; redistributed here with attribution — cite Li+ 2025 |
+| `cue_weights.npz` | Cue nebular emulator — Li et al. 2025 (ApJ 986, 9; arXiv:2405.04598). Also carries the per-line emulator error (`line_emul_sigma_frac`, from upstream `nn_stats_v0.pkl`) | `scripts/convert_cue_weights.py` converts the trained Speculator pickles and `nn_stats_v0.pkl` shipped with upstream Cue (github.com/yi-jia-li/cue) | Upstream Cue is MIT; redistributed here with attribution — cite Li+ 2025 |
 | `neogal/AGN_NLR_nebular_feltre16` (+ `.tar.gz`) | Feltre et al. 2016 NLR grid | NEOGAL distribution at www.iap.fr/neogal | Paper-published grid; cite Feltre+ 2016; NEOGAL distributes for scientific use |
 | `neogal/nebular_emission_gutkin16.tar.gz`, `neogal/nebular_emission_Z*.txt` | Gutkin et al. 2016 nebular grid | NEOGAL distribution | Paper-published grid; cite Gutkin+ 2016 |
+| `gutkin16_grid.h5` | Gutkin et al. 2016 star-forming nebular grid as line-to-ionizing-photon ratios (14 Z × 7 log U × 3 ξ_d × 2 n_H × 9 C/O × 2 m_up), vacuum wavelengths, Case B anchor, BC03 Q_H diagnostic; built by `scripts/build_gutkin16_grid.py` (#983) | `neogal/nebular_emission_Z*.txt` (NEOGAL distribution at www.iap.fr/neogal) | Repackaged; cite Gutkin+ 2016 (MNRAS 462, 1757). The Case B anchor follows Osterbrock & Ferland 2006 |
 | `cloudy_raw/emlines_info.dat` | Cloudy default emission-line database | upstream Cloudy 17+ | Cloudy is open source (GPL-compatible); the line list is reference data, cite Ferland+ 2017 |
 
 ## GRAHSP AGN reference inputs
@@ -90,6 +90,18 @@ SVO filter profiles are made available for scientific use; redistribution
 in a derivative work like tengri is permitted on the condition that the
 SVO service is cited. Users should cite Rodrigo et al. 2024 (SVO) when
 publishing tengri-based work that uses any of these curves.
+
+The radio top-hats `VLA_L_1p4GHz.dat`, `VLA_S_3GHz.dat`,
+`MeerKAT_L_1p28GHz.dat` and `LOFAR_HBA_144MHz.dat` are not SVO profiles. They
+are rectangular transmission curves generated from the published band edges
+(transmission 1 inside the band, 0 outside), sampled in frequency and
+converted to Angstrom. They load through the same registry as the SVO curves.
+
+## Photometric catalogs
+
+| File | Scientific source | Build path | Usage |
+| --- | --- | --- | --- |
+| `beagle_workshop_catalog.h5` | Pacifici et al. 2023 (ApJ 944, 141; doi:10.3847/1538-4357/acacff), CANDELS GOODS-S SED-fitting workshop photometry (z = 1 and z = 3 catalogs) and the filter curves they use | repackaged, with attribution, from the MIT-licensed camipacifici/art_sedfitting repository at commit 32d23a2 by `scripts/build_beagle_workshop_catalog.py`; no SED-fitting code output is included | Paper-published data; cite Pacifici+ 2023 |
 
 ## Test / regression reference fixtures (`*.npz`)
 

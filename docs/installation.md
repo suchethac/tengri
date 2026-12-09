@@ -32,7 +32,7 @@ pip install -e ".[all]"
 
 ## Requirements
 
-- Python ≥ 3.11
+- Python ≥ 3.12
 - JAX ≥ 0.4.20 and jaxlib ≥ 0.4.20
 - DSPS 0.4.6–0.4.7 (0.4.8 excluded: its PyPI sdist breaks at install time)
 - NumPy ≥ 1.24
@@ -55,11 +55,11 @@ On every backend, `import tengri` enables 64-bit precision globally (`jax_enable
 
 ## SSP grids
 
-Tengri needs a pre-computed Simple Stellar Population grid in DSPS HDF5 format. The default is FSPS with PARSEC isochrones and the MILES library (Chabrier IMF), bare-stellar so the Cue and Cloudy nebular backends can sit on top. It is the grid the quickstart notebook uses.
+Tengri needs a pre-computed Simple Stellar Population grid in DSPS HDF5 format. The default is FSPS with MIST isochrones and the C3K library (Chabrier IMF), bare-stellar so the Cue and Cloudy nebular backends can sit on top. The Padova grids (PARSEC, PADOVA) are still available by name, but they give old populations almost no far-UV, so they are not the default. It is the grid the quickstart notebook uses.
 
 ```python
 import tengri
-tengri.download_ssp()          # → data/fsps_prsc_miles_chabrier.h5 (or $TENGRI_DATA_DIR)
+tengri.download_ssp()          # → data/ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5 (or $TENGRI_DATA_DIR)
 tengri.list_known_ssps()       # other grids
 ```
 
@@ -74,7 +74,7 @@ wget https://halos.as.arizona.edu/suchethacooray/ssp-spectra/fsps_prsc_miles_cha
 The full catalog of pre-formatted grids (BC03, BPASS, FSPS,
 ProGeny) lives at the
 [public mirror](https://halos.as.arizona.edu/suchethacooray/ssp-spectra/).
-Use `tengri.list_known_ssps()` to see all 38 available SSP grids.
+Use `tengri.list_known_ssps()` to list the hosted SSP grids.
 
 ## Verify your install
 

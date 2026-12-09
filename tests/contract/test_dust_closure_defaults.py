@@ -95,17 +95,17 @@ def _extract_numeric_defaults_from_file(path: Path) -> dict[str, tuple[int, floa
                     ):
                         key = f"{node.name}:{arg.arg}"
                         defaults[key] = (default_node.lineno, default_node.value)
-                    elif isinstance(default_node, ast.UnaryOp) and isinstance(
-                        default_node.op, (ast.UAdd, ast.USub)
+                    elif (
+                        isinstance(default_node, ast.UnaryOp)
+                        and isinstance(default_node.op, (ast.UAdd, ast.USub))
+                        and isinstance(default_node.operand, ast.Constant)
+                        and isinstance(default_node.operand.value, (int, float))
                     ):
-                        if isinstance(default_node.operand, ast.Constant) and isinstance(
-                            default_node.operand.value, (int, float)
-                        ):
-                            value = default_node.operand.value
-                            if isinstance(default_node.op, ast.USub):
-                                value = -value
-                            key = f"{node.name}:{arg.arg}"
-                            defaults[key] = (default_node.lineno, value)
+                        value = default_node.operand.value
+                        if isinstance(default_node.op, ast.USub):
+                            value = -value
+                        key = f"{node.name}:{arg.arg}"
+                        defaults[key] = (default_node.lineno, value)
 
         # Handle .get() calls
         if (
@@ -122,17 +122,17 @@ def _extract_numeric_defaults_from_file(path: Path) -> dict[str, tuple[int, floa
                 ):
                     key = f".get({first_arg.value})"
                     defaults[key] = (node.lineno, second_arg.value)
-                elif isinstance(second_arg, ast.UnaryOp) and isinstance(
-                    second_arg.op, (ast.UAdd, ast.USub)
+                elif (
+                    isinstance(second_arg, ast.UnaryOp)
+                    and isinstance(second_arg.op, (ast.UAdd, ast.USub))
+                    and isinstance(second_arg.operand, ast.Constant)
+                    and isinstance(second_arg.operand.value, (int, float))
                 ):
-                    if isinstance(second_arg.operand, ast.Constant) and isinstance(
-                        second_arg.operand.value, (int, float)
-                    ):
-                        value = second_arg.operand.value
-                        if isinstance(second_arg.op, ast.USub):
-                            value = -value
-                        key = f".get({first_arg.value})"
-                        defaults[key] = (node.lineno, value)
+                    value = second_arg.operand.value
+                    if isinstance(second_arg.op, ast.USub):
+                        value = -value
+                    key = f".get({first_arg.value})"
+                    defaults[key] = (node.lineno, value)
 
     return defaults
 

@@ -5,10 +5,10 @@ The histogram kernel interpolates ``log10 M(<t)`` in ``log10 t`` and reads it at
 log-midpoint bin edges. Fed one SFR row per SSP node, the edge inside the table
 segment that holds the SFH onset reads ~zero mass and the node containing the
 onset loses its whole weight (+2.3 % FUV on the delayed-tau fiducial, a flux that
-jumps as the onset crosses a node, a staircase gradient). Fed a table refined
-8-fold between nodes it agrees with the first-order kernel (itself within 0.01 %
-of a converged quadrature for smooth histories) to the histogram kernel's own
-accuracy.
+jumps as the onset crosses a node, a staircase gradient). The kernel now
+integrates the first-order dense integrand (see test_bug_2683_followup_*), which
+is within 0.01 % of a converged quadrature for smooth histories; these tests pin
+the onset behavior on the delayed-tau fiducial.
 """
 
 from __future__ import annotations
@@ -20,13 +20,15 @@ import pytest
 
 import tengri
 from tengri import DEFAULT, Fixed, SEDModel, Uniform
-from tengri.components.stellar import component as stellar_component
+from tengri.cosmology import age_at_z
 
 pytestmark = pytest.mark.regression_bug
 
 BANDS = ["galex_fuv", "sdss_u", "sdss_r", "2mass_h"]
 R_BAND = BANDS.index("sdss_r")
-ONSET_KEY = "sfh_delayed_age_gyr"
+#: The models are built at z = 0, so the onset fraction is the onset in Gyr over age(0).
+AGE0_GYR = float(age_at_z(0.0))
+ONSET_KEY = "sfh_delayed_age_frac"
 
 
 @pytest.fixture(scope="module")
@@ -120,11 +122,16 @@ def test_d_formed_mass_is_the_declared_mass(ssp, obs, kernel):
 
 
 def _flux_and_grad(ssp, obs, kernel):
-    sfh = {**_delayed(5.0), "age_gyr": Uniform(1.0, 10.0)}
+    sfh = {
+        "type": "delayed",
+        "tau_gyr": Fixed(1.0),
+        "log_total_mass": Fixed(10.0),
+        "age_frac": Uniform(0.0725327, 0.725327),
+    }
     m = _build(ssp, obs, kernel, **sfh)
 
     def r_flux(x):
-        return m.predict_photometry({ONSET_KEY: x})[R_BAND]
+        return m.predict_photometry({ONSET_KEY: x / AGE0_GYR})[R_BAND]
 
     return jax.jit(r_flux), jax.jit(jax.grad(r_flux))
 
@@ -164,14 +171,3 @@ def test_f_onset_scan_has_no_staircase(ssp, obs):
         f"largest step of dsps/cic {step.max() * 100:.3f} % at onset "
         f"{onsets[int(step.argmax())]:.3f} Gyr"
     )
-
-
-def test_g_table_contains_the_ssp_nodes_and_is_refined(ssp):
-    """The table grid is the SSP nodes subdivided _DSPS_TABLE_REFINE-fold."""
-    ages = (10.0 ** np.asarray(ssp.ssp_lg_age_gyr)) * 1e9
-    pts = np.asarray(stellar_component._refined_dsps_lookbacks(ages))
-    k = stellar_component._DSPS_TABLE_REFINE
-    assert k == 8
-    assert pts.shape == (ages.size * k,)
-    assert np.all(np.diff(pts) > 0)
-    np.testing.assert_array_equal(pts[k - 1 :: k], ages)

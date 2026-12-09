@@ -132,6 +132,17 @@ CASES = [
         False,
     ),
     (
+        # 1e8 yr is the former hard cut; the default is 'all', so a default-valued
+        # case would compare default == default and pass vacuously.
+        "neb.lyc_max_age_yr",
+        dict(
+            sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
+            neb={"type": "cue", "all_params": Fixed(DEFAULT), "lyc_max_age_yr": 1.0e8},
+        ),
+        "cue_lyc_max_age_yr",
+        1.0e8,
+    ),
+    (
         "shock.norm",
         dict(sfh={"type": "dpl", "all_params": Fixed(DEFAULT)}, shock={"norm": "lhalpha"}),
         "shock_norm",
@@ -146,12 +157,30 @@ CASES = [
         "twice_solar",
     ),
     (
+        "radio.sf.ir_window",
+        dict(
+            sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
+            radio={"sf": {"type": "bell2003", "ir_window": "tir"}},
+        ),
+        "radio_ir_window",
+        "tir",
+    ),
+    (
         "igm.patchy",
         dict(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
             igm={"type": "inoue", "patchy": True},
         ),
         "igm_patchy",
+        True,
+    ),
+    (
+        "dust_emission.cmb",
+        dict(
+            sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
+            dust_emission={"type": "schreiber2016", "all_params": Fixed(DEFAULT), "cmb": True},
+        ),
+        "dust_ir_cmb",
         True,
     ),
     (
@@ -318,6 +347,9 @@ def test_every_structural_key_has_a_roundtrip_rule():
         # Same case: a PARAMETER (dust_log_L_ir), the total dust IR budget
         # override (#2187-series), reachable as a dust_emission grammar key.
         "log_L_ir",
+        # sfh.coordinates is not stored: it is derived from the young-fraction SFH
+        # type (continuity_young_fraction), so _add_structural_settings emits it.
+        "coordinates",
     } | {
         f"{stem}_{comp}"
         for stem in ("slope", "bump_strength", "delta", "Rv")
@@ -334,7 +366,9 @@ def test_every_structural_key_has_a_roundtrip_rule():
             # is emitted by the per-group walk, not by a structural rule.
             if f"{group}.{key}" in _GROUP_STRUCTURAL_KEYS:
                 continue
-            if group in ("dust_attenuation", "dust_emission", "agn.atten") and key in hand_written:
+            if group in ("dust_attenuation", "dust_emission", "agn.atten", "sfh") and (
+                key in hand_written
+            ):
                 continue
             missing.append(f"{group}.{key}")
 

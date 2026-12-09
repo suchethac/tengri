@@ -8,9 +8,12 @@ bucket in ``tengri.parameters._builders``:
   ionization knobs registered when ``nebular in {cloudy, cue, cb19}``).
 - :data:`CB19_PARAMS` → ``_CB19_PARAMS`` (CB_19 grid-only continuous
   axes: density, C/O, ΔN/O, HbFrac).
+- :data:`GUTKIN16_PARAMS` → ``_GUTKIN16_PARAMS`` (Gutkin+2016 grid-only
+  axes: dust-to-metal ratio and linear (C/O)/(C/O)⊙; reuses the density
+  declaration of :data:`CB19_PARAMS`).
 - :data:`ELINE_PARAMS` → ``_ELINE_PARAMS`` (line velocity dispersion +
   offset, registered when ``eline_mode`` is active).
-- :data:`ELINE_BROAD_PARAMS` → ``_ELINE_BROAD_PARAMS`` (AGN broad-line
+- :func:`eline_group_params` (per-group width and offset; replaces the broad-line
   component velocity dispersion).
 - :data:`CUE_IONSPEC_PARAMS` → ``_CUE_IONSPEC_PARAMS`` (Cue's
   broken-power-law ionizing spectrum: 4 slopes + 3 ratios).
@@ -78,7 +81,8 @@ References
 from __future__ import annotations
 
 from tengri.parameters.priors import Fixed, Uniform
-from tengri.protocols.component import ParamDeclaration
+from tengri.protocols.component import ParamDeclaration, declared_default
+from tengri.utils.physics_constants import LOG10_ZSUN
 
 PARAMS: tuple[ParamDeclaration, ...] = (
     ParamDeclaration(
@@ -117,6 +121,8 @@ PARAMS: tuple[ParamDeclaration, ...] = (
         free_prior=Uniform(
             -1.30, 0.20, "Gas-phase metallicity", units="log10(Z/Zsun)", default=-0.3
         ),
+        internal_name="neb_logZ_gas",
+        offset=LOG10_ZSUN,
     ),
     ParamDeclaration(
         "neb_fesc",
@@ -128,11 +134,11 @@ PARAMS: tuple[ParamDeclaration, ...] = (
     ),
     ParamDeclaration(
         "neb_fesc_lya",
-        Fixed(0.0),
+        Fixed(1.0),
         "Ly-alpha escape fraction (resonant scattering)",
         lambda lo, hi: lo >= 0 and hi <= 1,
         "must be in [0, 1]",
-        free_prior=Uniform(0.0, 1.0, "Ly-alpha escape fraction", default=0.0),
+        free_prior=Uniform(0.0, 1.0, "Ly-alpha escape fraction", default=1.0),
     ),
     ParamDeclaration(
         "neb_fdust_frac",
@@ -171,19 +177,6 @@ PARAMS: tuple[ParamDeclaration, ...] = (
         "must be in [-4, 0]",
         free_prior=Uniform(-4.0, 0.0, "DIG log10(U) offset", units="dex", default=-1.0),
         units="dex",
-    ),
-    ParamDeclaration(
-        "neb_eline_sigma_kms",
-        Fixed(100.0),
-        "Intrinsic nebular emission-line velocity dispersion [km/s]: sets the "
-        "triweight line profile width in the forward SED. Distinct from "
-        "sigma_v_kms (stellar LOSVD) and eline_sigma_kms (line-fitting template).",
-        lambda lo, hi: lo >= 0 and hi <= 2000,
-        "must be in [0, 2000] km/s",
-        free_prior=Uniform(
-            0.0, 2000.0, "Nebular line velocity dispersion", units="km/s", default=100.0
-        ),
-        units="km/s",
     ),
 )
 
@@ -249,21 +242,50 @@ CB19_PARAMS: tuple[ParamDeclaration, ...] = (
     ),
 )
 
+# Gutkin+2016 extra continuous axes (nebular == "gutkin16").
+# The density axis is the same declaration object as CB_19's (the registry is
+# first-wins, so sharing the object keeps the two backends from declaring
+# ``neb_log_nH`` twice with different text).
+# ``neb_co_ratio`` is BEAGLE's ``nebular_CO``: linear (C/O)/(C/O)_sun with
+# (C/O)_sun = 0.44. It is not ``neb_co``, which is CB_19's log10 C/O.
+GUTKIN16_PARAMS: tuple[ParamDeclaration, ...] = (
+    next(decl for decl in CB19_PARAMS if decl.name == "neb_log_nH"),
+    ParamDeclaration(
+        "neb_xi_d",
+        Fixed(0.3),  # Gutkin+2016 fiducial dust-to-metal ratio
+        "Dust-to-metal mass ratio xi_d of the nebular gas, linear [grid range: 0.1 to 0.5] "
+        "(Gutkin+2016 eq. 4)",
+        lambda lo, hi: lo >= 0 and hi <= 1,
+        "must be in [0, 1] (Gutkin+2016 grid: 0.1 to 0.5; extrapolated outside)",
+        free_prior=Uniform(0.1, 0.5, "Dust-to-metal mass ratio", default=0.3),
+    ),
+    ParamDeclaration(
+        "neb_co_ratio",
+        Fixed(1.0),  # solar C/O, BEAGLE's nebular_CO default
+        "Linear C/O relative to solar, (C/O)/(C/O)_sun with (C/O)_sun = 0.44 "
+        "[grid range: 0.1 to 1.4]",
+        lambda lo, hi: lo > 0 and hi <= 10,
+        "must be in (0, 10] (Gutkin+2016 grid: 0.1 to 1.4; extrapolated outside)",
+        free_prior=Uniform(0.1, 1.4, "Linear C/O relative to solar", default=1.0),
+    ),
+)
+
 # Emission line velocity parameters (eline_mode in {marginalized, fitted}).
 ELINE_PARAMS: tuple[ParamDeclaration, ...] = (
     ParamDeclaration(
         "eline_sigma_kms",
-        Fixed(0.0),  # Default: instrument resolution only
-        "Emission line velocity dispersion in km/s (added in quadrature to instrument resolution)",
+        Fixed(100.0),
+        "Intrinsic emission-line velocity dispersion in km/s: the width of every line of the "
+        "default kinematic group, as rendered in the forward model and band tables and added "
+        "in quadrature to the instrument resolution in a spectrum. Distinct from sigma_v_kms "
+        "(stellar LOSVD).",
         lambda lo, hi: lo >= 0,
         "must have lo >= 0",
         units="km/s",
-        # 0 (the default) means "instrument resolution only" and is a genuine
-        # value here, not a sentinel. The ceiling is narrow-line: broad AGN
-        # components have their own ELINE_BROAD_PARAMS block, and the sibling
-        # ``neb_eline_sigma_kms`` carries the wider [0, 2000] precisely because
-        # it must also describe those.
-        free_prior=Uniform(0.0, 500.0, "Line velocity dispersion", units="km/s", default=0.0),
+        # 0 is a genuine value (instrument resolution only, a delta line in a band table),
+        # not a sentinel. Broad AGN components are named kinematic groups
+        # (eline_group_params) with a wider ceiling.
+        free_prior=Uniform(0.0, 2000.0, "Line velocity dispersion", units="km/s", default=100.0),
     ),
     ParamDeclaration(
         "eline_delta_v_kms",
@@ -276,19 +298,69 @@ ELINE_PARAMS: tuple[ParamDeclaration, ...] = (
         # a neighboring feature.
         free_prior=Uniform(-1000.0, 1000.0, "Line velocity offset", units="km/s", default=0.0),
     ),
-)
-
-# Broad emission line component (AGN), eline_broad=True.
-ELINE_BROAD_PARAMS: tuple[ParamDeclaration, ...] = (
     ParamDeclaration(
-        "eline_broad_sigma_kms",
-        Uniform(500.0, 5000.0),
-        "Broad emission line velocity dispersion in km/s",
-        lambda lo, hi: lo >= 200,
-        "must have lo >= 200 km/s (broad component)",
-        units="km/s",
+        "eline_aperture_frac",
+        Fixed(1.0),  # Default: the fiber takes the same share of line light as of the model
+        "Fiber share of the model's line light relative to its share of the stellar light "
+        "(centers the model-based line amplitude prior, eline_prior_type='model')",
+        lambda lo, hi: lo > 0,
+        "must have lo > 0",
+        # Strictly positive: a vanishing share erases the prior mean rather than
+        # describing a fiber. H II regions are more concentrated than the stars, so
+        # the line share can sit on either side of 1; the interval spans a factor of
+        # 50 around it, the range over which the Gaussian prior still ties the lines
+        # to the model within its own width (0.3 dex by default).
+        free_prior=Uniform(0.1, 5.0, "Line aperture factor", default=1.0),
     ),
 )
+
+#: Upper edge of the width prior of a named kinematic group [km/s]. A named group
+#: can be a broad component, so its range covers stellar-wind and AGN broad lines
+#: (FWHM to about 12000 km/s), wider than the default group's 2000 km/s.
+ELINE_GROUP_SIGMA_MAX_KMS = 5000.0
+
+
+def eline_group_params(group: str) -> tuple[ParamDeclaration, ...]:
+    """Return the width and offset declarations of one named kinematic group.
+
+    Derived from the default group's ``eline_sigma_kms`` and ``eline_delta_v_kms``
+    declarations in :data:`ELINE_PARAMS`: same default, bound check and units, the
+    name suffixed with ``_<group>``. The one difference is the width prior's upper
+    edge, :data:`ELINE_GROUP_SIGMA_MAX_KMS`, because a named group can be a broad
+    component.
+
+    Parameters
+    ----------
+    group : str
+        Group name from the observation's line kinematic groups.
+
+    Returns
+    -------
+    tuple of ParamDeclaration
+        ``eline_sigma_kms_<group>`` and ``eline_delta_v_kms_<group>``.
+    """
+    base = {decl.name: decl for decl in ELINE_PARAMS}
+    sigma = base["eline_sigma_kms"]
+    offset = base["eline_delta_v_kms"]
+    width = sigma.free_prior
+    return (
+        sigma._replace(
+            name=f"eline_sigma_kms_{group}",
+            description=f"{sigma.description} for kinematic group {group!r}",
+            free_prior=Uniform(
+                width.lo,
+                ELINE_GROUP_SIGMA_MAX_KMS,
+                width.description,
+                units=width.units,
+                default=width.default,
+            ),
+        ),
+        offset._replace(
+            name=f"eline_delta_v_kms_{group}",
+            description=f"{offset.description} for kinematic group {group!r}",
+        ),
+    )
+
 
 # Cue-specific optional params: only registered if the user provides
 # them explicitly. The ``None`` prior is intentional: the registry
@@ -497,12 +569,49 @@ SHOCK_PARAMS: tuple[ParamDeclaration, ...] = (
     # surfaced via the ``shock={...}`` grammar group (#851).
 )
 
+# Declared defaults, read off the declarations above (#2265). Signature defaults and
+# ``.get`` fallbacks import these instead of repeating the number: a bare literal is a
+# second copy that drifts silently from its declaration. ``tests/contract/
+# test_nebular_backend_capabilities.py`` pins each one to its declaration.
+DEFAULT_GAS_LOGCO = declared_default(CUE_GAS_EXTRA_PARAMS, "gas_logco")
+DEFAULT_GAS_LOGN = declared_default(CUE_GAS_EXTRA_PARAMS, "gas_logn")
+DEFAULT_GAS_LOGNO = declared_default(CUE_GAS_EXTRA_PARAMS, "gas_logno")
+DEFAULT_NEB_CO = declared_default(CB19_PARAMS, "neb_co")
+DEFAULT_NEB_DIG_DELTA_LOGU = declared_default(PARAMS, "neb_dig_delta_logU")
+DEFAULT_NEB_DIG_FRAC = declared_default(PARAMS, "neb_dig_frac")
+DEFAULT_NEB_DNO = declared_default(CB19_PARAMS, "neb_dno")
+DEFAULT_NEB_FDUST_FRAC = declared_default(PARAMS, "neb_fdust_frac")
+DEFAULT_NEB_FESC = declared_default(PARAMS, "neb_fesc")
+DEFAULT_NEB_FESC_LYA = declared_default(PARAMS, "neb_fesc_lya")
+DEFAULT_NEB_HBFRAC = declared_default(CB19_PARAMS, "neb_hbfrac")
+DEFAULT_NEB_LOG_NH = declared_default(CB19_PARAMS, "neb_log_nH")
+DEFAULT_NEB_LOGU = declared_default(PARAMS, "neb_logU")
+DEFAULT_SHOCK_B_OVER_SQRT_N = declared_default(SHOCK_PARAMS, "shock_b_over_sqrt_n")
+DEFAULT_SHOCK_LOG_DENSITY = declared_default(SHOCK_PARAMS, "shock_log_density")
+
 __all__ = [
     "CB19_PARAMS",
     "CUE_GAS_EXTRA_PARAMS",
     "CUE_IONSPEC_PARAMS",
-    "ELINE_BROAD_PARAMS",
+    "DEFAULT_GAS_LOGCO",
+    "DEFAULT_GAS_LOGN",
+    "DEFAULT_GAS_LOGNO",
+    "DEFAULT_NEB_CO",
+    "DEFAULT_NEB_DIG_DELTA_LOGU",
+    "DEFAULT_NEB_DIG_FRAC",
+    "DEFAULT_NEB_DNO",
+    "DEFAULT_NEB_FDUST_FRAC",
+    "DEFAULT_NEB_FESC",
+    "DEFAULT_NEB_FESC_LYA",
+    "DEFAULT_NEB_HBFRAC",
+    "DEFAULT_NEB_LOGU",
+    "DEFAULT_NEB_LOG_NH",
+    "DEFAULT_SHOCK_B_OVER_SQRT_N",
+    "DEFAULT_SHOCK_LOG_DENSITY",
+    "ELINE_GROUP_SIGMA_MAX_KMS",
     "ELINE_PARAMS",
+    "GUTKIN16_PARAMS",
     "PARAMS",
     "SHOCK_PARAMS",
+    "eline_group_params",
 ]

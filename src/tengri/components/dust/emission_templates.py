@@ -32,6 +32,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import NamedTuple
 
+import jax
 import jax.numpy as jnp
 
 from tengri._data_setup import find_data_str
@@ -54,6 +55,7 @@ from tengri.utils.physics_constants import (
     AA_TO_CM as _AA_TO_CM,
     C_CGS as _C_CGS,
 )
+from tengri.utils.scale import safe_ratio
 
 # Upper bound of the U^-2 power-law radiation-field distribution used to
 # generate the DL07 power-law (PDR) templates (``scripts/convert_dl07_templates.py``
@@ -130,10 +132,6 @@ def _pdr_luminosity_weight(umin, umax, alpha):
     return _expm1_over_u(s * L) / _expm1_over_u(t * L)
 
 
-# Import DUST_EMISSION_MODELS from emission.py after module initialization
-# This will be populated by lazy loaders
-DUST_EMISSION_MODELS: dict[str, Callable] = {}
-
 # ── All template loading functions extracted from emission.py ─────
 
 
@@ -166,7 +164,7 @@ def create_dl07_from_grid(grid_path: str | dict) -> Callable:
     Example
     -------
     >>> dl07 = create_dl07_from_grid("data/dl07_templates.h5")
-    >>> DUST_EMISSION_MODELS["dl07_tabulated"] = dl07  # optional: register
+    >>> emission.DUST_EMISSION_MODELS["dl07_tabulated"] = dl07  # optional: register
     >>> sed_ir = dl07(wavelength, L_absorbed, dust_umin=1.0, dust_gamma_dl=0.01, dust_qpah=2.5)
     """
     # A dict means the caller already loaded the grid: typically the component,
@@ -279,7 +277,7 @@ def create_dl07_from_grid(grid_path: str | dict) -> Callable:
         # Renormalize so that integral(L_nu, d_nu) = L_absorbed
         # nu is descending (wavelength ascending), so negate
         integral = -jnp.trapezoid(sed_lnu, nu)
-        norm = jnp.where(integral > 0.0, L_absorbed / integral, 0.0)
+        norm = safe_ratio(L_absorbed, integral)
 
         return norm * sed_lnu
 
@@ -504,7 +502,7 @@ def dl14_sed_from_grid(
     # (Same approach as DL07 loader; DL14 stores j_nu so no L_lambda→L_nu conversion.)
     nu = _C_CGS / (wavelength_aa * _AA_TO_CM)
     eval_integral = -jnp.trapezoid(sed, nu)
-    norm = jnp.where(eval_integral > 0.0, L_absorbed / eval_integral, 0.0)
+    norm = safe_ratio(L_absorbed, eval_integral)
 
     return norm * sed
 
@@ -535,7 +533,7 @@ def create_dl14_from_grid(grid_path: str) -> Callable:
     Example
     -------
     >>> dl14 = create_dl14_from_grid("data/dl14_templates.h5")
-    >>> DUST_EMISSION_MODELS["dl14_tabulated"] = dl14
+    >>> emission.DUST_EMISSION_MODELS["dl14_tabulated"] = dl14
     >>> sed = dl14(
     ...     wav, L_abs, dust_umin=1.0, dust_gamma_dl=0.01, dust_qpah=2.5, dust_alpha_dl14=2.0
     ... )
@@ -613,7 +611,7 @@ def register_dl14_tabulated(grid_path: str, name: str = "dl14_tabulated") -> Non
     r"""Load and register the tabulated DL14 model in the emission registry.
 
     After calling this, the model is available via
-    ``DUST_EMISSION_MODELS["dl14_tabulated"]`` and can be used as the
+    ``emission.DUST_EMISSION_MODELS["dl14_tabulated"]`` and can be used as the
     ``dust_emission_model`` in ``SEDModel()``.
 
     Parameters
@@ -626,7 +624,7 @@ def register_dl14_tabulated(grid_path: str, name: str = "dl14_tabulated") -> Non
     Returns
     -------
     None
-        Model is registered in ``DUST_EMISSION_MODELS`` dict as a side effect.
+        Model is registered in ``emission.DUST_EMISSION_MODELS`` dict as a side effect.
 
     Notes
     -----
@@ -658,7 +656,7 @@ def dale2014_emission_lnu(
     Single source of truth for the Dale2014 ``fracAGN`` mixing, shared by the
     ``dale2014`` engine emission model (:func:`create_dale2014_from_grid` registry
     closure, resolved via
-    the ``DUST_EMISSION_MODELS`` loader cache) so the
+    the ``emission.DUST_EMISSION_MODELS`` loader cache) so the
     template-loading and mixing paths cannot diverge (#717 consolidation).
 
     .. math::
@@ -727,7 +725,7 @@ def dale2014_emission_lnu(
     sed_sf = resample_template(wavelength_aa, wavelength_grid, template_sf, left=0.0, right=0.0)
     nu = _C_CGS / (wavelength_aa * _AA_TO_CM)
     sf_integral = -jnp.trapezoid(sed_sf, nu)
-    norm = jnp.where(sf_integral > 0.0, 1.0 / sf_integral, 0.0)
+    norm = safe_ratio(1.0, sf_integral)
 
     if has_qso:
         f_agn = jnp.clip(dust_frac_agn, 0.0, 0.99)
@@ -832,6 +830,13 @@ def _dale2014_already_lnu(declared: str | None, grid_path: str) -> bool:
         f"  {DALE2014_UNIT_L_LAMBDA!r}\n"
         f"{remedy}"
     )
+
+
+#: :func:`loglog_integral` as one traced program (#2914): the loaders below call it
+#: once per template row to normalize the grid, and evaluated eagerly each row's
+#: integral dispatched its primitives as separate XLA compiles below the persistent
+#: cache's floor (about twenty per process on the first build).
+_loglog_integral_jit = jax.jit(loglog_integral)
 
 
 def load_dale2014_lnu_grid(grid_path: str) -> dict:
@@ -947,7 +952,7 @@ def load_dale2014_lnu_grid(grid_path: str) -> dict:
         # then drifts with the native grid spacing, which for Dale2014 reaches
         # dlog10(lambda) = 0.125.
         for i in range(templates_lnu.shape[0]):
-            integral = -float(loglog_integral(jnp.asarray(nu), jnp.asarray(templates_lnu[i])))
+            integral = -float(_loglog_integral_jit(jnp.asarray(nu), jnp.asarray(templates_lnu[i])))
             if integral > 0:
                 templates_lnu[i] /= integral
 
@@ -996,7 +1001,7 @@ def load_dale2014_lnu_grid(grid_path: str) -> dict:
 
     def _to_loglog_norm(row: np.ndarray) -> np.ndarray:
         trap = -float(np.trapezoid(row, _nu_native))
-        ll = -float(loglog_integral(jnp.asarray(_nu_native), jnp.asarray(row)))
+        ll = -float(_loglog_integral_jit(jnp.asarray(_nu_native), jnp.asarray(row)))
         return row * (trap / ll) if (ll > 0.0 and trap > 0.0) else row
 
     templates_np = np.stack([_to_loglog_norm(r) for r in templates_np])
@@ -1040,7 +1045,7 @@ def create_dale2014_from_grid(grid_path: str) -> Callable:
     Example
     -------
     >>> dale = create_dale2014_from_grid("data/dale2014_templates_v2.h5")
-    >>> DUST_EMISSION_MODELS["dale2014_tabulated"] = dale
+    >>> emission.DUST_EMISSION_MODELS["dale2014_tabulated"] = dale
     >>> sed = dale(wav, L_abs, dust_alpha_dale=1.5, dust_frac_agn=0.1)
     """
     t = load_dale2014_lnu_grid(grid_path)
@@ -1260,7 +1265,7 @@ def create_schreiber2018_from_grid(grid_path: str | dict) -> Callable:
         wave_cm = wavelength_aa * _AA_TO_CM
         nu = _C_CGS / wave_cm
         integral = -jnp.trapezoid(mixed, nu)
-        norm = jnp.where(integral > 0.0, L_absorbed / integral, 0.0)
+        norm = safe_ratio(L_absorbed, integral)
         return norm * mixed
 
     return schreiber2018_tabulated
@@ -1473,7 +1478,7 @@ def create_schreiber2016_from_grid(grid_path: str | dict) -> Callable:
         # ascending wavelength, so negate for a positive integral).
         nu = _C_CGS / (wavelength_aa * _AA_TO_CM)
         integral = -jnp.trapezoid(mixed, nu)
-        norm = jnp.where(integral > 0.0, L_absorbed / integral, 0.0)
+        norm = safe_ratio(L_absorbed, integral)
         return norm * mixed
 
     return schreiber2016_tabulated
@@ -1483,7 +1488,7 @@ def register_dale2014_tabulated(grid_path: str, name: str = "dale2014_tabulated"
     r"""Load and register the tabulated Dale+2014 model in the emission registry.
 
     After calling this, the model is available via
-    ``DUST_EMISSION_MODELS["dale2014_tabulated"]`` and can be used as the
+    ``emission.DUST_EMISSION_MODELS["dale2014_tabulated"]`` and can be used as the
     ``dust_emission_model`` in ``SEDModel()``.
 
     Parameters
@@ -1496,7 +1501,7 @@ def register_dale2014_tabulated(grid_path: str, name: str = "dale2014_tabulated"
     Returns
     -------
     None
-        Model is registered in ``DUST_EMISSION_MODELS`` dict as a side effect.
+        Model is registered in ``emission.DUST_EMISSION_MODELS`` dict as a side effect.
 
     Notes
     -----
@@ -1512,7 +1517,7 @@ def register_dl07_tabulated(grid_path: str, name: str = "dl07_tabulated") -> Non
     r"""Load and register the tabulated DL07 model in the emission registry.
 
     After calling this, the model is available via
-    ``DUST_EMISSION_MODELS["dl07_tabulated"]`` and can be used as the
+    ``emission.DUST_EMISSION_MODELS["dl07_tabulated"]`` and can be used as the
     ``dust_emission_model`` in ``SEDModel()``.
 
     Parameters
@@ -1525,7 +1530,7 @@ def register_dl07_tabulated(grid_path: str, name: str = "dl07_tabulated") -> Non
     Returns
     -------
     None
-        Model is registered in ``DUST_EMISSION_MODELS`` dict as a side effect.
+        Model is registered in ``emission.DUST_EMISSION_MODELS`` dict as a side effect.
 
     Notes
     -----
@@ -2114,7 +2119,7 @@ def create_astrodust_from_grid(
         # for consistency across different astrodust calling paths.
         nu_lnu = (_C_CGS / (wavelength_aa * _AA_TO_CM)) * sed
         t_integral = jnp.trapezoid(nu_lnu, jnp.log(wavelength_aa))
-        norm = jnp.where(t_integral > 0.0, L_absorbed / t_integral, 0.0)
+        norm = safe_ratio(L_absorbed, t_integral)
 
         # No CMB contrast factor here; see the note in ``create_themis_from_grid``.
         # It is an *observational* suppression, so applying it to the emitted SED
@@ -2139,7 +2144,7 @@ def register_astrodust_tabulated(grid_path: str, name: str = "astrodust_tabulate
     Returns
     -------
     None
-        Model is registered in ``DUST_EMISSION_MODELS`` dict as a side effect.
+        Model is registered in ``emission.DUST_EMISSION_MODELS`` dict as a side effect.
 
     Notes
     -----
@@ -2318,7 +2323,7 @@ def create_bosa_from_grid(template_data: dict | str) -> Callable:
             takes the same float32-safety approach for its own
             ``factors_l_ir=False`` budget). ``None`` (the default) preserves
             the exact original formula for callers that only have the linear
-            value (e.g. the legacy ``DUST_EMISSION_MODELS`` dispatch and the
+            value (e.g. the legacy ``emission.DUST_EMISSION_MODELS`` dispatch and the
             bit-exact golden-fixture regression, see the comment at the
             normalization below for why that path is deliberately NOT
             converted).
@@ -2417,7 +2422,7 @@ def create_bosa_from_grid(template_data: dict | str) -> Callable:
             # ``model.predict()`` and ``model.predict_photometry()``) always
             # supplies ``log_L_ir`` (declared in ``optional_inputs``) and so
             # always takes the converted branch below.
-            norm = jnp.where(t_integral > 0.0, L_absorbed / t_integral, 0.0)
+            norm = safe_ratio(L_absorbed, t_integral)
             return norm * sed
 
         # log-domain rescale (#2272): equal to ``(L_absorbed / t_integral) * sed``
@@ -2450,7 +2455,7 @@ def register_bosa_tabulated(grid_path: str, name: str = "bosa_tabulated") -> Non
     Returns
     -------
     None
-        Model is registered in ``DUST_EMISSION_MODELS`` dict as a side effect.
+        Model is registered in ``emission.DUST_EMISSION_MODELS`` dict as a side effect.
 
     Notes
     -----
@@ -2980,7 +2985,10 @@ def _red_end_from_grid_file(path: str) -> GridRedEnd | None:
         m = window & (row > 0.0)
         if int(m.sum()) < 3:
             continue
-        fit = np.polyfit(-np.log10(wave[m]), np.log10(row[m]), 1)
+        # Diagnostic gate on a non-thermal index, not a stored table: it returns a
+        # scalar and no value built here is kept, so a float32 row's log10 platform
+        # dependence (#3067) cannot reach a model output. Rows are widened anyway.
+        fit = np.polyfit(-np.log10(wave[m]), np.log10(np.asarray(row[m], dtype=np.float64)), 1)
         index = min(index, float(fit[0]))
     if not np.isfinite(index):
         return None
@@ -3378,7 +3386,7 @@ def create_themis_from_grid(template_data: dict | str) -> Callable:
         # integrates to L_absorbed regardless of the native template grid spacing.
         nu = _C_CGS / (wavelength_aa * _AA_TO_CM)
         t_integral = -jnp.trapezoid(sed, nu)
-        norm = jnp.where(t_integral > 0.0, L_absorbed / t_integral, 0.0)
+        norm = safe_ratio(L_absorbed, t_integral)
 
         # The da Cunha et al. (2013) CMB contrast factor is deliberately NOT
         # applied to the emitted SED.
@@ -3414,7 +3422,7 @@ def register_themis_tabulated(grid_path: str, name: str = "themis_tabulated") ->
     Returns
     -------
     None
-        Model is registered in ``DUST_EMISSION_MODELS`` dict as a side effect.
+        Model is registered in ``emission.DUST_EMISSION_MODELS`` dict as a side effect.
 
     Notes
     -----

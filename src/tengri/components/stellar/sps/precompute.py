@@ -39,15 +39,15 @@ import numpy as np
 
 from tengri._cache_keys import array_key, baked, frozen_dataclass_key, stable_digest
 from tengri.components.stellar.sps.ztable_grid import build_edge_aware_z_grid
+from tengri.utils.band_projection import BandSpec, project_bands
 from tengri.utils.cosmology import DEFAULT_COSMO
-from tengri.utils.filter_convention import FilterConvention, filter_weight_np as _filter_weight_np
+from tengri.utils.filter_convention import FilterConvention
 from tengri.utils.grid_interp import (
-    edge_split,
-    lyc_augment_grid_for_step,
     preintegrate_grid,
-    subband_quadrature,
+    transpose_templates,
 )
-from tengri.utils.physics_constants import LYMAN_LIMIT_AA, TEN_PC_CM
+from tengri.utils.physics_constants import TEN_PC_CM
+from tengri.utils.resident_bytes import resident_nbytes
 from tengri.utils.scale import (
     apply_log10_scale,
     log10_flux_scale as _log10_flux_scale,
@@ -77,12 +77,13 @@ def _vectorized_interp(
         Target x-coordinates (e.g. filter wavelengths).
     xp_source : array, shape (n_source,)
         Source x-coordinates (must be sorted ascending).
-    yp_source : array, shape (n_met, n_age, n_source)
-        Source y-values for all metallicities and ages.
+    yp_source : array, shape (..., n_source)
+        Source y-values; the leading axes are the templates, e.g. (n_met, n_age) or
+        (n_met, n_alpha, n_age) on a grid with an [alpha/Fe] axis.
 
     Returns
     -------
-    array, shape (n_met, n_age, n_target)
+    array, shape (..., n_target)
         Interpolated values, with out-of-bounds set to 0.
 
     """
@@ -97,12 +98,12 @@ def _vectorized_interp(
     dx = np.where(dx > 0, dx, 1.0)
     frac = (xp_target - xp_source[idx]) / dx
 
-    # Vectorized gather: (n_met, n_age, n_target) via fancy indexing
-    result = (1.0 - frac) * yp_source[:, :, idx] + frac * yp_source[:, :, idx + 1]
+    # Vectorized gather over the template axes via fancy indexing on the last axis
+    result = (1.0 - frac) * yp_source[..., idx] + frac * yp_source[..., idx + 1]
 
     # Zero out-of-bounds (left and right)
     oob = (xp_target < xp_source[0]) | (xp_target > xp_source[-1])
-    result[:, :, oob] = 0.0
+    result[..., oob] = 0.0
 
     return result
 
@@ -199,10 +200,33 @@ class PhotometricPrecomputation(NamedTuple):
     ssp_subband_phot_igm: "jnp.ndarray | None" = None
     ssp_phot_lyc: "jnp.ndarray | None" = None
     ssp_phot_nolyc: "jnp.ndarray | None" = None
-    #: Rest-frame centroid of each chunk WITH the IGM inside [A], same shape as
-    #: ``ssp_subband_waves_rest``. Set by the exact IGM fold: the dust screen
-    #: multiplying ``ssp_subband_phot_igm`` belongs where the surviving light is.
-    ssp_subband_waves_rest_igm: "jnp.ndarray | None" = None
+    #: Rest-frame numerator of each chunk WITH the IGM inside [A], ``int lambda S T_IGM T_b w``
+    #: over the filter normalization (#3541): the linear object whose ratio to
+    #: ``ssp_subband_phot_igm`` is the with-IGM centroid, where the dust screen belongs.
+    #: Set by the exact IGM fold.
+    ssp_subband_num_igm: "jnp.ndarray | None" = None
+    #: The same build applied to the native PCHIP slopes across metallicity (#3541),
+    #: as a whole table of the same type. Its arrays are the slope siblings of the
+    #: fields above; ``None`` on a table built without them.
+    slopes: "PhotometricPrecomputation | None" = None
+
+    @property
+    def nbytes(self) -> int:
+        """Resident bytes of the stored arrays, the native-slope sibling included (#3541)."""
+        return resident_nbytes(
+            self.ssp_phot,
+            self.ssp_phot_moment,
+            self.effective_wavelengths,
+            self.effective_wavelengths_rest,
+            self.log10_flux_scale,
+            self.ssp_subband_phot,
+            self.ssp_subband_waves_rest,
+            self.ssp_subband_phot_igm,
+            self.ssp_phot_lyc,
+            self.ssp_phot_nolyc,
+            self.ssp_subband_num_igm,
+            self.slopes,
+        )
 
 
 class SpectroscopicPrecomputation(NamedTuple):
@@ -210,9 +234,11 @@ class SpectroscopicPrecomputation(NamedTuple):
 
     Attributes
     ----------
-    ssp_on_pixels : array, shape (n_met, n_age, n_pix)
+    ssp_on_pixels : array, shape (n_met, n_age, n_pix) or (n_met, n_alpha, n_age, n_pix)
+        The fourth axis is present on a grid with an [alpha/Fe] axis.
         SSP flux interpolated to observed spectral pixel wavelengths
-        in rest frame [erg/s/Hz/Msun].
+        in rest frame [erg/s/Hz/Msun], broadened by ``sigma_v_kms`` on the native
+        rest grid first when that is set.
     wave_rest_pixels : array, shape (n_pix,)
         Rest-frame wavelengths of spectral pixels [Angstrom].
     wave_obs_pixels : array, shape (n_pix,)
@@ -223,6 +249,9 @@ class SpectroscopicPrecomputation(NamedTuple):
         :class:`PhotometricPrecomputation` (#1859).
     redshift : float
         Source redshift [dimensionless].
+    sigma_v_kms : float or None
+        Velocity dispersion [km/s] baked into ``ssp_on_pixels``; ``None`` when the
+        table is un-broadened.
 
     Notes
     -----
@@ -237,6 +266,26 @@ class SpectroscopicPrecomputation(NamedTuple):
     wave_obs_pixels: jnp.ndarray
     log10_flux_scale: float
     redshift: float
+    #: Velocity dispersion [km/s] the templates were broadened with on the native rest
+    #: grid before sampling, or ``None`` for an un-broadened table. Stored so the table
+    #: records the kernel it carries; a draw whose dispersion differs must not reuse it.
+    sigma_v_kms: "float | None" = None
+    #: The same linear build applied to the native PCHIP slopes across metallicity
+    #: (#3541): ``(n_met, ..., n_pix)`` like ``ssp_on_pixels``. The table is read by the
+    #: cubic Hermite of (values, slopes), which is exact at undeclared scatter. ``None``
+    #: only on a table built without the native slopes, which the stellar read refuses.
+    ssp_on_pixels_slope: "jnp.ndarray | None" = None
+
+    @property
+    def nbytes(self) -> int:
+        """Resident bytes of the stored arrays, the native-slope sibling included (#3541)."""
+        return resident_nbytes(
+            self.ssp_on_pixels,
+            self.wave_rest_pixels,
+            self.wave_obs_pixels,
+            self.log10_flux_scale,
+            self.ssp_on_pixels_slope,
+        )
 
 
 def precompute_photometry(
@@ -249,6 +298,8 @@ def precompute_photometry(
     n_subbands: int = 0,
     fixed: dict[int, float] | None = None,
     lyc_gate: bool = False,
+    *,
+    convention: FilterConvention,
 ) -> PhotometricPrecomputation:
     """Pre-compute SSP broadband fluxes for all filters.
 
@@ -336,6 +387,7 @@ def precompute_photometry(
         taylor=taylor_correction,
         n_subbands=n_subbands,
         lyc_gate=lyc_gate,
+        convention=convention,
     )
 
     # Collapse fixed axes if provided
@@ -380,6 +432,20 @@ class RestBandPrecomputation(NamedTuple):
     ssp_restband_subband_phot: "jnp.ndarray | None"
     ssp_restband_subband_waves: "jnp.ndarray | None"
     restband_eff_waves: jnp.ndarray
+    #: The same build on the native PCHIP slopes across metallicity (#3541), as a whole table
+    #: of this type. ``None`` on a table built without them; the metallicity read refuses that.
+    slopes: "RestBandPrecomputation | None" = None
+
+    @property
+    def nbytes(self) -> int:
+        """Resident bytes of the stored arrays, the native-slope sibling included (#3541)."""
+        return resident_nbytes(
+            self.ssp_restband_phot,
+            self.ssp_restband_subband_phot,
+            self.ssp_restband_subband_waves,
+            self.restband_eff_waves,
+            self.slopes,
+        )
 
 
 def precompute_restband_photometry(
@@ -388,6 +454,8 @@ def precompute_restband_photometry(
     filter_trans,
     n_subbands: int = 0,
     fixed: dict[int, float] | None = None,
+    *,
+    convention: FilterConvention,
 ) -> RestBandPrecomputation:
     r"""Preintegrate the SSP grid through each filter placed in the **rest** frame.
 
@@ -453,6 +521,7 @@ def precompute_restband_photometry(
         ),
         taylor=False,  # the rest band uses the quadrature, never the Taylor form
         n_subbands=n_subbands,
+        convention=convention,
     )
     if fixed:
         preint = slice_fixed_axes(preint, fixed)
@@ -467,8 +536,57 @@ def precompute_restband_photometry(
     )
 
 
+def broaden_template_cube(ssp_flux, wave_ssp, sigma_v_kms, n_bins=16):
+    r"""Broaden every SSP template with one velocity dispersion on its native grid.
+
+    Applies :func:`~tengri.observation.spectrum.broaden_velocity_only`, the operation
+    the exact spectrum path applies to the stellar piece, to each ``(metallicity, age)``
+    template on the model wavelength grid. The convolution is linear, so a weighted sum
+    of the broadened templates equals the broadened weighted sum.
+
+    Parameters
+    ----------
+    ssp_flux : array, shape (..., n_wave)
+        Template cube [erg/s/Hz/Msun]; every leading axis is mapped over.
+    wave_ssp : array, shape (n_wave,)
+        Native rest-frame wavelength grid [Angstrom].
+    sigma_v_kms : float
+        Velocity dispersion [km/s]. A concrete non-positive value returns the cube
+        unchanged.
+    n_bins : int, default 16
+        Piecewise-constant segment count, as in the exact path.
+
+    Returns
+    -------
+    ndarray, shape (..., n_wave)
+        Broadened cube, float, same shape as ``ssp_flux``.
+
+    Notes
+    -----
+    **JIT-compatible**: yes; templates are mapped in batches with ``jax.lax.map`` so
+    peak memory stays bounded. **Gradient-safe**: yes, though it is a build-time
+    routine and is not differentiated in practice.
+    """
+    from tengri.observation.spectrum import broaden_velocity_only
+
+    flux = jnp.asarray(ssp_flux)
+    if not isinstance(sigma_v_kms, jax.Array) and float(sigma_v_kms) <= 0.0:
+        return flux
+    wave = jnp.asarray(wave_ssp)
+    flat = flux.reshape(-1, flux.shape[-1])
+    out = jax.lax.map(
+        lambda row: broaden_velocity_only(row, wave, sigma_v_kms, n_bins),
+        flat,
+        batch_size=_TEMPLATE_BROADEN_BATCH,
+    )
+    return out.reshape(flux.shape)
+
+
+_TEMPLATE_BROADEN_BATCH = 32  # templates per lax.map step: bounds the FFT working set
+
+
 def precompute_spectroscopy(
-    ssp_data, wave_obs_pixels, redshift, dl_cm
+    ssp_data, wave_obs_pixels, redshift, dl_cm, *, sigma_v_kms=None, n_bins=16
 ) -> SpectroscopicPrecomputation:
     """Pre-rebin SSP templates to observed spectral pixel wavelengths.
 
@@ -485,11 +603,19 @@ def precompute_spectroscopy(
         Source redshift (dimensionless).
     dl_cm : float
         Luminosity distance [cm].
+    sigma_v_kms : float, optional
+        Fixed stellar velocity dispersion [km/s]. When given, every template is
+        broadened by it on the native rest grid BEFORE it is sampled at the pixels,
+        as the exact path does (see :func:`broaden_template_cube`); sampling first
+        would alias sharp stellar features. ``None`` leaves the table un-broadened.
+    n_bins : int, default 16
+        Piecewise segment count of the broadening.
 
     Returns
     -------
     SpectroscopicPrecomputation
-        Pre-rebinned SSP data for :func:`fast_spectrum`.
+        Pre-rebinned SSP data for :func:`fast_spectrum`. ``sigma_v_kms`` records the
+        dispersion baked in.
 
     Notes
     -----
@@ -506,6 +632,10 @@ def precompute_spectroscopy(
     ssp_flux_np = np.asarray(ssp_data.ssp_flux)
     wave_rest_np = np.asarray(wave_rest_pixels)
     wave_ssp_np = np.asarray(ssp_data.ssp_wave)
+    if sigma_v_kms is not None and float(sigma_v_kms) > 0.0:
+        ssp_flux_np = np.asarray(
+            broaden_template_cube(ssp_flux_np, wave_ssp_np, float(sigma_v_kms), n_bins)
+        )
     ssp_on_pixels_np = _vectorized_interp(wave_rest_np, wave_ssp_np, ssp_flux_np)
     ssp_on_pixels = jnp.array(ssp_on_pixels_np)
 
@@ -532,6 +662,7 @@ def precompute_spectroscopy(
         wave_obs_pixels=wave_obs_pixels,
         log10_flux_scale=log10_flux_scale_out,
         redshift=redshift_out,
+        sigma_v_kms=None if sigma_v_kms is None else float(sigma_v_kms),
     )
 
 
@@ -564,6 +695,11 @@ class SpectroscopicZTable(NamedTuple):
     wave_obs_pixels: jnp.ndarray
     z_min: float
     z_max: float
+
+    @property
+    def nbytes(self) -> int:
+        """Resident bytes of the stored arrays (#3541): the observed pixel grid."""
+        return resident_nbytes(self.wave_obs_pixels, self.z_min, self.z_max)
 
 
 def precompute_spectroscopy_ztable(
@@ -677,10 +813,33 @@ class PhotometricZTable(NamedTuple):
     #: half of the Lyman-limit split, exactly zero in a band wholly below the edge.
     #: Present exactly when ``ssp_phot_lyc_table`` is.
     ssp_phot_nolyc_table: jnp.ndarray | None = None
-    #: (n_z, n_met, n_age, n_filters, n_subbands) rest-frame centroid of each chunk
-    #: WITH the IGM inside [A]. Set by the exact IGM fold, like the IGM table
-    #: itself, so not part of the on-disk z-table.
-    subband_waves_rest_igm_table: jnp.ndarray | None = None
+    #: (n_z, n_met, n_age, n_filters, n_subbands) rest-frame numerator of each chunk WITH
+    #: the IGM inside [A] (#3541), the linear sibling of ``ssp_subband_phot_igm_table``.
+    #: Set by the exact IGM fold, like the IGM table itself, so not part of the on-disk
+    #: z-table.
+    subband_num_igm_table: jnp.ndarray | None = None
+    #: The same z-table build on the native PCHIP slopes across metallicity (#3541), a
+    #: whole table of this type. ``None`` on a table built without it.
+    slopes: "PhotometricZTable | None" = None
+
+    @property
+    def nbytes(self) -> int:
+        """Resident bytes of the stored arrays, the native-slope sibling included (#3541)."""
+        return resident_nbytes(
+            self.ssp_phot_table,
+            self.eff_waves_rest_table,
+            self.log10_flux_scale_table,
+            self.z_grid,
+            self.igm_trans_table,
+            self.ssp_phot_moment_table,
+            self.ssp_subband_phot_table,
+            self.subband_waves_rest_table,
+            self.ssp_subband_phot_igm_table,
+            self.ssp_phot_lyc_table,
+            self.ssp_phot_nolyc_table,
+            self.subband_num_igm_table,
+            self.slopes,
+        )
 
 
 @dataclasses.dataclass(frozen=True)
@@ -699,23 +858,16 @@ class ZTableRequest:
     ssp_wave: tuple
     #: Array key for SSP flux grid (n_met, n_age, n_wave)
     ssp_flux: tuple
-    #: Tuple of (wave_key, trans_key) per filter, in order
-    filters: tuple
+    #: ``BandSpec.key()``: the filter curves (in order), the convention, the sub-band count
+    #: and the Lyman-continuum gate in one digest, so a field added to the spec reaches the key
+    #: without an edit here.
+    bands: str
     #: Array key for redshift grid
     z_grid: tuple
     #: Whether to apply IGM absorption
     apply_igm: bool
     #: Whether to apply Taylor expansion correction
     taylor_correction: bool
-    #: Filter convolution convention (str)
-    convention: str
-    #: Number of sub-band quadrature nodes
-    n_subbands: int
-    #: Whether this model has a live nebular Lyman-continuum mask (#2439,
-    #: #2427): gates the LyC whole-band split and the sub-band forced edge.
-    #: Part of the key so a lyc_gate=True request can never be served an
-    #: entry a lyc_gate=False (or pre-#2439) build wrote.
-    lyc_gate: bool
     #: Cosmology parameters (baked DEFAULT_COSMO or equivalent)
     cosmology: tuple
     #: Whether JAX X64 mode is enabled
@@ -755,7 +907,21 @@ class ZTableRequest:
 # below-edge half. A version-6 entry has no such table and would be served to a
 # ``lyc_gate`` request that now needs it (the load path below also rebuilds on
 # the missing key).
-_ZTABLE_CACHE_VERSION = 7
+#
+# 7 -> 8 (#2769): the sub-band integrals are read off node weights instead of
+# as differences of one running total, removing a cancellation error of up to
+# 2.5e-7 relative in faint (Lyman-side) sub-bands of ``ssp_subband_phot_table``.
+# No hashed field changes.
+#
+# 8 -> 9 (#2769): the SSP fold reads the templates through a transposed,
+# row-sliced layout (``transpose_templates`` / ``fold_integrand_T``) and the bare
+# and folded templates are stacked by one concatenate, not by a per-filter copy.
+# That reorders the BLAS sums, so stored values move at reordering level: up to
+# 6e-15 relative on ``ssp_phot_table`` / ``ssp_phot_nolyc_table`` and 3.7e-14 of
+# the term scale on ``ssp_phot_moment_table`` (lyc_gate). The interpolation fold
+# that preceded it (#2769) changed the same tables the same way, so a version-8
+# entry is not mixed with new output.
+_ZTABLE_CACHE_VERSION = 10
 
 
 def _ztable_cache_dir():
@@ -774,17 +940,7 @@ def _ztable_cache_dir():
     return Path(custom) if custom else Path.home() / ".cache" / "tengri_precomp"
 
 
-def _ztable_cache_key(
-    ssp_data,
-    filter_waves,
-    filter_trans,
-    z_grid,
-    apply_igm,
-    taylor_correction,
-    convention,
-    n_subbands=0,
-    lyc_gate=False,
-) -> str:
+def _ztable_cache_key(ssp_data, bands, z_grid, apply_igm, taylor_correction) -> str:
     """Content hash over everything the table depends on.
 
     Includes session precision (jax_enable_x64) and JAX backend since stored
@@ -797,11 +953,6 @@ def _ztable_cache_key(
     input dimension is represented: omitting a field cannot be a silent bug
     because the dataclass has every field explicitly listed and type-annotated.
     """
-    # Convert filter arrays to array_key tuples
-    filters_keyed = tuple(
-        (array_key(fw), array_key(ft)) for fw, ft in zip(filter_waves, filter_trans)
-    )
-
     # cosmology is a hardcoded module default on this path today (#2145);
     # this row is the tripwire: the day a per-model cosmology is threaded
     # through, it must reach this request
@@ -809,13 +960,10 @@ def _ztable_cache_key(
         version=_ZTABLE_CACHE_VERSION,
         ssp_wave=array_key(ssp_data.ssp_wave),
         ssp_flux=array_key(ssp_data.ssp_flux),
-        filters=filters_keyed,
+        bands=bands.key(),
         z_grid=array_key(z_grid),
         apply_igm=bool(apply_igm),
         taylor_correction=bool(taylor_correction),
-        convention=str(convention),
-        n_subbands=int(n_subbands),
-        lyc_gate=bool(lyc_gate),
         cosmology=baked(DEFAULT_COSMO),
         x64=bool(jax.config.jax_enable_x64),
         backend=jax.default_backend(),
@@ -835,7 +983,8 @@ def precompute_photometry_ztable(
     apply_igm=False,
     taylor_correction: bool = False,
     n_subbands: int = 0,
-    convention: FilterConvention = FilterConvention.BESSELL,
+    *,
+    convention: FilterConvention,
     lyc_gate: bool = False,
 ) -> PhotometricZTable:
     """Pre-compute SSP broadband fluxes on a redshift grid, disk-cached.
@@ -874,14 +1023,15 @@ def precompute_photometry_ztable(
     if cache_dir is not None:
         key = _ztable_cache_key(
             ssp_data,
-            filter_waves,
-            filter_trans,
+            BandSpec(
+                filters=(list(filter_waves), list(filter_trans)),
+                convention=convention,
+                n_subbands=n_subbands,
+                lyc_gate=lyc_gate,
+            ),
             z_grid,
             apply_igm,
             taylor_correction,
-            convention,
-            n_subbands,
-            lyc_gate,
         )
         cache_path = cache_dir / f"ztable_{key}.npz"
         if cache_path.is_file():
@@ -974,6 +1124,44 @@ def precompute_photometry_ztable(
     return table
 
 
+# z-table fields shaped (n_z, n_met, n_age, ...): on a 4D [alpha/Fe] grid each gains an
+# alpha axis after n_met. The other fields (eff_waves_rest_table, log10_flux_scale_table,
+# igm_trans_table, z_grid) do not depend on the SSP grid and are taken from plane 0.
+_ZTABLE_ALPHA_FIELDS = (
+    "ssp_phot_table",
+    "ssp_phot_moment_table",
+    "ssp_subband_phot_table",
+    "subband_waves_rest_table",
+    "ssp_phot_lyc_table",
+    "ssp_phot_nolyc_table",
+)
+
+
+def _alpha_plane_ztable(ssp_data, filter_waves, filter_trans, **kwargs) -> PhotometricZTable:
+    """Build the z-table of a 4D ``(n_met, n_alpha, n_age, n_wave)`` grid.
+
+    Runs the 3D builder once per [alpha/Fe] plane and stacks the plane tables on a new
+    axis after n_met, so every alpha-carrying field is ``(n_z, n_met, n_alpha, n_age, ...)``.
+    The quadrature is unchanged; only the template slab differs.
+    """
+    planes = [
+        _compute_photometry_ztable(
+            ssp_data._replace(ssp_flux=ssp_data.ssp_flux[:, k]),
+            filter_waves,
+            filter_trans,
+            **kwargs,
+        )
+        for k in range(ssp_data.ssp_flux.shape[1])
+    ]
+    first = planes[0]
+    stacked = {
+        name: jnp.asarray(np.stack([np.asarray(getattr(p, name)) for p in planes], axis=2))
+        for name in _ZTABLE_ALPHA_FIELDS
+        if getattr(first, name) is not None
+    }
+    return first._replace(**stacked)
+
+
 def _compute_photometry_ztable(
     ssp_data,
     filter_waves,
@@ -985,7 +1173,8 @@ def _compute_photometry_ztable(
     apply_igm=False,
     taylor_correction: bool = False,
     n_subbands: int = 0,
-    convention: FilterConvention = FilterConvention.BESSELL,
+    *,
+    convention: FilterConvention,
     lyc_gate: bool = False,
 ) -> PhotometricZTable:
     """Pre-compute SSP broadband fluxes on a redshift grid.
@@ -1044,6 +1233,19 @@ def _compute_photometry_ztable(
     else:
         z_grid = jnp.asarray(z_grid)
 
+    if len(ssp_data.ssp_flux.shape) == 4:
+        return _alpha_plane_ztable(
+            ssp_data,
+            filter_waves,
+            filter_trans,
+            z_grid=z_grid,
+            apply_igm=apply_igm,
+            taylor_correction=taylor_correction,
+            n_subbands=n_subbands,
+            convention=convention,
+            lyc_gate=lyc_gate,
+        )
+
     n_z_pts = len(z_grid)
     n_filters = len(filter_waves)
     n_met = ssp_data.ssp_flux.shape[0]
@@ -1077,130 +1279,59 @@ def _compute_photometry_ztable(
 
     ssp_flux_np = np.asarray(ssp_data.ssp_flux)
     wave_ssp_np = np.asarray(ssp_data.ssp_wave)
+    # The SSP grid in the transposed layout, built once: every (z, filter) fold reads
+    # its rows as a view (#2769).
+    ssp_flux_T = transpose_templates(ssp_flux_np)
+    ssp_lead = ssp_flux_np.shape[:-1]
 
-    # Filter effective wavelengths (z-independent pivot for the IGM lookup)
-    # under the bandpass weight w(λ) (ADR-0017): λ_eff = ∫ λ T w dλ / ∫ T w dλ,
-    # evaluated on the filter's own nodes. The integral denominators; and the
-    # per-(z, filter) λ_eff the Taylor moment expands around: are computed on
-    # the union quadrature grid inside the z loop, matching
-    # lnu_filter_integral (#960) so the LUT and exact paths agree.
-    eff_waves_obs = []  # observed-frame effective wavelengths (z-independent)
-    for fw, ft in zip(filter_waves, filter_trans):
-        fw_np, ft_np = np.asarray(fw), np.asarray(ft)
-        tw_np = ft_np * _filter_weight_np(fw_np, convention)
-        eff_waves_obs.append(
-            _np_trapezoid(tw_np * fw_np, fw_np) / max(_np_trapezoid(tw_np, fw_np), 1e-30)
-        )
-    eff_waves_obs = np.array(eff_waves_obs)
+    spec = BandSpec(
+        filters=([np.asarray(fw) for fw in filter_waves], [np.asarray(ft) for ft in filter_trans]),
+        convention=convention,
+        n_subbands=K,
+        lyc_gate=lyc_gate,
+    )
+    # Filter pivot wavelengths: z-independent, the point the IGM transmission is read at.
+    eff_waves_obs = spec.pivot_wavelengths()
+
+    # z-dependent scalars, batched over the whole grid in one call each: the
+    # luminosity distance and the IGM transmission. Eager per-z dispatch of
+    # these was the dominant cost of the build (#2769).
+    z_np = np.asarray(z_grid, dtype=np.float64)
+    # jit as well as vmap (#2914): the bare vmap dispatched the distance integral's
+    # primitives as ~40 separate XLA compiles per build, each below the cache floor.
+    dl_cm_all = np.asarray(jax.jit(jax.vmap(luminosity_distance))(jnp.asarray(z_np)))
+    if apply_igm:
+        from tengri.components.igm import igm_transmission
+
+        eff_waves_obs_jnp = jnp.asarray(eff_waves_obs)
+        igm_batch = jax.jit(jax.vmap(lambda z: igm_transmission(eff_waves_obs_jnp, z)))
+        igm_trans_all[:] = np.asarray(igm_batch(jnp.asarray(z_np)))
 
     for zi, z_val in enumerate(z_grid):
         z_val = float(z_val)
-        wave_obs = wave_ssp_np * (1.0 + z_val)
-
-        # Effective wavelengths: observed-frame are filter properties (z-independent)
-        eff_waves_rest_all[zi] = eff_waves_obs / (1.0 + z_val)
-
-        # IGM transmission at effective observed wavelengths
-        if apply_igm:
-            from tengri.components.igm import igm_transmission
-
-            igm_trans_all[zi] = np.asarray(igm_transmission(jnp.asarray(eff_waves_obs), z_val))
-
-        # Pre-integrate SSP through each filter (vectorized over met × age)
-        # on the union quadrature grid; SED nodes + filter nodes, with the
-        # smooth transmission interpolated, never the SED point-sampled at
-        # the filter table's nodes (#960). Matches lnu_filter_integral so
-        # the LUT and exact paths agree.
-        for f_idx, (fw, ft) in enumerate(zip(filter_waves, filter_trans)):
-            fw_np, ft_np = np.asarray(fw), np.asarray(ft)
-            grid = np.sort(np.concatenate([wave_obs, fw_np]))
-            # Transmission is identically zero outside the filter table's
-            # support (left=0/right=0 below), so union-grid segments with
-            # both endpoints beyond an edge integrate to exactly zero.
-            # Keep one node past each edge (the straddle segments) and drop
-            # the rest: the SSP grid spans 91 Å–100 µm while a band
-            # transmits over a narrow window, so this cuts the quadrature
-            # ~10–50× at identical integral values.
-            lo = max(np.searchsorted(grid, fw_np[0]) - 1, 0)
-            hi = min(np.searchsorted(grid, fw_np[-1], side="right") + 1, grid.size)
-            grid = grid[lo:hi]
-            trans_on_grid = np.interp(grid, fw_np, ft_np, left=0.0, right=0.0)
-            tw_np = trans_on_grid * _filter_weight_np(grid, convention)
-            denom = _np_trapezoid(tw_np, grid)
-            # λ_eff on the SAME union grid: the Taylor moment must expand
-            # around the weight's first moment under its own quadrature, so
-            # that Ψ ≡ 0 for a flat template.
-            eff_waves_rest_all[zi, f_idx] = (
-                _np_trapezoid(tw_np * grid, grid) / max(denom, 1e-30) / (1.0 + z_val)
-            )
-
-            ssp_on_grid = _vectorized_interp(grid, wave_obs, ssp_flux_np)
-            integrand = ssp_on_grid * tw_np[None, None, :]
-
-            # One Lyman edge (#2439, #2427, L3): gated on lyc_gate (a live
-            # nebular Lyman-continuum mask) -- a model without one never
-            # pays this compute, and the whole-band table stays bit-
-            # identical to the ordinary (unaugmented) path. When live,
-            # ``lyc_augment_grid_for_step`` resamples the SSP edge-aware and
-            # inserts the edge as a zero-width node pair, so the WHOLE-band
-            # integral, the ionizing-only split, AND ``subband_quadrature``'s
-            # own forced-boundary chunks are all exact at the SAME bracket
-            # cell (see :func:`tengri.utils.grid_interp.lyc_augment_grid_for_step`).
-            # Both halves of the split (below and above the edge) come from
-            # ONE cumulative integral (``edge_split``), so a band wholly on
-            # one side has exactly zero in the other half.
-            lyc_wave_obs = LYMAN_LIMIT_AA * (1.0 + z_val)
-            if lyc_gate:
-                grid_q, integrand_q, tw_q = lyc_augment_grid_for_step(
-                    grid, tw_np, wave_obs, ssp_flux_np, fw_np, ft_np, lyc_wave_obs, convention
-                )
-                denom_q = _np_trapezoid(tw_q, grid_q)
-                num = _np_trapezoid(integrand_q, grid_q, axis=-1)
-                lyc_num, above_num = edge_split(integrand_q, grid_q, lyc_wave_obs)
-                ssp_phot_lyc_all[zi, :, :, f_idx] = lyc_num / max(denom_q, 1e-30)
-                ssp_phot_nolyc_all[zi, :, :, f_idx] = above_num / max(denom_q, 1e-30)
-            else:
-                grid_q, integrand_q, tw_q, denom_q = grid, integrand, tw_np, denom
-                num = _np_trapezoid(integrand, grid, axis=-1)
-            ssp_phot_all[zi, :, :, f_idx] = num / max(denom_q, 1e-30)
-
-            # Taylor moment Ψ at this z and filter.
-            # Ψ_{ijb} = ∫ SSP(λ) (λ - λ_eff_rest) T_b(λ_obs) w(λ_obs) dλ_obs / ∫ T_b w dλ_obs
-            # Note: λ_eff_rest is the rest-frame effective wavelength of this filter at this z.
-            if taylor_correction:
-                lambda_rest_per_obs = grid / (1.0 + z_val)
-                lambda_minus_eff = lambda_rest_per_obs - eff_waves_rest_all[zi, f_idx]
-                moment_integrand = (
-                    ssp_on_grid * tw_np[None, None, :] * lambda_minus_eff[None, None, :]
-                )
-                moment_num = _np_trapezoid(moment_integrand, grid, axis=-1)
-                ssp_phot_moment_all[zi, :, :, f_idx] = moment_num / max(denom, 1e-30)
-
-            # Sub-band quadrature (#1122): same helper the fixed-z precompute
-            # uses, so the two paths cannot drift. Nodes come back observed-frame;
-            # store them rest-frame, which is where the dust law is evaluated.
-            # ``lyc_edge_obs`` forces a chunk boundary at the physical Lyman
-            # limit when this model has a live mask (R1, #2439, #2427); the
-            # (possibly edge-augmented) ``grid_q``/``tw_q``/``integrand_q``
-            # keep its own chunks exact at that boundary too.
-            if K > 0:
-                phi_k, nodes_obs = subband_quadrature(
-                    grid_q,
-                    tw_q,
-                    integrand_q,
-                    denom_q,
-                    K,
-                    float(eff_waves_obs[f_idx]),
-                    lyc_edge_obs=lyc_wave_obs if lyc_gate else None,
-                )
-                ssp_subband_all[zi, :, :, f_idx, :] = phi_k
-                subband_waves_all[zi, :, :, f_idx, :] = nodes_obs / (1.0 + z_val)
+        # The shared engine: the union grid of the redshifted SSP nodes and each filter,
+        # the filter's support rule, the Lyman edge and the sub-band partition are all
+        # its, so this table cannot drift from the fixed-z LUT or the exact path.
+        grid = project_bands(
+            ssp_flux_T, wave_ssp_np, spec, z_val, grid_dims=ssp_lead, taylor=taylor_correction
+        )
+        ssp_phot_all[zi] = np.asarray(grid.phot)
+        eff_waves_rest_all[zi] = np.asarray(grid.effective_wavelengths_rest)
+        if taylor_correction:
+            # The engine's moment expands in the observed frame; this table's in the rest frame.
+            ssp_phot_moment_all[zi] = np.asarray(grid.moment) / (1.0 + z_val)
+        if lyc_gate:
+            ssp_phot_lyc_all[zi] = np.asarray(grid.lyc_phot)
+            ssp_phot_nolyc_all[zi] = np.asarray(grid.nolyc_phot)
+        if K > 0:
+            ssp_subband_all[zi] = np.asarray(grid.subband_phot)
+            subband_waves_all[zi] = np.asarray(grid.subband_waves_rest)
 
         # Geometric flux scale, stored as a log10 offset. The build is eager
         # float64 and the linear value is correct here: it is the *storage* that
         # loses it: ~1e-57 casts to exactly 0.0 in a float32 array, so a linear
         # table is zeroed for every z above ~0 (#1859).
-        dl_cm = float(luminosity_distance(z_val))
+        dl_cm = float(dl_cm_all[zi])
         log10_flux_scale_all[zi] = float(_log10_flux_scale(z_val, dl_cm))
 
     return PhotometricZTable(
@@ -1519,6 +1650,7 @@ def precompute(
     ssp_data,
     dl_cm: float,
     taylor_correction: bool = True,
+    convention: FilterConvention,
 ):
     """Protocol-shaped wrapper around :func:`precompute_photometry`.
 
@@ -1568,6 +1700,7 @@ def precompute(
         dl_cm=dl_cm,
         taylor_correction=taylor_correction,
         fixed=fixed,
+        convention=convention,
     )
 
 

@@ -49,7 +49,7 @@ References
 ----------
 .. [1] S. F. Hönig & M. Kishimoto, "Dusty winds in active galactic nuclei: reconciling
    observations with models," ApJL 838,
-   L20 (2017). arXiv:1702.08691.
+   L20 (2017). arXiv:1703.07781.
 .. [2] L. N. Martínez-Ramírez, G. Calistro Rivera, E. Lusso, et al.,
    "AGNfitter-rx: Modeling the radio-to-X-ray spectral energy
    distributions of AGNs," A&A 688, A46 (2024). arXiv:2405.12111.
@@ -65,8 +65,19 @@ import jax.numpy as jnp
 import numpy as np
 
 from tengri._deprecated import deprecated_alias
-from tengri.components.agn._params import DEFAULT_AGN_COS_INC, DEFAULT_AGN_LOG_LBOL
-from tengri.components.agn._template_grid import TorusTemplateGrid, torus_lnu_from_grid
+from tengri.components.agn._params import (
+    DEFAULT_AGN_A_CAT3D,
+    DEFAULT_AGN_COS_INC,
+    DEFAULT_AGN_FWD_CAT3D,
+    DEFAULT_AGN_LOG_LBOL,
+    DEFAULT_AGN_TORUS_FRAC,
+)
+from tengri.components.agn._template_grid import (
+    TorusTemplateGrid,
+    cache_per_float_dtype,
+    loaded_template,
+    torus_lnu_from_grid,
+)
 
 __all__ = [
     "cat3d_wind_analytic",
@@ -93,7 +104,7 @@ def _load_cat3d_arrays(grid_path: str) -> dict:
         }
 
 
-@functools.cache
+@cache_per_float_dtype
 def load_cat3d_wind_grid(grid_path: str) -> TorusTemplateGrid:
     """Load a CAT3D-Wind grid HDF5 into a :class:`TorusTemplateGrid` pytree.
 
@@ -133,7 +144,7 @@ def load_cat3d_wind_grid(grid_path: str) -> TorusTemplateGrid:
     template_reordered = raw["template"][order]
 
     return TorusTemplateGrid(
-        template=np.asarray(template_reordered),
+        template=loaded_template(template_reordered),
         axes=(
             np.asarray(cos_inc_axis),
             np.asarray(raw["a_axis"]),
@@ -148,9 +159,9 @@ def cat3d_wind_sed_from_grid(
     wavelength: jnp.ndarray,
     agn_log_lbol: float = DEFAULT_AGN_LOG_LBOL,
     agn_cos_inc: float = DEFAULT_AGN_COS_INC,
-    agn_a_cat3d: float = -2.0,
-    agn_fwd_cat3d: float = 1.0,
-    agn_torus_frac: float = 0.5,
+    agn_a_cat3d: float = DEFAULT_AGN_A_CAT3D,
+    agn_fwd_cat3d: float = DEFAULT_AGN_FWD_CAT3D,
+    agn_torus_frac: float = DEFAULT_AGN_TORUS_FRAC,
     **_kwargs,
 ) -> jnp.ndarray:
     r"""CAT3D-Wind torus SED at a single ``(cos_inc, a, f_wd)``.
@@ -203,12 +214,17 @@ def cat3d_wind_sed_from_grid(
     ----------
     .. [1] S. F. Hönig & M. Kishimoto, "Dusty winds in active galactic nuclei: reconciling
        observations with models," ApJL 838,
-       L20 (2017). arXiv:1702.08691.
+       L20 (2017). arXiv:1703.07781.
     .. [2] L. N. Martínez-Ramírez, G. Calistro Rivera, E. Lusso, et al.,
        "AGNfitter-rx: Modeling the radio-to-X-ray spectral energy
        distributions of AGNs," A&A 688, A46 (2024). arXiv:2405.12111.
        DOI: 10.1051/0004-6361/202449329.
     """
+    # Normalized per sightline (#2851): AGNfitter-rX CAT3D_mean_3p.pickle states no common
+    # scale for its records across inclination (Martinez-Ramirez et al. 2024, Sect. 3.3, says
+    # only that the CAT3D-WIND SEDs were averaged), and the stored powers are not monotonic
+    # in inclination, so the library's anisotropy is not restored. Sightline: cos i,
+    # ascending, axis 0 (from the stored 'incl_axis' in deg, 0 face-on).
     return torus_lnu_from_grid(
         grid,
         wavelength,
@@ -236,7 +252,10 @@ def create_cat3d_wind_from_grid(grid_path: str) -> Callable:
         ``fn(wavelength, agn_log_lbol, agn_cos_inc, agn_a_cat3d,
         agn_fwd_cat3d, agn_torus_frac, **_) -> L_nu [erg/s/Hz]``.
     """
-    return functools.partial(cat3d_wind_sed_from_grid, load_cat3d_wind_grid(grid_path))
+    grid = load_cat3d_wind_grid(grid_path)
+    sed_fn = functools.partial(cat3d_wind_sed_from_grid, grid)
+    sed_fn.native_wave = np.asarray(grid.wave_grid)
+    return sed_fn
 
 
 _GRID_SEARCH_PATHS: tuple[str, ...] = (
@@ -260,7 +279,7 @@ def _find_cat3d_grid() -> str:
     return require_data(_GRID_SEARCH_PATHS[-1], _NOT_FOUND_MSG)
 
 
-@functools.cache
+@cache_per_float_dtype
 def _load_cat3d_default() -> Callable:
     return create_cat3d_wind_from_grid(_find_cat3d_grid())
 

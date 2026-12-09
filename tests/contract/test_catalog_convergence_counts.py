@@ -183,3 +183,80 @@ class TestRHatIsNotACount:
         health = galaxy_health(post)
         assert health.max_rhat_param in ("fine", "stuck")
         assert health.min_ess_param == "stuck"
+
+
+class TestNonFiniteDiagnosticsAreNotConverged:
+    """A NaN R-hat or ESS is a missing measurement, never a passing one.
+
+    Before the fix a parameter that was partly NaN had its R-hat dropped from
+    the maximum, so the galaxy could be counted converged on the other parameters.
+    """
+
+    def test_a_parameter_that_is_thirty_percent_nan_is_unconverged_and_named(self):
+        rng = np.random.default_rng(0)
+        a = rng.normal(size=400)
+        b = rng.normal(size=400)
+        b[rng.choice(400, size=120, replace=False)] = np.nan
+        health = galaxy_health(_posterior({"a": a, "b": b}))
+        assert health.verdict == "unconverged"
+        assert "b" in health.reason
+
+    def test_a_non_finite_ess_is_unconverged_and_named(self, monkeypatch):
+        from tengri.analysis.diagnostics import autocorrelation
+
+        real = autocorrelation.effective_sample_size
+
+        def _ess_with_nan_for_b(columns, *args, **kwargs):
+            out = dict(real(columns, *args, **kwargs))
+            out["b"] = {**out["b"], "ess": float("nan")}
+            return out
+
+        monkeypatch.setattr(autocorrelation, "effective_sample_size", _ess_with_nan_for_b)
+        rng = np.random.default_rng(1)
+        post = _posterior({"a": rng.normal(size=400), "b": rng.normal(size=400)})
+        health = galaxy_health(post)
+        assert health.verdict == "unconverged"
+        assert "b" in health.reason
+
+
+class TestAFailedEstimatorIsNeverConverged:
+    """An estimator that fails must not be read as a converged galaxy.
+
+    The ESS loop used to swallow any exception and treat the missing value as
+    "no ESS". With the default ``ess_floor=None`` nothing gated on that, so a
+    galaxy whose ESS computation broke was counted converged.
+    """
+
+    @pytest.mark.parametrize("seed", [0, 1, 2, 3])
+    def test_a_converged_verdict_always_carries_a_finite_min_ess(self, seed):
+        rng = np.random.default_rng(seed)
+        posteriors = [
+            _healthy(seed=seed),
+            _posterior({"a": rng.normal(size=600), "b": rng.normal(size=600)}),
+            _posterior({"a": rng.normal(size=8)}),
+        ]
+        assert galaxy_health(posteriors[0]).verdict == "converged"
+        for post in posteriors:
+            health = galaxy_health(post)
+            if health.verdict == "converged":
+                assert health.min_ess is not None
+                assert np.isfinite(health.min_ess)
+
+    def test_an_estimator_bug_propagates(self, monkeypatch):
+        from tengri.analysis.diagnostics import autocorrelation
+
+        def _broken(columns, *args, **kwargs):
+            raise RuntimeError("estimator bug")
+
+        monkeypatch.setattr(autocorrelation, "effective_sample_size", _broken)
+        with pytest.raises(RuntimeError, match="estimator bug"):
+            galaxy_health(_healthy(seed=7))
+
+    def test_an_uncomputable_ess_is_unconverged_with_a_reason(self):
+        """A non-1D column is skipped by the ESS estimator, so no ESS exists for it."""
+        rng = np.random.default_rng(9)
+        post = _posterior({"vec": rng.normal(size=(400, 2))})
+        health = galaxy_health(post)
+        assert health.min_ess is None
+        assert health.verdict == "unconverged"
+        assert "ESS not computed" in health.reason

@@ -198,9 +198,13 @@ _CANONICAL_UNITS: dict[str, str] = {
     # Stellar, age-resolved tensors (hard needs for nebular / dust2c)
     "L_age": "erg/s",
     "lnu_age": "erg/s/Hz",
+    "lnu_interval": "erg/s/Hz",
     "ssp_ages_yr": "yr",
     "age_weights": "Msun",
+    "age_weights_surviving": "Msun",
     "log_stellar_mass_scale": "dex",
+    "stellar_alpha_bracket_index": "",
+    "stellar_alpha_bracket_fraction": "",
     # Stellar, ionizing rate + SFH grid + chemistry history
     "nion": "photons/s",
     "log_nion": "dex",
@@ -208,6 +212,7 @@ _CANONICAL_UNITS: dict[str, str] = {
     "lnu_age_ion": "erg/s/Hz/Msun",
     "ssp_wave_ion": "Angstrom",
     "sfh_grid_lbt_yr": "yr",
+    "sfh_timing_gyr": "Gyr",
     "sfr_history": "Msun/yr",
     "log_metallicity_history": "dex",
     # Stellar, photometry LUT (only published when
@@ -266,15 +271,39 @@ _CANONICAL_UNITS: dict[str, str] = {
     "lyc_fdust": "",
     "lyc_fesc": "",
     "log_L_agn_bol": "dex",
-    "log_L_agn_los": "dex",
+    "log_L_agn_direct_los": "dex",
     "dust_attenuation_factor": "",
     "sed_dust_attenuated": "erg/s/Hz",
     "sed_dust_ir": "erg/s/Hz",
     "L_ir_emission": "erg/s",
     # AGN outputs
     "L_agn_bol": "erg/s",
-    "L_agn_torus": "erg/s",
-    "L_agn_absorbed": "erg/s",
+    # Standalone AGN components publish their luminosities as log10 [dex re erg/s]: the erg/s
+    # values (~1e44) are ``inf`` in float32 (NAMING_CONTRACT 4c).
+    "log_L_agn_disc": "dex",
+    "log_L_agn_disc_los": "dex",
+    "log_L_agn_torus": "dex",
+    "log_L_agn_torus_los": "dex",
+    "log_L_agn_polar_dust": "dex",
+    "log_L_agn_polar_dust_los": "dex",
+    "agn_torus_frac_effective": "",
+    "agn_ir_frac_saturated": "",
+    "log_agn_ir_frac_window_host": "dex",
+    "log_L_agn_absorbed": "dex",
+    "log_L_agn_bol_ionizing": "dex",
+    "agn_adaf_mdot": "",
+    "log_L_agn_adaf_accretion": "dex",
+    "L_agn_bol_lsun": "Lsun",
+    "L_agn_direct_los_lsun": "Lsun",
+    "L_agn_disc_lsun": "Lsun",
+    "L_agn_disc_los_lsun": "Lsun",
+    "L_agn_torus_lsun": "Lsun",
+    "L_agn_torus_los_lsun": "Lsun",
+    "L_agn_polar_dust_lsun": "Lsun",
+    "L_agn_polar_dust_los_lsun": "Lsun",
+    "L_agn_absorbed_lsun": "Lsun",
+    "L_agn_bol_ionizing_lsun": "Lsun",
+    "L_agn_adaf_accretion_lsun": "Lsun",
     "L_2500_intrinsic": "erg/s/Hz",
     "L_4400_intrinsic": "erg/s/Hz",
     "log_L_12um": "dex",
@@ -293,6 +322,7 @@ _CANONICAL_UNITS: dict[str, str] = {
     # standard; discrete line/continuum primitives are Lsun per the
     # 2026-05-17 convention).
     "sed_nebular": "erg/s/Hz",
+    "nebular_line_frac": "",
     "sed_shock": "erg/s/Hz",
     "line_waves": "Angstrom",
     "line_lums": "erg/s",
@@ -340,6 +370,7 @@ _CANONICAL_UNITS: dict[str, str] = {
     # Spectrum LUT (published when approx=SpectrumPrecomp() is set).
     # Per-pixel rest-frame Lν at spectrum pixel centers.
     "spec_eff_waves": "Angstrom",
+    "spec_sigma_v_kms": "km/s",
     "stellar_spec_lnu_precomp": "erg/s/Hz",
     "nebular_spec_lnu_precomp": "erg/s/Hz",
     "dust_spec_lnu_precomp": "erg/s/Hz",
@@ -350,6 +381,11 @@ _CANONICAL_UNITS: dict[str, str] = {
     "sed_xray": "erg/s/Hz",
     "log_L_x_xrb_2_10": "dex",
     "log_L_x_agn_2_10": "dex",
+    "log_L_x_hmxb_2_10": "dex",
+    "log_L_x_lmxb_2_10": "dex",
+    "log_L_x_hotgas_0p5_2": "dex",
+    "log_L_x_agn_total": "dex",
+    "log_Lnu_2keV_30deg": "dex",
     "igm_transmission": "",
     "igm_rest_transmission_precomp": "",
     "igm_reach_filters_precomp": "",
@@ -675,6 +711,7 @@ def slice_params_for_component(
     # StellarSEDComponent owns ("sfh_", "met_", "chem_")). Normalize to
     # tuple so downstream logic handles one shape only.
     prefixes = (prefix,) if isinstance(prefix, str) else tuple(prefix)
+    prefixes += tuple(getattr(component, "extra_parameter_prefixes", ()))
     if "" in prefixes or len(prefixes) == 0:
         raise ValueError(
             f"Component {component.name!r} declares an empty parameter_prefix. "
@@ -1000,16 +1037,28 @@ def wire_age_boundaries(components: Iterable[SEDComponent]) -> list[SEDComponent
             f"attenuators in one chain request different age boundaries: {sorted(requests)}"
         )
     ((boundaries, width),) = requests
+    # An attenuator evaluating its age mixture as interval sums
+    # (``age_mixture='grouped'``) reads the stellar component's per-interval
+    # spectra instead of the per-age cube.
+    grouped = any(
+        getattr(getattr(c, "config", None), "age_mixture", "per_node") == "grouped"
+        for c in components
+        if not isinstance(c, StellarSEDComponent)
+    )
     wired = []
     for c in components:
         if isinstance(c, StellarSEDComponent) and (
             tuple(c.config.age_boundaries_yr) != boundaries
             or float(c.config.age_boundary_width_dex) != width
+            or bool(c.config.publish_interval_spectra) != grouped
         ):
             c = replace(
                 c,
                 config=replace(
-                    c.config, age_boundaries_yr=boundaries, age_boundary_width_dex=width
+                    c.config,
+                    age_boundaries_yr=boundaries,
+                    age_boundary_width_dex=width,
+                    publish_interval_spectra=grouped,
                 ),
             )
         wired.append(c)

@@ -11,6 +11,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
+from tests.contract._nonsplat_ssp import nonsplat_flux
 
 pytestmark = pytest.mark.contract
 
@@ -35,13 +36,14 @@ def _fwd_free_z():
     lgmet = jnp.array([-1.5, -0.5, 0.0])
     ssp = SSPData(
         ssp_wave=wave,
-        ssp_flux=jnp.abs(jnp.ones((3, 12, 60))) * 1e-3 + 1e-5,
+        ssp_flux=jnp.abs(nonsplat_flux((3, 12, 60))) * 1e-3 + 1e-5,
         ssp_lg_age_gyr=ages,
         ssp_lgmet=lgmet,
     )
     curves = tuple(
         FilterCurve(wave=jnp.linspace(lo, hi, 30), trans=jnp.ones(30) * 0.5, name=f"b{i}")
-        for i, (lo, hi) in enumerate([(3500.0, 4500.0), (5000.0, 6500.0), (7500.0, 9000.0)])
+        # Inside the observed axis at both declared redshifts (z=0.1 and z=1.0, #2620).
+        for i, (lo, hi) in enumerate([(6200.0, 6800.0), (7500.0, 8500.0), (9000.0, 10000.0)])
     )
     obs = Observation(photometry=Photometry(filters=curves))
     sed = SEDModel.build(

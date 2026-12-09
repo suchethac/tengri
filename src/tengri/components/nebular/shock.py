@@ -16,10 +16,10 @@ hardcoded arrays (solar, n=1 cm⁻³, 8 velocity points, 10 lines) with a
 Interpolation strategy
 ----------------------
 
-- velocity, B-field, log_density : ``interp_nd_triweight``, a C²-continuous
-  triweight kernel (Hearin et al. 2023 / DSPS), jointly interpolated across
-  all three continuous axes.  Bin edges are precomputed at grid load time via
-  ``edges_for_grid`` to avoid rebuilding inside JIT traces.
+- velocity, B-field, log_density : ``library_lookup``, node-exact monotone
+  cubic (PCHIP) over the populated cells of the MAPPINGS V grid (#2861). The
+  population mask (#2575) restricts each read to populated nodes; the masked
+  axes hold at their populated hull.
 - abundance, component, version : Python string → integer index (static)
 
 References
@@ -35,20 +35,32 @@ from __future__ import annotations
 
 import functools
 import warnings
-from dataclasses import dataclass, field
+from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 
-from tengri.components.nebular._line_ingest import catalog_air_to_vacuum
-from tengri.components.nebular._shared import render_nebular_lines as _place_line_profiles
+from tengri.components.nebular._line_ingest import rounded_labels_to_vacuum
+from tengri.components.nebular._params import (
+    DEFAULT_SHOCK_B_OVER_SQRT_N,
+    DEFAULT_SHOCK_LOG_DENSITY,
+)
+from tengri.components.nebular._shared import (
+    render_nebular_lines as _render_lines,
+)
 
 # Physical constants
-from tengri.utils.grid_interp import interp_nd_triweight as _interp_nd_triweight
+from tengri.utils.grid_interp import library_lookup as _library_lookup
 from tengri.utils.host_array import device_table, host_array
-from tengri.utils.interpolation import edges_for_grid as _edges_for_grid
+from tengri.utils.scale import representable_floor
+
+#: The 3MdB template labels are integer names, some set by hand up to 1.4 Angstrom
+#: from the air wavelength (Hg 4341, [Ar III] 7135, [S III] 9532); its 7320 and
+#: 7330 labels name the whole [O II] blend.
+_HAND_SET_LABEL_HALF_WIDTH_AA = 1.5
 
 # ── Legacy hardcoded fallback: Allen+2008 Table 5 (solar, n=1 cm⁻³)
 
@@ -224,101 +236,103 @@ def _load_mappings_grids() -> dict | None:
     Returns the cached grid dict on subsequent calls.  Returns ``None`` and
     emits ``DeprecationWarning`` if the file is absent.
     """
-    from tengri._data_setup import find_data
+    # Built under ensure_compile_time_eval: this cache outlives any trace, so
+    # every jnp array it keeps must be concrete (same guard as fritz/skirtor).
+    with jax.ensure_compile_time_eval():
+        from tengri._data_setup import find_data
 
-    # Honors $TENGRI_DATA_DIR as well as the package root (#1431). The sentinel
-    # below wants a path to test, so fall back to a non-existent one.
-    h5_path = find_data("mappings_templates.h5") or Path("mappings_templates.h5")
+        # Honors $TENGRI_DATA_DIR as well as the package root (#1431). The sentinel
+        # below wants a path to test, so fall back to a non-existent one.
+        h5_path = find_data("mappings_templates.h5") or Path("mappings_templates.h5")
 
-    if not h5_path.exists():
-        warnings.warn(
-            "MAPPINGS grid file not found; using hardcoded Allen+2008 Table 5 "
-            "subset (solar, n=1 cm⁻³, 8 velocity points, 10 lines). "
-            "Run scripts/download_mappings_templates.py to enable the full grid.",
-            DeprecationWarning,
-            stacklevel=3,
-        )
-        return None
-
-    import h5py  # optional dependency: only needed when HDF5 exists
-
-    def _decode(arr: object) -> list[str]:
-        """Decode bytes array to string list, handling both bytes and str types."""
-        return [n.decode() if isinstance(n, bytes) else str(n) for n in arr]
-
-    grids: dict = {}
-    with h5py.File(h5_path, "r") as f:
-        if "mappings5" not in f:
-            return None
-        g = f["mappings5"]
-
-        def _load_ratios(arr: np.ndarray) -> tuple[jnp.ndarray, jnp.ndarray]:
-            """Load ratio array and compute population mask.
-
-            The MAPPINGS V grid is sparse: not all (abundance, density, B-field)
-            combinations have MAPPINGS V model outputs. Positions without models
-            are stored as NaN in the rectangular HDF5 array.
-
-            Returns: (zero-filled ratios, population mask)
-            where population mask is 1.0 for populated cells, 0.0 for unpopulated.
-            The mask is computed from raw data (before zero-filling) to distinguish
-            true zeros from unpopulated cells.
-            """
-            raw = np.asarray(arr[:], dtype=np.float32)
-            is_finite = np.isfinite(raw)
-            # Reduce over all dimensions except abundance, density, B to get population mask
-            # For 5D arrays (N_abund, N_n, N_v, N_B, N_lines): reduce over (2, 4)
-            # For 4D arrays (N_abund, N_n, N_v, N_B): reduce over (2,)
-            if raw.ndim == 5:
-                all_finite = np.all(is_finite, axis=(2, 4))  # (N_abund, N_n, N_B)
-            elif raw.ndim == 4:
-                all_finite = np.all(is_finite, axis=2)  # (N_abund, N_n, N_B)
-            else:
-                raise ValueError(f"Unexpected ratio array shape: {raw.shape}")
-            population_mask = np.where(all_finite, 1.0, 0.0).astype(np.float32)
-
-            # Zero-fill the ratios
-            filled = np.where(np.isnan(raw), 0.0, raw)
-            return (
-                jnp.array(filled, dtype=jnp.float32),
-                jnp.array(population_mask, dtype=jnp.float32),
+        if not h5_path.exists():
+            warnings.warn(
+                "MAPPINGS grid file not found; using hardcoded Allen+2008 Table 5 "
+                "subset (solar, n=1 cm⁻³, 8 velocity points, 10 lines). "
+                "Run scripts/download_mappings_templates.py to enable the full grid.",
+                DeprecationWarning,
+                stacklevel=3,
             )
+            return None
 
-        shock_ratios, shock_pop_mask = _load_ratios(g["shock_ratios"])
-        precursor_ratios, precursor_pop_mask = _load_ratios(g["precursor_ratios"])
-        combined_ratios, combined_pop_mask = _load_ratios(g["combined_ratios"])
-        hbeta_ratios, hbeta_pop_mask = _load_ratios(g["hbeta_log_lum_erg_s"])
+        import h5py  # optional dependency: only needed when HDF5 exists
 
-        grids["mappings5"] = {
-            "velocities_kms": jnp.array(g["velocities_kms"][:], dtype=jnp.float32),
-            "b_axis": jnp.array(g["b_field_uG"][:], dtype=jnp.float32),
-            "log_density_cm3": jnp.array(g["log_density_cm3"][:], dtype=jnp.float32),
-            "abundance_names": _decode(g["abundance_names"][:]),
-            "line_names": _decode(g["line_names"][:]),
-            # 3MdB/MAPPINGS V line labels are PyNeb-style air labels (6563,
-            # 5007, ...); ingested once here, so every consumer sees vacuum.
-            "line_wavelengths_aa": jnp.array(
-                catalog_air_to_vacuum(g["line_wavelengths_aa"][:]), dtype=jnp.float32
-            ),
-            # Shape (N_abund, N_n, N_v, N_B, N_lines): NaN-filled cells → 0.0
-            "shock_ratios": shock_ratios,
-            "precursor_ratios": precursor_ratios,
-            "combined_ratios": combined_ratios,
-            "hbeta_log_lum_erg_s": hbeta_ratios,
-            # Population masks: shape (N_abund, N_n, N_B), 1.0 for populated, 0.0 for unpopulated
-            "shock_pop_mask": shock_pop_mask,
-            "precursor_pop_mask": precursor_pop_mask,
-            "combined_pop_mask": combined_pop_mask,
-            "hbeta_pop_mask": hbeta_pop_mask,
-        }
+        def _decode(arr: object) -> list[str]:
+            """Decode bytes array to string list, handling both bytes and str types."""
+            return [n.decode() if isinstance(n, bytes) else str(n) for n in arr]
 
-    # Precompute bin edges for triweight interpolation (static, avoids rebuilding in JIT)
-    g5 = grids["mappings5"]
-    g5["v_edges"] = _edges_for_grid(g5["velocities_kms"])
-    g5["b_edges"] = _edges_for_grid(g5["b_axis"])
-    g5["n_edges"] = _edges_for_grid(g5["log_density_cm3"])
+        grids: dict = {}
+        with h5py.File(h5_path, "r") as f:
+            if "mappings5" not in f:
+                return None
+            g = f["mappings5"]
 
-    return grids
+            def _load_ratios(arr: np.ndarray) -> tuple[jnp.ndarray, jnp.ndarray]:
+                """Load ratio array and compute population mask.
+
+                The MAPPINGS V grid is sparse: not all (abundance, density, B-field)
+                combinations have MAPPINGS V model outputs. Positions without models
+                are stored as NaN in the rectangular HDF5 array.
+
+                Returns: (zero-filled ratios, population mask)
+                where population mask is 1.0 for populated cells, 0.0 for unpopulated.
+                The mask is computed from raw data (before zero-filling) to distinguish
+                true zeros from unpopulated cells.
+                """
+                raw = np.asarray(arr[:], dtype=np.float32)
+                is_finite = np.isfinite(raw)
+                # Reduce over all dimensions except abundance, density, B to get population mask
+                # For 5D arrays (N_abund, N_n, N_v, N_B, N_lines): reduce over (2, 4)
+                # For 4D arrays (N_abund, N_n, N_v, N_B): reduce over (2,)
+                if raw.ndim == 5:
+                    all_finite = np.all(is_finite, axis=(2, 4))  # (N_abund, N_n, N_B)
+                elif raw.ndim == 4:
+                    all_finite = np.all(is_finite, axis=2)  # (N_abund, N_n, N_B)
+                else:
+                    raise ValueError(f"Unexpected ratio array shape: {raw.shape}")
+                population_mask = np.where(all_finite, 1.0, 0.0).astype(np.float32)
+
+                # Zero-fill the ratios
+                filled = np.where(np.isnan(raw), 0.0, raw)
+                return (
+                    jnp.array(filled, dtype=jnp.float32),
+                    jnp.array(population_mask, dtype=jnp.float32),
+                )
+
+            shock_ratios, shock_pop_mask = _load_ratios(g["shock_ratios"])
+            precursor_ratios, precursor_pop_mask = _load_ratios(g["precursor_ratios"])
+            combined_ratios, combined_pop_mask = _load_ratios(g["combined_ratios"])
+            hbeta_ratios, hbeta_pop_mask = _load_ratios(g["hbeta_log_lum_erg_s"])
+
+            grids["mappings5"] = {
+                "velocities_kms": jnp.array(g["velocities_kms"][:], dtype=jnp.float32),
+                "b_axis": jnp.array(g["b_field_uG"][:], dtype=jnp.float32),
+                "log_density_cm3": jnp.array(g["log_density_cm3"][:], dtype=jnp.float32),
+                "abundance_names": _decode(g["abundance_names"][:]),
+                "line_names": _decode(g["line_names"][:]),
+                # 3MdB/MAPPINGS V line labels are PyNeb-style air labels (6563,
+                # 5007, ...); ingested once here, so every consumer sees vacuum.
+                "line_wavelengths_aa": jnp.array(
+                    rounded_labels_to_vacuum(
+                        g["line_wavelengths_aa"][:],
+                        half_width_aa=_HAND_SET_LABEL_HALF_WIDTH_AA,
+                        blends=True,
+                    ),
+                    dtype=jnp.float32,
+                ),
+                # Shape (N_abund, N_n, N_v, N_B, N_lines): NaN-filled cells → 0.0
+                "shock_ratios": shock_ratios,
+                "precursor_ratios": precursor_ratios,
+                "combined_ratios": combined_ratios,
+                "hbeta_log_lum_erg_s": hbeta_ratios,
+                # Population masks: shape (N_abund, N_n, N_B), 1.0 populated, 0.0 not
+                "shock_pop_mask": shock_pop_mask,
+                "precursor_pop_mask": precursor_pop_mask,
+                "combined_pop_mask": combined_pop_mask,
+                "hbeta_pop_mask": hbeta_pop_mask,
+            }
+
+        return grids
 
 
 class ShockTemplateGrid(NamedTuple):
@@ -466,8 +480,8 @@ def population_envelope(
 
 def shock_line_ratios(
     shock_velocity: float,
-    shock_log_density: float = 0.0,
-    shock_b_over_sqrt_n: float = 1.0,
+    shock_log_density: float = DEFAULT_SHOCK_LOG_DENSITY,
+    shock_b_over_sqrt_n: float = DEFAULT_SHOCK_B_OVER_SQRT_N,
     shock_abundance: str = "solar",
     shock_component: str = "combined",
     templates: ShockTemplateGrid | None = None,
@@ -549,7 +563,7 @@ def shock_line_ratios(
     Notes
     -----
     **JIT-compatible**: yes, continuous parameters (velocity, density,
-    B-field) are interpolated via ``interp_nd_triweight``, safe under
+    B-field) are interpolated via ``library_lookup`` (masked PCHIP), safe under
     ``jax.jit``. Discrete parameters (abundance, component) are resolved
     at call time and not traced.
 
@@ -558,9 +572,9 @@ def shock_line_ratios(
     8 velocity points) with a ``DeprecationWarning``. To avoid this,
     download the grid via ``scripts/download_mappings_templates.py``.
 
-    **Interpolation**: Triweight kernel (C²-continuous) jointly interpolates
-    velocity, density, and B-field across all three axes. Grid edges are
-    precomputed at load time to avoid rebuilding inside JIT traces.
+    **Interpolation**: masked PCHIP (node-exact, C¹) over the populated cells of
+    velocity, density, and B-field (:mod:`tengri.utils.masked_pchip`); the read is
+    jitted, so eager calls reuse one compiled kernel.
 
     Examples
     --------
@@ -615,29 +629,21 @@ def shock_line_ratios(
         grid_abund = ratio_array[i_abund]  # (N_n, N_v, N_B, N_lines)
         grid_vbn = jnp.transpose(grid_abund, (1, 2, 0, 3))  # (N_v, N_B, N_n, N_lines)
 
-        # Get population mask for this abundance and apply it to the grid.
-        # The mask tells us which (density, B) pairs are populated.
-        # Unpopulated cells (mask=0) are already zero-filled, but we apply the mask
-        # explicitly so gradients correctly track only through populated cells.
+        # The population mask marks which (density, B) pairs are populated.
         # ``_COMPONENT_MASK_FIELD`` is the single component->mask-field mapping,
         # shared with :func:`population_envelope`'s build-time #2065 guard.
         mask_field_name = _COMPONENT_MASK_FIELD.get(shock_component, "combined_pop_mask")
         mask_abund = g[mask_field_name][i_abund]  # (N_n, N_B)
 
-        # Reshape mask to broadcast with grid_vbn: (1, N_B, N_n, 1)
-        # grid_vbn is (N_v, N_B, N_n, N_lines), mask needs to affect (B, n) dims
-        mask_expanded = jnp.expand_dims(mask_abund.T, (0, 3))  # (1, N_B, N_n, 1)
-        grid_vbn_masked = grid_vbn * mask_expanded
-
-        # --- C²-continuous triweight interpolation across all 3 continuous axes ---
+        # --- Masked PCHIP over the populated cells of the three continuous axes ---
+        # Queries are already clipped to the grid, so the masked axes hold at their
+        # populated hull (#2575) and the velocity axis reads its node hull.
         axes = (v_grid, b_grid, log_den_grid)
-        edges = (g["v_edges"], g["b_edges"], g["n_edges"])
-        ratios_vec = _interp_nd_triweight(
-            grid_vbn_masked,
+        ratios_vec = _library_lookup(
+            grid_vbn,
             axes,
-            edges,
             (v_q, b_q, n_q),
-            index_space_interp=True,
+            extrapolate=(False, False, False),
             population_mask=mask_abund,
         )
         # ratios_vec: shape (N_lines,)
@@ -667,11 +673,84 @@ def shock_line_ratios(
     }
 
 
+#: Reference Hα luminosity the float32 shock path carries the shock shape at, as
+#: log10 of erg/s (#1206). The shock SED is exactly linear in L_Hα, so any split
+#: of the scale is exact; the split point decides whether float32 survives. A
+#: unit-Hα reference puts ~41 dex on one log10 offset, whose Jacobian is inf in
+#: float32 while the forward stays finite. At 1e30 the carried array and its
+#: derivative both sit well inside float32.
+SHOCK_LHA_LOG_REF: float = 30.0
+
+
+def factored_l_bol(sed, nu):
+    r"""Bolometric ``-trapz(sed, nu)`` as a power-of-two mantissa and exponent.
+
+    Returns ``(hat, exponent)`` with ``-trapz(sed, nu) == ldexp(hat, exponent)``.
+    The integral is taken of ``sed`` divided by ``2**exponent``, where the
+    exponent is the binary exponent of the peak of ``|sed|``, so the quadrature
+    runs on values of order one. A power of two is exact in binary floating
+    point, so the restored value is the unfactored integral to the last bit in
+    float64. The peak is a ``stop_gradient`` factorization constant; the
+    derivative runs through ``sed`` alone.
+
+    Parameters
+    ----------
+    sed : ndarray, shape (n_wave,)
+        Rest-frame SED [erg/s/Hz].
+    nu : ndarray, shape (n_wave,)
+        Frequency grid [Hz], ascending.
+
+    Returns
+    -------
+    hat : ndarray, scalar
+        Mantissa integral, dimensionless. An all-zero SED gives exponent 0.
+    exponent : ndarray, scalar, int32
+        Binary exponent of the peak [dimensionless].
+
+    Notes
+    -----
+    **JIT-compatible**: yes. The integrated bolometric luminosity of a 1e10 Msun
+    galaxy is ~1e46 erg/s, past the float32 ceiling of 3.4e38, so the linear
+    integral cannot be formed in float32 at all.
+    """
+    peak = jax.lax.stop_gradient(jnp.max(jnp.abs(sed)))
+    exponent = jnp.frexp(peak)[1]
+    hat = -jnp.trapezoid(jnp.ldexp(sed, -exponent), nu)
+    return hat, exponent
+
+
+def shock_log10_halpha_anchor(hat, exponent, frac):
+    r"""``log10`` of the shock H-alpha anchor from a factored bolometric integral.
+
+    The anchor is :math:`f\,\max(10^{-3} L_\mathrm{bol}, 10^{-30})` [erg/s], as
+    the shock template is normalized to a fraction of the galaxy's approximate
+    H-alpha. It is returned in log10 so that a ~1e41 erg/s value is never formed
+    in float32.
+
+    Parameters
+    ----------
+    hat, exponent
+        Output of :func:`factored_l_bol`.
+    frac : float or ndarray
+        Fraction of H-alpha channeled into shocks [dimensionless].
+
+    Returns
+    -------
+    ndarray
+        ``log10`` of the anchor [dex, erg/s].
+    """
+    log_l_bol = jnp.log10(jnp.maximum(hat, representable_floor(1e-30))) + exponent * _LOG10_2
+    return jnp.log10(jnp.maximum(frac, representable_floor(1e-30))) + log_l_bol - 3.0
+
+
+_LOG10_2 = float(jnp.log10(2.0))
+
+
 def _shock_line_arrays(
     shock_velocity: float,
     l_shock_halpha: float,
-    shock_log_density: float = 0.0,
-    shock_b_over_sqrt_n: float = 1.0,
+    shock_log_density: float = DEFAULT_SHOCK_LOG_DENSITY,
+    shock_b_over_sqrt_n: float = DEFAULT_SHOCK_B_OVER_SQRT_N,
     shock_abundance: str = "solar",
     shock_component: str = "combined",
     templates: ShockTemplateGrid | None = None,
@@ -705,7 +784,9 @@ def _shock_line_arrays(
 
     # Halpha key in PyNeb format
     ha_key = "HA_6563A"
-    r_ha = ratios.get(ha_key, jnp.array(3.0))
+    if ha_key not in ratios:
+        raise KeyError(f"shock line ratios have no {ha_key!r}; available keys: {sorted(ratios)}")
+    r_ha = ratios[ha_key]
     # Guard against zero Hα (e.g. query in unmodeled sparse-grid region): when r_ha=0,
     # all other ratios are also 0, so dividing by 1.0 still gives zero luminosities.
     r_ha_safe = jnp.where(r_ha > 0.0, r_ha, jnp.ones_like(r_ha))
@@ -720,18 +801,17 @@ def compute_shock_sed(
     wavelength: jnp.ndarray,
     shock_velocity: float,
     l_shock_halpha: float,
-    shock_log_density: float = 0.0,
-    shock_b_over_sqrt_n: float = 1.0,
+    shock_log_density: float = DEFAULT_SHOCK_LOG_DENSITY,
+    shock_b_over_sqrt_n: float = DEFAULT_SHOCK_B_OVER_SQRT_N,
     shock_abundance: str = "solar",
     shock_component: str = "combined",
-    line_sigma_aa: float = 0.0,
-    line_sigma_kms: float = 0.0,
+    line_sigma_kms: float | Callable = 0.0,
     templates: ShockTemplateGrid | None = None,
 ) -> jnp.ndarray:
     """Compute shock emission line SED.
 
     Places MAPPINGS V (3MdBs) shock emission lines on an arbitrary wavelength
-    grid as Gaussians (``line_sigma_aa > 0``) or delta functions.
+    grid as Gaussians of velocity width ``line_sigma_kms`` (a width of 0 is a delta line).
 
     Parameters
     ----------
@@ -749,8 +829,10 @@ def compute_shock_sed(
         Abundance set (see ``shock_line_ratios``).
     shock_component : str
         ``"shock"``, ``"precursor"``, or ``"combined"``.
-    line_sigma_aa : float
-        Gaussian line width in Å.  ``0`` → delta function into nearest pixel.
+    line_sigma_kms : float, array_like or callable, optional
+        Line velocity dispersion [km/s]: a scalar, a width per line, or a callable
+        ``kinematics(line_wavelengths) -> (sigma_kms, delta_v_kms)`` (see
+        ``render_nebular_lines``).
     templates : ShockTemplateGrid, optional
         Pre-loaded ratio cubes threaded as a JIT argument instead of baked into
         the graph as 3.73 MB of constants (#1694). Forwarded to
@@ -764,12 +846,10 @@ def compute_shock_sed(
     Notes
     -----
     **JIT-compatible**: yes, all operations use ``jnp`` primitives and
-    calls to ``_shock_line_arrays`` and ``_place_line_profiles``.
+    calls to ``_shock_line_arrays`` and ``_render_lines``.
 
-    **Line placement**: Emission lines are placed as Gaussian profiles
-    (if ``line_sigma_aa > 0``) or delta functions (if ``line_sigma_aa = 0``).
-    Delta functions scatter energy into the nearest pixel, normalized
-    by pixel width to preserve flux.
+    **Line placement**: Emission lines are Gaussians integrated over the grid cells
+    (a width of 0 puts a line in its cell), normalized by cell width to preserve flux.
 
     """
     line_waves, line_lums = _shock_line_arrays(
@@ -782,108 +862,4 @@ def compute_shock_sed(
         templates=templates,
     )
 
-    return _place_line_profiles(line_waves, line_lums, wavelength, line_sigma_aa, line_sigma_kms)
-
-
-# ── Protocol-conformant backend class ─────────────────────────────
-
-
-@dataclass
-class ShockBackend:
-    """MAPPINGS V shock emission backend satisfying the NebularBackend Protocol.
-
-    Wraps :func:`compute_shock_sed` as an object-oriented backend so that shock
-    emission can be stored and dispatched using the same interface as other
-    nebular backends (CueBackend, CloudyGridBackend, etc.).
-
-    Static (non-traced) configuration is stored as dataclass fields.
-    JAX-traced continuous parameters (velocity, density, B-field, Hα luminosity)
-    are passed as arguments to :meth:`predict_nebular_sed`.
-
-    Parameters
-    ----------
-    shock_abundance : str
-        Abundance set name: ``"solar"``, ``"2xsolar"``, ``"lmc"``, ``"smc"``, etc.
-    shock_component : str
-        ``"shock"``, ``"precursor"``, or ``"combined"``.
-    has_continuum : bool
-        Always ``False``: MAPPINGS V provides line emission only.
-    has_free_params : bool
-        Always ``True``: velocity, density, B-field are differentiable parameters.
-    name : str
-        Backend identifier string ("shock").
-
-    Notes
-    -----
-    **JIT-compatible**: Methods return JAX arrays suitable for JIT compilation.
-    All computations use pure functions with no side effects.
-
-    **Attributes**: ``has_continuum`` is always False; MAPPINGS V provides
-    shock-associated emission lines only (no underlying continuum).
-    ``has_free_params`` is always True: all parameters (velocity, density,
-    B-field) are differentiable and suitable for optimization.
-
-    """
-
-    shock_abundance: str = "solar"
-    shock_component: str = "combined"
-    has_continuum: bool = field(default=False, init=False)
-    has_free_params: bool = field(default=True, init=False)
-    name: str = field(default="shock", init=False)
-
-    def predict_nebular_sed(
-        self,
-        wavelength: jnp.ndarray,
-        shock_velocity: float,
-        l_shock_halpha: float,
-        shock_log_density: float = 0.0,
-        shock_b_over_sqrt_n: float = 1.0,
-        line_sigma_aa: float = 0.0,
-        line_sigma_kms: float = 0.0,
-        **_kwargs,
-    ) -> jnp.ndarray:
-        """Compute shock emission line SED on a wavelength grid.
-
-        Parameters
-        ----------
-        wavelength : array, shape (n_wave,)
-            Wavelength grid in Å (rest-frame, increasing).
-        shock_velocity : float
-            Shock velocity in km/s.
-        l_shock_halpha : float
-            Total shock Hα luminosity in erg/s (normalization anchor).
-        shock_log_density : float
-            Log10 pre-shock density in cm⁻³.
-        shock_b_over_sqrt_n : float
-            Absolute B-field in μG.
-        line_sigma_aa : float
-            Gaussian line width in Å.  ``0`` → delta function into nearest pixel.
-        **_kwargs
-            Extra keyword arguments silently ignored for protocol compatibility.
-
-        Returns
-        -------
-        ndarray, shape (n_wave,)
-            Shock emission SED [erg/s/Hz].
-
-        Notes
-        -----
-        **JIT-compatible**: yes, delegates to ``compute_shock_sed``.
-
-        **Abundance and component**: These are fixed at backend initialization
-        via ``shock_abundance`` and ``shock_component`` dataclass fields.
-        Continuous parameters (velocity, density, B-field, H-alpha luminosity)
-        are traced and differentiable under ``jax.jit``.
-
-        """
-        return compute_shock_sed(
-            wavelength,
-            shock_velocity,
-            l_shock_halpha,
-            shock_log_density=shock_log_density,
-            shock_b_over_sqrt_n=shock_b_over_sqrt_n,
-            shock_abundance=self.shock_abundance,
-            shock_component=self.shock_component,
-            line_sigma_aa=line_sigma_aa,
-            line_sigma_kms=line_sigma_kms,
-        )
+    return _render_lines(line_waves, line_lums, wavelength, line_sigma_kms)

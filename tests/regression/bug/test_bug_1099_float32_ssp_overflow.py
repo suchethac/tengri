@@ -115,11 +115,12 @@ def test_float32_grid_loads_at_working_precision(f32_any):
 
 
 def test_stellar_mass_scale_finite_on_float32_grid(f32_any):
-    """The headline symptom: ``inf`` before the fix, 3.828e42 after."""
+    """The headline symptom, carried in log10: the linear scale is not published (#3149)."""
     state = _build(load_ssp_data(f32_any)).predict_state({})
-    scale = float(np.asarray(state.derived["stellar_mass_scale"]))
-    assert np.isfinite(scale), "stellar_mass_scale overflowed float32 (#1099)"
-    assert scale == pytest.approx(1.0e9 * L_SUN_ERG_PER_S, rel=1e-5)
+    assert "stellar_mass_scale" not in state.derived
+    log_scale = float(np.asarray(state.derived["log_stellar_mass_scale"]))
+    assert np.isfinite(log_scale), "log_stellar_mass_scale overflowed float32 (#1099)"
+    assert 10.0**log_scale == pytest.approx(1.0e9 * L_SUN_ERG_PER_S, rel=1e-5)
 
 
 def test_upcast_preserves_stored_values(f32_any):
@@ -135,7 +136,8 @@ def test_upcast_preserves_stored_values(f32_any):
     rounded. That loss is baked into the file; the loader cannot undo it, and
     is not trying to.)
     """
-    ssp = load_ssp_data(f32_any)
+    # top_z="raw": the clip is tested in test_bug_2822; this checks the upcast only.
+    ssp = load_ssp_data(f32_any, top_z="raw")
     with h5py.File(f32_any, "r") as f:
         for name, loaded in (
             ("ssp_flux", ssp.ssp_flux),
@@ -145,6 +147,22 @@ def test_upcast_preserves_stored_values(f32_any):
         ):
             stored = f[name][:]
             assert stored.dtype == np.float32, f"{name} is not float32 on disk"
+            if name == "ssp_flux":
+                # The #3406 repair replaces the recorded cells by design; all others must match.
+                keep = np.ones(stored.shape[:2], dtype=bool)
+                lgmet_axis = np.asarray(ssp.ssp_lgmet)
+                age_axis = np.asarray(ssp.ssp_lg_age_gyr)
+                for lg_met, lg_age in ssp.repaired_cells:
+                    keep[
+                        np.argmin(np.abs(lgmet_axis - lg_met)),
+                        np.argmin(np.abs(age_axis - lg_age)),
+                    ] = False
+                np.testing.assert_array_equal(
+                    np.asarray(loaded)[keep],
+                    stored.astype(np.float64)[keep],
+                    err_msg="ssp_flux altered on load outside the repaired cells",
+                )
+                continue
             np.testing.assert_array_equal(
                 np.asarray(loaded), stored.astype(np.float64), err_msg=f"{name} altered on load"
             )

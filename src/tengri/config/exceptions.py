@@ -121,6 +121,22 @@ class ConfigError(TengriError, ValueError):
     """
 
 
+class PrecomputeRefusal(ConfigError):
+    """A precompute table declines a configuration it cannot serve exactly.
+
+    Raised only at the refusal site of a table (nothing to tabulate, a free parameter the
+    table bakes in, an unsupported backend). ``approx='auto'`` catches exactly this class to
+    keep the exact path and record the reason, so a bug that raises a plain ``ValueError``
+    inside a table build can never be mistaken for a decline (#3505 X1). It is a
+    :class:`ConfigError`, so callers that catch ``ValueError`` are unaffected.
+
+    Parameters
+    ----------
+    message : str
+        Human-readable reason, naming the setting and the alternative.
+    """
+
+
 class BackendError(TengriError, RuntimeError):
     """Backend initialization or computation failure.
 
@@ -198,6 +214,26 @@ class DeadFitError(InferenceError):
         self.warmup_divergence_frac = float(warmup_divergence_frac)
         self.sampling_divergence_frac = float(sampling_divergence_frac)
         self.step_size = float(step_size)
+
+
+class NonFiniteGradientError(InferenceError):
+    """The objective's gradient or Hessian is non-finite where a fit needs it (#3546).
+
+    Raised by the scipy MAP runner when the gradient at the optimizer's stopping
+    point is non-finite, and by the Laplace approximation when the gradient or the
+    Hessian at the expansion point is non-finite. A finite objective with a NaN
+    derivative stops L-BFGS-B after 0 iterations, and the Hessian built there is
+    NaN, so there is no optimum, covariance or evidence to return.
+
+    Attributes
+    ----------
+    parameters : tuple of str
+        Names of the free parameters whose derivative is non-finite.
+    """
+
+    def __init__(self, message: str, *, parameters: tuple[str, ...] = ()):
+        super().__init__(message)
+        self.parameters = tuple(parameters)
 
 
 class TengriIOError(TengriError, OSError):
@@ -333,6 +369,16 @@ class DeadFitWarning(UserWarning):
     """
 
 
+class SSPMassRemainingFallbackWarning(UserWarning):
+    """An SSP grid has no ``ssp_mass_remaining`` table; a generic fit is used instead (#2751).
+
+    The surviving-mass fraction then comes from the metallicity-independent
+    DSPS sigmoid rather than the library's own stellar mass loss, so
+    ``stellar_mass_surviving`` is only as accurate as that fit. The warning
+    names the grid file and the fallback used.
+    """
+
+
 class CorruptEnergyBalanceWarning(UserWarning):
     """The dust energy-balance integrand was non-finite (#1527).
 
@@ -403,6 +449,39 @@ class GridSupportWarning(AdvisoryWarning):
     """
 
 
+class AlphaFeUnconstrainedWarning(AdvisoryWarning):
+    """A free [alpha/Fe] has no observation that can constrain it (#3487).
+
+    [alpha/Fe] moves the Mg b and Fe features, roughly 4800-5400 A in the rest
+    frame. Only a spectrum that resolves those features (R of 1000 or more) and
+    covers that window, or observed spectral indices, constrains it. Broadband
+    photometry barely moves at fixed total metallicity (0.4% in g from [alpha/Fe] 0
+    to +0.4 on the alpha-MC Kroupa grid, a dusty delayed-SFH model at z = 0.1), so a
+    free [alpha/Fe] fitted to photometry, to line fluxes or to a low-resolution
+    or out-of-window spectrum follows its prior. The model still builds, so this
+    warns rather than refuses. The message names the parameter, what was found,
+    and the window.
+
+    Filter this category if the posterior is meant to follow the prior.
+    """
+
+
+class ZTableCoverageWarning(AdvisoryWarning):
+    """A fitted redshift prior reaches past the redshift table by a support gap.
+
+    The redshift tables (stellar free-z, term and band responses) are built on
+    ``WavePrecomp``'s ``z_min``/``z_max``, which default to the redshift prior.
+    A narrower explicit table leaves part of the prior outside it. Past the table
+    the value is held at the band edge, so the prior is not represented there and
+    the gradient is zero. Half a node spacing of overhang is extrapolated
+    (a numerical gap); a larger one is a support mismatch and is reported here.
+
+    See Also
+    --------
+    tengri.components._z_response.warn_if_z_table_narrower_than_prior
+    """
+
+
 class FreeRedshiftOnsetCeilingWarning(AdvisoryWarning):
     """A free redshift's own range can outrun a z-capped onset parameter's ceiling.
 
@@ -440,10 +519,6 @@ class FreeRedshiftOnsetCeilingWarning(AdvisoryWarning):
     parameter(s) an explicit, tighter ceiling, to silence the condition
     itself rather than just the warning.
 
-    See Also
-    --------
-    tengri.parameters.groups._narrow_free_priors_to_z
-        The z_floor-based cap this warning reports the blind spot of.
     """
 
 
@@ -497,36 +572,62 @@ class CloudyGridIsochroneMismatchWarning(AdvisoryWarning):
     """
 
 
-class DegenerateParameterPairWarning(AdvisoryWarning):
-    """Two freed parameters that enter the model only through one combination.
+class CueIonizingShapeWarning(AdvisoryWarning):
+    """A young-population ionizing shape from the SSP lies outside Cue's training range.
 
-    Distinct from :class:`DeadGradientParameterWarning`: neither parameter is
-    dead: each moves the SED on its own. They are simply not *jointly*
-    identifiable, because the forward model reads only a single function of the
-    two. The likelihood is exactly flat along that combination, so the posterior
-    has a ridge rather than a mode.
+    Cue is queried with seven parameters that describe the shape of the
+    ionizing continuum (``ionspec_index1..4``, ``ionspec_logLratio1..3``),
+    fitted to the SSP. The emulator was trained inside a fixed box for each (the
+    Cue reference code's range; Li et al. 2025, arXiv:2405.04598, Table 1, with
+    two floors printed differently). When the shape fitted to the SSP leaves that
+    box (typically a very hard or very soft ionizing continuum, or a coarsely
+    sampled Lyman continuum) the network would be extrapolating, so tengri clamps
+    the parameter to the nearest bound before the
+    network (a straight-through clamp, gradients kept) and warns here.
 
-    The measured instance is ``met_alpha_fe`` with ``met_logzsol`` on an SSP
-    grid carrying no [alpha/Fe] axis (issue #1095): [alpha/Fe] is folded into an
-    effective metallicity as ``log_z_eff = met_logzsol + 0.75 * met_alpha_fe``,
-    and an alpha-enhanced spectrum is *the same array* as a scaled-solar one at
-    0.75 dex higher metallicity; ``numpy.array_equal`` returns ``True``.
+    The remedy is an SSP with a densely sampled Lyman continuum below 912 A
+    (for example ``fsps_mist_c3k_a_chabrier`` or ``fsps_prsc_miles_chabrier``),
+    or an explicit ``ionspec_*`` override.
+    """
 
-    A flat direction is not merely a weak constraint. The Hessian is singular
-    there, so :func:`~tengri.inference.backends.laplace.run_laplace` clips the
-    eigenvalue to ``min_eigenvalue`` and (because ``cov = H^-1``) *assigns*
-    that direction variance ``1 / min_eigenvalue`` (issue #1515). The reported
-    error bar is an artifact of the floor.
 
-    Warns rather than raises: the forward model is correct, a degenerate pair is
-    a legitimate thing to sample if you want the ridge, and loading an
-    alpha-enhanced grid makes the same pair genuinely identifiable.
+class MetallicityAxisAssumedWarning(AdvisoryWarning):
+    """A 4-D SSP grid states no ``metallicity_axis``, so tengri assumes total Z.
+
+    Every alpha-enhanced grid tengri ships says which metallicity axis its nodes
+    sit on (fixed total Z, or fixed [Fe/H]) in the HDF5 attribute
+    ``metallicity_axis``. A grid that carries an [alpha/Fe] axis but no attribute
+    is loaded on the assumption that its nodes are fixed total metallicity, the
+    convention every tengri-built grid uses. The assumption is stated here, once,
+    because the same ``met_logzsol`` means a different total metallicity on a
+    fixed-[Fe/H] axis.
+
+    Raised only for 4-D grids: a 3-D grid has no [alpha/Fe] axis, so the
+    attribute is not needed there.
+    """
+
+
+class FilterCoverageWarning(AdvisoryWarning):
+    """A photometric band reaches past the model's observed-frame wavelength axis.
+
+    The model SED is zero outside its own axis, but a band's denominator
+    integrates over the filter's whole support. A band partly or wholly beyond
+    the axis therefore returns its covered fraction, or zero, rather than a
+    flux (#2620). Nothing raises at build time because the model is not wrong,
+    only unable to say anything about that band, and whether a fit should refuse
+    it depends on whether the band is masked in the data.
+
+    Emitted once per redshift at which the band is checked: the fixed redshift,
+    the finite ends of a free redshift prior, and the ends of ``catalog_z_range``.
+    Widen the model's axis (a longer SSP grid, or a dust or radio component that
+    extends it) or drop the band to silence the warning.
 
     See Also
     --------
-    tengri.components.stellar.sps.dsps_wrapper.has_alpha_grid
-        The 4D test that decides whether [alpha/Fe] is a real axis (#226) or a
-        reparameterization of metallicity.
+    tengri.observation.photometry.filter_coverage_fraction
+        The per-band out-of-axis fraction this warning reports.
+    tengri.observation.photometry.FILTER_COVERAGE_TOLERANCE
+        The fraction above which a band is reported.
     """
 
 
@@ -593,6 +694,29 @@ class NUTSTreeDepthWarning(UserWarning):
     Deliberately **not** an :class:`AdvisoryWarning`: it describes a *fit*
     that already ran, not a model being constructed, and must survive the
     introspection paths that silence advisories wholesale.
+    """
+
+
+class FrozenMovingChainWarning(UserWarning):
+    """Chains that move but never mix: each stays in its own narrow region.
+
+    A fit can return normally with zero divergences while every chain jitters
+    by a sliver of the posterior width around a center that differs from the
+    other chains' centers. R-hat can flag this, but the dead-fit guards cannot:
+    they need all-divergent draws or an exactly constant column, and the
+    divergence refusal needs a fraction of 0.9. The signature is a within-chain
+    spread that is tiny against both the between-chain disagreement and the
+    posterior width (#2112).
+
+    Raised as a warning, never an error: the samples are still a valid record of
+    where each chain went, and a caller may want to inspect them. The flag
+    ``posterior.diagnostics["frozen_moving_chains"]`` is ``True`` whenever this
+    fires, so a pipeline can check it without parsing the message. The remedy is
+    the same as for a dead fit: a longer warmup, a smaller step size, or a
+    mass-matrix choice that lets the chains find the posterior's scale.
+
+    Deliberately **not** an :class:`AdvisoryWarning`: it describes a *fit* that
+    already ran, not a model being constructed.
     """
 
 
@@ -755,10 +879,10 @@ class LaplaceVarianceCeilingWarning(UserWarning):
     A clipped direction is usually one of three things, and the remedy differs:
 
     - **an exact degeneracy**: two parameters that enter the model only in
-      one combination, so the likelihood is flat along a ridge (``met_alpha_fe``
-      and ``met_logzsol`` are exactly this, see
-      :class:`DegenerateParameterPairWarning` and issue #1095). Fix the model,
-      not the floor: hold one of the pair fixed.
+      one combination, so the likelihood is flat along a ridge (the pair
+      ``met_logzsol`` and ``met_alpha_fe`` on a grid without an [alpha/Fe] axis
+      was exactly this, and is now refused at build, issue #1095). Fix the
+      model, not the floor: hold one of the pair fixed.
     - **a genuinely unconstrained parameter**: the data carry no information
       about it. The prior, not ``1 / min_eigenvalue``, is the honest answer;
       consider fixing it or reporting it as prior-dominated.
@@ -804,6 +928,26 @@ class LaplaceNotAtModeWarning(UserWarning):
     """
 
 
+class ImportanceSamplingUnreliableWarning(UserWarning):
+    """The importance-sampled posterior and evidence are unreliable.
+
+    The Student-t proposal centered on the mode with the Laplace covariance
+    gives importance ratios whose upper tail is heavy: the Pareto shape
+    :math:`\\hat{k}` of the PSIS fit exceeds the reliability threshold for the
+    number of draws. A few draws then dominate the reweighted posterior, and
+    the evidence estimate inherits that variance. The Gaussian/Student-t
+    approximation misses posterior mass, so the reweighted samples and the
+    importance log-evidence should not be trusted.
+
+    Use ``mcmc_nuts`` or ``nss`` for this model.
+
+    See Also
+    --------
+    tengri.inference.backends.laplace.run_laplace
+        Emits this warning when ``importance_draws > 0``.
+    """
+
+
 class ShockPhotoionizedMixedWarning(UserWarning):
     """Shock component's discrete line emission is invisible to predict_line_fluxes (#927).
 
@@ -841,7 +985,7 @@ class ShockPhotoionizedMixedWarning(UserWarning):
 _RESERVED_MEASUREMENT_NAMES = frozenset({"args", "with_traceback", "add_note", "measurements"})
 
 
-def warn_measured(message, category=UserWarning, *, stacklevel=2, **measurements):
+def warn_measured(message, category: type[Warning] = UserWarning, *, stacklevel=2, **measurements):
     """Emit a warning that carries the quantities it reports (#1645).
 
     A warn site that renders a computed number into prose and discards the value

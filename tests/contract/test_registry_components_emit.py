@@ -39,7 +39,6 @@ Runtime: ~60-120 seconds (builds and predicts 80+ components).
 
 from __future__ import annotations
 
-import functools
 import inspect
 import warnings
 
@@ -48,6 +47,8 @@ import jax.numpy as jnp
 import pytest
 
 from tengri import DEFAULT, Fixed, SEDModel
+from tengri.components.dust.laws._registry import is_diffuse_only_law, law_screen_keys
+from tengri.components.stellar.sfh.registry import SFH_REGISTRY
 from tengri.parameters.groups import _legacy_radio_type_to_blocks
 from tengri.registry import _RegistryTable
 
@@ -130,35 +131,16 @@ def _testable_menus() -> dict[str, list[dict]]:
     return entries
 
 
-@functools.cache
-def _all_testable_names() -> set[str]:
-    """Every name in testable menus."""
-    names = set()
-    for menu_entries in _testable_menus().values():
-        for entry in menu_entries:
-            if "name" in entry:
-                names.add(entry["name"])
-    return names
-
-
 # ── Completeness Tests ───────────────────────────────────────────────
 
 
 class TestMenuCompleteness:
     """Every testable menu entry is either tested or exempted."""
 
-    def test_every_testable_entry_is_accounted_for(self):
-        """Completeness gate: every entry is tested or exempted."""
-        all_names = _all_testable_names()
-        exempt_names = set(BUILD_EXEMPT.keys())
-        unaccounted = all_names - exempt_names
-
-        # Unaccounted entries will be tested; that's fine
-        # (fail if they break the build). But we must know about them.
-        pytest.skip(
-            f"Census scope: {len(all_names)} total names in testable menus, "
-            f"{len(exempt_names)} exempted, {len(unaccounted)} to test."
-        )
+    def test_the_registry_sweep_is_not_empty(self):
+        """The registry census gathers at least one production entry to test."""
+        tested = {name for name, _, _ in _gather_testable_entries()}
+        assert tested, "no production entries were gathered; the census is empty"
 
 
 # ── Build and Emission Test ──────────────────────────────────────────
@@ -169,8 +151,8 @@ def _template_data_unavailable(name: str) -> bool:
 
     Some components are backed by a large published grid that is not committed
     (``draine2021_pah`` needs a 104 MB PAHspec HDF5). Absent it, the component
-    is behaving *correctly* when it warns and contributes nothing -- that is the
-    designed response, not the silent no-op this census exists to catch. Without
+    raises ``TengriIOError`` naming the file (#3284) -- that is the designed
+    response, not the silent no-op this census exists to catch. Without
     this probe the census reads "production component does not emit" on a
     machine that simply has no grid, which is the wrong accusation.
 
@@ -180,6 +162,10 @@ def _template_data_unavailable(name: str) -> bool:
     import jax.numpy as _jnp
 
     from tengri.components.sed_model_component import _REGISTRY as _COMPONENT_REGISTRY
+    from tests._data_skip import PAHSPEC_EMISSION_TYPES, has_pahspec
+
+    if name in PAHSPEC_EMISSION_TYPES:
+        return not has_pahspec()
 
     for key in (name, f"{name}_ir"):
         cls = _COMPONENT_REGISTRY.get(key)
@@ -263,17 +249,19 @@ class TestRegistryComponentsEmit:
                 return True, "dust_emission published and nonzero"
 
             elif kind == "dust_attenuation":
-                # Dust law: build model with dust config
+                # Dust law: build model with dust config. A law declared diffuse-only
+                # has no single-screen spelling, so it is carried on law_diff.
+                if is_diffuse_only_law(name):
+                    dust_cfg = {"type": "two_component", **law_screen_keys(name)}
+                else:
+                    dust_cfg = {"type": "single_component", "law": name}
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore")
                     model = SEDModel.build(
                         ssp_data=synthetic_ssp_wide,
                         observation=synthetic_tophat_obs,
                         sfh={"type": "const"},
-                        dust_attenuation={
-                            "type": "single_component",
-                            "law": name,
-                        },
+                        dust_attenuation=dust_cfg,
                         redshift=Fixed(0.1),
                     )
 
@@ -286,10 +274,17 @@ class TestRegistryComponentsEmit:
                 # SFH: build model with sfh config
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore")
+                    # A current episode splices over the smooth member its
+                    # registry entry declares (smooth_base); standing alone it
+                    # is refused by design, so the sweep composes it with that.
+                    sfh_type = name
+                    base = SFH_REGISTRY[name].smooth_base
+                    if base is not None:
+                        sfh_type = [base, name]
                     model = SEDModel.build(
                         ssp_data=synthetic_ssp_wide,
                         observation=synthetic_tophat_obs,
-                        sfh={"type": name},
+                        sfh={"type": sfh_type},
                         redshift=Fixed(0.1),
                     )
 
@@ -413,55 +408,14 @@ class TestRegistryComponentsEmit:
         if not success and _template_data_unavailable(name):
             pytest.skip(
                 f"{kind}:{name}: required template grid is not present on this "
-                f"machine, so contributing nothing is the correct behavior "
-                f"(the component warns). Reported: {msg}"
+                f"machine, so the component refusing to build is the correct "
+                f"behavior. Reported: {msg}"
             )
 
         assert success, (
             f"{kind}:{name} failed: {msg}. "
             f"Production-status components must build and contribute output."
         )
-
-
-# ── Census Report ────────────────────────────────────────────────────
-
-
-class TestRegistryCensus:
-    """Final report and statistics."""
-
-    def test_census_report(self):
-        """Report what the census covers and what it exempts."""
-        all_names = _all_testable_names()
-        exempt_names = set(BUILD_EXEMPT.keys())
-        tested_names = all_names - exempt_names
-
-        menus = _testable_menus()
-
-        report = (
-            "\n"
-            "  ╔════════════════════════════════════════════════════════════╗\n"
-            "  ║         Registry Component Emission Census Report           ║\n"
-            "  ╚════════════════════════════════════════════════════════════╝\n"
-            f"  Menus tested:         {len(menus)}\n"
-            f"  Total names:          {len(all_names)}\n"
-            f"  Production (tested):  {len(tested_names)}\n"
-            f"  Exempted:             {len(exempt_names)}\n"
-            "\n  Scope: dust_emission, dust_attenuation, sfh_model,\n"
-            "         nebular_backend, agn_model, xray_model, radio_model, igm_model\n"
-            "\n  Out of scope: recipes (test_recipes.py), AGN blocks (require\n"
-            "               composite specs), config knobs (metallicity_mode,\n"
-            "               radio_block, dust_model), list components\n"
-        )
-
-        if exempt_names:
-            report += "\n  Exempted entries:\n"
-            for name in sorted(exempt_names):
-                reason = BUILD_EXEMPT[name]
-                if len(reason) > 50:
-                    reason = reason[:47] + "..."
-                report += f"    - {name:40s} ({reason})\n"
-
-        print(report)
 
 
 # ── AGN composable blocks: selectable means it emits (#1488) ─────────────────

@@ -19,8 +19,7 @@ Normalization (two knobs, selected by the static ``norm`` config)
 * ``norm="frac"`` (**default**) is *relative*: the shock Hα luminosity is a
   fraction ``shock_frac`` of the galaxy's approximate Hα
   (``L(Hα) ~ 1e-3 L_bol`` of the SED accumulated so far). Intuitive "how
-  much of the line budget is shock-driven"; reproduces the legacy
-  :func:`tengri.forward.emission_helpers.shock_emission` bit-for-bit.
+  much of the line budget is shock-driven".
 * ``norm="lhalpha"``: *absolute*: the shock Hα luminosity is set directly by
   ``shock_log_lhalpha`` (``log10(L_Hα / [erg/s])``), decoupled from the star
   formation rate. Preferred for AGN narrow-line-region / outflow / SN-remnant
@@ -36,23 +35,24 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
-import jax
 import jax.numpy as jnp
+import numpy as np
 
-from tengri.components.nebular.shock import compute_shock_sed
+from tengri.components.nebular._shared import line_kinematics_for
+from tengri.components.nebular.shock import (
+    SHOCK_LHA_LOG_REF,
+    _load_mappings_grids,
+    _shock_line_arrays,
+    compute_shock_sed,
+    factored_l_bol,
+    shock_log10_halpha_anchor,
+)
 from tengri.components.sed_model_component import SEDModelComponent
 from tengri.protocols.component import SEDComponentConfig
 from tengri.utils.physics_constants import C_AA
 from tengri.utils.scale import apply_log10_scale, pow10 as _pow10
 
-#: Reference Hα luminosity the float32 path carries the shock shape at, as log10
-#: of erg/s (#1206). The shock SED is exactly linear in L_Hα, so ANY split of the
-#: scale is exact: but the split point decides whether float32 survives. Carrying
-#: at unit Hα pushes the whole ~41 dex onto ``apply_log10_scale``, whose Jacobian
-#: is ``10**offset`` and therefore ``inf`` past 38.5 dex: the forward stayed finite
-#: while the gradient became NaN. At 1e30 the carried array (~1e18) and the
-#: derivative (~1e30) both sit well inside float32.
-_SHOCK_LHA_LOG_REF: float = 30.0
+_SHOCK_LHA_LOG_REF: float = SHOCK_LHA_LOG_REF
 
 __all__ = ["ShockNebular", "ShockNebularConfig"]
 
@@ -141,6 +141,14 @@ class ShockNebular(SEDModelComponent):
     # docstring and shock.compute_shock_sed). Missing template data is not an error.
     requires_template_data: ClassVar[bool] = False
 
+    #: Parameters beyond the ``shock_`` prefix the component reads: the width and offset of its
+    #: lines, which the observation's kinematic groups set like those of every rendered line.
+    extra_parameter_prefixes: ClassVar[tuple[str, ...]] = ("eline_",)
+
+    #: The model's observation (its kinematic groups give each line its width); ``None`` is a
+    #: photometry-only model. Set by the component factory.
+    observation: Any | None = None
+
     # Params are supplied by the ``shock_*`` bucket, not auto-declared here.
     inputs: ClassVar[dict[str, str]] = {}
     outputs: ClassVar[dict[str, str]] = {"sed_shock": "erg/s/Hz"}
@@ -173,6 +181,100 @@ class ShockNebular(SEDModelComponent):
         from tengri.components.nebular.shock import load_shock_template_grid
 
         return load_shock_template_grid()
+
+    def slice_params(self, params):
+        """The ``shock_`` parameters without their prefix, plus the line-kinematic ones whole."""
+        p = super().slice_params(params)
+        return {**p, **{k: v for k, v in params.items() if k.startswith("eline_")}}
+
+    def _line_kinematics(self, p):
+        """Per-line width and offset: the observation's groups matched on the MAPPINGS V lines."""
+        grids = _load_mappings_grids()
+        catalog = None if grids is None else np.asarray(grids["mappings5"]["line_wavelengths_aa"])
+        return line_kinematics_for(p, self.observation, catalog)
+
+    def _band_table_bands(self, p, sed_in, wave, coeff, templates):
+        """Observed and rest shock bands from the per-line band coefficients.
+
+        Uses the same H-alpha anchor and the same line luminosities as
+        :meth:`predict` (both come from :meth:`_halpha_anchor` and
+        :func:`_shock_line_arrays`), so the result equals the per-call filter
+        integral of the shock SED. Under float32 the bands carry the same
+        reference-scale offset as the SED.
+        """
+        l_shock_halpha, _f32 = self._halpha_anchor(p, sed_in, wave)
+        _, lums = _shock_line_arrays(
+            p["velocity"],
+            l_shock_halpha,
+            shock_log_density=p["log_density"],
+            shock_b_over_sqrt_n=p["b_over_sqrt_n"],
+            shock_abundance=self.config.abundance,
+            shock_component=self.config.component,
+            templates=templates,
+        )
+        band = jnp.einsum("i,icf->cf", lums, jnp.asarray(coeff))
+        if _f32:
+            band = apply_log10_scale(band, _SHOCK_LHA_LOG_REF)
+        return {"shock_phot_lnu_precomp": band[0], "shock_restband_lnu_precomp": band[1]}
+
+    def _halpha_anchor(self, p: dict[str, Any], sed_in: jnp.ndarray, wave: jnp.ndarray):
+        """Shock H-alpha luminosity anchor, and whether the float32 path is active.
+
+        Returns ``(l_shock_halpha, _f32)``. The anchor is the one :meth:`predict`
+        scales the shock template by; the photometry band table reuses it so the
+        two paths share one normalization. Under float32 the anchor is carried at
+        the reference ``_SHOCK_LHA_LOG_REF`` (see the notes in the body).
+        """
+        nu = C_AA / wave
+
+        # Float32 (#1206): the shock Hα luminosity is ~1e41 erg/s, ``inf`` in
+        # float32 (max 3.4e38): so ``l_shock_halpha * <line profile>`` becomes
+        # ``inf * 0 = nan`` even though the resulting SED (~1e26 erg/s/Hz) is
+        # perfectly representable. The shock SED is *exactly* linear in
+        # ``l_shock_halpha`` (verified: ×10 per dex), so on the float32 path we
+        # carry the shape at a REFERENCE Hα and re-apply only the residual as a
+        # log10 offset. Float64 keeps the linear expressions, bit-identical.
+        #
+        # The reference matters. Evaluating at unit Hα forces the whole ~41 dex
+        # onto ``apply_log10_scale``, whose Jacobian is exactly ``10**offset``:
+        # 1e41, past the float32 maximum (3.4e38), so the FORWARD stayed finite
+        # while the reverse pass produced NaN and broke float32 NUTS. Splitting
+        # the scale (reference 1e30, residual ~11 dex) keeps the carried array
+        # (~1e18) AND the derivative (~1e11) comfortably in range. The split is
+        # exact: the shock SED is linear in L_Hα (verified x10/dex).
+        # Gate on ``sed_in``: the SED actually being accumulated. This is the
+        # quantity whose range is at stake, so it is the honest thing to key on.
+        #
+        # ``wave`` and ``sed_in`` carry the same dtype at every gate-bearing component
+        # (measured in exact/WavePrecomp x float64/pure float32), so gating on either
+        # is equivalent; this one names the array whose magnitude the rescale protects.
+        _f32 = jnp.asarray(sed_in).dtype == jnp.float32
+
+        if self.config.norm == "lhalpha":
+            _log_l_shock_halpha = jnp.asarray(p["log_lhalpha"])
+            l_shock_halpha = (
+                _pow10(_log_l_shock_halpha - _SHOCK_LHA_LOG_REF)
+                if _f32
+                else jnp.power(10.0, p["log_lhalpha"])
+            )
+        else:
+            # Relative: fraction of the galaxy's approximate Hα. Same
+            # order-of-magnitude proxy (L(Hα) ~ 1e-3 L_bol).
+            # ``l_bol`` ~1e44 erg/s overflows float32, so both branches take it in
+            # the same peak-factored form (#3149). Float32 carries the anchor in
+            # log10 (#1436); float64 restores the linear value, exact because the
+            # factor is a power of two.
+            _hat_l_bol, _exponent = factored_l_bol(sed_in, nu)
+            if _f32:
+                _log_l_shock_halpha = shock_log10_halpha_anchor(_hat_l_bol, _exponent, p["frac"])
+                l_shock_halpha = _pow10(_log_l_shock_halpha - _SHOCK_LHA_LOG_REF)
+            else:
+                l_bol = jnp.ldexp(_hat_l_bol, _exponent)
+                l_halpha_approx = jnp.maximum(l_bol * 1e-3, 1e-30)
+                l_shock_halpha = p["frac"] * l_halpha_approx
+                _log_l_shock_halpha = None
+
+        return l_shock_halpha, _f32
 
     def predict(
         self,
@@ -222,73 +324,9 @@ class ShockNebular(SEDModelComponent):
         with :math:`L_{\rm bol} = -\int S_\nu\,d\nu` over ``sed_in`` [erg/s]
         and :math:`\epsilon = 10^{-30}` guarding the log. The shock template is
         then scaled to this Hα anchor by
-        :func:`tengri.components.nebular.shock.compute_shock_sed`. The ``frac``
-        branch reproduces
-        :func:`tengri.forward.emission_helpers.shock_emission` exactly.
+        :func:`tengri.components.nebular.shock.compute_shock_sed`.
         """
-        nu = C_AA / wave
-
-        # Float32 (#1206): the shock Hα luminosity is ~1e41 erg/s, ``inf`` in
-        # float32 (max 3.4e38): so ``l_shock_halpha * <line profile>`` becomes
-        # ``inf * 0 = nan`` even though the resulting SED (~1e26 erg/s/Hz) is
-        # perfectly representable. The shock SED is *exactly* linear in
-        # ``l_shock_halpha`` (verified: ×10 per dex), so on the float32 path we
-        # carry the shape at a REFERENCE Hα and re-apply only the residual as a
-        # log10 offset. Float64 keeps the linear expressions, bit-identical.
-        #
-        # The reference matters. Evaluating at unit Hα forces the whole ~41 dex
-        # onto ``apply_log10_scale``, whose Jacobian is exactly ``10**offset``:
-        # 1e41, past the float32 maximum (3.4e38), so the FORWARD stayed finite
-        # while the reverse pass produced NaN and broke float32 NUTS. Splitting
-        # the scale (reference 1e30, residual ~11 dex) keeps the carried array
-        # (~1e18) AND the derivative (~1e11) comfortably in range. The split is
-        # exact: the shock SED is linear in L_Hα (verified x10/dex).
-        # Gate on ``sed_in``: the SED actually being accumulated. This is the
-        # quantity whose range is at stake, so it is the honest thing to key on.
-        #
-        # The justification here used to be that ``wave`` "arrives as float64 even
-        # when the pipeline runs in float32", and that ``sed_in`` is float32 in the
-        # mixed-precision ``forward_dtype="float32"`` mode as well. Both were
-        # measured false (#1411, #1433): ``wave`` and ``sed_in`` carry the *same*
-        # dtype at every gate-bearing component, in all four configurations
-        # (exact/WavePrecomp x float64/pure float32), and ``forward_dtype`` casts
-        # nothing so mixed mode leaves both in float64. Gating on ``sed_in`` and
-        # gating on ``wave`` are therefore equivalent today: this one is kept
-        # because it names the array whose magnitude the rescale exists to protect.
-        _f32 = jnp.asarray(sed_in).dtype == jnp.float32
-
-        if self.config.norm == "lhalpha":
-            _log_l_shock_halpha = jnp.asarray(p["log_lhalpha"])
-            l_shock_halpha = (
-                _pow10(_log_l_shock_halpha - _SHOCK_LHA_LOG_REF)
-                if _f32
-                else jnp.power(10.0, p["log_lhalpha"])
-            )
-        else:
-            # Relative: fraction of the galaxy's approximate Hα. Same
-            # order-of-magnitude proxy (L(Hα) ~ 1e-3 L_bol) as the legacy
-            # ``shock_emission`` helper, so the two paths agree bit-for-bit.
-            if _f32:
-                # ``l_bol`` ~1e44 erg/s overflows too: peak-factor the integrand
-                # so only the O(1) residual is integrated, and carry the peak in
-                # log10 along with the 1e-3 proxy and the user's fraction.
-                # stop_gradient: factorization constant, added back as log10(_peak) (#1436).
-                _peak = jax.lax.stop_gradient(jnp.max(jnp.abs(sed_in)))
-                _peak = jnp.where(_peak > 0.0, _peak, 1.0)
-                _hat_l_bol = -jnp.trapezoid(sed_in / _peak, nu)
-                _log_l_shock_halpha = (
-                    jnp.log10(_peak)
-                    + jnp.log10(jnp.maximum(_hat_l_bol, 1e-30))
-                    - 3.0
-                    + jnp.log10(jnp.maximum(p["frac"], 1e-30))
-                )
-                l_shock_halpha = _pow10(_log_l_shock_halpha - _SHOCK_LHA_LOG_REF)
-            else:
-                l_bol = -jnp.trapezoid(sed_in, nu)
-                l_halpha_approx = jnp.maximum(l_bol * 1e-3, 1e-30)
-                l_shock_halpha = p["frac"] * l_halpha_approx
-                _log_l_shock_halpha = None
-
+        l_shock_halpha, _f32 = self._halpha_anchor(p, sed_in, wave)
         shock_sed = compute_shock_sed(
             wave,
             p["velocity"],
@@ -297,6 +335,7 @@ class ShockNebular(SEDModelComponent):
             shock_b_over_sqrt_n=p["b_over_sqrt_n"],
             shock_abundance=self.config.abundance,
             shock_component=self.config.component,
+            line_sigma_kms=self._line_kinematics(p),
             templates=templates,
         )
         if _f32:
@@ -409,19 +448,34 @@ class ShockNebular(SEDModelComponent):
             # and no effective-wavelength fallback, so it has no cascade to share
             # -- only this branch. Going through the helper would mean passing two
             # placeholder arguments to reach the call below.
-            from tengri.observation.photometry import lnu_filter_integral_batch
+            band_coeff = (
+                template_data.get("shock_band_table") if isinstance(template_data, dict) else None
+            )
+            if band_coeff is not None:
+                # Line-band table (#2324): the lines are placed linearly, so the band is
+                # the line luminosities contracted with fixed per-line band coefficients.
+                # The per-call filter integrals below are skipped.
+                published = {
+                    **published,
+                    **self._band_table_bands(
+                        p, sed_in, state.wave, band_coeff, self.threaded_templates(template_data)
+                    ),
+                }
+            else:
+                from tengri.observation.photometry import lnu_filter_integral_batch
 
-            z = jnp.asarray(p["redshift"])
-            shock_sed = published["sed_shock"]
-            published = {
-                **published,
-                "shock_phot_lnu_precomp": lnu_filter_integral_batch(
-                    shock_sed, state.wave, fw, ft, z
-                ),
-                "shock_restband_lnu_precomp": lnu_filter_integral_batch(
-                    shock_sed, state.wave, fw, ft, 0.0
-                ),
-            }
+                z = jnp.asarray(p["redshift"])
+                shock_sed = published["sed_shock"]
+                convention = state.derived["phot_band_spec"].convention
+                published = {
+                    **published,
+                    "shock_phot_lnu_precomp": lnu_filter_integral_batch(
+                        shock_sed, state.wave, fw, ft, z, convention=convention
+                    ),
+                    "shock_restband_lnu_precomp": lnu_filter_integral_batch(
+                        shock_sed, state.wave, fw, ft, 0.0, convention=convention
+                    ),
+                }
 
         new_derived = self._merge_published(state.derived, published)
         return state.with_(sed_intrinsic=sed_out, derived=new_derived)

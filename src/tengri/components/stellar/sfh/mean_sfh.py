@@ -572,8 +572,21 @@ def lognormal(
     # above four times the median step to zero, and it is a no-op wherever the
     # kernel was already small at onset, which is every width the mask handled
     # correctly before.
-    spacing = jnp.gradient(t_lookback)
-    u = jnp.clip(T / jnp.abs(spacing), 0.0, 1.0)
+    # A zero-width cell (duplicated grid node) has no partial-cell extent: it is
+    # the point test ``T > 0``. The division is double-where guarded so its
+    # reverse pass never forms ``T / 0``. The dense integrand carries
+    # repeated top nodes past the oldest template (the extension to the age of
+    # the universe at z), where the cotangent of ``T / 0`` would be ``0 / 0`` and the
+    # photometry gradient wrt ``sfh_lnorm_age_gyr`` NaN while its forward
+    # value stays finite (#2934).
+    spacing = jnp.abs(jnp.gradient(t_lookback))
+    has_width = spacing > 0.0
+    safe_spacing = jnp.where(has_width, spacing, 1.0)
+    u = jnp.where(
+        has_width,
+        jnp.clip(T / safe_spacing, 0.0, 1.0),
+        jnp.where(T > 0.0, 1.0, 0.0),
+    )
     # Smoothstep rather than the ramp itself. A linear partial-cell weight is
     # continuous but kinked where it saturates, and a kink in the integrand is
     # a kink in the gradient: it took the worst |FD/AD - 1| over a 161-point
@@ -1940,7 +1953,10 @@ def sfh2exp(
     age_yr : float
         Age of the main population / lookback to formation [yr].
     burst_age_yr : float
-        Lookback time at which the burst began [yr] (``< age_yr``).
+        Lookback time at which the burst began [yr]. When ``>= age_yr`` the
+        burst window is truncated to ``[0, age_yr]`` and renormalized so no
+        mass forms before the main population's own formation epoch (#2623,
+        CIGALE's ``sfh2exp`` convention).
 
     Returns
     -------
@@ -2007,8 +2023,19 @@ def sfh2exp(
     main = jnp.exp(-t_fwd_main / tau_main_yr) * window_weight(t_lookback, 0.0, age_yr)
 
     # Burst: occupies the most recent burst_age_yr, declines from its onset.
+    # The exponential's decay reference stays anchored at the burst's TRUE
+    # onset ``burst_age_yr`` (so its shape is unchanged), but the WINDOW is
+    # bounded to [0, min(burst_age_yr, age_yr)] (#2623): CIGALE keeps only
+    # the LAST ``age`` bins of the (unshifted) burst array and rescales when
+    # ``burst_age >= age`` (sfh2exp.py:92-100) -- a truncation of the window,
+    # not a shift of the exponential's onset -- so no burst mass sits before
+    # the main population's own formation epoch. ``burst_unit`` below
+    # renormalizes over this SAME (possibly bounded) window, so ``f_burst``
+    # stays the exact declared fraction of the total regardless of the bound.
     t_fwd_burst = jnp.maximum(burst_age_yr - t_lookback, 0.0)
-    burst = jnp.exp(-t_fwd_burst / tau_burst_yr) * window_weight(t_lookback, 0.0, burst_age_yr)
+    burst = jnp.exp(-t_fwd_burst / tau_burst_yr) * window_weight(
+        t_lookback, 0.0, jnp.minimum(burst_age_yr, age_yr)
+    )
 
     # Normalize each component to unit mass over the grid, then weight so the
     # burst holds exactly f_burst of the total stellar mass (CIGALE convention).
@@ -2555,3 +2582,200 @@ def gaussian_burst(
     exponent = -0.5 * (dt / sigma) ** 2
     shape = jnp.maximum(jnp.exp(exponent), 0.0)
     return _renormalize_to_mass(shape, t_lookback, log_total_mass)
+
+
+# ── Decoupled current star-formation episode (BEAGLE-style) ───────
+
+
+def current_episode(
+    t_lookback: jnp.ndarray,
+    log_sfr: float | jnp.ndarray,
+    timescale_yr: float | jnp.ndarray,
+) -> jnp.ndarray:
+    r"""Constant-SFR episode over the most recent ``timescale_yr`` years.
+
+    .. math::
+
+        \psi(t) = \psi \, w(t; 0, \Delta t), \qquad \psi = 10^{\log_{10}\psi}
+
+    where :math:`w` is :func:`window_weight` on :math:`[0, \Delta t]`. This is the
+    episode alone, before it is spliced into a smooth history; see
+    :func:`splice_current_episode`.
+
+    Parameters
+    ----------
+    t_lookback : array_like, shape (n_age,)
+        Lookback time grid [yr], starting at 0 for the exact telescoping of the
+        episode mass.
+    log_sfr : float or ndarray
+        log10 of the episode star-formation rate :math:`\psi` [M\ :sub:`\odot`/yr].
+    timescale_yr : float or ndarray
+        Episode duration :math:`\Delta t` [yr]. BEAGLE default: 1e7 yr.
+
+    Returns
+    -------
+    ndarray, shape (n_age,)
+        Episode SFR at each lookback time [M\ :sub:`\odot`/yr].
+
+    Notes
+    -----
+    **JIT-compatible**: yes, pure ``jnp`` elementwise operations.
+
+    **Gradient-safe**: yes. The window weight is piecewise linear in
+    :math:`\Delta t`, so the gradient is finite and nonzero for a boundary inside
+    the grid.
+
+    Cross-code note: BEAGLE (Chevallard & Charlot 2016 [1]_) parameterizes the
+    episode by ``sfr`` (or ``specific_sfr``) and ``current_sfr_timescale``.
+    BAGPIPES ``burst`` is parameterized by mass instead, and CIGALE
+    ``sfhdelayedbq`` by a rate ratio. Prospector has no equivalent component.
+
+    References
+    ----------
+    .. [1] Chevallard, J. & Charlot, S. 2016, MNRAS, 462, 1415,
+       "Modelling and interpreting spectral energy distributions of galaxies
+       with BEAGLE", doi:10.1093/mnras/stw1756, arXiv:1603.03037.
+    """
+    return 10.0**log_sfr * window_weight(t_lookback, 0.0, timescale_yr)
+
+
+def splice_current_episode(
+    t_lookback: jnp.ndarray,
+    smooth_sfr: jnp.ndarray,
+    psi: float | jnp.ndarray,
+    timescale_yr: float | jnp.ndarray,
+) -> jnp.ndarray:
+    r"""Splice a constant-SFR episode into a smooth SFH, conserving smooth mass.
+
+    The episode replaces the smooth history over :math:`[0, \Delta t]`, and the
+    smooth part outside the window is renormalized so that it keeps its declared
+    formed mass :math:`M_S`:
+
+    .. math::
+
+        \mathrm{SFR}(t) = \psi\, w(t) + S(t)\,(1 - w(t))\,
+        \frac{M_S}{\int S(t')\,(1 - w(t'))\,dt'},
+
+    with :math:`w(t) = \mathrm{window\_weight}(t; 0, \Delta t)` and
+    :math:`M_S = \int S(t)\,dt`. The total formed mass is
+    :math:`M_S + \psi\,\Delta t`, and the SFR averaged over the window is
+    :math:`\psi` (Chevallard & Charlot 2016 [1]_, Secs. 2.5 and 4.2).
+
+    Parameters
+    ----------
+    t_lookback : array_like, shape (n_age,)
+        Lookback time grid [yr], starting at 0. Trapezoidal quadrature is used on
+        this grid for both :math:`M_S` and the renormalization integral.
+    smooth_sfr : array_like, shape (n_age,)
+        Smooth-history SFR :math:`S(t)` [M\ :sub:`\odot`/yr] on the same grid.
+    psi : float or ndarray
+        Episode SFR :math:`\psi` [M\ :sub:`\odot`/yr].
+    timescale_yr : float or ndarray
+        Episode duration :math:`\Delta t` [yr].
+
+    Returns
+    -------
+    ndarray, shape (n_age,)
+        Spliced SFR [M\ :sub:`\odot`/yr].
+
+    Notes
+    -----
+    **JIT-compatible**: yes. **Gradient-safe**: yes, the normalization is a
+    smooth function of :math:`\psi` and :math:`\Delta t`.
+
+    The normalization integral :math:`\int S(1-w)\,dt` is evaluated with
+    :func:`jax.numpy.trapezoid` on the caller's grid, so the smooth mass is
+    conserved exactly on that grid, not on a finer one. The division is not
+    clamped: a norm of zero means the window covers the whole smooth history,
+    which is a broken input, and it propagates as non-finite output.
+
+    Cross-code note: BEAGLE's ``mass`` includes the episode, so a tengri smooth
+    ``log_total_mass`` (=:math:`M_S`) corresponds to BEAGLE's :math:`M - \psi\Delta t`.
+    BAGPIPES ``burst`` is mass-parameterized and CIGALE ``sfhdelayedbq`` uses a
+    rate ratio, so neither matches this rate-based splice directly.
+
+    References
+    ----------
+    .. [1] Chevallard, J. & Charlot, S. 2016, MNRAS, 462, 1415,
+       "Modelling and interpreting spectral energy distributions of galaxies
+       with BEAGLE", doi:10.1093/mnras/stw1756, arXiv:1603.03037.
+    """
+    w = window_weight(t_lookback, 0.0, timescale_yr)
+    m_smooth = jnp.trapezoid(smooth_sfr, t_lookback)
+    outside = smooth_sfr * (1.0 - w)
+    norm = jnp.trapezoid(outside, t_lookback)
+    scale = m_smooth / norm
+    return psi * w + outside * scale
+
+
+def psi_from_specific_sfr(
+    log_ssfr: float | jnp.ndarray,
+    m_smooth: float | jnp.ndarray,
+    timescale_yr: float | jnp.ndarray,
+) -> jnp.ndarray:
+    r"""Episode SFR from BEAGLE's specific-SFR spelling.
+
+    BEAGLE defines :math:`\psi_S = \psi / (M_S + \psi\,\Delta t)` [yr\ :sup:`-1`],
+    relative to the total formed mass including the episode. Inverting gives
+
+    .. math::
+
+        \psi = \frac{\psi_S\, M_S}{1 - \psi_S\,\Delta t}.
+
+    Parameters
+    ----------
+    log_ssfr : float or ndarray
+        log10 of the episode specific SFR :math:`\psi_S` [yr\ :sup:`-1`].
+    m_smooth : float or ndarray
+        Smooth formed mass :math:`M_S` [M\ :sub:`\odot`].
+    timescale_yr : float or ndarray
+        Episode duration :math:`\Delta t` [yr].
+
+    Returns
+    -------
+    ndarray
+        Episode SFR :math:`\psi` [M\ :sub:`\odot`/yr].
+
+    Notes
+    -----
+    **JIT-compatible**: yes. **Gradient-safe**: away from the pole.
+
+    The denominator is not clamped: at the pole :math:`\psi_S\Delta t = 1` the
+    output is non-finite. The refusal of a prior that reaches the pole is made at
+    build time by :func:`check_specific_sfr_pole`, the only guard.
+    """
+    s = 10.0**log_ssfr
+    return s * m_smooth / (1.0 - s * timescale_yr)
+
+
+def check_specific_sfr_pole(log_ssfr_hi: float, timescale_yr_hi: float) -> None:
+    r"""Refuse a specific-SFR prior whose upper bound reaches the pole.
+
+    The map :func:`psi_from_specific_sfr` has a pole at :math:`\psi_S\Delta t = 1`.
+    A prior whose upper bound satisfies :math:`\psi_S\Delta t \ge 1` covers the
+    pole or the unphysical branch beyond it, so it is refused.
+
+    Parameters
+    ----------
+    log_ssfr_hi : float
+        Upper bound of log10 :math:`\psi_S` [yr\ :sup:`-1`]. Must be concrete.
+    timescale_yr_hi : float
+        Episode duration :math:`\Delta t` [yr] at its upper bound. Must be concrete.
+
+    Raises
+    ------
+    ValueError
+        If :math:`10^{\log_{10}\psi_S}\,\Delta t \ge 1`. The message names the pole
+        and both values.
+
+    Notes
+    -----
+    **JIT-compatible**: no. This is a build-time check on concrete floats.
+    """
+    product = 10.0 ** float(log_ssfr_hi) * float(timescale_yr_hi)
+    if product >= 1.0:
+        raise ValueError(
+            "specific SFR prior reaches the pole of psi = psi_S M_S / (1 - psi_S dt): "
+            f"psi_S*dt = {product:g} >= 1 (log10 psi_S = {float(log_ssfr_hi):g}, "
+            f"dt = {float(timescale_yr_hi):g} yr). Lower the upper bound."
+        )

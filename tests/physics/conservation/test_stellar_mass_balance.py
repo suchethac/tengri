@@ -15,6 +15,7 @@ from tengri import Parameters, SEDModel, WavePrecomp
 from tengri.components.stellar.sps.dsps_wrapper import load_ssp_data
 from tengri.observation import Observation, Photometry
 from tengri.parameters.priors import Fixed, Uniform
+from tengri.utils.filter_convention import FilterConvention
 
 pytestmark = pytest.mark.conservation
 
@@ -34,7 +35,7 @@ def stellar_only_model(ssp):
     spec = Parameters(
         mean_sfh_type=["tsnorm"],
         sfh_tsnorm_log_total_mass=Uniform(7.0, 12.5),
-        sfh_tsnorm_peak_lbt_gyr=Uniform(0.5, 12),
+        sfh_tsnorm_peak_lbt_frac=Uniform(0.0362663, 0.870392),
         sfh_tsnorm_width_gyr=Uniform(0.2, 5),
         sfh_tsnorm_skew=Uniform(-1, 1),
         sfh_tsnorm_trunc=Uniform(1, 10),
@@ -98,6 +99,7 @@ class TestStellarPhotometryConsistency:
                     ft,
                     redshift=z,
                     dl_cm=dl_cm,
+                    convention=FilterConvention.BESSELL,
                 )
                 for fw, ft in zip(
                     m.observation.photometry.filter_waves,

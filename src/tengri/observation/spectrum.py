@@ -14,7 +14,9 @@ for instruments with variable spectral resolution (e.g., JWST NIRSpec PRISM).
 
 from __future__ import annotations
 
+import math
 from functools import partial
+from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
@@ -22,6 +24,8 @@ import numpy as np
 
 from tengri.components.lyc import LYMAN_LIMIT_AA, edge_interp, ionizing_mask
 from tengri.units import lnu_to_fnu
+from tengri.utils.gaussian_segments import gaussian_exp_moments
+from tengri.utils.physics_constants import C_KM_S as _C_KM_S, GAUSSIAN_FWHM_PER_SIGMA
 
 # ── SSP library spectral resolutions (velocity dispersion in km/s) ──
 # Flat fallback used only when the loaded SSP grid has no per-wavelength
@@ -68,8 +72,7 @@ def first_invalid_wavelength(
 
 
 # ── Speed of light ────────────────────────────────────────────────
-_C_KM_S = 299792.458  # km/s
-_FWHM_TO_SIGMA = 2.354820045030949  # 2*sqrt(2*ln(2))
+_FWHM_TO_SIGMA = GAUSSIAN_FWHM_PER_SIGMA
 
 
 # ── Instrument resolution profiles ────────────────────────────────
@@ -149,12 +152,12 @@ def _resolution_to_sigma_kms(resolution: jnp.ndarray) -> jnp.ndarray:
 def _is_log_uniform(wave) -> bool:
     r"""Whether ``wave`` is uniform in :math:`\ln\lambda`, so one pixel scale serves.
 
-    ``True`` for a tracer: a traced grid has no values to inspect at trace time.
-    The gap is the one :func:`_require_log_uniform_grid` documents, and narrow for
-    the same reason, a spectroscopic wavelength grid is normally a fixed
-    instrument array closed over by the jitted function, not an argument traced
-    through it. Answering ``True`` keeps the single-FFT path, which is what such a
-    grid got before #1791.
+    ``False`` for a tracer: a traced grid has no values to inspect at trace time,
+    so its log-uniformity is unknown. An unknown takes the general (piecewise)
+    path, which carries a per-bin pixel scale and is correct on any grid. Answering
+    ``True`` here sent a linear traced grid down the constant-R FFT path (#2847).
+    A grid known to be log-uniform is passed concretely, closed over by the jitted
+    function.
 
     Parameters
     ----------
@@ -173,7 +176,7 @@ def _is_log_uniform(wave) -> bool:
     evaluation.
     """
     if isinstance(wave, jax.core.Tracer):
-        return True
+        return False  # unknown: take the general path (#2847)
     w = np.asarray(wave, dtype=np.float64)
     if w.size < 3 or first_invalid_wavelength(w) is not None:
         return True  # not a grid this helper can speak about; let the caller fail
@@ -184,11 +187,231 @@ def _is_log_uniform(wave) -> bool:
     return bool(float(np.ptp(dln) / abs(mean)) <= _LOG_UNIFORM_RTOL)
 
 
-@jax.jit
+# ── Padded, fast-length, windowed Gaussian convolution (#2832) ─────
+
+#: Kernel half-width, in Gaussian sigmas, kept as padding beyond each spectrum edge.
+#: Truncating a Gaussian at 5 sigma drops about 6e-7 of its weight.
+_LSF_KERNEL_HALF_WIDTH_SIGMAS = 5.0
+
+#: Minimum padding [pixels] per side (#2832). The kernel is sampled in Fourier space,
+#: so for a sub-pixel sigma its spatial tails (the ringing of the Nyquist cut) decay
+#: only as h**-2 and are not covered by 5 sigma. Measured against a converged
+#: reference (sigma_pix 0.28 and 0.66): h = 8 gives 3e-4, 64 gives 4e-6, 128 gives
+#: 9e-7, 256 gives 1.5e-7. At the production grid (n = 7909, 2000 km/s) the 5-sigma
+#: bound is 265 pixels, so the floor adds nothing there.
+_LSF_RINGING_FLOOR_PIXELS = 256
+
+#: Per-component bound [km/s] on the Gaussian sigma (#2832). A traced component has no
+#: value to read, so it is assumed to be at most this. A concrete component uses the
+#: larger of its measured value and this, so every component at or below it gets the
+#: same padding whether or not it is traced.
+_LSF_MAX_SIGMA_KMS = 2000.0
+
+
+class _BinLayout(NamedTuple):
+    """Static (NumPy) layout of the piecewise bins of :func:`_apply_lsf_variable_r`.
+
+    ``windowed`` selects short per-bin transforms over each bin's own window;
+    otherwise every bin is transformed at the full padded length. ``sym`` is the
+    symmetric margin added to the spectrum on each side.
+    """
+
+    windowed: bool
+    centers: np.ndarray
+    half_w: float
+    bin_width: float
+    core_start: np.ndarray | None
+    core_len: int
+    seg_len: int
+    sym: int
+
+
+def _next_fast_fft_len(n: int) -> int:
+    """Smallest integer ``>= n`` whose only prime factors are 2, 3 and 5.
+
+    Parameters
+    ----------
+    n : int
+        Lower bound on the transform length.
+
+    Returns
+    -------
+    int
+        The smallest 5-smooth integer that is at least ``n``.
+
+    Notes
+    -----
+    Private helper. Pure Python and static, evaluated at trace time.
+    """
+    m = max(int(n), 1)
+    while True:
+        k = m
+        for p in (2, 3, 5):
+            while k % p == 0:
+                k //= p
+        if k == 1:
+            return m
+        m += 1
+
+
+def _is_traced(x) -> bool:
+    """Whether ``x`` is a tracer, so its value is unknown at trace time."""
+    return isinstance(x, jax.core.Tracer)
+
+
+def _lsf_sigma_bound_kms(resolution=None, sigma_v_kms=None) -> float:
+    """Upper bound [km/s] on the Gaussian sigma the convolution uses (#2832).
+
+    The bound is the quadrature sum of one bound per kernel component. Each
+    component's bound is the larger of :data:`_LSF_MAX_SIGMA_KMS` and its concrete
+    value, the maximum over pixels for the instrument term. A traced component
+    contributes :data:`_LSF_MAX_SIGMA_KMS`. For components at or below that cap, the
+    bound depends only on which inputs are traced, not on their values, so the padding
+    is the same whether or not they are traced. The library dispersion is not
+    subtracted: dropping it keeps the bound an upper one.
+
+    Parameters
+    ----------
+    resolution : float, array, tracer or None
+        Spectral resolution R, or None when there is no instrument term.
+    sigma_v_kms : float, array, tracer or None
+        Intrinsic velocity dispersion [km/s], or None.
+
+    Returns
+    -------
+    float
+        Sigma bound [km/s].
+
+    Notes
+    -----
+    Private helper, evaluated at trace time from the raw inputs of a public call.
+    """
+    squares = 0.0
+    if resolution is not None:
+        if _is_traced(resolution):
+            inst = _LSF_MAX_SIGMA_KMS
+        else:
+            r = np.atleast_1d(np.asarray(resolution, np.float64))
+            inst = max(float(np.max(_C_KM_S / (_FWHM_TO_SIGMA * r))), _LSF_MAX_SIGMA_KMS)
+        squares += inst**2
+    if sigma_v_kms is not None:
+        if _is_traced(sigma_v_kms):
+            vel = _LSF_MAX_SIGMA_KMS
+        else:
+            v = np.atleast_1d(np.maximum(np.asarray(sigma_v_kms, np.float64), 0.0))
+            vel = max(float(np.max(v)), _LSF_MAX_SIGMA_KMS)
+        squares += vel**2
+    return math.sqrt(squares)
+
+
+def _variable_min_dln(w: np.ndarray, n: int, n_bins: int) -> float:
+    """Smallest bin-mean ``d ln lambda`` over the piecewise bins (#2832).
+
+    Each bin's kernel reads ``d ln lambda`` averaged over the pixels within one bin
+    width of its center (:func:`_bin_sigma_and_dln`). The smallest such mean sets the
+    widest kernel in pixels, so it is the scale the padding must cover. A single
+    near-duplicate pixel barely moves a bin mean, so it does not shrink the padding.
+    """
+    dln = np.gradient(np.log(w))
+    width = n / n_bins
+    pix = np.arange(n, dtype=np.float64)
+    centers = (np.arange(n_bins) + 0.5) * width
+    mask = np.abs(pix[None, :] - centers[:, None]) < width
+    counts = np.maximum(mask.sum(axis=1), 1.0)
+    means = (mask * dln[None, :]).sum(axis=1) / counts
+    return float(np.min(means))
+
+
+def _lsf_pad_pixels(wave, n: int, sigma_kms: float, n_bins: int | None = None) -> int:
+    """Kernel padding [pixels] per side, from the sigma the kernel uses (#2832).
+
+    Parameters
+    ----------
+    wave : array_like, shape (n,), or tracer
+        Wavelength grid [Angstrom].
+    n : int
+        Number of pixels.
+    sigma_kms : float
+        Upper bound on the Gaussian sigma [km/s], from :func:`_lsf_sigma_bound_kms`.
+    n_bins : int or None, optional
+        Piecewise bin count of the variable path. ``None`` is the constant and
+        velocity path, which reads the first pair ``d ln lambda`` as its pixel scale.
+
+    Returns
+    -------
+    int
+        Padding per side [pixels]: ``ceil(5 sigma / (c d ln lambda))``, floored at
+        :data:`_LSF_RINGING_FLOOR_PIXELS`.
+
+    Notes
+    -----
+    The padding is 5 sigma of the kernel in pixels, at the pixel scale the kernel
+    actually uses: the first pair for the constant path, the smallest bin-mean
+    ``d ln lambda`` for the variable path (:func:`_variable_min_dln`). A traced grid
+    has no pixel scale to read, so the exact choice ``n - 1`` is used. Symmetric
+    padding accepts any width, so the padding is never capped below the kernel.
+    """
+    n = int(n)
+    if n <= 1:
+        return 0
+    if _is_traced(wave):
+        return n - 1
+    w = np.asarray(wave, dtype=np.float64)
+    if n_bins is None:
+        dln = float(np.log(w[1] / w[0]))
+    else:
+        dln = _variable_min_dln(w, n, n_bins)
+    if not dln > 0.0:
+        return n - 1
+    half = math.ceil(_LSF_KERNEL_HALF_WIDTH_SIGMAS * float(sigma_kms) / (_C_KM_S * dln))
+    return int(max(half, _LSF_RINGING_FLOOR_PIXELS))
+
+
+def _resolve_pad(pad_pixels, wave, n, sigma_bound, n_bins=None) -> int:
+    """The explicit ``pad_pixels`` override if given, else the padding from the grid."""
+    if pad_pixels is not None:
+        return int(pad_pixels)
+    return _lsf_pad_pixels(wave, n, sigma_bound, n_bins)
+
+
+def _gaussian_fft_convolve(spectrum: jnp.ndarray, sigma_pix, pad: int) -> jnp.ndarray:
+    """Gaussian convolution on a symmetric margin, transformed at a fast length.
+
+    Parameters
+    ----------
+    spectrum : array, shape (n,)
+        Input spectrum.
+    sigma_pix : float or array
+        Gaussian sigma [pixels].
+    pad : int
+        Symmetric margin per side [pixels] (static).
+
+    Returns
+    -------
+    ndarray, shape (n,)
+        Convolved spectrum, cropped to the original ``n`` pixels.
+
+    Notes
+    -----
+    The zero tail between the margin and the fast transform length is harmless:
+    the margin holds the kernel reach, so no core pixel sees the wrap.
+    """
+    n = spectrum.shape[0]
+    length = _next_fast_fft_len(n + 2 * pad)
+    padded = jnp.pad(spectrum, pad, mode="symmetric")
+    freq = jnp.fft.rfftfreq(length)
+    kernel_ft = jnp.exp(-2.0 * jnp.pi**2 * sigma_pix**2 * freq**2)
+    conv = jnp.fft.irfft(jnp.fft.rfft(padded, n=length) * kernel_ft, n=length)
+    return conv[pad : pad + n]
+
+
+@partial(jax.jit, static_argnames=("pad",))
 def _apply_lsf_constant_r(
     spectrum: jnp.ndarray,
     wave_obs: jnp.ndarray,
     sigma_eff_kms: float,
+    *,
+    pad: int,
 ) -> jnp.ndarray:
     """FFT convolution in log-wavelength space for constant R.
 
@@ -208,6 +431,8 @@ def _apply_lsf_constant_r(
         precondition binds only direct callers of this helper.
     sigma_eff_kms : float
         Effective velocity dispersion [km/s] (after library subtraction).
+    pad : int
+        Symmetric margin per side [pixels] (static), from :func:`_lsf_pad_pixels`.
 
     Returns
     -------
@@ -216,27 +441,119 @@ def _apply_lsf_constant_r(
 
     Notes
     -----
-    JIT-compatible: yes. Private helper for apply_lsf.
-
+    JIT-compatible: yes. Private helper for apply_lsf. Gradient-safe: yes.
     """
     sigma_v = sigma_eff_kms / _C_KM_S
     dlnwave = jnp.log(wave_obs[1] / wave_obs[0])
     sigma_pix = sigma_v / dlnwave
-
-    n = spectrum.shape[0]
-    freq = jnp.fft.rfftfreq(n)
-    kernel_ft = jnp.exp(-2.0 * jnp.pi**2 * sigma_pix**2 * freq**2)
-
-    flux_ft = jnp.fft.rfft(spectrum)
-    return jnp.fft.irfft(flux_ft * kernel_ft, n=n)
+    return _gaussian_fft_convolve(spectrum, sigma_pix, pad)
 
 
-@partial(jax.jit, static_argnums=(3,))
+def _raised_cos_weight(pos, center, half_w):
+    """Raised-cosine bin weight: 1 at ``center``, zero beyond ``half_w``."""
+    dist = jnp.abs(pos - center) / half_w
+    return jnp.where(dist < 1.0, 0.5 * (1.0 + jnp.cos(jnp.pi * dist)), 0.0)
+
+
+def _bin_sigma_and_dln(sigma_eff_kms, dlnwave_local, pix_idx, center, bin_width):
+    """Mean sigma and mean d ln lambda over the pixels within one bin width of ``center``.
+
+    The two clamps are written out at each use rather than hoisted into a shared
+    name: the zero-hiding audit (``tools/check_zero_hiding_clamps.py``) matches the
+    division syntactically, and a hoisted clamp would drop out of its inventory.
+    """
+    bin_mask = jnp.where(jnp.abs(pix_idx - center) < bin_width, 1.0, 0.0)
+    n_in_bin = jnp.sum(bin_mask)
+    sigma_mean = jnp.sum(sigma_eff_kms * bin_mask) / jnp.maximum(n_in_bin, 1.0)
+    dlnwave_mean = jnp.sum(dlnwave_local * bin_mask) / jnp.maximum(n_in_bin, 1.0)
+    return sigma_mean, dlnwave_mean
+
+
+def _variable_r_layout(n_pix: int, n_bins: int, pad: int, bin_ids) -> _BinLayout:
+    """Static bin geometry for the piecewise path, from ``n_pix`` and ``n_bins`` only.
+
+    Bins are the uniform pixel split of the spectrum. A bin's raised-cosine weight is
+    nonzero only within ``0.75`` of a bin width of its center, so the windowed path
+    transforms just that core plus ``pad`` pixels of margin, at a fast length.
+    """
+    width = n_pix / n_bins
+    half_w = 0.75 * width
+    all_centers = (np.arange(n_bins) + 0.5) * width
+    ids = np.arange(n_bins) if bin_ids is None else np.asarray(bin_ids, dtype=int)
+    centers = all_centers[ids]
+    core_len = math.ceil(1.5 * width) + 2
+    seg_win = _next_fast_fft_len(core_len + 2 * pad)
+    seg_full = _next_fast_fft_len(n_pix + 2 * pad)
+    if centers.size == 0 or seg_win >= seg_full:
+        return _BinLayout(False, centers, half_w, width, None, n_pix, seg_full, pad)
+    core_start = np.floor(centers - half_w).astype(int) - 1
+    seg_start = core_start - pad
+    sym = max(0, -int(seg_start.min()), int((seg_start + seg_win).max()) - n_pix)
+    return _BinLayout(True, centers, half_w, width, core_start, core_len, seg_win, sym)
+
+
+def _full_length_bins(spectrum, sigma_eff_kms, dlnwave_local, pix_idx, layout, pad):
+    """Sum of the selected bins, each transformed over the whole padded spectrum."""
+    n_pix = spectrum.shape[0]
+    length = layout.seg_len
+    flux_ft = jnp.fft.rfft(jnp.pad(spectrum, pad, mode="symmetric"), n=length)
+    freq = jnp.fft.rfftfreq(length)
+
+    def _convolve_bin(acc, center):
+        sigma_mean, dlnwave_mean = _bin_sigma_and_dln(
+            sigma_eff_kms, dlnwave_local, pix_idx, center, layout.bin_width
+        )
+        sigma_pix = (sigma_mean / _C_KM_S) / dlnwave_mean
+        kernel_ft = jnp.exp(-2.0 * jnp.pi**2 * sigma_pix**2 * freq**2)
+        conv = jnp.fft.irfft(flux_ft * kernel_ft, n=length)[pad : pad + n_pix]
+        return acc + _raised_cos_weight(pix_idx, center, layout.half_w) * conv, None
+
+    acc, _ = jax.lax.scan(_convolve_bin, jnp.zeros(n_pix), jnp.asarray(layout.centers))
+    return acc
+
+
+def _windowed_bins(spectrum, sigma_eff_kms, dlnwave_local, pix_idx, layout, pad):
+    """Sum of the selected bins, each transformed over its own window and margin."""
+    n_pix = spectrum.shape[0]
+    sym = layout.sym
+    seg_len = layout.seg_len
+    core_len = layout.core_len
+    padded = jnp.pad(spectrum, sym, mode="symmetric")
+    freq = jnp.fft.rfftfreq(seg_len)
+    core_offsets = jnp.arange(core_len, dtype=jnp.float64)
+    xs = (
+        jnp.asarray(layout.centers),
+        jnp.asarray(layout.core_start - pad + sym),
+        jnp.asarray(layout.core_start + sym),
+        jnp.asarray(layout.core_start.astype(np.float64)),
+    )
+
+    def _window_bin(acc, x):
+        center, seg_pos, core_pos, core_pix0 = x
+        seg = jax.lax.dynamic_slice(padded, (seg_pos,), (seg_len,))
+        sigma_mean, dlnwave_mean = _bin_sigma_and_dln(
+            sigma_eff_kms, dlnwave_local, pix_idx, center, layout.bin_width
+        )
+        sigma_pix = (sigma_mean / _C_KM_S) / dlnwave_mean
+        kernel_ft = jnp.exp(-2.0 * jnp.pi**2 * sigma_pix**2 * freq**2)
+        conv = jnp.fft.irfft(jnp.fft.rfft(seg) * kernel_ft, n=seg_len)[pad : pad + core_len]
+        contrib = _raised_cos_weight(core_pix0 + core_offsets, center, layout.half_w) * conv
+        current = jax.lax.dynamic_slice(acc, (core_pos,), (core_len,))
+        return jax.lax.dynamic_update_slice(acc, current + contrib, (core_pos,)), None
+
+    acc, _ = jax.lax.scan(_window_bin, jnp.zeros(n_pix + 2 * sym), xs)
+    return acc[sym : sym + n_pix]
+
+
+@partial(jax.jit, static_argnames=("n_bins", "pad", "bin_ids"))
 def _apply_lsf_variable_r(
     spectrum: jnp.ndarray,
     wave_obs: jnp.ndarray,
     sigma_eff_kms: jnp.ndarray,
     n_bins: int = 16,
+    *,
+    pad: int,
+    bin_ids: tuple[int, ...] | None = None,
 ) -> jnp.ndarray:
     """Piecewise-constant LSF convolution for variable R.
 
@@ -259,6 +576,12 @@ def _apply_lsf_variable_r(
     n_bins : int, optional
         Number of piecewise-constant segments. More bins gives better
         accuracy but requires more FFTs. Typical: 10–20. Default 16.
+    pad : int
+        Symmetric margin per side [pixels] (static), from :func:`_lsf_pad_pixels`.
+    bin_ids : tuple of int or None, optional
+        Static subset of bin indices to sum (static). ``None`` sums all bins. A
+        subset is exact on every pixel that all of its bins touch, and is used by
+        :func:`broaden_velocity_only_window`; elsewhere the result is not meaningful.
 
     Returns
     -------
@@ -267,77 +590,64 @@ def _apply_lsf_variable_r(
 
     Notes
     -----
-    JIT-compatible: yes, `n_bins` is a static argument.
-    Gradient-safe: yes. Private helper for apply_lsf.
+    JIT-compatible: yes, ``n_bins``, ``pad`` and ``bin_ids`` are static. Gradient-safe:
+    yes. Private helper for apply_lsf.
 
+    Each bin's transform is short: only its window (the pixels where its weight is
+    nonzero) plus ``pad`` pixels of margin on each side, at a fast length. When that
+    saves nothing, every bin is transformed over the whole padded spectrum instead.
     """
     n_pix = spectrum.shape[0]
+    layout = _variable_r_layout(n_pix, n_bins, pad, bin_ids)
     # Local pixel scale, not the blue-end value for the whole array. Each bin
     # already convolves with its own sigma; giving it its own d(ln lambda) as
     # well is what lets this path serve a grid that is not log-uniform, where a
     # single global scale under-broadened by wave[0]/lambda (#1791). On a
     # log-uniform grid jnp.gradient returns that same constant, so nothing moves.
     dlnwave_local = jnp.gradient(jnp.log(wave_obs))
-    freq = jnp.fft.rfftfreq(n_pix)
-    flux_ft = jnp.fft.rfft(spectrum)
-
-    # Pixel indices for bin edges (uniform split)
-    bin_edges = jnp.linspace(0, n_pix, n_bins + 1)
-    bin_centers = 0.5 * (bin_edges[:-1] + bin_edges[1:])
-    bin_width = bin_edges[1] - bin_edges[0]
-
-    # Pixel index array
     pix_idx = jnp.arange(n_pix, dtype=jnp.float64)
-
-    def _convolve_bin(carry, bin_center):
-        r"""Convolve with the mean sigma for one bin, weighted by overlap."""
-        # Pixel index of bin center
-        center = bin_center
-        half_w = bin_width * 0.75  # overlap region for blending
-
-        # Smooth weight: raised cosine (1 at center, 0 outside)
-        dist = jnp.abs(pix_idx - center) / half_w
-        weight = jnp.where(dist < 1.0, 0.5 * (1.0 + jnp.cos(jnp.pi * dist)), 0.0)
-
-        # Mean sigma in this bin (weighted by the bin window)
-        bin_mask = jnp.where(
-            jnp.abs(pix_idx - center) < bin_width,
-            1.0,
-            0.0,
-        )
-        # Both clamps written out rather than hoisted into a shared name: XLA
-        # common-subexpression-eliminates them, and tools/check_zero_hiding_clamps.py
-        # matches the division syntactically, so hoisting would retire a site from
-        # that audit while the clamp is still there, shrinking the inventory
-        # silently is the one thing that guard exists to prevent.
-        n_in_bin = jnp.sum(bin_mask)
-        sigma_mean = jnp.sum(sigma_eff_kms * bin_mask) / jnp.maximum(n_in_bin, 1.0)
-        dlnwave_mean = jnp.sum(dlnwave_local * bin_mask) / jnp.maximum(n_in_bin, 1.0)
-
-        # FFT convolution with this sigma, at this bin's own pixel scale
-        sigma_pix = (sigma_mean / _C_KM_S) / dlnwave_mean
-        kernel_ft = jnp.exp(-2.0 * jnp.pi**2 * sigma_pix**2 * freq**2)
-        convolved = jnp.fft.irfft(flux_ft * kernel_ft, n=n_pix)
-
-        return carry + weight * convolved, None
-
-    # Accumulate weighted contributions from all bins
-    result = jnp.zeros(n_pix)
-    result, _ = jax.lax.scan(_convolve_bin, result, bin_centers)
+    if layout.windowed:
+        result = _windowed_bins(spectrum, sigma_eff_kms, dlnwave_local, pix_idx, layout, pad)
+    else:
+        result = _full_length_bins(spectrum, sigma_eff_kms, dlnwave_local, pix_idx, layout, pad)
 
     # Normalize by total weight at each pixel
-    def _weight_bin(carry, bin_center):
-        r"""Accumulate raised-cosine overlap weights for all bins at each pixel."""
-        center = bin_center
-        half_w = bin_width * 0.75
-        dist = jnp.abs(pix_idx - center) / half_w
-        weight = jnp.where(dist < 1.0, 0.5 * (1.0 + jnp.cos(jnp.pi * dist)), 0.0)
-        return carry + weight, None
-
-    total_weight, _ = jax.lax.scan(_weight_bin, jnp.zeros(n_pix), bin_centers)
+    centers = jnp.asarray(layout.centers)
+    total_weight = jnp.sum(
+        _raised_cos_weight(pix_idx[None, :], centers[:, None], layout.half_w), axis=0
+    )
     total_weight = jnp.maximum(total_weight, 1e-30)
 
     return result / total_weight
+
+
+def _is_concrete_nonpositive(sigma) -> bool:
+    """Whether ``sigma`` is a concrete scalar that is ``<= 0``, known at trace time (#2832).
+
+    Python and NumPy scalars and 0-d NumPy arrays are concrete. A tracer or a jax
+    array is not, even when its value happens to be known, so the static skip never
+    depends on a runtime value.
+    """
+    if isinstance(sigma, (jax.core.Tracer, jax.Array)):
+        return False
+    if isinstance(sigma, (int, float, np.generic, np.ndarray)):
+        arr = np.asarray(sigma)
+        return arr.ndim == 0 and bool(arr <= 0)
+    return False
+
+
+def _bins_touching(n_pix: int, n_bins: int, lo: int, hi: int) -> tuple[int, ...]:
+    """Indices of the bins whose weight window meets the pixel range ``[lo, hi)``."""
+    width = n_pix / n_bins
+    half_w = 0.75 * width
+    centers = (np.arange(n_bins) + 0.5) * width
+    keep = (centers + half_w >= lo) & (centers - half_w <= hi)
+    return tuple(int(k) for k in np.flatnonzero(keep))
+
+
+def _nonnegative_sigma_v(sigma_v_kms, flux) -> jnp.ndarray:
+    """Velocity dispersion in ``flux``'s dtype, with a negative value read as zero."""
+    return jnp.maximum(jnp.asarray(sigma_v_kms, dtype=jnp.asarray(flux).dtype), 0.0)
 
 
 def broaden_velocity_only(
@@ -345,6 +655,8 @@ def broaden_velocity_only(
     wave: jnp.ndarray,
     sigma_v_kms: jnp.ndarray | float,
     n_bins: int = 16,
+    *,
+    pad_pixels: int | None = None,
 ) -> jnp.ndarray:
     r"""Convolve ``flux`` with the galaxy's own velocity dispersion alone (#2589).
 
@@ -376,11 +688,18 @@ def broaden_velocity_only(
     wave : ndarray, shape (n,)
         Wavelength grid [Angstrom]. Any strictly increasing grid.
     sigma_v_kms : float or ndarray
-        Velocity dispersion [km/s]. Non-positive is the identity
-        (``jnp.where`` guard, not a Python branch, so this stays
-        jit/grad-safe for a traced ``sigma_v_kms``).
+        Velocity dispersion [km/s]. Non-positive is the identity. A concrete
+        non-positive scalar (Python, NumPy, or 0-d NumPy) returns ``flux`` unchanged
+        before any array work and emits no FFT (#2832). A traced or jax-array sigma
+        keeps the ``jnp.where`` guard, so it stays jit/grad-safe.
     n_bins : int, default 16
         Piecewise-constant segment count (see :func:`_apply_lsf_variable_r`).
+    pad_pixels : int or None, optional
+        Static padding [pixels] per side. ``None`` derives it from the grid and the
+        sigma: the padding follows :func:`_lsf_sigma_bound_kms`, which counts a
+        traced sigma and a concrete one below ``_LSF_MAX_SIGMA_KMS`` (2000 km/s) as
+        2000 km/s, so tracing does not change it. A traced grid pads by ``n - 1``.
+        An explicit value is used as given.
 
     Returns
     -------
@@ -389,14 +708,127 @@ def broaden_velocity_only(
 
     Notes
     -----
-    **JIT-compatible**: yes. **Gradient-safe**: yes.
+    **JIT-compatible**: yes. **Gradient-safe**: yes. The convolution is padded by a
+    margin set from the grid (:func:`_lsf_pad_pixels`), so the kernel never wraps
+    from one spectrum edge onto the other (#2712, #2832). The margin depends on the
+    sigma's bound (:func:`_lsf_sigma_bound_kms`), never on whether ``sigma_v_kms`` is
+    traced: a traced sigma counts as 2000 km/s, and a concrete one counts as the
+    larger of 2000 km/s and its value. A traced sigma above 2000 km/s is therefore
+    under-padded; pass ``pad_pixels`` for such a kernel.
     """
-    sigma_v = jnp.maximum(jnp.asarray(sigma_v_kms, dtype=jnp.asarray(flux).dtype), 0.0)
-    return jnp.where(
-        sigma_v > 0.0,
-        _apply_lsf_variable_r(flux, wave, jnp.broadcast_to(sigma_v, flux.shape), n_bins),
-        flux,
+    if _is_concrete_nonpositive(sigma_v_kms):
+        return flux
+    sigma_v = _nonnegative_sigma_v(sigma_v_kms, flux)
+    pad = _resolve_pad(
+        pad_pixels, wave, flux.shape[0], _lsf_sigma_bound_kms(sigma_v_kms=sigma_v_kms), n_bins
     )
+    broadened = _apply_lsf_variable_r(
+        flux, wave, jnp.broadcast_to(sigma_v, flux.shape), n_bins, pad=pad
+    )
+    return jnp.where(sigma_v > 0.0, broadened, flux)
+
+
+def broaden_velocity_only_window(
+    flux: jnp.ndarray,
+    wave: jnp.ndarray,
+    sigma_v_kms: jnp.ndarray | float,
+    n_bins: int,
+    lo: int,
+    hi: int,
+) -> jnp.ndarray:
+    r""":func:`broaden_velocity_only` exact on the pixel range ``[lo, hi)`` only (#2832).
+
+    Pixels in ``[lo, hi)`` equal the full-grid :func:`broaden_velocity_only` result to
+    floating-point precision: every bin that touches them is summed, with the bin
+    geometry of the full grid. Pixels outside the range are returned unbroadened. Use
+    it when only that range is read downstream, as the rest-grid pass of the IGM
+    branch does for the observed window.
+
+    Parameters
+    ----------
+    flux : ndarray, shape (n,)
+        Spectrum to broaden [erg/s/Hz or erg/s/cm^2/Hz].
+    wave : ndarray, shape (n,)
+        Wavelength grid [Angstrom], the full grid of ``flux``.
+    sigma_v_kms : float or ndarray
+        Velocity dispersion [km/s], handled as in :func:`broaden_velocity_only`.
+    n_bins : int
+        Piecewise-constant segment count of the full grid.
+    lo, hi : int
+        Pixel range ``[lo, hi)`` that must be exact, static Python ints.
+
+    Returns
+    -------
+    ndarray, shape (n,)
+        Broadened spectrum on ``[lo, hi)``, the input elsewhere.
+
+    Notes
+    -----
+    **JIT-compatible**: yes, for a concrete ``wave``, ``lo`` and ``hi``. **Gradient-safe**:
+    yes. The bin subset is static, so only the bins that touch ``[lo, hi)`` are
+    transformed.
+    """
+    if _is_concrete_nonpositive(sigma_v_kms):
+        return flux
+    n_pix = flux.shape[0]
+    lo, hi = max(int(lo), 0), min(int(hi), n_pix)
+    if lo >= hi:
+        return flux
+    sigma_v = _nonnegative_sigma_v(sigma_v_kms, flux)
+    pad = _lsf_pad_pixels(wave, n_pix, _lsf_sigma_bound_kms(sigma_v_kms=sigma_v_kms), n_bins)
+    broadened = _apply_lsf_variable_r(
+        flux,
+        wave,
+        jnp.broadcast_to(sigma_v, flux.shape),
+        n_bins,
+        pad=pad,
+        bin_ids=_bins_touching(n_pix, n_bins, lo, hi),
+    )
+    windowed = jnp.concatenate([flux[:lo], broadened[lo:hi], flux[hi:]])
+    return jnp.where(sigma_v > 0.0, windowed, flux)
+
+
+def rest_grid_observed_window(wave_rest, wave_obs, redshift) -> tuple[int, int] | None:
+    r"""Rest-grid pixel range that the observed grid reads, or ``None`` if not static (#2832).
+
+    The observed window is :math:`[\lambda_{\rm obs,min}, \lambda_{\rm obs,max}]
+    / (1 + z)` widened by one largest observed pixel. The result is padded by
+    :func:`_lsf_pad_pixels` rest pixels on each side, so interpolation and flux
+    integration at the window edges also read exact values.
+
+    Parameters
+    ----------
+    wave_rest : array_like, shape (n_wave,)
+        Rest-frame wavelength grid [Angstrom].
+    wave_obs : array_like, shape (n_pix,)
+        Observed-frame wavelength grid [Angstrom].
+    redshift : float
+        Source redshift z.
+
+    Returns
+    -------
+    tuple[int, int] or None
+        ``(lo, hi)`` with ``0 <= lo <= hi <= n_wave``, or ``None`` when any argument is
+        a tracer, in which case the window cannot be read at trace time.
+
+    Notes
+    -----
+    Private helper. Build-time (NumPy). Its result is a static slice, so the caller
+    must treat a ``None`` as "use the full grid".
+    """
+    if any(isinstance(x, jax.core.Tracer) for x in (wave_rest, wave_obs, redshift)):
+        return None
+    wr = np.asarray(wave_rest, dtype=np.float64)
+    wo = np.asarray(wave_obs, dtype=np.float64)
+    z = float(np.asarray(redshift, dtype=np.float64))
+    n_wave = wr.shape[0]
+    step = float(np.max(np.diff(wo))) if wo.size > 1 else 0.0
+    lam_lo = (float(wo.min()) - step) / (1.0 + z)
+    lam_hi = (float(wo.max()) + step) / (1.0 + z)
+    pad = _lsf_pad_pixels(wr, n_wave, _LSF_MAX_SIGMA_KMS)
+    lo = int(np.searchsorted(wr, lam_lo, side="right")) - 1 - pad
+    hi = int(np.searchsorted(wr, lam_hi, side="left")) + 1 + pad
+    return max(lo, 0), min(hi, n_wave)
 
 
 def resolve_sigma_lib_kms(
@@ -463,7 +895,9 @@ def apply_lsf(
     resolution: jnp.ndarray | float,
     sigma_lib_kms: jnp.ndarray | float = 0.0,
     n_bins: int = 16,
-    sigma_v_kms: float = 0.0,
+    sigma_v_kms: jnp.ndarray | float = 0.0,
+    *,
+    pad_pixels: int | None = None,
 ) -> jnp.ndarray:
     r"""Apply wavelength-dependent Line Spread Function with library resolution subtraction.
 
@@ -524,12 +958,19 @@ def apply_lsf(
         Number of piecewise-constant segments for variable-R approximation.
         Ignored for scalar R. Higher values are more accurate but slower.
         Typical: 10–20. Default 16.
-    sigma_v_kms : float, optional
+    sigma_v_kms : float or ndarray, optional
         Intrinsic galaxy velocity dispersion :math:`\\sigma_v` [km/s] added
         in quadrature to :math:`\\sigma_{\\rm eff}`. This is the broadening
         from stellar dynamics, distinct from instrument LSF
         (``resolution``) and from the SSP-library template resolution
         (``sigma_lib_kms``). Default 0.0 (no extra broadening).
+    pad_pixels : int or None, optional
+        Static padding [pixels] per side (keyword-only). ``None`` derives it from the
+        bound of :func:`_lsf_sigma_bound_kms`: each component counts as the larger of
+        ``_LSF_MAX_SIGMA_KMS`` (2000 km/s) and its concrete value, and a traced
+        component counts as 2000 km/s. For components up to 2000 km/s the padding does
+        not depend on tracing. A traced grid pads by ``n - 1``. An explicit value is
+        used as given, so it must cover 5 sigma of the kernel to be exact.
 
     Returns
     -------
@@ -556,9 +997,14 @@ def apply_lsf(
     the reciprocal. Measured recovery of a requested 200 km/s on
     ``linspace(3000, 10000)``: 0.991 at the default ``n_bins=16``.
 
-    **Boundary handling**: FFT convolution wraps at the edges (circular convolution).
-    For small spectra (N < 1000 pixels) or incomplete coverage, consider padding
-    before calling this function.
+    **Boundary handling**: the convolution runs on a reflecting (symmetric) margin of
+    :func:`_lsf_pad_pixels` pixels per side (5 sigma of the kernel at the pixel scale
+    the kernel uses, and at least 256 pixels for sub-pixel kernels), so the kernel
+    does not wrap from one spectrum edge onto the other (#2712, #2832). The sigma is
+    bounded per component, each at least 2000 km/s, and the bounds are combined in
+    quadrature; the library dispersion is not subtracted. Every component at or
+    below 2000 km/s gets the same padding whether or not it is traced, so the same
+    call pads the same way under ``jax.jit``.
 
     See Also
     --------
@@ -592,7 +1038,11 @@ def apply_lsf(
     # Clamp non-negative (priors enforce this; clamp keeps trace-safe path
     # for callers that pass sigma_v_kms in via the params dict, the prior
     # guards against negatives, so this is purely defensive).
-    sigma_v_kms = jnp.maximum(jnp.asarray(sigma_v_kms), 0.0)
+    sigma_bound = _lsf_sigma_bound_kms(resolution, sigma_v_kms)
+    # ``where`` rather than ``maximum``: at sigma_v = 0 it passes the full
+    # derivative, where ``maximum`` passes half of it.
+    sigma_v_kms = jnp.asarray(sigma_v_kms)
+    sigma_v_kms = jnp.where(sigma_v_kms >= 0.0, sigma_v_kms, 0.0)
 
     resolution = jnp.asarray(resolution)
     sigma_lib_kms = jnp.asarray(sigma_lib_kms)
@@ -610,8 +1060,15 @@ def apply_lsf(
 
     # Compute the effective broadening kernel, clamping to zero when
     # the library resolution exceeds the instrument resolution at some pixels.
+    # Where the library is at least as coarse as the instrument the width is
+    # sigma_v itself. Taking it directly, instead of as sqrt(0 + sigma_v**2),
+    # keeps the derivative finite at sigma_v = 0 (the root's is infinite there)
+    # and equal to the one-sided derivative with respect to sigma_v.
     deficit = sigma_inst_kms**2 - sigma_lib2
-    sigma_eff_kms = jnp.sqrt(jnp.maximum(deficit, 0.0) + sigma_v2)
+    resolved = deficit > 0.0
+    sigma_eff_kms = jnp.where(
+        resolved, jnp.sqrt(jnp.where(resolved, deficit, 1.0) + sigma_v2), sigma_v_kms
+    )
 
     # The single-FFT path reads one pixel scale, ``log(wave[1]/wave[0])``, which
     # describes the whole array only on a grid uniform in ln(lambda). On any other
@@ -623,12 +1080,426 @@ def apply_lsf(
     # conserves flux exactly and a zero-width kernel is still the identity.
     if resolution.ndim == 0 and sigma_lib_kms.ndim == 0 and _is_log_uniform(wave_obs):
         # Scalar R and scalar σ_lib on a log-uniform grid: one FFT, and the scale is exact.
-        return _apply_lsf_constant_r(spectrum, wave_obs, sigma_eff_kms)
+        pad = _resolve_pad(pad_pixels, wave_obs, spectrum.shape[0], sigma_bound)
+        return _apply_lsf_constant_r(spectrum, wave_obs, sigma_eff_kms, pad=pad)
 
     # Per-pixel R, or per-pixel σ_lib, or a grid whose pixel scale varies:
     # piecewise-constant in all three.
     sigma_per_pixel = jnp.broadcast_to(jnp.atleast_1d(sigma_eff_kms), spectrum.shape)
-    return _apply_lsf_variable_r(spectrum, wave_obs, sigma_per_pixel, n_bins)
+    pad = _resolve_pad(pad_pixels, wave_obs, spectrum.shape[0], sigma_bound, n_bins)
+    return _apply_lsf_variable_r(spectrum, wave_obs, sigma_per_pixel, n_bins, pad=pad)
+
+
+#: Uniform ln-lambda spacing of the lattice the velocity-dispersion correction acts on (#3436).
+#: The lattice holds cell means of the SED with a cubic Hermite readout between nodes, so the
+#: output converges quickly in the spacing (see the convergence test in #3451).
+_LATTICE_DLNLAMBDA = 5e-5
+
+
+def _lattice_pad_cells() -> int:
+    """Kernel margin [cells] per side: 5 sigma of the largest velocity-dispersion bound."""
+    return math.ceil(5.0 * _LSF_MAX_SIGMA_KMS / _C_KM_S / _LATTICE_DLNLAMBDA) + 8
+
+
+def lattice_span(wave_obs, z_lo: float, z_hi: float) -> tuple[float, int]:
+    """Static ln-lambda lattice that the observed pixels read (#3436).
+
+    The rest-frame window is the observed pixel range over ``1 + z`` for every ``z`` in
+    ``[z_lo, z_hi]``, widened by the kernel margin on each side. Build-time (NumPy).
+
+    Parameters
+    ----------
+    wave_obs : array_like, shape (n_pix,)
+        Observed-frame pixel centers [Angstrom], strictly increasing.
+    z_lo, z_hi : float
+        Redshift range the lattice must cover [dimensionless].
+
+    Returns
+    -------
+    origin : float
+        ``ln`` of the first lattice node [dimensionless].
+    n_cells : int
+        Number of lattice cells, so ``n_cells + 1`` nodes.
+    """
+    w = np.asarray(wave_obs, dtype=np.float64)
+    mid = 0.5 * (w[1:] + w[:-1])
+    edges = np.concatenate([[w[0] - 0.5 * (w[1] - w[0])], mid, [w[-1] + 0.5 * (w[-1] - w[-2])]])
+    return lattice_window(edges[0] / (1.0 + z_hi), edges[-1] / (1.0 + z_lo))
+
+
+def lattice_window(lo: float, hi: float) -> tuple[float, int]:
+    """Static ln-lambda lattice covering the rest-frame range ``[lo, hi]`` [Angstrom] (#3436).
+
+    Widened by the kernel margin on each side. :func:`lattice_span` is this over the observed
+    pixel range.
+
+    Returns
+    -------
+    origin : float
+        ``ln`` of the first lattice node [dimensionless].
+    n_cells : int
+        Number of lattice cells, so ``n_cells + 1`` nodes.
+    """
+    h = _LATTICE_DLNLAMBDA
+    k0 = int(np.floor(np.log(lo) / h)) - _lattice_pad_cells()
+    k1 = int(np.ceil(np.log(hi) / h)) + _lattice_pad_cells()
+    return k0 * h, k1 - k0
+
+
+def _pixel_edges(wave_query):
+    """Bin edges of pixel centers: midpoints between neighbors, half a pixel at each end."""
+    mid = 0.5 * (wave_query[1:] + wave_query[:-1])
+    lo = wave_query[:1] - 0.5 * (wave_query[1:2] - wave_query[:1])
+    hi = wave_query[-1:] + 0.5 * (wave_query[-1:] - wave_query[-2:-1])
+    return jnp.concatenate([lo, mid, hi])
+
+
+def _cumulative_flux(wave_rest, sed_rest, x):
+    """Exact cumulative integral of the piecewise-linear model, clamped flat outside the grid.
+
+    Inside interval i the integral from its left node is ``f_i t + (f_{i+1} - f_i) t^2 /
+    (2 h_i)``, so its slope is the interpolated model value and the integral is continuous
+    in ``x`` with a continuous first derivative (#2530).
+    """
+    h = jnp.diff(wave_rest)
+    node_cum = jnp.concatenate(
+        [jnp.zeros(1), jnp.cumsum(0.5 * (sed_rest[1:] + sed_rest[:-1]) * h)]
+    )
+    e = jnp.clip(x, wave_rest[0], wave_rest[-1])
+    i = jnp.clip(jnp.searchsorted(wave_rest, e, side="right") - 1, 0, wave_rest.shape[0] - 2)
+    t = e - wave_rest[i]
+    f0 = sed_rest[i]
+    return node_cum[i] + f0 * t + 0.5 * (sed_rest[i + 1] - f0) / h[i] * t * t
+
+
+def _peak_factors(*seds):
+    """Power-of-two factors that keep the lattice cumulative inside the dtype range (#3149)."""
+    peak = jnp.max(jnp.stack([jnp.max(jnp.abs(s)) for s in seds]))
+    exponent = jnp.frexp(jax.lax.stop_gradient(peak))[1]
+    dtype = jnp.result_type(*seds)
+    scale_in = jax.lax.stop_gradient(jnp.ldexp(jnp.ones((), dtype), -exponent))
+    scale_out = jax.lax.stop_gradient(jnp.ldexp(jnp.ones((), dtype), exponent))
+    return scale_in, scale_out
+
+
+def _model_cumulative(wave_rest, sed_rest, x, edge_aa):
+    """Exact cumulative integral of the model at ``x``, with the Lyman step when ``edge_aa``."""
+    cum = _cumulative_flux(wave_rest, sed_rest, x)
+    if edge_aa is not None:
+        e = jnp.clip(x, wave_rest[0], wave_rest[-1])
+        cum = cum + _step_minus_ramp(wave_rest, sed_rest, e, edge_aa)
+    return cum
+
+
+def _lattice_cell_means(wave_rest, sed_rest, origin, n_cells, edge_aa):
+    """Cell means of ``lambda * F`` over the lattice cells: the flux per unit ln lambda."""
+    h = _LATTICE_DLNLAMBDA
+    nodes = jnp.exp(origin + h * jnp.arange(n_cells + 1, dtype=jnp.result_type(float)))
+    cum = _model_cumulative(wave_rest, sed_rest, nodes, edge_aa)
+    return (cum[1:] - cum[:-1]) / h
+
+
+def _lattice_edge_readout(g, origin, n_cells, edges):
+    """Pixel means between ``edges`` [Angstrom] of lattice cell means ``g``.
+
+    The cumulative integral is exact at the lattice nodes (the cell means are its
+    differences) and cubic Hermite between them, with the node slopes taken from the
+    neighboring cell means. ``origin`` may be traced.
+    """
+    h = _LATTICE_DLNLAMBDA
+    le = jnp.log(edges)
+    zero = jnp.zeros((1,), dtype=g.dtype)
+    cum = jnp.concatenate([zero, jnp.cumsum(g * h)])
+    slope = jnp.concatenate([g[:1], 0.5 * (g[1:] + g[:-1]), g[-1:]])
+    kb = jnp.clip(jnp.floor((le - origin) / h).astype(jnp.int32), 0, n_cells - 1)
+    cell_lo = origin + h * jnp.arange(n_cells, dtype=le.dtype)
+    t = (le - cell_lo[kb]) / h
+    t2 = t * t
+    t3 = t2 * t
+    cum_edge = (
+        (2.0 * t3 - 3.0 * t2 + 1.0) * cum[kb]
+        + (t3 - 2.0 * t2 + t) * h * slope[kb]
+        + (3.0 * t2 - 2.0 * t3) * cum[kb + 1]
+        + (t3 - t2) * h * slope[kb + 1]
+    )
+    return (cum_edge[1:] - cum_edge[:-1]) / (edges[1:] - edges[:-1])
+
+
+def _point_samples(sed_rest, wave_rest, lam_c, edge_aa):
+    """The SED's linear interpolant at the lattice cell centers, zero outside the grid.
+
+    The same function the point-sampled baseline reads (:func:`compute_spectrum`), so the
+    point correction has no cell-averaging bias at a sharp feature.
+    """
+    if edge_aa is not None:
+        return edge_interp(lam_c, wave_rest, sed_rest, edge_aa=edge_aa)
+    return jnp.interp(lam_c, wave_rest, sed_rest, left=0.0, right=0.0)
+
+
+#: Static reach [dimensionless ln lambda] of the closed-form point readout: 6 sigma of the
+#: largest velocity-dispersion bound (#3512). Beyond it the Gaussian mass is below 2e-9.
+_POINT_REACH_LN = 6.0 * _LSF_MAX_SIGMA_KMS / _C_KM_S
+
+
+def _log_offset(w, wq):
+    """``ln(w / wq)`` as ``log1p((w - wq) / wq)``, with the difference formed directly (#3512).
+
+    Taking two logs and subtracting them loses the offset to float32 rounding, which is
+    large against a kernel width of order 1e-4 in ln lambda.
+    """
+    return jnp.log1p((w - wq) / wq)
+
+
+def _interp_cells(wave_rest, sed_rest, has_lyc_edge):
+    """Per-cell nodes, value and slope of the lambda-linear SED interpolant (#3512).
+
+    Cell ``i`` is ``F = y_i + q_i (lambda - w_i)`` on ``[w_i, w_{i+1}]``. With a Lyman step the
+    bracket cell ends at the edge and is constant ``y_a`` (``q = 0``); the part above the edge is
+    returned as ``(edge, w_hi, y_b)``.
+    """
+    w, y = wave_rest, sed_rest
+    w_lo, w_hi = w[:-1], w[1:]
+    q = (y[1:] - y[:-1]) / (w[1:] - w[:-1])
+    y_lo = y[:-1]
+    if not has_lyc_edge:
+        return w_lo, w_hi, y_lo, q, None
+    n = w.shape[0]
+    n_ion = jnp.sum(ionizing_mask(w, LYMAN_LIMIT_AA).astype(jnp.int32))
+    has_bracket = (n_ion > 0) & (n_ion < n)
+    ia = jnp.clip(n_ion - 1, 0, n - 2)
+    # With a bracket, n_ion - 1 is already in [0, n - 2]; without one the mask is False.
+    is_bracket = (jnp.arange(n - 1) == n_ion - 1) & has_bracket
+    w_hi = jnp.where(is_bracket, LYMAN_LIMIT_AA, w_hi)
+    q = jnp.where(is_bracket, 0.0, q)
+    upper = jnp.where(has_bracket, w[ia + 1], LYMAN_LIMIT_AA)
+    return w_lo, w_hi, y_lo, q, (LYMAN_LIMIT_AA, upper, y[ia + 1])
+
+
+def _cell_window_width(wave_rest) -> int:
+    """Static cells per pixel window: the most cells any ``2 * reach`` ln-lambda window holds.
+
+    Built in NumPy from the model grid. A traced grid falls back to every cell (exact, slower).
+    """
+    n_cells = wave_rest.shape[0] - 1
+    if _is_traced(wave_rest):
+        return n_cells
+    w = np.asarray(wave_rest, dtype=float)
+    ua, ub = np.log(w[:-1]), np.log(w[1:])
+    span = 2.0 * _POINT_REACH_LN
+    starts = np.concatenate([ub, ua - span])
+    upto = np.searchsorted(ua, starts + span, side="right")
+    below = np.searchsorted(ub, starts, side="left")
+    return min(int(np.max(np.maximum(upto - below, 0))) + 2, n_cells)
+
+
+def point_readout_gaussian_ln(
+    sed_rest: jnp.ndarray,
+    wave_rest: jnp.ndarray,
+    wave_obs: jnp.ndarray,
+    redshift,
+    sigma_ln: jnp.ndarray,
+    *,
+    has_lyc_edge: bool = False,
+) -> jnp.ndarray:
+    r"""Closed-form Gaussian point readout in :math:`\ln\lambda` (#3512).
+
+    At pixel :math:`\lambda_c` the value is :math:`\mathcal{B}(\lambda F)(\ell_c)/\lambda_c`, where
+    :math:`\mathcal{B}` is a unit Gaussian in :math:`\ell = \ln\lambda` of width ``sigma_ln``
+    and :math:`F` the piecewise-linear interpolant of ``sed_rest`` on ``wave_rest``. On a
+    segment :math:`F = p + q\lambda`, so :math:`\lambda F = p e^{\ell} + q e^{2\ell}` and the
+    segment integral is exact (:func:`~tengri.utils.gaussian_segments.gaussian_exp_moments`):
+
+    .. math::
+
+        \frac{\mathcal{B}(\lambda F)(\ell_c)}{\lambda_c}
+        = \sum_{\rm seg} \bigl[p\,M_1 + q\,\lambda_c\,M_2\bigr].
+
+    This is the analytic special case of the Gaussian :func:`broaden_velocity_only` applies:
+    the same :math:`\sigma_v` kernel on :math:`\lambda F`, evaluated exactly at the pixel
+    instead of on a grid, so point mode carries no grid discretization. A test pins the two
+    together on a fine log-uniform grid.
+
+    Segments are gathered per pixel in a static window of ``_POINT_REACH_LN`` on each side, so
+    the cost is ``n_pix x n_window``, not ``n_pix x n_wave``.
+
+    Parameters
+    ----------
+    sed_rest : ndarray, shape (n_wave,)
+        SED on the rest-frame grid [erg/s/Hz]; linear in its values.
+    wave_rest : ndarray, shape (n_wave,)
+        Rest-frame grid, ascending [Angstrom].
+    wave_obs : ndarray, shape (n_pix,)
+        Observed pixel centers [Angstrom]; read at ``wave_obs / (1 + redshift)``.
+    redshift : float or tracer
+        Source redshift.
+    sigma_ln : ndarray, shape (n_pix,) or scalar
+        Kernel width :math:`\sigma_{\ln\lambda}` per pixel. Must be positive; the caller
+        gates the zero-width case.
+    has_lyc_edge : bool, optional
+        The SED is a step at the Lyman edge (:func:`edge_interp` semantics). Static.
+
+    Returns
+    -------
+    ndarray, shape (n_pix,)
+        Convolved SED at each pixel [erg/s/Hz], the same units as ``sed_rest``.
+    """
+    wq = jnp.asarray(wave_obs) / (1.0 + redshift)
+    sig = jnp.broadcast_to(jnp.asarray(sigma_ln), wq.shape)
+    sig = jnp.where(sig > 0.0, sig, 1.0)
+    w_lo, w_hi, y_lo, q, step = _interp_cells(wave_rest, sed_rest, has_lyc_edge)
+    n_cells = w_lo.shape[0]
+    width = _cell_window_width(wave_rest)
+    j0 = jnp.searchsorted(jnp.log(wave_rest[1:]), jnp.log(wq) - _POINT_REACH_LN, side="left")
+    idx = j0[:, None] + jnp.arange(width)[None, :]
+    valid = idx < n_cells
+    idx = jnp.minimum(idx, n_cells - 1)
+    wq_col, sig_col = wq[:, None], sig[:, None]
+    m1, m2 = gaussian_exp_moments(
+        _log_offset(w_lo[idx], wq_col), _log_offset(w_hi[idx], wq_col), sig_col
+    )
+    # e^s F with F = y_a + q (lambda - w_a) and lambda = wq e^s: y_a M1 + q (wq M2 - w_a M1).
+    terms = y_lo[idx] * m1 + q[idx] * (wq_col * m2 - w_lo[idx] * m1)
+    total = jnp.sum(jnp.where(valid, terms, 0.0), axis=1)
+    if step is not None:
+        edge, upper, y_b = step
+        m1_step, _ = gaussian_exp_moments(_log_offset(edge, wq), _log_offset(upper, wq), sig)
+        total = total + y_b * m1_step
+    return total
+
+
+def sigma_v_lattice_correction(
+    stellar_rest: jnp.ndarray,
+    igm_rest: jnp.ndarray | None,
+    wave_rest: jnp.ndarray,
+    wave_obs: jnp.ndarray,
+    redshift,
+    dl_cm,
+    *,
+    sigma_v_kms,
+    span: tuple[float, int],
+    conserving: bool,
+    has_lyc_edge: bool = False,
+) -> jnp.ndarray:
+    r"""Broadening correction on the ln-lambda lattice: sigma_v on the stellar group (#3436).
+
+    The exact unbroadened projection carries the baseline. This function returns only the
+    difference the velocity dispersion makes, with the same discretization on both terms:
+
+    .. math::
+
+        \Delta = L\bigl(T\,B_{\sigma_v}(S)\bigr) - L\bigl(T\,S\bigr),
+
+    where :math:`S` is the stellar group before the IGM, :math:`T` the IGM transmission
+    (applied after :math:`B_{\sigma_v}`), and :math:`L` the lattice load and pixel readout.
+    The Gaussian :math:`B_{\sigma_v}` acts in :math:`\ln\lambda` on :math:`\lambda F_\lambda`,
+    which is flux-conserving Doppler broadening. At :math:`\sigma_v \to 0` the correction
+    vanishes, so the total reduces to the exact unbroadened projection.
+
+    Parameters
+    ----------
+    stellar_rest : ndarray, shape (n_wave,)
+        Stellar-kernel group on the rest grid, before the IGM [erg/s/Hz].
+    igm_rest : ndarray, shape (n_wave,) or None
+        IGM transmission on the rest grid, or ``None`` for unity.
+    wave_rest, wave_obs : ndarray
+        Rest-frame model grid and observed pixel centers [Angstrom].
+    redshift, dl_cm : float
+        Source redshift and luminosity distance [cm]; ``redshift`` may be traced.
+    sigma_v_kms : float or ndarray
+        Velocity dispersion [km/s]; may be traced.
+    span : tuple of (float, int)
+        Static lattice from :func:`lattice_span`, covering the redshift range.
+    conserving : bool
+        Pixel means (``True``) or lattice values at the pixel centers (``False``).
+    has_lyc_edge : bool, optional
+        The SED is a step at the Lyman edge (the lattice load uses the step interpolant).
+
+    Returns
+    -------
+    ndarray, shape (n_pix,)
+        Correction to the observed spectral flux density [erg/s/cm^2/Hz].
+    """
+    origin, n_cells = span
+    h = _LATTICE_DLNLAMBDA
+    edge_aa = LYMAN_LIMIT_AA if has_lyc_edge else None
+    scale_in, scale_out = _peak_factors(stellar_rest)
+    pad = _lattice_pad_cells()
+    wave_q = wave_obs / (1.0 + redshift)
+    ell_c = origin + h * (jnp.arange(n_cells, dtype=jnp.result_type(float)) + 0.5)
+    lam_c = jnp.exp(ell_c)
+    t_c = None if igm_rest is None else jnp.interp(lam_c, wave_rest, igm_rest)
+    if conserving:
+        plain = _lattice_cell_means(wave_rest, stellar_rest * scale_in, origin, n_cells, edge_aa)
+        # One segment: the lattice is uniform in ln lambda, so a single sigma covers it.
+        broad = broaden_velocity_only(plain, lam_c, sigma_v_kms, 1, pad_pixels=pad)
+        if t_c is not None:
+            plain, broad = plain * t_c, broad * t_c
+        pixel_sed = _lattice_edge_readout(broad - plain, origin, n_cells, _pixel_edges(wave_q))
+        return _zero_at_no_dispersion(
+            lnu_to_fnu(pixel_sed * scale_out, dl_cm, redshift), sigma_v_kms
+        )
+    # Point: the closed-form Gaussian readout at each pixel (#3512), so the point value has no
+    # lattice discretization. The difference from the unbroadened sample vanishes at sigma = 0.
+    stellar_in = stellar_rest * scale_in
+    sigma_ln = jnp.broadcast_to(jnp.asarray(sigma_v_kms) / _C_KM_S, wave_q.shape)
+    closed = point_readout_gaussian_ln(
+        stellar_in, wave_rest, wave_obs, redshift, sigma_ln, has_lyc_edge=has_lyc_edge
+    )
+    diff = closed - _point_samples(stellar_in, wave_rest, wave_q, edge_aa)
+    if igm_rest is not None:
+        diff = diff * jnp.interp(wave_q, wave_rest, igm_rest)
+    return _zero_at_no_dispersion(lnu_to_fnu(diff * scale_out, dl_cm, redshift), sigma_v_kms)
+
+
+def _zero_at_no_dispersion(correction, sigma_v_kms):
+    """The correction, exactly zero where sigma_v is not positive (a traced zero included).
+
+    The FFT round trip at sigma = 0 is not bit-identical to no convolution, so a traced zero
+    would otherwise leave a roundoff residue; the gate makes it the sigma_v-absent output.
+    The gradient is unchanged for sigma_v > 0.
+    """
+    return jnp.where(jnp.asarray(sigma_v_kms) > 0.0, correction, 0.0)
+
+
+def _serves_on_lattice(resolution, resolution_matrix, sigma_v_kms) -> bool:
+    """Whether a call with no instrument kernel broadens on the lattice (#3436).
+
+    A concrete sigma_v that is not positive (a Python, NumPy or jax constant) keeps the
+    unbroadened path, so the zero-dispersion output is bit-identical to the pre-lattice
+    projection. A traced sigma_v takes the lattice.
+    """
+    if resolution is not None or resolution_matrix is not None:
+        return False
+    if _is_traced(sigma_v_kms):
+        return True
+    return bool(np.max(np.asarray(sigma_v_kms)) > 0.0)
+
+
+def _concrete_z_range(redshift, z_window=None) -> tuple[float, float]:
+    """``(z_lo, z_hi)`` the lattice must cover: the static window, else the concrete redshift.
+
+    Parameters
+    ----------
+    redshift : float or tracer
+        Source redshift [dimensionless].
+    z_window : tuple of float or None
+        Static redshift range (a redshift prior's bounds) that the lattice must cover.
+
+    Raises
+    ------
+    ValueError
+        If the redshift is traced and no static range is given.
+    """
+    if z_window is not None:
+        return float(z_window[0]), float(z_window[1])
+    if _is_traced(redshift):
+        raise ValueError(
+            "a velocity dispersion with no instrument resolution needs a static redshift "
+            "range for its ln-lambda lattice: give a fixed redshift or a redshift prior "
+            "with finite bounds"
+        )
+    z = float(np.asarray(redshift))
+    return z, z
 
 
 def project_spectrum(
@@ -647,6 +1518,8 @@ def project_spectrum(
     conserving: bool = False,
     resolution_matrix: object | None = None,
     has_lyc_edge: bool = False,
+    lsf_pad_pixels: int | None = None,
+    z_window: tuple[float, float] | None = None,
 ) -> jnp.ndarray:
     r"""Project a panchromatic model SED onto an observed-frame spectrum grid.
 
@@ -674,8 +1547,11 @@ def project_spectrum(
         Luminosity distance [cm].
     resolution : float, array, or None
         Spectral resolution :math:`R(\lambda) = \lambda / \Delta\lambda`.
-        If ``None``, LSF is skipped. If scalar, constant resolution; if array,
-        per-pixel wavelength-dependent resolution (e.g., JWST NIRSpec PRISM).
+        If ``None``, there is no instrument kernel: ``sigma_v_kms`` still broadens the
+        model at library resolution on the ln-lambda lattice (#3436), and the result stays
+        at library resolution; ``sigma_lib_kms`` has no effect. If scalar, constant
+        resolution; if array, per-pixel wavelength-dependent resolution (e.g., JWST
+        NIRSpec PRISM).
     sigma_lib_kms : float or array, shape (n_pix,), optional
         SSP library velocity dispersion [km/s], subtracted in quadrature from
         instrument LSF. Default 0.0 (no subtraction).
@@ -720,6 +1596,11 @@ def project_spectrum(
         edge, not a ramp across the model cell straddling it. The resampler
         then reads the cell with the step model of :mod:`tengri.components.lyc`,
         as photometry does (#2447). Static. Default ``False``.
+
+    lsf_pad_pixels : int or None, optional
+        Static padding [pixels] per side for the LSF (see :func:`apply_lsf`). ``None``
+        derives it from the grid and the sigma. Used on the observed grid; the
+        conserving path's LSF on the model grid is not affected.
 
     Returns
     -------
@@ -788,7 +1669,31 @@ def project_spectrum(
 
     # ``conserving`` is a static structural flag (resolved from the ``resample``
     # mode before the trace), so this branch resolves at trace time (#1166).
-    if conserving and resolution is not None and resolution_matrix is None:
+    if _serves_on_lattice(resolution, resolution_matrix, sigma_v_kms):
+        # No instrument kernel: the exact unbroadened projection plus the sigma_v correction
+        # on the ln-lambda lattice (#3436). The instrument stage below is absent, so the
+        # result stays at library resolution.
+        flux = project_spectrum(
+            sed_rest,
+            wave_rest,
+            wave_obs,
+            redshift,
+            dl_cm,
+            conserving=conserving,
+            has_lyc_edge=has_lyc_edge,
+        ) + sigma_v_lattice_correction(
+            sed_rest,
+            None,
+            wave_rest,
+            wave_obs,
+            redshift,
+            dl_cm,
+            sigma_v_kms=sigma_v_kms,
+            span=lattice_span(wave_obs, *_concrete_z_range(redshift, z_window)),
+            conserving=conserving,
+            has_lyc_edge=has_lyc_edge,
+        )
+    elif conserving and resolution is not None and resolution_matrix is None:
         # The detector integrates the light that has already passed through the
         # line-spread function: broaden on the model grid, then take the pixel
         # integral (#2530).
@@ -817,7 +1722,9 @@ def project_spectrum(
         # the identity, so existing fits are unchanged.
         from tengri.observation.banded import banded_matvec
 
-        flux = broaden_velocity_only(flux, wave_obs, sigma_v_kms, n_bins)
+        flux = broaden_velocity_only(
+            flux, wave_obs, sigma_v_kms, n_bins, pad_pixels=lsf_pad_pixels
+        )
         flux = banded_matvec(resolution_matrix.offsets, resolution_matrix.data, flux)
     elif resolution is not None:
         flux = apply_lsf(
@@ -827,6 +1734,7 @@ def project_spectrum(
             sigma_lib_kms=sigma_lib_kms,
             n_bins=n_bins,
             sigma_v_kms=sigma_v_kms,
+            pad_pixels=lsf_pad_pixels,
         )
     if cal_coeffs is not None:
         wmin, wmax = (
@@ -834,6 +1742,89 @@ def project_spectrum(
         )
         flux = apply_calibration(flux, wave_obs, cal_coeffs, wmin, wmax)
     return flux
+
+
+def instrument_stage_on_pixels(
+    stellar_pix: jnp.ndarray,
+    nebular_pix: jnp.ndarray,
+    *,
+    wave_obs: jnp.ndarray,
+    resolution: jnp.ndarray | float,
+    sigma_lib_kms: jnp.ndarray | float,
+    lsf_scale: jnp.ndarray | float = 1.0,
+    n_bins: int = 16,
+    lsf_pad_pixels: int | None = None,
+) -> jnp.ndarray:
+    r"""Apply the instrument stage of the kernel split to resampled pixel fluxes (#2958).
+
+    Stage 3 of :func:`~tengri.observation.observation.project_spectrum_kernel_split`,
+    factored out so the exact path and the spectrum LUT share one implementation.
+    The stellar piece is convolved with
+
+    .. math::
+
+        \sigma_{\rm eff}(\lambda) = \sqrt{\sigma_{\rm inst}(\lambda)^2\,
+        s^2 - \sigma_{\rm lib}(\lambda)^2}, \qquad s = {\rm lsf\_scale},
+
+    and the nebular/shock/AGN-line piece with :math:`\sigma_{\rm inst}\,s` alone.
+    The galaxy's velocity dispersion is not added here: it was applied on the model
+    grid before the IGM (stage 1), so the stellar piece must not receive it twice.
+
+    Parameters
+    ----------
+    stellar_pix : ndarray, shape (n_pix,)
+        Stellar-kernel piece, already resampled to ``wave_obs`` and multiplied by the
+        IGM transmission [erg/s/cm^2/Hz].
+    nebular_pix : ndarray, shape (n_pix,)
+        Instrument-only piece, resampled to ``wave_obs`` and multiplied by the IGM
+        transmission [erg/s/cm^2/Hz].
+    wave_obs : ndarray, shape (n_pix,)
+        Observed-frame pixel wavelength grid [Angstrom].
+    resolution : float or ndarray, shape (n_pix,)
+        Spectral resolution :math:`R(\lambda)` (the instrument, before ``lsf_scale``).
+    sigma_lib_kms : float or ndarray, shape (n_pix,)
+        SSP library resolution [km/s] subtracted from the stellar piece only.
+    lsf_scale : float or traced scalar, default 1.0
+        Multiplicative scale on :math:`\sigma_{\rm inst}` (#2526).
+    n_bins : int, default 16
+        Piecewise-constant LSF bin count.
+    lsf_pad_pixels : int or None, optional
+        Static padding [pixels] for the observed-grid LSF (see
+        :func:`apply_lsf`); ``None`` derives it from the grid.
+
+    Returns
+    -------
+    ndarray, shape (n_pix,)
+        Observed spectral flux density [erg/s/cm^2/Hz], before calibration.
+
+    Notes
+    -----
+    **JIT-compatible**: yes; the Gaussian LSF is an FFT convolution with a
+    static pad, and ``lsf_scale`` may be traced.
+
+    Approximation of the instrument response as a Gaussian of width
+    :math:`\sigma_{\rm inst}(\lambda)` in velocity, as in :func:`apply_lsf`.
+    """
+    resolution_scaled = resolution / lsf_scale
+    flux_stellar = apply_lsf(
+        stellar_pix,
+        wave_obs,
+        resolution_scaled,
+        sigma_lib_kms=sigma_lib_kms,
+        n_bins=n_bins,
+        sigma_v_kms=0.0,
+        pad_pixels=lsf_pad_pixels,
+    )
+    flux_instrument_only = apply_lsf(
+        nebular_pix,
+        wave_obs,
+        resolution_scaled,
+        sigma_lib_kms=0.0,
+        n_bins=n_bins,
+        sigma_v_kms=0.0,
+        pad_pixels=lsf_pad_pixels,
+    )
+    return flux_stellar + flux_instrument_only
 
 
 @partial(jax.jit, static_argnames=("has_lyc_edge",))
@@ -913,7 +1904,32 @@ def _flux_conserving_resample(
     wave_query: jnp.ndarray,
     edge_aa: float | None = None,
 ) -> jnp.ndarray:
+    """Bin-averaged resample; see :func:`_resample_peak_factored`.
+
+    The cumulative integral is formed on ``sed_rest`` divided by a power of two,
+    the binary exponent of its peak (#3149). A 1e10 Msun galaxy's SED reaches
+    ~1e31 erg/s/Hz and its cumulative integral runs past float32's ceiling, so
+    the integral cannot be formed on the raw SED. The scale is exact in binary
+    floating point, so float64 output is bit-identical to the unfactored
+    integral. The exponent is a ``stop_gradient`` factorization constant, and the
+    all-zero SED has exponent 0. The two powers of two are applied as stop-gradient
+    multiplies, because ``jnp.ldexp`` has an inexact derivative.
+    """
+    scale_in, scale_out = _peak_factors(sed_rest)
+    means = _resample_peak_factored(wave_rest, sed_rest * scale_in, wave_query, edge_aa)
+    return means * scale_out
+
+
+def _resample_peak_factored(
+    wave_rest: jnp.ndarray,
+    sed_rest: jnp.ndarray,
+    wave_query: jnp.ndarray,
+    edge_aa: float | None = None,
+) -> jnp.ndarray:
     r"""Bin-integrated (flux-conserving) resample of ``sed_rest`` onto ``wave_query``.
+
+    ``sed_rest`` is expected at an O(1) peak; :func:`_flux_conserving_resample`
+    applies the power-of-two factor.
 
     Each output value is the *mean flux density over that pixel's wavelength bin*
     (the integral of the model over the bin divided by the bin width) rather
@@ -980,29 +1996,13 @@ def _flux_conserving_resample(
     .. [1] Carnall, A. C. 2017, "SpectRes: A Fast Spectral Resampling Tool in
            Python", arXiv:1705.05165.
     """
-    mid = 0.5 * (wave_query[1:] + wave_query[:-1])
-    lo = wave_query[:1] - 0.5 * (wave_query[1:2] - wave_query[:1])
-    hi = wave_query[-1:] + 0.5 * (wave_query[-1:] - wave_query[-2:-1])
-    edges = jnp.concatenate([lo, mid, hi])  # (n_pix + 1,)
-
-    # Exact cumulative integral of the piecewise-linear model, clamped flat
-    # outside the grid. Inside interval i the integral from its left node is
-    # f_i t + (f_{i+1} - f_i) t^2 / (2 h_i), so its slope is the interpolated
-    # model value and the pixel flux is continuous in the edge position with a
-    # continuous first derivative (a linear interpolation of the node integrals
-    # would leave a slope that jumps each time an edge crosses a node, a step
-    # in the redshift gradient; #2530).
-    h = jnp.diff(wave_rest)
-    node_cum = jnp.concatenate(
-        [jnp.zeros(1), jnp.cumsum(0.5 * (sed_rest[1:] + sed_rest[:-1]) * h)]
-    )
-    e = jnp.clip(edges, wave_rest[0], wave_rest[-1])
-    i = jnp.clip(jnp.searchsorted(wave_rest, e, side="right") - 1, 0, wave_rest.shape[0] - 2)
-    t = e - wave_rest[i]
-    f0 = sed_rest[i]
-    flux_at_edges = node_cum[i] + f0 * t + 0.5 * (sed_rest[i + 1] - f0) / h[i] * t * t
-    if edge_aa is not None:
-        flux_at_edges = flux_at_edges + _step_minus_ramp(wave_rest, sed_rest, e, edge_aa)
+    # The exact cumulative integral of the model at the bin edges. Its slope is the
+    # interpolated model value, so the pixel flux is continuous in the edge position with a
+    # continuous first derivative (a linear interpolation of the node integrals would leave
+    # a slope that jumps each time an edge crosses a node, a step in the redshift gradient;
+    # #2530).
+    edges = _pixel_edges(wave_query)  # (n_pix + 1,)
+    flux_at_edges = _model_cumulative(wave_rest, sed_rest, edges, edge_aa)
     return (flux_at_edges[1:] - flux_at_edges[:-1]) / (edges[1:] - edges[:-1])
 
 
@@ -1046,13 +2046,25 @@ def compute_spectrum_conserving(
     -----
     **JIT-compatible**: yes. **Gradient-safe**: yes.
     """
-    wave_rest_query = wave_obs / (1.0 + redshift)
-    edge_aa = LYMAN_LIMIT_AA if has_lyc_edge else None
-    sed_at_pixels = _flux_conserving_resample(wave_rest, sed_rest, wave_rest_query, edge_aa)
+    sed_at_pixels = _conserving_pixel_luminosity(
+        sed_rest, wave_rest, wave_obs, redshift, has_lyc_edge=has_lyc_edge
+    )
     # Dimming applied to the pixel SED directly, not as a standalone flux_scale
     # (~1e-58, which underflows float32 to zero). See _resample_to_spectrum
     # above and #1206.
     return lnu_to_fnu(sed_at_pixels, dl_cm, redshift)
+
+
+def _conserving_pixel_luminosity(sed_rest, wave_rest, wave_obs, redshift, has_lyc_edge=False):
+    """Bin-integrated rest-frame L_nu on the observed pixels, before dimming.
+
+    Shared by :func:`compute_spectrum_conserving` and
+    :func:`compute_spectrum_conserving_lsf`, which need the pixel luminosity
+    itself to restore a peak factor before the flux conversion (#3149).
+    """
+    wave_rest_query = wave_obs / (1.0 + redshift)
+    edge_aa = LYMAN_LIMIT_AA if has_lyc_edge else None
+    return _flux_conserving_resample(wave_rest, sed_rest, wave_rest_query, edge_aa)
 
 
 def compute_spectrum_conserving_lsf(
@@ -1100,6 +2112,12 @@ def compute_spectrum_conserving_lsf(
     Notes
     -----
     **JIT-compatible**: yes. **Gradient-safe**: yes.
+
+    The SED is divided by a power of two before the line-spread convolution and
+    multiplied back on the pixel luminosity, so the peak stays O(1). In float64 the
+    output equals the unscaled computation to within XLA fusion rounding (about one
+    ulp, measured 3e-16 relative to the peak), and the gradient with respect to
+    ``sed_rest`` is bit-identical to it.
     """
     wave_model_obs = wave_rest * (1.0 + redshift)
 
@@ -1108,15 +2126,33 @@ def compute_spectrum_conserving_lsf(
         return x if x.ndim == 0 else jnp.interp(wave_model_obs, wave_obs, x)
 
     # An array resolution takes the piecewise path (rest grids are not log-uniform).
+    # The line-spread convolution sums the SED over its kernel, so the SED is divided
+    # by its binary peak before the broadening and the factor is restored on the pixel
+    # luminosity (:func:`_peak_factors`).
+    scale_in, scale_out = _peak_factors(sed_rest)
     sed_broad = apply_lsf(
-        sed_rest,
+        sed_rest * scale_in,
         wave_rest,
         _onto_model(resolution),
         sigma_lib_kms=_onto_model(sigma_lib_kms),
         n_bins=n_bins,
         sigma_v_kms=sigma_v_kms,
     )
-    return compute_spectrum_conserving(sed_broad, wave_rest, wave_obs, redshift, dl_cm)
+    return _conserving_lsf_flux(sed_broad, scale_out, wave_rest, wave_obs, redshift, dl_cm)
+
+
+@jax.jit
+def _conserving_lsf_flux(sed_broad, scale, wave_rest, wave_obs, redshift, dl_cm):
+    """Bin-integrated flux of the broadened rest SED, restored by ``scale``.
+
+    Resample and flux conversion run as one jitted program, so XLA fuses them the
+    same way as :func:`compute_spectrum_conserving`. The restore sits before
+    :func:`lnu_to_fnu`, which therefore receives the pixel luminosity at its
+    unscaled magnitude.
+    """
+    wave_rest_query = wave_obs / (1.0 + redshift)
+    pixel_lnu = _resample_peak_factored(wave_rest, sed_broad, wave_rest_query, None) * scale
+    return lnu_to_fnu(pixel_lnu, dl_cm, redshift)
 
 
 #: Fractional spread in ``d(ln lambda)`` tolerated before a grid is called
@@ -1129,10 +2165,9 @@ _LOG_UNIFORM_RTOL = 1e-6
 def _require_log_uniform_grid(wave, caller: str) -> None:
     """Raise unless ``wave`` is uniform in ``ln(lambda)`` (#1742).
 
-    A no-op when ``wave`` is a tracer: a traced grid has no values to inspect at
-    trace time. That is a real gap rather than a safe default; it is narrow
-    because a spectroscopic wavelength grid is normally a fixed instrument array
-    closed over by the jitted function, not an argument traced through it.
+    The caller routes a traced grid elsewhere before calling this, because a traced
+    grid has no values to inspect at trace time (#2847). This helper only sees
+    concrete grids.
 
     Parameters
     ----------
@@ -1142,8 +2177,6 @@ def _require_log_uniform_grid(wave, caller: str) -> None:
         Function name, quoted in the error so the message names the API the user
         actually called.
     """
-    if isinstance(wave, jax.core.Tracer):
-        return
     w = np.asarray(wave, dtype=np.float64)
     if w.size < 3 or first_invalid_wavelength(w) is not None:
         return  # not a grid this check can speak about; let the caller fail
@@ -1200,8 +2233,8 @@ def velocity_broaden(
     Raises
     ------
     ValueError
-        If ``wave`` is not uniform in ``ln(lambda)`` and is concrete at trace
-        time. Resample onto a log grid first.
+        If ``wave`` is concrete and not uniform in ``ln(lambda)``. Resample onto a
+        log grid first.
 
     Notes
     -----
@@ -1228,9 +2261,12 @@ def velocity_broaden(
     instead, on the reasoning recorded in :mod:`tengri.forward.approx_policy`:
     a silently-defaulting read is worse than a loud failure.
 
-    The check is skipped when ``wave`` is a tracer, since a traced grid cannot
-    be inspected at trace time. Under ``jax.jit`` with a concrete (closed-over)
-    grid (the usual case for a fixed instrument grid) it still fires.
+    A traced ``wave`` cannot be inspected at trace time, so it takes the piecewise
+    path of :func:`broaden_velocity_only` instead, which reads the pixel scale per
+    pixel and so is correct on any increasing grid. On a log-uniform grid that path
+    equals the single FFT (the piecewise bins share one sigma). Under ``jax.jit``
+    with a concrete (closed-over) grid, the usual case for a fixed instrument grid,
+    the check still fires.
 
     Examples
     --------
@@ -1243,21 +2279,28 @@ def velocity_broaden(
     True
 
     """
+    if isinstance(wave, jax.core.Tracer):
+        return broaden_velocity_only(flux, wave, sigma_km_s)
     _require_log_uniform_grid(wave, "velocity_broaden")
-    return _velocity_broaden_impl(flux, wave, sigma_km_s)
+    sigma_bound = _lsf_sigma_bound_kms(sigma_v_kms=sigma_km_s)
+    pad = _lsf_pad_pixels(wave, flux.shape[0], sigma_bound)
+    return _velocity_broaden_impl(flux, wave, sigma_km_s, pad=pad)
 
 
-@jax.jit
+@partial(jax.jit, static_argnames=("pad",))
 def _velocity_broaden_impl(
     flux: jnp.ndarray,
     wave: jnp.ndarray,
     sigma_km_s: float,
+    *,
+    pad: int,
 ) -> jnp.ndarray:
     """FFT convolution for :func:`velocity_broaden`, with the check already done.
 
     Split out so the grid check runs on concrete values: the public function was
     itself ``@jax.jit``, which makes ``wave`` a tracer inside it, and a guard that
-    can never see its argument is not a guard (#1742).
+    can never see its argument is not a guard (#1742). ``pad`` is the static kernel
+    margin from :func:`_lsf_pad_pixels` (#2832).
     """
     sigma_v = sigma_km_s / _C_KM_S  # fractional velocity dispersion
 
@@ -1268,16 +2311,7 @@ def _velocity_broaden_impl(
     # Gaussian kernel width in pixels
     sigma_pix = sigma_v / dlnwave
 
-    # Build Gaussian kernel in Fourier space (faster than real-space)
-    n = len(flux)
-    freq = jnp.fft.rfftfreq(n)
-    kernel_ft = jnp.exp(-2.0 * jnp.pi**2 * sigma_pix**2 * freq**2)
-
-    # FFT convolution
-    flux_ft = jnp.fft.rfft(flux)
-    broadened = jnp.fft.irfft(flux_ft * kernel_ft, n=n)
-
-    return broadened
+    return _gaussian_fft_convolve(flux, sigma_pix, pad)
 
 
 # ── Speed of light in Angstrom/s (for frequency conversions) ──────

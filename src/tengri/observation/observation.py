@@ -19,6 +19,7 @@ import jax.numpy as jnp
 from tengri._cache_keys import KeyPolicy, content, derive_key
 from tengri.observation.line_flux_data import LineFluxData
 from tengri.observation.line_ratio_data import LineRatioData
+from tengri.observation.line_treatment import LineTreatment
 from tengri.observation.noise_model import NoiseModel
 from tengri.observation.photometry_config import Photometry
 from tengri.observation.spectral_indices import SpectralIndexData
@@ -167,6 +168,40 @@ def _instrument_only_rest_sed(state) -> jnp.ndarray:
     )
 
 
+#: The one wording of the refusal, raised at build time (``SEDModel``) and at
+#: projection time (a direct :func:`project_spectrum_kernel_split` caller).
+NEBULAR_LINES_OFF_NEEDS_FRACTION = (
+    "Spectroscopy(nebular_lines=False) needs a cue nebular component with "
+    "publish_line_fraction=True"
+)
+
+
+def _nebular_lines_rest_sed(state) -> jnp.ndarray:
+    """Attenuated rest-frame nebular line light, ``sed_nebular * nebular_line_frac``.
+
+    Parameters
+    ----------
+    state : ForwardState
+        Orchestrator output; reads ``state.derived["sed_nebular"]`` and
+        ``["nebular_line_frac"]``.
+
+    Returns
+    -------
+    ndarray, shape (n_wave,)
+        Line light [erg/s/Hz], pre-IGM.
+
+    Raises
+    ------
+    ValueError
+        If ``nebular_line_frac`` was not published.
+    """
+    derived = getattr(state, "derived", None)
+    frac = None if derived is None else derived.get("nebular_line_frac")
+    if frac is None:
+        raise ValueError(NEBULAR_LINES_OFF_NEEDS_FRACTION + ".")
+    return jnp.asarray(derived["sed_nebular"]) * jnp.asarray(frac)
+
+
 def _split_stellar_and_instrument_only_sed(
     state, sed_spec: jnp.ndarray, igm_trans: jnp.ndarray | None
 ) -> tuple[jnp.ndarray, jnp.ndarray]:
@@ -182,7 +217,7 @@ def _split_stellar_and_instrument_only_sed(
     (continuum and lines, ``state.derived["sed_nebular"]``) and shock
     emission (``state.derived["sed_shock"]``) satisfy neither: both are
     painted onto the rest-frame grid at their own intrinsic gas width
-    (``neb_eline_sigma_kms``, e.g. the ``line_sigma_kms`` argument of
+    (``eline_sigma_kms``, e.g. the ``line_sigma_kms`` argument of
     ``NebularBackend.predict_nebular_sed``) with no dependence on the
     stellar template library or the stellar LOSVD.
 
@@ -322,6 +357,80 @@ def _split_stellar_and_instrument_only_sed_pre_igm(
     return sed_stellar_rest, sed_instrument_only_rest
 
 
+def _project_stellar_on_lattice(
+    state,
+    sed_rest: jnp.ndarray,
+    igm_trans: jnp.ndarray | None,
+    wave_rest: jnp.ndarray,
+    wave_obs: jnp.ndarray,
+    redshift,
+    dl_cm,
+    *,
+    sigma_v_kms,
+    lines_rest: jnp.ndarray | None,
+    z_window: tuple[float, float] | None,
+    lattice_window: tuple[float, int] | None,
+    conserving: bool,
+    has_lyc_edge: bool,
+    cal_coeffs: jnp.ndarray | None,
+    cal_wave_range: tuple[float, float] | None,
+) -> jnp.ndarray:
+    """Kernel split with no instrument resolution (#3436).
+
+    The exact unbroadened projection of the whole attenuated SED (the sigma = 0 path)
+    carries the baseline. The stellar group's sigma_v and IGM effect is added as a
+    correction on the ln-lambda lattice (``sigma_v_lattice_correction``).
+    The instrument-only group takes the IGM and no broadening.
+    """
+    from tengri.observation.calibration import apply_calibration
+    from tengri.observation.spectrum import (
+        _concrete_z_range,
+        lattice_span,
+        project_spectrum,
+        sigma_v_lattice_correction,
+    )
+
+    if igm_trans is None:
+        sed_stellar, _ = _split_stellar_and_instrument_only_sed(state, sed_rest, None)
+        transmit = None
+    else:
+        sed_stellar, _ = _split_stellar_and_instrument_only_sed_pre_igm(state, sed_rest)
+        transmit = igm_trans
+    sed_lines_removed = sed_rest if lines_rest is None else sed_rest - lines_rest
+    sed_total = sed_lines_removed if transmit is None else sed_lines_removed * transmit
+    span = (
+        lattice_window
+        if lattice_window is not None
+        else lattice_span(wave_obs, *_concrete_z_range(redshift, z_window))
+    )
+    flux = project_spectrum(
+        sed_total,
+        wave_rest,
+        wave_obs,
+        redshift,
+        dl_cm,
+        conserving=conserving,
+        has_lyc_edge=has_lyc_edge,
+    ) + sigma_v_lattice_correction(
+        sed_stellar,
+        transmit,
+        wave_rest,
+        wave_obs,
+        redshift,
+        dl_cm,
+        sigma_v_kms=sigma_v_kms,
+        span=span,
+        conserving=conserving,
+        has_lyc_edge=has_lyc_edge,
+    )
+    if cal_coeffs is not None:
+        wmin, wmax = (
+            cal_wave_range if cal_wave_range is not None else (wave_obs.min(), wave_obs.max())
+        )
+        flux = apply_calibration(flux, wave_obs, cal_coeffs, wmin, wmax)
+    return flux
+
+
 def project_spectrum_kernel_split(
     state,
     sed_rest: jnp.ndarray,
@@ -340,6 +449,11 @@ def project_spectrum_kernel_split(
     cal_wave_range: tuple[float, float] | None = None,
     conserving: bool = False,
     resolution_matrix: object | None = None,
+    window_z: float | None = None,
+    lsf_pad_pixels: int | None = None,
+    nebular_lines: bool = True,
+    z_window: tuple[float, float] | None = None,
+    lattice_window: tuple[float, int] | None = None,
 ) -> jnp.ndarray:
     r"""Project a rest-frame SED to an observed spectrum with the #2519/#2526/#2589 kernel split.
 
@@ -439,9 +553,10 @@ def project_spectrum_kernel_split(
       single-kernel :func:`~tengri.observation.spectrum.project_spectrum`
       banded branch and summed -- equal to ``R @ (stellar_broadened +
       instrument_only)`` exactly.
-    - ``resolution`` is ``None``: no LSF is configured at all, so
-      ``sigma_v_kms``/``sigma_lib_kms``/``lsf_scale`` all have zero effect
-      and there is nothing to split.
+    - ``resolution`` is ``None``: no instrument kernel is configured.
+      ``sigma_v_kms`` broadens the stellar group at library resolution on the
+      ln-lambda lattice (#3436), and the instrument-only group takes no broadening.
+      ``sigma_lib_kms`` and ``lsf_scale`` have no effect.
     - Otherwise, the default Gaussian LSF path: the stellar piece gets the
       full kernel (:math:`\sigma_v,\sigma_{\rm inst}\cdot\text{lsf\_scale},
       \sigma_{\rm lib}`); the instrument-only piece gets
@@ -493,6 +608,26 @@ def project_spectrum_kernel_split(
     resolution_matrix : BandedMatrix or None
         Banded instrument-response operator; when given, replaces the
         Gaussian LSF (see the banded case above).
+    lsf_pad_pixels : int or None, optional
+        Static padding [pixels] for the observed-grid LSF (see
+        :func:`~tengri.observation.spectrum.apply_lsf`). ``None`` derives it from the
+        grid and the kernel sigma. The rest-grid sigma_v pass always derives its own
+        padding from the rest grid.
+    window_z : float or None, optional
+        Concrete redshift at which the rest-grid sigma_v pass is cropped to the
+        observed window (#2832). It must equal ``redshift`` at run time: the caller
+        asserts this, because a traced ``redshift`` cannot be checked here. ``None``
+        (or a traced grid) keeps the full-grid pass.
+    nebular_lines : bool, default True
+        ``False`` drops the nebular emission lines from the spectrum
+        (``Spectroscopy(nebular_lines=False)``): the attenuated line light
+        :math:`f\,S_{\rm neb}` is subtracted from the instrument-only group,
+        where :math:`f` is ``state.derived["nebular_line_frac"]`` and
+        :math:`S_{\rm neb}` the dust-republished ``sed_nebular``. The stellar
+        piece is computed as before, so the stellar light is untouched. Exact
+        because the dust components that republish ``sed_nebular`` multiply it
+        by one transmission, so the line share is the same before and after
+        the screen. A Python flag, fixed at build time.
 
     Returns
     -------
@@ -545,13 +680,45 @@ def project_spectrum_kernel_split(
            Redshift z ~ 3: Survey Description and Full Data Set."
            ApJ, 592, 728. arXiv:astro-ph/0305378.
     """
-    from tengri.observation.spectrum import broaden_velocity_only, project_spectrum
+    from tengri.observation.spectrum import (
+        _serves_on_lattice,
+        broaden_velocity_only,
+        broaden_velocity_only_window,
+        compute_spectrum,
+        instrument_stage_on_pixels,
+        project_spectrum,
+        rest_grid_observed_window,
+    )
 
     # A photoionized backend publishes ``lyc_transmission`` whenever it masked
     # the Lyman continuum, so the SED is a step at the Lyman edge: read the
     # straddling model cell as that step, as photometry does (#2447).
     derived = getattr(state, "derived", None)
     has_lyc_edge = derived is not None and derived.get("lyc_transmission") is not None
+    # Rest-frame line light to drop from the instrument-only group (None keeps the lines).
+    lines_rest = None if nebular_lines else _nebular_lines_rest_sed(state)
+
+    if _serves_on_lattice(resolution, resolution_matrix, sigma_v_kms):
+        # No instrument kernel: sigma_v and the IGM act on the ln-lambda lattice (#3436).
+        if z_window is None and window_z is not None:
+            z_window = (float(window_z), float(window_z))
+        return _project_stellar_on_lattice(
+            state,
+            sed_rest,
+            igm_trans,
+            wave_rest,
+            wave_obs,
+            redshift,
+            dl_cm,
+            sigma_v_kms=sigma_v_kms,
+            lines_rest=lines_rest,
+            z_window=z_window,
+            lattice_window=lattice_window,
+            conserving=conserving,
+            has_lyc_edge=has_lyc_edge,
+            cal_coeffs=cal_coeffs,
+            cal_wave_range=cal_wave_range,
+        )
 
     if igm_trans is None:
         # No IGM component: T=1 everywhere, structurally -- #2589 has nothing
@@ -562,6 +729,8 @@ def project_spectrum_kernel_split(
             sed_stellar, sed_instrument_only = _split_stellar_and_instrument_only_sed(
                 state, sed_atten, igm_trans
             )
+            if lines_rest is not None:
+                sed_instrument_only = sed_instrument_only - lines_rest
             flux_stellar = project_spectrum(
                 sed_stellar,
                 wave_rest,
@@ -571,6 +740,7 @@ def project_spectrum_kernel_split(
                 resolution=resolution,
                 sigma_lib_kms=sigma_lib_kms,
                 n_bins=n_bins,
+                lsf_pad_pixels=lsf_pad_pixels,
                 sigma_v_kms=sigma_v_kms,
                 cal_coeffs=None,
                 conserving=conserving,
@@ -586,6 +756,7 @@ def project_spectrum_kernel_split(
                 resolution=resolution,
                 sigma_lib_kms=sigma_lib_kms,
                 n_bins=n_bins,
+                lsf_pad_pixels=lsf_pad_pixels,
                 sigma_v_kms=0.0,
                 cal_coeffs=None,
                 conserving=conserving,
@@ -595,7 +766,7 @@ def project_spectrum_kernel_split(
             flux = flux_stellar + flux_instrument_only
         elif resolution is None:
             flux = project_spectrum(
-                sed_atten,
+                sed_atten if lines_rest is None else sed_atten - lines_rest,
                 wave_rest,
                 wave_obs,
                 redshift,
@@ -603,6 +774,7 @@ def project_spectrum_kernel_split(
                 resolution=None,
                 sigma_lib_kms=sigma_lib_kms,
                 n_bins=n_bins,
+                lsf_pad_pixels=lsf_pad_pixels,
                 sigma_v_kms=sigma_v_kms,
                 cal_coeffs=None,
                 conserving=conserving,
@@ -612,6 +784,8 @@ def project_spectrum_kernel_split(
             sed_stellar, sed_instrument_only = _split_stellar_and_instrument_only_sed(
                 state, sed_atten, igm_trans
             )
+            if lines_rest is not None:
+                sed_instrument_only = sed_instrument_only - lines_rest
             resolution_scaled = resolution / lsf_scale
             flux_stellar = project_spectrum(
                 sed_stellar,
@@ -622,6 +796,7 @@ def project_spectrum_kernel_split(
                 resolution=resolution_scaled,
                 sigma_lib_kms=sigma_lib_kms,
                 n_bins=n_bins,
+                lsf_pad_pixels=lsf_pad_pixels,
                 sigma_v_kms=sigma_v_kms,
                 cal_coeffs=None,
                 conserving=conserving,
@@ -636,6 +811,7 @@ def project_spectrum_kernel_split(
                 resolution=resolution_scaled,
                 sigma_lib_kms=0.0,
                 n_bins=n_bins,
+                lsf_pad_pixels=lsf_pad_pixels,
                 sigma_v_kms=0.0,
                 cal_coeffs=None,
                 conserving=conserving,
@@ -651,9 +827,23 @@ def project_spectrum_kernel_split(
         sed_stellar_rest, sed_instrument_only_rest = (
             _split_stellar_and_instrument_only_sed_pre_igm(state, sed_rest)
         )
-        sed_stellar_v = broaden_velocity_only(sed_stellar_rest, wave_rest, sigma_v_kms, n_bins)
+        # The rest-grid pass only has to be exact where the observed grid reads it (#2832):
+        # with a concrete ``window_z`` and concrete grids, broaden the rest-frame window the
+        # observed range maps into, leaving the rest unbroadened. ``window_z=None`` or a
+        # traced grid keeps the full-grid pass.
+        window = (
+            None if window_z is None else rest_grid_observed_window(wave_rest, wave_obs, window_z)
+        )
+        if window is None:
+            sed_stellar_v = broaden_velocity_only(sed_stellar_rest, wave_rest, sigma_v_kms, n_bins)
+        else:
+            sed_stellar_v = broaden_velocity_only_window(
+                sed_stellar_rest, wave_rest, sigma_v_kms, n_bins, *window
+            )
         sed_stellar = sed_stellar_v * igm_trans
         sed_instrument_only = sed_instrument_only_rest * igm_trans
+        if lines_rest is not None:
+            sed_instrument_only = sed_instrument_only - lines_rest * igm_trans
 
         if resolution_matrix is not None:
             flux_stellar = project_spectrum(
@@ -665,6 +855,7 @@ def project_spectrum_kernel_split(
                 resolution=resolution,
                 sigma_lib_kms=sigma_lib_kms,
                 n_bins=n_bins,
+                lsf_pad_pixels=lsf_pad_pixels,
                 sigma_v_kms=0.0,
                 cal_coeffs=None,
                 conserving=conserving,
@@ -680,6 +871,7 @@ def project_spectrum_kernel_split(
                 resolution=resolution,
                 sigma_lib_kms=sigma_lib_kms,
                 n_bins=n_bins,
+                lsf_pad_pixels=lsf_pad_pixels,
                 sigma_v_kms=0.0,
                 cal_coeffs=None,
                 conserving=conserving,
@@ -697,10 +889,33 @@ def project_spectrum_kernel_split(
                 resolution=None,
                 sigma_lib_kms=sigma_lib_kms,
                 n_bins=n_bins,
+                lsf_pad_pixels=lsf_pad_pixels,
                 sigma_v_kms=0.0,
                 cal_coeffs=None,
                 conserving=conserving,
                 has_lyc_edge=has_lyc_edge,
+            )
+        elif not conserving:
+            # Point-sampled pixels: resample each piece and apply the shared instrument
+            # stage on the pixel grid (#2958; the LUT runs the same function).
+            flux = instrument_stage_on_pixels(
+                compute_spectrum(
+                    sed_stellar, wave_rest, wave_obs, redshift, dl_cm, has_lyc_edge=has_lyc_edge
+                ),
+                compute_spectrum(
+                    sed_instrument_only,
+                    wave_rest,
+                    wave_obs,
+                    redshift,
+                    dl_cm,
+                    has_lyc_edge=has_lyc_edge,
+                ),
+                wave_obs=wave_obs,
+                resolution=resolution,
+                sigma_lib_kms=sigma_lib_kms,
+                lsf_scale=lsf_scale,
+                n_bins=n_bins,
+                lsf_pad_pixels=lsf_pad_pixels,
             )
         else:
             resolution_scaled = resolution / lsf_scale
@@ -713,6 +928,7 @@ def project_spectrum_kernel_split(
                 resolution=resolution_scaled,
                 sigma_lib_kms=sigma_lib_kms,
                 n_bins=n_bins,
+                lsf_pad_pixels=lsf_pad_pixels,
                 sigma_v_kms=0.0,
                 cal_coeffs=None,
                 conserving=conserving,
@@ -727,6 +943,7 @@ def project_spectrum_kernel_split(
                 resolution=resolution_scaled,
                 sigma_lib_kms=0.0,
                 n_bins=n_bins,
+                lsf_pad_pixels=lsf_pad_pixels,
                 sigma_v_kms=0.0,
                 cal_coeffs=None,
                 conserving=conserving,
@@ -758,6 +975,8 @@ class Observation:
         Photometric filter configuration.
     spectroscopy : Spectroscopy or None
         Spectroscopic instrument configuration.
+    line_treatment : LineTreatment
+        Emission-line treatment (mode, catalog, priors, kinematic groups). Default: off.
     noise : NoiseModel or None
         Noise model configuration (calibration floor, Student-t dof).
     line_fluxes : LineFluxData or None
@@ -776,6 +995,8 @@ class Observation:
         Photometric filter configuration.
     spectroscopy : Spectroscopy or None
         Spectroscopic instrument configuration.
+    line_treatment : LineTreatment
+        Emission-line treatment (mode, catalog, priors, kinematic groups). Default: off.
     noise : NoiseModel or None
         Noise model configuration.
     line_fluxes : LineFluxData or None
@@ -811,6 +1032,7 @@ class Observation:
 
     photometry: Photometry | None = None
     spectroscopy: Spectroscopy | None = None
+    line_treatment: LineTreatment = dataclasses.field(default_factory=LineTreatment)
     noise: NoiseModel | None = None
     line_fluxes: LineFluxData | None = None
     spectral_indices: SpectralIndexData | None = None
@@ -848,6 +1070,18 @@ class Observation:
             raise ValueError(
                 "Observation requires at least one of photometry, spectroscopy, "
                 "line_fluxes, line_ratios, or spectral_indices."
+            )
+        if (
+            self.line_treatment.mode != "off"
+            and self.spectroscopy is None
+            and self.photometry is None
+        ):
+            raise ValueError(
+                f"LineTreatment(mode={self.line_treatment.mode!r}) fits emission lines in "
+                "the spectrum or the bands, but this Observation has neither spectroscopy "
+                "nor photometry: the line parameters would register and nothing would read "
+                "them. Add spectroscopy=Spectroscopy(...) or photometry=Photometry(...), or "
+                "leave mode='off'."
             )
 
     def cache_key(self) -> tuple:
@@ -1250,7 +1484,9 @@ class Observation:
         wave_rest = sed_result.wavelength / (1.0 + z)
         fluxes = []
         for fw, ft in zip(self.photometry.filter_waves, self.photometry.filter_trans):
-            f = compute_flux_density(sed_result.sed, wave_rest, fw, ft, z, dl_cm)
+            f = compute_flux_density(
+                sed_result.sed, wave_rest, fw, ft, z, dl_cm, convention=self.photometry.convention
+            )
             fluxes.append(f)
         return jnp.array(fluxes)
 
@@ -1354,6 +1590,8 @@ class Observation:
         resample_z_ref: float | None = None,
         conserving: bool | None = None,
         observables_type=None,
+        window_z: float | None = None,
+        lattice_window: tuple[float, int] | None = None,
     ) -> dict[str, jnp.ndarray]:
         r"""Project an orchestrator :class:`ForwardState` into observable channels.
 
@@ -1419,6 +1657,10 @@ class Observation:
             :func:`build_observables_class`. When ``None``, returns a dict
             (backward-compat). When provided, populates and returns an instance
             of this class.
+        window_z : float or None, optional
+            Concrete redshift for the rest-grid sigma_v window (see
+            :func:`project_spectrum_kernel_split`, #2832). It must equal the
+            redshift of ``state``; ``None`` keeps the full-grid pass.
 
         Returns
         -------
@@ -1487,8 +1729,16 @@ class Observation:
         #
         # The rest-frame-photometry block does NOT use it either (#1115): the IGM is a
         # line-of-sight absorber, not part of the galaxy's rest-frame SED. See there.
-        igm_trans = (
-            state.derived.get("igm_transmission", None) if state.derived is not None else None
+        # The Milky Way foreground screen (#3140) is an observed-frame transmission
+        # too, so it joins the IGM factor here; the photometric block reads it
+        # inside ``project_photometry``.
+        from tengri.components.dust.foreground import combine_observed_transmission
+
+        igm_trans = combine_observed_transmission(
+            state.derived.get("igm_transmission", None) if state.derived is not None else None,
+            state.derived.get("foreground_transmission", None)
+            if state.derived is not None
+            else None,
         )
 
         out: dict[str, jnp.ndarray] = {}
@@ -1540,6 +1790,9 @@ class Observation:
                 cal_wave_range=cal_wave_range,
                 conserving=conserving,
                 resolution_matrix=self.spectroscopy.resolution_matrix,
+                window_z=window_z,
+                nebular_lines=self.spectroscopy.nebular_lines,
+                lattice_window=lattice_window,
             )
 
         # If observables_type is provided, populate and return the NamedTuple.
@@ -1704,11 +1957,10 @@ class Observation:
           the correction below always applies when nebular is present,
           gate or not; live means a PHOTOIONIZED backend, ``cue``/
           ``cloudy_grid``/``cb19``/``mappings`` — ``backend="baked_in"``
-          (``neb={'type': 'none'}``) and ``backend="shock"`` both put a
-          ``NebularSEDComponent`` in the chain but return from ``apply``
-          before ever reaching the ``neb_fesc`` masking block, so neither
-          counts), so no chunk can straddle the break. R2: each
-          consumer multiplies the raw chunks by the SAME shared factor,
+          (``neb={'type': 'none'}``) puts a ``NebularSEDComponent`` in the
+          chain but returns from ``apply`` before ever reaching the
+          ``neb_fesc`` masking block, so it does not count), so no chunk can straddle
+          the break. R2: each consumer multiplies the raw chunks by the SAME shared factor,
           ``stellar_subband_lyc_factor_precomp`` — published flat by
           ``NebularSEDComponent`` (``where(node<912, fesc, 1)``, the only
           rule available where there is no birth-cloud concept, e.g. the
@@ -2224,8 +2476,9 @@ class Observation:
         # phot_rest_fnu: the SED reprojected at z=0, d_L=10 pc, the galaxy as it is.
         from tengri.utils.physics_constants import TEN_PC_CM
 
-        cosmology_rest = 1.0 / (4.0 * jnp.pi * TEN_PC_CM**2)
-        phot_rest_fnu = _restband_lnu(state) * cosmology_rest
+        # 1/(4 pi (10 pc)^2) ~ 8e-41 is subnormal in float32, so it is applied as a
+        # log10 offset (#3361), never as a standalone linear factor.
+        phot_rest_fnu = apply_log10_scale(_restband_lnu(state), log10_flux_scale(0.0, TEN_PC_CM))
 
         # IGM / DLA attenuation. The IGM component publishes its full
         # transmission curve on the dense rest grid even under WavePrecomp, so
@@ -2254,27 +2507,28 @@ class Observation:
         # live, defeating the dead-code elimination that is the entire WavePrecomp
         # speedup: 108 us -> 1764 us since #932. Bit-identical at the z-nodes; a
         # fixed-z model has a single node and is exact.
-        igm_factor = state.derived.get("igm_phot_factor")
-        igm_trans = state.derived.get("igm_transmission")
+        # A foreground screen (#3140) depends on the SED's wavelength grid only through
+        # the transmission itself, so the z-tabulated IGM band factor cannot carry it.
+        # With a screen present the dense transmission is used, the same path the
+        # patchy/DLA fallback takes.
+        from tengri.components.dust.foreground import combine_observed_transmission
+
+        foreground_trans = state.derived.get("foreground_transmission")
+        igm_trans = combine_observed_transmission(
+            state.derived.get("igm_transmission"), foreground_trans
+        )
+        igm_factor = None if foreground_trans is not None else state.derived.get("igm_phot_factor")
         eff_waves = state.derived.get("filter_eff_waves")
-        fw_pad = ft_pad = None
+        bands = None
         from_dense_curve = igm_factor is None
         if igm_factor is None and igm_trans is not None and eff_waves is not None:
             # Fallback: patchy reionization / DLA read free parameters, so <T>_f
             # is not a function of redshift alone and cannot be tabulated.
-            fw_pad = state.derived.get("phot_filter_waves_padded")
-            ft_pad = state.derived.get("phot_filter_trans_padded")
-            if fw_pad is not None and ft_pad is not None:
-                from tengri.observation.photometry import lnu_filter_integral_batch
+            bands = state.derived.get("phot_band_spec")
+            if bands is not None:
+                from tengri.utils.band_projection import project_bands
 
-                igm_factor = lnu_filter_integral_batch(
-                    igm_trans,
-                    state.wave,
-                    fw_pad,
-                    ft_pad,
-                    z,
-                    convention=self.photometry.convention,
-                )
+                igm_factor = project_bands(igm_trans, state.wave, bands, z)
             else:
                 igm_factor = jnp.interp(jnp.asarray(eff_waves), state.wave, igm_trans)
         if igm_factor is not None:
@@ -2286,7 +2540,7 @@ class Observation:
             # for the dense curve, so it is reused over every band.
             rest_t = state.derived.get("igm_rest_transmission_precomp")
             reach = state.derived.get("igm_reach_filters_precomp")
-            if rest_t is None and from_dense_curve and fw_pad is not None:
+            if rest_t is None and from_dense_curve and bands is not None:
                 rest_t, reach = igm_trans, jnp.arange(igm_factor.shape[0])
             correction = 0.0
             if rest_t is not None and reach is not None:
@@ -2307,11 +2561,9 @@ class Observation:
                     rest_t,
                     reach,
                     state.wave,
-                    state.derived.get("phot_filter_waves_padded"),
-                    state.derived.get("phot_filter_trans_padded"),
+                    state.derived.get("phot_band_spec"),
                     z,
                     igm_factor,
-                    convention=self.photometry.convention,
                 )
                 neb_chunks = state.derived.get("nebular_phot_lnu_subband_screened_precomp")
                 if neb_chunks is not None:
@@ -2348,18 +2600,98 @@ class Observation:
             return observables_type(phot_fnu, phot_rest_fnu)
         return out
 
+    def _lut_lsf_fnu(
+        self,
+        total_lnu,
+        nebular_lnu,
+        log10_cos,
+        igm_factor,
+        *,
+        sigma_lib_kms,
+        lsf_scale,
+    ):
+        """Observed F_nu on the pixel grid after IGM and the exact path's instrument stage.
+
+        Stage 3 of the exact path. The velocity dispersion (stage 1) is already in the
+        stellar family, which the stellar component broadens on the model grid before
+        sampling. The two buckets follow the exact path's assignment: the
+        instrument-only bucket is the dust-attenuated nebular emission and the stellar
+        bucket is the remainder of the sum.
+
+        Parameters
+        ----------
+        total_lnu : ndarray, shape (n_pix,)
+            Sum of every dust-attenuated per-pixel family [erg/s/Hz].
+        nebular_lnu : ndarray, shape (n_pix,)
+            Dust-attenuated nebular family, the instrument-only bucket [erg/s/Hz].
+        log10_cos : float or traced scalar
+            log10 of the cosmology factor ``(1 + z) / (4 pi d_L^2)``.
+        igm_factor : ndarray, shape (n_pix,), or None
+            Observed-frame IGM transmission at the pixels; ``None`` when no IGM is set.
+        sigma_lib_kms : float or ndarray, shape (n_pix,)
+            SSP library resolution [km/s].
+        lsf_scale : float or traced scalar
+            Multiplicative scale on the instrument width.
+
+        Returns
+        -------
+        ndarray, shape (n_pix,)
+            Observed F_nu [erg/s/cm^2/Hz] before calibration.
+
+        Raises
+        ------
+        ValueError
+            If the observation carries a banded resolution matrix. The LUT cannot carry
+            a banded operator; ``SEDModel`` falls back to the exact path at build time.
+
+        Notes
+        -----
+        **JIT-compatible**: yes; the branch on ``resolution_matrix`` is structural.
+
+        The stage order :math:`\\sigma_v \to` IGM :math:`\to` instrument holds on the LUT
+        as on the exact path.
+        """
+        from tengri.observation.spectrum import instrument_stage_on_pixels
+
+        spectro = self.spectroscopy
+        if spectro.resolution_matrix is not None:
+            raise ValueError(
+                "the spectrum LUT cannot apply a banded resolution_matrix; "
+                "build with approx=None for this observation (#2958)."
+            )
+        stellar_fnu = apply_log10_scale(total_lnu - nebular_lnu, log10_cos)
+        nebular_fnu = apply_log10_scale(nebular_lnu, log10_cos)
+        if igm_factor is not None:
+            stellar_fnu = stellar_fnu * igm_factor
+            nebular_fnu = nebular_fnu * igm_factor
+        return instrument_stage_on_pixels(
+            stellar_fnu,
+            nebular_fnu,
+            wave_obs=spectro.wave_obs,
+            resolution=spectro.resolution,
+            sigma_lib_kms=sigma_lib_kms,
+            lsf_scale=lsf_scale,
+        )
+
     def predict_spectrum_via_precomp(
         self,
         state,
         params,
         *,
         observables_type=None,
+        sigma_lib_kms=0.0,
+        lsf_scale=1.0,
     ):
         """Project spectrum observables via the spectrum LUT.
 
         Opt-in fast path for ``approx=SpectrumPrecomp()``. Sums all ``*_spec_lnu_precomp``
         keys present in ``state.derived`` and applies the cosmology factor
-        ``(1+z)/(4π·dl²)`` to convert to observed F_ν.
+        ``(1+z)/(4π·dl²)`` to convert to observed F_ν. It runs the exact path's three
+        stages in the same order: the stellar velocity dispersion is already in the
+        stellar family (broadened on the model grid by the stellar component), the IGM
+        factor multiplies next, and the instrument stage runs on the pixel grid via
+        :func:`~tengri.observation.spectrum.instrument_stage_on_pixels`. With
+        ``resolution=None`` there is no instrument stage.
 
         Parameters
         ----------
@@ -2372,6 +2704,10 @@ class Observation:
             Per-model :class:`Observables` NamedTuple class (from
             :meth:`SEDModel.Observables`). When provided, returns an
             instance; when ``None``, returns a dict.
+        sigma_lib_kms : float or ndarray, shape (n_pix,), default 0.0
+            SSP library resolution [km/s] subtracted from the stellar bucket.
+        lsf_scale : float or traced scalar, default 1.0
+            Multiplicative scale on the instrument width (#2526).
 
         Returns
         -------
@@ -2422,6 +2758,9 @@ class Observation:
         t_diff = state.derived.get("dust_spec_diff_transmission_precomp")
         t_single = state.derived.get("dust_spec_transmission_precomp")
         per_age = state.derived.get("stellar_spec_lnu_per_age_precomp")
+        # The instrument-only bucket (nebular emission after dust), mirroring the exact
+        # path's ``sed_nebular`` group; the stellar bucket is the remainder.
+        nebular_dust = nebular_phi
 
         if t_bc is not None and t_diff is not None and per_age is not None:
             # Two-component (Charlot & Fall): each node mixes the young population
@@ -2436,10 +2775,12 @@ class Observation:
             # publishes its screen at the pixels, the interval mixture weighted by
             # each interval's share of the ionizing luminosity.
             nebular_attenuated = state.derived["dust_spec_neb_transmission_precomp"] * nebular_phi
+            nebular_dust = nebular_attenuated
             total_spec_lnu = stellar_attenuated + nebular_attenuated + unattenuated
         elif t_single is not None:
             # Single-component: uniform screen T(λ_pix) on the attenuable bucket.
             total_spec_lnu = dust_attenuable * t_single + unattenuated
+            nebular_dust = nebular_phi * t_single
         # else: no dust LUT published, leave total_spec_lnu unattenuated.
 
         # Apply cosmology: observed F_ν = L_ν / (4π·d_L²) × (1 + z)
@@ -2448,13 +2789,13 @@ class Observation:
         )
         dl_cm = jnp.asarray(luminosity_distance(z)).reshape(())
         log10_cos = log10_flux_scale(z, dl_cm)
-        spec_fnu = apply_log10_scale(total_spec_lnu, log10_cos)
+        spectro = self.spectroscopy
 
         # spec_rest_fnu: same LUT sum projected at z=0, d_L=10pc.
         from tengri.utils.physics_constants import TEN_PC_CM
 
-        cosmology_rest = 1.0 / (4.0 * jnp.pi * TEN_PC_CM**2)
-        spec_rest_fnu = total_spec_lnu * cosmology_rest
+        # Log10 offset for the same reason as phot_rest_fnu (#3361).
+        spec_rest_fnu = apply_log10_scale(total_spec_lnu, log10_flux_scale(0.0, TEN_PC_CM))
 
         # IGM / DLA attenuation. Unlike the photometry LUT, the spectrum LUT is
         # per-pixel, so the observed-frame transmission is applied *exactly*:
@@ -2474,8 +2815,22 @@ class Observation:
             # Fallback: patchy / DLA read free parameters, so the transmission is
             # not a function of redshift alone and cannot be tabulated.
             igm_factor = jnp.interp(jnp.asarray(eff_waves), state.wave, igm_trans)
-        if igm_factor is not None:
-            spec_fnu = spec_fnu * igm_factor
+        # Without a resolution there is no instrument kernel: the un-convolved sample,
+        # bit-for-bit as before #2958. With one, the exact path's instrument stage runs on
+        # the pixel grid (see ``_lut_lsf_fnu``); sigma_v is already in the stellar family.
+        if spectro.resolution is None:
+            spec_fnu = apply_log10_scale(total_spec_lnu, log10_cos)
+            if igm_factor is not None:
+                spec_fnu = spec_fnu * igm_factor
+        else:
+            spec_fnu = self._lut_lsf_fnu(
+                total_spec_lnu,
+                nebular_dust,
+                log10_cos,
+                igm_factor,
+                sigma_lib_kms=sigma_lib_kms,
+                lsf_scale=lsf_scale,
+            )
 
         # Flux calibration, the same Chebyshev polynomial the exact path applies
         # inside ``project_spectrum`` (#1046). The LUT path must apply it itself:
@@ -2563,6 +2918,7 @@ _OBSERVATION_CACHE_KEY_POLICY: KeyPolicy = {
     "spectroscopy": content(
         "spectroscopic instrument configuration defines the wavelength grid and resolution"
     ),
+    "line_treatment": content("emission-line treatment changes the likelihood"),
     "noise": content("noise model configuration affects likelihood calculation"),
     "line_fluxes": content("observed emission line fluxes contribute to the likelihood"),
     "spectral_indices": content("observed spectral indices contribute to the likelihood"),

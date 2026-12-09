@@ -49,7 +49,7 @@ def _spec():
     return Parameters(
         mean_sfh_type="tsnorm",
         sfh_tsnorm_log_total_mass=Uniform(7.0, 12.5),
-        sfh_tsnorm_peak_lbt_gyr=Uniform(0.5, 12.0),
+        sfh_tsnorm_peak_lbt_frac=Uniform(0.0362663, 0.870392),
         sfh_tsnorm_width_gyr=Uniform(0.2, 5.0),
         sfh_tsnorm_skew=Uniform(-1.0, 1.0),
         sfh_tsnorm_trunc=Uniform(1.0, 10.0),
@@ -101,16 +101,16 @@ def test_string_convention_accepted(ssp):
 
 
 @_skip
-def test_waveprecomp_rejects_energy_convention(ssp):
-    """WavePrecomp LUT path refuses energy rather than silently using Bessell."""
+def test_waveprecomp_serves_energy_convention(ssp):
+    """The WavePrecomp LUT builds under the energy convention and predicts positive fluxes."""
     obs = Observation(photometry=Photometry.from_names(_NAMES, convention="energy"))
-    with pytest.raises(NotImplementedError, match="bessell"):
-        SEDModel(
-            spec=_spec(),
-            ssp_data=ssp,
-            observation=obs,
-            approx=WavePrecomp(z_min=0.0, z_max=1.0, n_z=50),
-        )
+    m = SEDModel(
+        spec=_spec(),
+        ssp_data=ssp,
+        observation=obs,
+        approx=WavePrecomp(z_min=0.0, z_max=1.0, n_z=50),
+    )
+    assert np.all(np.asarray(m.predict_photometry(_PARAMS)) > 0)
 
 
 @_skip

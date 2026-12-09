@@ -34,10 +34,16 @@ Axis semantics
 
 Runtime normalization
 ---------------------
-The stored template is *shape-only*. At runtime the module divides by the
-trapezoidal integral over frequency and multiplies by
-``L_bol * agn_torus_frac``, matching
-:mod:`tengri.components.agn.nenkova_agnfitter`.
+CLUMPY fluxes are normalized to the bolometric AGN flux ``F_AGN = L / 4 pi D^2`` in
+every direction (Nenkova et al. 2008, ApJ 685, 160, Sect. 2 and 3.6), so the records
+share one scale across inclination; the AGNfitter-rX reductions are linear means on it
+(``NK0_mean_3p`` averaged over its optical-depth axis is ``NK0_mean_2p`` to 5e-4).
+The template is therefore emitted as two factors
+(``_torus_inclination.torus_lnu_anisotropic``): the shape of the records normalized to
+unit power and interpolated as before, and the records' own powers over their model's
+mean, a scalar table interpolated with the same node-exact PCHIP. The angle-integrated
+torus power is ``L_bol * agn_torus_frac``, each sightline keeps the library's flux
+relative to the others, and the shape between nodes is the per-sightline one exactly.
 
 References
 ----------
@@ -57,10 +63,29 @@ from collections.abc import Callable
 import jax.numpy as jnp
 import numpy as np
 
-from tengri.components.agn._params import DEFAULT_AGN_COS_INC, DEFAULT_AGN_LOG_LBOL
-from tengri.components.agn._template_grid import TorusTemplateGrid, torus_lnu_from_grid
+from tengri.components.agn._params import (
+    DEFAULT_AGN_COS_INC,
+    DEFAULT_AGN_LOG_LBOL,
+    DEFAULT_AGN_TORUS_FRAC,
+)
+from tengri.components.agn._template_grid import (
+    TorusTemplateGrid,
+    cache_per_float_dtype,
+    loaded_template,
+)
+from tengri.components.agn._torus_inclination import (
+    TorusInclination,
+    anisotropy_values,
+    torus_lnu_anisotropic,
+)
+
+#: The library's inclination axis: the records share one radiative-transfer scale
+#: across inclination, so the template carries its anisotropy as a scalar factor
+#: (``_torus_inclination.torus_lnu_anisotropic``).
+TORUS_INCLINATION = TorusInclination(axis=0, variable="cos_inc")
 
 __all__ = [
+    "TORUS_INCLINATION",
     "create_nenkova_agnfitter_3p_from_grid",
     "nenkova_agnfitter_3p_sed",
 ]
@@ -102,7 +127,7 @@ def _load_nenkova_agnfitter_3p_arrays(grid_path: str) -> dict:
         }
 
 
-@functools.cache
+@cache_per_float_dtype
 def load_nenkova_agnfitter_3p_grid(grid_path: str) -> TorusTemplateGrid:
     """Load a ``NK0_mean_3p`` grid HDF5 into a :class:`TorusTemplateGrid` pytree.
 
@@ -144,9 +169,12 @@ def load_nenkova_agnfitter_3p_grid(grid_path: str) -> TorusTemplateGrid:
     cos_inc_axis_np = cos_inc_axis_np[order]
     template_reordered_np = grid_np[order]
     return TorusTemplateGrid(
-        template=template_reordered_np,
+        template=loaded_template(template_reordered_np),
         axes=(cos_inc_axis_np, oa_np, tv_np),
         wave_grid=wave_np,
+        anisotropy=anisotropy_values(
+            template_reordered_np, wave_np, (cos_inc_axis_np, oa_np, tv_np), TORUS_INCLINATION
+        ),
     )
 
 
@@ -157,7 +185,7 @@ def nenkova_agnfitter_3p_sed_from_grid(
     agn_cos_inc: float = DEFAULT_AGN_COS_INC,
     agn_oa_nenkova: float = _DEFAULT_AGN_OA_NENKOVA,
     agn_tv_nenkova: float = _DEFAULT_AGN_TV_NENKOVA,
-    agn_torus_frac: float = 0.5,
+    agn_torus_frac: float = DEFAULT_AGN_TORUS_FRAC,
     **_kwargs,
 ) -> jnp.ndarray:
     r"""``NK0_mean_3p`` (AGNfitter-rX) torus SED at a single (incl, oa, tv) node.
@@ -186,13 +214,17 @@ def nenkova_agnfitter_3p_sed_from_grid(
     -----
     .. math::
 
-        L_\nu(\lambda) = L_{\rm bol}\,f_{\rm torus}\,
-                         \frac{T(\lambda,\,\cos i,\,\theta_{\rm oa},\,\tau_V)}
-                              {\int T(\nu,\,\cos i,\,\theta_{\rm oa},\,\tau_V)\,\mathrm{d}\nu}
+        L_\nu(\lambda;\,\mu) = L_{\rm bol}\,f_{\rm torus}\,
+                               \frac{T(\lambda;\,\mu)}{\int T(\nu;\,\mu)\,\mathrm{d}\nu}\,
+                               \frac{a(\mu)}{\bar a}, \qquad
+        \bar a = \int_0^1 a(\mu)\,\mathrm{d}\mu,
 
-    where :math:`T` is the tabulated template (node-exact at grid points
-    via monotone-cubic interpolation) and the integral is evaluated on
-    the (sorted) frequency grid corresponding to ``wavelength``.
+    where :math:`T` is the tabulated template at the parameter point (node-exact PCHIP),
+    :math:`\mu = \cos i`, the frequency integral is that of the interpolant on the
+    template's own wavelength nodes, and :math:`a` is each record's own power over its
+    model's mean, interpolated with the same PCHIP. The angle-integrated power is
+    :math:`f_{\rm torus} L_{\rm bol}`; along :math:`\mu` the torus carries
+    :math:`f_{\rm torus} L_{\rm bol}\,a(\mu)/\bar a`.
 
     **JIT-compatible**: yes.
 
@@ -202,10 +234,18 @@ def nenkova_agnfitter_3p_sed_from_grid(
     averaging only); for the complete five-parameter CLUMPY space, use the
     original library directly.
     """
-    return torus_lnu_from_grid(
+    # Anisotropy restored here (#2851). Provenance: AGNfitter-rX NK0_mean_3p.pickle (tag
+    # AGNfitter-rX_v0.1, models/TORUS), field 'SED' per inclination, repackaged in
+    # nenkova_agnfitter_3p_torus_grid.h5 'template'; CLUMPY fluxes are normalized to F_AGN = L / 4
+    # pi D^2 in every
+    # direction (Nenkova et al. 2008, ApJ 685, 160, Sect. 2 and 3.6), so the records share
+    # one scale. Sightline: 'incl_axis' is the inclination i from the polar axis [deg]
+    # (0 face-on), stored here as cos i, ascending, axis 0.
+    return torus_lnu_anisotropic(
         grid,
         wavelength,
         (agn_cos_inc, agn_oa_nenkova, agn_tv_nenkova),
+        TORUS_INCLINATION,
         agn_log_lbol=agn_log_lbol,
         agn_torus_frac=agn_torus_frac,
     )
@@ -262,7 +302,7 @@ def load_nenkova_agnfitter_3p_default_grid() -> TorusTemplateGrid:
     return load_nenkova_agnfitter_3p_grid(_find_nenkova_agnfitter_3p_grid())
 
 
-@functools.cache
+@cache_per_float_dtype
 def _load_nenkova_agnfitter_3p_default() -> Callable:
     return create_nenkova_agnfitter_3p_from_grid(_find_nenkova_agnfitter_3p_grid())
 

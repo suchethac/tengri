@@ -109,6 +109,7 @@ and [NOTICE](https://github.com/suchethac/tengri/blob/main/NOTICE).
    overview
    installation
    spine/00_quickstart
+   spine/model_catalog
    citation
 
 .. toctree::
@@ -131,6 +132,7 @@ and [NOTICE](https://github.com/suchethac/tengri/blob/main/NOTICE).
    spine/07_joint_photo_spec
    spine/10_fastspecfit_joint_fit
    spine/11_catalog_fits
+   batched_spectroscopy
    spine/12_simulation_populations
 
 .. toctree::

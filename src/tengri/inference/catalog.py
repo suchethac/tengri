@@ -7,7 +7,6 @@ ingestion and validation happen at construction (fail fast, before any compile).
 
 from __future__ import annotations
 
-import warnings
 import weakref
 
 import jax
@@ -20,8 +19,9 @@ from tengri.inference.catalog_fitter import (
     _CatalogFitterOriginal as CatalogFitter,
 )
 from tengri.inference.catalog_ingest import ingest_catalog
-from tengri.inference.history_ingest import ingest_histories
+from tengri.inference.history_ingest import ingest_histories, refuse_history_past_obs_time
 from tengri.parameters.resolve import refuse_fixed_overrides
+from tengri.utils.batching import GALAXY_CHUNK_SIZE
 
 __all__ = ["Catalog"]
 
@@ -154,6 +154,28 @@ def _stellar_config(fwd):
     return None if stellar is None else stellar.config
 
 
+def _history_redshifts(fwd, redshift, params, n_galaxies):
+    """Per-galaxy redshift the histories are evaluated at, or None when it is free (#3468).
+
+    The redshift is read from the ``redshift=`` argument, else a ``redshift``
+    column in ``params``, else the model's Fixed value. A free redshift with
+    neither is set only at predict time, so there is nothing to check yet.
+    """
+    if redshift is not None:
+        return np.broadcast_to(np.asarray(redshift, dtype=float), (n_galaxies,))
+    if params and "redshift" in params:
+        return np.broadcast_to(np.asarray(params["redshift"], dtype=float), (n_galaxies,))
+    from tengri.parameters.priors import Fixed
+
+    try:
+        dist = fwd.spec.get_distribution("redshift")
+    except (KeyError, AttributeError):
+        return None
+    if not isinstance(dist, Fixed):
+        return None
+    return np.full(n_galaxies, float(dist.value))
+
+
 def _warn_gas_left_at_default(fwd, hist, params):
     """Flag enriched stars sitting in gas that never enriched with them (#1677).
 
@@ -221,8 +243,9 @@ def _nebular_backend(fwd):
     neb = next((c for c in chain if isinstance(c, NebularSEDComponent)), None)
     if neb is None:
         return None
-    backend = getattr(neb.config, "backend", None)
-    return None if backend in (None, "none", "baked_in") else backend
+    if not neb.backend_class.additive:
+        return None
+    return neb.config.backend
 
 
 def _has_build_time_met(cfg):
@@ -251,6 +274,13 @@ def _ssp_lgmet(fwd):
     return None if ssp is None else getattr(ssp, "ssp_lgmet", None)
 
 
+def _ssp_top_z(fwd):
+    """The SSP grid's top-metallicity validity record, or None."""
+    stellar = _stellar_component(fwd)
+    ssp = None if stellar is None else getattr(stellar, "ssp_data", None)
+    return None if ssp is None else getattr(ssp, "top_z", None)
+
+
 class Catalog:
     """Astronomer-facing catalog inference interface.
 
@@ -270,10 +300,12 @@ class Catalog:
         is never ingested under a guessed unit. One of: ``"cgs_fnu"``
         [erg/s/cm²/Hz], ``"mJy"``, ``"uJy"``, ``"maggies"``, ``"ab_mag"``.
     redshift_col : str, optional
-        Column name for per-galaxy redshifts. If given, the model must have
-        a ``Fixed`` redshift and a ``catalog_z_range`` that covers the
-        redshift span in the table. If not given, the model must have a
-        free redshift parameter. Exactly one of the two conditions is required.
+        Column name for per-galaxy redshifts. If given, the model must have a
+        ``Fixed`` redshift; the fit promotes it once to a runtime-redshift model whose
+        table (if tabulated) spans the redshifts in the table, so the catalog is one
+        compile. A model that declares a ``catalog_z_range`` keeps it, and the table
+        must lie inside it. If not given, the model must have a free redshift
+        parameter. Exactly one of the two conditions is required.
     flux_cols : list[str], optional
         Flux column names **in your table**, they need not resemble the band
         names. If None, use ``"{name}"`` for each band in the model's
@@ -311,6 +343,18 @@ class Catalog:
     missing : {"error", "mask"}, default "error"
         Policy for NaN flux values. ``"error"`` raises with guidance on
         ``missing="mask"``; ``"mask"`` sets presence to False for that cell.
+    default_relative_error : float, optional
+        Relative error [dimensionless] that fills the error of any band whose
+        error column is absent, as CIGALE's ``defaulterror``. See
+        :func:`~tengri.inference.catalog_ingest.ingest_catalog`.
+    lim_flag : {"none", "noscaling", "full"}, optional
+        CIGALE's ``lim_flag`` convention for limits and invalid bands in the
+        error column. See :func:`~tengri.inference.catalog_ingest.ingest_catalog`.
+    observed_relative_error : float, optional
+        Relative model error [dimensionless] added in quadrature, scaled by the
+        observed flux, to every detected band, as CIGALE's ``additionalerror``.
+        ``None`` adds nothing. See
+        :func:`~tengri.inference.catalog_ingest.ingest_catalog`.
 
     Raises
     ------
@@ -323,11 +367,11 @@ class Catalog:
 
     Examples
     --------
-    >>> cat = Catalog(fwd, table, flux_unit="cgs_fnu", redshift_col="z")
-    >>> post = cat.fit(key=jax.random.PRNGKey(0))
-    >>> post.n_galaxies
+    >>> cat = Catalog(fwd, table, flux_unit="cgs_fnu", redshift_col="z")  # doctest: +SKIP
+    >>> post = cat.fit(key=jax.random.PRNGKey(0))  # doctest: +SKIP
+    >>> post.n_galaxies  # doctest: +SKIP
     100
-    >>> stellar_masses = post.properties["stellar_mass"]  # (100,)
+    >>> stellar_masses = post.properties["stellar_mass"]  # (100,)  # doctest: +SKIP
     """
 
     def __init__(
@@ -344,6 +388,9 @@ class Catalog:
         line_err_cols=None,
         line_censor_cols=None,
         missing="error",
+        default_relative_error=None,
+        lim_flag=None,
+        observed_relative_error=None,
     ):
         """Initialize a Catalog with eager ingestion and validation.
 
@@ -367,6 +414,9 @@ class Catalog:
                 line_err_cols=line_err_cols,
                 line_censor_cols=line_censor_cols,
                 missing=missing,
+                default_relative_error=default_relative_error,
+                lim_flag=lim_flag,
+                observed_relative_error=observed_relative_error,
             )
             self._catalog_arrays = ca
 
@@ -400,117 +450,19 @@ class Catalog:
                         "redshift=Fixed(...) with a catalog_z_range."
                     )
 
-                # Per-galaxy redshift is now confirmed to be in play. An
-                # SF-onset lookback (e.g. sfh_dpl_age_gyr, sfh_exp_start_gyr)
-                # freed by 'all_params: FREE' was capped at build time
-                # against age_at_z of the model's single placeholder
-                # redshift (see tengri.parameters.groups
-                # ._narrow_free_priors_to_z) -- parse_groups never saw this
-                # catalog's per-galaxy spread of redshifts, so that cap is
-                # not the right one for every row. Re-narrow here, where the
-                # catalog IS visible: the forward model already forms the
-                # declared mass inside [0, age(z_i)] per galaxy at runtime
-                # (#2521, mass-conserving truncation), so the prior only
-                # needs one ceiling wide enough to cover every galaxy's own
-                # admissible range without being invalid for any of them --
-                # that is age_at_z at the catalog's LOWEST redshift (the
-                # oldest universe in the sample), the same "most permissive
-                # single cap" convention _narrow_free_priors_to_z itself
-                # uses for one galaxy's z_floor.
-                from tengri.parameters.groups import _z_narrowed_onset_params
+                # Per-galaxy redshift flows as a runtime input of one promoted model, so
+                # the program compiles once (CatalogFitter promotes it from this
+                # catalog's redshifts). A model that declares a catalog_z_range keeps
+                # it, and the catalog must lie inside it.
+                from tengri.inference.fitter import (
+                    catalog_redshift_span,
+                    require_redshifts_in_range,
+                )
 
-                z_narrowed = _z_narrowed_onset_params(model_spec)
-                if z_narrowed:
-                    import copy as _copy
-
-                    from tengri.config.exceptions import FreeRedshiftOnsetCeilingWarning
-                    from tengri.parameters.priors import Uniform
-                    from tengri.utils.cosmology import age_at_z
-
-                    catalog_z_min = float(ca.redshift.min())
-                    catalog_z_max = float(ca.redshift.max())
-                    new_cap = float(age_at_z(catalog_z_min))
-
-                    new_distributions = dict(model_spec._distributions)
-                    offenders: list[tuple[str, float]] = []
-                    for pname in sorted(z_narrowed):
-                        dist = model_spec.get_distribution(pname)
-                        lo = dist.lo
-                        if new_cap <= lo:
-                            continue  # no admissible window left; leave as declared
-                        default = dist.default
-                        if default is not None:
-                            default = min(max(default, lo), new_cap)
-                        new_distributions[pname] = Uniform(
-                            lo, new_cap, dist.description, units=dist.units, default=default
-                        )
-                        offenders.append((pname, float(dist.hi)))
-
-                    new_spec = _copy.copy(model_spec)
-                    object.__setattr__(new_spec, "_distributions", new_distributions)
-                    # ForwardModel.spec is a read-only property delegating to
-                    # populations[0].sed.spec, and both ForwardModel and
-                    # Population are frozen dataclasses -- rebuild that chain
-                    # (dataclasses.replace) around a shallow copy of the one
-                    # genuinely mutable link, the inner SEDModel.
-                    import dataclasses as _dataclasses
-
-                    inner_sed = _copy.copy(fwd.populations[0].sed)
-                    inner_sed.spec = new_spec
-                    new_population = _dataclasses.replace(fwd.populations[0], sed=inner_sed)
-                    fwd = _dataclasses.replace(
-                        fwd, populations=(new_population, *fwd.populations[1:])
-                    )
-                    model_spec = new_spec
-
-                    named = ", ".join(
-                        f"{n} (was ceiling {h:.4g} Gyr)" for n, h in sorted(offenders)
-                    )
-                    warn_measured(
-                        f"redshift_col was provided (per-galaxy redshift) over "
-                        f"[{catalog_z_min:g}, {catalog_z_max:g}], but "
-                        f"{named} was freed by 'all_params: FREE' and capped at "
-                        f"the age of the universe at the model's single placeholder "
-                        f"redshift={redshift_prior.value:g}, not this catalog's range. "
-                        f"Re-narrowed to {new_cap:.4g} Gyr, the age of the universe at "
-                        f"this catalog's lowest redshift {catalog_z_min:g} -- the widest "
-                        f"single ceiling valid for every galaxy in it. A galaxy at a "
-                        f"higher redshift than {catalog_z_min:g} still forms the "
-                        f"declared mass inside its own [0, age(z_i)] (#2521, "
-                        f"mass-conserving truncation), so this only widens or narrows "
-                        f"the sampler's exploration range, not the physics.",
-                        FreeRedshiftOnsetCeilingWarning,
-                        stacklevel=2,
-                        catalog_z_min=catalog_z_min,
-                        catalog_z_max=catalog_z_max,
-                        new_cap_gyr=new_cap,
-                        n_renarrowed_params=len(offenders),
-                    )
-
-                # A catalog_z_range lets per-galaxy redshift flow as a runtime
-                # input so the program compiles ONCE. Without it, each distinct
-                # redshift recompiles the fit (correct, just slow), warn loudly
-                # rather than refuse, so ``fit_batch``-style catalogs still run.
+                catalog_redshift_span(ca.redshift)  # refuses non-finite rows, naming them
                 z_range = fwd.populations[0].sed._catalog_z_range
-                if z_range is None:
-                    warnings.warn(
-                        "redshift_col was provided but the model has no "
-                        "catalog_z_range, so the forward model recompiles for EVERY "
-                        "distinct redshift (one compile per galaxy). Build the model "
-                        "with approx=WavePrecomp(catalog_z_range=(zmin, zmax)) to "
-                        "compile once. See #1316.",
-                        UserWarning,
-                        stacklevel=2,
-                    )
-                else:
-                    z_lo, z_hi = z_range
-                    z_min, z_max = ca.redshift.min(), ca.redshift.max()
-                    if z_min < z_lo or z_max > z_hi:
-                        raise ValueError(
-                            f"Redshift span [{z_min:.3f}, {z_max:.3f}] exceeds model's "
-                            f"catalog_z_range=[{z_lo:.3f}, {z_hi:.3f}]. "
-                            f"Widen catalog_z_range at model build time or filter the table."
-                        )
+                if z_range is not None:
+                    require_redshifts_in_range(ca.redshift, z_range)
             else:
                 # Condition 2: no redshift_col. A free redshift is fit per galaxy;
                 # a Fixed redshift is legitimate too, every galaxy is fit at the
@@ -551,6 +503,7 @@ class Catalog:
         percentiles=None,
         reducers=None,
         properties=None,
+        approx="auto",
         **kwargs,
     ) -> CatalogPosterior:
         """Fit all galaxies independently.
@@ -569,6 +522,10 @@ class Catalog:
             Pad the catalog up to this many galaxies before running. Allows
             different catalog sizes to share XLA cache entries. ``None``
             (default) pads only to the next multiple of K.
+        approx : "auto", None or precompute config, default "auto"
+            Fit-time approximation policy, as for :class:`~tengri.Fitter`: ``"auto"``
+            routes a photometry fit through the precompute LUT, ``None`` keeps the model
+            exact, a config (or tuple) overrides.
         store : {"full", "summary"} or None
             Storage mode for posterior samples. ``None`` (default) auto-selects:
             ``"full"`` if N <= 1000, else ``"summary"`` with a warning.
@@ -599,7 +556,8 @@ class Catalog:
             ``_CatalogFitterOriginal.run``
             itself, which is how ``fallback="mcmc_chees"`` -- the experimental,
             opt-in second sampler for galaxies the first one froze on -- is
-            spelled from here.
+            spelled from here. A name the chosen method does not accept raises
+            ``TypeError`` that names the method and lists the accepted names (#1469).
 
         Returns
         -------
@@ -610,6 +568,8 @@ class Catalog:
         ------
         ValueError
             If no table was provided at construction (use `.predict()` instead).
+        TypeError
+            If ``**kwargs`` carries a name the chosen method does not accept.
         """
         if self._catalog_arrays is None:
             raise ValueError("No table provided at construction; use .predict() instead.")
@@ -652,7 +612,7 @@ class Catalog:
             galaxies.append(galaxy_dict)
 
         # Delegate to the existing engine.
-        fitter = CatalogFitter(self.fwd, galaxies, data_type="photometry")
+        fitter = CatalogFitter(self.fwd, galaxies, data_type="photometry", approx=approx)
         result = fitter.run(
             method=method,
             key=key,
@@ -749,8 +709,8 @@ class Catalog:
             routinely, so this fires on real data, clip the history, load a
             wider SSP, or downgrade the policy deliberately.
         redshift : array_like, shape (N,), optional
-            Per-galaxy redshift. Needs a ``catalog_z_range`` on the model for
-            the catalog to stay one compile (#1316).
+            Per-galaxy redshift. The fit promotes the model once to read redshift at
+            call time, so the catalog stays one compile (#1316).
         params : dict, optional
             Per-galaxy scalars, ``{name: (N,)}``, every free parameter of the
             model that is not supplied by the histories.
@@ -806,16 +766,16 @@ class Catalog:
 
         Examples
         --------
-        >>> cat = Catalog.from_histories(
+        >>> cat = Catalog.from_histories(  # doctest: +SKIP
         ...     fwd, t_gyr=t, sfr=sfr, redshift=z, params={"dust_tau_diff": tau}
         ... )
-        >>> flux = cat.predict()
+        >>> flux = cat.predict()  # doctest: +SKIP
 
         Straight from a snapshot, where metallicity is a mass fraction. The
         stellar history and the gas-phase value are separate knobs and do not
         track each other, so a snapshot that stores both passes both:
 
-        >>> cat = Catalog.from_histories(
+        >>> cat = Catalog.from_histories(  # doctest: +SKIP
         ...     fwd, t_gyr=t, sfr=sfr, met=Z_star, met_gas=Z_gas, met_unit="z_mass_fraction"
         ... )
         """
@@ -867,6 +827,11 @@ class Catalog:
             met_unit=met_unit,
             on_out_of_grid=on_out_of_grid,
             ssp_lgmet=_ssp_lgmet(fwd),
+            top_z=_ssp_top_z(fwd),
+        )
+
+        refuse_history_past_obs_time(
+            hist.t_gyr, _history_redshifts(fwd, redshift, params, hist.t_gyr.shape[0])
         )
 
         columns = {"sfh_t_gyr": hist.t_gyr, "sfh_sfr": hist.sfr}
@@ -923,7 +888,7 @@ class Catalog:
         *,
         lines=None,
         properties=None,
-        chunk_size=1024,
+        chunk_size=GALAXY_CHUNK_SIZE,
         n_pad=None,
         noise=None,
         key=None,
@@ -943,7 +908,7 @@ class Catalog:
             path, which since #1396 serves tabulated histories.
         properties : sequence of str, optional
             Derived quantities to evaluate, e.g. ``("stellar_mass",)``.
-        chunk_size : int, default 1024
+        chunk_size : int, default 32
             Galaxies per vmapped batch. Chunks are padded to a uniform width,
             so each channel costs one compile for the whole catalog.
         n_pad : int, optional
@@ -970,8 +935,8 @@ class Catalog:
 
         Examples
         --------
-        >>> mock = cat.simulate(lines=("Halpha",), properties=("stellar_mass",))
-        >>> mock.lines["Halpha"].shape
+        >>> mock = cat.simulate(lines=("Halpha",), properties=("stellar_mass",))  # doctest: +SKIP
+        >>> mock.lines["Halpha"].shape  # doctest: +SKIP
         (100,)
         """
         if noise is not None or key is not None:
@@ -1237,7 +1202,7 @@ class Catalog:
 
         return columns, next(iter(lengths.values()))
 
-    def predict(self, param_table=None, *, chunk_size=1024, n_pad=None) -> np.ndarray:
+    def predict(self, param_table=None, *, chunk_size=GALAXY_CHUNK_SIZE, n_pad=None) -> np.ndarray:
         """Predict photometry for a catalog of parameters or histories.
 
         Evaluates the forward model on a table of per-galaxy columns, returning
@@ -1257,7 +1222,7 @@ class Catalog:
             model with that parameter ``FREE`` instead. Omit ``param_table``
             entirely on a catalog built by :meth:`from_histories`, which
             already carries its columns.
-        chunk_size : int, default 1024
+        chunk_size : int, default 32
             Galaxies evaluated per vmapped batch. Larger batches are faster
             but use more memory. Chunks are padded to a uniform width, so the
             whole catalog costs **one** compile regardless of how it divides.
@@ -1281,14 +1246,14 @@ class Catalog:
 
         Examples
         --------
-        >>> params = {"stellar_mass": np.linspace(9, 12, 100), ...}
-        >>> flux = cat.predict(params, chunk_size=64)
-        >>> flux.shape
+        >>> params = {"stellar_mass": np.linspace(9, 12, 100)}  # doctest: +SKIP
+        >>> flux = cat.predict(params, chunk_size=64)  # doctest: +SKIP
+        >>> flux.shape  # doctest: +SKIP
         (100, 3)
 
         Driving a catalog from tabulated histories:
 
-        >>> flux = cat.predict(
+        >>> flux = cat.predict(  # doctest: +SKIP
         ...     {
         ...         "dust_tau_diff": tau,  # (N,)
         ...         "sfh_t_gyr": t_gyr,  # (N, n_t)

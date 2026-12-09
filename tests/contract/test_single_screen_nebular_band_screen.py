@@ -46,9 +46,13 @@ from tengri import (
     WavePrecomp,
     load_ssp_data,
 )
+from tengri.cosmology import age_at_z
 from tengri.inference import Fitter
 
 pytestmark = pytest.mark.contract
+
+#: Age of the universe at the test model's redshift (``Fixed(1.0)``) [Gyr].
+_AGE_AT_Z = float(age_at_z(1.0))
 
 _BARE = "data/fsps_prsc_miles_chabrier.h5"
 _DUST = {
@@ -87,7 +91,7 @@ def _model(ssp, *, approx, dust, dust_emission=True):
             sfh={
                 "type": "dpl",
                 "all_params": Fixed(DEFAULT),
-                "age_gyr": Uniform(0.05, 2.0),
+                "age_frac": Uniform(0.00362663, 0.145065),
                 "log_total_mass": Uniform(8, 12),
             },
             dust_attenuation=dust,
@@ -138,7 +142,7 @@ def m_exact_rest(ssp):
 def p_warm(m_wave):
     """Young, dusty point: age at the young end, tau_v = 2.3, neb_logU = -2.5."""
     p = dict(m_wave.spec.sample(jax.random.PRNGKey(0)))
-    p["sfh_dpl_age_gyr"] = 0.05
+    p["sfh_dpl_age_frac"] = 0.05 / _AGE_AT_Z
     p["dust_tau_v"] = 2.3
     p["neb_logU"] = -2.5
     return p
@@ -153,13 +157,14 @@ def p_control(p_warm):
 
 
 def test_nebular_shares_at_young_point(m_wave, p_warm):
-    """Report the nebular band shares at the young point for documentation."""
+    """The nebular share of each band's flux is a finite fraction in [0, 1] at the young point."""
     state = m_wave.predict_state(p_warm)
     neb_shares = state.derived["nebular_phot_lnu_precomp"] / (
         state.derived.get("stellar_phot_lnu_precomp", 0.0)
         + state.derived["nebular_phot_lnu_precomp"]
     )
-    print(f"Nebular band shares at young point: {neb_shares}")
+    assert np.all(np.isfinite(neb_shares)), neb_shares
+    assert np.all((neb_shares >= 0.0) & (neb_shares <= 1.0)), neb_shares
 
 
 def test_wave_precomp_matches_the_exact_model_under_a_thick_screen(

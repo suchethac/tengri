@@ -39,8 +39,10 @@ from tengri.components.nebular.shock import (
     _load_mappings_grids,
     _resolve_abundance,
 )
+from tengri.utils.band_projection import delta_line_matrix
+from tengri.utils.filter_convention import FilterConvention
 from tengri.utils.grid_interp import (
-    interp_nd_triweight,
+    library_lookup,
 )
 from tengri.utils.interpolation import edges_for_grid
 
@@ -61,6 +63,7 @@ def precompute(
     *,
     shock_abundance: str = "solar",
     shock_component: str = "combined",
+    convention: FilterConvention,
 ) -> dict:
     """Build preintegrated MAPPINGS shock grid, auto-collapsing Fixed axes.
 
@@ -133,22 +136,12 @@ def precompute(
     # Shape: (N_abund, N_n, N_v, N_B, N_lines)
 
     # Build the (n_lines, n_filt) filter projection matrix
-    n_lines = len(g["line_names"])
-    n_filt = len(filter_waves)
-    line_weight_matrix = np.zeros((n_lines, n_filt), dtype=np.float64)
-
+    len(g["line_names"])
+    len(filter_waves)
     line_waves = np.asarray(g["line_wavelengths_aa"])
-    for i_line, line_wave_aa in enumerate(line_waves):
-        # Redshift line wavelength to observed frame
-        line_wave_obs = line_wave_aa * (1.0 + redshift)
-
-        # Integrate line (delta function) through each filter
-        for i_filt, (fw, ft) in enumerate(zip(filter_waves, filter_trans)):
-            fw = np.asarray(fw)
-            ft = np.asarray(ft)
-            line_weight_matrix[i_line, i_filt] = np.interp(
-                line_wave_obs, fw, ft, left=0.0, right=0.0
-            )
+    line_weight_matrix = delta_line_matrix(
+        line_waves, filter_waves, filter_trans, redshift, convention
+    )
 
     # Grid axes: (velocity, B-field, log_density) from shock grid
     v_grid = np.asarray(g["velocities_kms"])
@@ -214,7 +207,6 @@ def build_lookup(preint: dict, **kwargs: Any) -> dict:
     line_wavelengths = preint["line_wavelengths"]
     line_ratios_grid = preint["line_ratios_grid"]
     grid_axes = preint["grid_axes"]
-    edges = preint["_preint_edges"]
     collapsed_axes = preint.get("_collapsed_axes", {})
 
     @jax.jit
@@ -248,14 +240,8 @@ def build_lookup(preint: dict, **kwargs: Any) -> dict:
                 full_point.append(free_axis_vals[free_idx])
                 free_idx += 1
 
-        # Clip to grid bounds
-        full_point = tuple(
-            jnp.clip(full_point[i], grid_axes[i][0], grid_axes[i][-1])
-            for i in range(len(full_point))
-        )
-
-        # Triweight interpolation: all 3 axes jointly
-        ratios_interp = interp_nd_triweight(line_ratios_grid, grid_axes, edges, full_point)
+        # PCHIP lookup over all axes jointly (#2861); clamps to the grid per axis.
+        ratios_interp = library_lookup(line_ratios_grid, grid_axes, full_point)
         # ratios_interp: shape (n_lines,)
 
         # Normalize to unity Hα ratio: Hα is typically the last line
@@ -272,3 +258,132 @@ def build_lookup(preint: dict, **kwargs: Any) -> dict:
         "predict_lines": predict_lines,
         "line_wavelengths": line_wavelengths,
     }
+
+
+def shock_band_coefficients(
+    filter_waves: list,
+    filter_trans: list,
+    redshift: float,
+    wave: object,
+    line_sigma_kms: object,
+    line_delta_v_kms: object,
+    *,
+    convention: FilterConvention,
+) -> object:
+    """Band of one unit-luminosity shock line through each filter, both frames.
+
+    The composable shock places its lines as delta functions (no line width
+    argument on its per-call path), and placement is linear in each line's
+    luminosity. The filter band of the shock SED is therefore the luminosity
+    vector contracted with these coefficients, exactly, at any shock velocity,
+    B-field, density and H-alpha normalization (#2324).
+
+    Parameters
+    ----------
+    filter_waves, filter_trans : list of array_like
+        Filter curves, one per band (the padded set the photometry path uses).
+    redshift : float
+        Source redshift for the observed frame. A single Fixed value.
+    wave : array_like, shape (n_wave,)
+        Rest-frame SED wavelength grid [Angstrom].
+    line_sigma_kms, line_delta_v_kms : array_like, shape (n_lines,)
+        Width and offset of each MAPPINGS V line [km/s], from the observation's kinematic
+        groups (``line_kinematics_at``).
+
+    Returns
+    -------
+    ndarray, shape (n_lines, 2, n_filt) or None
+        Observed (index 0, at ``redshift``) and rest (index 1, at 0) band of a
+        unit-luminosity line [erg/s/Hz per erg/s]; ``n_lines`` follows the
+        MAPPINGS V line list the backend uses. None when the grid is absent,
+        since the backend then runs on a different line list.
+
+    Notes
+    -----
+    **JIT-compatible**: no, build-time only.
+    """
+    import jax
+    import jax.numpy as jnp
+
+    from tengri.components.nebular._shared import render_nebular_lines
+    from tengri.observation.photometry import lnu_filter_integral_batch
+
+    grids = _load_mappings_grids()
+    if grids is None or "mappings5" not in grids:
+        return None
+    line_waves = jnp.asarray(grids["mappings5"]["line_wavelengths_aa"])
+    wave = jnp.asarray(wave)
+    n_lines = int(line_waves.shape[0])
+
+    def _bands(sed, z):
+        # The same batch integral the per-call shock path uses, so the two agree.
+        return lnu_filter_integral_batch(
+            sed, wave, filter_waves, filter_trans, z, convention=convention
+        )
+
+    def _unit(lum_vec):
+        # The same call compute_shock_sed makes, with the widths of the fixed kinematics.
+        sed = render_nebular_lines(
+            line_waves, lum_vec, wave, lambda _: (line_sigma_kms, line_delta_v_kms)
+        )
+        return jnp.stack([_bands(sed, float(redshift)), _bands(sed, 0.0)])
+
+    return jax.vmap(_unit)(jnp.eye(n_lines))
+
+
+#: Band-table slots this adapter provides, read through :func:`band_table`.
+BAND_SLOTS: tuple[str, ...] = ("band_table",)
+
+
+def _band_table_refusal(ctx, shock, stellar) -> str | None:
+    """Why the shock line-band coefficients must not engage, or None (#2324)."""
+    if not ctx.wave_precomp:
+        return "approx=WavePrecomp() not enabled"
+    if shock is None:
+        return "no composable shock component"
+    if "redshift" not in ctx.spec.fixed_params or ctx.z_nodes is not None:
+        return "redshift is a runtime input (the band coefficients are built at one redshift)"
+    st = getattr(stellar, "_state", None)
+    if st is None or getattr(st, "phot_fw_padded", None) is None:
+        return "the photometry filter cache is absent (no WavePrecomp filters)"
+    return None
+
+
+def band_table(ctx, *, component: str, slot: str):
+    """Build the shock line-band coefficients, or the refusal that says why they are absent.
+
+    The coefficients are built at the model's one fixed redshift on the chain's photometry
+    filter cache, and the line list is the MAPPINGS V grid's.
+    """
+    from tengri.components.nebular._shared import free_line_kinematics, rendered_line_kinematics
+    from tengri.components.nebular.shock_model import ShockNebular
+    from tengri.forward.precompute.band_table import BandTable, Decline
+
+    shock = next((c for c in ctx.chain if isinstance(c, ShockNebular)), None)
+    stellar = next((c for c in ctx.chain if getattr(c, "name", "") == "stellar"), None)
+    reason = _band_table_refusal(ctx, shock, stellar)
+    if reason is not None:
+        return Decline(reason)
+    grids = _load_mappings_grids()
+    if grids is None or "mappings5" not in grids:
+        return Decline("the MAPPINGS V line grid is absent, so the line list is not fixed")
+    waves = grids["mappings5"]["line_wavelengths_aa"]
+    free = free_line_kinematics(ctx, waves)
+    if free:
+        return Decline(
+            f"{free} is free (line band coefficients are fixed at one width and offset per line)"
+        )
+    sigma_kms, delta_v_kms, _ = rendered_line_kinematics(ctx, waves)
+    st = stellar._state
+    coeff = shock_band_coefficients(
+        st.phot_fw_padded,
+        st.phot_ft_padded,
+        float(ctx.spec.fixed_value("redshift")),
+        ctx.wave,
+        sigma_kms,
+        delta_v_kms,
+        convention=ctx.bands.convention,
+    )
+    if coeff is None:
+        return Decline("the MAPPINGS V line grid is absent, so the line list is not fixed")
+    return BandTable(coeff)

@@ -68,8 +68,8 @@ PARAMS: tuple[ParamDeclaration, ...] = (
         # Lsun (luminous QSO) brackets the AGN population.
         Uniform(8.0, 14.0, default=10.0),
         "AGN accretion power log10(L_acc / Lsun), integrated over all directions "
-        "(independent of the inclination); the line-of-sight value is the derived "
-        "log_L_agn_los",
+        "(independent of the inclination); the line-of-sight value of the direct emission is "
+        "the derived log_L_agn_direct_los, that of the emitted SED log_L_agn_los",
     ),
     ParamDeclaration(
         "agn_alpha",
@@ -162,12 +162,16 @@ PARAMS: tuple[ParamDeclaration, ...] = (
         # Shakura-Sunyaev viscosity; ADAF applications use ~0.1-0.3 (Narayan 1996).
         Uniform(0.05, 0.5, default=0.3),
         "ADAF viscosity parameter alpha",
+        lambda lo, hi: lo > 0 and hi <= 1.0,
+        "must be in (0, 1]",
     ),
     ParamDeclaration(
         "agn_adaf_beta",
         # Gas-to-total pressure ratio (magnetic fraction is 1-beta).
         Uniform(0.1, 0.9, default=0.5),
         "ADAF gas-to-total pressure ratio beta",
+        lambda lo, hi: lo > 0 and hi <= 1.0,
+        "must be in (0, 1]: the magnetic fraction is 1 - beta",
     ),
     ParamDeclaration(
         "agn_adaf_delta",
@@ -180,6 +184,8 @@ PARAMS: tuple[ParamDeclaration, ...] = (
         Uniform(0.001, 0.5, default=0.1),
         "ADAF electron viscous-heating fraction delta "
         "(default 0.1 = modern preference; Mahadevan 1997 fiducial is 1/2000)",
+        lambda lo, hi: lo > 0 and hi <= 1.0,
+        "must be in (0, 1]",
     ),
     ParamDeclaration(
         "agn_astar",
@@ -277,17 +283,11 @@ PARAMS: tuple[ParamDeclaration, ...] = (
         units="log10(cm^-2)",
     ),
     # Stalevski+ 2016 SKIRTOR_mean_3p (AGNfitter-rX averaged) torus. Shares
-    # agn_oa_skirtor with the X-CIGALE skirtor block; inclination here is in
-    # degrees (not cos) and the optical depth axis is tau_V. Defaults match the
-    # skirtor_agnfitter_torus_block / grid extent (oa 10-80, incl 0-90, tv 3-11).
-    ParamDeclaration(
-        "agn_incl_skirtor",
-        Uniform(0.0, 90.0, default=30.0),
-        "SKIRTOR_mean_3p inclination [degrees] (grid 0-90)",
-        lambda lo, hi: lo >= 0 and hi <= 90,
-        "must be in [0, 90]",
-        units="deg",
-    ),
+    # agn_oa_skirtor with the X-CIGALE skirtor block, and its sightline is the
+    # shared agn_cos_inc: the library's inclination axis (0-90 deg from the polar
+    # axis) is keyed at i = arccos(agn_cos_inc), so the model has one inclination
+    # (#2605, #3085). The optical depth axis is tau_V. Defaults match the
+    # skirtor_agnfitter_torus_block / grid extent (oa 10-80, tv 3-11).
     ParamDeclaration(
         "agn_tv_skirtor",
         Uniform(3.0, 11.0, default=7.0),
@@ -760,7 +760,8 @@ PARAMS: tuple[ParamDeclaration, ...] = (
     ParamDeclaration(
         "agn_grahsp_cool_width",
         Uniform(0.2, 0.65, default=0.45),
-        "GRAHSP cool dust log-width [dex] (paper COOLwidth). Typical 0.2-0.65.",
+        "GRAHSP cool dust log-Gaussian standard deviation [dex] "
+        "(paper COOLwidth, W in exp[-x^2/(2 W^2)]). Typical 0.2-0.65.",
         lambda lo, hi: lo > 0,
         "must be > 0",
     ),
@@ -774,7 +775,8 @@ PARAMS: tuple[ParamDeclaration, ...] = (
     ParamDeclaration(
         "agn_grahsp_hot_width",
         Uniform(0.2, 0.65, default=0.5),
-        "GRAHSP hot dust log-width [dex] (paper HOTwidth). Typical 0.2-0.65.",
+        "GRAHSP hot dust log-Gaussian standard deviation [dex] "
+        "(paper HOTwidth, W in exp[-x^2/(2 W^2)]). Typical 0.2-0.65.",
         lambda lo, hi: lo > 0,
         "must be > 0",
     ),
@@ -845,17 +847,25 @@ PARAMS: tuple[ParamDeclaration, ...] = (
         ),
     ),
     # CIGALE skirtor2016 disc-shape modulator (Boquien+2019). The skirtor2016
-    # grid samples delta in [-0.5, 0.5]; for the adaf_lopez2024 block it is a
-    # blend weight that the block itself clamps to [0, 1].
+    # grid samples delta in [-0.5, 0.5]. The adaf_lopez2024 blend weight is a
+    # different quantity and has its own key (agn_cigale_adaf_delta).
     ParamDeclaration(
         "agn_cigale_disk_delta",
         Uniform(-0.5, 0.5, default=0.0),
         "CIGALE skirtor2016 disc slope modulator (paper delta). "
         "For 'skirtor'/'schartmann2005' disc blocks: shifts the 100-5000 nm "
         "power-law index alpha from its nominal value by -delta (positive "
-        "delta -> shallower optical slope). For 'adaf_lopez2024' block: "
-        "blend weight in [0, 1] interpolating from pure ADAF (0) to pure "
-        "thin disc (1).",
+        "delta -> shallower optical slope).",
+    ),
+    # CIGALE skirtor2016 disk_type=2 ADAF-to-thin-disc blend weight (paper delta).
+    # Unclipped in pcigale 2025.1 (skirtor2016.py:218-226); the declared [0, 1] is the range.
+    ParamDeclaration(
+        "agn_cigale_adaf_delta",
+        Uniform(0.0, 1.0, default=0.0),
+        "CIGALE skirtor2016 disk_type=2 blend weight (paper delta): 0 = pure ADAF, "
+        "1 = pure thin disc (Lopez et al. 2024). Read only by the 'adaf_lopez2024' disc.",
+        lambda lo, hi: lo >= 0 and hi <= 1.0,
+        "must be in [0, 1]",
     ),
     # CIGALE skirtor2016 cross-component AGN power coupling
     ParamDeclaration(
@@ -871,7 +881,23 @@ PARAMS: tuple[ParamDeclaration, ...] = (
         "``skirtor2016.py:498`` with ``lambda_fracAGN=0/0``), and "
         "overrides ``agn_torus_frac`` so the torus block's "
         "``l_scale = L_bol × frac`` evaluates to that value. When 0 "
-        "(default), the legacy ``agn_torus_frac × L_bol`` flow is used.",
+        "(default), the legacy ``agn_torus_frac × L_bol`` flow is used. Under "
+        "``agn_norm='conserving'`` the AGN power stays ``agn_log_lbol`` and the "
+        "coupling sets only the covering factor ``agn_torus_frac`` so that the AGN dust "
+        "is this fraction of the total. The covering factor cannot pass 1, so the "
+        "reachable fractions are ``f <= f_max = r L_bol / (r L_bol + L_absorbed)`` "
+        "(``r = agn_lum_ratio``, ``L_bol = 10**agn_log_lbol L_sun``; with a line block "
+        "``r L_bol`` is replaced by ``(1 - E_lines/E_disc) r L_bol``). With "
+        "``agn={'ir_frac_window': (lambda_min_um, lambda_max_um)}`` the fraction is "
+        "that of the light in the window (CIGALE ``lambda_fracAGN``), not of the dust; "
+        "under 'conserving' the reachable band is then "
+        "``[W_agn(0)/(W_agn(0) + H), W_agn(t_max)/(W_agn(t_max) + H)]``, with "
+        "``W_agn(t)`` the AGN light in the window at covering factor ``t``, ``H`` the "
+        "host's and ``t_max`` 1 (or ``1 - E_lines/E_disc``). Its lower edge is the disc's "
+        "own share of the window light (the covering factor cannot go below 0). "
+        "Outside the band the covering factor stays at the bound, "
+        "``agn_ir_frac_saturated`` is 1 and ``agn_ir_frac_realized`` gives the fraction "
+        "the model reaches.",
         lambda lo, hi: lo >= 0 and hi < 1.0,
         "must be in [0, 1)",
     ),
@@ -926,6 +952,32 @@ PARAMS: tuple[ParamDeclaration, ...] = (
         lambda lo, hi: lo >= 0,
         "must be >= 0",
     ),
+    # GRAHSP Netzer accretion-disc multilinear interpolation parameters (Task 3).
+    # The 16-node grid spans black-hole mass, spin, and Eddington ratio.
+    ParamDeclaration(
+        "agn_grahsp_netzer_log_mbh",
+        Uniform(6.0, 9.0, default=8.0),
+        "GRAHSP Netzer disc black-hole mass log10(M_BH/Msun). "
+        "Interpolates over the grid support [6, 9] dex; "
+        "clipped to edges outside this range.",
+        units="log10(Msun)",
+    ),
+    ParamDeclaration(
+        "agn_grahsp_netzer_spin",
+        Uniform(0.0, 0.998, default=0.0),
+        "GRAHSP Netzer disc spin parameter. "
+        "Interpolates over the grid support [0, 0.998]; "
+        "clipped to edges outside this range.",
+        units="dimensionless",
+    ),
+    ParamDeclaration(
+        "agn_grahsp_netzer_log_mdot",
+        Uniform(-1.5228787452803376, -0.5228787452803376, default=-0.5228787452803376),
+        "GRAHSP Netzer disc Eddington ratio log10(Mdot). "
+        "Grid support [log10(0.03), log10(0.3)], with default 0.3. "
+        "Interpolates over this range; clipped to edges outside.",
+        units="dex",
+    ),
 )
 
 #: Default ``agn_log_lbol`` for standalone model functions, read from the
@@ -959,10 +1011,108 @@ DEFAULT_AGN_LOG_LEDD = declared_default(PARAMS, "agn_log_ledd")
 #: which is why the declaration moved and these call sites must follow.
 DEFAULT_AGN_COS_INC = declared_default(PARAMS, "agn_cos_inc")
 
+#: Default torus half-opening angle [deg] for the generic Type-1/2 mask, read off
+#: the declaration rather than repeated in the AGN blocks (ADR-0011).
+DEFAULT_AGN_THETA_TORUS = declared_default(PARAMS, "agn_theta_torus")
+
+#: Default SKIRTOR and AGNfitter-CLUMPY torus half-opening angles [deg].
+DEFAULT_AGN_OA_SKIRTOR = declared_default(PARAMS, "agn_oa_skirtor")
+DEFAULT_AGN_OA_NENKOVA = declared_default(PARAMS, "agn_oa_nenkova")
+
+#: Default SKIRTOR 9.7 um optical depth.
+DEFAULT_AGN_TAU_SKIRTOR = declared_default(PARAMS, "agn_tau_skirtor")
+
 #: Default AGN-to-stellar luminosity ratio. 1.0 means "use the configured AGN at
 #: full strength", so a wildcard ``'all_params': Fixed(DEFAULT)`` yields a working AGN
 #: (#417). The legacy 0.1 silently delivered a tenth of the requested AGN.
 DEFAULT_AGN_LUM_RATIO = declared_default(PARAMS, "agn_lum_ratio")
+
+#: Declared fallbacks read by the composable kwargs assembly (#2297). ``agn_polar_oa``'s
+#: declared default is the 0 sentinel "follow the torus's own opening angle".
+DEFAULT_AGN_TAU_TORUS = declared_default(PARAMS, "agn_tau_torus")
+DEFAULT_AGN_T_HOT = declared_default(PARAMS, "agn_T_hot")
+DEFAULT_AGN_FRAC_HOT = declared_default(PARAMS, "agn_frac_hot")
+DEFAULT_AGN_POLAR_OA = declared_default(PARAMS, "agn_polar_oa")
+
+#: Declared defaults for the AGN component tree's signature defaults and
+#: .get fallbacks (#2265). Each reads its declaration, so no block carries a
+#: second copy of a number the declaration already owns.
+DEFAULT_AGN_ADAF_ALPHA = declared_default(PARAMS, "agn_adaf_alpha")
+DEFAULT_AGN_ADAF_BETA = declared_default(PARAMS, "agn_adaf_beta")
+DEFAULT_AGN_ADAF_DELTA = declared_default(PARAMS, "agn_adaf_delta")
+DEFAULT_AGN_ALPHA = declared_default(PARAMS, "agn_alpha")
+DEFAULT_AGN_ASTAR = declared_default(PARAMS, "agn_astar")
+DEFAULT_AGN_A_CAT3D = declared_default(PARAMS, "agn_a_cat3d")
+DEFAULT_AGN_A_CAT3D_LOWFWD = declared_default(PARAMS, "agn_a_cat3d_lowfwd")
+DEFAULT_AGN_A_SPIN = declared_default(PARAMS, "agn_a_spin")
+DEFAULT_AGN_BCNORM = declared_default(PARAMS, "agn_bcnorm")
+DEFAULT_AGN_BLR_CF = declared_default(PARAMS, "agn_blr_cf")
+DEFAULT_AGN_BLR_LINE_EFFICIENCY = declared_default(PARAMS, "agn_blr_line_efficiency")
+DEFAULT_AGN_BLR_LOGN = declared_default(PARAMS, "agn_blr_logn")
+DEFAULT_AGN_BLR_LOGU = declared_default(PARAMS, "agn_blr_logU")
+DEFAULT_AGN_BLR_LOGZ = declared_default(PARAMS, "agn_blr_logZ")
+DEFAULT_AGN_CIGALE_ADAF_DELTA = declared_default(PARAMS, "agn_cigale_adaf_delta")
+DEFAULT_AGN_CIGALE_DISK_DELTA = declared_default(PARAMS, "agn_cigale_disk_delta")
+DEFAULT_AGN_EBV = declared_default(PARAMS, "agn_ebv")
+DEFAULT_AGN_EBV_DISC = declared_default(PARAMS, "agn_ebv_disc")
+DEFAULT_AGN_FE2_STRENGTH = declared_default(PARAMS, "agn_fe2_strength")
+DEFAULT_AGN_FRITZ_BETA = declared_default(PARAMS, "agn_fritz_beta")
+DEFAULT_AGN_FRITZ_GAMMA = declared_default(PARAMS, "agn_fritz_gamma")
+DEFAULT_AGN_FRITZ_OA = declared_default(PARAMS, "agn_fritz_oa")
+DEFAULT_AGN_FRITZ_R_RATIO = declared_default(PARAMS, "agn_fritz_r_ratio")
+DEFAULT_AGN_FRITZ_TAU = declared_default(PARAMS, "agn_fritz_tau")
+DEFAULT_AGN_FWD_CAT3D = declared_default(PARAMS, "agn_fwd_cat3d")
+DEFAULT_AGN_FWD_CAT3D_LOWFWD = declared_default(PARAMS, "agn_fwd_cat3d_lowfwd")
+DEFAULT_AGN_F_HARD = declared_default(PARAMS, "agn_f_hard")
+DEFAULT_AGN_GAMMA_HARD = declared_default(PARAMS, "agn_gamma_hard")
+DEFAULT_AGN_GAMMA_WARM = declared_default(PARAMS, "agn_gamma_warm")
+DEFAULT_AGN_GRAHSP_A_BC = declared_default(PARAMS, "agn_grahsp_a_bc")
+DEFAULT_AGN_GRAHSP_A_FEII = declared_default(PARAMS, "agn_grahsp_a_feii")
+DEFAULT_AGN_GRAHSP_A_LINES = declared_default(PARAMS, "agn_grahsp_a_lines")
+DEFAULT_AGN_GRAHSP_COOL_LAM_UM = declared_default(PARAMS, "agn_grahsp_cool_lam_um")
+DEFAULT_AGN_GRAHSP_COOL_WIDTH = declared_default(PARAMS, "agn_grahsp_cool_width")
+DEFAULT_AGN_GRAHSP_CUTOFF_NM = declared_default(PARAMS, "agn_grahsp_cutoff_nm")
+DEFAULT_AGN_GRAHSP_EBV = declared_default(PARAMS, "agn_grahsp_ebv")
+DEFAULT_AGN_GRAHSP_EBV_AGN = declared_default(PARAMS, "agn_grahsp_ebv_agn")
+DEFAULT_AGN_GRAHSP_FCOV = declared_default(PARAMS, "agn_grahsp_fcov")
+DEFAULT_AGN_GRAHSP_HOT_FCOV = declared_default(PARAMS, "agn_grahsp_hot_fcov")
+DEFAULT_AGN_GRAHSP_HOT_LAM_UM = declared_default(PARAMS, "agn_grahsp_hot_lam_um")
+DEFAULT_AGN_GRAHSP_HOT_WIDTH = declared_default(PARAMS, "agn_grahsp_hot_width")
+DEFAULT_AGN_GRAHSP_LINEWIDTH_KMS = declared_default(PARAMS, "agn_grahsp_linewidth_kms")
+DEFAULT_AGN_GRAHSP_NETZER_LOG_MBH = declared_default(PARAMS, "agn_grahsp_netzer_log_mbh")
+DEFAULT_AGN_GRAHSP_NETZER_LOG_MDOT = declared_default(PARAMS, "agn_grahsp_netzer_log_mdot")
+DEFAULT_AGN_GRAHSP_NETZER_SPIN = declared_default(PARAMS, "agn_grahsp_netzer_spin")
+DEFAULT_AGN_GRAHSP_PLBENDLOC_NM = declared_default(PARAMS, "agn_grahsp_plbendloc_nm")
+DEFAULT_AGN_GRAHSP_PLBENDWIDTH = declared_default(PARAMS, "agn_grahsp_plbendwidth")
+DEFAULT_AGN_GRAHSP_PLSLOPE = declared_default(PARAMS, "agn_grahsp_plslope")
+DEFAULT_AGN_GRAHSP_SI = declared_default(PARAMS, "agn_grahsp_si")
+DEFAULT_AGN_GRAHSP_TOR_CUTOFF_UM = declared_default(PARAMS, "agn_grahsp_tor_cutoff_um")
+DEFAULT_AGN_GRAHSP_TOR_TEMP = declared_default(PARAMS, "agn_grahsp_tor_temp")
+DEFAULT_AGN_GRAHSP_UVSLOPE = declared_default(PARAMS, "agn_grahsp_uvslope")
+DEFAULT_AGN_IR_FRAC = declared_default(PARAMS, "agn_ir_frac")
+DEFAULT_AGN_KT_HOT = declared_default(PARAMS, "agn_kt_hot")
+DEFAULT_AGN_KT_WARM = declared_default(PARAMS, "agn_kt_warm")
+DEFAULT_AGN_LOG_MDOT = declared_default(PARAMS, "agn_log_mdot")
+DEFAULT_AGN_LOG_NH_SILVA = declared_default(PARAMS, "agn_log_nh_silva")
+DEFAULT_AGN_NLR_ALPHA_PL = declared_default(PARAMS, "agn_nlr_alpha_pl")
+DEFAULT_AGN_NLR_CF = declared_default(PARAMS, "agn_nlr_cf")
+DEFAULT_AGN_NLR_FWHM_KMS = declared_default(PARAMS, "agn_nlr_fwhm_kms")
+DEFAULT_AGN_NLR_LINE_EFFICIENCY = declared_default(PARAMS, "agn_nlr_line_efficiency")
+DEFAULT_AGN_NLR_LOGN = declared_default(PARAMS, "agn_nlr_logn")
+DEFAULT_AGN_NLR_LOGU = declared_default(PARAMS, "agn_nlr_logU")
+DEFAULT_AGN_NLR_LOGZ = declared_default(PARAMS, "agn_nlr_logZ")
+DEFAULT_AGN_NLR_XI_D = declared_default(PARAMS, "agn_nlr_xi_d")
+DEFAULT_AGN_P_SKIRTOR = declared_default(PARAMS, "agn_p_skirtor")
+DEFAULT_AGN_Q_SKIRTOR = declared_default(PARAMS, "agn_q_skirtor")
+DEFAULT_AGN_RADIUS_RATIO = declared_default(PARAMS, "agn_radius_ratio")
+DEFAULT_AGN_R_WARM_RATIO = declared_default(PARAMS, "agn_r_warm_ratio")
+DEFAULT_AGN_TAU = declared_default(PARAMS, "agn_tau")
+DEFAULT_AGN_TORUS_FRAC = declared_default(PARAMS, "agn_torus_frac")
+DEFAULT_AGN_TV_NENKOVA = declared_default(PARAMS, "agn_tv_nenkova")
+DEFAULT_AGN_TV_SKIRTOR = declared_default(PARAMS, "agn_tv_skirtor")
+DEFAULT_AGN_T_MAX = declared_default(PARAMS, "agn_T_max")
+DEFAULT_AGN_T_TORUS = declared_default(PARAMS, "agn_T_torus")
+DEFAULT_AGN_T_WARM = declared_default(PARAMS, "agn_T_warm")
 
 #: Grid-backed AGN priors whose declared bound must equal the vendored grid's
 #: own axis extent exactly (Task 1, M-A: "declared priors/defaults disagree
@@ -1061,11 +1211,14 @@ GRID_EXTENT_SOURCES: dict[str, tuple[str, str, str, str]] = {
         "skirtor_mean3p/oa_axis",
         "identity",
     ),
+    # The three SKIRTOR-AGNfitter inclination axes (0-90 deg from the polar
+    # axis) back the shared agn_cos_inc declaration (cos 0-1, matching [0, 1]),
+    # as NK0_mean_2p/3p's do (#3085).
     "skirtor_agnfitter_incl": (
-        "agn_incl_skirtor",
+        "agn_cos_inc",
         "data/skirtor_mean3p_torus_grid.h5",
         "skirtor_mean3p/incl_axis",
-        "identity",
+        "cos_deg",
     ),
     "skirtor_agnfitter_tv": (
         "agn_tv_skirtor",
@@ -1111,14 +1264,14 @@ GRID_EXTENT_SOURCES: dict[str, tuple[str, str, str, str]] = {
         "nenkova_agnfitter_3p/incl_axis",
         "cos_deg",
     ),
-    # SKIRTOR_mean_1p / SKIRTOR_mean_2p share the shared agn_oa_skirtor /
-    # agn_incl_skirtor declarations already registered above for
-    # SKIRTOR_mean_3p (all three grids agree on both extents).
+    # SKIRTOR_mean_1p / SKIRTOR_mean_2p share the agn_oa_skirtor / agn_cos_inc
+    # declarations registered above for SKIRTOR_mean_3p (all three grids agree
+    # on both extents).
     "skirtor_mean1p_incl": (
-        "agn_incl_skirtor",
+        "agn_cos_inc",
         "data/skirtor_mean1p_torus_grid.h5",
         "skirtor_mean1p/incl_axis",
-        "identity",
+        "cos_deg",
     ),
     "skirtor_mean2p_oa": (
         "agn_oa_skirtor",
@@ -1127,10 +1280,10 @@ GRID_EXTENT_SOURCES: dict[str, tuple[str, str, str, str]] = {
         "identity",
     ),
     "skirtor_mean2p_incl": (
-        "agn_incl_skirtor",
+        "agn_cos_inc",
         "data/skirtor_mean2p_torus_grid.h5",
         "skirtor_mean2p/incl_axis",
-        "identity",
+        "cos_deg",
     ),
     # CAT3D-Wind low-fwd (rows 0-209): its own a/fwd declarations (disjoint
     # from the high-fwd rows-210+ grid's agn_a_cat3d/agn_fwd_cat3d), plus the
@@ -1237,12 +1390,109 @@ GRID_EXTENT_SOURCES: dict[str, tuple[str, str, str, str]] = {
     ),
 }
 
+#: Opt-in no-op for polar reddening: zero E(B-V) switches the stage off. This
+#: differs from the declared ``agn_polar_ebv`` (0.03) on purpose.
+POLAR_EBV_OFF = 0.0
+
+#: Slone & Netzer (2012) grid-center pins. These differ from the declared
+#: ``agn_log_mbh`` (7.0) and ``agn_log_ledd`` (-1.0) on purpose: the SN12 grid covers
+#: log_mbh [7.4, 9.8] and log_edd [-4, -1.9586], so the declared values would clip.
+SN12_LOG_MBH_GRID_CENTER = 8.6
+SN12_LOG_LEDD_ON_GRID = -2.0
+
 __all__ = [
+    "DEFAULT_AGN_ADAF_ALPHA",
+    "DEFAULT_AGN_ADAF_BETA",
+    "DEFAULT_AGN_ADAF_DELTA",
+    "DEFAULT_AGN_ALPHA",
+    "DEFAULT_AGN_ASTAR",
+    "DEFAULT_AGN_A_CAT3D",
+    "DEFAULT_AGN_A_CAT3D_LOWFWD",
+    "DEFAULT_AGN_A_SPIN",
+    "DEFAULT_AGN_BCNORM",
+    "DEFAULT_AGN_BLR_CF",
+    "DEFAULT_AGN_BLR_LINE_EFFICIENCY",
+    "DEFAULT_AGN_BLR_LOGN",
+    "DEFAULT_AGN_BLR_LOGU",
+    "DEFAULT_AGN_BLR_LOGZ",
+    "DEFAULT_AGN_CIGALE_ADAF_DELTA",
+    "DEFAULT_AGN_CIGALE_DISK_DELTA",
     "DEFAULT_AGN_COS_INC",
+    "DEFAULT_AGN_EBV",
+    "DEFAULT_AGN_EBV_DISC",
+    "DEFAULT_AGN_FE2_STRENGTH",
+    "DEFAULT_AGN_FRAC_HOT",
+    "DEFAULT_AGN_FRITZ_BETA",
+    "DEFAULT_AGN_FRITZ_GAMMA",
+    "DEFAULT_AGN_FRITZ_OA",
+    "DEFAULT_AGN_FRITZ_R_RATIO",
+    "DEFAULT_AGN_FRITZ_TAU",
+    "DEFAULT_AGN_FWD_CAT3D",
+    "DEFAULT_AGN_FWD_CAT3D_LOWFWD",
+    "DEFAULT_AGN_F_HARD",
+    "DEFAULT_AGN_GAMMA_HARD",
+    "DEFAULT_AGN_GAMMA_WARM",
+    "DEFAULT_AGN_GRAHSP_A_BC",
+    "DEFAULT_AGN_GRAHSP_A_FEII",
+    "DEFAULT_AGN_GRAHSP_A_LINES",
+    "DEFAULT_AGN_GRAHSP_COOL_LAM_UM",
+    "DEFAULT_AGN_GRAHSP_COOL_WIDTH",
+    "DEFAULT_AGN_GRAHSP_CUTOFF_NM",
+    "DEFAULT_AGN_GRAHSP_EBV",
+    "DEFAULT_AGN_GRAHSP_EBV_AGN",
+    "DEFAULT_AGN_GRAHSP_FCOV",
+    "DEFAULT_AGN_GRAHSP_HOT_FCOV",
+    "DEFAULT_AGN_GRAHSP_HOT_LAM_UM",
+    "DEFAULT_AGN_GRAHSP_HOT_WIDTH",
+    "DEFAULT_AGN_GRAHSP_LINEWIDTH_KMS",
+    "DEFAULT_AGN_GRAHSP_NETZER_LOG_MBH",
+    "DEFAULT_AGN_GRAHSP_NETZER_LOG_MDOT",
+    "DEFAULT_AGN_GRAHSP_NETZER_SPIN",
+    "DEFAULT_AGN_GRAHSP_PLBENDLOC_NM",
+    "DEFAULT_AGN_GRAHSP_PLBENDWIDTH",
+    "DEFAULT_AGN_GRAHSP_PLSLOPE",
+    "DEFAULT_AGN_GRAHSP_SI",
+    "DEFAULT_AGN_GRAHSP_TOR_CUTOFF_UM",
+    "DEFAULT_AGN_GRAHSP_TOR_TEMP",
+    "DEFAULT_AGN_GRAHSP_UVSLOPE",
+    "DEFAULT_AGN_IR_FRAC",
+    "DEFAULT_AGN_KT_HOT",
+    "DEFAULT_AGN_KT_WARM",
     "DEFAULT_AGN_LOG_LBOL",
     "DEFAULT_AGN_LOG_LEDD",
     "DEFAULT_AGN_LOG_MBH",
+    "DEFAULT_AGN_LOG_MDOT",
+    "DEFAULT_AGN_LOG_NH_SILVA",
     "DEFAULT_AGN_LUM_RATIO",
+    "DEFAULT_AGN_NLR_ALPHA_PL",
+    "DEFAULT_AGN_NLR_CF",
+    "DEFAULT_AGN_NLR_FWHM_KMS",
+    "DEFAULT_AGN_NLR_LINE_EFFICIENCY",
+    "DEFAULT_AGN_NLR_LOGN",
+    "DEFAULT_AGN_NLR_LOGU",
+    "DEFAULT_AGN_NLR_LOGZ",
+    "DEFAULT_AGN_NLR_XI_D",
+    "DEFAULT_AGN_OA_NENKOVA",
+    "DEFAULT_AGN_OA_SKIRTOR",
+    "DEFAULT_AGN_POLAR_OA",
+    "DEFAULT_AGN_P_SKIRTOR",
+    "DEFAULT_AGN_Q_SKIRTOR",
+    "DEFAULT_AGN_RADIUS_RATIO",
+    "DEFAULT_AGN_R_WARM_RATIO",
+    "DEFAULT_AGN_TAU",
+    "DEFAULT_AGN_TAU_SKIRTOR",
+    "DEFAULT_AGN_TAU_TORUS",
+    "DEFAULT_AGN_THETA_TORUS",
+    "DEFAULT_AGN_TORUS_FRAC",
+    "DEFAULT_AGN_TV_NENKOVA",
+    "DEFAULT_AGN_TV_SKIRTOR",
+    "DEFAULT_AGN_T_HOT",
+    "DEFAULT_AGN_T_MAX",
+    "DEFAULT_AGN_T_TORUS",
+    "DEFAULT_AGN_T_WARM",
     "GRID_EXTENT_SOURCES",
     "PARAMS",
+    "POLAR_EBV_OFF",
+    "SN12_LOG_LEDD_ON_GRID",
+    "SN12_LOG_MBH_GRID_CENTER",
 ]

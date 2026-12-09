@@ -81,14 +81,12 @@ def test_kd18_agnfitter_warmindex_plus_corona_raises():
 
 def test_kubota_done_plus_xray_none_builds():
     """Disabling xray altogether is always compatible with a corona-carrying disc."""
-    spec = _build("kubota_done", "none")
-    assert spec is not None
+    _build("kubota_done", "none")
 
 
 def test_richards2006_plus_corona_builds():
     """A disc with no intrinsic X-rays composes fine with an xray corona."""
-    spec = _build("richards2006", "simple")
-    assert spec is not None
+    _build("richards2006", "simple")
 
 
 def test_agn_xray_corona_variant_also_raises():
@@ -108,9 +106,8 @@ def test_no_disc_no_xray_conflict():
     """No composable AGN disc at all: nothing to double-count."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RecipeWarning)
-        spec = parse_groups(
+        parse_groups(
             sfh={"type": "dpl"},
             xray={"type": "simple"},
             redshift=0.1,
         )
-    assert spec is not None

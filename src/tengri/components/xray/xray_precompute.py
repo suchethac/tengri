@@ -46,6 +46,7 @@ References
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 import jax.numpy as jnp
@@ -54,7 +55,9 @@ import numpy as np
 from tengri.components.xray.xray import (
     xray_agn_corona as _xray_corona,
     xray_agn_corona_lopez24 as _xray_corona_lopez24,
+    xray_hotgas as _xray_hotgas,
     xray_xrb as _xray_xrb,
+    xray_xrb_terms as _xray_xrb_terms,
 )
 from tengri.forward.precompute import reach_axes
 from tengri.forward.precompute.templates import (
@@ -62,6 +65,7 @@ from tengri.forward.precompute.templates import (
     collapse_fixed_axes,
     precompute_template_photometry,
 )
+from tengri.utils.filter_convention import FilterConvention
 from tengri.utils.grid_interp import PreintegratedGrid
 from tengri.utils.host_array import device_table, host_array
 from tengri.utils.physics_constants import C_AA as _C_AA
@@ -93,6 +97,8 @@ def _build_grid_xrb(
     redshift: float,
     gamma_h_grid: np.ndarray,
     gamma_l_grid: np.ndarray,
+    *,
+    convention: FilterConvention,
 ) -> PreintegratedGrid:
     gamma_h_grid = np.asarray(gamma_h_grid, dtype=np.float64)
     gamma_l_grid = np.asarray(gamma_l_grid, dtype=np.float64)
@@ -118,6 +124,7 @@ def _build_grid_xrb(
         dl_cm=1.0,
         energy_normalize=False,
         units="lnu",
+        convention=convention,
     )
 
 
@@ -127,6 +134,8 @@ def _build_grid_corona(
     redshift: float,
     gamma_grid: np.ndarray,
     alpha_ox_grid: np.ndarray,
+    *,
+    convention: FilterConvention,
 ) -> PreintegratedGrid:
     gamma_grid = np.asarray(gamma_grid, dtype=np.float64)
     alpha_ox_grid = np.asarray(alpha_ox_grid, dtype=np.float64)
@@ -168,6 +177,7 @@ def _build_grid_corona(
         dl_cm=1.0,
         energy_normalize=False,
         units="lnu",
+        convention=convention,
     )
 
 
@@ -177,6 +187,8 @@ def _build_grid_corona_lopez24(
     redshift: float,
     gamma_grid: np.ndarray,
     alpha_irx_grid: np.ndarray,
+    *,
+    convention: FilterConvention,
 ) -> PreintegratedGrid:
     gamma_grid = np.asarray(gamma_grid, dtype=np.float64)
     alpha_irx_grid = np.asarray(alpha_irx_grid, dtype=np.float64)
@@ -202,6 +214,7 @@ def _build_grid_corona_lopez24(
         dl_cm=1.0,
         energy_normalize=False,
         units="lnu",
+        convention=convention,
     )
 
 
@@ -256,6 +269,7 @@ def precompute(
     *,
     model: str = "xray_corona",
     axis_grids: tuple[np.ndarray, np.ndarray] | None = None,
+    convention: FilterConvention,
 ) -> dict:
     """Build preintegrated X-ray grid; auto-collapse Fixed-parameter axes.
 
@@ -272,6 +286,8 @@ def precompute(
     axis_grids : tuple[ndarray, ndarray], optional
         Custom 2D grid axes; defaults match the documented validity ranges
         of the underlying physics functions.
+    convention : FilterConvention, keyword-only
+        Bandpass weight, the observation's (``BandSpec.convention``).
 
     Returns
     -------
@@ -295,7 +311,7 @@ def precompute(
         a1 = literal1 if user1 is None else np.asarray(user1, dtype=np.float64)
     else:
         a1 = _axis(AXIS_PARAMS[model][1], user1, literal1, parameters)
-    preint = _BUILDERS[model](filter_waves, filter_trans, redshift, a0, a1)
+    preint = _BUILDERS[model](filter_waves, filter_trans, redshift, a0, a1, convention=convention)
     result = {
         "grid_phot": preint.phot,
         "axes": (jnp.asarray(a0), jnp.asarray(a1)),
@@ -326,3 +342,155 @@ def build_lookup(preint: dict, *, model: str = "xray_corona"):
     if model not in AXIS_PARAMS:
         raise ValueError(f"Unknown X-ray model: {model!r}")
     return build_template_photometry_lookup(preint["_preint"])
+
+
+#: Shape parameters each X-ray term's table depends on, per term and registry key. The term's own
+#: axis is one of them; any other listed parameter that is free declines the table. The hot-gas
+#: term has no shape parameter: its photon index and cutoff are fixed inside the component. The
+#: XRB terms carry no ``xray_E_cut``: the component never passes the corona's cutoff to them
+#: (Yang+2020 fixes the XRB cutoff at 100 keV, ``xray.XRB_E_CUT_KEV``, #2944).
+TERM_SHAPE_PARAMS: dict[str, dict[str, tuple[str, ...]]] = {
+    "xray_xrb": {
+        "hmxb": ("xray_gamma_hmxb",),
+        "lmxb": ("xray_gamma_lmxb",),
+        "hotgas": (),
+    },
+    "xray_corona": {"agn": ("xray_gamma_agn", "xray_E_cut", "xray_log_nh")},
+    "xray_corona_lopez24": {"agn": ("xray_gamma_agn", "xray_E_cut", "xray_log_nh")},
+}
+
+#: The table axis of each term: a parameter name, or None for a term with no shape axis.
+TERM_AXIS: dict[str, dict[str, str | None]] = {
+    "xray_xrb": {"hmxb": "xray_gamma_hmxb", "lmxb": "xray_gamma_lmxb", "hotgas": None},
+    "xray_corona": {"agn": "xray_gamma_agn"},
+    "xray_corona_lopez24": {"agn": "xray_gamma_agn"},
+}
+
+#: Reference luminosity of the unit-amplitude shape evaluations; the table is normalized at
+#: ``lam_ref``, so any positive value cancels.
+_L_2500_UNIT = 1.0e30  # erg/s/Hz
+
+
+def _term_shape_fn(term: str, model: str, fixed: Mapping[str, float], wave: Any):
+    """Unit-amplitude shape of one X-ray term as a function of its axis value (or ``()``).
+
+    Uses the component's own spectral functions with the amplitude-carrying inputs set to unity.
+    """
+    if model == "xray_xrb":
+        if term == "hotgas":
+            return lambda values: _xray_hotgas(wave, sfr=1.0)
+        free_slot = "gamma_hmxb" if term == "hmxb" else "gamma_lmxb"
+        held_slot = "gamma_lmxb" if term == "hmxb" else "gamma_hmxb"
+        held_param = "xray_gamma_lmxb" if term == "hmxb" else "xray_gamma_hmxb"
+
+        # The other photon index is not read by this term. A free one is absent from ``fixed``,
+        # so it takes the midpoint of its literal grid; the value cannot reach the term.
+        held_default = float(np.mean(_DEFAULT_GRIDS["xray_xrb"][1 if term == "hmxb" else 0]))
+        held_value = float(fixed[held_param]) if held_param in fixed else held_default
+
+        # No ``E_cut``: the component's XRB terms take the model's own fixed cutoff, so the table
+        # must too. Passing the corona's ``xray_E_cut`` here built a 300 keV table against a 100
+        # keV exact path (4.4% at 2-20 A, #2944).
+        def _xrb(values):
+            gammas = {free_slot: float(values[0]), held_slot: held_value}
+            return _xray_xrb_terms(
+                wave,
+                sfr=1.0,
+                stellar_mass=1.0e10,
+                **gammas,
+            )[term]
+
+        return _xrb
+    if model == "xray_corona":
+        return lambda values: _xray_corona(
+            wave,
+            l_2500_30deg_erg_hz=_L_2500_UNIT,
+            gamma=float(values[0]),
+            E_cut=float(fixed["xray_E_cut"]),
+            delta_alpha_ox=0.0,
+            apply_anisotropy=False,
+            log_nh=float(fixed["xray_log_nh"]),
+        )
+    return lambda values: _xray_corona_lopez24(
+        wave,
+        log_l_12um_erg=_LOG_L12_REF,
+        alpha_irx=0.3,
+        gamma=float(values[0]),
+        E_cut=float(fixed["xray_E_cut"]),
+        apply_anisotropy=False,
+        log_nh=float(fixed["xray_log_nh"]),
+    )
+
+
+def term_shape_table(
+    *,
+    wave: Any,
+    filter_waves_padded: Any,
+    filter_trans_padded: Any,
+    redshift: float,
+    parameters: Any,
+    model: str,
+    term: str,
+    convention: FilterConvention,
+) -> dict | None:
+    """Shape-only band table of one X-ray term, built through the shared normalizer.
+
+    Parameters
+    ----------
+    wave : ndarray, shape (n_wave,)
+        Rest-frame wavelength grid [Angstrom] the term is evaluated on at predict.
+    filter_waves_padded, filter_trans_padded : ndarray, shape (n_filters, max_len)
+        Padded observed-frame filter curves.
+    redshift : float
+        The single ``Fixed`` redshift [dimensionless].
+    parameters : Parameters
+        Model spec; supplies the free set and the fixed values of the non-axis shape parameters.
+    model : str
+        Registry key: ``"xray_xrb"``, ``"xray_corona"`` or ``"xray_corona_lopez24"``.
+    term : str
+        The emitter term: ``"hmxb"``, ``"lmxb"``, ``"hotgas"`` (under ``"xray_xrb"``) or
+        ``"agn"`` (under a corona key).
+
+    Returns
+    -------
+    dict or None
+        ``tengri.components._term_shape_table.build_term_shape_table`` output, or ``None``
+        when a non-axis shape parameter of this term is free (the table would be wrong).
+
+    Notes
+    -----
+    **JIT-compatible**: no, build-time NumPy and JAX integrals.
+    """
+    from tengri.components._term_shape_table import build_term_shape_table
+
+    axis = TERM_AXIS[model][term]
+    free = set(parameters.free_params)
+    if free & (set(TERM_SHAPE_PARAMS[model][term]) - ({axis} if axis else set())):
+        return None
+    fixed = parameters.get_fixed_values()
+    if axis is None:
+        axes: dict[str, np.ndarray] = {}
+    else:
+        slot = AXIS_PARAMS[model].index(axis)
+        literal = _DEFAULT_GRIDS[model][slot]
+        axes = {axis: _axis(axis, None, literal, parameters)}
+    return build_term_shape_table(
+        _term_shape_fn(term, model, fixed, jnp.asarray(wave)),
+        axes,
+        wave,
+        filter_waves_padded,
+        filter_trans_padded,
+        redshift,
+        convention=convention,
+    )
+
+
+#: Band-table slots this adapter provides, read through :func:`band_table`.
+BAND_SLOTS: tuple[str, ...] = ("term_band_response", "term_shape_table")
+
+
+def band_table(ctx, *, component: str, slot: str):
+    """Build one term slot of ``component``: the rank-1 band response or the shape tables."""
+    from tengri.components._term_response_table import term_band_table
+
+    return term_band_table(ctx, component=component, slot=slot)

@@ -45,7 +45,7 @@ References
 ----------
 .. [1] S. F. Hönig & M. Kishimoto, "Dusty winds in active galactic nuclei: reconciling
    observations with models," ApJL 838,
-   L20 (2017). arXiv:1702.08691.
+   L20 (2017). arXiv:1703.07781.
 .. [2] L. N. Martínez-Ramírez, G. Calistro Rivera, E. Lusso, et al.,
    "AGNfitter-rx: Modeling the radio-to-X-ray spectral energy
    distributions of AGNs," A&A 688, A46 (2024). arXiv:2405.12111.
@@ -60,8 +60,17 @@ from collections.abc import Callable
 import jax.numpy as jnp
 import numpy as np
 
-from tengri.components.agn._params import DEFAULT_AGN_COS_INC, DEFAULT_AGN_LOG_LBOL
-from tengri.components.agn._template_grid import TorusTemplateGrid, torus_lnu_from_grid
+from tengri.components.agn._params import (
+    DEFAULT_AGN_COS_INC,
+    DEFAULT_AGN_LOG_LBOL,
+    DEFAULT_AGN_TORUS_FRAC,
+)
+from tengri.components.agn._template_grid import (
+    TorusTemplateGrid,
+    cache_per_float_dtype,
+    loaded_template,
+    torus_lnu_from_grid,
+)
 
 __all__ = [
     "cat3d_wind_lowfwd_sed",
@@ -87,7 +96,7 @@ def _load_cat3d_lowfwd_arrays(grid_path: str) -> dict:
         }
 
 
-@functools.cache
+@cache_per_float_dtype
 def load_cat3d_wind_lowfwd_grid(grid_path: str) -> TorusTemplateGrid:
     """Load a CAT3D-Wind low-fwd grid HDF5 into a :class:`TorusTemplateGrid` pytree.
 
@@ -127,7 +136,7 @@ def load_cat3d_wind_lowfwd_grid(grid_path: str) -> TorusTemplateGrid:
     template_reordered = raw["template"][order]
 
     return TorusTemplateGrid(
-        template=np.asarray(template_reordered),
+        template=loaded_template(template_reordered),
         axes=(
             np.asarray(cos_inc_axis),
             np.asarray(raw["a_axis"]),
@@ -144,7 +153,7 @@ def cat3d_wind_lowfwd_sed_from_grid(
     agn_cos_inc: float = DEFAULT_AGN_COS_INC,
     agn_a_cat3d_lowfwd: float = _DEFAULT_AGN_A_CAT3D_LOWFWD,
     agn_fwd_cat3d_lowfwd: float = _DEFAULT_AGN_FWD_CAT3D_LOWFWD,
-    agn_torus_frac: float = 0.5,
+    agn_torus_frac: float = DEFAULT_AGN_TORUS_FRAC,
     **_kwargs,
 ) -> jnp.ndarray:
     r"""CAT3D-Wind low-fwd torus SED at a single ``(cos_inc, a, f_wd)``.
@@ -190,6 +199,11 @@ def cat3d_wind_lowfwd_sed_from_grid(
     low-``fwd`` sub-library is a full Cartesian product of the three axes --
     no nearest-neighbor cell filling was needed at build time.
     """
+    # Normalized per sightline (#2851): AGNfitter-rX CAT3D_mean_3p.pickle states no common
+    # scale for its records across inclination (Martinez-Ramirez et al. 2024, Sect. 3.3, says
+    # only that the CAT3D-WIND SEDs were averaged), and the stored powers are not monotonic
+    # in inclination, so the library's anisotropy is not restored. Sightline: cos i,
+    # ascending, axis 0 (from the stored 'incl_axis' in deg, 0 face-on).
     return torus_lnu_from_grid(
         grid,
         wavelength,
@@ -250,7 +264,7 @@ def load_cat3d_wind_lowfwd_default_grid() -> TorusTemplateGrid:
     return load_cat3d_wind_lowfwd_grid(_find_cat3d_wind_lowfwd_grid())
 
 
-@functools.cache
+@cache_per_float_dtype
 def _load_cat3d_wind_lowfwd_default() -> Callable:
     return create_cat3d_wind_lowfwd_from_grid(_find_cat3d_wind_lowfwd_grid())
 
@@ -289,7 +303,7 @@ def cat3d_wind_lowfwd_sed(
 
     References
     ----------
-    .. [1] S. F. Hönig & M. Kishimoto, ApJL 838, L20 (2017). arXiv:1702.08691.
+    .. [1] S. F. Hönig & M. Kishimoto, ApJL 838, L20 (2017). arXiv:1703.07781.
     .. [2] L. N. Martínez-Ramírez et al., A&A 688, A46 (2024). arXiv:2405.12111.
     """
     if _template is not None:

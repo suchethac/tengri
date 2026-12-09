@@ -608,7 +608,7 @@ class DustAttenuationSEDComponent(TemplateThreading):
             if isinstance(_dir, dict):
                 eb_lut = _dir.get("energy_balance_lut")
 
-        jw = state.derived.get("joint_weights")
+        jw = state.derived.get("met_exact_joint")
         log_mass_scale = state.derived.get("log_stellar_mass_scale")
         # FSPS-parity toggle (#961), the same expression DustSEDComponent uses:
         # None disables the canonical LyC mask so all absorbed energy heats
@@ -620,9 +620,22 @@ class DustAttenuationSEDComponent(TemplateThreading):
             # Fast path: use precomputed LUT with degenerate two-component mapping.
             # Single-screen tau_v maps to tau_diff; tau_bc is pinned at 0.0.
             from tengri.components.dust.energy_balance_precompute import (
+                collapse_lut_alpha,
                 lut_l_absorbed_stellar_log10,
+                read_lut_met,
             )
 
+            # A table built from a 4D [alpha/Fe] grid collapses its alpha axis at the
+            # stellar component's bracket (absent on a 3D grid), before the contraction.
+            _alpha_ia = state.derived.get("stellar_alpha_bracket_index")
+            if _alpha_ia is not None:
+                eb_lut = collapse_lut_alpha(
+                    eb_lut, _alpha_ia, state.derived["stellar_alpha_bracket_fraction"]
+                )
+
+            eb_lut, jw = read_lut_met(
+                eb_lut, jw, state.derived["met_exact_z"], state.derived["met_exact_lgmet"]
+            )
             log_stellar, sign_stellar = lut_l_absorbed_stellar_log10(
                 eb_lut,
                 jnp.asarray(jw),
@@ -874,12 +887,11 @@ class DustAttenuationSEDComponent(TemplateThreading):
                 from tengri.parameters.resolve import require_redshift
 
                 z_neb = jnp.asarray(require_redshift(params, "components.dust.component.apply"))
-                fw_pad = state.derived.get("phot_filter_waves_padded")
-                ft_pad = state.derived.get("phot_filter_trans_padded")
+                bands = state.derived.get("phot_band_spec")
                 sed_neb_reddened = jnp.asarray(_sed_neb) * attenuation
                 derived_overrides["nebular_phot_lnu_attenuated_precomp"] = (
                     project_additive_onto_photometry(
-                        None, sed_neb_reddened, state.wave, filter_eff, fw_pad, ft_pad, z_neb
+                        None, sed_neb_reddened, state.wave, filter_eff, bands, z_neb
                     )
                 )
                 _rb_eff = state.derived.get("filter_restband_eff_waves")
@@ -890,8 +902,7 @@ class DustAttenuationSEDComponent(TemplateThreading):
                             sed_neb_reddened,
                             state.wave,
                             _rb_eff,
-                            fw_pad,
-                            ft_pad,
+                            bands,
                             jnp.zeros_like(z_neb),
                         )
                     )

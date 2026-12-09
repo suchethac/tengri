@@ -1,0 +1,2 @@
+Fixed
+- **Gaussian LSF bands and fiber spectra refuse inputs they would silently mis-model (#3621).** `gaussian_resolution_bands` truncated the kernel at `n_diag` and renormalized, so a band narrower than 4 sigma delivered a narrower LSF than requested (R=1000 at d ln lambda 1e-4: 2.83 pixels delivered for 4.25 requested); it now raises and names the `n_diag` needed. `FiberSpectroscopyObservation` without a `SpatialModel` fitted the spectrum as total light; it now raises (#3621).

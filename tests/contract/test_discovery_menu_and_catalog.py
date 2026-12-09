@@ -67,8 +67,8 @@ def test_every_listed_model_is_describable():
 def test_search_finds_agn_blocks_and_igm():
     """search() walks the composable AGN blocks and the igm menu, not just
     the monolithic AGN model list."""
-    assert len(tengri.search("skirtor")) > 0  # skirtor is an AGN *block*
-    assert len(tengri.search("madau")) > 0  # madau is an IGM model
+    assert any("skirtor" in n for n in tengri.search("skirtor").names())  # an AGN *block*
+    assert any("madau" in n for n in tengri.search("madau").names())  # an IGM model
     assert len(tengri.search("torus")) > 0  # unchanged behavior still works
 
 
@@ -123,20 +123,15 @@ def test_ambiguity_disclosure_fires_exactly_when_a_name_is_shared():
     """
     from collections import Counter
 
-    from tengri.registry import (
-        _menu_listers,
-        list_components,
-        list_filters,
-        list_plots,
-        list_recipes,
-    )
+    from tengri.registry import _every_menu_lister
 
-    # The same sources describe() itself consults.
-    sources = (*_menu_listers(), list_components, list_filters, list_plots, list_recipes)
+    # The same sources describe() itself consults: every discovered menu, so a
+    # new family (#3505) is counted here exactly when describe() counts it.
+    sources = _every_menu_lister()
     counts: Counter[str] = Counter(name for fn in sources for name in fn().names())
     assert counts, "no names at all — this guard would pass vacuously"
 
-    menu_names = {name for fn in _menu_listers() for name in fn().names()}
+    menu_names = {name for fn in sources for name in fn().names()}
     shared = [n for n in menu_names if counts[n] > 1]
     unique = [n for n in menu_names if counts[n] == 1]
     assert shared and unique, f"need both cases to test; got {len(shared)}/{len(unique)}"

@@ -1,0 +1,6 @@
+# Existing literal-copy sites in src/tengri/components/nebular/ (#2297), one per line:
+# <path>, then a tab, then the site description as the guard prints it.
+# Keys omit line numbers so edits above a site do not churn this list. New sites fail the
+# guard; a site fixed in place must be deleted from here (the guard reports stale entries).
+# Shrink this list by reading the declared default through declared_default(...).
+# Empty since #2265: every nebular site reads its declared default (see components/nebular/_params.py DEFAULT_*).

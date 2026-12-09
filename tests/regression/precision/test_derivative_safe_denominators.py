@@ -35,6 +35,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from tengri.utils.air_vacuum import air_to_vac
 from tengri.utils.scale import representable_denominator, representable_floor
 
 pytestmark = pytest.mark.regression_bug
@@ -79,10 +80,11 @@ def test_mass_weighted_age_gradient_is_finite_in_float32(degenerate):
         w = w if degenerate else w.at[:].set(jnp.linspace(0.1, 1.0, 8))
         g = jax.grad(lambda ww: jnp.sum(compute_mass_weighted_age(ww, ages)))(w)
         assert np.asarray(g).dtype == np.float32
-        # grad-assert: finite-only — zero weights here; a zero age gradient is correct
         assert np.all(np.isfinite(np.asarray(g))), (
             f"mass-weighted-age gradient non-finite in float32 (degenerate={degenerate})"
         )
+        if not degenerate:
+            assert np.any(np.asarray(g) != 0.0)
 
 
 @pytest.mark.parametrize("empty_band", [False, True])
@@ -94,10 +96,11 @@ def test_mean_flux_in_band_gradient_is_finite_in_float32(empty_band):
         # An empty band is the state whose denominator the floor guards.
         lo, hi = (1.0e9, 2.0e9) if empty_band else (3000.0, 4000.0)
         g = jax.grad(lambda s: jnp.sum(_mean_flux_in_band(s, wave, lo, hi)))(sed)
-        # grad-assert: finite-only — empty band here; a zero gradient is correct
         assert np.all(np.isfinite(np.asarray(g))), (
             f"_mean_flux_in_band gradient non-finite in float32 (empty_band={empty_band})"
         )
+        if not empty_band:
+            assert np.any(np.asarray(g) != 0.0)
 
 
 @pytest.mark.parametrize("flat", [False, True])
@@ -125,10 +128,11 @@ def test_uv_slope_beta_gradient_is_finite_in_float32(flat):
     with jax.enable_x64(False):
         sed, wave = _sed_and_wave(flat=flat)
         g = jax.grad(lambda s: jnp.sum(jnp.nan_to_num(compute_uv_slope_beta(s, wave))))(sed)
-        # grad-assert: finite-only — zeroed window here; a zero slope gradient is correct
         assert np.all(np.isfinite(np.asarray(g))), (
             f"uv_slope_beta gradient non-finite in float32 (flat={flat})"
         )
+        if not flat:
+            assert np.any(np.asarray(g) != 0.0)
 
 
 # ── float64 must not move ─────────────────────────────────────────
@@ -153,7 +157,11 @@ def test_float64_break_indices_match_the_prefix_formula():
     sed, wave = _sed_and_wave()
     from tengri.utils.sed_quantities import _mean_flux_in_band
 
-    red = _mean_flux_in_band(sed, wave, 4000.0, 4100.0)
-    blue = _mean_flux_in_band(sed, wave, 3850.0, 3950.0)
+    # The windows are the vacuum image of the published air bands (Balogh+1999, 3850-3950 and
+    # 4000-4100 A in air); the guard under test is the denominator, not the window edges.
+    blue_lo, blue_hi = (float(x) for x in air_to_vac(np.array([3850.0, 3950.0])))
+    red_lo, red_hi = (float(x) for x in air_to_vac(np.array([4000.0, 4100.0])))
+    red = _mean_flux_in_band(sed, wave, red_lo, red_hi)
+    blue = _mean_flux_in_band(sed, wave, blue_lo, blue_hi)
     old = red / jnp.maximum(blue, 1e-30)
     np.testing.assert_allclose(np.float64(compute_dn4000(sed, wave)), np.float64(old), rtol=1e-13)

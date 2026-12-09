@@ -1,0 +1,360 @@
+{
+ "params": {
+  "sfh_dpl_log_total_mass": 8.444870947551594
+ },
+ "platform": "darwin-arm64",
+ "repin_note": "Re-captured 2026-11-16 on main 45e59ac86 + #3560 (native-slope table reads, #3541), twice, bit-identical. Against 45e59ac86's golden, matched by leaf path: 12 new native-slope sibling leaves; 0 existing leaves moved, max rel 0 (none); photometry max rel 1.09e-05; compile signature unchanged.  Re-captured 2026-12-08: the compile signature moved because neb_eline_sigma_kms left the parameter registry and the default eline_sigma_kms is now Fixed(100.0) with prior Uniform(0, 2000); no existing leaf value and no photometry moved (array_equal against the previous golden).  Re-captured 2026-12-09: #3630 keys forward_dtype (float32 compiles a different kernel); signature only, no array or photometry moved.  Re-captured 2026-12-09 on the merge of #3606 with main 9c4aa97b0, twice, bit-identical: the compile signature moved for two reasons, the forward_dtype entry of the key (#3630, already in main's digest) and the line_treatment field of Observation (#3606: the observation's cache key now holds the LineTreatment, default mode off); with the line_treatment entry excluded the digest equals main's golden. No leaf, array, parameter or engagement summary moved (array_equal against main's golden).",
+ "signature_sha256": "a3fe329d50bcaa28812210c3a96dc1b861dce8c19611d9dfcf11b0d56f96fd5e",
+ "summary": "Precompute Engagement Summary\n===========================\n\n\u2022 Energy-balance LUT: ENGAGED\n\u2022 Dust band response: ENGAGED\n\n\u2022 Observed facts:\n  components: stellar, nebular, dust, dust_emission\n  dust_emission_configured: True\n  free_params: sfh_dpl_log_total_mass\n  igm_fold: declared=auto, resolved=None\n  redshift_fixed: 0.1\n  wave_precomp_enabled: True\n  ztable_enabled: False",
+ "tree": [
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/stellar/ssp_phot_lut/ssp_phot",
+   "sha256": "ff129b7cee08ba2275b2db8fa4993a8fad62f07133e73ea6d9ef9ac866c9e0c6",
+   "shape": [
+    15,
+    93,
+    4
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/stellar/ssp_phot_lut/effective_wavelengths",
+   "sha256": "3ae9c8097d2b49686c915477a8997e404ec57f158bae5690140496b4f5832b9a",
+   "shape": [
+    4
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/stellar/ssp_phot_lut/effective_wavelengths_rest",
+   "sha256": "5143429e112f21fc87f8ab17d869381fd566c3921c86f23dd2ab210a24802f62",
+   "shape": [
+    4
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/stellar/ssp_phot_lut/log10_flux_scale",
+   "sha256": "5490a4173a02c5980b25017f486d3f899d9e9c205290ca9d9b47b12605271091",
+   "shape": [
+    1
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/stellar/ssp_phot_lut/ssp_subband_phot",
+   "sha256": "9a394357a79d76e8c38ba27c63129855a5cc6fa34a08cb42892eadcfc8e74264",
+   "shape": [
+    15,
+    93,
+    4,
+    5
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/stellar/ssp_phot_lut/ssp_subband_waves_rest",
+   "sha256": "654b46a87d32086f2318fee7f2dd9f50b53c3e5d9fde749c75990e88d674ec99",
+   "shape": [
+    15,
+    93,
+    4,
+    5
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/stellar/ssp_phot_lut/slopes/ssp_phot",
+   "sha256": "083a2d58030dd000b7ed60b3c80d0c4043041fbf9233d350f493eb369213442c",
+   "shape": [
+    15,
+    93,
+    4
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/stellar/ssp_phot_lut/slopes/effective_wavelengths",
+   "sha256": "3ae9c8097d2b49686c915477a8997e404ec57f158bae5690140496b4f5832b9a",
+   "shape": [
+    4
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/stellar/ssp_phot_lut/slopes/effective_wavelengths_rest",
+   "sha256": "5143429e112f21fc87f8ab17d869381fd566c3921c86f23dd2ab210a24802f62",
+   "shape": [
+    4
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/stellar/ssp_phot_lut/slopes/log10_flux_scale",
+   "sha256": "5490a4173a02c5980b25017f486d3f899d9e9c205290ca9d9b47b12605271091",
+   "shape": [
+    1
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/stellar/ssp_phot_lut/slopes/ssp_subband_phot",
+   "sha256": "a6fe9c177916d0049c280fb1665adb8753061ede497b264c5dec255c96107aaa",
+   "shape": [
+    15,
+    93,
+    4,
+    5
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/stellar/ssp_phot_lut/slopes/ssp_subband_waves_rest",
+   "sha256": "58a0a4e2b3d7825a27ef0ed3f0e5e0dc91a6a650844742e4181bcf20b36c0b48",
+   "shape": [
+    15,
+    93,
+    4,
+    5
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/dust_ir/energy_balance_lut/0",
+   "sha256": "692c512f8612cadff154fd059d13a146334c2329029bec087c6b0ce8ef5614e6",
+   "shape": [
+    15,
+    93
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/dust_ir/energy_balance_lut/1",
+   "sha256": "9ba9d281c61f1facb0f0c7ab167d8010b5ced581c22ef72fcfb2eb09291152a9",
+   "shape": [
+    15,
+    93,
+    1,
+    1
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/dust_ir/energy_balance_lut/2",
+   "sha256": "6c3c396ed6b5c36dcae172271f462051b1266b851e92df3deea8ac65478fd712",
+   "shape": [
+    1
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/dust_ir/energy_balance_lut/3",
+   "sha256": "785532c46fac2acf9272cc7399f550747206622e1d56fc7379f34628e071c80a",
+   "shape": [
+    1
+   ]
+  },
+  {
+   "kind": "scalar",
+   "path": "/dust_ir/energy_balance_lut/4",
+   "repr": "None"
+  },
+  {
+   "kind": "scalar",
+   "path": "/dust_ir/energy_balance_lut/5",
+   "repr": "None"
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/dust_ir/energy_balance_lut/6",
+   "sha256": "692c512f8612cadff154fd059d13a146334c2329029bec087c6b0ce8ef5614e6",
+   "shape": [
+    15,
+    93
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/dust_ir/energy_balance_lut/7",
+   "sha256": "3ebc8ba0ecbfdb2326d4048f13ba92763523c3a1feeba0abf27417819ff18d13",
+   "shape": [
+    15,
+    93,
+    1,
+    1
+   ]
+  },
+  {
+   "kind": "scalar",
+   "path": "/dust_ir/energy_balance_lut/8",
+   "repr": "None"
+  },
+  {
+   "kind": "scalar",
+   "path": "/dust_ir/energy_balance_lut/9",
+   "repr": "None"
+  },
+  {
+   "kind": "scalar",
+   "path": "/dust_ir/energy_balance_lut/10",
+   "repr": "None"
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/dust_ir/energy_balance_lut/11/0",
+   "sha256": "b3d16eafec7b297b650b895f7166ccad810cc4916b63df83dbd5d28dd9ad2592",
+   "shape": [
+    15,
+    93
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/dust_ir/energy_balance_lut/11/1",
+   "sha256": "111edb1901d129b62437aa4fe0ee5ef4bfbaa786df6802aea24f83dfabb73a88",
+   "shape": [
+    15,
+    93,
+    1,
+    1
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/dust_ir/energy_balance_lut/11/2",
+   "sha256": "6c3c396ed6b5c36dcae172271f462051b1266b851e92df3deea8ac65478fd712",
+   "shape": [
+    1
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/dust_ir/energy_balance_lut/11/3",
+   "sha256": "785532c46fac2acf9272cc7399f550747206622e1d56fc7379f34628e071c80a",
+   "shape": [
+    1
+   ]
+  },
+  {
+   "kind": "scalar",
+   "path": "/dust_ir/energy_balance_lut/11/4",
+   "repr": "None"
+  },
+  {
+   "kind": "scalar",
+   "path": "/dust_ir/energy_balance_lut/11/5",
+   "repr": "None"
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/dust_ir/energy_balance_lut/11/6",
+   "sha256": "b3d16eafec7b297b650b895f7166ccad810cc4916b63df83dbd5d28dd9ad2592",
+   "shape": [
+    15,
+    93
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/dust_ir/energy_balance_lut/11/7",
+   "sha256": "2f045a8cc663d723af545f99460c598069307771e1f562ded7dc5fdf652af369",
+   "shape": [
+    15,
+    93,
+    1,
+    1
+   ]
+  },
+  {
+   "kind": "scalar",
+   "path": "/dust_ir/energy_balance_lut/11/8",
+   "repr": "None"
+  },
+  {
+   "kind": "scalar",
+   "path": "/dust_ir/energy_balance_lut/11/9",
+   "repr": "None"
+  },
+  {
+   "kind": "scalar",
+   "path": "/dust_ir/energy_balance_lut/11/10",
+   "repr": "None"
+  },
+  {
+   "kind": "scalar",
+   "path": "/dust_ir/energy_balance_lut/11/11",
+   "repr": "None"
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/dust_ir/emission_band_response/ln1pz",
+   "sha256": "3a920166bf8bf9a88d02f410062ca2e60ff6811be34374c4c841acae23a275fd",
+   "shape": [
+    1
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/dust_ir/emission_band_response/values",
+   "sha256": "6dba08af67c0434a8d503637616c5aa2a2bda7b83462faced68551ff277b5d23",
+   "shape": [
+    1,
+    4
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/dust_ir/emission_band_response/rest_values",
+   "sha256": "2fe1feb5b368c1ee95e0cfaa175076442dab8ac3bb573ed2dac8c03c027b2841",
+   "shape": [
+    4
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/dust_ir/emission_band_response/log_window_fraction/fir",
+   "sha256": "61a03799b9de3864db5f06aad9d544bb12c7047b2ff3a99aa99c3081fdd4e58e",
+   "shape": [
+    1
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/dust_ir/emission_band_response/log_window_fraction/tir",
+   "sha256": "1161d382ae83ec797669d55a150ec677ae76c9cd0ccae3cd57b7be1b6089786a",
+   "shape": [
+    1
+   ]
+  }
+ ]
+}

@@ -250,6 +250,58 @@ def representable_exponent(value: float, *, base: float = 10.0) -> float:
     return min(float(value), float(ceiling))
 
 
+def safe_ratio(num, den):
+    """Return ``num / den`` where ``den > 0`` and 0 elsewhere, with a finite VJP.
+
+    The inner denominator is replaced by 1 where it is not positive, so the
+    unselected quotient never divides by zero and its reverse-mode term stays
+    finite.
+
+    Parameters
+    ----------
+    num : array_like
+        Numerator.
+    den : array_like
+        Denominator; entries that are not positive give 0.
+
+    Returns
+    -------
+    ndarray
+        ``num / den`` where ``den > 0``, else 0, broadcast over both inputs.
+    """
+    ok = den > 0.0
+    return jnp.where(ok, num / jnp.where(ok, den, 1.0), 0.0)
+
+
+def ratio_or_nan(num, den):
+    """Return ``num / den`` where ``den`` exceeds its representable floor, NaN elsewhere.
+
+    The zero-hiding normalizer (#1404): ``num / jnp.maximum(den, floor)`` returns
+    ``num / floor`` (garbage) or ``0.0`` (when ``num`` is also zero) for a
+    degenerate ``den``. A NaN states that the quantity is undefined and lets it
+    propagate to the caller. The denominator is selected before the divide, so
+    the unselected quotient never divides by a near-zero value and its
+    reverse-mode term stays finite.
+
+    Parameters
+    ----------
+    num : array_like
+        Numerator.
+    den : array_like
+        Denominator; entries at or below ``representable_denominator(1e-30)``
+        give NaN.
+
+    Returns
+    -------
+    ndarray
+        ``num / den`` where ``den > representable_denominator(1e-30)``, else NaN.
+        Bit-identical to ``num / jnp.maximum(den, floor)`` wherever ``den`` exceeds
+        the floor.
+    """
+    ok = den > representable_denominator(1e-30)
+    return jnp.where(ok, num / jnp.where(ok, den, 1.0), jnp.nan)
+
+
 def whiten(x, sigma):
     r""":math:`x / \sigma`, with the division made binding on the compiler.
 
@@ -300,6 +352,83 @@ def whiten(x, sigma):
     ``observation/`` can use it without importing ``inference/`` (#1588).
     """
     return jax.lax.optimization_barrier(x / sigma)
+
+
+def present_noise(noise, presence):
+    """``noise`` with absent cells set to 1.0, so whitening them is finite (#3405).
+
+    An absent band is stored with zero noise, and ``whiten`` of it is inf or NaN.
+    Callers mask the absent terms to zero after whitening; this keeps the
+    whitening itself finite, in the value and in the gradient. Where
+    ``presence`` is 1 the noise is returned unchanged, bit for bit.
+    """
+    return noise if presence is None else jnp.where(presence > 0, noise, jnp.ones_like(noise))
+
+
+LOG_2PI = math.log(2.0 * math.pi)
+
+
+def diag_gaussian_log_normalization(
+    sigma_eff: jnp.ndarray,
+    presence: jnp.ndarray | None = None,
+) -> jnp.ndarray:
+    r"""Exact normalization of a diagonal Gaussian.
+
+    The constant is :math:`-\sum_i \log\sigma_i - \tfrac{n}{2}\log 2\pi`.
+
+    :func:`diag_gaussian_log_prob` omits this constant. The published evidence adds it
+    back (#3427). The sum runs over the bands present in ``presence``.
+
+    Parameters
+    ----------
+    sigma_eff : array_like
+        Effective 1-σ uncertainty per band, already combined with any floor.
+    presence : array_like, optional
+        Per-band presence mask (0.0 or 1.0). Absent bands count in neither term.
+
+    Returns
+    -------
+    scalar jnp.ndarray
+        The log normalization [nats].
+
+    Notes
+    -----
+    Depends on the data and the fixed floor only. A free calibration floor is inside the
+    Student-t energy instead, where its ``log sigma_eff`` term is kept (see
+    :func:`tengri.observation.noise.variable_noise_hamiltonian`).
+
+    For a correlated covariance pass the diagonal of its Cholesky factor as ``sigma_eff``:
+    the log-determinant is then ``2 sum log L_ii``, and the normalization the same formula.
+    """
+    log_sigma = jnp.log(sigma_eff)
+    if presence is None:
+        n_present = jnp.asarray(sigma_eff.shape[0], dtype=log_sigma.dtype)
+        return -jnp.sum(log_sigma) - 0.5 * n_present * LOG_2PI
+    present = presence > 0
+    n_present = jnp.sum(present.astype(log_sigma.dtype))
+    return -jnp.sum(jnp.where(present, log_sigma, 0.0)) - 0.5 * n_present * LOG_2PI
+
+
+def is_float32_arithmetic(grid) -> bool:
+    """Whether the forward arithmetic runs in float32 (#3401).
+
+    The float32 branches that avoid float32 overflow are selected by this predicate
+    rather than by the wavelength grid's dtype alone. A model built under float64 keeps
+    a float64 grid when it is evaluated with x64 off, so a grid-only test sends the
+    linear ``10**40`` path through float32 and overflows to inf.
+
+    Parameters
+    ----------
+    grid : array_like
+        Wavelength grid whose dtype is inspected [Angstrom].
+
+    Returns
+    -------
+    bool
+        True when the grid is float32 or ``jnp.result_type(float)`` is float32 (x64 off).
+        Static under tracing: it reads dtypes only.
+    """
+    return jnp.result_type(grid) == jnp.float32 or jnp.result_type(float) == jnp.float32
 
 
 def pow10(x):

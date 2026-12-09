@@ -36,6 +36,7 @@ import jax.numpy as jnp
 import pytest
 
 from tengri.inference.fitter import Fitter
+from tengri.observation.line_treatment import LineTreatment
 from tengri.parameters.parameters import Parameters
 from tengri.parameters.priors import Fixed, Uniform
 
@@ -77,8 +78,16 @@ def _model(*, declare_observation: bool) -> MagicMock:
     model.predict_photometry.return_value = jnp.ones(3) * 1e-18
     if declare_observation:
         model.observation = SimpleNamespace(
-            spectroscopy=None, line_fluxes=None, line_ratios=None, spectral_indices=None
+            spectroscopy=None,
+            line_treatment=LineTreatment(),
+            line_fluxes=None,
+            line_ratios=None,
+            spectral_indices=None,
         )
+    else:
+        # A bare mock answers every attribute with a truthy mock; the stub carries the
+        # default line treatment (no emission lines) instead.
+        model.observation.line_treatment = LineTreatment()
     return model
 
 

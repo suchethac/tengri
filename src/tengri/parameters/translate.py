@@ -55,6 +55,7 @@ Function Prefixes:
 
 from __future__ import annotations
 
+import functools
 import warnings
 
 from tengri.parameters._aliases import (
@@ -62,6 +63,7 @@ from tengri.parameters._aliases import (
     find_short_param,
 )
 from tengri.parameters._builders import _resolve_lazy_bucket
+from tengri.parameters.timing import alias_gyr_timings, gyr_supplies_fraction
 from tengri.utils.physics_constants import LOG10_ZSUN
 
 # ── Constants ─────────────────────────────────────────────────────
@@ -74,10 +76,10 @@ from tengri.utils.physics_constants import LOG10_ZSUN
 # ``LOG10_ZSUN`` is imported from physics_constants above and re-exported
 # here: this remains the canonical import path for the rest of the tree.
 
-# Per-SSP-library solar Z values (kept as a reference dict so downstream
-# code or audits can look up the right Zsun if they need to translate
-# between conventions). Not consumed by the forward model directly: the
-# public surface uses LOG10_ZSUN above.
+# The solar Z each SSP library quotes for its own nodes. These are labels only:
+# ``met_logzsol`` is log10(Z_total / 0.0142) on every grid (LOG10_ZSUN above,
+# #3411), and no computation reads this dict. It is kept for audits that
+# translate another code's solar-relative metallicity to absolute Z.
 LOG10_ZSUN_BY_LIBRARY: dict[str, float] = {
     "mist": -1.8477,  # Asplund 2009, Zsun = 0.0142
     "parsec": -1.8181,  # Bressan+ 2012, Zsun = 0.0152
@@ -92,10 +94,12 @@ _EVOLVING_MET_PARAM_MAP = {
     "met_logzsol_final": ("log_z_abs_final", 1.0, LOG10_ZSUN),
 }
 
-_EVOLVING_ALPHA_PARAM_MAP = {
-    "met_alpha_fe_old": ("alpha_fe_old", 1.0, 0.0),  # [alpha/Fe] of oldest stars
-    "met_alpha_fe_young": ("alpha_fe_young", 1.0, 0.0),  # [alpha/Fe] at present day
-}
+# ``_NON_SFH_PARAM_MAP`` and ``_EVOLVING_ALPHA_PARAM_MAP`` are not literals: they are
+# views of the registry, built on first use from the translation fields that each
+# ``ParamDeclaration`` carries (#3296). ``_EVOLVING_MET_PARAM_MAP`` stays a literal
+# because its two names are declared in ``MET_REGISTRY``, not in a ``_params.py``
+# tuple, and ``met_registry`` imports ``LOG10_ZSUN`` from this module, so reading the
+# registry here would be a cycle. A contract test pins it against ``MET_REGISTRY``.
 
 # ── Cue identity param lists ──────────────────────────────────────
 #
@@ -119,28 +123,59 @@ _CUE_GAS_IDENTITY_PARAMS: list[str] = sorted(_resolve_lazy_bucket("_CUE_GAS_EXTR
 _CUE_IONSPEC_IDENTITY_PARAMS: list[str] = sorted(_resolve_lazy_bucket("_CUE_IONSPEC_PARAMS"))
 
 
-# ── Non-SFH param map (includes real unit conversions) ───────────────
+# ── Declared translations (the registry views) ───────────────────────
 
-_NON_SFH_PARAM_MAP = {
-    "met_logzsol": ("log_z_abs", 1.0, LOG10_ZSUN),  # log(Z/Zsun) → log(Z)
-    "met_alpha_fe": ("alpha_fe", 1.0, 0.0),  # [alpha/Fe] in dex (global)
-    "dust_tau_bc": ("tau_bc", 1.0, 0.0),
-    "dust_tau_diff": ("tau_diff", 1.0, 0.0),
-    "dust_slope": ("dust_slope", 1.0, 0.0),
-    "redshift": ("redshift", 1.0, 0.0),
-    "noise_frac_cal": ("noise_frac_cal", 1.0, 0.0),
-    "dust_f_obscuration": ("f_obscuration", 1.0, 0.0),
-    "dust_bump_strength": ("dust_bump_strength", 1.0, 0.0),
-    "dust_delta": ("dust_delta", 1.0, 0.0),
-    "dust_Rv": ("dust_Rv", 1.0, 0.0),
-    "noise_dof": ("noise_dof", 1.0, 0.0),
-    "sigma_v_kms": ("sigma_v_kms", 1.0, 0.0),
-    "lsf_scale": ("lsf_scale", 1.0, 0.0),
-    # neb_logZ_gas is declared as log10(Z_gas/Zsun) in _param_defs but
-    # consumed downstream as absolute log10(Z); LOG10_ZSUN bridges the two
-    # (same convention as met_logzsol → log_z_abs).
-    "neb_logZ_gas": ("neb_logZ_gas", 1.0, LOG10_ZSUN),
-}
+_ALPHA_GROUP = ("tengri.components.stellar._params", "EVOLVING_ALPHA_PARAMS")
+
+
+@functools.cache
+def _declared_translation_views() -> tuple[dict, dict]:
+    """Split the declared translations into the non-SFH and evolving-alpha views.
+
+    A registry record takes part when its declaration sets ``internal_name``,
+    ``scale`` or ``offset``. Its triple is ``(internal_name or public, scale,
+    offset)``. Records declared in ``EVOLVING_ALPHA_PARAMS`` form the second
+    view; every other record forms the first.
+
+    Returns
+    -------
+    tuple of dict
+        ``(non_sfh, evolving_alpha)``, each mapping public name to
+        ``(internal_name, scale, offset)``, in registry order.
+    """
+    from tengri.parameters.registry import registry
+
+    non_sfh: dict[str, tuple[str, float, float]] = {}
+    evolving_alpha: dict[str, tuple[str, float, float]] = {}
+    for name, record in registry().items():
+        if record.internal_name is None and record.scale == 1.0 and record.offset == 0.0:
+            continue
+        triple = (record.internal_name or name, record.scale, record.offset)
+        if (record.owner, record.group) == _ALPHA_GROUP:
+            evolving_alpha[name] = triple
+        else:
+            non_sfh[name] = triple
+    return non_sfh, evolving_alpha
+
+
+def _non_sfh_param_map() -> dict[str, tuple[str, float, float]]:
+    """Return the declared non-SFH translations (see ``_declared_translation_views``)."""
+    return _declared_translation_views()[0]
+
+
+def _evolving_alpha_param_map() -> dict[str, tuple[str, float, float]]:
+    """Return the declared ``EVOLVING_ALPHA_PARAMS`` translations."""
+    return _declared_translation_views()[1]
+
+
+def __getattr__(name: str):
+    """Serve the derived tables under their historical module names (PEP 562)."""
+    if name == "_NON_SFH_PARAM_MAP":
+        return _non_sfh_param_map()
+    if name == "_EVOLVING_ALPHA_PARAM_MAP":
+        return _evolving_alpha_param_map()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 # (Reverse alias map now managed in _aliases.py: imported at top)
 
@@ -255,22 +290,6 @@ def resolve_short_names(sfh_type: str | list[str], priors: dict) -> dict:
     return expanded
 
 
-# Module-level PARAM_MAP exported for tests and external tooling
-# NOTE: This legacy map has been superseded by the registry-driven _build_param_map()
-# function. Retained here for backwards compatibility with tests that may reference it.
-PARAM_MAP = {
-    "sfh_alpha": ("alpha", 1.0, 0.0),
-    "sfh_beta": ("beta", 1.0, 0.0),
-    "sfh_tau_peak_gyr": ("tau_sfh", 1e9, 0.0),
-    "psd_sigma": ("psd_sigma", 1.0, 0.0),
-    "psd_tau_myr": ("psd_tau_yr", 1e6, 0.0),
-    "met_logzsol": ("log_z_abs", 1.0, LOG10_ZSUN),
-    "dust_tau_bc": ("tau_bc", 1.0, 0.0),
-    "dust_tau_diff": ("tau_diff", 1.0, 0.0),
-    "dust_slope": ("dust_slope", 1.0, 0.0),
-    "redshift": ("redshift", 1.0, 0.0),
-}
-
 # ── Factory ────────────────────────────────────────────────────────
 
 
@@ -326,7 +345,7 @@ def _build_param_map(
     result = dict(sfh_param_map)
     if dust_model in ("single_component", "wg00"):
         # Single screen (Calzetti-style or WG00): skip tau_bc/tau_diff, add tau_v.
-        for k, v in _NON_SFH_PARAM_MAP.items():
+        for k, v in _non_sfh_param_map().items():
             if k not in ("dust_tau_bc", "dust_tau_diff"):
                 result[k] = v
         result.update(_SINGLE_COMPONENT_DUST_PARAM_MAP)
@@ -339,7 +358,7 @@ def _build_param_map(
         # cannot see these (it walks STATIC components/*/_params.py module
         # tuples; age_binned's declared parameter set is a per-build
         # variable with no static tuple to walk).
-        for k, v in _NON_SFH_PARAM_MAP.items():
+        for k, v in _non_sfh_param_map().items():
             if k not in ("dust_tau_bc", "dust_tau_diff"):
                 result[k] = v
         from tengri.components.dust.age_binned import (
@@ -358,7 +377,7 @@ def _build_param_map(
         for decl in decls:
             result[decl.name] = (decl.name, 1.0, 0.0)
     else:
-        result.update(_NON_SFH_PARAM_MAP)
+        result.update(_non_sfh_param_map())
 
     # Add manual metallicity param maps that carry unit conversions.
     # These MUST come before auto-derivation so they take precedence.
@@ -366,7 +385,7 @@ def _build_param_map(
     # to alpha_fe_old/young (internal), which would otherwise conflict
     # with identity auto-derivation (#1767).
     result.update(_EVOLVING_MET_PARAM_MAP)
-    result.update(_EVOLVING_ALPHA_PARAM_MAP)
+    result.update(_evolving_alpha_param_map())
 
     # Auto-derive identity entries from the parameter registry (ADR-0008).
     # The registry walks every ``components/*/_params.py`` directly and reads
@@ -399,6 +418,47 @@ def _build_param_map(
 
 
 # (find_short_param moved to _aliases.py: imported at top)
+
+
+def _apply_timing_frac(internal, params, param_map, spec):
+    """Resolve ``*_frac`` timings to Gyr in ``internal`` (#2748).
+
+    A timing the spec holds Fixed is not in ``params`` (free parameters only),
+    so it is read from the spec: a Fixed ``*_gyr`` alias stands as given and a
+    Fixed ``*_frac`` is converted at its own value. A fraction absent from both
+    is its registry default; a fraction and its Gyr name both present is
+    refused.
+    """
+    from tengri.config.exceptions import ConfigError
+    from tengri.parameters.timing import resolve_timing_fracs, timing_frac_params
+
+    pairs = timing_frac_params(param_map)
+    view = dict(params)
+    for frac_name, gyr_name in pairs.items():
+        for name, twin in ((gyr_name, frac_name), (frac_name, gyr_name)):
+            if name in view or twin in view or name not in param_map:
+                continue
+            fixed = _spec_fixed_value(spec, name)
+            if fixed is not None:
+                view[name] = fixed
+    for frac_name, gyr_name in pairs.items():
+        if frac_name in param_map and frac_name in params and gyr_name in params:
+            raise ConfigError(
+                f"give one of {gyr_name!r} or {frac_name!r}, not both: both are sampled"
+            )
+    resolve_timing_fracs(internal, view, param_map, redshift=internal.get("redshift"))
+
+
+def _spec_fixed_value(spec, name):
+    """The numeric Fixed value ``spec`` holds for ``name``, or None."""
+    try:
+        dist = spec.get_distribution(name)
+    except KeyError:
+        return None
+    if not dist.is_fixed:
+        return None
+    value = dist.bounds[0]
+    return value if isinstance(value, (int, float)) else None
 
 
 def get_internal_params(params, param_map, spec, has_field, *, strict_unknown_params: bool = True):
@@ -443,6 +503,7 @@ def get_internal_params(params, param_map, spec, has_field, *, strict_unknown_pa
         unrecognized keys (typos, deleted params, or params from a component
         that isn't active in this spec).
     """
+    params = alias_gyr_timings(params, param_map, spec)
     internal = {}
     # Per-spec SFH params (sfh_X_*) are *also* preserved under their public name so
     # the composer in resolve_sfh can dispatch per-component without collisions
@@ -527,6 +588,7 @@ def get_internal_params(params, param_map, spec, has_field, *, strict_unknown_pa
         elif "psd_xi" in params:
             internal["xi"] = params["psd_xi"]
 
+    _apply_timing_frac(internal, params, param_map, spec)
     # Raise/warn about unrecognized keys (silent bugs when wrong names used)
     unrecognized = _unknown_param_keys(params, param_map)
     if unrecognized:
@@ -548,9 +610,14 @@ def _recognized_param_keys(param_map):
     backwards compat). Pure-Python; cheap enough to call per predict.
     """
     recognized = set(param_map.keys())
-    recognized.update(_REVERSE_ALIASES.keys())
+    recognized.update(_REVERSE_ALIASES.values())
     recognized.update({"sfh_field_xi", "psd_xi"})
     recognized.update({"sfh_t_gyr", "sfh_sfr", "met_history"})
+    # Optional runtime scalars for the tabulated SFH (#2621): an age cut and
+    # a declared formed mass, both read directly from ``params`` like
+    # ``sfh_t_gyr``/``sfh_sfr`` above (the "table" family has no declared
+    # registry params -- the table IS the SFH).
+    recognized.update({"sfh_table_age_gyr", "sfh_table_log_total_mass"})
     recognized.update(int_name for _, (int_name, _, _) in param_map.items())
     return recognized
 
@@ -571,6 +638,19 @@ def _unknown_param_keys(params, param_map):
     )
 
 
+#: Retired parameter names -> what to write instead. A retired name is unknown to every
+#: live model, so it reaches :func:`_unknown_param_msg`, where a did-you-mean guess would
+#: name an unrelated parameter.
+_RETIRED_PARAM_HINTS: dict[str, str] = {
+    "agn_incl_skirtor": (
+        "retired (#3085): the AGN has one inclination, 'agn_cos_inc' "
+        "= cos(radians(agn_incl_skirtor)), which the SKIRTOR-AGNfitter tori, the disc "
+        "screen and the X-ray corona all read. Build the model with agn={..., 'cos_inc': "
+        "...} and pass 'agn_cos_inc' if it is free."
+    ),
+}
+
+
 def _unknown_param_msg(unrecognized, param_map):
     """Build the ``UnknownParameterError`` message with did-you-mean hints."""
     import difflib
@@ -579,7 +659,9 @@ def _unknown_param_msg(unrecognized, param_map):
     hints = []
     for bad in unrecognized:
         close = difflib.get_close_matches(bad, public, n=3, cutoff=0.6)
-        if close:
+        if bad in _RETIRED_PARAM_HINTS:
+            hints.append(f"  {bad!r} → {_RETIRED_PARAM_HINTS[bad]}")
+        elif close:
             hints.append(f"  {bad!r} → did you mean {close}?")
         else:
             hints.append(f"  {bad!r} → no close match (this param is not in the live model)")
@@ -669,6 +751,8 @@ def check_missing_free_params(params, spec, param_map=None):
         if legacy_flat_spec and pub_name.startswith(("agn_", "radio_", "xray_", "igm_")):
             continue
         if pub_name == "sfh_field_xi" and "psd_xi" in params:
+            continue
+        if gyr_supplies_fraction(pub_name, params):
             continue
         if find_short_param(params, pub_name) is not None:
             continue

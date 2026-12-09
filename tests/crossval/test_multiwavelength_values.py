@@ -134,81 +134,23 @@ class TestRadioAbsoluteValues:
         )
 
     def test_delvecchio_mass_scaling_absolute(self):
-        """Delvecchio+2021: Δlog(L) = 0.468 per 2 dex in M* at fixed L_IR."""
+        """Delvecchio+2021 Eq. 5: Δlog(L) = 2 x 0.148 = 0.296 per 2 dex in M* at fixed L_IR."""
         from tengri.components.radio import radio_sfr_delvecchio2021
 
         wave = jnp.array([_C_AA / 1.4e9])
 
-        l_m9 = float(
-            radio_sfr_delvecchio2021(
-                wave, _L_IR_SFR10, log_mstar=9.0, redshift=0.0, apply_suppression=False
-            )[0]
-        )
-        l_m11 = float(
-            radio_sfr_delvecchio2021(
-                wave, _L_IR_SFR10, log_mstar=11.0, redshift=0.0, apply_suppression=False
-            )[0]
-        )
+        l_m9 = float(radio_sfr_delvecchio2021(wave, _L_IR_SFR10, log_mstar=9.0, redshift=0.0)[0])
+        l_m11 = float(radio_sfr_delvecchio2021(wave, _L_IR_SFR10, log_mstar=11.0, redshift=0.0)[0])
 
         np.testing.assert_allclose(
             np.log10(l_m11 / l_m9),
-            0.468,
-            atol=0.05,
+            0.296,
+            # The Eq. 5 form is exactly linear in log M* and the radio block adds no n(L)
+            # term, so the two-point difference is 2 x 0.148 to float64 rounding. 1e-6 is
+            # far above that rounding, and far below the 0.004 that a 0.148 -> 0.150 slope
+            # change would produce (the earlier 0.05 accepted slopes 0.123-0.173).
+            atol=1e-6,
             err_msg="Delvecchio mass scaling mismatch",
-        )
-
-    def test_synchrotron_suppression_function(self):
-        """Bell+2003 suppression: L_corr/L → 0 for L << L0 = 3e28 erg/s/Hz.
-
-        Tests the _synchrotron_suppression helper directly with CGS inputs.
-        """
-        from tengri.components.radio.radio import _L0_SYNCH, _synchrotron_suppression
-
-        # At L >= L*: n(L) = 0.9, NOT 1. The 0.9 is the non-thermal fraction —
-        # the remaining ~10% of the radio continuum is thermal free-free — so
-        # "unsuppressed" means 0.9, not unity. This test asserted 1.0 and so
-        # asserted the absence of the very fraction the function returns
-        # (#1728). Bell 2003 Eq. 3, as the implementation documents.
-        L_bright = jnp.array(100 * _L0_SYNCH)
-        ratio_bright = float(_synchrotron_suppression(L_bright) / L_bright)
-        np.testing.assert_allclose(ratio_bright, 0.9, atol=1e-6)
-
-        # The plateau is flat: no residual L-dependence above L*.
-        for multiple in (1.0, 10.0, 1e4, 1e8):
-            L = jnp.array(multiple * _L0_SYNCH)
-            np.testing.assert_allclose(
-                float(_synchrotron_suppression(L) / L),
-                0.9,
-                atol=1e-6,
-                err_msg=f"n(L) must be flat at 0.9 above L*, differs at L = {multiple:g} L*",
-            )
-
-        # Below L*: n(L) = 0.9 (L/L*)**0.3, the gentle power law of Eq. 3.
-        for multiple in (0.01, 0.1, 0.5):
-            L = jnp.array(multiple * _L0_SYNCH)
-            np.testing.assert_allclose(
-                float(_synchrotron_suppression(L) / L),
-                0.9 * multiple**0.3,
-                rtol=1e-6,
-                err_msg=f"n(L) must follow 0.9 (L/L*)^0.3 below L*, at L = {multiple:g} L*",
-            )
-
-        # Faint galaxies are suppressed relative to the 0.9 plateau, and
-        # monotonically so. This block used to assert a *quadratic* form,
-        # `1/(1 + (L0/L)^2) ~ 1e-6` at L = 1e-3 L*, which is a different model
-        # from the one implemented and documented: Bell 2003 Eq. 3 is a gentle
-        # power law, giving 0.9 * (1e-3)^0.3 = 0.113 there (#1728). The gentle
-        # index is the point — cosmic-ray escape mildly reduces the radio-to-IR
-        # ratio in low-mass systems, it does not switch synchrotron off.
-        faint_ratios = [
-            float(_synchrotron_suppression(jnp.array(m * _L0_SYNCH)) / jnp.array(m * _L0_SYNCH))
-            for m in (1e-3, 1e-2, 1e-1, 1.0)
-        ]
-        assert faint_ratios == sorted(faint_ratios), (
-            f"n(L) must increase monotonically with luminosity, got {faint_ratios}"
-        )
-        assert faint_ratios[0] < 0.9 / 5.0, (
-            f"a galaxy at 1e-3 L* should be well below the 0.9 plateau, got {faint_ratios[0]:.3f}"
         )
 
 
@@ -219,7 +161,7 @@ class TestXrayAbsoluteValues:
     """X-ray luminosities in erg/s against published scaling relations."""
 
     def test_lehmer2016_hmxb_2_10kev(self):
-        r"""Lehmer+2016 Eq. 15: L_X(HMXB, 2-10 keV) per unit SFR at the default Z.
+        r"""Fragos+2013 Eq. 3: L_X(HMXB, 2-10 keV) per unit SFR at the default Z.
 
         .. math::
 
@@ -232,7 +174,7 @@ class TestXrayAbsoluteValues:
         This test used to assert **2.6e39**, taken from the docstring's
         parenthetical claim that the equation "yields ~2.6e39 at Z=0.02,
         consistent with Grimm et al. 2003". That claim is arithmetically false —
-        the polynomial gives 1.78e39 there, a factor of 1.46 — and Lehmer+2016
+        the polynomial gives 1.78e39 there, a factor of 1.46 — and Fragos+2013
         and Grimm+2003/Mineo+2012 genuinely differ by ~30-45% in this band
         rather than agreeing (#1755). Asserting the equation, not the prose.
 
@@ -265,14 +207,14 @@ class TestXrayAbsoluteValues:
             l_band,
             expected,
             rtol=0.10,
-            err_msg=f"HMXB L_X = {l_band:.3e}, Lehmer+2016 at Z={z_default} gives {expected:.3e}",
+            err_msg=f"HMXB L_X = {l_band:.3e}, Fragos+2013 at Z={z_default} gives {expected:.3e}",
         )
 
     def test_lmxb_matches_gilfanov_for_an_old_population(self):
         """LMXB traces stellar mass, and its normalization is age-dependent.
 
         Gilfanov 2004 quotes L_X(LMXB) = 9.2e28 x M*, i.e. 9.2e38 at 1e10 Msun,
-        for an **old** population. Lehmer+2016 — what tengri implements — is a
+        for an **old** population. Fragos+2013 Eq. 4 — what tengri implements — is a
         function of stellar age, and reproduces that at ~10 Gyr (8.15e38). At
         the module default of 1 Gyr it is 1.89e40, a factor of 23 higher.
 

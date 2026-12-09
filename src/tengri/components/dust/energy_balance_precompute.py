@@ -64,11 +64,14 @@ import jax.numpy as jnp
 
 from tengri.components.dust._params import DEFAULT_DUST_F_OBSCURATION
 from tengri.components.lyc import LYMAN_LIMIT_AA, edge_trapezoid, ionizing_mask
+from tengri.utils.grid_interp import _clamp_to_hull
+from tengri.utils.resident_bytes import resident_nbytes
 
 __all__ = [
     "EnergyBalanceLUT",
     "build_energy_balance_lut",
     "build_energy_balance_lut_over_z",
+    "collapse_lut_alpha",
     "lut_l_absorbed_stellar",
     "lut_l_absorbed_stellar_log10",
     "nebular_grid_absorbed_log10",
@@ -131,6 +134,28 @@ class EnergyBalanceLUT(NamedTuple):
     #: the evaluation redshift. The ``B`` families are intrinsic, so they have no
     #: z axis.
     ln1pz: jnp.ndarray | None = None
+    #: The same build applied to the native PCHIP slopes across metallicity (#3541), as a
+    #: whole table of this type: its families are the slope siblings of ``B``/``G`` and
+    #: the rest. ``None`` on a table built without them; the metallicity read refuses that.
+    slopes: EnergyBalanceLUT | None = None
+
+    @property
+    def nbytes(self) -> int:
+        """Resident bytes of the stored arrays, the native-slope sibling included (#3541)."""
+        return resident_nbytes(
+            self.B,
+            self.G,
+            self.tau_bc_grid,
+            self.tau_diff_grid,
+            self.B_fesc,
+            self.G_fesc,
+            self.B_old,
+            self.G_old,
+            self.B_fesc_old,
+            self.G_fesc_old,
+            self.ln1pz,
+            self.slopes,
+        )
 
 
 def build_energy_balance_lut(
@@ -257,15 +282,18 @@ def build_energy_balance_lut(
     # below is the SSP cube contracted with one quadrature-weight vector; the
     # weights are read off the rule itself (its gradient), so they cannot drift
     # from it. ``quad`` folds in the LyC mask.
-    quad = mask * jax.grad(
-        lambda y: edge_trapezoid(y, ssp_wave, side="all", edge_aa=LYMAN_LIMIT_AA, axis=-1)
-    )(jnp.ones(ssp_wave.shape, dtype=jnp.result_type(ssp_flux, ssp_wave)))
+    def quadrature():
+        """The masked trapezoid weights, read off the rule itself (its gradient)."""
+        ones = jnp.ones(ssp_wave.shape, dtype=jnp.result_type(ssp_flux, ssp_wave))
+        return mask * jax.grad(
+            lambda y: edge_trapezoid(y, ssp_wave, side="all", edge_aa=LYMAN_LIMIT_AA, axis=-1)
+        )(ones)
 
-    def integrate(weights):
+    def integrate(weights, flux, quad):
         """``∫ ssp · mask · w`` for weights of shape (..., n_wave) -> (n_met, n_age, ...)."""
-        return jnp.tensordot(ssp_flux, weights * quad, axes=([-1], [-1]))
+        return jnp.tensordot(flux, weights * quad, axes=([-1], [-1]))
 
-    def family(population):
+    def family(population, flux, quad):
         i0, i1 = intrinsic(population)
 
         # The observed weights at every (tau_bc, tau_diff) node in one jitted
@@ -283,18 +311,28 @@ def build_energy_balance_lut(
         w = jax.jit(jax.vmap(jax.vmap(weights_at)))(tb_nodes, td_nodes)
         ntb, ntd, k, n_wave = w.shape  # k = 1, or 2 with an fesc family
         intrinsic_w = jnp.stack([i0] if i1 is None else [i0, i1])
-        cols = integrate(jnp.concatenate([intrinsic_w, w.reshape(ntb * ntd * k, n_wave)]))
+        cols = integrate(
+            jnp.concatenate([intrinsic_w, w.reshape(ntb * ntd * k, n_wave)]), flux, quad
+        )
         b = cols[..., :k]
         g = cols[..., k:].reshape(*cols.shape[:-1], ntb, ntd, k)
         if i1 is None:
             return b[..., 0], g[..., 0], None, None
         return b[..., 0], g[..., 0], b[..., 1], g[..., 1]
 
-    B, G, B_fesc, G_fesc = family(0)
-    if single_population:
-        B_old = G_old = B_fesc_old = G_fesc_old = None
-    else:
-        B_old, G_old, B_fesc_old, G_fesc_old = family(1)
+    # One traced program for every family (#2914): evaluated eagerly, the quadrature
+    # weights, the stacked transmissions and the SSP contraction dispatched about
+    # ninety XLA programs per build, each below the persistent cache's floor. The
+    # SSP cube rides in as an argument, not as a constant baked into the program.
+    def _families(flux):
+        quad = quadrature()
+        young = family(0, flux, quad)
+        old = (None, None, None, None) if single_population else family(1, flux, quad)
+        return young, old
+
+    (B, G, B_fesc, G_fesc), (B_old, G_old, B_fesc_old, G_fesc_old) = jax.jit(_families)(
+        jnp.asarray(ssp_flux)
+    )
     return EnergyBalanceLUT(
         B=B,
         G=G,
@@ -388,15 +426,15 @@ def _interp_bracket(grid: jnp.ndarray, x: jnp.ndarray) -> tuple[jnp.ndarray, jnp
     grid : ndarray, shape (n_nodes,)
         Uniform ascending grid.
     x : ndarray, shape ()
-        Query point. May lie outside ``grid``.
+        Query point. May lie outside ``grid``; it is held at the nearest end.
 
     Returns
     -------
     i0 : ndarray, shape (), int32
         Lower node index, clipped to ``[0, n_nodes - 2]``.
     weights : ndarray, shape (2,)
-        Weights on nodes ``i0`` and ``i0 + 1``. Both are zero when ``x`` lies
-        more than one spacing outside the grid, reproducing the dense form.
+        Weights on nodes ``i0`` and ``i0 + 1``, for ``x`` clamped to the grid
+        hull: a point outside the grid takes the edge node's value.
 
     Notes
     -----
@@ -409,6 +447,7 @@ def _interp_bracket(grid: jnp.ndarray, x: jnp.ndarray) -> tuple[jnp.ndarray, jnp
         return jnp.zeros((), dtype=jnp.int32), jnp.ones((1,), dtype=grid.dtype)
 
     dx = grid[1] - grid[0]  # uniform linspace spacing
+    x = _clamp_to_hull(x, grid[0], grid[-1])  # hold the edge value (#3611)
     i0 = jnp.clip(jnp.floor((x - grid[0]) / dx).astype(jnp.int32), 0, n - 2)
     nodes = grid[0] + dx * (i0.astype(grid.dtype) + jnp.arange(2, dtype=grid.dtype))
     weights = jnp.clip(1.0 - jnp.abs(x - nodes) / dx, 0.0, 1.0)
@@ -467,7 +506,7 @@ def _contract_bg(
             )
         from tengri.components._z_response import z_bracket
 
-        k0, w_z = z_bracket(ln1pz, redshift)  # (), (2,)
+        k0, w_z = z_bracket(ln1pz, redshift, extrapolate=True)  # (), (2,)
         g_sub = jax.lax.dynamic_slice(
             G,
             (k0, zero, zero, i0, j0),
@@ -536,6 +575,118 @@ def _lut_contract(
         tau_diff,
         redshift,
     )
+
+
+#: Families whose ``(n_met, n_alpha, n_age)`` leading block carries the [alpha/Fe] axis at
+#: position 1. The ``B`` families are intrinsic, so they never carry a redshift axis.
+_B_ALPHA_FIELDS = ("B", "B_fesc", "B_old", "B_fesc_old")
+#: The ``G`` families: alpha at position 1 of ``(n_met, n_alpha, n_age, n_tau_bc, n_tau_diff)``,
+#: and at position 2 once a leading ``ln(1+z)`` axis is present (``lut.ln1pz`` set).
+_G_ALPHA_FIELDS = ("G", "G_fesc", "G_old", "G_fesc_old")
+
+
+def build_energy_balance_lut_with_slopes(builder, ssp_data, **kwargs):
+    """``builder(ssp_flux, ssp_wave, **kwargs)`` plus its native-slope sibling (#3541).
+
+    The B and G families are linear in the SSP flux, so the same build on the native PCHIP
+    slopes across metallicity is the sibling that the Hermite metallicity read needs.
+    """
+    from tengri.components.stellar.sps.met_pchip import native_slope_flux
+
+    ssp_wave = jnp.asarray(ssp_data.ssp_wave)
+    lut = builder(jnp.asarray(ssp_data.ssp_flux), ssp_wave, **kwargs)
+    slope_flux = native_slope_flux(ssp_data.ssp_flux, ssp_data.ssp_lgmet)
+    return lut._replace(slopes=builder(slope_flux, ssp_wave, **kwargs))
+
+
+def read_lut_met(lut: EnergyBalanceLUT, joint, met_z, lgmet):
+    """Read every B and G family over metallicity at the galaxy's met_z (#3434, phase 2).
+
+    ``joint`` is the stellar component's published exact joint: ``(n_met, n_age)`` on
+    a declared scatter (the stored families are used as they are) or the age
+    marginal ``(1, n_age)`` when undeclared. In the undeclared case each family's
+    metallicity axis is PCHIP-read at ``met_z`` (one value per SSP age, or a scalar)
+    and collapsed to one row, so the contraction with ``joint`` is exact.
+
+    Returns the (possibly new) table and the joint to contract with it.
+    """
+    from tengri.components.stellar.sps.met_pchip import met_collapsed_hermite
+
+    if joint.shape[0] == lgmet.shape[0]:
+        return lut, joint
+    if lut.slopes is None:
+        raise ValueError(
+            "the energy-balance LUT reached the metallicity read without its native-slope "
+            "sibling (#3541); build it with build_energy_balance_lut_with_slopes."
+        )
+    sib = lut.slopes
+    updates = {}
+    for name in _B_ALPHA_FIELDS:
+        value = getattr(lut, name)
+        if value is not None:
+            updates[name] = met_collapsed_hermite(
+                value, getattr(sib, name), lgmet, met_z, age_axis=1
+            )
+    for name in _G_ALPHA_FIELDS:
+        value = getattr(lut, name)
+        if value is None:
+            continue
+        slope = getattr(sib, name)
+        if lut.ln1pz is None:
+            updates[name] = met_collapsed_hermite(value, slope, lgmet, met_z, age_axis=1)
+        else:
+            # leading ln(1+z) axis: read each redshift slab over metallicity
+            updates[name] = jax.vmap(
+                lambda t, d: met_collapsed_hermite(t, d, lgmet, met_z, age_axis=1)
+            )(value, slope)
+    return lut._replace(**updates), joint
+
+
+def collapse_lut_alpha(lut: EnergyBalanceLUT, ia, fa) -> EnergyBalanceLUT:
+    """Collapse the [alpha/Fe] axis of every family of a 4D-grid table at one bracket.
+
+    The table is linear in the SSP cube, so collapsing its alpha axis at the model's
+    bracket gives the table of the collapsed cube (the one the exact path integrates).
+    Every array family is interpolated with
+    :func:`~tengri.components.stellar.sps.dsps_wrapper.collapse_alpha_axis`; ``None``
+    families are left alone.
+
+    Parameters
+    ----------
+    lut : EnergyBalanceLUT
+        Table built from a 4D ``(n_met, n_alpha, n_age, n_wave)`` cube.
+    ia : ndarray, shape () or (n_age,)
+        Lower [alpha/Fe] node index of the bracket (:func:`alpha_bracket`); one per SSP
+        age under ``alpha_fe_evolving`` (the age axis follows the alpha axis in every family).
+    fa : ndarray, shape () or (n_age,)
+        Interpolation fraction within the bracket, dimensionless.
+
+    Returns
+    -------
+    EnergyBalanceLUT
+        A new table with ``B*`` shaped ``(n_met, n_age)`` (``(n_z, ...)`` axis leading the
+        ``G*`` families when ``ln1pz`` is set) and the alpha axis removed.
+
+    Notes
+    -----
+    **JIT-compatible**: yes, ``ia`` and ``fa`` may be traced. **Gradient-safe**: yes, the
+    collapse is linear in ``fa``.
+    """
+    from tengri.components.stellar.sps.dsps_wrapper import collapse_alpha_axis
+
+    g_axis = 1 if lut.ln1pz is None else 2
+    updates = {}
+    for name in _B_ALPHA_FIELDS:
+        value = getattr(lut, name)
+        if value is not None:
+            updates[name] = collapse_alpha_axis(value, ia, fa, axis=1)
+    for name in _G_ALPHA_FIELDS:
+        value = getattr(lut, name)
+        if value is not None:
+            updates[name] = collapse_alpha_axis(value, ia, fa, axis=g_axis)
+    if lut.slopes is not None:
+        updates["slopes"] = collapse_lut_alpha(lut.slopes, ia, fa)
+    return lut._replace(**updates)
 
 
 def lut_l_absorbed_stellar_log10(

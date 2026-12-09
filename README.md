@@ -2,7 +2,7 @@
 
 [![Tests](https://github.com/suchethac/tengri/actions/workflows/tests.yml/badge.svg)](https://github.com/suchethac/tengri/actions/workflows/tests.yml)
 [![Docs](https://github.com/suchethac/tengri/actions/workflows/docs.yml/badge.svg)](https://suchethacooray.com/tengri/)
-[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: BSD-3](https://img.shields.io/badge/license-BSD--3--Clause-green.svg)](LICENSE)
 
 Tengri is a panchromatic galaxy SED inference library, written in
@@ -78,7 +78,7 @@ pip install -e ".[all]"
 
 The `[all]` extra pulls in the optimizer and sampler backends (`optax`, `blackjax`) that the quick start below uses. A bare install can build models and predict but not fit.
 
-**Requirements:** Python ≥ 3.11, JAX ≥ 0.4.20, DSPS 0.4.6–0.4.7 (0.4.8 excluded: its PyPI sdist breaks at install time), NIFTy 8.5+ with the `re` extra.
+**Requirements:** Python ≥ 3.12, JAX ≥ 0.4.20, DSPS 0.4.6–0.4.7 (0.4.8 excluded: its PyPI sdist breaks at install time), NIFTy 8.5+ with the `re` extra.
 
 (The planned PyPI distribution name will be `astro-tengri`, with import name `tengri`.)
 
@@ -104,11 +104,11 @@ The same two-file selection runs as the smoke gate on every PR.
 
 ## SSP grids
 
-Tengri needs a pre-computed Simple Stellar Population grid in DSPS HDF5 format. Pre-formatted grids (BC03, BPASS, FSPS, ProGeny) live at the [public mirror](https://halos.as.arizona.edu/suchethacooray/ssp-spectra/). Pull the default FSPS grid:
+Tengri needs a pre-computed Simple Stellar Population grid in DSPS HDF5 format. Pre-formatted grids (BC03, BPASS, FSPS, ProGeny) live at the [public mirror](https://halos.as.arizona.edu/suchethacooray/ssp-spectra/). Pull the default FSPS grid (MIST isochrones with the C3K library; the Padova grids are available by name):
 
 ```python
 import tengri
-tengri.download_ssp()           # -> data/fsps_prsc_miles_chabrier.h5 (or $TENGRI_DATA_DIR)
+tengri.download_ssp()           # -> data/fsps_mist_c3k_a_chabrier.h5 (or $TENGRI_DATA_DIR)
 tengri.list_known_ssps()        # other grids
 ```
 
@@ -172,7 +172,7 @@ singleton, distinct from the `Fixed(...)` prior above):
 from tengri import DEFAULT, Fixed, FREE, Uniform
 
 sed = SEDModel.build(
-    ssp_data=ssp, observation=obs,
+    ssp_data=ssp, observation=obs, redshift=Fixed(0.05),
     sfh={'type': 'dpl', 'all_params': FREE, 'beta': Uniform(1, 3)},
     dust_attenuation={'type': 'two_component', 'law': 'calzetti', 'all_params': Fixed(DEFAULT)},
     neb={'type': 'cue', 'all_params': Fixed(DEFAULT)},
@@ -284,11 +284,10 @@ codes: the same models, implemented in one framework, so you can
 check every assumption and compare models side by side. The
 comparisons live in
 [docs/reproduction/](https://suchethacooray.com/tengri/reproduction/index.html).
-Five are online now ([CIGALE](https://cigale.lam.fr/), BAGPIPES,
-Prospector/FSPS, AGNFITTER-RX, ProSpect), each putting the two codes
-on the same axes, component by component, ending with a full-SED
-head-to-head. A sixth (Synthesizer) is being revised, and BEAGLE,
-MAGPHYS, GRAHSP, and GalaPy are next.
+Seven are online now ([CIGALE](https://cigale.lam.fr/), BAGPIPES,
+Prospector/FSPS, AGNFITTER-RX, ProSpect, GRAHSP, BEAGLE), each putting the two
+codes on the same axes, component by component, ending with a full-SED
+head-to-head. Synthesizer is being revised, and MAGPHYS and GalaPy are next.
 
 ## Citation
 

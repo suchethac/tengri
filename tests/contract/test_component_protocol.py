@@ -84,6 +84,9 @@ def _full_params() -> dict:
         # defaulting to a neutral 0.0 that would look wired and do nothing.
         "xray_det_hmxb": 0.0,
         "xray_det_lmxb": 0.0,
+        # The yang20 anisotropy coefficients (#2661), indexed directly like the above.
+        "xray_a1": 0.5,
+        "xray_a2": 0.0,
         "dust_tau_v": 0.3,
         "dust_T": 30.0,
         "dust_beta_ir": 1.8,
@@ -143,9 +146,11 @@ def test_precompute_returns_typed_marker(adapter):
 def test_apply_returns_new_state(adapter, state):
     """apply() returns a new ForwardState — never mutates the input."""
     sliced = slice_params_for_component(adapter, _full_params())
+    keys_before = list(state.derived.keys())
     new_state = adapter.apply(state, sliced)
     assert isinstance(new_state, ForwardState)
     assert new_state is not state
+    assert list(state.derived.keys()) == keys_before
 
 
 def test_two_adapters_exist():

@@ -23,7 +23,8 @@ model = tengri.SEDModel.build(
     sfh={
         "type": "tsnorm",
         "log_total_mass": 10.0,
-        "peak_lbt_gyr": tengri.Uniform(0.5, 12.0),
+        # 0.5-12 Gyr at z=0.1 (age 12.44 Gyr), as a fraction of age(z) (#2748).
+        "peak_lbt_frac": tengri.Uniform(0.0402, 0.9645),
         "width_gyr": tengri.Uniform(0.3, 5.0),
         "skew": tengri.Uniform(-1.0, 1.5),
         "trunc": tengri.Uniform(1.0, 10.0),
@@ -40,8 +41,9 @@ model = tengri.SEDModel.build(
 )
 
 key = jax.random.PRNGKey(42)
+age_z = float(tengri.cosmology.age_at_z(0.1))  # Gyr
 truth_params = {
-    "sfh_tsnorm_peak_lbt_gyr": 2.5,
+    "sfh_tsnorm_peak_lbt_frac": 2.5 / age_z,
     "sfh_tsnorm_width_gyr": 1.5,
     "sfh_tsnorm_log_total_mass": 0.9,
     "sfh_tsnorm_skew": 0.2,

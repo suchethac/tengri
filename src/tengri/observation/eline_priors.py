@@ -200,6 +200,8 @@ def marginalize_emission_lines_cloudy(
     line_wavelengths: jnp.ndarray | None = None,
     prior_width_dex: float = 0.3,
     l_hbeta: float = 1.0,
+    chol_data: jnp.ndarray | None = None,
+    chol_offsets: tuple[int, ...] | None = None,
 ) -> tuple:
     """Emission line marginalization with CLOUDY-based priors.
 
@@ -227,6 +229,11 @@ def marginalize_emission_lines_cloudy(
     l_hbeta : float
         Estimated Hbeta luminosity (or flux) to scale the CLOUDY
         ratios to absolute amplitudes. Default 1.0 (ratios only).
+    chol_data : array (p + 1, n_pix) or None
+        Bands of the lower Cholesky factor of the pixel covariance; ``noise`` is then
+        not read. Default None.
+    chol_offsets : tuple of int or None
+        Diagonal offsets of ``chol_data``. Static.
 
     Returns
     -------
@@ -268,6 +275,8 @@ def marginalize_emission_lines_cloudy(
         noise,
         design_matrix,
         prior_variance=prior_variance,
+        chol_data=chol_data,
+        chol_offsets=chol_offsets,
     )
 
     # Restore the prior mean offset
@@ -379,8 +388,12 @@ def cloudy_grid_line_priors(
     grid_wavs = np.array(grid_data.line_wavelengths)
     hbeta_idx = int(np.argmin(np.abs(grid_wavs - 4862.68)))  # vacuum Hβ
     hbeta_lum = lin_lum[hbeta_idx]
-    if hbeta_lum < 1e-30:
-        hbeta_lum = 1.0  # safety fallback
+    if not hbeta_lum >= 1e-30:
+        raise ValueError(
+            f"Hbeta luminosity {float(hbeta_lum):.3e} at grid line index {hbeta_idx} "
+            f"({grid_wavs[hbeta_idx]:.2f} A) is below 1e-30 (or not finite); cannot "
+            "normalize the line priors to Hbeta"
+        )
     prior_means_all = lin_lum / hbeta_lum
 
     # Apply dex scatter

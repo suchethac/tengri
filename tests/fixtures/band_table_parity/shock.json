@@ -1,0 +1,200 @@
+{
+ "params": {
+  "sfh_dpl_log_total_mass": 8.444870947551594,
+  "shock_log_density": 1.5536868104347465,
+  "shock_log_lhalpha": 40.001893079304004,
+  "shock_velocity": 782.0199742671562
+ },
+ "platform": "darwin-arm64",
+ "repin_note": "#3630 keys forward_dtype (float32 compiles a different kernel)  Re-captured 2026-12-09 on the merge of #3606 with main 9c4aa97b0, twice, bit-identical: the compile signature moved for two reasons, the forward_dtype entry of the key (#3630, already in main's digest) and the line_treatment field of Observation (#3606: the observation's cache key now holds the LineTreatment, default mode off); with the line_treatment entry excluded the digest equals main's golden. No leaf, array, parameter or engagement summary moved (array_equal against main's golden).",
+ "signature_sha256": "6591a5f34daa67c3c1661047b1e839d5903e768981d1119c4458dc8703da3405",
+ "summary": "Precompute Engagement Summary\n===========================\n\n\u2022 Energy-balance LUT: DECLINED\n  Reason: no dust attenuation component in the chain\n\u2022 Dust band response: DECLINED\n  Reason: no dust emission component configured\n\n\u2022 Observed facts:\n  components: stellar, nebular, shock\n  dust_emission_configured: False\n  free_params: sfh_dpl_log_total_mass, shock_log_density, shock_log_lhalpha, shock_velocity\n  igm_fold: declared=auto, resolved=None\n  redshift_fixed: 0.1\n  wave_precomp_enabled: True\n  ztable_enabled: False",
+ "tree": [
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/stellar/ssp_phot_lut/ssp_phot",
+   "sha256": "ff129b7cee08ba2275b2db8fa4993a8fad62f07133e73ea6d9ef9ac866c9e0c6",
+   "shape": [
+    15,
+    93,
+    4
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/stellar/ssp_phot_lut/effective_wavelengths",
+   "sha256": "3ae9c8097d2b49686c915477a8997e404ec57f158bae5690140496b4f5832b9a",
+   "shape": [
+    4
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/stellar/ssp_phot_lut/effective_wavelengths_rest",
+   "sha256": "5143429e112f21fc87f8ab17d869381fd566c3921c86f23dd2ab210a24802f62",
+   "shape": [
+    4
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/stellar/ssp_phot_lut/log10_flux_scale",
+   "sha256": "5490a4173a02c5980b25017f486d3f899d9e9c205290ca9d9b47b12605271091",
+   "shape": [
+    1
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/stellar/ssp_phot_lut/ssp_subband_phot",
+   "sha256": "9a394357a79d76e8c38ba27c63129855a5cc6fa34a08cb42892eadcfc8e74264",
+   "shape": [
+    15,
+    93,
+    4,
+    5
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/stellar/ssp_phot_lut/ssp_subband_waves_rest",
+   "sha256": "654b46a87d32086f2318fee7f2dd9f50b53c3e5d9fde749c75990e88d674ec99",
+   "shape": [
+    15,
+    93,
+    4,
+    5
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/stellar/ssp_phot_lut/slopes/ssp_phot",
+   "sha256": "083a2d58030dd000b7ed60b3c80d0c4043041fbf9233d350f493eb369213442c",
+   "shape": [
+    15,
+    93,
+    4
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/stellar/ssp_phot_lut/slopes/effective_wavelengths",
+   "sha256": "3ae9c8097d2b49686c915477a8997e404ec57f158bae5690140496b4f5832b9a",
+   "shape": [
+    4
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/stellar/ssp_phot_lut/slopes/effective_wavelengths_rest",
+   "sha256": "5143429e112f21fc87f8ab17d869381fd566c3921c86f23dd2ab210a24802f62",
+   "shape": [
+    4
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/stellar/ssp_phot_lut/slopes/log10_flux_scale",
+   "sha256": "5490a4173a02c5980b25017f486d3f899d9e9c205290ca9d9b47b12605271091",
+   "shape": [
+    1
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/stellar/ssp_phot_lut/slopes/ssp_subband_phot",
+   "sha256": "a6fe9c177916d0049c280fb1665adb8753061ede497b264c5dec255c96107aaa",
+   "shape": [
+    15,
+    93,
+    4,
+    5
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/stellar/ssp_phot_lut/slopes/ssp_subband_waves_rest",
+   "sha256": "58a0a4e2b3d7825a27ef0ed3f0e5e0dc91a6a650844742e4181bcf20b36c0b48",
+   "shape": [
+    15,
+    93,
+    4,
+    5
+   ]
+  },
+  {
+   "dtype": "float64",
+   "kind": "array",
+   "path": "/shock_band_table",
+   "sha256": "de0727e3af6451066c5b529c0e7a405b2ff2749787a28a52f3f49699e342e4cb",
+   "shape": [
+    24,
+    2,
+    4
+   ]
+  },
+  {
+   "dtype": "float32",
+   "kind": "array",
+   "path": "/shock/shock/0",
+   "sha256": "b0c940a21c749ff8cc56401e99565adeb200ade422c4514afe6d1f1decda44be",
+   "shape": [
+    5,
+    6,
+    37,
+    35,
+    24
+   ]
+  },
+  {
+   "dtype": "float32",
+   "kind": "array",
+   "path": "/shock/shock/1",
+   "sha256": "7d73705b7e2b5a3066e2d204ed50b9bbed7d828ddf12e743d0fc7d931f8b0530",
+   "shape": [
+    5,
+    6,
+    37,
+    35,
+    24
+   ]
+  },
+  {
+   "dtype": "float32",
+   "kind": "array",
+   "path": "/shock/shock/2",
+   "sha256": "ffa54e50ea6a84643c2e8e1fa27ca2936a00d717882d3107012aba5a553ceba3",
+   "shape": [
+    5,
+    6,
+    37,
+    35,
+    24
+   ]
+  },
+  {
+   "dtype": "float32",
+   "kind": "array",
+   "path": "/shock/shock/3",
+   "sha256": "5ee05c17a558958a031468b9673d528d3caf8574cadefd740270e1c608041cd8",
+   "shape": [
+    5,
+    6,
+    37,
+    35
+   ]
+  }
+ ]
+}

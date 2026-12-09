@@ -50,7 +50,9 @@ from tengri.parameters.resolve import require_redshift
 from tengri.protocols.component import (
     ParamDeclaration,
     SEDComponentConfig,
+    declared_default,
 )
+from tengri.utils.scale import is_float32_arithmetic
 
 __all__ = ["RadioPowerLawSEDComponent", "RadioPowerLawSEDComponentConfig"]
 
@@ -155,13 +157,7 @@ class RadioPowerLawSEDComponent(SEDModelComponent):
     requires_template_data: ClassVar[bool] = False
 
     # Free parameters
-    q_ir = Uniform(
-        1.0,
-        3.0,
-        description="FIR-radio correlation parameter",
-        units="dimensionless",
-        default=2.4,
-    )
+    q_ir = _declared_free_prior(_RADIO_PARAMS, "radio_q_ir")
     alpha_sf = Uniform(
         _ALPHA_SF_FREE_PRIOR.lo,
         _ALPHA_SF_FREE_PRIOR.hi,
@@ -174,15 +170,17 @@ class RadioPowerLawSEDComponent(SEDModelComponent):
         units="dimensionless",
         default=_ALPHA_SF_FREE_PRIOR.default,
     )
-    loudness = Fixed(0.0, description="AGN radio loudness", units="dex")
-    alpha_agn = Uniform(
-        -1.0,
-        0.5,
-        description="AGN radio spectral index",
-        units="dimensionless",
-        default=-0.7,
+    loudness = Fixed(
+        declared_default(_RADIO_PARAMS, "radio_loudness"),
+        description="AGN radio loudness",
+        units="dex",
     )
-    T_e = Fixed(8000.0, description="Electron temperature (free-free)", units="K")
+    alpha_agn = _declared_free_prior(_RADIO_PARAMS, "radio_alpha_agn")
+    T_e = Fixed(
+        declared_default(_RADIO_PARAMS, "radio_T_e"),
+        description="Electron temperature (free-free)",
+        units="K",
+    )
     alpha_ff = Fixed(-0.1, description="Free-free spectral index", units="dimensionless")
 
     # No required cross-component inputs: radio reads opportunistically
@@ -191,6 +189,8 @@ class RadioPowerLawSEDComponent(SEDModelComponent):
     optional_inputs: ClassVar[dict[str, str]] = {
         "L_ir": "erg/s",
         "L_agn_bol": "erg/s",
+        "log_L_ir": "dex",
+        "log_L_agn_bol": "dex",
         "log_mstar": "dex",
     }
     outputs: ClassVar[dict[str, str]] = {
@@ -238,6 +238,12 @@ class RadioPowerLawSEDComponent(SEDModelComponent):
         # Read cross-component inputs with fallbacks
         L_ir = jnp.asarray(inputs.get("L_ir", 0.0))
         L_agn_bol = jnp.asarray(inputs.get("L_agn_bol", 0.0))
+        # Float32: the linear ~1e44 erg/s values are ``inf``, so the kernels are handed the
+        # log companions (they form the representable radio luminosity by ``pow10``). In
+        # float64 the logs are withheld and the linear path is unchanged.
+        use_log = is_float32_arithmetic(wave)
+        log_L_ir = inputs.get("log_L_ir") if use_log else None
+        log_L_agn_bol = inputs.get("log_L_agn_bol") if use_log else None
         log_mstar = jnp.asarray(inputs.get("log_mstar", 10.0))
         redshift = jnp.asarray(require_redshift(p, "components.radio.radio_model.predict"))
 
@@ -246,6 +252,8 @@ class RadioPowerLawSEDComponent(SEDModelComponent):
             wave,
             L_ir=L_ir,
             L_agn_bol=L_agn_bol,
+            log_L_ir=log_L_ir,
+            log_L_agn_bol=log_L_agn_bol,
             q_ir=jnp.asarray(p["q_ir"]),
             alpha_sf=jnp.asarray(p["alpha_sf"]),
             radio_loudness=jnp.asarray(p["loudness"]),

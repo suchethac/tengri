@@ -108,7 +108,6 @@ SIGNATURE_POLICY: KeyPolicy = {
     ),
     "_met_interp": content("metallicity interpolation mode changes the SSP lookup"),
     "_met_mode": content("metallicity model selection determines parameters and graph shape"),
-    "_z_interp": content("redshift interpolation mode changes the ztable lookup"),
     # ── SFH ────────────────────────────────────────────────────────────
     "_sfh_fn": content("SFH function, kept by qualified name"),
     "_sfh_internal_names": content("internal SFH parameter names determine the param map"),
@@ -145,13 +144,20 @@ SIGNATURE_POLICY: KeyPolicy = {
     "_dust_lyc_reprocessed_by": content("young-only vs absorb-all stellar LyC changes the chain"),
     "_dust_lyc_in_energy_balance": content("LyC-in-energy-balance flag rescales L_IR"),
     "_dust_t_birth_yr": content("birth-cloud dispersal age sets the young/old split"),
+    "_dust_parameterization": content(
+        "tau_bc_diff vs tauv_mu changes which depths the two-component screens read"
+    ),
     "_dust_transition_width_dex": content(
         "dispersal width of the young/old split (0 = hard step) changes the mass fractions"
     ),
     "_dust_lyc_escape_geometry": content(
         "age-selective LyC escape geometry (#2529) changes the dust screen"
     ),
+    "_dust_age_mixture": content(
+        "per_node vs grouped two-component age mixture: same values, different graph"
+    ),
     "_dust_ir_diffuse_screen": content("diffuse-screen pass changes the emitted IR SED"),
+    "_dust_ir_cmb": content("CMB heating/contrast changes the emitted IR SED"),
     "_astrodust_spinning_dust": content("astrodust AME enable flag changes the emitted SED"),
     "_astrodust_f_cnm": content("astrodust cold-neutral-medium filling fraction"),
     "_wg00_dust_curve": content("WG00 dust curve selector (dust_type=3 only)"),
@@ -186,6 +192,7 @@ SIGNATURE_POLICY: KeyPolicy = {
     "_agn_feii_block": content("AGN FeII block selector (#1462)"),
     "_agn_attenuation_block": content("AGN attenuation block selector (#1462)"),
     "_agn_polar_law": content("AGN polar-dust extinction law changes the emitted SED"),
+    "_agn_ir_frac_window": content("AGN CIGALE lambda_fracAGN window changes the AGN dust power"),
     "_agn_norm": content("AGN cross-block normalization policy changes the emitted SED"),
     "_agn_config": content("frozen AGNConfig, keyed field by field"),
     "_agn_ir_frac_dist": content("AGN IR-fraction Distribution, keyed via jit_cache_key"),
@@ -207,14 +214,24 @@ SIGNATURE_POLICY: KeyPolicy = {
         "thermal free-free on/off changes the emitted radio SED; set by the grammar's "
         "radio.sf.freefree key and routed to RadioSEDComponentConfig.include_freefree"
     ),
+    "_radio_ir_window": content(
+        "IR band the radio L_IR is integrated over changes the emitted radio SED; set by the "
+        "grammar's radio.sf.ir_window key and routed to RadioSEDComponentConfig.ir_window"
+    ),
     "_radio_sf_nu_ref": content(
         "synchrotron anchor frequency changes the emitted radio SED; set by the grammar's "
         "radio.sf.nu_ref key and routed to RadioSEDComponentConfig.sf_nu_ref"
+    ),
+    "_radio_agn_loudness_ref": content(
+        "AGN radio-loudness anchor (4400 A or 2500 A at 30 deg) changes the emitted radio SED; "
+        "set by the grammar's radio.agn.loudness_ref key and routed to "
+        "RadioSEDComponentConfig.agn_loudness_ref"
     ),
     "_radio_sfr_mode": content("radio SFR-tracer model selection"),
     "_radio_agn_model": content("radio AGN model selection"),
     "_uses_xray": content("whether X-ray emission is attached"),
     "_xray_model": content("WHICH X-ray model, not merely whether one is attached (#1462)"),
+    "_xray_alpha_ox_mode": content("which alpha_ox declaration the yang20 corona reads (#2661)"),
     "_uses_shock": content("whether shock nebular emission is attached"),
     "_shock_norm": content("shock normalization mode changes the emitted SED"),
     "_shock_abundance": content("shock abundance set changes the emitted SED"),
@@ -230,6 +247,7 @@ SIGNATURE_POLICY: KeyPolicy = {
     # ── Redshift / cosmology ────────────────────────────────────────────
     "_z_fixed": content("fixed-redshift VALUE; compiled kernels close over derived tables"),
     "_catalog_z_range": content("catalog-fit redshift range; the ztable shape can differ"),
+    "_z_runtime": content("runtime redshift (#3505): z is traced, no distance is baked"),
     # ── Param map (build-time, frozen) ─────────────────────────────────
     "_param_map": content("owner-flagged: the frozen name map decides which runtime inputs exist"),
     # ── Compile-time knobs ──────────────────────────────────────────────
@@ -248,6 +266,10 @@ SIGNATURE_POLICY: KeyPolicy = {
     # x64 tail passed to derive_key(), not through any instance attribute.
     # ── The memo, and true no-ops ──────────────────────────────────────
     "_signature_memo": exclude("the memo itself: compile_signature() reads/writes this"),
+    "_draw_kernels": exclude(
+        "owner-cached plot kernels (draw_maps.map_draws), keyed BY compile_signature(); "
+        "keying the signature on them would be circular"
+    ),
     "_Observables": exclude("class object assembling accessors; no structure of its own"),
     "_cached_component_chain": exclude(
         "memo of the built chain; the chain's configs are keyed through _component_configs instead"
@@ -255,17 +277,11 @@ SIGNATURE_POLICY: KeyPolicy = {
     "_cached_full_state_chain": exclude(
         "memo of the built chain; the chain's configs are keyed through _component_configs instead"
     ),
-    "_dust_band_response_cache": exclude("memo cache computed from keyed structure"),
-    "_dust_band_response_decline": exclude(
-        "the verdict that accompanies _dust_band_response_cache: why the response "
-        "was refused, recorded for precompute_report. Derived from the same keyed "
-        "structure as the cache, and read by no numerical path"
+    "_band_tables": exclude(
+        "the one memo of every component band table and its decline verdict, keyed "
+        "[component][slot]; built from keyed structure, read by no numerical path"
     ),
     "_energy_balance_lut_cache": exclude("memo cache computed from keyed structure"),
-    "_*_term_response_cache": exclude(
-        "memo cache computed from keyed structure; pattern matches all additive "
-        "emitters (radio, xray, and any new ones)"
-    ),
     "_index_window_lut_cache": exclude("memo cache computed from keyed structure"),
     "_line_window_lut_cache": exclude("memo cache computed from keyed structure"),
     "_property_catalog": exclude("memo cache computed from keyed structure"),
@@ -276,11 +292,6 @@ SIGNATURE_POLICY: KeyPolicy = {
         "ways and recompiled the whole model to compute the same numbers. "
         "Measured: 5 distinct signatures, 0 differing outputs."
     ),
-    "_forward_dtype": exclude(
-        "deliberately NOT part of this key (#1433). It is retired and casts "
-        "nothing, so two models differing only in it compute bit-identical "
-        "results; keying on it bought a second compile of an identical kernel "
-        "and nothing else. Anyone who wires it must put it back here in the "
-        "same change, or the two precisions will share a kernel."
-    ),
+    "_ssp_data_as_given": exclude("the SSP grid before the forward_dtype cast; ssp_data is keyed"),
+    "_forward_dtype": content("the two precisions compile different kernels"),
 }

@@ -52,12 +52,13 @@ def star_forming_photometry() -> dict:
     Suitable for optical+NIR+MIR photometry fits of star-forming galaxies
     at low-to-intermediate redshift.
 
-    **SSP requirement:** bare-stellar (e.g., ``fsps_prsc_miles_chabrier.h5``,
-    ``fsps_mist_c3k_a_chabrier.h5``). The Cue nebular backend cannot be paired
-    with wNE (with-nebular-emission) SSP files; doing so raises
-    ``CueWNESSPError``.
+    **SSP requirement:** the default grid (``load_ssp()``, nebular-baked
+    ``mist_c3k_hr_chabrier_wNE``) or any bare-stellar grid. Cue and CLOUDY need the
+    bare stellar grid: a model on the default is built on its bare twin
+    (``mist_c3k_hr_chabrier_noNE``) automatically (#3465). Naming a wNE grid
+    explicitly with the Cue backend raises ``CueWNESSPError``.
 
-    **To download the bare-stellar SSP:**
+    **To download a bare-stellar SSP by name:**
 
     .. code-block:: python
 
@@ -217,7 +218,7 @@ def high_z() -> dict:
         sfh={
             "type": "tsnorm",
             "log_total_mass": Uniform(8.0, 12.0),
-            "peak_lbt_gyr": Uniform(0.1, 1.5),
+            "peak_lbt_frac": Uniform(0.00725327, 0.108799),
             "width_gyr": Uniform(0.05, 1.0),
             "skew": Uniform(-1.0, 1.0),
             "trunc": Uniform(1.0, 10.0),
@@ -266,6 +267,13 @@ def photoz() -> dict:
 
     Notes
     -----
+    The metallicity prior (with the default scatter) reaches the Z = 0.06 node of a PARSEC
+    grid, which is incomplete at young ages (no stars above ~12 Msun for log age <= 7.15).
+    By default the loader holds young populations at the highest complete node (Z = 0.04),
+    and building this recipe on a PARSEC grid warns accordingly
+    (``YoungTopMetallicityWarning``). Load the grid with
+    ``top_z='mist'`` to opt into a MIST [Z/H] = +0.5 node at young ages instead.
+
     Rescued from the pre-grammar ``presets.photoz()`` factory (2026-07);
     prior ranges are unchanged. Deliberately **no** ``approx=WavePrecomp()``:
     the default ztable does not cover z up to 12 and the LUT's dust
@@ -620,10 +628,11 @@ def dust_demo() -> dict:
     that :func:`~tengri.analysis.plotting.sweep_parameter` can override
     one knob at a time without touching the rest.
 
-    **SSP requirement:** wNE (with-nebular-emission), i.e.
-    ``load_ssp("prsc_miles_chabrier_wNE")``. Uses the BakedIn nebular path
+    **SSP requirement:** wNE (with-nebular-emission), i.e. the default
+    ``load_ssp()`` (``mist_c3k_hr_chabrier_wNE``). Uses the BakedIn nebular path
     bundled with the SSP, so optical emission lines render in the SED plots.
-    (The bare-stellar ``load_ssp()`` default carries no baked nebular lines.)
+    A recipe that asks for Cue or CLOUDY nebular emission is built on the bare
+    twin of the default instead (#3465).
 
     **Configuration:**
 
@@ -648,7 +657,7 @@ def dust_demo() -> dict:
         from tengri import SEDModel, load_ssp, recipes
         from tengri.analysis.plotting import sweep_parameter, SWEEP_CMAPS
 
-        model = SEDModel.build(ssp_data=load_ssp("prsc_miles_chabrier_wNE"), **recipes.dust_demo())
+        model = SEDModel.build(ssp_data=load_ssp("mist_c3k_a_chabrier_wNE"), **recipes.dust_demo())
         sweep_parameter(
             model,
             "dust_tau_bc",

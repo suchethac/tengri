@@ -73,8 +73,7 @@ def test_blackjax_floor_satisfied_no_raise():
     from tengri.inference.backends import mcmc
 
     # Real environment has blackjax 1.6.2; should not raise
-    kernel = mcmc._shared._get_nuts_kernel()
-    assert kernel is not None
+    mcmc._shared._get_nuts_kernel()
 
 
 def test_blackjax_floor_unresolvable_skips():
@@ -91,8 +90,8 @@ def test_blackjax_floor_unresolvable_skips():
             mock_meta.return_value = None  # No floor found
 
             # Should not raise, just skip silently
-            kernel = mcmc._shared._get_nuts_kernel()
-            assert kernel is not None
+            mcmc._shared._get_nuts_kernel()
+            assert mock_source.called and mock_meta.called
 
 
 def test_blackjax_floor_metadata_staleness():

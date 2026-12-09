@@ -235,6 +235,11 @@ ENGINE_POLICY: KeyPolicy = {
         "eline-amplitude-fitted merge (_init_eline_arrays) reassigns fitter.spec"
     ),
     "use_components": content("orchestrator-vs-legacy predict path is a different graph"),
+    "line_model_sigma": content(
+        "whether the measured line-flux likelihood carries the model's per-line error: it "
+        "decides if line_flux_model_sigma_frac is packed into data_args, which changes the "
+        "likelihood class and the data_arg key set"
+    ),
     "_free_names": content("which parameters are latent determines the unravel structure"),
     "_bounds": content(
         "per-free-parameter (lo, hi) bounds; redundant with the 'priors' tail row's "
@@ -291,6 +296,7 @@ ENGINE_POLICY: KeyPolicy = {
     # ── Emission lines: every _eline_* attribute bakes the loss ─────────
     "_eline_marginalize": content("enables the eline-marginalized likelihood"),
     "_eline_fitted": content("enables explicit eline-amplitude latent parameters"),
+    "_eline_band_columns": content("the lines have band-response columns in the likelihood"),
     "_eline_prior_type": content("eline amplitude prior family changes the likelihood"),
     "_eline_prior_sigma": content("eline marginalization prior width is baked in"),
     "_eline_prior_width_dex": content("eline amplitude prior width is baked in"),
@@ -409,6 +415,7 @@ FINGERPRINT_POLICY: KeyPolicy = {
     "_cal_prior_sigma": exclude(_STRUCTURE_REASON),
     "_eline_marginalize": exclude(_STRUCTURE_REASON),
     "_eline_fitted": exclude(_STRUCTURE_REASON),
+    "_eline_band_columns": exclude(_STRUCTURE_REASON),
     "_eline_prior_type": exclude(_STRUCTURE_REASON),
     "_eline_prior_sigma": exclude(_STRUCTURE_REASON),
     "_eline_prior_width_dex": exclude(_STRUCTURE_REASON),
@@ -418,6 +425,7 @@ FINGERPRINT_POLICY: KeyPolicy = {
     "_eline_constraint_matrix": exclude(_STRUCTURE_REASON),
     "_eline_amplitude_names": exclude(_STRUCTURE_REASON),
     "_eline_amp_priors": exclude(_STRUCTURE_REASON),
+    "line_model_sigma": exclude(_STRUCTURE_REASON),
     "_line_flux_override": exclude(_STRUCTURE_REASON),
     "_extra_log_prior": exclude(_STRUCTURE_REASON),
 }

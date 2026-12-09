@@ -29,6 +29,7 @@ import pytest
 from tengri import DEFAULT, FREE, FeaturePrecomp, Fixed, SEDModel, Uniform, WavePrecomp
 from tengri.observation import Observation, Photometry
 from tengri.observation.photometry import FilterCurve, lnu_filter_integral
+from tengri.utils.filter_convention import FilterConvention
 
 pytestmark = pytest.mark.regression_bug
 
@@ -501,11 +502,11 @@ class TestCatalogEngines:
         logp, _unravel, init_flat, template = _get_flat_logdensity(
             fitter, fitter._initialize_unbounded(jax.random.PRNGKey(3))
         )
-        substitute = _make_substitute(template, True, False)
+        substitute = _make_substitute(True, False)
         presence = jnp.ones_like(jnp.asarray(datas[0]))
 
         def one(data, noise, z):
-            return logp(init_flat, substitute(data, noise, presence, z, None, None))
+            return logp(init_flat, substitute(data, noise, presence, z, None, None, template))
 
         batched = np.asarray(
             jax.jit(jax.vmap(one))(jnp.asarray(datas), jnp.asarray(noises), jnp.asarray(self._ZS))
@@ -627,7 +628,7 @@ class TestDeltaLines:
         wave = jnp.linspace(3000.0, 9000.0, 60001)  # 0.1 A
         fw = jnp.asarray([5400.0, 5500.0, 5700.0, 6300.0, 6500.0, 6600.0])
         ft = jnp.asarray([0.0, 0.0, 0.8, 0.8, 0.0, 0.0])
-        profile = render_nebular_lines(jnp.asarray([5000.0]), jnp.asarray([1.0]), wave, 0.0, 30.0)
+        profile = render_nebular_lines(jnp.asarray([5000.0]), jnp.asarray([1.0]), wave, 30.0)
         return wave, fw, ft, profile
 
     def test_matches_a_rendered_line_swept_across_a_filter_edge(self):
@@ -636,9 +637,25 @@ class TestDeltaLines:
         wave, fw, ft, profile = self._setup()
         zs = np.linspace(0.06, 0.34, 57)  # observed line 5300 .. 6700: through both edges
         delta = np.array(
-            [float(delta_line_band_kernel(z, [5000.0], [fw], [ft])[0, 0]) for z in zs]
+            [
+                float(
+                    delta_line_band_kernel(
+                        z, [5000.0], [fw], [ft], convention=FilterConvention.BESSELL
+                    )[0, 0]
+                )
+                for z in zs
+            ]
         )
-        exact = np.array([float(lnu_filter_integral(profile, wave, fw, ft, z)) for z in zs])
+        exact = np.array(
+            [
+                float(
+                    lnu_filter_integral(
+                        profile, wave, fw, ft, z, convention=FilterConvention.BESSELL
+                    )
+                )
+                for z in zs
+            ]
+        )
         peak = exact.max()
         assert peak > 0
         assert np.max(np.abs(delta - exact)) / peak < 5e-3
@@ -653,10 +670,21 @@ class TestDeltaLines:
         c_aa = 2.99792458e18
         norm = float(jnp.trapezoid(ft / fw, fw))
         z = 0.2  # observed 6000: on the plateau, T = 0.8
-        got = float(delta_line_band_kernel(z, [5000.0], [fw], [ft])[0, 0])
+        got = float(
+            delta_line_band_kernel(z, [5000.0], [fw], [ft], convention=FilterConvention.BESSELL)[
+                0, 0
+            ]
+        )
         assert got == pytest.approx(5000.0 * 0.8 / (c_aa * norm), rel=1e-12)
         # at rest (z = 0) the line at 5000 A is blueward of the band: no response
-        assert float(delta_line_band_kernel(0.0, [5000.0], [fw], [ft])[0, 0]) == 0.0
+        assert (
+            float(
+                delta_line_band_kernel(
+                    0.0, [5000.0], [fw], [ft], convention=FilterConvention.BESSELL
+                )[0, 0]
+            )
+            == 0.0
+        )
 
     def test_redshift_gradient_is_finite_and_matches_finite_differences(self):
         from tengri.components.nebular.nebular_band_z import delta_line_band_kernel
@@ -664,7 +692,9 @@ class TestDeltaLines:
         _, fw, ft, _ = self._setup()
 
         def band(z):
-            return delta_line_band_kernel(z, [5000.0, 6563.0], [fw], [ft]).sum()
+            return delta_line_band_kernel(
+                z, [5000.0, 6563.0], [fw], [ft], convention=FilterConvention.BESSELL
+            ).sum()
 
         grad = jax.grad(band)
         zs = np.linspace(-0.02, 0.45, 83)
@@ -695,7 +725,14 @@ class TestContinuumTable:
         from tengri.components.nebular.nebular_band_z import continuum_ztable, ln1pz_grid
 
         lnz = ln1pz_grid(z_lo, z_hi, n_z)
-        tab = continuum_ztable(TestContinuumTable._cont(wave)[None, :], wave, [fw], [ft], lnz)[0]
+        tab = continuum_ztable(
+            TestContinuumTable._cont(wave)[None, :],
+            wave,
+            [fw],
+            [ft],
+            lnz,
+            convention=FilterConvention.BESSELL,
+        )[0]
         pos = tab[tab > 0]
         log_tab = np.log10(np.maximum(tab, 1e-3 * pos.min()))
         return jnp.asarray(lnz), jnp.asarray(log_tab), jnp.asarray(tab > 0.0), tab
@@ -708,7 +745,16 @@ class TestContinuumTable:
         cont = jnp.asarray(self._cont(wave))
         for i in (0, 7, 40, 120, 200):
             z = float(np.expm1(lnz[i]))
-            exact = float(lnu_filter_integral(cont, jnp.asarray(wave), g.wave, g.trans, z))
+            exact = float(
+                lnu_filter_integral(
+                    cont,
+                    jnp.asarray(wave),
+                    g.wave,
+                    g.trans,
+                    z,
+                    convention=FilterConvention.BESSELL,
+                )
+            )
             assert tab[i, 0] == pytest.approx(exact, rel=1e-9, abs=1e-300)
 
     def test_dense_off_grid_sweep_over_the_balmer_jump(self, ssp_data_fsps):
@@ -723,7 +769,19 @@ class TestContinuumTable:
             [float(continuum_band_at_z(0.0, log_tab, nonzero, lnz, z, lambda s: s)[0]) for z in zs]
         )
         exact = np.array(
-            [float(lnu_filter_integral(cont, jnp.asarray(wave), g.wave, g.trans, z)) for z in zs]
+            [
+                float(
+                    lnu_filter_integral(
+                        cont,
+                        jnp.asarray(wave),
+                        g.wave,
+                        g.trans,
+                        z,
+                        convention=FilterConvention.BESSELL,
+                    )
+                )
+                for z in zs
+            ]
         )
         rel = np.abs(got / exact - 1.0)
         print(f"continuum sweep: p95 {np.percentile(rel, 95):.2e} max {rel.max():.2e}")
@@ -746,18 +804,40 @@ class TestContinuumTable:
         for z in np.linspace(3.0, 5.6, 27):
             assert np.isfinite(float(jax.grad(band)(z))) and float(band(z)) >= 0.0
 
-    def test_outside_the_table_is_clamped_to_the_edge(self, ssp_data_fsps):
+    def test_outside_the_table_the_edge_cell_continues_half_a_spacing_then_holds(
+        self, ssp_data_fsps
+    ):
+        """Past the table the read follows #2862: the edge cell's line continues across
+        half an end spacing (so a redshift prior reaching past the table keeps a
+        nonzero derivative), and beyond that band it holds at the band edge."""
         from tengri.components.nebular.nebular_band_z import continuum_band_at_z
+        from tengri.utils.grid_interp import extrapolation_band
 
         g = _filter("SLOAN_SDSS_g")
         wave = np.asarray(ssp_data_fsps.ssp_wave)
         lnz, log_tab, nonzero, tab = self._table(wave, g.wave, g.trans, z_lo=0.2, z_hi=1.5, n_z=40)
+        lnz_np = np.asarray(lnz)
 
         def band(z):
             return float(continuum_band_at_z(0.0, log_tab, nonzero, lnz, z, lambda s: s)[0])
 
-        assert band(0.05) == pytest.approx(tab[0, 0], rel=1e-12)
-        assert band(3.0) == pytest.approx(tab[-1, 0], rel=1e-12)
+        lo_edge, hi_edge = (float(v) for v in extrapolation_band(lnz_np))
+        # The band edge is the edge cell continued by half a spacing: the two-node
+        # weight is t = -1/2 at the low end and t = 3/2 at the high end. The value
+        # follows the edge band exponentially with the edge cell's slope (#3042), which
+        # keeps it positive where the linear continuation of a falling band is not.
+        t_lo = (lo_edge - lnz_np[0]) / (lnz_np[1] - lnz_np[0])
+        t_hi = (hi_edge - lnz_np[-2]) / (lnz_np[-1] - lnz_np[-2])
+        assert t_lo == pytest.approx(-0.5) and t_hi == pytest.approx(1.5)
+        expected_lo = tab[0, 0] * np.exp((tab[1, 0] - tab[0, 0]) / tab[0, 0] * t_lo)
+        expected_hi = tab[-1, 0] * np.exp((tab[-1, 0] - tab[-2, 0]) / tab[-1, 0] * (t_hi - 1.0))
+        assert band(float(np.expm1(lo_edge))) == pytest.approx(expected_lo, rel=1e-9)
+        assert band(float(np.expm1(hi_edge))) == pytest.approx(expected_hi, rel=1e-9)
+        # Beyond the band the read holds at the band edge, not at the end node.
+        assert band(0.05) == pytest.approx(expected_lo, rel=1e-9)
+        assert band(3.0) == pytest.approx(expected_hi, rel=1e-9)
+        assert band(0.05) != pytest.approx(tab[0, 0], rel=1e-6)
+        # Inside the table the read is unchanged: a blend of two tabulated rows.
         mid = band(0.6)
         assert min(tab[:, 0]) <= mid <= max(tab[:, 0])
 

@@ -14,7 +14,7 @@
 # ---
 
 # %% [markdown]
-# # Discovering the model menu
+# # Discovering the menu
 #
 # Tengri is plugin-aware. The library knows which physics it ships, which inference backends are installed and compatible with a given model, which filters are on disk, and how to fetch missing stellar population synthesis grids. Asking Python is faster than reading documentation.
 
@@ -152,7 +152,7 @@ tengri.list_dust_emission_models()
 # %% [markdown]
 # ## Nebular backends
 #
-# - **`cue`**: A neural emulator on Cloudy 17.03 (Li+2024). Fast and smooth; requires a bare-stellar stellar population synthesis grid.
+# - **`cue`**: A neural emulator trained on Cloudy 22.00 (Li+2024). Fast and smooth; requires a bare-stellar stellar population synthesis grid.
 # - **`ssp`**: Baked-in nebular contribution from a wNE grid. Lightest option, locked to grid choices.
 # - **`cloudy`**: Direct Cloudy evaluation. Accurate and slow.
 # - **`none`**: Disable nebular emission.
@@ -268,6 +268,31 @@ tengri.list_age_kernels()
 
 # %%
 tengri.list_components()
+
+# %% [markdown]
+# ### Initial mass functions, foreground laws and precompute adapters
+#
+# The IMFs the stellar population model implements, the extinction laws usable for the Milky Way foreground screen, the components with a precompute adapter (selected with `approx=`), and the spatial morphology models.
+
+# %%
+tengri.list_imfs()
+
+# %%
+tengri.list_foreground_laws()
+
+# %%
+tengri.list_approx_configs()
+
+# %%
+tengri.list_spatial_models()
+
+# %% [markdown]
+# ### Presets
+#
+# Named, cited parameter bundles. `describe_preset()` gives one of them in full.
+
+# %%
+tengri.list_presets()
 
 # %% [markdown]
 # ### All instruments and filters

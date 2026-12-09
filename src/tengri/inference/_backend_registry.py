@@ -5,7 +5,15 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from tengri.inference.backends.mcmc.chain_program import (
+        Adaptation,
+        ChainProgram,
+        CompilePlan,
+    )
+    from tengri.inference.sampling.driver import Sampler
 
 
 @dataclass(frozen=True)
@@ -76,6 +84,56 @@ class BackendEntry:
     # Returns True if this backend can run for the given target's spec/dims/dtypes.
     # Default ``None`` means "no compatibility constraint" (always usable).
     is_compatible: Callable[[Any], bool] | None = None
+    # The adapted-chain program for MCMC families; None for the rest.
+    chain_program: ChainProgram | None = None
+    # Maps the runner's kwargs to the Adaptation the run path (``run()``) executes;
+    # None when no program is registered.
+    adaptation_rule: Callable[[dict], Adaptation] | None = None
+    # Maps the kwargs to the Adaptation ``compile()`` warms, when it differs from the run
+    # path (GHMC: window for compile, MEADS for run). None means the run rule serves both.
+    compile_adaptation_rule: Callable[[dict], Adaptation] | None = None
+    # Builds the statics ``compile()`` warms, from (entry, n_dim, spec). None when
+    # the entry has no compile plan, and ``compile()`` then refuses it by name.
+    compile_plan: Callable[[Any, int, Any], CompilePlan] | None = None
+    # The sampler the shared driver (``sampling.run_sampler``) runs on a flat target for
+    # this method, for the engines that fit through it (catalog, hierarchical); None when
+    # the method has no flat-target form.
+    sampler: Sampler | None = None
+    # True when ``sampler`` is a pin, not what the runner always runs: an auto-dispatcher
+    # that may run another algorithm than the one the flat seam pins. Derived sets that
+    # promise "this method runs this sampler" leave such an entry out.
+    sampler_is_pin: bool = False
+
+    def adaptation_for(self, kwargs: dict, *, path: str = "run") -> Adaptation | None:
+        """Return the adaptation this entry runs on ``path`` for ``kwargs``.
+
+        Parameters
+        ----------
+        kwargs : dict
+            The resolved runner kwargs; ``dense_mass_matrix`` already a bool where a rule
+            needs it.
+        path : {"run", "compile"}
+            ``"run"`` for the fit, ``"compile"`` for the precompilation pass. The compile
+            path falls back to the run rule when no compile rule is registered.
+
+        Returns
+        -------
+        Adaptation or None
+            None when the entry registers no adaptation rule.
+
+        Raises
+        ------
+        ValueError
+            If ``path`` is neither ``"run"`` nor ``"compile"``.
+        """
+        if path not in ("run", "compile"):
+            raise ValueError(f"path must be 'run' or 'compile', got {path!r}")
+        rule = self.adaptation_rule
+        if path == "compile" and self.compile_adaptation_rule is not None:
+            rule = self.compile_adaptation_rule
+        if rule is None:
+            return None
+        return rule(kwargs)
 
 
 #: The tiers a backend may declare.
@@ -124,6 +182,12 @@ def register_backend(
     is_compatible: Callable[[Any], bool] | None = None,
     accepts_precondition: bool = False,
     self_whitening: bool = False,
+    chain_program=None,
+    adaptation_rule=None,
+    compile_adaptation_rule=None,
+    compile_plan=None,
+    sampler=None,
+    sampler_is_pin=False,
 ):
     """Decorator to register an inference backend.
 
@@ -150,6 +214,11 @@ def register_backend(
         uses ``diagonal_preconditioning=True``, or low-rank HMC learns a metric
         from warmup). When True, composing with ``precondition=`` raises ValueError
         before sampling starts (#2196).
+    sampler : Sampler or None
+        The shared driver's sampler for this method; see :class:`BackendEntry`.
+    sampler_is_pin : bool
+        Declare that ``sampler`` is pinned for the flat seam while the runner may dispatch
+        to another algorithm; see :class:`BackendEntry`.
 
     Raises
     ------
@@ -173,6 +242,12 @@ def register_backend(
             is_compatible=is_compatible,
             accepts_precondition=accepts_precondition,
             self_whitening=self_whitening,
+            chain_program=chain_program,
+            adaptation_rule=adaptation_rule,
+            compile_adaptation_rule=compile_adaptation_rule,
+            compile_plan=compile_plan,
+            sampler=sampler,
+            sampler_is_pin=sampler_is_pin,
         )
         _BACKENDS[name] = entry
         for a in aliases:
@@ -214,6 +289,20 @@ def get_backend(name: str) -> BackendEntry:
     return _BACKENDS[name]
 
 
+_PIP_EXTRA: dict[str, str] = {
+    "blackjax": 'pip install "tengri[blackjax]"  (or:  pip install blackjax)',
+    "nifty8": "pip install nifty8.re",
+    "optax": "pip install optax",
+    "jaxopt": "pip install jaxopt",
+    "dynesty": "pip install dynesty",
+}
+
+
+def pip_hint(pkg: str) -> str:
+    """Return the install command that provides the optional dependency ``pkg``."""
+    return _PIP_EXTRA.get(pkg, f"pip install {pkg}")
+
+
 def check_requires(entry: BackendEntry) -> None:
     """Verify the backend's optional dependencies are importable.
 
@@ -233,18 +322,11 @@ def check_requires(entry: BackendEntry) -> None:
     """
     import importlib
 
-    _PIP_EXTRA: dict[str, str] = {
-        "blackjax": 'pip install "tengri[blackjax]"  (or:  pip install blackjax)',
-        "nifty8": "pip install nifty8.re",
-        "optax": "pip install optax",
-        "jaxopt": "pip install jaxopt",
-        "dynesty": "pip install dynesty",
-    }
     for pkg in entry.requires:
         try:
             importlib.import_module(pkg)
         except ImportError as exc:
-            hint = _PIP_EXTRA.get(pkg, f"pip install {pkg}")
+            hint = pip_hint(pkg)
             raise ImportError(
                 f"Inference method '{entry.name}' requires {pkg!r}, "
                 f"which is not installed.  Install it with:\n    {hint}"
@@ -348,6 +430,14 @@ def refuse_if_broken(method: str, *, allow_unvalidated: bool = False) -> None:
 #: registry about the backend it chose instead of naming one in an ``if``.
 _CAPABILITY_FIELDS: dict[str, str] = {"precondition": "accepts_precondition"}
 
+#: Names the fit entry point consumes before it validates ``**kwargs``, so they are
+#: not offered as runner options. A runner that itself takes one (the batched
+#: catalog MCMC engine takes ``init_from``) says so through ``check_unknown_kwargs``.
+CALLER_CONSUMED_KWARGS: frozenset[str] = frozenset({"key", "init_from"})
+
+#: Dispatch plumbing on the batched catalog engines, never a user-facing option.
+_INTERNAL_RUNNER_PARAMS: frozenset[str] = frozenset({"method_tag"})
+
 
 def check_capabilities(entry: BackendEntry, kwargs: dict) -> None:
     """Refuse a capability kwarg the backend does not implement.
@@ -413,7 +503,11 @@ def check_capabilities(entry: BackendEntry, kwargs: dict) -> None:
 
 
 def check_unknown_kwargs(
-    entry: BackendEntry, kwargs: dict, also_accepted: frozenset[str] = frozenset()
+    entry: BackendEntry,
+    kwargs: dict,
+    also_accepted: frozenset[str] = frozenset(),
+    *,
+    runner_takes: frozenset[str] = frozenset(),
 ) -> None:
     """Refuse a kwarg the backend's runner does not declare.
 
@@ -486,7 +580,9 @@ def check_unknown_kwargs(
         name for name, p in params.items() if p.kind in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY)
     }
     accepted -= {names[0]} if names else set()
-    accepted -= {"key", "init_from"}
+    # ``runner_takes`` names the CALLER_CONSUMED_KWARGS the runner itself accepts
+    # (they arrive in ``kwargs`` for engines whose ``run`` has no parameter of that name).
+    accepted -= (CALLER_CONSUMED_KWARGS - runner_takes) | _INTERNAL_RUNNER_PARAMS
     accepted |= set(_CAPABILITY_FIELDS)
 
     unknown = sorted(k for k in kwargs if k not in accepted)

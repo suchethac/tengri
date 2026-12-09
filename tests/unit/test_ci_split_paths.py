@@ -212,16 +212,23 @@ class TestBugTreeWorkflowSplit:
 
         return yaml.safe_load((self.REPO / ".github/workflows/tests.yml").read_text())
 
+    def _gate_table(self) -> list[dict]:
+        """The `test` shard table, which lives in the `gallery-changes` gate script."""
+        import json
+
+        steps = self._workflow()["jobs"]["gallery-changes"]["steps"]
+        script = next(s for s in steps if s.get("id") == "decide")["run"]
+        body = script.split("<<'JSON'\n", 1)[1].split("\nJSON\n", 1)[0]
+        return json.loads(body)
+
     def test_every_matrix_has_three_bug_shards(self) -> None:
         wf = self._workflow()
-        for job in ("test", "coverage"):
-            include = wf["jobs"][job]["strategy"]["matrix"]["include"]
-            halves = {e["shard"]: e["bug_half"] for e in include if e.get("bug_half")}
-            assert halves == {
-                "regression-b1": "1",
-                "regression-b2": "2",
-                "regression-b3": "3",
-            }, job
+        expected = {"regression-b1": "1", "regression-b2": "2", "regression-b3": "3"}
+        include = wf["jobs"]["coverage"]["strategy"]["matrix"]["include"]
+        halves = {e["shard"]: e["bug_half"] for e in include if e.get("bug_half")}
+        assert halves == expected, "coverage"
+        halves = {e["shard"]: e["bug_half"] for e in self._gate_table() if e.get("bug_half")}
+        assert halves == expected, "test (gate table)"
 
     def test_split_command_uses_three_parts(self) -> None:
         text = (self.REPO / ".github/workflows/tests.yml").read_text()
@@ -231,8 +238,10 @@ class TestBugTreeWorkflowSplit:
 
     def test_b3_is_wired_like_b2(self) -> None:
         text = (self.REPO / ".github/workflows/tests.yml").read_text()
-        assert '"regression-b3":' in text
-        assert "matrix.shard == 'regression-b3'" in text
+        assert "- shard: regression-b3" in text  # the coverage job's matrix
+        shards = {e["shard"]: e for e in self._gate_table()}
+        assert shards["regression-b3"]["timeout"] == shards["regression-b2"]["timeout"]
+        assert shards["regression-b3"]["cache_gb"] == "1.1"
 
     def test_three_parts_partition_the_real_bug_tree(self) -> None:
         parts = []
@@ -350,3 +359,58 @@ class TestCiSplitByDuration:
         assert len(splits) == 2
         for ln in splits:
             assert "--durations tools/ci_bug_durations.json" in ln
+
+
+INFERENCE_ROOT = "tests/inference"
+INFERENCE_LEDGER = REPO / "tools" / "ci_inference_durations.json"
+
+
+class TestCiSplitInference:
+    """The slow-tier inference legs are split by the measured per-file ledger."""
+
+    def test_ledger_names_exactly_the_inference_test_files(self) -> None:
+        ledger = json.loads(INFERENCE_LEDGER.read_text())
+        tree = {
+            str(pathlib.Path(INFERENCE_ROOT) / p.name)
+            for p in (REPO / INFERENCE_ROOT).glob("test_*.py")
+        }
+        assert set(ledger) == tree
+        assert all(isinstance(v, (int, float)) and v >= 0 for v in ledger.values())
+
+    def test_legs_are_disjoint_cover_the_tree_and_none_is_empty(self) -> None:
+        parts = _parts(INFERENCE_ROOT, 3, "--durations", str(INFERENCE_LEDGER))
+        flat = [p for part in parts for p in part]
+        assert len(flat) == len(set(flat)), "legs overlap"
+        tree = sorted(
+            str(pathlib.Path(INFERENCE_ROOT) / p.name)
+            for p in (REPO / INFERENCE_ROOT).glob("test_*.py")
+        )
+        assert sorted(flat) == tree
+        assert all(parts)
+
+    def test_the_two_heaviest_files_do_not_share_a_leg(self) -> None:
+        ledger = json.loads(INFERENCE_LEDGER.read_text())
+        heaviest = sorted(ledger, key=lambda k: -ledger[k])[:2]
+        parts = _parts(INFERENCE_ROOT, 3, "--durations", str(INFERENCE_LEDGER))
+        homes = [next(i for i, part in enumerate(parts) if f in part) for f in heaviest]
+        assert homes[0] != homes[1], heaviest
+
+    def test_the_lighter_legs_are_balanced(self) -> None:
+        ledger = json.loads(INFERENCE_LEDGER.read_text())
+        parts = _parts(INFERENCE_ROOT, 3, "--durations", str(INFERENCE_LEDGER))
+        sums = sorted(sum(ledger[p] for p in part) for part in parts)
+        # The heaviest file fills one leg; the other two split the rest evenly.
+        assert sums[1] / sums[0] <= 1.05, sums
+
+    def test_workflow_passes_the_inference_ledger_and_the_hang_flags(self) -> None:
+        text = (REPO / ".github" / "workflows" / "tests.yml").read_text()
+        lines = [
+            ln
+            for ln in text.splitlines()
+            if "ci_split_paths.py" in ln and f"--root {INFERENCE_ROOT}" in ln
+        ]
+        assert len(lines) == 1
+        line = lines[0]
+        assert "--durations tools/ci_inference_durations.json" in line
+        for flag in ("-v", "--timeout=600", "--timeout-method=signal", "--durations=30"):
+            assert flag in line.split(), flag

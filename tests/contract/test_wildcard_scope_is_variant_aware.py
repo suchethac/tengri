@@ -41,7 +41,7 @@ wrong answer before being caught:
 **The observable must be able to see the parameter.** An earlier version probed
 ``predict_photometry`` and reported four live nebular parameters as inert:
 broadband photometry genuinely cannot see line broadening
-(``neb_eline_sigma_kms`` redistributes flux *within* a band), so "photometry did
+(``eline_sigma_kms`` redistributes flux *within* a band), so "photometry did
 not move" conflates *the model ignores this* with *this observable cannot
 resolve it*. Photometry is a linear functional of the SED — if the SED is
 unchanged the photometry is too — so the SED is strictly more sensitive and is
@@ -201,7 +201,7 @@ class Case(dict):
 
 def _dust_law_cases():
     """Every registered attenuation law, read from the registry not a list."""
-    from tengri.components.dust.laws._registry import DUST_LAWS
+    from tengri.components.dust.laws._registry import DUST_LAWS, law_screen_keys
 
     for law in sorted(DUST_LAWS):
         yield Case(
@@ -211,8 +211,7 @@ def _dust_law_cases():
             {
                 "dust_attenuation": {
                     "type": "two_component",
-                    "law_bc": law,
-                    "law_diff": law,
+                    **law_screen_keys(law),
                     "all_params": FREE,
                 },
                 "dust_emission": {"type": "themis", "all_params": Fixed(DEFAULT)},
@@ -611,14 +610,18 @@ def test_backend_declared_nebular_params_are_threaded():
     from tengri.components.nebular.cloudy_cb19 import CB19Backend
     from tengri.components.nebular.cloudy_grid import CloudyGridBackend
     from tengri.components.nebular.component import (
-        _BACKEND_OPTIONAL_PARAMS,
         _backend_accepted_params,
     )
+    from tengri.components.nebular.gutkin16 import Gutkin16Backend
 
-    assert _backend_accepted_params(CB19Backend) == frozenset(_BACKEND_OPTIONAL_PARAMS), (
-        "CB19 names log_nH / log_CO / dNO in both predict_nebular_sed and "
-        "predict_nebular_line_luminosities; all three must be threaded to it"
-    )
+    # CB19 names log_nH / log_CO / dNO / hbfrac in both sinks; it does not name the
+    # Gutkin+2016 axes (xi_d, co_ratio), which were added to the tuple with #983.
+    assert _backend_accepted_params(CB19Backend) == frozenset(
+        {"neb_log_nH", "neb_co", "neb_dno", "neb_hbfrac"}
+    ), "CB19 names log_nH / log_CO / dNO / hbfrac in both nebular sinks; all must be threaded"
+    assert _backend_accepted_params(Gutkin16Backend) == frozenset(
+        {"neb_log_nH", "neb_xi_d", "neb_co_ratio"}
+    ), "Gutkin16 names log_nH / xi_d / co_ratio in both nebular sinks; all must be threaded"
     for backend in (CloudyGridBackend, BakedInBackend):
         assert _backend_accepted_params(backend) == frozenset(), (
             f"{backend.__name__} models none of these axes, so threading them "
@@ -720,7 +723,10 @@ def test_law_scope_is_read_from_the_signature_not_a_table():
 
     assert _law_shape_params("calzetti") == frozenset()
     assert _law_shape_params("cardelli") == frozenset({"dust_Rv"})
-    assert _law_shape_params("power_law") == frozenset({"dust_slope"})
+    # power_law reads its opt-in UV bump as well as its slope.
+    assert _law_shape_params("power_law") == frozenset(
+        {"dust_slope", "dust_bump_strength", "dust_bump_x0", "dust_bump_gamma"}
+    )
     assert _law_shape_params("conroy2010") == frozenset({"dust_Rv", "dust_bump_strength"})
     # An unregistered name must not raise — it resolves to "reads nothing", and
     # the caller leaves such a group unnarrowed.
@@ -797,3 +803,31 @@ def test_no_group_is_excused_without_a_reason():
             f"wildcard for — delete the entry."
         )
         assert len(reason.split()) >= 5, f"_EXCUSED['{group}'] does not state a reason"
+
+
+def _xray_free_params(xray):
+    """Free ``xray_*`` names of a spec whose X-ray group is ``xray``."""
+    import tengri
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        spec = tengri.parse_groups(
+            sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
+            neb={"type": "none"},
+            xray=xray,
+            redshift=Fixed(0.1),
+        )
+    return {p for p in spec.free_params if p.startswith("xray_")}
+
+
+@pytest.mark.parametrize("model", ["yang20", "simple", "lopez24", "xray_aird", "agn_xray_corona"])
+def test_xray_wildcard_leaves_absolute_alpha_ox_fixed_in_offset_mode(model):
+    """``xray_alpha_ox`` is read only in absolute mode, so the default mode never frees it."""
+    assert "xray_alpha_ox" not in _xray_free_params({"type": model, "all_params": FREE})
+
+
+def test_xray_wildcard_frees_alpha_ox_in_absolute_mode_only():
+    """Naming ``alpha_ox`` selects absolute mode: it is free and the offset is not."""
+    freed = _xray_free_params({"type": "yang20", "alpha_ox": FREE, "all_params": FREE})
+    assert "xray_alpha_ox" in freed
+    assert "xray_delta_alpha_ox" not in freed

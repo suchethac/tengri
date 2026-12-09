@@ -135,6 +135,10 @@ class _SEDCallable:
 
 # ── Module-level warn-once guard ──────────────────────────────────
 
+#: Default distance within which a user-supplied wavelength finds a published line [Angstrom]:
+#: users give rounded or air wavelengths, so it is looser than line identity.
+_USER_LINE_LOOKUP_TOL_AA: float = 2.0
+
 _WARNED_RUNTIME_PHOTOMETRY = False
 
 
@@ -254,7 +258,7 @@ class SEDQuantities(NamedTuple):
     nuv_flux_intrinsic : jnp.ndarray
         Dust-free NUV flux [erg/s/Hz]. Returns NaN if no intrinsic SED.
     rest_uv_color : jnp.ndarray
-        Rest-frame U-V color [AB magnitudes].
+        U-V AB color: top-hats 3200–3900 Å minus 5000–5800 Å on rest-frame L_nu [AB magnitudes].
     luminosity_weighted_age_gyr : jnp.ndarray
         Luminosity-weighted age [Gyr].
     luminosity_weighted_metallicity : jnp.ndarray
@@ -303,6 +307,12 @@ class SEDQuantities(NamedTuple):
 
 class EmissionLines(NamedTuple):
     """Emission line luminosities, headline survey lines plus the full backend catalog.
+
+    **Units: every field is in erg/s.** This is the NamedTuple returned by
+    :meth:`SEDModel.predict_emission_lines` and built by
+    :func:`tengri.forward.state_to_emission_lines`. It is not the
+    :attr:`Prediction.lines` accessor, whose headline fields are in L_sun
+    (:class:`LineProperties`, #1206 section A).
 
     NaN for the headline fields and empty arrays for ``all_*`` when no
     nebular model is active. For doublets ([O II], C IV) the headline
@@ -356,17 +366,14 @@ class EmissionLines(NamedTuple):
     Notes
     -----
     JAX-compatible array container. All fields are JAX arrays compatible with
-    ``jax.jit`` and ``jax.vmap``. Returned by :attr:`Prediction.lines` when
-    accessed. All fields return NaN if no nebular model is active in the SEDModel.
+    ``jax.jit`` and ``jax.vmap``. All fields return NaN if no nebular model is
+    active in the SEDModel.
 
     Examples
     --------
-    Access via :attr:`Prediction.lines` after calling :meth:`SEDModel.predict`:
-
     .. code-block:: python
 
-        pred = model.predict(params)
-        lines = pred.lines  # LineProperties accessor with .get() method
+        lines = model.predict_emission_lines(params)  # EmissionLines, erg/s
         print(float(lines.halpha))  # H-alpha luminosity [erg/s]
         print(float(lines.oiii_5007))  # [OIII] 5007 Å luminosity [erg/s]
         # BPT diagram
@@ -374,6 +381,9 @@ class EmissionLines(NamedTuple):
         bpt_y = float(lines.oiii_5007 / lines.hbeta)
         # Access lines outside the headline catalog via nearest-wavelength
         heii_1640 = lines.get(1640.42)  # closest match in ``all_waves``
+
+    ``model.predict(params).lines`` is a different object (:class:`LineProperties`):
+    its headline fields are in L_sun, while its ``all_lums`` and ``get`` are in erg/s.
     """
 
     lya: jnp.ndarray
@@ -390,7 +400,7 @@ class EmissionLines(NamedTuple):
     all_waves: jnp.ndarray
     all_lums: jnp.ndarray
 
-    def get(self, wavelength: float, tol_aa: float = 2.0) -> jnp.ndarray:
+    def get(self, wavelength: float, tol_aa: float = _USER_LINE_LOOKUP_TOL_AA) -> jnp.ndarray:
         """Return the luminosity at the species nearest ``wavelength`` Å.
 
         Parameters
@@ -410,9 +420,10 @@ class EmissionLines(NamedTuple):
         """
         if self.all_waves.size == 0:
             return jnp.asarray(jnp.nan)
-        diff = jnp.abs(self.all_waves - jnp.asarray(wavelength))
-        idx = jnp.argmin(diff)
-        return jnp.where(diff[idx] <= tol_aa, self.all_lums[idx], jnp.asarray(jnp.nan))
+        from tengri.observation.eline_marginalization import _match_to_catalog
+
+        idx, matched, _ = _match_to_catalog(wavelength, self.all_waves, tol_aa)
+        return jnp.where(matched, self.all_lums[idx], jnp.asarray(jnp.nan))
 
 
 class DerivedQuantities(NamedTuple):
@@ -711,7 +722,7 @@ class SEDProperties(_CachedBase):
     nuv_flux_intrinsic : property
         Dust-free NUV flux [erg/s/Hz].
     rest_uv_color : property
-        Rest-frame U-V color [AB magnitudes].
+        U-V AB color: top-hats 3200–3900 Å minus 5000–5800 Å on rest-frame L_nu [AB magnitudes].
     luminosity_weighted_age_gyr : property
         Luminosity-weighted age [Gyr].
     luminosity_weighted_metallicity : property
@@ -993,7 +1004,9 @@ class SEDProperties(_CachedBase):
 
     @property
     def rest_uv_color(self):
-        """Rest-frame U-V color.
+        """U-V AB color: top-hats 3200–3900 Å minus 5000–5800 Å on rest-frame L_nu.
+
+        Not FUV−NUV and not f_1500 − f_2300.
 
         Returns
         -------
@@ -1444,7 +1457,7 @@ class LineProperties(_CachedBase):
         self._pred._ensure_lines()
         return self._pred._cache.get("line_lums", jnp.array([]))
 
-    def get(self, wavelength: float, tol_aa: float = 2.0) -> jnp.ndarray:
+    def get(self, wavelength: float, tol_aa: float = _USER_LINE_LOOKUP_TOL_AA) -> jnp.ndarray:
         """Return the luminosity at the species nearest *wavelength* Å.
 
         Matches the semantics of :meth:`EmissionLines.get` for parity between
@@ -1480,9 +1493,10 @@ class LineProperties(_CachedBase):
         all_lums = self.all_lums
         if all_waves.size == 0:
             return jnp.asarray(jnp.nan)
-        diff = jnp.abs(all_waves - jnp.asarray(wavelength))
-        idx = jnp.argmin(diff)
-        return jnp.where(diff[idx] <= tol_aa, all_lums[idx], jnp.asarray(jnp.nan))
+        from tengri.observation.eline_marginalization import _match_to_catalog
+
+        idx, matched, _ = _match_to_catalog(wavelength, all_waves, tol_aa)
+        return jnp.where(matched, all_lums[idx], jnp.asarray(jnp.nan))
 
 
 # ── Radio properties (lazy) ───────────────────────────────────────
@@ -1591,7 +1605,7 @@ class XRayProperties(_CachedBase):
     """Lazy property accessor for X-ray derived quantities.
 
     The 2-10 keV luminosities of the X-ray terms the model emits: the HMXB +
-    LMXB terms (Lehmer et al. 2016, SFR averaged over 100 Myr) and the AGN
+    LMXB terms (Fragos et al. 2013, SFR averaged over 100 Myr) and the AGN
     corona, published by the X-ray component (``log_L_x_xrb_2_10``,
     ``log_L_x_agn_2_10``).
 
@@ -1813,7 +1827,8 @@ class PropertyCatalog(ReadOnlyPropertyMapping):
         warn_if_lines_are_unavailable(pred._model, (name,))
         entry = catalog[name]
         state = pred._ensure_state()
-        return entry.fn(state, pred._params)
+        cache = pred._cache.setdefault("_property_bundles", {})
+        return entry.evaluate(state, pred._params, model=pred._model, cache=cache)
 
     def __contains__(self, name: str) -> bool:
         """Check if a property is available."""
@@ -2116,7 +2131,7 @@ class Prediction:
         # ``model.age_yr <= 1e8`` still align.
         sfh_grid = jnp.asarray(derived["sfh_grid_lbt_yr"])
         sfr_history = jnp.asarray(derived["sfr_history"])
-        sfr_on_legacy_grid = jnp.interp(self._model.age_yr, sfh_grid, sfr_history)
+        sfr_on_legacy_grid = jnp.interp(self._model.age_yr, sfh_grid, sfr_history, right=0.0)
         self._cache.update(
             {
                 "p": p,
@@ -2162,15 +2177,13 @@ class Prediction:
 
         self._cache["sed_total"] = state.sed_intrinsic
 
-        lnu_age = derived.get("lnu_age")
-        if lnu_age is not None:
-            from tengri.utils.physics_constants import L_SUN
+        from tengri.utils.physics_constants import L_SUN
 
-            lnu_age_arr = jnp.asarray(lnu_age)
-            self._cache["sed_intrinsic"] = jnp.sum(lnu_age_arr, axis=0)
-            aw = jnp.asarray(self._cache["weights"])
-            aw_safe = jnp.maximum(aw, 1e-30)
-            self._cache["ssp_flux_at_z"] = lnu_age_arr / (aw_safe[:, None] * L_SUN)
+        lnu_age_arr = jnp.asarray(derived["lnu_age"])
+        self._cache["sed_intrinsic"] = jnp.sum(lnu_age_arr, axis=0)
+        aw = jnp.asarray(self._cache["weights"])
+        aw_safe = jnp.maximum(aw, 1e-30)
+        self._cache["ssp_flux_at_z"] = lnu_age_arr / (aw_safe[:, None] * L_SUN)
 
         sed_attenuated = derived.get("sed_dust_attenuated")
         if sed_attenuated is not None:
@@ -2209,6 +2222,7 @@ class Prediction:
             self._cache["line_waves"] = jnp.array([])
             self._cache["line_lums"] = jnp.array([])
             self._cache["q_h_total"] = jnp.array(jnp.nan)
+            self._cache["log_q_h_total"] = jnp.array(jnp.nan)
             return
 
         # Pull the catalog from the orchestrator's NebularSEDComponent
@@ -2258,22 +2272,25 @@ class Prediction:
             and hasattr(backend, "_qh_table")
             and backend._qh_table is not None
         ):
+            from tengri.components.nebular._shared import log_q_h_total
+            from tengri.utils.scale import pow10
+
             log_z = jnp.asarray(log_z_history)[0]
-            young_idx = backend._young_idx
-            young_ages = model.ssp_log_ages_yr[young_idx]
-            young_weights = jnp.asarray(weights_orch)[young_idx]
-
-            def _qh_one_bin(log_age_i, w_i):
-                """Ionizing photon production rate for one age bin."""
-                return w_i * backend._get_qh_at(log_z, log_age_i)
-
-            import jax
-
-            q_h_per_bin = jax.vmap(_qh_one_bin)(young_ages, young_weights)
             neb_fesc = jnp.asarray(self._params.get("neb_fesc", 0.0))
-            self._cache["q_h_total"] = jnp.sum(q_h_per_bin) * (1.0 - neb_fesc)
+            # Summed in the log domain (#2853): a linear Q_H is ~1e47 photons/s per
+            # Msun and overflows float32 once multiplied by the mass weight.
+            log_total = log_q_h_total(
+                backend,
+                model.ssp_log_ages_yr,
+                jnp.asarray(weights_orch),
+                log_z,
+                neb_fesc,
+            )
+            self._cache["log_q_h_total"] = log_total
+            self._cache["q_h_total"] = pow10(log_total)
         else:
             self._cache["q_h_total"] = jnp.array(jnp.nan)
+            self._cache["log_q_h_total"] = jnp.array(jnp.nan)
 
     @property
     def sed_array(self):
@@ -3023,7 +3040,10 @@ class Prediction:
 
     @property
     def rest_uv_color(self):
-        """Rest-frame UV color (f_1500 − f_2300). Same as ``pred.sed.rest_uv_color``."""
+        """U-V AB color: top-hats 3200–3900 Å minus 5000–5800 Å.
+
+        Same as ``pred.sed.rest_uv_color``.
+        """
         return self.sed.rest_uv_color
 
     @property

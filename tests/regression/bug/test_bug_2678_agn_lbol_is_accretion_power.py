@@ -26,8 +26,12 @@ import pytest
 
 from tengri import DEFAULT, Fixed, SEDModel, load_ssp_data
 from tengri.components.agn import disc as disc_module
+from tengri.components.agn._params import DEFAULT_AGN_LOG_MBH
 from tengri.components.agn.blocks.runner import compose_l_nu
 from tengri.utils.physics_constants import C_AA, L_SUN
+from tests.regression.bug.test_bug_2760_torus_screen_is_library_sightline import (
+    mm83_below_edge_reference,
+)
 
 pytestmark = pytest.mark.regression_bug
 
@@ -50,12 +54,21 @@ _NONE = dict(
     agn_attenuation_block="none",
 )
 #: Measured deviation of the trapezoid of the returned spectrum on ``_WIDE`` from the
-#: closed-form bolometric normalization: multicolor 2.1e-5 (quadrature); kubota_done 7.1e-4,
-#: which is grid-converged, not quadrature -- the hot-corona template integrates to 0.963 of
-#: the f_hard L_Edd the normalizer counts it at, and the disc + warm shapes to 0.99954 of
-#: theirs (#2733). The energy checks assert at three times these; the tolerance names that
-#: leak, it does not hide the inclination law under test.
-_ENERGY_TOL = {"kubota_done": 3 * 7.1e-4, "multicolor": 3 * 2.1e-5}
+#: closed-form bolometric normalization: kubota_done 2.6e-6 (the corona carries its counted
+#: l_hot exactly and the disc its L_acc - l_hot, #2733); multicolor 2.1e-5 (quadrature). The
+#: energy checks assert at three times these.
+_ENERGY_TOL = {"kubota_done": 3 * 2.6e-6, "multicolor": 3 * 2.1e-5}
+
+
+def _emitted_share(disc_block):
+    """Share of ``L_acc`` the disc emits [dimensionless]: all of it, less the K&D disc's remainder.
+
+    The K&D zones emit their own dissipation inside ``R_out`` and nothing beyond it (Kubota & Done
+    2018 Sec. 2.2; #3015). The multicolor disc emits all of ``L_acc``.
+    """
+    if disc_block != "kubota_done":
+        return 1.0
+    return 1.0 - float(disc_module.kubota_done_unemitted_fraction(DEFAULT_AGN_LOG_MBH, _LOG_LBOL))
 
 
 def _power(l_nu, wave):
@@ -114,14 +127,16 @@ def test_sphere_average_power_is_the_accretion_power(disc_block):
     cos_nodes = 0.5 * (nodes + 1.0)  # map [-1, 1] -> [0, 1]
     powers = np.array([_power(_disc_lnu(disc_block, c, _WIDE), _WIDE) for c in cos_nodes])
     mean_power = float(np.sum(0.5 * weights * powers))
-    assert mean_power / _L_ACC == pytest.approx(1.0, abs=_ENERGY_TOL[disc_block])
+    assert mean_power / _L_ACC == pytest.approx(
+        _emitted_share(disc_block), abs=_ENERGY_TOL[disc_block]
+    )
 
 
 @pytest.mark.parametrize("disc_block", ["kubota_done", "multicolor"])
 def test_line_of_sight_power_at_cos_half_is_the_accretion_power(disc_block):
     """At cos i = 0.5 (D + H) / (D + H): the line-of-sight power equals L_acc."""
     power = _power(_disc_lnu(disc_block, 0.5, _WIDE), _WIDE)
-    assert power / _L_ACC == pytest.approx(1.0, abs=_ENERGY_TOL[disc_block])
+    assert power / _L_ACC == pytest.approx(_emitted_share(disc_block), abs=_ENERGY_TOL[disc_block])
 
 
 # ----------------------------------------------------------------------------------
@@ -209,10 +224,10 @@ def test_relagn_grid_disc_power_at_cos_half_is_the_accretion_power(relagn_grid):
 @pytest.mark.parametrize("disc_block", ["kubota_done", "multicolor"])
 @pytest.mark.parametrize("i_deg", [0, 30, 60])
 def test_line_of_sight_key_is_the_integral_of_the_direct_emission(disc_block, i_deg):
-    """log_L_agn_los = log10 int L_nu(i) dnu of the published disc component, 1e-4 dex."""
+    """log_L_agn_direct_los = log10 int L_nu(i) dnu of the published disc component, 1e-4 dex."""
     _, comps = _run(disc_block, _COS[i_deg])
     expected = np.log10(_power(comps["disc"], _WIDE))
-    assert float(comps["log_L_agn_los"]) == pytest.approx(expected, abs=1e-4)
+    assert float(comps["log_L_agn_direct_los"]) == pytest.approx(expected, abs=1e-4)
 
 
 def _build_model(ssp, i_deg):
@@ -249,14 +264,14 @@ def _build_model(ssp, i_deg):
 
 @pytest.mark.parametrize("i_deg", [0, 30, 60])
 def test_published_keys_through_the_model(i_deg):
-    """Through SEDModel: L_agn_bol = L_acc at every i; log_L_agn_los is the runner's value."""
+    """Through SEDModel: L_agn_bol = L_acc at every i; log_L_agn_direct_los is the runner's."""
     ssp = load_ssp_data(str(_SSP_PATH))
     state = _build_model(ssp, i_deg).predict_state({})
     assert float(state.derived["log_L_agn_bol"]) == pytest.approx(_LOG_LBOL + np.log10(L_SUN))
     assert float(state.derived["L_agn_bol"]) == pytest.approx(_L_ACC, rel=1e-12)
     _, comps = _run("kubota_done", _COS[i_deg])
-    assert float(state.derived["log_L_agn_los"]) == pytest.approx(
-        float(comps["log_L_agn_los"]), abs=1e-4
+    assert float(state.derived["log_L_agn_direct_los"]) == pytest.approx(
+        float(comps["log_L_agn_direct_los"]), abs=1e-4
     )
 
 
@@ -307,13 +322,40 @@ def test_skirtor_tie_removes_the_discs_own_inclination_law():
         assert _power(tied, _SKIRTOR_WAVE) == pytest.approx(reference, rel=3e-3)
 
 
-def _screen_30deg(wave_aa, oa=40.0, tau_v=7.0):
-    """Torus screen at i = 30 deg from its documented formula (``torus_screen.py``)."""
-    from tengri.components.dust.attenuation import smc
+def _library_transmission_30deg(wave_aa, oa=40.0, tau=7.0):
+    """Untied SKIRTOR transmission ``T = R_n/eta`` at i = 30 deg, from the shipped columns.
 
-    w = 0.5 * (1 + np.tanh(0.5 * (np.sin(np.radians(oa)) - _COS[30]) / 0.025))
-    k = np.asarray(smc(jnp.asarray(np.append(np.asarray(wave_aa, float), 5500.0))))
-    return np.exp(-np.clip(tau_v * k[:-1] / k[-1] * w, 0.0, 50.0))
+    ``R_n = disk_i norm_i/(disk_0 norm_0)`` (node-exact PCHIP of the logarithms, a power law
+    between library nodes, held at the 10 A edge); ``eta = c (1 + 2c)/3``. It replaces the
+    previous ``R**w2`` (no ``norm``, logistic Type-1/Type-2 weight).
+    """
+    from tengri.components.agn.skirtor import _find_skirtor_grid, _load_grid_arrays
+    from tengri.utils.grid_interp import interp_nd_pchip
+
+    raw = _load_grid_arrays(_find_skirtor_grid())
+    axes = tuple(jnp.asarray(a) for a in raw["axes"])
+    wave = np.asarray(raw["wave"], dtype=float)
+    log_disk = jnp.asarray(np.log(np.maximum(np.asarray(raw["disk"], dtype=float), 1e-35)))
+    log_norm = jnp.asarray(np.log(np.maximum(np.asarray(raw["norm"], dtype=float), 1e-35)))
+    geometry = (tau, 1.0, 1.0, oa, 20.0)
+
+    def at(table, c):
+        return np.asarray(
+            interp_nd_pchip(table, axes, tuple(jnp.asarray(v) for v in (*geometry, c)))
+        )
+
+    cos = _COS[30]
+    drift = at(log_disk, cos) - at(log_disk, 1.0) + (at(log_norm, cos) - at(log_norm, 1.0))
+    live = (at(log_disk, 1.0) > np.log(1e-35) + 1.0).astype(float)
+    held = np.log(np.clip(np.asarray(wave_aa, float), wave[0], wave[-1]))
+    ratio = np.minimum(np.exp(np.interp(held, np.log(wave), drift)), 1.5)
+    live_q = np.interp(held, np.log(wave), live) > 0.5
+    eta = cos * (1.0 + 2.0 * cos) / 3.0
+    t_lib = np.where(live_q, ratio / eta, 1.0)
+    if np.min(wave_aa) >= wave[0]:
+        return t_lib
+    t_v = float(_library_transmission_30deg(np.array([5500.0]), oa, tau)[0])
+    return mm83_below_edge_reference(wave_aa, wave[0], t_v, t_lib)
 
 
 def test_untied_type1_disc_is_2cos_i_d_nu_times_the_screen():
@@ -322,7 +364,9 @@ def test_untied_type1_disc_is_2cos_i_d_nu_times_the_screen():
     bare = _disc_lnu("kubota_done", cos30, _SKIRTOR_WAVE)
     half = _disc_lnu("kubota_done", 0.5, _SKIRTOR_WAVE)  # D_nu + H_nu, the cos i = 0.5 spectrum
     screened = _skirtor("kubota_done", cos30, agn_ir_frac=0.0, agn_norm="independent")["disc"]
-    np.testing.assert_allclose(screened, bare * _screen_30deg(_SKIRTOR_WAVE), rtol=1e-6)
+    np.testing.assert_allclose(
+        screened, bare * _library_transmission_30deg(_SKIRTOR_WAVE), rtol=1e-6
+    )
     # optical/UV is disc dominated: 2 cos 30 D_nu with D_nu the cos i = 0.5 spectrum
     optical = (_SKIRTOR_WAVE > 1000.0) & (_SKIRTOR_WAVE < 2.0e4)
     np.testing.assert_allclose(bare[optical], 2.0 * cos30 * half[optical], rtol=2e-3)
@@ -433,7 +477,7 @@ def test_flux_gradient_in_cos_inc_is_2_d_nu(cos_inc):
 # h. catalog comparison
 # ----------------------------------------------------------------------------------
 def test_line_of_sight_key_exceeds_the_parameter_by_the_measured_factor():
-    """At i = 30 deg, log_L_agn_los - agn_log_lbol = log10[(2 cos 30 D + H) / (D + H)].
+    """At i = 30 deg, log_L_agn_direct_los - agn_log_lbol = log10[(2 cos 30 D + H) / (D + H)].
 
     D and H follow from the two spectra at cos i = 1 and cos i = 0.05 (the power is
     linear in cos i); the factor is within 0.01 dex of log10(2 cos 30) = 0.2386 because the
@@ -444,8 +488,8 @@ def test_line_of_sight_key_exceeds_the_parameter_by_the_measured_factor():
     p_low = _power(_disc_lnu("kubota_done", 0.05, _WIDE), _WIDE)
     two_d = (p_one - p_low) / 0.95  # = 2 D  (power slope in cos i)
     h = p_one - two_d
-    factor = (_COS[30] * two_d + h) / (0.5 * two_d + h)
-    expected = np.log10(factor)
-    measured = float(comps["log_L_agn_los"]) - (_LOG_LBOL + np.log10(L_SUN))
+    # The key is relative to the full accretion power, of which the K&D disc emits (1 - R/L_acc).
+    expected = np.log10((_COS[30] * two_d + h) / _L_ACC)
+    measured = float(comps["log_L_agn_direct_los"]) - (_LOG_LBOL + np.log10(L_SUN))
     assert measured == pytest.approx(expected, abs=2e-3)
     assert measured == pytest.approx(np.log10(2.0 * _COS[30]), abs=1e-2)

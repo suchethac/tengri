@@ -30,11 +30,13 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from tengri.utils.filter_convention import FilterConvention, filter_weight, filter_weight_np
-from tengri.utils.physics_constants import C_AA
+from tengri.components._z_response import z_bracket as _hull_z_bracket
+from tengri.utils.band_projection import BandSpec, line_band_weights, project_bands
+from tengri.utils.filter_convention import FilterConvention
 from tengri.utils.scale import pow10
 
 __all__ = [
+    "blend_z_nonneg",
     "continuum_band_at_z",
     "continuum_band_from_slab",
     "continuum_z_slab",
@@ -76,49 +78,14 @@ def ln1pz_grid(z_lo: float, z_hi: float, n_z: int) -> np.ndarray:
     return np.linspace(np.log1p(z_lo), np.log1p(z_hi), int(n_z))
 
 
-def _union_kernel(wave_obs, fw, ft, convention):
-    """Sparse linear functional of an SED that ``lnu_filter_integral`` evaluates.
-
-    The exact projector interpolates the SED linearly onto the sorted union of the
-    SED nodes and the filter nodes, then integrates with the trapezoid rule. Every
-    step is linear in the SED values, so the band value is ``K . sed``; this
-    returns ``K`` (over the SED nodes it touches) so many SEDs can share one
-    kernel. Nodes outside the filter support carry zero weight and are dropped
-    (one node past each edge is kept, so the straddling segment stays exact).
-
-    Returns
-    -------
-    lo : int
-        First SED node ``K`` touches.
-    kernel : ndarray, shape (n_touched,)
-        Weights on ``sed[lo : lo + n_touched]``.
-    """
-    n = wave_obs.size
-    grid = np.sort(np.concatenate([wave_obs, fw]))
-    g_lo = max(int(np.searchsorted(grid, fw[0])) - 1, 0)
-    g_hi = min(int(np.searchsorted(grid, fw[-1], side="right")) + 1, grid.size)
-    grid = grid[g_lo:g_hi]
-    trans = np.interp(grid, fw, ft, left=0.0, right=0.0)
-    tw = trans * filter_weight_np(grid, convention)
-    dg = np.diff(grid)
-    omega = np.zeros_like(grid)
-    omega[:-1] += 0.5 * dg
-    omega[1:] += 0.5 * dg
-    denom = float(np.sum(omega * tw))
-    inside = (grid >= wave_obs[0]) & (grid <= wave_obs[-1])
-    idx = np.clip(np.searchsorted(wave_obs, grid, side="right") - 1, 0, n - 2)
-    frac = (grid - wave_obs[idx]) / (wave_obs[idx + 1] - wave_obs[idx])
-    coef = omega * tw * inside
-    touched = coef != 0.0
-    if not np.any(touched):
-        return 0, np.zeros(1)
-    idx, frac, coef = idx[touched], frac[touched], coef[touched]
-    lo = int(idx.min())
-    hi = int(idx.max()) + 2
-    kernel = np.bincount(idx - lo, weights=coef * (1.0 - frac), minlength=hi - lo) + np.bincount(
-        idx + 1 - lo, weights=coef * frac, minlength=hi - lo
+def _band_spec(filter_waves, filter_trans, convention):
+    """The :class:`BandSpec` of one filter set under ``convention`` (no sub-bands)."""
+    return BandSpec(
+        filters=(list(filter_waves), list(filter_trans)),
+        convention=convention,
+        n_subbands=None,
+        lyc_gate=False,
     )
-    return lo, kernel[: hi - lo] / max(denom, 1e-300)
 
 
 def continuum_ztable(
@@ -127,7 +94,7 @@ def continuum_ztable(
     filter_waves,
     filter_trans,
     lnz_grid,
-    convention: FilterConvention = FilterConvention.BESSELL,
+    convention: FilterConvention,
 ):
     """Band-project per-node continuum SEDs at every redshift of a grid.
 
@@ -158,21 +125,20 @@ def continuum_ztable(
     -----
     **JIT-compatible**: no; build-time numpy.
     """
-    cont = np.asarray(cont_nodes, dtype=np.float64)
+    cont_T = np.ascontiguousarray(np.asarray(cont_nodes, dtype=np.float64).T)
     wave = np.asarray(wave, dtype=np.float64)
     zs = np.expm1(np.asarray(lnz_grid, dtype=np.float64))
-    fws = [np.asarray(fw, dtype=np.float64) for fw in filter_waves]
-    fts = [np.asarray(ft, dtype=np.float64) for ft in filter_trans]
-    out = np.zeros((cont.shape[0], zs.size, len(fws)))
+    spec = _band_spec(filter_waves, filter_trans, convention)
+    out = np.zeros((cont_T.shape[1], zs.size, spec.n_filters))
     for iz, z in enumerate(zs):
-        wave_obs = wave * (1.0 + z)
-        for jf, (fw, ft) in enumerate(zip(fws, fts, strict=True)):
-            lo, kernel = _union_kernel(wave_obs, fw, ft, convention)
-            out[:, iz, jf] = cont[:, lo : lo + kernel.size] @ kernel
+        grid = project_bands(cont_T, wave, spec, float(z), grid_dims=(cont_T.shape[1],))
+        out[:, iz, :] = np.asarray(grid.phot, dtype=np.float64)
     return out
 
 
-def rendered_line_band_kernel(profiles, wave, filter_waves, filter_trans, redshift):
+def rendered_line_band_kernel(
+    profiles, wave, filter_waves, filter_trans, redshift, *, convention: FilterConvention
+):
     """Band response of each rendered unit-luminosity line at one redshift.
 
     The exact response of a line to a filter, for a build-time-constant redshift:
@@ -198,20 +164,10 @@ def rendered_line_band_kernel(profiles, wave, filter_waves, filter_trans, redshi
         Band response [1/Hz] (rest-frame band :math:`L_\\nu` per unit line
         luminosity [erg/s]).
     """
-    from tengri.observation.photometry import lnu_filter_integral
-
     profiles = jnp.asarray(profiles)
     wave = jnp.asarray(wave)
-
-    def _one(profile):
-        return jnp.stack(
-            [
-                lnu_filter_integral(profile, wave, jnp.asarray(fw), jnp.asarray(ft), redshift)
-                for fw, ft in zip(filter_waves, filter_trans, strict=True)
-            ]
-        )
-
-    return jax.vmap(_one)(profiles)
+    spec = _band_spec(filter_waves, filter_trans, convention)
+    return jax.vmap(lambda profile: project_bands(profile, wave, spec, redshift))(profiles)
 
 
 def delta_line_band_kernel(
@@ -219,21 +175,28 @@ def delta_line_band_kernel(
     line_waves,
     filter_waves,
     filter_trans,
-    convention: FilterConvention = FilterConvention.BESSELL,
+    convention: FilterConvention,
+    sigma_kms=None,
+    delta_v_kms=None,
 ):
-    r"""Band response of a delta line at the evaluation redshift.
+    r"""Band response of a line at the evaluation redshift.
 
     A line of integrated luminosity :math:`L` at rest wavelength
     :math:`\lambda_0` is :math:`L_\nu = L\,\delta(\nu-\nu_0)`. Through the
-    observed-frame bandpass :math:`T_b` with weight :math:`w=1/\lambda`
+    observed-frame bandpass :math:`T_b` with weight :math:`w`
     (:func:`~tengri.observation.photometry.lnu_filter_integral`), substituting
     :math:`\lambda_{\rm obs}=(1+z)\lambda_{\rm rest}`,
 
     .. math::
 
-        \frac{L_b}{L} = \frac{\lambda_0\,T_b\big((1+z)\lambda_0\big)}
-                             {c\,\int T_b\,\mathrm{d}\lambda/\lambda},
+        \frac{L_b}{L} = \frac{\lambda_0\,T_b\big((1+z)\lambda_0\big)\,
+                              w_\lambda\big((1+z)\lambda_0\big)}
+                             {c\,\int T_b\,w\,\mathrm{d}\lambda},
+        \qquad w_\lambda = w\,\lambda,
 
+    where :math:`w_\lambda=1` for the photon-counting weight :math:`w=1/\lambda` and
+    :math:`1/\lambda` for the energy weight :math:`w=1/\lambda^2`
+    (:func:`~tengri.utils.filter_convention.photon_relative_weight`),
     with :math:`\lambda_0` in Angstrom and :math:`c` in Angstrom/s (so the
     result has units of 1/Hz). There is no :math:`d_L` here: the cosmological
     dimming is applied downstream, as for the exact path.
@@ -246,8 +209,13 @@ def delta_line_band_kernel(
         Rest wavelengths of the lines **as the SED renders them** [Angstrom].
     filter_waves, filter_trans : sequence of array_like
         Observed-frame filter curves [Angstrom], [dimensionless].
-    convention : FilterConvention, optional
-        Bandpass weight; ``BESSELL`` (1/lambda) is what the exact path uses.
+    convention : FilterConvention
+        Bandpass weight, the observation's (``BandSpec.convention``).
+    sigma_kms, delta_v_kms : array_like, shape (n_lines,), optional
+        Velocity dispersion and offset of each line [km/s], the observation's kinematic
+        groups through ``line_kinematics_at``; ``None`` is a delta line. A line of finite
+        width is a Gaussian in :math:`\ln\lambda`
+        (:func:`~tengri.utils.band_projection.line_band_weights`).
 
     Returns
     -------
@@ -266,16 +234,15 @@ def delta_line_band_kernel(
     median 1.3e-4, p95 1.4e-2 of the nebular band, at most 6e-3 of the total
     flux).
     """
-    line_waves = jnp.asarray(line_waves)
-    obs = (1.0 + jnp.asarray(redshift)) * line_waves
-    cols = []
-    for fw, ft in zip(filter_waves, filter_trans, strict=True):
-        fw = jnp.asarray(fw)
-        ft = jnp.asarray(ft)
-        trans = jnp.interp(obs, fw, ft, left=0.0, right=0.0)
-        norm = jnp.trapezoid(ft * filter_weight(fw, convention), fw)
-        cols.append(line_waves * trans / (C_AA * norm))
-    return jnp.stack(cols, axis=-1)
+    spec = _band_spec(filter_waves, filter_trans, convention)
+    return line_band_weights(
+        line_waves,
+        spec,
+        redshift,
+        per_hz=True,
+        sigma_kms=sigma_kms,
+        delta_v_kms=delta_v_kms,
+    )
 
 
 def continuum_z_slab(log_table, lnz_grid, redshift):
@@ -297,25 +264,39 @@ def continuum_z_slab(log_table, lnz_grid, redshift):
     lower : int or ndarray, shape ()
         Index of the first row of ``slab`` in the table (0 for a one-node table).
     weight : float or ndarray, shape ()
-        Weight of the upper row, linear in :math:`\ln(1+z)`, clipped to [0, 1]
-        (the table is not extrapolated).
+        Weight of the upper row, linear in :math:`\ln(1+z)`. Extrapolated past
+        the table ends (the edge cell's line continues), so a redshift prior that
+        reaches past the table keeps a nonzero derivative.
     """
     n_dims = log_table.ndim - 2
-    i, w = z_bracket(lnz_grid, redshift)
+    i, w = z_bracket(lnz_grid, redshift, extrapolate=True)
     if lnz_grid.shape[0] == 1:
         return jax.lax.slice_in_dim(log_table, 0, 1, axis=n_dims), 0, 0.0
     return jax.lax.dynamic_slice_in_dim(log_table, i, 2, axis=n_dims), i, w
 
 
-def z_bracket(lnz_grid, redshift):
+def z_bracket(lnz_grid, redshift, *, extrapolate=False):
     """Lower node index and upper-node weight of ``ln(1+z)`` on the grid.
 
-    Weight linear in :math:`\\ln(1+z)` and clipped to [0, 1]: the table is not
-    extrapolated. A one-node grid returns ``(0, 0.0)``.
+    Weight linear in :math:`\\ln(1+z)`. By default it is clipped to [0, 1], so a
+    redshift outside the table holds the end node. With ``extrapolate=True`` it is
+    the shared ``z_bracket`` weight of the z-response module: the edge cell's
+    weight continues past the table ends for half an end spacing, to
+    :math:`[-0.5, 1.5]`, then holds. A one-node grid returns ``(0, 0.0)``. The
+    band blends that read the weight (:func:`blend_z_nonneg`) keep a band
+    non-negative across the continued cell.
     """
     n_z = lnz_grid.shape[0]
     if n_z == 1:
         return 0, 0.0
+    if extrapolate:
+        # The shared helper returns the node-weight PAIR ``(1 - t, t)``, shape
+        # ``(2,)``. This module's contract, and both blends that read it
+        # (``continuum_band_from_slab``, ``nebular_subband_decomposition``), is
+        # the scalar upper weight ``t``: returning the pair broadcast it against
+        # the ``(n_filter,)`` band rows and failed every free-redshift read.
+        i0, pair = _hull_z_bracket(lnz_grid, redshift, extrapolate=True)
+        return i0, pair[1]
     lnz = jnp.log1p(jnp.asarray(redshift))
     i = jnp.clip(jnp.searchsorted(lnz_grid, lnz, side="right") - 1, 0, n_z - 2)
     span = lnz_grid[i + 1] - lnz_grid[i]
@@ -323,10 +304,84 @@ def z_bracket(lnz_grid, redshift):
     return i, w
 
 
+def blend_z_nonneg(b0, b1, weight, log_ratio=None):
+    r"""Blend two non-negative table rows at a bracket weight that may leave [0, 1].
+
+    Inside the cell (:math:`0 \le t \le 1`) this is the linear blend
+    :math:`(1 - t)\,b_0 + t\,b_1`, unchanged to the bit. Past an end node the
+    cell's line would go negative wherever the band falls steeply, so the
+    continuation is exponential in the edge band instead,
+
+    .. math::
+
+        b(t) = b_e \exp\!\left(\left(\frac{b_1 - b_0}{b_e}\right)(t - t_e)\right),
+
+    with :math:`b_e` the edge band and :math:`t_e` its weight (0 below the
+    table, 1 above). The value and the first derivative in :math:`t` are
+    continuous at the node and the value is positive. The slope ratio is
+    :math:`b_1/b_0 - 1` (below) or :math:`1 - b_0/b_1` (above), clipped so the
+    exponent lies in :math:`[-80, 0.5]`: the gradient is nonzero while the
+    continuation stays above :math:`e^{-80}` of the edge value, and zero past
+    that for a very steep cell. A band that is exactly zero at the edge node has
+    no scale to continue: it stays at zero beyond the node (a kink at the node).
+
+    Parameters
+    ----------
+    b0, b1 : ndarray, shape (..., n_filter)
+        Band :math:`L_\nu` at the lower and upper bracketing nodes, non-negative
+        [erg/s/Hz].
+    weight : float or ndarray, shape ()
+        Upper-node weight :math:`t`, in :math:`[-0.5, 1.5]`. [dimensionless]
+    log_ratio : ndarray, shape (..., n_filter), optional
+        :math:`\log_{10}(b_1/b_0)` from the log table. When given, the node ratio
+        is formed from it and never divides one flux by another, so the exponent
+        does not depend on the flux scale (:math:`Q_H`) and its gradient neither
+        overflows nor underflows in float32. [dex]
+
+    Returns
+    -------
+    ndarray, shape (..., n_filter)
+        The blended band [erg/s/Hz], non-negative.
+
+    Notes
+    -----
+    **JIT/grad/vmap-safe**: every branch is evaluated on safe operands, so the
+    gradient is finite where the edge band is zero.
+    """
+    linear = (1.0 - weight) * b0 + weight * b1
+    below = weight < 0.0
+    above = weight > 1.0
+    beyond = below | above
+    edge = jnp.where(below, b0, b1)
+    offset = jnp.where(below, weight, jnp.where(above, weight - 1.0, 0.0))
+    lit = edge > 0.0
+    safe = jnp.where(lit, edge, 1.0)
+    if log_ratio is None:
+        slope = (b1 - b0) / safe
+    else:
+        # Log-space clip, not a flux floor: +-30 dex keeps pow10 finite in float32
+        # (1e30 < 3.4e38) for the ratio of two nodes; real node ratios are far inside.
+        d = jnp.clip(log_ratio, -30.0, 30.0)
+        up = jnp.where(b1 > 0.0, pow10(d), 0.0)  # b1 / b0
+        down = jnp.where(b0 > 0.0, pow10(-d), 0.0)  # b0 / b1
+        slope = jnp.where(below, up - 1.0, 1.0 - down)
+    # Log-space clip on exp's argument, not a flux floor: -80 keeps exp finite and
+    # its VJP free of 0 * inf (e**-80 = 1.8e-35 is representable in float32); the upper
+    # bound 0.5 is the largest value the argument can take over a half-spacing
+    # continuation (slope <= 1, |offset| <= 0.5), so it never binds.
+    exponent = jnp.clip(slope * offset, -80.0, 0.5)
+    # A dark edge node has no scale to continue. There the linear line is never
+    # positive past the node (it is ``t b_1 <= 0`` below, ``(1 - t) b_0 <= 0``
+    # above), so the non-negative continuation is exactly zero.
+    continued = jnp.where(lit, safe * jnp.exp(exponent), jnp.zeros_like(linear))
+    return jnp.where(beyond, continued, linear)
+
+
 def continuum_band_from_slab(log_nion, log_bands, keep, lower, weight):
     r"""Blend the two interpolated table rows into the continuum band.
 
-    The blend is linear because the continuum is exactly zero below the 915
+    The blend is linear inside the table (see :func:`blend_z_nonneg` for the
+    continuation past its end nodes) because the continuum is exactly zero below the 915
     Angstrom truncation: interpolating a floored log between a zero and a finite
     node would invent flux at the edge. Exponentiation comes first, so a band
     that is zero at one node stays zero there.
@@ -356,7 +411,7 @@ def continuum_band_from_slab(log_nion, log_bands, keep, lower, weight):
         return pow10(jnp.asarray(log_nion) + log_bands[0]) * keep[0]
     keep2 = jax.lax.dynamic_slice_in_dim(keep, lower, 2, axis=0)
     bands = pow10(jnp.asarray(log_nion) + log_bands) * keep2
-    return (1.0 - weight) * bands[0] + weight * bands[1]
+    return blend_z_nonneg(bands[0], bands[1], weight, log_bands[1] - log_bands[0])
 
 
 def continuum_band_at_z(log_nion, log_table, keep, lnz_grid, redshift, node_interp):

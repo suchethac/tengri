@@ -42,7 +42,7 @@ def fitter_and_mock(ssp_data_wne, sdss_filters):
 
     spec = Parameters(
         sfh_tsnorm_log_total_mass=Uniform(7.0, 12.5),
-        sfh_tsnorm_peak_lbt_gyr=Uniform(0.5, 12.0),
+        sfh_tsnorm_peak_lbt_frac=Uniform(0.0362663, 0.870392),
         sfh_tsnorm_width_gyr=Uniform(0.3, 5.0),
         sfh_tsnorm_skew=Uniform(-3.0, 3.0),
         sfh_tsnorm_trunc=Uniform(1.0, 10.0),
@@ -161,8 +161,11 @@ class TestJaxoptPosteriorStructure:
             n_steps=50,
             verbose=False,
         )
-        for name, val in result.params.items():
-            assert jnp.isfinite(val).all(), f"{name} is not finite"
+        spec = fitter.model.spec
+        for name in spec.free_params:
+            lo, hi = spec.get_distribution(name).bounds
+            val = float(result.params[name])
+            assert lo <= val <= hi, f"{name}={val} outside prior bounds [{lo}, {hi}]"
 
 
 class TestOptimizerErrors:

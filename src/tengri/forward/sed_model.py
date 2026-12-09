@@ -20,7 +20,7 @@ Usage::
     filters = load_filter_set(["sdss_u", "sdss_g", "sdss_r", "sdss_i", "sdss_z"])
     spec = Parameters(
         sfh_tsnorm_log_total_mass=Uniform(8, 12),
-        sfh_tsnorm_peak_lbt_gyr=Uniform(1, 12),
+        sfh_tsnorm_peak_lbt_frac=Uniform(0.0725327, 0.870392),
         sfh_tsnorm_width_gyr=Uniform(0.5, 5),
         sfh_tsnorm_skew=Uniform(-1, 1),
         sfh_tsnorm_trunc=Uniform(1, 10),
@@ -59,9 +59,11 @@ import contextlib
 import dataclasses
 import functools
 import inspect
+import math
 import pathlib
 import types
 import warnings
+from collections import OrderedDict
 from collections.abc import Mapping
 from typing import ClassVar
 
@@ -69,29 +71,44 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from tengri._cache_keys import frozen_dataclass_key
+from tengri._cache_keys import baked, frozen_dataclass_key
 from tengri._deprecated import UNSET, resolve_renamed_flag
+from tengri.components.stellar.component import SFHBeyondOldestTemplateWarning
 from tengri.components.stellar.sfh.registry import compute_field_gp, resolve_sfh
 from tengri.components.stellar.sps.dsps_wrapper import csp_age_dt
 from tengri.config.exceptions import (
+    AdvisoryWarning,
+    AlphaFeUnconstrainedWarning,
     DeadGradientParameterWarning,
-    DegenerateParameterPairWarning,
+    FilterCoverageWarning,
     ParameterError,
     ParameterMapError,
-    TengriIOError,
+    PrecomputeRefusal,
     warn_measured,
 )
 from tengri.config.settings import CUE_FULL_CATALOG_DEFAULT
 from tengri.cosmology import age_at_z, luminosity_distance
 from tengri.forward.approx_policy import BAND_PROJECTION_KEYS, ApproxPolicy
+from tengri.forward.precompute.band_table import (
+    BandTable,
+    BandTableContext,
+    Decline,
+    arrays_of,
+)
 from tengri.forward.sed_model_types import (
     MockData,
     PriorPredictive,
     SEDModelState,
 )
+from tengri.forward.ssp_guard import check_ssp_flux_not_splat
 from tengri.inference._backend_registry import DEFAULT_METHOD
-from tengri.observation.photometry import ab_mag_from_flux
+from tengri.observation.photometry import (
+    FILTER_COVERAGE_TOLERANCE,
+    ab_mag_from_flux,
+    filter_coverage_fraction,
+)
 from tengri.parameters.resolve import merge_fixed_params, refuse_fixed_overrides
+from tengri.parameters.timing import alias_gyr_timings
 from tengri.parameters.translate import (
     _CUE_GAS_IDENTITY_PARAMS,
     _CUE_IONSPEC_IDENTITY_PARAMS,
@@ -101,21 +118,16 @@ from tengri.parameters.translate import (
     check_unknown_params,
     get_internal_params,
 )
-from tengri.utils.filter_convention import FilterConvention
+from tengri.utils.band_projection import BandSpec
+from tengri.utils.batching import GALAXY_CHUNK_SIZE
 from tengri.utils.grid import (
     grid_spacing,
     interpolate_to_linear_time,
     log_age_to_age_yr,
     make_log_age_grid,
 )
+from tengri.utils.host_array import device_table
 from tengri.utils.scale import apply_log10_scale, log10_four_pi_dl2
-
-#: Second probe luminosity [erg/s] for the additive-emitter homogeneity check in
-#: :meth:`SEDModel._dust_emission_band_response`. A physically plausible L_IR
-#: (~1e44 erg/s ≈ 2.6e10 Lsun, a LIRG), paired with the L=1 unit probe. An emitter
-#: whose template *shape* depends on luminosity (BOSA: L_TIR–sSFR) fails to scale
-#: between the two and is refused a constant band response.
-_L_IR_PROBE = 1.0e44
 
 #: Gaussian-stencil quadrature for :meth:`SEDModel._line_igm_transmission`
 #: (#2520): a line is not a delta function in observed wavelength, so the
@@ -232,6 +244,25 @@ def _nebular_continuum_consumers(chain):
     ]
 
 
+def _met_scatter_declared(spec) -> bool:
+    """True when the user declared the metallicity scatter (#3434).
+
+    A declaration is ``met_logzsol_scatter`` named by the user (a value, a prior,
+    or a wildcard ``FREE``) or the flat ``lgmet_scatter`` kwarg. The grammar fills
+    ``met_logzsol_scatter`` with its registry default whenever a ``met`` block
+    omits it, and that fill-in is recorded in ``_group_provenance`` as
+    ``registry_default``, so it does not count. A spec with no provenance (the flat
+    ``Parameters(...)`` escape hatch) falls back to ``_user_provided``.
+    """
+    flat_kwarg = getattr(spec, "_lgmet_scatter_for_fix", None) is not None
+    if flat_kwarg:
+        return True
+    provenance = getattr(spec, "_group_provenance", None)
+    if provenance is None:
+        return "met_logzsol_scatter" in getattr(spec, "_user_provided", frozenset())
+    return provenance.get("met_logzsol_scatter") in _SCATTER_DECLARING_PROVENANCE
+
+
 def _chain_consumes(chain, key: str) -> bool:
     """Does any component in ``chain`` declare ``key`` as a (possibly optional) input?
 
@@ -257,10 +288,7 @@ def _chain_consumes(chain, key: str) -> bool:
             declared = getattr(comp, attr, None)
             if declared is None:
                 continue
-            try:
-                items = declared() if callable(declared) else declared
-            except Exception:
-                continue
+            items = declared() if callable(declared) else declared
             if not items:
                 continue
             names = items if isinstance(items, Mapping) else [getattr(i, "name", i) for i in items]
@@ -282,7 +310,8 @@ def _chain_implements_emission_terms(chain) -> list[str]:
     optimization instead of silently forfeiting it. Note this is a check for the
     *contract*, not for the rank-1 property itself: whether a term response is
     actually valid for the emitter is settled downstream by the two-draw probe in
-    :meth:`SEDModel._additive_term_band_response`, which rejects any emitter whose
+    ``additive_term_band_response`` in ``components/_term_response_table.py``,
+    which rejects any emitter whose
     spectral shape moves with its amplitude. Declaring ``emission_terms`` buys a
     component an evaluation, not an exemption.
 
@@ -310,13 +339,6 @@ def _chain_implements_emission_terms(chain) -> list[str]:
                 emitters.append(name)
     return sorted(emitters)
 
-
-#: Relative tolerance for the rank-1 check in
-#: :meth:`SEDModel._additive_term_band_response`. Two probe draws must reproduce
-#: each term's spectral shape to this precision for the term to earn a constant
-#: band response. Loose enough not to trip on fp re-association across a ~6000-node
-#: grid, ~7 orders tighter than any shape error worth exploiting.
-_RANK1_RTOL = 1e-9
 
 # Re-export supporting types for backwards compatibility
 __all__ = [
@@ -692,7 +714,7 @@ class WavePrecomp:
 
 @dataclasses.dataclass(frozen=True)
 class SpectrumPrecomp:
-    """Configuration for spectrum-grid LUT precomputation.
+    r"""Configuration for spectrum-grid LUT precomputation.
 
     Pass this to :class:`SEDModel` via ``approx=`` to enable spectroscopic
     LUT precomputation. The SSP × dust × IGM stack is precomputed at
@@ -705,6 +727,37 @@ class SpectrumPrecomp:
     grid ``wave_obs / (1 + z)`` can be interpolated at runtime; ``n_z`` /
     ``z_min`` / ``z_max`` tune that table (mirroring :class:`WavePrecomp`).
     When redshift is Fixed, these are ignored.
+
+    The LUT applies the same three stages, in the same order, as the exact
+    spectrum path: (1) the stellar velocity dispersion ``sigma_v_kms``, a
+    Gaussian in :math:`\ln\lambda` applied to the stellar family on the model
+    grid, before the pixels are sampled; (2) the IGM transmission; (3) the
+    instrument kernel on the pixel grid, :math:`\sigma_{\rm eff} =
+    \sqrt{\sigma_{\rm inst}^2\,s^2 - \sigma_{\rm lib}^2}` on the stellar
+    bucket (``s`` is ``lsf_scale``) and :math:`\sigma_{\rm inst}\,s` on the
+    dust-attenuated nebular bucket. Stage 1 acts on the model grid because point
+    sampling aliases sharp stellar features, so broadening after sampling is not
+    equivalent. With a fixed redshift **and** a fixed ``sigma_v_kms``, every SSP
+    template is broadened once at build and the per-draw cost is one weighted
+    sum over the pixel table. With a free ``sigma_v_kms`` or a free redshift,
+    the stellar weighted sum is formed on the full model grid, broadened with the
+    draw's dispersion and then sampled; the per-age family read by two-component
+    dust is broadened row by row, which dominates the cost (a gradient step with
+    free ``sigma_v_kms`` is roughly 15 times the exact path's on the line-rich
+    test fixture). A banded ``resolution_matrix`` cannot be carried by a
+    per-pixel table: the model warns and uses the exact path. The model is
+    differentiable in ``sigma_v_kms`` and ``lsf_scale``.
+
+    Two routing rules follow from that cost. With a fixed ``sigma_v_kms`` and a
+    free redshift, the SSP cube is broadened once at build (the velocity kernel
+    does not depend on redshift) and each draw only interpolates it, so the cost
+    is the unbroadened LUT's; this holds unless a 4-D alpha grid or a free AGB
+    weight modifies the cube per draw, which keeps the full-grid sum. With a
+    free ``sigma_v_kms``, an explicit ``SpectrumPrecomp()`` stays on the lookup
+    table and warns once about the cost, and a joint observation's photometry
+    ``WavePrecomp()`` is not promoted onto the spectrum channel, which stays exact
+    and says so once; ``approx="auto"`` selects the table only where it serves the
+    pixels exactly (:meth:`_spectrum_lut_serves_exactly`).
 
     Parameters
     ----------
@@ -1010,8 +1063,7 @@ def _warn_grid_warm_failed(label: str, exc: Exception) -> None:
 #: zero. Maps parameter name -> the reason, for the warning below.
 #:
 #: Empty since #1822, and kept rather than deleted: the check costs nothing and
-#: the class of bug recurs (``met_alpha_fe`` raises the same warning from its own
-#: site, and #1206/#1764 are the earlier instances).
+#: the class of bug recurs (#1206 and #1764 are the earlier instances).
 #:
 #: ``agn_kt_warm`` was the sole entry. It reached the SED only via
 #: ``_nthcomp_lnu_interp``, whose ``custom_jvp`` supplied a ``gamma`` tangent and
@@ -1042,8 +1094,6 @@ def _warn_dead_gradient_params(spec) -> None:
     freed = [name for name in _DEAD_GRADIENT_PARAMS if name in set(spec.free_params)]
     if not freed:
         return
-
-    from tengri.config.exceptions import DeadGradientParameterWarning
 
     for name in freed:
         warnings.warn(
@@ -1133,6 +1183,139 @@ def _warn_agn_dust_double_count(spec) -> None:
         )
 
 
+#: Dust models that republish ``sed_nebular`` multiplied by their nebular
+#: transmission, plus the dust-free model. ``single_component`` and ``wg00``
+#: attenuate ``sed_intrinsic`` as a whole and leave ``derived["sed_nebular"]``
+#: intrinsic, so ``nebular_line_frac * sed_nebular`` would be the unattenuated
+#: line light, not the light in the spectrum.
+_DUST_MODELS_REPUBLISHING_SED_NEBULAR = ("two_component", "age_binned", "off")
+
+
+#: Smallest resolving power that resolves the Mg b / Fe region (#3487).
+_ALPHA_FE_MIN_RESOLVING_POWER = 1000.0
+#: Rest-frame window of the Mg b / Fe features that constrain [alpha/Fe] (#3487), [Angstrom].
+_ALPHA_FE_REST_WINDOW_AA = (4800.0, 5400.0)
+
+
+def _redshift_ends(spec, catalog_z_range=None) -> list[float]:
+    """The redshifts a model can take, as the ends of their range (#3487, #3436).
+
+    A catalog model's redshift is runtime (its Fixed spec value is a placeholder), so
+    both ends of the catalog range are returned. Otherwise a fixed redshift gives one
+    value and a free redshift the declared ends of its prior bounds, which may be
+    infinite.
+    """
+    if catalog_z_range is not None:
+        return [float(catalog_z_range[0]), float(catalog_z_range[1])]
+    dist = spec.get_distribution("redshift")
+    if dist.is_fixed:
+        return [float(dist.bounds[0])]
+    return [float(bound) for bound in (getattr(dist, "bounds", None) or ()) if bound is not None]
+
+
+def _alpha_fe_observation_findings(
+    spec, observation, catalog_z_range=None
+) -> tuple[list[str], dict[str, float]]:
+    """Return why an observation cannot constrain [alpha/Fe], and the measured values (#3487).
+
+    An empty list means it can: spectral indices, or a spectrum that resolves and covers
+    the Mg b / Fe window at every redshift the model can take.
+
+    Parameters
+    ----------
+    spec : Parameters
+        The model's parameter spec, read for the redshift distribution.
+    observation : Observation
+        The model's observation.
+    catalog_z_range : tuple of float or None
+        ``(z_lo, z_hi)`` of a catalog model, whose spec redshift is a placeholder.
+
+    Returns
+    -------
+    findings : list of str
+        One phrase per reason the observation is blind to [alpha/Fe].
+    measurements : dict of str to float
+        The numbers behind the findings, for :func:`warn_measured`.
+    """
+    if observation.has_spectral_indices:
+        return [], {}
+    spectroscopy = observation.spectroscopy
+    if spectroscopy is None:
+        if observation.can_do_photometry:
+            return ["photometry only"], {}
+        return ["no spectrum and no spectral indices (line fluxes only)"], {}
+
+    findings: list[str] = []
+    measurements: dict[str, float] = {}
+    if spectroscopy.resolution is not None:
+        resolving_power = float(np.median(np.asarray(spectroscopy.resolution, dtype=float)))
+        if resolving_power < _ALPHA_FE_MIN_RESOLVING_POWER:
+            findings.append(f"R = {resolving_power:.0f}")
+            measurements["resolving_power"] = resolving_power
+    lo, hi = _ALPHA_FE_REST_WINDOW_AA
+    wave_obs = np.asarray(spectroscopy.wave_obs, dtype=float)
+    for z in _redshift_ends(spec, catalog_z_range):
+        rest = wave_obs / (1.0 + z)
+        if rest.min() > lo or rest.max() < hi:
+            findings.append(f"rest coverage {rest.min():.0f}-{rest.max():.0f} A at z = {z:g}")
+    return findings, measurements
+
+
+def _validate_nebular_lines_in_spectrum(spec, observation) -> None:
+    """Refuse a line-free spectrum the model cannot produce exactly.
+
+    ``Spectroscopy(nebular_lines=False)`` subtracts
+    ``nebular_line_frac * sed_nebular`` from the spectrum. That is the
+    attenuated line light only when the Cue component publishes the fraction
+    (``neb={"type": "cue", "publish_line_fraction": True}``, DIG inactive) and
+    the dust republishes the reddened ``sed_nebular``. Run by
+    :meth:`SEDModel.__init__` so both :meth:`SEDModel.build` and direct
+    construction refuse it.
+
+    Parameters
+    ----------
+    spec : Parameters
+        The model's parameter spec.
+    observation : Observation or None
+        The model's observation; only its spectroscopy is read.
+
+    Raises
+    ------
+    ValueError
+        If ``publish_line_fraction`` is set with DIG active, or
+        ``nebular_lines=False`` is requested without the Cue fraction or with a
+        dust model that leaves ``sed_nebular`` unattenuated.
+    """
+    from tengri.components.nebular.nebular_grid_precompute import _dig_may_be_active
+    from tengri.observation.observation import NEBULAR_LINES_OFF_NEEDS_FRACTION
+
+    publishes = bool(getattr(spec, "cue_publish_line_fraction", False))
+    if publishes and _dig_may_be_active(spec):
+        raise ValueError(
+            "neb publish_line_fraction needs DIG inactive: the continuum + line split it "
+            "publishes has no DIG mix. Pin neb_dig_frac at Fixed(0.0)."
+        )
+    spectro = getattr(observation, "spectroscopy", None)
+    if spectro is None or spectro.nebular_lines:
+        return
+    from tengri.components.nebular._models import nebular_backend_class_for_mode
+
+    if not publishes or not nebular_backend_class_for_mode(spec.nebular_mode).line_fraction_policy:
+        raise ValueError(
+            NEBULAR_LINES_OFF_NEEDS_FRACTION
+            + f" (got neb type {getattr(spec, 'nebular_mode', None)!r}, "
+            f"publish_line_fraction={publishes})."
+        )
+    dust_model = getattr(spec, "dust_model", None)
+    if dust_model not in _DUST_MODELS_REPUBLISHING_SED_NEBULAR:
+        raise ValueError(
+            f"Spectroscopy(nebular_lines=False) needs dust_attenuation type 'two_component' "
+            f"or 'age_binned', or no dust (got {dust_model!r}): those republish "
+            "derived['sed_nebular'] attenuated, while the others leave it unattenuated, so "
+            "the line light removed from the spectrum would not match the light in it."
+        )
+
+
 def _validate_fracagn_requires_dust(spec) -> None:
     """Raise if AGN has fracAGN enabled without a dust component (#944).
 
@@ -1142,13 +1325,16 @@ def _validate_fracagn_requires_dust(spec) -> None:
     absorbed stellar luminosity is ~zero, so the torus (and under
     agn_norm='cigale_joint' the whole AGN) collapses silently.
 
-    This is a build-time safety gate: fracAGN is only safe when paired
-    with a dust component (dust_model != 'off').
+    This is a construction-time safety gate, run by :meth:`SEDModel.__init__`
+    so that both :meth:`SEDModel.build` and direct construction from a spec
+    refuse it: fracAGN is only safe when paired with a dust component
+    (dust_model != 'off'). A ``Fixed(0)`` coupling is inert and passes.
 
     Raises
     ------
     ConfigError
         If agn_ir_frac is nonzero (FREE or Fixed>0) and dust_model == 'off'.
+        A ``ConfigError`` is also a ``ValueError``.
 
     See Also
     --------
@@ -1171,7 +1357,7 @@ def _validate_fracagn_requires_dust(spec) -> None:
         return  # fracAGN is not active, no validation needed
 
     # Check dust configuration: dust_model='off' means no dust
-    dust_model = getattr(spec, "dust_model", "off")
+    dust_model = spec.dust_model
 
     # A model with dust_model='off' (dust_attenuation={'type': 'none'} or no dust) is unsafe
     if dust_model == "off":
@@ -1182,8 +1368,8 @@ def _validate_fracagn_requires_dust(spec) -> None:
             "stellar luminosity is ~zero and the torus would be silently zeroed. "
             "Fix: either (1) add a dust component "
             "(e.g. dust_attenuation={'type':'two_component'}), "
-            "or (2) drop fracAGN and use agn_torus_frac for independent torus scaling. "
-            "See issue #944."
+            "or (2) pin fracAGN to Fixed(0) (or drop it and use agn_torus_frac for "
+            "independent torus scaling). See issue #944."
         )
 
 
@@ -1193,6 +1379,10 @@ def _validate_fracagn_requires_dust(spec) -> None:
 #: the grammar filling a slot in, which a guard about a *stated* value must
 #: not read as a statement.
 _USER_PROVIDED_PROVENANCE = frozenset({"user_prior", "user_fixed", "user_free", "user_free_grid"})
+#: Provenance tags under which the user named a metallicity scatter: a value or
+#: prior (``user_*``), or a wildcard ``FREE`` that freed it (``wildcard_free``).
+#: A ``registry_default`` or wildcard ``Fixed(DEFAULT)`` fill-in is not a declaration.
+_SCATTER_DECLARING_PROVENANCE = _USER_PROVIDED_PROVENANCE | {"wildcard_free"}
 
 
 def _param_is_user_provided(spec, name: str) -> bool:
@@ -1219,6 +1409,73 @@ def _param_is_user_provided(spec, name: str) -> bool:
     """
     provenance = getattr(spec, "_group_provenance", None) or {}
     return provenance.get(name) in _USER_PROVIDED_PROVENANCE
+
+
+def _validate_ir_frac_window_has_fraction(spec) -> None:
+    """Refuse a CIGALE ``ir_frac_window`` that cannot act (#2662).
+
+    The window only changes how ``agn_ir_frac`` is scaled (pcigale's ``scale``), and the
+    scale needs the composable AGN's disc/torus/polar split. With a monolithic model, or
+    with the fraction absent or ``Fixed(0)``, there is nothing to scale, so the window would
+    be silently inert; both are refused at build rather than at trace time.
+
+    Raises
+    ------
+    ParameterError
+        If the window is not ``(0, 0)`` and ``agn_ir_frac`` is neither FREE nor a positive
+        ``Fixed`` value.
+    """
+    from tengri.config.exceptions import ParameterError
+
+    window = tuple(getattr(spec, "agn_ir_frac_window", (0.0, 0.0)))
+    if window == (0.0, 0.0):
+        return
+    model = getattr(spec, "agn_model", None)
+    if model != "composable":
+        raise ParameterError(
+            f"agn['ir_frac_window']={window} needs the composable AGN "
+            f"(agn={{'type': 'composable', ...}}): model {model!r} has no disc/torus/polar "
+            "split to take the dust luminosity from."
+        )
+    free = set(spec.free_params)
+    fixed = spec.get_fixed_values()
+    if "agn_ir_frac" in free or float(fixed.get("agn_ir_frac", 0.0)) > 0.0:
+        return
+    raise ParameterError(
+        f"agn['ir_frac_window']={window} scales the AGN dust power by the window fraction, "
+        "but agn_ir_frac is absent or Fixed(0): there is no fraction to scale. Give "
+        "agn_ir_frac a positive value or FREE, or drop ir_frac_window."
+    )
+
+
+def _check_ir_frac_window_grid(rest_wavelength, window) -> None:
+    """Refuse a CIGALE ``ir_frac_window`` edge outside the rest wavelength grid (#2662).
+
+    Parameters
+    ----------
+    rest_wavelength : array_like, shape (n_wave,)
+        The model's rest wavelength grid [Angstrom], ascending.
+    window : tuple of float
+        ``(lambda_min_um, lambda_max_um)``; ``(0, 0)`` is the total-dust case and passes.
+
+    Raises
+    ------
+    ParameterError
+        If an edge (or the monochromatic wavelength) lies outside the grid.
+    """
+    from tengri.config.exceptions import ParameterError
+
+    lo_um, hi_um = (float(v) for v in window)
+    if (lo_um, hi_um) == (0.0, 0.0):
+        return
+    grid = np.asarray(rest_wavelength, dtype=float)
+    lo_aa, hi_aa = lo_um * 1.0e4, hi_um * 1.0e4
+    if lo_aa < grid[0] or hi_aa > grid[-1]:
+        raise ParameterError(
+            f"agn['ir_frac_window']=({lo_um}, {hi_um}) um lies outside the model's rest "
+            f"wavelength grid [{grid[0] / 1.0e4:.4g}, {grid[-1] / 1.0e4:.4g}] um. Choose a "
+            "window inside the grid."
+        )
 
 
 def _validate_torus_frac_fracagn_conflict(spec) -> None:
@@ -1455,54 +1712,60 @@ def _check_polar_reference_grid_extent(
     )
 
 
-def _validate_fracagn_requires_cigale_joint(spec) -> None:
-    """Raise if an active fracAGN meets a non-joint ``agn_norm`` (R65, R67).
+def _validate_fracagn_norm_policy(spec) -> None:
+    """Raise if an active fracAGN meets a policy that cannot carry it (R65).
 
-    fracAGN (``agn_ir_frac``) is the CIGALE ``skirtor2016`` coupling: the AGN
-    power becomes ``L_absorbed x f/(1 - f)``, derived from the **dust-absorbed
-    stellar** luminosity, and every ``agn_norm`` policy routes the torus
-    through that derived power. Only ``'cigale_joint'`` routes the DISC
-    through it too, via the SKIRTOR template ratio ``R``. The other two
-    policies reference the disc to ``10**agn_log_lbol`` instead -- verbatim
-    under ``'independent'``, debited by ``(1 - agn_torus_frac)`` under
-    ``'conserving'`` -- so disc and torus sit on two unrelated luminosity
-    scales and their ratio is proportional to ``1/M*``: it reports the
-    stellar mass rather than any AGN parameter.
+    fracAGN (``agn_ir_frac``) sets the torus from the **dust-absorbed stellar**
+    luminosity. Two policies give that a single reference. ``'cigale_joint'``
+    is the CIGALE ``skirtor2016`` coupling: the AGN power becomes
+    ``L_absorbed x f/(1 - f)`` and the disc follows it through the SKIRTOR
+    template ratio ``R``. ``'conserving'`` keeps the AGN power at
+    ``agn_lum_ratio x 10**agn_log_lbol L_sun`` and lets fracAGN set only the
+    covering factor ``agn_torus_frac`` (owner ruling on #2320): the torus
+    re-emits that share of the accretion power and the disc keeps the rest, so
+    the ledger closes on ``agn_log_lbol`` (see ``AGNSEDComponent.apply``).
+    ``'independent'`` has neither: the disc stays on ``10**agn_log_lbol``
+    verbatim while the torus follows the absorbed host power, so disc and torus
+    sit on two unrelated luminosity scales and their ratio is proportional to
+    ``1/M*``: it reports the stellar mass rather than any AGN parameter.
 
     Measured (composable ``disc='schartmann2005'`` + ``torus='skirtor'``,
     ``dust_emission='dale2014_cigale'``, ``agn_log_lbol`` at its registry
     default, ``agn_ir_frac=0.3``), sweeping ONLY the stellar mass and reading
     ``int(sed_agn_disc)/int(sed_agn_torus)``:
 
-    ============  ==================  ==================  ==================
-    ``log M*``    independent         conserving          cigale_joint
-    ============  ==================  ==================  ==================
-    0.0            5.004902e+10        5.004902e+10        2.838156
-    7.0            5.004902e+03        5.003901e+03        2.838156
-    10.0           5.004902e+00        4.004135e+00        2.838156
-    12.0           5.004902e-02        0.000000e+00        2.838156
-    ============  ==================  ==================  ==================
+    ============  ==================  ==================
+    ``log M*``    independent         cigale_joint
+    ============  ==================  ==================
+    0.0            5.004902e+10        2.838156
+    7.0            5.004902e+03        2.838156
+    10.0           5.004902e+00        2.838156
+    12.0           5.004902e-02        2.838156
+    ============  ==================  ==================
 
-    Twelve orders of magnitude in both refused columns, constant in the legal
-    one. The torus integral is identical to six digits under all three
-    (``7.626100e+42`` at ``log M* = 10``), which is what pins the mechanism on
-    the disc side rather than on the coupling. ``'conserving'`` is the worse of
-    the two: at ``log M* = 12`` the derived ``agn_torus_frac`` clips to 1 and
-    the disc is debited to **exactly zero**. Without fracAGN both policies are
-    coherent -- ``'independent'`` holds ``2.001533`` at every mass -- so the
-    pathology is the combination, not either half, which is why this refuses
-    the pair and nothing else. Nothing raised or warned before: the four
-    components still summed to ``sed_agn`` exactly, so the accounting was
-    intact while the configuration was meaningless.
+    Twelve orders of magnitude in the refused column, constant in the legal
+    one. Under ``'conserving'`` the ratio moves with the stellar mass as well,
+    but by construction: the covering factor is what fracAGN sets, and the
+    disc plus the torus is the accretion power at every mass. Without fracAGN
+    ``'independent'`` is coherent -- it holds ``2.001533`` at every mass -- so
+    the pathology is the combination, which is why this refuses the pair and
+    nothing else.
+
+    ``'conserving'`` reads the absorbed host power at run time, so it needs the
+    dust to run before the AGN. A screened AGN (``dust_agn_screen != 'none'``)
+    runs before the dust, the absorbed power is not yet published, and the
+    coupling would fall back to the user ``agn_torus_frac`` without a word;
+    that pair is refused too (``'cigale_joint'`` refuses a screen for the same
+    reason, in ``Parameters``).
 
     Raises
     ------
     ConfigError
-        If ``spec.agn_norm`` is ``'independent'`` or ``'conserving'`` and
-        ``agn_ir_frac`` is active (FREE, or Fixed with a value > 0). An
-        explicit ``Fixed(0.0)`` states "no coupling" and is deliberately legal
-        -- it is one of the remedies this refusal names, and advice a guard
-        refuses is the #1364 defect.
+        If ``agn_ir_frac`` is active (FREE, or Fixed with a value > 0) and
+        ``spec.agn_norm`` is ``'independent'``, or is ``'conserving'`` beside a
+        screened AGN. An explicit ``Fixed(0.0)`` states "no coupling" and is
+        deliberately legal -- it is one of the remedies this refusal names, and
+        advice a guard refuses is the #1364 defect.
 
     See Also
     --------
@@ -1525,42 +1788,35 @@ def _validate_fracagn_requires_cigale_joint(spec) -> None:
     if not ir_frac_active:
         return
 
-    disc_reference = {
-        "independent": (
-            "under 'independent' the disc stays on 10**agn_log_lbol by that policy's contract"
-        ),
-        "conserving": (
-            "under 'conserving' the disc stays on 10**agn_log_lbol debited by "
-            "(1 - agn_torus_frac), a second and unrelated reference"
-        ),
-    }[policy]
-    measured = {
-        "independent": (
-            "int(disc)/int(torus) runs from 5.00e+10 at log M* = 0 to 5.00e-02 at log M* = 12"
-        ),
-        "conserving": (
-            "int(disc)/int(torus) runs from 5.00e+10 at log M* = 0 to exactly "
-            "0.00e+00 at log M* = 12, where the derived agn_torus_frac clips "
-            "to 1 and debits the disc away entirely"
-        ),
-    }[policy]
+    screen = str(getattr(spec, "dust_agn_screen", "none") or "none")
+    if policy == "conserving":
+        if screen == "none":
+            return
+        # A screened AGN runs before the dust (the screen attenuates sed_agn inside the dust
+        # step), so the absorbed power fracAGN reads is not yet published when the AGN runs
+        # and the coupling would silently fall back to the user agn_torus_frac.
+        from tengri.parameters.parameters import screened_fracagn_message
+
+        raise ConfigError(screened_fracagn_message(policy, screen))
 
     raise ConfigError(
-        f"agn_norm={policy!r} was selected with an active fracAGN "
-        "(agn_ir_frac). fracAGN derives the AGN power from the dust-absorbed "
-        "stellar luminosity, L_absorbed * f/(1 - f) (the CIGALE skirtor2016 "
-        f"coupling), and the torus follows it -- but {disc_reference}, so "
-        "disc and torus sit on two unrelated luminosity scales and their "
-        f"ratio scales as 1/M*: measured, {measured}, i.e. it reports the "
-        "stellar mass rather than any AGN parameter. Two ways out: (1) "
-        "agn={'norm': 'cigale_joint'} with a SKIRTOR torus, the single policy "
-        "that ties the disc to the same agn_power reference through the "
-        "template ratio R (measured: int(disc)/int(torus) = 2.838156 at every "
-        "stellar mass) -- this is the policy fracAGN was written for; or (2) "
-        f"keep 'norm': {policy!r} and set agn={{'agn_ir_frac': Fixed(0.0)}} "
-        "(or omit it) to drop the coupling, which leaves agn_torus_frac "
-        "scaling the torus and agn_log_lbol scaling the disc. See rulings R65 "
-        "and R67."
+        "agn_norm='independent' was selected with an active fracAGN "
+        "(agn_ir_frac). fracAGN sets the torus from the dust-absorbed stellar "
+        "luminosity, L_absorbed * f/(1 - f), but under 'independent' the disc "
+        "stays on 10**agn_log_lbol by that policy's contract, so disc and torus "
+        "sit on two unrelated luminosity scales and their ratio scales as "
+        "1/M*: measured, int(disc)/int(torus) runs from 5.00e+10 at log M* = 0 "
+        "to 5.00e-02 at log M* = 12, i.e. it reports the stellar mass rather "
+        "than any AGN parameter. Three ways out: (1) agn={'norm': "
+        "'cigale_joint'} with a SKIRTOR torus, the CIGALE coupling, which ties "
+        "the disc to the same agn_power reference through the template ratio R "
+        "(measured: int(disc)/int(torus) = 2.838156 at every stellar mass); "
+        "(2) agn={'norm': 'conserving'} with an unscreened AGN, under which the "
+        "AGN power stays 10**agn_log_lbol and fracAGN sets only the covering "
+        "factor agn_torus_frac; or (3) keep 'norm': 'independent' and set "
+        "agn={'agn_ir_frac': Fixed(0.0)} (or omit it) to drop the coupling, "
+        "which leaves agn_torus_frac scaling the torus and agn_log_lbol "
+        "scaling the disc. See ruling R65."
     )
 
 
@@ -1601,7 +1857,7 @@ def _validate_firrc_requires_dust(spec) -> None:
         return  # Non-FIRRC mode selected, no validation needed
 
     # Check dust configuration: dust_model='off' means no dust
-    dust_model = getattr(spec, "dust_model", "off")
+    dust_model = spec.dust_model
 
     # A model with dust_model='off' is unsafe
     if dust_model == "off":
@@ -1618,60 +1874,266 @@ def _validate_firrc_requires_dust(spec) -> None:
         )
 
 
-def _upper_support(spec, name: str) -> float | None:
-    """Largest value ``name`` can take in ``spec`` (Fixed value or prior upper bound)."""
-    dists = getattr(spec, "_distributions", {})
-    dist = dists.get(name)
+def _free_lsf_param_missing(name: str) -> str:
+    """Error text for a declared-free LSF parameter absent from ``params`` (#2847)."""
+    return (
+        f"{name!r} is a free parameter of this model but is missing from params. "
+        f"Pass it explicitly; there is no neutral default for a free value."
+    )
+
+
+def redshift_is_runtime(redshift_dist, catalog_z_range, z_runtime) -> bool:
+    """Whether redshift is a runtime input (per-galaxy or sampled), not a build constant.
+
+    A ``Fixed`` redshift is still runtime in catalog mode, and under
+    ``with_runtime_redshift`` (#3505), where z arrives through ``params`` and the
+    placeholder spec value must not be used. An unknown (no distribution) is
+    treated as runtime, so the general path runs.
+
+    Parameters
+    ----------
+    redshift_dist : Distribution or None
+        The spec's ``redshift`` distribution.
+    catalog_z_range : tuple of float or None
+        ``(z_lo, z_hi)`` when the model is a catalog model, else None.
+    z_runtime : bool
+        The model's runtime-redshift flag (``SEDModel._z_runtime``).
+
+    Returns
+    -------
+    bool
+        True when redshift must be treated as runtime.
+    """
+    if catalog_z_range is not None or z_runtime:
+        return True
+    if redshift_dist is None:
+        return True
+    return not redshift_dist.is_fixed
+
+
+def _support_bounds(spec, name: str) -> tuple[float, float] | None:
+    """``(lo, hi)`` support of ``name`` in ``spec`` (Fixed value or prior bounds)."""
+    dist = getattr(spec, "_distributions", {}).get(name)
     if dist is None:
         return None
     if dist.is_fixed:
         value = dist.value
-        return float(value) if isinstance(value, (int, float)) else None
-    return float(dist.bounds[1])
+        return (float(value), float(value)) if isinstance(value, (int, float)) else None
+    return float(dist.bounds[0]), float(dist.bounds[1])
+
+
+#: Total-calibrated SF radio modes: the q parameter, its mass and redshift slopes, and the
+#: domain, pivot and sign of the relation
+#: (:data:`~tengri.components.radio.radio.FIRRC_TOTAL_Q_DOMAIN`).
+#: ``bell2003`` has no mass or redshift term; its q is a constant.
+_TOTAL_Q_MODES = {
+    "bell2003": {"q0": "radio_q_ir", "nu_ref": 1.4e9},
+    "delvecchio2021": {
+        "q0": "radio_delv_q0",
+        "mass_slope": "radio_delv_mass_slope",
+        "z_slope": "radio_delv_z_slope",
+    },
+    "mccheyne2022": {
+        "q0": "radio_mcch_q0",
+        "mass_slope": "radio_mcch_mass_slope",
+        "z_slope": "radio_mcch_z_slope",
+    },
+}
+
+
+def _radio_mass_floor(spec) -> tuple[float, float]:
+    """Lowest and highest ``log M*`` the radio block can read from the declared supports.
+
+    The radio component reads ``log_mstar``, the *surviving* stellar mass when the SSP
+    carries a mass-remaining table, else the formed mass. The formed mass is
+    ``10**log_total_mass`` of the SFH (the maximum over the SFH components' lower bounds
+    bounds the sum from below). The surviving mass is at least ``min(ssp_mass_remaining)``
+    times the formed mass, so the lowest reachable ``log M*`` is that floor plus
+    ``log10(min ssp_mass_remaining)``, a conservative bound. The upper bound is the
+    formed-mass upper bound, since the surviving fraction is at most one. With no SFH mass
+    parameter the radio component's own fallback, ``log M* = 10``, applies.
+    """
+    mass_bounds = [
+        b
+        for name in getattr(spec, "_distributions", {})
+        if name.startswith("sfh_") and name.endswith("_log_total_mass")
+        for b in [_support_bounds(spec, name)]
+        if b is not None
+    ]
+    if not mass_bounds:
+        return 10.0, 10.0
+    lo = max(b[0] for b in mass_bounds)
+    hi = max(b[1] for b in mass_bounds)
+    ssp = (getattr(spec, "_parse_inputs", {}) or {}).get("ssp_data")
+    remaining = getattr(ssp, "ssp_mass_remaining", None)
+    # An embedded [alpha/Fe] table (#2250) holds the alpha = 0 plane too, so its minimum bounds
+    # the fraction at every alpha.
+    alpha_remaining = getattr(ssp, "ssp_mass_remaining_alpha", None)
+    if alpha_remaining is not None:
+        remaining = alpha_remaining
+    offset = 0.0
+    if remaining is not None:
+        frac_min = float(np.min(np.asarray(remaining)))
+        if frac_min > 0.0:
+            offset = float(np.log10(frac_min))
+    return lo + offset, hi
+
+
+def _radio_q_worst_corner(spec, mode: str) -> tuple[float, dict[str, float]]:
+    """Largest ``q`` over the declared box, evaluated with the shared domain-held relation.
+
+    The box is q0, the mass slope, ``z_slope``, the redshift and the mass the radio block
+    reads (:func:`_radio_mass_floor`). ``q`` is monotone in each argument over the box: q0
+    enters with a positive coefficient, ``(1+z)^zs`` is monotone in ``z`` and ``zs``, and the
+    mass term is linear in ``log M*``. The domain hold (``jnp.clip`` inside
+    :func:`~tengri.components.radio.radio.firrc_total_q`) is monotone too, so the maximum is
+    at a corner of the box. The corners use the same function as the forward model.
+    """
+    import itertools
+
+    from tengri.components.radio.radio import FIRRC_TOTAL_Q_DOMAIN, firrc_total_q
+
+    mode_def = _TOTAL_Q_MODES[mode]
+    q0_b = _support_bounds(spec, mode_def["q0"])
+    if q0_b is None:
+        return float("nan"), {}
+    m_b = _support_bounds(spec, mode_def["mass_slope"]) or (0.0, 0.0)
+    zs_b = _support_bounds(spec, mode_def["z_slope"]) or (0.0, 0.0)
+    z_b = _support_bounds(spec, "redshift") or (0.0, 0.0)
+    mass_lo, mass_hi = _radio_mass_floor(spec)
+    worst = (-np.inf, {})
+    for q0, m, zs, z, logm in itertools.product(
+        sorted(set(q0_b)),
+        sorted(set(m_b)),
+        sorted(set(zs_b)),
+        sorted(set(z_b)),
+        sorted({mass_lo, mass_hi}),
+    ):
+        q = float(firrc_total_q(mode, q0, m, zs, logm, z))
+        if q > worst[0]:
+            # Report the arguments the relation actually uses, after the domain hold.
+            dom = FIRRC_TOTAL_Q_DOMAIN[mode]
+            lo, hi = dom["mass"]
+            logm_eff = max(logm, lo) if hi is None else min(max(logm, lo), hi)
+            z_eff = min(max(z, dom["z"][0]), dom["z"][1])
+            worst = (q, {"q0": q0, "logm": logm_eff, "z": z_eff, "m": m, "zs": zs})
+    return worst
 
 
 def _validate_radio_q_total_support(spec) -> None:
-    """Refuse a ``radio_q_ir`` support that makes the Bell-total synchrotron negative (#2590).
+    """Refuse a declared box whose worst corner makes the total-calibrated synchrotron negative.
 
-    With ``q_ir`` calibrating the total 1.4 GHz luminosity (the default), the synchrotron
-    term is the total minus the Murphy+2011 free-free luminosity at 1.4 GHz, which is
-    negative for ``q_ir`` above :func:`~tengri.components.radio.radio.radio_q_total_limit`
-    (3.5145 at 1e4 K, 3.379 at 2e4 K). The check takes the largest value each of
-    ``radio_q_ir``, ``radio_T_e`` and ``radio_alpha_ff`` can reach, since that corner
-    has the smallest limit. It does not apply to ``freefree: False`` (q calibrates the
-    non-thermal term) or to the other star-formation radio modes.
+    The Bell (2003) modes calibrate the total at 1.4 GHz with ``radio_q_ir``. The
+    Delvecchio+2021 and McCheyne+2022 modes calibrate the total at their own reference
+    frequencies (1.4 GHz and 150 MHz) with ``q(M*, z)``, held at the calibrated domain
+    edges. The synchrotron term is the total minus the Murphy+2011 free-free luminosity at
+    that frequency, which is negative once q exceeds
+    :func:`~tengri.components.radio.radio.radio_q_total_limit` (3.5145 at 1.4 GHz, 1e4 K,
+    alpha_ff = -0.1). The check takes the worst q over every declared support that feeds
+    it, through the same relation the forward model evaluates. The limit is the smallest
+    over the ``radio_T_e`` and ``radio_alpha_ff`` supports. It does not apply to
+    ``freefree: False``, which calibrates the non-thermal term alone.
 
     Raises
     ------
     ConfigError
-        If the support of ``radio_q_ir`` reaches the limit at the support of the
-        electron temperature.
+        If the worst corner of the declared box exceeds the limit. The message names the
+        corner (q0, log M*, z) and q*.
     """
     if not getattr(spec, "radio", False):
         return
-    if getattr(spec, "radio_sfr_mode", "bell2003") != "bell2003":
+    mode = getattr(spec, "radio_sfr_mode", "bell2003")
+    if mode not in _TOTAL_Q_MODES:
         return
     if getattr(spec, "radio_include_freefree", None) is False:
         return
-    q_hi = _upper_support(spec, "radio_q_ir")
-    t_hi = _upper_support(spec, "radio_T_e")
-    a_hi = _upper_support(spec, "radio_alpha_ff")
-    if q_hi is None or t_hi is None or a_hi is None:
-        return
-    from tengri.components.radio.radio import radio_q_total_limit
+    from tengri.components.radio.radio import FIRRC_TOTAL_Q_DOMAIN, radio_q_total_limit
     from tengri.config.exceptions import ConfigError
 
-    q_star = radio_q_total_limit(t_hi, a_hi)
-    if q_hi > q_star:
+    mode_def = _TOTAL_Q_MODES[mode]
+    nu_ref = mode_def["nu_ref"] if mode == "bell2003" else FIRRC_TOTAL_Q_DOMAIN[mode]["nu_ref"]
+    t_bounds = _support_bounds(spec, "radio_T_e")
+    a_bounds = _support_bounds(spec, "radio_alpha_ff")
+    if t_bounds is None or a_bounds is None:
+        return
+    q_star = min(radio_q_total_limit(t, a, nu_ref) for t in t_bounds for a in a_bounds)
+    if mode == "bell2003":
+        q_hi = _support_bounds(spec, mode_def["q0"])
+        if q_hi is None or q_hi[1] <= q_star:
+            return
+        q_worst, corner = q_hi[1], {"q0": q_hi[1], "logm": None, "z": None}
+    else:
+        q_worst, corner = _radio_q_worst_corner(spec, mode)
+        if not np.isfinite(q_worst) or q_worst <= q_star:
+            return
+    if q_worst > q_star:
+        where = (
+            f"{mode_def['q0']}={corner['q0']:g}"
+            if corner.get("logm") is None
+            else (
+                f"{mode_def['q0']}={corner['q0']:g}, log M* = {corner['logm']:.3f} "
+                f"(after the domain hold), z = {corner['z']:g}"
+            )
+        )
+        hint = (
+            f"Use radio_q_ir <= {q_star:.4f} (or a lower radio_T_e upper bound)"
+            if mode == "bell2003"
+            else "Narrow the q0, mass or redshift support to put the worst corner below q_*"
+        )
         raise ConfigError(
-            f"radio_q_ir reaches {q_hi:g}, above q_* = {q_star:.4f} for radio_T_e up to "
-            f"{t_hi:g} K and radio_alpha_ff up to {a_hi:g}. radio_q_ir calibrates the "
-            "TOTAL 1.4 GHz luminosity (Bell 2003 Eq. 1), so the synchrotron term is the "
-            "total minus the Murphy+2011 free-free luminosity, "
-            "q_* = -log10[3.75e12 (3.88e-44/4.6e-28) (T_e/1e4)^0.45 1.4^alpha_ff], and it "
-            f"is negative above q_*. Use radio_q_ir <= {q_star:.4f} (or a lower "
-            "radio_T_e upper bound), or pass freefree=False to calibrate the non-thermal "
-            "term alone."
+            f"radio sf={mode!r}: the worst corner of the declared support gives "
+            f"q = {q_worst:.4f} at {where}, above q_* = {q_star:.4f} at "
+            f"{nu_ref / 1e9:g} GHz (smallest over the radio_T_e and radio_alpha_ff "
+            "supports), so the total-calibrated synchrotron would be negative there. "
+            f"{hint}, or pass freefree=False to calibrate the non-thermal term alone."
+        )
+
+
+def _validate_radio_firrc_domain(spec) -> None:
+    """Warn when the realized mass or redshift support leaves a calibrated domain (not an error).
+
+    Outside its calibrated domain a total-q relation is held at the nearest edge, not
+    extrapolated (:func:`~tengri.components.radio.radio.firrc_total_q`). This warning names
+    the range the declared support reaches beyond the calibration sample, so the held value
+    is not silent.
+    """
+    if not getattr(spec, "radio", False):
+        return
+    mode = getattr(spec, "radio_sfr_mode", "bell2003")
+    if mode not in ("delvecchio2021", "mccheyne2022"):
+        return
+    if getattr(spec, "radio_include_freefree", None) is False:
+        return
+    import warnings
+
+    from tengri.components.radio.radio import FIRRC_TOTAL_Q_DOMAIN
+
+    dom = FIRRC_TOTAL_Q_DOMAIN[mode]
+    name = {
+        "delvecchio2021": "Delvecchio+2021 (Sect. 2)",
+        "mccheyne2022": "McCheyne+2022 (Sect. 5.2)",
+    }[mode]
+    mass_lo, mass_hi = _radio_mass_floor(spec)
+    z_lo, z_hi = _support_bounds(spec, "redshift") or (0.0, 0.0)
+    lo, hi = dom["mass"]
+    reasons = []
+    if mass_lo < lo:
+        reasons.append(f"log M* down to {mass_lo:.2f} (calibrated from {lo:g})")
+    if hi is not None and mass_hi > hi:
+        reasons.append(f"log M* up to {mass_hi:.2f} (calibrated to {hi:g})")
+    zlo, zhi = dom["z"]
+    if z_lo < zlo:
+        reasons.append(f"z down to {z_lo:g} (calibrated from {zlo:g})")
+    if z_hi > zhi:
+        reasons.append(f"z up to {z_hi:g} (calibrated to {zhi:g})")
+    if reasons:
+        warnings.warn(
+            f"radio sf={mode!r}: the declared support reaches "
+            + "; ".join(reasons)
+            + f". The {name} relation is held at the sample edge there and is not "
+            "extrapolated, so q is constant beyond that edge.",
+            UserWarning,
+            stacklevel=2,
         )
 
 
@@ -1762,7 +2224,9 @@ def _validate_dale2014_requires_no_sf_radio(spec) -> None:
 
     measured = _dust_emission_red_end(emission)
     index = measured.index
-    ghz = 2.99792458e18 / red_edge / 1.0e9
+    from tengri.utils.physics_constants import C_AA
+
+    ghz = C_AA / red_edge / 1.0e9
     raise ConfigError(
         f"The Dale+2014-family dust emission template selected by "
         f"dust.emission={emission!r} embeds its own star-forming radio "
@@ -1885,15 +2349,80 @@ def _state_has_content(state) -> bool:
     return any(getattr(state, f.name, None) is not None for f in fields if f.name != "name")
 
 
+def _required_fixed_value(fixed, name):
+    """Return the Fixed value of ``name``, refusing when the spec does not carry it."""
+    if name not in fixed:
+        raise ParameterError(
+            f"the energy-balance LUT needs {name!r} as a Fixed value, and the spec "
+            "does not declare it"
+        )
+    return float(fixed[name])
+
+
+def _fixed_redshift_value(redshift_spec):
+    """Return the value of a fixed-mode redshift spec, refusing any other mode."""
+    if redshift_spec.get("mode") != "fixed":
+        raise ParameterError(
+            "the exact IGM fold of a fixed-z LUT needs a fixed redshift spec, "
+            f"got mode {redshift_spec.get('mode')!r}"
+        )
+    return float(redshift_spec["value"])
+
+
+def _z_table_range(cfg, bounds, catalog_range=None):
+    """Return the ``(z_min, z_max)`` a redshift table spans.
+
+    The table covers the redshift prior (``bounds``), or ``catalog_range`` for a
+    catalog model, padded by 1 % of its span (none for a catalog range). ``cfg``
+    overrides either end. A side the prior cannot supply, because it is missing
+    or infinite, must come from ``cfg``; there is no default range.
+
+    Parameters
+    ----------
+    cfg : WavePrecomp or SpectrumPrecomp
+        Table configuration; ``z_min`` and ``z_max`` may be None.
+    bounds : tuple of float or None
+        Declared redshift prior bounds [dimensionless].
+    catalog_range : tuple of float or None
+        Catalog redshift range [dimensionless], which replaces ``bounds``.
+
+    Returns
+    -------
+    tuple of float
+        ``(z_min, z_max)`` [dimensionless].
+
+    Raises
+    ------
+    ParameterError
+        If a side of the table is neither set in ``cfg`` nor a finite prior bound.
+    """
+    if catalog_range is not None:
+        lo, hi = float(catalog_range[0]), float(catalog_range[1])
+        pad = 0.0
+    elif bounds is not None and len(bounds) >= 2:
+        lo, hi = float(bounds[0]), float(bounds[1])
+        pad = 0.01 * (hi - lo) if np.isfinite(hi - lo) else 0.0
+    else:
+        lo, hi, pad = float("nan"), float("nan"), 0.0
+    cfg_min = getattr(cfg, "z_min", None)
+    cfg_max = getattr(cfg, "z_max", None)
+    if (cfg_min is None and not np.isfinite(lo)) or (cfg_max is None and not np.isfinite(hi)):
+        raise ParameterError(
+            f"the redshift prior bounds ({lo:g}, {hi:g}) do not give the redshift table "
+            "a finite range; pass WavePrecomp(z_min=..., z_max=...) (or SpectrumPrecomp) "
+            "to state the range explicitly"
+        )
+    z_min = cfg_min if cfg_min is not None else max(0.001, lo - pad)
+    z_max = cfg_max if cfg_max is not None else hi + pad
+    return float(z_min), float(z_max)
+
+
 def _fold_igm_exact_into_subbands(
     igm_comp,
     stellar_state,
     ssp_data,
-    filters,
+    bands,
     redshift_spec,
-    *,
-    lyc_gate=False,
-    convention=FilterConvention.BESSELL,
 ):
     r"""Rebuild the sub-band weights with IGM transmission inside the integrand.
 
@@ -1931,17 +2460,12 @@ def _fold_igm_exact_into_subbands(
         Carrying either the fixed-z photometry LUT or the free-z z-table.
     ssp_data : SSPData
         Template grid, shape ``(n_met, n_age, n_wave)`` [erg/s/Hz/Msun].
-    filters : sequence of (wave, trans) pairs
-        Filter curves [Angstrom], [dimensionless].
+    bands : BandSpec
+        The spec the sub-band tensors were built with (filter curves, bandpass weight and the
+        Lyman-limit gate, so the ratio is taken over the partition of the tensor it multiplies).
     redshift_spec : dict or None
         Redshift specification; supplies the redshift of a fixed-z LUT. A free
         redshift is folded on every node of the z-table's own grid.
-    lyc_gate : bool, optional
-        Whether the sub-band tensors were built with the forced Lyman-limit edge
-        (``K + 1`` chunks). Must match the build, or the ratio is taken over a
-        different partition from the tensor it multiplies.
-    convention : FilterConvention, optional
-        Bandpass weight the tensors were built with; same reason.
 
     Returns
     -------
@@ -1963,7 +2487,7 @@ def _fold_igm_exact_into_subbands(
 
     import numpy as np
 
-    if stellar_state is None or ssp_data is None or not filters:
+    if stellar_state is None or ssp_data is None or bands is None or bands.n_filters == 0:
         return stellar_state
 
     blocker = _exact_fold_blocker(igm_comp, stellar_state)
@@ -1972,51 +2496,78 @@ def _fold_igm_exact_into_subbands(
 
     from tengri.components.igm import exact_fold
 
-    def _partition(tensor):
+    igm_model = getattr(getattr(igm_comp, "config", None), "igm_model", None)
+
+    def _spec_of(tensor):
+        # The partition the tensor was built with: its chunk count fixes K.
         n_chunks = int(np.shape(tensor)[-1])
-        return {
-            "igm_model": getattr(getattr(igm_comp, "config", None), "igm_model", None),
-            "n_subbands": n_chunks - 1 if lyc_gate else n_chunks,
-            "lyc_gate": lyc_gate,
-            "convention": convention,
-        }
+        return bands.replace(n_subbands=n_chunks - 1 if bands.lyc_gate else n_chunks)
+
+    from tengri.components.stellar.sps.met_pchip import native_slope_flux
+
+    def _slope_ssp(ssp):
+        """The SSP grid whose flux is the native PCHIP slopes across Z (#3541)."""
+        return ssp._replace(ssp_flux=native_slope_flux(ssp.ssp_flux, ssp.ssp_lgmet))
+
+    def _folded(fold, bare_phi, bare_num):
+        """The folded integrals, with the bare ones where the IGM does not reach (#3541)."""
+        phi = np.where(np.isnan(fold.phi), bare_phi, fold.phi)
+        num = np.where(np.isnan(fold.num_rest), bare_num, fold.num_rest)
+        return phi, num
+
+    def _bare_num(waves, phot):
+        """The bare rest-frame numerator, node times integral, as the stellar read forms it."""
+        return np.asarray(waves) * np.asarray(phot)
 
     lut = getattr(stellar_state, "ssp_phot_lut", None)
     if lut is not None and lut.ssp_subband_phot is not None:
         subband = np.asarray(lut.ssp_subband_phot)
         if subband.shape[-1] <= 0:
             return stellar_state
-        z = float(redshift_spec.get("value", 0.0)) if redshift_spec else float(lut.redshift)
-        fold = exact_fold.subband_fold(ssp_data, filters, z, **_partition(subband))
-        bare_nodes = np.asarray(lut.ssp_subband_waves_rest)
-        return _replace(
-            stellar_state,
-            ssp_phot_lut=lut._replace(
-                ssp_subband_phot_igm=subband * fold.ratio,
-                ssp_subband_waves_rest_igm=np.where(
-                    np.isnan(fold.nodes_rest), bare_nodes, fold.nodes_rest
-                ),
-            ),
-        )
+        z = _fixed_redshift_value(redshift_spec) if redshift_spec else float(lut.redshift)
+        # The folded integrals are the linear objects (#3541): the table and its native-slope
+        # sibling are the same quadrature on F and on S, and the ratio is formed after the read.
+        fold = exact_fold.subband_fold(ssp_data, _spec_of(subband), z, igm_model=igm_model)
+        phi, num = _folded(fold, subband, _bare_num(lut.ssp_subband_waves_rest, subband))
+        new = lut._replace(ssp_subband_phot_igm=phi, ssp_subband_num_igm=num)
+        if lut.slopes is not None:
+            sib = lut.slopes
+            sib_phot = np.asarray(sib.ssp_subband_phot)
+            fold_s = exact_fold.subband_fold(
+                _slope_ssp(ssp_data), _spec_of(subband), z, igm_model=igm_model
+            )
+            phi_s, num_s = _folded(
+                fold_s, sib_phot, _bare_num(sib.ssp_subband_waves_rest, sib_phot)
+            )
+            new = new._replace(
+                slopes=sib._replace(ssp_subband_phot_igm=phi_s, ssp_subband_num_igm=num_s)
+            )
+        return _replace(stellar_state, ssp_phot_lut=new)
 
     ztable = getattr(stellar_state, "ssp_phot_ztable", None)
     if ztable is not None and ztable.ssp_subband_phot_table is not None:
         table = np.asarray(ztable.ssp_subband_phot_table)
         if table.shape[-1] <= 0:
             return stellar_state
+        z_grid = np.asarray(ztable.z_grid)
         fold = exact_fold.subband_fold_table(
-            ssp_data, filters, np.asarray(ztable.z_grid), **_partition(table)
+            ssp_data, _spec_of(table), z_grid, igm_model=igm_model
         )
-        bare_nodes = np.asarray(ztable.subband_waves_rest_table)
-        return _replace(
-            stellar_state,
-            ssp_phot_ztable=ztable._replace(
-                ssp_subband_phot_igm_table=table * fold.ratio,
-                subband_waves_rest_igm_table=np.where(
-                    np.isnan(fold.nodes_rest), bare_nodes, fold.nodes_rest
-                ),
-            ),
-        )
+        phi, num = _folded(fold, table, _bare_num(ztable.subband_waves_rest_table, table))
+        new = ztable._replace(ssp_subband_phot_igm_table=phi, subband_num_igm_table=num)
+        if ztable.slopes is not None:
+            sib = ztable.slopes
+            sib_table = np.asarray(sib.ssp_subband_phot_table)
+            fold_s = exact_fold.subband_fold_table(
+                _slope_ssp(ssp_data), _spec_of(table), z_grid, igm_model=igm_model
+            )
+            phi_s, num_s = _folded(
+                fold_s, sib_table, _bare_num(sib.subband_waves_rest_table, sib_table)
+            )
+            new = new._replace(
+                slopes=sib._replace(ssp_subband_phot_igm_table=phi_s, subband_num_igm_table=num_s)
+            )
+        return _replace(stellar_state, ssp_phot_ztable=new)
 
     return stellar_state
 
@@ -2064,7 +2615,9 @@ def _exact_fold_blocker(igm_comp, stellar_state):
     return None
 
 
-def _resolve_igm_fold(igm_fold, igm_comp, stellar_state, ssp_data=None, filters=None) -> str:
+def _resolve_igm_fold(
+    igm_fold, igm_comp, stellar_state, ssp_data=None, bands=None, on_decline=None
+) -> str:
     """Resolve ``"auto"`` to the fold that can actually be built here.
 
     ``"exact"`` cannot be the default: it raises for a transmission carrying
@@ -2087,8 +2640,10 @@ def _resolve_igm_fold(igm_fold, igm_comp, stellar_state, ssp_data=None, filters=
     ssp_data : SSPData, optional
         Template grid. The exact fold needs it and returns the state untouched
         without it.
-    filters : sequence, optional
-        Filter curves, on the same footing as ``ssp_data``.
+    bands : BandSpec, optional
+        The observation's band spec, on the same footing as ``ssp_data``.
+    on_decline : callable, optional
+        Called with the reason whenever ``"auto"`` falls back to ``"node"``.
 
     Returns
     -------
@@ -2107,10 +2662,20 @@ def _resolve_igm_fold(igm_fold, igm_comp, stellar_state, ssp_data=None, filters=
     if igm_fold != "auto":
         return igm_fold
 
-    if ssp_data is None or not filters:
+    if ssp_data is None or bands is None or bands.n_filters == 0:
+        if on_decline is not None:
+            on_decline(
+                "auto fell back to the node fold: the exact fold needs the SSP "
+                "templates and the filter curves at build time, and one was not passed"
+            )
         return "node"
 
-    return "node" if _exact_fold_blocker(igm_comp, stellar_state) is not None else "exact"
+    blocker = _exact_fold_blocker(igm_comp, stellar_state)
+    if blocker is not None:
+        if on_decline is not None:
+            on_decline(f"auto fell back to the node fold: {blocker}")
+        return "node"
+    return "exact"
 
 
 def _fold_igm_into_subbands(
@@ -2118,11 +2683,10 @@ def _fold_igm_into_subbands(
     stellar_state,
     igm_fold="node",
     ssp_data=None,
-    filters=None,
+    bands=None,
     redshift_spec=None,
     *,
-    lyc_gate=False,
-    convention=FilterConvention.BESSELL,
+    on_decline=None,
 ):
     r"""Fold the IGM transmission into the stellar sub-band quadrature weights.
 
@@ -2157,13 +2721,13 @@ def _fold_igm_into_subbands(
         integral), or "auto" ("exact" where it can be built, "node" elsewhere).
     ssp_data : SSPData, optional
         SSP templates, required for "exact" fold.
-    filters : tuple, optional
-        Filter data, required for "exact" fold.
+    bands : BandSpec, optional
+        The spec the tensors were built with, required for "exact" fold.
     redshift_spec : dict, optional
         Redshift specification, required for "exact" fold.
-    lyc_gate, convention : optional
-        The sub-band partition the tensors were built with; passed to the exact
-        fold (see :func:`_fold_igm_exact_into_subbands`).
+    on_decline : callable, optional
+        Called with the reason at every point the fold is not built at build
+        time. The caller records it on the model (``record_decline``).
 
     Returns
     -------
@@ -2182,36 +2746,54 @@ def _fold_igm_into_subbands(
     """
     from dataclasses import replace as _replace
 
+    note = on_decline if on_decline is not None else (lambda reason: None)
+
     if stellar_state is None:
+        note("there is no stellar state to fold the IGM transmission into")
         return stellar_state
 
-    igm_fold = _resolve_igm_fold(igm_fold, igm_comp, stellar_state, ssp_data, filters)
+    igm_fold = _resolve_igm_fold(
+        igm_fold, igm_comp, stellar_state, ssp_data, bands, on_decline=note
+    )
 
     # Dispatch to node or exact fold
     if igm_fold == "exact":
         result = _fold_igm_exact_into_subbands(
-            igm_comp,
-            stellar_state,
-            ssp_data,
-            filters,
-            redshift_spec,
-            lyc_gate=lyc_gate,
-            convention=convention,
+            igm_comp, stellar_state, ssp_data, bands, redshift_spec
         )
         built = result is not stellar_state
+        if not built:
+            note(
+                "the exact fold built no table: it needs SSP templates, filter "
+                "curves and a sub-band photometry tensor, and one of these is absent"
+            )
         return _replace(result, igm_fold_resolved=igm_fold if built else None)
 
     # Default: node fold (fast, exact for smooth transmission)
+    patchy_reason = (
+        "patchy reionization or a DLA makes the transmission a free function, so no "
+        "mean-IGM sub-band table is folded at build time; the node fold runs live per call"
+    )
     lut = getattr(stellar_state, "ssp_phot_lut", None)
     if lut is not None and lut.ssp_subband_phot is not None:
         trans = igm_comp.subband_node_transmission(lut.ssp_subband_waves_rest, [lut.redshift])
         if trans is None:
             # Patchy / DLA: nothing to fold at build time; the node fold runs
             # live on the sub-band nodes at every call (#1149).
+            note(patchy_reason)
             return _replace(stellar_state, igm_fold_resolved=igm_fold)
+        # The node is flux-free, so the folded table is linear in F and its native-slope
+        # sibling is the same product on S (#3541): read by Hermite like the exact fold.
+        new_lut = lut._replace(ssp_subband_phot_igm=lut.ssp_subband_phot * trans)
+        if lut.slopes is not None and lut.slopes.ssp_subband_phot is not None:
+            new_lut = new_lut._replace(
+                slopes=lut.slopes._replace(
+                    ssp_subband_phot_igm=lut.slopes.ssp_subband_phot * trans
+                )
+            )
         return _replace(
             stellar_state,
-            ssp_phot_lut=lut._replace(ssp_subband_phot_igm=lut.ssp_subband_phot * trans),
+            ssp_phot_lut=new_lut,
             igm_fold_resolved=igm_fold,
         )
 
@@ -2221,15 +2803,24 @@ def _fold_igm_into_subbands(
         if trans is None:
             # Patchy / DLA: nothing to fold at build time; the node fold runs
             # live on the sub-band nodes at every call (#1149).
+            note(patchy_reason)
             return _replace(stellar_state, igm_fold_resolved=igm_fold)
+        new_ztable = ztable._replace(
+            ssp_subband_phot_igm_table=ztable.ssp_subband_phot_table * trans
+        )
+        if ztable.slopes is not None and ztable.slopes.ssp_subband_phot_table is not None:
+            new_ztable = new_ztable._replace(
+                slopes=ztable.slopes._replace(
+                    ssp_subband_phot_igm_table=ztable.slopes.ssp_subband_phot_table * trans
+                )
+            )
         return _replace(
             stellar_state,
-            ssp_phot_ztable=ztable._replace(
-                ssp_subband_phot_igm_table=ztable.ssp_subband_phot_table * trans
-            ),
+            ssp_phot_ztable=new_ztable,
             igm_fold_resolved=igm_fold,
         )
 
+    note("the stellar state has no sub-band photometry LUT or z-table to fold into")
     return _replace(stellar_state, igm_fold_resolved=None)
 
 
@@ -2237,12 +2828,53 @@ def _fold_igm_into_subbands(
 #: component integrates the CSP with cloud-in-cell age weights for every
 #: configuration, so none of these reaches the SED. Kept so existing calls keep
 #: working; non-default values warn and are slated for removal in v1.0.
+# Largest admissible log10(age / Gyr) on an SSP age axis (#3337). The age of the
+# universe is 13.8 Gyr (log10 = 1.14); 1.2 (15.8 Gyr) leaves a margin. An axis
+# that also starts above 1 Gyr (log10 > 0) is log10(yr) read as log10(Gyr). The
+# youngest-age test keeps the shipped BPASS grid (oldest template 100 Gyr, by
+# design) admissible.
+_SSP_MAX_LG_AGE_GYR = 1.2
+
+
+def _validate_ssp_age_axis_units(ssp_lg_age_gyr) -> None:
+    """Refuse an SSP age axis that is plainly log10(yr), not log10(Gyr) (#3337).
+
+    Parameters
+    ----------
+    ssp_lg_age_gyr : array_like, shape (n_age,)
+        Template ages as log10(age / Gyr).
+
+    Raises
+    ------
+    ValueError
+        If the axis looks like log10(yr).
+
+    Notes
+    -----
+    Refused when the oldest finite template is older than
+    ``_SSP_MAX_LG_AGE_GYR`` and the youngest is above 1 Gyr. Real log10(Gyr)
+    grids start far below 1 Gyr, so both conditions hold only for log10(yr).
+    """
+    lg_age = np.asarray(ssp_lg_age_gyr, dtype=np.float64)
+    finite = lg_age[np.isfinite(lg_age)]
+    if finite.size == 0:
+        return
+    if float(finite.max()) <= _SSP_MAX_LG_AGE_GYR or float(finite.min()) <= 0.0:
+        return
+    raise ValueError(
+        f"SSP age axis reaches log10(age) = {float(finite.max()):.3f}, i.e. "
+        f"{10.0 ** float(finite.max()):.3g} Gyr, older than the universe. The axis "
+        f"looks like log10(yr), not log10(Gyr): ssp_lg_age_gyr must be log10(age / Gyr) "
+        f"(SEDModel adds 9.0 to get log10(yr)). Subtract 9 from log10(yr) ages."
+    )
+
+
 _VALID_CSP_INTEGRATION = ("trapz", "log_trapz", "log_interp", "dsps_native", "dsps_met_table")
 _DEFAULT_CSP_INTEGRATION = "trapz"
 
 
-def _snap_to_nebular_catalog(model, target_wavelengths, *, tol_aa=0.5):
-    r"""Snap each target wavelength within ``tol_aa`` of a catalog line to it.
+def _snap_to_nebular_catalog(model, target_wavelengths):
+    r"""Snap each target wavelength within the identity tolerance of a catalog line to it.
 
     :meth:`SEDModel.enable_fast_nebular`'s reconstruction serves photometry
     and line fluxes at exactly ``target_wavelengths``, as given by the
@@ -2259,49 +2891,135 @@ def _snap_to_nebular_catalog(model, target_wavelengths, *, tol_aa=0.5):
     Parameters
     ----------
     model : SEDModel
-        The model :meth:`~SEDModel.enable_fast_nebular` is configuring. Used
-        for ONE eager reference forward pass to read the true catalog
-        (``state.derived["line_waves"]``), built the same way
-        :func:`~tengri.components.nebular.nebular_grid_precompute.precompute_nebular_grid`
-        builds its own reference point.
+        The model :meth:`~SEDModel.enable_fast_nebular` is configuring. Its
+        nebular backend's catalog is read through
+        ``tengri.forward.properties._published_line_wavelengths_static``,
+        the array the nebular component publishes as
+        ``state.derived["line_waves"]``, bit-for-bit (#2239), with no forward
+        pass (#2914).
     target_wavelengths : array_like, shape (n_lines,)
         Rest-frame vacuum target line wavelengths [Angstrom], as given by
         the caller.
-    tol_aa : float, optional
-        Snap tolerance [Angstrom]. Default 0.5.
 
     Returns
     -------
     ndarray, shape (n_lines,)
-        ``target_wavelengths``, with each entry within ``tol_aa`` of a
+        ``target_wavelengths``, with each entry within the identity tolerance of a
         catalog line replaced by that line's exact catalog wavelength.
         Unchanged if the active backend publishes no ``line_waves``.
 
     Notes
     -----
-    **JIT-compatible**: no; eager, build-time only, like the grid build it
-    feeds. The one extra reference forward pass is negligible next to the
-    ``n_grid ** n_free_axes`` evaluations :func:`precompute_nebular_grid`
-    performs immediately afterward.
+    **JIT-compatible**: no; build-time only, like the grid build it feeds. The
+    catalog is a fixed property of the backend, so no forward pass runs, and the
+    snap is the same IEEE-exact subtraction, ``abs``, ``argmin`` and ``where``
+    in numpy at JAX's canonical float dtype, so no XLA program compiles.
     """
-    from tengri.components.stellar.reference_history import reference_history_params
+    from tengri.forward.properties import _published_line_wavelengths_static
 
-    ref_params = dict(model.spec.sample(jax.random.PRNGKey(0)))
-    # A Fixed redshift is legitimately absent from the sampled params; the accessor
-    # returns the fixed value and never a silent 0.0 (10 pc) default.
-    ref_z = model._get_redshift(ref_params)
-    ref_params = {**reference_history_params(model, redshift=ref_z), **ref_params}
-    catalog_waves = model.predict_state(ref_params).derived.get("line_waves")
-    if catalog_waves is None:
-        return jnp.asarray(target_wavelengths)
+    dtype = jnp.result_type(float)
+    target = np.asarray(target_wavelengths, dtype=dtype)
+    catalog = _published_line_wavelengths_static(model, model._nebular_backend)
+    if catalog is None:
+        return jnp.asarray(target)
 
-    target_wavelengths = jnp.asarray(target_wavelengths)
-    catalog_waves = jnp.asarray(catalog_waves)
-    diffs = jnp.abs(target_wavelengths[:, None] - catalog_waves[None, :])
-    nearest_idx = jnp.argmin(diffs, axis=1)
-    nearest_val = catalog_waves[nearest_idx]
-    nearest_dist = jnp.min(diffs, axis=1)
-    return jnp.where(nearest_dist <= tol_aa, nearest_val, target_wavelengths)
+    from tengri.observation.eline_marginalization import LINE_IDENTITY_TOL_AA, _match_to_catalog
+
+    catalog = np.asarray(catalog, dtype=dtype)
+    nearest, matched, _ = _match_to_catalog(target, catalog, LINE_IDENTITY_TOL_AA)
+    return jnp.asarray(np.where(np.asarray(matched), catalog[np.asarray(nearest)], target))
+
+
+#: Content keys of the builds whose #2069 ``agn_log_lbol`` probe already passed,
+#: oldest first (#2914). The probe evaluates the forward model eagerly at both
+#: prior bounds, so every primitive compiles on its own, below the persistent
+#: cache's floor (about 1,500 compiles and 25 s per probe on a panchromatic
+#: build; measured in #2914). Its verdict depends on the spec's content (every
+#: prior, fixed value and structural setting), the SSP grid, the forward dtype
+#: and the AGN config, and on nothing else: not on the observation, not on the
+#: projector. A later build that agrees on all of them -- the clone
+#: :meth:`SEDModel.with_approx` makes, the same spec rebuilt for another
+#: observation, an equal spec written out again -- inherits the verdict; one that
+#: differs in any of them probes. A failing probe raises and records nothing.
+#:
+#: The dtype rule is one-directional. The probe refuses when the two SEDs agree to
+#: 1e-10 relative; a float64 pass means the direction moves the SED by at least
+#: that much, and float32 can only measure the same physics as a larger
+#: difference (its own rounding is ~1e-7), so a float32 build inherits a float64
+#: pass. A float32 pass says nothing about float64 (a 1e-15 coupling reads as
+#: rounding noise in float32 and as flat in float64), so a float64 build does
+#: not inherit a float32 verdict.
+_AGN_LBOL_PROBE_MEMO: OrderedDict = OrderedDict()
+_AGN_LBOL_PROBE_MEMO_SIZE = 64
+_PROBE_DTYPE_FLOAT64 = "float64"
+_PROBE_DTYPE_FLOAT32 = "float32"
+
+
+def _cast_floats(tree, dtype):
+    """Cast every floating leaf of ``tree`` to ``dtype``; other leaves are untouched."""
+    return jax.tree.map(
+        lambda leaf: (
+            leaf.astype(dtype)
+            if hasattr(leaf, "dtype") and jnp.issubdtype(leaf.dtype, jnp.floating)
+            else leaf
+        ),
+        tree,
+    )
+
+
+def _agn_lbol_probe_key(spec, ssp_data, *, forward_dtype, csp_integration, agn_config) -> tuple:
+    """Everything the #2069 probe's verdict depends on, as ``(content, dtype)``.
+
+    The spec enters three ways because ``Parameters.cache_key()`` keys structure
+    only (which names are fixed or free), while the probe sweeps ``agn_log_lbol``
+    over its prior bounds and draws every other free parameter from its prior:
+    the fixed values and each free prior's :meth:`Distribution.jit_cache_key`
+    (bounds and shape constants) are keyed beside it, as ``Fitter`` keys them.
+    The dtype is the canonical one, so a build under ``jax_enable_x64=False`` is
+    keyed as float32 whatever ``forward_dtype`` spells.
+    """
+    from tengri.parameters.priors import hashable_baked_value
+
+    fixed = spec.get_fixed_values()
+    priors = tuple(
+        (name, dist.jit_cache_key() if hasattr(dist, "jit_cache_key") else repr(dist))
+        for name, dist in ((n, spec.get_distribution(n)) for n in sorted(spec.free_params))
+    )
+    content = (
+        spec.cache_key(),
+        tuple((name, hashable_baked_value(fixed[name])) for name in sorted(fixed)),
+        priors,
+        baked(getattr(spec, "mirrors", None) or {}),
+        baked(ssp_data),
+        str(csp_integration),
+        baked(agn_config),
+    )
+    return content, str(jax.dtypes.canonicalize_dtype(jnp.dtype(forward_dtype)))
+
+
+def _agn_lbol_probe_passed(key: tuple) -> bool:
+    """Whether this build inherits a passed probe; refreshes the entry's age.
+
+    Matches the same content at the same dtype, or at float64 when this build
+    is float32 (see the memo's dtype rule above).
+    """
+    content, dtype = key
+    candidates = [key]
+    if dtype == _PROBE_DTYPE_FLOAT32:
+        candidates.append((content, _PROBE_DTYPE_FLOAT64))
+    for candidate in candidates:
+        if candidate in _AGN_LBOL_PROBE_MEMO:
+            _AGN_LBOL_PROBE_MEMO.move_to_end(candidate)
+            return True
+    return False
+
+
+def _remember_agn_lbol_probe(key: tuple) -> None:
+    """Record a passed probe, evicting the oldest key past the memo's size."""
+    _AGN_LBOL_PROBE_MEMO[key] = True
+    _AGN_LBOL_PROBE_MEMO.move_to_end(key)
+    while len(_AGN_LBOL_PROBE_MEMO) > _AGN_LBOL_PROBE_MEMO_SIZE:
+        _AGN_LBOL_PROBE_MEMO.popitem(last=False)
 
 
 @functools.cache
@@ -2358,7 +3076,11 @@ def feature_lut_serves_line_channel(model) -> bool:
     dust component takes the continuum from it (#1770), and which does not set the
     ``_fast_line_measurement`` flag this predicate screens for. Callers that want to
     know whether a Cue model's photometry gains leverage must ask
-    :func:`~tengri.inference.fitter.fast_nebular_can_engage` instead.
+    :func:`~tengri.inference.fitter.fast_nebular_can_engage` instead. That predicate
+    reads the model before ``FeaturePrecomp`` is configured, and a dusty no-IR chain
+    sets its grid flag only once it is, so on a WavePrecomp-built dusty model it reads
+    False while the explicit pair buys 4.77x (#3267). Consult it for the top-up
+    decision with that in mind; this predicate is not the photometry answer.
     """
     backend = getattr(model, "_nebular_backend", None)
     if _is_q_h_linear_backend(backend):
@@ -2418,45 +3140,18 @@ class SEDModel:
         issue). Default True; leave it unless you know you need the legacy
         container. Set False to skip building it.
     forward_dtype : str or jnp.dtype, optional
-        Dtype for forward model computation. Default ``"float64"``.
+        ``"float64"`` (default) or ``"float32"``. This is float32 SSP tables plus a
+        float32 cast of the outputs, **not float32 arithmetic end to end**. The SSP
+        tables are held in float32, and ``predict_photometry``, ``predict_spectrum``,
+        ``predict_magnitudes``, ``predict_line_fluxes`` and the observables the
+        ``Fitter`` evaluates are returned in float32. The parameters are not cast, so
+        with float64 parameters under x64 the chain promotes back to float64 after the
+        tables (a float32 parameter would switch the float32 range gates on inside that
+        float64 chain and overflow the AGN luminosities). The forward state
+        (``predict_state``) and the ``predict(...)`` accessors are not cast. It is part
+        of :meth:`compile_signature`, so the two precisions never share a kernel. For
+        float32 arithmetic throughout, run inside ``jax.enable_x64(False)``.
 
-        .. deprecated:: 2026-07
-
-           **Retired (#1433).** Passing anything but ``"float64"`` emits a
-           ``DeprecationWarning``, a warning, not an exception; the call
-           proceeds, and does nothing else. ``"float32"`` cast
-           nothing and changed nothing, measured bit-for-bit identical
-           photometry to ``"float64"`` on both the exact and the ``WavePrecomp``
-           path. It no longer enters :meth:`compile_signature` either, so it no
-           longer costs the second compile of an identical kernel that it used to.
-
-           Retired rather than repaired because there is no second float32 mode
-           worth maintaining: pure float32 is what the range protections in
-           ``components/`` gate on, it is what #1206 delivers, and the knob sat
-           dead for two months without a single report. Wiring it instead would
-           mean reviving a distinct mixed-precision path with its own gate
-           semantics and re-earning a speed claim that was never re-measured.
-
-           The casts it names were real until ``1e57d973d`` (2026-05-20) deleted
-           ``forward/_kernels/``; the kwarg, this docstring, the state field and
-           the signature entry survived that refactor, and the six casts did not.
-           This description previously promised "halves memory and gives ~1.5x
-           speedup with <0.1% accuracy loss", none of which has held since.
-
-           For float32 today use **pure** float32: enter a
-           ``jax.enable_x64(False)`` context. That is a different mechanism (it
-           changes JAX's default dtype rather than casting captured arrays), it is
-           the mode the float32 range protections in ``components/`` gate on, and
-           it is the one #1206 is making work end to end.
-
-           The argument is still accepted so that existing callers keep working,
-           nothing they compute was ever different, and it will be removed once
-           the warning has been in a release.
-
-        Independently of this knob, the multiplicative flux/distance seams
-        (photometry, spectrum, line flux projections) apply cosmological factors as
-        range-safe log offsets (see :mod:`tengri.utils.scale`), so float32 arrays do
-        not materialize out-of-range intermediates there.
     approx : dict or bool, optional
         Control which approximations enter the component chain. Default True enables
         all approximations (fastest). False disables all (forces exact path
@@ -2505,10 +3200,10 @@ class SEDModel:
            sample. Derived quantities are now computed from the SED's own age
            weights, so every value agrees to machine precision.
 
-           To change how the CSP is integrated, use the knob that does reach it:
-           ``sfh={'age_kernel': 'cic' | 'dsps'}`` (#964). ``tengri.list_age_kernels()``
-           is the live menu. Unlike this argument, that one measurably moves the
-           SED, 0.19% across SDSS *ugriz* for a double-power-law history.
+           The age-weight kernel that does reach the CSP is
+           ``sfh={'age_kernel': 'cic' | 'dsps'}`` (#964); since #2683 both names
+           select the same integration, so it moves no output either.
+           ``tengri.list_age_kernels()`` is the live menu.
 
     Attributes
     ----------
@@ -2607,69 +3302,124 @@ class SEDModel:
     # ``tests/regression/bug/test_band_integration_is_explicit.py``.
     _DEFAULT_APPROX: ClassVar[ApproxPolicy] = ApproxPolicy()
 
-    #: Maximum spectral resolution R = λ/Δλ for which the SpectrumPrecomp
-    #: per-pixel effective-wavelength LUT is trusted. Above this the model
-    #: falls back to the exact wave-grid path with a warning.
-    _SPECTRUM_PRECOMP_R_MAX: ClassVar[float] = 3000.0
+    def _spectrum_lut_active(self) -> bool:
+        """Whether the spectrum LUT families are in use for this model."""
+        return bool(
+            self._approx.get("spectrum_precomp")
+            and self.observation is not None
+            and self.observation.can_do_spectroscopy
+        )
 
-    @staticmethod
-    def _max_spectral_resolution(observation) -> float | None:
-        """Return the maximum spectral resolution R across the spectrum, or None.
+    def _fixed_sigma_v_kms(self) -> float | None:
+        """The Fixed stellar velocity dispersion [km/s], ``None`` when it is free.
 
-        Reads ``observation.spectroscopy.resolution`` (scalar or per-pixel
-        array). Returns ``None`` when no spectroscopy / resolution is set.
+        An undeclared ``sigma_v_kms`` is 0.0, as in :meth:`_get_sigma_v_kms`. The
+        spectrum LUT bakes a fixed value into its template table at build.
         """
-        if observation is None or not getattr(observation, "can_do_spectroscopy", False):
+        try:
+            dist = self.spec.get_distribution("sigma_v_kms")
+        except KeyError:
+            return 0.0
+        return float(dist.bounds[0]) if dist.is_fixed else None
+
+    def _spectrum_lut_sigma_v_kms(self) -> float | None:
+        """The dispersion the spectrum table bakes at build, ``None`` when none is baked.
+
+        Only a ``SpectrumPrecomp`` build pre-broadens its SSP table by the fixed
+        ``sigma_v_kms`` (#3489). The value is keyed in :meth:`compile_signature`
+        because ``spec`` is keyed without its fixed values, so two such models
+        differing only in that dispersion would otherwise share one kernel.
+        """
+        if not self._approx.get("spectrum_precomp"):
             return None
-        spectroscopy = getattr(observation, "spectroscopy", None)
-        resolution = getattr(spectroscopy, "resolution", None) if spectroscopy else None
-        if resolution is None:
+        return self._fixed_sigma_v_kms()
+
+    def _lattice_window_static(self, wave_obs_np):
+        """Static ln-lambda lattice for the velocity dispersion on this spectrum (#3436).
+
+        The redshift range is the fixed value, the catalog range, or the finite bounds of
+        the redshift prior. Returns ``None`` when the range is not static, so the projection
+        raises a clear error instead of spanning an unbounded lattice.
+        """
+        from tengri.observation.spectrum import lattice_span
+
+        if wave_obs_np is None:
             return None
-        return float(jnp.max(jnp.asarray(resolution)))
+        ends = _redshift_ends(self.spec, self._catalog_z_range)
+        if not ends or len(ends) > 2 or not np.all(np.isfinite(ends)):
+            return None
+        return lattice_span(np.asarray(wave_obs_np, dtype=np.float64), min(ends), max(ends))
+
+    def _spectrum_lut_serves_exactly(self, observation) -> bool:
+        """Whether the spectrum LUT can serve this spectrum channel exactly (#2958).
+
+        The single source of truth for the ``approx="auto"`` routing of a
+        spectroscopy or joint fit and for the joint promotion gate. The LUT serves
+        the channel exactly when all three hold:
+
+        - the pixel integral is not required (point-sampled pixels, or pixels no
+          wider than the model grid, #2530);
+        - ``sigma_v_kms`` is Fixed (a free one broadens the stellar sum on the full
+          model grid every draw, which is slower than the exact path);
+        - no banded resolution matrix is attached (the LUT applies only a per-pixel
+          instrument kernel).
+
+        Parameters
+        ----------
+        observation : Observation or None
+            Observation whose spectroscopy configures the pixels.
+
+        Returns
+        -------
+        bool
+            True if the spectrum channel may be served by :class:`SpectrumPrecomp`.
+        """
+        spectro = getattr(observation, "spectroscopy", None)
+        if spectro is None or getattr(spectro, "resolution_matrix", None) is not None:
+            return False
+        if self._spectrum_lut_needs_pixel_integral(observation):
+            return False
+        return self._fixed_sigma_v_kms() is not None
 
     def _resolve_wave_precomp(self, cfg) -> None:
         """Activate the photometry SSP × filter LUT for one ``WavePrecomp`` config.
 
-        The WavePrecomp LUT bakes the filter-convolution convention at build time
-        (ADR-0017). Only the photon-counting Bessell weight is threaded through the
-        component preintegration so far; refuse the energy convention rather than
-        silently producing Bessell fluxes. Shared by the single-object and the
-        composite ``(WavePrecomp, SpectrumPrecomp)`` paths (#610).
+        The LUT bakes the observation's :class:`~tengri.utils.band_projection.BandSpec` (filters,
+        filter convention, sub-band scheme) in at build time (ADR-0017); every builder reads
+        that one spec, so the photon-counting (Bessell) and energy (CIGALE) conventions are
+        both served. Shared by the single-object and the composite
+        ``(WavePrecomp, SpectrumPrecomp)`` paths (#610).
         """
-        _phot = getattr(self.observation, "photometry", None)
-        _conv = getattr(_phot, "convention", FilterConvention.BESSELL)
-        if _conv != FilterConvention.BESSELL:
-            raise NotImplementedError(
-                f"approx=WavePrecomp(...) currently supports only the photon-counting "
-                f"'bessell' convention, got convention={_conv!r}. Use the exact path "
-                f"(approx=None) for the energy/CIGALE convention."
-            )
         self._approx = self._approx.replace(wave_precomp=True)
 
     def _resolve_spectrum_precomp(self, cfg, observation) -> None:
         """Activate the per-pixel spectrum LUT for one ``SpectrumPrecomp`` config.
 
-        Valid for low-to-medium R, where the continuum is smooth across the pixel
-        kernel. At high R the kernel is narrower than the spectral features the
-        approximation assumes are flat, so fall back to the exact wave-grid path
-        (with a clear warning) rather than silently returning a biased spectrum.
+        The LUT applies the exact path's three stages (stellar velocity dispersion on
+        the model grid, IGM, instrument kernel on the pixels), so it holds at any
+        scalar or per-pixel resolution; a banded resolution matrix is the one case it
+        cannot carry and falls back to the exact path with a warning.
         Line-publishing nebular backends (Cue, CloudyGrid, …) are supported: their
         discrete ``line_waves``/``line_lums`` are grid-independent and survive the
         LUT path. Sets :attr:`_approx_config_spec` to the config (or ``None`` on the
-        R-fallback). Shared by the single-object and composite paths (#610).
+        resolution-matrix fallback). Shared by the single-object and composite paths (#610).
         """
-        r_max = self._max_spectral_resolution(observation)
-        if r_max is not None and r_max > self._SPECTRUM_PRECOMP_R_MAX:
+        spectro = getattr(observation, "spectroscopy", None)
+        if spectro is not None and not spectro.nebular_lines:
+            raise PrecomputeRefusal(
+                "approx=SpectrumPrecomp() cannot drop the nebular lines from the spectrum: "
+                "the per-pixel lookup table carries the nebular family whole. Use the exact "
+                "path (approx=None) with Spectroscopy(nebular_lines=False)."
+            )
+        if spectro is not None and getattr(spectro, "resolution_matrix", None) is not None:
+            # A banded operator is not a per-pixel scalar: the LUT cannot apply it, so the
+            # model takes the exact path and says so (#2958).
             import warnings
 
             warnings.warn(
-                f"approx=SpectrumPrecomp() requested but the spectrum "
-                f"resolution R≈{r_max:g} exceeds the SpectrumPrecomp limit "
-                f"of {self._SPECTRUM_PRECOMP_R_MAX}. The per-pixel "
-                f"effective-wavelength LUT is inaccurate near spectral "
-                f"features at this resolution, so the model falls back to "
-                f"the exact wave-grid path (no speed-up). Use approx=None "
-                f"to silence this, or down-bin the spectrum.",
+                "approx=SpectrumPrecomp() requested but the spectroscopy carries a banded "
+                "resolution matrix, which the per-pixel LUT cannot apply. The model falls "
+                "back to the exact path (no speed-up). Use approx=None to silence this.",
                 stacklevel=3,
             )
             self._approx = self._approx.replace(spectrum_precomp=False)
@@ -2677,8 +3427,18 @@ class SEDModel:
         else:
             self._approx = self._approx.replace(spectrum_precomp=True)
             self._approx_config_spec = cfg
+            if self._fixed_sigma_v_kms() is None:
+                import warnings
+
+                warnings.warn(
+                    "approx=SpectrumPrecomp() with a free sigma_v_kms broadens the stellar "
+                    "spectrum on the full model grid every draw, which costs roughly 15 times "
+                    "the exact path per gradient step; fixing sigma_v_kms keeps the lookup "
+                    "table cheap, and approx=None is faster for a free one.",
+                    stacklevel=3,
+                )
             if self._spectrum_lut_needs_pixel_integral(observation):
-                raise ValueError(
+                raise PrecomputeRefusal(
                     f"approx=SpectrumPrecomp() samples the model at the pixel "
                     f"centers, but resample="
                     f"{observation.spectroscopy.resample!r} resolves to the "
@@ -2688,6 +3448,48 @@ class SEDModel:
                     f"spectrum, or Spectroscopy(resample='point') to accept point "
                     f"sampling."
                 )
+
+    def _joint_spectrum_lut_promotion_blocked(self, observation) -> bool:
+        """Whether a joint observation keeps its spectrum channel on the exact path.
+
+        A joint observation promotes a photometry ``WavePrecomp`` onto the spectrum
+        LUT as well (the components publish both LUT families in one pass). The
+        promotion is skipped when the pixel integral is required
+        (:meth:`_spectrum_lut_needs_pixel_integral`, #2530), when ``sigma_v_kms``
+        is free, or when a banded resolution matrix is attached. The free-sigma_v
+        case is slower on the LUT (the stellar sum is broadened on the full model
+        grid per draw), so the spectrum channel stays exact and says so once. The
+        decision is :meth:`_spectrum_lut_serves_exactly`, shared with ``approx="auto"``.
+        An explicit ``SpectrumPrecomp()`` is never asked here; it is resolved earlier,
+        stays on the table and warns about the cost there.
+
+        Parameters
+        ----------
+        observation : Observation or None
+            Observation whose spectroscopy configures the pixels.
+
+        Returns
+        -------
+        bool
+            True if the spectrum channel must not be promoted onto the LUT.
+        """
+        if self._spectrum_lut_serves_exactly(observation):
+            return False
+        if self._fixed_sigma_v_kms() is None and not self._spectrum_lut_needs_pixel_integral(
+            observation
+        ):
+            import warnings
+
+            warnings.warn(
+                "The spectrum channel of this joint observation stays on the exact path "
+                "because sigma_v_kms is free: the lookup table would broaden the stellar "
+                "spectrum on the full model grid every draw, which is slower than the "
+                "exact path. Photometry keeps WavePrecomp. Pass "
+                "approx=(WavePrecomp(), SpectrumPrecomp()) to put the spectrum on the "
+                "lookup table anyway.",
+                stacklevel=4,
+            )
+        return True
 
     def _spectrum_lut_needs_pixel_integral(self, observation) -> bool:
         """Whether the spectrum channel resolves to the pixel integral (#2530).
@@ -2725,26 +3527,48 @@ class SEDModel:
         ssp_data,
         filters=None,
         observation=None,
-        precompute=True,
+        precompute=UNSET,
         forward_dtype="float64",
         approx=None,
         csp_integration="trapz",
         wave_chunk_size=None,
         agn_config=None,
-        strategy=None,
+        strategy=UNSET,
         compile=None,
+        z_runtime=False,
     ):
-        # ``strategy`` is accepted for backwards-compat signature but ignored;
-        # the kernel-selection strategy machinery was removed in 2026-05
-        # (kernel adapters deleted). ``predict_observables_jit`` is the only
-        # forward path now.
-        del strategy
+        # Retired kwargs. Both are still accepted so old call sites keep
+        # running, but neither changes the model: warn when a caller passes one.
+        if precompute is not UNSET:
+            warnings.warn(
+                f"SEDModel(precompute={precompute!r}) has no effect and is "
+                "deprecated: the model is identical either way. For the fast "
+                "photometry path pass approx=WavePrecomp(); for spectroscopy "
+                "pass approx=SpectrumPrecomp(). Omit the argument.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+        if strategy is not UNSET:
+            warnings.warn(
+                f"SEDModel(strategy={strategy!r}) has no effect and is "
+                "deprecated: the kernel-selection strategy machinery was removed "
+                "in 2026-05, and predict_observables_jit is the only forward path. "
+                "Omit the argument.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
         self._agn_config = agn_config
         # ── Observation ────────────────────────────────────────────
         observation, spec = self._init_observation(spec, filters, observation)
+        _validate_fracagn_requires_dust(spec)
+        _validate_ir_frac_window_has_fraction(spec)
+        _validate_nebular_lines_in_spectrum(spec, observation)
         self.observation = observation
         self.spec = spec
+        # Refuse a splat SSP before anything is built on it (#3350).
+        check_ssp_flux_not_splat(ssp_data.ssp_flux)
         self.ssp_data = ssp_data
+        self._band_tables: dict[str, dict[str, BandTable | Decline]] = {}
 
         # AGB circumstellar dust-shell weighting (#2534): a Fixed weight is
         # baked directly into a NEW ssp_data here, before anything (the
@@ -2762,23 +3586,16 @@ class SEDModel:
             _agb_dust_w = self.spec.get_fixed_values().get("agb_dust_weight", 1.0)
             self.ssp_data = bake_agb_dust_shell(self.ssp_data, float(_agb_dust_w))
         self._forward_dtype = jnp.dtype(forward_dtype)
-        if self._forward_dtype != jnp.dtype("float64"):
-            # Retired, not merely undocumented (#1433). The knob has cast nothing
-            # since ``1e57d973d`` deleted ``forward/_kernels/`` (2026-05-20), so
-            # accepting it silently hands the caller float64 arithmetic under a
-            # float32 name. Warn rather than raise: it is inert, so no result
-            # changes either way, and a hard error would break callers for whom
-            # nothing was ever different.
-            warnings.warn(
-                f"forward_dtype={str(self._forward_dtype)!r} is ignored and has been "
-                "since 2026-05-20 (#1433): it casts nothing, returns bit-identical "
-                "results to float64, and only costs an extra compile because it "
-                "still enters the model's cache key. For float32, run inside a "
-                "`with jax.enable_x64(False):` context; that is the mechanism the "
-                "float32 range protections in components/ are written against.",
-                DeprecationWarning,
-                stacklevel=2,
+        if self._forward_dtype not in (jnp.dtype("float64"), jnp.dtype("float32")):
+            raise ValueError(
+                f"forward_dtype must be 'float64' or 'float32', got {str(self._forward_dtype)!r}"
             )
+        # The tables are held in the requested precision and the observables leave in
+        # it. Parameters stay as given: a float32 parameter in a float64 chain turns
+        # the float32 range gates on and overflows the AGN luminosities.
+        self._ssp_data_as_given = self.ssp_data  # the probe memo keys on the grid, not its cast
+        if self._forward_dtype == jnp.dtype("float32"):
+            self.ssp_data = _cast_floats(self.ssp_data, self._forward_dtype)
         self._wave_chunk_size = wave_chunk_size
 
         # ── Observables NamedTuple (synthesized per model) ───────
@@ -2832,7 +3649,7 @@ class SEDModel:
             # attenuation never branches on filter_eff/spec_eff presence, so
             # the dense SED is always computed the same way either way.
             if (wave_cfgs or spec_cfgs) and getattr(spec, "dust_model", None) == "age_binned":
-                raise NotImplementedError(
+                raise PrecomputeRefusal(
                     "dust_attenuation={'type': 'age_binned'} has no WavePrecomp/"
                     "SpectrumPrecomp LUT support (#2528): the per-screen age-window "
                     "weights are not published to the precompute path. Use the "
@@ -2919,9 +3736,12 @@ class SEDModel:
         ):
             self._approx = self._approx.replace(wave_precomp=True)
             # The spectrum channel is promoted onto its LUT only when that LUT
-            # can serve it: pixels wider than the model grid stay on the exact
-            # path (#2530).
-            if not self._spectrum_lut_needs_pixel_integral(observation):
+            # can serve it: pixels wider than the model grid (#2530) or a free
+            # ``sigma_v_kms`` keep it on the exact path. An explicit
+            # ``SpectrumPrecomp()`` has already resolved above and is not asked.
+            if not self._approx.get(
+                "spectrum_precomp"
+            ) and not self._joint_spectrum_lut_promotion_blocked(observation):
                 self._approx = self._approx.replace(spectrum_precomp=True)
 
         # Free-redshift ztable auto-extension. ``ztable`` is an internal
@@ -2936,6 +3756,10 @@ class SEDModel:
         # single SEDModel handles many per-galaxy ``Fixed(z)`` values
         # without recompiling. See ``docs/dev/cross-compile-fixed-z-design.md``.
         self._catalog_z_range: tuple[float, float] | None = None
+        # Runtime redshift (#3505): z arrives through ``params`` at every call, so no
+        # build-time quantity may bake it. Set by ``with_runtime_redshift``; a
+        # catalog range implies it (checked below).
+        self._z_runtime: bool = bool(z_runtime)
         if self._approx["wave_precomp"]:
             redshift_dist = spec.get_distribution("redshift")
             # ``catalog_z_range`` is a WavePrecomp-only knob, so read it from the
@@ -2956,6 +3780,22 @@ class SEDModel:
                     self._catalog_z_range = (float(cz[0]), float(cz[1]))
             elif not redshift_dist.is_fixed:
                 self._approx = self._approx.replace(ztable=True)
+        if self._catalog_z_range is not None:
+            self._z_runtime = True
+        # A tabulated model needs the z-table range at build time (#3505): the table
+        # cannot cover an unbounded runtime redshift. Free redshift already takes the
+        # ztable branch above, so only a Fixed spec reaches here.
+        if (
+            self._z_runtime
+            and self._approx["wave_precomp"]
+            and self._catalog_z_range is None
+            and spec.get_distribution("redshift").is_fixed
+        ):
+            raise ValueError(
+                "z_runtime with WavePrecomp needs a redshift range: build with "
+                "WavePrecomp(catalog_z_range=(z_lo, z_hi)) or call "
+                "with_runtime_redshift((z_lo, z_hi))."
+            )
 
         # ── Stellar populations ───────────────────────────────────
         self._init_ssp(spec, ssp_data, csp_integration)
@@ -2969,7 +3809,10 @@ class SEDModel:
         # ── Metallicity ───────────────────────────────────────────
         param_map_deltas.append(self._init_metallicity(spec))
         self._validate_metallicity_bounds(spec, ssp_data)
-        self._validate_alpha_fe_identifiability(spec, ssp_data)
+        self._warn_young_top_metallicity(spec, ssp_data)
+        self._refuse_alpha_fe_without_alpha_axis(spec, ssp_data)
+        self._warn_alpha_fe_unconstrained(spec, ssp_data)
+        self._warn_sfh_beyond_oldest_template(spec, ssp_data)
 
         # ── AGB circumstellar dust-shell weighting (#2534) ─────────
         param_map_deltas.append(self._init_agb_dust_param_map(spec))
@@ -2990,6 +3833,7 @@ class SEDModel:
         # ── Multiwavelength (radio, X-ray, shock) ─────────────────
         param_map_deltas.append(self._init_multiwavelength(spec, ssp_data))
         self._validate_shock_coverage(spec)
+        self._warn_filter_coverage()
 
         # ── The polar reference's integration range (R66) ─────────
         # Runs here and not beside the ``spec``-only guards in ``build``
@@ -3009,6 +3853,9 @@ class SEDModel:
         # register plain identity mappings here (#1031: previously the auto-merged
         # ``cal_c*`` were free in the spec with no map entry → ParameterMapError).
         param_map_deltas.append(self._calibration_param_map(observation))
+        # The widths and offsets of named emission-line kinematic groups are
+        # dynamic in the same way: their names come from the observation (#3332).
+        param_map_deltas.append(self._eline_group_param_map(spec))
 
         # ── Cosmology (luminosity distance) ───────────────────────
         self._init_cosmology(spec)
@@ -3018,10 +3865,8 @@ class SEDModel:
 
         # ── Warm HDF5 grid caches BEFORE any JIT compilation ──────
         # (tracer-leak prevention; formerly the side-effect at the top of the
-        # retired ``_build_precomputed_data``, #620). ``precompute`` is now an
-        # accepted-but-ignored legacy kwarg, the fast path is opt-in via
-        # ``approx=WavePrecomp()`` / ``approx=SpectrumPrecomp()``.
-        del precompute
+        # retired ``_build_precomputed_data``, #620). The fast path is opt-in
+        # via ``approx=WavePrecomp()`` / ``approx=SpectrumPrecomp()``.
         self._warm_grid_caches()
 
         # ── Frozen runtime bundle for kernel layer (built BEFORE kernels) ──
@@ -3043,7 +3888,6 @@ class SEDModel:
             forward_dtype=self._forward_dtype,
             met_interp=self._met_interp,
             met_mode=self._met_mode,
-            z_interp=self._z_interp,
             lgmet_scatter=self._lgmet_scatter,
             sfh_fn=self._sfh_fn,
             sfh_internal_names=self._sfh_internal_names,
@@ -3065,7 +3909,9 @@ class SEDModel:
             radio_sfr_mode=getattr(self, "_radio_sfr_mode", None),
             radio_agn_model=getattr(self, "_radio_agn_model", None),
             radio_include_freefree=getattr(self, "_radio_include_freefree", None),
+            radio_ir_window=getattr(self, "_radio_ir_window", None),
             radio_sf_nu_ref=getattr(self, "_radio_sf_nu_ref", None),
+            radio_agn_loudness_ref=getattr(self, "_radio_agn_loudness_ref", None),
             z_fixed=self._z_fixed,
             dl_cm_fixed=self._dl_cm_fixed,
             param_map=self._param_map,
@@ -3088,6 +3934,9 @@ class SEDModel:
         # cleared by _invalidate_signature() from the two methods that change
         # structure after construction.
         self._signature_memo = None
+
+        # Owner-cached plot kernels (forward/draw_maps.map_draws), by method name.
+        self._draw_kernels = {}
 
         # AGB circumstellar dust-shell weighting (#2534): a free
         # agb_dust_weight can never build a precompute LUT (see the refusal
@@ -3124,79 +3973,37 @@ class SEDModel:
         # a user ``jax.jit(predict_photometry)`` trace, leaking tracers and
         # baking the LUT in as a constant (XLA constant-folds → ~100× slower).
         if self._approx.get("wave_precomp"):
-            # These precomputes are independent and fail independently. A single
-            # try around all of them meant one failure disabled the rest, and
-            # reported itself under the first one's warning, blaming the wrong
-            # subsystem.
-            #
-            # They do share one prerequisite -- the component chain -- and it has
-            # to be built outside them. Left inside the energy-balance try, a
-            # chain failure was announced as an energy-balance failure and then
-            # surfaced three more times as an AttributeError on the cache the
-            # failed build never set, so one root cause produced four warnings
-            # naming three subsystems that had not run. An error that names a
-            # missing attribute instead of the reason it is missing sends the
-            # reader to the wrong place.
-            chain = None
-            try:
+            # These precomputes are independent, but they share one prerequisite:
+            # the component chain, built first. A failing builder is a defect in
+            # the table it was asked for, not an optional absence, so it raises
+            # here. Falling back to the exact per-call path would produce correct
+            # numbers while hiding the defect (#2826 was a KeyError swallowed
+            # this way).
+            # One slope scope for the chain and the energy-balance LUT: each grid's native
+            # tangents are computed once for the whole build (#3541).
+            from tengri.components.stellar.sps.met_pchip import native_slope_scope
+
+            with native_slope_scope():
                 chain = self._cached_component_chain = self._build_component_chain()
-            except Exception as e:
-                warnings.warn(
-                    f"WavePrecomp precompute is unavailable: the component chain "
-                    f"could not be built ({e!r}). Every LUT below needs it, so all "
-                    "of them fall back to the exact per-call path (correct, but "
-                    "without the precomputed speedup).",
-                    UserWarning,
-                    stacklevel=2,
-                )
-                self._energy_balance_lut_cache = None
-                self._dust_band_response_cache = None
-                self._xray_term_response_cache = None
-                self._radio_term_response_cache = None
+                self._energy_balance_lut(chain)
+            # Every band table is filled into the memo here, eagerly, from chain0: a
+            # build inside a jit trace would see tracers, and the grid chain attached
+            # below must not be the one a table is built from.
+            self._band_table("dust_emission", "emission_band_response")
+            self._band_table("dust_emission", "emission_shape_table")
+            self._band_table("agn", "band_table")
+            # The CLOUDY band table is built here, eagerly, as the dust response
+            # above is: a build inside a jit trace would see tracers.
+            self._band_table("nebular", "band_table")
+            self._band_table("shock", "band_table")
 
-            if chain is not None:
-                try:
-                    self._energy_balance_lut(chain)
-                except Exception as e:
-                    # The exact full-wave energy-balance path is the correct fallback,
-                    # but it forfeits the speedup the astronomer opted into, so say so.
-                    warnings.warn(
-                        f"WavePrecomp energy-balance LUT precompute failed ({e!r}); "
-                        "falling back to the exact energy-balance path (correct, "
-                        "but without the precomputed-LUT speedup).",
-                        UserWarning,
-                        stacklevel=2,
-                    )
-                    self._energy_balance_lut_cache = None
-
-                try:
-                    self._dust_emission_band_response(chain)
-                except Exception as e:
-                    warnings.warn(
-                        f"WavePrecomp dust-emission band-response precompute failed "
-                        f"({e!r}); falling back to the exact per-call filter integral "
-                        "(correct, but without the precomputed-response speedup).",
-                        UserWarning,
-                        stacklevel=2,
-                    )
-                    self._dust_band_response_cache = None
-
-                # Derive which emitters in the chain implement the emission_terms
-                # contract rather than hardcoding ("xray", "radio"). Any additive
-                # emitter added in future automatically inherits the band-response
-                # optimization without silent performance regression.
-                for _emitter in _chain_implements_emission_terms(chain):
-                    try:
-                        self._additive_term_band_response(chain, _emitter)
-                    except Exception as e:
-                        warnings.warn(
-                            f"WavePrecomp {_emitter} term band-response precompute failed "
-                            f"({e!r}); falling back to the exact per-call filter integral "
-                            "(correct, but without the precomputed-response speedup).",
-                            UserWarning,
-                            stacklevel=2,
-                        )
-                        setattr(self, f"_{_emitter}_term_response_cache", None)
+            # Derive which emitters in the chain implement the emission_terms
+            # contract rather than hardcoding ("xray", "radio"). Any additive
+            # emitter added in future automatically inherits the band-response
+            # optimization without silent performance regression.
+            for _emitter in _chain_implements_emission_terms(chain):
+                self._band_table(_emitter, "term_band_response")
+                self._band_table(_emitter, "term_shape_table")
 
         # Build-time accuracy guard (#617): the photometry LUT bakes the
         # SSP×filter integral at zero dust and re-applies attenuation as a
@@ -3212,8 +4019,20 @@ class SEDModel:
         # This check was deferred from _init_agn until after the model is fully
         # constructed and predict_photometry is available. Run it before feature
         # precomp so errors are reported at the top of the build flow.
+        # A build that agrees with an earlier one on everything the probe reads
+        # inherits its verdict (#2914): the clone ``with_approx`` makes, or an
+        # equal spec rebuilt for another observation or projector.
         if self._needs_agn_lbol_flat_check:
-            self._check_agn_lbol_flat_direction(self.spec)
+            probe_key = _agn_lbol_probe_key(
+                self.spec,
+                self._ssp_data_as_given,
+                forward_dtype=self._forward_dtype,
+                csp_integration=csp_integration,
+                agn_config=self._agn_config,
+            )
+            if not _agn_lbol_probe_passed(probe_key):
+                self._check_agn_lbol_flat_direction(self.spec)
+                _remember_agn_lbol_probe(probe_key)
 
         # The emission-line precompute, if the astronomer asked for one. Last,
         # because it needs the nebular backend (``_init_nebular``) and the
@@ -3267,7 +4086,7 @@ class SEDModel:
             elif cue_like:
                 lines = []
             else:
-                raise ValueError(
+                raise PrecomputeRefusal(
                     "approx=FeaturePrecomp() has no emission lines to tabulate: the "
                     "Observation carries no line_fluxes and FeaturePrecomp(lines=...) "
                     "was not given. Either fit lines, Observation(..., "
@@ -3280,7 +4099,7 @@ class SEDModel:
             return
 
         if self._has_line_catalog():
-            raise ValueError(
+            raise PrecomputeRefusal(
                 f"approx=FeaturePrecomp() does not support the "
                 f"{type(backend).__name__} nebular backend: it publishes a discrete "
                 "line catalog but is not linear in Q_H, so neither the per-Q_H grid "
@@ -3308,30 +4127,46 @@ class SEDModel:
         """
         try:
             d = self.spec.get_distribution(name)
-        except Exception:
+        except KeyError:
             return 0.0
         if d is None:
             return 0.0
         if getattr(d, "is_fixed", False):
             try:
                 return float(d.value)
-            except Exception:
+            except (TypeError, ValueError):
                 return 0.0
         hi = getattr(d, "hi", None)
         return float(hi) if hi is not None else 1.0
 
+    def _passed_runtime(self, params) -> tuple[str, ...]:
+        """The runtime keys the caller supplied in ``params`` (#3505)."""
+        return tuple(k for k in self._runtime_keys if k in params)
+
+    @property
+    def _runtime_keys(self) -> tuple[str, ...]:
+        """Fixed keys the forward reads from ``params`` at call time (#3505)."""
+        return ("redshift",) if self._z_runtime else ()
+
     def _representative_redshift(self) -> float:
-        """A single representative redshift (fixed value or prior midpoint)."""
+        """A single representative redshift (fixed value or prior midpoint).
+
+        In catalog mode the Fixed redshift is a placeholder, so the midpoint of
+        ``catalog_z_range`` stands in for the per-galaxy redshift.
+        """
+        if self._catalog_z_range is not None:
+            z_lo, z_hi = self._catalog_z_range
+            return 0.5 * (float(z_lo) + float(z_hi))
         try:
             d = self.spec.get_distribution("redshift")
-        except Exception:
+        except KeyError:
             return float(getattr(self, "_z_fixed", 0.0) or 0.0)
         if d is None:
             return float(getattr(self, "_z_fixed", 0.0) or 0.0)
         if getattr(d, "is_fixed", False):
             try:
                 return float(d.value)
-            except Exception:
+            except (TypeError, ValueError):
                 return 0.0
         lo, hi = getattr(d, "lo", None), getattr(d, "hi", None)
         if lo is not None and hi is not None:
@@ -3374,22 +4209,32 @@ class SEDModel:
             return
         # Dust screen with potentially non-trivial optical depth? (Zero dust →
         # the LUT is exact, so there is nothing to warn about.)
-        if (
-            max(self._max_plausible_tau("dust_tau_diff"), self._max_plausible_tau("dust_tau_bc"))
-            < 0.1
-        ):
+        if getattr(self, "_dust_parameterization", "tau_bc_diff") == "tauv_mu":
+            # mu <= 1, so both screens are at most tau_V.
+            depth = self._max_plausible_tau("dust_tau_v")
+        else:
+            depth = max(
+                self._max_plausible_tau("dust_tau_diff"), self._max_plausible_tau("dust_tau_bc")
+            )
+        if depth < 0.1:
             return
         z_rep = self._representative_redshift()
         names = list(getattr(self.observation.photometry, "names", []) or [])
+        from tengri.utils.band_projection import BandSpec
+
+        # The band pivot under the observation's own convention, read from the BandSpec the
+        # table builders use, so the warning names the wavelength the dust law is misjudged at.
+        pivots_obs = BandSpec(
+            filters=(self.filter_waves, self.filter_trans),
+            convention=self.observation.photometry.convention,
+            n_subbands=None,
+            lyc_gate=False,
+        ).pivot_wavelengths()
         blue: list[tuple[str, float]] = []
         for i, (w, t) in enumerate(zip(self.filter_waves, self.filter_trans)):
-            w = jnp.asarray(w)
-            t = jnp.asarray(t)
-            denom = float(jnp.sum(t * w))
-            if denom <= 0.0:
+            if float(jnp.sum(jnp.asarray(t) * jnp.asarray(w))) <= 0.0:
                 continue
-            # Bessell photon-counting pivot ∫ λ²T dλ / ∫ λT dλ (observed frame).
-            lam_eff_rest = float(jnp.sum(t * w * w) / denom) / (1.0 + z_rep)
+            lam_eff_rest = float(pivots_obs[i]) / (1.0 + z_rep)
             if lam_eff_rest < 2000.0:  # rest-UV: Calzetti steepens / is extrapolated
                 blue.append((names[i] if i < len(names) else f"band[{i}]", lam_eff_rest))
         if not blue:
@@ -3612,8 +4457,11 @@ class SEDModel:
                 spec = spec.with_params(**obs_params)
         elif filters is not None:
             from tengri.observation.photometry_config import Photometry
+            from tengri.utils.filter_convention import FilterConvention
 
-            observation = Observation(photometry=Photometry.from_filter_set(filters))
+            observation = Observation(
+                photometry=Photometry.from_filter_set(filters, convention=FilterConvention.BESSELL)
+            )
 
         return observation, spec
 
@@ -3677,15 +4525,10 @@ class SEDModel:
 
     def _init_ssp(self, spec, ssp_data, csp_integration):
         """Set up SSP grid, CSP integration, and log-age grid."""
-        self._met_interp = getattr(spec, "met_interp", "linear")
+        self._met_interp = spec.met_interp
         self._lgmet_scatter = float(getattr(spec, "lgmet_scatter", 0.1))
-        # Redshift-table interpolation mode for free-z inference.
-        # "linear" → piecewise-linear (C^0 gradient, kinks at grid nodes).
-        # "smooth" → triweight kernel (C^2 gradient), recommended for NUTS/HMC
-        # when redshift is a free parameter. See `interpolate_ztable_smooth`
-        # in components/sps/precompute.py.
-        self._z_interp = getattr(spec, "z_interp", "linear")
 
+        _validate_ssp_age_axis_units(ssp_data.ssp_lg_age_gyr)
         self.ssp_log_ages_yr = ssp_data.ssp_lg_age_gyr + 9.0
         self.ssp_ages_yr = 10.0**self.ssp_log_ages_yr
 
@@ -3788,7 +4631,7 @@ class SEDModel:
         # Return the base param_map delta (built param_map + dust-model selection)
         return _build_param_map(
             spec.mean_sfh_type,
-            dust_model=getattr(spec, "dust_model", "two_component"),
+            dust_model=spec.dust_model,
             dust_screens=getattr(spec, "dust_screens", ()),
             dust_nebular_screen=getattr(spec, "dust_nebular_screen", "birth_cloud"),
             dust_law_neb=getattr(spec, "dust_law_neb", None),
@@ -3802,12 +4645,8 @@ class SEDModel:
         dict[str, tuple[str, float, float]]
             Parameter map deltas for metallicity handling.
 
-        Raises
-        ------
-        NotImplementedError
-            If alpha_fe_evolving=True, which is currently not supported (#1767).
         """
-        self._met_mode = getattr(spec, "met_mode", "delta")
+        self._met_mode = spec.met_mode
         # _met_mode checked directly: "ramp" for evolving, "chem_evol" for chemical evolution
 
         from tengri.components.stellar.sfh.met_registry import resolve_met
@@ -3821,24 +4660,9 @@ class SEDModel:
         else:
             delta.update(met_param_map)
 
-        self._alpha_fe_evolving = getattr(spec, "alpha_fe_evolving", False)
-        if self._alpha_fe_evolving:
-            # #1767: Per-age alpha-enhancement requires wiring compute_alpha_fe_evolving
-            # through the stellar component's SED production pipeline. Currently the
-            # mechanism accepts only a scalar met_alpha_fe, which is applied uniformly
-            # to all ages (either via SSP grid interpolation or effective-metallicity
-            # calculation). Supporting a per-age ramp would require architectural
-            # changes: propagating per-age arrays through the age-weight loop and
-            # modifying effective_metallicity / interpolate_alpha_only to work per-age.
-            raise NotImplementedError(
-                "alpha_fe_evolving=True is not yet supported (#1767). "
-                "The stellar component currently accepts only a scalar "
-                "met_alpha_fe [alpha/Fe] applied uniformly to all ages. "
-                "To model alpha enhancement, use alpha_fe_evolving=False "
-                "(the default) and set met_alpha_fe to a Fixed or free scalar value. "
-                "Per-age alpha ramping from alpha_fe_old to alpha_fe_young requires "
-                "architectural extensions currently under development."
-            )
+        # #1767 / #2250: a per-age [alpha/Fe] ramp is carried by the stellar component
+        # (alpha bracket per SSP age, see StellarSEDComponent._alpha_fe_at_ages).
+        self._alpha_fe_evolving = bool(spec.alpha_fe_evolving)
 
         return delta
 
@@ -3960,84 +4784,268 @@ class SEDModel:
                         stacklevel=3,
                     )
 
-    def _validate_alpha_fe_identifiability(self, spec, ssp_data):
-        """Warn if a free ``met_alpha_fe`` cannot be identified by this model.
+    def _warn_alpha_fe_unconstrained(self, spec, ssp_data):
+        """Warn once per build when a free [alpha/Fe] has no observation to constrain it (#3487).
 
-        ``[alpha/Fe]`` is a real, independently-interpolated axis only when the
-        SSP grid carries one (:func:`has_alpha_grid`, the 4D path of #226).
-        Without it, ``met_alpha_fe`` reaches the SED solely through
-        :func:`effective_metallicity`, and only from the ``"delta"`` metallicity
-        branch. That leaves two distinct failures, both silent today:
-
-        * **Any non-delta metallicity model** never reads ``met_alpha_fe`` at
-          all. Measured on a 3D grid, sweeping 0.0 -> 0.6 under ``"ramp"`` and
-          ``"two_step"``: ``numpy.array_equal`` returns ``True`` and
-          ``d(sum SED)/d(alpha)`` is exactly ``0.0`` (issue #1764). The
-          parameter is still accepted as free, so the reported posterior is the
-          prior.
-        * **Delta metallicity** folds it in as a pure additive shift,
-          ``log_z_eff = met_logzsol + 0.75 * met_alpha_fe``, so freeing it
-          alongside ``met_logzsol`` gives an exactly flat ridge (issue #1095).
-
-        This check needs three facts that live in three objects, the grid
-        (``ssp_data``), the metallicity mode (``self._met_mode``), and which
-        parameters are free (``spec``), which is why it belongs here and not on
-        the parameter declaration: :class:`Parameters` cannot see ``ssp_data``,
-        so a guard placed there would fire falsely on every 4D grid.
-
-        Warns rather than raises, matching :meth:`_validate_metallicity_bounds`:
-        the forward model is correct in every case, and both configurations are
-        legitimate if the user wants them.
+        Runs after :meth:`_refuse_alpha_fe_without_alpha_axis`, so a free [alpha/Fe] on a
+        3-D grid has already been refused. Spectral indices always constrain it. Otherwise
+        a spectrum must resolve the Mg b / Fe window (R of at least 1000) and cover the
+        4800-5400 A rest-frame window at every redshift the model can take. Photometry,
+        line fluxes, and a spectrum that misses either test leave the posterior on the
+        prior. The warning names every free [alpha/Fe] parameter.
         """
-        if ssp_data is None:
-            return  # synthetic / placeholder construction path
+        from tengri.components.stellar.sps.dsps_wrapper import has_alpha_grid
+        from tengri.parameters.groups import _ALPHA_FE_PARAMS
+
+        # A model built without an observation has nothing to fit yet, so nothing to judge.
+        if self.observation is None or ssp_data is None or not has_alpha_grid(ssp_data):
+            return
+        free = [name for name in _ALPHA_FE_PARAMS if name in spec.free_params]
+        if not free:
+            return
+        findings, measurements = _alpha_fe_observation_findings(
+            spec, self.observation, self._catalog_z_range
+        )
+        if not findings:
+            return
+        lo, hi = _ALPHA_FE_REST_WINDOW_AA
+        text = (
+            f"[alpha/Fe] is free ({', '.join(free)}), but the observation cannot constrain it: "
+            f"{'; '.join(findings)}. [alpha/Fe] is constrained by the Mg b / Fe features at "
+            f"{lo:.0f}-{hi:.0f} A rest frame, which needs a spectrum that resolves them "
+            f"(R >= {_ALPHA_FE_MIN_RESOLVING_POWER:.0f}) and covers that window, or spectral "
+            "indices. The posterior will follow the prior."
+        )
+        warn_measured(text, AlphaFeUnconstrainedWarning, stacklevel=3, **measurements)
+
+    def _warn_young_top_metallicity(self, spec, ssp_data):
+        """Warn once per build when the metallicity weights can reach the truncated top node.
+
+        The loader holds the metallicity at the highest complete node at young ages (or,
+        with ``top_z='raw'``, does not), see
+        :mod:`tengri.components.stellar.sps.top_z_validity`. The condition depends only on
+        the declared metallicity ranges and the grid's recorded bin edge, so it is decided
+        here, once, outside any trace. Ages below the limit cannot be excluded by a prior,
+        so the metallicity alone triggers it: the warning fires exactly when the prior's
+        upper bound plus the span of the scatter kernel (3 sigma at the scatter's upper
+        bound) exceeds the lower edge of the top node's metallicity bin, the first
+        metallicity at which the node's weight is nonzero.
+        """
+        validity = getattr(ssp_data, "top_z", None)
+        if validity is None:
+            return
+        from tengri.components.stellar.sps.top_z_validity import (
+            YoungTopMetallicityWarning,
+            reach_warning_text,
+        )
 
         distributions = getattr(spec, "_distributions", {})
-        alpha_dist = distributions.get("met_alpha_fe")
-        if alpha_dist is None or alpha_dist.is_fixed:
+        scatter = distributions.get("met_logzsol_scatter")
+        scatter_hi = 0.0
+        if scatter is not None:
+            scatter_hi = float(scatter.value) if scatter.is_fixed else float(scatter.hi)
+        for name in self._MET_LOGZSOL_PARAM_NAMES:
+            dist = distributions.get(name)
+            if dist is None:
+                continue
+            hi = float(dist.value) if dist.is_fixed else float(dist.hi)
+            text = reach_warning_text(validity, hi + LOG10_ZSUN, name, scatter_hi)
+            if text is not None:
+                warn_measured(
+                    text,
+                    YoungTopMetallicityWarning,
+                    max_logzsol=hi,
+                    stacklevel=3,
+                )
+                return
+
+    def filter_coverage_redshifts(self) -> tuple[float, ...]:
+        """Redshifts at which the band-coverage check is made (#2620).
+
+        The fixed redshift, or the finite ends of a free redshift prior, together
+        with the ends of ``catalog_z_range`` when one is set. Duplicates are
+        dropped and the order is preserved.
+
+        Returns
+        -------
+        tuple of float
+            Redshifts [dimensionless], possibly empty when no redshift is declared.
+        """
+        zs: list[float] = []
+        try:
+            dist = self.spec.get_distribution("redshift")
+        except (KeyError, AttributeError, TypeError, ValueError, NotImplementedError):
+            dist = None
+        if dist is not None:
+            if dist.is_fixed:
+                zs.append(float(dist.bounds[0]))
+            else:
+                zs.extend(float(b) for b in dist.bounds if np.isfinite(b))
+        if self._catalog_z_range is not None:
+            zs.extend(float(z) for z in self._catalog_z_range)
+        return tuple(dict.fromkeys(zs))
+
+    def observed_axis_range(self, z: float) -> tuple[float, float]:
+        """Span of the model's observed-frame wavelength axis at redshift ``z`` (#2620).
+
+        Parameters
+        ----------
+        z : float
+            Redshift [dimensionless].
+
+        Returns
+        -------
+        tuple of float
+            ``(min, max)`` of ``wavelengths * (1 + z)`` [Angstrom].
+        """
+        axis = np.asarray(self.wavelengths, dtype=float) * (1.0 + float(z))
+        return float(axis.min()), float(axis.max())
+
+    def filter_coverage_at(self, z: float) -> np.ndarray | None:
+        """Per-band out-of-axis fraction at redshift ``z`` (#2620).
+
+        Parameters
+        ----------
+        z : float
+            Redshift [dimensionless].
+
+        Returns
+        -------
+        ndarray, shape (n_filters,) or None
+            Fraction of each band's weighted transmission beyond the observed axis
+            (see :func:`~tengri.observation.photometry.filter_coverage_fraction`);
+            ``None`` when the model has no photometry.
+        """
+        phot = self._photometry_or_none()
+        if phot is None:
+            return None
+        axis = np.asarray(self.wavelengths, dtype=float) * (1.0 + float(z))
+        return filter_coverage_fraction(
+            phot.filter_waves, phot.filter_trans, axis, convention=phot.convention
+        )
+
+    def _photometry_or_none(self):
+        """The configured photometry block, or ``None`` when there is none."""
+        obs = self.observation
+        if obs is None or not getattr(obs, "can_do_photometry", False):
+            return None
+        return obs.photometry
+
+    def _warn_filter_coverage(self) -> None:
+        """Warn once per checked redshift when a band reaches past the axis (#2620).
+
+        Runs at construction over the declared redshifts only, so nothing is traced
+        and nothing raises: a model with an uncovered band is still a valid model.
+        The fitters refuse such a band unless it is masked in the data.
+        """
+        phot = self._photometry_or_none()
+        if phot is None:
+            return
+        names = [getattr(f, "name", f"band {k}") for k, f in enumerate(phot.filters)]
+        for z in self.filter_coverage_redshifts():
+            frac = self.filter_coverage_at(z)
+            over = np.flatnonzero(frac > FILTER_COVERAGE_TOLERANCE)
+            if over.size == 0:
+                continue
+            lo, hi = self.observed_axis_range(z)
+            described = ", ".join(f"{names[k]} ({frac[k]:.3g})" for k in over)
+            warn_measured(
+                f"Photometric band(s) {described} extend beyond the model's observed-frame "
+                f"wavelength axis [{lo:.4g}, {hi:.4g}] Angstrom at z={z:g}. The model SED is "
+                f"zero outside that range, so the band's flux is the covered share only, "
+                f"or zero. Fitters refuse such a band unless it is masked in the data. "
+                f"Use an SSP grid or component that reaches the band, or drop the band.",
+                FilterCoverageWarning,
+                stacklevel=3,
+                redshift=z,
+                axis_min_aa=lo,
+                axis_max_aa=hi,
+                n_bands_beyond=int(over.size),
+            )
+
+    def _warn_sfh_beyond_oldest_template(self, spec, ssp_data):
+        """Warn once per build when ``age_at_z`` can exceed the oldest SSP template (#2714).
+
+        A star formed before the grid's oldest template is assigned to that
+        template by both age kernels (mass is conserved, colors are those of the
+        oldest template). The condition depends only on the declared redshift
+        range and the grid, so it is decided here, once, from
+        ``age_at_z(z_min) > oldest template age``; nothing runs per call and
+        nothing is traced, so it is silent under ``jax.jit``.
+        """
+        if ssp_data is None:
+            return
+        try:
+            redshift_dist = spec.get_distribution("redshift")
+            z_min = float(redshift_dist.bounds[0])
+        except (KeyError, AttributeError, TypeError, ValueError, NotImplementedError):
+            return  # no concrete redshift range declared (per-galaxy redshift column)
+        lg_ages = np.asarray(ssp_data.ssp_lg_age_gyr)
+        oldest_gyr = float(10.0 ** lg_ages[np.isfinite(lg_ages)].max())
+        age_gyr = float(age_at_z(z_min))
+        if age_gyr <= oldest_gyr:
+            return
+        warn_measured(
+            f"The SSP grid's oldest template is {oldest_gyr:.3f} Gyr but the universe is "
+            f"{age_gyr:.3f} Gyr old at redshift {z_min:g}. Stars formed in that gap are "
+            f"older than every template, so both age kernels assign them to the oldest "
+            f"one: the formed mass is conserved, and those stars carry the colors of a "
+            f"{oldest_gyr:.3f} Gyr population. Use a grid whose oldest template reaches "
+            f"{age_gyr:.3f} Gyr (e.g. MIST) to remove the approximation.",
+            SFHBeyondOldestTemplateWarning,
+            stacklevel=3,
+            oldest_template_gyr=oldest_gyr,
+            age_at_z_gyr=age_gyr,
+            z_min=z_min,
+        )
+
+    def _refuse_alpha_fe_without_alpha_axis(self, spec, ssp_data):
+        """Refuse a non-zero ``met_alpha_fe`` on an SSP grid with no [alpha/Fe] axis.
+
+        ``[alpha/Fe]`` is a real, independently-interpolated axis only when the
+        SSP grid carries one (:func:`has_alpha_grid`, the 4D path of #226). A 3D
+        grid stores one scaled-solar template per metallicity node, and
+        ``met_logzsol`` is the total metallicity on it, so ``met_alpha_fe``
+        would have no effect. A parameter that is accepted and does nothing is
+        refused at build, whatever the metallicity mode (#3411).
+
+        A free ``met_alpha_fe`` and a ``Fixed`` value other than zero are both
+        refused. ``Fixed(0.0)``, the declared default, builds silently.
+        """
+        if ssp_data is None:  # synthetic / placeholder construction path
             return
 
-        from tengri.components.stellar.sps.dsps_wrapper import (
-            _ALPHA_TO_Z_COEFF,
-            has_alpha_grid,
-        )
+        from tengri.components.stellar.sps.dsps_wrapper import has_alpha_grid
+
+        distributions = getattr(spec, "_distributions", {})
+        if getattr(spec, "alpha_fe_evolving", False) and not has_alpha_grid(ssp_data):
+            raise ParameterError(
+                f"alpha_fe_evolving=True needs an SSP grid with an [alpha/Fe] axis, but the SSP "
+                f"grid {ssp_data.source or 'in use'!r} is a 3-D grid. A per-age [alpha/Fe] ramp "
+                "has no template to read on a 3-D grid. Use an alpha-enhanced 4-D grid (a name "
+                "containing '_afe'; see tengri.list_remote_ssps()), or set "
+                "alpha_fe_evolving=False."
+            )
+        alpha_dist = distributions.get("met_alpha_fe")
+        if alpha_dist is None:
+            return
 
         if has_alpha_grid(ssp_data):
             return  # 4D grid: [alpha/Fe] interpolates a real axis (#226)
 
-        met_mode = str(self._met_mode)
-        if met_mode != "delta":
-            warn_measured(
-                f"met_alpha_fe is free, but metallicity mode {met_mode!r} never "
-                f"reads it. On an SSP grid with no [alpha/Fe] axis the "
-                f"enhancement is applied only in the 'delta' branch, so "
-                f"d(SED)/d(met_alpha_fe) is exactly 0.0: no gradient-based "
-                f"sampler can move it and the reported posterior is the prior "
-                f"(issue #1764). Use met_mode='delta', pin met_alpha_fe with "
-                f"Fixed(...), or load an SSP grid carrying an [alpha/Fe] axis.",
-                DeadGradientParameterWarning,
-                gradient=0.0,
-                stacklevel=3,
-            )
+        if alpha_dist.is_fixed and float(alpha_dist.value) == 0.0:
             return
 
-        logzsol_dist = distributions.get("met_logzsol")
-        if logzsol_dist is not None and not logzsol_dist.is_fixed:
-            warn_measured(
-                f"met_alpha_fe and met_logzsol are both free, but this SSP grid "
-                f"has no [alpha/Fe] axis, so [alpha/Fe] enters only as an "
-                f"additive shift of the effective metallicity: log_z_eff = "
-                f"met_logzsol + {_ALPHA_TO_Z_COEFF} * met_alpha_fe. The pair is "
-                f"exactly degenerate, the likelihood is flat along "
-                f"met_logzsol + {_ALPHA_TO_Z_COEFF} * met_alpha_fe = const, and "
-                f"a Laplace fit assigns that direction the variance its "
-                f"eigenvalue floor implies rather than a measured one (issues "
-                f"#1095, #1515). Free one or the other, or load an SSP grid "
-                f"carrying an [alpha/Fe] axis.",
-                DegenerateParameterPairWarning,
-                coefficient=_ALPHA_TO_Z_COEFF,
-                stacklevel=3,
-            )
+        requested = f"Fixed({float(alpha_dist.value)})" if alpha_dist.is_fixed else "free"
+        grid_name = ssp_data.source or "in use"
+        raise ParameterError(
+            f"met_alpha_fe is {requested}, but the SSP grid {grid_name!r} has no [alpha/Fe] axis "
+            "(it is a 3-D grid). Its metallicity nodes are total Z and carry no "
+            "alpha-enhanced templates, so met_alpha_fe would not change the SED. "
+            "Use an alpha-enhanced 4-D grid (a name containing '_afe'; "
+            "see tengri.list_remote_ssps()), or remove met_alpha_fe, or hold it "
+            "at Fixed(0.0)."
+        )
 
     def _init_dust(self, spec):
         """Configure dust attenuation laws, nebular dust, and dust emission.
@@ -4047,7 +5055,7 @@ class SEDModel:
         dict[str, tuple[str, float, float]]
             Parameter map deltas for dust components.
         """
-        self._dust_model = getattr(spec, "dust_model", "two_component")
+        self._dust_model = spec.dust_model
         self._dust_scheme = getattr(spec, "dust_approx", "fast")
 
         # WG00 (dust_type=3) structural selectors, static strings threaded into
@@ -4091,14 +5099,21 @@ class SEDModel:
         self._dust_lyc_in_energy_balance = bool(getattr(spec, "dust_lyc_in_energy_balance", False))
         # Age-selective LyC escape geometry (#2529). See DustSEDComponent.
         self._dust_lyc_escape_geometry = str(getattr(spec, "dust_lyc_escape_geometry", "screened"))
+        # Evaluation order of the two-component age mixture (same model; a
+        # different graph). See DustSEDComponentConfig.age_mixture.
+        self._dust_age_mixture = str(getattr(spec, "dust_age_mixture", "grouped"))
         # Young/old split: birth-cloud dispersal age [yr] and the dispersal width
         # [dex] of every age edge (0 = hard step). See stellar/age_boundary.py.
         self._dust_t_birth_yr = float(getattr(spec, "dust_t_birth_yr", 1e7))
         self._dust_transition_width_dex = float(getattr(spec, "dust_transition_width_dex", 0.0))
+        # Screen-depth parameterization of the two-component screens (#3176).
+        self._dust_parameterization = str(getattr(spec, "dust_parameterization", "tau_bc_diff"))
         # Opt-in single-pass diffuse-screen attenuation of re-emitted IR dust
         # emission (#2533). When True, emitted photons pass through the diffuse
         # dust screen once. Default False (off, bit-identical).
         self._dust_ir_diffuse_screen = bool(getattr(spec, "dust_ir_diffuse_screen", False))
+        # Opt-in CMB heating / contrast of a tabulated IR model (#2766).
+        self._dust_ir_cmb = bool(getattr(spec, "dust_ir_cmb", False))
 
         # Dust law resolution. Skip for dust_model='off' or 'wg00' (wg00 has no
         # attenuation law; 'off' means no dust at all). Both store placeholder
@@ -4188,9 +5203,11 @@ class SEDModel:
         dict[str, tuple[str, float, float]]
             Parameter map deltas for nebular components.
         """
+        from tengri.components.nebular._models import build_nebular_backend
+
         delta = {}
 
-        if spec.nebular_mode in ("cloudy", "cue", "cb19"):
+        if spec.nebular_mode in ("cloudy", "cue", "cb19", "gutkin16"):
             # ``_NEBULAR_IDENTITY_PARAMS`` removed in Step B (ADR-deepening
             # 2026-05-18); the registry-driven auto-derive in
             # ``_build_param_map`` covers the identity entries. The
@@ -4208,8 +5225,6 @@ class SEDModel:
             spec.nebular_mode if spec.nebular_mode not in ("off", "ssp") else None
         )
         if spec.nebular_mode == "cue":
-            from tengri.components.nebular import CueBackend
-
             # Cue-specific abundance + ionizing-spectrum free params. These
             # are validated by Parameters but were silently stripped by
             # translate.get_internal_params before being registered here.
@@ -4223,129 +5238,10 @@ class SEDModel:
             for name in _CUE_IONSPEC_IDENTITY_PARAMS:
                 if name in _user_params:
                     delta[name] = (name, 1.0, 0.0)
-            self._nebular_backend = CueBackend(
-                spec.cue_weights_path,
-                ssp_data=ssp_data,
-                nitrogen=getattr(spec, "cue_nitrogen", "absolute"),
-            )
-        elif spec.nebular_mode == "cloudy":
-            from tengri.components.nebular import CloudyGridBackend
 
-            self._nebular_backend = CloudyGridBackend(spec.cloudy_grid_path, ssp_data)
-        elif spec.nebular_mode == "cb19":
-            # Bug A in #361: ``neb={'type': 'cb19'}`` used to fall through
-            # to the BakedIn ``else`` branch, leaving the user with a model
-            # whose ``_nebular_backend`` was the wrong class, every line
-            # accessor then returned NaN with no warning. Dispatch explicitly.
-            from tengri.components.nebular import CB19Backend
-            from tengri.components.nebular.cloudy_cb19 import check_cb19_free_params
-
-            # Build kwargs from non-None user-supplied values only (#2220),
-            # mirroring the ``mappings`` branch below: constructor defaults
-            # are the single source of truth when ``grid`` was not given.
-            kwargs = {"ssp_data": ssp_data}
-            if spec.nebular_cb19_grid_path is not None:
-                kwargs["grid_path"] = spec.nebular_cb19_grid_path
-            self._nebular_backend = CB19Backend(**kwargs)
-            # #2181: the grid's own axes decide which nebular parameters can
-            # move the prediction. On the flat placeholder grid all five are
-            # constant, so a fit explores them against a likelihood that is
-            # bit-exactly flat and reports the prior back as a posterior.
-            # Refuse at construction rather than at the end of a fit.
-            check_cb19_free_params(
-                self._nebular_backend.grid,
-                spec.free_params,
-                grid_path=self._nebular_backend.grid_path,
-            )
-        elif spec.nebular_mode == "mappings":
-            # MAPPINGS V photoionization grid (Flury et al. 2024). Stellar model,
-            # density structure, and ionizing source warning are configurable.
-            from tengri.components.nebular import MappingsPhotoStellarBackend
-
-            # Build kwargs from non-None user-supplied values only; constructor defaults
-            # are the single source of truth.
-            kwargs = {"ssp_data": ssp_data}
-            if spec.nebular_mappings_grid_path is not None:
-                kwargs["grid_path"] = spec.nebular_mappings_grid_path
-            if spec.nebular_mappings_model is not None:
-                kwargs["model"] = spec.nebular_mappings_model
-            if spec.nebular_mappings_density is not None:
-                kwargs["density"] = spec.nebular_mappings_density
-            if spec.nebular_mappings_ionizing_source_warning is not None:
-                kwargs["ionizing_source_warning"] = spec.nebular_mappings_ionizing_source_warning
-
-            self._nebular_backend = MappingsPhotoStellarBackend(**kwargs)
-
-            # Validate grid completeness (issue #2082): the grid file contains 51.2%
-            # NaN in logHB_per_logq, making it unsuitable for predictions.
-            logHB = np.asarray(self._nebular_backend.grid.logHB_per_logq)
-            nan_count = np.sum(~np.isfinite(logHB))
-            total_count = logHB.size
-            nan_frac = float(nan_count / total_count)
-            if nan_frac > 0.01:  # More than 1% NaN indicates incomplete grid
-                grid_path = spec.nebular_mappings_grid_path or "data/flury2024_grids.h5"
-                raise TengriIOError(
-                    f"MAPPINGS V stellar grid data is incomplete. "
-                    f"The file {grid_path} contains {100 * nan_frac:.1f}% NaN values "
-                    f"in logHB_per_logq ({nan_count}/{total_count} cells). "
-                    f"This indicates the grid was not fully computed. The grid must be "
-                    f"regenerated using scripts/build_flury2024_grids.py before this "
-                    f"backend can emit valid predictions. See GitHub issue #2082."
-                )
-        elif spec.nebular_mode == "mappings_agn":
-            # MAPPINGS V AGN photoionization grid (Flury et al. 2024). AGN grids
-            # use OPTXAGNF ionizing source, density structure and ionizing source
-            # warning are configurable.
-            from tengri.components.nebular import MappingsPhotoAGNBackend
-
-            # Build kwargs from non-None user-supplied values only; constructor defaults
-            # are the single source of truth.
-            kwargs = {}
-            if spec.nebular_mappings_agn_grid_path is not None:
-                kwargs["grid_path"] = spec.nebular_mappings_agn_grid_path
-            if spec.nebular_mappings_agn_density is not None:
-                kwargs["density"] = spec.nebular_mappings_agn_density
-            if spec.nebular_mappings_agn_ionizing_source_warning is not None:
-                warn_setting = spec.nebular_mappings_agn_ionizing_source_warning
-                kwargs["ionizing_source_warning"] = warn_setting
-
-            self._nebular_backend = MappingsPhotoAGNBackend(**kwargs)
-
-            # Model protocol refusal (issue #2082): MappingsPhotoAGNBackend does not
-            # implement predict_nebular_sed(), which the forward path calls. The AGN
-            # ionizing source parameters (agn_log_lbol, agn_logedd, agn_logmbh) are
-            # required to wire the interface.
-            raise ValueError(
-                "MappingsPhotoAGNBackend: model protocol surface incomplete. "
-                "The class lacks predict_nebular_sed(agn_log_lbol, agn_logedd, "
-                "agn_logmbh, ...) required by the forward path. The necessary "
-                "AGN ionizing source parameter declarations and protocol adapter "
-                "are pending. See GitHub issue #2082."
-            )
-        else:
-            from tengri.components.nebular import BakedInBackend
-
-            # R49: an explicit neb={'type': 'ssp'} or neb={'type': 'none'}
-            # (both resolve here -- 'ssp' never falls into any branch above,
-            # 'none' resolves to nebular_mode='off' identically to an omitted
-            # neb=) states the baked-in choice, so the advisory is silenced.
-            # An omitted neb= reaches this same branch with the same
-            # nebular_mode='off' but _nebular_explicit=False, so the
-            # advisory still fires -- it is the only signal that
-            # distinguishes "the user said no nebular emission" from
-            # "the user never mentioned nebular emission at all".
-            warning_mode = "suppress" if spec._nebular_explicit else "warn"
-            # When nebular_mode is 'off' and explicitly stated (neb={'type': 'none'}),
-            # don't pass ssp_data to avoid the bare-grid check. The refusal should not
-            # fire when the user explicitly disabled nebular emission. The
-            # _nebular_explicit attribute is always present and distinguishes explicit
-            # neb={'type': 'none'} from an omitted neb=.
-            ssp_data_for_backend = (
-                None if (spec.nebular_mode == "off" and spec._nebular_explicit) else ssp_data
-            )
-            self._nebular_backend = BakedInBackend(
-                ionizing_source_warning=warning_mode, ssp_data=ssp_data_for_backend
-            )
+        # The registry names the backend class for the grammar mode; the class builds
+        # the instance from the spec (``from_spec``), so no branch here names a backend.
+        self._nebular_backend = build_nebular_backend(spec, ssp_data)
 
         return delta
 
@@ -4374,6 +5270,7 @@ class SEDModel:
         self._agn_attenuation_block = getattr(spec, "agn_attenuation_block", "none")
         self._agn_norm = getattr(spec, "agn_norm", "cigale_joint")
         self._agn_polar_law = getattr(spec, "agn_polar_law", "smc")
+        self._agn_ir_frac_window = tuple(getattr(spec, "agn_ir_frac_window", (0.0, 0.0)))
         self._agn_luminosity_mode = False
 
         delta = {}
@@ -4434,11 +5331,13 @@ class SEDModel:
                 # Calling _load_skirtor_fn() lazily inside jit.trace causes a
                 # tracer leak because create_skirtor_from_grid allocates jnp.array
                 # objects that get captured as DynamicJaxprTracers.
+                # Only a missing grid file is skipped here: the lazy load that
+                # follows reports it at the point of use.
                 try:
                     from tengri.components.agn.unified import _load_skirtor_fn
 
                     _load_skirtor_fn()
-                except Exception:
+                except FileNotFoundError:
                     pass
 
             # Pre-warm the Synthesizer CLOUDY line-region grid singletons for
@@ -4585,6 +5484,12 @@ class SEDModel:
         # forward cannot be evaluated at build, raise -- do not fall back".
         from tengri.forward.result import SEDResult
 
+        # Eager on purpose (#2914): with the probe parameters traced under
+        # ``jax.jit``, build-time paths that need concrete values (the stellar
+        # ``_cic_parcels`` boundary split, #2760's below-library index) fail.
+        # The cost is bounded instead by the content memo (``_AGN_LBOL_PROBE_MEMO``):
+        # a build that agrees with an earlier one on the spec, SSP grid, dtype and
+        # AGN config inherits the verdict.
         state_lo = self.predict_state(params_lo, fixed_values=fixed_values)
         state_hi = self.predict_state(params_hi, fixed_values=fixed_values)
         sed_lo = SEDResult(wavelength=state_lo.wave, sed=state_lo.sed_intrinsic)
@@ -4612,9 +5517,12 @@ class SEDModel:
 
         # Check if SEDs are identical to within machine precision (1e-10 relative).
         # The direction is flat when all SED differences are within this tolerance.
-        norm = jnp.max(jnp.abs(sed_lo.sed)) + 1e-300
-        rel_diff = jnp.max(jnp.abs(sed_hi.sed - sed_lo.sed)) / norm
-        is_flat = rel_diff < 1e-10
+        # Compared without a division: a float32 ``+ 1e-300`` is 0, so two
+        # all-zero SEDs gave 0/0 = NaN and the refusal never fired. Zero against
+        # zero counts as flat.
+        diff_max = jnp.max(jnp.abs(sed_hi.sed - sed_lo.sed))
+        sed_scale = jnp.max(jnp.abs(sed_lo.sed))
+        is_flat = bool(diff_max <= 1e-10 * sed_scale)
 
         if is_flat:
             # Same measurement, two readings of it. R55: a value the user
@@ -4635,7 +5543,8 @@ class SEDModel:
             raise ConfigError(
                 f"{kind}: measured: the predicted SED is identical to within "
                 f"1e-10 relative at agn_log_lbol={lo} and {hi} with "
-                f"agn_ir_frac={frac_mid} (rel_diff={rel_diff:.3e}). With "
+                f"agn_ir_frac={frac_mid} (max abs difference {float(diff_max):.3e} "
+                f"on an SED scale of {float(sed_scale):.3e}). With "
                 f"agn_ir_frac the AGN power is derived from the dust-absorbed "
                 f"stellar luminosity, L_absorbed * f/(1 - f) (the CIGALE "
                 f"skirtor2016 coupling), so {consequence}. Drop one: omit "
@@ -4667,6 +5576,9 @@ class SEDModel:
         -----
         **JIT-compatible**: not applicable -- construction-time only.
         """
+        _check_ir_frac_window_grid(
+            self._rest_wavelength, getattr(self, "_agn_ir_frac_window", (0.0, 0.0))
+        )
         _check_polar_reference_grid_extent(
             self._rest_wavelength,
             attenuation_block=getattr(self, "_agn_attenuation_block", "none"),
@@ -4691,10 +5603,13 @@ class SEDModel:
             self._radio_sfr_mode = getattr(spec, "radio_sfr_mode", "bell2003")
             self._radio_agn_model = getattr(spec, "radio_agn_model", "powerlaw")
             self._radio_include_freefree = getattr(spec, "radio_include_freefree", None)
+            self._radio_ir_window = getattr(spec, "radio_ir_window", None)
             self._radio_sf_nu_ref = getattr(spec, "radio_sf_nu_ref", None)
+            self._radio_agn_loudness_ref = getattr(spec, "radio_agn_loudness_ref", "4400")
 
         self._uses_xray = getattr(spec, "xray", False)
         self._xray_model = getattr(spec, "xray_model", "yang20")
+        self._xray_alpha_ox_mode = getattr(spec, "xray_alpha_ox_mode", "delta")
 
         # ── Master rest-wavelength grid (issue #463) ─────────────────
         #
@@ -4715,6 +5630,7 @@ class SEDModel:
             RADIO_WAVE_MAX,
             RADIO_WING_PTS_PER_DECADE,
             RADIO_WING_START,
+            SSP_EDGE_STEP_REL,
             XRAY_WAVE_MIN,
             make_union_grid,
         )
@@ -4725,6 +5641,7 @@ class SEDModel:
             agn_model=getattr(self, "_agn_model", None),
             agn_torus_block=getattr(self, "_agn_torus_block", None),
             agn_disc_block=getattr(self, "_agn_disc_block", None),
+            agn_feii_block=getattr(self, "_agn_feii_block", None),
         )
 
         # Analytic radio/X-ray wings: only used when those components are
@@ -4763,6 +5680,17 @@ class SEDModel:
                         endpoint=True,
                     )[1:]
                 )
+
+        # The stellar SED is zero beyond the SSP grid. Where the master grid runs past
+        # that edge, a node just above it carries the zero, so linear interpolation
+        # cannot ramp the edge node's flux down across the whole next cell (#2578).
+        master_max = max(
+            [ssp_max]
+            + [float(np.max(g)) for g in component_grids if np.size(g)]
+            + [float(np.max(w)) for w in extra_wings if np.size(w)]
+        )
+        if master_max > ssp_max:
+            extra_wings.append(np.array([ssp_max * (1.0 + SSP_EDGE_STEP_REL)]))
 
         if component_grids or extra_wings:
             self._rest_wavelength = make_union_grid(
@@ -5015,6 +5943,23 @@ class SEDModel:
         cal_params = observation.spectroscopy.get_calibration_params()
         return {name: (name, 1.0, 0.0) for name in cal_params}
 
+    @staticmethod
+    def _eline_group_param_map(spec):
+        """Identity param-map entries for the named emission-line kinematic groups.
+
+        Returns ``{name: (name, 1.0, 0.0)}`` for ``eline_sigma_kms_<group>`` and
+        ``eline_delta_v_kms_<group>`` of each group in ``spec.eline_groups``; empty
+        without named groups. The line design matrix reads the values directly.
+        """
+        from tengri.observation.eline_marginalization import kinematic_param_names
+
+        names = [
+            name
+            for group in getattr(spec, "eline_groups", ())
+            for name in kinematic_param_names(group)
+        ]
+        return {name: (name, 1.0, 0.0) for name in names}
+
     def _init_instrument(self, spec, observation):
         """Configure velocity dispersion and LSF settings."""
         self._has_sigma_v = spec.has_param("sigma_v") if hasattr(spec, "has_param") else False
@@ -5056,7 +6001,13 @@ class SEDModel:
                 )
             else:
                 redshift_dist = spec.get_distribution("redshift")
-                z_for_check = float(redshift_dist.bounds[0]) if redshift_dist.is_fixed else None
+                # A runtime z (free, or Fixed placeholder in catalog mode) has no value
+                # to check the LSF against, so the warning is skipped, not guessed (#2847).
+                z_for_check = (
+                    None
+                    if redshift_is_runtime(redshift_dist, self._catalog_z_range, self._z_runtime)
+                    else float(redshift_dist.bounds[0])
+                )
                 # #2526: lsf_scale multiplies sigma_inst, so the deficit
                 # (sigma_inst < sigma_lib) is worst at lsf_scale's LOWER
                 # bound. get_distribution("lsf_scale").bounds[0] is that
@@ -5229,12 +6180,12 @@ class SEDModel:
     def _init_cosmology(self, spec):
         """Precompute luminosity distance if redshift is fixed."""
         redshift_dist = spec.get_distribution("redshift")
-        if redshift_dist.is_fixed and self._catalog_z_range is None:
+        if not redshift_is_runtime(redshift_dist, self._catalog_z_range, self._z_runtime):
             self._dl_cm_fixed = luminosity_distance(redshift_dist.bounds[0])
             self._z_fixed = redshift_dist.bounds[0]
         else:
-            # Catalog-fit mode (Approach A): even though redshift is Fixed
-            # in the spec, treat it as a runtime input so different
+            # Runtime-redshift mode (catalog Approach A, #3505): even though redshift
+            # is Fixed in the spec, treat it as a runtime input so different
             # per-galaxy values reuse the same compiled kernel. The
             # cosmology + IGM + filter-λ_eff paths fall back to their
             # already-existing free-redshift runtime branches.
@@ -5367,11 +6318,19 @@ class SEDModel:
             Complete parameter dict with all fixed values merged in.
         """
         from tengri.parameters.resolve import merge_fixed_params
+        from tengri.parameters.timing import route_timing_fracs
 
-        merged = merge_fixed_params(self.spec, params)
+        merged = merge_fixed_params(self.spec, params, self._runtime_keys)
         if fixed_values is not None:
-            merged = {**merged, **fixed_values}
-        return merged
+            # A runtime key the caller passed in params is the caller's value, not the
+            # declared default that ``fixed_values`` carries (#3505).
+            merged = {
+                **merged,
+                **{k: v for k, v in fixed_values.items() if k not in self._passed_runtime(params)},
+            }
+        # A sampled ``*_frac`` timing replaces its Gyr twin; an unsampled one
+        # is dropped so the Gyr value stands (#2748).
+        return route_timing_fracs(merged, params)
 
     def _get_redshift(self, params, fixed_values=None):
         """Get redshift value from params or evaluation parameters.
@@ -5444,19 +6403,26 @@ class SEDModel:
         Returns a *traceable* value when ``sigma_v_kms`` is in the
         params dict (typical for spec fits with sigma_v as a free
         param) or the JAX/Python scalar from the spec's fixed
-        distribution otherwise. Falls back to 0.0 when the parameter
-        is absent. ``apply_lsf`` clamps via ``jnp.maximum`` so traced
-        values flow through without breaking JIT.
+        distribution otherwise. Returns 0.0 only when the parameter is
+        not declared at all. A declared free parameter missing from
+        ``params`` raises ``ValueError``: 0.0 is the no-broadening
+        answer, and a free sigma_v must never silently take it (#2847).
+        ``apply_lsf`` clamps via ``jnp.maximum`` so traced values flow
+        through without breaking JIT.
         """
-        if "sigma_v_kms" in params:
-            return params["sigma_v_kms"]
         try:
             dist = self.spec.get_distribution("sigma_v_kms")
         except KeyError:
-            return 0.0
-        if dist.is_fixed:
+            dist = None
+        # A declared Fixed value is static even when the merged params carry it as a traced
+        # value, so the projection routes on a concrete sigma_v (#3512).
+        if dist is not None and dist.is_fixed:
             return float(dist.bounds[0])
-        return 0.0
+        if "sigma_v_kms" in params:
+            return params["sigma_v_kms"]
+        if dist is None:
+            return 0.0
+        raise ValueError(_free_lsf_param_missing("sigma_v_kms"))
 
     def _get_lsf_scale(self, params):
         """Get the instrument-LSF scale ``lsf_scale`` from params (#2526).
@@ -5474,7 +6440,7 @@ class SEDModel:
             return 1.0
         if dist.is_fixed:
             return float(dist.bounds[0])
-        return 1.0
+        raise ValueError(_free_lsf_param_missing("lsf_scale"))
 
     def _observation_predict_kwargs(self, params):
         """LSF/kinematics kwargs for ``Observation.predict``'s spectroscopy path.
@@ -5530,31 +6496,92 @@ class SEDModel:
         return spectroscopy.resolve_conserving(self.wavelengths, self._resample_z_ref())
 
     def _resample_z_ref(self) -> float:
-        """Redshift at which ``resample="auto"`` is decided (#2530).
+        """Redshift at which ``resample="auto"`` is decided (#2530, #3171).
 
-        The fixed redshift when redshift is fixed; the lowest redshift of the
-        prior when it is free (the coarsest rest-frame pixels, where a point
-        sample is worst). Every path that turns the model into pixels passes
-        this to :meth:`Spectroscopy.resolve_conserving`, so they all reach the
-        same decision.
+        A catalog model (``catalog_z_range`` set) returns the lower end of that
+        range, even when its spec carries a ``Fixed`` placeholder redshift: the
+        real redshift arrives per galaxy at runtime, and the coarsest rest-frame
+        pixels sit at the lowest redshift. Otherwise the fixed redshift when
+        redshift is fixed, and the lowest redshift of the prior when it is free
+        (the coarsest rest-frame pixels, where a point sample is worst). Every
+        path that turns the model into pixels passes this to
+        :meth:`Spectroscopy.resolve_conserving`, so they all reach the same
+        decision.
 
         Returns
         -------
         float
-            Reference redshift (>= 0).
+            Reference redshift (>= 0). Under ``resample="auto"`` with no fixed
+            redshift and no finite lower bound on the prior, there is no
+            reference to decide at, so the call raises instead.
+
+        Raises
+        ------
+        ParameterError
+            If ``resample="auto"`` and the redshift is neither fixed nor bounded
+            below by a finite prior ``lo``. Pass ``resample=`` explicitly, or
+            declare a bounded redshift prior.
         """
+        catalog_z_range = getattr(self, "_catalog_z_range", None)
+        if catalog_z_range is not None:
+            return max(0.0, float(catalog_z_range[0]))
         try:
             d = self.spec.get_distribution("redshift")
         except (AttributeError, KeyError):
             d = None
-        if d is None:
-            return float(getattr(self, "_z_fixed", 0.0) or 0.0)
-        if getattr(d, "is_fixed", False):
+        if d is not None and getattr(d, "is_fixed", False):
             return max(0.0, float(d.value))
-        lo = getattr(d, "lo", None)
-        return max(0.0, float(lo)) if lo is not None else 0.0
+        fixed_z = getattr(self, "_z_fixed", None)
+        if fixed_z is not None:
+            return max(0.0, float(fixed_z))
+        lo = getattr(d, "lo", None) if d is not None else None
+        if lo is not None and math.isfinite(float(lo)):
+            return max(0.0, float(lo))
+        spectroscopy = (
+            getattr(self.observation, "spectroscopy", None) if self.observation else None
+        )
+        if spectroscopy is None or getattr(spectroscopy, "resample", None) != "auto":
+            return 0.0
+        raise ParameterError(
+            'resample="auto" needs a bounded redshift: the redshift is free with no finite '
+            "lower bound (or has no distribution), so there is no redshift at which to decide "
+            "between point sampling and the bin integral. Declare a bounded redshift prior, "
+            'or pass resample= explicitly to Spectroscopy ("point" or "conserving").'
+        )
 
     # ── Core physics (SFH → SED pipeline) ─────────────────────────────
+
+    def _publish_history(self, sfr, params, state=None, resample=None):
+        """Publish ``sfr`` as ``(t, sfr)`` bounded to ``[0, age(z)]`` with the formed mass (#2640).
+
+        Applies the component's own :func:`bounded_rescaled_history` after the
+        SFH evaluation, so ``predict_sfh`` / ``predict_sfh_quantities`` publish
+        the same history the stellar component does (no second normalization).
+        With ``resample`` (a callable ``(values, age_at_z_gyr) -> (t_gyr,
+        values_out)``) the rescaled history is resampled onto the output grid,
+        which ends at ``age(z)``; returns ``(t_gyr, values_out)``.
+        """
+        from tengri.components.stellar.component import (
+            bounded_rescaled_history,
+            history_rescale_factor,
+        )
+
+        if state is None:
+            state = self.predict_state(params)
+        t_obs_gyr = age_at_z(self._get_redshift(params))
+        if getattr(self.spec, "mean_sfh_type", None) in ("table", ["table"]):
+            # The registry callable of a runtime table is a zero placeholder;
+            # the history lives in the component state.
+            t_pub = jnp.asarray(state.derived["sfh_grid_lbt_yr"])
+            sfr_pub = jnp.asarray(state.derived["sfr_history"])
+            if resample is None:
+                return t_pub, sfr_pub
+            return resample(sfr_pub, t_obs_gyr)
+        formed = 10.0 ** jnp.asarray(state.derived["log_mstar_formed"])
+        if resample is None:
+            return bounded_rescaled_history(sfr, self.age_yr, t_obs_gyr, formed)
+        factor = history_rescale_factor(sfr, self.age_yr, t_obs_gyr, formed)
+        return resample(sfr * factor, t_obs_gyr)
 
     def _sfh_call_kwargs(self, p, redshift=None):
         """Keyword arguments for one call of the composed SFH function.
@@ -5788,6 +6815,9 @@ class SEDModel:
         """
         if approx is None and observation is None and not self._has_modern_approx():
             return self
+        # This model exists, so it passed (or never needed) the #2069 probe; the
+        # clone agrees with it on everything the probe reads, so it inherits the
+        # verdict through the content memo (#2914).
         return SEDModel(
             self.spec,
             self.ssp_data,
@@ -5798,6 +6828,80 @@ class SEDModel:
             agn_config=self._agn_config,
             compile=str(self._compile_mode),
             approx=approx,
+        )
+
+    def with_runtime_redshift(self, z_range=None):
+        """Return a copy that takes redshift as a runtime input (#3505).
+
+        The copy reads ``params["redshift"]`` on every call, so one compiled kernel
+        serves any number of redshifts. The spec's Fixed value stays as a placeholder
+        and is never read. ``self`` is returned unchanged when redshift is already
+        free in the spec, since it is already a runtime input.
+
+        Parameters
+        ----------
+        z_range : tuple of float or None, optional
+            ``(z_lo, z_hi)`` redshift table range [dimensionless]. Required for a
+            tabulated (``WavePrecomp``) model unless the model already carries a
+            ``catalog_z_range``; must be None for an exact model, which has no table.
+
+        Returns
+        -------
+        SEDModel
+            A new model on the same ``approx`` policy and build settings, with the
+            runtime-redshift flag set. ``self`` when redshift is already free.
+
+        Raises
+        ------
+        ValueError
+            If ``z_range`` is given for an exact model, or a tabulated model has no
+            range from either ``z_range`` or ``catalog_z_range``.
+
+        Notes
+        -----
+        Costs one model construction. **JIT-compatible** after construction: the
+        returned model takes a traced redshift in ``params`` like any free-z model.
+        """
+        if self._z_runtime or not self.spec.get_distribution("redshift").is_fixed:
+            return self
+        # One promotion per (model, range): the compile caches key on model identity, so a
+        # repeated request must return the same object to reuse its compiled program.
+        memo = self.__dict__.setdefault("_runtime_promotions", {})
+        memo_key = None if z_range is None else tuple(map(float, z_range))
+        if memo_key not in memo:
+            memo[memo_key] = self._promote_to_runtime_redshift(z_range)
+        return memo[memo_key]
+
+    def _promote_to_runtime_redshift(self, z_range):
+        """Build the runtime-redshift copy for :meth:`with_runtime_redshift`."""
+        if self._approx["wave_precomp"]:
+            cz = self._catalog_z_range if z_range is None else tuple(map(float, z_range))
+            if cz is None:
+                raise ValueError(
+                    "with_runtime_redshift on a WavePrecomp model needs z_range=(z_lo, z_hi)"
+                )
+            wave_cfg = dataclasses.replace(self._approx_config_wave, catalog_z_range=cz)
+            approx = tuple(
+                wave_cfg if cfg is self._approx_config_wave else cfg for cfg in self.approx_configs
+            )
+        else:
+            if z_range is not None:
+                raise ValueError(
+                    "with_runtime_redshift: an exact model has no redshift table; pass "
+                    "z_range=None, or build with WavePrecomp for a tabulated range"
+                )
+            approx = self.approx_configs or None
+        return SEDModel(
+            self.spec,
+            self.ssp_data,
+            observation=self.observation,
+            forward_dtype=str(self._forward_dtype),
+            csp_integration=str(self._csp_integration),
+            wave_chunk_size=self._wave_chunk_size,
+            agn_config=self._agn_config,
+            compile=str(self._compile_mode),
+            approx=approx,
+            z_runtime=True,
         )
 
     def with_fixed_redshift(self, redshift):
@@ -5859,6 +6963,21 @@ class SEDModel:
 
     # ── Predictions (public API) ──────────────────────────────────────
 
+    # Per-draw maps for posterior plots, evaluated by
+    # :func:`tengri.forward.draw_maps.map_draws` (named by method, cached per model).
+
+    def _sfr_mean_draw(self, params):
+        """Smooth parametric SFR [Msun/yr] of one draw, linear-time grid."""
+        return self.predict_sfh(params)["sfr_mean"]
+
+    def _sfr_full_draw(self, params):
+        """SFR [Msun/yr] of one draw: ``sfr_full`` if stochastic, else ``sfr_mean``."""
+        return self.predict_sfh(params)["sfr_full" if self.spec.stochastic else "sfr_mean"]
+
+    def _rest_sed_draw(self, params):
+        """Rest-frame SED L_nu [erg/s/Hz] of one draw, on the model's rest grid."""
+        return self._predict_rest_sed(params).sed
+
     def predict_sfh(self, params, n_linear=1000, grid="linear"):
         """Compute SFH on a uniform linear-time grid (plots) or the native log-age grid.
 
@@ -5900,9 +7019,12 @@ class SEDModel:
 
         Notes
         -----
-        **JIT-compatible**: no, uses Python-side interpolation. For
-        JIT-compatible SFH evaluation, use :meth:`predict_properties`
-        to get integrated quantities (stellar mass, age, etc.).
+        **JIT/vmap-compatible**: yes (#715). ``jax.jit(jax.vmap(model.predict_sfh))``
+        traces for every SFH family, on both grids, with no host conversion; a
+        batch of draws is evaluated in one compiled call. Use
+        :func:`tengri.vmap_chunked` rather than a bare ``vmap`` over thousands of
+        draws. For integrated quantities (stellar mass, age, etc.) use
+        :meth:`predict_properties`.
 
         **Time grid**: with ``grid="linear"`` the output is resampled onto a
         uniform linear-time (lookback) grid, not the internal log-age grid. This
@@ -5952,21 +7074,27 @@ class SEDModel:
         # value in from the spec correctly, but silently accepts and uses a
         # PRESENT one at whatever value the caller passed -- the override-wins
         # bug this issue closes.
-        refuse_fixed_overrides(self.spec, params)
+        refuse_fixed_overrides(self.spec, params, self._runtime_keys)
         p = self._get_internal_params(params)
         sfr_mean, sfr_full = self._compute_sfr_mean_and_full(p, self._get_redshift(params))
+        _state = self.predict_state(params)
 
         if grid == "native":
             return {
-                "t_gyr": jnp.asarray(10.0**self.log_age_grid) / 1e9,
-                "sfr_mean": sfr_mean,
-                "sfr_full": sfr_full,
+                "t_gyr": self._publish_history(sfr_mean, params, _state)[0] / 1e9,
+                "sfr_mean": self._publish_history(sfr_mean, params, _state)[1],
+                "sfr_full": self._publish_history(sfr_full, params, _state)[1],
             }
 
-        t_gyr_mean, sfr_mean_lin = interpolate_to_linear_time(
-            self.log_age_grid, sfr_mean, n_linear
+        def _resample(values, age_gyr):
+            return interpolate_to_linear_time(
+                self.log_age_grid, values, n_linear, age_at_z_gyr=age_gyr
+            )
+
+        t_gyr_mean, sfr_mean_lin = self._publish_history(
+            sfr_mean, params, _state, resample=_resample
         )
-        _, sfr_full_lin = interpolate_to_linear_time(self.log_age_grid, sfr_full, n_linear)
+        _, sfr_full_lin = self._publish_history(sfr_full, params, _state, resample=_resample)
 
         return {
             "t_gyr": t_gyr_mean,
@@ -6109,19 +7237,12 @@ class SEDModel:
             DeprecationWarning,
             stacklevel=2,
         )
-        # Refuse a Fixed key BEFORE _predict_obs_sed's internal free-name
-        # filter (#2296). That filter exists so the internal merged-dict
-        # caller (Prediction._obs_sed_on, which hands in self._params --
-        # fixed+free, deliberately) can drop back to a free-only subset
-        # before delegating to _predict_rest_sed / predict_state; run
-        # against a user-supplied dict here it instead silently discards a
-        # Fixed-key override before any refusal has a chance to see it --
-        # the exact silent-ignore this issue forbids. This public alias is
-        # the only caller that hands _predict_obs_sed a dict that has not
-        # already been through Prediction's one-time refuse-then-merge, so
-        # the check belongs here, not inside _predict_obs_sed itself.
-        refuse_fixed_overrides(self.spec, params)
-        return self._predict_obs_sed(params, wave=wave)
+        # Refuse a Fixed key and merge the Fixed values in, the same seam
+        # Prediction uses (#2296). Without the merge, a Fixed value that the
+        # IGM/DLA reads need (e.g. dla_z) is absent and silently defaults.
+        # ``merge_fixed_params`` refuses a Fixed key before it merges.
+        full = merge_fixed_params(self.spec, params, self._runtime_keys)
+        return self._predict_obs_sed(full, wave=wave)
 
     def _predict_obs_sed(self, params, wave=None):
         """Compute observed-frame SED (redshifted + IGM + DLA transmission).
@@ -6222,6 +7343,25 @@ class SEDModel:
         if self._uses_igm or self._uses_dla:
             from tengri.components.igm.igm import igm_absorption
 
+            # The patchy keys are declared only when igm_patchy is set, and the
+            # DLA keys only when dla is on; a missing key on an active branch
+            # raises rather than defaulting. An inactive branch is never read.
+            igm_patchy = getattr(self, "_igm_patchy", False)
+            dla_kwargs = (
+                {
+                    "dla_z": params["dla_z"],
+                    "dla_log_n_hi": params["dla_log_n_hi"],
+                    "dla_temp": params["dla_temp"],
+                    "dla_b_turb": params["dla_b_turb"],
+                }
+                if self._uses_dla
+                else {}
+            )
+            patchy_kwargs = (
+                {"igm_x_HI": params["igm_x_HI"], "igm_bubble_mpc": params["igm_bubble_mpc"]}
+                if igm_patchy
+                else {}
+            )
             # One flat dispatch: mean-IGM model (or 'none' when only a DLA is
             # requested) plus the optional DLA absorber. This is the same call
             # the IGMSEDComponent projection makes, so predict_obs_sed and
@@ -6230,15 +7370,11 @@ class SEDModel:
             transmission = igm_absorption(
                 wave_obs,
                 z,
-                igm_x_HI=params.get("igm_x_HI", 0.0),
-                igm_bubble_mpc=params.get("igm_bubble_mpc", 10.0),
-                igm_patchy=getattr(self, "_igm_patchy", False),
+                igm_patchy=igm_patchy,
                 igm_model=self._igm_model if self._uses_igm else "none",
                 use_dla=self._uses_dla,
-                dla_z=params.get("dla_z", 0.0),
-                dla_log_n_hi=params.get("dla_log_n_hi", 20.0),
-                dla_temp=params.get("dla_temp", 1e4),
-                dla_b_turb=params.get("dla_b_turb", 0.0),
+                **patchy_kwargs,
+                **dla_kwargs,
             )
             sed_obs = sed_obs * transmission
         # MW foreground screen (#297), final transformation on the
@@ -6246,15 +7382,14 @@ class SEDModel:
         # at observed-frame wavelengths so it works for any source
         # redshift. Skipped when ebmv_mw=0 (the default).
         if getattr(self.spec, "foreground_ebmv_mw", 0.0) > 0.0:
-            from tengri.components.dust.attenuation import cardelli
+            from tengri.components.dust.foreground import foreground_transmission
 
-            ebmv = jnp.asarray(self.spec.foreground_ebmv_mw)
-            rv = jnp.asarray(self.spec.foreground_rv)
-            # Cardelli returns A(λ)/A(V); A_V = R_V * E(B-V).
-            # T(λ) = 10^(-0.4 * A_V * k(λ))
-            k_lambda = cardelli(wave_obs, dust_Rv=rv)
-            a_v = rv * ebmv
-            sed_obs = sed_obs * jnp.power(10.0, -0.4 * a_v * k_lambda)
+            sed_obs = sed_obs * foreground_transmission(
+                wave_obs,
+                jnp.asarray(self.spec.foreground_ebmv_mw),
+                jnp.asarray(self.spec.foreground_rv),
+                self.spec.foreground_law,
+            )
         return SEDResult(wavelength=wave_obs, sed=sed_obs)
 
     def predict(self, params):
@@ -6351,9 +7486,20 @@ class SEDModel:
         # missing free parameter raises a helpful error here instead of a bare
         # KeyError deferred to the first accessor of the lazy Prediction. Both
         # asymmetries were flagged as silent-wrong footguns in a fresh-user audit.
+        params = alias_gyr_timings(params, self._param_map, self.spec)
         check_unknown_params(params, self._param_map)
         check_missing_free_params(params, self.spec, self._param_map)
         return Prediction(self, params)
+
+    def __getstate__(self) -> dict:
+        """Pickle state without the owner-cached draw kernels (not picklable).
+
+        :func:`tengri.forward.draw_maps.map_draws` caches compiled kernels on the
+        instance; those are rebuilt on demand after unpickling or copying.
+        """
+        state = self.__dict__.copy()
+        state.pop("_draw_kernels", None)
+        return state
 
     def compile_signature(self) -> tuple:
         """Return a hashable signature identifying JIT-graph shape and structure.
@@ -6433,15 +7579,27 @@ class SEDModel:
         from tengri._cache_keys import derive_key
         from tengri.forward._signature_policy import SIGNATURE_POLICY, SIGNATURE_VERSION
 
+        tail = (
+            ("x64", bool(jax.config.jax_enable_x64)),
+            ("backend", jax.default_backend()),
+            ("spec_resample_conserving", self._spectrum_resample_decision()),
+        )
+        # Present only when a spectrum table is baked, so models without one keep
+        # their signature (#3489).
+        lut_sigma_v_kms = self._spectrum_lut_sigma_v_kms()
+        if lut_sigma_v_kms is not None:
+            tail = (*tail, ("spec_lut_sigma_v_kms", lut_sigma_v_kms))
+        # The projection takes a Fixed sigma_v as a static Python value (#3512), so a nonzero one
+        # is part of the compiled structure. Zero (undeclared or Fixed(0)) takes the same
+        # unbroadened path and keeps the signature unchanged; a free sigma_v is traced.
+        static_sigma_v_kms = self._fixed_sigma_v_kms()
+        if static_sigma_v_kms:
+            tail = (*tail, ("spec_static_sigma_v_kms", static_sigma_v_kms))
         signature = derive_key(
             self,
             SIGNATURE_POLICY,
             version=SIGNATURE_VERSION,
-            tail=(
-                ("x64", bool(jax.config.jax_enable_x64)),
-                ("backend", jax.default_backend()),
-                ("spec_resample_conserving", self._spectrum_resample_decision()),
-            ),
+            tail=tail,
         )
         self._signature_memo = signature
         return signature
@@ -6455,7 +7613,18 @@ class SEDModel:
         ``_nebular_grid_table`` and drops the chain memo). A source-level
         guard test enforces that no other method needs to call this: see
         :meth:`compile_signature`'s Notes.
+
+        The structural kernel filed under the outgoing signature is retired
+        with it. That kernel reads the model that built it at trace time, so
+        left in place it would hand this model's new structure to any other
+        model that still has the old signature.
         """
+        # Absent during construction: the first call precedes the memo's own assignment.
+        outgoing = vars(self).get("_signature_memo")
+        if outgoing is not None:
+            from tengri.inference._model_cache import _default_owner
+
+            _default_owner.retire_structural_kernel(outgoing)
         self._signature_memo = None
 
     def predict_photometry(self, params, *, ssp_data=None, template_data=None, ztable_data=None):
@@ -6784,9 +7953,6 @@ class SEDModel:
         two places, cannot disagree.
         """
         del wave_chunk_size  # see Parameters note
-        from tengri.cosmology import luminosity_distance
-        from tengri.observation.observation import project_spectrum_kernel_split
-        from tengri.observation.spectrum import resolve_sigma_lib_kms
 
         # Refuse a Fixed key up front (#2296): this is a raw, caller-supplied
         # dict (both of predict_spectrum's explicit-wave_obs branches route
@@ -6795,12 +7961,76 @@ class SEDModel:
         # free-name filter would silently drop a Fixed-key override before
         # any refusal saw it -- the same silent-ignore closed for
         # predict_obs_sed itself.
-        refuse_fixed_overrides(self.spec, params)
-        state = self.predict_state(params)
-        z = self._get_redshift(params)
-        dl_cm = jnp.asarray(luminosity_distance(z)).reshape(())
-        wave_rest = state.wave
-        igm_trans = state.derived.get("igm_transmission", None)
+        refuse_fixed_overrides(self.spec, params, self._runtime_keys)
+        spectroscopy = (
+            getattr(self.observation, "spectroscopy", None) if self.observation else None
+        )
+        # Static (pre-trace) resolution of the resample mode (#1166): the model
+        # grid is fixed, so this is a Python bool that selects the compiled
+        # kernel, not a branch on the sampled redshift.
+        conserving = (
+            bool(spectroscopy.resolve_conserving(self.wavelengths, self._resample_z_ref()))
+            if spectroscopy is not None
+            else False
+        )
+        kernel = self._get_or_build_predict_spectrum_on_grid_jit(conserving, wave_obs)
+        traced_grid = isinstance(wave_obs, jax.core.Tracer)
+        args = (
+            (params, self.spec.get_fixed_values(), jnp.asarray(wave_obs))
+            if traced_grid
+            else (params, self.spec.get_fixed_values())
+        )
+        return kernel(*args, *self._resolve_threaded_data(None, None, None))
+
+    def _get_or_build_predict_spectrum_on_grid_jit(self, conserving, wave_obs):
+        """Return (and cache) the JIT'd observed-frame spectrum projector for ``wave_obs``.
+
+        Mirrors :meth:`_get_or_build_predict_observables_jit`: the compiled function
+        is stored in the structural kernel cache keyed on :meth:`compile_signature`,
+        with the static resample flag and the content of ``wave_obs`` appended to the
+        key. The SSP grid, template and z-table arrays enter as runtime arguments,
+        so they are not baked into the HLO. A concrete ``wave_obs`` is a compile-time
+        constant of the kernel: the LSF selection (``_is_log_uniform``) must see the
+        real grid, since a traced grid is assumed log-uniform and would take the
+        constant-R FFT path on a linear grid.
+
+        Parameters
+        ----------
+        conserving : bool
+            Static flux-conserving resample flag, from
+            :meth:`~tengri.observation.spectroscopy.Spectroscopy.resolve_conserving`.
+        wave_obs : array-like
+            Observed-frame grid, shape (n_pix,). If it is a tracer (the caller is
+            jitting over the grid) the kernel takes it as a runtime argument.
+
+        Returns
+        -------
+        callable
+            ``fn(params, fixed_values, ssp_data, template_data, ztable_data)`` for a
+            concrete grid, or ``fn(params, fixed_values, wave_obs, ssp_data,
+            template_data, ztable_data)`` for a traced one; returns ndarray,
+            shape (n_pix,).
+
+        Notes
+        -----
+        **JIT-compatible**: the returned function is ``jax.jit``-wrapped and
+        differentiable in ``params``.
+        """
+        from tengri._cache_keys import stable_digest
+        from tengri.inference._model_cache import _default_owner
+
+        cache = _default_owner.get_structural_kernel(self.compile_signature())
+        traced_grid = isinstance(wave_obs, jax.core.Tracer)
+        if traced_grid:
+            w_np = None
+            key = ("predict_spectrum_on_grid_jit", bool(conserving))
+        else:
+            w_np = np.asarray(wave_obs, dtype=np.float64)
+            digest = stable_digest(w_np.tobytes())
+            key = ("predict_spectrum_on_grid_jit", bool(conserving), w_np.shape, digest)
+        fn = cache.get(key)
+        if fn is not None:
+            return fn
 
         spectroscopy = (
             getattr(self.observation, "spectroscopy", None) if self.observation else None
@@ -6811,42 +8041,78 @@ class SEDModel:
         sigma_lib_flat = (
             getattr(spectroscopy, "sigma_lib_kms", 0.0) if spectroscopy is not None else 0.0
         )
-        # Per-wavelength SSP library LSF curve (#2518), same source
-        # (self.ssp_data) and same structural (pre-trace) None-check as
-        # _init_instrument / _get_or_build_predict_observables_jit.
-        sigma_lib_curve = self._sigma_lib_curve_for(self.ssp_data)
-        sigma_lib_kms = resolve_sigma_lib_kms(wave_obs, z, sigma_lib_flat, sigma_lib_curve)
-        cal_coeffs = spectroscopy.calibration_coeffs(params) if spectroscopy is not None else None
-        cal_wave_range = spectroscopy.calibration_wave_range if spectroscopy is not None else None
-        # Static (pre-trace) resolution of the resample mode (#1166): the model
-        # grid is fixed, so this is a Python bool baked into the trace, not a
-        # branch on the sampled redshift.
-        conserving = (
-            spectroscopy.resolve_conserving(wave_rest, self._resample_z_ref())
-            if spectroscopy is not None
-            else False
-        )
         resolution_matrix = (
             getattr(spectroscopy, "resolution_matrix", None) if spectroscopy is not None else None
         )
+        cal_wave_range = spectroscopy.calibration_wave_range if spectroscopy is not None else None
+        nebular_lines = spectroscopy.nebular_lines if spectroscopy is not None else True
+        sigma_v_getter = self._get_sigma_v_kms
+        lsf_scale_getter = self._get_lsf_scale
 
-        return project_spectrum_kernel_split(
-            state,
-            state.sed_intrinsic,
-            igm_trans,
-            wave_rest,
-            wave_obs,
-            z,
-            dl_cm,
-            resolution=resolution,
-            sigma_lib_kms=sigma_lib_kms,
-            sigma_v_kms=self._get_sigma_v_kms(params),
-            lsf_scale=self._get_lsf_scale(params),
-            cal_coeffs=cal_coeffs,
-            cal_wave_range=cal_wave_range,
-            conserving=conserving,
-            resolution_matrix=resolution_matrix,
+        # Warm the component-chain cache OUTSIDE the JIT trace (see
+        # _get_or_build_predict_observables_jit): precompute() runs numpy-level
+        # routines that cannot be traced.
+        self._warm_component_chain()
+
+        lattice_window = self._lattice_window_static(
+            w_np if w_np is not None else getattr(spectroscopy, "wave_obs", None)
         )
+
+        def _impl(params, fixed_values, wave_obs, ssp_data, template_data, ztable_data):
+            from tengri.cosmology import luminosity_distance
+            from tengri.observation.observation import project_spectrum_kernel_split
+            from tengri.observation.spectrum import resolve_sigma_lib_kms
+
+            # Merged view, as in predict_observables_jit: a Fixed value enters
+            # through the runtime fixed_values input, never a closure constant.
+            full = {**fixed_values, **params}
+            state = self.predict_state(
+                params,
+                fixed_values=fixed_values,
+                ssp_data=ssp_data,
+                template_data=template_data,
+                ztable_data=ztable_data,
+            )
+            z = self._get_redshift(full)
+            dl_cm = jnp.asarray(luminosity_distance(z)).reshape(())
+            wave_rest = state.wave
+            igm_trans = state.derived.get("igm_transmission", None)
+            sigma_lib_curve = self._sigma_lib_curve_for(ssp_data)
+            sigma_lib_kms = resolve_sigma_lib_kms(wave_obs, z, sigma_lib_flat, sigma_lib_curve)
+            cal_coeffs = (
+                spectroscopy.calibration_coeffs(full) if spectroscopy is not None else None
+            )
+            return project_spectrum_kernel_split(
+                state,
+                state.sed_intrinsic,
+                igm_trans,
+                wave_rest,
+                wave_obs,
+                z,
+                dl_cm,
+                resolution=resolution,
+                sigma_lib_kms=sigma_lib_kms,
+                sigma_v_kms=sigma_v_getter(full),
+                lsf_scale=lsf_scale_getter(full),
+                cal_coeffs=cal_coeffs,
+                cal_wave_range=cal_wave_range,
+                conserving=conserving,
+                resolution_matrix=resolution_matrix,
+                nebular_lines=nebular_lines,
+                lattice_window=lattice_window,
+            )
+
+        if traced_grid:
+            jit_fn = jax.jit(_impl)
+        else:
+            w_const = jnp.asarray(w_np)
+
+            def _impl_const(params, fixed_values, ssp_data, template_data, ztable_data):
+                return _impl(params, fixed_values, w_const, ssp_data, template_data, ztable_data)
+
+            jit_fn = jax.jit(_impl_const)
+        cache[key] = jit_fn
+        return jit_fn
 
     def predict_magnitudes(self, params):
         """Deprecated. Use ``model.predict(params).magnitudes()``.
@@ -7033,7 +8299,7 @@ class SEDModel:
                 return component
         return None
 
-    def _line_igm_transmission(self, params, line_wave_rest, z):
+    def _line_igm_transmission(self, params, line_wave_rest, z, kinematic_waves=None):
         r"""Profile-averaged IGM transmission at each line (#2520).
 
         An integrated line flux is subject to the same intergalactic
@@ -7059,14 +8325,17 @@ class SEDModel:
         ----------
         params : dict
             Evaluation parameters (Fixed values merged in, e.g. via
-            :meth:`_evaluation_params`). Reads ``neb_eline_sigma_kms`` (the
-            gas velocity dispersion, default 100 km/s, matching the nebular
-            component's own fallback) plus any ``igm_*`` / ``dla_*`` free
+            :meth:`_evaluation_params`). Reads each line's width and offset from the
+            observation's kinematic groups (``line_kinematics_at``) plus any ``igm_*`` /
+            ``dla_*`` free
             parameters the IGM component's config declares live.
         line_wave_rest : ndarray, shape (n_line,)
             Rest-frame vacuum line center(s) [Angstrom].
         z : scalar
             Source redshift.
+        kinematic_waves : array_like, shape (n_line,), optional
+            Concrete rest wavelengths of the same lines, when ``line_wave_rest`` is
+            traced; the observation's kinematic groups are matched on these.
 
         Returns
         -------
@@ -7081,18 +8350,28 @@ class SEDModel:
         static structural flag (``component.config.igm_model``), never a
         traced value; only ``sigma_kms`` / ``z`` / the absorber knobs flow
         as (possibly traced) runtime values.
+
+        The result never carries a dtype the current trace cannot hold: a
+        float64 ``line_wave_rest`` under ``jax.enable_x64(False)`` comes back
+        float32 (the ``device_table`` contract, #3086); under x64 a float32
+        input follows ordinary promotion against the float64 runtime values.
         """
-        line_wave_rest = jnp.asarray(line_wave_rest)
+        # The input is stated in the trace's canonical dtype, so the no-IGM early return
+        # and the quadrature both return it for every caller (#3184, the #3086 contract).
+        # Concrete wavelengths for the kinematic groups, which are matched on host values.
+        rest_input = line_wave_rest if kinematic_waves is None else kinematic_waves
+        line_wave_rest = device_table(line_wave_rest)
         component = self._line_igm_component()
         if component is None:
             return jnp.ones_like(line_wave_rest)
 
         from tengri.components.igm.component import igm_absorption_for_component
+        from tengri.observation.eline_marginalization import line_kinematics_at
         from tengri.utils.physics_constants import C_KM_S
 
         z = jnp.asarray(z)
-        sigma_kms = jnp.asarray(params.get("neb_eline_sigma_kms", 100.0))
-        line_wave_obs = line_wave_rest * (1.0 + z)
+        sigma_kms, delta_v_kms = line_kinematics_at(params, {}, self.observation, rest_input)
+        line_wave_obs = line_wave_rest * (1.0 + delta_v_kms / C_KM_S) * (1.0 + z)
         sigma_obs_aa = sigma_kms / C_KM_S * line_wave_obs
 
         n_points = _IGM_LINE_PROFILE_N_POINTS
@@ -7106,6 +8385,105 @@ class SEDModel:
         norm = jnp.trapezoid(profile, offsets)
         weighted = jnp.trapezoid(T_grid * profile[None, :], offsets, axis=1)
         return weighted / norm
+
+    def line_model_sigma_frac(
+        self,
+        target_wavelengths,
+        *,
+        tolerance_aa: float = 5.0,
+    ) -> np.ndarray:
+        """Fractional 1-sigma model error of the predicted line fluxes, per target.
+
+        Host-side NumPy, never traced: the result is data for the likelihood, not
+        a function of the parameters. Each target is matched to the nearest line
+        the nebular backend publishes, within ``tolerance_aa``, and the matched
+        catalog entry's fractional sigma is returned. The same ``cloudyfsps_only``
+        flag as :meth:`predict_line_fluxes` selects the catalog, so the errors
+        align with the lines the model predicts.
+
+        Parameters
+        ----------
+        target_wavelengths : array_like, shape (n_lines,)
+            Rest-frame vacuum wavelengths of the observed lines [Angstrom].
+        tolerance_aa : float, optional
+            Maximum allowed distance from a target to its matched catalog line
+            [Angstrom]. ``None`` disables the check. Default 5.0, as in
+            :meth:`predict_line_fluxes`.
+
+        Returns
+        -------
+        ndarray, shape (n_lines,)
+            Fractional 1-sigma model error per target [dimensionless]. Zero where
+            the backend publishes no error, so the likelihood reduces to the
+            observation-only error.
+
+        Raises
+        ------
+        ValueError
+            If a target has no catalog line within ``tolerance_aa``, or the hook
+            returns an array misaligned with ``published_line_wavelengths``.
+
+        Notes
+        -----
+        **Generic hook, not a Cue special case.** A backend may provide
+        ``published_line_model_sigma(*, cloudyfsps_only)`` returning a fractional
+        sigma aligned element-for-element with
+        ``published_line_wavelengths(cloudyfsps_only=...)`` (vacuum Angstrom), or
+        ``None`` when the weights carry no errors. A backend without the hook has
+        no model sigma and yields zeros. If the hook exists but returns ``None``,
+        an :class:`~tengri.config.exceptions.AdvisoryWarning` says the weights need
+        refreshing.
+
+        Only line fluxes take a model sigma. Line ratios and spectral indices do
+        not: the per-line errors are correlated within a sub-network (for example
+        [O III] 4959/5007 is fixed by atomic physics), and upstream publishes no
+        covariance, so propagating them in quadrature would invent errors.
+        """
+        targets = np.asarray(target_wavelengths, dtype=np.float64).reshape(-1)
+        zeros = np.zeros(targets.shape[0], dtype=np.float64)
+        backend = self._nebular_backend
+        hook = getattr(backend, "published_line_model_sigma", None)
+        if hook is None or targets.size == 0:
+            return zeros
+        cloudyfsps_only = not bool(
+            getattr(self.spec, "cue_full_catalog", CUE_FULL_CATALOG_DEFAULT)
+        )
+        sigma = hook(cloudyfsps_only=cloudyfsps_only)
+        if sigma is None:
+            warnings.warn(
+                f"The {type(backend).__name__!r} nebular weights carry no per-line emulator "
+                "errors, so line-flux fits treat the model as exact. Refresh the weights file "
+                "to include the published model sigma.",
+                AdvisoryWarning,
+                stacklevel=2,
+            )
+            return zeros
+        catalog_waves = np.asarray(
+            backend.published_line_wavelengths(cloudyfsps_only=cloudyfsps_only),
+            dtype=np.float64,
+        )
+        sigma = np.asarray(sigma, dtype=np.float64)
+        if sigma.shape != catalog_waves.shape:
+            raise ValueError(
+                f"published_line_model_sigma returned shape {sigma.shape}, not the "
+                f"catalog shape {catalog_waves.shape} of published_line_wavelengths."
+            )
+        deltas = np.abs(catalog_waves[None, :] - targets[:, None])
+        indices = np.argmin(deltas, axis=1)
+        min_deltas = deltas[np.arange(targets.shape[0]), indices]
+        if tolerance_aa is not None:
+            bad = min_deltas > float(tolerance_aa)
+            if bad.any():
+                misses = "\n".join(
+                    f"  target={targets[i]:.3f} Aa  closest={catalog_waves[indices[i]]:.3f} Aa"
+                    f"  delta={min_deltas[i]:.3f} Aa"
+                    for i in np.where(bad)[0]
+                )
+                raise ValueError(
+                    f"line_model_sigma_frac: {int(bad.sum())} target line(s) have no match "
+                    f"within tolerance_aa={tolerance_aa} Aa.\n{misses}"
+                )
+        return sigma[indices].astype(np.float64)
 
     def predict_line_fluxes(
         self,
@@ -7223,8 +8601,10 @@ class SEDModel:
         # catalog that predict_line_fluxes reads, so shock parameters get zero
         # gradient from line-flux fitting.
         if self._uses_shock:
-            backend_name = type(backend).__name__.lower()
-            is_photoionized = any(name in backend_name for name in ("cue", "cloudygrid"))
+            from tengri.components.nebular.cloudy_grid import CloudyGridBackend
+            from tengri.components.nebular.cue import CueBackend
+
+            is_photoionized = isinstance(backend, CueBackend | CloudyGridBackend)
             if is_photoionized:
                 from tengri.config.exceptions import ShockPhotoionizedMixedWarning
 
@@ -7258,6 +8638,9 @@ class SEDModel:
         # fallback for producers that cannot, and is bit-identical there.
         log_all_lums = None
         all_lums = None
+        # Concrete rest wavelengths of the catalog the lines are taken from (matched to the
+        # observation's kinematic groups); ``None`` when the backend publishes no static one.
+        catalog_np = None
         grid = getattr(self, "_nebular_grid_table", None)
         # A grid tabulates only the wavelengths its own ``enable_fast_nebular``
         # call named (#2561): a grid attached for a photometry-only fit (the
@@ -7332,6 +8715,7 @@ class SEDModel:
                 log_nion = jnp.squeeze(log_nion) if jnp.ndim(log_nion) else log_nion
             log_nion = reconstruction_amplitude_log10(log_nion, full_params)
             all_waves = jnp.asarray(grid.wavelengths)
+            catalog_np = np.asarray(grid.wavelengths)
             # Both lookups (HII and DIG) go through the log10 form: the
             # linear sibling ``reconstruct_nebular_line_lums`` is ~1e40
             # erg/s, out of float32 range (#2269), and mixing two such linear
@@ -7365,11 +8749,14 @@ class SEDModel:
                     "Configured nebular backend did not publish a discrete "
                     "line catalog to state.derived (expected keys "
                     "'line_waves' and 'line_lums'). The BakedIn backend bakes "
-                    "lines into the SSP grid; ShockBackend publishes a "
+                    "lines into the SSP grid; the shock component publishes a "
                     "continuous line SED instead. Switch to Cue or CloudyGrid."
                 )
             all_waves = jnp.asarray(state.derived["line_waves"])
             all_lums = jnp.asarray(state.derived["line_lums"])
+            from tengri.forward.properties import _published_line_wavelengths_static
+
+            catalog_np = _published_line_wavelengths_static(self, self._nebular_backend)
             # ``line_lums`` is the LINEAR erg/s catalog and a strong optical line is
             # ~1e40 against a float32 max of 3.4e38, so it arrives here already
             # ``inf`` in float32 (measured: 84 of Cue's 128 lines). The backend
@@ -7525,7 +8912,16 @@ class SEDModel:
         if full_params is None:
             full_params = self._evaluation_params(params, fixed_values)
         z_line = self._get_redshift(params, fixed_values=fixed_values)
-        igm_T = self._line_igm_transmission(full_params, selected_waves, z_line)
+        if catalog_np is not None and target_wavelengths is not None:
+            nearest = np.argmin(
+                np.abs(catalog_np[None, :] - np.asarray(target_wavelengths)[:, None]), axis=1
+            )
+            kinematic_waves = catalog_np[nearest]
+        else:
+            kinematic_waves = catalog_np
+        igm_T = self._line_igm_transmission(
+            full_params, selected_waves, z_line, kinematic_waves=kinematic_waves
+        )
         # ``log10_magnitude``, not a bare ``jnp.log10``: a line
         # blueward of the Lyman limit at high z (or deep in a Gunn-Peterson
         # trough) profile-averages to an ``igm_T`` that underflows to exactly
@@ -7552,9 +8948,9 @@ class SEDModel:
             # backend, and it never got it.
             from tengri.utils.scale import pow10
 
-            return pow10(selected_log_lums + log10_scale)
+            return self._in_forward_dtype(pow10(selected_log_lums + log10_scale))
         flux = apply_log10_scale(selected_lums, log10_scale)
-        return flux
+        return self._in_forward_dtype(flux)
 
     def enable_fast_nebular(self, target_wavelengths, *, n_grid=16, ranges=None):
         r"""Attach a per-Q_H nebular grid so lines + photometry skip the Cue forward.
@@ -7676,7 +9072,7 @@ class SEDModel:
         * The grid applies ``neb_fesc`` and ``neb_fdust_frac`` at reconstruction
           (computed per-galaxy from parameters), not at table build (which uses
           zero for both); every other free nebular parameter held at the build
-          value (``neb_fesc_lya``, ``ionspec_*``, ``gas_*``, ``neb_eline_sigma_kms``,
+          value (``neb_fesc_lya``, ``ionspec_*``, ``gas_*``, ``eline_sigma_kms*``,
           ``neb_log_nH``, ``neb_co``, ``neb_dno``, ``neb_hbfrac``) is refused by
           enumeration of the namespace.
         * The grid holds the ionizing spectrum shape at the reference star
@@ -7697,7 +9093,7 @@ class SEDModel:
         if self._nebular_backend is None or not hasattr(
             self._nebular_backend, "predict_nebular_line_luminosities"
         ):
-            raise ValueError(
+            raise PrecomputeRefusal(
                 "enable_fast_nebular requires a Q_H-linear nebular backend with "
                 "line prediction (Cue). The configured backend is "
                 f"{type(self._nebular_backend).__name__ if self._nebular_backend else 'none'}."
@@ -7921,7 +9317,15 @@ class SEDModel:
         return line_ratio_data.model_ratio(num_flux, den_flux)
 
     def predict_spectral_indices(
-        self, params, index_defs, *, state=None, approx=False, fast=UNSET, fixed_values=None
+        self,
+        params,
+        index_defs,
+        *,
+        state=None,
+        approx=False,
+        fast=UNSET,
+        fixed_values=None,
+        broaden=True,
     ):
         """Predict spectral index values from the model SED.
 
@@ -7958,7 +9362,7 @@ class SEDModel:
             grid points, as the exact path evaluates it), **stellar + two-component (or no) dust +
             baked-in (or no) nebular, delta metallicity, parametric non-field SFH**. Any
             other configuration (additive nebular, AGN, non-delta metallicity,
-            GP-field SFH, alpha-Fe grid) **raises** ``ValueError`` rather than
+            GP-field SFH) **raises** ``ValueError`` rather than
             silently falling back, because ``approx=True`` is an explicit opt-in;
             use ``approx=False`` there. Slope indices are filled from the exact
             SED (they are not window-LUT-expressible).
@@ -7967,6 +9371,15 @@ class SEDModel:
             Spelled ``fast`` until 2026-08.
         fast : bool, optional
             Deprecated spelling of `approx`. Removed in v1.0.
+        broaden : bool, default True
+            Measure each index on the rest-frame SED broadened by the model's
+            ``sigma_v_kms`` (#3466), so the model index is comparable with an observed
+            index measured at its own dispersion. ``broaden=False`` measures the
+            unbroadened SED, the :math:`\\sigma = 0` index, for data already corrected
+            to :math:`\\sigma = 0`. At ``sigma_v_kms = 0`` the two are identical. The
+            broadening is :func:`~tengri.observation.spectral_indices.broaden_index_sed`.
+            The window-LUT path (``approx=True``) does not broaden, so it raises for a
+            broadened measurement with a nonzero ``sigma_v_kms``.
 
         Returns
         -------
@@ -7987,7 +9400,7 @@ class SEDModel:
         :attr:`~tengri.SpectralIndexDef.pseudo_continuum`).
         """
         from tengri.forward.result import SEDResult
-        from tengri.observation.spectral_indices import measure_index_jax
+        from tengri.observation.spectral_indices import broaden_index_sed, measure_index_jax
 
         approx = resolve_renamed_flag(
             approx,
@@ -8001,7 +9414,24 @@ class SEDModel:
         # grid path gutted (#1665). Same guard as predict_spectrum, this
         # consumer was simply missing from that census.
 
+        # The model's own velocity dispersion (#3466), read from the merged params so a
+        # Fixed or evaluation-time sigma_v_kms is seen the same way as a free one. Only a
+        # broadened measurement needs it, so broaden=False never reads it.
+        sigma_v_kms = (
+            self._get_sigma_v_kms(self._evaluation_params(params, fixed_values))
+            if broaden
+            else 0.0
+        )
+
         if approx:
+            # Decided from the spec, not the value: under jit sigma_v is a tracer even when
+            # it is Fixed at 0, and the window LUT is exact for that case.
+            if broaden and self._fixed_sigma_v_kms() != 0.0:
+                raise ValueError(
+                    "predict_spectral_indices(approx=True) measures the window LUT, which "
+                    "does not broaden the SED by sigma_v_kms. Use approx=False, or pass "
+                    "broaden=False for the sigma = 0 index (#3466)."
+                )
             return self._feature_fast_indices(params, tuple(index_defs), fixed_values=fixed_values)
 
         # Spectral indices (D4000 / Balmer break / Lick EW) are rest-frame
@@ -8025,6 +9455,8 @@ class SEDModel:
         else:
             rest = SEDResult(wavelength=state.wave, sed=state.sed_intrinsic)
         wave_rest, flux_rest = rest.wavelength, rest.sed
+        if broaden:
+            flux_rest = broaden_index_sed(wave_rest, flux_rest, sigma_v_kms)
 
         indices = [measure_index_jax(wave_rest, flux_rest, idx_def) for idx_def in index_defs]
         return jnp.array(indices)
@@ -8046,7 +9478,7 @@ class SEDModel:
         )
 
     @staticmethod
-    def _free_agb_dust_lut_error(table: str) -> ValueError:
+    def _free_agb_dust_lut_error(table: str) -> PrecomputeRefusal:
         """The refusal for a precompute table built from the SSP cube (#2534).
 
         Parameters
@@ -8056,10 +9488,10 @@ class SEDModel:
 
         Returns
         -------
-        ValueError
+        PrecomputeRefusal
             Naming the exact path and the Fixed-weight alternative.
         """
-        return ValueError(
+        return PrecomputeRefusal(
             f"A free agb_dust_weight (agb_dust={{'type': 'fsps_shell', 'weight': "
             f"Uniform(...)}}) cannot be represented in a {table} table: the SSP cube it "
             "corrects is parameter-dependent, but the table is built once, before any "
@@ -8092,9 +9524,7 @@ class SEDModel:
             # under a joint-then-standalone call order). Same fix as
             # :meth:`_line_window_precomp`.
             with jax.ensure_compile_time_eval():
-                pc = precompute_index_windows(
-                    self.ssp_data.ssp_wave, self.ssp_data.ssp_flux, index_defs
-                )
+                pc = self._alpha_window_table(precompute_index_windows, index_defs)
             cache[key] = pc
         return pc
 
@@ -8120,11 +9550,52 @@ class SEDModel:
             # UnexpectedTracerError. Inputs are the concrete build-time SSP grid,
             # so this is a genuine compile-time constant.
             with jax.ensure_compile_time_eval():
-                pc = precompute_line_windows(
-                    self.ssp_data.ssp_wave, self.ssp_data.ssp_flux, line_defs
-                )
+                pc = self._alpha_window_table(precompute_line_windows, line_defs)
             cache[key] = pc
         return pc
+
+    def _alpha_window_table(self, build, defs):
+        """Window table of ``build(ssp_wave, flux, defs)`` on the model's SSP grid.
+
+        A 3D grid is built directly. A 4D grid (``(n_met, n_alpha, n_age, n_wave)``) is built
+        one [alpha/Fe] plane at a time through the same 3D builder and stacked on axis 1 by
+        :func:`~tengri.observation.spectral_indices.stack_alpha_planes`; the consumers then
+        collapse that axis at ``met_alpha_fe``.
+        """
+        from tengri.components.stellar.sps.dsps_wrapper import has_alpha_grid
+        from tengri.observation.spectral_indices import stack_alpha_planes
+
+        ssp = self.ssp_data
+        if not has_alpha_grid(ssp):
+            return build(ssp.ssp_wave, ssp.ssp_flux, defs)
+        return stack_alpha_planes(
+            [build(ssp.ssp_wave, ssp.ssp_flux[:, k], defs) for k in range(ssp.ssp_flux.shape[1])]
+        )
+
+    def _fast_alpha_bracket(self, full_params):
+        """``(ia, fa)`` of ``met_alpha_fe`` on the 4D grid's [alpha/Fe] axis, else ``None``.
+
+        Reads ``met_alpha_fe`` from the merged parameter dict (free or Fixed) with the same
+        default :meth:`StellarSEDComponent.apply` uses, so the fast path and the exact forward
+        collapse the alpha axis at the same node weights.
+        """
+        from tengri.components.stellar.sps.dsps_wrapper import alpha_bracket, has_alpha_grid
+
+        ssp = self.ssp_data
+        if not has_alpha_grid(ssp):
+            return None
+        from tengri.components.stellar.component import _alpha_fe_at_ages
+        from tengri.cosmology import age_at_z
+        from tengri.parameters.resolve import require_redshift
+
+        evolving = bool(getattr(self, "_alpha_fe_evolving", False))
+        t_universe_gyr = (
+            age_at_z(require_redshift(full_params, "_fast_alpha_bracket")) if evolving else None
+        )
+        alpha_fe = _alpha_fe_at_ages(
+            full_params, ssp, evolving=evolving, t_universe_gyr=t_universe_gyr
+        )
+        return alpha_bracket(ssp.ssp_alpha_fe, alpha_fe)
 
     def _require_feature_fast_eligible(self, chain, *, caller="predict_spectral_indices"):
         r"""Return the stellar component, or raise if the chain is unsupported.
@@ -8183,7 +9654,7 @@ class SEDModel:
                     f"LUT does not model. Use approx=False for this model."
                 )
         neb = next((c for c in chain if isinstance(c, NebularSEDComponent)), None)
-        if neb is not None and getattr(neb.config, "backend", None) != "baked_in":
+        if neb is not None and neb.backend_class.additive:
             raise ValueError(
                 f"{caller}(approx=True) supports baked-in nebular only "
                 f"(chain has backend={getattr(neb.config, 'backend', None)!r}); an additive "
@@ -8202,7 +9673,6 @@ class SEDModel:
         contract; unsupported chains raise here (never silently wrong).
         """
         from tengri.components.dust.two_component import DustSEDComponent
-        from tengri.components.stellar.sps.dsps_wrapper import LSUN_ERG_PER_S
         from tengri.observation.spectral_indices import (
             measure_index_jax,
             measure_indices_from_window_lut,
@@ -8225,15 +9695,20 @@ class SEDModel:
         full_params = self._evaluation_params(params, fixed_values)
 
         # SED-free (met, age) weights, raises on unsupported SFH / metallicity.
-        joint_weights, total_mass, ssp_ages_yr = stellar.compute_joint_weights(full_params)
-        scale = total_mass * LSUN_ERG_PER_S  # physical window means; cancels for ratios
+        _joint_weights, _total_mass, ssp_ages_yr, met_joint, met_z, met_lgmet = (
+            stellar.compute_joint_weights_exact(full_params)
+        )
         younger_fraction = (
             stellar.compute_age_boundary_fractions(full_params)
             if stellar.config.age_boundaries_yr
             else None
         )
 
-        pc = self._index_window_precomp(index_defs)
+        from tengri.observation.spectral_indices import exact_window_precomp
+
+        pc = exact_window_precomp(
+            self._index_window_precomp(index_defs), met_joint, met_lgmet, met_z
+        )
 
         # per-age transmission at every window grid point, from the model's own dust
         # (single-sourced with the forward), or unity when there is no dust.
@@ -8245,7 +9720,12 @@ class SEDModel:
                 full_params, pc.points.waves, younger_fraction
             )
 
-        values = measure_indices_from_window_lut(joint_weights, scale, transmission, pc)
+        # No mass scale: every break and EW index is a ratio of window means, so
+        # total_mass x L_sun cancels. Applied here it is ~1e43 for a 1e10 Msun
+        # galaxy and overflows float32 in the F_lambda conversion (#3149).
+        values = measure_indices_from_window_lut(
+            met_joint, 1.0, transmission, pc, alpha=self._fast_alpha_bracket(full_params)
+        )
 
         # Slope indices are not a single-window functional → the LUT leaves NaN
         # in those slots; fill them from one exact rest-frame SED measurement.
@@ -8475,7 +9955,7 @@ class SEDModel:
         # ``full_params`` (Fixed values merged in) is needed either way now: the
         # ``approx`` branch already required it for ``compute_joint_weights`` /
         # ``compute_transmission``, and the IGM step below (#2520) reads
-        # ``neb_eline_sigma_kms`` from it on both branches. Computed once here
+        # the line widths from it on both branches. Computed once here
         # rather than twice inside ``approx``. Every caller of this method
         # (population mock generation, ``CatalogFitter``, the joint-likelihood
         # feature channel) hands it the same free-only ``params`` a user
@@ -8514,8 +9994,14 @@ class SEDModel:
             # ``z`` was just resolved above via ``_get_redshift``.
             chain = self._feature_chain()
             stellar = self._require_feature_fast_eligible(chain, caller="measure_line_fluxes")
-            joint_weights, total_mass, ssp_ages_yr = stellar.compute_joint_weights(full_params)
-            pc = self._line_window_precomp(line_defs)
+            _joint_weights, total_mass, ssp_ages_yr, met_joint, met_z, met_lgmet = (
+                stellar.compute_joint_weights_exact(full_params)
+            )
+            from tengri.observation.spectral_indices import exact_window_precomp
+
+            pc = exact_window_precomp(
+                self._line_window_precomp(line_defs), met_joint, met_lgmet, met_z
+            )
             dust = next((c for c in chain if isinstance(c, DustSEDComponent)), None)
             if dust is None:
                 transmission = jnp.ones((ssp_ages_yr.shape[0], pc.points.waves.shape[0]))
@@ -8526,7 +10012,12 @@ class SEDModel:
                     stellar.compute_age_boundary_fractions(full_params),
                 )
             fluxes = measure_line_fluxes_from_window_lut(
-                joint_weights, total_mass, transmission, pc, log10_4pi_dl2
+                met_joint,
+                total_mass,
+                transmission,
+                pc,
+                log10_4pi_dl2,
+                alpha=self._fast_alpha_bracket(full_params),
             )
             return fluxes * igm_T
 
@@ -8600,7 +10091,8 @@ class SEDModel:
         **JIT-compatible**: no, wraps :meth:`predict_sfh_quantities`.
 
         Uses Case B recombination coefficients (Leitherer et al. 1999 [1]_).
-        If SFH computation fails (e.g., invalid params), returns safe fallback of 1 L_sun.
+        Errors from the SFH computation propagate to the caller; there is no
+        fallback value, since a constant 1 Lsun would hide the failure.
 
         See Also
         --------
@@ -8634,17 +10126,9 @@ class SEDModel:
             return float(_L_HBETA_PER_SFR * sfr_10)
         except ParameterError:
             # A Fixed-key override (#2296) or an unknown/missing free
-            # parameter is a caller mistake, not "invalid params" the safe
-            # fallback below is for -- ``ParameterError`` is a ``ValueError``
-            # subclass, so it must be caught and re-raised ahead of the
-            # broad clause, or it would be silently swallowed into a fake
-            # 1 Lsun answer instead of telling the caller what they did wrong.
+            # parameter is a caller mistake; it is re-raised unchanged so the
+            # message names what the caller did wrong.
             raise
-        except (AttributeError, TypeError, ValueError):
-            # AttributeError: predict_sfh_quantities doesn't exist or sfr_10myr missing
-            # TypeError: float() conversion failed (JAX tracer or wrong type)
-            # ValueError: invalid params
-            return 1.0  # 1 Lsun safe fallback
 
     def predict_derived(self, params):
         """Deprecated. Use ``model.predict(params).properties``.
@@ -8759,7 +10243,7 @@ class SEDModel:
             if chain is None:
                 chain = self._build_component_chain()
             active_names = {c.name for c in chain}
-            self._property_catalog = assemble_available_properties(active_names)
+            self._property_catalog = assemble_available_properties(active_names, chain)
         return self._property_catalog
 
     def predict_properties(
@@ -8901,11 +10385,15 @@ class SEDModel:
             params, ssp_data=ssp_data, template_data=template_data, ztable_data=ztable_data
         )
 
-        # Evaluate each property
+        # Evaluate each property; a property computed on request (``bundle``) is evaluated
+        # once for all the names that share it.
         result = {}
+        bundles: dict = {}
         for name in names_to_compute:
             entry = self._property_catalog[name]
-            result[name] = entry.fn(state, params)
+            result[name] = entry.evaluate(
+                state, params, model=self, template_data=template_data, cache=bundles
+            )
 
         return result
 
@@ -9028,7 +10516,7 @@ class SEDModel:
         # Refuse any Fixed key in params (#2296), same reasoning as
         # :meth:`predict_sfh`: ``get_internal_params`` below would otherwise
         # silently accept and use a present-but-overridden Fixed value.
-        refuse_fixed_overrides(self.spec, params)
+        refuse_fixed_overrides(self.spec, params, self._runtime_keys)
         p = self._get_internal_params(params)
         sfr = self._compute_sfr(p, self._get_redshift(params))
 
@@ -9048,6 +10536,7 @@ class SEDModel:
         # values someone happened to test; the rest kept the divergent path. Now
         # there is no path to diverge.
         state_orch = self.predict_state(params)
+        _, sfr = self._publish_history(sfr, params, state_orch)
         weights = jnp.asarray(state_orch.derived["age_weights"])
         mass_formed = jnp.sum(weights)
 
@@ -9087,7 +10576,7 @@ class SEDModel:
             compute_mass_weighted_metallicity(
                 weights,
                 self.ssp_ages_yr,
-                p.get("log_z_abs", 0.0),
+                p["log_z_abs"],
                 log_z_initial=p.get("log_z_abs_initial"),
                 log_z_final=p.get("log_z_abs_final"),
             )
@@ -9169,7 +10658,8 @@ class SEDModel:
               (intrinsic SED). NaN if unavailable.
             - ``nuv_flux_intrinsic`` : float. NUV flux, dust-free. NaN
               if unavailable.
-            - ``rest_uv_color`` : float. Rest-frame UV color (f_1500 − f_2300).
+            - ``rest_uv_color`` : float. U-V AB color: top-hats 3200–3900 Å
+              minus 5000–5800 Å on rest-frame L_nu.
             - ``luminosity_weighted_age_gyr`` : float. Luminosity-weighted
               age [Gyr] (∫L_λ age dλ / ∫L_λ dλ).
             - ``luminosity_weighted_metallicity`` : float. Luminosity-weighted
@@ -9411,7 +10901,7 @@ class SEDModel:
             )
         state = self.predict_state(params)
         # Refuse any Fixed key in params (#2296)
-        full = merge_fixed_params(self.spec, params)
+        full = merge_fixed_params(self.spec, params, self._runtime_keys)
         return self.observation.predict(state, full)["phot_fnu"]
 
     def _spectrum_via_state(self, params, wave_obs=None):
@@ -9475,7 +10965,7 @@ class SEDModel:
 
         state = self.predict_state(params)
         # Refuse any Fixed key in params (#2296)
-        full = merge_fixed_params(self.spec, params)
+        full = merge_fixed_params(self.spec, params, self._runtime_keys)
         return self.observation.predict(
             state,
             full,
@@ -9617,7 +11107,9 @@ class SEDModel:
             # _attenuate_line_catalog reads params["dust_tau_bc"] etc. with no
             # merge of its own (#2296), so it needs the merged form here too.
             atten_lums = self._attenuate_line_catalog(
-                merge_fixed_params(self.spec, params), lines.all_waves, lines.all_lums
+                merge_fixed_params(self.spec, params, self._runtime_keys),
+                lines.all_waves,
+                lines.all_lums,
             )
 
         # Re-extract the headline scalars from the attenuated catalog
@@ -9862,6 +11354,7 @@ class SEDModel:
         # ``predict_observables_jit`` already guards at line ~4242
         # (#314). Skip in JIT-runtime threading mode where the JIT
         # entry point has already validated the caller's dict.
+        params = alias_gyr_timings(params, self._param_map, self.spec)
         if fixed_values is None:
             check_unknown_params(params, self._param_map)
             # ...and the converse: a free param with no value would survive
@@ -9905,7 +11398,7 @@ class SEDModel:
         # share one compiled function.
         if fixed_values is None:
             # Refuse any Fixed key present in params (#2296)
-            full_params = merge_fixed_params(self.spec, params)
+            full_params = merge_fixed_params(self.spec, params, self._runtime_keys)
         else:
             # "Already resolved, trust me" escape hatch: this branch never
             # refuses, by design, for THREE DIFFERENT reasons depending on the
@@ -9915,7 +11408,7 @@ class SEDModel:
             # (a) The refusal already ran, on this SAME (free-only) ``params``,
             # in the caller that built ``fixed_values``. ``predict_observables``
             # / ``predict_observables_jit`` both call
-            # ``refuse_fixed_overrides(self.spec, params)`` before threading
+            # ``refuse_fixed_overrides(self.spec, params, self._runtime_keys)`` before threading
             # ``self.spec.get_fixed_values()`` in unmodified as a JIT runtime
             # input (#2296) -- re-checking here would be redundant, not wrong.
             #
@@ -9945,8 +11438,33 @@ class SEDModel:
             # ``catalog_z_range`` -- #1329). Neither half ever passed through a
             # raw user dict, so there is nothing here for
             # ``refuse_fixed_overrides`` to have caught or to re-check.
-            full_params = {**fixed_values, **params}
+            from tengri.parameters.timing import route_timing_fracs
 
+            full_params = route_timing_fracs({**fixed_values, **params}, params)
+
+        if self._spectrum_lut_active():
+            # The stellar component broadens its spectrum family on the model grid with
+            # this draw's velocity dispersion; it cannot read the observation-level
+            # parameter through its prefix-sliced params, so the model seeds it.
+            state0 = state0.with_(
+                derived=state0.derived.with_(
+                    spec_sigma_v_kms=jnp.asarray(self._get_sigma_v_kms(full_params))
+                )
+            )
+        if self.spec.foreground_ebmv_mw > 0.0:
+            from tengri.components.dust.foreground import foreground_rest_transmission
+
+            state0 = state0.with_(
+                derived=state0.derived.with_(
+                    foreground_transmission=foreground_rest_transmission(
+                        state0.wave,
+                        self._get_redshift(full_params),
+                        jnp.asarray(self.spec.foreground_ebmv_mw),
+                        jnp.asarray(self.spec.foreground_rv),
+                        self.spec.foreground_law,
+                    )
+                )
+            )
         # Thread ssp_data, template_data, and ztable_data as JIT inputs.
         # A None default makes components fall back to their
         # closure-captured copies (self.ssp_data / internal templates / z-tables).
@@ -9958,6 +11476,12 @@ class SEDModel:
             template_data=template_data,
             ztable_data=ztable_data,
         )
+
+    def _in_forward_dtype(self, tree):
+        """``tree`` with its floating leaves cast to ``forward_dtype`` (a no-op for float64)."""
+        if self._forward_dtype == jnp.dtype("float64"):
+            return tree
+        return _cast_floats(tree, self._forward_dtype)
 
     def predict_observables(self, params, *, ssp_data=None, template_data=None, ztable_data=None):
         """Project the orchestrator state into every configured observable.
@@ -10008,7 +11532,7 @@ class SEDModel:
         # closure, which threads ``self.spec.get_fixed_values()`` in as
         # ``fixed_values`` and so takes ``predict_state``'s no-refusal branch
         # (#2296). A static, pre-trace key-set check: safe and cheap here.
-        refuse_fixed_overrides(self.spec, params)
+        refuse_fixed_overrides(self.spec, params, self._runtime_keys)
 
         # Eager (non-JIT) forward + projection. Runs the SAME ``_impl`` closure
         # that :meth:`predict_observables_jit` wraps in ``jax.jit``, one
@@ -10081,6 +11605,9 @@ class SEDModel:
         passed as JIT runtime inputs. Backend grids become ``Parameter`` ops
         instead of ``Constant`` ops, reducing compile size for Cue and CloudyGrid.
         """
+        # A params dict naming a deprecated Gyr timing is converted to its
+        # fraction first, so the checks below see the key the spec frees (#2748).
+        params = alias_gyr_timings(params, self._param_map, self.spec)
         # Validate param keys before entering JIT, silent drops of unknown
         # override keys produce plausible-looking but wrong physics (issue #314).
         check_unknown_params(params, self._param_map)
@@ -10091,7 +11618,7 @@ class SEDModel:
         # which threads ``self.spec.get_fixed_values()`` in as ``fixed_values``
         # and so takes ``predict_state``'s no-refusal branch (#2296). A static
         # key-set check on the un-traced dict, safe and free under jit.
-        refuse_fixed_overrides(self.spec, params)
+        refuse_fixed_overrides(self.spec, params, self._runtime_keys)
         return self._get_or_build_predict_observables_jit()(
             params,
             self.spec.get_fixed_values(),
@@ -10119,6 +11646,9 @@ class SEDModel:
         sigma_lib_kms = self._sigma_lib_kms
         lsf_n_bins = self._lsf_n_bins
         resample_z_ref = self._resample_z_ref()
+        # Concrete redshift for the rest-grid window (#2832): the fixed value only.
+        # A free or catalog redshift has no single value, so it stays None.
+        window_z = None if self.z_fixed is None else float(self.z_fixed)
         wave_obs = (
             getattr(self, "_wave_obs", None)
             if observation is None or not observation.can_do_spectroscopy
@@ -10127,13 +11657,10 @@ class SEDModel:
             )
         )
         observables_type = self._Observables
-        # Route the photometry channel through the LUT projection
-        # when the model was built with ``approx=WavePrecomp(...)``. The
-        # routing decision is closure-captured per-model and baked into
-        # ``compile_signature`` (via the resolved ``approx`` config tuple),
-        # so structurally-equal models share a compile across the two
-        # routings without colliding. Spectrum stays exact, no spectrum
-        # LUT yet.
+        # A photometry-only observation under ``approx=WavePrecomp(...)`` projects through
+        # the LUT. The routing is closure-captured per model and baked into
+        # ``compile_signature`` via the resolved ``approx`` config tuple. A joint
+        # observation takes the branches below.
         use_lut = bool(self._approx.get("wave_precomp")) and not observation.can_do_spectroscopy
         # Part B: spectrum LUT inside the fused JIT kernel. ``predict_state``
         # (called within ``_impl``) publishes ``spec_eff_waves`` + the per-pixel
@@ -10142,6 +11669,12 @@ class SEDModel:
         # JOINT model also project photometry in the same kernel (Part A).
         spec_lut = bool(self._approx.get("spectrum_precomp")) and observation.can_do_spectroscopy
         phot_lut = bool(self._approx.get("wave_precomp"))
+        # Photometry uses the LUT whenever it is on, also beside an exact spectrum. A
+        # nebular grid does not change that: a spectrum keeps ``sed_nebular`` materialized
+        # (``must_materialize_sed``), so the grid never zeroes the continuum it reads.
+        mixed_phot_lut = (
+            phot_lut and observation.can_do_spectroscopy and observation.can_do_photometry
+        )
 
         # Warm the component-chain cache OUTSIDE the JIT trace. The chain
         # build runs each component's ``precompute()``, which for the
@@ -10149,10 +11682,15 @@ class SEDModel:
         # ``preintegrate_grid``, a numpy-level routine with Python
         # ``float()`` calls that can't be traced. After this warmup,
         # ``predict_state`` inside the JIT reuses the cached chain.
-        if getattr(self, "_cached_component_chain", None) is None:
-            self._cached_component_chain = self._build_component_chain()
+        self._warm_component_chain()
 
-        def _impl(params, fixed_values, ssp_data, template_data, ztable_data):
+        lattice_window = self._lattice_window_static(
+            None
+            if observation is None or not observation.can_do_spectroscopy
+            else observation.spectroscopy.wave_obs
+        )
+
+        def _forward(params, fixed_values, ssp_data, template_data, ztable_data):
             # The one caller that may take the publication shortcuts: this
             # kernel returns projected observables and never exposes the state,
             # so a zeroed sed_nebular is invisible to it by construction.
@@ -10169,18 +11707,35 @@ class SEDModel:
             # projected inside the fused kernel. Each projector sums its own
             # ``*_spec_lnu_precomp`` / ``*_phot_lnu_precomp`` family; collect
             # dicts and build the per-model Observables once so phot_fnu and
-            # spec_fnu coexist. (Velocity dispersion / LSF are not applied on the
-            # per-pixel continuum LUT; that is SpectrumPrecomp's documented
-            # low-to-medium-R domain.)
+            # spec_fnu coexist. The stellar family carries the velocity dispersion
+            # (model grid, in the stellar component); the instrument stage runs on the
+            # pixels in ``predict_spectrum_via_precomp`` (#2958).
             if spec_lut:
+                from tengri.observation.spectrum import resolve_sigma_lib_kms
+
+                # The instrument stage runs on the pixel grid with the exact path's
+                # library resolution (#2958), so it resolves the same inputs.
+                spectroscopy = observation.spectroscopy
+                lut_sigma_lib_kms = resolve_sigma_lib_kms(
+                    spectroscopy.wave_obs,
+                    self._get_redshift(full),
+                    getattr(spectroscopy, "sigma_lib_kms", 0.0),
+                    self._sigma_lib_curve_for(ssp_data),
+                )
                 out: dict = {}
                 out.update(
-                    observation.predict_spectrum_via_precomp(state, full, observables_type=None)
+                    observation.predict_spectrum_via_precomp(
+                        state,
+                        full,
+                        observables_type=None,
+                        sigma_lib_kms=lut_sigma_lib_kms,
+                        lsf_scale=self._get_lsf_scale(full),
+                    )
                 )
                 if observation.can_do_photometry and phot_lut:
                     out.update(observation.predict_via_precomp(state, full, observables_type=None))
                 avail = {k: v for k, v in out.items() if k in observables_type._fields}
-                return observables_type(**avail)
+                return observables_type(**avail), state
             if observation.can_do_spectroscopy:
                 # Per-wavelength SSP library LSF curve (#2518): read off the
                 # *runtime* ssp_data argument, not the closure-captured
@@ -10195,7 +11750,7 @@ class SEDModel:
                 # branch on a traced value.
                 curve_kms = ssp_data.ssp_resolution_kms
                 sigma_lib_curve = (ssp_data.ssp_wave, curve_kms) if curve_kms is not None else None
-                return observation.predict(
+                obs = observation.predict(
                     state,
                     full,
                     wave_obs=wave_obs,
@@ -10206,13 +11761,34 @@ class SEDModel:
                     lsf_n_bins=lsf_n_bins,
                     lsf_scale=lsf_scale_getter(full),
                     resample_z_ref=resample_z_ref,
-                    observables_type=observables_type,
+                    window_z=window_z,
+                    lattice_window=lattice_window,
+                    observables_type=None if mixed_phot_lut else observables_type,
                 )
+                if mixed_phot_lut:
+                    # The exact kernel's own photometry is discarded (XLA drops it as dead
+                    # code); the LUT supplies phot_fnu and phot_rest_fnu.
+                    out = {"spec_fnu": obs["spec_fnu"]}
+                    out.update(observation.predict_via_precomp(state, full, observables_type=None))
+                    avail = {k: v for k, v in out.items() if k in observables_type._fields}
+                    return observables_type(**avail), state
+                return obs, state
             if use_lut:
-                return observation.predict_via_precomp(
+                obs = observation.predict_via_precomp(
                     state, full, observables_type=observables_type
                 )
-            return observation.predict(state, full, observables_type=observables_type)
+                return obs, state
+            return observation.predict(state, full, observables_type=observables_type), state
+
+        def _impl(params, fixed_values, ssp_data, template_data, ztable_data):
+            obs = _forward(params, fixed_values, ssp_data, template_data, ztable_data)[0]
+            return self._in_forward_dtype(obs)
+
+        def _impl_with_lines(params, fixed_values, ssp_data, template_data, ztable_data):
+            obs, state = _forward(params, fixed_values, ssp_data, template_data, ztable_data)
+            derived = state.derived
+            lines = derived.get("log_line_lums_attenuated", derived.get("log_line_lums"))
+            return self._in_forward_dtype((obs, lines))
 
         jit_fn = jax.jit(_impl)
         cache["predict_observables_jit"] = jit_fn
@@ -10220,7 +11796,45 @@ class SEDModel:
         # the IDENTICAL forward+projection logic eagerly (no XLA compile) without
         # a second implementation to keep in sync. Same code → bit-identical.
         cache["predict_observables_impl"] = _impl
+        cache["predict_observables_lines_jit"] = jax.jit(_impl_with_lines)
         return jit_fn
+
+    def _get_or_build_predict_observables_lines_jit(self):
+        """Return the cached kernel that returns ``(observables, log_line_lums_attenuated)``.
+
+        The line luminosities [dex, log10 erg/s], shape ``(n_lines,)`` (``None`` when the
+        model publishes no line catalog), come out of the same forward that paints the
+        observables.
+        """
+        from tengri.inference._model_cache import _default_owner
+
+        self._get_or_build_predict_observables_jit()
+        cache = _default_owner.get_structural_kernel(self.compile_signature())
+        return cache["predict_observables_lines_jit"]
+
+    def threaded_template_inputs(self):
+        """Return ``(ssp_data, template_data, ztable_data)`` for a traced per-galaxy forward.
+
+        Builds and caches the component chain first, so the call is made outside
+        any JAX trace: a caller that threads these grids into its own ``jit`` or
+        ``vmap`` must not build the chain inside the trace. Used by the batched
+        spectroscopic stack (#2845) through :class:`ForwardModel`, which delegates
+        this method to its inner SED.
+        """
+        self._warm_component_chain()
+        return self._resolve_threaded_data(None, None, None)
+
+    def _warm_component_chain(self) -> None:
+        """Build and cache the component chain on first use.
+
+        The first call can arrive inside a caller's jit or vmap trace (a traced
+        redshift always does). ``jax.ensure_compile_time_eval`` keeps the arrays the
+        chain's ``precompute`` builds concrete, so none of them is a tracer that
+        escapes into the cache and fails the next trace (#3505).
+        """
+        if getattr(self, "_cached_component_chain", None) is None:
+            with jax.ensure_compile_time_eval():
+                self._cached_component_chain = self._build_component_chain()
 
     def _resolve_threaded_data(self, ssp_data, template_data, ztable_data=None):
         """Resolve the JIT-threading channel: caller's arrays, else this model's own.
@@ -10254,11 +11868,16 @@ class SEDModel:
         tuple
             ``(ssp_data, template_data, ztable_data)`` ready to hand to the impl closure.
         """
-        return (
-            self.ssp_data if ssp_data is None else ssp_data,
-            self._template_data_for_jit() if template_data is None else template_data,
-            self._ztable_data_for_jit() if ztable_data is None else ztable_data,
-        )
+        # A caller may reach this first call from inside its own jit or vmap trace
+        # (a traced redshift always does). The lazy chain and band-table builds below
+        # read concrete values (``float()``, numpy tables), so they run at compile
+        # time rather than being staged into that caller's trace.
+        with jax.ensure_compile_time_eval():
+            return (
+                self.ssp_data if ssp_data is None else ssp_data,
+                self._template_data_for_jit() if template_data is None else template_data,
+                self._ztable_data_for_jit() if ztable_data is None else ztable_data,
+            )
 
     def _template_data_for_jit(self):
         """Collect template grids/weights for JIT threading (nebular + dust IR + AGN).
@@ -10283,8 +11902,9 @@ class SEDModel:
         -------
         dict[str, Any] | None
             Nested dict with namespace keys (``"nebular"``, ``"dust_ir"``,
-            ``"agn"``) carrying the threaded template data for that
-            subsystem. Returns ``None`` if no components need threading.
+            ``"agn"``, ``"stellar"``) carrying the threaded template data for that
+            subsystem. ``"stellar"`` holds the fixed-z stellar LUT array fields
+            (#2812). Returns ``None`` if no components need threading.
         """
         # Build the chain if it is not cached yet, rather than bailing out.
         #
@@ -10332,6 +11952,22 @@ class SEDModel:
                     break
             break
 
+        # ── Fixed-z stellar LUTs (#2812) ──
+        # The per-redshift SSP x filter (and SSP x pixel) tables. Read off the closure
+        # they were 8.8 of the fit kernel's 8.9 MB of StableHLO and the only
+        # constants that differ between two fixed redshifts, so every distinct z
+        # compiled from scratch.
+        # Threaded, two fixed-z models lower to the same HLO and share one compile
+        # through the persistent cache.
+        from tengri.components.stellar.component import StellarSEDComponent
+
+        for component in cached:
+            if isinstance(component, StellarSEDComponent):
+                stellar_luts = component.fixed_z_luts_for_threading()
+                if stellar_luts:
+                    result["stellar"] = stellar_luts
+                break
+
         # ── Fast-nebular grid: the continuum z-table ──
         # ``n_z x n_filter`` floats per grid node (tens of MB for a three-axis
         # grid): threaded as an argument like the stellar z-table (#1413), never
@@ -10368,7 +12004,7 @@ class SEDModel:
                     from tengri.components.agn.skirtor import _load_skirtor_default_grid
 
                     skirtor = _load_skirtor_default_grid()
-                except Exception:
+                except FileNotFoundError:
                     skirtor = None
             if skirtor is not None:
                 agn_templates["skirtor"] = skirtor
@@ -10388,11 +12024,19 @@ class SEDModel:
             # replaces a gate on ``config.model == "skirtor"``, which published
             # nothing for ``composable`` (the build-grammar default) and so let
             # every torus library bake into the graph (#1383).
-            blocks = component._state.block_templates if component._state is not None else None
-            if blocks is None:
-                blocks = collect_block_templates(component.block_recipe()) or None
-            if blocks:
-                agn_templates["blocks"] = blocks
+            loaded = component._state.block_templates if component._state is not None else None
+            if loaded is None:
+                loaded = collect_block_templates(component.block_recipe())
+            # A loader whose data file is missing or unreadable is recorded here, not skipped:
+            # the block then falls back to its on-disk load (#3505 X1).
+            for what, reason in loaded.declines:
+                self.record_decline("agn", what, reason)
+            if loaded.templates:
+                agn_templates["blocks"] = loaded.templates
+
+            band_table = arrays_of(self._band_table("agn", "band_table"))
+            if band_table is not None:
+                agn_templates["band_table"] = band_table
 
             if agn_templates:
                 result["agn"] = agn_templates
@@ -10407,9 +12051,25 @@ class SEDModel:
         if eb_lut is not None:
             result.setdefault("dust_ir", {})["energy_balance_lut"] = eb_lut
 
-        band_response = self._dust_emission_band_response(cached)
+        band_response = arrays_of(self._band_table("dust_emission", "emission_band_response"))
         if band_response is not None:
             result.setdefault("dust_ir", {})["emission_band_response"] = band_response
+
+        shape_table = arrays_of(self._band_table("dust_emission", "emission_shape_table"))
+        if shape_table is not None:
+            result.setdefault("dust_ir", {})["emission_shape_table"] = shape_table
+        # ── CLOUDY age-resolved band table (WavePrecomp, #2324) ──
+        # A sibling of ``nebular_grid``, not a slot of ``nebular``: the backend's
+        # grid lives under ``nebular`` and :meth:`NebularSEDComponent.apply` peels
+        # that slot, so the table is read from its own key.
+        cloudy_band = arrays_of(self._band_table("nebular", "band_table"))
+        if cloudy_band is not None:
+            result["nebular_band_table"] = cloudy_band
+
+        # ── Composable shock line-band coefficients (WavePrecomp, #2324) ──
+        shock_band = arrays_of(self._band_table("shock", "band_table"))
+        if shock_band is not None:
+            result["shock_band_table"] = shock_band
 
         # ── Component template libraries, keyed [namespace][component name] ──
         #
@@ -10465,13 +12125,16 @@ class SEDModel:
                 )
             slot[component.name] = bundle
 
-        # The other additive emitters (X-ray, radio) are sums of rank-1 terms, so
-        # they get a response *per term* rather than the single L_ir * R that dust's
-        # one-term SED admits. Same exactness, same build-time integral.
-        for emitter in ("xray", "radio"):
-            term_response = self._additive_term_band_response(cached, emitter)
+        # The other additive emitters (X-ray, radio, and the composable AGN, #1118) are
+        # sums of rank-1 terms, so they get a response *per term* rather than the single
+        # L_ir * R that dust's one-term SED admits. Same exactness, same build-time integral.
+        for emitter in _chain_implements_emission_terms(cached):
+            term_response = arrays_of(self._band_table(emitter, "term_band_response"))
             if term_response is not None:
                 result.setdefault(emitter, {})["term_band_response"] = term_response
+            term_shape = arrays_of(self._band_table(emitter, "term_shape_table"))
+            if term_shape is not None:
+                result.setdefault(emitter, {})["term_shape_table"] = term_shape
 
         return result if result else None
 
@@ -10514,17 +12177,20 @@ class SEDModel:
     #: like ``dust_eta_balance`` it only rescales the overall ``L_ir`` amplitude
     #: fed to the (fixed-shape) emission template, so a build-time per-filter
     #: response ``R`` computed at one ``L_ir`` and reused for any other (the
-    #: homogeneity check in ``_dust_emission_band_response``) stays valid.
+    #: homogeneity check in the dust adapter's ``_emission_band_response``) stays valid.
     #:
     #: **TRAP: This set is consulted by TWO mechanisms with DIFFERENT correctness
     #: conditions.** See ``_BAND_RESPONSE_ATTEN_FREE_OK`` comment below. Widening
     #: this set without also checking the energy-balance LUT build requirements is
     #: a silent numerical error.
+    #: ``dust_mu`` exists only under two_component (requirement (1) above), and its
+    #: (tau_V, mu) box sets the LUT hull (#3176).
     _EB_ATTEN_FREE_OK = frozenset(
         {
             "dust_tau_bc",
             "dust_tau_diff",
             "dust_tau_v",
+            "dust_mu",
             "dust_eta_balance",
             "dust_log_L_ir",
         }
@@ -10547,8 +12213,16 @@ class SEDModel:
     #: *shape* is fixed, and the homogeneity probe independently guards correctness.
     #: Do not merge this set with ``_EB_ATTEN_FREE_OK``. Widen only this one when
     #: adding a new attenuation parameter that does not reshape the emission.
+    #: ``dust_mu`` exists only under two_component, so the one-component requirement holds.
     _BAND_RESPONSE_ATTEN_FREE_OK = frozenset(
-        {"dust_tau_bc", "dust_tau_diff", "dust_eta_balance", "dust_log_L_ir", "dust_tau_v"}
+        {
+            "dust_tau_bc",
+            "dust_tau_diff",
+            "dust_eta_balance",
+            "dust_log_L_ir",
+            "dust_tau_v",
+            "dust_mu",
+        }
     )
 
     def _ztable_data_for_jit(self):
@@ -10592,12 +12266,27 @@ class SEDModel:
         """
         return self._energy_balance_lut(chain) is not None
 
+    def _observation_reads_nebular_continuum(self) -> bool:
+        """Whether this model's observation projects a spectrum, which reads ``sed_nebular``.
+
+        The continuum census asks the component chain, and a spectrum is projected by
+        the observation, not by a component: the exact spectrum sums the rest SED and
+        the spectrum LUT samples the nebular SED at the pixels, so both read the
+        continuum the grid would zero. Left out of the census, a joint model ran its
+        observables kernel with ``sed_nebular`` exactly zero and projected both
+        channels off that state: photometry -14 % and spectrum -55 % on a dust-free
+        Cue model (#3227).
+        """
+        observation = getattr(self, "observation", None)
+        return observation is not None and bool(observation.can_do_spectroscopy)
+
     def nebular_grid_can_serve_photometry(self) -> bool:
         """Whether the per-Q_H nebular grid can serve this model's photometry.
 
         Serving photometry from the grid zeroes ``sed_nebular``, so it requires
-        that no component read the continuum. A dust component reads it, unless
-        it can take the nebular from the grid instead
+        that nothing read the continuum: no component, and no spectrum projected by
+        the observation (:meth:`_observation_reads_nebular_continuum`). A dust
+        component reads it, unless it can take the nebular from the grid instead
         (:meth:`_dust_can_take_nebular_from_grid`); then it does not count.
 
         Returns
@@ -10613,7 +12302,7 @@ class SEDModel:
             grid_baked_free_params,
         )
 
-        if grid_baked_free_params(self.spec):
+        if grid_baked_free_params(self.spec) or self._observation_reads_nebular_continuum():
             return False
 
         chain = getattr(self, "_cached_component_chain", None)
@@ -10636,6 +12325,10 @@ class SEDModel:
         and ``must_materialize_sed`` follows from it. Both happen here so the flag and
         the census cannot drift between call sites.
 
+        A projected spectrum reads the continuum too
+        (:meth:`_observation_reads_nebular_continuum`), so it materializes the nebular
+        SED and leaves the dust unflagged, like any other consumer.
+
         The grid's band photometry follows the evaluation redshift (fixed, free or
         runtime), so no redshift condition applies.
         """
@@ -10646,7 +12339,12 @@ class SEDModel:
 
         dust_types = (DustSEDComponent, DustAttenuationSEDComponent)
         chain = list(chain)
-        if table.serves_dust and self._dust_can_take_nebular_from_grid(chain):
+        spectrum_reads = self._observation_reads_nebular_continuum()
+        if (
+            not spectrum_reads
+            and table.serves_dust
+            and self._dust_can_take_nebular_from_grid(chain)
+        ):
             eb_lut = self._energy_balance_lut(chain)
             dust_c = next((c for c in chain if isinstance(c, dust_types)), None)
             for name_table, name_lut, grid_lut in (
@@ -10695,11 +12393,87 @@ class SEDModel:
         else:
             sed_consumers = _nebular_continuum_consumers(chain)
         return [
-            dataclasses.replace(c, grid_table=table, must_materialize_sed=bool(sed_consumers))
+            dataclasses.replace(
+                c, grid_table=table, must_materialize_sed=bool(sed_consumers) or spectrum_reads
+            )
             if isinstance(c, NebularSEDComponent)
             else c
             for c in chain
         ]
+
+    def _nebular_grid_will_serve_dust(self, chain) -> bool:
+        """Whether a per-Q_H nebular grid will be built and will serve this chain's dust.
+
+        The grid is built by ``approx=FeaturePrecomp()`` on a Q_H-linear backend
+        (:meth:`_resolve_feature_precomp`). It serves the dust's nebular only when no
+        other component reads the continuum, no spectrum is projected, and no free
+        nebular parameter is baked at its build value: the same conditions
+        :meth:`nebular_grid_can_serve_photometry` applies, read here before the LUT
+        exists, so the LUT is built exactly when the grid will use it. Without
+        ``FeaturePrecomp`` this is False, and the exact absorbed integral is kept.
+
+        Parameters
+        ----------
+        chain : sequence
+            The component chain.
+
+        Returns
+        -------
+        bool
+            True when the dust should read the grid's absorbed-energy channel.
+        """
+        from tengri.components.dust.component import DustAttenuationSEDComponent
+        from tengri.components.dust.two_component import DustSEDComponent
+        from tengri.components.nebular.nebular_grid_precompute import grid_baked_free_params
+
+        if getattr(self, "_approx_config_feature", None) is None:
+            return False
+        if not _is_q_h_linear_backend(self._nebular_backend):
+            return False
+        if grid_baked_free_params(self.spec) or self._observation_reads_nebular_continuum():
+            return False
+        dust_types = (DustSEDComponent, DustAttenuationSEDComponent)
+        return not any(not isinstance(c, dust_types) for c in _nebular_continuum_consumers(chain))
+
+    def _unsafe_free_dust_params(self) -> frozenset:
+        """Free ``dust_*`` parameters that move the attenuation curve itself.
+
+        Every free ``dust_*`` parameter other than an optical depth, an eta scaling
+        or an emission-shape knob. The energy-balance LUT is built only when this is
+        empty (:meth:`_energy_balance_lut`).
+
+        Returns
+        -------
+        frozenset of str
+            The offending parameter names; empty when the curve is shape-fixed.
+        """
+        return frozenset(
+            p
+            for p in self.spec.free_params
+            if p.startswith("dust_")
+            and p not in self._EB_ATTEN_FREE_OK
+            and p not in self._EB_EMISSION_PARAMS
+        )
+
+    def _spec_rules_out_energy_balance_lut(self) -> bool:
+        """Whether the spec alone rules out the stellar energy-balance LUT.
+
+        A pure read of the spec, so it costs no clone and no table build. True for
+        WG00 dust (no two-component energy balance) and for a free attenuation-curve
+        shape (:meth:`_unsafe_free_dust_params`). Either one makes
+        :meth:`_energy_balance_lut` return ``None``, so the nebular grid cannot serve
+        the dust's photometry; the converse does not hold, so False means "not ruled
+        out", not "served".
+
+        Returns
+        -------
+        bool
+            True when the LUT is certainly absent for every ``WavePrecomp`` clone of
+            this model.
+        """
+        if getattr(self.spec, "dust_model", None) == "wg00":
+            return True
+        return bool(self._unsafe_free_dust_params())
 
     def _energy_balance_lut(self, chain):
         """Build (and memoize) the two-component energy-balance LUT, or ``None``.
@@ -10728,11 +12502,13 @@ class SEDModel:
         if cached != "unset":
             return cached
 
+        from tengri.components.dust._params import DEFAULT_DUST_F_OBSCURATION
         from tengri.components.dust.attenuation import resolve_bc_diff_law_params
         from tengri.components.dust.component import DustAttenuationSEDComponent
         from tengri.components.dust.energy_balance_precompute import (
             build_energy_balance_lut,
             build_energy_balance_lut_over_z,
+            build_energy_balance_lut_with_slopes,
         )
         from tengri.components.dust.two_component import DustSEDComponent
         from tengri.components.nebular.component import NebularSEDComponent
@@ -10744,13 +12520,7 @@ class SEDModel:
         )
 
         free = set(self.spec.free_params)
-        unsafe_free = {
-            p
-            for p in free
-            if p.startswith("dust_")
-            and p not in self._EB_ATTEN_FREE_OK
-            and p not in self._EB_EMISSION_PARAMS
-        }
+        unsafe_free = self._unsafe_free_dust_params()
         # Detect dust emission: check if dust emission is configured.
         # After the component migration, dust_emission_model is set from the spec
         # and is the source of truth for whether dust emission is active.
@@ -10763,11 +12533,28 @@ class SEDModel:
         # contract (ADR-0009) who consumes L_ir rather than hardcoding a list, so a
         # future L_ir consumer inherits the LUT instead of silently forfeiting it.
         needs_l_ir = has_dust_emission or _chain_consumes(chain, "L_ir")
+        # Without an IR consumer the LUT is still the grid's dust channel: the
+        # per-Q_H grid's absorbed-energy channel and its optical-depth axes are
+        # tabulated on it (:meth:`_nebular_grid_will_serve_dust`). Built only then,
+        # so a model without the grid keeps its exact absorbed integral.
+        needs_l_ir = needs_l_ir or self._nebular_grid_will_serve_dust(chain)
+        # The verdict is recorded where it is made (#3505 X1); the engagement report reads it.
+        if dust is None:
+            decline = "no dust attenuation component in the chain"
+        elif not needs_l_ir:
+            decline = "no consumer of L_ir (dust emission, radio) and no nebular grid dust channel"
+        elif not self._approx.get("wave_precomp"):
+            decline = "approx=WavePrecomp() not enabled"
+        elif unsafe_free:
+            decline = f"free dust parameters outside allowlist: {sorted(unsafe_free)}"
+        elif self.ssp_data is None:
+            decline = "ssp_data is None"
+        else:
+            decline = None
         if (
             needs_l_ir
             and dust is not None
             and self._approx.get("wave_precomp")
-            and not bool(getattr(self.spec, "alpha_fe_evolving", False))
             and not unsafe_free
             and self.ssp_data is not None
         ):
@@ -10787,7 +12574,7 @@ class SEDModel:
                         dist = self.spec.get_distribution("dust_tau_v")
                         lo, hi = float(dist.bounds[0]), float(dist.bounds[1])
                         return jnp.linspace(lo, hi, 24)
-                    return jnp.asarray([float(fixed.get(name, 0.0))])
+                    return jnp.asarray([_required_fixed_value(fixed, name)])
 
                 tau_v_grid = _grid_single("dust_tau_v")
 
@@ -10828,17 +12615,17 @@ class SEDModel:
                     tau_diff_grid=tau_v_grid,
                 )
                 if z_nodes is None:
-                    lut = build_energy_balance_lut(
-                        jnp.asarray(self.ssp_data.ssp_flux),
-                        jnp.asarray(self.ssp_data.ssp_wave),
+                    lut = build_energy_balance_lut_with_slopes(
+                        build_energy_balance_lut,
+                        self.ssp_data,
                         bc_params={k: float(v) for k, v in dust_params.items()},
                         diff_params={k: float(v) for k, v in dust_params.items()},
                         **single_kwargs,
                     )
                 else:
-                    lut = build_energy_balance_lut_over_z(
-                        jnp.asarray(self.ssp_data.ssp_flux),
-                        jnp.asarray(self.ssp_data.ssp_wave),
+                    lut = build_energy_balance_lut_with_slopes(
+                        build_energy_balance_lut_over_z,
+                        self.ssp_data,
                         ln1pz=z_nodes,
                         params_at_z=lambda z: (_single_params(z), _single_params(z)),
                         **single_kwargs,
@@ -10882,10 +12669,8 @@ class SEDModel:
                 # ``lyc_in_energy_balance=True`` unmasks the LyC region in the first
                 # place (otherwise B/G alone are already exact, LyC-masked
                 # out unconditionally).
-                _PHOTOIONIZED_NEB_BACKENDS = ("cue", "cloudy_grid", "cb19", "mappings")
                 _live_neb = any(
-                    isinstance(c, NebularSEDComponent)
-                    and getattr(c.config, "backend", None) in _PHOTOIONIZED_NEB_BACKENDS
+                    isinstance(c, NebularSEDComponent) and c.backend_class.supports_split_sed
                     for c in chain
                 )
                 _fesc_exact = lyc_in_energy_balance and _live_neb
@@ -10895,23 +12680,46 @@ class SEDModel:
                         dist = self.spec.get_distribution(name)
                         lo, hi = float(dist.bounds[0]), float(dist.bounds[1])
                         return jnp.linspace(lo, hi, 24)
-                    return jnp.asarray([float(fixed.get(name, 0.0))])
+                    return jnp.asarray([_required_fixed_value(fixed, name)])
 
-                tau_bc_grid = _grid("dust_tau_bc")
-                tau_diff_grid = _grid("dust_tau_diff")
+                if dust.config.parameterization == "tauv_mu":
+                    # The native pair is not declared under tauv_mu: the axes are the
+                    # hull of the (tau_V, mu) box, the image of which both screens
+                    # take (#3176). A degenerate span is one node, as in _grid.
+                    def _hull(lo, hi):
+                        if hi - lo <= 0.0:
+                            return jnp.asarray([lo])
+                        return jnp.linspace(lo, hi, 24)
+
+                    def _span(name):
+                        if name in free:
+                            dist = self.spec.get_distribution(name)
+                            return float(dist.bounds[0]), float(dist.bounds[1])
+                        value = _required_fixed_value(fixed, name)
+                        return value, value
+
+                    v_lo, v_hi = _span("dust_tau_v")
+                    m_lo, m_hi = _span("dust_mu")
+                    tau_bc_grid = _hull((1.0 - m_hi) * v_lo, (1.0 - m_lo) * v_hi)
+                    tau_diff_grid = _hull(m_lo * v_lo, m_hi * v_hi)
+                else:
+                    tau_bc_grid = _grid("dust_tau_bc")
+                    tau_diff_grid = _grid("dust_tau_diff")
                 z_nodes = self._energy_balance_z_nodes(
                     (law_bc, law_diff), tau_bc_grid.shape[0], tau_diff_grid.shape[0]
                 )
 
             if not is_single_component and z_nodes is not None:
-                lut = build_energy_balance_lut_over_z(
-                    jnp.asarray(self.ssp_data.ssp_flux),
-                    jnp.asarray(self.ssp_data.ssp_wave),
+                lut = build_energy_balance_lut_with_slopes(
+                    build_energy_balance_lut_over_z,
+                    self.ssp_data,
                     ln1pz=z_nodes,
                     params_at_z=_two_params,
                     law_bc=law_bc,
                     law_diff=law_diff,
-                    f_obscuration=float(fixed.get("dust_f_obscuration", 0.0)),
+                    f_obscuration=float(
+                        fixed.get("dust_f_obscuration", DEFAULT_DUST_F_OBSCURATION)
+                    ),
                     lyman_cutoff_aa=getattr(dust.config, "lyman_cutoff_aa", 0.0),
                     lyc_in_energy_balance=lyc_in_energy_balance,
                     tau_bc_grid=tau_bc_grid,
@@ -10922,12 +12730,14 @@ class SEDModel:
                 )
             elif not is_single_component:
                 # Two-component: use the standard LUT builder
-                lut = build_energy_balance_lut(
-                    jnp.asarray(self.ssp_data.ssp_flux),
-                    jnp.asarray(self.ssp_data.ssp_wave),
+                lut = build_energy_balance_lut_with_slopes(
+                    build_energy_balance_lut,
+                    self.ssp_data,
                     law_bc=law_bc,
                     law_diff=law_diff,
-                    f_obscuration=float(fixed.get("dust_f_obscuration", 0.0)),
+                    f_obscuration=float(
+                        fixed.get("dust_f_obscuration", DEFAULT_DUST_F_OBSCURATION)
+                    ),
                     bc_params={k: float(v) for k, v in bc_params.items()},
                     diff_params={k: float(v) for k, v in diff_params.items()},
                     lyman_cutoff_aa=(
@@ -10943,6 +12753,10 @@ class SEDModel:
                     lyc_escape_geometry=dust.config.lyc_escape_geometry,
                 )
 
+        if lut is None and decline is None:
+            decline = "the energy-balance LUT builder produced no table for this configuration"
+        if lut is None:
+            self.record_decline("energy_balance", "lut", decline)
         self._energy_balance_lut_cache = lut
         return lut
 
@@ -11022,351 +12836,152 @@ class SEDModel:
             return None
         cfg = self._approx_config_wave or WavePrecomp()
         bounds = getattr(dist, "bounds", None)
-        if self._catalog_z_range is not None:
-            z_lo, z_hi = self._catalog_z_range
-            pad = 0.0
-        elif bounds is None or len(bounds) < 2:
-            z_lo, z_hi, pad = 0.001, 3.0, 0.0
-        else:
-            z_lo, z_hi = float(bounds[0]), float(bounds[1])
-            pad = 0.01 * (z_hi - z_lo)
-        z_min = cfg.z_min if cfg.z_min is not None else max(0.001, z_lo - pad)
-        z_max = cfg.z_max if cfg.z_max is not None else z_hi + pad
-        return ln1pz_nodes(z_min, z_max, cfg.n_z, dtype)
+        z_min, z_max = _z_table_range(cfg, bounds, self._catalog_z_range)
+        nodes = ln1pz_nodes(z_min, z_max, cfg.n_z, dtype)
+        prior = self._catalog_z_range if self._catalog_z_range is not None else bounds
+        if prior is not None and len(prior) >= 2:
+            from tengri.components._z_response import warn_if_z_table_narrower_than_prior
 
-    def _dust_emission_band_response(self, chain):
-        """Build-time filter-integrated dust-IR response per unit ``L_ir``.
+            warn_if_z_table_narrower_than_prior(nodes, (float(prior[0]), float(prior[1])))
+        return nodes
 
-        CIGALE's ``dl2014``/``dale2014`` normalize the IR template to unit
-        luminosity and scale by ``dust.luminosity`` (emission = ``L_dust ×
-        template``); the band fluxes are therefore ``L_ir × R`` with ``R`` the
-        template's per-filter integral. When the emission *shape* (``dust_T``,
-        ``dust_beta_ir``, ``dust_epsilon_mbb``) is fixed, ``R`` depends only on
-        the redshift the model is evaluated at (the filters sit at
-        ``lambda / (1 + z)`` in the rest frame). It is tabulated over the model's
-        redshift range, uniform in ``ln(1+z)``, and returned as
-        ``{"ln1pz": (n_z,), "values": (n_z, n_filter)}`` so
-        :meth:`DustSEDComponent.apply` replaces the per-call dense filter
-        integral (#622) with ``L_ir × R(z)``, ``R`` interpolated at the
-        evaluation redshift. A single ``Fixed`` redshift gives a one-node table.
+    def _band_table(self, name: str, slot: str) -> BandTable | Decline:
+        """Return the memo entry of one component slot, building and storing it on first ask.
 
-        A free redshift, and a ``catalog_z_range`` redshift that is a
-        per-galaxy runtime value while the spec carries a placeholder, both use
-        this path. Returns ``None`` when the emission shape is free (keep the
-        per-call integral, or ``fast_dust_emission``).
+        The memo is the only cache of a band table. A slot built once is read back from it;
+        a caller that needs the per-call path clears the slot's entry from ``_band_tables``.
         """
-        cached = getattr(self, "_dust_band_response_cache", "unset")
-        if cached != "unset":
-            return cached
+        memo = self._band_tables.get(name, {}).get(slot)
+        if memo is not None:
+            return memo
+        entry = self._provided_band_table(name, slot)
+        self._band_tables.setdefault(name, {})[slot] = entry
+        if isinstance(entry, Decline) and entry.reason is not None:
+            # Every refusal is recorded here, once per model and slot: the per-call path
+            # gives the same values more slowly, so a silent decline hides a cost.
+            import logging
 
-        response = None
-        emitter = next(
-            (c for c in chain if getattr(c, "name", "") == "dust_emission"),
-            None,
-        )
-        stellar = next((c for c in chain if c.name == "stellar"), None)
-        st = getattr(stellar, "_state", None)
-        fw_pad = getattr(st, "phot_fw_padded", None)
-        ft_pad = getattr(st, "phot_ft_padded", None)
+            logging.getLogger(__name__).info(
+                "band table %s/%s declined, the per-call path is used: %s",
+                name,
+                slot,
+                entry.reason,
+            )
+        return entry
 
-        # ALLOWLIST, not a denylist. R is a function of z alone only if the emission
-        # *shape* is fixed. Gating on "no free param from a known shape-param set"
-        # fails DANGEROUS when a param is missing from that set (dust_log_ssfr was);
-        # gating on "no free dust_* param outside the known attenuation knobs" fails
-        # SAFE, an unrecognized free parameter simply disables the optimization.
-        # ``redshift`` is deliberately NOT in this gate: R is tabulated over it.
-        free = set(self.spec.free_params)
-        free_dust = {p for p in free if p.startswith("dust_")}
-        shape_free = bool(free_dust - self._BAND_RESPONSE_ATTEN_FREE_OK)
+    def record_decline(self, name: str, slot: str, reason: str) -> Decline:
+        """Record the refusal of a table gate in the one memo, and return the record.
 
-        if (
-            emitter is not None
-            and self._approx.get("wave_precomp")
-            and not shape_free
-            and fw_pad is not None
-            and ft_pad is not None
-            and hasattr(emitter, "predict")
-            and hasattr(emitter, "slice_params")
-        ):
-            from tengri.components._z_response import build_z_table, single_node
-            from tengri.observation.photometry import lnu_filter_integral_batch
-
-            fixed = {k: jnp.asarray(v) for k, v in self.spec.get_fixed_values().items()}
-            wave = self._rest_wavelength
-            nodes = self._response_z_nodes(wave.dtype)
-            single = nodes is None
-            if single:
-                # One Fixed redshift: a single node, at the spec value (no other
-                # redshift can reach this model).
-                nodes = single_node(fixed["redshift"], wave.dtype)
-            zeros = jnp.zeros_like(wave)
-
-            def _template_at(z, luminosity):
-                # Slice with the component's OWN rule, the same one apply() uses. A
-                # precompute that slices differently silently builds R from default
-                # template parameters and returns confidently wrong IR photometry.
-                # The redshift rides in ``p`` because a template may read it
-                # (the CMB temperature floor); it is the NODE redshift here.
-                p = emitter.slice_params({**fixed, "redshift": z})
-                sed, _ = emitter.predict(p, zeros, wave, L_ir=luminosity)
-                return sed
-
-            # HOMOGENEITY CHECK. The band response is exact only because an additive
-            # emitter is linear (degree-1 homogeneous) in its luminosity:
-            #
-            #     sed(L) = L * S_unit(lambda)   =>   int sed(L) R_f = L * int S_unit R_f
-            #
-            # Not every IR model obeys this. BOSA parameterizes its template by
-            # (L_TIR, sSFR), so its *shape* is a function of L_ir, probing it at
-            # L_ir = 1 erg/s samples a template ~44 dex from anything physical and
-            # builds a response that is wrong by ~13% in W4. Luminosity-dependent
-            # shapes (L-T relations) are common in IR SED models, so verify the
-            # property rather than maintaining a list of which models have it:
-            # probe at two luminosities and require the SED to scale.
-            def _homogeneous_at(z):
-                lo = _template_at(z, 1.0)
-                hi = _template_at(z, _L_IR_PROBE)
-                return jnp.allclose(hi, _L_IR_PROBE * lo, rtol=1e-10)
-
-            z_first = fixed["redshift"] if single else jnp.expm1(nodes[0])
-            if not bool(_homogeneous_at(z_first)):
-                # Record WHY, or the refusal is invisible. Every gate a caller
-                # can re-check from outside is satisfied here, so
-                # precompute_engagement_report reported "unknown reason (gate
-                # conditions appear satisfied)" and the natural next move --
-                # widening the gate -- is the one that produces silently wrong
-                # IR photometry (#2497, #2485).
-                self._dust_band_response_decline = (
-                    "dust emission template is not homogeneous in L_ir: its shape "
-                    "depends on luminosity, so a constant per-filter response "
-                    "cannot represent it"
-                )
-                self._dust_band_response_cache = None
-                return None
-
-            # Decline band response when diffuse screen is active: the emission
-            # passes through the dust screen, so the effective response depends
-            # on the diffuse dust transmission T(λ), which varies with wavelength
-            # and cannot be factored into a constant per-filter response.
-            if self._dust_ir_diffuse_screen:
-                self._dust_band_response_decline = (
-                    "the IR emission passes through the diffuse screen "
-                    "(dust_emission diffuse_screen=True), so its band response depends on tau"
-                )
-                self._dust_band_response_cache = None
-                return None
-
-            def _node(z):
-                unit = _template_at(z, 1.0)
-                return {
-                    "R": lnu_filter_integral_batch(unit, wave, fw_pad, ft_pad, z),
-                    "ok": _homogeneous_at(z),
-                }
-
-            built = build_z_table(_node, nodes, fixed["redshift"] if single else None)
-            if not bool(jnp.all(built["values"]["ok"])):
-                self._dust_band_response_decline = (
-                    "dust emission template is not homogeneous in L_ir at every "
-                    "redshift of the model's range, so a per-filter response "
-                    "cannot represent it"
-                )
-                self._dust_band_response_cache = None
-                return None
-            response = {"ln1pz": built["ln1pz"], "values": built["values"]["R"]}
-
-        self._dust_band_response_decline = None
-        self._dust_band_response_cache = response
-        return response
-
-    def _additive_term_band_response(self, chain, name):
-        r"""Build-time per-filter response of each rank-1 term of an additive emitter.
-
-        Generalizes :meth:`_dust_emission_band_response` from one term to many. An
-        additive emitter is a *sum of rank-1 terms*, each a scalar amplitude times a
-        spectral shape that depends only on the emitter's own (fixed) shape parameters:
-
-        .. math::
-
-            L_\nu(\lambda) = \sum_k A_k(\text{inputs}) \, S_k(\lambda; \text{shape})
-
-        The filter integral is linear, so each term's band flux factorizes and
-
-        .. math::
-
-            \int \Big[\sum_k A_k S_k(\lambda)\Big] R_f(\lambda)\, d\lambda
-                = \sum_k A_k \underbrace{\int S_k(\lambda) R_f(\lambda)\, d\lambda}_{R_{kf}}
-
-        with :math:`R_{kf}` a build-time constant. This is **exact**, not an
-        approximation: the true filter transmission is still integrated on the full
-        wavelength grid with the identical quadrature the dense path uses
-        (:func:`~tengri.observation.photometry.lnu_filter_integral_batch`), just once
-        instead of on every call. Contrast ``fast_emission``, which samples the emitter
-        at one effective wavelength, and the stellar WavePrecomp Taylor projection (#617).
-
-        Dust IR happens to be the :math:`k=1` case (``sed = L_ir * S_unit``). X-ray is
-        :math:`k=4` (HMXB, LMXB, hot gas, corona) and radio :math:`k=3` (SF synchrotron,
-        free-free, AGN jet). Their *summed* SEDs are **not** rank-1, HMXB and LMXB carry
-        different photon indices, so the HMXB/LMXB mix shifts with SFR and stellar mass,
-        which is why the terms must be integrated separately rather than as a total.
-
-        At runtime the amplitudes come back from a single-wavelength evaluation,
-        :math:`A_k = \text{term}_k(\lambda^{\rm ref}_k) / S_k(\lambda^{\rm ref}_k)`. That
-        needs no knowledge of *which* input carries the amplitude, nor that it enters
-        linearly, :math:`\alpha_{\rm ox}` is famously nonlinear in :math:`L_{2500}`, and
-        it does not matter, because it is still a scalar.
+        The band-table providers return a :class:`Decline` that :meth:`_band_table` stores.
+        A gate that is not a provider (the energy-balance LUT, the ``FeaturePrecomp`` top-up
+        of ``approx='auto'``) records its refusal through here, so every outcome is one
+        ``Decline`` in ``_band_tables[name][slot]`` and the engagement report only reads it.
 
         Parameters
         ----------
-        chain : sequence
-            The cached component chain.
         name : str
-            Component name to look for (``"xray"``, ``"radio"``).
+            Gate or component name, for example ``"energy_balance"`` or ``"approx"``.
+        slot : str
+            The gate's slot, for example ``"lut"`` or ``"feature_precomp"``.
+        reason : str
+            Why the table is not applicable; required.
 
         Returns
         -------
-        dict or None
-            ``{"ln1pz": (n_z,), "R": (n_z, n_terms, n_filters), "S_ref": (n_z, n_terms),
-            "lam_ref": (n_terms,)}`` [dimensionless, erg/s/Hz per unit amplitude,
-            erg/s/Hz, Å], tabulated over the model's redshift range (one node for a
-            single ``Fixed`` redshift), or ``None`` when the fast path is refused, in
-            which case the caller keeps the exact per-call dense filter integral.
-            Term order is the emitter's ``emission_terms`` dict order. The consumer
-            reads it at the evaluation redshift via
-            ``term_band_response`` in ``components/_term_response.py``.
-
-        Notes
-        -----
-        **Gate.** The response is a function of the evaluation redshift alone only while
-        every one of the emitter's own parameters is fixed: a free *shape* parameter (a
-        photon index, a spectral index, a turnover frequency) would move :math:`S_k` under
-        the LUT. A free redshift, or a per-galaxy runtime redshift under
-        ``catalog_z_range``, moves :math:`R_f` and any redshift-dependent :math:`S_k`,
-        so both are tabulated over the model's redshift range (uniform in
-        :math:`\ln(1+z)`) and read at the evaluation redshift. Gating on *all* the emitter's
-        parameters
-        rather than on a known set of shape parameters fails **safe**, an unrecognized
-        free parameter simply disables the optimization. Denylisting known shape knobs
-        would fail *dangerous* the day a new one is added and forgotten (#1107 shipped
-        exactly that hole with ``dust_log_ssfr``).
-
-        **Rank-1 probe.** Being a sum of rank-1 terms is a *property*, not a promise, so
-        it is verified rather than declared: each term is built twice from deliberately
-        distant input draws (``EMITTER_PROBE_INPUTS``) and must come back proportional.
-        A term whose *shape* (not just amplitude) responds to a runtime input fails,
-        and the whole emitter drops to the dense path. This is the BOSA lesson from
-        #1107: an emitter whose template shape tracked its luminosity sailed through a
-        band response built at ``L_ir = 1`` and returned fluxes 13 % wrong, silently.
-
-        **Zero terms.** A term that is identically zero under both probes is zero for a
-        *structural* reason, a Python-level switch (``include_freefree=False``) or a
-        fixed zero parameter (``radio_loudness = 0``, the default), never because a
-        probe happened to zero it: every probe input is nonzero by construction. Under
-        the all-parameters-fixed gate it is therefore zero at runtime too, so
-        :math:`R_k = 0` is correct rather than a silent drop.
-
-        **JIT.** Runs at build time on concrete values; the returned arrays are threaded
-        into the JIT as ``template_data``.
+        Decline
+            The stored record.
         """
-        cache_attr = f"_{name}_term_response_cache"
-        cached = getattr(self, cache_attr, "unset")
-        if cached != "unset":
-            return cached
+        entry = Decline(reason)
+        self._band_tables.setdefault(name, {})[slot] = entry
+        return entry
 
-        response = None
-        comp = next((c for c in chain if getattr(c, "name", "") == name), None)
-        stellar = next((c for c in chain if getattr(c, "name", "") == "stellar"), None)
-        st = getattr(stellar, "_state", None)
-        fw_pad = getattr(st, "phot_fw_padded", None)
-        ft_pad = getattr(st, "phot_ft_padded", None)
+    def band_table(self, name: str, slot: str) -> BandTable | None:
+        """Return the built band table of one component slot.
 
-        free = set(self.spec.free_params)
-        prefix = f"{name}_"
-        # ``redshift`` is deliberately not part of this gate: the response is
-        # tabulated over it. Only the emitter's own shape parameters gate.
-        gate_ok = not any(p.startswith(prefix) for p in free)
+        Parameters
+        ----------
+        name : str
+            Component name, a key of ``BAND_TABLE_PROVIDERS``.
+        slot : str
+            A band-table slot of that component, for example ``"band_table"``.
 
-        if (
-            comp is not None
-            and gate_ok
-            and self._approx.get("wave_precomp")
-            and fw_pad is not None
-            and ft_pad is not None
-            and hasattr(comp, "emission_terms")
-            and hasattr(comp, "EMITTER_PROBE_INPUTS")
-        ):
-            response = self._build_term_response_table(comp, fw_pad, ft_pad)
-
-        setattr(self, cache_attr, response)
-        return response
-
-    def _build_term_response_table(self, comp, fw_pad, ft_pad):
-        """Tabulate an additive emitter's per-term response over redshift.
-
-        Each node evaluates the emitter's terms with ``redshift`` set to the
-        node value, so a term whose amplitude or shape reads the redshift (the
-        radio FIRRC evolution, the CMB suppression) is tabulated as it is
-        evaluated. ``lam_ref`` is one wavelength per term (the peak of the
-        model-range midpoint node), ``S_ref(z)`` the shape at that wavelength on
-        every node, so ``A_k = term_k(lam_ref) / S_ref_k(z)`` stays the amplitude
-        at every redshift.
-
-        Returns ``None`` (dense path) when a term is not rank-1 at any node, or is
-        zero at some nodes only (its reference amplitude would be 0/0 there).
+        Returns
+        -------
+        BandTable or None
+            The table, or None when the slot was refused or has not been built.
         """
-        from tengri.components._z_response import build_z_table, single_node
-        from tengri.observation.photometry import lnu_filter_integral_batch
+        entry = self._band_tables.get(name, {}).get(slot)
+        return entry if isinstance(entry, BandTable) else None
 
-        fixed = {k: jnp.asarray(v) for k, v in self.spec.get_fixed_values().items()}
-        wave = self._rest_wavelength
-        nodes = self._response_z_nodes(wave.dtype)
-        single = nodes is None
-        if single:
-            nodes = single_node(fixed["redshift"], wave.dtype)
-        z_mid = fixed["redshift"] if single else jnp.expm1(nodes[nodes.shape[0] // 2])
+    def band_table_decline(self, name: str, slot: str) -> Decline | None:
+        """Return the refusal of one component slot.
 
-        probe_a, probe_b = comp.EMITTER_PROBE_INPUTS
+        Parameters
+        ----------
+        name : str
+            Component name, a key of ``BAND_TABLE_PROVIDERS``.
+        slot : str
+            A band-table slot of that component, for example ``"band_table"``.
 
-        def _terms(z, probe):
-            return comp.emission_terms({**fixed, "redshift": z}, wave, **probe)
+        Returns
+        -------
+        Decline or None
+            The refusal with its reason, or None when the slot built a table or was never built.
+        """
+        entry = self._band_tables.get(name, {}).get(slot)
+        return entry if isinstance(entry, Decline) else None
 
-        # Reference wavelengths: the peak of each term, fixed once so S_ref(z) is
-        # the same wavelength's shape on every node.
-        peaks = {key: int(jnp.argmax(jnp.abs(s_a))) for key, s_a in _terms(z_mid, probe_a).items()}
-        keys = tuple(peaks)
+    def _provided_band_table(self, name: str, slot: str) -> BandTable | Decline:
+        """Ask the component's band-table provider for one slot, with the model's state."""
+        from tengri.forward.precompute.registry import resolve_band_table_provider
 
-        def _node(z):
-            terms_a = _terms(z, probe_a)
-            terms_b = _terms(z, probe_b)
-            rows, s_ref, ok = [], [], []
-            for key in keys:
-                s_a, s_b, peak = terms_a[key], terms_b[key], peaks[key]
-                ref = s_a[peak]
-                live = jnp.abs(ref) > 0.0
-                # A term identically zero here is zero for a STRUCTURAL reason (a
-                # Python-level switch, or a fixed zero parameter): every probe
-                # input is nonzero by construction. It must be zero everywhere
-                # on the grid, or its reference amplitude is 0/0 at some nodes.
-                zero_ok = live | (jnp.max(jnp.abs(s_a)) == 0.0)
-                # RANK-1 CHECK: the second draw must be proportional to the first.
-                scale = s_b[peak] / jnp.where(live, ref, 1.0)
-                rank1_ok = ~live | jnp.allclose(s_b, scale * s_a, rtol=_RANK1_RTOL, atol=0.0)
-                row = lnu_filter_integral_batch(s_a, wave, fw_pad, ft_pad, z)
-                rows.append(jnp.where(live, row, jnp.zeros_like(row)))
-                # S_ref = 1 keeps A = term/1 = 0 finite instead of 0/0.
-                s_ref.append(jnp.where(live, ref, jnp.ones_like(ref)))
-                ok.append(zero_ok & rank1_ok)
-            return {"R": jnp.stack(rows), "S_ref": jnp.stack(s_ref), "ok": jnp.stack(ok)}
+        provider = resolve_band_table_provider(name)
+        ctx = self._band_table_context(self._cached_component_chain)
+        return provider.band_table(ctx, component=name, slot=slot)
 
-        built = build_z_table(_node, nodes, fixed["redshift"] if single else None)
-        values = built["values"]
-        if not bool(jnp.all(values["ok"])):
+    def _band_spec(self) -> BandSpec | None:
+        """The observation's band spec: filter curves, its convention, the sub-band count.
+
+        ``lyc_gate`` is False here; a builder with a live Lyman-continuum mask states it with
+        :meth:`BandSpec.replace`. ``None`` for a model without photometry: it has no bands to
+        project, so no band table is built for it.
+        """
+        if self._photometry_or_none() is None:
             return None
-        return {
-            "ln1pz": built["ln1pz"],
-            "R": values["R"],
-            "S_ref": values["S_ref"],
-            "lam_ref": jnp.stack([wave[peaks[key]] for key in keys]),
-        }
+        return BandSpec(
+            filters=(self.filter_waves, self.filter_trans),
+            convention=self.observation.photometry.convention,
+            n_subbands=int(self._approx.get("n_subbands", 0)),
+            lyc_gate=False,
+        )
+
+    def _band_table_context(self, chain) -> BandTableContext:
+        """The model state a band-table adapter builds from, with ``ask`` bound to the memo.
+
+        ``padded_filters`` are the stellar block's padded curves (None without a stellar
+        block). ``z_nodes`` is the response redshift axis, None at one Fixed redshift and
+        without WavePrecomp. ``ask`` builds another slot of the model on first ask.
+        """
+        stellar = next((c for c in chain if getattr(c, "name", "") == "stellar"), None)
+        state = getattr(stellar, "_state", None)
+        wave_precomp = self._approx.get("wave_precomp")
+        return BandTableContext(
+            spec=self.spec,
+            wave=self._rest_wavelength,
+            bands=self._band_spec(),
+            padded_filters=(
+                getattr(state, "phot_fw_padded", None),
+                getattr(state, "phot_ft_padded", None),
+            ),
+            z_nodes=self._response_z_nodes(self._rest_wavelength.dtype) if wave_precomp else None,
+            wave_precomp=wave_precomp,
+            chain=chain,
+            dust_ir_diffuse_screen=self._dust_ir_diffuse_screen,
+            atten_free_ok=self._BAND_RESPONSE_ATTEN_FREE_OK,
+            agn_axis_grids=getattr(self.spec, "agn_axis_grids", None),
+            ask=self._band_table,
+            observation=self.observation,
+        )
 
     #: Provenance tags that mean a caller asked for this parameter's value.
     #: ``registry_default`` and ``wildcard_fixed`` are deliberately absent:
@@ -11439,10 +13054,9 @@ class SEDModel:
         for law in names:
             if law is None:
                 continue
-            try:
-                reads |= set(_law_shape_params(law))
-            except Exception:  # pragma: no cover - law not registered
-                continue
+            # An unregistered law already yields an empty set inside
+            # ``_law_shape_params``, so nothing here needs to be caught.
+            reads |= set(_law_shape_params(law))
 
         provenance = getattr(self.spec, "_group_provenance", None)
         if provenance is None:
@@ -11616,21 +13230,7 @@ class SEDModel:
             neb_backend_name = None
             neb_backend_instance = None
         else:
-            cls_name = type(neb_inst).__name__.lower()
-            if "bakedin" in cls_name:
-                neb_backend_name = "baked_in"
-            elif "cb19" in cls_name:
-                neb_backend_name = "cb19"
-            elif "cloudygrid" in cls_name:
-                neb_backend_name = "cloudy_grid"
-            elif "mappings" in cls_name:
-                neb_backend_name = "mappings"
-            elif "cue" in cls_name:
-                neb_backend_name = "cue"
-            elif "shock" in cls_name:
-                neb_backend_name = "shock"
-            else:
-                neb_backend_name = "baked_in"  # fallback
+            neb_backend_name = neb_inst.config_name
             neb_backend_instance = neb_inst
 
         # Which attenuation-law shape parameters did somebody actually ask for?
@@ -11683,7 +13283,9 @@ class SEDModel:
             field=field_on,
             metallicity_model=getattr(self, "_met_mode", "delta"),
             n_grid=int(getattr(self.spec, "n_grid", 256)),
-            lgmet_scatter=float(getattr(self, "_lgmet_scatter", 0.2)),
+            alpha_fe_evolving=bool(getattr(self, "_alpha_fe_evolving", False)),
+            lgmet_scatter=float(getattr(self, "_lgmet_scatter", 0.1)),
+            lgmet_scatter_declared=_met_scatter_declared(self.spec),
             age_kernel=getattr(self.spec, "age_kernel", None),
             sfh_bin_edges_gyr=getattr(self.spec, "bin_edges_gyr", None),
             met_bin_edges_log_yr=getattr(self.spec, "met_bin_edges_log_yr", None),
@@ -11694,6 +13296,8 @@ class SEDModel:
                 getattr(self.spec, "cue_full_catalog", CUE_FULL_CATALOG_DEFAULT)
             ),
             dig_active=_dig_may_be_active(self.spec),
+            cue_publish_line_fraction=bool(getattr(self.spec, "cue_publish_line_fraction", False)),
+            observation=self.observation,
             agn_model=getattr(self, "_agn_model", None),
             agn_disc_block=getattr(self, "_agn_disc_block", "none"),
             agn_nlr_block=getattr(self, "_agn_nlr_block", "none"),
@@ -11703,6 +13307,7 @@ class SEDModel:
             agn_attenuation_block=getattr(self, "_agn_attenuation_block", "none"),
             agn_norm=getattr(self, "_agn_norm", "cigale_joint"),
             agn_polar_law=getattr(self, "_agn_polar_law", "smc"),
+            agn_ir_frac_window=getattr(self, "_agn_ir_frac_window", (0.0, 0.0)),
             dust_law_bc=getattr(self, "_dust_law_bc", "power_law"),
             dust_law_diff=getattr(self, "_dust_law_diff", "power_law"),
             dust_law_neb=getattr(self, "_dust_law_neb", None),
@@ -11715,9 +13320,12 @@ class SEDModel:
             dust_lyc_reprocessed_by=getattr(self, "_dust_lyc_reprocessed_by", "young"),
             dust_lyc_in_energy_balance=getattr(self, "_dust_lyc_in_energy_balance", False),
             dust_lyc_escape_geometry=getattr(self, "_dust_lyc_escape_geometry", "screened"),
+            dust_age_mixture=getattr(self, "_dust_age_mixture", "grouped"),
             dust_t_birth_yr=getattr(self, "_dust_t_birth_yr", 1e7),
             dust_transition_width_dex=getattr(self, "_dust_transition_width_dex", 0.0),
+            dust_parameterization=getattr(self, "_dust_parameterization", "tau_bc_diff"),
             dust_ir_diffuse_screen=getattr(self, "_dust_ir_diffuse_screen", False),
+            dust_ir_cmb=getattr(self, "_dust_ir_cmb", False),
             dust_log_l_ir_requested=self._requested_dust_log_L_ir(),
             dust_fdust_credit_active=self._fdust_credit_active(),
             dust_emission_model=getattr(self, "_dust_emission_model", None),
@@ -11732,9 +13340,12 @@ class SEDModel:
             radio_sfr_mode=getattr(self, "_radio_sfr_mode", "bell2003"),
             radio_agn_model=getattr(self, "_radio_agn_model", "powerlaw"),
             radio_include_freefree=getattr(self, "_radio_include_freefree", None),
+            radio_ir_window=getattr(self, "_radio_ir_window", None),
             radio_sf_nu_ref=getattr(self, "_radio_sf_nu_ref", None),
+            radio_agn_loudness_ref=getattr(self, "_radio_agn_loudness_ref", "4400"),
             use_xray=bool(getattr(self, "_uses_xray", False)),
             xray_model=getattr(self, "_xray_model", "yang20"),
+            xray_alpha_ox_mode=getattr(self, "_xray_alpha_ox_mode", "delta"),
             use_igm=bool(getattr(self, "_uses_igm", False)),
             igm_model=getattr(self, "_igm_model", "inoue"),
             igm_patchy=bool(getattr(self, "_igm_patchy", False)),
@@ -11751,8 +13362,16 @@ class SEDModel:
 
         Builds on :meth:`_build_chain_configs` (structural-only) with the
         per-component ``precompute()`` pass that resolves template data and,
-        when active, the ``WavePrecomp``/``SpectrumPrecomp`` LUTs.
+        when active, the ``WavePrecomp``/``SpectrumPrecomp`` LUTs. The pass runs
+        inside a native-slope scope, so each grid's PCHIP tangents are taken once (#3541).
         """
+        from tengri.components.stellar.sps.met_pchip import native_slope_scope
+
+        with native_slope_scope():
+            return self._build_component_chain_in_scope()
+
+    def _build_component_chain_in_scope(self):
+        """The chain build of :meth:`_build_component_chain`, run inside its slope scope."""
         chain = self._build_chain_configs()
 
         # SINGLE BUILD-TIME PRECOMPUTATION PASS: resolve all component data before
@@ -11771,8 +13390,6 @@ class SEDModel:
 
         from tengri.components.agn.component import AGNSEDComponent
         from tengri.components.igm.component import IGMSEDComponent
-        from tengri.components.nebular.component import NebularSEDComponent
-        from tengri.components.stellar.component import StellarSEDComponent
 
         # Does this model have a LIVE nebular Lyman-continuum mask (#2439,
         # #2427)? A photoionized nebular backend whose ``neb_fesc`` is not
@@ -11789,20 +13406,21 @@ class SEDModel:
         # anything (including ``{'type': 'none'}'``, which resolves to
         # ``backend="baked_in"`` -- "nebular emission already baked into the
         # SSP grid, publish nothing"), so ``isinstance`` alone is not the live
-        # -mask test: ``backend="baked_in"`` and ``backend="shock"`` both
-        # return from ``NebularSEDComponent.apply`` before ever reaching the
-        # ``neb_fesc`` masking block (Issue #301 / #2439 / #2427) -- neither
-        # publishes ``lyc_transmission``, so the stellar LUT's whole-band and
+        # -mask test: ``backend="baked_in"`` returns from
+        # ``NebularSEDComponent.apply`` before ever reaching the
+        # ``neb_fesc`` masking block (Issue #301 / #2439 / #2427) -- it
+        # does not publish ``lyc_transmission``, so the stellar LUT's whole-band and
         # sub-band LyC split would be pure, uncorrected, wasted compute for
         # them (and, on far-IR filters whose observed-frame footprint sits
         # nowhere near the forced 912(1+z) edge, could trip the sub-band
         # partition's own conservation assertion for no physical reason).
         # Only the photoionized backends run that block.
-        _PHOTOIONIZED_NEB_BACKENDS = ("cue", "cloudy_grid", "cb19", "mappings")
+        from tengri.components.nebular.component import NebularSEDComponent
+        from tengri.components.stellar.component import StellarSEDComponent
+
         lyc_mask_live = False
         _live_neb = any(
-            isinstance(c, NebularSEDComponent)
-            and getattr(c.config, "backend", None) in _PHOTOIONIZED_NEB_BACKENDS
+            isinstance(c, NebularSEDComponent) and c.backend_class.supports_split_sed
             for c in chain
         )
         if _live_neb:
@@ -11828,18 +13446,19 @@ class SEDModel:
 
         # Build filter/redshift specs once (reused by all components)
         filters = None
-        redshift_spec = None
+        bands = None
+        redshift_spec = None  # photometry z-table spec
+        spec_redshift_spec = None  # spectroscopy z-table spec, kept apart from the above (#2858)
         spec_wave_obs = None
 
         if wave_precomp_enabled or spec_precomp_enabled:
             # Determine redshift spec (shared by both paths)
             try:
                 redshift_dist = self.spec.get_distribution("redshift")
-                is_fixed = redshift_dist.is_fixed
-                z_bounds = redshift_dist.bounds
             except (AttributeError, KeyError):
-                is_fixed = True
-                z_bounds = (0.0,)
+                redshift_dist = None  # unknown redshift: take the runtime (general) path
+            z_bounds = redshift_dist.bounds if redshift_dist is not None else None
+            runtime_z = redshift_is_runtime(redshift_dist, self._catalog_z_range, self._z_runtime)
 
             if wave_precomp_enabled:
                 # Build filter tuple
@@ -11850,51 +13469,52 @@ class SEDModel:
                         strict=False,
                     )
                 )
+                # The one band spec every component below integrates with: the
+                # observation's filter curves, its convention, the sub-band count and
+                # whether a live Lyman-continuum mask is in force.
+                bands = self._band_spec().replace(lyc_gate=lyc_mask_live)
 
                 # Redshift spec for photometry
-                if is_fixed and self._catalog_z_range is None:
+                if not runtime_z:
                     redshift_spec = {"mode": "fixed", "value": float(z_bounds[0])}
                 else:
                     cfg = self._approx_config or WavePrecomp()
-                    if self._catalog_z_range is not None:
-                        z_lo, z_hi = self._catalog_z_range
-                        pad = 0.0
-                    elif z_bounds is None or len(z_bounds) < 2:
-                        z_lo, z_hi = 0.001, 3.0
-                        pad = 0.0
-                    else:
-                        z_lo, z_hi = float(z_bounds[0]), float(z_bounds[1])
-                        pad = 0.01 * (z_hi - z_lo)
+                    z_min, z_max = _z_table_range(cfg, z_bounds, self._catalog_z_range)
                     redshift_spec = {
                         "mode": "free",
-                        "z_min": (cfg.z_min if cfg.z_min is not None else max(0.001, z_lo - pad)),
-                        "z_max": cfg.z_max if cfg.z_max is not None else z_hi + pad,
+                        "z_min": z_min,
+                        "z_max": z_max,
                         "n_z": cfg.n_z,
                     }
+                    prior = (
+                        self._catalog_z_range if self._catalog_z_range is not None else z_bounds
+                    )
+                    if prior is not None and len(prior) >= 2:
+                        from tengri.components._z_response import (
+                            ln1pz_nodes,
+                            warn_if_z_table_narrower_than_prior,
+                        )
+
+                        warn_if_z_table_narrower_than_prior(
+                            ln1pz_nodes(z_min, z_max, cfg.n_z),
+                            (float(prior[0]), float(prior[1])),
+                        )
 
             if spec_precomp_enabled:
                 spec_wave_obs = self.observation.spectroscopy.wave_obs
-                if not is_fixed:
+                # Built into its own variable: a catalog Fixed placeholder is runtime,
+                # and the photometry spec above must survive (#2858).
+                if runtime_z:
                     cfg = self._approx_config or SpectrumPrecomp()
-                    if z_bounds is None or len(z_bounds) < 2:
-                        z_lo, z_hi, pad = 0.001, 3.0, 0.0
-                    else:
-                        z_lo, z_hi = float(z_bounds[0]), float(z_bounds[1])
-                        pad = 0.01 * (z_hi - z_lo)
-                    redshift_spec = {
+                    z_min, z_max = _z_table_range(cfg, z_bounds, self._catalog_z_range)
+                    spec_redshift_spec = {
                         "mode": "free",
-                        "z_min": (
-                            cfg.z_min
-                            if getattr(cfg, "z_min", None) is not None
-                            else max(0.001, z_lo - pad)
-                        ),
-                        "z_max": (
-                            cfg.z_max if getattr(cfg, "z_max", None) is not None else z_hi + pad
-                        ),
+                        "z_min": z_min,
+                        "z_max": z_max,
                         "n_z": getattr(cfg, "n_z", 100),
                     }
                 else:
-                    redshift_spec = {"mode": "fixed", "value": float(z_bounds[0])}
+                    spec_redshift_spec = {"mode": "fixed", "value": float(z_bounds[0])}
 
         # MAIN PRECOMPUTATION LOOP: every component, one pass
         for idx, comp in enumerate(chain):
@@ -11937,21 +13557,24 @@ class SEDModel:
                         filters=filters,
                         redshift_spec=redshift_spec,
                         lyc_gate=lyc_mask_live,
+                        bands=bands,
                     )
                 elif (isinstance(comp, AGNSEDComponent) and filters is not None) or (
                     isinstance(comp, NebularSEDComponent) and filters is not None
                 ):
                     state = comp.precompute(
                         ssp_data=None,
-                        wave_grid=None,
+                        # The AGN state keeps its build-time torus index set (on the master
+                        # grid), so the augmented state must still see that grid.
+                        wave_grid=self.wavelengths if isinstance(comp, AGNSEDComponent) else None,
                         approx=self._approx,
                         filters=filters,
+                        bands=bands,
                     )
                 elif isinstance(comp, IGMSEDComponent):
                     igm_state = comp.precompute_band_factors(
                         wave_rest=self.wavelengths,
-                        photometry=self.observation.photometry,
-                        filters=filters,
+                        bands=bands,
                         redshift_spec=redshift_spec,
                     )
                     # The band factors ARE the precompute product for IGM: its own
@@ -11980,13 +13603,10 @@ class SEDModel:
                                 chain[0]._state,
                                 igm_fold=igm_fold_mode,
                                 ssp_data=chain[0].ssp_data,
-                                filters=filters,
+                                bands=bands,
                                 redshift_spec=redshift_spec,
-                                lyc_gate=lyc_mask_live,
-                                convention=getattr(
-                                    self.observation.photometry,
-                                    "convention",
-                                    FilterConvention.BESSELL,
+                                on_decline=lambda reason: self.record_decline(
+                                    "igm", "fold", reason
                                 ),
                             ),
                         )
@@ -11999,7 +13619,9 @@ class SEDModel:
                         wave_grid=None,
                         approx=self._approx,
                         spec_wave_obs=spec_wave_obs,
-                        redshift_spec=redshift_spec,
+                        redshift_spec=spec_redshift_spec,
+                        spec_sigma_v_fixed=self._fixed_sigma_v_kms(),
+                        spec_lsf_n_bins=self._lsf_n_bins,
                     )
                     # Merge spectrum LUT into existing state
                     if state is not None:
@@ -12007,6 +13629,11 @@ class SEDModel:
                             state,
                             ssp_spec_lut=spec_state.ssp_spec_lut,
                             ssp_spec_ztable=spec_state.ssp_spec_ztable,
+                            spec_sigma_v_fixed=spec_state.spec_sigma_v_fixed,
+                            spec_lsf_n_bins=spec_state.spec_lsf_n_bins,
+                            spec_rest_window=spec_state.spec_rest_window,
+                            spec_ssp_broadened=spec_state.spec_ssp_broadened,
+                            spec_ssp_broadened_slope=spec_state.spec_ssp_broadened_slope,
                         )
                     else:
                         state = spec_state
@@ -12014,7 +13641,7 @@ class SEDModel:
                     spec_igm = comp.precompute_spec_factors(
                         wave_rest=self.wavelengths,
                         spec_wave_obs=spec_wave_obs,
-                        redshift_spec=redshift_spec,
+                        redshift_spec=spec_redshift_spec,
                     )
                     if state is not None:
                         state = replace(
@@ -12056,8 +13683,10 @@ class SEDModel:
 
     # ── Batch operations ──────────────────────────────────────────────
 
-    def predict_photometry_batch(self, params_batch, *, ssp_data=None, template_data=None):
-        """Compute photometry for a batch of parameter sets via jax.vmap.
+    def predict_photometry_batch(
+        self, params_batch, *, ssp_data=None, template_data=None, chunk_size=GALAXY_CHUNK_SIZE
+    ):
+        """Compute photometry for a batch of parameter sets, in chunks of galaxies.
 
         **Use this method for** posterior chains / mock catalogs (batched
         forward pass). **For interactive single-galaxy use**, access
@@ -12067,6 +13696,9 @@ class SEDModel:
         ----------
         params_batch : dict of arrays
             Each value has shape (N, ...) with leading batch dimension.
+        chunk_size : int, keyword-only, default 32
+            Galaxies per compiled chunk [galaxies]. Peak memory scales with the
+            chunk, about ``n_age * n_wave * 8`` bytes per galaxy [bytes].
 
         Returns
         -------
@@ -12090,9 +13722,17 @@ class SEDModel:
         """
         from tengri.forward.convenience import predict_photometry_batch as _fn
 
-        return _fn(self, params_batch, ssp_data=ssp_data, template_data=template_data)
+        return _fn(
+            self,
+            params_batch,
+            ssp_data=ssp_data,
+            template_data=template_data,
+            chunk_size=chunk_size,
+        )
 
-    def predict_spectrum_batch(self, params_batch, *, ssp_data=None, template_data=None):
+    def predict_spectrum_batch(
+        self, params_batch, *, ssp_data=None, template_data=None, chunk_size=GALAXY_CHUNK_SIZE
+    ):
         """Compute spectra for a batch of parameter sets via jax.vmap.
 
         **Use this method for** batched spectra over posterior chains.
@@ -12126,7 +13766,13 @@ class SEDModel:
         """
         from tengri.forward.convenience import predict_spectrum_batch as _fn
 
-        return _fn(self, params_batch, ssp_data=ssp_data, template_data=template_data)
+        return _fn(
+            self,
+            params_batch,
+            ssp_data=ssp_data,
+            template_data=template_data,
+            chunk_size=chunk_size,
+        )
 
     @classmethod
     def from_config(
@@ -12163,7 +13809,7 @@ class SEDModel:
             is a deprecated alias for this parameter.
         nebular : str or None
             Nebular emission backend. ``"baked_in"``, ``"cloudy_grid"``, ``"cb19"``,
-            ``"mappings"``, ``"cue"``, ``"shock"``, or None.
+            ``"gutkin16"``, ``"mappings"``, ``"cue"``, ``"shock"``, or None.
         agn : str or None
             AGN model. None (disabled) or any AGN model name.
         redshift : float or str
@@ -12337,8 +13983,8 @@ class SEDModel:
             ``'sf'`` and ``'agn'`` sub-blocks, ``'all_params'``, parameters.
             Default: off. Menu: :func:`tengri.list_radio_models`.
         xray : dict, optional
-            X-ray emission. Keys: ``'type'`` (required; ``'yang22'``, ``'lehmer'``,
-            ``'none'``), ``'all_params'``, parameters. Default: off.
+            X-ray emission. Keys: ``'type'`` (required; ``'simple'``, ``'yang20'``,
+            ``'lopez24'``, ``'none'``), ``'all_params'``, parameters. Default: off.
             Menu: :func:`tengri.list_xray_models`.
         foreground : dict, optional
             Milky Way foreground reddening. Keys: ``'ebmv_mw'`` (E(B-V) in mag),
@@ -12363,8 +14009,7 @@ class SEDModel:
             ``__init__``.
         **model_kwargs
             Additional keywords forwarded to :meth:`__init__` (e.g.,
-            ``approx``, ``precompute``). ``forward_dtype`` is retired and
-            ignored (#1433).
+            ``approx``, ``precompute``, ``forward_dtype``).
 
         Returns
         -------
@@ -12532,23 +14177,44 @@ class SEDModel:
         for _key in [k for k in model_kwargs if k not in _init_kw]:
             groups[_key] = model_kwargs.pop(_key)
 
+        # The line-treatment reads below need an Observation, so a bare component
+        # (``observation=Photometry(...)``) is wrapped here, the same way
+        # ``_init_observation`` wraps it, before anything reads its fields.
+        if observation is not None:
+            from tengri.observation.observation import Observation
+
+            if not isinstance(observation, Observation):
+                observation = cls._wrap_as_observation(observation)
+
         # Auto-propagate the emission-line velocity mode from a Spectroscopy
         # observation so the line-velocity params (eline_sigma_kms,
         # eline_delta_v_kms) register without the user setting eline_mode twice
         # (#653). An explicit eline_mode in the build kwargs wins.
         if "eline_mode" not in groups and observation is not None:
-            _spec_obs = getattr(observation, "spectroscopy", None)
-            _obs_eline = getattr(_spec_obs, "eline_mode", None)
-            if _obs_eline is not None and _obs_eline != "off":
+            _obs_eline = observation.line_treatment.mode
+            if _obs_eline != "off":
                 groups["eline_mode"] = _obs_eline
+        # Named kinematic groups of the observation register their width and
+        # offset parameters the same way (#3332).
+        if "eline_groups" not in groups and observation is not None:
+            treatment = observation.line_treatment
+            if treatment.kinematics:
+                groups["eline_groups"] = tuple(
+                    g for g in treatment.effective_catalog.kinematic_groups if g
+                )
 
+        # One place where the grid is chosen for the nebular backend (#3465): a default
+        # wNE grid is swapped for its bare twin unless the backend is baked-in.
+        from tengri.components.stellar.sps.nebular_pairing import resolve_nebular_grid
+
+        ssp_data = resolve_nebular_grid(ssp_data, groups.get("neb"))
         spec = parse_groups(ssp_data=ssp_data, **groups)
         _validate_dust_emission_is_energy_balanced(spec)
-        _validate_fracagn_requires_dust(spec)
         _validate_torus_frac_fracagn_conflict(spec)
-        _validate_fracagn_requires_cigale_joint(spec)
+        _validate_fracagn_norm_policy(spec)
         _validate_firrc_requires_dust(spec)
         _validate_radio_q_total_support(spec)
+        _validate_radio_firrc_domain(spec)
         _validate_dale2014_requires_no_sf_radio(spec)
         _warn_agn_dust_double_count(spec)
         _warn_dead_gradient_params(spec)
@@ -12706,7 +14372,9 @@ class SEDModel:
             return ""
         return json_str
 
-    def prior_predictive(self, n: int = 500, seed: int = 42) -> PriorPredictive:
+    def prior_predictive(
+        self, n: int = 500, seed: int = 42, chunk_size: int = GALAXY_CHUNK_SIZE
+    ) -> PriorPredictive:
         """Sample from the prior and evaluate forward model on each draw.
 
         Parameters
@@ -12733,7 +14401,7 @@ class SEDModel:
         """
         from tengri.forward.convenience import prior_predictive as _fn
 
-        return _fn(self, n=n, seed=seed)
+        return _fn(self, n=n, seed=seed, chunk_size=chunk_size)
 
     def fit(
         self,
@@ -12768,7 +14436,7 @@ class SEDModel:
         noise : array, optional
             1-sigma uncertainties matching ``data``.
         method : str
-            Inference method. Default ``"vi"`` (geoVI variational inference).
+            Inference method. Default ``"mcmc_nuts_fast"`` (four NUTS chains).
             Any canonical name accepted by ``Fitter.run()`` works here:
             ``"vi"``, ``"vi_linear"``, ``"mcmc"``, ``"mcmc_raytrace"``,
             ``"mcmc_nuts"``, ``"map"``, ``"laplace"``, ``"auto"``, etc.
@@ -13088,17 +14756,12 @@ class SEDModel:
             sfh = self.predict_sfh(posterior.params)
             ax.plot(sfh["t_gyr"], sfh["sfr_mean"], color=color, lw=2, label=label)
         else:
-            n_total = len(next(iter(posterior.samples.values())))
-            sfh_draws = []
-            for i in range(n_total):
-                s_i = {k: posterior.samples[k][i] for k in posterior.samples}
-                sfh_i = self.predict_sfh(s_i)
-                key = "sfr_full" if self.spec.stochastic else "sfr_mean"
-                sfh_draws.append(sfh_i[key])
-
             import numpy as np
 
-            sfh_arr = np.array(sfh_draws)
+            from tengri.forward.draw_maps import map_draws
+
+            n_total = len(next(iter(posterior.samples.values())))
+            sfh_arr = map_draws(self, "_sfr_full_draw", posterior.samples)
             t_gyr = np.array(self.predict_sfh(posterior.params)["t_gyr"])
 
             lo = np.percentile(sfh_arr, 16, axis=0)

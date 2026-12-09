@@ -65,10 +65,23 @@ logger = logging.getLogger(__name__)
 import jax.numpy as jnp
 
 from tengri._cache_keys import derive_key
-from tengri.config.exceptions import ParameterError
+from tengri.config.exceptions import (
+    BackendError,
+    ParameterError,
+    PrecomputeRefusal,
+    TengriError,
+)
 from tengri.inference._engine_policy import ENGINE_POLICY, ENGINE_VERSION
 from tengri.inference._model_cache import _default_owner as _model_cache_owner
 from tengri.inference._sample_utils import _mean_params, _vmap_samples_to_physical
+from tengri.inference.data_term import (
+    DataTermContext,
+    DataTermOptions,
+    build_data_args,
+    line_column_decline,
+    resolve_data_term_options,
+    without_lines,
+)
 from tengri.inference.jit_engine import build_jit_engine
 from tengri.inference.likelihoods.gaussian import inv_noise_std
 from tengri.inference.loss_functions import (
@@ -78,39 +91,38 @@ from tengri.inference.loss_functions import (
     build_loss_fn,
 )
 from tengri.observation.noise import has_noise_model, is_noise_parameter
-from tengri.parameters.priors import Gaussian, Uniform
+from tengri.parameters.defaults import get_mcmc_auto_d
+from tengri.parameters.priors import Gaussian
+from tengri.utils.atomic_io import atomic_path
 
 # ── Method name validation ────────────────────────────────────────────
 
-# D threshold for "auto": D <= this → mcmc_nuts, D > this → vi
-_AUTO_D_THRESHOLD = 20
-
-# D threshold for "mcmc": D <= this → NUTS, D > this → Ray Tracing
-_MCMC_AUTO_D_THRESHOLD = 20
+# The auto/mcmc dimensionality threshold lives only in the defaults file
+# ([inference] mcmc_auto_d); read it with tengri.parameters.defaults.get_mcmc_auto_d.
 
 # Samplers that evaluate the forward model thousands of times per fit. On the
 # exact wave-grid photometry path (no WavePrecomp LUT) each evaluation costs
 # several times more (~2-6x measured, depending on which components are active),
 # and the sampler pays that factor on the whole fit. Used to steer users to the
 # fast path (see run()).
-_MANY_EVAL_SAMPLERS = frozenset(
-    {
-        "mcmc",
-        "mcmc_nuts",
-        "mcmc_nuts_fast",
-        "mcmc_hmc",
-        "mcmc_dynamic_hmc",
-        "mcmc_chees",
-        "mcmc_smc",
-        "mcmc_ess",
-        "mcmc_ghmc",
-        "mcmc_mclmc",
-        "mcmc_adjusted_mclmc",
-        "nss",
-        "native_vi_linear",
-        "native_vi_nonlinear",
-    }
-)
+#: Backends with no sampler of the shared driver that still evaluate the model thousands of times.
+_NATIVE_MANY_EVAL = frozenset({"native_vi_linear", "native_vi_nonlinear"})
+
+
+def _many_eval_samplers() -> frozenset[str]:
+    """Return the methods whose fit is thousands of forward evaluations.
+
+    Read from the backend registry when asked: every chain, ensemble or nested sampler, plus
+    the pure JAX variational pair, which iterates a nonlinear map the same way.
+    """
+    from tengri.inference.sampling.driver import get_sampler, method_map
+
+    sampled = frozenset(
+        method
+        for method in method_map()
+        if get_sampler(method).kind in ("chain", "ensemble", "nested")
+    )
+    return sampled | _NATIVE_MANY_EVAL
 
 
 def _prewarm_logger():
@@ -152,10 +164,15 @@ def _warn_if_exact_forward_path(model, backend_name: str) -> None:
     accessor delegates to the inner SED, so the question has one spelling and
     one answer. (Supersedes the private ``_effective_approx`` probe.)
     """
-    if backend_name not in _MANY_EVAL_SAMPLERS:
+    if backend_name not in _many_eval_samplers():
         return
-    has_phot = getattr(getattr(model, "observation", None), "photometry", None) is not None
-    if has_phot and not model.approx.wave_precomp:
+    observation = getattr(model, "observation", None)
+    has_phot = getattr(observation, "photometry", None) is not None
+    # A joint fit under "auto" carries WavePrecomp, which the joint promotion may
+    # extend to its spectrum channel (#1688, #2958), so the advice below does not
+    # apply to it.
+    has_spec = getattr(observation, "spectroscopy", None) is not None
+    if has_phot and not has_spec and not model.approx.wave_precomp:
         import warnings
 
         warnings.warn(
@@ -222,11 +239,9 @@ def _maybe_warn_legacy_sedmodel(model) -> None:
     test stub, …) also passes through silently, we don't want to
     warn on legitimate non-SEDModel uses.
     """
-    try:
-        from tengri.forward.forward_model import ForwardModel
-        from tengri.forward.sed_model import SEDModel
-    except ImportError:
-        return
+    from tengri.forward.forward_model import ForwardModel
+    from tengri.forward.sed_model import SEDModel
+
     if isinstance(model, ForwardModel):
         return
     if isinstance(model, SEDModel):
@@ -258,11 +273,8 @@ def _population_sed(model):
         The population SubModel when ``model`` is a ``ForwardModel`` wrapping
         exactly one, otherwise ``None``.
     """
-    try:
-        from tengri.forward.forward_model import ForwardModel
-        from tengri.forward.population_sed_model import PopulationSEDModel
-    except ImportError:
-        return None
+    from tengri.forward.forward_model import ForwardModel
+    from tengri.forward.population_sed_model import PopulationSEDModel
 
     if not isinstance(model, ForwardModel):
         return None
@@ -446,7 +458,94 @@ def split_fitter_kwargs(kwargs):
 # Keyed weakly on the source model, so the entry dies with the user's model and
 # clones are not pinned. Mirrors ``_model_cache``'s WeakKeyDictionary, which
 # already establishes that models are hashable and weak-referenceable.
+def _inner_sed(model):
+    """The SEDModel under a ForwardModel wrapper, or ``model`` itself when unwrapped."""
+    resolve = getattr(model, "_inner_sed_for_delegation", None)
+    return resolve() if callable(resolve) else model
+
+
+def _spectrum_lut_for_auto(model):
+    """``SpectrumPrecomp()`` when ``"auto"`` may take the spectrum LUT, else ``None``.
+
+    The decision is :meth:`SEDModel._spectrum_lut_serves_exactly` (#2958): point
+    or sub-grid pixels, a Fixed ``sigma_v_kms``, no banded resolution matrix. A
+    free sigma_v stays on the exact path, which is faster for it, and says so
+    here once. Used by both the single-fit and the batch resolvers.
+    """
+    from tengri.forward.sed_model import SpectrumPrecomp
+
+    inner = _inner_sed(model)
+    if inner._spectrum_lut_serves_exactly(inner.observation):
+        return SpectrumPrecomp()
+    if inner._fixed_sigma_v_kms() is None:
+        import warnings
+
+        warnings.warn(
+            "a free sigma_v_kms is fitted on the exact spectrum path, which is faster for it",
+            UserWarning,
+            stacklevel=3,
+        )
+    return None
+
+
 _APPROX_CLONE_CACHE: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+
+
+def _try_feature_top_up(model, configs, *, stacklevel=4, on_refusal=None):
+    """Clone ``model`` with a ``FeaturePrecomp`` top-up, or ``None`` if the table refuses.
+
+    A table's refusal is a :class:`~tengri.config.exceptions.PrecomputeRefusal`, raised only at
+    the refusal site, and it is the detection ``approx='auto'`` relies on to keep the wave LUT.
+    Only that is caught; any other exception, a ``ValueError`` from a bug included, propagates.
+    The reason is recorded on ``model`` as a ``Decline`` in the model's one memo,
+    ``_band_tables['approx']['feature_precomp']``, which the engagement report reads (#3505 X1).
+    A :class:`~tengri.components.nebular.nebular_grid_precompute.NebularShapeDriftError` is a
+    refusal too; it keeps its own specific warning (#3526).
+
+    Parameters
+    ----------
+    model : SEDModel or ForwardModel
+        Source model, which receives the recorded decline.
+    configs : tuple
+        The full resolved precompute configuration including ``FeaturePrecomp``.
+    stacklevel : int, default 4
+        Stack level of the caller's frame for the drift warning.
+    on_refusal : callable, optional
+        Called with the reason after an ordinary (non-drift) refusal is recorded, for the
+        caller's own warning.
+
+    Returns
+    -------
+    SEDModel, ForwardModel or None
+        The memoized clone, or ``None`` after the decline was recorded.
+    """
+    from tengri.components.nebular.nebular_grid_precompute import NebularShapeDriftError
+
+    try:
+        return _memoized_approx_clone(model, configs)
+    except NebularShapeDriftError as drift:
+        model.record_decline("approx", "feature_precomp", str(drift))
+        _warn_shape_fallback(drift, stacklevel=stacklevel + 1)
+        return None
+    except PrecomputeRefusal as refusal:
+        reason = str(refusal)
+        model.record_decline("approx", "feature_precomp", reason)
+        if on_refusal is not None:
+            on_refusal(reason)
+        return None
+
+
+def _recorded_feature_decline(model) -> str:
+    """The reason ``_try_feature_top_up`` just recorded on ``model`` for its refusal."""
+    return model.band_table_decline("approx", "feature_precomp").reason
+
+
+def _carry_approx_declines(model, resolved):
+    """Copy the approx declines recorded on ``model`` onto the ``resolved`` fallback."""
+    if resolved is not model:
+        for slot, entry in getattr(model, "_band_tables", {}).get("approx", {}).items():
+            resolved.record_decline("approx", slot, entry.reason)
+    return resolved
 
 
 def _memoized_approx_clone(model, cfg):
@@ -479,7 +578,7 @@ def _memoized_approx_clone(model, cfg):
         return model.with_approx(cfg)
     # repr, not hash: the precompute configs are dataclasses whose repr covers
     # every field, and not all of them are guaranteed hashable.
-    key = (type(cfg).__name__, repr(cfg))
+    key = _approx_clone_key(cfg)
     clone = bucket.get(key)
     if clone is None:
         clone = model.with_approx(cfg)
@@ -487,28 +586,217 @@ def _memoized_approx_clone(model, cfg):
     return clone
 
 
-# Redshift-override clones, memoized per (source model, override z).
-#
-# ``params_override={"redshift": z}`` on a model without ``catalog_z_range`` is
-# evaluated on a model rebuilt at ``z`` (see ``_model_at_override_redshift``).
-# Same rationale as ``_APPROX_CLONE_CACHE``: the compile caches key on model
-# identity, so the same (source, z) must return the same object or every fit at
-# that z recompiles. Distinct z values get distinct models, hence distinct
-# programs; a program compiled against another z's tables can never be reused.
-_REDSHIFT_CLONE_CACHE: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+def _approx_clone_key(cfg) -> tuple[str, str]:
+    """Memo key of one resolved precompute config, shared by store and forget."""
+    return (type(cfg).__name__, repr(cfg))
+
+
+def _warn_shape_fallback(exc, *, stacklevel: int) -> None:
+    """Announce that ``approx="auto"`` kept the exact line path (#3526).
+
+    Raised only for a :class:`NebularShapeDriftError`: the table's per-photon lines
+    move with a quenched history by more than the tolerance, so the auto policy
+    serves the lines exactly. Photometry keeps its ``WavePrecomp`` table.
+    """
+    from tengri.components.nebular.nebular_grid_precompute import _SHAPE_DRIFT_TOL
+    from tengri.config.exceptions import warn_measured
+
+    warn_measured(
+        f"approx='auto' keeps the exact line path for this model: FeaturePrecomp would "
+        f"serve a table whose ionizing shape departs from its constant-SFR stand-in "
+        f"(#3526). Line {exc.line}: the per-photon luminosity of a quenched history is "
+        f"{exc.ratio:.3f}x the stand-in's, a {exc.departure:.1%} departure, above the "
+        f"{_SHAPE_DRIFT_TOL:.0%} tolerance. The fit is correct, only slower; photometry "
+        f"keeps its WavePrecomp table. Pass approx=None to silence this, or see #3526.",
+        UserWarning,
+        stacklevel=stacklevel + 1,
+        ratio=exc.ratio,
+        departure=exc.departure,
+    )
+
+
+def _forget_memoized_approx_clone(model, cfg) -> None:
+    """Drop the memo entry for ``(model, cfg)``, if any.
+
+    Used for a probe clone whose answer was negative, so that it is not kept alive
+    by the weak-keyed memo for as long as ``model`` lives.
+    """
+    try:
+        bucket = _APPROX_CLONE_CACHE.get(model)
+    except TypeError:
+        # Not hashable or not weak-referenceable: it was never memoized.
+        return
+    if bucket is not None:
+        bucket.pop(_approx_clone_key(cfg), None)
+
+
+# Runtime-redshift promotions, per source model and quantized table span (#3505). Every
+# route that supplies a redshift the model was not built at (a ``params_override``, a
+# catalog's per-galaxy redshifts) evaluates the source promoted by
+# ``with_runtime_redshift``, with z passed as data, so every redshift in the span reuses
+# one compiled program. Keyed by the source's identity (the compile caches key on model
+# identity, so the same source must return the same promoted object) and by the span
+# quantized outward to ``_SPAN_STEP``, so a repeated or similar catalog reuses the
+# promotion and its compile. An exact model has no table: its key is None.
+_RUNTIME_REDSHIFT_PROMOTIONS: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+
+#: Grid [dimensionless] the promoted table span is quantized outward to.
+_SPAN_STEP = 0.05
+#: Padding of a catalog's redshift span, as a fraction of the span, and its floor.
+_SPAN_PAD_FRAC = 0.01
+_SPAN_MIN_PAD = 1e-3
+
+
+def catalog_redshift_span(redshifts) -> tuple[float, float]:
+    """The table span that covers a set of redshifts, quantized outward.
+
+    The span is ``[min z, max z]`` padded by ``max(1% of the span, 1e-3)``, clipped at
+    zero and rounded outward to a multiple of 0.05, so catalogs with similar redshifts
+    share one promoted model and one compile.
+
+    Parameters
+    ----------
+    redshifts : array_like, shape (n,)
+        Redshifts [dimensionless], all finite.
+
+    Returns
+    -------
+    tuple of float
+        ``(z_lo, z_hi)`` [dimensionless].
+
+    Raises
+    ------
+    ValueError
+        If ``redshifts`` is empty or any entry is NaN or infinite; the message names
+        the offending row indices.
+    """
+    z = np.asarray(redshifts, dtype=float).ravel()
+    if z.size == 0:
+        raise ValueError("cannot derive a redshift span from an empty redshift list")
+    _refuse_non_finite(z)
+    lo, hi = float(z.min()), float(z.max())
+    pad = max(_SPAN_PAD_FRAC * (hi - lo), _SPAN_MIN_PAD)
+    q_lo = np.floor(max(0.0, lo - pad) / _SPAN_STEP + 1e-9) * _SPAN_STEP
+    q_hi = np.ceil((hi + pad) / _SPAN_STEP - 1e-9) * _SPAN_STEP
+    return (round(float(q_lo), 10), round(float(q_hi), 10))
+
+
+def _refuse_non_finite(z) -> None:
+    """Raise ``ValueError`` naming the rows of ``z`` that are NaN or infinite."""
+    bad = np.flatnonzero(~np.isfinite(z))
+    if bad.size:
+        raise ValueError(
+            f"redshift is not finite (NaN or inf) for row(s) {bad.tolist()}; a redshift "
+            "table cannot cover it. Fix or drop those rows before fitting."
+        )
+
+
+def require_redshifts_in_range(redshifts, z_range) -> None:
+    """Refuse redshifts that a ``catalog_z_range`` table cannot cover, naming their rows.
+
+    The one range rule of the runtime-redshift path. The catalog fit and the batched
+    build both call it, so a galaxy outside the model's range is refused with the same
+    message and the same two remedies.
+
+    Parameters
+    ----------
+    redshifts : array_like, shape (n,)
+        Redshifts [dimensionless] of the catalog or of the galaxies.
+    z_range : tuple of float
+        ``(z_lo, z_hi)`` [dimensionless] of the model's ``catalog_z_range``.
+
+    Raises
+    ------
+    ValueError
+        If a redshift is NaN or infinite (the message names its rows, as
+        :func:`catalog_redshift_span` does), or lies outside ``[z_lo, z_hi]`` (the
+        message names the rows, their redshifts and the range).
+
+    Notes
+    -----
+    Build-time NumPy check, not JIT-compatible.
+    """
+    z = np.asarray(redshifts, dtype=float).ravel()
+    _refuse_non_finite(z)
+    z_lo, z_hi = float(z_range[0]), float(z_range[1])
+    outside = np.flatnonzero((z < z_lo) | (z > z_hi))
+    if outside.size:
+        raise ValueError(
+            f"redshift outside the model's catalog_z_range=[{z_lo:.3f}, {z_hi:.3f}] for "
+            f"row(s) {outside.tolist()} (z={np.round(z[outside], 6).tolist()}). "
+            "Widen catalog_z_range at model build time or filter the table."
+        )
+
+
+def _is_runtime_redshift(model) -> bool:
+    """Whether ``model`` already reads redshift at call time (#3505)."""
+    return _model_catalog_z_range(model) is not None or bool(getattr(model, "_z_runtime", False))
+
+
+def _is_tabulated(model) -> bool:
+    """Whether any SED behind ``model`` carries a redshift table (``WavePrecomp``)."""
+    sed = (p.sed for p in model.populations) if hasattr(model, "populations") else (model,)
+    return any(getattr(getattr(s, "sed", s), "_approx", {}).get("wave_precomp") for s in sed)
+
+
+def promote_to_runtime_redshift(model, redshifts):
+    """``model`` promoted once to read redshift at call time, covering ``redshifts``.
+
+    The one promotion path of the runtime-redshift mechanism (#3505): a single
+    override redshift and a whole catalog both land here. A model that already reads
+    redshift at runtime (a declared ``catalog_z_range`` is used as it is, a free
+    redshift) is returned unchanged. An exact model is promoted without a table; a
+    tabulated one gets a table over :func:`catalog_redshift_span`. The result is
+    cached per model and span, so the same inputs return the same object.
+
+    Parameters
+    ----------
+    model : SEDModel or ForwardModel
+        A fit model after ``approx`` resolution. Never mutated.
+    redshifts : array_like, shape (n,)
+        The redshifts [dimensionless] the fit will evaluate.
+
+    Returns
+    -------
+    SEDModel or ForwardModel
+        The promoted model, or ``model`` when it cannot or need not be promoted.
+
+    Raises
+    ------
+    ValueError
+        If a redshift is not finite.
+    """
+    span = catalog_redshift_span(redshifts)
+    if _is_runtime_redshift(model):
+        return model
+    promote: Callable[[tuple[float, float] | None], Any] | None = getattr(
+        model, "with_runtime_redshift", None
+    )
+    spec = getattr(model, "spec", None)
+    if not callable(promote) or spec is None or not spec.is_fixed("redshift"):
+        return model
+    key = span if _is_tabulated(model) else None
+    try:
+        bucket = _RUNTIME_REDSHIFT_PROMOTIONS.setdefault(model, {})
+    except TypeError:
+        return promote(key)
+    promoted = bucket.get(key)
+    if promoted is None:
+        promoted = promote(key)
+        bucket[key] = promoted
+    return promoted
 
 
 def _model_at_override_redshift(model, params_override):
     """The model to evaluate under a ``params_override`` redshift.
 
-    On a model without ``catalog_z_range`` the redshift is a compile constant,
-    and so is every table built from it at construction (fixed-z stellar LUT,
-    IGM band factors, nebular grid reference, dust-IR band response,
-    energy-balance LUT, radio/X-ray term responses, ``_dl_cm_fixed``,
-    ``_z_fixed``, line-catalog snapping). Merging the override into the loss's
-    fixed values alone leaves all of them at the model's own redshift. The
-    override is therefore made exactly equivalent to building the model at that
-    redshift: the model is rebuilt there once per (source, z) and reused.
+    On a fixed-z model the redshift is a compile constant, and so is every table
+    built from it at construction (stellar LUT, IGM band factors, nebular grid
+    reference, dust-IR band response, energy-balance LUT, radio/X-ray term
+    responses, ``_dl_cm_fixed``, line-catalog snapping). The source is therefore
+    promoted with :func:`promote_to_runtime_redshift`: the promoted model takes
+    redshift as a runtime input and the fit passes the override as data
+    (``_runtime_redshift``).
 
     Parameters
     ----------
@@ -520,31 +808,13 @@ def _model_at_override_redshift(model, params_override):
     Returns
     -------
     SEDModel or ForwardModel
-        ``model`` itself when there is nothing to rebuild (no redshift
-        override, a ``catalog_z_range`` model whose redshift is a runtime
-        input, a free redshift which the Fitter refuses, an override equal to
-        the model's own redshift, or a model type without the rebuild seam);
-        otherwise the model built at the override redshift.
+        ``model`` itself when there is nothing to promote (no redshift override,
+        a model already reading redshift at runtime, a free redshift, or a model
+        type without the promotion seam); otherwise the promoted source.
     """
     if not params_override or "redshift" not in params_override:
         return model
-    if _model_catalog_z_range(model) is not None:
-        return model
-    rebuild = getattr(model, "with_fixed_redshift", None)
-    spec = getattr(model, "spec", None)
-    if not callable(rebuild) or spec is None or not spec.is_fixed("redshift"):
-        return model
-    z = float(params_override["redshift"])
-    try:
-        bucket = _REDSHIFT_CLONE_CACHE.setdefault(model, {})
-    except TypeError:
-        return rebuild(z)
-    key = round(z, 12)
-    clone = bucket.get(key)
-    if clone is None:
-        clone = rebuild(z)
-        bucket[key] = clone
-    return clone
+    return promote_to_runtime_redshift(model, [float(params_override["redshift"])])
 
 
 def _component_chains(model) -> tuple:
@@ -696,6 +966,78 @@ def fast_nebular_can_engage(model) -> bool:
     return not any(_nebular_continuum_consumers(chain) for chain in chains)
 
 
+#: Nebular backend whose photometry takes the ``(WavePrecomp, FeaturePrecomp)`` pair
+#: by default under ``approx="auto"`` (owner decision, 2026-11-06).
+_PAIR_NEBULAR_MODE = "cue"
+
+
+def _photometry_grid_engages(model) -> bool:
+    """Whether the per-Q_H photometry grid engages for ``model`` or its WavePrecomp clone.
+
+    :func:`fast_nebular_can_engage` on the raw model is False for a dusty Cue
+    model, because the dust energy-balance LUT that lets the dust read the grid
+    only exists once ``WavePrecomp`` is attached (#2570). The grid does serve that
+    photometry, so for a Cue model without ``WavePrecomp`` the predicate is
+    evaluated on the memoized ``(WavePrecomp, FeaturePrecomp)`` clone, which is the
+    config the resolvers attach. Any other backend, and any free nebular parameter the
+    grid bakes (``grid_baked_free_params``), keeps the raw answer.
+
+    Parameters
+    ----------
+    model : SEDModel or ForwardModel
+        The fit's model. Never mutated.
+
+    Returns
+    -------
+    bool
+        ``True`` when the grid serves photometry for the raw model, or for the
+        Cue ``WavePrecomp`` clone of it.
+    """
+    from tengri.components.nebular.nebular_grid_precompute import grid_baked_free_params
+    from tengri.forward.sed_model import FeaturePrecomp, WavePrecomp
+
+    if fast_nebular_can_engage(model):
+        return True
+    state = getattr(model, "approx", None)
+    if state is not None and state.wave_precomp:
+        # The raw model already is the WavePrecomp clone; the answer above is final.
+        return False
+    if not callable(getattr(model, "with_approx", None)):
+        return False
+    populations = getattr(model, "populations", None) or ()
+    seds = [getattr(pop, "sed", None) for pop in populations] or [model]
+    if not all(
+        getattr(getattr(sed, "spec", None), "nebular_mode", None) == _PAIR_NEBULAR_MODE
+        for sed in seds
+    ):
+        return False
+    if any(grid_baked_free_params(sed.spec) for sed in seds):
+        return False
+    # Cheap exits, read off the spec before any clone is built: WG00 dust and a free
+    # attenuation-curve shape never get the energy-balance LUT, so the clone would
+    # answer False. Same predicate the energy-balance LUT itself uses (#2570).
+    if any(sed._spec_rules_out_energy_balance_lut() for sed in seds):
+        return False
+    # The pair, not WavePrecomp alone: without IR emission the dust keeps the grid
+    # only when FeaturePrecomp is configured (#3267). This is also the config the
+    # resolvers attach, so a positive answer reuses the memoized clone. A negative
+    # one is forgotten, so the probe is not kept alive by the memo.
+    pair = (WavePrecomp(), FeaturePrecomp())
+    from tengri.components.nebular.nebular_grid_precompute import NebularShapeDriftError
+
+    try:
+        engages = fast_nebular_can_engage(_memoized_approx_clone(model, pair))
+    except NebularShapeDriftError as exc:
+        # #3526: the table would drift for this model's ionizing shape, so the auto
+        # policy stays on the exact photometry path too, with a specific warning.
+        model.record_decline("approx", "feature_precomp", str(exc))
+        _warn_shape_fallback(exc, stacklevel=4)
+        return False
+    if not engages:
+        _forget_memoized_approx_clone(model, pair)
+    return engages
+
+
 def _feature_precomp_can_pay(model, *, serves_line_channel: bool) -> bool:
     """Whether appending ``FeaturePrecomp`` can change this fit's compiled graph.
 
@@ -732,9 +1074,13 @@ def _feature_precomp_can_pay(model, *, serves_line_channel: bool) -> bool:
     """
     from tengri.forward.sed_model import feature_lut_serves_line_channel
 
-    if serves_line_channel and feature_lut_serves_line_channel(model):
-        return True
-    return fast_nebular_can_engage(model)
+    if serves_line_channel:
+        # A line-flux fit keeps the raw answer: the Cue photometry pair is a
+        # photometry-only default (2026-11-06), so a dusty Cue line fit stays refused.
+        if feature_lut_serves_line_channel(model):
+            return True
+        return fast_nebular_can_engage(model)
+    return _photometry_grid_engages(model)
 
 
 def _observation_serves_line_channel(model) -> bool:
@@ -894,13 +1240,21 @@ def _lut_forward_bias(exact_model, lut_model, data_type, *, redshift=None):
     bias = np.abs(m_lut - m_exact) / np.maximum(np.abs(m_exact), np.finfo(float).tiny)
     # A frozen model just recomputes; the advisory still works.
     if redshift is None:
-        with contextlib.suppress(Exception):
+        with contextlib.suppress(AttributeError):
             lut_model._lut_forward_bias_cache = (exact_model, bias, data_type)
     return bias
 
 
 def _warn_if_lut_bias_amplified(
-    exact_model, lut_model, data, noise, data_type, *, surface, user_likelihood=False
+    exact_model,
+    lut_model,
+    data,
+    noise,
+    data_type,
+    *,
+    surface,
+    user_likelihood=False,
+    runtime_redshift=None,
 ):
     """#1671's measurement made operational: warn when ``bias x SNR`` is material.
 
@@ -929,8 +1283,8 @@ def _warn_if_lut_bias_amplified(
 
     Advisory contract: this function must never break a fit. Any failure in
     the probe (a forward that cannot run at the central parameters, shape
-    mismatches, exotic data layouts) degrades to silence, the fit proceeds
-    exactly as it did before the advisory existed.
+    mismatches, exotic data layouts) is logged with its traceback at WARNING
+    level, and the fit proceeds exactly as it did before the advisory existed.
 
     Parameters
     ----------
@@ -1001,7 +1355,8 @@ def _warn_if_lut_bias_amplified(
             z_peak = float(eval_z_values[worst_idx])
             bias = biases_at_z[worst_idx]
         else:
-            bias = _lut_forward_bias(exact_model, lut_model, data_type)
+            # A runtime redshift is read from params at call time: the fit's override.
+            bias = _lut_forward_bias(exact_model, lut_model, data_type, redshift=runtime_redshift)
         if bias.size == 0:
             return
         flat_data = np.asarray(data, dtype=float).reshape(-1)
@@ -1027,7 +1382,7 @@ def _warn_if_lut_bias_amplified(
                         return f"photometry band {channel_idx}"
                     else:
                         return f"spectrum pixel {channel_idx - n_phot}"
-                except Exception:
+                except TengriError:
                     return f"channel {channel_idx}"
 
         if user_likelihood:
@@ -1088,7 +1443,12 @@ def _warn_if_lut_bias_amplified(
                 forward_bias=bias_at,
                 snr=snr_at,
             )
-    except Exception:
+    except TengriError:
+        logger.warning(
+            "LUT-bias advisory skipped for %s; the fit proceeds without it.",
+            surface,
+            exc_info=True,
+        )
         return
 
 
@@ -1127,10 +1487,10 @@ def _resolve_batch_fit_approx(model, approx, data_type):
         The batch fit's model (or one built by its factory). Never mutated;
         ``with_approx`` clones, memoized via :func:`_memoized_approx_clone`.
     approx : "auto" or None or precompute config
-        ``"auto"`` selects the LUT for the data type (photometry ->
-        ``WavePrecomp``, spectroscopy/joint -> ``SpectrumPrecomp``) and
-        respects a model that already carries it; ``None`` returns the model
-        untouched (the exact path); anything else is handed to
+        ``"auto"`` selects ``WavePrecomp`` for photometry, ``SpectrumPrecomp`` for
+        spectroscopy where the LUT serves the pixels exactly (#2958, otherwise
+        exact, #1688), and respects a model that already carries a LUT; ``None``
+        returns the model untouched (the exact path); anything else is handed to
         ``with_approx`` verbatim.
     data_type : str
         The fit's data type; selects the LUT under ``"auto"``.
@@ -1181,7 +1541,7 @@ def _resolve_batch_fit_approx(model, approx, data_type):
                 "(exact), or a precompute config (WavePrecomp/SpectrumPrecomp, "
                 "or a tuple)."
             )
-        from tengri.forward.sed_model import FeaturePrecomp, SpectrumPrecomp, WavePrecomp
+        from tengri.forward.sed_model import FeaturePrecomp, WavePrecomp
 
         if _has_free_agb_dust_weight(model):
             return model
@@ -1251,21 +1611,23 @@ def _resolve_batch_fit_approx(model, approx, data_type):
             ):
                 existing = tuple(getattr(model, "approx_configs", ()))
                 extra = (FeaturePrecomp(),) if has_wave else (cfg, FeaturePrecomp())
-                with contextlib.suppress(Exception):
-                    return _memoized_approx_clone(model, (*existing, *extra))
+                topped_up = _try_feature_top_up(model, (*existing, *extra), stacklevel=4)
+                if topped_up is not None:
+                    return topped_up
             if has_wave:
                 return model
-        elif data_type in ("spectroscopy", "joint"):
-            if state is not None and getattr(state, "spectrum_precomp", False):
+        elif data_type == "spectroscopy" or data_type == "joint":
+            # #1688 / #2958: spectroscopy takes the spectrum LUT only where it serves
+            # the pixels exactly (_spectrum_lut_for_auto); a joint fit takes
+            # WavePrecomp and the promotion decides its spectrum channel.
+            if state is not None and (state.wave_precomp or state.spectrum_precomp):
                 return model
-            if _spectrum_lut_refused(model):
-                # Pixels wider than the model grid need the pixel integral,
-                # which the spectrum LUT cannot carry: stay exact (#2530).
-                if data_type == "spectroscopy":
+            if data_type == "spectroscopy":
+                cfg = _spectrum_lut_for_auto(model)
+                if cfg is None:
                     return model
-                cfg = WavePrecomp()
             else:
-                cfg = SpectrumPrecomp()
+                cfg = WavePrecomp()
         else:
             return model
         existing = tuple(getattr(model, "approx_configs", ()))
@@ -1273,14 +1635,23 @@ def _resolve_batch_fit_approx(model, approx, data_type):
     else:
         resolved = approx
 
+    from tengri.components.nebular.nebular_grid_precompute import NebularShapeDriftError
+
     try:
         return _memoized_approx_clone(model, resolved)
-    except Exception as exc:  # broad on purpose, never break a working fit
+    except NebularShapeDriftError:
+        # #3526: an explicit FeaturePrecomp on a drifting table is refused, never
+        # quietly turned into a slower fit. The auto top-up above handles its own.
+        raise
+    except PrecomputeRefusal as refusal:
+        # Only a table's own refusal keeps the exact path; a bug propagates (#3505 X1).
+        reason = str(refusal)
+        model.record_decline("approx", _approx_decline_slot(resolved), reason)
         import warnings
 
         warnings.warn(
             f"Could not enable the precompute LUT for this batch fit "
-            f"({exc}). The fit is correct, only slower, a measured ~2-6x "
+            f"({reason}). The fit is correct, only slower, a measured ~2-6x "
             f"per forward evaluation on the exact path.",
             UserWarning,
             stacklevel=3,
@@ -1288,11 +1659,23 @@ def _resolve_batch_fit_approx(model, approx, data_type):
         return model
 
 
-def _spectrum_lut_refused(model) -> bool:
-    """Whether the model's pixels need the pixel integral the spectrum LUT cannot carry (#2530)."""
-    check = getattr(model, "_spectrum_lut_needs_pixel_integral", None)
-    observation = getattr(model, "observation", None)
-    return bool(check(observation)) if check is not None and observation is not None else False
+def _approx_decline_slot(resolved) -> str:
+    """The ``approx`` decline slot of the config a refusal is about.
+
+    A single config names its own slot. For a tuple, the refusal is taken to be about the
+    LAST config, because the resolver appends the config it is adding; the message does not
+    always say which one refused, so this is a convention rather than a detection.
+    """
+    from tengri.forward.sed_model import FeaturePrecomp, SpectrumPrecomp, WavePrecomp
+
+    cfg = resolved[-1] if isinstance(resolved, tuple) else resolved
+    if isinstance(cfg, SpectrumPrecomp):
+        return "spectrum_precomp"
+    if isinstance(cfg, FeaturePrecomp):
+        return "feature_precomp"
+    if isinstance(cfg, WavePrecomp):
+        return "wave_precomp"
+    raise TypeError(f"no approx decline slot for {type(cfg).__name__}")
 
 
 # Jitted predict wrappers, memoized per (model, method name).
@@ -1420,6 +1803,49 @@ def _reject_non_finite_data(data, noise, presence) -> None:
         )
 
 
+def _presence_over_data(presence, data_type, model, n_data):
+    """Presence over the whole data vector, refusing a length that is not one per band.
+
+    ``presence`` has one entry per photometric band. For photometry that is the data vector.
+    For joint data it is the photometric block, and the spectrum pixels are present.
+
+    Parameters
+    ----------
+    presence : array_like or None
+        The user's presence weights.
+    data_type : str
+        Resolved data type.
+    model : SEDModel or ForwardModel
+        Gives the number of photometric bands of joint data.
+    n_data : int
+        Length of the data vector.
+
+    Returns
+    -------
+    ndarray or None
+        Presence of every datum, or ``None`` without presence.
+
+    Raises
+    ------
+    ValueError
+        If the length is not the number of photometric bands.
+    """
+    if presence is None:
+        return None
+    given = np.asarray(presence, dtype=float)
+    n_phot = n_data
+    if data_type == "joint":
+        n_phot = getattr(getattr(model, "observation", None), "n_data_phot", None)
+        if n_phot is None:
+            raise ValueError("joint data with presence needs model.observation.n_data_phot")
+    if given.shape != (n_phot,):
+        raise ValueError(
+            f"presence has shape {given.shape}; expected ({n_phot},), one entry per "
+            f"photometric band (data_type={data_type!r}, {n_data} data)"
+        )
+    return np.concatenate([given, np.ones(n_data - n_phot)])
+
+
 def _neutralize_absent(data, noise, presence):
     """Replace non-finite values at absent positions with finite placeholders.
 
@@ -1451,6 +1877,90 @@ def _neutralize_absent(data, noise, presence):
     data = jnp.where(absent & ~jnp.isfinite(data), 0.0, data)
     noise = jnp.where(absent & ~jnp.isfinite(noise), 1.0, noise)
     return data, noise
+
+
+def _model_sed(model):
+    """The ``SEDModel`` under a ``ForwardModel``, or the model itself (#2620)."""
+    inner = getattr(model, "_inner_sed_for_delegation", None)
+    return inner() if callable(inner) else model
+
+
+def _refuse_uncovered_bands(model, data, noise, presence, data_type=None, redshifts=None) -> None:
+    """Refuse an unmasked band whose transmission runs past the model's axis (#2620).
+
+    A band beyond the model's observed-frame wavelength axis returns its covered
+    fraction, or zero, with no error, so the fit would treat a structural zero as
+    a measurement. The check runs at every redshift the model declares (see
+    :meth:`SEDModel.filter_coverage_redshifts`). A band over
+    :data:`~tengri.observation.photometry.FILTER_COVERAGE_TOLERANCE` is accepted
+    only when it carries zero weight in the data: presence 0, a non-finite flux, or
+    a non-finite or zero error. That is the same absence convention the catalog
+    path uses.
+
+    Parameters
+    ----------
+    model : SEDModel or ForwardModel
+        The model being fitted.
+    data, noise : array_like, shape (n_filters,) or (n_galaxies, n_filters)
+        Observed fluxes and uncertainties.
+    presence : array_like or None
+        Per-datum presence weights, same shape as ``data``; zero marks absent.
+    data_type : str or None
+        Only ``None`` or ``"photometry"`` is checked; other data kinds are skipped.
+    redshifts : array_like or None, optional
+        The redshifts [dimensionless] the fit evaluates (a per-fit override or a
+        catalog's per-galaxy values). When given they replace the model's declared
+        set: the ends of a table span promoted for those redshifts are an artifact
+        of the table, not a redshift the fit visits.
+
+    Raises
+    ------
+    ConfigError
+        If an unmasked band exceeds the tolerance at any declared redshift. The
+        message names the bands, their out-of-axis fractions, the axis range and
+        the redshift.
+    """
+    from tengri.config.exceptions import ConfigError
+    from tengri.observation.photometry import FILTER_COVERAGE_TOLERANCE
+
+    if data_type not in (None, "photometry"):
+        return
+    sed = _model_sed(model)
+    photometry_of = getattr(sed, "_photometry_or_none", None)
+    phot = photometry_of() if callable(photometry_of) else None
+    if phot is None:
+        return
+    d = np.asarray(data, dtype=float)
+    n = np.asarray(noise, dtype=float)
+    absent = ~np.isfinite(d) | ~np.isfinite(n) | (n == 0.0)
+    if presence is not None:
+        p = np.asarray(presence, dtype=float)
+        if p.shape == d.shape:
+            absent = absent | (p == 0.0)
+    # A band is refused if any galaxy (or the single object) has it unmasked.
+    unmasked = np.any(~absent, axis=0) if d.ndim == 2 else ~absent
+    if unmasked.shape != (len(phot.filters),):
+        return  # not a per-band data vector for this model
+    names = [getattr(f, "name", f"band {k}") for k, f in enumerate(phot.filters)]
+    zs = (
+        sed.filter_coverage_redshifts()
+        if redshifts is None
+        else sorted(set(map(float, redshifts)))
+    )
+    for z in zs:
+        frac = sed.filter_coverage_at(z)
+        bad = np.flatnonzero((frac > FILTER_COVERAGE_TOLERANCE) & unmasked)
+        if bad.size == 0:
+            continue
+        lo, hi = sed.observed_axis_range(z)
+        described = ", ".join(f"{names[k]!r} (fraction {frac[k]:.3g})" for k in bad)
+        raise ConfigError(
+            f"Band(s) {described} lie beyond the model's observed-frame wavelength axis "
+            f"[{lo:.4g}, {hi:.4g}] Angstrom at z={z:g}. The model is zero there, so the "
+            f"band would return its covered share or zero. Mask each band in the data "
+            f"(presence=0, or a NaN flux / zero error in a catalog), or give the model a "
+            f"grid or component that reaches it."
+        )
 
 
 class Fitter:
@@ -1487,6 +1997,15 @@ class Fitter:
         "upper limit", the opposite of the include/exclude semantics a
         boolean mask suggests. To exclude a datum, drop it from ``data``
         and ``noise`` (or inflate its ``noise``).
+    presence : array_like or None
+        Optional exact 0/1 presence of the photometric bands: ``0`` marks a band absent
+        and it contributes nothing to the likelihood or its gradient. The length is the
+        number of photometric bands: ``len(data)`` for ``data_type="photometry"``, and
+        ``model.observation.n_data_phot`` for ``"joint"`` data, where it masks the
+        photometric block and the spectrum pixels stay present. Spectroscopy has no
+        per-pixel presence here. Store an absent band as zero flux and zero error, or as
+        any finite placeholder. A length that does not match raises ``ValueError`` stating
+        the expected length. Default ``None`` (all bands present).
     calibration_marginalize : bool, optional
         If ``True``, analytically marginalize over spectroscopic calibration
         polynomial coefficients (Chebyshev order 1--``cal_n_poly``) when
@@ -1506,7 +2025,7 @@ class Fitter:
     eline_prior_type : str or None, optional
         Prior type for emission line marginalization: ``"flat"`` (uniform) or
         ``"cloudy"`` (grid-interpolated from Cloudy models).
-        ``None`` auto-detects from ``Spectroscopy.eline_prior_type``.
+        ``None`` auto-detects from ``LineTreatment.prior_type``.
         Default ``None``.
     compile_modes : tuple[str, ...] or str or None, optional
         Control background JIT compilation during ``__init__``. Accepted values:
@@ -1580,6 +2099,17 @@ class Fitter:
         passed as ``Fitter(model, data, noise, extra_log_prior=extra)``. (The
         derived-key names above are illustrative; verify them against the
         specific model's published ``state.derived`` keys.)
+    line_model_sigma : bool, optional
+        Score measured line fluxes with the nebular model's own per-line
+        error (``sigma_eff = hypot(sigma_obs, f_cal |F_model|, s_line |F_model|)``,
+        the ``ln sigma_eff`` term kept). Active only when the backend publishes
+        ``published_line_model_sigma`` and it is nonzero for the fitted lines.
+        ``False`` scores against the observation error alone, as before this
+        option existed. Applies to line fluxes only: line ratios and spectral
+        indices are not given a model error, because the per-line errors are
+        correlated within a sub-network (for example [O III] 4959/5007 is fixed
+        by atomic physics) and upstream publishes no covariance, so quadrature
+        propagation would invent errors. Default ``True``.
 
     Returns
     -------
@@ -1628,7 +2158,7 @@ class Fitter:
 
     Examples
     --------
-    Fit a single galaxy with geoVI (default). The fitter takes a
+    Fit a single galaxy with the default method, ``"mcmc_nuts_fast"``. The fitter takes a
     :class:`~tengri.ForwardModel`, so wrap the SED chain first:
 
     >>> from tengri import Fitter, ForwardModel, SEDModel  # doctest: +SKIP
@@ -1677,6 +2207,7 @@ class Fitter:
         params_override=None,
         profile_mass: bool | str = "auto",
         extra_log_prior: Callable | None = None,
+        line_model_sigma: bool = True,
     ):
         # ── Auto-extract batched data for hierarchical ForwardModels ─
         # When ``model`` is a ForwardModel whose SubModel publishes
@@ -1731,6 +2262,11 @@ class Fitter:
         # with non-photometric data_type is rejected at construction.
         self.use_components = bool(use_components)
 
+        # Opt-in model error on measured line fluxes (see the class docstring);
+        # read by _resolved_line_model_sigma, which mass_profile also consults
+        # before _data_args exists.
+        self.line_model_sigma = bool(line_model_sigma)
+
         # ── Compile cache (ADR-deepen Step C, 2026-05) ──────────────
         # Optional per-Fitter CompileCache instance. When None, fall back
         # to the module-level singleton. Allows CatalogFitter to thread
@@ -1747,7 +2283,20 @@ class Fitter:
         self.model = model
         self.data = jnp.asarray(data)
         self.noise = jnp.asarray(noise)
-        _reject_non_finite_data(self.data, self.noise, presence)
+        presence_over_data = _presence_over_data(
+            presence, self._resolve_data_type(data_type, model), model, self.data.shape[0]
+        )
+        _reject_non_finite_data(self.data, self.noise, presence_over_data)
+        _refuse_uncovered_bands(
+            model,
+            self.data,
+            self.noise,
+            presence_over_data,
+            data_type,
+            redshifts=None
+            if not params_override or "redshift" not in params_override
+            else [params_override["redshift"]],
+        )
         # An absent datum's value is never *used*, but IEEE still propagates
         # it: 0 * NaN is NaN, so a masked NaN poisons the likelihood exactly
         # as an unmasked one does, and the guard above would be telling users
@@ -1755,7 +2304,7 @@ class Fitter:
         # the same way ("Set NaN flux to finite placeholder (doesn't matter,
         # presence=False)").
         if presence is not None:
-            self.data, self.noise = _neutralize_absent(self.data, self.noise, presence)
+            self.data, self.noise = _neutralize_absent(self.data, self.noise, presence_over_data)
         if data_mask is not None:
             data_mask = jnp.asarray(data_mask)
             # A boolean mask here is a semantics trap: the censored
@@ -1771,10 +2320,6 @@ class Fitter:
         self.data_mask = data_mask
         if presence is not None:
             presence = jnp.asarray(presence, dtype=jnp.float32)
-            if presence.shape != self.data.shape:
-                raise ValueError(
-                    f"presence shape {presence.shape} does not match data shape {self.data.shape}"
-                )
         self.presence = presence
         # Per-galaxy emission-line values (#1599). The Observation carries the
         # line *schema* -- names, wavelengths, and whether each is a limit --
@@ -1829,6 +2374,8 @@ class Fitter:
             )
         self._lut_bias_checked = False
         self.spec = self.model.spec
+        if getattr(self, "_line_columns_reason", None) is not None:
+            self.model.record_decline("line_treatment", "line_columns", self._line_columns_reason)
 
         # Re-apply the fitted-mode emission-line amplitude merge. The
         # reassignment above replaces self.spec with the approx-resolved
@@ -1935,7 +2482,7 @@ class Fitter:
         if (
             self._params_override is not None
             and "redshift" in self._params_override
-            and _model_catalog_z_range(model) is not None
+            and _is_runtime_redshift(self.model)
         ):
             self._runtime_redshift = float(self._params_override["redshift"])
 
@@ -2014,13 +2561,12 @@ class Fitter:
         amplitudes (line amplitudes are fit, not marginalized).
         """
         from tengri.inference.composite_likelihood import CompositeLikelihood
-        from tengri.inference.context import InferenceContext
         from tengri.inference.likelihood import (
             build_base_likelihood,
             build_likelihood_extras,
         )
 
-        context = InferenceContext.from_target(self)
+        context = DataTermContext.from_fitter(self)
         base = build_base_likelihood(context)
         if base is None:
             return None
@@ -2105,6 +2651,35 @@ class Fitter:
         """
         return self._line_fluxes_for(self.model)
 
+    def _resolved_line_model_sigma(self):
+        """Fractional model sigma on the measured line fluxes, or ``None``.
+
+        ``None`` when ``line_model_sigma`` is off, no line-flux channel is
+        configured, or the model's sigma is zero for every fitted line. Otherwise
+        the ``(n_lines,)`` array that :meth:`_build_data_args` packs as
+        ``line_flux_model_sigma_frac``.
+
+        Notes
+        -----
+        Called from the profile_mass guards (``mass_profile._check_guards``), which run
+        before ``_data_args`` exists, so it recomputes from the model rather than
+        reading ``_data_args``. The model call is host-side and cheap.
+        """
+        import numpy as np
+
+        if not self.line_model_sigma:
+            return None
+        line_flux_cfg = self._resolved_line_fluxes()
+        if line_flux_cfg is None:
+            return None
+        hook = getattr(self.model, "line_model_sigma_frac", None)
+        if hook is None:
+            return None
+        sigma = np.asarray(hook(line_flux_cfg.wavelengths), dtype=np.float64)
+        if not np.any(sigma > 0.0):
+            return None
+        return sigma
+
     def _fits_lines(self, model) -> bool:
         """Whether any emission-line channel is fit, measured or marginalized.
 
@@ -2118,12 +2693,30 @@ class Fitter:
             or self._fits_line_fluxes(model)
         )
 
+    def _feature_precomp_has_lines(self, model) -> bool:
+        """Whether ``FeaturePrecomp`` has emission lines to tabulate for this fit.
+
+        It tabulates the lines of a measured line-flux channel, or of a nebular
+        backend whose line luminosities scale with the ionizing photon rate. A
+        spectrum whose line amplitudes are nuisance parameters (marginalized or
+        fitted) on a model with neither has nothing to tabulate, and the build
+        refuses: the automatic policy then attaches no line table (#3374).
+        """
+        from tengri.forward.sed_model import _is_q_h_linear_backend
+
+        return self._fits_line_fluxes(model) or _is_q_h_linear_backend(
+            getattr(model, "_nebular_backend", None)
+        )
+
     def _auto_approx_config(self, model):
         """Precompute config auto-selected for this fit's data type.
 
-        Photometry -> ``WavePrecomp``; spectroscopy/joint -> ``SpectrumPrecomp``;
-        ``FeaturePrecomp`` is appended when emission lines are fit. Returns
-        ``None`` for data types with no LUT mapping (the fit then stays exact).
+        Photometry and joint -> ``WavePrecomp`` (a joint observation promotes its
+        spectrum channel onto the spectrum LUT under the same predicate).
+        Spectroscopy -> ``SpectrumPrecomp`` only where the LUT serves the pixels
+        exactly (#2958, see :func:`_spectrum_lut_for_auto`); otherwise no pixel LUT
+        (#1688). ``FeaturePrecomp`` is attached when emission lines are fit. Returns
+        ``None`` when nothing applies (the fit then stays exact).
 
         "Emission lines are fit" means **any** line channel: the spectroscopy
         nuisance amplitudes (``_eline_marginalize`` / ``_eline_fitted``) *and*
@@ -2134,7 +2727,6 @@ class Fitter:
         """
         from tengri.forward.sed_model import (
             FeaturePrecomp,
-            SpectrumPrecomp,
             WavePrecomp,
         )
 
@@ -2149,19 +2741,21 @@ class Fitter:
         if _has_free_agb_dust_weight(model):
             return None
 
-        if self.data_type in ("spectroscopy", "joint"):
-            if _spectrum_lut_refused(model):
-                # The spectrum LUT cannot carry the pixel integral that
-                # pixels wider than the model grid need: exact spectrum (#2530).
-                if self.data_type == "spectroscopy":
-                    return None
-                base = WavePrecomp()
-            else:
-                base = SpectrumPrecomp()
-        elif self.data_type == "photometry":
-            base = WavePrecomp()
+        # #1688 / #2958: SpectrumPrecomp samples the model at pixel centers, which
+        # moved a high-SNR spectroscopic posterior by about one sigma, so "auto"
+        # takes it for spectroscopy only where it serves the pixels exactly
+        # (_spectrum_lut_for_auto). A joint fit takes WavePrecomp and the joint
+        # promotion (SEDModel.__init__) puts its spectrum channel on the spectrum LUT
+        # under the same predicate. The emission-line FeaturePrecomp is a separate
+        # mechanism and is still attached below where the fit has a line channel,
+        # since FeaturePrecomp alone does not engage either pixel LUT.
+        if self.data_type in ("photometry", "joint"):
+            base = (WavePrecomp(),)
+        elif self.data_type == "spectroscopy":
+            spectrum = _spectrum_lut_for_auto(model)
+            base = () if spectrum is None else (spectrum,)
         else:
-            return None
+            base = ()
         # A line-flux channel earns the LUT, but an index/ratio channel on the
         # SAME fit vetoes it: those read the rest-frame SED / discrete catalog,
         # which the fast grid does not serve (#1665). Such a fit pays the
@@ -2179,12 +2773,22 @@ class Fitter:
         # likelihood. A dust component that CAN take the nebular from the grid does
         # not touch that line service. Gating it on photometry-engagement cost a
         # measured 4.77x on every dusty line-flux fit.
+        fits_lines = self._fits_lines(model) and not _has_line_adjacent_channel(model)
+        has_lines = self._feature_precomp_has_lines(model)
+        if fits_lines and not has_lines:
+            model.record_decline(
+                "approx",
+                "feature_precomp",
+                "FeaturePrecomp has no lines to tabulate: the nebular backend is not linear "
+                "in Q_H and the fit carries no line_fluxes",
+            )
         wants_lut = (
-            self._fits_lines(model)
-            and not _has_line_adjacent_channel(model)
-            and _feature_precomp_can_pay(model, serves_line_channel=True)
+            fits_lines and has_lines and _feature_precomp_can_pay(model, serves_line_channel=True)
         )
-        return (base, FeaturePrecomp()) if wants_lut else base
+        configs = (*base, FeaturePrecomp()) if wants_lut else base
+        if not configs:
+            return None
+        return configs[0] if len(configs) == 1 else configs
 
     def _add_feature_precomp(
         self, model, *, warn_on_failure: bool = True, serves_line_channel: bool = True
@@ -2255,29 +2859,36 @@ class Fitter:
         if not _feature_precomp_can_pay(model, serves_line_channel=serves_line_channel):
             return model
         existing = tuple(getattr(model, "approx_configs", ()))
-        try:
-            return _memoized_approx_clone(model, (*existing, FeaturePrecomp()))
-        except Exception as exc:  # broad on purpose, never break a working fit
-            if not warn_on_failure:
-                return model
+
+        def _warn_unavailable(reason: str) -> None:
             import warnings
 
             warnings.warn(
                 f"Fitting an emission-line channel, but the line look-up table "
-                f"could not be enabled for this model ({exc}). Every likelihood "
+                f"could not be enabled for this model ({reason}). Every likelihood "
                 f"evaluation will reconstruct the full-wavelength SED to obtain "
                 f"the line fluxes, measured at ~21x the per-gradient cost. The "
                 f"fit is correct, only slow.",
                 UserWarning,
-                stacklevel=4,
+                stacklevel=6,
             )
-            return model
+
+        topped_up = _try_feature_top_up(
+            model,
+            (*existing, FeaturePrecomp()),
+            stacklevel=4,
+            on_refusal=_warn_unavailable if warn_on_failure else None,
+        )
+        return model if topped_up is None else topped_up
 
     def _resolve_fit_approx(self, model: Any, approx):
         """Select the fit-time forward model per the ``approx`` policy.
 
         - ``"auto"`` (default): route the fit through the precompute LUT chosen
-          by data type (see :meth:`_auto_approx_config`). A build-time
+          by data type (see :meth:`_auto_approx_config`). A Cue photometry fit
+          also takes ``FeaturePrecomp`` on top of ``WavePrecomp``, dusty or not:
+          the predicate is evaluated on the ``WavePrecomp`` clone for a dusty
+          model (see :func:`_photometry_grid_engages`; 2026-11-06). A build-time
           ``approx=`` is respected, but is **topped up** with ``FeaturePrecomp``
           when a line channel is fit and it is missing, otherwise naming
           ``WavePrecomp()`` at build time would make a lines fit slower than
@@ -2349,7 +2960,9 @@ class Fitter:
                 # This branch appends the config directly rather than through
                 # ``_add_feature_precomp``, so it needs the predicate of its own;
                 # guarding only the helper left this path attaching it anyway.
-                and fast_nebular_can_engage(model)
+                # 2026-11-06: evaluated on the WavePrecomp clone for Cue, see
+                # ``_photometry_grid_engages``.
+                and _photometry_grid_engages(model)
             ):
                 # #1596: a photometry-only Cue fit measured ~4x SLOWER than
                 # the same fit WITH a line channel, because FeaturePrecomp,
@@ -2364,9 +2977,10 @@ class Fitter:
                 from tengri.forward.sed_model import FeaturePrecomp
 
                 base = cfg if isinstance(cfg, tuple) else (cfg,)
-                with contextlib.suppress(Exception):
-                    return _memoized_approx_clone(model, (*base, FeaturePrecomp()))
-            return _memoized_approx_clone(model, cfg)
+                topped_up = _try_feature_top_up(model, (*base, FeaturePrecomp()), stacklevel=4)
+                if topped_up is not None:
+                    return topped_up
+            return _carry_approx_declines(model, _memoized_approx_clone(model, cfg))
 
         resolved = _memoized_approx_clone(model, approx)
         self._warn_lines_without_lut(resolved)
@@ -2417,214 +3031,88 @@ class Fitter:
 
     def _init_emission_lines(self, model, eline_marginalize, eline_prior_type):
         """Configure emission line marginalization and fitted-amplitude modes."""
-        obs = model.observation
-        _spec_config = obs.spectroscopy if obs is not None else None
+        resolved = resolve_data_term_options(
+            model,
+            DataTermOptions(
+                data_type=self.data_type,
+                eline_marginalize=eline_marginalize,
+                eline_prior_type=eline_prior_type,
+            ),
+        )
+        reason = self._line_columns_decline(resolved)
+        if reason is not None:
+            self._line_columns_reason = reason
+            if self.data_type == "photometry" or self.data_mask is not None:
+                resolved = without_lines(resolved)
+        self._init_eline_arrays(resolved)
+        self._eline_band_columns = (
+            reason is None
+            and self.data_type in ("photometry", "joint")
+            and bool(self._eline_marginalize or self._eline_fitted)
+        )
 
-        # Marginalization mode
-        if eline_marginalize is None:
-            if _spec_config is not None and hasattr(_spec_config, "eline_mode"):
-                eline_marginalize = _spec_config.eline_mode == "marginalized"
-            else:
-                eline_marginalize = False
-        self._eline_marginalize = bool(eline_marginalize) and self._has_spectroscopy
+    def _line_columns_decline(self, resolved) -> str | None:
+        """Why the emission lines are not scored as asked in this fit, or ``None``."""
+        if not (resolved.options.eline_marginalize or resolved.eline_fitted):
+            return None
+        spectroscopy = getattr(self.model.observation, "spectroscopy", None)
+        return line_column_decline(
+            self.data_type,
+            calibration_marginalize=bool(self._calibration_marginalize),
+            covariance=getattr(spectroscopy, "covariance", None) is not None,
+            mask=self.data_mask is not None,
+            presence=self.presence is not None,
+        )
 
-        # Fitted emission line mode, amplitudes become explicit latent params
-        if _spec_config is not None and hasattr(_spec_config, "eline_mode"):
-            _eline_fitted = _spec_config.eline_mode == "fitted"
-        else:
-            _eline_fitted = False
-        self._eline_fitted = bool(_eline_fitted) and self._has_spectroscopy
-
-        # Prior type
-        if eline_prior_type is None:
-            if _spec_config is not None and hasattr(_spec_config, "eline_prior_type"):
-                _raw = _spec_config.eline_prior_type
-                eline_prior_type = _raw if isinstance(_raw, str) else "flat"
-            else:
-                eline_prior_type = "flat"
-        self._eline_prior_type = eline_prior_type
-
-        # Precompute static arrays for emission line fitting
+    def _init_eline_arrays(self, resolved):
+        """Assign the resolved emission-line state; merge fitted amplitude priors into the spec."""
+        self._eline_marginalize = resolved.options.eline_marginalize
+        self._eline_fitted = resolved.eline_fitted
+        self._eline_prior_type = resolved.options.eline_prior_type
+        self._eline_wavelengths = resolved.eline_wavelengths
+        self._eline_independent_wavelengths = resolved.eline_independent_wavelengths
+        self._eline_names = resolved.eline_names
+        self._eline_constraint_matrix = resolved.eline_constraint_matrix
+        self._eline_prior_sigma = resolved.eline_prior_sigma
+        self._eline_prior_width_dex = resolved.eline_prior_width_dex
+        self._eline_amplitude_names = resolved.eline_amplitude_names
         if self._eline_marginalize or self._eline_fitted:
-            self._init_eline_arrays(_spec_config)
-        else:
-            self._eline_wavelengths = None
-            self._eline_independent_wavelengths = None
-            self._eline_names = None
-            self._eline_constraint_matrix = None
-            self._eline_prior_sigma = 100.0
-            self._eline_prior_width_dex = 0.3
-            self._eline_amplitude_names = []
-
-        # Consistency check: Spectroscopy.eline_broad vs Parameters.eline_broad
-        if _spec_config is not None and getattr(_spec_config, "eline_broad", False):
-            spec_has_broad = getattr(self.spec, "eline_broad", False)
-            if not spec_has_broad:
-                import warnings
-
-                warnings.warn(
-                    "Spectroscopy has eline_broad=True but Parameters was built with "
-                    "eline_broad=False. The broad-component velocity dispersion parameter "
-                    "'eline_broad_sigma_kms' will not be sampled. "
-                    "Pass eline_broad=True to Parameters() to fix this.",
-                    UserWarning,
-                    stacklevel=2,
-                )
-
-    def _init_eline_arrays(self, _spec_config):
-        """Build catalog arrays and constraint matrices for emission line fitting."""
-        from tengri.observation.line_list import LineList
-
-        if _spec_config is not None and _spec_config.eline_catalog is not None:
-            _catalog = _spec_config.effective_catalog
-        else:
-            _catalog = LineList.default_13()
-
-        self._eline_wavelengths = _catalog.wavelengths
-        self._eline_independent_wavelengths = _catalog.independent_wavelengths
-        self._eline_names = _catalog.names
-
-        fix_doublets = True
-        if _spec_config is not None and hasattr(_spec_config, "eline_fix_doublets"):
-            fix_doublets = _spec_config.eline_fix_doublets
-        if fix_doublets:
-            self._eline_constraint_matrix = _catalog.build_constraint_matrix()
-        else:
-            self._eline_constraint_matrix = jnp.eye(_catalog.n_lines)
-
-        self._eline_prior_sigma = (
-            getattr(_spec_config, "eline_prior_sigma", 100.0) if _spec_config else 100.0
-        )
-        self._eline_prior_width_dex = (
-            getattr(_spec_config, "eline_prior_width_dex", 0.3) if _spec_config else 0.3
-        )
-
+            # Retained so the merge can be re-applied after the fit-time approx policy
+            # reassigns ``self.spec`` (see __init__): that reassignment drops params
+            # merged here otherwise.
+            self._eline_amp_priors = resolved.eline_amp_priors
         if self._eline_fitted:
-            _secondary_indices = {dc.secondary_idx for dc in _catalog.doublets}
-            _independent_line_names = [
-                nm for i, nm in enumerate(_catalog.names) if i not in _secondary_indices
-            ]
-            self._eline_amplitude_names = [f"eline_amp_{nm}" for nm in _independent_line_names]
-            _amp_bound = 10.0 * self._eline_prior_sigma
-            _amp_priors = {
-                nm: Uniform(-_amp_bound, _amp_bound) for nm in self._eline_amplitude_names
-            }
-            # Retained so the merge can be re-applied after the fit-time
-            # approx policy reassigns ``self.spec`` (see __init__): that
-            # reassignment drops params merged here otherwise.
-            self._eline_amp_priors = _amp_priors
-            self.spec = self.spec.merge_observation_params(**_amp_priors)
-        else:
-            self._eline_amplitude_names = []
-            self._eline_amp_priors = {}
+            self.spec = self.spec.merge_observation_params(**resolved.eline_amp_priors)
+
+    def data_term_options(self) -> DataTermOptions:
+        """Return the structural options the data term is built from.
+
+        Returns
+        -------
+        DataTermOptions
+            The options read from this fitter's resolved attributes.
+        """
+        return DataTermOptions.from_fitter(self)
 
     def _build_data_args(self, model: Any) -> dict:
         """Build the data-dependent argument dict passed to JIT'd loss functions.
 
-        These are passed as explicit arguments (not closed over) so that
-        engines compiled for one galaxy can be reused for another with
-        the same model + parameter structure.
-
-        2026-05-23 (issue #250 follow-up): also threads the
-        big template arrays (SSP grid, nebular templates, dust IR / AGN
-        template data, fixed-value dict) so the **outer** JIT used by
-        loss-fn-based samplers (HMC, NUTS, raytrace) sees them as
-        Parameters, not Constants. Without this, the outer JIT inlines
-        ``model.predict_observables_jit(params)`` and bakes the SSP
-        flux grid (15×93×5994 floats) into the HLO as a constant,
-        ballooning compile time from <5 s to 40 s on photometry.
+        Delegates to :func:`~tengri.inference.data_term.build_data_args`, passing this
+        fit's data, mask, presence, resolved line-flux configuration and overrides.
+        The bundle is passed as explicit arguments so engines compiled for one galaxy
+        can be reused for another with the same model and parameter structure.
         """
-        args = {
-            "data": self.data,
-            "noise": self.noise,
-            "sqrt_noise_inv": inv_noise_std(self.noise),
-            "n_data": jnp.int32(len(self.data)),
-        }
-        if self.data_mask is not None:
-            args["data_mask"] = self.data_mask
-        if self.presence is not None:
-            args["presence"] = self.presence
-        if self._runtime_redshift is not None:
-            # Runtime-routed redshift override (#1316): the loss replaces the
-            # baked fixed value with this traced input (#1349's injection).
-            args["redshift"] = jnp.asarray(self._runtime_redshift)
-
-        obs = getattr(model, "observation", None)
-        if obs is not None:
-            spec_cfg = getattr(obs, "spectroscopy", None)
-            if spec_cfg is not None and getattr(spec_cfg, "has_covariance", False):
-                args["spec_cov_inv"] = spec_cfg.cov_inv
-
-            line_flux_cfg = self._resolved_line_fluxes()
-            if line_flux_cfg is not None:
-                args["line_flux_obs"] = line_flux_cfg.fluxes
-                args["line_flux_err"] = line_flux_cfg.errors
-                args["line_flux_waves"] = line_flux_cfg.wavelengths
-                limit_mask = getattr(line_flux_cfg, "limit_mask", None)
-                if limit_mask is not None:
-                    args["line_flux_limit_mask"] = limit_mask
-
-            line_ratio_cfg = getattr(obs, "line_ratios", None)
-            if line_ratio_cfg is not None:
-                # The model ratio is computed from model.observation.line_ratios
-                # in the loss closure; only the observed ratio + error need to
-                # ride along for the Gaussian comparison.
-                args["line_ratio_obs"] = line_ratio_cfg.ratios
-                args["line_ratio_err"] = line_ratio_cfg.errors
-
-            index_cfg = getattr(obs, "spectral_indices", None)
-            if index_cfg is not None:
-                args["index_obs"] = index_cfg.values
-                args["index_err"] = index_cfg.errors
-
-        # Outer-JIT threading: big arrays go in here so loss-fn callers
-        # (HMC/NUTS) see them as outer Parameters, not Constants. Stored
-        # under a private "_jit_inputs" sub-dict so existing data_args
-        # consumers don't have to skip new keys.
-        # Some test/dummy models don't implement the threading API. Decide that by
-        # ASKING (hasattr) rather than by catching AttributeError out of the body:
-        # a blanket ``suppress(AttributeError, TypeError)`` around the whole block
-        # also swallows an AttributeError raised *from inside* a real model, and
-        # then silently ships an un-threaded fit. That is exactly what happened,
-        # ``ForwardModel`` (the canonical surface) did not delegate ``ssp_data``, so
-        # every fit through it baked the SSP grid into the compiled program as a
-        # constant and XLA was OOM-killed on large grids. A guard that fails open
-        # turns a one-line omission into an invisible performance cliff.
-        #
-        # The topology gate is separate and asked of the model: the threaded
-        # forward is written for a single-population SED forward and mis-broadcasts
-        # the galaxy axis on a hierarchical one. Absent on SEDModel, where threading
-        # has always been valid, so default True.
-        #
-        # Consequence worth stating: excluded topologies fall back to the eager
-        # ``_build_prediction`` path, which closure-captures the SSP grid, so
-        # hierarchical fits keep paying the baking cost #1496 removed for
-        # single-galaxy ones (measured 5.7 h / 6.25 GB for a joint NUTS at N=4,
-        # D=98). Fixing that needs the batched forward (#211), not a wider gate.
-        _supports = getattr(model, "_supports_jit_threading", None)
-        _threadable = _supports() if callable(_supports) else True
-        if _threadable and all(
-            hasattr(model, attr)
-            for attr in ("spec", "ssp_data", "_template_data_for_jit", "_ztable_data_for_jit")
-        ):
-            # Per-fit params override (#1329): the forward pass reads fixed values
-            # (e.g. redshift under ``catalog_z_range``) from this threaded dict at
-            # runtime, so the override MUST be merged here, not only in
-            # ``_to_physical`` (the output-conversion path). Merging only there is a
-            # silent relabel: the loss still runs at the model's fixed value while the
-            # returned ``params`` echo the override. Keys are already validated in
-            # ``__init__`` (fixed-only, real names).
-            jit_fixed_values = dict(model.spec.get_fixed_values())
-            if self._params_override is not None:
-                jit_fixed_values.update(self._params_override)
-            args["_jit_inputs"] = {
-                "fixed_values": jit_fixed_values,
-                "ssp_data": model.ssp_data,
-                "template_data": model._template_data_for_jit(),
-                "ztable_data": model._ztable_data_for_jit(),
-            }
-
-        return args
+        return build_data_args(
+            model,
+            self.data,
+            self.noise,
+            data_mask=self.data_mask,
+            presence=self.presence,
+            line_flux_data=self._resolved_line_fluxes(),
+            runtime_redshift=self._runtime_redshift,
+            params_override=self._params_override,
+            line_model_sigma=self._resolved_line_model_sigma() is not None,
+        )
 
     # ── Compilation ───────────────────────────────────────────────────
 
@@ -2954,6 +3442,82 @@ class Fitter:
         """Build JIT-compiled inference engine. See ``jit_engine.build_jit_engine``."""
         return build_jit_engine(self, pos_dict)
 
+    def _warm_mcmc_program(self, canonical, *, init_flat, ld2, data_args, n_warmup, n_chain):
+        """Compile the programs a ``run()`` of ``canonical`` executes, at the run's statics.
+
+        The chain program, adaptation and statics come from the backend registry's
+        compile plan, which reads each runner's own defaults. The mass policy is
+        resolved from the parameter count and the spec, as the run does. Families that
+        run ``adapt_chain`` and ``sample_chain`` warm those two entries; families whose
+        plan is fused warm ``run_chain``.
+
+        GHMC's compile serves the hierarchical window lane: the flat seam runs the same
+        diagonal window pairing. ``run()`` samples GHMC with MEADS, which needs an
+        ``n_chains`` argument to warm, so compile() does not warm it yet. Step 8 records
+        this in ``inference_methods.md`` section 7.5.
+
+        Parameters
+        ----------
+        canonical : str
+            Registered MCMC method name, e.g. ``"mcmc_nuts"``.
+        init_flat : ndarray, shape (n_dim,)
+            Start position in unbounded latent space.
+        ld2 : callable
+            ``log_p(position, data_args)``.
+        data_args : pytree
+            Observed data.
+        n_warmup : int
+            Warmup steps.
+        n_chain : int
+            Sampling steps per chain (``n_burnin + n_mcmc_samples``).
+
+        Raises
+        ------
+        BackendError
+            If the registered entry has no chain program or no compile plan.
+        """
+        from tengri.config.exceptions import BackendError
+        from tengri.inference._backend_registry import get_backend
+        from tengri.inference.backends.mcmc.chain_program import (
+            adapt_chain,
+            bind_logdensity,
+            run_chain,
+            sample_chain,
+        )
+
+        entry = get_backend(canonical)
+        if entry.chain_program is None or entry.compile_plan is None:
+            raise BackendError(f"{canonical} has no compile plan, so compile() cannot warm it")
+        program = entry.chain_program
+        plan = entry.compile_plan(entry, int(init_flat.shape[0]), self.spec)
+        adaptation = entry.adaptation_for(plan.kwargs, path="compile")
+        warmup_key = jax.random.PRNGKey(1)
+        chain_keys = jax.random.split(jax.random.PRNGKey(2), n_chain)
+        init_key = None
+        if not program.starts_from_warmup:
+            init_key = jax.random.PRNGKey(4)
+            chain_keys = jax.random.split(jax.random.PRNGKey(5), n_chain)
+
+        if plan.fused:
+            run_chain(
+                program,
+                adaptation,
+                init_flat,
+                warmup_key,
+                init_key,
+                chain_keys,
+                ld2,
+                data_args,
+                n_warmup,
+                plan.adapt_cfg,
+            )
+            return
+        params = adapt_chain(
+            program, adaptation, init_flat, warmup_key, ld2, data_args, n_warmup, plan.adapt_cfg
+        )[0]
+        state = program.init(init_flat, bind_logdensity(ld2, data_args), init_key, plan.sample_cfg)
+        sample_chain(program, state, chain_keys, ld2, data_args, params, plan.sample_cfg)
+
     def compile(
         self,
         *,
@@ -3110,89 +3674,30 @@ class Fitter:
             )
 
         if mcmc_methods:
-            from tengri.inference.backends.mcmc._shared import (
-                DEFAULT_MAX_NUM_DOUBLINGS,
-                _dynamic_hmc_full_scan,
-                _get_flat_logdensity,
-                _ghmc_full_scan,
-                _hmc_full_scan,
-                _nuts_full_scan,
-            )
-            from tengri.inference.backends.mcmc.nuts import DENSE_MASS_MAX_DIM
+            from tengri.inference._backend_registry import lookup_backend
+            from tengri.inference.backends.mcmc._shared import _get_flat_logdensity
 
             log_posterior_flat_2arg, _, init_flat, data_args = _get_flat_logdensity(
                 self, dummy_pos
             )
             n_chain = n_burnin + n_mcmc_samples
-            warmup_key = jax.random.PRNGKey(1)
-            chain_keys = jax.random.split(jax.random.PRNGKey(2), n_chain)
-            n_dim = len(init_flat)
-            # Which program shape to WARM, not which to fit with, so this
-            # reads the shared cap rather than calling the gate: a
-            # precompilation pass has no user request to refuse and must not
-            # warn about one.
-            use_dense = n_dim <= DENSE_MASS_MAX_DIM
 
             for method in mcmc_methods:
+                canonical = method if method.startswith("mcmc_") else f"mcmc_{method}"
+                if lookup_backend(canonical) is None:
+                    logger.warning("  Unknown MCMC method for compile: %s", method)
+                    continue
                 if verbose:
                     logger.info("  Compiling MCMC %s...", method)
                 t0 = time.time()
-                if method in ("nuts", "mcmc_nuts"):
-                    _nuts_full_scan(
-                        init_flat,
-                        warmup_key,
-                        chain_keys,
-                        log_posterior_flat_2arg,
-                        data_args,
-                        n_warmup,
-                        DEFAULT_MAX_NUM_DOUBLINGS,
-                        use_dense,
-                        0.85,
-                    )
-                elif method in ("hmc", "mcmc_hmc"):
-                    _hmc_full_scan(
-                        init_flat,
-                        warmup_key,
-                        chain_keys,
-                        log_posterior_flat_2arg,
-                        data_args,
-                        n_warmup,
-                        10,
-                        use_dense,
-                        0.85,
-                    )
-                elif method in ("dynamic_hmc", "mcmc_dynamic_hmc"):
-                    dhmc_init_key = jax.random.PRNGKey(4)
-                    dhmc_chain_keys = jax.random.split(jax.random.PRNGKey(5), n_chain)
-                    _dynamic_hmc_full_scan(
-                        init_flat,
-                        warmup_key,
-                        dhmc_init_key,
-                        dhmc_chain_keys,
-                        log_posterior_flat_2arg,
-                        data_args,
-                        n_warmup,
-                        use_dense,
-                        0.85,
-                    )
-                elif method in ("ghmc", "mcmc_ghmc"):
-                    ghmc_init_key = jax.random.PRNGKey(4)
-                    ghmc_chain_keys = jax.random.split(jax.random.PRNGKey(5), n_chain)
-                    _ghmc_full_scan(
-                        init_flat,
-                        warmup_key,
-                        ghmc_init_key,
-                        ghmc_chain_keys,
-                        log_posterior_flat_2arg,
-                        data_args,
-                        n_warmup,
-                        0.85,
-                        0.8,
-                        0.65,
-                    )
-                else:
-                    logger.warning("  Unknown MCMC method for compile: %s", method)
-                    continue
+                self._warm_mcmc_program(
+                    canonical,
+                    init_flat=init_flat,
+                    ld2=log_posterior_flat_2arg,
+                    data_args=data_args,
+                    n_warmup=n_warmup,
+                    n_chain=n_chain,
+                )
                 if verbose:
                     logger.info("  Compiling MCMC %s... %.1fs", method, time.time() - t0)
 
@@ -3295,6 +3800,17 @@ class Fitter:
 
             return build_profiled_loglikelihood_fn(self)
         return build_loglikelihood_fn(self)
+
+    def _log_evidence_normalization(self) -> float:
+        """Return the Gaussian normalization the log-likelihood omits, in nats (#3427).
+
+        Added to the nested-sampling and Laplace ``log_evidence``, so the published value
+        is the exact ``ln Z`` of the data density. Not used by the posterior.
+        """
+        from tengri.inference.loss_functions import build_data_term_for_fitter
+
+        term = build_data_term_for_fitter(self)
+        return float(term.log_normalization(self._data_args))
 
     def _get_or_build_loglikelihood_fn(self) -> Callable:
         """Return the cached log-likelihood function, building if needed."""
@@ -3522,8 +4038,8 @@ class Fitter:
             matched to the fit it is warming. **This matters more than it
             looks.** A pre-warm only removes compile from a later fit if it
             compiles the *same program*, and for NUTS the program is keyed on
-            the budget: ``_nuts_warmup_only`` takes ``n_warmup`` as a static
-            argument (it is the ``lax.scan`` length) and ``_nuts_chain_scan``
+            the budget: ``adapt_chain`` takes ``n_warmup`` as a static
+            argument (it is the ``lax.scan`` length) and ``sample_chain``
             traces against a ``chain_keys`` array of length
             ``n_burnin + n_samples``. So a default pre-warm (``n_samples=10``,
             ``n_warmup=300``) and a fit at ``n_warmup=600, n_samples=600``
@@ -3558,9 +4074,9 @@ class Fitter:
             key = _jax.random.PRNGKey(0)
         sample_kwarg = "n_steps" if method in ("mcmc_raytrace", "raytrace") else "n_samples"
         # A prewarm only warms the program the real fit will run, and for NUTS
-        # that program depends on the budget: ``_nuts_warmup_only`` takes
+        # that program depends on the budget: ``adapt_chain`` takes
         # ``n_warmup`` as a static argument (it is the ``lax.scan`` length) and
-        # ``_nuts_chain_scan`` is traced against a ``chain_keys`` array of length
+        # ``sample_chain`` is traced against a ``chain_keys`` array of length
         # ``n_burnin + n_samples``. Both are part of the compile key, so a
         # prewarm hardcoded at ``n_samples=10`` and the default ``n_warmup=300``
         # compiles two programs a fit at 600/600 never asks for, and the fit
@@ -3572,7 +4088,14 @@ class Fitter:
             # prewarm=False: this throwaway run must not re-enter auto-prewarm
             # (run -> _auto_prewarm -> prewarm -> run would recurse).
             self.run(method=method, key=key, verbose=False, prewarm=False, **warmup_kw)
-        except Exception:
+        except Exception as exc:
+            _prewarm_logger().debug(
+                "warmup for method=%r did not complete (%s: %s); the fit continues "
+                "and will compile on first use",
+                method,
+                type(exc).__name__,
+                exc,
+            )
             return
         if n_chains is not None and n_chains > 1:
             warmup_kw["n_chains"] = n_chains
@@ -3692,7 +4215,7 @@ class Fitter:
         }
         p = _Path(path)
         p.parent.mkdir(parents=True, exist_ok=True)
-        with p.open("wb") as f:
+        with atomic_path(p) as tmp, open(tmp, "wb") as f:
             pickle.dump(payload, f)
 
     def load_cache(self, path) -> None:
@@ -3726,6 +4249,17 @@ class Fitter:
         # and it runs after the payload has already been deserialized.
         with _Path(path).open("rb") as f:
             payload = pickle.load(f)  # nosec B301
+        if not isinstance(payload, dict):
+            raise ValueError(
+                f"Adaptation cache at {path} is not a cache written by save_cache() "
+                f"(expected a dict payload, got {type(payload).__name__})."
+            )
+        missing = sorted({"spec_fingerprint", "adaptation"} - payload.keys())
+        if missing:
+            raise ValueError(
+                f"Adaptation cache at {path} is missing required key(s) {missing}; "
+                "it was not written by save_cache() of this version."
+            )
         if payload.get("spec_fingerprint") != self._spec_fingerprint():
             raise ValueError(
                 f"Adaptation cache at {path} was written for a different model "
@@ -3784,7 +4318,7 @@ class Fitter:
         Parameters
         ----------
         method : str, optional
-            Inference method (case-sensitive). Default ``"vi"``.
+            Inference method (case-sensitive). Default ``"mcmc_nuts_fast"``.
 
             **Variational Inference (VI)**
 
@@ -3880,7 +4414,8 @@ class Fitter:
             - ``params`` : dict, Best-fit or posterior mean parameters.
             - ``method`` : str, Method used.
             - ``diagnostics`` : dict, Convergence/quality metrics.
-            - ``log_evidence`` : float or None, Bayesian evidence (NSS only).
+            - ``log_evidence`` : float or None, ln Z [nats] of the exact data density,
+              Gaussian normalization included (NSS and Laplace; #3427).
             - ``wall_time_s`` : float, Total runtime.
 
             The Posterior also has derived quantity methods:
@@ -3899,7 +4434,9 @@ class Fitter:
         -----
         **Method selection strategy:**
 
-        - **Default** (``"vi"``): geoVI is recommended for high-dimensional problems
+        - **Default** (``"mcmc_nuts_fast"``): four NUTS chains on the mass-profiled
+          posterior; the fast photometry recipe for single galaxies.
+        - **Variational** (``"vi"``): geoVI is recommended for high-dimensional problems
           (D>50) and population fitting. Captures non-Gaussian posterior geometry.
         - **Exact posterior** (``"mcmc_nuts"``): Use for D≤20 where exact sampling is
           feasible and posterior validation is critical.
@@ -4040,6 +4577,7 @@ class Fitter:
                 self.data_type,
                 surface="Fitter",
                 user_likelihood=self._likelihood_is_user_supplied,
+                runtime_redshift=self._runtime_redshift,
             )
 
         # --- Smart lean: drop only stale L3 entries before this run ---
@@ -4183,16 +4721,11 @@ class Fitter:
         prewarm = kwargs.pop("prewarm", True)
 
         # --- "auto" method: dimensionality-based selection ---
+        # Pre-registry semantics: low-D → NUTS (exact), high-D → geoVI (scalable).
+        # The threshold is [inference] mcmc_auto_d; an unreadable defaults file raises.
         if method == "auto":
             d = self.spec.n_latent
-            try:
-                from tengri.parameters.defaults import get_inference_defaults
-
-                threshold = int(get_inference_defaults().get("mcmc_auto_d", _AUTO_D_THRESHOLD))
-            except (ImportError, FileNotFoundError, OSError, KeyError, ValueError):
-                # Config unavailable, missing key, or non-integer value, use hardcoded fallback
-                threshold = _AUTO_D_THRESHOLD
-            method = "mcmc_nuts" if d <= threshold else "vi_nonlinear_fast"
+            method = "mcmc_nuts" if d <= get_mcmc_auto_d() else "vi_nonlinear_fast"
 
         # --- Dispatch to underlying _run_* methods via registry ---
         from tengri.inference._backend_registry import (
@@ -4203,33 +4736,14 @@ class Fitter:
             get_backend,
         )
 
-        if method == "auto":
-            # Pre-registry semantics: low-D → NUTS (exact), high-D → geoVI (scalable).
-            # Dimensionality threshold is configurable via inference defaults.
-            d = self.spec.n_latent
-            try:
-                from tengri.parameters.defaults import get_inference_defaults
-
-                threshold = int(
-                    get_inference_defaults().get("mcmc_auto_d", _MCMC_AUTO_D_THRESHOLD)
-                )
-            except (ImportError, FileNotFoundError, OSError, KeyError, ValueError):
-                threshold = _MCMC_AUTO_D_THRESHOLD
-            chosen = "mcmc_nuts" if d <= threshold else "vi_nonlinear_fast"
-            print(
-                f"  [auto-pick]  D={d} (threshold {threshold}) → "
-                f"using '{chosen}'.  Pass an explicit method= to override."
-            )
-            entry = get_backend(chosen)
-        elif method == "mcmc":
+        if method == "mcmc":
             # Auto-select within the MCMC family: NUTS for low-D, ray tracing for high-D.
+            # Same configured threshold as method="auto".
             d = self.spec.n_latent
-            if d <= _MCMC_AUTO_D_THRESHOLD:
-                chosen = "mcmc_nuts"
-            else:
-                chosen = "mcmc_raytrace"
+            threshold = get_mcmc_auto_d()
+            chosen = "mcmc_nuts" if d <= threshold else "mcmc_raytrace"
             print(
-                f"  [mcmc auto-pick]  D={d} (threshold {_MCMC_AUTO_D_THRESHOLD}) → "
+                f"  [mcmc auto-pick]  D={d} (threshold {threshold}) → "
                 f"using '{chosen}'.  Pass method='mcmc_nuts' or 'mcmc_raytrace' to override."
             )
             entry = get_backend(chosen)
@@ -4304,6 +4818,15 @@ class Fitter:
         # key, so the sampler citation cannot be recovered from it later.
         with contextlib.suppress(AttributeError):
             result._backend_key = entry.name
+        # Shared post-run convergence check for every chain and SMC sampler (#3456).
+        # It warns and records the verdict; it never changes the draws.
+        if entry.name.startswith("mcmc") and getattr(result, "samples", None) is not None:
+            from tengri.inference.sampler_health import check_sampler_convergence
+
+            check_sampler_convergence(result, backend=entry.name)
+        from tengri.inference.sampler_health import check_student_t_mode
+
+        check_student_t_mode(self, result)
         return result
 
     def summary(self) -> str:
@@ -4427,21 +4950,9 @@ class Fitter:
                 verbose=verbose,
             )
         if method == "blackjax":
-            try:
-                return self._draw_blackjax_samples(
-                    likelihood, pos_dict, key, n_samples, existing_samples, verbose=verbose
-                )
-            except ImportError:
-                if verbose:
-                    logger.info("  blackjax not installed, falling back to JIT sampling")
-                return self._draw_jit_samples(
-                    pos_dict,
-                    key,
-                    n_samples,
-                    existing_samples,
-                    posterior_chunk_size=posterior_chunk_size,
-                    verbose=verbose,
-                )
+            return self._draw_blackjax_samples(
+                likelihood, pos_dict, key, n_samples, existing_samples, verbose=verbose
+            )
         return self._draw_nifty_samples(
             likelihood, pos_dict, key, n_samples, existing_samples, verbose=verbose
         )
@@ -4585,7 +5096,16 @@ class Fitter:
         from tengri.inference.backends.mcmc._shared import _check_blackjax_floor
 
         _check_blackjax_floor()
-        import blackjax
+        try:
+            import blackjax
+        except ImportError as exc:
+            from tengri.inference._backend_registry import pip_hint
+
+            raise BackendError(
+                'posterior_method="blackjax" requires blackjax, which is not installed.  '
+                f"Install it with:\n    {pip_hint('blackjax')}\n"
+                'or pass posterior_method="jit" for the JIT-compiled CG sampler.'
+            ) from exc
 
         if verbose:
             logger.info("  Drawing %d posterior samples via BlackJAX NUTS...", n_samples)
@@ -4733,7 +5253,7 @@ class Fitter:
         batch : list of dict
             Each dict has "flux_obs" and "noise" arrays.
         method : str
-            Default "vi". Any method from run().
+            Default ``"mcmc_nuts_fast"``. Any method from run().
         key : PRNGKey, optional
             Random seed for sampling methods. Default: ``jax.random.PRNGKey(42)``.
         verbose : bool
@@ -4879,9 +5399,7 @@ class Fitter:
         from tengri.inference.backends.mcmc._shared import (
             DEFAULT_MAX_NUM_DOUBLINGS,
             _check_blackjax_floor,
-            _get_dynamic_hmc_kernel,
             _get_flat_logdensity,
-            _get_ghmc_kernel,
             _get_hmc_kernel,
             _get_nuts_kernel,
             _stabilize_dense_mass_step,
@@ -4960,7 +5478,7 @@ class Fitter:
         # reused, so it retained one warmup executable per call (~20 MB/call leak on
         # a long-lived Fitter). Data enters traced, so the adaptation still runs on
         # the current galaxy each call and the numbers are unchanged; this mirrors
-        # the single-galaxy path's module-level ``_hmc_full_scan`` jit.
+        # the single-galaxy path's module-level ``run_chain`` jit.
         first_data_args = jax.tree.map(lambda x: x[0], batch_data_args)
 
         if method == "mcmc_hmc":
@@ -5070,178 +5588,62 @@ class Fitter:
                 float(step_size),
             )
 
-        # Raw scan functions (no @jax.jit, the outer jit+vmap handles it)
+        # One sampling scan for every family: the registry's chain program supplies the
+        # kernel, the step and the collected draw, so the scan body is written once.
+        from tengri.inference._backend_registry import get_backend
+        from tengri.inference.backends.mcmc.chain_program import (
+            GHMCConfig,
+            HMCConfig,
+            NUTSSamplerConfig,
+            bind_logdensity,
+        )
+
+        program = get_backend(method).chain_program
         if method == "mcmc_nuts":
-            kernel = _get_nuts_kernel()
-
-            def _sample_scan(state, keys, data_args_i, step_size, inv_mass_matrix):
-                """Scan over MCMC steps for a single galaxy (NUTS variant).
-
-                ``step_size`` / ``inv_mass_matrix`` are threaded in (not closed
-                over) so the compiled kernel is independent of the adapted
-                values, see :meth:`_fit_batch_vmap_mcmc`.
-                """
-
-                def ld(pos):
-                    """Log-density for this galaxy.
-
-                    Parameters
-                    ----------
-                    pos : ndarray, shape (n_dim,)
-                        Flattened unbounded parameters.
-
-                    Returns
-                    -------
-                    float
-                        Log posterior density.
-
-                    Notes
-                    -----
-                    Inner closure for NUTS kernel. Not part of public API.
-                    """
-                    return logdensity_flat_2arg(pos, data_args_i)
-
-                def _step(s, k):
-                    """Execute one NUTS kernel step."""
-                    s, info = kernel(
-                        k,
-                        s,
-                        ld,
-                        step_size,
-                        inv_mass_matrix,
-                        max_num_doublings,
-                    )
-                    return s, (s.position, info.is_divergent)
-
-                return jax.lax.scan(_step, state, keys)
-
+            sample_cfg = NUTSSamplerConfig(max_doublings=max_num_doublings)
         elif method == "mcmc_hmc":
-            kernel = _get_hmc_kernel()
-
-            def _sample_scan(state, keys, data_args_i, step_size, inv_mass_matrix):
-                """Scan over MCMC steps for a single galaxy (HMC variant).
-
-                Adaptation (``step_size`` / ``inv_mass_matrix``) is threaded in,
-                not closed over, see :meth:`_fit_batch_vmap_mcmc`.
-                """
-
-                def ld(pos):
-                    """Log-density for this galaxy.
-
-                    Parameters
-                    ----------
-                    pos : ndarray, shape (n_dim,)
-                        Flattened unbounded parameters.
-
-                    Returns
-                    -------
-                    float
-                        Log posterior density.
-
-                    Notes
-                    -----
-                    Inner closure for HMC kernel. Not part of public API.
-                    """
-                    return logdensity_flat_2arg(pos, data_args_i)
-
-                def _step(s, k):
-                    """Execute one HMC kernel step."""
-                    s, info = kernel(
-                        k,
-                        s,
-                        ld,
-                        step_size,
-                        inv_mass_matrix,
-                        n_leapfrog_steps,
-                    )
-                    return s, (s.position, info.is_divergent)
-
-                return jax.lax.scan(_step, state, keys)
-
-        elif method == "mcmc_dynamic_hmc":
-            kernel = _get_dynamic_hmc_kernel()
-
-            def _sample_scan(state, keys, data_args_i, step_size, inv_mass_matrix):
-                """Scan over MCMC steps for a single galaxy (dynamic HMC variant).
-
-                Adaptation (``step_size`` / ``inv_mass_matrix``) is threaded in,
-                not closed over, see :meth:`_fit_batch_vmap_mcmc`.
-                """
-
-                def ld(pos):
-                    """Log-density for this galaxy.
-
-                    Parameters
-                    ----------
-                    pos : ndarray, shape (n_dim,)
-                        Flattened unbounded parameters.
-
-                    Returns
-                    -------
-                    float
-                        Log posterior density.
-
-                    Notes
-                    -----
-                    Inner closure for dynamic HMC kernel. Not part of public API.
-                    """
-                    return logdensity_flat_2arg(pos, data_args_i)
-
-                def _step(s, k):
-                    """Execute one dynamic HMC kernel step."""
-                    s, info = kernel(k, s, ld, step_size, inv_mass_matrix)
-                    return s, (s.position, info.is_divergent)
-
-                return jax.lax.scan(_step, state, keys)
-
+            sample_cfg = HMCConfig(
+                n_leapfrog=n_leapfrog_steps,
+                use_dense=bool(use_dense),
+                target_accept_rate=target_accept_rate,
+            )
         elif method == "mcmc_ghmc":
-            kernel = _get_ghmc_kernel()
+            sample_cfg = GHMCConfig(
+                alpha=alpha, delta=delta, target_accept_rate=target_accept_rate
+            )
+        else:
+            sample_cfg = None
+        kernel = program.kernel(sample_cfg)
 
-            def _sample_scan(state, keys, data_args_i, step_size, inv_mass_matrix):
-                """Scan over MCMC steps for a single galaxy (GHMC variant).
+        def _sampler_params(step_size, inv_mass_matrix):
+            """Return the ``params`` tuple the family's chain step reads.
 
-                Adaptation is threaded in, not closed over, see
-                :meth:`_fit_batch_vmap_mcmc`. The GHMC momentum scale is derived
-                from the passed ``inv_mass_matrix``.
-                """
-                if inv_mass_matrix.ndim == 2:
-                    momentum_inv_scale = jnp.sqrt(jnp.diag(inv_mass_matrix))
-                else:
-                    momentum_inv_scale = jnp.sqrt(inv_mass_matrix)
+            GHMC's step takes the momentum scale, the square root of the inverse mass
+            matrix; the other families take the inverse mass matrix as it is.
+            """
+            if method != "mcmc_ghmc":
+                return (step_size, inv_mass_matrix)
+            if inv_mass_matrix.ndim == 2:
+                return (step_size, jnp.sqrt(jnp.diag(inv_mass_matrix)))
+            return (step_size, jnp.sqrt(inv_mass_matrix))
 
-                def ld(pos):
-                    """Log-density for this galaxy.
+        def _sample_scan(state, keys, data_args_i, step_size, inv_mass_matrix):
+            """Scan the chain program over ``keys`` for one galaxy, from ``state``.
 
-                    Parameters
-                    ----------
-                    pos : ndarray, shape (n_dim,)
-                        Flattened unbounded parameters.
+            ``step_size`` / ``inv_mass_matrix`` are threaded in (not closed over) so the
+            compiled kernel is independent of the adapted values, see
+            :meth:`_fit_batch_vmap_mcmc`. Not part of public API.
+            """
+            ld = bind_logdensity(logdensity_flat_2arg, data_args_i)
+            params = _sampler_params(step_size, inv_mass_matrix)
 
-                    Returns
-                    -------
-                    float
-                        Log posterior density.
+            def _step(s, k):
+                """Advance one step and keep the position and divergence flag."""
+                s, info = program.step(kernel, s, k, ld, params, sample_cfg)
+                draw = program.collect(s, info)
+                return s, (draw.position, draw.divergent)
 
-                    Notes
-                    -----
-                    Inner closure for GHMC kernel. Not part of public API.
-                    """
-                    return logdensity_flat_2arg(pos, data_args_i)
-
-                def _step(s, k):
-                    """Execute one GHMC kernel step."""
-                    s, info = kernel(
-                        k,
-                        s,
-                        ld,
-                        step_size,
-                        momentum_inv_scale,
-                        alpha,
-                        delta,
-                    )
-                    return s, (s.position, info.is_divergent)
-
-                return jax.lax.scan(_step, state, keys)
+            return jax.lax.scan(_step, state, keys)
 
         # Single-galaxy function to vmap
         def single_galaxy(gal_key, init_flat_i, data_args_i, step_size, inv_mass_matrix):
@@ -5264,47 +5666,14 @@ class Fitter:
             Notes
             -----
             Designed for use with ``jax.vmap`` in batch MCMC. Captures
-            ``kernel``, ``_sample_scan`` from outer scope; the adapted
+            ``program``, ``kernel`` and ``_sample_scan`` from outer scope; the adapted
             ``step_size`` / ``inv_mass_matrix`` are passed as arguments
             (broadcast via the vmap ``in_axes``) so the compiled kernel is
             reusable across ``fit_batch`` calls. Not part of public API.
             """
-
-            def ld(pos):
-                """Log-density for this galaxy.
-
-                Parameters
-                ----------
-                pos : ndarray, shape (n_dim,)
-                    Flattened unbounded parameters.
-
-                Returns
-                -------
-                float
-                    Log posterior density.
-
-                Notes
-                -----
-                Inner closure. Not part of public API.
-                """
-                return logdensity_flat_2arg(pos, data_args_i)
-
             init_key, burn_key, sample_key = jax.random.split(gal_key, 3)
-
-            if method == "mcmc_ghmc":
-                # Keyword args: blackjax reordered ghmc.init's (rng_key, logdensity_fn)
-                # between 1.3 and 1.6, keywords are correct on both. (The single-galaxy
-                # GHMC paths were already fixed this way; this batch path was missed
-                # because it had no test.)
-                state = blackjax.mcmc.ghmc.init(
-                    position=init_flat_i, logdensity_fn=ld, rng_key=init_key
-                )
-            elif method == "mcmc_hmc":
-                state = blackjax.mcmc.hmc.init(init_flat_i, ld)
-            elif method == "mcmc_dynamic_hmc":
-                state = blackjax.mcmc.dynamic_hmc.init(init_flat_i, ld, init_key)
-            else:
-                state = blackjax.mcmc.nuts.init(init_flat_i, ld)
+            ld = bind_logdensity(logdensity_flat_2arg, data_args_i)
+            state = program.init(init_flat_i, ld, init_key, sample_cfg)
 
             # Burn-in (discarded)
             if n_burnin > 0:

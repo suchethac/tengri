@@ -41,14 +41,14 @@ parameters that could produce similar-looking data --- that is the **posterior**
 
 tengri provides five families of inference methods to explore this posterior:
 
-| Family | Canonical method | Old names (deprecated) | Posterior type | Best for |
+| Family | Canonical method | Former names (removed) | Posterior type | Best for |
 |--------|-----------------|----------------------|---------------|----------|
 | **MAP** | `map` | — | Point estimate | Initialization, quick look |
-| **Variational (linear)** | `vi_linear` | `mgvi`, `native_mgvi`, `fast_mgvi`, `nifty_mgvi` | Approximate Gaussian | Very high D (>10^5), speed |
-| **Variational (nonlinear)** | `vi` (default) | `native_geovi`, `geovi`, `fast_geovi`, `native_evi`, `evi`, `nifty_geovi` | Non-Gaussian VI | Most problems |
-| **Hybrid** | `vi` → `.refine("mcmc_nuts")` | `geovi_nuts`, `mgvi_nuts` | VI optimization + MCMC samples | Best of both worlds |
-| **MCMC (high-D)** | `mcmc_raytrace` | `raytrace` | Exact posterior | Validation, high-D |
-| **MCMC (low-D)** | `mcmc_nuts` | `nuts` | Exact posterior | Gold standard, D ≤ 30 |
+| **Variational (linear)** | `vi_linear` | `vi_linear_fast` (no logging); `mgvi`, `native_mgvi`, `fast_mgvi`, `nifty_mgvi` removed | Approximate Gaussian | Very high D (>10^5), speed |
+| **Variational (nonlinear)** | `vi` | `vi_nonlinear_fast` (no logging); `native_geovi`, `geovi`, `fast_geovi`, `native_evi`, `evi`, `nifty_geovi` removed | Non-Gaussian VI | Most problems |
+| **Hybrid** | `vi` → `.refine("mcmc_nuts")` | `geovi_nuts`, `mgvi_nuts` removed | VI optimization + MCMC samples | Best of both worlds |
+| **MCMC (high-D)** | `mcmc_raytrace` | `raytrace` removed | Exact posterior | Validation, high-D |
+| **MCMC (low-D)** | `mcmc_nuts` | `mcmc_nuts_fast` (photometry recipe); `nuts` removed | Exact posterior | Gold standard, D ≤ 30 |
 
 NIFTy is the computational library implementing geoVI; the `vi` method uses its fast path by default.
 
@@ -594,7 +594,7 @@ adjustment cannot fully compensate. The KL value plateaus or slowly drifts.
 The optimal strategy combines both: deterministic refinement (update) for stability,
 with periodic fresh samples (resample) to prevent staleness.
 
-When you call `fitter.run("vi")` (the default), this is what happens internally:
+When you call `fitter.run("vi")`, this is what happens internally:
 
 ```
 Iteration  1:  nonlinear_resample   <-- fresh curved scouts (establish)
@@ -617,7 +617,7 @@ Fresh scouts every 5 iterations. Deterministic refinement in between. This gives
 - **Good posterior quality** (nonlinear curving captures banana shapes)
 
 The refresh interval of 5 is the default (`_RESAMPLE_EVERY = 5` in `fitter.py`). It can
-is fixed at 5 inside `backends/vi/nifty.py`; it is not a user parameter (`OptimizationSchedule` was deleted as dead code, #1293).
+is fixed at 5 inside `backends/vi/nifty.py`; it is not a user parameter.
 
 ---
 
@@ -628,25 +628,22 @@ off between diagnostic richness and raw speed.
 
 ### Internal Dispatch
 
-| Internal method | Canonical name | Old names (deprecated) |
+| Runner function | Method name | Former names (removed) |
 |----------------|---------------|----------------------|
-| `_run_vi` | `vi` (default) | `geovi`, `vi_nifty`, `nifty_geovi`, `fast_geovi` |
-| `_run_vi_linear` | `vi_linear` | `mgvi`, `evi`, `vi_nifty_linear`, `nifty_mgvi`, `fast_mgvi` |
-| `_run_nifty_fast_vi` | `vi_nifty_fast` | — |
-| `_run_nifty_fast_vi_linear` | `vi_nifty_fast_linear` | — |
-| `_run_vi_native` | `vi_native` | `native_geovi` |
-| `_run_vi_native_linear` | `vi_native_linear` | `native_mgvi`, `native_evi` |
-| `_run_map` | `map` | — |
-| `_run_nuts` | `mcmc_nuts` | `nuts` |
-| `_run_raytrace` | `mcmc_raytrace` | `raytrace` |
-| `_run_nss` | `nss` | `evidence` |
+| `run_nifty_vi` | `vi` (nonlinear sampling), `vi_linear` (linear sampling) | `geovi`, `vi_nifty`, `nifty_geovi`, `mgvi`, `evi`, `vi_nifty_linear`, `nifty_mgvi` |
+| `run_nifty_fast_vi` | `vi_nonlinear_fast` (nonlinear), `vi_linear_fast` (linear) | `fast_geovi`, `fast_mgvi`, `vi_nifty_fast`, `vi_nifty_fast_linear` |
+| `run_native_vi` | `native_vi_nonlinear`, `native_vi_linear` | `native_geovi`, `native_mgvi`, `native_evi` |
+| `run_map` | `map` | — |
+| `run_nuts` | `mcmc_nuts`, `mcmc_nuts_fast` | `nuts` |
+| `run_raytrace` | `mcmc_raytrace` | `raytrace` |
+| `run_nss` | `nss` | `evidence` |
 
 **Removed names**: `fit_catalog` → `fit_batch`.
 Hybrid `geovi_nuts`/`mgvi_nuts` replaced by chaining: `result.refine("mcmc_nuts")`.
 
 ### 6.1 vi (Default)
 
-Uses NIFTy's `optimize_kl` for geoVI. Old names (`geovi`, `vi_nifty`) still work but emit a `DeprecationWarning`.
+Uses NIFTy's `optimize_kl` for geoVI. The former names (`geovi`, `vi_nifty`) were removed; calling them raises `ParameterError`.
 
 ```python
 result = fitter.run("vi", n_iterations=15)
@@ -685,7 +682,7 @@ in Hamiltonian trigger a multimodality warning.
 
 ### 6.2 vi_linear
 
-Formerly `native_mgvi` / `native_evi`. Old names still work but emit a `DeprecationWarning`.
+Former names `native_mgvi` / `native_evi` were removed; calling them raises `ParameterError`.
 
 ```python
 result = fitter.run("vi_linear", n_iterations=15)
@@ -694,12 +691,12 @@ result = fitter.run("vi_linear", n_iterations=15)
 Same JIT-compiled backend as `vi` but uses linear resampling throughout. Faster per
 iteration; use when geoVI nonlinear resampling is too expensive or for very large N.
 
-### 6.3 vi_nifty
+### 6.3 vi_nonlinear_fast
 
-Formerly `nifty_geovi` / `fast_geovi` / `geovi`. Old names still work but emit a `DeprecationWarning`.
+Former names `nifty_geovi` / `fast_geovi` / `geovi` were removed; calling them raises `ParameterError`.
 
 ```python
-result = fitter.run("vi_nifty", n_iterations=15)
+result = fitter.run("vi_nonlinear_fast", n_iterations=15)
 ```
 
 **Backend**: NIFTy's `OptimizeVI.update` in a tight Python loop.
@@ -720,15 +717,15 @@ via the JIT engine. This captures non-Gaussian shapes that linear CG samples mis
 
 **Speed**: ~12s/galaxy for smooth SFH (D~7), ~30s for stochastic SFH (D~137).
 
-### 6.4 vi_nifty_linear
+### 6.4 vi_linear_fast
 
-Formerly `nifty_mgvi` / `fast_mgvi` / `mgvi`. Old names still work but emit a `DeprecationWarning`.
+Former names `nifty_mgvi` / `fast_mgvi` / `mgvi` were removed; calling them raises `ParameterError`.
 
 ```python
-result = fitter.run("vi_nifty_linear", n_iterations=15)
+result = fitter.run("vi_linear_fast", n_iterations=15)
 ```
 
-Same as `vi_nifty` but uses `linear_resample` every iteration. Faster per iteration
+Same as `vi_nonlinear_fast` but uses `linear_resample` every iteration. Faster per iteration
 (no Newton-CG curving), but the Gaussian approximation misses nonlinear degeneracies.
 
 Posterior samples are linear CG draws (Gaussian).
@@ -744,10 +741,10 @@ correction becomes valuable.
 
 The transition point is controlled by `VIConfig.evi_linear_fraction` (default 0.5).
 
-### 6.6 vi_nifty (full logging)
+### 6.6 vi (full logging)
 
 ```python
-result = fitter.run("vi_nifty", n_iterations=15)
+result = fitter.run("vi", n_iterations=15)
 ```
 
 **Backend**: Full `jft.optimize_kl` with all NIFTy diagnostics, logging, and minisanity
@@ -758,7 +755,7 @@ need detailed per-iteration diagnostics that the fast backend strips.
 
 **Speed**: ~18s/galaxy (roughly 35% slower than the fast backend due to Python overhead).
 
-### 6.7 VI → MCMC chaining (formerly geovi_nuts)
+### 6.7 VI → MCMC chaining
 
 ```python
 result = fitter.run("vi", n_iterations=10)
@@ -778,7 +775,7 @@ or geoVI-curved approximation.
 
 ### 6.8 mcmc_raytrace
 
-Formerly `raytrace`. Old name still works but emits a `DeprecationWarning`.
+Former name `raytrace` was removed; use `mcmc_raytrace`.
 
 ```python
 result = fitter.run("mcmc_raytrace", n_burnin=100, n_steps=500, n_leapfrog_steps=10)
@@ -803,7 +800,7 @@ stochastic gradients.
 
 ### 6.9 mcmc_nuts
 
-Formerly `nuts`. Old name still works but emits a `DeprecationWarning`.
+Former name `nuts` was removed; use `mcmc_nuts`.
 
 ```python
 result = fitter.run("mcmc_nuts", n_warmup=500, n_samples=1000)
@@ -975,44 +972,58 @@ of the input values, not burned into the XLA bytecode. This means:
   filter count, SFH grid size) matters.
 - Benchmark evidence: `A1_new_gal mcmc_nuts = 0.08s` — a new galaxy runs at cached speed.
 
-#### Why `logdensity_fn_2arg` is a static argument
+#### Why the log density is a static argument
 
 ```python
-@functools.partial(jax.jit, static_argnums=(3, ...))
-def _nuts_full_scan(init_flat, warmup_key, chain_keys, logdensity_fn_2arg, data_args, ...):
+@functools.partial(jax.jit, static_argnums=(0, 1, 6, 8, 9))
+def run_chain(program, adaptation, init_flat, warmup_key, init_key, chain_keys,
+              ld2, data_args, n_warmup, cfg): ...
 ```
 
 JAX uses **function identity** (Python object `id`) as part of the XLA cache key for
-static arguments. Marking `logdensity_fn_2arg` as static ensures:
+static arguments. The two-argument log density `ld2`, the program, the adaptation and the
+family config `cfg` are static. This means:
 
-1. The XLA program is model-specific — two different models with the same D get separate
+1. The XLA program is model-specific: two different models with the same D get separate
    compiled programs (correct behavior).
-2. The same model reuses the same compiled program — no recompilation when `data_args` change.
-3. `functools.cache` on `_get_nuts_kernel()` guarantees kernel object identity across calls.
+2. The same model reuses the same compiled program: no recompilation when `data_args` change.
+3. The kernels are cached per family and per proposal (`functools.cache`), so the kernel
+   object, and therefore the compiled program, keeps its identity across calls.
 
-#### Previous design (3 JITs) vs current design (1–2 JITs)
+#### One runner for every MCMC family
 
-Old architecture per cold NUTS run:
+`backends/mcmc/chain_program.py` holds the one adapted-chain runner. A sampler family is a
+frozen `ChainProgram` (`NUTS`, `HMC`, `DYNAMIC_HMC`, `GHMC`, `FIRST_ORDER`). A warmup strategy
+is an `Adaptation` (`WINDOW_NUTS`, `PATHFINDER_NUTS`, `WINDOW_HMC(n_leapfrog, diag)`,
+`WINDOW_GHMC`, `MEADS`, `DUAL_AVERAGING`). Each family's statics are a frozen config
+(`NUTSConfig`, `NUTSSamplerConfig`, `HMCConfig`, `GHMCConfig`, `FirstOrderConfig`). Three
+module-level jitted entries cover every path:
 
-| Phase | Function | JIT trigger |
-|-------|----------|-------------|
-| Warmup | `blackjax.window_adaptation.run()` | Internal `lax.scan`, compiles NUTS kernel |
-| Burn-in | `_nuts_burnin_scan()` | `@jax.jit`, recompiles NUTS kernel |
-| Sampling | `_nuts_sample_scan()` | `@jax.jit`, recompiles NUTS kernel |
+| Entry | Does | Used by |
+|-------|------|---------|
+| `adapt_chain` | warmup only; returns `(params, warmup_divergent, warmup_n_grad)` | warm-cache runs, `compile()` |
+| `sample_chain` | sampling only, with fixed `params` | every warm-cache chain |
+| `run_chain` | warmup then sampling in one program | cold runs, the flat seam, catalog lanes |
 
-The NUTS tree-builder (`lax.while_loop`) compiled **3×** per cold run.
+The runner never splits keys. `warmup_key`, `init_key` and `chain_keys` are used as given, so
+each family's PRNG order is set by the caller's key choreography. A cold run traces warmup and
+sampling as one program, so the NUTS tree builder (`lax.while_loop`) is emitted once and both
+phases see the same kernel.
 
-New architecture:
+Registry entries (`inference/_registration.py`) carry the family's `chain_program`, the
+run-path adaptation rule (`BackendEntry.adaptation_for(kwargs)`), and a compile plan for
+`fitter.compile()`. Each compile plan reads its runner's own dense-mass default, so
+`compile()` warms the same dense or diagonal program that `run()` executes.
 
-| Path | Function | JIT trigger |
-|------|----------|-------------|
-| Cold (no cached adaptation) | `_nuts_full_scan()` | Single outer `jax.jit` — kernel compiled **once** |
-| Warm (cached adaptation) | `_nuts_chain_scan()` | Single outer `jax.jit` — kernel compiled **once** |
+`fitter.compile()`, the batched vmap path (`_fit_batch_vmap_mcmc`) and the catalog lanes
+resolve their program through the registry rather than by family name. The hierarchical flat
+seam runs every chain family of `sampling/families.py` through `run_chain`.
 
-`_nuts_full_scan` wraps `window_adaptation.run()` **and** the chain scan inside a single
-outer `jax.jit`. Because JAX traces the entire body as one program, `blackjax`'s internal
-`lax.scan` (warmup) and the chain `lax.scan` see the same compiled NUTS kernel — the
-`lax.while_loop` tree-builder is emitted once into the XLA bytecode.
+**Compile exception (GHMC).** `compile()` warms GHMC with the window pairing that the
+hierarchical lane runs (`WINDOW_GHMC`, diagonal mass). `run()` samples GHMC with MEADS, whose
+warming needs a chain count that `compile()` does not take. A GHMC `compile()` therefore warms
+a different program from the one `run()` executes. The other families' `compile()` warms the
+program that `run()` executes.
 
 #### XLA persistent disk cache
 
@@ -1023,7 +1034,7 @@ recompiling. This means:
 - **First run** (cold, no disk cache): ~23s for NUTS D=7 (down from ~69s with 3 JITs).
 - **Second run** (disk cache hit): <1s deserialization.
 - The cache survives across Python restarts as long as JAX version and function identity
-  (`logdensity_fn_2arg`) are stable.
+  (`ld2`) are stable.
 
 #### Pre-warming with `fitter.compile()`
 
@@ -1039,7 +1050,7 @@ fitter.compile(
 result = fitter.run("mcmc_nuts", n_warmup=300, n_burnin=100, n_samples=1000)
 ```
 
-**Cache key contract**: The XLA program is keyed on `logdensity_fn_2arg` identity,
+**Cache key contract**: The XLA program is keyed on `ld2` identity,
 `n_warmup`, `n_burnin`, `n_mcmc_samples` (chain length = n_burnin + n_samples), `use_dense`,
 and `max_doublings`. Use the same values in `compile()` as in `run()` to guarantee a hit.
 
@@ -1139,7 +1150,7 @@ discover disconnected modes).
 
 ### 9.3 NUTS Posterior Samples
 
-Available via `geovi_nuts` and `mgvi_nuts`. After VI optimization, runs BlackJAX NUTS
+Available after any VI fit as `result.refine("mcmc_nuts")`. It runs BlackJAX NUTS
 with 200 warmup steps starting from the converged position.
 
 **Pros**: Exact MCMC samples, not limited by any VI approximation. Can discover features
@@ -1195,6 +1206,8 @@ reference-grade estimate.
 **Parameters:** `preset="fast"` (n_live=100, num_delete=20, log_evidence_tol=-2.0, σ_logZ ~0.3–0.5 nat)
 or `preset="accurate"` (n_live=500, num_delete=50, log_evidence_tol=-3.0, σ_logZ ~0.1–0.2 nat).
 
+**Posterior draws:** `n_posterior_samples` defaults to `None`, which resamples `ceil(ESS)` draws, where ESS is the Kish effective sample size of the normalized dead-point weights (`diagnostics["ess"]`). An explicit integer is used exactly. A weight ESS below 10 emits a warning with its value and is not padded.
+
 #### 10.2.2 Laplace Approximation (`method="laplace"`)
 
 **Gaussian approximation at the MAP:**
@@ -1220,6 +1233,10 @@ comparison toward higher-dimensional models.
 (measured ~1–1.5 nats on the D=8 DPL integration model — genuine Gaussian-approximation
 error, since SED posteriors are mildly curved in ξ-space). Laplace breaks on
 prior-boundary pileup (posterior mass clustering at uniform-prior edges).
+
+**Newton polish:** Before the Gaussian is built, the optimizer's endpoint is polished with up to `newton_steps` (default 20; it stops at the first round that raises nothing) damped saddle-free Newton steps on the exact Hessian of the shared log-density, the same flat log-density the samplers use. A step is kept only if it raises the log-density. The covariance comes from that exact Hessian; the inverse-Hessian estimate that L-BFGS builds along the way is never used for the covariance.
+
+**Importance check:** `fitter.run("laplace", importance_draws=4000)` draws from a Student-t proposal centered on the mode with the Laplace covariance and reweights the draws with Pareto-smoothed importance weights (Vehtari et al. 2024). `pareto_k` is the shape estimate of the weight tail. Below the threshold min(1 - 1/log10 n, 0.7), the Gaussian is adequate and the reweighted draws and importance-sampling evidence are usable. Above it, the Gaussian is not reliable and `ImportanceSamplingUnreliableWarning` is emitted; use `mcmc_nuts` or `nss` instead.
 
 #### 10.2.3 Importance Sampling (`method="hmc_is"`)
 
@@ -1365,7 +1382,6 @@ Block Gibbs cycling updates parameter blocks in rotation, holding others fixed:
 
 - **Updated**: `psd_sigma_u`, `psd_tau_u` (2 parameters)
 - **Frozen** (`constants`): all per-galaxy physical params + all per-galaxy xi
-- **Point estimates** (`point_estimates`): per-galaxy params (zero residuals for speed)
 - **Sample mode**: `nonlinear_resample` (PSD response is nonlinear)
 - **n_samples**: 6 (more samples for precise population constraint)
 - **Why first**: PSD parameters set the prior for every galaxy's SFH. Getting them
@@ -1373,8 +1389,8 @@ Block Gibbs cycling updates parameter blocks in rotation, holding others fixed:
 
 #### Block 2: Per-Galaxy Physical Parameters (medium priority)
 
-- **Updated**: all `gal_phys` across all galaxies (N_gal x ~7 params)
-- **Frozen** (`constants`): `psd_sigma_u`, `psd_tau_u`, all `gal_xi`
+- **Updated**: all per-galaxy physical parameters across all galaxies (N_gal x ~7 params)
+- **Frozen** (`constants`): `psd_sigma_u`, `psd_tau_u`, all per-galaxy SFH field parameters
 - **Sample mode**: `nonlinear_resample` (age-dust degeneracy needs geoVI)
 - **n_samples**: 3
 - **Why second**: Physical params interpret each galaxy's data given the current SFH
@@ -1382,8 +1398,8 @@ Block Gibbs cycling updates parameter blocks in rotation, holding others fixed:
 
 #### Block 3: Per-Galaxy SFH Fields (lowest priority)
 
-- **Updated**: all `gal_xi` across all galaxies (N_gal x n_grid params)
-- **Frozen** (`constants`): `psd_sigma_u`, `psd_tau_u`, all `gal_phys`
+- **Updated**: all per-galaxy SFH field parameters across all galaxies (N_gal x n_grid params)
+- **Frozen** (`constants`): `psd_sigma_u`, `psd_tau_u`, all per-galaxy physical parameters
 - **Sample mode**: `linear_resample` (MGVI --- GP response is nearly linear)
 - **n_samples**: 2 (cheap, high-D)
 - **Why last**: SFH fields are the "leaf" of the hierarchy. Nearly Gaussian conditioned
@@ -1398,24 +1414,17 @@ The hierarchical flat array has this layout:
  <--- shared --->  <-------------- per-galaxy (N_gal repeats) ------------------>
 ```
 
-### 11.4 Constants vs Point Estimates
+### 11.4 Constants
 
-Both mechanisms freeze parameters during KL minimization (their gradient is zeroed),
-but they differ in sampling:
+Frozen parameters have their gradient zeroed during KL minimization, and their residuals are kept:
 
 | Mechanism | Gradient | Residual | Speed | Uncertainty propagation |
 |-----------|----------|----------|-------|------------------------|
 | `constants` | Zeroed | Kept (sampled) | Normal | Yes (uncertainty of frozen params propagates) |
-| `point_estimates` | Zeroed | Zeroed | Faster | No (treats frozen params as known exactly) |
 
 **Use `constants`** for parameters whose uncertainty matters for the block being updated.
 Example: when updating per-galaxy physical params, the shared PSD params are frozen as
 `constants` so their uncertainty propagates into the per-galaxy posteriors.
-
-**Use `point_estimates`** for parameters whose uncertainty is less relevant for the block
-being updated, and speed matters. Example: when updating the 2D shared PSD params, the
-per-galaxy params (13,700D) are frozen as `point_estimates` because their individual
-uncertainties barely affect the population-level PSD constraint.
 
 ### 11.5 Resample+Update Within Blocks
 
@@ -1429,20 +1438,7 @@ Outer cycle 5: resample again (prevent staleness)
 
 ### 11.6 Usage
 
-```python
-from tengri import HierarchicalFitter
-
-hfitter = HierarchicalFitter(
-    model_factory=lambda sigma, tau: Model(spec, ssp, psd_sigma=sigma, psd_tau_myr=tau),
-    galaxies=[{"flux_obs": f, "noise": n} for f, n in zip(fluxes, noises)],
-)
-
-# Default: native_geovi with CorrelatedFieldMaker
-result = hfitter.run("native_geovi", n_iterations=25)
-
-# EVI (MGVI first, then geoVI)
-result = hfitter.run("native_evi", n_iterations=30)
-```
+This section describes the block-wise algorithm. The public entry point that once ran it, `HierarchicalFitter`, has been removed, and it has no current replacement that runs end to end. `PopulationSEDModel` with `ForwardModel.build(population=...)` builds, but its forward-time path is a stub (issue #211), so `Fitter(forward).run(...)` raises. The direct constructor `PopulationFitter(model_factory, galaxies, ...)` is still exported, and it emits a `DeprecationWarning` and is slated for removal in tengri v1.0 (`src/tengri/inference/hierarchical.py`).
 
 ### 11.7 Expected Performance (Hierarchical)
 
@@ -1467,7 +1463,7 @@ Compile time: ~60s (one-time, cached to XLA disk cache).
 The most basic diagnostic. After fitting:
 
 ```python
-result = fitter.run("native_geovi", n_iterations=15)
+result = fitter.run("vi", n_iterations=15)
 print(result.diagnostics["chi2_dof"])
 ```
 
@@ -1496,7 +1492,7 @@ This often indicates that the data prefers values outside the prior range.
 Generate model predictions from posterior samples and verify they bracket the data:
 
 ```python
-result = fitter.run("native_geovi", n_iterations=15)
+result = fitter.run("vi", n_iterations=15)
 
 for i in range(10):
     sample = {k: v[i] for k, v in result.samples.items()}
@@ -1549,16 +1545,16 @@ Stan/ArviZ/BlackJAX thresholds).
 
 ```
 Need a point estimate?          --> fitter.run("map")
-Need speed, D < 50?             --> fitter.run("native_geovi")   (default)
-Need speed, D > 1000?           --> fitter.run("native_mgvi")
-Need accuracy, D < 20?          --> fitter.run("nuts")
-Need accuracy, D > 20?          --> fitter.run("raytrace")
-Need speed + accuracy?          --> fitter.run("native_geovi")   (default, nonlinear draws)
-Need exact samples + speed?     --> fitter.run("geovi_nuts")
+Need speed, D < 50?             --> fitter.run("vi")
+Need speed, D > 1000?           --> fitter.run("vi_linear")
+Need accuracy, D < 20?          --> fitter.run("mcmc_nuts")
+Need accuracy, D > 20?          --> fitter.run("mcmc_raytrace")
+Need speed + accuracy?          --> fitter.run("vi")   (nonlinear draws)
+Need exact samples + speed?     --> fitter.run("vi").refine("mcmc_nuts")
 Catalog of 100+ galaxies?       --> fitter.compile(); fitter.fit_batch(galaxies)
-Hierarchical (shared PSD)?      --> hfitter.run("native_geovi")
-NIFTy-exact math needed?        --> fitter.run("geovi")          (NIFTy tight loop)
-Debugging NIFTy behavior?       --> fitter.run("nifty_geovi")    (full logging)
+Hierarchical (shared PSD)?      --> hfitter.run("vi")
+NIFTy-exact math needed?        --> fitter.run("vi")          (NIFTy tight loop)
+Debugging NIFTy behavior?       --> fitter.run("vi")    (full logging)
 ```
 
 ### VIConfig Defaults (Philipp Frank's Recommendations)
@@ -1591,7 +1587,7 @@ VIConfig(
 - `n_samples > 12` triggers a warning: high sample counts reduce stochastic
   regularization and cause Newton-CG overshooting. Use 3-6.
 - `n_iterations > 100` with `kl_rtol=0` triggers a warning: risk of divergence.
-- Never create `Model`/`ParamSpec` inside a JAX gradient tape.
+- Never create `SEDModel`/`Parameters` inside a JAX gradient tape.
 - The native backend compiles the entire loop atomically --- no intermediate diagnostics.
 - Ray Tracing step_size has a sharp cliff at ~0.06 for D~137.
 
@@ -1673,18 +1669,12 @@ and a `(n_draws, n_pixels)` memory spike on spectroscopy models
 
 - the parameter spec exposes `_distributions` (a plain `Parameters` instance, not a subclass
   or wrapper that lacks this interface);
-- float64 **only for `laplace`** — the sole member of `HESSIAN_BACKEND_SET`, which is the
-  set this guard matches on. (Preconditioning also differentiates the objective twice, via
-  `negative_hessian_metric`, but `precondition=` is not part of the match; see #2378.) Profiling is
-  **available in float32 on every gradient-only sampler**: `mcmc_nuts`, `mcmc_hmc`,
-  `mcmc_mclmc`, `mcmc_barker`, `mcmc_mala`, `mcmc_smc` and the rest of
-  `PROFILE_MASS_BACKENDS`. Two things this bullet used to get wrong, both worth stating
-  because they pointed a float32 user away from a path that works:
-  - The NaN is **not** the marginal's. It is the SED model's photometry Hessian under
-    `jax.hessian` — a forward-over-reverse seam that **reproduces with
-    `profile_mass=False`** on the same fixture (measured 2026-09-11,
-    `bench/reports/2026-09-11_profile_mass_20s.md` Finding 8). The refusal names which
-    objective is being differentiated twice, not which fitting path asked for it.
+- no dtype restriction: `laplace` and the other Hessian consumers take the same path in
+  float32 and float64 (`tengri.inference.curvature.derivatives`). Profiling is **available in
+  float32 on every backend in `PROFILE_MASS_BACKENDS`**, `laplace` and every gradient-only
+  sampler: `mcmc_nuts`, `mcmc_hmc`, `mcmc_mclmc`, `mcmc_barker`, `mcmc_mala`, `mcmc_smc` and
+  the rest. The float32 Laplace agreement with float64 is measured in
+  `tests/regression/precision/test_float32_laplace_and_forward_dtype.py`.
   - The quadratic itself is *built* for float32 rather than hindered by it. `_profile_stats`
     whitens by the per-entry errors before squaring (`snr_pred = whiten(pred, noise)`), so
     no erg/s-scale intermediate is ever formed: raw `sum f**2` on a photometry vector would
@@ -1699,7 +1689,7 @@ and a `(n_draws, n_pixels)` memory spike on spectroscopy models
 - `data_type` one of `"photometry"`, `"spectroscopy"`, or `"joint"` (any concatenation
   of these fitter data types, scored via `loss_functions._build_prediction`);
 - no emission-line channel whose *amplitudes* are nuisance parameters -- either already
-  marginalized (`eline_marginalize`) or free (`eline_mode="fitted"`). A **measured**
+  marginalized (`eline_marginalize`) or free (`mode="fitted"`). A **measured**
   line-flux channel is admitted (#2360): its prediction is proportional to `M` by the same
   structure photometry is, since the nebular grid tabulates luminosity per ionizing photon
   and multiplies by `Q_H` afterwards with `neb_logU` an independent grid axis, so
@@ -1727,12 +1717,12 @@ and a `(n_draws, n_pixels)` memory spike on spectroscopy models
   place for a coarse age kernel, measuring 7.527e-10 against 2.879e-06 for the worst of nine
   on one fixture -- a factor of 3,800. A deviation of order 1
   indicates a mass-independent additive component (e.g. an unmasked AGN continuum on
-  either channel); a deviation within a few orders of the tolerance more often indicates
-  the coarse age kernel instead. `age_kernel="dsps"` integrates the SFH on the SSP lookback
-  grid rather than a refined one (the default `"cic"` is 16x-refined). That costs mass-linearity:
-  typically well below 1e-5, but reaching roughly 1e-3 at the sharpest SFH shapes in the prior.
-  `field=True` forces that kernel (issue #1470), so a stochastic SFH reaches it without asking.
-  A refusal at this magnitude does not by itself imply any additive component.
+  either channel). Until #2683 a deviation within a few orders of the tolerance more often
+  came from the coarse-grid histogram age kernel (`age_kernel="dsps"`, forced by
+  `field=True`), which cost up to roughly 1e-3 of mass-linearity at the sharpest SFH shapes.
+  Both kernel names now select one cloud-in-cell integration whose normalized weights are
+  scaled by the formed mass, so the age integral is proportional to round-off (measured
+  1.3e-13 on the minimal recipe and 7.1e-13 on a `dpl` field history, for either name).
 
 #### The probe answers three questions, not two (2026-09-17)
 

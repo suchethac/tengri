@@ -33,11 +33,17 @@ from typing import NamedTuple
 import jax
 import jax.numpy as jnp
 import numpy as np
+from jax.core import Tracer
+from jax.scipy import linalg as jax_linalg
+
+from tengri.utils.physics_constants import C_KM_S as _C_KM_S, GAUSSIAN_FWHM_PER_SIGMA
 
 # Speed of light and Gaussian FWHM conversion, mirror observation/spectrum.py
 # so the banded Gaussian LSF matches apply_lsf exactly.
-_C_KM_S = 299792.458  # km/s
-_FWHM_TO_SIGMA = 2.354820045030949  # 2 * sqrt(2 * ln(2))
+_FWHM_TO_SIGMA = GAUSSIAN_FWHM_PER_SIGMA
+# Pixels per block of the blocked forward substitution; the block is widened to the
+# band's half-bandwidth when that is larger.
+_SUBSTITUTION_BLOCK = 64
 
 
 class BandedMatrix(NamedTuple):
@@ -52,7 +58,7 @@ class BandedMatrix(NamedTuple):
         ``x[i + offsets[k]]`` when forming ``y[i]``.
     """
 
-    offsets: jnp.ndarray
+    offsets: np.ndarray | jnp.ndarray
     data: jnp.ndarray
 
 
@@ -243,6 +249,13 @@ def gaussian_resolution_bands(wave_obs: jnp.ndarray, resolution, n_diag: int = 1
     BandedMatrix
         Row-normalized Gaussian LSF operator.
 
+    Raises
+    ------
+    ValueError
+        If ``n_diag // 2`` is below ``4 * max(sigma_pix)``: the kernel would be
+        truncated while still wide, so the delivered LSF would be narrower than
+        requested. Raise ``n_diag`` to the size named in the message.
+
     Notes
     -----
     Build-time helper (NumPy). The Gaussian ``apply_lsf`` is only an
@@ -267,6 +280,17 @@ def gaussian_resolution_bands(wave_obs: jnp.ndarray, resolution, n_diag: int = 1
     dlnwave = np.gradient(np.log(wave))  # (n,)
     sigma_pix = (_C_KM_S / (_FWHM_TO_SIGMA * R)) / _C_KM_S / dlnwave  # (n,)
     half = n_diag // 2
+    # Truncation at +-half pixels is exact only if the kernel has decayed there
+    # (4 sigma); a narrower band would renormalize a clipped Gaussian and deliver
+    # an LSF narrower than requested (#3621).
+    sigma_max = float(np.max(sigma_pix))
+    if half < 4.0 * sigma_max:
+        raise ValueError(
+            f"n_diag={n_diag} gives a half-width of {half} pixels, below 4 x max sigma_pix "
+            f"= {4.0 * sigma_max:.2f}; the LSF would be truncated and delivered narrower "
+            f"than requested. Pass n_diag >= {2 * int(np.ceil(4.0 * sigma_max)) + 1} "
+            "or lower the resolution."
+        )
     offsets = np.arange(-half, half + 1)
     data = np.zeros((offsets.shape[0], n))
     for k, o in enumerate(offsets):
@@ -276,7 +300,7 @@ def gaussian_resolution_bands(wave_obs: jnp.ndarray, resolution, n_diag: int = 1
     return BandedMatrix(offsets=jnp.asarray(offsets), data=jnp.asarray(data))
 
 
-def row_sigma_kms(bm: BandedMatrix, wave_obs: jnp.ndarray) -> np.ndarray:
+def row_sigma_kms(bm: BandedMatrix, wave_obs: np.ndarray | jnp.ndarray) -> np.ndarray:
     r"""Gaussian-equivalent velocity width of each row of a banded LSF [km/s].
 
     Second central moment of row :math:`i` over its diagonal offsets,
@@ -455,3 +479,325 @@ def deconvolve_library_lsf(
 
     inv = np.argsort(order)
     return BandedMatrix(offsets=bm.offsets, data=jnp.asarray(out[inv]))
+
+
+def _lower_rows(bm: BandedMatrix) -> jnp.ndarray:
+    """Lower-band rows ``rows[k, i] = A[i, i - k]`` of a symmetric banded matrix, ``k = 0..p``.
+
+    Accepts the symmetric layout (offsets ``-p..p``) and the lower one (offsets ``0..-p``);
+    the offsets are static.
+    """
+    offs = np.asarray(bm.offsets).ravel()
+    data = jnp.asarray(bm.data)
+    n = data.shape[1]
+    half = int(max(-offs.min(), offs.max(), 0))
+    rows = []
+    for k in range(half + 1):
+        if -k in offs:
+            rows.append(data[int(np.where(offs == -k)[0][0])])
+        elif k in offs and k < n:
+            upper = data[int(np.where(offs == k)[0][0])]
+            rows.append(jnp.pad(upper[: n - k], (k, 0)))
+        else:
+            rows.append(jnp.zeros(n, data.dtype))
+    return jnp.stack(rows)
+
+
+def _shifted(row: jnp.ndarray, lag: int) -> jnp.ndarray:
+    """``out[i] = row[i - lag]`` with zeros before the start (static ``lag``)."""
+    n = row.shape[0]
+    return jnp.pad(row[: max(n - lag, 0)], (min(lag, n), 0))
+
+
+def banded_cholesky(
+    cov: BandedMatrix | np.ndarray, pix_mask: np.ndarray | None = None
+) -> BandedMatrix:
+    r"""Lower Cholesky factor of a banded covariance, with masked pixels set to identity.
+
+    Factors :math:`C' = M C M + (I - M)`, where :math:`M` is the diagonal pixel mask. A
+    masked row of the factor is the identity row, so a masked pixel carries no information
+    and no normalization. This is the one banded Cholesky of the package.
+
+    Parameters
+    ----------
+    cov : BandedMatrix or array_like, shape (n, n)
+        Symmetric positive-definite covariance [data units squared]. A dense array is
+        reduced to the banded storage of its nonzero bandwidth, which is read from the
+        values, so a dense array must be concrete.
+    pix_mask : array_like, shape (n,), optional
+        Pixel mask :math:`w \in \{0, 1\}^n`. Default: all ones.
+
+    Returns
+    -------
+    BandedMatrix
+        Lower factor :math:`L` with ``offsets = (0, -1, ..., -p)`` and
+        ``data[k, i] = L[i, i - k]`` [data units], where :math:`p` is the half-bandwidth.
+
+    Raises
+    ------
+    ValueError
+        If the inputs are concrete and the masked covariance is not positive definite.
+
+    Notes
+    -----
+    **JIT-compatible**: yes for a :class:`BandedMatrix` input, whose offsets are static;
+    **gradient-safe**: yes for a positive-definite matrix. Under ``jit`` a matrix that is not
+    positive definite gives non-finite entries, since a check needs concrete values. The
+    scan runs over columns; each step is one :math:`O(p^2)` vectorized update, so the cost is
+    :math:`O(n p^2)`. Entries keep the dtype of the input. No clamp or jitter is applied.
+
+    The factor satisfies :math:`C' = L L^\mathsf{T}` with
+
+    .. math::
+
+        L_{ii} = \sqrt{C'_{ii} - \sum_{k=1}^{p} L_{i,i-k}^2}, \qquad
+        L_{ij} = \frac{1}{L_{jj}}\Bigl(C'_{ij} - \sum_{k} L_{i,k} L_{j,k}\Bigr).
+
+    Column :math:`j` of the factor needs the previous :math:`p` columns only, and the carry
+    of the scan is those columns.
+
+    References
+    ----------
+    .. [1] Golub, G. H. & Van Loan, C. F. 2013, "Matrix Computations", 4th ed.,
+       Johns Hopkins University Press, Section 4.3.6 (band Cholesky).
+    """
+    if isinstance(cov, BandedMatrix):
+        lower = _lower_rows(cov)
+    else:
+        dense = jnp.asarray(cov)
+        values = np.asarray(dense)
+        half = next(
+            (
+                k
+                for k in range(values.shape[0] - 1, 0, -1)
+                if np.any(np.diagonal(values, -k) != 0.0)
+            ),
+            0,
+        )
+        banded = dense_to_banded(dense, half=half)
+        if banded is None:
+            raise ValueError("covariance could not be reduced to banded storage")
+        lower = _lower_rows(banded)
+    half = lower.shape[0] - 1
+    if pix_mask is not None:
+        mask = jnp.asarray(pix_mask, dtype=lower.dtype)
+        lower = jnp.stack([lower[k] * mask * _shifted(mask, k) for k in range(half + 1)])
+        lower = lower.at[0].add(1.0 - mask)
+
+    if half == 0:
+        data = jnp.sqrt(lower)
+    else:
+        # Column layout ab[k, j] = C[j + k, j], the right-hand side of the scan.
+        ab = jnp.stack([jnp.pad(lower[k, k:], (0, k)) for k in range(half + 1)])
+        lag = jnp.arange(1, half + 1)[:, None]
+        src = lag + jnp.arange(half + 1)[None, :]
+        inside = src <= half
+        src = jnp.minimum(src, half)
+        rows = jnp.arange(half)[:, None]
+
+        def step(prev, column):
+            # prev[q - 1] is column j - q of the factor, ``prev[q - 1][d] = L[j - q + d, j - q]``.
+            own = prev[rows[:, 0], jnp.arange(1, half + 1)]
+            pairs = jnp.where(inside, prev[rows, src], 0.0) * own[:, None]
+            column = column - jnp.sum(pairs, axis=0)
+            column = column / jnp.sqrt(column[0])
+            return jnp.concatenate([column[None], prev[:-1]]), column
+
+        init = jnp.zeros((half, half + 1), lower.dtype)
+        _, columns = jax.lax.scan(step, init, ab.T)
+        data = jnp.stack([_shifted(columns[:, k], k) for k in range(half + 1)])
+
+    if not isinstance(data, Tracer) and not bool(jnp.all(jnp.isfinite(data))):
+        raise ValueError("covariance is not positive definite")
+    return BandedMatrix(offsets=-np.arange(half + 1), data=data)
+
+
+def banded_gram(chol: BandedMatrix) -> BandedMatrix:
+    r"""Banded covariance :math:`C = L L^\mathsf{T}` of a lower banded factor, lower-stored.
+
+    Parameters
+    ----------
+    chol : BandedMatrix
+        Lower factor :math:`L` with ``offsets = (0, -1, ..., -p)``.
+
+    Returns
+    -------
+    BandedMatrix
+        :math:`C` in lower storage, ``offsets = (0, -1, ..., -p)`` and
+        ``data[k, i] = C[i, i - k]``; the half-bandwidth is that of :math:`L`.
+
+    Notes
+    -----
+    **JIT-compatible**: yes; the offsets are static. The cost is :math:`O(n p^2)`, one loop
+    step per lag with :math:`O(n p)` memory. The result is the input of
+    :func:`banded_cholesky`, so a diagonal can be added without leaving the band.
+    """
+    rows = _lower_rows(chol)
+    half, n = rows.shape[0] - 1, rows.shape[1]
+    padded = jnp.concatenate([rows, jnp.zeros_like(rows)])
+    columns = jnp.arange(n)
+
+    def lag_row(k, out):
+        left = jax.lax.dynamic_slice(padded, (k, 0), (half + 1, n))
+        right = jnp.where(columns >= k, jnp.roll(rows, k, axis=1), 0.0)
+        return out.at[k].set(jnp.sum(left * right, axis=0))
+
+    data = jax.lax.fori_loop(0, half + 1, lag_row, jnp.zeros_like(rows))
+    return BandedMatrix(offsets=-np.arange(half + 1), data=data)
+
+
+def banded_forward_substitution(chol: BandedMatrix, r: jnp.ndarray) -> jnp.ndarray:
+    r"""Solve :math:`L y = r` for a banded lower-triangular factor :math:`L`.
+
+    Parameters
+    ----------
+    chol : BandedMatrix
+        Lower factor from :func:`banded_cholesky`, ``offsets = (0, -1, ..., -p)``,
+        ``data`` shape ``(p + 1, n)``.
+    r : array_like, shape (n,) or (n, k)
+        Right-hand side [data units]. A ``(n, k)`` block is solved in one blocked scan,
+        one column per right-hand side.
+
+    Returns
+    -------
+    ndarray, shape (n,) or (n, m)
+        :math:`y = L^{-1} r` [data units of ``r`` divided by the factor units].
+
+    Raises
+    ------
+    ValueError
+        If ``chol.offsets`` are not the lower-factor layout ``(0, -1, ..., -p)``.
+
+    Notes
+    -----
+    **JIT-compatible**: yes; the scan length is the block count
+    :math:`\lceil n / b \rceil` and the band width comes from the static ``offsets``.
+    **Gradient-safe**: yes, linear in ``r``. **vmap**: yes; ``vmap`` over the columns of
+    a matrix gives :math:`L^{-1} X`.
+
+    The recurrence is
+
+    .. math::
+
+        y_i = \frac{1}{L_{ii}}\Bigl(r_i - \sum_{k=1}^{p} L_{i,i-k}\, y_{i-k}\Bigr),
+
+    evaluated in blocks of :math:`b = \max(64, p)` pixels. Within block :math:`j`, the
+    coupling to the previous block is one matrix product, and the block is then solved
+    as a dense lower-triangular system,
+
+    .. math::
+
+        L_{jj}\, y_j = r_j - L_{j,j-1}\, y_{j-1},
+
+    with :func:`jax.lax.scan` over blocks. The result equals the pixel recurrence at
+    round-off. The last block is padded with identity rows and the padding is dropped.
+    Rows of a masked pixel are identity rows, so :math:`y_i = r_i = 0` there.
+
+    References
+    ----------
+    .. [1] Golub, G. H. & Van Loan, C. F. 2013, "Matrix Computations", 4th ed.,
+       Johns Hopkins University Press, Section 3.1 (triangular systems).
+    """
+    offs = np.asarray(chol.offsets).ravel()
+    half = -int(offs.min())
+    if not np.array_equal(offs, -np.arange(half + 1)):
+        raise ValueError("banded_forward_substitution needs offsets (0, -1, ..., -p)")
+    r = jnp.asarray(r)
+    if half == 0:
+        diag = chol.data[0]
+        return r / diag.reshape((-1,) + (1,) * (r.ndim - 1))
+
+    block = max(_SUBSTITUTION_BLOCK, half)
+    n = r.shape[0]
+    n_blocks = -(-n // block)
+    n_pad = n_blocks * block
+    dtype = jnp.result_type(r, chol.data)
+    # Identity rows past n: unit diagonal, no coupling.
+    data = jnp.zeros((half + 1, n_pad), dtype=dtype)
+    data = data.at[:, :n].set(jnp.asarray(chol.data, dtype=dtype)).at[0, n:].set(1.0)
+
+    # Dense blocks gathered from the band: rows of block j against the columns of
+    # blocks j-1 (coupling) and j (lower-triangular diagonal block).
+    rows = jnp.arange(n_pad).reshape(n_blocks, block)
+    cols = rows[:, :1] - block + jnp.arange(2 * block)[None, :]
+    lag = rows[:, :, None] - cols[:, None, :]
+    valid = (lag >= 0) & (lag <= half) & (cols[:, None, :] >= 0)
+    band = jnp.where(valid, data[jnp.clip(lag, 0, half), rows[:, :, None]], 0.0)
+    coupling = band[:, :, :block]
+    diag_blocks = band[:, :, block:]
+
+    tail_shape = r.shape[1:]
+    r_pad = jnp.zeros((n_pad, *tail_shape), dtype=dtype).at[:n].set(r)
+    r_blocks = r_pad.reshape((n_blocks, block, *tail_shape))
+
+    def step(prev, xs):
+        d_blk, c_blk, r_blk = xs
+        y_blk = jax_linalg.solve_triangular(d_blk, r_blk - c_blk @ prev, lower=True)
+        return y_blk, y_blk
+
+    init = jnp.zeros((block, *tail_shape), dtype=dtype)
+    _, y = jax.lax.scan(step, init, (diag_blocks, coupling, r_blocks))
+    return y.reshape((n_pad, *tail_shape))[:n]
+
+
+def dense_to_banded(
+    dense: np.ndarray | jnp.ndarray, rtol: float = 1e-12, half: int | None = None
+) -> BandedMatrix | None:
+    r"""Reduce a dense symmetric matrix to banded storage.
+
+    Parameters
+    ----------
+    dense : array_like, shape (n, n)
+        Symmetric matrix [data units squared].
+    rtol : float, optional
+        Entries with :math:`|A_{ij}| \le` ``rtol`` :math:`\max_k |A_{kk}|` count as zero
+        when the half-bandwidth is read from the values. Default: 1e-12.
+    half : int, optional
+        Static half-bandwidth :math:`p`. Given, the matrix is gathered onto offsets
+        ``-p..p`` and nothing is read from the values, so the call is jit-compatible and
+        never returns ``None``.
+
+    Returns
+    -------
+    BandedMatrix or None
+        Symmetric banded storage with ``offsets = (-p, ..., p)``, or ``None`` when the
+        half-bandwidth :math:`p` read from the values reaches a quarter of the matrix size,
+        where banded storage saves nothing.
+
+    Notes
+    -----
+    **JIT-compatible**: with ``half``; without it the bandwidth is read from concrete values.
+    With ``half`` smaller than the true bandwidth, the entries beyond it are dropped.
+    """
+    a = jnp.asarray(dense)
+    n = a.shape[0]
+    if half is None:
+        values = np.asarray(a)
+        cutoff = rtol * np.max(np.abs(np.diag(values)))
+        i_idx, j_idx = np.nonzero(np.abs(values) > cutoff)
+        half = int(np.max(np.abs(i_idx - j_idx))) if i_idx.size else 0
+        if 4 * half >= n:
+            return None
+    offs = np.arange(-half, half + 1)
+    rows = jnp.arange(n)[None, :]
+    cols = rows + offs[:, None]
+    inside = (cols >= 0) & (cols < n)
+    data = jnp.where(inside, a.at[rows, cols].get(mode="clip"), 0.0)
+    return BandedMatrix(offsets=offs, data=data)
+
+
+def banded_to_dense(bm: BandedMatrix) -> jnp.ndarray:
+    """Dense ``(n, n)`` matrix of a banded matrix, with ``A[i, i + offsets[k]] = data[k, i]``.
+
+    Notes
+    -----
+    **JIT-compatible**: yes; the offsets are static.
+    """
+    offs = np.asarray(bm.offsets).ravel()
+    data = jnp.asarray(bm.data)
+    n = data.shape[1]
+    out = jnp.zeros((n, n), data.dtype)
+    for k, off in enumerate(offs):
+        rows = np.arange(max(0, -off), min(n, n - off))
+        out = out.at[rows, rows + off].add(data[k, rows])
+    return out

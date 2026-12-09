@@ -143,6 +143,10 @@ def test_forward_chunk_size_honored_for_nuts(synthetic_ssp, simple_observation):
     assert cp.diagnostics.get("vectorized") is True
     assert cp.diagnostics.get("forward_chunk_size") == 3
     assert cp.n_galaxies == 3
+    for i in range(3):
+        arr = np.asarray(cp[i].samples["sfh_dpl_log_total_mass"])
+        assert arr.shape[0] == 15
+        assert np.all(np.isfinite(arr))
 
 
 def test_distinct_galaxies_recovered_in_order(synthetic_ssp, simple_observation):
@@ -217,35 +221,6 @@ def test_chunk_invariance(synthetic_ssp, simple_observation):
                 atol=1e-8,
                 err_msg=f"galaxy {i} param {name}: K=1 vs K=3 differ beyond round-off",
             )
-
-
-def test_samples_shape_and_finite(synthetic_ssp, simple_observation):
-    """Each per-galaxy Posterior carries finite samples of length n_samples."""
-    from tengri import CatalogFitter
-
-    model = _build_model(synthetic_ssp, simple_observation)
-    galaxies = _catalog_from_truths(model, _DISTINCT_TRUTHS, jax.random.PRNGKey(6))
-    cat = CatalogFitter(model, galaxies, data_type="photometry")
-
-    n_samples = 20
-    cp = cat.run(
-        "mcmc_nuts",
-        key=jax.random.PRNGKey(7),
-        forward_chunk_size=2,
-        n_warmup=15,
-        n_burnin=5,
-        n_samples=n_samples,
-        verbose=False,
-    )
-    assert len(cp) == 3
-    for i in range(3):
-        samples = cp[i].samples
-        assert "sfh_dpl_log_total_mass" in samples
-        arr = np.asarray(samples["sfh_dpl_log_total_mass"])
-        assert arr.shape[0] == n_samples, (
-            f"galaxy {i}: expected {n_samples} draws, got {arr.shape}"
-        )
-        assert np.all(np.isfinite(arr)), f"galaxy {i}: non-finite samples"
 
 
 def test_mcmc_hmc_vectorizes_too(synthetic_ssp, simple_observation):
@@ -488,4 +463,110 @@ def test_profile_mass_reinserts_each_galaxys_own_mass(synthetic_ssp, simple_obse
     for i, truth in enumerate(_DISTINCT_MASSES):
         assert abs(mass[i] - truth) < 0.6, (
             f"galaxy {i} reinserted mass {mass[i]:.3f} far from truth {truth}"
+        )
+
+
+def _batch_se(draws, n_batches=20):
+    """Batch-means standard error of a chain: robust to the autocorrelation of the draws."""
+    n = (len(draws) // n_batches) * n_batches
+    means = np.asarray(draws[:n]).reshape(n_batches, -1).mean(axis=1)
+    return float(means.std(ddof=1) / np.sqrt(n_batches))
+
+
+def test_chees_dense_mass_matrix_runs_quietly_and_agrees_with_diagonal(
+    synthetic_ssp, simple_observation
+):
+    """ChEES with ``dense_mass_matrix=True`` runs, without the trajectory-floor warning.
+
+    The dense metric is estimated per galaxy from a pilot ChEES run and applied as a
+    linear change of variables, so BlackJAX's mass-matrix path (and its floor warning)
+    is never entered. Both samplers target the same posterior, so the posterior means
+    must agree to within three combined batch-means standard errors.
+    """
+    from tengri import CatalogFitter
+
+    model = _build_model_multi_d(synthetic_ssp, simple_observation)
+    galaxies = _catalog_from_truths(model, _MULTI_D_TRUTHS, jax.random.PRNGKey(0))
+    run_kwargs = dict(
+        key=jax.random.PRNGKey(1),
+        forward_chunk_size=2,
+        n_chains=4,
+        n_warmup=80,
+        n_burnin=20,
+        n_samples=120,
+        n_ensemble=4,
+        max_leapfrog_steps=32,
+        verbose=False,
+    )
+    diagonal = CatalogFitter(model, galaxies, data_type="photometry").run(
+        "mcmc_chees", **run_kwargs
+    )
+    with warnings.catch_warnings():
+        warnings.filterwarnings("error", message=".*trajectory-length floor.*")
+        dense = CatalogFitter(model, galaxies, data_type="photometry").run(
+            "mcmc_chees", dense_mass_matrix=True, **run_kwargs
+        )
+
+    for i in range(len(galaxies)):
+        for name in model.spec.free_params:
+            a = np.asarray(diagonal[i].samples[name])
+            b = np.asarray(dense[i].samples[name])
+            assert np.all(np.isfinite(b)), f"galaxy {i}, {name}: non-finite dense draws"
+            combined = np.hypot(_batch_se(a), _batch_se(b))
+            assert abs(a.mean() - b.mean()) <= 3.0 * combined, (
+                f"galaxy {i}, {name}: dense {b.mean():.4f} vs diagonal {a.mean():.4f}, "
+                f"3 combined SE = {3.0 * combined:.4f}"
+            )
+
+
+def test_per_galaxy_redshift_without_a_declared_range_runs_batched(
+    synthetic_ssp, simple_observation
+):
+    """Per-galaxy z with no ``catalog_z_range`` runs batched on one promoted model.
+
+    The table span comes from the catalog's own redshifts, so one batched program
+    serves every galaxy. The user's model is left as it was.
+    """
+    from tengri import CatalogFitter
+
+    model = _build_model(synthetic_ssp, simple_observation)
+    assert model._catalog_z_range is None
+    galaxies = _catalog_from_truths(model, _DISTINCT_TRUTHS, jax.random.PRNGKey(0))
+    # Inside the synthetic SSP's observed-frame band coverage; 0.2 pushes band_0 off the grid.
+    redshifts = (0.02, 0.05, 0.1)
+    for galaxy, z in zip(galaxies, redshifts, strict=True):
+        galaxy["redshift"] = jnp.array(z)
+
+    cat = CatalogFitter(model, galaxies, data_type="photometry")
+    cp = cat.run(
+        "mcmc_nuts",
+        key=jax.random.PRNGKey(1),
+        forward_chunk_size=3,
+        n_warmup=15,
+        n_burnin=5,
+        n_samples=15,
+        verbose=False,
+    )
+
+    assert cp.n_galaxies == len(galaxies)
+    assert model._catalog_z_range is None, "the caller's model was mutated"
+    for i in range(len(galaxies)):
+        for name in model.spec.free_params:
+            assert np.all(np.isfinite(np.asarray(cp[i].samples[name])))
+
+
+@pytest.mark.parametrize("method", ["mcmc_nuts", "map"])
+def test_a_catalog_where_only_some_galaxies_have_a_redshift_is_refused(
+    synthetic_ssp, simple_observation, method
+):
+    """Batched and sequential paths refuse a mixed catalog, naming the rows without z."""
+    from tengri import CatalogFitter
+
+    model = _build_model(synthetic_ssp, simple_observation)
+    galaxies = _catalog_from_truths(model, _DISTINCT_TRUTHS, jax.random.PRNGKey(0))
+    galaxies[0]["redshift"] = jnp.array(0.05)
+    galaxies[2]["redshift"] = jnp.array(0.1)
+    with pytest.raises(ValueError, match=r"row\(s\) \[1\]"):
+        CatalogFitter(model, galaxies, data_type="photometry").run(
+            method, key=jax.random.PRNGKey(1), verbose=False
         )

@@ -10,7 +10,6 @@ import pytest
 from tengri._data_setup import find_data
 from tengri.components.nebular.shock import (
     _FALLBACK_LINE_NAMES,
-    ShockBackend,
     _load_mappings_grids,
     compute_shock_sed,
     shock_line_ratios,
@@ -200,20 +199,20 @@ class TestShockEmissionSed:
 
     def test_sed_has_peaks_at_line_wavelengths(self, wavelength):
         """SED should have peaks near Hα 6563 Å."""
-        sed = compute_shock_sed(wavelength, 300.0, 1e8, line_sigma_aa=2.0)
+        sed = compute_shock_sed(wavelength, 300.0, 1e8, line_sigma_kms=120)
         ha_region = jnp.abs(wavelength - 6563.0) < 10.0
         assert jnp.max(sed[ha_region]) > jnp.median(sed[sed > 0]) * 10
 
     def test_delta_function_mode(self, wavelength):
         """Delta-function mode should produce at most N_lines non-zero pixels."""
-        sed = compute_shock_sed(wavelength, 300.0, 1e6, line_sigma_aa=0.0)
+        sed = compute_shock_sed(wavelength, 300.0, 1e6, line_sigma_kms=0)
         n_nonzero = int(jnp.sum(sed > 0))
         assert n_nonzero <= _n_lines()
 
     def test_gaussian_mode_broader(self, wavelength):
         """Gaussian mode should spread flux over more pixels than narrow mode."""
-        sed_narrow = compute_shock_sed(wavelength, 300.0, 1e6, line_sigma_aa=1.0)
-        sed_broad = compute_shock_sed(wavelength, 300.0, 1e6, line_sigma_aa=5.0)
+        sed_narrow = compute_shock_sed(wavelength, 300.0, 1e6, line_sigma_kms=60)
+        sed_broad = compute_shock_sed(wavelength, 300.0, 1e6, line_sigma_kms=300)
         assert int(jnp.sum(sed_broad > 1e-30)) > int(jnp.sum(sed_narrow > 1e-30))
 
     def test_luminosity_scales_linearly(self, wavelength):
@@ -258,7 +257,7 @@ class TestShockDifferentiable:
         wave = jnp.linspace(3000.0, 8000.0, 500)
 
         def _total_flux(v):
-            return jnp.sum(compute_shock_sed(wave, v, 1e6, line_sigma_aa=2.0))
+            return jnp.sum(compute_shock_sed(wave, v, 1e6, line_sigma_kms=120))
 
         grad_jax = float(jax.grad(_total_flux)(300.0))
         grad_fd = fd_grad(_total_flux, 300.0)
@@ -278,7 +277,7 @@ class TestShockDifferentiable:
         wave = jnp.linspace(3000.0, 8000.0, 500)
 
         def _total_flux(lum):
-            return jnp.sum(compute_shock_sed(wave, 300.0, lum, line_sigma_aa=2.0))
+            return jnp.sum(compute_shock_sed(wave, 300.0, lum, line_sigma_kms=120))
 
         grad_jax = float(jax.grad(_total_flux)(1e6))
         grad_fd = fd_grad(_total_flux, 1e6)
@@ -331,64 +330,3 @@ class TestShockParamSpec:
 
         with pytest.raises(ValueError):
             Parameters(shock=True, shock_velocity=(50.0, 1000.0))
-
-
-# ── ShockBackend protocol compliance and delegation ───────────────
-
-
-class TestShockBackend:
-    """Tests for the ShockBackend dataclass (Phase 6b)."""
-
-    _WAVE = jnp.linspace(3000.0, 9000.0, 500)
-
-    def test_protocol_attributes(self):
-        """ShockBackend satisfies the NebularBackend Protocol attributes."""
-        from tengri.components.nebular._protocol import NebularBackend
-
-        b = ShockBackend()
-        assert isinstance(b, NebularBackend)
-        assert b.has_continuum is False
-        assert b.has_free_params is True
-        assert b.name == "shock"
-
-    def test_default_abundance_and_component(self):
-        b = ShockBackend()
-        assert b.shock_abundance == "solar"
-        assert b.shock_component == "combined"
-
-    def test_custom_abundance(self):
-        b = ShockBackend(shock_abundance="lmc", shock_component="shock")
-        assert b.shock_abundance == "lmc"
-        assert b.shock_component == "shock"
-
-    def test_predict_nebular_sed_delegates_to_compute_shock_sed(self):
-        """predict_nebular_sed and compute_shock_sed return identical arrays."""
-        from tengri.components.nebular.shock import compute_shock_sed
-
-        b = ShockBackend()
-        v = 300.0
-        l_ha = 1e40
-        sed_backend = b.predict_nebular_sed(self._WAVE, v, l_ha)
-        sed_direct = compute_shock_sed(self._WAVE, v, l_ha)
-        assert jnp.allclose(sed_backend, sed_direct, atol=0.0, rtol=0.0)
-
-    def test_predict_nebular_sed_returns_finite_sed(self):
-        b = ShockBackend()
-        sed = b.predict_nebular_sed(self._WAVE, 300.0, 1e40)
-        chex.assert_shape(sed, (self._WAVE.shape[0],))
-        chex.assert_tree_all_finite(sed)
-        assert_non_negative(sed, name="sed")
-
-    def test_predict_nebular_sed_extra_kwargs_ignored(self):
-        """**_kwargs allows protocol-uniform call sites to pass extra args."""
-        b = ShockBackend()
-        sed = b.predict_nebular_sed(self._WAVE, 300.0, 1e40, ssp_weights=None, log_z=0.0)
-        chex.assert_tree_all_finite(sed)
-
-    def test_has_continuum_and_has_free_params_not_settable_via_init(self):
-        """has_continuum and has_free_params are fixed; init=False in dataclass."""
-        # These fields are fixed by the class — init=False means they cannot
-        # be overridden at construction.
-        b = ShockBackend(shock_abundance="smc")
-        assert b.has_continuum is False
-        assert b.has_free_params is True

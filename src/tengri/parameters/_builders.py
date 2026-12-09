@@ -18,6 +18,11 @@ from collections.abc import Iterable
 from tengri.protocols.component import ParamDeclaration
 
 
+def _bound_check_or_true(decl: ParamDeclaration):
+    """Return the declaration's bound check, or an always-true check when it has none."""
+    return decl.bound_check if decl.bound_check is not None else (lambda lo, hi: True)
+
+
 def _bucket_from_declarations(
     decls: Iterable[ParamDeclaration],
 ) -> dict[str, tuple[str, object, str, object]]:
@@ -29,13 +34,7 @@ def _bucket_from_declarations(
     so the downstream code that always calls the check stays branch-free.
     """
     return {
-        d.name: (
-            d.description,
-            d.bound_check if d.bound_check is not None else (lambda lo, hi: True),
-            d.bound_error,
-            d.prior,
-        )
-        for d in decls
+        d.name: (d.description, _bound_check_or_true(d), d.bound_error, d.prior) for d in decls
     }
 
 
@@ -65,11 +64,8 @@ _LAZY_DECL_SOURCES: dict[str, tuple[str, str]] = {
     "_DLA_PARAMS": ("tengri.components.igm._params", "DLA_PARAMS"),
     # PR5: nebular sub-buckets + shock + stellar α/Fe
     "_CB19_PARAMS": ("tengri.components.nebular._params", "CB19_PARAMS"),
+    "_GUTKIN16_PARAMS": ("tengri.components.nebular._params", "GUTKIN16_PARAMS"),
     "_ELINE_PARAMS": ("tengri.components.nebular._params", "ELINE_PARAMS"),
-    "_ELINE_BROAD_PARAMS": (
-        "tengri.components.nebular._params",
-        "ELINE_BROAD_PARAMS",
-    ),
     "_CUE_IONSPEC_PARAMS": (
         "tengri.components.nebular._params",
         "CUE_IONSPEC_PARAMS",
@@ -111,20 +107,21 @@ def _resolve_lazy_bucket(name: str) -> dict:
     return _bucket_from_declarations(getattr(mod, attr))
 
 
-# ── Non-SFH parameter bucket (derived from canonical _shared.PARAMS) ────────
+# ── Non-SFH global declarations (canonical, component-owned) ───────────────
 #
-# Includes observation-layer noise params (``noise_frac_cal``, ``noise_dof``)
-# declared in ``observation/_params.py`` under the ADR-0005 component-owned
-# pattern. They are merged here so the legacy ``_NON_SFH_PARAMS`` bucket
-# remains the single registry entry consumed by ``_build_param_registry``.
+# Globals with no single component home: ``tengri.parameters._shared.PARAMS``
+# (redshift, met_logzsol, sigma_v_kms, lsf_scale, line_flux_scaling) and the
+# observation-layer noise declarations in ``observation/_params.py``
+# (noise_frac_cal, noise_dof). Read directly by ``_build_param_registry``;
+# the introspection registry walks the same tuples, so there is one source.
 
 from tengri.observation import _params as _obs_params_module
 from tengri.parameters import _shared as _shared_module
 
-_NON_SFH_PARAMS = {
-    **_bucket_from_declarations(_shared_module.PARAMS),
-    **_bucket_from_declarations(_obs_params_module.PARAMS),
-}
+_NON_SFH_DECLARATIONS: tuple[ParamDeclaration, ...] = (
+    *_shared_module.PARAMS,
+    *_obs_params_module.PARAMS,
+)
 
 
 # ── Two-component dust parameters ───────────────────────────────────────────
@@ -185,7 +182,7 @@ SETTINGS_KEYS = frozenset(
         "lgmet_scatter",
         # Emission line fitting mode
         "eline_mode",  # "off", "fixed", "marginalized", "fitted"
-        "eline_broad",  # bool: enable broad AGN emission line component
+        "eline_groups",  # tuple of named kinematic groups (width + offset each)
     }
 )
 
@@ -200,6 +197,7 @@ def _build_param_registry(
     dust_screens=(),
     dust_nebular_screen="birth_cloud",
     dust_law_neb=None,
+    dust_parameterization="tau_bc_diff",
     dust_emission=None,
     agn_model=None,
     radio=False,
@@ -213,7 +211,7 @@ def _build_param_registry(
     chem_evol=False,
     met_mode="delta",
     eline_mode="off",
-    eline_broad=False,
+    eline_groups=(),
 ):
     """Build the parameter registry for a given model configuration.
 
@@ -231,6 +229,9 @@ def _build_param_registry(
         age_binned's own-law shape parameters).
     dust_law_neb : str or None
         age_binned's own-screen law; ``None`` reads the youngest screen's law.
+    dust_parameterization : str
+        ``"tau_bc_diff"`` (default) registers the native pair; ``"tauv_mu"``
+        registers ``dust_tau_v`` and ``dust_mu`` in its place (#3176).
     evolving_metallicity : bool
         If True, replace met_logzsol with met_logzsol_0 and met_logzsol_final.
     chem_evol : bool
@@ -259,11 +260,11 @@ def _build_param_registry(
 
     # Non-SFH global params (redshift, noise, sigma_v_kms; met_logzsol
     # is injected separately by the metallicity registry below).
-    for pname, (desc, check, err, default) in _NON_SFH_PARAMS.items():
-        if pname == "met_logzsol":
+    for decl in _NON_SFH_DECLARATIONS:
+        if decl.name == "met_logzsol":
             continue
-        registry[pname] = (desc, check, err)
-        defaults[pname] = default
+        registry[decl.name] = (decl.description, _bound_check_or_true(decl), decl.bound_error)
+        defaults[decl.name] = decl.prior
 
     # Dust attenuation params (PR4: moved to components/dust/_params.py).
     # The two Charlot-Fall optical depths are skipped under the single-screen
@@ -272,7 +273,12 @@ def _build_param_registry(
     # takes their place there.
     _is_single = dust_model in ("single_component", "wg00")
     _is_age_binned = dust_model == "age_binned"
-    from tengri.components.dust._params import ATTENUATION_PARAMS
+    from tengri.components.dust._params import (
+        ATTENUATION_NATIVE_TAU_ONLY,
+        ATTENUATION_PARAMS,
+        SINGLE_COMPONENT_PARAMS,
+        TAUV_MU_PARAMS,
+    )
 
     if _is_age_binned:
         # age_binned (#2528): N independent screens, one dust_tau_i / per-
@@ -299,8 +305,11 @@ def _build_param_registry(
             registry[decl.name] = (decl.description, check, decl.bound_error)
             defaults[decl.name] = decl.prior
     else:
+        _tauv_mu = dust_parameterization == "tauv_mu" and not _is_single
         for decl in ATTENUATION_PARAMS:
             if _is_single and decl.name in ATTENUATION_TWO_COMPONENT_ONLY:
+                continue
+            if _tauv_mu and decl.name in ATTENUATION_NATIVE_TAU_ONLY:
                 continue
             if decl.name == "dust_tau_neb" and dust_nebular_screen != "own":
                 continue  # read only under nebular_screen='own' (#2625)
@@ -314,6 +323,13 @@ def _build_param_registry(
                 registry[pname] = (desc, check, err)
                 defaults[pname] = default
 
+        if _tauv_mu:
+            # tau_v (the single-screen declaration, reused) and mu replace the pair.
+            for decl in (*SINGLE_COMPONENT_PARAMS, *TAUV_MU_PARAMS):
+                check = decl.bound_check if decl.bound_check is not None else (lambda lo, hi: True)
+                registry[decl.name] = (decl.description, check, decl.bound_error)
+                defaults[decl.name] = decl.prior
+
     # Metallicity params from registry (replaces ad-hoc evolving_metallicity/chem_evol)
     _, met_params, _, _ = resolve_met(met_mode)
     for pname, pdef in met_params.items():
@@ -321,7 +337,7 @@ def _build_param_registry(
         defaults[pname] = pdef.default
 
     # Nebular params (CLOUDY, Cue, or CB_19; not BakedIn/ssp/off).
-    if nebular in ("cloudy", "cue", "cb19"):
+    if nebular in ("cloudy", "cue", "cb19", "gutkin16"):
         nebular_bucket = _resolve_lazy_bucket("_NEBULAR_PARAMS")
         for pname, (desc, check, err, default) in nebular_bucket.items():
             registry[pname] = (desc, check, err)
@@ -331,6 +347,12 @@ def _build_param_registry(
     if nebular == "cb19":
         cb19_bucket = _resolve_lazy_bucket("_CB19_PARAMS")
         for pname, (desc, check, err, default) in cb19_bucket.items():
+            registry[pname] = (desc, check, err)
+            defaults[pname] = default
+
+    if nebular == "gutkin16":
+        gutkin16_bucket = _resolve_lazy_bucket("_GUTKIN16_PARAMS")
+        for pname, (desc, check, err, default) in gutkin16_bucket.items():
             registry[pname] = (desc, check, err)
             defaults[pname] = default
 
@@ -399,16 +421,27 @@ def _build_param_registry(
             registry[pname] = (desc, check, err)
             defaults[pname] = default
 
-    if eline_mode in ("marginalized", "fitted"):
+    # A spectrum that fits lines reads every eline parameter. A model that only renders lines
+    # (a line-rendering nebular backend, or the composable shock) declares just the default
+    # kinematic pair (eline_sigma_kms, eline_delta_v_kms), which sets the width of its lines.
+    from tengri.components.nebular._models import nebular_mode_renders_lines
+
+    fits_lines = eline_mode in ("marginalized", "fitted")
+    renders_lines = shock or (isinstance(nebular, str) and nebular_mode_renders_lines(nebular))
+    if fits_lines or renders_lines:
         eline_bucket = _resolve_lazy_bucket("_ELINE_PARAMS")
         for pname, (desc, check, err, default) in eline_bucket.items():
-            registry[pname] = (desc, check, err)
-            defaults[pname] = default
+            if fits_lines or pname in ("eline_sigma_kms", "eline_delta_v_kms"):
+                registry[pname] = (desc, check, err)
+                defaults[pname] = default
 
-    if eline_broad:
-        eline_broad_bucket = _resolve_lazy_bucket("_ELINE_BROAD_PARAMS")
-        for pname, (desc, check, err, default) in eline_broad_bucket.items():
-            registry[pname] = (desc, check, err)
-            defaults[pname] = default
+    if eline_mode in ("marginalized", "fitted"):
+        from tengri.components.nebular._params import eline_group_params
+
+        for group in eline_groups:
+            group_bucket = _bucket_from_declarations(eline_group_params(group))
+            for pname, (desc, check, err, default) in group_bucket.items():
+                registry[pname] = (desc, check, err)
+                defaults[pname] = default
 
     return registry, defaults

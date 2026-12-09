@@ -257,7 +257,7 @@ def gc() -> None:
 
     Examples
     --------
-    >>> for tau_gyr in (0.1, 0.3, 1.0, 3.0):
+    >>> for tau_gyr in (0.1, 0.3, 1.0, 3.0):  # doctest: +SKIP
     ...     spec = make_spec(tau_gyr)
     ...     result = fit(spec)
     ...     tengri.gc()  # one line of cleanup between configurations
@@ -394,7 +394,6 @@ from tengri.components.stellar.sfh.registry import (
 from tengri.components.stellar.sps.dsps_wrapper import (
     SSPData,
     compute_surviving_mass,
-    effective_metallicity,
     has_alpha_grid,
     interpolate_mass_remaining,
     interpolate_met_alpha,
@@ -449,7 +448,13 @@ class _KernelsRemoved:
 
     __call__ = _raise
     __getitem__ = _raise
-    __getattr__ = _raise
+
+    def __getattr__(self, name: str):
+        # Dunder probes (``__wrapped__`` in inspect/doctest) must see the normal
+        # AttributeError, not the migration ImportError (#3452).
+        if name.startswith("__") and name.endswith("__"):
+            raise AttributeError(name)
+        return self._raise()
 
 
 KernelStrategy = _KernelsRemoved("KernelStrategy")
@@ -639,12 +644,15 @@ from tengri.registry import (
     list_agn_blocks,
     list_agn_models,
     list_all,
+    list_approx_configs,
     list_components,
     list_dust_emission_models,
     list_dust_laws,
     list_dust_models,
     list_filters,
+    list_foreground_laws,
     list_igm_models,
+    list_imfs,
     list_inference_methods,
     list_metallicity_modes,
     list_nebular_backends,
@@ -655,6 +663,7 @@ from tengri.registry import (
     list_recipes,
     list_sfh_models,
     list_shock_models,
+    list_spatial_models,
     list_xray_models,
     print_components_bibtex,
     search,
@@ -713,6 +722,7 @@ __all__ = [  # noqa: RUF022
     # Observations: the instrument-schema family, re-promoted (#1338)
     "Observation",
     "Photometry",
+    "LineTreatment",
     "Spectroscopy",
     "NoiseModel",
     "LineList",
@@ -808,7 +818,13 @@ __all__ = [  # noqa: RUF022
     "list_agn_blocks",
     "list_agn_models",
     "list_all",
+    "list_approx_configs",
     "list_components",
+    "list_foreground_laws",
+    "list_imfs",
+    "list_instruments",
+    "list_presets",
+    "list_spatial_models",
     "list_dust_emission_models",
     "list_dust_laws",
     "list_dust_models",
@@ -903,10 +919,12 @@ from tengri.inference.vi_config import VIConfig
 from tengri.observation.data import Data
 from tengri.observation.instrument import Instrument, list_instruments
 from tengri.observation.line_list import LineList
+from tengri.observation.line_treatment import LineTreatment
 from tengri.observation.noise_model import NoiseModel
 from tengri.observation.observation import Observation
 from tengri.observation.photometry_config import Photometry
 from tengri.observation.spectroscopy import Spectroscopy
+from tengri.presets import list_presets
 from tengri.results import (
     CatalogPosterior,
     FitRecord,
@@ -952,6 +970,11 @@ _CURATED_DIR = (
     "list_inference_methods",
     "list_recipes",
     "list_all",
+    "list_approx_configs",
+    "list_foreground_laws",
+    "list_imfs",
+    "list_spatial_models",
+    "list_presets",
     "search",
     "suggest_parameters",
     "cite_components",
@@ -966,6 +989,7 @@ _CURATED_DIR = (
     "load_ssp_data",
     "download_ssp",
     "list_known_ssps",
+    "list_available_ssps",
     "SSPData",
     "Parameters",
     "parse_groups",
@@ -983,11 +1007,17 @@ _CURATED_DIR = (
     "fit_batch",
     "Observation",
     "Photometry",
+    "LineTreatment",
     "Spectroscopy",
     "NoiseModel",
     "LineList",
     "Instrument",
     "list_instruments",
+    "list_filter_conventions",
+    "list_registered_filters",
+    "list_parameters",
+    "list_properties",
+    "list_synthetic_bands",
     # 3.  Priors / distributions (+ the FREE/DEFAULT build sentinels)
     "FREE",
     "DEFAULT",

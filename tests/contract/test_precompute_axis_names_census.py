@@ -47,7 +47,8 @@ pytestmark = pytest.mark.contract
 #:   physics module already documented: ``cat3d_{cos_inc,a,fwd}`` ->
 #:   ``agn_{cos_inc,a_cat3d,fwd_cat3d}``, ``silva04_log_NH`` ->
 #:   ``agn_log_nh_silva``, ``nenkova_agnfitter_cos_inc`` -> ``agn_cos_inc``,
-#:   ``skirtor_agnfitter_{oa,incl,tv}`` -> ``agn_{oa_skirtor,incl_skirtor,tv_skirtor}``.
+#:   ``skirtor_agnfitter_{oa,incl,tv}`` -> ``agn_{oa_skirtor,cos_inc,tv_skirtor}``
+#:   (the inclination re-keyed by ``cos i``, #3085).
 #:
 #: What remains is the third cause, which a rename cannot fix: an internal
 #: grid-axis label that was never a user parameter at all. ``cb19``'s seven,
@@ -65,9 +66,7 @@ pytestmark = pytest.mark.contract
 #: assertion instructs. The ledger is an equality, not a floor: it fails just as
 #: loudly on a name that got fixed as on one that broke, which is what caught
 #: this. Only ``agn_plslp1`` remains dead.
-DEAD_AXIS_NAMES: dict[str, frozenset[str]] = {
-    "tengri.components.agn.qsogen_precompute": frozenset({"agn_plslp1"}),
-}
+DEAD_AXIS_NAMES: dict[str, frozenset[str]] = {}
 
 #: Modules whose dead names still collapse, because they pass ``defaults=`` to
 #: :func:`collapse_fixed_axes` for parameters the model never declares. The
@@ -77,7 +76,7 @@ DEAD_AXIS_NAMES: dict[str, frozenset[str]] = {
 #: GRAHSP and the composable AGN runner do the same and are absent only because
 #: neither is in the precompute ``_REGISTRY``; they are reached through the AGN
 #: block machinery, so this census never sees them.
-COLLAPSE_VIA_DEFAULTS: frozenset[str] = frozenset({"tengri.components.agn.qsogen_precompute"})
+COLLAPSE_VIA_DEFAULTS: frozenset[str] = frozenset()
 
 
 @functools.lru_cache(maxsize=1)
@@ -107,7 +106,7 @@ def _declarable_names() -> frozenset[str]:
                 "shock": True,
                 "evolving_metallicity": True,
                 "eline_mode": "on",
-                "eline_broad": True,
+                "eline_groups": ("broad",),
                 "igm_patchy": True,
                 "dla": True,
                 "dust_emission": "dale2014",
@@ -176,7 +175,8 @@ def _dead_names(module_path: str) -> frozenset[str]:
 def test_the_census_is_not_empty():
     """Guard the guard: a broken enumeration must not read as universal success."""
     modules = _modules_with_axes()
-    assert len(modules) >= 15, (
+    # lowered 15 -> 8 with the unreached-adapter deletions (refactor/3505)
+    assert len(modules) >= 8, (
         f"only {len(modules)} precompute modules declare axis parameters; the "
         "registry enumeration is probably broken, which would make every other "
         "assertion in this file vacuous"
@@ -241,7 +241,8 @@ def test_most_modules_resolve_their_axis_names():
     """
     modules = _modules_with_axes()
     healthy = [m for m in modules if not _dead_names(m)]
-    assert len(healthy) >= 13, (
+    # lowered 13 -> 8 with the unreached-adapter deletions (refactor/3505)
+    assert len(healthy) >= 8, (
         f"only {len(healthy)}/{len(modules)} precompute modules resolve every "
         f"declared axis name: {sorted(set(modules) - set(healthy))} (#1738)"
     )

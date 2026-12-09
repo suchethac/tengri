@@ -43,9 +43,13 @@ SFH_CITATIONS: dict[str, list[str]] = {
     # (MNRAS 480, 4379) for the Bagpipes one: the menu row names both.
     "delayed": ["cigale", "bagpipes"],
     "continuity": ["leja2019"],
+    "continuity_young_fraction": ["leja2019"],
     "continuity_flex": ["leja2019"],
     "dirichlet": ["leja2019"],
     "dense_basis": ["iyer2020"],
+    # Current-episode types (#3177): the BEAGLE parameterization of the episode.
+    "recent": ["chevallard2016"],
+    "recent_ssfr": ["chevallard2016"],
     # The SFH shape is Leja+2019; the Wang+2024 prior paper has no bundled
     # BibTeX entry yet, so only the half that exists is claimed.
     "prospector_beta": ["leja2019"],
@@ -79,6 +83,8 @@ DUST_LAW_CITATIONS: dict[str, list[str]] = {
     "li08": ["li2008_ext"],  # Li+2008 four-coefficient analytical curve (ADS-verified)
     "vw07_bc": ["witt_gordon2000"],  # tengri source notes Wild+2007; closest workspace match
     "vw07_diff": ["witt_gordon2000"],  # see above; update once Wild+2007 is in the workspace bib
+    # Chevallard+13 curve, applied inside the Charlot & Fall (2000) screen (#3178).
+    "chevallard13": ["chevallard2013", "charlot_fall2000"],
     "cf00": ["charlot_fall2000"],
 }
 
@@ -131,6 +137,9 @@ NEBULAR_BACKEND_CITATIONS: dict[str, list[str]] = {
     # ``collect_citations`` for any caller still matching by backend name
     # (#2429 opus review round 2, item 1).
     "cb19": ["byler2017", "cloudy"],
+    # Gutkin+2016 NEOGAL line table, the grammar selector neb={'type': 'gutkin16'}.
+    # The table is CLOUDY c13.03 output, so the Cloudy citation rides along.
+    "gutkin16": ["gutkin2016", "cloudy"],
     "mappings": ["mappings"],
     # Nebular emission baked into the SSP grid (FSPS ``wNE`` files) uses the
     # Byler+2017 Cloudy photoionization grids.
@@ -218,6 +227,8 @@ AGN_DISC_CITATIONS: dict[str, list[str]] = {
     "shakura_sunyaev": ["shakura_sunyaev1973"],
     "kubota_done": ["kubota_done2018"],
     "adaf": ["mahadevan1997"],
+    # GRAHSP Netzer & Trakhtenbrot (2014) disc, inside the Buchner et al. (2024) model
+    "grahsp_netzer": ["buchner2024", "netzer_trakhtenbrot2014"],
     None: [],
 }
 
@@ -225,6 +236,8 @@ AGN_TORUS_CITATIONS: dict[str, list[str]] = {
     "skirtor": ["skirtor", "skirtor_2012"],
     "stalevski": ["skirtor", "skirtor_2012"],
     "clumpy": ["clumpy_nenkova2008"],  # Nenkova+2008 Paper I (ADS-verified)
+    # GRAHSP Mor & Netzer (2012) template torus, inside the Buchner et al. (2024) model
+    "grahsp_mn12": ["buchner2024", "mor_netzer2012"],
     "nenkova": ["clumpy_nenkova2008"],
     None: [],
 }
@@ -282,14 +295,15 @@ IGM_CITATIONS: dict[str, list[str]] = {
 DLA_CITATIONS: list[str] = ["teppergarcia2006"]
 
 #: X-ray model name → citation keys. Star-formation X-rays always carry the
-#: X-ray-binary scalings (Lehmer+2016); the AGN corona adds the X-CIGALE
-#: alpha_ox-L2500 module (Yang+2020).
+#: X-ray-binary scalings (the Fragos+2013 metallicity and age quartics,
+#: benchmarked against the Lehmer+2016 observations); the AGN corona adds the
+#: X-CIGALE alpha_ox-L2500 module (Yang+2020).
 XRAY_CITATIONS: dict[str, list[str]] = {
-    "simple": ["lehmer2016"],
-    "yang20": ["yang2020", "lehmer2016"],
+    "simple": ["fragos2013", "lehmer2016"],
+    "yang20": ["yang2020", "fragos2013", "lehmer2016"],
     # The Lopez+2024 IRX corona is a variant within the same X-CIGALE X-ray
     # framework (Yang+2020) layered on the XRB scalings.
-    "lopez24": ["yang2020", "lehmer2016"],
+    "lopez24": ["yang2020", "fragos2013", "lehmer2016"],
     None: [],
 }
 
@@ -319,8 +333,9 @@ PHOTOMETRY_CONVENTION_CITATIONS: dict[str, list[str]] = {
 # Inference backends (values passed to ``Fitter.run(backend=...)``).
 BACKEND_CITATIONS: dict[str, list[str]] = {
     "map": [],
-    "laplace": [],
+    "laplace": ["psis", "dauphin2014"],
     "pathfinder": ["pathfinder"],
+    "hmc_is": ["psis"],
     "mcmc_nuts": ["blackjax"],
     "nuts": ["blackjax"],
     "mcmc_raytrace": ["raytrace_behroozi"],

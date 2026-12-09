@@ -28,12 +28,14 @@ tengri provides a registry of parametric mean SFH models $\bar{\dot{M}}_{\star}(
 | `continuity` | 7 | Leja et al. (2019) | Piecewise-constant, Student-$t$ smoothness | $\log M_\star$ + 6 ratios |
 | `dirichlet` | 7 | Leja et al. (2017) | Piecewise-constant, Dirichlet prior | $\log M_\star$ + 6 stick-break |
 | `burst` | 2 | Zacharegkas et al. (2025) | Triweight in $\log t_{\rm age}$ (Eq. {eq}`eq-triweight-burst`) | Amplitude set by $f_b$ |
+| `recent` | 2 | Chevallard & Charlot (2016) | $\psi$ for $0\le t\le\Delta t$, smooth history outside (Eq. {eq}`eq-recent-episode`) | Spliced over a smooth member; $\psi = 10^{\texttt{log\_sfr}}$ |
+| `recent_ssfr` | 2 | Chevallard & Charlot (2016) | As `recent`, with $\psi$ set by $\psi_{\rm S}=10^{\texttt{log\_ssfr}}$ (Eq. {eq}`eq-recent-ssfr`) | Pole at $\psi_{\rm S}\Delta t=1$, refused at build |
 
 : Parametric mean SFH models available in tengri. $N_p$ denotes the number of free parameters per model. All amplitudes are specified as $\log_{10}(\dot{M}_\star^{\rm peak} / M_\odot\,{\rm yr}^{-1})$.
 
-**Onset/age/peak-time parameters are capped against the age of the universe.** Every lookback-time parameter that marks a star-formation onset, an age, or a peak time (e.g. `sfh_dpl_age_gyr`, `sfh_exp_start_gyr`, `sfh_const_start_gyr`) has a declared free-prior ceiling that is only ever correct at $z = 0$. When such a parameter is freed by the `all_params: FREE` wildcard (or the model's own registry default), `SEDModel.build` intersects that ceiling with $t_{\rm age}(z_{\rm floor})$, the age of the universe at the *lowest* redshift the build's own `redshift` prior admits — the most permissive age a single static cap can use. If `redshift` is itself free over a wide range, this floor-based cap does not also bind the *upper* end: a prior draw nearer the high-redshift (younger-universe) end of the range can still place star formation before the Big Bang even though the parameter's own ceiling passed the cap. The forward model truncates that mass and still conserves the requested total (`log_total_mass`, #2521), so the fit runs and reports no error — only the SFH shape at that draw is wrong. `SEDModel.build` emits one `FreeRedshiftOnsetCeilingWarning` at build time (not per-draw) when this situation is possible, naming the affected parameters and both ages; narrow the `redshift` prior, or give the affected onset parameter(s) an explicit, tighter ceiling, to avoid it. An explicit user-supplied prior for the onset parameter is never overridden by the automatic cap.
+**Onset, age and peak-time parameters are fractions of the age of the universe.** Every lookback-time parameter that marks a star-formation onset, an age or a peak time has a `*_frac` twin: `sfh_dpl_age_frac`, `sfh_exp_start_frac`, `sfh_const_start_frac`, `sfh_tsnorm_peak_lbt_frac` and so on, 23 in all. The absolute time is $t = f \, t_{\rm univ}(z)$, with $t_{\rm univ}(z)$ the age of the universe at the galaxy's redshift, so a free fraction cannot place star formation before the Big Bang at any redshift. The default and the free prior are the Gyr values divided by the age of the universe at $z = 0$, with values at or above it mapping to exactly 1.
 
-A `Catalog` built with `redshift_col` (a per-galaxy redshift) re-narrows this same ceiling once more, using the catalog's own lowest redshift rather than the single build-time placeholder `redshift` the model was declared with — the model's own placeholder is not a per-galaxy value, so a ceiling capped against it can be too tight (or too loose) for the catalog's actual spread. This re-narrowing widens or narrows the sampler's exploration range only; it never refuses the fit, since the forward model already forms each galaxy's declared mass inside its own $[0, t_{\rm age}(z_i)]$ at runtime regardless of the prior's width. `Catalog` emits the same `FreeRedshiftOnsetCeilingWarning`, naming the catalog's redshift range and the re-narrowed ceiling.
+`all_params: FREE` frees the fractions. An absolute Gyr value on the old name (`sfh_dpl_age_gyr=Fixed(5.0)`) is still accepted and stays an absolute time; at a fixed redshift it must not exceed the age of the universe there, and at a free redshift it is reported when it exceeds the age of the universe at the upper end of the range. A free prior on an old name is refused: give the fraction instead, with its bounds divided by the age of the universe at $z = 0$.
 
 Beyond the models listed above, tengri's SFH registry also exposes ProSpect-style burst-modulated variants (`snorm_burst`, `tsnorm_burst`), a flexible-prior non-parametric mode (`continuity_flex`), delayed-quenching and periodic SFHs (`delayed_bq`, `periodic`), the Buat et al. (2008) declining template (`buat08`), post-starburst (`psb` / `psb_wild2020`) and constant-then-exponential (`const_exp`) parametrizations, and a GP-modulator entry (`field`) that wraps any mean SFH with a Gaussian process-based correlated field model. All of these share the same registration interface; each is documented in the code under `src/tengri/components/sfh/`.
 
@@ -45,6 +47,26 @@ $$ (eq-skewed-kernel)
  where $t_p$ is the peak lookback time, $w$ is the Gaussian width, and $\gamma$ is the skewness parameter ($\gamma = 0$ recovers a symmetric Gaussian).
 
 (app-sfh-burst)=
+
+## Current Episode Component
+
+(app-sfh-current-episode)=
+
+The current-episode types (`recent`, `recent_ssfr`) add a constant star-formation rate over the most recent $\Delta t$ on top of a smooth history, following the BEAGLE current-episode parameterization (Chevallard & Charlot 2016). With $t$ the lookback time and $\psi$ the episode rate,
+
+$$\dot M_\star(t) = \psi \quad (0\le t\le\Delta t), \qquad \dot M_\star(t) = S(t)\,\frac{M_S}{\int_{\Delta t}^{\infty} S(t')\,dt'} \quad (t>\Delta t),
+$$ (eq-recent-episode)
+
+where $S(t)$ is the smooth history and $M_S$ its formed mass, which the splice keeps. The total formed mass is $M_S+\psi\,\Delta t$. The `recent_ssfr` form sets the specific rate $\psi_{\rm S}=\psi/(M_S+\psi\,\Delta t)$ [yr$^{-1}$], which inverts to
+
+$$\psi = \frac{\psi_{\rm S}\,M_S}{1-\psi_{\rm S}\,\Delta t},
+$$ (eq-recent-ssfr)
+
+with a pole at $\psi_{\rm S}\Delta t = 1$. The joint constraint is $\psi_{\rm S}\Delta t < 1$ over the prior box: the build refuses a box whose upper bounds reach it (`ParameterError`, naming both knobs and the arithmetic). The registry bound on $\log_{10}\psi_{\rm S}$ alone does not protect the 100 Myr end of the duration prior.
+
+**Mass bookkeeping.** BEAGLE's `mass` includes the episode. Tengri's smooth `log_total_mass` is therefore BEAGLE's $M-\psi\,\Delta t$, and BEAGLE's `mass` equals tengri's derived formed `stellar_mass`. The published `sfr_10myr` and `sfr_100myr` are the window-averaged rates, and `stellar_mass_surviving` excludes the mass that has since been lost.
+
+Build the episode beside a smooth member: `sfh={'type': ['delayed', 'recent'], ...}`. On its own, a current episode has no history to splice over and is refused. Cross-code: BAGPIPES `burst` is set by a mass, CIGALE `sfhdelayedbq` by a rate ratio, and Prospector has no equivalent.
 
 ## Burst Component
 

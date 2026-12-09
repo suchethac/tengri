@@ -1,0 +1,5 @@
+{
+ "environment": "darwin-arm64-jax0.11.1",
+ "free_params": [],
+ "repin_note": "The line renderer's cell edges and frequency weights became float32-exact in #3636; float64 values moved at round-off."
+}

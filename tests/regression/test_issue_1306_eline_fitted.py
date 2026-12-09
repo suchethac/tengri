@@ -28,6 +28,7 @@ def test_eline_fitted_amplitude_names_in_free_names():
     the merge after the reassignment, ensuring amplitude names are in _free_names.
     """
     from tengri.inference.fitter import Fitter
+    from tengri.observation.line_treatment import LineTreatment
     from tengri.observation.spectroscopy import Spectroscopy
     from tengri.parameters.parameters import Parameters
     from tengri.parameters.priors import Fixed, Uniform
@@ -46,7 +47,8 @@ def test_eline_fitted_amplitude_names_in_free_names():
 
     # Create Spectroscopy with eline_mode='fitted'
     wave = jnp.linspace(4000.0, 7000.0, 300)
-    cfg = Spectroscopy(wave_obs=wave, eline_mode="fitted")
+    cfg = Spectroscopy(wave_obs=wave)
+    line = LineTreatment(mode="fitted")
 
     # Create mock model
     continuum = jnp.ones(len(wave)) * 10.0
@@ -57,6 +59,7 @@ def test_eline_fitted_amplitude_names_in_free_names():
         predict_spectrum=lambda params, w=None, **kwargs: continuum,
         observation=types.SimpleNamespace(
             spectroscopy=cfg,
+            line_treatment=line,
             photometry=None,
         ),
     )

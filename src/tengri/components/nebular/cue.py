@@ -117,15 +117,31 @@ from jax.scipy.special import logsumexp
 
 from tengri._cache_keys import KeyPolicy, content, derive_key, exclude
 from tengri.components.lyc import lyc_shares
+from tengri.components.nebular._component_params import NEBULAR_STANDARD_PARAMS
 from tengri.components.nebular._constants import _LOG10_ZSUN
 from tengri.components.nebular._default_nitrogen import NITROGEN_MODES, relation_offset
-from tengri.components.nebular._line_ingest import catalog_air_to_vacuum
+from tengri.components.nebular._line_ingest import (
+    cloudy_labels_to_vacuum,
+)
+from tengri.components.nebular._params import (
+    CUE_GAS_EXTRA_PARAMS,
+    CUE_IONSPEC_PARAMS,
+    DEFAULT_GAS_LOGCO,
+    DEFAULT_GAS_LOGN,
+    DEFAULT_GAS_LOGNO,
+    DEFAULT_NEB_FDUST_FRAC,
+    DEFAULT_NEB_FESC,
+    DEFAULT_NEB_FESC_LYA,
+    DEFAULT_NEB_LOGU,
+)
 from tengri.components.nebular._recombination_coeffs import lyc_dust_escape_factor
 from tengri.components.nebular._shared import (
+    NebularBackendDefaults,
     apply_lya_escape,
     interp_continuum_with_freefree_tail,
     render_nebular_lines,
 )
+from tengri.config.exceptions import CueIonizingShapeWarning
 from tengri.config.settings import CUE_FULL_CATALOG_DEFAULT
 from tengri.utils.host_array import device_table, host_array
 
@@ -145,12 +161,29 @@ _LOG_LSUN = host_array(math.log10(_LSUN_ERG))
 _LOG_4PI = host_array(math.log10(4.0 * math.pi))
 _LOG_C = host_array(math.log10(_C_CGS))
 
-# Maximum SSP age contributing to nebular emission. Re-exported from
-# ionizing_spectrum.MAX_NEB_LOG_AGE so the precompute (which lives there)
-# and the downstream forward filter (here) share one source of truth.
-from tengri.components.nebular.ionizing_spectrum import (
-    MAX_NEB_LOG_AGE as _MAX_NEB_LOG_AGE,
+# 100 Myr, the cutoff ``lyc_max_age_yr=1e8`` selects. Kept importable from here; the
+# precompute lives in ionizing_spectrum, and the age mask below reads the same cutoff
+# from the backend, so the table and the forward filter cannot disagree.
+from tengri.components.nebular._balmer_series import (
+    BALMER_SERIES_N_FIRST,
+    BALMER_SERIES_N_MAX_DEFAULT,
+    HBETA_VACUUM_AA,
+    balmer_series_arrays,
+    balmer_series_sigma_frac,
+    validate_balmer_series_n_max,
 )
+from tengri.components.nebular.ionizing_spectrum import (
+    _CLIP_RANGES,
+    IONSPEC_NAMES,
+    LYC_ALL_AGES,
+    MAX_NEB_LOG_AGE as _MAX_NEB_LOG_AGE,  # noqa: F401  (re-exported for importers)
+    clamp_ionspec_straight_through,
+    lyc_max_log_age,
+    validate_lyc_max_age_yr,
+)
+
+# SSP fingerprints whose young-composite shape has been checked against Cue's range.
+_SHAPE_CHECKED: dict[int, dict] = {}
 
 # Flag to track whether the ionspec defaults warning has been issued (once per process)
 _IONSPEC_DEFAULT_WARNED: bool = False
@@ -330,6 +363,12 @@ class CueWeights(NamedTuple):
         Actual number of output lines per sub-network.
     batched_sort_idx : ndarray, shape (n_total_lines,)
         Wavelength sort indices for line ordering.
+    line_emul_sigma_frac : ndarray, shape (n_lines_total,), float32, or None
+        Fractional 1-sigma emulator error per line [dimensionless], in the
+        catalog (sorted) order of ``sorted_line_wav``. Provenance: upstream
+        Cue ``nn_stats_v0.pkl``, ``1 / SN_quantile[1]`` per line (the convention
+        of upstream ``cue.utils.sigma_line_for_fsps``). ``None`` when the
+        weights file predates this key.
 
     Notes
     -----
@@ -362,6 +401,7 @@ class CueWeights(NamedTuple):
     batched_spec_shift: jnp.ndarray = None  # (16, max_lines)
     batched_n_lines: tuple = None  # tuple of int (actual n_lines per net)
     batched_sort_idx: jnp.ndarray = None  # (n_total_lines,) wavelength sort
+    line_emul_sigma_frac: jnp.ndarray = None  # (n_lines_total,) float32 fractional 1-sigma
 
 
 # ── Weight loading ────────────────────────────────────────────────
@@ -502,7 +542,16 @@ def _load_cue_weights_eager(npz_path: str) -> CueWeights:
     caller. The docstring above already promised ``JIT-compatible: no``; this
     enforces it instead of trusting every call site to honor it.
     """
-    npz = dict(np.load(npz_path, allow_pickle=True))
+    npz = dict(np.load(npz_path, allow_pickle=False))
+    # The file stores the emulator in float32. Widen those arrays once, here, to float64:
+    # the widening is exact, and the process dtype is applied at the device boundary,
+    # so a float64 trace runs the network in float64 and an x64-off process narrows back
+    # to the same float32 values it always used. The per-line sigma is a host output,
+    # cast by its own loader.
+    npz = {
+        k: (np.asarray(v, dtype=np.float64) if v.dtype == np.float32 else v)
+        for k, v in npz.items()
+    }
 
     # Line sub-networks
     line_nets = []
@@ -543,17 +592,19 @@ def _load_cue_weights_eager(npz_path: str) -> CueWeights:
         """Pad a 1D array to target shape."""
         return np.pad(arr, (0, target - arr.shape[0]), constant_values=fill)
 
-    # The file stores Cloudy's AIR labels (6562.80, 5006.84, ...). Convert them
-    # exactly once, here; everything downstream is vacuum. The conversion is
-    # monotonic, so the sort order below is unchanged.
-    nn_line_wav = catalog_air_to_vacuum(npz["nn_line_wavelength"])
+    # The file stores Cloudy's AIR labels (6562.80, 5006.84, ..., and the
+    # infrared ones: Pa-alpha 18751.0, [Ne II] 12.8101 micron). Convert them
+    # exactly once, here; everything downstream is vacuum. Its [O II] 7320/7330
+    # blend labels go to the line list's vacuum blend centers (#3113). The
+    # conversion is monotonic, so the sort order below is unchanged.
+    nn_line_wav = cloudy_labels_to_vacuum(npz["nn_line_wavelength"])
 
     return CueWeights(
         line_nets=tuple(line_nets),
         cont_net=cont_net,
         line_names=_LINE_NAMES,
         line_wav_selections=tuple(line_wav_sels),
-        sorted_line_wav=catalog_air_to_vacuum(npz["sorted_line_wavelength"]),
+        sorted_line_wav=cloudy_labels_to_vacuum(npz["sorted_line_wavelength"]),
         nn_line_wav=nn_line_wav,
         line_old_idx=np.asarray(npz["line_old_idx"]),
         cont_wav=np.asarray(npz["cont_wavelength"]),
@@ -574,7 +625,27 @@ def _load_cue_weights_eager(npz_path: str) -> CueWeights:
         batched_spec_shift=np.stack([_pad1d(n.log_spec_shift, max_lines) for n in nets]),
         batched_n_lines=tuple(n.pca_components.shape[1] for n in nets),
         batched_sort_idx=np.argsort(nn_line_wav),
+        line_emul_sigma_frac=_load_line_emul_sigma(npz),
     )
+
+
+def _load_line_emul_sigma(npz: dict) -> np.ndarray | None:
+    """Read the per-line emulator error, or ``None`` for a pre-#2941 weights file.
+
+    Parameters
+    ----------
+    npz : dict
+        Loaded npz contents, keyed by array name.
+
+    Returns
+    -------
+    ndarray or None
+        Float32 array, shape (n_lines_total,), in ``sorted_line_wav`` order, or
+        ``None`` when the key is absent.
+    """
+    if "line_emul_sigma_frac" not in npz:
+        return None
+    return np.asarray(npz["line_emul_sigma_frac"], dtype=np.float32)
 
 
 # ── Neural network forward pass (pure JAX, JIT-compatible) ────────
@@ -679,17 +750,38 @@ def _speculator_log_spectrum(
 CUE_NITROGEN_MODES: tuple[str, ...] = NITROGEN_MODES
 
 
+def _param_input(value) -> jnp.ndarray:
+    """A Cue input in the dtype of its parameter.
+
+    ``jnp.result_type`` canonicalizes to the process dtype, so a Python float or a
+    float64 array becomes float64 under x64 and float32 with x64 off, exactly as the
+    former hard ``float32`` cast did in the x64-off process. A float32 parameter
+    stays float32 under x64. The dtype is strong, so it promotes nothing.
+
+    Parameters
+    ----------
+    value : array_like
+        One Cue input parameter, scalar or array.
+
+    Returns
+    -------
+    jnp.ndarray
+        ``value`` as a strongly typed array in its own (canonical) dtype.
+    """
+    return jnp.asarray(value, dtype=jnp.result_type(value))
+
+
 def _effective_gas_logno(p: dict, nitrogen: str = "absolute") -> jnp.ndarray:
     """The absolute [N/O] fed to the network (#2693).
 
     ``"absolute"``: ``gas_logno`` itself, untouched (Li+2025's parameterization).
     A relation name: that relation at ``gas_logz`` plus ``gas_logno``.
     """
-    gas_logno = jnp.asarray(p["gas_logno"], dtype=jnp.float32)
+    gas_logno = _param_input(p["gas_logno"])
     if nitrogen == "absolute":
         return gas_logno
-    gas_logz = jnp.asarray(p["gas_logz"], dtype=jnp.float32)
-    return relation_offset(nitrogen, gas_logz).astype(jnp.float32) + gas_logno
+    gas_logz = _param_input(p["gas_logz"])
+    return relation_offset(nitrogen, gas_logz).astype(gas_logno.dtype) + gas_logno
 
 
 def _logq_from_logu(
@@ -1054,7 +1146,52 @@ _YOUNG_LOG_AGE_MAX: float = 7.0  # 10 Myr
 # ── Cue backend: NN emulator of CLOUDY's nebular emission ─────────
 
 
-class CueBackend:
+class _BalmerExtension(NamedTuple):
+    """Static (numpy) description of the Balmer lines appended to Cue's sorted catalog."""
+
+    hbeta_index: int
+    wavelength: np.ndarray
+    ratio: np.ndarray
+    sensitivity: np.ndarray
+    names: tuple
+
+
+def _build_balmer_extension(sorted_wav: np.ndarray, n_max: int | None) -> _BalmerExtension | None:
+    """Locate H-beta in the sorted catalog and tabulate the lines appended after it."""
+    if n_max is None or n_max < BALMER_SERIES_N_FIRST:
+        return None
+    hbeta_index = int(np.argmin(np.abs(sorted_wav - HBETA_VACUUM_AA)))
+    if abs(float(sorted_wav[hbeta_index]) - HBETA_VACUUM_AA) > 0.1:
+        raise ValueError(
+            f"Cue catalog has no H-beta within 0.1 A of {HBETA_VACUUM_AA} A "
+            f"(nearest {float(sorted_wav[hbeta_index])} A); cannot anchor the Balmer series."
+        )
+    n_upper, wavelength, ratio, sensitivity = balmer_series_arrays(n_max)
+    return _BalmerExtension(
+        hbeta_index,
+        wavelength,
+        ratio,
+        sensitivity,
+        tuple(f"H{int(n)}" for n in n_upper),
+    )
+
+
+#: Cue's ionizing-spectrum and gas overrides, forwarded when a caller sets them in ``params``.
+_CUE_PARAM_OVERRIDE_KEYS: tuple[str, ...] = (
+    "ionspec_index1",
+    "ionspec_index2",
+    "ionspec_index3",
+    "ionspec_index4",
+    "ionspec_logLratio1",
+    "ionspec_logLratio2",
+    "ionspec_logLratio3",
+    "gas_logn",
+    "gas_logno",
+    "gas_logco",
+)
+
+
+class CueBackend(NebularBackendDefaults):
     """Cue neural net emulator backend for nebular emission.
 
     Loads pre-trained Speculator network weights and predicts nebular
@@ -1078,11 +1215,25 @@ class CueBackend:
     default_gas_logqion : float, optional
         Default log10(Q_H) normalization [log10(photons/s)] when not specified
         per call. Default: 49.1 (typical for young stellar populations).
+    balmer_series_n_max : int or None, optional
+        Highest hydrogen Balmer upper level appended to the full catalog above
+        Cue's last native line (H10), from 10 to 50; ``None`` (or 10) appends
+        none. Default 50. The legacy 128-line subset is never extended.
 
     Notes
     -----
     **JIT-compatible**: Methods return JAX arrays suitable for JIT compilation.
     Neural network forward passes are pure functions with no side effects.
+
+    **Balmer series above H10**: the lines H11 to ``balmer_series_n_max`` carry
+    :math:`L(\\mathrm{H}n) = R_n\\,L(\\mathrm{H}\\beta)` with :math:`R_n` the
+    Case-B emissivity ratio of Storey & Hummer (1995) at 10^4 K and 10^2 cm^-3,
+    taken from H-beta after the escape and dust factors so the added lines carry
+    them too. They follow the native lines of the full catalog in order of ``n``,
+    so every native index (``line_old_idx``) is unchanged. Approximation: fixed
+    :math:`(T_e, n_e)`; the ratios change by up to
+    6.7% for :math:`n \\le 24` and 27% at :math:`n = 50` over 5000-20000 K and
+    :math:`n_e` = 10^2-10^3 cm^-3 (``tengri.components.nebular._balmer_series``).
 
     **Precomputation**: If ``ssp_data`` is provided, ionizing spectrum
     parameters are precomputed once at init time via
@@ -1105,7 +1256,22 @@ class CueBackend:
     for nearby star formation histories). A flat [O III]/H-beta against
     ``neb_logU`` therefore reflects the SSP-derived shape, not a dead input; the
     wiring is guarded by ``tests/components/nebular/test_cue_logu_response.py``.
-    Values outside the trained range are passed to the network unclipped.
+    Values of the gas-property inputs outside the trained range are passed to the
+    network unclipped.
+
+    **Ionizing-shape range and SSP requirement**: the 7 ionizing-shape inputs
+    (``ionspec_index1..4``, ``ionspec_logLratio1..3``) were trained inside the
+    box held in ``ionizing_spectrum._CLIP_RANGES`` (the Cue reference code's
+    range, which differs from Li et al. 2025, arXiv:2405.04598, Table 1 in two
+    floors; see the comment there). The shape tengri derives from the SSP
+    is clamped to that box (a straight-through clamp: value equal to the input
+    and gradient unchanged wherever the shape is inside it) before the network,
+    and :class:`~tengri.config.exceptions.CueIonizingShapeWarning` is issued at
+    build when a constant-SFR young composite of the SSP leaves it. Use an SSP
+    whose Lyman continuum below 912 Å is densely sampled (for example
+    ``fsps_mist_c3k_a_chabrier`` or ``fsps_prsc_miles_chabrier``); the
+    ionizing-shape fit needs points in each of the four segments
+    (1-228, 228-353, 353-504 and 504-912 Å).
 
     **Calling conventions**: Two modes are supported:
 
@@ -1118,6 +1284,87 @@ class CueBackend:
 
     """
 
+    config_name: ClassVar[str] = "cue"
+    supports_split_sed: ClassVar[bool] = True
+    line_fraction_policy: ClassVar[bool] = True
+    reads: ClassVar[tuple[str, ...]] = ("lnu_age", "ssp_ages_yr")
+    carries_freefree: ClassVar[bool] = True
+    additive: ClassVar[bool] = True
+    requires_instance: ClassVar[bool] = True
+    caches_filters: ClassVar[bool] = True
+
+    def call_kwargs(self, state, params, common: dict) -> dict:
+        """Cue's keyword surface for one evaluation: shared kwargs, stellar population, overrides.
+
+        The population is SSP-derived when upstream publishes ``age_weights`` and
+        ``ssp_ages_yr``, so the ionizing-spectrum shape and Q_H both follow the
+        stellar population (the legacy ``predict_line_fluxes`` parity). Otherwise
+        it falls back to the ``gas_logqion`` shortcut, or to Cue's own defaults
+        when neither is published. ``ionspec_*`` and ``gas_*`` values in ``params``
+        are forwarded. ``common`` is never mutated.
+
+        Parameters
+        ----------
+        state : ForwardState
+            Current pipeline state (age weights, ages and ``log_nion``).
+        params : Mapping
+            Prefix-sliced parameter dict this component sees.
+        common : dict
+            The component's shared kwargs.
+
+        Returns
+        -------
+        dict
+            Keyword arguments for :meth:`predict_nebular_sed`,
+            :meth:`predict_nebular_line_luminosities` and :meth:`predict_nebular_split`.
+        """
+        age_weights = state.derived.get("age_weights")
+        ssp_ages_yr = state.derived.get("ssp_ages_yr")
+        population: dict = {}
+        if "gas_logqion" in params:
+            population["gas_logqion"] = jnp.asarray(params["gas_logqion"])
+        elif age_weights is not None and ssp_ages_yr is not None:
+            population["ssp_weights"] = jnp.asarray(age_weights)
+            population["ssp_log_ages_yr"] = jnp.log10(jnp.asarray(ssp_ages_yr))
+        else:
+            log_nion = state.derived.get("log_nion")
+            if log_nion is not None:
+                population["gas_logqion"] = jnp.maximum(log_nion, 0.0)
+        overrides = {
+            key: jnp.asarray(params[key]) for key in _CUE_PARAM_OVERRIDE_KEYS if key in params
+        }
+        call = dict(common)
+        # Cue's low-level path defaults; ``mix_dig_emission`` names them explicitly.
+        call.setdefault("ssp_weights", None)
+        call.setdefault("ssp_log_ages_yr", None)
+        call.update(population)
+        call.update(overrides)
+        return call
+
+    @classmethod
+    def line_catalog_kwargs(cls, *, full_catalog: bool) -> dict:
+        """The 128-line Cloudy/FSPS subset, or the full ~271-species catalog on request (#303)."""
+        return {"cloudyfsps_only": not full_catalog}
+
+    def extra_derived(self, common: dict, params) -> dict:
+        """Publish ``neb_log_no``: the absolute [N/O] Cue is fed (#2693)."""
+        return {
+            "neb_log_no": self.effective_log_no(
+                neb_logZ_gas=common["neb_logZ_gas"],
+                gas_logno=jnp.asarray(params.get("gas_logno", DEFAULT_GAS_LOGNO)),
+                **({"gas_logz": jnp.asarray(params["gas_logz"])} if "gas_logz" in params else {}),
+            )
+        }
+
+    def split_nebular(self, call: dict, template_data):
+        """Return ``(continuum, line_wave, line_lum)`` from :meth:`predict_nebular_split`."""
+        return self.predict_nebular_split(**call, template_data=template_data)
+
+    @classmethod
+    def parameters(cls) -> list:
+        """Free-parameter declarations this backend contributes [see class docs]."""
+        return [*NEBULAR_STANDARD_PARAMS, *CUE_IONSPEC_PARAMS, *CUE_GAS_EXTRA_PARAMS]
+
     #: erg/s per [Lsun] for **this backend's** line catalog, read by
     #: :class:`~tengri.components.nebular.component.NebularSEDComponent` at the
     #: one seam that publishes ``line_lums`` in erg/s (#1559).
@@ -1129,18 +1376,52 @@ class CueBackend:
     #: which is exactly the kind of error that survives.
     lsun_erg: float = _LSUN_ERG
 
+    @classmethod
+    def from_spec(cls, spec, ssp_data):
+        """Build the Cue backend that a model spec selects.
+
+        Parameters
+        ----------
+        spec : Parameters
+            Model spec. Reads ``cue_weights_path`` and the optional ``cue_nitrogen``,
+            ``cue_lyc_max_age_yr`` and ``cue_balmer_series_n_max`` values.
+        ssp_data : SSPData
+            Stellar grid the emulator is evaluated on.
+
+        Returns
+        -------
+        CueBackend
+            The backend instance.
+        """
+        return cls(
+            spec.cue_weights_path,
+            ssp_data=ssp_data,
+            nitrogen=getattr(spec, "cue_nitrogen", "absolute"),
+            lyc_max_age_yr=getattr(spec, "cue_lyc_max_age_yr", "all"),
+            balmer_series_n_max=getattr(
+                spec, "cue_balmer_series_n_max", BALMER_SERIES_N_MAX_DEFAULT
+            ),
+        )
+
     def __init__(
         self,
         weights_path: str,
         ssp_data=None,
         default_gas_logqion: float = 49.1,
         nitrogen: str = "absolute",
+        lyc_max_age_yr: str | float = LYC_ALL_AGES,
+        balmer_series_n_max: int | None = BALMER_SERIES_N_MAX_DEFAULT,
     ) -> None:
         if nitrogen not in CUE_NITROGEN_MODES:
             raise ValueError(
                 f"CueBackend nitrogen={nitrogen!r}: expected one of {CUE_NITROGEN_MODES}."
             )
         self.nitrogen = nitrogen
+        # Oldest stellar age whose ionizing photons are counted: 'all' or an age [yr].
+        # The table below is built under the same cutoff and the age mask in
+        # ``_compute_weighted_cue_params`` reads it, so the two cannot drift apart.
+        self.lyc_max_age_yr = validate_lyc_max_age_yr(lyc_max_age_yr)
+        self._lyc_max_log_age = lyc_max_log_age(self.lyc_max_age_yr)
         self.name = "cue"
         self.has_free_params = True
         self.has_continuum = True
@@ -1153,6 +1434,11 @@ class CueBackend:
         # inside a jit trace would be handed to the *next* trace (#1631).
         self._line_sort_idx = np.argsort(self.weights.nn_line_wav)
         self._cont_sort_idx = np.argsort(self.weights.cont_wav)
+        self.balmer_series_n_max = validate_balmer_series_n_max(balmer_series_n_max)
+        self._balmer = _build_balmer_extension(
+            np.asarray(self.weights.nn_line_wav)[np.asarray(self.weights.batched_sort_idx)],
+            self.balmer_series_n_max,
+        )
 
         # Precompute ionizing spectrum parameters from SSP if provided.
         # These serve as defaults when ionspec params are not explicitly
@@ -1170,7 +1456,14 @@ class CueBackend:
         """Precompute ionizing spectrum parameters for all SSP (met, age)."""
         import numpy as np
 
-        from tengri.components.nebular.ionizing_spectrum import precompute_ionizing_params_table
+        from tengri.components.nebular.ionizing_spectrum import (
+            precompute_ionizing_params_table,
+            require_ionizing_coverage,
+        )
+
+        # Coverage check (#3417, shared helper #3444), first so that no table or cache work
+        # runs on a grid that cannot give one. A truncated grid is refused, not read as dark.
+        require_ionizing_coverage(ssp_data.ssp_wave, backend="cue (CueBackend)")
 
         # Metadata check (#1014): a grid flagged nebular-included is refused
         # outright, BEFORE the Q_H heuristic below: the retained-LyC wNE
@@ -1202,17 +1495,35 @@ class CueBackend:
                 "     baked-in nebular backend already models the lines."
             )
 
+        ssp_flux_np = np.array(ssp_data.ssp_flux)
+        self._alpha_fe_table_node = None
+        if ssp_flux_np.ndim == 4:
+            # A 4D ([alpha/Fe]-axis) library (#226): the ionizing-parameter tables are fitted per
+            # (Z, age) from ONE [alpha/Fe] slab, the node nearest solar, so the nebular ionizing
+            # spectrum is that of the solar-scaled templates whatever met_alpha_fe is sampled. The
+            # Lyman-continuum shape of the young, hot stars that set Q_H and the ionizing slopes
+            # depends weakly on [alpha/Fe] next to its dependence on Z and age; the stellar
+            # continuum and lines of the 4D cube are still interpolated at met_alpha_fe by the
+            # stellar component. Recorded in ``_alpha_fe_table_node`` so a record can state the
+            # approximation.
+            alpha_nodes = np.array(ssp_data.ssp_alpha_fe)
+            k = int(np.argmin(np.abs(alpha_nodes)))
+            ssp_flux_np = ssp_flux_np[:, k]
+            self._alpha_fe_table_node = float(alpha_nodes[k])
         result = precompute_ionizing_params_table(
             np.array(ssp_data.ssp_wave),
-            np.array(ssp_data.ssp_flux),
+            ssp_flux_np,
             np.array(ssp_data.ssp_lgmet),
             ssp_log_age_yr=np.array(ssp_data.ssp_lg_age_gyr) + 9.0,
+            max_log_age=self._lyc_max_log_age,
         )
         self._ionspec_table = jnp.array(result["ionspec_table"])
         self._logqion_table = jnp.array(result["logqion_table"])
         self._seglum_table = jnp.array(result["seglum_table"])
         self._ssp_lgmet = jnp.array(ssp_data.ssp_lgmet)
         self._ssp_log_age_yr = jnp.array(ssp_data.ssp_lg_age_gyr) + 9.0
+
+        self._warn_if_shape_outside_trained_box(result)
 
         # wNE SSP detection: young stellar populations (< 10 Myr) in a bare SSP
         # produce log10(Q_H) ~ 47–50.  If the maximum across all metallicities for
@@ -1245,7 +1556,7 @@ class CueBackend:
                     "     use Cue (star_forming_photometry, quiescent_z0,\n"
                     "     stochastic_sfh_jwst, agn_panchromatic) need a\n"
                     "     file like fsps_prsc_miles_chabrier.h5. Download with:\n"
-                    "         from tengri.data import download_ssp\n"
+                    "         from tengri import download_ssp\n"
                     "         path = download_ssp('fsps_prsc_miles_chabrier.h5')\n"
                     "     then  load_ssp_data(str(path)). See\n"
                     "     tengri.data.list_remote_ssps() for the full catalog.\n"
@@ -1258,6 +1569,69 @@ class CueBackend:
                     warnings.warn(msg, CueWNESSPWarning, stacklevel=3)
                 else:
                     raise CueWNESSPError(msg)
+
+    def _warn_if_shape_outside_trained_box(self, table: dict) -> None:
+        """Warn once per SSP when its young-population shape leaves Cue's range.
+
+        Builds a constant-star-formation composite over the bins that feed Cue
+        (every age, or those up to ``lyc_max_age_yr``) at each SSP metallicity (one vectorized
+        call), combines the SSP shapes exactly as the forward model does, and
+        compares the unclamped result to ``_CLIP_RANGES`` (the Cue reference
+        code's training range). Individual old or extreme nodes of a dense grid
+        saturate routinely and carry no weight, so the composite, not the node
+        table, is what is checked. The verdict is memoized per SSP (keyed on the
+        process-wide memoized ionizing table, which is one object per SSP fingerprint),
+        so a repeated build neither recomputes nor repeats the warning.
+        """
+        if id(table) in _SHAPE_CHECKED:
+            return
+        _SHAPE_CHECKED[id(table)] = table  # holding the table keeps its id unique
+        ages = np.asarray(self._ssp_log_age_yr)
+        young = (
+            np.ones(ages.shape, dtype=bool)
+            if self._lyc_max_log_age is None
+            else ages <= self._lyc_max_log_age
+        )
+        if not young.any():
+            return
+        w = jnp.asarray(np.where(young, np.gradient(10.0**ages), 0.0))
+        lgmet = jnp.asarray(self._ssp_lgmet)
+        # One traced program (#2914): the bare vmap dispatched its ~130 primitives as
+        # separate XLA compiles, each below the persistent cache's floor.
+        composite = jax.jit(
+            jax.vmap(lambda z: self._weighted_cue_params_raw(w, jnp.asarray(ages), z))
+        )
+        raw = composite(lgmet)
+        lgmet_np = np.asarray(lgmet)
+        worst: dict[str, tuple[float, float]] = {}
+        for name in IONSPEC_NAMES:
+            lo, hi = _CLIP_RANGES[name]
+            v = np.asarray(raw[name], dtype=np.float64)
+            miss = np.where(np.isfinite(v), np.maximum(lo - v, v - hi), 0.0)
+            if (miss > 0).any():
+                i = int(np.argmax(miss))
+                worst[name] = (float(v[i]), float(lgmet_np[i]))
+        if not worst:
+            return
+        lines = "\n".join(
+            f"  {name} = {v:.3g} at log10(Z) = {z:.2f}; trained range "
+            f"[{_CLIP_RANGES[name][0]:g}, {_CLIP_RANGES[name][1]:g}]"
+            for name, (v, z) in worst.items()
+        )
+        warnings.warn(
+            "The ionizing shape fitted to this SSP lies outside the range Cue was "
+            "trained on (Cue reference code bounds; Li et al. 2025, "
+            "arXiv:2405.04598) for a constant-SFR young population:\n"
+            f"{lines}\n"
+            "The parameter is clamped to the nearest trained bound before the "
+            "network, so the emulator is not extrapolated, but the nebular "
+            "emission then reflects the clamped shape, not the SSP's. Use an SSP "
+            "with a densely sampled Lyman continuum below 912 A, e.g. "
+            "fsps_mist_c3k_a_chabrier or fsps_prsc_miles_chabrier, or pass "
+            "explicit ionspec_* values.",
+            CueIonizingShapeWarning,
+            stacklevel=3,
+        )
 
     def get_ionizing_params_at(
         self,
@@ -1328,13 +1702,13 @@ class CueBackend:
         ssp_weights=None,
         ssp_log_ages_yr=None,
         log_z=None,
-        neb_logU=-3.0,
+        neb_logU=DEFAULT_NEB_LOGU,
         neb_logZ_gas=None,
         gas_logu=None,
-        gas_logn=2.0,
+        gas_logn=DEFAULT_GAS_LOGN,
         gas_logz=None,
-        gas_logno=0.0,
-        gas_logco=0.0,
+        gas_logno=DEFAULT_GAS_LOGNO,
+        gas_logco=DEFAULT_GAS_LOGCO,
         gas_logqion=None,
         ionspec_index1=None,
         ionspec_index2=None,
@@ -1445,36 +1819,36 @@ class CueBackend:
         # explicitly. Matches ``predict_nebular_line_luminosities``'s own
         # default below.
         cloudyfsps_only=not CUE_FULL_CATALOG_DEFAULT,
-        neb_fesc=0.0,
-        neb_fesc_lya=0.0,
-        neb_fdust_frac=0.0,
+        neb_fesc=DEFAULT_NEB_FESC,
+        neb_fesc_lya=DEFAULT_NEB_FESC_LYA,
+        neb_fdust_frac=DEFAULT_NEB_FDUST_FRAC,
         template_data=None,
     ):
         """Low-level line prediction from resolved param dict."""
         weights = template_data if template_data is not None else self.weights
         nn_params = _prepare_nn_params(
-            jnp.asarray(p["ionspec_index1"], dtype=jnp.float32),
-            jnp.asarray(p["ionspec_index2"], dtype=jnp.float32),
-            jnp.asarray(p["ionspec_index3"], dtype=jnp.float32),
-            jnp.asarray(p["ionspec_index4"], dtype=jnp.float32),
-            jnp.asarray(p["ionspec_logLratio1"], dtype=jnp.float32),
-            jnp.asarray(p["ionspec_logLratio2"], dtype=jnp.float32),
-            jnp.asarray(p["ionspec_logLratio3"], dtype=jnp.float32),
-            jnp.asarray(p["gas_logu"], dtype=jnp.float32),
-            jnp.asarray(p["gas_logn"], dtype=jnp.float32),
-            jnp.asarray(p["gas_logz"], dtype=jnp.float32),
+            _param_input(p["ionspec_index1"]),
+            _param_input(p["ionspec_index2"]),
+            _param_input(p["ionspec_index3"]),
+            _param_input(p["ionspec_index4"]),
+            _param_input(p["ionspec_logLratio1"]),
+            _param_input(p["ionspec_logLratio2"]),
+            _param_input(p["ionspec_logLratio3"]),
+            _param_input(p["gas_logu"]),
+            _param_input(p["gas_logn"]),
+            _param_input(p["gas_logz"]),
             _effective_gas_logno(p, self.nitrogen),
-            jnp.asarray(p["gas_logco"], dtype=jnp.float32),
+            _param_input(p["gas_logco"]),
         )
         gas_logq = _logq_from_logu(
-            jnp.asarray(p["gas_logu"], dtype=jnp.float32),
-            jnp.asarray(p["gas_logn"], dtype=jnp.float32),
+            _param_input(p["gas_logu"]),
+            _param_input(p["gas_logn"]),
         )
         wav, lum = predict_all_lines(
             nn_params,
             weights,
             gas_logq,
-            jnp.asarray(p["gas_logqion"], dtype=jnp.float32),
+            _param_input(p["gas_logqion"]),
         )
         # Apply nebular emission scaling from ionizing photon loss.
         # Following CIGALE nebular.py, use the k-factor (Inoue 2011) which
@@ -1486,12 +1860,24 @@ class CueBackend:
         k = lyc_dust_escape_factor(neb_fesc, _f_dust)
         lum = lum * k
         # Apply Lyα-specific resonant scattering escape via the shared helper.
-        # This multiplies Lyα by (1 - neb_fesc_lya) after k_factor was already applied.
+        # This multiplies Lyα by neb_fesc_lya after k_factor was already applied.
         lum = apply_lya_escape(lum, wav, neb_fesc_lya)
         if cloudyfsps_only:
             old_idx = weights.line_old_idx
             return wav[old_idx], lum[old_idx]
-        return wav, lum
+        ext = self._balmer
+        if ext is None:
+            return wav, lum
+        added = lum[ext.hbeta_index] * jnp.asarray(ext.ratio, dtype=lum.dtype)
+        lum_all = jnp.concatenate([lum, added])
+        xp = np if isinstance(wav, np.ndarray) else jnp
+        wav_all = xp.concatenate([wav, ext.wavelength])
+        return wav_all, lum_all
+
+    @property
+    def balmer_series_line_names(self) -> tuple[str, ...]:
+        """Names (``'H11'``, ...) of the Balmer lines appended to the full catalog."""
+        return () if self._balmer is None else self._balmer.names
 
     def published_line_wavelengths(
         self, *, cloudyfsps_only: bool = not CUE_FULL_CATALOG_DEFAULT
@@ -1540,34 +1926,89 @@ class CueBackend:
         wav_sorted = np.asarray(weights.nn_line_wav)[np.asarray(weights.batched_sort_idx)]
         if cloudyfsps_only:
             return wav_sorted[np.asarray(weights.line_old_idx)]
-        return wav_sorted
+        ext = self._balmer
+        if ext is None:
+            return wav_sorted
+        return np.concatenate([wav_sorted, ext.wavelength])
+
+    def published_line_model_sigma(self, *, cloudyfsps_only: bool) -> np.ndarray | None:
+        """Fractional 1-sigma emulator error per published line, without a forward pass.
+
+        Optional generic backend hook: other nebular backends may implement a
+        method of this name later, and callers reach it with ``getattr``.
+
+        Parameters
+        ----------
+        cloudyfsps_only : bool
+            Select the legacy 128-line CLOUDY/FSPS-matched subset, as in
+            :meth:`published_line_wavelengths`. Pass the same value to both
+            methods so the arrays align line by line.
+
+        Returns
+        -------
+        ndarray, shape (n_lines,), float32, or None
+            Dimensionless fractional 1-sigma error on each line, in the same
+            order and length as ``published_line_wavelengths(cloudyfsps_only=...)``.
+            ``None`` when the weights carry no sigma (a weights file written
+            before ``line_emul_sigma_frac`` existed).
+
+        Raises
+        ------
+        ValueError
+            If the stored sigma does not have one entry per sorted line.
+
+        Notes
+        -----
+        **Trace-safe by construction**: like :meth:`published_line_wavelengths`,
+        every array here is plain ``numpy`` loaded from the weights file. The
+        stored array is already in the ``sorted_line_wav`` order, which is the
+        order :meth:`published_line_wavelengths` returns, so no reordering is
+        needed; the 128-line subset indexes it with ``line_old_idx``, the same
+        index the wavelengths use.
+        """
+        weights = self.weights
+        if weights.line_emul_sigma_frac is None:
+            return None
+        sigma = np.asarray(weights.line_emul_sigma_frac, dtype=np.float32)
+        if sigma.shape != np.shape(weights.sorted_line_wav):
+            raise ValueError(
+                f"line_emul_sigma_frac has shape {sigma.shape}, expected "
+                f"{np.shape(weights.sorted_line_wav)} (one entry per sorted line)"
+            )
+        if cloudyfsps_only:
+            return sigma[np.asarray(weights.line_old_idx)]
+        ext = self._balmer
+        if ext is None:
+            return sigma
+        added = balmer_series_sigma_frac(float(sigma[ext.hbeta_index]), ext.sensitivity)
+        return np.concatenate([sigma, added.astype(np.float32)])
 
     def _forward_continuum(self, p: dict, template_data=None):
         """Low-level continuum prediction from resolved param dict."""
         weights = template_data if template_data is not None else self.weights
         nn_params = _prepare_nn_params(
-            jnp.asarray(p["ionspec_index1"], dtype=jnp.float32),
-            jnp.asarray(p["ionspec_index2"], dtype=jnp.float32),
-            jnp.asarray(p["ionspec_index3"], dtype=jnp.float32),
-            jnp.asarray(p["ionspec_index4"], dtype=jnp.float32),
-            jnp.asarray(p["ionspec_logLratio1"], dtype=jnp.float32),
-            jnp.asarray(p["ionspec_logLratio2"], dtype=jnp.float32),
-            jnp.asarray(p["ionspec_logLratio3"], dtype=jnp.float32),
-            jnp.asarray(p["gas_logu"], dtype=jnp.float32),
-            jnp.asarray(p["gas_logn"], dtype=jnp.float32),
-            jnp.asarray(p["gas_logz"], dtype=jnp.float32),
+            _param_input(p["ionspec_index1"]),
+            _param_input(p["ionspec_index2"]),
+            _param_input(p["ionspec_index3"]),
+            _param_input(p["ionspec_index4"]),
+            _param_input(p["ionspec_logLratio1"]),
+            _param_input(p["ionspec_logLratio2"]),
+            _param_input(p["ionspec_logLratio3"]),
+            _param_input(p["gas_logu"]),
+            _param_input(p["gas_logn"]),
+            _param_input(p["gas_logz"]),
             _effective_gas_logno(p, self.nitrogen),
-            jnp.asarray(p["gas_logco"], dtype=jnp.float32),
+            _param_input(p["gas_logco"]),
         )
         gas_logq = _logq_from_logu(
-            jnp.asarray(p["gas_logu"], dtype=jnp.float32),
-            jnp.asarray(p["gas_logn"], dtype=jnp.float32),
+            _param_input(p["gas_logu"]),
+            _param_input(p["gas_logn"]),
         )
         return predict_continuum(
             nn_params,
             weights,
             gas_logq,
-            jnp.asarray(p["gas_logqion"], dtype=jnp.float32),
+            _param_input(p["gas_logqion"]),
         )
 
     def _compute_weighted_cue_params(
@@ -1575,17 +2016,44 @@ class CueBackend:
         ssp_weights: jnp.ndarray,
         ssp_log_ages_yr: jnp.ndarray,
         log_z: float,
-        neb_logU: float = -3.0,
+        neb_logU: float = DEFAULT_NEB_LOGU,
         neb_logZ_gas: float | None = None,
-        gas_logn: float = 2.0,
-        gas_logno: float = 0.0,
-        gas_logco: float = 0.0,
+        gas_logn: float = DEFAULT_GAS_LOGN,
+        gas_logno: float = DEFAULT_GAS_LOGNO,
+        gas_logco: float = DEFAULT_GAS_LOGCO,
+    ) -> dict:
+        """Derive Cue parameters from SSP weights, shape clamped to the trained box.
+
+        Runs :meth:`_weighted_cue_params_raw` and moves the seven ionizing-shape
+        parameters onto the Cue training range (``ionizing_spectrum._CLIP_RANGES``, the Cue
+        reference code's range) with a straight-through clamp, so the
+        emulator is never queried outside the range it was trained on. In-range
+        values and their gradients pass through bit-identically; out of range the
+        value is the bound and the gradient is the identity (not zeroed).
+
+        ``neb_logU``, ``gas_logn``, ``gas_logno`` and ``gas_logco`` pass through to the
+        returned dict unchanged (``gas_logu`` is ``neb_logU``); the SSP-derived
+        quantities and the other parameters are those of :meth:`_weighted_cue_params_raw`.
+        """
+        out = self._weighted_cue_params_raw(
+            ssp_weights, ssp_log_ages_yr, log_z, neb_logZ_gas=neb_logZ_gas
+        )
+        gas = dict(gas_logu=neb_logU, gas_logn=gas_logn, gas_logno=gas_logno, gas_logco=gas_logco)
+        i7 = clamp_ionspec_straight_through(jnp.stack([out[k] for k in IONSPEC_NAMES]))
+        return {**gas, **out, **{k: i7[j] for j, k in enumerate(IONSPEC_NAMES)}}
+
+    def _weighted_cue_params_raw(
+        self,
+        ssp_weights: jnp.ndarray,
+        ssp_log_ages_yr: jnp.ndarray,
+        log_z: float,
+        neb_logZ_gas: float | None = None,
     ) -> dict:
         """Derive Cue parameters from SSP weights.
 
-        Computes total Q_H by summing mass-weighted per-Msun Q_H over
-        young age bins, and picks the ionizing spectrum shape from the
-        dominant (highest Q_H × weight) age bin.
+        Computes total Q_H by summing mass-weighted per-Msun Q_H over every
+        SSP age bin (or those up to ``lyc_max_age_yr``), and the ionizing-spectrum
+        shape as the luminosity-weighted combination of the same bins.
 
         Parameters
         ----------
@@ -1595,14 +2063,8 @@ class CueBackend:
             log10(age/yr) of SSP age bins.
         log_z : float
             Stellar metallicity log10(Z) (absolute).
-        neb_logU : float
-            Ionization parameter log10(U).
         neb_logZ_gas : float or None
             Gas metallicity log10(Z) (absolute). None = tie to stellar.
-        gas_logn, gas_logno, gas_logco : float
-            Cue gas properties (defaults match Cue paper). ``gas_logno`` is
-            Cue's absolute [N/O], or under a ``nitrogen`` relation the offset
-            from that relation at the gas metallicity (0 = the relation; #2693).
 
         Returns
         -------
@@ -1618,7 +2080,12 @@ class CueBackend:
 
         # Vectorized, JIT-safe computation over all age bins.
         # Use jnp.where masks instead of boolean fancy indexing.
-        young_mask = ssp_log_ages_yr <= _MAX_NEB_LOG_AGE  # (n_age,) bool
+        # Which age bins count: all of them by default, those up to ``lyc_max_age_yr``
+        # otherwise (1e8 yr is the former 100 Myr cut, the same comparison as before).
+        if self._lyc_max_log_age is None:
+            counted_mask = jnp.ones(ssp_log_ages_yr.shape, dtype=bool)  # (n_age,) bool
+        else:
+            counted_mask = ssp_log_ages_yr <= self._lyc_max_log_age
 
         # Vectorize interpolate_ionizing_params over all ages at once.
         # ionspec_table is (n_met, n_age, 7), logqion_table is (n_met, n_age).
@@ -1649,7 +2116,7 @@ class CueBackend:
         # #1001 defense: non-finite table rows are sanitized (replaced with 0.0 log)
         # so they don't poison the exponent (0*exp(nan) is still nan).
         finite_q = jnp.isfinite(logqion_all)  # (n_age,)
-        valid = young_mask & (ssp_weights > 0) & finite_q  # (n_age,) bool
+        valid = counted_mask & (ssp_weights > 0) & finite_q  # (n_age,) bool
         logq_safe = jnp.where(finite_q, logqion_all, 0.0)
         w_valid = jnp.where(valid, ssp_weights, 0.0)
         lse = logsumexp(LN10 * logq_safe, b=w_valid)  # ln( sum w*10**logqion )
@@ -1697,7 +2164,7 @@ class CueBackend:
         w_pos = ssp_weights > 0  # (n_age,)
         log_w = jnp.where(w_pos, jnp.log10(jnp.where(w_pos, ssp_weights, 1.0)), -jnp.inf)
         finite_seg = jnp.isfinite(log_seglum_all)  # (n_age,4)
-        seg_valid = young_mask[:, None] & w_pos[:, None] & finite_seg
+        seg_valid = counted_mask[:, None] & w_pos[:, None] & finite_seg
         log_seg_w = jnp.where(
             seg_valid, log_w[:, None] + jnp.where(finite_seg, log_seglum_all, 0.0), -jnp.inf
         )  # (n_age,4)
@@ -1715,8 +2182,9 @@ class CueBackend:
         logLratio_eff = jnp.diff(log_seg_tot)  # (3,)
         i7_weighted = jnp.concatenate([alpha_eff, logLratio_eff])
 
-        # Degenerate (no valid ionizing bin): dominant-bin fallback, picked in LOG
-        # space so the index selection never materializes 10**logqion.
+        # Empty population (no counted bin with weight and a finite Q_H): dominant-bin
+        # fallback, picked in LOG space so the index selection never materializes
+        # 10**logqion.
         # total_logqion == -99 already zeros emission.
         log_terms = jnp.where(valid, logq_safe + log_w, -jnp.inf)  # (n_age,)
         i7 = jnp.where(any_valid, i7_weighted, ionspec_all[jnp.argmax(log_terms)])
@@ -1726,11 +2194,7 @@ class CueBackend:
         gas_logz_rel = gas_logz - _LOG10_ZSUN
 
         return dict(
-            gas_logu=neb_logU,
-            gas_logn=gas_logn,
             gas_logz=gas_logz_rel,
-            gas_logno=gas_logno,
-            gas_logco=gas_logco,
             gas_logqion=total_logqion,
             ionspec_index1=i7[0],
             ionspec_index2=i7[1],
@@ -1746,18 +2210,18 @@ class CueBackend:
         ssp_weights: jnp.ndarray | None = None,
         ssp_log_ages_yr: jnp.ndarray | None = None,
         log_z: float | None = None,
-        neb_logU: float = -3.0,
+        neb_logU: float = DEFAULT_NEB_LOGU,
         neb_logZ_gas: float | None = None,
-        neb_fesc: float = 0.0,
-        neb_fesc_lya: float = 0.0,
-        neb_fdust_frac: float = 0.0,
+        neb_fesc: float = DEFAULT_NEB_FESC,
+        neb_fesc_lya: float = DEFAULT_NEB_FESC_LYA,
+        neb_fdust_frac: float = DEFAULT_NEB_FDUST_FRAC,
         cloudyfsps_only: bool = not CUE_FULL_CATALOG_DEFAULT,
         # Cue-specific overrides (bypass SSP-derived params)
         gas_logu: float | None = None,
-        gas_logn: float = 2.0,
+        gas_logn: float = DEFAULT_GAS_LOGN,
         gas_logz: float | None = None,
-        gas_logno: float = 0.0,
-        gas_logco: float = 0.0,
+        gas_logno: float = DEFAULT_GAS_LOGNO,
+        gas_logco: float = DEFAULT_GAS_LOGCO,
         gas_logqion: float | None = None,
         ionspec_index1: float | None = None,
         ionspec_index2: float | None = None,
@@ -1845,7 +2309,7 @@ class CueBackend:
         ``ionspec_*`` are specified explicitly, they take precedence
         over SSP-derived values. Useful for direct parameter fitting.
 
-        **Escape fraction**: When ``neb_fesc > 0`` or ``neb_fesc_lya > 0``,
+        **Escape fraction**: When ``neb_fesc > 0`` or ``neb_fesc_lya < 1``,
         line luminosities are suppressed proportionally. This approximation
         assumes optically thin escape (energy-conserving).
 
@@ -1885,15 +2349,15 @@ class CueBackend:
         ssp_weights: jnp.ndarray | None = None,
         ssp_log_ages_yr: jnp.ndarray | None = None,
         log_z: float | None = None,
-        neb_logU: float = -3.0,
+        neb_logU: float = DEFAULT_NEB_LOGU,
         neb_logZ_gas: float | None = None,
-        neb_fesc: float = 0.0,
-        neb_fdust_frac: float = 0.0,
+        neb_fesc: float = DEFAULT_NEB_FESC,
+        neb_fdust_frac: float = DEFAULT_NEB_FDUST_FRAC,
         gas_logu: float | None = None,
-        gas_logn: float = 2.0,
+        gas_logn: float = DEFAULT_GAS_LOGN,
         gas_logz: float | None = None,
-        gas_logno: float = 0.0,
-        gas_logco: float = 0.0,
+        gas_logno: float = DEFAULT_GAS_LOGNO,
+        gas_logco: float = DEFAULT_GAS_LOGCO,
         gas_logqion: float | None = None,
         ionspec_index1: float | None = None,
         ionspec_index2: float | None = None,
@@ -1997,12 +2461,11 @@ class CueBackend:
         ssp_weights: jnp.ndarray | None = None,
         ssp_log_ages_yr: jnp.ndarray | None = None,
         log_z: float | None = None,
-        neb_logU: float = -3.0,
+        neb_logU: float = DEFAULT_NEB_LOGU,
         neb_logZ_gas: float | None = None,
-        neb_fesc: float = 0.0,
-        neb_fesc_lya: float = 0.0,
-        neb_fdust_frac: float = 0.0,
-        line_sigma_aa: float = 0.0,
+        neb_fesc: float = DEFAULT_NEB_FESC,
+        neb_fesc_lya: float = DEFAULT_NEB_FESC_LYA,
+        neb_fdust_frac: float = DEFAULT_NEB_FDUST_FRAC,
         line_sigma_kms: float = 0.0,
         template_data: Any | None = None,
         **neb_params,
@@ -2035,8 +2498,6 @@ class CueBackend:
             (#2436). Reduces nebular emission via the CIGALE k-factor
             (Inoue 2011), applied to the absolute f_dust share
             ``lyc_shares(neb_fesc, neb_fdust_frac)[1]``.
-        line_sigma_aa : float
-            Gaussian width for emission lines (Angstrom). 0 = delta function.
         template_data : Any | None, optional
             Cue weights object. When provided, overrides ``self.weights``
             for JIT purposes (threading as a runtime parameter instead of
@@ -2060,17 +2521,15 @@ class CueBackend:
         wavelength grid. For efficiency, parameters are resolved once and
         reused for both predictions (avoiding double computation).
 
-        **Line profiles**: Emission lines can be placed as Gaussians
-        (``line_sigma_aa > 0``) or delta functions (``line_sigma_aa = 0``).
-        Delta functions use nearest-pixel scatter-add with bin-width
-        averaging to produce proper flux units.
+        **Line profiles**: Emission lines are Gaussians of velocity width
+        ``line_sigma_kms`` integrated over the grid cells (width 0 puts a line in its cell).
 
         **Ionizing photon loss**: Controlled via ``neb_fesc`` (escape fraction)
         and ``neb_fdust_frac`` (fraction of the non-escaping budget dust
         absorbs, #2436). Both reduce nebular emission (lines + continuum) via
         the CIGALE k-factor (Inoue 2011), accounting for the recombination
         coefficient ratio (alpha_1 / alpha_B).
-        ``neb_fesc_lya`` applies additional Ly-alpha-specific suppression.
+        ``neb_fesc_lya`` applies additional Ly-alpha-specific scaling.
 
         """
         # One split (lines + continuum from the same resolved params, so no double
@@ -2091,12 +2550,9 @@ class CueBackend:
             **neb_params,
         )
 
-        # Add emission lines via the shared renderer: velocity triweight when
-        # ``line_sigma_kms > 0`` (Prospector-style intrinsic width), else the
-        # fixed-Å Gaussian / nearest-pixel delta fallbacks.
-        neb_sed = cont_lsun + render_nebular_lines(
-            line_wav, line_lum, ssp_wave, line_sigma_aa, line_sigma_kms
-        )
+        # Add emission lines via the shared renderer: Gaussians of the
+        # lines' velocity widths integrated over the grid cells (a width of 0 is a delta).
+        neb_sed = cont_lsun + render_nebular_lines(line_wav, line_lum, ssp_wave, line_sigma_kms)
 
         # Convert from internal Lsun/Hz to erg/s/Hz
         return neb_sed * _LSUN_ERG
@@ -2107,11 +2563,11 @@ class CueBackend:
         ssp_weights: jnp.ndarray | None = None,
         ssp_log_ages_yr: jnp.ndarray | None = None,
         log_z: float | None = None,
-        neb_logU: float = -3.0,
+        neb_logU: float = DEFAULT_NEB_LOGU,
         neb_logZ_gas: float | None = None,
-        neb_fesc: float = 0.0,
-        neb_fesc_lya: float = 0.0,
-        neb_fdust_frac: float = 0.0,
+        neb_fesc: float = DEFAULT_NEB_FESC,
+        neb_fesc_lya: float = DEFAULT_NEB_FESC_LYA,
+        neb_fdust_frac: float = DEFAULT_NEB_FDUST_FRAC,
         template_data: Any | None = None,
         **neb_params,
     ) -> tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray]:
@@ -2224,6 +2680,13 @@ _CUE_BACKEND_CACHE_KEY_POLICY: KeyPolicy = {
         "trained Speculator network weights define the emitted nebular lines + continuum"
     ),
     "default_gas_logqion": content("default ionizing-photon normalization"),
+    "nitrogen": content("meaning of gas_logno (absolute [N/O] or offset from a relation)"),
+    "lyc_max_age_yr": content("oldest stellar age whose ionizing photons are counted"),
+    "balmer_series_n_max": content("highest Balmer level appended to the full line catalog"),
+    "_balmer": exclude(
+        "static arrays derived from weights and balmer_series_n_max, both content-keyed"
+    ),
+    "_lyc_max_log_age": exclude("log10 of lyc_max_age_yr, which is already content-keyed"),
     "_line_sort_idx": exclude("argsort of weights.nn_line_wav; weights is already content-keyed"),
     "_cont_sort_idx": exclude("argsort of weights.cont_wav; weights is already content-keyed"),
     "_ionspec_table": exclude(
@@ -2358,6 +2821,8 @@ def _cue_weights_flatten(cw):
         # cache lookup, because aux equality compares with ``==`` which
         # returns an array on ndarray inputs. See issue #464.
         cw.line_wav_selections,
+        # Optional per-line emulator error (None for pre-#2941 weights files).
+        cw.line_emul_sigma_frac,
     )
     # Non-array aux: strings and int tuples only.
     aux_data = (cw.line_names, cw.batched_n_lines)
@@ -2389,6 +2854,7 @@ def _cue_weights_unflatten(aux_data, children):
         b_ssh,
         b_si,
         line_wav_selections,
+        line_emul_sigma_frac,
     ) = children
     line_names, batched_n_lines = aux_data
     return CueWeights(
@@ -2416,6 +2882,7 @@ def _cue_weights_unflatten(aux_data, children):
         batched_spec_shift=b_ssh,
         batched_n_lines=batched_n_lines,
         batched_sort_idx=b_si,
+        line_emul_sigma_frac=line_emul_sigma_frac,
     )
 
 

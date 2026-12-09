@@ -9,6 +9,7 @@ marginalization. Includes factory methods for common instruments.
 from __future__ import annotations
 
 import dataclasses
+import math
 
 import jax
 import jax.numpy as jnp
@@ -20,11 +21,41 @@ from tengri._cache_keys import (
     content,
     derive_key,
     exclude,
-    shape,
 )
-from tengri.observation.constants import ELINE_MODES
+from tengri.observation.banded import (
+    BandedMatrix,
+    banded_cholesky,
+    banded_to_dense,
+    dense_to_banded,
+)
+from tengri.observation.calibration_segments import (
+    CAL_PRIORS,
+    check_cal_scale_prior,
+    segment_ids,
+    window_mask,
+)
 from tengri.observation.spectrum import first_invalid_wavelength
 from tengri.parameters.priors import Distribution, Gaussian
+from tengri.utils.wave_unit import (
+    check_wavelength_plausible,
+    convert_spectral_flux,
+    to_angstrom,
+)
+
+
+def _x1d_flux_to_cgs(values: np.ndarray, unit: str | None, wave_aa: np.ndarray) -> np.ndarray:
+    """Convert one x1d flux column from its TUNIT to erg/s/cm2/Hz (#3544).
+
+    Raises
+    ------
+    ValueError
+        If the unit is missing or astropy cannot convert it to a flux density.
+    """
+    import astropy.units as u
+
+    if not unit:
+        raise ValueError("x1d flux column has no TUNIT; cannot tell its flux unit")
+    return convert_spectral_flux(values, unit, wave_aa, u.erg / u.s / u.cm**2 / u.Hz)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -34,7 +65,18 @@ class Spectroscopy:
     Parameters
     ----------
     wave_obs : jnp.ndarray
-        Observed-frame wavelength grid [Angstrom], shape ``(n_pix,)``.
+        Observed-frame wavelength grid [Angstrom], shape ``(n_pix,)``, unless
+        ``wave_unit`` states otherwise.
+    wave_unit : str, optional
+        Unit of ``wave_obs`` at construction: ``"AA"`` (default; ``"angstrom"``
+        is equivalent), ``"nm"``, ``"um"`` or ``"micron"``, case-insensitive.
+        Converted to Angstrom once, here; the stored ``wave_obs`` is always
+        Angstrom. Frequency (``"Hz"``, ``"kHz"``, ``"MHz"``, ``"GHz"``) and energy
+        (``"eV"``, ``"keV"``) units are accepted, but they reverse the order, so a
+        flux and error array must be reversed with ``wave_obs``. A range wholly
+        below 0.01 Å or above 3e11 Å is refused with ``ValueError``. A range wholly
+        in 100-1340 Å warns when the unit is Angstrom. Not a field: it is not stored
+        on the instance.
     wave_obs_segment_sizes : tuple[int, ...] or None
         Pixel counts for each camera segment. Multi-camera spectrographs
         (e.g., DESI) concatenate camera grids that overlap at seams;
@@ -64,40 +106,45 @@ class Spectroscopy:
         Order of multiplicative Chebyshev calibration polynomial.
         0 = no calibration (default). Order N adds N free params
         (``cal_c1``, ..., ``cal_cN``) with ``Gaussian(0, 0.1)`` priors.
-    eline_prior_sigma : float
-        Prior width on emission line amplitudes for marginalization.
-        Default: 100.0.
-    eline_mode : str
-        Emission line fitting mode. One of:
-
-        - ``"off"``: No emission line fitting (default).
-        - ``"marginalized"``: Analytically marginalize line amplitudes
-          (recommended for spectroscopic fitting).
-        - ``"fitted"``: Line amplitudes as free MCMC parameters.
-
-        Default: ``"off"``.
-
-        **Retired mode:** ``"fixed"`` was accepted but unused; pass ``"off"`` instead.
-    eline_catalog : LineList or None
-        Line catalog. ``None`` falls back to ``LineList.default_13()`` for
-        Use ``LineList.default_optical()`` for
-        FastSpecFit parity. Default: None.
-    eline_prior_type : str
-        Prior type for line amplitudes. One of ``"flat"`` (uninformative) or
-        ``"cloudy"`` (CLOUDY-grid-interpolated). Default: ``"flat"``.
-    eline_prior_width_dex : float
-        Prior scatter in dex for the ``"cloudy"`` prior. Default: 0.3.
-    eline_fix_doublets : bool
-        Enforce atomic physics doublet ratios. Default: True.
-    eline_broad : bool
-        Enable broad component for AGN candidate lines. Default: False.
-    eline_broad_fwhm_min_kms : float
-        Minimum FWHM for the broad component [km/s]. Default: 500.0.
-    covariance : jnp.ndarray or None
-        Full spectral covariance matrix, shape ``(n_pix, n_pix)``.
-        When provided, the likelihood uses ``diff @ C^{-1} @ diff``
-        instead of per-pixel ``sum((diff/sigma)^2)``. The inverse is
-        precomputed at construction time.  Default: None (diagonal noise).
+    calibration_segments : tuple[int, ...], ndarray or None
+        Camera segments of the calibration multiplier: the pixel count of each
+        segment (for example ``wave_obs_segment_sizes``) or one integer id per
+        pixel, the ids being ``0 .. n_seg - 1``. Each segment gets its own free
+        scale in the analytic calibration marginal. Default: None (the multiplier
+        is ``1 + sum_j a_j T_j``).
+    cal_prior : {"gaussian", "scale_free"}
+        Prior on the calibration coefficients in the analytic marginal.
+        ``"gaussian"`` is ``N(0, sigma^2)`` on the tilt and ``N(1, sigma^2)`` on each
+        segment scale; ``"scale_free"`` is flat in data-flux units. Default:
+        ``"gaussian"``.
+    cal_scale_prior : tuple[float, float] or None
+        ``(log10_center, sigma_dex)`` of a log-normal prior on the mean calibration
+        multiplier ``q`` over the window. ``q`` becomes one extra sampled latent,
+        ``cal_log_q = ln q``. A Gaussian in ``q`` itself at 0.3 dex would put 7 % of
+        its mass at ``q < 0`` and much more on the high side, which is why the
+        log-normal is the form. Default: None.
+    cal_scale_window : tuple[float, float] or None
+        ``(lo, hi)`` [Angstrom] inside the grid over which ``q`` is averaged.
+        Default: None, every fitted pixel of the segment that contains the r band's
+        effective wavelength (6231 Angstrom). Needs ``cal_scale_prior``.
+    nebular_lines : bool
+        Whether the predicted spectrum carries the nebular emission lines.
+        ``True`` (default) projects the full ``sed_nebular``. ``False`` drops
+        the lines from ``spec_fnu`` and keeps the nebular continuum, for a
+        likelihood that models the lines itself; photometry is unchanged.
+        Needs a Cue nebular component built with
+        ``neb={"type": "cue", "publish_line_fraction": True}`` and dust that
+        republishes the reddened ``sed_nebular`` (``two_component``,
+        ``age_binned``, or no dust). Default: True.
+    covariance : jnp.ndarray, BandedMatrix or None
+        Spectral covariance matrix, a dense array of shape ``(n_pix, n_pix)`` or a
+        symmetric :class:`~tengri.observation.banded.BandedMatrix`. When provided, the
+        likelihood whitens the residual with the Cholesky factor of the covariance
+        instead of dividing by per-pixel sigma. A banded matrix, and a dense matrix
+        whose entries beyond a half-bandwidth below a quarter of ``n_pix`` are zero to
+        1e-12 of the largest variance, is factored once at construction into a banded
+        lower factor (:func:`~tengri.observation.banded.banded_cholesky`). Any other
+        dense matrix is inverted once. Default: None (diagonal noise).
 
     Returns
     -------
@@ -116,33 +163,21 @@ class Spectroscopy:
         Number of LSF approximation bins.
     calibration_order : int
         Chebyshev polynomial order.
-    eline_prior_sigma : float
-        Emission line prior width.
-    eline_mode : str
-        Emission line fitting mode.
-    eline_catalog : LineList or None
-        Emission line catalog.
-    eline_prior_type : str
-        Prior type for line marginalization.
-    eline_prior_width_dex : float
-        Prior scatter [dex].
-    eline_fix_doublets : bool
-        Whether to enforce doublet ratios.
-    eline_broad : bool
-        Whether broad AGN component is enabled.
-    eline_broad_fwhm_min_kms : float
-        Minimum broad component FWHM [km/s].
-    covariance : ndarray, shape (n_pix, n_pix) or None
+    nebular_lines : bool
+        Whether ``spec_fnu`` carries the nebular emission lines.
+    covariance : ndarray, shape (n_pix, n_pix), BandedMatrix or None
         Spectral covariance matrix.
-    covariance_inv : ndarray, shape (n_pix, n_pix) or None
-        Inverse covariance matrix (precomputed).
+    chol_data : ndarray, shape (p + 1, n_pix) or None
+        Bands of the lower Cholesky factor of a banded covariance.
+    chol_offsets : tuple of int or None
+        Diagonal offsets ``(0, -1, ..., -p)`` of the factor.
 
     Notes
     -----
     A frozen dataclass that encapsulates spectroscopic instrument metadata,
     including wavelength grid, resolution profile, calibration strategy,
-    and emission-line fitting configuration. Precomputes the inverse
-    covariance matrix at initialization for efficient likelihood evaluation.
+    and emission-line fitting configuration. Factors a banded covariance, or
+    inverts a dense one, at initialization for efficient likelihood evaluation.
     Used by SEDModel to configure spectral prediction and by the inference
     engine to set up calibration priors.
 
@@ -187,19 +222,26 @@ class Spectroscopy:
     lsf_n_bins: int = 16
     calibration_order: int = 0
     resample: str = "auto"
-    eline_prior_sigma: float = 100.0
-    eline_mode: str = "off"
-    eline_catalog: object | None = dataclasses.field(default=None, hash=False)
-    eline_prior_type: str = "flat"
-    eline_prior_width_dex: float = 0.3
-    eline_fix_doublets: bool = True
-    eline_broad: bool = False
-    eline_broad_fwhm_min_kms: float = 500.0
-    covariance: jnp.ndarray | None = dataclasses.field(default=None, hash=False)
+    nebular_lines: bool = True
+    covariance: jnp.ndarray | BandedMatrix | None = dataclasses.field(default=None, hash=False)
     resolution_matrix: object | None = dataclasses.field(default=None, hash=False)
     wave_obs_segment_sizes: tuple[int, ...] | None = dataclasses.field(default=None, hash=False)
+    calibration_segments: object | None = dataclasses.field(default=None, hash=False)
+    cal_prior: str = "gaussian"
+    cal_scale_prior: tuple[float, float] | None = None
+    cal_scale_window: tuple[float, float] | None = None
+    #: Unit of ``wave_obs`` at construction [AA | angstrom | nm | um | micron].
+    #: Init-only: ``wave_obs`` is converted to Angstrom here and stored in Angstrom.
+    wave_unit: dataclasses.InitVar[str] = "AA"
 
-    def __post_init__(self) -> None:
+    def __post_init__(self, wave_unit: str) -> None:
+        # Convert once, at ingestion, before any check reads the numbers as Angstrom.
+        # Angstrom input is returned as the same object, so it is not re-wrapped.
+        w_in = np.asarray(self.wave_obs, dtype=np.float64)
+        w_aa = to_angstrom(w_in, wave_unit)
+        if w_aa is not w_in:
+            object.__setattr__(self, "wave_obs", jnp.asarray(w_aa))
+
         # Validate wave_obs first (finite, positive, monotonic)
         w = np.asarray(self.wave_obs, dtype=np.float64)
 
@@ -231,24 +273,17 @@ class Spectroscopy:
                         f"({w[idx]}) >= index {idx + 1} ({w[idx + 1]})"
                     )
 
+        check_wavelength_plausible(
+            w, "spectrum", source="Spectroscopy wave_obs", wave_unit=wave_unit
+        )
+
         # Validate other fields
         if self.calibration_order < 0:
             raise ValueError(
                 f"calibration_order must be non-negative, got {self.calibration_order}"
             )
 
-        if self.eline_mode not in ELINE_MODES:
-            if self.eline_mode == "fixed":
-                raise ValueError(
-                    f"eline_mode='fixed' is no longer supported. "
-                    f"Pass 'off' for no emission line fitting, or "
-                    f"'marginalized'/'fitted' for the analysis modes. "
-                    f"Valid modes: {ELINE_MODES}"
-                )
-            else:
-                raise ValueError(
-                    f"eline_mode must be one of {ELINE_MODES}, got {self.eline_mode!r}"
-                )
+        self._validate_calibration_options(w)
 
         _valid_resample = ("point", "conserving", "auto")
         if self.resample not in _valid_resample:
@@ -262,17 +297,7 @@ class Spectroscopy:
                     f"wave_obs length {len(self.wave_obs)}"
                 )
 
-        # Set up covariance inverse
-        if self.covariance is not None:
-            cov = jnp.asarray(self.covariance)
-            n = len(self.wave_obs)
-            if cov.shape != (n, n):
-                raise ValueError(
-                    f"covariance shape {cov.shape} does not match expected ({n}, {n})"
-                )
-            object.__setattr__(self, "_cov_inv", jnp.linalg.inv(cov))
-        else:
-            object.__setattr__(self, "_cov_inv", None)
+        self._set_up_covariance(len(self.wave_obs))
 
         # Validate resolution matrix
         if self.resolution_matrix is not None:
@@ -282,6 +307,47 @@ class Spectroscopy:
                     f"resolution_matrix has {data.shape[1]} columns but wave_obs "
                     f"has length {len(self.wave_obs)}"
                 )
+
+    def _validate_calibration_options(self, w: np.ndarray) -> None:
+        """Validate the segment layout, prior kind, fiber-fraction prior and window."""
+        if self.cal_prior not in CAL_PRIORS:
+            raise ValueError(f"cal_prior must be one of {CAL_PRIORS}, got {self.cal_prior!r}")
+        prior = check_cal_scale_prior(self.cal_scale_prior)
+        object.__setattr__(self, "cal_scale_prior", prior)
+        ids = (
+            None
+            if self.calibration_segments is None
+            else segment_ids(self.calibration_segments, int(w.shape[0]))
+        )
+        if self.cal_scale_window is not None and prior is None:
+            raise ValueError("cal_scale_window needs cal_scale_prior")
+        if prior is not None:
+            window_mask(w, ids, self.cal_scale_window)
+
+    @property
+    def segment_ids(self) -> np.ndarray | None:
+        """Per-pixel calibration segment id, or None without ``calibration_segments``.
+
+        Returns
+        -------
+        ndarray of int, shape (n_pix,), or None
+            Id of the camera segment of every pixel, in ``range(n_cal_segments)``.
+
+        Notes
+        -----
+        ``calibration_segments`` takes the per-segment pixel counts (for example
+        ``wave_obs_segment_sizes``) or one integer id per pixel. Build-time NumPy
+        property, not JIT-compatible.
+        """
+        if self.calibration_segments is None:
+            return None
+        return segment_ids(self.calibration_segments, int(self.wave_obs.shape[0]))
+
+    @property
+    def n_cal_segments(self) -> int:
+        """Number of calibration segments; 0 without ``calibration_segments``."""
+        ids = self.segment_ids
+        return 0 if ids is None else int(ids.max()) + 1
 
     def _validate_segment_sizes(self, w: np.ndarray) -> None:
         """Validate segment size structure.
@@ -419,6 +485,30 @@ class Spectroscopy:
         grid = self.wave_obs if wave_obs is None or _is_traced(wave_obs) else wave_obs
         return resolve_resample_mode(self.resample, grid, wave_rest_model, z_ref)
 
+    def _set_up_covariance(self, n: int) -> None:
+        """Factor a banded covariance, or invert a dense one, and store the result."""
+        factor, inverse = None, None
+        cov = self.covariance
+        if isinstance(cov, BandedMatrix):
+            if np.shape(cov.data)[1] != n:
+                raise ValueError(
+                    f"covariance has {np.shape(cov.data)[1]} columns but wave_obs has length {n}"
+                )
+            factor = banded_cholesky(cov)
+        elif cov is not None:
+            dense = jnp.asarray(cov)
+            if dense.shape != (n, n):
+                raise ValueError(
+                    f"covariance shape {dense.shape} does not match expected ({n}, {n})"
+                )
+            banded = dense_to_banded(np.asarray(dense))
+            if banded is None:
+                inverse = jnp.linalg.inv(dense)
+            else:
+                factor = banded_cholesky(banded)
+        object.__setattr__(self, "_chol", factor)
+        object.__setattr__(self, "_cov_inv", inverse)
+
     @property
     def has_covariance(self) -> bool:
         """Whether a full covariance matrix is configured.
@@ -433,7 +523,7 @@ class Spectroscopy:
         Read-only property; determined at initialization.
 
         """
-        return self._cov_inv is not None
+        return self.covariance is not None
 
     @property
     def has_resolution_matrix(self) -> bool:
@@ -454,8 +544,32 @@ class Spectroscopy:
         return self.resolution_matrix is not None
 
     @property
+    def chol_data(self) -> jnp.ndarray | None:
+        """Bands of the lower Cholesky factor of a banded covariance, or None.
+
+        Returns
+        -------
+        ndarray, shape (p + 1, n_pix) or None
+            ``data[k, i] = L[i, i - k]`` [data units], or None when the covariance is
+            absent or dense and not banded.
+        """
+        return None if self._chol is None else self._chol.data
+
+    @property
+    def chol_offsets(self) -> tuple[int, ...] | None:
+        """Diagonal offsets ``(0, -1, ..., -p)`` of :attr:`chol_data`, or None."""
+        if self._chol is None:
+            return None
+        return tuple(int(k) for k in np.asarray(self._chol.offsets).ravel())
+
+    @property
+    def has_banded_covariance(self) -> bool:
+        """Whether the covariance is held as a banded Cholesky factor."""
+        return self._chol is not None
+
+    @property
     def cov_inv(self) -> jnp.ndarray | None:
-        """Precomputed inverse covariance matrix, or None.
+        """Inverse covariance matrix, or None.
 
         Returns
         -------
@@ -465,11 +579,17 @@ class Spectroscopy:
 
         Notes
         -----
-        The inverse is precomputed at initialization for efficient likelihood
-        evaluation. This property is read-only.
-
+        Read-only. A dense, non-banded covariance is inverted at construction. A
+        banded covariance is inverted here on each call; the likelihoods use the
+        banded factor and never read it.
         """
-        return self._cov_inv
+        if self._cov_inv is not None:
+            return self._cov_inv
+        if self._chol is None:
+            return None
+        cov = self.covariance
+        dense = banded_to_dense(cov) if isinstance(cov, BandedMatrix) else np.asarray(cov)
+        return jnp.linalg.inv(jnp.asarray(dense))
 
     def cache_key(self) -> tuple:
         """Return a hashable cache key for this spectroscopy configuration.
@@ -497,6 +617,13 @@ class Spectroscopy:
         tail = ()
         if resolution_matrix_key is not None:
             tail = (("resolution_matrix", resolution_matrix_key),)
+        if self._chol is not None:
+            tail = (
+                *tail,
+                ("covariance_factor", (self.chol_offsets, tuple(self._chol.data.shape))),
+            )
+        elif self.covariance is not None:
+            tail = (*tail, ("covariance_dense", tuple(np.shape(self.covariance))))
 
         return derive_key(self, _SPECTROSCOPY_CACHE_KEY_POLICY, tail=tail)
 
@@ -534,44 +661,6 @@ class Spectroscopy:
         """
         return self.calibration_order > 0
 
-    @property
-    def has_eline_fitting(self) -> bool:
-        """True if emission lines are being fit (marginalized or fitted mode).
-
-        Returns
-        -------
-        bool
-            True if eline_mode is "marginalized" or "fitted".
-
-        Notes
-        -----
-        Read-only property; determines whether emission line amplitudes are
-        treated as free parameters or analytically marginalized.
-
-        """
-        return self.eline_mode in ("marginalized", "fitted")
-
-    @property
-    def effective_catalog(self) -> object:
-        """Return the catalog, falling back to default_13() if not set.
-
-        Returns
-        -------
-        LineList
-            The active line catalog (either explicitly configured or default).
-
-        Notes
-        -----
-        Provides convenient fallback logic: if eline_catalog is None,
-        automatically returns the default 13-line catalog.
-
-        """
-        from tengri.observation.line_list import LineList
-
-        if self.eline_catalog is not None:
-            return self.eline_catalog
-        return LineList.default_13()
-
     # ── Parameter helpers ─────────────────────────────────────────
 
     def get_calibration_params(self) -> dict[str, Distribution]:
@@ -581,7 +670,9 @@ class Spectroscopy:
         -------
         dict[str, Distribution]
             Mapping of calibration coefficient names (``cal_c1``, ..., ``cal_cN``)
-            to ``Gaussian(0, 0.1)`` priors. Empty dict if ``calibration_order == 0``.
+            to ``Gaussian(0, 0.1)`` priors, plus ``cal_log_q`` (the log of the mean
+            multiplier, a Gaussian from ``cal_scale_prior``) when that is set. Empty
+            dict if ``calibration_order == 0`` and ``cal_scale_prior`` is None.
 
         Notes
         -----
@@ -590,9 +681,11 @@ class Spectroscopy:
         Gaussian prior centered at 0 in log space (unity in linear space).
 
         """
-        if self.calibration_order == 0:
-            return {}
-        return {f"cal_c{i + 1}": Gaussian(0.0, 0.1) for i in range(self.calibration_order)}
+        params = {f"cal_c{i + 1}": Gaussian(0.0, 0.1) for i in range(self.calibration_order)}
+        if self.cal_scale_prior is not None:
+            center, sigma_dex = self.cal_scale_prior
+            params["cal_log_q"] = Gaussian(math.log(10.0) * center, math.log(10.0) * sigma_dex)
+        return params
 
     def calibration_coeffs(self, params) -> jnp.ndarray | None:
         """Extract calibration coefficients from parameter dict.
@@ -654,7 +747,7 @@ class Spectroscopy:
         Parameters
         ----------
         wave_obs : ndarray, shape (n_pix,)
-            Observed-frame wavelength grid [Angstrom].
+            Observed-frame wavelength grid [Angstrom], or in ``wave_unit``.
         resolution : float, ndarray, or None
             Spectral resolution ``R = lambda / delta_lambda``. Scalar for
             constant R, per-pixel array for wavelength-dependent, or None
@@ -688,13 +781,17 @@ class Spectroscopy:
         )
 
     @staticmethod
-    def nirspec_prism(wave_obs: jnp.ndarray, **kwargs) -> Spectroscopy:
+    def nirspec_prism(wave_obs: jnp.ndarray, *, wave_unit: str = "AA", **kwargs) -> Spectroscopy:
         """JWST NIRSpec PRISM: variable R ~ 30-330 (Jakobsen+2022).
 
         Parameters
         ----------
         wave_obs : ndarray, shape (n_pix,)
-            Observed-frame wavelength grid [Angstrom].
+            Observed-frame wavelength grid [Angstrom], or in ``wave_unit``.
+        wave_unit : str, optional
+            Unit of ``wave_obs``: ``"AA"`` (default), ``"nm"``, ``"um"``, ``"micron"``
+            or ``"angstrom"``, case-insensitive. Converted to Angstrom before the
+            resolution law is evaluated.
         **kwargs
             Additional keyword arguments passed to ``Spectroscopy``.
 
@@ -713,18 +810,22 @@ class Spectroscopy:
         """
         from tengri.observation.spectrum import nirspec_prism_resolution
 
-        wave_jax = jnp.asarray(wave_obs)
+        wave_jax = jnp.asarray(to_angstrom(jnp.asarray(wave_obs), wave_unit))
         resolution = nirspec_prism_resolution(wave_jax / 1e4)
         return Spectroscopy._from_resolution(wave_jax, resolution, **kwargs)
 
     @staticmethod
-    def nirspec_g140m(wave_obs: jnp.ndarray, **kwargs) -> Spectroscopy:
+    def nirspec_g140m(wave_obs: jnp.ndarray, *, wave_unit: str = "AA", **kwargs) -> Spectroscopy:
         """JWST NIRSpec G140M: roughly constant R ~ 1000.
 
         Parameters
         ----------
         wave_obs : ndarray, shape (n_pix,)
-            Observed-frame wavelength grid [Angstrom].
+            Observed-frame wavelength grid [Angstrom], or in ``wave_unit``.
+        wave_unit : str, optional
+            Unit of ``wave_obs``: ``"AA"`` (default), ``"nm"``, ``"um"``, ``"micron"``
+            or ``"angstrom"``, case-insensitive. Converted to Angstrom before the
+            resolution law is evaluated.
         **kwargs
             Additional keyword arguments passed to ``Spectroscopy``.
 
@@ -743,21 +844,27 @@ class Spectroscopy:
         """
         from tengri.observation.spectrum import nirspec_g140m_resolution
 
-        wave_jax = jnp.asarray(wave_obs)
+        wave_jax = jnp.asarray(to_angstrom(jnp.asarray(wave_obs), wave_unit))
         resolution = nirspec_g140m_resolution(wave_jax / 1e4)
         return Spectroscopy._from_resolution(wave_jax, resolution, **kwargs)
 
     @staticmethod
-    def constant_r(wave_obs: jnp.ndarray, R: float, **kwargs) -> Spectroscopy:
+    def constant_r(
+        wave_obs: jnp.ndarray, R: float, *, wave_unit: str = "AA", **kwargs
+    ) -> Spectroscopy:
         """Constant-resolution spectrograph.
 
         Parameters
         ----------
         wave_obs : ndarray, shape (n_pix,)
-            Observed-frame wavelength grid [Angstrom].
+            Observed-frame wavelength grid [Angstrom], or in ``wave_unit``.
         R : float
             Spectral resolution ``R = lambda / delta_lambda`` (constant across
             all wavelengths, dimensionless).
+        wave_unit : str, optional
+            Unit of ``wave_obs``: ``"AA"`` (default), ``"nm"``, ``"um"``, ``"micron"``
+            or ``"angstrom"``, case-insensitive. Converted to Angstrom before the
+            resolution law is evaluated.
         **kwargs
             Additional keyword arguments passed to ``Spectroscopy``.
 
@@ -774,28 +881,35 @@ class Spectroscopy:
         approximations or ideal spectrographs.
 
         """
-        return Spectroscopy._from_resolution(wave_obs, float(R), **kwargs)
+        wave_aa = to_angstrom(jnp.asarray(wave_obs), wave_unit)
+        return Spectroscopy._from_resolution(wave_aa, float(R), **kwargs)
 
     @classmethod
     def desi_like(
-        cls, wave_obs: jnp.ndarray, resolution: float = 2500.0, **kwargs
+        cls,
+        wave_obs: jnp.ndarray,
+        resolution: float = 2500.0,
+        *,
+        wave_unit: str = "AA",
+        **kwargs,
     ) -> Spectroscopy:
-        """DESI-like spectroscopic configuration with full line fitting.
+        """DESI-like spectroscopic configuration: resolution and calibration.
 
-        Pre-configured with:
-
-        - ~40-line optical catalog (FastSpecFit parity)
-        - Marginalized emission lines with CLOUDY priors
-        - Doublet constraints enabled
-        - Calibration polynomial order 3
+        Pre-configured with a calibration polynomial of order 3. The line fit lives in
+        :class:`~tengri.observation.line_treatment.LineTreatment`; pass
+        ``LineTreatment.desi_like()`` as ``Observation(line_treatment=...)``.
 
         Parameters
         ----------
         wave_obs : ndarray, shape (n_pix,)
-            Observed-frame wavelength grid [Angstrom].
+            Observed-frame wavelength grid [Angstrom], or in ``wave_unit``.
         resolution : float, optional
             Spectral resolution ``R = lambda / delta_lambda`` (dimensionless).
             Default: 2500 (DESI standard).
+        wave_unit : str, optional
+            Unit of ``wave_obs``: ``"AA"`` (default), ``"nm"``, ``"um"``, ``"micron"``
+            or ``"angstrom"``, case-insensitive. Converted to Angstrom before the
+            resolution law is evaluated.
         **kwargs
             Additional keyword arguments passed to ``Spectroscopy``.
 
@@ -813,16 +927,11 @@ class Spectroscopy:
         surveys of emission-line galaxies.
 
         """
-        from tengri.observation.line_list import LineList
-
         return cls(
             wave_obs=wave_obs,
+            wave_unit=wave_unit,
             resolution=resolution,
             calibration_order=3,
-            eline_mode="marginalized",
-            eline_catalog=LineList.default_optical(),
-            eline_prior_type="cloudy",
-            eline_fix_doublets=True,
             **kwargs,
         )
 
@@ -839,9 +948,9 @@ class Spectroscopy:
     ) -> tuple[Spectroscopy, jnp.ndarray, jnp.ndarray]:
         """Load from a JWST x1d/x1dints FITS spectrum.
 
-        Reads WAVELENGTH (µm), FLUX (µJy), and FLUX_ERROR (µJy) from the
-        specified extension and converts to tengri internal units
-        (Angstrom, erg/s/cm²/Hz).
+        Reads WAVELENGTH (µm), FLUX and FLUX_ERROR from the specified extension
+        and converts to tengri internal units (Angstrom, erg/s/cm²/Hz). Each flux
+        column is converted from its own TUNIT (Jy, µJy, nJy, or F_λ units).
 
         Parameters
         ----------
@@ -850,9 +959,9 @@ class Spectroscopy:
         ext : int or str
             FITS extension containing the spectrum table. Default: 1.
         resolution : float, ndarray, or None
-            Spectral resolution override.  If None, auto-selects based on
-            the ``FILTER`` or ``GRATING`` header keyword. Default: None.
-        **kwargs
+            Spectral resolution override.  If None, the ``GRATING`` header keyword
+            selects ``PRISM`` or ``G140M``; any other grating needs an explicit
+            ``resolution=``. Default: None.
             Additional keyword arguments passed to ``Spectroscopy``.
 
         Returns
@@ -860,6 +969,12 @@ class Spectroscopy:
         tuple[Spectroscopy, ndarray, ndarray]
             ``(spec_config, flux_obs, flux_err)`` where flux values are in
             erg/s/cm²/Hz and wavelengths in Angstrom.
+
+        Raises
+        ------
+        ValueError
+            If a flux column has no TUNIT or one astropy cannot convert, or if
+            ``resolution`` is None and the grating has no built-in LSF.
 
         Notes
         -----
@@ -869,7 +984,7 @@ class Spectroscopy:
         Unit conversions:
 
         - Wavelength: µm → Å (×10⁴)
-        - Flux: µJy → erg/s/cm²/Hz (×10⁻²⁹)
+        - Flux: the column's TUNIT → erg/s/cm²/Hz, via ``astropy.units``
 
         """
         from astropy.io import fits as pyfits
@@ -880,12 +995,14 @@ class Spectroscopy:
             primary_header = hdul[0].header
 
             wave_um = jnp.asarray(data["WAVELENGTH"], dtype=jnp.float64)
-            flux_ujy = jnp.asarray(data["FLUX"], dtype=jnp.float64)
-            err_ujy = jnp.asarray(data["FLUX_ERROR"], dtype=jnp.float64)
+            flux_raw = np.asarray(data["FLUX"], dtype=np.float64)
+            err_raw = np.asarray(data["FLUX_ERROR"], dtype=np.float64)
+            flux_unit = data.columns["FLUX"].unit
+            err_unit = data.columns["FLUX_ERROR"].unit
 
-        wave_aa = wave_um * 1e4
-        flux_cgs = flux_ujy * 1e-29
-        err_cgs = err_ujy * 1e-29
+        wave_aa = np.asarray(wave_um) * 1e4
+        flux_cgs = jnp.asarray(_x1d_flux_to_cgs(flux_raw, flux_unit, wave_aa))
+        err_cgs = jnp.asarray(_x1d_flux_to_cgs(err_raw, err_unit, wave_aa))
 
         nan_mask = ~(jnp.isfinite(flux_cgs) & jnp.isfinite(err_cgs) & (err_cgs > 0.0))
         err_cgs = jnp.where(nan_mask, jnp.inf, err_cgs)
@@ -902,9 +1019,12 @@ class Spectroscopy:
 
                 resolution = nirspec_g140m_resolution(wave_um)
             else:
-                resolution = None
+                raise ValueError(
+                    f"no built-in LSF for GRATING={grating!r}; pass resolution= "
+                    "(a float R or a per-pixel array) to from_jwst_x1d"
+                )
 
-        spec = cls._from_resolution(wave_aa, resolution, **kwargs)
+        spec = cls._from_resolution(jnp.asarray(wave_aa), resolution, **kwargs)
         return spec, flux_cgs, err_cgs
 
     @classmethod
@@ -935,7 +1055,10 @@ class Spectroscopy:
             Column name for flux error. Default: ``"FLUX_ERROR"``.
         wave_unit_aa : float
             Multiplicative factor to convert wavelength column to Angstrom.
-            E.g., 1e4 for µm input. Default: 1.0 (already Å).
+            E.g., 1e4 for µm input. Default: 1.0 (already Å). This is a scale
+            factor read from the file's header, not a unit name; to state a unit
+            name for a raw array, pass ``wave_unit=`` to the ``Spectroscopy``
+            constructor instead.
         flux_unit_cgs : float
             Multiplicative factor to convert flux column to erg/s/cm²/Hz.
             E.g., 1e-29 for µJy. Default: 1.0 (already CGS).
@@ -943,7 +1066,6 @@ class Spectroscopy:
             FITS extension. Default: 1.
         resolution : float, ndarray, or None
             Spectral resolution. Default: None.
-        **kwargs
             Additional keyword arguments passed to ``Spectroscopy``.
 
         Returns
@@ -1005,8 +1127,6 @@ class Spectroscopy:
                 parts.append(f"R={float(r_arr.min()):.0f}-{float(r_arr.max()):.0f}")
         if self.has_calibration:
             parts.append(f"cal order={self.calibration_order}")
-        if self.eline_mode != "off":
-            parts.append(f"eline={self.eline_mode}")
         if self.has_covariance:
             parts.append("cov_matrix")
         return ", ".join(parts)
@@ -1133,21 +1253,18 @@ _SPECTROSCOPY_CACHE_KEY_POLICY: KeyPolicy = {
     "lsf_n_bins": content("number of bins in LSF approximation affects accuracy"),
     "calibration_order": content("calibration polynomial order adds free parameters"),
     "resample": content("resample mode (point vs conserving) changes the integral"),
-    "eline_prior_sigma": content("emission line prior width affects marginalization"),
-    "eline_mode": content("emission line fitting mode changes the likelihood"),
-    "eline_catalog": content("emission line catalog determines which lines to fit"),
-    "eline_prior_type": content(
-        "emission line prior type (flat vs cloudy) affects marginalization"
+    "nebular_lines": content("dropping the nebular lines changes the predicted spectrum"),
+    "covariance": exclude(
+        "per-galaxy data: keyed through the tail by factor offsets and shape; "
+        "values are a runtime input"
     ),
-    "eline_prior_width_dex": content("emission line prior width in dex affects marginalization"),
-    "eline_fix_doublets": content("doublet ratio constraints affect the likelihood"),
-    "eline_broad": content("broad component option affects line fitting model"),
-    "eline_broad_fwhm_min_kms": content("minimum broad FWHM affects the fit model"),
-    "covariance": shape(
-        "per-galaxy data: only its shape fixes the program; values are a runtime input"
-    ),
+    "_chol": exclude("banded Cholesky factor, derived in __post_init__"),
     "resolution_matrix": exclude("keyed through the tail with full data content"),
     "_cov_inv": exclude("precomputed inverse of covariance, derived in __post_init__"),
+    "calibration_segments": content("segment scales add calibration columns to the marginal"),
+    "cal_prior": content("scale-free vs Gaussian coefficient prior changes the likelihood"),
+    "cal_scale_prior": content("the fiber-fraction prior adds a latent and conditions the block"),
+    "cal_scale_window": content("the window sets which pixels define the mean multiplier"),
     "wave_obs_segment_sizes": exclude(
         "per-camera segment validation; does not change predictions"
     ),

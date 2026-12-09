@@ -38,13 +38,16 @@ def wire(monkeypatch):
 
     def fake_download(short, dest="data"):
         calls.append((short, str(dest)))
-        path = Path(dest) / data_setup._KNOWN_SSPS[short]
+        path = Path(dest) / data_setup._KNOWN_SSPS[short].filename
         path.parent.mkdir(parents=True, exist_ok=True)
         with h5py.File(path, "w") as f:
             f["ssp_wave"] = np.linspace(1000.0, 10000.0, 16)
             f["ssp_flux"] = np.ones((2, 4, 16))
             f["ssp_lg_age_gyr"] = np.linspace(-3.0, 1.0, 4)
             f["ssp_lgmet"] = np.array([-2.0, -1.0])
+            # A stand-in is not a physical grid: declare it, so a registered name does not
+            # bind it to the companion table's metallicity nodes.
+            f.attrs["synthetic"] = True
         return path
 
     monkeypatch.setattr(data_setup, "download_ssp", fake_download)

@@ -16,6 +16,28 @@ from __future__ import annotations
 import jax.numpy as jnp
 from jax import Array
 
+from tengri.components.agn._params import (
+    DEFAULT_AGN_A_CAT3D,
+    DEFAULT_AGN_A_CAT3D_LOWFWD,
+    DEFAULT_AGN_FRITZ_BETA,
+    DEFAULT_AGN_FRITZ_GAMMA,
+    DEFAULT_AGN_FRITZ_OA,
+    DEFAULT_AGN_FRITZ_R_RATIO,
+    DEFAULT_AGN_FRITZ_TAU,
+    DEFAULT_AGN_FWD_CAT3D,
+    DEFAULT_AGN_FWD_CAT3D_LOWFWD,
+    DEFAULT_AGN_LOG_NH_SILVA,
+    DEFAULT_AGN_OA_NENKOVA,
+    DEFAULT_AGN_OA_SKIRTOR,
+    DEFAULT_AGN_P_SKIRTOR,
+    DEFAULT_AGN_Q_SKIRTOR,
+    DEFAULT_AGN_RADIUS_RATIO,
+    DEFAULT_AGN_TAU,
+    DEFAULT_AGN_TAU_SKIRTOR,
+    DEFAULT_AGN_TORUS_FRAC,
+    DEFAULT_AGN_TV_NENKOVA,
+    DEFAULT_AGN_TV_SKIRTOR,
+)
 from tengri.components.agn.blocks._protocol import register_agn_block
 from tengri.components.agn.cat3d_wind import cat3d_wind_sed, load_cat3d_wind_default_grid
 from tengri.components.agn.cat3d_wind_lowfwd import (
@@ -71,13 +93,14 @@ __all__ = [
 ]
 
 from tengri.components.agn._params import DEFAULT_AGN_COS_INC
+from tengri.components.agn._skirtor_agnfitter_sightline import accepts_retired_incl_skirtor
 from tengri.utils.physics_constants import C_AA as _C_AA_PER_S
 
 
 @register_agn_block(
     "torus",
     "cat3d_wind",
-    citation="Hönig & Kishimoto 2017, ApJ, 838, L20",
+    citation="Hönig & Kishimoto 2017, ApJL, 838, L20",
     status="production",
     short_doc="Hönig & Kishimoto 2017 CAT3D-wind torus",
     template_loader=load_cat3d_wind_default_grid,
@@ -88,9 +111,9 @@ def cat3d_wind_torus_block(
     l5100_disc: Array,
     *,
     agn_cos_inc: float = DEFAULT_AGN_COS_INC,
-    agn_a_cat3d: float = -2.0,
-    agn_fwd_cat3d: float = 1.0,
-    agn_torus_frac: float = 0.5,
+    agn_a_cat3d: float = DEFAULT_AGN_A_CAT3D,
+    agn_fwd_cat3d: float = DEFAULT_AGN_FWD_CAT3D,
+    agn_torus_frac: float = DEFAULT_AGN_TORUS_FRAC,
     templates=None,
     **_params,
 ) -> Array:
@@ -100,7 +123,9 @@ def cat3d_wind_torus_block(
 
     References
     ----------
-    .. [1] Hönig, S. F. & Kishimoto, M. 2017, ApJ, 838, L20.
+    .. [1] Hönig, S. F. & Kishimoto, M. 2017, "Dusty winds in active galactic nuclei:
+       reconciling observations with models," ApJL, 838, L20. arXiv:1703.07781.
+       https://doi.org/10.3847/2041-8213/aa6838
     """
     del l5100_disc
     wave_aa = jnp.asarray(wavelength)
@@ -119,7 +144,7 @@ def cat3d_wind_torus_block(
 @register_agn_block(
     "torus",
     "cat3d_wind_lowfwd",
-    citation="Hönig & Kishimoto 2017, ApJ, 838, L20",
+    citation="Hönig & Kishimoto 2017, ApJL, 838, L20",
     status="production",
     short_doc="Hönig & Kishimoto 2017 CAT3D-wind torus, low-wind-fraction reduction",
     template_loader=load_cat3d_wind_lowfwd_default_grid,
@@ -130,9 +155,9 @@ def cat3d_wind_lowfwd_torus_block(
     l5100_disc: Array,
     *,
     agn_cos_inc: float = DEFAULT_AGN_COS_INC,
-    agn_a_cat3d_lowfwd: float = -2.0,
-    agn_fwd_cat3d_lowfwd: float = 0.45,
-    agn_torus_frac: float = 0.5,
+    agn_a_cat3d_lowfwd: float = DEFAULT_AGN_A_CAT3D_LOWFWD,
+    agn_fwd_cat3d_lowfwd: float = DEFAULT_AGN_FWD_CAT3D_LOWFWD,
+    agn_torus_frac: float = DEFAULT_AGN_TORUS_FRAC,
     templates=None,
     **_params,
 ) -> Array:
@@ -145,7 +170,9 @@ def cat3d_wind_lowfwd_torus_block(
 
     References
     ----------
-    .. [1] Hönig, S. F. & Kishimoto, M. 2017, ApJ, 838, L20.
+    .. [1] Hönig, S. F. & Kishimoto, M. 2017, "Dusty winds in active galactic nuclei:
+       reconciling observations with models," ApJL, 838, L20. arXiv:1703.07781.
+       https://doi.org/10.3847/2041-8213/aa6838
     """
     del l5100_disc
     wave_aa = jnp.asarray(wavelength)
@@ -164,7 +191,7 @@ def cat3d_wind_lowfwd_torus_block(
 @register_agn_block(
     "torus",
     "fritz",
-    citation="Fritz et al. 2006, MNRAS, 366, 767",
+    citation=("Fritz, Franceschini & Hatziminaoglou 2006, MNRAS, 366, 767"),
     status="production",
     short_doc="Fritz et al. 2006 smooth-dust torus",
     template_loader=load_fritz_default_grid,
@@ -174,21 +201,26 @@ def fritz_torus_block(
     agn_log_lbol: float,
     l5100_disc: Array,
     *,
-    agn_fritz_r_ratio: float = 60.0,
-    agn_fritz_tau: float = 1.0,
-    agn_fritz_beta: float = -0.5,
-    agn_fritz_gamma: float = 4.0,
-    agn_fritz_oa: float = 60.0,
+    agn_fritz_r_ratio: float = DEFAULT_AGN_FRITZ_R_RATIO,
+    agn_fritz_tau: float = DEFAULT_AGN_FRITZ_TAU,
+    agn_fritz_beta: float = DEFAULT_AGN_FRITZ_BETA,
+    agn_fritz_gamma: float = DEFAULT_AGN_FRITZ_GAMMA,
+    agn_fritz_oa: float = DEFAULT_AGN_FRITZ_OA,
     agn_cos_inc: float = DEFAULT_AGN_COS_INC,
-    agn_torus_frac: float = 0.5,
+    agn_torus_frac: float = DEFAULT_AGN_TORUS_FRAC,
     templates=None,
     **_params,
 ) -> Array:
     r"""Fritz+ 2006 smooth-dust torus block.
 
-    Six-dimensional template grid with triweight interpolation on
-    ``(r_ratio, tau, beta, gamma, opening_angle, psy)``. The torus
-    covering factor scales the template by ``agn_torus_frac × L_bol``.
+    Six-dimensional template grid with node-exact PCHIP interpolation on
+    ``(r_ratio, tau, beta, gamma, opening_angle, psy)``. The emitted torus is
+    the unit-power ``dust`` records' shape, interpolated as for a torus normalized
+    per sightline, times a scalar anisotropy: each record's ``norm`` over its
+    model's mean, interpolated on the same axes and divided by its sphere mean.
+    The angle-integrated torus power is ``agn_torus_frac × L_bol`` and the
+    sightline keeps the library's own anisotropy
+    (:func:`~tengri.components.agn.fritz.fritz_sed_from_grid`).
 
     The model has one inclination, ``agn_cos_inc``; the library's viewing
     elevation above the equatorial plane is derived from it,
@@ -229,7 +261,7 @@ def fritz_torus_block(
     References
     ----------
     .. [1] Fritz, J., Franceschini, A. and Hatziminaoglou, E. 2006, MNRAS, 366, 767.
-       arXiv:astro-ph/0511428.
+       arXiv:astro-ph/0511428. https://doi.org/10.1111/j.1365-2966.2006.09866.x
     .. [2] Boquien, M. et al. 2019, A&A, 622, A103. CIGALE. arXiv:1811.03094.
     """
     del l5100_disc
@@ -261,8 +293,8 @@ def nenkova_torus_block(
     agn_log_lbol: float,
     l5100_disc: Array,
     *,
-    agn_tau: float = 30.0,
-    agn_torus_frac: float = 0.5,
+    agn_tau: float = DEFAULT_AGN_TAU,
+    agn_torus_frac: float = DEFAULT_AGN_TORUS_FRAC,
     **_params,
 ) -> Array:
     r"""Nenkova+ 2008 CLUMPY torus block.
@@ -312,7 +344,7 @@ def nenkova_agnfitter_torus_block(
     l5100_disc: Array,
     *,
     agn_cos_inc: float = DEFAULT_AGN_COS_INC,
-    agn_torus_frac: float = 0.5,
+    agn_torus_frac: float = DEFAULT_AGN_TORUS_FRAC,
     templates=None,
     **_params,
 ) -> Array:
@@ -355,8 +387,8 @@ def nenkova_agnfitter_2p_torus_block(
     l5100_disc: Array,
     *,
     agn_cos_inc: float = DEFAULT_AGN_COS_INC,
-    agn_oa_nenkova: float = 40.0,
-    agn_torus_frac: float = 0.5,
+    agn_oa_nenkova: float = DEFAULT_AGN_OA_NENKOVA,
+    agn_torus_frac: float = DEFAULT_AGN_TORUS_FRAC,
     templates=None,
     **_params,
 ) -> Array:
@@ -398,9 +430,9 @@ def nenkova_agnfitter_3p_torus_block(
     l5100_disc: Array,
     *,
     agn_cos_inc: float = DEFAULT_AGN_COS_INC,
-    agn_oa_nenkova: float = 40.0,
-    agn_tv_nenkova: float = 60.0,
-    agn_torus_frac: float = 0.5,
+    agn_oa_nenkova: float = DEFAULT_AGN_OA_NENKOVA,
+    agn_tv_nenkova: float = DEFAULT_AGN_TV_NENKOVA,
+    agn_torus_frac: float = DEFAULT_AGN_TORUS_FRAC,
     templates=None,
     **_params,
 ) -> Array:
@@ -442,8 +474,8 @@ def silva04_torus_block(
     agn_log_lbol: float,
     l5100_disc: Array,
     *,
-    agn_log_nh_silva: float = 23.0,
-    agn_torus_frac: float = 0.5,
+    agn_log_nh_silva: float = DEFAULT_AGN_LOG_NH_SILVA,
+    agn_torus_frac: float = DEFAULT_AGN_TORUS_FRAC,
     templates=None,
     **_params,
 ) -> Array:
@@ -482,15 +514,16 @@ def silva04_torus_block(
     short_doc="Stalevski et al. 2016 SKIRTOR_mean_3p AGNfitter-rX torus",
     template_loader=load_skirtor_agnfitter_default_grid,
 )
+@accepts_retired_incl_skirtor
 def skirtor_agnfitter_torus_block(
     wavelength: Array,
     agn_log_lbol: float,
     l5100_disc: Array,
     *,
-    agn_oa_skirtor: float = 40.0,
-    agn_incl_skirtor: float = 30.0,
-    agn_tv_skirtor: float = 7.0,
-    agn_torus_frac: float = 0.5,
+    agn_oa_skirtor: float = DEFAULT_AGN_OA_SKIRTOR,
+    agn_cos_inc: float = DEFAULT_AGN_COS_INC,
+    agn_tv_skirtor: float = DEFAULT_AGN_TV_SKIRTOR,
+    agn_torus_frac: float = DEFAULT_AGN_TORUS_FRAC,
     templates=None,
     **_params,
 ) -> Array:
@@ -501,6 +534,12 @@ def skirtor_agnfitter_torus_block(
     AGNfitter-rX. Distinct from the full-grid X-CIGALE ``skirtor`` block:
     the averaged library peaks at ~25 um (vs ~40 um) and is reproduced
     node-exactly via monotone-cubic interpolation.
+
+    The sightline is the model's one inclination, ``agn_cos_inc``: the library's
+    inclination from the polar axis is :math:`i = \arccos(\cos i)` [deg]
+    (``_skirtor_agnfitter_sightline.skirtor_incl_from_cos_inc``),
+    so the torus SED, the disc screen and the X-ray corona see one sightline. The
+    retired ``agn_incl_skirtor`` [deg] is translated with a ``DeprecationWarning``.
 
     References
     ----------
@@ -513,7 +552,7 @@ def skirtor_agnfitter_torus_block(
         wave_aa,
         agn_log_lbol=agn_log_lbol,
         agn_oa_skirtor=agn_oa_skirtor,
-        agn_incl_skirtor=agn_incl_skirtor,
+        agn_cos_inc=agn_cos_inc,
         agn_tv_skirtor=agn_tv_skirtor,
         agn_torus_frac=agn_torus_frac,
         _template=templates,
@@ -529,13 +568,14 @@ def skirtor_agnfitter_torus_block(
     short_doc="Stalevski et al. 2016 SKIRTOR_mean_1p AGNfitter-rX torus",
     template_loader=load_skirtor_agnfitter_1p_default_grid,
 )
+@accepts_retired_incl_skirtor
 def skirtor_agnfitter_1p_torus_block(
     wavelength: Array,
     agn_log_lbol: float,
     l5100_disc: Array,
     *,
-    agn_incl_skirtor: float = 30.0,
-    agn_torus_frac: float = 0.5,
+    agn_cos_inc: float = DEFAULT_AGN_COS_INC,
+    agn_torus_frac: float = DEFAULT_AGN_TORUS_FRAC,
     templates=None,
     **_params,
 ) -> Array:
@@ -545,6 +585,12 @@ def skirtor_agnfitter_1p_torus_block(
     SKIRTOR-AGNfitter reductions tengri ships (see
     :func:`skirtor_agnfitter_2p_torus_block` and
     :func:`skirtor_agnfitter_torus_block`).
+
+    The sightline is the model's one inclination, ``agn_cos_inc``: the library's
+    inclination from the polar axis is :math:`i = \arccos(\cos i)` [deg]
+    (``_skirtor_agnfitter_sightline.skirtor_incl_from_cos_inc``),
+    so the torus SED, the disc screen and the X-ray corona see one sightline. The
+    retired ``agn_incl_skirtor`` [deg] is translated with a ``DeprecationWarning``.
 
     References
     ----------
@@ -556,7 +602,7 @@ def skirtor_agnfitter_1p_torus_block(
     L_nu = skirtor_agnfitter_1p_sed(
         wave_aa,
         agn_log_lbol=agn_log_lbol,
-        agn_incl_skirtor=agn_incl_skirtor,
+        agn_cos_inc=agn_cos_inc,
         agn_torus_frac=agn_torus_frac,
         _template=templates,
     )
@@ -571,14 +617,15 @@ def skirtor_agnfitter_1p_torus_block(
     short_doc="Stalevski et al. 2016 SKIRTOR_mean_2p AGNfitter-rX torus",
     template_loader=load_skirtor_agnfitter_2p_default_grid,
 )
+@accepts_retired_incl_skirtor
 def skirtor_agnfitter_2p_torus_block(
     wavelength: Array,
     agn_log_lbol: float,
     l5100_disc: Array,
     *,
-    agn_oa_skirtor: float = 40.0,
-    agn_incl_skirtor: float = 30.0,
-    agn_torus_frac: float = 0.5,
+    agn_oa_skirtor: float = DEFAULT_AGN_OA_SKIRTOR,
+    agn_cos_inc: float = DEFAULT_AGN_COS_INC,
+    agn_torus_frac: float = DEFAULT_AGN_TORUS_FRAC,
     templates=None,
     **_params,
 ) -> Array:
@@ -588,6 +635,12 @@ def skirtor_agnfitter_2p_torus_block(
     between :func:`skirtor_agnfitter_1p_torus_block` (inclination-only)
     and :func:`skirtor_agnfitter_torus_block` (the AGNfitter-faithful
     three-parameter default, which adds equatorial optical depth).
+
+    The sightline is the model's one inclination, ``agn_cos_inc``: the library's
+    inclination from the polar axis is :math:`i = \arccos(\cos i)` [deg]
+    (``_skirtor_agnfitter_sightline.skirtor_incl_from_cos_inc``),
+    so the torus SED, the disc screen and the X-ray corona see one sightline. The
+    retired ``agn_incl_skirtor`` [deg] is translated with a ``DeprecationWarning``.
 
     References
     ----------
@@ -600,7 +653,7 @@ def skirtor_agnfitter_2p_torus_block(
         wave_aa,
         agn_log_lbol=agn_log_lbol,
         agn_oa_skirtor=agn_oa_skirtor,
-        agn_incl_skirtor=agn_incl_skirtor,
+        agn_cos_inc=agn_cos_inc,
         agn_torus_frac=agn_torus_frac,
         _template=templates,
     )
@@ -620,13 +673,13 @@ def skirtor_torus_block(
     agn_log_lbol: float,
     l5100_disc: Array,
     *,
-    agn_tau_skirtor: float = 7.0,
-    agn_p_skirtor: float = 1.0,
-    agn_q_skirtor: float = 1.0,
-    agn_oa_skirtor: float = 40.0,
-    agn_radius_ratio: float = 20.0,
+    agn_tau_skirtor: float = DEFAULT_AGN_TAU_SKIRTOR,
+    agn_p_skirtor: float = DEFAULT_AGN_P_SKIRTOR,
+    agn_q_skirtor: float = DEFAULT_AGN_Q_SKIRTOR,
+    agn_oa_skirtor: float = DEFAULT_AGN_OA_SKIRTOR,
+    agn_radius_ratio: float = DEFAULT_AGN_RADIUS_RATIO,
     agn_cos_inc: float = DEFAULT_AGN_COS_INC,
-    agn_torus_frac: float = 0.5,
+    agn_torus_frac: float = DEFAULT_AGN_TORUS_FRAC,
     templates=None,
     **_params,
 ) -> Array:

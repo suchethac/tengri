@@ -9,6 +9,9 @@ name: Docs Preview (PR)
 
 on:
   pull_request:
+    # `ready_for_review`: a draft does not build a preview (see the job's `if:`),
+    # so marking it ready must start the build that was withheld.
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "docs/**"
       - "examples/**"
@@ -48,15 +51,19 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
+    # Not a required check, so a draft can skip it outright: nothing waits on a
+    # `skipped` context here. The per-PR concurrency group above cancels the
+    # superseded build when a newer commit lands.
+    if: ${{ !github.event.pull_request.draft }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.11"
+          python-version: "3.12"
 
       - name: Install pandoc
         run: sudo apt-get install -y pandoc
@@ -65,6 +72,13 @@ jobs:
         run: |
           pip install -e .
           pip install -r docs/requirements.txt
+
+      # Every SEDModel.build(...) listing under docs/ is executed against the
+      # committed SSP fixture before the pages are rendered, so a listing a
+      # reader would copy cannot reach a preview broken (#2430). Each listing
+      # cold-builds a model (30-60 s), which is why the job timeout below is
+      # 30 minutes rather than 15; the same step runs in docs.yml on main.
+      - run: python tools/check_build_listings.py
 
       - name: Build documentation
         # CI=true triggers plot_gallery=False inside docs/conf.py — the
@@ -78,14 +92,15 @@ jobs:
         run: cd docs && make html SPHINXOPTS="-W --keep-going"
 
       - name: Upload preview artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: docs-preview-pr-${{ github.event.pull_request.number }}
           path: docs/_build/html
           retention-days: 14
 
       - name: Post artifact link to PR
-        uses: actions/github-script@v9
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;

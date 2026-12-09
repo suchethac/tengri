@@ -42,6 +42,7 @@ bite everywhere.
 
 from __future__ import annotations
 
+import functools
 import importlib.util
 import re
 from pathlib import Path
@@ -453,95 +454,75 @@ _AGN_MBH_DUST = {
     "tau_bc": 0.0,
 }
 
-#: Reference float64 values (17 significant figures) captured on THIS branch's own
-#: merged tree (audit/agnfitter-parity, post-#2292 merge) using
-#: :func:`_agn_black_hole_mass_predict` (:data:`_F64_REFERENCE_CHILD`) with
-#: ``sfh_delayed_log_total_mass=10.0``, in a fresh process, jax/jaxlib 0.11.1 on
-#: CPU. These are NOT the values #2270 shipped upstream: this branch's own
-#: polar/torus dust-budget physics -- the polar re-emission folded into the AGN
-#: dust budget, the covering factor following the disc's own frame, and the
-#: stored inclination normalization applied to the torus grid -- moves
-#: ``rest_sed_sum`` by -2.26% / -2.04% / -1.96% (mbh 6/8/10) relative to the
-#: original capture on origin/main at 18cf9fb9ec73e5b2010b278f21b7c473431ae800
-#: (the commit #2270 branched from). Guards float64 stability of the #2210
-#: regrouping through the full disc -- not bit-identity with upstream's numbers,
-#: which this branch changed on purpose (rtol=1e-8; see
-#: :func:`test_agn_black_hole_mass_float64_is_unchanged_by_the_2210_regrouping`
-#: for the tolerance derivation and #2225).
-#: ``rest_sed_last`` (the far-IR end of the grid) was re-taken on the #1512 fix, which
-#: carries the composable disc's inclination ratio past the 1e7 Å template edge instead
-#: of zeroing it; the other keys were unchanged to 3e-11.
-#: ``photometry`` (redshift=0.1) was re-taken for #2517, which adds the photon and
-#: massive-neutrino density terms to ``E(z)``: the luminosity distance at z=0.1 shifts
-#: by a few parts in 1e4, and photometry carries the ``(1+z)/(4 pi d_L^2)`` dimming
-#: factor while ``rest_sed_*`` is evaluated before that projection and is unaffected
-#: (max relative difference ~3e-11, noise floor). See
-#: :mod:`tests.regression.test_cosmology_radiation_2517` for the cosmology itself.
-#: Re-taken for the Lyman-edge convention of the dust energy balance (the cell that
-#: straddles 911.76 A is integrated with the step model, not zeroed-and-trapezoided
-#: from 912 A). Measured: ``L_absorbed`` drops by 1.357e-3 on this model; an independent
-#: numpy step-model integral of the same SEDs reproduces the new ``L_ir`` to 3e-9 and the
-#: old hard-912 construction reproduces the old one to 1.4e-3. The AGN components scale
-#: with the stellar dust luminosity (``fracAGN``), so ``rest_sed`` below 912 A (AGN only)
-#: moves by exactly -1.357e-3 and the dust-emission bands (WISE) by -7.5e-4; the
-#: stellar optical is unchanged to 5e-5. rest_sed_sum moved -7.2e-5 / -1.1e-4 / -1.3e-4.
-#: The values below are float64 outputs of this model (``fracAGN = 0.1``, i = 30 deg; the
-#: tied SKIRTOR disc carries disk(i)/disk(0) once, with no explicit eta and no torus screen),
-#: produced by :data:`_F64_REFERENCE_CHILD`. They are tied to the library through
-#: ``test_tied_disc_reference_of_the_seam_sweep`` in
-#: ``tests/regression/bug/test_bug_2601_skirtor_disc_tie.py``: the SED minus
-#: ``disc (1 - eta(30 deg) T)``, with ``T`` the torus screen, is the SED of the model whose
-#: disc is multiplied by ``eta(30 deg) T``.
-#: Re-captured on the native kubota_done wavelength axis: the model's master grid now
-#: carries the disc's own 0.01 A - 1e8 A axis (40 points per decade, 75 below 1000 A; 6604
-#: nodes), so the node-sum ``rest_sed_sum`` and the node-wise entries are values on that axis
-#: (``rest_sed_0`` is the 0.01 A node, where the disc has no flux). The composable runner's
-#: budgets no longer depend on the caller's grid, which is what makes the entries a property
-#: of the model: the photometry agrees with the variant that carries 200 points per decade
-#: shortward of 1000 A to 5e-7 and with the 40-per-decade variant to 1.8e-4 (the stellar
-#: dust-energy balance is integrated on the master grid).
-#: Re-captured for #2678 (``agn_log_lbol`` is the accretion power; the disc returns
-#: ``2 cos i D_nu + H_nu``): the tie normalizes that 30 deg shape on the SKIRTOR native grid,
-#: where the corona now weighs four times less relative to the disc than under
-#: ``(cos i / 2) D_nu + H_nu``, so the disc part of the tied shape rises by +0.25 % / +88 % /
-#: +102 % (mbh 6/8/10; the formula and the measured in-grid corona-to-disc ratios are beside
-#: ``_DISC_TIMES_ETA_T_REFERENCE``). The disc is 0.21 % / 5.2 % / 6.2 % of ``rest_sed_sum``,
-#: which moves by +5.1e-6 / +2.26 % / +2.35 % (at mbh 6 the product closes, 0.25 % x 0.0021;
-#: at 8 and 10 the corona's own bins mix in); the r-band photometry moves by +5.6e-6 /
-#: +2.9 % / +2.7 %.
-#: Re-captured for the SKIRTOR tie that normalizes the disc only and carries the corona on top
-#: (angle-integrated share ``f/(1 - f)`` of the tied disc's power, torus-screened; the formula and
-#: every measured input are beside ``_DISC_TIMES_ETA_T_REFERENCE`` in
-#: ``tests/regression/bug/test_bug_2601_skirtor_disc_tie.py``). The disc part of the tied
-#: disc rises by 1.00084 / 1.41163 / 1.51225 (mbh 6/8/10) and the corona is added; the disc
-#: sum changes by 0.084 % / 40.61 % / 49.11 % (measured sums 3.2340e+29 /
-#: 8.5090e+30 / 1.0286e+31). The first bin (0.01 A) is the corona alone, below the library
-#: range, and no longer vanishes. Predicted forward from the previous capture (rest_sed_sum
-#: 1.559372e+32 / 1.675785e+32 / 1.709509e+32) it agrees with these entries to
-#: 1e-10 / 1.1e-9 / 1.3e-8 (sum);
-#: the three photometry entries are predicted through the same filter projection (band disc
-#: change 2.67e-02, 3.92e-04, 1.01e-04 at mbh 8: r, W3, W4) to 1e-11 or better.
+#: Re-captured on the merged tree (#2919 branch with origin/main 668348ae7; capture by
+#: ``_F64_REFERENCE_CHILD`` per mass). Old -> new, relative, against the pins in this file before
+#: the capture (captured on origin/main, which carries #2972's SKIRTOR native budget; #2972
+#: moves nothing here):
+#:   log M_BH 6: rest_sed_sum +6.0e-09, rest_sed_0 +1.43e-05, rest_sed_mid +5.8e-09,
+#:               rest_sed_last +2.0e-10; photometry (r, W3, W4) +6.5e-09, +3.8e-11, +9.6e-12
+#:   log M_BH 8: rest_sed_sum +2.22e-07, rest_sed_0 +1.43e-05, rest_sed_mid +2.63e-07,
+#:               rest_sed_last +2.07e-08; photometry +2.79e-07, +3.87e-09, +9.87e-10
+#:   log M_BH 10: rest_sed_sum +2.02e-07, rest_sed_0 +1.43e-05, rest_sed_mid +2.24e-07,
+#:               rest_sed_last +1.91e-07; photometry +2.26e-07, +3.72e-08, +9.09e-09
+#: Cause: #2919 runner tie numerator log-log rule (blocks/runner.py ``_disc_integral``). The
+#: trapezoid sat 1.43e-5 low on the disc-dominated first (0.01 A) bin; the other bins move by the
+#: quadrature rule alone. The #2972 SKIRTOR native budget is already in the pins (from main).
+#: Re-captured for the owner ruling of 2026-10-20 (#3052): Mdot is inferred so the disc's total
+#: Page-Thorne dissipation equals L_bol (it was L_bol / (eta c^2), 1.9% larger at spin 0), which
+#: moves T_in, R_hot and the corona. Old -> new, relative, against the pins above:
+#:   log M_BH 6: rest_sed_sum +1.7e-05, rest_sed_0 -2.2e-04, rest_sed_mid +1.8e-05,
+#:               rest_sed_last +9.7e-07; photometry (r, W3, W4) +2.0e-05, +1.8e-07, +5.0e-08
+#:   log M_BH 8: rest_sed_sum +1.5e-03, rest_sed_0 -1.3e-03, rest_sed_mid +2.0e-03,
+#:               rest_sed_last +3.3e-04; photometry +2.0e-03, +6.1e-05, +1.6e-05
+#:   log M_BH 10: rest_sed_sum -1.0e-04, rest_sed_0 -3.6e-02, rest_sed_mid -1.6e-04,
+#:               rest_sed_last +1.4e-03; photometry -1.7e-04, +1.8e-04, +6.1e-05
+#: (rest_sed_0 is the 0.01 A bin, where the corona is ~10 orders below its peak and the pin is
+#: the most ill-conditioned key.) Captured on this tree by ``_F64_REFERENCE_CHILD`` per mass.
+#: Re-captured for #3015. The kubota_done disc ends at R_out = r_sg (Kubota & Done 2018; RELAGN)
+#: with no 10 R_isco floor or 0.5 R_out clip, and the SKIRTOR tie keeps the corona's ratio to the
+#: disc, ``H / D = f / (1 - f - R_unem / L)`` (see test_bug_2601_skirtor_disc_tie.py). Old -> new,
+#: relative, in (rest_sed_sum, rest_sed_0, rest_sed_mid, rest_sed_last) order:
+#:   log M_BH 6:  +1.1e-10 / +3.77e-03 / 0 / 0; photometry unchanged
+#:   log M_BH 8:  +2.51e-04 / +1.68e-01 / +2.66e-04 / 0; photometry (r, W3, W4) +2.93e-04, 0, 0
+#:   log M_BH 10: +0.182 / +105 / +0.198 / 0; photometry +0.207, +0.0132, +1.94e-04
+#: At log M_BH 10, log L_bol 11 (lambda_Edd = 3.0e-4) r_sg = 21.1 R_g, the hot flow fills the disc
+#: and the corona keeps its own scale; 0.01 A is 1e-8 of the peak there.
 _REF_F64_AGN_BLACK_HOLE_MASS = {
+    # Re-pinned 2026-11-16 for #3541 (native slopes): the undeclared metallicity read of the
+    # SSP tables is now the Hermite of (values, native PCHIP slopes). Measured moves vs the
+    # previous pin:
+    #   rest_sed_sum -4.95e-5, rest_sed_0 +6.46e-5, rest_sed_mid +1.63e-4,
+    #   rest_sed_last -1.48e-3, photometry +1.63e-4, -1.49e-3, -1.62e-3.
     6.0: {
-        "rest_sed_sum": 1.5593717102152515e32,
-        "rest_sed_0": 102893969334605.2,
-        "rest_sed_mid": 2.8913768894385195e28,
-        "rest_sed_last": 8.775429623072713e21,
-        "photometry": (1.0994873121337948e-27, 1.5700124042312347e-27, 1.7632246388998955e-27),
+        "rest_sed_sum": 1.5600328322961183e32,
+        "rest_sed_0": 108276406393609.36,
+        "rest_sed_mid": 2.887258903775085e28,
+        "rest_sed_last": 8.76572583882615e21,
+        "photometry": (1.0982090058766199e-27, 1.5879384016070353e-27, 1.8086441533885063e-27),
     },
+    # Re-pinned 2026-11-16 for #3541 (native slopes): the undeclared metallicity read of the
+    # SSP tables is now the Hermite of (values, native PCHIP slopes). Measured moves vs the
+    # previous pin:
+    #   rest_sed_sum -4.14e-5, rest_sed_0 +6.46e-5, rest_sed_mid +1.55e-4,
+    #   rest_sed_last -1.47e-3, photometry +1.54e-4, -1.48e-3, -1.62e-3.
     8.0: {
-        "rest_sed_sum": 1.6757849286069842e32,
-        "rest_sed_0": 2.8226908028998744e16,
-        "rest_sed_mid": 3.1537086678827116e28,
-        "rest_sed_last": 8.838700680503838e21,
-        "photometry": (1.2055131101702632e-27, 1.5721016324004277e-27, 1.7638291528590584e-27),
+        "rest_sed_sum": 1.680046174265232e32,
+        "rest_sed_0": 3.0685708345783624e16,
+        "rest_sed_mid": 3.1587042378475583e28,
+        "rest_sed_last": 8.831778852343052e21,
+        "photometry": (1.2077635285441751e-27, 1.5901190719397972e-27, 1.809275191596727e-27),
     },
+    # Re-pinned 2026-11-16 for #3541 (native slopes): the undeclared metallicity read of the
+    # SSP tables is now the Hermite of (values, native PCHIP slopes). Measured moves vs the
+    # previous pin:
+    #   rest_sed_sum -4.21e-5, rest_sed_0 0, rest_sed_mid +1.36e-4,
+    #   rest_sed_last -1.48e-3, photometry +1.35e-4, -1.47e-3, -1.62e-3.
     10.0: {
-        "rest_sed_sum": 1.709508629849637e32,
-        "rest_sed_0": 2.9574176722363988e16,
-        "rest_sed_mid": 3.2080316645611165e28,
-        "rest_sed_last": 9.756086413931552e21,
-        "photometry": (1.220384227860453e-27, 1.596873080026319e-27, 1.7715814700124443e-27),
+        "rest_sed_sum": 1.8425335276988755e32,
+        "rest_sed_0": 7.652309097363384e17,
+        "rest_sed_mid": 3.4592931494497416e28,
+        "rest_sed_last": 8.765115666069333e21,
+        "photometry": (1.3249982030901379e-27, 1.608723114816339e-27, 1.8089841397077586e-27),
     },
 }
 
@@ -602,7 +583,7 @@ import tengri
 from tengri import DEFAULT, Fixed, Observation, Photometry, SEDModel, Uniform
 from tengri.components.stellar.sps.dsps_wrapper import load_ssp_data
 
-mbh = float(sys.argv[1])
+masses = [float(m) for m in sys.argv[1].split(",")]
 ssp = load_ssp_data("data/fsps_prsc_miles_chabrier.h5")
 model = SEDModel.build(
     ssp_data=ssp,
@@ -618,24 +599,34 @@ model = SEDModel.build(
          "norm": "cigale_joint", "log_lbol": Fixed(11.0), "fracAGN": 0.1},
     redshift=Fixed(0.1),
 )
-p = {"sfh_delayed_log_total_mass": jnp.asarray(10.0), "agn_log_mbh": jnp.asarray(mbh)}
-pred = model.predict(p)
-rest_sed = np.asarray(pred.rest_sed())
-mid = len(rest_sed) // 2
+by_mass = {}
+for mbh in masses:
+    p = {"sfh_delayed_log_total_mass": jnp.asarray(10.0), "agn_log_mbh": jnp.asarray(mbh)}
+    pred = model.predict(p)
+    rest_sed = np.asarray(pred.rest_sed())
+    mid = len(rest_sed) // 2
+    by_mass[repr(mbh)] = {
+        "rest_sed_sum": float(np.sum(rest_sed)),
+        "rest_sed_0": float(rest_sed[0]),
+        "rest_sed_mid": float(rest_sed[mid]),
+        "rest_sed_last": float(rest_sed[-1]),
+        "photometry": [float(x) for x in np.asarray(pred.photometry())],
+    }
 print(json.dumps({
     "tengri_file": tengri.__file__,
     "x64": bool(jax.config.jax_enable_x64),
-    "rest_sed_sum": float(np.sum(rest_sed)),
-    "rest_sed_0": float(rest_sed[0]),
-    "rest_sed_mid": float(rest_sed[mid]),
-    "rest_sed_last": float(rest_sed[-1]),
-    "photometry": [float(x) for x in np.asarray(pred.photometry())],
+    "by_mass": by_mass,
 }))
 """
 
 
-def _f64_reference_in_fresh_process(agn_log_mbh: float) -> dict:
-    """The #2210 model's float64 forward, evaluated in a process that has never run float32.
+@functools.cache
+def _f64_reference_in_fresh_process() -> dict:
+    """The #2210 model's float64 forward at every reference mass, from one fresh process.
+
+    Returns ``{repr(mass): values}``. One child serves all masses, so the interpreter
+    start and the SSP load are paid once rather than once per mass. The child never runs
+    float32: a float32 forward leaves a precision-blind cache that shifts float64 later.
 
     A float32 forward leaves a precision-blind cache behind that shifts a later
     float64 forward of this model by ~1.4e-9 (measured on origin/main 18cf9fb9e,
@@ -659,7 +650,7 @@ def _f64_reference_in_fresh_process(agn_log_mbh: float) -> dict:
     env["JAX_PLATFORMS"] = "cpu"
     env.pop("JAX_ENABLE_X64", None)
     out = subprocess.run(
-        [sys.executable, "-c", _F64_REFERENCE_CHILD, str(agn_log_mbh)],
+        [sys.executable, "-c", _F64_REFERENCE_CHILD, ",".join(repr(m) for m in _AGN_LOG_MBH)],
         env=env,
         capture_output=True,
         text=True,
@@ -671,7 +662,10 @@ def _f64_reference_in_fresh_process(agn_log_mbh: float) -> dict:
     assert Path(got["tengri_file"]).resolve() == Path(tengri.__file__).resolve(), (
         f"child imported tengri from {got['tengri_file']}, parent from {tengri.__file__}"
     )
-    return got
+    return got["by_mass"]
+
+
+_AGN_LOG_MBH = (6.0, 8.0, 10.0)
 
 
 @pytest.mark.parametrize("agn_log_mbh", [6.0, 8.0, 10.0])
@@ -705,7 +699,7 @@ def test_agn_black_hole_mass_float64_is_unchanged_by_the_2210_regrouping(agn_log
     own perturbation there is 2.4e-14, five orders below that threshold.
     """
     ref = _REF_F64_AGN_BLACK_HOLE_MASS[agn_log_mbh]
-    got = _f64_reference_in_fresh_process(agn_log_mbh)
+    got = _f64_reference_in_fresh_process()[repr(agn_log_mbh)]
     failures = []
     for key in ("rest_sed_sum", "rest_sed_0", "rest_sed_mid", "rest_sed_last", "photometry"):
         try:

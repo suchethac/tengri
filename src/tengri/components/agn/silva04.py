@@ -46,10 +46,19 @@ import jax.numpy as jnp
 import numpy as np
 
 from tengri._deprecated import deprecated_alias
-from tengri.components.agn._params import DEFAULT_AGN_LOG_LBOL
-from tengri.components.agn._template_grid import native_bolometric_nu
+from tengri.components.agn._params import (
+    DEFAULT_AGN_LOG_LBOL,
+    DEFAULT_AGN_LOG_NH_SILVA,
+    DEFAULT_AGN_TORUS_FRAC,
+)
+from tengri.components.agn._template_grid import (
+    cache_per_float_dtype,
+    float32_safe_template,
+    loaded_template,
+    scale_to_torus_power_native,
+)
 from tengri.utils.grid_interp import interp_nd_pchip, resample_template
-from tengri.utils.physics_constants import L_SUN as _LSUN_ERG
+from tengri.utils.host_array import device_table
 
 __all__ = [
     "Silva04Grid",
@@ -153,10 +162,13 @@ def create_silva04_from_grid(grid_path: str) -> Callable:
     # ``jnp.asarray`` of a numpy array inside the closure body is safe in
     # either context: a DeviceArray when called eagerly, a JIT constant
     # when called under trace.
-    return functools.partial(silva04_sed_from_grid, load_silva04_grid(grid_path))
+    grid = load_silva04_grid(grid_path)
+    sed_fn = functools.partial(silva04_sed_from_grid, grid)
+    sed_fn.native_wave = np.asarray(grid.wave_grid)
+    return sed_fn
 
 
-@functools.cache
+@cache_per_float_dtype
 def load_silva04_grid(grid_path: str) -> Silva04Grid:
     """Load a Silva+04 grid HDF5 into a :class:`Silva04Grid` pytree.
 
@@ -184,7 +196,7 @@ def load_silva04_grid(grid_path: str) -> Silva04Grid:
     """
     raw = _load_silva04_arrays(grid_path)
     return Silva04Grid(
-        template=np.asarray(raw["template"], dtype=np.float64),
+        template=loaded_template(np.asarray(raw["template"], dtype=np.float64)),
         log_nh_axis=np.asarray(raw["log_nh_axis"], dtype=np.float64),
         wave_grid=np.asarray(raw["wavelength"], dtype=np.float64),
     )
@@ -194,8 +206,8 @@ def silva04_sed_from_grid(
     grid: Silva04Grid,
     wavelength: jnp.ndarray,
     agn_log_lbol: float = DEFAULT_AGN_LOG_LBOL,
-    agn_log_nh_silva: float = 23.0,
-    agn_torus_frac: float = 0.5,
+    agn_log_nh_silva: float = DEFAULT_AGN_LOG_NH_SILVA,
+    agn_torus_frac: float = DEFAULT_AGN_TORUS_FRAC,
     **_kwargs,
 ) -> jnp.ndarray:
     r"""Silva+04 torus SED at a single ``log10(N_H)``.
@@ -257,15 +269,15 @@ def silva04_sed_from_grid(
        arXiv:1606.05648.
     """
     template = interp_nd_pchip(
-        jnp.asarray(grid.template),
-        (jnp.asarray(grid.log_nh_axis),),
+        device_table(float32_safe_template(grid.template, wavelength.dtype)),
+        (device_table(grid.log_nh_axis),),
         (agn_log_nh_silva,),
     )
-    wave_native = jnp.asarray(grid.wave_grid)
-    integral_safe = native_bolometric_nu(template, wave_native)
+    wave_native = device_table(grid.wave_grid)
     sed = resample_template(wavelength, wave_native, template, left=0.0, right=0.0)
-    l_scale = 10.0**agn_log_lbol * _LSUN_ERG * agn_torus_frac
-    return l_scale * sed / integral_safe
+    # Normalized once (#2851): the Silva et al. (2004) templates have no inclination axis,
+    # so there is no anisotropy to restore and the sightline power is f L_bol.
+    return scale_to_torus_power_native(template, wave_native, sed, agn_log_lbol, agn_torus_frac)
 
 
 _GRID_SEARCH_PATHS: tuple[str, ...] = (
@@ -289,7 +301,7 @@ def _find_silva04_grid() -> str:
     return require_data(_GRID_SEARCH_PATHS[-1], _NOT_FOUND_MSG)
 
 
-@functools.cache
+@cache_per_float_dtype
 def _load_silva04_default() -> Callable:
     return create_silva04_from_grid(_find_silva04_grid())
 

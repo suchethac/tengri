@@ -41,6 +41,25 @@ import pytest
 
 from tests._bounds import assert_non_negative
 
+
+def _table_cosmic_time_gyr(t_since_formation_gyr, age_gyr: float, redshift: float) -> np.ndarray:
+    """Cosmic time since the Big Bang [Gyr] for a table whose last node is the observation.
+
+    ``sfh_t_gyr`` is cosmic time measured from the Big Bang, and the stellar
+    component turns it into lookback time with the age of the universe at the
+    model redshift. A grid written in time since galaxy formation, ``0`` to
+    ``age_gyr``, therefore has to be shifted by ``age_at_z(z) - age_gyr`` so that
+    its last node sits at the observation epoch and star formation runs up to
+    the present; left unshifted it would end ``age_at_z(z) - age_gyr`` before
+    observation and the table would carry no young stars at all.
+    """
+    from tengri.utils.cosmology import age_at_z
+
+    return (float(age_at_z(redshift)) - float(age_gyr)) + np.asarray(
+        t_since_formation_gyr, dtype=float
+    )
+
+
 #: ``np.trapz`` was removed in numpy 2.0 in favor of ``np.trapezoid``, but
 #: pyproject allows ``numpy>=1.24``, where only ``trapz`` exists. Bind once
 #: rather than at the call site so this file runs across the supported range.
@@ -48,6 +67,22 @@ _trapezoid = getattr(np, "trapezoid", None) or np.trapz
 
 #: Speed of light [Angstrom / s], for the L_nu integrations below.
 _C_AA = 2.99792458e18
+
+#: pCIGALE 2025.1 ``skirtor2016`` + ``dustatt_calzleit`` quantities for the case
+#: ``skirtor_type1`` of ``scripts/generate_external_sed_reference.py`` (i=30, oa=40, t=3,
+#: R=20, fracAGN=0.30, ``disk_type=0``), per Msun formed, read off ``sed.info`` after
+#: running that script's ``_cigale_build_skirtor`` on the case. They are tied to the
+#: stored reference by ``test_tengri_vs_cigale_skirtor_shape`` (absolute V and NIR);
+#: re-derive them whenever the generator or the npz changes.
+#: ``dust.luminosity``, the stellar energy the attenuation absorbs [W]:
+_CIGALE_HOST_DUST_LUMINOSITY_W = 1.0927716717125123e27
+#: ``agn_power`` (torus + polar dust) = fracAGN / (1 - fracAGN) * dust.luminosity [W]:
+_CIGALE_AGN_POWER_W = 4.683307164482196e26
+#: ``agn.accretion_power`` / ``agn_power``: the sphere-integrated intrinsic disc power
+#: over the torus+polar dust power, = 0.493 * lumin_intrin_disk (see the mapping test).
+_CIGALE_ACCRETION_TO_AGN_POWER = 7.446550054995232e26 / _CIGALE_AGN_POWER_W
+#: ``agn.disk_luminosity`` / ``agn_power`` (disc over torus+polar dust at i=30).
+_CIGALE_DISC_TO_DUST_RATIO = 1.1378382579751423e27 / _CIGALE_AGN_POWER_W
 
 pytestmark = pytest.mark.crossval
 
@@ -1162,7 +1197,9 @@ def _build_tengri_tau_sed_table(
 
     params = spec.sample(jax.random.PRNGKey(0))
     params = dict(params)
-    params["sfh_t_gyr"] = jnp.asarray(t_cosmic, dtype=jnp.float64)
+    params["sfh_t_gyr"] = jnp.asarray(
+        _table_cosmic_time_gyr(t_cosmic, age_gyr, 0.01), dtype=jnp.float64
+    )
     params["sfh_sfr"] = jnp.asarray(sfr_table, dtype=jnp.float64)
 
     result = model.predict_rest_sed(params)
@@ -1198,12 +1235,6 @@ class TestTauSFHCrossVal:
     4. Internal tests (tengri only) verify sign conventions and integration accuracy.
     """
 
-    @pytest.mark.xfail(
-        strict=False,
-        reason="#1728 category B: tengri 1.505 vs tolerance 0.80–1.20 — awaiting physics "
-        "adjudication",
-    )
-    @pytest.mark.owner_blocked
     def test_tau1gyr_uv_v_color_vs_fsps(self, ssp_data, ref, ref_wave):
         """tau=1 Gyr, age=5 Gyr: tengri UV/V color (2800/5500) within 20% of FSPS.
 
@@ -1276,12 +1307,6 @@ class TestTauSFHCrossVal:
             "Large discrepancy suggests wrong time convention or integration error."
         )
 
-    @pytest.mark.xfail(
-        strict=False,
-        reason="#1728 category B: tengri 1.334 vs tolerance 0.75–1.25 — awaiting physics "
-        "adjudication",
-    )
-    @pytest.mark.owner_blocked
     def test_tau1gyr_uv_v_color_vs_bagpipes(self, ssp_data, ref, ref_wave):
         """tau=1 Gyr, age=5 Gyr: tengri UV/V color within 25% of bagpipes.
 
@@ -1388,12 +1413,6 @@ class TestTauSFHCrossVal:
             f"tengri={l_tengri:.3e}, FSPS={l_fsps:.3e} erg/s/Hz/Msun."
         )
 
-    @pytest.mark.xfail(
-        strict=False,
-        reason="#1728 category B: tengri 1.885 vs tolerance 0.70–1.30 — awaiting physics "
-        "adjudication",
-    )
-    @pytest.mark.owner_blocked
     def test_tau0p5gyr_dusty_color_vs_fsps(self, ssp_data, ref, ref_wave):
         """tau=0.5 Gyr + dust (tau_bc=1.5): tengri UV/V color within 30% of FSPS.
 
@@ -1405,7 +1424,9 @@ class TestTauSFHCrossVal:
         if key not in ref:
             pytest.skip(f"Reference key {key!r} not in npz")
 
-        wave, sed = _build_tengri_tau_sed_table(ssp_data, tau_gyr=0.5, age_gyr=2.0, tau_bc=1.5)
+        wave, sed = _build_tengri_tau_sed_table(
+            ssp_data, tau_gyr=0.5, age_gyr=2.0, tau_bc=1.5, tau_diff=0.6
+        )
         tengri_color = _band_avg(wave, sed, 2800.0) / _band_avg(wave, sed, 5500.0)
         fsps_color = _band_avg(ref_wave, ref[key], 2800.0) / _band_avg(ref_wave, ref[key], 5500.0)
         ratio = tengri_color / fsps_color
@@ -1426,7 +1447,9 @@ class TestTauSFHCrossVal:
         if key not in ref:
             pytest.skip(f"Reference key {key!r} not in npz")
 
-        wave, sed = _build_tengri_tau_sed_table(ssp_data, tau_gyr=0.5, age_gyr=2.0, tau_bc=1.5)
+        wave, sed = _build_tengri_tau_sed_table(
+            ssp_data, tau_gyr=0.5, age_gyr=2.0, tau_bc=1.5, tau_diff=0.6
+        )
         l_tengri = _band_avg(wave, sed, 5500.0)
         l_fsps = _band_avg(ref_wave, ref[key], 5500.0)
         ratio = l_tengri / max(l_fsps, 1e-40)
@@ -2594,21 +2617,42 @@ class TestCIGALESKIRTOR:
             "Increasing AGN fraction should boost the NIR torus emission."
         )
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason=(
-            "tengri/pCIGALE SKIRTOR NIR/V ratio = 508.9: the comparison is ill-posed "
-            "(torus-only NIR/V against a total-SED excess over stellar V), see #2480"
-        ),
-    )
-    def test_tengri_vs_cigale_skirtor_shape(self, ref, ref_wave, ssp_data):
-        """tengri skirtor_analytic vs pCIGALE SKIRTOR2016 shape within 20% at 1–3 μm.
+    def test_tengri_vs_cigale_skirtor_shape(self, ref, ref_wave):
+        """SKIRTOR AGN-only NIR/V shape: tengri total vs the pCIGALE AGN excess.
 
-        Both use the same template library. Differences arise from: (a) how the
-        templates are interpolated in parameter space, (b) how the AGN fraction is
-        defined (bolometric vs IR), (c) host galaxy normalization. We compare the
-        NIR-to-V ratio rather than absolute luminosity to factor out host-galaxy offsets.
+        Compared quantity: the AGN-only SED (tengri ``disk + dust``; pCIGALE with the AGN
+        minus the same host without it) averaged over 1.0-1.2 um, divided by the same
+        AGN-only SED averaged over 5500 +- 100 A. Both codes define it identically and
+        no host quantity enters. The pCIGALE reference only extends to 1.2 um.
+
+        Normalization mapping (cited, then checked below). Stalevski et al. 2016
+        (MNRAS 458, 2288) give the disc anisotropy
+        eta(theta) = cos(theta) (1 + 2 cos(theta)) / 3. pCIGALE (Boquien et al. 2019,
+        A&A 622, A103; ``skirtor2016``, lambda_fracAGN = 0/0) sets
+
+            agn_power  = fracAGN / (1 - fracAGN) * L_dust,host
+            P_acc      = <eta>_sphere / eta(i) * lumin_intrin_disk * agn_power
+                       = 0.493 * lumin_intrin_disk * agn_power  (i = 30 deg),
+
+        with <eta>_sphere = int_0^1 eta(mu) d mu = 7/18, i.e. P_acc is the intrinsic
+        disc power integrated over 4 pi, pCIGALE's ``agn.accretion_power``. tengri's
+        ``agn_log_lbol`` is the same angle-integrated accretion power (the sphere mean
+        of disc plus dust equals ``agn_log_lbol`` L_sun, energy conservation of the
+        radiative transfer), so
+
+            agn_log_lbol = log10(P_acc / L_sun),
+            P_acc = (P_acc / agn_power) * fracAGN / (1 - fracAGN) * L_dust,host,
+
+        and the sightline bolometric (1 + R) * agn_power is *derived* by tengri from
+        ``agn_cos_inc`` rather than set. The pCIGALE host quantities are pinned
+        constants measured on the generator's case, so no tengri host enters. The test
+        also checks that this mapping reproduces pCIGALE's sightline AGN bolometric.
+
+        The pCIGALE reference is generated with ``disk_type=0``, SKIRTOR's own disc, the
+        one tengri emits. The AGN-only absolute V and 1.0-1.2 um levels are compared too,
+        which ties the pinned constants to the stored reference. Remaining difference:
+        pCIGALE reddens the type-1 disc by E(B-V) = 0.03 (SMC) and re-emits that energy
+        as polar dust (100 K, far IR), which tengri does not carry.
         """
         k_cig = "cigale_agn_skirtor_type1"
         k_cig_noagn = "cigale_agn_skirtor_type1_noagn"
@@ -2616,44 +2660,80 @@ class TestCIGALESKIRTOR:
             pytest.skip("cigale skirtor_type1 cases not in reference NPZ")
 
         try:
-            from tengri.components.agn.skirtor import skirtor_analytic
+            from tengri.components.agn.skirtor import create_skirtor_components_from_grid
         except ImportError:
             pytest.skip("tengri.components.agn.skirtor not importable")
 
-        nir_mask = (ref_wave > 10000.0) & (ref_wave < 30000.0)
-        if not nir_mask.any():
-            pytest.skip("ref_wave does not cover 1–3 μm window (need extended grid)")
+        grid_path = _DATA_DIR / "skirtor_templates_v3.h5"
+        if not grid_path.is_file():
+            pytest.skip("SKIRTOR v3 template grid not on disk")
 
-        # pCIGALE NIR/V ratio (AGN excess)
-        v_cig = _band_avg(ref_wave, ref[k_cig_noagn], 5500.0)
-        nir_cig = float(np.nanmean(ref[k_cig][nir_mask]))
-        ratio_cig = nir_cig / max(v_cig, 1e-40)
+        nir_mask = (ref_wave > 10000.0) & (ref_wave < 12000.0)
+        v_mask = (ref_wave > 5400.0) & (ref_wave < 5600.0)
+        if not nir_mask.any() or not v_mask.any():
+            pytest.skip("ref_wave does not cover the 1.0-1.2 um and V windows")
 
-        # tengri: compute skirtor SED and get NIR/V ratio
-        wave_aa = np.asarray(ssp_data.ssp_wave)
-        skirtor_result = skirtor_analytic(
-            wavelength=wave_aa,
-            agn_log_lbol=10.0,
-            agn_tau_skirtor=7.0,
+        # pCIGALE: AGN-only SED (with AGN minus host alone).
+        excess_cig = ref[k_cig] - ref[k_cig_noagn]
+        ratio_cig = float(np.nanmean(excess_cig[nir_mask]) / np.nanmean(excess_cig[v_mask]))
+
+        from tengri.utils.physics_constants import L_SUN
+
+        frac_agn = 0.30
+        agn_power_w = frac_agn / (1.0 - frac_agn) * _CIGALE_HOST_DUST_LUMINOSITY_W
+        assert agn_power_w == pytest.approx(_CIGALE_AGN_POWER_W, rel=1e-12)
+        p_acc_w = _CIGALE_ACCRETION_TO_AGN_POWER * agn_power_w
+        agn_log_lbol = float(np.log10(p_acc_w / (L_SUN * 1.0e-7)))
+
+        # Native wavelengths of the template cover 10 A-1e8 A; 1e2-1e7 A holds all but
+        # the far tails and is where the bolometric below is integrated.
+        wave_aa = np.logspace(2.0, 7.0, 6000)
+        components = create_skirtor_components_from_grid(str(grid_path))(
+            wave_aa,
+            agn_log_lbol=agn_log_lbol,
+            frac_agn=1.0,
+            agn_tau_skirtor=3.0,  # CIGALE t=3, the optical depth at 9.7 um
             agn_p_skirtor=1.0,
             agn_q_skirtor=1.0,
             agn_oa_skirtor=40.0,
+            agn_radius_ratio=20.0,
             agn_cos_inc=np.cos(np.radians(30.0)),
         )
-        # skirtor_analytic returns L_nu in Lsun/Hz (or similar) — normalize to NIR/V
-        tengri_sed = np.asarray(skirtor_result)
-        nir_t_mask = (wave_aa > 10000.0) & (wave_aa < 30000.0)
-        v_t_mask = (wave_aa > 5400.0) & (wave_aa < 5600.0)
-        if not nir_t_mask.any() or not v_t_mask.any():
-            pytest.skip("tengri SSP grid does not cover NIR window")
-        nir_tengri = float(np.nanmean(tengri_sed[nir_t_mask]))
-        v_tengri = float(np.nanmean(tengri_sed[v_t_mask]))
-        ratio_tengri = nir_tengri / max(v_tengri, 1e-40)
+        agn_total = np.asarray(components.total)
+
+        # Mapping check: the sightline AGN bolometric against pCIGALE's (1 + R) * agn_power.
+        nu = _C_AA / wave_aa
+        order = np.argsort(nu)
+        bol_tengri_w = float(_trapezoid(agn_total[order], nu[order])) * 1.0e-7
+        bol_cig_w = (1.0 + _CIGALE_DISC_TO_DUST_RATIO) * agn_power_w
+        bol_ratio = bol_tengri_w / bol_cig_w
+        # Bound 0.90-1.10. It is not a back-solved agreement: the two codes
+        # differ structurally. pCIGALE reddens the type-1 disc by E(B-V) = 0.03 (SMC), so
+        # its disc is lower, and re-emits the removed energy as polar dust inside
+        # ``agn_power``; tengri's template disc is unreddened and carries no polar dust.
+        # Measured at i=30: disc 1.192, dust 0.777 (of torus + polar), total 1.071.
+        assert 0.90 <= bol_ratio <= 1.10, (
+            f"tengri/pCIGALE sightline AGN bolometric at i=30 = {bol_ratio:.3f} "
+            "(outside 0.90-1.10): the agn_log_lbol <-> accretion_power mapping is broken."
+        )
+
+        nir_t = (wave_aa > 10000.0) & (wave_aa < 12000.0)
+        v_t = (wave_aa > 5400.0) & (wave_aa < 5600.0)
+        ratio_tengri = float(np.nanmean(agn_total[nir_t]) / np.nanmean(agn_total[v_t]))
+
+        # Absolute AGN-only levels at the mapped normalization, same tolerance as the shape.
+        abs_v = float(np.nanmean(agn_total[v_t]) / np.nanmean(excess_cig[v_mask]))
+        abs_nir = float(np.nanmean(agn_total[nir_t]) / np.nanmean(excess_cig[nir_mask]))
+        assert 0.80 <= abs_v <= 1.20 and 0.80 <= abs_nir <= 1.20, (
+            f"tengri/pCIGALE absolute AGN-only level: V {abs_v:.3f}, 1.0-1.2 um {abs_nir:.3f} "
+            "(outside ±20%): the pinned pCIGALE constants no longer match the reference."
+        )
 
         ratio = ratio_tengri / max(ratio_cig, 1e-40)
         assert 0.80 <= ratio <= 1.20, (
-            f"tengri/pCIGALE SKIRTOR NIR/V ratio = {ratio:.3f} (outside ±20%). "
-            "Both use SKIRTOR2016 templates; NIR shape should agree at this tolerance."
+            f"tengri/pCIGALE SKIRTOR AGN-only NIR/V ratio = {ratio:.3f} (outside ±20%). "
+            "Both use SKIRTOR2016 templates; the AGN SED shape from V to 1.0-1.2 um "
+            "should agree at this tolerance."
         )
 
 
@@ -3674,7 +3754,9 @@ def _build_tengri_step_sed(
     )
     model = SEDModel(spec, ssp_data)
     params = dict(spec.sample(jax.random.PRNGKey(0)))
-    params["sfh_t_gyr"] = jnp.asarray(t_cosmic, dtype=jnp.float64)
+    params["sfh_t_gyr"] = jnp.asarray(
+        _table_cosmic_time_gyr(t_cosmic, age_gyr, 0.01), dtype=jnp.float64
+    )
     params["sfh_sfr"] = jnp.asarray(sfr_table, dtype=jnp.float64)
 
     result = model.predict_rest_sed(params)
@@ -3733,12 +3815,6 @@ class TestTabularSFHTengri:
             "Check time-axis conversion in _build_tengri_step_sed."
         )
 
-    @pytest.mark.xfail(
-        strict=False,
-        reason="#1728 category B: tengri 0.511 vs tolerance 0.75–1.25 — awaiting physics "
-        "adjudication",
-    )
-    @pytest.mark.owner_blocked
     def test_tengri_table_rising_color_vs_fsps(self, ssp_data, ref, ref_wave):
         """Rising step-function SFH: tengri UV/V color within 25% of FSPS.
 
@@ -3773,12 +3849,6 @@ class TestTabularSFHTengri:
             f"tengri UV/V={tengri_color:.4f}, FSPS UV/V={fsps_color:.4f}."
         )
 
-    @pytest.mark.xfail(
-        strict=False,
-        reason="#1728 category B: tengri 0.412 vs tolerance 0.50–2.00 — awaiting physics "
-        "adjudication",
-    )
-    @pytest.mark.owner_blocked
     def test_tengri_table_delta_color_rising_vs_quenching_vs_fsps(self, ssp_data, ref, ref_wave):
         """Delta UV/V (rising − quenching) agrees in sign and magnitude vs FSPS.
 
@@ -3816,12 +3886,6 @@ class TestTabularSFHTengri:
             "Large discrepancy suggests bin-assignment or time-convention error."
         )
 
-    @pytest.mark.xfail(
-        strict=False,
-        reason="tengri table-mode SED is ~2.67x bright per Msun vs FSPS sfh=3 after reference "
-        "normalization — physics diagnosis tracked in #1728",
-    )
-    @pytest.mark.owner_blocked
     def test_tengri_table_rising_vband_amplitude_vs_fsps(self, ssp_data, ref, ref_wave):
         """Rising SFH: V-band amplitude per Msun within factor 2 of FSPS.
 
@@ -3844,12 +3908,6 @@ class TestTabularSFHTengri:
             f"tengri={l_tengri:.3e}, FSPS={l_fsps:.3e} erg/s/Hz/Msun."
         )
 
-    @pytest.mark.xfail(
-        strict=False,
-        reason="tengri table-mode SED is ~0.36x bright per Msun vs FSPS sfh=3 after reference "
-        "normalization — physics diagnosis tracked in #1728",
-    )
-    @pytest.mark.owner_blocked
     def test_tengri_table_quenching_vband_amplitude_vs_fsps(self, ssp_data, ref, ref_wave):
         """Quenching SFH: V-band amplitude per Msun within factor 2 of FSPS."""
         key = "fsps_tabsfh_step_quenching"
@@ -3868,12 +3926,6 @@ class TestTabularSFHTengri:
             f"tengri={l_tengri:.3e}, FSPS={l_fsps:.3e} erg/s/Hz/Msun."
         )
 
-    @pytest.mark.xfail(
-        strict=False,
-        reason="#1728 category B: tengri 0.401 vs tolerance 0.70–1.30 — awaiting physics "
-        "adjudication",
-    )
-    @pytest.mark.owner_blocked
     def test_tengri_table_bursty_color_vs_fsps(self, ssp_data, ref, ref_wave):
         """Bursty step-function SFH ([Z/H]=-0.5): tengri UV/V color within 30% of FSPS.
 
@@ -3896,12 +3948,6 @@ class TestTabularSFHTengri:
             f"tengri UV/V={tengri_color:.4f}, FSPS UV/V={fsps_color:.4f}."
         )
 
-    @pytest.mark.xfail(
-        strict=False,
-        reason="tengri table-mode SED is ~4.21x bright per Msun vs FSPS sfh=3 after reference "
-        "normalization — physics diagnosis tracked in #1728",
-    )
-    @pytest.mark.owner_blocked
     def test_tengri_table_bursty_vband_amplitude_vs_fsps(self, ssp_data, ref, ref_wave):
         """Bursty SFH: V-band amplitude per Msun within factor 2 of FSPS."""
         key = "fsps_tabsfh_step_bursty"

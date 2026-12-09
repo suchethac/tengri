@@ -46,6 +46,30 @@ $$ (eq-dust-sigmoid)
 $$ (eq-tau-total)
  where $k(\lambda)$ is normalized at $\lambda = 5500$ Å. This requires the full $(n_{\rm age} \times n_\lambda)$ outer product for the exponential, but preserves smooth differentiability through the age boundary, which may matter for gradient-based inference when the data constrain the transition region.
 
+#### Total depth and diffuse fraction
+
+Under `parameterization='tauv_mu'` the two screens are set by the total V-band depth $\hat\tau_V$ and the fraction $\mu \in [0, 1]$ of that depth in the diffuse ISM, following Charlot and Fall (2000) in the BEAGLE and MAGPHYS convention:
+
+$$ \tau_{\rm BC} = (1 - \mu)\,\hat\tau_V, \qquad \tau_{\rm ISM} = \mu\,\hat\tau_V.
+
+$$ (eq-dust-taumu)
+
+This is the same two-screen model as the native $(\tau_{\rm BC}, \tau_{\rm ISM})$ pair, reparametrized, so equivalent values give bit-identical predictions. The convention in BEAGLE and MAGPHYS places a log-uniform prior on $\hat\tau_V$ and either fixes $\mu$ at 0.3 to 0.4 or leaves it uniform on $[0, 1]$. The declared free priors are $\hat\tau_V \sim$ Uniform(0, 4), default 1.0, and $\mu \sim$ Uniform(0, 1), default 0.3; another prior on $\hat\tau_V$ is passed explicitly. The energy-balance table of the fast path is built on the hull of the $(\hat\tau_V, \mu)$ box, so its $\tau_{\rm BC}$ and $\tau_{\rm ISM}$ axes span the range of Equation {eq}`eq-dust-taumu` over the box, and a free $\mu$ widens them.
+
+#### Chevallard et al. (2013) diffuse-ISM law
+
+The `chevallard13` law is an optical-depth-dependent curve for the diffuse screen. It is accepted as `law_diff` only, and the diffuse screen supplies its own depth $\tau_{\rm ISM}$ to the curve. With $\tau_V \equiv \tau_{\rm ISM}$, the curve is
+
+$$ n_V(\tau_V) = \frac{2.8}{1 + 3\sqrt{\tau_V}}, \qquad b(\tau_V) = 0.3 - 0.05\,\tau_V
+
+$$ (eq-dust-c13-index)
+
+$$ n(\lambda, \tau_V) = n_V(\tau_V) + b(\tau_V)\,\left(\frac{\lambda}{\mu\text{m}} - 0.55\right), \qquad k(\lambda, \tau_V) = \left(\frac{\lambda}{5500\,\text{\AA}}\right)^{-n(\lambda, \tau_V)}
+
+$$ (eq-dust-c13)
+
+and the diffuse transmission is $\exp[-\tau_{\rm ISM}\, k(\lambda, \tau_{\rm ISM})]$, with $k = 1$ at 5500 Å for every depth. The slope flattens as the depth grows. The fit of Chevallard et al. (2013) covers 0.1 to 2.5 μm. Outside that range the index is held at its 0.1 μm and 2.5 μm values, which is an approximation and not an extrapolation of the fit.
+
 ### Age-Binned ($N$-Screen) Framework
 
 The age-binned mode generalizes the two-component model to $N$ independent screens, each with its own attenuation curve $k_i(\lambda)$ and a window $(l_i, h_i)$ in $\log_{10}(t_{\rm age}/{\rm yr})$, either edge of which may be unbounded. Windows need not partition the age axis. The optical depth seen by an SSP of age $t_{\rm age}$ is $$\tau(\lambda, t_{\rm age}) = \sum_{i} w_i(t_{\rm age})\, \tau_i\, k_i(\lambda),
@@ -139,6 +163,8 @@ The remaining curves in Table {ref}`1 <tab-dust-curves>`, power law (Charlot and
 
 (app-dust-emission-details)=
 
+**UV crossover.** The Leitherer et al. (2002) far-UV extension, used by `leitherer02`, `noll09` and `salim_sbl18` below 1800 Å, joins the Calzetti curve at 1800 Å.
+
 ## Dust Emission Models
 
 Dust emission models span parametric (modified blackbody, Casey (2012)) and tabulated (Dale et al. (2014), Draine and Li (2007), Draine and Li (2014), Hensley and Draine (2023), Jones et al. (2017), da Cunha et al. (2008), Boquien and Salim (2021)) approaches. Tabulated models are loaded lazily from pre-computed template grids at first use; the templates are interpolated in the model parameters via JAX-compatible routines and are fully differentiable. All models are normalized by an energy-balance constraint.
@@ -161,7 +187,11 @@ The optically thin modified blackbody (2--3 parameters: $T_{\rm dust}$, $\beta_{
 At high redshift the CMB sets a temperature floor on dust grains. Following da Cunha et al. (2013): $$T_{\rm eff} = \bigl(T_{\rm dust}^{\,n} + T_{\rm CMB}(z)^{\,n} - T_{\rm CMB,0}^{\,n}\bigr)^{1/n},
 
 $$ (eq-cmb-temperature)
- where $n \equiv 4 + \beta_{\rm IR}$, $T_{\rm CMB}(z) = 2.725\,(1+z)$ K, and $T_{\rm CMB,0} = 2.725$ K.
+ where $n \equiv 4 + \beta_{\rm IR}$, $T_{\rm CMB}(z) = T_{\rm CMB,0}\,(1+z)$, and $T_{\rm CMB,0} = 2.7255$ K (Fixsen 2009, `T_CMB_0`, #2806).
+
+#### CMB luminosity boost.
+
+The dust absorbs the CMB as well as the starlight, so its emitted total grows with the heated temperature. Following da Cunha et al. (2013, Sect. 2.2, Eqs. 11 and 17), the spectrum before the contrast integrates to $\int L_\nu^{\rm emit}\,d\nu = \eta\,L_{\rm abs}\,[T_{\rm eff}/T_{\rm dust}]^{n}$ at $z > 0$, and to $\eta\,L_{\rm abs}$ at $z = 0$. The excess is CMB power the dust absorbs (#2806).
 
 #### CMB contrast factor.
 
@@ -228,7 +258,29 @@ The template file `data/schreiber2016_templates.h5` is required: the model raise
 
 **Temperature interpolation.** The templates are interpolated linearly between the 1 K nodes: the model is exact at a node, and its derivative with respect to `dust_T` is discontinuous at every node. For the 8 to 24 $\mu$m band power the slope jumps by a median of 42% across the 83 interior nodes, so a gradient-based sampler sees a kink at each integer temperature.
 
-**No CMB term.** This model has no CMB heating or contrast correction: the redshift is not used. The rest-frame contrast against the CMB (`cmb_contrast_factor`) is $0.94$, $0.83$ and $0.73$ at rest-frame 250, 500 and 1000 $\mu$m for $T_{\rm dust} = 35$ K at $z = 4$, and $0.79$, $0.64$ and $0.55$ at $z = 6$ (0.87, 0.71 and 0.59 at 25 K, $z = 4$). The sub-millimeter flux of a $z \gtrsim 4$ galaxy is therefore overestimated by these factors. The dust-emission types that apply the CMB heating and contrast corrections are `modified_blackbody` (alias `mbb`), `graybody` and `casey2012`; choose one of them for $z \gtrsim 4$ sub-millimeter fits.
+**CMB heating and contrast.** Opt in with `dust_emission={'type': 'schreiber2016', 'cmb': True}`; see [CMB heating and contrast for the tabulated models](app-cmb-tabulated). Without the key the redshift is not used. The rest-frame contrast against the CMB is $0.94$, $0.83$ and $0.73$ at rest-frame 250, 500 and 1000 $\mu$m for $T_{\rm dust} = 35$ K at $z = 4$, and $0.79$, $0.64$ and $0.55$ at $z = 6$ (0.87, 0.71 and 0.59 at 25 K, $z = 4$), so the sub-millimeter flux of a $z \gtrsim 4$ galaxy is overestimated by these factors when the key is left off.
+
+(app-cmb-tabulated)=
+
+### CMB Heating and Contrast for the Tabulated Models
+
+`modified_blackbody`, `graybody` and `casey2012` apply the CMB corrections of da Cunha et al. (2013) unconditionally. The tabulated models (`schreiber2016`, `schreiber2018`, `draine_li2007`, `draine_li2014`, `dale2014`, `dale2014_cigale`, `themis`, `astrodust`, `dh02_ce01`, `bosa`) take them as an opt-in, `dust_emission={'type': ..., 'cmb': True}`, off by default (the output is then bit-identical to a build without the key). The redshift is the model's own, so a free redshift is differentiated through and `WavePrecomp` tabulates the per-filter response over the redshift range.
+
+**Contrast, all tabulated models.** The emission is multiplied by Eq. 18 of da Cunha et al. (2013),
+$$C_\nu = 1 - \frac{B_\nu\bigl(T_{\rm CMB}(z)\bigr)}{B_\nu\bigl(T_{\rm d}(z)\bigr)}, \qquad T_{\rm CMB}(z) = T_{\rm CMB,0}(1+z),$$ (eq-cmb-contrast-tabulated)
+with $T_{\rm CMB,0} = 2.7255$ K (Fixsen 2009), the one CMB temperature every CMB formula uses (`T_CMB_0` in `tengri.utils.physics_constants`, #2806). It is evaluated at rest-frame frequency.
+
+**Heating, single-temperature libraries only.** `schreiber2016` and `schreiber2018` have a dust temperature parameter, so the template is read at the heated temperature of Eq. 12,
+$$T_{\rm d}(z) = \Bigl[T_{\rm d,0}^{\,4+\beta} + T_{\rm CMB,0}^{\,4+\beta}\bigl((1+z)^{4+\beta} - 1\bigr)\Bigr]^{1/(4+\beta)},$$ (eq-cmb-heating-tabulated)
+with $\beta = 1.8$ (these libraries carry no emissivity index of their own; it is the analytic models' default), and scaled by the luminosity boost the paper gives in Sect. 2.2,
+$$\frac{L_{\rm dust}(z)}{L_{\rm dust}(0)} = \Bigl[\frac{T_{\rm d}(z)}{T_{\rm d,0}}\Bigr]^{4+\beta},$$
+before the contrast. The boost is the CMB energy the dust absorbs; the contrast removes it again from what is detected, so the detected power stays near $L_{\rm IR}$. A 35 K galaxy at $z = 4$ has $T_{\rm d}(z) = 35.03$ K and a boost of $1.004$; at $z = 6$ the boost is $1.03$.
+
+**Why only contrast for the radiation-field libraries.** Draine and Li, Dale et al., THEMIS, Astrodust, Dale and Helou/Chary and Elbaz and BOSA have no dust temperature: a spectrum is a mixture of grains whose temperatures are set by a starlight intensity, plus stochastically heated PAH and small-grain emission that the CMB does not heat at all. There is no single shift of such a template that is the CMB's effect, so the spectrum is left as tabulated and only the contrast is applied. Its dust temperature is read off the template, as the temperature of the $\nu^{\beta}B_\nu$ spectrum with the same mean frequency over $\lambda \ge 50\,\mu$m (a few K above the temperature of the cold grains, because the warm emission longward of 50 $\mu$m is included), and heated by Eq. 12 so that it stays above $T_{\rm CMB}(z)$. This is an approximation: it is exact for a single-temperature modified blackbody, but for a two-temperature mixture the mean-frequency temperature leans to the hot component while the CMB penalty is set by the cold one, so the detected flux is overestimated by about 5--15 % at $z = 4$ and 20--100 % at $z = 6$ when a 20--25 K cold component carries a large share (2--8 % when it is a 5 % hot component). It also does not reproduce the heating of the cold grains. Where the cold grains matter at $z \gtrsim 6$, prefer `schreiber2016` or an analytic model.
+
+**Luminosity boost.** The Schreiber libraries follow Sect. 2.2 of da Cunha et al. (2013) and include the heated-dust luminosity boost $[T_{\rm d}(z)/T_{\rm d,0}]^{4+\beta}$. The analytic models (`modified_blackbody`, `graybody`, `casey2012`) apply the same boost whenever $z > 0$, since their CMB heating is always on (#2806; before that they omitted it and under-predicted their emission by up to about 1.8 times for 20 K dust at $z = 6$). For `casey2012`, $\beta$ is the emissivity index of its graybody term; the boost multiplies the whole normalized spectrum, mid-IR power law included.
+
+**Normalization.** Every model with CMB heating emits $L_{\rm IR}\,[T_{\rm d}(z)/T_{\rm d,0}]^{4+\beta}$ before the contrast, where $L_{\rm IR}$ is the stellar-absorbed (energy-balance) luminosity. The published `sed_dust_ir` is that spectrum times the contrast, so its frequency integral is not $L_{\rm IR}$ at $z > 0$: the contrast removes the undetectable part by construction, and the rest of the boost is the CMB energy the dust absorbs.
 
 ## References
 
@@ -241,6 +293,8 @@ Cardelli, Jason A., Geoffrey C. Clayton, and John S. Mathis. 1989. "The Relation
 Casey, Caitlin M. 2012. "Far-infrared spectral energy distribution fitting for galaxies near and far." 425 (4): 3094--103. <https://doi.org/10.1111/j.1365-2966.2012.21455.x>.
 
 Charlot, Stéphane, and S. Michael Fall. 2000. "A Simple Model for the Absorption of Starlight by Dust in Galaxies." 539 (2): 718--31. <https://doi.org/10.1086/309250>.
+
+Chevallard, Jacopo, Stéphane Charlot, Benjamin Wandelt, and Vivienne Wild. 2013. "Insights into the content and spatial distribution of dust from the integrated spectral properties of galaxies." 432: 2061--91. <https://doi.org/10.1093/mnras/stt523>.
 
 Chevance, Mélanie, J. M. Diederik Kruijssen, Alexander P. S. Hygate, et al. 2020. "The lifecycle of molecular clouds in nearby star-forming disc galaxies." 493 (2): 2872--909. <https://doi.org/10.1093/mnras/stz3525>.
 

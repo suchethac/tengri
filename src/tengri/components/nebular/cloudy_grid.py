@@ -103,7 +103,7 @@ References
 
 import os
 import warnings
-from typing import Any, NamedTuple
+from typing import Any, ClassVar, NamedTuple
 
 import h5py
 import jax
@@ -112,19 +112,31 @@ import numpy as np
 
 from tengri._cache_keys import KeyPolicy, content, derive_key, exclude
 from tengri.components.lyc import lyc_shares
+from tengri.components.nebular._component_params import NEBULAR_STANDARD_PARAMS
 from tengri.components.nebular._constants import _LOG10_ZSUN, _LSUN_ERG
+from tengri.components.nebular._params import (
+    DEFAULT_NEB_FDUST_FRAC,
+    DEFAULT_NEB_FESC,
+    DEFAULT_NEB_FESC_LYA,
+    DEFAULT_NEB_LOGU,
+)
 from tengri.components.nebular._recombination_coeffs import lyc_dust_escape_factor
 from tengri.components.nebular._shared import (
+    NebularBackendDefaults,
     _interp_index_weight,
     _qh_bilinear,
     apply_lya_escape,
     compute_qh,
     compute_qh_log10,
     interp_continuum_with_freefree_tail,
+    log_qh_from_normalized,
     render_nebular_lines,
     sanitize_qh_table,
     ssp_log_age_yr_axis,
 )
+from tengri.components.nebular.ionizing_spectrum import require_ionizing_coverage
+from tengri.utils.filter_convention import FilterConvention
+from tengri.utils.grid_interp import interp_nd_pchip
 from tengri.utils.interpolation import compute_grid_weights, edges_for_grid
 from tengri.utils.scale import pow10
 
@@ -195,15 +207,84 @@ class CloudyGridData(NamedTuple):
     cont_log_U: jnp.ndarray  # (n_logU,) shared with lines
 
 
+#: Solar metallicity Z_sun [dimensionless mass fraction] that each isochrone family's
+#: FSPS CLOUDY grid is relative to, keyed by the family tag (``isoc_type`` attribute,
+#: ``cloudy_grid_<tag>.h5``). ``scripts/convert_fsps_cloudy_grid.py`` imports this
+#: table, so the converter and the loader cannot disagree.
+#:
+#: - ``mist``: 0.0142, Asplund et al. (2009) protosolar, as adopted by MIST
+#:   (Choi et al. 2016, ApJS 223, 7; Dotter 2016, ApJS 222, 8).
+#: - ``prsc``: 0.01524, the PARSEC value FSPS uses (Bressan et al. 2012, MNRAS 427,
+#:   127). The PARSEC paper's own nominal value is 0.0152; the repo's converter and
+#:   this table use FSPS's 0.01524, the convention the shipped grid was built with.
+#: - ``pdva``: 0.019, Padova (Girardi et al. 2000, A&AS 141, 371; Marigo et al. 2008,
+#:   A&A 482, 883).
+#: - ``bpss``: 0.020, BPASS (Eldridge et al. 2017, PASA 34, e058; Stanway & Eldridge
+#:   2018, MNRAS 479, 75).
+CLOUDY_ZSUN_BY_ISOC: dict[str, float] = {
+    "mist": 0.0142,
+    "prsc": 0.01524,
+    "pdva": 0.019,
+    "bpss": 0.020,
+}
+_ZSUN_FALLBACK: float = CLOUDY_ZSUN_BY_ISOC["mist"]  # unknown family: read as MIST
+_ZSUN_WARNED: set[str] = set()  # files already warned about, so each warns once
+_CLOUDY_FILE_PREFIX = "cloudy_grid_"
+
+
+def _isochrone_family(f: h5py.File, filepath: str) -> str | None:
+    """Return the isochrone family tag of a grid file, or None if it cannot be told.
+
+    The ``isoc_type`` root attribute is read first; failing that, the family is the
+    token in the filename (``cloudy_grid_<tag>[_wd].h5``).
+    """
+    tag = f.attrs.get("isoc_type")
+    if tag is not None:
+        return tag.decode() if isinstance(tag, bytes) else str(tag)
+    stem = os.path.splitext(os.path.basename(filepath))[0]
+    if not stem.startswith(_CLOUDY_FILE_PREFIX):
+        return None
+    return stem[len(_CLOUDY_FILE_PREFIX) :].removesuffix("_wd")
+
+
+def _log10_zsun(f: h5py.File, filepath: str) -> float:
+    """Return log10 of the Z_sun that a grid file's ``log_met`` axes are relative to.
+
+    Precedence: the root ``zsun`` attribute (written by the converter), then the
+    family table :data:`CLOUDY_ZSUN_BY_ISOC`. Only a file whose family is unknown
+    falls back to the MIST value, with a warning naming the file, emitted once per file.
+    """
+    if "zsun" in f.attrs:
+        return float(np.log10(float(f.attrs["zsun"])))
+    family = _isochrone_family(f, filepath)
+    if family in CLOUDY_ZSUN_BY_ISOC:
+        return float(np.log10(CLOUDY_ZSUN_BY_ISOC[family]))
+    if filepath not in _ZSUN_WARNED:
+        _ZSUN_WARNED.add(filepath)
+        warnings.warn(
+            f"{filepath}: no 'zsun' attribute and unknown isochrone family {family!r}; "
+            f"assuming Z_sun = {_ZSUN_FALLBACK} (MIST). Add the family to "
+            "CLOUDY_ZSUN_BY_ISOC or regenerate the grid with "
+            "scripts/convert_fsps_cloudy_grid.py.",
+            UserWarning,
+            stacklevel=3,
+        )
+    return _LOG10_ZSUN
+
+
 def load_cloudy_grid(filepath: str) -> CloudyGridData:
     """Load a tengri-format CLOUDY grid HDF5 file.
 
     Following FSPS convention, stores luminosities in log10 space
     for interpolation accuracy. A floor of 10^{-95} prevents log(0).
 
-    Metallicity axes are converted from log10(Z/Zsun) (FSPS convention
+    Metallicity axes are converted from log10(Z/Z_sun) (FSPS convention
     in the HDF5 file) to absolute log10(Z) at load time, matching the
-    SSP metallicity grid convention used by DSPS.
+    SSP metallicity grid convention used by DSPS. The Z_sun is the root
+    ``zsun`` attribute written by ``scripts/convert_fsps_cloudy_grid.py``
+    when present; otherwise the isochrone family's entry in
+    :data:`CLOUDY_ZSUN_BY_ISOC`. Only a file of unknown family is read
+    with Z_sun = 0.0142 and a one-time warning naming the file.
 
     Parameters
     ----------
@@ -232,8 +313,9 @@ def load_cloudy_grid(filepath: str) -> CloudyGridData:
         cont_lum_log = np.log10(cont_lum_raw + _LOG_FLOOR)
 
         # Convert metallicity from log10(Z/Zsun) → absolute log10(Z)
-        line_log_met_abs = np.array(f["lines/axes/log_met"][:]) + _LOG10_ZSUN
-        cont_log_met_abs = np.array(f["continuum/axes/log_met"][:]) + _LOG10_ZSUN
+        log10_zsun = _log10_zsun(f, filepath)
+        line_log_met_abs = np.array(f["lines/axes/log_met"][:]) + log10_zsun
+        cont_log_met_abs = np.array(f["continuum/axes/log_met"][:]) + log10_zsun
 
         return CloudyGridData(
             line_wavelengths=jnp.array(f["lines/wavelength"][:]),
@@ -266,7 +348,24 @@ _compute_log_qh_grid = jax.vmap(
 )
 
 
-# ── Grid interpolation (trilinear in logZ, logAge, logU) ──────────
+# ── Grid interpolation (PCHIP default; trilinear and triweight opt-in) ──
+
+#: Per-axis ``extrapolate`` flags for the PCHIP lookup over (log Z, log age,
+#: log U), in that axis order. Set from the declared free-parameter priors
+#: against each grid's node hull (owner ruling 2026-10-11):
+#:
+#: * log Z_gas: prior [-1.30, 0.20] log10(Z/Zsun) sits inside every shipped
+#:   hull (lines [-1.30, 0.30]; continuum [-1.98, 0.20] or [-1.30, 0.30]),
+#:   so no extrapolation.
+#: * log age: no declared prior. The ages are the SSP bins, and the young
+#:   bins past the grid top (log age 7.30) clip as they always have.
+#: * log U: prior [-5, 0] reaches two node spacings past the hull [-4, -1].
+#:   That is a support mismatch, not a numerical gap, so the lookup clamps to
+#:   the edge node there (zero gradient beyond it). The build-time
+#:   ``GRID_SUPPORT`` check narrows or warns on it; extrapolating the end
+#:   cubic across it would fabricate the SED. Extrapolation is reserved for
+#:   gaps under half a node spacing (#2808).
+_PCHIP_EXTRAPOLATE: tuple[bool, bool, bool] = (False, False, False)
 
 
 def _trilinear_interp(
@@ -387,7 +486,7 @@ def _trilinear_interp_smooth(
 # ── Main backend class ────────────────────────────────────────────
 
 
-class CloudyGridBackend:
+class CloudyGridBackend(NebularBackendDefaults):
     """CLOUDY grid-based nebular emission backend.
 
     Loads a precomputed CLOUDY grid and computes nebular emission
@@ -400,10 +499,20 @@ class CloudyGridBackend:
         Path to tengri-format CLOUDY HDF5 grid.
     ssp_data : SSPData
         SSP templates (for Q_H computation).
-    grid_interp : {"linear", "triweight"}
+    grid_interp : {"pchip", "linear", "triweight"}
         Interpolation mode for the CLOUDY grid axes (logZ_gas, log_age, logU).
+        The lookup interpolates ``log10`` luminosity over those log axes.
 
-        ``"linear"`` (default): piecewise-linear trilinear interpolation.
+        ``"pchip"`` (default): node-exact, shape-preserving monotone cubic
+        (Fritsch and Carlson 1980), the same interpolant the library-template
+        lookups use (:func:`tengri.utils.grid_interp.interp_nd_pchip`, owner
+        ruling 2026-10-11). Exact at every node, C1 in the query, and it
+        never overshoots between nodes. The lookup clamps to the grid hull on
+        every axis (``_PCHIP_EXTRAPOLATE`` is all False): a query outside the
+        hull reads the edge node with zero gradient, and the build-time
+        ``GRID_SUPPORT`` check narrows or warns on such a prior.
+
+        ``"linear"``: piecewise-linear trilinear interpolation (opt-in).
         Fast; exact at grid nodes; kinks in the gradient at node boundaries.
 
         ``"triweight"``: smooth triweight-kernel interpolation (Hearin et al.
@@ -417,21 +526,59 @@ class CloudyGridBackend:
 
     """
 
+    config_name: ClassVar[str] = "cloudy_grid"
+    supports_split_sed: ClassVar[bool] = True
+    line_fraction_policy: ClassVar[bool] = False
+    reads: ClassVar[tuple[str, ...]] = ("lnu_age", "ssp_ages_yr", "age_weights")
+    carries_freefree: ClassVar[bool] = True
+    additive: ClassVar[bool] = True
+    requires_instance: ClassVar[bool] = True
+    caches_filters: ClassVar[bool] = True
+
+    def split_nebular(self, call: dict, template_data):
+        """Return ``(continuum, line_wave, line_lum)`` from :meth:`predict_nebular_split`."""
+        return self.predict_nebular_split(**call, template_data=template_data)
+
+    @classmethod
+    def parameters(cls) -> list:
+        """Free-parameter declarations this backend contributes [see class docs]."""
+        return list(NEBULAR_STANDARD_PARAMS)
+
     #: erg/s per [Lsun] for this backend's line catalog (#1559). IAU 2015, the
     #: convention the CLOUDY grid is tabulated in. See CueBackend for the one
     #: backend that deviates.
     lsun_erg: float = _LSUN_ERG
 
+    @classmethod
+    def from_spec(cls, spec, ssp_data):
+        """Build the CLOUDY grid backend that a model spec selects.
+
+        Parameters
+        ----------
+        spec : Parameters
+            Model spec. Reads ``cloudy_grid_path``.
+        ssp_data : SSPData
+            Stellar grid the backend is evaluated on.
+
+        Returns
+        -------
+        CloudyGridBackend
+            The backend instance.
+        """
+        return cls(spec.cloudy_grid_path, ssp_data)
+
     def __init__(
         self,
         grid_path: str,
         ssp_data=None,
-        grid_interp: str = "linear",
+        grid_interp: str = "pchip",
         grid_scatter: float = 0.2,
         ionizing_source_warning: str = "warn",
     ) -> None:
-        if grid_interp not in ("linear", "triweight"):
-            raise ValueError(f"grid_interp must be 'linear' or 'triweight', got {grid_interp!r}")
+        if grid_interp not in ("pchip", "linear", "triweight"):
+            raise ValueError(
+                f"grid_interp must be 'pchip', 'linear' or 'triweight', got {grid_interp!r}"
+            )
         if ionizing_source_warning not in ("raise", "warn", "suppress"):
             raise ValueError(
                 "ionizing_source_warning must be 'raise', 'warn', or 'suppress', "
@@ -494,6 +641,8 @@ class CloudyGridBackend:
         redshift: float,
         dl_cm: float,
         fixed: dict[int, float] | None = None,
+        *,
+        convention: FilterConvention,
     ) -> None:
         """Preintegrate CLOUDY continuum + lines through photometric filters.
 
@@ -557,6 +706,7 @@ class CloudyGridBackend:
                 np.asarray(self.grid.cont_log_age),
                 np.asarray(self.grid.cont_log_U),
             ),
+            convention=convention,
         )
 
         # Preintegrate lines through filters
@@ -570,6 +720,7 @@ class CloudyGridBackend:
                 np.asarray(self.grid.line_log_age),
                 np.asarray(self.grid.line_log_U),
             ),
+            convention=convention,
         )
 
         # Collapse fixed axes if provided
@@ -608,6 +759,7 @@ class CloudyGridBackend:
 
         This avoids recomputing the ionizing integral at every inference step.
         """
+        require_ionizing_coverage(ssp_data.ssp_wave, backend="cloudy (CloudyGridBackend)")
         # Metadata check (#1014): a grid flagged nebular-included is refused
         # outright, BEFORE the Q_H heuristic below: the retained-LyC wNE
         # class keeps its ionizing continuum, so no physics heuristic can
@@ -706,6 +858,10 @@ class CloudyGridBackend:
             missing=0.0,
         )
 
+    def _get_log_qh_at(self, log_z: float, log_age_yr: float) -> float:
+        """``log10 Q_H`` at (logZ, logAge), with the table's scale added back (#2853)."""
+        return log_qh_from_normalized(self._get_qh_at(log_z, log_age_yr), self._log_qh_scale)
+
     def _make_interp_fn(
         self,
         data: jnp.ndarray,
@@ -717,7 +873,18 @@ class CloudyGridBackend:
         edges_u: jnp.ndarray | None = None,
     ):
         """Build an interpolation closure for the configured grid_interp mode."""
-        if self._grid_interp == "triweight":
+        if self._grid_interp == "pchip":
+
+            def _interp(z, a, u):
+                """Interpolate grid data via node-exact PCHIP (default)."""
+                return interp_nd_pchip(
+                    data,
+                    (grid_z, grid_age, grid_u),
+                    (z, a, u),
+                    extrapolate=_PCHIP_EXTRAPOLATE,
+                )
+
+        elif self._grid_interp == "triweight":
             s = self._grid_scatter
 
             def _interp(z, a, u):
@@ -748,11 +915,11 @@ class CloudyGridBackend:
         ssp_weights: jnp.ndarray,
         ssp_log_ages_yr: jnp.ndarray,
         log_z: float,
-        neb_logU: float = -3.0,
+        neb_logU: float = DEFAULT_NEB_LOGU,
         neb_logZ_gas: float | None = None,
-        neb_fesc: float = 0.0,
-        neb_fesc_lya: float = 0.0,
-        neb_fdust_frac: float = 0.0,
+        neb_fesc: float = DEFAULT_NEB_FESC,
+        neb_fesc_lya: float = DEFAULT_NEB_FESC_LYA,
+        neb_fdust_frac: float = DEFAULT_NEB_FDUST_FRAC,
         template_data: Any | None = None,
         **_kwargs,
     ) -> tuple[jnp.ndarray, jnp.ndarray]:
@@ -772,7 +939,7 @@ class CloudyGridBackend:
         absolute (f_esc, f_dust) shares derived from (neb_fesc,
         neb_fdust_frac) via lyc_shares (#2436).
         Ly-alpha (1215.67 A) is treated separately: after k_factor scaling,
-        its luminosity is additionally multiplied by (1 - neb_fesc_lya) to
+        its luminosity is additionally multiplied by neb_fesc_lya to
         account for resonant scattering that suppresses Ly-alpha escape
         independently of the general ionizing photon and dust budget.
 
@@ -867,7 +1034,7 @@ class CloudyGridBackend:
         total_line_lum = jnp.sum(all_contribs, axis=0)  # (n_lines,)
 
         # Apply differential Ly-alpha escape fraction via the shared helper.
-        # This multiplies Lyα by (1 - neb_fesc_lya) after k_factor was already applied.
+        # This multiplies Lyα by neb_fesc_lya after k_factor was already applied.
         total_line_lum = apply_lya_escape(total_line_lum, grid.line_wavelengths, neb_fesc_lya)
 
         return grid.line_wavelengths, total_line_lum
@@ -877,10 +1044,10 @@ class CloudyGridBackend:
         ssp_weights: jnp.ndarray,
         ssp_log_ages_yr: jnp.ndarray,
         log_z: float,
-        neb_logU: float = -3.0,
+        neb_logU: float = DEFAULT_NEB_LOGU,
         neb_logZ_gas: float | None = None,
-        neb_fesc: float = 0.0,
-        neb_fdust_frac: float = 0.0,
+        neb_fesc: float = DEFAULT_NEB_FESC,
+        neb_fdust_frac: float = DEFAULT_NEB_FDUST_FRAC,
         template_data: Any | None = None,
         **_kwargs,
     ) -> tuple[jnp.ndarray, jnp.ndarray]:
@@ -988,12 +1155,11 @@ class CloudyGridBackend:
         ssp_wave: jnp.ndarray,
         ssp_log_ages_yr: jnp.ndarray,
         log_z: float,
-        neb_logU: float = -3.0,
+        neb_logU: float = DEFAULT_NEB_LOGU,
         neb_logZ_gas: float | None = None,
-        neb_fesc: float = 0.0,
-        neb_fesc_lya: float = 0.0,
-        neb_fdust_frac: float = 0.0,
-        line_sigma_aa: float = 0.0,
+        neb_fesc: float = DEFAULT_NEB_FESC,
+        neb_fesc_lya: float = DEFAULT_NEB_FESC_LYA,
+        neb_fdust_frac: float = DEFAULT_NEB_FDUST_FRAC,
         line_sigma_kms: float = 0.0,
         template_data: Any | None = None,
         **_kwargs,
@@ -1031,9 +1197,6 @@ class CloudyGridBackend:
             Fraction of the non-escaping ionizing budget (1 - neb_fesc)
             absorbed by dust in HII regions [dimensionless, in [0, 1]].
             Default 0.0 (#2436).
-        line_sigma_aa : float
-            Gaussian line width (σ) [Angstrom]. 0 = delta function
-            (add to nearest pixel).
 
         Returns
         -------
@@ -1073,7 +1236,7 @@ class CloudyGridBackend:
 
         # Add emission lines
         neb_sed = cont + render_nebular_lines(
-            jnp.asarray(line_wave), jnp.asarray(line_lum), ssp_wave, line_sigma_aa, line_sigma_kms
+            jnp.asarray(line_wave), jnp.asarray(line_lum), ssp_wave, line_sigma_kms
         )
 
         # Convert from internal Lsun/Hz to erg/s/Hz
@@ -1085,11 +1248,11 @@ class CloudyGridBackend:
         ssp_wave: jnp.ndarray,
         ssp_log_ages_yr: jnp.ndarray,
         log_z: float,
-        neb_logU: float = -3.0,
+        neb_logU: float = DEFAULT_NEB_LOGU,
         neb_logZ_gas: float | None = None,
-        neb_fesc: float = 0.0,
-        neb_fesc_lya: float = 0.0,
-        neb_fdust_frac: float = 0.0,
+        neb_fesc: float = DEFAULT_NEB_FESC,
+        neb_fesc_lya: float = DEFAULT_NEB_FESC_LYA,
+        neb_fdust_frac: float = DEFAULT_NEB_FDUST_FRAC,
         template_data: Any | None = None,
         **_kwargs,
     ) -> tuple[jnp.ndarray, jnp.ndarray, jnp.ndarray]:

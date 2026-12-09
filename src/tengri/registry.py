@@ -22,6 +22,7 @@ in a notebook or REPL; no need to wrap them in `pprint`.
 from __future__ import annotations
 
 import functools
+import logging
 import re
 from typing import Any
 
@@ -431,6 +432,15 @@ def _usage_hint(name: str, kind: str) -> str:
             return f"SEDModel.build(..., dust_attenuation={{'type': '{name}', 'law': 'calzetti'}})"
         return f"SEDModel.build(..., dust_attenuation={{'type': '{name}'}})"
     if kind == "dust_attenuation":
+        from tengri.components.dust.laws._registry import is_diffuse_only_law
+
+        if is_diffuse_only_law(name):
+            # Declared diffuse-screen only: the single-screen spelling is refused,
+            # so the copy-paste hint is the two-screen form that carries it as law_diff.
+            return (
+                f"SEDModel.build(..., dust_attenuation={{'type': 'two_component', "
+                f"'law_bc': 'calzetti', 'law_diff': '{name}'}})"
+            )
         return (
             f"SEDModel.build(..., dust_attenuation={{'type': 'single_component', "
             f"'law': '{name}'}})"
@@ -603,14 +613,10 @@ def _extract_param_details(entry: Any, kind: str) -> list[dict]:
 
 def _entry_to_dict(name: str, entry: Any, *, kind: str) -> dict:
     """Normalize a registry entry (varied dataclass shapes) into a uniform dict."""
-    out = {
-        "name": name,
-        "kind": kind,
-        "status": getattr(entry, "status", "production"),
-        "citation": getattr(entry, "citation", ""),
-        "short_doc": getattr(entry, "short_doc", ""),
-        "use": _usage_hint(name, kind),
-    }
+    out = _component_entry(name, entry, kind=kind)
+    doc = getattr(entry, "doc", "")
+    if doc:
+        out["doc"] = doc
     params = _extract_params(entry, kind)
     if params:
         out["params"] = params
@@ -620,28 +626,24 @@ def _entry_to_dict(name: str, entry: Any, *, kind: str) -> dict:
     return out
 
 
-def _component_entry(name: str, *, kind: str) -> dict:
-    """Build a menu row for a name that lives in the ``SEDModelComponent`` registry.
+def _component_entry(name: str, obj: Any, *, kind: str) -> dict:
+    """Build the menu row for one registry object (a legacy dataclass or a component class).
 
-    Several grammar axes accept the union of a legacy ``*_MODELS`` dict and the
-    ``_REGISTRY`` components carrying the matching prefix. The legacy entries
-    are dataclasses with ``status`` / ``citation`` / ``short_doc`` attributes;
-    the component classes carry none of those, so their summary is taken from
-    the first line of the class docstring. Deriving it here: rather than
-    listing these names in a metadata table; keeps the menu honest when a new
-    component is registered: the row appears with whatever docstring it has,
-    instead of the name silently going missing.
+    ``status`` and ``citation`` are read only when the object declares them. The
+    summary is the object's own ``short_doc`` when it has one (the legacy
+    dataclasses), and otherwise the first line of its docstring (the component
+    classes carry no summary attribute). The row therefore appears for a newly
+    registered component with whatever docstring it has, instead of going missing.
+    ``obj`` may be ``None`` for a name with no registered object; the row is then
+    empty but still listed.
     """
-    from tengri.forward.component_factory import _REGISTRY
-
-    cls = _REGISTRY.get(name)
-    doc_lines = (getattr(cls, "__doc__", "") or "").strip().splitlines()
+    short_doc = obj.short_doc if hasattr(obj, "short_doc") else _first_doc_line(obj)
     return {
         "name": name,
         "kind": kind,
-        "status": getattr(cls, "status", "production"),
-        "citation": getattr(cls, "citation", ""),
-        "short_doc": doc_lines[0].strip() if doc_lines else "",
+        "status": getattr(obj, "status", "production"),
+        "citation": getattr(obj, "citation", ""),
+        "short_doc": short_doc,
         "use": _usage_hint(name, kind),
     }
 
@@ -649,6 +651,8 @@ def _component_entry(name: str, *, kind: str) -> dict:
 # ──────────────────────────────────────────────────────────────────
 # Menu filtering
 # ──────────────────────────────────────────────────────────────────
+
+_log = logging.getLogger(__name__)
 
 #: The word for "do not filter". Every menu accepts it, because it is what a
 #: reader types first and because ``status='all'`` used to return nothing at all,
@@ -1255,6 +1259,11 @@ def list_sfh_models(*, status: str | None = None) -> _RegistryTable:
         ctype = getattr(SFH_REGISTRY[m["name"]], "composition_type", "additive")
         if ctype in ("mixture", "modulator"):
             m["use"] = f"SEDModel.build(..., sfh={{'type': ['const', '{m['name']}']}})"
+        # A current episode (#3177) is spliced over a smooth member; its composed
+        # form names the base its registry entry declares (``smooth_base``).
+        elif ctype == "current":
+            base = SFH_REGISTRY[m["name"]].smooth_base
+            m["use"] = f"SEDModel.build(..., sfh={{'type': ['{base}', '{m['name']}']}})"
     out = _filter_menu(out, "status", status, listing="list_sfh_models")
     return _RegistryTable(sorted(out, key=lambda m: m["name"]))
 
@@ -1294,7 +1303,7 @@ def list_xray_models(*, status: str | None = None) -> _RegistryTable:
     """List all registered X-ray emission models.
 
     The X-ray group composes the AGN corona (Yang+2020 ``alpha_ox(L_2500)``
-    relation), the Lehmer+2016 high- and low-mass X-ray binary fits,
+    relation), the Fragos+2013 high- and low-mass X-ray binary scalings,
     and optional thermal hot-gas emission. The ``'none'`` entry disables
     the whole block.
 
@@ -1310,12 +1319,13 @@ def list_xray_models(*, status: str | None = None) -> _RegistryTable:
     :mod:`tengri.builders.xray`.
     """
     from tengri.components.xray._models import XRAY_MODELS
+    from tengri.forward.component_factory import _REGISTRY
     from tengri.parameters.groups import _valid_xray_types
 
     out = [
         _entry_to_dict(n, XRAY_MODELS[n], kind="xray_model")
         if n in XRAY_MODELS
-        else _component_entry(n, kind="xray_model")
+        else _component_entry(n, _REGISTRY.get(n), kind="xray_model")
         for n in _valid_xray_types()
     ]
     out = _filter_menu(out, "status", status, listing="list_xray_models")
@@ -1342,12 +1352,13 @@ def list_radio_models(*, status: str | None = None) -> _RegistryTable:
     :mod:`tengri.builders.radio`.
     """
     from tengri.components.radio._models import RADIO_MODELS
+    from tengri.forward.component_factory import _REGISTRY
     from tengri.parameters.groups import _valid_radio_types
 
     out = [
         _entry_to_dict(n, RADIO_MODELS[n], kind="radio_model")
         if n in RADIO_MODELS
-        else _component_entry(n, kind="radio_model")
+        else _component_entry(n, _REGISTRY.get(n), kind="radio_model")
         for n in _valid_radio_types()
     ]
     # Mark all radio menu rows as not builder-available: the legacy
@@ -1387,11 +1398,11 @@ _RADIO_BLOCK_METADATA: dict[tuple[str, str], dict[str, str]] = {
         "short_doc": "Bell 2003 total L(1.4 GHz) split 90% non-thermal / 10% thermal",
     },
     ("sf", "delvecchio2021"): {
-        "citation": "Delvecchio+2021 FIRRC (SEMPER Eq. 4, arXiv:2503.20525)",
+        "citation": "Delvecchio+2021 total-radio FIRRC (Eq. 5, arXiv:2010.05510)",
         "short_doc": "Mass- and z-dependent q_IR at 1.4 GHz",
     },
     ("sf", "mccheyne2022"): {
-        "citation": "McCheyne+2022 FIRRC (SEMPER Eq. 5, arXiv:2503.20525)",
+        "citation": "McCheyne+2022 FIRRC (A&A 662, A100)",
         "short_doc": "Mass- and z-dependent q_IR at 150 MHz (LOFAR)",
     },
     ("agn", "none"): {
@@ -1536,7 +1547,19 @@ _METALLICITY_MODE_METADATA: dict[str, dict[str, str]] = {
     "bins": {"short_doc": "Per-bin metallicities (pairs with continuity SFH)"},
     "bins_continuity": {"short_doc": "Cumulative delta-log-Z steps"},
     "chem_evol": {"short_doc": "Gas-regulator model (Z derived from SFH)"},
-    "table": {"short_doc": "User-provided Z(t)"},
+    # Standalone ``met={'type': 'table'}`` refuses at build (#2425): the grammar
+    # cannot pin the table, and the runtime ``met_history`` channel needs
+    # ``sfh={'type': 'table'}``. Not production; the use string is not a call.
+    "table": {
+        "short_doc": (
+            "User-provided Z(t) [not builder-available: refuses at build without a Z(t) source]"
+        ),
+        "status": "experimental",
+        "use": (
+            "not builder-available: met={'type': 'table'} needs a Z(t) source; "
+            "use sfh={'type': 'table'} with params['met_history']"
+        ),
+    },
     "massmap_lin": {"short_doc": "Linear metallicity tied to cumulative mass formed"},
     "massmap_box": {"short_doc": "Closed-box metallicity tied to cumulative mass formed"},
 }
@@ -1583,7 +1606,7 @@ def list_metallicity_modes(*, status: str | None = None) -> _RegistryTable:
             "status": meta.get("status", "production"),
             "citation": meta.get("citation", ""),
             "short_doc": meta.get("short_doc", ""),
-            "use": _usage_hint(name, "metallicity_mode"),
+            "use": meta.get("use") or _usage_hint(name, "metallicity_mode"),
         }
         params = tuple(getattr(MET_REGISTRY[name], "params", {}) or ())
         if params:
@@ -1625,9 +1648,9 @@ _AGE_KERNELS: tuple[tuple[str, str, str], ...] = (
     (
         "dsps",
         "comparison",
-        "DSPS histogram kernel on an 8x refined table; each parcel goes to "
-        "one node; costs mass-proportionality ~1e-3 at sharpest shapes "
-        "(#2368, #2683)",
+        "Accepted name for the same dense cloud-in-cell integration (the "
+        "zeroth-order DSPS histogram is not offered: it mis-places structure "
+        "narrower than a node spacing, #2683)",
     ),
 )
 
@@ -1637,20 +1660,21 @@ def list_age_kernels(*, status: str | None = None) -> _RegistryTable:
 
     The kernel decides how the star-formation history is integrated onto the SSP
     age grid. ``'cic'`` splits each ``SFR(t)*dt`` parcel between its bracketing
-    SSP nodes with log-age cloud-in-cell weights on a dense integrand;
-    ``'dsps'`` hands an SFR table refined 8-fold between the SSP nodes to DSPS's
-    histogram kernel, which interpolates ``log10(M(<t))`` in ``log10(t)`` and
-    assigns each parcel wholly to one node (#2683).
+    SSP nodes with log-age cloud-in-cell weights on a dense integrand (the SFH's
+    own bin edges, and a field's lookback nodes, are exact knots).
 
-    Both accept every SFH type and agree to < 0.1 % in flux for smooth
-    histories at z = 0. Structure narrower than the local node spacing (a short
-    burst) is placed on one node by ``'dsps'``, which warns; ``'cic'`` resolves
-    it. A correlated-field draw is the linear interpolation of its own lookback
-    nodes for both (#2684).
+    ``'dsps'`` is accepted for fits that name it and selects the same
+    integration, to round-off (#2683). DSPS's own histogram assigns each parcel
+    wholly to the SSP node whose log-midpoint bin holds it; that places
+    structure narrower than the local node spacing up to half a spacing away
+    (a 30 Myr burst at z = 2.5: 14-19 % in the FUV; a periodic history 26 %) and
+    a table of fixed rows cannot see an onset or step edge between them (a zero
+    ``psb_flex`` ``tflex`` gradient). First-order sharing of the exact integrand
+    is the exact answer to both, so the histogram's zeroth-order definition is
+    not offered.
 
-    Leaving ``age_kernel`` unset selects ``'cic'`` for every SFH type, field
-    included; it is the accurate kernel for field and rough histories (``'dsps'``
-    differs there by up to 16 % in the FUV and 9 % in r-band flux).
+    Both accept every SFH type, a correlated-field draw included (the linear
+    interpolation of its own lookback nodes, #2684).
 
     Parameters
     ----------
@@ -1682,37 +1706,6 @@ def list_age_kernels(*, status: str | None = None) -> _RegistryTable:
     ]
     out = _filter_menu(out, "status", status, listing="list_age_kernels")
     return _RegistryTable(sorted(out, key=lambda m: m["name"]))
-
-
-_COMPONENT_DOCS: tuple[tuple[str, str, str], ...] = (
-    (
-        "stellar",
-        "tengri.components.stellar.component",
-        "SSP integration over SFH (DSPS), metallicity history, mass remaining",
-    ),
-    (
-        "dust",
-        "tengri.components.dust.component",
-        "Two-component attenuation (BC + diffuse); see list_dust_laws()",
-    ),
-    (
-        "agn",
-        "tengri.components.agn.component",
-        "Disc + torus + polar dust + BLR/NLR; see list_agn_models / list_agn_blocks",
-    ),
-    (
-        "nebular",
-        "tengri.components.nebular.component",
-        "Emission lines + continuum: BakedIn / CUE / CloudyGrid / CB19",
-    ),
-    (
-        "radio",
-        "tengri.components.radio.component",
-        "SF synchrotron + AGN jets + free-free continuum",
-    ),
-    ("igm", "tengri.components.igm.component", "IGM transmission (Inoue+2014) + DLA absorption"),
-    ("xray", "tengri.components.xray.component", "X-ray binaries + AGN corona"),
-)
 
 
 _PLOT_HELPERS: tuple[tuple[str, str], ...] = (
@@ -2132,6 +2125,7 @@ def print_components_bibtex(obj=None) -> None:
                     seen_keys.add(bibkey)
                     emitted = True
             except Exception:
+                _log.debug("Citation lookup failed for %s", bibkey, exc_info=True)
                 continue
         if emitted:
             continue
@@ -2281,34 +2275,135 @@ def list_filters(survey: str | None = None) -> _RegistryTable:
     return _RegistryTable(out)
 
 
+def _first_doc_line(obj: object) -> str:
+    """Return the first non-empty line of ``obj.__doc__``, or ``""``."""
+    lines = (getattr(obj, "__doc__", "") or "").strip().splitlines()
+    return lines[0].strip() if lines else ""
+
+
 def list_components() -> _RegistryTable:
-    """List the SEDComponent adapters currently wired into the forward model."""
+    """List every SEDModelComponent class the build dispatches to.
+
+    The build reaches each component through ``_REGISTRY`` (single dispatch),
+    except stellar, which ``component_factory`` imports directly (the one
+    permanent exception). Both are read here, so a component that declares
+    itself with ``name = ...`` appears without any edit to this module.
+
+    Returns
+    -------
+    _RegistryTable
+        One row per component: ``name``, ``kind``, ``status``, ``citation``,
+        ``family`` (the ``tengri.components`` subpackage: ``stellar``, ``dust``,
+        ``agn``, ...), ``module``, ``short_doc``, ``use``.
+    """
+    from tengri.components.sed_model_component import _REGISTRY
+    from tengri.components.stellar.component import StellarSEDComponent
+
+    classes = {**_REGISTRY, StellarSEDComponent.name: StellarSEDComponent}
+    out = [_component_entry(n, o, kind="component") for n, o in classes.items()]
+    for row in out:
+        cls = classes[row["name"]]
+        parts = cls.__module__.split(".")
+        # ``tengri.components.<family>.…``; a class defined in a notebook has no family.
+        row["family"] = parts[2] if parts[:2] == ["tengri", "components"] else "external"
+        row["module"] = cls.__module__
+    return _RegistryTable(sorted(out, key=lambda m: m["name"]))
+
+
+def list_imfs() -> _RegistryTable:
+    """List the initial mass functions the stellar population model implements.
+
+    Parameters
+    ----------
+    Returns
+    -------
+    _RegistryTable
+        One row per IMF: ``name``, ``kind``, ``status``, ``citation``,
+        ``short_doc``, ``use``.
+    """
+    from tengri.components.stellar.sps.mass_remaining import _IMF_REGISTRY
+
+    out = [_component_entry(n, o, kind="imf") for n, o in _IMF_REGISTRY.items()]
+    return _RegistryTable(sorted(out, key=lambda m: m["name"]))
+
+
+def list_foreground_laws() -> _RegistryTable:
+    """List the extinction laws usable for the Milky Way foreground screen.
+
+    Parameters
+    ----------
+    Returns
+    -------
+    _RegistryTable
+        One row per law: ``name``, ``kind``, ``status``, ``citation``,
+        ``short_doc``, ``use``.
+    """
+    from tengri.components.dust.foreground import FOREGROUND_LAWS
+
+    out = [_component_entry(n, o, kind="foreground_law") for n, o in FOREGROUND_LAWS.items()]
+    return _RegistryTable(sorted(out, key=lambda m: m["name"]))
+
+
+def list_spatial_models() -> _RegistryTable:
+    """List the spatial morphology models (``SpatialModelComponent`` subclasses).
+
+    Parameters
+    ----------
+    Returns
+    -------
+    _RegistryTable
+        One row per model: ``name``, ``kind``, ``status``, ``citation``,
+        ``short_doc``, ``use``.
+    """
+    from tengri.components.spatial_model_component import _SPATIAL_REGISTRY
+
+    out = [_component_entry(n, o, kind="spatial_model") for n, o in _SPATIAL_REGISTRY.items()]
+    return _RegistryTable(sorted(out, key=lambda m: m["name"]))
+
+
+def list_approx_configs(*, status: str | None = None) -> _RegistryTable:
+    """List the components with a precompute (``approx=``) adapter.
+
+    Each row is a component whose photometry or line response can be served
+    from a precomputed table. ``short_doc`` is the first line of the adapter
+    module's docstring. An adapter whose module raises ``ImportError`` on import is
+    listed with ``status='broken'`` and the import error as its summary, not dropped.
+
+    Parameters
+    ----------
+    status : str, optional
+        Filter to one status: ``"production"`` or ``"broken"``.
+
+    Returns
+    -------
+    _RegistryTable
+        One row per component: ``name``, ``kind``, ``status``, ``citation``,
+        ``module``, ``short_doc``.
+    """
+    import importlib
+
+    from tengri.forward.precompute.registry import _REGISTRY
+
     out = []
-    for name, module_path, short_doc in _COMPONENT_DOCS:
+    for name, module_path in _REGISTRY.items():
         try:
-            __import__(module_path)
-            out.append(
-                {
-                    "name": name,
-                    "kind": "component",
-                    "status": "production",
-                    "module": module_path,
-                    "short_doc": short_doc,
-                    "use": _usage_hint(name, "component"),
-                }
-            )
-        except Exception as e:
-            out.append(
-                {
-                    "name": name,
-                    "kind": "component",
-                    "status": "broken",
-                    "module": module_path,
-                    "short_doc": f"import failed: {e!r}",
-                    "use": "",
-                }
-            )
-    return _RegistryTable(out)
+            module = importlib.import_module(module_path)
+        except ImportError as exc:
+            row_status, short_doc = "broken", f"import failed: {exc!r}"
+        else:
+            row_status, short_doc = "production", _first_doc_line(module)
+        out.append(
+            {
+                "name": name,
+                "kind": "approx_config",
+                "status": row_status,
+                "citation": "",
+                "module": module_path,
+                "short_doc": short_doc,
+            }
+        )
+    out = _filter_menu(out, "status", status, listing="list_approx_configs")
+    return _RegistryTable(sorted(out, key=lambda m: m["name"]))
 
 
 def _inference_method_row(entry, target: object | None = None) -> dict:
@@ -2483,8 +2578,10 @@ def _every_menu_lister() -> tuple:
     # ``list_available_ssps`` ahead of ``list_known_ssps`` and moved all 21 SSP
     # names onto the newly-found menu: 21 answers changed, for a change whose
     # whole claim is that it adds names without altering any.
-    curated = sorted(dir(tengri))
-    export_only = sorted(set(tengri.__all__) - set(dir(tengri)))
+    # The curated order is the author's ``_CURATED_DIR`` order, not alphabetical:
+    # ``list_known_ssps`` is listed before ``list_available_ssps`` there.
+    curated = list(dict.fromkeys(n for n in tengri._CURATED_DIR if n.startswith("list_")))
+    export_only = sorted(set(tengri.__all__) - set(tengri._CURATED_DIR))
     for attr in (*curated, *export_only):
         if not attr.startswith("list_") or attr in seen:
             continue
@@ -2501,6 +2598,7 @@ def _every_menu_lister() -> tuple:
         try:
             rows = fn()
         except Exception:
+            _log.debug("Menu lister %s failed; skipped in sweep", attr, exc_info=True)
             continue
         if isinstance(rows, list) and rows and isinstance(rows[0], dict) and "name" in rows[0]:
             seen[attr] = fn
@@ -2665,6 +2763,7 @@ def list_recipes() -> _RegistryTable:
         try:
             data_status = _recipe_data_status(fn())
         except Exception:
+            _log.debug("Recipe %s data status unknown", name, exc_info=True)
             data_status = "unknown"
         out.append(
             {
@@ -2733,6 +2832,7 @@ def _recipe_data_status(kwargs: dict) -> str:
         try:
             _resolve_synthesizer_grid(kind)
         except Exception:
+            _log.debug("Synthesizer grid %s unavailable", kind, exc_info=True)
             missing.append(kind)
     if not missing:
         return "ready"

@@ -6,7 +6,7 @@
 #       extension: .py
 #       format_name: percent
 #       format_version: '1.3'
-#       jupytext_version: 1.19.5
+#       jupytext_version: 1.19.1
 #   kernelspec:
 #     display_name: Python 3
 #     language: python
@@ -32,10 +32,12 @@ import numpy as np
 jax.config.update("jax_enable_x64", True)
 warnings.filterwarnings("ignore", category=FutureWarning)
 
+from tengri.cosmology import age_at_z
 from tengri import (
     Fixed,
     SEDModel,
     Observation,
+    Spectroscopy,
     Parameters,
     Photometry,
     Uniform,
@@ -72,7 +74,11 @@ setup_style()
 ssp_data = load_ssp_data(
     "data/ssp_prsc_miles_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5"
 )
-obs = Observation(photometry=Photometry.from_names(["sdss_u", "sdss_g", "sdss_r", "sdss_i", "sdss_z"]))
+WAVE_OBS = jnp.linspace(3800.0, 9200.0, 200)  # SDSS-like, 200 pixels
+obs = Observation(
+    photometry=Photometry.from_names(["sdss_u", "sdss_g", "sdss_r", "sdss_i", "sdss_z"]),
+    spectroscopy=Spectroscopy(wave_obs=WAVE_OBS),
+)
 
 # %% [markdown]
 # ## SSP Building Blocks
@@ -124,7 +130,7 @@ plt.show()
 # Create a model and compute SFH
 spec = Parameters(
     sfh_tsnorm_log_total_mass=Uniform(7.0, 12.5),
-    sfh_tsnorm_peak_lbt_gyr=Uniform(0.5, 12.0),
+    sfh_tsnorm_peak_lbt_frac=Uniform(0.0362663, 0.870392),
     sfh_tsnorm_width_gyr=Uniform(0.3, 5.0),
     sfh_tsnorm_skew=Uniform(-3.0, 3.0),
     sfh_tsnorm_trunc=Uniform(1.0, 10.0),
@@ -136,14 +142,12 @@ spec = Parameters(
     mean_sfh_type="tsnorm",
 )
 model = SEDModel(spec, ssp_data, observation=obs)
-WAVE_OBS = jnp.linspace(3800.0, 9200.0, 200)
-model.precompute_spectroscopy(WAVE_OBS)
 
 params = spec.sample(jax.random.PRNGKey(42))
 # Override tsnorm to a typical star-forming galaxy (still forming stars now)
 params = {**params}
 params["sfh_tsnorm_log_total_mass"] = jnp.array(10.5)
-params["sfh_tsnorm_peak_lbt_gyr"] = jnp.array(3.0)
+params["sfh_tsnorm_peak_lbt_frac"] = jnp.array(3.0 / age_at_z(0.1))
 params["sfh_tsnorm_width_gyr"] = jnp.array(3.0)
 params["sfh_tsnorm_skew"] = jnp.array(0.3)
 params["sfh_tsnorm_trunc"] = jnp.array(2.0)

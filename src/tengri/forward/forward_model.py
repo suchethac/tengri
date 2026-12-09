@@ -251,6 +251,9 @@ class ForwardModel:
         "_has_line_catalog",
         "measure_line_fluxes",
         "_get_or_build_predict_observables_jit",
+        "_get_or_build_predict_observables_lines_jit",
+        "_get_dl_cm",
+        "_get_redshift",
         "_photometry_via_state",
         "_spectrum_via_state",
         "_predict_derived",
@@ -263,6 +266,7 @@ class ForwardModel:
         "name",
         "predict_observables_jit",
         "predict_properties",
+        "threaded_template_inputs",
     )
 
     def _single_inner_sed(self, what: str):
@@ -436,6 +440,14 @@ class ForwardModel:
         return self._inner_sed_for_delegation().predict_line_fluxes(
             params, target_wavelengths=target_wavelengths, **kwargs
         )
+
+    def line_model_sigma_frac(self, target_wavelengths, **kwargs):
+        """Delegate to :meth:`SEDModel.line_model_sigma_frac` on the inner SED.
+
+        Without this, a Fitter built on a ForwardModel would find no model error
+        and silently score line fluxes as if the nebular model were exact (#2941).
+        """
+        return self._inner_sed_for_delegation().line_model_sigma_frac(target_wavelengths, **kwargs)
 
     def predict_line_ratios(self, params, line_ratio_data, **kwargs):
         """Delegate to :meth:`SEDModel.predict_line_ratios` on the inner SED."""
@@ -900,7 +912,10 @@ class ForwardModel:
         for pop, params in zip(self.populations, per_pop_params.values()):
             spec = getattr(pop.sed, "spec", None)
             if spec is not None and hasattr(spec, "get_fixed_values"):
-                per_pop_params_full[pop.name] = merge_fixed_params(spec, params)
+                inner = getattr(pop.sed, "sed", pop.sed)
+                per_pop_params_full[pop.name] = merge_fixed_params(
+                    spec, params, getattr(inner, "_runtime_keys", ())
+                )
             else:
                 per_pop_params_full[pop.name] = dict(params)
 
@@ -960,6 +975,24 @@ class ForwardModel:
         inner = self._inner_sed_for_delegation()
         configs = getattr(inner, "approx_configs", ())
         return tuple(configs)
+
+    @property
+    def _band_tables(self) -> dict:
+        """The wrapped SED's one band-table memo, so a gate's refusal reads the same either way."""
+        return self._inner_sed_for_delegation()._band_tables
+
+    def record_decline(self, name: str, slot: str, reason: str):
+        """Record a table gate's refusal on the wrapped SED's one memo.
+
+        Delegates to :meth:`SEDModel.record_decline`; ``approx='auto'`` records the
+        ``FeaturePrecomp`` refusal through here when the model it was handed is a
+        :class:`ForwardModel`.
+        """
+        return self._inner_sed_for_delegation().record_decline(name, slot, reason)
+
+    def band_table_decline(self, name: str, slot: str):
+        """The wrapped SED's recorded refusal of one slot, or ``None``."""
+        return self._inner_sed_for_delegation().band_table_decline(name, slot)
 
     def _has_modern_approx(self) -> bool:
         """Whether the wrapped SED carries a build-time ``approx=`` LUT."""
@@ -1040,23 +1073,74 @@ class ForwardModel:
         """
         import dataclasses
 
-        new_pops = tuple(self._population_at_redshift(pop, redshift) for pop in self.populations)
+        new_pops = tuple(
+            self._population_rebuilt(pop, "with_fixed_redshift", redshift)
+            for pop in self.populations
+        )
         if all(new is old for new, old in zip(new_pops, self.populations, strict=True)):
             return self
         return dataclasses.replace(self, populations=new_pops)
 
+    def with_runtime_redshift(self, z_range=None):
+        """Return a copy whose populations all read redshift at call time (#3505).
+
+        Promotes the SED of **every** population via
+        :meth:`SEDModel.with_runtime_redshift` and re-wraps them as
+        :meth:`with_fixed_redshift` does, so a bare ``redshift`` in ``params`` (or
+        the fitter's per-galaxy value) reaches every population through one path.
+
+        Parameters
+        ----------
+        z_range : tuple of float or None, optional
+            ``(z_lo, z_hi)`` table range [dimensionless]. Tabulated populations
+            take it; exact populations have no table and ignore it.
+
+        Returns
+        -------
+        ForwardModel
+            The promoted forward model, or ``self`` when every population already
+            reads redshift at call time.
+
+        Notes
+        -----
+        Costs one model construction per population. **JIT-compatible** after
+        construction.
+        """
+        import dataclasses
+
+        new_pops = tuple(
+            self._population_rebuilt(
+                pop,
+                "with_runtime_redshift",
+                lambda inner: z_range if inner._approx["wave_precomp"] else None,
+            )
+            for pop in self.populations
+        )
+        if all(new is old for new, old in zip(new_pops, self.populations, strict=True)):
+            return self
+        return dataclasses.replace(self, populations=new_pops)
+
+    @property
+    def _z_runtime(self) -> bool:
+        """Whether every population reads redshift at call time (#3505)."""
+        return all(
+            bool(getattr(getattr(pop.sed, "sed", pop.sed), "_z_runtime", False))
+            for pop in self.populations
+        )
+
     @staticmethod
-    def _population_at_redshift(pop, redshift):
+    def _population_rebuilt(pop, method, arg):
+        """``pop`` with its inner SED rebuilt by ``SEDModel.<method>(arg)``."""
         import dataclasses
 
         sub = pop.sed
         inner = getattr(sub, "sed", sub)
-        if not hasattr(inner, "with_fixed_redshift"):
+        if not hasattr(inner, method):
             raise NotImplementedError(
-                f"population {pop.name!r}: {type(inner).__name__} has no with_fixed_redshift, "
+                f"population {pop.name!r}: {type(inner).__name__} has no {method}, "
                 "so a redshift override cannot rebuild its redshift-dependent tables."
             )
-        new_inner = inner.with_fixed_redshift(redshift)
+        new_inner = getattr(inner, method)(arg(inner) if callable(arg) else arg)
         if new_inner is inner:
             return pop
         if inner is sub:
@@ -1097,7 +1181,7 @@ class ForwardModel:
         noise : array, optional
             1-sigma uncertainties matching ``data``. Must be ``None`` if
             ``data`` is a :class:`Data` record.
-        method : str, default ``"vi"``
+        method : str, default ``"mcmc_nuts_fast"``
             Inference method. Any value accepted by
             :meth:`Fitter.run` (``"vi"``, ``"mcmc_nuts"``, ``"map"``,
             …).
@@ -1383,12 +1467,9 @@ class ForwardModel:
         # shape does not silently reuse it (wrong mass matrix → degraded sampling,
         # divergence risk). The XLA compile persists in the JAX cache; only the
         # value-dependent adaptation half is dropped.
-        try:
-            from tengri.inference._model_cache import _default_owner
+        from tengri.inference._model_cache import _default_owner
 
-            _default_owner.get_or_compile_model(self).get("adaptation", {}).clear()
-        except Exception:
-            pass
+        _default_owner.get_or_compile_model(self).get("adaptation", {}).clear()
 
     def _params_for_population(
         self,

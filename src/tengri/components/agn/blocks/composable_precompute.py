@@ -44,21 +44,52 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from tengri.components.agn._params import DEFAULT_AGN_LOG_LBOL
+from tengri.components.agn._params import DEFAULT_AGN_LOG_LBOL, DEFAULT_AGN_TORUS_FRAC
+from tengri.components.agn.blocks._protocol import BlockTemplates, collect_block_templates
 from tengri.components.agn.blocks.recipe import Recipe
 from tengri.components.agn.blocks.runner import composable_agn_l_nu
-from tengri.components.agn.grahsp.templates import load_grahsp_templates
+from tengri.forward.precompute.band_table import BandTable, BandTableContext, Decline
 from tengri.forward.precompute.templates import (
     build_template_photometry_lookup,
     collapse_fixed_axes,
     precompute_template_photometry,
 )
+from tengri.utils.filter_convention import FilterConvention
 from tengri.utils.grid_interp import (
-    edges_for_grid,
-    interp_nd_triweight,
+    library_lookup,
 )
 
-__all__ = ["AXIS_PARAMS", "build_lookup", "precompute"]
+__all__ = [
+    "AXIS_PARAMS",
+    "UNWIRED_AXES",
+    "UNWIRED_BLOCKS",
+    "build_lookup",
+    "lookup_from_table",
+    "precompute",
+    "table_arrays",
+]
+
+#: Free parameters the table is not built over, with the measurement that excludes them. The
+#: table interpolates ``ln`` flux with PCHIP on uniform nodes; a parameter that moves the band
+#: fluxes through a feature narrower than the node spacing is not represented to a usable
+#: accuracy by any node count the build can afford. Empty: whether an axis is represented depends
+#: on the recipe and the prior, so the build measures each table at its cell centers instead
+#: (``_agn_table_cell_center_error``). It declines, for example, SKIRTOR's agn_cos_inc
+#: (the disc passes behind the torus: 4.2e-1 at 17 nodes) and the kubota_done disc over its whole
+#: agn_log_lbol prior (its flux jumps near lbol 9.8: 3.9e-1 at 33 nodes), see
+#: ``tests/contract/test_agn_precompute_table_wired.py``.
+UNWIRED_AXES: dict[str, str] = {}
+
+#: Blocks the table is never built over, keyed ``"<category>/<name>"`` (``category`` one of the
+#: composable stages), each with the reason. Empty: every block builds, and the build measures
+#: each table at its cell centers and declines one that misses ``_AGN_TABLE_RTOL``, so a
+#: block needs an entry here only if its table cannot be built at all.
+UNWIRED_BLOCKS: dict[str, str] = {}
+
+#: Smallest band flux kept when the table is stored as ``ln`` [erg/s/Hz]. A band the recipe
+#: leaves empty (no emission there at a node) stores ``_LN_PHOT_FLOOR`` rather than ``-inf``.
+#: Held in log space: the flux floor 1e-300 is exactly 0.0 in float32, so it is written as ln.
+_LN_PHOT_FLOOR = -690.7755278982137  # ln(1e-300)
 
 #: Per-axis reparametrization applied ONLY to the coordinate the triweight
 #: kernel interpolates over, not to the physics evaluation (#1206 follow-up,
@@ -95,21 +126,20 @@ _INTERP_AXIS_TRANSFORM_JAX: dict[str, Any] = {
 AXIS_PARAMS: tuple[str, ...] = ()
 
 
-def _build_template_state(recipe: Recipe) -> dict[str, Any] | None:
-    """Load any templates the recipe's blocks need; return runner-state dict.
+def _build_template_state(recipe: Recipe) -> BlockTemplates:
+    """Load the recipe's template libraries per stage, as the model build threads them.
 
-    Only the GRAHSP family currently has block-loaded templates; other
-    blocks either are analytic (powerlaw, SBPL, simple torus, SMC) or load
-    grids via dedicated precompute paths (SKIRTOR, Silva04, CAT3D). When the
-    recipe doesn't touch GRAHSP we return ``None`` (no hoist needed).
+    Keyed ``"<category>/<name>"`` (:func:`collect_block_templates`), so each stage reads its
+    own library. A flat ``{"grahsp": ...}`` bundle is handed by the runner to every stage, which
+    gives a non-GRAHSP block (the disc, the torus) the GRAHSP library as its own. The result's
+    ``templates`` is empty when no block of the recipe declares a loader; its ``declines`` name
+    every loader whose data file could not be read.
     """
-    selectors = recipe.as_selector_dict()
-    if any(
-        name == "grahsp" or name == "grahsp_sbpl" or name == "grahsp_biatten"
-        for name in selectors.values()
-    ):
-        return {"grahsp": load_grahsp_templates()}
-    return None
+    stages = {
+        key.removeprefix("agn_").removesuffix("_block"): name
+        for key, name in recipe.as_selector_dict().items()
+    }
+    return collect_block_templates(stages)
 
 
 def _evaluate_recipe_on_grid(
@@ -125,7 +155,7 @@ def _evaluate_recipe_on_grid(
     template-photometry helper.
     """
     fixed_values = dict(fixed_values or {})
-    template_state = _build_template_state(recipe)
+    template_state = _build_template_state(recipe).templates or None
     axis_names = recipe.axis_params or tuple(axis_grids.keys())
     grids = [np.asarray(axis_grids[name], dtype=np.float64) for name in axis_names]
     grid_shape = tuple(g.size for g in grids)
@@ -140,6 +170,7 @@ def _evaluate_recipe_on_grid(
         l_nu = composable_agn_l_nu(
             wave_jax,
             template_state=template_state,
+            strict_keys=False,
             **recipe.as_selector_dict(),
             **call_params,
         )
@@ -237,6 +268,8 @@ def precompute(
     fixed_values: Mapping[str, float] | None = None,
     wave_rest: np.ndarray | None = None,
     agn_log_lbol_default: float = DEFAULT_AGN_LOG_LBOL,
+    extra_redshifts: tuple[float, ...] = (),
+    convention: FilterConvention,
 ) -> dict:
     r"""Build a preintegrated photometry grid for a composable AGN recipe.
 
@@ -272,6 +305,10 @@ def precompute(
         Default ``agn_log_lbol`` when not in ``fixed_values`` or
         ``axis_grids``. Defaults to the declared
         ``agn_log_lbol`` default.
+    extra_redshifts : tuple of float, optional
+        Further redshifts to integrate the same spectra at (for example ``0.0`` for the
+        rest-frame band). Their ``ln`` band fluxes are stored under ``_ln_phot_extra``, one array
+        per redshift and in order, without re-evaluating the recipe.
 
     Returns
     -------
@@ -390,6 +427,31 @@ def precompute(
         # via L_nu = L_lambda * lambda^2 / c again.
         energy_normalize=False,
         units="lnu",
+        convention=convention,
+    )
+
+    def _ln_band_flux(grid) -> np.ndarray:
+        phot = np.asarray(grid.phot, dtype=np.float64)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            ln_phot = np.log(phot)
+        return np.where(phot > 0.0, np.maximum(ln_phot, _LN_PHOT_FLOOR), _LN_PHOT_FLOOR)
+
+    extra_ln_phot = tuple(
+        _ln_band_flux(
+            precompute_template_photometry(
+                templates=spectra,
+                wave_rest=wave_rest,
+                filter_waves=[np.asarray(fw, dtype=np.float64) for fw in filter_waves],
+                filter_trans=[np.asarray(ft, dtype=np.float64) for ft in filter_trans],
+                axes=tuple(_interp_axis_values(name) for name in axis_names),
+                redshift=float(z_extra),
+                dl_cm=1.0,
+                energy_normalize=False,
+                units="lnu",
+                convention=convention,
+            )
+        )
+        for z_extra in extra_redshifts
     )
 
     result: dict[str, Any] = {
@@ -398,6 +460,8 @@ def precompute(
         "_preint": preint,
         "_axis_names": tuple(axis_names),
         "_interp_axis_transform": _transformed_axes,
+        "_ln_phot": _ln_band_flux(preint),
+        "_ln_phot_extra": extra_ln_phot,
     }
 
     # Auto-collapse Fixed axes (mirror qsogen_precompute).
@@ -507,7 +571,6 @@ def build_lookup(preint: dict, *, free_param_names: tuple[str, ...] | None = Non
 
     grid_phot = preint["grid_phot"]
     axes = preint["axes"]
-    edges = tuple(edges_for_grid(ax) for ax in axes) if axes else ()
 
     @jax.jit
     def _lookup_collapsed(scale, *free_axis_values):
@@ -517,7 +580,304 @@ def build_lookup(preint: dict, *, free_param_names: tuple[str, ...] | None = Non
         mapped = tuple(
             _query_transform(name, v) for name, v in zip(surviving_names, free_axis_values)
         )
-        normed = interp_nd_triweight(grid_phot, axes, edges, mapped)
+        normed = library_lookup(grid_phot, axes, mapped)
         return scale * normed
 
     return ComposableLookup(_lookup_collapsed, axis_names=surviving_names)
+
+
+def table_arrays(preint: dict, model: str = "composable_agn") -> dict:
+    """The arrays a table lookup reads, as a pytree that can ride through ``jax.jit``.
+
+    Parameters
+    ----------
+    preint : dict
+        Output of :func:`precompute` with no axis collapsed (``parameters=None``).
+    model : str, optional
+        Registry key; the composable table is the same for every recipe.
+
+    Returns
+    -------
+    dict
+        ``{"ln_phot": (*n_axes, n_filters * (1 + n_extra)), "axes": {param_name: (n_nodes,)}}``;
+        the bands at each extra redshift follow the ones at the model redshift. The axes are
+        stored in sorted-name order (a ``jit`` boundary re-sorts dict keys), and ``ln_phot`` is
+        transposed to match, so a lookup takes its axis values in ``sorted(table["axes"])``
+        order.
+
+    Raises
+    ------
+    ValueError
+        If ``precompute`` collapsed an axis, because the collapse is a triweight average of the
+        linear flux and the table interpolates ``ln`` flux.
+    """
+    del model
+    if preint.get("_collapsed_axes"):
+        raise ValueError(
+            "composable_precompute.table_arrays needs the full grid; call precompute with "
+            "parameters=None and only the free parameters as axes."
+        )
+    names = tuple(preint["_axis_names"])
+    order = sorted(range(len(names)), key=names.__getitem__)
+    ln_phot = jnp.concatenate(
+        [jnp.asarray(preint["_ln_phot"]), *map(jnp.asarray, preint.get("_ln_phot_extra", ()))],
+        axis=-1,
+    )
+    return {
+        "ln_phot": jnp.transpose(ln_phot, (*order, ln_phot.ndim - 1)),
+        "axes": {names[i]: jnp.asarray(preint["axes"][i]) for i in order},
+    }
+
+
+def lookup_from_table(table: dict, model: str, amplitude, *axis_values):
+    """Band fluxes [erg/s/Hz] from :func:`table_arrays` data; traceable under ``jax.jit``.
+
+    Interpolates ``ln`` flux through :func:`~tengri.utils.grid_interp.library_lookup`
+    (node-exact PCHIP), so the lookup passes through every node and keeps C1 gradients; the
+    nodes span the priors, and a query past the outermost node follows that function's
+    edge rule.
+
+    Parameters
+    ----------
+    table : dict
+        Output of :func:`table_arrays`.
+    model : str
+        Registry key (unused; the table carries its own axes).
+    amplitude : float
+        Factor multiplying the tabulated fluxes (the luminosity ratio the table was built at 1).
+    *axis_values : float
+        One query value per axis, in ``sorted(table["axes"])`` order.
+
+    Returns
+    -------
+    ndarray, shape (n_filters,)
+        ``amplitude`` times the exponentiated interpolant.
+    """
+    del model
+    ln_phot = table["ln_phot"]
+    if not table["axes"]:
+        # A constant table (a fully Fixed recipe): one row of band fluxes, no interpolation.
+        return amplitude * jnp.exp(ln_phot)
+    axes = tuple(table["axes"][name] for name in sorted(table["axes"]))
+    normed = jnp.exp(library_lookup(ln_phot, axes, tuple(axis_values)))
+    return amplitude * normed
+
+
+#: Band-table slots this adapter provides, read through :func:`band_table`. The two term
+#: slots are the generic rank-1 path shared with the radio and X-ray adapters.
+BAND_SLOTS: tuple[str, ...] = ("band_table", "term_band_response", "term_shape_table")
+
+#: Per-axis node count of the composable AGN band table, by the number of free axes. The
+#: build evaluates the recipe at every node of the cartesian product, so the count falls
+#: with the dimension and more than four free axes is refused.
+_AGN_TABLE_NODES: dict[int, int] = {1: 129, 2: 17, 3: 11, 4: 7}
+
+#: Largest relative error of a band flux the AGN table may carry, measured at build.
+_AGN_TABLE_RTOL: float = 1e-3
+
+
+def band_table(ctx: BandTableContext, *, component: str, slot: str) -> BandTable | Decline:
+    """Build the composable AGN band table of the model, or the reason it is declined.
+
+    Parameters
+    ----------
+    ctx : BandTableContext
+        The model state the table is built from.
+    component : str
+        The component whose slot is requested; the AGN is found in ``ctx.chain``.
+    slot : str
+        ``"band_table"``, or a term slot of the AGN, which the generic path builds.
+
+    Returns
+    -------
+    BandTable or Decline
+        The table, or the refusal with the reason it gives.
+
+    Raises
+    ------
+    ValueError
+        If ``slot`` is not one of ``BAND_SLOTS``.
+    """
+    if slot != "band_table":
+        from tengri.components._term_response_table import term_band_table
+
+        return term_band_table(ctx, component=component, slot=slot)
+    reason = _agn_band_table_gate(ctx)
+    if reason is not None:
+        return Decline(reason)
+    table, reason = _build_agn_band_table(ctx)
+    if table is None:
+        return Decline(reason)
+    return BandTable(table)
+
+
+def _agn_band_table_gate(ctx: BandTableContext) -> str | None:
+    """Reason the composable AGN band table cannot represent this model, or ``None``.
+
+    A ``composable`` model and a deprecated preset (``agn={'type': 'skirtor'}``) both run
+    the composable runner, so both are eligible. The selectors and norm are read from
+    :meth:`AGNSEDComponent.resolved_recipe`, not the config, which holds the grammar's
+    defaults for a preset. A self-contained model is declined as not composable.
+    """
+    from tengri.components.agn.component import AGNSEDComponent
+    from tengri.components.agn.unified import is_composable_recipe
+
+    spec = ctx.spec
+    agn = next((c for c in ctx.chain if isinstance(c, AGNSEDComponent)), None)
+    fixed = spec.get_fixed_values()
+    ir_frac = fixed.get("agn_ir_frac")
+    free = sorted(p for p in spec.free_params if p.startswith("agn_"))
+    axes = [p for p in free if p != "agn_lum_ratio"]
+
+    if agn is None or not is_composable_recipe(getattr(agn.config, "model", None)):
+        return "the AGN is not a composable recipe"
+    recipe = agn.resolved_recipe()
+    if not ctx.wave_precomp:
+        return "WavePrecomp is off"
+    if ctx.padded_filters[0] is None:
+        return "no padded filter curves"
+    if ctx.z_nodes is not None:
+        return "the registry adapter is built at one redshift and the redshift is not Fixed"
+    if recipe["norm"] != "cigale_joint" or recipe["polar_law"] != "smc":
+        return (
+            "the table is evaluated under agn_norm='cigale_joint' and polar_law='smc' "
+            f"(this AGN resolves to norm={recipe['norm']!r}, "
+            f"polar_law={recipe['polar_law']!r})"
+        )
+    if ir_frac is None or float(ir_frac) != 0.0:
+        return "agn_ir_frac is not Fixed at 0, so the torus fraction follows the stellar dust"
+    if len(axes) > max(_AGN_TABLE_NODES):
+        return f"{len(axes)} free AGN parameters exceed the {max(_AGN_TABLE_NODES)}-axis cap"
+    unwired = [p for p in axes if p in UNWIRED_AXES]
+    if unwired:
+        return f"{unwired[0]} is not tabulated: {UNWIRED_AXES[unwired[0]]}"
+    for category in ("disc", "nlr", "blr", "feii", "torus", "attenuation"):
+        key = f"{category}/{recipe[category]}"
+        if key in UNWIRED_BLOCKS:
+            return f"{key} is not tabulated: {UNWIRED_BLOCKS[key]}"
+    unbounded = [
+        p for p in axes if not all(np.isfinite(b) for b in spec.get_distribution(p).bounds)
+    ]
+    if unbounded:
+        return f"the priors of {unbounded} have no finite bounds to span with nodes"
+    if isinstance(ctx.ask("agn", "term_band_response"), BandTable):
+        # Every sub-block is a fixed shape times its amplitude, so the per-term band
+        # response (#1118) is exact at the same per-call cost; a table would only add
+        # interpolation error.
+        return "the rank-1 term band response serves this AGN exactly"
+    return None
+
+
+def _build_agn_band_table(ctx: BandTableContext) -> tuple[dict | None, str | None]:
+    """Run the ``composable_agn`` adapter over the free axes; ``(table, reason)``."""
+    from tengri.components.agn.component import AGNSEDComponent, numeric_agn_kwargs
+    from tengri.forward.precompute import reach_axes, registry
+
+    spec = ctx.spec
+    agn = next(c for c in ctx.chain if isinstance(c, AGNSEDComponent))
+    module = registry.resolve("composable_agn")
+    fixed = spec.get_fixed_values()
+    axes_names = sorted(
+        p for p in spec.free_params if p.startswith("agn_") and p != "agn_lum_ratio"
+    )
+    user_grids = dict(ctx.agn_axis_grids or {})
+    not_free = sorted(set(user_grids) - set(axes_names))
+    if not_free:
+        return None, (
+            f"agn_axis_grids names {not_free}, which are not free AGN parameters of this model"
+        )
+    # A fully Fixed AGN has no free axis: its band fluxes are one exact evaluation at the
+    # fixed agn_log_lbol, held as a single node (the table is then a constant row).
+    fixed_only = not axes_names
+    n_nodes = 1 if fixed_only else _AGN_TABLE_NODES[len(axes_names)]
+    axis_grids = {}
+    for name in axes_names:
+        bounds = tuple(float(b) for b in spec.get_distribution(name).bounds)
+        support = reach_axes.active_support(name, spec, bounds)
+        if name in user_grids:
+            axis = np.asarray(user_grids[name], dtype=np.float64)
+            reach_axes.check_user_axis(name, axis, support)
+        else:
+            axis = reach_axes.default_axis(name, n_nodes, support, declared=bounds)
+        axis_grids[name] = axis
+
+    agn_fixed = {k: v for k, v in fixed.items() if k.startswith("agn_") and np.ndim(v) == 0}
+    call_fixed = numeric_agn_kwargs(
+        agn_fixed, agn_fixed.get("agn_torus_frac", DEFAULT_AGN_TORUS_FRAC)
+    )
+    fixed_values = {
+        k: float(v) for k, v in call_fixed.items() if k not in axis_grids and k != "agn_lum_ratio"
+    }
+    if "agn_log_lbol" in fixed:
+        fixed_values["agn_log_lbol"] = float(fixed["agn_log_lbol"])
+    if fixed_only:
+        lbol = float(fixed.get("agn_log_lbol", DEFAULT_AGN_LOG_LBOL))
+        axis_grids = {"agn_log_lbol": np.asarray([lbol], dtype=np.float64)}
+        fixed_values.pop("agn_log_lbol", None)
+    selectors = agn.resolved_recipe()
+    recipe = Recipe.from_selectors(
+        disc=selectors["disc"],
+        nlr=selectors["nlr"],
+        blr=selectors["blr"],
+        feii=selectors["feii"],
+        torus=selectors["torus"],
+        attenuation=selectors["attenuation"],
+        axis_params=tuple(axis_grids) if fixed_only else tuple(axes_names),
+    )
+    filter_waves, filter_trans = ctx.bands.filters
+
+    def _tabulate(grids):
+        return module.table_arrays(
+            module.precompute(
+                [np.asarray(w, dtype=np.float64) for w in filter_waves],
+                [np.asarray(t, dtype=np.float64) for t in filter_trans],
+                float(fixed["redshift"]),
+                None,
+                recipe=recipe,
+                axis_grids=grids,
+                fixed_values=fixed_values,
+                wave_rest=np.asarray(ctx.wave, dtype=np.float64),
+                extra_redshifts=(0.0,),
+                convention=ctx.bands.convention,
+            ),
+            "composable_agn",
+        )
+
+    table = _tabulate(axis_grids)
+    if fixed_only:
+        # One node per axis and no free axis: the table is the single row of band fluxes.
+        return {"ln_phot": jnp.reshape(table["ln_phot"], (-1,)), "axes": {}}, None
+    worst = _agn_table_cell_center_error(module, table, _tabulate, axis_grids)
+    if not worst <= _AGN_TABLE_RTOL:
+        return None, (
+            f"the table misses its {_AGN_TABLE_RTOL:g} accuracy: {worst:.2e} at the cell "
+            f"centers of its {dict((k, len(v)) for k, v in axis_grids.items())} nodes (a band "
+            "flux that is not smooth over the priors, e.g. a regime switch in the disc or the "
+            "disc passing behind the torus)"
+        )
+    return table, None
+
+
+def _agn_table_cell_center_error(module, table, tabulate, axis_grids) -> float:
+    """Worst relative error of the AGN table at the centers of its cells.
+
+    The recipe is evaluated once more at every cell center (each axis at the midpoints of
+    its nodes), the point farthest from the nodes the table passes through, and compared
+    with the table read there. A band flux that is smooth over the axes is reproduced far
+    below the bound; a kink or a step between nodes is not, whatever its cause.
+    """
+    centers = {k: 0.5 * (v[1:] + v[:-1]) for k, v in axis_grids.items()}
+    probe = np.asarray(tabulate(centers)["ln_phot"])
+    names = sorted(centers)
+    mesh = np.meshgrid(*(centers[k] for k in names), indexing="ij")
+    points = np.stack([m.ravel() for m in mesh], axis=-1)
+    read = jax.vmap(lambda q: module.lookup_from_table(table, "composable_agn", 1.0, *q))(
+        jnp.asarray(points)
+    )
+    want = probe.reshape(points.shape[0], -1)
+    got = np.log(np.asarray(read))
+    # Bands the recipe leaves empty sit at the ln floor in both; they carry no flux to compare.
+    live = want > _LN_PHOT_FLOOR + 1.0
+    if not np.any(live):
+        return 0.0
+    return float(np.max(np.abs(np.expm1(got[live] - want[live]))))

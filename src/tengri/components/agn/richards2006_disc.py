@@ -2,7 +2,7 @@
 r"""Richards+2006 mean Type-1 quasar SED template.
 
 Empirical big blue bump (BBB) from 259 Type-1 SDSS quasars
-(Richards et al. 2006, ApJ 166, 470). The template covers
+(Richards et al. 2006, ApJS 166, 470). The template covers
 ~30 Å (soft X-ray) through ~30 cm (radio); tengri loads it
 without normalization and rescales at the bolometric anchor.
 
@@ -25,6 +25,7 @@ from importlib.resources import files
 import jax.numpy as jnp
 import numpy as np
 
+from tengri.utils.grid_interp import loglog_integral
 from tengri.utils.host_array import device_table, host_array
 
 __all__ = [
@@ -63,10 +64,12 @@ _RICHARDS2006_NU_HZ = _C_AA_PER_S / RICHARDS2006_WAVE_AA
 _RICHARDS2006_LNU_SHAPE = RICHARDS2006_LNU
 # Integrate L_nu shape over frequency for bolometric normalization
 _idx_sort = np.argsort(_RICHARDS2006_NU_HZ)
+# Log-log over the template's own nodes: the integral of the log-log interpolant the template is
+# resampled with. A trapezoid over the same nodes is 3.5e-4 high.
 _RICHARDS2006_BOL_INTEGRAL = float(
-    np.trapezoid(
-        np.asarray(_RICHARDS2006_LNU_SHAPE)[_idx_sort],
-        np.asarray(_RICHARDS2006_NU_HZ)[_idx_sort],
+    loglog_integral(
+        jnp.asarray(np.asarray(_RICHARDS2006_NU_HZ)[_idx_sort]),
+        jnp.asarray(np.asarray(_RICHARDS2006_LNU_SHAPE)[_idx_sort]),
     )
 )
 

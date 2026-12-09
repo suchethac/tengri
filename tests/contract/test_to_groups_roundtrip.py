@@ -13,6 +13,8 @@ import pytest
 
 pytestmark = pytest.mark.contract
 from tengri import builders
+from tengri.config.exceptions import ConfigError
+from tengri.forward.sed_model import _met_scatter_declared
 from tengri.parameters import DEFAULT, FREE, Fixed, Uniform, parse_groups
 from tengri.parameters.parameters import Parameters
 
@@ -304,15 +306,25 @@ class TestToGroupsWildcardCollapse:
         # met_logzsol and met_alpha_fe stay in the sfh group when
         # met_mode == "delta" (default) — only specs that opt into a
         # non-delta chemical-evolution mode (#311) emit a stellar block.
-        # ``age_gyr`` (formation anchor, #514) joined the dpl param set; it
-        # round-trips with its registry default even when left unspecified.
-        dpl_keys = {"alpha", "beta", "tau_gyr", "age_gyr", "log_total_mass"}
-        # ``logzsol_scatter`` (lognormal MDF width, #506) is a delta-mode
-        # metallicity param, so like ``logzsol``/``alpha_fe`` it round-trips in
-        # the sfh group until a non-delta chemical-evolution mode is selected.
-        met_keys = {"logzsol", "alpha_fe", "logzsol_scatter"}
+        # The formation anchor (#514) is held as a fraction of age(z) (#2748):
+        # the spec carries ``age_frac`` alone, and its absolute ``age_gyr`` twin
+        # is only present when the user names it.
+        dpl_keys = {"alpha", "beta", "tau_gyr", "age_frac", "log_total_mass"}
+        # ``logzsol_scatter`` is withheld while undeclared: an emitted default
+        # would be read back as a declared scatter and change the metallicity
+        # read, so the round-trip would not reproduce the original model.
+        met_keys = {"logzsol", "alpha_fe"}
         expected_keys = {"type"} | dpl_keys | met_keys
         assert set(sfh_dict.keys()) == expected_keys
+
+    def test_declared_scatter_still_round_trips(self):
+        """A scatter the user declares is emitted, so the reparse keeps the declaration."""
+        original = parse_groups(
+            sfh={"type": "dpl", "logzsol_scatter": Fixed(0.2)},
+            redshift=Fixed(0.1),
+        )
+        sfh_dict = original.to_groups()["sfh"]
+        assert "logzsol_scatter" in sfh_dict
 
 
 class TestToGroupsFlatBuilt:
@@ -362,6 +374,30 @@ class TestToGroupsFlatBuilt:
 
         assert original.free_params == roundtripped.free_params
         assert original.fixed_params == roundtripped.fixed_params
+
+    def test_flat_default_spec_round_trips_its_scatter_read(self):
+        """An untouched flat-spec scatter default is not read back as a declaration.
+
+        The flat spec lists every parameter explicitly but never names the scatter,
+        so the reparsed spec must read the metallicity node-exactly, as the original
+        does, and the scatter must not appear in any emitted group.
+        """
+        original = Parameters(
+            mean_sfh_type="dpl",
+            sfh_dpl_alpha=Uniform(0.5, 3.0),
+            sfh_dpl_beta=Uniform(0.3, 2.0),
+            sfh_dpl_tau_gyr=Uniform(0.5, 10.0),
+            sfh_dpl_log_total_mass=Uniform(8, 12),
+            redshift=Fixed(0.1),
+        )
+        assert not _met_scatter_declared(original)
+        groups = original.to_groups()
+        reparsed = parse_groups(**groups)
+
+        assert _met_scatter_declared(reparsed) == _met_scatter_declared(original)
+        for group in groups.values():
+            if isinstance(group, dict):
+                assert "logzsol_scatter" not in group
 
 
 class TestToGroupsStructuralSettings:
@@ -616,3 +652,76 @@ class TestWildcardSpellingConvention:
         result = builders.sfh.dpl(beta=Uniform(1, 3))
         assert result == {"type": "dpl", "beta": Uniform(1, 3), "other_params": Fixed(DEFAULT)}
         assert list(result.keys()) == ["type", "beta", "other_params"]
+
+
+#: Every onset family whose absolute-Gyr timing has a ``*_frac`` twin (#2748):
+#: (SFH type, short onset stem). The stem is the public name without its ``sfh_<type>_``.
+_ONSET_FRAC_FAMILIES = (
+    ("lnorm", "age"),
+    ("dpl_lookback", "age"),
+    ("const", "start"),
+    ("exp", "start"),
+    ("dexp", "start"),
+    ("declining_exp", "age"),
+    ("trunc_exp", "age"),
+    ("delayed", "age"),
+    ("const_exp", "age"),
+    ("sfh2exp", "age"),
+    ("delayed_bq", "age_main"),
+    ("periodic", "age"),
+    ("psb", "age"),
+    ("tsnorm", "peak_lbt"),
+    ("snorm", "peak_lbt"),
+    ("snorm_burst", "peak_lbt"),
+    ("tsnorm_burst", "peak_lbt"),
+    ("norm", "peak_lbt"),
+)
+
+
+class TestOnsetFracRoundTrip:
+    """Each onset family's ``*_frac`` round-trips alone, or its ``*_gyr`` does (#2748)."""
+
+    @pytest.mark.parametrize(("family", "stem"), _ONSET_FRAC_FAMILIES)
+    def test_frac_round_trips_alone_and_gyr_round_trips_alone(self, family, stem):
+        frac_only = parse_groups(
+            sfh={"type": family, f"{stem}_frac": Fixed(0.5)},
+            redshift=Fixed(0.1),
+        ).to_groups()["sfh"]
+        assert float(frac_only[f"{stem}_frac"].value) == 0.5
+        assert f"{stem}_gyr" not in frac_only
+        gyr_only = parse_groups(
+            sfh={"type": family, f"{stem}_gyr": Fixed(5.0)},
+            redshift=Fixed(0.1),
+        ).to_groups()["sfh"]
+        assert float(gyr_only[f"{stem}_gyr"].value) == 5.0
+        assert f"{stem}_frac" not in gyr_only
+
+    @pytest.mark.parametrize(("family", "stem"), _ONSET_FRAC_FAMILIES)
+    def test_naming_both_names_is_refused(self, family, stem):
+        with pytest.raises(ConfigError, match="not both"):
+            parse_groups(
+                sfh={
+                    "type": family,
+                    f"{stem}_gyr": Fixed(5.0),
+                    f"{stem}_frac": Fixed(0.5),
+                },
+                redshift=Fixed(0.1),
+            )
+
+
+class TestPsbQuenchFracRoundTrip:
+    """Each PSB quench time's ``*_frac`` round-trips alone, beside its partner (#2748)."""
+
+    @pytest.mark.parametrize("family", ["psb_suess2022", "psb_flex"])
+    def test_tlast_and_tflex_fracs_round_trip_alone(self, family):
+        sfh_dict = parse_groups(
+            sfh={
+                "type": family,
+                "tlast_frac": Fixed(0.05),
+                "tflex_frac": Fixed(0.2),
+            },
+            redshift=Fixed(0.1),
+        ).to_groups()["sfh"]
+        for stem, value in (("tlast", 0.05), ("tflex", 0.2)):
+            assert float(sfh_dict[f"{stem}_frac"].value) == value
+            assert f"{stem}_gyr" not in sfh_dict

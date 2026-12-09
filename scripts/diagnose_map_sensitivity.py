@@ -8,6 +8,7 @@ Root cause investigation:
 """
 
 import time
+import zlib
 from pathlib import Path
 
 import jax
@@ -58,7 +59,7 @@ noise = jnp.array(noise_cgs)
 params = Parameters(
     mean_sfh_type="tsnorm",
     sfh_tsnorm_log_total_mass=Uniform(7.0, 12.5),
-    sfh_tsnorm_peak_lbt_gyr=Uniform(0.5, 12.0),
+    sfh_tsnorm_peak_lbt_frac=Uniform(0.0855, 1.0),
     sfh_tsnorm_width_gyr=Uniform(0.2, 5.0),
     sfh_tsnorm_skew=Uniform(-1.0, 1.0),
     sfh_tsnorm_trunc=Uniform(1.0, 10.0),
@@ -90,7 +91,7 @@ _ = fitter.run("map", key=base_key)
 runtimes = []
 keys_list = []
 for i in range(50):
-    key_i = jax.random.fold_in(base_key, abs(hash(f"trial_{i}")) % (2**31))
+    key_i = jax.random.fold_in(base_key, zlib.crc32(f"trial_{i}".encode()) % (2**31))
     t0 = time.perf_counter()
     _ = fitter.run("map", key=key_i)
     t = time.perf_counter() - t0

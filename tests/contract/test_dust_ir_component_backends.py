@@ -18,6 +18,7 @@ from tengri.components.dust.draine2021_pah_ir import (
 )
 from tengri.components.sed_model_component import SEDModelComponent
 from tengri.protocols.component import ParamDeclaration
+from tests._data_skip import requires_pahspec
 
 pytestmark = pytest.mark.contract
 
@@ -48,17 +49,15 @@ class TestDraine2021PAHIRComponent:
         assert decls[0].units == "dex"
         assert isinstance(decls[0], ParamDeclaration)
 
+    @requires_pahspec
     def test_predict_signature(self):
         """Draine2021PAHIR.predict has correct signature."""
         comp = Draine2021PAHIRSEDComponent()
-        wave = jnp.logspace(0, 4, 100)
+        # Angstrom grid inside the PAHspec range (1.006-8000 um); outside it emission is zero.
+        wave = jnp.logspace(4, 7, 100)
         sed_in = jnp.ones_like(wave)
-        # ``predict`` receives parameters with the prefix already stripped by
-        # ``slice_params`` -- ``p["lgU"]``, not ``p["dust_lgU"]`` (ADR-0011).
-        # Calling predict directly, as this test does, has to strip it too.
-        # This read ``dust_lgU`` and still passed, because predict returned at
-        # the ``hasattr(self, "data")`` guard before reaching any parameter:
-        # nothing called load(), so the body under test never ran (#1738/#1278).
+        # predict gets prefix-stripped names (``lgU``, not ``dust_lgU``), as slice_params
+        # gives them.
         params = {"lgU": jnp.array(2.0)}
         inputs = {"L_ir": jnp.array(1e10)}
 
@@ -69,6 +68,10 @@ class TestDraine2021PAHIRComponent:
         assert isinstance(sed_out, jnp.ndarray)
         assert sed_out.shape == sed_in.shape
         assert isinstance(published, dict)
+        assert "sed_dust_ir" in published
+        assert jnp.all(jnp.isfinite(published["sed_dust_ir"]))
+        assert jnp.max(published["sed_dust_ir"]) > 0
+        assert jnp.any(sed_out != sed_in)
 
     def test_inputs_outputs_contract(self):
         """Draine2021PAHIR declares the shared emission-component contract.

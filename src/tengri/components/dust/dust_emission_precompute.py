@@ -29,17 +29,19 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from tengri.forward.precompute.band_table import BandTable, Decline
 from tengri.forward.precompute.templates import (
     build_template_photometry_lookup,
     precompute_template_photometry,
 )
+from tengri.utils.filter_convention import FilterConvention
 from tengri.utils.grid_interp import (
     PreintegratedGrid,
-    interp_nd_triweight,
+    interp_nd_pchip,
+    library_lookup,
     preintegrate_grid,
     slice_fixed_axes,
 )
-from tengri.utils.interpolation import edges_for_grid
 from tengri.utils.physics_constants import AA_TO_CM as _AA_TO_CM, C_CGS as _C_CGS
 
 # Parameter names corresponding to grid axes, per dust-emission model. Order
@@ -47,9 +49,9 @@ from tengri.utils.physics_constants import AA_TO_CM as _AA_TO_CM, C_CGS as _C_CG
 AXIS_PARAMS: dict[str, tuple[str, ...]] = {
     "draine_li2007": ("dust_qpah", "dust_umin"),
     "dl07": ("dust_qpah", "dust_umin"),  # alias
-    "dale2014": ("dust_alpha",),
+    "dale2014": ("dust_alpha_dale",),
     "draine_li2014": ("dust_qpah", "dust_umin", "dust_alpha_dl14"),
-    "astrodust": ("dust_qpah", "dust_umin"),
+    "astrodust": ("dust_lgU",),
     "themis": ("dust_qhac", "dust_umin"),
     "bosa": ("dust_log_ssfr",),  # log_ltir is derived from L_absorbed at runtime
     "draine2021_pah": ("dust_lgU",),
@@ -84,6 +86,8 @@ def precompute_dl07_photometry(
     filter_waves: list[jnp.ndarray],
     filter_trans: list[jnp.ndarray],
     redshift: float = 0.0,
+    *,
+    convention: FilterConvention,
 ) -> dict:
     """Pre-integrate DL07 templates through filter curves.
 
@@ -146,6 +150,7 @@ def precompute_dl07_photometry(
         dl_cm=1.0,
         axes=(np.asarray(qpah_grid), np.asarray(umin_grid)),
         energy_normalize=True,
+        convention=convention,
     )
 
     powerlaw_preint = preintegrate_grid(
@@ -157,6 +162,7 @@ def precompute_dl07_photometry(
         dl_cm=1.0,
         axes=(np.asarray(qpah_grid), np.asarray(umin_grid)),
         energy_normalize=True,
+        convention=convention,
     )
 
     return {
@@ -197,7 +203,6 @@ def build_dl07_photometry_lookup(precomp: dict, grid_arrays: tuple | None = None
     umin_grid_closure = jnp.asarray(precomp["umin_grid"])
     qpah_grid_closure = jnp.asarray(precomp["qpah_grid"])
     axes_closure = (qpah_grid_closure, umin_grid_closure)
-    edges_closure = tuple(edges_for_grid(ax) for ax in axes_closure)
 
     @jax.jit
     def dl07_phot(
@@ -244,19 +249,17 @@ def build_dl07_photometry_lookup(precomp: dict, grid_arrays: tuple | None = None
         if grid_arrays_traced is not None:
             single_u_phot, powerlaw_phot, umin_grid, qpah_grid = grid_arrays_traced
             axes = (qpah_grid, umin_grid)
-            edges = tuple(edges_for_grid(ax) for ax in axes)
         else:
             single_u_phot = single_u_phot_closure
             powerlaw_phot = powerlaw_phot_closure
             umin_grid = umin_grid_closure
             qpah_grid = qpah_grid_closure
             axes = axes_closure
-            edges = edges_closure
 
         point = (dust_qpah, dust_umin)
-        # 2D triweight interpolation (C²-continuous gradients)
-        single = interp_nd_triweight(single_u_phot, axes, edges, point)
-        power = interp_nd_triweight(powerlaw_phot, axes, edges, point)
+        # 2D PCHIP lookup (node-exact, #2861)
+        single = library_lookup(single_u_phot, axes, point)
+        power = library_lookup(powerlaw_phot, axes, point)
         # Mix single-U and power-law via gamma
         phot = (1.0 - dust_gamma_dl) * single + dust_gamma_dl * power
         # Scale by absorbed luminosity
@@ -296,6 +299,7 @@ def _precompute_dl07_like_photometry(
     wave_key: str,
     redshift: float = 0.0,
     powerlaw_weight: np.ndarray | None = None,
+    convention: FilterConvention,
 ) -> dict:
     """Shared precompute for DL07-shape models (Astrodust, THEMIS).
 
@@ -357,6 +361,7 @@ def _precompute_dl07_like_photometry(
         dl_cm=1.0,
         axes=(q_grid, umin_grid),
         energy_normalize=False,
+        convention=convention,
     )
     powerlaw_preint = preintegrate_grid(
         templates=powerlaw,
@@ -367,6 +372,7 @@ def _precompute_dl07_like_photometry(
         dl_cm=1.0,
         axes=(q_grid, umin_grid),
         energy_normalize=False,
+        convention=convention,
     )
 
     return {
@@ -404,7 +410,6 @@ def _build_dl07_like_lookup(precomp: dict, grid_arrays: tuple | None = None):
     umin_grid_closure = jnp.asarray(precomp["umin_grid"])
     q_grid_closure = jnp.asarray(precomp["q_grid"])
     axes_closure = (q_grid_closure, umin_grid_closure)
-    edges_closure = tuple(edges_for_grid(ax) for ax in axes_closure)
 
     @jax.jit
     def phot_fn(L_absorbed, dust_umin, dust_gamma_dl, dust_q, grid_arrays_traced=None):
@@ -416,20 +421,18 @@ def _build_dl07_like_lookup(precomp: dict, grid_arrays: tuple | None = None):
         if grid_arrays_traced is not None:
             single_u_phot, powerlaw_phot, q_grid, umin_grid = grid_arrays_traced
             axes = (q_grid, umin_grid)
-            edges = tuple(edges_for_grid(ax) for ax in axes)
         else:
             single_u_phot = single_u_phot_closure
             powerlaw_phot = powerlaw_phot_closure
             q_grid = q_grid_closure
             umin_grid = umin_grid_closure
             axes = axes_closure
-            edges = edges_closure
 
         point = (dust_q, dust_umin)
-        single = interp_nd_triweight(single_u_phot, axes, edges, point)
-        power = interp_nd_triweight(powerlaw_phot, axes, edges, point)
-        s_bol = interp_nd_triweight(single_u_bol, axes, edges, point)
-        p_bol = interp_nd_triweight(powerlaw_bol, axes, edges, point)
+        single = library_lookup(single_u_phot, axes, point)
+        power = library_lookup(powerlaw_phot, axes, point)
+        s_bol = library_lookup(single_u_bol, axes, point)
+        p_bol = library_lookup(powerlaw_bol, axes, point)
         g = dust_gamma_dl
         # Energy balance: L_abs · mix_phot / ∫mix dν (the powerlaw already
         # carries its PDR luminosity weight W from precompute time).
@@ -445,6 +448,8 @@ def precompute_astrodust_photometry(
     filter_waves: list[jnp.ndarray],
     filter_trans: list[jnp.ndarray],
     redshift: float = 0.0,
+    *,
+    convention: FilterConvention,
 ) -> dict:
     """Pre-integrate Astrodust+PAH templates (Hensley & Draine 2023).
 
@@ -465,6 +470,7 @@ def precompute_astrodust_photometry(
         wave_key="wavelength_aa",
         redshift=redshift,
         powerlaw_weight=r_power,
+        convention=convention,
     )
 
 
@@ -486,6 +492,7 @@ def precompute_draine2021_pah_photometry(
     ionization: str = "st",
     size_distribution: str = "std",
     slab: bool = False,
+    convention: FilterConvention,
 ) -> dict:
     r"""Pre-integrate Draine+2021 PAHspec templates through filter curves.
 
@@ -568,6 +575,7 @@ def precompute_draine2021_pah_photometry(
         dl_cm=1.0,
         axes=(lgU_grid,),
         energy_normalize=True,
+        convention=convention,
     )
 
     return {
@@ -623,6 +631,8 @@ def precompute_themis_photometry(
     filter_waves: list[jnp.ndarray],
     filter_trans: list[jnp.ndarray],
     redshift: float = 0.0,
+    *,
+    convention: FilterConvention,
 ) -> dict:
     """Pre-integrate THEMIS templates (Jones+2017). Free param: ``dust_qhac``."""
     return _precompute_dl07_like_photometry(
@@ -632,6 +642,7 @@ def precompute_themis_photometry(
         q_key="qhac_grid",
         wave_key="wavelength_aa",
         redshift=redshift,
+        convention=convention,
     )
 
 
@@ -651,6 +662,8 @@ def precompute_dl14_photometry(
     filter_waves: list[jnp.ndarray],
     filter_trans: list[jnp.ndarray],
     redshift: float = 0.0,
+    *,
+    convention: FilterConvention,
 ) -> dict:
     """Pre-integrate DL14 templates (Draine+2014).
 
@@ -688,6 +701,7 @@ def precompute_dl14_photometry(
         dl_cm=1.0,
         axes=(qpah_grid, umin_grid),
         energy_normalize=False,
+        convention=convention,
     )
     powerlaw_preint = preintegrate_grid(
         templates=powerlaw,
@@ -698,6 +712,7 @@ def precompute_dl14_photometry(
         dl_cm=1.0,
         axes=(qpah_grid, umin_grid, alpha_grid),
         energy_normalize=False,
+        convention=convention,
     )
 
     return {
@@ -823,6 +838,8 @@ def precompute_bosa_photometry(
     filter_waves: list[jnp.ndarray],
     filter_trans: list[jnp.ndarray],
     redshift: float = 0.0,
+    *,
+    convention: FilterConvention,
 ) -> dict:
     """Pre-integrate BOSA templates (Boquien & Salim 2021).
 
@@ -846,6 +863,7 @@ def precompute_bosa_photometry(
         dl_cm=1.0,
         axes=(log_ltir_grid, log_ssfr_grid),
         energy_normalize=True,
+        convention=convention,
     )
     return {
         "phot": preint.phot,
@@ -872,7 +890,6 @@ def build_bosa_photometry_lookup(precomp: dict, grid_arrays: tuple | None = None
     log_ltir_grid_closure = jnp.asarray(precomp["log_ltir_grid"])
     log_ssfr_grid_closure = jnp.asarray(precomp["log_ssfr_grid"])
     axes_closure = (log_ltir_grid_closure, log_ssfr_grid_closure)
-    edges_closure = tuple(edges_for_grid(ax) for ax in axes_closure)
 
     @jax.jit
     def phot_fn(L_absorbed, dust_log_ssfr, grid_arrays_traced=None):
@@ -880,16 +897,14 @@ def build_bosa_photometry_lookup(precomp: dict, grid_arrays: tuple | None = None
         if grid_arrays_traced is not None:
             phot, log_ltir_grid, log_ssfr_grid = grid_arrays_traced
             axes = (log_ltir_grid, log_ssfr_grid)
-            edges = tuple(edges_for_grid(ax) for ax in axes)
         else:
             phot = phot_closure
             log_ltir_grid = log_ltir_grid_closure
             log_ssfr_grid = log_ssfr_grid_closure
             axes = axes_closure
-            edges = edges_closure
 
         log_ltir = jnp.log10(jnp.maximum(L_absorbed, 1.0e-30))
-        shape_phot = interp_nd_triweight(phot, axes, edges, (log_ltir, dust_log_ssfr))
+        shape_phot = library_lookup(phot, axes, (log_ltir, dust_log_ssfr))
         return L_absorbed * shape_phot
 
     return phot_fn
@@ -903,6 +918,8 @@ def precompute_dale2014_photometry(
     filter_waves: list[jnp.ndarray],
     filter_trans: list[jnp.ndarray],
     redshift: float = 0.0,
+    *,
+    convention: FilterConvention,
 ) -> dict:
     """Pre-integrate Dale+2014 templates through filter curves.
 
@@ -922,6 +939,7 @@ def precompute_dale2014_photometry(
         dl_cm=1.0,
         axes=(alpha_grid,),
         energy_normalize=True,
+        convention=convention,
     )
     return {"phot": preint.phot, "alpha_grid": alpha_grid}
 
@@ -944,7 +962,6 @@ def build_dale2014_photometry_lookup(precomp: dict, grid_arrays: tuple | None = 
     phot_closure = jnp.asarray(precomp["phot"])
     alpha_grid_closure = jnp.asarray(precomp["alpha_grid"])
     axes_closure = (alpha_grid_closure,)
-    edges_closure = tuple(edges_for_grid(ax) for ax in axes_closure)
 
     @jax.jit
     def phot_fn(L_absorbed, dust_alpha_dale, grid_arrays_traced=None):
@@ -952,17 +969,189 @@ def build_dale2014_photometry_lookup(precomp: dict, grid_arrays: tuple | None = 
         if grid_arrays_traced is not None:
             phot, alpha_grid = grid_arrays_traced
             axes = (alpha_grid,)
-            edges = tuple(edges_for_grid(ax) for ax in axes)
         else:
             phot = phot_closure
             alpha_grid = alpha_grid_closure
             axes = axes_closure
-            edges = edges_closure
 
-        shape_phot = interp_nd_triweight(phot, axes, edges, (dust_alpha_dale,))
+        shape_phot = library_lookup(phot, axes, (dust_alpha_dale,))
         return L_absorbed * shape_phot
 
     return phot_fn
+
+
+# ── Free-shape table (WavePrecomp, registry) ───────────────────────
+
+
+def _dale2014_path() -> str:
+    """Path of the dale2014 template library, searched in the closure's order."""
+    from tengri._data_setup import find_data_str
+
+    for fname in ("dale2014_templates.h5", "dale2014_templates_v2.h5"):
+        path = find_data_str(fname)
+        if path is not None:
+            return path
+    raise ValueError("dale2014 templates are not on disk")
+
+
+#: Log-spaced points on the library's span at which the free-shape table's spectra are sampled.
+_SHAPE_EVAL_POINTS = 4000
+
+
+def _shape_templates(model: str) -> dict:
+    """Raw template arrays of ``model`` for the free-shape table; the loader is the bespoke one."""
+    from tengri.components.dust.emission_templates import load_dale2014_templates
+
+    if model != "dale2014":
+        raise ValueError(f"no free-shape table for dust model {model!r}")
+    return load_dale2014_templates(_dale2014_path())
+
+
+def _dale2014_node_spectra(alpha_nodes: np.ndarray, wave_aa: np.ndarray) -> np.ndarray:
+    """Dale SF spectra at each alpha node, taken from the registered closure itself.
+
+    Row ``k`` is the closure's emission at ``L_absorbed = 1`` on ``wave_aa``, so the table's
+    nodes are the closure's own normalized spectra and not a re-derivation of them. The closure
+    normalizes on the grid it is evaluated on, so the nodes carry the normalization of ``wave_aa``.
+
+    Parameters
+    ----------
+    alpha_nodes : ndarray, shape (n_alpha,)
+        Radiation-field slopes [dimensionless] at which the closure is evaluated.
+    wave_aa : ndarray, shape (n_wave,)
+        Wavelength grid the closure is evaluated and normalized on [Angstrom].
+
+    Returns
+    -------
+    ndarray, shape (n_alpha, n_wave)
+        Closure L_nu [L_nu units per unit L_absorbed].
+    """
+    from tengri.components.dust.emission_templates import create_dale2014_from_grid
+
+    closure = create_dale2014_from_grid(_dale2014_path())
+    wave = jnp.asarray(wave_aa)
+    return np.stack(
+        [
+            np.asarray(closure(wave, 1.0, dust_alpha_dale=float(a)), dtype=np.float64)
+            for a in alpha_nodes
+        ]
+    )
+
+
+def precompute_shape(
+    filter_waves: list,
+    filter_trans: list,
+    redshift: float,
+    parameters: Any,
+    *,
+    model: str,
+    convention: FilterConvention,
+) -> dict:
+    """Band fluxes of a template dust model over its free shape axes, for a linear lookup.
+
+    The axis is the library's own alpha grid. Each node is the closure's emission at that alpha,
+    integrated through the filters, so the table holds the closure's values at its nodes and
+    linear interpolation in alpha reproduces the closure between them.
+
+    Parameters
+    ----------
+    filter_waves, filter_trans : list of array_like
+        Filter curves (observed frame) [Angstrom], [dimensionless].
+    redshift : float
+        Source redshift [dimensionless].
+    parameters : Parameters or None
+        Parameter specification; a ``Fixed`` shape axis is rejected.
+    model : str
+        Dust emission model key (``"dale2014"``).
+
+    Returns
+    -------
+    dict
+        ``"_preint"`` (PreintegratedGrid), ``"_phot"`` (ndarray, linear flux),
+        ``"_collapsed_axes"``.
+    """
+    from tengri.forward.precompute.templates import collapse_fixed_axes
+
+    templates = _shape_templates(model)
+    native = np.asarray(templates["wavelength_aa"], dtype=np.float64)
+    alpha = np.asarray(templates["alpha_grid"], dtype=np.float64)
+    # The band integrals need a grid finer than the library's: on the library grid the far-IR
+    # trapezoid is 8 % high at 500 um. The closure normalizes on the grid it is evaluated on,
+    # so the nodes are normalized on this same fine grid.
+    wave = np.logspace(np.log10(native[0]), np.log10(native[-1]), _SHAPE_EVAL_POINTS)
+    preint = preintegrate_grid(
+        templates=_dale2014_node_spectra(alpha, wave),
+        wave_rest=wave,
+        filter_waves=[np.asarray(fw, dtype=np.float64) for fw in filter_waves],
+        filter_trans=[np.asarray(ft, dtype=np.float64) for ft in filter_trans],
+        redshift=redshift,
+        dl_cm=1.0,
+        axes=(alpha,),
+        energy_normalize=False,
+        convention=convention,
+    )
+    _, _, fixed = collapse_fixed_axes(preint, AXIS_PARAMS[model], parameters, origin=model)
+    if fixed:
+        raise ValueError(f"{model} free-shape table cannot collapse a Fixed shape axis")
+    return {
+        "_preint": preint,
+        "_phot": np.asarray(preint.phot, dtype=np.float64),
+        "_collapsed_axes": {},
+    }
+
+
+def table_arrays(preint: dict, model: str) -> dict:
+    """The arrays a lookup of ``model`` reads, as a pytree that rides through ``jax.jit``.
+
+    Parameters
+    ----------
+    preint : dict
+        Output of :func:`precompute_shape`.
+    model : str
+        Template dust model name.
+
+    Returns
+    -------
+    dict
+        ``{"phot": (*n_axes, n_filters), "axes": {param_name: (n_nodes,)}}``.
+    """
+    collapsed = preint.get("_collapsed_axes", {})
+    names = tuple(n for i, n in enumerate(AXIS_PARAMS[model]) if i not in collapsed)
+    return {
+        "phot": jnp.asarray(preint["_phot"]),
+        "axes": {n: jnp.asarray(ax) for n, ax in zip(names, preint["_preint"].axes)},
+    }
+
+
+def lookup_from_table(table: dict, model: str, L_absorbed, *free_axis_values):
+    """Band-averaged L_nu [erg/s/Hz] from :func:`table_arrays` data; traceable under ``jax.jit``.
+
+    Linear in the axis: the closure is linear in alpha to ~2e-5 between library nodes. A
+    monotone cubic in ln flux misses the 1e-3 contract at the same nodes (3e-3).
+
+    Parameters
+    ----------
+    table : dict
+        Output of :func:`table_arrays`.
+    model : str
+        Template dust model name.
+    L_absorbed : float
+        Amplitude multiplying the unit-luminosity band fluxes [erg/s].
+    *free_axis_values : float
+        Values of the table's axes, in ``AXIS_PARAMS[model]`` order.
+
+    Returns
+    -------
+    ndarray, shape (n_filters,)
+        ``L_absorbed`` times the linear interpolant of the band fluxes.
+    """
+    names = tuple(n for n in AXIS_PARAMS[model] if n in table["axes"])
+    axes = tuple(table["axes"][n] for n in names)
+    phot = table["phot"]
+    if not axes:
+        return L_absorbed * phot.ravel()
+    query = tuple(free_axis_values)
+    return L_absorbed * interp_nd_pchip(phot, axes, query, kinds=("linear",) * len(axes))
 
 
 # ── Protocol-shaped entry points (new in restructure) ─────────────
@@ -1018,12 +1207,14 @@ def precompute(
     redshift: float,
     parameters: Any,
     *,
-    model_name: str,
+    model_name: str | None = None,
+    model: str | None = None,
     templates: dict | None = None,
     grid: np.ndarray | None = None,
     axes: tuple[np.ndarray, ...] | None = None,
     wavelength: np.ndarray | None = None,
     units: str = "lnu",
+    convention: FilterConvention,
 ) -> Any:
     """Build preintegrated grid for a template-based dust-emission model.
 
@@ -1068,10 +1259,18 @@ def precompute(
 
     **Gradient-safe**: no, precomputation is an offline preparation step.
     """
+    if model is not None:
+        return precompute_shape(
+            filter_waves, filter_trans, redshift, parameters, model=model, convention=convention
+        )
+    if model_name is None:
+        raise ValueError("precompute requires model_name (or model for a free-shape table)")
     if model_name in ("draine_li2007", "dl07"):
         if templates is None:
             raise ValueError("DL07 precompute requires 'templates' dict")
-        return precompute_dl07_photometry(templates, filter_waves, filter_trans, redshift=redshift)
+        return precompute_dl07_photometry(
+            templates, filter_waves, filter_trans, redshift=redshift, convention=convention
+        )
 
     # Generic template path (Dale2014, DL14, Astrodust, BOSA, THEMIS)
     if grid is None or wavelength is None or axes is None:
@@ -1088,6 +1287,7 @@ def precompute(
         dl_cm=1.0,
         energy_normalize=_GENERIC_ENERGY_NORMALIZE.get(model_name, True),
         units=units,
+        convention=convention,
     )
     return _auto_collapse(preint, AXIS_PARAMS.get(model_name, ()), parameters)
 
@@ -1133,163 +1333,342 @@ def build_lookup(preint, *, model_name: str):
     return build_template_photometry_lookup(preint)
 
 
-# ── Turnkey loader + preintegrator: used by SEDModel.__init__ ────
+#: Band-table slots this adapter provides, read through :func:`band_table`.
+BAND_SLOTS: tuple[str, ...] = ("emission_band_response", "emission_shape_table")
 
 
-def precompute_for_model(
-    model_name: str,
-    filter_waves: list,
-    filter_trans: list,
-    redshift: float,
-    parameters: Any = None,
-) -> Any:
-    """Load templates and preintegrate a dust-IR component from its model name.
+#: Second probe luminosity [erg/s] for the additive-emitter homogeneity check in
+#: :func:`_emission_band_response`. A physically plausible L_IR
+#: (~1e44 erg/s ≈ 2.6e10 Lsun, a LIRG), paired with the L=1 unit probe. An emitter
+#: whose template *shape* depends on luminosity (BOSA: L_TIR–sSFR) fails to scale
+#: between the two and is refused a constant band response.
+_L_IR_PROBE = 1.0e44
 
-    Encapsulates template loading + file discovery + preintegration (+
-    auto-collapse on Fixed) into a single call so :class:`SEDModel` does not
-    need a per-model switch. Returns ``None`` when required template data
-    is not on disk: callers fall back to full-wavelength evaluation.
 
-    Parameters
-    ----------
-    model_name : str
-        Dust emission model identifier: ``"draine_li2007"``, ``"dale2014"``,
-        ``"draine_li2014"``, ``"astrodust"``, ``"bosa"``, ``"themis"``.
-        Other names (``"dl07"`` alias, ``"modified_blackbody"``,
-        ``"casey2012"``) return ``None``.
-    filter_waves : list of array_like, shape (n_filt,)
-        Filter wavelength curves (observed frame) [Å].
-    filter_trans : list of array_like, shape (n_filt,)
-        Filter transmission curves (observed frame) [dimensionless].
-    redshift : float
-        Source redshift [dimensionless] (fixed at init time).
-    parameters : Parameters or None
-        Parameter specification. Used for auto-collapse on Fixed parameters (Protocol surface).
+def _declared_input_names(component) -> frozenset[str]:
+    """Names of the optional inputs a component declares, in one spelling.
 
-    Returns
-    -------
-    dict or PreintegratedGrid or None
-        Precomputed photometry (feed to :func:`build_lookup` with the same
-        ``model_name``), or ``None`` if template data is unavailable.
-
-    Notes
-    -----
-    **JIT-compatible**: no, template loading and precomputation happen at factory time.
-
-    **Gradient-safe**: no, returns precomputed factory-time data structures.
+    Dust-emission components keep ``optional_inputs`` as a dict (its keys are the
+    names); a :class:`SEDModelComponent` exposes a method returning ``DerivedKey``
+    tuples (each with a ``.name``). Both forms are normalized to plain strings so a
+    caller can test for one name regardless of which form the emitter uses (#2553).
     """
-    # Analytic models have no preintegration
-    if model_name in (None, "modified_blackbody", "casey2012"):
-        return None
+    declared = getattr(component, "optional_inputs", None)
+    if callable(declared):
+        declared = declared()
+    if declared is None:
+        return frozenset()
+    return frozenset(getattr(key, "name", key) for key in declared)
 
-    from tengri._data_setup import find_data_str
-    from tengri.components.dust.emission import (
-        load_astrodust_templates,
-        load_bosa_templates,
-        load_dl14_templates,
-        load_draine_li_templates,
-        load_themis_templates,
+
+def _emission_band_response(ctx):
+    """Build-time filter-integrated dust-IR response per unit ``L_ir``.
+
+    CIGALE's ``dl2014``/``dale2014`` normalize the IR template to unit
+    luminosity and scale by ``dust.luminosity`` (emission = ``L_dust ×
+    template``); the band fluxes are therefore ``L_ir × R`` with ``R`` the
+    template's per-filter integral. When the emission *shape* (``dust_T``,
+    ``dust_beta_ir``, ``dust_epsilon_mbb``) is fixed, ``R`` depends only on
+    the redshift the model is evaluated at (the filters sit at
+    ``lambda / (1 + z)`` in the rest frame). It is tabulated over the model's
+    redshift range, uniform in ``ln(1+z)``, and returned as
+    ``{"ln1pz": (n_z,), "values": (n_z, n_filter), "rest_values": (n_filter,)}``
+    (``rest_values`` is the same probe at z = 0, #2559) so
+    :meth:`DustSEDComponent.apply` replaces the per-call dense filter
+    integral (#622) with ``L_ir × R(z)``, ``R`` interpolated at the
+    evaluation redshift. A single ``Fixed`` redshift gives a one-node table.
+
+    A free redshift, and a ``catalog_z_range`` redshift that is a
+    per-galaxy runtime value while the spec carries a placeholder, both use
+    this path. Returns a ``Decline`` when the emission shape is free (keep the
+    per-call integral, or ``fast_dust_emission``).
+    """
+    chain = ctx.chain
+    response = None
+    emitter = next(
+        (c for c in chain if getattr(c, "name", "") == "dust_emission"),
+        None,
     )
+    stellar = next((c for c in chain if c.name == "stellar"), None)
+    st = getattr(stellar, "_state", None)
+    fw_pad = getattr(st, "phot_fw_padded", None)
+    ft_pad = getattr(st, "phot_ft_padded", None)
 
-    # DL07 has a bespoke template structure (single_U + power-law + gamma mixing)
-    if model_name in ("draine_li2007", "dl07"):
-        path = find_data_str("dl07_templates_v2.h5", "dl07_templates.h5")
-        if path is None:
-            return None
-        templates = load_draine_li_templates(path)
-        return precompute_dl07_photometry(templates, filter_waves, filter_trans, redshift=redshift)
+    # ALLOWLIST, not a denylist. R is a function of z alone only if the emission
+    # *shape* is fixed. Gating on "no free param from a known shape-param set"
+    # fails DANGEROUS when a param is missing from that set (dust_log_ssfr was);
+    # gating on "no free dust_* param outside the known attenuation knobs" fails
+    # SAFE, an unrecognized free parameter simply disables the optimization.
+    # ``redshift`` is deliberately NOT in this gate: R is tabulated over it.
+    free = set(ctx.spec.free_params)
+    free_dust = {p for p in free if p.startswith("dust_")}
+    shape_free = bool(free_dust - ctx.atten_free_ok)
 
-    # Bespoke (DL07-shaped) models (Astrodust/THEMIS/DL14/BOSA) each has a
-    # dedicated precompute path. They use their own loader (not the generic
-    # ``precompute_template_photometry`` route, which assumes a single-grid
-    # ``{grid, axes, wavelength}`` schema that none of these loaders return).
-    from tengri.components.dust.emission_templates import load_dale2014_templates
+    if (
+        emitter is not None
+        and ctx.wave_precomp
+        and not shape_free
+        and fw_pad is not None
+        and ft_pad is not None
+        and hasattr(emitter, "predict")
+        and hasattr(emitter, "slice_params")
+    ):
+        from tengri.components._z_response import build_z_table, single_node
+        from tengri.observation.photometry import lnu_filter_integral_batch
 
-    _BESPOKE_LOADERS: dict[str, tuple[tuple[str, ...], Any, Any]] = {
-        "draine_li2014": (
-            ("dl14_templates_v2.h5", "dl14_templates.h5"),
-            load_dl14_templates,
-            precompute_dl14_photometry,
-        ),
-        "astrodust": (
-            ("astrodust_templates.h5", "astrodust_templates.npz"),
-            load_astrodust_templates,
-            precompute_astrodust_photometry,
-        ),
-        "themis": (
-            ("themis_templates.h5", "themis_templates.npz"),
-            load_themis_templates,
-            precompute_themis_photometry,
-        ),
-        "bosa": (
-            ("bosa_templates.h5", "bosa_templates.npz"),
-            load_bosa_templates,
-            precompute_bosa_photometry,
-        ),
-        "dale2014": (
-            ("dale2014_templates.h5", "dale2014_templates_v2.h5"),
-            load_dale2014_templates,
-            precompute_dale2014_photometry,
-        ),
+        fixed = {k: jnp.asarray(v) for k, v in ctx.spec.get_fixed_values().items()}
+        wave = ctx.wave
+        nodes = ctx.z_nodes
+        single = nodes is None
+        if single:
+            # One Fixed redshift: a single node, at the spec value (no other
+            # redshift can reach this model).
+            nodes = single_node(fixed["redshift"], wave.dtype)
+        zeros = jnp.zeros_like(wave)
+
+        # An emitter may read its budget through the log form ``log_L_ir`` (the
+        # float32-safe one). When it declares that input, the probe passes it
+        # alongside ``L_ir``; otherwise the probe would see the -inf default and
+        # return an all-zero SED (#2553).
+        accepts_log_l_ir = "log_L_ir" in _declared_input_names(emitter)
+
+        def _template_at(z, luminosity):
+            # Slice with the component's OWN rule, the same one apply() uses. A
+            # precompute that slices differently silently builds R from default
+            # template parameters and returns confidently wrong IR photometry.
+            # The redshift rides in ``p`` because a template may read it
+            # (the CMB temperature floor); it is the NODE redshift here.
+            p = emitter.slice_params({**fixed, "redshift": z})
+            budget = {"L_ir": luminosity}
+            if accepts_log_l_ir:
+                budget["log_L_ir"] = jnp.log10(luminosity)
+            sed, _ = emitter.predict(p, zeros, wave, **budget)
+            return sed
+
+        # HOMOGENEITY CHECK. The band response is exact only because an additive
+        # emitter is linear (degree-1 homogeneous) in its luminosity:
+        #
+        #     sed(L) = L * S_unit(lambda)   =>   int sed(L) R_f = L * int S_unit R_f
+        #
+        # Not every IR model obeys this. BOSA parameterizes its template by
+        # (L_TIR, sSFR), so its *shape* is a function of L_ir, probing it at
+        # L_ir = 1 erg/s samples a template ~44 dex from anything physical and
+        # builds a response that is wrong by ~13% in W4. Luminosity-dependent
+        # shapes (L-T relations) are common in IR SED models, so verify the
+        # property rather than maintaining a list of which models have it:
+        # probe at two luminosities and require the SED to scale.
+        def _probe_is_live(sed):
+            return jnp.all(jnp.isfinite(sed)) & jnp.any(sed != 0.0)
+
+        def _probe_at(z):
+            """Return ``(live, ok)`` for the two probes at redshift ``z``.
+
+            ``live``: both probe SEDs are finite and not identically zero. A zero
+            SED satisfies ``allclose(0, k * 0)`` vacuously, so it must be caught
+            here, not by the homogeneity test. ``ok``: live, and the SED scales
+            linearly between the two luminosities.
+            """
+            lo = _template_at(z, 1.0)
+            hi = _template_at(z, _L_IR_PROBE)
+            live = _probe_is_live(lo) & _probe_is_live(hi)
+            return live, live & jnp.allclose(hi, _L_IR_PROBE * lo, rtol=1e-10)
+
+        zero_probe_reason = (
+            "the probe SED is identically zero or contains non-finite values; "
+            "the emitter did not reach its emission budget (e.g., a required "
+            "log-luminosity input was not provided)"
+        )
+        z_first = fixed["redshift"] if single else jnp.expm1(nodes[0])
+        # One traced program for the two probe SEDs (#2914): evaluated eagerly,
+        # the template's primitives dispatched ~60 XLA compiles per build, each
+        # below the persistent cache's floor. The verdicts are two booleans.
+        live_first, ok_first = jax.jit(_probe_at)(z_first)
+        if not bool(live_first):
+            # FAIL-SAFE. A dead probe is not evidence of homogeneity: the emitter
+            # was never activated, so decline and let the exact integral run.
+            return Decline(zero_probe_reason)
+        if not bool(ok_first):
+            # Record WHY, or the refusal is invisible. Every gate a caller
+            # can re-check from outside is satisfied here, so
+            # precompute_engagement_report reported "unknown reason (gate
+            # conditions appear satisfied)" and the natural next move --
+            # widening the gate -- is the one that produces silently wrong
+            # IR photometry (#2497, #2485).
+            return Decline(
+                "dust emission template is not homogeneous in L_ir: its shape "
+                "depends on luminosity, so a constant per-filter response "
+                "cannot represent it"
+            )
+
+        # Decline band response when diffuse screen is active: the emission
+        # passes through the dust screen, so the effective response depends
+        # on the diffuse dust transmission T(λ), which varies with wavelength
+        # and cannot be factored into a constant per-filter response.
+        if ctx.dust_ir_diffuse_screen:
+            return Decline(
+                "the IR emission passes through the diffuse screen "
+                "(dust_emission diffuse_screen=True), so its band response depends on tau"
+            )
+
+        # The radio block normalizes on the luminosity inside an IR window
+        # (``radio.sf.ir_window``). The dust SED is ``L_ir * S_unit``, so the window
+        # luminosity is ``L_ir * f`` with ``f`` the unit template's window integral:
+        # an O(1) constant of the fixed shape, tabulated here in log space. The
+        # radio block then reads a scalar, as it reads ``L_ir``, instead of
+        # integrating the dust SED on the full grid on every call. A window the
+        # rest grid does not span is left out, so the radio block's own check
+        # raises at evaluation.
+        from tengri.components.radio.component import IR_WINDOWS_AA
+        from tengri.utils.sed_quantities import log10_band_luminosity
+
+        w_lo, w_hi = float(jnp.min(wave)), float(jnp.max(wave))
+        windows = {
+            name: edges
+            for name, edges in IR_WINDOWS_AA.items()
+            if edges is not None and w_lo <= edges[0] and w_hi >= edges[1]
+        }
+
+        convention = ctx.bands.convention
+
+        def _node(z):
+            unit = _template_at(z, 1.0)
+            live, ok = _probe_at(z)
+            return {
+                "R": lnu_filter_integral_batch(
+                    unit, wave, fw_pad, ft_pad, z, convention=convention
+                ),
+                "live": live,
+                "ok": ok,
+                "log_window_fraction": {
+                    name: log10_band_luminosity(unit, wave, lo, hi)
+                    for name, (lo, hi) in windows.items()
+                },
+            }
+
+        built = build_z_table(_node, nodes, fixed["redshift"] if single else None)
+        if not bool(jnp.all(built["values"]["live"])):
+            return Decline(zero_probe_reason)
+        if not bool(jnp.all(built["values"]["ok"])):
+            return Decline(
+                "dust emission template is not homogeneous in L_ir at every "
+                "redshift of the model's range, so a per-filter response "
+                "cannot represent it"
+            )
+        # The rest band sits at z = 0 (``phot_rest_fnu``), so the same unit-luminosity
+        # probe is integrated through the filters at z = 0 (#2559). The homogeneity
+        # check above already covers the template, so it is not repeated here.
+        # One traced program (#2914); the grids ride in as arguments so XLA does
+        # not constant-fold the union-grid sort of a baked filter array. Evaluated
+        # eagerly, the template and the per-filter sort dispatched ~60 compiles.
+        rest_values = jax.jit(
+            lambda w, fw, ft: lnu_filter_integral_batch(
+                _template_at(0.0, 1.0), w, fw, ft, 0.0, convention=ctx.bands.convention
+            )
+        )(wave, fw_pad, ft_pad)
+        response = {
+            "ln1pz": built["ln1pz"],
+            "values": built["values"]["R"],
+            "rest_values": rest_values,
+            "log_window_fraction": built["values"]["log_window_fraction"],
+        }
+
+    if response is None:
+        return Decline(
+            _dust_gate_decline_reason(
+                emitter, ctx.wave_precomp, free_dust - ctx.atten_free_ok, fw_pad, ft_pad
+            )
+        )
+    return BandTable(response)
+
+
+def _dust_gate_decline_reason(emitter, wave_precomp, shape_free, fw_pad, ft_pad) -> str:
+    """Name the first failed condition of the dust band-response gate."""
+    if emitter is None:
+        return "no dust emission component configured"
+    if not wave_precomp:
+        return "approx=WavePrecomp() not enabled"
+    if shape_free:
+        return f"free dust shape parameters: {sorted(shape_free)}"
+    if fw_pad is None or ft_pad is None:
+        return "the padded filter curves are absent, so no band response can be built"
+    return "the dust emitter lacks predict/slice_params, so it cannot be probed"
+
+
+def _emission_shape_table(ctx):
+    """Registry-adapter band fluxes of the dust emission over its free shape axes.
+
+    :func:`_emission_band_response` is exact but needs every shape parameter fixed.
+    With ``dust_T``, ``dust_beta_ir``, ``dust_alpha_mir`` or ``dust_lambda_0_um`` free
+    the band flux depends on them, and the component would integrate the filters on every
+    call. The registry adapter for the emitter's ``precompute_key`` tabulates the band
+    fluxes over those axes at build, spanning the priors, and the component reads the table
+    at the current shape parameters (``EmissionComponent._shape_table_phot``).
+
+    The adapter is built at one redshift, so the table is built only for a single ``Fixed``
+    redshift. Returns the adapter's ``table_arrays`` dict (its band array and ``"axes"``)
+    with a ``"rest"`` entry holding the same arrays for the adapter at z = 0, the rest band
+    the photometry publishes beside the observed one (#2559), so a free-shape predict
+    integrates no filter. Arrays only, so it threads through ``jit``; a ``Decline`` with the
+    reason otherwise.
+    """
+    chain = ctx.chain
+    table = None
+    reason = None
+    emitter = next((c for c in chain if getattr(c, "name", "") == "dust_emission"), None)
+    key = getattr(emitter, "precompute_key", None)
+    stellar = next((c for c in chain if getattr(c, "name", "") == "stellar"), None)
+    st = getattr(stellar, "_state", None)
+    free_dust = {p for p in ctx.spec.free_params if p.startswith("dust_")}
+
+    if emitter is None or key is None or not ctx.wave_precomp:
+        reason = "no registry adapter for this dust emission model"
+    elif getattr(st, "phot_fw_padded", None) is None:
+        reason = "no padded filter curves"
+    elif getattr(emitter, "fast_emission", False) or ctx.dust_ir_diffuse_screen:
+        reason = "fast_emission or diffuse_screen is set"
+    elif not (free_dust - ctx.atten_free_ok):
+        reason = "the emission shape is fixed; the exact band response applies"
+    elif ctx.z_nodes is not None:
+        reason = "the registry adapter is built at one redshift and the redshift is not Fixed"
+    else:
+        from tengri.forward.precompute import registry
+
+        module = registry.resolve(key)
+        axes = set(module.AXIS_PARAMS[key])
+        amplitude = set(getattr(emitter, "lookup_amplitude_params", ()))
+        unknown = free_dust - ctx.atten_free_ok - axes - amplitude
+        if unknown:
+            reason = f"free parameters {sorted(unknown)} are not axes of the {key} table"
+        else:
+            redshift = float(ctx.spec.get_fixed_values()["redshift"])
+            filter_args = (
+                [np.asarray(w, dtype=np.float64) for w in ctx.bands.filters[0]],
+                [np.asarray(t, dtype=np.float64) for t in ctx.bands.filters[1]],
+            )
+            preint = module.precompute(
+                *filter_args, redshift, ctx.spec, model=key, convention=ctx.bands.convention
+            )
+            rest_preint = module.precompute(
+                *filter_args, 0.0, ctx.spec, model=key, convention=ctx.bands.convention
+            )
+            table = {
+                **module.table_arrays(preint, key),
+                "rest": module.table_arrays(rest_preint, key),
+            }
+
+    if table is None:
+        return Decline(reason)
+    return BandTable(table)
+
+
+def band_table(ctx, *, component: str, slot: str):
+    """Build one band-table slot of the dust emission, or the refusal that says why it is absent.
+
+    The two slots are the exact per-filter response and the free-shape table; see
+    :func:`_emission_band_response` and :func:`_emission_shape_table`.
+    """
+    builders = {
+        "emission_band_response": _emission_band_response,
+        "emission_shape_table": _emission_shape_table,
     }
-    if model_name in _BESPOKE_LOADERS:
-        candidate_files, loader, precompute_fn = _BESPOKE_LOADERS[model_name]
-        path = None
-        for fname in candidate_files:
-            candidate = find_data_str(fname)
-            if candidate is not None:
-                path = candidate
-                break
-        if path is None:
-            return None
-        templates = loader(path)
-        return precompute_fn(templates, filter_waves, filter_trans, redshift=redshift)
-
-    if model_name == "draine2021_pah":
-        # Categorical config from environment (no-op fallback to standard model).
-        # Path discovery: env override > data/ default > None (returns None below).
-        import os as _os
-
-        from tengri.components.dust.emission_templates import (
-            load_draine2021_pahspec_templates,
-        )
-
-        path_str = _os.environ.get("TENGRI_PAHSPEC_PATH")
-        if path_str is None:
-            for fname in ("pahspec_draine2021.h5",):
-                candidate = find_data_str(fname)
-                if candidate is not None:
-                    path_str = candidate
-                    break
-        if path_str is None or not _os.path.isfile(path_str):
-            return None
-
-        templates_obj = load_draine2021_pahspec_templates(path_str)
-        cfg_starlight = _os.environ.get("TENGRI_PAHSPEC_STARLIGHT", "mMMP")
-        cfg_ion = _os.environ.get("TENGRI_PAHSPEC_ION", "st")
-        cfg_size = _os.environ.get("TENGRI_PAHSPEC_SIZE", "std")
-        cfg_slab = _os.environ.get("TENGRI_PAHSPEC_SLAB", "0").lower() in (
-            "1",
-            "true",
-            "yes",
-            "on",
-        )
-        # Optional: parameters object can override via attributes.
-        if parameters is not None:
-            cfg_starlight = getattr(parameters, "_pahspec_starlight", cfg_starlight)
-            cfg_ion = getattr(parameters, "_pahspec_ionization", cfg_ion)
-            cfg_size = getattr(parameters, "_pahspec_size_distribution", cfg_size)
-            cfg_slab = getattr(parameters, "_pahspec_slab", cfg_slab)
-
-        return precompute_draine2021_pah_photometry(
-            templates_obj,
-            filter_waves,
-            filter_trans,
-            redshift=redshift,
-            starlight=cfg_starlight,
-            ionization=cfg_ion,
-            size_distribution=cfg_size,
-            slab=cfg_slab,
-        )
-
-    return None
+    return builders[slot](ctx)

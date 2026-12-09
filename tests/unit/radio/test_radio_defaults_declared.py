@@ -21,13 +21,31 @@ import ast
 import inspect
 
 import jax.numpy as jnp
+import pytest
 
 from tengri.components.radio import radio
 from tengri.components.radio._params import PARAMS
 from tengri.components.radio.radio_dpl_model import RadioDPL
 from tengri.components.radio.radio_model import RadioPowerLawSEDComponent
+from tengri.parameters.priors import Fixed, Uniform
 from tengri.protocols.component import declared_default
 from tengri.utils.physics_constants import C_AA
+
+#: Every prior-valued class attribute of the power-law component, discovered
+#: from the class so a newly declared attribute is swept without editing this file.
+_POWERLAW_ATTRS = tuple(
+    sorted(
+        name
+        for name, value in vars(RadioPowerLawSEDComponent).items()
+        if isinstance(value, Uniform | Fixed)
+    )
+)
+
+
+def _class_default(prior: Uniform | Fixed) -> float:
+    """Return a class attribute's default: ``default`` for Uniform, ``value`` for Fixed."""
+    return prior.default if isinstance(prior, Uniform) else prior.value
+
 
 #: Each function's alpha_sf default must equal ITS OWN owning constant, not
 #: a single value assumed to apply to every function (round-1's hand-listed
@@ -228,15 +246,8 @@ def test_radio_powerlaw_alpha_sf_matches_declared_and_falls_with_frequency():
 
     wave_14ghz = jnp.array([C_AA / 1.4e9])
     wave_5ghz = jnp.array([C_AA / 5.0e9])
-    p = {
-        "q_ir": comp.q_ir.default,
-        "alpha_sf": comp.alpha_sf.default,
-        "loudness": comp.loudness.value,
-        "alpha_agn": comp.alpha_agn.default,
-        "T_e": comp.T_e.value,
-        "alpha_ff": comp.alpha_ff.value,
-        "redshift": 0.0,
-    }
+    p = {attr: _class_default(getattr(comp, attr)) for attr in _POWERLAW_ATTRS}
+    p["redshift"] = 0.0
     _, published_14ghz = comp.predict(p, jnp.zeros_like(wave_14ghz), wave_14ghz, L_ir=1e43)
     _, published_5ghz = comp.predict(p, jnp.zeros_like(wave_5ghz), wave_5ghz, L_ir=1e43)
     l_14ghz = float(published_14ghz["sed_radio"][0])
@@ -244,4 +255,65 @@ def test_radio_powerlaw_alpha_sf_matches_declared_and_falls_with_frequency():
     assert l_5ghz < l_14ghz, (
         f"Default radio_powerlaw spectrum must fall with frequency; "
         f"got L(1.4 GHz)={l_14ghz:.3e}, L(5 GHz)={l_5ghz:.3e}"
+    )
+
+
+def test_radio_powerlaw_attribute_sweep_is_not_empty():
+    """The discovered attribute list is the sweep's population: it must not be empty."""
+    assert _POWERLAW_ATTRS, "no Uniform/Fixed class attributes found on RadioPowerLawSEDComponent"
+
+
+#: Free/fixed kind of each class attribute, as declared on main. The fix changes
+#: values only: the kinds are pinned so a change of which parameters are free fails here.
+_POWERLAW_KINDS: dict[str, type] = {
+    "q_ir": Uniform,
+    "alpha_sf": Uniform,
+    "loudness": Fixed,
+    "alpha_agn": Uniform,
+    "T_e": Fixed,
+    "alpha_ff": Fixed,
+}
+
+
+@pytest.mark.parametrize("attr", _POWERLAW_ATTRS)
+def test_radio_powerlaw_class_attr_matches_registry(attr):
+    """Each class attribute keeps its main-branch kind and carries the registry values.
+
+    A Uniform attribute must equal the registry ``free_prior`` (bounds and default).
+    A Fixed attribute must equal the registry default. A hand-written value that
+    disagrees with ``_params.py`` (#3625) fails here.
+    """
+    registry_name = f"radio_{attr}"
+    decl = next(d for d in PARAMS if d.name == registry_name)
+    cls_attr = getattr(RadioPowerLawSEDComponent, attr)
+
+    assert isinstance(cls_attr, _POWERLAW_KINDS[attr]), (
+        f"{attr} must stay {_POWERLAW_KINDS[attr].__name__}, got {cls_attr!r}"
+    )
+    if isinstance(cls_attr, Uniform):
+        assert decl.free_prior is not None, f"{registry_name} has no free_prior"
+        assert (cls_attr.lo, cls_attr.hi) == (decl.free_prior.lo, decl.free_prior.hi)
+        assert cls_attr.default == decl.free_prior.default
+    else:
+        assert cls_attr.value == declared_default(PARAMS, registry_name)
+
+
+def test_radio_powerlaw_default_agn_spectrum_falls_with_frequency():
+    """At default parameters the AGN radio L_nu at 100 GHz is below 1.4 GHz.
+
+    The AGN term is L_nu ∝ (nu/nu_ref)**(-alpha_agn). With the pre-#3625
+    class default alpha_agn=-0.7 the AGN spectrum rose with frequency.
+    """
+    comp = RadioPowerLawSEDComponent()
+    wave = jnp.array([C_AA / 100e9, C_AA / 1.4e9])
+    agn = radio.radio_agn(
+        wave,
+        L_agn_bol=1e45,
+        radio_loudness=_class_default(comp.loudness),
+        alpha_agn=_class_default(comp.alpha_agn),
+    )
+    l_100ghz, l_14ghz = float(agn[0]), float(agn[1])
+    assert l_100ghz < l_14ghz, (
+        f"Default AGN radio spectrum must fall with frequency; "
+        f"got L(100 GHz)={l_100ghz:.3e}, L(1.4 GHz)={l_14ghz:.3e}"
     )

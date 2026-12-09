@@ -5,7 +5,6 @@ Covers:
 - radio_sfr_bell2003 (backward-compat alias for radio_star_forming)
 - radio_sfr_delvecchio2021 (mass+z dependent FIRRC at 1.4 GHz)
 - radio_sfr_mccheyne2022  (mass+z dependent FIRRC at 150 MHz)
-- _synchrotron_suppression (Bell+2003 helper)
 - radio_total dispatcher (sfr_mode selection)
 - radio_freefree (Murphy+2011 thermal bremsstrahlung)
 - compute_radio_components (component decomposition)
@@ -26,9 +25,7 @@ def fd_grad(f, x: float, eps: float = 1e-4) -> float:
 
 
 from tengri.components.radio.radio import (
-    _L0_SYNCH,
     _SFR_FROM_LIR_MURPHY2011,
-    _synchrotron_suppression,
     compute_radio_components,
     radio_freefree,
     radio_sfr_bell2003,
@@ -46,20 +43,6 @@ _WAVE_RADIO = _C_AA / jnp.logspace(7.0, 11.0, 200)  # Angstrom
 _WAVE_14GHZ = jnp.array([_C_AA / 1.4e9])
 _WAVE_150MHZ = jnp.array([_C_AA / 1.5e8])
 _L_IR = 1e11  # Lsun, typical LIRG
-
-
-# ── Backward-compatibility ────────────────────────────────────────
-class TestRadioConstantsCGS:
-    """Regression: radio constants must be in CGS (erg/s/Hz), not Lsun/Hz."""
-
-    def test_l0_synch_cgs_value(self):
-        """_L0_SYNCH must be 3.0e28 erg/s/Hz (Bell 2003 synchrotron turnover).
-        Previously named _L0_SYNCH_LSUN_HZ and in Lsun/Hz. Renamed to _L0_SYNCH
-        in erg/s/Hz as part of the CGS standardization (2026-04-08).
-        """
-        assert abs(_L0_SYNCH - 3.0e28) < 1e26, (
-            f"_L0_SYNCH = {_L0_SYNCH:.2e}, expected 3.0e28 erg/s/Hz"
-        )
 
 
 class TestBackwardCompat:
@@ -83,62 +66,23 @@ class TestBackwardCompat:
             radio_total(_WAVE_RADIO, L_ir=_L_IR, sfr_mode="bogus")
 
 
-# ── Bell+2003 synchrotron suppression ─────────────────────────────
-class TestSynchrotronSuppression:
-    """Bell+2003 suppression: piecewise power-law n(L) per Bell (2003) ApJ 586, 794 Eq. 3.
-    n(L) = 0.9 for L >= L*; n(L) = 0.9*(L/L*)^0.3 for L < L*. L_corr = n(L)*L.
-    Replaces the old quadratic formula L/(1+(L0/L)^2) which had the wrong index.
-    """
-
-    def test_bright_source_unchanged(self):
-        """At L >> L*, non-thermal fraction n ≈ 0.9 (Bell 2003 Eq. 3 plateau)."""
-        L_bright = jnp.array(1e6 * _L0_SYNCH)  # 1e6 × L*
-        L_corr = _synchrotron_suppression(L_bright)
-        ratio = float(L_corr / L_bright)
-        assert abs(ratio - 0.9) < 1e-6, f"Bright source n = {ratio:.6f}, expected 0.9"
-
-    def test_faint_source_suppressed(self):
-        """At L << L*, n = 0.9*(L/L*)^0.3 (Bell 2003 Eq. 3 power-law)."""
-        L_faint = jnp.array(1e-6 * _L0_SYNCH)  # 1e-6 × L*
-        L_corr = _synchrotron_suppression(L_faint)
-        # Expected: L_corr = 0.9 * (1e-6)^0.3 * L_faint
-        n_expected = 0.9 * (1e-6) ** 0.3
-        expected = n_expected * float(L_faint)
-        assert abs(float(L_corr) - expected) / expected < 0.02, (
-            f"Faint source L_corr {float(L_corr):.4e} != expected {expected:.4e}"
-        )
-
-    def test_suppression_monotonic(self):
-        """Non-thermal fraction n(L) increases monotonically with L."""
-        L_vals = jnp.logspace(-10, 2, 100) * _L0_SYNCH
-        L_corr = _synchrotron_suppression(L_vals)
-        factors = L_corr / L_vals
-        # All factors should be <= 0.9 and non-decreasing (tolerance for float noise)
-        assert jnp.all(factors <= 0.9 + 1e-12), "n(L) must never exceed 0.9"
-        assert jnp.all(jnp.diff(factors) >= -1e-12), "n(L) should increase monotonically"
-
-    def test_suppression_at_zero_safe(self):
-        """L=0 should not produce NaN."""
-        L_corr = _synchrotron_suppression(jnp.array(0.0))
-        assert jnp.isfinite(L_corr), "Suppression at L=0 must not be NaN/Inf"
-
-
 # ── Delvecchio+2021 model ─────────────────────────────────────────
 class TestDelvecchio2021:
     """Tests for radio_sfr_delvecchio2021."""
 
     def test_q_at_fiducial_mass_z0(self):
-        """At log(M★)=10, z=0: q = q0 × 1^z_slope - 0 = 2.743."""
+        """At log(M★)=10 and z at the domain edge 0.1: q = 2.646 (1.1)^-0.023 (Eq. 5).
+
+        z = 0 is outside the calibrated 0.1 < z < 4.5, so the relation is held at z = 0.1.
+        """
         # L_1.4GHz = L_IR / (3.75e12 × 10^q)
-        # At log(M★)=10, z=0: q = 2.743
-        expected_q = 2.743
+        expected_q = 2.646 * 1.1 ** (-0.023)
         L_ref_expected = _L_IR / (3.75e12 * 10.0**expected_q)
         L = radio_sfr_delvecchio2021(
             _WAVE_14GHZ,
             _L_IR,
             log_mstar=10.0,
-            redshift=0.0,
-            apply_suppression=False,
+            redshift=0.1,
         )
         # L at 1.4 GHz (nu_ref) equals L_ref_expected: (nu/nu_ref)^-alpha = 1 at nu_ref
         L_ref_computed = float(L[0])
@@ -148,42 +92,30 @@ class TestDelvecchio2021:
 
     def test_massive_galaxy_more_radio(self):
         """Higher M★ → lower q → more radio luminosity per unit L_IR."""
-        L_low_mass = radio_sfr_delvecchio2021(
-            _WAVE_14GHZ, _L_IR, log_mstar=9.0, redshift=0.0, apply_suppression=False
-        )
-        L_high_mass = radio_sfr_delvecchio2021(
-            _WAVE_14GHZ, _L_IR, log_mstar=11.0, redshift=0.0, apply_suppression=False
-        )
+        L_low_mass = radio_sfr_delvecchio2021(_WAVE_14GHZ, _L_IR, log_mstar=9.0, redshift=0.0)
+        L_high_mass = radio_sfr_delvecchio2021(_WAVE_14GHZ, _L_IR, log_mstar=11.0, redshift=0.0)
         assert float(L_high_mass[0]) > float(L_low_mass[0]), (
             "Massive galaxy should be more radio-bright per unit L_IR"
         )
 
     def test_q_mass_dependence_correct_magnitude(self):
-        """Δq over 2 dex in M★ should be 2 × mass_slope = 0.468."""
-        L_m10 = radio_sfr_delvecchio2021(
-            _WAVE_14GHZ, _L_IR, log_mstar=10.0, redshift=0.0, apply_suppression=False
-        )
-        L_m12 = radio_sfr_delvecchio2021(
-            _WAVE_14GHZ, _L_IR, log_mstar=12.0, redshift=0.0, apply_suppression=False
-        )
-        # L ∝ 10^(-q), so Δlog(L) = Δq = 2 × 0.234 = 0.468
+        """Δq over 2 dex in M★ should be 2 × mass_slope = 0.296."""
+        L_m10 = radio_sfr_delvecchio2021(_WAVE_14GHZ, _L_IR, log_mstar=10.0, redshift=0.0)
+        L_m12 = radio_sfr_delvecchio2021(_WAVE_14GHZ, _L_IR, log_mstar=12.0, redshift=0.0)
+        # L ∝ 10^(-q), so Δlog(L) = Δq = 2 × 0.148 = 0.296
         delta_log_L = jnp.log10(L_m12[0]) - jnp.log10(L_m10[0])
-        assert abs(float(delta_log_L) - 0.468) < 0.01, (
-            f"Δlog(L) = {float(delta_log_L):.4f} expected 0.468"
+        assert abs(float(delta_log_L) - 0.296) < 0.01, (
+            f"Δlog(L) = {float(delta_log_L):.4f} expected 0.296"
         )
 
     def test_z_evolution_mild(self):
-        """z_slope = -0.025: q decreases mildly from z=0 to z=4."""
-        L_z0 = radio_sfr_delvecchio2021(
-            _WAVE_14GHZ, _L_IR, log_mstar=10.0, redshift=0.0, apply_suppression=False
-        )
-        L_z4 = radio_sfr_delvecchio2021(
-            _WAVE_14GHZ, _L_IR, log_mstar=10.0, redshift=4.0, apply_suppression=False
-        )
-        # q(z=4) = 2.743 * 5^(-0.025) ≈ 2.743 * 0.9604 ≈ 2.634
-        # Δq ≈ 0.109 → L_z4 / L_z0 ≈ 10^0.109 ≈ 1.285
+        """z_slope = -0.023: q decreases mildly from z=0 to z=4."""
+        L_z0 = radio_sfr_delvecchio2021(_WAVE_14GHZ, _L_IR, log_mstar=10.0, redshift=0.0)
+        L_z4 = radio_sfr_delvecchio2021(_WAVE_14GHZ, _L_IR, log_mstar=10.0, redshift=4.0)
+        # q(z=4) = 2.646 * 5^(-0.023) ≈ 2.646 * 0.9637 ≈ 2.550
+        # Δq ≈ 0.096 → L_z4 / L_z0 ≈ 10^0.096 ≈ 1.247
         ratio = float(L_z4[0] / L_z0[0])
-        assert 1.2 < ratio < 1.4, f"z=4 / z=0 radio ratio {ratio:.3f}, expected ~1.28"
+        assert 1.2 < ratio < 1.4, f"z=4 / z=0 radio ratio {ratio:.3f}, expected ~1.25"
 
     def test_hierarchical_param_q0_increases_L(self):
         """Higher q0 → higher q → lower L_radio (L ∝ 10^{-q})."""
@@ -193,7 +125,6 @@ class TestDelvecchio2021:
             log_mstar=10.0,
             redshift=0.0,
             q0=3.0,
-            apply_suppression=False,
         )
         L_hi = radio_sfr_delvecchio2021(
             _WAVE_14GHZ,
@@ -201,43 +132,17 @@ class TestDelvecchio2021:
             log_mstar=10.0,
             redshift=0.0,
             q0=2.0,
-            apply_suppression=False,
         )
         assert float(L_hi[0]) > float(L_lo[0]), "Lower q0 should give higher L_radio"
 
-    def test_spectral_index_0p7_default(self):
-        """Default alpha_sf=0.7: S(150MHz)/S(1.4GHz) ≈ (150/1400)^{-0.7} ≈ 5.9."""
-        L_14ghz = radio_sfr_delvecchio2021(
-            _WAVE_14GHZ, _L_IR, log_mstar=10.0, redshift=0.0, apply_suppression=False
-        )
-        L_150mhz = radio_sfr_delvecchio2021(
-            _WAVE_150MHZ, _L_IR, log_mstar=10.0, redshift=0.0, apply_suppression=False
-        )
-        expected_ratio = (150.0e6 / 1.4e9) ** (-0.7)  # ≈ 5.87
+    def test_spectral_index_default_0p75(self):
+        """Default alpha=0.75 (Delvecchio+2021 Sect. 3.3): 150 MHz to 1.4 GHz ratio."""
+        L_14ghz = radio_sfr_delvecchio2021(_WAVE_14GHZ, _L_IR, log_mstar=10.0, redshift=0.0)
+        L_150mhz = radio_sfr_delvecchio2021(_WAVE_150MHZ, _L_IR, log_mstar=10.0, redshift=0.0)
+        expected_ratio = (150.0e6 / 1.4e9) ** (-0.75)
         actual_ratio = float(L_150mhz[0] / L_14ghz[0])
         assert abs(actual_ratio - expected_ratio) / expected_ratio < 0.01, (
             f"150MHz/1.4GHz ratio {actual_ratio:.4f} != expected {expected_ratio:.4f}"
-        )
-
-    def test_suppression_reduces_faint_source(self):
-        """apply_suppression=True must reduce L for a faint source."""
-        L_ir_faint = 1e6  # very low L_IR -> very faint radio
-        L_nosuppr = radio_sfr_delvecchio2021(
-            _WAVE_14GHZ,
-            L_ir_faint,
-            log_mstar=8.0,
-            redshift=0.0,
-            apply_suppression=False,
-        )
-        L_suppr = radio_sfr_delvecchio2021(
-            _WAVE_14GHZ,
-            L_ir_faint,
-            log_mstar=8.0,
-            redshift=0.0,
-            apply_suppression=True,
-        )
-        assert float(L_suppr[0]) < float(L_nosuppr[0]), (
-            "Suppression should reduce L for faint sources"
         )
 
     def test_jit_parity_and_shape(self):
@@ -245,9 +150,9 @@ class TestDelvecchio2021:
 
         Physical: JIT compilation must not change numerical results.
         """
-        L_eager = radio_sfr_delvecchio2021(_WAVE_RADIO, _L_IR, 10.0, 0.0, apply_suppression=False)
-        jitted = jax.jit(radio_sfr_delvecchio2021, static_argnames=["apply_suppression"])
-        L_jit = jitted(_WAVE_RADIO, _L_IR, 10.0, 0.0, apply_suppression=False)
+        L_eager = radio_sfr_delvecchio2021(_WAVE_RADIO, _L_IR, 10.0, 0.0)
+        jitted = jax.jit(radio_sfr_delvecchio2021)
+        L_jit = jitted(_WAVE_RADIO, _L_IR, 10.0, 0.0)
         chex.assert_equal_shape([L_jit, _WAVE_RADIO])
         chex.assert_trees_all_close(L_eager, L_jit, rtol=1e-6)
 
@@ -255,11 +160,7 @@ class TestDelvecchio2021:
         """Gradients should be finite and nonzero w.r.t. log_mstar, redshift."""
 
         def _loss(log_mstar, redshift):
-            return jnp.sum(
-                radio_sfr_delvecchio2021(
-                    _WAVE_14GHZ, _L_IR, log_mstar, redshift, apply_suppression=False
-                )
-            )
+            return jnp.sum(radio_sfr_delvecchio2021(_WAVE_14GHZ, _L_IR, log_mstar, redshift))
 
         g_mstar, g_z = jax.grad(_loss, argnums=(0, 1))(10.0, 0.5)
 
@@ -287,16 +188,22 @@ class TestDelvecchio2021:
 class TestMcCheyne2022:
     """Tests for radio_sfr_mccheyne2022."""
 
+    def test_spectral_index_is_the_table3_value(self):
+        """S ∝ nu^-0.60 between 150 MHz and 1.4 GHz (McCheyne+2022 Table 3, alpha = -0.60)."""
+        nu_150, nu_14 = 1.5e8, 1.4e9
+        L_150 = radio_sfr_mccheyne2022(_WAVE_150MHZ, _L_IR, log_mstar=10.45, redshift=0.0)
+        L_14 = radio_sfr_mccheyne2022(_WAVE_14GHZ, _L_IR, log_mstar=10.45, redshift=0.0)
+        assert float(L_14[0] / L_150[0]) == pytest.approx((nu_14 / nu_150) ** -0.60, rel=1e-9)
+
     def test_q_at_fiducial_mass_z0(self):
-        """At log(M★)=10, z=0: q = q0 + mass_slope × 0 = 1.98."""
+        """At the joint-fit pivot log(M★)=10.45, z=0: q = q0 = 1.98 (McCheyne+2022 Sect. 5.2)."""
         expected_q = 1.98
         L_ref_expected = _L_IR / (3.75e12 * 10.0**expected_q)
         L = radio_sfr_mccheyne2022(
             _WAVE_150MHZ,
             _L_IR,
-            log_mstar=10.0,
+            log_mstar=10.45,
             redshift=0.0,
-            apply_suppression=False,
         )
         L_ref_computed = float(L[0])
         assert abs(L_ref_computed - L_ref_expected) / L_ref_expected < 1e-5, (
@@ -305,24 +212,16 @@ class TestMcCheyne2022:
 
     def test_massive_galaxy_more_radio(self):
         """Higher M★ → lower q (mass_slope=-0.22) → more L_radio."""
-        L_low = radio_sfr_mccheyne2022(
-            _WAVE_150MHZ, _L_IR, log_mstar=9.0, redshift=0.0, apply_suppression=False
-        )
-        L_high = radio_sfr_mccheyne2022(
-            _WAVE_150MHZ, _L_IR, log_mstar=11.0, redshift=0.0, apply_suppression=False
-        )
+        L_low = radio_sfr_mccheyne2022(_WAVE_150MHZ, _L_IR, log_mstar=9.0, redshift=0.0)
+        L_high = radio_sfr_mccheyne2022(_WAVE_150MHZ, _L_IR, log_mstar=11.0, redshift=0.0)
         assert float(L_high[0]) > float(L_low[0]), (
             "Higher M★ should give more radio emission (mass_slope < 0)"
         )
 
     def test_mass_slope_magnitude(self):
-        """Δq over 2 dex M★ = 2 × |mass_slope| = 0.44."""
-        L_m10 = radio_sfr_mccheyne2022(
-            _WAVE_150MHZ, _L_IR, log_mstar=10.0, redshift=0.0, apply_suppression=False
-        )
-        L_m12 = radio_sfr_mccheyne2022(
-            _WAVE_150MHZ, _L_IR, log_mstar=12.0, redshift=0.0, apply_suppression=False
-        )
+        """Δq over 2 dex M★ = 2 × |mass_slope| = 0.44 (inside the 10.45 domain edge)."""
+        L_m10 = radio_sfr_mccheyne2022(_WAVE_150MHZ, _L_IR, log_mstar=10.5, redshift=0.0)
+        L_m12 = radio_sfr_mccheyne2022(_WAVE_150MHZ, _L_IR, log_mstar=12.5, redshift=0.0)
         delta_log_L = float(jnp.log10(L_m12[0]) - jnp.log10(L_m10[0]))
         # mass_slope = -0.22, so Δq = -0.22 * 2 = -0.44 → ΔlogL = +0.44
         assert abs(delta_log_L - 0.44) < 0.01, f"Δlog(L) = {delta_log_L:.4f}, expected 0.44"
@@ -335,7 +234,6 @@ class TestMcCheyne2022:
             log_mstar=10.0,
             redshift=0.0,
             q0=2.5,
-            apply_suppression=False,
         )
         L_hi_q0 = radio_sfr_mccheyne2022(
             _WAVE_150MHZ,
@@ -343,20 +241,15 @@ class TestMcCheyne2022:
             log_mstar=10.0,
             redshift=0.0,
             q0=1.5,
-            apply_suppression=False,
         )
         assert float(L_hi_q0[0]) > float(L_lo_q0[0]), "Lower q0 → more L_radio"
 
-    def test_spectral_index_0p7_default(self):
-        """At 150 MHz reference, extrapolating to 1.4 GHz with α=0.7."""
-        L_150mhz = radio_sfr_mccheyne2022(
-            _WAVE_150MHZ, _L_IR, log_mstar=10.0, redshift=0.0, apply_suppression=False
-        )
-        L_14ghz = radio_sfr_mccheyne2022(
-            _WAVE_14GHZ, _L_IR, log_mstar=10.0, redshift=0.0, apply_suppression=False
-        )
-        # At 1.4 GHz: L = L_ref * (1.4e9 / 1.5e8)^{-0.7}
-        expected_ratio = (1.5e8 / 1.4e9) ** (-0.7)  # > 1 (150 MHz brighter)
+    def test_spectral_index_default_0p60(self):
+        """At 150 MHz reference, extrapolating to 1.4 GHz with alpha=0.60 (Table 3)."""
+        L_150mhz = radio_sfr_mccheyne2022(_WAVE_150MHZ, _L_IR, log_mstar=10.45, redshift=0.0)
+        L_14ghz = radio_sfr_mccheyne2022(_WAVE_14GHZ, _L_IR, log_mstar=10.45, redshift=0.0)
+        # At 1.4 GHz: L = L_ref * (1.4e9 / 1.5e8)^{-0.60}
+        expected_ratio = (1.5e8 / 1.4e9) ** (-0.60)  # > 1 (150 MHz brighter)
         actual_ratio = float(L_150mhz[0] / L_14ghz[0])
         assert abs(actual_ratio - expected_ratio) / expected_ratio < 0.01, (
             f"150MHz/1.4GHz ratio {actual_ratio:.4f} != expected {expected_ratio:.4f}"
@@ -364,19 +257,15 @@ class TestMcCheyne2022:
 
     def test_jit_parity_and_shape(self):
         """JIT eager output match (parity) and output shape."""
-        L_eager = radio_sfr_mccheyne2022(_WAVE_RADIO, _L_IR, 10.0, 0.0, apply_suppression=False)
-        jitted = jax.jit(radio_sfr_mccheyne2022, static_argnames=["apply_suppression"])
-        L_jit = jitted(_WAVE_RADIO, _L_IR, 10.0, 0.0, apply_suppression=False)
+        L_eager = radio_sfr_mccheyne2022(_WAVE_RADIO, _L_IR, 10.0, 0.0)
+        jitted = jax.jit(radio_sfr_mccheyne2022)
+        L_jit = jitted(_WAVE_RADIO, _L_IR, 10.0, 0.0)
         chex.assert_equal_shape([L_jit, _WAVE_RADIO])
         chex.assert_trees_all_close(L_eager, L_jit, rtol=1e-6)
 
     def test_gradients_flow(self):
         def _loss(log_mstar, redshift):
-            return jnp.sum(
-                radio_sfr_mccheyne2022(
-                    _WAVE_150MHZ, _L_IR, log_mstar, redshift, apply_suppression=False
-                )
-            )
+            return jnp.sum(radio_sfr_mccheyne2022(_WAVE_150MHZ, _L_IR, log_mstar, redshift))
 
         g_mstar, g_z = jax.grad(_loss, argnums=(0, 1))(10.0, 0.3)
 
@@ -427,7 +316,6 @@ class TestRadioTotalDispatcher:
             sfr_mode="delvecchio2021",
             log_mstar=11.0,
             redshift=1.0,
-            apply_suppression=False,
         )
         assert float(L_delv[0]) != float(L_bell[0]), (
             "Delvecchio mode should give different L than Bell2003 for M★=11, z=1"
@@ -442,7 +330,6 @@ class TestRadioTotalDispatcher:
             sfr_mode="mccheyne2022",
             log_mstar=10.5,
             redshift=0.5,
-            apply_suppression=False,
         )
         assert float(L[0]) > 0.0 and jnp.isfinite(L[0])
 
@@ -455,7 +342,6 @@ class TestRadioTotalDispatcher:
             sfr_mode="delvecchio2021",
             log_mstar=10.0,
             redshift=0.0,
-            apply_suppression=False,
         )
         L_override = radio_total(
             _WAVE_14GHZ,
@@ -465,9 +351,8 @@ class TestRadioTotalDispatcher:
             log_mstar=10.0,
             redshift=0.0,
             q0=2.5,
-            apply_suppression=False,
         )
-        # q0=2.5 < 2.743 default → L should be higher (L ∝ 10^{-q})
+        # q0=2.5 < 2.646 default → L should be higher (L ∝ 10^{-q})
         assert float(L_override[0]) > float(L_default[0])
 
     def test_total_dpl_bell2003_backward_compat(self):
@@ -500,11 +385,10 @@ class TestRadioTotalDispatcher:
                 sfr_mode=mode,
                 log_mstar=10.0,
                 redshift=0.0,
-                apply_suppression=False,
             )
             jitted = jax.jit(
                 radio_total,
-                static_argnames=["sfr_mode", "apply_suppression"],
+                static_argnames=["sfr_mode"],
             )
             L_jit = jitted(
                 _WAVE_RADIO,
@@ -513,14 +397,13 @@ class TestRadioTotalDispatcher:
                 sfr_mode=mode,
                 log_mstar=10.0,
                 redshift=0.0,
-                apply_suppression=False,
             )
             assert L_jit.shape == _WAVE_RADIO.shape, f"Shape mismatch for mode={mode}"
             assert jnp.allclose(L_eager, L_jit, rtol=1e-6), f"JIT parity fail for mode={mode}"
 
     def test_only_radio_band_emits(self):
-        """All three modes must return zero at optical/UV wavelengths."""
-        wave_optical = jnp.logspace(3.0, 6.9, 50)  # 1000 A – 8e6 A (below 1 mm)
+        """All three modes must return zero at optical/UV/near-IR wavelengths."""
+        wave_optical = jnp.logspace(3.0, 5.99, 50)  # 1000 A - 9.8e5 A (below 100 um)
         for mode in ("bell2003", "delvecchio2021", "mccheyne2022"):
             L = radio_total(
                 wave_optical,
@@ -529,13 +412,12 @@ class TestRadioTotalDispatcher:
                 sfr_mode=mode,
                 log_mstar=10.0,
                 redshift=0.0,
-                apply_suppression=False,
             )
             assert jnp.all(L == 0.0), f"Non-zero optical flux for mode={mode}"
 
 
 # Module-level kwargs reused across TestRadioComponents
-_RC_KW: dict = dict(L_ir=_L_IR, L_agn_bol=1e12, sfr_mode="bell2003", apply_suppression=False)
+_RC_KW: dict = dict(L_ir=_L_IR, L_agn_bol=1e12, sfr_mode="bell2003")
 
 
 # ── radio_freefree — Murphy+2011 thermal bremsstrahlung ───────────
@@ -635,8 +517,8 @@ class TestFreeFree:
         assert abs(ratio - 10.0) < 1e-6, f"Linearity: ratio {ratio:.6f} != 10"
 
     def test_zero_below_radio_cutoff(self):
-        """Free-free must vanish at optical/UV wavelengths."""
-        wave_optical = jnp.logspace(3.0, 6.9, 50)
+        """Free-free must vanish at optical/UV/near-IR wavelengths (below the 100 um edge)."""
+        wave_optical = jnp.logspace(3.0, 5.99, 50)
         L = radio_freefree(wave_optical, _L_IR)
         assert jnp.all(L == 0.0)
 
@@ -729,7 +611,7 @@ class TestRadioComponents:
     def test_thermal_fraction_milky_way_like(self):
         """Thermal fraction at 1.4 GHz for L_ir=1e10 Lsun: 2–25% (Bell+2003 FIRRC ~5%)."""
         comps = compute_radio_components(
-            _WAVE_14GHZ, L_ir=1e10, L_agn_bol=0.0, include_freefree=True, apply_suppression=False
+            _WAVE_14GHZ, L_ir=1e10, L_agn_bol=0.0, include_freefree=True
         )
         total = float(comps["total"][0])
         ff = float(comps["freefree"][0])
@@ -756,7 +638,6 @@ class TestLayerConsistency:
             L_agn_bol=0.0,
             sfr_mode=sfr_mode,
             include_freefree=include_freefree,
-            apply_suppression=False,
             **kw,
         )
         comps = compute_radio_components(
@@ -765,7 +646,6 @@ class TestLayerConsistency:
             L_agn_bol=0.0,
             sfr_mode=sfr_mode,
             include_freefree=include_freefree,
-            apply_suppression=False,
             **kw,
         )
         assert jnp.allclose(total_direct, comps["total"], rtol=1e-12)
@@ -803,7 +683,6 @@ class TestLayerConsistency:
             radio_loudness=2.0,
             sfr_mode="bell2003",
             include_freefree=False,
-            apply_suppression=False,
         )
         comps = compute_radio_components(
             _WAVE_RADIO,
@@ -812,7 +691,6 @@ class TestLayerConsistency:
             radio_loudness=2.0,
             sfr_mode="bell2003",
             include_freefree=False,
-            apply_suppression=False,
         )
         assert jnp.allclose(total, comps["total"], rtol=1e-12)
 

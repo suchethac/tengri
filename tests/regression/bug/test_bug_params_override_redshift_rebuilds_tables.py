@@ -25,6 +25,7 @@ import numpy as np
 import pytest
 
 from tengri import DEFAULT, FREE, FeaturePrecomp, Fitter, Fixed, Observation, SEDModel, Uniform
+from tengri.cosmology import age_at_z
 from tengri.forward import convenience
 from tengri.forward.forward_model import ForwardModel
 from tengri.forward.population import Population
@@ -38,18 +39,20 @@ OPT_BANDS = ["des_g", "des_r", "des_z", "wise_w1", "wise_w2"]
 IR_BANDS = ["des_r", "des_z", "wise_w1", "wise_w2", "wise_w3", "wise_w4"]
 
 RTOL = 1e-6
+#: Tabulated nebular grids on different redshift nodes: the runtime-z contract bound.
+TABULATED_RTOL = 3e-3
 #: Two genuinely different redshifts must disagree by far more than RTOL.
 VACUITY_FLOOR = 1e-3
 Z_BASE = 0.05
 Z_OVERRIDE = 1.0
 
 #: Physical evaluation point, valid at every redshift used here (the universe is
-#: still older than sfh_dpl_age_gyr at z=2.5).
+#: still older than DPL_AGE_GYR at z=2.5).
+DPL_AGE_GYR = 0.5
 PARAMS = {
     "sfh_dpl_log_total_mass": 10.0,
     "sfh_dpl_alpha": 2.0,
     "sfh_dpl_tau_gyr": 3.0,
-    "sfh_dpl_age_gyr": 0.5,
     "sfh_dpl_beta": 1.0,
     "neb_logU": -2.5,
     "neb_logZ_gas": 0.0,
@@ -155,8 +158,17 @@ def _loss(fitter, key=11):
 
 
 def _params_for(model):
+    """Evaluation point of ``model``: the onset is DPL_AGE_GYR at the model's own redshift.
+
+    The timing is a fraction of age(z), so the fraction is the onset divided by the
+    age of the universe at this model's redshift.
+    """
     free = set(model.spec.free_params)
-    return {k: v for k, v in PARAMS.items() if k in free}
+    params = {k: v for k, v in PARAMS.items() if k in free}
+    if "sfh_dpl_age_frac" in free:
+        z = float(model.spec.get_fixed_values()["redshift"])
+        params["sfh_dpl_age_frac"] = DPL_AGE_GYR / float(age_at_z(z))
+    return params
 
 
 def _override_vs_direct(builder, ssp, bands, approx, z2=Z_OVERRIDE):
@@ -170,18 +182,20 @@ def _override_vs_direct(builder, ssp, bands, approx, z2=Z_OVERRIDE):
     return f_over, f_direct, f_base, base, direct
 
 
-def _assert_matches_direct(builder, ssp, bands, approx, z2=Z_OVERRIDE):
+def _assert_matches_direct(builder, ssp, bands, approx, z2=Z_OVERRIDE, rtol=RTOL):
     f_over, f_direct, f_base, _, _ = _override_vs_direct(builder, ssp, bands, approx, z2)
     loss_o, loss_d, loss_b = _loss(f_over), _loss(f_direct), _loss(f_base)
-    np.testing.assert_allclose(loss_o, loss_d, rtol=RTOL)
+    np.testing.assert_allclose(loss_o, loss_d, rtol=rtol)
     assert abs(loss_b - loss_d) > VACUITY_FLOOR * abs(loss_d), (
         "vacuity: the un-overridden z1 model has the same loss as the z2 build, "
         "so the equality above cannot observe a stale table"
     )
     params = _params_for(f_direct.model)
-    phot_o = np.asarray(f_over.model.predict_photometry(params))
+    # The override model reads redshift at call time: at the override z it equals the
+    # model built Fixed at that z.
+    phot_o = np.asarray(f_over.model.predict_photometry({**params, "redshift": z2}))
     phot_d = np.asarray(f_direct.model.predict_photometry(params))
-    np.testing.assert_allclose(phot_o, phot_d, rtol=RTOL)
+    np.testing.assert_allclose(phot_o, phot_d, rtol=rtol)
     phot_b = np.asarray(f_base.model.predict_photometry(params))
     assert np.max(np.abs(phot_b - phot_d) / np.abs(phot_d)) > VACUITY_FLOOR
     return f_over, f_direct
@@ -195,8 +209,11 @@ def test_photometry_override_matches_direct_build(synthetic_ssp_wide):
 def test_cue_nebular_override_matches_direct_build(synthetic_ssp_wide):
     """T2: a dust-free Cue model, so the nebular grid's reference redshift matters."""
     approx = (WavePrecomp(), FeaturePrecomp(n_grid=4))
+    # Two tabulations of the nebular grid, on different redshift nodes: they agree to
+    # the tabulated bound of the runtime-redshift contract (3e-3, see the sweep in
+    # tests/contract/test_redshift_runtime_sweep.py), not to round-off.
     f_over, f_direct = _assert_matches_direct(
-        _cue_dust_free, synthetic_ssp_wide, OPT_BANDS, approx
+        _cue_dust_free, synthetic_ssp_wide, OPT_BANDS, approx, rtol=TABULATED_RTOL
     )
     grid_o = _inner(f_over.model)._nebular_grid_table
     grid_d = _inner(f_direct.model)._nebular_grid_table
@@ -204,11 +221,47 @@ def test_cue_nebular_override_matches_direct_build(synthetic_ssp_wide):
     np.testing.assert_allclose(np.asarray(grid_o.wavelengths), np.asarray(grid_d.wavelengths))
 
 
+def test_cue_override_tabulation_is_exact_to_the_bound_and_deterministic(synthetic_ssp_wide):
+    """The Cue override vs the EXACT Fixed-z build, and two tabulations of one span.
+
+    The test above compares two tabulations on different nodes and so needs the tabulated
+    bound. These checks keep the z-table honest. The wave table alone is held against the
+    exact build at the tabulated bound (the coarse four-node nebular grid of the test above
+    carries its own error of several percent in a Fixed-z build too, so it is not the
+    reference for the z-table), and independent builds of the grid model's table agree to
+    round-off.
+    """
+    from tengri.inference.fitter import promote_to_runtime_redshift
+
+    obs = Observation(photometry=Photometry.from_names(OPT_BANDS))
+    exact = _cue_dust_free(synthetic_ssp_wide, obs, Z_OVERRIDE, None)
+    params = _params_for(exact)
+    expected = np.asarray(exact.predict_photometry(params))
+
+    wave_only = promote_to_runtime_redshift(
+        _cue_dust_free(synthetic_ssp_wide, obs, Z_BASE, WavePrecomp()), [Z_OVERRIDE]
+    )
+    got = np.asarray(wave_only.predict_photometry({**params, "redshift": Z_OVERRIDE}))
+    np.testing.assert_allclose(got, expected, rtol=TABULATED_RTOL, atol=0.0)
+
+    grid = (WavePrecomp(), FeaturePrecomp(n_grid=4))
+    first, second = (
+        promote_to_runtime_redshift(
+            _cue_dust_free(synthetic_ssp_wide, obs, Z_BASE, grid), [Z_OVERRIDE]
+        )
+        for _ in range(2)
+    )
+    assert first is not second, "the check needs two independent tabulations"
+    a = np.asarray(first.predict_photometry({**params, "redshift": Z_OVERRIDE}))
+    b = np.asarray(second.predict_photometry({**params, "redshift": Z_OVERRIDE}))
+    np.testing.assert_allclose(a, b, rtol=1e-10, atol=0.0)
+
+
 def test_dust_emission_band_response_override_matches_direct_build(synthetic_ssp_wide):
     """T3: the dust-IR band response R and energy-balance LUT are built at the override z."""
     f_over, _ = _assert_matches_direct(_dust_emission, synthetic_ssp_wide, IR_BANDS, WavePrecomp())
     sed = _inner(f_over.model)
-    assert sed._dust_band_response_cache is not None, (
+    assert sed.band_table("dust_emission", "emission_band_response") is not None, (
         "no band response was built, so T3 does not exercise R"
     )
 
@@ -223,7 +276,7 @@ def test_exact_path_override_matches_direct_build(synthetic_ssp_wide):
     assert abs(_loss(f_base) - loss_d) > VACUITY_FLOOR * abs(loss_d)
 
 
-@pytest.mark.parametrize("z2", [0.3, 1.0, 2.5])
+@pytest.mark.parametrize("z2", [0.3, 2.5])
 def test_override_matches_direct_build_across_redshifts(synthetic_ssp_wide, z2):
     """T5a: the equivalence holds across the redshift range."""
     _assert_matches_direct(_phot_only, synthetic_ssp_wide, OPT_BANDS, WavePrecomp(), z2)
@@ -246,19 +299,21 @@ def test_two_overrides_on_one_base_model_do_not_share_a_program(synthetic_ssp_wi
     for z in (0.3, 2.5):
         np.testing.assert_allclose(losses[z], expected[z], rtol=RTOL)
     assert abs(losses[0.3] - losses[2.5]) > VACUITY_FLOOR * abs(losses[2.5])
-    assert fitters[0.3]._engine_cache_key() != fitters[2.5]._engine_cache_key()
+    # The override rides as data on a runtime-redshift promotion (#3505), not as a
+    # compile constant, so each fitter carries its own z and the losses above differ.
+    assert {z: fitters[z]._runtime_redshift for z in (0.3, 2.5)} == {0.3: 0.3, 2.5: 2.5}
     assert fitters[0.3].model is not fitters[2.5].model
 
 
 def test_the_callers_model_is_not_mutated(synthetic_ssp_wide):
-    """The override rebuilds; it never rewrites the model the caller passed in."""
+    """The override promotes a copy; it never rewrites the model the caller passed in."""
     obs = Observation(photometry=Photometry.from_names(OPT_BANDS))
     base = _phot_only(synthetic_ssp_wide, obs, Z_BASE, WavePrecomp())
     data, noise = _mock(base, _params_for(base))
     f = _fitter(base, data, noise, WavePrecomp(), params_override={"redshift": Z_OVERRIDE})
     assert base.spec.get_fixed_values()["redshift"] == Z_BASE
-    assert f.spec.get_fixed_values()["redshift"] == Z_OVERRIDE
-    assert f._fixed_values["redshift"] == Z_OVERRIDE
+    assert f._runtime_redshift == Z_OVERRIDE
+    assert f.model is not base
 
 
 # ── Catalog rows: the per-galaxy redshift rides params_override ────────────
@@ -376,8 +431,42 @@ def test_catalog_rows_without_catalog_z_range_recover_each_galaxys_truth(
         assert float(post.fixed_values["redshift"]) == z
 
 
-def test_catalog_rebuilds_once_per_distinct_redshift(synthetic_ssp_wide):
-    """Repeated catalog redshifts share one rebuilt model, and the advisory still fires."""
+def test_checkpointed_rows_recover_each_galaxys_truth(synthetic_ssp_wide, tmp_path):
+    """``output_dir=`` keeps the per-row loop; each row is still fitted at ITS redshift.
+
+    The loop used to copy the model's attributes and swap the spec, which left every
+    table, the component chain and the memoized signature at the model's own redshift.
+    """
+    bands, approx, kw = _CATALOG_VARIANTS["wave"]
+    obs = Observation(photometry=Photometry.from_names(bands))
+    rows, nb = _catalog_rows(synthetic_ssp_wide, obs, approx, CATALOG_Z, **kw)
+    base = _mass_only(synthetic_ssp_wide, obs, Z_BASE, approx, **kw)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        posteriors = convenience.fit_batch(
+            base,
+            rows,
+            flux_cols=[f"f{j}" for j in range(nb)],
+            err_cols=[f"e{j}" for j in range(nb)],
+            redshift_col="z",
+            method="map",
+            n_steps=200,
+            verbose=False,
+            output_dir=str(tmp_path),
+        )
+
+    assert Z_BASE not in CATALOG_Z
+    for z, post in zip(CATALOG_Z, posteriors, strict=True):
+        logm = float(post.params["sfh_dpl_log_total_mass"])
+        assert abs(logm - TRUTH_LOGM) < 0.05, (
+            f"z={z}: recovered log M = {logm:.3f}, truth {TRUTH_LOGM}; the row was "
+            f"fitted at the model's redshift {Z_BASE}"
+        )
+
+
+def test_catalog_promotes_once_for_all_redshifts(synthetic_ssp_wide):
+    """A catalog of several redshifts is served by one promoted model; no recompile advisory."""
     obs = Observation(photometry=Photometry.from_names(OPT_BANDS))
     approx = WavePrecomp()
     zs = (0.3, 0.9, 0.3, 0.9, 0.3)
@@ -386,15 +475,14 @@ def test_catalog_rebuilds_once_per_distinct_redshift(synthetic_ssp_wide):
 
     from tengri.forward.forward_model import ForwardModel
 
-    real = ForwardModel.with_fixed_redshift
+    real = ForwardModel.with_runtime_redshift
     with (
         mock.patch.object(
-            ForwardModel, "with_fixed_redshift", autospec=True, side_effect=real
+            ForwardModel, "with_runtime_redshift", autospec=True, side_effect=real
         ) as spy,
-        pytest.warns(
-            UserWarning, match=r"catalog_z_range.*recompiles|recompiles.*catalog_z_range"
-        ),
+        warnings.catch_warnings(record=True) as caught,
     ):
+        warnings.simplefilter("always")
         convenience.fit_batch(
             base,
             rows,
@@ -405,9 +493,12 @@ def test_catalog_rebuilds_once_per_distinct_redshift(synthetic_ssp_wide):
             n_steps=2,
             verbose=False,
         )
-    assert sorted(round(c.args[1], 6) for c in spy.call_args_list) == [0.3, 0.9], (
-        "expected exactly one rebuild per distinct catalog redshift"
-    )
+    assert not [w for w in caught if "recompiles" in str(w.message)]
+    # One promoted model, whose table spans every catalog redshift, serves the catalog.
+    spans = [c.args[1] for c in spy.call_args_list]
+    assert len(spans) == 1, f"expected exactly one promotion for the catalog, got {spans}"
+    lo, hi = spans[0]
+    assert lo <= min(zs) and max(zs) <= hi
 
 
 # ── Multi-population forwards ─────────────────────────────────────────────
@@ -518,16 +609,16 @@ def test_default_profile_mass_override_matches_direct_build_on_real_ssp(ssp_data
     assert abs(loss_b - loss_d) > VACUITY_FLOOR * abs(loss_d), (
         "vacuity: the un-overridden model has the same default-path loss"
     )
-    phot_o = np.asarray(f_over.model.predict_photometry(params))
+    phot_o = np.asarray(f_over.model.predict_photometry({**params, "redshift": Z_OVERRIDE}))
     np.testing.assert_allclose(phot_o, data, rtol=RTOL)
 
 
 # ── The spec is re-derived too: parse-time quantities depend on z ─────────
 #
-# parse_groups narrows onset/age priors to age_at_z(z) and scales the default
-# nonparametric age bins to age(z). Re-pinning the redshift constant alone keeps
-# the FIRST build's ceilings, so the rebuilt model's parameter space differs from
-# a direct build at the new redshift.
+# parse_groups scales the default nonparametric age bins to age(z). Re-pinning the
+# redshift constant alone keeps the FIRST build's bins, so the rebuilt model's
+# parameter space differs from a direct build at the new redshift. Onset and age
+# priors are fractions of age(z) (#2748) and so are the same at every redshift.
 
 _SFH_FOR_SPEC = {
     "dpl": {"type": "dpl", "all_params": FREE},
@@ -576,8 +667,14 @@ def test_rebuilt_spec_equals_a_direct_build_at_the_new_redshift(
 
 
 def test_the_spec_check_is_not_vacuous(synthetic_ssp_wide, synthetic_tophat_obs):
-    """Two redshifts really do give different onset ceilings and bin edges."""
-    for sfh_name in ("dexp", "nonparametric"):
+    """Two redshifts give different nonparametric bin edges, and the same onset priors.
+
+    The nonparametric bins scale with age(z), so the equality test above can see a
+    stale spec. The dexp onset is a fraction of age(z) (#2748): its spec is the same
+    at every redshift, so its equality case holds by construction.
+    """
+
+    def _differing(sfh_name):
         sfh = _SFH_FOR_SPEC[sfh_name]
         lo = _spec_model(synthetic_ssp_wide, synthetic_tophat_obs, Z_BASE, sfh).spec
         hi = _spec_model(synthetic_ssp_wide, synthetic_tophat_obs, 2.5, sfh).spec
@@ -588,6 +685,13 @@ def test_the_spec_check_is_not_vacuous(synthetic_ssp_wide, synthetic_tophat_obs)
         ]
         e_lo, e_hi = lo.bin_edges_gyr, hi.bin_edges_gyr
         edges_differ = e_lo is not None and e_hi is not None and not np.allclose(e_lo, e_hi)
-        assert differ or edges_differ, (
-            f"{sfh_name}: no z-dependent spec quantity, so the equality test cannot see one"
-        )
+        return differ, edges_differ
+
+    differ, edges_differ = _differing("nonparametric")
+    assert differ or edges_differ, (
+        "nonparametric: no z-dependent spec quantity, so the equality test cannot see one"
+    )
+    differ, edges_differ = _differing("dexp")
+    assert not differ and not edges_differ, (
+        f"dexp: a fraction-of-age(z) onset gave a z-dependent spec: {differ}"
+    )

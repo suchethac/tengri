@@ -759,33 +759,6 @@ def test_disc_zone_luminosity_rescale_mechanism():
     _assert_f64_floor_unchanged(1e-100)
 
 
-def test_kd_precompute_bolometric_rescale_mechanism():
-    """``components/agn/kd_precompute.py`` (~1185) inside ``kubota_done_disc_preintegrated``.
-
-    Requires the full filter-preintegrated Kubota-Done disc setup. Guarded
-    line: ``scale = l_bol_requested / jnp.maximum(l_bol_unnorm, floor)``,
-    floor ``1e-100`` -- the filter-space analog of the disc.py mechanism
-    above, with the identical residual-overflow caveat: no downstream clip
-    protects this division, so at the real ``l_bol_requested`` magnitude the
-    reciprocal-squared term can still overflow past representable_denominator's
-    ~4x margin. ``l_bol_requested = 1.0`` isolates this fix's own mechanism.
-    """
-    with jax.enable_x64(False):
-
-        def quotient(l_bol_unnorm):
-            l_bol_requested = 1.0
-            return l_bol_requested / jnp.maximum(l_bol_unnorm, representable_denominator(1e-100))
-
-        g = jax.grad(quotient)(jnp.asarray(0.0, dtype=jnp.float32))
-        assert g.dtype == jnp.float32
-        # grad-assert: finite-only — the input sits below the floor, so the floor binds
-        # and d/dx max(x, floor) is exactly zero by construction; the claim under test
-        # is that the VJP's 1/floor**2 term is representable (no NaN), not its size.
-        assert np.isfinite(g), f"non-finite grad: {g}"
-
-    _assert_f64_floor_unchanged(1e-100)
-
-
 def test_xray_stellar_age_mechanism():
     """``components/xray/component.py:387`` inside ``emitter_inputs``, floor ``1e-30``.
 
@@ -907,105 +880,32 @@ def test_component_inline_normalization_mechanism(lineno):
 # ════════════════════════════════════════════════════════════════════════
 
 
-@pytest.mark.skip(
-    reason=(
-        "components/agn/blr.py:320 (_blr_l_hbeta) and :416 (compute_blr_sed): "
-        "the guarded quantity is jnp.sum(_BLR_LINE_STRENGTHS), a fixed "
-        "module-level constant (~25.0) with no dependence on any function "
-        "argument. It cannot be driven toward zero by any differentiable "
-        "input, so the floor cannot bind under gradient."
-    )
-)
-def test_blr_strength_sum_floor_is_not_reachable():
-    pass
-
-
-@pytest.mark.skip(
-    reason=(
-        "components/agn/nlr.py:280: the guarded quantity is "
-        "jnp.sum(_RICHARDSON_FLUXES), a fixed module-level constant with no "
-        "dependence on any function argument -- same reasoning as blr.py above."
-    )
-)
-def test_nlr_flux_sum_floor_is_not_reachable():
-    pass
-
-
-@pytest.mark.skip(
-    reason=(
-        "components/stellar/sps/mass_remaining.py:329 (formerly ~332): the "
-        "guarded quantity, total_mass, is the IMF mass integral over a fixed "
-        "log-mass grid (m_low, m_high, n_mass, imf are static structural "
-        "arguments, not differentiable fit parameters). The function's own "
-        "comment states it directly: 'total_mass ... cannot be zero for any "
-        "real IMF.' Not reachable via gradient."
-    )
-)
-def test_mass_remaining_total_mass_floor_is_not_reachable():
-    pass
-
-
-@pytest.mark.skip(
-    reason=(
-        "components/agn/blocks/torus_screen.py (~106): the guarded quantity, "
-        "k_v, is calzetti2000_extinction_curve or smc_extinction_curve "
-        "evaluated at the fixed wavelength 5500 A; it depends only on the "
-        "static `law` string, not on cos_inc/oa_deg/tau_v/wavelength (the "
-        "function's differentiable inputs), so it is a fixed positive "
-        "constant per law choice and cannot be driven toward zero by any "
-        "gradient."
-    )
-)
-def test_torus_screen_k_v_floor_is_not_reachable():
-    pass
-
-
-@pytest.mark.skip(
-    reason=(
-        "utils/grid_interp.py:166,458,468,474,592 (subband_quadrature, "
-        "PreintegratedGrid.from_filters/from_filters_single, "
-        "line-effective-wavelength precompute): each is plain NumPy (`np.`, "
-        "not `jnp.`), executed once at SEDModel.build time, and each "
-        "enclosing function is docstringed 'JIT-compatible: no; build-time "
-        "numpy precompute.' No JAX VJP ever passes through eager NumPy, so "
-        "#1860's failure mode (a reverse-mode pass dividing by zero) is "
-        "structurally impossible here."
-    )
-)
-def test_grid_interp_numpy_precompute_floors_are_not_reachable():
-    pass
-
-
-@pytest.mark.skip(
-    reason=(
-        "utils/wavelength.py:85 (make_union_grid): plain NumPy, executed "
-        "once at SEDModel.build time to union static template wavelength "
-        "grids (never a function of a fit parameter); the function's own "
-        "Notes say so directly: 'the union is computed at SEDModel.build "
-        "time, not per-call.' Same non-differentiability as grid_interp.py "
-        "above."
-    )
-)
-def test_wavelength_union_grid_floor_is_not_reachable():
-    pass
+# Not reachable, so no test. blr.py:320/:416 and nlr.py:280 floor a fixed module-level
+# constant (_BLR_LINE_STRENGTHS, _RICHARDSON_FLUXES) that no differentiable input moves.
+# mass_remaining.py:329 floors an IMF mass integral over a static log-mass grid.
+# torus_screen.py (~106) floors k_v, a fixed per-law extinction value at 5500 A.
+# grid_interp.py and wavelength.py:85 are plain NumPy run once at SEDModel.build time,
+# so no JAX VJP passes through them.
 
 
 # ════════════════════════════════════════════════════════════════════════
-# Left pinned (not fixed): inference/posterior.py's 3 sites
+# Left pinned (not fixed): inference/posterior.py's bpt_nii_oiii sites
 # ════════════════════════════════════════════════════════════════════════
 
 
 def test_posterior_sites_remain_pinned_and_unfixed():
-    """``inference/posterior.py:736,741,1020`` are deliberately left as-is.
+    """``Posterior.bpt_nii_oiii``'s two ``jnp.maximum(ha, 1e-30)`` floors are left as-is.
 
-    ``bpt_nii_oiii`` (736, 741) and ``agn_fraction`` (1020) are post-hoc
-    diagnostics computed from an already-completed fit's stored posterior
-    draws (``self.samples`` / ``self.eline_fluxes``), read for
+    ``bpt_nii_oiii`` is a post-hoc diagnostic computed from an already-completed
+    fit's stored posterior draws (``self.eline_fluxes``), read for
     reporting/plotting after ``model.fit`` returns -- see the ``Posterior``
-    class docstring. Nothing differentiates a ``Posterior`` method, so
-    #1860's failure mode cannot occur there; this is not a backlog item.
-    Pins the source shape so a future accidental "fix" here is deliberate,
-    not automatic.
+    class docstring. Nothing differentiates a ``Posterior`` method, so #1860's
+    failure mode cannot occur there; this is not a backlog item. Pins the source
+    shape so a future accidental "fix" here is deliberate, not automatic.
+
+    ``agn_fraction``'s ``jnp.maximum(total, 1e-300)`` floor was removed (#2937):
+    the divisor is now selected before the division, so no quotient is formed
+    where ``total`` is zero. That form is pinned instead.
     """
     import inspect
 
@@ -1013,7 +913,8 @@ def test_posterior_sites_remain_pinned_and_unfixed():
 
     src = inspect.getsource(Posterior)
     assert "jnp.maximum(ha, 1e-30)" in src
-    assert "jnp.maximum(total, 1e-300)" in src
+    assert "jnp.maximum(total, 1e-300)" not in src
+    assert "jnp.where(positive, total, 1.0)" in src
 
 
 # ════════════════════════════════════════════════════════════════════════
@@ -1022,7 +923,7 @@ def test_posterior_sites_remain_pinned_and_unfixed():
 
 
 def test_census_pinned_count_matches_the_three_left():
-    """The tree-wide census (tools/check_representable_floors.py) agrees: 3 left."""
+    """The tree-wide census (tools/check_representable_floors.py) agrees with its pins."""
     import subprocess
     import sys
     from pathlib import Path

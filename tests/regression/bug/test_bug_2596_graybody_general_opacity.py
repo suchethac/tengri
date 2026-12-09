@@ -20,6 +20,7 @@ import pytest
 import tengri
 from tengri import DEFAULT, Fixed, SEDModel
 from tengri.components.dust.emission import DUST_EMISSION_MODELS as M
+from tengri.utils.filter_convention import FilterConvention
 
 pytestmark = pytest.mark.regression_bug
 
@@ -133,7 +134,9 @@ def test_graybody_equals_cmb_corrected_reference_500_1000um(T, beta, lam0):
     nu = c / (wave * 1e-8)
     tg_norm = tg / -np.trapezoid(tg, nu)
 
-    t_cmb = 2.725
+    # #2806 T_CMB0 2.7255 K (was 2.725): the one CMB temperature, Fixsen 2009. Moves the
+    # z = 0 contrast by up to 2.8e-5 relative; the 1e-10 tolerance is unchanged.
+    t_cmb = 2.7255
     t_eff = (T ** (4.0 + beta) + t_cmb ** (4.0 + beta) - t_cmb ** (4.0 + beta)) ** (
         1.0 / (4.0 + beta)
     )
@@ -359,7 +362,15 @@ def graybody_precompute_and_exact():
     from tengri.components.dust import dust_analytic_precompute as adapter
 
     waves, trans = _fir_tophats()
-    result = adapter.precompute(waves, trans, 0.0, None, model="graybody", **_PRECOMP_GRIDS)
+    result = adapter.precompute(
+        waves,
+        trans,
+        0.0,
+        None,
+        model="graybody",
+        **_PRECOMP_GRIDS,
+        convention=FilterConvention.BESSELL,
+    )
     lookup = adapter.build_lookup(result, model="graybody")
     phot_precompute = np.asarray(lookup(1.0, 50.0, 1.5, 200.0))
 
@@ -426,7 +437,9 @@ def test_continuum_precompute_covers_far_ir(model, band):
 
     grids, query, closure_kwargs = _CONTINUUM_MODELS[model]
     waves, trans = _fir_tophats()
-    result = adapter.precompute(waves, trans, 0.0, None, model=model, **grids)
+    result = adapter.precompute(
+        waves, trans, 0.0, None, model=model, **grids, convention=FilterConvention.BESSELL
+    )
     lookup = adapter.build_lookup(result, model=model)
     phot_precompute = np.asarray(lookup(1.0, *query))
 

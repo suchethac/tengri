@@ -41,8 +41,9 @@ What this file pins, per law, through the public API:
 2. every per-screen key the grammar admits moves the photometry;
 3. every per-screen key it refuses raises :class:`ParameterError`;
 4. the issue's seven (law, parameter) pairs raise on build;
-5. ``dust_tau_diff`` moves in the same model -- the in-model control that says
-   a null result is the parameter's, not the fixture's.
+5. the in-model control: ``dust_tau_diff`` moves in the same model, checked in
+   ``test_every_wildcard_freed_parameter_moves``, so a null result is the
+   parameter's, not the fixture's.
 
 References
 ----------
@@ -65,7 +66,7 @@ import pytest
 
 from tengri import DEFAULT, FREE, Fixed, Observation, Photometry, SEDModel, SSPData
 from tengri.components.dust.attenuation import TWO_COMPONENT_OVERRIDE_KEYS
-from tengri.components.dust.laws._registry import law_kwarg_names, list_laws
+from tengri.components.dust.laws._registry import law_kwarg_names, law_screen_keys, list_laws
 from tengri.config.exceptions import ParameterError
 from tengri.observation.photometry import FilterCurve
 
@@ -156,7 +157,7 @@ def _build(ssp, obs, atten):
 
 
 def _two(law, **extra):
-    return {"type": "two_component", "law": law, **extra}
+    return {"type": "two_component", **law_screen_keys(law), **extra}
 
 
 def _phot(model, params):
@@ -220,12 +221,6 @@ class TestTheIssuePairs:
 
 class TestNoAdmittedParameterIsInert:
     """Whatever the grammar admits for a law must move that law's photometry."""
-
-    @pytest.mark.parametrize("law", _all_laws())
-    def test_the_control_moves(self, dust_ssp, uv_obs, law):
-        """``dust_tau_diff`` is the in-model control for the two tests below."""
-        model = _build(dust_ssp, uv_obs, _two(law, all_params=FREE))
-        assert _sweep_free(model, "dust_tau_diff") > _LIVE_FLOOR
 
     @pytest.mark.parametrize("law", _all_laws())
     def test_every_wildcard_freed_parameter_moves(self, dust_ssp, uv_obs, law):
