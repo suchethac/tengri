@@ -191,6 +191,70 @@ _CANONICAL_FIXED_DEFAULTS: dict[str, float] = {
 }
 
 
+_ALPHA_FE_PARAM = "met_alpha_fe"
+
+
+#: The [alpha/Fe] parameters: the scalar and the per-age pair (#2250). Each is Fixed(0) by
+#: default on every grid (owner ruling 2026-11-14); an explicit prior is honored and checked
+#: against the grid's nodes.
+_ALPHA_FE_PARAMS = ("met_alpha_fe", "met_alpha_fe_old", "met_alpha_fe_young")
+
+
+def _alpha_fe_grid_hint(ssp_data, short_name: str = "alpha_fe") -> str:
+    """Name the grid's [alpha/Fe] node range for a refusal, or ``""`` on a 3D grid."""
+    import numpy as np
+
+    from tengri.components.stellar.sps.dsps_wrapper import has_alpha_grid
+
+    if ssp_data is None or not has_alpha_grid(ssp_data):
+        return ""
+    nodes = np.asarray(ssp_data.ssp_alpha_fe, dtype=float)
+    return (
+        f" For this grid: {short_name}: Uniform({nodes.min():g}, {nodes.max():g}), "
+        "its [alpha/Fe] node range."
+    )
+
+
+def _check_alpha_fe_explicit_prior(resolved: dict, provenance: dict[str, str], ssp_data) -> None:
+    """Refuse an explicit [alpha/Fe] prior that misses the grid; warn if it overhangs.
+
+    Covers ``met_alpha_fe`` and the per-age pair ``met_alpha_fe_old`` / ``_young``.
+
+    An explicit prior is always honored. A prior with no overlap with the grid's
+    [alpha/Fe] nodes is refused by name; one that extends past them is kept and
+    warned about once with :class:`GridSupportWarning`, naming the nodes.
+    """
+    import numpy as np
+
+    from tengri.components.stellar.sps.dsps_wrapper import has_alpha_grid
+    from tengri.config.exceptions import GridSupportWarning
+
+    if ssp_data is None or not has_alpha_grid(ssp_data):
+        return
+    nodes = np.asarray(ssp_data.ssp_alpha_fe, dtype=float)
+    g_lo, g_hi = float(nodes.min()), float(nodes.max())
+    for name in _ALPHA_FE_PARAMS:
+        dist = resolved.get(name)
+        if dist is None or provenance.get(name) != "user_prior":
+            continue
+        d_lo, d_hi = dist.bounds
+        if d_hi < g_lo or d_lo > g_hi:
+            raise ParameterError(
+                f"{name}: the prior Uniform({d_lo:g}, {d_hi:g}) does not overlap "
+                f"the [alpha/Fe] nodes of the SSP grid ({g_lo:g}..{g_hi:g}), so every draw "
+                "would be clipped onto an edge node. Choose a range inside the grid."
+            )
+        if d_lo < g_lo or d_hi > g_hi:
+            warnings.warn(
+                f"{name}: the prior Uniform({d_lo:g}, {d_hi:g}) extends past the "
+                f"[alpha/Fe] nodes of the SSP grid ({g_lo:g}..{g_hi:g}); the part outside "
+                "is clipped onto the edge nodes, so the prior mass there has no effect on "
+                "the SED.",
+                GridSupportWarning,
+                stacklevel=3,
+            )
+
+
 def _expand_free(param_name: str, registry_default: Distribution) -> Distribution:
     """Resolve ``FREE`` for one parameter: its declared range, else the default.
 
@@ -229,7 +293,25 @@ def _expand_free(param_name: str, registry_default: Distribution) -> Distributio
 
     record = registry().get(param_name)
     free_prior = getattr(record, "free_prior", None) if record is not None else None
+    if record is None:
+        free_prior = _eline_group_free_prior(param_name)
     return free_prior if free_prior is not None else registry_default
+
+
+def _eline_group_free_prior(param_name: str) -> Distribution | None:
+    """Free prior of a named kinematic group's width or offset, else ``None``.
+
+    The group names come from the observation, so these parameters are declared
+    per model by ``eline_group_params`` and are absent from the static registry.
+    """
+    for stem in ("eline_sigma_kms_", "eline_delta_v_kms_"):
+        if param_name.startswith(stem):
+            from tengri.components.nebular._params import eline_group_params
+
+            for decl in eline_group_params(param_name[len(stem) :]):
+                if decl.name == param_name:
+                    return decl.free_prior
+    return None
 
 
 def _default_fixed_value(param_name: str, registry_default: Distribution) -> float:
@@ -952,10 +1034,27 @@ _TOP_LEVEL_SETTINGS = {
     # ``eline_delta_v_kms``). ``SEDModel.build`` auto-propagates this from a
     # ``Spectroscopy`` observation so it need not be set twice (#653).
     "eline_mode",
+    # Names of the kinematic groups of ``LineTreatment(kinematics=...)``; each
+    # registers ``eline_sigma_kms_<group>`` and ``eline_delta_v_kms_<group>`` (#3332).
+    "eline_groups",
     # Line aperture factor of the model-centered emission-line prior; registered with
     # ``eline_mode`` and freed or pinned here (``FREE``, ``Fixed(...)``, a prior).
     "eline_aperture_frac",
 }
+
+#: Name stems of the emission-line kinematic parameters: the default group's pair and,
+#: with a ``_<group>`` suffix, each named group's (#3332).
+_ELINE_KINEMATIC_STEMS = ("eline_sigma_kms", "eline_delta_v_kms")
+
+
+def _is_top_level_setting(key: str) -> bool:
+    """True for a top-level setting or an emission-line kinematic parameter.
+
+    The kinematic parameters belong to the observation's line fit, not to a physics
+    group, so they are freed or pinned at top level like ``eline_aperture_frac``.
+    """
+    return key in _TOP_LEVEL_SETTINGS or key.startswith(_ELINE_KINEMATIC_STEMS)
+
 
 #: Top-level kwargs that are SEDModel-only settings (silently ignored here).
 #:
@@ -1458,12 +1557,18 @@ def parse_groups(**kwargs) -> Parameters:
         if not wildcard_active and claiming_category is not None:
             claim_scope = wildcard_scopes.get(f"agn.{claiming_category}")
             wildcard_active = claim_scope is None or param_name in claim_scope
-        final_dist, tag = _resolve_value(
-            param_name,
-            group_dict,
-            structural_params.get_distribution(param_name),
-            wildcard_active=wildcard_active,
-        )
+        try:
+            final_dist, tag = _resolve_value(
+                param_name,
+                group_dict,
+                structural_params.get_distribution(param_name),
+                wildcard_active=wildcard_active,
+            )
+        except ParameterError as err:
+            if param_name not in _ALPHA_FE_PARAMS:
+                raise
+            hint = _alpha_fe_grid_hint(ssp_data, param_name.removeprefix("met_"))
+            raise ParameterError(f"{err}{hint}") from err
 
         # Record whether an active wildcard-FREE actually freed this parameter.
         # ``wildcard_fixed_inactive`` is deliberate block scoping, not a failure,
@@ -1567,6 +1672,7 @@ def parse_groups(**kwargs) -> Parameters:
         provenance,
     )
     grid_labels = _narrow_free_priors_to_grid(resolved_kwargs, provenance, structural_params)
+    _check_alpha_fe_explicit_prior(resolved_kwargs, provenance, ssp_data)
     _refuse_explicit_grid_overhang(resolved_kwargs, provenance, structural_params)
     _approx = kwargs.get("approx")
     _warn_free_redshift_onset_ceiling(resolved_kwargs)
@@ -2984,9 +3090,37 @@ def _all_law_shape_params() -> frozenset[str]:
     return frozenset().union(*(_law_shape_params(name) for name in DUST_LAWS), frozenset())
 
 
+#: Shape parameters a law reads but that an ``all_params`` wildcard must not free.
+#: The power law's UV bump is opt-in: a wildcard keeps the bare Charlot & Fall
+#: curve, and the bump is freed only when named explicitly. Laws that read the
+#: bump by default (noll09, ...) are not listed here and keep the wildcard freeing it.
+_WILDCARD_EXCLUDED_LAW_PARAMS: dict[str, frozenset[str]] = {
+    "power_law": frozenset({"dust_bump_strength", "dust_bump_x0", "dust_bump_gamma"}),
+}
+
 #: Law slots a two-component/single-component dust model can select. Each is an
 #: independent choice, so a shape parameter is live if *any* slot's law reads it.
 _DUST_LAW_SLOTS: tuple[str, ...] = ("dust_law_bc", "dust_law_diff", "dust_law_neb")
+
+
+def _selected_dust_laws(structural_params: Parameters) -> list[str]:
+    """Attenuation law names the structural spec selects, one per filled slot.
+
+    Parameters
+    ----------
+    structural_params : Parameters
+        Structural-only spec; the law slots are read off it.
+
+    Returns
+    -------
+    list of str
+        Law names in slot order, with unfilled slots omitted.
+    """
+    return [
+        law
+        for law in (getattr(structural_params, slot, None) for slot in _DUST_LAW_SLOTS)
+        if law is not None
+    ]
 
 
 def _agn_ir_frac_explicit_and_active(agn_dict: object) -> bool:
@@ -3130,9 +3264,8 @@ def _dust_wildcard_scopes(
         # inverted.
         active_shape = frozenset().union(
             *(
-                _law_shape_params(law)
-                for law in (getattr(structural_params, slot, None) for slot in _DUST_LAW_SLOTS)
-                if law is not None
+                _law_shape_params(law) - _WILDCARD_EXCLUDED_LAW_PARAMS.get(law, frozenset())
+                for law in _selected_dust_laws(structural_params)
             ),
             frozenset(),
         )
@@ -3341,7 +3474,7 @@ def _translate_structural(groups: dict) -> dict:
     _GATE_SUGGESTED_TYPE = {"radio": "condon92", "xray": "simple", "shock": "mappings"}
 
     for group_name, group_dict in groups.items():
-        if group_name in _TOP_LEVEL_SETTINGS:
+        if _is_top_level_setting(group_name):
             continue
         if group_name in _SEDMODEL_PASSTHROUGH:
             # SEDModel-only kwarg (e.g. ``approx=WavePrecomp()``) splatted
@@ -3468,7 +3601,7 @@ def _translate_structural(groups: dict) -> dict:
     # ``Fixed(DEFAULT)`` because its readers raise until resolved, bare
     # ``DEFAULT`` because it is not a Distribution/scalar/tuple at all.
     for key in list(groups.keys()):
-        if key in _TOP_LEVEL_SETTINGS:
+        if _is_top_level_setting(key):
             val = groups[key]
             is_sentinel_or_token = val is FREE or val is DEFAULT or _is_default_fixed(val)
             if not is_sentinel_or_token:
@@ -3854,6 +3987,7 @@ def _translate_met(met_dict: dict, result: dict) -> None:
             "still works; this mixes the two.)"
         )
     _set_met_mode(met_dict.get("type"), result)
+    _translate_alpha_fe_evolving(met_dict, result)
 
     # ``met_bin_edges_log_yr`` is a structural setting (array of bin edges in
     # log Gyr) that only applies to metallicity-history modes (bins, bins_continuity).
@@ -3866,6 +4000,38 @@ def _translate_met(met_dict: dict, result: dict) -> None:
         _validate_met_bin_edges(met_type, met_dict["met_bin_edges_log_yr"])
         _validate_met_ladder_keys(met_type, met_dict, len(met_dict["met_bin_edges_log_yr"]) - 1)
         result["met_bin_edges_log_yr"] = met_dict["met_bin_edges_log_yr"]
+
+
+def _translate_alpha_fe_evolving(met_dict: dict, result: dict) -> None:
+    """Route ``met={'alpha_fe_evolving': True, 'alpha_fe_old': ..., 'alpha_fe_young': ...}``.
+
+    The flag swaps the scalar ``met_alpha_fe`` for the pair ``met_alpha_fe_old`` (oldest
+    stars) and ``met_alpha_fe_young`` (present day), #2250. The two spellings are exclusive
+    and are refused by name when mixed; the pair is refused without the flag.
+
+    Raises
+    ------
+    ValueError
+        If the flag is not a bool, if ``alpha_fe`` and ``alpha_fe_evolving`` are both given,
+        or if ``alpha_fe_old`` / ``alpha_fe_young`` appear without the flag set to True.
+    """
+    evolving = met_dict.get("alpha_fe_evolving", False)
+    if not isinstance(evolving, bool):
+        raise ValueError(f"met['alpha_fe_evolving'] must be True or False, not {evolving!r}.")
+    pair = [k for k in ("alpha_fe_old", "alpha_fe_young") if k in met_dict]
+    if evolving:
+        if "alpha_fe" in met_dict:
+            raise ValueError(
+                "met group: 'alpha_fe' (a scalar [alpha/Fe]) and 'alpha_fe_evolving': True "
+                "are exclusive. Give alpha_fe_old and alpha_fe_young for a per-age ramp, or "
+                "alpha_fe for one [alpha/Fe] at every age."
+            )
+        result["alpha_fe_evolving"] = True
+    elif pair:
+        raise ValueError(
+            f"met group: {pair} need 'alpha_fe_evolving': True; without it the model has a "
+            "single scalar met_alpha_fe, so give alpha_fe instead."
+        )
 
 
 def _set_met_mode(met_mode, result: dict) -> None:
@@ -6002,7 +6168,7 @@ _GROUP_STRUCTURAL_KEYS: dict[str, frozenset[str]] = {
     # history, and both select a model with ``type`` like every other group
     # (#1720). It replaces ``met={'type': ...}`` (#311) outright: two
     # spellings of one setting is the maintenance cost this removes.
-    "met": frozenset({"type", "*", "all_params", "met_bin_edges_log_yr"}),
+    "met": frozenset({"type", "*", "all_params", "met_bin_edges_log_yr", "alpha_fe_evolving"}),
     "dust_attenuation": frozenset(
         {
             "type",
@@ -6223,6 +6389,9 @@ _STRUCTURAL_ROUNDTRIP: dict[str, tuple[_Structural, ...]] = {
         # met={} entry is never forced onto call sites that diff against
         # from_groups.
         _Structural("type", "met_mode", "delta"),
+        # Per-age [alpha/Fe] ramp (#2250): the boolean that replaces the scalar
+        # ``alpha_fe`` with ``alpha_fe_old`` / ``alpha_fe_young`` in this group.
+        _Structural("alpha_fe_evolving", "alpha_fe_evolving", False),
         # Bin edges [log Gyr] for metallicity-history modes (bins, bins_continuity).
         # None falls back to _DEFAULT_MET_BIN_EDGES_LOG_YR. Only valid for types that
         # use lookback-time bins for metallicity history.
@@ -6643,6 +6812,13 @@ def _variant_scoped_param_names(
             return law is not None and short_to_full(stem) in _law_shape_params(law)
 
         shared = {name for name in shared if name not in per_screen or _screen_law_reads(name)}
+        # Naming a flat parameter explicitly is accepted whenever a selected law reads it,
+        # including the opt-in bump that the wildcard scope leaves out.
+        explicit_reads = frozenset().union(
+            *(_law_shape_params(law) for law in _selected_dust_laws(structural_params)),
+            frozenset(),
+        )
+        shared = shared | (owned & explicit_reads)
 
     return frozenset(set(scope) | shared)
 
@@ -7015,7 +7191,7 @@ def _validate_user_keys(
     agn_shared_names = _short_names_for_group("agn", param_partition)
 
     for top_key, top_val in kwargs.items():
-        if top_key in _TOP_LEVEL_SETTINGS:
+        if _is_top_level_setting(top_key):
             continue
         if top_key in _SEDMODEL_PASSTHROUGH:
             continue
@@ -8680,7 +8856,9 @@ def _partition_by_group(
     partition = {}
 
     for name in all_param_names:
-        if name in ("redshift", "apply_igm", "eline_aperture_frac"):
+        if name in ("redshift", "apply_igm", "eline_aperture_frac") or name.startswith(
+            _ELINE_KINEMATIC_STEMS
+        ):
             partition[name] = "_toplevel"
         elif name.startswith("agn_"):
             if agn_flat:
@@ -9387,7 +9565,9 @@ def parameters_to_groups(spec: Parameters) -> dict:
     #
     # The block emitted is ``met`` (#1720), which is the only spelling now:
     # ``met={'type': ...}``, the parallel of ``sfh={'type': ...}``.
-    use_met_block = getattr(spec, "met_mode", "delta") != "delta"
+    use_met_block = getattr(spec, "met_mode", "delta") != "delta" or bool(
+        getattr(spec, "alpha_fe_evolving", False)
+    )
     # A monolithic AGN model and the six sub-block selectors are mutually
     # exclusive surfaces: ``_translate_agn`` raises when a non-composable
     # ``agn['type']`` appears next to sub-block keys. So the moment the type is
@@ -9577,11 +9757,58 @@ def parameters_to_groups(spec: Parameters) -> dict:
         if not (aperture.is_fixed and aperture.value == 1.0):
             result["eline_aperture_frac"] = aperture
 
+    # Emission-line widths and offsets, default group and named kinematic groups
+    # (#3332). They default to Fixed(0.0); anything else is the user's choice and
+    # must survive the round trip, or a rebuilt model pins the lines at zero width.
+    for name in sorted(spec.all_params):
+        if name.startswith(_ELINE_KINEMATIC_STEMS):
+            dist = spec.get_distribution(name)
+            if not (dist.is_fixed and dist.value == 0.0):
+                result[name] = dist
+
     if spec.n_grid != 256:
         # Only include if non-default
         result["n_grid"] = spec.n_grid
 
-    return result
+    return _without_undeclared_met_scatter(result, spec)
+
+
+def _without_undeclared_met_scatter(result: dict, spec: Parameters) -> dict:
+    """Withhold an undeclared metallicity scatter from the emitted groups.
+
+    The scatter decides how a metallicity is read from the SSP grid: an undeclared
+    scatter is read node-exactly, a declared one through the lognormal kernel
+    (``_met_scatter_declared``). A flat spec lists every parameter explicitly, so
+    the untouched default would be emitted as a user ``Fixed`` and read back as a
+    declaration, which changes the photometry of the round-tripped model. The key
+    is withheld unless the spec declares it; the grammar then fills in the same
+    registry default the original carried.
+
+    Parameters
+    ----------
+    result : dict
+        Nested-dict output of :func:`parameters_to_groups`.
+    spec : Parameters
+        The spec the output was emitted from.
+
+    Returns
+    -------
+    dict
+        ``result`` with the ``logzsol_scatter`` key removed from its groups when
+        the scatter is undeclared, otherwise ``result`` unchanged.
+    """
+    from tengri.forward.sed_model import _met_scatter_declared
+
+    if _met_scatter_declared(spec):
+        return result
+    return {
+        key: (
+            {k: v for k, v in value.items() if k != "logzsol_scatter"}
+            if isinstance(value, dict)
+            else value
+        )
+        for key, value in result.items()
+    }
 
 
 @cache

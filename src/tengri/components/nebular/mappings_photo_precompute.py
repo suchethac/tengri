@@ -1,7 +1,12 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Precompute adapter for MAPPINGS V photoionization grid (Flury et al. 2024).
 
-Implements :class:`~tengri.forward.precompute.protocol.PrecomputeModule` for
+.. note::
+   This module is not registered in ``tengri.forward.precompute.registry`` and no ``src``
+   module imports it; the model does not use it yet. Wiring it is tracked in #3074. Its
+   builders are tested in isolation only.
+
+Written to :class:`~tengri.forward.precompute.protocol.PrecomputeModule` for
 the Flury et al. (2024) MAPPINGS V photoionization grids with stellar (SB99/BPASS)
 and AGN (OPTXAGNF) modes. This adapter wraps stellar mode with 4D grid axes:
 
@@ -36,11 +41,15 @@ from tengri.components.nebular._constants import (
     _LOG10_ZSUN,
     _LSUN_ERG,
 )
+from tengri.components.nebular._params import DEFAULT_NEB_FESC
 from tengri.components.nebular._shared import _interp_index_weight
 from tengri.components.nebular.mappings_photo import (
     _DEFAULT_GRID_PATH,
     _load_stellar_grid,
 )
+from tengri.utils.band_projection import delta_line_matrix
+from tengri.utils.filter_convention import FilterConvention
+from tengri.utils.scale import pow10
 
 # Continuous axes of the stellar MAPPINGS V grid. (The discrete
 # stellar_lib axis (sb99 or bpass) is selected at build time.)
@@ -67,6 +76,7 @@ def precompute(
     grid_path: str | Path | None = None,
     stellar_lib: str = "sb99",
     density_structure: str = "cpr",
+    convention: FilterConvention,
 ) -> dict:
     """Build preintegrated MAPPINGS V stellar grid, auto-collapsing Fixed axes.
 
@@ -121,21 +131,11 @@ def precompute(
     grid = loaded.grid
 
     # Build the (n_lines, n_filt) filter projection matrix
-    n_lines = len(grid.line_wavelengths)
-    n_filt = len(filter_waves)
-    line_weight_matrix = np.zeros((n_lines, n_filt), dtype=np.float64)
-
-    for i_line, line_wave_aa in enumerate(grid.line_wavelengths):
-        # Redshift line wavelength to observed frame
-        line_wave_obs = line_wave_aa * (1.0 + redshift)
-
-        # Integrate line (delta function) through each filter
-        for i_filt, (fw, ft) in enumerate(zip(filter_waves, filter_trans)):
-            fw = np.asarray(fw)
-            ft = np.asarray(ft)
-            line_weight_matrix[i_line, i_filt] = np.interp(
-                line_wave_obs, fw, ft, left=0.0, right=0.0
-            )
+    len(grid.line_wavelengths)
+    len(filter_waves)
+    line_weight_matrix = delta_line_matrix(
+        grid.line_wavelengths, filter_waves, filter_trans, redshift, convention
+    )
 
     # Grid axes: (ζ_O, log_age, logU, logn)
     # Convert ζ_O back to absolute log10(Z) for AXIS_PARAMS consistency
@@ -232,7 +232,7 @@ def build_lookup(preint: dict, **kwargs: Any) -> dict:
     sfh_idx_cont = preint["sfh_idx_cont"]
 
     @jax.jit
-    def predict_lines(log_qh, *free_axis_vals, neb_fesc=0.0):
+    def predict_lines(log_qh, *free_axis_vals, neb_fesc=DEFAULT_NEB_FESC):
         """Compute MAPPINGS V stellar NLR emission lines via linear interpolation.
 
         Parameters
@@ -275,8 +275,11 @@ def build_lookup(preint: dict, **kwargs: Any) -> dict:
         ratios_interp = _multilinear_4d(ratios_slice, table_axes, point)
 
         # Convert to luminosity: L_Hβ = 10^{logHB_per_logq} × Q_H
-        l_hb_erg = (10.0**logHB_interp) * (10.0**log_qh)
-        line_lum = ratios_interp * l_hb_erg * (1.0 - neb_fesc) / _LSUN_ERG
+        # Only the Q_H scaling is taken in log10 (10**log_qh overflows float32, #3626); the
+        # bounded ratio and escape factors multiply linearly, so fesc = 1 gives exactly 0.
+        line_lum = (
+            ratios_interp * pow10(logHB_interp + log_qh - jnp.log10(_LSUN_ERG)) * (1.0 - neb_fesc)
+        )
 
         return line_wavelengths, line_lum
 

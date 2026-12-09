@@ -1377,7 +1377,7 @@ def compute_luminosity_weighted_metallicity(
 #: miss is at least 47.9 A away ([OIII] 4959, which
 #: that catalog does not carry). 5 A separates the two populations with an
 #: order of magnitude of margin on the miss side.
-_LINE_MATCH_TOL_AA: float = 5.0
+_CROSS_CATALOG_LINE_TOL_AA: float = 5.0
 
 
 def _matched_line_indices(
@@ -1397,7 +1397,7 @@ def _matched_line_indices(
     indices : list of ndarray
         Nearest catalog index per target, one scalar array each.
     keep : list of ndarray
-        Per-target boolean: within :data:`_LINE_MATCH_TOL_AA` **and** not
+        Per-target boolean: within :data:`_CROSS_CATALOG_LINE_TOL_AA` **and** not
         already counted under an earlier target.
     any_match : ndarray
         Boolean: at least one target found a catalog line within tolerance.
@@ -1412,11 +1412,13 @@ def _matched_line_indices(
     members of those doublets match the *same* index; summing the matches
     without de-duplicating would double the blend.
     """
-    indices = [jnp.argmin(jnp.abs(line_waves - tw)) for tw in target_waves]
-    within = [
-        jnp.abs(line_waves[idx] - tw) <= _LINE_MATCH_TOL_AA
-        for idx, tw in zip(indices, target_waves)
-    ]
+    from tengri.observation.eline_marginalization import _match_to_catalog
+
+    nearest, matched, _ = _match_to_catalog(
+        jnp.asarray(target_waves), line_waves, _CROSS_CATALOG_LINE_TOL_AA
+    )
+    indices = [nearest[j] for j in range(len(target_waves))]
+    within = [matched[j] for j in range(len(target_waves))]
     keep: list[jnp.ndarray] = []
     for j, idx in enumerate(indices):
         duplicate = jnp.zeros((), dtype=bool)
@@ -1455,7 +1457,7 @@ def extract_line_luminosity(
     float
         Total line luminosity, in the same unit as ``line_lums``. Returns NaN
         if ``line_waves`` is empty (no nebular model) **or** if no catalog
-        line lies within :data:`_LINE_MATCH_TOL_AA` of any target.
+        line lies within :data:`_CROSS_CATALOG_LINE_TOL_AA` of any target.
 
     Notes
     -----
@@ -1638,12 +1640,12 @@ def compute_xi_ion_from_log_qh(
 ) -> jnp.ndarray:
     r"""Ionizing photon production efficiency :math:`\xi_{\rm ion}` [Hz/erg] from log10(Q_H).
 
-    Computed in the log domain so the FUV energy density :math:`\nu L_\nu \sim 10^{43}` erg/s
-    never materializes in float32 (#1206).
+    Computed in the log domain so the FUV luminosity density never materializes as a
+    linear float32 intermediate (#1206). Units: photons/s over erg/s/Hz gives Hz/erg (#3543).
 
     .. math::
 
-        \xi_{\rm ion} = \frac{Q_H}{\nu_{1500}\, L_{\nu,\rm FUV}}
+        \xi_{\rm ion} = \frac{Q_H}{L_{\nu,\rm FUV}}
 
     Parameters
     ----------
@@ -1659,17 +1661,13 @@ def compute_xi_ion_from_log_qh(
     ndarray, shape ()
         :math:`\xi_{\rm ion}` [Hz/erg]; float32-finite.
     """
-    from tengri.utils.physics_constants import C_AA
     from tengri.utils.scale import pow10
 
     fuv = compute_fuv_flux(sed, wave)
-    nu_uv = C_AA / 1500.0
     fuv_pos = fuv > 0
-    log_nu_l_uv = jnp.where(
-        fuv_pos, jnp.log10(jnp.where(fuv_pos, fuv, 1.0)) + jnp.log10(nu_uv), jnp.log10(_TINY)
-    )
-    log_nu_l_uv = jnp.maximum(log_nu_l_uv, jnp.log10(_TINY))
-    return pow10(log_q_h - log_nu_l_uv)
+    log_l_nu_uv = jnp.where(fuv_pos, jnp.log10(jnp.where(fuv_pos, fuv, 1.0)), jnp.log10(_TINY))
+    log_l_nu_uv = jnp.maximum(log_l_nu_uv, jnp.log10(_TINY))
+    return pow10(log_q_h - log_l_nu_uv)
 
 
 def compute_q_ir(l_tir_lsun: jnp.ndarray, l_1p4ghz: jnp.ndarray) -> jnp.ndarray:

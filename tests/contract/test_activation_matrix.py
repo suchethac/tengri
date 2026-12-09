@@ -178,8 +178,7 @@ def test_foreground_omitted():
     )
     # Verify that foreground is omitted by checking it's not in the result
     # (no way to explicitly pass None to a forward-only group, so we just check omitted)
-    assert params_omitted is not None
-    # Foreground contributes no params to free_params when omitted (expected)
+    assert len(params_omitted.free_params) == 0
 
 
 def test_dust_model_explicit_off_when_dust_attenuation_omitted():

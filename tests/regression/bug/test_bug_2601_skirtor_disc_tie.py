@@ -495,6 +495,12 @@ def test_untied_disc_is_screened(i_deg):
 # ----------------------------------------------------------------------------------
 # 4. polar dust
 # ----------------------------------------------------------------------------------
+@functools.cache
+def _off_dense(i_deg):
+    """The polar-off run on the dense grid; each ebv arm compares against the same one."""
+    return _run(i_deg, wave=_DENSE_WAVE)
+
+
 @pytest.mark.parametrize("i_deg", _INCLINATIONS)
 @pytest.mark.parametrize("ebv", [0.0, 0.03, 0.3])
 def test_polar_dust_leaves_the_tie_unchanged(i_deg, ebv):
@@ -509,7 +515,7 @@ def test_polar_dust_leaves_the_tie_unchanged(i_deg, ebv):
     # The budget closes exactly on the runner's fixed grids and is independent of the
     # caller's; it is summed here on a dense covering grid, since the quadrature error
     # of the 3000-node ``_WAVE`` alone is ~1e-6.
-    _, off = _run(i_deg, wave=_DENSE_WAVE)
+    _, off = _off_dense(i_deg)
     _, on = _run(i_deg, wave=_DENSE_WAVE, **_POLAR, agn_polar_ebv=ebv)
     budget = (_power(on["torus"], _DENSE_WAVE) + _power(on["polar"], _DENSE_WAVE)) / _power(
         off["torus"], _DENSE_WAVE
@@ -713,24 +719,31 @@ def test_written_out_discs_agree_with_cigale_output(disk_type, delta):
 #: (log M_BH 10). The standalone kubota_done SED at 1e4 A moves +3.6% at log M_BH 8 (the warm
 #: zone moved out) and the corona at 0.01 A moves -1.85% at log M_BH 10 (the clipped corona
 #: carries ``L_0 h(x_clip)``, which follows ``Mdot``).
+# Re-pinned 2026-11-15 after #3434 (in #3462): an undeclared metallicity scatter is now a node-
+# exact cubic-Hermite read of the SSP. The sum moves +3.9e-4 to +4.6e-4 and the other elements by
+# up to -1.6e-3; 8aff37cb3 reproduces the previous values to 5.6e-9 (largest element).
+#: Re-pinned after #3528 (monotone PCHIP read of the SSP table in log Z): this PARSEC grid's
+#: solar node (Z = 0.0152) sits 0.03 dex from the default metallicity, so the stellar part of
+#: the SED moved; old -> new, relative, max over (sum, first, middle, last): 1.48e-03 (6),
+#: 1.47e-03 (8), 1.48e-03 (10), largest in the last bin.
 _DISC_TIMES_ETA_T_REFERENCE = {
     6.0: (
-        1.5587109390655671e32,
-        85337841668033.16,
-        2.8902213555268623e28,
-        8.773309142845245e21,
+        1.5593326420603484e32,
+        85394909374405.42,
+        2.88601404085053e28,
+        8.765596894150294e21,
     ),
     8.0: (
-        1.653208688436929e32,
-        2.418488207638265e16,
-        3.10397865173599e28,
-        8.825368698532178e21,
+        1.6538935910010686e32,
+        2.4201055156484108e16,
+        3.099914282303837e28,
+        8.817691263460114e21,
     ),
     10.0: (
-        1.7813101718704078e32,
+        1.781930149298449e32,
         6.035185906510221e17,
-        3.3409902113646174e28,
-        8.772828236359366e21,
+        3.3367798043788174e28,
+        8.765115666069333e21,
     ),
 }
 #: Re-captured for #3015. (1) The disc ends at R_out = r_sg (Kubota & Done 2018; RELAGN), with no

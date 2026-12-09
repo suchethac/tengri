@@ -97,6 +97,11 @@ class InferenceContext:
         """The Parameters spec (free + fixed parameters)."""
         return self.fitter.spec
 
+    @property
+    def log_evidence_normalization(self) -> float:
+        """Gaussian normalization the log-likelihood omits, in nats (added to ``log_evidence``)."""
+        return self.fitter._log_evidence_normalization()
+
     # ── Objective and gradient (JIT-cached on the Fitter) ────────────────
     @property
     def neg_log_posterior_fn(self) -> Callable:
@@ -365,6 +370,11 @@ class InferenceContext:
     def eline_fitted(self) -> bool:
         """Whether to fit emission-line amplitudes as free parameters."""
         return self.fitter._eline_fitted
+
+    @property
+    def eline_band_columns(self) -> bool:
+        """Whether the emission lines have columns in the photometric bands."""
+        return getattr(self.fitter, "_eline_band_columns", False)
 
     @property
     def eline_prior_type(self) -> str | None:

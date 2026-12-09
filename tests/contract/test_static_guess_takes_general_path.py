@@ -45,6 +45,17 @@ _CONCRETENESS_HELPERS = frozenset(
 #: the same justification.
 ALLOWLIST: dict[str, str] = {
     # ---- answered: an unknown takes the general path, or raises at build ----
+    # ---- build-time host predicate, never traced ----
+    "observation/banded.py::banded_cholesky": (
+        "a traced factor skips the host-side positive-definite check and returns the NaN "
+        "factor (the loss is then NaN, which the samplers reject); a concrete factor raises "
+        "ValueError on a non-positive-definite band (#3584)"
+    ),
+    "observation/batched.py::_needs_z_twin": (
+        "a host-side build-time check on the template spec (a fixed or free Distribution and "
+        "the WavePrecomp flag), never called on a tracer; a fixed-z WavePrecomp template gets "
+        "the runtime-redshift promotion, every other template passes through unchanged"
+    ),
     "utils/host_array.py::device_table": (
         "a tracer passes through as jnp.asarray(tracer) and is never cached; a numpy table is "
         "held once per table and dtype; a concrete device array is cast to the canonical dtype "
@@ -94,10 +105,17 @@ ALLOWLIST: dict[str, str] = {
         "lut.sigma_v_kms None and broadens the summed spectrum on the full model grid every "
         "draw), so no traced dispersion reaches the table route (#2958)"
     ),
+    "forward/ssp_guard.py::check_ssp_flux_not_splat": (
+        "a traced cube returns before the numpy comparison and is passed through unchanged "
+        "(the splat refusal of #3350 needs concrete values, so it runs only at SEDModel.__init__ "
+        "on host ssp_flux); the traced cube takes the ordinary general forward path, which "
+        "never forms a splat model constant, so the jit(vmap) XLA miscompile it guards against "
+        "is not reached by it"
+    ),
     "forward/sed_model.py::SEDModel.__init__": (
         "catalog or free redshift -> z-table enabled in both branches (#2858)"
     ),
-    "forward/sed_model.py::SEDModel._build_component_chain": (
+    "forward/sed_model.py::SEDModel._build_component_chain_in_scope": (
         "via redshift_is_runtime: catalog or free -> runtime z-table spec, never the placeholder"
     ),
     "forward/sed_model.py::SEDModel._get_or_build_predict_spectrum_on_grid_jit": (
@@ -126,6 +144,25 @@ ALLOWLIST: dict[str, str] = {
         "is static and the eager call on the same model runs the check"
     ),
     "forward/sed_model.py::redshift_is_runtime": "unknown distribution -> runtime (#2858)",
+    "forward/sed_model.py::_redshift_ends": (
+        "catalog model -> both ends of the catalog z range, never the placeholder; free "
+        "redshift -> both ends of its prior; only a non-catalog Fixed redshift gives its "
+        "one value (#3487 warning; the #3436 lattice window, whose caller returns None for "
+        "an unbounded range so the projection raises at build)"
+    ),
+    "observation/spectrum.py::_cell_window_width": (
+        "traced model grid -> every cell in the window, the exact general path; the static "
+        "window width is only an optimization for a concrete grid (#3512)"
+    ),
+    "observation/spectrum.py::_concrete_z_range": (
+        "traced redshift with no static window -> ValueError at build naming the fix (a fixed "
+        "redshift or finite prior bounds); never a lattice spanned from a guessed z (#3436)"
+    ),
+    "observation/spectrum.py::_serves_on_lattice": (
+        "traced sigma_v -> the lattice route, which serves every sigma_v (a traced zero is "
+        "gated to an exactly-zero correction); only a concrete non-positive sigma_v keeps the "
+        "unbroadened projection (#3436)"
+    ),
     "observation/spectroscopy.py::Spectroscopy.resolve_conserving": (
         "traced grid -> resample mode resolved on the configured grid (see gap below)"
     ),
@@ -155,6 +192,18 @@ ALLOWLIST: dict[str, str] = {
     "utils/interpolation.py::concrete_canonical_numpy": (
         "tracer -> None: the caller takes its original jnp formula (same arithmetic, general path)"
     ),
+    "analysis/simulate.py::_host_scalar": (
+        "traced value is returned unchanged; only a concrete value becomes a Python float"
+    ),
+    "analysis/simulate.py::_check_metallicity_on_grid": (
+        "a traced history or metallicity skips only the off-grid refusal/warning, which needs "
+        "values to compare with the grid; the SED itself is computed by the same "
+        "tabulated_history_weights call as a concrete input (#3467, #3462)"
+    ),
+    "analysis/simulate.py::_select_dust": (
+        "traced gate takes jax.lax.cond over the same attenuation (general path); a concrete "
+        "gate takes the eager branch"
+    ),
     "utils/sed_quantities.py::_uv_anchor_plan": (
         "tracer → 'traced': the three cases are selected with jnp.where on the traced coverage "
         "(in-grid; masked-sum power-law fit; edge), the same values as the concrete plans, "
@@ -180,6 +229,10 @@ ALLOWLIST: dict[str, str] = {
     "components/agn/fritz.py::_refuse_off_grid": (
         "GAP: traced value skips the off-grid check; the builder's declared bounds refuse "
         "traced values at build (documented)"
+    ),
+    "observation/noise.py::apply_zp_floor": (
+        "GAP: a traced floor skips the sign/validity check, so a negative traced floor is not "
+        "refused; it is applied by the same arithmetic (hypot of noise and floor*|flux|)"
     ),
     "parameters/groups.py::_warn_free_redshift_onset_ceiling": (
         "GAP (warning only): Fixed redshift skips the onset-ceiling warning, including a catalog "

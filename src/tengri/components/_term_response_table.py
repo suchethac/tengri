@@ -165,14 +165,12 @@ def additive_term_band_response(ctx, name):
     if refusal is not None:
         return Decline(refusal)
     fw_pad, ft_pad = ctx.padded_filters
-    if not (
-        ctx.wave_precomp
-        and fw_pad is not None
-        and ft_pad is not None
-        and hasattr(comp, "emission_terms")
-        and hasattr(comp, "EMITTER_PROBE_INPUTS")
-    ):
-        return Decline(None)
+    if not ctx.wave_precomp:
+        return Decline("approx=WavePrecomp() not enabled")
+    if fw_pad is None or ft_pad is None:
+        return Decline("the padded filter curves are absent, so no band response can be built")
+    if not (hasattr(comp, "emission_terms") and hasattr(comp, "EMITTER_PROBE_INPUTS")):
+        return Decline("the emitter declares no emission terms or probe inputs")
     amplitudes_fixed = bool(getattr(comp, "FIXED_TERM_AMPLITUDES", False)) and not any(
         p in getattr(comp, "AMPLITUDE_PARAMS", ()) for p in free
     )
@@ -257,6 +255,8 @@ def _build_term_response_table(ctx, comp, fw_pad, ft_pad, *, amplitudes=False):
     # The reference wavelengths as one array, evaluated exactly as the per-call path does.
     lam_ref = jnp.asarray(np.asarray(wave)[[peaks[key] for key in keys]], dtype=wave.dtype)
 
+    convention = ctx.bands.convention
+
     def _node(z):
         terms_all = [_terms(z, probe) for probe in probes]
         terms_a = terms_all[0]
@@ -286,7 +286,7 @@ def _build_term_response_table(ctx, comp, fw_pad, ft_pad, *, amplitudes=False):
                 rank1_ok = ~live | jnp.allclose(s_b, scale * s_a, rtol=_RANK1_RTOL, atol=0.0)
                 alive_ok = ~live | (jnp.all(jnp.isfinite(s_b)) & (jnp.max(jnp.abs(s_b)) > 0.0))
                 term_ok = term_ok & rank1_ok & alive_ok
-            row = lnu_filter_integral_batch(s_a, wave, fw_pad, ft_pad, z)
+            row = lnu_filter_integral_batch(s_a, wave, fw_pad, ft_pad, z, convention=convention)
             rows.append(jnp.where(live, row, jnp.zeros_like(row)))
             # S_ref = 1 keeps A = term/1 = 0 finite instead of 0/0.
             s_ref.append(jnp.where(live, ref, jnp.ones_like(ref)))
@@ -352,16 +352,18 @@ def additive_term_shape_table(ctx, name) -> BandTable | Decline:
     keys = comp.term_shape_keys() if hasattr(comp, "term_shape_keys") else {}
     fw_pad, ft_pad = ctx.padded_filters
     prefix = f"{name}_"
-    if not (
-        keys
-        and any(p.startswith(prefix) for p in ctx.spec.free_params)
-        and ctx.wave_precomp
-        and fw_pad is not None
-        and ft_pad is not None
-        and ctx.z_nodes is None
-        and not isinstance(ctx.ask(name, "term_band_response"), BandTable)
-    ):
-        return Decline(None)
+    if not keys:
+        return Decline("the emitter publishes no term shape keys")
+    if not any(p.startswith(prefix) for p in ctx.spec.free_params):
+        return Decline(f"no {name} parameter is free, so there is no shape to tabulate")
+    if not ctx.wave_precomp:
+        return Decline("approx=WavePrecomp() not enabled")
+    if fw_pad is None or ft_pad is None:
+        return Decline("the padded filter curves are absent, so no band response can be built")
+    if ctx.z_nodes is not None:
+        return Decline("redshift is free: the term shape table is built at a fixed redshift")
+    if isinstance(ctx.ask(name, "term_band_response"), BandTable):
+        return Decline("the rank-1 term response already serves this emitter exactly")
     from tengri.forward.precompute import registry
 
     redshift = float(ctx.spec.get_fixed_values()["redshift"])
@@ -376,9 +378,10 @@ def additive_term_shape_table(ctx, name) -> BandTable | Decline:
             parameters=ctx.spec,
             model=key,
             term=term,
+            convention=ctx.bands.convention,
         )
         if term_table is None:
-            return Decline(None)
+            return Decline(f"the {key} adapter built no shape table for term {term!r}")
         tables[term] = term_table
     return BandTable(tables)
 

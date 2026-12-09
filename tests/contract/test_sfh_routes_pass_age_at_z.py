@@ -32,12 +32,11 @@ from astropy.cosmology import Planck18
 from tengri import DEFAULT, Fixed, SEDModel, Uniform
 from tengri.components.stellar.component import (
     _AGE_FAMILIES,
-    _FAST_PATH_UNSUPPORTED_SFH_FNS,
     StellarSEDComponent,
     age_universe_kwargs,
 )
 from tengri.components.stellar.sfh import sample_sfh_prior
-from tengri.components.stellar.sfh.registry import SFH_REGISTRY, UNVALIDATED_SFH_TYPES
+from tengri.components.stellar.sfh.registry import UNVALIDATED_SFH_TYPES
 from tengri.utils.grid import interpolate_to_linear_time
 from tests._cosmic_time import assert_grid_ends_at_age_of_universe
 
@@ -246,16 +245,11 @@ def test_rule_is_silent_for_other_families_and_reads_composites():
     assert set(age_universe_kwargs(("dense_basis", "field"), _Z)) == {"age_universe_yr"}
 
 
-def _has_fast_path(family: str) -> bool:
-    """Whether the weights-only route supports ``family`` (closed-form SFHs only)."""
-    return SFH_REGISTRY[family].fn not in _FAST_PATH_UNSUPPORTED_SFH_FNS
-
-
 def _stellar_component(model):
     return next(c for c in model._build_component_chain() if isinstance(c, StellarSEDComponent))
 
 
-@pytest.mark.parametrize("family", [f for f in _BUILDABLE if _has_fast_path(f)])
+@pytest.mark.parametrize("family", _BUILDABLE)
 def test_precompute_route_equals_exact_route(family, synthetic_ssp_wide):
     """The weights-only route injects the same age(z) as the exact forward."""
     model = _build(synthetic_ssp_wide, family, Fixed(_Z))
@@ -265,14 +259,6 @@ def test_precompute_route_equals_exact_route(family, synthetic_ssp_wide):
     exact = np.asarray(model.predict_state({}).derived["joint_weights"])
 
     np.testing.assert_allclose(np.asarray(weights), exact, rtol=1e-8, atol=1e-14)
-
-
-@pytest.mark.parametrize("family", [f for f in _BUILDABLE if not _has_fast_path(f)])
-def test_precompute_route_refuses_families_without_a_fast_path(family, synthetic_ssp_wide):
-    """A family with no closed-form SFR is refused by the weights-only route, not mis-evaluated."""
-    model = _build(synthetic_ssp_wide, family, Fixed(_Z))
-    with pytest.raises(ValueError, match="does not support"):
-        _stellar_component(model).compute_joint_weights(model._evaluation_params({}, None))
 
 
 @pytest.mark.parametrize("family", _BUILDABLE)
@@ -299,15 +285,16 @@ def test_sample_sfh_prior_requires_redshift_for_age_families(family):
         sample_sfh_prior(family, jax.random.PRNGKey(0), n=2)
 
 
-def test_sample_sfh_prior_other_families_need_no_redshift():
-    """A family with no age anchor is unchanged by the new argument.
+def test_sample_sfh_prior_unanchored_families_need_no_redshift():
+    """A family with neither an age anchor nor an age-bin ladder ignores the redshift.
 
     ``dpl`` is not such a family: its formation age is sampled as a fraction of
-    age(z) (#2748), so the redshift changes its draws. ``dirichlet`` has no
-    timing parameter at all.
+    age(z) (#2748), so the redshift changes its draws. The binned ``dirichlet``
+    is not one either: its ladder ends at age(z) (#3455), pinned in
+    ``test_bug_3455_prior_binned_age_at_z``.
     """
-    _, plain = sample_sfh_prior("dirichlet", jax.random.PRNGKey(0), n=3)
-    _, with_z = sample_sfh_prior("dirichlet", jax.random.PRNGKey(0), n=3, redshift=_Z)
+    _, plain = sample_sfh_prior("top_hat", jax.random.PRNGKey(0), n=3)
+    _, with_z = sample_sfh_prior("top_hat", jax.random.PRNGKey(0), n=3, redshift=_Z)
     np.testing.assert_array_equal(np.asarray(plain), np.asarray(with_z))
 
 

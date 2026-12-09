@@ -22,7 +22,16 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from tengri import DEFAULT, Fitter, Fixed, Parameters, SEDModel, Uniform, WavePrecomp
+from tengri import (
+    DEFAULT,
+    Fitter,
+    Fixed,
+    LineTreatment,
+    Parameters,
+    SEDModel,
+    Uniform,
+    WavePrecomp,
+)
 from tengri.components.stellar.sps.dsps_wrapper import SSPData
 from tengri.inference._engine_policy import ENGINE_POLICY, FINGERPRINT_POLICY
 from tengri.inference._sample_utils import _data_fingerprint
@@ -83,10 +92,11 @@ def fitter_spectroscopy_eline_calibration() -> Fitter:
     """Representative B: spectroscopy with eline marginalization + calibration."""
     ssp = _small_ssp()
     wave_obs = np.linspace(3800.0, 9000.0, 300)
-    spec_cfg = Spectroscopy(
-        wave_obs=wave_obs, eline_mode="marginalized", eline_catalog=LineList.default_13()
+    spec_cfg = Spectroscopy(wave_obs=wave_obs)
+    obs = Observation(
+        spectroscopy=spec_cfg,
+        line_treatment=LineTreatment(mode="marginalized", catalog=LineList.default_13()),
     )
-    obs = Observation(spectroscopy=spec_cfg)
     model = SEDModel(_base_spec(), ssp, observation=obs)
     return Fitter(
         model,
@@ -380,7 +390,8 @@ def test_runtime_redshift_moves_the_fingerprint_only(synthetic_ssp_wide, synthet
         redshift=Fixed(0.3),
         approx=WavePrecomp(catalog_z_range=(0.05, 0.9), n_z=32),
     )
-    params = model.spec.sample(jax.random.PRNGKey(0))
+    # The catalog model reads redshift at call time (#3505), so the truth draw carries it.
+    params = {**model.spec.sample(jax.random.PRNGKey(0)), "redshift": 0.3}
     flux = np.asarray(model.predict_photometry(params))
     noise = 0.05 * np.abs(flux)
 

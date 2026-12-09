@@ -65,7 +65,12 @@ logger = logging.getLogger(__name__)
 import jax.numpy as jnp
 
 from tengri._cache_keys import derive_key
-from tengri.config.exceptions import BackendError, ParameterError, TengriError
+from tengri.config.exceptions import (
+    BackendError,
+    ParameterError,
+    PrecomputeRefusal,
+    TengriError,
+)
 from tengri.inference._engine_policy import ENGINE_POLICY, ENGINE_VERSION
 from tengri.inference._model_cache import _default_owner as _model_cache_owner
 from tengri.inference._sample_utils import _mean_params, _vmap_samples_to_physical
@@ -73,7 +78,9 @@ from tengri.inference.data_term import (
     DataTermContext,
     DataTermOptions,
     build_data_args,
+    line_column_decline,
     resolve_data_term_options,
+    without_lines,
 )
 from tengri.inference.jit_engine import build_jit_engine
 from tengri.inference.likelihoods.gaussian import inv_noise_std
@@ -98,24 +105,24 @@ from tengri.utils.atomic_io import atomic_path
 # several times more (~2-6x measured, depending on which components are active),
 # and the sampler pays that factor on the whole fit. Used to steer users to the
 # fast path (see run()).
-_MANY_EVAL_SAMPLERS = frozenset(
-    {
-        "mcmc",
-        "mcmc_nuts",
-        "mcmc_nuts_fast",
-        "mcmc_hmc",
-        "mcmc_dynamic_hmc",
-        "mcmc_chees",
-        "mcmc_smc",
-        "mcmc_ess",
-        "mcmc_ghmc",
-        "mcmc_mclmc",
-        "mcmc_adjusted_mclmc",
-        "nss",
-        "native_vi_linear",
-        "native_vi_nonlinear",
-    }
-)
+#: Backends with no sampler of the shared driver that still evaluate the model thousands of times.
+_NATIVE_MANY_EVAL = frozenset({"native_vi_linear", "native_vi_nonlinear"})
+
+
+def _many_eval_samplers() -> frozenset[str]:
+    """Return the methods whose fit is thousands of forward evaluations.
+
+    Read from the backend registry when asked: every chain, ensemble or nested sampler, plus
+    the pure JAX variational pair, which iterates a nonlinear map the same way.
+    """
+    from tengri.inference.sampling.driver import get_sampler, method_map
+
+    sampled = frozenset(
+        method
+        for method in method_map()
+        if get_sampler(method).kind in ("chain", "ensemble", "nested")
+    )
+    return sampled | _NATIVE_MANY_EVAL
 
 
 def _prewarm_logger():
@@ -157,7 +164,7 @@ def _warn_if_exact_forward_path(model, backend_name: str) -> None:
     accessor delegates to the inner SED, so the question has one spelling and
     one answer. (Supersedes the private ``_effective_approx`` probe.)
     """
-    if backend_name not in _MANY_EVAL_SAMPLERS:
+    if backend_name not in _many_eval_samplers():
         return
     observation = getattr(model, "observation", None)
     has_phot = getattr(observation, "photometry", None) is not None
@@ -484,6 +491,63 @@ def _spectrum_lut_for_auto(model):
 _APPROX_CLONE_CACHE: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 
 
+def _try_feature_top_up(model, configs, *, stacklevel=4, on_refusal=None):
+    """Clone ``model`` with a ``FeaturePrecomp`` top-up, or ``None`` if the table refuses.
+
+    A table's refusal is a :class:`~tengri.config.exceptions.PrecomputeRefusal`, raised only at
+    the refusal site, and it is the detection ``approx='auto'`` relies on to keep the wave LUT.
+    Only that is caught; any other exception, a ``ValueError`` from a bug included, propagates.
+    The reason is recorded on ``model`` as a ``Decline`` in the model's one memo,
+    ``_band_tables['approx']['feature_precomp']``, which the engagement report reads (#3505 X1).
+    A :class:`~tengri.components.nebular.nebular_grid_precompute.NebularShapeDriftError` is a
+    refusal too; it keeps its own specific warning (#3526).
+
+    Parameters
+    ----------
+    model : SEDModel or ForwardModel
+        Source model, which receives the recorded decline.
+    configs : tuple
+        The full resolved precompute configuration including ``FeaturePrecomp``.
+    stacklevel : int, default 4
+        Stack level of the caller's frame for the drift warning.
+    on_refusal : callable, optional
+        Called with the reason after an ordinary (non-drift) refusal is recorded, for the
+        caller's own warning.
+
+    Returns
+    -------
+    SEDModel, ForwardModel or None
+        The memoized clone, or ``None`` after the decline was recorded.
+    """
+    from tengri.components.nebular.nebular_grid_precompute import NebularShapeDriftError
+
+    try:
+        return _memoized_approx_clone(model, configs)
+    except NebularShapeDriftError as drift:
+        model.record_decline("approx", "feature_precomp", str(drift))
+        _warn_shape_fallback(drift, stacklevel=stacklevel + 1)
+        return None
+    except PrecomputeRefusal as refusal:
+        reason = str(refusal)
+        model.record_decline("approx", "feature_precomp", reason)
+        if on_refusal is not None:
+            on_refusal(reason)
+        return None
+
+
+def _recorded_feature_decline(model) -> str:
+    """The reason ``_try_feature_top_up`` just recorded on ``model`` for its refusal."""
+    return model.band_table_decline("approx", "feature_precomp").reason
+
+
+def _carry_approx_declines(model, resolved):
+    """Copy the approx declines recorded on ``model`` onto the ``resolved`` fallback."""
+    if resolved is not model:
+        for slot, entry in getattr(model, "_band_tables", {}).get("approx", {}).items():
+            resolved.record_decline("approx", slot, entry.reason)
+    return resolved
+
+
 def _memoized_approx_clone(model, cfg):
     """``model.with_approx(cfg)``, returning one shared clone per distinct config.
 
@@ -527,6 +591,30 @@ def _approx_clone_key(cfg) -> tuple[str, str]:
     return (type(cfg).__name__, repr(cfg))
 
 
+def _warn_shape_fallback(exc, *, stacklevel: int) -> None:
+    """Announce that ``approx="auto"`` kept the exact line path (#3526).
+
+    Raised only for a :class:`NebularShapeDriftError`: the table's per-photon lines
+    move with a quenched history by more than the tolerance, so the auto policy
+    serves the lines exactly. Photometry keeps its ``WavePrecomp`` table.
+    """
+    from tengri.components.nebular.nebular_grid_precompute import _SHAPE_DRIFT_TOL
+    from tengri.config.exceptions import warn_measured
+
+    warn_measured(
+        f"approx='auto' keeps the exact line path for this model: FeaturePrecomp would "
+        f"serve a table whose ionizing shape departs from its constant-SFR stand-in "
+        f"(#3526). Line {exc.line}: the per-photon luminosity of a quenched history is "
+        f"{exc.ratio:.3f}x the stand-in's, a {exc.departure:.1%} departure, above the "
+        f"{_SHAPE_DRIFT_TOL:.0%} tolerance. The fit is correct, only slower; photometry "
+        f"keeps its WavePrecomp table. Pass approx=None to silence this, or see #3526.",
+        UserWarning,
+        stacklevel=stacklevel + 1,
+        ratio=exc.ratio,
+        departure=exc.departure,
+    )
+
+
 def _forget_memoized_approx_clone(model, cfg) -> None:
     """Drop the memo entry for ``(model, cfg)``, if any.
 
@@ -542,28 +630,173 @@ def _forget_memoized_approx_clone(model, cfg) -> None:
         bucket.pop(_approx_clone_key(cfg), None)
 
 
-# Redshift-override clones, memoized per (source model, override z).
-#
-# ``params_override={"redshift": z}`` on a model without ``catalog_z_range`` is
-# evaluated on a model rebuilt at ``z`` (see ``_model_at_override_redshift``).
-# Same rationale as ``_APPROX_CLONE_CACHE``: the compile caches key on model
-# identity, so the same (source, z) must return the same object or every fit at
-# that z recompiles. Distinct z values get distinct models, hence distinct
-# programs; a program compiled against another z's tables can never be reused.
-_REDSHIFT_CLONE_CACHE: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+# Runtime-redshift promotions, per source model and quantized table span (#3505). Every
+# route that supplies a redshift the model was not built at (a ``params_override``, a
+# catalog's per-galaxy redshifts) evaluates the source promoted by
+# ``with_runtime_redshift``, with z passed as data, so every redshift in the span reuses
+# one compiled program. Keyed by the source's identity (the compile caches key on model
+# identity, so the same source must return the same promoted object) and by the span
+# quantized outward to ``_SPAN_STEP``, so a repeated or similar catalog reuses the
+# promotion and its compile. An exact model has no table: its key is None.
+_RUNTIME_REDSHIFT_PROMOTIONS: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+
+#: Grid [dimensionless] the promoted table span is quantized outward to.
+_SPAN_STEP = 0.05
+#: Padding of a catalog's redshift span, as a fraction of the span, and its floor.
+_SPAN_PAD_FRAC = 0.01
+_SPAN_MIN_PAD = 1e-3
+
+
+def catalog_redshift_span(redshifts) -> tuple[float, float]:
+    """The table span that covers a set of redshifts, quantized outward.
+
+    The span is ``[min z, max z]`` padded by ``max(1% of the span, 1e-3)``, clipped at
+    zero and rounded outward to a multiple of 0.05, so catalogs with similar redshifts
+    share one promoted model and one compile.
+
+    Parameters
+    ----------
+    redshifts : array_like, shape (n,)
+        Redshifts [dimensionless], all finite.
+
+    Returns
+    -------
+    tuple of float
+        ``(z_lo, z_hi)`` [dimensionless].
+
+    Raises
+    ------
+    ValueError
+        If ``redshifts`` is empty or any entry is NaN or infinite; the message names
+        the offending row indices.
+    """
+    z = np.asarray(redshifts, dtype=float).ravel()
+    if z.size == 0:
+        raise ValueError("cannot derive a redshift span from an empty redshift list")
+    _refuse_non_finite(z)
+    lo, hi = float(z.min()), float(z.max())
+    pad = max(_SPAN_PAD_FRAC * (hi - lo), _SPAN_MIN_PAD)
+    q_lo = np.floor(max(0.0, lo - pad) / _SPAN_STEP + 1e-9) * _SPAN_STEP
+    q_hi = np.ceil((hi + pad) / _SPAN_STEP - 1e-9) * _SPAN_STEP
+    return (round(float(q_lo), 10), round(float(q_hi), 10))
+
+
+def _refuse_non_finite(z) -> None:
+    """Raise ``ValueError`` naming the rows of ``z`` that are NaN or infinite."""
+    bad = np.flatnonzero(~np.isfinite(z))
+    if bad.size:
+        raise ValueError(
+            f"redshift is not finite (NaN or inf) for row(s) {bad.tolist()}; a redshift "
+            "table cannot cover it. Fix or drop those rows before fitting."
+        )
+
+
+def require_redshifts_in_range(redshifts, z_range) -> None:
+    """Refuse redshifts that a ``catalog_z_range`` table cannot cover, naming their rows.
+
+    The one range rule of the runtime-redshift path. The catalog fit and the batched
+    build both call it, so a galaxy outside the model's range is refused with the same
+    message and the same two remedies.
+
+    Parameters
+    ----------
+    redshifts : array_like, shape (n,)
+        Redshifts [dimensionless] of the catalog or of the galaxies.
+    z_range : tuple of float
+        ``(z_lo, z_hi)`` [dimensionless] of the model's ``catalog_z_range``.
+
+    Raises
+    ------
+    ValueError
+        If a redshift is NaN or infinite (the message names its rows, as
+        :func:`catalog_redshift_span` does), or lies outside ``[z_lo, z_hi]`` (the
+        message names the rows, their redshifts and the range).
+
+    Notes
+    -----
+    Build-time NumPy check, not JIT-compatible.
+    """
+    z = np.asarray(redshifts, dtype=float).ravel()
+    _refuse_non_finite(z)
+    z_lo, z_hi = float(z_range[0]), float(z_range[1])
+    outside = np.flatnonzero((z < z_lo) | (z > z_hi))
+    if outside.size:
+        raise ValueError(
+            f"redshift outside the model's catalog_z_range=[{z_lo:.3f}, {z_hi:.3f}] for "
+            f"row(s) {outside.tolist()} (z={np.round(z[outside], 6).tolist()}). "
+            "Widen catalog_z_range at model build time or filter the table."
+        )
+
+
+def _is_runtime_redshift(model) -> bool:
+    """Whether ``model`` already reads redshift at call time (#3505)."""
+    return _model_catalog_z_range(model) is not None or bool(getattr(model, "_z_runtime", False))
+
+
+def _is_tabulated(model) -> bool:
+    """Whether any SED behind ``model`` carries a redshift table (``WavePrecomp``)."""
+    sed = (p.sed for p in model.populations) if hasattr(model, "populations") else (model,)
+    return any(getattr(getattr(s, "sed", s), "_approx", {}).get("wave_precomp") for s in sed)
+
+
+def promote_to_runtime_redshift(model, redshifts):
+    """``model`` promoted once to read redshift at call time, covering ``redshifts``.
+
+    The one promotion path of the runtime-redshift mechanism (#3505): a single
+    override redshift and a whole catalog both land here. A model that already reads
+    redshift at runtime (a declared ``catalog_z_range`` is used as it is, a free
+    redshift) is returned unchanged. An exact model is promoted without a table; a
+    tabulated one gets a table over :func:`catalog_redshift_span`. The result is
+    cached per model and span, so the same inputs return the same object.
+
+    Parameters
+    ----------
+    model : SEDModel or ForwardModel
+        A fit model after ``approx`` resolution. Never mutated.
+    redshifts : array_like, shape (n,)
+        The redshifts [dimensionless] the fit will evaluate.
+
+    Returns
+    -------
+    SEDModel or ForwardModel
+        The promoted model, or ``model`` when it cannot or need not be promoted.
+
+    Raises
+    ------
+    ValueError
+        If a redshift is not finite.
+    """
+    span = catalog_redshift_span(redshifts)
+    if _is_runtime_redshift(model):
+        return model
+    promote: Callable[[tuple[float, float] | None], Any] | None = getattr(
+        model, "with_runtime_redshift", None
+    )
+    spec = getattr(model, "spec", None)
+    if not callable(promote) or spec is None or not spec.is_fixed("redshift"):
+        return model
+    key = span if _is_tabulated(model) else None
+    try:
+        bucket = _RUNTIME_REDSHIFT_PROMOTIONS.setdefault(model, {})
+    except TypeError:
+        return promote(key)
+    promoted = bucket.get(key)
+    if promoted is None:
+        promoted = promote(key)
+        bucket[key] = promoted
+    return promoted
 
 
 def _model_at_override_redshift(model, params_override):
     """The model to evaluate under a ``params_override`` redshift.
 
-    On a model without ``catalog_z_range`` the redshift is a compile constant,
-    and so is every table built from it at construction (fixed-z stellar LUT,
-    IGM band factors, nebular grid reference, dust-IR band response,
-    energy-balance LUT, radio/X-ray term responses, ``_dl_cm_fixed``,
-    ``_z_fixed``, line-catalog snapping). Merging the override into the loss's
-    fixed values alone leaves all of them at the model's own redshift. The
-    override is therefore made exactly equivalent to building the model at that
-    redshift: the model is rebuilt there once per (source, z) and reused.
+    On a fixed-z model the redshift is a compile constant, and so is every table
+    built from it at construction (stellar LUT, IGM band factors, nebular grid
+    reference, dust-IR band response, energy-balance LUT, radio/X-ray term
+    responses, ``_dl_cm_fixed``, line-catalog snapping). The source is therefore
+    promoted with :func:`promote_to_runtime_redshift`: the promoted model takes
+    redshift as a runtime input and the fit passes the override as data
+    (``_runtime_redshift``).
 
     Parameters
     ----------
@@ -575,31 +808,13 @@ def _model_at_override_redshift(model, params_override):
     Returns
     -------
     SEDModel or ForwardModel
-        ``model`` itself when there is nothing to rebuild (no redshift
-        override, a ``catalog_z_range`` model whose redshift is a runtime
-        input, a free redshift which the Fitter refuses, an override equal to
-        the model's own redshift, or a model type without the rebuild seam);
-        otherwise the model built at the override redshift.
+        ``model`` itself when there is nothing to promote (no redshift override,
+        a model already reading redshift at runtime, a free redshift, or a model
+        type without the promotion seam); otherwise the promoted source.
     """
     if not params_override or "redshift" not in params_override:
         return model
-    if _model_catalog_z_range(model) is not None:
-        return model
-    rebuild = getattr(model, "with_fixed_redshift", None)
-    spec = getattr(model, "spec", None)
-    if not callable(rebuild) or spec is None or not spec.is_fixed("redshift"):
-        return model
-    z = float(params_override["redshift"])
-    try:
-        bucket = _REDSHIFT_CLONE_CACHE.setdefault(model, {})
-    except TypeError:
-        return rebuild(z)
-    key = round(z, 12)
-    clone = bucket.get(key)
-    if clone is None:
-        clone = rebuild(z)
-        bucket[key] = clone
-    return clone
+    return promote_to_runtime_redshift(model, [float(params_override["redshift"])])
 
 
 def _component_chains(model) -> tuple:
@@ -808,7 +1023,16 @@ def _photometry_grid_engages(model) -> bool:
     # resolvers attach, so a positive answer reuses the memoized clone. A negative
     # one is forgotten, so the probe is not kept alive by the memo.
     pair = (WavePrecomp(), FeaturePrecomp())
-    engages = fast_nebular_can_engage(_memoized_approx_clone(model, pair))
+    from tengri.components.nebular.nebular_grid_precompute import NebularShapeDriftError
+
+    try:
+        engages = fast_nebular_can_engage(_memoized_approx_clone(model, pair))
+    except NebularShapeDriftError as exc:
+        # #3526: the table would drift for this model's ionizing shape, so the auto
+        # policy stays on the exact photometry path too, with a specific warning.
+        model.record_decline("approx", "feature_precomp", str(exc))
+        _warn_shape_fallback(exc, stacklevel=4)
+        return False
     if not engages:
         _forget_memoized_approx_clone(model, pair)
     return engages
@@ -1016,13 +1240,21 @@ def _lut_forward_bias(exact_model, lut_model, data_type, *, redshift=None):
     bias = np.abs(m_lut - m_exact) / np.maximum(np.abs(m_exact), np.finfo(float).tiny)
     # A frozen model just recomputes; the advisory still works.
     if redshift is None:
-        with contextlib.suppress(Exception):
+        with contextlib.suppress(AttributeError):
             lut_model._lut_forward_bias_cache = (exact_model, bias, data_type)
     return bias
 
 
 def _warn_if_lut_bias_amplified(
-    exact_model, lut_model, data, noise, data_type, *, surface, user_likelihood=False
+    exact_model,
+    lut_model,
+    data,
+    noise,
+    data_type,
+    *,
+    surface,
+    user_likelihood=False,
+    runtime_redshift=None,
 ):
     """#1671's measurement made operational: warn when ``bias x SNR`` is material.
 
@@ -1123,7 +1355,8 @@ def _warn_if_lut_bias_amplified(
             z_peak = float(eval_z_values[worst_idx])
             bias = biases_at_z[worst_idx]
         else:
-            bias = _lut_forward_bias(exact_model, lut_model, data_type)
+            # A runtime redshift is read from params at call time: the fit's override.
+            bias = _lut_forward_bias(exact_model, lut_model, data_type, redshift=runtime_redshift)
         if bias.size == 0:
             return
         flat_data = np.asarray(data, dtype=float).reshape(-1)
@@ -1378,8 +1611,9 @@ def _resolve_batch_fit_approx(model, approx, data_type):
             ):
                 existing = tuple(getattr(model, "approx_configs", ()))
                 extra = (FeaturePrecomp(),) if has_wave else (cfg, FeaturePrecomp())
-                with contextlib.suppress(Exception):
-                    return _memoized_approx_clone(model, (*existing, *extra))
+                topped_up = _try_feature_top_up(model, (*existing, *extra), stacklevel=4)
+                if topped_up is not None:
+                    return topped_up
             if has_wave:
                 return model
         elif data_type == "spectroscopy" or data_type == "joint":
@@ -1401,19 +1635,47 @@ def _resolve_batch_fit_approx(model, approx, data_type):
     else:
         resolved = approx
 
+    from tengri.components.nebular.nebular_grid_precompute import NebularShapeDriftError
+
     try:
         return _memoized_approx_clone(model, resolved)
-    except Exception as exc:  # broad on purpose, never break a working fit
+    except NebularShapeDriftError:
+        # #3526: an explicit FeaturePrecomp on a drifting table is refused, never
+        # quietly turned into a slower fit. The auto top-up above handles its own.
+        raise
+    except PrecomputeRefusal as refusal:
+        # Only a table's own refusal keeps the exact path; a bug propagates (#3505 X1).
+        reason = str(refusal)
+        model.record_decline("approx", _approx_decline_slot(resolved), reason)
         import warnings
 
         warnings.warn(
             f"Could not enable the precompute LUT for this batch fit "
-            f"({exc}). The fit is correct, only slower, a measured ~2-6x "
+            f"({reason}). The fit is correct, only slower, a measured ~2-6x "
             f"per forward evaluation on the exact path.",
             UserWarning,
             stacklevel=3,
         )
         return model
+
+
+def _approx_decline_slot(resolved) -> str:
+    """The ``approx`` decline slot of the config a refusal is about.
+
+    A single config names its own slot. For a tuple, the refusal is taken to be about the
+    LAST config, because the resolver appends the config it is adding; the message does not
+    always say which one refused, so this is a convention rather than a detection.
+    """
+    from tengri.forward.sed_model import FeaturePrecomp, SpectrumPrecomp, WavePrecomp
+
+    cfg = resolved[-1] if isinstance(resolved, tuple) else resolved
+    if isinstance(cfg, SpectrumPrecomp):
+        return "spectrum_precomp"
+    if isinstance(cfg, FeaturePrecomp):
+        return "feature_precomp"
+    if isinstance(cfg, WavePrecomp):
+        return "wave_precomp"
+    raise TypeError(f"no approx decline slot for {type(cfg).__name__}")
 
 
 # Jitted predict wrappers, memoized per (model, method name).
@@ -1541,6 +1803,49 @@ def _reject_non_finite_data(data, noise, presence) -> None:
         )
 
 
+def _presence_over_data(presence, data_type, model, n_data):
+    """Presence over the whole data vector, refusing a length that is not one per band.
+
+    ``presence`` has one entry per photometric band. For photometry that is the data vector.
+    For joint data it is the photometric block, and the spectrum pixels are present.
+
+    Parameters
+    ----------
+    presence : array_like or None
+        The user's presence weights.
+    data_type : str
+        Resolved data type.
+    model : SEDModel or ForwardModel
+        Gives the number of photometric bands of joint data.
+    n_data : int
+        Length of the data vector.
+
+    Returns
+    -------
+    ndarray or None
+        Presence of every datum, or ``None`` without presence.
+
+    Raises
+    ------
+    ValueError
+        If the length is not the number of photometric bands.
+    """
+    if presence is None:
+        return None
+    given = np.asarray(presence, dtype=float)
+    n_phot = n_data
+    if data_type == "joint":
+        n_phot = getattr(getattr(model, "observation", None), "n_data_phot", None)
+        if n_phot is None:
+            raise ValueError("joint data with presence needs model.observation.n_data_phot")
+    if given.shape != (n_phot,):
+        raise ValueError(
+            f"presence has shape {given.shape}; expected ({n_phot},), one entry per "
+            f"photometric band (data_type={data_type!r}, {n_data} data)"
+        )
+    return np.concatenate([given, np.ones(n_data - n_phot)])
+
+
 def _neutralize_absent(data, noise, presence):
     """Replace non-finite values at absent positions with finite placeholders.
 
@@ -1580,7 +1885,7 @@ def _model_sed(model):
     return inner() if callable(inner) else model
 
 
-def _refuse_uncovered_bands(model, data, noise, presence, data_type=None) -> None:
+def _refuse_uncovered_bands(model, data, noise, presence, data_type=None, redshifts=None) -> None:
     """Refuse an unmasked band whose transmission runs past the model's axis (#2620).
 
     A band beyond the model's observed-frame wavelength axis returns its covered
@@ -1602,6 +1907,11 @@ def _refuse_uncovered_bands(model, data, noise, presence, data_type=None) -> Non
         Per-datum presence weights, same shape as ``data``; zero marks absent.
     data_type : str or None
         Only ``None`` or ``"photometry"`` is checked; other data kinds are skipped.
+    redshifts : array_like or None, optional
+        The redshifts [dimensionless] the fit evaluates (a per-fit override or a
+        catalog's per-galaxy values). When given they replace the model's declared
+        set: the ends of a table span promoted for those redshifts are an artifact
+        of the table, not a redshift the fit visits.
 
     Raises
     ------
@@ -1632,7 +1942,12 @@ def _refuse_uncovered_bands(model, data, noise, presence, data_type=None) -> Non
     if unmasked.shape != (len(phot.filters),):
         return  # not a per-band data vector for this model
     names = [getattr(f, "name", f"band {k}") for k, f in enumerate(phot.filters)]
-    for z in sed.filter_coverage_redshifts():
+    zs = (
+        sed.filter_coverage_redshifts()
+        if redshifts is None
+        else sorted(set(map(float, redshifts)))
+    )
+    for z in zs:
         frac = sed.filter_coverage_at(z)
         bad = np.flatnonzero((frac > FILTER_COVERAGE_TOLERANCE) & unmasked)
         if bad.size == 0:
@@ -1682,6 +1997,15 @@ class Fitter:
         "upper limit", the opposite of the include/exclude semantics a
         boolean mask suggests. To exclude a datum, drop it from ``data``
         and ``noise`` (or inflate its ``noise``).
+    presence : array_like or None
+        Optional exact 0/1 presence of the photometric bands: ``0`` marks a band absent
+        and it contributes nothing to the likelihood or its gradient. The length is the
+        number of photometric bands: ``len(data)`` for ``data_type="photometry"``, and
+        ``model.observation.n_data_phot`` for ``"joint"`` data, where it masks the
+        photometric block and the spectrum pixels stay present. Spectroscopy has no
+        per-pixel presence here. Store an absent band as zero flux and zero error, or as
+        any finite placeholder. A length that does not match raises ``ValueError`` stating
+        the expected length. Default ``None`` (all bands present).
     calibration_marginalize : bool, optional
         If ``True``, analytically marginalize over spectroscopic calibration
         polynomial coefficients (Chebyshev order 1--``cal_n_poly``) when
@@ -1701,7 +2025,7 @@ class Fitter:
     eline_prior_type : str or None, optional
         Prior type for emission line marginalization: ``"flat"`` (uniform) or
         ``"cloudy"`` (grid-interpolated from Cloudy models).
-        ``None`` auto-detects from ``Spectroscopy.eline_prior_type``.
+        ``None`` auto-detects from ``LineTreatment.prior_type``.
         Default ``None``.
     compile_modes : tuple[str, ...] or str or None, optional
         Control background JIT compilation during ``__init__``. Accepted values:
@@ -1959,8 +2283,20 @@ class Fitter:
         self.model = model
         self.data = jnp.asarray(data)
         self.noise = jnp.asarray(noise)
-        _reject_non_finite_data(self.data, self.noise, presence)
-        _refuse_uncovered_bands(model, self.data, self.noise, presence, data_type)
+        presence_over_data = _presence_over_data(
+            presence, self._resolve_data_type(data_type, model), model, self.data.shape[0]
+        )
+        _reject_non_finite_data(self.data, self.noise, presence_over_data)
+        _refuse_uncovered_bands(
+            model,
+            self.data,
+            self.noise,
+            presence_over_data,
+            data_type,
+            redshifts=None
+            if not params_override or "redshift" not in params_override
+            else [params_override["redshift"]],
+        )
         # An absent datum's value is never *used*, but IEEE still propagates
         # it: 0 * NaN is NaN, so a masked NaN poisons the likelihood exactly
         # as an unmasked one does, and the guard above would be telling users
@@ -1968,7 +2304,7 @@ class Fitter:
         # the same way ("Set NaN flux to finite placeholder (doesn't matter,
         # presence=False)").
         if presence is not None:
-            self.data, self.noise = _neutralize_absent(self.data, self.noise, presence)
+            self.data, self.noise = _neutralize_absent(self.data, self.noise, presence_over_data)
         if data_mask is not None:
             data_mask = jnp.asarray(data_mask)
             # A boolean mask here is a semantics trap: the censored
@@ -1984,10 +2320,6 @@ class Fitter:
         self.data_mask = data_mask
         if presence is not None:
             presence = jnp.asarray(presence, dtype=jnp.float32)
-            if presence.shape != self.data.shape:
-                raise ValueError(
-                    f"presence shape {presence.shape} does not match data shape {self.data.shape}"
-                )
         self.presence = presence
         # Per-galaxy emission-line values (#1599). The Observation carries the
         # line *schema* -- names, wavelengths, and whether each is a limit --
@@ -2042,6 +2374,8 @@ class Fitter:
             )
         self._lut_bias_checked = False
         self.spec = self.model.spec
+        if getattr(self, "_line_columns_reason", None) is not None:
+            self.model.record_decline("line_treatment", "line_columns", self._line_columns_reason)
 
         # Re-apply the fitted-mode emission-line amplitude merge. The
         # reassignment above replaces self.spec with the approx-resolved
@@ -2148,7 +2482,7 @@ class Fitter:
         if (
             self._params_override is not None
             and "redshift" in self._params_override
-            and _model_catalog_z_range(model) is not None
+            and _is_runtime_redshift(self.model)
         ):
             self._runtime_redshift = float(self._params_override["redshift"])
 
@@ -2359,6 +2693,21 @@ class Fitter:
             or self._fits_line_fluxes(model)
         )
 
+    def _feature_precomp_has_lines(self, model) -> bool:
+        """Whether ``FeaturePrecomp`` has emission lines to tabulate for this fit.
+
+        It tabulates the lines of a measured line-flux channel, or of a nebular
+        backend whose line luminosities scale with the ionizing photon rate. A
+        spectrum whose line amplitudes are nuisance parameters (marginalized or
+        fitted) on a model with neither has nothing to tabulate, and the build
+        refuses: the automatic policy then attaches no line table (#3374).
+        """
+        from tengri.forward.sed_model import _is_q_h_linear_backend
+
+        return self._fits_line_fluxes(model) or _is_q_h_linear_backend(
+            getattr(model, "_nebular_backend", None)
+        )
+
     def _auto_approx_config(self, model):
         """Precompute config auto-selected for this fit's data type.
 
@@ -2424,10 +2773,17 @@ class Fitter:
         # likelihood. A dust component that CAN take the nebular from the grid does
         # not touch that line service. Gating it on photometry-engagement cost a
         # measured 4.77x on every dusty line-flux fit.
+        fits_lines = self._fits_lines(model) and not _has_line_adjacent_channel(model)
+        has_lines = self._feature_precomp_has_lines(model)
+        if fits_lines and not has_lines:
+            model.record_decline(
+                "approx",
+                "feature_precomp",
+                "FeaturePrecomp has no lines to tabulate: the nebular backend is not linear "
+                "in Q_H and the fit carries no line_fluxes",
+            )
         wants_lut = (
-            self._fits_lines(model)
-            and not _has_line_adjacent_channel(model)
-            and _feature_precomp_can_pay(model, serves_line_channel=True)
+            fits_lines and has_lines and _feature_precomp_can_pay(model, serves_line_channel=True)
         )
         configs = (*base, FeaturePrecomp()) if wants_lut else base
         if not configs:
@@ -2503,23 +2859,27 @@ class Fitter:
         if not _feature_precomp_can_pay(model, serves_line_channel=serves_line_channel):
             return model
         existing = tuple(getattr(model, "approx_configs", ()))
-        try:
-            return _memoized_approx_clone(model, (*existing, FeaturePrecomp()))
-        except Exception as exc:  # broad on purpose, never break a working fit
-            if not warn_on_failure:
-                return model
+
+        def _warn_unavailable(reason: str) -> None:
             import warnings
 
             warnings.warn(
                 f"Fitting an emission-line channel, but the line look-up table "
-                f"could not be enabled for this model ({exc}). Every likelihood "
+                f"could not be enabled for this model ({reason}). Every likelihood "
                 f"evaluation will reconstruct the full-wavelength SED to obtain "
                 f"the line fluxes, measured at ~21x the per-gradient cost. The "
                 f"fit is correct, only slow.",
                 UserWarning,
-                stacklevel=4,
+                stacklevel=6,
             )
-            return model
+
+        topped_up = _try_feature_top_up(
+            model,
+            (*existing, FeaturePrecomp()),
+            stacklevel=4,
+            on_refusal=_warn_unavailable if warn_on_failure else None,
+        )
+        return model if topped_up is None else topped_up
 
     def _resolve_fit_approx(self, model: Any, approx):
         """Select the fit-time forward model per the ``approx`` policy.
@@ -2617,9 +2977,10 @@ class Fitter:
                 from tengri.forward.sed_model import FeaturePrecomp
 
                 base = cfg if isinstance(cfg, tuple) else (cfg,)
-                with contextlib.suppress(Exception):
-                    return _memoized_approx_clone(model, (*base, FeaturePrecomp()))
-            return _memoized_approx_clone(model, cfg)
+                topped_up = _try_feature_top_up(model, (*base, FeaturePrecomp()), stacklevel=4)
+                if topped_up is not None:
+                    return topped_up
+            return _carry_approx_declines(model, _memoized_approx_clone(model, cfg))
 
         resolved = _memoized_approx_clone(model, approx)
         self._warn_lines_without_lut(resolved)
@@ -2678,22 +3039,30 @@ class Fitter:
                 eline_prior_type=eline_prior_type,
             ),
         )
+        reason = self._line_columns_decline(resolved)
+        if reason is not None:
+            self._line_columns_reason = reason
+            if self.data_type == "photometry" or self.data_mask is not None:
+                resolved = without_lines(resolved)
         self._init_eline_arrays(resolved)
+        self._eline_band_columns = (
+            reason is None
+            and self.data_type in ("photometry", "joint")
+            and bool(self._eline_marginalize or self._eline_fitted)
+        )
 
-        obs = model.observation
-        _spec_config = obs.spectroscopy if obs is not None else None
-        # The broad component is not evaluated by any emission-line likelihood
-        # (no broad design-matrix columns are built), so its parameter would be
-        # sampled and change nothing (#3332). Refuse rather than run inert.
-        spec_broad = bool(getattr(_spec_config, "eline_broad", False))
-        params_broad = bool(getattr(self.spec, "eline_broad", False))
-        if spec_broad or params_broad:
-            raise ValueError(
-                "The broad emission-line component (eline_broad=True) is not implemented: "
-                "no likelihood builds its design-matrix columns, so 'eline_broad_sigma_kms' "
-                "would be sampled and change nothing. Set eline_broad=False on both "
-                "Spectroscopy and Parameters (tracked in #3332)."
-            )
+    def _line_columns_decline(self, resolved) -> str | None:
+        """Why the emission lines are not scored as asked in this fit, or ``None``."""
+        if not (resolved.options.eline_marginalize or resolved.eline_fitted):
+            return None
+        spectroscopy = getattr(self.model.observation, "spectroscopy", None)
+        return line_column_decline(
+            self.data_type,
+            calibration_marginalize=bool(self._calibration_marginalize),
+            covariance=getattr(spectroscopy, "covariance", None) is not None,
+            mask=self.data_mask is not None,
+            presence=self.presence is not None,
+        )
 
     def _init_eline_arrays(self, resolved):
         """Assign the resolved emission-line state; merge fitted amplitude priors into the spec."""
@@ -3432,6 +3801,17 @@ class Fitter:
             return build_profiled_loglikelihood_fn(self)
         return build_loglikelihood_fn(self)
 
+    def _log_evidence_normalization(self) -> float:
+        """Return the Gaussian normalization the log-likelihood omits, in nats (#3427).
+
+        Added to the nested-sampling and Laplace ``log_evidence``, so the published value
+        is the exact ``ln Z`` of the data density. Not used by the posterior.
+        """
+        from tengri.inference.loss_functions import build_data_term_for_fitter
+
+        term = build_data_term_for_fitter(self)
+        return float(term.log_normalization(self._data_args))
+
     def _get_or_build_loglikelihood_fn(self) -> Callable:
         """Return the cached log-likelihood function, building if needed."""
         from tengri.inference.jit_engine import get_or_build_cached
@@ -4034,7 +4414,8 @@ class Fitter:
             - ``params`` : dict, Best-fit or posterior mean parameters.
             - ``method`` : str, Method used.
             - ``diagnostics`` : dict, Convergence/quality metrics.
-            - ``log_evidence`` : float or None, Bayesian evidence (NSS only).
+            - ``log_evidence`` : float or None, ln Z [nats] of the exact data density,
+              Gaussian normalization included (NSS and Laplace; #3427).
             - ``wall_time_s`` : float, Total runtime.
 
             The Posterior also has derived quantity methods:
@@ -4196,6 +4577,7 @@ class Fitter:
                 self.data_type,
                 surface="Fitter",
                 user_likelihood=self._likelihood_is_user_supplied,
+                runtime_redshift=self._runtime_redshift,
             )
 
         # --- Smart lean: drop only stale L3 entries before this run ---
@@ -4436,6 +4818,15 @@ class Fitter:
         # key, so the sampler citation cannot be recovered from it later.
         with contextlib.suppress(AttributeError):
             result._backend_key = entry.name
+        # Shared post-run convergence check for every chain and SMC sampler (#3456).
+        # It warns and records the verdict; it never changes the draws.
+        if entry.name.startswith("mcmc") and getattr(result, "samples", None) is not None:
+            from tengri.inference.sampler_health import check_sampler_convergence
+
+            check_sampler_convergence(result, backend=entry.name)
+        from tengri.inference.sampler_health import check_student_t_mode
+
+        check_student_t_mode(self, result)
         return result
 
     def summary(self) -> str:

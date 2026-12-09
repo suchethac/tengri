@@ -227,8 +227,7 @@ class TestObservationEndToEnd:
 
         fitter = Fitter(model, flux_true, noise)
         posterior = fitter.run("map", n_steps=20, optimizer="adam")
-        assert posterior is not None
-        assert posterior.params is not None
+        assert posterior.loss_history[-1] < posterior.loss_history[0]
 
     def test_joint_pack_unpack_roundtrip(self, ssp, base_spec):
         """obs.pack_data → predict → obs.unpack_prediction consistency."""

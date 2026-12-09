@@ -106,10 +106,24 @@ class DerivedState:
     # published so DustSEDComponent can evaluate L_ir from a precomputed
     # bolometric (tau_bc, tau_diff) LUT instead of the full stellar cube.
     joint_weights: jnp.ndarray | None = None
+    #: Metallicity-read joint for the exact contractions (#3434, phase 2): (n_met, n_age)
+    #: on a declared scatter, (1, n_age) age marginal when undeclared; with the galaxy's
+    #: log Z (scalar or per age) and the SSP metallicity nodes it is read over.
+    met_exact_joint: jnp.ndarray | None = None
+    met_exact_z: jnp.ndarray | None = None
+    met_exact_lgmet: jnp.ndarray | None = None
     #: log10(total_mass x L_sun) [dex]. The linear erg/s scale is ~1e43 for a
     #: 1e10 Msun galaxy and overflows float32 for any galaxy above ~9e4 Msun, so
     #: only the log form is published (#1206, #3149).
     log_stellar_mass_scale: jnp.ndarray | None = None
+    #: Lower [alpha/Fe] node index ``ia`` and fraction ``fa`` of the model's
+    #: ``met_alpha_fe`` on a 4D grid, shape () each, or (n_age,) each under
+    #: ``alpha_fe_evolving`` (one bracket per SSP age): the bracket the stellar
+    #: component collapses its own cube at. Published only on a grid with an
+    #: [alpha/Fe] axis; the dust energy-balance LUT collapses its alpha axis at
+    #: the same bracket. ``None`` on a 3D grid.
+    stellar_alpha_bracket_index: jnp.ndarray | None = None
+    stellar_alpha_bracket_fraction: jnp.ndarray | None = None
     ssp_ages_yr: jnp.ndarray | None = None
     age_weights: jnp.ndarray | None = None
     #: Surviving mass per SSP age bin [Msun], shape (n_age,): ``age_weights`` times
@@ -447,6 +461,10 @@ class DerivedState:
     # ``(n_filters, max_len)``; ``phot_filter_waves_padded`` units Å.
     phot_filter_waves_padded: jnp.ndarray | None = None
     phot_filter_trans_padded: jnp.ndarray | None = None
+    # The band spec those padded curves belong to: filter curves, convention and sub-band scheme,
+    # published once by the observation's stellar block. The additive projections read the
+    # convention from it. A ``BandSpec`` is a childless pytree, so it adds no traced leaves.
+    phot_band_spec: Any | None = None
     # Spectrum pixel effective wavelengths in the rest frame (published
     # when approx=SpectrumPrecomp() is set). Per-pixel effective
     # wavelengths in the galaxy rest frame, computed as observed wavelengths

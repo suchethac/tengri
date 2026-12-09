@@ -4,9 +4,10 @@
 ``eline_broad=True`` registers ``eline_broad_sigma_kms`` and the marginalized /
 fitted line likelihood never builds broad design-matrix columns, so the
 parameter changes the likelihood by exactly zero and its posterior is its
-prior. Wiring the broad columns needs a design decision the issue leaves open
-(which lines get a broad column, how their amplitudes and priors are indexed),
-so enabling the component refuses with a clear error instead of running inert.
+prior. A broad component is now written as a kinematic group with
+``"add": True`` (``Spectroscopy(eline_kinematics=...)``), and ``eline_broad=True``
+is retired: ``Spectroscopy`` and ``Parameters`` refuse it at construction with a
+pointer to the new form, so it can no longer reach a fit and run inert.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ import pytest
 
 from tengri.inference.fitter import Fitter
 from tengri.observation.line_list import LineList
+from tengri.observation.line_treatment import LineTreatment
 from tengri.observation.spectroscopy import Spectroscopy
 from tengri.parameters.parameters import Parameters
 from tengri.parameters.priors import Fixed, Uniform
@@ -45,27 +47,24 @@ def _spec(eline_broad: bool):
         )
 
 
-def _model(wave, spec, spec_cfg):
+def _model(wave, spec, spec_cfg, line):
     continuum = jnp.ones(len(wave)) * 10.0
     return types.SimpleNamespace(
         spec=spec,
         wave_obs=wave,
         _spectral_resolution=2000.0,
         predict_spectrum=lambda params, w=None, **kwargs: continuum,
-        observation=types.SimpleNamespace(spectroscopy=spec_cfg, photometry=None),
+        observation=types.SimpleNamespace(
+            spectroscopy=spec_cfg, line_treatment=line, photometry=None
+        ),
     )
 
 
 def _fit(eline_broad_spec: bool, eline_broad_params: bool):
     wave = _wave()
-    cfg = Spectroscopy(
-        wave_obs=wave,
-        resolution=2000.0,
-        eline_mode="marginalized",
-        eline_catalog=LineList.default_13(),
-        eline_broad=eline_broad_spec,
-    )
-    model = _model(wave, _spec(eline_broad_params), cfg)
+    cfg = Spectroscopy(wave_obs=wave, resolution=2000.0)
+    line = LineTreatment(mode="marginalized", catalog=LineList.default_13())
+    model = _model(wave, _spec(eline_broad_params), cfg, line)
     return Fitter(
         model, jnp.ones(len(wave)) * 10.0, jnp.ones(len(wave)) * 0.1, data_type="spectroscopy"
     )
@@ -76,8 +75,14 @@ def _fit(eline_broad_spec: bool, eline_broad_params: bool):
 )
 def test_enabling_broad_component_refuses(spec_flag, params_flag):
     """A broad component that no likelihood evaluates must not be accepted silently."""
-    with pytest.raises(ValueError, match="eline_broad"):
-        _fit(spec_flag, params_flag)
+    if spec_flag:
+        # Spectroscopy no longer has the field (#3505): the spelling is a TypeError
+        # at construction.
+        with pytest.raises(TypeError, match="eline_broad"):
+            Spectroscopy(wave_obs=_wave(), eline_broad=True)
+    if params_flag:
+        with pytest.raises(ValueError, match="eline_broad"):
+            _fit(False, True)
 
 
 def test_broad_off_still_builds():

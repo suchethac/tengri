@@ -19,6 +19,7 @@ import jax.numpy as jnp
 from tengri._cache_keys import KeyPolicy, content, derive_key
 from tengri.observation.line_flux_data import LineFluxData
 from tengri.observation.line_ratio_data import LineRatioData
+from tengri.observation.line_treatment import LineTreatment
 from tengri.observation.noise_model import NoiseModel
 from tengri.observation.photometry_config import Photometry
 from tengri.observation.spectral_indices import SpectralIndexData
@@ -216,7 +217,7 @@ def _split_stellar_and_instrument_only_sed(
     (continuum and lines, ``state.derived["sed_nebular"]``) and shock
     emission (``state.derived["sed_shock"]``) satisfy neither: both are
     painted onto the rest-frame grid at their own intrinsic gas width
-    (``neb_eline_sigma_kms``, e.g. the ``line_sigma_kms`` argument of
+    (``eline_sigma_kms``, e.g. the ``line_sigma_kms`` argument of
     ``NebularBackend.predict_nebular_sed``) with no dependence on the
     stellar template library or the stellar LOSVD.
 
@@ -356,6 +357,80 @@ def _split_stellar_and_instrument_only_sed_pre_igm(
     return sed_stellar_rest, sed_instrument_only_rest
 
 
+def _project_stellar_on_lattice(
+    state,
+    sed_rest: jnp.ndarray,
+    igm_trans: jnp.ndarray | None,
+    wave_rest: jnp.ndarray,
+    wave_obs: jnp.ndarray,
+    redshift,
+    dl_cm,
+    *,
+    sigma_v_kms,
+    lines_rest: jnp.ndarray | None,
+    z_window: tuple[float, float] | None,
+    lattice_window: tuple[float, int] | None,
+    conserving: bool,
+    has_lyc_edge: bool,
+    cal_coeffs: jnp.ndarray | None,
+    cal_wave_range: tuple[float, float] | None,
+) -> jnp.ndarray:
+    """Kernel split with no instrument resolution (#3436).
+
+    The exact unbroadened projection of the whole attenuated SED (the sigma = 0 path)
+    carries the baseline. The stellar group's sigma_v and IGM effect is added as a
+    correction on the ln-lambda lattice (``sigma_v_lattice_correction``).
+    The instrument-only group takes the IGM and no broadening.
+    """
+    from tengri.observation.calibration import apply_calibration
+    from tengri.observation.spectrum import (
+        _concrete_z_range,
+        lattice_span,
+        project_spectrum,
+        sigma_v_lattice_correction,
+    )
+
+    if igm_trans is None:
+        sed_stellar, _ = _split_stellar_and_instrument_only_sed(state, sed_rest, None)
+        transmit = None
+    else:
+        sed_stellar, _ = _split_stellar_and_instrument_only_sed_pre_igm(state, sed_rest)
+        transmit = igm_trans
+    sed_lines_removed = sed_rest if lines_rest is None else sed_rest - lines_rest
+    sed_total = sed_lines_removed if transmit is None else sed_lines_removed * transmit
+    span = (
+        lattice_window
+        if lattice_window is not None
+        else lattice_span(wave_obs, *_concrete_z_range(redshift, z_window))
+    )
+    flux = project_spectrum(
+        sed_total,
+        wave_rest,
+        wave_obs,
+        redshift,
+        dl_cm,
+        conserving=conserving,
+        has_lyc_edge=has_lyc_edge,
+    ) + sigma_v_lattice_correction(
+        sed_stellar,
+        transmit,
+        wave_rest,
+        wave_obs,
+        redshift,
+        dl_cm,
+        sigma_v_kms=sigma_v_kms,
+        span=span,
+        conserving=conserving,
+        has_lyc_edge=has_lyc_edge,
+    )
+    if cal_coeffs is not None:
+        wmin, wmax = (
+            cal_wave_range if cal_wave_range is not None else (wave_obs.min(), wave_obs.max())
+        )
+        flux = apply_calibration(flux, wave_obs, cal_coeffs, wmin, wmax)
+    return flux
+
+
 def project_spectrum_kernel_split(
     state,
     sed_rest: jnp.ndarray,
@@ -377,6 +452,8 @@ def project_spectrum_kernel_split(
     window_z: float | None = None,
     lsf_pad_pixels: int | None = None,
     nebular_lines: bool = True,
+    z_window: tuple[float, float] | None = None,
+    lattice_window: tuple[float, int] | None = None,
 ) -> jnp.ndarray:
     r"""Project a rest-frame SED to an observed spectrum with the #2519/#2526/#2589 kernel split.
 
@@ -476,9 +553,10 @@ def project_spectrum_kernel_split(
       single-kernel :func:`~tengri.observation.spectrum.project_spectrum`
       banded branch and summed -- equal to ``R @ (stellar_broadened +
       instrument_only)`` exactly.
-    - ``resolution`` is ``None``: no LSF is configured at all, so
-      ``sigma_v_kms``/``sigma_lib_kms``/``lsf_scale`` all have zero effect
-      and there is nothing to split.
+    - ``resolution`` is ``None``: no instrument kernel is configured.
+      ``sigma_v_kms`` broadens the stellar group at library resolution on the
+      ln-lambda lattice (#3436), and the instrument-only group takes no broadening.
+      ``sigma_lib_kms`` and ``lsf_scale`` have no effect.
     - Otherwise, the default Gaussian LSF path: the stellar piece gets the
       full kernel (:math:`\sigma_v,\sigma_{\rm inst}\cdot\text{lsf\_scale},
       \sigma_{\rm lib}`); the instrument-only piece gets
@@ -603,6 +681,7 @@ def project_spectrum_kernel_split(
            ApJ, 592, 728. arXiv:astro-ph/0305378.
     """
     from tengri.observation.spectrum import (
+        _serves_on_lattice,
         broaden_velocity_only,
         broaden_velocity_only_window,
         compute_spectrum,
@@ -618,6 +697,28 @@ def project_spectrum_kernel_split(
     has_lyc_edge = derived is not None and derived.get("lyc_transmission") is not None
     # Rest-frame line light to drop from the instrument-only group (None keeps the lines).
     lines_rest = None if nebular_lines else _nebular_lines_rest_sed(state)
+
+    if _serves_on_lattice(resolution, resolution_matrix, sigma_v_kms):
+        # No instrument kernel: sigma_v and the IGM act on the ln-lambda lattice (#3436).
+        if z_window is None and window_z is not None:
+            z_window = (float(window_z), float(window_z))
+        return _project_stellar_on_lattice(
+            state,
+            sed_rest,
+            igm_trans,
+            wave_rest,
+            wave_obs,
+            redshift,
+            dl_cm,
+            sigma_v_kms=sigma_v_kms,
+            lines_rest=lines_rest,
+            z_window=z_window,
+            lattice_window=lattice_window,
+            conserving=conserving,
+            has_lyc_edge=has_lyc_edge,
+            cal_coeffs=cal_coeffs,
+            cal_wave_range=cal_wave_range,
+        )
 
     if igm_trans is None:
         # No IGM component: T=1 everywhere, structurally -- #2589 has nothing
@@ -874,6 +975,8 @@ class Observation:
         Photometric filter configuration.
     spectroscopy : Spectroscopy or None
         Spectroscopic instrument configuration.
+    line_treatment : LineTreatment
+        Emission-line treatment (mode, catalog, priors, kinematic groups). Default: off.
     noise : NoiseModel or None
         Noise model configuration (calibration floor, Student-t dof).
     line_fluxes : LineFluxData or None
@@ -892,6 +995,8 @@ class Observation:
         Photometric filter configuration.
     spectroscopy : Spectroscopy or None
         Spectroscopic instrument configuration.
+    line_treatment : LineTreatment
+        Emission-line treatment (mode, catalog, priors, kinematic groups). Default: off.
     noise : NoiseModel or None
         Noise model configuration.
     line_fluxes : LineFluxData or None
@@ -927,6 +1032,7 @@ class Observation:
 
     photometry: Photometry | None = None
     spectroscopy: Spectroscopy | None = None
+    line_treatment: LineTreatment = dataclasses.field(default_factory=LineTreatment)
     noise: NoiseModel | None = None
     line_fluxes: LineFluxData | None = None
     spectral_indices: SpectralIndexData | None = None
@@ -964,6 +1070,18 @@ class Observation:
             raise ValueError(
                 "Observation requires at least one of photometry, spectroscopy, "
                 "line_fluxes, line_ratios, or spectral_indices."
+            )
+        if (
+            self.line_treatment.mode != "off"
+            and self.spectroscopy is None
+            and self.photometry is None
+        ):
+            raise ValueError(
+                f"LineTreatment(mode={self.line_treatment.mode!r}) fits emission lines in "
+                "the spectrum or the bands, but this Observation has neither spectroscopy "
+                "nor photometry: the line parameters would register and nothing would read "
+                "them. Add spectroscopy=Spectroscopy(...) or photometry=Photometry(...), or "
+                "leave mode='off'."
             )
 
     def cache_key(self) -> tuple:
@@ -1366,7 +1484,9 @@ class Observation:
         wave_rest = sed_result.wavelength / (1.0 + z)
         fluxes = []
         for fw, ft in zip(self.photometry.filter_waves, self.photometry.filter_trans):
-            f = compute_flux_density(sed_result.sed, wave_rest, fw, ft, z, dl_cm)
+            f = compute_flux_density(
+                sed_result.sed, wave_rest, fw, ft, z, dl_cm, convention=self.photometry.convention
+            )
             fluxes.append(f)
         return jnp.array(fluxes)
 
@@ -1471,6 +1591,7 @@ class Observation:
         conserving: bool | None = None,
         observables_type=None,
         window_z: float | None = None,
+        lattice_window: tuple[float, int] | None = None,
     ) -> dict[str, jnp.ndarray]:
         r"""Project an orchestrator :class:`ForwardState` into observable channels.
 
@@ -1671,6 +1792,7 @@ class Observation:
                 resolution_matrix=self.spectroscopy.resolution_matrix,
                 window_z=window_z,
                 nebular_lines=self.spectroscopy.nebular_lines,
+                lattice_window=lattice_window,
             )
 
         # If observables_type is provided, populate and return the NamedTuple.
@@ -2397,24 +2519,16 @@ class Observation:
         )
         igm_factor = None if foreground_trans is not None else state.derived.get("igm_phot_factor")
         eff_waves = state.derived.get("filter_eff_waves")
-        fw_pad = ft_pad = None
+        bands = None
         from_dense_curve = igm_factor is None
         if igm_factor is None and igm_trans is not None and eff_waves is not None:
             # Fallback: patchy reionization / DLA read free parameters, so <T>_f
             # is not a function of redshift alone and cannot be tabulated.
-            fw_pad = state.derived.get("phot_filter_waves_padded")
-            ft_pad = state.derived.get("phot_filter_trans_padded")
-            if fw_pad is not None and ft_pad is not None:
-                from tengri.observation.photometry import lnu_filter_integral_batch
+            bands = state.derived.get("phot_band_spec")
+            if bands is not None:
+                from tengri.utils.band_projection import project_bands
 
-                igm_factor = lnu_filter_integral_batch(
-                    igm_trans,
-                    state.wave,
-                    fw_pad,
-                    ft_pad,
-                    z,
-                    convention=self.photometry.convention,
-                )
+                igm_factor = project_bands(igm_trans, state.wave, bands, z)
             else:
                 igm_factor = jnp.interp(jnp.asarray(eff_waves), state.wave, igm_trans)
         if igm_factor is not None:
@@ -2426,7 +2540,7 @@ class Observation:
             # for the dense curve, so it is reused over every band.
             rest_t = state.derived.get("igm_rest_transmission_precomp")
             reach = state.derived.get("igm_reach_filters_precomp")
-            if rest_t is None and from_dense_curve and fw_pad is not None:
+            if rest_t is None and from_dense_curve and bands is not None:
                 rest_t, reach = igm_trans, jnp.arange(igm_factor.shape[0])
             correction = 0.0
             if rest_t is not None and reach is not None:
@@ -2447,11 +2561,9 @@ class Observation:
                     rest_t,
                     reach,
                     state.wave,
-                    state.derived.get("phot_filter_waves_padded"),
-                    state.derived.get("phot_filter_trans_padded"),
+                    state.derived.get("phot_band_spec"),
                     z,
                     igm_factor,
-                    convention=self.photometry.convention,
                 )
                 neb_chunks = state.derived.get("nebular_phot_lnu_subband_screened_precomp")
                 if neb_chunks is not None:
@@ -2806,6 +2918,7 @@ _OBSERVATION_CACHE_KEY_POLICY: KeyPolicy = {
     "spectroscopy": content(
         "spectroscopic instrument configuration defines the wavelength grid and resolution"
     ),
+    "line_treatment": content("emission-line treatment changes the likelihood"),
     "noise": content("noise model configuration affects likelihood calculation"),
     "line_fluxes": content("observed emission line fluxes contribute to the likelihood"),
     "spectral_indices": content("observed spectral indices contribute to the likelihood"),

@@ -125,6 +125,7 @@ class TestCompileModesDefault:
         """First run() should compile lazily when no background thread."""
         model, mock = model_and_data_parametric
         fitter = Fitter(model, mock.flux_obs, mock.noise, data_type="photometry")
+        assert fitter._compilation_thread is None
 
         # run("map") should not raise; the engine compiles on-demand
         result = fitter.run("map", n_steps=10, verbose=False)

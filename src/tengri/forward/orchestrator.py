@@ -203,6 +203,8 @@ _CANONICAL_UNITS: dict[str, str] = {
     "age_weights": "Msun",
     "age_weights_surviving": "Msun",
     "log_stellar_mass_scale": "dex",
+    "stellar_alpha_bracket_index": "",
+    "stellar_alpha_bracket_fraction": "",
     # Stellar, ionizing rate + SFH grid + chemistry history
     "nion": "photons/s",
     "log_nion": "dex",
@@ -709,6 +711,7 @@ def slice_params_for_component(
     # StellarSEDComponent owns ("sfh_", "met_", "chem_")). Normalize to
     # tuple so downstream logic handles one shape only.
     prefixes = (prefix,) if isinstance(prefix, str) else tuple(prefix)
+    prefixes += tuple(getattr(component, "extra_parameter_prefixes", ()))
     if "" in prefixes or len(prefixes) == 0:
         raise ValueError(
             f"Component {component.name!r} declares an empty parameter_prefix. "

@@ -49,9 +49,11 @@ def test_lazy_dust_templates_survive_cross_model_use(synthetic_ssp_wide, synthet
             params = model.spec.sample(jax.random.PRNGKey(1))
             return np.asarray(model.predict_photometry(params))
 
+    reference = build_and_predict("dl07_tabulated")  # before any dl07 model exists
     first = build_and_predict("dl07")
     second = build_and_predict("dl07_tabulated")  # shares the lazily resolved slot
     assert np.isfinite(first).all() and np.isfinite(second).all()
+    np.testing.assert_allclose(second, reference)
 
 
 @pytest.mark.parametrize("sfh_type", ["constant_then_exponential", "db", "dbp"])

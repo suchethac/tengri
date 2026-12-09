@@ -33,6 +33,7 @@ with ``approx=None``, which never touches any table.
 
 from __future__ import annotations
 
+import functools
 import warnings
 
 import jax
@@ -96,12 +97,17 @@ def _observation(*names: str, extra: tuple = ()) -> Observation:
     return Observation(photometry=Photometry(filters=(*tuple(optical.filters), *extra)))
 
 
-def _emitter_model(z, approx) -> SEDModel:
-    """Dale IR (radio-tail-free grid) + radio + X-ray on the tracked FSPS SSP at ``z``."""
+@functools.cache
+def _fsps_ssp():
     from tengri import load_ssp
 
+    return load_ssp()
+
+
+def _emitter_model(z, approx) -> SEDModel:
+    """Dale IR (radio-tail-free grid) + radio + X-ray on the tracked FSPS SSP at ``z``."""
     return _quiet_build(
-        ssp_data=load_ssp(),
+        ssp_data=_fsps_ssp(),
         observation=_observation("sdss_r", "wise_w4", "wise_w3", extra=(XRAY_BAND, RADIO_BAND)),
         redshift=z,
         sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
@@ -277,6 +283,11 @@ def catalog_data():
     return _catalog_data()
 
 
+@pytest.fixture(scope="module")
+def exact_losses(catalog_data):
+    return _exact_losses(catalog_data)
+
+
 def _exact_losses(catalog_data) -> np.ndarray:
     """Single-galaxy Fixed(z_i) exact-build loss at the shared start point."""
     from tengri.inference.fitter import Fitter
@@ -292,14 +303,14 @@ def _exact_losses(catalog_data) -> np.ndarray:
 
 
 def test_the_sequential_catalog_engine_loss_follows_each_galaxys_redshift(
-    catalog_model, catalog_data
+    catalog_model, catalog_data, exact_losses
 ):
     """``CatalogFitter``'s sequential path: ``Fitter(params_override={"redshift": z_i})``."""
     from tengri.inference.fitter import Fitter
     from tengri.inference.loss_functions import build_loss_fn
 
     flux, noise = catalog_data
-    exact = _exact_losses(catalog_data)
+    exact = exact_losses
     for i, z in enumerate(CATALOG_Z):
         fitter = Fitter(catalog_model, flux[i], noise[i], params_override={"redshift": z})
         init = fitter._initialize_unbounded(jax.random.PRNGKey(3))
@@ -321,7 +332,7 @@ LOSS_RTOL = 1e-2
 
 
 def test_the_batched_catalog_engine_loss_follows_each_galaxys_redshift(
-    catalog_model, catalog_data
+    catalog_model, catalog_data, exact_losses
 ):
     """The vmapped batch engine: one compiled loss, a per-galaxy traced redshift."""
     from tengri.inference.backends.mcmc._shared import _get_flat_logdensity
@@ -329,7 +340,7 @@ def test_the_batched_catalog_engine_loss_follows_each_galaxys_redshift(
     from tengri.inference.fitter import Fitter
 
     flux, noise = catalog_data
-    exact = _exact_losses(catalog_data)
+    exact = exact_losses
     template = Fitter(catalog_model, flux[0], noise[0])
     init = template._initialize_unbounded(jax.random.PRNGKey(3))
     log_post, _unravel, init_flat, template_args = _get_flat_logdensity(template, init)

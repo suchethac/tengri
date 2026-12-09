@@ -34,10 +34,28 @@ from tengri.observation.calibration_segments import (
     segment_ids,
     window_mask,
 )
-from tengri.observation.constants import ELINE_MODES
 from tengri.observation.spectrum import first_invalid_wavelength
 from tengri.parameters.priors import Distribution, Gaussian
-from tengri.utils.wave_unit import check_wavelength_plausible, to_angstrom
+from tengri.utils.wave_unit import (
+    check_wavelength_plausible,
+    convert_spectral_flux,
+    to_angstrom,
+)
+
+
+def _x1d_flux_to_cgs(values: np.ndarray, unit: str | None, wave_aa: np.ndarray) -> np.ndarray:
+    """Convert one x1d flux column from its TUNIT to erg/s/cm2/Hz (#3544).
+
+    Raises
+    ------
+    ValueError
+        If the unit is missing or astropy cannot convert it to a flux density.
+    """
+    import astropy.units as u
+
+    if not unit:
+        raise ValueError("x1d flux column has no TUNIT; cannot tell its flux unit")
+    return convert_spectral_flux(values, unit, wave_aa, u.erg / u.s / u.cm**2 / u.Hz)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -53,9 +71,12 @@ class Spectroscopy:
         Unit of ``wave_obs`` at construction: ``"AA"`` (default; ``"angstrom"``
         is equivalent), ``"nm"``, ``"um"`` or ``"micron"``, case-insensitive.
         Converted to Angstrom once, here; the stored ``wave_obs`` is always
-        Angstrom. A range wholly below 0.01 Å or above 1e9 Å is refused with
-        ``ValueError``. A range wholly in 100-1340 Å warns when the unit is
-        Angstrom. Not a field: it is not stored on the instance.
+        Angstrom. Frequency (``"Hz"``, ``"kHz"``, ``"MHz"``, ``"GHz"``) and energy
+        (``"eV"``, ``"keV"``) units are accepted, but they reverse the order, so a
+        flux and error array must be reversed with ``wave_obs``. A range wholly
+        below 0.01 Å or above 3e11 Å is refused with ``ValueError``. A range wholly
+        in 100-1340 Å warns when the unit is Angstrom. Not a field: it is not stored
+        on the instance.
     wave_obs_segment_sizes : tuple[int, ...] or None
         Pixel counts for each camera segment. Multi-camera spectrographs
         (e.g., DESI) concatenate camera grids that overlap at seams;
@@ -106,37 +127,6 @@ class Spectroscopy:
         ``(lo, hi)`` [Angstrom] inside the grid over which ``q`` is averaged.
         Default: None, every fitted pixel of the segment that contains the r band's
         effective wavelength (6231 Angstrom). Needs ``cal_scale_prior``.
-    eline_prior_sigma : float
-        Prior width on emission line amplitudes for marginalization.
-        Default: 100.0.
-    eline_mode : str
-        Emission line fitting mode. One of:
-
-        - ``"off"``: No emission line fitting (default).
-        - ``"marginalized"``: Analytically marginalize line amplitudes
-          (recommended for spectroscopic fitting).
-        - ``"fitted"``: Line amplitudes as free MCMC parameters.
-
-        Default: ``"off"``.
-
-        **Retired mode:** ``"fixed"`` was accepted but unused; pass ``"off"`` instead.
-    eline_catalog : LineList or None
-        Line catalog. ``None`` falls back to ``LineList.default_13()`` for
-        Use ``LineList.default_optical()`` for
-        FastSpecFit parity. Default: None.
-    eline_prior_type : str
-        Prior type for line amplitudes. One of ``"flat"`` (uninformative) or
-        ``"cloudy"`` (CLOUDY-grid-interpolated), or ``"model"`` (a Gaussian centered on the
-        model's own attenuated line luminosity, on the per-galaxy and the batched path).
-        Default: ``"flat"``.
-    eline_prior_width_dex : float
-        Prior scatter in dex for the ``"cloudy"`` and ``"model"`` priors. Default: 0.3.
-    eline_fix_doublets : bool
-        Enforce atomic physics doublet ratios. Default: True.
-    eline_broad : bool
-        Enable broad component for AGN candidate lines. Default: False.
-    eline_broad_fwhm_min_kms : float
-        Minimum FWHM for the broad component [km/s]. Default: 500.0.
     nebular_lines : bool
         Whether the predicted spectrum carries the nebular emission lines.
         ``True`` (default) projects the full ``sed_nebular``. ``False`` drops
@@ -173,22 +163,6 @@ class Spectroscopy:
         Number of LSF approximation bins.
     calibration_order : int
         Chebyshev polynomial order.
-    eline_prior_sigma : float
-        Emission line prior width.
-    eline_mode : str
-        Emission line fitting mode.
-    eline_catalog : LineList or None
-        Emission line catalog.
-    eline_prior_type : str
-        Prior type for line marginalization.
-    eline_prior_width_dex : float
-        Prior scatter [dex].
-    eline_fix_doublets : bool
-        Whether to enforce doublet ratios.
-    eline_broad : bool
-        Whether broad AGN component is enabled.
-    eline_broad_fwhm_min_kms : float
-        Minimum broad component FWHM [km/s].
     nebular_lines : bool
         Whether ``spec_fnu`` carries the nebular emission lines.
     covariance : ndarray, shape (n_pix, n_pix), BandedMatrix or None
@@ -248,14 +222,6 @@ class Spectroscopy:
     lsf_n_bins: int = 16
     calibration_order: int = 0
     resample: str = "auto"
-    eline_prior_sigma: float = 100.0
-    eline_mode: str = "off"
-    eline_catalog: object | None = dataclasses.field(default=None, hash=False)
-    eline_prior_type: str = "flat"
-    eline_prior_width_dex: float = 0.3
-    eline_fix_doublets: bool = True
-    eline_broad: bool = False
-    eline_broad_fwhm_min_kms: float = 500.0
     nebular_lines: bool = True
     covariance: jnp.ndarray | BandedMatrix | None = dataclasses.field(default=None, hash=False)
     resolution_matrix: object | None = dataclasses.field(default=None, hash=False)
@@ -318,19 +284,6 @@ class Spectroscopy:
             )
 
         self._validate_calibration_options(w)
-
-        if self.eline_mode not in ELINE_MODES:
-            if self.eline_mode == "fixed":
-                raise ValueError(
-                    f"eline_mode='fixed' is no longer supported. "
-                    f"Pass 'off' for no emission line fitting, or "
-                    f"'marginalized'/'fitted' for the analysis modes. "
-                    f"Valid modes: {ELINE_MODES}"
-                )
-            else:
-                raise ValueError(
-                    f"eline_mode must be one of {ELINE_MODES}, got {self.eline_mode!r}"
-                )
 
         _valid_resample = ("point", "conserving", "auto")
         if self.resample not in _valid_resample:
@@ -708,44 +661,6 @@ class Spectroscopy:
         """
         return self.calibration_order > 0
 
-    @property
-    def has_eline_fitting(self) -> bool:
-        """True if emission lines are being fit (marginalized or fitted mode).
-
-        Returns
-        -------
-        bool
-            True if eline_mode is "marginalized" or "fitted".
-
-        Notes
-        -----
-        Read-only property; determines whether emission line amplitudes are
-        treated as free parameters or analytically marginalized.
-
-        """
-        return self.eline_mode in ("marginalized", "fitted")
-
-    @property
-    def effective_catalog(self) -> object:
-        """Return the catalog, falling back to default_13() if not set.
-
-        Returns
-        -------
-        LineList
-            The active line catalog (either explicitly configured or default).
-
-        Notes
-        -----
-        Provides convenient fallback logic: if eline_catalog is None,
-        automatically returns the default 13-line catalog.
-
-        """
-        from tengri.observation.line_list import LineList
-
-        if self.eline_catalog is not None:
-            return self.eline_catalog
-        return LineList.default_13()
-
     # ── Parameter helpers ─────────────────────────────────────────
 
     def get_calibration_params(self) -> dict[str, Distribution]:
@@ -978,14 +893,11 @@ class Spectroscopy:
         wave_unit: str = "AA",
         **kwargs,
     ) -> Spectroscopy:
-        """DESI-like spectroscopic configuration with full line fitting.
+        """DESI-like spectroscopic configuration: resolution and calibration.
 
-        Pre-configured with:
-
-        - ~40-line optical catalog (FastSpecFit parity)
-        - Marginalized emission lines with CLOUDY priors
-        - Doublet constraints enabled
-        - Calibration polynomial order 3
+        Pre-configured with a calibration polynomial of order 3. The line fit lives in
+        :class:`~tengri.observation.line_treatment.LineTreatment`; pass
+        ``LineTreatment.desi_like()`` as ``Observation(line_treatment=...)``.
 
         Parameters
         ----------
@@ -1015,17 +927,11 @@ class Spectroscopy:
         surveys of emission-line galaxies.
 
         """
-        from tengri.observation.line_list import LineList
-
         return cls(
             wave_obs=wave_obs,
             wave_unit=wave_unit,
             resolution=resolution,
             calibration_order=3,
-            eline_mode="marginalized",
-            eline_catalog=LineList.default_optical(),
-            eline_prior_type="cloudy",
-            eline_fix_doublets=True,
             **kwargs,
         )
 
@@ -1042,9 +948,9 @@ class Spectroscopy:
     ) -> tuple[Spectroscopy, jnp.ndarray, jnp.ndarray]:
         """Load from a JWST x1d/x1dints FITS spectrum.
 
-        Reads WAVELENGTH (µm), FLUX (µJy), and FLUX_ERROR (µJy) from the
-        specified extension and converts to tengri internal units
-        (Angstrom, erg/s/cm²/Hz).
+        Reads WAVELENGTH (µm), FLUX and FLUX_ERROR from the specified extension
+        and converts to tengri internal units (Angstrom, erg/s/cm²/Hz). Each flux
+        column is converted from its own TUNIT (Jy, µJy, nJy, or F_λ units).
 
         Parameters
         ----------
@@ -1053,8 +959,9 @@ class Spectroscopy:
         ext : int or str
             FITS extension containing the spectrum table. Default: 1.
         resolution : float, ndarray, or None
-            Spectral resolution override.  If None, auto-selects based on
-            the ``FILTER`` or ``GRATING`` header keyword. Default: None.
+            Spectral resolution override.  If None, the ``GRATING`` header keyword
+            selects ``PRISM`` or ``G140M``; any other grating needs an explicit
+            ``resolution=``. Default: None.
             Additional keyword arguments passed to ``Spectroscopy``.
 
         Returns
@@ -1062,6 +969,12 @@ class Spectroscopy:
         tuple[Spectroscopy, ndarray, ndarray]
             ``(spec_config, flux_obs, flux_err)`` where flux values are in
             erg/s/cm²/Hz and wavelengths in Angstrom.
+
+        Raises
+        ------
+        ValueError
+            If a flux column has no TUNIT or one astropy cannot convert, or if
+            ``resolution`` is None and the grating has no built-in LSF.
 
         Notes
         -----
@@ -1071,7 +984,7 @@ class Spectroscopy:
         Unit conversions:
 
         - Wavelength: µm → Å (×10⁴)
-        - Flux: µJy → erg/s/cm²/Hz (×10⁻²⁹)
+        - Flux: the column's TUNIT → erg/s/cm²/Hz, via ``astropy.units``
 
         """
         from astropy.io import fits as pyfits
@@ -1082,12 +995,14 @@ class Spectroscopy:
             primary_header = hdul[0].header
 
             wave_um = jnp.asarray(data["WAVELENGTH"], dtype=jnp.float64)
-            flux_ujy = jnp.asarray(data["FLUX"], dtype=jnp.float64)
-            err_ujy = jnp.asarray(data["FLUX_ERROR"], dtype=jnp.float64)
+            flux_raw = np.asarray(data["FLUX"], dtype=np.float64)
+            err_raw = np.asarray(data["FLUX_ERROR"], dtype=np.float64)
+            flux_unit = data.columns["FLUX"].unit
+            err_unit = data.columns["FLUX_ERROR"].unit
 
-        wave_aa = wave_um * 1e4
-        flux_cgs = flux_ujy * 1e-29
-        err_cgs = err_ujy * 1e-29
+        wave_aa = np.asarray(wave_um) * 1e4
+        flux_cgs = jnp.asarray(_x1d_flux_to_cgs(flux_raw, flux_unit, wave_aa))
+        err_cgs = jnp.asarray(_x1d_flux_to_cgs(err_raw, err_unit, wave_aa))
 
         nan_mask = ~(jnp.isfinite(flux_cgs) & jnp.isfinite(err_cgs) & (err_cgs > 0.0))
         err_cgs = jnp.where(nan_mask, jnp.inf, err_cgs)
@@ -1104,9 +1019,12 @@ class Spectroscopy:
 
                 resolution = nirspec_g140m_resolution(wave_um)
             else:
-                resolution = None
+                raise ValueError(
+                    f"no built-in LSF for GRATING={grating!r}; pass resolution= "
+                    "(a float R or a per-pixel array) to from_jwst_x1d"
+                )
 
-        spec = cls._from_resolution(wave_aa, resolution, **kwargs)
+        spec = cls._from_resolution(jnp.asarray(wave_aa), resolution, **kwargs)
         return spec, flux_cgs, err_cgs
 
     @classmethod
@@ -1209,8 +1127,6 @@ class Spectroscopy:
                 parts.append(f"R={float(r_arr.min()):.0f}-{float(r_arr.max()):.0f}")
         if self.has_calibration:
             parts.append(f"cal order={self.calibration_order}")
-        if self.eline_mode != "off":
-            parts.append(f"eline={self.eline_mode}")
         if self.has_covariance:
             parts.append("cov_matrix")
         return ", ".join(parts)
@@ -1337,16 +1253,6 @@ _SPECTROSCOPY_CACHE_KEY_POLICY: KeyPolicy = {
     "lsf_n_bins": content("number of bins in LSF approximation affects accuracy"),
     "calibration_order": content("calibration polynomial order adds free parameters"),
     "resample": content("resample mode (point vs conserving) changes the integral"),
-    "eline_prior_sigma": content("emission line prior width affects marginalization"),
-    "eline_mode": content("emission line fitting mode changes the likelihood"),
-    "eline_catalog": content("emission line catalog determines which lines to fit"),
-    "eline_prior_type": content(
-        "emission line prior type (flat vs cloudy) affects marginalization"
-    ),
-    "eline_prior_width_dex": content("emission line prior width in dex affects marginalization"),
-    "eline_fix_doublets": content("doublet ratio constraints affect the likelihood"),
-    "eline_broad": content("broad component option affects line fitting model"),
-    "eline_broad_fwhm_min_kms": content("minimum broad FWHM affects the fit model"),
     "nebular_lines": content("dropping the nebular lines changes the predicted spectrum"),
     "covariance": exclude(
         "per-galaxy data: keyed through the tail by factor offsets and shape; "

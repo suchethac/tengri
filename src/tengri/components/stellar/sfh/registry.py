@@ -2982,50 +2982,10 @@ def _is_named_gyr(value) -> bool:
     return value is not None and value is not DEFAULT and not _is_default_fixed(value)
 
 
-def _is_named_frac(value) -> bool:
-    """True when a quench fraction is given for the build.
-
-    The Fixed(1) shim of an unsampled fraction is not a named value: the Gyr
-    timing it shadows stands, as in :func:`route_timing_fracs`.
-    """
-    from tengri.parameters.priors import Fixed
-
-    if not _is_named_gyr(value):
-        return False
-    return not (isinstance(value, Fixed) and value.value == 1.0)
-
-
 def _describe_quench_range(name, rng) -> str:
     if rng[0] == rng[1]:
         return f"{name}={rng[0]:g} (pinned)"
     return f"{name} in [{rng[0]:g}, {rng[1]:g}]"
-
-
-def _refuse_quench_crossing(sfh_type, names, given, labels, unit) -> None:
-    """Raise if some reachable lower quench time exceeds some reachable upper one.
-
-    Parameters
-    ----------
-    sfh_type : str
-        Registry name of the SFH being built.
-    names : tuple of str
-        Full parameter names of ``(tlast, tflex)`` in the registry.
-    given : tuple
-        What the grammar resolved for each of ``names``.
-    labels : tuple of str
-        Short names used in the message, e.g. ``("tlast_gyr", "tflex_gyr")``.
-    unit : str
-        Unit suffix for the values in the message, e.g. ``" Gyr"``.
-
-    Raises
-    ------
-    ValueError
-        If the zone ``[tlast, tflex]`` can have negative width.
-    """
-    spec = SFH_REGISTRY[sfh_type]
-    last = _reachable_range(spec, names[0], given[0])
-    flex = _reachable_range(spec, names[1], given[1])
-    _refuse_crossed_ranges(sfh_type, last, flex, labels, unit)
 
 
 def _refuse_crossed_ranges(sfh_type, last, flex, labels, unit) -> None:

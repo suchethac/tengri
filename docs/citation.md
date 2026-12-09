@@ -65,12 +65,19 @@ the forward model, and listed oldest first within each group.
 - Pareto-smoothed importance sampling: stabilizes the importance weights and
   checks their reliability with the Pareto k diagnostic. Vehtari et al. (2024),
   [arXiv:1507.02646](https://arxiv.org/abs/1507.02646).
+- Predictive model comparison by WAIC and Pareto-smoothed leave-one-out
+  cross-validation, with the paired standard error of an elpd difference.
+  Vehtari et al. (2017),
+  [doi:10.1007/s11222-016-9696-4](https://doi.org/10.1007/s11222-016-9696-4).
 - The Barker proposal: gradient-based MCMC robust to a step size that is
   wrong for one direction's scale. Livingstone & Zanella (2022),
   [arXiv:1908.11812](https://arxiv.org/abs/1908.11812).
 - Optimal scaling of Langevin diffusions: the 0.574 acceptance rate the
   Barker and MALA backends tune to. Roberts & Rosenthal (1998),
   [doi:10.1111/1467-9868.00123](https://doi.org/10.1111/1467-9868.00123).
+- Student-t noise as a Gaussian scale mixture, whose reweighted least squares finds the
+  mode of the heavy-tailed marginal over nuisance coefficients. Lange et al. (1989),
+  [doi:10.1080/01621459.1989.10478852](https://doi.org/10.1080/01621459.1989.10478852).
 - Pathfinder: fast approximate-posterior sampler. Zhang et al. (2022),
   *Journal of Machine Learning Research* **23**(306), 1–49.
 - [NIFTy.re](https://github.com/NIFTy-PPL/NIFTy): information field theory,

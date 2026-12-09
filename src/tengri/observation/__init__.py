@@ -42,6 +42,7 @@ from tengri.observation.line_flux_data import LineFluxData
 from tengri.observation.line_list import LineList
 from tengri.observation.line_mask import build_line_mask
 from tengri.observation.line_ratio_data import LineRatioData
+from tengri.observation.line_treatment import LineTreatment
 from tengri.observation.noise import DETECTED, LOWER_LIMIT, UPPER_LIMIT, apply_zp_floor
 from tengri.observation.noise_model import NoiseModel
 from tengri.observation.observation import Observation
@@ -82,6 +83,7 @@ __all__ = [
     "LineFluxData",
     "LineList",
     "LineRatioData",
+    "LineTreatment",
     "NoiseModel",
     "Observation",
     "Photometry",

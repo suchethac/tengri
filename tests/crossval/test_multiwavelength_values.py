@@ -139,16 +139,8 @@ class TestRadioAbsoluteValues:
 
         wave = jnp.array([_C_AA / 1.4e9])
 
-        l_m9 = float(
-            radio_sfr_delvecchio2021(
-                wave, _L_IR_SFR10, log_mstar=9.0, redshift=0.0, apply_suppression=False
-            )[0]
-        )
-        l_m11 = float(
-            radio_sfr_delvecchio2021(
-                wave, _L_IR_SFR10, log_mstar=11.0, redshift=0.0, apply_suppression=False
-            )[0]
-        )
+        l_m9 = float(radio_sfr_delvecchio2021(wave, _L_IR_SFR10, log_mstar=9.0, redshift=0.0)[0])
+        l_m11 = float(radio_sfr_delvecchio2021(wave, _L_IR_SFR10, log_mstar=11.0, redshift=0.0)[0])
 
         np.testing.assert_allclose(
             np.log10(l_m11 / l_m9),
@@ -159,60 +151,6 @@ class TestRadioAbsoluteValues:
             # change would produce (the earlier 0.05 accepted slopes 0.123-0.173).
             atol=1e-6,
             err_msg="Delvecchio mass scaling mismatch",
-        )
-
-    def test_synchrotron_suppression_function(self):
-        """Bell+2003 suppression: L_corr/L → 0 for L << L0 = 3e28 erg/s/Hz.
-
-        Tests the _synchrotron_suppression helper directly with CGS inputs.
-        """
-        from tengri.components.radio.radio import _L0_SYNCH, _synchrotron_suppression
-
-        # At L >= L*: n(L) = 0.9, NOT 1. The 0.9 is the non-thermal fraction —
-        # the remaining ~10% of the radio continuum is thermal free-free — so
-        # "unsuppressed" means 0.9, not unity. This test asserted 1.0 and so
-        # asserted the absence of the very fraction the function returns
-        # (#1728). Bell 2003 Eq. 3, as the implementation documents.
-        L_bright = jnp.array(100 * _L0_SYNCH)
-        ratio_bright = float(_synchrotron_suppression(L_bright) / L_bright)
-        np.testing.assert_allclose(ratio_bright, 0.9, atol=1e-6)
-
-        # The plateau is flat: no residual L-dependence above L*.
-        for multiple in (1.0, 10.0, 1e4, 1e8):
-            L = jnp.array(multiple * _L0_SYNCH)
-            np.testing.assert_allclose(
-                float(_synchrotron_suppression(L) / L),
-                0.9,
-                atol=1e-6,
-                err_msg=f"n(L) must be flat at 0.9 above L*, differs at L = {multiple:g} L*",
-            )
-
-        # Below L*: n(L) = 0.9 (L/L*)**0.3, the gentle power law of Eq. 3.
-        for multiple in (0.01, 0.1, 0.5):
-            L = jnp.array(multiple * _L0_SYNCH)
-            np.testing.assert_allclose(
-                float(_synchrotron_suppression(L) / L),
-                0.9 * multiple**0.3,
-                rtol=1e-6,
-                err_msg=f"n(L) must follow 0.9 (L/L*)^0.3 below L*, at L = {multiple:g} L*",
-            )
-
-        # Faint galaxies are suppressed relative to the 0.9 plateau, and
-        # monotonically so. This block used to assert a *quadratic* form,
-        # `1/(1 + (L0/L)^2) ~ 1e-6` at L = 1e-3 L*, which is a different model
-        # from the one implemented and documented: Bell 2003 Eq. 3 is a gentle
-        # power law, giving 0.9 * (1e-3)^0.3 = 0.113 there (#1728). The gentle
-        # index is the point — cosmic-ray escape mildly reduces the radio-to-IR
-        # ratio in low-mass systems, it does not switch synchrotron off.
-        faint_ratios = [
-            float(_synchrotron_suppression(jnp.array(m * _L0_SYNCH)) / jnp.array(m * _L0_SYNCH))
-            for m in (1e-3, 1e-2, 1e-1, 1.0)
-        ]
-        assert faint_ratios == sorted(faint_ratios), (
-            f"n(L) must increase monotonically with luminosity, got {faint_ratios}"
-        )
-        assert faint_ratios[0] < 0.9 / 5.0, (
-            f"a galaxy at 1e-3 L* should be well below the 0.9 plateau, got {faint_ratios[0]:.3f}"
         )
 
 

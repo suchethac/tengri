@@ -328,14 +328,13 @@ def test_guard_fixed_nonunity_eta_raises(ssp):
 
 
 def test_guard_fixed_unity_eta_passes(ssp):
-    m = _build(ssp, log_l_ir=11.0, eta=1.0)
-    assert m is not None
+    _build(ssp, log_l_ir=11.0, eta=1.0)
 
 
 def test_guard_no_eta_mentioned_passes(ssp):
     """No explicit eta key at all -- the implicit Fixed(1.0) default agrees."""
     m = _build(ssp, log_l_ir=11.0)
-    assert m is not None
+    assert m.spec.get_fixed_values()["dust_eta_balance"] == 1.0
 
 
 # ── 7. Fast-path allowlists ─────────────────────────────────────────────────

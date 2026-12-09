@@ -25,7 +25,6 @@ from tengri import (
     SEDModel,
     Spectroscopy,
     Uniform,
-    WavePrecomp,
 )
 from tengri.forward.batched_spectrum import (
     check_template_model,
@@ -173,10 +172,8 @@ def test_photometry_filter_count_mismatch_is_refused(synthetic_ssp, n_data):
         phot_flux=np.ones(n_data) * 1e-30,
         phot_err=np.ones(n_data) * 1e-31,
     )
-    [(spec, _, _)] = build_spectro_batches([rec], model=template)
-    assert spec.n_filt == n_data
     with pytest.raises(ValueError, match=f"{n_data} photometric filters but the template has 4"):
-        batched_log_likelihood(template, spec)
+        build_spectro_batches([rec], model=template)
 
 
 def test_photometry_bucket_matches_the_template_filter_count(synthetic_ssp):
@@ -184,6 +181,7 @@ def test_photometry_bucket_matches_the_template_filter_count(synthetic_ssp):
     template = _phot_template(synthetic_ssp, wave, 4)
     rec = _record_for(wave, phot_flux=np.ones(4) * 1e-30, phot_err=np.ones(4) * 1e-31)
     [(spec, batch, _)] = build_spectro_batches([rec], model=template)
+    assert spec.n_filt == 4
     loglik = batched_log_likelihood(template, spec)
     assert np.isfinite(float(loglik({_MASS: jnp.asarray(10.0)}, batch.galaxy(0))))
 
@@ -200,13 +198,6 @@ def _refusal_cases(ssp):
         wavelengths=jnp.array([6564.61]),
     )
     return {
-        "catalog_z_range": lambda: _model(
-            ssp,
-            wave,
-            redshift=Uniform(0.05, 0.5),
-            spectro_kw={"resolution": 1000.0},
-            kw={"approx": WavePrecomp(catalog_z_range=(0.05, 0.5))},
-        ),
         "covariance": lambda: _model(
             ssp, wave, spectro_kw={"resolution": 1000.0, "covariance": jnp.eye(100) * 1e-3}
         ),
@@ -222,7 +213,7 @@ def _refusal_cases(ssp):
 
 @pytest.mark.parametrize(
     "case",
-    ["catalog_z_range", "covariance", "student_t_noise", "calibration_floor", "line_fluxes"],
+    ["covariance", "student_t_noise", "calibration_floor", "line_fluxes"],
 )
 def test_template_with_unsupported_setting_is_refused(synthetic_ssp, case):
     template = _refusal_cases(synthetic_ssp)[case]()
@@ -341,6 +332,35 @@ def test_chunk_size_splits_the_bucket_into_vmapped_chunks(synthetic_ssp, monkeyp
     calls.clear()
     fit_spectra_map_vmap(template, batches, n_steps=2)
     assert calls == [3]
+
+
+def test_chunk_size_none_maps_the_whole_bucket_in_one_call(synthetic_ssp, monkeypatch):
+    """Documented contract: chunk_size=None is one whole-bucket call, handled in this module."""
+    import tengri.inference.batched_spectro as module
+
+    mock = _mock_catalog(synthetic_ssp)
+    template = _free_z_model(synthetic_ssp, mock[0]["wave"], _banded(mock[0]["wave"]))
+    batches = build_spectro_batches([_record(g) for g in mock], quantum=420, model=template)
+    calls = []
+    real_chunk_program = module._chunk_program
+
+    def counting_chunk_program(model, spec, options):
+        program = real_chunk_program(model, spec, options)
+
+        def counting(batch, init, tables):
+            calls.append(int(batch.z.shape[0]))
+            return program(batch, init, tables)
+
+        return counting
+
+    monkeypatch.setattr(module, "_chunk_program", counting_chunk_program)
+    none_fit = fit_spectra_map_vmap(template, batches, n_steps=2, chunk_size=None)
+    assert calls == [3]
+    np.testing.assert_allclose(
+        np.asarray(none_fit["nlp"]),
+        np.asarray(fit_spectra_map_vmap(template, batches, n_steps=2)["nlp"]),
+        rtol=1e-9,
+    )
 
 
 # ── A banded template refuses records without the banded operator ─────────

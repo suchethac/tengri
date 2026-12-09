@@ -15,7 +15,6 @@ import functools
 import logging
 import math
 import time
-import types
 import warnings
 from dataclasses import dataclass, field
 
@@ -52,6 +51,12 @@ def _percentile_label(level) -> str:
     """
     text = f"{float(level):g}"
     return text.replace(".", "p").replace("-", "m")
+
+
+def _runtime_values_of(galaxy) -> dict | None:
+    """One galaxy's own values of the model's runtime keys (its redshift), or ``None``."""
+    z = galaxy.get("redshift")
+    return None if z is None else {"redshift": z}
 
 
 def _sample_dict_for_summary(posterior, properties=None):
@@ -753,6 +758,38 @@ class CatalogProperties(ReadOnlyPropertyMapping):
         )
 
 
+_ALL_ABSENT_REASON = (
+    "catalog row {i}: every band is absent (missing='mask' left no present flux), "
+    "so there is nothing to fit. Drop the row or give it at least one band."
+)
+
+
+def _all_absent(presence) -> bool:
+    """True when a galaxy's presence mask marks every band absent."""
+    return presence is not None and not np.any(np.asarray(presence) != 0)
+
+
+def _vmapped_mcmc_tags() -> dict[str, str]:
+    """Return ``registry method -> engine sampler tag``, read from the backend registry now.
+
+    A method qualifies when its sampler's whole run -- adaptation included -- is a fixed-shape
+    traced program, so K galaxies fit under one ``vmap``, each adapting to its own posterior,
+    and ``forward_chunk_size`` vmaps K galaxies' chains per ``lax.map`` step. Membership is a
+    structural property, not a quality claim and not the tier: ``mcmc_chees`` qualifies and
+    stays ``tier="experimental"``, and a ``tier="broken"`` member (``mcmc_ghmc``) is refused by
+    the tier gate unless ``allow_unvalidated=True``. An auto-dispatching entry whose pinned
+    sampler is not always what its runner runs is left out.
+    """
+    from tengri.inference._backend_registry import _BACKENDS
+    from tengri.inference.sampling.driver import get_sampler, method_map
+
+    return {
+        method: get_sampler(method).engine or driver
+        for method, driver in method_map().items()
+        if get_sampler(method).vmappable and not _BACKENDS[method].sampler_is_pin
+    }
+
+
 class _CatalogFitterOriginal:
     """Per-galaxy catalog inference with optional K-way on-device parallelism.
 
@@ -804,28 +841,12 @@ class _CatalogFitterOriginal:
     """
 
     _NATIVE_VMAPPABLE: frozenset = frozenset({"native_vi_linear", "native_vi_nonlinear"})
-    #: Sampling methods that honor ``forward_chunk_size`` by vmapping K galaxies'
-    #: chains per ``lax.map`` step, each galaxy adapting to its own posterior.
-    #:
-    #: Membership is not a quality claim and it is not the tier. It is one
-    #: structural property: the sampler's whole run -- adaptation included --
-    #: is expressible as a fixed-shape traced program, so K of them fit under
-    #: one ``vmap``. ``mcmc_chees`` qualifies and stays ``tier="experimental"``;
-    #: ``mcmc_ghmc`` and ``mcmc_mclmc`` are ``tier="broken"`` and are deliberately
-    #: absent, because a backend that reports wrong answers reports them faster
-    #: here (``tests/contract/test_broken_backends_quarantined.py``).
-    _MCMC_VMAPPABLE: frozenset = frozenset({"mcmc_nuts", "mcmc_hmc", "mcmc_chees"})
-
-    #: ``method`` -> the ``sampler`` tag ``build_catalog_mcmc_engine`` takes.
-    _MCMC_SAMPLER_TAG: types.MappingProxyType = types.MappingProxyType(
-        {"mcmc_nuts": "nuts", "mcmc_hmc": "hmc", "mcmc_chees": "chees"}
-    )
 
     def _engine_kind(self, resolved: str) -> str:
         """Which of the three engines ``resolved`` dispatches to."""
         if resolved in self._NATIVE_VMAPPABLE:
             return NATIVE_VI
-        if resolved in self._MCMC_VMAPPABLE:
+        if resolved in _vmapped_mcmc_tags():
             return MCMC_VMAPPED
         return SEQUENTIAL
 
@@ -995,6 +1016,20 @@ class _CatalogFitterOriginal:
         self.approx = approx
         self.galaxies = list(galaxies)
         self.n_galaxies = len(self.galaxies)
+        # Per-galaxy redshifts run as a runtime input of ONE promoted model: an exact
+        # model gets no table, a tabulated one a table over this catalog's span, and a
+        # declared catalog_z_range is used as it is (#3505). The caller's model is kept.
+        per_galaxy_z = [g["redshift"] for g in self.galaxies if "redshift" in g]
+        if per_galaxy_z and len(per_galaxy_z) != self.n_galaxies:
+            missing = [i for i, g in enumerate(self.galaxies) if "redshift" not in g]
+            raise ValueError(
+                f"only some galaxies carry a 'redshift': row(s) {missing} have none. Give "
+                "every galaxy a redshift, or none (all are then fit at the model's own)."
+            )
+        if per_galaxy_z:
+            from tengri.inference.fitter import promote_to_runtime_redshift
+
+            self.model = promote_to_runtime_redshift(self.model, per_galaxy_z)
         # For the #1671 bias advisory in run(): the exact reference when
         # resolution produced a LUT clone. Deferred to run() so construction
         # stays cheap; priced once for the whole catalog (the probe caches on
@@ -1253,14 +1288,6 @@ class _CatalogFitterOriginal:
         # dropped in silence -- that is how per-galaxy line fluxes reached the
         # objective on mcmc_nuts and not on map (#1599).
         self._refuse_unsupported_channels(resolved)
-        _has_pg_z = any("redshift" in g for g in self.galaxies)
-        if _has_pg_z and resolved in self._MCMC_VMAPPABLE and self._catalog_z_range() is None:
-            raise ValueError(
-                "Batched per-galaxy redshift requires a catalog_z_range so ONE "
-                "compiled program serves all redshifts. Build the model with "
-                "approx=WavePrecomp(catalog_z_range=(zmin, zmax)), or use "
-                "method='map' (sequential, recompiles per redshift). See #1337."
-            )
         if resolved in self._NATIVE_VMAPPABLE:
             return self._run_native(
                 resolved,
@@ -1273,7 +1300,7 @@ class _CatalogFitterOriginal:
                 properties=properties,
                 **kwargs,
             )
-        elif resolved in self._MCMC_VMAPPABLE:
+        elif resolved in _vmapped_mcmc_tags():
             return self._run_native_mcmc(
                 resolved,
                 key=key,
@@ -1289,13 +1316,13 @@ class _CatalogFitterOriginal:
         else:
             # Both lists are DERIVED from the dispatch frozensets above, never
             # written out by hand: the previous hard-coded text still named only
-            # the native pair long after `_MCMC_VMAPPABLE` was added, steering
+            # the native pair long after the vmapped set was added, steering
             # callers off the working path onto the broken one (#1394).
             if devices is not None:
                 warnings.warn(
                     f"devices={devices!r} is ignored for method={method!r}. "
                     "Multi-device sharding is currently supported for "
-                    f"{' / '.join(sorted(self._MCMC_VMAPPABLE))} only.",
+                    f"{' / '.join(sorted(_vmapped_mcmc_tags()))} only.",
                     UserWarning,
                     stacklevel=2,
                 )
@@ -1306,14 +1333,14 @@ class _CatalogFitterOriginal:
                 # Name the supported methods FROM the dispatch sets, not from a
                 # hand-written list. The literal this replaces said "only
                 # native_vi_linear and native_vi_nonlinear" long after
-                # _MCMC_VMAPPABLE gave mcmc_nuts/mcmc_hmc the same capability,
+                # the vmapped set gave mcmc_nuts/mcmc_hmc the same capability,
                 # so the advice steered callers off the working path onto a
                 # tier="broken" one.
                 #
                 # The two sets are named SEPARATELY rather than unioned: half of
                 # a combined list cannot be reached without allow_unvalidated,
                 # and a reader picking a name out of it would hit a refusal.
-                usable = " / ".join(sorted(self._MCMC_VMAPPABLE))
+                usable = " / ".join(sorted(_vmapped_mcmc_tags()))
                 gated = " / ".join(sorted(self._NATIVE_VMAPPABLE))
                 warnings.warn(
                     f"forward_chunk_size={forward_chunk_size} is ignored for "
@@ -1534,24 +1561,10 @@ class _CatalogFitterOriginal:
                 presence=g.get("presence", None),
                 cache=self.cache,
                 profile_mass=profile_mass,
+                approx=self.approx,
             )
             self._dummy_fitters[key] = cached
         return cached
-
-    def _catalog_z_range(self):
-        """The model's ``catalog_z_range`` (the runtime-redshift LUT span), or None.
-
-        A ``catalog_z_range`` is what lets a per-galaxy redshift flow as a runtime
-        input so ONE compiled program serves all z (#1337 phase 2). Reads it from a
-        ``ForwardModel`` (via its population's SED) or a bare ``SEDModel``.
-        """
-        m = self.model
-        if hasattr(m, "populations"):
-            try:
-                return m.populations[0].sed._catalog_z_range
-            except (AttributeError, IndexError):
-                return None
-        return getattr(m, "_catalog_z_range", None)
 
     def _get_catalog_linear_engine(self):
         if self._catalog_linear_engine is None:
@@ -1607,6 +1620,12 @@ class _CatalogFitterOriginal:
                 )
         return n_data
 
+    def _refuse_all_absent_rows(self):
+        """Raise for an all-absent galaxy: a batched engine cannot record a refusal."""
+        rows = [i for i, g in enumerate(self.galaxies) if _all_absent(g.get("presence"))]
+        if rows:
+            raise ValueError("; ".join(_ALL_ABSENT_REASON.format(i=i) for i in rows))
+
     def _run_native(
         self,
         method_tag,
@@ -1626,6 +1645,7 @@ class _CatalogFitterOriginal:
     ):
         from tengri.inference.posterior import Posterior
 
+        self._refuse_all_absent_rows()
         t0 = time.time()
         n_gal = self.n_galaxies
         # K galaxies per dispatch (#1189). AUTO by default: one galaxy per
@@ -1747,6 +1767,7 @@ class _CatalogFitterOriginal:
                 diagnostics={"n_iterations": int(all_n_iters[i])},
                 loss_history=None,
                 _model=self.model,
+                _runtime_values=_runtime_values_of(self.galaxies[i]),
             )
             _attach_summaries(post_i, store, percentiles, reducers, properties)
             posteriors.append(post_i)
@@ -1919,7 +1940,11 @@ class _CatalogFitterOriginal:
         reduction (galaxies are independent). Bit-parity with the single-device
         path holds up to float round-off.
         """
-        from tengri.inference.backends.mcmc._shared import _CHEES_JITTER_SCALE
+        self._refuse_all_absent_rows()
+        from tengri.inference.backends.mcmc._shared import (
+            _CHEES_JITTER_SCALE,
+            FIRST_ORDER_TARGET_ACCEPT_RATE,
+        )
         from tengri.inference.backends.mcmc.catalog import (
             build_catalog_mcmc_engine,
             build_catalog_metric_diagnostics,
@@ -1929,11 +1954,20 @@ class _CatalogFitterOriginal:
         from tengri.inference.backends.mcmc.nuts import resolve_dense_mass_gate
         from tengri.inference.posterior import Posterior
         from tengri.inference.preconditioning import _resolve_whitening_strength
+        from tengri.inference.sampling.driver import get_sampler
 
-        sampler = self._MCMC_SAMPLER_TAG[method_tag]
+        sampler = _vmapped_mcmc_tags()[method_tag]
+        if dense_mass_matrix is None and get_sampler(method_tag).dense_default:
+            dense_mass_matrix = True
         is_chees = sampler == "chees"
         if target_accept_rate is AUTO:
-            target_accept_rate = CHEES_TARGET_ACCEPT_RATE if is_chees else 0.85
+            target_accept_rate = (
+                CHEES_TARGET_ACCEPT_RATE
+                if is_chees
+                else FIRST_ORDER_TARGET_ACCEPT_RATE
+                if sampler in ("barker", "mala")
+                else 0.85
+            )
         if ensemble_jitter is None:
             ensemble_jitter = _CHEES_JITTER_SCALE
         n_chains = max(1, int(n_chains))
@@ -1944,24 +1978,6 @@ class _CatalogFitterOriginal:
             from tengri.inference.backends.mcmc._shared import _resolve_chees_ensemble
 
             n_ensemble = _resolve_chees_ensemble(n_ensemble, n_chains)
-        # Refused here, before the MAP warm start spends anything, and refused by
-        # name rather than ignored. ChEES's kernel metric is a *diagonal*
-        # inverse_mass_matrix -- the identity under the default
-        # ``mass_matrix_estimation=None`` -- so there is no dense option to take.
-        # A caller who set it and silently got a diagonal would have no way to
-        # find out, which is the failure ``run_ghmc``'s ``target_accept_rate``
-        # records.
-        if is_chees and dense_mass_matrix:
-            raise ValueError(
-                "dense_mass_matrix=True is not available for method='mcmc_chees': "
-                "the ChEES kernel's metric is a diagonal inverse_mass_matrix, and "
-                "under the default mass_matrix_estimation=None it is the identity "
-                "for the whole run. The non-identity geometry ChEES is designed to "
-                "use is the analytic J^T N^-1 J + I metric: pass precondition=True, "
-                "which this path threads per galaxy. Use "
-                "method='mcmc_nuts'/'mcmc_hmc' if you specifically want a dense "
-                "mass matrix estimated from warmup instead."
-            )
         t0 = time.time()
         n_gal = self.n_galaxies
         # K galaxies per dispatch (#1189). AUTO by default: one galaxy per
@@ -1973,7 +1989,12 @@ class _CatalogFitterOriginal:
             forward_chunk_size,
             n_gal=n_gal,
             n_data_per_gal=len(self.galaxies[0]["flux_obs"]) if n_gal else None,
-            n_chains=_catalog_live_chains(sampler, n_chains=n_chains, n_ensemble=n_ensemble),
+            n_chains=_catalog_live_chains(
+                sampler,
+                n_chains=n_chains,
+                n_ensemble=n_ensemble,
+                n_dim=getattr(getattr(self.model, "spec", None), "n_latent", None),
+            ),
         )
         dev_list = self._resolve_devices(devices)
         n_dev = len(dev_list) if dev_list else 1
@@ -2048,7 +2069,11 @@ class _CatalogFitterOriginal:
             verbose=verbose,
             spec=getattr(fitter, "spec", None),
         )
-        if is_chees:
+        # A sampler with no dense adaptation of its own (ChEES, GHMC, Barker, MALA) serves a
+        # dense request by the engine's pilot-whitening layer, not by use_dense.
+        layered = get_sampler(method_tag).metric_mode == "layer"
+        pilot_dense = bool(layered and dense_mass_matrix)
+        if layered:
             use_dense = False
         elif verbose and not user_set_dense:
             policy = "dense (D<=12, non-dense_basis)" if use_dense else "diagonal"
@@ -2072,7 +2097,9 @@ class _CatalogFitterOriginal:
             chain_jitter=chain_jitter,
             max_leapfrog_steps=max_leapfrog_steps,
             precondition=precondition,
+            metric="dense" if pilot_dense else "diag",
             mass_matrix_estimation=mass_matrix_estimation,
+            return_metric_info=True,
         )
 
         dummy_flat = ravel_pytree(fitter._initialize_unbounded(jax.random.PRNGKey(0)))[0]
@@ -2085,7 +2112,7 @@ class _CatalogFitterOriginal:
         precond_strength = _resolve_whitening_strength(precondition, d_params)
 
         if verbose:
-            tag = {"nuts": "NUTS", "hmc": "HMC", "chees": "ChEES-HMC"}[sampler]
+            tag = sampler
             extra = f", ensemble={n_ensemble} x {n_chains} chains/galaxy" if is_chees else ""
             whiten = "" if precond_strength is None else f", precondition={precond_strength}"
             print(
@@ -2108,7 +2135,12 @@ class _CatalogFitterOriginal:
 
         _reject_non_finite_data(all_data_orig, all_noise_orig, all_presence_orig)
         _refuse_uncovered_bands(
-            self.model, all_data_orig, all_noise_orig, all_presence_orig, self.data_type
+            self.model,
+            all_data_orig,
+            all_noise_orig,
+            all_presence_orig,
+            self.data_type,
+            redshifts=[g["redshift"] for g in self.galaxies] if per_galaxy_z else None,
         )
         # Per-galaxy redshift (#1337 phase 2); dummy zeros when not threaded.
         if per_galaxy_z:
@@ -2202,15 +2234,30 @@ class _CatalogFitterOriginal:
             all_line_err,
         )
         if n_dev > 1:
-            all_positions, all_divergent = self._sharded_vmap(
+            all_positions, all_divergent, all_fallback = self._sharded_vmap(
                 run_one, xs, dev_list, fitter._data_args
             )
         else:
-            all_positions, all_divergent = map_with_shared(
+            all_positions, all_divergent, all_fallback = map_with_shared(
                 run_one, xs, fitter._data_args, batch_size=K
             )
         all_positions = all_positions[:n_gal]
+        n_returned = int(all_positions.shape[1]) // int(n_samples)
         all_divergent = all_divergent[:n_gal]
+        all_fallback = np.asarray(all_fallback[:n_gal])
+        if all_fallback.any():
+            from tengri.inference.sampling.driver import warn_dense_fallback
+
+            warn_dense_fallback(
+                "",
+                f"{int(all_fallback.sum())} of {n_gal} galaxies had a pilot that could not "
+                "define a covariance; their draws are the diagonal pass's own, so raise "
+                "n_samples or n_chains",
+                n_dim=d_params,
+                stacklevel=3,
+                n_fallback=int(all_fallback.sum()),
+                n_galaxies=int(n_gal),
+            )
         jax.block_until_ready(all_positions)
 
         # What the metric actually bought, per galaxy. A run that whitened but
@@ -2254,6 +2301,19 @@ class _CatalogFitterOriginal:
                     f"{n_precond_fallback} of {n_gal} fell back to identity"
                 )
 
+        # Convergence of each galaxy's chains, by the shared driver's estimators; one warning
+        # for the whole run naming the galaxies and what failed.
+        from tengri.inference.sampling import health
+
+        health_names = health.element_names(unravel_fn(jnp.zeros(d_params)))
+        health_records, flagged = health.catalog_diagnostics(
+            all_positions, all_divergent, n_returned, n_samples, health_names
+        )
+        if flagged:
+            shown = "; ".join(f"galaxy {i}: {', '.join(p)}" for i, p in list(flagged.items())[:5])
+            more = f" (and {len(flagged) - 5} more)" if len(flagged) > 5 else ""
+            health.warn_once(f"CatalogFitter/{method_tag}", [f"{shown}{more}"], stacklevel=2)
+
         posteriors = []
         for i in range(n_gal):
             samples_phys = _vmap_samples_to_physical(
@@ -2278,7 +2338,11 @@ class _CatalogFitterOriginal:
                 diagnostics={
                     "n_divergent": n_div,
                     "n_samples": n_samples,
-                    "n_chains": n_chains,
+                    "n_chains": n_returned,
+                    # True when the pilot of a dense metric could not define one for
+                    # this galaxy and its draws are the diagonal pass's own.
+                    "metric_fallback": bool(all_fallback[i]),
+                    **health_records[i],
                     # Same three keys ``run_chees`` records for a single fit, so
                     # a catalog galaxy and a single fit of it report their
                     # geometry the same way. ``metric_condition`` is 1.0 with
@@ -2297,6 +2361,7 @@ class _CatalogFitterOriginal:
                 },
                 loss_history=None,
                 _model=self.model,
+                _runtime_values=_runtime_values_of(self.galaxies[i]),
             )
             # Reinsert the analytically marginalized mass for THIS galaxy,
             # before ``_attach_summaries`` runs: derived properties are computed
@@ -2328,6 +2393,7 @@ class _CatalogFitterOriginal:
                     line_obs=None if _line_obs_i is None else jnp.asarray(_line_obs_i),
                     line_err=None if _line_err_i is None else jnp.asarray(_line_err_i),
                     key=jax.random.fold_in(key, i),
+                    runtime_values=_runtime_values_of(self.galaxies[i]),
                 )
 
             _attach_summaries(post_i, store, percentiles, reducers, properties)
@@ -2356,7 +2422,8 @@ class _CatalogFitterOriginal:
                 "n_divergent_total": int(jnp.sum(all_divergent)),
                 "n_warmup": n_warmup,
                 "n_samples": n_samples,
-                "n_chains": n_chains,
+                "n_chains": n_returned,
+                "n_metric_fallback": int(np.sum(all_fallback)),
                 # ``preconditioned`` is the count of galaxies actually whitened,
                 # not a boolean: a lane whose metric could not be factorized
                 # falls back to the identity for that galaxy alone, and a
@@ -2606,6 +2673,14 @@ class _CatalogFitterOriginal:
             override = {"redshift": galaxy["redshift"]} if "redshift" in galaxy else None
             # Per-galaxy presence mask for heterogeneous catalogs (missing="mask" in ingestion)
             presence = galaxy.get("presence", None)
+            if _all_absent(presence):
+                # Refused, not fitted: a fit of no present band returns NaN logM
+                # with no error (#3405). Same routing as a DeadFitError below.
+                why = _ALL_ABSENT_REASON.format(i=i)
+                if not record_refusals:
+                    raise ValueError(why)
+                refusals[i] = why
+                continue
             fitter_i = Fitter(
                 self.model,
                 galaxy["flux_obs"],
@@ -2615,6 +2690,7 @@ class _CatalogFitterOriginal:
                 line_flux_data=self._galaxy_line_fluxes(galaxy),
                 cache=self.cache,
                 params_override=override,
+                approx=self.approx,
             )
             try:
                 post_i = fitter_i.run(method, key=keys[i], verbose=False, **kwargs)

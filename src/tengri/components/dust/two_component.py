@@ -1737,7 +1737,7 @@ class DustSEDComponent(TemplateThreading):
             _dir = template_data.get("dust_ir")
             if isinstance(_dir, dict):
                 eb_lut = _dir.get("energy_balance_lut")
-        jw = state.derived.get("joint_weights")
+        jw = state.derived.get("met_exact_joint")
         # The log10 offset, not the linear ~1e43 scale: the latter is ``inf``
         # in pure float32 for any galaxy above ~9e4 Msun, and logging it here
         # would recover ``inf`` rather than the finite value the producer
@@ -1755,10 +1755,20 @@ class DustSEDComponent(TemplateThreading):
             # signed ∫(L_intrinsic - L_attenuated) dν, then abs(); when the
             # full cube is not otherwise needed XLA dead-code-eliminates it.
             from tengri.components.dust.energy_balance_precompute import (
+                collapse_lut_alpha,
                 lut_l_absorbed_stellar_log10,
+                read_lut_met,
             )
             from tengri.forward.energy_balance import bolometric_absorbed_log10
             from tengri.utils.scale import log10_add, log10_add_signed
+
+            # A table built from a 4D [alpha/Fe] grid collapses its alpha axis at the
+            # stellar component's bracket (absent on a 3D grid), before the contraction.
+            _alpha_ia = state.derived.get("stellar_alpha_bracket_index")
+            if _alpha_ia is not None:
+                eb_lut = collapse_lut_alpha(
+                    eb_lut, _alpha_ia, state.derived["stellar_alpha_bracket_fraction"]
+                )
 
             # ``lut_l_absorbed_stellar_log10``'s own ``fesc`` combine is a
             # no-op unless the LUT was BUILT with the A_0/A_1 fesc-exact
@@ -1766,6 +1776,9 @@ class DustSEDComponent(TemplateThreading):
             # when lyc_in_energy_balance=True and a live photoionized nebular
             # component is in the chain): passing ``lyc_fesc`` here is always
             # safe, it is simply ignored otherwise.
+            eb_lut, jw = read_lut_met(
+                eb_lut, jw, state.derived["met_exact_z"], state.derived["met_exact_lgmet"]
+            )
             log_stellar, sign_stellar = lut_l_absorbed_stellar_log10(
                 eb_lut,
                 jnp.asarray(jw),
@@ -2149,16 +2162,14 @@ class DustSEDComponent(TemplateThreading):
                 z_neb = jnp.asarray(
                     require_redshift(params, "components.dust.two_component.apply")
                 )
-                fw_pad = state.derived.get("phot_filter_waves_padded")
-                ft_pad = state.derived.get("phot_filter_trans_padded")
+                bands = state.derived.get("phot_band_spec")
                 derived_overrides["nebular_phot_lnu_attenuated_precomp"] = (
                     project_additive_onto_photometry(
                         None,  # no band response: a multiplicative screen is not rank-1
                         sed_neb_attenuated,
                         wave,
                         filter_eff,
-                        fw_pad,
-                        ft_pad,
+                        bands,
                         z_neb,
                     )
                 )
@@ -2180,16 +2191,14 @@ class DustSEDComponent(TemplateThreading):
                 z_shock = jnp.asarray(
                     require_redshift(params, "components.dust.two_component.apply")
                 )
-                fw_pad = state.derived.get("phot_filter_waves_padded")
-                ft_pad = state.derived.get("phot_filter_trans_padded")
+                bands = state.derived.get("phot_band_spec")
                 derived_overrides["shock_phot_lnu_attenuated_precomp"] = (
                     project_additive_onto_photometry(
                         None,  # no band response: a multiplicative screen is not rank-1
                         sed_shock_attenuated,
                         wave,
                         filter_eff,
-                        fw_pad,
-                        ft_pad,
+                        bands,
                         z_shock,
                     )
                 )
@@ -2207,16 +2216,14 @@ class DustSEDComponent(TemplateThreading):
                 z_agn = jnp.asarray(
                     require_redshift(params, "components.dust.two_component.apply")
                 )
-                fw_pad = state.derived.get("phot_filter_waves_padded")
-                ft_pad = state.derived.get("phot_filter_trans_padded")
+                bands = state.derived.get("phot_band_spec")
                 derived_overrides["agn_phot_lnu_attenuated_precomp"] = (
                     project_additive_onto_photometry(
                         None,
                         sed_agn_attenuated,
                         wave,
                         filter_eff,
-                        fw_pad,
-                        ft_pad,
+                        bands,
                         z_agn,
                     )
                 )
@@ -2376,8 +2383,7 @@ class DustSEDComponent(TemplateThreading):
                         sed_neb_attenuated,
                         wave,
                         rb_eff,
-                        fw_pad,
-                        ft_pad,
+                        bands,
                         jnp.zeros_like(z_neb),
                     )
                 )

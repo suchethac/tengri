@@ -37,6 +37,7 @@ def test_powerlaw_disc_float32_finite():
 
     inf_count = jnp.sum(~jnp.isfinite(L_nu))
     assert jnp.all(jnp.isfinite(L_nu)), f"Expected finite; got inf count {inf_count}"
+    assert float(jnp.max(jnp.abs(L_nu))) > 0.0
 
 
 def test_skirtor_torus_float32_finite():
@@ -58,6 +59,7 @@ def test_skirtor_torus_float32_finite():
 
     inf_count = jnp.sum(~jnp.isfinite(L_nu))
     assert jnp.all(jnp.isfinite(L_nu)), f"Expected finite; got inf count {inf_count}"
+    assert float(jnp.max(jnp.abs(L_nu))) > 0.0
 
 
 def test_reference_evaluation_is_load_bearing():
@@ -120,3 +122,4 @@ def test_monolithic_agn_float32_finite(synthetic_ssp):
 
     # Monolithic path must produce finite SED in float32
     assert jnp.all(jnp.isfinite(state.derived["sed_agn"])), "Expected finite; got infs in sed_agn"
+    assert float(jnp.max(jnp.abs(state.derived["sed_agn"]))) > 0.0

@@ -310,7 +310,8 @@ class IonizingQuantities(NamedTuple):
 
     Fields:
 
-    - ``xi_ion`` (Hz/erg), production efficiency q_h / νLν(1500 Å).
+    - ``xi_ion`` (Hz/erg), production efficiency Q_H over the mean L_nu in
+      1000-1700 Å (the FUV band of ``compute_fuv_flux``).
 
     ``q_h`` (photons/s) was retired with no alias (#1206 §C): it overflows
     float32 at every physical ionizing rate. Read ``log_q_h`` from
@@ -329,7 +330,10 @@ def build_components(
     field: bool = False,
     metallicity_model: str = "delta",
     n_grid: int = 256,
-    lgmet_scatter: float = 0.2,
+    lgmet_scatter: float = 0.1,
+    lgmet_scatter_declared: bool = False,
+    # Per-age [alpha/Fe] ramp (#2250): True makes the alpha bracket per SSP age.
+    alpha_fe_evolving: bool = False,
     # SFH -> SSP age-weight kernel: "cic" (dense cloud-in-cell integrand),
     # "dsps" (DSPS's histogram kernel, 8x refined table), or None to auto-select.
     age_kernel: str | None = None,
@@ -361,6 +365,9 @@ def build_components(
     # ``Spectroscopy(nebular_lines=False)``. Resolved from
     # ``Parameters.cue_publish_line_fraction`` on the grammar path.
     cue_publish_line_fraction: bool = False,
+    # The model's observation: its kinematic groups set each rendered nebular line's
+    # width and offset.
+    observation: Any | None = None,
     # When ``True`` (spec has ``neb_dig_frac`` free or fixed nonzero),
     # both HII and DIG nebular components are evaluated and mixed (#2262).
     # When ``False`` (spec pins ``neb_dig_frac`` at the default 0.0),
@@ -536,7 +543,9 @@ def build_components(
     n_grid : int
         SFH lookback-time grid resolution.
     lgmet_scatter : float
-        Gaussian σ in log10(Z) for the DSPS triweight kernel [dex].
+        Gaussian σ in log10(Z) for the lognormal metallicity kernel [dex].
+    lgmet_scatter_declared : bool
+        True only when the user declared ``met_logzsol_scatter`` (#3434).
     age_kernel : str or None
         SFH→SSP age-weight kernel: ``"cic"`` (dense cloud-in-cell integrand),
         ``"dsps"`` (the same integration under its historical name, #2683), or
@@ -694,7 +703,9 @@ def build_components(
                 field=field,
                 metallicity_model=metallicity_model,
                 n_grid=n_grid,
+                alpha_fe_evolving=alpha_fe_evolving,
                 lgmet_scatter=lgmet_scatter,
+                lgmet_scatter_declared=lgmet_scatter_declared,
                 age_kernel=age_kernel,
                 field_centering=field_centering,
                 sfh_bin_edges_gyr=sfh_bin_edges_gyr,
@@ -791,6 +802,7 @@ def build_components(
                     publish_line_fraction=cue_publish_line_fraction,
                 ),
                 backend=nebular_backend_instance,
+                observation=observation,
             )
         )
 
@@ -807,6 +819,7 @@ def build_components(
         # seam and set the per-model config as an instance attribute, the same
         # post-construction configuration pattern the seam uses for ``name``.
         shock_component_obj = _resolve_registry_component("nebular", "shock")
+        shock_component_obj.observation = observation
         shock_component_obj.config = ShockNebularConfig(
             norm=shock_norm,
             abundance=shock_abundance,

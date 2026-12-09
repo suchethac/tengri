@@ -66,14 +66,20 @@ of them is a new bucket and a new compile.
 `check_template_model` in `forward/batched_spectrum.py` refuses a template before any
 batch is evaluated. Each refusal below is raised as a `ValueError` unless noted.
 
+The redshift is not a refusal: a free, fixed or `catalog_z_range` template evaluates each
+galaxy at its own `obs.z`. A fixed-z template with `WavePrecomp` bakes its photometry LUT at
+the fixed value, so `build_spectro_batches` records the span of the call's galaxies in
+`SpectroBatchSpec.z_span`, and every batched entry point evaluates the bucket on
+`promote_to_runtime_redshift(template, z_span)` (cached per model and span). Buckets with
+different spans from different builds are refused by the fit entry points. A galaxy whose `z` lies outside the template's `catalog_z_range`
+is refused at `build_spectro_batches(..., model=...)`, naming its index, its `z` and the range.
+
 | Refused setting | Reason | What lifts it |
 |---|---|---|
 | No spectroscopy configured | There is nothing to evaluate | Configure `Spectroscopy` |
-| Fixed redshift | The batch's `obs.z` must be the only redshift | Build with a free redshift |
-| `catalog_z_range` | A per-galaxy redshift window in `WavePrecomp` | Build with a free redshift and without `catalog_z_range` |
 | `SpectrumPrecomp` spectrum LUT | The LUT bakes the observation grid | Build with `spectrum_precomp` off |
 | A template `Spectroscopy.covariance` | The batched path reads each galaxy's own covariance; a template covariance would be ignored | Build the template without one and give every `GalaxySpectrum` its `covariance=BandedMatrix` (carried by the `chol_data` leaf) |
-| `eline_mode='marginalized'` with `eline_prior_type='cloudy'` | The Cloudy-prior line marginal is not evaluated in batch | Use `eline_prior_type='flat'`, or `eline_mode='fitted'` or `'off'` |
+| `mode='marginalized'` with `prior_type='cloudy'` | The Cloudy-prior line marginal is not evaluated in batch | Use `prior_type='flat'`, or `mode='fitted'` or `'off'` |
 | `eline_broad=True` with lines | Broad-line profiles are not evaluated in batch | Use `eline_broad=False` |
 | `line_fluxes`, `line_ratios`, `spectral_indices`, `lines` | Not evaluated in batch | Remove them from the template |
 | Student-t or non-zero calibration-floor noise | The batched likelihood is Gaussian with no floor | Use diagonal Gaussian noise with a zero floor |
@@ -84,7 +90,7 @@ Two refusals are raised from `inference/batched_spectro.py`, not from the table:
 |---|---|---|
 | Stochastic (GP-field) SFH | `NotImplementedError` | Use a parametric SFH |
 | `calibration_marginalize=True` with `calibration_order > 0` | `ConfigError` | Set `calibration_order=0`, or set `calibration_marginalize=False` and fit the coefficients |
-| `calibration_marginalize=True` with `eline_mode='fitted'` | `NotImplementedError` | Use `eline_mode='marginalized'` for the joint marginal, or set `calibration_marginalize=False` |
+| `calibration_marginalize=True` with `mode='fitted'` | `NotImplementedError` | Use `mode='marginalized'` for the joint marginal, or set `calibration_marginalize=False` |
 
 ## One marginalization primitive
 
@@ -114,10 +120,10 @@ With `calibration_marginalize=True` the batched spectral term is
 
 with `T(x)` built on `cal_lo`, `cal_hi`. The photometric term is unchanged.
 
-With `eline_mode='marginalized'` (flat prior) the line amplitudes are integrated out
+With `mode='marginalized'` (flat prior) the line amplitudes are integrated out
 with the same primitive. The line design is `G_eff` from `batched_eline_design`, with
 a column mask for lines that land outside the real grid. The line amplitudes are
-rescaled by the prior width, `a = eline_prior_sigma * a'`, so the prior is the unit
+rescaled by the prior width, `a = LineTreatment.prior_sigma * a'`, so the prior is the unit
 normal. The marginal is invariant under this change of variables, and the prior
 precision `1/eline_prior_sigma**2` is never formed, since it overflows float32 at
 F_nu scale. The reparametrization is one shared helper, `unit_line_prior` in
@@ -146,7 +152,7 @@ a leaf, if it changes a shape or a branch.
 
 The batched log-likelihood resolves its emission-line options through
 `resolve_data_term_options` in `tengri.inference.data_term`, the same table the per-galaxy
-`Fitter` uses, so `eline_mode` and `eline_prior_type` mean one thing on both paths. The
+`Fitter` uses, so `LineTreatment.mode` and `LineTreatment.prior_type` mean one thing on both paths. The
 spectral Gaussian terms are the `GaussianLikelihood` adapter (`presence_key="presence"`)
 when the spectrum is diagonal and `MultivariateGaussianLikelihood` (with the same
 `presence_key`, applied before the banded whitening) when it carries a factor, both read
@@ -187,7 +193,7 @@ the batched path does not yet call them directly.
   per-galaxy classes, padding at `rtol=1e-12`, one compile across covariances, the
   offsets refusal, and the float32 value and gradient at log10 M = 4.0.
 - 2026-10-31, #3117: analytic emission-line marginalization on the batched spectroscopic
-  path, and the exact joint of calibration and lines on both paths. `eline_mode="marginalized"`
+  path, and the exact joint of calibration and lines on both paths. `mode="marginalized"`
   with a flat prior is accepted, alone or with `calibration_marginalize=True`. The
   per-galaxy `CalibrationELineMarginalizedLikelihood` is the exact joint, replacing the
   sequential point-estimate composition (#2354). `marginalize_emission_lines` is a wrapper
@@ -240,7 +246,7 @@ the batched path does not yet call them directly.
   as in `tests/inference/test_profile_mass.py`), and requires the batched point to be no
   higher in the negative log-posterior where it is not; the Adam driver is pinned.
 
-- 2026-11-01, #3138: `eline_prior_type="model"` on the per-galaxy line-only marginalized
+- 2026-11-01, #3138: `prior_type="model"` on the per-galaxy line-only marginalized
   likelihood. Each line has a Gaussian prior centered on the model's attenuated line
   luminosity, `mu = f_ap L lambda_obs^2 / (4 pi d_L^2 c)`, with width `(10^dex - 1) mu`.
   The mapping is checked against the lines-on minus lines-off spectrum over the H-beta

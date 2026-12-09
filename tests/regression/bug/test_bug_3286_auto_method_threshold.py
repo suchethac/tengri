@@ -35,6 +35,7 @@ _N_LATENT = 10  # sits between a configured threshold of 5 and one of 50
 
 def _mock_fitter() -> Fitter:
     spec = MagicMock()
+    spec.eline_broad = False
     spec.n_free = _N_LATENT
     spec.n_latent = _N_LATENT
     spec.free_params = [f"p{i}" for i in range(_N_LATENT)]
@@ -131,7 +132,12 @@ def test_absent_defaults_files_raise(tmp_path, monkeypatch, probes, method):
 
 @pytest.mark.parametrize("method", ["auto", "mcmc"])
 def test_missing_threshold_key_raises(tmp_path, monkeypatch, probes, method):
+    # The user file is merged over the packaged one (#3647), so the key is
+    # absent only when the packaged file lacks it too.
     _write_user_defaults(tmp_path, monkeypatch, '[inference]\nmethod = "auto"\n')
+    packaged = tmp_path / "packaged.toml"
+    packaged.write_text('[inference]\nmethod = "auto"\n')
+    monkeypatch.setattr(defaults, "_PACKAGE_DEFAULTS", packaged)
     with pytest.raises(ConfigError, match="mcmc_auto_d"):
         _mock_fitter().run(method, key=jax.random.PRNGKey(0))
     assert sum(probes.values()) == 0

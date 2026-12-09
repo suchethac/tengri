@@ -160,8 +160,15 @@ from tengri.components.nebular._constants import (
     _LSUN_ERG,
 )
 from tengri.components.nebular._line_ingest import cloudy_labels_to_vacuum
+from tengri.components.nebular._params import (
+    DEFAULT_GAS_LOGCO,
+    DEFAULT_GAS_LOGNO,
+    DEFAULT_NEB_FESC,
+    DEFAULT_NEB_LOGU,
+)
 from tengri.components.nebular.ionizing_spectrum import _CLIP_RANGES, SEGMENT_EDGES
 from tengri.protocols.component import declared_default
+from tengri.utils.scale import pow10
 
 # Default path for the Feltre+2016 HDF5 grid. Honors $TENGRI_DATA_DIR (#1431).
 _DEFAULT_FELTRE_GRID_PATH = package_or_env_data_path("feltre_grid.h5")
@@ -381,11 +388,11 @@ def agn_nlr_cue(
     cue_backend,
     l_acc_erg: float | None = None,
     covering_fraction: float = 0.1,
-    neb_logU: float = -3.0,
+    neb_logU: float = DEFAULT_NEB_LOGU,
     gas_logn: float | None = None,
     gas_logz: float = 0.0,
-    gas_logno: float = 0.0,
-    gas_logco: float = 0.0,
+    gas_logno: float = DEFAULT_GAS_LOGNO,
+    gas_logco: float = DEFAULT_GAS_LOGCO,
     alpha_pl: float = -1.7,
     ionspec_params: dict | None = None,
     template_data=None,
@@ -813,7 +820,7 @@ class SynthesizerNLRBackend:
         log_ionU: float = -1.5,
         log_nH: float = 4.0,
         log_qh: float = 53.0,
-        neb_fesc: float = 0.0,
+        neb_fesc: float = DEFAULT_NEB_FESC,
         **_kwargs,
     ) -> tuple[jnp.ndarray, jnp.ndarray]:
         """Compute AGN NLR emission line luminosities via grid interpolation.
@@ -891,7 +898,8 @@ class SynthesizerNLRBackend:
 
         # Convert to linear luminosity and scale by Q_H and escape fraction
         # L_line = 10^(log_line_per_qh) × Q_H × (1 - fesc)  [L_sun]
-        line_lum = (10.0**log_line_per_qh_interp) * (10.0**log_qh) * (1.0 - neb_fesc)
+        # Only the Q_H scaling is taken in log10 (#3626); the escape factor multiplies linearly.
+        line_lum = pow10(log_line_per_qh_interp + log_qh) * (1.0 - neb_fesc)
 
         return grid.line_wavelengths_aa, line_lum
 
@@ -1285,12 +1293,12 @@ class FeltreNLRBackend:
     def predict_agn_nlr_lines(
         self,
         alpha_pl: float = -1.7,
-        neb_logU: float = -3.0,
+        neb_logU: float = DEFAULT_NEB_LOGU,
         neb_logn: float = 3.0,
         neb_logZ_gas: float = _LOG10_ZSUN,
         xi_d: float = 0.3,
         log_qh: float = 53.0,
-        neb_fesc: float = 0.0,
+        neb_fesc: float = DEFAULT_NEB_FESC,
         **_kwargs,
     ) -> tuple[jnp.ndarray, jnp.ndarray]:
         """Compute AGN NLR emission line luminosities via grid interpolation.
@@ -1348,8 +1356,11 @@ class FeltreNLRBackend:
 
         # L_Hβ = 10^{logHB_per_logq} × Q_H  [erg/s]
         # L_line = ratio × L_Hβ × (1 − fesc) / L_sun
-        l_hb_erg = (10.0**logHB_interp) * (10.0**log_qh)
-        line_lum = ratios_interp * l_hb_erg * (1.0 - neb_fesc) / _LSUN_ERG
+        # Only the Q_H scaling is taken in log10 (10**log_qh overflows float32, #3626); the
+        # bounded ratio and escape factors multiply linearly, so fesc = 1 gives exactly 0.
+        line_lum = (
+            ratios_interp * pow10(logHB_interp + log_qh - jnp.log10(_LSUN_ERG)) * (1.0 - neb_fesc)
+        )
 
         return self.grid.line_wavelengths_aa, line_lum
 
@@ -1368,16 +1379,16 @@ def agn_nlr_emission(
     l_acc_erg: float = 1e44,
     covering_fraction: float = 0.1,
     alpha_pl: float = -1.7,
-    neb_logU: float = -3.0,
+    neb_logU: float = DEFAULT_NEB_LOGU,
     gas_logn: float | None = None,
     gas_logz: float = 0.0,
-    gas_logno: float = 0.0,
-    gas_logco: float = 0.0,
+    gas_logno: float = DEFAULT_GAS_LOGNO,
+    gas_logco: float = DEFAULT_GAS_LOGCO,
     ionspec_params: dict | None = None,
     neb_logZ_gas: float | None = None,
     xi_d: float = 0.3,
     log_qh: float = 53.0,
-    neb_fesc: float = 0.0,
+    neb_fesc: float = DEFAULT_NEB_FESC,
     log_bh_mass: float = 8.0,
     log_eddington: float = -0.3,
     cosine_inclination: float = 0.2,

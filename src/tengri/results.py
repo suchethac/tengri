@@ -19,6 +19,7 @@ from tengri.citations import Citation, cite as _cite
 from tengri.inference.catalog_fitter import CatalogPosterior
 from tengri.inference.hierarchical import PopulationPosterior
 from tengri.inference.posterior import Posterior
+from tengri.utils.atomic_io import atomic_path
 
 __all__ = [
     "CatalogPosterior",
@@ -478,7 +479,7 @@ class FitResult:
         except ImportError:
             raise ImportError("save() requires h5py: pip install h5py") from None
 
-        with h5py.File(path, "w") as f:
+        with atomic_path(path) as tmp, h5py.File(tmp, "w") as f:
             # Root group for versioning
             grp = f.create_group("tengri_fitresult")
             grp.attrs["schema_version"] = RESULTS_SCHEMA_VERSION

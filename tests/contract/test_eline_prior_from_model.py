@@ -6,7 +6,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from tengri import DEFAULT, Fixed, Observation, SEDModel, Spectroscopy, Uniform
+from tengri import DEFAULT, Fixed, LineTreatment, Observation, SEDModel, Spectroscopy, Uniform
 from tengri.components.stellar.sps.dsps_wrapper import SSPData
 from tengri.observation.eline_marginalization import (
     ModelLinePrior,
@@ -398,21 +398,22 @@ def _catalog(absent=None):
 def _btemplate(ssp, *, free_ap=False, catalog=None, foreground=None):
     """Cue template with marginalized lines under the model-centered prior, free redshift."""
     spectroscopy = Spectroscopy(
-        wave_obs=jnp.asarray(_BW),
-        resolution=_BR,
-        resample="conserving",
-        eline_mode="marginalized",
-        eline_catalog=_catalog() if catalog is None else catalog,
-        eline_prior_type="model",
-        eline_prior_width_dex=_BWIDTH,
-        nebular_lines=False,
+        wave_obs=jnp.asarray(_BW), resolution=_BR, resample="conserving", nebular_lines=False
     )
     extra = {"eline_aperture_frac": Uniform(0.2, 3.0)} if free_ap else {}
     if foreground is not None:
         extra["foreground"] = foreground
     model = SEDModel.build(
         ssp_data=_fine_ssp(ssp),
-        observation=Observation(spectroscopy=spectroscopy),
+        observation=Observation(
+            spectroscopy=spectroscopy,
+            line_treatment=LineTreatment(
+                mode="marginalized",
+                catalog=_catalog() if catalog is None else catalog,
+                prior_type="model",
+                prior_width_dex=_BWIDTH,
+            ),
+        ),
         redshift=Uniform(0.0, 0.5),
         sfh={
             "type": "delayed",
@@ -440,7 +441,7 @@ def _per_galaxy_pieces(template, z, params):
         model_line_match,
     )
 
-    catalog = template.observation.spectroscopy.effective_catalog
+    catalog = template.observation.line_treatment.effective_catalog
     full = {**params, "redshift": z}
     prediction = {
         "spec_fnu": template.predict_spectrum(full),
@@ -632,7 +633,7 @@ def test_batched_unmatched_catalog_line_is_flat_on_both_paths(synthetic_ssp_wide
 
     with jax.enable_x64(True):
         template = _btemplate(synthetic_ssp_wide, catalog=_catalog(absent="OIII_5007"))
-        catalog = template.observation.spectroscopy.effective_catalog
+        catalog = template.observation.line_treatment.effective_catalog
         _, matched = model_line_match(template, np.asarray(catalog.independent_wavelengths))
         assert list(matched) == [True, False, True]
         for joint in (False, True):

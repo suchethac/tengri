@@ -29,7 +29,14 @@ import numpy as np
 from tengri.components.lyc import ionizing_mask, log10_lyc_luminosity, lyc_shares
 from tengri.components.nebular._constants import _LSUN_ERG
 from tengri.components.nebular._models import resolve_nebular_backend
-from tengri.components.nebular._shared import render_nebular_lines
+from tengri.components.nebular._params import (
+    DEFAULT_NEB_DIG_DELTA_LOGU,
+    DEFAULT_NEB_DIG_FRAC,
+    DEFAULT_NEB_FDUST_FRAC,
+    DEFAULT_NEB_FESC,
+    DEFAULT_NEB_FESC_LYA,
+)
+from tengri.components.nebular._shared import line_kinematics_for, render_nebular_lines
 from tengri.components.nebular.dig import (
     mix_dig_emission,
     mix_dig_grid_reconstruction,
@@ -47,6 +54,7 @@ from tengri.protocols.component import (
     SEDComponentConfig,
     SEDComponentState,
 )
+from tengri.utils.band_projection import BandSpec
 from tengri.utils.scale import log10_magnitude
 
 __all__ = ["NebularSEDComponent", "NebularSEDComponentConfig"]
@@ -232,6 +240,8 @@ class NebularSEDComponentState(SEDComponentState):
     name: str = "nebular"
     filter_waves: Any | None = None
     filter_trans: Any | None = None
+    #: BandSpec the cached passbands are integrated with (convention, sub-band scheme).
+    band_spec: Any | None = None
 
 
 @dataclass(frozen=True)
@@ -284,7 +294,10 @@ class NebularSEDComponent(TemplateThreading):
     # ``gas_*``) flow through the standard prefix-stripping path. Backends
     # silently ignore keys they don't consume. ``shock_*`` stays in the tuple
     # so the parameter partition of the nebular component is unchanged.
-    parameter_prefix: tuple[str, ...] = ("neb_", "shock_", "ionspec_", "gas_")
+    parameter_prefix: tuple[str, ...] = ("neb_", "shock_", "ionspec_", "gas_", "eline_")
+    #: The model's observation, whose kinematic groups give each rendered line its width
+    #: and offset (``line_kinematics_at``); ``None`` is a photometry-only model.
+    observation: Any | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         """Resolve the backend class from the config string once; the component keeps it."""
@@ -433,6 +446,7 @@ class NebularSEDComponent(TemplateThreading):
         wave_grid: jnp.ndarray | None = None,
         approx: Mapping[str, bool] | None = None,
         filters: tuple[tuple[jnp.ndarray, jnp.ndarray], ...] | None = None,
+        bands: BandSpec | None = None,
     ) -> NebularSEDComponentState:
         r"""Construct the backend handle and cache filters when wave_precomp on.
 
@@ -450,6 +464,11 @@ class NebularSEDComponent(TemplateThreading):
         cached_filter_waves = None
         cached_filter_trans = None
         if cache_filters:
+            if bands is None:
+                raise ValueError(
+                    "NebularSEDComponent.precompute: cached passbands need the observation's "
+                    "BandSpec; pass bands=."
+                )
             cached_filter_waves = tuple(jnp.asarray(fw) for fw, _ in filters)
             cached_filter_trans = tuple(jnp.asarray(ft) for _, ft in filters)
 
@@ -468,6 +487,7 @@ class NebularSEDComponent(TemplateThreading):
             name=self.name,
             filter_waves=cached_filter_waves,
             filter_trans=cached_filter_trans,
+            band_spec=bands if cache_filters else None,
         )
 
     def _common_backend_kwargs(self, state, params, log_z) -> dict:
@@ -511,14 +531,15 @@ class NebularSEDComponent(TemplateThreading):
             "log_z": log_z,
             "neb_logU": jnp.asarray(params.get("neb_logU", NEB_LOGU_DEFAULT)),
             "neb_logZ_gas": _neb_logZ_gas,
-            "neb_fesc": jnp.asarray(params.get("neb_fesc", 0.0)),
-            "neb_fesc_lya": jnp.asarray(params.get("neb_fesc_lya", 1.0)),
+            "neb_fesc": jnp.asarray(params.get("neb_fesc", DEFAULT_NEB_FESC)),
+            "neb_fesc_lya": jnp.asarray(params.get("neb_fesc_lya", DEFAULT_NEB_FESC_LYA)),
             # #2436: the fraction of the NON-escaping budget dust absorbs, not
             # the retired absolute share -- backends convert via `lyc_shares`.
-            "neb_fdust_frac": jnp.asarray(params.get("neb_fdust_frac", 0.0)),
-            # Intrinsic nebular line velocity dispersion → triweight line
-            # profile width (Prospector-style). Default 100 km/s.
-            "line_sigma_kms": jnp.asarray(params.get("neb_eline_sigma_kms", 100.0)),
+            "neb_fdust_frac": jnp.asarray(params.get("neb_fdust_frac", DEFAULT_NEB_FDUST_FRAC)),
+            # Width and offset of each rendered line, from the observation's kinematic
+            # groups (``eline_sigma_kms[_<group>]``, ``eline_delta_v_kms[_<group>]``),
+            # resolved where the backend knows its line wavelengths.
+            "line_sigma_kms": self._line_kinematics(params),
         }
         # Axes only some backends model (CB19's log_nH / log_CO / dNO / hbfrac).
         # Passed only to a backend that names them; a value absent from
@@ -529,6 +550,18 @@ class NebularSEDComponent(TemplateThreading):
             if _name in params:
                 common_kwargs[_name] = jnp.asarray(params[_name])
         return common_kwargs
+
+    def _line_kinematics(self, params):
+        """The backend's per-line width and offset: groups matched on its concrete catalog."""
+        from tengri.forward.properties import static_line_wavelengths
+
+        catalog = (
+            None
+            if self.backend is None
+            # The render is always the full catalog.
+            else static_line_wavelengths(self.backend, True)
+        )
+        return line_kinematics_for(params, self.observation, catalog)
 
     def _stellar_log_z(self, state, params):
         """Present-day stellar ``log10(Z)`` (absolute) that the backends consume.
@@ -743,8 +776,8 @@ class NebularSEDComponent(TemplateThreading):
         # it, a snapshot taken here (~80 lines above the cue branch) missed
         # ``cue_population``, and the DIG call fell back to Cue's
         # population-independent defaults.
-        _dig_frac = params.get("neb_dig_frac", 0.0)
-        _dig_delta_logU = params.get("neb_dig_delta_logU", -1.0)
+        _dig_frac = params.get("neb_dig_frac", DEFAULT_NEB_DIG_FRAC)
+        _dig_delta_logU = params.get("neb_dig_delta_logU", DEFAULT_NEB_DIG_DELTA_LOGU)
 
         # FAST path (#950): with a per-Q_H grid attached, the nebular photometry
         # (this apply) and the emission lines (predict_line_fluxes) reconstruct
@@ -792,13 +825,12 @@ class NebularSEDComponent(TemplateThreading):
             # (HII only, DIG inactive by the config check), kept as two halves so the line
             # share can be published for the spectrum-only line removal.
             split_kwargs = dict(call)
-            line_sigma_aa = split_kwargs.pop("line_sigma_aa", 0.0)
             line_sigma_kms = split_kwargs.pop("line_sigma_kms", 0.0)
             cont_lsun, line_wav, line_lum = self.backend.predict_nebular_split(
                 **split_kwargs, template_data=template_data
             )
             lines_lsun = render_nebular_lines(
-                line_wav, line_lum, split_kwargs["ssp_wave"], line_sigma_aa, line_sigma_kms
+                line_wav, line_lum, split_kwargs["ssp_wave"], line_sigma_kms
             )
             total_lsun = cont_lsun + lines_lsun
             # CueBackend.lsun_erg: the L_sun the network was trained on, the
@@ -1085,7 +1117,14 @@ class NebularSEDComponent(TemplateThreading):
             else:
                 nebular_phot_lnu_precomp = jnp.asarray(
                     [
-                        lnu_filter_integral(nebular_sed, state.wave, fw, ft, redshift=z)
+                        lnu_filter_integral(
+                            nebular_sed,
+                            state.wave,
+                            fw,
+                            ft,
+                            redshift=z,
+                            convention=self._state.band_spec.convention,
+                        )
                         for fw, ft in zip(
                             self._state.filter_waves,
                             self._state.filter_trans,
@@ -1101,7 +1140,14 @@ class NebularSEDComponent(TemplateThreading):
                 # physical quantity from the exact path (769 % in des_g at z=0.5).
                 derived_overrides["nebular_restband_lnu_precomp"] = jnp.asarray(
                     [
-                        lnu_filter_integral(nebular_sed, state.wave, fw, ft, redshift=0.0)
+                        lnu_filter_integral(
+                            nebular_sed,
+                            state.wave,
+                            fw,
+                            ft,
+                            redshift=0.0,
+                            convention=self._state.band_spec.convention,
+                        )
                         for fw, ft in zip(
                             self._state.filter_waves,
                             self._state.filter_trans,
@@ -1134,7 +1180,7 @@ class NebularSEDComponent(TemplateThreading):
         # balance against the nebular emission. Attenuate stellar LyC by
         # ``fesc`` here so the SED reflects "stellar LyC × fesc + nebular
         # ∝ (1 − fesc)" globally.
-        neb_fesc = jnp.asarray(params.get("neb_fesc", 0.0))
+        neb_fesc = jnp.asarray(params.get("neb_fesc", DEFAULT_NEB_FESC))
         # Publish the stellar-LyC survival fraction so the two-component dust
         # component: which rebuilds the stellar SED from the *unmasked* per-age
         # ``lnu_age`` cube: can apply the same fesc absorption. Masking only
@@ -1171,7 +1217,7 @@ class NebularSEDComponent(TemplateThreading):
         # NON-escaping budget, so the absolute share downstream consumers
         # need is derived through the one shared ``lyc_shares`` helper
         # (``_recombination_coeffs.py``), not read off the raw parameter.
-        neb_fdust_frac = jnp.asarray(params.get("neb_fdust_frac", 0.0))
+        neb_fdust_frac = jnp.asarray(params.get("neb_fdust_frac", DEFAULT_NEB_FDUST_FRAC))
         _, neb_fdust, _ = lyc_shares(neb_fesc, neb_fdust_frac)
         derived_overrides["lyc_fdust"] = neb_fdust
 

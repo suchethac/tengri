@@ -35,6 +35,7 @@ from tengri.config.exceptions import (
 )
 from tengri.inference._sample_utils import _mean_params, _vmap_samples_to_physical
 from tengri.inference.backends._psis import pareto_k_threshold
+from tengri.inference.curvature import require_finite_derivatives
 from tengri.inference.importance import StudentTProposal, importance_sample
 from tengri.inference.newton import _loss_derivatives_jit, newton_polish
 
@@ -44,6 +45,17 @@ from tengri.inference.newton import _loss_derivatives_jit, newton_polish
 # DRW-field population: converged fits scored 0.0005-0.075, under-converged
 # ones 1.3 upward (issue #1537).
 DEFAULT_STATIONARITY_TOL = 0.1
+
+_NONFINITE_CONTEXT = (
+    "Laplace approximation refused: there is no covariance or evidence to report. Fix the "
+    "named parameter(s), or use a gradient-free method such as method='nss'"
+)
+
+#: Covariance accuracy float32 Laplace promises, relative. The float32 covariance error is
+#: of order (machine epsilon) x (condition number of the Hessian), so a fit whose estimate
+#: exceeds this takes its curvature in float64. Measured: the spectroscopic fixture
+#: (epsilon x condition = 0.22) differs from float64 by 3.1 % to 9.5 % in covariance.
+FLOAT32_COVARIANCE_BAR = 0.05
 
 # Gradient max-norm at which the Newton polish stops. Far below any reporting
 # tolerance: the polish is for reaching the mode, not for passing the check.
@@ -119,8 +131,8 @@ def _regularize_hessian(hessian, min_eigenvalue, regularize=True):
             f"directions the data determine least well. Smallest unclipped "
             f"eigenvalue is {smallest_unclipped:.4g}. If a clipped direction is "
             f"an exact degeneracy (two parameters entering the model only in "
-            f"combination, as met_alpha_fe and met_logzsol do, #1095), hold "
-            f"one of the pair Fixed rather than lowering the floor.",
+            f"combination), hold one of the pair Fixed rather than lowering the "
+            f"floor.",
             LaplaceVarianceCeilingWarning,
             stacklevel=3,
             n_clipped=n_clipped,
@@ -269,6 +281,44 @@ def _importance_check(
     return samples_flat, diagnostics
 
 
+def _expansion_in_float64(error, *, model, **kwargs):
+    """Redo the expansion in float64 when float32 cannot resolve the curvature.
+
+    The Hessian, its inverse and the draws all come from the same float64 pass of
+    :func:`run_laplace`; the samples and parameters are returned in the caller's dtype.
+    The decline is recorded on the model's record, and on ``diagnostics`` where the model
+    has none.
+    """
+    reason = (
+        f"float32 cannot resolve the Hessian: machine epsilon times its condition number "
+        f"is {error:.2g}, above the {FLOAT32_COVARIANCE_BAR:.0%} covariance bar, so the "
+        f"expansion was computed in float64"
+    )
+    if hasattr(model, "record_decline"):
+        model.record_decline("laplace", "float32_curvature", reason)
+
+    def as_float64(tree):
+        def cast(leaf):
+            leaf = jnp.asarray(leaf)
+            return leaf.astype(jnp.float64) if jnp.issubdtype(leaf.dtype, jnp.floating) else leaf
+
+        return jax.tree.map(cast, tree)
+
+    with jax.enable_x64(True):
+        posterior = run_laplace(
+            model=model,
+            **{
+                **kwargs,
+                "data_args": as_float64(kwargs["data_args"]),
+                "position": as_float64(jnp.asarray(kwargs["position"])),
+            },
+        )
+    posterior.samples = jax.tree.map(lambda a: a.astype(jnp.float32), posterior.samples)
+    posterior.params = jax.tree.map(lambda a: a.astype(jnp.float32), posterior.params)
+    posterior.diagnostics["float32_curvature_decline"] = reason
+    return posterior
+
+
 def run_laplace(
     *,
     key,
@@ -282,10 +332,11 @@ def run_laplace(
     regularize=True,
     min_eigenvalue=1e-6,
     stationarity_tol=DEFAULT_STATIONARITY_TOL,
-    newton_steps=2,
+    newton_steps=20,
     importance_draws=0,
     importance_df=5.0,
     verbose=True,
+    log_evidence_normalization=0.0,
 ):
     """Run Laplace approximation from a MAP estimate.
 
@@ -321,7 +372,8 @@ def run_laplace(
     newton_steps : int, optional
         Maximum number of damped saddle-free Newton polish steps taken from the
         expansion point before the expansion (see Notes). ``0`` disables the
-        polish. Default 2.
+        polish. Default 20; the polish stops at the first round that raises nothing, so
+        a converged endpoint takes one.
     importance_draws : int, optional
         Number of Student-t proposal draws for the importance check (see Notes).
         ``0`` disables the check and the samples are Gaussian. A positive value
@@ -331,6 +383,9 @@ def run_laplace(
         check. Default 5.0.
     verbose : bool
         Print progress.
+    log_evidence_normalization : float, optional
+        Gaussian normalization the log-likelihood omits [nats], added to the reported
+        ``log_evidence`` and ``log_evidence_is`` (#3427). Default 0.
 
     Returns
     -------
@@ -448,6 +503,9 @@ def run_laplace(
 
     # Loss gradient and exact Hessian at the optimizer's endpoint.
     grad_flat, hessian = _loss_derivatives_jit(logdensity_fn, theta_flat, data_args)
+    require_finite_derivatives(
+        {"gradient": grad_flat, "Hessian": hessian}, unravel_fn, context=_NONFINITE_CONTEXT
+    )
 
     # Decrement at the endpoint, before any polish, on the raw spectrum.
     initial_eigenvalues, initial_eigenvectors = jnp.linalg.eigh(hessian)
@@ -466,8 +524,36 @@ def run_laplace(
             loss_grad=grad_flat,
             loss_hessian=hessian,
         )
+        require_finite_derivatives(
+            {"gradient": grad_flat, "Hessian": hessian}, unravel_fn, context=_NONFINITE_CONTEXT
+        )
     if verbose:
         print(f"  Newton polish: {n_newton_accepted} step(s) accepted")
+
+    if hessian.dtype == jnp.float32:
+        eigenvalues = np.asarray(jnp.linalg.eigvalsh(hessian), dtype=float)
+        error = float(jnp.finfo(jnp.float32).eps) * np.max(np.abs(eigenvalues))
+        error = error / eigenvalues.min() if eigenvalues.min() > 0 else np.inf
+        if error > FLOAT32_COVARIANCE_BAR:
+            return _expansion_in_float64(
+                error,
+                model=model,
+                key=key,
+                logdensity_fn=logdensity_fn,
+                data_args=data_args,
+                position=theta_flat,
+                unravel_fn=unravel_fn,
+                to_physical_fn=to_physical_fn,
+                n_samples=n_samples,
+                regularize=regularize,
+                min_eigenvalue=min_eigenvalue,
+                stationarity_tol=stationarity_tol,
+                newton_steps=newton_steps,
+                importance_draws=importance_draws,
+                importance_df=importance_df,
+                verbose=verbose,
+                log_evidence_normalization=log_evidence_normalization,
+            )
 
     (
         _eigenvalues_raw,
@@ -550,6 +636,7 @@ def run_laplace(
             importance_draws=int(importance_draws),
             importance_df=importance_df,
         )
+        importance_diagnostics["log_evidence_is"] += log_evidence_normalization
     else:
         # Draw samples from N(theta_MAP, H^{-1})
         samples_flat = jax.random.multivariate_normal(key, theta_flat, cov, shape=(n_samples,))
@@ -563,7 +650,9 @@ def run_laplace(
     # parameter and tilt model comparison toward higher-D models.
     loss_at_map = -float(logdensity_fn(theta_flat, data_args))
     log_det_h = jnp.sum(jnp.log(eigenvalues_clipped))
-    log_evidence = -loss_at_map - 0.5 * log_det_h
+    # The sampler's log-likelihood omits the Gaussian normalization; the published value adds
+    # it so it is the evidence of the exact density (#3427).
+    log_evidence = -loss_at_map - 0.5 * log_det_h + log_evidence_normalization
 
     if verbose:
         print(f"  Loss at MAP: {loss_at_map:.2f}")
@@ -594,6 +683,7 @@ def run_laplace(
             "newton_decrement_initial": decrement_initial,
             "newton_steps_accepted": n_newton_accepted,
             "grad_norm_at_expansion": grad_norm,
+            "curvature_dtype": str(hessian.dtype),
             **importance_diagnostics,
         },
         loss_history=None,

@@ -38,6 +38,7 @@ from tengri import (
 )
 from tengri.observation.banded import gaussian_resolution_bands
 from tengri.observation.line_list import LineList
+from tengri.observation.line_treatment import LineTreatment
 
 wave = np.linspace(4000.0, 7500.0, 600)
 resolution = 2000.0 + 3000.0 * (wave - 3600.0) / (9800.0 - 3600.0)
@@ -46,16 +47,18 @@ spectroscopy = Spectroscopy(
     resolution=resolution,
     resolution_matrix=gaussian_resolution_bands(jnp.asarray(wave), resolution, 11),
     resample="conserving",
-    eline_mode="marginalized",
-    eline_catalog=LineList.default_optical(),
-    eline_prior_sigma=1e-27,
-    eline_prior_type="flat",
-    eline_broad=False,
+)
+line_treatment = LineTreatment(
+    mode="marginalized",
+    catalog=LineList.default_optical(),
+    prior_sigma=1e-27,
+    prior_type="flat",
 )
 template = SEDModel.build(
     ssp_data=ssp,
     observation=Observation(
         spectroscopy=spectroscopy,
+        line_treatment=line_treatment,
         photometry=Photometry.from_names(["sdss_g", "sdss_r", "sdss_i"]),
     ),
     sfh={
@@ -159,16 +162,16 @@ weight and do not change the likelihood of any real pixel.
 
 ## Emission lines and calibration
 
-**Emission lines.** `eline_mode` sets how the catalog lines enter the likelihood. `"fitted"`
-samples each amplitude. `"marginalized"` with `eline_prior_type="flat"` integrates the amplitudes
+**Emission lines.** `LineTreatment.mode` sets how the catalog lines enter the likelihood. `"fitted"`
+samples each amplitude. `"marginalized"` with `prior_type="flat"` integrates the amplitudes
 out analytically, so no line parameters are sampled. The marginal is exact for a Gaussian
 amplitude prior and a linear design. Use `"marginalized"` for catalog-wide fits where the line
 amplitudes are nuisance parameters.
 
-**Model-centered line prior.** `Spectroscopy(eline_mode="marginalized", eline_prior_type="model")`
+**Model-centered line prior.** `Spectroscopy(mode="marginalized", prior_type="model")`
 replaces the flat prior with a Gaussian on each line amplitude, centered on the model's own
 prediction for that line. The prediction is carried through the same projection as the continuum,
-including the dust and the Milky Way foreground. The width is `eline_prior_width_dex`, in dex
+including the dust and the Milky Way foreground. The width is `LineTreatment.prior_width_dex`, in dex
 (default 0.3). The parameter `eline_aperture_frac` scales the prior mean by the fraction of the
 line flux that falls inside the fiber. It is `Fixed(1.0)` by default, and
 `SEDModel.build(eline_aperture_frac=...)` frees it or sets it to a prior. The prior works with the
@@ -193,7 +196,7 @@ Cue's emission appends H11 to H50 at the Case-B ratios of Storey and Hummer (199
 calibration polynomial out of the spectral term, with the prior width `cal_prior_sigma`. The
 joint marginal of calibration and lines is exact, so the two marginals are not applied one after
 the other. The calibration marginal requires `calibration_order=0` in the template, and the
-combination with fitted lines (`eline_mode="fitted"`) is refused. Use `"marginalized"` lines
+combination with fitted lines (`mode="fitted"`) is refused. Use `"marginalized"` lines
 with it.
 
 **Per-segment calibration scales.** For a spectrum made of several camera segments, give the
@@ -260,7 +263,7 @@ The numbers come from 12 mock spectra fit two ways on one machine: the per-galax
 `Fixed(z)` build of the template, and the batched stack on the free-redshift template. The mocks
 have 560, 600 or 640 pixels over 4000 to 7500 angstrom, banded resolution R = 300, a 5 percent
 calibration tilt and three injected emission lines (H beta, [O III] 5007 and H alpha). The model is
-a DPL star formation history with the mass free, `eline_mode="marginalized"`, and
+a DPL star formation history with the mass free, `mode="marginalized"`, and
 `calibration_marginalize=True` with `cal_n_poly=3`. The batched path used `quantum=64`, which gives
 two buckets: 4 galaxies at 576 padded pixels and 8 at 640.
 
@@ -345,10 +348,15 @@ Each limit below names what to do instead.
 
 - **A template covariance.** Give each `GalaxySpectrum` its own `covariance=BandedMatrix` and
   build the template without one.
-- **Student-t noise and a calibration floor.** The batched likelihood is Gaussian with no floor.
-  Use Gaussian noise.
-- **The Cloudy line prior and broad lines.** Use `eline_prior_type="flat"` or `"model"` and
-  `eline_broad=False`, or `eline_mode="fitted"` or `"off"`.
+- **Student-t noise and a calibration floor.** The batched likelihood is Gaussian with no floor,
+  and a template with `NoiseModel(student_t_dof=...)` or a nonzero `calibration_floor` is
+  refused. Use the per-galaxy `Fitter`, which takes both with marginalized calibration and
+  marginalized lines: a floor gives an exact marginal, and Student-t noise gives a Laplace
+  approximation at the iteratively reweighted least-squares mode (a pixel covariance makes it
+  one multivariate Student-t).
+- **The Cloudy line prior.** Use `prior_type="flat"` or `"model"`, or `mode="fitted"`
+  or `"off"`. Lines in kinematic groups (`LineTreatment.kinematics`) are fitted on the batch as on the
+  per-galaxy `Fitter`, each line at its group's width and offset.
 - **Spectral indices.** Use the per-galaxy `Fitter`.
 - **Gaussian-process star formation histories.** Use a parametric history with the batch, or the
   per-galaxy `Fitter` for a Gaussian-process history.

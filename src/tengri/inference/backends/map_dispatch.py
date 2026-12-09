@@ -18,10 +18,11 @@ import numpy as np
 from jax.flatten_util import ravel_pytree
 from jax.scipy.optimize import minimize as _jax_minimize
 
-from tengri.config.exceptions import warn_measured
+from tengri.config.exceptions import NonFiniteGradientError, warn_measured
 from tengri.inference._model_cache import _default_owner as _model_cache_owner
 from tengri.inference.context import InferenceContext
-from tengri.inference.lbfgs_driver import lbfgs_to_gtol
+from tengri.inference.curvature import nonfinite_parameter_names
+from tengri.inference.lbfgs_driver import BoundLoss, lbfgs_to_gtol
 from tengri.inference.likelihoods.gaussian import inv_noise_std
 from tengri.inference.map_stationarity import (
     MAP_DECREMENT_BAR,
@@ -134,6 +135,46 @@ def _reject_nonfinite_map(params: dict) -> None:
         f"an initialization gives a posterior of NaN with NaN R-hat, which raises "
         f"nothing and silently disarms any convergence check. Inspect data scaling "
         f"and prior bounds, or pass an explicit finite `init_from`."
+    )
+
+
+def _reject_nonfinite_map_gradient(grad_flat, unravel_fn, *, n_iterations, loss, message) -> None:
+    """Refuse a MAP stop where the objective's gradient is non-finite (#3546).
+
+    scipy's L-BFGS-B abandons its line search on a NaN gradient and hands back the
+    point it holds, after 0 iterations when the start is already affected. That
+    point is the start, not an optimum, and the Hessian there is NaN, so every
+    consumer of the MAP point (Laplace, sampler initialization) inherits it.
+
+    Parameters
+    ----------
+    grad_flat : array_like, shape (D,)
+        Gradient of the objective at scipy's stopping point, in the flat coordinates.
+    unravel_fn : callable
+        Maps a flat ``(D,)`` vector to the parameter dict.
+    n_iterations : int
+        Iterations scipy completed.
+    loss : float
+        Objective at the stopping point [nats].
+    message : str
+        scipy's termination message.
+
+    Raises
+    ------
+    NonFiniteGradientError
+        If any gradient coordinate is NaN or infinite, naming the parameters.
+    """
+    nonfinite = ~np.isfinite(np.asarray(grad_flat, dtype=float))
+    if not nonfinite.any():
+        return
+    names = nonfinite_parameter_names(nonfinite, unravel_fn)
+    raise NonFiniteGradientError(
+        f"MAP cannot be optimized: the gradient of the objective with respect to "
+        f"{', '.join(repr(name) for name in names)} is non-finite at the point where "
+        f"L-BFGS stopped after {n_iterations} iteration(s) (objective {loss:.6g}, scipy "
+        f"reported {message!r}). That point is not an optimum. Fix the named "
+        f"parameter(s), or use a gradient-free method such as method='nss'.",
+        parameters=names,
     )
 
 
@@ -264,13 +305,37 @@ def _get_or_build_map_fns(model, loss_fn, optimizer, learning_rate):
 # ── scipy quasi-Newton path (single-galaxy, no JAX compilation for optimizer)
 
 
-def _flat_map_loss(loss_fn, data_args, unravel_fn):
-    """Return ``flat_loss(vec)``, the negative log-posterior of a flat standardized vector."""
+def _flat_map_loss(loss_fn, unravel_fn):
+    """Return ``flat_loss(vec, data)``, the negative log-posterior of a flat standardized vector.
 
-    def flat_loss(vec):
+    The data is an argument, not a closure, so the compiled certificate is reused for
+    every dataset of the same shape (#3530).
+    """
+
+    def flat_loss(vec, data_args):
         return loss_fn(unravel_fn(vec), data_args)
 
     return flat_loss
+
+
+def _certificate_loss(model, loss_fn, init_params):
+    """The certificate's flat objective, built once per model, loss and parameter structure.
+
+    A fresh closure per call would miss the compiled-derivative cache, so every warm MAP
+    run re-traced and reloaded its executable from the persistent compile cache (#3530).
+    The entry lives in the model's cache beside ``loss_fn``, which it holds.
+    """
+    _, unravel_fn = ravel_pytree(init_params)
+    leaves = jax.tree_util.tree_leaves(init_params)
+    structure = (
+        jax.tree_util.tree_structure(init_params),
+        tuple((jnp.shape(leaf), str(jnp.result_type(leaf))) for leaf in leaves),
+    )
+    memo = _model_cache_owner.get_or_compile_model(model).setdefault("map_certificate_loss", {})
+    key = (id(loss_fn), structure)
+    if key not in memo:
+        memo[key] = _flat_map_loss(loss_fn, unravel_fn)
+    return memo[key]
 
 
 def _run_map_scipy(
@@ -286,7 +351,6 @@ def _run_map_scipy(
     verbose,
     verbose_steps=False,
     print_every=50,
-    certify_loss=None,
 ):
     """MAP optimization via scipy quasi-Newton solvers.
 
@@ -389,17 +453,36 @@ def _run_map_scipy(
     wall_time = time.time() - t0
 
     _reject_nonfinite_map(unravel_fn(jnp.asarray(result.x)))
-
-    if certify_loss is None:
-        certify_loss = _flat_map_loss(loss_fn, data_args, unravel_fn)
-
-    x_final, final_loss, grad_norm, decrement, converged, attempts, reason = _certify_map_point(
-        certify_loss,
-        jnp.asarray(result.x),
-        scipy_success=bool(result.success),
-        n_steps=n_steps,
-        gtol=tol,
+    loss_stop, grad_stop = grad_fn(unravel_fn(jnp.asarray(result.x)), data_args)
+    _reject_nonfinite_map_gradient(
+        ravel_pytree(grad_stop)[0],
+        unravel_fn,
+        n_iterations=int(result.nit),
+        loss=float(loss_stop),
+        message=str(result.message),
     )
+
+    certify_loss = _certificate_loss(context.model, loss_fn, init_params)
+    # A converged stop needs no certificate: scipy's point is the answer (#3530). The
+    # certificate is called only when this gate says its check is needed.
+    x_scipy = jnp.asarray(result.x)
+    accepted = _scipy_stop_accepted(
+        certify_loss, x_scipy, scipy_success=bool(result.success), gtol=tol, data=data_args
+    )
+    if accepted is not None:
+        final_loss, grad_norm = accepted
+        x_final, decrement, converged, attempts, reason = x_scipy, None, True, 1, None
+    else:
+        x_final, final_loss, grad_norm, decrement, converged, attempts, reason = (
+            _certify_map_point(
+                certify_loss,
+                x_scipy,
+                scipy_success=bool(result.success),
+                n_steps=n_steps,
+                gtol=tol,
+                data=data_args,
+            )
+        )
     if reason == "hessian_not_finite":
         warn_measured(
             f"MAP point not certified: the Hessian at the returned point has non-finite "
@@ -519,13 +602,38 @@ def _accept_round(candidate, best, bar: float) -> bool:
     return candidate.stationary and candidate.nlp - best.nlp <= bar
 
 
-def _certify_map_point(flat_loss, x, *, scipy_success, n_steps, gtol):
+def _bind_data(flat_loss, data):
+    """``flat_loss`` bound to ``data`` as a traced argument (see :class:`BoundLoss`).
+
+    Each continuation round binds afresh, but the compiled driver keys on ``flat_loss`` and
+    the data shapes, so the rounds share one program (#3530).
+    """
+    return BoundLoss(flat_loss, data)
+
+
+def _scipy_stop_accepted(flat_loss, x, *, scipy_success, gtol, data=None):
+    """``(nlp, grad_norm)`` at scipy's stop when it is accepted without a certificate.
+
+    Accepted when scipy reported success and max |grad| at ``x`` is below ``gtol``;
+    ``None`` otherwise, meaning the Newton-decrement certificate must decide.
+    """
+    value_and_grad, _ = compiled_derivatives(flat_loss)
+    value, grad = value_and_grad(x, data)
+    if scipy_success and float(jnp.max(jnp.abs(grad))) < gtol:
+        return float(value), float(jnp.linalg.norm(grad))
+    return None
+
+
+def _certify_map_point(flat_loss, x, *, scipy_success, n_steps, gtol, data=None):
     """Return the point to report after scipy's stop, continuing with the shared driver if needed.
 
     Parameters
     ----------
     flat_loss : callable
-        ``flat_loss(vec) -> scalar``, the negative log-posterior of a flat standardized vector.
+        ``flat_loss(vec) -> scalar``, the negative log-posterior of a flat standardized vector,
+        or ``flat_loss(vec, data)`` when ``data`` is given.
+    data : pytree, optional
+        The dataset, passed to ``flat_loss`` as a traced argument.
     x : jax.Array, shape (D,)
         scipy's stopping point.
     scipy_success : bool
@@ -574,11 +682,13 @@ def _certify_map_point(flat_loss, x, *, scipy_success, n_steps, gtol):
     is returned, converged when it is genuinely stationary, otherwise with
     ``reason="precision_limit"``. Float64 keeps its continuation rounds.
     """
-    value_and_grad, _ = compiled_derivatives(flat_loss)
-    value, grad = value_and_grad(x)
-    if scipy_success and float(jnp.max(jnp.abs(grad))) < gtol:
-        return x, float(value), float(jnp.linalg.norm(grad)), None, True, 1, None
-    stat = stationarity(flat_loss, x)
+    accepted = _scipy_stop_accepted(
+        flat_loss, x, scipy_success=scipy_success, gtol=gtol, data=data
+    )
+    if accepted is not None:
+        nlp, grad_norm = accepted
+        return x, nlp, grad_norm, None, True, 1, None
+    stat = stationarity(flat_loss, x, data)
     attempts = 1
     if scipy_success and stat.stationary:
         return x, stat.nlp, stat.grad_norm, stat.decrement, True, attempts, None
@@ -606,9 +716,9 @@ def _certify_map_point(flat_loss, x, *, scipy_success, n_steps, gtol):
     for _ in range(_MAP_CONTINUATION_ROUNDS):
         if not best.hessian_finite:
             break
-        x, _, _ = lbfgs_to_gtol(flat_loss, best_x, n_steps=n_steps, gtol=gtol)
+        x, _, _ = lbfgs_to_gtol(_bind_data(flat_loss, data), best_x, n_steps=n_steps, gtol=gtol)
         attempts += 1
-        stat = stationarity(flat_loss, x)
+        stat = stationarity(flat_loss, x, data)
         if not _accept_round(stat, best, _round_off_bar(best.nlp, dtype)):
             # The next round would start from the same best point, and lbfgs_to_gtol is
             # deterministic (bytes identical, float32 and float64), so it would replay this one.
@@ -804,28 +914,29 @@ def _run_map_multistart_scipy(
 
     keys = jax.random.split(key, n_restarts)
     results = []
-    certify_loss = None
+    refusals: list[NonFiniteGradientError] = []
     t0 = time.time()
     for k in keys:
         init_params = context.initial_params(k, init_from=None)
-        if certify_loss is None:
-            # One objective for every restart: the restarts share a pytree structure, so
-            # the first restart's unravel serves all, and the certificate compiles once.
-            certify_loss = _flat_map_loss(loss_fn, data_args, ravel_pytree(init_params)[1])
-        results.append(
-            _run_map_scipy(
-                context,
-                init_params=init_params,
-                grad_fn=context.grad_fn,
-                loss_fn=loss_fn,
-                data_args=data_args,
-                optimizer=optimizer,
-                n_steps=n_steps,
-                tol=tol,
-                verbose=False,
-                certify_loss=certify_loss,
+        try:
+            results.append(
+                _run_map_scipy(
+                    context,
+                    init_params=init_params,
+                    grad_fn=context.grad_fn,
+                    loss_fn=loss_fn,
+                    data_args=data_args,
+                    optimizer=optimizer,
+                    n_steps=n_steps,
+                    tol=tol,
+                    verbose=False,
+                )
             )
-        )
+        except NonFiniteGradientError as error:
+            # One start with a non-finite gradient is a diverged restart; the others decide.
+            refusals.append(error)
+    if not results:
+        raise refusals[-1]
     final_losses = jnp.asarray([float(r.diagnostics["final_loss"]) for r in results])
     best = int(_best_finite_restart(final_losses))
     winner = results[best]
@@ -1395,6 +1506,7 @@ def run_laplace(context, *, key, init_from=None, n_map_steps=1000, **kwargs):
         unravel_fn=unravel_fn,
         to_physical_fn=context.to_physical,
         model=context.model,
+        log_evidence_normalization=context.log_evidence_normalization,
         **kwargs,
     )
 

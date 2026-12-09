@@ -18,11 +18,26 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 
 from tengri.inference._prediction import _build_prediction, _resolve_measured_line_defs
-from tengri.inference.likelihoods.gaussian import inv_noise_std, standardized_residual
+from tengri.inference.channels import (
+    NoiseSpec,
+    Predictions,
+    has_student_t_marginal,
+    log_normalization,
+    mode_summary,
+    score,
+    selected_channels,
+    validate,
+)
+from tengri.inference.likelihoods.gaussian import inv_noise_std
+from tengri.inference.likelihoods.noise_spec import ColumnBuilders, noise_spec_of
+from tengri.inference.likelihoods.protocol import log_normalization_of
+from tengri.observation.banded import banded_cholesky
+from tengri.observation.line_treatment import LineTreatment
 
 __all__ = [
     "DataTerm",
@@ -55,6 +70,9 @@ class DataTermOptions:
         Line-amplitude prior, ``"flat"`` or ``"model"``. ``None`` takes the config's value.
     use_components : bool, optional
         Route the forward model through its component-split path.
+    eline_band_columns : bool, optional
+        The emission lines have columns in the photometric bands (see
+        :func:`line_column_decline`).
 
     Notes
     -----
@@ -68,6 +86,7 @@ class DataTermOptions:
     eline_marginalize: bool | None = None
     eline_prior_type: str | None = None
     use_components: bool = False
+    eline_band_columns: bool = False
 
     @classmethod
     def from_fitter(cls, fitter: Any) -> DataTermOptions:
@@ -91,6 +110,7 @@ class DataTermOptions:
             eline_marginalize=getattr(fitter, "_eline_marginalize", None),
             eline_prior_type=getattr(fitter, "_eline_prior_type", None),
             use_components=bool(getattr(fitter, "use_components", False)),
+            eline_band_columns=bool(getattr(fitter, "_eline_band_columns", False)),
         )
 
 
@@ -153,6 +173,7 @@ class DataTermContext:
     eline_independent_wavelengths: Any
     eline_constraint_matrix: Any
     eline_amplitude_names: list
+    eline_band_columns: bool = False
 
     @classmethod
     def from_fitter(cls, fitter: Any) -> DataTermContext:
@@ -190,6 +211,7 @@ class DataTermContext:
             eline_independent_wavelengths=fitter._eline_independent_wavelengths,
             eline_constraint_matrix=fitter._eline_constraint_matrix,
             eline_amplitude_names=fitter._eline_amplitude_names,
+            eline_band_columns=getattr(fitter, "_eline_band_columns", False),
         )
 
 
@@ -221,6 +243,9 @@ class DataTerm:
     options: DataTermOptions
     cache_key: tuple
     _log_lik: Callable = field(repr=False)
+    _log_norm: Callable | None = field(repr=False, default=None)
+    noise: NoiseSpec | None = None
+    _predict: Callable | None = field(repr=False, default=None)
 
     def log_prob(self, params: Mapping, data_args: Mapping):
         """Evaluate ``log p(d | params)``.
@@ -238,6 +263,77 @@ class DataTerm:
             Log-likelihood [nats], rank 0.
         """
         return self._log_lik(params, data_args)
+
+    def predictions(self, params: Mapping, data_args: Mapping) -> Predictions:
+        """The model observables :func:`~tengri.inference.channels.score` reads.
+
+        Parameters
+        ----------
+        params : dict
+            Resolved physical parameters, free and fixed, with mirrors merged.
+        data_args : dict
+            The traced data bundle, with the same structure as ``self.data_args``.
+
+        Returns
+        -------
+        Predictions
+            Band, line, spectrum and design-column observables at ``params``. Together with
+            ``data_args`` and :attr:`noise` they give ``log_prob`` through ``score``.
+
+        Raises
+        ------
+        ValueError
+            If the term wraps a likelihood that is not a shipped adapter, which has no
+            noise specification to score under.
+        """
+        if self._predict is None:
+            raise ValueError("this data term wraps a user likelihood and has no NoiseSpec")
+        return self._predict(params, data_args)
+
+    def mode_report(self, params: Mapping, data_args: Mapping):
+        """Convergence report of the Student-t marginals at ``params``, or ``None``.
+
+        Parameters
+        ----------
+        params : dict
+            Resolved physical parameters, free and fixed, with mirrors merged.
+        data_args : dict
+            The traced data bundle, with the same structure as ``self.data_args``.
+
+        Returns
+        -------
+        dict or None
+            See :func:`~tengri.inference.channels.mode_summary`; ``None`` when the term has no
+            Student-t marginal, or wraps a user likelihood.
+        """
+        if self.noise is None or not has_student_t_marginal(data_args, self.noise):
+            return None
+
+        def diagnosed(p, d):
+            return score(self.predictions(p, d), d, self.noise, return_diagnostics=True)[1]
+
+        return mode_summary(jax.jit(diagnosed)(params, data_args))
+
+    def log_normalization(self, data_args: Mapping):
+        """Return the constant :meth:`log_prob` omits, in nats (#3427).
+
+        ``log_prob(params, data_args) + log_normalization(data_args)`` is the exact log
+        density of the data. The constant depends on the data and the fixed structure
+        only: a free noise parameter's ``log sigma_eff`` is already inside ``log_prob``.
+
+        Parameters
+        ----------
+        data_args : dict
+            The traced data bundle, with the same structure as ``self.data_args``.
+
+        Returns
+        -------
+        scalar
+            The normalization [nats]. Zero when the term has no normalization to add.
+        """
+        if self._log_norm is None:
+            return 0.0
+        return self._log_norm(data_args)
 
 
 @dataclass(frozen=True, eq=False)
@@ -348,6 +444,9 @@ def _add_observation_channels(args, obs, model, line_flux_data, line_model_sigma
             args["spec_chol_data"] = spec_cfg.chol_data
         else:
             args["spec_cov_inv"] = spec_cfg.cov_inv
+            args["spec_cov_chol_data"] = banded_cholesky(
+                np.linalg.inv(np.asarray(spec_cfg.cov_inv, dtype=np.float64))
+            ).data
 
     line_flux_cfg = (
         line_flux_data if line_flux_data is not None else getattr(obs, "line_fluxes", None)
@@ -408,13 +507,13 @@ def _add_jit_inputs(args, model, params_override):
 
 
 def resolve_data_term_options(model: Any, options: DataTermOptions) -> ResolvedDataTerm:
-    """Resolve emission-line defaults from the model's spectroscopy config.
+    """Resolve emission-line defaults from the model's line treatment.
 
     Parameters
     ----------
     model : SEDModel
-        The forward model whose ``observation.spectroscopy`` carries ``eline_mode``,
-        ``eline_prior_type`` and the line catalog.
+        The forward model whose ``observation.line_treatment`` carries the mode, the prior
+        type and the line catalog.
     options : DataTermOptions
         The requested options. ``eline_marginalize`` and ``eline_prior_type`` may be
         ``None`` to take the config's value.
@@ -427,28 +526,24 @@ def resolve_data_term_options(model: Any, options: DataTermOptions) -> ResolvedD
 
     Notes
     -----
-    Marginalization and fitted modes both require spectroscopy: a photometry-only fit
-    resolves both to ``False`` whatever the config says.
+    Marginalization and fitted modes read the spectrum pixels or, for a photometry-only
+    fit, the band responses of the lines; the line block of a joint fit is the spectrum's.
     """
     obs = getattr(model, "observation", None)
-    spec_config = obs.spectroscopy if obs is not None else None
-    has_spec = options.data_type in ("spectroscopy", "joint")
-    has_mode = spec_config is not None and hasattr(spec_config, "eline_mode")
+    treatment = obs.line_treatment if obs is not None else LineTreatment()
+    has_lines_data = options.data_type in ("spectroscopy", "joint", "photometry")
+    eline_mode = treatment.mode
 
     eline_marginalize = options.eline_marginalize
     if eline_marginalize is None:
-        eline_marginalize = has_mode and spec_config.eline_mode == "marginalized"
-    eline_marginalize = bool(eline_marginalize) and has_spec
+        eline_marginalize = eline_mode == "marginalized"
+    eline_marginalize = bool(eline_marginalize) and has_lines_data
 
-    eline_fitted = bool(has_mode and spec_config.eline_mode == "fitted") and has_spec
+    eline_fitted = eline_mode == "fitted" and has_lines_data
 
     eline_prior_type = options.eline_prior_type
     if eline_prior_type is None:
-        if spec_config is not None and hasattr(spec_config, "eline_prior_type"):
-            _raw = spec_config.eline_prior_type
-            eline_prior_type = _raw if isinstance(_raw, str) else "flat"
-        else:
-            eline_prior_type = "flat"
+        eline_prior_type = treatment.prior_type
 
     resolved = ResolvedDataTerm(
         options=replace(
@@ -468,28 +563,75 @@ def resolve_data_term_options(model: Any, options: DataTermOptions) -> ResolvedD
     )
     if not (eline_marginalize or eline_fitted):
         return resolved
-    return _resolve_eline_catalog(resolved, spec_config)
+    return _resolve_eline_catalog(resolved, treatment)
 
 
-def _resolve_eline_catalog(resolved: ResolvedDataTerm, spec_config: Any) -> ResolvedDataTerm:
+def line_column_decline(
+    data_type: str,
+    *,
+    calibration_marginalize: bool,
+    covariance: bool,
+    mask: bool,
+    presence: bool,
+) -> str | None:
+    """Why the lines are not scored as asked (or get no band columns), or ``None``.
+
+    Photometry-only and joint fits give each line one amplitude with a column in the bands
+    (a joint fit stacks it under the spectrum pixel profile). A structure whose marginal over
+    the stacked data is not the one kernel call returns its reason. Censored data returns one
+    for every data type: the lines are then off.
+    """
+    if mask:
+        return (
+            "censored data is scored by the censoring term, which has no line block: the line "
+            "amplitudes are neither marginalized nor fitted, in the bands or the spectrum"
+        )
+    if data_type not in ("photometry", "joint"):
+        return None
+    if presence:
+        return "a per-band presence mask has no marginal over line amplitudes in the bands"
+    if data_type == "photometry":
+        return None
+    if calibration_marginalize:
+        return (
+            "marginalized spectrum calibration shares its nuisance block with the lines only "
+            "on the spectrum pixels; the bands carry no line columns"
+        )
+    if covariance:
+        return (
+            "a correlated spectrum covariance does not stack with the diagonal band errors "
+            "in one whitened marginal; the bands carry no line columns"
+        )
+    return None
+
+
+def without_lines(resolved: ResolvedDataTerm) -> ResolvedDataTerm:
+    """The resolved term with every emission-line block switched off."""
+    return replace(
+        resolved,
+        options=replace(resolved.options, eline_marginalize=False),
+        eline_fitted=False,
+        eline_wavelengths=None,
+        eline_independent_wavelengths=None,
+        eline_names=None,
+        eline_constraint_matrix=None,
+        eline_amplitude_names=[],
+        eline_amp_priors={},
+    )
+
+
+def _resolve_eline_catalog(
+    resolved: ResolvedDataTerm, treatment: LineTreatment
+) -> ResolvedDataTerm:
     """Fill the catalog arrays, constraint matrix and fitted-amplitude priors."""
-    from tengri.observation.line_list import LineList
-
-    if spec_config is not None and spec_config.eline_catalog is not None:
-        catalog = spec_config.effective_catalog
-    else:
-        catalog = LineList.default_13()
-
-    fix_doublets = True
-    if spec_config is not None and hasattr(spec_config, "eline_fix_doublets"):
-        fix_doublets = spec_config.eline_fix_doublets
-    if fix_doublets:
+    catalog = treatment.effective_catalog
+    if treatment.fix_doublets:
         constraint = catalog.build_constraint_matrix()
     else:
         constraint = jnp.eye(catalog.n_lines)
 
-    prior_sigma = getattr(spec_config, "eline_prior_sigma", 100.0) if spec_config else 100.0
-    prior_width = getattr(spec_config, "eline_prior_width_dex", 0.3) if spec_config else 0.3
+    prior_sigma = treatment.prior_sigma
+    prior_width = treatment.prior_width_dex
 
     amplitude_names: list = []
     amp_priors: dict = {}
@@ -573,18 +715,12 @@ def build_data_term(
     **JIT compatibility**: the returned ``log_prob`` is pure and safe inside
     :func:`jax.jit`, :func:`jax.grad` and :func:`jax.vmap`.
     """
-    from tengri.observation.noise import (
-        censored_neg_log_likelihood,
-        get_noise_dof,
-        uses_student_t,
-    )
+    from tengri.observation.noise import get_noise_dof, uses_student_t
 
     spec = model.spec if spec is None else spec
     fixed_values = spec.get_fixed_values() if fixed_values is None else fixed_values
     data_type = options.data_type
-    free_names = set(spec.free_params)
     noise_dof = get_noise_dof(spec) if uses_student_t(spec) else None
-    use_censored = "data_mask" in data_args
     has_line_fluxes = "line_flux_waves" in data_args
     has_line_ratios = "line_ratio_obs" in data_args
     has_indices = "index_obs" in data_args
@@ -596,11 +732,8 @@ def build_data_term(
     measured_line_defs = _resolve_measured_line_defs(model, has_line_fluxes=has_line_fluxes)
     needs_line_lums = options.eline_prior_type == "model"
     use_components = options.use_components
-    # The likelihood adapters take ``data_args`` at call time; a user likelihood with the
-    # two-argument signature keeps working on its baked arrays.
-    _likelihood_takes_data_args = likelihood is not None and "data_args" in _signature_parameters(
-        likelihood.log_prob
-    )
+    noise_spec, resolved_builders = _noise_of(likelihood, options, data_args, noise_dof)
+    builders = ColumnBuilders() if resolved_builders is None else resolved_builders
 
     # Template threading: every channel routes through the threaded orchestrator so the
     # outer JIT trace sees the SSP grid and template arrays as Parameters, not Constants.
@@ -626,11 +759,13 @@ def build_data_term(
             has_line_ratios=has_line_ratios,
             measured_line_defs=measured_line_defs,
             needs_line_lums=needs_line_lums,
+            noise=noise_spec,
+            builders=builders,
         )
 
-    def log_lik(params, call_data_args):
-        """log p(d | params), positive, for one structure."""
-        prediction, predicted, _pred_phot, _pred_spec = _build_prediction(
+    def predict(params, call_data_args):
+        """The channel dictionary of the forward model at ``params``."""
+        return _build_prediction(
             model,
             params,
             data_type,
@@ -644,27 +779,49 @@ def build_data_term(
             jit_inputs=call_data_args.get("_jit_inputs"),
             threaded_impl=_threaded_impl,
             needs_line_lums=needs_line_lums,
-        )
+        )[0]
 
-        if likelihood is not None:
-            if _likelihood_takes_data_args:
-                return likelihood.log_prob(prediction, params, data_args=call_data_args)
-            return likelihood.log_prob(prediction, params)
-
-        return _censored_fallthrough(
-            model,
+    def predictions(params, call_data_args):
+        """The observables :func:`score` reads, design columns included."""
+        return Predictions.from_mapping(
+            predict(params, call_data_args),
             params,
-            call_data_args,
-            predicted,
-            free_names=free_names,
-            noise_dof=noise_dof,
-            has_line_fluxes=has_line_fluxes,
-            has_line_ratios=has_line_ratios,
-            has_indices=has_indices,
-            index_defs=index_defs,
-            use_censored=use_censored,
-            censored_nll=censored_neg_log_likelihood,
+            eline_design=builders.design_for(params),
+            eline_prior_inputs=builders.prior_inputs_for(params),
         )
+
+    # The adapters take ``data_args`` at call time; a user likelihood with the two-argument
+    # signature keeps working on its baked arrays.
+    takes_data_args = (
+        noise_spec is None
+        and likelihood is not None
+        and "data_args" in _signature_parameters(likelihood.log_prob)
+    )
+
+    def log_lik(params, call_data_args):
+        """log p(d | params), positive, for one structure."""
+        if noise_spec is not None:
+            return score(predictions(params, call_data_args), call_data_args, noise_spec)
+        if likelihood is None:
+            raise AssertionError(
+                "Legacy χ² fall-through reached for an unexpected configuration. "
+                "Auto-build (Fitter._maybe_build_default_likelihood) returned None "
+                "but use_censored is False. Either extend the auto-build cohort to "
+                "cover this configuration, or raise NotImplementedError at the "
+                "auto-build bail-out site rather than falling through here."
+            )
+        prediction = predict(params, call_data_args)
+        if takes_data_args:
+            return likelihood.log_prob(prediction, params, data_args=call_data_args)
+        return likelihood.log_prob(prediction, params)
+
+    def log_norm(call_data_args):
+        """The constant ``log_lik`` omits, for the same structure (#3427)."""
+        if noise_spec is not None:
+            return log_normalization(call_data_args, noise_spec)
+        if likelihood is None:
+            return 0.0
+        return log_normalization_of(likelihood, call_data_args)
 
     return DataTerm(
         data_args=data_args,
@@ -672,7 +829,34 @@ def build_data_term(
         options=options,
         cache_key=_data_term_cache_key(options, data_args),
         _log_lik=log_lik,
+        _log_norm=log_norm,
+        noise=noise_spec,
+        _predict=predictions if noise_spec is not None else None,
     )
+
+
+def _noise_of(likelihood, options, data_args, noise_dof):
+    """The noise model and column builders a term scores under, or ``(None, None)``.
+
+    A shipped likelihood cohort is read as a :class:`NoiseSpec`. With no likelihood the
+    data must carry a censoring mask and the censored term scores it; any other missing
+    likelihood is a hole in the auto-built cohort and is refused. A user's own likelihood
+    has no spec and is called directly.
+    """
+    if likelihood is None:
+        if "data_mask" not in data_args:
+            return None, None
+        spec = NoiseSpec(data_type=options.data_type, dof=noise_dof, f_cal_param="noise_frac_cal")
+        validate(spec, data_args.keys())
+        return spec, ColumnBuilders()
+    resolved = noise_spec_of(likelihood, options.data_type, data_args.keys())
+    if resolved is None:
+        return None, None
+    spec, builders = resolved
+    if spec.lines is not None and options.eline_band_columns:
+        spec = replace(spec, lines=replace(spec.lines, band_columns=True))
+    validate(spec, data_args.keys())
+    return spec, builders
 
 
 def _signature_parameters(fn) -> set:
@@ -680,6 +864,25 @@ def _signature_parameters(fn) -> set:
     import inspect
 
     return set(inspect.signature(fn).parameters)
+
+
+@dataclass(frozen=True, eq=False)
+class _ChannelProbe:
+    """One channel scored on its own, shaped like the cohort member the scale check reads."""
+
+    name: str
+    channel: Any
+    noise: NoiseSpec
+    builders: ColumnBuilders
+
+    def log_prob(self, prediction, params, data_args=None):
+        preds = Predictions.from_mapping(
+            prediction,
+            params,
+            eline_design=self.builders.design_for(params),
+            eline_prior_inputs=self.builders.prior_inputs_for(params),
+        )
+        return self.channel.loglik(preds, data_args, self.noise)
 
 
 def _check_reference_channel_scales(
@@ -696,8 +899,10 @@ def _check_reference_channel_scales(
     has_line_ratios,
     measured_line_defs,
     needs_line_lums,
+    noise=None,
+    builders=None,
 ):
-    """Evaluate every likelihood channel once at a reference draw and refuse mismatched scales.
+    """Evaluate every channel once at a reference draw and refuse mismatched scales.
 
     A units-mismatched channel makes a chi-squared that silently annihilates the others by
     floating-point absorption. This turns that into a construction error naming the channel.
@@ -724,87 +929,15 @@ def _check_reference_channel_scales(
         measured_line_defs=measured_line_defs,
         needs_line_lums=needs_line_lums,
     )
-    channels = (
-        likelihood.likelihoods if isinstance(likelihood, CompositeLikelihood) else (likelihood,)
-    )
-    _check_channel_scales(channels, ref_prediction, ref_params, data_args)
-
-
-def _censored_fallthrough(
-    model,
-    params,
-    data_args,
-    predicted,
-    *,
-    free_names,
-    noise_dof,
-    has_line_fluxes,
-    has_line_ratios,
-    has_indices,
-    index_defs,
-    use_censored,
-    censored_nll,
-):
-    """Log-likelihood for ``data_mask`` with no adapter: censored photometry plus line extras."""
-    if not use_censored:
-        raise AssertionError(
-            "Legacy χ² fall-through reached for an unexpected configuration. "
-            "Auto-build (Fitter._maybe_build_default_likelihood) returned None "
-            "but use_censored is False. Either extend the auto-build cohort to "
-            "cover this configuration, or raise NotImplementedError at the "
-            "auto-build bail-out site rather than falling through here."
+    if noise is not None:
+        members = tuple(
+            _ChannelProbe(channel.name, channel, noise, builders)
+            for channel in selected_channels(data_args, noise)
         )
-    data = data_args["data"]
-    noise = data_args["noise"]
-    ll = -censored_nll(
-        data,
-        noise,
-        predicted,
-        data_args["data_mask"],
-        f_cal=params.get("noise_frac_cal", 0.0),
-        dof=noise_dof,
-    )
-    free_params = {k: v for k, v in params.items() if k in free_names}
-    if has_line_fluxes:
-        ll = ll + _line_flux_extra(model, params, free_params, data_args, censored_nll)
-    if has_line_ratios:
-        model_lr = model.predict_line_ratios(free_params, model.observation.line_ratios)
-        chi2_ratios = jnp.sum(
-            standardized_residual(
-                data_args["line_ratio_obs"], model_lr, data_args["line_ratio_err"]
-            )
-            ** 2
+    else:
+        members = (
+            likelihood.likelihoods
+            if isinstance(likelihood, CompositeLikelihood)
+            else (likelihood,)
         )
-        ll = ll - 0.5 * chi2_ratios
-    if has_indices:
-        model_idx = model.predict_spectral_indices(free_params, index_defs)
-        chi2_idx = jnp.sum(
-            standardized_residual(data_args["index_obs"], model_idx, data_args["index_err"]) ** 2
-        )
-        ll = ll - 0.5 * chi2_idx
-    return ll
-
-
-def _line_flux_extra(model, params, free_params, data_args, censored_nll):
-    """Line-flux term of the fall-through: censored when limits or model sigma are packed."""
-    model_lf = model.predict_line_fluxes(
-        free_params, target_wavelengths=data_args["line_flux_waves"]
-    )
-    model_lf = model_lf * params.get("line_flux_scaling", 1.0)
-    limit_mask = data_args.get("line_flux_limit_mask")
-    model_sigma = data_args.get("line_flux_model_sigma_frac")
-    if limit_mask is None and model_sigma is None:
-        chi2_lines = jnp.sum(
-            standardized_residual(data_args["line_flux_obs"], model_lf, data_args["line_flux_err"])
-            ** 2
-        )
-        return -0.5 * chi2_lines
-    if limit_mask is None:
-        limit_mask = jnp.zeros(data_args["line_flux_obs"].shape[0], dtype=jnp.int32)
-    return -censored_nll(
-        data_args["line_flux_obs"],
-        data_args["line_flux_err"],
-        model_lf,
-        limit_mask,
-        model_sigma_frac=model_sigma,
-    )
+    _check_channel_scales(members, ref_prediction, ref_params, data_args)

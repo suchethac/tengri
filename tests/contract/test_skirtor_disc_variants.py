@@ -184,8 +184,8 @@ class TestSKIRTORTorusParameterDiscovery:
 
         component = SKIRTORTorus()
         # Check that delta is a declared distribution
-        assert hasattr(component, "delta"), "delta attribute not found"
-        assert component.delta is not None, "delta is None"
+        names = {decl.name for decl in component.declared_parameters()}
+        assert "agn_delta" in names
 
     def test_disk_type_in_config(self):
         """disk_type should be configurable in SKIRTORTorusConfig."""

@@ -123,7 +123,7 @@ def test_coefficients_are_built_through_the_registry(monkeypatch):
     model = _build(approx=True)
     model._template_data_for_jit()
     assert model.band_table_decline("shock", "band_table") is None
-    assert len(seen) == 1 and seen[0] == 4
+    assert len(seen) == 1 and seen[0] == 6  # filters (2), redshift, wave, width, offset
     assert "shock_band_table" in model._template_data_for_jit()
 
 
@@ -204,4 +204,4 @@ def test_free_redshift_declines_the_gate():
     model = _build(approx=True, redshift=Uniform(0.05, 0.2))
     template = model._template_data_for_jit()
     assert "shock_band_table" not in (template or {})
-    assert "redshift is free" in model.band_table_decline("shock", "band_table").reason
+    assert "redshift is a runtime input" in model.band_table_decline("shock", "band_table").reason

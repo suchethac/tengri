@@ -109,9 +109,9 @@ import jax
 import jax.numpy as jnp
 from jax.scipy.special import logsumexp
 
-from tengri.inference.preconditioning import FLOAT32_HESSIAN_NAN_NOTE
-from tengri.parameters.priors import Fixed
-from tengri.utils.scale import pow10, whiten
+from tengri.inference._prediction import assemble_eval_params
+from tengri.parameters.priors import Fixed, Uniform
+from tengri.utils.scale import pow10, present_noise, representable_denominator, whiten
 
 if TYPE_CHECKING:
     from tengri.inference.fitter import Fitter
@@ -163,6 +163,8 @@ _REINSERT_QUAD_NODES = 384
 #: analysis prices correctly.
 _REINSERT_CHUNK_MAX = 64
 _QUAD_HALF_WIDTH_SIGMAS = 8.0
+#: A profiled MAP mass this close to a prior bound (in dex) counts as sitting on it.
+_PROFILE_MASS_BOUND_TOL = 1e-9
 #: Mathematically, any log10(mass) placeholder works for the value the mass
 #: parameter is pinned to in the working spec once it is profiled out: the
 #: unit-mass flux computed from it (``predict_photometry(...) /
@@ -688,8 +690,8 @@ def _check_guards(fitter: Fitter, params_override: dict | None) -> tuple[str | N
     if getattr(fitter, "_eline_fitted", False):
         return (
             "an emission-line channel with fitted amplitudes is configured "
-            "(eline_mode='fitted'), so those free amplitudes absorb the mass scale in the "
-            "line channel"
+            "(LineTreatment(mode='fitted')), so those free amplitudes absorb the mass scale "
+            "in the line channel"
         ), {}
     if fitter._fits_line_fluxes(fitter.model):
         # A measured line-flux channel IS linear in the mass amplitude: the grid
@@ -1071,28 +1073,7 @@ def resolve_profile_mass_for_method(fitter: Fitter, method: str, requested) -> N
     is the constructor's ``profile_mass`` argument: an explicit ``True`` on an
     unsupported backend is an error, ``"auto"`` steps aside with a logged
     reason, ``False`` was never engaged.
-
-    Also enforces float32 refusal on backends that take a Hessian of the
-    objective, where the SED model's photometry Hessian evaluates to all-NaN
-    at the converged MAP in float32 due to a JAX forward-over-reverse seam
-    in the model's differentiable code (bench/reports/2026-09-11_profile_mass_20s.md,
-    Finding 8). The failure is not specific to profiling — it reproduces with
-    ``profile_mass=False`` — so this guard names which objective (not which
-    fitting path) blocks float32.
     """
-    # Check float32 refusal for Hessian-taking backends.
-    # Raise before any Fitter state mutation to keep reuse-after-exception safe.
-    if method in HESSIAN_BACKEND_SET:
-        dtype = jnp.result_type(float)
-        if dtype == jnp.float32:
-            reason = (
-                f"{FLOAT32_HESSIAN_NAN_NOTE}, "
-                "not specific to profiling (reproduces with profile_mass=False)."
-            )
-            if requested is True and getattr(fitter, "_profile_mass", False):
-                raise ValueError(f"profile_mass=True but {reason}")
-            raise ValueError(f"method={method!r}: {reason}")
-
     if not getattr(fitter, "_profile_mass", False) or method in PROFILE_MASS_BACKENDS:
         return
     reason = (
@@ -1320,6 +1301,10 @@ def _profile_stats(
     )
     ell_ref = jnp.asarray(phys[mass_name])
 
+    if presence is not None and jnp.ndim(presence) == 1 and presence.shape[0] < data.shape[-1]:
+        # Presence of joint data has one entry per photometric band; the spectrum is present.
+        presence = jnp.concatenate([presence, jnp.ones(data.shape[-1] - presence.shape[0])])
+
     # Concatenate the line-flux block if supplied, matching the data side
     # to the prediction side. Both must be resolved here and in matching order.
     if line_flux_block is not None:
@@ -1364,8 +1349,8 @@ def _profile_stats(
     # in float32, though the same derivative is finite -- if tiny -- in float64).
     # The dimensionless form naturally avoids this: mass factors cancel
     # algebraically, so neither is formed.
-    snr_pred = whiten(pred, noise)
-    snr_d = whiten(data, noise)
+    snr_pred = whiten(pred, present_noise(noise, presence))
+    snr_d = whiten(data, present_noise(noise, presence))
 
     if presence is not None:
         # The same rule as ``likelihoods.gaussian``: an absent band (presence 0)
@@ -1434,8 +1419,36 @@ def _quad_nodes(
     """
     u_lo = ell_lo - ell_ref
     u_hi = ell_hi - ell_ref
-    center = jnp.clip(jnp.log10(a_star), u_lo, u_hi)
-    sigma_u = 1.0 / (jnp.sqrt(A_ref) * a_star * jnp.log(10.0))
+    # A non-positive a_star (a non-detection) has no log10. Its window sits at
+    # the lower edge, and its width comes from the exponential fall-off of the
+    # Gaussian away from that edge (#3404). The double where keeps log10 off the
+    # untaken branch, so no NaN reaches the gradient.
+    pos = a_star > 0
+    a_safe = jnp.where(pos, a_star, 1.0)
+    log_a = jnp.log10(a_safe)
+    inside = pos & (log_a >= u_lo) & (log_a <= u_hi)
+    center = jnp.where(pos, jnp.clip(log_a, u_lo, u_hi), u_lo)
+    sigma_in = 1.0 / (jnp.sqrt(A_ref) * a_safe * jnp.log(10.0))
+    a_c = pow10(center)
+    curv = jnp.sqrt(A_ref) * a_c * jnp.log(10.0)
+    slope = A_ref * jnp.abs(a_c - a_star) * a_c * jnp.log(10.0)
+    # Third kind (tools/check_zero_hiding_clamps.py): the denominator vanishes
+    # only if A_ref == 0, i.e. the prediction carries no amplitude information.
+    # There a_star = B_ref / A_ref is already non-finite upstream, so the
+    # degenerate case propagates NaN rather than returning a plausible window.
+    # The denominator is selected before it is divided (both where branches are
+    # differentiated, see representable_denominator), so no floor is needed.
+    den_edge = jnp.maximum(curv, slope)
+    den_ok = den_edge > representable_denominator(1e-20)
+    sigma_edge = jnp.where(den_ok, 1.0 / jnp.where(den_ok, den_edge, 1.0), jnp.nan)
+    sigma_u = jnp.where(inside, sigma_in, sigma_edge)
+    # A far-off amplitude (a flux units mistake) makes the edge window narrower than the
+    # spacing of floats at ``center``: lo == hi, every trapezoid weight is 0 and the
+    # log-integral is -inf, so the MAP objective is inf at its start (#3403, #3546). The
+    # window keeps at least a few ulp of ``center`` so the integral stays finite.
+    ulp_floor = 4.0 * jnp.finfo(center.dtype).eps
+    ulp_floor = ulp_floor * jnp.maximum(1.0, jnp.abs(center))
+    sigma_u = jnp.maximum(sigma_u, ulp_floor / _QUAD_HALF_WIDTH_SIGMAS)
     lo = jnp.maximum(u_lo, center - _QUAD_HALF_WIDTH_SIGMAS * sigma_u)
     hi = jnp.minimum(u_hi, center + _QUAD_HALF_WIDTH_SIGMAS * sigma_u)
     u_nodes = jnp.linspace(lo, hi, quad_nodes)
@@ -1520,6 +1533,52 @@ def _log_mass_integral(
     """
     _, log_terms = _log_quadrature_terms(A_ref, a_star, ell_lo, ell_hi, mass_prior, ell_ref)
     return logsumexp(log_terms)
+
+
+def _profile_mass_state(fitter: Fitter):
+    """Bounds and prior that ``configure_profile_mass`` set on ``fitter``.
+
+    They are attached dynamically and are not declared on ``Fitter``, so they
+    are read here, once, through ``getattr`` (pyright ratchet, #3403).
+    """
+    ell_lo, ell_hi = getattr(fitter, "_profile_mass_bounds")  # noqa: B009
+    return ell_lo, ell_hi, getattr(fitter, "_profile_mass_prior")  # noqa: B009
+
+
+def _profile_map_mass(A_ref, a_star, ell_ref, ell_lo: float, ell_hi: float, mass_prior):
+    """Conditional mode of ``log10(M)`` on the prior support, for the MAP point.
+
+    The conditional density in ``ell`` is the Gaussian in the amplitude times the
+    mass prior. For a Uniform prior its mode is ``log10(a_star) + ell_ref``
+    clipped to the support, and a non-positive amplitude puts the mode at the
+    lower edge (#3403, #3404). Other priors take the best node of the
+    quadrature grid.
+    """
+    if isinstance(mass_prior, Uniform):
+        pos = a_star > 0
+        a_safe = jnp.where(pos, a_star, 1.0)
+        return jnp.where(pos, jnp.clip(jnp.log10(a_safe) + ell_ref, ell_lo, ell_hi), ell_lo)
+    u_nodes, log_terms = _log_quadrature_terms(
+        A_ref, a_star, ell_lo, ell_hi, mass_prior, ell_ref, quad_nodes=_REINSERT_QUAD_NODES
+    )
+    _, weights = _quad_nodes(
+        A_ref, a_star, ell_lo, ell_hi, ell_ref, quad_nodes=_REINSERT_QUAD_NODES
+    )
+    best = u_nodes[jnp.argmax(log_terms - jnp.log(weights))] + ell_ref
+    return jnp.clip(best, ell_lo, ell_hi)
+
+
+def _warn_profile_mass_at_bound(mass_name: str, value: float, lo: float, hi: float) -> None:
+    """Warn that the profiled MAP mass sits on a prior bound."""
+    bound = lo if abs(value - lo) < _PROFILE_MASS_BOUND_TOL else hi
+    warnings.warn(
+        f"profile_mass: the MAP value of {mass_name!r} sits on the prior bound "
+        f"{bound:g} (support [{lo:g}, {hi:g}]). Likely causes: a non-detection "
+        "(fluxes at or below zero), a flux unit mismatch between the data and the "
+        "model, or a prior too narrow for the data.",
+        RuntimeWarning,
+        stacklevel=3,
+    )
 
 
 def _sample_log_mass(
@@ -1617,10 +1676,8 @@ def build_profiled_loss_fn(fitter: Fitter):
     def loss_fn(params_unbounded, data_args):
         """-log p(d | xi) with the mass profiled out, plus 1/2 xi^T xi on the rest."""
         params = _unstandardize_parameters(
-            params_unbounded, spec, free_names, fixed_values, stochastic
+            params_unbounded, spec, free_names, fixed_values, stochastic, data_args
         )
-        if "redshift" in data_args:
-            params = {**params, "redshift": data_args["redshift"]}
 
         A_ref, a_star, chi2_min, ell_ref = _profile_stats(
             model,
@@ -1686,10 +1743,8 @@ def build_profiled_loglikelihood_unbounded_fn(fitter: Fitter):
     def loglik_unbounded(params_unbounded, data_args):
         """log p(d | xi) with the mass profiled out; no prior term."""
         params = _unstandardize_parameters(
-            params_unbounded, spec, free_names, fixed_values, stochastic
+            params_unbounded, spec, free_names, fixed_values, stochastic, data_args
         )
-        if "redshift" in data_args:
-            params = {**params, "redshift": data_args["redshift"]}
         A_ref, a_star, chi2_min, ell_ref = _profile_stats(
             model,
             mass_name,
@@ -1987,7 +2042,16 @@ def _reinsert_mass_fn(fitter: Fitter):
     chunk_size = _compute_reinsertion_chunk_size(fitter)
     line_schema = _line_flux_schema(fitter)
 
-    def _reinsert(samples_no_mass, draw_keys, data, noise, presence, line_obs, line_err):
+    def _reinsert(
+        samples_no_mass,
+        draw_keys,
+        data,
+        noise,
+        presence,
+        line_obs,
+        line_err,
+        runtime_values=None,
+    ):
         """Map the per-draw conditional-mass draw over the posterior.
 
         ``jax.lax.map(..., batch_size=chunk_size)`` vmaps within each chunk and
@@ -2011,7 +2075,7 @@ def _reinsert_mass_fn(fitter: Fitter):
 
         def one_draw(draw):
             sample_dict, key = draw
-            phys = {**fixed_values, **sample_dict}
+            phys = assemble_eval_params(model, {**fixed_values, **sample_dict}, runtime_values)
             A_ref, a_star, _, ell_ref = _profile_stats(
                 model,
                 mass_name,
@@ -2093,6 +2157,7 @@ def reinsert_profiled_mass(
     line_obs,
     line_err,
     key,
+    runtime_values=None,
 ) -> Posterior:
     """Draw (or set) the profiled mass and merge it into ``posterior``.
 
@@ -2128,6 +2193,12 @@ def reinsert_profiled_mass(
         PRNG key for the mass draw (samples case only; unused for a point
         estimate, since :func:`_profile_stats` is deterministic given the
         other channels).
+    runtime_values : dict or None, optional
+        That galaxy's own values of the model's runtime keys (its redshift
+        [dimensionless]), for a batch whose galaxies differ in them under one model
+        (``fitter`` holds one galaxy's ``_fixed_values``, so its runtime values are
+        not this galaxy's). Passed as a traced argument of the cached reinsertion
+        program, never closed over. ``None`` reads ``fitter._fixed_values``.
 
     Returns
     -------
@@ -2139,6 +2210,13 @@ def reinsert_profiled_mass(
     fixed_values = fitter._fixed_values
     data_type = fitter.data_type
     use_components = bool(getattr(fitter, "use_components", False))
+    # The reinsertion program is cached on the model and shared by every galaxy, so the
+    # galaxy's runtime values travel as arguments: this fitter's own unless the caller
+    # names another galaxy's. A value closed over would be the first galaxy's.
+    runtime_values = {
+        **assemble_eval_params(model, {}, fixed_values),
+        **(runtime_values or {}),
+    }
 
     if posterior.samples is not None:
         samples_no_mass = {k: v for k, v in posterior.samples.items() if k != mass_name}
@@ -2154,6 +2232,7 @@ def reinsert_profiled_mass(
                 presence,
                 line_obs,
                 line_err,
+                runtime_values,
             )
             # Execute inside the lock: dispatch is asynchronous, and without
             # this the work (and its memory) would run whenever the caller
@@ -2163,11 +2242,15 @@ def reinsert_profiled_mass(
         posterior.samples = {**posterior.samples, mass_name: ell_samples}
         posterior.params = {**posterior.params, mass_name: jnp.mean(ell_samples)}
     else:
-        phys = {**fixed_values, **{k: v for k, v in posterior.params.items() if k != mass_name}}
+        phys = assemble_eval_params(
+            model,
+            {**fixed_values, **{k: v for k, v in posterior.params.items() if k != mass_name}},
+            runtime_values,
+        )
         # Same channel set as the objective and the draw path: a point estimate
         # taken against a different set of channels would disagree with the
         # samples beside it in the same Posterior.
-        _, a_star, _, ell_ref = _profile_stats(
+        A_ref, a_star, _, ell_ref = _profile_stats(
             model,
             mass_name,
             phys,
@@ -2178,7 +2261,20 @@ def reinsert_profiled_mass(
             use_components=use_components,
             line_flux_block=_block_for(_line_flux_schema(fitter), line_obs, line_err),
         )
-        posterior.params = {**posterior.params, mass_name: jnp.log10(a_star) + ell_ref}
+        ell_lo, ell_hi, mass_prior = _profile_mass_state(fitter)
+        ell_map = _profile_map_mass(A_ref, a_star, ell_ref, ell_lo, ell_hi, mass_prior)
+        posterior.params = {**posterior.params, mass_name: ell_map}
+        at_bound = (
+            abs(float(ell_map) - ell_lo) < _PROFILE_MASS_BOUND_TOL
+            or abs(float(ell_map) - ell_hi) < _PROFILE_MASS_BOUND_TOL
+        )
+        if at_bound:
+            _warn_profile_mass_at_bound(mass_name, float(ell_map), ell_lo, ell_hi)
+        if isinstance(posterior.diagnostics, dict):
+            posterior.diagnostics = {
+                **posterior.diagnostics,
+                "profile_mass_at_bound": at_bound,
+            }
     return posterior
 
 

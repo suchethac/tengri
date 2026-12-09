@@ -33,7 +33,7 @@ parameter path; the MAP never samples it.
 v1 scope
 --------
 Gaussian diagonal noise only. Emission lines are covered with
-``eline_mode="fitted"``: each independent line amplitude is a latent with the
+``mode="fitted"``: each independent line amplitude is a latent with the
 prior of the non-batched fitter, and the returned ``params`` carry the
 ``eline_amp_*`` entries next to the physical parameters.
 
@@ -47,11 +47,11 @@ the spectral term is the closed-form marginal over a Chebyshev calibration
 polynomial, the same :func:`~tengri.observation.linear_marginal.marginalize_linear_nuisance`
 primitive that the per-galaxy calibration-marginalized likelihood evaluates.
 
-Emission lines marginalized analytically (``eline_mode="marginalized"`` with a flat
-prior, or with the model-centered prior ``eline_prior_type="model"``) are covered,
+Emission lines marginalized analytically (``mode="marginalized"`` with a flat
+prior, or with the model-centered prior ``prior_type="model"``) are covered,
 jointly with the calibration polynomial when ``calibration_marginalize=True``. Emission
-lines fitted as free amplitudes (``eline_mode="fitted"``) are covered too. Not covered:
-Cloudy-prior line marginalization (``eline_prior_type="cloudy"``), Student-t and
+lines fitted as free amplitudes (``mode="fitted"``) are covered too. Not covered:
+Cloudy-prior line marginalization (``prior_type="cloudy"``), Student-t and
 calibration-floor noise, spectral indices, and stochastic (GP-field) SFH. A
 stochastic model raises :class:`NotImplementedError`.
 
@@ -87,6 +87,8 @@ from tengri.cosmology import luminosity_distance
 from tengri.forward.batched_spectrum import (
     batched_eline_design,
     batched_line_set,
+    batched_template,
+    batched_template_for_batches,
     check_template_model,
     predict_batched_observables,
     require_model_spec,
@@ -133,6 +135,7 @@ from tengri.observation.eline_marginalization import (
 )
 from tengri.observation.linear_marginal import marginalize_linear_nuisance
 from tengri.parameters.priors import Gaussian, Uniform
+from tengri.utils.batching import GALAXY_CHUNK_SIZE
 
 _REDSHIFT = "redshift"
 
@@ -285,17 +288,18 @@ def _spectral_marginal_loglik(
 def _latent_spec(model):
     """Return the spec whose free parameters are the latents the fit samples.
 
-    With emission lines off this is ``model.spec``. With ``eline_mode`` set, each
+    With emission lines off this is ``model.spec``. With ``LineTreatment.mode`` set, each
     independent ``eline_amp_<name>`` gets the prior ``Uniform(-b, b)`` with
     ``b = 10 * eline_prior_sigma``, the same prior as ``Fitter._init_eline_arrays``.
     """
     spectroscopy = model.observation.spectroscopy
+    line_treatment = model.observation.line_treatment
     extra = {}
     if spectroscopy.cal_scale_prior is not None:
         extra[CAL_LOG_Q] = Gaussian(0.0, 1.0)
-    if spectroscopy.eline_mode not in ("off", "marginalized"):
-        names = eline_amplitude_names(spectroscopy.effective_catalog)
-        bound = 10.0 * spectroscopy.eline_prior_sigma
+    if line_treatment.mode not in ("off", "marginalized"):
+        names = eline_amplitude_names(line_treatment.effective_catalog)
+        bound = 10.0 * line_treatment.prior_sigma
         extra.update({nm: Uniform(-bound, bound) for nm in names})
     return model.spec.merge_observation_params(**extra) if extra else model.spec
 
@@ -332,10 +336,10 @@ def _line_unit_prior(
     With a foreground screen the model-centered mean is screened at each line's observed
     wavelength with the galaxy's own E(B-V), as the projected spectrum is.
     """
-    spectroscopy = model.observation.spectroscopy
+    line_treatment = model.observation.line_treatment
     if match is None:
         return unit_line_prior(
-            g_eff, spectroscopy.eline_prior_sigma, noise=scatter, pix_mask=obs.pix_mask
+            g_eff, line_treatment.prior_sigma, noise=scatter, pix_mask=obs.pix_mask
         )
     transmission = None
     if has_foreground:
@@ -354,7 +358,7 @@ def _line_unit_prior(
         obs.z,
         jnp.asarray(luminosity_distance(obs.z)).reshape(()),
         full.get("eline_aperture_frac", 1.0),
-        spectroscopy.eline_prior_width_dex,
+        line_treatment.prior_width_dex,
         transmission=transmission,
     )
     return unit_model_line_prior(g_eff, prior, noise=scatter, pix_mask=obs.pix_mask)
@@ -404,12 +408,7 @@ def _marginal_lines_loglik(
             line_col_mask=line_cols.astype(g_eff.dtype),
             chol=chol,
         )
-        n_eff = jnp.sum(obs.pix_mask)
-        return (
-            marginal
-            + 0.5 * n_eff * math.log(2.0 * math.pi)
-            + jnp.sum(obs.pix_mask * jnp.log(scatter))
-        )
+        return marginal
     if calibration_marginalize:
         basis = calibration_basis(obs.wave, obs.cal_lo, obs.cal_hi, cal_n_poly)
         col_mask = jnp.concatenate([jnp.ones(cal_n_poly, dtype=bool), line_cols])
@@ -435,10 +434,7 @@ def _marginal_lines_loglik(
             col_mask=line_cols.astype(line.design.dtype),
             scale=line.scale,
         )
-    weight = obs.pix_mask
-    n_eff = jnp.sum(weight)
-    log_sigma_sum = jnp.sum(weight * jnp.log(scatter))
-    return result.log_like + 0.5 * n_eff * math.log(2.0 * math.pi) + log_sigma_sum
+    return result.log_like
 
 
 def batched_log_likelihood(
@@ -510,10 +506,13 @@ def batched_log_likelihood(
     ``calibration_marginalize=True`` the spectral term is a marginal likelihood and
     keeps that constant, as the per-galaxy ``CalibrationMarginalizedLikelihood`` does,
     so the two settings differ by that constant and by nothing else. The photometric
-    term is unchanged in both. With ``eline_mode="marginalized"`` the spectral term is
+    term is unchanged in both. The photometry is projected through the template's
+    ``WavePrecomp`` LUT when it has one (see :mod:`tengri.forward.batched_spectrum`). With
+    ``mode="marginalized"`` the spectral term is
     the marginal over the line amplitudes, and over the calibration polynomial too when
     ``calibration_marginalize=True``, with the normalization constant dropped.
     """
+    model = batched_template(model, spec)
     threaded_default = _prepare_template(model) if threaded is None else threaded
     require_model_spec(model, spec)
     spectroscopy = model.observation.spectroscopy
@@ -529,16 +528,24 @@ def batched_log_likelihood(
     if resolved.eline_fitted and spec.cov_offsets:
         raise NotImplementedError(
             "fitted emission-line amplitudes with a pixel covariance are not evaluated; "
-            "use eline_mode='marginalized', or drop the covariance"
+            "use mode='marginalized', or drop the covariance"
         )
     marginal_lines = resolved.options.eline_marginalize
+    if spec.has_phot and (marginal_lines or resolved.eline_fitted):
+        model.record_decline(
+            "line_treatment",
+            "line_columns",
+            "batched fit: the line amplitudes are columns of the spectrum only, and the "
+            "photometric block scores the model's own lines; the Fitter gives the bands the "
+            "same amplitudes, so the two likelihoods differ for this galaxy",
+        )
     if calibration_marginalize:
         _refuse_calibration_order(model)
         if resolved.eline_fitted:
             raise NotImplementedError(
                 "Combined calibration marginalization + fitted (non-marginalized) "
                 "emission-line amplitudes is not currently supported. Use "
-                "eline_mode='marginalized' for the joint marginal, or disable "
+                "mode='marginalized' for the joint marginal, or disable "
                 "calibration_marginalize."
             )
     line_set = batched_line_set(model)
@@ -651,6 +658,7 @@ def batched_neg_log_posterior(
     ``_unstandardize_parameters`` (``tengri.inference.loss_functions``), and only
     the free names are passed on, so fixed values never reach the forward pass.
     """
+    model = batched_template(model, spec)
     threaded_default = _prepare_template(model) if threaded is None else threaded
     loglik = batched_log_likelihood(
         model,
@@ -670,7 +678,12 @@ def batched_neg_log_posterior(
         params_unbounded: dict, obs: SpectroBatch, tables: tuple = threaded_default
     ) -> jax.Array:
         physical = _unstandardize_parameters(
-            params_unbounded, latent_spec, free_names, fixed_values, stochastic=False
+            params_unbounded,
+            latent_spec,
+            free_names,
+            fixed_values,
+            stochastic=False,
+            data_args=_spectral_data_args(obs),
         )
         phys_free = {n: physical[n] for n in free_names}
         prior = standardized_neg_log_prior(
@@ -750,7 +763,7 @@ def _to_physical(model, params_unbounded_batch: dict) -> dict:
 
     def one(p):
         physical = _unstandardize_parameters(
-            p, latent_spec, free_names, fixed_values, stochastic=False
+            p, latent_spec, free_names, fixed_values, stochastic=False, data_args={}
         )
         return {n: physical[n] for n in free_names}
 
@@ -932,7 +945,7 @@ def fit_spectra_map_vmap(
     n_steps: int = 500,
     learning_rate: float = 0.05,
     seed: int = 0,
-    chunk_size: int | None = None,
+    chunk_size: int | None = GALAXY_CHUNK_SIZE,
     calibration_marginalize: bool = False,
     cal_n_poly: int = 3,
     cal_prior_sigma: float = 1.0,
@@ -957,9 +970,10 @@ def fit_spectra_map_vmap(
     seed : int, optional
         PRNG seed for the initial latents. Default 0.
     chunk_size : int, optional
-        Galaxies per ``vmap`` call within a bucket. ``None`` (default) maps the
-        whole bucket at once. Smaller chunks bound the peak memory of the gradient
-        on a device with little of it; the result does not depend on this value.
+        Galaxies per compiled ``vmap`` call within a bucket. Default 32. Peak memory
+        scales with the chunk: each galaxy holds one ``(n_age, n_wave)`` per-age
+        cube, about ``n_age * n_wave * 8`` bytes. ``None`` maps the whole bucket at
+        once. The result does not depend on this value beyond round-off.
     calibration_marginalize : bool, optional
         Marginalize a Chebyshev calibration polynomial out of the spectral term, as
         :func:`batched_log_likelihood` does. Default False.
@@ -982,7 +996,7 @@ def fit_spectra_map_vmap(
         ``"params"``: dict of str to ndarray, shape ``(N,)``. The MAP physical
         value of each free parameter other than redshift, for every galaxy in
         the original catalog order (``N`` is the total galaxy count). With
-        ``eline_mode="fitted"`` the ``eline_amp_*`` line amplitudes are included.
+        ``mode="fitted"`` the ``eline_amp_*`` line amplitudes are included.
         ``"nlp"``: ndarray, shape ``(N,)``. The final negative log-posterior of
         each galaxy, in the same order.
         ``"loss_history"``: list of ndarray, one per bucket in ``batches`` order,
@@ -1010,6 +1024,7 @@ def fit_spectra_map_vmap(
     Results are returned in the catalog order by permuting with the concatenated
     bucket index arrays.
     """
+    model = batched_template_for_batches(model, batches)
     threaded = _prepare_template(model)
     if calibration_marginalize:
         _refuse_calibration_order(model)
@@ -1332,7 +1347,7 @@ def fit_spectra_catalog_mcmc(
         ``"draws"``: dict of str to ndarray, shape ``(N, n_draws)``. The physical
         posterior draws of each free parameter other than redshift, in the
         original catalog order (``N`` is the total galaxy count). With
-        ``eline_mode="fitted"`` the ``eline_amp_*`` line amplitudes are included.
+        ``mode="fitted"`` the ``eline_amp_*`` line amplitudes are included.
         ``"divergences"``: ndarray of int, shape ``(N,)``. Divergent transitions
         per galaxy, in the same order.
         ``"n_warmup_used"``: ndarray of int, shape ``(N,)``. Adaptation steps each galaxy
@@ -1360,6 +1375,7 @@ def fit_spectra_catalog_mcmc(
     space of :func:`batched_neg_log_posterior`, whose prior is iid N(0, 1), and the
     draws are unstandardized to physical values only on return.
     """
+    model = batched_template_for_batches(model, batches)
     threaded = _prepare_template(model)
     if init not in ("map", "prior"):
         raise ValueError(f"init must be 'map' or 'prior', got {init!r}")

@@ -87,6 +87,7 @@ from tengri.components.nebular._shared import (
     render_nebular_lines,
 )
 from tengri.components.nebular.cloudy_cb19 import CB19Backend
+from tengri.components.nebular.ionizing_spectrum import require_ionizing_coverage
 from tengri.config.exceptions import BackendError, ParameterError
 from tengri.protocols.component import declared_default
 from tengri.utils.grid_interp import library_lookup
@@ -400,6 +401,7 @@ class Gutkin16Backend(NebularBackendDefaults):
         Shares the chain with the Cloudy CB19 backend (log-domain Q_H, peak
         normalization, sanitization, age axis, young-age cut).
         """
+        require_ionizing_coverage(ssp_data.ssp_wave, backend="gutkin16 (Gutkin16Backend)")
         CB19Backend._precompute_qh(self, ssp_data)
 
     def _get_log_qh_at(self, log_z, log_age_yr):
@@ -534,6 +536,14 @@ class Gutkin16Backend(NebularBackendDefaults):
         luminosities = apply_lya_escape(pow10(log_all), wavelengths, neb_fesc_lya)
         return wavelengths, luminosities
 
+    def published_line_wavelengths(self, *, cloudyfsps_only: bool = False) -> np.ndarray:
+        """Rest-frame vacuum wavelengths of the rendered lines (grid lines, then Lyα) [Angstrom].
+
+        Plain NumPy, never traced, in the order :meth:`predict_nebular_line_luminosities`
+        returns; ``cloudyfsps_only`` is accepted for the shared signature and ignored.
+        """
+        return np.concatenate([np.asarray(self.grid.line_wavelengths_aa), [LYA_WAVE_AA]])
+
     def predict_nebular_continuum(
         self,
         ssp_weights: jnp.ndarray,
@@ -602,7 +612,6 @@ class Gutkin16Backend(NebularBackendDefaults):
         neb_log_nH: float = _DEFAULT_LOG_NH,
         neb_xi_d: float = _DEFAULT_XI_D,
         neb_co_ratio: float = _DEFAULT_CO_RATIO,
-        line_sigma_aa: float = 0.0,
         line_sigma_kms: float = 0.0,
         template_data: Any | None = None,
         **_kwargs,
@@ -622,11 +631,8 @@ class Gutkin16Backend(NebularBackendDefaults):
         neb_logU, neb_logZ_gas, neb_fesc, neb_fesc_lya, neb_fdust_frac, neb_log_nH,
         neb_xi_d, neb_co_ratio, template_data
             As in :meth:`predict_nebular_line_luminosities`.
-        line_sigma_aa : float, optional
-            Fixed Gaussian line width [Angstrom]. Takes precedence when positive.
-            Default 0.
         line_sigma_kms : float, optional
-            Velocity-triweight line width [km/s]. Used when ``line_sigma_aa`` is 0.
+            Gaussian line width [km/s].
             Default 0.
 
         Returns
@@ -656,9 +662,7 @@ class Gutkin16Backend(NebularBackendDefaults):
             neb_co_ratio=neb_co_ratio,
             template_data=template_data,
         )
-        lines_sed = render_nebular_lines(
-            waves, lums, jnp.asarray(ssp_wave), line_sigma_aa, line_sigma_kms
-        )
+        lines_sed = render_nebular_lines(waves, lums, jnp.asarray(ssp_wave), line_sigma_kms)
         continuum = self.predict_nebular_continuum(
             ssp_weights,
             ssp_wave,

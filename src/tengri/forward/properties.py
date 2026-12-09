@@ -425,13 +425,31 @@ def _published_line_wavelengths_static(model, backend):
     vacuum ``KEY_LINES`` target shrank every optical headline line's margin
     from the true ~0.1 A to ~1.9 A against the 5 A tolerance).
     """
+    return static_line_wavelengths(
+        backend,
+        bool(getattr(getattr(model, "spec", None), "cue_full_catalog", CUE_FULL_CATALOG_DEFAULT)),
+    )
+
+
+def static_line_wavelengths(backend, cue_full_catalog):
+    """The catalog wavelengths ``backend`` publishes, concrete (see the model-level reader).
+
+    Parameters
+    ----------
+    backend : object
+        The active nebular backend.
+    cue_full_catalog : bool
+        Which Cue catalog is published (ignored by every other backend).
+
+    Returns
+    -------
+    ndarray or None
+        Rest-frame vacuum wavelengths [Angstrom]; ``None`` when no static source is known.
+    """
     import numpy as np
 
     if hasattr(backend, "published_line_wavelengths"):
-        cloudyfsps_only = not bool(
-            getattr(getattr(model, "spec", None), "cue_full_catalog", CUE_FULL_CATALOG_DEFAULT)
-        )
-        raw = backend.published_line_wavelengths(cloudyfsps_only=cloudyfsps_only)
+        raw = backend.published_line_wavelengths(cloudyfsps_only=not cue_full_catalog)
     else:
         grid = getattr(backend, "grid", None)
         raw = getattr(grid, "line_wavelengths", None)
@@ -467,7 +485,7 @@ def _warn_if_headline_line_uncovered(model, backend, requested) -> None:
 
     The tolerance check (``min over targets of nearest distance > TOL``) is
     exactly :func:`~tengri.utils.sed_quantities.extract_line_luminosity`'s
-    ``any_match`` false condition (``sed_quantities._LINE_MATCH_TOL_AA``,
+    ``any_match`` false condition (``sed_quantities._CROSS_CATALOG_LINE_TOL_AA``,
     the same ``<=`` on both sides), so this warns exactly when (and only
     when) that NaN is about to happen -- true only because
     :func:`_published_line_wavelengths_static` returns the vacuum-frame
@@ -485,7 +503,8 @@ def _warn_if_headline_line_uncovered(model, backend, requested) -> None:
     import numpy as np
 
     from tengri.config.exceptions import warn_measured
-    from tengri.utils.sed_quantities import _LINE_MATCH_TOL_AA
+    from tengri.observation.eline_marginalization import _match_to_catalog
+    from tengri.utils.sed_quantities import _CROSS_CATALOG_LINE_TOL_AA
 
     line_waves = _published_line_wavelengths_static(model, backend)
     if line_waves is None:
@@ -514,14 +533,18 @@ def _warn_if_headline_line_uncovered(model, backend, requested) -> None:
                 stacklevel=4,
             )
             continue
-        offsets = [float(np.min(np.abs(line_waves - tw))) for tw in target_waves]
-        best_offset = min(offsets)
-        if best_offset <= _LINE_MATCH_TOL_AA:
+        nearest, matched, _ = _match_to_catalog(
+            np.asarray(target_waves), line_waves, _CROSS_CATALOG_LINE_TOL_AA
+        )
+        if bool(matched.any()):
             continue
-        nearest_target = target_waves[offsets.index(best_offset)]
-        nearest_line_aa = float(line_waves[int(np.argmin(np.abs(line_waves - nearest_target)))])
+        nearest = np.asarray(nearest)
+        offsets = np.abs(line_waves[nearest] - np.asarray(target_waves))
+        best = int(np.argmin(offsets))
+        best_offset = float(offsets[best])
+        nearest_line_aa = float(line_waves[nearest[best]])
         warn_measured(
-            f"{name!r} has no catalog line within {_LINE_MATCH_TOL_AA:.0f} "
+            f"{name!r} has no catalog line within {_CROSS_CATALOG_LINE_TOL_AA:.0f} "
             f"Angstrom of its target wavelength on this {backend_name!r} "
             f"catalog (nearest catalog line {nearest_line_aa:.2f} Å, "
             f"{best_offset:.1f} Å away), so {name!r} will be NaN. "

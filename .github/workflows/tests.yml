@@ -278,9 +278,16 @@ jobs:
       # file in tools/lint_ratchet_baseline.txt and fails on any rise, or on a fall that the
       # baseline has not recorded. Stdlib-only; it runs the ruff installed above.
       - run: python tools/check_lint_ratchet.py ruff
+      # Loose relative tolerances (rel=/rtol= of 1e-2 or more) in tests/. Shrink-only
+      # per-file baseline (tools/test_tolerance_baseline.txt); stdlib-only.
+      - run: python tools/check_test_tolerances.py
       # Broad `except` in src/tengri that falls through without keeping the exception.
       # Shrink-only baseline (tools/src_silent_fallback_baseline.txt); stdlib-only.
       - run: python tools/check_src_silent_fallback.py
+      # A test gated on a data file that is neither tracked in git nor named by a workflow
+      # download skips on every runner and never says so. Shrink-only baseline
+      # (tools/untracked_data_gates_baseline.txt); stdlib-only.
+      - run: python tools/check_untracked_data_gates.py
       - run: python tools/add_spdx_headers.py --check
       - run: python tools/check_british_spelling.py
       # CLAUDE.md says its instructions OVERRIDE default behavior and must be
@@ -767,7 +774,9 @@ jobs:
           # owe it). `scopes` is stripped before the matrix is emitted.
           table=$(cat <<'JSON'
           [
-            {"shard":"contract","paths":"tests/contract","bug_half":"","nproc":2,"timeout":240,"cache_gb":"1.55","scopes":["docs","cheap-docs","all"]},
+            {"shard":"contract","paths":"tests/contract --ignore=tests/contract/test_chain_program.py --ignore=tests/contract/test_precompute_runtime_equivalence.py --ignore=tests/contract/test_precompute_protocol.py --ignore=tests/contract/test_param_groups_agn.py --ignore=tests/contract/test_agn_subblock_wildcard_scoping.py --ignore=tests/contract/test_nebular_backend_capabilities.py --ignore=tests/contract/test_band_projection_sweep.py --ignore=tests/contract/test_registry_components_emit.py --ignore=tests/contract/test_channel_engine_sweep.py --ignore=tests/contract/test_redshift_runtime_sweep.py --ignore=tests/contract/test_sampler_sweep.py --ignore=tests/contract/test_menu_use_strings_build.py --ignore=tests/contract/test_grid_support_policy.py --ignore=tests/contract/test_discovery_menu_and_catalog.py","bug_half":"","nproc":2,"timeout":270,"cache_gb":"1.55","scopes":["docs","cheap-docs","all"]},
+            {"shard":"contract-heavy","paths":"tests/contract/test_chain_program.py tests/contract/test_precompute_runtime_equivalence.py tests/contract/test_precompute_protocol.py tests/contract/test_param_groups_agn.py tests/contract/test_agn_subblock_wildcard_scoping.py tests/contract/test_nebular_backend_capabilities.py tests/contract/test_band_projection_sweep.py tests/contract/test_registry_components_emit.py tests/contract/test_channel_engine_sweep.py","bug_half":"","nproc":1,"timeout":240,"cache_gb":"1.55","scopes":["docs","cheap-docs","all"]},
+            {"shard":"contract-redshift","paths":"tests/contract/test_redshift_runtime_sweep.py tests/contract/test_sampler_sweep.py tests/contract/test_menu_use_strings_build.py tests/contract/test_grid_support_policy.py tests/contract/test_discovery_menu_and_catalog.py","bug_half":"","nproc":1,"timeout":240,"cache_gb":"1.55","scopes":["docs","cheap-docs","all"]},
             {"shard":"components","paths":"tests/components tests/unit","bug_half":"","nproc":2,"timeout":70,"cache_gb":"0.6","scopes":["docs","cheap-docs","all"]},
             {"shard":"regression-a1","paths":"tests/regression/synthesizer_parity tests/regression/precision/test_agn_disc_float32.py tests/regression/precision/test_agn_disc_float32_inventory.py tests/regression/precision/test_agn_lbol_shape_dependence.py tests/regression/precision/test_bolometric_scale.py tests/regression/precision/test_bug_1859_flux_scale_log_domain.py tests/regression/precision/test_bug_2178_spectrum_precomp_mass_scale.py tests/regression/precision/test_dust_ir_float32.py tests/regression/precision/test_energy_balance_fail_open.py tests/regression/precision/test_energy_balance_galaxies.py tests/regression/precision/test_energy_balance_log_domain.py tests/regression/precision/test_fisher_float32.py tests/regression/precision/test_float32_boundary_inventory.py tests/regression/precision/test_float32_derived_properties.py tests/regression/precision/test_float32_end_to_end_spectroscopic.py tests/regression/precision/test_float32_grad_bolometric_seams.py tests/regression/precision/test_float32_grad_sed_path.py tests/regression/precision/test_float32_gradient_accuracy.py tests/regression/precision/test_float32_parity.py tests/regression/precision/test_float32_photometry_grad_seams.py tests/regression/precision/test_float32_scale_seam_sweep.py tests/regression/precision/test_forward_dtype_knob.py tests/regression/precision/test_geovi_metric_float32.py tests/regression/precision/test_graybody_grad_float32.py tests/regression/precision/test_inference_grad_float32.py tests/regression/precision/test_interp_dtype_float32.py tests/regression/precision/test_ionizing_log_domain.py tests/regression/precision/test_ionizing_scale.py tests/regression/precision/test_likelihood_float32.py tests/regression/precision/test_line_fluxes_float32_parity.py tests/regression/precision/test_log_companion_is_upstream.py tests/regression/precision/test_log_domain_corrupt_contract.py tests/regression/precision/test_log_line_properties.py tests/regression/precision/test_log_q_h_property.py tests/regression/precision/test_matmul_precision_default.py","bug_half":"","nproc":1,"timeout":70,"cache_gb":"0.5","scopes":["docs","cheap-docs","all"]},
             {"shard":"regression-a2","paths":"tests/regression/precision --ignore=tests/regression/precision/test_agn_disc_float32.py --ignore=tests/regression/precision/test_agn_disc_float32_inventory.py --ignore=tests/regression/precision/test_agn_lbol_shape_dependence.py --ignore=tests/regression/precision/test_bolometric_scale.py --ignore=tests/regression/precision/test_bug_1859_flux_scale_log_domain.py --ignore=tests/regression/precision/test_bug_2178_spectrum_precomp_mass_scale.py --ignore=tests/regression/precision/test_dust_ir_float32.py --ignore=tests/regression/precision/test_energy_balance_fail_open.py --ignore=tests/regression/precision/test_energy_balance_galaxies.py --ignore=tests/regression/precision/test_energy_balance_log_domain.py --ignore=tests/regression/precision/test_fisher_float32.py --ignore=tests/regression/precision/test_float32_boundary_inventory.py --ignore=tests/regression/precision/test_float32_derived_properties.py --ignore=tests/regression/precision/test_float32_end_to_end_spectroscopic.py --ignore=tests/regression/precision/test_float32_grad_bolometric_seams.py --ignore=tests/regression/precision/test_float32_grad_sed_path.py --ignore=tests/regression/precision/test_float32_gradient_accuracy.py --ignore=tests/regression/precision/test_float32_parity.py --ignore=tests/regression/precision/test_float32_photometry_grad_seams.py --ignore=tests/regression/precision/test_float32_scale_seam_sweep.py --ignore=tests/regression/precision/test_forward_dtype_knob.py --ignore=tests/regression/precision/test_geovi_metric_float32.py --ignore=tests/regression/precision/test_graybody_grad_float32.py --ignore=tests/regression/precision/test_inference_grad_float32.py --ignore=tests/regression/precision/test_interp_dtype_float32.py --ignore=tests/regression/precision/test_ionizing_log_domain.py --ignore=tests/regression/precision/test_ionizing_scale.py --ignore=tests/regression/precision/test_likelihood_float32.py --ignore=tests/regression/precision/test_line_fluxes_float32_parity.py --ignore=tests/regression/precision/test_log_companion_is_upstream.py --ignore=tests/regression/precision/test_log_domain_corrupt_contract.py --ignore=tests/regression/precision/test_log_line_properties.py --ignore=tests/regression/precision/test_log_q_h_property.py --ignore=tests/regression/precision/test_matmul_precision_default.py --ignore=tests/regression/precision/test_float32_fitting_path_seams.py","bug_half":"","nproc":1,"timeout":45,"cache_gb":"0.5","scopes":["docs","cheap-docs","all"]},
@@ -984,8 +993,48 @@ jobs:
             pyproject.toml
             .github/ci-constraints.txt
       - run: pip install -e ".[dev]"
-      # Every grid the examples need is committed (#1146), so there is no download
-      # step and a fresh clone behaves exactly like CI.
+      # The default SSP grid (#3465). `data/*.h5` is git-ignored, so the grid is not in
+      # the checkout; it is fetched from the public mirror into data/, where the
+      # loaders look (download_dir() is ./data here, and TENGRI_DATA_DIR is unset).
+      # One fixed key: a miss downloads, and only a `main` run saves, so PR branches
+      # do not each write an entry. A save is skipped when the download did not
+      # succeed, so a partial file is never cached.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: ssp_cache
+        with:
+          path: data/ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5
+          key: ssp-mist_c3k_hr_wNE-v1
+      - name: Download the nebular-baked hr wNE SSP grid (cache miss only)
+        id: ssp_download
+        if: steps.ssp_cache.outputs.cache-hit != 'true'
+        run: python -c "from tengri._data_setup import download_ssp; download_ssp('mist_c3k_hr_chabrier_wNE')"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.ssp_download.outcome == 'success' && github.ref == 'refs/heads/main'
+        with:
+          path: data/ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5
+          key: ssp-mist_c3k_hr_wNE-v1
+      # The default SSP grid (#3465). `data/*.h5` is git-ignored, so the grid is not in
+      # the checkout; it is fetched from the public mirror into data/, where the
+      # loaders look (download_dir() is ./data here, and TENGRI_DATA_DIR is unset).
+      # One fixed key: a miss downloads, and only a `main` run saves, so PR branches
+      # do not each write an entry. A save is skipped when the download did not
+      # succeed, so a partial file is never cached.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: ssp_cache_noNE
+        with:
+          path: data/ssp_mist_c3k_hr_chabrier_noNE.h5
+          key: ssp-mist_c3k_hr_noNE-v1
+      - name: Download the bare hr twin of the default grid (nebular backends pair with it) (cache miss only)
+        id: ssp_download_noNE
+        if: steps.ssp_cache_noNE.outputs.cache-hit != 'true'
+        run: python -c "from tengri._data_setup import download_ssp; download_ssp('mist_c3k_hr_chabrier_noNE')"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.ssp_download_noNE.outcome == 'success' && github.ref == 'refs/heads/main'
+        with:
+          path: data/ssp_mist_c3k_hr_chabrier_noNE.h5
+          key: ssp-mist_c3k_hr_noNE-v1
+      # Every grid the examples need except the default SSP is committed (#1146). The
+      # default SSP is not, so it is fetched above (#3465).
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: gallery_jax_cache
         with:
@@ -1025,6 +1074,46 @@ jobs:
             pyproject.toml
             .github/ci-constraints.txt
       - run: pip install -e ".[dev]"
+      # The default SSP grid (#3465). `data/*.h5` is git-ignored, so the grid is not in
+      # the checkout; it is fetched from the public mirror into data/, where the
+      # loaders look (download_dir() is ./data here, and TENGRI_DATA_DIR is unset).
+      # One fixed key: a miss downloads, and only a `main` run saves, so PR branches
+      # do not each write an entry. A save is skipped when the download did not
+      # succeed, so a partial file is never cached.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: ssp_cache
+        with:
+          path: data/ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5
+          key: ssp-mist_c3k_hr_wNE-v1
+      - name: Download the nebular-baked hr wNE SSP grid (cache miss only)
+        id: ssp_download
+        if: steps.ssp_cache.outputs.cache-hit != 'true'
+        run: python -c "from tengri._data_setup import download_ssp; download_ssp('mist_c3k_hr_chabrier_wNE')"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.ssp_download.outcome == 'success' && github.ref == 'refs/heads/main'
+        with:
+          path: data/ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5
+          key: ssp-mist_c3k_hr_wNE-v1
+      # The default SSP grid (#3465). `data/*.h5` is git-ignored, so the grid is not in
+      # the checkout; it is fetched from the public mirror into data/, where the
+      # loaders look (download_dir() is ./data here, and TENGRI_DATA_DIR is unset).
+      # One fixed key: a miss downloads, and only a `main` run saves, so PR branches
+      # do not each write an entry. A save is skipped when the download did not
+      # succeed, so a partial file is never cached.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: ssp_cache_noNE
+        with:
+          path: data/ssp_mist_c3k_hr_chabrier_noNE.h5
+          key: ssp-mist_c3k_hr_noNE-v1
+      - name: Download the bare hr twin of the default grid (nebular backends pair with it) (cache miss only)
+        id: ssp_download_noNE
+        if: steps.ssp_cache_noNE.outputs.cache-hit != 'true'
+        run: python -c "from tengri._data_setup import download_ssp; download_ssp('mist_c3k_hr_chabrier_noNE')"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.ssp_download_noNE.outcome == 'success' && github.ref == 'refs/heads/main'
+        with:
+          path: data/ssp_mist_c3k_hr_chabrier_noNE.h5
+          key: ssp-mist_c3k_hr_noNE-v1
       # Validate that all grammar blocks in documentation are complete and consistent.
       - run: python tools/check_doc_grammar_keys.py
       - run: python tools/check_param_prefixes.py
@@ -1268,7 +1357,8 @@ jobs:
       #     went dark; `tools/check_test_paths_covered.py` fails the build if any
       #     test tree escapes the table again.
       #   * budgets are above measured wall clock under runner-pool congestion
-      #     (+60%): contract 240 (re-measured 2026-11-02: run 41413375153 ran all 11,814
+      #     (+60%): contract 270 (raised 30 min on 2026-12-08 after the shard stopped at 95%;
+      #     it was 240 (re-measured 2026-11-02: run 41413375153 ran all 11,814
       #     tests and was cut at 180 min while printing the summary, against 154 min on
       #     2026-10-30 and ~140 min on 2026-10-21; the tree grows by a few hundred tests a
       #     day, so splitting the shard is the lasting fix), regression-a1 70 (re-measured 2026-10-31:
@@ -1293,6 +1383,46 @@ jobs:
             pyproject.toml
             .github/ci-constraints.txt
       - run: pip install -e ".[dev]"
+      # The default SSP grid (#3465). `data/*.h5` is git-ignored, so the grid is not in
+      # the checkout; it is fetched from the public mirror into data/, where the
+      # loaders look (download_dir() is ./data here, and TENGRI_DATA_DIR is unset).
+      # One fixed key: a miss downloads, and only a `main` run saves, so PR branches
+      # do not each write an entry. A save is skipped when the download did not
+      # succeed, so a partial file is never cached.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: ssp_cache
+        with:
+          path: data/ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5
+          key: ssp-mist_c3k_hr_wNE-v1
+      - name: Download the nebular-baked hr wNE SSP grid (cache miss only)
+        id: ssp_download
+        if: steps.ssp_cache.outputs.cache-hit != 'true'
+        run: python -c "from tengri._data_setup import download_ssp; download_ssp('mist_c3k_hr_chabrier_wNE')"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.ssp_download.outcome == 'success' && github.ref == 'refs/heads/main'
+        with:
+          path: data/ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5
+          key: ssp-mist_c3k_hr_wNE-v1
+      # The default SSP grid (#3465). `data/*.h5` is git-ignored, so the grid is not in
+      # the checkout; it is fetched from the public mirror into data/, where the
+      # loaders look (download_dir() is ./data here, and TENGRI_DATA_DIR is unset).
+      # One fixed key: a miss downloads, and only a `main` run saves, so PR branches
+      # do not each write an entry. A save is skipped when the download did not
+      # succeed, so a partial file is never cached.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: ssp_cache_noNE
+        with:
+          path: data/ssp_mist_c3k_hr_chabrier_noNE.h5
+          key: ssp-mist_c3k_hr_noNE-v1
+      - name: Download the bare hr twin of the default grid (nebular backends pair with it) (cache miss only)
+        id: ssp_download_noNE
+        if: steps.ssp_cache_noNE.outputs.cache-hit != 'true'
+        run: python -c "from tengri._data_setup import download_ssp; download_ssp('mist_c3k_hr_chabrier_noNE')"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.ssp_download_noNE.outcome == 'success' && github.ref == 'refs/heads/main'
+        with:
+          path: data/ssp_mist_c3k_hr_chabrier_noNE.h5
+          key: ssp-mist_c3k_hr_noNE-v1
       # Persist the XLA compile cache. Measured locally at -n 2: 468 s cold vs 307 s
       # warm -- a ~1.5x saving.
       #
@@ -1541,9 +1671,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
 
   # Full-suite coverage → Codecov, WITHOUT slowing PR feedback. Runs on the
-  # nightly schedule and manual dispatch only — not on pushes or PRs, so a pull
-  # request produces no coverage upload and the codecov.yml patch target is
-  # informational until uploads flow.
+  # nightly schedule and manual dispatch only — not on push or PRs (see `if:`).
   #
   # SHARDED, across the same three trees the `test` job uses (2026-07). This job ran
   # the entire fast tier in ONE process under coverage instrumentation, and it does
@@ -1620,8 +1748,18 @@ jobs:
           # was cut at its old 105 min budget on every nightly 2026-10-23..30.
           # The per-test `--timeout=600` still catches real hangs.
           - shard: contract
-            paths: tests/contract
+            paths: tests/contract --ignore=tests/contract/test_chain_program.py --ignore=tests/contract/test_precompute_runtime_equivalence.py --ignore=tests/contract/test_precompute_protocol.py --ignore=tests/contract/test_param_groups_agn.py --ignore=tests/contract/test_agn_subblock_wildcard_scoping.py --ignore=tests/contract/test_nebular_backend_capabilities.py --ignore=tests/contract/test_band_projection_sweep.py --ignore=tests/contract/test_registry_components_emit.py --ignore=tests/contract/test_channel_engine_sweep.py --ignore=tests/contract/test_redshift_runtime_sweep.py --ignore=tests/contract/test_sampler_sweep.py --ignore=tests/contract/test_menu_use_strings_build.py --ignore=tests/contract/test_grid_support_policy.py --ignore=tests/contract/test_discovery_menu_and_catalog.py
             nproc: 2
+            budget: 180
+            coverage_budget: 300
+          - shard: contract-heavy
+            paths: tests/contract/test_chain_program.py tests/contract/test_precompute_runtime_equivalence.py tests/contract/test_precompute_protocol.py tests/contract/test_param_groups_agn.py tests/contract/test_agn_subblock_wildcard_scoping.py tests/contract/test_nebular_backend_capabilities.py tests/contract/test_band_projection_sweep.py tests/contract/test_registry_components_emit.py tests/contract/test_channel_engine_sweep.py
+            nproc: 1
+            budget: 180
+            coverage_budget: 270
+          - shard: contract-redshift
+            paths: tests/contract/test_redshift_runtime_sweep.py tests/contract/test_sampler_sweep.py tests/contract/test_menu_use_strings_build.py tests/contract/test_grid_support_policy.py tests/contract/test_discovery_menu_and_catalog.py
+            nproc: 1
             budget: 180
             coverage_budget: 270
           # `tests/unit` rides along here (2026-07-26). It was in NO shard: the
@@ -1740,6 +1878,62 @@ jobs:
             pyproject.toml
             .github/ci-constraints.txt
       - run: pip install -e ".[dev]"
+      # The default SSP grid (#3465). `data/*.h5` is git-ignored, so the grid is not in
+      # the checkout; it is fetched from the public mirror into data/, where the
+      # loaders look (download_dir() is ./data here, and TENGRI_DATA_DIR is unset).
+      # One fixed key: a miss downloads, and only a `main` run saves, so PR branches
+      # do not each write an entry. A save is skipped when the download did not
+      # succeed, so a partial file is never cached.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: ssp_cache
+        with:
+          path: data/ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5
+          key: ssp-mist_c3k_hr_wNE-v1
+      - name: Download the nebular-baked hr wNE SSP grid (cache miss only)
+        id: ssp_download
+        if: steps.ssp_cache.outputs.cache-hit != 'true'
+        run: python -c "from tengri._data_setup import download_ssp; download_ssp('mist_c3k_hr_chabrier_wNE')"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.ssp_download.outcome == 'success' && github.ref == 'refs/heads/main'
+        with:
+          path: data/ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5
+          key: ssp-mist_c3k_hr_wNE-v1
+      # The default SSP grid (#3465). `data/*.h5` is git-ignored, so the grid is not in
+      # the checkout; it is fetched from the public mirror into data/, where the
+      # loaders look (download_dir() is ./data here, and TENGRI_DATA_DIR is unset).
+      # One fixed key: a miss downloads, and only a `main` run saves, so PR branches
+      # do not each write an entry. A save is skipped when the download did not
+      # succeed, so a partial file is never cached.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: ssp_cache_noNE
+        with:
+          path: data/ssp_mist_c3k_hr_chabrier_noNE.h5
+          key: ssp-mist_c3k_hr_noNE-v1
+      - name: Download the bare hr twin of the default grid (nebular backends pair with it) (cache miss only)
+        id: ssp_download_noNE
+        if: steps.ssp_cache_noNE.outputs.cache-hit != 'true'
+        run: python -c "from tengri._data_setup import download_ssp; download_ssp('mist_c3k_hr_chabrier_noNE')"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.ssp_download_noNE.outcome == 'success' && github.ref == 'refs/heads/main'
+        with:
+          path: data/ssp_mist_c3k_hr_chabrier_noNE.h5
+          key: ssp-mist_c3k_hr_noNE-v1
+      # Restore-only copy of the `test` job's JAX compile cache (same key and restore-keys,
+      # no save: `test` already saves, and two savers would race on one key). Without it
+      # this job compiled cold every nightly; the file measures 468 s cold vs 307 s warm.
+      - id: jaxver
+        run: echo "v=$(python -c "from importlib.metadata import version; print(version('jax'))")" >> "$GITHUB_OUTPUT"
+      - id: week
+        run: echo "w=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: jax_cache
+        with:
+          path: ~/.cache/tengri_jax_cache
+          key: tengri-jax-test-${{ matrix.shard }}-${{ hashFiles('pyproject.toml') }}-jax${{ steps.jaxver.outputs.v }}-${{ steps.week.outputs.w }}
+          restore-keys: |
+            tengri-jax-test-${{ matrix.shard }}-${{ hashFiles('pyproject.toml') }}-
+            tengri-jax-test-${{ matrix.shard }}-
+            ${{ startsWith(matrix.shard, 'regression-a') && 'tengri-jax-test-regression-a-' || '' }}
       # `${{ matrix.nproc }}` (not `-n auto`): `--cov` adds ~30–50 % memory on top of
       # the test job, so this job OOM-killed the runner even more often than `test`
       # (the dominant cause of red `main`). Sharding does not change peak RSS per
@@ -1890,6 +2084,46 @@ jobs:
             pyproject.toml
             .github/ci-constraints.txt
       - run: pip install -e ".[dev]"
+      # The default SSP grid (#3465). `data/*.h5` is git-ignored, so the grid is not in
+      # the checkout; it is fetched from the public mirror into data/, where the
+      # loaders look (download_dir() is ./data here, and TENGRI_DATA_DIR is unset).
+      # One fixed key: a miss downloads, and only a `main` run saves, so PR branches
+      # do not each write an entry. A save is skipped when the download did not
+      # succeed, so a partial file is never cached.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: ssp_cache
+        with:
+          path: data/ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5
+          key: ssp-mist_c3k_hr_wNE-v1
+      - name: Download the nebular-baked hr wNE SSP grid (cache miss only)
+        id: ssp_download
+        if: steps.ssp_cache.outputs.cache-hit != 'true'
+        run: python -c "from tengri._data_setup import download_ssp; download_ssp('mist_c3k_hr_chabrier_wNE')"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.ssp_download.outcome == 'success' && github.ref == 'refs/heads/main'
+        with:
+          path: data/ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5
+          key: ssp-mist_c3k_hr_wNE-v1
+      # The default SSP grid (#3465). `data/*.h5` is git-ignored, so the grid is not in
+      # the checkout; it is fetched from the public mirror into data/, where the
+      # loaders look (download_dir() is ./data here, and TENGRI_DATA_DIR is unset).
+      # One fixed key: a miss downloads, and only a `main` run saves, so PR branches
+      # do not each write an entry. A save is skipped when the download did not
+      # succeed, so a partial file is never cached.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: ssp_cache_noNE
+        with:
+          path: data/ssp_mist_c3k_hr_chabrier_noNE.h5
+          key: ssp-mist_c3k_hr_noNE-v1
+      - name: Download the bare hr twin of the default grid (nebular backends pair with it) (cache miss only)
+        id: ssp_download_noNE
+        if: steps.ssp_cache_noNE.outputs.cache-hit != 'true'
+        run: python -c "from tengri._data_setup import download_ssp; download_ssp('mist_c3k_hr_chabrier_noNE')"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.ssp_download_noNE.outcome == 'success' && github.ref == 'refs/heads/main'
+        with:
+          path: data/ssp_mist_c3k_hr_chabrier_noNE.h5
+          key: ssp-mist_c3k_hr_noNE-v1
       # Persist the JAX/XLA compilation cache across slow-tier runs.
       # `import tengri` auto-enables the on-disk cache
       # (~/.cache/tengri_jax_cache), but ephemeral runners start cold, so
@@ -2022,6 +2256,46 @@ jobs:
             pyproject.toml
             .github/ci-constraints.txt
       - run: pip install -e ".[dev]"
+      # The default SSP grid (#3465). `data/*.h5` is git-ignored, so the grid is not in
+      # the checkout; it is fetched from the public mirror into data/, where the
+      # loaders look (download_dir() is ./data here, and TENGRI_DATA_DIR is unset).
+      # One fixed key: a miss downloads, and only a `main` run saves, so PR branches
+      # do not each write an entry. A save is skipped when the download did not
+      # succeed, so a partial file is never cached.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: ssp_cache
+        with:
+          path: data/ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5
+          key: ssp-mist_c3k_hr_wNE-v1
+      - name: Download the nebular-baked hr wNE SSP grid (cache miss only)
+        id: ssp_download
+        if: steps.ssp_cache.outputs.cache-hit != 'true'
+        run: python -c "from tengri._data_setup import download_ssp; download_ssp('mist_c3k_hr_chabrier_wNE')"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.ssp_download.outcome == 'success' && github.ref == 'refs/heads/main'
+        with:
+          path: data/ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5
+          key: ssp-mist_c3k_hr_wNE-v1
+      # The default SSP grid (#3465). `data/*.h5` is git-ignored, so the grid is not in
+      # the checkout; it is fetched from the public mirror into data/, where the
+      # loaders look (download_dir() is ./data here, and TENGRI_DATA_DIR is unset).
+      # One fixed key: a miss downloads, and only a `main` run saves, so PR branches
+      # do not each write an entry. A save is skipped when the download did not
+      # succeed, so a partial file is never cached.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: ssp_cache_noNE
+        with:
+          path: data/ssp_mist_c3k_hr_chabrier_noNE.h5
+          key: ssp-mist_c3k_hr_noNE-v1
+      - name: Download the bare hr twin of the default grid (nebular backends pair with it) (cache miss only)
+        id: ssp_download_noNE
+        if: steps.ssp_cache_noNE.outputs.cache-hit != 'true'
+        run: python -c "from tengri._data_setup import download_ssp; download_ssp('mist_c3k_hr_chabrier_noNE')"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.ssp_download_noNE.outcome == 'success' && github.ref == 'refs/heads/main'
+        with:
+          path: data/ssp_mist_c3k_hr_chabrier_noNE.h5
+          key: ssp-mist_c3k_hr_noNE-v1
       # Persist the JAX compile cache (same pattern as the `test` job).
       - id: jaxver
         run: echo "v=$(python -c "from importlib.metadata import version; print(version('jax'))")" >> "$GITHUB_OUTPUT"

@@ -247,6 +247,7 @@ SIGNATURE_POLICY: KeyPolicy = {
     # ── Redshift / cosmology ────────────────────────────────────────────
     "_z_fixed": content("fixed-redshift VALUE; compiled kernels close over derived tables"),
     "_catalog_z_range": content("catalog-fit redshift range; the ztable shape can differ"),
+    "_z_runtime": content("runtime redshift (#3505): z is traced, no distance is baked"),
     # ── Param map (build-time, frozen) ─────────────────────────────────
     "_param_map": content("owner-flagged: the frozen name map decides which runtime inputs exist"),
     # ── Compile-time knobs ──────────────────────────────────────────────
@@ -291,11 +292,6 @@ SIGNATURE_POLICY: KeyPolicy = {
         "ways and recompiled the whole model to compute the same numbers. "
         "Measured: 5 distinct signatures, 0 differing outputs."
     ),
-    "_forward_dtype": exclude(
-        "deliberately NOT part of this key (#1433). It is retired and casts "
-        "nothing, so two models differing only in it compute bit-identical "
-        "results; keying on it bought a second compile of an identical kernel "
-        "and nothing else. Anyone who wires it must put it back here in the "
-        "same change, or the two precisions will share a kernel."
-    ),
+    "_ssp_data_as_given": exclude("the SSP grid before the forward_dtype cast; ssp_data is keyed"),
+    "_forward_dtype": content("the two precisions compile different kernels"),
 }

@@ -389,6 +389,10 @@ def test_float64_tables_bit_identical_to_reference(tmp_path):
     because the power-of-two scale is exact and the log is taken in NumPy, as
     before. Only the three tables this change touches are pinned, so unrelated
     changes to the model's spectrum do not move the reference.
+    It was re-pinned on Darwin-arm64 (#3598): on 198 flat segments the old code's
+    optimizer got NaN and kept its start point, so those ``ion_seglum_table`` entries
+    moved by at most 3.9e-7 relative. The ionspec and logqion tables did not change,
+    and no tolerance changed.
 
     Exactness is asserted on the platform that wrote the reference (its
     ``_platform`` entry). Elsewhere ``log10`` and the LAPACK least-squares

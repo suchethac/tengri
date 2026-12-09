@@ -194,17 +194,20 @@ class TestInterpStellarGrid:
         assert float(val1) == pytest.approx(-12.32, abs=1e-4)
 
     def test_clipping_at_boundaries(self):
-        """Extrapolation beyond grid edges should clip (not crash)."""
+        """Extrapolation beyond the zeta_O grid edge clips to the edge node."""
+        zo = self.grid.zo_axis
+        ramp = jnp.broadcast_to(zo[:, None, None, None, None], self.grid.logHB_per_logq.shape)
+        grid = self.grid._replace(logHB_per_logq=ramp)
         val = _interp_stellar_grid(
-            self.grid.logHB_per_logq,
-            self.grid,
+            grid.logHB_per_logq,
+            grid,
             zo_val=100.0,  # way above grid max
             log_age_yr_val=100.0,
             logU_val=0.0,
             logn_val=10.0,
             sfh_idx=0,
         )
-        assert jnp.isfinite(val)
+        assert float(val) == pytest.approx(float(zo[-1]))
 
 
 # ── MappingsPhotoStellarBackend (patched load) ────────────────────
@@ -298,7 +301,7 @@ class TestMappingsPhotoStellarBackend:
         ssp_weights = jnp.ones(4)
         ssp_log_ages = jnp.array([6.0, 6.5, 7.0, 7.5])
         sed = self.backend.predict_nebular_sed(
-            ssp_weights, ssp_wave, ssp_log_ages, log_z=-2.0, line_sigma_aa=5.0
+            ssp_weights, ssp_wave, ssp_log_ages, log_z=-2.0, line_sigma_kms=300
         )
         chex.assert_shape(sed, (200,))
         chex.assert_tree_all_finite(sed)

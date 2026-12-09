@@ -14,7 +14,7 @@
 # ---
 
 # %% [markdown]
-# # Discovering the model menu
+# # Discovering the menu
 #
 # Tengri is plugin-aware. The library knows which physics it ships, which inference backends are installed and compatible with a given model, which filters are on disk, and how to fetch missing stellar population synthesis grids. Asking Python is faster than reading documentation.
 
@@ -268,6 +268,31 @@ tengri.list_age_kernels()
 
 # %%
 tengri.list_components()
+
+# %% [markdown]
+# ### Initial mass functions, foreground laws and precompute adapters
+#
+# The IMFs the stellar population model implements, the extinction laws usable for the Milky Way foreground screen, the components with a precompute adapter (selected with `approx=`), and the spatial morphology models.
+
+# %%
+tengri.list_imfs()
+
+# %%
+tengri.list_foreground_laws()
+
+# %%
+tengri.list_approx_configs()
+
+# %%
+tengri.list_spatial_models()
+
+# %% [markdown]
+# ### Presets
+#
+# Named, cited parameter bundles. `describe_preset()` gives one of them in full.
+
+# %%
+tengri.list_presets()
 
 # %% [markdown]
 # ### All instruments and filters

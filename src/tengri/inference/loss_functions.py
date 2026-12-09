@@ -176,8 +176,22 @@ def _standardized_neg_log_prior_core(
     return 0.5 * penalty
 
 
-def _unstandardize_parameters(params_unbounded, spec, free_names, fixed_values, stochastic):
-    """Convert unbounded ξ → physical params, merge fixed values, attach psd_xi, resolve mirrors.
+def _physical_params(params, data_args, fixed_values, spec):
+    """Physical parameters for one evaluation: fixed values, per-fit redshift, mirrors.
+
+    A redshift given per fit or per galaxy at run time in ``data_args`` replaces
+    the model's fixed redshift. Idempotent on an already-resolved dict.
+    """
+    merged = {**params, **fixed_values}
+    if "redshift" in data_args:
+        merged["redshift"] = data_args["redshift"]
+    return spec.resolve_mirrors(merged)
+
+
+def _unstandardize_parameters(
+    params_unbounded, spec, free_names, fixed_values, stochastic, data_args
+):
+    """Convert unbounded ξ → physical params, attach psd_xi, then :func:`_physical_params`.
 
     The single source of truth for the standardized → physical transform.
     Each distribution's unstandardize() method implements h(ξ) such that
@@ -187,8 +201,6 @@ def _unstandardize_parameters(params_unbounded, spec, free_names, fixed_values, 
     for name in free_names:
         dist = spec.get_distribution(name)
         params[name] = dist.unstandardize(params_unbounded[name])
-    for name, val in fixed_values.items():
-        params[name] = val
     if stochastic and "psd_xi" in params_unbounded:
         # Publish under BOTH names. The sampler's vector keys the GP latents
         # ``psd_xi``, but ``StellarSEDComponent`` reads ``sfh_field_xi`` and
@@ -200,7 +212,7 @@ def _unstandardize_parameters(params_unbounded, spec, free_names, fixed_values, 
         # were sampled from their prior and never reached the SED.
         params["psd_xi"] = params_unbounded["psd_xi"]
         params["sfh_field_xi"] = params_unbounded["psd_xi"]
-    return spec.resolve_mirrors(params)
+    return _physical_params(params, data_args, fixed_values, spec)
 
 
 from tengri.inference._prediction import (  # noqa: F401 (re-exported for callers)
@@ -215,14 +227,12 @@ from tengri.inference.data_term import (
 # ── Builders ─────────────────────────────────────────────────────────────
 
 
-def _build_data_neg_log_likelihood_fn(fitter):
-    """Return ``neg_log_lik(params, data_args) -> -log p(d|params)`` for a Fitter-like object.
+def build_data_term_for_fitter(fitter):
+    """Build the positive :class:`~tengri.inference.data_term.DataTerm` of a Fitter-like object.
 
-    Thin adapter over :func:`~tengri.inference.data_term.build_data_term`. The structural
-    options are read with defaults, so a bare stand-in works; the term itself is positive
-    and is negated here for the minimizers.
+    The structural options are read with defaults, so a bare stand-in works.
     """
-    term = build_data_term(
+    return build_data_term(
         fitter.model,
         spec=fitter.spec,
         data_args=fitter._data_args,
@@ -230,6 +240,15 @@ def _build_data_neg_log_likelihood_fn(fitter):
         likelihood=getattr(fitter, "_user_likelihood", None),
         fixed_values=getattr(fitter, "_fixed_values", None),
     )
+
+
+def _build_data_neg_log_likelihood_fn(fitter):
+    """Return ``neg_log_lik(params, data_args) -> -log p(d|params)`` for a Fitter-like object.
+
+    Thin adapter over :func:`~tengri.inference.data_term.build_data_term`; the term itself is
+    positive and is negated here for the minimizers.
+    """
+    term = build_data_term_for_fitter(fitter)
 
     def neg_log_lik(params, data_args):
         """-log p(d | params). Caller supplies physical params + data_args."""
@@ -347,16 +366,8 @@ def build_loss_fn(fitter):
     def loss_fn(params_unbounded, data_args):
         """Compute loss: -log_lik + ½ξᵀξ prior on standardized params [- extra_log_prior]."""
         params = _unstandardize_parameters(
-            params_unbounded, spec, free_names, fixed_values, stochastic
+            params_unbounded, spec, free_names, fixed_values, stochastic, data_args
         )
-        # Per-galaxy runtime redshift override (batched catalog path, #1337 phase 2).
-        # When the caller threads a redshift through ``data_args`` it replaces the
-        # baked fixed value, so ONE compiled program serves every per-galaxy redshift
-        # (via the ``catalog_z_range`` ztable LUT). No single-galaxy fit ever sets
-        # ``data_args["redshift"]``, so ``params`` is unchanged there and the emitted
-        # program is byte-identical.
-        if "redshift" in data_args:
-            params = {**params, "redshift": data_args["redshift"]}
         e_lh = neg_log_lik(params, data_args)
 
         # Prior contributions (IFT Hamiltonian).
@@ -574,10 +585,7 @@ def build_loglikelihood_fn(fitter):
 
     def loglikelihood_fn(free_params, data_args):
         """Compute log p(d | params), physical params, no prior."""
-        params = dict(free_params)
-        for name, val in fixed_values.items():
-            params[name] = val
-        params = spec.resolve_mirrors(params)
+        params = _physical_params(free_params, data_args, fixed_values, spec)
         return -neg_log_lik(params, data_args)
 
     return loglikelihood_fn
@@ -615,7 +623,7 @@ def build_loglikelihood_unbounded_fn(fitter):
     def loglik_unbounded(params_unbounded, data_args):
         """Compute log-likelihood after unstandardizing unbounded parameters to physical space."""
         params = _unstandardize_parameters(
-            params_unbounded, spec, free_names, fixed_values, stochastic
+            params_unbounded, spec, free_names, fixed_values, stochastic, data_args
         )
         return -neg_log_lik(params, data_args)
 

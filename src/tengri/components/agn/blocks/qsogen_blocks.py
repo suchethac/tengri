@@ -36,7 +36,7 @@ from __future__ import annotations
 import jax.numpy as jnp
 from jax import Array
 
-from tengri.components.agn._params import DEFAULT_AGN_LOG_LBOL
+from tengri.components.agn._params import DEFAULT_AGN_BCNORM, DEFAULT_AGN_LOG_LBOL
 from tengri.components.agn.blocks._protocol import register_agn_block
 from tengri.components.agn.qsogen import (
     _DEFAULT_BBNORM,
@@ -79,6 +79,7 @@ def _resolve_qsogen_kwargs(params: dict, agn_log_lbol: float) -> dict:
         agn_emline_scale=params.get("agn_emline_scale", _QSOGEN_KW_DEFAULTS["agn_emline_scale"]),
         agn_ebv=params.get("agn_ebv", _QSOGEN_KW_DEFAULTS["agn_ebv"]),
         agn_bcnorm=params.get("agn_bcnorm", _QSOGEN_KW_DEFAULTS["agn_bcnorm"]),
+        agn_log_lbol_shape=params.get("agn_log_lbol_shape"),
     )
 
 
@@ -220,7 +221,7 @@ def qsogen_balmer_block(
     agn_log_lbol: float,
     l5100_disc: Array,
     *,
-    agn_bcnorm: float = 0.0,
+    agn_bcnorm: float = DEFAULT_AGN_BCNORM,
     **params,
 ) -> Array:
     r"""QSOgen Balmer continuum block.

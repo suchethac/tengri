@@ -65,7 +65,7 @@ def test_population_engine_builds_without_a_nifty_wrapper(synthetic_ssp, simple_
 
 def test_single_galaxy_engine_carries_the_nifty_wrapper(synthetic_ssp, simple_observation):
     """A single-galaxy fitter's engine carries the wrapper whenever nifty is installed."""
-    pytest.importorskip("nifty8.re")
+    jft = pytest.importorskip("nifty8.re")
     fitter = _single_fitter(synthetic_ssp, simple_observation)
     engine = fitter._build_jit_engine(fitter._initialize_unbounded(jax.random.PRNGKey(0)))
-    assert engine["nifty_model"] is not None
+    assert isinstance(engine["nifty_model"], jft.Model)

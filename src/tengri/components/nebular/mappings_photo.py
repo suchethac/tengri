@@ -64,6 +64,11 @@ from tengri.components.agn._params import PARAMS as AGN_PARAMS
 from tengri.components.nebular._component_params import NEBULAR_STANDARD_PARAMS
 from tengri.components.nebular._constants import _LOG10_ZSUN, _LSUN_ERG
 from tengri.components.nebular._line_ingest import rounded_labels_to_vacuum
+from tengri.components.nebular._params import (
+    DEFAULT_NEB_FESC,
+    DEFAULT_NEB_FESC_LYA,
+    DEFAULT_NEB_LOGU,
+)
 from tengri.components.nebular._shared import (
     NebularBackendDefaults,
     _interp_index_weight,
@@ -75,8 +80,10 @@ from tengri.components.nebular._shared import (
     sanitize_qh_table,
     ssp_log_age_yr_axis,
 )
+from tengri.components.nebular.ionizing_spectrum import require_ionizing_coverage
 from tengri.config.exceptions import TengriIOError
 from tengri.protocols.component import declared_default
+from tengri.utils.filter_convention import FilterConvention
 from tengri.utils.grid_interp import (
     PreintegratedGrid,
     PreintegratedLines,
@@ -665,6 +672,9 @@ class MappingsPhotoStellarBackend(NebularBackendDefaults):
         interpolating ``table / scale`` and multiplying back is exact in float64;
         the scale is kept as the scalar ``_log_qh_scale`` rather than materialized.
         """
+        require_ionizing_coverage(
+            ssp_data.ssp_wave, backend="mappings (MappingsPhotoStellarBackend)"
+        )
         ssp_wave = ssp_data.ssp_wave
         ssp_flux = ssp_data.ssp_flux  # (n_met, n_age, n_wave)
         log_qh_raw = _compute_log_qh_grid(ssp_wave, ssp_flux)
@@ -704,11 +714,11 @@ class MappingsPhotoStellarBackend(NebularBackendDefaults):
         ssp_weights: jnp.ndarray,
         ssp_log_ages_yr: jnp.ndarray,
         log_z: float,
-        neb_logU: float = -3.0,
+        neb_logU: float = DEFAULT_NEB_LOGU,
         neb_logZ_gas: float | None = None,
         neb_logn: float = 2.0,
-        neb_fesc: float = 0.0,
-        neb_fesc_lya: float = 1.0,
+        neb_fesc: float = DEFAULT_NEB_FESC,
+        neb_fesc_lya: float = DEFAULT_NEB_FESC_LYA,
         **_kwargs,
     ) -> tuple[jnp.ndarray, jnp.ndarray]:
         """Compute emission line luminosities from MAPPINGS V stellar grid.
@@ -829,6 +839,7 @@ class MappingsPhotoStellarBackend(NebularBackendDefaults):
         fixed: dict[int, float] | None = None,
         *,
         neb_logn: float = 2.0,
+        convention: FilterConvention,
     ) -> None:
         """Preintegrate MAPPINGS V lines through filters; expose CLOUDY-shaped surface.
 
@@ -938,6 +949,7 @@ class MappingsPhotoStellarBackend(NebularBackendDefaults):
             filter_trans,
             redshift,
             axes=surface_axes,
+            convention=convention,
         )
 
         # 5. Compute line luminosity grid: L_line/Q_H = ratio × 10^logHB_per_logq
@@ -979,19 +991,18 @@ class MappingsPhotoStellarBackend(NebularBackendDefaults):
         ssp_wave: jnp.ndarray,
         ssp_log_ages_yr: jnp.ndarray,
         log_z: float,
-        neb_logU: float = -3.0,
+        neb_logU: float = DEFAULT_NEB_LOGU,
         neb_logZ_gas: float | None = None,
         neb_logn: float = 2.0,
-        neb_fesc: float = 0.0,
-        neb_fesc_lya: float = 1.0,
-        line_sigma_aa: float = 0.0,
+        neb_fesc: float = DEFAULT_NEB_FESC,
+        neb_fesc_lya: float = DEFAULT_NEB_FESC_LYA,
         line_sigma_kms: float = 0.0,
         **_kwargs,
     ) -> jnp.ndarray:
         """Compute nebular emission line SED on the SSP wavelength grid.
 
-        Lines are added as Gaussians (if line_sigma_aa > 0) or delta functions
-        (nearest pixel). No nebular continuum: use CloudyGridBackend for that.
+        Lines are added as Gaussians of width ``line_sigma_kms`` (0: one cell). No nebular
+        continuum: use CloudyGridBackend for that.
 
         Parameters
         ----------
@@ -1013,8 +1024,6 @@ class MappingsPhotoStellarBackend(NebularBackendDefaults):
             Ionizing photon escape fraction [0, 1]. Default: 0.0.
         neb_fesc_lya : float, optional
             Ly-alpha specific escape fraction [0, 1]. Default: 0.0.
-        line_sigma_aa : float, optional
-            Gaussian line width [Angstrom]. Default: 0.0 (delta function).
 
         Returns
         -------
@@ -1024,14 +1033,14 @@ class MappingsPhotoStellarBackend(NebularBackendDefaults):
         Notes
         -----
         **JIT-compatible**: yes, delegates to predict_nebular_line_luminosities
-        and place_line_profiles, both JIT-compatible.
+        and render_nebular_lines, both JIT-compatible.
 
         **Continuum**: This backend returns lines only; no nebular continuum.
         For continuum predictions, use CloudyGridBackend or compose with
         NebularContinuumFallback.
 
         **Line profile**: Gaussian width is constant across all wavelengths.
-        For wavelength-dependent broadening, modify place_line_profiles.
+        For wavelength-dependent broadening, modify render_nebular_lines.
 
         References
         ----------
@@ -1055,11 +1064,7 @@ class MappingsPhotoStellarBackend(NebularBackendDefaults):
 
         # The SED is in erg/s/Hz, so the Lsun line luminosities are converted here.
         return render_nebular_lines(
-            jnp.asarray(line_wave),
-            jnp.asarray(line_lum) * _LSUN_ERG,
-            ssp_wave,
-            line_sigma_aa,
-            line_sigma_kms,
+            jnp.asarray(line_wave), jnp.asarray(line_lum) * _LSUN_ERG, ssp_wave, line_sigma_kms
         )
 
     def cache_key(self) -> tuple:
@@ -1217,7 +1222,7 @@ class MappingsPhotoAGNBackend(NebularBackendDefaults):
         agn_logmbh: float = 7.0,
         agn_logedd: float = -0.5,
         neb_logn: float = 3.0,
-        neb_fesc: float = 0.0,
+        neb_fesc: float = DEFAULT_NEB_FESC,
         **_kwargs,
     ) -> tuple[jnp.ndarray, jnp.ndarray]:
         """Compute AGN NLR emission line luminosities.
@@ -1317,9 +1322,8 @@ class MappingsPhotoAGNBackend(NebularBackendDefaults):
         neb_logU: float | None = None,
         neb_logZ_gas: float | None = None,
         neb_logn: float = 3.0,
-        neb_fesc: float = 0.0,
-        neb_fesc_lya: float = 1.0,
-        line_sigma_aa: float = 0.0,
+        neb_fesc: float = DEFAULT_NEB_FESC,
+        neb_fesc_lya: float = DEFAULT_NEB_FESC_LYA,
         line_sigma_kms: float = 0.0,
         **_kwargs,
     ) -> jnp.ndarray:
@@ -1355,8 +1359,6 @@ class MappingsPhotoAGNBackend(NebularBackendDefaults):
             Ionizing photon escape fraction [0, 1]. Default: 0.0.
         neb_fesc_lya : float, optional
             UNUSED for AGN grids.
-        line_sigma_aa : float, optional
-            Gaussian line width [Angstrom]. Default: 0.0.
         line_sigma_kms : float, optional
             Gaussian line width [km/s]. Default: 0.0.
 
