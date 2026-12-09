@@ -1585,15 +1585,22 @@ def _bcast_axis0(vec: jnp.ndarray, ndim: int) -> jnp.ndarray:
 
 
 def _pchip_edge_slope(
-    h0: jnp.ndarray, h1: jnp.ndarray, m0: jnp.ndarray, m1: jnp.ndarray
+    h0: jnp.ndarray, h1: jnp.ndarray, m0: jnp.ndarray, m1: jnp.ndarray, *, fence: bool = False
 ) -> jnp.ndarray:
     """Shape-preserving one-sided endpoint slope (Fritsch & Carlson 1980).
 
     Mirrors SciPy's ``PchipInterpolator`` ``_edge_case`` so the endpoints stay
     monotone and never overshoot. ``h0, h1`` are the two boundary interval
     widths (scalars); ``m0, m1`` are the corresponding secant slopes (arrays).
+    ``fence=True`` keeps the two products apart under jit, so a jitted program
+    returns the eager bits (XLA otherwise contracts the cancelling difference
+    into an FMA, which moves the slope by about 1e-13 relative).
     """
-    d = ((2.0 * h0 + h1) * m0 - h0 * m1) / (h0 + h1)
+    p = (2.0 * h0 + h1) * m0
+    q = h0 * m1
+    if fence:
+        p, q = jax.lax.optimization_barrier((p, q))
+    d = (p - q) / (h0 + h1)
     # Zero the slope at a local extremum; otherwise cap at 3x the boundary
     # secant so the cubic cannot overshoot.
     mask_extremum = jnp.sign(d) != jnp.sign(m0)
@@ -1603,7 +1610,7 @@ def _pchip_edge_slope(
     return d
 
 
-def _pchip_slopes(x: jnp.ndarray, y: jnp.ndarray) -> jnp.ndarray:
+def _pchip_slopes(x: jnp.ndarray, y: jnp.ndarray, *, fence: bool = False) -> jnp.ndarray:
     """Monotone Hermite slopes at each node (Fritsch & Carlson 1980).
 
     Parameters
@@ -1612,6 +1619,8 @@ def _pchip_slopes(x: jnp.ndarray, y: jnp.ndarray) -> jnp.ndarray:
         Strictly ascending node coordinates.
     y : jnp.ndarray, shape (n, *rest)
         Node values; interpolation is over the leading axis.
+    fence : bool, optional
+        Keep the endpoint products apart under jit (see :func:`_pchip_edge_slope`).
 
     Returns
     -------
@@ -1650,8 +1659,8 @@ def _pchip_slopes(x: jnp.ndarray, y: jnp.ndarray) -> jnp.ndarray:
     harmonic = (w1 + w2) / (w1 / d_left_safe + w2 / d_right_safe)
     interior = jnp.where(mono, harmonic, 0.0)  # (n-2, *rest)
 
-    first = _pchip_edge_slope(h[0], h[1], delta[0], delta[1])
-    last = _pchip_edge_slope(h[-1], h[-2], delta[-1], delta[-2])
+    first = _pchip_edge_slope(h[0], h[1], delta[0], delta[1], fence=fence)
+    last = _pchip_edge_slope(h[-1], h[-2], delta[-1], delta[-2], fence=fence)
 
     return jnp.concatenate([first[None], interior, last[None]], axis=0)
 
@@ -2242,7 +2251,9 @@ def library_lookup(
     derivative is zero.
     """
     if extrapolate is None:
-        extrapolate = (True,) * len(axes)
+        # A population mask holds every axis but the first at the populated hull.
+        first_only = (True,) + (False,) * (len(axes) - 1)
+        extrapolate = first_only if population_mask is not None else (True,) * len(axes)
     elif len(extrapolate) != len(axes):
         raise ValueError(
             f"extrapolate has {len(extrapolate)} entries but there are {len(axes)} axes"
@@ -2462,7 +2473,6 @@ def _pchip_slice(ax: jnp.ndarray, table: jnp.ndarray, axis_idx: int, value) -> j
 def slice_fixed_axes(
     preint: PreintegratedGrid | PreintegratedLines,
     fixed: dict[int, float],
-    index_space_interp: bool | None = None,
 ) -> PreintegratedGrid | PreintegratedLines:
     """Collapse fixed axes in a preintegrated grid via the node-exact PCHIP lookup (#2861).
 
@@ -2473,7 +2483,7 @@ def slice_fixed_axes(
     For example, if a CLOUDY grid has axes (logZ, log_age, logU) and
     logU is Fixed(-3.0), calling ``slice_fixed_axes(preint, {2: -3.0})``
     returns a grid with axes (logZ, log_age): the logU axis is removed
-    by triweight-interpolating to -3.0.
+    by PCHIP-interpolating to -3.0.
 
     Works for both PreintegratedGrid and PreintegratedLines.
 
@@ -2484,9 +2494,6 @@ def slice_fixed_axes(
     fixed : dict[int, float]
         Mapping of axis index → fixed value.  Axes are numbered from 0.
         E.g. ``{2: -3.0}`` collapses axis 2 at value -3.0.
-    index_space_interp : bool or None
-        Whether to use index-space interpolation for non-uniform axes.
-        Passed through to :func:`compute_grid_weights`. Default None.
 
     Returns
     -------
@@ -2509,6 +2516,7 @@ def slice_fixed_axes(
         sub_phot = preint.subband_phot
         sub_waves = preint.subband_waves
         sub_waves_rest = preint.subband_waves_rest
+        num_rest = preint.subband_num_rest
         # A quadrature node is a RATIO, λ_k = ∫λSw / ∫Sw, and the weighted mean
         # of ratios is not the ratio of weighted means. Interpolate the node's
         # numerator (λ_k·Φ_k) and denominator (Φ_k) separately and divide at the
@@ -2535,6 +2543,9 @@ def slice_fixed_axes(
             if nolyc_phot is not None:
                 nolyc_phot = _pchip_slice(ax, nolyc_phot, axis_idx, value)
 
+            if num_rest is not None:
+                num_rest = _pchip_slice(ax, num_rest, axis_idx, value)
+
             if sub_phot is not None:
                 sub_phot = _pchip_slice(ax, sub_phot, axis_idx, value)
                 sub_num = _pchip_slice(ax, sub_num, axis_idx, value)
@@ -2558,18 +2569,16 @@ def slice_fixed_axes(
                 live, sub_num_rest / safe, preint.effective_wavelengths_rest[:, None]
             )
 
-        return PreintegratedGrid(
+        return dataclasses.replace(
+            preint,
             phot=phot,
             moment=moment,
             axes=tuple(axes),
             edges=tuple(edges),
-            effective_wavelengths=preint.effective_wavelengths,
-            effective_wavelengths_rest=preint.effective_wavelengths_rest,
-            log10_flux_scale=preint.log10_flux_scale,
-            n_filters=preint.n_filters,
             subband_phot=sub_phot,
             subband_waves=sub_waves,
             subband_waves_rest=sub_waves_rest,
+            subband_num_rest=num_rest,
             lyc_phot=lyc_phot,
             nolyc_phot=nolyc_phot,
         )

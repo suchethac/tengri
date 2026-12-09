@@ -19,6 +19,7 @@ import jax.numpy as jnp
 from tengri._cache_keys import KeyPolicy, content, derive_key
 from tengri.observation.line_flux_data import LineFluxData
 from tengri.observation.line_ratio_data import LineRatioData
+from tengri.observation.line_treatment import LineTreatment
 from tengri.observation.noise_model import NoiseModel
 from tengri.observation.photometry_config import Photometry
 from tengri.observation.spectral_indices import SpectralIndexData
@@ -216,7 +217,7 @@ def _split_stellar_and_instrument_only_sed(
     (continuum and lines, ``state.derived["sed_nebular"]``) and shock
     emission (``state.derived["sed_shock"]``) satisfy neither: both are
     painted onto the rest-frame grid at their own intrinsic gas width
-    (``neb_eline_sigma_kms``, e.g. the ``line_sigma_kms`` argument of
+    (``eline_sigma_kms``, e.g. the ``line_sigma_kms`` argument of
     ``NebularBackend.predict_nebular_sed``) with no dependence on the
     stellar template library or the stellar LOSVD.
 
@@ -974,6 +975,8 @@ class Observation:
         Photometric filter configuration.
     spectroscopy : Spectroscopy or None
         Spectroscopic instrument configuration.
+    line_treatment : LineTreatment
+        Emission-line treatment (mode, catalog, priors, kinematic groups). Default: off.
     noise : NoiseModel or None
         Noise model configuration (calibration floor, Student-t dof).
     line_fluxes : LineFluxData or None
@@ -992,6 +995,8 @@ class Observation:
         Photometric filter configuration.
     spectroscopy : Spectroscopy or None
         Spectroscopic instrument configuration.
+    line_treatment : LineTreatment
+        Emission-line treatment (mode, catalog, priors, kinematic groups). Default: off.
     noise : NoiseModel or None
         Noise model configuration.
     line_fluxes : LineFluxData or None
@@ -1027,6 +1032,7 @@ class Observation:
 
     photometry: Photometry | None = None
     spectroscopy: Spectroscopy | None = None
+    line_treatment: LineTreatment = dataclasses.field(default_factory=LineTreatment)
     noise: NoiseModel | None = None
     line_fluxes: LineFluxData | None = None
     spectral_indices: SpectralIndexData | None = None
@@ -1064,6 +1070,18 @@ class Observation:
             raise ValueError(
                 "Observation requires at least one of photometry, spectroscopy, "
                 "line_fluxes, line_ratios, or spectral_indices."
+            )
+        if (
+            self.line_treatment.mode != "off"
+            and self.spectroscopy is None
+            and self.photometry is None
+        ):
+            raise ValueError(
+                f"LineTreatment(mode={self.line_treatment.mode!r}) fits emission lines in "
+                "the spectrum or the bands, but this Observation has neither spectroscopy "
+                "nor photometry: the line parameters would register and nothing would read "
+                "them. Add spectroscopy=Spectroscopy(...) or photometry=Photometry(...), or "
+                "leave mode='off'."
             )
 
     def cache_key(self) -> tuple:
@@ -2900,6 +2918,7 @@ _OBSERVATION_CACHE_KEY_POLICY: KeyPolicy = {
     "spectroscopy": content(
         "spectroscopic instrument configuration defines the wavelength grid and resolution"
     ),
+    "line_treatment": content("emission-line treatment changes the likelihood"),
     "noise": content("noise model configuration affects likelihood calculation"),
     "line_fluxes": content("observed emission line fluxes contribute to the likelihood"),
     "spectral_indices": content("observed spectral indices contribute to the likelihood"),

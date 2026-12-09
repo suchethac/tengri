@@ -7,8 +7,7 @@ spectrum and the band tables) take the group of the spectroscopic catalog line t
 matched by rest wavelength at build with the one matcher; every other line, and every line of
 a photometry-only observation, takes the default group. These tests pin the membership rule
 on the real line catalogs, its refusals, its independence of redshift, its use under ``jit``,
-the declaration of the default pair whenever lines are rendered, and that declaring it moves
-no value.
+the declaration of the default pair whenever lines are rendered, and its default values.
 """
 
 from __future__ import annotations
@@ -23,8 +22,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from tengri import Fixed, Observation, Photometry, Spectroscopy, Uniform
-from tengri.config.exceptions import ConfigError
+from tengri import Fixed, LineTreatment, Observation, Photometry, Spectroscopy, Uniform
 from tengri.observation.eline_marginalization import (
     _match_to_catalog,
     kinematic_membership,
@@ -49,7 +47,9 @@ _PARAMS = {
 
 def _observation(catalog):
     """An observation stand-in whose spectroscopy carries a real, grouped catalog."""
-    return SimpleNamespace(spectroscopy=SimpleNamespace(effective_catalog=catalog))
+    return SimpleNamespace(
+        spectroscopy=object(), line_treatment=SimpleNamespace(effective_catalog=catalog)
+    )
 
 
 def _grouped(base, groups):
@@ -61,7 +61,7 @@ def _at(wave):
 
 
 def test_photometry_only_puts_every_rendered_line_in_the_default_group():
-    for observation in (None, SimpleNamespace(spectroscopy=None)):
+    for observation in (None, SimpleNamespace(spectroscopy=None, line_treatment=None)):
         sigma, dv = line_kinematics_at(_PARAMS, {}, observation, _RENDERED)
         np.testing.assert_array_equal(np.asarray(sigma), np.full(4, 80.0))
         np.testing.assert_array_equal(np.asarray(dv), np.full(4, 10.0))
@@ -77,13 +77,26 @@ def test_a_rendered_line_takes_its_catalog_lines_group():
 def test_fixed_values_are_read_when_not_sampled():
     obs = _grouped(LineList.default_optical(), {"broad": {"lines": ["Halpha"]}})
     sigma, _ = line_kinematics_at({}, {"eline_sigma_kms_broad": 900.0}, obs, _RENDERED)
-    np.testing.assert_array_equal(np.asarray(sigma), [0.0, 0.0, 900.0, 0.0])
+    np.testing.assert_array_equal(np.asarray(sigma), [100.0, 100.0, 900.0, 100.0])
+
+
+def test_a_name_in_neither_mapping_reads_the_declared_default():
+    """A params dict without the pair reads the declared 100 km/s and 0 offset, not delta lines."""
+    from tengri.components.nebular._params import ELINE_PARAMS
+    from tengri.protocols.component import declared_default
+
+    obs = _grouped(LineList.default_optical(), {"broad": {"lines": ["Halpha"]}})
+    sigma, dv = line_kinematics_at({}, {}, obs, _RENDERED)
+    want = declared_default(ELINE_PARAMS, "eline_sigma_kms")
+    assert want == 100.0
+    np.testing.assert_array_equal(np.asarray(sigma), np.full(4, want))
+    np.testing.assert_array_equal(np.asarray(dv), np.zeros(4))
 
 
 def test_added_components_are_never_rendered():
     """'<line>__<group>' columns are spectrum-side only: the rendered H-alpha stays default."""
     obs = _grouped(LineList.default_optical(), {"broad": {"lines": ["Halpha"], "add": True}})
-    assert "Halpha__broad" in obs.spectroscopy.effective_catalog.names
+    assert "Halpha__broad" in obs.line_treatment.effective_catalog.names
     np.testing.assert_array_equal(kinematic_membership(obs, _RENDERED).index, [0, 0, 0, 0])
 
 
@@ -237,14 +250,18 @@ def test_membership_does_not_depend_on_the_redshift():
     """Two real models at different redshifts render the same rest lines, so the same groups."""
     memberships = []
     for z in (0.1, 1.5):
-        spectroscopy = Spectroscopy(
-            wave_obs=jnp.linspace(4500.0, 7500.0, 50),
-            resolution=1500.0,
-            eline_mode="marginalized",
-            eline_prior_sigma=1.0e-14,
-            eline_kinematics={"broad": {"lines": ["Halpha"]}},
+        spectroscopy = Spectroscopy(wave_obs=jnp.linspace(4500.0, 7500.0, 50), resolution=1500.0)
+        model = cases.build(
+            Observation(
+                spectroscopy=spectroscopy,
+                line_treatment=LineTreatment(
+                    mode="marginalized",
+                    prior_sigma=1.0e-14,
+                    kinematics={"broad": {"lines": ["Halpha"]}},
+                ),
+            ),
+            redshift=Fixed(z),
         )
-        model = cases.build(Observation(spectroscopy=spectroscopy), redshift=Fixed(z))
         waves = np.asarray(model.predict_state({}).derived["line_waves"])
         memberships.append(kinematic_membership(model.observation, waves))
     assert memberships[0].groups == memberships[1].groups == ("", "broad")
@@ -254,14 +271,13 @@ def test_membership_does_not_depend_on_the_redshift():
 
 def test_observation_cache_key_sees_group_membership():
     def key(lines):
-        spectroscopy = Spectroscopy(
-            wave_obs=jnp.linspace(4500.0, 7500.0, 50),
-            resolution=1500.0,
-            eline_mode="marginalized",
-            eline_prior_sigma=1.0e-14,
-            eline_kinematics={"broad": {"lines": lines}},
-        )
-        return Observation(spectroscopy=spectroscopy).cache_key()
+        spectroscopy = Spectroscopy(wave_obs=jnp.linspace(4500.0, 7500.0, 50), resolution=1500.0)
+        return Observation(
+            spectroscopy=spectroscopy,
+            line_treatment=LineTreatment(
+                mode="marginalized", prior_sigma=1.0e-14, kinematics={"broad": {"lines": lines}}
+            ),
+        ).cache_key()
 
     assert key(["Halpha"]) != key(["Hbeta"])
     assert key(["Halpha"]) == key(["Halpha"])
@@ -312,19 +328,20 @@ def test_a_cue_photometry_model_declares_the_pair_fixed():
 
 
 @requires_cue_weights
-def test_freeing_a_pair_nothing_reads_is_refused():
+def test_the_default_width_may_be_freed_on_a_photometry_model():
+    """The forward model reads the pair wherever lines are rendered, so a free width is a fit."""
     observation = Observation(photometry=Photometry.from_names(["sdss_r"]))
-    with pytest.raises(ConfigError, match="eline_sigma_kms cannot be free"):
-        cases.build(observation, eline_sigma_kms=Uniform(0.0, 500.0))
+    model = cases.build(observation, eline_sigma_kms=Uniform(0.0, 500.0))
+    assert "eline_sigma_kms" in model.spec.free_params
 
 
-# ---- declaring the pair moves no value ----------------------------------------------------------
+# ---- the default pair's values ------------------------------------------------------------
 
 
 @requires_cue_weights
 @pytest.mark.parametrize("name", list(cases.CASES))
-def test_the_declaration_moves_no_value(name):
-    """Outputs and free parameters equal the golden captured on main before the pair existed.
+def test_the_default_pair_outputs_equal_the_golden(name):
+    """Outputs and free parameters equal the golden captured at the default width of 100 km/s.
 
     Exact on the platform and jax version that captured it. Elsewhere the XLA build differs, and
     a full Cue forward pass (a neural-network emulator and a marginalized-line solve) carries

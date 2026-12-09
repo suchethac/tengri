@@ -982,6 +982,16 @@ excluded:
   - list_inference_methods:mcmc
   - list_age_kernels:*
   - list_components:*
+  - list_approx_configs:*  # speed settings (approx= precompute adapters), not model components
+  - list_available_ssps:*  # SSP grids, drawn through their ssp: sources like list_known_ssps
+  - list_parameters:*  # build parameters, not models
+  - list_properties:*  # derived output quantities, not models
+  - list_presets:*  # named bundles of build options, not models
+  - list_synthetic_bands:*  # test and synthetic filter bands, not models
+  - list_filter_conventions:*  # flux-convention reference, not models
+  - list_imfs:*  # not yet placed on the wheel (owner to place)
+  - list_foreground_laws:*  # not yet placed on the wheel (owner to place)
+  - list_spatial_models:*  # not yet placed on the wheel (owner to place)
   - list_recipes:*
   - list_instruments:*
   - list_plots:*

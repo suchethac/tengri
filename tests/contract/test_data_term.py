@@ -13,7 +13,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from tengri import DEFAULT, Fitter, Fixed, SEDModel, Uniform, parse_groups
+from tengri import DEFAULT, Fitter, Fixed, LineTreatment, SEDModel, Uniform, parse_groups
 from tengri.inference.data_term import build_data_term
 from tengri.inference.loss_functions import build_loglikelihood_fn
 from tengri.observation.line_flux_data import LineFluxData
@@ -154,11 +154,8 @@ def _population_model_factory(
     obs = Observation(photometry=Photometry.from_names(_BANDS))
     if student_t_marginal_lines:
         obs = Observation(
-            spectroscopy=Spectroscopy(
-                wave_obs=_WAVE_OBS,
-                eline_mode="marginalized",
-                eline_catalog=LineList.default_13(),
-            )
+            spectroscopy=Spectroscopy(wave_obs=_WAVE_OBS),
+            line_treatment=LineTreatment(mode="marginalized", catalog=LineList.default_13()),
         )
 
     def factory(psd_sigma, psd_tau_myr):

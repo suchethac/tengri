@@ -243,9 +243,14 @@ def galaxy_health(posterior, *, index: int = 0, ess_floor: float | None = None) 
     min_ess = min_ess_param = None
     nonfinite_ess: list = []
     if columns and n_total >= 4:
-        from tengri.analysis.diagnostics.autocorrelation import effective_sample_size
+        from tengri.analysis.diagnostics.autocorrelation import (
+            chain_matrix,
+            effective_sample_size_by_chain,
+        )
 
-        ess = effective_sample_size(columns)
+        ess = effective_sample_size_by_chain(
+            {k: chain_matrix(v, n_chains) for k, v in columns.items() if np.ndim(v) == 1}
+        )
         for name, rec in ess.items():
             val = rec["ess"] if isinstance(rec, dict) else rec
             if not np.isfinite(val):

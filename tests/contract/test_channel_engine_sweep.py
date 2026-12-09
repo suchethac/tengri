@@ -1244,7 +1244,12 @@ def test_mask_reaches_the_sampler_log_likelihood_seams():
 
     zeros = {name: 0.0 for name in fitter._free_names}
     resolved = _unstandardize_parameters(
-        zeros, fitter.spec, fitter._free_names, fitter._fixed_values, fitter.spec.stochastic
+        zeros,
+        fitter.spec,
+        fitter._free_names,
+        fitter._fixed_values,
+        fitter.spec.stochastic,
+        fitter._data_args,
     )
     at_zero = {k: resolved[k] for k in fitter._free_names}
     predicted0 = np.asarray(fitter.model.predict_photometry(at_zero))

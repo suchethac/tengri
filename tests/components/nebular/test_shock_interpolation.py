@@ -387,7 +387,7 @@ class TestComputeShockSed:
             l_shock_halpha=1e40,
             shock_log_density=n_mid,
             shock_b_over_sqrt_n=b_mid,
-            line_sigma_aa=5.0,
+            line_sigma_kms=300,
         )
         chex.assert_equal_shape([sed, wave])
         chex.assert_tree_all_finite(sed)
@@ -410,7 +410,7 @@ class TestComputeShockSed:
                     l_shock_halpha=1e40,
                     shock_log_density=n_mid,
                     shock_b_over_sqrt_n=b_mid,
-                    line_sigma_aa=5.0,
+                    line_sigma_kms=300,
                 )
             )
 

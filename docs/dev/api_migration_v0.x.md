@@ -1534,7 +1534,7 @@ pre-existing, and repointing either is a physics change with a moved number.
 2. Add one row to the relevant Phase table above.
 3. Update `tests/unit/test_public_api_surface.py::ALLOWED_TOP_LEVEL` if
    the change touches `tengri.__all__`.
-4. Add a bullet to `CHANGELOG.md` under `[Unreleased]`.
+4. Add a `changelog.d/<slug>.md` fragment (see `changelog.d/README.md`); never edit `CHANGELOG.md` directly.
 5. CI (added in Phase 5) verifies that every entry in `_deprecated.py`
    has a row here, and vice-versa.
 

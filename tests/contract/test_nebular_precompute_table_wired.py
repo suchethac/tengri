@@ -14,7 +14,7 @@ integrals. This file pins the four things that make that safe:
     error of the total photometry at these draws: 9.6e-6 (the band-level worst
     over five draws is 1.7e-4, in test_nebular_cloudy_band_table_accuracy);
 (c) exact mode carries no table and stays at the exact path;
-(d) a free ``neb_eline_sigma_kms`` declines the gate, with the reason recorded;
+(d) a free ``eline_sigma_kms`` declines the gate, with the reason recorded;
 (e) a CLOUDY backend that is not ``grid_interp="linear"`` declines the gate, because the
     table's contraction reproduces only the linear scheme.
 """
@@ -63,7 +63,7 @@ def cloudy_source(request, tmp_path_factory):
     return {"ssp": tengri.load_ssp_data(str(ssp_path)), "grid": _GRID}
 
 
-def _build(source, *, approx, neb_extra=None, redshift=0.1):
+def _build(source, *, approx, neb_extra=None, redshift=0.1, **top):
     """A delayed-SFH CLOUDY model on the given SSP and grid with photometry only."""
     from tengri import DEFAULT, Fixed, Observation, Photometry, SEDModel, Uniform, WavePrecomp
 
@@ -84,6 +84,7 @@ def _build(source, *, approx, neb_extra=None, redshift=0.1):
         neb=neb,
         redshift=Fixed(redshift),
         approx=WavePrecomp() if approx else None,
+        **top,
     )
 
 
@@ -210,16 +211,14 @@ def test_exact_mode_carries_no_table_and_stays_exact(cloudy_source):
 
 
 def test_free_eline_sigma_declines_the_gate(cloudy_source):
-    """(d) A free neb_eline_sigma_kms declines the gate, and the reason is recorded."""
+    """(d) A free eline_sigma_kms declines the gate, and the reason is recorded."""
     import tengri
     from tengri import Uniform
 
-    model = _build(
-        cloudy_source, approx=True, neb_extra={"neb_eline_sigma_kms": Uniform(50.0, 150.0)}
-    )
+    model = _build(cloudy_source, approx=True, eline_sigma_kms=Uniform(50.0, 150.0))
     template = model._template_data_for_jit()
     assert "nebular_band_table" not in (template or {})
-    assert "neb_eline_sigma_kms" in model.band_table_decline("nebular", "band_table").reason
+    assert "eline_sigma_kms" in model.band_table_decline("nebular", "band_table").reason
     assert tengri is not None
 
 

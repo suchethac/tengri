@@ -167,6 +167,7 @@ def _reconstruct_extra_term(fitter, params_unbounded):
         fitter._free_names,
         fitter._fixed_values,
         fitter.spec.stochastic,
+        fitter._data_args,
     )
     # predict_state handles merging Fixed values internally (#2296),
     # so extract only the free params for prediction

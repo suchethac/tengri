@@ -1119,6 +1119,8 @@ def test_flat_seam_draws_equal_run_chain_with_the_same_keys(
     )
     sigma = np.asarray(seam.shared_samples["psd_sigma"])
     tau = np.asarray(seam.shared_samples["psd_tau_myr"])
+    assert sigma.shape == tau.shape == (1, n_samples), sigma.shape
+    sigma, tau = sigma[0], tau[0]
     assert min(sigma.std(), tau.std()) > 1e-6, "the chain did not move"
     assert seam.diagnostics["divergent"] < n_samples, "every draw diverged"
 
