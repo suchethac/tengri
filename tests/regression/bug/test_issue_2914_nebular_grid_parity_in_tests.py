@@ -59,7 +59,7 @@ def _require_data():
         pytest.skip(f"needs {_SSP_PATH} and {CUE_WEIGHTS}")
 
 
-def _cue_model(*, photometry: bool):
+def _cue_model(*, photometry: bool, combine: str = "per_age"):
     """A Cue model with one free ionization axis; ``photometry`` adds the WavePrecomp channel."""
     from tengri.components.stellar.sps.dsps_wrapper import load_ssp_data
 
@@ -77,6 +77,7 @@ def _cue_model(*, photometry: bool):
             "type": "cue",
             "all_params": Fixed(DEFAULT),
             "logU": Uniform(-3.5, -1.5),
+            "ionizing_combine": combine,
         },
         redshift=Fixed(0.1),
     )
@@ -158,7 +159,8 @@ _CONFIGS = [
 def test_eager_row_matches_vmapped_first_node(_cue_fixture_available, photometry, x64):
     # The model is built under the process default (x64 on), as the float32 precision
     # tests do; only the grid build runs under the float32 flag.
-    model = _cue_model(photometry=photometry)
+    # The eager-row probe reaches the composite build's ``_eval_all`` / ``_eval_line`` closures.
+    model = _cue_model(photometry=photometry, combine="composite")
     with jax.enable_x64(x64):
         eager_line, vmapped_line, table = _reference_row_and_first_node(model, _LW, n_grid=_N_GRID)
 

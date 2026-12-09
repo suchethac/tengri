@@ -300,12 +300,22 @@ def make_per_age_setup(
     t_gyr = np.asarray(base["sfh_t_gyr"], dtype=np.float64)
     t_univ = float(np.max(t_gyr))
     probe_sfr, probe_weights = {}, {}
+
+    # Traced, like every other build forward (#2914): no eager predict_state at build time.
+    def _probe_derived(sfr):
+        return twin.predict_state({**base, "sfh_sfr": sfr}, fixed_values={}).derived
+
+    probe_age_weights = jax.jit(lambda sfr: _probe_derived(sfr)["age_weights"])
     for name, spec in PER_AGE_PROBES.items():
         probe_sfr[name] = _delayed_bq_probe_sfr(t_gyr, t_univ, spec)
-        state = twin.predict_state(
-            {**base, "sfh_sfr": jnp.asarray(probe_sfr[name])}, fixed_values={}
+        weights = probe_age_weights(jnp.asarray(probe_sfr[name]))
+        probe_weights[name] = np.asarray(weights, dtype=np.float64)
+    has_bands = (
+        jax.eval_shape(_probe_derived, jnp.asarray(probe_sfr["constant"])).get(
+            "nebular_phot_lnu_precomp"
         )
-        probe_weights[name] = np.asarray(state.derived["age_weights"], dtype=np.float64)
+        is not None
+    )
     igm_t_ref = model._line_igm_transmission(ref_params, jnp.asarray(wavelengths), ref_z)
     neb_state = _nebular_component(twin)._state
     wave_rest = np.asarray(twin._rest_wavelength, dtype=np.float64)
@@ -330,7 +340,7 @@ def make_per_age_setup(
         eb_weights=_eb_weights(dust_component, base, wave_rest, eb_tau_grids)
         if dust_component is not None and eb_tau_grids is not None
         else None,
-        has_bands=state.derived.get("nebular_phot_lnu_precomp") is not None,
+        has_bands=has_bands,
     )
 
 
@@ -629,6 +639,12 @@ def _group_columns(columns, group: str) -> np.ndarray:
     return np.concatenate(idx) if idx else np.zeros(0, dtype=int)
 
 
+#: Columns of a group below this fraction of the group's largest value are judged against
+#: that floor, not their own value: the composite read stores log10 with a 1e-300 floor, so
+#: such a column contributes nothing measurable (a relative error on it is noise).
+_GROUP_FLOOR_FRACTION = 1e-6
+
+
 def _group_error(group: str, exact, approx, cols) -> float:
     if cols.size == 0:
         return 0.0
@@ -639,7 +655,9 @@ def _group_error(group: str, exact, approx, cols) -> float:
     mask = e != 0
     if not np.any(mask):
         return 0.0
-    return float(np.max(np.abs(a[mask] - e[mask]) / np.abs(e[mask])))
+    scale = float(np.max(np.abs(e[mask])))
+    denom = np.maximum(np.abs(e[mask]), _GROUP_FLOOR_FRACTION * scale)
+    return float(np.max(np.abs(a[mask] - e[mask]) / denom))
 
 
 def _line_error(exact_l, approx_l, ref) -> float:

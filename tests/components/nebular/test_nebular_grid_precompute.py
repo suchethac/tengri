@@ -34,6 +34,7 @@ from tengri import (
 )
 from tengri.components.nebular.dig import mix_dig_grid_reconstruction
 from tengri.components.nebular.line_precompute import _log10_four_pi_dl2
+from tengri.components.nebular.nebular_grid_per_age import PER_AGE_BOUND
 from tengri.components.nebular.nebular_grid_precompute import (
     precompute_nebular_grid,
     reconstruct_nebular_line_log_lums,
@@ -128,7 +129,12 @@ def test_axes_adapt_to_free_ionization():
     """The grid axes are exactly the free {met, logU, logZ_gas}, in order."""
     # both gas params fixed, SFH free -> met-only axis
     t0 = precompute_nebular_grid(
-        _model({"type": "cue", "all_params": Fixed(DEFAULT)}, met={"logzsol": FREE}), _LW, n_grid=3
+        _model(
+            {"type": "cue", "ionizing_combine": "composite", "all_params": Fixed(DEFAULT)},
+            met={"logzsol": FREE},
+        ),
+        _LW,
+        n_grid=3,
     )
     assert t0.axis_names == ("met_logzsol",), t0.axis_names
     # met + logU + logZ_gas all free -> 3 axes. The gas axes sit at exactly n_grid;
@@ -138,6 +144,7 @@ def test_axes_adapt_to_free_ionization():
     m3 = _model(
         {
             "type": "cue",
+            "ionizing_combine": "composite",
             "all_params": Fixed(DEFAULT),
             "logU": Uniform(-4.0, -1.0),
             "logZ_gas": Uniform(-1.0, 0.4),
@@ -162,6 +169,7 @@ def test_axes_adapt_to_free_ionization():
     m2 = _model(
         {
             "type": "cue",
+            "ionizing_combine": "composite",
             "all_params": Fixed(DEFAULT),
             "logU": Uniform(-4.0, -1.0),
             "logZ_gas": Uniform(-1.0, 0.4),
@@ -181,6 +189,7 @@ def test_reconstruct_matches_exact_variable_ionization():
     m = _model(
         {
             "type": "cue",
+            "ionizing_combine": "composite",
             "all_params": Fixed(DEFAULT),
             "logU": Uniform(-4.0, -1.0),
             "logZ_gas": Uniform(-1.0, 0.4),
@@ -206,7 +215,12 @@ def test_reconstruct_matches_exact_variable_ionization():
 def test_reconstruct_is_jittable_and_gradient_safe():
     """reconstruct is JIT + grad safe in logU (the fit-path requirement)."""
     m = _model(
-        {"type": "cue", "all_params": Fixed(DEFAULT), "logU": Uniform(-4.0, -1.0)},
+        {
+            "type": "cue",
+            "ionizing_combine": "composite",
+            "all_params": Fixed(DEFAULT),
+            "logU": Uniform(-4.0, -1.0),
+        },
         sfh_wild=Fixed(DEFAULT),
     )
     table = precompute_nebular_grid(m, _LW, n_grid=8)
@@ -257,7 +271,12 @@ def test_phot_channel_reconstructs_nebular_precomp():
     over the smooth gas axis, so the intrinsic-channel error stays tight.
     """
     m = _wave_model(
-        {"type": "cue", "all_params": Fixed(DEFAULT), "logU": Uniform(-4.0, -1.0)},
+        {
+            "type": "cue",
+            "ionizing_combine": "composite",
+            "all_params": Fixed(DEFAULT),
+            "logU": Uniform(-4.0, -1.0),
+        },
         sfh_wild=Fixed(DEFAULT),
     )
     table = precompute_nebular_grid(m, _LW, n_grid=14)
@@ -566,6 +585,7 @@ def test_reconstruct_matches_exact_with_dig_mixing_fixed_frac():
     """
     neb = {
         "type": "cue",
+        "ionizing_combine": "composite",
         "all_params": Fixed(DEFAULT),
         "logU": Uniform(-4.0, -1.0),
         "dig_frac": Fixed(0.3),
@@ -590,6 +610,7 @@ def test_reconstruct_matches_exact_with_dig_mixing_free_frac():
     """
     neb = {
         "type": "cue",
+        "ionizing_combine": "composite",
         "all_params": Fixed(DEFAULT),
         "logU": Uniform(-4.0, -1.0),
         "dig_frac": FREE,
@@ -622,6 +643,7 @@ def test_dig_extended_axis_preserves_zero_frac_parity():
     """
     neb = {
         "type": "cue",
+        "ionizing_combine": "composite",
         "all_params": Fixed(DEFAULT),
         "logU": Uniform(-4.0, -1.0),
         "dig_frac": FREE,
@@ -651,6 +673,36 @@ def test_dig_extended_axis_preserves_zero_frac_parity():
 
     assert worst_phot < 3e-2, f"zero-frac photometry parity degraded to {worst_phot:.2e}"
     assert worst_line < 3e-2, f"zero-frac line parity degraded to {worst_line:.2e}"
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "open per-age defect: on the DIG-extended axis the rank-15 factors of the bands "
+        "depart by ~5e8 at logU=-8 (probe history burst30_on_old); the column floor does not "
+        "bind on the worst column, so the factorization itself is off, not the metric. "
+        "Build refuses loudly. See the report for #3573."
+    ),
+)
+def test_dig_extended_per_age_table_builds_within_the_bound():
+    """The default per-age table builds on the DIG-extended low-logU axis (#3573).
+
+    The extension reaches logU -8, where band values are near zero. The bound judges a
+    column against the group scale, so the build is not refused for a relative error on a
+    column that contributes nothing. The composite siblings above pin composite.
+    """
+    neb = {
+        "type": "cue",
+        "all_params": Fixed(DEFAULT),
+        "logU": Uniform(-4.0, -1.0),
+        "dig_frac": FREE,
+        "dig_delta_logU": FREE,
+    }
+    m = _wave_model(neb, sfh_wild=Fixed(DEFAULT))
+    table = precompute_nebular_grid(m, _LW, n_grid=14)
+    assert table.per_age_log_line_per_qh is not None
+    assert float(np.asarray(table.axes[0]).min()) < -4.0
+    assert table.per_age_worst_error <= PER_AGE_BOUND, table.per_age_worst_where
 
 
 def test_dig_extends_logU_axis_and_includes_fixed_logU():
@@ -757,6 +809,7 @@ def test_explicit_ranges_still_extends_for_dig_and_parity_holds():
     """
     neb = {
         "type": "cue",
+        "ionizing_combine": "composite",
         "all_params": Fixed(DEFAULT),
         "logU": Uniform(-4.0, -1.0),
         "dig_frac": Fixed(0.3),
@@ -789,6 +842,7 @@ def test_degenerate_dig_extension_drops_the_axis_and_matches_hii():
     m = _model(
         {
             "type": "cue",
+            "ionizing_combine": "composite",
             "all_params": Fixed(DEFAULT),
             "logU": Fixed(-3.0),
             "dig_frac": Fixed(1.0),
@@ -812,6 +866,7 @@ def test_degenerate_dig_extension_drops_the_axis_and_matches_hii():
     m_ref = _model(
         {
             "type": "cue",
+            "ionizing_combine": "composite",
             "all_params": Fixed(DEFAULT),
             "logU": Fixed(-3.0),
             "dig_frac": Fixed(1.0),
@@ -827,6 +882,7 @@ def test_degenerate_dig_extension_drops_the_axis_and_matches_hii():
     m_hii = _model(
         {
             "type": "cue",
+            "ionizing_combine": "composite",
             "all_params": Fixed(DEFAULT),
             "logU": Fixed(-3.0),
             "dig_frac": Fixed(0.0),
@@ -853,6 +909,7 @@ def test_dig_grid_reconstruction_is_jittable_and_gradient_safe():
     m = _model(
         {
             "type": "cue",
+            "ionizing_combine": "composite",
             "all_params": Fixed(DEFAULT),
             "logU": Uniform(-4.0, -1.0),
             "dig_frac": Fixed(0.3),
@@ -930,6 +987,7 @@ def test_zero_frac_calls_interpolator_once_per_channel(monkeypatch):
 
     neb = {
         "type": "cue",
+        "ionizing_combine": "composite",
         "all_params": Fixed(DEFAULT),
         "logU": Uniform(-4.0, -1.0),
         "dig_frac": Fixed(0.3),

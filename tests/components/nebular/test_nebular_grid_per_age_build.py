@@ -35,6 +35,7 @@ from tengri.components.nebular.nebular_grid_per_age import (
     PER_AGE_BOUND,
     PER_AGE_RANK,
     _core_row,
+    _group_error,
     compress_per_age,
     make_per_age_setup,
     per_age_exact_node,
@@ -377,3 +378,20 @@ def test_per_age_table_carries_no_build_history_lines(read_table):
     assert isinstance(read_table.lyc_in_energy_balance, bool)
     lines = reconstruct_nebular_line_log_lums(0.0, _point(read_table, 1.0), read_table)
     assert lines.shape == (0,)
+
+
+def test_bound_judges_a_tiny_column_against_its_group_scale():
+    """A column far below its group's largest value is judged at the group floor.
+
+    The composite read stores log10 with a 1e-300 floor, so a column 1e-6 below its group
+    contributes nothing measurable. Judged against its own value it reads as a relative
+    error of 100 here, and the table is refused for it (#3573).
+    """
+    cols = np.array([0, 1])
+    exact = np.array([1.0, 1e-12])
+    approx = np.array([1.0, 1e-12 + 1e-10])
+    assert _group_error("bands", exact, approx, cols) < PER_AGE_BOUND
+    # A column at the group scale keeps its own relative error.
+    assert _group_error("bands", np.array([1.0, 1.0]), np.array([1.0, 1.01]), cols) == (
+        pytest.approx(0.01)
+    )
