@@ -26,18 +26,15 @@ References
 
 from __future__ import annotations
 
-import re
 from typing import Any, NamedTuple
 
 import numpy as np
 
 from tengri.io.arrays import SpectrumTuple
+from tengri.utils.wave_unit import convert_spectral_flux
 
 #: DESI camera names, in the order their grids are concatenated.
 DESI_CAMERAS: tuple[str, ...] = ("B", "R", "Z")
-
-# ``10**-17 erg/(s cm2 Angstrom)`` / ``1e-17 ...`` -> the decimal exponent.
-_BUNIT_SCALE_RE = re.compile(r"^\s*(?:10\*\*|1e|10\^)\s*([+-]?\d+)", re.IGNORECASE)
 
 
 class DesiCamera(NamedTuple):
@@ -79,31 +76,6 @@ def _import_fits():
     except ImportError:
         raise ImportError("read_desi requires astropy: pip install astropy") from None
     return fits
-
-
-def bunit_scale(bunit: str | None) -> float:
-    """Decimal scale factor a ``BUNIT`` string declares.
-
-    DESI flux HDUs carry ``BUNIT = '10**-17 erg/(s cm2 Angstrom)'``; the stored
-    values must be multiplied by ``1e-17`` to reach the erg/s/cm^2/A that
-    :class:`~tengri.io.arrays.SpectrumTuple` documents.
-
-    Parameters
-    ----------
-    bunit : str or None
-        The ``BUNIT`` header value, or ``None`` when absent.
-
-    Returns
-    -------
-    float
-        The multiplicative scale, or ``1.0`` when no leading power of ten is
-        declared (an unlabelled file is passed through unchanged rather than
-        guessed at).
-    """
-    if not bunit:
-        return 1.0
-    match = _BUNIT_SCALE_RE.match(str(bunit))
-    return 10.0 ** int(match.group(1)) if match else 1.0
 
 
 def desi_resolution_offsets(n_diag: int) -> np.ndarray:
@@ -195,6 +167,8 @@ def _hdu_array(hdul, names: list[str], key: str) -> np.ndarray | None:
 
 def _read_camera(hdul, names: list[str], cam: str, row: int) -> DesiCamera | None:
     """Read one camera's wavelength/flux/ivar/mask/resolution for one target."""
+    import astropy.units as u
+
     fits = _import_fits()
     wave_key = f"{cam}_WAVELENGTH"
     if wave_key not in names:
@@ -220,7 +194,12 @@ def _read_camera(hdul, names: list[str], cam: str, row: int) -> DesiCamera | Non
         n_pix = wave.shape[0]
         flux_hdu = hdul[names.index(f"{cam}_FLUX")]
         flux = _row_of(flux_hdu.data, row, n_pix).astype(np.float64)
-        scale = bunit_scale(flux_hdu.header.get("BUNIT"))
+        bunit = flux_hdu.header.get("BUNIT")
+        scale = (
+            convert_spectral_flux(np.ones_like(wave), bunit, wave, u.erg / u.s / u.cm**2 / u.AA)
+            if bunit
+            else 1.0
+        )
         raw_ivar = _hdu_array(hdul, names, f"{cam}_IVAR")
         ivar = None if raw_ivar is None else _row_of(raw_ivar, row, n_pix).astype(np.float64)
         raw_mask = _hdu_array(hdul, names, f"{cam}_MASK")

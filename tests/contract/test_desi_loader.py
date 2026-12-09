@@ -166,13 +166,23 @@ class TestFluxUnits:
         # ivar = 4.0 raw -> sigma_raw = 0.5, scaled by the same BUNIT factor.
         assert np.allclose(err, 0.5 * 1e-17, rtol=1e-12, atol=0.0)
 
-    def test_bunit_scale_parses_the_desi_string(self):
-        from tengri.io.desi import bunit_scale
+    @pytest.mark.parametrize(
+        ("bunit", "expected"),
+        [
+            ("10**-17 erg/(s cm2 Angstrom)", 1e-17),
+            ("1E-17 erg/(s cm2 Angstrom)", 1e-17),
+            ("erg/(s cm2 Angstrom)", 1.0),
+        ],
+    )
+    def test_bunit_string_converts_to_cgs(self, bunit, expected):
+        import astropy.units as u
 
-        assert bunit_scale("10**-17 erg/(s cm2 Angstrom)") == pytest.approx(1e-17)
-        assert bunit_scale("1e-17 erg/(s cm2 Angstrom)") == pytest.approx(1e-17)
-        assert bunit_scale(None) == 1.0
-        assert bunit_scale("erg/(s cm2 Angstrom)") == 1.0
+        from tengri.utils.wave_unit import convert_spectral_flux
+
+        scale = convert_spectral_flux(
+            np.ones(1), bunit, np.array([5000.0]), u.erg / u.s / u.cm**2 / u.AA
+        )
+        assert scale[0] == pytest.approx(expected)
 
 
 class TestResolutionReachesTheOperator:

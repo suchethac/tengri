@@ -15,6 +15,8 @@ from dataclasses import dataclass
 import jax
 import jax.numpy as jnp
 
+from tengri.inference.curvature import derivatives
+
 #: Newton-decrement bar [nats] below which a MAP point counts as stationary (#3205).
 MAP_DECREMENT_BAR = 1e-8
 
@@ -40,19 +42,13 @@ def _live_loss(loss: Callable):
 def _certificate_program(live: Callable):
     """The whole certificate as one function of ``(vec, data)``: a single device program.
 
-    The Hessian and the gradient come from one forward-over-reverse pass: the reverse
-    pass gives the gradient, and ``jacfwd`` of it gives the Hessian and returns the
-    gradient and value as auxiliary outputs. A non-finite Hessian is replaced by the
-    identity before ``eigh``, so the decomposition only sees finite input; the decrement
-    of such a point is NaN and its ``positive`` flag is False, as before.
+    The value, gradient and Hessian come from :func:`derivatives`. A non-finite Hessian
+    is replaced by the identity before ``eigh``, so the decomposition only sees finite
+    input; the decrement of such a point is NaN and its ``positive`` flag is False, as before.
     """
 
-    def grad_with_aux(vec, data):
-        value, grad = jax.value_and_grad(live)(vec, data)
-        return grad, (grad, value)
-
     def measure(vec, data):
-        hessian, (grad, value) = jax.jacfwd(grad_with_aux, has_aux=True)(vec, data)
+        value, grad, hessian = derivatives(live, vec, data)
         finite = jnp.all(jnp.isfinite(hessian))
         eye = jnp.eye(hessian.shape[0], dtype=hessian.dtype)
         eigenvalues, eigenvectors = jnp.linalg.eigh(jnp.where(finite, hessian, eye))
@@ -78,7 +74,7 @@ def _programs(loss: Callable):
         live = _live_loss(loss)
         entry = (
             jax.jit(jax.value_and_grad(live)),
-            jax.jit(jax.hessian(live)),
+            jax.jit(lambda vec, data: derivatives(live, vec, data)[2]),
             _certificate_program(live),
         )
         _PROGRAMS[loss] = entry
@@ -191,22 +187,3 @@ def stationarity(loss: Callable, x: jax.Array, data=None) -> Stationarity:
         positive_definite=bool(positive_definite),
         hessian_finite=bool(hessian_finite),
     )
-
-
-def nonfinite_parameter_names(nonfinite_flat, unravel_fn: Callable) -> tuple[str, ...]:
-    """Names of the parameters that own a flagged coordinate of a flat vector.
-
-    Parameters
-    ----------
-    nonfinite_flat : array_like of bool, shape (D,)
-        True where a derivative with respect to that flat coordinate is non-finite.
-    unravel_fn : callable
-        Maps a flat ``(D,)`` vector to the parameter dict it was raveled from.
-
-    Returns
-    -------
-    tuple of str
-        Parameter names with at least one flagged coordinate, in dict order.
-    """
-    flagged = unravel_fn(jnp.asarray(nonfinite_flat, dtype=float))
-    return tuple(name for name, value in flagged.items() if bool(jnp.any(value > 0.0)))

@@ -296,6 +296,7 @@ ENGINE_POLICY: KeyPolicy = {
     # ── Emission lines: every _eline_* attribute bakes the loss ─────────
     "_eline_marginalize": content("enables the eline-marginalized likelihood"),
     "_eline_fitted": content("enables explicit eline-amplitude latent parameters"),
+    "_eline_band_columns": content("the lines have band-response columns in the likelihood"),
     "_eline_prior_type": content("eline amplitude prior family changes the likelihood"),
     "_eline_prior_sigma": content("eline marginalization prior width is baked in"),
     "_eline_prior_width_dex": content("eline amplitude prior width is baked in"),
@@ -414,6 +415,7 @@ FINGERPRINT_POLICY: KeyPolicy = {
     "_cal_prior_sigma": exclude(_STRUCTURE_REASON),
     "_eline_marginalize": exclude(_STRUCTURE_REASON),
     "_eline_fitted": exclude(_STRUCTURE_REASON),
+    "_eline_band_columns": exclude(_STRUCTURE_REASON),
     "_eline_prior_type": exclude(_STRUCTURE_REASON),
     "_eline_prior_sigma": exclude(_STRUCTURE_REASON),
     "_eline_prior_width_dex": exclude(_STRUCTURE_REASON),

@@ -372,6 +372,11 @@ class InferenceContext:
         return self.fitter._eline_fitted
 
     @property
+    def eline_band_columns(self) -> bool:
+        """Whether the emission lines have columns in the photometric bands."""
+        return getattr(self.fitter, "_eline_band_columns", False)
+
+    @property
     def eline_prior_type(self) -> str | None:
         """``"flat"`` or ``"cloudy"`` (None when eline path inactive)."""
         return self.fitter._eline_prior_type

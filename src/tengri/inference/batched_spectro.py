@@ -33,7 +33,7 @@ parameter path; the MAP never samples it.
 v1 scope
 --------
 Gaussian diagonal noise only. Emission lines are covered with
-``eline_mode="fitted"``: each independent line amplitude is a latent with the
+``mode="fitted"``: each independent line amplitude is a latent with the
 prior of the non-batched fitter, and the returned ``params`` carry the
 ``eline_amp_*`` entries next to the physical parameters.
 
@@ -47,11 +47,11 @@ the spectral term is the closed-form marginal over a Chebyshev calibration
 polynomial, the same :func:`~tengri.observation.linear_marginal.marginalize_linear_nuisance`
 primitive that the per-galaxy calibration-marginalized likelihood evaluates.
 
-Emission lines marginalized analytically (``eline_mode="marginalized"`` with a flat
-prior, or with the model-centered prior ``eline_prior_type="model"``) are covered,
+Emission lines marginalized analytically (``mode="marginalized"`` with a flat
+prior, or with the model-centered prior ``prior_type="model"``) are covered,
 jointly with the calibration polynomial when ``calibration_marginalize=True``. Emission
-lines fitted as free amplitudes (``eline_mode="fitted"``) are covered too. Not covered:
-Cloudy-prior line marginalization (``eline_prior_type="cloudy"``), Student-t and
+lines fitted as free amplitudes (``mode="fitted"``) are covered too. Not covered:
+Cloudy-prior line marginalization (``prior_type="cloudy"``), Student-t and
 calibration-floor noise, spectral indices, and stochastic (GP-field) SFH. A
 stochastic model raises :class:`NotImplementedError`.
 
@@ -288,17 +288,18 @@ def _spectral_marginal_loglik(
 def _latent_spec(model):
     """Return the spec whose free parameters are the latents the fit samples.
 
-    With emission lines off this is ``model.spec``. With ``eline_mode`` set, each
+    With emission lines off this is ``model.spec``. With ``LineTreatment.mode`` set, each
     independent ``eline_amp_<name>`` gets the prior ``Uniform(-b, b)`` with
     ``b = 10 * eline_prior_sigma``, the same prior as ``Fitter._init_eline_arrays``.
     """
     spectroscopy = model.observation.spectroscopy
+    line_treatment = model.observation.line_treatment
     extra = {}
     if spectroscopy.cal_scale_prior is not None:
         extra[CAL_LOG_Q] = Gaussian(0.0, 1.0)
-    if spectroscopy.eline_mode not in ("off", "marginalized"):
-        names = eline_amplitude_names(spectroscopy.effective_catalog)
-        bound = 10.0 * spectroscopy.eline_prior_sigma
+    if line_treatment.mode not in ("off", "marginalized"):
+        names = eline_amplitude_names(line_treatment.effective_catalog)
+        bound = 10.0 * line_treatment.prior_sigma
         extra.update({nm: Uniform(-bound, bound) for nm in names})
     return model.spec.merge_observation_params(**extra) if extra else model.spec
 
@@ -335,10 +336,10 @@ def _line_unit_prior(
     With a foreground screen the model-centered mean is screened at each line's observed
     wavelength with the galaxy's own E(B-V), as the projected spectrum is.
     """
-    spectroscopy = model.observation.spectroscopy
+    line_treatment = model.observation.line_treatment
     if match is None:
         return unit_line_prior(
-            g_eff, spectroscopy.eline_prior_sigma, noise=scatter, pix_mask=obs.pix_mask
+            g_eff, line_treatment.prior_sigma, noise=scatter, pix_mask=obs.pix_mask
         )
     transmission = None
     if has_foreground:
@@ -357,7 +358,7 @@ def _line_unit_prior(
         obs.z,
         jnp.asarray(luminosity_distance(obs.z)).reshape(()),
         full.get("eline_aperture_frac", 1.0),
-        spectroscopy.eline_prior_width_dex,
+        line_treatment.prior_width_dex,
         transmission=transmission,
     )
     return unit_model_line_prior(g_eff, prior, noise=scatter, pix_mask=obs.pix_mask)
@@ -507,7 +508,7 @@ def batched_log_likelihood(
     so the two settings differ by that constant and by nothing else. The photometric
     term is unchanged in both. The photometry is projected through the template's
     ``WavePrecomp`` LUT when it has one (see :mod:`tengri.forward.batched_spectrum`). With
-    ``eline_mode="marginalized"`` the spectral term is
+    ``mode="marginalized"`` the spectral term is
     the marginal over the line amplitudes, and over the calibration polynomial too when
     ``calibration_marginalize=True``, with the normalization constant dropped.
     """
@@ -527,16 +528,24 @@ def batched_log_likelihood(
     if resolved.eline_fitted and spec.cov_offsets:
         raise NotImplementedError(
             "fitted emission-line amplitudes with a pixel covariance are not evaluated; "
-            "use eline_mode='marginalized', or drop the covariance"
+            "use mode='marginalized', or drop the covariance"
         )
     marginal_lines = resolved.options.eline_marginalize
+    if spec.has_phot and (marginal_lines or resolved.eline_fitted):
+        model.record_decline(
+            "line_treatment",
+            "line_columns",
+            "batched fit: the line amplitudes are columns of the spectrum only, and the "
+            "photometric block scores the model's own lines; the Fitter gives the bands the "
+            "same amplitudes, so the two likelihoods differ for this galaxy",
+        )
     if calibration_marginalize:
         _refuse_calibration_order(model)
         if resolved.eline_fitted:
             raise NotImplementedError(
                 "Combined calibration marginalization + fitted (non-marginalized) "
                 "emission-line amplitudes is not currently supported. Use "
-                "eline_mode='marginalized' for the joint marginal, or disable "
+                "mode='marginalized' for the joint marginal, or disable "
                 "calibration_marginalize."
             )
     line_set = batched_line_set(model)
@@ -987,7 +996,7 @@ def fit_spectra_map_vmap(
         ``"params"``: dict of str to ndarray, shape ``(N,)``. The MAP physical
         value of each free parameter other than redshift, for every galaxy in
         the original catalog order (``N`` is the total galaxy count). With
-        ``eline_mode="fitted"`` the ``eline_amp_*`` line amplitudes are included.
+        ``mode="fitted"`` the ``eline_amp_*`` line amplitudes are included.
         ``"nlp"``: ndarray, shape ``(N,)``. The final negative log-posterior of
         each galaxy, in the same order.
         ``"loss_history"``: list of ndarray, one per bucket in ``batches`` order,
@@ -1338,7 +1347,7 @@ def fit_spectra_catalog_mcmc(
         ``"draws"``: dict of str to ndarray, shape ``(N, n_draws)``. The physical
         posterior draws of each free parameter other than redshift, in the
         original catalog order (``N`` is the total galaxy count). With
-        ``eline_mode="fitted"`` the ``eline_amp_*`` line amplitudes are included.
+        ``mode="fitted"`` the ``eline_amp_*`` line amplitudes are included.
         ``"divergences"``: ndarray of int, shape ``(N,)``. Divergent transitions
         per galaxy, in the same order.
         ``"n_warmup_used"``: ndarray of int, shape ``(N,)``. Adaptation steps each galaxy

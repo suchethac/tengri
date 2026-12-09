@@ -110,7 +110,6 @@ import jax.numpy as jnp
 from jax.scipy.special import logsumexp
 
 from tengri.inference._prediction import assemble_eval_params
-from tengri.inference.preconditioning import FLOAT32_HESSIAN_NAN_NOTE
 from tengri.parameters.priors import Fixed, Uniform
 from tengri.utils.scale import pow10, present_noise, representable_denominator, whiten
 
@@ -691,8 +690,8 @@ def _check_guards(fitter: Fitter, params_override: dict | None) -> tuple[str | N
     if getattr(fitter, "_eline_fitted", False):
         return (
             "an emission-line channel with fitted amplitudes is configured "
-            "(eline_mode='fitted'), so those free amplitudes absorb the mass scale in the "
-            "line channel"
+            "(LineTreatment(mode='fitted')), so those free amplitudes absorb the mass scale "
+            "in the line channel"
         ), {}
     if fitter._fits_line_fluxes(fitter.model):
         # A measured line-flux channel IS linear in the mass amplitude: the grid
@@ -1074,28 +1073,7 @@ def resolve_profile_mass_for_method(fitter: Fitter, method: str, requested) -> N
     is the constructor's ``profile_mass`` argument: an explicit ``True`` on an
     unsupported backend is an error, ``"auto"`` steps aside with a logged
     reason, ``False`` was never engaged.
-
-    Also enforces float32 refusal on backends that take a Hessian of the
-    objective, where the SED model's photometry Hessian evaluates to all-NaN
-    at the converged MAP in float32 due to a JAX forward-over-reverse seam
-    in the model's differentiable code (bench/reports/2026-09-11_profile_mass_20s.md,
-    Finding 8). The failure is not specific to profiling — it reproduces with
-    ``profile_mass=False`` — so this guard names which objective (not which
-    fitting path) blocks float32.
     """
-    # Check float32 refusal for Hessian-taking backends.
-    # Raise before any Fitter state mutation to keep reuse-after-exception safe.
-    if method in HESSIAN_BACKEND_SET:
-        dtype = jnp.result_type(float)
-        if dtype == jnp.float32:
-            reason = (
-                f"{FLOAT32_HESSIAN_NAN_NOTE}, "
-                "not specific to profiling (reproduces with profile_mass=False)."
-            )
-            if requested is True and getattr(fitter, "_profile_mass", False):
-                raise ValueError(f"profile_mass=True but {reason}")
-            raise ValueError(f"method={method!r}: {reason}")
-
     if not getattr(fitter, "_profile_mass", False) or method in PROFILE_MASS_BACKENDS:
         return
     reason = (

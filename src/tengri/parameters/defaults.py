@@ -1,27 +1,23 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Load default model configuration from defaults.toml.
 
-Search order (first found wins):
+Two layers, merged key by key (the user value wins):
 
-1. ``~/.tengri/defaults.toml``: user-level override
-2. ``<package root>/defaults.toml``: package defaults shipped with tengri
+1. ``<package root>/defaults.toml``: package defaults shipped with tengri
+2. ``~/.tengri/defaults.toml``: optional user override
 
-Copy the package defaults file to ``~/.tengri/defaults.toml`` and edit it
-there to change defaults without touching the package itself.
+A user file need only name the keys it changes; every other packaged value
+still applies. Nested tables merge recursively.
 
 Usage
 -----
 ::
 
-    from tengri.parameters.defaults import get_from_config_defaults, load_defaults
+    from tengri.parameters.defaults import get_from_config_defaults
 
     # High-level API defaults (the [from_config] section)
     fc = get_from_config_defaults()
     sfh_type = fc["sfh"]  # "dense_basis" unless overridden
-
-    # Full config tree
-    raw = load_defaults()
-    n_grid = raw["sfh"]["n_grid"]  # 64 unless overridden
 """
 
 from __future__ import annotations
@@ -92,8 +88,19 @@ def _read_toml(path: Path) -> dict[str, Any]:
 
 
 def _active_path() -> Path:
-    """Return the defaults.toml path to use, preferring the user override."""
+    """Return the user defaults path if it exists, else the packaged path."""
     return _USER_DEFAULTS if _USER_DEFAULTS.exists() else _PACKAGE_DEFAULTS
+
+
+def _merge(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
+    """Return ``base`` with ``over`` applied key by key; nested tables recurse."""
+    out = dict(base)
+    for key, value in over.items():
+        if isinstance(value, dict) and isinstance(base.get(key), dict):
+            out[key] = _merge(base[key], value)
+        else:
+            out[key] = value
+    return out
 
 
 def _resolve_nulls(raw: dict[str, Any]) -> dict[str, Any]:
@@ -111,6 +118,9 @@ def _resolve_nulls(raw: dict[str, Any]) -> dict[str, Any]:
 
 def load_defaults() -> dict[str, Any]:
     """Load the active defaults.toml as a nested dict.
+
+    The packaged file is read first and the user file (if any) is merged over
+    it, so a user file with only some keys keeps the other packaged values.
 
     Resolves ``""`` sentinel values to ``None`` for optional string fields
     (e.g. ``dust.emission``, ``from_config.nebular``).
@@ -134,19 +144,17 @@ def load_defaults() -> dict[str, Any]:
             "TOML parsing is unavailable.  Install tomli for Python < 3.11:\n    pip install tomli"
         )
 
-    path = _active_path()
-    try:
-        raw: dict[str, Any] = _read_toml(path)
-    except (OSError, tomllib.TOMLDecodeError) as exc:
-        if path == _PACKAGE_DEFAULTS:
-            raise
-        warnings.warn(
-            f"Ignoring unreadable user defaults file {path}: {exc}. "
-            f"Using the packaged defaults at {_PACKAGE_DEFAULTS} instead.",
-            UserWarning,
-            stacklevel=2,
-        )
-        raw = _read_toml(_PACKAGE_DEFAULTS)
+    raw: dict[str, Any] = _read_toml(_PACKAGE_DEFAULTS)
+    if _USER_DEFAULTS.exists():
+        try:
+            raw = _merge(raw, _read_toml(_USER_DEFAULTS))
+        except (OSError, tomllib.TOMLDecodeError) as exc:
+            warnings.warn(
+                f"Ignoring unreadable user defaults file {_USER_DEFAULTS}: {exc}. "
+                f"Using the packaged defaults at {_PACKAGE_DEFAULTS} instead.",
+                UserWarning,
+                stacklevel=2,
+            )
 
     return _resolve_nulls(raw)
 
@@ -174,7 +182,7 @@ def get_from_config_defaults() -> dict[str, Any]:
             stacklevel=2,
         )
         return dict(_FALLBACK_FROM_CONFIG)
-    return {**_FALLBACK_FROM_CONFIG, **data.get("from_config", {})}
+    return dict(data.get("from_config", _FALLBACK_FROM_CONFIG))
 
 
 def get_inference_defaults(method: str | None = None) -> dict[str, Any]:
@@ -229,7 +237,7 @@ def get_mcmc_auto_d() -> int:
 
     path = _active_path()
     try:
-        raw = _read_toml(path)
+        raw = _merge(_read_toml(_PACKAGE_DEFAULTS), _read_toml(path))
     except (OSError, tomllib.TOMLDecodeError) as exc:
         raise ConfigError(
             f"cannot read defaults file {path} to read [inference] mcmc_auto_d "

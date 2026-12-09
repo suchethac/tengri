@@ -14,7 +14,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from tengri import DEFAULT, Fixed, Observation, SEDModel, Spectroscopy, Uniform
+from tengri import DEFAULT, Fixed, LineTreatment, Observation, SEDModel, Spectroscopy, Uniform
 from tengri.inference.batched_spectro import batched_log_likelihood
 from tengri.inference.fitter import Fitter
 from tengri.inference.likelihood import _build_eline_G_eff
@@ -60,16 +60,15 @@ def _ssp():
 
 
 def _model(resolution, redshift=None):
-    spectroscopy = Spectroscopy(
-        wave_obs=jnp.asarray(_WAVE),
-        resolution=resolution,
-        eline_mode="marginalized",
-        eline_catalog=LineList.from_names(_LINES),
-        eline_prior_sigma=1.0e-14,
-    )
+    spectroscopy = Spectroscopy(wave_obs=jnp.asarray(_WAVE), resolution=resolution)
     return SEDModel.build(
         ssp_data=_ssp(),
-        observation=Observation(spectroscopy=spectroscopy),
+        observation=Observation(
+            spectroscopy=spectroscopy,
+            line_treatment=LineTreatment(
+                mode="marginalized", catalog=LineList.from_names(_LINES), prior_sigma=1.0e-14
+            ),
+        ),
         sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
         neb={"type": "none"},
         redshift=Fixed(_Z) if redshift is None else redshift,
@@ -81,7 +80,7 @@ def _model(resolution, redshift=None):
 def mock():
     model = _model(jnp.asarray(_R_CURVE))
     continuum = np.asarray(model.predict_spectrum({"eline_sigma_kms": 0.0}))
-    catalog = model.observation.spectroscopy.effective_catalog
+    catalog = model.observation.line_treatment.effective_catalog
     lines = np.zeros_like(_WAVE)
     for name, rest in zip(catalog.names, np.asarray(catalog.wavelengths)):
         r_line = np.interp(rest * (1.0 + _Z), _WAVE, _R_CURVE)
@@ -106,7 +105,7 @@ def _best_sigma(model, flux):
 
 def test_design_columns_use_the_resolution_at_each_line():
     model = _model(jnp.asarray(_R_CURVE))
-    catalog = model.observation.spectroscopy.effective_catalog
+    catalog = model.observation.line_treatment.effective_catalog
     rest = np.asarray(catalog.wavelengths)
     design = np.asarray(
         _build_eline_G_eff(
@@ -156,16 +155,15 @@ def test_resolution_gradient_with_respect_to_redshift_is_finite():
 
 
 def _fitted_model(redshift):
-    spectroscopy = Spectroscopy(
-        wave_obs=jnp.asarray(_WAVE),
-        resolution=jnp.asarray(_R_CURVE),
-        eline_mode="fitted",
-        eline_catalog=LineList.from_names(_LINES),
-        eline_prior_sigma=1.0e-14,
-    )
+    spectroscopy = Spectroscopy(wave_obs=jnp.asarray(_WAVE), resolution=jnp.asarray(_R_CURVE))
     model = SEDModel.build(
         ssp_data=_ssp(),
-        observation=Observation(spectroscopy=spectroscopy),
+        observation=Observation(
+            spectroscopy=spectroscopy,
+            line_treatment=LineTreatment(
+                mode="fitted", catalog=LineList.from_names(_LINES), prior_sigma=1.0e-14
+            ),
+        ),
         sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
         neb={"type": "none"},
         redshift=redshift,
@@ -178,7 +176,7 @@ def test_batched_and_per_galaxy_likelihoods_agree_with_per_pixel_resolution(mock
     """Both paths read R at each line, so they agree on a per-pixel resolution."""
     _, flux = mock
     template = _fitted_model(Uniform(0.0, 0.5))
-    catalog = template.observation.spectroscopy.effective_catalog
+    catalog = template.observation.line_treatment.effective_catalog
     names = eline_amplitude_names(catalog)
     amps = {n: _AMPS[n.removeprefix("eline_amp_")] for n in names}
     ivar = np.full(_WAVE.size, 1.0 / _SIGMA_NOISE**2)
