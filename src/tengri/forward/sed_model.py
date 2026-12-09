@@ -8504,6 +8504,17 @@ class SEDModel:
                 )
         return sigma[indices].astype(np.float64)
 
+    def _lines_served_state_free(self) -> bool:
+        """True when the attached nebular grid tabulates lines, so no forward state is needed.
+
+        The grid holds at least one line wavelength. :meth:`predict_line_fluxes` reads it
+        in place of ``predict_state`` when this holds, and the likelihood builder
+        (``inference/_prediction.py``) applies the same rule to skip the full forward.
+        A photometry-only attachment tabulates no lines and returns False.
+        """
+        grid = getattr(self, "_nebular_grid_table", None)
+        return grid is not None and grid.wavelengths.shape[0] > 0
+
     def predict_line_fluxes(
         self,
         params,
@@ -8676,7 +8687,7 @@ class SEDModel:
         # the requested targets is unaffected: matching against a shorter but
         # non-empty candidate list already reaches the ``tolerance_aa`` guard
         # below, which is the existing, correct refusal for that case.
-        grid_has_lines = grid is not None and grid.wavelengths.shape[0] > 0
+        grid_has_lines = self._lines_served_state_free()
         # Lazily merged the FIRST time either branch below actually needs it.
         # ``params_are_resolved=True`` (a build-time probe's own ``params`` is
         # already the merged dict, including a deliberately overridden Fixed

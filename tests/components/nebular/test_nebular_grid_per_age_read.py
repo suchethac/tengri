@@ -234,9 +234,10 @@ def test_a_lines_only_window_gathers_no_channel_factors(pairs, node):
 def test_the_per_age_line_gradient_is_at_least_2x_cheaper_than_the_exact_path():
     """Compiled gradient FLOPs of the line fit: the grid read against the exact per-age path.
 
-    Measured 2.88x in this test (exact 2,499,351,552, grid 866,267,584 FLOPs); the bound
-    2.0 is that measurement with a 30% margin. Wall time on bench2's setup is a smaller
-    factor (2.4x, setup (b) against (c)), so this asserts the FLOP count only.
+    Measured 277.5x in this test (exact 1,079,517,056, grid 3,889,750 FLOPs, the line
+    likelihood's gradient with the state-free grid read); the bound 194 is that
+    measurement with a 30% margin. Wall time is a smaller factor on the photometry+line
+    bench (per-age, value+grad: 2.7 ms against 9.2 ms exact), so this asserts FLOPs only.
     """
     _require()
     from tests.contract.test_feature_precomp_api import (
@@ -256,4 +257,4 @@ def test_the_per_age_line_gradient_is_at_least_2x_cheaper_than_the_exact_path():
 
     exact = _loss_grad_flops(fit_model(grid=False), fit_approx=WavePrecomp())
     fast = _loss_grad_flops(fit_model(grid=True), fit_approx="auto")
-    assert exact / fast > 2.0, f"grid line gradient {fast:.3g} FLOPs vs exact {exact:.3g}"
+    assert exact / fast > 194.0, f"grid line gradient {fast:.3g} FLOPs vs exact {exact:.3g}"

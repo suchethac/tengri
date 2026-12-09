@@ -197,10 +197,14 @@ def _build_prediction(
     # than sharing one ``predict_state`` with the photometry channel. Measured on a
     # 10-parameter Cue model: 5,021,451 -> 5,859,984 gradient FLOPs (+16.7%).
     fast_lines = bool(getattr(model, "_fast_line_measurement", False))
+    # A grid that tabulates the lines serves them state-free too (per-age and composite
+    # Cue alike): predict_line_fluxes reads the grid without a forward state.
+    served_state_free = getattr(model, "_lines_served_state_free", None)
+    lines_state_free = fast_lines or bool(callable(served_state_free) and served_state_free())
     needs_state = (
         has_line_ratios
         or has_indices
-        or (has_line_fluxes and not fast_lines)
+        or (has_line_fluxes and not lines_state_free)
         or (needs_line_lums and _threaded_lums is None)
     )
     if not needs_state:
