@@ -284,32 +284,6 @@ def test_degenerate_trained_logu_range_drops_the_axis_and_matches_the_edge():
     assert rel < 3e-2, f"collapsed-axis grid read off the edge by {rel:.2e}"
 
 
-_DOUBLE_HOLD_VALUES = (-6.5, -5.0, -4.0, -3.3, -1.0, 0.7, float("inf"), float("-inf"))
-
-
-@pytest.mark.parametrize("value", _DOUBLE_HOLD_VALUES)
-def test_double_hold_is_bitwise_equal_to_single_hold(value):
-    """A held logU held again is unchanged: the exact path and the grid path both clamp."""
-    from tengri.components.nebular.dig import hold_in_trained_range
-
-    x = jnp.float64(value)
-    single = hold_in_trained_range(x, CUE_TRAINED_LOG_U)
-    double = hold_in_trained_range(single, CUE_TRAINED_LOG_U)
-    assert np.asarray(double).tobytes() == np.asarray(single).tobytes()
-
-
-def test_double_hold_gradient_is_unity_inside_and_outside_the_range():
-    from tengri.components.nebular.dig import hold_in_trained_range
-
-    def twice(x):
-        held = hold_in_trained_range(x, CUE_TRAINED_LOG_U)
-        return hold_in_trained_range(held, CUE_TRAINED_LOG_U)
-
-    for value in (-6.5, -3.3, -0.5):
-        grad = jax.grad(twice)(jnp.float64(value))
-        assert float(grad) == 1.0, (value, float(grad))
-
-
 def _cue_model_with_precomp(*, grid: bool):
     """Cue with HII logU, DIG fraction and DIG offset free; the FeaturePrecomp grid if asked."""
     from tengri import FeaturePrecomp
@@ -346,3 +320,100 @@ def test_published_shares_come_from_the_raw_query(grid):
     st = model.predict_state(p)
     assert float(st.derived["neb_logU_clamped"]) == 1.0
     assert float(st.derived["neb_dig_clamped_frac"]) == 0.3
+
+
+def _max_rel(a, b):
+    a, b = np.asarray(a), np.asarray(b)
+    return float(np.max(np.abs(a - b) / np.maximum(np.abs(b), 1e-300)))
+
+
+def _cue_logu_model(logu, *, grid: bool):
+    """Cue with ``neb_logU`` set to ``logu`` (a float is Fixed, a prior is free), DIG off."""
+    from tengri import FeaturePrecomp
+
+    _require_data()
+    approx = (WavePrecomp(), FeaturePrecomp()) if grid else WavePrecomp()
+    neb_logu = Fixed(logu) if isinstance(logu, float) else logu
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return SEDModel.build(
+            ssp_data=load_ssp_data(str(_SSP_PATH)),
+            observation=Observation(photometry=Photometry.from_names(_BANDS)),
+            sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
+            dust_attenuation=None,
+            neb={"type": "cue", "all_params": Fixed(DEFAULT), "logU": neb_logu},
+            redshift=Fixed(0.05),
+            approx=approx,
+        )
+
+
+_GRID_LW = np.array([4861.0, 5007.0, 6563.0])
+
+
+def test_grid_without_logu_axis_reads_the_trained_edge(monkeypatch):
+    """neb_logU Fixed(-5), DIG off, no logU axis: the grid reads the trained edge, not -5.
+
+    The exact path at the edge (-4) is the reference. The unclamped exact value at -5
+    (``CueBackend.trained_log_u`` patched to None) is the raw value the grid must not
+    reproduce. The grid read must sit far closer to the edge than the raw value does.
+    """
+    from tengri.components.nebular.cue import CueBackend
+
+    exact_edge = np.asarray(
+        _cue_logu_model(-4.0, grid=False).predict_state({}).derived["nebular_phot_lnu_precomp"]
+    )
+    with monkeypatch.context() as mp:
+        mp.setattr(CueBackend, "trained_log_u", None)
+        exact_raw = np.asarray(
+            _cue_logu_model(-5.0, grid=False).predict_state({}).derived["nebular_phot_lnu_precomp"]
+        )
+    grid_model = _cue_logu_model(-5.0, grid=True)
+    table = precompute_nebular_grid(grid_model, _GRID_LW, n_grid=14)
+    assert "neb_logU" not in table.axis_names, table.axis_names
+    log_nion = float(np.asarray(grid_model.predict_state({}).derived["log_nion"]))
+    grid_read = np.asarray(reconstruct_nebular_phot(log_nion, {}, table))
+
+    d_raw = _max_rel(exact_raw, exact_edge)
+    d_grid = _max_rel(grid_read, exact_edge)
+    assert d_raw > 1e-3, f"raw -5 and edge -4 must differ to tell them apart: {d_raw:.2e}"
+    assert d_grid < 0.1 * d_raw, (
+        f"grid read at -5 is {d_grid:.2e} from the edge; the raw value is {d_raw:.2e}"
+    )
+
+
+def test_collapsed_logu_prior_grid_reads_the_edge(monkeypatch):
+    """Prior Uniform(-5, -4.5), wholly below the trained range: no axis, reads the edge.
+
+    The exact path at the reader's query -4.8 is held to -4, the reference. The
+    unclamped exact value at -4.8 is the raw value the grid must not reproduce.
+    """
+    from tengri.components.nebular.cue import CueBackend
+
+    prior = Uniform(-5.0, -4.5)
+    grid_model = _cue_logu_model(prior, grid=True)
+    table = precompute_nebular_grid(grid_model, _GRID_LW, n_grid=14)
+    assert "neb_logU" not in table.axis_names, table.axis_names
+    assert np.all(np.isfinite(np.asarray(table.log_phot_per_qh)))
+
+    p = dict(grid_model.spec.sample(jax.random.PRNGKey(0)))
+    p["neb_logU"] = jnp.float64(-4.8)
+    log_nion = float(np.asarray(grid_model.predict_state(p).derived["log_nion"]))
+    grid_read = np.asarray(reconstruct_nebular_phot(log_nion, p, table))
+
+    exact_edge = np.asarray(
+        _cue_logu_model(-4.0, grid=False).predict_state({}).derived["nebular_phot_lnu_precomp"]
+    )
+    with monkeypatch.context() as mp:
+        mp.setattr(CueBackend, "trained_log_u", None)
+        raw_model = _cue_logu_model(prior, grid=False)
+        raw_p = dict(raw_model.spec.sample(jax.random.PRNGKey(0)))
+        raw_p["neb_logU"] = jnp.float64(-4.8)
+        exact_raw = np.asarray(raw_model.predict_state(raw_p).derived["nebular_phot_lnu_precomp"])
+
+    d_raw = _max_rel(exact_raw, exact_edge)
+    d_grid = _max_rel(grid_read, exact_edge)
+    assert np.all(np.isfinite(grid_read))
+    assert d_raw > 1e-3, f"raw -4.8 and edge -4 must differ to tell them apart: {d_raw:.2e}"
+    assert d_grid < 0.1 * d_raw, (
+        f"collapsed grid read is {d_grid:.2e} from the edge; the raw value is {d_raw:.2e}"
+    )

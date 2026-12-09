@@ -34,7 +34,6 @@ against the tabulated per-Q_H nebular grid
 backend forward, for the ``FeaturePrecomp`` fast path (#2222).
 """
 
-import jax
 import jax.numpy as jnp
 
 from tengri.components.nebular._params import (
@@ -45,48 +44,6 @@ from tengri.components.nebular._params import (
     DEFAULT_NEB_LOGU,
 )
 from tengri.utils.scale import pow10
-
-
-def hold_in_trained_range(logU, trained_log_u):
-    r"""Hold a Cue gas logU (HII or DIG query) inside the trained range (straight-through clamp).
-
-    The value is ``clip(logU, lo, hi)``; the gradient is the identity, so a
-    query pushed out of the range keeps a signal. Inside the range the value is
-    ``logU`` bit for bit.
-
-    Parameters
-    ----------
-    logU : float or array_like, shape ()
-        Gas ionization parameter passed to the backend: the HII ``neb_logU`` or the
-        DIG query ``neb_logU + neb_dig_delta_logU``. [log10(U)]
-    trained_log_u : tuple of float or None
-        Trained ``(lo, hi)`` range. [log10(U)] ``None`` returns ``logU`` unchanged.
-
-    Returns
-    -------
-    jnp.ndarray, shape ()
-        The held query. [log10(U)]
-
-    Notes
-    -----
-    Approximation: the DIG term is evaluated at the trained edge when its query falls
-    below it. The range is Li et al. 2025 (arXiv:2405.04598) Table 1, log U in
-    [-4, -1]; the network is not trained outside it. A non-finite query is replaced
-    by the range midpoint in the arithmetic and returned as the clipped value, so no
-    NaN or tangent reaches the finite path.
-
-    JIT/grad/vmap compatible; the gradient w.r.t. ``logU`` is 1 everywhere.
-    """
-    if trained_log_u is None:
-        return logU
-    lo, hi = trained_log_u
-    x = jnp.asarray(logU)
-    finite = jnp.isfinite(x)
-    x_safe = jnp.where(finite, x, 0.5 * (lo + hi))
-    through = jax.lax.stop_gradient(jnp.clip(x_safe, lo, hi)) + (
-        x_safe - jax.lax.stop_gradient(x_safe)
-    )
-    return jnp.where(finite, through, jax.lax.stop_gradient(jnp.clip(x, lo, hi)))
 
 
 def held_logU_flag(logU, trained_log_u):
@@ -148,7 +105,6 @@ def _mix_dig_backend_evaluations(
     neb_dig_delta_logU,
     *,
     dig_active=None,
-    trained_log_u=None,
 ):
     """Evaluate a backend at the HII and (if needed) DIG ionization parameters.
 
@@ -173,9 +129,6 @@ def _mix_dig_backend_evaluations(
         Whether DIG mixing is active. When ``True``, both evaluations run.
         When ``False``, only HII is evaluated (short-circuit). When ``None``
         (default), uses a Python-float check on ``neb_dig_frac``.
-    trained_log_u : tuple of float or None, optional
-        Trained ``(lo, hi)`` range [log10(U)] the DIG query is held inside (#3683).
-        ``None`` (default) leaves the query unchanged.
 
     Returns
     -------
@@ -199,7 +152,7 @@ def _mix_dig_backend_evaluations(
         # Direct-caller short-circuit: neb_dig_frac is a Python literal 0.0
         return hii_result
 
-    dig_result = evaluate(hold_in_trained_range(neb_logU + neb_dig_delta_logU, trained_log_u))
+    dig_result = evaluate(neb_logU + neb_dig_delta_logU)
     return combine(hii_result, dig_result, neb_dig_frac)
 
 
@@ -462,7 +415,6 @@ def mix_dig_emission(
         neb_dig_frac,
         neb_dig_delta_logU,
         dig_active=dig_active,
-        trained_log_u=nebular_backend.trained_log_u,
     )
 
 
@@ -600,7 +552,6 @@ def mix_dig_line_luminosities(
         neb_dig_frac,
         neb_dig_delta_logU,
         dig_active=dig_active,
-        trained_log_u=nebular_backend.trained_log_u,
     )
 
 
@@ -771,5 +722,4 @@ def mix_dig_grid_reconstruction(
         neb_dig_frac,
         neb_dig_delta_logU,
         dig_active=dig_active,
-        trained_log_u=table.trained_log_u,
     )

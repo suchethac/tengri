@@ -1374,7 +1374,7 @@ class NebularBackendDefaults:
 
     #: Trained ``(lo, hi)`` range of ``neb_logU`` [log10(U)], or ``None`` when the backend
     #: declares none. The DIG query (``neb_logU + neb_dig_delta_logU``) is held inside it
-    #: (#3683, :func:`~tengri.components.nebular.dig.hold_in_trained_range`); the same
+    #: (#3683, :func:`~tengri.components.nebular.ionizing_spectrum.straight_through_clip`); the same
     #: range holds the HII query in Cue's gas-input assembly.
     trained_log_u: tuple[float, float] | None = None
 

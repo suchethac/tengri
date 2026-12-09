@@ -146,7 +146,6 @@ from tengri.components.nebular._shared import (
 from tengri.components.nebular.dig import (
     dig_clamped_frac,
     held_logU_flag,
-    hold_in_trained_range,
 )
 from tengri.config.exceptions import CueIonizingShapeWarning
 from tengri.config.settings import CUE_FULL_CATALOG_DEFAULT
@@ -186,6 +185,7 @@ from tengri.components.nebular.ionizing_spectrum import (
     MAX_NEB_LOG_AGE as _MAX_NEB_LOG_AGE,  # noqa: F401  (re-exported for importers)
     clamp_ionspec_straight_through,
     lyc_max_log_age,
+    straight_through_clip,
     validate_lyc_max_age_yr,
 )
 
@@ -1265,7 +1265,7 @@ class CueBackend(NebularBackendDefaults):
     wiring is guarded by ``tests/components/nebular/test_cue_logu_response.py``.
     Gas logU inputs are held inside ``CUE_TRAINED_LOG_U`` (Li et al. 2025,
     arXiv:2405.04598, Table 1, log U in [-4, -1]) by a straight-through clamp
-    (:func:`~tengri.components.nebular.dig.hold_in_trained_range`, #3683), applied
+    (:func:`~tengri.components.nebular.ionizing_spectrum.straight_through_clip`, #3683), applied
     to both the HII ``neb_logU`` and the DIG query ``neb_logU + neb_dig_delta_logU``
     at the network input. The clamp is published as ``neb_logU_clamped`` (HII, 1.0
     when held) and ``neb_dig_clamped_frac`` (the DIG share held).
@@ -1811,12 +1811,17 @@ class CueBackend(NebularBackendDefaults):
                 return derived[name]
             return default
 
+        _gas_logu = _pick("gas_logu", gas_logu, neb_logU)
+
+        if self.trained_log_u is not None:
+            _gas_logu = straight_through_clip(_gas_logu, *self.trained_log_u)
+
+        # Both the HII and the DIG query reach the network through here (#3683).
+
         _default_gas_logz = neb_logZ_gas - _LOG10_ZSUN if neb_logZ_gas is not None else 0.0
         return dict(
             # Both the HII and the DIG query reach the network through here (#3683).
-            gas_logu=hold_in_trained_range(
-                _pick("gas_logu", gas_logu, neb_logU), self.trained_log_u
-            ),
+            gas_logu=_gas_logu,
             gas_logn=gas_logn,
             gas_logz=_pick("gas_logz", gas_logz, _default_gas_logz),
             gas_logno=gas_logno,

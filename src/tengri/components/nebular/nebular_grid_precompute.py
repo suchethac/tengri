@@ -60,7 +60,7 @@ from tengri.components.nebular._params import (
 )
 from tengri.components.nebular._shared import render_nebular_lines
 from tengri.components.nebular.component import NebularSEDComponent
-from tengri.components.nebular.dig import hold_in_trained_range
+from tengri.components.nebular.ionizing_spectrum import straight_through_clip
 from tengri.components.nebular.line_precompute import _log10_four_pi_dl2
 from tengri.components.nebular.nebular_band_z import (
     continuum_band_from_slab,
@@ -1620,6 +1620,10 @@ def precompute_nebular_grid(
     # build, regardless of the reference model's disposition, so the stored
     # per-Q_H value is always the undiluted HII term.
     ref_params["neb_dig_frac"] = 0.0
+    # A neb_logU that is not a grid axis is baked at the reference point, so hold it
+    # the way the reader does (#3683): the table then sits at the trained edge.
+    if trained_log_u is not None and "neb_logU" not in axis_names and "neb_logU" in ref_params:
+        ref_params["neb_logU"] = straight_through_clip(ref_params["neb_logU"], *trained_log_u)
     # The table stores the emission of a nebula that reprocesses every ionizing
     # photon; the escape and dust-destruction fractions rescale every channel by
     # one scalar and are applied at reconstruction from the evaluation's values.
@@ -2416,8 +2420,8 @@ def _query_point(params, table):
     point = []
     for name in table.axis_names:
         value = jnp.asarray(params[name]).reshape(())
-        if name == "neb_logU":
-            value = hold_in_trained_range(value, table.trained_log_u)
+        if name == "neb_logU" and table.trained_log_u is not None:
+            value = straight_through_clip(value, *table.trained_log_u)
         point.append(value)
     return tuple(point)
 
