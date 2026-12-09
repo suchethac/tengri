@@ -643,10 +643,10 @@ def _line_error(exact_l, approx_l, ref) -> float:
 def _chunk_factors(setup: PerAgeSetup, out: dict) -> tuple:
     """Per-node factors and bound numbers of one chunk, stacked over nodes.
 
-    Returns ``(log lines, U, V, line totals, worst, worst label)``: nothing per-age at full
-    wavelength resolution leaves the chunk.
+    Returns ``(log lines, U, V, worst, worst label)``: nothing per-age at full wavelength
+    resolution leaves the chunk.
     """
-    lg, us, vs, qls, worst, where = [], [], [], [], [], []
+    lg, us, vs, worst, where = [], [], [], [], []
     for i in range(out["share"].shape[0]):
         node = _node_result(setup, {k: _take(v, i) for k, v in out.items()})
         with np.errstate(divide="ignore"):
@@ -656,17 +656,32 @@ def _chunk_factors(setup: PerAgeSetup, out: dict) -> tuple:
         lg.append(lines_lg.astype(np.float32))
         us.append(uf)
         vs.append(vf)
-        qls.append(node.qc @ node.lines_pp)
         worst.append(float(np.max(errs)))
         where.append(int(np.argmax(errs)))
     return (
         np.stack(lg),
         np.stack(us),
         np.stack(vs),
-        np.stack(qls),
         np.asarray(worst),
         np.asarray(where),
     )
+
+
+def _subband_fallbacks(setup: PerAgeSetup) -> tuple:
+    """Chunk centroids of an empty SED, observed and rest frame, or ``(None, None)``.
+
+    A sub-band chunk that carries no flux has no flux-weighted wavelength; the composite
+    publishes the chunk's filter-mass centroid there. That centroid depends on the filter
+    and the convention only, so it is read once from a zero SED and kept on the table.
+    """
+    if setup.filters is None or setup.n_subbands is None:
+        return None, None
+    zero = np.zeros((1, setup.wave_rest.size))
+    k = int(setup.n_subbands)
+    args = (zero, setup.wave_rest, setup.filters)
+    _, lam_obs = _nebular_subband_channels(*args, setup.ref_z, k, setup.convention)
+    _, lam_rest = _nebular_subband_channels(*args, 0.0, k, setup.convention)
+    return jnp.asarray(lam_obs[0]), jnp.asarray(lam_rest[0])
 
 
 def _take(value, i):
@@ -752,7 +767,7 @@ def build_per_age_table(
     def chunk_fn(rows):
         return tuple(jnp.asarray(x) for x in _chunk_factors(setup, core(rows)))
 
-    lg, us, vs, qls, worst, where = chunk_runner(chunk_fn, pts, 6, PER_AGE_CHUNK_NODES)
+    lg, us, vs, worst, where = chunk_runner(chunk_fn, pts, 5, PER_AGE_CHUNK_NODES)
     worst_np = np.asarray(worst)
     worst_node = int(np.argmax(worst_np))
     worst_error = float(worst_np[worst_node])
@@ -767,14 +782,24 @@ def build_per_age_table(
             f"(bound {PER_AGE_BOUND:.0e}) at {where_text}. Refusing the table."
         )
     grid = tuple(len(a) for a in axes)
+    sub_obs, sub_rest = _subband_fallbacks(setup)
+    has_eb = dust_component is not None and eb_tau_grids is not None
     return NebularGridTable(
         axis_names=axis_names,
         axes=axes,
-        log_line_per_qh=jnp.log10(jnp.maximum(qls, 1e-300)).reshape(*grid, n_line),
+        # The build history's lines are not kept: a per-age table is read only through a
+        # window (:func:`~tengri.components.nebular.nebular_grid_per_age_read.per_age_window`),
+        # so no composite reader can see a table-wide line row. Zero width says so.
+        log_line_per_qh=jnp.zeros((*grid, 0)),
         wavelengths=jnp.asarray(wavelengths),
         axis_kinds=axis_kinds,
         reference_redshift=float(ref_z),
         cue_clamped_qh_share=None,
+        eb_tau_a_grid=jnp.asarray(eb_tau_grids[0]) if has_eb else None,
+        eb_tau_b_grid=jnp.asarray(eb_tau_grids[1]) if has_eb else None,
+        lyc_in_energy_balance=has_eb and _lyc_cutoff_for(dust_component) is None,
+        per_age_subband_fallback_obs=sub_obs,
+        per_age_subband_fallback_rest=sub_rest,
         per_age_log_line_per_qh=lg.reshape(*grid, n_age, n_line),
         per_age_u=us.reshape(*grid, n_age, PER_AGE_RANK),
         per_age_v=vs.reshape(*grid, PER_AGE_RANK, n_ch),

@@ -39,11 +39,15 @@ from tengri.components.nebular.nebular_grid_per_age import (
     make_per_age_setup,
     per_age_exact_node,
 )
+from tengri.components.nebular.nebular_grid_per_age_read import _composite_fields, per_age_window
 from tengri.components.nebular.nebular_grid_precompute import (
+    _kinds,
     build_reference_params,
     precompute_nebular_grid,
+    reconstruct_nebular_line_log_lums,
 )
 from tengri.config.exceptions import PrecomputeRefusal
+from tengri.utils.grid_interp import interp_nd_pchip
 
 pytestmark = pytest.mark.conservation
 
@@ -248,3 +252,116 @@ def test_free_redshift_refuses_per_age(model_and_setup):
         precompute_nebular_grid(
             m, _WL, n_grid=2, dust_component=None, n_subbands=None, _per_age_build=True
         )
+
+
+_READ_NODES = 3
+
+
+@pytest.fixture(scope="module")
+def read_table(model_and_setup):
+    m, _, dust, eb_grids, _ = model_and_setup
+    return precompute_nebular_grid(
+        m,
+        _WL,
+        n_grid=_READ_NODES,
+        dust_component=dust,
+        eb_tau_grids=eb_grids,
+        n_subbands=_K,
+        _per_age_build=True,
+    )
+
+
+def _point(table, frac: float) -> dict:
+    """Query point at fractional node coordinate ``frac`` along every axis."""
+    return {
+        name: float(np.interp(frac, np.arange(len(ax)), np.asarray(ax, dtype=np.float64)))
+        for name, ax in zip(table.axis_names, table.axes, strict=True)
+    }
+
+
+def _log_shares(q) -> np.ndarray:
+    q = np.asarray(q, dtype=np.float64)
+    return np.where(q > 0, np.log10(np.maximum(q, 1e-300)), -99.0)
+
+
+def _read(table, name, point) -> np.ndarray:
+    """Composite field ``name`` interpolated at ``point``, as the composite readers do."""
+    coords = tuple(jnp.asarray(point[n]) for n in table.axis_names)
+    return np.asarray(interp_nd_pchip(getattr(table, name), table.axes, coords, _kinds(table)))
+
+
+_COMPOSITE_FIELDS = (
+    "log_line_per_qh",
+    "log_phot_per_qh",
+    "log_restband_per_qh",
+    "log_phot_subband_per_qh",
+    "phot_subband_waves_rest",
+    "log_restband_subband_per_qh",
+    "restband_subband_waves_rest",
+    "eb_absorbed_per_qh",
+)
+
+
+def test_window_reads_the_same_as_the_materialized_full_table(model_and_setup, read_table):
+    """Reading the window equals reading the history-weighted full table (exact stencil)."""
+    _, setup, *_ = model_and_setup
+    point = _point(read_table, 0.5)
+    shares = _log_shares(per_age_exact_node(setup, point).probes["quenched30"])
+    full = _composite_fields(
+        read_table,
+        read_table.per_age_u,
+        read_table.per_age_v,
+        read_table.per_age_log_line_per_qh,
+        jnp.asarray(shares),
+    )
+    win = per_age_window(read_table, point, shares)
+    assert set(full) <= set(_COMPOSITE_FIELDS)
+    coords = tuple(jnp.asarray(point[n]) for n in read_table.axis_names)
+    for name, arr in full.items():
+        ref = interp_nd_pchip(arr, read_table.axes, coords, _kinds(read_table))
+        got = interp_nd_pchip(getattr(win, name), win.axes, coords, _kinds(win))
+        np.testing.assert_allclose(got, ref, rtol=1e-12, atol=0, err_msg=name)
+    assert win.per_age_u is None and win.cue_clamped_qh_share is None
+
+
+@pytest.mark.parametrize("history", ["build", "quenched30"])
+def test_window_at_a_node_matches_the_exact_per_age_history(model_and_setup, read_table, history):
+    """At a grid node the window's bands and lines are the exact per-age history sums."""
+    _, setup, *_ = model_and_setup
+    point = _point(read_table, 1.0)
+    node = per_age_exact_node(setup, point)
+    summed = per_age_exact_node(setup, point, history=history, keep_age_axis=False)
+    q = node.qc if history == "build" else node.probes[history]
+    win = per_age_window(read_table, point, _log_shares(q))
+    scale = 10.0 ** (-summed["log_nion"])
+    for name, key in (("log_phot_per_qh", "phot"), ("log_restband_per_qh", "rest")):
+        got = 10.0 ** _read(win, name, point)
+        np.testing.assert_allclose(got, summed[key] * scale, rtol=1e-3, atol=0, err_msg=name)
+    lines = summed["lines"] * scale
+    judged = lines > 0.03 * np.max(lines)
+    got = 10.0 ** _read(win, "log_line_per_qh", point)
+    np.testing.assert_allclose(got[judged], lines[judged], rtol=1e-3, atol=0, err_msg="lines")
+
+
+def test_window_subband_integrals_sum_to_the_band_at_a_node(model_and_setup, read_table):
+    """The chunks sum to the band at every node (the identity is not kept between nodes)."""
+    _, setup, *_ = model_and_setup
+    point = _point(read_table, 1.0)
+    shares = _log_shares(per_age_exact_node(setup, point).qc)
+    win = per_age_window(read_table, point, shares)
+    sub = 10.0 ** _read(win, "log_phot_subband_per_qh", point)
+    band = 10.0 ** _read(win, "log_phot_per_qh", point)
+    # Bands and chunks are reconstructed from the same float32 rank-15 factors, so the identity
+    # holds to their storage precision (about 5e-8 measured), not to round-off.
+    np.testing.assert_allclose(sub.sum(axis=-1), band, rtol=1e-6, atol=0)
+
+
+def test_per_age_table_carries_no_build_history_lines(read_table):
+    """No composite reader can reach the build history's lines from a per-age table."""
+    assert read_table.log_line_per_qh.shape[-1] == 0
+    assert read_table.per_age_log_line_per_qh is not None
+    assert read_table.cue_clamped_qh_share is None
+    assert read_table.eb_tau_a_grid is not None and read_table.eb_tau_b_grid is not None
+    assert isinstance(read_table.lyc_in_energy_balance, bool)
+    lines = reconstruct_nebular_line_log_lums(0.0, _point(read_table, 1.0), read_table)
+    assert lines.shape == (0,)

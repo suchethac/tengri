@@ -454,6 +454,10 @@ class NebularGridTable:
     per_age_bytes: int | None = None
     per_age_worst_error: float | None = None
     per_age_worst_where: str | None = None
+    #: Per-age tables only: flux-weighted wavelength a sub-band chunk takes when it carries no
+    #: flux, observed and rest frame, shape ``(n_filter, K)`` [Angstrom]. Filter-only, so static.
+    per_age_subband_fallback_obs: jnp.ndarray | None = None
+    per_age_subband_fallback_rest: jnp.ndarray | None = None
 
     @property
     def serves_split_bands(self) -> bool:
