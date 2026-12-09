@@ -5460,6 +5460,47 @@ class StellarSEDComponent:
         **JIT-compatible**: yes. The ionizing-slice mask is static (SSP wave grid
         is concrete), so the slice shape is fixed under jit.
         """
+        _, sed_ion, wave_ion, total_mass = self.compute_age_ion_cube(params, ssp_data)
+        if wave_ion.shape[0] == 0:
+            return jnp.full((), -jnp.inf)
+        log10_scale = jnp.log10(total_mass.astype(jnp.result_type(float))) + jnp.log10(
+            LSUN_ERG_PER_S
+        )
+        return _integrate_nion_log10(sed_ion, wave_ion, log10_scale=log10_scale)
+
+    def compute_age_ion_cube(self, params, ssp_data=None):
+        r"""SED-free per-age ionizing slice per formed Msun; the cube Q_H integrates.
+
+        The per-age ``lnu_age_ion`` that :meth:`apply` publishes, from the same weights
+        as :meth:`compute_log_nion`. Summed over ages it is the ionizing SED Q_H integrates;
+        kept per age so a per-age reader can weight the ages without the full SED.
+
+        Parameters
+        ----------
+        params : Mapping
+            Free-parameter dict (same shape as :meth:`apply`).
+        ssp_data : SSPData, optional
+            Override for the model's SSP grid.
+
+        Returns
+        -------
+        lnu_age_ion : ndarray, shape (n_age, n_ion)
+            Ionizing L_nu per SSP age row, per formed Msun [erg/s/Hz/Msun]; ``n_ion`` is 0
+            when the grid has no bin below the Lyman limit.
+        sed_ion : ndarray, shape (n_ion,)
+            Ionizing L_nu summed over ages, per formed Msun [erg/s/Hz/Msun]. Computed with
+            the contraction :meth:`compute_log_nion` always used, so its ``log_nion`` is
+            unchanged bit for bit; unused by a caller that reads only the cube, and dropped
+            under jit.
+        wave_ion : ndarray, shape (n_ion,)
+            Rest-frame wavelength of the ionizing prefix [Angstrom].
+        total_mass : ndarray, shape ()
+            Formed stellar mass the weights are normalized to [Msun].
+
+        Notes
+        -----
+        **JIT-compatible**: yes. Same restrictions as :meth:`compute_joint_weights`.
+        """
         ssp = ssp_data if ssp_data is not None else self.ssp_data
         joint_weights, total_mass, _, _, _met_z = self._joint_weights_impl(params, ssp)
         _mj, _mc = _met_read_ops(
@@ -5491,7 +5532,8 @@ class StellarSEDComponent:
             # No grid bins below the Lyman limit (IR-focused configs)
             # → Q_H is identically zero. Skips the slice machinery to avoid
             # max/argmax over zero-size arrays (#1193 fallout, #1207 fix).
-            return jnp.full((), -jnp.inf)
+            empty = jnp.zeros((joint_weights.shape[1], 0))
+            return empty, jnp.zeros((0,)), wave[:0], total_mass
 
         evolving_alpha = has_alpha_grid(ssp) and self.config.alpha_fe_evolving
         agb_dust_cube = self._agb_dust_cube_ratio(
@@ -5510,7 +5552,9 @@ class StellarSEDComponent:
                 ]
                 * agb_dust_cube[..., :n_ion]
             )
-            sed_ion = jnp.tensordot(_mj, _mc(ssp_flux_ion), axes=([0, 1], [0, 1]))
+            mc_flux = _mc(ssp_flux_ion)
+            lnu_age_ion = jnp.einsum("ma,mai->ai", _mj, mc_flux)
+            sed_ion = jnp.tensordot(_mj, mc_flux, axes=([0, 1], [0, 1]))
         elif has_alpha_grid(ssp):
             # Same order as :meth:`apply`: contract over metallicity per age, collapse
             # the [alpha/Fe] axis at met_alpha_fe, then sum over age.
@@ -5540,11 +5584,10 @@ class StellarSEDComponent:
             ssp_flux_ion = ssp.ssp_flux[:, :, :n_ion]
             if agb_dust_cube is not None:
                 ssp_flux_ion = ssp_flux_ion * agb_dust_cube[..., :n_ion]
-            sed_ion = jnp.tensordot(_mj, _mc(ssp_flux_ion), axes=([0, 1], [0, 1]))
-        log10_scale = jnp.log10(total_mass.astype(jnp.result_type(float))) + jnp.log10(
-            LSUN_ERG_PER_S
-        )
-        return _integrate_nion_log10(sed_ion, wave[:n_ion], log10_scale=log10_scale)
+            mc_flux = _mc(ssp_flux_ion)
+            lnu_age_ion = jnp.einsum("ma,mai->ai", _mj, mc_flux)
+            sed_ion = jnp.tensordot(_mj, mc_flux, axes=([0, 1], [0, 1]))
+        return lnu_age_ion, sed_ion, wave[:n_ion], total_mass
 
     def compute_nion(self, params, ssp_data=None):
         r"""SED-free ionizing photon rate :math:`Q_H`; no full-wavelength SED.

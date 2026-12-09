@@ -29,6 +29,11 @@ _LN10 = math.log(10.0)
 _DEAD_LOG_SHARE = -99.0
 #: Finite stand-in for a line's log10 zero: keeps the log-sum gradient finite.
 _LOG_ZERO = -600.0
+#: Window field groups a caller reads: per-line log10 luminosities, and the per-age channel
+#: factors (band, sub-band and energy-balance columns). Selected statically per caller.
+LINES = "lines"
+CHANNELS = "channels"
+ALL_FIELDS = frozenset({LINES, CHANNELS})
 
 
 def per_age_log_shares(lnu_age_ion, ssp_wave_ion) -> jnp.ndarray:
@@ -94,17 +99,20 @@ def _subband_fields(span: dict, n_band: int, tag: str, fallback) -> tuple:
     return _log10_floored(sub), lam
 
 
-def _composite_fields(table, u, v, lg, log_shares) -> dict:
+def _composite_fields(table, u, v, lg, log_shares, fields=ALL_FIELDS) -> dict:
     """The composite channel fields of one window, from the history-weighted sums.
 
     Parameters
     ----------
     table : NebularGridTable
         The per-age table; supplies the column layout and the static fallbacks.
-    u, v, lg : ndarray
+    u, v, lg : ndarray or None
         The window's per-age factors and log line luminosities (leading grid axes first).
+        ``u`` and ``v`` are read only for :data:`CHANNELS`, ``lg`` only for :data:`LINES`.
     log_shares : ndarray, shape (n_age,)
         Log10 share of each age (:func:`per_age_log_shares`).
+    fields : frozenset
+        Field groups to build (:data:`LINES`, :data:`CHANNELS`).
 
     Returns
     -------
@@ -112,8 +120,10 @@ def _composite_fields(table, u, v, lg, log_shares) -> dict:
         Composite :class:`NebularGridTable` field names to arrays.
     """
     dtype = jnp.result_type(float)
-    out = {"log_line_per_qh": _history_lines(lg, log_shares, dtype)}
-    if table.per_age_columns is None:  # line-only model: no channel factors
+    out = {}
+    if LINES in fields:
+        out["log_line_per_qh"] = _history_lines(lg, log_shares, dtype)
+    if CHANNELS not in fields or table.per_age_columns is None:  # no channel factors
         return out
     cols = {name: (start, stop) for name, start, stop in table.per_age_columns}
     m = _history_sum(u, v, log_shares, dtype)
@@ -137,7 +147,7 @@ def _composite_fields(table, u, v, lg, log_shares) -> dict:
     return out
 
 
-def per_age_window(table, point, log_shares):
+def per_age_window(table, point, log_shares, fields=ALL_FIELDS):
     """The composite-shaped table a query point reads, summed over ages by the shares.
 
     Parameters
@@ -148,6 +158,9 @@ def per_age_window(table, point, log_shares):
         Query point: ``point[name]`` for every name in ``table.axis_names``.
     log_shares : array_like, shape (n_age,)
         Log10 share of each age, from :func:`per_age_log_shares`.
+    fields : frozenset, optional
+        The field groups the caller reads (:data:`LINES`, :data:`CHANNELS`). A group not
+        selected is neither gathered nor summed; static, so jit specializes on it.
 
     Returns
     -------
@@ -167,11 +180,11 @@ def per_age_window(table, point, log_shares):
         _axis_stencil(ax, jnp.asarray(point[name]).reshape(()), kind, False)
         for name, ax, kind in zip(table.axis_names, table.axes, kinds, strict=True)
     ]
-    has_channels = table.per_age_u is not None
-    u = _slice_window(table.per_age_u, stencils) if has_channels else None
-    v = _slice_window(table.per_age_v, stencils) if has_channels else None
-    lg = _slice_window(table.per_age_log_line_per_qh, stencils)
-    fields = _composite_fields(table, u, v, lg, jnp.asarray(log_shares))
+    want_channels = CHANNELS in fields and table.per_age_u is not None
+    u = _slice_window(table.per_age_u, stencils) if want_channels else None
+    v = _slice_window(table.per_age_v, stencils) if want_channels else None
+    lg = _slice_window(table.per_age_log_line_per_qh, stencils) if LINES in fields else None
+    built = _composite_fields(table, u, v, lg, jnp.asarray(log_shares), fields)
     return dataclasses.replace(
         table,
         axes=tuple(st.xs for st in stencils),
@@ -184,25 +197,27 @@ def per_age_window(table, point, log_shares):
         per_age_worst_where=None,
         per_age_subband_fallback_obs=None,
         per_age_subband_fallback_rest=None,
-        **fields,
+        **built,
     )
 
 
-def grid_reader(fn, log_shares):
+def grid_reader(fn, log_shares, fields=ALL_FIELDS):
     """A composite reader ``fn(amplitude, point, table)`` that reads the window of each point.
 
     With no shares the table is composite and ``fn`` is returned unchanged, so the composite
-    path runs exactly as before.
+    path runs exactly as before. ``fields`` selects the window's field groups.
     """
     if log_shares is None:
         return fn
 
     def read(amplitude, point, table):
-        return fn(amplitude, point, per_age_window(table, point, log_shares))
+        return fn(amplitude, point, per_age_window(table, point, log_shares, fields))
 
     return read
 
 
-def grid_at(table, point, log_shares):
+def grid_at(table, point, log_shares, fields=ALL_FIELDS):
     """The table a single-point composite reader reads: its window when per-age."""
-    return table if log_shares is None else per_age_window(table, point, log_shares)
+    if log_shares is None:
+        return table
+    return per_age_window(table, point, log_shares, fields)

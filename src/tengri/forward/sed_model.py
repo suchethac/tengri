@@ -8741,11 +8741,11 @@ class SEDModel:
                     per_age_log_shares,
                 )
 
-                if state is None:
-                    state = self.predict_state(params, fixed_values=fixed_values)
-                shares = per_age_log_shares(
-                    state.derived["lnu_age_ion"], state.derived["ssp_wave_ion"]
-                )
+                if state is not None:
+                    cube, wave_ion = state.derived["lnu_age_ion"], state.derived["ssp_wave_ion"]
+                else:
+                    cube, wave_ion = self._per_age_ionizing_cube(params, fixed_values)
+                shares = per_age_log_shares(cube, wave_ion)
             all_waves = jnp.asarray(grid.wavelengths)
             catalog_np = np.asarray(grid.wavelengths)
             # Both lookups (HII and DIG) go through the log10 form: the
@@ -8758,10 +8758,10 @@ class SEDModel:
             # JAX array here (never a Python literal), so the zero-fraction
             # short-circuit never fires on this path -- both lookups always
             # run, even at the declared ``Fixed(0.0)`` default (#2262).
-            from tengri.components.nebular.nebular_grid_per_age_read import grid_reader
+            from tengri.components.nebular.nebular_grid_per_age_read import LINES, grid_reader
 
             log_all_lums = mix_dig_grid_reconstruction(
-                grid_reader(reconstruct_nebular_line_log_lums, shares),
+                grid_reader(reconstruct_nebular_line_log_lums, shares, fields=frozenset({LINES})),
                 log_nion,
                 full_params,
                 grid,
@@ -9243,6 +9243,44 @@ class SEDModel:
             :meth:`_evaluation_params`. See :meth:`predict_line_fluxes`, the
             only caller (the grid branch's no-state fallback).
         """
+        stellar, sliced = self._stellar_sliced_params(params, fixed_values)
+        return stellar.compute_log_nion(sliced, ssp_data=self.ssp_data)
+
+    def _per_age_ionizing_cube(self, params, fixed_values=None):
+        """Per-age ionizing cube and its wavelength prefix, with no full forward.
+
+        The stellar-only twin of ``predict_state(...).derived["lnu_age_ion"]`` and
+        ``["ssp_wave_ion"]``: the per-age shares of a per-age grid need only this cube, so
+        the nebular, dust and IR chain is not run.
+
+        Parameters
+        ----------
+        params : dict
+            Free-parameter dict (same shape as :meth:`predict_line_fluxes`).
+        fixed_values : dict, optional
+            Evaluation-time fixed values, as in :meth:`_compute_log_nion`.
+
+        Returns
+        -------
+        lnu_age_ion : ndarray, shape (n_age, n_ion)
+            Per-age ionizing L_nu per formed Msun [erg/s/Hz/Msun].
+        ssp_wave_ion : ndarray, shape (n_ion,)
+            Rest-frame wavelength of the ionizing prefix [Angstrom].
+        """
+        stellar, sliced = self._stellar_sliced_params(params, fixed_values)
+        lnu_age_ion, _, wave_ion, _ = stellar.compute_age_ion_cube(sliced, ssp_data=self.ssp_data)
+        return lnu_age_ion, wave_ion
+
+    def _stellar_sliced_params(self, params, fixed_values=None):
+        """The stellar component of the chain and the params it reads, merged and sliced.
+
+        Returns
+        -------
+        stellar : StellarSEDComponent
+            The chain's stellar component.
+        sliced : dict
+            ``params`` with the spec's Fixed values and any evaluation-time values merged in.
+        """
         from tengri.components.stellar.component import StellarSEDComponent
         from tengri.forward.orchestrator import slice_params_for_component
 
@@ -9259,8 +9297,7 @@ class SEDModel:
         # same as every other exact-projector-style consumer this file routes
         # through ``_evaluation_params``.
         full_params = self._evaluation_params(params, fixed_values)
-        sliced = slice_params_for_component(stellar, full_params)
-        return stellar.compute_log_nion(sliced, ssp_data=self.ssp_data)
+        return stellar, slice_params_for_component(stellar, full_params)
 
     def predict_line_ratios(self, params, line_ratio_data, *, state=None, fixed_values=None):
         """Predict emission line ratios for a :class:`LineRatioData` set.

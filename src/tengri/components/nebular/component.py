@@ -961,6 +961,7 @@ class NebularSEDComponent(TemplateThreading):
             # photometry channel, so XLA prunes the Cue forward from
             # ``predict_photometry``. log10(Q_H) is the stellar-published ``log_nion``.
             from tengri.components.nebular.nebular_grid_per_age_read import (
+                CHANNELS,
                 grid_at,
                 grid_reader,
                 per_age_log_shares,
@@ -977,6 +978,8 @@ class NebularSEDComponent(TemplateThreading):
                 reconstruction_escape_factor,
             )
 
+            # Photometry reads only the per-age channel factors, never the line field.
+            channels = frozenset({CHANNELS})
             log_nion = reconstruction_amplitude_log10(state.derived["log_nion"], params)
             interp_point = self._grid_interp_point(
                 grid, params, state, neb_logU=common_kwargs["neb_logU"]
@@ -1034,7 +1037,7 @@ class NebularSEDComponent(TemplateThreading):
                 derived_overrides["nebular_phot_lnu_precomp"] = line_bands.sum(axis=-2) + cont_band
             else:
                 derived_overrides["nebular_phot_lnu_precomp"] = mix_dig_grid_reconstruction(
-                    grid_reader(reconstruct_nebular_phot, shares),
+                    grid_reader(reconstruct_nebular_phot, shares, channels),
                     log_nion,
                     interp_point,
                     grid,
@@ -1047,7 +1050,7 @@ class NebularSEDComponent(TemplateThreading):
             # left every rest-frame consumer summing a band with the nebular
             # emission missing: 13/13 spectral indices wrong, worst +1733 %.
             derived_overrides["nebular_restband_lnu_precomp"] = mix_dig_grid_reconstruction(
-                grid_reader(reconstruct_nebular_restband, shares),
+                grid_reader(reconstruct_nebular_restband, shares, channels),
                 log_nion,
                 interp_point,
                 grid,
@@ -1068,7 +1071,7 @@ class NebularSEDComponent(TemplateThreading):
                 if not grid.serves_split_bands:
                     derived_overrides["nebular_phot_lnu_subband_precomp"] = (
                         mix_dig_grid_reconstruction(
-                            grid_reader(reconstruct_nebular_phot_subband, shares),
+                            grid_reader(reconstruct_nebular_phot_subband, shares, channels),
                             log_nion,
                             interp_point,
                             grid,
@@ -1079,12 +1082,14 @@ class NebularSEDComponent(TemplateThreading):
                     )
                     derived_overrides["nebular_subband_waves_rest_precomp"] = (
                         reconstruct_nebular_subband_waves(
-                            interp_point, grid_at(grid, interp_point, shares), rest=False
+                            interp_point,
+                            grid_at(grid, interp_point, shares, channels),
+                            rest=False,
                         )
                     )
                 derived_overrides["nebular_restband_lnu_subband_precomp"] = (
                     mix_dig_grid_reconstruction(
-                        grid_reader(reconstruct_nebular_restband_subband, shares),
+                        grid_reader(reconstruct_nebular_restband_subband, shares, channels),
                         log_nion,
                         interp_point,
                         grid,
@@ -1096,7 +1101,9 @@ class NebularSEDComponent(TemplateThreading):
                 # Rest-band wavelengths: HII point only, linear per unit Q_H
                 derived_overrides["nebular_restband_subband_waves_precomp"] = (
                     reconstruct_nebular_subband_waves(
-                        interp_point, grid_at(grid, interp_point, shares), rest=True
+                        interp_point,
+                        grid_at(grid, interp_point, shares, channels),
+                        rest=True,
                     )
                 )
                 # Energy balance: linear per unit Q_H, mixed linearly
@@ -1108,6 +1115,7 @@ class NebularSEDComponent(TemplateThreading):
                                 point, tbl
                             ),
                             shares,
+                            channels,
                         ),
                         jnp.zeros(()),
                         interp_point,

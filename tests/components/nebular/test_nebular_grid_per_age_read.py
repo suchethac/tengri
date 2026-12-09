@@ -50,11 +50,11 @@ def _require():
             pytest.skip(f"missing {f}")
 
 
-def _model(ssp, history):
+def _model(ssp, history, *, bands=_BANDS, line_fluxes=None):
     tau, age_frac, age_bq, r_sfr = history
     return SEDModel.build(
         ssp_data=ssp,
-        observation=Observation(photometry=Photometry.from_names(_BANDS)),
+        observation=Observation(photometry=Photometry.from_names(bands), line_fluxes=line_fluxes),
         approx=WavePrecomp(n_subbands=_K),
         redshift=Fixed(0.15),
         sfh={
@@ -207,3 +207,53 @@ def test_engaged_per_age_grid_records_its_bytes(pairs):
     facts = precompute_engagement_report(grid).observed_facts
     assert facts["per_age_grid_bytes"] == grid._nebular_grid_table.per_age_bytes
     assert facts["per_age_grid_bytes"] > 0
+
+
+def test_a_lines_only_window_gathers_no_channel_factors(pairs, node):
+    """The line read takes the line field alone: the per-age U factor never enters the graph."""
+    import dataclasses
+
+    import jax
+    import jax.numpy as jnp
+
+    from tengri.components.nebular.nebular_grid_per_age_read import LINES, per_age_window
+
+    table = pairs["constant"][1]._nebular_grid_table
+    shares = jnp.zeros(table.per_age_u.shape[-2])
+
+    def lines_of(u):
+        read = dataclasses.replace(table, per_age_u=u)
+        return per_age_window(read, node, shares, frozenset({LINES})).log_line_per_qh
+
+    closed = jax.make_jaxpr(lines_of)(table.per_age_u).jaxpr
+    u_var = closed.invars[0]
+    used = any(v is u_var for eqn in closed.eqns for v in eqn.invars)
+    assert not used, "the lines-only window gathered the per-age U factors"
+
+
+def test_the_per_age_line_gradient_is_at_least_2x_cheaper_than_the_exact_path():
+    """Compiled gradient FLOPs of the line fit: the grid read against the exact per-age path.
+
+    Measured 2.88x in this test (exact 2,499,351,552, grid 866,267,584 FLOPs); the bound
+    2.0 is that measurement with a 30% margin. Wall time on bench2's setup is a smaller
+    factor (2.4x, setup (b) against (c)), so this asserts the FLOP count only.
+    """
+    _require()
+    from tests.contract.test_feature_precomp_api import (
+        BANDS,
+        _line_data,
+        _line_waves,
+        _loss_grad_flops,
+    )
+
+    ssp = load_ssp_data(_BARE)
+
+    def fit_model(*, grid):
+        model = _model(ssp, _HISTORIES["constant"], bands=BANDS, line_fluxes=_line_data())
+        if grid:
+            model.enable_fast_nebular(_line_waves(), n_grid=_NODES)
+        return model
+
+    exact = _loss_grad_flops(fit_model(grid=False), fit_approx=WavePrecomp())
+    fast = _loss_grad_flops(fit_model(grid=True), fit_approx="auto")
+    assert exact / fast > 2.0, f"grid line gradient {fast:.3g} FLOPs vs exact {exact:.3g}"
