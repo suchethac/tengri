@@ -1898,7 +1898,7 @@ def project_spectrum(
             redshift,
             dl_cm,
             sigma_v_kms=sigma_v_kms,
-            span=lattice_span(wave_obs, *_concrete_z_range(redshift, z_window)),
+            span=_required_lattice_span(wave_obs, redshift, z_window, lattice_window),
             conserving=conserving,
             has_lyc_edge=has_lyc_edge,
         )
@@ -1908,35 +1908,20 @@ def project_spectrum(
         # not depend on the pixel grid or on how the model grid is segmented (#2530,
         # #3451, #3500).
         span = point_lattice_span(wave_obs, redshift, z_window, lattice_window)
-        if conserving and span is None:
-            # No static redshift range to build a lattice from: the kernel on the model
-            # grid, then the pixel integral.
-            flux = compute_spectrum_conserving_lsf(
-                sed_rest,
-                wave_rest,
-                wave_obs,
-                redshift,
-                dl_cm,
-                resolution=resolution,
-                sigma_lib_kms=sigma_lib_kms,
-                n_bins=n_bins,
-                sigma_v_kms=sigma_v_kms,
-            )
-        else:
-            flux = compute_spectrum_lattice_lsf(
-                sed_rest,
-                wave_rest,
-                wave_obs,
-                redshift,
-                dl_cm,
-                resolution=resolution,
-                span=span,
-                sigma_lib_kms=sigma_lib_kms,
-                sigma_v_kms=sigma_v_kms,
-                n_bins=n_bins,
-                has_lyc_edge=has_lyc_edge,
-                conserving=conserving,
-            )
+        flux = compute_spectrum_lattice_lsf(
+            sed_rest,
+            wave_rest,
+            wave_obs,
+            redshift,
+            dl_cm,
+            resolution=resolution,
+            span=span,
+            sigma_lib_kms=sigma_lib_kms,
+            sigma_v_kms=sigma_v_kms,
+            n_bins=n_bins,
+            has_lyc_edge=has_lyc_edge,
+            conserving=conserving,
+        )
         resolution = None
     else:
         resampler = compute_spectrum_conserving if conserving else compute_spectrum
@@ -2339,17 +2324,35 @@ def lattice_pixel_read(
 
 
 def point_lattice_span(wave_obs, redshift, z_window, lattice_window):
-    """Static lattice for point mode with an instrument, or ``None`` when none is known.
+    """The ln-lambda lattice ``(origin, n_cells)`` for these pixels, or ``None``.
 
-    ``lattice_window`` wins; otherwise the lattice spans ``z_window``, or a concrete
-    redshift. A traced redshift with neither, or a traced pixel grid, gives ``None`` and
-    the caller reads in closed form.
+    ``lattice_window`` wins; an origin of ``None`` in it means the origin follows the
+    redshift (:func:`lattice_window_at`) with the given static cell count. Otherwise the
+    lattice spans ``z_window`` or a concrete redshift, and for a traced redshift its origin
+    follows it. Only a traced pixel grid with no window gives ``None``: the cell count
+    cannot be static then, and point mode reads in closed form.
     """
     if lattice_window is not None:
+        origin, n_cells = lattice_window
+        if origin is None:
+            return lattice_window_at(wave_obs, redshift, n_cells)
         return lattice_window
-    if _is_traced(wave_obs) or (z_window is None and _is_traced(redshift)):
+    if _is_traced(wave_obs):
         return None
+    if z_window is None and _is_traced(redshift):
+        return lattice_window_at(wave_obs, redshift, lattice_cells_for(wave_obs))
     return lattice_span(wave_obs, *_concrete_z_range(redshift, z_window))
+
+
+def _required_lattice_span(wave_obs, redshift, z_window, lattice_window):
+    """:func:`point_lattice_span`, raising where the route has no closed form to fall back on."""
+    span = point_lattice_span(wave_obs, redshift, z_window, lattice_window)
+    if span is None:
+        raise ValueError(
+            "the ln-lambda lattice needs concrete pixel wavelengths or a lattice window; "
+            "pass lattice_window=(origin, n_cells)"
+        )
+    return span
 
 
 def _point_lsf_closed_form(
@@ -2585,101 +2588,12 @@ def compute_spectrum_conserving(
 def _conserving_pixel_luminosity(sed_rest, wave_rest, wave_obs, redshift, has_lyc_edge=False):
     """Bin-integrated rest-frame L_nu on the observed pixels, before dimming.
 
-    Shared by :func:`compute_spectrum_conserving` and
-    :func:`compute_spectrum_conserving_lsf`, which need the pixel luminosity
-    itself to restore a peak factor before the flux conversion (#3149).
+    Used by :func:`compute_spectrum_conserving`, which needs the pixel luminosity itself
+    to restore a peak factor before the flux conversion (#3149).
     """
     wave_rest_query = wave_obs / (1.0 + redshift)
     edge_aa = LYMAN_LIMIT_AA if has_lyc_edge else None
     return _flux_conserving_resample(wave_rest, sed_rest, wave_rest_query, edge_aa)
-
-
-def compute_spectrum_conserving_lsf(
-    sed_rest: jnp.ndarray,
-    wave_rest: jnp.ndarray,
-    wave_obs: jnp.ndarray,
-    redshift: float,
-    dl_cm: float,
-    *,
-    resolution: jnp.ndarray | float,
-    sigma_lib_kms: jnp.ndarray | float = 0.0,
-    n_bins: int = 16,
-    sigma_v_kms: jnp.ndarray | float = 0.0,
-) -> jnp.ndarray:
-    r"""Line-spread function on the model grid, then the pixel integral (#2530).
-
-    A detector pixel records the mean over its edges of the light that has
-    passed through the instrument's line-spread function, so the Gaussian
-    kernel :math:`\sqrt{\sigma_{\rm inst}^2 - \sigma_{\rm lib}^2 + \sigma_v^2}`
-    (see :func:`apply_lsf`) acts on the model before the bin integral of
-    :func:`compute_spectrum_conserving`. The kernel is a Gaussian in
-    :math:`\ln\lambda`, so it is applied on the rest-frame model grid with
-    the resolution and library width read at the observed wavelength
-    :math:`(1+z)\lambda`.
-
-    Parameters
-    ----------
-    sed_rest, wave_rest, wave_obs, redshift, dl_cm
-        As in :func:`compute_spectrum`.
-    resolution : float or array, shape (n_pix,)
-        Resolving power :math:`R(\lambda)` at the pixels; interpolated onto the
-        model grid when an array.
-    sigma_lib_kms : float or array, shape (n_pix,), optional
-        Library velocity dispersion [km/s] (scalar, or per pixel).
-    n_bins : int, optional
-        Piecewise-constant segments of the variable-width kernel.
-    sigma_v_kms : float, optional
-        Intrinsic velocity dispersion [km/s], added in quadrature.
-
-    Returns
-    -------
-    ndarray, shape (n_pix,)
-        Observed flux density [erg/s/cm^2/Hz] per pixel.
-
-    Notes
-    -----
-    **JIT-compatible**: yes. **Gradient-safe**: yes.
-
-    The SED is divided by a power of two before the line-spread convolution and
-    multiplied back on the pixel luminosity, so the peak stays O(1). In float64 the
-    output equals the unscaled computation to within XLA fusion rounding (about one
-    ulp, measured 3e-16 relative to the peak), and the gradient with respect to
-    ``sed_rest`` is bit-identical to it.
-    """
-    wave_model_obs = wave_rest * (1.0 + redshift)
-
-    def _onto_model(x):
-        x = jnp.asarray(x)
-        return x if x.ndim == 0 else jnp.interp(wave_model_obs, wave_obs, x)
-
-    # An array resolution takes the piecewise path (rest grids are not log-uniform).
-    # The line-spread convolution sums the SED over its kernel, so the SED is divided
-    # by its binary peak before the broadening and the factor is restored on the pixel
-    # luminosity (:func:`_peak_factors`).
-    scale_in, scale_out = _peak_factors(sed_rest)
-    sed_broad = apply_lsf(
-        sed_rest * scale_in,
-        wave_rest,
-        _onto_model(resolution),
-        sigma_lib_kms=_onto_model(sigma_lib_kms),
-        n_bins=n_bins,
-        sigma_v_kms=sigma_v_kms,
-    )
-    return _conserving_lsf_flux(sed_broad, scale_out, wave_rest, wave_obs, redshift, dl_cm)
-
-
-@jax.jit
-def _conserving_lsf_flux(sed_broad, scale, wave_rest, wave_obs, redshift, dl_cm):
-    """Bin-integrated flux of the broadened rest SED, restored by ``scale``.
-
-    Resample and flux conversion run as one jitted program, so XLA fuses them the
-    same way as :func:`compute_spectrum_conserving`. The restore sits before
-    :func:`lnu_to_fnu`, which therefore receives the pixel luminosity at its
-    unscaled magnitude.
-    """
-    wave_rest_query = wave_obs / (1.0 + redshift)
-    pixel_lnu = _resample_peak_factored(wave_rest, sed_broad, wave_rest_query, None) * scale
-    return lnu_to_fnu(pixel_lnu, dl_cm, redshift)
 
 
 #: Fractional spread in ``d(ln lambda)`` tolerated before a grid is called

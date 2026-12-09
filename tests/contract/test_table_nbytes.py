@@ -134,6 +134,7 @@ def test_spectrum_lattice_table_counts_values_slopes_and_cells(ssp_data):
     nbytes = lut.nbytes
     assert isinstance(nbytes, int) and nbytes > 0
     # The slope sibling has the values' shape, so it adds exactly the values' bytes.
+    assert nbytes == _independent_nbytes(lut)
     assert nbytes == 2 * int(lut.ssp_on_lattice.nbytes) + int(lut.cell_centers.nbytes)
     assert int(lut.ssp_on_lattice_slope.nbytes) == int(lut.ssp_on_lattice.nbytes)
     with pytest.raises(AttributeError):

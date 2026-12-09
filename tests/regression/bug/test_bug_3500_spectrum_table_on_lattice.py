@@ -30,15 +30,18 @@ from tengri.components.stellar.sps.precompute import (
 )
 from tengri.forward.precompute_report import precompute_engagement_report
 from tengri.forward.sed_model import SpectrumPrecomp
+from tengri.observation.observation import _instrument_only_rest_sed
 from tengri.observation.spectroscopy import Spectroscopy
 from tengri.observation.spectrum import (
     _pixel_edges,
-    compute_spectrum_conserving_lsf,
+    apply_lsf,
+    compute_spectrum_conserving,
     lattice_span,
     project_spectrum,
 )
 from tengri.units import lnu_to_fnu
 from tengri.utils.physics_constants import C_KM_S, GAUSSIAN_FWHM_PER_SIGMA
+from tests._data_skip import requires_cue_weights
 from tests._lsf_reference import convolve_piecewise_linear
 
 pytestmark = pytest.mark.regression_bug
@@ -226,29 +229,25 @@ def test_table_declines_a_kernel_the_lattice_does_not_resolve(ssp_data_wne):
     assert not model._approx.get("spectrum_precomp")
 
 
-# A runtime redshift with no declared range has no static lattice. Point pixels take the
-# closed form (measured 1.0e-4 of peak from a build fixed at that redshift, which reads the
-# lattice). Flux-conserving pixels take the kernel on the model grid, as on main: measured
-# 5.5e-3 on these 13 Angstrom pixels, the model-grid kernel's own error.
-@pytest.mark.parametrize(("resample", "bound"), [("point", 3e-4), ("conserving", 7e-3)])
-def test_runtime_redshift_is_not_read_from_the_placeholder_lattice(ssp_data_wne, resample, bound):
-    """The lattice of the placeholder redshift returned fluxes 36 to 150 times the peak."""
-    kwargs = dict(wave_obs=_COARSE, resample=resample, resolution=2000.0, sigma_v=Fixed(150.0))
+# A runtime redshift with no declared range keeps a static cell count and lets the lattice
+# origin follow the redshift. With no resolution it equals a build fixed at that redshift
+# to round-off. With one, the library width varies along the spectrum and is applied in
+# segments of the lattice, whose count of cells differs by one or two between the two
+# builds: measured 4.4e-7 (point) and 1.3e-7 (flux-conserving) of peak.
+@pytest.mark.parametrize(
+    ("resample", "resolution", "bound"),
+    [("point", 2000.0, 2e-6), ("conserving", 2000.0, 2e-6), ("conserving", None, 1e-10)],
+)
+def test_runtime_redshift_is_not_read_from_the_placeholder_lattice(
+    ssp_data_wne, resample, resolution, bound
+):
+    """The lattice of the placeholder redshift returned fluxes 36 to 326 times the peak."""
+    kwargs = dict(wave_obs=_COARSE, resample=resample, resolution=resolution, sigma_v=Fixed(150.0))
     promoted = _build(ssp_data_wne, approx=None, **kwargs).with_runtime_redshift()
     for z in (0.1, 0.25):
         fixed = _build(ssp_data_wne, approx=None, redshift=Fixed(z), **kwargs)
         got = promoted.predict_spectrum({"redshift": z})
-        rel = _max_rel(got, fixed.predict_spectrum({}))
-        print(f"NUMBERS #3500 runtime z={z} {resample}: {rel:.3e} of peak")
-        assert rel < bound
-
-
-def test_runtime_redshift_without_a_range_refuses_the_no_resolution_lattice(ssp_data_wne):
-    """Flux-conserving pixels, sigma_v and no resolution need a lattice: a clear error."""
-    kwargs = dict(wave_obs=_COARSE, resample="conserving", resolution=None, sigma_v=Fixed(150.0))
-    promoted = _build(ssp_data_wne, approx=None, **kwargs).with_runtime_redshift()
-    with pytest.raises(ValueError, match="static redshift"):
-        promoted.predict_spectrum({"redshift": 0.25})
+        assert _max_rel(got, fixed.predict_spectrum({})) < bound
 
 
 def test_table_declines_a_runtime_redshift_with_no_range(ssp_data_wne):
@@ -305,6 +304,63 @@ def test_the_runtime_lattice_window_is_the_static_one_at_that_redshift(z):
     static_origin, static_cells = lattice_span(_COARSE, z, z)
     assert float(origin) == pytest.approx(static_origin, abs=1e-12)
     assert static_cells <= n_cells <= static_cells + 2
+
+
+def test_table_refuses_a_redshift_outside_the_range_it_was_built_for(ssp_data_wne):
+    kwargs = dict(wave_obs=_COARSE, resample="conserving", resolution=2000.0)
+    table = _build(
+        ssp_data_wne,
+        approx=SpectrumPrecomp(),
+        sigma_v=Fixed(150.0),
+        redshift=Uniform(0.05, 0.3),
+        **kwargs,
+    )
+    assert table._approx.get("spectrum_precomp")
+    assert np.all(np.isfinite(np.asarray(table.predict_spectrum({"redshift": 0.3}))))
+    with pytest.raises(ValueError, match="outside the range"):
+        table.predict_spectrum({"redshift": 0.45})
+
+
+@requires_cue_weights
+def test_emission_lines_match_an_independent_convolution():
+    """The nebular family on flux-conserving pixels against a reference that shares no code.
+
+    The Cue model of the line-kinematics golden (R = 1500, 5 Angstrom pixels). Its nebular
+    contribution, the spectrum with lines minus the spectrum without, is compared with
+    the pixel mean of ``convolve_piecewise_linear`` of the nebular SED at the instrument
+    width. Measured 1.3e-5 of the line peak; the model-grid kernel this replaced was
+    2.0e-2 off in the wing of H-alpha.
+    """
+    from tests.contract import _line_kinematics_cases as cases
+
+    wave, z, resolution = np.linspace(4500.0, 7500.0, 600), 0.1, 1500.0
+
+    def build(**kw):
+        spectroscopy = Spectroscopy(
+            wave_obs=jnp.asarray(wave), resolution=resolution, resample="conserving"
+        )
+        return cases.build(Observation(spectroscopy=spectroscopy), **kw)
+
+    with_lines, without = build(), build(neb={"type": "none"})
+    params = with_lines.spec.sample(jax.random.PRNGKey(1))
+    nebular = np.asarray(with_lines.predict_spectrum(params)) - np.asarray(
+        without.predict_spectrum(params)
+    )
+    state = with_lines.predict_state(params)
+    edges = np.asarray(_pixel_edges(jnp.asarray(wave)))
+    sub = np.linspace(edges[:-1], edges[1:], 33)
+    width = 1.0 / (GAUSSIAN_FWHM_PER_SIGMA * resolution)
+    values = convolve_piecewise_linear(
+        np.asarray(state.wave),
+        np.asarray(_instrument_only_rest_sed(state)),
+        sub.ravel(),
+        z,
+        np.full(sub.size, width),
+        quantity="nufnu",
+    ).reshape(sub.shape)
+    dimming = float(lnu_to_fnu(jnp.ones(()), float(with_lines._get_dl_cm(params)), z))
+    reference = dimming * simpson(values, x=sub, axis=0) / (edges[1:] - edges[:-1])
+    assert _max_rel(nebular, reference) < 1e-4
 
 
 def _recorded_reason(model):
@@ -471,14 +527,13 @@ def test_conserving_exact_path_matches_the_pixel_mean_reference(wave_obs, resolu
 def test_the_kernel_on_the_model_grid_is_measurably_different():
     """The fixture can see the defect: the model-grid route is off by more than 1e-3."""
     reference = _pixel_mean_reference(_FINE, 2000.0, 150.0)
-    old = compute_spectrum_conserving_lsf(
-        jnp.asarray(_SED),
-        jnp.asarray(_WAVE_REST),
-        jnp.asarray(_FINE),
-        _Z,
-        _DL_CM,
-        resolution=2000.0,
-        sigma_v_kms=150.0,
+    # The route this PR removed: the kernel in index segments of the model grid
+    # (``apply_lsf``), then the pixel integral.
+    broadened = apply_lsf(
+        jnp.asarray(_SED), jnp.asarray(_WAVE_REST) * (1.0 + _Z), 2000.0, sigma_v_kms=150.0
+    )
+    old = compute_spectrum_conserving(
+        broadened, jnp.asarray(_WAVE_REST), jnp.asarray(_FINE), _Z, _DL_CM
     )
     # Measured: 2.8e-3 of peak.
     assert _max_rel(old, reference) > 1e-3

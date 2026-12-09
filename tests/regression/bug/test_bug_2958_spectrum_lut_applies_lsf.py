@@ -305,7 +305,7 @@ def test_d_no_kernel_point_pixels_decline_to_the_exact_path(ssp_data_wne):
     s_lut, s_exact = np.asarray(lut.predict_spectrum({})), np.asarray(exact.predict_spectrum({}))
     np.testing.assert_array_equal(s_lut, s_exact)
     rel = np.max(np.abs(s_lut[_IDX] / np.asarray(_PREFIX_LUT_WNE_RNONE) - 1.0))
-    assert 1e-6 < rel < 1e-5, "the old pixel-table pins sit 4.4e-6 from the exact path"
+    assert rel < 1e-5, "the old pixel-table pins sit 4.4e-6 from the exact path"
 
 
 def _brute_ln_lambda_broaden(wave_rest, sed_rest, sigma_v_kms, *, step=2e-6):

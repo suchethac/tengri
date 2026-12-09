@@ -3353,20 +3353,51 @@ class SEDModel:
             and self.spec.get_distribution("redshift").is_fixed
         )
 
+    def _require_redshift_in_spectrum_table(self, params) -> None:
+        """Refuse a spectrum from the table at a redshift outside the range it was built for.
+
+        The table's cells span the model's redshift range (the catalog range or the bounds
+        of the redshift prior); outside it the readout would return edge cells. Checked
+        for a concrete ``params["redshift"]`` only: a traced one cannot be inspected, and
+        the catalog and batched entry points check their redshifts before tracing.
+
+        Raises
+        ------
+        ValueError
+            If the table is engaged and the redshift lies outside its range.
+        """
+        if not self._approx.get("spectrum_precomp") or "redshift" not in params:
+            return
+        z = params["redshift"]
+        if isinstance(z, jax.core.Tracer):
+            return
+        ends = _redshift_ends(self.spec, self._catalog_z_range)
+        z_lo, z_hi = min(ends), max(ends)
+        z = np.asarray(z, dtype=np.float64)
+        if np.any(z < z_lo) or np.any(z > z_hi):
+            raise ValueError(
+                f"redshift {np.ravel(z)[0]:.6g} is outside the range [{z_lo:.6g}, {z_hi:.6g}] "
+                f"the spectrum table was built for. Build the model with a redshift range "
+                f"that covers it, or use approx=None for the exact path."
+            )
+
     def _lattice_window_static(self, wave_obs_np):
         """Static ln-lambda lattice for the velocity dispersion on this spectrum (#3436).
 
         The redshift range is the fixed value, the catalog range, or the finite bounds of
-        the redshift prior. Returns ``None`` when the range is not static (also for a
-        runtime redshift with no declared range), so the projection takes its route with
-        no static lattice or raises a clear error instead of reading outside the lattice.
+        the redshift prior. A runtime redshift with no declared range gives
+        ``(None, n_cells)``: a static cell count whose origin follows the redshift
+        (:func:`~tengri.observation.spectrum.point_lattice_span`). Returns ``None`` when
+        the range is not static otherwise, so the projection raises a clear error instead
+        of reading outside the lattice.
         """
-        from tengri.observation.spectrum import lattice_span
+        from tengri.observation.spectrum import lattice_cells_for, lattice_span
 
         if wave_obs_np is None:
             return None
         if self._runtime_redshift_has_no_range():
-            return None
+            # No range to span: a static cell count, with the origin following the redshift.
+            return None, lattice_cells_for(np.asarray(wave_obs_np, dtype=np.float64))
         ends = _redshift_ends(self.spec, self._catalog_z_range)
         if not ends or len(ends) > 2 or not np.all(np.isfinite(ends)):
             return None
@@ -4213,7 +4244,7 @@ class SEDModel:
             raise self._free_agb_dust_lut_error("WavePrecomp / SpectrumPrecomp")
 
         # Eagerly build + cache the component chain when SpectrumPrecomp is
-        # active. The fixed-z spectrum LUT (precompute_spectroscopy) runs
+        # active. The spectrum table build (precompute_spectrum_lattice) runs
         # numpy interpolation, so it MUST be constructed here from concrete
         # config values, not lazily on the first predict_state, which may
         # be inside a user's jax.jit trace (redshift would be a tracer and
@@ -8128,6 +8159,7 @@ class SEDModel:
         predict : Lazy access to all SED and SFH quantities.
         predict_photometry : Filter-integrated flux (simpler, faster).
         """
+        self._require_redshift_in_spectrum_table(params)
         # Fast-nebular guard (#950): the fast path is for photometry + line
         # fluxes only. Shared with every other rest-SED consumer (#1665).
 

@@ -384,8 +384,7 @@ def _project_stellar_on_lattice(
     """
     from tengri.observation.calibration import apply_calibration
     from tengri.observation.spectrum import (
-        _concrete_z_range,
-        lattice_span,
+        _required_lattice_span,
         project_spectrum,
         sigma_v_lattice_correction,
     )
@@ -398,11 +397,7 @@ def _project_stellar_on_lattice(
         transmit = igm_trans
     sed_lines_removed = sed_rest if lines_rest is None else sed_rest - lines_rest
     sed_total = sed_lines_removed if transmit is None else sed_lines_removed * transmit
-    span = (
-        lattice_window
-        if lattice_window is not None
-        else lattice_span(wave_obs, *_concrete_z_range(redshift, z_window))
-    )
+    span = _required_lattice_span(wave_obs, redshift, z_window, lattice_window)
     flux = project_spectrum(
         sed_total,
         wave_rest,
