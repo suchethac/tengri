@@ -35,11 +35,15 @@ def detect_upper_limits(
     Returns
     -------
     is_upper_limit : ndarray, dtype bool, same shape as flux
-        True where |flux| / flux_err < sn_threshold.
+        True where |flux| / flux_err < sn_threshold. False where
+        flux_err <= 0 (undefined S/N, never an upper limit).
 
     Notes
     -----
     **JIT-compatible**: no; pure Python, uses boolean indexing.
+
+    A point with ``flux_err == 0`` has no finite signal-to-noise and is
+    never flagged. Such a point is invalid data for the caller to mask.
 
     The function does not modify the input arrays. The caller is
     responsible for interpreting the mask (e.g., applying an
@@ -56,11 +60,11 @@ def detect_upper_limits(
     flux_arr = np.asarray(flux)
     err_arr = np.asarray(flux_err)
 
-    # Avoid division by zero with a safe check
+    # Undefined S/N (flux_err <= 0) stays +inf, so it is never flagged.
     sn = np.divide(
         np.abs(flux_arr),
         err_arr,
-        out=np.zeros_like(flux_arr),
+        out=np.full(flux_arr.shape, np.inf, dtype=float),
         where=(err_arr > 0),
     )
 
