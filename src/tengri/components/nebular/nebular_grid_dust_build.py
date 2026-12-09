@@ -249,6 +249,43 @@ def _eb_rows(seds, t_stack, nu, wave, cutoff):
     return jax.vmap(one_row)(seds)  # (n_rows, 2, n_a * n_b)
 
 
+def _eb_screen_stacks(dust, params: Mapping, wave, eb_tau_grids) -> list:
+    """Nebular screens over the energy-balance tau grid, one stack per screen channel.
+
+    One channel per pure screen of an age-split attenuator (the absorbed energy is linear
+    in the nebular screen, so the runtime mixes the channels by the ionizing-luminosity
+    weights); a single screen has one channel.
+
+    Parameters
+    ----------
+    dust : SEDModelComponent
+        The chain's dust attenuator, for the nebular screens.
+    params : Mapping
+        Resolved reference parameters (law shapes, redshift).
+    wave : array_like, shape (n_wave,)
+        Rest-frame wavelength grid [Angstrom].
+    eb_tau_grids : tuple
+        ``(tau_a_grid, tau_b_grid)`` of the stellar energy-balance LUT.
+
+    Returns
+    -------
+    list of ndarray, shape (n_a * n_b, n_wave)
+        One stack per channel; rows run over ``(tau_a, tau_b)`` in product order.
+    """
+    tau_a = np.asarray(eb_tau_grids[0], dtype=float)
+    tau_b = np.asarray(eb_tau_grids[1], dtype=float)
+    channels = getattr(dust, "nebular_weight_channels", None) or (None,)
+    return [
+        jnp.stack(
+            [
+                _nebular_screen_for(dust, _tau_params(dust, params, ta, tb), wave, weights)
+                for ta, tb in itertools.product(tau_a, tau_b)
+            ]
+        )
+        for weights in channels
+    ]
+
+
 def _nebular_eb_channel(
     sed_nodes_rest: np.ndarray,
     neg_log_qh: np.ndarray,
@@ -293,19 +330,7 @@ def _nebular_eb_channel(
     wave = jnp.asarray(wave_rest)
     nu = C_AA / wave
     cutoff = _lyc_cutoff_for(dust)
-    # One channel per pure screen of an age-split attenuator (the absorbed energy
-    # is linear in the nebular screen, so the runtime mixes the channels by the
-    # ionizing-luminosity weights); a single screen has the one.
-    channels = getattr(dust, "nebular_weight_channels", None) or (None,)
-    t_stacks = [
-        jnp.stack(
-            [
-                _nebular_screen_for(dust, _tau_params(dust, ref_params, ta, tb), wave, weights)
-                for ta, tb in itertools.product(tau_a, tau_b)
-            ]
-        )
-        for weights in channels
-    ]  # each (n_a * n_b, n_wave)
+    t_stacks = _eb_screen_stacks(dust, ref_params, wave, eb_tau_grids)
 
     # Build mode (Cue keep_age_axis): (n_points, n_age, n_wave) is flattened to one row per
     # (node, age). Each row is its own log, so no log sees the age axis; the screen is shared.

@@ -16,7 +16,6 @@ history-weighted window of its own query point, so the build history's lines are
 from __future__ import annotations
 
 import dataclasses
-import itertools
 from collections.abc import Mapping
 from typing import Any
 
@@ -27,11 +26,10 @@ import numpy as np
 from tengri.components.nebular.cue import per_age_log_qion
 from tengri.components.nebular.line_precompute import _log10_four_pi_dl2
 from tengri.components.nebular.nebular_grid_dust_build import (
+    _eb_screen_stacks,
     _lyc_cutoff_for,
     _nebular_filters,
-    _nebular_screen_for,
     _nebular_subband_channels,
-    _tau_params,
 )
 from tengri.components.nebular.nebular_grid_precompute import (
     _DUST_TAU_NAMES,
@@ -51,7 +49,7 @@ PER_AGE_RANK = 15
 PER_AGE_BOUND = 1e-3
 #: Grid nodes evaluated per chunk. Measured: with the age axis kept, peak RSS is about
 #: 1.26 GB plus 50 MB per node, so the per-age build uses 48 nodes where the composite
-#: build uses :data:`~tengri.components.nebular.nebular_grid_precompute._BUILD_CHUNK_NODES`.
+#: build uses ``_BUILD_CHUNK_NODES`` in ``nebular_grid_precompute``.
 PER_AGE_CHUNK_NODES = 48
 #: Stored-table size gate [bytes]; a build whose factors exceed it is refused before any node.
 PER_AGE_MAX_BYTES = 0.9e9
@@ -350,7 +348,7 @@ def _eb_weights(dust, params: Mapping, wave_rest, eb_tau_grids) -> np.ndarray:
     ``bolometric_absorbed`` is linear in the SED at fixed optical depth (its integrand is
     ``sed - sed * transmission``), so the energy-balance columns of any row are ``row @ W``.
     W is the reverse-mode Jacobian of that integral over the same screens, LyC cutoff and
-    tau grid that :func:`~tengri.components.nebular.nebular_grid_dust_build._nebular_eb_channel`
+    tau grid that ``_nebular_eb_channel`` in ``nebular_grid_dust_build``
     uses. Columns are ordered ``(channel, tau_a, tau_b)`` as there.
 
     Parameters
@@ -375,21 +373,10 @@ def _eb_weights(dust, params: Mapping, wave_rest, eb_tau_grids) -> np.ndarray:
     **JIT-compatible**: no; build-time precompute, evaluated once per build. The Jacobian is
     taken at a unit SED, which is exact for a linear map.
     """
-    tau_a = np.asarray(eb_tau_grids[0], dtype=float)
-    tau_b = np.asarray(eb_tau_grids[1], dtype=float)
     wave = jnp.asarray(np.asarray(wave_rest, dtype=np.float64))
     nu = C_AA / wave
     cutoff = _lyc_cutoff_for(dust)
-    channels = getattr(dust, "nebular_weight_channels", None) or (None,)
-    screens = [
-        jnp.stack(
-            [
-                _nebular_screen_for(dust, _tau_params(dust, params, ta, tb), wave, weights)
-                for ta, tb in itertools.product(tau_a, tau_b)
-            ]
-        )
-        for weights in channels
-    ]  # each (n_a * n_b, n_wave)
+    screens = _eb_screen_stacks(dust, params, wave, eb_tau_grids)
 
     def absorbed(sed, t):
         return bolometric_absorbed(sed, sed * t, nu, wave=wave, lyman_cutoff_aa=cutoff)
