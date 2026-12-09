@@ -771,5 +771,5 @@ def mix_dig_grid_reconstruction(
         neb_dig_frac,
         neb_dig_delta_logU,
         dig_active=dig_active,
-        trained_log_u=table.dig_trained_log_u,
+        trained_log_u=table.trained_log_u,
     )

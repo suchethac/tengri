@@ -60,6 +60,7 @@ from tengri.components.nebular._params import (
 )
 from tengri.components.nebular._shared import render_nebular_lines
 from tengri.components.nebular.component import NebularSEDComponent
+from tengri.components.nebular.dig import hold_in_trained_range
 from tengri.components.nebular.line_precompute import _log10_four_pi_dl2
 from tengri.components.nebular.nebular_band_z import (
     continuum_band_from_slab,
@@ -448,7 +449,7 @@ class NebularGridTable:
     lyc_in_energy_balance: bool = False
     #: Trained ``(lo, hi)`` range of ``neb_logU`` the DIG query is held inside, from the
     #: backend's ``trained_log_u`` (#3683); ``None`` when the backend declares none.
-    dig_trained_log_u: tuple | None = None
+    trained_log_u: tuple | None = None
 
     @property
     def serves_dust(self) -> bool:
@@ -1188,8 +1189,8 @@ def _dig_extended_logU_range(own_lo, own_hi, delta_bounds, trained_log_u=None):
     delta_lo, delta_hi = delta_bounds
     dig_lo, dig_hi = own_lo + delta_lo, own_hi + delta_hi
     if trained_log_u is not None:
-        # The DIG image is held inside the trained range (#3683), so the axis stops at
-        # its edge; the HII support is not capped and still extends the union below.
+        # The DIG image is held inside the trained range (#3683), so it stops at the
+        # edge. The HII support is held there too, in the axis loop, before the union.
         t_lo, t_hi = trained_log_u
         dig_lo, dig_hi = (min(max(v, t_lo), t_hi) for v in (dig_lo, dig_hi))
     return min(own_lo, dig_lo), max(own_hi, dig_hi)
@@ -1524,8 +1525,18 @@ def precompute_nebular_grid(
         dig_logU_ext_lo,
         dig_logU_ext_hi,
     ) = _dig_logU_axis_extension(spec, ranges.get("neb_logU"), trained_log_u)
+    # The DIG-extended support, held at the trained edge: a degenerate one (a prior wholly
+    # outside [-4, -1]) collapses to one point, so the logU axis is dropped (#3683).
+    logu_collapsed = False
+    if trained_log_u is not None:
+        t_lo, t_hi = trained_log_u
+        held_lo, held_hi = (min(max(v, t_lo), t_hi) for v in (dig_logU_ext_lo, dig_logU_ext_hi))
+        logu_collapsed = held_lo == held_hi
     axis_names = tuple(
-        p for p in _CANDIDATE_AXES if p in free or (dig_logU_needs_axis and p == "neb_logU")
+        p
+        for p in _CANDIDATE_AXES
+        if (p in free or (dig_logU_needs_axis and p == "neb_logU"))
+        and not (p == "neb_logU" and logu_collapsed)
     )
 
     _refuse_tabulated_metallicity(model)
@@ -1924,7 +1935,7 @@ def precompute_nebular_grid(
         axis_kinds=axis_kinds,
         log_restband_per_qh=log_rest,
         reference_redshift=float(ref_z),
-        dig_trained_log_u=trained_log_u,
+        trained_log_u=trained_log_u,
         **split_fields,
         **dust_channels,
     )
@@ -2191,7 +2202,7 @@ def reconstruct_nebular_line_log_lums(log_nion, params, table) -> jnp.ndarray:
     if not table.axis_names:
         log_lpq = table.log_line_per_qh
     else:
-        point = tuple(jnp.asarray(params[name]).reshape(()) for name in table.axis_names)
+        point = _query_point(params, table)
         log_lpq = interp_nd_pchip(table.log_line_per_qh, table.axes, point, _kinds(table))
     return jnp.asarray(log_nion) + log_lpq  # node-exact geometric interp
 
@@ -2395,11 +2406,27 @@ def nebular_subband_decomposition(packed, redshift, table):
     return phi, lam
 
 
+def _query_point(params, table):
+    """Interpolation point over ``table.axis_names``, with ``neb_logU`` held in range (#3683).
+
+    The exact path holds the HII ``neb_logU`` at Cue's trained edge before the network,
+    so the grid reader holds it too; without this a query below the edge would be
+    extrapolated past the last node.
+    """
+    point = []
+    for name in table.axis_names:
+        value = jnp.asarray(params[name]).reshape(())
+        if name == "neb_logU":
+            value = hold_in_trained_range(value, table.trained_log_u)
+        point.append(value)
+    return tuple(point)
+
+
 def _node_interpolator(params, table):
     """``slab -> value`` interpolation of the leading grid axes at ``params``."""
     if not table.axis_names:
         return lambda slab: slab
-    point = tuple(jnp.asarray(params[name]).reshape(()) for name in table.axis_names)
+    point = _query_point(params, table)
     kinds = _kinds(table)
     return lambda slab: interp_nd_pchip(slab, table.axes, point, kinds)
 
@@ -2445,7 +2472,7 @@ def _reconstruct_band_channel(log_nion, params, table, field, label) -> jnp.ndar
     if not table.axis_names:
         log_cpq = log_channel
     else:
-        point = tuple(jnp.asarray(params[name]).reshape(()) for name in table.axis_names)
+        point = _query_point(params, table)
         log_cpq = interp_nd_pchip(log_channel, table.axes, point, _kinds(table))
     return pow10(jnp.asarray(log_nion) + log_cpq)  # rest-frame L_nu; consumer applies dust + z
 
@@ -2580,7 +2607,7 @@ def _reconstruct_band_channel_subband(log_nion, params, table, field, label) -> 
     if not table.axis_names:
         log_cpq = log_channel
     else:
-        point = tuple(jnp.asarray(params[name]).reshape(()) for name in table.axis_names)
+        point = _query_point(params, table)
         log_cpq = interp_nd_pchip(log_channel, table.axes, point, _kinds(table))
     return pow10(jnp.asarray(log_nion) + log_cpq)  # rest-frame L_nu; consumer applies dust + z
 
@@ -2616,7 +2643,7 @@ def reconstruct_nebular_subband_waves(params, table, *, rest: bool) -> jnp.ndarr
     if not table.axis_names:
         return waves
     n_ax = len(table.axes)
-    point = tuple(jnp.asarray(params[name]).reshape(()) for name in table.axis_names)
+    point = _query_point(params, table)
     # Wavelengths are interpolated linearly on every axis: a node wavelength is
     # a flux-weighted centroid, not a positive log-scale quantity.
     flat = waves.reshape(*waves.shape[:n_ax], -1)
@@ -2652,7 +2679,7 @@ def reconstruct_nebular_eb_absorbed_per_qh(params, table) -> jnp.ndarray:
         )
     if not table.axis_names:
         return eb_arr
-    point = tuple(jnp.asarray(params[name]).reshape(()) for name in table.axis_names)
+    point = _query_point(params, table)
     # Reshape to flatten the last axis (tau grid), interpolate, reshape back
     shape_grid_dims = eb_arr.shape[: len(table.axes)]
     shape_tau = eb_arr.shape[len(table.axes) :]

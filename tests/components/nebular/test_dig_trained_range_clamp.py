@@ -140,7 +140,7 @@ def test_grid_axis_stops_at_trained_edge_and_grid_read_matches_exact():
     model = _cue_model(approx=WavePrecomp(), bands=_BANDS)
     lw = np.array([4861.0, 5007.0, 6563.0])
     table = precompute_nebular_grid(model, lw, n_grid=14)
-    assert table.dig_trained_log_u == CUE_TRAINED_LOG_U
+    assert table.trained_log_u == CUE_TRAINED_LOG_U
     ax = np.asarray(table.axes[table.axis_names.index("neb_logU")])
     assert ax.min() >= CUE_TRAINED_LOG_U[0] - 1e-12
 
@@ -214,3 +214,67 @@ def test_hii_out_of_range_logu_matches_trained_edge():
     sum_edge = float(np.sum(np.asarray(edge.derived["sed_nebular"])))
     assert np.isfinite(sum_below)
     assert sum_below == pytest.approx(sum_edge, rel=1e-12, abs=0.0)
+
+
+def _phot_point(model, logu):
+    p = dict(model.spec.sample(jax.random.PRNGKey(0)))
+    p["neb_logU"] = jnp.float64(logu)
+    return p
+
+
+def test_grid_hii_read_below_edge_is_held_and_matches_exact():
+    """HII logU -5 reads the grid at the edge: equal to -4, and within tolerance of exact."""
+    _require_data()
+    model = _cue_model(approx=WavePrecomp(), bands=_BANDS)
+    lw = np.array([4861.0, 5007.0, 6563.0])
+    table = precompute_nebular_grid(model, lw, n_grid=14)
+    assert "neb_logU" in table.axis_names
+
+    def grid_read(logu):
+        p = _phot_point(model, logu)
+        log_nion = float(np.asarray(model.predict_state(p).derived["log_nion"]))
+        return np.asarray(reconstruct_nebular_phot(log_nion, p, table))
+
+    below, edge = grid_read(-5.0), grid_read(-4.0)
+    assert np.allclose(below, edge, rtol=1e-12, atol=0.0)
+
+    exact = np.asarray(
+        model.predict_state(_phot_point(model, -5.0)).derived["nebular_phot_lnu_precomp"]
+    )
+    rel = np.max(np.abs(below - exact) / np.maximum(np.abs(exact), 1e-300))
+    assert rel < 3e-2, f"HII-held grid read off the exact path by {rel:.2e}"
+
+
+def test_degenerate_trained_logu_range_drops_the_axis_and_matches_the_edge():
+    """A prior wholly below the trained range collapses to the edge: no logU axis."""
+    _require_data()
+    neb = {
+        "type": "cue",
+        "all_params": Fixed(DEFAULT),
+        "logU": Uniform(-5.0, -4.5),  # wholly below the trained [-4, -1]; within [-5, 0]
+    }
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        model = SEDModel.build(
+            ssp_data=load_ssp_data(str(_SSP_PATH)),
+            observation=Observation(photometry=Photometry.from_names(_BANDS)),
+            sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
+            dust_attenuation=None,
+            neb=neb,
+            redshift=Fixed(0.05),
+            approx=WavePrecomp(),
+        )
+    lw = np.array([4861.0, 5007.0, 6563.0])
+    table = precompute_nebular_grid(model, lw, n_grid=14)
+    assert "neb_logU" not in table.axis_names, table.axis_names
+    assert np.all(np.isfinite(np.asarray(table.log_phot_per_qh)))
+
+    p = _phot_point(model, -4.8)
+    log_nion = float(np.asarray(model.predict_state(p).derived["log_nion"]))
+    grid = np.asarray(reconstruct_nebular_phot(log_nion, p, table))
+    exact_edge = np.asarray(
+        model.predict_state(_phot_point(model, -4.0)).derived["nebular_phot_lnu_precomp"]
+    )
+    rel = np.max(np.abs(grid - exact_edge) / np.maximum(np.abs(exact_edge), 1e-300))
+    assert np.all(np.isfinite(grid))
+    assert rel < 3e-2, f"collapsed-axis grid read off the edge by {rel:.2e}"

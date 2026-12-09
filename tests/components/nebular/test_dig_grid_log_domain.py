@@ -46,7 +46,7 @@ pytestmark = pytest.mark.bounds
 
 
 class _FakeTable:
-    dig_trained_log_u = None  # no trained logU range declared (#3683)
+    trained_log_u = None  # no trained logU range declared (#3683)
     """Minimal stand-in for ``NebularGridTable``: only ``axis_names`` is read
     by :func:`mix_dig_grid_reconstruction` itself (the synthetic
     ``reconstruct`` callables below ignore the table entirely)."""
