@@ -87,36 +87,6 @@ class TestArraySigmaLibSupport:
         chex.assert_rank(result, 1)
 
 
-class TestKernelFormula:
-    """Validate effective LSF kernel: σ_eff = sqrt(σ_inst² - σ_lib² + σ_v²)."""
-
-    @pytest.mark.parametrize(
-        "sigma_inst,sigma_lib,sigma_v",
-        [
-            (50, 0, 0),  # Instrument only
-            (150, 70, 0),  # Instrument minus library
-            (150, 70, 100),  # Full formula
-        ],
-    )
-    def test_kernel_broadening_monotonic(self, sigma_inst, sigma_lib, sigma_v):
-        """Verify kernel width increases with σ_v."""
-        wave = jnp.array([5000.0])
-        spec = jnp.array([1.0])
-        R = wave[0] / (2.3548 * sigma_inst)
-
-        # Apply LSF with varying σ_v
-        result_base = apply_lsf(spec, wave, resolution=R, sigma_lib_kms=sigma_lib, sigma_v_kms=0)
-        result_sigma_v = apply_lsf(
-            spec, wave, resolution=R, sigma_lib_kms=sigma_lib, sigma_v_kms=sigma_v
-        )
-
-        # Higher σ_v should broaden the kernel (result more spread)
-        if sigma_v > 0:
-            # Width grows with σ_v
-            assert result_sigma_v is not None
-            assert result_base is not None
-
-
 class TestSigmaVRecovery:
     """Test σ_v recovery demonstrates per-pixel library resolution effect."""
 

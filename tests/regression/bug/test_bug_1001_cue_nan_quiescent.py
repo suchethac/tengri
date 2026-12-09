@@ -77,6 +77,12 @@ class TestInfAgeEdgeInterpolation:
             f"NaN rows: {np.where(np.isnan(np.asarray(i7_all)).any(axis=-1))[0]}"
         )
         assert np.all(np.isfinite(np.asarray(q_all)))
+        # Row 1 is the age-1 node at log Z = -2.5, midway between the met nodes -3 and -2.
+        assert_allclose(
+            np.asarray(i7_all[1]),
+            0.5 * (np.asarray(ionspec[0, 1]) + np.asarray(ionspec[1, 1])),
+            rtol=1e-12,
+        )
 
     def test_interior_cells_unchanged(self, inf_edged_tables):
         """The guard must not perturb ordinary finite-cell interpolation:

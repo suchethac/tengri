@@ -31,6 +31,7 @@ from tengri.inference._backend_registry import (
     register_backend,
 )
 from tengri.inference.context import InferenceContext
+from tengri.observation.line_treatment import LineTreatment
 from tengri.parameters.parameters import Parameters
 from tengri.parameters.priors import Fixed, Uniform
 
@@ -59,7 +60,11 @@ def _build_fitter():
     # dies on the Mock predictions. A stub must declare its capabilities, not
     # inherit them from Mock's auto-vivification.
     model.observation = SimpleNamespace(
-        spectroscopy=None, line_fluxes=None, line_ratios=None, spectral_indices=None
+        spectroscopy=None,
+        line_fluxes=None,
+        line_ratios=None,
+        spectral_indices=None,
+        line_treatment=LineTreatment(),
     )
     data = jnp.ones(3) * 1e-18
     noise = jnp.ones(3) * 1e-19

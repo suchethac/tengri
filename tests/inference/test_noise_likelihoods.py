@@ -168,14 +168,11 @@ class TestStudentTLikelihood:
         pred = jnp.array([0.0])
         sigma = jnp.array([1.0])
 
-        lh_low_dof = StudentTLikelihood(dof=2.0)
         lh_high_dof = StudentTLikelihood(dof=1e4)  # Very high dof
 
-        lp_low = lh_low_dof.log_prob(obs, pred, sigma)[0]
         lp_high = lh_high_dof.log_prob(obs, pred, sigma)[0]
-        # As dof increases, behavior approaches Gaussian (less tolerant of outliers)
-        # For 1-sigma outlier, higher dof should give closer to Gaussian
-        assert jnp.isfinite(lp_low) and jnp.isfinite(lp_high)
+        # Gaussian log-density at z=1, sigma=1: -0.5*log(2*pi) - 0.5
+        npt.assert_allclose(lp_high, -0.5 * jnp.log(2 * jnp.pi) - 0.5, rtol=0, atol=1e-3)
 
     def test_heavy_tails_robust_to_outliers(self):
         """5-sigma outlier has higher log_prob in Student-t vs Gaussian limit."""

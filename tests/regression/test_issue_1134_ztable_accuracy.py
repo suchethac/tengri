@@ -28,8 +28,6 @@ nodes). The z-table now reads by local cubic Hermite interpolation and carries
 nodes on those crossings.
 """
 
-import time
-
 import jax
 import numpy as np
 import pytest
@@ -119,52 +117,3 @@ def test_ztable_matches_exact_below_1pct(ssp_data_for_accuracy):
         worst = max(worst, float(np.max(rel)))
 
     assert worst < RTOL, f"worst ztable error is {worst:.3%}, budget {RTOL:.0%}"
-
-
-def measure_ztable_error_and_cost(n_z_value, ssp_data_for_accuracy):
-    """Measure worst error and build time for a given n_z."""
-    from tengri import DEFAULT, Fixed, SEDModel, Uniform, WavePrecomp
-    from tengri.observation import Observation, Photometry
-
-    obs = Observation(photometry=Photometry.from_names(BANDS))
-    common = dict(
-        ssp_data=ssp_data_for_accuracy,
-        observation=obs,
-        sfh={"type": "dpl"},
-        dust_attenuation={
-            "type": "two_component",
-            "law": "power_law",
-            "tau_bc": Uniform(0.0, 4.0),
-            "tau_diff": Uniform(0.0, 3.0),
-            "all_params": Fixed(DEFAULT),
-        },
-        redshift=Uniform(0.01, 2.0),
-        igm={"type": "inoue"},
-    )
-
-    # Exact path
-    exact = SEDModel.build(approx=None, **common)
-
-    # Fast path with custom n_z
-    start = time.perf_counter()
-    fast = SEDModel.build(approx=WavePrecomp(n_z=n_z_value), **common)
-    build_time = time.perf_counter() - start
-
-    worst = 0.0
-    for z in Z_GRID:
-        p_sampled = dict(exact.spec.sample(jax.random.PRNGKey(0)))
-        p = p_sampled | {"redshift": float(z)}
-
-        fe = np.asarray(exact.predict_photometry(p))
-        ff = np.asarray(fast.predict_photometry(p))
-        rel = np.max(np.abs(ff - fe) / np.abs(fe))
-        worst = max(worst, rel)
-
-    return worst, build_time
-
-
-@pytest.mark.parametrize("n_z_value", [100, 200, 400, 800])
-def test_ztable_accuracy_sweep(n_z_value, ssp_data_for_accuracy):
-    """Sweep n_z values to find best accuracy/cost tradeoff."""
-    worst, build_time = measure_ztable_error_and_cost(n_z_value, ssp_data_for_accuracy)
-    print(f"n_z={n_z_value:3d}: worst_error={worst:7.2%}, build_time={build_time:6.2f}s")

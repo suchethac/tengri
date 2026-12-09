@@ -507,6 +507,7 @@ class TestCueWithSSP:
     def test_ionspec_table_computed(self, backend_with_ssp):
         assert backend_with_ssp._ionspec_table is not None
         assert backend_with_ssp._ionspec_table.shape[2] == 7
+        assert bool(jnp.any(backend_with_ssp._ionspec_table != 0.0))
 
     def test_get_ionizing_params(self, backend_with_ssp):
         ionspec, logqion = backend_with_ssp.get_ionizing_params_at(-1.85, 6.5)

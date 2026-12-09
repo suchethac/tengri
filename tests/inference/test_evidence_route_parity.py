@@ -70,33 +70,12 @@ def shared_mock():
 
 
 @pytest.fixture(scope="module")
-def model_and_fitter(shared_mock):
-    """Create a fitter with 5 free params (DPL SFH, beta fixed).
+def model_and_fitter(smooth_fitter):
+    """The session smooth fitter (5 free params, DPL SFH) with its model.
 
-    Uses the shared_mock data generated from model A's truth. This ensures both
-    model A and model B fitters score the same observed data, making BMA weight
-    ranking comparison valid (#2364).
+    Model A's data and fit, shared with conftest so the mock is built once (#2364).
     """
-    from tengri import Fitter, Fixed, Parameters, SEDModel, Uniform, load_filter_set, load_ssp_data
-
-    spec = Parameters(
-        sfh_dpl_alpha=Uniform(0.5, 3.0),
-        sfh_dpl_beta=Fixed(1.0),
-        sfh_dpl_tau_gyr=Uniform(0.5, 10.0),
-        sfh_dpl_age_gyr=Fixed(13.0),
-        sfh_dpl_log_total_mass=Uniform(7.0, 12.5),
-        met_logzsol=Uniform(-2.0, 0.2),
-        dust_tau_bc=Uniform(0.0, 3.0),
-        dust_tau_diff=Fixed(0.3),
-        redshift=0.1,
-        stochastic=False,
-    )
-    ssp = load_ssp_data(str(_SSP_PATH))
-    filters = load_filter_set(["sdss_u", "sdss_g", "sdss_r", "sdss_i", "sdss_z"])
-    model = SEDModel(spec, ssp, filters=filters)
-
-    fitter = Fitter(model, shared_mock.flux_obs, shared_mock.noise)
-    return model, fitter
+    return smooth_fitter.model, smooth_fitter
 
 
 @pytest.fixture(scope="module")
@@ -127,19 +106,9 @@ def laplace_result(model_and_fitter):
 
 
 @pytest.fixture(scope="module")
-def hmc_is_result(model_and_fitter):
-    """HMC+IS with importance sampling evidence."""
-    _, fitter = model_and_fitter
-    return fitter.run(
-        "hmc_is",
-        n_warmup=300,
-        n_burnin=100,
-        n_samples=800,
-        n_is_draws=50_000,
-        proposal_inflation=1.5,
-        key=jax.random.PRNGKey(0),
-        verbose=False,
-    )
+def hmc_is_result(hmc_is_baseline):
+    """HMC+IS with importance sampling evidence (the session fit in conftest.py)."""
+    return hmc_is_baseline
 
 
 class TestEvidenceFiniteness:

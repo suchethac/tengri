@@ -79,7 +79,7 @@ class TestBuildResolverDustEmission:
     def test_emission_model_builds(self, ssp_data_bc03, emission):
         """``dust={'emission':{'type': <engine name>}}`` builds on the engine."""
         try:
-            model = SEDModel.build(
+            SEDModel.build(
                 ssp_data=ssp_data_bc03,
                 dust_attenuation={
                     "law": "power_law",
@@ -89,7 +89,6 @@ class TestBuildResolverDustEmission:
             )
         except (FileNotFoundError, OSError) as exc:
             pytest.skip(f"{emission!r} template not on disk: {exc}")
-        assert model is not None
 
     @pytest.mark.parametrize(
         "component_name", ["dl07_ir", "schreiber2016_ir", "draine2021_pah_ir"]
@@ -230,18 +229,16 @@ class TestBuildResolverAGNDisc:
 
     def test_agn_disc_kubota_done(self, ssp_data_bc03):
         """Build with AGN disc block 'kubota_done' (Kubota & Done 2018)."""
-        model = SEDModel.build(
+        SEDModel.build(
             ssp_data=ssp_data_bc03,
             agn={"disc": {"type": "kubota_done"}},
             redshift=Fixed(0.1),
         )
-        assert model is not None
 
     def test_agn_disc_powerlaw(self, ssp_data_bc03):
         """Build with AGN disc block 'powerlaw'."""
-        model = SEDModel.build(
+        SEDModel.build(
             ssp_data=ssp_data_bc03,
             agn={"disc": {"type": "powerlaw"}},
             redshift=Fixed(0.1),
         )
-        assert model is not None

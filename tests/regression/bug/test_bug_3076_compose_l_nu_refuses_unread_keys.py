@@ -86,6 +86,7 @@ def test_a_block_keyword_without_the_agn_prefix_is_accepted():
     recipe = {**_RECIPE, "agn_disc_block": "multicolor"}
     tail = np.asarray(compose_l_nu(_WAVE, 10.0, euv_tail="wien", **recipe))
     assert np.all(np.isfinite(tail))
+    assert not np.array_equal(tail, np.asarray(compose_l_nu(_WAVE, 10.0, **recipe)))
 
 
 def test_unknown_key_is_refused():

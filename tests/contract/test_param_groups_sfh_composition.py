@@ -55,11 +55,11 @@ class TestSFHCompositionWildcard:
             redshift=Fixed(0.1),
         )
         # All dpl params should be free
-        dpl_free = [p for p in params.free_params if "sfh_dpl_" in p]
-        assert len(dpl_free) > 0
+        dpl = [p for p in params.all_params if "sfh_dpl_" in p]
+        assert dpl and set(dpl) <= set(params.free_params)
         # All field params should be free
-        field_free = [p for p in params.free_params if "sfh_field_" in p]
-        assert len(field_free) > 0
+        field = [p for p in params.all_params if "sfh_field_" in p]
+        assert field and set(field) <= set(params.free_params)
 
     def test_wildcard_fixed_fixes_all_composition_params(self):
         """'all_params': Fixed(DEFAULT) fixes ALL params across the composition."""
@@ -67,12 +67,12 @@ class TestSFHCompositionWildcard:
             sfh={"type": ["dpl", "field"], "all_params": Fixed(DEFAULT)},
             redshift=Fixed(0.1),
         )
-        # All dpl params should be fixed
-        dpl_free = [p for p in params.free_params if "sfh_dpl_" in p]
-        assert len(dpl_free) == 0
-        # All field params should be fixed
-        field_free = [p for p in params.free_params if "sfh_field_" in p]
-        assert len(field_free) == 0
+        # All dpl params should be declared and fixed
+        dpl = [p for p in params.all_params if "sfh_dpl_" in p]
+        assert dpl and not set(dpl) & set(params.free_params)
+        # All field params should be declared and fixed
+        field = [p for p in params.all_params if "sfh_field_" in p]
+        assert field and not set(field) & set(params.free_params)
 
     def test_per_param_override_beats_wildcard(self):
         """Per-param override wins over wildcard in composition."""
@@ -159,18 +159,6 @@ class TestSFHCompositionValidation:
                 redshift=Fixed(0.1),
             )
 
-    def test_sfh_composition_dense_basis_autoswap_with_burst(self):
-        """dense_basis + burst auto-swaps to dense_basis_pure."""
-        params = parse_groups(
-            sfh={"type": ["dense_basis", "burst"], "all_params": Fixed(DEFAULT)},
-            redshift=Fixed(0.1),
-        )
-        # mean_sfh_type should have been swapped to dense_basis_pure
-        # (this is handled by the registry, not parse_groups)
-        assert params.mean_sfh_type is not None
-        # The presence of both dense_basis and burst should have triggered autoswap
-        assert isinstance(params, Parameters)
-
 
 class TestSFHCompositionExamples:
     """Test realistic SFH composition scenarios."""
@@ -219,9 +207,8 @@ class TestSFHCompositionProvenance:
             redshift=Fixed(0.1),
         )
         prov = params._group_provenance
-        # At least some params should be tagged wildcard_free
-        # (depends on Parameters' param declarations)
-        assert isinstance(params, Parameters)
+        assert prov["sfh_dpl_alpha"] == "wildcard_free"
+        assert prov["sfh_field_psd_sigma"] == "wildcard_free"
 
     def test_sfh_composition_provenance_user_fixed(self):
         """User-fixed SFH composition param tagged 'user_fixed'."""
@@ -239,5 +226,4 @@ class TestSFHCompositionProvenance:
             redshift=Fixed(0.1),
         )
         prov = params._group_provenance
-        # At least some params should be registry_default
-        assert isinstance(params, Parameters)
+        assert prov["sfh_dpl_alpha"] == "registry_default"

@@ -22,60 +22,6 @@ _SSP_EXISTS = _SSP_PATH.exists()
 pytestmark = pytest.mark.skipif(not _SSP_EXISTS, reason="SSP data not found")
 
 
-@pytest.fixture(scope="module")
-def smooth_fitter():
-    """Create a smooth fitter with mock photometric data.
-
-    Fixes: pin auto-freed parameters (sfh_dpl_age_gyr, sfh_dpl_beta, dust_tau_diff)
-    to achieve exactly D=5 free parameters and avoid exact degeneracies.
-    Uses deterministic interior truth for mock generation.
-    """
-    from tengri import Fitter, Fixed, Parameters, SEDModel, Uniform, load_filter_set, load_ssp_data
-
-    spec = Parameters(
-        sfh_dpl_alpha=Uniform(0.5, 3.0),
-        sfh_dpl_beta=Fixed(1.0),  # Pin: not a free param
-        sfh_dpl_tau_gyr=Uniform(0.5, 10.0),
-        sfh_dpl_age_gyr=Fixed(13.0),  # Pin: not a free param (cosmic time for SF)
-        sfh_dpl_log_total_mass=Uniform(7.0, 12.5),
-        met_logzsol=Uniform(-2.0, 0.2),
-        dust_tau_bc=Uniform(0.0, 3.0),
-        dust_tau_diff=Fixed(0.3),  # Pin: diffuse ISM dust (not a free param)
-        redshift=0.1,
-        stochastic=False,
-    )
-    ssp = load_ssp_data(str(_SSP_PATH))
-    filters = load_filter_set(["sdss_u", "sdss_g", "sdss_r", "sdss_i", "sdss_z"])
-    model = SEDModel(spec, ssp, filters=filters)
-
-    # Deterministic interior truth: all values interior to Uniform bounds.
-    # Avoid extremes to minimize posterior curvature, improving Laplace accuracy.
-    truth = {
-        "sfh_dpl_alpha": 1.2,  # interior of (0.5, 3.0)
-        "sfh_dpl_tau_gyr": 4.0,  # interior of (0.5, 10.0)
-        "sfh_dpl_log_total_mass": 10.0,  # interior of (7.0, 12.5)
-        "met_logzsol": -0.8,  # interior of (-2.0, 0.2)
-        "dust_tau_bc": 1.2,  # interior of (0.0, 3.0)
-    }
-    mock = model.mock(truth, snr=20.0, key=jax.random.PRNGKey(1))
-    return Fitter(model, mock.flux_obs, mock.noise)
-
-
-@pytest.fixture(scope="module")
-def hmc_is_baseline(smooth_fitter):
-    """HMC+IS with default proposal inflation."""
-    return smooth_fitter.run(
-        "hmc_is",
-        n_warmup=300,
-        n_burnin=100,
-        n_samples=800,
-        n_is_draws=50_000,
-        proposal_inflation=1.5,
-        key=jax.random.PRNGKey(0),
-        verbose=False,
-    )
-
-
 class TestHMCISStructure:
     """HMC+IS returns proper Posterior structure."""
 
@@ -226,21 +172,12 @@ class TestHMCISInflationEffect:
             f"diff = {diff:.3f} > tolerance {tolerance:.3f}"
         )
 
-    def test_inflation_improves_ess(self, hmc_is_baseline, hmc_is_higher_inflation):
-        """Higher inflation should yield comparable or better ESS."""
-        ess_base = float(hmc_is_baseline.diagnostics["ess"])
-        ess_high = float(hmc_is_higher_inflation.diagnostics["ess"])
-        # Both should be > 0; higher isn't always better (depends on target)
-        # but should be in the same ballpark
-        assert ess_high > 0
-        assert ess_base > 0
-
 
 class TestHMCISHMCDiagnostics:
     """HMC diagnostics are preserved in output."""
 
     def test_has_hmc_diagnostics(self, hmc_is_baseline):
-        """Should contain HMC diagnostics from underlying run_hmc."""
+        """The underlying run_hmc diagnostics (divergences, step size) survive into the output."""
         diag = hmc_is_baseline.diagnostics
-        # At minimum should have some HMC output
-        assert len(diag) > 5  # More than just IS params
+        assert "n_divergent" in diag
+        assert diag["step_size"] > 0

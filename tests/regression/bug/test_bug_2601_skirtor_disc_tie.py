@@ -495,6 +495,12 @@ def test_untied_disc_is_screened(i_deg):
 # ----------------------------------------------------------------------------------
 # 4. polar dust
 # ----------------------------------------------------------------------------------
+@functools.cache
+def _off_dense(i_deg):
+    """The polar-off run on the dense grid; each ebv arm compares against the same one."""
+    return _run(i_deg, wave=_DENSE_WAVE)
+
+
 @pytest.mark.parametrize("i_deg", _INCLINATIONS)
 @pytest.mark.parametrize("ebv", [0.0, 0.03, 0.3])
 def test_polar_dust_leaves_the_tie_unchanged(i_deg, ebv):
@@ -509,7 +515,7 @@ def test_polar_dust_leaves_the_tie_unchanged(i_deg, ebv):
     # The budget closes exactly on the runner's fixed grids and is independent of the
     # caller's; it is summed here on a dense covering grid, since the quadrature error
     # of the 3000-node ``_WAVE`` alone is ~1e-6.
-    _, off = _run(i_deg, wave=_DENSE_WAVE)
+    _, off = _off_dense(i_deg)
     _, on = _run(i_deg, wave=_DENSE_WAVE, **_POLAR, agn_polar_ebv=ebv)
     budget = (_power(on["torus"], _DENSE_WAVE) + _power(on["polar"], _DENSE_WAVE)) / _power(
         off["torus"], _DENSE_WAVE

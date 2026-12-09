@@ -392,7 +392,7 @@ def test_the_freed_set_depends_on_the_backend(synthetic_ssp_wide, panchromatic_o
         for etype in ("themis", "draine_li2007", "modified_blackbody", "astrodust")
     }
 
-    assert len(set(freed_sets.values())) > 1, (
+    assert len(set(freed_sets.values())) == len(freed_sets), (
         "dust.emission '*' expands to one backend-blind set again — the engine's "
         f"own declarations are not being consulted (#1482). Freed sets: {freed_sets}"
     )

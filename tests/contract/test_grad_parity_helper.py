@@ -62,21 +62,6 @@ class TestItFailsOnWrongGradients:
         with pytest.raises(AssertionError, match="finite difference"):
             assert_grad_matches_fd(square, 2.0)
 
-    def test_the_wrong_gradient_would_have_passed_a_finiteness_check(self):
-        """Proves the upgrade is not cosmetic — the assertion these 202 tests
-        make today is green on the gradient the new check rejects."""
-
-        @jax.custom_jvp
-        def square(x):
-            return x**2
-
-        @square.defjvp
-        def _square_jvp(primals, tangents):
-            (x,), (t,) = primals, tangents
-            return square(x), 3.0 * x * t
-
-        assert jnp.isfinite(jax.grad(square)(2.0))  # the old check: passes
-
     def test_catches_a_silently_detached_parameter(self):
         """``stop_gradient`` left in by accident zeroes the gradient. Zero is
         finite, so only a numerical reference notices."""

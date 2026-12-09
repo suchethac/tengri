@@ -45,21 +45,23 @@ def _vmap_samples_to_physical(
 ) -> dict[str, Array]:
     """Convert a batch of flat unbounded samples to physical parameter dicts.
 
-    The compiled vmap is cached on the fitter (recovered from the bound
-    method's ``__self__``) keyed on ``(id(fitter), n_dim)``. Without
-    this cache every ``Fitter.run`` re-traces and recompiles the
-    conversion (~700 ms photometry, more on spec). ``unravel_fn``
-    captured by the cache entry is the one from the first call,
-    structurally identical to subsequent ones for the same fitter, so
-    reusing it is safe.
+    The compiled vmap is cached keyed on the owning fitter's
+    ``compile_signature()`` and ``n_dim``. Keying on the object identity
+    missed for every galaxy (one Fitter each) and held up to eight Fitters
+    alive. The signature carries the model's physics, so two fitters that
+    share it convert identically; the data is not part of the conversion.
+    Without this cache every ``Fitter.run`` re-traces and recompiles the
+    conversion (~700 ms photometry, more on spec).
     """
-    fitter = getattr(to_physical_fn, "__self__", None)
-    if fitter is None:
+    owner = getattr(to_physical_fn, "__self__", None)
+    fitter = getattr(owner, "fitter", owner)  # InferenceContext wraps its Fitter
+    compile_signature = getattr(fitter, "compile_signature", None)
+    if compile_signature is None:
         # No bound-method fitter → can't cache safely; fall back to per-call vmap.
         return jax.vmap(lambda p: to_physical_fn(unravel_fn(p)))(samples)
 
     n_dim = int(samples.shape[-1])
-    key = (id(fitter), n_dim)
+    key = (compile_signature(), n_dim)
     with _VMAP_TO_PHYSICAL_CACHE_LOCK:
         cached = _VMAP_TO_PHYSICAL_CACHE.get(key)
         if cached is None:

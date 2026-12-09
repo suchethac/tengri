@@ -285,13 +285,7 @@ def test_nebular_grid_reconstructs_active_dig_mixing(_cue_fixture_available):
     assert model.spec.fixed_value("neb_dig_frac") == 0.0
 
 
-@pytest.mark.skip(
-    reason="cloudy_grid/cb19 are structurally immune to #2195: both DIG call "
-    "sites pass ssp_weights/ssp_log_ages_yr explicitly rather than fishing them "
-    "out of the _dig_kwargs snapshot (component.py, the non-cue branch). A "
-    "measured mirror of the photometry sweep needs data/cloudy_grid_mist.h5, "
-    "which is not tracked in git; cb19's own log_U axis is flat (#2181/#924), "
-    "so the sweep it would run cannot move anything either."
-)
-def test_cloudy_grid_mirror_of_the_photometry_sweep():
-    """Placeholder for the cloudy_grid mirror; see the skip reason."""
+# cloudy_grid/cb19 are structurally immune to #2195: both DIG call sites pass
+# ssp_weights/ssp_log_ages_yr explicitly (component.py, non-cue branch). A mirror of
+# the photometry sweep needs data/cloudy_grid_mist.h5, which is not tracked in git,
+# and cb19's log_U axis is flat (#2181/#924), so it could not move anything either.
