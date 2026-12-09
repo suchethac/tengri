@@ -493,17 +493,6 @@ def _sanitize_filter_curve(wave: np.ndarray, trans: np.ndarray) -> tuple[np.ndar
     return _sanitize(wave, trans)
 
 
-def _load_filter_file(filepath: Path) -> tuple[np.ndarray, np.ndarray]:
-    """Read and return wavelength and transmission columns from a text file."""
-    data = np.loadtxt(str(filepath))
-    if data.ndim != 2 or data.shape[1] < 2:
-        raise ValueError(
-            f"Filter file {filepath} must have at least 2 columns "
-            f"(wavelength, transmission). Got shape {data.shape}."
-        )
-    return _sanitize_filter_curve(data[:, 0], data[:, 1])
-
-
 def _fetch_from_svo(svo_id: str, short_name: str | None = None) -> tuple[np.ndarray, np.ndarray]:
     """Fetch filter curve from SVO using astroquery.svo_fps.
 
@@ -1338,6 +1327,7 @@ def suggest(
 # ── Re-export custom filter functions ──────────────────────────────
 
 from tengri.observation.filters.custom import (
+    _load_filter_file,
     list_registered_filters,
     load_filter_from_dsps_file,
     load_filter_from_dsps_transmission_curve,
