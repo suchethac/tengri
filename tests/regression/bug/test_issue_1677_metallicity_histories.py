@@ -103,7 +103,7 @@ def _build(ssp, obs, *, met_mode=None, met_logzsol=None, approx=None, neb="none"
     if neb_group["type"] != "none":
         neb_group["all_params"] = Fixed(DEFAULT)
         if gas_free:
-            neb_group["logZ_gas"] = Uniform(-1.5, 0.3)
+            neb_group["logZ_gas"] = Uniform(-1.5, 0.2)
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -393,12 +393,13 @@ def test_gas_and_stellar_metallicity_move_the_sed_independently(
     )
 
 
-#: A stellar history ending well above the ``neb_logZ_gas`` default of -0.3.
-#: The ``histories`` fixture ends at -0.1, only 0.2 dex away and so deliberately
-#: inside the tolerance — the guard is about a *default left behind*, not about
-#: any offset at all, and a fixture that tripped it at 0.2 dex would be pinning
-#: the wrong threshold.
-_ENRICHED_ENDPOINT = 0.4
+#: A stellar history ending 0.5 dex above the ``neb_logZ_gas`` default of -0.3,
+#: beyond the 0.3 dex tolerance, so the guard still warns. The ``histories``
+#: fixture ends at -0.1, only 0.2 dex away and so deliberately inside the
+#: tolerance: the guard is about a *default left behind*, not about any offset
+#: at all. 0.2 is the Cloudy grid's upper edge, so the gas-pinned-at-endpoint
+#: case can build.
+_ENRICHED_ENDPOINT = 0.2
 
 
 @pytest.fixture
@@ -529,11 +530,13 @@ def test_met_gas_needs_a_free_gas_phase_metallicity(
     from tengri import Catalog
     from tengri.config.exceptions import ParameterError
 
-    t, sfr, _, params = histories
+    t, sfr, met, params = histories
     fwd = _build(synthetic_ssp_wide, synthetic_tophat_obs, met_mode="table", neb="cloudy")
 
     with pytest.raises(ParameterError, match="neb_logZ_gas"):
-        Catalog.from_histories(fwd, t_gyr=t, sfr=sfr, met_gas=np.full(_N, 0.1), params=params)
+        Catalog.from_histories(
+            fwd, t_gyr=t, sfr=sfr, met=met, met_gas=np.full(_N, 0.1), params=params
+        )
 
 
 # ── the precompute paths serve a tabulated metallicity ───────────────
