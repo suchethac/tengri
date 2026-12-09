@@ -209,6 +209,21 @@ def cache_per_float_dtype(loader: Callable) -> Callable:
     return cached
 
 
+def _linear_in_log_segment(xp, x0, x1, f0, f1):
+    r"""Integral of :math:`c F / \lambda^2` over segments where F is linear in ln(lambda).
+
+    The interpolant :func:`~tengri.utils.grid_interp.resample_template` uses on a segment with a
+    non-positive endpoint. ``xp`` is ``numpy`` or ``jax.numpy``; the ``a > 0`` guard keeps the
+    division finite on the untaken branch.
+    """
+    a = xp.log(x1 / x0)
+    a_ok = a > 0.0
+    a_safe = xp.where(a_ok, a, 1.0)
+    decay = -xp.expm1(-a)
+    slope = xp.where(a_ok, decay / a_safe - xp.exp(-a), 0.0)
+    return (_C_AA / x0) * (f0 * decay + (f1 - f0) * slope)
+
+
 def native_bolometric_nu(
     lnu_native: jnp.ndarray, wave_native: jnp.ndarray, *, floor: float = 1e-100
 ) -> jnp.ndarray:
@@ -223,7 +238,8 @@ def native_bolometric_nu(
 
     The integral is that of the interpolant
     :func:`~tengri.utils.grid_interp.resample_template` builds (a power law
-    between adjacent nodes in :math:`\lambda`), so the resampled template
+    between adjacent nodes in :math:`\lambda`, or linear in flux against
+    :math:`\ln\lambda` where an endpoint is non-positive), so the resampled template
     integrates to the same value on any grid fine enough to resolve it. A
     trapezoid in :math:`\nu` over the native nodes would instead lay a chord
     across a convex segment and differ by up to ~1e-2 on the coarse (R ~ 7)
@@ -262,8 +278,15 @@ def native_bolometric_nu(
     resampling the normalized template.
     """
     wave = jnp.asarray(wave_native)
-    integrand = jnp.asarray(lnu_native) * (_C_AA / wave**2)
-    return jnp.maximum(jnp.abs(loglog_integral(wave, integrand)), floor)
+    flux = jnp.asarray(lnu_native)
+    integrand = flux * (_C_AA / wave**2)
+    # loglog_integral lays a chord on non-positive segments; the resampler does not.
+    x0, x1, f0, f1 = wave[:-1], wave[1:], flux[:-1], flux[1:]
+    zero = ~((f0 > 0.0) & (f1 > 0.0))
+    chord = 0.5 * (integrand[:-1] + integrand[1:]) * (x1 - x0)
+    correction = jnp.where(zero, _linear_in_log_segment(jnp, x0, x1, f0, f1) - chord, 0.0)
+    total = loglog_integral(wave, integrand) + jnp.sum(correction)
+    return jnp.maximum(jnp.abs(total), floor)
 
 
 def native_bolometric_nu_np(
@@ -300,8 +323,9 @@ def native_bolometric_nu_np(
     small = np.abs(u) < 1e-7
     ratio = np.where(small, 1.0 + 0.5 * u, np.expm1(u) / np.where(small, 1.0, u))
     power_law = x0 * y0_safe * a * ratio
-    chord = 0.5 * (y0 + y1) * (x1 - x0)
-    return max(abs(float(np.sum(np.where(positive, power_law, chord)))), floor)
+    flux = np.asarray(lnu_native, dtype=np.float64)
+    linear = _linear_in_log_segment(np, x0, x1, flux[:-1], flux[1:])
+    return max(abs(float(np.sum(np.where(positive, power_law, linear)))), floor)
 
 
 def scale_to_lbol_native(

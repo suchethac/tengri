@@ -1,0 +1,2 @@
+Fixed
+- **The toy `nenkova` torus block closes on its budget to 1e-6 (#3107).** A template segment with a zero endpoint was normalized on a chord in wavelength but resampled linearly in flux against ln λ, so the block emitted +1.2e-4 to +3.4e-4 more than `f L_bol` (tau 5 to 150). `native_bolometric_nu` now integrates the resampler's own interpolant on those segments. No other shipped torus or disc grid moves.

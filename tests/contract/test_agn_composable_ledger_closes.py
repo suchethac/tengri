@@ -285,15 +285,6 @@ def _check_c1_torus(sel, params, comps):
 _CONSERVING_TORI = sorted(set(AGN_BLOCKS["torus"]) - NON_CONSERVING_TORI)
 _CONSERVING_DISCS = sorted(set(AGN_BLOCKS["disc"]) - NON_CONSERVING_DISCS)
 
-#: Blocks whose own spectrum is known not to integrate to its nominal power, with the measured
-#: excess (the dense integral of the block alone over its nominal power, minus one). Every other
-#: block must integrate to its nominal power to 1e-6, so C2's closure on the measured power
-#: cannot hide a normalization bug.
-_PINNED_NORMALIZATION = {
-    # #3107: the toy Nenkova torus.
-    ("torus", "nenkova"): 2.091e-4,
-}
-
 _NORMALIZATION_CASES = [("disc", d) for d in _CONSERVING_DISCS] + [
     ("torus", t) for t in _CONSERVING_TORI
 ]
@@ -304,11 +295,12 @@ _NORMALIZATION_CASES = [("disc", d) for d in _CONSERVING_DISCS] + [
 )
 def test_block_integrates_to_its_nominal_power(category, block):
     """Every conserving block alone integrates to its nominal power (``L_bol``, or ``f L_bol``
-    for a torus) to 1e-6; the pinned exceptions stay at their measured excess."""
+    for a torus) to 1e-6, so C2's closure on the measured power cannot hide a normalization
+    bug."""
     sel = _selectors(block, "none") if category == "disc" else _selectors("none", block)
     _skip_without_library(sel)
     excess = _disc_normalization(block) if category == "disc" else _torus_normalization(block, 0.4)
-    expected = _PINNED_NORMALIZATION.get((category, block), 0.0)
+    expected = 0.0
     if category == "disc":
         # The K&D disc emits down to R_out; the remainder is published as unemitted (#3015).
         expected -= _unemitted_share(block)
@@ -482,10 +474,14 @@ def test_lines_brighter_than_the_disc_open_the_ledger(torus_frac):
     assert float(comps["agn_ledger_closed"]) == 0.0
 
 
-def test_flag_is_zero_where_the_pieces_do_not_close():
-    """The flag measures the closure: a block whose own spectrum misses its nominal power by
-    more than the flag's tolerance publishes 0 even under a closing policy (the Nenkova torus,
-    2.1e-4 of its power, 8.4e-5 of the budget at agn_torus_frac = 0.4)."""
+def test_flag_is_zero_where_the_pieces_do_not_close(monkeypatch):
+    """The flag measures the closure: a block whose own spectrum is 0.1 % above its nominal power
+    publishes 0 even under a closing policy. The Nenkova torus is scaled by 1.001 here, so the
+    example does not depend on any block's own normalization."""
+    from tengri.components.agn.blocks import torus as torus_block
+
+    nenkova = torus_block.nenkova_torus
+    monkeypatch.setattr(torus_block, "nenkova_torus", lambda *a, **k: 1.001 * nenkova(*a, **k))
     sel = _selectors("multicolor", "nenkova")
     _skip_without_library(sel)
     _, comps = _evaluate(_WAVE, sel, _BASE, ledger=True)
