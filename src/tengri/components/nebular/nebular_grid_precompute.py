@@ -446,6 +446,9 @@ class NebularGridTable:
     eb_tau_a_grid: jnp.ndarray | None = None
     eb_tau_b_grid: jnp.ndarray | None = None
     lyc_in_energy_balance: bool = False
+    #: Trained ``(lo, hi)`` range of ``neb_logU`` the DIG query is held inside, from the
+    #: backend's ``trained_log_u`` (#3683); ``None`` when the backend declares none.
+    dig_trained_log_u: tuple | None = None
 
     @property
     def serves_dust(self) -> bool:
@@ -691,6 +694,12 @@ def _nebular_component(model):
     if chain is None and hasattr(model, "_build_component_chain"):
         chain = model._cached_component_chain = model._build_component_chain()
     return next((c for c in chain or () if isinstance(c, NebularSEDComponent)), None)
+
+
+def _backend_trained_log_u(model):
+    """The nebular backend's declared trained ``neb_logU`` range, or ``None`` (#3683)."""
+    comp = _nebular_component(model)
+    return None if comp is None else comp._backend_cls.trained_log_u
 
 
 def _log_nion_of_state(state) -> jnp.ndarray:
@@ -1147,7 +1156,7 @@ def _dig_delta_logU_support(spec):
     return _DEFAULT_RANGE["neb_dig_delta_logU"]
 
 
-def _dig_extended_logU_range(own_lo, own_hi, delta_bounds):
+def _dig_extended_logU_range(own_lo, own_hi, delta_bounds, trained_log_u=None):
     r"""Extend a ``neb_logU`` range to cover the DIG-shifted query point (#2222).
 
     DIG mixing evaluates the grid a second time at
@@ -1177,12 +1186,16 @@ def _dig_extended_logU_range(own_lo, own_hi, delta_bounds):
         ``(lo, hi)`` extended range. [log10(U)]
     """
     delta_lo, delta_hi = delta_bounds
-    lo = min(own_lo, own_lo + delta_lo)
-    hi = max(own_hi, own_hi + delta_hi)
-    return lo, hi
+    dig_lo, dig_hi = own_lo + delta_lo, own_hi + delta_hi
+    if trained_log_u is not None:
+        # The DIG image is held inside the trained range (#3683), so the axis stops at
+        # its edge; the HII support is not capped and still extends the union below.
+        t_lo, t_hi = trained_log_u
+        dig_lo, dig_hi = (min(max(v, t_lo), t_hi) for v in (dig_lo, dig_hi))
+    return min(own_lo, dig_lo), max(own_hi, dig_hi)
 
 
-def _dig_logU_axis_extension(spec, user_range):
+def _dig_logU_axis_extension(spec, user_range, trained_log_u=None):
     r"""Resolve whether ``neb_logU`` needs a DIG-extended axis, and its range.
 
     Single entry point for both the axis-selection decision (does
@@ -1230,7 +1243,9 @@ def _dig_logU_axis_extension(spec, user_range):
         own_lo, own_hi = user_range if user_range is not None else _own_logU_support(spec)
         return False, own_lo, own_hi, own_lo, own_hi
     own_lo, own_hi = user_range if user_range is not None else _own_logU_support(spec)
-    ext_lo, ext_hi = _dig_extended_logU_range(own_lo, own_hi, _dig_delta_logU_support(spec))
+    ext_lo, ext_hi = _dig_extended_logU_range(
+        own_lo, own_hi, _dig_delta_logU_support(spec), trained_log_u
+    )
     return ext_lo != ext_hi, own_lo, own_hi, ext_lo, ext_hi
 
 
@@ -1501,13 +1516,14 @@ def precompute_nebular_grid(
     # extension itself honors a user-supplied ranges['neb_logU'] as the HII
     # support to extend from, not only the spec's own (review I2), computed
     # once here and reused unchanged in the per-axis loop below.
+    trained_log_u = _backend_trained_log_u(model)
     (
         dig_logU_needs_axis,
         dig_logU_own_lo,
         dig_logU_own_hi,
         dig_logU_ext_lo,
         dig_logU_ext_hi,
-    ) = _dig_logU_axis_extension(spec, ranges.get("neb_logU"))
+    ) = _dig_logU_axis_extension(spec, ranges.get("neb_logU"), trained_log_u)
     axis_names = tuple(
         p for p in _CANDIDATE_AXES if p in free or (dig_logU_needs_axis and p == "neb_logU")
     )
@@ -1628,6 +1644,10 @@ def precompute_nebular_grid(
         else:
             lo, hi = _axis_range(spec, name)
             n_points = _axis_n(name)
+        if name == "neb_logU" and trained_log_u is not None:
+            # Cue holds gas logU inside its trained range (#3683): a node below the
+            # edge would only repeat the edge value, so the axis stops at it.
+            lo, hi = (min(max(v, trained_log_u[0]), trained_log_u[1]) for v in (lo, hi))
         if name == "met_logzsol" and met_nodes is not None:
             # knots on the kinks -> the cubic's cross-kink tangent is the error
             # floor, so this axis interpolates linearly (#1020)
@@ -1904,6 +1924,7 @@ def precompute_nebular_grid(
         axis_kinds=axis_kinds,
         log_restband_per_qh=log_rest,
         reference_redshift=float(ref_z),
+        dig_trained_log_u=trained_log_u,
         **split_fields,
         **dust_channels,
     )

@@ -1,0 +1,2 @@
+Fixed
+- **Cue's gas logU is held inside its trained range (#3683).** The HII `neb_logU` and the DIG query `neb_logU + neb_dig_delta_logU` are held at Cue's trained edge (log U in [-4, -1]) before the network. A DIG query at -6.5 gave a 12.7x excess over the -4 edge in the summed SED; it now equals the -4 value. The held shares are published as `neb_logU_clamped` and `neb_dig_clamped_frac`. The FeaturePrecomp grid's logU axis no longer extends below the edge. Default in-range models are bit-identical.

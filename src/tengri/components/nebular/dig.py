@@ -34,6 +34,7 @@ against the tabulated per-Q_H nebular grid
 backend forward, for the ``FeaturePrecomp`` fast path (#2222).
 """
 
+import jax
 import jax.numpy as jnp
 
 from tengri.components.nebular._params import (
@@ -46,8 +47,108 @@ from tengri.components.nebular._params import (
 from tengri.utils.scale import pow10
 
 
+def hold_in_trained_range(logU, trained_log_u):
+    r"""Hold a Cue gas logU (HII or DIG query) inside the trained range (straight-through clamp).
+
+    The value is ``clip(logU, lo, hi)``; the gradient is the identity, so a
+    query pushed out of the range keeps a signal. Inside the range the value is
+    ``logU`` bit for bit.
+
+    Parameters
+    ----------
+    logU : float or array_like, shape ()
+        Gas ionization parameter passed to the backend: the HII ``neb_logU`` or the
+        DIG query ``neb_logU + neb_dig_delta_logU``. [log10(U)]
+    trained_log_u : tuple of float or None
+        Trained ``(lo, hi)`` range. [log10(U)] ``None`` returns ``logU`` unchanged.
+
+    Returns
+    -------
+    jnp.ndarray, shape ()
+        The held query. [log10(U)]
+
+    Notes
+    -----
+    Approximation: the DIG term is evaluated at the trained edge when its query falls
+    below it. The range is Li et al. 2025 (arXiv:2405.04598) Table 1, log U in
+    [-4, -1]; the network is not trained outside it. A non-finite query is replaced
+    by the range midpoint in the arithmetic and returned as the clipped value, so no
+    NaN or tangent reaches the finite path.
+
+    JIT/grad/vmap compatible; the gradient w.r.t. ``logU`` is 1 everywhere.
+    """
+    if trained_log_u is None:
+        return logU
+    lo, hi = trained_log_u
+    x = jnp.asarray(logU)
+    finite = jnp.isfinite(x)
+    x_safe = jnp.where(finite, x, 0.5 * (lo + hi))
+    through = jax.lax.stop_gradient(jnp.clip(x_safe, lo, hi)) + (
+        x_safe - jax.lax.stop_gradient(x_safe)
+    )
+    return jnp.where(finite, through, jax.lax.stop_gradient(jnp.clip(x, lo, hi)))
+
+
+def held_logU_flag(logU, trained_log_u):
+    """1.0 where a gas logU lies outside the trained range (was held), else 0.0 (#3683).
+
+    Parameters
+    ----------
+    logU : float or array_like, shape ()
+        Gas ionization parameter (HII or DIG query). [log10(U)]
+    trained_log_u : tuple of float or None
+        Trained ``(lo, hi)`` range. [log10(U)] ``None`` gives 0.0.
+
+    Returns
+    -------
+    jnp.ndarray, shape ()
+        1.0 if ``logU`` was held at an edge, else 0.0. [dimensionless]
+
+    Notes
+    -----
+    Pure ``jnp``, JIT and vmap compatible. The comparison is piecewise constant, so
+    the value carries no gradient: it is a diagnostic, not a fit term.
+    """
+    x = jnp.asarray(logU)
+    if trained_log_u is None:
+        return jnp.zeros_like(x)
+    lo, hi = trained_log_u
+    return jnp.where((x < lo) | (x > hi), 1.0, 0.0)
+
+
+def dig_clamped_frac(neb_logU, neb_dig_frac, neb_dig_delta_logU, trained_log_u):
+    r"""Published DIG clamp: ``neb_dig_frac`` when the DIG query was held, else 0 (#3683).
+
+    Parameters
+    ----------
+    neb_logU : float or array_like, shape ()
+        HII ionization parameter. [log10(U)]
+    neb_dig_frac : float or array_like, shape ()
+        DIG mass fraction. [dimensionless, in [0, 1]]
+    neb_dig_delta_logU : float or array_like, shape ()
+        DIG offset. [dex]
+    trained_log_u : tuple of float or None
+        Trained ``(lo, hi)`` range. [log10(U)] ``None`` gives 0.
+
+    Returns
+    -------
+    jnp.ndarray, shape ()
+        The DIG mass fraction whose query lies outside the trained range, else 0.
+        [dimensionless, in [0, 1]]
+    """
+    query = jnp.asarray(neb_logU) + jnp.asarray(neb_dig_delta_logU)
+    return jnp.asarray(neb_dig_frac) * held_logU_flag(query, trained_log_u)
+
+
 def _mix_dig_backend_evaluations(
-    evaluate, combine, neb_logU, neb_dig_frac, neb_dig_delta_logU, *, dig_active=None
+    evaluate,
+    combine,
+    neb_logU,
+    neb_dig_frac,
+    neb_dig_delta_logU,
+    *,
+    dig_active=None,
+    trained_log_u=None,
 ):
     """Evaluate a backend at the HII and (if needed) DIG ionization parameters.
 
@@ -72,6 +173,9 @@ def _mix_dig_backend_evaluations(
         Whether DIG mixing is active. When ``True``, both evaluations run.
         When ``False``, only HII is evaluated (short-circuit). When ``None``
         (default), uses a Python-float check on ``neb_dig_frac``.
+    trained_log_u : tuple of float or None, optional
+        Trained ``(lo, hi)`` range [log10(U)] the DIG query is held inside (#3683).
+        ``None`` (default) leaves the query unchanged.
 
     Returns
     -------
@@ -95,7 +199,7 @@ def _mix_dig_backend_evaluations(
         # Direct-caller short-circuit: neb_dig_frac is a Python literal 0.0
         return hii_result
 
-    dig_result = evaluate(neb_logU + neb_dig_delta_logU)
+    dig_result = evaluate(hold_in_trained_range(neb_logU + neb_dig_delta_logU, trained_log_u))
     return combine(hii_result, dig_result, neb_dig_frac)
 
 
@@ -352,7 +456,13 @@ def mix_dig_emission(
         return _linear_mix(neb_hii, neb_dig, frac)
 
     return _mix_dig_backend_evaluations(
-        _evaluate, _combine, neb_logU, neb_dig_frac, neb_dig_delta_logU, dig_active=dig_active
+        _evaluate,
+        _combine,
+        neb_logU,
+        neb_dig_frac,
+        neb_dig_delta_logU,
+        dig_active=dig_active,
+        trained_log_u=nebular_backend.trained_log_u,
     )
 
 
@@ -484,7 +594,13 @@ def mix_dig_line_luminosities(
         return line_waves, _linear_mix(line_lums_hii, line_lums_dig, frac)
 
     return _mix_dig_backend_evaluations(
-        _evaluate, _combine, neb_logU, neb_dig_frac, neb_dig_delta_logU, dig_active=dig_active
+        _evaluate,
+        _combine,
+        neb_logU,
+        neb_dig_frac,
+        neb_dig_delta_logU,
+        dig_active=dig_active,
+        trained_log_u=nebular_backend.trained_log_u,
     )
 
 
@@ -649,5 +765,11 @@ def mix_dig_grid_reconstruction(
         return _linear_mix(hii_result, dig_result, frac)
 
     return _mix_dig_backend_evaluations(
-        _evaluate, _combine, neb_logU, neb_dig_frac, neb_dig_delta_logU, dig_active=dig_active
+        _evaluate,
+        _combine,
+        neb_logU,
+        neb_dig_frac,
+        neb_dig_delta_logU,
+        dig_active=dig_active,
+        trained_log_u=table.dig_trained_log_u,
     )

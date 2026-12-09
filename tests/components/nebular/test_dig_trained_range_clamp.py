@@ -1,0 +1,216 @@
+# SPDX-License-Identifier: BSD-3-Clause
+"""Regression test for #3683: the DIG query is held inside Cue's trained logU range.
+
+With ``neb_dig_frac`` free, the DIG branch evaluates the backend at
+``neb_logU + neb_dig_delta_logU``. The registry priors put 62.5% of that query
+mass below Cue's trained range ``CUE_TRAINED_LOG_U = (-4, -1)`` (Li et al. 2025,
+arXiv:2405.04598, Table 1), where the network is pure extrapolation. The owner
+ruling (2026-12-10) is to hold the DIG query at the trained edge on every path
+and to publish the held share as ``neb_dig_clamped_frac``.
+
+The HII query is not clamped and is not tested here.
+"""
+
+from __future__ import annotations
+
+import warnings
+from pathlib import Path
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+import pytest
+
+from tengri import (
+    DEFAULT,
+    FREE,
+    Fixed,
+    Observation,
+    Photometry,
+    SEDModel,
+    Uniform,
+    WavePrecomp,
+    load_ssp_data,
+)
+from tengri.components.nebular.cue import CUE_TRAINED_LOG_U
+from tengri.components.nebular.dig import mix_dig_grid_reconstruction
+from tengri.components.nebular.nebular_grid_precompute import (
+    precompute_nebular_grid,
+    reconstruct_nebular_phot,
+)
+
+pytestmark = pytest.mark.regression_bug
+
+_DATA = Path(__file__).resolve().parents[3] / "data"
+_SSP_PATH = _DATA / "fsps_prsc_miles_chabrier.h5"
+_BANDS = ["galex_fuv", "galex_nuv", "des_g", "des_r", "des_i", "des_z", "wise_w1", "wise_w2"]
+#: Pre-change value of the summed nebular SED at (frac 0.4, logU -2.5, delta -1), an
+#: in-range DIG query (-3.5), captured on origin/main f51d6029d before the clamp.
+_IN_RANGE_SED_SUM = 6.823240517472962e30
+
+
+def _require_data():
+    if not _SSP_PATH.is_file() or not (_DATA / "cue_weights.npz").is_file():
+        pytest.skip("Cue weights or SSP fixture missing")
+
+
+def _cue_model(*, approx=None, bands=None):
+    """Cue with ``neb_logU``, ``neb_dig_frac`` and ``neb_dig_delta_logU`` all free."""
+    _require_data()
+    kwargs = dict(
+        ssp_data=load_ssp_data(str(_SSP_PATH)),
+        observation=Observation(photometry=Photometry.from_names(bands or _BANDS[:3])),
+        sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
+        dust_attenuation=None,
+        neb={
+            "type": "cue",
+            "all_params": Fixed(DEFAULT),
+            "logU": Uniform(-4.0, -1.0),
+            "dig_frac": FREE,
+            "dig_delta_logU": Uniform(-4.0, 0.0),
+        },
+        redshift=Fixed(0.05),
+    )
+    if approx is not None:
+        kwargs["approx"] = approx
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return SEDModel.build(**kwargs)
+
+
+@pytest.fixture(scope="module")
+def cue_model():
+    return _cue_model()
+
+
+def _point(model, frac, logu, delta):
+    p = dict(model.spec.sample(jax.random.PRNGKey(0)))
+    p["neb_dig_frac"] = jnp.float64(frac)
+    p["neb_logU"] = jnp.float64(logu)
+    p["neb_dig_delta_logU"] = jnp.float64(delta)
+    return p
+
+
+def _state(model, frac, logu, delta):
+    return model.predict_state(_point(model, frac, logu, delta))
+
+
+def _sed_sum(model, frac, logu, delta):
+    return float(np.sum(np.asarray(_state(model, frac, logu, delta).derived["sed_nebular"])))
+
+
+def test_out_of_range_dig_query_matches_trained_edge(cue_model):
+    """DIG-only at query -6.5 is the backend at the trained edge -4, within 10x."""
+    clamped = _sed_sum(cue_model, 1.0, -3.5, -3.0)  # DIG query -6.5, held to -4
+    edge = _sed_sum(cue_model, 1.0, -4.0, 0.0)  # DIG query exactly -4
+    ratio = clamped / edge
+    print(f"clamped/edge ratio (query -6.5 vs -4) = {ratio!r}")
+    assert np.isfinite(clamped)
+    assert 0.1 < ratio < 10.0, f"DIG query at -6.5 not held: ratio {ratio!r}"
+    assert clamped == pytest.approx(edge, rel=1e-12)
+
+
+def test_published_clamp_is_nonzero_when_held(cue_model):
+    st = _state(cue_model, 1.0, -3.5, -3.0)
+    assert float(st.derived["neb_dig_clamped_frac"]) == pytest.approx(1.0)
+
+
+def test_in_range_dig_query_is_unchanged_and_unpublished(cue_model):
+    """DIG query -3.5 is inside [-4, -1]: output bit-identical to the pre-change value."""
+    st = _state(cue_model, 0.4, -2.5, -1.0)
+    total = float(np.sum(np.asarray(st.derived["sed_nebular"])))
+    assert total == pytest.approx(_IN_RANGE_SED_SUM, rel=1e-12, abs=0.0)
+    assert float(st.derived["neb_dig_clamped_frac"]) == 0.0
+
+
+def test_gradient_wrt_dig_delta_is_finite_at_clamped_query(cue_model):
+    base = _point(cue_model, 1.0, -3.5, -3.0)
+
+    def total(delta):
+        p = dict(base, neb_dig_delta_logU=delta)
+        return jnp.sum(cue_model.predict_state(p).derived["sed_nebular"])
+
+    grad = jax.grad(total)(jnp.float64(-3.0))
+    assert np.isfinite(float(grad))
+
+
+def test_grid_axis_stops_at_trained_edge_and_grid_read_matches_exact():
+    """The composite grid never builds a logU node below the trained edge (-4)."""
+    _require_data()
+    model = _cue_model(approx=WavePrecomp(), bands=_BANDS)
+    lw = np.array([4861.0, 5007.0, 6563.0])
+    table = precompute_nebular_grid(model, lw, n_grid=14)
+    assert table.dig_trained_log_u == CUE_TRAINED_LOG_U
+    ax = np.asarray(table.axes[table.axis_names.index("neb_logU")])
+    assert ax.min() >= CUE_TRAINED_LOG_U[0] - 1e-12
+
+    p = _point(model, 0.5, -3.5, -3.0)
+    st = model.predict_state(p)
+    exact = np.asarray(st.derived["nebular_phot_lnu_precomp"])
+    grid = np.asarray(
+        mix_dig_grid_reconstruction(
+            reconstruct_nebular_phot,
+            float(np.asarray(st.derived["log_nion"])),
+            p,
+            table,
+            neb_dig_frac=p["neb_dig_frac"],
+            neb_dig_delta_logU=p["neb_dig_delta_logU"],
+        )
+    )
+    rel = np.max(np.abs(grid - exact) / np.maximum(np.abs(exact), 1e-300))
+    assert rel < 3e-2, f"clamped grid read off by {rel:.2e}"
+
+
+_CAPTURE_BANDS = ["galex_fuv", "des_g", "wise_w1"]
+_CAPTURE_LW = np.array([6562.8, 5006.8, 4861.3])
+#: Pre-change values from origin/main f51d6029d: default Cue (neb_logU = -3.0, DIG off),
+#: exact path. Captured before the clamp; the in-range path must reproduce them bit for bit.
+_DEFAULT_SED_SUM = 6.639190990674201e30
+_DEFAULT_PHOT = [7.166967670130732e-28, 2.4298247508038097e-27, 4.458303009297763e-27]
+_DEFAULT_LINES = [1.1745493021054736e-14, 5.026575558558797e-15, 4.212014954310051e-15]
+
+
+def _default_cue_model(logu=None):
+    _require_data()
+    neb = {"type": "cue", "all_params": Fixed(DEFAULT)}
+    if logu is not None:
+        neb["logU"] = logu
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return SEDModel.build(
+            ssp_data=load_ssp_data(str(_SSP_PATH)),
+            observation=Observation(photometry=Photometry.from_names(_CAPTURE_BANDS)),
+            sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
+            dust_attenuation=None,
+            neb=neb,
+            redshift=Fixed(0.05),
+        )
+
+
+def test_default_cue_in_range_is_bit_identical_to_pre_change():
+    """Default Cue, HII logU inside [-4, -1], DIG off: photometry and lines unchanged."""
+    m = _default_cue_model()
+    st = m.predict_state({})
+    assert float(np.sum(np.asarray(st.derived["sed_nebular"]))) == _DEFAULT_SED_SUM
+    assert np.asarray(m.predict_photometry({})).tolist() == _DEFAULT_PHOT
+    lines = m.predict_line_fluxes({}, target_wavelengths=_CAPTURE_LW, redden=False)
+    assert np.asarray(lines).tolist() == _DEFAULT_LINES
+    assert float(st.derived["neb_logU_clamped"]) == 0.0
+
+
+def test_hii_out_of_range_logu_matches_trained_edge():
+    """HII logU -5 is held to -4: same output, and the HII clamp is published as 1."""
+    m = _default_cue_model(logu=Uniform(-5.0, -1.0))
+
+    def state(logu):
+        p = dict(m.spec.sample(jax.random.PRNGKey(0)))
+        p["neb_logU"] = jnp.float64(logu)
+        return m.predict_state(p)
+
+    below, edge = state(-5.0), state(-4.0)
+    assert float(below.derived["neb_logU_clamped"]) == 1.0
+    assert float(edge.derived["neb_logU_clamped"]) == 0.0
+    sum_below = float(np.sum(np.asarray(below.derived["sed_nebular"])))
+    sum_edge = float(np.sum(np.asarray(edge.derived["sed_nebular"])))
+    assert np.isfinite(sum_below)
+    assert sum_below == pytest.approx(sum_edge, rel=1e-12, abs=0.0)
