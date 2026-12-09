@@ -130,8 +130,12 @@ def test_gradient_wrt_dig_delta_is_finite_at_clamped_query(cue_model):
         p = dict(base, neb_dig_delta_logU=delta)
         return jnp.sum(cue_model.predict_state(p).derived["sed_nebular"])
 
-    grad = jax.grad(total)(jnp.float64(-3.0))
-    assert np.isfinite(float(grad))
+    grad = np.asarray(jax.grad(total)(jnp.float64(-3.0)))
+    assert np.all(np.isfinite(grad)), "clamped DIG gradient is not finite"
+    assert np.any(grad != 0.0), (
+        "an identically zero gradient would mean the straight-through clamp cut the DIG "
+        "offset's signal"
+    )
 
 
 def test_grid_axis_stops_at_trained_edge_and_grid_read_matches_exact():
