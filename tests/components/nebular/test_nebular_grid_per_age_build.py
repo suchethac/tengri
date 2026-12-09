@@ -146,7 +146,7 @@ def test_exact_matrix_matches_age_summed_per_photon_channels(model_and_setup, no
     _, setup, *_ = model_and_setup
     summed = per_age_exact_node(setup, _CENTER, history=history, keep_age_axis=False)
     q = node.qc if history == "build" else node.probes[history]
-    for name, cols in (("phot", node.band_cols), ("rest", node.rest_cols)):
+    for name, cols in (("phot", node.cols("band_obs")), ("rest", node.cols("band_rest"))):
         np.testing.assert_allclose(
             q @ node.M[:, cols],
             summed[name] * 10.0 ** (-summed["log_nion"]),
