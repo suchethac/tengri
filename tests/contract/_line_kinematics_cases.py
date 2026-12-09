@@ -45,7 +45,13 @@ def build(observation, *, redshift=None, full_catalog=False, neb=None, **priors)
             "law": "calzetti",
             "all_params": Fixed(DEFAULT),
         },
-        neb=neb or {"type": "cue", "ionizing_combine": "composite", "all_params": Fixed(DEFAULT), "full_catalog": full_catalog},
+        neb=neb
+        or {
+            "type": "cue",
+            "ionizing_combine": "composite",
+            "all_params": Fixed(DEFAULT),
+            "full_catalog": full_catalog,
+        },
         redshift=Fixed(0.1) if redshift is None else redshift,
         **priors,
     )

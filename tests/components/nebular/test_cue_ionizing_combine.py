@@ -33,10 +33,13 @@ _CUE_WEIGHTS = Path("data/cue_weights.npz")
 _HBETA_AA = 4861.33
 _YOUNG_OLD_YR = 1.0e7
 
-pytestmark = pytest.mark.skipif(
-    not (FSPS_PRSC.is_file() and _CUE_WEIGHTS.is_file()),
-    reason="needs data/fsps_prsc_miles_chabrier.h5 and data/cue_weights.npz",
-)
+pytestmark = [
+    pytest.mark.contract,
+    pytest.mark.skipif(
+        not (FSPS_PRSC.is_file() and _CUE_WEIGHTS.is_file()),
+        reason="needs data/fsps_prsc_miles_chabrier.h5 and data/cue_weights.npz",
+    ),
+]
 
 
 @cache
@@ -137,7 +140,8 @@ def test_gradient_is_finite_for_every_mode(mode, case):
         return jnp.sum(lum)
 
     grads = jax.grad(total, argnums=(0, 1))(jnp.asarray(_met_node(3)), jnp.asarray(-2.0))
-    assert all(bool(jnp.isfinite(g)) for g in grads)
+    assert all(bool(jnp.all(jnp.isfinite(g))) for g in grads)
+    assert all(bool(jnp.any(g != 0.0)) for g in grads)
 
 
 @pytest.mark.parametrize("mode", ["young_old", "per_age"])
@@ -407,7 +411,7 @@ def test_clamped_qh_share_measures_the_clamp_on_the_group_shapes(history):
     if history == "burst":
         assert share > 0.0
     else:
-        assert share == pytest.approx(0.00613, rel=0.02)
+        assert share == pytest.approx(0.00613, rel=1e-3)
 
 
 def test_clamped_qh_share_is_published_for_a_cue_model_and_zero_for_explicit_shape():

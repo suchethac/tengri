@@ -832,6 +832,4 @@ class TestEmptyAgeColumnGuard:
         if not _DEFAULT_CUE_WEIGHTS_PATH.exists():
             pytest.skip("Cue weights not found")
         be = CueBackend(str(_DEFAULT_CUE_WEIGHTS_PATH), ssp_data=ssp_data_fsps)
-        _check_no_empty_age_column(
-            np.asarray(be._logqion_table), np.asarray(be._ssp_log_age_yr)
-        )
+        _check_no_empty_age_column(np.asarray(be._logqion_table), np.asarray(be._ssp_log_age_yr))

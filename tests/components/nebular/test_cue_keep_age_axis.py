@@ -64,10 +64,13 @@ _QUANTITIES = (
     "sed",
 )
 
-pytestmark = pytest.mark.skipif(
-    not (FSPS_PRSC.is_file() and _CUE_WEIGHTS.is_file() and _FIXTURE.is_file()),
-    reason="needs data/fsps_prsc_miles_chabrier.h5, data/cue_weights.npz and the fixture",
-)
+pytestmark = [
+    pytest.mark.contract,
+    pytest.mark.skipif(
+        not (FSPS_PRSC.is_file() and _CUE_WEIGHTS.is_file() and _FIXTURE.is_file()),
+        reason="needs data/fsps_prsc_miles_chabrier.h5, data/cue_weights.npz and the fixture",
+    ),
+]
 
 
 @cache

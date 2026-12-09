@@ -174,9 +174,15 @@ def test_effective_shape_matches_a_refit_of_the_composite_spectrum():
 
     comp = CueBackend("data/cue_weights.npz", ssp_data=ssp, ionizing_combine="composite")
     got = comp._cube_ionizing_params(
-        jnp.asarray(young), st.derived["lnu_age_ion"], st.derived["log_nion"], jnp.asarray(log_ages), 0.0
+        jnp.asarray(young),
+        st.derived["lnu_age_ion"],
+        st.derived["log_nion"],
+        jnp.asarray(log_ages),
+        0.0,
     )
-    names = [f"ionspec_index{i}" for i in range(1, 5)] + [f"ionspec_logLratio{i}" for i in range(1, 4)]
+    names = [f"ionspec_index{i}" for i in range(1, 5)] + [
+        f"ionspec_logLratio{i}" for i in range(1, 4)
+    ]
     np.testing.assert_allclose(np.array([float(got[k]) for k in names]), t_raw, rtol=0, atol=1e-6)
 
 

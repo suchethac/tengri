@@ -195,7 +195,7 @@ _NEEDS_LNU_AGE_ION = (
     "(shape (n_age, n_ion)). Without a population, give gas_logqion instead."
 )
 
-#: Raised when the cube is given without the stellar total log_nion it is normalised to.
+#: Raised when the cube is given without the stellar total log_nion it is normalized to.
 _NEEDS_LOG_NION = (
     "Cue's per-group Q_H is the stellar component's published total 'log_nion' split by the "
     "cube; pass it as ssp_log_nion alongside ssp_lnu_ion."

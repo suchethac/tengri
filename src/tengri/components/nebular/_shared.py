@@ -234,7 +234,9 @@ def render_nebular_lines(
     """
     if jnp.ndim(line_luminosities) == 2:  # a leading per-age axis (Cue keep_age_axis)
         return jax.vmap(
-            lambda lum: render_nebular_lines(line_wavelengths, lum, obs_wavelengths, line_sigma_kms)
+            lambda lum: render_nebular_lines(
+                line_wavelengths, lum, obs_wavelengths, line_sigma_kms
+            )
         )(line_luminosities)
     if callable(line_sigma_kms):
         line_sigma_kms, delta_v_kms = line_sigma_kms(line_wavelengths)

@@ -149,6 +149,8 @@ def test_no_ionizing_flux_is_finite_with_finite_gradient(ion_grid, population, x
         value = readout(total)
         grad = jax.grad(readout)(total)
     assert np.isfinite(float(value))
+    # grad-assert: finite-only — the claim is that no NaN or inf reaches the gradient
+    # on a no-flux input; the test does not assert the gradient's size.
     assert np.all(np.isfinite(np.asarray(grad)))
 
 
@@ -223,6 +225,8 @@ def test_all_zero_spectrum_is_finite_in_float32(ion_grid):
         value = readout(lf)
         grad = jax.grad(readout)(lf)
     assert np.isfinite(float(value))
+    # grad-assert: finite-only — the claim is float32 finiteness on a zero spectrum, not
+    # the size of its gradient.
     assert np.all(np.isfinite(np.asarray(grad)))
 
 

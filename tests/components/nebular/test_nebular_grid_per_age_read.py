@@ -149,7 +149,9 @@ def test_the_three_histories_read_differently(pairs, node):
         assert moved > 10.0 * _TOL, (other, moved)
 
 
-def _cue_model(ssp, *, combine="per_age", redshift=Fixed(0.15)):
+def _cue_model(ssp, *, combine="per_age", redshift=None):
+    if redshift is None:
+        redshift = Fixed(0.15)
     return SEDModel.build(
         ssp_data=ssp,
         observation=Observation(photometry=Photometry.from_names(_BANDS)),

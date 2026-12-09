@@ -237,7 +237,8 @@ def test_predict_line_fluxes_log_domain_parity_fixed_frac():
     """
     neb = {
         "type": "cue",
-        "ionizing_combine": "composite",  # the FeaturePrecomp table serves composite Cue only (#3573)
+        # the FeaturePrecomp table serves composite Cue only (#3573)
+        "ionizing_combine": "composite",
         "all_params": Fixed(DEFAULT),
         "logU": Uniform(-4.0, -1.0),
         "dig_frac": Fixed(0.3),
@@ -265,7 +266,8 @@ def test_predict_line_fluxes_gradient_wrt_dig_frac_finite_at_edges():
     """
     neb = {
         "type": "cue",
-        "ionizing_combine": "composite",  # the FeaturePrecomp table serves composite Cue only (#3573)
+        # the FeaturePrecomp table serves composite Cue only (#3573)
+        "ionizing_combine": "composite",
         "all_params": Fixed(DEFAULT),
         "logU": Uniform(-4.0, -1.0),
         "dig_frac": FREE,
