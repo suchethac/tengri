@@ -3,7 +3,7 @@ name: Debug bisect slow reds
 
 on:
   push:
-    branches: ["dbg/bisect-*"]
+    branches: ["dbg/bisect-*", "dbg/pit-*"]
 
 permissions:
   contents: read
@@ -37,9 +37,9 @@ jobs:
           key: ssp-mist_c3k_hr_noNE-v1
       - if: steps.ssp_cache_noNE.outputs.cache-hit != 'true'
         run: python -c "from tengri._data_setup import download_ssp; download_ssp('mist_c3k_hr_chabrier_noNE')"
-      - name: the two slow-tier tests, serial, no addopts filter
+      - name: PIT uniformity sparse model alone, prints KS and ESS
         run: |
           python -X faulthandler -m pytest \
-            "tests/contract/test_sampler_sweep_correlated.py::test_dense_metric_pays_for_itself_in_the_hierarchical_engine" \
-            "tests/inference/test_profile_mass_posterior_identity.py::TestProfileMassPosteriorIdentityPIT::test_pit_uniformity_sparse_model" \
-            -v -m '' -n 0 --tb=short -rf -p no:cacheprovider
+            tests/inference/test_profile_mass_posterior_identity.py \
+            -k test_pit_uniformity_sparse_model \
+            -m '' -n 0 -s -rP --tb=short -p no:cacheprovider
