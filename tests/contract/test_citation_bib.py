@@ -76,6 +76,7 @@ def test_parser_comments_ignored():
     """
     entries = parse_bibtex(src)
     assert len(entries) == 1
+    assert entries[0]["title"] == "T"
 
 
 def test_parser_custom_fields():

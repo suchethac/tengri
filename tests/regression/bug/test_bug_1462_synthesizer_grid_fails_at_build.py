@@ -63,29 +63,21 @@ def obs():
 
 
 def test_a_missing_grid_raises_at_build(ssp, obs, monkeypatch, tmp_path):
-    """The regression: point the resolver at an empty directory."""
-    monkeypatch.setenv("TENGRI_SYNTHESIZER_AGN_GRID_DIR", str(tmp_path))
-    monkeypatch.chdir(tmp_path)  # so the data/ fallback cannot find a real grid
+    """The regression: point the resolver at an empty directory.
 
-    # Escaped: the unescaped '.' would match any character, so the pattern would
-    # pass on a filename this test does not mean to accept.
-    with pytest.raises(TengriIOError, match=re.escape("test_grid_agn-nlr.hdf5")):
-        SEDModel.build(ssp_data=ssp, observation=obs, **tengri.recipes.unified_agn())
-
-
-def test_the_error_still_names_how_to_get_the_grid(ssp, obs, monkeypatch, tmp_path):
-    """Moving a failure earlier must not cost the user the remedy.
-
-    An error that fires at the right time but no longer says what to do is a
-    worse trade than the late one it replaced.
+    Moving a failure earlier must not cost the user the remedy: the message
+    still names the environment variable and the download command.
     """
     monkeypatch.setenv("TENGRI_SYNTHESIZER_AGN_GRID_DIR", str(tmp_path))
-    monkeypatch.chdir(tmp_path)
+    monkeypatch.chdir(tmp_path)  # so the data/ fallback cannot find a real grid
 
     with pytest.raises(TengriIOError) as excinfo:
         SEDModel.build(ssp_data=ssp, observation=obs, **tengri.recipes.unified_agn())
 
+    # Escaped: the unescaped '.' would match any character, so the pattern would
+    # pass on a filename this test does not mean to accept.
     message = str(excinfo.value)
+    assert re.search(re.escape("test_grid_agn-nlr.hdf5"), message)
     assert "TENGRI_SYNTHESIZER_AGN_GRID_DIR" in message
     assert "synthesizer-download" in message
 

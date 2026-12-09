@@ -107,8 +107,10 @@ def test_log10_add_gradient_is_finite():
 
     grad_a = jax.grad(lambda x: log10_add(x, 42.1))
     for x in (43.2, 20.0, 60.0):
-        # grad-assert: finite-only — exact cancellation; a zero gradient is the answer
-        assert np.isfinite(float(grad_a(x))), f"grad non-finite at {x}"
+        g = float(grad_a(x))
+        assert np.isfinite(g), f"grad non-finite at {x}"
+        assert np.any(np.asarray(g) != 0.0), f"grad identically zero at {x}"
+    assert float(grad_a(60.0)) == pytest.approx(1.0, rel=1e-6)
     # exact cancellation takes the where-dummy branch
     # grad-assert: finite-only — exact cancellation; a zero gradient is the answer
     assert np.isfinite(float(jax.grad(lambda x: log10_add(x, x, sign_b=-1.0))(43.0)))

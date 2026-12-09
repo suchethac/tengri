@@ -1124,9 +1124,10 @@ def _template_eline(model):
     if model is None:
         return None
     spectroscopy = model.observation.spectroscopy
-    if spectroscopy.eline_mode == "off":
+    line_treatment = model.observation.line_treatment
+    if line_treatment.mode == "off":
         return None
-    catalog = spectroscopy.effective_catalog
+    catalog = line_treatment.effective_catalog
     return np.asarray(catalog.wavelengths, dtype=np.float64), eline_scalar_resolution(
         spectroscopy.resolution
     )

@@ -40,12 +40,12 @@ class TestGraybodyRegistration:
             },
             redshift=tengri.Fixed(0.0),
         )
-        assert model is not None
+        assert "sed_dust_ir" in model.predict_state({}).derived
 
     def test_graybody_grammar_custom_params(self):
         """SEDModel.build with graybody and custom params should work."""
         ssp = tengri.load_ssp()
-        model = tengri.SEDModel.build(
+        tengri.SEDModel.build(
             ssp_data=ssp,
             sfh={"type": "delayed", "all_params": tengri.Fixed(tengri.DEFAULT)},
             dust_attenuation={"law": "calzetti", "all_params": tengri.Fixed(tengri.DEFAULT)},
@@ -58,7 +58,6 @@ class TestGraybodyRegistration:
             },
             redshift=tengri.Fixed(0.05),
         )
-        assert model is not None
 
     def test_graybody_sed_dust_ir_published(self):
         """Graybody should publish sed_dust_ir in predict_state output."""
@@ -81,22 +80,6 @@ class TestGraybodyRegistration:
 
 class TestLambda0UmParameter:
     """dust_lambda_0_um parameter should exist and work with graybody and casey2012."""
-
-    def test_lambda_0_um_in_graybody(self):
-        """graybody should accept lambda_0_um parameter."""
-        ssp = tengri.load_ssp()
-        model = tengri.SEDModel.build(
-            ssp_data=ssp,
-            sfh={"type": "delayed", "all_params": tengri.Fixed(tengri.DEFAULT)},
-            dust_attenuation={"law": "calzetti", "all_params": tengri.Fixed(tengri.DEFAULT)},
-            dust_emission={
-                "type": "graybody",
-                "all_params": tengri.Fixed(tengri.DEFAULT),
-                "lambda_0_um": tengri.Fixed(50.0),
-            },
-            redshift=tengri.Fixed(0.0),
-        )
-        assert model is not None
 
     @pytest.mark.parametrize("dust_type", ["graybody", "casey2012"])
     def test_lambda_0_um_reaches_the_closure(self, dust_type):
@@ -189,7 +172,7 @@ class TestBetaIrRelaxation:
     def test_beta_ir_zero_in_modified_blackbody(self):
         """beta_ir = 0 (pure blackbody) should be accepted in modified_blackbody."""
         ssp = tengri.load_ssp()
-        model = tengri.SEDModel.build(
+        tengri.SEDModel.build(
             ssp_data=ssp,
             sfh={"type": "delayed", "all_params": tengri.Fixed(tengri.DEFAULT)},
             dust_attenuation={"law": "calzetti", "all_params": tengri.Fixed(tengri.DEFAULT)},
@@ -200,12 +183,11 @@ class TestBetaIrRelaxation:
             },
             redshift=tengri.Fixed(0.0),
         )
-        assert model is not None
 
     def test_beta_ir_zero_in_graybody(self):
         """beta_ir = 0 should be accepted in graybody."""
         ssp = tengri.load_ssp()
-        model = tengri.SEDModel.build(
+        tengri.SEDModel.build(
             ssp_data=ssp,
             sfh={"type": "delayed", "all_params": tengri.Fixed(tengri.DEFAULT)},
             dust_attenuation={"law": "calzetti", "all_params": tengri.Fixed(tengri.DEFAULT)},
@@ -216,12 +198,11 @@ class TestBetaIrRelaxation:
             },
             redshift=tengri.Fixed(0.0),
         )
-        assert model is not None
 
     def test_beta_ir_zero_in_casey2012(self):
         """beta_ir = 0 should be accepted in casey2012."""
         ssp = tengri.load_ssp()
-        model = tengri.SEDModel.build(
+        tengri.SEDModel.build(
             ssp_data=ssp,
             sfh={"type": "delayed", "all_params": tengri.Fixed(tengri.DEFAULT)},
             dust_attenuation={"law": "calzetti", "all_params": tengri.Fixed(tengri.DEFAULT)},
@@ -232,4 +213,3 @@ class TestBetaIrRelaxation:
             },
             redshift=tengri.Fixed(0.0),
         )
-        assert model is not None

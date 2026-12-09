@@ -106,7 +106,7 @@ class TestMassWeightedAge:
     def test_nonzero_weights_stay_finite(self):
         """The #1404 guard is a gate on den>0; the ordinary path is untouched."""
         result = compute_mass_weighted_age(jnp.array([1.0, 1.0]), jnp.array([1e9, 3e9]))
-        assert jnp.isfinite(result)
+        assert float(result) == pytest.approx(2.0, abs=1e-10)
 
 
 # ── Mass-weighted metallicity ─────────────────────────────────────

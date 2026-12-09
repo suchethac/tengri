@@ -78,9 +78,10 @@ class TestNebularRegistry:
         # can't be exercised in a pure validator-round-trip test
         # without fixturing the grid HDF5. The validator-shape
         # contract is covered by ``test_validator_derived_from_registry``.
-        for variant in ("none", "ssp", "cue", "cb19"):
+        expected_mode = {"none": "off", "ssp": "ssp", "cue": "cue", "cb19": "cb19"}
+        for variant, mode in expected_mode.items():
             params = parse_groups(neb={"type": variant}, redshift=Fixed(0.1))
-            assert params is not None, variant
+            assert params.nebular_mode == mode, variant
 
     def test_parse_groups_rejects_unknown(self):
         with pytest.raises(ValueError, match="Unknown nebular type"):

@@ -82,10 +82,12 @@ class FiberSpectroscopyObservation:
     differentiable in the redshift (via angular diameter distance)
     and the fiber radius, useful when either is a fitted parameter.
 
-    When the state has no ``spatial_profile_2d`` key (i.e. the user
-    didn't wire up a spatial sub-model), the wrapped predict is
-    returned unchanged. This degenerates gracefully to the flat-slab
-    behavior the classical codes use.
+    Raises
+    ------
+    ValueError
+        If the state has no ``spatial_profile_2d`` key (no SpatialModel is
+        wired in): the fiber correction cannot be applied, and an uncorrected
+        spectrum would be fitted as total light.
     """
 
     observation: Any
@@ -104,7 +106,11 @@ class FiberSpectroscopyObservation:
         if "spec_fnu" not in pred:
             return pred
         if "spatial_profile_2d" not in state.derived:
-            return pred
+            raise ValueError(
+                "FiberSpectroscopyObservation needs a SpatialModel: no spatial_profile_2d in "
+                "the state, so the fiber aperture correction cannot be applied and the "
+                "spectrum would be fitted as total light. Add a SpatialModel to the model."
+            )
 
         profile = state.derived["spatial_profile_2d"]
         grid = state.derived["spatial_grid_xy_kpc"]

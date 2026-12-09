@@ -66,9 +66,9 @@ class TestAGNNebularConfigFlags:
         # Should not raise when passing agn_config
         cfg = AGNConfig(agn_blr_enabled=True)
         # Just test the signature is accepted; skip full model build.
-        # FileNotFoundError/AttributeError expected due to missing data; TypeError
-        # about unexpected agn_config kwarg would be a real failure.
+        # FileNotFoundError/AttributeError are expected from missing data; a
+        # TypeError about an unexpected agn_config kwarg is a real failure.
         import contextlib
 
-        with contextlib.suppress(TypeError, FileNotFoundError, AttributeError):
+        with contextlib.suppress(FileNotFoundError, AttributeError):
             SEDModel(spec, None, agn_config=cfg)

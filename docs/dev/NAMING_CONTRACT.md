@@ -79,6 +79,7 @@ These are the **canonical** names. The old names were removed; the alias tables 
 | Nebular | `neb_` | `neb_logU`, `neb_logZ_gas`, `neb_fesc` |
 | AGN | `agn_` | `agn_log_lbol`, `agn_tau_skirtor`, `agn_log_mbh` |
 | Emission lines | `eline_` | `eline_sigma_kms`, `eline_broad` |
+| Observation line settings (not a prefix) | `LineTreatment` fields | `mode`, `catalog`, `prior_sigma`, `prior_type`, `kinematics` (on `Observation.line_treatment`, not on `Spectroscopy`) |
 | Noise | `noise_` | `noise_f_cal`, `noise_dof` |
 | Radio | `radio_` | `radio_q_ir` |
 | X-ray | `xray_` | `xray_gamma_agn` |

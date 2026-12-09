@@ -157,13 +157,14 @@ def p_control(p_warm):
 
 
 def test_nebular_shares_at_young_point(m_wave, p_warm):
-    """Report the nebular band shares at the young point for documentation."""
+    """The nebular share of each band's flux is a finite fraction in [0, 1] at the young point."""
     state = m_wave.predict_state(p_warm)
     neb_shares = state.derived["nebular_phot_lnu_precomp"] / (
         state.derived.get("stellar_phot_lnu_precomp", 0.0)
         + state.derived["nebular_phot_lnu_precomp"]
     )
-    print(f"Nebular band shares at young point: {neb_shares}")
+    assert np.all(np.isfinite(neb_shares)), neb_shares
+    assert np.all((neb_shares >= 0.0) & (neb_shares <= 1.0)), neb_shares
 
 
 def test_wave_precomp_matches_the_exact_model_under_a_thick_screen(

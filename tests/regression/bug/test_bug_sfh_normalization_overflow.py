@@ -277,9 +277,9 @@ class TestContinuityFlexEdges:
                 kw = {f"flex_{i}": r[i] for i in range(3)}
                 return jnp.sum(_continuity_flex_edges_yr(kw)[2:-1])
 
-            assert np.all(
-                np.isfinite(np.asarray(jax.grad(interior_sum)(jnp.full(3, mag * FLEX_SCALE))))
-            )
+            grad = np.asarray(jax.grad(interior_sum)(jnp.full(3, mag * FLEX_SCALE)))
+            assert np.all(np.isfinite(grad))
+            assert np.any(grad != 0.0)
 
     def test_moderate_edges_match_naive_formula(self):
         vals = np.array([0.2, -0.1, 0.15])

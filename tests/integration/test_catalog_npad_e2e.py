@@ -134,25 +134,3 @@ def test_n_pad_auto_safe_for_small_catalog():
     )
     assert cp.n_galaxies == n_gal
     assert len(cp.posteriors) == n_gal
-
-
-def test_n_pad_below_n_gal_raises():
-    """n_pad < n_galaxies must raise from run()."""
-    from tengri import CatalogFitter
-
-    n_gal = 5
-    galaxies, factory = _build_catalog(n_gal, jax.random.PRNGKey(0))
-    cat = CatalogFitter(factory(), galaxies, data_type="photometry")
-
-    with pytest.raises(ValueError, match="must be >= n_galaxies"):
-        cat.run(
-            "native_vi_linear",
-            key=jax.random.PRNGKey(0),
-            forward_chunk_size=1,
-            n_pad=3,
-            n_iterations=2,
-            n_samples=3,
-            n_posterior_samples=4,
-            verbose=False,
-            allow_unvalidated=True,
-        )

@@ -335,19 +335,32 @@ class TestNetzerDiscInterpGradients:
             (8.0, 0.0, 1.0),  # log_mdot too high
         ]
 
+        # Grid support from the docstring of netzer_disc_interp.
+        grid_lo = np.array([6.0, 0.0, np.log10(0.03)])
+        grid_hi = np.array([9.0, 0.998, np.log10(0.3)])
+
         for log_mbh, spin, log_mdot in test_cases:
+            kw = dict(
+                wave_nm=wave_nm,
+                l5100=l5100_ref,
+                disc_wave_nm=templates.disc_wave_nm,
+                disc_lumin=disc_lumin,
+                disc_m=templates.disc_m,
+                disc_a=templates.disc_a,
+                disc_mdot=templates.disc_mdot,
+            )
             spec = np.asarray(
-                netzer_disc_interp(
-                    wave_nm=wave_nm,
-                    l5100=l5100_ref,
-                    disc_wave_nm=templates.disc_wave_nm,
-                    disc_lumin=disc_lumin,
-                    disc_m=templates.disc_m,
-                    disc_a=templates.disc_a,
-                    disc_mdot=templates.disc_mdot,
-                    log_mbh=log_mbh,
-                    spin=spin,
-                    log_mdot=log_mdot,
-                )
+                netzer_disc_interp(**kw, log_mbh=log_mbh, spin=spin, log_mdot=log_mdot)
             )
             assert np.all(np.isfinite(spec)), f"NaN/Inf at ({log_mbh}, {spin}, {log_mdot})"
+            edge = np.clip([log_mbh, spin, log_mdot], grid_lo, grid_hi)
+            edge_spec = np.asarray(
+                netzer_disc_interp(**kw, log_mbh=edge[0], spin=edge[1], log_mdot=edge[2])
+            )
+            np.testing.assert_allclose(
+                spec,
+                edge_spec,
+                rtol=1e-12,
+                atol=0.0,
+                err_msg=f"({log_mbh}, {spin}, {log_mdot}) not clipped to the grid edge",
+            )

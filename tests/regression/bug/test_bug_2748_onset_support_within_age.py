@@ -131,6 +131,7 @@ def test_prior_sampling_draws_are_finite_for_every_family(family, stem):
     key = jax.random.PRNGKey(0)
     _, default_curves = sample_sfh_prior(family, key, n=2, redshift=2.0)
     assert bool(jax.numpy.isfinite(default_curves).all())
+    assert float(default_curves.max()) > 0.0
     frac_name, _, _ = _names(family, stem)
     overrides = {frac_name: Uniform(0.5, 1.0)}
     if family in _PSB_TYPES:
@@ -138,6 +139,7 @@ def test_prior_sampling_draws_are_finite_for_every_family(family, stem):
         overrides[partner_name] = _AGE_FRAC_PRIORS[partner_name]
     _, frac_curves = sample_sfh_prior(family, key, n=2, redshift=2.0, **overrides)
     assert bool(jax.numpy.isfinite(frac_curves).all())
+    assert float(frac_curves.max()) > 0.0
 
 
 @pytest.mark.parametrize("z_at", [0.0, 2.0, 10.0])

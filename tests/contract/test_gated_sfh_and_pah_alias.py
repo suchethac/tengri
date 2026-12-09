@@ -85,3 +85,5 @@ def test_draine2021_pah_builds_and_emits(synthetic_ssp_wide):
     state = model.predict_state({})
     sed = np.asarray(state.sed_intrinsic)
     assert np.all(np.isfinite(sed))
+    dust_ir = np.asarray(state.derived["sed_dust_ir"])
+    assert dust_ir.max() > 0.0

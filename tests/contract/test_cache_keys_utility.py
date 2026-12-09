@@ -10,8 +10,6 @@ import pytest
 
 from tengri._cache_keys import (
     MODES,
-    KeyPolicy,
-    PolicyRow,
     array_key,
     assert_policy_complete,
     baked,
@@ -665,18 +663,6 @@ class TestModes:
     def test_modes_constant(self):
         """MODES contains the three expected strings."""
         assert MODES == ("content", "shape", "exclude")
-
-
-class TestTypeAliases:
-    """Test type aliases are defined."""
-
-    def test_policy_row_alias_exists(self):
-        """PolicyRow type alias is defined."""
-        assert PolicyRow is not None
-
-    def test_key_policy_alias_exists(self):
-        """KeyPolicy type alias is defined."""
-        assert KeyPolicy is not None
 
 
 class TestClassObjects:

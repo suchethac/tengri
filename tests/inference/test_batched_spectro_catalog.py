@@ -106,12 +106,24 @@ def test_engine_without_fitter_or_flat_logdensity_raises():
         build_catalog_mcmc_engine(None, "nuts", n_warmup=2, n_burnin=0, n_samples=2)
 
 
+_CHUNK_KWARGS = dict(sampler="nuts", n_warmup=20, n_burnin=0, n_samples=20, init="prior", seed=0)
+
+
+@pytest.fixture(scope="module")
+def serial_chunk_reference(template, two_buckets):
+    """The unchunked draws every batch_size is compared against, computed once."""
+    return fit_spectra_catalog_mcmc(template, two_buckets, **_CHUNK_KWARGS)
+
+
 @pytest.mark.parametrize("batch_size", [1, 2])
-def test_batch_size_does_not_change_the_draws(template, two_buckets, batch_size):
+def test_batch_size_does_not_change_the_draws(
+    template, two_buckets, serial_chunk_reference, batch_size
+):
     """lax.map(batch_size=...) vmaps chunks of galaxies; the draws must not move."""
-    kwargs = dict(sampler="nuts", n_warmup=20, n_burnin=0, n_samples=20, init="prior", seed=0)
-    serial = fit_spectra_catalog_mcmc(template, two_buckets, **kwargs)
-    chunked = fit_spectra_catalog_mcmc(template, two_buckets, batch_size=batch_size, **kwargs)
+    serial = serial_chunk_reference
+    chunked = fit_spectra_catalog_mcmc(
+        template, two_buckets, batch_size=batch_size, **_CHUNK_KWARGS
+    )
     np.testing.assert_allclose(
         np.asarray(chunked["draws"][_MASS]),
         np.asarray(serial["draws"][_MASS]),
@@ -388,7 +400,7 @@ def _matched_fitted_lines(ssp, n_gal, n_warmup, n_samples, seed=0):
     """
     wave = _grid(600, 4000.0, 7500.0)
     template = _template(ssp, wave, banded=True, prior=_LINE_PRIOR)
-    line_names = eline_amplitude_names(template.observation.spectroscopy.effective_catalog)
+    line_names = eline_amplitude_names(template.observation.line_treatment.effective_catalog)
     rng = np.random.default_rng(seed)
     bands = gaussian_resolution_bands(jnp.asarray(wave), _R, 21)
     records, noises, models = [], [], []

@@ -98,7 +98,7 @@ class TestRecipeSspMatrixWithWNE:
         for name in self._wne_compatible:
             recipe_fn = getattr(recipes, name)
             model = SEDModel.build(ssp_data=wne_ssp, observation=obs, **recipe_fn())
-            assert model is not None, f"{name} should build on wNE SSP"
+            assert isinstance(model, SEDModel), f"{name} should build on wNE SSP"
             assert hasattr(model, "spec"), f"{name} model should have spec"
 
     def test_cue_recipes_refuse_wne_ssp(self, obs, wne_ssp):

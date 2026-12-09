@@ -70,13 +70,54 @@ def _is_compile_time_eval(node: ast.AST) -> bool:
     return False
 
 
-def _unguarded_jnp_calls(func: ast.FunctionDef) -> list[int]:
-    """Line numbers of jnp calls not lexically inside a compile-time-eval block."""
-    guarded: set[int] = set()
-    for sub in ast.walk(func):
-        if _is_compile_time_eval(sub):
-            guarded.update(id(inner) for inner in ast.walk(sub))
-    return [sub.lineno for sub in ast.walk(func) if _is_jnp_call(sub) and id(sub) not in guarded]
+_NESTED_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
+
+
+def _executed_nodes(func: ast.FunctionDef | ast.AsyncFunctionDef) -> list[ast.AST]:
+    """Nodes that run when ``func`` runs.
+
+    Nested function and lambda bodies are skipped (their decorators and defaults run now, so
+    those are kept), and so are compile-time-eval blocks, where every ``jnp`` call is concrete.
+    """
+    found: list[ast.AST] = []
+    stack: list[ast.AST] = list(func.body)
+    while stack:
+        node = stack.pop()
+        found.append(node)
+        if _is_compile_time_eval(node):
+            continue
+        if isinstance(node, _NESTED_SCOPES):
+            stack.extend(getattr(node, "decorator_list", []))
+            stack.extend(node.args.defaults)
+            stack.extend(d for d in node.args.kw_defaults if d is not None)
+            continue
+        stack.extend(ast.iter_child_nodes(node))
+    return found
+
+
+def _unguarded_jnp_calls(func: ast.FunctionDef | ast.AsyncFunctionDef, _seen=None) -> list[int]:
+    """Line numbers of jnp calls that run inside ``func`` and are not compile-time-eval guarded.
+
+    Follows direct calls by name to nested functions defined in ``func`` (a helper called
+    while the loader builds). Does not follow calls to functions defined elsewhere, to
+    functions passed as values, or to closures returned from ``func``: those are gaps.
+    """
+    seen: set[int] = set() if _seen is None else _seen
+    seen.add(id(func))
+    nodes = _executed_nodes(func)
+    local = {n.name: n for n in nodes if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)}
+    lines: list[int] = []
+    for node in nodes:
+        if _is_jnp_call(node):
+            lines.append(node.lineno)
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id in local
+            and id(local[node.func.id]) not in seen
+        ):
+            lines.extend(_unguarded_jnp_calls(local[node.func.id], seen))
+    return lines
 
 
 def _violations() -> list[str]:
@@ -116,6 +157,27 @@ def test_scan_flags_unguarded_jnp_and_accepts_guarded(tmp_path, monkeypatch):
     hits = mod._violations()
     assert len(hits) == 1
     assert hits[0].endswith(" bad")
+
+
+def test_scan_follows_direct_calls_but_not_returned_closures(tmp_path, monkeypatch):
+    """A helper called at build time is flagged; jnp only inside a returned closure is not."""
+    import tests.contract.test_cached_loaders_return_host_arrays as mod
+
+    (tmp_path / "planted.py").write_text(
+        "import functools\nimport jax.numpy as jnp\n"
+        "@functools.cache\ndef called_helper():\n"
+        "    def helper():\n        return jnp.array([1.0])\n"
+        "    return helper()\n"
+        "@functools.cache\ndef returned_closure():\n"
+        "    def closure(x):\n        return jnp.asarray(x)\n"
+        "    return closure\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(mod, "SRC", tmp_path)
+    monkeypatch.setattr(mod, "ALLOWLIST", {})
+    hits = mod._violations()
+    assert len(hits) == 1
+    assert hits[0].endswith(" called_helper")
 
 
 _COLD_JIT_SCRIPT = """
