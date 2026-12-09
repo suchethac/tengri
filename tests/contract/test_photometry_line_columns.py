@@ -191,8 +191,15 @@ def test_one_amplitude_reproduces_the_line_in_both_channels():
 
     wave = np.linspace(4000.0, 8000.0, 4001)
     catalog = LineList.from_names(["Hgamma"])
+    # A library with 1 A nodes: a line narrower than a node is rendered at the node, which moves
+    # the integral of F_nu over wavelength by (lambda_node / lambda_line)^2 - 1.
     fitter, _term, _physical, preds = _joint_setup(
-        None, eline="marginalized", catalog=catalog, prior_sigma=SIGMA, wave_obs=wave
+        None,
+        eline="marginalized",
+        catalog=catalog,
+        prior_sigma=SIGMA,
+        wave_obs=wave,
+        ssp=fixtures.fine_ssp(),
     )
     design = np.asarray(preds.eline_design)
     n_phot = len(fixtures.BANDS)
