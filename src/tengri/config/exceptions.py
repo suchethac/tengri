@@ -121,6 +121,20 @@ class ConfigError(TengriError, ValueError):
     """
 
 
+class IonizingSegmentCoverageError(ConfigError):
+    """The SSP's Lyman continuum is too coarsely sampled for the ionizing-shape fit.
+
+    Cue's four-segment fit needs at least two wavelength points in each of the segments
+    1-228, 228-353, 353-504 and 504-912 A. A grid with fewer points in one of them cannot
+    give a shape, so the build is refused. Raised at build time, not inside a jitted call.
+
+    Parameters
+    ----------
+    message : str
+        Human-readable reason, naming the segments, the pixel counts and the fix.
+    """
+
+
 class PrecomputeRefusal(ConfigError):
     """A precompute table declines a configuration it cannot serve exactly.
 

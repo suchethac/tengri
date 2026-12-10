@@ -51,6 +51,7 @@ References
 from __future__ import annotations
 
 import functools
+import itertools
 from typing import NamedTuple
 
 import jax
@@ -59,6 +60,7 @@ import numpy as np
 from jax.scipy.special import logsumexp
 
 from tengri.components.nebular._constants import _C_AA, _H_PLANCK
+from tengri.config.exceptions import IonizingSegmentCoverageError
 from tengri.utils.scale import LN10 as _LN10
 
 #: Newton iterations of the scalar slope root, from the least-squares start. Measured on
@@ -138,15 +140,26 @@ def ionizing_layout(wave: np.ndarray, edges: np.ndarray) -> IonizingLayout:
     IonizingLayout
         Pixel bounds and per-segment constants, as the reference fit takes them
         (a segment holds the pixels from one edge up to the next).
+
+    Raises
+    ------
+    IonizingSegmentCoverageError
+        If a segment holds fewer than two wavelength points. The check is pure NumPy, so
+        the build runs it before any JAX work.
     """
     wave = np.asarray(wave, dtype=np.float64)
     edges = np.asarray(edges, dtype=np.float64)
-    ind_bin = np.array([np.max(np.where(wave <= e)[0]) for e in edges[1:]]) + 1
+    ind_bin = np.array([np.max(np.where(wave <= e)[0], initial=-1) for e in edges[1:]]) + 1
     ind_bin = np.insert(ind_bin, 0, 0)
     counts = np.diff(ind_bin)
     if np.any(counts < 2):
-        raise ValueError(
-            f"every ionizing segment needs at least two pixels; got {counts.tolist()}"
+        segments = ", ".join(f"{lo:.0f}-{hi:.0f}" for lo, hi in itertools.pairwise(edges))
+        raise IonizingSegmentCoverageError(
+            "the ionizing-shape fit needs at least two SSP wavelength points in each "
+            f"segment ({segments} A); this grid has {counts.tolist()} points in them. "
+            "Its Lyman continuum is too coarsely sampled. Use an SSP with a densely "
+            "sampled Lyman continuum below 912 A, e.g. fsps_mist_c3k_a_chabrier or "
+            "fsps_prsc_miles_chabrier."
         )
     n_max = int(counts.max())
     seg_index = np.zeros((4, n_max), dtype=np.int32)

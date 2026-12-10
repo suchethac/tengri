@@ -1475,9 +1475,7 @@ class CueBackend(NebularBackendDefaults):
         # Measured: compiled FLOPs with the share vs zeroed differ by 0.0009% (per_age exact).
         if call.get("ssp_lnu_ion") is None or call.get("ssp_weights") is None:
             return jnp.zeros(())
-        if call.get("ssp_log_nion") is None or all(
-            call.get(k) is not None for k in IONSPEC_NAMES
-        ):
+        if call.get("ssp_log_nion") is None or all(call.get(k) is not None for k in IONSPEC_NAMES):
             return jnp.zeros(())
         # gas_logz is not read here, so the scalar log_z is a placeholder.
         out = self._compute_weighted_cue_params(
@@ -1635,6 +1633,13 @@ class CueBackend(NebularBackendDefaults):
                 "  2. Keep this SSP and drop neb={'type': 'cue'}: the\n"
                 "     baked-in nebular backend already models the lines."
             )
+
+        # Segment coverage for the four-segment ionizing fit (IonizingSegmentCoverageError),
+        # run here so a coarse Lyman continuum fails at build, not on the first forward call.
+        from tengri.components.nebular.ionizing_fit import ionizing_layout
+        from tengri.components.nebular.ionizing_spectrum import SEGMENT_EDGES
+
+        ionizing_layout(np.asarray(ssp_data.ssp_wave, dtype=np.float64), np.asarray(SEGMENT_EDGES))
 
         ssp_flux_np = np.array(ssp_data.ssp_flux)
         self._alpha_fe_table_node = None
@@ -2192,7 +2197,8 @@ class CueBackend(NebularBackendDefaults):
             ssp_log_ages_yr,
             log_z,
             neb_logZ_gas=neb_logZ_gas,
-            ssp_lnu_ion=ssp_lnu_ion, ssp_log_nion=ssp_log_nion,
+            ssp_lnu_ion=ssp_lnu_ion,
+            ssp_log_nion=ssp_log_nion,
         )
         gas = dict(gas_logu=neb_logU, gas_logn=gas_logn, gas_logno=gas_logno, gas_logco=gas_logco)
         # Stacked on the last axis: (7,) for the composite, (n_group, 7) for grouped modes.
