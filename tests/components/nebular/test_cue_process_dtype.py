@@ -94,6 +94,8 @@ _NET_LOGQION = 50.0
 #: across those two versions, so the spread sits in the JAX/XLA spectrum and gradient path,
 #: not in Cue. The bounds below are about 3x those measurements. The platform (macOS against
 #: Linux CI) may add to the spread; the Linux CI run is the check of these bounds.
+# Re-recorded: #3604: one Gaussian line profile everywhere, owner ruling. Recorded on macOS at
+# the .venv JAX (0.11.1, not CI's pinned 0.12.0), by running the generator twice, bit-identical.
 _X64_OFF_REFERENCE = (
     Path(__file__).resolve().parents[2] / "regression" / "precision" / "fixtures"
     / "cue_x64_off_reference.npz"

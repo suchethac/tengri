@@ -1164,6 +1164,10 @@ def _line_flux_schema(fitter: Fitter):
     lf = fitter._resolved_line_fluxes()
     if lf is None:
         return None
+    from tengri.observation.eline_marginalization import refuse_ambiguous_declared_lines
+
+    # Built here, outside the trace: the schema's wavelengths are concrete, the block's are not.
+    refuse_ambiguous_declared_lines(getattr(fitter.model, "observation", None), lf.wavelengths)
     return (
         jnp.asarray(lf.wavelengths),
         _resolve_measured_line_defs(fitter.model, has_line_fluxes=True),

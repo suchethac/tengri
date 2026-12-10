@@ -17,7 +17,7 @@ import numpy as np
 import pytest
 
 import tengri
-from tengri import Fixed, Observation, SEDModel, Spectroscopy, recipes
+from tengri import Fixed, LineTreatment, Observation, SEDModel, Spectroscopy, recipes
 from tengri.observation.line_list import LineList
 
 pytestmark = pytest.mark.regression_bug
@@ -38,16 +38,20 @@ def _model(ssp, group_width):
     spectroscopy = Spectroscopy(
         wave_obs=jnp.linspace(4500.0, 7500.0, 50),
         resolution=1500.0,
-        eline_mode="marginalized",
-        eline_catalog=LineList.default_uv(),
-        eline_prior_sigma=1.0e-14,
-        eline_kinematics={"lya": {"lines": ["Lya"]}},
     )
     recipe = dict(recipes.star_forming_photometry(), redshift=Fixed(_Z))
     recipe["igm"] = {"type": "inoue14"}
     return SEDModel.build(
         ssp_data=ssp,
-        observation=Observation(spectroscopy=spectroscopy),
+        observation=Observation(
+            spectroscopy=spectroscopy,
+            line_treatment=LineTreatment(
+                mode="marginalized",
+                catalog=LineList.default_uv(),
+                prior_sigma=1.0e-14,
+                kinematics={"lya": {"lines": ["Lya"]}},
+            ),
+        ),
         eline_sigma_kms_lya=Fixed(group_width),
         **recipe,
     )
