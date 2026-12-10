@@ -87,3 +87,7 @@ which reproduces the previous files to the bit. Against the previous files the
 largest node-by-node relative change is 2.5e-6 (casey2012, graybody) and
 3.1e-6 (modified_blackbody), 1.5e-8 of the peak at most; no node moved between
 zero and non-zero. The other eight golden files are unchanged.
+
+## Re-frozen 2026-12-11 (float64 node wavelengths in the resampler)
+
+`astrodust.npy` is re-frozen under jax 0.12.1 / jaxlib 0.12.1 / numpy 2.5.5 (macOS arm64, CI-pin environment). The reason: `resample_template` now promotes the template node wavelengths, the query wavelengths and the flux to float64 before the log, so the last bits of the float32 astrodust wavelengths (`wavelength_um * 1e4`) no longer move the SED. Measured move against the previous file: max relative change 5.32e-6 on nonzero elements (3.73e-6 of the peak); two captures are bit-identical. Every other golden file is unchanged.
