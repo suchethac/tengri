@@ -1562,7 +1562,7 @@ class Posterior:
           ──────────────────────────────────────────────────────────────────────────
           ...
         """
-        sep = "─" * 66
+        sep = "─" * (66 if self.samples is None else 76)
         lines: list[str] = []
         n_samples = "MAP" if self.samples is None else next(iter(self.samples.values())).shape[0]
         lines.append(
