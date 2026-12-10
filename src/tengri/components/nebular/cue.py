@@ -1771,6 +1771,7 @@ class CueBackend(NebularBackendDefaults):
         logq = np.asarray(table["logqion_table"], dtype=np.float64)  # (n_met, n_age)
         dt = np.where(counted, np.gradient(10.0**ages), 0.0)
         q = np.where(np.isfinite(logq), 10.0 ** (logq - np.nanmax(logq)), 0.0) * dt[None, :]
+        # Zero is legitimate: a row with no ionizing photons has all-zero shares (none flagged).
         share = q / np.maximum(q.sum(axis=1, keepdims=True), np.finfo(np.float64).tiny)
         carries = share >= _BOX_CHECK_MIN_QH_SHARE
         lgmet_np = np.asarray(self._ssp_lgmet)
