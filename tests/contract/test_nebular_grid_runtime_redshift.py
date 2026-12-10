@@ -85,7 +85,13 @@ def _model_free_z(ssp, dust=None):
             },
             dust_attenuation=dust_config,
             dust_emission={"type": "dale2014", "all_params": Fixed(DEFAULT)},
-            neb={"type": "cue", "all_params": Fixed(DEFAULT), "neb_logU": Uniform(-3.5, -2.0)},
+            # The per-age grid refuses a free redshift; these tests pin the composite grid.
+            neb={
+                "type": "cue",
+                "ionizing_combine": "composite",
+                "all_params": Fixed(DEFAULT),
+                "neb_logU": Uniform(-3.5, -2.0),
+            },
         )
 
     _FREE_Z_CACHE[cache_key] = model
