@@ -143,6 +143,8 @@ def _build(ssp, obs, mode, *, sfh, dust, neb=None, emission=False, approx=None, 
         kwargs["approx"] = approx
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
+        # Keep the grouped-fallback warning visible to the autouse fixture (later filter wins).
+        warnings.filterwarnings("always", message=_FALLBACK_TEXT)
         return SEDModel.build(
             ssp_data=ssp,
             observation=obs,
@@ -181,11 +183,11 @@ def _objective(kind, names=_PROPERTY_NAMES):
     def spec(model, p):
         f = model.predict(p).spectrum()
         w = jnp.linspace(0.5, 1.5, f.shape[-1])
-        return jnp.sum(w * f) / jnp.sum(f)
+        return jnp.sum(w * f) / jnp.sum(f) + jnp.log10(jnp.sum(f))
 
     def joint(model, p):
         o = model.predict_observables(p)
-        return jnp.sum(jnp.log10(o.phot_fnu)) + jnp.sum(o.spec_fnu) / jnp.sum(o.spec_fnu)
+        return jnp.sum(jnp.log10(o.phot_fnu)) + jnp.sum(jnp.log10(o.spec_fnu))
 
     def props(model, p):
         d = model.predict_properties(p, names=names)
