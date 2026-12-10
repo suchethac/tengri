@@ -417,7 +417,7 @@ def test_marginalized_lines_with_a_centered_prior_are_refused():
             _data_args=fitter._data_args,
             data_type=fitter.data_type,
         )
-        with pytest.raises(ValueError, match="eline_prior_type='flat' only"):
+        with pytest.raises(ValueError, match="supports prior_type='flat' only"):
             _fitted_line_sibling(stub)
 
 
