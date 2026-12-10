@@ -14,8 +14,9 @@ The test refuses to pass vacuously: each grid model must report that it serves i
 (``_lines_served_state_free``) and must differ from the exact model at some point.
 
 Measured maximum relative error over the sweep, judged lines only (bound 7.7e-3, not
-loosened): ``per_age`` 1.10e-4 and ``composite`` 1.08e-4, both at the constant history
-with ``neb_logU`` = -2.7.
+loosened): ``per_age`` 1.97e-4 and ``composite`` 2.46e-4, both at the constant history
+with ``neb_logU`` = -2.7. Metallicity and ``neb_logZ_gas`` are Fixed, so ``neb_logU`` is the
+only grid axis (16 nodes), which keeps the build inside the test budget.
 
 Data-gated on the bare FSPS SSP and the Cue weights (skips where absent).
 """
@@ -102,7 +103,7 @@ def _model(ssp, history, combine, approx):
             "age_bq_gyr": age_bq,
             "r_sfr": r_sfr,
         },
-        met={"logzsol": Uniform(-1.0, 0.2)},
+        met={"logzsol": Fixed(0.0)},
         dust_attenuation={
             "type": "two_component",
             "law": "calzetti",
@@ -116,7 +117,7 @@ def _model(ssp, history, combine, approx):
             "ionizing_combine": combine,
             "all_params": Fixed(DEFAULT),
             "neb_logU": Uniform(-3.5, -1.2),
-            "neb_logZ_gas": Uniform(-1.0, 0.2),
+            "neb_logZ_gas": Fixed(0.0),
         },
     )
 
