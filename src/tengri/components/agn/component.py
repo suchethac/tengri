@@ -183,8 +183,9 @@ class AGNSEDComponentConfig(SEDComponentConfig):
         AGN model registry key. One of ``"multicolor_agn"`` (Kubota & Done
         outer-zone disc + 2-T torus), ``"kubota_done_full"`` (full 3-zone
         disc), ``"adaf"``, ``"unified_nlr_blr"``, ``"skirtor"``,
-        ``"silva04"``, ``"cat3d_wind"``, ``"relagn"``, ``"qsogen"``, or
-        ``"composable"`` (block-composed via the selectors below).
+        ``"silva04"``, ``"cat3d_wind"``, ``"relagn"``, ``"qsogen"``, the
+        experimental ``"lyu2018"``, ``"lyu2018_wdd"``, or ``"lyu2018_hdd"``,
+        or ``"composable"`` (block-composed via the selectors below).
         Default ``"multicolor_agn"``.
     agn_disc_block, agn_nlr_block, agn_blr_block, agn_feii_block,
     agn_torus_block, agn_attenuation_block : str
@@ -256,6 +257,7 @@ class AGNSEDComponentState(SEDComponentState):
     #: BandSpec the cached passbands are integrated with (convention, sub-band scheme).
     band_spec: Any | None = None
     skirtor_templates: Any | None = None
+    lyu2018_templates: Any | None = None
     #: :class:`BlockTemplates` (``templates`` maps ``"<category>/<name>"`` to each selected
     #: block's pytree; ``declines`` carries every loader that could not read its file).
     #: See ``collect_block_templates``.
@@ -726,6 +728,7 @@ class AGNSEDComponent(TemplateThreading):
         filter_waves = None
         filter_trans = None
         skirtor_templates = None
+        lyu2018_templates = None
 
         if approx.get("wave_precomp") and filters is not None:
             if bands is None:
@@ -752,6 +755,12 @@ class AGNSEDComponent(TemplateThreading):
                 # itself. Any other failure (a corrupt grid) propagates.
                 pass
 
+        from tengri.components.agn.lyu2018 import LYU2018_AGN_FAMILIES, load_lyu2018_templates
+
+        if self.config.model in LYU2018_AGN_FAMILIES:
+            family = LYU2018_AGN_FAMILIES[self.config.model]
+            lyu2018_templates = load_lyu2018_templates(family)
+
         # Composable-block template libraries. Driven by the block recipe, NOT
         # by ``config.model``: ``composable`` is the default in the build
         # grammar, so a gate on ``model == "skirtor"`` publishes nothing for
@@ -765,6 +774,7 @@ class AGNSEDComponent(TemplateThreading):
             filter_trans=filter_trans,
             band_spec=bands if filter_waves is not None else None,
             skirtor_templates=skirtor_templates,
+            lyu2018_templates=lyu2018_templates,
             block_templates=block_templates,
             torus_below_index=torus_below_index,
             torus_master_wave=wave_grid if torus_below_index is not None else None,
@@ -854,6 +864,11 @@ class AGNSEDComponent(TemplateThreading):
         # time and bakes it in.
         if agn_data.get("blocks"):
             agn_kwargs["template_state"] = agn_data["blocks"]
+        lyu2018_templates = agn_data.get("lyu2018")
+        if lyu2018_templates is None:
+            lyu2018_templates = getattr(self._state, "lyu2018_templates", None)
+        if lyu2018_templates is not None:
+            agn_kwargs["templates"] = lyu2018_templates
         # The composable runner's build-time library index set, when the chain built one for
         # this grid; without it the runner takes the dense traced path.
         below_index = getattr(self._state, "torus_below_index", None)
