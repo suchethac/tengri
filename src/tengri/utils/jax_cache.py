@@ -420,9 +420,11 @@ def repair_orphaned_atimes(cache_dir: str | os.PathLike[str] | None = None) -> i
     for key in orphaned_entries(target):
         try:
             mtime_ns = os.stat(os.path.join(target, f"{key}{_CACHE_SUFFIX}")).st_mtime_ns
-            (target / f"{key}{_ATIME_SUFFIX}").write_bytes(
-                mtime_ns.to_bytes(_ATIME_BYTES, _ATIME_BYTEORDER)
-            )
+            marker = target / f"{key}{_ATIME_SUFFIX}"
+            marker.write_bytes(mtime_ns.to_bytes(_ATIME_BYTES, _ATIME_BYTEORDER))
+            # The marker's own mtime feeds trim_cache's recency: a "now" stamp would
+            # hide every entry JAX wrote without a marker behind the grace period (#3623).
+            os.utime(marker, ns=(mtime_ns, mtime_ns))
         except OSError:
             # Raced with another process's put or eviction. Both outcomes are
             # benign, and one unrepairable entry must not abandon the rest.

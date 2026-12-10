@@ -158,3 +158,32 @@ def test_compile_survives_entry_deleted_between_exists_and_read(monkeypatch, tmp
         out = jax.jit(f)(2.0).block_until_ready()
     assert hit and float(out) == 7.0
     assert any("Error reading persistent compilation cache" in str(x.message) for x in w)
+
+
+def _fill_uncapped(d, n, age_s=3600):
+    """Entries as uncapped JAX writes them: ``-cache`` only, ``i`` s apart, ``age_s`` old."""
+    base = time.time() - age_s
+    for i in range(n):
+        p = d / f"k{i:03d}-cache"
+        p.write_bytes(b"x" * ENTRY)
+        os.utime(p, (base + i, base + i))
+
+
+def test_import_trims_entries_jax_wrote_without_atime_markers(monkeypatch, tmp_path):
+    """Repair must not restamp old entries as just-used and hide them from the trim (#3623)."""
+    monkeypatch.setattr(jax_cache, "_ENABLED_DIR", None)
+    monkeypatch.delenv("TENGRI_DISABLE_JAX_CACHE", raising=False)
+    _fill_uncapped(tmp_path, 40)  # 40 000 B, no markers, an hour old
+    jax_cache.enable_persistent_cache(tmp_path, max_size_bytes=30_000)
+    assert jax_cache.cache_size_bytes(tmp_path) <= 24_000
+    survivors = {p.name for p in tmp_path.glob("k*-cache")}
+    assert "k000-cache" not in survivors and "k039-cache" in survivors
+
+
+def test_repaired_marker_carries_the_artifacts_mtime(tmp_path):
+    _fill_uncapped(tmp_path, 3)
+    assert jax_cache.repair_orphaned_atimes(tmp_path) == 3
+    for i in range(3):
+        cache, marker = tmp_path / f"k{i:03d}-cache", tmp_path / f"k{i:03d}-atime"
+        stamp = int.from_bytes(marker.read_bytes(), "little")
+        assert stamp == cache.stat().st_mtime_ns == marker.stat().st_mtime_ns
