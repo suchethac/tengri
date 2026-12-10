@@ -10,7 +10,9 @@ FREE = "FREE"
 
 PROVENANCE = (
     "baselined 2026-12-10 on tengri origin/main 4946e158a (includes #3715 and #3718, the "
-    "importance batch fix), jax 0.11.1, Apple M4 Pro, 14 cores, shared and loaded. "
+    "importance batch fix); quickstart_sdss re-baselined on origin/main 77cb5d5fb (includes "
+    "#3745 mcmc_hmc defaults, which fix #3714), jax 0.11.1, Apple M4 Pro, 14 cores, shared and "
+    "loaded. "
     "Identical runs varied by up to 1.6x in peak RSS on this machine; baselines are the maximum "
     "of the measured runs. "
     "photoz_hst_irac not baselined: child killed by the machine memory guard at 6.2-6.7 GB on "
@@ -80,8 +82,7 @@ CASES = (
         SDSS,
         0.05,
         posterior="mcmc_hmc",
-        baseline=Baseline(cpu_seconds=922.3, peak_rss_gb=4.83, map_iters=37),
-        posterior_xfail_issue=3714,
+        baseline=Baseline(cpu_seconds=1876.2, peak_rss_gb=3.73, map_iters=37),
     ),
     UseCase(
         "uv_to_mir",
