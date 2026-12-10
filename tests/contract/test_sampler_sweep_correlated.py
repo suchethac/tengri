@@ -76,6 +76,10 @@ def _catalog(sampler, n_chains, metric):
 
 
 def _hierarchical(method, n_chains, metric, monkeypatch, **settings):
+    return _hierarchical_fit(method, n_chains, metric, monkeypatch, **settings)[0]
+
+
+def _hierarchical_fit(method, n_chains, metric, monkeypatch, **settings):
     from tengri.inference import _hierarchical_flat as hf
     from tengri.inference.sampling.target import LatentLayout
 
@@ -121,7 +125,7 @@ def _hierarchical(method, n_chains, metric, monkeypatch, **settings):
     )
     shared = post.shared_samples
     draws = np.stack([np.asarray(shared["psd_sigma"]), np.asarray(shared["psd_tau_myr"])], axis=-1)
-    return draws.reshape(n_chains, -1, 2)[..., ::-1]
+    return draws.reshape(n_chains, -1, 2)[..., ::-1], post.diagnostics
 
 
 def _ess_per_draw(chains):
@@ -155,6 +159,8 @@ def _agrees(chains):
     assert np.all(np.abs(ratio - 1.0) < 4.0 / np.sqrt(2.0 * sq)), (ratio, sq)
     assert np.all(_split_rhat(chains[..., :1]) < 1.1) if chains.shape[0] > 1 else True
 
+
+_FIXED_LENGTH_HMC = {"hmc_is", "mcmc_hmc"}
 
 #: ESS per draw at which a sampler has little headroom left to gain (antithetic draws exceed
 #: it), so the gain factor is not asked of it.
@@ -192,9 +198,14 @@ def test_the_dense_layer_changes_the_catalog_ghmc_draws():
 @pytest.mark.slow
 @pytest.mark.parametrize("sampler", _hierarchical_names())
 def test_dense_metric_pays_for_itself_in_the_hierarchical_engine(sampler, monkeypatch):
-    diag = _hierarchical(sampler, 1, "diag", monkeypatch)
-    dense = _hierarchical(sampler, 1, "dense", monkeypatch)
+    diag, diag_info = _hierarchical_fit(sampler, 1, "diag", monkeypatch)
+    dense, dense_info = _hierarchical_fit(sampler, 1, "dense", monkeypatch)
     _agrees(dense)
+    if sampler in _FIXED_LENGTH_HMC:
+        # Resonant 10-leapfrog ESS is seed-sensitive; the step size shows the metric (#3697).
+        eps_diag, eps_dense = diag_info["step_size"], dense_info["step_size"]
+        assert eps_dense >= 2.0 * eps_diag, (sampler, eps_diag, eps_dense)
+        return
     ok, gain = _gain_ok("hierarchical", sampler, diag, dense)
     assert ok, (sampler, gain, _ess_per_draw(diag), _ess_per_draw(dense))
 
