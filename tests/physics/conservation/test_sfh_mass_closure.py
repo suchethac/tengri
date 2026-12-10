@@ -22,8 +22,8 @@ pytestmark = pytest.mark.conservation
 ZS = (0.0, 2.0)
 LOG_MASSES = (8.0, 11.0)
 KERNELS = ("cic", "dsps")
-#: Measured closure is far below this bound; it is the float64 quadrature floor of the
-#: published history, not a physics allowance.
+#: Relative closure bound. The mass correction and the published grid both run in float64,
+#: so the closure is set by quadrature, not by a physics allowance.
 RTOL = 1e-6
 
 #: Families the grammar refuses alone, with the registry's own refusal message. Each
