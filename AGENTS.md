@@ -39,25 +39,27 @@ changes are scoped, proven and landed here; that is sections 3 to 6.
 git clone https://github.com/suchethac/tengri.git && cd tengri
 python -m venv .venv
 .venv/bin/pip install -e ".[dev]"
-export JAX_PLATFORMS=cpu          # Apple GPU (Metal) gives wrong test results
+export JAX_PLATFORMS=cpu          # Apple GPU (Metal) gives wrong test results; agents whose shell
+                                  # does not persist prefix each command with JAX_PLATFORMS=cpu
 ```
 
 - One small SSP grid is tracked in git under `data/`. The default library,
   `mist_c3k_hr_chabrier_wNE`, is downloaded on demand; CI fetches it with
   `python -c "from tengri._data_setup import download_ssp; download_ssp('mist_c3k_hr_chabrier_wNE')"`.
+  Run it once locally too: tests and examples that use the default library need it.
 - Tests that need a grid you do not have skip. A skip is not a pass: say in the PR
   which tests skipped on your machine (section 6).
 - Never set `JAX_ENABLE_X64=0` for pytest (`CLAUDE.md`, "Code style").
-- Agents working in parallel use one git worktree per task, created from
-  `origin/main`, and never share a working tree.
+- One clone is enough for one task at a time. Several agents working at once
+  each get their own git worktree of that clone, created from `origin/main`.
 
 ## 3. Route of a change
 
 1. **Pick work that is free.** Read the whole issue thread, its last comment, and
-   the open PRs that mention it. If someone has claimed it, pick something else.
-   Comment "taking this" on the issue before you start.
-2. **Check the issue is still true.** Open issues lag the code: in one sweep 7 of
-   60 were already fixed on `main`. Reproduce the defect on current `origin/main`
+   the open PRs that mention it. If someone else has claimed it, pick something else.
+   An issue assigned to you is yours. Comment "taking this" before you start.
+2. **Check the issue is still true.** Open issues lag the code, and some are
+   already fixed on `main`. Reproduce the defect on current `origin/main`
    and search `CHANGELOG.md` and `changelog.d/` for the issue number first.
 3. **Read the precedent.** Search closed PRs and issues in the same area before
    designing a fix. Many conventions that look odd were decided on purpose
@@ -66,12 +68,11 @@ export JAX_PLATFORMS=cpu          # Apple GPU (Metal) gives wrong test results
    the fix.
 5. **Branch from `origin/main`** (`fix/…`, `feat/…`, `docs/…`, `test/…`). Local
    `main` is often behind; always `git fetch` and read `origin/main`.
-6. **Add `changelog.d/<PR-or-slug>.md`** if a user can see the change. Never edit
+6. **Add a changelog fragment** if a user can see the change: `changelog.d/<slug>.md`,
+   named after the branch, since the PR number does not exist yet. Never edit
    `CHANGELOG.md`.
 7. **Open the pull request ready for review, not as a draft.** A draft runs the
-   `lint`, `smoke` and `security` gates only and skips every test shard. Apply at
-   least one `area:*` label (table in `CLAUDE.md`); from a fork, where you cannot
-   label, list the labels you want in the PR body.
+   `lint`, `smoke` and `security` gates only and skips every test shard. Label it ("Labels" below).
 8. **Fill the PR body with evidence** (section 5). Write one closing keyword per
    issue: `Closes #12, closes #13`. "Closes #12 and #13" closes only the first.
 9. **Stay with the PR.** Read the CI result for the exact head SHA, answer review
@@ -97,13 +98,15 @@ git fetch origin
 git switch -c fix/short-description origin/main
 # ... test first, then the fix, then changelog.d/<slug>.md ...
 git push -u origin fix/short-description
-gh pr create --base main --title "fix: what is now right (#1234)" \
+gh pr create --base main --title "fix: what is now right" \
   --label bug --label area:nebular --body-file pr.md      # body follows the PR template
 gh pr checks --watch                                      # the verdict for this head SHA
 ```
 
 The title is a conventional commit (`feat`, `fix`, `refactor`, `docs`, `test`,
-`chore`, `perf`, `ci`) because the squash-merge makes it the commit on `main`.
+`chore`, `perf`, `ci`) because the squash-merge makes it the commit on `main`; GitHub appends the PR
+number. Keep `issue.md` and `pr.md` outside the repository or delete them; they
+are never committed.
 
 ### Labels
 
@@ -137,8 +140,9 @@ These are standing rulings. Each has cost a re-do when ignored.
 - **Fix the whole class.** Before editing, list every sibling the defect reaches:
   every caller of the function, every registered model of the same kind, every
   prediction path (exact, `WavePrecomp`, `SpectrumPrecomp`, `FeaturePrecomp`,
-  batched catalog, float32). Fix all of them in one PR and add one sweep test that
-  enumerates the registry, so a future sibling is covered when it is registered.
+  batched catalog, float32), every input path (single object, catalog). Fix all
+  of them in one PR. Where the siblings come from a registry, add one sweep test
+  that enumerates it, so a future sibling is covered when it is registered.
 - **Treat issues as symptoms.** Several issues with one mechanism get one PR that
   names the mechanism. Sweep recent issues and open PRs in the area before
   starting, and say in the PR which ones it folds in.
@@ -211,9 +215,9 @@ and check whether an issue exists).
 
 | Diff touches | Run locally, on the branch merged with `origin/main` |
 |---|---|
-| docs only | the lint and docs guards; the Sphinx build if a docstring or published page changed |
-| tests only | the changed test files, plus `ruff` |
-| `src/` | the test files that import or exercise each changed module (`grep -rl <module> tests/`), the callers of every changed function, and the registry-sweep contract tests for that area; a slow-tier file only when the diff touches what it integrates |
+| docs only | the `lint` and `smoke` steps (the two `sed` commands in the PR template print them); the Sphinx build if a docstring or published page changed |
+| tests only | the changed test files, plus `ruff check src/ tests/` and `ruff format --check src/ tests/` |
+| `src/` | `ruff` as above, the test files that import or exercise each changed module (`grep -rl <module_name> tests/`, e.g. `grep -rl linear_marginal tests/`), the callers of every changed function, and the registry-sweep contract tests for that area; a slow-tier file only when the diff touches what it integrates |
 | a band integral, a table, an interpolation | also the exact-versus-table contract tests under `tests/contract/`: these have parallel implementations and the cheap CI tier does not run them all |
 
 Running named files reliably:
@@ -234,7 +238,8 @@ Running named files reliably:
   in the `smoke` job, not `lint`.
 - A docstring change can pass every guard and still fail CI: the docs job runs
   Sphinx with warnings as errors. Build the docs once before the final push.
-- Add the `full-tests` label for the whole fast suite on a PR and `run-slow-tests`
+- A ready PR with no CI label runs the gates plus a cheap test tier chosen from
+  the diff. Add the `full-tests` label for the whole fast suite on a PR and `run-slow-tests`
   for the slow tier (a maintainer can add them for a fork PR). A red slow tier is
   often not the PR: check for a runner shutdown (exit 143), a step time limit, or
   the same failure on `main` before debugging your diff.
@@ -414,7 +419,9 @@ recommendation, the measurement behind it and the alternatives.
 - a new dependency, a new data file, anything large (`tools/check_file_sizes.py`);
 - CI workflow changes beyond wiring a new guard.
 
-Everything else: decide, state the assumption in the PR, keep going.
+Everything else: decide, state the assumption in the PR, keep going. When an
+issue leaves user-visible behavior open (raise or mask, which default), that is
+the first item above: post the proposal on the issue before writing the fix.
 
 ## 12. Working with coding agents
 
