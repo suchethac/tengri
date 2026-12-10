@@ -27,6 +27,11 @@ import numpy as np
 from tengri.inference.backends._psis import PSISResult, psis
 from tengri.observation.noise import multivariate_student_t_log_density
 
+# Rows of the target evaluated per batch. Peak memory is batch x per-draw forward
+# state; the number of draws does not set the peak. 64 measured 1.17x the warm time
+# of 256 on the small SSP (32 measured 1.45x), and bounds the default-SSP peak (#3715).
+DEFAULT_LOGDENSITY_BATCH = 64
+
 
 @dataclass(frozen=True)
 class StudentTProposal:
@@ -162,7 +167,9 @@ def _evaluate_logdensity_jit(logdensity_fn, positions, data_args, batch_size):
     return jax.lax.map(lambda x: logdensity_fn(x, data_args), positions, batch_size=batch_size)
 
 
-def evaluate_logdensity(logdensity_fn, positions, data_args, batch_size: int = 256) -> jnp.ndarray:
+def evaluate_logdensity(
+    logdensity_fn, positions, data_args, batch_size: int = DEFAULT_LOGDENSITY_BATCH
+) -> jnp.ndarray:
     """Evaluate a flat log-density at each row of ``positions``.
 
     Parameters
@@ -174,7 +181,7 @@ def evaluate_logdensity(logdensity_fn, positions, data_args, batch_size: int = 2
         Points to score.
     data_args : pytree
         Passed through to ``logdensity_fn``; traced, not closed over.
-    batch_size : int, default 256
+    batch_size : int, default DEFAULT_LOGDENSITY_BATCH (64)
         Rows evaluated per batch. Bounds the memory of the evaluation.
 
     Returns
@@ -248,7 +255,7 @@ def importance_sample(
     key: jax.Array,
     *,
     log_norm: float = 0.0,
-    batch_size: int = 256,
+    batch_size: int = DEFAULT_LOGDENSITY_BATCH,
 ) -> ImportanceResult:
     """Importance-sample the target ``exp(logdensity_fn + log_norm)`` with a Student-t proposal.
 
@@ -266,7 +273,7 @@ def importance_sample(
         PRNG key for the proposal draws.
     log_norm : float, default 0.0
         Constant added to the log-density before weighting.
-    batch_size : int, default 256
+    batch_size : int, default DEFAULT_LOGDENSITY_BATCH (64)
         Rows of the target evaluated per batch.
 
     Returns
