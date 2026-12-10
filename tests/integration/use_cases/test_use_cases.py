@@ -121,3 +121,42 @@ def test_shifted_truth_is_reported_through_the_same_child():
     shifted = run_case(HIGH_Z, truth_shift=1.0, seeds=(0,))
     assert shifted["error"] is None
     assert any("|pull|" in p for p in check_posterior(shifted, HIGH_Z))
+
+
+def _sampler_record(**seed_changes) -> dict:
+    seed = {
+        "seed": 0,
+        "rhat_max": 1.0,
+        "ess_min": 1000.0,
+        "divergences": 0,
+        "n_draws": 2000,
+        "pulls": {},
+        "edge_fraction": {},
+        "edge_unbounded": [],
+        **seed_changes,
+    }
+    return {"name": QUICKSTART.name, "error": None, "seeds": [seed], "mean_pull": {}}
+
+
+def test_divergence_bar_reports_only_above_one_percent():
+    assert any(
+        "30 divergences in 2000 draws" in p
+        for p in check_posterior(_sampler_record(divergences=30), QUICKSTART)
+    )
+    assert not check_posterior(_sampler_record(divergences=2), QUICKSTART)
+    assert any(
+        "not reported by the sampler" in p
+        for p in check_posterior(_sampler_record(divergences=None), QUICKSTART)
+    )
+
+
+def test_edge_fraction_bar_is_reported_only_when_set():
+    edged = dataclasses.replace(QUICKSTART, max_edge_fraction=0.2)
+    high = _sampler_record(edge_fraction={"sfh_dpl_log_total_mass": 0.52})
+    assert any(
+        "52% of sfh_dpl_log_total_mass draws within 5% of a prior bound on seed 0, bar 20%" in p
+        for p in check_posterior(high, edged)
+    )
+    low = _sampler_record(edge_fraction={"sfh_dpl_log_total_mass": 0.05})
+    assert not any("prior bound" in p for p in check_posterior(low, edged))
+    assert not any("prior bound" in p for p in check_posterior(high, QUICKSTART))

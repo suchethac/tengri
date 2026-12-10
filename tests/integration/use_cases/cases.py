@@ -73,6 +73,8 @@ class UseCase:
     posterior_xfail_issue: int | None = None
     extra: tuple[str, ...] = ()
     ssp: str | None = None
+    truth: dict[str, float] | None = None
+    max_edge_fraction: float | None = None
 
 
 CASES = (

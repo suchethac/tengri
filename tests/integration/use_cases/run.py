@@ -42,6 +42,8 @@ TAIL_LINES = 20
 IMPORTANCE_DRAWS = 2000
 RHAT_BAR = 1.01
 ESS_BAR = 400
+MAX_DIVERGENCE_FRACTION = 0.01
+EDGE_WIDTH = 0.05
 CHILD_ENV_KEYS = ("PATH", "HOME", "USER", "LANG", "TMPDIR", "TENGRI_DATA_DIR")
 
 
@@ -204,7 +206,11 @@ def _truth(case: UseCase, sed, key) -> dict:
     truth = sed.spec.sample(key)
     if case.true_redshift is not None:
         truth = {**truth, "redshift": case.true_redshift}
-    return truth
+    override = case.truth or {}
+    unknown = sorted(set(override) - set(truth))
+    if unknown:
+        raise ValueError(f"{case.name}: truth override for unknown parameter(s) {unknown}")
+    return {**truth, **override}
 
 
 def _mock(case: UseCase, sed, truth: dict, key):
@@ -345,9 +351,12 @@ def _seed(case: UseCase, sed, forward, seed: int, truth_shift: float, probe: boo
     loss_at_truth = float(loss_fn(_standardized(fitter, truth_fit), fitter._data_args))
     if case.posterior == "mcmc_hmc":
         post = fitter.run("mcmc_hmc")
+        div = post.diagnostics.get("n_divergent")
         extra = {
             "rhat_max": max(float(v) for v in post.rhat().values()),
             "ess_min": min(float(v) for v in post.effective_sample_size().values()),
+            "divergences": None if div is None else int(div),
+            "n_draws": int(np.size(post.samples[mass])),
         }
     else:
         import warnings
@@ -378,9 +387,25 @@ def _seed(case: UseCase, sed, forward, seed: int, truth_shift: float, probe: boo
         "chi2": _chi2(_predicted(case, sed, forward, map_post.params), mock.flux_obs, mock.noise),
         "n_data": int(np.size(mock.flux_obs)),
         "pulls": _pulls(post.samples, truth_fit, sed.spec.free_params),
+        **(_edges(sed.spec, post.samples) if case.max_edge_fraction is not None else {}),
         **extra,
     }
     return record, (_probe(case, sed, fitter, truth) if probe else {})
+
+
+def _edges(spec, samples) -> dict:
+    """Per free scalar with a finite prior: share of draws within EDGE_WIDTH of a bound."""
+    fractions, unbounded = {}, []
+    for name in spec.free_params:
+        if np.ndim(samples[name]) != 1:
+            continue
+        lo, hi = spec.get_distribution(name).bounds
+        if not (math.isfinite(lo) and math.isfinite(hi)):
+            unbounded.append(name)
+            continue
+        x, band = np.asarray(samples[name]), EDGE_WIDTH * (hi - lo)
+        fractions[name] = float(np.mean((x <= lo + band) | (x >= hi - band)))
+    return {"edge_fraction": fractions, "edge_unbounded": unbounded}
 
 
 def _pulls(samples, truth: dict, free: list[str]) -> dict[str, float]:
@@ -626,6 +651,14 @@ def check_posterior(record: dict, case: UseCase) -> list[str]:
                 problems.append(
                     f"{name}: min ESS {seed['ess_min']:.4g} on seed {s}, bar {ESS_BAR}"
                 )
+            div, n = seed["divergences"], seed["n_draws"]
+            if div is None:
+                problems.append(f"{name}: divergences not reported by the sampler on seed {s}")
+            elif div > MAX_DIVERGENCE_FRACTION * n:
+                problems.append(
+                    f"{name}: {div} divergences in {n} draws ({div / n:.1%}) on seed {s}, "
+                    f"bar {MAX_DIVERGENCE_FRACTION:.0%}"
+                )
         elif not seed["pareto_k"] <= seed["pareto_k_threshold"]:
             problems.append(
                 f"{name}: Laplace inadequate: k-hat {seed['pareto_k']:.3g} > "
@@ -655,6 +688,14 @@ def check_posterior(record: dict, case: UseCase) -> list[str]:
                     f"{name}: mean pull of {param} is {abs(mean):.3g} over {n} seeds, "
                     f"bar {mean_bar:.3g}"
                 )
+    if case.max_edge_fraction is not None:
+        for seed in seeds:
+            for param, frac in seed["edge_fraction"].items():
+                if frac > case.max_edge_fraction:
+                    problems.append(
+                        f"{name}: {frac:.0%} of {param} draws within {EDGE_WIDTH:.0%} of a prior "
+                        f"bound on seed {seed['seed']}, bar {case.max_edge_fraction:.0%}"
+                    )
     return problems
 
 
