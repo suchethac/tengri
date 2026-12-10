@@ -14708,8 +14708,8 @@ class SEDModel:
 
         Notes
         -----
-        Requires model to have filters configured (``filters=`` or
-        ``observation=`` in constructor).
+        Requires photometry: ``filters=`` or an ``observation=`` with photometry
+        in the constructor. A spectroscopy-only model uses :meth:`mock_spectrum`.
 
         Examples
         --------
