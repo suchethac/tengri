@@ -7,6 +7,7 @@ one-shot DeprecationWarning, and that it returns the same shape as before.
 
 from __future__ import annotations
 
+import re
 import warnings
 
 import jax.numpy as jnp
@@ -15,9 +16,8 @@ import pytest
 pytestmark = pytest.mark.contract
 
 
-@pytest.fixture
-def minimal_sed_model(synthetic_ssp_wide, simple_observation):
-    """Minimal SEDModel for testing."""
+def _build_minimal_model(ssp, observation, logzsol=-0.3):
+    """Build the minimal dpl SEDModel; ``logzsol`` is a Fixed pin."""
     from tengri import DEFAULT, FREE, Fixed, SEDModel
 
     # Fixed values here match the fixtures' hand-written "truth" dicts below
@@ -25,11 +25,11 @@ def minimal_sed_model(synthetic_ssp_wide, simple_observation):
     # declared Fixed, so met_logzsol/dust_tau_diff/dust_slope/redshift are
     # baked into the build instead of being spread into predict_photometry's
     # params at call time.
-    model = SEDModel.build(
-        ssp_data=synthetic_ssp_wide,
-        observation=simple_observation,
+    return SEDModel.build(
+        ssp_data=ssp,
+        observation=observation,
         sfh={"type": "dpl", "all_params": FREE},
-        met={"logzsol": Fixed(-0.3), "all_params": Fixed(DEFAULT)},
+        met={"logzsol": Fixed(logzsol), "all_params": Fixed(DEFAULT)},
         dust_attenuation={
             "law": "power_law",
             "type": "two_component",
@@ -41,7 +41,12 @@ def minimal_sed_model(synthetic_ssp_wide, simple_observation):
         neb={"type": "none"},
         redshift=Fixed(0.1),
     )
-    return model
+
+
+@pytest.fixture
+def minimal_sed_model(synthetic_ssp_wide, simple_observation):
+    """Minimal SEDModel for testing."""
+    return _build_minimal_model(synthetic_ssp_wide, simple_observation)
 
 
 @pytest.fixture
@@ -265,3 +270,101 @@ def test_fit_batch_verbose_false_silences_progress(minimal_sed_model, catalog_mu
     assert "galaxies done" not in out and "Galaxy" not in out, (
         f"verbose=False did not silence: {out!r}"
     )
+
+
+# ── output_dir resume must match the stored inputs (#3643 item 4) ──────
+
+FLUX_COLS = ["flux_u", "flux_g", "flux_r"]
+ERR_COLS = ["err_u", "err_g", "err_r"]
+
+
+def _fit_resumable(model, rows, out_dir, **kwargs):
+    kwargs.setdefault("method", "map")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return model.fit_batch(
+            rows,
+            flux_cols=FLUX_COLS,
+            err_cols=ERR_COLS,
+            output_dir=str(out_dir),
+            id_col="id",
+            verbose=False,
+            **kwargs,
+        )
+
+
+def _logm(post):
+    return float(post.params["sfh_dpl_log_total_mass"])
+
+
+@pytest.fixture
+def id_row(catalog_single_row):
+    return [{**catalog_single_row[0], "id": "g1"}]
+
+
+def test_fit_batch_resume_same_inputs_reuses_without_refit(
+    tmp_path, minimal_sed_model, id_row, monkeypatch
+):
+    from tengri.inference import fitter as fitter_mod
+
+    first = _fit_resumable(minimal_sed_model, id_row, tmp_path)
+    fits = []
+    orig_run = fitter_mod.Fitter.run
+
+    def counting_run(self, *args, **kwargs):
+        fits.append(1)
+        return orig_run(self, *args, **kwargs)
+
+    monkeypatch.setattr(fitter_mod.Fitter, "run", counting_run)
+    second = _fit_resumable(minimal_sed_model, id_row, tmp_path)
+    assert fits == []
+    assert _logm(second[0]) == _logm(first[0])
+
+
+def test_fit_batch_resume_refuses_changed_flux(tmp_path, minimal_sed_model, id_row):
+    _fit_resumable(minimal_sed_model, id_row, tmp_path)
+    changed = [{**id_row[0], "flux_g": id_row[0]["flux_g"] * 1.5}]
+    with pytest.raises(ValueError, match=re.escape("g1.h5")) as exc:
+        _fit_resumable(minimal_sed_model, changed, tmp_path)
+    assert "different inputs" in str(exc.value)
+
+
+def test_fit_batch_resume_refuses_changed_error(tmp_path, minimal_sed_model, id_row):
+    _fit_resumable(minimal_sed_model, id_row, tmp_path)
+    changed = [{**id_row[0], "err_r": id_row[0]["err_r"] * 2.0}]
+    with pytest.raises(ValueError, match=re.escape("g1.h5")):
+        _fit_resumable(minimal_sed_model, changed, tmp_path)
+
+
+def test_fit_batch_resume_refuses_changed_run_option(tmp_path, minimal_sed_model, id_row):
+    _fit_resumable(minimal_sed_model, id_row, tmp_path, n_steps=500)
+    with pytest.raises(ValueError, match=re.escape("g1.h5")):
+        _fit_resumable(minimal_sed_model, id_row, tmp_path, n_steps=200)
+
+
+def test_fit_batch_resume_refuses_changed_row_redshift(tmp_path, minimal_sed_model, id_row):
+    rows = [{**id_row[0], "z": 0.1}]
+    _fit_resumable(minimal_sed_model, rows, tmp_path, redshift_col="z")
+    moved = [{**id_row[0], "z": 0.2}]
+    with pytest.raises(ValueError, match=re.escape("g1.h5")):
+        _fit_resumable(minimal_sed_model, moved, tmp_path, redshift_col="z")
+
+
+def test_fit_batch_resume_refuses_result_without_key(tmp_path, minimal_sed_model, id_row):
+    from tengri.inference.fitter import Fitter
+
+    flux = jnp.array([id_row[0][c] for c in FLUX_COLS])
+    noise = jnp.array([id_row[0][c] for c in ERR_COLS])
+    Fitter(minimal_sed_model, flux, noise).run("map").save(str(tmp_path / "g1.h5"))
+    with pytest.raises(ValueError, match=re.escape("g1.h5")) as exc:
+        _fit_resumable(minimal_sed_model, id_row, tmp_path)
+    assert "cannot be verified" in str(exc.value)
+
+
+def test_fit_batch_resume_refuses_different_model(
+    tmp_path, synthetic_ssp_wide, simple_observation, id_row
+):
+    _fit_resumable(_build_minimal_model(synthetic_ssp_wide, simple_observation), id_row, tmp_path)
+    other = _build_minimal_model(synthetic_ssp_wide, simple_observation, logzsol=-0.6)
+    with pytest.raises(ValueError, match=re.escape("g1.h5")):
+        _fit_resumable(other, id_row, tmp_path)
