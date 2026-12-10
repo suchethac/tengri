@@ -58,6 +58,7 @@ import importlib.util
 import logging
 import os
 import shutil
+import time
 from pathlib import Path
 
 import jax
@@ -108,6 +109,11 @@ _CACHE_SUFFIX = "-cache"
 _ATIME_SUFFIX = "-atime"
 _ATIME_BYTES = 8
 _ATIME_BYTEORDER = "little"
+
+#: Entries touched within this window are never trimmed. JAX's uncapped ``put``
+#: writes the artifact in place (not atomically), so a younger file may still be
+#: mid-write. A reader that loses a trim race only sees a warned cache miss.
+_TRIM_GRACE_SECS = 60
 
 
 def _eviction_supported() -> bool:
@@ -274,7 +280,9 @@ def trim_cache(
 
     Does nothing while the directory is within ``max_bytes``. Otherwise removes
     whole entries (``KEY-cache`` and its ``KEY-atime``), oldest first, until the
-    directory is at most ``target_fraction * max_bytes``. Recency is the latest
+    directory is at most ``target_fraction * max_bytes``. Entries used in the last
+    minute are kept. Only ``*-cache``/``*-atime`` files directly in ``cache_dir``
+    are touched (symlinks are unlinked, never followed). Recency is the latest
     mtime/atime of the entry's files; JAX itself only refreshes it when capped.
 
     The trim lock is tried without waiting: if another process holds it (or
@@ -298,6 +306,7 @@ def trim_cache(
         return 0
     try:
         total = cache_size_bytes(target)
+        grace_ns = time.time_ns() - _TRIM_GRACE_SECS * 10**9
         entries = []
         for entry in os.scandir(target):
             if entry.is_file() and entry.name.endswith(_CACHE_SUFFIX):
@@ -311,6 +320,8 @@ def trim_cache(
                         continue  # raced with a delete, or no marker
                 if stats:
                     used = max(max(st.st_mtime_ns, st.st_atime_ns) for st in stats)
+                    if used > grace_ns:
+                        continue  # being written or just read: leave it
                     entries.append((used, paths, sum(st.st_size for st in stats)))
         freed = 0
         for _used, paths, size in sorted(entries, key=lambda e: e[0]):

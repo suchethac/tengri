@@ -89,3 +89,72 @@ def test_enable_trims_an_oversized_directory(monkeypatch, tmp_path):
     _fill(tmp_path, 20)
     jax_cache.enable_persistent_cache(tmp_path, max_size_bytes=30_000)
     assert jax_cache.cache_size_bytes(tmp_path) <= 24_000
+
+
+def test_trim_leaves_recently_used_entries(tmp_path):
+    _fill(tmp_path, 20)
+    for p in tmp_path.glob("k019-*"):
+        os.utime(p)  # just now
+    jax_cache.trim_cache(tmp_path, 1)
+    assert [p.name for p in tmp_path.glob("k*-cache")] == ["k019-cache"]
+
+
+def test_trim_touches_only_cache_entries_in_the_directory(tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    target_file = outside / "precious.txt"
+    target_file.write_bytes(b"keep" * 1000)
+    d = tmp_path / "cache"
+    d.mkdir()
+    _fill(d, 20)
+    (d / "notes.txt").write_bytes(b"y" * 5000)
+    sub = d / "sub"
+    sub.mkdir()
+    (sub / "k999-cache").write_bytes(b"z" * 5000)
+    (sub / "other.bin").write_bytes(b"z" * 5000)
+    (d / "link-cache").symlink_to(target_file)
+    os.utime(target_file, (1, 1))  # stat() follows the link, so age the target
+    jax_cache.trim_cache(d, 1)
+    assert not list(d.glob("k0*-cache"))
+    assert not (d / "link-cache").exists() and not (d / "link-cache").is_symlink()
+    assert target_file.read_bytes() == b"keep" * 1000
+    assert (d / "notes.txt").exists() and (d / ".tengri-trim.lock").exists()
+    assert (sub / "k999-cache").exists() and (sub / "other.bin").exists()
+
+
+def test_compile_survives_entry_deleted_between_exists_and_read(monkeypatch, tmp_path):
+    """JAX's uncapped get() is exists() then read_bytes(); a trim in between is a miss."""
+    import pathlib
+    import warnings
+
+    from jax._src import compilation_cache as cc
+
+    monkeypatch.setattr(jax_cache, "_ENABLED_DIR", None)
+    monkeypatch.delenv("TENGRI_DISABLE_JAX_CACHE", raising=False)
+    monkeypatch.setenv("TENGRI_JAX_CACHE_MAX_GB", "2")
+    jax_cache.enable_persistent_cache(tmp_path, min_compile_time_secs=0)
+    cc.reset_cache()
+
+    def f(x):
+        return x * 3.0 + 1.0
+
+    jax.jit(f)(1.0).block_until_ready()  # writes the entry
+    assert list(tmp_path.glob("*-cache"))
+    jax.clear_caches()
+
+    real_exists, hit = pathlib.Path.exists, []
+
+    def exists_then_trim(self):
+        ok = real_exists(self)
+        if ok and self.name.endswith("-cache") and not hit:
+            hit.append(self)
+            for q in tmp_path.glob("*-*"):  # what an expired-entry trim does
+                q.unlink()
+        return ok
+
+    monkeypatch.setattr(pathlib.Path, "exists", exists_then_trim)
+    with warnings.catch_warnings(record=True) as w:
+        warnings.simplefilter("always")
+        out = jax.jit(f)(2.0).block_until_ready()
+    assert hit and float(out) == 7.0
+    assert any("Error reading persistent compilation cache" in str(x.message) for x in w)
