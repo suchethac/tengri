@@ -82,11 +82,13 @@ def _transmission(igm_model, wave_rest, z):
 
 
 def _transmission_table(igm_model, wave_rest, z_grid):
-    """:func:`_transmission` on every z node, one jitted ``vmap`` over z.
+    """:func:`_transmission` on every z node, one chunked ``vmap`` over z.
 
-    Batching the z axis replaces ``n_z`` eager op-by-op evaluations with one
-    compiled call. Each row equals :func:`_transmission` at that node to
-    floating-point roundoff.
+    Batching the z axis replaces ``n_z`` eager op-by-op evaluations with
+    compiled calls. Each row equals :func:`_transmission` at that node to
+    floating-point roundoff. The z axis is mapped in chunks of
+    :func:`~tengri.utils.batching.vmap_chunked` so the peak transient stays
+    bounded (#3153).
 
     Parameters
     ----------
@@ -102,10 +104,10 @@ def _transmission_table(igm_model, wave_rest, z_grid):
     ndarray, shape (n_z, n_wave)
         IGM transmission [dimensionless, 0-1], float64.
     """
-    import jax
     import jax.numpy as jnp
 
     from tengri.components.igm import igm_absorption
+    from tengri.utils.batching import vmap_chunked
 
     wave_rest_j = jnp.asarray(wave_rest, dtype=jnp.float64)
 
@@ -114,7 +116,7 @@ def _transmission_table(igm_model, wave_rest, z_grid):
             wave_rest_j * (1.0 + z), z, igm_patchy=False, igm_model=igm_model, use_dla=False
         )
 
-    table = jax.jit(jax.vmap(_one))(jnp.asarray(z_grid, dtype=jnp.float64))
+    table = vmap_chunked(_one)(jnp.asarray(z_grid, dtype=jnp.float64))
     return np.asarray(table, dtype=np.float64)
 
 

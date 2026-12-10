@@ -25,9 +25,9 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-import jax
 import jax.numpy as jnp
 
+from tengri.components.dust.astrodust_hd23 import resample_lnu_on_aa_grid as _resample_lnu
 from tengri.components.dust.emission_templates import (
     Draine2021PAHTemplates,
     load_draine2021_pahspec_templates,
@@ -124,14 +124,6 @@ STARLIGHT_PROPERTIES: dict[str, dict] = {
         "log_z_solar": 0.0,
     },
 }
-
-# ─────────────────────────────────────────────────────────────────────
-# Unit helpers (private)
-# ─────────────────────────────────────────────────────────────────────
-
-# 1 micron = 10000 Angstrom.
-_UM_TO_AA = 1.0e4
-
 
 # ─────────────────────────────────────────────────────────────────────
 # Path discovery + missing-template diagnostic
@@ -469,8 +461,10 @@ def resample_lnu_on_aa_grid(
         \;=\; \frac{(\nu P_\nu)\,\lambda}{c}
 
     where :math:`\nu P_\nu` is in [erg/s/H], :math:`\lambda` in cm,
-    and :math:`c` is the speed of light in [cm/s].  Values outside
-    the template's native support are zero-padded.
+    and :math:`c` is the speed of light in [cm/s].  The resampling is
+    linear in :math:`\ln\lambda` and :math:`\ln L_\nu` (a power law
+    between template nodes, see :func:`tengri.utils.grid_interp.resample_template`).
+    Values outside the template's native support are zero-padded.
 
     Parameters
     ----------
@@ -495,15 +489,4 @@ def resample_lnu_on_aa_grid(
     """
     lam_cm = wave_um * 1.0e-4
     L_nu_template = nu_pnu_um * lam_cm[..., None, :] / _C_CGS  # broadcast over leading dims
-    template_wave_aa = wave_um * _UM_TO_AA
-
-    def _interp_one(L_nu_row: jnp.ndarray) -> jnp.ndarray:
-        return jnp.interp(
-            wave_aa,
-            template_wave_aa,
-            L_nu_row,
-            left=0.0,
-            right=0.0,
-        )
-
-    return jax.vmap(_interp_one)(L_nu_template)
+    return _resample_lnu(L_nu_template, wave_um, wave_aa)

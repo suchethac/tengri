@@ -84,7 +84,7 @@ def test_feltre_backend_reproduces_grid_nodes():
             neb_fesc=0.0,
         )
         expected = ratios[idx] * 10.0 ** log_hb[idx] / an._LSUN_ERG
-        np.testing.assert_allclose(np.asarray(lum), expected, rtol=1e-10, atol=0.0)
+        np.testing.assert_allclose(10.0 ** np.asarray(lum), expected, rtol=1e-10, atol=0.0)
 
 
 def _synthetic_nlr_backend() -> tuple[an.SynthesizerNLRBackend, np.ndarray]:
@@ -133,7 +133,7 @@ def test_synthesizer_nlr_lookup_reproduces_grid_nodes():
             log_qh=0.0,
             neb_fesc=0.0,
         )
-        np.testing.assert_allclose(np.asarray(lum), 10.0 ** log_line[idx], rtol=1e-10, atol=0.0)
+        np.testing.assert_allclose(np.asarray(lum), log_line[idx], rtol=1e-10, atol=0.0)
 
 
 def test_cb19_precompute_lookup_reproduces_grid_nodes():

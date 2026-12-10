@@ -22,6 +22,7 @@ from tengri.inference.catalog_ingest import ingest_catalog
 from tengri.inference.history_ingest import ingest_histories, refuse_history_past_obs_time
 from tengri.parameters.resolve import refuse_fixed_overrides
 from tengri.utils.batching import GALAXY_CHUNK_SIZE
+from tengri.utils.catalog_status import declared_flux_unit
 
 __all__ = ["Catalog"]
 
@@ -401,6 +402,13 @@ class Catalog:
         self._history_columns = None
 
         # Fail fast: ingest and validate at construction.
+        declared = declared_flux_unit(table) if table is not None else None
+        if declared is not None and declared != flux_unit:
+            raise ValueError(
+                f"the table was loaded in flux_unit={declared!r} but Catalog was given "
+                f"flux_unit={flux_unit!r}. The values are not converted: pass the unit the "
+                f"table was read in."
+            )
         if table is not None:
             ca = ingest_catalog(
                 table,
