@@ -1,0 +1,157 @@
+# SPDX-License-Identifier: BSD-3-Clause
+"""Grid-served Cue line fluxes stay within 7.7e-3 of the exact path (#3573).
+
+A dusty Cue model whose observation carries line fluxes gets a FeaturePrecomp nebular
+grid, and ``predict_line_fluxes`` (``state=None``) reads its line fluxes from that grid.
+The reference is the exact path: the same model built with ``approx=WavePrecomp`` alone,
+no grid attached. Both arms run for ``ionizing_combine`` in ``per_age`` and ``composite``,
+over three star formation histories (constant, a 1 Myr burst on an old population, a
+30 Myr quenched history) and four ``neb_logU`` values spanning [-3.5, -1.2]. Only lines
+above 1e-3 of the peak are judged: below it the table's additive floor dominates the
+factorization.
+
+The test refuses to pass vacuously: each grid model must report that it serves its lines
+(``_lines_served_state_free``) and must differ from the exact model at some point.
+
+Measured maximum relative error over the sweep, judged lines only (bound 7.7e-3, not
+loosened): ``per_age`` 1.10e-4 and ``composite`` 1.08e-4, both at the constant history
+with ``neb_logU`` = -2.7.
+
+Data-gated on the bare FSPS SSP and the Cue weights (skips where absent).
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from tengri import (
+    DEFAULT,
+    FeaturePrecomp,
+    Fixed,
+    Observation,
+    Photometry,
+    SEDModel,
+    Uniform,
+    WavePrecomp,
+    load_ssp_data,
+)
+from tengri.observation.line_flux_data import LineFluxData
+
+pytestmark = pytest.mark.regression_bug
+
+_BARE = "data/fsps_prsc_miles_chabrier.h5"
+_CUE = "data/cue_weights.npz"
+_BANDS = ["galex_nuv", "des_g", "des_r", "des_i", "des_z", "wise_w1"]
+_LINE_NAMES = ("Hbeta", "OIII_5007", "Halpha")
+_WL = np.asarray([4862.68, 5008.24, 6564.61])
+_K = 5
+_LOGU = (-3.5, -2.7, -2.0, -1.2)
+_COMBINES = ("per_age", "composite")
+#: The three histories as (tau_main_gyr, age_main_frac, age_bq_gyr, r_sfr).
+_HISTORIES = {
+    "constant": (10.0, 0.9, 0.1, 1.0),
+    "burst3_on_old": (1.0, 0.9, 0.003, 10.0),
+    "quenched30": (3.0, 0.9, 0.03, 0.0),
+}
+#: Largest relative error the grid line read may show against the exact path.
+_LINE_BOUND = 7.7e-3
+#: Lines below this fraction of the peak are not judged (the table's additive floor).
+_PEAK_FRACTION = 1e-3
+
+
+def _require():
+    for f in (_BARE, _CUE):
+        if not Path(f).is_file():
+            pytest.skip(f"missing {f}")
+
+
+@pytest.fixture(scope="module")
+def ssp():
+    _require()
+    return load_ssp_data(_BARE)
+
+
+def _observation():
+    return Observation(
+        photometry=Photometry.from_names(_BANDS),
+        line_fluxes=LineFluxData(
+            names=_LINE_NAMES,
+            wavelengths=_WL,
+            fluxes=np.full(len(_WL), 1e-16),
+            errors=np.full(len(_WL), 1e-17),
+        ),
+    )
+
+
+def _model(ssp, history, combine, approx):
+    tau, age_frac, age_bq, r_sfr = history
+    return SEDModel.build(
+        ssp_data=ssp,
+        observation=_observation(),
+        approx=approx,
+        redshift=Fixed(0.15),
+        sfh={
+            "type": "delayed_bq",
+            "all_params": Fixed(DEFAULT),
+            "log_total_mass": 10.0,
+            "tau_main_gyr": tau,
+            "age_main_frac": age_frac,
+            "age_bq_gyr": age_bq,
+            "r_sfr": r_sfr,
+        },
+        met={"logzsol": Uniform(-1.0, 0.2)},
+        dust_attenuation={
+            "type": "two_component",
+            "law": "calzetti",
+            "all_params": Fixed(DEFAULT),
+            "tau_bc": 0.5,
+            "tau_diff": 0.3,
+        },
+        dust_emission={"type": "dale2014", "all_params": Fixed(DEFAULT)},
+        neb={
+            "type": "cue",
+            "ionizing_combine": combine,
+            "all_params": Fixed(DEFAULT),
+            "neb_logU": Uniform(-3.5, -1.2),
+            "neb_logZ_gas": Uniform(-1.0, 0.2),
+        },
+    )
+
+
+def _node_params(grid, logu: float) -> dict:
+    """Mid-node metallicity and gas axes from the grid, with ``neb_logU`` set to ``logu``."""
+    table = grid._nebular_grid_table
+    axes = zip(table.axis_names, table.axes, strict=True)
+    params = {n: float(ax[len(ax) // 2]) for n, ax in axes}
+    params["neb_logU"] = logu
+    return params
+
+
+def _lines(model, params):
+    return np.asarray(model.predict_line_fluxes(params, target_wavelengths=_WL))
+
+
+@pytest.mark.parametrize("combine", _COMBINES)
+def test_grid_line_fluxes_within_bound_of_exact(ssp, combine):
+    worst = (0.0, None)
+    for name, history in _HISTORIES.items():
+        grid = _model(ssp, history, combine, (WavePrecomp(n_subbands=_K), FeaturePrecomp()))
+        exact = _model(ssp, history, combine, WavePrecomp(n_subbands=_K))
+        assert grid._nebular_grid_table is not None, "no grid attached: the bound tests nothing"
+        assert grid._lines_served_state_free(), "grid does not serve lines: vacuous comparison"
+        for logu in _LOGU:
+            params = _node_params(grid, logu)
+            lines_exact = _lines(exact, params)
+            lines_grid = _lines(grid, params)
+            assert np.max(np.abs(lines_grid - lines_exact)) > 0.0, (
+                f"grid arm identical to exact at {name}, logU={logu}: vacuous"
+            )
+            judged = lines_exact > _PEAK_FRACTION * np.max(lines_exact)
+            rel = np.abs(lines_grid[judged] - lines_exact[judged]) / np.abs(lines_exact[judged])
+            point_max = float(np.max(rel))
+            if point_max > worst[0]:
+                worst = (point_max, (name, logu))
+    assert worst[0] < _LINE_BOUND, (combine, worst)
