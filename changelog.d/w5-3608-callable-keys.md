@@ -1,0 +1,2 @@
+Fixed
+- **A plain callable passed as `extra_log_prior` is keyed by its code, not only its name (#3608).** Two `<lambda>` hooks, or a function redefined with a new body, shared one compiled loss; the cache key now carries qualname plus a digest of the code (including nested code), defaults and captured cells, so a changed hook recompiles and identical definitions still share. Plain-function keys change once, a one-time cache miss.
