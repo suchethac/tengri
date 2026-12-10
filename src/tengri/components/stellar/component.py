@@ -2032,6 +2032,16 @@ def _inject_edge_knots(fine_age_yr, edges_yr, lo_yr, hi_yr):
     -------
     ndarray, shape (n_fine + 2*n_edges,)
         Ascending lookback-age grid with edge knots merged in.
+
+    Notes
+    -----
+    A dense node within ``1e-6`` (relative) of an edge is moved to ``edge * (1 - 2e-6)``,
+    below the edge, whatever the round-off of the node: an edge that is an SSP age node
+    is placed by this rule, not by the sign of a last-bit difference (#3749). The
+    side is a constant, so the result is independent of eager or jitted evaluation and
+    of the JAX version. The relative threshold is the knot-bracket width, a geometric
+    choice rather than a round-off bound, so it does not change with the dtype.
+    JIT/grad/vmap-safe: no branch on a traced value.
     """
     eps = 1e-6
     knots = jnp.concatenate([edges_yr * (1.0 - eps), edges_yr * (1.0 + eps)])
@@ -2043,13 +2053,15 @@ def _inject_edge_knots(fine_age_yr, edges_yr, lo_yr, hi_yr):
     # edge's gradient comes out half (#2715). Moving such a node just outside the
     # bracket leaves one cell between the two knots, which holds the whole jump;
     # the grid then changes by 2*eps relative as a node crosses a bracket edge.
+    # The side is fixed, not read off the node: a node that coincides with an SSP
+    # node sits on the edge only up to round-off, and comparing that copy with the
+    # edge flipped the side between eager and jitted evaluation and between JAX
+    # versions (#3749). The lower side matches the off-node answer for an edge just
+    # above the node; the upper side misplaces the step when the edge is the
+    # youngest SSP age, because its lower knot is clipped above the grid start.
     if edges_yr.shape[0] > 0:
         pick, hit = _first_edge_within_eps(fine_age_yr, edges_yr, eps)
-        e_pick = edges_yr[pick]
-        pushed = jnp.where(
-            fine_age_yr < e_pick, e_pick * (1.0 - 2.0 * eps), e_pick * (1.0 + 2.0 * eps)
-        )
-        fine_age_yr = jnp.where(hit, pushed, fine_age_yr)
+        fine_age_yr = jnp.where(hit, edges_yr[pick] * (1.0 - 2.0 * eps), fine_age_yr)
     return jnp.sort(jnp.concatenate([fine_age_yr, knots]))
 
 

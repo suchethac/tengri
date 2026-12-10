@@ -1,0 +1,2 @@
+Fixed
+- **A binned SFH whose bin edge is an SSP age node no longer depends on round-off (#3749).** The default continuity ladder's 0.1 Gyr edge is the log-age 8 node; its copy in the integrand was moved to one side of the edge depending on the last bit, so eager and jitted evaluation, and JAX 0.11.1 and 0.12.1, gave different age weights. On the default ladder the node-0 weight is now 0.0079304 under both JAX versions and both evaluation modes (it was 0.0088363 jitted, 0.0079304 eagerly under 0.12.1). Models whose bin edges are not within 1e-6 of an SSP node are unchanged.
