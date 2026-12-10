@@ -83,7 +83,7 @@ def test_short_form_alias_still_recognized(model_with_filters):
     m = model_with_filters
     p = dict(m.spec.sample(jax.random.PRNGKey(0)))
     p.pop("sfh_dpl_alpha", None)
-    p["alpha"] = 0.5
+    p["sfh_alpha"] = 0.5
     out = m.predict_photometry(p)  # no raise
     assert jnp.all(jnp.isfinite(out))
 
