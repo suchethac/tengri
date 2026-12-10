@@ -478,18 +478,81 @@ def censored_neg_log_likelihood(
 # ── Energy and metric for JIT EVI engine ──────────────────────────
 
 
+# Stirling coefficients B_{2k} / (2k (2k-1)), k = 1 .. 6 (DLMF 5.11.1); the Bernoulli numbers
+# are B_2 = 1/6, B_4 = -1/30, B_6 = 1/42, B_8 = -1/30, B_10 = 5/66, B_12 = -691/2730.
+_STIRLING_COEFFS = (
+    1.0 / 12.0,
+    -1.0 / 360.0,
+    1.0 / 1260.0,
+    -1.0 / 1680.0,
+    1.0 / 1188.0,
+    -691.0 / 360360.0,
+)
+# Half the degrees of freedom above which the Stirling form replaces the direct form.
+_STIRLING_SWITCH = 10.0
+
+
+def _stirling_remainder(z: jnp.ndarray) -> jnp.ndarray:
+    r"""Truncated Stirling remainder :math:`\mu(z)` (DLMF 5.11.1).
+
+    Defined so that :math:`\ln\Gamma(z) = (z-\tfrac12)\ln z - z + \tfrac12\ln 2\pi + \mu(z)`,
+    for ``z`` >= ``_STIRLING_SWITCH``.
+
+    Parameters
+    ----------
+    z : array_like, shape (...)
+        Positive argument [dimensionless], at least ``_STIRLING_SWITCH``.
+
+    Returns
+    -------
+    ndarray, shape (...)
+        :math:`\mu(z)` [dimensionless].
+    """
+    inv = 1.0 / z
+    u = inv * inv
+    poly = 0.0
+    for coeff in reversed(_STIRLING_COEFFS):
+        poly = poly * u + coeff
+    return inv * poly
+
+
 def student_t_log_norm(dof: float | jnp.ndarray, dim: float | jnp.ndarray = 1.0) -> jnp.ndarray:
     r"""Normalization constant of a Student-t of dimension ``dim``, without the scale determinant.
 
-    The constant is :math:`\log\Gamma\!\left(\tfrac{\nu+d}{2}\right)
-    - \log\Gamma\!\left(\tfrac{\nu}{2}\right) - \tfrac d2\log(\nu\pi)`. It is the one
-    place this expression is written: ``dim = 1`` is the per-point constant of a location-scale
-    Student-t, and :func:`multivariate_student_t_log_density` uses the general ``dim``.
+    The constant is
+
+    .. math::
+
+        C(\nu, d) = \ln\Gamma\!\left(\tfrac{\nu+d}{2}\right)
+        - \ln\Gamma\!\left(\tfrac{\nu}{2}\right) - \tfrac d2\ln(\nu\pi),
+
+    where :math:`\nu` is ``dof`` and :math:`d` is ``dim``, both dimensionless. It is the
+    one place this expression is written: ``dim = 1`` is the per-point constant of a
+    location-scale Student-t, and :func:`multivariate_student_t_log_density` uses the general
+    ``dim``.
+
+    Two forms are used, selected per element by :math:`a = \nu/2`:
+
+    - :math:`a < 10`: the direct difference of two ``gammaln`` values, which are small there.
+    - :math:`a \ge 10`: with :math:`s = d/2`, the Stirling form (DLMF 5.11.1)
+
+      .. math::
+
+          C = (a+s-\tfrac12)\ln\!\left(1+\tfrac{s}{a}\right) - s - s\ln 2\pi
+          + \mu(a+s) - \mu(a),
+
+      where :math:`\mu(z) = \sum_{k=1}^{6} B_{2k}/[2k(2k-1) z^{2k-1}]`. The :math:`s\ln a`
+      terms cancel analytically, so the difference is never formed from two large logarithms.
+      This is an approximation of the exact :math:`C` (Eq. 5.11.1 truncated after six terms),
+      valid for :math:`a \ge 10`. For real :math:`z > 0` the remainder of a truncated Stirling
+      series has the sign and magnitude of its first omitted term (DLMF 5.11(ii)), here
+      :math:`1/(156 z^{13})`, which is at most :math:`6.4\times10^{-16}` per :math:`\mu` at
+      :math:`z = 10`. The two forms agree to round-off at the switch.
 
     Parameters
     ----------
     dof : float or array
-        Degrees of freedom :math:`\nu` [dimensionless].
+        Degrees of freedom :math:`\nu` [dimensionless]; positive.
     dim : float or array, optional
         Dimension :math:`d` of the variate [dimensionless]. Default 1.
 
@@ -497,12 +560,43 @@ def student_t_log_norm(dof: float | jnp.ndarray, dim: float | jnp.ndarray = 1.0)
     -------
     scalar jnp.ndarray
         The constant of the log-density [nats].
+
+    Notes
+    -----
+    **JIT-, grad- and vmap-compatible** in ``dof`` and ``dim``: both forms are evaluated on
+    clipped arguments (so neither branch is ever non-finite) and selected with ``jnp.where``;
+    there is no Python branch on a traced value.
+
+    Reference: NIST Digital Library of Mathematical Functions, Sec. 5.11, Eq. 5.11.1 (Stirling's
+    series for :math:`\ln\Gamma`) and Sec. 5.11(ii) (remainder bound), https://dlmf.nist.gov/5.11.
+    The reference value used by the contract tests is a 90-digit evaluation of the same
+    constant, checked against the closed form at even :math:`\nu` (see
+    ``tests/contract/test_student_t_marginal_quadrature.py``).
+
+    Examples
+    --------
+    >>> import jax.numpy as jnp
+    >>> from tengri.observation.noise import student_t_log_norm
+    >>> round(float(student_t_log_norm(1.0)), 6)
+    -1.14473
     """
-    return (
-        jax.scipy.special.gammaln(0.5 * (dof + dim))
-        - jax.scipy.special.gammaln(0.5 * dof)
-        - 0.5 * dim * jnp.log(dof * math.pi)
+    half_dof = 0.5 * dof
+    half_dim = 0.5 * dim
+    direct_a = jnp.minimum(half_dof, _STIRLING_SWITCH)
+    series_a = jnp.maximum(half_dof, _STIRLING_SWITCH)
+    direct = (
+        jax.scipy.special.gammaln(direct_a + half_dim)
+        - jax.scipy.special.gammaln(direct_a)
+        - half_dim * jnp.log(jnp.asarray(dof) * math.pi)
     )
+    series = (
+        (series_a + half_dim - 0.5) * jnp.log1p(half_dim / series_a)
+        - half_dim
+        - half_dim * LOG_2PI
+        + _stirling_remainder(series_a + half_dim)
+        - _stirling_remainder(series_a)
+    )
+    return jnp.where(half_dof >= _STIRLING_SWITCH, series, direct)
 
 
 def variable_noise_hamiltonian(

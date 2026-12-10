@@ -1,0 +1,2 @@
+Changed
+- **`python -m tengri` and the `tengri` script share one parser.** `src/tengri/__main__.py` now only calls `tengri.cli.main`; `summary`, `help`, `search` and `describe` moved into the `cli.py` parser with unchanged behavior, so `python -m tengri cite` works. The two `doctor` implementations were the same function (`tengri.doctor`), so nothing was lost. Bad arguments to `search`, `describe` and `help` now fail through argparse (exit 2) rather than the old hand-written messages; an unknown name in `describe` still exits 1 (#3613).

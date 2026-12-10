@@ -3,6 +3,9 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
+
 import pytest
 
 from tengri.cli import build_parser, main
@@ -97,3 +100,20 @@ def test_no_args(capsys):
     out = capsys.readouterr().out
     # Should print help message
     assert "tengri" in out or "doctor" in out
+
+
+FORMER_MAIN_SUBCOMMANDS = ("summary", "doctor", "help", "search", "describe")
+
+
+@pytest.mark.parametrize("subcommand", ("cite", *FORMER_MAIN_SUBCOMMANDS))
+def test_python_m_tengri_accepts_every_subcommand(subcommand):
+    """``python -m tengri`` and the ``tengri`` script share one parser (#3613)."""
+    proc = subprocess.run(
+        [sys.executable, "-m", "tengri", subcommand, "--help"],
+        capture_output=True,
+        text=True,
+        timeout=600,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.startswith("usage:"), proc.stdout[:200]

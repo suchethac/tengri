@@ -647,13 +647,16 @@ def test_skirtor_disc_dust_ratio_mechanism():
     """``components/agn/skirtor.py`` (~1190), floor ``1e-30``.
 
     Guarded line (inside an outer ``jnp.where(disk_at_face > 1e-30, num /
-    jnp.maximum(disk_at_face, floor), 0.0)``): the discarded branch used to
-    contribute ``0 * inf`` once the squared pre-#1860 floor overflowed the
-    VJP; with the derivative-safe floor the discarded branch's local
-    gradient is finite, so ``0 * finite == 0`` and no NaN survives the
-    ``where``. Reproduced verbatim including the outer ``where``, since that
-    combination is exactly the "double-where" shape #1860's scope comment
-    warns about.
+    jnp.maximum(disk_at_face, floor), 0.0)``, the "double-where" shape of
+    #1860). The production-shape arm asserts the derivative-safe floor gives a
+    finite gradient through the where (exact value 0.0, since the input sits
+    below the guard and the constant branch is selected).
+
+    The mechanism arm cannot use the where: under jax 0.12.1 the discarded
+    branch's zero cotangent no longer meets a ``0 * inf``, so the naive floor
+    does not NaN the guarded shape there. It uses the selected quotient
+    ``1e-4 / jnp.maximum(d, floor)`` at ``d = 0``: the value-sized floor NaNs
+    it in both versions, and the derivative-sized floor gives the exact 0.0.
     """
     with jax.enable_x64(False):
 
@@ -672,23 +675,27 @@ def test_skirtor_disc_dust_ratio_mechanism():
         # is that the VJP's 1/floor**2 term is representable (no NaN), not its size.
         assert np.isfinite(g), f"non-finite grad: {g}"
 
-        # Neuter check: the pre-#1860 floor (representable_floor, value-safe
-        # only) must still NaN this exact shape, or the test above is vacuous.
+        # The where-guard's discarded branch carries a zero cotangent, and under
+        # jax 0.12.1 the naive floor's 0 * inf term never forms, so the guarded
+        # shape cannot be the mechanism arm. The selected quotient without the
+        # outer where is: a nonzero numerator, a zero denominator, and a
+        # floor-bound constant branch (exact gradient 0.0).
         from tengri.utils.scale import representable_floor
 
-        def masked_ratio_unsafe(disk_at_face):
-            disk_at_i = 1.0
-            return jnp.where(
-                disk_at_face > 1e-30,
-                disk_at_i / jnp.maximum(disk_at_face, representable_floor(1e-30)),
-                0.0,
-            )
+        def bare_ratio(disk_at_face, floor):
+            return 1.0e-4 / jnp.maximum(disk_at_face, floor)
 
-        g_unsafe = jax.grad(masked_ratio_unsafe)(jnp.asarray(0.0, dtype=jnp.float32))
+        disk0 = jnp.asarray(0.0, dtype=jnp.float32)
+        g_unsafe = jax.grad(bare_ratio)(disk0, representable_floor(1e-30))
+        g_safe = jax.grad(bare_ratio)(disk0, representable_denominator(1e-30))
+        # Neuter check: the value-sized floor must NaN this shape in both jax
+        # versions, or the safe arm below is vacuous.
         assert np.isnan(g_unsafe), (
             "value-sized floor no longer NaNs this shape -- the neuter check "
             "can no longer detect the regression it exists for"
         )
+        # Exact: the floor binds, so d/dx max(x, floor) = 0 and the quotient's gradient is 0.
+        assert g_safe == 0.0, f"derivative-sized floor gives {g_safe}, exact is 0.0"
 
     _assert_f64_floor_unchanged(1e-30)
 
