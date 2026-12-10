@@ -188,7 +188,99 @@ def test_a_flat_ish_line_prior_is_scored_by_the_same_quadrature():
     assert abs(got - reference) < 0.04
 
 
-@pytest.mark.parametrize("dof", (1.5, 3.0, 10.0, 1.0e4))
+_NUS = (1.0, 2.5, 10.0, 100.0, 1.0e3, 1.0e4, 1.0e5, 1.0e6, 1.0e8)
+_DIMS = (1, 2, 5)
+_STIRLING_TERMS = 12
+_SHIFT = 60
+
+
+def _bernoulli_numbers(n_max):
+    """Exact Bernoulli numbers B_0 .. B_{2 n_max} (B_1 = -1/2), from the standard recurrence."""
+    from fractions import Fraction
+    from math import comb
+
+    b = [Fraction(1)]
+    for m in range(1, 2 * n_max + 1):
+        b.append(-sum(comb(m + 1, j) * b[j] for j in range(m)) / (m + 1))
+    return b
+
+
+def _log_gamma_decimal(x, bern):
+    """ln Gamma(x) for a Decimal x > 0 at the current precision.
+
+    Shifts x up by ``_SHIFT`` and applies Stirling's series there (DLMF 5.11.1), where its
+    truncation error is below 1e-40, then removes the shift with exact sums of logs.
+    """
+    from decimal import Decimal
+
+    z = x + _SHIFT
+    mu = Decimal(0)
+    for k in range(1, _STIRLING_TERMS + 1):
+        c = bern[2 * k] / (2 * k * (2 * k - 1))
+        mu += Decimal(c.numerator) / Decimal(c.denominator) / z ** (2 * k - 1)
+    ln_2pi = (2 * _pi_decimal()).ln()
+    total = (z - Decimal("0.5")) * z.ln() - z + ln_2pi / 2 + mu
+    for k in range(_SHIFT):
+        total -= (x + k).ln()
+    return total
+
+
+def _pi_decimal():
+    """pi to the current precision from Machin's formula."""
+    from decimal import Decimal, getcontext
+
+    tiny = Decimal(10) ** -(getcontext().prec + 5)
+
+    def atan_inv(n):
+        x = Decimal(1) / n
+        term = total = x
+        k = 0
+        while True:
+            term *= -(x * x)
+            k += 1
+            t = term / (2 * k + 1)
+            if abs(t) < tiny:
+                return total
+            total += t
+
+    return 16 * atan_inv(5) - 4 * atan_inv(239)
+
+
+def _student_t_norm_reference(dof, dim):
+    """High-precision log Gamma((nu+d)/2) - log Gamma(nu/2) - (d/2) log(nu pi), as a float.
+
+    Evaluated at 90 significant digits, so the reference is accurate far below the 1e-12
+    relative tolerance of the test. Checked at build time against the closed form
+    ln[(2a)!/(4^a a! (a-1)!)] - ln(2a)/2 at nu = 2a for d = 1 (agreement to 0 at a = 5, 10, 50,
+    200), which is an independent route that shares no series with this reference.
+    """
+    from decimal import Decimal, localcontext
+
+    bern = _bernoulli_numbers(_STIRLING_TERMS)
+    with localcontext() as ctx:
+        ctx.prec = 90
+        nu = Decimal(dof)
+        d = Decimal(dim)
+        value = (
+            _log_gamma_decimal((nu + d) / 2, bern)
+            - _log_gamma_decimal(nu / 2, bern)
+            - (d / 2) * (nu * _pi_decimal()).ln()
+        )
+        return float(value)
+
+
+@pytest.mark.parametrize("dim", _DIMS)
+@pytest.mark.parametrize("dof", _NUS)
+def test_the_normalization_constant_matches_high_precision_reference(dof, dim):
+    from tengri.observation.noise import student_t_log_norm
+
+    expected = _student_t_norm_reference(dof, dim)
+    assert float(student_t_log_norm(dof, dim)) == pytest.approx(expected, rel=1e-12)
+
+
+# scipy's t.logpdf takes the same log-gamma difference in float64, so at nu = 1e4 it is itself
+# 2e-12 from the true value (the high-precision test above covers that point); kept to 10.
+@pytest.mark.parametrize("dof", (1.5, 3.0, 10.0))
 def test_the_one_normalization_constant_matches_scipy_in_one_and_many_dimensions(dof):
     from tengri.observation.noise import multivariate_student_t_log_density, student_t_log_norm
 
