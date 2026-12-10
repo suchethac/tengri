@@ -1253,6 +1253,20 @@ def _cell_fraction(target, grid, idx):
     return jnp.where(finite, frac, jnp.where(target == left, 0.0, 1.0))
 
 
+def _hold_nearest_photon(ionspec_col, logq_col):
+    """Replace each no-photon metallicity node by its nearest photon-bearing node (#3573).
+
+    ``ionspec_col`` (n_met, 7) and ``logq_col`` (n_met,) at one age. Ties go to the lower
+    node. A column with no photons is returned unchanged (argmin picks its own row 0).
+    Index-based, so a NaN in a no-photon row is gathered away, never arithmetically mixed.
+    """
+    real = logq_col > _NO_IONIZING_LOG_Q
+    node = jnp.arange(logq_col.shape[0])
+    dist = jnp.where(real[None, :], jnp.abs(node[:, None] - node[None, :]), logq_col.shape[0])
+    src = jnp.argmin(dist, axis=1)
+    return ionspec_col[src], logq_col[src]
+
+
 def interpolate_ionizing_params(
     ionspec_table: jnp.ndarray,
     logqion_table: jnp.ndarray,
@@ -1261,10 +1275,11 @@ def interpolate_ionizing_params(
     log_z: float,
     log_age_yr: float,
 ) -> tuple[jnp.ndarray, float]:
-    """Bilinearly interpolate ionizing spectrum parameters at target (Z, age).
+    """Interpolate ionizing spectrum parameters at target (Z, age).
 
     Looks up precomputed ionizing parameters on the (metallicity, age) SSP grid
-    and returns bilinearly interpolated values at the target point.
+    and returns the interpolated values at the target point: linear in age,
+    PCHIP across metallicity.
 
     Parameters
     ----------
@@ -1292,14 +1307,22 @@ def interpolate_ionizing_params(
     Notes
     -----
     **JIT-compatible**: yes, all operations use ``jnp`` primitives with
-    searchsorted and linear interpolation.
+    searchsorted, linear interpolation and :func:`read_met`.
 
     **Clipping**: Target (log_z, log_age_yr) are clipped to grid bounds
     before interpolation to prevent extrapolation artifacts.
 
-    **Bilinear interpolation**: Uses 2×2 neighborhood of grid points,
-    with fractional weights (fz, fa) computed from target position within
-    the bracketing cell.
+    **Metallicity read** (#3560, #3573): before the age step, each of the two
+    bracketing age columns is held: every no-photon metallicity node (``logqion_table
+    <= -99``, zero shape row) takes the ``ionspec`` and ``logqion`` of its nearest
+    photon-bearing node at that age (ties to the lower node). The age step is linear,
+    and the metallicity read is one native-slope PCHIP over the held column, so no
+    sentinel enters a read. A column with no photons is kept at the sentinel. Held
+    values are gathered by index, so no NaN enters the forward value or its gradient.
+    On the shipped table (15 metallicity x 93 age nodes, 202 no-photon cells in 21
+    age columns) the hold changes the read of 220 (metallicity cell, age) pairs: those
+    whose 4-node stencil (``iz-1..iz+2``) reaches a no-photon node in either bracketing
+    column. Of these, 203 have a no-photon bracket node and 17 only a stencil end node.
 
     **Infinite grid edges** (#1001): SSP grids with an age-0 anchor bin
     carry ``log10(age) = -inf`` as the first age entry, making the first
@@ -1313,31 +1336,24 @@ def interpolate_ionizing_params(
 
     """
 
-    # Bilinear interpolation
+    # Local import: stellar/__init__ imports this module (circular at package load).
+    from tengri.components.stellar.sps.met_pchip import read_met
+
     log_z_c = jnp.clip(log_z, ssp_lgmet[0], ssp_lgmet[-1])
     log_age_c = jnp.clip(log_age_yr, ssp_log_age_yr[0], ssp_log_age_yr[-1])
 
-    iz = jnp.clip(jnp.searchsorted(ssp_lgmet, log_z_c) - 1, 0, len(ssp_lgmet) - 2)
     ia = jnp.clip(jnp.searchsorted(ssp_log_age_yr, log_age_c) - 1, 0, len(ssp_log_age_yr) - 2)
 
-    fz = _cell_fraction(log_z_c, ssp_lgmet, iz)
     fa = _cell_fraction(log_age_c, ssp_log_age_yr, ia)
 
-    # Bilinear for 7-vector
-    t00 = ionspec_table[iz, ia]
-    t01 = ionspec_table[iz, ia + 1]
-    t10 = ionspec_table[iz + 1, ia]
-    t11 = ionspec_table[iz + 1, ia + 1]
+    # Hold (#3573) each bracketing column, then the age step and the metallicity read.
+    ion_a, q_a = _hold_nearest_photon(ionspec_table[:, ia], logqion_table[:, ia])
+    ion_b, q_b = _hold_nearest_photon(ionspec_table[:, ia + 1], logqion_table[:, ia + 1])
+    col_ion = (1 - fa) * ion_a + fa * ion_b
+    col_q = (1 - fa) * q_a + fa * q_b
 
-    ionspec = (1 - fz) * (1 - fa) * t00 + (1 - fz) * fa * t01 + fz * (1 - fa) * t10 + fz * fa * t11
-
-    # Bilinear for scalar Q_H
-    q00 = logqion_table[iz, ia]
-    q01 = logqion_table[iz, ia + 1]
-    q10 = logqion_table[iz + 1, ia]
-    q11 = logqion_table[iz + 1, ia + 1]
-
-    logqion = (1 - fz) * (1 - fa) * q00 + (1 - fz) * fa * q01 + fz * (1 - fa) * q10 + fz * fa * q11
+    ionspec = read_met(col_ion, ssp_lgmet, log_z_c)
+    logqion = read_met(col_q, ssp_lgmet, log_z_c)
 
     return ionspec, logqion
 
