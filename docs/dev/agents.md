@@ -1,5 +1,9 @@
 # AI Agent Guide for tengri
 
+> **Working rules live in [`AGENTS.md`](../../AGENTS.md) at the repository root:** the route of a
+> change, fix discipline, PR evidence, test selection and the maintainer's rulings. Read that first.
+> This page is the architecture tour.
+
 > This document helps AI agents (Claude, GPT, Copilot, Cursor, etc.) understand and work with the `tengri` codebase effectively. If you are an AI assistant helping a user with this package, read this first.
 >
 > **Forward-looking architecture (the `ForwardModel` outer shell,

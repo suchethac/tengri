@@ -5,7 +5,9 @@ With neb_fesc = 1 every ionizing photon escapes, so no gas is ionized and the ne
 continuum and the emission lines are exactly zero. The same model at neb_fesc = 0 must
 be strictly positive, so the zero cannot come from a model that has no nebular emission.
 The backends are read from the registry: a backend is covered when its class declares a
-neb_fesc parameter.
+neb_fesc parameter. A backend is left out of the sweep only when its build refuses on the
+tracked data (MAPPINGS), or when its grid is absent or the flat placeholder on this machine
+(CLOUDY, CB_19). Cue is never left out, so the sweep is never empty.
 """
 
 from __future__ import annotations
@@ -20,17 +22,39 @@ from tengri import DEFAULT, Fixed, Observation, Photometry, SEDModel, Uniform
 from tengri.components.nebular import NEBULAR_MODELS
 from tengri.components.nebular._models import nebular_backend_classes
 from tengri.components.nebular._recombination_coeffs import ALPHA_1, ALPHA_B
-from tengri.components.nebular.cloudy_cb19 import CB19DegenerateGridError
+from tengri.components.nebular.cloudy_cb19 import CB19Backend, CB19DegenerateGridError
 from tengri.components.nebular.mappings_photo import IonizingSpectrumInconsistencyError
+from tests._data_skip import requires_cloudy_grid
 
 _BANDS = ["galex_nuv", "des_g", "des_r", "wise_w1"]
 _Z = 0.15
 
-# Backends that declare neb_fesc but whose build refuses on the shipped data, so no model
-# exists to evaluate. Each entry names the refusal; the parked-backend test asserts it.
-_UNBUILDABLE = {
-    "cb19": CB19DegenerateGridError,  # the shipped CB_19 grid is the flat placeholder (#924)
-    "mappings": IonizingSpectrumInconsistencyError,  # its ionizing field is Starburst99
+# Refused on the tracked data itself, so the refusal is the same on every machine (MAPPINGS
+# ionizes with Starburst99). The parked-backend test asserts the named refusal.
+_REFUSED_BY_TRACKED_DATA = {"mappings": IonizingSpectrumInconsistencyError}
+
+
+def _cb19_builds_here() -> bool:
+    """True when the CB_19 grid this machine resolves is not the flat placeholder (#924)."""
+    try:
+        CB19Backend()
+    except CB19DegenerateGridError:
+        return False
+    return True
+
+
+# Data gates for the backends whose grid is not tracked. CLOUDY is absent on CI. CB_19 is the
+# flat placeholder on a developer checkout and the synthetic fixture on CI, so it is gated on
+# the backend's own loader rather than on a file path.
+_DATA_MARKS = {
+    "cloudy": [requires_cloudy_grid],
+    "cb19": [
+        pytest.mark.skipif(
+            not _cb19_builds_here(),
+            reason="the CB_19 grid resolved on this machine is the flat placeholder (#924), "
+            "so CB19Backend refuses to build (CB19DegenerateGridError)",
+        )
+    ],
 }
 
 
@@ -48,7 +72,9 @@ def _backends_declaring_neb_fesc() -> list[str]:
     )
 
 
-_FESC_BACKENDS = [name for name in _backends_declaring_neb_fesc() if name not in _UNBUILDABLE]
+_FESC_BACKENDS = [
+    name for name in _backends_declaring_neb_fesc() if name not in _REFUSED_BY_TRACKED_DATA
+]
 
 
 def _build(ssp_data, backend: str, neb_fesc: object | None):
@@ -75,7 +101,12 @@ def _build(ssp_data, backend: str, neb_fesc: object | None):
         )
 
 
-@pytest.fixture(scope="module", params=_FESC_BACKENDS)
+@pytest.fixture(
+    scope="module",
+    params=[
+        pytest.param(name, marks=_DATA_MARKS.get(name, []), id=name) for name in _FESC_BACKENDS
+    ],
+)
 def nebular_model(request, ssp_data_fsps):
     """One build per backend; the escape fraction stays free so the test re-evaluates it."""
     model = _build(ssp_data_fsps, request.param, Uniform(0.0, 1.0))
@@ -122,11 +153,18 @@ def test_nebular_lines_scale_as_the_lyc_escape_factor(nebular_model, fesc):
 
 
 @pytest.mark.limit
-@pytest.mark.parametrize("backend", sorted(_UNBUILDABLE))
+def test_escape_sweep_includes_cue():
+    """Cue is never parked and its grid is tracked, so the sweep cannot check nothing."""
+    assert "cue" in _FESC_BACKENDS
+    assert "cue" not in _DATA_MARKS
+
+
+@pytest.mark.limit
+@pytest.mark.parametrize("backend", sorted(_REFUSED_BY_TRACKED_DATA))
 def test_parked_backend_still_refuses_to_build(backend, ssp_data_fsps):
-    """Each parked backend must still refuse to build with its named error.
+    """A backend parked on the tracked data must still refuse to build with its named error.
 
     The exclusion from the sweep is only honest while the refusal holds.
     """
-    with pytest.raises(_UNBUILDABLE[backend]):
+    with pytest.raises(_REFUSED_BY_TRACKED_DATA[backend]):
         _build(ssp_data_fsps, backend, None)

@@ -1,0 +1,2 @@
+Fixed
+- **A Laplace fit on the default SSP peaked at about 10 GB, against about 2.7 GB for the MAP (#3715).** The importance check evaluated the log-density 256 draws at a time, so one batch held the full forward model for 256 draws (about 7.2 GB on the default SSP, measured). `evaluate_logdensity` and `importance_sample` now share one default, `DEFAULT_LOGDENSITY_BATCH = 32`; the peak is set by the batch width, not the number of draws. On a small SSP, 2000 draws take 0.59 s warm at batch 32 against 0.41 s at 256. Results do not change with the batch width.
