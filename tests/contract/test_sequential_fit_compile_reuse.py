@@ -138,3 +138,34 @@ def test_the_approx_clone_memo_keys_on_the_resolved_config(synthetic_ssp_wide):
 
     assert a is b, "same config must return the same clone, or the caches keep missing"
     assert c is not a, "distinct configs must not collide onto one clone"
+
+
+def test_a_refused_approx_clone_is_memoized_and_reraised(monkeypatch):
+    """A refusal is remembered per model and config, so a new Fitter does not rebuild it.
+
+    Uses a stand-in model (no real SEDModel build): ``with_approx`` counts its calls
+    and always declines. The memo must re-raise the refusal without calling it again,
+    until the probe entry is forgotten.
+    """
+    from tengri.config.exceptions import PrecomputeRefusal
+
+    class _Declining:
+        calls = 0
+
+        def with_approx(self, cfg):
+            _Declining.calls += 1
+            raise PrecomputeRefusal("declined")
+
+    model = _Declining()
+    monkeypatch.setattr(fitter_mod, "_APPROX_CLONE_CACHE", fitter_mod.weakref.WeakKeyDictionary())
+    cfg = "feature"
+
+    for _ in range(2):
+        with pytest.raises(PrecomputeRefusal, match="declined"):
+            fitter_mod._memoized_approx_clone(model, cfg)
+    assert _Declining.calls == 1, "the refused clone was rebuilt on the second call"
+
+    fitter_mod._forget_memoized_approx_clone(model, cfg)
+    with pytest.raises(PrecomputeRefusal):
+        fitter_mod._memoized_approx_clone(model, cfg)
+    assert _Declining.calls == 2, "forgetting the refusal must let the next call probe again"

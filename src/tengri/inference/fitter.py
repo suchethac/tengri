@@ -566,6 +566,12 @@ def _memoized_approx_clone(model, cfg):
     SEDModel or ForwardModel
         The clone for ``(model, cfg)``, identical object across calls.
 
+    Raises
+    ------
+    PrecomputeRefusal
+        If ``with_approx`` declines ``cfg``. The refusal is memoized too and re-raised
+        on later calls without rebuilding the clone.
+
     Notes
     -----
     Not JIT-related itself; it exists so that downstream identity-keyed compile
@@ -579,11 +585,16 @@ def _memoized_approx_clone(model, cfg):
     # repr, not hash: the precompute configs are dataclasses whose repr covers
     # every field, and not all of them are guaranteed hashable.
     key = _approx_clone_key(cfg)
-    clone = bucket.get(key)
-    if clone is None:
-        clone = model.with_approx(cfg)
-        bucket[key] = clone
-    return clone
+    if key not in bucket:
+        try:
+            bucket[key] = model.with_approx(cfg)
+        except PrecomputeRefusal as refusal:
+            bucket[key] = refusal
+            raise
+    stored = bucket[key]
+    if isinstance(stored, PrecomputeRefusal):
+        raise stored.with_traceback(None)
+    return stored
 
 
 def _approx_clone_key(cfg) -> tuple[str, str]:
