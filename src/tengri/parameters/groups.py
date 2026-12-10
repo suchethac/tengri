@@ -5537,7 +5537,8 @@ def _translate_shock(shock_dict: dict, result: dict) -> None:
 
     - ``norm``: ``"frac"`` (relative to the galaxy Halpha, default) or
       ``"lhalpha"`` (absolute ``shock_log_lhalpha``).
-    - ``abundance``: MAPPINGS abundance set (``"solar"``, ``"2xsolar"``, …).
+    - ``abundance``: MAPPINGS abundance set (``"solar"``, ``"2xsolar"``, …), or
+      ``"allen2008"`` for the hardcoded Allen+2008 Table 5 (no grid file needed).
     - ``component``: ``"shock"`` | ``"precursor"`` | ``"combined"``.
 
     Per-parameter overrides (``frac``, ``log_lhalpha``, ``velocity``,

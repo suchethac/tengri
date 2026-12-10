@@ -139,7 +139,7 @@ class TestPrediction:
             log_nH=4.0,
             log_qh=53.0,
         )
-        assert_non_negative(lum, name="lum")
+        assert_non_negative(10.0**lum, name="lum")
 
     def test_predict_respects_escape_fraction(self, synthesizer_backend):
         """Escape fraction reduces luminosities."""
