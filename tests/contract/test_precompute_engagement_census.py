@@ -48,14 +48,12 @@ class TestPrecomputeEngagementCensus:
 
         # Two-component + fixed tau_v + dale2014 + WavePrecomp should engage LUT
         # (assuming redshift is fixed and no free shape parameters)
-        assert report.energy_balance_lut.state in ("engaged", "declined"), (
-            f"Energy-balance LUT unexpectedly never attempted. "
-            f"Reason: {report.energy_balance_lut.reason}"
+        assert report.energy_balance_lut.state == "engaged", (
+            f"Energy-balance LUT did not engage. Reason: {report.energy_balance_lut.reason}"
         )
         # Dust emission should engage response (fixed shape, WavePrecomp enabled)
-        assert report.dust_band_response.state in ("engaged", "declined"), (
-            f"Dust band response unexpectedly never attempted. "
-            f"Reason: {report.dust_band_response.reason}"
+        assert report.dust_band_response.state == "engaged", (
+            f"Dust band response did not engage. Reason: {report.dust_band_response.reason}"
         )
 
     def test_single_component_dust_attenuation_engages_lut(
@@ -207,8 +205,14 @@ class TestPrecomputeEngagementCensus:
             "approx=None should not trigger dust band response"
         )
 
-    def test_emitter_term_responses_with_free_redshift(self, synthetic_tophat_obs, ssp_data_wne):
-        """Radio/xray term responses stay engaged with free redshift."""
+    def test_no_emitter_term_responses_without_emitters_with_free_redshift(
+        self, synthetic_tophat_obs, ssp_data_wne
+    ):
+        """A model with no radio or xray group caches no emitter term response, even at free z.
+
+        The report is keyed by emitter group, so with no emitter in the build the map is
+        exactly empty. Redshift freedom must not create one.
+        """
         model = SEDModel.build(
             ssp_data=ssp_data_wne,
             observation=synthetic_tophat_obs,
@@ -225,13 +229,10 @@ class TestPrecomputeEngagementCensus:
 
         report = precompute_engagement_report(model)
 
-        # A free redshift does not prevent term-response engagement: the response
-        # is tabulated over the redshift range.
-        if "radio" in report.emitter_term_responses:
-            radio_state = report.emitter_term_responses["radio"].state
-            assert radio_state in ("never_attempted", "engaged"), (
-                f"Radio term response should not decline on a free redshift. State: {radio_state}"
-            )
+        assert report.emitter_term_responses == {}, (
+            f"No emitter group is built, so no term response should be cached. "
+            f"Got {sorted(report.emitter_term_responses)}"
+        )
 
 
 def test_precompute_engagement_report_structure():
@@ -253,33 +254,3 @@ def test_precompute_engagement_report_structure():
     assert isinstance(summary, str)
     assert "ENGAGED" in summary or "engaged" in summary.lower()
     assert "DECLINED" in summary or "declined" in summary.lower()
-
-
-def test_precompute_report_on_minimal_model(synthetic_tophat_obs, ssp_data_wne):
-    """Minimal model should not error on precompute report."""
-    # Use a real SSP fixture that has ionizing spectrum data (wNE has baked nebular)
-    # and avoid complex recipes that might introduce additional dependencies
-    model = SEDModel.build(
-        ssp_data=ssp_data_wne,
-        observation=synthetic_tophat_obs,
-        sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-        dust_attenuation={
-            "type": "two_component",
-            "law": "calzetti",
-            "tau_bc": Fixed(0.3),
-            "tau_diff": Fixed(0.1),
-            "all_params": Fixed(DEFAULT),
-        },
-        dust_emission={"type": "dale2014", "all_params": Fixed(DEFAULT)},
-        neb={"type": "ssp"},
-        redshift=Fixed(0.1),
-        approx=WavePrecomp(),
-    )
-
-    report = precompute_engagement_report(model)
-
-    # Should not raise, and should have valid state values
-    assert report.energy_balance_lut.state in ("engaged", "declined", "never_attempted")
-    assert report.dust_band_response.state in ("engaged", "declined", "never_attempted")
-    assert isinstance(report.emitter_term_responses, dict)
-    assert isinstance(report.observed_facts, dict)
