@@ -249,7 +249,9 @@ class ForwardModel:
 
     _DELEGATED_TO_INNER_SED = (
         "_has_line_catalog",
+        "_band_spec",
         "measure_line_fluxes",
+        "line_design",
         "_get_or_build_predict_observables_jit",
         "_get_or_build_predict_observables_lines_jit",
         "_get_dl_cm",
