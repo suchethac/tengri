@@ -215,6 +215,8 @@ EXPECTED_ALL = frozenset(
         "Spectroscopy",
         "NoiseModel",
         "LineList",
+        # Emission-line treatment on Observation (#3606)
+        "LineTreatment",
     }
 )
 
