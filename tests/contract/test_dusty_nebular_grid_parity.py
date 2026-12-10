@@ -265,8 +265,9 @@ def views(request, ssp):
     Returns
     -------
     tuple
-        (case_name, m_wave, m_fast, m_exact, m_lines, points) where each model
-        is built once and points are shared across calls.
+        (case_name, m_wave, m_fast, m_exact, m_lines, m_no_neb, points) where each
+        model is built once and points are shared across calls. ``m_no_neb`` is the
+        exact model with the nebular component switched off.
     """
     case_name = request.param
     case_config = _CASES[case_name]
@@ -280,6 +281,19 @@ def views(request, ssp):
             redshift=Fixed(Z),
             sfh=_SFH,
             **case_config,
+        )
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        m_no_neb = SEDModel.build(
+            ssp_data=ssp,
+            observation=Observation(photometry=Photometry.from_names(_BANDS)),
+            approx=None,
+            redshift=Fixed(Z),
+            sfh=_SFH,
+            dust_attenuation=case_config["dust_attenuation"],
+            dust_emission=case_config["dust_emission"],
+            neb={"type": "none"},
         )
 
     points = _points(m_wave)
@@ -304,12 +318,12 @@ def views(request, ssp):
     # Lazy precompute for exact model outside any trace
     _ = np.asarray(m_exact.predict_photometry(points["young_dusty"]))
 
-    return case_name, m_wave, m_fast, m_exact, m_lines, points
+    return case_name, m_wave, m_fast, m_exact, m_lines, m_no_neb, points
 
 
 def test_the_grid_serves_the_dust(views):
     """Verify grid engagement and dust component configuration."""
-    case_name, _m_wave, m_fast, _m_exact, _m_lines, _points = views
+    case_name, _m_wave, m_fast, _m_exact, _m_lines, _m_no_neb, _points = views
 
     assert m_fast._nebular_grid_table.serves_dust, f"{case_name}: grid does not serve dust"
 
@@ -331,25 +345,11 @@ def test_the_grid_serves_the_dust(views):
     print(f"{case_name}: grid serves dust, dust flagged, nebular unflagged")
 
 
-def test_the_young_point_is_a_real_test(views, ssp):
+def test_the_young_point_is_a_real_test(views):
     """Ensure the young point has enough nebular contribution to detect defects."""
-    case_name, _m_wave, _m_fast, m_exact, _m_lines, points = views
+    case_name, _m_wave, _m_fast, m_exact, _m_lines, m_no_neb, points = views
 
     p = points["young_dusty"]
-
-    # Build twin model without nebular
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        m_no_neb = SEDModel.build(
-            ssp_data=ssp,
-            observation=Observation(photometry=Photometry.from_names(_BANDS)),
-            approx=None,
-            redshift=Fixed(Z),
-            sfh=_SFH,
-            dust_attenuation=_CASES[case_name]["dust_attenuation"],
-            dust_emission=_CASES[case_name]["dust_emission"],
-            neb={"type": "none"},
-        )
 
     L0 = m_no_neb.predict_state(p, observables_only=True).derived["log_L_absorbed"]
     L1 = m_exact.predict_state(p, observables_only=True).derived["log_L_absorbed"]
@@ -372,7 +372,7 @@ def test_the_young_point_is_a_real_test(views, ssp):
 
 def test_photometry_matches_the_wave_precomp_path(views):
     """Verify fast photometry reproduces WavePrecomp path within tolerance."""
-    case_name, m_wave, m_fast, _m_exact, _m_lines, points = views
+    case_name, m_wave, m_fast, _m_exact, _m_lines, _m_no_neb, points = views
 
     rtol = _RTOL_WAVE[case_name]
     worst = {b: 0.0 for b in _BANDS}
@@ -395,7 +395,7 @@ def test_photometry_matches_the_wave_precomp_path(views):
 
 def test_photometry_matches_the_exact_model(views):
     """Verify fast photometry reproduces exact model within tolerance."""
-    case_name, _m_wave, m_fast, m_exact, _m_lines, points = views
+    case_name, _m_wave, m_fast, m_exact, _m_lines, _m_no_neb, points = views
 
     rtol_optical = _RTOL_EXACT_OPTICAL[case_name]
     rtol_ir = _RTOL_EXACT_IR[case_name]
@@ -423,28 +423,12 @@ def test_photometry_matches_the_exact_model(views):
     assert worst_ir <= rtol_ir, f"{case_name}: worst IR rtol {worst_ir:.6e} exceeds {rtol_ir:.6e}"
 
 
-def test_dust_emission_bands_carry_the_nebular_energy(views, ssp):
+def test_dust_emission_bands_carry_the_nebular_energy(views):
     """Verify IR bands show nebular energy and distinguish from no-nebular case."""
-    case_name, _m_wave, m_fast, m_exact, _m_lines, points = views
+    case_name, _m_wave, _m_fast, m_exact, _m_lines, m_no_neb, points = views
 
     p = points["young_dusty"]
     flux_exact = np.asarray(m_exact.predict_photometry(p))
-    flux_fast = np.asarray(m_fast.predict_photometry(p))
-
-    # Build no-nebular twin
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        m_no_neb = SEDModel.build(
-            ssp_data=ssp,
-            observation=Observation(photometry=Photometry.from_names(_BANDS)),
-            approx=None,
-            redshift=Fixed(Z),
-            sfh=_SFH,
-            dust_attenuation=_CASES[case_name]["dust_attenuation"],
-            dust_emission=_CASES[case_name]["dust_emission"],
-            neb={"type": "none"},
-        )
-
     flux_no_neb = np.asarray(m_no_neb.predict_photometry(p))
 
     tol_ir = _RTOL_EXACT_IR[case_name]
@@ -452,14 +436,7 @@ def test_dust_emission_bands_carry_the_nebular_energy(views, ssp):
     for i in _IR:
         band = _BANDS[i]
 
-        # Test 1: fast matches exact in IR bands
-        rel_error = abs(flux_fast[i] / flux_exact[i] - 1.0)
-        print(f"{case_name} IR band {band}: FAST vs EXACT rtol = {rel_error:.6e}")
-        assert rel_error < tol_ir, (
-            f"{case_name} IR band {band}: rtol {rel_error:.6e} exceeds {tol_ir}"
-        )
-
-        # Test 2: nebular is visible (5x above tolerance)
+        # Nebular is visible (5x above tolerance)
         neb_visibility = abs(flux_exact[i] / flux_no_neb[i] - 1.0)
         print(f"{case_name} IR band {band}: nebular visibility = {neb_visibility:.6e}")
         threshold = 5 * tol_ir
@@ -471,7 +448,7 @@ def test_dust_emission_bands_carry_the_nebular_energy(views, ssp):
 
 def test_absorbed_luminosity_on_the_full_integral_branch(views):
     """Verify log_L_absorbed matches between fast and exact to sub-dex precision."""
-    case_name, _m_wave, m_fast, m_exact, _m_lines, points = views
+    case_name, _m_wave, m_fast, m_exact, _m_lines, _m_no_neb, points = views
 
     atol_dex = _ATOL_LABS_DEX[case_name]
     worst_dex = 0.0
@@ -489,7 +466,7 @@ def test_absorbed_luminosity_on_the_full_integral_branch(views):
 
 def test_line_fluxes_are_untouched(views):
     """Verify line fluxes match between fast and wave paths."""
-    case_name, m_wave, _m_fast, _m_exact, m_lines, points = views
+    case_name, m_wave, _m_fast, _m_exact, m_lines, _m_no_neb, points = views
 
     p = points["young_dusty"]
 
@@ -509,7 +486,7 @@ def test_line_fluxes_are_untouched(views):
 
 def test_the_gradient_is_finite(views):
     """Verify gradient of loss function is finite at all test points."""
-    case_name, _m_wave, m_fast, _m_exact, _m_lines, points = views
+    case_name, _m_wave, m_fast, _m_exact, _m_lines, _m_no_neb, points = views
 
     # Use a dummy flux and error for loss computation
     p_test = points["young_dusty"]
@@ -541,7 +518,7 @@ def test_the_gradient_is_finite(views):
 
 def test_gradient_flops_drop(views):
     """Verify compiled gradient of FAST model is materially faster than WAVE."""
-    case_name, m_wave, m_fast, _m_exact, _m_lines, points = views
+    case_name, m_wave, m_fast, _m_exact, _m_lines, _m_no_neb, points = views
 
     p = points["young_dusty"]
     flux_dummy = np.ones(len(_BANDS))
