@@ -52,6 +52,30 @@ def data():
     return fnu, 0.1 * fnu
 
 
+@pytest.fixture(scope="module")
+def built(ssp):
+    """Memo of the default Cue model per (dust, ir, free_z, build-time WavePrecomp).
+
+    ``approx`` None and unset are one key: ``SEDModel`` defaults to ``approx=None``.
+    Tests that read the clone memo of their own model, or change the neb or SFH, build fresh.
+    """
+    from tengri import Uniform, WavePrecomp
+
+    memo = {}
+
+    def get(*, dust=True, ir=True, free_z=False, approx="unset"):
+        wave = isinstance(approx, WavePrecomp)
+        key = (dust, ir, free_z, wave)
+        if key not in memo:
+            z = Uniform(0.1, 0.3) if free_z else None
+            memo[key] = _build(
+                ssp, _cue(), dust=dust, z=z, ir=ir, **({"approx": approx} if wave else {})
+            )
+        return memo[key]
+
+    return get
+
+
 def _dust_groups(dust: bool, ir: bool = True):
     from tengri import DEFAULT, Fixed, Uniform
 
@@ -142,11 +166,8 @@ def _batch_state(model, data_type="photometry"):
         ("no_dust", False, False, True),
     ],
 )
-def test_fitter_auto_takes_pair_for_cue_photometry(ssp, data, label, dust, free_z, ir):
-    from tengri import Uniform
-
-    z = Uniform(0.1, 0.3) if free_z else None
-    model = _build(ssp, _cue(), dust=dust, z=z, ir=ir)
+def test_fitter_auto_takes_pair_for_cue_photometry(built, data, label, dust, free_z, ir):
+    model = built(dust=dust, ir=ir, free_z=free_z)
     assert _pair(_fitter_state(model, data)), label
 
 
@@ -164,36 +185,34 @@ def test_fitter_auto_keeps_wave_only_for_non_cue_backend(ssp, data):
     assert state.wave_precomp and not state.feature_precomp
 
 
-def test_fitter_explicit_none_stays_exact(ssp, data):
-    model = _build(ssp, _cue(), dust=True)
+def test_fitter_explicit_none_stays_exact(built, data):
+    model = built(dust=True)
     state = _fitter_state(model, data, approx=None)
     assert not state.wave_precomp and not state.feature_precomp
 
 
-def test_fitter_explicit_wave_precomp_is_respected(ssp, data):
+def test_fitter_explicit_wave_precomp_is_respected(built, data):
     from tengri import WavePrecomp
 
-    model = _build(ssp, _cue(), dust=True, approx=WavePrecomp())
+    model = built(approx=WavePrecomp())
     state = _fitter_state(model, data)
     assert state.wave_precomp
+    assert _pair(state)  # the ("wave", True, True) row of the table below
 
 
 # --- batch resolver (PopulationFitter / CatalogFitter / hierarchical) -----------------
 
 
-def test_batch_auto_takes_pair_for_dusty_cue_photometry(ssp):
-    model = _build(ssp, _cue(), dust=True)
-    assert _pair(_batch_state(model))
+def test_batch_auto_takes_pair_for_dusty_cue_photometry(built):
+    assert _pair(_batch_state(built(dust=True)))
 
 
-def test_batch_auto_takes_pair_for_no_dust_cue_photometry(ssp):
-    model = _build(ssp, _cue(), dust=False)
-    assert _pair(_batch_state(model))
+def test_batch_auto_takes_pair_for_no_dust_cue_photometry(built):
+    assert _pair(_batch_state(built(dust=False)))
 
 
-def test_batch_auto_takes_pair_for_dusty_no_ir_cue_photometry(ssp):
-    model = _build(ssp, _cue(), dust=True, ir=False)
-    assert _pair(_batch_state(model))
+def test_batch_auto_takes_pair_for_dusty_no_ir_cue_photometry(built):
+    assert _pair(_batch_state(built(dust=True, ir=False)))
 
 
 def test_batch_auto_keeps_wave_only_when_grid_bakes_a_free_parameter(ssp):
@@ -210,22 +229,20 @@ def test_batch_auto_keeps_wave_only_for_non_cue_backend(ssp):
     assert state.wave_precomp and not state.feature_precomp
 
 
-def test_batch_spectroscopy_is_unchanged(ssp):
-    model = _build(ssp, _cue(), dust=True)
-    state = _batch_state(model, data_type="spectroscopy")
+def test_batch_spectroscopy_is_unchanged(built):
+    state = _batch_state(built(dust=True), data_type="spectroscopy")
     assert not state.feature_precomp
 
 
-def test_batch_joint_is_unchanged(ssp):
-    model = _build(ssp, _cue(), dust=True)
-    state = _batch_state(model, data_type="joint")
+def test_batch_joint_is_unchanged(built):
+    state = _batch_state(built(dust=True), data_type="joint")
     assert state.wave_precomp and not state.feature_precomp
 
 
-def test_batch_explicit_none_stays_exact(ssp):
+def test_batch_explicit_none_stays_exact(built):
     from tengri.inference.fitter import _resolve_batch_fit_approx
 
-    model = _build(ssp, _cue(), dust=True)
+    model = built(dust=True)
     resolved = _resolve_batch_fit_approx(model, None, "photometry")
     assert not resolved.approx.wave_precomp and not resolved.approx.feature_precomp
 
@@ -362,11 +379,11 @@ def test_cheap_exit_agrees_with_the_clone_answer(ssp, label, build):
         ("wave", False, False),
     ],
 )
-def test_build_time_approx_under_auto_on_dusty_cue(ssp, data, build_approx, ir, expect_pair):
+def test_build_time_approx_under_auto_on_dusty_cue(built, data, build_approx, ir, expect_pair):
     from tengri import WavePrecomp
 
     approx = {"unset": "unset", "none": None, "wave": WavePrecomp()}[build_approx]
-    model = _build(ssp, _cue(), dust=True, ir=ir, approx=approx)
+    model = built(dust=True, ir=ir, approx=approx)
     state = _fitter_state(model, data)
     assert _pair(state) is expect_pair
     assert state.wave_precomp
@@ -385,7 +402,7 @@ def test_negative_probe_clone_is_not_retained(ssp, monkeypatch):
 
 @pytest.mark.parametrize("data_type", ["joint", "spectroscopy"])
 def test_spectroscopy_and_joint_never_reach_the_pair_predicate(
-    ssp, data, clone_spy, monkeypatch, data_type
+    built, data, clone_spy, monkeypatch, data_type
 ):
     from tengri.inference import Fitter, fitter as fitmod
 
@@ -397,7 +414,7 @@ def test_spectroscopy_and_joint_never_reach_the_pair_predicate(
         return real(model)
 
     monkeypatch.setattr(fitmod, "_photometry_grid_engages", _spy)
-    model = _build(ssp, _cue(), dust=True)
+    model = built(dust=True)
     fnu, sigma = data
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
