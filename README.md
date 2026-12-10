@@ -157,7 +157,7 @@ print(result.summary_table())
 
 Building the model takes a few seconds and the fit about 40 s on a laptop
 CPU; the first run also pays a one-off JAX compile. Swap in `"map"` for a
-point estimate in ~4 s, or `"laplace"` for credible intervals in ~5 s.
+point estimate in ~4 s, or `"laplace"` for credible intervals in ~5 s, which hold when `pareto_k` passes.
 `"mcmc_nuts"` is the gold standard below D ≈ 6, but on this 8-parameter
 model its warmup pushes the fit past 8 minutes.
 
