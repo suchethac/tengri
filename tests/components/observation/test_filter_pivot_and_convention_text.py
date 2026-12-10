@@ -175,7 +175,9 @@ class TestFacadeFilterMetadata:
         )
         galaxy._flux_obs = np.ones(2)
         galaxy._noise = np.full(2, 0.1)
-        galaxy.result = SimpleNamespace(samples={"log_total_mass": jnp.linspace(9.0, 11.0, 8)})
+        galaxy.result = SimpleNamespace(
+            samples={"sfh_dpl_log_total_mass": jnp.linspace(9.0, 11.0, 8)}
+        )
         try:
             fig = galaxy.plot()
             xs = np.asarray(fig.axes[0].lines[0].get_xdata())

@@ -802,8 +802,9 @@ def _build_eline_G_eff(
             delta_v_kms=delta_v,
         ).T
     else:
+        # The loss's parameter dict already carries the Fixed values: it enters as fixed_values.
         G = model.line_design(
-            {**fixed_values, **params}, eline_wavelengths, sigma_kms, delta_v
+            {}, eline_wavelengths, sigma_kms, delta_v, fixed_values={**fixed_values, **params}
         ) * line_on_grid(model.wave_obs, eline_wavelengths, z)
     return apply_doublet_constraints(G, constraint_matrix)
 

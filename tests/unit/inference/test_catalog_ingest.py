@@ -178,3 +178,75 @@ def test_negative_redshift_rejected():
             flux_unit="cgs_fnu",
             redshift_col="z",
         )
+
+
+@pytest.mark.parametrize("bad_error", [0.0, -0.1], ids=["zero", "negative"])
+def test_nonpositive_error_on_finite_flux_refused_under_error(bad_error):
+    """A finite flux with error <= 0 is refused and the message names the cell."""
+    from tengri.inference.catalog_ingest import ingest_catalog
+
+    t = _table(sdss_r_err=np.array([0.2, bad_error]))
+    with pytest.raises(ValueError, match=r"row\(s\) \[1\], band\(s\) \[1\]") as exc:
+        ingest_catalog(t, photometry=_phot(), flux_unit="cgs_fnu")
+    assert "must be positive" in str(exc.value)
+    assert "missing='mask'" in str(exc.value)
+
+
+def test_nonpositive_error_masked_as_absent_under_mask():
+    from tengri.inference.catalog_ingest import ingest_catalog
+
+    t = _table(sdss_r=np.array([3.0, 4.0]), sdss_r_err=np.array([0.2, 0.0]))
+    ca = ingest_catalog(t, photometry=_phot(), flux_unit="cgs_fnu", missing="mask")
+    assert not ca.presence[1, 1]
+    assert ca.flux[1, 1] == 0.0 and ca.noise[1, 1] == 0.0
+    assert ca.presence.sum() == 3
+    np.testing.assert_array_equal(ca.flux[:, 0], [1.0, 2.0])
+    np.testing.assert_array_equal(ca.noise[:, 0], [0.1, 0.1])
+    assert ca.presence[0, 1] and ca.flux[0, 1] == 3.0 and ca.noise[0, 1] == 0.2
+
+
+def test_negative_error_masked_as_absent_under_mask():
+    from tengri.inference.catalog_ingest import ingest_catalog
+
+    t = _table(sdss_g_err=np.array([-0.1, 0.1]))
+    ca = ingest_catalog(t, photometry=_phot(), flux_unit="cgs_fnu", missing="mask")
+    assert not ca.presence[0, 0]
+    assert ca.flux[0, 0] == 0.0 and ca.noise[0, 0] == 0.0
+
+
+def test_nan_error_still_refused_under_mask():
+    from tengri.inference.catalog_ingest import ingest_catalog
+
+    t = _table(sdss_r_err=np.array([np.nan, 0.2]))
+    with pytest.raises(ValueError, match="always an error"):
+        ingest_catalog(t, photometry=_phot(), flux_unit="cgs_fnu", missing="mask")
+
+
+@pytest.mark.parametrize("flag", ["none", "noscaling", "full"])
+def test_lim_flag_keeps_zero_and_negative_error_convention(flag):
+    """With lim_flag set, zero and negative errors are not refused at ingestion."""
+    from tengri.inference.catalog_ingest import ingest_catalog
+
+    t = _table(sdss_g_err=np.array([0.0, -0.1]))
+    ca = ingest_catalog(t, photometry=_phot(), flux_unit="cgs_fnu", lim_flag=flag)
+    assert not ca.presence[0, 0]
+    if flag == "none":
+        assert ca.censor is None and not ca.presence[1, 0]
+    else:
+        assert ca.presence[1, 0] and ca.censor[1, 0] == 1
+        np.testing.assert_allclose(ca.noise[1, 0], 0.1)
+
+
+def test_nonpositive_error_refused_for_magnitude_input():
+    from tengri.inference.catalog_ingest import ingest_catalog
+    from tengri.observation import Photometry
+
+    t = {
+        "sdss_g": np.array([20.0, 20.0]),
+        "sdss_g_err": np.array([0.1, 0.0]),
+        "sdss_r": np.array([21.0, 21.0]),
+        "sdss_r_err": np.array([0.2, 0.2]),
+    }
+    phot = Photometry.from_names(["sdss_g", "sdss_r"])
+    with pytest.raises(ValueError, match=r"band\(s\) \[0\]"):
+        ingest_catalog(t, photometry=phot, flux_unit="ab_mag")

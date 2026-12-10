@@ -106,7 +106,7 @@ def rendered(request, ssp):
         1.0,
         0.3,
     ).prior_mean
-    columns = np.asarray(on.line_design(full, jnp.asarray(lam), sigma, delta_v))
+    columns = np.asarray(on.line_design({}, jnp.asarray(lam), sigma, delta_v, fixed_values=full))
     return on, state, lam, lines_only, np.asarray(mean), columns
 
 

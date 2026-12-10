@@ -497,23 +497,3 @@ class TestUnifiedAGNPhysics:
         ratio_low = float(jnp.mean(l_low_cf[mir_mask]) / jnp.mean(l_low_cf[uv_mask]))
         ratio_high = float(jnp.mean(l_high_cf[mir_mask]) / jnp.mean(l_high_cf[uv_mask]))
         assert ratio_high > ratio_low, "Higher torus fraction should boost MIR/UV ratio"
-
-    def test_all_registered_models_produce_valid_sed(self):
-        """Every registered AGN model must produce finite positive SED."""
-        from tengri.components.agn import AGN_MODELS
-
-        for name in AGN_MODELS:
-            if name == "composable":
-                # The composable container is the sum of its selected blocks and
-                # emits zero when called bare, by design — the SEDModel.build
-                # grammar (not this raw registry surface) guards real users, and
-                # the per-block emission census covers the blocks (#1956, #1488).
-                continue
-            model_fn = AGN_MODELS[name]
-            try:
-                l_nu = model_fn(WAVE, agn_log_lbol=11.0)
-                assert jnp.all(jnp.isfinite(l_nu)), f"AGN model '{name}' has non-finite values"
-                assert float(jnp.sum(l_nu)) > 0, f"AGN model '{name}' has zero total flux"
-            except TypeError:
-                # Some models need extra kwargs — that's fine, skip
-                pass

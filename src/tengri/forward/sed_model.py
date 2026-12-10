@@ -8300,7 +8300,7 @@ class SEDModel:
                 return component
         return None
 
-    def line_design(self, params, line_wavelengths, sigma_kms, delta_v_kms):
+    def line_design(self, params, line_wavelengths, sigma_kms, delta_v_kms, *, fixed_values=None):
         """Unit-flux line columns of this model's spectrum, shape ``(n_pix, n_lines)``.
 
         Each column is the spectrum of one line as the model renders and projects its own lines
@@ -8310,15 +8310,28 @@ class SEDModel:
         Parameters
         ----------
         params : dict
-            Parameter values with the fixed ones merged in; supplies the redshift,
-            ``sigma_v_kms`` and the LSF scale.
+            Free parameter values; supplies the redshift, ``sigma_v_kms`` and the LSF scale.
+            A key the spec declared Fixed is refused, as at every entry point.
         line_wavelengths : array, shape (n_lines,)
             Rest-frame vacuum wavelengths [Angstrom].
         sigma_kms, delta_v_kms : array, shape (n_lines,)
             Intrinsic velocity dispersion and offset of each line [km/s].
+        fixed_values : dict, optional
+            The Fixed values to use in place of the spec's, for a caller that carries runtime
+            values (a fit's redshift) beside its free parameters.
+
+        Raises
+        ------
+        ParameterError
+            If ``params`` names a parameter the spec declared Fixed.
         """
         from tengri.observation.eline_marginalization import build_eline_design_matrix
 
+        if fixed_values is None:
+            params = merge_fixed_params(self.spec, params, self._runtime_keys)
+        else:
+            refuse_fixed_overrides(self.spec, params, self._runtime_keys)
+            params = {**fixed_values, **params}
         z = self._get_redshift(params)
         wave_rest = self._rest_wavelength
         wave_obs, kernel = self.observation.spectrum_kernel_kwargs(

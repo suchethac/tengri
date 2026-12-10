@@ -63,7 +63,7 @@ def _model_lines(model, rest, sigma_kms, delta_v_kms, amps):
     """The model's own columns at these widths and offsets, weighted by ``amps`` [F_nu]."""
     full = {**dict(model.spec.get_fixed_values()), "redshift": _Z}
     columns = model.line_design(
-        full, jnp.asarray(rest), jnp.asarray(sigma_kms), jnp.asarray(delta_v_kms)
+        {}, jnp.asarray(rest), jnp.asarray(sigma_kms), jnp.asarray(delta_v_kms), fixed_values=full
     )
     return np.asarray(columns) @ np.asarray(amps)
 
