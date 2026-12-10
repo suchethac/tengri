@@ -32,6 +32,14 @@ _TOL = 1e-3
 _GRAHSP_DISCS = ("grahsp_sbpl", "grahsp_netzer")
 _DEBITING_POLICIES = ("cigale_joint", "conserving")
 _GRAHSP_LINES = {"agn_nlr_block": "grahsp", "agn_blr_block": "grahsp", "agn_feii_block": "grahsp"}
+_NO_LINES = {"agn_nlr_block": "none", "agn_blr_block": "none", "agn_feii_block": "none"}
+_LINE_SELECTIONS = {
+    "nlr": {**_NO_LINES, "agn_nlr_block": "grahsp"},
+    "blr": {**_NO_LINES, "agn_blr_block": "grahsp"},
+    "feii": {**_NO_LINES, "agn_feii_block": "grahsp"},
+    "nlr_blr": {**_NO_LINES, "agn_nlr_block": "grahsp", "agn_blr_block": "grahsp"},
+    "none": _NO_LINES,
+}
 
 
 @functools.cache
@@ -41,8 +49,11 @@ def _templates(disc: str, torus: str):
     return collect_block_templates(recipe).templates
 
 
-def _run(disc, torus, policy, t=0.0, wave=_WAVE, **extra):
-    """Composable AGN SED and components of a GRAHSP-lines recipe at ``L = 10**_L``."""
+def _run(disc, torus, policy, t=0.0, wave=_WAVE, lines=_GRAHSP_LINES, **extra):
+    """Composable AGN SED and components of a GRAHSP recipe at ``L = 10**_L``.
+
+    ``lines`` selects the line blocks (default: all three GRAHSP lines).
+    """
     params = {"agn_norm": policy, **extra}
     if torus == "simple":
         params["agn_torus_frac"] = t
@@ -54,7 +65,7 @@ def _run(disc, torus, policy, t=0.0, wave=_WAVE, **extra):
         strict_keys=False,
         agn_disc_block=disc,
         agn_torus_block=torus,
-        **_GRAHSP_LINES,
+        **lines,
         **params,
     )
 
@@ -70,6 +81,18 @@ def _share(disc: str) -> float:
     return float(np.asarray(DISC_POWER_BLOCKS[disc](_L)))
 
 
+@functools.cache
+def _partial_share(disc: str, selection: str) -> float:
+    """Disc share s' of the selected GRAHSP BBB side, from the un-debited recipe.
+
+    The torus is ``none`` and the policy ``independent``, so no debit touches the pieces: s' is
+    the disc's power over the disc plus the selected lines, both above the cut.
+    """
+    _, comps = _run(disc, "none", "independent", lines=_LINE_SELECTIONS[selection])
+    p_disc = _power(comps["disc"])
+    return p_disc / (p_disc + _power(comps["lines"]))
+
+
 @requires_grahsp
 @pytest.mark.conservation
 @pytest.mark.parametrize("policy", _DEBITING_POLICIES)
@@ -79,6 +102,28 @@ def test_grahsp_recipe_closes_l_bol_above_the_cut(disc, torus, t, policy):
     """Disc (s - t) L_bol, lines (1 - s) L_bol and torus t L_bol sum to L_bol above the cut."""
     _, comps = _run(disc, torus, policy, t=t)
     s = _share(disc)
+    assert _power(comps["disc"]) / _BUDGET == pytest.approx(s - t, abs=_TOL)
+    assert _power(comps["lines"]) / _BUDGET == pytest.approx(1.0 - s, abs=_TOL)
+    assert _power(comps["torus"]) / _BUDGET == pytest.approx(t, abs=_TOL)
+    total = _power(comps["disc"]) + _power(comps["lines"]) + _power(comps["torus"])
+    assert total / _BUDGET == pytest.approx(1.0, abs=_TOL)
+
+
+@requires_grahsp
+@pytest.mark.conservation
+@pytest.mark.parametrize("policy", _DEBITING_POLICIES)
+@pytest.mark.parametrize("torus, t", [("none", 0.0), ("simple", 0.2), ("simple", 0.4)])
+@pytest.mark.parametrize("selection", list(_LINE_SELECTIONS))
+@pytest.mark.parametrize("disc", _GRAHSP_DISCS)
+def test_grahsp_recipe_with_any_line_selection_closes_l_bol(disc, selection, torus, t, policy):
+    """Disc (s' - t) L_bol, selected lines (1 - s') L_bol and torus t L_bol sum to L_bol.
+
+    s' is the disc share of the selected GRAHSP pieces, so the rule holds for every selection
+    of the GRAHSP line blocks, not only the full set.
+    """
+    lines = _LINE_SELECTIONS[selection]
+    _, comps = _run(disc, torus, policy, t=t, lines=lines)
+    s = _partial_share(disc, selection)
     assert _power(comps["disc"]) / _BUDGET == pytest.approx(s - t, abs=_TOL)
     assert _power(comps["lines"]) / _BUDGET == pytest.approx(1.0 - s, abs=_TOL)
     assert _power(comps["torus"]) / _BUDGET == pytest.approx(t, abs=_TOL)
@@ -213,3 +258,19 @@ def test_grahsp_closure_has_zero_torus_fraction_gradient(policy):
 
     assert abs(float(assert_grad_matches_fd(total, t0))) < _TOL
     assert float(assert_grad_matches_fd(disc_piece, t0)) == pytest.approx(-1.0, rel=1e-4)
+
+
+@requires_grahsp
+@pytest.mark.gradient
+@pytest.mark.parametrize("policy", _DEBITING_POLICIES)
+def test_grahsp_partial_selection_closure_has_zero_torus_fraction_gradient(policy):
+    """With the NLR alone selected, the total above the cut is still independent of t."""
+    disc = "grahsp_sbpl"
+    lines = _LINE_SELECTIONS["nlr"]
+    t0 = 0.3
+
+    def total(t):
+        _, comps = _run(disc, "simple", policy, t=t, lines=lines)
+        return _power_jnp(comps["disc"] + comps["lines"] + comps["torus"]) / _BUDGET
+
+    assert abs(float(assert_grad_matches_fd(total, t0))) < _TOL
