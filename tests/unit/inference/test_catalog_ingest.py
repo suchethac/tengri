@@ -180,16 +180,26 @@ def test_negative_redshift_rejected():
         )
 
 
-@pytest.mark.parametrize("bad_error", [0.0, -0.1], ids=["zero", "negative"])
-def test_nonpositive_error_on_finite_flux_refused_under_error(bad_error):
-    """A finite flux with error <= 0 is refused and the message names the cell."""
+def test_zero_error_on_finite_flux_refused_under_error():
+    """A finite flux with error 0 is refused and the message names the cell."""
     from tengri.inference.catalog_ingest import ingest_catalog
 
-    t = _table(sdss_r_err=np.array([0.2, bad_error]))
+    t = _table(sdss_r_err=np.array([0.2, 0.0]))
     with pytest.raises(ValueError, match=r"row\(s\) \[1\], band\(s\) \[1\]") as exc:
         ingest_catalog(t, photometry=_phot(), flux_unit="cgs_fnu")
     assert "must be positive" in str(exc.value)
     assert "missing='mask'" in str(exc.value)
+
+
+def test_negative_error_refused_under_error_asks_for_a_declaration():
+    """An undeclared negative error is refused by the PR's refusal, naming the declaration."""
+    from tengri.inference.catalog_ingest import ingest_catalog
+
+    t = _table(sdss_r_err=np.array([0.2, -0.1]))
+    with pytest.raises(ValueError, match="negative error") as exc:
+        ingest_catalog(t, photometry=_phot(), flux_unit="cgs_fnu")
+    assert "sdss_r_err" in str(exc.value)
+    assert "Declare the convention" in str(exc.value)
 
 
 def test_nonpositive_error_masked_as_absent_under_mask():
@@ -205,13 +215,15 @@ def test_nonpositive_error_masked_as_absent_under_mask():
     assert ca.presence[0, 1] and ca.flux[0, 1] == 3.0 and ca.noise[0, 1] == 0.2
 
 
-def test_negative_error_masked_as_absent_under_mask():
+def test_negative_error_refused_under_mask_asks_for_a_declaration():
+    """An undeclared negative error is refused under mask too; it is not an absent band."""
     from tengri.inference.catalog_ingest import ingest_catalog
 
     t = _table(sdss_g_err=np.array([-0.1, 0.1]))
-    ca = ingest_catalog(t, photometry=_phot(), flux_unit="cgs_fnu", missing="mask")
-    assert not ca.presence[0, 0]
-    assert ca.flux[0, 0] == 0.0 and ca.noise[0, 0] == 0.0
+    with pytest.raises(ValueError, match="negative error") as exc:
+        ingest_catalog(t, photometry=_phot(), flux_unit="cgs_fnu", missing="mask")
+    assert "sdss_g_err" in str(exc.value)
+    assert "Declare the convention" in str(exc.value)
 
 
 def test_nan_error_still_refused_under_mask():
