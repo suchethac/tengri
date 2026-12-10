@@ -19,6 +19,7 @@ import pytest
 from tengri import DEFAULT, Fixed, Observation, Photometry, SEDModel, Uniform
 from tengri.components.nebular import NEBULAR_MODELS
 from tengri.components.nebular._models import nebular_backend_classes
+from tengri.components.nebular._recombination_coeffs import ALPHA_1, ALPHA_B
 from tengri.components.nebular.cloudy_cb19 import CB19DegenerateGridError
 from tengri.components.nebular.mappings_photo import IonizingSpectrumInconsistencyError
 
@@ -101,6 +102,23 @@ def test_full_escape_gives_zero_nebular_continuum_and_lines(nebular_model):
     sed_none, lines_none = _nebular_sed_and_lines(model, params, 0.0)
     assert np.sum(np.abs(sed_none)) > 0.0
     assert np.sum(np.abs(lines_none)) > 0.0
+
+
+@pytest.mark.limit
+@pytest.mark.parametrize("fesc", [0.25, 0.5])
+def test_nebular_lines_scale_as_the_lyc_escape_factor(nebular_model, fesc):
+    """With no dust, the summed nebular lines scale as (1 - f) / (1 + (alpha_1/alpha_B) f).
+
+    This is the escape branch of the k-factor in ``lyc_dust_escape_factor``, written out
+    here with the imported Ferland (1980) coefficients. The dust share is zero because
+    ``neb_fdust_frac`` sits at its default.
+    """
+    model, params = nebular_model
+    _, lines_none = _nebular_sed_and_lines(model, params, 0.0)
+    _, lines_esc = _nebular_sed_and_lines(model, params, fesc)
+    alpha_ratio = ALPHA_1 / ALPHA_B
+    k = (1.0 - fesc) / (1.0 + alpha_ratio * fesc)
+    np.testing.assert_allclose(np.sum(lines_esc) / np.sum(lines_none), k, rtol=1e-9)
 
 
 @pytest.mark.limit
