@@ -136,10 +136,39 @@ def _resolve_names(tree: ast.AST, mod=None) -> dict[str, type]:
     return names
 
 
+def _expects_type_error(item: ast.withitem) -> bool:
+    """True for ``with pytest.raises(...)`` whose expected exception includes ``TypeError``."""
+    call = item.context_expr
+    if not isinstance(call, ast.Call) or not call.args:
+        return False
+    func = call.func
+    if (func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)) != "raises":
+        return False
+    expected = call.args[0]
+    kinds = expected.elts if isinstance(expected, ast.Tuple) else [expected]
+    return any(isinstance(k, ast.Name) and k.id == "TypeError" for k in kinds)
+
+
+def _type_error_guarded_lines(tree: ast.AST) -> set[int]:
+    """Lines inside a ``with pytest.raises(TypeError, ...)`` block.
+
+    A constructor call there is written to raise: it is the test of the refusal, not a
+    stale call that would fail the suite.
+    """
+    lines: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.With) and any(_expects_type_error(i) for i in node.items):
+            lines.update(range(node.lineno, node.end_lineno + 1))
+    return lines
+
+
 def _problems_in(tree: ast.AST, resolved: dict[str, type], where: str) -> list[str]:
     """Check every resolvable constructor call in one parsed module."""
     problems: list[str] = []
+    guarded = _type_error_guarded_lines(tree)
     for name, lineno, given in _iter_calls(tree):
+        if lineno in guarded:
+            continue
         cls = resolved.get(name)
         # Only in-tree classes; third-party signatures are not ours to police.
         if not isinstance(cls, type) or not getattr(cls, "__module__", "").startswith("tengri"):
@@ -245,3 +274,29 @@ def test_the_check_detects_a_stale_call():
     assert any("log10_flux_scale" in p and "omits required" in p for p in problems), (
         f"the AST-only path failed to flag the omitted replacement; got {problems}"
     )
+
+
+def test_a_stale_call_inside_pytest_raises_typeerror_is_not_reported():
+    """A refusal test may call a constructor with a stale argument, but only to see it raise.
+
+    Outside ``pytest.raises`` and inside ``pytest.raises(ValueError)`` the same call is still
+    a stale call; inside ``pytest.raises(TypeError)`` it is the test itself.
+    """
+    stale = "from tengri.utils.grid_interp import PreintegratedGrid\n"
+    outside = stale + "PreintegratedGrid(flux_scale=1.0, n_filters=3)\n"
+    as_value = stale + (
+        "with pytest.raises(ValueError, match='x'):\n"
+        "    PreintegratedGrid(flux_scale=1.0, n_filters=3)\n"
+    )
+    as_refusal = stale + (
+        "with pytest.raises(TypeError, match='flux_scale'):\n"
+        "    PreintegratedGrid(flux_scale=1.0, n_filters=3)\n"
+    )
+
+    def problems(source: str) -> list[str]:
+        tree = ast.parse(source)
+        return _problems_in(tree, _resolve_names(tree), "<synthetic>")
+
+    assert any("flux_scale" in p for p in problems(outside))
+    assert any("flux_scale" in p for p in problems(as_value))
+    assert problems(as_refusal) == []
