@@ -19,9 +19,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { jax: "0.12.0", erfinv: "True" }
-          - { jax: "0.12.1", erfinv: "True" }
-          - { jax: "0.12.1", erfinv: "False" }
+          - { jax: "0.12.0", erfinv: "False" } # stock 0.12.0
     env:
       JAX_ACCURATE_ERF_INV: ${{ matrix.erfinv }}
     steps:
