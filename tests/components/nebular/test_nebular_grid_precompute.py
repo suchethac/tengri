@@ -681,8 +681,9 @@ def test_dig_extended_axis_preserves_zero_frac_parity():
 def test_dig_extended_per_age_table_builds_within_the_bound():
     """The default per-age table builds on the DIG-extended low-logU axis (#3573).
 
-    The extension reaches logU -8, where band values are near zero. The bound judges a
-    column against the group scale, so the build is not refused for a relative error on a
+    The DIG-extended logU axis stops at the trained edge -4 (#3683): a DIG query below
+    -4 is held there, so the table never builds below it. The bound judges a column
+    against the group scale, so the build is not refused for a relative error on a
     column that contributes nothing. The composite siblings above pin composite.
     """
     neb = {
