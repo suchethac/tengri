@@ -168,7 +168,30 @@ def _axis_params(adapter, model: str | None) -> tuple[str, ...]:
     return tuple(declared[model] if isinstance(declared, dict) else declared)
 
 
-def _assert_collapse_matches(adapter, filter_set, *, model, fix_idx, n_axes, kw=None):
+#: Full-side reference per (adapter, model, filter set, kwargs): the axis count, the
+#: axis midpoints and the un-collapsed lookup result. Arms that pin different axes of
+#: one adapter share it, because the full side does not depend on which axis is pinned.
+#: Module-level data only; it is a pure function of its key, so no test depends on order.
+_FULL_REFERENCE: dict[tuple, tuple[int, list[float], np.ndarray]] = {}
+
+
+def _full_reference(adapter, filter_set, *, key, model, kw):
+    """Return ``(n_axes, midpoints, full_result)`` for one full precompute, computed once."""
+    if key not in _FULL_REFERENCE:
+        waves, trans = filter_set
+        full = adapter.precompute(
+            waves, trans, 0.5, parameters=None, **kw, convention=FilterConvention.BESSELL
+        )
+        lookup_kw = {"model": model} if model is not None else {}
+        full_lookup = adapter.build_lookup(full, **lookup_kw)
+        axes = [np.asarray(a) for a in full["axes"]]
+        midpoints = [float(a[len(a) // 2]) for a in axes]
+        full_result = _call_lookup(full_lookup, jnp.float64(1.0), midpoints)
+        _FULL_REFERENCE[key] = (len(full["axes"]), midpoints, full_result)
+    return _FULL_REFERENCE[key]
+
+
+def _assert_collapse_matches(adapter, filter_set, *, filters, model, fix_idx, n_axes, kw=None):
     """Pin axis ``fix_idx`` and require the collapsed lookup to reproduce the full one.
 
     ``AXIS_PARAMS`` is read off the adapter rather than restated here: a copy in
@@ -183,17 +206,13 @@ def _assert_collapse_matches(adapter, filter_set, *, model, fix_idx, n_axes, kw=
         kw["model"] = model
     redshift = 0.5
 
-    full = adapter.precompute(
-        waves, trans, redshift, parameters=None, **kw, convention=FilterConvention.BESSELL
+    key = (adapter.__name__, model, filters, tuple(sorted(kw.items())))
+    n_full_axes, midpoints, full_result = _full_reference(
+        adapter, filter_set, key=key, model=model, kw=kw
     )
-    lookup_kw = {"model": model} if model is not None else {}
-    full_lookup = adapter.build_lookup(full, **lookup_kw)
-    assert len(full["axes"]) == n_axes, (
-        f"expected {n_axes} axes before collapse, got {len(full['axes'])}"
-    )
+    assert n_full_axes == n_axes, f"expected {n_axes} axes before collapse, got {n_full_axes}"
 
-    axes = [np.asarray(a) for a in full["axes"]]
-    midpoints = [float(a[len(a) // 2]) for a in axes]
+    lookup_kw = {"model": model} if model is not None else {}
     param_name = _axis_params(adapter, model)[fix_idx]
 
     coll = adapter.precompute(
@@ -210,7 +229,6 @@ def _assert_collapse_matches(adapter, filter_set, *, model, fix_idx, n_axes, kw=
     )
 
     scale = jnp.float64(1.0)
-    full_result = _call_lookup(full_lookup, scale, midpoints)
     coll_result = _call_lookup(
         coll_lookup, scale, [m for i, m in enumerate(midpoints) if i != fix_idx]
     )
@@ -272,7 +290,7 @@ def test_axis_collapse_matches_full_lookup(
     adapter = importlib.import_module(f"tengri.components.{package}.{module}")
     filter_set = request.getfixturevalue(f"filter_set_{filters}")
     _assert_collapse_matches(
-        adapter, filter_set, model=model, fix_idx=fix_idx, n_axes=n_axes, kw=kw
+        adapter, filter_set, filters=filters, model=model, fix_idx=fix_idx, n_axes=n_axes, kw=kw
     )
 
 
