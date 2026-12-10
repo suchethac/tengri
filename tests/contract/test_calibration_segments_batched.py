@@ -270,7 +270,9 @@ def _joint_line_design(model, z):
     catalog = model.observation.line_treatment.effective_catalog
     full = {**dict(model.spec.get_fixed_values()), "redshift": z}
     sigma_kms, delta_v_kms = line_kinematics(full, {}, catalog)
-    g = model.line_design(full, jnp.asarray(catalog.wavelengths), sigma_kms, delta_v_kms)
+    g = model.line_design(
+        {}, jnp.asarray(catalog.wavelengths), sigma_kms, delta_v_kms, fixed_values=full
+    )
     return apply_doublet_constraints(g, catalog.build_constraint_matrix())
 
 

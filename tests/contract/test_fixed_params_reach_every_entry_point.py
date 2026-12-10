@@ -40,7 +40,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from tengri import DEFAULT, Fixed, SEDModel, Uniform
+from tengri import DEFAULT, Fixed, Observation, SEDModel, Spectroscopy, Uniform
 from tengri.config.exceptions import ParameterError
 
 pytestmark = pytest.mark.contract
@@ -74,6 +74,13 @@ def _build_model(ssp_data, obs, redshift, **extra_groups):
 
 
 @pytest.fixture(scope="module")
+def spectroscopy_model(synthetic_ssp_wide):
+    """The fixture model with a spectrum, for the entry point that projects onto pixels."""
+    obs = Observation(spectroscopy=Spectroscopy(wave_obs=jnp.linspace(3500.0, 9000.0, 400)))
+    return _build_model(synthetic_ssp_wide, obs, Z_FIXED)
+
+
+@pytest.fixture(scope="module")
 def xray_model(synthetic_ssp_wide, synthetic_tophat_obs):
     """The fixture model plus an X-ray block, for the entry point that needs one."""
     return _build_model(synthetic_ssp_wide, synthetic_tophat_obs, Z_FIXED, xray={"type": "yang20"})
@@ -82,7 +89,14 @@ def xray_model(synthetic_ssp_wide, synthetic_tophat_obs):
 #: Entry points defined only for a model that carries the named component: a model
 #: without it has no such quantities and the method refuses. Each is swept on a
 #: model that has the component instead of being exempted.
-NEEDS_COMPONENT = {"predict_xray_quantities": "xray_model"}
+NEEDS_COMPONENT = {"predict_xray_quantities": "xray_model", "line_design": "spectroscopy_model"}
+
+
+#: Entry points that take arguments beyond ``params`` and are still swept: the extra arguments
+#: are passed to both arms. ``line_design`` columns of one line (H-alpha, 100 km/s, systemic).
+EXTRA_ARGS = {
+    "line_design": (jnp.asarray([6564.6]), jnp.asarray([100.0]), jnp.asarray([0.0])),
+}
 
 
 @pytest.fixture(scope="module")
@@ -144,7 +158,12 @@ def test_entry_point_refuses_an_explicit_fixed_redshift(request, model, name):
         pytest.skip(f"{name} needs arguments beyond params")
 
     target = request.getfixturevalue(NEEDS_COMPONENT[name]) if name in NEEDS_COMPONENT else model
-    fn = getattr(target, name)
+    extra = EXTRA_ARGS.get(name, ())
+    method = getattr(target, name)
+
+    def fn(params):
+        return method(params, *extra)
+
     omitted = dict(FREE_PARAMS)
     explicit = {**FREE_PARAMS, "redshift": jnp.asarray(Z_FIXED)}
 
