@@ -142,6 +142,7 @@ CASES = (
             n_pixels=260,
         ),
         extra=("fast_vs_exact",),
+        require_engaged=("dust_band_response",),
         ssp="prsc_miles_chabrier_wNE",
         baseline=Baseline(cpu_seconds=275.5, peak_rss_gb=4.90, map_iters=47),
         posterior_xfail_issue=3719,

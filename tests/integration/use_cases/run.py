@@ -64,12 +64,14 @@ def _child(name: str, seeds: tuple[int, ...], truth_shift: float) -> dict:
 
     case = case_named(name)
     sed, forward, _ = _model(case, _load_ssp(case))
+    runs = [
+        _seed(case, sed, forward, seed, truth_shift, probe=i == 0) for i, seed in enumerate(seeds)
+    ]
     return {
         "jax_version": jax.__version__,
         "tengri_file": tengri.__file__,
-        **_engagement(forward),
-        "fast_vs_exact": _fast_vs_exact(case, sed) if "fast_vs_exact" in case.extra else {},
-        "seeds": [_seed(case, sed, forward, seed, truth_shift) for seed in seeds],
+        **runs[0][1],
+        "seeds": [record for record, _ in runs],
     }
 
 
@@ -191,24 +193,39 @@ def _predicted(case: UseCase, sed, forward, params) -> np.ndarray:
     return np.concatenate([np.asarray(sed.predict_photometry(params)), spec])
 
 
-def _fast_vs_exact(case: UseCase, sed) -> dict:
-    """Largest relative difference between the fast and exact paths at the seed-0 truth."""
-    import jax
+def _probe(case: UseCase, sed, fitter, truth: dict) -> dict:
+    """Engagement and checks read from the model the Fitter resolved, not the build-time model."""
+    probe = _engagement(fitter.model)
+    if "fast_vs_exact" in case.extra:
+        probe["fast_vs_exact"] = _fast_vs_exact(case, fitter.model, truth)
+    if "balmer_ratio" in case.extra:
+        probe["balmer_ratio"] = _balmer_ratio(sed, truth)
+    return probe
 
+
+def _fast_vs_exact(case: UseCase, fast, truth: dict) -> dict:
+    """Largest relative difference between the resolved fast model and an exact model."""
     exact, _, _ = _model(dataclasses.replace(case, approx=None), _load_ssp(case))
-    truth = _truth(case, sed, jax.random.PRNGKey(0))
     out = {}
     if case.bands:
         out["photometry"] = _max_rel(
-            sed.predict_photometry(truth), exact.predict_photometry(truth)
+            fast.predict_photometry(truth), exact.predict_photometry(truth)
         )
     if case.spectrum is not None:
         wave = _wave_obs(case)
         out["spectrum"] = _max_rel(
-            sed.predict_spectrum(truth, wave_obs=wave),
+            fast.predict_spectrum(truth, wave_obs=wave),
             exact.predict_spectrum(truth, wave_obs=wave),
         )
     return out
+
+
+def _balmer_ratio(sed, truth: dict) -> float:
+    """Dust-free H-alpha over H-beta at the truth (Case B is about 2.86)."""
+    dust_free = {**truth, "dust_tau_bc": 0.0, "dust_tau_diff": 0.0}
+    waves = np.array([4861.33, 6564.61])
+    hbeta, halpha = np.asarray(sed.predict_line_fluxes(dust_free, target_wavelengths=waves))
+    return float(halpha / hbeta)
 
 
 def _max_rel(fast, exact) -> float:
@@ -229,7 +246,7 @@ def _chi2(model, flux_obs, noise) -> float:
     return float(np.sum(((np.asarray(model) - np.asarray(flux_obs)) / np.asarray(noise)) ** 2))
 
 
-def _seed(case: UseCase, sed, forward, seed: int, truth_shift: float) -> dict:
+def _seed(case: UseCase, sed, forward, seed: int, truth_shift: float, probe: bool) -> tuple:
     """Mock one truth, fit it with one Fitter, and record what both test functions need."""
     import jax
 
@@ -269,7 +286,7 @@ def _seed(case: UseCase, sed, forward, seed: int, truth_shift: float) -> dict:
                 if issubclass(w.category, ImportanceSamplingUnreliableWarning)
             ],
         }
-    return {
+    record = {
         "seed": seed,
         "map_converged": bool(diag["map_converged"]),
         "map_iters": int(diag["n_steps"]),
@@ -283,6 +300,7 @@ def _seed(case: UseCase, sed, forward, seed: int, truth_shift: float) -> dict:
         "pulls": _pulls(post.samples, truth_fit, sed.spec.free_params),
         **extra,
     }
+    return record, (_probe(case, sed, fitter, truth) if probe else {})
 
 
 def _pulls(samples, truth: dict, free: list[str]) -> dict[str, float]:
@@ -388,6 +406,7 @@ def _record(
         "approx_engaged": body.get("approx_engaged", []),
         "approx_declined": body.get("approx_declined", {}),
         "fast_vs_exact": body.get("fast_vs_exact", {}),
+        "balmer_ratio": body.get("balmer_ratio"),
         "seeds": seed_records,
         "max_abs_pull": _max_abs_pull(seed_records),
         "mean_pull": _mean_pull(seed_records),
@@ -474,6 +493,9 @@ def check_fit(record: dict, case: UseCase) -> list[str]:
     missing = [p for p in case.require_engaged if p not in record["approx_engaged"]]
     if missing:
         problems.append(f"{name}: tables not engaged: {', '.join(missing)}")
+    ratio = record.get("balmer_ratio")
+    if "balmer_ratio" in case.extra and not 2.7 <= ratio <= 3.0:
+        problems.append(f"{name}: dust-free Halpha/Hbeta {ratio:.3g} outside 2.7-3.0")
     if base:
         cpu, rss = record["cpu_seconds"], record["peak_rss_gb"]
         if cpu > 3 * base.cpu_seconds:
