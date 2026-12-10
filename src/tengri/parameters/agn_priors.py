@@ -117,6 +117,8 @@ from typing import Literal
 
 import jax.numpy as jnp
 
+from tengri.utils.scale import log10_four_pi_dl2
+
 #: Upstream's finite reject sentinel for a physically-disallowed region
 #: (``PRIORS_AGNfitter.py:98,192``: ``return -9999 #-np.inf``). A finite value
 #: keeps ``jax.grad`` well-defined at the boundary (``-inf`` does not); this is
@@ -431,9 +433,10 @@ def prior_agn_fraction(bbb_flux_1500, gal_flux_1500, data_flux_1500, dlum, redsh
     gal_flux_1500 = jnp.asarray(gal_flux_1500, dtype=float)
     agn_frac_1500 = jnp.log10(bbb_flux_1500 / gal_flux_1500)
 
-    lumfactor = 4.0 * jnp.pi * jnp.asarray(dlum, dtype=float) ** 2
-    data_lum_1500 = lumfactor * jnp.asarray(data_flux_1500, dtype=float)
-    abs_mag_data = 51.6 - 2.5 * jnp.log10(data_lum_1500)
+    log10_data_lum_1500 = log10_four_pi_dl2(dlum) + jnp.log10(
+        jnp.asarray(data_flux_1500, dtype=float)
+    )
+    abs_mag_data = 51.6 - 2.5 * log10_data_lum_1500
     characteristic_mag = _characteristic_uv_magnitude(redshift)
 
     is_galaxy_regime = abs_mag_data > (characteristic_mag - 1.0)
@@ -526,9 +529,10 @@ def prior_low_agn_fraction(bbb_flux_1500, gal_flux_1500, data_flux_1500, dlum, r
     gal_flux_1500 = jnp.asarray(gal_flux_1500, dtype=float)
     agn_frac_1500 = jnp.log10(bbb_flux_1500 / gal_flux_1500)
 
-    lumfactor = 4.0 * jnp.pi * jnp.asarray(dlum, dtype=float) ** 2
-    data_lum_1500 = lumfactor * jnp.asarray(data_flux_1500, dtype=float)
-    abs_mag_data = 51.6 - 2.5 * jnp.log10(data_lum_1500)
+    log10_data_lum_1500 = log10_four_pi_dl2(dlum) + jnp.log10(
+        jnp.asarray(data_flux_1500, dtype=float)
+    )
+    abs_mag_data = 51.6 - 2.5 * log10_data_lum_1500
     characteristic_mag = _characteristic_uv_magnitude(redshift)
 
     is_narrow_regime = abs_mag_data > (characteristic_mag - 3.0)
