@@ -472,19 +472,24 @@ def _bin_sigma_and_dln(sigma_eff_kms, dlnwave_local, pix_idx, center, bin_width)
     return sigma_mean, dlnwave_mean
 
 
-def _variable_r_layout(n_pix: int, n_bins: int, pad: int, bin_ids) -> _BinLayout:
+def _variable_r_layout(
+    n_pix: int, n_bins: int, pad: int, bin_ids, blend: float = 0.75
+) -> _BinLayout:
     """Static bin geometry for the piecewise path, from ``n_pix`` and ``n_bins`` only.
 
     Bins are the uniform pixel split of the spectrum. A bin's raised-cosine weight is
-    nonzero only within ``0.75`` of a bin width of its center, so the windowed path
-    transforms just that core plus ``pad`` pixels of margin, at a fast length.
+    nonzero only within ``blend`` of a bin width of its center, so the windowed path
+    transforms just that core plus ``pad`` pixels of margin, at a fast length. At the
+    default 0.75 a stretch around each center has that bin's kernel alone; at 1.0 the
+    weights of neighboring bins sum to one everywhere, so the kernel is interpolated
+    between bin centers along the whole spectrum.
     """
     width = n_pix / n_bins
-    half_w = 0.75 * width
+    half_w = blend * width
     all_centers = (np.arange(n_bins) + 0.5) * width
     ids = np.arange(n_bins) if bin_ids is None else np.asarray(bin_ids, dtype=int)
     centers = all_centers[ids]
-    core_len = math.ceil(1.5 * width) + 2
+    core_len = math.ceil(2.0 * blend * width) + 2
     seg_win = _next_fast_fft_len(core_len + 2 * pad)
     seg_full = _next_fast_fft_len(n_pix + 2 * pad)
     if centers.size == 0 or seg_win >= seg_full:
@@ -548,7 +553,7 @@ def _windowed_bins(spectrum, sigma_eff_kms, dlnwave_local, pix_idx, layout, pad)
     return acc[sym : sym + n_pix]
 
 
-@partial(jax.jit, static_argnames=("n_bins", "pad", "bin_ids"))
+@partial(jax.jit, static_argnames=("n_bins", "pad", "bin_ids", "blend"))
 def _apply_lsf_variable_r(
     spectrum: jnp.ndarray,
     wave_obs: jnp.ndarray,
@@ -557,6 +562,7 @@ def _apply_lsf_variable_r(
     *,
     pad: int,
     bin_ids: tuple[int, ...] | None = None,
+    blend: float = 0.75,
 ) -> jnp.ndarray:
     """Piecewise-constant LSF convolution for variable R.
 
@@ -601,7 +607,7 @@ def _apply_lsf_variable_r(
     saves nothing, every bin is transformed over the whole padded spectrum instead.
     """
     n_pix = spectrum.shape[0]
-    layout = _variable_r_layout(n_pix, n_bins, pad, bin_ids)
+    layout = _variable_r_layout(n_pix, n_bins, pad, bin_ids, blend)
     # Local pixel scale, not the blue-end value for the whole array. Each bin
     # already convolves with its own sigma; giving it its own d(ln lambda) as
     # well is what lets this path serve a grid that is not log-uniform, where a
@@ -660,6 +666,7 @@ def broaden_velocity_only(
     n_bins: int = 16,
     *,
     pad_pixels: int | None = None,
+    blend: float = 0.75,
 ) -> jnp.ndarray:
     r"""Convolve ``flux`` with the galaxy's own velocity dispersion alone (#2589).
 
@@ -703,6 +710,9 @@ def broaden_velocity_only(
         traced sigma and a concrete one below ``_LSF_MAX_SIGMA_KMS`` (2000 km/s) as
         2000 km/s, so tracing does not change it. A traced grid pads by ``n - 1``.
         An explicit value is used as given.
+    blend : float, default 0.75
+        Reach of a segment's weight in segment widths (:func:`_variable_r_layout`);
+        1.0 interpolates the kernel between segment centers everywhere.
 
     Returns
     -------
@@ -726,7 +736,7 @@ def broaden_velocity_only(
         pad_pixels, wave, flux.shape[0], _lsf_sigma_bound_kms(sigma_v_kms=sigma_v_kms), n_bins
     )
     broadened = _apply_lsf_variable_r(
-        flux, wave, jnp.broadcast_to(sigma_v, flux.shape), n_bins, pad=pad
+        flux, wave, jnp.broadcast_to(sigma_v, flux.shape), n_bins, pad=pad, blend=blend
     )
     return jnp.where(sigma_v > 0.0, broadened, flux)
 
@@ -2319,6 +2329,8 @@ def lattice_pixel_read(
             sigma_kernel,
             1 if sigma_cells.ndim == 0 else n_bins,
             pad_pixels=_lattice_pad_cells(),
+            # A varying width is interpolated between segment centers along the whole lattice.
+            blend=1.0,
         )
     if conserving:
         return _lattice_edge_readout(on_lattice, origin, n_cells, _pixel_edges(wave_q))
