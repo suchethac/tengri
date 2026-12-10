@@ -36,6 +36,7 @@ from tengri.components.nebular._constants import (
     _LSUN_ERG,
 )
 from tengri.components.nebular.shock import (
+    _grids_for,
     _load_mappings_grids,
     _resolve_abundance,
 )
@@ -364,9 +365,11 @@ def band_table(ctx, *, component: str, slot: str):
     reason = _band_table_refusal(ctx, shock, stellar)
     if reason is not None:
         return Decline(reason)
-    grids = _load_mappings_grids()
-    if grids is None or "mappings5" not in grids:
-        return Decline("the MAPPINGS V line grid is absent, so the line list is not fixed")
+    grids = _grids_for(shock.config.abundance)
+    if grids is None:
+        return Decline(
+            "abundance='allen2008' runs on the hardcoded table, so the line list is not fixed"
+        )
     waves = grids["mappings5"]["line_wavelengths_aa"]
     free = free_line_kinematics(ctx, waves)
     if free:

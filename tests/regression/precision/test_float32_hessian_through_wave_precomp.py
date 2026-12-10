@@ -73,22 +73,45 @@ def test_float32_hessian_is_finite_and_nonzero():
 
 
 def test_flux_weighted_node_second_derivative_in_float32():
-    """The node's own second derivative at a per-Msun-sized denominator."""
+    r"""The node's mixed second derivative in float32, against its closed form.
+
+    With ``node = _flux_weighted_node(num, den) = num / den`` and
+    ``f2 = sum(node**2 * den) = sum(num**2 / den)`` term by term,
+
+    .. math::
+
+        \frac{\partial^2 f_2}{\partial\,\mathrm{num}_i\,\partial\,\mathrm{den}_i}
+        = -\frac{2\,\mathrm{num}_i}{\mathrm{den}_i^{2}},
+        \qquad \text{off-diagonal entries} = 0.
+
+    ``num = 5000 * den`` (per-Msun band sums, ``den`` in 3e-21 to 1.4e-17), so the
+    diagonal is ``-1e4 / den_i`` = [-3.33e24, -1e23, -7.14e20]. The closed form is
+    evaluated in float64 from the float32 inputs used. Both differentiation orders
+    are checked; ``rtol=1e-6`` is about five times the measured float32 error
+    (1e-7 to 2e-7).
+
+    The earlier objective ``sum(node * den)`` equals ``sum(num)`` identically, so
+    its mixed derivative is exactly zero and its nonzero assertion was round-off.
+    """
 
     def f(num, den):
-        return jnp.sum(_flux_weighted_node(num, den) * den)
+        return jnp.sum(_flux_weighted_node(num, den) ** 2 * den)
 
     with jax.enable_x64(False):
         den = jnp.asarray([3.0e-21, 1.0e-19, 1.4e-17], dtype=jnp.float32)
         num = 5000.0 * den
-        # d2/d(den)2 of q*den with q = num/den is d2(num)/d(den)2 = 0; the cross
-        # term d2/d(num)d(den) is nonzero (4.3e9 at the largest den), which float32 holds.
-        hess = jax.hessian(lambda d: f(5000.0 * d, d))(den)
-        cross = jax.jacfwd(jax.grad(f, argnums=0), argnums=1)(num, den)
-    # grad-assert: finite-only — f is sum(num), so d2f/d(den)2 is exactly zero here
-    assert np.all(np.isfinite(np.asarray(hess))), hess
-    assert np.all(np.isfinite(np.asarray(cross))), cross
-    assert np.any(np.asarray(cross) != 0.0), "mixed second derivative is identically zero"
+        fwd_over_rev = jax.jacfwd(jax.grad(f, argnums=0), argnums=1)(num, den)
+        rev_over_fwd = jax.jacrev(jax.jacfwd(f, argnums=1), argnums=0)(num, den)
+    num64 = np.asarray(num, dtype=np.float64)
+    den64 = np.asarray(den, dtype=np.float64)
+    closed = np.diag(-2.0 * num64 / den64**2)
+    off_diagonal = ~np.eye(3, dtype=bool)
+    orders = (("forward-over-reverse", fwd_over_rev), ("reverse-over-forward", rev_over_fwd))
+    for name, hess in orders:
+        h = np.asarray(hess, dtype=np.float64)
+        assert np.all(np.isfinite(h)), f"{name}: non-finite entries\n{h}"
+        assert np.all(h[off_diagonal] == 0.0), f"{name}: off-diagonal is not zero\n{h}"
+        np.testing.assert_allclose(np.diag(h), np.diag(closed), rtol=1e-6, err_msg=name)
 
 
 def test_flux_weighted_node_float64_is_bit_identical_to_the_plain_ratio():

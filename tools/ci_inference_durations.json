@@ -25,6 +25,7 @@
 "tests/inference/test_evi_integration.py": 16.0,
 "tests/inference/test_evidence_route_parity.py": 210.0,
 "tests/inference/test_fit_batch_map_vmap.py": 28.0,
+"tests/inference/test_fit_invariants.py": 106.0,
 "tests/inference/test_fitter.py": 52.0,
 "tests/inference/test_fitter_auto_likelihood.py": 18.0,
 "tests/inference/test_fitter_background_compile.py": 349.0,

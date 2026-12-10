@@ -53,6 +53,8 @@ References
 
 from __future__ import annotations
 
+import math
+
 import jax.numpy as jnp
 from jax import vmap
 
@@ -66,6 +68,7 @@ from tengri.components.nebular.agn_nebular import (
     agn_nlr_cue,
 )
 from tengri.utils.physics_constants import L_SUN as _L_SUN_ERG_S
+from tengri.utils.scale import apply_log10_scale, log10_magnitude
 
 __all__ = [
     "compute_blr_sed_synthesizer",
@@ -200,17 +203,22 @@ def get_synthesizer_blr_backend(grid_path: str) -> SynthesizerBLRBackend:
     return _SYNTHESIZER_BLR_BACKEND
 
 
+_LOG10_L_SUN_ERG_S = math.log10(_L_SUN_ERG_S)
+
+
 def _lines_to_lnu(
     wavelength: jnp.ndarray,
     line_wavelengths: jnp.ndarray,
-    line_luminosities_erg_s: jnp.ndarray,
+    log10_line_luminosities_lsun: jnp.ndarray,
     fwhm_kms: float,
 ) -> jnp.ndarray:
     r"""Convolve discrete line luminosities into a continuous :math:`L_\nu`.
 
     Each line contributes ``line_lum × gaussian_line_profile(wave, λ_c,
     fwhm_kms)``, where the Gaussian is per-Hz-normalized so the spectral
-    integral over frequency returns ``line_lum`` in erg/s.
+    integral over frequency returns ``line_lum`` in erg/s. The luminosity is
+    carried as log10 and applied to the O(1e-12) profile, so a line above
+    ~9e4 L_sun never forms an erg/s value in float32 (#3626).
 
     Parameters
     ----------
@@ -218,9 +226,8 @@ def _lines_to_lnu(
         Rest-frame wavelength grid [Å].
     line_wavelengths : array, shape (n_lines,)
         Line rest wavelengths [Å].
-    line_luminosities_erg_s : array, shape (n_lines,)
-        Line luminosities [erg/s] (already in CGS: convert from L_sun
-        upstream if needed).
+    log10_line_luminosities_lsun : array, shape (n_lines,)
+        Line luminosities [log10(L_sun)]; ``-inf`` for an exactly zero line.
     fwhm_kms : float
         Velocity FWHM applied to each line [km/s].
 
@@ -231,11 +238,11 @@ def _lines_to_lnu(
     """
 
     def _single_line(line: jnp.ndarray) -> jnp.ndarray:
-        wave_c, lum = line[0], line[1]
+        wave_c, log_lum = line[0], line[1]
         profile = _gaussian_line_profile(wavelength, wave_c, fwhm_kms)
-        return lum * profile
+        return apply_log10_scale(profile, log_lum + _LOG10_L_SUN_ERG_S)
 
-    stacked = jnp.stack([line_wavelengths, line_luminosities_erg_s], axis=1)
+    stacked = jnp.stack([line_wavelengths, log10_line_luminosities_lsun], axis=1)
     return vmap(_single_line)(stacked).sum(axis=0)
 
 
@@ -320,7 +327,7 @@ def compute_nlr_sed_feltre(
     l_acc_erg = covering_fraction * l_disc_bol_erg
     log_qh = _log_qh_from_lacc(l_acc_erg, alpha_pl)
 
-    line_wave_aa, line_lum_lsun = backend.predict_agn_nlr_lines(
+    line_wave_aa, log_line_lum_lsun = backend.predict_agn_nlr_lines(
         alpha_pl=alpha_pl,
         neb_logU=neb_logU,
         neb_logn=neb_logn,
@@ -330,12 +337,11 @@ def compute_nlr_sed_feltre(
         neb_fesc=0.0,
     )
 
-    # Backend returns L_sun; convert to erg/s for downstream consumers.
-    line_lum_erg = jnp.asarray(line_lum_lsun) * _L_SUN_ERG_S
+    # Backend returns log10(L_sun); _lines_to_lnu converts to erg/s in log space.
     return _lines_to_lnu(
         wavelength,
         jnp.asarray(line_wave_aa),
-        line_lum_erg,
+        jnp.asarray(log_line_lum_lsun),
         fwhm_kms,
     )
 
@@ -483,7 +489,7 @@ def compute_nlr_sed_cue(
     backend = get_cue_agn_backend(weights_path)
     # agn_nlr_cue takes Cue's native log10(Z/Zsun); the block axis is absolute.
     gas_logz_rel = neb_logZ_gas - _LOG10_ZSUN
-    line_wave_aa, line_lum_lsun = agn_nlr_cue(
+    line_wave_aa, log_line_lum_lsun = agn_nlr_cue(
         backend,
         l_acc_erg=l_disc_bol_erg,
         covering_fraction=covering_fraction,
@@ -494,12 +500,11 @@ def compute_nlr_sed_cue(
         template_data=_template,
         log10_l_acc_erg=log10_l_disc_bol_erg,
     )
-    # agn_nlr_cue already scales lines by covering_fraction; convert L_sun→erg/s.
-    line_lum_erg = jnp.asarray(line_lum_lsun) * _L_SUN_ERG_S
+    # agn_nlr_cue already scales lines by covering_fraction.
     return _lines_to_lnu(
         wavelength,
         jnp.asarray(line_wave_aa),
-        line_lum_erg,
+        jnp.asarray(log_line_lum_lsun),
         fwhm_kms,
     )
 
@@ -578,7 +583,7 @@ def compute_nlr_sed_synthesizer(
     # Map the photoionization knobs onto the backend's parameter names
     # (log_ionU / log_metallicity / log_nH): passing the ``neb_*`` aliases lets
     # them fall into ``**_kwargs`` and silently revert to grid defaults.
-    line_wave_aa, line_lum_lsun = backend.predict_agn_nlr_lines(
+    line_wave_aa, log_line_lum_lsun = backend.predict_agn_nlr_lines(
         log_bh_mass=log_bh_mass,
         log_eddington=log_eddington,
         cosine_inclination=cosine_inclination,
@@ -590,11 +595,11 @@ def compute_nlr_sed_synthesizer(
 
     # Covering fraction scales the observed reprocessed lines (separate from Q_H,
     # which is the disc's intrinsic ionizing output).
-    line_lum_erg = jnp.asarray(line_lum_lsun) * _L_SUN_ERG_S * covering_fraction
+    log_line_lum = jnp.asarray(log_line_lum_lsun) + log10_magnitude(covering_fraction)
     return _lines_to_lnu(
         wavelength,
         jnp.asarray(line_wave_aa),
-        line_lum_erg,
+        log_line_lum,
         fwhm_kms,
     )
 
@@ -715,7 +720,7 @@ def compute_blr_sed_synthesizer(
         neb_logU,
         neb_logn,
     )
-    line_wave_aa, line_lum_lsun = backend.predict_agn_blr_lines(
+    line_wave_aa, log_line_lum_lsun = backend.predict_agn_blr_lines(
         log_bh_mass=log_bh_mass,
         log_eddington=log_eddington,
         cosine_inclination=cosine_inclination,
@@ -725,11 +730,11 @@ def compute_blr_sed_synthesizer(
         log_qh=log_qh,
     )
 
-    line_lum_erg = jnp.asarray(line_lum_lsun) * _L_SUN_ERG_S * covering_fraction
+    log_line_lum = jnp.asarray(log_line_lum_lsun) + log10_magnitude(covering_fraction)
     return _lines_to_lnu(
         wavelength,
         jnp.asarray(line_wave_aa),
-        line_lum_erg,
+        log_line_lum,
         fwhm_kms,
     )
 

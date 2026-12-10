@@ -86,27 +86,47 @@ def test_float64_below_its_own_bound_is_raised_and_that_is_correct():
 def test_a_value_sized_floor_nans_a_quotient_vjp(literal):
     """The mechanism, self-contained: same expression, two floors, two outcomes.
 
-    This is also the neuter-check — the ``representable_floor`` arm must go NaN,
+    Stands in for ``_filter_integral_union``'s ``num / jnp.maximum(den, floor)``
+    (#1860), with the floor a ``representable_floor`` (value-sized) or
+    ``representable_denominator`` (derivative-sized) constant. ``den`` integrates
+    an all-zero padded row, so the floor binds. ``num`` integrates a nonzero
+    transmission (1e-4): with a zero numerator the naive VJP is ``0 * inf``, which
+    is NaN under jax 0.11.1 and exact ``0.0`` under 0.12.1 (the division JVP
+    changed), so only a nonzero numerator states the same claim in both.
+
+    The value-sized floor NaNs the VJP in both versions (``1/floor**2`` overflows
+    float32). The derivative-sized floor gives the exact derivative of
+    ``num / floor`` in ``z``: ``d num/dz = 1e-4 * (4000 - 3000) = 0.1``, so
+    ``0.1 / floor``, which is measured within 1e-7 relative in both versions.
+
+    This is also the neuter-check: the ``representable_floor`` arm must go NaN,
     or the fix is not what removes the NaN.
     """
 
     def quotient(z, floor):
-        # An all-zero padded row: num == den == 0, denominator scales with (1+z).
-        trans = jnp.zeros(32, dtype=jnp.float32)
         grid = jnp.linspace(3000.0, 4000.0, 32, dtype=jnp.float32) * (1.0 + z)
-        return jnp.trapezoid(trans, grid) / jnp.maximum(jnp.trapezoid(trans, grid), floor)
+        num = jnp.trapezoid(jnp.full(32, 1e-4, dtype=jnp.float32), grid)
+        den = jnp.trapezoid(jnp.zeros(32, dtype=jnp.float32), grid)
+        return num / jnp.maximum(den, floor)
 
     with jax.enable_x64(False):
         z0 = jnp.asarray(0.5, dtype=jnp.float32)
+        floor = representable_denominator(literal)
         unsafe = jax.grad(quotient)(z0, representable_floor(literal))
-        safe = jax.grad(quotient)(z0, representable_denominator(literal))
+        safe = jax.grad(quotient)(z0, floor)
 
     assert np.isnan(unsafe), (
         f"value-sized floor {literal} no longer NaNs the VJP — this test can no "
         "longer detect the regression it exists for"
     )
-    # grad-assert: finite-only — the underflow is what this measures
+    exact = 0.1 / floor
     assert np.isfinite(safe), f"derivative-sized floor {literal} still NaNs the VJP"
+    assert np.any(np.asarray(safe) != 0.0), (
+        "`safe` is identically zero: finite is not enough, a severed gradient is as "
+        "unusable as a NaN one (#2100)"
+    )
+    # rtol 1e-6: float32 round-off of the trapezoid and the quotient, measured 6e-8 to 9e-8
+    np.testing.assert_allclose(float(safe), exact, rtol=1e-6)
 
 
 # --- end-to-end ------------------------------------------------------------
