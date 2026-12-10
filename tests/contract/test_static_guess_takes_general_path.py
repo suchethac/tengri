@@ -167,6 +167,10 @@ ALLOWLIST: dict[str, str] = {
         "follows the redshift; a traced pixel grid with no window returns None and point "
         "mode reads in closed form (the flux-conserving read raises)"
     ),
+    "forward/sed_model.py::SEDModel._spectrum_table_z_range": (
+        "a redshift that is a runtime input -> the range of the table configuration or of "
+        "the prior bounds (catalog range); only a redshift fixed at build gives its one value"
+    ),
     "forward/sed_model.py::SEDModel._require_redshift_in_spectrum_table": (
         "a traced redshift cannot be compared with the table's range and is not checked "
         "here; the catalog entry point checks its redshifts before tracing, and the decline "

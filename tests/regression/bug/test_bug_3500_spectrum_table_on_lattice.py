@@ -379,13 +379,13 @@ def test_table_declines_a_configured_range_narrower_than_the_redshift_prior(ssp_
     # A range that covers the prior is served, and the refusal at predict reads that range.
     wide = _build(
         ssp_data_wne,
-        approx=SpectrumPrecomp(z_min=0.01, z_max=0.5),
+        approx=SpectrumPrecomp(z_min=0.04, z_max=0.31),
         sigma_v=Fixed(150.0),
         redshift=Uniform(0.05, 0.3),
         **kwargs,
     )
     assert wide._approx.get("spectrum_precomp")
-    assert wide._spectrum_table_z_range() == (0.01, 0.5)
+    assert wide._spectrum_table_z_range() == (0.04, 0.31)
 
 
 def _recorded_reason(model):
