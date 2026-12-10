@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""#3343: emission-line profiles use the resolution at each line.
+"""Emission-line columns carry the instrument's resolution at each line.
 
-A NIRSpec grating changes R by about a factor of two end to end. The line
-profiles used the median, so the instrumental width of a line near either end
-was wrong by up to that factor, and a fitted intrinsic width absorbed the error.
-Mock spectra here are NumPy Gaussians, not the design-matrix builder's output.
+A NIRSpec grating changes R by about a factor of two end to end. The columns are projected
+with the spectrum's own per-pixel resolution, so the instrumental width of a line near either
+end follows the declared curve, and a fitted intrinsic width does not absorb the error. The
+mock lines are the model's own columns at the true width and amplitudes.
 """
 
 from __future__ import annotations
@@ -20,11 +20,7 @@ from tengri.inference.fitter import Fitter
 from tengri.inference.likelihood import _build_eline_G_eff
 from tengri.inference.loss_functions import build_loglikelihood_fn
 from tengri.observation.batched import GalaxySpectrum, build_spectro_batches
-from tengri.observation.eline_marginalization import (
-    build_eline_design_matrix,
-    eline_amplitude_names,
-    line_resolution,
-)
+from tengri.observation.eline_marginalization import eline_amplitude_names
 from tengri.observation.line_list import LineList
 
 pytestmark = pytest.mark.contract
@@ -37,22 +33,21 @@ _WAVE = np.linspace(4000.0, 7500.0, 3000)
 _R_CURVE = np.linspace(1000.0, 2000.0, _WAVE.size)
 _LINES = ["Hbeta", "OIII_5007", "Halpha"]
 _SIGMA_TRUE = 60.0
+# The model renders its lines on the SSP grid, so the grid must resolve a 60 km/s line.
+_N_SSP = 7000
+# Measured worst relative error of the variance against its model (0.59% for H-alpha): the
+# variable-R line-spread convolution is piecewise in 16 bins.
+WIDTH_RTOL = 7e-3
 _SIGMA_NOISE = 2.0e-19
 _AMPS = {"Hbeta": 4.0e-16, "OIII_4959": 6.0e-16 / 2.98, "OIII_5007": 6.0e-16, "Halpha": 1.2e-15}
-
-
-def _gaussian(rest, sigma_kms, resolution):
-    lam = rest * (1.0 + _Z)
-    width = np.hypot(lam / (_FWHM_PER_SIGMA * resolution), lam * sigma_kms / _C_KMS)
-    return np.exp(-0.5 * ((_WAVE - lam) / width) ** 2) / (np.sqrt(2.0 * np.pi) * width)
 
 
 def _ssp():
     from tengri.components.stellar.sps.dsps_wrapper import SSPData
 
-    flux = jnp.abs(jax.random.normal(jax.random.PRNGKey(0), (3, 20, 100))) * 1e-3 + 1e-5
+    flux = jnp.abs(jax.random.normal(jax.random.PRNGKey(0), (3, 20, _N_SSP))) * 1e-3 + 1e-5
     return SSPData(
-        ssp_wave=jnp.linspace(3000.0, 10000.0, 100),
+        ssp_wave=jnp.linspace(3000.0, 10000.0, _N_SSP),
         ssp_flux=flux,
         ssp_lg_age_gyr=jnp.linspace(-1.0, 1.14, 20),
         ssp_lgmet=jnp.array([-2.0, -1.0, 0.0]),
@@ -81,11 +76,15 @@ def mock():
     model = _model(jnp.asarray(_R_CURVE))
     continuum = np.asarray(model.predict_spectrum({"eline_sigma_kms": 0.0}))
     catalog = model.observation.line_treatment.effective_catalog
-    lines = np.zeros_like(_WAVE)
-    for name, rest in zip(catalog.names, np.asarray(catalog.wavelengths)):
-        r_line = np.interp(rest * (1.0 + _Z), _WAVE, _R_CURVE)
-        lines += _AMPS[name] * _gaussian(rest, _SIGMA_TRUE, r_line)
-    flux = continuum + lines + np.random.default_rng(3343).normal(0.0, _SIGMA_NOISE, _WAVE.size)
+    rest = jnp.asarray(catalog.wavelengths)
+    columns = np.asarray(
+        _build_eline_G_eff(
+            {"eline_sigma_kms": _SIGMA_TRUE}, {"redshift": _Z}, model, rest, jnp.eye(rest.size)
+        )
+    )
+    amps = np.array([_AMPS[name] for name in catalog.names])
+    flux = continuum + columns @ amps
+    flux = flux + np.random.default_rng(3343).normal(0.0, _SIGMA_NOISE, _WAVE.size)
     return model, flux
 
 
@@ -103,7 +102,28 @@ def _best_sigma(model, flux):
     return float(grid[int(np.argmax(values))])
 
 
-def test_design_columns_use_the_resolution_at_each_line():
+def _column_variances(design, rest):
+    """Variance of each column over a window around its line, and the formula's parts."""
+    out = []
+    for j, lam in enumerate(rest):
+        lam_obs = lam * (1.0 + _Z)
+        sigma_inst = lam_obs / (_FWHM_PER_SIGMA * np.interp(lam_obs, _WAVE, _R_CURVE))
+        sigma_v = lam_obs * _SIGMA_TRUE / _C_KMS
+        window = np.abs(_WAVE - lam_obs) < 8.0 * np.hypot(sigma_inst, sigma_v)
+        weight = design[window, j]
+        center = np.sum(_WAVE[window] * weight) / np.sum(weight)
+        variance = np.sum((_WAVE[window] - center) ** 2 * weight) / np.sum(weight)
+        out.append((variance, sigma_inst**2, sigma_v**2))
+    return np.array(out)
+
+
+def test_design_columns_have_the_instrumental_width_at_each_line():
+    """Each column's width follows R at its line: the declared curve, not its median.
+
+    The projection integrates over the pixel and the rest-frame cell, which adds the same
+    variance to every column; it is taken from the first line, and the others must then follow
+    their own instrumental width.
+    """
     model = _model(jnp.asarray(_R_CURVE))
     catalog = model.observation.line_treatment.effective_catalog
     rest = np.asarray(catalog.wavelengths)
@@ -116,9 +136,10 @@ def test_design_columns_use_the_resolution_at_each_line():
             jnp.eye(rest.size),
         )
     )
-    for j, lam in enumerate(rest):
-        expected = _gaussian(lam, _SIGMA_TRUE, np.interp(lam * (1 + _Z), _WAVE, _R_CURVE))
-        np.testing.assert_allclose(design[:, j], expected, rtol=1e-6, atol=1e-12)
+    variance, inst2, vel2 = _column_variances(design, rest).T
+    extra = variance[0] - inst2[0] - vel2[0]
+    assert extra > 0.0
+    np.testing.assert_allclose(variance, inst2 + vel2 + extra, rtol=WIDTH_RTOL)
 
 
 def test_intrinsic_width_is_recovered_with_a_varying_resolution(mock):
@@ -133,25 +154,24 @@ def test_the_median_resolution_biases_the_width(mock):
     assert abs(_best_sigma(median_model, flux) - _SIGMA_TRUE) > 10.0
 
 
-def test_scalar_resolution_keeps_the_scalar_kernel():
-    """A scalar R takes the scalar kernel: bit-identical to a direct call."""
-    model = _model(1500.0)
+def test_column_derivative_with_respect_to_redshift_matches_a_central_difference():
+    """The derivative of the first moment of the columns (they move with the redshift)."""
+    model = _model(jnp.asarray(_R_CURVE), redshift=Uniform(0.0, 0.5))
     rest = jnp.asarray(LineList.from_names(_LINES).wavelengths)
-    eye = jnp.eye(rest.shape[0])
-    got = _build_eline_G_eff({"eline_sigma_kms": 80.0}, {"redshift": _Z}, model, rest, eye)
-    ref = build_eline_design_matrix(model.wave_obs, rest, 1500.0, _Z, 80.0, 0.0)
-    np.testing.assert_array_equal(np.asarray(got), np.asarray(ref))
+    wave = jnp.asarray(_WAVE)
 
+    def moment(z):
+        columns = _build_eline_G_eff(
+            {"eline_sigma_kms": _SIGMA_TRUE, "redshift": z}, {}, model, rest, jnp.eye(3)
+        )
+        return jnp.sum(wave[:, None] * columns)
 
-def test_resolution_gradient_with_respect_to_redshift_is_finite():
-    rest = jnp.asarray([4862.68, 6564.61])
-
-    def width_sum(z):
-        return jnp.sum(line_resolution(jnp.asarray(_R_CURVE), jnp.asarray(_WAVE), rest, z))
-
-    grad = float(jax.grad(width_sum)(0.1))
-    slope = (_R_CURVE[-1] - _R_CURVE[0]) / (_WAVE[-1] - _WAVE[0])
-    assert grad == pytest.approx(slope * float(jnp.sum(rest)), rel=1e-4)
+    grad = float(jax.grad(moment)(_Z))
+    step = 1e-5
+    difference = (float(moment(_Z + step)) - float(moment(_Z - step))) / (2.0 * step)
+    assert np.isfinite(grad) and grad != 0.0
+    # Measured 8e-6 relative at this step (2e-4 at 1e-3: the columns are piecewise smooth).
+    assert grad == pytest.approx(difference, rel=2e-5)
 
 
 def _fitted_model(redshift):
@@ -173,7 +193,7 @@ def _fitted_model(redshift):
 
 
 def test_batched_and_per_galaxy_likelihoods_agree_with_per_pixel_resolution(mock):
-    """Both paths read R at each line, so they agree on a per-pixel resolution."""
+    """Both paths project the lines with the per-pixel resolution, so they agree."""
     _, flux = mock
     template = _fitted_model(Uniform(0.0, 0.5))
     catalog = template.observation.line_treatment.effective_catalog
@@ -183,8 +203,6 @@ def test_batched_and_per_galaxy_likelihoods_agree_with_per_pixel_resolution(mock
     galaxy = GalaxySpectrum(wave=_WAVE, flux=flux, ivar=ivar, z=_Z, resolution=_R_CURVE)
     spec, batch, _ = build_spectro_batches([galaxy], model=template)[0]
     obs = batch.galaxy(0)
-    expected_r = np.interp(np.asarray(catalog.wavelengths) * (1 + _Z), _WAVE, _R_CURVE)
-    np.testing.assert_allclose(np.asarray(obs.eline_resolution), expected_r, rtol=1e-12)
     got = float(batched_log_likelihood(template, spec)(amps, obs))
 
     single = _fitted_model(Fixed(_Z))
@@ -197,3 +215,21 @@ def test_batched_and_per_galaxy_likelihoods_agree_with_per_pixel_resolution(mock
     )
     ref = float(build_loglikelihood_fn(fitter)(amps, fitter._data_args))
     assert got == pytest.approx(ref, rel=1e-8)
+
+
+def test_columns_under_a_free_redshift_match_eager_and_jitted():
+    """The resampling mode is decided at the model's reference redshift, traced or not.
+
+    With a free redshift under ``resample="auto"`` a traced redshift cannot enter the decision;
+    the columns use the model's own reference (the lower end of the prior), as its spectrum does.
+    """
+    model = _model(1500.0, redshift=Uniform(0.3, 0.5))
+    rest = jnp.asarray(LineList.from_names(_LINES).wavelengths)
+    eye = jnp.eye(rest.size)
+
+    def columns(z):
+        return _build_eline_G_eff({"eline_sigma_kms": 60.0, "redshift": z}, {}, model, rest, eye)
+
+    eager = np.asarray(columns(0.4))
+    jitted = np.asarray(jax.jit(columns)(0.4))
+    np.testing.assert_allclose(jitted, eager, rtol=1e-10, atol=1e-10 * np.abs(eager).max())

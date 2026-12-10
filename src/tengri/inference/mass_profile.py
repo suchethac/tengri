@@ -1164,6 +1164,10 @@ def _line_flux_schema(fitter: Fitter):
     lf = fitter._resolved_line_fluxes()
     if lf is None:
         return None
+    from tengri.observation.eline_marginalization import refuse_ambiguous_declared_lines
+
+    # Built here, outside the trace: the schema's wavelengths are concrete, the block's are not.
+    refuse_ambiguous_declared_lines(getattr(fitter.model, "observation", None), lf.wavelengths)
     return (
         jnp.asarray(lf.wavelengths),
         _resolve_measured_line_defs(fitter.model, has_line_fluxes=True),
@@ -1994,7 +1998,7 @@ def _compute_reinsertion_chunk_size(fitter: Fitter) -> int:
             _REINSERT_CHUNK_MAX,
         )
         return min(derived_chunk_size, _REINSERT_CHUNK_MAX)
-    except Exception as exc:
+    except (ArithmeticError, AttributeError, RuntimeError, TypeError, ValueError) as exc:
         # Fallback: use a conservative fixed size if XLA analysis fails
         # (e.g., on some hardware or JAX versions where memory_analysis is unavailable)
         logger.warning(

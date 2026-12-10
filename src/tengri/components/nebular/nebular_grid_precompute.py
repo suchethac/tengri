@@ -60,6 +60,7 @@ from tengri.components.nebular._params import (
 )
 from tengri.components.nebular._shared import render_nebular_lines
 from tengri.components.nebular.component import NebularSEDComponent
+from tengri.components.nebular.ionizing_spectrum import straight_through_clip
 from tengri.components.nebular.line_precompute import _log10_four_pi_dl2
 from tengri.components.nebular.nebular_band_z import (
     continuum_band_from_slab,
@@ -481,6 +482,9 @@ class NebularGridTable:
     eb_tau_a_grid: jnp.ndarray | None = None
     eb_tau_b_grid: jnp.ndarray | None = None
     lyc_in_energy_balance: bool = False
+    #: Trained ``(lo, hi)`` range of ``neb_logU`` the DIG query is held inside, from the
+    #: backend's ``trained_log_u`` (#3683); ``None`` when the backend declares none.
+    trained_log_u: tuple | None = None
 
     def _per_age_has(self, *names: str) -> bool:
         """Whether a per-age table stores every named channel group (its column layout)."""
@@ -748,6 +752,12 @@ def _nebular_component(model):
     if chain is None and hasattr(model, "_build_component_chain"):
         chain = model._cached_component_chain = model._build_component_chain()
     return next((c for c in chain or () if isinstance(c, NebularSEDComponent)), None)
+
+
+def _backend_trained_log_u(model):
+    """The nebular backend's declared trained ``neb_logU`` range, or ``None`` (#3683)."""
+    comp = _nebular_component(model)
+    return None if comp is None else comp._backend_cls.trained_log_u
 
 
 def _log_nion_of_state(state) -> jnp.ndarray:
@@ -1231,7 +1241,7 @@ def _dig_delta_logU_support(spec):
     return _DEFAULT_RANGE["neb_dig_delta_logU"]
 
 
-def _dig_extended_logU_range(own_lo, own_hi, delta_bounds):
+def _dig_extended_logU_range(own_lo, own_hi, delta_bounds, trained_log_u=None):
     r"""Extend a ``neb_logU`` range to cover the DIG-shifted query point (#2222).
 
     DIG mixing evaluates the grid a second time at
@@ -1261,12 +1271,16 @@ def _dig_extended_logU_range(own_lo, own_hi, delta_bounds):
         ``(lo, hi)`` extended range. [log10(U)]
     """
     delta_lo, delta_hi = delta_bounds
-    lo = min(own_lo, own_lo + delta_lo)
-    hi = max(own_hi, own_hi + delta_hi)
-    return lo, hi
+    dig_lo, dig_hi = own_lo + delta_lo, own_hi + delta_hi
+    if trained_log_u is not None:
+        # The DIG image is held inside the trained range (#3683), so it stops at the
+        # edge. The HII support is held there too, in the axis loop, before the union.
+        t_lo, t_hi = trained_log_u
+        dig_lo, dig_hi = (min(max(v, t_lo), t_hi) for v in (dig_lo, dig_hi))
+    return min(own_lo, dig_lo), max(own_hi, dig_hi)
 
 
-def _dig_logU_axis_extension(spec, user_range):
+def _dig_logU_axis_extension(spec, user_range, trained_log_u=None):
     r"""Resolve whether ``neb_logU`` needs a DIG-extended axis, and its range.
 
     Single entry point for both the axis-selection decision (does
@@ -1314,7 +1328,9 @@ def _dig_logU_axis_extension(spec, user_range):
         own_lo, own_hi = user_range if user_range is not None else _own_logU_support(spec)
         return False, own_lo, own_hi, own_lo, own_hi
     own_lo, own_hi = user_range if user_range is not None else _own_logU_support(spec)
-    ext_lo, ext_hi = _dig_extended_logU_range(own_lo, own_hi, _dig_delta_logU_support(spec))
+    ext_lo, ext_hi = _dig_extended_logU_range(
+        own_lo, own_hi, _dig_delta_logU_support(spec), trained_log_u
+    )
     return ext_lo != ext_hi, own_lo, own_hi, ext_lo, ext_hi
 
 
@@ -1650,15 +1666,26 @@ def precompute_nebular_grid(
     # extension itself honors a user-supplied ranges['neb_logU'] as the HII
     # support to extend from, not only the spec's own (review I2), computed
     # once here and reused unchanged in the per-axis loop below.
+    trained_log_u = _backend_trained_log_u(model)
     (
         dig_logU_needs_axis,
         dig_logU_own_lo,
         dig_logU_own_hi,
         dig_logU_ext_lo,
         dig_logU_ext_hi,
-    ) = _dig_logU_axis_extension(spec, ranges.get("neb_logU"))
+    ) = _dig_logU_axis_extension(spec, ranges.get("neb_logU"), trained_log_u)
+    # The DIG-extended support, held at the trained edge: a degenerate one (a prior wholly
+    # outside [-4, -1]) collapses to one point, so the logU axis is dropped (#3683).
+    logu_collapsed = False
+    if trained_log_u is not None:
+        t_lo, t_hi = trained_log_u
+        held_lo, held_hi = (min(max(v, t_lo), t_hi) for v in (dig_logU_ext_lo, dig_logU_ext_hi))
+        logu_collapsed = held_lo == held_hi
     axis_names = tuple(
-        p for p in _CANDIDATE_AXES if p in free or (dig_logU_needs_axis and p == "neb_logU")
+        p
+        for p in _CANDIDATE_AXES
+        if (p in free or (dig_logU_needs_axis and p == "neb_logU"))
+        and not (p == "neb_logU" and logu_collapsed)
     )
 
     _refuse_tabulated_metallicity(model)
@@ -1710,6 +1737,10 @@ def precompute_nebular_grid(
     # #3184); the line-IGM seam does the same inside _line_igm_transmission.
     wavelengths = device_table(wavelengths)
     ref_params, ref_z = build_reference_params(model, ref_params)
+    # A neb_logU that is not a grid axis is baked at the reference point, so hold it
+    # the way the reader does (#3683): the table then sits at the trained edge.
+    if trained_log_u is not None and "neb_logU" not in axis_names and "neb_logU" in ref_params:
+        ref_params["neb_logU"] = straight_through_clip(ref_params["neb_logU"], *trained_log_u)
     log10_ref_divisor = _log10_four_pi_dl2(ref_z)  # observed flux -> luminosity
     # Cancel the IGM transmission (#2520) the same way the line above cancels
     # the distance: each per-node probe below calls the model's own
@@ -1740,6 +1771,10 @@ def precompute_nebular_grid(
         else:
             lo, hi = _axis_range(spec, name)
             n_points = _axis_n(name)
+        if name == "neb_logU" and trained_log_u is not None:
+            # Cue holds gas logU inside its trained range (#3683): a node below the
+            # edge would only repeat the edge value, so the axis stops at it.
+            lo, hi = (min(max(v, trained_log_u[0]), trained_log_u[1]) for v in (lo, hi))
         if name == "met_logzsol" and met_nodes is not None:
             # knots on the kinks -> the cubic's cross-kink tangent is the error
             # floor, so this axis interpolates linearly (#1020)
@@ -2041,6 +2076,7 @@ def precompute_nebular_grid(
         axis_kinds=axis_kinds,
         log_restband_per_qh=log_rest,
         reference_redshift=float(ref_z),
+        trained_log_u=trained_log_u,
         **split_fields,
         **dust_channels,
     )
@@ -2307,7 +2343,7 @@ def reconstruct_nebular_line_log_lums(log_nion, params, table) -> jnp.ndarray:
     if not table.axis_names:
         log_lpq = table.log_line_per_qh
     else:
-        point = tuple(jnp.asarray(params[name]).reshape(()) for name in table.axis_names)
+        point = _query_point(params, table)
         log_lpq = interp_nd_pchip(table.log_line_per_qh, table.axes, point, _kinds(table))
     return jnp.asarray(log_nion) + log_lpq  # node-exact geometric interp
 
@@ -2511,11 +2547,27 @@ def nebular_subband_decomposition(packed, redshift, table):
     return phi, lam
 
 
+def _query_point(params, table):
+    """Interpolation point over ``table.axis_names``, with ``neb_logU`` held in range (#3683).
+
+    The exact path holds the HII ``neb_logU`` at Cue's trained edge before the network,
+    so the grid reader holds it too; without this a query below the edge would be
+    extrapolated past the last node.
+    """
+    point = []
+    for name in table.axis_names:
+        value = jnp.asarray(params[name]).reshape(())
+        if name == "neb_logU" and table.trained_log_u is not None:
+            value = straight_through_clip(value, *table.trained_log_u)
+        point.append(value)
+    return tuple(point)
+
+
 def _node_interpolator(params, table):
     """``slab -> value`` interpolation of the leading grid axes at ``params``."""
     if not table.axis_names:
         return lambda slab: slab
-    point = tuple(jnp.asarray(params[name]).reshape(()) for name in table.axis_names)
+    point = _query_point(params, table)
     kinds = _kinds(table)
     return lambda slab: interp_nd_pchip(slab, table.axes, point, kinds)
 
@@ -2561,7 +2613,7 @@ def _reconstruct_band_channel(log_nion, params, table, field, label) -> jnp.ndar
     if not table.axis_names:
         log_cpq = log_channel
     else:
-        point = tuple(jnp.asarray(params[name]).reshape(()) for name in table.axis_names)
+        point = _query_point(params, table)
         log_cpq = interp_nd_pchip(log_channel, table.axes, point, _kinds(table))
     return pow10(jnp.asarray(log_nion) + log_cpq)  # rest-frame L_nu; consumer applies dust + z
 
@@ -2696,7 +2748,7 @@ def _reconstruct_band_channel_subband(log_nion, params, table, field, label) -> 
     if not table.axis_names:
         log_cpq = log_channel
     else:
-        point = tuple(jnp.asarray(params[name]).reshape(()) for name in table.axis_names)
+        point = _query_point(params, table)
         log_cpq = interp_nd_pchip(log_channel, table.axes, point, _kinds(table))
     return pow10(jnp.asarray(log_nion) + log_cpq)  # rest-frame L_nu; consumer applies dust + z
 
@@ -2732,7 +2784,7 @@ def reconstruct_nebular_subband_waves(params, table, *, rest: bool) -> jnp.ndarr
     if not table.axis_names:
         return waves
     n_ax = len(table.axes)
-    point = tuple(jnp.asarray(params[name]).reshape(()) for name in table.axis_names)
+    point = _query_point(params, table)
     # Wavelengths are interpolated linearly on every axis: a node wavelength is
     # a flux-weighted centroid, not a positive log-scale quantity.
     flat = waves.reshape(*waves.shape[:n_ax], -1)
@@ -2768,7 +2820,7 @@ def reconstruct_nebular_eb_absorbed_per_qh(params, table) -> jnp.ndarray:
         )
     if not table.axis_names:
         return eb_arr
-    point = tuple(jnp.asarray(params[name]).reshape(()) for name in table.axis_names)
+    point = _query_point(params, table)
     # Reshape to flatten the last axis (tau grid), interpolate, reshape back
     shape_grid_dims = eb_arr.shape[: len(table.axes)]
     shape_tau = eb_arr.shape[len(table.axes) :]

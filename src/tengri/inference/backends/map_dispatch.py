@@ -817,7 +817,8 @@ def _run_map_multistart(context, *, key, n_restarts, n_steps, learning_rate, opt
             return (optax.apply_updates(params, updates), ostate), loss
 
         (params, _), losses = jax.lax.scan(_step, (p0, ostate), None, length=n_steps)
-        return params, losses
+        # ``losses`` are pre-update values; the loss at the returned params is evaluated here.
+        return params, losses, loss_fn(params, d_args)
 
     def _build_restarts():
         return jax.jit(
@@ -854,15 +855,14 @@ def _run_map_multistart(context, *, key, n_restarts, n_steps, learning_rate, opt
     else:
         _run_restarts = _build_restarts()
     t0 = time.time()
-    params_b, losses_b = _run_restarts(inits, data_args)
+    params_b, losses_b, final_losses = _run_restarts(inits, data_args)
     jax.block_until_ready(losses_b)
-    final_losses = losses_b[:, -1]
     best = _best_finite_restart(final_losses)
     best_params = jax.tree.map(lambda x: x[best], params_b)
     _reject_nonfinite_map(best_params)
     best_losses = losses_b[best]
     wall_time = time.time() - t0
-    final_loss = float(best_losses[-1])
+    final_loss = float(final_losses[best])
 
     if verbose:
         n_diverged = int(np.sum(~np.isfinite(np.asarray(final_losses, dtype=float))))
@@ -1316,17 +1316,21 @@ def run_map(
                     stale += 1
                     if stale >= patience:
                         break
-            else:
-                best_params = params
-                best_loss = loss_val
 
-    if not early_stopping:
-        best_params = params
-        best_loss = losses[-1] if losses else float("nan")
+    # Each recorded loss belongs to the parameters before its update, so the loss at the
+    # candidate points is evaluated here: return the lowest of the kept, last and initial points.
+    loss_best = float(loss_fn(best_params, data_args))
+    loss_last = float(loss_fn(params, data_args))
+    if loss_last < loss_best or not early_stopping:
+        best_params, final_loss = params, loss_last
+    else:
+        final_loss = loss_best
+    loss_init = float(loss_fn(init_params, data_args))
+    if loss_init < final_loss:
+        best_params, final_loss = init_params, loss_init
 
     wall_time = time.time() - t0
     n_actual = len(losses)
-    final_loss = losses[-1] if losses else float("nan")
     _reject_nonfinite_map(best_params)
     best_params_physical = context.to_physical(best_params)
 
@@ -1469,9 +1473,16 @@ def build_vectorized_map_solver(
 
 def run_laplace(context, *, key, init_from=None, n_map_steps=1000, **kwargs):
     """Laplace approximation: Gaussian posterior from Hessian at MAP."""
+    from tengri.config.exceptions import ParameterError
     from tengri.inference.backends.laplace import run_laplace
 
     context = InferenceContext.from_target(context)
+    if context.spec.n_free == 0:
+        raise ParameterError(
+            "the model has no free parameters, so there is nothing to fit for a Laplace "
+            "approximation. Print the parameters with model.spec.summary_str(); for a "
+            "fully fixed model, call model.predict(params) instead of fitting."
+        )
 
     if init_from is not None:
         map_params_posterior = init_from

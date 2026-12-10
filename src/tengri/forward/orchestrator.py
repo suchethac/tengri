@@ -393,6 +393,9 @@ _CANONICAL_UNITS: dict[str, str] = {
     "shock_log_lhalpha": "dex",
     "neb_log_no": "dex",
     "cue_clamped_qh_share": "",
+    # DIG mass fraction whose query was held at Cue's trained logU edge (#3683)
+    "neb_dig_clamped_frac": "",
+    "neb_logU_clamped": "",
     # Spatial, 2D surface-brightness profile + the (x, y) kpc grid
     # underlying it. Published by spatial components (Sersic, Exponential,
     # FlatSlab, …). See architecture spec §3.3.

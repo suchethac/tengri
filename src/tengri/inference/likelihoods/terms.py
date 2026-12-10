@@ -225,7 +225,7 @@ def _model_prior(
     lums, index, flags, wavelengths, inputs = _model_prior_inputs(
         log_line_lums, match_index, matched, line_wavelengths, prior_inputs
     )
-    redshift, dl_cm, aperture_frac, transmission = inputs
+    redshift, dl_cm, aperture_frac, transmission, delta_v_kms = inputs
     return model_line_prior(
         lums,
         index,
@@ -236,6 +236,7 @@ def _model_prior(
         aperture_frac,
         prior_width_dex,
         transmission=transmission,
+        delta_v_kms=delta_v_kms,
     )
 
 

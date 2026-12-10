@@ -330,9 +330,9 @@ def adaf_disk_spectrum(
 
     References
     ----------
-    .. [1] I. E. Lopez et al., "Modeling the X-ray emission of AGN in CIGALE
-       and application to eROSITA," A&A, 691, A163 (2024). arXiv:2407.16182.
-       https://doi.org/10.1051/0004-6361/202449801
+    .. [1] I. E. Lopez et al., "A CIGALE module tailored (not only) for
+       low-luminosity active galactic nuclei," A&A, 692, A209 (2024).
+       arXiv:2404.16938. https://doi.org/10.1051/0004-6361/202450510
     .. [2] M. Boquien et al., "CIGALE: a python Code Investigating GALaxy
        Emission," A&A, 622, A103 (2019). arXiv:1811.03094.
        https://doi.org/10.1051/0004-6361/201834156

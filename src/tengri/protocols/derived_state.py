@@ -825,6 +825,10 @@ class DerivedState:
     neb_log_no: jnp.ndarray | None = None
     # Q_H-weighted share of Cue groups whose ionizing shape the trained-box clamp moved (#3573).
     cue_clamped_qh_share: jnp.ndarray | None = None
+    # DIG mass fraction whose query was held at the trained logU edge; 0 when in range (#3683).
+    neb_dig_clamped_frac: jnp.ndarray | None = None
+    # 1.0 when the HII neb_logU was held at Cue's trained edge, else 0.0 (#3683).
+    neb_logU_clamped: jnp.ndarray | None = None
 
     # Spatial: 2D surface-brightness profile and the (x, y) kpc grid that
     # underlies it. Published by spatial components (Sersic, Exponential,

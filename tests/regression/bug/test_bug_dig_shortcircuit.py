@@ -18,6 +18,8 @@ class TestDIGShortCircuit:
         call_count = {"n": 0}
 
         class _FakeBackend:
+            trained_log_u = None  # no trained logU range declared (#3683)
+
             def predict_nebular_sed(self, **kwargs):
                 call_count["n"] += 1
                 return jnp.zeros(100)
@@ -48,6 +50,8 @@ class TestDIGShortCircuit:
         call_count = {"n": 0}
 
         class _FakeBackend:
+            trained_log_u = None  # no trained logU range declared (#3683)
+
             def predict_nebular_sed(self, **kwargs):
                 call_count["n"] += 1
                 return jnp.zeros(100)
@@ -79,6 +83,8 @@ class TestDIGShortCircuit:
         call_count = {"n": 0}
 
         class _FakeBackend:
+            trained_log_u = None  # no trained logU range declared (#3683)
+
             def predict_nebular_sed(self, **kwargs):
                 call_count["n"] += 1
                 return jnp.zeros(100)

@@ -37,7 +37,6 @@ Every entry of `_BATCH_FIELDS` in `observation/batched.py`, in order:
 | `phot_presence` | `(B, n_filt)` | 1.0 where a filter has a finite flux and a positive error |
 | `sfh_bin_edges_gyr` | `(B, n_sfh_edges)` | Per-galaxy SFH bin edges [Gyr]; zero-width when the template ladder is used |
 | `line_mask` | `(B, n_lines)` | 1.0 when a catalog line lands on the real grid at the galaxy's redshift; zero-width when the template fits no lines |
-| `eline_resolution` | `(B,)` | Spectral resolution [dimensionless] the line profiles use, per galaxy |
 | `chol_data` | `(B, p + 1, n_max)` | Bands of each galaxy's lower Cholesky factor of its banded pixel covariance, factored on the host with that galaxy's `pix_mask`; masked and padded rows are identity rows; `(B, 0, n_max)` placeholder without a covariance |
 | `segment` | `(B, n_max)` | Calibration segment id of each pixel, padded with the last real id; zeros when `spec.n_segments == 0` |
 | `cal_scale_center`, `cal_scale_sigma` | `(B,)` | `log10_center` and `sigma_dex` of the galaxy's log-normal prior on the mean calibration multiplier; 0 and 1 when it has none |

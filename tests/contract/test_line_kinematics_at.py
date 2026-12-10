@@ -132,15 +132,36 @@ def test_real_rendered_catalog_resolves_against_the_default_catalog():
     assert index[np.isclose(waves, _H8, atol=0.01)][0] == 2
 
 
-def test_an_exact_tie_between_two_groups_is_refused():
+def _tie_catalog():
     catalog = LineList.from_names(["HeI_3889", "H8"])
-    catalog = dataclasses.replace(catalog, wavelengths=jnp.array([1000.0, 1001.0]))
-    obs = _grouped(catalog, {"a": {"lines": ["HeI_3889"]}, "b": {"lines": ["H8"]}})
-    with pytest.raises(ValueError, match="equally near"):
-        kinematic_membership(obs, _at(1000.5))
+    return dataclasses.replace(catalog, wavelengths=jnp.array([1000.0, 1001.0]))
+
+
+def _declaring(obs, waves):
+    """``obs`` plus a declared line-flux target list at ``waves`` (static, build-time)."""
+    return SimpleNamespace(
+        line_treatment=obs.line_treatment,
+        line_fluxes=SimpleNamespace(wavelengths=np.asarray(waves, dtype=float)),
+    )
+
+
+def test_an_undeclared_exact_tie_between_two_groups_is_marked_not_refused():
+    obs = _grouped(_tie_catalog(), {"a": {"lines": ["HeI_3889"]}, "b": {"lines": ["H8"]}})
+    membership = kinematic_membership(obs, _at(1000.5))
+    assert membership.ambiguous[0]
+    assert membership.index[0] == 0
     # An exact tie inside one group is no conflict.
-    same = _grouped(catalog, {"a": {"lines": ["HeI_3889", "H8"]}})
+    same = _grouped(_tie_catalog(), {"a": {"lines": ["HeI_3889", "H8"]}})
     assert kinematic_membership(same, _at(1000.5)).index[0] == 1
+    assert not kinematic_membership(same, _at(1000.5)).ambiguous[0]
+
+
+def test_a_declared_target_on_an_exact_tie_is_refused_by_name():
+    obs = _grouped(_tie_catalog(), {"a": {"lines": ["HeI_3889"]}, "b": {"lines": ["H8"]}})
+    with pytest.raises(ValueError, match=r"1000\.50 A is equally near"):
+        kinematic_membership(_declaring(obs, [1000.5]), _at(1000.5))
+    # The same tie, rendered but not declared as a target, builds and predicts.
+    assert kinematic_membership(_declaring(obs, [5000.0]), _at(1000.5)).ambiguous[0]
 
 
 def test_an_empty_catalog_puts_every_line_in_the_default_group():
@@ -162,10 +183,11 @@ def test_a_rendered_blend_takes_the_group_of_its_resolved_components():
     assert kinematic_membership(obs, _at(1396.76)).index[0] == 1  # Si IV's blended row
 
 
-def test_a_blend_across_two_groups_is_refused():
+def test_a_blend_across_two_groups_is_marked_and_refused_only_when_declared():
     obs = _grouped(LineList.default_uv(), {"broad": {"lines": ["CIV_1548"]}})
-    with pytest.raises(ValueError, match="C4 multiplet"):
-        kinematic_membership(obs, _at(_CIV_BLEND))
+    assert kinematic_membership(obs, _at(_CIV_BLEND)).ambiguous[0]
+    with pytest.raises(ValueError, match="multiplet"):
+        kinematic_membership(_declaring(obs, [_CIV_BLEND]), _at(_CIV_BLEND))
 
 
 def test_lines_beside_a_multiplet_but_outside_its_span_stay_default():
@@ -356,3 +378,72 @@ def test_the_default_pair_outputs_equal_the_golden(name):
             assert np.array_equal(fresh[key], want), key
         else:
             chex.assert_trees_all_close(fresh[key], want, rtol=1e-9, atol=_noise_floor(want))
+
+
+# ---- ambiguity is recorded, and every declared-target path refuses by name -----------------
+
+
+def test_an_undeclared_ambiguous_rendered_line_is_recorded_with_its_groups():
+    from tengri.forward.sed_model import SEDModel
+
+    obs = _grouped(_tie_catalog(), {"a": {"lines": ["HeI_3889"]}, "b": {"lines": ["H8"]}})
+    recorded = []
+    fake = SimpleNamespace(
+        observation=obs,
+        _nebular_backend=object(),
+        record_decline=lambda name, slot, reason: recorded.append((name, slot, reason)),
+    )
+    with mock.patch(
+        "tengri.forward.properties._published_line_wavelengths_static",
+        return_value=np.array([1000.5]),
+    ):
+        SEDModel._record_ambiguous_kinematic_groups(fake)
+    assert len(recorded) == 1
+    name, slot, reason = recorded[0]
+    assert (name, slot) == ("lines", "ambiguous_kinematic_group")
+    assert "1000.50 A" in reason and "'a'" in reason and "'b'" in reason
+
+
+def test_an_unambiguous_catalog_records_nothing():
+    from tengri.forward.sed_model import SEDModel
+
+    obs = _grouped(_tie_catalog(), {"a": {"lines": ["HeI_3889", "H8"]}})
+    recorded = []
+    fake = SimpleNamespace(
+        observation=obs,
+        _nebular_backend=object(),
+        record_decline=lambda *args: recorded.append(args),
+    )
+    with mock.patch(
+        "tengri.forward.properties._published_line_wavelengths_static",
+        return_value=np.array([1000.5]),
+    ):
+        assert SEDModel._record_ambiguous_kinematic_groups(fake) is None
+    assert recorded == []
+
+
+def test_a_data_term_override_target_on_a_tie_is_refused_by_name():
+    from tengri.inference.data_term import _add_observation_channels
+
+    obs = _grouped(_tie_catalog(), {"a": {"lines": ["HeI_3889"]}, "b": {"lines": ["H8"]}})
+    override = SimpleNamespace(
+        fluxes=np.array([1.0]),
+        errors=np.array([0.1]),
+        wavelengths=np.array([1000.5]),
+        limit_mask=None,
+    )
+    with pytest.raises(ValueError, match=r"1000\.50 A has no unique kinematic group"):
+        _add_observation_channels({}, obs, None, override, None)
+
+
+def test_a_mass_profile_schema_target_on_a_tie_is_refused_by_name():
+    from tengri.inference.mass_profile import _line_flux_schema
+
+    obs = _grouped(_tie_catalog(), {"a": {"lines": ["HeI_3889"]}, "b": {"lines": ["H8"]}})
+    fitter = SimpleNamespace(
+        model=SimpleNamespace(observation=obs),
+        _fits_line_fluxes=lambda model: True,
+        _resolved_line_fluxes=lambda: SimpleNamespace(wavelengths=np.array([1000.5])),
+    )
+    with pytest.raises(ValueError, match=r"1000\.50 A has no unique kinematic group"):
+        _line_flux_schema(fitter)

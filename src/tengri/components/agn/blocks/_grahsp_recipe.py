@@ -16,6 +16,22 @@ all of them.
 
 The closed forms registered below (``LINE_ENERGY_BLOCKS``, ``DISC_POWER_BLOCKS``) give the
 same pieces in the conserving ledger.
+
+Debits on the normalized disc. With the disc share :math:`s` of the BBB side (the closed form
+of ``DISC_POWER_BLOCKS``) and a debiting torus of fraction :math:`t` (``agn_torus_frac``,
+clipped to :math:`s`), the pieces above the lumBolBBB cut are
+
+.. math::
+
+    L_\\mathrm{disc} = (s - t)\\, L_\\mathrm{bol}, \\qquad
+    L_\\mathrm{lines} = (1 - s)\\, L_\\mathrm{bol}, \\qquad
+    L_\\mathrm{torus} = t\\, L_\\mathrm{bol},
+
+where :math:`L_\\mathrm{bol} = 10^{\\mathrm{agn\\_log\\_lbol}} L_\\odot` [erg/s] is the accretion
+power and every fraction is dimensionless. The sum is :math:`L_\\mathrm{bol}`, so the lines are
+not debited a second time. The share :math:`s` is :func:`grahsp_disc_share` for the stages
+that are selected, so a recipe with any subset of the GRAHSP line stages (and nothing else
+on those stages) closes the same way; the runner applies this rule to every such recipe.
 """
 
 from __future__ import annotations
@@ -52,7 +68,9 @@ from tengri.utils.scale import representable_floor
 __all__ = [
     "GRAHSP_DISC_BLOCKS",
     "GRAHSP_FEII_BLOCKS",
+    "grahsp_disc_share",
     "grahsp_recipe_log_l5100",
+    "grahsp_selection_closes",
 ]
 
 GRAHSP_DISC_BLOCKS: frozenset[str] = frozenset({"grahsp_sbpl", "grahsp_netzer"})
@@ -151,6 +169,40 @@ def _lines_unit(nlr_block: str, blr_block: str, feii_block: str, params, templat
     return total
 
 
+def _bbb_pieces(
+    disc_block: str, nlr_block: str, blr_block: str, feii_block: str, params, templates
+):
+    """Unit-l5100 disc power and BBB-side total above the cut [erg/s].
+
+    The one sum the recipe normalization and the disc share both read: the total is the disc
+    plus the selected GRAHSP lines, so the share is the disc's part of it.
+    """
+    disc = _disc_unit(disc_block, params, templates)
+    return disc, disc + _lines_unit(nlr_block, blr_block, feii_block, params, templates)
+
+
+def _log_l5100(agn_log_lbol, total):
+    """``log10(l5100 / (erg/s))`` that makes a BBB-side total ``10**agn_log_lbol * L_sun``."""
+    return (
+        jnp.asarray(agn_log_lbol)
+        + _LOG10_LSUN_ERG
+        - jnp.log10(jnp.maximum(total, representable_floor(1e-300)))
+    )
+
+
+def grahsp_selection_closes(nlr_block: str, blr_block: str, feii_block: str) -> bool:
+    """True when at least one line stage is selected and every selected stage is GRAHSP.
+
+    Those selections are the ones :func:`grahsp_recipe_log_l5100` normalizes: a stage set to
+    any other block (``analytic``, ``boroson_green``, ...) is outside the sum and not closed.
+    """
+    chosen = {"nlr": nlr_block, "blr": blr_block, "feii": feii_block}
+    if all(block == "none" for block in chosen.values()):
+        return False
+    accepted = {"nlr": {"grahsp"}, "blr": {"grahsp"}, "feii": GRAHSP_FEII_BLOCKS}
+    return all(block == "none" or block in accepted[stage] for stage, block in chosen.items())
+
+
 def grahsp_recipe_log_l5100(
     agn_log_lbol,
     params,
@@ -191,14 +243,54 @@ def grahsp_recipe_log_l5100(
         return None
     if templates is None:
         templates = load_grahsp_templates()
-    total = _disc_unit(disc_block, params, templates) + _lines_unit(
-        nlr_block, blr_block, feii_block, params, templates
-    )
-    return (
-        jnp.asarray(agn_log_lbol)
-        + _LOG10_LSUN_ERG
-        - jnp.log10(jnp.maximum(total, representable_floor(1e-300)))
-    )
+    _, total = _bbb_pieces(disc_block, nlr_block, blr_block, feii_block, params, templates)
+    return _log_l5100(agn_log_lbol, total)
+
+
+def grahsp_disc_share(
+    disc_block: str,
+    nlr_block: str,
+    blr_block: str,
+    feii_block: str,
+    agn_log_lbol,
+    params,
+    templates=None,
+):
+    """Disc share :math:`s` of the accretion power above the cut, for the selected lines.
+
+    The share the recipe normalization gives the disc: the disc's power over the BBB-side
+    total of :func:`grahsp_recipe_log_l5100` for the same stages. The runner debits a torus
+    from it, so the selection must be the one that was normalized.
+
+    Parameters
+    ----------
+    disc_block : str
+        GRAHSP disc block (``grahsp_sbpl`` or ``grahsp_netzer``).
+    nlr_block, blr_block, feii_block : str
+        Selected block of each line stage; ``"none"`` leaves a stage out of the sum.
+    agn_log_lbol : float
+        True :math:`\\log_{10}(L_\\mathrm{bol}/L_\\odot)`.
+    params : mapping
+        Block keyword arguments (``agn_grahsp_*`` keys, ``agn_grahsp_log_l5100``).
+    templates : GRAHSPTemplates, optional
+        Pre-loaded bundle; the cached load when ``None``.
+
+    Returns
+    -------
+    ndarray, shape ()
+        Dimensionless disc share, in ``[0, 1]`` for a normalized recipe.
+
+    Notes
+    -----
+    **JIT-compatible**: yes. **Gradient-safe**: yes, on the unit integrals.
+    """
+    templates = _templates_or_load(templates)
+    disc, total = _bbb_pieces(disc_block, nlr_block, blr_block, feii_block, params, templates)
+    shape = params.get("agn_log_lbol_shape", agn_log_lbol)
+    explicit = params.get("agn_grahsp_log_l5100")
+    log_l5100 = _log_l5100(shape, total) if explicit is None else explicit
+    # disc power = disc * l5100, divided by L_acc = 10**shape * L_sun (the shape frame).
+    return disc * jnp.power(10.0, log_l5100 - shape) / LSUN_ERG
 
 
 # ──────────────────────────────────────────────────────────────────────
@@ -231,26 +323,16 @@ def _grahsp_veroncetty_energy(agn_log_lbol, l5100_disc, *, templates=None, **par
 
 
 def _disc_power_fraction(disc_block: str):
-    """Closed-form disc share of L_acc for one GRAHSP disc block (the full GRAHSP recipe).
+    """Closed-form disc share of L_acc for one GRAHSP disc, with all three GRAHSP line stages.
 
-    The share is the disc's power over the BBB-side total, both above the lumBolBBB cut.
-    It assumes the narrow lines, broad lines and FeII are GRAHSP too, as the registry
-    cannot see the other stages' names.
+    The registry cannot see the other stages' names, so this is the share of the full GRAHSP
+    recipe. A runner that knows the selection calls :func:`grahsp_disc_share` instead.
     """
 
     def fraction(agn_log_lbol, *, templates=None, **params):
-        templates = _templates_or_load(templates)
-        disc = _disc_unit(disc_block, params, templates)
-        total = disc + _lines_unit("grahsp", "grahsp", "grahsp", params, templates)
-        shape = params.get("agn_log_lbol_shape", agn_log_lbol)
-        explicit = params.get("agn_grahsp_log_l5100")
-        log_l5100 = (
-            shape + _LOG10_LSUN_ERG - jnp.log10(jnp.maximum(total, representable_floor(1e-300)))
-            if explicit is None
-            else explicit
+        return grahsp_disc_share(
+            disc_block, "grahsp", "grahsp", "grahsp", agn_log_lbol, params, templates
         )
-        # disc power = disc * l5100, divided by L_acc = 10**shape * L_sun (the shape frame).
-        return disc * jnp.power(10.0, log_l5100 - shape) / LSUN_ERG
 
     return fraction
 

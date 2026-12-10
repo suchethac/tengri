@@ -129,6 +129,8 @@ from tengri.components.nebular._params import (
     DEFAULT_GAS_LOGCO,
     DEFAULT_GAS_LOGN,
     DEFAULT_GAS_LOGNO,
+    DEFAULT_NEB_DIG_DELTA_LOGU,
+    DEFAULT_NEB_DIG_FRAC,
     DEFAULT_NEB_FDUST_FRAC,
     DEFAULT_NEB_FESC,
     DEFAULT_NEB_FESC_LYA,
@@ -140,6 +142,10 @@ from tengri.components.nebular._shared import (
     apply_lya_escape,
     interp_continuum_with_freefree_tail,
     render_nebular_lines,
+)
+from tengri.components.nebular.dig import (
+    dig_clamped_frac,
+    held_logU_flag,
 )
 from tengri.config.exceptions import CueIonizingShapeWarning
 from tengri.config.settings import CUE_FULL_CATALOG_DEFAULT
@@ -181,6 +187,7 @@ from tengri.components.nebular.ionizing_spectrum import (
     YOUNG_OLD_AGE_YR,
     clamp_ionspec_straight_through,
     lyc_max_log_age,
+    straight_through_clip,
     validate_ionizing_combine,
     validate_lyc_max_age_yr,
 )
@@ -1336,8 +1343,12 @@ class CueBackend(NebularBackendDefaults):
     for nearby star formation histories). A flat [O III]/H-beta against
     ``neb_logU`` therefore reflects the SSP-derived shape, not a dead input; the
     wiring is guarded by ``tests/components/nebular/test_cue_logu_response.py``.
-    Values of the gas-property inputs outside the trained range are passed to the
-    network unclipped.
+    Gas logU inputs are held inside ``CUE_TRAINED_LOG_U`` (Li et al. 2025,
+    arXiv:2405.04598, Table 1, log U in [-4, -1]) by a straight-through clamp
+    (:func:`~tengri.components.nebular.ionizing_spectrum.straight_through_clip`, #3683), applied
+    to both the HII ``neb_logU`` and the DIG query ``neb_logU + neb_dig_delta_logU``
+    at the network input. The clamp is published as ``neb_logU_clamped`` (HII, 1.0
+    when held) and ``neb_dig_clamped_frac`` (the DIG share held).
 
     **Ionizing-shape range and SSP requirement**: the 7 ionizing-shape inputs
     (``ionspec_index1..4``, ``ionspec_logLratio1..3``) were trained inside the
@@ -1375,6 +1386,7 @@ class CueBackend(NebularBackendDefaults):
     """
 
     config_name: ClassVar[str] = "cue"
+    trained_log_u = CUE_TRAINED_LOG_U
     supports_split_sed: ClassVar[bool] = True
     line_fraction_policy: ClassVar[bool] = True
     reads: ClassVar[tuple[str, ...]] = ("lnu_age", "ssp_ages_yr")
@@ -1447,10 +1459,15 @@ class CueBackend(NebularBackendDefaults):
         return {"cloudyfsps_only": not full_catalog}
 
     def extra_derived(self, common: dict, params, state, *, clamped_share=None) -> dict:
-        """Publish ``neb_log_no`` (#2693) and ``cue_clamped_qh_share`` (see below).
+        """Publish ``neb_log_no`` and the trained-range clamps (#2693, #3683, #3573).
 
-        On the grid path ``clamped_share`` is the table's build-time share: the build-time
-        reference history's share; the shape is fixed at build, so no fit runs per evaluation.
+        ``neb_logU_clamped`` is 1.0 when the HII ``neb_logU`` was held at the trained
+        edge, else 0.0 [dimensionless]. ``neb_dig_clamped_frac`` is the DIG mass
+        fraction whose query was held (0 when DIG is inactive or in range)
+        [dimensionless, in [0, 1]]. ``cue_clamped_qh_share`` is the Q_H-weighted share
+        of the groups whose ionizing shape the Cue clamp moved. On the grid path
+        ``clamped_share`` is the table's build-time share: the build-time reference
+        history's share; the shape is fixed at build, so no fit runs per evaluation.
         """
         share = (
             self._clamped_qh_share(self.call_kwargs(state, params, common))
@@ -1464,6 +1481,13 @@ class CueBackend(NebularBackendDefaults):
                 **({"gas_logz": jnp.asarray(params["gas_logz"])} if "gas_logz" in params else {}),
             ),
             "cue_clamped_qh_share": share,
+            "neb_logU_clamped": held_logU_flag(common["neb_logU"], self.trained_log_u),
+            "neb_dig_clamped_frac": dig_clamped_frac(
+                common["neb_logU"],
+                params.get("neb_dig_frac", DEFAULT_NEB_DIG_FRAC),
+                params.get("neb_dig_delta_logU", DEFAULT_NEB_DIG_DELTA_LOGU),
+                self.trained_log_u,
+            ),
         }
 
     def _clamped_qh_share(self, call: dict) -> jnp.ndarray:
@@ -1956,9 +1980,17 @@ class CueBackend(NebularBackendDefaults):
                 return derived[name]
             return default
 
+        _gas_logu = _pick("gas_logu", gas_logu, neb_logU)
+
+        if self.trained_log_u is not None:
+            _gas_logu = straight_through_clip(_gas_logu, *self.trained_log_u)
+
+        # Both the HII and the DIG query reach the network through here (#3683).
+
         _default_gas_logz = neb_logZ_gas - _LOG10_ZSUN if neb_logZ_gas is not None else 0.0
         return dict(
-            gas_logu=_pick("gas_logu", gas_logu, neb_logU),
+            # Both the HII and the DIG query reach the network through here (#3683).
+            gas_logu=_gas_logu,
             gas_logn=gas_logn,
             gas_logz=_pick("gas_logz", gas_logz, _default_gas_logz),
             gas_logno=gas_logno,

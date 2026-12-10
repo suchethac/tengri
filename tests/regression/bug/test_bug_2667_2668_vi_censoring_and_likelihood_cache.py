@@ -75,7 +75,15 @@ def truth(ssp):
 
 
 def _fitter(
-    ssp, truth, *, scale=1.0, mask_value=None, model=None, free_noise=False, all_bands=False
+    ssp,
+    truth,
+    *,
+    scale=1.0,
+    mask_value=None,
+    model=None,
+    free_noise=False,
+    all_bands=False,
+    presence=None,
 ):
     """Fitter on the mock with band ``_LIM`` (or every band) replaced by ``scale`` x model.
 
@@ -91,7 +99,9 @@ def _fitter(
         mask = np.zeros(len(pred), dtype=int)
         mask[_LIM] = mask_value
     model = model if model is not None else _build_model(ssp, free_noise=free_noise)
-    return Fitter(model, data=data, noise=sigma, data_type="photometry", data_mask=mask)
+    return Fitter(
+        model, data=data, noise=sigma, data_type="photometry", data_mask=mask, presence=presence
+    )
 
 
 def _run_mean(fitter, method, **kw):
@@ -481,3 +491,72 @@ def test_hmc_is_evidence_on_a_reused_model_scores_its_own_data(ssp, truth):
     reused = log_z(shared, 2.0)
     fresh = log_z(_build_model(ssp), 2.0)
     assert reused == pytest.approx(fresh, abs=1e-6)
+
+
+# ── the nss / mcmc_ess log-likelihood seam: censoring and presence ───────────
+
+_LIKELIHOOD_SEAMS = ("physical", "unbounded")
+
+
+def _seam_loglik(fitter, seam, mass):
+    """Log-likelihood through ``_get_or_build_loglikelihood_fn`` or its unbounded twin."""
+    args = fitter._build_data_args(fitter.model)
+    if seam == "physical":
+        fn = fitter._get_or_build_loglikelihood_fn()
+        return float(fn({_NAME: jnp.asarray(mass)}, args))
+    fn = fitter._get_or_build_loglikelihood_unbounded_fn()
+    return float(fn({_NAME: _latent(fitter, mass)}, args))
+
+
+def _closed_loglik(fitter, mass):
+    """Minus the censored energy, with absent bands (presence 0) left out."""
+    data = np.asarray(fitter.data, dtype=float)
+    sigma = np.asarray(fitter.noise, dtype=float)
+    mask = np.asarray(fitter.data_mask)
+    keep = np.ones(len(data), dtype=bool)
+    if fitter.presence is not None:
+        keep = np.asarray(fitter.presence, dtype=float) > 0
+    pred = _pred_at(fitter, mass)
+    return -_closed_form(data[keep], sigma[keep], pred[keep], mask[keep])
+
+
+@pytest.mark.parametrize("seam", _LIKELIHOOD_SEAMS)
+@pytest.mark.parametrize(("mask_value", "scale"), _MASK_CASES)
+def test_loglikelihood_seam_equals_the_censored_closed_form(ssp, truth, seam, mask_value, scale):
+    """The nss / mcmc_ess log-likelihood equals the censored closed form (1e-10 relative)."""
+    fitter = _fitter(ssp, truth, scale=scale, mask_value=mask_value)
+    got = _seam_loglik(fitter, seam, 10.9)
+    assert got == pytest.approx(_closed_loglik(fitter, 10.9), rel=1e-10)
+
+
+@pytest.mark.parametrize("seam", _LIKELIHOOD_SEAMS)
+def test_masked_band_flux_does_not_move_the_loglikelihood(ssp, truth, seam):
+    """Band 2 is a satisfied upper limit; band 3 is absent (presence 0).
+
+    Changing band 3's flux by 1000x leaves the log-likelihood unchanged to
+    1e-10 relative, and the closed form with band 3 dropped agrees. Changing
+    band 0, a detection, by 1.5x does move it.
+    """
+    absent = np.ones(len(truth[0]))
+    absent[3] = 0.0
+
+    def make(band3_scale=1.0, band0_scale=1.0):
+        fitter = _fitter(ssp, truth, scale=3.0, mask_value=1, presence=absent)
+        data = np.array(fitter.data, dtype=float)
+        data[3] *= band3_scale
+        data[0] *= band0_scale
+        return Fitter(
+            fitter.model,
+            data=data,
+            noise=np.asarray(fitter.noise),
+            data_type="photometry",
+            data_mask=np.asarray(fitter.data_mask),
+            presence=absent,
+        )
+
+    base = _seam_loglik(make(), seam, 10.9)
+    masked = _seam_loglik(make(band3_scale=1000.0), seam, 10.9)
+    moved = _seam_loglik(make(band0_scale=1.5), seam, 10.9)
+    assert masked == pytest.approx(base, rel=1e-10)
+    assert base == pytest.approx(_closed_loglik(make(), 10.9), rel=1e-10)
+    assert abs(moved - base) > 1e-3 * abs(base)
