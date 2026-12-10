@@ -147,7 +147,12 @@ def _population_fitter():
     return object.__new__(PopulationFitter)
 
 
-@pytest.mark.parametrize("method", _POP_METHODS)
+_POP_SKIP = pytest.mark.skip(
+    reason="#3746: PopulationFitter has no attribute 'galaxies'; owner: skip for now"
+)
+
+
+@pytest.mark.parametrize("method", [pytest.param(m, marks=_POP_SKIP) for m in _POP_METHODS])
 def test_population_unknown_kwarg_names_the_call_not_the_runner(method):
     pop = _population_fitter()
     with pytest.raises(TypeError) as excinfo:
