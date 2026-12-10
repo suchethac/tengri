@@ -109,9 +109,10 @@ _GUARD_CALLS = {"maximum", "clip", "where"}
 # is outside the stated x > 0 domain there), ``disc.py``'s target clip (a bracket
 # bound on a comparison), ``qsogen.py``'s non-negativity clamp on the continuum (a
 # multiplier, no log or divide), and three numpy or host-table sites (``agn_nebular.py``
-# Synthesizer loader x2, ``ionizing_spectrum.py`` scipy segment fit, ``grid_interp.py``
-# tolerance scale).
-_PINNED = 7
+# Synthesizer loader x2, ``grid_interp.py`` tolerance scale).
+# 7 -> 6: the ``ionizing_spectrum.py`` scipy segment fit left the census when the per-age
+# branch migrated it. The six sites that remain are the ones listed above.
+_PINNED = 6
 
 _SRC = pathlib.Path(__file__).resolve().parent.parent / "src" / "tengri"
 
