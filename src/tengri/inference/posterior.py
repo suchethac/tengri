@@ -1533,7 +1533,7 @@ class Posterior:
         """Return a formatted string table of parameter summaries.
 
         For MAP: shows parameter values.
-        For sampling: shows median with 68% credible intervals and ESS.
+        For sampling: shows median with 68% credible intervals, ESS and split R-hat.
 
         Returns
         -------
@@ -1548,7 +1548,8 @@ class Posterior:
         - Method name and number of samples (or ``"MAP"``)
         - Wall-clock time in seconds
         - Parameter names with median and credible intervals
-        - Effective sample size (ESS) for sampling methods
+        - Effective sample size (ESS) and split R-hat for sampling methods; ``-``
+          where a value is undefined (a frozen parameter, a short chain)
         - Method-specific diagnostics (accept rate, divergences, loss, etc.)
         - Log evidence (if available from nested sampling)
 
@@ -1557,8 +1558,8 @@ class Posterior:
         >>> print(result.summary_table())
         Posterior  method: mcmc_nuts  samples: 1000  wall_time: 5.2s
         ─────────────────────────────────────────────────────────────
-          Parameter                   Median        16%        84%     ESS
-          ─────────────────────────────────────────────────────────────
+          Parameter                   Median        16%        84%     ESS   R-hat
+          ──────────────────────────────────────────────────────────────────────────
           ...
         """
         sep = "─" * 66
@@ -1586,20 +1587,31 @@ class Posterior:
                 val = stats[name]["value"]
                 lines.append(f"  {name:<32s} {val:>12.4f}")
         else:
-            # Sampling table with credible intervals
-            # Try to get ESS if available
-            ess = self.diagnostics.get("ess_bulk", {})
-            hdr = f"  {'Parameter':<28s} {'Median':>9s} {'16%':>9s} {'84%':>9s} {'ESS':>7s}"
+            # Sampling table with credible intervals, ESS and split R-hat
+            ess = self.effective_sample_size()
+            try:
+                rhat = self.rhat()
+            except ValueError:
+                # rhat() refuses a frozen chain (every parameter static, #1438)
+                rhat = {}
+            hdr = (
+                f"  {'Parameter':<28s} {'Median':>9s} {'16%':>9s} {'84%':>9s} "
+                f"{'ESS':>7s} {'R-hat':>7s}"
+            )
             lines.append(hdr)
-            lines.append("  " + "─" * 64)
+            lines.append("  " + "─" * 74)
             for name in sorted(stats):
                 s = stats[name]
                 med = f"{s['median']:.4f}"
                 lo = f"{s['lo_68']:.4f}"
                 hi = f"{s['hi_68']:.4f}"
-                ess_val = ess.get(name)
-                ess_str = f"{ess_val:.0f}" if ess_val is not None else ","
-                lines.append(f"  {name:<28s} {med:>9s} {lo:>9s} {hi:>9s} {ess_str:>7s}")
+                ess_val = ess.get(name, np.nan)
+                ess_str = f"{ess_val:.0f}" if np.isfinite(ess_val) else "-"
+                rhat_val = rhat.get(name, np.nan)
+                rhat_str = f"{rhat_val:.3f}" if np.isfinite(rhat_val) else "-"
+                lines.append(
+                    f"  {name:<28s} {med:>9s} {lo:>9s} {hi:>9s} {ess_str:>7s} {rhat_str:>7s}"
+                )
 
         # Diagnostics summary
         diag = self.diagnostics
