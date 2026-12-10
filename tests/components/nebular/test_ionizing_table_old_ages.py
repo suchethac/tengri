@@ -153,14 +153,31 @@ def test_an_old_ionizing_flux_free_bin_stays_unfitted():
     assert np.all(np.isfinite(table["logqion_table"]))
 
 
-def test_old_bins_below_the_photon_floor_are_left_unfitted():
-    """An old bin with Q_H below ``MIN_COUNTED_OLD_LOG_QION`` is treated as having no continuum."""
+def _faint_old_table(faint_mask):
+    """The ionizing table with the bins in ``faint_mask`` pushed below the photon floor."""
     wave, flux, lgmet = _grid()
     flux = flux.copy()
-    faint = (_LG_AGE > 9.5) & (_LG_AGE < 9.7)
     exact = _exact_log_q(wave, flux)
-    flux[:, faint, :] *= 10.0 ** (ion.MIN_COUNTED_OLD_LOG_QION - 4.0 - exact[:, faint].max())
-    table = ion.precompute_ionizing_params_table(wave, flux, lgmet, ssp_log_age_yr=_LG_AGE)
+    flux[:, faint_mask, :] *= 10.0 ** (
+        ion.MIN_COUNTED_OLD_LOG_QION - 4.0 - exact[:, faint_mask].max()
+    )
+    return ion.precompute_ionizing_params_table(wave, flux, lgmet, ssp_log_age_yr=_LG_AGE)
+
+
+def test_old_bins_below_the_photon_floor_are_left_unfitted():
+    """An old bin with Q_H below ``MIN_COUNTED_OLD_LOG_QION`` is treated as having no continuum.
+
+    The faint bins sit at the old end, past the last bin with photons, which is the case the
+    check allows: no photons beyond that age, so there is no interior sentinel to mix.
+    """
+    faint = _LG_AGE > 9.7
+    table = _faint_old_table(faint)
     assert np.all(table["logqion_table"][:, faint] == -99.0)
     assert np.all(table["ionspec_table"][:, faint] == 0.0)
-    assert np.all(table["logqion_table"][:, _LG_AGE > 9.7] > ion.MIN_COUNTED_OLD_LOG_QION)
+    assert np.all(table["logqion_table"][:, _LG_AGE < 9.7] > ion.MIN_COUNTED_OLD_LOG_QION)
+
+
+def test_an_interior_no_photon_block_is_refused():
+    """A no-photon block between real bins is refused, not mixed into the age step (#3573)."""
+    with pytest.raises(ValueError, match="no-photon age column between real ones"):
+        _faint_old_table((_LG_AGE > 9.5) & (_LG_AGE < 9.7))
