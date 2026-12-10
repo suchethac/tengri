@@ -247,9 +247,11 @@ def test_subband_version_is_5():
     assert _CACHE_VERSION == 5
 
 
-def test_ionspec_version_is_4():
-    """_IONSPEC_CACHE_VERSION is 4.
+def test_ionspec_version_is_5():
+    """_IONSPEC_CACHE_VERSION is 5.
 
+    Version 5: segments are solved to their exact stationary point, so tables written
+    under version 4 (SLSQP stopped short inside the trained box) are not read back.
     Version 4: old bins carry a Q_H and a shape, and the age axis and cutoff are in the
     key, so the young-only tables of version 3 are never read back. Version 3 (#2849):
     ``gas_logqion`` integrates in the log domain, and the version is part of the cache
@@ -258,7 +260,7 @@ def test_ionspec_version_is_4():
     """
     from tengri.components.nebular.ionizing_spectrum import _IONSPEC_CACHE_VERSION
 
-    assert _IONSPEC_CACHE_VERSION == 4
+    assert _IONSPEC_CACHE_VERSION == 5
 
 
 def test_ztable_request_has_cosmology_field():
