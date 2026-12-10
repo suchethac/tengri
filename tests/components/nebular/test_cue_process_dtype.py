@@ -96,6 +96,8 @@ _NET_LOGQION = 50.0
 #: Linux CI) may add to the spread; the Linux CI run is the check of these bounds.
 # Re-recorded: #3604: one Gaussian line profile everywhere, owner ruling. Recorded on macOS at
 # the .venv JAX (0.11.1, not CI's pinned 0.12.0), by running the generator twice, bit-identical.
+# Re-recorded on the #3573 branch for the Cue ionizing-shape fit (the spectrum moved ~1 %, a
+# documented change). The Linux CI digest below is stale until it is re-recorded from CI.
 _X64_OFF_REFERENCE = (
     Path(__file__).resolve().parents[2] / "regression" / "precision" / "fixtures"
     / "cue_x64_off_reference.npz"
