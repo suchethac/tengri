@@ -397,6 +397,47 @@ one, report it in an issue; do not "fix" either side on your own.
 
 ## 10. Docs, notebooks and wording
 
+### Building the documentation (Sphinx)
+
+The docs job (`.github/workflows/docs.yml`) is a required check and runs Sphinx
+with warnings as errors, over every docstring as well as every page. Run the same
+thing before pushing any change to `docs/`, a docstring, an example or a notebook:
+
+```bash
+.venv/bin/pip install -e ".[docs]"          # once; pandoc must also be installed (brew / apt)
+source .venv/bin/activate                   # the Makefile calls sphinx-build from PATH
+python tools/check_component_page.py
+python tools/check_model_wheel.py
+python tools/check_build_listings.py        # executes every SEDModel.build listing in docs/
+cd docs && make html SPHINXOPTS="-W --keep-going"
+open _build/html/index.html                 # read the page you changed
+```
+
+`make livehtml` rebuilds on save while you write (needs `pip install sphinx-autobuild`). The first build executes the
+gallery and is slow; later builds reuse it.
+
+- **Where a page goes.** A page a user reads goes in the published tree and gets
+  a `toctree` entry in `docs/index.md`; a page in neither a toctree nor
+  `exclude_patterns` (`docs/conf.py`) builds as an orphan, which is a warning and
+  so a failure. Contributor pages go in `docs/dev/`, agent plans in
+  `docs/internal/`; both are excluded from the site.
+- **The API reference is the docstrings.** `docs/api/` holds autodoc stubs, so a
+  wrong docstring is a wrong reference page. Follow
+  `docs/dev/docstring-standard.md`; malformed RST in a docstring (a bad `.. math::`
+  block, an unclosed backtick, a misaligned numpydoc section) passes every guard
+  and fails only in the Sphinx build.
+- **Every symbol and listing is checked.** A name in a docstring or published
+  page must exist (`tools/check_doc_examples.py`), and every `SEDModel.build(...)`
+  listing must run. Put `<!-- no-exec -->` before a fence that is a fragment.
+- **Gallery examples** live in `examples/` and render into `docs/auto_examples/`,
+  which is generated: never edit it. The spine notebooks under `docs/spine/` are
+  built from their jupytext sources.
+- **Prose** in published pages passes `python tools/check_docs_voice.py --strict`:
+  no issue numbers, no private names, standard notation, no physical constant
+  retyped as a literal.
+
+### Wording
+
 - American English everywhere (`tools/check_british_spelling.py`).
 - Published pages (`notebooks/`, `examples/`, `reproduction/`, user docs) are
   written for an astronomer using the code: no issue numbers, no "now", "used
