@@ -157,9 +157,8 @@ For D ≥ 7, prefer `mcmc_hmc` (fixed-length HMC) or `mcmc_raytrace`.
 
 **Recommended for D ≈ 6–20 parameters.**
 
-- **Cold (D=6–7)**: ~21s (compile + warmup + sampling, ~5 GB peak)
-- **Convergence validated** only with `dense_mass_matrix=True`, `n_warmup≥1000`, `n_leapfrog_steps≥20`
-- Default `n_warmup=300` with dense mass gives poor mixing (R-hat ≫ 1) — do not lower the warmup for science
+- **Defaults**: 1000 warmup, 20 leapfrog steps, 2000 draws, dense metric up to 12 free parameters (validated on the 8-parameter quick start over six seeds: min ESS 572 to 784, split R-hat ≤ 1.005)
+- Do not lower the warmup for science
 
 ### Ray Tracing
 
