@@ -843,12 +843,22 @@ def per_age_log_qion(lnu_age_ion, ssp_wave_ion, log_nion) -> jnp.ndarray:
     its gradient is finite (pinned by the gradient tests in
     ``tests/components/nebular/test_cue_ionizing_combine.py``).
     """
+    return _log_qion_of_groups(lnu_age_ion, jnp.sum(lnu_age_ion, axis=0), ssp_wave_ion, log_nion)
+
+
+def _log_qion_of_groups(spec, total, wave_ion, log_nion) -> jnp.ndarray:
+    """Log10 Q_H of each group spectrum: ``log_nion + I(group) - I(total)``, -99 when empty.
+
+    ``I`` is the stellar Q_H integral. A group with no ionizing photon gets -99. Shared by
+    the per-age rows and the composite and young/old groups, so one formula serves every
+    ``ionizing_combine`` mode.
+    """
     from tengri.components.stellar.component import _integrate_nion_log10
 
-    live = jnp.sum(lnu_age_ion, axis=1) > 0  # an empty row has no ionizing photon
-    total = jnp.where(jnp.any(live), jnp.sum(lnu_age_ion, axis=0), 1.0)
-    log_i = jax.vmap(lambda s: _integrate_nion_log10(s, ssp_wave_ion))(lnu_age_ion)
-    log_i_all = _integrate_nion_log10(total, ssp_wave_ion)
+    live = jnp.sum(spec, axis=1) > 0  # an empty group has no ionizing photon
+    total = jnp.where(jnp.any(live), total, 1.0)
+    log_i = jax.vmap(lambda s: _integrate_nion_log10(s, wave_ion))(spec)
+    log_i_all = _integrate_nion_log10(total, wave_ion)
     return jnp.where(live, log_nion + log_i - log_i_all, -99.0)
 
 
@@ -2327,7 +2337,6 @@ class CueBackend(NebularBackendDefaults):
         """
         from tengri.components.nebular.ionizing_fit import compiled_fit, fit_ionizing_shape
         from tengri.components.nebular.ionizing_spectrum import SEGMENT_EDGES
-        from tengri.components.stellar.component import _integrate_nion_log10
         from tengri.utils.scale import log10_magnitude
 
         cube = self._checked_ionizing_cube(ssp_lnu_ion)
@@ -2344,11 +2353,7 @@ class CueBackend(NebularBackendDefaults):
         if self.ionizing_combine == "per_age":
             logq = jnp.where(counted_mask, per_age_log_qion(cube, wave_ion, ssp_log_nion), -99.0)
         else:
-            live = jnp.sum(spec, axis=1) > 0  # an empty group has no ionizing photon
-            total = jnp.where(jnp.any(live), jnp.sum(cube, axis=0), 1.0)
-            log_i = jax.vmap(lambda s: _integrate_nion_log10(s, wave_ion))(spec)
-            log_i_all = _integrate_nion_log10(total, wave_ion)
-            logq = jnp.where(live, ssp_log_nion + log_i - log_i_all, -99.0)
+            logq = _log_qion_of_groups(spec, jnp.sum(cube, axis=0), wave_ion, ssp_log_nion)
         layout, _ = compiled_fit(self._ssp_wave_host[:n_ion], np.asarray(SEGMENT_EDGES))
         shape = jax.vmap(lambda s: fit_ionizing_shape(log10_magnitude(s), layout).i7)(spec)
         if self.ionizing_combine == "composite":

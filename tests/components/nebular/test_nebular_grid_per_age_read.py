@@ -260,3 +260,25 @@ def test_the_per_age_line_gradient_is_at_least_2x_cheaper_than_the_exact_path():
     exact = _loss_grad_flops(fit_model(grid=False), fit_approx=WavePrecomp())
     fast = _loss_grad_flops(fit_model(grid=True), fit_approx="auto")
     assert exact / fast > 194.0, f"grid line gradient {fast:.3g} FLOPs vs exact {exact:.3g}"
+
+
+def test_per_age_window_value_and_gradient_are_finite(pairs, node):
+    """The per-age read is differentiable in the history shares: finite value and gradient."""
+    import jax
+    import jax.numpy as jnp
+
+    from tengri.components.nebular.nebular_grid_per_age_read import per_age_window
+
+    table = pairs["constant"][1]._nebular_grid_table
+    n_age = table.per_age_u.shape[-2]
+
+    def loss(log_shares):
+        win = per_age_window(table, node, log_shares)
+        return jnp.sum(win.log_phot_per_qh) + jnp.sum(win.log_line_per_qh)
+
+    log_shares = jnp.linspace(-4.0, 0.0, n_age)
+    value, grad = jax.value_and_grad(loss)(log_shares)
+    # grad-assert: finite-only — the value is a sum of log10 offsets, so zero is no claim here
+    assert np.isfinite(float(value))
+    assert np.all(np.isfinite(np.asarray(grad)))
+    assert np.any(np.asarray(grad) != 0.0)
