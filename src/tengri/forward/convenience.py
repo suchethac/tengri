@@ -538,16 +538,12 @@ def _stable_repr(value) -> str:
     return repr(value)
 
 
-def _fit_input_key(model, flux, noise, redshift, method, approx, run_kwargs) -> str:
+def _fit_input_key(model_id, flux, noise, redshift, method, approx, run_kwargs) -> str:
     """Hash the inputs that decide a row's fit, so a stored result is reused only for them."""
     import hashlib
 
-    from tengri.inference.fitter import Fitter
-
-    # Base model, not the catalog-promoted one: its table span depends on every row.
-    fitter = Fitter(model, flux, noise, approx=approx)
     payload = (
-        fitter.compile_signature(),
+        model_id,
         method,
         repr(approx),
         tuple(sorted((name, _stable_repr(val)) for name, val in run_kwargs.items())),
@@ -728,6 +724,7 @@ def fit_batch(
             [float(row[redshift_col]) for row in rows],
         )
 
+    model_id = None
     for i, row in enumerate(rows):
         gal_id = str(row[id_col]) if id_col is not None else str(i)
         flux_i = jnp.array([float(row[c]) for c in flux_cols])
@@ -737,7 +734,10 @@ def fit_batch(
         key_i = None
         if output_dir is not None:
             result_path = os.path.join(output_dir, f"{gal_id}.h5")
-            key_i = _fit_input_key(model, flux_i, noise_i, z_i, method, approx, kwargs)
+            if model_id is None:
+                # Base model, not the catalog-promoted one: its table span depends on every row.
+                model_id = Fitter(model, flux_i, noise_i, approx=approx).compile_signature()
+            key_i = _fit_input_key(model_id, flux_i, noise_i, z_i, method, approx, kwargs)
             if os.path.exists(result_path):
                 result_i = Posterior.load(result_path, model=model)
                 recorded = result_i.diagnostics.get(_RESUME_KEY)
