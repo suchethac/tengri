@@ -1998,7 +1998,7 @@ def _compute_reinsertion_chunk_size(fitter: Fitter) -> int:
             _REINSERT_CHUNK_MAX,
         )
         return min(derived_chunk_size, _REINSERT_CHUNK_MAX)
-    except Exception as exc:
+    except (ArithmeticError, AttributeError, RuntimeError, TypeError, ValueError) as exc:
         # Fallback: use a conservative fixed size if XLA analysis fails
         # (e.g., on some hardware or JAX versions where memory_analysis is unavailable)
         logger.warning(
