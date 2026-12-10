@@ -2158,8 +2158,10 @@ def compute_spectrum_lattice_lsf(
     if span is None:
         if conserving:
             raise ValueError(
-                "the flux-conserving readout with an instrument resolution needs a static "
-                "ln-lambda lattice: give a fixed redshift or a redshift range"
+                "the flux-conserving readout with an instrument resolution needs a lattice "
+                "and cannot size one from a traced pixel grid: pass "
+                "lattice_window=(None, n_cells), with n_cells from lattice_cells_for(wave_obs) "
+                "on the concrete grid"
             )
         return _point_lsf_closed_form(
             sed_rest,
@@ -2363,8 +2365,9 @@ def _required_lattice_span(wave_obs, redshift, z_window, lattice_window):
     span = point_lattice_span(wave_obs, redshift, z_window, lattice_window)
     if span is None:
         raise ValueError(
-            "the ln-lambda lattice needs concrete pixel wavelengths or a lattice window; "
-            "pass lattice_window=(origin, n_cells)"
+            "the ln-lambda lattice cannot be sized from a traced pixel grid: pass "
+            "lattice_window=(None, n_cells), with n_cells from lattice_cells_for(wave_obs) "
+            "on the concrete grid"
         )
     return span
 

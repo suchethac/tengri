@@ -388,6 +388,25 @@ def test_table_declines_a_configured_range_narrower_than_the_redshift_prior(ssp_
     assert wide._spectrum_table_z_range() == (0.04, 0.31)
 
 
+def test_a_traced_pixel_grid_with_no_lattice_window_raises_and_names_the_fix():
+    """Flux-conserving pixels need a lattice; a traced grid cannot size one."""
+    from tengri.observation.spectrum import lattice_cells_for
+
+    sed, rest = jnp.asarray(_SED), jnp.asarray(_WAVE_REST)
+
+    def project(wave_obs, window):
+        return project_spectrum(
+            sed, rest, wave_obs, _Z, _DL_CM, resolution=2000.0, conserving=True,
+            lattice_window=window,
+        )  # fmt: skip
+
+    with pytest.raises(ValueError, match=r"pass lattice_window=\(None, n_cells\)"):
+        jax.jit(lambda w: project(w, None))(jnp.asarray(_COARSE))
+    window = (None, lattice_cells_for(_COARSE))
+    traced = jax.jit(lambda w: project(w, window))(jnp.asarray(_COARSE))
+    assert _max_rel(traced, project(jnp.asarray(_COARSE), None)) < 1e-10
+
+
 def _recorded_reason(model):
     decline = model.band_table_decline("stellar", "spectrum_table")
     return None if decline is None else decline.reason
