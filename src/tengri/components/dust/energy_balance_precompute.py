@@ -64,6 +64,7 @@ import jax.numpy as jnp
 
 from tengri.components.dust._params import DEFAULT_DUST_F_OBSCURATION
 from tengri.components.lyc import LYMAN_LIMIT_AA, edge_trapezoid, ionizing_mask
+from tengri.utils.grid_interp import _clamp_to_hull
 from tengri.utils.resident_bytes import resident_nbytes
 
 __all__ = [
@@ -425,15 +426,15 @@ def _interp_bracket(grid: jnp.ndarray, x: jnp.ndarray) -> tuple[jnp.ndarray, jnp
     grid : ndarray, shape (n_nodes,)
         Uniform ascending grid.
     x : ndarray, shape ()
-        Query point. May lie outside ``grid``.
+        Query point. May lie outside ``grid``; it is held at the nearest end.
 
     Returns
     -------
     i0 : ndarray, shape (), int32
         Lower node index, clipped to ``[0, n_nodes - 2]``.
     weights : ndarray, shape (2,)
-        Weights on nodes ``i0`` and ``i0 + 1``. Both are zero when ``x`` lies
-        more than one spacing outside the grid, reproducing the dense form.
+        Weights on nodes ``i0`` and ``i0 + 1``, for ``x`` clamped to the grid
+        hull: a point outside the grid takes the edge node's value.
 
     Notes
     -----
@@ -446,6 +447,7 @@ def _interp_bracket(grid: jnp.ndarray, x: jnp.ndarray) -> tuple[jnp.ndarray, jnp
         return jnp.zeros((), dtype=jnp.int32), jnp.ones((1,), dtype=grid.dtype)
 
     dx = grid[1] - grid[0]  # uniform linspace spacing
+    x = _clamp_to_hull(x, grid[0], grid[-1])  # hold the edge value (#3611)
     i0 = jnp.clip(jnp.floor((x - grid[0]) / dx).astype(jnp.int32), 0, n - 2)
     nodes = grid[0] + dx * (i0.astype(grid.dtype) + jnp.arange(2, dtype=grid.dtype))
     weights = jnp.clip(1.0 - jnp.abs(x - nodes) / dx, 0.0, 1.0)

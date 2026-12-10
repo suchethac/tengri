@@ -73,6 +73,7 @@ def build_base_likelihood(context: InferenceContext):
         marginalization or e-line fitted amplitudes).
     """
     from tengri.config.exceptions import ConfigError
+    from tengri.inference.channels import line_channel
     from tengri.inference.composite_likelihood import CompositeLikelihood
     from tengri.inference.likelihoods import (
         CalibrationELineMarginalizedLikelihood,
@@ -133,16 +134,16 @@ def build_base_likelihood(context: InferenceContext):
         # A floor with a marginalized calibration or line block is scored by the marginal
         # adapters, which whiten with the floored noise and, with a Student-t dof, score the
         # Laplace approximation of the marginal.
-        marginalizing = context.has_spectroscopy and (
-            context.calibration_marginalize or context.eline_marginalize
+        marginalizing = context.eline_marginalize or (
+            context.has_spectroscopy and context.calibration_marginalize
         )
         if marginalizing:
             floor_param = "noise_frac_cal"
             marginal_dof = dof
         else:
+            if context.eline_fitted:
+                return _student_t_fitted_lines(context, dof)
             if context.has_spectroscopy:
-                if context.eline_fitted:
-                    return _student_t_fitted_lines(context, dof)
                 correlated = _student_t_covariance(context, dof)
                 if correlated is not None:
                     return correlated
@@ -280,7 +281,7 @@ def build_base_likelihood(context: InferenceContext):
                 "enable calibration_marginalize=True."
             )
 
-    if context.calibration_marginalize and context.eline_marginalize:
+    if context.has_spectroscopy and context.calibration_marginalize and context.eline_marginalize:
         if context.eline_prior_type == "cloudy":
             _require_cloudy_prior_params(context)
         wavelength = getattr(context.model, "wave_obs", None)
@@ -375,19 +376,11 @@ def build_base_likelihood(context: InferenceContext):
 
     # ── E-line: marginalized (flat / cloudy prior) OR fitted ────
     if context.eline_marginalize or context.eline_fitted:
-        if context.data_type == "spectroscopy":
-            spec_obs = context.data
-            spec_err = context.noise
-        elif context.data_type == "joint":
-            n_phot = _n_phot_split(context)
-            spec_obs = context.data[n_phot:]
-            spec_err = context.noise[n_phot:]
-        else:
-            raise NotImplementedError(
-                "Emission-line marginalization / fitting requires spectroscopy "
-                "or joint data; got data_type='photometry'. Either disable "
-                "the eline flag or use spectroscopy."
-            )
+        n_phot = _n_phot_split(context) if context.data_type == "joint" else 0
+        spec_obs = context.data[n_phot:]
+        spec_err = context.noise[n_phot:]
+        channel = line_channel(context.data_type)
+        line_slice = (n_phot, len(context.data)) if context.data_type == "joint" else None
         builder = _make_eline_design_builder(context)
         if builder is None:
             raise ValueError(
@@ -401,14 +394,10 @@ def build_base_likelihood(context: InferenceContext):
                 fnu_err=spec_err,
                 fnu_obs_key="data",
                 fnu_err_key="noise",
-                data_slice=(
-                    None
-                    if context.data_type == "spectroscopy"
-                    else (_n_phot_split(context), len(context.data))
-                ),
+                data_slice=line_slice,
                 design_matrix_builder=builder,
                 amplitude_names=tuple(context.eline_amplitude_names),
-                channel="spec_fnu",
+                channel=channel,
                 cov_inv=context.data_args.get("spec_cov_inv"),
                 **(chol_kw if "spec_chol_data" in context.data_args else {}),
             )
@@ -421,15 +410,11 @@ def build_base_likelihood(context: InferenceContext):
                 fnu_err=spec_err,
                 fnu_obs_key="data",
                 fnu_err_key="noise",
-                data_slice=(
-                    None
-                    if context.data_type == "spectroscopy"
-                    else (_n_phot_split(context), len(context.data))
-                ),
+                data_slice=line_slice,
                 design_matrix_builder=builder,
                 line_wavelengths=context.eline_independent_wavelengths,
                 prior_width_dex=context.eline_prior_width_dex,
-                channel="spec_fnu",
+                channel=channel,
                 **chol_kw,
             )
         elif context.eline_prior_type == "model":
@@ -441,18 +426,14 @@ def build_base_likelihood(context: InferenceContext):
                 fnu_err=spec_err,
                 fnu_obs_key="data",
                 fnu_err_key="noise",
-                data_slice=(
-                    None
-                    if context.data_type == "spectroscopy"
-                    else (_n_phot_split(context), len(context.data))
-                ),
+                data_slice=line_slice,
                 design_matrix_builder=builder,
                 prior_inputs_builder=_model_prior_inputs(context),
                 match_index=match_index,
                 matched=matched,
                 line_wavelengths=context.eline_independent_wavelengths,
                 prior_width_dex=context.eline_prior_width_dex,
-                channel="spec_fnu",
+                channel=channel,
                 **chol_kw,
             )
         else:
@@ -463,17 +444,13 @@ def build_base_likelihood(context: InferenceContext):
                 fnu_err=spec_err,
                 fnu_obs_key="data",
                 fnu_err_key="noise",
-                data_slice=(
-                    None
-                    if context.data_type == "spectroscopy"
-                    else (_n_phot_split(context), len(context.data))
-                ),
+                data_slice=line_slice,
                 design_matrix_builder=builder,
                 prior_variance=(context.eline_prior_sigma or 1e10) ** 2,
-                channel="spec_fnu",
+                channel=channel,
                 **chol_kw,
             )
-        if context.data_type == "spectroscopy":
+        if context.data_type != "joint":
             return eline_lk
         return CompositeLikelihood(
             _phot_block(context, _n_phot_split(context), floor_param, marginal_dof),
@@ -700,7 +677,8 @@ def _student_t_covariance(context, dof):
 
 
 def _student_t_fitted_lines(context, dof):
-    """Heavy-tailed noise with explicit line amplitudes: the spectrum block carries the lines."""
+    """Heavy-tailed noise with explicit line amplitudes: one block carries the lines."""
+    from tengri.inference.channels import line_channel
     from tengri.inference.composite_likelihood import CompositeLikelihood
     from tengri.inference.likelihoods import ELineFittedLikelihood, StudentTLikelihood
 
@@ -722,7 +700,7 @@ def _student_t_fitted_lines(context, dof):
         data_slice=spec_slice,
         design_matrix_builder=builder,
         amplitude_names=tuple(context.eline_amplitude_names),
-        channel="spec_fnu",
+        channel=line_channel(context.data_type),
         student_t=True,
         dof=dof,
         f_cal_param="noise_frac_cal",
@@ -790,47 +768,44 @@ def _n_phot_split(context: InferenceContext) -> int:
     return n_phot
 
 
-def _eline_line_resolution(model, line_wavelengths, redshift):
-    """R at each line for the e-line design matrix, from the model's observation.
+def _build_eline_G_eff(
+    params, fixed_values, model, eline_wavelengths, constraint_matrix, *, bands=False
+):
+    """Build emission line design matrix with doublet constraints applied.
 
-    The old probe read ``model._spectral_resolution``, an attribute nothing
-    in the codebase has ever set, so the 2000 fallback always won and the
-    instrument's declared resolution never reached the line profiles. A scalar
-    ``Spectroscopy.resolution`` passes through; a per-pixel array is read at each
-    line's observed center (#3343). 2000 remains the fallback only when the
-    observation declares no resolution at all.
+    The columns are line profiles on the spectrum pixels, or with ``bands`` each line's
+    response in the photometric bands (the same unit-area profile of the same width and
+    offset, averaged through the band weight), so a band carries the line amplitudes in the
+    units of the spectrum's.
     """
-    from tengri.observation.eline_marginalization import line_resolution
-
-    spec_cfg = getattr(getattr(model, "observation", None), "spectroscopy", None)
-    return line_resolution(
-        getattr(spec_cfg, "resolution", None), model.wave_obs, line_wavelengths, redshift
-    )
-
-
-def _build_eline_G_eff(params, fixed_values, model, eline_wavelengths, constraint_matrix):
-    """Build emission line design matrix with doublet constraints applied."""
     from tengri.observation.eline_marginalization import (
         apply_doublet_constraints,
-        build_eline_design_matrix,
         line_kinematics,
+        line_on_grid,
     )
 
     z = params.get("redshift", fixed_values.get("redshift", 0.0))
     # Every line reads its kinematic group's width and offset (the default group's
     # ``eline_sigma_kms`` / ``eline_delta_v_kms`` when no group is named), sampled or
     # Fixed, through the one lookup the batched path also uses.
-    catalog = model.observation.spectroscopy.effective_catalog
+    catalog = model.observation.line_treatment.effective_catalog
     sigma_kms, delta_v = line_kinematics(params, fixed_values, catalog)
-    resolution = _eline_line_resolution(model, eline_wavelengths, z)
-    G = build_eline_design_matrix(
-        model.wave_obs,
-        eline_wavelengths,
-        resolution,
-        z,
-        eline_sigma_kms=sigma_kms,
-        eline_delta_v_kms=delta_v,
-    )
+    if bands:
+        from tengri.utils.band_projection import line_band_weights
+
+        G = line_band_weights(
+            eline_wavelengths,
+            model._band_spec(),
+            z,
+            per_hz=False,
+            sigma_kms=sigma_kms,
+            delta_v_kms=delta_v,
+        ).T
+    else:
+        # The loss's parameter dict already carries the Fixed values: it enters as fixed_values.
+        G = model.line_design(
+            {}, eline_wavelengths, sigma_kms, delta_v, fixed_values={**fixed_values, **params}
+        ) * line_on_grid(model.wave_obs, eline_wavelengths, z)
     return apply_doublet_constraints(G, constraint_matrix)
 
 
@@ -884,14 +859,19 @@ def _model_prior_kwargs(context: InferenceContext) -> dict:
 
 
 def _model_prior_inputs(context: InferenceContext):
-    """Closure returning ``(redshift, dl_cm, aperture_frac, transmission)`` for the prior.
+    """Closure returning ``(redshift, dl_cm, aperture_frac, transmission, delta_v)`` for the prior.
 
     The redshift and distance follow the forward pass's resolution order, and the
     aperture fraction is read from ``params`` with ``Fixed(1.0)`` as the default. The
-    transmission is the model's Milky Way screen at each catalog line, ones without one.
+    transmission is the model's Milky Way screen at each catalog line, ones without one, and
+    ``delta_v`` is the velocity offset of each independent line (the column's unit luminosity
+    reads the shifted center).
     """
+    from tengri.observation.eline_marginalization import independent_delta_v, line_kinematics
+
     model = context.model
     fixed_values = context.fixed_values
+    catalog = model.observation.line_treatment.effective_catalog
 
     def inputs(params):
         redshift = model._get_redshift(params, fixed_values)
@@ -900,7 +880,10 @@ def _model_prior_inputs(context: InferenceContext):
             "eline_aperture_frac", fixed_values.get("eline_aperture_frac", 1.0)
         )
         transmission = _catalog_foreground(context, redshift)
-        return redshift, dl_cm, aperture_frac, transmission
+        delta_v = independent_delta_v(
+            context.eline_constraint_matrix, line_kinematics(params, fixed_values, catalog)[1]
+        )
+        return redshift, dl_cm, aperture_frac, transmission, delta_v
 
     return inputs
 
@@ -928,8 +911,8 @@ def _make_eline_design_builder(context: InferenceContext):
     """Build a closure that rebuilds the e-line design matrix per call.
 
     The returned callable takes the params dict and returns a
-    ``(n_pixels, n_lines)`` design matrix with current redshift +
-    line-shape parameters baked in. Required because line
+    ``(n_pixels, n_lines)`` design matrix (``(n_bands, n_lines)`` for a photometry fit)
+    with current redshift + line-shape parameters baked in. Required because line
     wavelengths shift with z and line widths can be free
     parameters too.
 
@@ -943,7 +926,20 @@ def _make_eline_design_builder(context: InferenceContext):
     wavelengths = context.eline_wavelengths
     constraint_matrix = context.eline_constraint_matrix
 
+    import jax.numpy as jnp
+
+    columns = context.eline_band_columns
+    joint = context.data_type == "joint"
+
     def builder(params):
-        return _build_eline_G_eff(params, fixed_values, model, wavelengths, constraint_matrix)
+        def rows(bands):
+            return _build_eline_G_eff(
+                params, fixed_values, model, wavelengths, constraint_matrix, bands=bands
+            )
+
+        if not columns:
+            return rows(False)
+        # A joint fit stacks the band responses over the pixel profiles: one amplitude per line.
+        return jnp.concatenate([rows(True), rows(False)]) if joint else rows(True)
 
     return builder

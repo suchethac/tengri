@@ -185,6 +185,7 @@ def test_lut_bias_cache_write_refused_by_a_slotted_model_is_best_effort(monkeypa
     monkeypatch.setattr(fitter, "_central_params", lambda spec: {})
     bias = fitter._lut_forward_bias(_bias_stub(), _SlottedModel(), "photometry")
     assert bias.shape == (2,)
+    assert (bias == 0.0).all()
 
 
 def test_lut_bias_cache_write_bug_propagates(monkeypatch):

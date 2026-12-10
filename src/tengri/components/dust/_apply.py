@@ -761,8 +761,7 @@ def two_component_dust_fast(
     arrays halves memory traffic on the ``(n_ages, n_wave)`` intermediates
     (~1.6x speedup on CPU). That is a property of this function, not of the
     model: nothing hands it float32 wavelengths unless the whole run is in pure
-    float32 (``jax.enable_x64(False)``). In particular
-    ``forward_dtype="float32"`` does not; it casts nothing (#1433).
+    float32 (``jax.enable_x64(False)``).
 
     Parameters
     ----------

@@ -1,5 +1,9 @@
 # AI Agent Guide for tengri
 
+> **Working rules live in [`AGENTS.md`](../../AGENTS.md) at the repository root:** the route of a
+> change, fix discipline, PR evidence, test selection and the maintainer's rulings. Read that first.
+> This page is the architecture tour.
+
 > This document helps AI agents (Claude, GPT, Copilot, Cursor, etc.) understand and work with the `tengri` codebase effectively. If you are an AI assistant helping a user with this package, read this first.
 >
 > **Forward-looking architecture (the `ForwardModel` outer shell,
@@ -66,7 +70,7 @@ The forward model is mid-migration from the monolithic `SEDModel` class onto the
 3. No feature flag. The monolith branch for the migrated block is deleted in the same PR that introduces the component.
 4. No placeholders, no `TODO`, no commented-out code, no stub methods.
 5. Structural conformance to the previous merged component.
-6. CHANGELOG entry must list the monolith lines deleted; an empty deletion list means the PR is not entropy-reducing.
+6. Add a `changelog.d/<slug>.md` fragment (see `changelog.d/README.md`); never edit `CHANGELOG.md` directly. It must list the monolith lines deleted; an empty deletion list means the PR is not entropy-reducing.
 
 **The `Parameters.from_components(...)` builder is deferred** until ≥5 components have landed. Until then, `_param_defs.py` continues feeding `Parameters` unchanged. Do not pre-build the component-driven parameter constructor.
 
@@ -427,7 +431,7 @@ All major components are implemented and tested:
 
 ## What is NOT yet implemented
 
-- `eline_mode="fitted"` full posterior — line amplitudes as free params works for MAP/VI but broad component model still has rough edges
+- `mode="fitted"` full posterior — line amplitudes as free params works for MAP/VI but broad component model still has rough edges
 - Feltre+2016 NLR backend (`NotImplementedError` stub in `nlr.py`)
 - GPU benchmarks (all timing numbers are CPU)
 - ADAF model equations verified against Mahadevan (1997) — flagged for rewrite

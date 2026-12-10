@@ -164,6 +164,7 @@ class TestCompileCacheThreading:
 
         assert len(errors) == 0
         assert len(results) == 15  # 3 workers × 5 iterations
+        assert sorted(results) == sorted(f"value_{i}" for i in range(3) for _ in range(5))
 
 
 class TestDeprecationWarnings:

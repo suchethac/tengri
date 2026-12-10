@@ -9,7 +9,7 @@ import pytest
 pytestmark = pytest.mark.contract
 
 from tengri.parameters.parameters import Parameters
-from tengri.parameters.priors import Fixed, Gaussian, Uniform
+from tengri.parameters.priors import Distribution, Fixed, Gaussian, Uniform
 
 
 class TestConstruction:
@@ -59,8 +59,9 @@ class TestConstruction:
 
     def test_defaults_applied(self):
         spec = Parameters()
-        # All params should have defaults
-        assert len(spec.all_params) > 0
+        assert spec.all_params
+        for name in spec.all_params:
+            assert isinstance(spec.get_distribution(name), Distribution), name
 
     def test_invalid_param_name(self):
         with pytest.raises(ValueError, match="Unknown parameter"):

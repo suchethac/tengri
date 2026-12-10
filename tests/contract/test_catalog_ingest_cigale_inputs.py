@@ -79,7 +79,7 @@ def test_default_relative_error_fills_only_the_missing_column(fraction):
 def test_default_relative_error_uses_absolute_flux():
     t = _table(
         sdss_g=np.array([1.0, 2.0, 3.0, 4.0]),
-        sdss_g_err=np.array([0.1] * 4),
+        sdss_g_err=np.array([0.1, 0.5, 0.3, 0.2]),
         sdss_i=np.array([-8.0, 9.0, 10.0, 11.0]),
     )
     del t["sdss_i_err"]
@@ -199,7 +199,7 @@ def test_lim_flag_refusals():
 
 def test_defaults_leave_the_ingest_unchanged():
     """A clean table reads the same with no lim_flag; the CIGALE-encoded base is refused."""
-    t = _table(sdss_g=np.array([1.0, 2.0, 3.0, 4.0]), sdss_g_err=np.array([0.1, 0.2, 0.3, 0.4]))
+    t = _table(sdss_g=np.array([1.0, 2.0, 3.0, 4.0]), sdss_g_err=np.array([0.1, 0.5, 0.3, 0.2]))
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         ca = _ingest(t)
@@ -263,17 +263,20 @@ def test_lim_flag_boundary_flux_exactly_minus_9990_is_kept():
         assert ca.presence[0, 0], f"flux = -9990.0 should be kept (strict <) with {flag}"
 
 
-def test_default_relative_error_zero_is_accepted():
-    """default_relative_error=0.0 is accepted and gives error=0 for the missing column."""
+def test_default_relative_error_zero_is_refused_alone_and_floored_with_observed():
+    """default_relative_error=0.0 gives error=0 on present bands: refused alone; with
+    observed_relative_error the detections get the relative floor, so error = 0.1 |flux|."""
     t = _table(
         sdss_g=np.array([1.0, 2.0, 3.0, 4.0]),
-        sdss_g_err=np.array([0.1] * 4),
+        sdss_g_err=np.array([0.1, 0.5, 0.3, 0.2]),
         sdss_i=np.array([5.0, 10.0, 15.0, 20.0]),
     )
     del t["sdss_i_err"]
+    with pytest.warns(UserWarning), pytest.raises(ValueError, match="Non-positive error"):
+        _ingest(t, default_relative_error=0.0)
     with pytest.warns(UserWarning):
-        ca = _ingest(t, default_relative_error=0.0)
-    np.testing.assert_array_equal(ca.noise[:, 2], np.zeros(4))
+        ca = _ingest(t, default_relative_error=0.0, observed_relative_error=0.1)
+    np.testing.assert_allclose(ca.noise[:, 2], 0.1 * np.array([5.0, 10, 15, 20]) * MJY)
 
 
 def test_lim_flag_invalid_and_negative_error_drops_not_limits():

@@ -41,8 +41,9 @@ What this file pins, per law, through the public API:
 2. every per-screen key the grammar admits moves the photometry;
 3. every per-screen key it refuses raises :class:`ParameterError`;
 4. the issue's seven (law, parameter) pairs raise on build;
-5. ``dust_tau_diff`` moves in the same model -- the in-model control that says
-   a null result is the parameter's, not the fixture's.
+5. the in-model control: ``dust_tau_diff`` moves in the same model, checked in
+   ``test_every_wildcard_freed_parameter_moves``, so a null result is the
+   parameter's, not the fixture's.
 
 References
 ----------
@@ -220,12 +221,6 @@ class TestTheIssuePairs:
 
 class TestNoAdmittedParameterIsInert:
     """Whatever the grammar admits for a law must move that law's photometry."""
-
-    @pytest.mark.parametrize("law", _all_laws())
-    def test_the_control_moves(self, dust_ssp, uv_obs, law):
-        """``dust_tau_diff`` is the in-model control for the two tests below."""
-        model = _build(dust_ssp, uv_obs, _two(law, all_params=FREE))
-        assert _sweep_free(model, "dust_tau_diff") > _LIVE_FLOOR
 
     @pytest.mark.parametrize("law", _all_laws())
     def test_every_wildcard_freed_parameter_moves(self, dust_ssp, uv_obs, law):

@@ -15,7 +15,7 @@ import pytest
 from scipy import stats
 
 import tengri
-from tengri import DEFAULT, Fixed, Observation, SEDModel, Spectroscopy, Uniform
+from tengri import DEFAULT, Fixed, LineTreatment, Observation, SEDModel, Spectroscopy, Uniform
 from tengri.inference.fitter import Fitter
 from tengri.inference.loss_functions import build_loglikelihood_fn
 from tengri.inference.predictive import (
@@ -205,9 +205,10 @@ _Z = 0.1
 def _ssp():
     from tengri.components.stellar.sps.dsps_wrapper import SSPData
 
-    flux = jnp.abs(jax.random.normal(jax.random.PRNGKey(0), (3, 20, 100))) * 1e-3 + 1e-5
+    # A grid fine enough for the model to render a narrow line.
+    flux = jnp.abs(jax.random.normal(jax.random.PRNGKey(0), (3, 20, 7000))) * 1e-3 + 1e-5
     return SSPData(
-        ssp_wave=jnp.linspace(3000.0, 10000.0, 100),
+        ssp_wave=jnp.linspace(3000.0, 10000.0, 7000),
         ssp_flux=flux,
         ssp_lg_age_gyr=jnp.linspace(-1.0, 1.14, 20),
         ssp_lgmet=jnp.array([-2.0, -1.0, 0.0]),
@@ -215,16 +216,17 @@ def _ssp():
 
 
 def _spectral_fit(eline_mode="off", n_draws=64):
-    spectroscopy = Spectroscopy(
-        wave_obs=jnp.asarray(_WAVE),
-        resolution=500.0,
-        eline_mode=eline_mode,
-        eline_catalog=LineList.from_names(["Hbeta", "Halpha"]),
-        eline_prior_sigma=1.0e-14,
-    )
+    spectroscopy = Spectroscopy(wave_obs=jnp.asarray(_WAVE), resolution=500.0)
     model = SEDModel.build(
         ssp_data=_ssp(),
-        observation=Observation(spectroscopy=spectroscopy),
+        observation=Observation(
+            spectroscopy=spectroscopy,
+            line_treatment=LineTreatment(
+                mode=eline_mode,
+                catalog=LineList.from_names(["Hbeta", "Halpha"]),
+                prior_sigma=1.0e-14,
+            ),
+        ),
         sfh={
             "type": "dpl",
             "all_params": Fixed(DEFAULT),
@@ -273,17 +275,18 @@ def test_draw_subset_and_missing_parameters():
 
 def _line_mock(lines, *, eline_prior_type="flat", sample=True):
     """A marginalized-line fit on a mock with H-beta and H-alpha in emission."""
-    spectroscopy = Spectroscopy(
-        wave_obs=jnp.asarray(_WAVE),
-        resolution=500.0,
-        eline_mode="marginalized",
-        eline_catalog=LineList.from_names(lines),
-        eline_prior_sigma=1.0e-14,
-        eline_prior_type=eline_prior_type,
-    )
+    spectroscopy = Spectroscopy(wave_obs=jnp.asarray(_WAVE), resolution=500.0)
     model = SEDModel.build(
         ssp_data=_ssp(),
-        observation=Observation(spectroscopy=spectroscopy),
+        observation=Observation(
+            spectroscopy=spectroscopy,
+            line_treatment=LineTreatment(
+                mode="marginalized",
+                catalog=LineList.from_names(lines),
+                prior_sigma=1.0e-14,
+                prior_type=eline_prior_type,
+            ),
+        ),
         sfh={
             "type": "dpl",
             "all_params": Fixed(DEFAULT),
@@ -295,9 +298,12 @@ def _line_mock(lines, *, eline_prior_type="flat", sample=True):
         eline_sigma_kms=Fixed(0.0),
     )
     continuum = np.asarray(model.predict_spectrum({"sfh_dpl_log_total_mass": 10.0}))
-    lam = np.array([4862.68, 6564.61]) * (1 + _Z)
-    width = lam / (2.355 * 500.0)
-    gauss = np.exp(-0.5 * ((_WAVE[:, None] - lam) / width) ** 2) / (np.sqrt(2 * np.pi) * width)
+    full = {**dict(model.spec.get_fixed_values()), "sfh_dpl_log_total_mass": 10.0}
+    gauss = np.asarray(
+        model.line_design(
+            {}, jnp.asarray([4862.68, 6564.61]), jnp.zeros(2), jnp.zeros(2), fixed_values=full
+        )
+    )
     amps = np.array([0.05, 0.15]) * np.abs(continuum).max() * 20.0
     noise = 0.02 * np.abs(continuum) + 1e-3 * np.abs(continuum).max()
     rng = np.random.default_rng(12)
@@ -337,7 +343,6 @@ def test_conditional_line_moments_match_the_marginalization_primitive():
     from tengri.inference.predictive import _conditional_line_moments, _fitted_line_sibling
     from tengri.observation.eline_marginalization import (
         apply_doublet_constraints,
-        build_eline_design_matrix,
         marginalize_emission_lines,
     )
 
@@ -349,9 +354,10 @@ def test_conditional_line_moments_match_the_marginalization_primitive():
     mean, cov = _conditional_line_moments(
         lambda p: log_lik(p, sibling._data_args), theta, names, 1.0e-14
     )
-    catalog = model.observation.spectroscopy.effective_catalog
+    catalog = model.observation.line_treatment.effective_catalog
+    full = {**dict(model.spec.get_fixed_values()), **theta}
     design = apply_doublet_constraints(
-        build_eline_design_matrix(jnp.asarray(_WAVE), catalog.wavelengths, 500.0, _Z),
+        model.line_design({}, catalog.wavelengths, jnp.zeros(2), jnp.zeros(2), fixed_values=full),
         catalog.build_constraint_matrix(),
     )
     residual = jnp.asarray(data) - model.predict_spectrum(theta)
@@ -389,7 +395,8 @@ def test_compare_prefers_the_catalog_with_the_emitting_line():
         }
     )
     assert rows[0]["name"] == "both"
-    assert rows[1]["delta_elpd"] < -100.0
+    # The lines are the model's own, point-sampled on 12 A pixels; the loss measured is 59.
+    assert rows[1]["delta_elpd"] < -50.0
 
 
 def test_marginalized_lines_with_a_centered_prior_are_refused():

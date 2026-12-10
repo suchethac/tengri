@@ -78,7 +78,9 @@ from tengri.inference.data_term import (
     DataTermContext,
     DataTermOptions,
     build_data_args,
+    line_column_decline,
     resolve_data_term_options,
+    without_lines,
 )
 from tengri.inference.jit_engine import build_jit_engine
 from tengri.inference.likelihoods.gaussian import inv_noise_std
@@ -564,6 +566,12 @@ def _memoized_approx_clone(model, cfg):
     SEDModel or ForwardModel
         The clone for ``(model, cfg)``, identical object across calls.
 
+    Raises
+    ------
+    PrecomputeRefusal
+        If ``with_approx`` declines ``cfg``. The refusal is memoized too and re-raised
+        on later calls without rebuilding the clone.
+
     Notes
     -----
     Not JIT-related itself; it exists so that downstream identity-keyed compile
@@ -577,11 +585,16 @@ def _memoized_approx_clone(model, cfg):
     # repr, not hash: the precompute configs are dataclasses whose repr covers
     # every field, and not all of them are guaranteed hashable.
     key = _approx_clone_key(cfg)
-    clone = bucket.get(key)
-    if clone is None:
-        clone = model.with_approx(cfg)
-        bucket[key] = clone
-    return clone
+    if key not in bucket:
+        try:
+            bucket[key] = model.with_approx(cfg)
+        except PrecomputeRefusal as refusal:
+            bucket[key] = refusal
+            raise
+    stored = bucket[key]
+    if isinstance(stored, PrecomputeRefusal):
+        raise stored.with_traceback(None)
+    return stored
 
 
 def _approx_clone_key(cfg) -> tuple[str, str]:
@@ -2023,7 +2036,7 @@ class Fitter:
     eline_prior_type : str or None, optional
         Prior type for emission line marginalization: ``"flat"`` (uniform) or
         ``"cloudy"`` (grid-interpolated from Cloudy models).
-        ``None`` auto-detects from ``Spectroscopy.eline_prior_type``.
+        ``None`` auto-detects from ``LineTreatment.prior_type``.
         Default ``None``.
     compile_modes : tuple[str, ...] or str or None, optional
         Control background JIT compilation during ``__init__``. Accepted values:
@@ -2372,6 +2385,8 @@ class Fitter:
             )
         self._lut_bias_checked = False
         self.spec = self.model.spec
+        if getattr(self, "_line_columns_reason", None) is not None:
+            self.model.record_decline("line_treatment", "line_columns", self._line_columns_reason)
 
         # Re-apply the fitted-mode emission-line amplitude merge. The
         # reassignment above replaces self.spec with the approx-resolved
@@ -3035,7 +3050,30 @@ class Fitter:
                 eline_prior_type=eline_prior_type,
             ),
         )
+        reason = self._line_columns_decline(resolved)
+        if reason is not None:
+            self._line_columns_reason = reason
+            if self.data_type == "photometry" or self.data_mask is not None:
+                resolved = without_lines(resolved)
         self._init_eline_arrays(resolved)
+        self._eline_band_columns = (
+            reason is None
+            and self.data_type in ("photometry", "joint")
+            and bool(self._eline_marginalize or self._eline_fitted)
+        )
+
+    def _line_columns_decline(self, resolved) -> str | None:
+        """Why the emission lines are not scored as asked in this fit, or ``None``."""
+        if not (resolved.options.eline_marginalize or resolved.eline_fitted):
+            return None
+        spectroscopy = getattr(self.model.observation, "spectroscopy", None)
+        return line_column_decline(
+            self.data_type,
+            calibration_marginalize=bool(self._calibration_marginalize),
+            covariance=getattr(spectroscopy, "covariance", None) is not None,
+            mask=self.data_mask is not None,
+            presence=self.presence is not None,
+        )
 
     def _init_eline_arrays(self, resolved):
         """Assign the resolved emission-line state; merge fitted amplitude priors into the spec."""

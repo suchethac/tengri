@@ -25,7 +25,7 @@ from importlib.resources import files
 import jax.numpy as jnp
 import numpy as np
 
-from tengri.utils.grid_interp import loglog_integral
+from tengri.utils.grid_interp import loglog_integral, resample_template
 from tengri.utils.host_array import device_table, host_array
 
 __all__ = [
@@ -110,7 +110,7 @@ def richards2006_disc(
 
     Notes
     -----
-    **JIT-compatible**: yes, pure ``jnp.interp`` + linear scale.
+    **JIT-compatible**: yes, pure ``jnp`` ops (log-log resampling) + linear scale.
 
     This is an empirical SDSS composite; it carries no free spectral-shape
     parameters. To vary the UV slope, prefer the GRAHSP bending power-law
@@ -123,13 +123,11 @@ def richards2006_disc(
     .. [1] G. T. Richards et al., ApJ, 166, 470 (2006).
        https://doi.org/10.1086/506525
     """
-    # Look up L_nu shape at requested wavelengths (zero outside template range)
-    lnu_shape = jnp.interp(
+    # Same power-law interpolant the bolometric integral was taken on (zero outside coverage)
+    lnu_shape = resample_template(
         wavelength,
         device_table(RICHARDS2006_WAVE_AA),
         device_table(_RICHARDS2006_LNU_SHAPE),
-        left=0.0,
-        right=0.0,
     )
     # Rescale to the L_bol target: ``norm = 10**log_lbol * L_sun / integral`` formed in
     # log10, so neither the erg/s-scale target (1e44) nor the template's bolometric

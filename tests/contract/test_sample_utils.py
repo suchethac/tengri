@@ -47,6 +47,40 @@ class TestVmapSamplesToPhysical:
         assert jnp.allclose(result["param_1"], jnp.array([2.0, 4.0, 6.0, 8.0, 10.0]))
 
 
+class _StubFitter:
+    """Stands in for a Fitter: one model, per-galaxy data, traced conversion counted."""
+
+    def __init__(self, data, traces):
+        self.data = data
+        self._traces = traces
+
+    def compile_signature(self):
+        return ("model-sig", ("engine-key",))
+
+    def to_physical(self, params):
+        self._traces.append(1)  # runs only while the conversion is traced
+        return params
+
+
+class TestVmapCacheSharedAcrossFitters:
+    def test_three_fitters_on_one_model_trace_once(self):
+        from tengri.inference._sample_utils import (
+            _VMAP_TO_PHYSICAL_CACHE,
+            _clear_vmap_to_physical_cache,
+        )
+
+        _clear_vmap_to_physical_cache()
+        traces = []
+        samples = jnp.ones((4, 2))
+        for data in ([1.0], [2.0], [3.0]):
+            fitter = _StubFitter(data, traces)
+            _vmap_samples_to_physical(samples, _dummy_unravel, fitter.to_physical)
+
+        assert len(traces) == 1
+        assert len(_VMAP_TO_PHYSICAL_CACHE) == 1
+        _clear_vmap_to_physical_cache()
+
+
 class TestMeanParams:
     def test_computes_per_param_means(self):
         samples = {

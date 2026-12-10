@@ -122,26 +122,11 @@ class TestSFHParametricVsSynthesizer:
         diffs = _rel_diff(sfr_tengri[mask], sfr_synth_normed[mask])
         assert diffs.max() < 0.001, f"Gaussian SFH max relative diff: {diffs.max():.4f}"
 
-    @pytest.mark.skip(
-        reason=(
-            "Different functional forms: tengri lnorm is a Gaussian in log10(lookback) "
-            "space (no 1/t Jacobian). Synthesizer LogNormal is a proper lognormal PDF "
-            "in cosmic time with a 1/t Jacobian. No clean parameter mapping exists."
-        )
-    )
-    def test_lognormal_sfh(self):
-        """Skipped: tengri lnorm and synthesizer LogNormal are different functional forms."""
-
-    @pytest.mark.skip(
-        reason=(
-            "Different time variables: tengri dpl follows Carnall+2018 in cosmic "
-            "time since formation, synthesizer DoublePowerLaw uses the stellar age. "
-            "The lookback-time model is tengri dpl_lookback, crossvalidated exactly "
-            "in TestSynthesizerConventionSFHs.test_dpl_lookback_matches_synthesizer."
-        )
-    )
-    def test_double_powerlaw_sfh(self):
-        """Skipped: tengri dpl is the cosmic-time model; see dpl_lookback instead."""
+    # No lognormal crossval: tengri lnorm is a Gaussian in log10(lookback) space (no 1/t
+    # Jacobian), while Synthesizer LogNormal is a lognormal PDF in cosmic time.
+    # No double-power-law crossval: tengri dpl is cosmic-time (Carnall+2018), Synthesizer
+    # DoublePowerLaw uses stellar age; dpl_lookback is checked in
+    # TestSynthesizerConventionSFHs.test_dpl_lookback_matches_synthesizer.
 
     def test_delayed_exponential_sfh(self):
         """tengri delayed_tau vs synthesizer DelayedExponential.

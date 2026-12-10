@@ -57,7 +57,7 @@ import numpy as np
 
 from tengri.observation.banded import BandedMatrix, banded_cholesky
 from tengri.observation.calibration_segments import check_cal_scale_prior, segment_ids
-from tengri.observation.eline_marginalization import eline_scalar_resolution
+from tengri.observation.eline_marginalization import line_on_grid
 from tengri.observation.spectroscopy import resolve_resample_mode
 from tengri.observation.spectrum import (
     _LSF_MAX_SIGMA_KMS,
@@ -86,7 +86,6 @@ _BATCH_FIELDS: tuple[str, ...] = (
     "phot_presence",
     "sfh_bin_edges_gyr",
     "line_mask",
-    "eline_resolution",
     "ebmv_mw",
     "chol_data",
     "segment",
@@ -436,11 +435,6 @@ class SpectroBatch:
         lies inside the galaxy's real (unpadded) grid ``[wave.min(), wave.max()]``,
         else 0.0. Zero-width when the template does not fit lines
         (``spec.n_lines == 0``).
-    eline_resolution : ndarray, shape (B, n_lines)
-        Resolution R [dimensionless] that sets each emission line's profile
-        width: the template's scalar R on a banded-resolution galaxy, otherwise
-        the galaxy's own R at the line's observed center (#3343). Zero-width when
-        the template does not fit lines.
     chol_data : ndarray, shape (B, p + 1, n_max)
         Bands of each galaxy's lower Cholesky factor of the pixel covariance,
         ``chol_data[b, k, i] = L[i, i - k]`` [F_nu units], factored on the host with
@@ -477,7 +471,6 @@ class SpectroBatch:
     phot_presence: jax.Array
     sfh_bin_edges_gyr: jax.Array
     line_mask: jax.Array
-    eline_resolution: jax.Array
     ebmv_mw: jax.Array
     chol_data: jax.Array
     segment: jax.Array
@@ -854,32 +847,6 @@ def padding_exact(policy: TemplatePolicy, spec: SpectroBatchSpec, log_grid: bool
     )
 
 
-def _line_mask(wave: np.ndarray, rest_lines: np.ndarray, z: float) -> np.ndarray:
-    """Return the 0/1 mask of catalog lines whose redshifted center lies on the grid."""
-    lam_obs = rest_lines * (1.0 + z)
-    inside = (lam_obs >= wave.min()) & (lam_obs <= wave.max())
-    return inside.astype(np.float64)
-
-
-def _galaxy_eline_resolution(
-    g: GalaxySpectrum,
-    wave: np.ndarray,
-    rest_lines: np.ndarray,
-    z: float,
-    template_r: float,
-) -> np.ndarray:
-    """Return the R of each catalog line's profile for one galaxy, shape ``(n_lines,)``.
-
-    A banded-resolution galaxy takes the template's scalar R for every line; any
-    other galaxy reads its own R at each line's observed center, the rule of
-    :func:`~tengri.observation.eline_marginalization.line_resolution` (#3343).
-    """
-    if isinstance(g.resolution, BandedMatrix):
-        return np.full(rest_lines.shape, float(template_r))
-    r = np.broadcast_to(np.asarray(g.resolution, dtype=np.float64), wave.shape)
-    return np.interp(rest_lines * (1.0 + z), wave, r)
-
-
 def _prepare_segments(g: GalaxySpectrum, n: int, n_max: int) -> tuple[np.ndarray, int]:
     """Return the padded per-pixel segment ids and the segment count (0 without ids)."""
     if g.segment_ids is None:
@@ -928,8 +895,8 @@ def _prepare_galaxy(
 ):
     """Validate one galaxy and return ``(spec, row, n_real, log_grid)``.
 
-    ``eline`` is ``None`` when the template does not fit lines, else
-    ``(rest_wavelengths, template_resolution)``. ``template_cal_prior`` and
+    ``eline`` is ``None`` when the template does not fit lines, else the catalog's
+    rest wavelengths. ``template_cal_prior`` and
     ``template_cal_window`` are the template's ``cal_scale_prior`` and
     ``cal_scale_window`` (``None`` without a template).
     """
@@ -975,16 +942,18 @@ def _prepare_galaxy(
                 )
 
         has_phot, p_flux, p_err, p_pres = _prepare_photometry(g)
+        if policy is not None and has_phot and policy.n_filters != p_flux.shape[0]:
+            raise ValueError(
+                f"galaxy {index} has {p_flux.shape[0]} photometric filters but the template "
+                f"has {policy.n_filters}; the photometry must match the template's filters"
+            )
         sfh_edges = _prepare_sfh_edges(g)
         if eline is None:
             rest_lines = np.zeros((0,))
             line_mask = np.zeros((0,))
-            template_r = 2000.0
         else:
-            rest_lines, template_r = eline
-            rest_lines = np.asarray(rest_lines, dtype=np.float64)
-            line_mask = _line_mask(wave, rest_lines, z)
-        eline_r = _galaxy_eline_resolution(g, wave, rest_lines, z, template_r)
+            rest_lines = np.asarray(eline, dtype=np.float64)
+            line_mask = np.asarray(line_on_grid(wave, rest_lines, z), dtype=np.float64)
         seg_row, n_segments = _prepare_segments(g, n, n_max)
         cal_prior = check_cal_scale_prior(
             g.cal_scale_prior if g.cal_scale_prior is not None else template_cal_prior
@@ -1036,7 +1005,6 @@ def _prepare_galaxy(
         "phot_presence": p_pres,
         "sfh_bin_edges_gyr": sfh_edges,
         "line_mask": line_mask,
-        "eline_resolution": np.asarray(eline_r),
         "ebmv_mw": np.asarray(0.0 if g.ebmv_mw is None else float(g.ebmv_mw)),
         "chol_data": chol,
         "segment": seg_row,
@@ -1111,20 +1079,17 @@ def _bucket_lsf_pad(model, spec: SpectroBatchSpec, rows: list[dict]) -> int:
 
 
 def _template_eline(model):
-    """Return ``(rest_wavelengths, template_resolution)`` when the template fits lines.
+    """Return the catalog's rest wavelengths when the template fits lines.
 
     ``None`` when there is no template or its ``eline_mode`` is ``"off"``. The
     catalog is read once per call, outside any trace.
     """
     if model is None:
         return None
-    spectroscopy = model.observation.spectroscopy
-    if spectroscopy.eline_mode == "off":
+    line_treatment = model.observation.line_treatment
+    if line_treatment.mode == "off":
         return None
-    catalog = spectroscopy.effective_catalog
-    return np.asarray(catalog.wavelengths, dtype=np.float64), eline_scalar_resolution(
-        spectroscopy.resolution
-    )
+    return np.asarray(line_treatment.effective_catalog.wavelengths, dtype=np.float64)
 
 
 def _require_common_covariance_offsets(galaxies: Sequence[GalaxySpectrum]) -> None:
@@ -1244,7 +1209,9 @@ def build_spectro_batches(
         ``z`` lies outside the template's ``catalog_z_range`` (the message names the
         galaxy index, its ``z`` and the range), or if
         padding would change the real pixels of a galaxy (the message names the
-        galaxies, their n_real and n_max, the reason, and the remedy).
+        galaxies, their n_real and n_max, the reason, and the remedy), or if a galaxy's
+        photometry width differs from the template's filters (the message names the
+        galaxy index and both widths).
 
     Notes
     -----
@@ -1266,7 +1233,7 @@ def build_spectro_batches(
     is the catalog's line count and each galaxy's ``line_mask`` has shape
     ``(n_lines,)``: 1.0 where the redshifted line center lies inside the real
     grid, else 0.0. Otherwise ``n_lines = 0`` and ``line_mask`` has shape
-    ``(0,)``. ``eline_resolution`` is always filled (see :class:`SpectroBatch`).
+    ``(0,)``.
 
     A galaxy with a ``covariance`` gets ``chol_data``, the bands of the Cholesky factor
     of ``M C M + (I - M)`` with ``M`` its good-pixel mask, factored here on the host;

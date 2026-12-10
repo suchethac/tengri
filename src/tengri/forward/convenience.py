@@ -525,6 +525,35 @@ def _fit_map_chunk(template, loss_fn, init_unbounded, optimizer, fluxes, noises,
     return physical, jnp.asarray(loss_trace[-1])
 
 
+_RESUME_KEY = "fit_batch_input_key"
+
+
+def _stable_repr(value) -> str:
+    """Return a repr that is the same in every process (arrays by bytes, PRNG keys by data)."""
+    if isinstance(value, jax.Array) and jnp.issubdtype(value.dtype, jax.dtypes.prng_key):
+        value = jax.random.key_data(value)
+    if isinstance(value, (np.ndarray, jax.Array)):
+        arr = np.asarray(value)
+        return f"array{arr.shape}{arr.dtype}{arr.tobytes().hex()}"
+    return repr(value)
+
+
+def _fit_input_key(model_id, flux, noise, redshift, method, approx, run_kwargs) -> str:
+    """Hash the inputs that decide a row's fit, so a stored result is reused only for them."""
+    import hashlib
+
+    payload = (
+        model_id,
+        method,
+        repr(approx),
+        tuple(sorted((name, _stable_repr(val)) for name, val in run_kwargs.items())),
+        tuple(np.asarray(flux).tolist()),
+        tuple(np.asarray(noise).tolist()),
+        redshift,
+    )
+    return hashlib.sha256(repr(payload).encode()).hexdigest()
+
+
 def fit_batch(
     model: SEDModel,
     catalog,
@@ -567,7 +596,9 @@ def fit_batch(
     verbose : bool, optional
         Print per-galaxy progress. Default True.
     output_dir : str, optional
-        Save each Posterior to ``{output_dir}/{id}.h5``. Supports checkpoint resume.
+        Save each Posterior to ``{output_dir}/{id}.h5``; a stored result is reused only
+        if it was made from the same inputs, and a mismatched or unverifiable one raises
+        ``ValueError``, so delete it or pass another directory to refit.
     id_col : str, optional
         Column name for galaxy IDs in output filenames. Default uses row index.
     **kwargs
@@ -693,13 +724,34 @@ def fit_batch(
             [float(row[redshift_col]) for row in rows],
         )
 
+    model_id = None
     for i, row in enumerate(rows):
         gal_id = str(row[id_col]) if id_col is not None else str(i)
+        flux_i = jnp.array([float(row[c]) for c in flux_cols])
+        noise_i = jnp.array([float(row[c]) for c in err_cols])
+        z_i = float(row[redshift_col]) if redshift_col is not None else None
 
+        key_i = None
         if output_dir is not None:
             result_path = os.path.join(output_dir, f"{gal_id}.h5")
+            if model_id is None:
+                # Base model, not the catalog-promoted one: its table span depends on every row.
+                model_id = Fitter(model, flux_i, noise_i, approx=approx).compile_signature()
+            key_i = _fit_input_key(model_id, flux_i, noise_i, z_i, method, approx, kwargs)
             if os.path.exists(result_path):
                 result_i = Posterior.load(result_path, model=model)
+                recorded = result_i.diagnostics.get(_RESUME_KEY)
+                if recorded is None:
+                    raise ValueError(
+                        f"{result_path} has no record of its inputs, so it cannot be verified "
+                        "against this call. Delete it or pass a different output_dir to refit."
+                    )
+                if recorded != key_i:
+                    raise ValueError(
+                        f"{result_path} was made from different inputs (data, redshift, method, "
+                        "run options or model) than this call. Delete it or pass a different "
+                        "output_dir to refit."
+                    )
                 results.append(result_i)
                 n_skipped += 1
                 if verbose and n_skipped <= 3:
@@ -710,16 +762,13 @@ def fit_batch(
 
         t_row = time.time()
 
-        flux_i = jnp.array([float(row[c]) for c in flux_cols])
-        noise_i = jnp.array([float(row[c]) for c in err_cols])
-
         if redshift_col is not None:
             fitter_i = Fitter(
                 fit_model,
                 flux_i,
                 noise_i,
                 approx=approx,
-                params_override={"redshift": float(row[redshift_col])},
+                params_override={"redshift": z_i},
             )
         else:
             fitter_i = Fitter(model, flux_i, noise_i, approx=approx)
@@ -728,6 +777,7 @@ def fit_batch(
 
         if output_dir is not None:
             result_path = os.path.join(output_dir, f"{gal_id}.h5")
+            result_i.diagnostics = {**result_i.diagnostics, _RESUME_KEY: key_i}
             result_i.save(result_path)
 
         results.append(result_i)

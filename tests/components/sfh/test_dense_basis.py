@@ -338,13 +338,14 @@ class TestBurstyContinuityPrior:
         logp_small_split = bursty_continuity_prior_logp(
             ratios, DEFAULT_BIN_EDGES_GYR, t_split_gyr=0.05
         )
-        # With t_split=5.0 Gyr: all young
+        # With t_split=5.0 Gyr: ratios 0-4 are young (sigma 1.0); ratio 5 stays old
         logp_large_split = bursty_continuity_prior_logp(
             ratios, DEFAULT_BIN_EDGES_GYR, t_split_gyr=5.0
         )
-        # Both should be finite; large split ≥ small split for ratio in youngest bin
-        # (youngest bin is always young in both cases — ratio_0 edge = 0.03)
-        assert jnp.isfinite(logp_small_split) and jnp.isfinite(logp_large_split)
+        # Ratios 1-4 move from sigma 0.3 to sigma 1.0; at x=0 each log-density shifts by ln(0.3)
+        assert float(logp_large_split - logp_small_split) == pytest.approx(
+            4 * float(jnp.log(0.3)), rel=1e-6
+        )
 
 
 # ``TestContinuityFlexSFH`` used to live here as well. It duplicated the class

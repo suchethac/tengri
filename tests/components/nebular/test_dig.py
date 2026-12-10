@@ -18,6 +18,7 @@ pytestmark = pytest.mark.bounds
 
 
 class MockNebularBackend:
+    trained_log_u = None  # no trained logU range declared (#3683)
     """Mock backend returning logU-dependent SEDs for testing."""
 
     has_free_params = True
@@ -194,6 +195,7 @@ class TestMixDigEmission:
         """Extra kwargs should be forwarded to the backend."""
 
         class RecordingBackend:
+            trained_log_u = None  # no trained logU range declared (#3683)
             has_free_params = True
 
             def __init__(self):

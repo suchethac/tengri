@@ -233,14 +233,25 @@ def test_cue_call_kwargs_uses_the_qion_shortcut_when_no_population_is_published(
 
 def test_cue_extra_derived_publishes_neb_log_no_from_effective_log_no():
     class _Fake:
+        trained_log_u = CueBackend.trained_log_u
+
         def effective_log_no(self, **kwargs):
             return kwargs
 
-    out = CueBackend.extra_derived(_Fake(), {"neb_logZ_gas": 1.5}, {"gas_logno": 0.25})
-    assert set(out) == {"neb_log_no"}
+    out = CueBackend.extra_derived(
+        _Fake(), {"neb_logZ_gas": 1.5, "neb_logU": -2.5}, {"gas_logno": 0.25}
+    )
+    assert set(out) == {"neb_log_no", "neb_logU_clamped", "neb_dig_clamped_frac"}
     assert out["neb_log_no"]["neb_logZ_gas"] == 1.5
     assert float(out["neb_log_no"]["gas_logno"]) == 0.25
     assert "gas_logz" not in out["neb_log_no"]
+    # logU = -2.5 lies inside the trained range (-4, -1): nothing is held
+    assert float(out["neb_logU_clamped"]) == 0.0
+    assert float(out["neb_dig_clamped_frac"]) == 0.0
+    out_hi = CueBackend.extra_derived(
+        _Fake(), {"neb_logZ_gas": 1.5, "neb_logU": -0.5}, {"gas_logno": 0.25}
+    )
+    assert float(out_hi["neb_logU_clamped"]) == 1.0
 
 
 def test_default_extra_derived_publishes_nothing():

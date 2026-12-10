@@ -457,7 +457,7 @@ class TestPrediction:
         # BakedIn backend has no predict_nebular_line_luminosities
         halpha = pred.lines.halpha
         # Should be NaN (no free nebular model)
-        assert jnp.isnan(halpha) or jnp.isfinite(halpha)
+        assert jnp.isnan(halpha)
 
     # --- Radio ---
 

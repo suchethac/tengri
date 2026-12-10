@@ -137,6 +137,9 @@ class FlatProblem:
     #: How ``init_flat`` is assembled from the population-shared, per-galaxy and
     #: stochastic-SFH latent blocks.
     layout: LatentLayout | None = None
+    #: Gaussian normalization of the data term summed over galaxies [nats], the constant
+    #: ``log_likelihood_with_data`` omits. The evidence a sampler publishes adds it (#3639).
+    log_normalization: Any = 0.0
 
 
 #: Optional per-band record keys and the value an absent key takes. An absent key means every
@@ -382,6 +385,10 @@ def build_flat_problem(fitter, *, key, memory_mode="low", verbose=False, map_ste
         )
     shared_args = {k: v for k, v in data_args0.items() if k not in per_galaxy}
     _data_args = {"per_galaxy": per_galaxy, "shared": shared_args}
+    # One row per galaxy, as the likelihood reads them, so the sum is over every galaxy.
+    log_norm = jnp.sum(
+        jax.lax.map(lambda row: term.log_normalization({**shared_args, **row}), per_galaxy)
+    )
 
     def log_likelihood_with_data(flat_params, data_args):
         """Gaussian data term, log p(d | theta), with the data supplied as an ARGUMENT.
@@ -499,6 +506,7 @@ def build_flat_problem(fitter, *, key, memory_mode="low", verbose=False, map_ste
         log_likelihood_with_data=log_likelihood_with_data,
         field_centering=field_centering,
         layout=layout,
+        log_normalization=log_norm,
     )
 
 
@@ -779,6 +787,7 @@ def run_flat_sampler(
         item_args=prob.data_args,
         log_likelihood=prob.log_likelihood_with_data,
         prior_is_standard=float(prob.field_centering) == 1.0,
+        log_normalization=float(prob.log_normalization),
     )
     settings = {
         "n_warmup": n_warmup,
@@ -821,8 +830,9 @@ def run_flat_sampler(
         _require_moving_chain(chain, method)
 
     wall_time = time.time() - t0
-    shared_arr = jax.vmap(prob.extract_shared)(chain)
-    shared_samples = {"psd_sigma": shared_arr[:, 0], "psd_tau_myr": shared_arr[:, 1]}
+    # The chain axis is kept: the diagnostics need it, and flattening would fake a single chain.
+    shared_arr = jax.vmap(jax.vmap(prob.extract_shared))(result.draws)
+    shared_samples = {"psd_sigma": shared_arr[..., 0], "psd_tau_myr": shared_arr[..., 1]}
     shared_params = {k: float(jnp.mean(v)) for k, v in shared_samples.items()}
 
     if verbose:

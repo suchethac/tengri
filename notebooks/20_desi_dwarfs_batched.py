@@ -65,6 +65,7 @@ from tengri.inference.batched_spectro import fit_spectra_catalog_mcmc, fit_spect
 from tengri.observation.banded import BandedMatrix, gaussian_resolution_bands
 from tengri.observation.batched import GalaxySpectrum, build_spectro_batches
 from tengri.observation.line_list import LineList
+from tengri.observation.line_treatment import LineTreatment
 
 warnings.filterwarnings("ignore", message=".*SFHBeyondOldest.*")
 plot.setup_style()
@@ -208,7 +209,7 @@ def make_record(lo, hi, z, edges, mask, flux, ivar, phot, perr, ebmv, covariance
 # The Cue nebular lines are rendered at `eline_sigma_kms` = 100 km/s, the default of that
 # parameter, and the mocks come from this same template at the same 100 km/s width, so the mock and
 # the fit use one line profile. The catalog line amplitudes carry a Gaussian prior centered on the
-# model's own prediction for each line (`eline_prior_type="model"`, width at its default), so the
+# model's own prediction for each line (`LineTreatment(prior_type="model")`, width at its default), so the
 # Balmer decrement constrains the dust as the model predicts it.
 #
 # The redshift is free in the template. A batch carries each galaxy's redshift, and every galaxy is
@@ -226,19 +227,22 @@ def build_template():
         resolution=resolution_curve(WAVE),
         resolution_matrix=gaussian_resolution_bands(jnp.asarray(WAVE), resolution_curve(WAVE), 11),
         resample="conserving",
-        eline_mode="marginalized",
-        eline_catalog=LineList.default_optical(),
-        eline_prior_sigma=PRIOR_SIGMA,
-        eline_prior_type="model",
-        eline_broad=False,
         calibration_segments=camera_ids(WAVE),
         cal_prior="scale_free",
         cal_scale_prior=(0.0, 0.1),
     )
+    line_treatment = LineTreatment(
+        mode="marginalized",
+        catalog=LineList.default_optical(),
+        prior_sigma=PRIOR_SIGMA,
+        prior_type="model",
+    )
     model = SEDModel.build(
         ssp_data=tengri.load_ssp("fsps_mist_c3k_a_chabrier", download=True),
         observation=Observation(
-            spectroscopy=spectroscopy, photometry=Photometry.from_names(FILTERS)
+            spectroscopy=spectroscopy,
+            line_treatment=line_treatment,
+            photometry=Photometry.from_names(FILTERS),
         ),
         sfh={
             "type": "continuity",
@@ -513,9 +517,10 @@ plt.show()
 # ## One galaxy's window
 #
 # The data of galaxy 0 with the MAP continuum. The marginal line amplitudes are not returned by
-# `fit_spectra_map_vmap` or by the catalog sampler when `eline_mode="marginalized"`. The model below is
-# the template's prediction at the MAP, with its Cue nebular lines, and it does not include the
-# marginal catalog-line amplitudes. Set `eline_mode="fitted"` to return the `eline_amp_*` amplitudes.
+# `fit_spectra_map_vmap` or by the catalog sampler when `LineTreatment(mode="marginalized")`. The
+# model below is the template's prediction at the MAP, with its Cue nebular lines, and it does not
+# include the marginal catalog-line amplitudes. Set `LineTreatment(mode="fitted")` to return the
+# `eline_amp_*` amplitudes.
 
 # %%
 g = 0

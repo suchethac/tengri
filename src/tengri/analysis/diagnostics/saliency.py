@@ -85,9 +85,9 @@ def compute_all_gradient_seds(forward_model, params, param_names=None):
             "beta",
             "tau_sfh",
             "sfr_norm",
-            "log_z_abs",
-            "tau_bc",
-            "tau_diff",
+            "met_logzsol",
+            "dust_tau_bc",
+            "dust_tau_diff",
             "dust_slope",
         ]
 
@@ -130,9 +130,9 @@ def compute_photometry_sensitivity(forward_model, params, param_names=None):
             "beta",
             "tau_sfh",
             "sfr_norm",
-            "log_z_abs",
-            "tau_bc",
-            "tau_diff",
+            "met_logzsol",
+            "dust_tau_bc",
+            "dust_tau_diff",
             "dust_slope",
         ]
 

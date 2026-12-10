@@ -223,3 +223,4 @@ class TestXRayConsumesL2500:
             sed_xray = state.derived.get("sed_xray")
             assert sed_xray is not None, "probe setup failed: sed_xray was not published"
             assert jnp.all(jnp.isfinite(sed_xray)), f"X-ray NaN/Inf for disc={disc}"
+            assert float(jnp.max(jnp.abs(sed_xray))) > 0.0, f"X-ray SED is zero for disc={disc}"

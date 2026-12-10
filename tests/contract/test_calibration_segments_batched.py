@@ -19,7 +19,7 @@ import numpy as np
 import pytest
 from jax._src import test_util as jtu
 
-from tengri import DEFAULT, Fixed, Observation, SEDModel, Spectroscopy, Uniform
+from tengri import DEFAULT, Fixed, LineTreatment, Observation, SEDModel, Spectroscopy, Uniform
 from tengri.inference.batched_spectro import (
     CAL_LOG_Q,
     _latent_spec,
@@ -237,11 +237,6 @@ def _joint_template(ssp, cal_prior):
         wave_obs=jnp.asarray(_J_WAVE),
         resolution=_J_R,
         resample="conserving",
-        eline_mode="marginalized",
-        eline_catalog=LineList.from_names(list(_J_LINES)),
-        eline_prior_sigma=_J_PRIOR_SIGMA,
-        eline_prior_type="flat",
-        eline_broad=False,
         calibration_segments=(int(_J_CUTS[0] * n), n - int(_J_CUTS[0] * n)),
         cal_prior=cal_prior,
         cal_scale_prior=(0.0, _J_SIGMA_DEX),
@@ -249,7 +244,15 @@ def _joint_template(ssp, cal_prior):
     )
     model = SEDModel.build(
         ssp_data=ssp,
-        observation=Observation(spectroscopy=spectroscopy),
+        observation=Observation(
+            spectroscopy=spectroscopy,
+            line_treatment=LineTreatment(
+                mode="marginalized",
+                catalog=LineList.from_names(list(_J_LINES)),
+                prior_sigma=_J_PRIOR_SIGMA,
+                prior_type="flat",
+            ),
+        ),
         sfh={"type": "dpl", "all_params": Fixed(DEFAULT), _MASS: Uniform(8.0, 12.0)},
         neb={"type": "none"},
         redshift=Uniform(0.0, 0.5),
@@ -261,12 +264,14 @@ def _joint_template(ssp, cal_prior):
 def _joint_line_design(model, z):
     from tengri.observation.eline_marginalization import (
         apply_doublet_constraints,
-        build_eline_design_matrix,
+        line_kinematics,
     )
 
-    catalog = model.observation.spectroscopy.effective_catalog
-    g = build_eline_design_matrix(
-        jnp.asarray(_J_WAVE), jnp.asarray(catalog.wavelengths), _J_R, z, _J_SIGMA_KMS, 0.0
+    catalog = model.observation.line_treatment.effective_catalog
+    full = {**dict(model.spec.get_fixed_values()), "redshift": z}
+    sigma_kms, delta_v_kms = line_kinematics(full, {}, catalog)
+    g = model.line_design(
+        {}, jnp.asarray(catalog.wavelengths), sigma_kms, delta_v_kms, fixed_values=full
     )
     return apply_doublet_constraints(g, catalog.build_constraint_matrix())
 

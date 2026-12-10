@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import dataclasses
+import sys
 import tempfile
 import warnings
 from pathlib import Path
@@ -79,8 +80,7 @@ class TestFitResult:
             citation_keys=["jax", "dsps"],
         )
         cites = result.citations
-        assert len(cites) >= 2
-        assert all(hasattr(c, "key") for c in cites)
+        assert [c.key for c in cites] == ["jax", "dsps"]
 
     def test_fitresult_unknown_key_silently_skipped(self):
         """Unknown citation keys are silently skipped."""
@@ -178,11 +178,13 @@ class TestFitResult:
             if loaded.inner["samples"]:
                 assert "param" in loaded.inner["samples"]
 
-    def test_fitresult_save_handles_missing_h5py(self):
+    def test_fitresult_save_handles_missing_h5py(self, tmp_path, monkeypatch):
         """FitResult.save() raises ImportError gracefully when h5py unavailable."""
+        monkeypatch.setitem(sys.modules, "h5py", None)
         rec = FitRecord.capture()
         result = FitResult(inner={}, record=rec)
-        assert result is not None
+        with pytest.raises(ImportError, match="requires h5py"):
+            result.save(str(tmp_path / "r.h5"))
 
     @pytest.mark.skipif(
         __import__("importlib.util").util.find_spec("h5py") is None,

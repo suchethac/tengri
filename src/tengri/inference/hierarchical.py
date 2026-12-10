@@ -249,12 +249,14 @@ class PopulationPosterior:
                 "has none and must be reloaded with the model passed in."
             )
 
+        # Flat draws: the per-galaxy arrays are one chain-concatenated series.
+        shared = {k: np.ravel(v) for k, v in self.shared_samples.items()}
         posts = [
             Posterior(
                 # The per-galaxy block is NOT a complete parameter set on its own:
                 # the shared PSD hyperparameters live in `shared_samples`. Merge
                 # them, per-galaxy values winning on any key collision.
-                samples={**self.shared_samples, **samp},
+                samples={**shared, **samp},
                 params={},
                 method=self.method,
                 wall_time_s=0.0,
@@ -292,7 +294,7 @@ class PopulationPosterior:
         return result
 
     def __repr__(self) -> str:
-        n = next(iter(self.shared_samples.values())).shape[0]
+        n = np.size(next(iter(self.shared_samples.values())))
         return (
             f"PopulationPosterior(method='{self.method}', "
             f"n_samples={n}, "
@@ -391,11 +393,13 @@ class PopulationPosterior:
         """
         from tengri.analysis.diagnostics.autocorrelation import (
             effective_sample_size,
+            effective_sample_size_by_chain,
             rhat,
         )
 
+        # A (n_chain, n) shared block is pooled per chain, so chains are never one series.
         rhat_shared = rhat(self.shared_samples, exclude_prefixes=exclude_prefixes)
-        ess_shared = effective_sample_size(self.shared_samples)
+        ess_shared = effective_sample_size_by_chain(self.shared_samples)
         out: dict = {
             "shared": {
                 name: {
@@ -466,8 +470,8 @@ class PopulationPosterior:
 
         px, py = params
         if px in self.shared_samples and py in self.shared_samples:
-            x = np.array(self.shared_samples[px])
-            y = np.array(self.shared_samples[py])
+            x = np.ravel(self.shared_samples[px])
+            y = np.ravel(self.shared_samples[py])
             ax.scatter(x, y, s=8, alpha=0.4, color="C0", edgecolors="none")
             ax.set_xlabel(px)
             ax.set_ylabel(py)
@@ -855,6 +859,8 @@ class PopulationFitter:
         from tengri.inference._backend_registry import refuse_if_broken
 
         refuse_if_broken(method, allow_unvalidated=allow_unvalidated)
+        if method not in flat_method_map():
+            self._refuse_flat_only_channels(method)
 
         # 6 canonical VI methods for PopulationFitter (no CFM in this table):
         #   vi_nonlinear / vi_nonlinear_fast → _run_geovi (standard NIFTy optimize_kl)
@@ -908,6 +914,43 @@ class PopulationFitter:
             return self._run_native_vi_nonlinear(key=key, **kwargs)
         else:
             raise ValueError(f"Unmapped method: {method!r}")
+
+    def _refuse_flat_only_channels(self, method: str) -> None:
+        """Refuse per-galaxy channels the non-flat engines would drop silently (#3640).
+
+        The VI, native-VI, ray-trace and evi_nifty paths read only ``flux_obs`` and
+        ``noise``, as the batched native-VI engine does, so a channel that engine does not
+        thread would vanish from the objective. The table is ``GALAXY_CHANNELS``, the one
+        CatalogFitter refuses from.
+
+        Parameters
+        ----------
+        method : str
+            The resolved method name, as returned by ``resolve_method``.
+
+        Raises
+        ------
+        NotImplementedError
+            If a galaxy carries a channel that this path does not thread.
+        """
+        from tengri.inference.catalog_fitter import GALAXY_CHANNELS, NATIVE_VI
+
+        present = {key for galaxy in self.galaxies for key in galaxy}
+        # data_mask is a PopulationFitter galaxy key the catalog table does not carry.
+        rows = [(c.what, c.keys, c.engines) for c in GALAXY_CHANNELS]
+        rows.append(
+            ("Per-galaxy upper and lower limit flags (data_mask=)", ("data_mask",), frozenset())
+        )
+        for what, keys, engines in rows:
+            hit = sorted(present.intersection(keys))
+            if hit and NATIVE_VI not in engines:
+                raise NotImplementedError(
+                    f"{what} ({', '.join(hit)}) is not carried by "
+                    f"PopulationFitter.run({method!r}), which reads only flux and noise, so it "
+                    "would be silently dropped. Use method='mcmc_nuts' for presence, data_mask "
+                    "and redshift. Emission-line channels are carried by no PopulationFitter "
+                    "method; fit those with CatalogFitter."
+                )
 
     def _refuse_unknown_kwargs(self, method: str, cfm_method: str, kwargs: dict) -> None:
         """Refuse a ``**kwargs`` name the hierarchical engine about to run does not take.

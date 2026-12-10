@@ -148,7 +148,7 @@ def quiescent_z0() -> dict:
 
     Examples
     --------
-    >>> from tengri import recipes
+    >>> from tengri import Fixed, recipes
     >>> params = recipes.quiescent_z0()
     >>> assert params["sfh"]["type"] == "dexp"
     >>> assert params["redshift"] == Fixed(0.05)
@@ -212,7 +212,7 @@ def high_z() -> dict:
     --------
     >>> from tengri import SEDModel, recipes
     >>> model = SEDModel.build(ssp_data=ssp_wne, **recipes.high_z())
-    >>> assert "sfh_tsnorm_peak_lbt_gyr" in model.spec.free_params
+    >>> assert "sfh_tsnorm_peak_lbt_frac" in model.spec.free_params
     """
     return dict(
         sfh={
@@ -601,7 +601,7 @@ def mock_recovery_minimal() -> dict:
 
     Examples
     --------
-    >>> from tengri import recipes, Parameters
+    >>> from tengri import parse_groups, recipes
     >>> params_dict = recipes.mock_recovery_minimal()
     >>> spec = parse_groups(**params_dict)
     >>> assert 4 <= spec.n_free <= 8  # ~5 SFH + dust + met

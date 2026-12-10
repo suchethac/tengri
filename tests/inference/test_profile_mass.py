@@ -20,6 +20,7 @@ from tengri import (
     FREE,
     Fixed,
     ForwardModel,
+    LineTreatment,
     SEDModel,
     Spectroscopy,
     builders,
@@ -306,12 +307,8 @@ class TestGuards:
 
         wave = jnp.linspace(4000.0, 7500.0, 200)
         obs = Observation(
-            spectroscopy=Spectroscopy(
-                wave_obs=wave,
-                resolution=2000.0,
-                eline_mode="marginalized",
-                eline_catalog=LineList.default_13(),
-            )
+            spectroscopy=Spectroscopy(wave_obs=wave, resolution=2000.0),
+            line_treatment=LineTreatment(mode="marginalized", catalog=LineList.default_13()),
         )
         model = SEDModel.build(
             ssp_data=ssp_data_fsps, observation=obs, **recipes.mock_recovery_minimal()
@@ -471,7 +468,7 @@ class TestSamplerParity:
         # not the raw draw count: a short, dense-mass-matrix NUTS run mixes
         # slowly enough that the naive std/sqrt(n) badly understates the
         # Monte Carlo error and manufactures spurious disagreement.
-        from blackjax.diagnostics import effective_sample_size
+        from tengri.inference.sampling.health import summed_chain_ess
 
         n_chains = int(post_off.diagnostics["n_chains"])
         for name in post_off.samples:
@@ -479,8 +476,12 @@ class TestSamplerParity:
             b = np.asarray(post_on.samples[name]).reshape(n_chains, -1)
             if a.std() == 0.0 and b.std() == 0.0:
                 continue  # Fixed parameter, both sides constant.
-            ess_a = max(float(effective_sample_size(jnp.asarray(a))), 1.0)
-            ess_b = max(float(effective_sample_size(jnp.asarray(b))), 1.0)
+            ess_a = summed_chain_ess(a, name)
+            ess_b = summed_chain_ess(b, name)
+            # Production flags a run this short as under 10% effective draws, so this
+            # checks agreement of the two arms, not convergence.
+            assert np.isfinite(ess_a) and ess_a > n_chains, f"{name}: off ESS {ess_a:.3g}"
+            assert np.isfinite(ess_b) and ess_b > n_chains, f"{name}: on ESS {ess_b:.3g}"
             se = float(np.sqrt(a.std() ** 2 / ess_a + b.std() ** 2 / ess_b))
             z = abs(a.mean() - b.mean()) / se if se > 0 else 0.0
             assert z < 3.0, f"{name}: off_mean={a.mean():.4g} on_mean={b.mean():.4g} z={z:.2f}"
@@ -811,14 +812,8 @@ def test_profile_mass_float32_end_to_end(ssp_data_fsps):
             )
 
 
-def test_profile_mass_laplace_rejects_float32(ssp_data_fsps):
-    """Verify laplace method rejects float32 due to Hessian NaN.
-
-    Guard test: float32 refusal for laplace occurs at method resolution time
-    (resolve_profile_mass_for_method), not at Fitter construction. This reflects
-    the true cause: the SED model's Hessian NaN is a forward-model seam,
-    not a profiling defect.
-    """
+def test_profile_mass_laplace_serves_float32(ssp_data_fsps):
+    """Laplace resolves in float32 and keeps profiling on: the Hessian is finite there."""
     with jax.enable_x64(False):
         model = _minimal_model(ssp_data_fsps)
         obs = Observation(photometry=Photometry.from_names(_FILTERS))
@@ -831,15 +826,12 @@ def test_profile_mass_laplace_rejects_float32(ssp_data_fsps):
 
         forward = ForwardModel.build(sed=model, observation=obs)
         fitter = Fitter(forward, flux, noise, profile_mass="auto")
-
-        # profile_mass=True at construction (profiling is allowed in float32)
         assert fitter._profile_mass is True
 
-        # But laplace method should refuse at resolution time
         from tengri.inference.mass_profile import resolve_profile_mass_for_method
 
-        with pytest.raises(ValueError, match="float32 mode"):
-            resolve_profile_mass_for_method(fitter, "laplace", "auto")
+        resolve_profile_mass_for_method(fitter, "laplace", "auto")
+        assert fitter._profile_mass is True
 
 
 def test_reinsertion_scratch_is_bounded_by_chunk_size(ssp_data_fsps, monkeypatch):

@@ -9,7 +9,7 @@ import jax.numpy as jnp
 import pytest
 
 from tengri.components.xray.agn_xray_model import AGNXRayCoronaSEDComponent
-from tengri.protocols.component import DerivedKey
+from tengri.protocols.component import DerivedKey, SEDComponentState
 
 pytestmark = pytest.mark.contract
 
@@ -92,14 +92,13 @@ class TestAGNXRayCoronaPort:
         """AGN X-ray has no required inputs (log_L_agn_bol is optional with fallback)."""
         comp = AGNXRayCoronaSEDComponent()
         inputs_tuple = comp.inputs()
-        assert isinstance(inputs_tuple, tuple)
+        assert inputs_tuple == ()
 
     def test_precompute_returns_state(self):
         """precompute() returns a SEDComponentState."""
         comp = AGNXRayCoronaSEDComponent()
         state = comp.precompute()
-        assert state is not None
-        assert hasattr(state, "name")
+        assert isinstance(state, SEDComponentState)
 
     def test_prefers_l_2500_intrinsic_over_bc_fallback(self):
         """The α_ox corona anchors to the actual disc L_2500 (``L_2500_intrinsic``,

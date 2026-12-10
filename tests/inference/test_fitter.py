@@ -125,6 +125,8 @@ class TestMAP:
         result1 = fitter.run("map", n_steps=100, verbose=False)
         result2 = fitter.run("map", n_steps=50, init_from=result1, verbose=False)
         assert isinstance(result2, Posterior)
+        # A warm start begins below the cold start loss; an ignored init would not.
+        assert result2.loss_history[0] < result1.loss_history[0]
 
 
 class TestGaussianPrior:

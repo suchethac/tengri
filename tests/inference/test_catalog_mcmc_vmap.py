@@ -143,6 +143,10 @@ def test_forward_chunk_size_honored_for_nuts(synthetic_ssp, simple_observation):
     assert cp.diagnostics.get("vectorized") is True
     assert cp.diagnostics.get("forward_chunk_size") == 3
     assert cp.n_galaxies == 3
+    for i in range(3):
+        arr = np.asarray(cp[i].samples["sfh_dpl_log_total_mass"])
+        assert arr.shape[0] == 15
+        assert np.all(np.isfinite(arr))
 
 
 def test_distinct_galaxies_recovered_in_order(synthetic_ssp, simple_observation):
@@ -217,35 +221,6 @@ def test_chunk_invariance(synthetic_ssp, simple_observation):
                 atol=1e-8,
                 err_msg=f"galaxy {i} param {name}: K=1 vs K=3 differ beyond round-off",
             )
-
-
-def test_samples_shape_and_finite(synthetic_ssp, simple_observation):
-    """Each per-galaxy Posterior carries finite samples of length n_samples."""
-    from tengri import CatalogFitter
-
-    model = _build_model(synthetic_ssp, simple_observation)
-    galaxies = _catalog_from_truths(model, _DISTINCT_TRUTHS, jax.random.PRNGKey(6))
-    cat = CatalogFitter(model, galaxies, data_type="photometry")
-
-    n_samples = 20
-    cp = cat.run(
-        "mcmc_nuts",
-        key=jax.random.PRNGKey(7),
-        forward_chunk_size=2,
-        n_warmup=15,
-        n_burnin=5,
-        n_samples=n_samples,
-        verbose=False,
-    )
-    assert len(cp) == 3
-    for i in range(3):
-        samples = cp[i].samples
-        assert "sfh_dpl_log_total_mass" in samples
-        arr = np.asarray(samples["sfh_dpl_log_total_mass"])
-        assert arr.shape[0] == n_samples, (
-            f"galaxy {i}: expected {n_samples} draws, got {arr.shape}"
-        )
-        assert np.all(np.isfinite(arr)), f"galaxy {i}: non-finite samples"
 
 
 def test_mcmc_hmc_vectorizes_too(synthetic_ssp, simple_observation):

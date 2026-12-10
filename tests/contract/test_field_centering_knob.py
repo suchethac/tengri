@@ -337,7 +337,7 @@ class TestFieldCenteringIsDiscoverable:
         import tengri
 
         hits = tengri.search("field_centering")
-        assert len(hits) > 0, "search('field_centering') returns nothing — the axis is unfindable"
+        assert "field" in hits.names(), "search('field_centering') does not reach the field row"
 
     def test_the_field_sfh_row_names_the_knob(self):
         """Discoverable from the menu the user is already reading."""

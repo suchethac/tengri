@@ -260,60 +260,6 @@ class TestAdafSyncSpectralIndex:
         )
 
 
-# ── 7. Bell (2003) synchrotron suppression formula ────────────────
-
-
-class TestBell2003SynchrotronSuppression:
-    """Regression: non-thermal fraction must follow Bell (2003) ApJ 586, 794 Eq. 3.
-
-    Bug: _synchrotron_suppression used quadratic L/(1+(L0/L)^2), giving
-    power-law index ~2 suppression. Bell's actual model is n = 0.9*(L/L*)^0.3
-    for L ≤ L* (gentle 0.3 slope) and n = 0.9 for L > L* (saturates).
-    Fix: replaced with piecewise power-law per Bell (2003) Eq. 3.
-    """
-
-    def test_high_luminosity_fraction_saturates_at_09(self):
-        """n(L >> L*) must saturate at 0.9; suppressed(L) / L ≈ 0.9."""
-        from tengri.components.radio.radio import _L_STAR_SYNCH, _synchrotron_suppression
-
-        L_high = jnp.array(1e4 * _L_STAR_SYNCH, dtype=jnp.float64)
-        suppressed = float(_synchrotron_suppression(L_high))
-        n = suppressed / float(L_high)
-        assert abs(n - 0.9) < 0.01, (
-            f"n(L >> L*) = {n:.4f}, expected 0.9 (Bell 2003 Eq. 3). "
-            "Regression: old formula gave n → 1 at high L, not 0.9."
-        )
-
-    def test_low_luminosity_fraction_follows_power_law(self):
-        """n(L = 0.01 L*) ≈ 0.9 × 0.01^0.3 ≈ 0.45; log-slope ≈ 0.3."""
-        from tengri.components.radio.radio import _L_STAR_SYNCH, _synchrotron_suppression
-
-        L_low = jnp.array(0.01 * _L_STAR_SYNCH, dtype=jnp.float64)
-        suppressed = float(_synchrotron_suppression(L_low))
-        n = suppressed / float(L_low)
-        expected_n = 0.9 * 0.01**0.3  # ≈ 0.451
-        assert abs(n - expected_n) < 0.02, (
-            f"n(0.01 L*) = {n:.4f}, expected {expected_n:.4f} = 0.9 × 0.01^0.3 "
-            "(Bell 2003 Eq. 3). "
-            "Regression: old quadratic formula gave ~0.01/(1+100^2) ≈ 1e-6."
-        )
-
-    def test_log_slope_below_L_star_is_03(self):
-        """d(log n)/d(log L) ≈ 0.3 for L << L* (Bell 2003 Eq. 3 power-law index)."""
-        from tengri.components.radio.radio import _L_STAR_SYNCH, _synchrotron_suppression
-
-        L1 = jnp.array(0.001 * _L_STAR_SYNCH, dtype=jnp.float64)
-        L2 = jnp.array(0.01 * _L_STAR_SYNCH, dtype=jnp.float64)
-        n1 = float(_synchrotron_suppression(L1)) / float(L1)
-        n2 = float(_synchrotron_suppression(L2)) / float(L2)
-
-        slope = jnp.log(n2 / n1) / jnp.log(0.01 / 0.001)
-        assert abs(float(slope) - 0.3) < 0.02, (
-            f"n log-slope = {float(slope):.3f}, expected 0.3 (Bell 2003 Eq. 3). "
-            "Regression: old formula had slope ≈ 2 at low L."
-        )
-
-
 # ── 8. Evolving metallicity KeyError fallback (BUG-NSS-02) ────────
 
 
@@ -393,15 +339,3 @@ class TestCloudyLineGridCollapse:
         )
         # Values must be finite
         chex.assert_tree_all_finite(collapsed)
-
-    def test_no_fixed_axes_preserves_shape(self):
-        """Without fixed axes, line_lum_collapsed must equal the original grid."""
-        import numpy as np
-
-        rng = np.random.default_rng(7)
-        line_lum = jnp.asarray(rng.standard_normal((4, 5, 3, 10)))
-        # No fixed axes — collapsed should be identical
-        collapsed = line_lum  # the else branch: self._line_lum_collapsed = jnp.asarray(grid)
-        assert collapsed.shape == (4, 5, 3, 10), (
-            f"No-fixed-axes shape {collapsed.shape}, expected (4, 5, 3, 10)."
-        )

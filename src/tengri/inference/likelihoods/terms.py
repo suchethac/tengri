@@ -225,7 +225,7 @@ def _model_prior(
     lums, index, flags, wavelengths, inputs = _model_prior_inputs(
         log_line_lums, match_index, matched, line_wavelengths, prior_inputs
     )
-    redshift, dl_cm, aperture_frac, transmission = inputs
+    redshift, dl_cm, aperture_frac, transmission, delta_v_kms = inputs
     return model_line_prior(
         lums,
         index,
@@ -236,6 +236,7 @@ def _model_prior(
         aperture_frac,
         prior_width_dex,
         transmission=transmission,
+        delta_v_kms=delta_v_kms,
     )
 
 
@@ -352,7 +353,7 @@ def eline_flat_marginal_term(
     ``Lambda = prior_variance``, not the improper-prior limit: every line costs
     ``-1/2 ln Lambda`` nats of evidence when the data constrain it, so evidences of models
     with different numbers of marginalized lines depend on the prior width. The Fitter's
-    width is ``Spectroscopy.eline_prior_sigma`` (default 100), the same in the batched path.
+    width is ``LineTreatment.prior_sigma`` (default 100), the same in the batched path.
     The value is the full normalized log-density.
 
     The calibration floor ``f_cal`` is scaled by ``model_flux``, the model before the linear

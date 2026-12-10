@@ -150,11 +150,10 @@ def test_marginalize_alone_is_still_allowed(ssp):
     flux = model.predict_spectrum(_params(model))
     noise = 0.05 * jnp.abs(flux).mean() * jnp.ones_like(flux)
 
-    fitter = tengri.Fitter(
+    tengri.Fitter(
         model,
         data=flux,
         noise=noise,
         data_type="spectroscopy",
         calibration_marginalize=True,
     )
-    assert fitter is not None

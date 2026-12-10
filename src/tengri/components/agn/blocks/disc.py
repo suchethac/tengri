@@ -293,7 +293,7 @@ def adaf_disc_power(agn_log_lbol: float, **_params) -> Array:
 @register_agn_block(
     "disc",
     "adaf_lopez2024",
-    citation="Lopez et al. 2024, A&A, 691, A163",
+    citation="Lopez et al. 2024, A&A, 692, A209",
     status="production",
     short_doc="CIGALE SKIRTOR2016 ADAF-thin disc blend (disk_type=2)",
 )
@@ -338,9 +338,9 @@ def cigale_adaf_disc_block(
 
     References
     ----------
-    .. [Lop24] Lopez, I. E. et al. 2024, A&A, 691, A163. Modeling the
-       X-ray emission of AGN in CIGALE and application to eROSITA.
-       arXiv:2407.16182. https://doi.org/10.1051/0004-6361/202449801
+    .. [Lop24] Lopez, I. E. et al. 2024, A&A, 692, A209. A CIGALE module
+       tailored (not only) for low-luminosity active galactic nuclei.
+       arXiv:2404.16938. https://doi.org/10.1051/0004-6361/202450510
     .. [B19] Boquien, M. et al. 2019, A&A, 622, A103. CIGALE: a Python
        Code Investigating GALaxy Emission. arXiv:1811.03094.
        https://doi.org/10.1051/0004-6361/201834156

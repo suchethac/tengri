@@ -30,6 +30,7 @@ class TestBarkerWarmupFinite:
     def test_step_size_is_finite(self, barker_posterior):
         """The adapted step size is a finite number, not NaN."""
         assert np.isfinite(barker_posterior.diagnostics["step_size"])
+        assert barker_posterior.diagnostics["step_size"] > 0
 
     def test_acceptance_strictly_inside_unit_interval(self, barker_posterior):
         """The mean acceptance is strictly between 0 and 1."""

@@ -22,11 +22,6 @@ class TestGHMCImports:
 
         assert callable(run_ghmc)
 
-    def test_can_import_posterior(self):
-        from tengri.inference.posterior import Posterior
-
-        assert Posterior is not None
-
 
 @pytest.mark.skipif(not HAS_BLACKJAX, reason="blackjax not available")
 class TestGHMCSignatures:

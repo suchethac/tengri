@@ -1534,7 +1534,7 @@ pre-existing, and repointing either is a physics change with a moved number.
 2. Add one row to the relevant Phase table above.
 3. Update `tests/unit/test_public_api_surface.py::ALLOWED_TOP_LEVEL` if
    the change touches `tengri.__all__`.
-4. Add a bullet to `CHANGELOG.md` under `[Unreleased]`.
+4. Add a `changelog.d/<slug>.md` fragment (see `changelog.d/README.md`); never edit `CHANGELOG.md` directly.
 5. CI (added in Phase 5) verifies that every entry in `_deprecated.py`
    has a row here, and vice-versa.
 
@@ -1582,3 +1582,9 @@ New derived outputs of the composable AGN with the `adaf` disc: `agn_adaf_mdot` 
 Mahadevan 1997 Eq. 4) and `log_L_agn_adaf_accretion` (`log10(mdot L_Edd) = log10(eta_eff Mdot
 c^2)` [dex re erg/s], `eta_eff = 0.1`), the power the paper compares `L_ADAF` against; the
 rest-mass rate `Mdot c^2` is 10 times larger.
+
+## `LineTreatment` becomes a top-level name (#3606)
+
+| New top-level name | Lives in                              | Purpose                                                                                  |
+| ------------------ | ------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `LineTreatment`    | `tengri.observation.line_treatment`   | Emission-line treatment option object, passed as `Observation(line_treatment=...)`.      |

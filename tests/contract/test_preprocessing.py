@@ -322,16 +322,27 @@ class TestDetectUpperLimits:
         np.testing.assert_array_equal(mask, expected)
 
     def test_detect_upper_limits_zero_error(self):
-        """Verify handling of zero error."""
+        """A zero error is never flagged as an upper limit."""
+        # Zero error has no finite S/N: never an upper limit, but invalid data to mask.
         flux = np.array([10.0, 0.0, 100.0])
         err = np.array([0.0, 0.0, 5.0])
 
         mask = detect_upper_limits(flux, err, sn_threshold=2.0)
 
-        # S/N where err=0 defaults to 0 (safe division)
-        # [inf, nan, 20.0] -> [False, True, False] after safe handling
-        assert isinstance(mask, np.ndarray)
-        assert mask.dtype == bool
+        np.testing.assert_array_equal(mask, [False, False, False])
+
+    def test_detect_upper_limits_integer_input_matches_float(self):
+        """Integer flux and error arrays give the same mask as float arrays."""
+        flux_int = np.array([10, 1])
+        err_int = np.array([2, 2])
+
+        mask_int = detect_upper_limits(flux_int, err_int, sn_threshold=2.0)
+        mask_float = detect_upper_limits(
+            flux_int.astype(float), err_int.astype(float), sn_threshold=2.0
+        )
+
+        np.testing.assert_array_equal(mask_int, mask_float)
+        np.testing.assert_array_equal(mask_int, [False, True])
 
 
 class TestSigmaUpperLimit:

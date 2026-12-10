@@ -46,8 +46,10 @@ def test_conroy2010_replaced_dust_slope_with_bump_strength():
     """
     wave = jnp.linspace(1000.0, 30000.0, 50)
     # Verify conroy2010 takes dust_bump_strength, not dust_slope or n_slope
-    result = conroy2010(wave, dust_Rv=3.1, dust_bump_strength=1.0)
-    assert result.shape == wave.shape
+    bumped = conroy2010(wave, dust_Rv=3.1, dust_bump_strength=1.0)
+    bumpless = conroy2010(wave, dust_Rv=3.1, dust_bump_strength=0.0)
+    assert bumped.shape == wave.shape
+    assert not jnp.allclose(bumped, bumpless)
 
 
 def test_new_keyword_is_silent():

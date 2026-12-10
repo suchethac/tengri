@@ -104,11 +104,11 @@ The same two-file selection runs as the smoke gate on every PR.
 
 ## SSP grids
 
-Tengri needs a pre-computed Simple Stellar Population grid in DSPS HDF5 format. Pre-formatted grids (BC03, BPASS, FSPS, ProGeny) live at the [public mirror](https://halos.as.arizona.edu/suchethacooray/ssp-spectra/). Pull the default FSPS grid (MIST isochrones with the C3K library; the Padova grids are available by name):
+Tengri needs a pre-computed Simple Stellar Population grid in DSPS HDF5 format. Pre-formatted grids (BC03, BPASS, FSPS, ProGeny) live at the [public mirror](https://halos.as.arizona.edu/suchethacooray/ssp-spectra/). Pull the default grid, `mist_c3k_hr_chabrier_wNE` (FSPS MIST isochrones with the C3K HR library, Chabrier IMF, nebular emission included; the Padova grids are available by name):
 
 ```python
 import tengri
-tengri.download_ssp()           # -> data/fsps_mist_c3k_a_chabrier.h5 (or $TENGRI_DATA_DIR)
+tengri.download_ssp()           # -> data/ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5 (or $TENGRI_DATA_DIR)
 tengri.list_known_ssps()        # other grids
 ```
 
@@ -128,7 +128,7 @@ from tengri import (
     Observation, Photometry, load_ssp_data, recipes,
 )
 
-# download_ssp() fetches the default bare-stellar grid on first run and
+# download_ssp() fetches the default grid, mist_c3k_hr_chabrier_wNE, on first run and
 # skips on subsequent runs. See "SSP grids" above for other grids or shell setup.
 ssp = load_ssp_data(tengri.download_ssp())
 obs = Observation(photometry=Photometry.from_names(

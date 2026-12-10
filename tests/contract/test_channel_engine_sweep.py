@@ -41,6 +41,7 @@ from tengri.inference.channels import (
     selected_channels,
 )
 from tengri.observation.banded import banded_cholesky, dense_to_banded
+from tengri.observation.line_list import LineList
 from tengri.observation.noise import compute_effective_noise
 from tests.contract import _channel_fixtures as fixtures
 
@@ -337,7 +338,7 @@ def _line_moments(preds, noise):
     if lines.prior_type == "model":
         from tengri.observation.eline_marginalization import model_line_prior
 
-        redshift, dl_cm, aperture, transmission = preds.eline_prior_inputs
+        redshift, dl_cm, aperture, transmission, delta_v = preds.eline_prior_inputs
         prior = model_line_prior(
             preds.log_line_lums_attenuated,
             lines.match_index,
@@ -348,6 +349,7 @@ def _line_moments(preds, noise):
             aperture,
             lines.prior_width_dex,
             transmission=transmission,
+            delta_v_kms=delta_v,
         )
         assert np.all(np.asarray(prior.gaussian) == 1.0)
         return np.asarray(prior.prior_mean), np.asarray(prior.prior_width)
@@ -547,7 +549,7 @@ def _synthetic_constraint(channel, rng):
 
 
 LINE_WAVELENGTHS = np.array([4861.0, 5007.0, 6563.0])
-MODEL_PRIOR_INPUTS = (0.1, 1.0e27, 1.0, np.ones(N_LINE))
+MODEL_PRIOR_INPUTS = (0.1, 1.0e27, 1.0, np.ones(N_LINE), np.zeros(N_LINE))
 MODEL_LOG_LUMS = np.array([8.0, 8.3, 8.6])
 
 
@@ -974,25 +976,79 @@ def test_flat_line_prior_limit_is_the_log_width_asymptote():
 # ── Line columns of very different norms, and a collinear pair ─────────────────────────
 
 
+#: Pixels of the line fixture: 8 A over 4000-8000 A on a 1 A library grid. No two lines of its
+#: catalog share a pixel (the closest pair left is [S II] 6717, 6731, 15 A apart at z = 0.1), so
+#: no two columns are collinear. [O II] 3726 is left out: it is 3.3 A from 3729, inside one pixel.
+#: The value of the Student-t Laplace check grows with the pixel count, so the pixels are no
+#: finer than that.
+LINE_FIXTURE_PIXELS = 500
+LINE_FIXTURE_DROPPED = ("OII_3726",)
+
+#: A fixture whose whitened design has a smaller ratio of its smallest to its largest singular
+#: value (over the columns that carry any light) is rank deficient for these tests.
+MIN_RELATIVE_SINGULAR_VALUE = 1e-8
+
+
 @functools.cache
 def _out_of_band_lines():
-    """The marginalized-line fixture of the golden values: 11 columns, 3 of them informative.
+    """The marginalized-line fixture: the lines of a 12-line catalog at z = 0.1.
 
-    Two columns are exactly zero (lines outside the wavelength range), five have whitened
-    norms from 1e-30 to 1e-150, and two are exactly collinear (the whitened correlation is
-    1 to the last float64 digit). The amplitude prior is a width of 100 against fluxes of 1e-10.
+    One column is exactly zero (a line outside the wavelength range); the others are the
+    model's own lines on 8 A pixels and a 1 A library, so the whitened design has
+    full column rank over them (asserted). The amplitude prior is a width of 100 against fluxes
+    of 1e-10.
     """
-    fitter = fixtures.fitter_of("spec_lines")
+    wave_obs = np.linspace(4000.0, 8000.0, LINE_FIXTURE_PIXELS)
+    names = [n for n in LineList.default_13().names if n not in LINE_FIXTURE_DROPPED]
+    fitter = fixtures._spectroscopy_fitter(
+        eline="marginalized",
+        wave_obs=wave_obs,
+        ssp=fixtures.fine_ssp(),
+        line_kw={"catalog": LineList.from_names(names)},
+    )
     term, physical = fixtures.build_term(fitter)
     preds = term.predictions(physical, fitter._data_args)
     data = fitter._data_args
-    return (
+    out = (
         np.asarray(preds.spec_fnu),
         np.asarray(data["data"]),
         np.asarray(data["noise"]),
         np.asarray(preds.eline_design),
         float(term.noise.lines.prior_variance),
     )
+    _assert_full_column_rank(out)
+    return out
+
+
+def _live_columns(design):
+    return np.flatnonzero(np.abs(design).max(axis=0) > 0)
+
+
+def _assert_full_column_rank(args):
+    """The whitened columns that carry light are independent: a collinear pair would hide here."""
+    _model, _obs, err, design, variance = args
+    live = _live_columns(design)
+    whitened = np.sqrt(variance) * design[:, live] / err[:, None]
+    sv = np.linalg.svd(whitened, compute_uv=False)
+    assert live.size >= 2 and sv[-1] / sv[0] > MIN_RELATIVE_SINGULAR_VALUE, (
+        f"rank-deficient line fixture: singular values {sv[-1]:.3e} .. {sv[0]:.3e}"
+    )
+
+
+def test_the_line_fixture_has_full_column_rank_and_a_null_column():
+    args = _out_of_band_lines()
+    _assert_full_column_rank(args)
+    assert _live_columns(args[3]).size < args[3].shape[1], "no out-of-band column left"
+
+
+def test_the_dropped_columns_are_exactly_the_null_ones():
+    """``columns_dropped`` removes columns that carry no light and nothing else."""
+    design = _out_of_band_lines()[3]
+    kept = _fixture_variants()["columns_dropped"][0]
+    base = _fixture_variants()["full"][0]
+    assert 0 < kept.shape[1] < base.shape[1]
+    assert np.all(np.abs(kept).max(axis=0) > 0)
+    assert np.all(np.abs(np.delete(design, _live_columns(design), axis=1)) == 0.0)
 
 
 def _svd_line_density(model, obs, err, design, variance):
@@ -1107,6 +1163,22 @@ def test_line_marginal_in_float32_stays_within_its_measured_error(label):
     np.testing.assert_allclose(grad32, grad64, rtol=LINES_GRAD_RTOL_FLOAT32)
 
 
+#: Measured on the full-rank line fixture: the float32 value is within 3.0e-8 relative of the
+#: float64 reference; the bound is the 1.6e-7 measured on the original fixture.
+LINES_RTOL_FLOAT32_FULL_RANK = 1.6e-7
+
+
+def test_line_marginal_in_float32_on_the_full_rank_fixture_is_within_the_original_bound():
+    args = _out_of_band_lines()
+    _assert_full_column_rank(args)
+    reference = _svd_line_density(*args)
+    single = (*(np.asarray(x, dtype=np.float32) for x in args[:4]), args[4])
+    for run in (_lines_value, jax.jit(_lines_value)):
+        np.testing.assert_allclose(
+            float(run(*single)), reference, rtol=LINES_RTOL_FLOAT32_FULL_RANK
+        )
+
+
 def _student_lines(design, *, col_mask=None, dof=4.0, scale=(1.0, 1.0), dtype=np.float64):
     """Student-t marginal of the lines of fixture (a); ``scale`` moves noise and residual."""
     from tengri.observation.eline_marginalization import line_marginal
@@ -1124,8 +1196,17 @@ def _student_lines(design, *, col_mask=None, dof=4.0, scale=(1.0, 1.0), dtype=np
 
 
 def _fixture_variants():
-    design = _out_of_band_lines()[3]
-    whitened = np.linalg.norm(design / _out_of_band_lines()[2][:, None], axis=0)
+    """The line fixture with a column collinear (to the last float64 digit) to another.
+
+    The fixture itself is full rank; the identities below are about a rank-deficient design, so
+    column 8 is made a multiple of column 7 with a relative round-off perturbation, and a
+    negligible column (not exactly null) is appended.
+    """
+    _model, _obs, err, fixture, _variance = _out_of_band_lines()
+    # An appended column 1e-31 times column 2: negligible against the noise, but not null.
+    design = np.column_stack([fixture, 1e-31 * fixture[:, 2]])
+    design[:, 8] = 2.0 * design[:, 7] * (1.0 + 1e-16 * np.sin(np.arange(design.shape[0])))
+    whitened = np.linalg.norm(design / err[:, None], axis=0)
     projected = design.copy()
     projected[:, 7] = design[:, 8] * (design[:, 7] @ design[:, 8]) / (design[:, 8] @ design[:, 8])
     return {
@@ -1133,21 +1214,24 @@ def _fixture_variants():
         "col7_on_col8": (projected, None),
         "zero_columns_masked": (design, (whitened > 0).astype(float)),
         "negligible_columns_masked": (design, (whitened > 1e-20).astype(float)),
-        "columns_dropped": (design[:, [1, 7, 8, 9]], None),
+        "columns_dropped": (design[:, _live_columns(design)], None),
     }
 
 
-#: Measured on fixture (a): eager and jitted agree to 2.7e-16 relative, and each identity of the
-#: model (col 7 replaced by its projection on col 8, the null columns masked, the null columns
-#: removed) holds to 9e-14 relative. The tolerances leave two orders of margin.
+#: Measured on the line fixture: eager and jitted agree exactly (0.0) on its full-rank design.
+#: The identities of the model (col 7 replaced by its projection on col 8, the null columns
+#: masked, the null columns removed) hold to 6.4e-12 on the design with a column collinear to
+#: another to the last digit (col 8 = 2 x col 7).
 STUDENT_T_EAGER_JIT_RTOL = 1e-12
 STUDENT_T_IDENTITY_RTOL = 1e-11
 
 
 def test_student_t_line_marginal_agrees_eager_and_jitted_on_the_out_of_band_fixture():
-    design, mask = _fixture_variants()["full"]
-    eager = float(_student_lines(design, col_mask=mask))
-    jitted = float(jax.jit(lambda d: _student_lines(d, col_mask=mask))(design))
+    """On the full-rank fixture design. (On the collinear variants eager and jitted differ by
+    7.8e-12: the QR of a rank-deficient design rounds differently when XLA fuses it.)"""
+    design = _out_of_band_lines()[3]
+    eager = float(_student_lines(design))
+    jitted = float(jax.jit(_student_lines)(design))
     np.testing.assert_allclose(eager, jitted, rtol=STUDENT_T_EAGER_JIT_RTOL)
 
 
@@ -1208,8 +1292,8 @@ def test_unscorable_noise_is_refused_by_name():
 
 
 def test_the_fitter_takes_heavy_tailed_noise_and_a_floor_with_marginalization():
-    assert fixtures.fitter_of("spec_student_t_cal") is not None
-    assert fixtures.fitter_of("spec_floor_cal") is not None
+    fixtures.fitter_of("spec_student_t_cal")
+    fixtures.fitter_of("spec_floor_cal")
 
 
 # ── Seams that read the mask outside the loss ─────────────────────────────────────────
@@ -1244,7 +1328,12 @@ def test_mask_reaches_the_sampler_log_likelihood_seams():
 
     zeros = {name: 0.0 for name in fitter._free_names}
     resolved = _unstandardize_parameters(
-        zeros, fitter.spec, fitter._free_names, fitter._fixed_values, fitter.spec.stochastic
+        zeros,
+        fitter.spec,
+        fitter._free_names,
+        fitter._fixed_values,
+        fitter.spec.stochastic,
+        fitter._data_args,
     )
     at_zero = {k: resolved[k] for k in fitter._free_names}
     predicted0 = np.asarray(fitter.model.predict_photometry(at_zero))

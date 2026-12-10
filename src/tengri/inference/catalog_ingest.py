@@ -130,8 +130,9 @@ def ingest_catalog(
         of the band axis. A list rather than a name-keyed dict because its
         two siblings ``line_cols`` / ``line_err_cols`` bind positionally.
     missing : {"error", "mask"}, default "error"
-        Policy for NaN flux values. "error" raises with guidance on
-        `missing="mask"`; "mask" sets presence to False for that cell.
+        Policy for NaN flux values and for a present band whose final error is
+        not positive. "error" raises with guidance on `missing="mask"`; "mask"
+        sets presence to False for that cell.
 
     default_relative_error : float, optional
         CIGALE's ``defaulterror`` (Boquien et al. 2019, A&A 622, A103). When given,
@@ -371,6 +372,23 @@ def ingest_catalog(
 
     # Step 8b: CIGALE ``additionalerror`` on the detected bands (opt-in)
     err = _apply_observed_floor(flux, err, presence, censor, observed_relative_error)
+
+    # Step 8c: the fitter refuses a present band whose sigma is not > 0, censored or not,
+    # so refuse or mask it here on the final arrays.
+    bad = presence & ~(err > 0.0)
+    if bad.any():
+        if missing == "error":
+            i, j = np.where(bad)
+            raise ValueError(
+                f"Non-positive error with finite flux at row(s) {i.tolist()}, "
+                f"band(s) {j.tolist()}. The error must be positive; missing='mask' "
+                f"treats such a band as absent, and lim_flag or observed_relative_error "
+                f"give such a band a meaning."
+            )
+        absent_flux, _ = _convert_flux_unit(np.zeros_like(flux), np.zeros_like(err), flux_unit)
+        presence = presence & ~bad
+        flux = np.where(bad, absent_flux, flux)
+        err = np.where(bad, 0.0, err)
 
     # Step 9: Read emission-line fluxes if requested
     line_flux_obs = None

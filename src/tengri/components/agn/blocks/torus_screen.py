@@ -256,8 +256,3 @@ def torus_screen_transmission(
     a_v = _MAG_PER_TAU * tau_v_eff
     t_xray = jnp.exp(-wabs_cross_section(energy) * NH_PER_AV * a_v)
     return jnp.where(below, t_xray, t_optical)
-
-
-def jax_sigmoid(x: jnp.ndarray) -> jnp.ndarray:
-    """Numerically-stable logistic sigmoid."""
-    return 0.5 * (1.0 + jnp.tanh(0.5 * x))

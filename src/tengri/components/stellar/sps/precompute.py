@@ -43,6 +43,7 @@ from tengri.utils.band_projection import BandSpec, project_bands
 from tengri.utils.cosmology import DEFAULT_COSMO
 from tengri.utils.filter_convention import FilterConvention
 from tengri.utils.grid_interp import (
+    _vectorized_interp,
     preintegrate_grid,
     transpose_templates,
 )
@@ -60,52 +61,6 @@ AXIS_PARAMS: tuple[str, ...] = ("met_logzsol",)
 
 # numpy >= 2.0 uses trapezoid; older versions used trapz
 _np_trapezoid = np.trapezoid if hasattr(np, "trapezoid") else np.trapz
-
-
-def _vectorized_interp(
-    xp_target: np.ndarray, xp_source: np.ndarray, yp_source: np.ndarray
-) -> np.ndarray:
-    """Vectorized linear interpolation: all (met, age) SSPs at once.
-
-    Replaces the inner ``for m in n_met: for a in n_age: np.interp(...)``
-    double loop with a single vectorized NumPy operation.  Computes
-    interpolation indices and weights once, then applies via fancy indexing.
-
-    Parameters
-    ----------
-    xp_target : array, shape (n_target,)
-        Target x-coordinates (e.g. filter wavelengths).
-    xp_source : array, shape (n_source,)
-        Source x-coordinates (must be sorted ascending).
-    yp_source : array, shape (..., n_source)
-        Source y-values; the leading axes are the templates, e.g. (n_met, n_age) or
-        (n_met, n_alpha, n_age) on a grid with an [alpha/Fe] axis.
-
-    Returns
-    -------
-    array, shape (..., n_target)
-        Interpolated values, with out-of-bounds set to 0.
-
-    """
-    n_source = len(xp_source)
-
-    # Compute interpolation indices and fractional weights once
-    idx = np.searchsorted(xp_source, xp_target) - 1
-    idx = np.clip(idx, 0, n_source - 2)
-
-    dx = xp_source[idx + 1] - xp_source[idx]
-    # Guard against zero-width bins (shouldn't happen with sorted grids)
-    dx = np.where(dx > 0, dx, 1.0)
-    frac = (xp_target - xp_source[idx]) / dx
-
-    # Vectorized gather over the template axes via fancy indexing on the last axis
-    result = (1.0 - frac) * yp_source[..., idx] + frac * yp_source[..., idx + 1]
-
-    # Zero out-of-bounds (left and right)
-    oob = (xp_target < xp_source[0]) | (xp_target > xp_source[-1])
-    result[..., oob] = 0.0
-
-    return result
 
 
 class PhotometricPrecomputation(NamedTuple):

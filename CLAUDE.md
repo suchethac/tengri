@@ -1,5 +1,7 @@
 # Claude Code Instructions for tengri
 
+**Read `AGENTS.md` first.** It holds the route of a change, the fix discipline, the evidence a PR carries and the maintainer's standing rulings. This file holds the code conventions.
+
 ## Project overview
 
 Differentiable SED fitting code in JAX. Models galaxy star formation histories as IFT correlated fields with PSD-governed burstiness priors. Builds on DSPS for the cosmology, metallicity weights, surviving-mass fractions and the SSP grid format; the composite-stellar-population integral on the default path is tengri's own CIC kernel (`sfh={'age_kernel': 'cic'}`), with DSPS's histogram kernel available as `'dsps'` for cross-code parity (#1727).
@@ -237,8 +239,8 @@ model = SEDModel.build(
   shock emission as a **separate additive** component that composes with any
   photoionized `neb` backend (both on at once). `shock={'norm': 'frac' |
   'lhalpha', 'abundance': ..., 'component': ..., 'frac'/'log_lhalpha'/
-  'velocity'/...: prior}`. `'frac'` (default) scales the galaxy Hα (bit-exact
-  with the legacy `shock_emission`); `'lhalpha'` sets an absolute
+  'velocity'/...: prior}`. `'frac'` (default) scales the galaxy Hα (the `ShockNebular`
+  frac branch in `components/nebular/shock_model.py` is the one implementation); `'lhalpha'` sets an absolute
   `shock_log_lhalpha` (decoupled from the SFR — for AGN NLR/outflow shocks).
   `shock={'type':'none'}` disables. `'all_params':FREE` frees only the params
   with declared priors and warns about the Fixed-only rest; explicit priors
@@ -562,9 +564,9 @@ Every new issue and PR MUST be labelled. Pick at minimum **one area:** label; ad
 
 Do **not** add: per-component labels (`area:cue`, `area:skirtor`) — too granular; `priority:*` — decays; `area:registry` — covered by title + `type:refactor`.
 
-## qmd search (MANDATORY before reading files)
+## qmd search (only where a qmd index of this repository is set up)
 
-Search qmd first using `collections: ["tengri"]` before reading any file. Fall back to Read/Glob/Grep only if qmd returns insufficient results.
+If your environment has a qmd MCP server with a `tengri` collection, search it first using `collections: ["tengri"]` and fall back to Read/Glob/Grep when it returns too little. Without one, use Read/Glob/Grep directly.
 
 ## References
 

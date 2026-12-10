@@ -147,8 +147,7 @@ class TestParamMapDeltas:
         spec = Parameters(redshift=0.05)
         model = SEDModel(spec, synthetic_ssp_wide)
 
-        # If we got here, the refactoring worked (no mutation during init)
-        # The param_map is now frozen, so we can't check intermediate state
+        assert isinstance(model._init_sfh(spec), dict)
         assert isinstance(model._param_map, MappingProxyType)
 
     def test_model_with_agn_builds(self, synthetic_ssp_wide):

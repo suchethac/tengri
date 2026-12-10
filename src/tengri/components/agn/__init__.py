@@ -78,7 +78,6 @@ from tengri.components.agn.grahsp import (
     GRAHSPSEDComponentConfig,
     compute_grahsp_sed,
     evaluate_grahsp_agn,
-    grahsp,
     load_grahsp_templates,
 )
 from tengri.components.agn.kd18_disc_model import KD18Disc
@@ -164,7 +163,6 @@ __all__ = [
     "fritz_sed",
     "get_feltre_backend",
     "get_synthesizer_nlr_backend",
-    "grahsp",
     "kubota_done_disc",
     "kubota_done_full_agn",
     "load_grahsp_templates",

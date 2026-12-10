@@ -177,7 +177,8 @@ class TestAgeKernelRejectsBadInput:
         w = _age_marginal(
             _build(synthetic_ssp_wide, age_kernel="cic", field={"all_params": Fixed(DEFAULT)})
         )
-        assert np.all(np.isfinite(w))
+        assert np.all(w >= 0.0)
+        assert w.sum() == pytest.approx(1.0)
 
     def test_field_default_still_builds(self, synthetic_ssp_wide):
         """Auto-select on the field path resolves to the default 'cic' kernel (#2684)."""

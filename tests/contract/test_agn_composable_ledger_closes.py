@@ -110,10 +110,15 @@ def _templates(sel):
     ).templates
 
 
-def _evaluate(wave, sel, params, *, ledger, x64=True, strict=True):
-    """The runner on ``wave`` (jitted, libraries threaded); ``strict=False`` as the component
-    calls it, with the full declared parameter set."""
-    templates = _templates(sel)
+@functools.cache
+def _runner(sel_items, static_items, ledger, strict, x64):
+    """The jitted runner for one static configuration, compiled once per key.
+
+    The key is everything the closure captures: the block selectors, the string-valued
+    parameters, the ledger and strict flags, and the evaluation dtype mode (a float32 arm must
+    not reuse a float64 trace). Numeric parameters and the grid are traced arguments.
+    """
+    sel, static = dict(sel_items), dict(static_items)
 
     def run(w, p, ts):
         return composable_agn_l_nu(
@@ -127,16 +132,23 @@ def _evaluate(wave, sel, params, *, ledger, x64=True, strict=True):
             **p,
         )
 
+    # The grid is an argument, not a closed-over constant: a dense grid baked into the graph
+    # is copied by the compiler's constant folding (gigabytes on the 400k-node reference).
+    return jax.jit(lambda w, q, ts: run(w, {**q, **static}, ts))
+
+
+def _evaluate(wave, sel, params, *, ledger, x64=True, strict=True):
+    """The runner on ``wave`` (jitted, libraries threaded); ``strict=False`` as the component
+    calls it, with the full declared parameter set."""
+    templates = _templates(sel)
     p = {k: v if isinstance(v, str) else jnp.asarray(v) for k, v in params.items()}
     static = {k: v for k, v in p.items() if isinstance(v, str)}
     traced = {k: v for k, v in p.items() if not isinstance(v, str)}
+    fn = _runner(tuple(sorted(sel.items())), tuple(sorted(static.items())), ledger, strict, x64)
     with jax.enable_x64(x64):
         # The grid carries the evaluation dtype: the runner picks its float32 reference
         # luminosity off it.
         wave = jnp.asarray(np.asarray(wave), dtype=jnp.float64 if x64 else jnp.float32)
-        # The grid is an argument, not a closed-over constant: a dense grid baked into the graph
-        # is copied by the compiler's constant folding (gigabytes on the 400k-node reference).
-        fn = jax.jit(lambda w, q, ts: run(w, {**q, **static}, ts))
         sed, comps = fn(wave, traced, templates)
         return np.asarray(sed), {k: np.asarray(v) for k, v in comps.items()}
 
@@ -290,8 +302,6 @@ _CONSERVING_DISCS = sorted(set(AGN_BLOCKS["disc"]) - NON_CONSERVING_DISCS)
 #: block must integrate to its nominal power to 1e-6, so C2's closure on the measured power
 #: cannot hide a normalization bug.
 _PINNED_NORMALIZATION = {
-    # #3106: normalized on the log-log integral of its nodes, resampled linearly.
-    ("disc", "richards2006"): 1.220e-4,
     # #3107: the toy Nenkova torus.
     ("torus", "nenkova"): 2.091e-4,
 }
