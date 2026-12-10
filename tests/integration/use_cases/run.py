@@ -34,6 +34,7 @@ from tests.integration.use_cases.cases import CASES, FREE, UseCase
 REPO = Path(__file__).resolve().parents[3]
 PULL_PERCENTILES = (16, 50, 84)
 PULL_BAR = 4.0
+INERT_BAR = 1e-3
 CHI2_QUANTILE = 0.999
 KILL_WAIT_S = 60
 KILL_CODES = (-9, 137)
@@ -117,8 +118,24 @@ def _nb07_joint() -> dict:
     }
 
 
-#: Model configurations copied from docs/spine notebooks 06 and 07 (not tengri recipes).
-NOTEBOOK_RECIPES = {"nb06_spectrum": _nb06_spectrum, "nb07_joint": _nb07_joint}
+def _sf_photometry(**changes) -> dict:
+    from tengri import recipes
+
+    return {**recipes.star_forming_photometry(), **changes}
+
+
+def _met_ramp() -> dict:
+    from tengri import FREE as SENTINEL
+
+    return _sf_photometry(met={"type": "ramp", "logzsol_0": SENTINEL, "logzsol_final": SENTINEL})
+
+
+#: Model configurations copied from docs/spine notebooks, or composed from tengri recipes.
+NOTEBOOK_RECIPES = {
+    "nb06_spectrum": _nb06_spectrum,
+    "nb07_joint": _nb07_joint,
+    "met_ramp": _met_ramp,
+}
 
 
 def _wave_obs(case: UseCase):
@@ -200,7 +217,30 @@ def _probe(case: UseCase, sed, fitter, truth: dict) -> dict:
         probe["fast_vs_exact"] = _fast_vs_exact(case, fitter.model, truth)
     if "balmer_ratio" in case.extra:
         probe["balmer_ratio"] = _balmer_ratio(sed, truth)
+    prefixes = [e.split(":", 1)[1] for e in case.extra if e.startswith("inert:")]
+    if prefixes:
+        probe["inert"] = _inert(sed, fitter, truth, prefixes)
     return probe
+
+
+def _inert(sed, fitter, truth: dict, prefixes: list[str]) -> dict:
+    """Per free parameter: the Fitter objective's gradient at the truth, and the photometry
+    response when the parameter moves from its 16th to its 84th prior percentile."""
+    import jax
+
+    loss_fn = fitter._get_or_build_loss_fn()
+    std = _standardized(fitter, truth)
+    base = np.asarray(sed.predict_photometry(truth))
+    out = {}
+    for prefix in prefixes:
+        for p in [q for q in sed.spec.free_params if q.startswith(prefix)]:
+            grad = jax.grad(lambda x, p=p: loss_fn({**std, p: x}, fitter._data_args))(std[p])
+            dist = sed.spec.get_distribution(p)
+            q16, q84 = (float(dist.lo + f * (dist.hi - dist.lo)) for f in (0.16, 0.84))
+            moved = [np.asarray(sed.predict_photometry({**truth, p: v})) for v in (q16, q84)]
+            change = max(float(np.max(np.abs(m - base) / np.abs(base))) for m in moved)
+            out[p] = {"grad": float(grad), "photometry_rel_change": change}
+    return out
 
 
 def _fast_vs_exact(case: UseCase, fast, truth: dict) -> dict:
@@ -407,6 +447,7 @@ def _record(
         "approx_declined": body.get("approx_declined", {}),
         "fast_vs_exact": body.get("fast_vs_exact", {}),
         "balmer_ratio": body.get("balmer_ratio"),
+        "inert": body.get("inert", {}),
         "seeds": seed_records,
         "max_abs_pull": _max_abs_pull(seed_records),
         "mean_pull": _mean_pull(seed_records),
@@ -496,6 +537,14 @@ def check_fit(record: dict, case: UseCase) -> list[str]:
     ratio = record.get("balmer_ratio")
     if "balmer_ratio" in case.extra and not 2.7 <= ratio <= 3.0:
         problems.append(f"{name}: dust-free Halpha/Hbeta {ratio:.3g} outside 2.7-3.0")
+    for param, bars in record.get("inert", {}).items():
+        if not (math.isfinite(bars["grad"]) and bars["grad"] != 0.0):
+            problems.append(f"{name}: {param} is inert: gradient {bars['grad']!r} at the truth")
+        if not bars["photometry_rel_change"] > INERT_BAR:
+            problems.append(
+                f"{name}: {param} is inert: photometry changes {bars['photometry_rel_change']:.3g}"
+                f" over the 16-84 percentile range, bar {INERT_BAR}"
+            )
     if base:
         cpu, rss = record["cpu_seconds"], record["peak_rss_gb"]
         if cpu > 3 * base.cpu_seconds:

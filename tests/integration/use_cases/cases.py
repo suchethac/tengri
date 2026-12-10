@@ -147,4 +147,22 @@ CASES = (
         baseline=Baseline(cpu_seconds=275.5, peak_rss_gb=4.90, map_iters=47),
         posterior_xfail_issue=3719,
     ),
+    UseCase(
+        "nebular_lines",
+        "star_forming_photometry",
+        SDSS,
+        0.1,
+        overrides={"neb": {"type": "cloudy", "logZ_gas": FREE, "logU": FREE}},
+        extra=("balmer_ratio",),
+        baseline=Baseline(cpu_seconds=878.6, peak_rss_gb=7.93, map_iters=56),
+    ),
+    UseCase(
+        "metallicity_history",
+        "met_ramp",
+        UV_TO_MIR,
+        0.1,
+        extra=("inert:met_",),
+        baseline=Baseline(cpu_seconds=1287.9, peak_rss_gb=3.90, map_iters=55),
+        posterior_xfail_issue=3719,
+    ),
 )
