@@ -40,7 +40,7 @@ Physical insight made obvious:
 - **Green valley** (intermediate): transitional populations; sparse in modern
   surveys due to fast quenching timescales
 
-.. GENERATED FROM PYTHON SOURCE LINES 25-169
+.. GENERATED FROM PYTHON SOURCE LINES 25-170
 
 
 
@@ -50,8 +50,19 @@ Physical insight made obvious:
    :class: sphx-glr-single-img
 
 
+.. rst-class:: sphx-glr-script-out
+
+ .. code-block:: none
+
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:533: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
 
 
+
+
+
+
+|
 
 .. code-block:: Python
 
@@ -153,7 +164,8 @@ Physical insight made obvious:
         m_r_mags = np.empty(n_samples)
 
         for i, log_sfr in enumerate(log_sfr_grid):
-            params = {**baseline, "log_total_mass": 10.0}
+            # Every parameter is Fixed in build_model, including log_total_mass = 10.0
+            params = dict(baseline)
 
             # Compute photometry: [u, r]
             flux = _flux(model, params)
@@ -199,6 +211,11 @@ Physical insight made obvious:
 
     fig.tight_layout()
     plt.savefig("plot_red_sequence_blue_cloud.png", dpi=150, bbox_inches="tight")
+
+
+.. rst-class:: sphx-glr-timing
+
+   **Total running time of the script:** (0 minutes 7.078 seconds)
 
 
 .. _sphx_glr_download_auto_examples_photometry_plot_red_sequence_blue_cloud.py:
