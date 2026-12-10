@@ -205,6 +205,36 @@ def integral_spy(monkeypatch):
     return calls
 
 
+@pytest.fixture(scope="module")
+def radio_table_model():
+    """One free-shape radio table model per key, for the tests that read it without a spy."""
+    memo: dict[str, object] = {}
+
+    def get(key):
+        if key not in memo:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                memo[key] = _radio_model(key, _wavepre(), free=True)
+        return memo[key]
+
+    return get
+
+
+@pytest.fixture(scope="module")
+def xray_table_model():
+    """One free-shape X-ray table model per key, for the tests that read it without a spy."""
+    memo: dict[str, object] = {}
+
+    def get(key):
+        if key not in memo:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                memo[key] = _xray_model(key, _wavepre(), free=True)
+        return memo[key]
+
+    return get
+
+
 @pytest.mark.parametrize("key", _wired())
 def test_free_shape_builds_registry_lookup_and_predict_does_not_integrate(
     key, resolve_spy, integral_spy
@@ -428,11 +458,13 @@ def test_radio_free_shape_builds_term_table_and_predict_does_not_integrate(
 
 
 @pytest.mark.parametrize("key", sorted(RADIO_SHAPE_PRIORS))
-def test_radio_free_shape_term_matches_dense_precomp_within_1e3(key, integral_spy, monkeypatch):
+def test_radio_free_shape_term_matches_dense_precomp_within_1e3(
+    key, radio_table_model, integral_spy, monkeypatch
+):
     """The radio term from its shape table against the same model's per-call integral."""
+    table_model = radio_table_model(key)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        table_model = _radio_model(key, _wavepre(), free=True)
         dense_model = _radio_model(key, _wavepre(), free=True)
     assert _term_shape_table(table_model) is not None, "the registry table was not engaged"
     for seed in (11, 12, 13):
@@ -445,10 +477,8 @@ def test_radio_free_shape_term_matches_dense_precomp_within_1e3(key, integral_sp
 
 
 @pytest.mark.parametrize("key", sorted(RADIO_SHAPE_PRIORS))
-def test_radio_free_shape_term_has_finite_nonzero_gradients(key):
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        model = _radio_model(key, _wavepre(), free=True)
+def test_radio_free_shape_term_has_finite_nonzero_gradients(key, radio_table_model):
+    model = radio_table_model(key)
     params = dict(model.spec.sample(jax.random.PRNGKey(11)))
     free = {k: v for k, v in params.items() if k in model.spec.free_params}
     fixed = {k: v for k, v in params.items() if k not in free}
@@ -584,11 +614,13 @@ def test_xray_free_shape_builds_term_table_and_predict_does_not_integrate(
 
 
 @pytest.mark.parametrize("key", sorted(XRAY_SHAPE_PRIORS))
-def test_xray_free_shape_term_matches_dense_precomp_within_1e3(key, integral_spy, monkeypatch):
+def test_xray_free_shape_term_matches_dense_precomp_within_1e3(
+    key, xray_table_model, integral_spy, monkeypatch
+):
     """The X-ray term from its shape tables against the same model's per-call integral."""
+    table_model = xray_table_model(key)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        table_model = _xray_model(key, _wavepre(), free=True)
         dense_model = _xray_model(key, _wavepre(), free=True)
     assert _xray_term_table(table_model) is not None, "the registry table was not engaged"
     for seed in (11, 12, 13):
@@ -601,10 +633,8 @@ def test_xray_free_shape_term_matches_dense_precomp_within_1e3(key, integral_spy
 
 
 @pytest.mark.parametrize("key", sorted(XRAY_SHAPE_PRIORS))
-def test_xray_free_shape_term_has_finite_nonzero_gradients(key):
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        model = _xray_model(key, _wavepre(), free=True)
+def test_xray_free_shape_term_has_finite_nonzero_gradients(key, xray_table_model):
+    model = xray_table_model(key)
     params = dict(model.spec.sample(jax.random.PRNGKey(11)))
     free = {k: v for k, v in params.items() if k in model.spec.free_params}
     fixed = {k: v for k, v in params.items() if k not in free}
