@@ -48,8 +48,13 @@ def fitted_eline_model():
     model = types.SimpleNamespace(
         spec=model_spec,
         wave_obs=wave,
-        line_design=lambda params, lines, sigma, delta_v: line_columns(
-            wave, lines, 2000.0, params.get("redshift", 0.0), sigma, delta_v
+        line_design=lambda params, lines, sigma, delta_v, *, fixed_values=None: line_columns(
+            wave,
+            lines,
+            2000.0,
+            {**(fixed_values or {}), **params}.get("redshift", 0.0),
+            sigma,
+            delta_v,
         ),
         predict_spectrum=lambda params, w=None, **kwargs: jnp.ones(len(wave)),
         observation=types.SimpleNamespace(spectroscopy=cfg, line_treatment=line, photometry=None),
