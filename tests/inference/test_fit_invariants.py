@@ -6,22 +6,24 @@ Three statements about a sampled fit, not about one component:
 1. With a flat likelihood (every band carries no information) the posterior is the prior.
 2. The same PRNG key reproduces every draw bit for bit, and a different key samples the
    same posterior.
-3. An upper-limit band is pulled below its limit, and removing that band from the
-   likelihood moves its prediction back above the limit.
+3. A fit with a censored band equals the fit in which that band carries no information,
+   reweighted by the censored-likelihood factor of that band.
 
-Sampler budget: NUTS, 4 chains of 500 post-warmup draws, 300 warmup, shared by every fit.
+Sampler budget: NUTS, 4 chains, 300 warmup. The identity fits draw 1500 per chain, the
+key-reproducibility fits 500.
 """
 
 from __future__ import annotations
 
 import jax
+import jax.numpy as jnp
 import numpy as np
 import pytest
 
 from tengri import Data, Fixed, ForwardModel, Parameters, SEDModel, Uniform
 from tengri.analysis.diagnostics.autocorrelation import chain_matrix
 from tengri.inference.sampling.health import summed_chain_ess
-from tengri.observation.noise import DETECTED, UPPER_LIMIT
+from tengri.observation.noise import DETECTED, UPPER_LIMIT, censored_neg_log_likelihood
 
 N_CHAINS = 4
 FIT = dict(
@@ -135,7 +137,7 @@ def prior_discrepancies(chains, lo, hi, *, ess, k=K):
 @pytest.fixture(scope="module")
 def prior_fit(forward, mock_flux):
     no_info = np.full_like(mock_flux, NO_INFORMATION)
-    return forward.fit(mock_flux, no_info, key=jax.random.PRNGKey(0), **FIT)
+    return forward.fit(mock_flux, no_info, key=jax.random.PRNGKey(0), **LONG)
 
 
 def test_flat_likelihood_fit_returns_prior(model, prior_fit):
@@ -206,24 +208,16 @@ def test_other_key_gives_other_draws_same_posterior(model, key_fits):
         )
 
 
-# ── Test 5: an upper limit is respected ───────────────────────────────────────
+# ── Test 5: a censored band is an importance reweighting ─────────────────────
 
-#: Band that carries the upper limit, and the limit as a fraction of its true flux.
+#: Band declared an upper limit. Its detections-free control fit is the reference.
 LIMIT_BAND = 2
-LIMIT_FRAC = 0.3
-
-
-@pytest.fixture(scope="module")
-def limit_data(truth_flux, mock_flux, informative_noise):
-    """Two detections and one upper limit at 0.3 of the true flux (3-sigma convention)."""
-    limit = LIMIT_FRAC * truth_flux[LIMIT_BAND]
-    flux = np.array(mock_flux)
-    noise = np.array(informative_noise)
-    flux[LIMIT_BAND] = limit
-    noise[LIMIT_BAND] = limit / 3.0
-    censor = np.full(flux.shape, DETECTED, dtype=np.int32)
-    censor[LIMIT_BAND] = UPPER_LIMIT
-    return limit, flux, noise, censor
+#: Relative errors on the two detected bands, loose so the band-2 predictive is broad.
+LOOSE_FRAC = 0.3
+#: Kish effective sample size below which the reweighted comparison has no power.
+MIN_KISH = 100.0
+#: Draws per chain for the fits behind the identity, so every ESS is large enough.
+LONG = dict(FIT, n_samples=1500)
 
 
 def _predicted_band(model, samples, band):
@@ -233,49 +227,193 @@ def _predicted_band(model, samples, band):
     return np.asarray(predict(batch))[:, band]
 
 
-@pytest.fixture(scope="module")
-def limit_fits(model, forward, limit_data):
-    """The limit fit, and the control in which the limit band carries no information."""
-    _, flux, noise, censor = limit_data
-    limited = forward.fit(
-        Data(photometry=(flux, noise), censor=censor), key=jax.random.PRNGKey(5), **FIT
-    )
-    no_band = noise.copy()
-    no_band[LIMIT_BAND] = NO_INFORMATION
-    removed = forward.fit(
-        Data(
-            photometry=(flux, no_band),
-            censor=np.full(flux.shape, DETECTED, dtype=np.int32),
-        ),
-        key=jax.random.PRNGKey(5),
-        **FIT,
-    )
-    return limited, removed
+def _censor_log_factor(f, limit, sigma):
+    """Log of the production censored-likelihood factor of one upper-limit band, per draw.
 
-
-def test_upper_limit_pulls_prediction_below_limit(model, limit_data, limit_fits):
-    """With the limit in the likelihood, the predicted band flux sits below the limit.
-
-    The censored likelihood gives the Gaussian CDF of (limit - model) / sigma, which
-    fixes no exact posterior mass above the limit, so this is a judgment: the median
-    is below the limit and at least 90 percent of draws are below 1.5 times it.
+    Calls :func:`censored_neg_log_likelihood`, the function the fitter uses for a censored
+    band, on a one-band vector per draw. The factor is ``Phi((limit - f) / sigma)``.
     """
-    limit = limit_data[0]
-    limited, _ = limit_fits
-    pred = _predicted_band(model, limited.samples, LIMIT_BAND)
-    below = float(np.mean(pred < 1.5 * limit))
-    assert np.median(pred) < limit, (
-        f"median predicted flux {np.median(pred):.4g} is not below the limit {limit:.4g}"
-    )
-    assert below >= 0.9, f"only {below:.3f} of draws lie below 1.5 x the limit"
+
+    def one(fi):
+        return -censored_neg_log_likelihood(
+            jnp.array([limit]),
+            jnp.array([sigma]),
+            jnp.array([fi]),
+            jnp.array([UPPER_LIMIT], dtype=jnp.int32),
+        )
+
+    return np.asarray(jax.vmap(one)(jnp.asarray(f)))
 
 
-def test_removing_the_limit_releases_the_prediction(model, limit_data, limit_fits):
-    """Control: the same data without the limit band predicts flux above that limit."""
-    limit = limit_data[0]
-    _, removed = limit_fits
-    pred = _predicted_band(model, removed.samples, LIMIT_BAND)
-    assert np.median(pred) > limit, (
-        f"without the limit the median prediction {np.median(pred):.4g} does not "
-        f"exceed the limit {limit:.4g}, so the limit is not what pulls the model down"
+def _normalized(logw):
+    w = np.exp(logw - logw.max())
+    return w / w.sum()
+
+
+def _kish(w):
+    """Kish effective sample size of normalized weights: (sum w)^2 / sum w^2, with sum w = 1."""
+    return 1.0 / np.sum(w**2)
+
+
+def _weighted_sd(x, w):
+    mean = np.sum(w * x)
+    return np.sqrt(np.sum(w * (x - mean) ** 2))
+
+
+def _reweighted_z(x_c, ess_c, x_u, ess_u, w):
+    """Standardized gap between the weighted control mean and the limited-fit mean.
+
+    The weighted control has Kish ESS ``k``. Its ESS is scaled by the ESS fraction of the
+    control draws, ``ess_w = k * ess_c / N_c``, so the standard error of its weighted mean is
+    ``sd_w / sqrt(ess_w)``. The limited fit has standard error ``sd_u / sqrt(ess_u)``. The
+    returned value is the gap divided by the quadrature sum of the two errors.
+    """
+    n_c = np.size(x_c)
+    ess_w = _kish(w) * ess_c / n_c
+    mean_w = np.sum(w * x_c)
+    se_c = _weighted_sd(x_c, w) / np.sqrt(ess_w)
+    se_u = np.std(x_u, ddof=1) / np.sqrt(ess_u)
+    return abs(mean_w - np.mean(x_u)) / np.hypot(se_c, se_u)
+
+
+def _ess_of(x, name):
+    return summed_chain_ess(chain_matrix(np.asarray(x), N_CHAINS), name)
+
+
+@pytest.fixture(scope="module")
+def loose_detections(truth_flux):
+    """Two loose detections (30 percent errors) and the band-2 slot, which is replaced."""
+    rng = np.random.default_rng(1)
+    noise = LOOSE_FRAC * truth_flux
+    flux = truth_flux * (1.0 + LOOSE_FRAC * rng.standard_normal(truth_flux.shape))
+    return flux, noise
+
+
+@pytest.fixture(scope="module")
+def control_fit(forward, loose_detections, truth_flux):
+    """Control C: band 2 carries no information (noise 1e30), the two detections do."""
+    flux, noise = loose_detections
+    flux = np.array(flux)
+    noise = np.array(noise)
+    flux[LIMIT_BAND] = truth_flux[LIMIT_BAND]
+    noise[LIMIT_BAND] = NO_INFORMATION
+    data = Data(photometry=(flux, noise), censor=np.full(flux.shape, DETECTED, dtype=np.int32))
+    return forward.fit(data, key=jax.random.PRNGKey(5), **LONG)
+
+
+@pytest.fixture(scope="module")
+def limit_setup(model, control_fit, loose_detections):
+    """The limit L is the median of C's band-2 predictive, with sigma = L / 3."""
+    limit = float(np.median(_predicted_band(model, control_fit.samples, LIMIT_BAND)))
+    flux, noise = loose_detections
+    flux = np.array(flux)
+    noise = np.array(noise)
+    flux[LIMIT_BAND] = limit
+    noise[LIMIT_BAND] = limit / 3.0
+    censor = np.full(flux.shape, DETECTED, dtype=np.int32)
+    censor[LIMIT_BAND] = UPPER_LIMIT
+    return limit, limit / 3.0, flux, noise, censor
+
+
+@pytest.fixture(scope="module")
+def limited_fit(forward, limit_setup):
+    """Fit U: the same detections, with band 2 declared an upper limit at L."""
+    _, _, flux, noise, censor = limit_setup
+    data = Data(photometry=(flux, noise), censor=censor)
+    return forward.fit(data, key=jax.random.PRNGKey(5), **LONG)
+
+
+@pytest.fixture(scope="module")
+def control_predictive(model, control_fit):
+    return _predicted_band(model, control_fit.samples, LIMIT_BAND)
+
+
+@pytest.fixture(scope="module")
+def weights(control_predictive, limit_setup):
+    limit, sigma = limit_setup[0], limit_setup[1]
+    return _normalized(_censor_log_factor(control_predictive, limit, sigma))
+
+
+def _quantities(model, fit, predictive):
+    """Free parameters and the band-2 flux, one array per quantity, for one fit."""
+    out = {name: np.ravel(np.asarray(fit.samples[name])) for name in model.spec.free_params}
+    out["band2_flux"] = predictive
+    return out
+
+
+def test_censored_fit_is_the_reweighted_control(
+    model, control_fit, control_predictive, limited_fit, limit_setup, weights
+):
+    """U's posterior equals C's reweighted by the censored factor, for every quantity.
+
+    The Kish ESS of the weights must be at least ``MIN_KISH``, or the comparison has no
+    power and the test fails rather than passing trivially.
+    """
+    kish = _kish(weights)
+    assert kish >= MIN_KISH, f"Kish ESS {kish:.1f} below {MIN_KISH:.0f}: no power"
+    u_pred = _predicted_band(model, limited_fit.samples, LIMIT_BAND)
+    c_q = _quantities(model, control_fit, control_predictive)
+    u_q = _quantities(model, limited_fit, u_pred)
+    for name in c_q:
+        ess_c = _ess_of(c_q[name], name)
+        ess_u = _ess_of(u_q[name], name)
+        z = _reweighted_z(c_q[name], ess_c, u_q[name], ess_u, weights)
+        assert z < K, (
+            f"{name}: reweighted control vs limited fit differ by {z:.2f} combined SE "
+            f"(Kish ESS {kish:.1f}, ESS_C {ess_c:.0f}, ESS_U {ess_u:.0f})"
+        )
+
+
+def test_limit_moves_the_predictive_fraction(
+    model, control_predictive, limited_fit, limit_setup, weights
+):
+    """The fraction of U's band-2 draws above L is the reweighted control fraction.
+
+    The control has about half its predictive above L by construction. U must sit below
+    that by more than K binomial standard errors, and match the weighted fraction.
+    """
+    limit = limit_setup[0]
+    u_pred = _predicted_band(model, limited_fit.samples, LIMIT_BAND)
+    ess_c = _ess_of(control_predictive, "band2_flux")
+    ess_u = _ess_of(u_pred, "band2_flux")
+    n_c = control_predictive.size
+    above_c = control_predictive > limit
+    p_c = float(np.mean(above_c))
+    p_u = float(np.mean(u_pred > limit))
+    p_w = float(np.sum(weights * above_c))
+    se_c = np.sqrt(p_c * (1 - p_c) / ess_c)
+    se_u = np.sqrt(p_u * (1 - p_u) / ess_u)
+    assert p_c - p_u > K * np.hypot(se_c, se_u), (
+        f"fraction above L: control {p_c:.3f}, limited {p_u:.3f}: not lower by {K} SE"
     )
+    ess_w = _kish(weights) * ess_c / n_c
+    se_w = np.sqrt(p_w * (1 - p_w) / ess_w)
+    assert abs(p_u - p_w) < K * np.hypot(se_w, se_u), (
+        f"limited fraction {p_u:.3f} vs weighted control {p_w:.3f}: differ beyond {K} SE"
+    )
+
+
+def test_wrong_limit_reweighting_disagrees(
+    model, control_fit, control_predictive, limited_fit, limit_setup
+):
+    """Control: reweighting with a limit at 2 L (and sigma 2 L / 3) must disagree with U.
+
+    This shows the identity checker can fail. The same draws, pure numpy on existing
+    arrays, no fit.
+    """
+    limit, sigma = limit_setup[0], limit_setup[1]
+    wrong = _normalized(_censor_log_factor(control_predictive, 2.0 * limit, 2.0 * sigma))
+    u_pred = _predicted_band(model, limited_fit.samples, LIMIT_BAND)
+    c_q = _quantities(model, control_fit, control_predictive)
+    u_q = _quantities(model, limited_fit, u_pred)
+    zs = {
+        name: _reweighted_z(
+            c_q[name],
+            _ess_of(c_q[name], name),
+            u_q[name],
+            _ess_of(u_q[name], name),
+            wrong,
+        )
+        for name in c_q
+    }
+    assert any(z > K for z in zs.values()), f"wrong limit still agrees everywhere: {zs}"
