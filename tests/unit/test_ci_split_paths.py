@@ -454,3 +454,62 @@ class TestContractWorkflowSplit:
             if e["shard"] in ("contract-heavy", "contract-redshift"):
                 own.update(pathlib.PurePosixPath(p).name for p in e["paths"].split())
         assert excluded == own
+
+
+class TestCiSplitExclude:
+    """--exclude leaves named basenames out of every part."""
+
+    def _tree(self, tmp_path: pathlib.Path) -> tuple[pathlib.Path, list[str]]:
+        root = tmp_path / "tests"
+        (root / "sub").mkdir(parents=True)
+        names = [f"test_{i:02d}.py" for i in range(9)]
+        for name in names:
+            (root / name).touch()
+        (root / "sub" / "test_nested.py").touch()
+        return root, [*names, "sub/test_nested.py"]
+
+    def test_excluded_names_appear_in_no_part_and_the_rest_is_covered(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        root, all_paths = self._tree(tmp_path)
+        excluded = ["test_01.py", "test_07.py", "test_nested.py"]
+        parts = []
+        for part in range(1, 4):
+            res = _run(
+                "--root",
+                str(root),
+                "--pattern",
+                "**/test_*.py",
+                "--part",
+                str(part),
+                "--of",
+                "3",
+                "--join",
+                "--exclude",
+                ",".join(excluded),
+            )
+            assert res.returncode == 0, res.stderr
+            parts.append(res.stdout.split())
+        union = [p for part in parts for p in part]
+        assert len(union) == len(set(union)), "a file landed in two parts"
+        names = {pathlib.PurePosixPath(p).name for p in union}
+        assert names == {pathlib.PurePosixPath(p).name for p in all_paths} - set(excluded)
+        assert not names & set(excluded)
+
+    def test_a_name_that_matches_no_file_is_ignored(self, tmp_path: pathlib.Path) -> None:
+        root, all_paths = self._tree(tmp_path)
+        res = _run(
+            "--root",
+            str(root),
+            "--pattern",
+            "**/test_*.py",
+            "--part",
+            "1",
+            "--of",
+            "1",
+            "--join",
+            "--exclude",
+            "test_does_not_exist.py",
+        )
+        assert res.returncode == 0, res.stderr
+        assert len(res.stdout.split()) == len(all_paths)
