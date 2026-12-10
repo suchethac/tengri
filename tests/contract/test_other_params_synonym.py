@@ -172,15 +172,25 @@ def test_radio_sf_subblock_other_params_matches_all_params():
 
 def test_radio_agn_subblock_other_params_matches_all_params():
     """``other_params`` inside the nested ``radio={'agn': {...}}`` sub-block."""
+    # An AGN must be in the build: the radio AGN jet reads nothing without one (#3750).
+    agn = {
+        "type": "composable",
+        "all_params": Fixed(DEFAULT),
+        "log_lbol": Fixed(13.0),
+        "disc": {"type": "multicolor"},
+        "torus": {"type": "skirtor"},
+    }
     all_kwargs = {
         "redshift": Fixed(0.1),
         "sfh": {"type": "dpl", "all_params": Fixed(DEFAULT)},
         "radio": {"agn": {"type": "dpl", "all_params": FREE}},
+        "agn": agn,
     }
     other_kwargs = {
         "redshift": Fixed(0.1),
         "sfh": {"type": "dpl", "all_params": Fixed(DEFAULT)},
         "radio": {"agn": {"type": "dpl", "other_params": FREE}},
+        "agn": agn,
     }
     result = _equivalent(all_kwargs, other_kwargs)
     assert "radio_log_nu_t" in result.free_params

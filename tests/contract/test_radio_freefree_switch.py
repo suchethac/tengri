@@ -40,6 +40,7 @@ import pytest
 from tengri import DEFAULT, FREE, Fixed, SEDModel
 from tengri.components.radio.component import RadioSEDComponentConfig
 from tengri.config.exceptions import ConfigError
+from tengri.parameters.groups import _RADIO_FLAT_PARAMS_BY_MODE
 from tengri.radio import radio_sfr_bell2003
 from tests._radio_band import band_l_ir
 
@@ -91,6 +92,19 @@ def _build_radio_model(ssp, obs, freefree=None, *, sf_type="bell2003"):
     sf_dict = {"type": sf_type}
     if freefree is not None:
         sf_dict["freefree"] = freefree
+    radio = {
+        "sf": sf_dict,
+        "agn": {"type": "powerlaw"},
+        "all_params": FREE,
+    }
+    # Pin only what the selected mode reads: an explicit key it does not read is refused
+    # at build (#3750). bell2003_split reads q_ir alone, so pinning q_ir there would leave
+    # the flat wildcard nothing to free and raise before the ConfigError under test.
+    reads = _RADIO_FLAT_PARAMS_BY_MODE.get(sf_type, frozenset())
+    if "radio_q_ir" in reads and sf_type != "bell2003_split":
+        radio["q_ir"] = Fixed(2.5)
+    if "radio_alpha_sf" in reads:
+        radio["alpha_sf"] = Fixed(0.8)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return SEDModel.build(
@@ -100,13 +114,7 @@ def _build_radio_model(ssp, obs, freefree=None, *, sf_type="bell2003"):
             sfh={"type": "const", "all_params": FREE},
             dust_attenuation={"type": "two_component", "law": "calzetti"},
             dust_emission={"type": "draine_li2014"},
-            radio={
-                "sf": sf_dict,
-                "agn": {"type": "powerlaw"},
-                "all_params": FREE,
-                "q_ir": Fixed(2.5),
-                "alpha_sf": Fixed(0.8),
-            },
+            radio=radio,
         )
 
 
