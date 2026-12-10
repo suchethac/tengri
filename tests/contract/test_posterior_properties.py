@@ -511,19 +511,47 @@ def test_observables_shape_and_exactness(model, posterior, samples):
 
 
 def test_observables_thins_to_n_draws(posterior, model):
-    got = posterior.observables(n_draws=5, key=jax.random.PRNGKey(1))
+    """Thinning returns the full-draw row at each index that ``resample`` selects for the key.
+
+    ``_draws_for_lift`` thins through ``resample``, which draws
+    ``jax.random.choice(key, n, shape=(n_draws,), replace=True)`` indices into the
+    sample block. The returned rows must be the full-draw rows at those indices.
+    """
+    key = jax.random.PRNGKey(1)
+    got = posterior.observables(n_draws=5, key=key)
     assert got.shape == (5, model.observation.photometry.n_filters)
 
+    stored = np.asarray(posterior.samples["sfh_dpl_log_total_mass"])
+    idx = np.asarray(jax.random.choice(key, stored.shape[0], shape=(5,), replace=True))
+    drawn = np.asarray(posterior.resample(key, n=5)["sfh_dpl_log_total_mass"])
+    np.testing.assert_array_equal(drawn, stored[idx])
+    full = np.asarray(posterior.observables())
+    np.testing.assert_allclose(np.asarray(got), full[idx], rtol=1e-12)
 
-def test_observables_fast_is_opt_in_not_default(posterior):
+
+def test_observables_fast_is_opt_in_not_default(posterior, model, monkeypatch):
     """``approx=True`` must be a *different* code path, or the flag is a lie.
 
     On a model built with no ``approx=``, the lean path and the exact path
     coincide numerically — so this pins the CONTRACT (both run, both finite,
-    same shape) rather than asserting a difference that this model cannot show.
+    same shape, same values) rather than asserting a difference this model cannot
+    show. A spy on ``predict_photometry``, the lean path's kernel, shows which path
+    each call took: the exact default must not reach it, and ``approx=True`` must.
     """
+    calls = []
+    lean_kernel = model.predict_photometry
+
+    def spy(params):
+        # Count only: a traced ``params`` kept in this closure would refuse the JIT cache key.
+        calls.append(1)
+        return lean_kernel(params)
+
+    monkeypatch.setattr(model, "predict_photometry", spy)
     exact = posterior.observables(n_draws=4, key=jax.random.PRNGKey(2))
+    assert not calls, "the exact default reached predict_photometry, the lean path"
+
     fast = posterior.observables(n_draws=4, key=jax.random.PRNGKey(2), approx=True)
+    assert calls, "approx=True never reached predict_photometry, so the lean path was not taken"
 
     assert exact.shape == fast.shape
     assert np.all(np.isfinite(exact)) and np.all(np.isfinite(fast))
