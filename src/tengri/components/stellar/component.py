@@ -2039,8 +2039,9 @@ def _inject_edge_knots(fine_age_yr, edges_yr, lo_yr, hi_yr):
     below the edge, whatever the round-off of the node: an edge that is an SSP age node
     is placed by this rule, not by the sign of a last-bit difference (#3749). The
     side is a constant, so the result is independent of eager or jitted evaluation and
-    of the JAX version. The relative threshold is the knot-bracket width, a geometric
-    choice rather than a round-off bound, so it does not change with the dtype.
+    of the JAX version. The bracket half-width ``eps = 1e-6`` is a fixed relative
+    geometry, not a dtype-relative bound: it is about 8 float32 eps (1.2e-7) and about
+    4.5e9 float64 eps (2.2e-16), and it is the same in both precisions.
     JIT/grad/vmap-safe: no branch on a traced value.
     """
     eps = 1e-6
