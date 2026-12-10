@@ -70,6 +70,7 @@ class UseCase:
     fit_xfail_issue: int | None = None
     posterior_xfail_issue: int | None = None
     extra: tuple[str, ...] = ()
+    ssp: str | None = None
 
 
 CASES = (
@@ -114,6 +115,35 @@ CASES = (
         0.1,
         overrides={"sfh": {"type": "continuity", "all_params": FREE}},
         baseline=Baseline(cpu_seconds=1373.1, peak_rss_gb=4.60, map_iters=122),
+        posterior_xfail_issue=3719,
+    ),
+    UseCase(
+        "spectrum_optical",
+        "nb06_spectrum",
+        (),
+        0.1,
+        spectrum=Spectrum(
+            rest_min=3600.0, rest_max=7000.0, resolving_power=2000.0, snr=20.0, n_pixels=500
+        ),
+        ssp="prsc_miles_chabrier_wNE",
+        baseline=Baseline(cpu_seconds=184.0, peak_rss_gb=4.76, map_iters=48),
+        posterior_xfail_issue=3719,
+    ),
+    UseCase(
+        "joint_fast",
+        "nb07_joint",
+        (*SDSS, "2mass_j", "2mass_h", "2mass_ks"),
+        0.05,
+        spectrum=Spectrum(
+            rest_min=3800.0 / 1.05,
+            rest_max=9200.0 / 1.05,
+            resolving_power=2000.0,
+            snr=30.0,
+            n_pixels=260,
+        ),
+        extra=("fast_vs_exact",),
+        ssp="prsc_miles_chabrier_wNE",
+        baseline=Baseline(cpu_seconds=275.5, peak_rss_gb=4.90, map_iters=47),
         posterior_xfail_issue=3719,
     ),
 )

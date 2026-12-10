@@ -13,6 +13,7 @@ child's CPU seconds and peak RSS from ``os.wait4``. :func:`check_fit` and
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import math
 import os
@@ -23,6 +24,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 from scipy.stats import chi2 as chi2_dist
@@ -61,27 +63,157 @@ def _child(name: str, seeds: tuple[int, ...], truth_shift: float) -> dict:
     import tengri
 
     case = case_named(name)
-    ssp = tengri.load_ssp_data(tengri.download_ssp())
-    sed, forward, _ = _model(case, ssp)
+    sed, forward, _ = _model(case, _load_ssp(case))
     return {
         "jax_version": jax.__version__,
         "tengri_file": tengri.__file__,
         **_engagement(forward),
+        "fast_vs_exact": _fast_vs_exact(case, sed) if "fast_vs_exact" in case.extra else {},
         "seeds": [_seed(case, sed, forward, seed, truth_shift) for seed in seeds],
     }
 
 
-def _model(case: UseCase, ssp):
-    from tengri import Fixed, ForwardModel, Observation, Photometry, SEDModel, recipes
+def _load_ssp(case: UseCase):
+    import tengri
 
-    config = {**getattr(recipes, case.recipe)(), **_sentinels(case.overrides)}
+    if case.ssp is None:
+        return tengri.load_ssp_data(tengri.download_ssp())
+    return tengri.load_ssp(case.ssp)
+
+
+def _notebook_common() -> dict:
+    from tengri import DEFAULT, FREE as SENTINEL, Fixed, Uniform, builders
+
+    return dict(
+        sfh=builders.sfh.tsnorm(
+            all_params=Fixed(DEFAULT),
+            log_total_mass=SENTINEL,
+            peak_lbt_frac=SENTINEL,
+            width_gyr=SENTINEL,
+        ),
+        dust_attenuation=builders.dust.two_component(
+            all_params=Fixed(DEFAULT),
+            law="calzetti",
+            tau_bc=Uniform(0.0, 1.0),
+            tau_diff=Uniform(0.0, 1.0),
+        ),
+        met={"logzsol": Uniform(-1.5, 0.3)},
+    )
+
+
+def _nb06_spectrum() -> dict:
+    return {**_notebook_common(), "neb": {"type": "ssp"}}
+
+
+def _nb07_joint() -> dict:
+    from tengri import DEFAULT, Fixed, builders
+
+    return {
+        **_notebook_common(),
+        "dust_emission": builders.dust.emission.modified_blackbody(all_params=Fixed(DEFAULT)),
+        "neb": builders.neb.ssp(),
+    }
+
+
+#: Model configurations copied from docs/spine notebooks 06 and 07 (not tengri recipes).
+NOTEBOOK_RECIPES = {"nb06_spectrum": _nb06_spectrum, "nb07_joint": _nb07_joint}
+
+
+def _wave_obs(case: UseCase):
+    import jax.numpy as jnp
+
+    s = case.spectrum
+    return jnp.linspace(s.rest_min, s.rest_max, s.n_pixels) * (1.0 + case.redshift)
+
+
+def _observation(case: UseCase):
+    import jax.numpy as jnp
+
+    from tengri import Observation, Photometry, Spectroscopy
+
+    phot = Photometry.from_names(list(case.bands)) if case.bands else None
+    spec = None
+    if case.spectrum is not None:
+        wave = jnp.asarray(_wave_obs(case))
+        spec = Spectroscopy(wave_obs=wave, resolution=case.spectrum.resolving_power)
+    return Observation(photometry=phot, spectroscopy=spec)
+
+
+def _model(case: UseCase, ssp):
+    from tengri import Fixed, ForwardModel, SEDModel, recipes
+
+    if case.recipe in NOTEBOOK_RECIPES:
+        base = NOTEBOOK_RECIPES[case.recipe]()
+    else:
+        base = getattr(recipes, case.recipe)()
+    config = {**base, **_sentinels(case.overrides)}
     if isinstance(case.redshift, float):
         config["redshift"] = Fixed(case.redshift)
     if case.approx != "auto":
         config["approx"] = case.approx
-    obs = Observation(photometry=Photometry.from_names(list(case.bands)))
+    obs = _observation(case)
     sed = SEDModel.build(ssp_data=ssp, observation=obs, **config)
     return sed, ForwardModel.build(sed=sed, observation=obs), obs
+
+
+def _truth(case: UseCase, sed, key) -> dict:
+    truth = sed.spec.sample(key)
+    if case.true_redshift is not None:
+        truth = {**truth, "redshift": case.true_redshift}
+    return truth
+
+
+def _mock(case: UseCase, sed, truth: dict, key):
+    """Photometry via ``sed.mock``, a spectrum via ``mock_spectrum``; joint stacks phot first."""
+    import jax
+
+    if case.spectrum is None:
+        return sed.mock(truth, key=key)
+    wave, snr = _wave_obs(case), case.spectrum.snr
+    if not case.bands:
+        return sed.mock_spectrum(truth, wave, snr=snr, key=key)
+    k_phot, k_spec = jax.random.split(key)
+    phot = sed.mock(truth, key=k_phot)
+    spec = sed.mock_spectrum(truth, wave, snr=snr, key=k_spec)
+    return SimpleNamespace(
+        flux_obs=np.concatenate([np.asarray(phot.flux_obs), np.asarray(spec.flux_obs)]),
+        noise=np.concatenate([np.asarray(phot.noise), np.asarray(spec.noise)]),
+    )
+
+
+def _predicted(case: UseCase, sed, forward, params) -> np.ndarray:
+    """The model vector in the same layout as the mock data."""
+    if case.spectrum is None:
+        return np.asarray(forward.predict(params).photometry())
+    spec = np.asarray(sed.predict_spectrum(params, wave_obs=_wave_obs(case)))
+    if not case.bands:
+        return spec
+    return np.concatenate([np.asarray(sed.predict_photometry(params)), spec])
+
+
+def _fast_vs_exact(case: UseCase, sed) -> dict:
+    """Largest relative difference between the fast and exact paths at the seed-0 truth."""
+    import jax
+
+    exact, _, _ = _model(dataclasses.replace(case, approx=None), _load_ssp(case))
+    truth = _truth(case, sed, jax.random.PRNGKey(0))
+    out = {}
+    if case.bands:
+        out["photometry"] = _max_rel(
+            sed.predict_photometry(truth), exact.predict_photometry(truth)
+        )
+    if case.spectrum is not None:
+        wave = _wave_obs(case)
+        out["spectrum"] = _max_rel(
+            sed.predict_spectrum(truth, wave_obs=wave),
+            exact.predict_spectrum(truth, wave_obs=wave),
+        )
+    return out
+
+
+def _max_rel(fast, exact) -> float:
+    fast, exact = np.asarray(fast), np.asarray(exact)
+    return float(np.max(np.abs(fast - exact) / np.abs(exact)))
 
 
 def _standardized(fitter, phys: dict) -> dict:
@@ -93,9 +225,8 @@ def _standardized(fitter, phys: dict) -> dict:
     }
 
 
-def _chi2(forward, params, flux_obs, noise) -> float:
-    model = np.asarray(forward.predict(params).photometry())
-    return float(np.sum(((model - np.asarray(flux_obs)) / np.asarray(noise)) ** 2))
+def _chi2(model, flux_obs, noise) -> float:
+    return float(np.sum(((np.asarray(model) - np.asarray(flux_obs)) / np.asarray(noise)) ** 2))
 
 
 def _seed(case: UseCase, sed, forward, seed: int, truth_shift: float) -> dict:
@@ -106,10 +237,8 @@ def _seed(case: UseCase, sed, forward, seed: int, truth_shift: float) -> dict:
     from tengri.config.exceptions import ImportanceSamplingUnreliableWarning
 
     key = jax.random.PRNGKey(seed)
-    truth = sed.spec.sample(key)
-    if case.true_redshift is not None:
-        truth = {**truth, "redshift": case.true_redshift}
-    mock = sed.mock(truth, key=key)
+    truth = _truth(case, sed, key)
+    mock = _mock(case, sed, truth, key)
     mass = next(k for k in truth if k.endswith("log_total_mass"))
     truth_fit = {**truth, mass: truth[mass] + truth_shift}
     fitter = Fitter(forward, mock.flux_obs, mock.noise)
@@ -149,7 +278,7 @@ def _seed(case: UseCase, sed, forward, seed: int, truth_shift: float) -> dict:
         "map_grad_norm": float(diag["grad_norm"]),
         "map_attempts": int(diag["map_attempts"]),
         "loss_at_truth": loss_at_truth,
-        "chi2": _chi2(forward, map_post.params, mock.flux_obs, mock.noise),
+        "chi2": _chi2(_predicted(case, sed, forward, map_post.params), mock.flux_obs, mock.noise),
         "n_data": int(np.size(mock.flux_obs)),
         "pulls": _pulls(post.samples, truth_fit, sed.spec.free_params),
         **extra,
@@ -258,6 +387,7 @@ def _record(
         "peak_rss_gb": _peak_rss_gb(usage.ru_maxrss),
         "approx_engaged": body.get("approx_engaged", []),
         "approx_declined": body.get("approx_declined", {}),
+        "fast_vs_exact": body.get("fast_vs_exact", {}),
         "seeds": seed_records,
         "max_abs_pull": _max_abs_pull(seed_records),
         "mean_pull": _mean_pull(seed_records),
