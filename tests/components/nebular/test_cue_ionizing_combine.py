@@ -432,11 +432,12 @@ def test_clamped_qh_share_is_published_for_a_cue_model_and_zero_for_explicit_sha
         )
     )
     be = _backend("per_age")
-    out = be.extra_derived({"neb_logZ_gas": log_z}, {}, state)
+    common = {"neb_logZ_gas": log_z, "neb_logU": jnp.asarray(-2.0)}
+    out = be.extra_derived(common, {}, state)
     assert "cue_clamped_qh_share" in out
     assert 0.0 <= float(out["cue_clamped_qh_share"]) < 0.05
     assert "cue_clamped_qh_share" in {f.name for f in dataclasses.fields(DerivedState)}
-    explicit = be.extra_derived({"neb_logZ_gas": log_z}, dict(_EXPLICIT_SHAPE), state)
+    explicit = be.extra_derived(common, dict(_EXPLICIT_SHAPE), state)
     assert float(explicit["cue_clamped_qh_share"]) == 0.0
 
 

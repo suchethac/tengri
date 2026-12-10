@@ -37,13 +37,14 @@ from dataclasses import dataclass
 
 import jax
 import jax.numpy as jnp
-from jax.scipy.special import betainc, log_ndtr
+from jax.scipy.special import log_ndtr
 from jax.scipy.stats import t as student_t
 
 from tengri.components.stellar.sfh.nonparametric import (
     DEFAULT_BIN_EDGES_GYR,
     continuity,
 )
+from tengri.parameters.priors import _student_t_cdf as _priors_student_t_cdf
 from tengri.utils.host_array import device_table, host_array
 
 N_YOUNG_FRACTIONS = 6
@@ -166,10 +167,8 @@ def young_fractions_from_ratios(r, delta) -> jnp.ndarray:
 
 
 def _student_t_cdf(x, df, scale):
-    """Student-t CDF with zero location, through the regularized incomplete beta function."""
-    t_std = x / scale
-    tail = 0.5 * betainc(0.5 * df, 0.5, df / (df + t_std * t_std))
-    return jnp.where(t_std < 0.0, tail, 1.0 - tail)
+    """Zero-location Student-t CDF at ``x / scale``, from the shared form in ``priors``."""
+    return _priors_student_t_cdf(x / scale, df)
 
 
 def _student_t_log_normalizer(df, scale, lo, hi) -> jnp.ndarray:

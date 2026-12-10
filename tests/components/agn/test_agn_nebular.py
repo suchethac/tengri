@@ -205,21 +205,24 @@ class TestAgnNlrCue:
     @requires_cue
     def test_returns_lines(self, cue_backend):
         """Should return wavelength and luminosity arrays."""
-        wav, lum = agn_nlr_cue(cue_backend, l_acc_erg=1e44)
+        wav, log_lum = agn_nlr_cue(cue_backend, l_acc_erg=1e44)
+        lum = 10.0**log_lum  # the backend returns log10(L_sun)
         assert len(wav) > 0
         assert len(lum) == len(wav)
 
     @requires_cue
     def test_nonzero_luminosity(self, cue_backend):
         """Line luminosities should be positive and nonzero."""
-        _wav, lum = agn_nlr_cue(cue_backend, l_acc_erg=1e44)
+        _wav, log_lum = agn_nlr_cue(cue_backend, l_acc_erg=1e44)
+        lum = 10.0**log_lum  # the backend returns log10(L_sun)
         chex.assert_tree_all_finite(lum)
         assert jnp.any(lum > 0)
 
     @requires_cue
     def test_has_oiii_5007(self, cue_backend):
         """[OIII] 5007 should be present in the output lines."""
-        wav, lum = agn_nlr_cue(cue_backend, l_acc_erg=1e44)
+        wav, log_lum = agn_nlr_cue(cue_backend, l_acc_erg=1e44)
+        lum = 10.0**log_lum  # the backend returns log10(L_sun)
         # Check for a line near 5007 A (within 2 A tolerance)
         oiii_mask = jnp.abs(wav - 5007.0) < 2.0
         assert jnp.any(oiii_mask), "[OIII] 5007 not found in line list"
@@ -229,39 +232,41 @@ class TestAgnNlrCue:
     @requires_cue
     def test_covering_fraction_scales(self, cue_backend):
         """Doubling covering fraction should double luminosity."""
-        _, lum_01 = agn_nlr_cue(
+        _, log_lum_01 = agn_nlr_cue(
             cue_backend,
             l_acc_erg=1e44,
             covering_fraction=0.1,
         )
-        _, lum_02 = agn_nlr_cue(
+        _, log_lum_02 = agn_nlr_cue(
             cue_backend,
             l_acc_erg=1e44,
             covering_fraction=0.2,
         )
+        lum_01, lum_02 = 10.0**log_lum_01, 10.0**log_lum_02
         ratio = jnp.sum(lum_02) / jnp.maximum(jnp.sum(lum_01), 1e-30)
         assert ratio == pytest.approx(2.0, rel=1e-4)
 
     @requires_cue
     def test_higher_lacc_brighter(self, cue_backend):
         """Higher L_acc should produce brighter NLR emission."""
-        _, lum_low = agn_nlr_cue(cue_backend, l_acc_erg=1e43)
-        _, lum_high = agn_nlr_cue(cue_backend, l_acc_erg=1e45)
-        assert jnp.sum(lum_high) > jnp.sum(lum_low)
+        _, log_lum_low = agn_nlr_cue(cue_backend, l_acc_erg=1e43)
+        _, log_lum_high = agn_nlr_cue(cue_backend, l_acc_erg=1e45)
+        assert jnp.sum(10.0**log_lum_high) > jnp.sum(10.0**log_lum_low)
 
     @requires_cue
     def test_higher_logu_changes_ratios(self, cue_backend):
         """Different ionization parameter should change line ratios."""
-        _wav, lum_low_u = agn_nlr_cue(
+        _wav, log_lum_low_u = agn_nlr_cue(
             cue_backend,
             l_acc_erg=1e44,
             neb_logU=-3.5,
         )
-        _, lum_high_u = agn_nlr_cue(
+        _, log_lum_high_u = agn_nlr_cue(
             cue_backend,
             l_acc_erg=1e44,
             neb_logU=-2.0,
         )
+        lum_low_u, lum_high_u = 10.0**log_lum_low_u, 10.0**log_lum_high_u
         # Normalize both to total luminosity to compare ratios
         norm_low = lum_low_u / jnp.maximum(jnp.sum(lum_low_u), 1e-30)
         norm_high = lum_high_u / jnp.maximum(jnp.sum(lum_high_u), 1e-30)

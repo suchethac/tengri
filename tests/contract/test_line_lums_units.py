@@ -212,7 +212,7 @@ def test_agn_nlr_cue_converts_between_the_two_lsun_conventions():
     r"""The AGN NLR path crosses the same 0.287% seam, in the other direction.
 
     :func:`~tengri.components.nebular.agn_nebular.agn_nlr_cue` promises [Lsun]
-    **IAU 2015** — the unit its Feltre and Synthesizer siblings return and the
+    **IAU 2015**, as log10, the unit its Feltre and Synthesizer siblings return and the
     one its consumers multiply back out by. Cue's catalog is [Lsun] in *Cue's*
     convention. So the function owes a ``L_SUN_CUE / L_SUN`` conversion::
 
@@ -247,7 +247,7 @@ def test_agn_nlr_cue_converts_between_the_two_lsun_conventions():
             neb_logU=-3.0,
             **gas,
         )
-        nlr = np.asarray(nlr, dtype=np.float64)
+        nlr = 10.0 ** np.asarray(nlr, dtype=np.float64)  # the backend returns log10(L_sun)
 
     assert np.isfinite(nlr).any() and (nlr > 0).any(), "no usable NLR lines to check"
 

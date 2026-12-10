@@ -23,6 +23,7 @@ Data-gated on the bare FSPS SSP and the Cue weights (skips where absent).
 
 from __future__ import annotations
 
+import itertools
 from pathlib import Path
 
 import numpy as np
@@ -50,6 +51,8 @@ _LINE_NAMES = ("Hbeta", "OIII_5007", "Halpha")
 _WL = np.asarray([4862.68, 5008.24, 6564.61])
 _K = 5
 _LOGU = (-3.5, -2.7, -2.0, -1.2)
+#: Grid nodes (0) and the midpoint of the cell beside them (0.5) on the metallicity and gas axes.
+_FRACS = (0.0, 0.5)
 _COMBINES = ("per_age", "composite")
 #: The three histories as (tau_main_gyr, age_main_frac, age_bq_gyr, r_sfr).
 _HISTORIES = {
@@ -122,11 +125,18 @@ def _model(ssp, history, combine, approx):
     )
 
 
-def _node_params(grid, logu: float) -> dict:
-    """Mid-node metallicity and gas axes from the grid, with ``neb_logU`` set to ``logu``."""
+def _node_params(grid, logu: float, frac: float = 0.0) -> dict:
+    """Metallicity and gas axes from the grid at ``frac`` of the way to the next node.
+
+    ``frac=0`` is a mid-grid node; ``frac=0.5`` is the midpoint of its cell, where the
+    factorization is read between nodes. ``neb_logU`` is set to ``logu``.
+    """
     table = grid._nebular_grid_table
     axes = zip(table.axis_names, table.axes, strict=True)
-    params = {n: float(ax[len(ax) // 2]) for n, ax in axes}
+    params = {}
+    for n, ax in axes:
+        k = len(ax) // 2
+        params[n] = float(ax[k] + frac * (ax[k + 1] - ax[k]))
     params["neb_logU"] = logu
     return params
 
@@ -143,16 +153,16 @@ def test_grid_line_fluxes_within_bound_of_exact(ssp, combine):
         exact = _model(ssp, history, combine, WavePrecomp(n_subbands=_K))
         assert grid._nebular_grid_table is not None, "no grid attached: the bound tests nothing"
         assert grid._lines_served_state_free(), "grid does not serve lines: vacuous comparison"
-        for logu in _LOGU:
-            params = _node_params(grid, logu)
+        for frac, logu in itertools.product(_FRACS, _LOGU):
+            params = _node_params(grid, logu, frac)
             lines_exact = _lines(exact, params)
             lines_grid = _lines(grid, params)
             assert np.max(np.abs(lines_grid - lines_exact)) > 0.0, (
-                f"grid arm identical to exact at {name}, logU={logu}: vacuous"
+                f"grid arm identical to exact at {name}, logU={logu}, frac={frac}: vacuous"
             )
             judged = lines_exact > _PEAK_FRACTION * np.max(lines_exact)
             rel = np.abs(lines_grid[judged] - lines_exact[judged]) / np.abs(lines_exact[judged])
             point_max = float(np.max(rel))
             if point_max > worst[0]:
-                worst = (point_max, (name, logu))
+                worst = (point_max, (name, logu, frac))
     assert worst[0] < _LINE_BOUND, (combine, worst)

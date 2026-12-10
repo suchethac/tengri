@@ -5800,7 +5800,7 @@ class SEDModel:
 
         envelope = population_envelope(self._shock_abundance, self._shock_component)
         if envelope is None:
-            return  # data/mappings_templates.h5 absent; fallback path has no sparsity to guard
+            return  # abundance="allen2008": the hardcoded table has no sparsity to guard
         dens_lo, dens_hi, b_lo, b_hi = envelope
 
         where = (
@@ -6280,9 +6280,9 @@ class SEDModel:
         # MAPPINGS shock emission grids (nebular/shock.py:_load_mappings_grids)
         if self._uses_shock:
             try:
-                from tengri.components.nebular.shock import _load_mappings_grids
+                from tengri.components.nebular.shock import _grids_for
 
-                _load_mappings_grids()
+                _grids_for(self._shock_abundance)
             except (OSError, ImportError) as exc:
                 _warn_grid_warm_failed("MAPPINGS shock emission", exc)
 

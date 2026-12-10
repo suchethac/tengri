@@ -5,9 +5,11 @@ The grid stores, at every node, the contribution of every SSP age per ionizing p
 of that age. A fit reads the sum over ages weighted by its own per-age Q_H, so the
 per-photon values are what the table keeps. The channels of every age are compressed to
 rank :data:`PER_AGE_RANK` by a Q_H-weighted SVD (:func:`compress_per_age`). The build
-checks the compression against the exact matrix at every node, for the build history and
-for the four delayed-tau probe histories (:data:`PER_AGE_PROBES`), and refuses above
-:data:`PER_AGE_BOUND`.
+checks the compression at every node against :data:`PER_AGE_BOUND` and refuses above it.
+The bound that holds for every history is the row residual: a share vector ``q`` on the
+simplex gives ``|q·(M - UV)| <= max_a |M_a - (UV)_a|``, normalized per column by its peak
+over ages. The build history and the four delayed-tau probe histories
+(:data:`PER_AGE_PROBES`) are an extra check on top of it.
 
 The read is :mod:`~tengri.components.nebular.nebular_grid_per_age_read`: a fit reads the
 history-weighted window of its own query point, so the build history's lines are not kept.
@@ -31,6 +33,7 @@ from tengri.components.nebular.nebular_grid_dust_build import (
     _nebular_filters,
     _nebular_subband_channels,
 )
+from tengri.components.nebular.nebular_grid_per_age_read import _LOG_ZERO
 from tengri.components.nebular.nebular_grid_precompute import (
     _DUST_TAU_NAMES,
     _log_nion_of_state,
@@ -38,13 +41,13 @@ from tengri.components.nebular.nebular_grid_precompute import (
     _tabulated_sfh_twin,
     _twin_probe_params,
 )
-from tengri.config.exceptions import PrecomputeRefusal
+from tengri.config.exceptions import PrecomputeRefusal, TengriError
 from tengri.forward.energy_balance import bolometric_absorbed
 from tengri.utils.physics_constants import C_AA
 from tengri.utils.scale import apply_log10_scale
 
 #: Rank of the per-age factorization (the stored U and V have this many columns).
-PER_AGE_RANK = 15
+PER_AGE_RANK = 20
 #: Largest tolerated relative departure of a factorized channel from the exact matrix.
 PER_AGE_BOUND = 1e-3
 #: Grid nodes evaluated per chunk. Measured on the full default grid (5632 nodes): chunk 8
@@ -60,7 +63,7 @@ _ZERO_LOG_QH = -99.0
 _LOG_QH_CLAMP = -30.0
 #: Delayed-bq probe histories, ``(tau_main_gyr, age_main_frac, age_bq_gyr, r_sfr)``. The
 #: main episode starts at ``age_main_frac`` of the universe's age at the build redshift.
-#: These four are fixed share sets: the probes judge the factorization on them.
+#: Fixed share sets for the extra check. They are not a bound for every history.
 PER_AGE_PROBES: dict[str, tuple[float, float, float, float]] = {
     "constant": (10.0, 0.9, 0.1, 1.0),
     "burst3_on_old": (1.0, 0.9, 0.003, 10.0),
@@ -288,7 +291,7 @@ def make_per_age_setup(
     """
     try:
         twin = _band_twin(model, keep_age_axis=True)
-    except Exception as exc:
+    except (TengriError, ValueError, TypeError, NotImplementedError) as exc:
         raise PrecomputeRefusal(
             f"per-age grid: the tabulated twin of the model cannot be built ({exc})."
         ) from exc
@@ -547,38 +550,10 @@ def _sed_channels(setup: PerAgeSetup, sed_pp: np.ndarray) -> dict:
     return out
 
 
-def per_age_exact_node(
-    setup: PerAgeSetup, point: Mapping, *, history: str = "build", keep_age_axis: bool = True
-) -> PerAgeNode | dict:
-    """The exact per-age node at ``point`` (test and build oracle).
-
-    With ``keep_age_axis=False`` the age-summed model is evaluated on a fresh twin, and the
-    summed band, rest band, line and log Q_H of ``history`` are returned instead, so a test
-    can check the per-age channels against the age-summed model without sharing a jitted
-    state. Its ``lines`` already carry the luminosity distance factor, so they are
-    comparable with ``q @ lines_pp`` after the ``10**(-log_nion)`` of the history.
-    """
-    if keep_age_axis:
-        row = jnp.asarray([float(point[n]) for n in setup.axis_names])
-        return _node_result(setup, _core_row(setup, row))
-    twin = _band_twin(setup.model, keep_age_axis=False)
-    p = {**setup.params, **{n: jnp.asarray(float(point[n])) for n in setup.axis_names}}
-    if history != "build":
-        p["sfh_sfr"] = jnp.asarray(setup.probe_sfr[history])
-    state = twin.predict_state(p, fixed_values={})
-    flux = twin.predict_line_fluxes(
-        p,
-        target_wavelengths=setup.wavelengths,
-        redden=False,
-        state=state,
-        params_are_resolved=True,
-    )
-    return {
-        "phot": np.asarray(state.derived["nebular_phot_lnu_precomp"], dtype=np.float64),
-        "rest": np.asarray(state.derived["nebular_restband_lnu_precomp"], dtype=np.float64),
-        "lines": np.asarray(flux, dtype=np.float64) * 10.0 ** np.asarray(setup.log10_div),
-        "log_nion": float(_log_nion_of_state(state)),
-    }
+def per_age_exact_node(setup: PerAgeSetup, point: Mapping) -> PerAgeNode:
+    """The exact per-age node at ``point`` (the build's oracle)."""
+    row = jnp.asarray([float(point[n]) for n in setup.axis_names])
+    return _node_result(setup, _core_row(setup, row))
 
 
 def _bound_reference_index(wavelengths) -> int | None:
@@ -592,16 +567,33 @@ def _bound_reference_index(wavelengths) -> int | None:
 
 def bound_labels(probe_names=("build", *PER_AGE_PROBES)) -> tuple[str, ...]:
     """The ``group / history`` labels of the bound check, in its reporting order."""
-    return tuple(f"{g} / {h}" for h in probe_names for g in _BOUND_GROUPS)
+    return tuple(f"{g} / {h}" for h in probe_names for g in _BOUND_GROUPS) + tuple(
+        f"{g} / row" for g in _BOUND_GROUPS[:3]
+    )
+
+
+def _row_column_errors(node: PerAgeNode, uf, vf) -> np.ndarray:
+    """Per-column row residual of the factors, normalized by the column's peak over ages.
+
+    ``max_a |M_a - (UV)_a| / max_a |M_a|`` for each column. For any share vector ``q`` on
+    the simplex, ``|q @ (M - UV)| / max_a |M_a| <= this value``, so the bound holds for every
+    history, not only the probes. The peak cannot vanish where a history's Q-mean would.
+    """
+    peak = np.max(np.abs(node.M), axis=0)
+    peak = np.where(peak > 0, peak, 1.0)
+    resid = np.abs(node.M - np.asarray(uf, np.float64) @ np.asarray(vf, np.float64))
+    return np.max(resid / peak, axis=0)
 
 
 def _node_bound(setup: PerAgeSetup, node: PerAgeNode, uf, vf, lines_lg) -> np.ndarray:
-    """Worst relative departure of the factors per (history, group), one node (float64).
+    """Worst departure of the factors per (history, group), one node (float64).
 
-    Bands and sub-bands: the largest ``|approx - exact| / |exact|`` over the columns whose
-    exact value is nonzero. EB: the largest ``|approx - exact|`` over the block, relative to
-    its largest exact value. Lines: over the lines whose exact value exceeds 3 % of the
-    reference line's (H-beta; the largest line where H-beta is absent).
+    The row residual (label ``group / row``) is the bound: its largest per-column value per
+    group (:func:`_row_column_errors`). The probe histories are an extra check. Bands and
+    sub-bands: the largest ``|approx - exact| / |exact|`` over the columns whose exact value
+    is nonzero. EB: the largest ``|approx - exact|`` over the block, relative to its largest
+    exact value. Lines: over the lines whose exact value exceeds 3 % of the reference line's
+    (H-beta; the largest line where H-beta is absent).
     """
     uf64, vf64 = np.asarray(uf, np.float64), np.asarray(vf, np.float64)
     lin = 10.0 ** np.asarray(lines_lg, dtype=np.float64)
@@ -614,6 +606,9 @@ def _node_bound(setup: PerAgeSetup, node: PerAgeNode, uf, vf, lines_lg) -> np.nd
         for g in _BOUND_GROUPS[:3]:
             errs.append(_group_error(g, exact, approx, groups[g]))
         errs.append(_line_error(q @ node.lines_pp, q @ lin, ref))
+    col = _row_column_errors(node, uf, vf)
+    for g in _BOUND_GROUPS[:3]:
+        errs.append(float(np.max(col[groups[g]])) if groups[g].size else 0.0)
     return np.asarray(errs)
 
 
@@ -659,17 +654,24 @@ def _line_error(exact_l, approx_l, ref) -> float:
     return float(np.max(np.abs(a - e) / e))
 
 
+def _worst_column(node: PerAgeNode, col_err: np.ndarray, group: str) -> int:
+    """Global index of the column of ``group`` with the largest row residual, or -1."""
+    cols = _group_columns(node.columns, group)
+    return int(cols[np.argmax(col_err[cols])]) if cols.size else -1
+
+
 def _chunk_factors(setup: PerAgeSetup, out: dict) -> tuple:
     """Per-node factors and bound numbers of one chunk, stacked over nodes.
 
-    Returns ``(log lines, U, V, worst, worst label)``: nothing per-age at full wavelength
-    resolution leaves the chunk.
+    Returns ``(log lines, U, V, worst, worst label, worst row column per group)``: nothing
+    per-age at full wavelength resolution leaves the chunk. The row column is ``(n_node, 3)``:
+    the column of the largest row residual in each of bands, sub-bands and EB (-1 if empty).
     """
-    lg, us, vs, worst, where = [], [], [], [], []
+    lg, us, vs, worst, where, row_col = [], [], [], [], [], []
     for i in range(out["share"].shape[0]):
         node = _node_result(setup, {k: _take(v, i) for k, v in out.items()})
         with np.errstate(divide="ignore"):
-            lines_lg = np.where(node.lines_pp > 0, np.log10(node.lines_pp), -np.inf)
+            lines_lg = np.where(node.lines_pp > 0, np.log10(node.lines_pp), _LOG_ZERO)
         if node.M.shape[1]:
             uf, vf = compress_per_age(node.M, node.qc, PER_AGE_RANK)
         else:  # line-only: the lines are stored exactly, there are no channel factors
@@ -681,12 +683,15 @@ def _chunk_factors(setup: PerAgeSetup, out: dict) -> tuple:
         vs.append(vf)
         worst.append(float(np.max(errs)))
         where.append(int(np.argmax(errs)))
+        col = _row_column_errors(node, uf, vf)
+        row_col.append([_worst_column(node, col, g) for g in _BOUND_GROUPS[:3]])
     return (
         np.stack(lg),
         np.stack(us),
         np.stack(vs),
         np.asarray(worst),
         np.asarray(where),
+        np.asarray(row_col),
     )
 
 
@@ -714,7 +719,7 @@ def _take(value, i):
 
 
 def _stored_bytes(n_nodes: int, n_age: int, n_line: int, n_ch: int) -> int:
-    """Bytes of the stored per-age table: the line table, and the rank-15 factors if any."""
+    """Bytes of the stored per-age table: the line table, and the rank-20 factors if any."""
     per_node = n_age * n_line * 4
     if n_ch:
         per_node += n_age * PER_AGE_RANK * 4 + PER_AGE_RANK * n_ch * 4
@@ -811,15 +816,19 @@ def build_per_age_table(
     def chunk_fn(rows):
         return tuple(jnp.asarray(x) for x in _chunk_factors(setup, core(rows)))
 
-    lg, us, vs, worst, where = chunk_runner(chunk_fn, pts, 5, PER_AGE_CHUNK_NODES)
+    lg, us, vs, worst, where, row_col = chunk_runner(chunk_fn, pts, 6, PER_AGE_CHUNK_NODES)
     worst_np = np.asarray(worst)
     worst_node = int(np.argmax(worst_np))
     worst_error = float(worst_np[worst_node])
-    labels = bound_labels()
+    label = bound_labels()[int(np.asarray(where)[worst_node])]
     where_text = (
-        f"node {dict(zip(axis_names, np.asarray(pts[worst_node]).tolist(), strict=True))}, "
-        f"{labels[int(np.asarray(where)[worst_node])]}"
+        f"node {dict(zip(axis_names, np.asarray(pts[worst_node]).tolist(), strict=True))}, {label}"
     )
+    group = label.split(" / ")[0]
+    if label.endswith("/ row"):
+        k = int(np.asarray(row_col)[worst_node, _BOUND_GROUPS[:3].index(group)])
+        name = next(n for n, start, stop in layout if start <= k < stop)
+        where_text += f", column {name} (index {k})"
     if worst_error > PER_AGE_BOUND:
         raise PrecomputeRefusal(
             f"per-age grid: the rank-{PER_AGE_RANK} factors depart by {worst_error:.3e} "

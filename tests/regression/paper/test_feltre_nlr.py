@@ -171,8 +171,9 @@ def test_feltre_predict_returns_finite() -> None:
         log_qh=53.0,
     )
     chex.assert_tree_all_finite(wave)
-    chex.assert_tree_all_finite(lum)
-    assert_non_negative(lum, name="lum", msg="Line luminosities must be non-negative")
+    lin = 10.0**lum  # the backend returns log10(L_sun)
+    chex.assert_tree_all_finite(lin)
+    assert_non_negative(lin, name="lum", msg="Line luminosities must be non-negative")
     chex.assert_equal_shape([wave, lum])
 
 
@@ -192,7 +193,7 @@ def test_feltre_gradient_logU_is_finite() -> None:
             xi_d=0.3,
             log_qh=53.0,
         )
-        return jnp.sum(lum)
+        return jnp.sum(10.0**lum)
 
     grad_jax = float(jax.grad(total_lum)(-2.0))
     grad_fd = fd_grad(total_lum, -2.0)
@@ -217,7 +218,7 @@ def test_feltre_gradient_logZ_is_finite() -> None:
             xi_d=0.3,
             log_qh=53.0,
         )
-        return jnp.sum(lum)
+        return jnp.sum(10.0**lum)
 
     grad_jax = float(jax.grad(total_lum)(-1.8477))
     grad_fd = fd_grad(total_lum, -1.8477)
@@ -245,8 +246,8 @@ def test_feltre_alpha_is_interpolated_not_snapped() -> None:
     # -1.4, so the bin edge sits at -1.55).
     _, lum_between = backend.predict_agn_nlr_lines(alpha_pl=-1.65, **kw)
 
-    ref = np.asarray(lum_node)
-    got = np.asarray(lum_between)
+    ref = 10.0 ** np.asarray(lum_node)
+    got = 10.0 ** np.asarray(lum_between)
     live = ref > 0
     assert live.any(), "no positive line luminosity to compare"
     rel = np.max(np.abs(got[live] - ref[live]) / ref[live])
@@ -267,8 +268,8 @@ def test_feltre_fesc_scales_luminosity() -> None:
     )
     _, lum_no_fesc = backend.predict_agn_nlr_lines(**params, neb_fesc=0.0)
     _, lum_half_fesc = backend.predict_agn_nlr_lines(**params, neb_fesc=0.5)
-    ratio = lum_half_fesc / jnp.where(lum_no_fesc > 0, lum_no_fesc, 1.0)
-    mask = lum_no_fesc > 0
+    mask = jnp.isfinite(lum_no_fesc)
+    ratio = 10.0 ** (lum_half_fesc - jnp.where(mask, lum_no_fesc, 0.0))
     np.testing.assert_allclose(
         np.asarray(ratio[mask]),
         0.5,
@@ -497,4 +498,4 @@ def test_feltre_dispatcher_route() -> None:
         log_qh=53.0,
     )
     chex.assert_tree_all_finite(wave)
-    chex.assert_tree_all_finite(lum)
+    chex.assert_tree_all_finite(10.0**lum)

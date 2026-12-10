@@ -435,7 +435,7 @@ class NebularGridTable:
     #:     ``log10`` of each SSP age's line luminosity per ionizing photon of that age
     #:     [erg/s per (photon/s)]; ``-inf`` where the age has no photon or the line is zero.
     #: ``per_age_u`` : ndarray, shape ``(*grid_dims, n_age, 15)``, float32
-    #:     Per-age factor of the rank-15 compression (singular values folded in).
+    #:     Per-age factor of the rank-20 compression (singular values folded in).
     #: ``per_age_v`` : ndarray, shape ``(*grid_dims, 15, n_ch)``, float32
     #:     Channel factor (the Q_H-mean scale folded in); ``(q @ u) @ v`` reconstructs
     #:     ``q @ M`` for a per-age share vector ``q``.
@@ -1034,8 +1034,9 @@ def _tabulated_sfh_twin(model):
 
     Raises
     ------
-    Exception
-        Whatever the build raises; the caller turns it into a refusal (#3526).
+    TengriError, ValueError, TypeError, NotImplementedError
+        The build's refusals of an unsupported configuration; the caller turns them into a
+        refusal (#3526). Any other exception is a bug and propagates.
     """
     from tengri.forward.sed_model import SEDModel, agn_lbol_probe_suspended
 

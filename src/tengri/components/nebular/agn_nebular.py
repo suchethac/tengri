@@ -168,7 +168,7 @@ from tengri.components.nebular._params import (
 )
 from tengri.components.nebular.ionizing_spectrum import _CLIP_RANGES, SEGMENT_EDGES
 from tengri.protocols.component import declared_default
-from tengri.utils.scale import pow10
+from tengri.utils.scale import log10_magnitude
 
 # Default path for the Feltre+2016 HDF5 grid. Honors $TENGRI_DATA_DIR (#1431).
 _DEFAULT_FELTRE_GRID_PATH = package_or_env_data_path("feltre_grid.h5")
@@ -441,7 +441,7 @@ def agn_nlr_cue(
     line_wavelengths : array, shape (n_lines,)
         Emission line vacuum wavelengths [Angstrom].
     line_luminosities : array, shape (n_lines,)
-        Emission line luminosities [L_sun], scaled by covering fraction.
+        Emission line luminosities [log10(L_sun)], scaled by covering fraction.
 
     References
     ----------
@@ -495,7 +495,7 @@ def agn_nlr_cue(
     # Cue predicts the line luminosity for the full Q_H; the NLR
     # intercepts only a fraction of those ionizing photons.
     #
-    # Units: this function's contract is [Lsun] **IAU 2015**, the unit its
+    # Units: this function's contract is log10 [Lsun] **IAU 2015**, the unit its
     # Feltre and Synthesizer siblings behind :func:`agn_nlr_emission` return,
     # and the one every consumer multiplies back out by. Cue's catalog is
     # [Lsun] in *Cue's own* convention (3.839e33, the value its network was
@@ -508,8 +508,12 @@ def agn_nlr_cue(
     # silently biased every NLR line low by 0.287%, which the #1073 bound test
     # (lines cannot outshine the accretion luminosity) is far too loose to see.
     # Same grouping as before, so the value is unchanged.
-    line_lum_erg = line_lum * cue_backend.lsun_erg
-    return line_wav, line_lum_erg * covering_fraction / _LSUN_ERG
+    log_lum = (
+        log10_magnitude(line_lum)
+        + jnp.log10(cue_backend.lsun_erg / _LSUN_ERG)
+        + log10_magnitude(covering_fraction)
+    )
+    return line_wav, log_lum
 
 
 # ── Synthesizer NLR backend ───────────────────────────────────────
@@ -851,8 +855,8 @@ class SynthesizerNLRBackend:
         wavelengths : ndarray, shape (n_lines,)
             Emission line vacuum wavelengths [Angstrom].
         luminosities : ndarray, shape (n_lines,)
-            Emission line luminosities [L_sun], scaled by ionizing photon
-            rate and escape fraction.
+            Emission line luminosities [log10(L_sun)], scaled by ionizing
+            photon rate and escape fraction; ``-inf`` for an exactly zero line.
 
         Notes
         -----
@@ -896,12 +900,12 @@ class SynthesizerNLRBackend:
 
         log_line_per_qh_interp = library_lookup(log_line_slice, axes, point)
 
-        # Convert to linear luminosity and scale by Q_H and escape fraction
-        # L_line = 10^(log_line_per_qh) × Q_H × (1 - fesc)  [L_sun]
-        # Only the Q_H scaling is taken in log10 (#3626); the escape factor multiplies linearly.
-        line_lum = pow10(log_line_per_qh_interp + log_qh) * (1.0 - neb_fesc)
+        # log10(L_line) = log_line_per_qh + log Q_H + log10(1 - fesc)  [L_sun]
+        # Returned as log10 (#3626): a luminous AGN line (> 9e4 L_sun * L_sun in erg/s)
+        # overflows float32 once multiplied by L_sun. fesc = 1 gives -inf, an exact zero.
+        log_line_lum = log_line_per_qh_interp + log_qh + log10_magnitude(1.0 - neb_fesc)
 
-        return grid.line_wavelengths_aa, line_lum
+        return grid.line_wavelengths_aa, log_line_lum
 
     def interp_log_qh_specific(
         self,
@@ -1081,7 +1085,7 @@ class SynthesizerBLRBackend(SynthesizerNLRBackend):
 
         The grid interpolation is identical; only the underlying grid file (and
         therefore the line luminosities) differs. Returns ``(wavelengths [Å],
-        luminosities [L_sun])``.
+        luminosities [log10(L_sun)])``.
         """
         return self.predict_agn_nlr_lines(*args, **kwargs)
 
@@ -1330,8 +1334,8 @@ class FeltreNLRBackend:
         wavelengths : ndarray, shape (n_lines,)
             Emission line vacuum wavelengths [Angstrom].
         luminosities : ndarray, shape (n_lines,)
-            Emission line luminosities [L_sun], scaled by ionizing photon
-            rate and escape fraction.
+            Emission line luminosities [log10(L_sun)], scaled by ionizing
+            photon rate and escape fraction; ``-inf`` for an exactly zero line.
 
         Notes
         -----
@@ -1355,14 +1359,16 @@ class FeltreNLRBackend:
         ratios_interp = library_lookup(self._ratios_sorted, self._axes, point)
 
         # L_Hβ = 10^{logHB_per_logq} × Q_H  [erg/s]
-        # L_line = ratio × L_Hβ × (1 − fesc) / L_sun
-        # Only the Q_H scaling is taken in log10 (10**log_qh overflows float32, #3626); the
-        # bounded ratio and escape factors multiply linearly, so fesc = 1 gives exactly 0.
-        line_lum = (
-            ratios_interp * pow10(logHB_interp + log_qh - jnp.log10(_LSUN_ERG)) * (1.0 - neb_fesc)
+        # log10(L_line / L_sun) = log10(ratio) + log10(L_Hβ / L_sun) + log10(1 − fesc),
+        # returned in log10 so float32 never forms the linear erg/s value (#3626); a zero
+        # ratio or fesc = 1 gives -inf, an exact zero.
+        log_line_lum = (
+            log10_magnitude(ratios_interp)
+            + (logHB_interp + log_qh - jnp.log10(_LSUN_ERG))
+            + log10_magnitude(1.0 - neb_fesc)
         )
 
-        return self.grid.line_wavelengths_aa, line_lum
+        return self.grid.line_wavelengths_aa, log_line_lum
 
 
 # ── Backend: analytic (existing) ──────────────────────────────────
@@ -1460,7 +1466,7 @@ def agn_nlr_emission(
         - line_wavelengths : ndarray, shape (n_lines,). Emission line vacuum
           wavelengths [Angstrom]
         - line_luminosities : ndarray, shape (n_lines,). Emission line
-          luminosities [L_sun]
+          luminosities [log10(L_sun)]
 
     Raises
     ------

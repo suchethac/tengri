@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""Per-age Cue grid build at fixed redshift (#3573): rank-15 factors, bound, size gate.
+"""Per-age Cue grid build at fixed redshift (#3573): rank-20 factors, bound, size gate.
 
 The build stores, per grid node, every SSP age's contribution per ionizing photon of that
-age, compressed to rank 15. The oracles pin: the factorization against the exact per-age
+age, compressed to rank 20. The oracles pin: the factorization against the exact per-age
 matrix (full rank); the exact matrix against the age-summed model's per-photon channels
 (build history and a quenched probe); the in-build bound and size gate on the table; the
 populated rows of ages the reference history leaves empty; and that the public build still
@@ -34,8 +34,10 @@ from tengri.components.nebular.nebular_grid_dust_build import _nebular_eb_channe
 from tengri.components.nebular.nebular_grid_per_age import (
     PER_AGE_BOUND,
     PER_AGE_RANK,
+    _band_twin,
     _core_row,
     _group_error,
+    _log_nion_of_state,
     compress_per_age,
     make_per_age_setup,
     per_age_exact_node,
@@ -116,6 +118,33 @@ def model_and_setup():
     return m, setup, dust, (eb.tau_bc_grid, eb.tau_diff_grid), ssp
 
 
+def _summed_oracle(setup, point, history: str = "build") -> dict:
+    """The age-summed model at ``point`` on a fresh twin, the oracle of the per-age channels.
+
+    Returns the summed band, rest band, line and log Q_H of ``history``. Its lines carry the
+    luminosity distance factor, so they compare with ``q @ lines_pp`` after the
+    ``10**(-log_nion)`` of the history.
+    """
+    twin = _band_twin(setup.model, keep_age_axis=False)
+    p = {**setup.params, **{n: jnp.asarray(float(point[n])) for n in setup.axis_names}}
+    if history != "build":
+        p["sfh_sfr"] = jnp.asarray(setup.probe_sfr[history])
+    state = twin.predict_state(p, fixed_values={})
+    flux = twin.predict_line_fluxes(
+        p,
+        target_wavelengths=setup.wavelengths,
+        redden=False,
+        state=state,
+        params_are_resolved=True,
+    )
+    return {
+        "phot": np.asarray(state.derived["nebular_phot_lnu_precomp"], dtype=np.float64),
+        "rest": np.asarray(state.derived["nebular_restband_lnu_precomp"], dtype=np.float64),
+        "lines": np.asarray(flux, dtype=np.float64) * 10.0 ** np.asarray(setup.log10_div),
+        "log_nion": float(_log_nion_of_state(state)),
+    }
+
+
 @pytest.fixture(scope="module")
 def node(model_and_setup):
     _, setup, *_ = model_and_setup
@@ -190,7 +219,7 @@ def test_full_rank_factors_reproduce_exact_matrix(node):
 def test_exact_matrix_matches_age_summed_per_photon_channels(model_and_setup, node, history):
     """q @ M equals the age-summed model's channels per ionizing photon, to round-off."""
     _, setup, *_ = model_and_setup
-    summed = per_age_exact_node(setup, _CENTER, history=history, keep_age_axis=False)
+    summed = _summed_oracle(setup, _CENTER, history)
     q = node.qc if history == "build" else node.probes[history]
     for name, cols in (("phot", node.cols("band_obs")), ("rest", node.cols("band_rest"))):
         np.testing.assert_allclose(
@@ -343,7 +372,7 @@ def test_window_at_a_node_matches_the_exact_per_age_history(model_and_setup, rea
     _, setup, *_ = model_and_setup
     point = _point(read_table, 1.0)
     node = per_age_exact_node(setup, point)
-    summed = per_age_exact_node(setup, point, history=history, keep_age_axis=False)
+    summed = _summed_oracle(setup, point, history)
     q = node.qc if history == "build" else node.probes[history]
     win = per_age_window(read_table, point, _log_shares(q))
     scale = 10.0 ** (-summed["log_nion"])
@@ -364,7 +393,7 @@ def test_window_subband_integrals_sum_to_the_band_at_a_node(model_and_setup, rea
     win = per_age_window(read_table, point, shares)
     sub = 10.0 ** _read(win, "log_phot_subband_per_qh", point)
     band = 10.0 ** _read(win, "log_phot_per_qh", point)
-    # Bands and chunks are reconstructed from the same float32 rank-15 factors, so the identity
+    # Bands and chunks are reconstructed from the same float32 rank-20 factors, so the identity
     # holds to their storage precision (about 5e-8 measured), not to round-off.
     np.testing.assert_allclose(sub.sum(axis=-1), band, rtol=1e-6, atol=0)
 
@@ -395,3 +424,29 @@ def test_bound_judges_a_tiny_column_against_its_group_scale():
     assert _group_error("bands", np.array([1.0, 1.0]), np.array([1.0, 1.01]), cols) == (
         pytest.approx(0.01)
     )
+
+
+def test_row_bound_refusal_names_node_group_and_column(model_and_setup, monkeypatch):
+    """A row residual above the bound refuses the table, naming the node, group and column.
+
+    The bound is forced: the bands row residual of every node is set above
+    :data:`PER_AGE_BOUND`, so the refusal is the build's own, not a property of the factors.
+    """
+    from tengri.components.nebular import nebular_grid_per_age as per_age
+
+    m, _, dust, eb_grids, _ = model_and_setup
+    real = per_age._node_bound
+
+    def forced(setup, node, uf, vf, lines_lg):
+        errs = real(setup, node, uf, vf, lines_lg)
+        errs[-3] = 1.0  # "bands / row" is the third-from-last label
+        return errs
+
+    monkeypatch.setattr(per_age, "_node_bound", forced)
+    with pytest.raises(
+        PrecomputeRefusal,
+        match=r"node \{'met_logzsol'.*bands / row, column band_(obs|rest) \(index \d+\)",
+    ):
+        precompute_nebular_grid(
+            m, _WL, n_grid=2, dust_component=dust, eb_tau_grids=eb_grids, n_subbands=_K
+        )
