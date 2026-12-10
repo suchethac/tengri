@@ -1,0 +1,472 @@
+# SPDX-License-Identifier: BSD-3-Clause
+"""Use-case verification: each row recovers its truth, judged by a fit test and a posterior test.
+
+Run from the repository root::
+
+    python -m tests.integration.use_cases.run [--case NAME ...] [--json PATH]
+
+Every row runs in its own child process with an empty JAX compilation cache. The parent reads the
+child's CPU seconds and peak RSS from ``os.wait4``. :func:`check_fit` and
+:func:`check_posterior` are the only places bars are compared.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import platform
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import numpy as np
+from scipy.stats import chi2 as chi2_dist
+
+from tests.integration.use_cases.cases import CASES, FREE, UseCase
+
+REPO = Path(__file__).resolve().parents[3]
+PULL_PERCENTILES = (16, 50, 84)
+PULL_BAR = 4.0
+CHI2_QUANTILE = 0.999
+KILL_WAIT_S = 60
+TAIL_LINES = 20
+IMPORTANCE_DRAWS = 2000
+RHAT_BAR = 1.01
+ESS_BAR = 400
+CHILD_ENV_KEYS = ("PATH", "HOME", "USER", "LANG", "TMPDIR", "TENGRI_DATA_DIR")
+
+
+def case_named(name: str) -> UseCase:
+    return next(case for case in CASES if case.name == name)
+
+
+def _sentinels(value):
+    from tengri.parameters.sentinels import FREE as sentinel
+
+    if isinstance(value, dict):
+        return {k: _sentinels(v) for k, v in value.items()}
+    return sentinel if value == FREE else value
+
+
+def _child(name: str, seeds: tuple[int, ...], truth_shift: float) -> dict:
+    """Build the model once, fit every seed on it, and return the JSON payload."""
+    import jax
+
+    import tengri
+
+    case = case_named(name)
+    ssp = tengri.load_ssp_data(tengri.download_ssp())
+    sed, forward, _ = _model(case, ssp)
+    return {
+        "jax_version": jax.__version__,
+        "tengri_file": tengri.__file__,
+        **_engagement(forward),
+        "seeds": [_seed(case, sed, forward, seed, truth_shift) for seed in seeds],
+    }
+
+
+def _model(case: UseCase, ssp):
+    from tengri import Fixed, ForwardModel, Observation, Photometry, SEDModel, recipes
+
+    config = {**getattr(recipes, case.recipe)(), **_sentinels(case.overrides)}
+    if isinstance(case.redshift, float):
+        config["redshift"] = Fixed(case.redshift)
+    if case.approx != "auto":
+        config["approx"] = case.approx
+    obs = Observation(photometry=Photometry.from_names(list(case.bands)))
+    sed = SEDModel.build(ssp_data=ssp, observation=obs, **config)
+    return sed, ForwardModel.build(sed=sed, observation=obs), obs
+
+
+def _standardized(fitter, phys: dict) -> dict:
+    import jax.numpy as jnp
+
+    return {
+        n: fitter.spec.get_distribution(n).standardize(jnp.asarray(phys[n], dtype=jnp.float64))
+        for n in fitter._free_names
+    }
+
+
+def _chi2(forward, params, flux_obs, noise) -> float:
+    model = np.asarray(forward.predict(params).photometry())
+    return float(np.sum(((model - np.asarray(flux_obs)) / np.asarray(noise)) ** 2))
+
+
+def _seed(case: UseCase, sed, forward, seed: int, truth_shift: float) -> dict:
+    """Mock one truth, fit it with one Fitter, and record what both test functions need."""
+    import jax
+
+    from tengri import Fitter
+    from tengri.config.exceptions import ImportanceSamplingUnreliableWarning
+
+    key = jax.random.PRNGKey(seed)
+    truth = sed.spec.sample(key)
+    if case.true_redshift is not None:
+        truth = {**truth, "redshift": case.true_redshift}
+    mock = sed.mock(truth, key=key)
+    mass = next(k for k in truth if k.endswith("log_total_mass"))
+    truth_fit = {**truth, mass: truth[mass] + truth_shift}
+    fitter = Fitter(forward, mock.flux_obs, mock.noise)
+    map_post = fitter.run("map")
+    diag = map_post.diagnostics
+    loss_fn = fitter._get_or_build_loss_fn()
+    loss_at_truth = float(loss_fn(_standardized(fitter, truth_fit), fitter._data_args))
+    if case.posterior == "mcmc_hmc":
+        post = fitter.run("mcmc_hmc")
+        extra = {
+            "rhat_max": max(float(v) for v in post.rhat().values()),
+            "ess_min": min(float(v) for v in post.effective_sample_size().values()),
+        }
+    else:
+        import warnings
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            post = fitter.run("laplace", importance_draws=IMPORTANCE_DRAWS)
+        imp = post.diagnostics
+        extra = {
+            "pareto_k": float(imp["pareto_k"]),
+            "pareto_k_threshold": float(imp["pareto_k_threshold"]),
+            "importance_ess": float(imp["importance_ess"]),
+            "importance_warnings": [
+                str(w.message)
+                for w in caught
+                if issubclass(w.category, ImportanceSamplingUnreliableWarning)
+            ],
+        }
+    return {
+        "seed": seed,
+        "map_converged": bool(diag["map_converged"]),
+        "map_iters": int(diag["n_steps"]),
+        "map_loss": float(diag["final_loss"]),
+        "map_stop": str(diag["map_message"]),
+        "map_grad_norm": float(diag["grad_norm"]),
+        "map_attempts": int(diag["map_attempts"]),
+        "loss_at_truth": loss_at_truth,
+        "chi2": _chi2(forward, map_post.params, mock.flux_obs, mock.noise),
+        "n_data": int(np.size(mock.flux_obs)),
+        "pulls": _pulls(post.samples, truth_fit, sed.spec.free_params),
+        **extra,
+    }
+
+
+def _pulls(samples, truth: dict, free: list[str]) -> dict[str, float]:
+    """One-sided pull of each free scalar; NaN when the posterior width is zero."""
+    pulls: dict[str, float] = {}
+    for name in free:
+        if np.ndim(truth[name]) != 0:
+            continue
+        q16, med, q84 = np.percentile(np.asarray(samples[name]), PULL_PERCENTILES)
+        t = float(truth[name])
+        width = float(med - q16) if t < med else float(q84 - med)
+        pulls[name] = float(med - t) / width if width > 0 else math.nan
+    return pulls
+
+
+def _engagement(forward) -> dict:
+    from tengri.forward.precompute_report import engagement_reports
+
+    report = engagement_reports(forward)[0]
+    states = {
+        "energy_balance_lut": report.energy_balance_lut,
+        "dust_band_response": report.dust_band_response,
+        "feature_precomp": report.feature_precomp,
+        **report.emitter_term_responses,
+    }
+    return {
+        "approx_engaged": sorted(n for n, s in states.items() if s.state == "engaged"),
+        "approx_declined": {
+            **dict(report.declines),
+            **{n: s.reason for n, s in states.items() if s.state == "declined"},
+        },
+    }
+
+
+def _peak_rss_gb(ru_maxrss: int) -> float:
+    """ru_maxrss is bytes on macOS and kilobytes on Linux."""
+    bytes_used = ru_maxrss if sys.platform == "darwin" else ru_maxrss * 1024
+    return bytes_used / 1024**3
+
+
+def _commit() -> str | None:
+    done = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=REPO, capture_output=True, text=True, check=False
+    )
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
+def _lines(stream) -> list[str]:
+    stream.seek(0)
+    return stream.read().decode(errors="replace").splitlines()
+
+
+def _payload(out_lines: list[str]) -> dict | None:
+    try:
+        return json.loads(out_lines[-1])
+    except (IndexError, json.JSONDecodeError):
+        return None
+
+
+def _failure(exit_code: int, out_lines: list[str], err_lines: list[str]) -> str | None:
+    if exit_code < 0:
+        return "killed"
+    if exit_code != 0:
+        return "\n".join(err_lines[-TAIL_LINES:])
+    if _payload(out_lines) is None:
+        return "no JSON payload on the last stdout line"
+    return None
+
+
+def _max_abs_pull(seeds: list[dict]) -> dict | None:
+    cands = [(abs(p), param, s["seed"]) for s in seeds for param, p in s["pulls"].items()]
+    if not cands:
+        return None
+    value, param, seed = max(cands, key=lambda c: math.inf if math.isnan(c[0]) else c[0])
+    return {"value": value, "param": param, "seed": seed}
+
+
+def _mean_pull(seeds: list[dict]) -> dict[str, float]:
+    if not seeds:
+        return {}
+    return {p: sum(s["pulls"][p] for s in seeds) / len(seeds) for p in seeds[0]["pulls"]}
+
+
+def _record(
+    case: UseCase, exit_code: int, usage, wall: float, out_lines, err_lines, truth_shift, seeds
+) -> dict:
+    error = _failure(exit_code, out_lines, err_lines)
+    body = (_payload(out_lines) if error is None else None) or {}
+    seed_records = body.get("seeds", [])
+    return {
+        "name": case.name,
+        "commit": _commit(),
+        "platform": platform.platform(),
+        "jax_version": body.get("jax_version"),
+        "tengri_file": body.get("tengri_file"),
+        "seeds_run": list(seeds),
+        "truth_shift": truth_shift,
+        "exit_code": exit_code,
+        "error": error,
+        "wall_seconds": wall,
+        "cpu_seconds": usage.ru_utime + usage.ru_stime,
+        "peak_rss_gb": _peak_rss_gb(usage.ru_maxrss),
+        "approx_engaged": body.get("approx_engaged", []),
+        "approx_declined": body.get("approx_declined", {}),
+        "seeds": seed_records,
+        "max_abs_pull": _max_abs_pull(seed_records),
+        "mean_pull": _mean_pull(seed_records),
+    }
+
+
+def run_case(
+    case: UseCase, truth_shift: float = 0.0, seeds: tuple[int, ...] | None = None
+) -> dict:
+    """Run one row in a fresh child process with an empty JAX cache and return its record."""
+    seeds = case.seeds if seeds is None else seeds
+    cache = tempfile.mkdtemp(prefix="tengri-usecase-jax-")
+    env = {k: os.environ[k] for k in CHILD_ENV_KEYS if k in os.environ}
+    env |= {
+        "PYTHONPATH": str(REPO / "src"),
+        "TENGRI_JAX_CACHE_DIR": cache,
+        "TENGRI_DISABLE_PRECOMP_CACHE": "1",
+        "JAX_ENABLE_X64": "1",
+    }
+    cmd = [
+        sys.executable, "-m", "tests.integration.use_cases.run", "--child", case.name,
+        "--seeds", ",".join(map(str, seeds)), "--truth-shift", repr(truth_shift),
+    ]  # fmt: skip
+    try:
+        with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+            start = time.perf_counter()
+            proc = subprocess.Popen(cmd, cwd=REPO, env=env, stdout=out, stderr=err)
+            _, status, usage = os.wait4(proc.pid, 0)
+            wall = time.perf_counter() - start
+            return _record(
+                case, os.waitstatus_to_exitcode(status), usage, wall,
+                _lines(out), _lines(err), truth_shift, seeds,
+            )  # fmt: skip
+    finally:
+        shutil.rmtree(cache, ignore_errors=True)
+
+
+def _child_failure(record: dict) -> list[str]:
+    return [
+        f"{record['name']}: child failed (exit {record['exit_code']}): "
+        f"{record['error'].splitlines()[-1]}"
+    ]
+
+
+def check_fit(record: dict, case: UseCase) -> list[str]:
+    """Fit bars: MAP converged and no less probable than the truth; chi-square; budgets."""
+    name = record["name"]
+    if record["error"] is not None:
+        return _child_failure(record)
+    base = case.baseline
+    problems = []
+    for seed in record["seeds"]:
+        s = seed["seed"]
+        if not seed["map_converged"]:
+            problems.append(f"{name}: MAP did not converge on seed {s} ({seed['map_stop']})")
+        if seed["map_loss"] > seed["loss_at_truth"] + 1e-6 * abs(seed["loss_at_truth"]):
+            problems.append(
+                f"{name}: MAP loss {seed['map_loss']:.6g} is above the loss at the truth "
+                f"{seed['loss_at_truth']:.6g} on seed {s}"
+            )
+        limit = chi2_dist.ppf(CHI2_QUANTILE, seed["n_data"])
+        if not seed["chi2"] <= limit:
+            problems.append(
+                f"{name}: chi-square {seed['chi2']:.4g} at the MAP is above the 99.9% bar "
+                f"{limit:.4g} (n={seed['n_data']}) on seed {s}"
+            )
+        if base and seed["map_iters"] > 2 * base.map_iters:
+            problems.append(
+                f"{name}: MAP took {seed['map_iters']} iterations on seed {s}, "
+                f"ceiling {2 * base.map_iters}"
+            )
+    missing = [p for p in case.require_engaged if p not in record["approx_engaged"]]
+    if missing:
+        problems.append(f"{name}: tables not engaged: {', '.join(missing)}")
+    if base:
+        cpu, rss = record["cpu_seconds"], record["peak_rss_gb"]
+        if cpu > 3 * base.cpu_seconds:
+            problems.append(f"{name}: CPU {cpu:.3g} s, ceiling {3 * base.cpu_seconds:.3g} s")
+        if cpu < base.cpu_seconds / 3:
+            problems.append(
+                f"{name}: CPU {cpu:.3g} s is under a third of the baseline "
+                f"{base.cpu_seconds:.3g} s: "
+                "stale budget, re-baseline"
+            )
+        if rss > 1.5 * base.peak_rss_gb:
+            problems.append(
+                f"{name}: peak RSS {rss:.3g} GB, ceiling {1.5 * base.peak_rss_gb:.3g} GB"
+            )
+    return problems
+
+
+def check_posterior(record: dict, case: UseCase) -> list[str]:
+    """Posterior bars: Pareto k (or HMC R-hat and ESS), then pulls when the Laplace is adequate."""
+    name = record["name"]
+    if record["error"] is not None:
+        return _child_failure(record)
+    problems = []
+    seeds = record["seeds"]
+    for seed in seeds:
+        s = seed["seed"]
+        if case.posterior == "mcmc_hmc":
+            if not seed["rhat_max"] < RHAT_BAR:
+                problems.append(
+                    f"{name}: max R-hat {seed['rhat_max']:.4g} on seed {s}, bar {RHAT_BAR}"
+                )
+            if not seed["ess_min"] > ESS_BAR:
+                problems.append(
+                    f"{name}: min ESS {seed['ess_min']:.4g} on seed {s}, bar {ESS_BAR}"
+                )
+        elif not seed["pareto_k"] <= seed["pareto_k_threshold"]:
+            problems.append(
+                f"{name}: Laplace inadequate: k-hat {seed['pareto_k']:.3g} > "
+                f"{seed['pareto_k_threshold']:.3g}, importance ESS {seed['importance_ess']:.3g} "
+                f"of {IMPORTANCE_DRAWS}; pulls not judged on seed {s}"
+            )
+    judged = [
+        seed
+        for seed in seeds
+        if case.posterior == "mcmc_hmc" or seed["pareto_k"] <= seed["pareto_k_threshold"]
+    ]
+    for seed in judged:
+        for param, pull in seed["pulls"].items():
+            if math.isnan(pull):
+                problems.append(f"{name}: {param} has zero posterior width on seed {seed['seed']}")
+            elif abs(pull) > PULL_BAR:
+                problems.append(
+                    f"{name}: |pull| of {param} is {abs(pull):.3g} on seed {seed['seed']}, "
+                    f"bar {PULL_BAR}"
+                )
+    n = len(seeds)
+    if n > 1 and len(judged) == n:
+        mean_bar = PULL_BAR / math.sqrt(n)
+        for param, mean in record["mean_pull"].items():
+            if not abs(mean) <= mean_bar:
+                problems.append(
+                    f"{name}: mean pull of {param} is {abs(mean):.3g} over {n} seeds, "
+                    f"bar {mean_bar:.3g}"
+                )
+    return problems
+
+
+def _verdict(problems: list[str], issue: int | None) -> str:
+    if issue is None:
+        return "PASS" if not problems else "FAIL"
+    return f"{'XFAIL' if problems else 'XPASS'} #{issue}"
+
+
+def _row(case: UseCase, record: dict, fit: list[str], posterior: list[str]) -> str:
+    seeds = record["seeds"]
+    converged = (
+        "error" if record["error"] else ("yes" if all(s["map_converged"] for s in seeds) else "no")
+    )
+    worst = record["max_abs_pull"]
+    worst_text = "-" if worst is None else f"{worst['value']:.2f}"
+    ks = [s["pareto_k"] for s in seeds if "pareto_k" in s]
+    k_text = f"{max(ks):.2f}" if ks else "-"
+    iters = max((s["map_iters"] for s in seeds), default=None)
+    return (
+        f"{case.name:<24} {converged:>5} {worst_text:>10} {k_text:>6} "
+        f"{'-' if iters is None else iters:>6} "
+        f"{record['cpu_seconds']:>8.1f} {record['peak_rss_gb']:>7.2f}  "
+        f"{_verdict(fit, case.fit_xfail_issue):<14} "
+        f"{_verdict(posterior, case.posterior_xfail_issue)}"
+    )
+
+
+def _header() -> str:
+    return (
+        f"{'case':<24} {'conv':>5} {'max|pull|':>10} {'k-hat':>6} {'iters':>6} "
+        f"{'CPU s':>8} {'RSS GB':>7}  "
+        f"{'fit':<14} posterior"
+    )
+
+
+def _blocking(case: UseCase, fit: list[str], posterior: list[str]) -> bool:
+    return (bool(fit) and case.fit_xfail_issue is None) or (
+        bool(posterior) and case.posterior_xfail_issue is None
+    )
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--case", nargs="+", metavar="NAME", help="rows to run (default: all)")
+    parser.add_argument("--json", type=Path, help="write the records to this path")
+    parser.add_argument("--child", help=argparse.SUPPRESS)
+    parser.add_argument("--seeds", help=argparse.SUPPRESS)
+    parser.add_argument("--truth-shift", type=float, default=0.0, help=argparse.SUPPRESS)
+    args = parser.parse_args(argv)
+    if args.child:
+        seeds = tuple(int(s) for s in args.seeds.split(","))
+        print(json.dumps(_child(args.child, seeds, args.truth_shift)), flush=True)
+        return 0
+    unknown = sorted(set(args.case or []) - {case.name for case in CASES})
+    if unknown:
+        parser.error(f"unknown case(s): {', '.join(unknown)}")
+    chosen = [case for case in CASES if args.case is None or case.name in args.case]
+    results = []
+    for case in chosen:
+        record = run_case(case)
+        results.append((case, record, check_fit(record, case), check_posterior(record, case)))
+    print(_header())
+    for case, record, fit, posterior in results:
+        print(_row(case, record, fit, posterior))
+    for _, _, fit, posterior in results:
+        for problem in fit + posterior:
+            print(f"  {problem}")
+    if args.json:
+        args.json.write_text(json.dumps([record for _, record, _, _ in results], indent=2))
+    return int(any(_blocking(case, fit, posterior) for case, _, fit, posterior in results))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

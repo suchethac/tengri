@@ -1,0 +1,2 @@
+Changed
+- **Use-case verification harness (tests/integration/use_cases).** One table of use cases; each row runs in a fresh child process with a cold JAX cache, recovers a mock truth, and is checked against bars derived from its measured CPU, memory and iteration baseline, plus a Pareto-k gate on every Laplace row. The quickstart HMC row is a strict xfail (#3714) on its convergence bars until the sampler defaults meet R-hat and ESS.
