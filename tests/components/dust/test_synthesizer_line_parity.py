@@ -147,12 +147,12 @@ def test_covering_fraction_is_separate_multiplier(backends):
     wave = jnp.asarray(np.logspace(2.7, 6.0, 1500))
     a = np.asarray(
         compute_nlr_sed_synthesizer(
-            wave, l_disc_bol_erg=1e45, covering_fraction=0.1, grid_path=str(_NLR)
+            wave, log10_l_disc_bol_erg=45.0, covering_fraction=0.1, grid_path=str(_NLR)
         )
     )
     b = np.asarray(
         compute_nlr_sed_synthesizer(
-            wave, l_disc_bol_erg=1e45, covering_fraction=0.3, grid_path=str(_NLR)
+            wave, log10_l_disc_bol_erg=45.0, covering_fraction=0.3, grid_path=str(_NLR)
         )
     )
     assert b.max() == pytest.approx(3.0 * a.max(), rel=1e-5)

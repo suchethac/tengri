@@ -227,7 +227,7 @@ def test_synthesizer_blr_spectrum_lookup_reproduces_grid_nodes():
     for idx in np.ndindex(*(a.shape[0] for a in axes)):
         got = backend.predict_agn_nebular_spectrum(
             jnp.asarray(wave),
-            l_bol,
+            np.log10(l_bol),
             covering_fraction=cov,
             log_bh_mass=float(axes[0][idx[0]]),
             log_eddington=float(axes[1][idx[1]]),
