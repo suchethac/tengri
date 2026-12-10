@@ -22,10 +22,13 @@ kernels and loaders, whose signatures the fix left unchanged.
 import argparse
 import hashlib
 import importlib
+import platform
+import sys
 from pathlib import Path
 
 import jax
 import jax.numpy as jnp
+import jaxlib
 import numpy as np
 
 import tengri  # noqa: F401  (enables x64)
@@ -116,6 +119,10 @@ def main():
     np.savez_compressed(
         OUT,
         generated_on=np.array(args.sha),
+        captured_with=np.array(
+            f"jax {jax.__version__} / jaxlib {jaxlib.__version__} / numpy {np.__version__} / "
+            f"{sys.platform}-{platform.machine()}"
+        ),
         lbols=np.asarray(LBOLS),
         wave=WAVE,
         **arrays,
