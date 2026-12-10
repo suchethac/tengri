@@ -49,6 +49,7 @@ from tengri.protocols.component import (
     SEDComponentState,
 )
 from tengri.utils.band_projection import BandSpec, project_bands
+from tengri.utils.batching import vmap_chunked
 
 __all__ = ["IGMSEDComponent", "IGMSEDComponentConfig", "igm_absorption_for_component"]
 
@@ -346,7 +347,7 @@ class IGMSEDComponent(TemplateThreading):
 
         # One jitted program over the whole z grid: the eager per-z loop paid
         # hundreds of op-by-op dispatches per redshift (#2769).
-        band_table = jax.jit(jax.vmap(_band_row, in_axes=(0, None)))(jnp.asarray(zgrid), wave_rest)
+        band_table = vmap_chunked(_band_row, shared=wave_rest)(jnp.asarray(zgrid))
         _subband_cache.memo_put(key, np.asarray(band_table))
         _subband_cache.store(key, np.asarray(band_table))
         return IGMSEDComponentState(
@@ -414,9 +415,7 @@ class IGMSEDComponent(TemplateThreading):
                     use_dla=False,
                 )
 
-            table = np.asarray(
-                jax.jit(jax.vmap(_blue_row, in_axes=(0, None)))(jnp.asarray(zs), jnp.asarray(blue))
-            )
+            table = np.asarray(vmap_chunked(_blue_row, shared=jnp.asarray(blue))(jnp.asarray(zs)))
             _subband_cache.store(key, table, prefix="igm_rest")
         _subband_cache.memo_put(key, table)
         return {
@@ -492,7 +491,8 @@ class IGMSEDComponent(TemplateThreading):
         wave_obs = jnp.asarray(spec_wave_obs)
         igm_model = self.config.igm_model
 
-        def _spec_row(z, wave_rest, wave_obs):
+        def _spec_row(z, shared):
+            wave_rest, wave_obs = shared
             trans = igm_absorption(
                 wave_rest * (1.0 + z),
                 z,
@@ -506,9 +506,7 @@ class IGMSEDComponent(TemplateThreading):
 
         # One jitted program over the whole z grid, not one eager call per z
         # (#2769), as in precompute_band_factors.
-        spec_table = jax.jit(jax.vmap(_spec_row, in_axes=(0, None, None)))(
-            jnp.asarray(zgrid), wave_rest, wave_obs
-        )
+        spec_table = vmap_chunked(_spec_row, shared=(wave_rest, wave_obs))(jnp.asarray(zgrid))
         return IGMSEDComponentState(
             name=self.name,
             spec_zgrid=jnp.asarray(zgrid),
