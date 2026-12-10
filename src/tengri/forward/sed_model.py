@@ -8300,6 +8300,52 @@ class SEDModel:
                 return component
         return None
 
+    def line_design(self, params, line_wavelengths, sigma_kms, delta_v_kms):
+        """Unit-flux line columns of this model's spectrum, shape ``(n_pix, n_lines)``.
+
+        Each column is the spectrum of one line as the model renders and projects its own lines
+        (see :func:`~tengri.observation.eline_marginalization.build_eline_design_matrix`), on
+        the model's rest grid, with its resampling mode, instrument LSF and velocity dispersion.
+
+        Parameters
+        ----------
+        params : dict
+            Parameter values with the fixed ones merged in; supplies the redshift,
+            ``sigma_v_kms`` and the LSF scale.
+        line_wavelengths : array, shape (n_lines,)
+            Rest-frame vacuum wavelengths [Angstrom].
+        sigma_kms, delta_v_kms : array, shape (n_lines,)
+            Intrinsic velocity dispersion and offset of each line [km/s].
+        """
+        from tengri.observation.eline_marginalization import build_eline_design_matrix
+
+        z = self._get_redshift(params)
+        wave_rest = self._rest_wavelength
+        wave_obs, kernel = self.observation.spectrum_kernel_kwargs(
+            wave_rest,
+            params,
+            z,
+            lsf_sigma_lib_curve=self._sigma_lib_curve_for(self.ssp_data),
+            resample_z_ref=self._resample_z_ref(),
+        )
+        has_igm = (
+            self._line_igm_component() is not None
+            or getattr(self.spec, "foreground_ebmv_mw", 0.0) > 0.0
+        )
+        return build_eline_design_matrix(
+            wave_rest,
+            line_wavelengths,
+            sigma_kms,
+            delta_v_kms,
+            wave_obs,
+            z,
+            has_igm=has_igm,
+            sigma_v_kms=self._get_sigma_v_kms(params),
+            lsf_scale=self._get_lsf_scale(params),
+            lattice_window=self._lattice_window_static(wave_obs),
+            **kernel,
+        )
+
     def _line_igm_transmission(
         self, params, line_wave_rest, z, kinematic_waves=None, kinematic_index=None
     ):

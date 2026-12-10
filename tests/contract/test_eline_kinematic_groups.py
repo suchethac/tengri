@@ -28,11 +28,11 @@ from tengri import (
 from tengri.inference.fitter import Fitter
 from tengri.inference.loss_functions import build_loglikelihood_fn
 from tengri.observation.eline_marginalization import (
-    build_eline_design_matrix,
     kinematic_param_names,
     line_kinematics,
 )
 from tengri.observation.line_list import LineList
+from tests._line_columns import line_columns
 
 pytestmark = pytest.mark.contract
 
@@ -59,12 +59,13 @@ _AMPS = {
 _SIGMA_NOISE = 2.0e-19
 
 
-def _gaussian(wave, rest, sigma_kms, delta_v_kms, resolution=_R, z=_Z):
-    """Unit-area Gaussian line profile on ``wave`` [1/Angstrom], NumPy only."""
-    lam = rest * (1.0 + z)
-    center = lam * (1.0 + delta_v_kms / _C_KMS)
-    width = np.hypot(lam / (_FWHM_PER_SIGMA * resolution), lam * sigma_kms / _C_KMS)
-    return np.exp(-0.5 * ((wave - center) / width) ** 2) / (np.sqrt(2.0 * np.pi) * width)
+def _model_lines(model, rest, sigma_kms, delta_v_kms, amps):
+    """The model's own columns at these widths and offsets, weighted by ``amps`` [F_nu]."""
+    full = {**dict(model.spec.get_fixed_values()), "redshift": _Z}
+    columns = model.line_design(
+        full, jnp.asarray(rest), jnp.asarray(sigma_kms), jnp.asarray(delta_v_kms)
+    )
+    return np.asarray(columns) @ np.asarray(amps)
 
 
 def _model(ssp, kinematics=_GROUPS, redshift=None, **priors):
@@ -112,9 +113,10 @@ def mock(synthetic_ssp_module):
     continuum = np.asarray(model.predict_spectrum(_truth_params()))
     catalog = model.observation.line_treatment.effective_catalog
     rest = np.asarray(catalog.wavelengths)
-    lines = np.zeros_like(_WAVE)
-    for name, lam, group in zip(catalog.names, rest, catalog.line_groups):
-        lines += _AMPS[name] * _gaussian(_WAVE, lam, *_TRUTH[group])
+    truth = np.array([_TRUTH[group] for group in catalog.line_groups])
+    lines = _model_lines(
+        model, rest, truth[:, 0], truth[:, 1], [_AMPS[name] for name in catalog.names]
+    )
     rng = np.random.default_rng(3332)
     flux = continuum + lines + rng.normal(0.0, _SIGMA_NOISE, _WAVE.size)
     return model, flux, np.full(_WAVE.size, _SIGMA_NOISE)
@@ -126,8 +128,8 @@ def synthetic_ssp_module():
     from tengri.components.stellar.sps.dsps_wrapper import SSPData
 
     key = jax.random.PRNGKey(0)
-    wave = jnp.linspace(3000.0, 10000.0, 100)
-    flux = jnp.abs(jax.random.normal(key, (3, 20, 100))) * 1e-3 + 1e-5
+    wave = jnp.linspace(3000.0, 10000.0, 7000)  # fine enough to resolve a 100 km/s line
+    flux = jnp.abs(jax.random.normal(key, (3, 20, 7000))) * 1e-3 + 1e-5
     return SSPData(
         ssp_wave=wave,
         ssp_flux=flux,
@@ -231,36 +233,38 @@ def test_from_names_optical_selection_is_unchanged():
 # ── Design matrix ─────────────────────────────────────────────────
 
 
-def test_per_line_arrays_match_numpy_gaussians():
+def test_per_line_arrays_match_one_line_at_a_time():
     rest = np.array([4862.68, 5008.24, 6564.61])
     sigma = np.array([80.0, 150.0, 1200.0])
     delta_v = np.array([0.0, 250.0, -100.0])
-    resolution = np.array([1200.0, 1500.0, 2100.0])
     design = np.asarray(
-        build_eline_design_matrix(
+        line_columns(
             jnp.asarray(_WAVE),
             jnp.asarray(rest),
-            jnp.asarray(resolution),
+            _R,
             _Z,
             eline_sigma_kms=jnp.asarray(sigma),
             eline_delta_v_kms=jnp.asarray(delta_v),
         )
     )
+    # Measured: 9e-13 of the design peak (entries below 1e-6 of it differ by 8e-10 relative).
     for j in range(3):
-        ref = _gaussian(_WAVE, rest[j], sigma[j], delta_v[j], resolution[j])
-        np.testing.assert_allclose(design[:, j], ref, rtol=1e-9, atol=1e-300)
+        alone = np.asarray(
+            line_columns(
+                jnp.asarray(_WAVE), jnp.asarray(rest[j : j + 1]), _R, _Z, sigma[j], delta_v[j]
+            )
+        )
+        np.testing.assert_allclose(design[:, j], alone[:, 0], rtol=1e-9, atol=2e-12 * design.max())
 
 
 def test_scalar_arguments_agree_with_equal_arrays():
-    """The per-line kernel reproduces the scalar kernel; scalars keep the scalar kernel."""
+    """Scalar widths and offsets reproduce equal per-line arrays."""
     rest = jnp.asarray([4862.68, 5008.24, 6564.61])
-    scalar = build_eline_design_matrix(jnp.asarray(_WAVE), rest, _R, _Z, 120.0, 30.0)
-    arrays = build_eline_design_matrix(
-        jnp.asarray(_WAVE), rest, jnp.full(3, _R), _Z, jnp.full(3, 120.0), jnp.full(3, 30.0)
-    )
-    np.testing.assert_allclose(np.asarray(scalar), np.asarray(arrays), rtol=1e-10, atol=1e-300)
-    mixed = build_eline_design_matrix(jnp.asarray(_WAVE), rest, _R, _Z, jnp.full(3, 120.0), 30.0)
-    np.testing.assert_allclose(np.asarray(scalar), np.asarray(mixed), rtol=1e-10, atol=1e-300)
+    scalar = line_columns(jnp.asarray(_WAVE), rest, _R, _Z, 120.0, 30.0)
+    arrays = line_columns(jnp.asarray(_WAVE), rest, _R, _Z, jnp.full(3, 120.0), jnp.full(3, 30.0))
+    np.testing.assert_allclose(np.asarray(scalar), np.asarray(arrays), rtol=1e-10, atol=0.0)
+    mixed = line_columns(jnp.asarray(_WAVE), rest, _R, _Z, jnp.full(3, 120.0), 30.0)
+    np.testing.assert_allclose(np.asarray(scalar), np.asarray(mixed), rtol=1e-10, atol=0.0)
 
 
 def test_line_kinematics_gathers_each_group():
@@ -405,7 +409,9 @@ def test_no_kinematics_matches_explicit_single_group_arithmetic(synthetic_ssp_mo
     )
     rest = np.asarray(LineList.from_names(_LINES).wavelengths)
     amps = [_AMPS[n] for n in _LINES]
-    flux = continuum + sum(a * _gaussian(_WAVE, lam, 120.0, 60.0) for a, lam in zip(amps, rest))
+    flux = continuum + _model_lines(
+        model, rest, np.full(rest.size, 120.0), np.full(rest.size, 60.0), amps
+    )
     loglik = _loglik(model, flux, np.full(_WAVE.size, _SIGMA_NOISE))
     at_truth = float(loglik({"eline_sigma_kms": 120.0, "eline_delta_v_kms": 60.0}))
     off = float(loglik({"eline_sigma_kms": 120.0, "eline_delta_v_kms": 160.0}))

@@ -13,6 +13,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from tengri import Fitter, Fixed, LineTreatment, Parameters, SEDModel, Uniform
+from tengri.components.stellar.sps.dsps_wrapper import SSPData
 from tengri.observation.line_list import LineList
 from tengri.observation.observation import Observation
 from tengri.observation.photometry_config import Photometry
@@ -134,34 +135,74 @@ def _photometry_fitter(noise=None, *, mask=None, presence=None, eline=None, **li
     return Fitter(model, data, err, data_type="photometry", data_mask=mask, presence=presence)
 
 
-def _spectroscopy_model(noise, *, eline=None, covariance=None):
-    spec_cfg = Spectroscopy(wave_obs=WAVE_OBS, covariance=covariance)
-    obs = Observation(spectroscopy=spec_cfg, line_treatment=_line_treatment(eline))
-    return SEDModel(_parameters(noise), _small_ssp(), observation=obs)
+def _spectroscopy_model(
+    noise, *, eline=None, covariance=None, wave_obs=WAVE_OBS, ssp=None, **line_kw
+):
+    spec_cfg = Spectroscopy(wave_obs=wave_obs, covariance=covariance)
+    obs = Observation(spectroscopy=spec_cfg, line_treatment=_line_treatment(eline, **line_kw))
+    return SEDModel(_parameters(noise), _small_ssp() if ssp is None else ssp, observation=obs)
 
 
-def _spectroscopy_fitter(noise=None, *, eline=None, covariance="none", **fit_kw) -> Fitter:
+def _spectroscopy_fitter(
+    noise=None,
+    *,
+    eline=None,
+    covariance="none",
+    wave_obs=WAVE_OBS,
+    ssp=None,
+    line_kw=None,
+    **fit_kw,
+) -> Fitter:
     cov = None
     if covariance != "none":
         # The error floor that makes the covariance proper depends on the model, so the
         # reference spectrum is taken from an uncorrelated model first.
-        plain = _spectroscopy_model(noise, eline=eline)
+        plain = _spectroscopy_model(
+            noise, eline=eline, wave_obs=wave_obs, ssp=ssp, **(line_kw or {})
+        )
         _, err0 = _perturb(plain.predict_spectrum(_reference_free(plain)), 0.1)
         cov = _covariance(np.asarray(err0), banded=covariance == "banded")
-    model = _spectroscopy_model(noise, eline=eline, covariance=cov)
+    model = _spectroscopy_model(
+        noise, eline=eline, covariance=cov, wave_obs=wave_obs, ssp=ssp, **(line_kw or {})
+    )
     data, err = _perturb(model.predict_spectrum(_reference_free(model)), 0.1)
     return Fitter(model, data, err, data_type="spectroscopy", approx=None, **fit_kw)
 
 
+def fine_ssp(offset: float = 0.0) -> SSPData:
+    """The small SSP grid on a 1 A library grid, nodes at ``1000 + offset + k`` Angstrom.
+
+    A line is rendered within 2e-4 of its place; ``offset`` puts a node on a given line.
+    """
+    n_met, n_age, n_wave = 8, 15, 11001
+    rng = np.random.default_rng(0)
+    return SSPData(
+        ssp_wave=1000.0 + offset + jnp.arange(n_wave, dtype=float),
+        ssp_flux=jnp.asarray(rng.uniform(0.5, 1.5, (n_met, n_age, n_wave)), dtype=jnp.float64),
+        ssp_lg_age_gyr=jnp.linspace(-3.0, 1.1, n_age),
+        ssp_lgmet=jnp.linspace(-2.0, 0.3, n_met),
+    )
+
+
 def _joint_fitter(
-    *, mask=None, noise=None, eline=None, wave_obs=WAVE_OBS, fit_kw=None, **line_kw
+    *,
+    mask=None,
+    noise=None,
+    eline=None,
+    wave_obs=WAVE_OBS,
+    ssp=None,
+    resample=None,
+    fit_kw=None,
+    **line_kw,
 ) -> Fitter:
     obs = Observation(
         photometry=Photometry.from_names(BANDS),
-        spectroscopy=Spectroscopy(wave_obs=wave_obs),
+        spectroscopy=Spectroscopy(
+            wave_obs=wave_obs, **({} if resample is None else {"resample": resample})
+        ),
         line_treatment=_line_treatment(eline, **line_kw),
     )
-    model = SEDModel(_parameters(noise), _small_ssp(), observation=obs)
+    model = SEDModel(_parameters(noise), _small_ssp() if ssp is None else ssp, observation=obs)
     free = _reference_free(model)
     pd, pe = _perturb(model.predict_photometry(free), 0.1)
     sd, se = _perturb(model.predict_spectrum(free), 0.1)

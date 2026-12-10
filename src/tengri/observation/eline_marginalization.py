@@ -38,159 +38,168 @@ from tengri.observation.eline_catalog import (
 )
 from tengri.observation.line_list import blend_span
 from tengri.observation.linear_marginal import marginalize_linear_nuisance
-from tengri.utils.physics_constants import C_AA, C_KM_S, GAUSSIAN_FWHM_PER_SIGMA
+from tengri.utils.physics_constants import C_AA, C_KM_S
 from tengri.utils.scale import diag_gaussian_log_normalization, log10_four_pi_dl2
 
 # ── Public API ────────────────────────────────────────────────────
 
 
-@jax.jit
-def _build_eline_design_matrix_jitted(
-    wave_obs: jnp.ndarray,
-    line_wavelengths: jnp.ndarray,
-    spectral_resolution: jnp.ndarray,
-    redshift: float,
-    eline_sigma_kms: jnp.ndarray,
-    eline_delta_v_kms: jnp.ndarray,
-) -> jnp.ndarray:
-    """Gaussian line profiles, one column per line; per-line arrays of shape ``(n_lines,)``."""
+def _unit_line_columns(
+    wave_rest, line_wavelengths, sigma_kms, delta_v_kms, wave_obs, redshift, has_igm, projection
+):
+    from types import SimpleNamespace
 
-    def _single_column(lam_rest, resolution_j, sigma_j, delta_v_j):
-        """Build a normalized Gaussian profile for a single emission line."""
-        lam_obs = lam_rest * (1.0 + redshift)
-        lam_center = lam_obs + lam_obs * delta_v_j / C_KM_S
-        sigma_inst = lam_obs / (GAUSSIAN_FWHM_PER_SIGMA * resolution_j)
-        sigma_vel = lam_obs * sigma_j / C_KM_S
-        sigma = jnp.sqrt(sigma_inst**2 + sigma_vel**2)
-        return jnp.exp(-0.5 * ((wave_obs - lam_center) / sigma) ** 2) / (
-            jnp.sqrt(2.0 * jnp.pi) * sigma
+    from tengri.components.nebular._shared import render_nebular_lines
+    from tengri.observation.observation import project_spectrum_kernel_split
+
+    lam_obs = line_wavelengths * (1.0 + delta_v_kms / C_KM_S) * (1.0 + redshift)
+    # The amplitude of a unit-integral profile in data units is L lam_obs^2 / (4 pi d_L^2 c)
+    # (model_line_prior), with lam_obs the observed center of the shifted line, so a unit
+    # amplitude is the luminosity 4 pi c / lam_obs^2 at d_L = 1.
+    unit_luminosity = 4.0 * jnp.pi * C_AA / lam_obs**2
+    kinematics = lambda _: (sigma_kms, delta_v_kms)  # noqa: E731
+    transmission = jnp.ones_like(wave_rest) if has_igm else None
+    projection = {**projection, "cal_coeffs": None, "nebular_lines": True}
+
+    def column(unit):
+        sed = render_nebular_lines(line_wavelengths, unit, wave_rest, kinematics)
+        return project_spectrum_kernel_split(
+            SimpleNamespace(derived={"sed_nebular": sed}),
+            sed,
+            transmission,
+            wave_rest,
+            wave_obs,
+            redshift,
+            1.0,
+            **projection,
         )
 
-    # vmap over lines -> (n_lines, n_pix), then transpose -> (n_pix, n_lines)
-    columns = jax.vmap(_single_column)(
-        line_wavelengths, spectral_resolution, eline_sigma_kms, eline_delta_v_kms
-    )
-    return columns.T
+    return jax.vmap(column)(jnp.diag(unit_luminosity)).T
 
 
 def build_eline_design_matrix(
-    wave_obs: jnp.ndarray,
+    wave_rest: jnp.ndarray,
     line_wavelengths: jnp.ndarray,
-    spectral_resolution: float | jnp.ndarray,
+    eline_sigma_kms: float | jnp.ndarray,
+    eline_delta_v_kms: float | jnp.ndarray,
+    wave_obs: jnp.ndarray,
     redshift: float,
-    eline_sigma_kms: float | jnp.ndarray = 0.0,
-    eline_delta_v_kms: float | jnp.ndarray = 0.0,
+    *,
+    has_igm: bool = False,
+    **projection,
 ) -> jnp.ndarray:
-    """Build the (n_pix, n_lines) Gaussian design matrix.
+    r"""Build the ``(n_pix, n_lines)`` design matrix of unit-flux emission lines.
 
-    Each column *j* is a normalized Gaussian profile centered at the
-    redshifted line wavelength::
-
-        G_j(lambda) = exp(-0.5 * ((lambda - lam_j*(1+z)) / sig_j)^2)
-                      / (sqrt(2*pi) * sig_j)
-
-    where ``sig_j = sqrt(sig_inst^2 + sig_vel^2)`` combines instrument
-    resolution and intrinsic velocity broadening. The profile can also
-    be offset by a velocity shift (eline_delta_v_kms).
+    Column :math:`j` is the spectrum the model gives for a line of unit integrated flux:
+    ``render_nebular_lines`` draws the line on the
+    rest grid (exact Gaussian per cell, width and offset of its kinematic group), and
+    :func:`~tengri.observation.observation.project_spectrum_kernel_split` projects it with the
+    instrument-only group of the forward model (the redshift, the resampling mode and the
+    instrument LSF). One line shape serves the model's own lines and the fitted or
+    marginalized amplitudes, which add to them.
 
     Parameters
     ----------
-    wave_obs : array, shape (n_pix,)
-        Observed-frame wavelength grid [Angstrom].
+    wave_rest : array, shape (n_wave,)
+        Rest-frame grid the model renders its lines on [Angstrom].
     line_wavelengths : array, shape (n_lines,)
         Rest-frame vacuum wavelengths of the lines [Angstrom].
-    spectral_resolution : float or array, shape (n_lines,)
-        Instrument spectral resolution R = lambda / delta_lambda
-        [dimensionless]. An array gives each line its own resolution.
+    eline_sigma_kms, eline_delta_v_kms : float or array, shape (n_lines,)
+        Intrinsic velocity dispersion and offset of each line [km/s].
+    wave_obs : array, shape (n_pix,)
+        Observed-frame pixel grid [Angstrom].
     redshift : float
         Source redshift [dimensionless].
-    eline_sigma_kms : float or array, shape (n_lines,)
-        Intrinsic velocity broadening [km/s]. Default 0. An array gives each
-        line its own width (see :func:`line_kinematics`).
-    eline_delta_v_kms : float or array, shape (n_lines,)
-        Velocity offset from systemic [km/s]. Default 0. An array gives each
-        line its own offset.
+    has_igm : bool, optional
+        Whether the model carries an observed-frame transmission (IGM or foreground), which
+        sends its lines through the IGM branch of the projection. The columns themselves are
+        not attenuated: an amplitude is an observed flux. Default False.
+    **projection
+        The remaining keywords of ``project_spectrum_kernel_split`` that the model passes:
+        ``resolution``, ``sigma_lib_kms``, ``sigma_v_kms``, ``lsf_scale``, ``n_bins``,
+        ``conserving``, ``resolution_matrix``, ``lsf_pad_pixels``, ``z_window``,
+        ``lattice_window``, ``window_z``. The calibration polynomial is not applied to the
+        columns, and the model's own lines are always kept.
 
     Returns
     -------
     array, shape (n_pix, n_lines)
-        Design matrix *G* [dimensionless].
+        Columns in F_nu per unit integrated flux [Angstrom^-1]: the integral of a column
+        over the observed wavelength is 1.
 
     Notes
     -----
-    **JIT-compatible**: yes, delegates to ``_build_eline_design_matrix_jitted``
-    which is JIT-decorated. Differentiable w.r.t. all parameters.
-
-    Each profile is normalized to unit integral (``int G_j dlam = 1``) to
-    enable proper line amplitude marginalization in
-    :func:`marginalize_emission_lines`.
+    **JIT-compatible**: yes. **Gradient-safe**: yes in the widths, offsets and redshift.
     """
     n_lines = jnp.shape(line_wavelengths)[0]
-    resolution, sigma_kms, delta_v_kms = (
+    sigma_kms, delta_v_kms = (
         jnp.broadcast_to(jnp.asarray(value), (n_lines,))
-        for value in (spectral_resolution, eline_sigma_kms, eline_delta_v_kms)
+        for value in (eline_sigma_kms, eline_delta_v_kms)
     )
-    return _build_eline_design_matrix_jitted(
-        wave_obs, line_wavelengths, resolution, redshift, sigma_kms, delta_v_kms
+    return _unit_line_columns(
+        jnp.asarray(wave_rest),
+        jnp.asarray(line_wavelengths),
+        sigma_kms,
+        delta_v_kms,
+        jnp.asarray(wave_obs),
+        redshift,
+        has_igm,
+        projection,
     )
 
 
-def build_broad_design_matrix(
-    wave_obs: jnp.ndarray,
-    line_wavelengths: jnp.ndarray,
-    spectral_resolution: float,
-    redshift: float,
-    broad_sigma_kms: float,
-    eline_delta_v_kms: float = 0.0,
-) -> jnp.ndarray:
-    """Build design matrix for broad emission line component.
+def independent_delta_v(constraint_matrix, delta_v_kms) -> jnp.ndarray:
+    """Velocity offset of each independent amplitude: that of its primary line.
 
-    Same as build_eline_design_matrix but uses broad_sigma_kms as the
-    intrinsic velocity dispersion (typically 500-5000 km/s for AGN BLR).
-    Instrument resolution is still added in quadrature.
+    A doublet secondary shares its primary's kinematic group, so its offset is the primary's.
 
     Parameters
     ----------
-    wave_obs : array, shape (n_pix,)
-        Observed-frame wavelength grid [Angstrom].
-    line_wavelengths : array, shape (n_lines,)
-        Rest-frame vacuum wavelengths of broad-line candidates [Angstrom].
-    spectral_resolution : float
-        Instrument spectral resolution R = lambda/delta_lambda
-        [dimensionless].
-    redshift : float
-        Source redshift [dimensionless].
-    broad_sigma_kms : float
-        Broad component velocity dispersion [km/s]. Typical: 500–5000.
-    eline_delta_v_kms : float
-        Velocity offset of broad component from systemic [km/s]. Default 0.
+    constraint_matrix : array_like, shape (n_lines, n_independent)
+        Doublet constraint matrix (a primary has coefficient exactly 1).
+    delta_v_kms : array_like, shape (n_lines,)
+        Offset of every catalog line [km/s].
 
     Returns
     -------
-    array, shape (n_pix, n_lines)
-        Broad-component design matrix G_broad [dimensionless].
+    array, shape (n_independent,)
+        Offsets [km/s].
 
     Notes
     -----
-    **JIT-compatible**: yes, delegates to :func:`build_eline_design_matrix`
-    and is itself JIT-decorated. Differentiable w.r.t. all parameters.
-
-    Used for modeling broad AGN emission lines (e.g., broad H-alpha, H-beta)
-    in conjunction with narrow lines from :func:`build_eline_design_matrix`.
+    **JIT-compatible**: yes; the primary indices are static.
     """
-    # Delegate to build_eline_design_matrix with broad_sigma_kms as eline_sigma_kms
-    return build_eline_design_matrix(
-        wave_obs,
-        line_wavelengths,
-        spectral_resolution,
-        redshift,
-        eline_sigma_kms=broad_sigma_kms,
-        eline_delta_v_kms=eline_delta_v_kms,
-    )
+    primary = np.argmax(np.asarray(constraint_matrix) == 1.0, axis=0)
+    return jnp.asarray(delta_v_kms)[primary]
 
 
-# Apply JIT
-build_broad_design_matrix = jax.jit(build_broad_design_matrix)
+def line_on_grid(wave_obs, line_wavelengths, redshift):
+    """1.0 for each line whose redshifted center lies on the pixel grid, else 0.0.
+
+    A line off the grid has no column: its projected light is the round-off of the line-spread
+    convolution, which a fit would otherwise treat as a column of its own.
+
+    Parameters
+    ----------
+    wave_obs : array_like, shape (n_pix,)
+        Observed pixel grid, increasing [Angstrom].
+    line_wavelengths : array_like, shape (n_lines,)
+        Rest-frame vacuum wavelengths [Angstrom].
+    redshift : float
+        Source redshift [dimensionless].
+
+    Returns
+    -------
+    array, shape (n_lines,)
+        The mask [dimensionless].
+
+    Notes
+    -----
+    **JIT-compatible**: yes; piecewise constant, so its derivative is zero.
+    """
+    lam_obs = jnp.asarray(line_wavelengths) * (1.0 + redshift)
+    wave = jnp.asarray(wave_obs)
+    return ((lam_obs >= wave.min()) & (lam_obs <= wave.max())).astype(lam_obs.dtype)
 
 
 def apply_doublet_constraints(
@@ -227,7 +236,7 @@ def apply_doublet_constraints(
 
         cat = LineList.default_optical()
         C = cat.build_constraint_matrix()
-        G = build_eline_design_matrix(wave_obs, cat.wavelengths, R, z)
+        G = model.line_design(params, cat.wavelengths, sigma_kms, delta_v_kms)
         G_eff = apply_doublet_constraints(G, C)  # (n_pix, n_independent)
 
     """
@@ -547,6 +556,7 @@ def model_line_prior(
     aperture_frac: float,
     width_dex: float,
     transmission: jnp.ndarray | None = None,
+    delta_v_kms: jnp.ndarray | float = 0.0,
 ) -> ModelLinePrior:
     r"""Line amplitude prior centered on the model's attenuated line luminosity.
 
@@ -565,7 +575,7 @@ def model_line_prior(
 
     with :math:`f_\mathrm{ap}` the line aperture fraction, :math:`T_l` the observed-frame
     transmission of the Milky Way foreground screen at the line [dimensionless],
-    :math:`\lambda_{l,\rm obs} = \lambda_l (1+z)` the observed line wavelength
+    :math:`\lambda_{l,\rm obs} = \lambda_l (1+z)(1+\Delta v_l/c)` the observed line wavelength
     [Angstrom], :math:`c` the speed of light [Angstrom/s] and :math:`\Delta` the prior
     width [dex]. :math:`T_l = 1` when no transmission is given. A line the model does
     not predict has :math:`\mu_l = 0` and is flat.
@@ -596,6 +606,10 @@ def model_line_prior(
         :math:`\lambda_l (1+z)`. The per-galaxy path passes the model's Milky Way screen
         (:func:`line_foreground_transmission`); the batched path passes the galaxy's own
         ``ebmv_mw``. Default: no screen, :math:`T_l = 1`.
+    delta_v_kms : array_like, shape (n_lines,) or float, optional
+        Velocity offset of each line [km/s]; the observed center is
+        :math:`\lambda_l (1+z)(1+\Delta v/c)`, as the column's unit luminosity reads it.
+        Default 0.
 
     Returns
     -------
@@ -620,7 +634,7 @@ def model_line_prior(
     is the only observed-frame transmission a line sees.
     """
     catalog = jnp.asarray(catalog_wavelengths)
-    lam_obs = catalog * (1.0 + redshift)
+    lam_obs = catalog * (1.0 + redshift) * (1.0 + jnp.asarray(delta_v_kms) / C_KM_S)
     log_projection = jnp.log10(lam_obs**2 / C_AA) - log10_four_pi_dl2(dl_cm)
     gaussian = jnp.asarray(matched, dtype=log_line_lums.dtype)
     safe_log = jnp.where(gaussian > 0, jnp.asarray(log_line_lums)[match_index], 0.0)
@@ -926,86 +940,6 @@ def predict_with_marginalized_lines(
 
     """
     return model_continuum + design_matrix @ a_hat
-
-
-def build_line_design_matrix(
-    wave_obs: jnp.ndarray,
-    narrow_wavelengths: jnp.ndarray,
-    broad_wavelengths: jnp.ndarray | None = None,
-    spectral_resolution: float = 2000.0,
-    redshift: float = 0.0,
-    narrow_sigma_kms: float = 0.0,
-    broad_sigma_kms: float = 5000.0,
-    delta_v_kms: float = 0.0,
-) -> jnp.ndarray:
-    """Unified emission line design matrix for narrow and/or broad lines.
-
-    Returns a ``(n_pix, n_narrow + n_broad)`` design matrix suitable for
-    analytical marginalization via ``marginalize_emission_lines()``.
-
-    Narrow line columns come first, broad line columns follow. If no
-    ``broad_wavelengths`` are provided, returns only the narrow columns.
-
-    Parameters
-    ----------
-    wave_obs : array, shape (n_pix,)
-        Observed wavelength grid [Angstrom].
-    narrow_wavelengths : array, shape (n_narrow,)
-        Rest-frame narrow line wavelengths [Angstrom].
-    broad_wavelengths : array or None, shape (n_broad,)
-        Rest-frame broad line wavelengths [Angstrom].
-        If ``None``, only narrow columns are returned.
-    spectral_resolution : float
-        Spectral resolution R = lambda/delta_lambda. Default 2000.
-    redshift : float
-        Redshift for shifting lines to observed frame. Default 0.
-    narrow_sigma_kms : float
-        Intrinsic narrow line width [km/s]. Default 0 (instrument-limited).
-    broad_sigma_kms : float
-        Intrinsic broad line width [km/s]. Default 5000.
-    delta_v_kms : float
-        Systematic velocity offset [km/s]. Default 0.
-
-    Returns
-    -------
-    ndarray, shape (n_pix, n_narrow [+ n_broad])
-        Design matrix. Each column is a normalized Gaussian profile
-        [dimensionless].
-
-    Notes
-    -----
-    **JIT-compatible**: yes, delegates to :func:`build_eline_design_matrix` and
-    :func:`build_broad_design_matrix`, which are JIT-decorated.
-
-    If ``broad_wavelengths`` is ``None``, returns only the narrow-line portion.
-
-    Examples
-    --------
-    >>> A = build_line_design_matrix(wave_obs, DEFAULT_LINE_WAVELENGTHS, redshift=0.1)
-
-    """
-    A_narrow = build_eline_design_matrix(
-        wave_obs,
-        narrow_wavelengths,
-        spectral_resolution=spectral_resolution,
-        redshift=redshift,
-        eline_sigma_kms=narrow_sigma_kms,
-        eline_delta_v_kms=delta_v_kms,
-    )
-
-    if broad_wavelengths is None:
-        return A_narrow
-
-    A_broad = build_broad_design_matrix(
-        wave_obs,
-        broad_wavelengths,
-        spectral_resolution=spectral_resolution,
-        redshift=redshift,
-        broad_sigma_kms=broad_sigma_kms,
-        eline_delta_v_kms=delta_v_kms,
-    )
-
-    return jnp.concatenate([A_narrow, A_broad], axis=1)
 
 
 def kinematic_param_names(group: str) -> tuple[str, str]:
@@ -1355,72 +1289,6 @@ def line_kinematics_at(
     return _gather_kinematics(
         params, fixed_values, membership.groups, membership.index, _declared_pair_defaults()
     )
-
-
-def line_resolution(resolution, wave_obs, line_wavelengths, redshift):
-    r"""Return the spectral resolution at each redshifted emission line.
-
-    Parameters
-    ----------
-    resolution : float, array_like of shape (n_pix,), or None
-        Spectral resolution R = lambda / delta_lambda [dimensionless]: a scalar,
-        a value per pixel of ``wave_obs``, or ``None`` when none is declared.
-    wave_obs : array_like, shape (n_pix,)
-        Observed-frame wavelength grid, increasing [Angstrom].
-    line_wavelengths : array_like, shape (n_lines,)
-        Rest-frame vacuum line wavelengths [Angstrom].
-    redshift : float
-        Source redshift [dimensionless]; may be traced.
-
-    Returns
-    -------
-    float or Array, shape (n_lines,)
-        The scalar itself; 2000.0 for ``None``; for a per-pixel array, R linearly
-        interpolated to each line's observed center :math:`\lambda_j (1 + z)`,
-        held at the end values for a line off the grid (such a line has no
-        pixels, so its width does not enter the likelihood).
-
-    Notes
-    -----
-    **JIT-compatible**: yes; the scalar/array branch is on the static shape.
-    **Gradient-safe**: yes with respect to the redshift. The per-galaxy and
-    batched likelihoods both use this rule (#3343); before it, an array was
-    reduced to its median, so the instrumental width of a line at either end of
-    a grating whose R changes by a factor of two was wrong by up to that factor.
-    """
-    if resolution is None:
-        return 2000.0
-    if not getattr(resolution, "ndim", 0):
-        return float(resolution)
-    lam_obs = jnp.asarray(line_wavelengths) * (1.0 + redshift)
-    return jnp.interp(lam_obs, jnp.asarray(wave_obs), jnp.asarray(resolution))
-
-
-def eline_scalar_resolution(resolution) -> float:
-    """Return the scalar resolution R that sets the emission-line profile width.
-
-    Parameters
-    ----------
-    resolution : float, array_like or None
-        Spectral resolution R = lambda / delta_lambda [dimensionless]: a scalar,
-        a per-pixel array, or ``None`` when the observation declares none.
-
-    Returns
-    -------
-    float
-        The scalar itself; the median of the array; or 2000.0 for ``None``.
-
-    Notes
-    -----
-    Pure NumPy, evaluated at Python level. Used only where no wavelength grid
-    pairs with the array (a banded-resolution galaxy of the batched path falls back
-    to its template's value). Line profiles use :func:`line_resolution`.
-    """
-    if resolution is None:
-        return 2000.0
-    if getattr(resolution, "ndim", 0):
-        return float(np.median(np.asarray(resolution)))
-    return float(resolution)
 
 
 def eline_amplitude_names(catalog) -> list[str]:

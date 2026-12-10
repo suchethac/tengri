@@ -30,9 +30,7 @@ from tengri.observation.banded import gaussian_resolution_bands
 from tengri.observation.batched import GalaxySpectrum, build_spectro_batches
 from tengri.observation.eline_marginalization import (
     apply_doublet_constraints,
-    build_eline_design_matrix,
     eline_amplitude_names,
-    eline_scalar_resolution,
 )
 from tengri.observation.line_list import LineList
 
@@ -121,24 +119,19 @@ def _stellar_params(model, mass: float = 10.0) -> dict:
     return {"sfh_dpl_log_total_mass": mass}
 
 
-def _line_design(model, wave, z):
-    """Doublet-constrained design matrix of the template's catalog on ``wave``."""
+def _line_design(model, wave, z, sigma_kms=_SIGMA_KMS):
+    """Doublet-constrained design matrix of the template's catalog, as the model projects it."""
     catalog = model.observation.line_treatment.effective_catalog
-    G = build_eline_design_matrix(
-        jnp.asarray(wave), jnp.asarray(catalog.wavelengths), _R, z, _SIGMA_KMS, 0.0
+    n_lines = len(catalog.wavelengths)
+    full = {**dict(model.spec.get_fixed_values()), "redshift": z}
+    G = model.line_design(
+        full, jnp.asarray(catalog.wavelengths), jnp.full(n_lines, sigma_kms), jnp.zeros(n_lines)
     )
     return apply_doublet_constraints(G, catalog.build_constraint_matrix())
 
 
 def _amp_vector(names):
     return jnp.asarray([_AMPS[nm] for nm in names])
-
-
-def test_eline_scalar_resolution_scalar_array_and_none():
-    """A scalar passes through, an array reduces to its median, None falls back to 2000."""
-    assert eline_scalar_resolution(1500.0) == 1500.0
-    assert eline_scalar_resolution(np.array([1000.0, 3000.0, 2000.0])) == 2000.0
-    assert eline_scalar_resolution(None) == 2000.0
 
 
 def test_eline_amplitude_names_skip_doublet_secondaries():
@@ -408,7 +401,7 @@ def test_kinematic_group_design_and_its_derivative_match_the_per_galaxy_builder(
     assert "Halpha__broad" in catalog.names
     flux = np.zeros(wave.size)
     ivar = np.ones(wave.size)
-    _, batch, _ = build_spectro_batches([_galaxy(wave, z, flux, ivar)], model=template)[0]
+    spec, batch, _ = build_spectro_batches([_galaxy(wave, z, flux, ivar)], model=template)[0]
     obs = batch.galaxy(0)
     line_set = batched_line_set(template)
     fixed = dict(template.spec.get_fixed_values())
@@ -416,7 +409,7 @@ def test_kinematic_group_design_and_its_derivative_match_the_per_galaxy_builder(
 
     def batched(sigma, dv):
         full = {**fixed, "eline_sigma_kms_broad": sigma, "eline_delta_v_kms_broad": dv}
-        return batched_eline_design(line_set, obs, full)[: wave.size]
+        return batched_eline_design(template, spec, line_set, obs, full)[: wave.size]
 
     def per_galaxy(sigma, dv):
         full = {**fixed, "redshift": z, "eline_sigma_kms_broad": sigma}
@@ -505,14 +498,18 @@ def test_kinematic_group_changes_the_batched_spectrum(synthetic_ssp):
 
     wave = _grid(160, 4000.0, 7500.0)
     template = _grouped_template(synthetic_ssp, wave)
-    _, batch, _ = build_spectro_batches(
+    spec, batch, _ = build_spectro_batches(
         _spectra(wave, [0.1], np.zeros(wave.size), np.ones(wave.size)), model=template
     )[0]
     obs = batch.galaxy(0)
     fixed = dict(template.spec.get_fixed_values())
     line_set = batched_line_set(template)
-    narrow = batched_eline_design(line_set, obs, {**fixed, "eline_sigma_kms_broad": 100.0})
-    broad = batched_eline_design(line_set, obs, {**fixed, "eline_sigma_kms_broad": 1500.0})
+    narrow = batched_eline_design(
+        template, spec, line_set, obs, {**fixed, "eline_sigma_kms_broad": 100.0}
+    )
+    broad = batched_eline_design(
+        template, spec, line_set, obs, {**fixed, "eline_sigma_kms_broad": 1500.0}
+    )
     assert float(jnp.max(jnp.abs(broad - narrow))) > 0.0
 
 
@@ -605,7 +602,7 @@ def test_sampled_group_width_two_galaxies_match_per_galaxy(synthetic_ssp):
             np.testing.assert_allclose(float(got[key]), float(want[key]), rtol=1e-10, atol=0.0)
         w = float(want["eline_sigma_kms_broad"])
         assert np.isfinite(w) and w != 0.0
-        design = batched_eline_design(line_set, obs, {**fixed, **params})
+        design = batched_eline_design(template, spec, line_set, obs, {**fixed, **params})
         np.testing.assert_allclose(design, ref_design(params), rtol=1e-10, atol=1e-30)
 
 
@@ -643,7 +640,9 @@ def test_sampled_group_padded_rows_carry_no_line(synthetic_ssp):
         values.append(float(batched_log_likelihood(template, spec)(params, obs)))
         if quantum is not None:
             assert spec.n_max > wave.size, "no padded rows to test"
-            design = batched_eline_design(batched_line_set(template), obs, {**fixed, **params})
+            design = batched_eline_design(
+                template, spec, batched_line_set(template), obs, {**fixed, **params}
+            )
             assert float(jnp.max(jnp.abs(design[wave.size :]))) == 0.0
             assert float(jnp.max(jnp.abs(design[: wave.size]))) > 0.0
     np.testing.assert_allclose(values[1], values[0], rtol=1e-10)
@@ -746,3 +745,5 @@ def test_per_galaxy_builder_reads_a_fixed_default_width(synthetic_ssp):
         {"redshift": z}, fixed, template, catalog.wavelengths, catalog.build_constraint_matrix()
     )
     np.testing.assert_allclose(got, _line_design(template, wave, z), rtol=1e-12, atol=1e-30)
+    unresolved = _line_design(template, wave, z, sigma_kms=0.0)
+    assert float(jnp.max(jnp.abs(got - unresolved))) > 1e-3 * float(jnp.max(got))
