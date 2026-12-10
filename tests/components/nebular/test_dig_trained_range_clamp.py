@@ -64,6 +64,7 @@ def _cue_model(*, approx=None, bands=None):
         dust_attenuation=None,
         neb={
             "type": "cue",
+            "ionizing_combine": "composite",
             "all_params": Fixed(DEFAULT),
             "logU": Uniform(-4.0, -1.0),
             "dig_frac": FREE,
@@ -176,7 +177,7 @@ _DEFAULT_LINES = [1.1745493021054736e-14, 5.026575558558797e-15, 4.2120149543100
 
 def _default_cue_model(logu=None):
     _require_data()
-    neb = {"type": "cue", "all_params": Fixed(DEFAULT)}
+    neb = {"type": "cue", "ionizing_combine": "composite", "all_params": Fixed(DEFAULT)}
     if logu is not None:
         neb["logU"] = logu
     with warnings.catch_warnings():
@@ -254,6 +255,7 @@ def test_degenerate_trained_logu_range_drops_the_axis_and_matches_the_edge():
     _require_data()
     neb = {
         "type": "cue",
+        "ionizing_combine": "composite",
         "all_params": Fixed(DEFAULT),
         "logU": Uniform(-5.0, -4.5),  # wholly below the trained [-4, -1]; within [-5, 0]
     }
@@ -299,6 +301,7 @@ def _cue_model_with_precomp(*, grid: bool):
             dust_attenuation=None,
             neb={
                 "type": "cue",
+                "ionizing_combine": "composite",
                 "all_params": Fixed(DEFAULT),
                 "logU": Uniform(-5.0, -1.0),
                 "dig_frac": FREE,
@@ -341,7 +344,12 @@ def _cue_logu_model(logu, *, grid: bool):
             observation=Observation(photometry=Photometry.from_names(_BANDS)),
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
             dust_attenuation=None,
-            neb={"type": "cue", "all_params": Fixed(DEFAULT), "logU": neb_logu},
+            neb={
+                "type": "cue",
+                "ionizing_combine": "composite",
+                "all_params": Fixed(DEFAULT),
+                "logU": neb_logu,
+            },
             redshift=Fixed(0.05),
             approx=approx,
         )

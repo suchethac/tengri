@@ -1973,6 +1973,7 @@ def precompute_nebular_grid(
             eb_tau_grids=eb_tau_grids,
             n_subbands=n_subbands,
             chunk_runner=lambda fn, pts, n_out, chunk: _in_chunks(fn, pts, n_out, chunk),
+            trained_log_u=trained_log_u,
         )
 
     want_split = has_phot and can_split

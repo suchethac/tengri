@@ -678,15 +678,6 @@ def test_dig_extended_axis_preserves_zero_frac_parity():
     assert worst_line < 3e-2, f"zero-frac line parity degraded to {worst_line:.2e}"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "open per-age defect: on the DIG-extended axis the rank-15 factors of the bands "
-        "depart by ~5e8 at logU=-8 (probe history burst30_on_old); the column floor does not "
-        "bind on the worst column, so the factorization itself is off, not the metric. "
-        "Build refuses loudly. See the report for #3573."
-    ),
-)
 def test_dig_extended_per_age_table_builds_within_the_bound():
     """The default per-age table builds on the DIG-extended low-logU axis (#3573).
 
@@ -704,7 +695,8 @@ def test_dig_extended_per_age_table_builds_within_the_bound():
     m = _wave_model(neb, sfh_wild=Fixed(DEFAULT))
     table = precompute_nebular_grid(m, _LW, n_grid=14)
     assert table.per_age_log_line_per_qh is not None
-    assert float(np.asarray(table.axes[0]).min()) < -4.0
+    # The DIG query below the trained edge is held there, so the axis stops at -4 (#3683).
+    assert float(np.asarray(table.axes[0]).min()) == pytest.approx(-4.0, abs=1e-12)
     assert table.per_age_worst_error <= PER_AGE_BOUND, table.per_age_worst_where
 
 

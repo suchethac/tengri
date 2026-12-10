@@ -152,9 +152,9 @@ def test_group_q_h_sums_to_composite_total(mode):
     weights[::2] = 1.0e6
     w = jnp.asarray(weights)
     pop = cue_population_kwargs(_ssp(), w, log_z)
-    total = _backend("composite")._compute_weighted_cue_params(
-        w, _log_ages(), log_z, **pop
-    )["gas_logqion"]
+    total = _backend("composite")._compute_weighted_cue_params(w, _log_ages(), log_z, **pop)[
+        "gas_logqion"
+    ]
     groups = _backend(mode)._compute_weighted_cue_params(w, _log_ages(), log_z, **pop)[
         "gas_logqion"
     ]
@@ -501,13 +501,13 @@ def test_explicit_gas_logqion_rescales_groups_to_the_total(mode):
     with jax.enable_x64(True):
         be = _grad_backend(True, mode)
         natural = np.asarray(be._resolve_cue_params(**kwargs)["gas_logqion"], dtype=np.float64)
-        explicit = float(np.log10(np.sum(10.0**natural[natural > -99.0]))) + 0.3
+        explicit = float(np.log10(np.sum(10.0 ** natural[natural > -99.0]))) + 0.3
         got = np.asarray(
             be._resolve_cue_params(**kwargs, gas_logqion=explicit)["gas_logqion"],
             dtype=np.float64,
         )
     occupied = natural > -99.0
     assert occupied.sum() > 1
-    np.testing.assert_allclose(np.log10(np.sum(10.0**got[occupied])), explicit, rtol=1e-9)
+    np.testing.assert_allclose(np.log10(np.sum(10.0 ** got[occupied])), explicit, rtol=1e-9)
     shift = got[occupied] - natural[occupied]
     np.testing.assert_allclose(shift, shift[0], rtol=1e-9, atol=1e-9)

@@ -743,6 +743,7 @@ def build_per_age_table(
     eb_tau_grids,
     n_subbands,
     chunk_runner,
+    trained_log_u=None,
 ):
     """The per-age :class:`NebularGridTable` over every grid node.
 
@@ -838,6 +839,7 @@ def build_per_age_table(
         axis_kinds=axis_kinds,
         reference_redshift=float(ref_z),
         cue_clamped_qh_share=None,
+        trained_log_u=trained_log_u,
         eb_tau_a_grid=jnp.asarray(eb_tau_grids[0]) if has_eb else None,
         eb_tau_b_grid=jnp.asarray(eb_tau_grids[1]) if has_eb else None,
         lyc_in_energy_balance=has_eb and _lyc_cutoff_for(dust_component) is None,
