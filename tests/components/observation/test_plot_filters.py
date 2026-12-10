@@ -19,6 +19,7 @@ from tengri.analysis.plotting.filters import (
     plot_filter_coverage,
     plot_filter_curves,
 )
+from tengri.observation.filters import load_filter
 
 # ── Fixtures ──────────────────────────────────────────────────────
 
@@ -77,8 +78,9 @@ class TestPlotFilterCurves:
         ax = plot_filter_curves(OPTICAL_FILTERS[:1], normalize=False, show_eff_wave=False)
         lines = ax.get_lines()
         assert len(lines) == 1
-        # Verify line has data (not just exists)
-        assert len(lines[0].get_ydata()) > 0
+        np.testing.assert_allclose(
+            lines[0].get_ydata(), np.asarray(load_filter(OPTICAL_FILTERS[0]).trans)
+        )
 
     def test_label_filters(self):
         ax = plot_filter_curves(OPTICAL_FILTERS[:3], label_filters=True, show_eff_wave=False)

@@ -85,12 +85,17 @@ class TestBackendInitialization:
 
     def test_backend_precomputes_edges(self, synthesizer_backend):
         """Edges precomputed for all 6 axes."""
-        assert hasattr(synthesizer_backend, "_edges_mass")
-        assert hasattr(synthesizer_backend, "_edges_edd")
-        assert hasattr(synthesizer_backend, "_edges_cos")
-        assert hasattr(synthesizer_backend, "_edges_met")
-        assert hasattr(synthesizer_backend, "_edges_ionU")
-        assert hasattr(synthesizer_backend, "_edges_nH")
+        grid = synthesizer_backend.grid
+        axes = {
+            "_edges_mass": grid.mass_axis,
+            "_edges_edd": grid.eddington_axis,
+            "_edges_cos": grid.cosine_axis,
+            "_edges_met": grid.metallicity_axis,
+            "_edges_ionU": grid.logU_axis,
+            "_edges_nH": grid.logn_axis,
+        }
+        for attr, axis in axes.items():
+            assert getattr(synthesizer_backend, attr).shape == (len(axis) + 1,), attr
 
 
 class TestPrediction:

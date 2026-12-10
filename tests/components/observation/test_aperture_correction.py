@@ -8,6 +8,7 @@ photometry; this utility lets a user apply per-band corrections to
 
 from __future__ import annotations
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -64,5 +65,5 @@ class TestApplyApertureCorrection:
         flux = np.array([1.0, 2.0, 3.0])
         noise = np.array([0.1, 0.2, 0.3])
         f2, n2 = apply_aperture_correction(flux, noise, np.ones(3))
-        assert hasattr(f2, "shape")
-        assert hasattr(n2, "shape")
+        assert isinstance(f2, jax.Array)
+        assert isinstance(n2, jax.Array)

@@ -17,7 +17,16 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from tengri import DEFAULT, Fixed, Observation, Photometry, SEDModel, Spectroscopy, Uniform
+from tengri import (
+    DEFAULT,
+    Fixed,
+    LineTreatment,
+    Observation,
+    Photometry,
+    SEDModel,
+    Spectroscopy,
+    Uniform,
+)
 from tengri._data_setup import find_data_str
 from tengri.observation.photometry import FilterCurve
 from tengri.utils.band_projection import BandSpec, delta_line_matrix, line_band_weights
@@ -191,11 +200,15 @@ def test_a_named_group_changes_only_its_own_lines():
     spectroscopy = Spectroscopy(
         wave_obs=jnp.linspace(4500.0, 7500.0, 50),
         resolution=1500.0,
-        eline_mode="marginalized",
-        eline_prior_sigma=1.0e-14,
-        eline_kinematics={"broad": {"lines": ["Halpha"]}},
     )
-    observation = Observation(spectroscopy=spectroscopy)
+    observation = Observation(
+        spectroscopy=spectroscopy,
+        line_treatment=LineTreatment(
+            mode="marginalized",
+            prior_sigma=1.0e-14,
+            kinematics={"broad": {"lines": ["Halpha"]}},
+        ),
+    )
     seds = []
     for sigma in (100.0, 900.0):
         model = cases.build(
@@ -254,11 +267,14 @@ def test_models_differing_only_in_group_membership_differ_in_compile_signature()
         spectroscopy = Spectroscopy(
             wave_obs=jnp.linspace(4500.0, 7500.0, 50),
             resolution=1500.0,
-            eline_mode="marginalized",
-            eline_prior_sigma=1.0e-14,
-            eline_kinematics={"broad": {"lines": [line]}},
         )
-        return cases.build(Observation(spectroscopy=spectroscopy)).compile_signature()
+        treatment = LineTreatment(
+            mode="marginalized",
+            prior_sigma=1.0e-14,
+            kinematics={"broad": {"lines": [line]}},
+        )
+        observation = Observation(spectroscopy=spectroscopy, line_treatment=treatment)
+        return cases.build(observation).compile_signature()
 
     assert signature("Halpha") != signature("Hbeta")
     assert signature("Halpha") == signature("Halpha")

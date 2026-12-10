@@ -2193,14 +2193,14 @@ def xray_agn_corona_lopez24(
     which can be absorbed by orders of magnitude). This makes α_IRX
     especially suitable for LLAGN and obscured Seyferts.
 
-    **Reference**: Implements CIGALE IRX-CIGALE module (Lopez et al. 2024
+    **Reference**: Implements the CIGALE module for low-luminosity AGN (Lopez et al. 2024
     [1]_); validated against its output.
 
     References
     ----------
-    .. [1] I. E. Lopez et al., "IRX-CIGALE: a tailored module for
-       Low-Luminosity AGN," A&A, 692, A209 (2024). arXiv:2404.16938.
-       https://doi.org/10.1051/0004-6361/202449801
+    .. [1] I. E. Lopez et al., "A CIGALE module tailored (not only) for
+       low-luminosity active galactic nuclei," A&A, 692, A209 (2024).
+       arXiv:2404.16938. https://doi.org/10.1051/0004-6361/202450510
     .. [2] P. Gandhi et al., "Resolving the mid-infrared cores of local
        Seyferts," A&A, 502, 457 (2009). arXiv:0905.2577.
        https://doi.org/10.1051/0004-6361/200811368

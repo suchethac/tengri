@@ -116,8 +116,8 @@ def _load_filter_file(filepath: Path) -> tuple[np.ndarray, np.ndarray]:
     """Read two-column text file (wavelength, transmission).
 
     Accepts whitespace- or comma-separated columns, with or without a single
-    non-numeric header row, and strips ``#`` comments. Used by both custom.py
-    and __init__.py.
+    non-numeric header row, and strips ``#`` comments. The curve is sanitized
+    on the way out, so every file intake path gets the same validated curve.
     """
     delimiter, skiprows = _sniff_filter_format(filepath)
     data = np.loadtxt(str(filepath), delimiter=delimiter, skiprows=skiprows)
@@ -126,7 +126,7 @@ def _load_filter_file(filepath: Path) -> tuple[np.ndarray, np.ndarray]:
             f"Filter file {filepath} must have at least 2 columns "
             f"(wavelength, transmission). Got shape {data.shape}."
         )
-    return data[:, 0], data[:, 1]
+    return _sanitize_filter_curve(data[:, 0], data[:, 1])
 
 
 def _sanitize_filter_curve(wave: np.ndarray, trans: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -479,7 +479,6 @@ def _load_filter_from_directory(name: str) -> FilterCurve | None:
             filepath = directory / f"{name}{ext}"
             if filepath.is_file():
                 wave, trans = _load_filter_file(filepath)
-                wave, trans = _sanitize_filter_curve(wave, trans)
                 check_wavelength_plausible(wave, name, source="directory filter")
                 return FilterCurve(wave=jnp.array(wave), trans=jnp.array(trans), name=name)
 

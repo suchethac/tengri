@@ -67,7 +67,8 @@ class TestAutocorrelationAtLag:
         x = _make_iid(100)
         # Should not raise, just clamp
         rho = autocorrelation_at_lag(x, lag=200)
-        assert isinstance(rho, float)
+        assert rho == pytest.approx(autocorrelation_at_lag(x, lag=99))
+        assert abs(rho) <= 1
 
 
 # ── autocorrelation_time (Sokal's method) ─────────────────────────

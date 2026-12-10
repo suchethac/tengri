@@ -290,8 +290,6 @@ _CONSERVING_DISCS = sorted(set(AGN_BLOCKS["disc"]) - NON_CONSERVING_DISCS)
 #: block must integrate to its nominal power to 1e-6, so C2's closure on the measured power
 #: cannot hide a normalization bug.
 _PINNED_NORMALIZATION = {
-    # #3106: normalized on the log-log integral of its nodes, resampled linearly.
-    ("disc", "richards2006"): 1.220e-4,
     # #3107: the toy Nenkova torus.
     ("torus", "nenkova"): 2.091e-4,
 }

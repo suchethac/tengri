@@ -119,10 +119,18 @@ def test_sersic_center_value_is_exp_bn(n0):
 
 
 @pytest.mark.parametrize(("n0", "re0"), [(1.0, 2.0), (4.0, 1.5)])
-def test_sersic_center_grad_and_hessian_are_finite(n0, re0):
+def test_sersic_center_grad_and_hessian_match_finite_differences(n0, re0):
     def f(q):
         return _sersic_center_intensity(q[0], q[1])
 
+    def center(n):
+        return float(_sersic_center_intensity(jnp.float64(n), jnp.float64(re0)))
+
     q = jnp.array([n0, re0], dtype=jnp.float64)
-    assert np.all(np.isfinite(np.asarray(jax.grad(f)(q))))
-    assert np.all(np.isfinite(np.asarray(jax.hessian(f)(q))))
+    grad = np.asarray(jax.grad(f)(q))
+    hess = np.asarray(jax.hessian(f)(q))
+    fd_grad_n = (center(n0 + FD_STEP) - center(n0 - FD_STEP)) / (2 * FD_STEP)
+    fd_hess_nn = (center(n0 + FD_STEP) - 2 * center(n0) + center(n0 - FD_STEP)) / FD_STEP**2
+    assert grad[0] == pytest.approx(fd_grad_n, rel=1e-6)
+    assert grad[1] == 0.0
+    assert hess[0, 0] == pytest.approx(fd_hess_nn, rel=1e-4)

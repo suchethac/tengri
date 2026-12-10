@@ -207,4 +207,4 @@ def test_run_components_accepts_ssp_data_kwarg(model_stellar_only):
 
     # Should not raise TypeError.
     state_final = run_components([], state0, params, ssp_data=model_stellar_only.ssp_data)
-    assert state_final is not None
+    assert isinstance(state_final, ForwardState)

@@ -501,43 +501,22 @@ class TestTemplatesAreReal:
                 "Dale2014 dust_alpha_dale is IGNORED — likely using fallback"
             )
 
-    def test_astrodust_qpah_changes_shape(self):
-        """Astrodust qPAH must change the SED shape.
+    def test_astrodust_shipped_grid_has_no_qpah_axis(self):
+        """The shipped astrodust file has one fiducial size distribution, no qPAH axis.
 
-        If this fails, the analytic fallback (simple MBB) is being used
-        instead of real templates. The fallback ignores qPAH entirely.
-        Run scripts/download_astrodust_templates.py to get real templates.
+        So ``dust_qpah`` cannot change the spectrum, and the grammar refuses it for
+        astrodust (tests/contract/test_dust_groups_reject_foreign_params.py). A
+        future file with a real qPAH axis fails this test, which then needs
+        rewriting.
         """
-        import warnings
+        import h5py
 
-        from tengri.components.dust import emission
+        from tengri.components.dust.astrodust_hd23 import _resolve_astrodust_path
 
-        wave = jnp.geomspace(1e3, 1e7, 500)
-        l_absorbed = 1e10
-        with warnings.catch_warnings(record=True) as w:
-            warnings.simplefilter("always")
-            l_low = emission.astrodust(wave, l_absorbed, dust_qpah=0.01, dust_umin=1.0)
-            l_high = emission.astrodust(wave, l_absorbed, dust_qpah=0.06, dust_umin=1.0)
-            # If fallback warning was emitted, skip this test
-            fallback_warned = any(
-                "Falling back" in str(wi.message) or "fallback" in str(wi.message).lower()
-                for wi in w
-            )
-
-        if fallback_warned:
-            pytest.skip("Astrodust using analytic fallback — templates not loaded")
-
-        # Also check if output is identical (fallback doesn't warn on some paths)
-        if float(jnp.sum(l_low)) > 0 and float(jnp.sum(l_high)) > 0:
-            shapes_differ = not jnp.allclose(
-                l_low / jnp.sum(l_low), l_high / jnp.sum(l_high), rtol=0.05
-            )
-            if not shapes_differ:
-                # Identical output → analytic fallback ignoring qPAH
-                pytest.skip(
-                    "Astrodust qPAH has no effect — analytic fallback active. "
-                    "Load real templates with scripts/download_astrodust_templates.py"
-                )
+        with h5py.File(_resolve_astrodust_path(None), "r") as f:
+            keys = set(f.keys())
+        assert "lgU" in keys
+        assert not [k for k in keys if "qpah" in k.lower()]
 
     def test_themis_qhac_changes_shape(self):
         """THEMIS qhac must change the SED shape."""

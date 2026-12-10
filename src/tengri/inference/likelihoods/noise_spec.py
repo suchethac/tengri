@@ -52,7 +52,8 @@ class ColumnBuilders:
     design : callable or array_like or None
         ``design(params)`` giving the design columns, or the static columns themselves.
     prior_inputs : callable or None
-        ``prior_inputs(params)`` giving ``(redshift, dl_cm, aperture_frac, transmission)``.
+        ``prior_inputs(params)`` giving
+        ``(redshift, dl_cm, aperture_frac, transmission, delta_v)``.
     """
 
     design: Any = None

@@ -115,9 +115,8 @@ def test_non_grahsp_example_refuses_agn_tau_and_names_nenkova(ssp, obs):
 
 def test_key_the_selected_type_reads_is_accepted(ssp, obs):
     """Positive control: the same key on the block that reads it builds."""
-    model = _build(
+    _build(
         ssp,
         obs,
         torus={"type": "grahsp_mn12", "agn_grahsp_tor_temp": Fixed(0.27)},
     )
-    assert model is not None

@@ -264,13 +264,13 @@ def _joint_template(ssp, cal_prior):
 def _joint_line_design(model, z):
     from tengri.observation.eline_marginalization import (
         apply_doublet_constraints,
-        build_eline_design_matrix,
+        line_kinematics,
     )
 
     catalog = model.observation.line_treatment.effective_catalog
-    g = build_eline_design_matrix(
-        jnp.asarray(_J_WAVE), jnp.asarray(catalog.wavelengths), _J_R, z, _J_SIGMA_KMS, 0.0
-    )
+    full = {**dict(model.spec.get_fixed_values()), "redshift": z}
+    sigma_kms, delta_v_kms = line_kinematics(full, {}, catalog)
+    g = model.line_design(full, jnp.asarray(catalog.wavelengths), sigma_kms, delta_v_kms)
     return apply_doublet_constraints(g, catalog.build_constraint_matrix())
 
 

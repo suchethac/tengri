@@ -26,6 +26,7 @@ pytestmark = pytest.mark.bounds
 
 
 class MockNebularBackend:
+    trained_log_u = None  # no trained logU range declared (#3683)
     """Mock backend returning logU-dependent line catalogs for testing.
 
     ``line_waves`` is offset by ``neb_logU`` so a test can tell which call's
@@ -211,6 +212,7 @@ class TestMixDigLineLuminosities:
         """Extra kwargs should be forwarded to the backend, identically both calls."""
 
         class RecordingBackend:
+            trained_log_u = None  # no trained logU range declared (#3683)
             has_free_params = True
 
             def __init__(self):

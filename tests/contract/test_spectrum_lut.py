@@ -49,7 +49,7 @@ class TestSpectrumPrecompDataclass:
             sp.x = 42
 
     def test_spectrum_precomp_hashable(self):
-        assert len({SpectrumPrecomp(), SpectrumPrecomp()}) >= 1
+        assert len({SpectrumPrecomp(), SpectrumPrecomp()}) == 1
 
     def test_spectrum_precomp_knobs(self):
         sp = SpectrumPrecomp(n_z=200, z_min=0.0, z_max=3.0)

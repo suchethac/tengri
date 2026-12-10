@@ -133,13 +133,13 @@ class TestFracIdx:
         """Values below grid minimum clip to index 0.0."""
         grid = jnp.array([1.0, 2.0, 3.0])
         fi = cb19_module._frac_idx(-10.0, grid)
-        assert float(fi) >= 0.0
+        assert float(fi) == pytest.approx(0.0)
 
     def test_clips_above(self, cb19_module):
         """Values above grid maximum clip to last valid index (n-2 + frac=1)."""
         grid = jnp.array([1.0, 2.0, 3.0])
         fi = cb19_module._frac_idx(100.0, grid)
-        assert float(fi) <= float(len(grid) - 1)
+        assert float(fi) == pytest.approx(float(len(grid) - 1))
 
 
 # ── _interp_7d ────────────────────────────────────────────────────

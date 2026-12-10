@@ -132,7 +132,6 @@ these 20 leaves, in this order, each with a leading galaxy axis:
 | `phot_presence` | 1.0 where a filter has a finite flux and a positive error |
 | `sfh_bin_edges_gyr` | Per-galaxy SFH bin edges [Gyr]; empty when the template ladder is used |
 | `line_mask` | 1.0 for each catalog line that lands on the galaxy's real grid at its redshift |
-| `eline_resolution` | Spectral resolution R that sets the emission-line profile width |
 | `ebmv_mw` | Milky Way E(B-V) of the foreground, per galaxy |
 | `chol_data` | Bands of the lower Cholesky factor of the galaxy's pixel covariance; empty without one |
 | `segment` | Calibration segment id of each pixel; zeros without segments |

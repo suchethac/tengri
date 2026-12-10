@@ -87,9 +87,9 @@ def compute_fisher_matrix(forward_model, params, noise, data_type="photometry", 
             "beta",
             "tau_sfh",
             "sfr_norm",
-            "log_z_abs",
-            "tau_bc",
-            "tau_diff",
+            "met_logzsol",
+            "dust_tau_bc",
+            "dust_tau_diff",
             "dust_slope",
         ]
 

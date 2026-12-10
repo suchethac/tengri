@@ -2770,7 +2770,7 @@
         "category": "disc",
         "kind": "agn_block",
         "status": "production",
-        "citation": "Lopez et al. 2024, A&A, 691, A163",
+        "citation": "Lopez et al. 2024, A&A, 692, A209",
         "short_doc": "CIGALE SKIRTOR2016 ADAF-thin disc blend (disk_type=2)",
         "use": "SEDModel.build(..., agn={'disc': {'type': 'adaf_lopez2024'}})",
         "params": [

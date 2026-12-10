@@ -14,12 +14,10 @@ BLE001	src/tengri/config/display.py	2
 BLE001	src/tengri/facade.py	3
 BLE001	src/tengri/forward/sed_model.py	1
 BLE001	src/tengri/inference/_dimension_guard.py	1
-BLE001	src/tengri/inference/_sample_utils.py	2
 BLE001	src/tengri/inference/_strategy.py	1
 BLE001	src/tengri/inference/backends/mcmc/_shared.py	2
 BLE001	src/tengri/inference/catalog_fitter.py	1
 BLE001	src/tengri/inference/fitter.py	4
-BLE001	src/tengri/inference/mass_profile.py	1
 BLE001	src/tengri/inference/posterior.py	1
 BLE001	src/tengri/observation/filters/__init__.py	2
 BLE001	src/tengri/profiling/pipeline.py	1

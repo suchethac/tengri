@@ -42,6 +42,7 @@ bite everywhere.
 
 from __future__ import annotations
 
+import functools
 import importlib.util
 import re
 from pathlib import Path
@@ -592,7 +593,7 @@ import tengri
 from tengri import DEFAULT, Fixed, Observation, Photometry, SEDModel, Uniform
 from tengri.components.stellar.sps.dsps_wrapper import load_ssp_data
 
-mbh = float(sys.argv[1])
+masses = [float(m) for m in sys.argv[1].split(",")]
 ssp = load_ssp_data("data/fsps_prsc_miles_chabrier.h5")
 model = SEDModel.build(
     ssp_data=ssp,
@@ -608,24 +609,34 @@ model = SEDModel.build(
          "norm": "cigale_joint", "log_lbol": Fixed(11.0), "fracAGN": 0.1},
     redshift=Fixed(0.1),
 )
-p = {"sfh_delayed_log_total_mass": jnp.asarray(10.0), "agn_log_mbh": jnp.asarray(mbh)}
-pred = model.predict(p)
-rest_sed = np.asarray(pred.rest_sed())
-mid = len(rest_sed) // 2
+by_mass = {}
+for mbh in masses:
+    p = {"sfh_delayed_log_total_mass": jnp.asarray(10.0), "agn_log_mbh": jnp.asarray(mbh)}
+    pred = model.predict(p)
+    rest_sed = np.asarray(pred.rest_sed())
+    mid = len(rest_sed) // 2
+    by_mass[repr(mbh)] = {
+        "rest_sed_sum": float(np.sum(rest_sed)),
+        "rest_sed_0": float(rest_sed[0]),
+        "rest_sed_mid": float(rest_sed[mid]),
+        "rest_sed_last": float(rest_sed[-1]),
+        "photometry": [float(x) for x in np.asarray(pred.photometry())],
+    }
 print(json.dumps({
     "tengri_file": tengri.__file__,
     "x64": bool(jax.config.jax_enable_x64),
-    "rest_sed_sum": float(np.sum(rest_sed)),
-    "rest_sed_0": float(rest_sed[0]),
-    "rest_sed_mid": float(rest_sed[mid]),
-    "rest_sed_last": float(rest_sed[-1]),
-    "photometry": [float(x) for x in np.asarray(pred.photometry())],
+    "by_mass": by_mass,
 }))
 """
 
 
-def _f64_reference_in_fresh_process(agn_log_mbh: float) -> dict:
-    """The #2210 model's float64 forward, evaluated in a process that has never run float32.
+@functools.cache
+def _f64_reference_in_fresh_process() -> dict:
+    """The #2210 model's float64 forward at every reference mass, from one fresh process.
+
+    Returns ``{repr(mass): values}``. One child serves all masses, so the interpreter
+    start and the SSP load are paid once rather than once per mass. The child never runs
+    float32: a float32 forward leaves a precision-blind cache that shifts float64 later.
 
     A float32 forward leaves a precision-blind cache behind that shifts a later
     float64 forward of this model by ~1.4e-9 (measured on origin/main 18cf9fb9e,
@@ -649,7 +660,7 @@ def _f64_reference_in_fresh_process(agn_log_mbh: float) -> dict:
     env["JAX_PLATFORMS"] = "cpu"
     env.pop("JAX_ENABLE_X64", None)
     out = subprocess.run(
-        [sys.executable, "-c", _F64_REFERENCE_CHILD, str(agn_log_mbh)],
+        [sys.executable, "-c", _F64_REFERENCE_CHILD, ",".join(repr(m) for m in _AGN_LOG_MBH)],
         env=env,
         capture_output=True,
         text=True,
@@ -661,7 +672,10 @@ def _f64_reference_in_fresh_process(agn_log_mbh: float) -> dict:
     assert Path(got["tengri_file"]).resolve() == Path(tengri.__file__).resolve(), (
         f"child imported tengri from {got['tengri_file']}, parent from {tengri.__file__}"
     )
-    return got
+    return got["by_mass"]
+
+
+_AGN_LOG_MBH = (6.0, 8.0, 10.0)
 
 
 @pytest.mark.parametrize("agn_log_mbh", [6.0, 8.0, 10.0])
@@ -695,7 +709,7 @@ def test_agn_black_hole_mass_float64_is_unchanged_by_the_2210_regrouping(agn_log
     own perturbation there is 2.4e-14, five orders below that threshold.
     """
     ref = _REF_F64_AGN_BLACK_HOLE_MASS[agn_log_mbh]
-    got = _f64_reference_in_fresh_process(agn_log_mbh)
+    got = _f64_reference_in_fresh_process()[repr(agn_log_mbh)]
     failures = []
     for key in ("rest_sed_sum", "rest_sed_0", "rest_sed_mid", "rest_sed_last", "photometry"):
         try:

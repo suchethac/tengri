@@ -42,15 +42,15 @@ class TestSuggestParametersDustLawDefault:
         assert "narayanan_z" in message
 
     def test_single_component_bc_only_still_resolves(self, capsys):
-        table = suggest_parameters(dust_model="single_component", dust_law_bc="calzetti")
-        capsys.readouterr()
-        assert table is not None
+        suggest_parameters(dust_model="single_component", dust_law_bc="calzetti")
+        assert "dust_law_bc='calzetti'" in capsys.readouterr().out
 
     def test_two_component_defaults_unchanged(self, capsys):
         """No dust_law_bc/diff at all: two_component still defaults power_law/power_law."""
-        table = suggest_parameters(dust_model="two_component")
-        capsys.readouterr()
-        assert table is not None
+        suggest_parameters(dust_model="two_component")
+        out = capsys.readouterr().out
+        assert "dust_law_bc='power_law'" in out
+        assert "dust_law_diff" not in out
 
 
 class TestSuggestParametersDustLawAppliesToBothScreens:

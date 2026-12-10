@@ -53,6 +53,7 @@ seam, so a verdict is never taken from an unvalidated instrument.
 
 from __future__ import annotations
 
+import copy
 import gc
 
 import jax
@@ -291,6 +292,49 @@ def _cached_mock(ssp, obs, model, zspec, snr):
     return flux.copy(), noise.copy()
 
 
+#: ``(model, repr(build_approx), repr(fit_approx), repr(zspec), x64, dtype, flux, noise,
+#: id(ssp), id(obs)) -> (gradients, ssp, obs)``. Every input that reaches :func:`_gradients`
+#: is in the key, the arrays by value, so two seams can share a result only when they
+#: would compute the same thing. The precision configs are frozen dataclasses (``repr`` is
+#: their full value) and ``None``/``"auto"``/``Fixed``/``Uniform`` repr to their content.
+_GRAD_MEMO: dict = {}
+
+
+def _cached_gradients(
+    ssp, obs, model, build_approx, fit_approx, zspec, flux, noise, *, x64, dtype
+):
+    """:func:`_gradients`, memoized on the inputs above; returns a fresh copy each call."""
+    flux_arr = np.asarray(flux, dtype=np.float64)
+    noise_arr = np.asarray(noise, dtype=np.float64)
+    key = (
+        model,
+        repr(build_approx),
+        repr(fit_approx),
+        repr(zspec),
+        bool(x64),
+        np.dtype(dtype).name,
+        flux_arr.tobytes(),
+        noise_arr.tobytes(),
+        id(ssp),
+        id(obs),
+    )
+    if key not in _GRAD_MEMO:
+        out = _gradients(
+            ssp,
+            obs,
+            model,
+            build_approx,
+            fit_approx,
+            zspec,
+            flux_arr,
+            noise_arr,
+            x64=x64,
+            dtype=dtype,
+        )
+        _GRAD_MEMO[key] = (out, ssp, obs)
+    return copy.deepcopy(_GRAD_MEMO[key][0])
+
+
 @pytest.fixture(scope="module")
 def measured(ssp_bare, obs, request):
     """``(seam, f64, f32)`` for one seam id, computed once and shared by every assertion."""
@@ -309,7 +353,7 @@ def measured(ssp_bare, obs, request):
     gc.collect()
 
     kw = dict(model=model, zspec=zfac(), flux=flux, noise=noise)
-    f64 = _gradients(
+    f64 = _cached_gradients(
         ssp_bare,
         obs,
         build_approx=build_approx(),
@@ -318,7 +362,7 @@ def measured(ssp_bare, obs, request):
         dtype=jnp.float64,
         **kw,
     )
-    f32 = _gradients(
+    f32 = _cached_gradients(
         ssp_bare,
         obs,
         build_approx=build_approx(),
@@ -591,13 +635,13 @@ def lut_bias_freez(ssp_bare, obs, request):
     flux, noise = _cached_mock(ssp_bare, obs, model, zfac(), _SNR)
     kw = dict(model=model, zspec=zfac(), flux=flux, noise=noise)
     return model, {
-        "exact64": _gradients(
+        "exact64": _cached_gradients(
             ssp_bare, obs, build_approx=None, fit_approx=None, x64=True, dtype=jnp.float64, **kw
         ),
-        "lut64": _gradients(
+        "lut64": _cached_gradients(
             ssp_bare, obs, build_approx=_wp(), fit_approx="auto", x64=True, dtype=jnp.float64, **kw
         ),
-        "lut32": _gradients(
+        "lut32": _cached_gradients(
             ssp_bare,
             obs,
             build_approx=_wp(),
@@ -674,7 +718,7 @@ def snr_interaction(ssp_bare, obs):
         flux, noise = _cached_mock(ssp_bare, obs, "stellar_dust", Fixed(0.1), snr)
         kw = dict(model="stellar_dust", zspec=Fixed(0.1), flux=flux, noise=noise)
         out[snr] = {
-            "exact64": _gradients(
+            "exact64": _cached_gradients(
                 ssp_bare,
                 obs,
                 build_approx=None,
@@ -683,7 +727,7 @@ def snr_interaction(ssp_bare, obs):
                 dtype=jnp.float64,
                 **kw,
             ),
-            "lut64": _gradients(
+            "lut64": _cached_gradients(
                 ssp_bare,
                 obs,
                 build_approx=_wp(),
@@ -692,7 +736,7 @@ def snr_interaction(ssp_bare, obs):
                 dtype=jnp.float64,
                 **kw,
             ),
-            "lut32": _gradients(
+            "lut32": _cached_gradients(
                 ssp_bare,
                 obs,
                 build_approx=_wp(),
@@ -1322,6 +1366,12 @@ def test_the_discrete_line_catalog_operator_survives_float32(ssp_bare):
 # --------------------------------------------------------------------------------------
 
 
+#: ``(channel, kind, "stellar_dust", repr(Fixed(0.1)), id(ssp)) -> (f64 grad, ssp)``: the
+#: float64 unweighted gradient at the truth point, shared by :func:`unweighted` and
+#: :func:`unweighted_pair`. Every input to that computation is in the key.
+_UNWEIGHTED_F64_MEMO: dict = {}
+
+
 @pytest.fixture(scope="module")
 def unweighted(ssp_bare, request):
     """``grad(sum(predict_*))`` at both precisions for one ``channel/kind``.
@@ -1372,6 +1422,11 @@ def unweighted(ssp_bare, request):
                 "dtype": sorted({str(np.asarray(x).dtype) for x in jax.grad(observable)(point)}),
                 "approx_state": str(getattr(sed, "approx", None)),
             }
+            if tag == "f64":
+                _UNWEIGHTED_F64_MEMO.setdefault(
+                    (channel, kind, "stellar_dust", repr(Fixed(0.1)), id(ssp_bare)),
+                    (out[tag]["grad"].copy(), ssp_bare),
+                )
     jax.clear_caches()
     gc.collect()
     return request.param, out
@@ -1799,22 +1854,29 @@ def unweighted_pair(ssp_bare, request):
     channel = request.param
     out = {}
     for kind in ("exact", "lut"):
-        with jax.enable_x64(True):
-            sed = _channel_build(ssp_bare, channel, "stellar_dust", kind, Fixed(0.1))
-            names = sorted(sed.spec.free_params)
-            truth = {
-                n: float(sed.spec._distributions[n].unstandardize(jnp.asarray(0.0))) for n in names
-            }
+        key = (channel, kind, "stellar_dust", repr(Fixed(0.1)), id(ssp_bare))
+        if key not in _UNWEIGHTED_F64_MEMO:
+            with jax.enable_x64(True):
+                sed = _channel_build(ssp_bare, channel, "stellar_dust", kind, Fixed(0.1))
+                names = sorted(sed.spec.free_params)
+                truth = {
+                    n: float(sed.spec._distributions[n].unstandardize(jnp.asarray(0.0)))
+                    for n in names
+                }
 
-            def observable(vals, _sed=sed, _names=names, _truth=truth, _channel=channel):
-                p = dict(_truth)
-                p.update({k: vals[i] for i, k in enumerate(_names)})
-                return jnp.sum(
-                    _sed.predict_spectrum(p) if _channel == "spec" else _sed.predict_photometry(p)
-                )
+                def observable(vals, _sed=sed, _names=names, _truth=truth, _channel=channel):
+                    p = dict(_truth)
+                    p.update({k: vals[i] for i, k in enumerate(_names)})
+                    return jnp.sum(
+                        _sed.predict_spectrum(p)
+                        if _channel == "spec"
+                        else _sed.predict_photometry(p)
+                    )
 
-            point = [jnp.asarray(float(truth[k])) for k in names]
-            out[kind] = np.array([float(np.asarray(x)) for x in jax.grad(observable)(point)])
+                point = [jnp.asarray(float(truth[k])) for k in names]
+                grad = np.array([float(np.asarray(x)) for x in jax.grad(observable)(point)])
+            _UNWEIGHTED_F64_MEMO[key] = (grad, ssp_bare)
+        out[kind] = _UNWEIGHTED_F64_MEMO[key][0].copy()
     jax.clear_caches()
     gc.collect()
     return channel, out
