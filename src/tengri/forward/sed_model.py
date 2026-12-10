@@ -8633,7 +8633,8 @@ class SEDModel:
         Raises
         ------
         ValueError
-            If no nebular backend is configured.
+            If no nebular backend is configured. Line fluxes need a line-capable
+            nebular setting, for example ``neb={'type': 'cue', 'all_params': Fixed(DEFAULT)}``.
 
         Notes
         -----
@@ -8661,7 +8662,8 @@ class SEDModel:
         backend = self._nebular_backend
         if backend is None or not hasattr(backend, "predict_nebular_line_luminosities"):
             raise ValueError(
-                "No nebular backend with line prediction configured. Cannot compute line fluxes."
+                "No nebular backend with line prediction configured. Cannot compute line fluxes. "
+                "Build with neb={'type': 'cue', 'all_params': Fixed(DEFAULT)} to get them."
             )
 
         # Warn if shock component is active with photoionized backend (#927): shock
