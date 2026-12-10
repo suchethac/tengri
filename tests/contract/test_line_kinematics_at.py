@@ -378,3 +378,72 @@ def test_the_default_pair_outputs_equal_the_golden(name):
             assert np.array_equal(fresh[key], want), key
         else:
             chex.assert_trees_all_close(fresh[key], want, rtol=1e-9, atol=_noise_floor(want))
+
+
+# ---- ambiguity is recorded, and every declared-target path refuses by name -----------------
+
+
+def test_an_undeclared_ambiguous_rendered_line_is_recorded_with_its_groups():
+    from tengri.forward.sed_model import SEDModel
+
+    obs = _grouped(_tie_catalog(), {"a": {"lines": ["HeI_3889"]}, "b": {"lines": ["H8"]}})
+    recorded = []
+    fake = SimpleNamespace(
+        observation=obs,
+        _nebular_backend=object(),
+        record_decline=lambda name, slot, reason: recorded.append((name, slot, reason)),
+    )
+    with mock.patch(
+        "tengri.forward.properties._published_line_wavelengths_static",
+        return_value=np.array([1000.5]),
+    ):
+        SEDModel._record_ambiguous_kinematic_groups(fake)
+    assert len(recorded) == 1
+    name, slot, reason = recorded[0]
+    assert (name, slot) == ("lines", "ambiguous_kinematic_group")
+    assert "1000.50 A" in reason and "'a'" in reason and "'b'" in reason
+
+
+def test_an_unambiguous_catalog_records_nothing():
+    from tengri.forward.sed_model import SEDModel
+
+    obs = _grouped(_tie_catalog(), {"a": {"lines": ["HeI_3889", "H8"]}})
+    recorded = []
+    fake = SimpleNamespace(
+        observation=obs,
+        _nebular_backend=object(),
+        record_decline=lambda *args: recorded.append(args),
+    )
+    with mock.patch(
+        "tengri.forward.properties._published_line_wavelengths_static",
+        return_value=np.array([1000.5]),
+    ):
+        assert SEDModel._record_ambiguous_kinematic_groups(fake) is None
+    assert recorded == []
+
+
+def test_a_data_term_override_target_on_a_tie_is_refused_by_name():
+    from tengri.inference.data_term import _add_observation_channels
+
+    obs = _grouped(_tie_catalog(), {"a": {"lines": ["HeI_3889"]}, "b": {"lines": ["H8"]}})
+    override = SimpleNamespace(
+        fluxes=np.array([1.0]),
+        errors=np.array([0.1]),
+        wavelengths=np.array([1000.5]),
+        limit_mask=None,
+    )
+    with pytest.raises(ValueError, match=r"1000\.50 A has no unique kinematic group"):
+        _add_observation_channels({}, obs, None, override, None)
+
+
+def test_a_mass_profile_schema_target_on_a_tie_is_refused_by_name():
+    from tengri.inference.mass_profile import _line_flux_schema
+
+    obs = _grouped(_tie_catalog(), {"a": {"lines": ["HeI_3889"]}, "b": {"lines": ["H8"]}})
+    fitter = SimpleNamespace(
+        model=SimpleNamespace(observation=obs),
+        _fits_line_fluxes=lambda model: True,
+        _resolved_line_fluxes=lambda: SimpleNamespace(wavelengths=np.array([1000.5])),
+    )
+    with pytest.raises(ValueError, match=r"1000\.50 A has no unique kinematic group"):
+        _line_flux_schema(fitter)

@@ -3826,6 +3826,7 @@ class SEDModel:
 
         # ── Nebular emission ──────────────────────────────────────
         param_map_deltas.append(self._init_nebular(spec, ssp_data))
+        self._record_ambiguous_kinematic_groups()
 
         # ── AGN ───────────────────────────────────────────────────
         param_map_deltas.append(self._init_agn(spec))
@@ -12865,6 +12866,26 @@ class SEDModel:
                 entry.reason,
             )
         return entry
+
+    def _record_ambiguous_kinematic_groups(self):
+        """Record, in the one memo, rendered lines whose kinematic group is ambiguous.
+
+        Such a line renders in the default group; the record names each line and the groups
+        it ties between. Returns the stored :class:`Decline`, or ``None`` when nothing is
+        ambiguous or the model publishes no static line catalog.
+        """
+        from tengri.forward.properties import _published_line_wavelengths_static
+        from tengri.observation.eline_marginalization import kinematic_membership
+
+        backend = self._nebular_backend
+        catalog = None if backend is None else _published_line_wavelengths_static(self, backend)
+        if catalog is None or self.observation is None:
+            return None
+        membership = kinematic_membership(self.observation, catalog)
+        if not membership.ambiguous.any():
+            return None
+        reason = "; ".join(r for r in membership.reasons if r)
+        return self.record_decline("lines", "ambiguous_kinematic_group", reason)
 
     def record_decline(self, name: str, slot: str, reason: str) -> Decline:
         """Record the refusal of a table gate in the one memo, and return the record.
