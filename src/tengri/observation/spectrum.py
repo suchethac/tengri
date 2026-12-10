@@ -2339,7 +2339,9 @@ def lattice_pixel_read(
     return _lattice_center_readout(on_lattice, origin, n_cells, wave_q) / wave_q
 
 
-def point_lattice_span(wave_obs, redshift, z_window, lattice_window):
+def point_lattice_span(
+    wave_obs, redshift, z_window, lattice_window
+) -> tuple[float | jnp.ndarray, int] | None:
     """The ln-lambda lattice ``(origin, n_cells)`` for these pixels, or ``None``.
 
     ``lattice_window`` wins; an origin of ``None`` in it means the origin follows the
@@ -2352,7 +2354,7 @@ def point_lattice_span(wave_obs, redshift, z_window, lattice_window):
         origin, n_cells = lattice_window
         if origin is None:
             return lattice_window_at(wave_obs, redshift, n_cells)
-        return lattice_window
+        return origin, n_cells
     if _is_traced(wave_obs):
         return None
     if z_window is None and _is_traced(redshift):

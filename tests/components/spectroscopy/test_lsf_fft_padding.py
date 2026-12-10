@@ -974,8 +974,8 @@ def test_windowed_and_full_layouts_agree_on_a_rough_spectrum(sigma_pix, n_bins, 
     windowed = np.asarray(fn(jnp.asarray(rough), jnp.asarray(wave), sigma, n_bins, pad=pad))
     orig = spectrum_mod._variable_r_layout
 
-    def full_only(n_pix, nb, pad_, ids):
-        layout = orig(n_pix, nb, pad_, ids)
+    def full_only(n_pix, nb, pad_, ids, blend=0.75):
+        layout = orig(n_pix, nb, pad_, ids, blend)
         if not layout.windowed:
             return layout
         seg_full = spectrum_mod._next_fast_fft_len(n_pix + 2 * pad_)
