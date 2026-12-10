@@ -1586,7 +1586,7 @@ def sigma_v_lattice_correction(
     dl_cm,
     *,
     sigma_v_kms,
-    span: tuple[float, int],
+    span: tuple[float | jnp.ndarray, int],
     conserving: bool,
     has_lyc_edge: bool = False,
 ) -> jnp.ndarray:
@@ -2053,7 +2053,7 @@ def compute_spectrum_lattice_lsf(
     dl_cm: float,
     *,
     resolution: jnp.ndarray | float,
-    span: tuple[float, int] | None,
+    span: tuple[float | jnp.ndarray, int] | None,
     sigma_lib_kms: jnp.ndarray | float = 0.0,
     sigma_v_kms: jnp.ndarray | float = 0.0,
     igm_rest: jnp.ndarray | None = None,
@@ -2237,7 +2237,7 @@ def lattice_box_split_kms(sigma_v_kms):
 
 def lattice_pixel_read(
     on_lattice: jnp.ndarray,
-    span: tuple[float, int],
+    span: tuple[float | jnp.ndarray, int],
     wave_obs: jnp.ndarray,
     redshift,
     *,

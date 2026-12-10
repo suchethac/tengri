@@ -163,8 +163,13 @@ ALLOWLIST: dict[str, str] = {
         "value takes the lattice order sigma_v, IGM, instrument (equal at zero)"
     ),
     "observation/spectrum.py::point_lattice_span": (
-        "a traced redshift with no window, or a traced pixel grid, returns None and the "
-        "caller reads every pixel in closed form"
+        "a traced redshift with no window -> a lattice of static cell count whose origin "
+        "follows the redshift; a traced pixel grid with no window returns None and point "
+        "mode reads in closed form (the flux-conserving read raises)"
+    ),
+    "forward/sed_model.py::SEDModel._require_redshift_in_spectrum_table": (
+        "a traced redshift cannot be compared with the table's range and is not checked "
+        "here; the catalog and batched entry points check their redshifts before tracing"
     ),
     "observation/spectrum.py::_concrete_z_range": (
         "traced redshift with no static window -> ValueError at build naming the fix (a fixed "
