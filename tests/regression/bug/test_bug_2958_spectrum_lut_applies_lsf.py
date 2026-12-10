@@ -432,10 +432,10 @@ _PINNED_EXACT = {
     "wne_B": [
         8.905642404244887e-29,
         3.0968951597561074e-28,
-        4.97183102730229e-28,
-        7.368426424015946e-28,
-        8.780656340097938e-28,
-        1.1662876927396995e-27,
+        4.971832195167505e-28,
+        7.3684282755732745e-28,
+        8.780697997372649e-28,
+        1.166288018456313e-27,
         1.4114629446223282e-27,
     ],
 }
@@ -446,6 +446,10 @@ _PINNED_EXACT = {
 # convolving after sampling mirrored the spectrum at the pixel grid's end (the 1-2% end-pixel
 # error of #3500), and by at most 5.1e-4 at the other six. Reference for the new order: the
 # analytic value in test_bug_3500_point_mode_kernel_before_sampling.py (at most 6e-5 of peak).
+# wne_B indices 2 to 5 re-pinned 2026-12-11 (#3500): the kernel width, which varies along this
+# grid through the library resolution curve, is interpolated between segment centers on the
+# whole lattice (blend 1.0 against 0.75); moved by up to 4.7e-6 relative, and the old values
+# are reproduced with blend 0.75. synth_B has one width and did not move.
 
 
 def test_e_exact_path_bit_for_bit_across_extraction(synthetic_ssp_wide, ssp_data_wne):
