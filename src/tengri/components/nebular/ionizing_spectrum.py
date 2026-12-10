@@ -553,6 +553,51 @@ _CLIP_RANGES = {
 IONSPEC_NAMES: tuple[str, ...] = tuple(_CLIP_RANGES)
 
 
+def straight_through_clip(x, lo, hi):
+    r"""Clip ``x`` to ``[lo, hi]`` with a straight-through gradient.
+
+    The value is ``clip(x, lo, hi)``; the gradient is the identity wherever ``x`` is
+    finite, so a parameter pushed past the edge keeps a signal. ``lo`` and ``hi`` may
+    be scalars or arrays that broadcast against ``x``.
+
+    Parameters
+    ----------
+    x : array_like
+        Value(s) to hold, in the caller's units.
+    lo, hi : float or array_like
+        Range bounds, in the same units, broadcastable against ``x``.
+
+    Returns
+    -------
+    jnp.ndarray
+        ``clip(x, lo, hi)`` in value, with the broadcast shape of ``x``, ``lo``, ``hi``.
+
+    Notes
+    -----
+    Trade-off: the value is flat beyond the edge but the gradient is the identity, so
+    a gradient-based sampler sees a slope the likelihood does not have there. A zero
+    gradient was rejected: it would leave a chain pushed out of range with no pull back
+    into the trained range. The ionizing-shape clamp (:func:`clamp_ionspec_straight_through`)
+    makes the same choice.
+
+    Non-finite input: ``+/-inf`` returns the bound (zero gradient); ``nan`` stays
+    ``nan``. A non-finite component carries neither a NaN nor a tangent into the finite
+    components. JIT, grad and vmap compatible.
+    """
+    x = jnp.asarray(x)
+    lo = jnp.asarray(lo, dtype=x.dtype)
+    hi = jnp.asarray(hi, dtype=x.dtype)
+    # Double-where: the straight-through arithmetic only ever sees finite input
+    # (``inf - inf`` is NaN, and a single outer ``where`` still differentiates that
+    # branch), and the non-finite branch is a constant for autodiff.
+    finite = jnp.isfinite(x)
+    x_safe = jnp.where(finite, x, 0.5 * (lo + hi))
+    clipped_safe = jnp.clip(x_safe, lo, hi)
+    through = jax.lax.stop_gradient(clipped_safe) + (x_safe - jax.lax.stop_gradient(x_safe))
+    bound = jax.lax.stop_gradient(jnp.clip(x, lo, hi))  # +/-inf -> bound, nan -> nan
+    return jnp.where(finite, through, bound)
+
+
 def clamp_ionspec_straight_through(i7):
     """Clamp a 7-vector of ionizing-shape parameters to the Cue training box.
 
@@ -583,16 +628,7 @@ def clamp_ionspec_straight_through(i7):
     x = jnp.asarray(i7)
     lo = jnp.asarray([_CLIP_RANGES[k][0] for k in IONSPEC_NAMES], dtype=x.dtype)
     hi = jnp.asarray([_CLIP_RANGES[k][1] for k in IONSPEC_NAMES], dtype=x.dtype)
-    # Double-where: the straight-through arithmetic only ever sees finite input
-    # (``inf - inf`` is NaN, and a single outer ``where`` still differentiates that
-    # branch), and the non-finite branch is a constant for autodiff, so a +/-inf or
-    # NaN component carries neither a NaN nor a tangent into the finite ones.
-    finite = jnp.isfinite(x)
-    x_safe = jnp.where(finite, x, 0.5 * (lo + hi))
-    clipped_safe = jnp.clip(x_safe, lo, hi)
-    through = jax.lax.stop_gradient(clipped_safe) + (x_safe - jax.lax.stop_gradient(x_safe))
-    bound = jax.lax.stop_gradient(jnp.clip(x, lo, hi))  # +/-inf -> bound, nan -> nan
-    return jnp.where(finite, through, bound)
+    return straight_through_clip(x, lo, hi)
 
 
 def fit_ionizing_spectrum(
