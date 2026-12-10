@@ -1574,6 +1574,66 @@ class Observation:
 
     # ── Unified projection (ObservationModel Protocol) ────────────
 
+    def spectrum_kernel_kwargs(
+        self,
+        wave_rest,
+        params,
+        z,
+        *,
+        wave_obs=None,
+        lsf_resolution=None,
+        lsf_sigma_lib_kms=None,
+        lsf_sigma_lib_curve=None,
+        lsf_n_bins=None,
+        resample_z_ref=None,
+        conserving=None,
+        cal_wave_range=None,
+    ):
+        """Return ``(wave_obs, kwargs)``: the instrument settings :meth:`predict` projects with.
+
+        The one place the spectrum's resolution, library dispersion, bin count, resampling
+        mode, calibration and banded operator are resolved, so the model's spectrum and the
+        columns of its fitted lines (``build_eline_design_matrix``) cannot differ.
+
+        Returns
+        -------
+        wave_obs : ndarray
+            The pixel grid [Angstrom].
+        kwargs : dict
+            Keywords of ``project_spectrum_kernel_split``: ``resolution``, ``sigma_lib_kms``,
+            ``n_bins``, ``cal_coeffs``, ``cal_wave_range``, ``conserving``,
+            ``resolution_matrix`` and ``nebular_lines``.
+        """
+        from tengri.observation.spectrum import resolve_sigma_lib_kms
+
+        spectroscopy = self.spectroscopy
+        wo = wave_obs if wave_obs is not None else spectroscopy.wave_obs
+        sigma_lib_flat = (
+            lsf_sigma_lib_kms if lsf_sigma_lib_kms is not None else spectroscopy.sigma_lib_kms
+        )
+        if conserving is None:
+            conserving = spectroscopy.resolve_conserving(
+                wave_rest,
+                static_redshift(z) if resample_z_ref is None else resample_z_ref,
+                wave_obs=wo,
+            )
+        return wo, {
+            "resolution": (
+                lsf_resolution if lsf_resolution is not None else spectroscopy.resolution
+            ),
+            "sigma_lib_kms": resolve_sigma_lib_kms(wo, z, sigma_lib_flat, lsf_sigma_lib_curve),
+            "n_bins": lsf_n_bins if lsf_n_bins is not None else spectroscopy.lsf_n_bins,
+            "cal_coeffs": spectroscopy.calibration_coeffs(params),
+            "cal_wave_range": (
+                cal_wave_range
+                if cal_wave_range is not None
+                else spectroscopy.calibration_wave_range
+            ),
+            "conserving": conserving,
+            "resolution_matrix": spectroscopy.resolution_matrix,
+            "nebular_lines": spectroscopy.nebular_lines,
+        }
+
     def predict(
         self,
         state,
@@ -1694,7 +1754,6 @@ class Observation:
         """
         from tengri.cosmology import luminosity_distance
         from tengri.observation.photometry import compute_flux_density_batch, project_photometry
-        from tengri.observation.spectrum import resolve_sigma_lib_kms
 
         z = jnp.asarray(require_redshift(params, "observation.observation.predict"))
         if dl_cm is None:
@@ -1753,26 +1812,18 @@ class Observation:
             out["phot_fnu"] = project_photometry(state, params, self.photometry, dl_cm=dl_cm)
 
         if self.can_do_spectroscopy:
-            wo = wave_obs if wave_obs is not None else self.spectroscopy.wave_obs
-            resolution = (
-                lsf_resolution if lsf_resolution is not None else self.spectroscopy.resolution
+            wo, kernel = self.spectrum_kernel_kwargs(
+                state.wave,
+                params,
+                z,
+                wave_obs=wave_obs,
+                lsf_resolution=lsf_resolution,
+                lsf_sigma_lib_kms=lsf_sigma_lib_kms,
+                lsf_sigma_lib_curve=lsf_sigma_lib_curve,
+                lsf_n_bins=lsf_n_bins,
+                resample_z_ref=resample_z_ref,
+                conserving=conserving,
             )
-            sigma_lib_flat = (
-                lsf_sigma_lib_kms
-                if lsf_sigma_lib_kms is not None
-                else self.spectroscopy.sigma_lib_kms
-            )
-            sigma_lib = resolve_sigma_lib_kms(wo, z, sigma_lib_flat, lsf_sigma_lib_curve)
-            n_bins = lsf_n_bins if lsf_n_bins is not None else self.spectroscopy.lsf_n_bins
-            if conserving is None:
-                conserving = self.spectroscopy.resolve_conserving(
-                    state.wave,
-                    static_redshift(z) if resample_z_ref is None else resample_z_ref,
-                    wave_obs=wo,
-                )
-            cal_coeffs = self.spectroscopy.calibration_coeffs(params)
-            cal_wave_range = self.spectroscopy.calibration_wave_range
-
             out["spec_fnu"] = project_spectrum_kernel_split(
                 state,
                 sed_rest,
@@ -1781,18 +1832,11 @@ class Observation:
                 wo,
                 z,
                 dl_cm,
-                resolution=resolution,
-                sigma_lib_kms=sigma_lib,
                 sigma_v_kms=sigma_v_kms,
                 lsf_scale=lsf_scale,
-                n_bins=n_bins,
-                cal_coeffs=cal_coeffs,
-                cal_wave_range=cal_wave_range,
-                conserving=conserving,
-                resolution_matrix=self.spectroscopy.resolution_matrix,
                 window_z=window_z,
-                nebular_lines=self.spectroscopy.nebular_lines,
                 lattice_window=lattice_window,
+                **kernel,
             )
 
         # If observables_type is provided, populate and return the NamedTuple.

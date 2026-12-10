@@ -2,7 +2,7 @@
 """Regression for #3619: an internal parameter name in ``params`` must not be ignored.
 
 ``model.predict(params={"tau_bc": 3.0})`` on a model whose ``dust_tau_bc`` is
-Fixed(0.5) silently ran at 0.5: the translation recognised the internal name
+Fixed(0.5) silently ran at 0.5: the translation recognized the internal name
 ``tau_bc`` but never read it. The unknown-key check must reject it, with the
 did-you-mean hint, the same as any other name the model does not translate.
 """

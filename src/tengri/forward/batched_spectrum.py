@@ -395,17 +395,24 @@ def batched_line_set(model) -> BatchedLineSet | None:
     )
 
 
-def batched_eline_design(line_set: BatchedLineSet, obs: SpectroBatch, params: dict) -> jax.Array:
+def batched_eline_design(
+    model, spec: SpectroBatchSpec, line_set: BatchedLineSet, obs: SpectroBatch, params: dict
+) -> jax.Array:
     r"""Return the doublet-constrained line design matrix of one galaxy.
 
     Parameters
     ----------
+    model : SEDModel
+        Template model (see :func:`check_template_model`); its rest grid, instrument
+        settings and line kinematic groups set the columns.
+    spec : SpectroBatchSpec
+        Static bucket key of the batch ``obs`` belongs to.
     line_set : BatchedLineSet
         Template line data from :func:`batched_line_set`.
     obs : SpectroBatch
         One galaxy, without the batch axis. Supplies the observed grid ``wave``,
-        the redshift ``z``, the resolution ``eline_resolution``, the pixel mask
-        ``pix_mask`` and the line mask ``line_mask``.
+        the redshift ``z``, the resolution, the pixel mask ``pix_mask`` and the line
+        mask ``line_mask``.
     params : dict
         Parameter values, fixed values included. Each line's width and offset are
         those of its kinematic group (``eline_sigma_kms[_<group>]``,
@@ -420,31 +427,14 @@ def batched_eline_design(line_set: BatchedLineSet, obs: SpectroBatch, params: di
 
     Notes
     -----
-    Each column of :math:`\mathbf{G}` is a unit-area Gaussian profile,
-
-    .. math::
-
-        G_{ij} = m_i\, p_j\, \frac{\exp\left[-\tfrac{1}{2}
-        \left(\frac{\lambda_i - \mu_j}{\sigma_j}\right)^2\right]}
-        {\sqrt{2\pi}\,\sigma_j}, \qquad
-        \mu_j = \lambda_j^{\rm rest}(1+z)\left(1+\frac{\Delta v}{c}\right),
-        \qquad
-        \sigma_j = \sqrt{\left(\frac{\lambda_j^{\rm obs}}{2\sqrt{2\ln 2}\,R}\right)^2
-        + \left(\frac{\lambda_j^{\rm obs}\,\sigma_v}{c}\right)^2},
-        \qquad \lambda_j^{\rm obs} = \lambda_j^{\rm rest}(1+z),
-
-    where :math:`\lambda_i` is the observed pixel wavelength [Angstrom],
-    :math:`\lambda_j^{\rm rest}` the rest vacuum line center [Angstrom],
-    :math:`z` the redshift [dimensionless], :math:`R` the spectral resolution
-    [dimensionless], :math:`\sigma_v` the intrinsic broadening
-    of line :math:`j`'s kinematic group [km/s], :math:`\Delta v` its velocity
-    offset [km/s] and :math:`c` the speed of light [km/s].
-    :math:`m_i` is ``pix_mask`` (1 on a good real pixel) and :math:`p_j` is
-    ``line_mask`` (1 when line :math:`j` is redshifted onto the real grid).
-    :math:`\mathbf{C}` is the doublet constraint matrix, so each column of
-    :math:`\mathbf{G}_\mathrm{eff}` is one independent amplitude's profile.
-    The profile is the one of
-    ``tengri.observation.eline_marginalization.build_eline_design_matrix``.
+    Each column of :math:`\mathbf{G}` is the spectrum of a line of unit integrated flux as
+    :func:`predict_batched_observables` renders and projects the model's own lines
+    (``tengri.observation.eline_marginalization.build_eline_design_matrix``).
+    :math:`m_i` is ``pix_mask`` (1 on a good real pixel) and :math:`p_j` is ``line_mask``
+    (1 when line :math:`j` is redshifted onto the real grid), so
+    :math:`G_{ij} \to m_i\,p_j\,G_{ij}`. :math:`\mathbf{C}` is the doublet constraint
+    matrix, so each column of :math:`\mathbf{G}_\mathrm{eff}` is one independent amplitude's
+    profile.
 
     **JIT-compatible**: yes. The catalog and constraint matrix come from
     ``line_set`` and are closed over; the per-galaxy arrays are traced.
@@ -453,16 +443,48 @@ def batched_eline_design(line_set: BatchedLineSet, obs: SpectroBatch, params: di
     **vmap-compatible**: yes, over the galaxy axis.
     """
     sigma_kms, delta_v_kms = line_kinematics(params, {}, line_set.catalog)
+    wave_rest = model._rest_wavelength
+    has_igm = model._line_igm_component() is not None or spec.has_foreground
     G = build_eline_design_matrix(
-        obs.wave,
+        wave_rest,
         line_set.wavelengths,
-        obs.eline_resolution,
-        obs.z,
         sigma_kms,
         delta_v_kms,
+        obs.wave,
+        obs.z,
+        has_igm=has_igm,
+        **_spectrum_kwargs(model, spec, obs, params, model.ssp_data),
     )
     G = G * obs.line_mask[None, :] * obs.pix_mask[:, None]
     return apply_doublet_constraints(G, line_set.constraint_matrix)
+
+
+def _spectrum_kwargs(model, spec: SpectroBatchSpec, obs: SpectroBatch, full: dict, ssp_data):
+    """Instrument keywords of ``project_spectrum_kernel_split`` for one galaxy.
+
+    The settings of :meth:`Observation.spectrum_kernel_kwargs`, with the galaxy's grid, resolution
+    operator, calibration range and the bucket's static choices; resolved once, for the model's
+    spectrum and for the columns of its lines.
+    """
+    _, kernel = model.observation.spectrum_kernel_kwargs(
+        model._rest_wavelength,
+        full,
+        obs.z,
+        wave_obs=obs.wave,
+        lsf_sigma_lib_kms=model._sigma_lib_kms,
+        lsf_sigma_lib_curve=_curve(ssp_data),
+        lsf_n_bins=spec.lsf_n_bins,
+        conserving=spec.conserving,
+        cal_wave_range=(obs.cal_lo, obs.cal_hi),
+    )
+    return {
+        **kernel,
+        "resolution": _resolution_for(model, spec, obs),
+        "resolution_matrix": _banded_operator(spec, obs),
+        "sigma_v_kms": model._get_sigma_v_kms(full),
+        "lsf_scale": model._get_lsf_scale(full),
+        "lsf_pad_pixels": spec.lsf_pad_pixels,
+    }
 
 
 def _resolution_for(model, spec: SpectroBatchSpec, obs: SpectroBatch):
@@ -551,11 +573,9 @@ def predict_batched_observables(
     from tengri.cosmology import luminosity_distance
     from tengri.observation.observation import project_spectrum_kernel_split
     from tengri.observation.photometry import project_photometry
-    from tengri.observation.spectrum import resolve_sigma_lib_kms
 
     model = batched_template(model, spec)
     require_model_spec(model, spec)
-    conserving = spec.conserving
     observation = model.observation
 
     if threaded is None:
@@ -609,9 +629,7 @@ def predict_batched_observables(
     else:
         out["phot_fnu"] = jnp.zeros((0,))
 
-    spectroscopy = observation.spectroscopy
     line_treatment = observation.line_treatment
-    sigma_lib = resolve_sigma_lib_kms(obs.wave, z, model._sigma_lib_kms, _curve(ssp_data))
     spec_fnu = project_spectrum_kernel_split(
         state,
         sed_rest,
@@ -620,21 +638,11 @@ def predict_batched_observables(
         obs.wave,
         z,
         dl_cm,
-        resolution=_resolution_for(model, spec, obs),
-        sigma_lib_kms=sigma_lib,
-        sigma_v_kms=model._get_sigma_v_kms(full),
-        lsf_scale=model._get_lsf_scale(full),
-        n_bins=spec.lsf_n_bins,
-        cal_coeffs=spectroscopy.calibration_coeffs(full),
-        cal_wave_range=(obs.cal_lo, obs.cal_hi),
-        conserving=conserving,
-        resolution_matrix=_banded_operator(spec, obs),
-        lsf_pad_pixels=spec.lsf_pad_pixels,
-        nebular_lines=spectroscopy.nebular_lines,
+        **_spectrum_kwargs(model, spec, obs, full, ssp_data),
     )
     if line_set is not None and line_treatment.mode == "fitted":
         amps = jnp.asarray([params[nm] for nm in line_set.amplitude_names])
-        spec_fnu = spec_fnu + batched_eline_design(line_set, obs, full) @ amps
+        spec_fnu = spec_fnu + batched_eline_design(model, spec, line_set, obs, full) @ amps
     out["spec_fnu"] = spec_fnu * obs.pix_mask
     if line_treatment.mode == "marginalized" and line_treatment.prior_type == "model":
         derived = state.derived

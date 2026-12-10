@@ -178,3 +178,54 @@ def test_importance_draws_zero_leaves_samples_bit_identical():
     assert set(explicit_off.diagnostics) == set(default.diagnostics)
     for key in ("pareto_k", "pareto_k_threshold", "importance_ess", "log_evidence_is"):
         assert key not in explicit_off.diagnostics
+
+
+# ── batch size: values do not depend on it, one default for both functions ─
+
+
+@pytest.mark.parametrize("n_points", [500, 257])
+def test_evaluate_logdensity_batch_size_does_not_change_values(n_points):
+    """Any batch width returns the same values in the same order (1e-12 relative)."""
+    rng = np.random.default_rng(5)
+    positions = jnp.asarray(rng.normal(size=(n_points, 3)))
+
+    reference = np.asarray(
+        evaluate_logdensity(_gaussian_logdensity, positions, None, batch_size=1)
+    )
+    for batch_size in (32, 256):
+        batched = np.asarray(
+            evaluate_logdensity(_gaussian_logdensity, positions, None, batch_size=batch_size)
+        )
+        # XLA may reorder float ops across batch widths: ulp-level noise only.
+        np.testing.assert_allclose(batched, reference, rtol=1e-12, atol=0.0)
+
+
+def test_importance_functions_share_one_small_default_batch():
+    """Both defaults are the same constant, and it is small enough to bound memory."""
+    import inspect
+
+    from tengri.inference import importance
+
+    constant = getattr(importance, "DEFAULT_LOGDENSITY_BATCH", None)
+    assert constant is not None
+    assert 1 <= constant <= 64
+
+    for fn in (evaluate_logdensity, importance_sample):
+        default = inspect.signature(fn).parameters["batch_size"].default
+        assert default == constant
+
+
+def test_importance_sample_default_batch_matches_explicit_256():
+    """The default batch changes only memory, not the evidence or the weights."""
+    args = (
+        _gaussian_logdensity,
+        None,
+        _gaussian_proposal(),
+        500,
+        jax.random.PRNGKey(2),
+    )
+    default = importance_sample(*args, log_norm=-1.0)
+    explicit = importance_sample(*args, log_norm=-1.0, batch_size=256)
+
+    assert default.log_z == explicit.log_z
+    np.testing.assert_array_equal(default.log_ratios, explicit.log_ratios)

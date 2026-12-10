@@ -768,24 +768,6 @@ def _n_phot_split(context: InferenceContext) -> int:
     return n_phot
 
 
-def _eline_line_resolution(model, line_wavelengths, redshift):
-    """R at each line for the e-line design matrix, from the model's observation.
-
-    The old probe read ``model._spectral_resolution``, an attribute nothing
-    in the codebase has ever set, so the 2000 fallback always won and the
-    instrument's declared resolution never reached the line profiles. A scalar
-    ``Spectroscopy.resolution`` passes through; a per-pixel array is read at each
-    line's observed center (#3343). 2000 remains the fallback only when the
-    observation declares no resolution at all.
-    """
-    from tengri.observation.eline_marginalization import line_resolution
-
-    spec_cfg = getattr(getattr(model, "observation", None), "spectroscopy", None)
-    return line_resolution(
-        getattr(spec_cfg, "resolution", None), model.wave_obs, line_wavelengths, redshift
-    )
-
-
 def _build_eline_G_eff(
     params, fixed_values, model, eline_wavelengths, constraint_matrix, *, bands=False
 ):
@@ -798,8 +780,8 @@ def _build_eline_G_eff(
     """
     from tengri.observation.eline_marginalization import (
         apply_doublet_constraints,
-        build_eline_design_matrix,
         line_kinematics,
+        line_on_grid,
     )
 
     z = params.get("redshift", fixed_values.get("redshift", 0.0))
@@ -820,15 +802,10 @@ def _build_eline_G_eff(
             delta_v_kms=delta_v,
         ).T
     else:
-        resolution = _eline_line_resolution(model, eline_wavelengths, z)
-        G = build_eline_design_matrix(
-            model.wave_obs,
-            eline_wavelengths,
-            resolution,
-            z,
-            eline_sigma_kms=sigma_kms,
-            eline_delta_v_kms=delta_v,
-        )
+        # The loss's parameter dict already carries the Fixed values: it enters as fixed_values.
+        G = model.line_design(
+            {}, eline_wavelengths, sigma_kms, delta_v, fixed_values={**fixed_values, **params}
+        ) * line_on_grid(model.wave_obs, eline_wavelengths, z)
     return apply_doublet_constraints(G, constraint_matrix)
 
 
@@ -882,14 +859,19 @@ def _model_prior_kwargs(context: InferenceContext) -> dict:
 
 
 def _model_prior_inputs(context: InferenceContext):
-    """Closure returning ``(redshift, dl_cm, aperture_frac, transmission)`` for the prior.
+    """Closure returning ``(redshift, dl_cm, aperture_frac, transmission, delta_v)`` for the prior.
 
     The redshift and distance follow the forward pass's resolution order, and the
     aperture fraction is read from ``params`` with ``Fixed(1.0)`` as the default. The
-    transmission is the model's Milky Way screen at each catalog line, ones without one.
+    transmission is the model's Milky Way screen at each catalog line, ones without one, and
+    ``delta_v`` is the velocity offset of each independent line (the column's unit luminosity
+    reads the shifted center).
     """
+    from tengri.observation.eline_marginalization import independent_delta_v, line_kinematics
+
     model = context.model
     fixed_values = context.fixed_values
+    catalog = model.observation.line_treatment.effective_catalog
 
     def inputs(params):
         redshift = model._get_redshift(params, fixed_values)
@@ -898,7 +880,10 @@ def _model_prior_inputs(context: InferenceContext):
             "eline_aperture_frac", fixed_values.get("eline_aperture_frac", 1.0)
         )
         transmission = _catalog_foreground(context, redshift)
-        return redshift, dl_cm, aperture_frac, transmission
+        delta_v = independent_delta_v(
+            context.eline_constraint_matrix, line_kinematics(params, fixed_values, catalog)[1]
+        )
+        return redshift, dl_cm, aperture_frac, transmission, delta_v
 
     return inputs
 

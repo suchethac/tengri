@@ -8,6 +8,8 @@ import types
 import chex
 import pytest
 
+from tests._line_columns import line_columns
+
 pytestmark = pytest.mark.bounds
 
 import jax
@@ -22,7 +24,6 @@ def fd_grad(f, x: float, eps: float = 1e-4) -> float:
 
 from tengri.observation.eline_marginalization import (
     apply_doublet_constraints,
-    build_eline_design_matrix,
     expand_constrained_amplitudes,
     marginalize_emission_lines,
 )
@@ -35,14 +36,14 @@ class TestDesignMatrix:
     def test_shape(self):
         wave = jnp.linspace(4000, 7000, 1000)
         lines = jnp.array([4862.68, 5008.24, 6564.61])  # vacuum Hβ, [OIII]5007, Hα
-        G = build_eline_design_matrix(wave, lines, 2000.0, 0.0)
+        G = line_columns(wave, lines, 2000.0, 0.0)
         chex.assert_shape(G, (1000, 3))
 
     def test_normalized_profiles(self):
         """Each column should integrate to approximately 1."""
         wave = jnp.linspace(4000, 7000, 5000)
         lines = jnp.array([4862.68, 5008.24, 6564.61])  # vacuum Hβ, [OIII]5007, Hα
-        G = build_eline_design_matrix(wave, lines, 2000.0, 0.0)
+        G = line_columns(wave, lines, 2000.0, 0.0)
         dlam = float(jnp.mean(jnp.diff(wave)))
         for i in range(3):
             integral = float(jnp.sum(G[:, i])) * dlam
@@ -51,8 +52,8 @@ class TestDesignMatrix:
     def test_velocity_broadening_widens_profile(self):
         wave = jnp.linspace(6500, 6620, 500)
         ha = jnp.array([6564.61])  # vacuum Hα
-        G_narrow = build_eline_design_matrix(wave, ha, 2000.0, 0.0, eline_sigma_kms=0.0)
-        G_broad = build_eline_design_matrix(wave, ha, 2000.0, 0.0, eline_sigma_kms=200.0)
+        G_narrow = line_columns(wave, ha, 2000.0, 0.0, eline_sigma_kms=0.0)
+        G_broad = line_columns(wave, ha, 2000.0, 0.0, eline_sigma_kms=200.0)
         fwhm_narrow = int(jnp.sum(G_narrow[:, 0] > 0.5 * G_narrow[:, 0].max()))
         fwhm_broad = int(jnp.sum(G_broad[:, 0] > 0.5 * G_broad[:, 0].max()))
         assert fwhm_broad > fwhm_narrow
@@ -60,8 +61,8 @@ class TestDesignMatrix:
     def test_velocity_offset_shifts_center(self):
         wave = jnp.linspace(6500, 6650, 1000)
         ha = jnp.array([6564.61])  # vacuum Hα
-        G_zero = build_eline_design_matrix(wave, ha, 2000.0, 0.0, eline_delta_v_kms=0.0)
-        G_red = build_eline_design_matrix(wave, ha, 2000.0, 0.0, eline_delta_v_kms=300.0)
+        G_zero = line_columns(wave, ha, 2000.0, 0.0, eline_delta_v_kms=0.0)
+        G_red = line_columns(wave, ha, 2000.0, 0.0, eline_delta_v_kms=300.0)
         peak_zero = float(wave[jnp.argmax(G_zero[:, 0])])
         peak_red = float(wave[jnp.argmax(G_red[:, 0])])
         assert peak_red > peak_zero
@@ -70,7 +71,7 @@ class TestDesignMatrix:
         wave = jnp.linspace(9000, 10000, 500)
         ha = jnp.array([6564.61])  # vacuum Hα
         z = 0.5
-        G = build_eline_design_matrix(wave, ha, 1000.0, z)
+        G = line_columns(wave, ha, 1000.0, z)
         peak = float(wave[jnp.argmax(G[:, 0])])
         assert abs(peak - 6564.61 * 1.5) < 20.0
 
@@ -78,7 +79,7 @@ class TestDesignMatrix:
         """Old 4-argument call must still work."""
         wave = jnp.linspace(4000, 7000, 500)
         lines = jnp.array([6564.61])  # vacuum Hα
-        G = build_eline_design_matrix(wave, lines, 2000.0, 0.0)
+        G = line_columns(wave, lines, 2000.0, 0.0)
         chex.assert_shape(G, (500, 1))
 
 
@@ -87,7 +88,7 @@ class TestDoubletConstraints:
         cat = LineList.default_optical()
         C = cat.build_constraint_matrix()
         wave = jnp.linspace(4000, 7000, 1000)
-        G_full = build_eline_design_matrix(wave, cat.wavelengths, 2000.0, 0.0)
+        G_full = line_columns(wave, cat.wavelengths, 2000.0, 0.0)
         G_eff = apply_doublet_constraints(G_full, C)
         assert G_eff.shape[1] == cat.n_independent
         assert G_eff.shape[1] < G_full.shape[1]
@@ -97,7 +98,7 @@ class TestDoubletConstraints:
         cat = LineList.default_optical()
         C = cat.build_constraint_matrix()
         wave = jnp.linspace(4800, 5100, 1000)
-        G_full = build_eline_design_matrix(wave, cat.wavelengths, 2000.0, 0.0)
+        G_full = line_columns(wave, cat.wavelengths, 2000.0, 0.0)
 
         # Inject OIII at correct ratio
         true_amps = jnp.zeros(cat.n_lines)
@@ -122,7 +123,7 @@ class TestMarginalization:
     def test_recovers_injected_line(self):
         wave = jnp.linspace(6400, 6700, 500)
         ha = jnp.array([6564.61])  # vacuum Hα
-        G = build_eline_design_matrix(wave, ha, 2000.0, 0.0)
+        G = line_columns(wave, ha, 2000.0, 0.0)
         true_flux = jnp.array([5.0])
         continuum = jnp.ones_like(wave) * 10.0
         key = jax.random.PRNGKey(0)
@@ -148,7 +149,7 @@ class TestMarginalization:
         ha = jnp.array([6564.61])  # vacuum Hα
         noise_arr = jnp.full_like(wave, 0.1)
 
-        G = build_eline_design_matrix(wave, ha, 2000.0, 0.0)
+        G = line_columns(wave, ha, 2000.0, 0.0)
         # Inject a true Hα signal on top of a flat continuum=1.0
         data = G @ jnp.array([5.0]) + 1.0
 
@@ -203,7 +204,7 @@ class TestMarginalization:
 
         @jax.jit
         def run(data, noise_arr):
-            G = build_eline_design_matrix(wave, lines, 2000.0, 0.0)
+            G = line_columns(wave, lines, 2000.0, 0.0)
             prior_var = jnp.full(3, 100.0**2)
             return marginalize_emission_lines(
                 data - jnp.ones_like(data), noise_arr, G, prior_variance=prior_var
@@ -225,7 +226,7 @@ class TestMarginalization:
         wave = jnp.linspace(6400, 6700, 200)
         ha = jnp.array([6564.61])
         noise_arr = jnp.full_like(wave, 0.1)
-        G = build_eline_design_matrix(wave, ha, 2000.0, 0.0)
+        G = line_columns(wave, ha, 2000.0, 0.0)
         data = G @ jnp.array([5.0]) + 1.0
 
         def neg_log_like(level):
@@ -244,6 +245,13 @@ class TestMarginalization:
         assert abs(ad_grad - fd_val) / denom < 0.01, (
             f"AD grad {ad_grad:.6g} vs FD grad {fd_val:.6g} — relative error too large"
         )
+
+
+def _line_design(wave, resolution=2000.0):
+    """Stand-in for ``SEDModel.line_design`` on a bare R = 2000 spectrograph."""
+    return lambda params, lines, sigma, delta_v: line_columns(
+        wave, lines, resolution, params.get("redshift", 0.0), sigma, delta_v
+    )
 
 
 class TestFittedMode:
@@ -279,7 +287,7 @@ class TestFittedMode:
         return types.SimpleNamespace(
             spec=model_spec,
             wave_obs=wave,
-            _spectral_resolution=2000.0,
+            line_design=_line_design(wave),
             predict_spectrum=lambda params, w=None, **kwargs: continuum,
             observation=types.SimpleNamespace(
                 spectroscopy=spec_cfg,
@@ -435,7 +443,7 @@ class TestFittedMode:
         line = LineTreatment(mode="fitted", catalog=cat, fix_doublets=True)
 
         # Build G_eff to inject Hα into the mock spectrum
-        G_full = build_eline_design_matrix(wave, cat.wavelengths, 2000.0, 0.0)
+        G_full = line_columns(wave, cat.wavelengths, 2000.0, 0.0)
         C = cat.build_constraint_matrix()
         G_eff = apply_doublet_constraints(G_full, C)
 
@@ -469,7 +477,7 @@ class TestFittedMode:
         model = types.SimpleNamespace(
             spec=model_spec,
             wave_obs=wave,
-            _spectral_resolution=2000.0,
+            line_design=_line_design(wave),
             predict_spectrum=lambda params, w=None, **kwargs: continuum,
             observation=types.SimpleNamespace(
                 spectroscopy=cfg,

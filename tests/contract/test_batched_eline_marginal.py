@@ -195,17 +195,14 @@ def _marg_data(seed: int = 0):
 def _marg_line_design(model, z):
     from tengri.observation.eline_marginalization import (
         apply_doublet_constraints,
-        build_eline_design_matrix,
+        line_kinematics,
     )
 
     catalog = model.observation.line_treatment.effective_catalog
-    g = build_eline_design_matrix(
-        jnp.asarray(_MARG_WAVE),
-        jnp.asarray(catalog.wavelengths),
-        _MARG_R,
-        z,
-        _MARG_SIGMA_KMS,
-        0.0,
+    full = {**dict(model.spec.get_fixed_values()), "redshift": z}
+    sigma_kms, delta_v_kms = line_kinematics(full, {}, catalog)
+    g = model.line_design(
+        {}, jnp.asarray(catalog.wavelengths), sigma_kms, delta_v_kms, fixed_values=full
     )
     return apply_doublet_constraints(g, catalog.build_constraint_matrix())
 
