@@ -113,6 +113,23 @@ def _cue_dust_free(ssp, obs, z, approx):
     )
 
 
+def _cue_composite_dust_free(ssp, obs, z, approx):
+    """As :func:`_cue_dust_free`, on the composite ionizing combine.
+
+    The per-age default declines a runtime redshift (its table is fixed-z); the composite
+    grid serves it, so the tabulated bound below is measured on the composite table.
+    """
+    return _build(
+        ssp,
+        obs,
+        z,
+        approx,
+        neb={**_CUE, "ionizing_combine": "composite"},
+        dust_attenuation={"type": "none"},
+        dust_emission={"type": "none"},
+    )
+
+
 def _dust_emission(ssp, obs, z, approx):
     return _build(
         ssp,
@@ -207,18 +224,48 @@ def test_photometry_override_matches_direct_build(synthetic_ssp_wide):
 
 
 def test_cue_nebular_override_matches_direct_build(synthetic_ssp_wide):
-    """T2: a dust-free Cue model, so the nebular grid's reference redshift matters."""
+    """T2: a dust-free composite Cue model, so the nebular grid's reference redshift matters."""
     approx = (WavePrecomp(), FeaturePrecomp(n_grid=4))
     # Two tabulations of the nebular grid, on different redshift nodes: they agree to
     # the tabulated bound of the runtime-redshift contract (3e-3, see the sweep in
     # tests/contract/test_redshift_runtime_sweep.py), not to round-off.
     f_over, f_direct = _assert_matches_direct(
-        _cue_dust_free, synthetic_ssp_wide, OPT_BANDS, approx, rtol=TABULATED_RTOL
+        _cue_composite_dust_free, synthetic_ssp_wide, OPT_BANDS, approx, rtol=TABULATED_RTOL
     )
     grid_o = _inner(f_over.model)._nebular_grid_table
     grid_d = _inner(f_direct.model)._nebular_grid_table
     assert grid_o is not None, "the model has no nebular grid, so T2 tests nothing about it"
     np.testing.assert_allclose(np.asarray(grid_o.wavelengths), np.asarray(grid_d.wavelengths))
+
+
+def test_cue_per_age_override_declines_to_exact(synthetic_ssp_wide):
+    """T2b: the per-age default is fixed-z, so a runtime-z override declines and is exact.
+
+    The per-age nebular table is built at one redshift and read at every other only through
+    its own nodes, so a runtime redshift cannot use it. The override must drop the table,
+    record the refusal, and evaluate the exact nebular path at the override redshift. A
+    direct per-age build at the override redshift is NOT the reference: on this four-node
+    grid it carries its own interpolation error (about 9 % at the worst band, measured
+    against exact), which the node-exact build check cannot see.
+    """
+    approx = (WavePrecomp(), FeaturePrecomp(n_grid=4))
+    obs = Observation(photometry=Photometry.from_names(OPT_BANDS))
+    base = _cue_dust_free(synthetic_ssp_wide, obs, Z_BASE, approx)
+    exact = _cue_dust_free(synthetic_ssp_wide, obs, Z_OVERRIDE, None)
+    params = _params_for(exact)
+    data, noise = _mock(exact, params)
+    f_over = _fitter(base, data, noise, approx, params_override={"redshift": Z_OVERRIDE})
+    sed = _inner(f_over.model)
+    assert getattr(sed, "_nebular_grid_table", None) is None, (
+        "the per-age table must not serve a runtime z"
+    )
+    decline = sed.band_table_decline("approx", "feature_precomp")
+    assert decline is not None, "the refusal must be recorded, not silent"
+    assert "redshift" in decline.reason
+    got = np.asarray(f_over.model.predict_photometry({**params, "redshift": Z_OVERRIDE}))
+    np.testing.assert_allclose(
+        got, np.asarray(exact.predict_photometry(params)), rtol=TABULATED_RTOL
+    )
 
 
 def test_cue_override_tabulation_is_exact_to_the_bound_and_deterministic(synthetic_ssp_wide):
@@ -247,7 +294,7 @@ def test_cue_override_tabulation_is_exact_to_the_bound_and_deterministic(synthet
     grid = (WavePrecomp(), FeaturePrecomp(n_grid=4))
     first, second = (
         promote_to_runtime_redshift(
-            _cue_dust_free(synthetic_ssp_wide, obs, Z_BASE, grid), [Z_OVERRIDE]
+            _cue_composite_dust_free(synthetic_ssp_wide, obs, Z_BASE, grid), [Z_OVERRIDE]
         )
         for _ in range(2)
     )

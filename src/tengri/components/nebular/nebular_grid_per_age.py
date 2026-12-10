@@ -789,9 +789,16 @@ def build_per_age_table(
     )
     n_ch = layout[-1][2] if layout else 0
     stored = _stored_bytes(n_nodes, n_age, n_line, n_ch)
-    if "redshift" in model.spec.free_params:
+    # Runtime redshift (free, catalog, or promoted with ``with_runtime_redshift``) reuses a
+    # table built at one redshift at every other, so it declines like a free one.
+    from tengri.forward.sed_model import redshift_is_runtime
+
+    z_runtime = redshift_is_runtime(
+        model.spec.get_distribution("redshift"), model._catalog_z_range, model._z_runtime
+    )
+    if z_runtime:
         raise PrecomputeRefusal(
-            "per-age grid: free redshift not supported yet; "
+            "per-age grid: free redshift not supported yet (runtime redshift too); "
             f"{stored} bytes estimate ({_describe_shapes(n_age, n_line, n_ch)})."
         )
     if stored > PER_AGE_MAX_BYTES:

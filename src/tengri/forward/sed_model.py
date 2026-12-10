@@ -6910,18 +6910,33 @@ class SEDModel:
                     "z_range=None, or build with WavePrecomp for a tabulated range"
                 )
             approx = self.approx_configs or None
-        return SEDModel(
-            self.spec,
-            self.ssp_data,
-            observation=self.observation,
-            forward_dtype=str(self._forward_dtype),
-            csp_integration=str(self._csp_integration),
-            wave_chunk_size=self._wave_chunk_size,
-            agn_config=self._agn_config,
-            compile=str(self._compile_mode),
-            approx=approx,
-            z_runtime=True,
-        )
+
+        def _build(approx_policy):
+            return SEDModel(
+                self.spec,
+                self.ssp_data,
+                observation=self.observation,
+                forward_dtype=str(self._forward_dtype),
+                csp_integration=str(self._csp_integration),
+                wave_chunk_size=self._wave_chunk_size,
+                agn_config=self._agn_config,
+                compile=str(self._compile_mode),
+                approx=approx_policy,
+                z_runtime=True,
+            )
+
+        try:
+            return _build(approx)
+        except PrecomputeRefusal as refusal:
+            # A FeaturePrecomp table refuses a runtime redshift (a per-age grid reads one
+            # redshift's table at every other): the copy keeps the WavePrecomp table and the
+            # exact nebular path, and records why, as the fitter does for an explicit refusal.
+            if approx is None:
+                raise
+            kept = tuple(cfg for cfg in approx if not isinstance(cfg, FeaturePrecomp))
+            promoted = _build(kept or None)
+            promoted.record_decline("approx", "feature_precomp", str(refusal))
+            return promoted
 
     def with_fixed_redshift(self, redshift):
         """Return a copy of this model built at a different Fixed redshift.
