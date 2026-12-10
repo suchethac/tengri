@@ -169,12 +169,15 @@ def _spectroscopy_fitter(
     return Fitter(model, data, err, data_type="spectroscopy", approx=None, **fit_kw)
 
 
-def fine_ssp() -> SSPData:
-    """The small SSP grid on a 1 A library grid, so a line is rendered within 2e-4 of its place."""
+def fine_ssp(offset: float = 0.0) -> SSPData:
+    """The small SSP grid on a 1 A library grid, nodes at ``1000 + offset + k`` Angstrom.
+
+    A line is rendered within 2e-4 of its place; ``offset`` puts a node on a given line.
+    """
     n_met, n_age, n_wave = 8, 15, 11001
     rng = np.random.default_rng(0)
     return SSPData(
-        ssp_wave=jnp.linspace(1000.0, 12000.0, n_wave),
+        ssp_wave=1000.0 + offset + jnp.arange(n_wave, dtype=float),
         ssp_flux=jnp.asarray(rng.uniform(0.5, 1.5, (n_met, n_age, n_wave)), dtype=jnp.float64),
         ssp_lg_age_gyr=jnp.linspace(-3.0, 1.1, n_age),
         ssp_lgmet=jnp.linspace(-2.0, 0.3, n_met),
@@ -182,11 +185,21 @@ def fine_ssp() -> SSPData:
 
 
 def _joint_fitter(
-    *, mask=None, noise=None, eline=None, wave_obs=WAVE_OBS, ssp=None, fit_kw=None, **line_kw
+    *,
+    mask=None,
+    noise=None,
+    eline=None,
+    wave_obs=WAVE_OBS,
+    ssp=None,
+    resample=None,
+    fit_kw=None,
+    **line_kw,
 ) -> Fitter:
     obs = Observation(
         photometry=Photometry.from_names(BANDS),
-        spectroscopy=Spectroscopy(wave_obs=wave_obs),
+        spectroscopy=Spectroscopy(
+            wave_obs=wave_obs, **({} if resample is None else {"resample": resample})
+        ),
         line_treatment=_line_treatment(eline, **line_kw),
     )
     model = SEDModel(_parameters(noise), _small_ssp() if ssp is None else ssp, observation=obs)
