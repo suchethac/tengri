@@ -1360,10 +1360,10 @@ def _student_t_cdf(z: jnp.ndarray, df: float) -> jnp.ndarray:
         \qquad x = \frac{\nu}{\nu + z^2}
 
     for :math:`|z| \ge 1`. The core form keeps :math:`y` small, so its value is
-    not a difference of near-equal numbers at the centre. The tail form keeps
+    not a difference of near-equal numbers at the center. The tail form keeps
     :math:`x` small, so the far lower tail is not lost to cancellation (the
     subtraction in the core form is what loses it, at :math:`I_y \to 1`).
-    The core form is also the reason the centre is not computed from
+    The core form is also the reason the center is not computed from
     :math:`x`: ``x = df/(df+z**2)`` rounds to 1 near z = 0, and the single-tail
     form measured an absolute error of 2e-9 at ``z=1e-7, df=100`` (#2576).
     Measured against 60-digit evaluations of the same expression: worst relative
