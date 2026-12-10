@@ -907,13 +907,19 @@ class NebularSEDComponent(TemplateThreading):
                 # a corrupt one (``+inf``), #1527.
                 # Build mode (Cue keep_age_axis): the log takes the age sum, so the
                 # per-age linear catalog is the only thing that keeps the axis.
-                summed_lums = line_lums.sum(axis=0) if jnp.ndim(line_lums) > 1 else line_lums
+                per_age = jnp.ndim(line_lums) > 1
+                summed_lums = line_lums.sum(axis=0) if per_age else line_lums
                 log_line_lums = log10_magnitude(summed_lums) + float(np.log10(lsun_erg))
+                # The per-age log keeps the axis in float32 for the per-age table (#3573).
+                log_per_age = (
+                    log10_magnitude(line_lums) + float(np.log10(lsun_erg)) if per_age else None
+                )
                 state = state.with_(
                     derived=state.derived.with_(
                         line_waves=line_waves,
                         line_lums=line_lums * lsun_erg,
                         log_line_lums=log_line_lums,
+                        log_line_lums_per_age=log_per_age,
                     )
                 )
             except Exception as exc:

@@ -590,6 +590,10 @@ class DerivedState:
     #: float32-safe companion to ``line_lums`` (#1534); ~1e41 erg/s is ``inf``
     #: in pure float32. Same sentinel convention as ``log_L_age``.
     log_line_lums: jnp.ndarray | None = None
+    #: Per-age log10 line luminosities, shape (n_age, n_line), published only in build
+    #: mode (``keep_age_axis``): the per-age table reads the catalog per SSP age, and its
+    #: linear erg/s form is ``inf`` in float32 (#3573). ``None`` everywhere else.
+    log_line_lums_per_age: jnp.ndarray | None = None
     #: ``log_line_lums`` after the dust screen, published by whichever dust
     #: component ran, with the same law/params/clip it applies to the nebular
     #: continuum (#1867). ``None`` when no dust component ran, and
