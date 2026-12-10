@@ -27,6 +27,7 @@ from tengri import (
     Uniform,
     load_ssp_data,
 )
+from tengri.components.nebular.cue import CueBackend
 
 pytestmark = pytest.mark.regression_bug
 
@@ -92,17 +93,33 @@ def test_per_age_dig_query_below_range_is_finite_and_held_to_the_edge(per_age_mo
     assert clamped == pytest.approx(edge, rel=1e-12, abs=0.0)
 
 
-def test_per_age_grid_read_holds_hii_below_the_edge_to_the_edge():
-    """With the per-age grid attached, HII logU -5 reads exactly the -4 node."""
+def _grid_photometry(model, logu):
+    """Photometry of a grid-attached model at HII ``logu`` (other params at their sample)."""
+    p = dict(model.spec.sample(jax.random.PRNGKey(0)))
+    p["neb_logU"] = jnp.float64(logu)
+    return np.asarray(model.predict_photometry(p))
+
+
+def test_per_age_grid_read_holds_hii_below_the_edge_to_the_edge(monkeypatch):
+    """With the per-age grid attached, HII logU -5 reads exactly the -4 node.
+
+    The prior reaches -5 so the grid's logU axis is the thing being tested. The raw
+    contrast (``CueBackend.trained_log_u`` patched to None, grid rebuilt) must read
+    differently at -5 and -4: the hold, not the axis, is what makes them equal.
+    """
     _require_data()
-    model = _per_age_model()
+    prior = Uniform(-5.0, -1.0)
+    model = _per_age_model(logu=prior)
     model.enable_fast_nebular(_LW, n_grid=3)
+    assert model._nebular_grid_table is not None, "the per-age grid did not attach"
 
-    def photometry(logu):
-        p = dict(model.spec.sample(jax.random.PRNGKey(0)))
-        p["neb_logU"] = jnp.float64(logu)
-        return np.asarray(model.predict_photometry(p))
-
-    below, edge = photometry(-5.0), photometry(-4.0)
+    below, edge = _grid_photometry(model, -5.0), _grid_photometry(model, -4.0)
     assert np.all(np.isfinite(below))
     assert np.allclose(below, edge, rtol=1e-12, atol=0.0)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(CueBackend, "trained_log_u", None)
+        raw = _per_age_model(logu=prior)
+        raw.enable_fast_nebular(_LW, n_grid=3)
+        raw_below, raw_edge = _grid_photometry(raw, -5.0), _grid_photometry(raw, -4.0)
+    assert not np.allclose(raw_below, raw_edge, rtol=1e-12, atol=0.0)
