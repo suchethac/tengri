@@ -247,13 +247,14 @@ def test_per_line_arrays_match_one_line_at_a_time():
             eline_delta_v_kms=jnp.asarray(delta_v),
         )
     )
+    # Measured: 9e-13 of the design peak (entries below 1e-6 of it differ by 8e-10 relative).
     for j in range(3):
         alone = np.asarray(
             line_columns(
                 jnp.asarray(_WAVE), jnp.asarray(rest[j : j + 1]), _R, _Z, sigma[j], delta_v[j]
             )
         )
-        np.testing.assert_allclose(design[:, j], alone[:, 0], rtol=1e-9, atol=1e-9 * design.max())
+        np.testing.assert_allclose(design[:, j], alone[:, 0], rtol=1e-9, atol=2e-12 * design.max())
 
 
 def test_scalar_arguments_agree_with_equal_arrays():
@@ -261,13 +262,9 @@ def test_scalar_arguments_agree_with_equal_arrays():
     rest = jnp.asarray([4862.68, 5008.24, 6564.61])
     scalar = line_columns(jnp.asarray(_WAVE), rest, _R, _Z, 120.0, 30.0)
     arrays = line_columns(jnp.asarray(_WAVE), rest, _R, _Z, jnp.full(3, 120.0), jnp.full(3, 30.0))
-    np.testing.assert_allclose(
-        np.asarray(scalar), np.asarray(arrays), rtol=1e-10, atol=1e-10 * float(scalar.max())
-    )
+    np.testing.assert_allclose(np.asarray(scalar), np.asarray(arrays), rtol=1e-10, atol=0.0)
     mixed = line_columns(jnp.asarray(_WAVE), rest, _R, _Z, jnp.full(3, 120.0), 30.0)
-    np.testing.assert_allclose(
-        np.asarray(scalar), np.asarray(mixed), rtol=1e-10, atol=1e-10 * float(scalar.max())
-    )
+    np.testing.assert_allclose(np.asarray(scalar), np.asarray(mixed), rtol=1e-10, atol=0.0)
 
 
 def test_line_kinematics_gathers_each_group():

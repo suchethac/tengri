@@ -147,25 +147,34 @@ def test_a_fit_of_the_model_lines_recovers_their_amplitudes(rendered):
     np.testing.assert_allclose(fit, 1.0, rtol=5e-3)
 
 
-def test_a_conserving_column_integrates_to_one():
-    """The column of an interior line integrates to 1 over the observed wavelength."""
+_C_KMS = 299792.458
+
+
+@pytest.mark.parametrize("delta_v", [0.0, 250.0, -300.0])
+def test_a_conserving_column_integrates_to_one(delta_v):
+    """The column of an interior line integrates to 1 over wavelength, shifted or not."""
     wave = np.linspace(4000.0, 7500.0, 3000)
-    column = np.asarray(line_columns(jnp.asarray(wave), jnp.array([4862.68]), 1500.0, _Z, 80.0))
+    column = np.asarray(
+        line_columns(jnp.asarray(wave), jnp.array([4862.68]), 1500.0, _Z, 80.0, delta_v)
+    )
     assert float(np.sum(column[:, 0] * np.gradient(wave))) == pytest.approx(1.0, rel=1e-6)
 
 
-def test_the_unit_luminosity_is_the_inverse_of_the_prior_conversion():
+@pytest.mark.parametrize("delta_v", [0.0, 250.0, -300.0])
+def test_the_unit_luminosity_is_the_inverse_of_the_prior_conversion(delta_v):
     """A unit amplitude is the luminosity 4 pi c / lambda_obs^2 at d_L = 1 (model_line_prior)."""
     lam = np.array([4862.68, 6564.61])
-    unit = np.log10(4.0 * np.pi * C_AA / (lam * (1.0 + _Z)) ** 2)
+    centre = lam * (1.0 + _Z) * (1.0 + delta_v / _C_KMS)
+    unit = np.log10(4.0 * np.pi * C_AA / centre**2)
     mean = model_line_prior(
-        jnp.asarray(unit), np.arange(2), np.ones(2), lam, _Z, 1.0, 1.0, 0.3
+        jnp.asarray(unit), np.arange(2), np.ones(2), lam, _Z, 1.0, 1.0, 0.3, delta_v_kms=delta_v
     ).prior_mean
     np.testing.assert_allclose(np.asarray(mean), 1.0, rtol=1e-12)
 
 
+@pytest.mark.parametrize("delta_v", [0.0, 250.0])
 @pytest.mark.parametrize("sigma", [0.0, 80.0, 400.0])
-def test_the_unit_luminosity_is_the_band_projection_jacobian(sigma):
+def test_the_unit_luminosity_is_the_band_projection_jacobian(sigma, delta_v):
     """``per_hz`` x unit L x (1+z) / 4 pi equals the per-Angstrom band weight."""
     lam = np.array([4862.68, 6564.61])
     filt_wave = np.array([3000.0, 3001.0, 9000.0, 9001.0])
@@ -175,10 +184,11 @@ def test_the_unit_luminosity_is_the_band_projection_jacobian(sigma):
         n_subbands=None,
         lyc_gate=False,
     )
-    kwargs = {"sigma_kms": np.full(2, sigma)}
+    kwargs = {"sigma_kms": np.full(2, sigma), "delta_v_kms": np.full(2, delta_v)}
     per_hz = np.asarray(line_band_weights(lam, spec, _Z, per_hz=True, **kwargs))
     per_angstrom = np.asarray(line_band_weights(lam, spec, _Z, per_hz=False, **kwargs))
-    unit_luminosity = 4.0 * np.pi * C_AA / (lam * (1.0 + _Z)) ** 2
+    centre = lam * (1.0 + _Z) * (1.0 + delta_v / _C_KMS)
+    unit_luminosity = 4.0 * np.pi * C_AA / centre**2
     np.testing.assert_allclose(
         per_hz * unit_luminosity[:, None] * (1.0 + _Z) / (4.0 * np.pi), per_angstrom, rtol=1e-10
     )

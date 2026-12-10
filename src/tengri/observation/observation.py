@@ -1587,6 +1587,7 @@ class Observation:
         lsf_n_bins=None,
         resample_z_ref=None,
         conserving=None,
+        cal_wave_range=None,
     ):
         """Return ``(wave_obs, kwargs)``: the instrument settings :meth:`predict` projects with.
 
@@ -1623,7 +1624,11 @@ class Observation:
             "sigma_lib_kms": resolve_sigma_lib_kms(wo, z, sigma_lib_flat, lsf_sigma_lib_curve),
             "n_bins": lsf_n_bins if lsf_n_bins is not None else spectroscopy.lsf_n_bins,
             "cal_coeffs": spectroscopy.calibration_coeffs(params),
-            "cal_wave_range": spectroscopy.calibration_wave_range,
+            "cal_wave_range": (
+                cal_wave_range
+                if cal_wave_range is not None
+                else spectroscopy.calibration_wave_range
+            ),
             "conserving": conserving,
             "resolution_matrix": spectroscopy.resolution_matrix,
             "nebular_lines": spectroscopy.nebular_lines,

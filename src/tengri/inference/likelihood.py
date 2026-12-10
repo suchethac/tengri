@@ -858,14 +858,19 @@ def _model_prior_kwargs(context: InferenceContext) -> dict:
 
 
 def _model_prior_inputs(context: InferenceContext):
-    """Closure returning ``(redshift, dl_cm, aperture_frac, transmission)`` for the prior.
+    """Closure returning ``(redshift, dl_cm, aperture_frac, transmission, delta_v)`` for the prior.
 
     The redshift and distance follow the forward pass's resolution order, and the
     aperture fraction is read from ``params`` with ``Fixed(1.0)`` as the default. The
-    transmission is the model's Milky Way screen at each catalog line, ones without one.
+    transmission is the model's Milky Way screen at each catalog line, ones without one, and
+    ``delta_v`` is the velocity offset of each independent line (the column's unit luminosity
+    reads the shifted center).
     """
+    from tengri.observation.eline_marginalization import independent_delta_v, line_kinematics
+
     model = context.model
     fixed_values = context.fixed_values
+    catalog = model.observation.line_treatment.effective_catalog
 
     def inputs(params):
         redshift = model._get_redshift(params, fixed_values)
@@ -874,7 +879,10 @@ def _model_prior_inputs(context: InferenceContext):
             "eline_aperture_frac", fixed_values.get("eline_aperture_frac", 1.0)
         )
         transmission = _catalog_foreground(context, redshift)
-        return redshift, dl_cm, aperture_frac, transmission
+        delta_v = independent_delta_v(
+            context.eline_constraint_matrix, line_kinematics(params, fixed_values, catalog)[1]
+        )
+        return redshift, dl_cm, aperture_frac, transmission, delta_v
 
     return inputs
 

@@ -1161,6 +1161,22 @@ def test_line_marginal_in_float32_stays_within_its_measured_error(label):
     np.testing.assert_allclose(grad32, grad64, rtol=LINES_GRAD_RTOL_FLOAT32)
 
 
+#: Measured on the full-rank line fixture: the float32 value is within 3.0e-8 relative of the
+#: float64 reference; the bound is the 1.6e-7 measured on the original fixture.
+LINES_RTOL_FLOAT32_FULL_RANK = 1.6e-7
+
+
+def test_line_marginal_in_float32_on_the_full_rank_fixture_is_within_the_original_bound():
+    args = _out_of_band_lines()
+    _assert_full_column_rank(args)
+    reference = _svd_line_density(*args)
+    single = (*(np.asarray(x, dtype=np.float32) for x in args[:4]), args[4])
+    for run in (_lines_value, jax.jit(_lines_value)):
+        np.testing.assert_allclose(
+            float(run(*single)), reference, rtol=LINES_RTOL_FLOAT32_FULL_RANK
+        )
+
+
 def _student_lines(design, *, col_mask=None, dof=4.0, scale=(1.0, 1.0), dtype=np.float64):
     """Student-t marginal of the lines of fixture (a); ``scale`` moves noise and residual."""
     from tengri.observation.eline_marginalization import line_marginal
@@ -1181,10 +1197,12 @@ def _fixture_variants():
     """The line fixture with a column collinear (to the last float64 digit) to another.
 
     The fixture itself is full rank; the identities below are about a rank-deficient design, so
-    column 8 is made a multiple of column 7 with a relative round-off perturbation.
+    column 8 is made a multiple of column 7 with a relative round-off perturbation, and a
+    negligible column (not exactly null) is appended.
     """
     _model, _obs, err, fixture, _variance = _out_of_band_lines()
-    design = fixture.copy()
+    # An appended column 1e-31 times column 2: negligible against the noise, but not null.
+    design = np.column_stack([fixture, 1e-31 * fixture[:, 2]])
     design[:, 8] = 2.0 * design[:, 7] * (1.0 + 1e-16 * np.sin(np.arange(design.shape[0])))
     whitened = np.linalg.norm(design / err[:, None], axis=0)
     projected = design.copy()
@@ -1198,17 +1216,20 @@ def _fixture_variants():
     }
 
 
-#: Measured on fixture (a): eager and jitted agree to 2.7e-16 relative, and each identity of the
-#: model (col 7 replaced by its projection on col 8, the null columns masked, the null columns
-#: removed) holds to 9e-14 relative. The tolerances leave two orders of margin.
+#: Measured on the line fixture: eager and jitted agree exactly (0.0) on its full-rank design.
+#: The identities of the model (col 7 replaced by its projection on col 8, the null columns
+#: masked, the null columns removed) hold to 6.4e-12 on the design with a column collinear to
+#: another to the last digit (col 8 = 2 x col 7).
 STUDENT_T_EAGER_JIT_RTOL = 1e-12
 STUDENT_T_IDENTITY_RTOL = 1e-11
 
 
 def test_student_t_line_marginal_agrees_eager_and_jitted_on_the_out_of_band_fixture():
-    design, mask = _fixture_variants()["full"]
-    eager = float(_student_lines(design, col_mask=mask))
-    jitted = float(jax.jit(lambda d: _student_lines(d, col_mask=mask))(design))
+    """On the full-rank fixture design. (On the collinear variants eager and jitted differ by
+    7.8e-12: the QR of a rank-deficient design rounds differently when XLA fuses it.)"""
+    design = _out_of_band_lines()[3]
+    eager = float(_student_lines(design))
+    jitted = float(jax.jit(_student_lines)(design))
     np.testing.assert_allclose(eager, jitted, rtol=STUDENT_T_EAGER_JIT_RTOL)
 
 

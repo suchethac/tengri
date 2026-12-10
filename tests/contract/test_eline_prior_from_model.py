@@ -248,6 +248,7 @@ def _class_setup(data, sigma, matched_mask, dl_cm=_DL_CM):
             dl_cm,
             params.get("ap", 1.0),
             jnp.ones(_CAT.shape[0]),
+            jnp.zeros(_CAT.shape[0]),
         ),
         match_index=index,
         matched=np.asarray(matched_mask),
@@ -497,6 +498,7 @@ def _prior_inputs(template, z, wavelengths):
         luminosity_distance(z),
         params.get("eline_aperture_frac", 1.0),
         transmission,
+        jnp.zeros(wavelengths.shape[0]),  # the template's lines are at their systemic velocity
     )
 
 

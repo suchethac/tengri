@@ -127,7 +127,9 @@ from tengri.observation.calibration import (
 from tengri.observation.calibration_segments import R_BAND_EFFECTIVE_AA
 from tengri.observation.eline_marginalization import (
     eline_amplitude_names,
+    independent_delta_v,
     line_foreground_transmission,
+    line_kinematics,
     model_line_match,
     model_line_prior,
     unit_line_prior,
@@ -350,6 +352,9 @@ def _line_unit_prior(
             model.spec.foreground_rv,
             model.spec.foreground_law,
         )
+    delta_v = independent_delta_v(
+        line_set.constraint_matrix, line_kinematics(full, {}, line_set.catalog)[1]
+    )
     prior = model_line_prior(
         out["log_line_lums_attenuated"],
         match[0],
@@ -360,6 +365,7 @@ def _line_unit_prior(
         full.get("eline_aperture_frac", 1.0),
         line_treatment.prior_width_dex,
         transmission=transmission,
+        delta_v_kms=delta_v,
     )
     return unit_model_line_prior(g_eff, prior, noise=scatter, pix_mask=obs.pix_mask)
 

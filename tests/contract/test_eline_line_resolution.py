@@ -154,20 +154,24 @@ def test_the_median_resolution_biases_the_width(mock):
     assert abs(_best_sigma(median_model, flux) - _SIGMA_TRUE) > 10.0
 
 
-def test_column_derivative_with_respect_to_redshift_is_finite():
+def test_column_derivative_with_respect_to_redshift_matches_a_central_difference():
+    """The derivative of the first moment of the columns (they move with the redshift)."""
     model = _model(jnp.asarray(_R_CURVE), redshift=Uniform(0.0, 0.5))
     rest = jnp.asarray(LineList.from_names(_LINES).wavelengths)
+    wave = jnp.asarray(_WAVE)
 
-    def total(z):
-        return jnp.sum(
-            _build_eline_G_eff(
-                {"eline_sigma_kms": _SIGMA_TRUE, "redshift": z}, {}, model, rest, jnp.eye(3)
-            )
+    def moment(z):
+        columns = _build_eline_G_eff(
+            {"eline_sigma_kms": _SIGMA_TRUE, "redshift": z}, {}, model, rest, jnp.eye(3)
         )
+        return jnp.sum(wave[:, None] * columns)
 
-    grad = float(jax.grad(total)(_Z))
-    assert np.isfinite(grad)
-    assert grad != 0.0
+    grad = float(jax.grad(moment)(_Z))
+    step = 1e-5
+    difference = (float(moment(_Z + step)) - float(moment(_Z - step))) / (2.0 * step)
+    assert np.isfinite(grad) and grad != 0.0
+    # Measured 8e-6 relative at this step (2e-4 at 1e-3: the columns are piecewise smooth).
+    assert grad == pytest.approx(difference, rel=2e-5)
 
 
 def _fitted_model(redshift):
@@ -211,3 +215,21 @@ def test_batched_and_per_galaxy_likelihoods_agree_with_per_pixel_resolution(mock
     )
     ref = float(build_loglikelihood_fn(fitter)(amps, fitter._data_args))
     assert got == pytest.approx(ref, rel=1e-8)
+
+
+def test_columns_under_a_free_redshift_match_eager_and_jitted():
+    """The resampling mode is decided at the model's reference redshift, traced or not.
+
+    With a free redshift under ``resample="auto"`` a traced redshift cannot enter the decision;
+    the columns use the model's own reference (the lower end of the prior), as its spectrum does.
+    """
+    model = _model(1500.0, redshift=Uniform(0.3, 0.5))
+    rest = jnp.asarray(LineList.from_names(_LINES).wavelengths)
+    eye = jnp.eye(rest.size)
+
+    def columns(z):
+        return _build_eline_G_eff({"eline_sigma_kms": 60.0, "redshift": z}, {}, model, rest, eye)
+
+    eager = np.asarray(columns(0.4))
+    jitted = np.asarray(jax.jit(columns)(0.4))
+    np.testing.assert_allclose(jitted, eager, rtol=1e-10, atol=1e-10 * np.abs(eager).max())

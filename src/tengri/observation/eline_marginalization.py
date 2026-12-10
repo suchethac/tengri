@@ -38,7 +38,7 @@ from tengri.observation.eline_catalog import (
 )
 from tengri.observation.line_list import blend_span
 from tengri.observation.linear_marginal import marginalize_linear_nuisance
-from tengri.utils.physics_constants import C_AA
+from tengri.utils.physics_constants import C_AA, C_KM_S
 from tengri.utils.scale import diag_gaussian_log_normalization, log10_four_pi_dl2
 
 # ── Public API ────────────────────────────────────────────────────
@@ -52,9 +52,10 @@ def _unit_line_columns(
     from tengri.components.nebular._shared import render_nebular_lines
     from tengri.observation.observation import project_spectrum_kernel_split
 
-    lam_obs = line_wavelengths * (1.0 + redshift)
+    lam_obs = line_wavelengths * (1.0 + delta_v_kms / C_KM_S) * (1.0 + redshift)
     # The amplitude of a unit-integral profile in data units is L lam_obs^2 / (4 pi d_L^2 c)
-    # (model_line_prior), so a unit amplitude is the luminosity 4 pi c / lam_obs^2 at d_L = 1.
+    # (model_line_prior), with lam_obs the observed center of the shifted line, so a unit
+    # amplitude is the luminosity 4 pi c / lam_obs^2 at d_L = 1.
     unit_luminosity = 4.0 * jnp.pi * C_AA / lam_obs**2
     kinematics = lambda _: (sigma_kms, delta_v_kms)  # noqa: E731
     transmission = jnp.ones_like(wave_rest) if has_igm else None
@@ -145,6 +146,31 @@ def build_eline_design_matrix(
         has_igm,
         projection,
     )
+
+
+def independent_delta_v(constraint_matrix, delta_v_kms) -> jnp.ndarray:
+    """Velocity offset of each independent amplitude: that of its primary line.
+
+    A doublet secondary shares its primary's kinematic group, so its offset is the primary's.
+
+    Parameters
+    ----------
+    constraint_matrix : array_like, shape (n_lines, n_independent)
+        Doublet constraint matrix (a primary has coefficient exactly 1).
+    delta_v_kms : array_like, shape (n_lines,)
+        Offset of every catalog line [km/s].
+
+    Returns
+    -------
+    array, shape (n_independent,)
+        Offsets [km/s].
+
+    Notes
+    -----
+    **JIT-compatible**: yes; the primary indices are static.
+    """
+    primary = np.argmax(np.asarray(constraint_matrix) == 1.0, axis=0)
+    return jnp.asarray(delta_v_kms)[primary]
 
 
 def line_on_grid(wave_obs, line_wavelengths, redshift):
@@ -530,6 +556,7 @@ def model_line_prior(
     aperture_frac: float,
     width_dex: float,
     transmission: jnp.ndarray | None = None,
+    delta_v_kms: jnp.ndarray | float = 0.0,
 ) -> ModelLinePrior:
     r"""Line amplitude prior centered on the model's attenuated line luminosity.
 
@@ -548,7 +575,7 @@ def model_line_prior(
 
     with :math:`f_\mathrm{ap}` the line aperture fraction, :math:`T_l` the observed-frame
     transmission of the Milky Way foreground screen at the line [dimensionless],
-    :math:`\lambda_{l,\rm obs} = \lambda_l (1+z)` the observed line wavelength
+    :math:`\lambda_{l,\rm obs} = \lambda_l (1+z)(1+\Delta v_l/c)` the observed line wavelength
     [Angstrom], :math:`c` the speed of light [Angstrom/s] and :math:`\Delta` the prior
     width [dex]. :math:`T_l = 1` when no transmission is given. A line the model does
     not predict has :math:`\mu_l = 0` and is flat.
@@ -579,6 +606,10 @@ def model_line_prior(
         :math:`\lambda_l (1+z)`. The per-galaxy path passes the model's Milky Way screen
         (:func:`line_foreground_transmission`); the batched path passes the galaxy's own
         ``ebmv_mw``. Default: no screen, :math:`T_l = 1`.
+    delta_v_kms : array_like, shape (n_lines,) or float, optional
+        Velocity offset of each line [km/s]; the observed center is
+        :math:`\lambda_l (1+z)(1+\Delta v/c)`, as the column's unit luminosity reads it.
+        Default 0.
 
     Returns
     -------
@@ -603,7 +634,7 @@ def model_line_prior(
     is the only observed-frame transmission a line sees.
     """
     catalog = jnp.asarray(catalog_wavelengths)
-    lam_obs = catalog * (1.0 + redshift)
+    lam_obs = catalog * (1.0 + redshift) * (1.0 + jnp.asarray(delta_v_kms) / C_KM_S)
     log_projection = jnp.log10(lam_obs**2 / C_AA) - log10_four_pi_dl2(dl_cm)
     gaussian = jnp.asarray(matched, dtype=log_line_lums.dtype)
     safe_log = jnp.where(gaussian > 0, jnp.asarray(log_line_lums)[match_index], 0.0)

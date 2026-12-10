@@ -8325,6 +8325,7 @@ class SEDModel:
             params,
             z,
             lsf_sigma_lib_curve=self._sigma_lib_curve_for(self.ssp_data),
+            resample_z_ref=self._resample_z_ref(),
         )
         has_igm = (
             self._line_igm_component() is not None

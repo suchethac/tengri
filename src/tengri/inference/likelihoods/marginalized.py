@@ -515,7 +515,7 @@ class ModelELineMarginalizedLikelihood:
     design_matrix_builder : callable, keyword-only
         Closure returning the ``(n_pixels, n_lines)`` design matrix from ``params``.
     prior_inputs_builder : callable, keyword-only
-        Closure returning ``(redshift, dl_cm, aperture_frac, transmission)`` from
+        Closure returning ``(redshift, dl_cm, aperture_frac, transmission, delta_v)`` from
         ``params`` [dimensionless, cm, dimensionless, dimensionless].
     match_index, matched : ndarray, shape (n_lines,), keyword-only
         Static catalog-to-model line map from
@@ -780,7 +780,7 @@ class CalibrationELineMarginalizedLikelihood:
         Cloudy or model prior width [dex]. Default 0.5.
     prior_inputs_builder, match_index, matched : keyword-only
         Model prior only: the closure returning
-        ``(redshift, dl_cm, aperture_frac, transmission)`` from ``params`` and the static
+        ``(redshift, dl_cm, aperture_frac, transmission, delta_v)`` from ``params`` and the static
         catalog-to-model line map, as in
         :class:`ModelELineMarginalizedLikelihood`. The prediction must carry
         ``"log_line_lums_attenuated"`` [dex].

@@ -97,7 +97,7 @@ class Predictions:
         spectrum pixels, or the lines' band responses of a photometry-only fit. Produced by
         the engine, so redshift and line width move it like any other observable.
     eline_prior_inputs : tuple, optional
-        ``(redshift, dl_cm, aperture_frac, transmission)`` of a model-centered line prior.
+        ``(redshift, dl_cm, aperture_frac, transmission, delta_v)`` of a model-centered line prior.
     params : mapping, optional
         Resolved physical parameters the noise terms read (``noise_frac_cal``,
         ``cal_log_q``, line amplitudes, ``met_logzsol``, ``neb_logU``).

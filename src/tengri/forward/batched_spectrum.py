@@ -462,25 +462,28 @@ def batched_eline_design(
 def _spectrum_kwargs(model, spec: SpectroBatchSpec, obs: SpectroBatch, full: dict, ssp_data):
     """Instrument keywords of ``project_spectrum_kernel_split`` for one galaxy.
 
-    The one place they are resolved, for the model's spectrum and for the columns of its lines.
+    The settings of :meth:`Observation.spectrum_kernel_kwargs`, with the galaxy's grid, resolution
+    operator, calibration range and the bucket's static choices; resolved once, for the model's
+    spectrum and for the columns of its lines.
     """
-    from tengri.observation.spectrum import resolve_sigma_lib_kms
-
-    spectroscopy = model.observation.spectroscopy
+    _, kernel = model.observation.spectrum_kernel_kwargs(
+        model._rest_wavelength,
+        full,
+        obs.z,
+        wave_obs=obs.wave,
+        lsf_sigma_lib_kms=model._sigma_lib_kms,
+        lsf_sigma_lib_curve=_curve(ssp_data),
+        lsf_n_bins=spec.lsf_n_bins,
+        conserving=spec.conserving,
+        cal_wave_range=(obs.cal_lo, obs.cal_hi),
+    )
     return {
+        **kernel,
         "resolution": _resolution_for(model, spec, obs),
-        "sigma_lib_kms": resolve_sigma_lib_kms(
-            obs.wave, obs.z, model._sigma_lib_kms, _curve(ssp_data)
-        ),
+        "resolution_matrix": _banded_operator(spec, obs),
         "sigma_v_kms": model._get_sigma_v_kms(full),
         "lsf_scale": model._get_lsf_scale(full),
-        "n_bins": spec.lsf_n_bins,
-        "cal_coeffs": spectroscopy.calibration_coeffs(full),
-        "cal_wave_range": (obs.cal_lo, obs.cal_hi),
-        "conserving": spec.conserving,
-        "resolution_matrix": _banded_operator(spec, obs),
         "lsf_pad_pixels": spec.lsf_pad_pixels,
-        "nebular_lines": spectroscopy.nebular_lines,
     }
 
 

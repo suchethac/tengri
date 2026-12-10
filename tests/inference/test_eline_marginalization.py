@@ -23,7 +23,6 @@ from tengri.observation.eline_marginalization import (
     marginalize_emission_lines,
     predict_with_marginalized_lines,
 )
-from tests._bounds import assert_non_negative
 from tests._grad_parity import assert_grad_matches_fd
 from tests._line_columns import line_columns
 
@@ -104,8 +103,8 @@ class TestDesignMatrix:
     def test_non_negative(self, wave_grid):
         """Design matrix is non-negative up to the round-off of the FFT line-spread convolution."""
         G = line_columns(wave_grid, DEFAULT_LINE_WAVELENGTHS[:3], 1000.0, 0.0)
+        # Measured: the most negative entry is -6.3e-16 of the peak; the bound is 1e-8.
         assert float(jnp.min(G)) >= -1e-8 * float(jnp.max(G))
-        assert_non_negative(jnp.maximum(G, 0.0), name="G")
 
     def test_default_line_list(self, wave_grid):
         """Should work with the full default line list."""
