@@ -102,8 +102,9 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from tengri import DEFAULT, FREE, Fixed, SEDModel
+from tengri import DEFAULT, FREE, Fixed, SEDModel, Uniform
 from tengri.components.stellar.sps.dsps_wrapper import SSPData
+from tengri.config.exceptions import ParameterError
 from tengri.observation import Observation, Photometry
 from tengri.observation.photometry import FilterCurve
 
@@ -262,17 +263,26 @@ def _neb_cases():
     return ()
 
 
+#: The AGN every X-ray case with an AGN uses. The AGN needs a DISC, not just a
+#: luminosity: the corona models anchor to the disc's L_2500 through alpha_ox,
+#: and a bare ``composable`` AGN with no disc block publishes no L_2500 --
+#: measured: it is bit-identical to no AGN at all.
+_AGN_FIXTURE = {
+    "type": "composable",
+    "all_params": Fixed(DEFAULT),
+    "log_lbol": Fixed(13.0),
+    "disc": {"type": "multicolor"},
+    "torus": {"type": "skirtor"},
+}
+
+
 def _xray_cases():
-    """Every X-ray corona model, on a fixture where the X-ray band exists.
+    """Every X-ray corona model, with an AGN in the build, on an X-ray SSP.
 
-    Two fixture conditions are load-bearing, and each was established by
-    measurement rather than assumed:
-
-    * the SSP must reach the X-ray band (see :func:`xray_capable_ssp`);
-    * an AGN must be present. ``gamma_agn`` and ``log_nh`` shape the *AGN*
-      corona, so with no AGN they are inert for an honest reason — a dead arm,
-      not a dead parameter, the distinction the ``shock_velocity`` measurement
-      forced. With a luminous AGN they move the SED by 10.9 and 89.4.
+    Fixture condition, established by measurement: the SSP must reach the
+    X-ray band (see :func:`xray_capable_ssp`). The AGN-side parameters
+    (``gamma_agn``, ``log_nh``, the corona's ``E_cut``) are live only with an
+    AGN present; the no-AGN builds are :func:`_xray_no_agn_cases`.
     """
     from tengri.parameters.groups import _valid_xray_types
 
@@ -289,26 +299,87 @@ def _xray_cases():
                 },
                 "neb": {"type": "none"},
                 "xray": {"type": model, "all_params": FREE},
-                # The AGN needs a DISC, not just a luminosity. The corona
-                # models anchor to the disc's L_2500 through alpha_ox, and a
-                # bare ``composable`` AGN with no disc block publishes no
-                # L_2500 -- measured: it is bit-identical to no AGN at all.
-                # This went unnoticed while every xray name resolved to the
-                # shared component, whose XRB channel is driven by star
-                # formation and so emits with no AGN; once ``agn_xray_corona``
-                # began building its own component (#1684) the same fixture
-                # made it contribute nothing, and this suite's own
-                # discriminator correctly indicted the fixture rather than the
-                # scope.
-                "agn": {
-                    "type": "composable",
-                    "all_params": Fixed(DEFAULT),
-                    "log_lbol": Fixed(13.0),
-                    "disc": {"type": "multicolor"},
-                    "torus": {"type": "skirtor"},
-                },
+                "agn": _AGN_FIXTURE,
             },
             ssp="xray",
+        )
+
+
+def _xray_no_agn_cases():
+    """Every X-ray model built with NO AGN: the wildcard frees only the binaries.
+
+    The contract is "frees only what the built model reads", and with no AGN
+    the corona term is zero, so the AGN-side parameters are unread and must not
+    be freed. ``agn_xray_corona`` is absent: its only term is the AGN corona, so
+    with no AGN its wildcard covers nothing and is refused instead (see
+    ``TestEmptyScopeIsRefused.test_xray_corona_with_no_agn_refuses_the_wildcard``).
+    """
+    from tengri.parameters.groups import _valid_xray_types
+
+    for model in sorted(t for t in _valid_xray_types() if t not in ("none", "agn_xray_corona")):
+        yield Case(
+            f"xray[model={model}]/noagn",
+            "xray",
+            "xray_",
+            {
+                "dust_attenuation": {
+                    "type": "two_component",
+                    "law": "calzetti",
+                    "all_params": Fixed(DEFAULT),
+                },
+                "neb": {"type": "none"},
+                "xray": {"type": model, "all_params": FREE},
+            },
+            ssp="xray",
+        )
+
+
+def _radio_cases():
+    """Every star-forming radio mode with a flat-group wildcard, and the AGN radio sub-block.
+
+    The flat ``radio`` group frees only what the selected star-forming mode reads
+    (``radio_q_ir``, ``radio_alpha_sf``, ``radio_T_e`` differ by mode), so each
+    mode is its own case. ``none`` is refused rather than swept: it reads none of
+    them, and a wildcard that covers nothing is an error
+    (``TestEmptyScopeIsRefused.test_radio_star_forming_mode_none_refuses_the_flat_wildcard``).
+    """
+    for sfr in ("bell2003", "bell2003_split", "delvecchio2021", "mccheyne2022"):
+        yield Case(
+            f"radio[sf={sfr}]",
+            "radio",
+            "radio_",
+            {
+                "dust_attenuation": {
+                    "type": "two_component",
+                    "law": "calzetti",
+                    "all_params": Fixed(DEFAULT),
+                },
+                "neb": {"type": "none"},
+                "radio": {"sf": {"type": sfr}, "agn": {"type": "none"}, "all_params": FREE},
+            },
+        )
+
+
+def _radio_agn_cases():
+    """The AGN radio sub-block, swept with an AGN present so its terms are live."""
+    for model in ("powerlaw", "dpl"):
+        yield Case(
+            f"radio.agn[type={model}]",
+            "radio.agn",
+            "radio_",
+            {
+                "dust_attenuation": {
+                    "type": "two_component",
+                    "law": "calzetti",
+                    "all_params": Fixed(DEFAULT),
+                },
+                "neb": {"type": "none"},
+                "radio": {
+                    "sf": {"type": "none"},
+                    "agn": {"type": model, "all_params": FREE},
+                },
+                "agn": _AGN_FIXTURE,
+            },
         )
 
 
@@ -363,6 +434,9 @@ CASES = [
     *_shock_cases(),
     *_neb_cases(),
     *_xray_cases(),
+    *_xray_no_agn_cases(),
+    *_radio_cases(),
+    *_radio_agn_cases(),
     *_simple_group_cases(),
 ]
 
@@ -418,12 +492,6 @@ _EXCUSED: dict[str, str] = {
     ),
     "igm.dla": "measured: frees nothing, as igm — no superset to over-free.",
     "radio.sf": "measured: frees nothing under bell2003 — no superset to over-free.",
-    "radio.agn": (
-        "its two params (radio_loudness, radio_alpha_agn) are inert with no "
-        "AGN present and every param freed is inert, which by this suite's own "
-        "discriminator indicts the fixture rather than the scope. Sweeping it "
-        "needs a radio-loud AGN fixture this module does not have."
-    ),
 }
 
 
@@ -806,7 +874,12 @@ def test_no_group_is_excused_without_a_reason():
 
 
 def _xray_free_params(xray):
-    """Free ``xray_*`` names of a spec whose X-ray group is ``xray``."""
+    """Free ``xray_*`` names of a spec whose X-ray group is ``xray``.
+
+    An AGN is in the build: with none, the corona parameters are unread and the
+    wildcard covers nothing (#3750), so the alpha_ox declarations are measured
+    where the corona exists.
+    """
     import tengri
 
     with warnings.catch_warnings():
@@ -815,6 +888,7 @@ def _xray_free_params(xray):
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
             neb={"type": "none"},
             xray=xray,
+            agn=_AGN_FIXTURE,
             redshift=Fixed(0.1),
         )
     return {p for p in spec.free_params if p.startswith("xray_")}
@@ -831,3 +905,144 @@ def test_xray_wildcard_frees_alpha_ox_in_absolute_mode_only():
     freed = _xray_free_params({"type": "yang20", "alpha_ox": FREE, "all_params": FREE})
     assert "xray_alpha_ox" in freed
     assert "xray_delta_alpha_ox" not in freed
+
+
+def _spec(**groups):
+    """Parse a minimal build with the given groups, without touching the SSP."""
+    import tengri
+
+    base = {
+        "sfh": {"type": "dpl", "all_params": Fixed(DEFAULT)},
+        "dust_attenuation": {
+            "type": "two_component",
+            "law": "calzetti",
+            "all_params": Fixed(DEFAULT),
+        },
+        "neb": {"type": "none"},
+        "redshift": Fixed(0.1),
+    }
+    base.update(groups)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return tengri.parse_groups(**base)
+
+
+class TestEmptyScopeIsRefused:
+    """A wildcard whose selection reads none of its group is refused, with the reason."""
+
+    def test_radio_star_forming_mode_none_refuses_the_flat_wildcard(self):
+        with pytest.raises(ParameterError, match="star-forming") as exc_info:
+            _spec(
+                radio={"sf": {"type": "none"}, "agn": {"type": "powerlaw"}, "all_params": FREE},
+                agn=_AGN_FIXTURE,
+            )
+        assert "'radio'" in str(exc_info.value)
+
+    def test_xray_corona_with_no_agn_refuses_the_wildcard(self):
+        with pytest.raises(ParameterError, match="no AGN") as exc_info:
+            _spec(xray={"type": "agn_xray_corona", "all_params": FREE})
+        assert "'xray'" in str(exc_info.value)
+
+    def test_radio_agn_wildcard_with_no_agn_is_refused(self):
+        with pytest.raises(ParameterError, match="AGN") as exc_info:
+            _spec(
+                radio={"sf": {"type": "bell2003"}, "agn": {"type": "powerlaw", "all_params": FREE}}
+            )
+        assert "radio.agn" in str(exc_info.value)
+
+
+class TestExplicitUnreadKeysAreRefused:
+    """Naming an unread radio or X-ray key raises, as the dust groups already do."""
+
+    def test_q_ir_under_delvecchio_is_refused_and_names_a_reader(self):
+        with pytest.raises(ParameterError) as exc_info:
+            _spec(
+                radio={
+                    "sf": {"type": "delvecchio2021"},
+                    "agn": {"type": "none"},
+                    "q_ir": Uniform(1.5, 2.5),
+                }
+            )
+        message = str(exc_info.value)
+        assert "'q_ir'" in message
+        assert "delvecchio2021" in message
+        assert "bell2003" in message  # the mode that reads q_ir
+
+    def test_T_e_under_bell2003_split_is_refused(self):
+        with pytest.raises(ParameterError, match="T_e"):
+            _spec(
+                radio={
+                    "sf": {"type": "bell2003_split"},
+                    "agn": {"type": "none"},
+                    "T_e": Uniform(5e3, 3e4),
+                }
+            )
+
+    def test_q_ir_under_bell2003_is_accepted_and_free(self):
+        spec = _spec(
+            radio={"sf": {"type": "bell2003"}, "agn": {"type": "none"}, "q_ir": Uniform(1.5, 2.5)}
+        )
+        assert "radio_q_ir" in spec.free_params
+
+    def test_xray_agn_only_key_with_no_agn_is_refused_and_says_an_agn_is_needed(self):
+        with pytest.raises(ParameterError) as exc_info:
+            _spec(xray={"type": "simple", "E_cut": Uniform(50.0, 400.0)})
+        message = str(exc_info.value)
+        assert "'E_cut'" in message
+        assert "AGN" in message
+
+    def test_xray_agn_only_key_with_an_agn_is_accepted(self):
+        spec = _spec(xray={"type": "simple", "E_cut": Uniform(50.0, 400.0)}, agn=_AGN_FIXTURE)
+        assert "xray_E_cut" in spec.free_params
+
+    def test_xray_key_read_by_another_model_is_refused_and_names_it(self):
+        with pytest.raises(ParameterError) as exc_info:
+            _spec(xray={"type": "simple", "alpha_irx": Uniform(0.1, 0.8)}, agn=_AGN_FIXTURE)
+        message = str(exc_info.value)
+        assert "'alpha_irx'" in message
+        assert "lopez24" in message
+
+    def test_radio_agn_key_with_no_agn_is_refused_and_says_an_agn_is_needed(self):
+        with pytest.raises(ParameterError) as exc_info:
+            _spec(
+                radio={
+                    "sf": {"type": "bell2003"},
+                    "agn": {"type": "powerlaw", "loudness": Uniform(0.0, 3.0)},
+                }
+            )
+        message = str(exc_info.value)
+        assert "'loudness'" in message
+        assert "AGN" in message
+
+
+class TestRoundTripUnderVariantScopes:
+    """A spec built with these scopes re-parses to the same free parameters."""
+
+    @pytest.mark.parametrize(
+        "groups",
+        [
+            {
+                "radio": {
+                    "sf": {"type": "delvecchio2021"},
+                    "agn": {"type": "none"},
+                    "all_params": FREE,
+                }
+            },
+            {
+                "radio": {
+                    "sf": {"type": "bell2003_split"},
+                    "agn": {"type": "none"},
+                    "all_params": FREE,
+                }
+            },
+            {"xray": {"type": "simple", "all_params": FREE}},
+            {"xray": {"type": "lopez24", "all_params": FREE}, "agn": _AGN_FIXTURE},
+        ],
+        ids=["radio-delvecchio", "radio-split", "xray-noagn", "xray-lopez24-agn"],
+    )
+    def test_emitted_groups_parse_back_to_the_same_free_set(self, groups):
+        import tengri
+
+        spec = _spec(**groups)
+        again = tengri.parse_groups(**spec.to_groups())
+        assert set(again.free_params) == set(spec.free_params)
