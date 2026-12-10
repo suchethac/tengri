@@ -45,6 +45,9 @@ def test_flat_segment_power_integral_emits_no_warning():
         grad = jax.grad(_log10_power_integral)(jnp.float64(0.0), np.log10(_XMAX), _ELL)
     assert np.isfinite(float(value))
     assert np.isfinite(float(grad))
+    # d log10 I / d alpha at alpha=0 is ((ln hi)^2 - (ln lo)^2) / (2 ln(hi/lo) ln10) != 0;
+    # a zero gradient would mean the slope dependence was lost at the flat segment.
+    assert np.any(grad != 0.0), "zero d/d(alpha) at alpha=0 would mean the slope is ignored"
 
 
 def test_power_integral_limit_matches_small_alpha():
