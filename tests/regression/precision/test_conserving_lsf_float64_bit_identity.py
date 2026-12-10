@@ -9,7 +9,10 @@ one jitted program, with the same arguments the scaled path passes.
 
 (a) forward values agree to 2e-15 relative to the peak on a real-SSP model and on
     synthetic grids (array and scalar resolution, linear and log-uniform grids);
-(b) the gradient of ``sum(flux * w)`` with respect to the rest SED is bit-identical.
+(b) the gradient of ``sum(flux * w)`` with respect to the rest SED agrees with the unscaled
+    gradient to 1e-12 of its largest magnitude. Measured under jax 0.12.1 on macOS: 9e-15 of
+    that scale for the line-spread path and 2e-15 for the conserving path, and the entries that
+    differ most in relative terms are ones near 1e-65 to 1e-71 in an array of scale 1e-55.
 
 The bare flux-conserving resample (no line-spread function) uses the same stop-gradient
 power-of-two multiplies, and is checked the same way against the unscaled resample.
@@ -38,6 +41,7 @@ from tengri.observation.spectrum import (
     compute_spectrum_conserving_lsf,
 )
 from tengri.utils.conversions import lnu_to_fnu
+from tests._jit_parity import _noise_floor
 
 pytestmark = pytest.mark.regression_bug
 
@@ -174,7 +178,7 @@ def test_real_model_lsf_forward_matches_unscaled():
     assert _max_relative(got, ref) <= _RTOL_FORWARD
 
 
-def test_real_model_lsf_gradient_is_bit_identical():
+def test_real_model_lsf_gradient_matches_unscaled():
     _, state, wave_obs = _real_model_inputs()
     wave_rest = state.wave
     sed = state.sed_intrinsic
@@ -192,7 +196,11 @@ def test_real_model_lsf_gradient_is_bit_identical():
 
     grad_new = np.asarray(jax.grad(new_loss)(sed))
     grad_ref = np.asarray(jax.grad(ref_loss)(sed))
-    assert np.array_equal(grad_new, grad_ref)
+    # Round-off, judged against the gradient's own scale: entries near 1e-71 in an array of
+    # scale 1e-55 are not compared with each other (see _noise_floor).
+    np.testing.assert_allclose(
+        grad_new, grad_ref, rtol=0.0, atol=_noise_floor((grad_new, grad_ref))
+    )
 
 
 @jax.jit
@@ -225,4 +233,8 @@ def test_real_model_conserving_forward_and_gradient_match_unscaled():
     grad_ref = np.asarray(jax.grad(ref_loss)(sed))
     assert np.all(np.isfinite(grad_new))
     assert np.any(grad_new != 0.0), "gradient is identically zero"
-    assert np.array_equal(grad_new, grad_ref)
+    # Round-off, judged against the gradient's own scale: entries near 1e-71 in an array of
+    # scale 1e-55 are not compared with each other (see _noise_floor).
+    np.testing.assert_allclose(
+        grad_new, grad_ref, rtol=0.0, atol=_noise_floor((grad_new, grad_ref))
+    )
