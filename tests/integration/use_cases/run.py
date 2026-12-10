@@ -34,6 +34,7 @@ PULL_PERCENTILES = (16, 50, 84)
 PULL_BAR = 4.0
 CHI2_QUANTILE = 0.999
 KILL_WAIT_S = 60
+KILL_CODES = (-9, 137)
 TAIL_LINES = 20
 IMPORTANCE_DRAWS = 2000
 RHAT_BAR = 1.01
@@ -263,11 +264,8 @@ def _record(
     }
 
 
-def run_case(
-    case: UseCase, truth_shift: float = 0.0, seeds: tuple[int, ...] | None = None
-) -> dict:
-    """Run one row in a fresh child process with an empty JAX cache and return its record."""
-    seeds = case.seeds if seeds is None else seeds
+def _attempt(case: UseCase, truth_shift: float, seeds: tuple[int, ...]) -> dict:
+    """One child process with an empty JAX cache; return its record."""
     cache = tempfile.mkdtemp(prefix="tengri-usecase-jax-")
     env = {k: os.environ[k] for k in CHILD_ENV_KEYS if k in os.environ}
     env |= {
@@ -292,6 +290,21 @@ def run_case(
             )  # fmt: skip
     finally:
         shutil.rmtree(cache, ignore_errors=True)
+
+
+def run_case(
+    case: UseCase, truth_shift: float = 0.0, seeds: tuple[int, ...] | None = None
+) -> dict:
+    """Run one row; rerun once after a SIGKILL, and report an error after a second kill."""
+    seeds = case.seeds if seeds is None else seeds
+    record = _attempt(case, truth_shift, seeds)
+    if record["exit_code"] not in KILL_CODES:
+        return {**record, "kills": 0}
+    time.sleep(KILL_WAIT_S)
+    record = _attempt(case, truth_shift, seeds)
+    if record["exit_code"] not in KILL_CODES:
+        return {**record, "kills": 1}
+    return {**record, "kills": 2, "error": "killed twice by signal 9"}
 
 
 def _child_failure(record: dict) -> list[str]:

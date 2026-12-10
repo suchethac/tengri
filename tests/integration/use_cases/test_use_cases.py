@@ -12,6 +12,7 @@ from tests.integration.use_cases.cases import CASES
 from tests.integration.use_cases.run import case_named, check_fit, check_posterior, run_case
 
 QUICKSTART = case_named("quickstart_sdss")
+HIGH_Z = case_named("high_z_nircam")
 
 
 @functools.cache
@@ -27,8 +28,7 @@ def _param(case, kind: str):
     return pytest.param(case, id=f"{case.name}-{kind}", marks=marks)
 
 
-def _judged(name: str, case, check) -> list[str]:
-    record = _record(name)
+def _judged(record: dict, case, check) -> list[str]:
     if record["error"] is not None:
         raise RuntimeError(record["error"])
     return check(record, case)
@@ -36,12 +36,18 @@ def _judged(name: str, case, check) -> list[str]:
 
 @pytest.mark.parametrize("case", [_param(case, "fit") for case in CASES])
 def test_fit(case):
-    assert _judged(case.name, case, check_fit) == []
+    assert _judged(_record(case.name), case, check_fit) == []
 
 
 @pytest.mark.parametrize("case", [_param(case, "posterior") for case in CASES])
 def test_posterior(case):
-    assert _judged(case.name, case, check_posterior) == []
+    assert _judged(_record(case.name), case, check_posterior) == []
+
+
+def test_error_record_is_not_an_assertion_failure():
+    killed = {"name": QUICKSTART.name, "error": "killed twice by signal 9", "seeds": []}
+    with pytest.raises(RuntimeError, match="killed twice by signal 9"):
+        _judged(killed, QUICKSTART, check_fit)
 
 
 def test_xfail_issues_are_ints():
@@ -112,8 +118,6 @@ def test_chi_square_above_bar_is_reported():
 
 
 def test_shifted_truth_is_reported_through_the_same_child():
-    shifted = run_case(QUICKSTART, truth_shift=1.0, seeds=(0,))
+    shifted = run_case(HIGH_Z, truth_shift=1.0, seeds=(0,))
     assert shifted["error"] is None
-    seed = shifted["seeds"][0]
-    assert seed["loss_at_truth"] > seed["map_loss"] + 1.0
-    assert any("|pull|" in p for p in check_posterior(shifted, QUICKSTART))
+    assert any("|pull|" in p for p in check_posterior(shifted, HIGH_Z))

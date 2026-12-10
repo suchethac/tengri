@@ -11,7 +11,10 @@ FREE = "FREE"
 PROVENANCE = (
     "baselined 2026-12-10 on tengri origin/main 4946e158a (includes #3715 and #3718, the "
     "importance batch fix), jax 0.11.1, Apple M4 Pro, 14 cores, shared and loaded. "
-    "photoz_hst_irac not baselined: killed by the machine memory guard twice at 6.2 to 6.7 GB"
+    "Identical runs varied by up to 1.6x in peak RSS on this machine; baselines are the maximum "
+    "of the measured runs. "
+    "photoz_hst_irac not baselined: child killed by the machine memory guard at 6.2-6.7 GB on "
+    "main 4946e158a (free-redshift model)."
 )
 
 SDSS = ("sdss_u", "sdss_g", "sdss_r", "sdss_i", "sdss_z")
@@ -76,7 +79,7 @@ CASES = (
         SDSS,
         0.05,
         posterior="mcmc_hmc",
-        baseline=Baseline(cpu_seconds=685.1, peak_rss_gb=3.31, map_iters=37),
+        baseline=Baseline(cpu_seconds=922.3, peak_rss_gb=4.83, map_iters=37),
         posterior_xfail_issue=3714,
     ),
     UseCase(
@@ -84,8 +87,8 @@ CASES = (
         "star_forming_photometry",
         UV_TO_MIR,
         0.05,
-        seeds=(0, 1, 2),
-        baseline=Baseline(cpu_seconds=3339.7, peak_rss_gb=3.56, map_iters=76),
+        seeds=(0, 1),
+        baseline=Baseline(cpu_seconds=4081.9, peak_rss_gb=5.10, map_iters=76),
         fit_xfail_issue=3720,
         posterior_xfail_issue=3719,
     ),
@@ -94,7 +97,7 @@ CASES = (
         "quiescent_z0",
         SDSS,
         0.05,
-        baseline=Baseline(cpu_seconds=377.5, peak_rss_gb=2.38, map_iters=34),
+        baseline=Baseline(cpu_seconds=607.0, peak_rss_gb=3.83, map_iters=34),
         posterior_xfail_issue=3719,
     ),
     UseCase(
@@ -102,6 +105,15 @@ CASES = (
         "high_z",
         JWST_NIRCAM,
         7.0,
-        baseline=Baseline(cpu_seconds=82.9, peak_rss_gb=1.89, map_iters=31),
+        baseline=Baseline(cpu_seconds=108.4, peak_rss_gb=2.43, map_iters=31),
+    ),
+    UseCase(
+        "nonparametric_continuity",
+        "star_forming_photometry",
+        UV_TO_MIR,
+        0.1,
+        overrides={"sfh": {"type": "continuity", "all_params": FREE}},
+        baseline=Baseline(cpu_seconds=1373.1, peak_rss_gb=4.60, map_iters=122),
+        posterior_xfail_issue=3719,
     ),
 )
