@@ -226,9 +226,11 @@ def grahsp_sbpl_disc_block(
 ) -> Array:
     r"""GRAHSP smooth bending power-law BBB as a disc-stage block.
 
-    If ``agn_grahsp_log_l5100`` is unset (``None``), normalize so the BBB-only
-    bolometric integral matches ``10**agn_log_lbol * L_sun``. Otherwise use
-    the explicit ``λL_λ(5100Å)`` value.
+    If ``agn_grahsp_log_l5100`` is unset (``None``), normalize so the integral above
+    upstream's 91.1753 nm cut (``BBB_BOL_CUT_NM``) matches ``10**agn_log_lbol * L_sun``; the
+    sub-cut share lies outside that bolometric. Otherwise use the explicit ``λL_λ(5100Å)``
+    value. In a composable recipe the runner passes the explicit value, unless one is given,
+    set from the disc and the selected GRAHSP lines together (``grahsp_recipe_log_l5100``).
 
     Parameters
     ----------
@@ -314,9 +316,10 @@ def grahsp_netzer_disc_block(
     is 510 times brighter than its stated L5100; this block does not
     reproduce that).
 
-    If ``agn_grahsp_log_l5100`` is unset (``None``), normalize so the disc-only
-    bolometric integral matches ``10**agn_log_lbol * L_sun``. Otherwise use
-    the explicit ``λL_λ(5100Å)`` value.
+    If ``agn_grahsp_log_l5100`` is unset (``None``), normalize so the integral above
+    upstream's 91.1753 nm cut (``BBB_BOL_CUT_NM``) matches ``10**agn_log_lbol * L_sun``; the
+    sub-cut share lies outside that bolometric. Otherwise use the explicit ``λL_λ(5100Å)``
+    value (a composable recipe passes it, see the ``grahsp_sbpl`` block).
 
     Parameters
     ----------
