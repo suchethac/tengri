@@ -41,7 +41,7 @@ import numpy as np
 from tengri.components.nebular._shared import line_kinematics_for
 from tengri.components.nebular.shock import (
     SHOCK_LHA_LOG_REF,
-    _load_mappings_grids,
+    _grids_for,
     _shock_line_arrays,
     compute_shock_sed,
     factored_l_bol,
@@ -71,7 +71,8 @@ class ShockNebularConfig(SEDComponentConfig):
         ``"frac"``.
     abundance : str
         MAPPINGS abundance set: ``"solar"`` | ``"2xsolar"`` | ``"lmc"`` |
-        ``"smc"`` | ``"dopita2005"``. Default ``"solar"``.
+        ``"smc"`` | ``"dopita2005"``, or ``"allen2008"`` for the hardcoded
+        Allen+2008 Table 5 (no grid file needed). Default ``"solar"``.
     component : str
         Emission component: ``"shock"`` (post-shock only) | ``"precursor"``
         (pre-shock photoionization) | ``"combined"`` (sum). Default
@@ -136,9 +137,9 @@ class ShockNebular(SEDModelComponent):
     config: ShockNebularConfig = ShockNebularConfig()
     name: str = "shock"
     parameter_prefix: str = "shock_"
-    # Justified by design fallback: load() returns None when data/mappings_templates.h5
-    # is absent, but predict() falls back to hardcoded Allen+2008 subset (see load()
-    # docstring and shock.compute_shock_sed). Missing template data is not an error.
+    # Justified by design: load() returns None only for abundance="allen2008", the
+    # hardcoded Allen+2008 table (see load() and shock.compute_shock_sed); a missing
+    # MAPPINGS grid raises FileNotFoundError (#3626).
     requires_template_data: ClassVar[bool] = False
 
     #: Parameters beyond the ``shock_`` prefix the component reads: the width and offset of its
@@ -170,9 +171,13 @@ class ShockNebular(SEDModelComponent):
         Returns
         -------
         ShockTemplateGrid or None
-            ``None`` when ``data/mappings_templates.h5`` is absent, in which
-            case :meth:`predict` falls back to the hardcoded Allen+2008 subset
-            exactly as before.
+            ``None`` for ``abundance="allen2008"``, in which case
+            :meth:`predict` uses the hardcoded Allen+2008 table.
+
+        Raises
+        ------
+        FileNotFoundError
+            If ``data/mappings_templates.h5`` is absent (#3626).
 
         Notes
         -----
@@ -180,7 +185,7 @@ class ShockNebular(SEDModelComponent):
         """
         from tengri.components.nebular.shock import load_shock_template_grid
 
-        return load_shock_template_grid()
+        return load_shock_template_grid(self.config.abundance)
 
     def slice_params(self, params):
         """The ``shock_`` parameters without their prefix, plus the line-kinematic ones whole."""
@@ -189,7 +194,7 @@ class ShockNebular(SEDModelComponent):
 
     def _line_kinematics(self, p):
         """Per-line width and offset: the observation's groups matched on the MAPPINGS V lines."""
-        grids = _load_mappings_grids()
+        grids = _grids_for(self.config.abundance)
         catalog = None if grids is None else np.asarray(grids["mappings5"]["line_wavelengths_aa"])
         return line_kinematics_for(p, self.observation, catalog)
 
