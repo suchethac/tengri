@@ -160,7 +160,15 @@ def _objective_flops(fitter) -> int:
     )
 
 
-def _arm(ssp, obs, phot, policy, *, dust_attenuation: bool, wg00: bool = False):
+def _photometry_flops(fitter) -> int:
+    """Gradient FLOPs of the photometry-only objective (sum of predicted photometry)."""
+    model = fitter.model
+    p0 = model.spec.sample(jax.random.PRNGKey(1))
+    grad = jax.grad(lambda p: jnp.sum(model.predict_photometry(p)))
+    return int(jax.jit(grad).lower(p0).compile().cost_analysis()["flops"])
+
+
+def _arm(ssp, obs, phot, policy, *, dust_attenuation: bool, wg00: bool = False, flops=None):
     """One benchmark arm, set at the surface it is measured on.
 
     The ``approx=`` that governs a FIT is the fit-time one: ``Fitter`` defaults to
@@ -176,8 +184,9 @@ def _arm(ssp, obs, phot, policy, *, dust_attenuation: bool, wg00: bool = False):
     model = _model(ssp, obs, None, dust_attenuation=dust_attenuation, wg00=wg00)
     fitter = _fitter(model, phot, approx=policy)
     state = getattr(fitter.model, "approx", None)
+    measure = _objective_flops if flops is None else flops
     return (
-        _objective_flops(fitter),
+        measure(fitter),
         bool(state is not None and getattr(state, "feature_precomp", False)),
         "line_flux_waves" in fitter._data_args,
     )
@@ -294,11 +303,11 @@ def test_positive_control_the_attached_read_can_be_true(ssp_data_fsps):
 def test_the_grid_pays_on_dusty_no_ir_cue_and_equality_holds_where_disarmed(ssp_data_fsps):
     """The ENGAGEMENT half, measured on the objective (not the photometry alone).
 
-    Dusty no-IR two-component Cue: the explicit pair pays 4.77x in gradient FLOPs (the
-    photometry half, served from the per-Q_H grid since #3267). Control: WG00 with a
-    free shape, where the dust has no stellar LUT and the grid stays disarmed, the two
-    objectives are equal. If the control stops being equal, the grid engages where it
-    should not; if the ratio collapses, the grid stopped serving.
+    Dusty no-IR two-component Cue: the explicit pair pays in gradient FLOPs of the fit
+    objective. Control: WG00 with a free shape, on the photometry-only objective. The
+    control is scoped to photometry because dust disarms only the photometry half of
+    FeaturePrecomp, and WG00 still serves the line channel, so the full objective
+    legitimately differs there.
     """
     obs, phot = _line_flux_setup(ssp_data_fsps, dust_attenuation=True)
 
@@ -327,7 +336,13 @@ def test_the_grid_pays_on_dusty_no_ir_cue_and_equality_holds_where_disarmed(ssp_
     # Control: WG00 (free shape, no stellar LUT) disarms the grid, so the pair and the
     # build-time WavePrecomp must compile to the same objective.
     wg_wave, wg_feat_w, wg_lines_w = _arm(
-        ssp_data_fsps, obs, phot, WavePrecomp(), dust_attenuation=True, wg00=True
+        ssp_data_fsps,
+        obs,
+        phot,
+        WavePrecomp(),
+        dust_attenuation=True,
+        wg00=True,
+        flops=_photometry_flops,
     )
     wg_pair, wg_feat_p, wg_lines_p = _arm(
         ssp_data_fsps,
@@ -336,12 +351,14 @@ def test_the_grid_pays_on_dusty_no_ir_cue_and_equality_holds_where_disarmed(ssp_
         (WavePrecomp(), FeaturePrecomp()),
         dust_attenuation=True,
         wg00=True,
+        flops=_photometry_flops,
     )
     assert wg_lines_w and wg_lines_p, "the line-flux channel never reached the objective"
     assert wg_feat_p and not wg_feat_w, "the WG00 arms did not resolve as two configurations"
     assert wg_pair == wg_wave, (
-        f"on WG00 (grid disarmed) FeaturePrecomp changed the objective's gradient FLOPs: "
-        f"{wg_wave:,} vs {wg_pair:,}. The grid engaged where it cannot serve (#3267)."
+        f"on WG00 (photometry grid disarmed) FeaturePrecomp changed the photometry "
+        f"objective's gradient FLOPs: {wg_wave:,} vs {wg_pair:,}. The photometry half "
+        "engaged where it cannot serve (#3267)."
     )
 
 
