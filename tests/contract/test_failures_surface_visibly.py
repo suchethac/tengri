@@ -164,7 +164,8 @@ def test_gaussian_vi_nonfinite_elbo_steps_warn(monkeypatch):
     with pytest.warns(UserWarning, match=r"non-finite"):
         gaussian.run_gaussian_vi(
             key=jax.random.PRNGKey(0),
-            log_posterior_flat=lambda x: -0.5 * jnp.sum(x**2),
+            log_posterior_flat=lambda x, _d: -0.5 * jnp.sum(x**2),
+            data_args=None,
             init_flat=jnp.zeros(2),
             unravel_fn=lambda v: {"x": v},
             to_physical_fn=lambda d: d,
