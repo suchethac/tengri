@@ -74,42 +74,14 @@ def test_mappings_h5_loads():
 # ── 2. Backward compatibility — solar, n=1, no HDF5 ───────────────
 
 
-def test_backward_compat_solar_n1(monkeypatch):
-    """Fallback values for solar/n=1 should match Allen+2008 Table 5.
+def test_backward_compat_solar_n1():
+    """``shock_abundance="allen2008"`` reproduces Allen+2008 Table 5.
 
     Checks that key BPT ratios at 300 km/s are within 5 % of the hardcoded
-    reference values (the grid is read back from the same arrays, so this
-    really tests the interpolation logic, not the data).
-
-    Actually forces the fallback path now (mirrors ``test_fallback_without_h5``):
-    the comment above used to claim this without doing it, so whenever
-    ``data/mappings_templates.h5`` was reachable (as it is in this repo since
-    #2065/#2066) the call silently exercised the real, sparse H5 grid instead
-    -- at ``(shock_log_density=0.0, shock_b_over_sqrt_n=1.0)``, only 35.7% of
-    the solar (density, B) grid is populated, and the smoothing kernel blends
-    in zero-filled neighbors even at that populated node, so Hβ drifted to
-    0.71 instead of the fallback's exact 1.0 (case (c),
-    docs/internal/specs/2026-09-05-shock-family-interp-diagnosis.md).
+    reference values. The table is selected explicitly, so the result is the
+    same whether or not ``data/mappings_templates.h5`` is reachable (#3626).
     """
-    import tengri._data_setup as data_setup
-    import tengri.components.nebular.shock as shock_module
-
-    shock_module._load_mappings_grids.cache_clear()
-    monkeypatch.setattr(data_setup, "find_data", lambda *names: None)
-
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", DeprecationWarning)
-            ratios = shock_line_ratios(
-                300.0,
-                shock_log_density=0.0,
-                shock_b_over_sqrt_n=1.0,
-                shock_abundance="solar",
-                shock_component="combined",
-            )
-    finally:
-        # Clear again so the fallback result is not cached for subsequent tests.
-        shock_module._load_mappings_grids.cache_clear()
+    ratios = shock_line_ratios(300.0, shock_abundance="allen2008")
 
     # At 300 km/s, Allen+2008 Table 5 gives: R_OII=3.1, R_OIII=5.8, R_NII=2.1
     ha_key = "HA_6563A"
@@ -260,36 +232,83 @@ def test_precursor_vs_shock_component():
     )
 
 
-# ── 7. DeprecationWarning raised when HDF5 is absent ──────────────
+# ── 7. A missing grid raises; the Allen table is opt-in (#3626) ───
 
 
-def test_fallback_without_h5(tmp_path, monkeypatch):
-    """When data/mappings_templates.h5 is absent, a DeprecationWarning is emitted
-    and shock_line_ratios still returns non-zero ratios."""
+@pytest.fixture
+def no_grid(monkeypatch):
+    """Simulate absence of ``mappings_templates.h5`` at the locator."""
     import tengri._data_setup as data_setup
     import tengri.components.nebular.shock as shock_module
 
-    # Clear functools.cache so the loader re-runs on next call
+    shock_module._load_mappings_grids.cache_clear()
+    monkeypatch.setattr(data_setup, "find_data", lambda *names: None)
+    yield
     shock_module._load_mappings_grids.cache_clear()
 
-    # Simulate absence at the locator. This used to monkeypatch
-    # ``shock_module.__file__``, which only worked while the lookup rebuilt the
-    # path from ``parents[4]``; that anchoring is gone (#1431) and the loader
-    # now asks ``find_data``, which does not consult the calling module's
-    # ``__file__`` at all. Pointing $TENGRI_DATA_DIR at an empty directory
-    # would not do it either — ``data_dirs()`` still walks the cwd ancestors
-    # and the package tree, where the real grid lives.
-    monkeypatch.setattr(data_setup, "find_data", lambda *names: None)
 
-    try:
-        with pytest.warns(DeprecationWarning, match="MAPPINGS grid file not found"):
-            ratios = shock_line_ratios(300.0)
-        # Must still return usable values
-        assert float(ratios["HA_6563A"]) > 0.0
-        assert float(ratios["Hb_4861A"]) == pytest.approx(1.0, abs=0.01)
-    finally:
-        # Clear again so the fallback result is not cached for subsequent tests
-        shock_module._load_mappings_grids.cache_clear()
+def _call_line_ratios(abundance):
+    return shock_line_ratios(300.0, shock_abundance=abundance)
+
+
+def _call_sed(abundance):
+    return compute_shock_sed(
+        jnp.linspace(3000.0, 10000.0, 200), 300.0, 1e7, shock_abundance=abundance
+    )
+
+
+def _call_template_grid(abundance):
+    from tengri.components.nebular.shock import load_shock_template_grid
+
+    return load_shock_template_grid(abundance)
+
+
+def _call_envelope(abundance):
+    from tengri.components.nebular.shock import population_envelope
+
+    return population_envelope(abundance)
+
+
+_ENTRY_POINTS = [_call_line_ratios, _call_sed, _call_template_grid, _call_envelope]
+
+
+@pytest.mark.parametrize("call", _ENTRY_POINTS, ids=lambda f: f.__name__)
+@pytest.mark.parametrize("abundance", ["solar", "lmc"])
+def test_missing_grid_raises(no_grid, call, abundance):
+    """No grid file raises, naming how to get it, and never warns its way to Allen."""
+    with pytest.raises(FileNotFoundError, match=r"download_mappings_templates\.py"):
+        call(abundance)
+
+
+@pytest.mark.parametrize("call", _ENTRY_POINTS[:2], ids=lambda f: f.__name__)
+def test_allen_table_needs_no_grid(no_grid, call):
+    """``shock_abundance="allen2008"`` runs with no grid file and no warning."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        out = call("allen2008")
+    leaves = out.values() if isinstance(out, dict) else out
+    assert all(bool(jnp.all(jnp.isfinite(jnp.asarray(v)))) for v in leaves)
+
+
+def test_component_load_without_grid_raises_unless_allen(no_grid):
+    """The build-time ``load`` of the component follows the configured abundance."""
+    from tengri.components.nebular.shock_model import ShockNebular, ShockNebularConfig
+
+    comp = ShockNebular()
+    comp.config = ShockNebularConfig(abundance="solar")
+    with pytest.raises(FileNotFoundError, match=r"download_mappings_templates\.py"):
+        comp.load()
+    comp.config = ShockNebularConfig(abundance="allen2008")
+    assert comp.load() is None
+
+
+def test_grammar_accepts_allen_abundance():
+    """``shock={'abundance': 'allen2008'}`` reaches the component config."""
+    from tengri.parameters.groups import _translate_shock
+
+    result: dict = {}
+    _translate_shock({"abundance": "allen2008"}, result)
+    assert result["shock_abundance"] == "allen2008"
 
 
 # ── 8. Diffuse ISM attenuation reduces shock SED correctly ────────

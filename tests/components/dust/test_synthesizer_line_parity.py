@@ -128,7 +128,7 @@ def test_predicted_line_ratios_track_grid_node(backends):
         log_nH=float(g.logn_axis[-1]),
         log_qh=50.0,
     )
-    t_lines = np.asarray(t_lines)
+    t_lines = 10.0 ** np.asarray(t_lines)  # the backend returns log10(L_sun)
     m = (grid_lines > grid_lines.max() * 1e-3) & (t_lines > 0)
     tr = t_lines[m] / t_lines[m].max()
     gr = grid_lines[m] / grid_lines[m].max()

@@ -1,12 +1,15 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Command-line interface for tengri.
 
-Subcommands:
-    tengri doctor          : print environment health check
-    tengri cite            : list all registered citations (short form)
-    tengri cite KEY        : print a specific citation (short + bibtex)
-    tengri cite --bibtex   : list all citations in BibTeX format
-    tengri --version       : print tengri version
+Subcommands (the same parser serves ``tengri`` and ``python -m tengri``)::
+
+    summary                one-line counts of every menu
+    doctor                 env / install / SSP health check
+    help [topic]           cheatsheet (full or topical)
+    search <query>         cross-menu fuzzy search
+    describe <name>        full metadata for one model / method
+    cite [KEY] [--bibtex]  citations, short form or BibTeX
+    --version              print tengri version
 """
 
 from __future__ import annotations
@@ -39,7 +42,21 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub = parser.add_subparsers(dest="command")
 
+    sub.add_parser("summary", help="One-line counts of every menu")
     sub.add_parser("doctor", help="Environment health check")
+
+    p_help = sub.add_parser("help", help="Cheatsheet (full or topical)")
+    p_help.add_argument(
+        "topic",
+        nargs="?",
+        help="agn, dust, sfh, nebular, components, inference, filters",
+    )
+
+    p_search = sub.add_parser("search", help="Cross-menu fuzzy search")
+    p_search.add_argument("query", nargs="+", help="Search string")
+
+    p_describe = sub.add_parser("describe", help="Full metadata for one model or method")
+    p_describe.add_argument("name", help="Model or method name")
 
     p_cite = sub.add_parser("cite", help="Look up citations")
     p_cite.add_argument(
@@ -81,10 +98,41 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(version)
         return 0
 
+    if args.command == "summary":
+        import tengri
+
+        tengri.summary()
+        return 0
+
     if args.command == "doctor":
         from tengri import doctor
 
         doctor()
+        return 0
+
+    if args.command == "help":
+        import tengri
+
+        if args.topic:
+            tengri.help(args.topic)
+        else:
+            tengri.help()
+        return 0
+
+    if args.command == "search":
+        import tengri
+
+        print(tengri.search(" ".join(args.query)))
+        return 0
+
+    if args.command == "describe":
+        import tengri
+
+        try:
+            print(tengri.describe(args.name))
+        except KeyError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
         return 0
 
     if args.command == "cite":
