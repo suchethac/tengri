@@ -1,0 +1,2 @@
+Fixed
+- **Recipe docstrings and the README name the parameters and default SSP grid the code uses.** The `high_z` example asserted `sfh_tsnorm_peak_lbt_gyr`, which no longer exists; it is `sfh_tsnorm_peak_lbt_frac`. The `quiescent_z0` and `mock_recovery_minimal` examples now import the names they use. The README and installation guide said the default grid was bare-stellar; `download_ssp()` fetches `mist_c3k_hr_chabrier_wNE`, which includes nebular emission.

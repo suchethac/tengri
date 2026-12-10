@@ -4,6 +4,10 @@ Tengri is differentiable SED fitting in JAX. Bug reports, fixes, new physics
 modules, docs, and review are all welcome. Before opening a PR, read this file
 and [`docs/dev/NAMING_CONTRACT.md`](docs/dev/NAMING_CONTRACT.md).
 
+[`AGENTS.md`](AGENTS.md) is the working agreement for contributors and their coding
+agents: how a change is scoped, what evidence a PR carries, which tests to run, and
+the maintainer's standing rulings. Read it before your first PR.
+
 Open issues and the roadmap track ongoing work. See
 [`ROADMAP.md`](ROADMAP.md) and the [issue tracker](https://github.com/suchethac/tengri/issues).
 
@@ -150,7 +154,8 @@ Every change ships with a test. Layout:
 - `tests/integration/`: needs `data/ssp_*.h5`, skips if missing.
 - `tests/crossval/`: against bagpipes / FSPS; opt-in with `-m crossval`.
 
-Run before pushing:
+Run the tests that cover your diff before pushing, and list them in the PR
+([`AGENTS.md`](AGENTS.md), section 6). The default fast tier is:
 
 ```bash
 .venv/bin/pytest tests/ -q
@@ -270,7 +275,7 @@ AI-assisted PRs. The bar is the same as for any other PR:
 
 - read every line you submit and own its correctness,
 - verify every equation and citation against a primary source; never trust an AI-generated reference,
-- run `pytest tests/ -q` and `ruff check src/ tests/` before pushing,
+- run `ruff check src/ tests/` and the tests that cover the diff before pushing ([`AGENTS.md`](AGENTS.md), sections 5 and 6),
 - tick the AI-assistance box in the PR template so reviewers know the context.
 
 ## Release process

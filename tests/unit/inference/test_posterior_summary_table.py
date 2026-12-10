@@ -81,6 +81,40 @@ class TestSamplingTableEssRhat:
         assert tokens[-2:] == ["-", "-"]
 
 
+def _with_diagnostics(diagnostics: dict) -> Posterior:
+    return Posterior(
+        samples={"alpha": jnp.zeros((200,))},
+        params={"alpha": jnp.array(0.0)},
+        method="laplace",
+        wall_time_s=1.0,
+        diagnostics=diagnostics,
+    )
+
+
+def _diagnostics_line(table: str) -> str:
+    return next(line for line in table.splitlines() if "Diagnostics:" in line)
+
+
+class TestParetoKInSummary:
+    def test_shows_pareto_k_below_threshold_without_flag(self):
+        table = _with_diagnostics({"pareto_k": 0.5, "pareto_k_threshold": 0.7}).summary_table()
+        line = _diagnostics_line(table)
+        assert "pareto_k=0.50" in line
+        assert "unreliable" not in line
+
+    def test_flags_pareto_k_above_threshold(self):
+        table = _with_diagnostics({"pareto_k": 0.9, "pareto_k_threshold": 0.7}).summary_table()
+        assert "pareto_k=0.90 (> 0.70, importance weights unreliable)" in _diagnostics_line(table)
+
+    def test_no_pareto_k_entry_without_the_key(self):
+        table = _with_diagnostics({"n_chains": 4}).summary_table()
+        assert "pareto_k" not in table
+
+    def test_nan_pareto_k_shows_nothing(self):
+        post = _with_diagnostics({"pareto_k": float("nan"), "pareto_k_threshold": 0.7})
+        assert "pareto_k" not in post.summary_table()
+
+
 class TestMapTableUnchanged:
     def test_map_header(self):
         p = Posterior(
