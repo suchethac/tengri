@@ -10,12 +10,15 @@ only; the memory reduction is measured separately, not by this test.
 
 import jax.numpy as jnp
 import numpy as np
+import pytest
 
 from tengri.components.igm import exact_fold
 from tengri.components.igm.component import IGMSEDComponent
 from tengri.components.igm.igm import igm_absorption
 from tengri.utils.band_projection import project_bands
 from tests._band_keys import spec_of
+
+pytestmark = pytest.mark.contract
 
 # 40 nodes with the default chunk of 16 leaves a ragged last chunk (8 nodes).
 N_Z = 40
