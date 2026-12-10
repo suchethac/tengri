@@ -338,7 +338,7 @@ def _line_moments(preds, noise):
     if lines.prior_type == "model":
         from tengri.observation.eline_marginalization import model_line_prior
 
-        redshift, dl_cm, aperture, transmission = preds.eline_prior_inputs
+        redshift, dl_cm, aperture, transmission, delta_v = preds.eline_prior_inputs
         prior = model_line_prior(
             preds.log_line_lums_attenuated,
             lines.match_index,
@@ -349,6 +349,7 @@ def _line_moments(preds, noise):
             aperture,
             lines.prior_width_dex,
             transmission=transmission,
+            delta_v_kms=delta_v,
         )
         assert np.all(np.asarray(prior.gaussian) == 1.0)
         return np.asarray(prior.prior_mean), np.asarray(prior.prior_width)
@@ -548,7 +549,7 @@ def _synthetic_constraint(channel, rng):
 
 
 LINE_WAVELENGTHS = np.array([4861.0, 5007.0, 6563.0])
-MODEL_PRIOR_INPUTS = (0.1, 1.0e27, 1.0, np.ones(N_LINE))
+MODEL_PRIOR_INPUTS = (0.1, 1.0e27, 1.0, np.ones(N_LINE), np.zeros(N_LINE))
 MODEL_LOG_LUMS = np.array([8.0, 8.3, 8.6])
 
 
@@ -1044,7 +1045,8 @@ def test_the_dropped_columns_are_exactly_the_null_ones():
     """``columns_dropped`` removes columns that carry no light and nothing else."""
     design = _out_of_band_lines()[3]
     kept = _fixture_variants()["columns_dropped"][0]
-    assert 0 < kept.shape[1] < design.shape[1]
+    base = _fixture_variants()["full"][0]
+    assert 0 < kept.shape[1] < base.shape[1]
     assert np.all(np.abs(kept).max(axis=0) > 0)
     assert np.all(np.abs(np.delete(design, _live_columns(design), axis=1)) == 0.0)
 

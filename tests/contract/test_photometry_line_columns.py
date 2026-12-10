@@ -192,9 +192,10 @@ def test_one_amplitude_reproduces_the_line_in_both_channels():
     wave = np.linspace(4000.0, 8000.0, 4001)
     catalog = LineList.from_names(["Hgamma"])
     # The test is about the column equaling the model's own line in both channels, not about
-    # resampling: pixels integrate the light, and a library node sits on the line (a line
-    # narrower than a node is rendered at the node, which moves the integral of F_nu over
-    # wavelength by (lambda_node / lambda_line)^2 - 1).
+    # resampling: point resampling of a narrow line aliases (#3693), so pixels integrate the
+    # light, and a library node sits on the line (a line narrower than a node is rendered at the
+    # node, which moves the integral of F_nu over wavelength by (lambda_node / lambda_line)^2 - 1,
+    # #3694).
     line = float(catalog.wavelengths[0])
     fitter, _term, _physical, preds = _joint_setup(
         None,

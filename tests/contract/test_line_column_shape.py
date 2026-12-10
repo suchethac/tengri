@@ -120,7 +120,7 @@ def test_amplitude_times_column_is_the_model_line(rendered):
     """The model's lines are the sum of the model-line amplitudes times the columns.
 
     Without dust the lines are rendered unattenuated, so the two sides are the same lines through
-    the same projection: they agree to round-off (measured 1.6e-14 of the peak without an IGM).
+    the same projection: they agree to round-off (measured 2.4e-14 of the peak without an IGM).
     With an IGM the model sends its lines through the IGM branch of the projection and multiplies
     them by the transmission, which is 1 to 1e-10 at the catalog lines (measured 3e-10 of the
     peak); the bound is 1e-8.
@@ -164,8 +164,8 @@ def test_a_conserving_column_integrates_to_one(delta_v):
 def test_the_unit_luminosity_is_the_inverse_of_the_prior_conversion(delta_v):
     """A unit amplitude is the luminosity 4 pi c / lambda_obs^2 at d_L = 1 (model_line_prior)."""
     lam = np.array([4862.68, 6564.61])
-    centre = lam * (1.0 + _Z) * (1.0 + delta_v / _C_KMS)
-    unit = np.log10(4.0 * np.pi * C_AA / centre**2)
+    center = lam * (1.0 + _Z) * (1.0 + delta_v / _C_KMS)
+    unit = np.log10(4.0 * np.pi * C_AA / center**2)
     mean = model_line_prior(
         jnp.asarray(unit), np.arange(2), np.ones(2), lam, _Z, 1.0, 1.0, 0.3, delta_v_kms=delta_v
     ).prior_mean
@@ -187,8 +187,8 @@ def test_the_unit_luminosity_is_the_band_projection_jacobian(sigma, delta_v):
     kwargs = {"sigma_kms": np.full(2, sigma), "delta_v_kms": np.full(2, delta_v)}
     per_hz = np.asarray(line_band_weights(lam, spec, _Z, per_hz=True, **kwargs))
     per_angstrom = np.asarray(line_band_weights(lam, spec, _Z, per_hz=False, **kwargs))
-    centre = lam * (1.0 + _Z) * (1.0 + delta_v / _C_KMS)
-    unit_luminosity = 4.0 * np.pi * C_AA / centre**2
+    center = lam * (1.0 + _Z) * (1.0 + delta_v / _C_KMS)
+    unit_luminosity = 4.0 * np.pi * C_AA / center**2
     np.testing.assert_allclose(
         per_hz * unit_luminosity[:, None] * (1.0 + _Z) / (4.0 * np.pi), per_angstrom, rtol=1e-10
     )
