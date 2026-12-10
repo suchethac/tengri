@@ -414,3 +414,43 @@ class TestCiSplitInference:
         assert "--durations tools/ci_inference_durations.json" in line
         for flag in ("-v", "--timeout=600", "--timeout-method=signal", "--durations=30"):
             assert flag in line.split(), flag
+
+
+class TestContractWorkflowSplit:
+    """The five contract pieces split the tree with the 14 own-shard files left out."""
+
+    REPO = pathlib.Path(__file__).resolve().parents[2]
+    PARTS = ("1", "2", "3", "4", "5")
+
+    def _table(self) -> list[dict]:
+        import yaml
+
+        steps = yaml.safe_load((self.REPO / ".github/workflows/tests.yml").read_text())
+        steps = steps["jobs"]["gallery-changes"]["steps"]
+        script = next(s for s in steps if s.get("id") == "decide")["run"]
+        body = script.split("<<'JSON'\n", 1)[1].split("\nJSON\n", 1)[0]
+        return json.loads(body)
+
+    def _split_line(self) -> str:
+        text = (self.REPO / ".github" / "workflows" / "tests.yml").read_text()
+        lines = [ln for ln in text.splitlines() if "--root tests/contract " in ln]
+        assert len(lines) == 1
+        return lines[0]
+
+    def test_five_pieces_are_the_contract_rows(self) -> None:
+        rows = [e for e in self._table() if e.get("contract_part")]
+        assert sorted(e["contract_part"] for e in rows) == list(self.PARTS)
+        assert all(e["paths"] == "" for e in rows)
+
+    def test_split_command_uses_five_parts_and_the_ledger(self) -> None:
+        line = self._split_line()
+        assert "--of 5" in line
+        assert "--durations tools/ci_contract_durations.json" in line
+
+    def test_exclude_list_is_the_heavy_and_redshift_shards(self) -> None:
+        excluded = set(self._split_line().split("--exclude ", 1)[1].split()[0].split(","))
+        own = set()
+        for e in self._table():
+            if e["shard"] in ("contract-heavy", "contract-redshift"):
+                own.update(pathlib.PurePosixPath(p).name for p in e["paths"].split())
+        assert excluded == own

@@ -141,6 +141,10 @@ def _shards(result: dict[str, str]) -> list[str]:
 CHEAP = ["physics", "regression-c"]
 DOCS = [
     "contract",
+    "contract-b",
+    "contract-c",
+    "contract-d",
+    "contract-e",
     "contract-heavy",
     "contract-redshift",
     "components",
@@ -151,6 +155,10 @@ DOCS = [
 ]
 EVERY = [
     "contract",
+    "contract-b",
+    "contract-c",
+    "contract-d",
+    "contract-e",
     "contract-heavy",
     "contract-redshift",
     "components",
@@ -403,7 +411,7 @@ def test_the_matrix_carries_what_the_test_job_reads(tmp_path):
     result = _run_gate(tmp_path, event="schedule")
     matrix = json.loads(result["shards"])
     assert list(matrix) == ["include"]
-    keys = {"shard", "paths", "bug_half", "nproc", "timeout", "cache_gb"}
+    keys = {"shard", "paths", "bug_half", "contract_part", "nproc", "timeout", "cache_gb"}
     for entry in matrix["include"]:
         assert set(entry) == keys, entry
     job = json.dumps(_workflow()["jobs"]["test"])

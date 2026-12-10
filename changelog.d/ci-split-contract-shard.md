@@ -1,0 +1,2 @@
+Fixed
+- **The contract CI shard no longer runs out of runner time before its last tests (CI only).** One `test (contract)` shard was cut by a runner shutdown at 60% of its tests in two runs (at 125 and 139 minutes), so tests late in its order never ran on `main`. It is now five pieces, split by the duration ledger `tools/ci_contract_durations.json`, each estimated at about 44 minutes; the 14 files of the `contract-heavy` and `contract-redshift` shards stay with those shards.
