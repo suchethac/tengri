@@ -1,0 +1,40 @@
+# TEMPORARY diagnosis workflow for #3697. Never merge.
+name: Debug ess 3697
+
+on:
+  push:
+    branches: ["dbg/ess-3697"]
+
+permissions:
+  contents: read
+
+env:
+  SETUPTOOLS_SCM_PRETEND_VERSION_FOR_DSPS: "0.4.7"
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { jax: "0.12.0", erfinv: "True" }
+          - { jax: "0.12.1", erfinv: "True" }
+          - { jax: "0.12.1", erfinv: "False" }
+    env:
+      JAX_ACCURATE_ERF_INV: ${{ matrix.erfinv }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: |
+          sed -E 's/^(jax|jaxlib)==.*/\1==${{ matrix.jax }}/' .github/ci-constraints.txt > /tmp/c.txt
+          PIP_CONSTRAINT=/tmp/c.txt pip install -e ".[dev]"
+      - run: python .github/dbg3697/repro.py
+      - run: PYTHONPATH="$PWD/src:$PWD" TENGRI_DISABLE_JAX_CACHE=1 python .github/dbg3697/probe.py 40
+      - name: the failing test itself
+        run: |
+          python -m pytest "tests/contract/test_sampler_sweep_correlated.py::test_dense_metric_pays_for_itself_in_the_hierarchical_engine[hmc_is]" \
+            -m '' -n 0 --tb=short -p no:cacheprovider || true
