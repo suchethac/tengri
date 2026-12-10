@@ -204,8 +204,8 @@ def test_grahsp_recipe_disc_share_closes_l_bol_above_the_cut(name):
     """The default-policy GRAHSP recipe emits L_bol above the cut, with the disc at its share.
 
     The recipe sets one l5100 for disc, NLR, BLR and FeII, so the disc piece is the declared
-    share of L_bol (DISC_POWER_BLOCKS) and the lines are the rest. Only the default policy is
-    asserted here: the 'conserving' policy debits the lines from the disc a second time.
+    share of L_bol (DISC_POWER_BLOCKS) and the lines are the rest. The debiting policies and
+    the torus debits are asserted in tests/physics/conservation/test_grahsp_recipe_closes.py.
     """
     sel = {
         "agn_disc_block": name,

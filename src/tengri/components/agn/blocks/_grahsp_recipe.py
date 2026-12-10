@@ -16,6 +16,21 @@ all of them.
 
 The closed forms registered below (``LINE_ENERGY_BLOCKS``, ``DISC_POWER_BLOCKS``) give the
 same pieces in the conserving ledger.
+
+Debits on the normalized disc. With the disc share :math:`s` of the BBB side (the closed form
+of ``DISC_POWER_BLOCKS``) and a debiting torus of fraction :math:`t` (``agn_torus_frac``,
+clipped to :math:`s`), the pieces above the lumBolBBB cut are
+
+.. math::
+
+    L_\\mathrm{disc} = (s - t)\\, L_\\mathrm{bol}, \\qquad
+    L_\\mathrm{lines} = (1 - s)\\, L_\\mathrm{bol}, \\qquad
+    L_\\mathrm{torus} = t\\, L_\\mathrm{bol},
+
+where :math:`L_\\mathrm{bol} = 10^{\\mathrm{agn\\_log\\_lbol}} L_\\odot` [erg/s] is the accretion
+power and every fraction is dimensionless. The sum is :math:`L_\\mathrm{bol}`, so the lines are
+not debited a second time. The runner applies this rule for the GRAHSP discs with the GRAHSP
+narrow line, broad line and FeII stages; the closed-form share assumes those stages.
 """
 
 from __future__ import annotations
