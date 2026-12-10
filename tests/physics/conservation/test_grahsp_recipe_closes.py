@@ -5,7 +5,8 @@ The GRAHSP recipe normalizes the disc to its share s of the accretion power and 
 1 - s, so the disc and the lines already sum to L_bol above the cut. A debiting torus of
 fraction t then takes t L_bol from the disc, leaving (s - t) L_bol, and the total stays at
 L_bol. The statements are checked in units of L_bol, the total above the cut, for both GRAHSP
-discs and both debiting policies.
+discs and both debiting policies. The share s is that of the selected line stages, so the
+statements hold for any selection of the GRAHSP narrow, broad and FeII blocks, including none.
 """
 
 from __future__ import annotations

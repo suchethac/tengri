@@ -1,0 +1,2 @@
+Fixed
+- A composable AGN recipe with a GRAHSP disc and only some GRAHSP line blocks (NLR, BLR or FeII alone, or a pair of them) now closes L_bol above the cut. The torus debit is taken from the disc's share of the selected lines, not of all three. Before, a debiting torus over-emitted by t(1 - s') (0.8 percent at t = 0.2 with the NLR alone), and under `agn_norm='conserving'` the selected lines were subtracted from the disc a second time (3.9 percent low with the NLR alone and no torus). The full GRAHSP recipe and the recipes that do not use GRAHSP lines are unchanged.

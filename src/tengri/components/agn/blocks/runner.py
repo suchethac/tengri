@@ -74,7 +74,12 @@ from tengri.components.agn._params import (
 from tengri.components.agn._phys import COS_INC_ISOTROPIC_REFERENCE
 from tengri.components.agn._publication import log10_emitted_bolometric
 from tengri.components.agn._skirtor_agnfitter_sightline import resolve_retired_incl_skirtor
-from tengri.components.agn.blocks._grahsp_recipe import GRAHSP_DISC_BLOCKS, grahsp_recipe_log_l5100
+from tengri.components.agn.blocks._grahsp_recipe import (
+    GRAHSP_DISC_BLOCKS,
+    grahsp_disc_share,
+    grahsp_recipe_log_l5100,
+    grahsp_selection_closes,
+)
 from tengri.components.agn.blocks._grid_support import (
     block_grid_support,
     describe_clipping,
@@ -1234,23 +1239,26 @@ agn_torus_block, agn_attenuation_block : str
     # path except the CIGALE R-tie (which rebuilds it from the library); it lets
     # the polar-dust ledger below reference the disc on a fixed grid.
     _disc_scalar = 1.0
-    # A GRAHSP disc with the GRAHSP lines and FeII (the recipe's own l5100 normalization) is
-    # already at its share ``s`` of L_bol above the cut, with the lines at ``1 - s``. The
-    # closed-form share is valid only for that full set of GRAHSP stages.
-    _grahsp_recipe_closes = (
-        agn_disc_block in GRAHSP_DISC_BLOCKS
-        and agn_nlr_block == "grahsp"
-        and agn_blr_block == "grahsp"
-        and agn_feii_block == "grahsp"
+    # A GRAHSP disc with its selected GRAHSP lines (the recipe's own l5100 normalization) is
+    # already at its share ``s`` of L_bol above the cut, with the lines at ``1 - s``. ``s`` is
+    # the share of the stages that are selected, from the same sum the normalization used.
+    # With no line stage selected the disc keeps the plain ``(1 - t)`` debit (s = 1).
+    _grahsp_recipe_closes = agn_disc_block in GRAHSP_DISC_BLOCKS and grahsp_selection_closes(
+        agn_nlr_block, agn_blr_block, agn_feii_block
     )
     if _conserve_via_debit and _grahsp_recipe_closes:
         # Debit the torus from the disc's share: disc = (s - t) L, so the scalar on the
         # normalized disc is 1 - t/s. A torus above the share is clipped to it (the disc
         # cannot go negative), as the line bound does for ordinary discs below.
-        _closed_share = DISC_POWER_BLOCKS[agn_disc_block]
         _disc_share = jnp.maximum(
-            _closed_share(
-                agn_log_lbol_eval, **_closed_templates(_closed_share, disc_templates), **params
+            grahsp_disc_share(
+                agn_disc_block,
+                agn_nlr_block,
+                agn_blr_block,
+                agn_feii_block,
+                agn_log_lbol_eval,
+                params,
+                disc_templates,
             ),
             representable_denominator(1e-30),
         )
