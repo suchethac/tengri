@@ -166,4 +166,22 @@ CASES = (
         baseline=Baseline(cpu_seconds=1287.9, peak_rss_gb=3.90, map_iters=55),
         posterior_xfail_issue=3719,
     ),
+    UseCase(
+        "radio_star_forming",
+        "radio_sf",
+        (*SDSS, "herschel_100", "herschel_250", "vla_l_1p4ghz", "vla_s_3ghz"),
+        0.1,
+        extra=("inert:radio_", "radio_tau_1p4ghz"),
+        baseline=Baseline(cpu_seconds=1382.7, peak_rss_gb=4.86, map_iters=93),
+        posterior_xfail_issue=3719,
+    ),
+    UseCase(
+        "xray_star_forming",
+        "xray_sf",
+        (*SDSS, "xray_soft", "xray_hard"),
+        0.1,
+        extra=("inert:xray_", "xray_sfr_response"),
+        baseline=Baseline(cpu_seconds=874.3, peak_rss_gb=2.99, map_iters=98),
+        posterior_xfail_issue=3719,
+    ),
 )

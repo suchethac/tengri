@@ -130,11 +130,36 @@ def _met_ramp() -> dict:
     return _sf_photometry(met={"type": "ramp", "logzsol_0": SENTINEL, "logzsol_final": SENTINEL})
 
 
+def _radio_sf() -> dict:
+    from tengri import DEFAULT, FREE as SENTINEL, Fixed, builders
+
+    return _sf_photometry(
+        dust_emission=builders.dust.emission.dale2014_cigale(all_params=Fixed(DEFAULT)),
+        radio={"sf": {"type": "bell2003"}, "agn": {"type": "none"}, "all_params": SENTINEL},
+    )
+
+
+def _xray_sf() -> dict:
+    from tengri import DEFAULT, FREE as SENTINEL, Fixed
+
+    # Only the galaxy X-ray binary terms are free; the AGN-only terms stay at DEFAULT.
+    return _sf_photometry(
+        xray={
+            "type": "simple",
+            "all_params": Fixed(DEFAULT),
+            "det_hmxb": SENTINEL,
+            "det_lmxb": SENTINEL,
+        }
+    )
+
+
 #: Model configurations copied from docs/spine notebooks, or composed from tengri recipes.
 NOTEBOOK_RECIPES = {
     "nb06_spectrum": _nb06_spectrum,
     "nb07_joint": _nb07_joint,
     "met_ramp": _met_ramp,
+    "radio_sf": _radio_sf,
+    "xray_sf": _xray_sf,
 }
 
 
@@ -220,7 +245,22 @@ def _probe(case: UseCase, sed, fitter, truth: dict) -> dict:
     prefixes = [e.split(":", 1)[1] for e in case.extra if e.startswith("inert:")]
     if prefixes:
         probe["inert"] = _inert(sed, fitter, truth, prefixes)
+    if "radio_tau_1p4ghz" in case.extra:
+        band = case.bands.index("vla_l_1p4ghz")
+        probe["radio_tau_change"] = _band_change(sed, truth, band, "dust_tau_bc", 0.1, 1.0)
+    if "xray_sfr_response" in case.extra:
+        band = case.bands.index("xray_soft")
+        mass = "sfh_dpl_log_total_mass"
+        lo, hi = float(truth[mass]) - 0.5, float(truth[mass]) + 0.5
+        probe["xray_sfr_change"] = _band_change(sed, truth, band, mass, lo, hi)
     return probe
+
+
+def _band_change(sed, truth: dict, band: int, name: str, lo: float, hi: float) -> float:
+    """Relative change of one band's predicted photometry when one parameter moves lo to hi."""
+    a = np.asarray(sed.predict_photometry({**truth, name: lo}))[band]
+    b = np.asarray(sed.predict_photometry({**truth, name: hi}))[band]
+    return float(abs(b - a) / abs(a))
 
 
 def _inert(sed, fitter, truth: dict, prefixes: list[str]) -> dict:
@@ -448,6 +488,8 @@ def _record(
         "fast_vs_exact": body.get("fast_vs_exact", {}),
         "balmer_ratio": body.get("balmer_ratio"),
         "inert": body.get("inert", {}),
+        "radio_tau_change": body.get("radio_tau_change"),
+        "xray_sfr_change": body.get("xray_sfr_change"),
         "seeds": seed_records,
         "max_abs_pull": _max_abs_pull(seed_records),
         "mean_pull": _mean_pull(seed_records),
@@ -537,6 +579,10 @@ def check_fit(record: dict, case: UseCase) -> list[str]:
     ratio = record.get("balmer_ratio")
     if "balmer_ratio" in case.extra and not 2.7 <= ratio <= 3.0:
         problems.append(f"{name}: dust-free Halpha/Hbeta {ratio:.3g} outside 2.7-3.0")
+    if "radio_tau_1p4ghz" in case.extra and not record["radio_tau_change"] > INERT_BAR:
+        problems.append(f"{name}: 1.4 GHz flux change {record['radio_tau_change']:.3g} with dust")
+    if "xray_sfr_response" in case.extra and not record["xray_sfr_change"] > INERT_BAR:
+        problems.append(f"{name}: X-ray flux change {record['xray_sfr_change']:.3g} with SFR")
     for param, bars in record.get("inert", {}).items():
         if not (math.isfinite(bars["grad"]) and bars["grad"] != 0.0):
             problems.append(f"{name}: {param} is inert: gradient {bars['grad']!r} at the truth")
