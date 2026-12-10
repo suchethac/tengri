@@ -100,6 +100,8 @@ def test_grahsp_recipe_torus_beyond_its_share_empties_the_disc(disc, policy):
     s = _share(disc)
     assert _power(comps["disc"]) / _BUDGET == pytest.approx(0.0, abs=_TOL)
     assert _power(comps["torus"]) / _BUDGET == pytest.approx(s, abs=_TOL)
+    # The clip is published, so a user who asked for t = 0.9 can see the fraction that was applied.
+    assert float(comps["agn_torus_frac_applied"]) == pytest.approx(s, rel=1e-9)
     total = _power(comps["disc"]) + _power(comps["lines"]) + _power(comps["torus"])
     assert total / _BUDGET == pytest.approx(1.0, abs=_TOL)
 
