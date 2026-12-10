@@ -291,7 +291,7 @@ def _marg_galaxy(z, seed=0, resolution=_MARG_R, flux_scale=1.0):
 
 
 def test_batched_marginalized_gradient_is_finite_and_nonzero(synthetic_ssp):
-    """The batched marginal is differentiable in the stellar mass and the line scale."""
+    """The batched marginal is differentiable in the stellar mass, and its gradient matches."""
     from tengri.inference.batched_spectro import batched_log_likelihood
     from tengri.observation.batched import build_spectro_batches
 
@@ -304,6 +304,13 @@ def test_batched_marginalized_gradient_is_finite_and_nonzero(synthetic_ssp):
     g = float(grad["sfh_dpl_log_total_mass"])
     assert np.isfinite(g)
     assert g != 0.0
+    # The per-galaxy class at the same galaxy, log mass and prior width.
+    flux, sigma = _marg_data()
+    _value, g_ref = _per_galaxy_value_and_grad(
+        synthetic_ssp, 0.1, flux, sigma, _MARG_PRIOR_SIGMA, 10.0, joint=False
+    )
+    # Measured on the shared env (jax 0.11.1): relative difference 2.5e-15 at log M = 10.
+    np.testing.assert_allclose(g, g_ref, rtol=1e-12)
 
 
 def test_masked_line_equals_per_galaxy_run_without_that_column(synthetic_ssp):
@@ -369,14 +376,22 @@ def test_flat_prior_column_mask_equals_deleting_the_column():
     np.testing.assert_allclose(np.asarray(masked.coef_hat)[keep], deleted.coef_hat, rtol=1e-12)
 
 
-def test_all_lines_outside_grid_equals_no_line_likelihood(synthetic_ssp):
+@pytest.fixture(scope="module")
+def on_off_halpha(synthetic_ssp):
+    """The H-alpha-only template with lines on and off, shared by the tests that compare them."""
+    return (
+        _marg_template(synthetic_ssp, lines=("Halpha",)),
+        _marg_template(synthetic_ssp, eline_mode="off", lines=("Halpha",)),
+    )
+
+
+def test_all_lines_outside_grid_equals_no_line_likelihood(on_off_halpha):
     """Every line masked: the marginal equals the lines-off likelihood."""
     from tengri.inference.batched_spectro import batched_log_likelihood
     from tengri.observation.batched import build_spectro_batches
 
     z = 0.145
-    on = _marg_template(synthetic_ssp, lines=("Halpha",))
-    off = _marg_template(synthetic_ssp, eline_mode="off", lines=("Halpha",))
+    on, off = on_off_halpha
     spec_on, batch_on, _ = build_spectro_batches([_marg_galaxy(z)], model=on)[0]
     spec_off, batch_off, _ = build_spectro_batches([_marg_galaxy(z)], model=off)[0]
     assert np.all(np.asarray(batch_on.line_mask) == 0.0)
@@ -602,7 +617,7 @@ def _per_galaxy_value_and_grad(ssp, z, flux, sigma, prior_sigma, log_mass, *, jo
             return cls.log_prob({"spec_fnu": m}, params={})
         return cls.log_prob({"spec_fnu": m})
 
-    return float(value(jnp.asarray(_F32_LOG_M))), float(jax.grad(value)(jnp.asarray(_F32_LOG_M)))
+    return float(value(jnp.asarray(log_mass))), float(jax.grad(value)(jnp.asarray(log_mass)))
 
 
 def test_per_galaxy_marginal_gradients_are_finite_and_nonzero_in_float32(synthetic_ssp_physical):
@@ -745,14 +760,13 @@ def test_calibration_alone_equals_calibration_with_zero_line_columns_per_galaxy(
     )
 
 
-def test_calibration_alone_equals_calibration_with_every_line_masked_batched(synthetic_ssp):
+def test_calibration_alone_equals_calibration_with_every_line_masked_batched(on_off_halpha):
     """Batched twin of the per-galaxy pin: masked lines change nothing under calibration."""
     from tengri.inference.batched_spectro import batched_log_likelihood
     from tengri.observation.batched import build_spectro_batches
 
     z = 0.145
-    on = _marg_template(synthetic_ssp, lines=("Halpha",))
-    off = _marg_template(synthetic_ssp, eline_mode="off", lines=("Halpha",))
+    on, off = on_off_halpha
     spec_on, batch_on, _ = build_spectro_batches([_marg_galaxy(z)], model=on)[0]
     spec_off, batch_off, _ = build_spectro_batches([_marg_galaxy(z)], model=off)[0]
     assert np.all(np.asarray(batch_on.line_mask) == 0.0)
