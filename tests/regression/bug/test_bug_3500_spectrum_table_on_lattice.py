@@ -363,6 +363,31 @@ def test_emission_lines_match_an_independent_convolution():
     assert _max_rel(nebular, reference) < 1e-4
 
 
+def test_table_declines_a_configured_range_narrower_than_the_redshift_prior(ssp_data_wne):
+    """Cells built to z = 0.2 cannot serve a prior that reaches 0.3; the build says so."""
+    kwargs = dict(wave_obs=_COARSE, resample="conserving", resolution=2000.0)
+    with pytest.warns(UserWarning, match="set z_min and z_max to cover the prior"):
+        model = _build(
+            ssp_data_wne,
+            approx=SpectrumPrecomp(z_max=0.2),
+            sigma_v=Fixed(150.0),
+            redshift=Uniform(0.05, 0.3),
+            **kwargs,
+        )
+    assert not model._approx.get("spectrum_precomp")
+    assert "cells built for" in _recorded_reason(model)
+    # A range that covers the prior is served, and the refusal at predict reads that range.
+    wide = _build(
+        ssp_data_wne,
+        approx=SpectrumPrecomp(z_min=0.01, z_max=0.5),
+        sigma_v=Fixed(150.0),
+        redshift=Uniform(0.05, 0.3),
+        **kwargs,
+    )
+    assert wide._approx.get("spectrum_precomp")
+    assert wide._spectrum_table_z_range() == (0.01, 0.5)
+
+
 def _recorded_reason(model):
     decline = model.band_table_decline("stellar", "spectrum_table")
     return None if decline is None else decline.reason

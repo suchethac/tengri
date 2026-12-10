@@ -169,7 +169,8 @@ ALLOWLIST: dict[str, str] = {
     ),
     "forward/sed_model.py::SEDModel._require_redshift_in_spectrum_table": (
         "a traced redshift cannot be compared with the table's range and is not checked "
-        "here; the catalog and batched entry points check their redshifts before tracing"
+        "here; the catalog entry point checks its redshifts before tracing, and the decline "
+        "rule keeps a prior wider than the table's range off the table"
     ),
     "observation/spectrum.py::_concrete_z_range": (
         "traced redshift with no static window -> ValueError at build naming the fix (a fixed "

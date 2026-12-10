@@ -369,7 +369,7 @@ def _project_stellar_on_lattice(
     sigma_v_kms,
     lines_rest: jnp.ndarray | None,
     z_window: tuple[float, float] | None,
-    lattice_window: tuple[float, int] | None,
+    lattice_window: tuple[float | jnp.ndarray | None, int] | None,
     conserving: bool,
     has_lyc_edge: bool,
     cal_coeffs: jnp.ndarray | None,
@@ -448,7 +448,7 @@ def project_spectrum_kernel_split(
     lsf_pad_pixels: int | None = None,
     nebular_lines: bool = True,
     z_window: tuple[float, float] | None = None,
-    lattice_window: tuple[float, int] | None = None,
+    lattice_window: tuple[float | jnp.ndarray | None, int] | None = None,
 ) -> jnp.ndarray:
     r"""Project a rest-frame SED to an observed spectrum with the #2519/#2526/#2589 kernel split.
 
@@ -1634,7 +1634,7 @@ class Observation:
         conserving: bool | None = None,
         observables_type=None,
         window_z: float | None = None,
-        lattice_window: tuple[float, int] | None = None,
+        lattice_window: tuple[float | jnp.ndarray | None, int] | None = None,
     ) -> dict[str, jnp.ndarray]:
         r"""Project an orchestrator :class:`ForwardState` into observable channels.
 

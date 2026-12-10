@@ -3353,13 +3353,38 @@ class SEDModel:
             and self.spec.get_distribution("redshift").is_fixed
         )
 
+    def _spectrum_table_z_range(self, cfg=None) -> tuple[float, float]:
+        """The redshift range ``(z_min, z_max)`` the spectrum table's cells span.
+
+        The one definition: the build, the decline rule and the refusal at predict all
+        read it. A redshift that is not a runtime input gives its single value; otherwise
+        the range is :func:`_z_table_range` of the primary table configuration (the
+        ``WavePrecomp`` when there is one, else the ``SpectrumPrecomp``), whose ``z_min``
+        and ``z_max`` override the prior bounds.
+
+        Parameters
+        ----------
+        cfg : SpectrumPrecomp or None
+            The spectrum table's configuration while it is being resolved; afterwards the
+            model's own is read.
+        """
+        dist = self.spec.get_distribution("redshift")
+        if not redshift_is_runtime(dist, self._catalog_z_range, self._z_runtime):
+            z = float(dist.bounds[0])
+            return z, z
+        return _z_table_range(self._spectrum_table_cfg(cfg), dist.bounds, self._catalog_z_range)
+
+    def _spectrum_table_cfg(self, cfg=None):
+        """The configuration that sets the spectrum table's redshift range (see above)."""
+        return self._approx_config_wave or cfg or self._approx_config_spec or SpectrumPrecomp()
+
     def _require_redshift_in_spectrum_table(self, params) -> None:
         """Refuse a spectrum from the table at a redshift outside the range it was built for.
 
-        The table's cells span the model's redshift range (the catalog range or the bounds
-        of the redshift prior); outside it the readout would return edge cells. Checked
-        for a concrete ``params["redshift"]`` only: a traced one cannot be inspected, and
-        the catalog and batched entry points check their redshifts before tracing.
+        The table's cells span :meth:`_spectrum_table_z_range`; outside it the readout
+        would return edge cells. Checked for a concrete ``params["redshift"]`` only: a
+        traced one cannot be inspected, and the catalog entry point checks its redshifts
+        before tracing. The decline rule keeps a prior wider than the range off the table.
 
         Raises
         ------
@@ -3371,8 +3396,7 @@ class SEDModel:
         z = params["redshift"]
         if isinstance(z, jax.core.Tracer):
             return
-        ends = _redshift_ends(self.spec, self._catalog_z_range)
-        z_lo, z_hi = min(ends), max(ends)
+        z_lo, z_hi = self._spectrum_table_z_range()
         z = np.asarray(z, dtype=np.float64)
         if np.any(z < z_lo) or np.any(z > z_hi):
             raise ValueError(
@@ -3457,7 +3481,7 @@ class SEDModel:
             widths.append(lsf_sigma_eff_kms(resolution, 0.0, 0.0))
         return float(min(np.min(np.asarray(width)) for width in widths))
 
-    def _spectrum_table_decline_reason(self, observation) -> str | None:
+    def _spectrum_table_decline_reason(self, observation, cfg=None) -> str | None:
         """Why the spectrum table cannot serve this spectrum channel, or ``None`` if it can.
 
         The one place the rule lives; :meth:`_spectrum_lut_serves_exactly` and
@@ -3493,6 +3517,19 @@ class SEDModel:
             return (
                 "a runtime redshift with no declared range; its lattice is built for a "
                 "redshift range"
+            )
+        ends = _redshift_ends(self.spec, self._catalog_z_range)
+        primary = self._spectrum_table_cfg(cfg)
+        if not np.all(np.isfinite(ends)) and None in (primary.z_min, primary.z_max):
+            return (
+                "a redshift prior with no finite bounds and no z_min and z_max to state "
+                "the table's range"
+            )
+        z_min, z_max = self._spectrum_table_z_range(cfg)
+        if min(ends) < z_min or max(ends) > z_max:
+            return (
+                f"redshifts from {min(ends):.6g} to {max(ends):.6g} with cells built for "
+                f"{z_min:.6g} to {z_max:.6g}; set z_min and z_max to cover the prior"
             )
         if self._spectrum_lut_needs_pixel_integral(observation):
             return None
@@ -3665,7 +3702,7 @@ class SEDModel:
                 "the lookup table carries the nebular family whole. Use the exact "
                 "path (approx=None) with Spectroscopy(nebular_lines=False)."
             )
-        reason = None if spectro is None else self._spectrum_table_decline_reason(observation)
+        reason = None if spectro is None else self._spectrum_table_decline_reason(observation, cfg)
         if reason is not None:
             import warnings
 
@@ -3969,6 +4006,7 @@ class SEDModel:
             self._approx = self._DEFAULT_APPROX
             # The catalog range is read before the tables are resolved: their gates judge
             # the pixels over the redshifts the model can take, not at the placeholder.
+            self._approx_config_wave = wave_cfgs[0] if wave_cfgs else None
             cz = wave_cfgs[0].catalog_z_range if wave_cfgs else None
             if cz is not None:
                 self._catalog_z_range = (float(cz[0]), float(cz[1]))
@@ -3977,7 +4015,6 @@ class SEDModel:
                 self._resolve_wave_precomp(wave_cfgs[0])
             if spec_cfgs:
                 self._resolve_spectrum_precomp(spec_cfgs[0], observation)
-            self._approx_config_wave = wave_cfgs[0] if wave_cfgs else None
             self._approx_config_feature = feat_cfgs[0] if feat_cfgs else None
             # Primary config: WavePrecomp drives the shared z-table / catalog
             # knobs when present (back-compat); else the SpectrumPrecomp (but only
@@ -11811,6 +11848,7 @@ class SEDModel:
         Synthesized per-model at :meth:`__init__` from observation
         contents; missing channels raise ``AttributeError`` on access.
         """
+        self._require_redshift_in_spectrum_table(params)
         if self.observation is None:
             raise ValueError(
                 "predict_observables requires an Observation. Build the "
@@ -13785,9 +13823,9 @@ class SEDModel:
                 spec_wave_obs = self.observation.spectroscopy.wave_obs
                 # Built into its own variable: a catalog Fixed placeholder is runtime,
                 # and the photometry spec above must survive (#2858).
+                z_min, z_max = self._spectrum_table_z_range()
                 if runtime_z:
                     cfg = self._approx_config or SpectrumPrecomp()
-                    z_min, z_max = _z_table_range(cfg, z_bounds, self._catalog_z_range)
                     spec_redshift_spec = {
                         "mode": "free",
                         "z_min": z_min,
@@ -13795,8 +13833,7 @@ class SEDModel:
                         "n_z": getattr(cfg, "n_z", 100),
                     }
                 else:
-                    spec_redshift_spec = {"mode": "fixed", "value": float(z_bounds[0])}
-                    z_min = z_max = float(z_bounds[0])
+                    spec_redshift_spec = {"mode": "fixed", "value": z_min}
                 from tengri.observation.spectrum import lattice_span
 
                 spec_lattice = lattice_span(

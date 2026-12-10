@@ -1254,14 +1254,16 @@ def _cumulative_flux(wave_rest, sed_rest, x):
 
 
 def _lattice_cell_integrals(wave_rest, sed_rest, nodes, h):
-    """Integrals of the piecewise-linear model over the lattice cells, without cancellation.
+    """Integrals of the piecewise-linear model over the lattice cells, for float32 too.
 
     For a cell ``[a, b]`` of width ``w`` the integral is ``w`` times the line through the
     model at ``a`` evaluated at mid-cell, plus ``0.5 * dslope * (b - x_j)**2`` for every
     model node ``x_j`` inside the cell. The width is ``a * expm1(h)``, not ``b - a``: in
     float32 that difference of two wavelengths carries a relative error of about 1e-3 per
-    cell, and a difference of cumulative sums more (#3149, #3500). The model is flat
-    outside its grid, as in :func:`_cumulative_flux`.
+    cell, and a difference of cumulative sums more (#3149, #3500). What remains in float32
+    is the placement of a model node inside its cell (measured 1.5e-6 in the median and up
+    to 7e-4 in a cell that holds a node). The model is flat outside its grid, as in
+    :func:`_cumulative_flux`.
     """
     lo, hi = wave_rest[0], wave_rest[-1]
     a = jnp.clip(nodes[:-1], lo, hi)
@@ -1728,7 +1730,7 @@ def project_spectrum(
     has_lyc_edge: bool = False,
     lsf_pad_pixels: int | None = None,
     z_window: tuple[float, float] | None = None,
-    lattice_window: tuple[float, int] | None = None,
+    lattice_window: tuple[float | jnp.ndarray | None, int] | None = None,
 ) -> jnp.ndarray:
     r"""Project a panchromatic model SED onto an observed-frame spectrum grid.
 
