@@ -189,7 +189,7 @@ def free_z_grid(ssp):
         ssp_data=ssp,
         observation=tengri.Observation(photometry=tengri.Photometry.from_names(BANDS)),
         sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "composite", "all_params": Fixed(DEFAULT)},
         igm={"type": "inoue", "all_params": Fixed(DEFAULT)},
         redshift=Uniform(6.0, 9.0),
     )

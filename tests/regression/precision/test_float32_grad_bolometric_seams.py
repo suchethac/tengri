@@ -111,7 +111,7 @@ _SEAM_MODELS = {
             "tau_bc": 0.0,
         },
         dust_emission={"type": "dale2014_cigale", "all_params": Fixed(DEFAULT)},
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "composite", "all_params": Fixed(DEFAULT)},
         agn={
             "type": "composable",
             "all_params": Fixed(DEFAULT),
