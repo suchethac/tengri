@@ -1365,7 +1365,7 @@ def interpolate_ionizing_seglum(
     log_z: float,
     log_age_yr: float,
 ) -> jnp.ndarray:
-    r"""Bilinearly interpolate the per-segment ionizing luminosities at (Z, age).
+    r"""Interpolate the per-segment ionizing luminosities at (Z, age): PCHIP in Z, linear in age.
 
     The **absolute** normalization that ``ionspec_logLratio1..3`` discards. Needed
     to combine several stellar populations into one effective ionizing spectrum:
@@ -1391,22 +1391,26 @@ def interpolate_ionizing_seglum(
 
     Notes
     -----
-    **JIT-compatible / differentiable**: yes. Uses the shared, ``-inf``-safe
-    :func:`_cell_fraction` (#1001) and the same clip + searchsorted bracketing as
-    :func:`interpolate_ionizing_params`, so the two always land on the same cell.
+    **JIT-compatible / differentiable**: yes. Uses :func:`read_met` for the metallicity
+    read and the shared, ``-inf``-safe :func:`_cell_fraction` (#1001) for the age weight.
+    The metallicity read is monotone PCHIP on the table's own nodes (C1 at SSP nodes),
+    and the age step is linear in log age. Each bracketing age column is held on its
+    first segment by :func:`_hold_nearest_photon` (#3573) before the read, so a
+    no-photon node does not enter it.
     """
     log_z_c = jnp.clip(log_z, ssp_lgmet[0], ssp_lgmet[-1])
     log_age_c = jnp.clip(log_age_yr, ssp_log_age_yr[0], ssp_log_age_yr[-1])
 
-    iz = jnp.clip(jnp.searchsorted(ssp_lgmet, log_z_c) - 1, 0, len(ssp_lgmet) - 2)
-    ia = jnp.clip(jnp.searchsorted(ssp_log_age_yr, log_age_c) - 1, 0, len(ssp_log_age_yr) - 2)
+    # Local import: stellar/__init__ imports this module (circular at package load).
+    from tengri.components.stellar.sps.met_pchip import read_met
 
-    fz = _cell_fraction(log_z_c, ssp_lgmet, iz)
+    ia = jnp.clip(jnp.searchsorted(ssp_log_age_yr, log_age_c) - 1, 0, len(ssp_log_age_yr) - 2)
     fa = _cell_fraction(log_age_c, ssp_log_age_yr, ia)
 
-    s00 = seglum_table[iz, ia]
-    s01 = seglum_table[iz, ia + 1]
-    s10 = seglum_table[iz + 1, ia]
-    s11 = seglum_table[iz + 1, ia + 1]
+    # Hold (#3573) each bracketing column on its first segment, then the age step and the
+    # metallicity read.
+    s_a, _ = _hold_nearest_photon(seglum_table[:, ia], seglum_table[:, ia, 0])
+    s_b, _ = _hold_nearest_photon(seglum_table[:, ia + 1], seglum_table[:, ia + 1, 0])
+    col = (1 - fa) * s_a + fa * s_b
 
-    return (1 - fz) * (1 - fa) * s00 + (1 - fz) * fa * s01 + fz * (1 - fa) * s10 + fz * fa * s11
+    return read_met(col, ssp_lgmet, log_z_c)

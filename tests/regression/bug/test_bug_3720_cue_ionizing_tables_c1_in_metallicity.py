@@ -78,13 +78,7 @@ def _pair_seg(table_s, k, log_age):
     "which",
     [
         "params",
-        pytest.param(
-            "seglum",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="#3720: interpolate_ionizing_seglum is still bilinear in log Z",
-            ),
-        ),
+        "seglum",
     ],
 )
 def test_a_derivative_in_log_z_is_continuous_at_nodes(which):
@@ -343,3 +337,25 @@ class TestMetallicityReadRule:
         assert np.isfinite(float(q))
         assert float(q) == pytest.approx(float(q_tab[12, node]), rel=1e-12)
         assert np.isfinite(float(jax.grad(read_q)(log_z)))
+
+
+def test_e_seglum_sentinel_node_does_not_drag_the_read():
+    table_s = np.asarray(_seglum_inputs()).copy()
+    bad = table_s.copy()
+    bad[2, 1, :] = -99.0  # no-photon node at age row 1, between real nodes 1 and 3
+    held = table_s.copy()
+    held[2, 1, :] = held[1, 1, :]  # nearest photon node, ties to the lower node
+    for z in (-0.5, -0.1):
+        got = np.asarray(
+            interpolate_ionizing_seglum(
+                jnp.asarray(bad), jnp.asarray(LG_MET), jnp.asarray(LOG_AGE), z, 7.5
+            )
+        )
+        ref = np.asarray(
+            interpolate_ionizing_seglum(
+                jnp.asarray(held), jnp.asarray(LG_MET), jnp.asarray(LOG_AGE), z, 7.5
+            )
+        )
+        assert np.all(np.isfinite(got))
+        assert np.all(got > -99.0)
+        np.testing.assert_allclose(got, ref, rtol=1e-12)
