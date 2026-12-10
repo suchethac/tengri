@@ -102,7 +102,7 @@ def test_trim_leaves_recently_used_entries(tmp_path):
 def test_trim_touches_only_cache_entries_in_the_directory(tmp_path):
     outside = tmp_path / "outside"
     outside.mkdir()
-    target_file = outside / "precious.txt"
+    target_file = outside / "precious"
     target_file.write_bytes(b"keep" * 1000)
     d = tmp_path / "cache"
     d.mkdir()
