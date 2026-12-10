@@ -385,7 +385,8 @@ def ingest_catalog(
                 f"treats such a band as absent, and lim_flag or observed_relative_error "
                 f"give such a band a meaning."
             )
-        absent_flux, _ = _convert_flux_unit(np.zeros_like(flux), np.zeros_like(err), flux_unit)
+        # The absent value the mask path stores (zeros, converted), so both routes agree.
+        absent_flux, _ = convert_flux_to_cgs(np.zeros_like(flux), np.zeros_like(err), flux_unit)
         presence = presence & ~bad
         flux = np.where(bad, absent_flux, flux)
         err = np.where(bad, 0.0, err)
