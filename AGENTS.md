@@ -10,7 +10,7 @@ Three facts frame everything below:
 
 - **The maintainer (`@suchethac`) merges.** Contributors open pull requests. Nobody
   else merges, pushes to `main`, force-pushes a shared branch or cuts a release.
-- **The code on `origin/main` is the truth.** If this file, an issue or a doc
+- **The code on `upstream/main` is the truth.** If this file, an issue or a doc
   disagrees with the code, check the code, then fix the text in the same PR.
 - **A rule here is a maintainer ruling.** Follow it without re-asking. A question
   it does not cover goes to the maintainer (section 11), and the answer is added to
@@ -36,7 +36,7 @@ changes are scoped, proven and landed here; that is sections 3 to 6.
 ## 2. Setup
 
 ```bash
-git clone https://github.com/suchethac/tengri.git && cd tengri
+gh repo fork suchethac/tengri --clone && cd tengri   # origin = your fork, upstream = this repository
 python -m venv .venv
 .venv/bin/pip install -e ".[dev]"
 export JAX_PLATFORMS=cpu          # Apple GPU (Metal) gives wrong test results; agents whose shell
@@ -50,8 +50,11 @@ export JAX_PLATFORMS=cpu          # Apple GPU (Metal) gives wrong test results; 
 - Tests that need a grid you do not have skip. A skip is not a pass: say in the PR
   which tests skipped on your machine (section 6).
 - Never set `JAX_ENABLE_X64=0` for pytest (`CLAUDE.md`, "Code style").
+- Contributors work from a fork. In every command below `upstream` is this
+  repository and `origin` is your fork, so the truth is `upstream/main`. Only
+  the maintainer has branches in this repository.
 - One clone is enough for one task at a time. Several agents working at once
-  each get their own git worktree of that clone, created from `origin/main`.
+  each get their own git worktree of that clone, created from `upstream/main`.
 
 ## 3. Route of a change
 
@@ -59,15 +62,15 @@ export JAX_PLATFORMS=cpu          # Apple GPU (Metal) gives wrong test results; 
    the open PRs that mention it. If someone else has claimed it, pick something else.
    An issue assigned to you is yours. Comment "taking this" before you start.
 2. **Check the issue is still true.** Open issues lag the code, and some are
-   already fixed on `main`. Reproduce the defect on current `origin/main`
+   already fixed on `main`. Reproduce the defect on current `upstream/main`
    and search `CHANGELOG.md` and `changelog.d/` for the issue number first.
 3. **Read the precedent.** Search closed PRs and issues in the same area before
    designing a fix. Many conventions that look odd were decided on purpose
    (section 8).
 4. **Scope the fix by mechanism** (section 4), then write the failing test, then
    the fix.
-5. **Branch from `origin/main`** (`fix/…`, `feat/…`, `docs/…`, `test/…`). Local
-   `main` is often behind; always `git fetch` and read `origin/main`.
+5. **Branch from `upstream/main`** (`fix/…`, `feat/…`, `docs/…`, `test/…`). Local
+   `main` is often behind; always `git fetch upstream` and read `upstream/main`.
 6. **Add a changelog fragment** if a user can see the change: `changelog.d/<slug>.md`,
    named after the branch, since the PR number does not exist yet. Never edit
    `CHANGELOG.md`.
@@ -76,30 +79,30 @@ export JAX_PLATFORMS=cpu          # Apple GPU (Metal) gives wrong test results; 
 8. **Fill the PR body with evidence** (section 5). Write one closing keyword per
    issue: `Closes #12, closes #13`. "Closes #12 and #13" closes only the first.
 9. **Stay with the PR.** Read the CI result for the exact head SHA, answer review
-   comments, rebase on `origin/main` when asked. The maintainer merges.
+   comments, rebase on `upstream/main` when asked. The maintainer merges.
 
 ### Filing an issue
 
 Search first (`gh issue list --search "<words>" --state all`); add to an existing
 issue instead of opening a second one. A bug issue carries a minimum reproducer,
-expected against actual output with numbers, the commit of `origin/main` it was
+expected against actual output with numbers, the commit of `upstream/main` it was
 run on, the versions `CONTRIBUTING.md` asks for, and the file and line of the
 suspected cause if you found it. One mechanism per issue.
 
 ```bash
-gh issue create --title "Cue neb_fesc has no effect on LyC" \
-  --label bug --label area:nebular --label silent-failure --body-file issue.md
+gh issue create --repo suchethac/tengri --title "Cue neb_fesc has no effect on LyC" \
+  --body-file issue.md   # first line: "Labels: bug, area:nebular, silent-failure"
 ```
 
 ### Opening the pull request
 
 ```bash
-git fetch origin
-git switch -c fix/short-description origin/main
+git fetch upstream
+git switch -c fix/short-description upstream/main
 # ... test first, then the fix, then changelog.d/<slug>.md ...
 git push -u origin fix/short-description
-gh pr create --base main --title "fix: what is now right" \
-  --label bug --label area:nebular --body-file pr.md      # body follows the PR template
+gh pr create --repo suchethac/tengri --base main --title "fix: what is now right" \
+  --body-file pr.md      # body follows the PR template; its first line is "Labels: bug, area:nebular"
 gh pr checks --watch                                      # the verdict for this head SHA
 ```
 
@@ -112,8 +115,9 @@ are never committed.
 
 Every issue and every PR is labelled. Take at least one `area:*` label, one kind
 label, and every failure-class label that applies; an issue that spans areas
-takes several `area:*` labels. From a fork you cannot apply labels: write the
-ones you want on the first line of the body and the maintainer applies them.
+takes several `area:*` labels. From a fork you cannot apply labels to a PR or to an issue: write the ones you
+want on the first line of the body (`Labels: bug, area:nebular`) and the
+maintainer applies them. Leave "Allow edits by maintainers" on.
 The reasoning and worked examples are in `CLAUDE.md` ("Issue / PR labels").
 
 | Group | Labels |
@@ -210,10 +214,10 @@ A claim without its evidence is treated as not made.
 The maintainer's rule is diff-scoped evidence (rulings of 2026-11-01 and
 2026-11-16): run what the diff can affect, say what you ran, and let CI run the
 tier for the diff. A full local `pytest tests/` before every PR is not required,
-and a red test that also fails on `origin/main` does not block your PR (report it
+and a red test that also fails on `upstream/main` does not block your PR (report it
 and check whether an issue exists).
 
-| Diff touches | Run locally, on the branch merged with `origin/main` |
+| Diff touches | Run locally, on the branch merged with `upstream/main` |
 |---|---|
 | docs only | the `lint` and `smoke` steps (the two `sed` commands in the PR template print them); the Sphinx build if a docstring or published page changed |
 | tests only | the changed test files, plus `ruff check src/ tests/` and `ruff format --check src/ tests/` |
