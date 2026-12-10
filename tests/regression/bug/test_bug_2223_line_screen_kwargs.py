@@ -84,7 +84,7 @@ def observation():
     )
 
 
-def _build_model(ssp_bare, observation, *, dust, redshift=0.05, neb=True):
+def _build_model(ssp_bare, observation, *, dust, redshift=0.05, neb=True, combine=None):
     """Two-component dusty model, Cue nebular backend, #1867-style fixture."""
     kwargs = dict(
         ssp_data=ssp_bare,
@@ -102,6 +102,8 @@ def _build_model(ssp_bare, observation, *, dust, redshift=0.05, neb=True):
     )
     if neb:
         kwargs["neb"] = {"type": "cue", "all_params": Fixed(DEFAULT)}
+        if combine is not None:
+            kwargs["neb"]["ionizing_combine"] = combine
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return SEDModel.build(**kwargs)
@@ -382,10 +384,13 @@ def test_fallback_is_actually_exercised_by_fast_nebular(ssp_bare, observation, m
     independent Q_H-linear reconstruction of the intrinsic luminosity, itself
     only approximate at coarse ``n_grid``) against the exact forward path.
     """
+    # Composite: the 1e-10 transmission identity is the composite grid's; the per-age
+    # grid is approximate at ~2e-7 and carries its own bound.
     model = _build_model(
         ssp_bare,
         observation,
         dust=_dust_group("kriek_conroy", **{"dust_delta": Fixed(-0.5)}),
+        combine="composite",
     )
     if not hasattr(model, "enable_fast_nebular"):  # pragma: no cover - defensive
         pytest.skip("SEDModel.enable_fast_nebular is not available")
