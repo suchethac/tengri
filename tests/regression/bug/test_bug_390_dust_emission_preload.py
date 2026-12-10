@@ -10,16 +10,29 @@ lazy state with monkeypatch, so the outcome does not depend on what ran before.
 
 from __future__ import annotations
 
+import functools
+
+import jax
+import jax.numpy as jnp
 import numpy as np
 import pytest
 
 from tengri.components.dust.emission import emission
+from tengri.utils.sed_quantities import LOG10_L_SUN
 
 pytestmark = pytest.mark.regression_bug
 
 # Rest-frame grid [Angstrom] and absorbed luminosity [Lsun] for the SED comparison.
 _WAVE = np.geomspace(1e3, 1e6, 40)
 _L_ABSORBED = 1.0
+# log_L_ir [erg/s] of that luminosity, passed by keyword as the dust component does.
+# Only dh02_ce01 needs it; the other templates take it through ``**_kwargs``.
+_LOG_L_IR = LOG10_L_SUN
+
+
+def _sed(fn, log_l_ir=_LOG_L_IR) -> np.ndarray:
+    """Evaluate a registry emission model at the comparison luminosity."""
+    return np.asarray(fn(_WAVE, _L_ABSORBED, log_L_ir=log_l_ir))
 
 
 @pytest.mark.parametrize(
@@ -57,25 +70,7 @@ _LAZY_WRAPPERS = {name: fn for name, fn in emission.DUST_EMISSION_MODELS.items()
 #: under the canonical name; ``test_alias_shares_canonical_wrapper`` pins the sharing.
 _ALIASES = {"dl07": "draine_li2007", "dl14": "draine_li2014"}
 
-#: Parked: ``preload_emission_model`` leaves the slot on its wrapper and does not
-#: record the name, because the DL14 wrapper neither swaps its slot nor calls
-#: ``_resolved.add``. The #390 trap stays open for this model.
-_PARKED_NOT_REPLACED = {
-    "draine_li2014": "DL14 wrapper never replaces its slot or records the name",
-}
-
-#: Parked: the preload dummy call ``(wave, 1.0)`` omits the required ``log_L_ir``
-#: argument of the dh02_ce01 template (the shape is selected by L_IR), and the
-#: preload suppresses only OSError and KeyError, so the TypeError escapes.
-_PARKED_RAISES = {
-    "dh02_ce01": "dummy call omits the required log_L_ir, TypeError not suppressed",
-}
-
-SWEEP_NAMES = sorted(
-    name
-    for name in _LAZY_WRAPPERS
-    if name not in _ALIASES and name not in _PARKED_NOT_REPLACED and name not in _PARKED_RAISES
-)
+SWEEP_NAMES = sorted(name for name in _LAZY_WRAPPERS if name not in _ALIASES)
 
 
 def _isolate(monkeypatch) -> None:
@@ -109,11 +104,11 @@ def test_preload_matches_first_call_through_lazy_path(monkeypatch, name):
     """
     _isolate(monkeypatch)
     _reset_lazy_state()
-    lazy_sed = np.asarray(emission.DUST_EMISSION_MODELS[name](_WAVE, _L_ABSORBED))
+    lazy_sed = _sed(emission.DUST_EMISSION_MODELS[name])
 
     _reset_lazy_state()
     _assert_preload_resolves(name)
-    preloaded_sed = np.asarray(emission.DUST_EMISSION_MODELS[name](_WAVE, _L_ABSORBED))
+    preloaded_sed = _sed(emission.DUST_EMISSION_MODELS[name])
 
     assert np.all(np.isfinite(lazy_sed)) and np.any(lazy_sed > 0.0)
     np.testing.assert_allclose(preloaded_sed, lazy_sed, rtol=1e-12, atol=0.0)
@@ -153,26 +148,33 @@ def test_alias_shares_canonical_wrapper(alias, canonical):
     assert _LAZY_WRAPPERS[alias] is _LAZY_WRAPPERS[canonical]
 
 
-@pytest.mark.parametrize("name", sorted(_PARKED_NOT_REPLACED))
-def test_parked_model_still_fails_to_resolve(monkeypatch, name):
-    """Parked (see ``_PARKED_NOT_REPLACED``): the preload still leaves the wrapper in place.
+def _fresh_dl14_cache(monkeypatch) -> None:
+    """Give the DL14 loader an empty ``functools.cache``, restored at teardown."""
+    monkeypatch.setattr(
+        emission, "_load_dl14_fn", functools.cache(emission._load_dl14_fn.__wrapped__)
+    )
 
-    When this starts failing, the model resolves: remove it from the parked set.
+
+@pytest.mark.parametrize("name", ["draine_li2014", "dale2014"])
+def test_first_call_under_jit_leaves_no_tracer(monkeypatch, name):
+    """A first call made inside ``jax.jit`` leaves no tracer for later eager calls.
+
+    The lazy loader builds its template arrays under ``ensure_compile_time_eval``, so
+    the SED of a call made after the trace equals the eager SED. ``dale2014`` (the generic
+    loader) is the positive control; ``draine_li2014`` has its own wrapper and cache.
     """
     _isolate(monkeypatch)
+    _fresh_dl14_cache(monkeypatch)
     _reset_lazy_state()
-    emission.preload_emission_model(name)
-    assert emission.DUST_EMISSION_MODELS[name] is _LAZY_WRAPPERS[name]
-    assert name not in emission._resolved
+    eager_sed = _sed(emission.DUST_EMISSION_MODELS[name])
 
-
-@pytest.mark.parametrize("name", sorted(_PARKED_RAISES))
-def test_parked_model_preload_still_raises(monkeypatch, name):
-    """Parked (see ``_PARKED_RAISES``): the preload still raises instead of resolving.
-
-    When this starts failing, the preload succeeds: remove the model from the parked set.
-    """
-    _isolate(monkeypatch)
     _reset_lazy_state()
-    with pytest.raises(TypeError, match="log_L_ir"):
-        emission.preload_emission_model(name)
+    _fresh_dl14_cache(monkeypatch)
+    jitted = jax.jit(
+        lambda log_l_ir: emission.DUST_EMISSION_MODELS[name](_WAVE, _L_ABSORBED, log_L_ir=log_l_ir)
+    )
+    traced_sed = np.asarray(jitted(jnp.asarray(_LOG_L_IR)))
+    later_sed = _sed(emission.DUST_EMISSION_MODELS[name])
+
+    np.testing.assert_allclose(traced_sed, eager_sed, rtol=1e-12, atol=0.0)
+    np.testing.assert_allclose(later_sed, eager_sed, rtol=1e-12, atol=0.0)

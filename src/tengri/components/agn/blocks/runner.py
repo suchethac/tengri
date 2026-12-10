@@ -74,7 +74,7 @@ from tengri.components.agn._params import (
 from tengri.components.agn._phys import COS_INC_ISOTROPIC_REFERENCE
 from tengri.components.agn._publication import log10_emitted_bolometric
 from tengri.components.agn._skirtor_agnfitter_sightline import resolve_retired_incl_skirtor
-from tengri.components.agn.blocks._grahsp_recipe import grahsp_recipe_log_l5100
+from tengri.components.agn.blocks._grahsp_recipe import GRAHSP_DISC_BLOCKS, grahsp_recipe_log_l5100
 from tengri.components.agn.blocks._grid_support import (
     block_grid_support,
     describe_clipping,
@@ -1234,7 +1234,31 @@ agn_torus_block, agn_attenuation_block : str
     # path except the CIGALE R-tie (which rebuilds it from the library); it lets
     # the polar-dust ledger below reference the disc on a fixed grid.
     _disc_scalar = 1.0
-    if _conserve_via_debit:
+    # A GRAHSP disc with the GRAHSP lines and FeII (the recipe's own l5100 normalization) is
+    # already at its share ``s`` of L_bol above the cut, with the lines at ``1 - s``. The
+    # closed-form share is valid only for that full set of GRAHSP stages.
+    _grahsp_recipe_closes = (
+        agn_disc_block in GRAHSP_DISC_BLOCKS
+        and agn_nlr_block == "grahsp"
+        and agn_blr_block == "grahsp"
+        and agn_feii_block == "grahsp"
+    )
+    if _conserve_via_debit and _grahsp_recipe_closes:
+        # Debit the torus from the disc's share: disc = (s - t) L, so the scalar on the
+        # normalized disc is 1 - t/s. A torus above the share is clipped to it (the disc
+        # cannot go negative), as the line bound does for ordinary discs below.
+        _closed_share = DISC_POWER_BLOCKS[agn_disc_block]
+        _disc_share = jnp.maximum(
+            _closed_share(
+                agn_log_lbol_eval, **_closed_templates(_closed_share, disc_templates), **params
+            ),
+            representable_denominator(1e-30),
+        )
+        _torus_frac = jnp.minimum(_torus_frac, _disc_share)
+        params = {**params, "agn_torus_frac": _torus_frac}
+        _disc_scalar = 1.0 - _torus_frac / _disc_share
+        L_lambda_disc = _disc_intrinsic * _disc_scalar
+    elif _conserve_via_debit:
         L_lambda_disc = L_lambda_disc * (1.0 - _torus_frac)
         _disc_scalar = 1.0 - _torus_frac
     # The torus debit alone: the unemitted K&D remainder takes no line-energy debit (#3015).
@@ -1405,8 +1429,10 @@ agn_torus_block, agn_attenuation_block : str
     # dimming. Scoped to "conserving": cigale_joint follows CIGALE (nebular added
     # separately, allocation-conserving) and independent keeps each component on
     # its own luminosity scale. Excludes only the self-normalized bundled
-    # templates (grahsp/qsogen carry disc+torus+lines in one template); NOT
-    # ``torus="none"``, whose disc and lines are still real ledger emission.
+    # templates (grahsp/qsogen carry disc+torus+lines in one template) and a GRAHSP
+    # disc with its GRAHSP lines, whose recipe normalization already removed the
+    # lines (``_grahsp_recipe_closes``); NOT ``torus="none"``, whose disc and lines
+    # are still real ledger emission.
     # E_disc guards a zero/near-zero disc (e.g. agn_disc_block="none") so the
     # ratio never blows up.
     # With no line block selected the debit is exactly zero, so the disc energy is not
@@ -1470,6 +1496,7 @@ agn_torus_block, agn_attenuation_block : str
         _agn_norm == "conserving"
         and agn_torus_block not in ("grahsp", "grahsp_mn12", "qsogen")
         and _has_lines
+        and not _grahsp_recipe_closes  # the recipe normalization already removed the lines
     ):
         # The disc energy is measured on the fixed budget grid. The debit is a ratio of
         # bolometric integrals and must not move with where the caller's grid starts.

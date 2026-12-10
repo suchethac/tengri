@@ -187,7 +187,9 @@ AGN_NORM_POLICIES: dict[str, str] = {
     ),
     "conserving": (
         "Disc debited by the reprocessed fraction so disc(1-f)+torus(f) "
-        "conserves L_bol for every torus. Reproduces the monolithic models."
+        "conserves L_bol for every torus. Reproduces the monolithic models. "
+        "A GRAHSP disc with its GRAHSP lines is debited from its recipe share "
+        "instead: disc (s - t) L_bol, lines (1 - s) L_bol, torus t L_bol."
     ),
     "independent": (
         "Each component on its own luminosity scale; no cross-block energy "

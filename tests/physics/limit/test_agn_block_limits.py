@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import inspect
 
+import jax.numpy as jnp
 import numpy as np
 import pytest
 
@@ -28,9 +29,12 @@ from tengri.components.agn.blocks._protocol import (
     AGN_BLOCKS,
     DISC_POWER_BLOCKS,
     TORUS_ANISOTROPY_BLOCKS,
+    collect_block_templates,
 )
-from tengri.components.agn.blocks.runner import _SELF_CONTAINED_TORI
+from tengri.components.agn.blocks.runner import _SELF_CONTAINED_TORI, composable_agn_l_nu
+from tengri.components.agn.grahsp.bolometric import BBB_BOL_CUT_NM
 from tengri.utils.physics_constants import C_AA, L_SUN
+from tests._data_skip import requires_grahsp
 
 _L = 11.0
 # Å. Reaches the ADAF hard tail (1e-4 Å) and the radio (1e14 Å); a grid stopping at 0.01 Å
@@ -47,8 +51,9 @@ _TORUS_NAMES = [m["name"] for m in tengri.list_agn_blocks(category="torus")]
 _DISCS = [n for n in _DISC_NAMES if n != _NULL]
 _TORI = [n for n in _TORUS_NAMES if n != _NULL]
 
-# Disc power registered with an unrelated normalization (the GRAHSP share of the full recipe,
-# disc plus lines plus FeII): the standalone disc spectrum is not normalized to it.
+# GRAHSP discs: the registered power is the disc's share of the full recipe's BBB side (disc
+# plus lines plus FeII, all above the 91.1753 nm cut), not of L_bol. The standalone disc
+# normalizes to L_bol above that cut, so it is tested there in the two GRAHSP tests below.
 _FULL_RECIPE_POWER = frozenset(GRAHSP_DISC_BLOCKS)
 # Disc documented to integrate to L_bol with no power registry entry (disc.py: "normalized to the
 # requested bolometric luminosity").
@@ -166,16 +171,65 @@ def test_disc_integrates_to_its_declared_power(seds, name):
     )
 
 
+# GRAHSP's bolometric is the power above upstream's 91.1753 nm cut (grahsp/bolometric.py). The
+# sub-cut share is published as log_L_agn_bol_ionizing, so a full-range integral exceeds L_bol.
+# The grid starts on the cut, so the cut is a node, and runs to 1e10 A, past the disc's support.
+_GRAHSP_WAVE = np.geomspace(10.0 * BBB_BOL_CUT_NM, 1.0e10, 150_000)
+
+
+def _power_nu(l_nu, wave):
+    """Frequency integral of L_nu [erg/s] over a grid, trapezoid in ln nu."""
+    nu = C_AA / np.asarray(wave)
+    return float(-np.trapezoid(np.asarray(l_nu) * nu, np.log(nu)))
+
+
+@requires_grahsp
 @pytest.mark.conservation
 @pytest.mark.parametrize("name", sorted(_FULL_RECIPE_POWER))
-def test_grahsp_standalone_disc_is_not_its_declared_share(seds, name):
-    """The GRAHSP declared power is the share of the full recipe, not of the bare disc.
+def test_grahsp_disc_alone_integrates_to_l_bol_above_the_cut(name):
+    """A GRAHSP disc with no recipe l5100 radiates L_bol above 91.1753 nm.
 
-    Asserts the gap is real, so this exemption cannot go stale.
+    The disc normalizes its own bolometric above the cut, so the declared share (a fraction of
+    the full recipe) is not its integral; that is checked in the next test.
     """
-    target = _declared_fraction(name) * 10.0**_L * L_SUN
-    got = _bolometric_power(seds[("disc", name)]["ref_cos"])
-    assert abs(got / target - 1.0) > 0.1, (name, got, target)
+    lam = np.asarray(AGN_BLOCKS["disc"][name](_GRAHSP_WAVE, agn_log_lbol=_L))
+    l_nu = lam * _GRAHSP_WAVE**2 / C_AA
+    assert _power_nu(l_nu, _GRAHSP_WAVE) == pytest.approx(10.0**_L * L_SUN, rel=_RTOL_POWER)
+
+
+@requires_grahsp
+@pytest.mark.conservation
+@pytest.mark.parametrize("name", sorted(_FULL_RECIPE_POWER))
+def test_grahsp_recipe_disc_share_closes_l_bol_above_the_cut(name):
+    """The default-policy GRAHSP recipe emits L_bol above the cut, with the disc at its share.
+
+    The recipe sets one l5100 for disc, NLR, BLR and FeII, so the disc piece is the declared
+    share of L_bol (DISC_POWER_BLOCKS) and the lines are the rest. The debiting policies and
+    the torus debits are asserted in tests/physics/conservation/test_grahsp_recipe_closes.py.
+    """
+    sel = {
+        "agn_disc_block": name,
+        "agn_nlr_block": "grahsp",
+        "agn_blr_block": "grahsp",
+        "agn_feii_block": "grahsp",
+        "agn_torus_block": "none",
+        "agn_attenuation_block": "none",
+    }
+    templates = collect_block_templates(
+        {k[len("agn_") : -len("_block")]: v for k, v in sel.items()}
+    ).templates
+    sed, comps = composable_agn_l_nu(
+        jnp.asarray(_GRAHSP_WAVE),
+        _L,
+        return_components=True,
+        template_state=templates,
+        strict_keys=False,
+        **sel,
+    )
+    budget = 10.0**_L * L_SUN
+    assert _power_nu(sed, _GRAHSP_WAVE) == pytest.approx(budget, rel=_RTOL_POWER)
+    disc = _power_nu(comps["disc"], _GRAHSP_WAVE)
+    assert disc == pytest.approx(_declared_fraction(name) * budget, rel=_RTOL_POWER)
 
 
 @pytest.mark.conservation
