@@ -605,9 +605,10 @@ def get_internal_params(params, param_map, spec, has_field, *, strict_unknown_pa
 def _recognized_param_keys(param_map):
     """Set of keys ``params`` may legally contain for a given param_map.
 
-    Combines public names, short-form aliases, latent-vector slots, array-data
-    inputs (tabulated SFH, metallicity history), and internal names (for
-    backwards compat). Pure-Python; cheap enough to call per predict.
+    Combines public names, short-form aliases, latent-vector slots and array-data
+    inputs (tabulated SFH, metallicity history). Internal names are not
+    recognized: the translation reads only public names, so an internal name
+    would be silently ignored. Pure-Python; cheap enough to call per predict.
     """
     recognized = set(param_map.keys())
     recognized.update(_REVERSE_ALIASES.values())
@@ -618,7 +619,6 @@ def _recognized_param_keys(param_map):
     # ``sfh_t_gyr``/``sfh_sfr`` above (the "table" family has no declared
     # registry params -- the table IS the SFH).
     recognized.update({"sfh_table_age_gyr", "sfh_table_log_total_mass"})
-    recognized.update(int_name for _, (int_name, _, _) in param_map.items())
     return recognized
 
 

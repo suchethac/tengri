@@ -264,8 +264,9 @@ def measure_jit_and_runtime(
             assert np.all(np.isfinite(np.asarray(value))), f"non-finite parameter {name}"
         losses = posterior_jit.loss_history
         if method == "map" and losses is not None and len(losses) >= 2:
-            assert float(losses[-1]) < float(losses[0]), (
-                f"MAP loss did not decrease: {float(losses[0]):.6g} -> {float(losses[-1]):.6g}"
+            final = float(posterior_jit.diagnostics["final_loss"])
+            assert final < float(losses[0]), (
+                f"MAP loss did not decrease: {float(losses[0]):.6g} -> {final:.6g}"
             )
 
     return result

@@ -199,7 +199,7 @@ def _as_posterior_like(fitter: Any, init_from: Any) -> Any:
         free = list(getattr(fitter.spec, "free_params", ()))
         try:
             fixed = set(fitter.spec.get_fixed_values())
-        except Exception:
+        except (AttributeError, TypeError, ValueError):
             fixed = set()
         known = set(free) | fixed | {"psd_xi"}
 
@@ -345,7 +345,16 @@ def _prewarm_forward(fitter: Any) -> None:
         for name, value in fitter._fixed_values.items():
             sample_params[name] = float(value)
         fitter.model.predict_photometry(sample_params)
-    except Exception:
+    except (
+        ArithmeticError,
+        AttributeError,
+        KeyError,
+        NotImplementedError,
+        OSError,
+        RuntimeError,
+        TypeError,
+        ValueError,
+    ):
         # Pre-warm is a soft guarantee; the real path will surface
         # any genuine failure with a richer traceback.
         logger.debug("Forward pre-warm skipped", exc_info=True)

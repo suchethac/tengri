@@ -349,6 +349,14 @@ class TestProfileMassPosteriorIdentityPIT:
             label="minimal (8 filters, SNR=30)",
         )
 
+    @pytest.mark.xfail(
+        strict=False,
+        reason=(
+            "#3698: known-flaky, sampler variance. Same commit 556d9041e: CI run "
+            "48385687719 FAIL (n=500, KS 0.0841, p=0.0016), CI run 48385696313 PASS "
+            "(n=600, KS 0.0336, p=0.4961). Fix: pool more seeds, no threshold change"
+        ),
+    )
     def test_pit_uniformity_sparse_model(self, ssp_data_fsps):
         """PIT test on the sparse (3-filter) model with low SNR.
 

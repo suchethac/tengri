@@ -452,6 +452,9 @@ def _add_observation_channels(args, obs, model, line_flux_data, line_model_sigma
         line_flux_data if line_flux_data is not None else getattr(obs, "line_fluxes", None)
     )
     if line_flux_cfg is not None:
+        from tengri.observation.eline_marginalization import refuse_ambiguous_declared_lines
+
+        refuse_ambiguous_declared_lines(obs, line_flux_cfg.wavelengths)
         args["line_flux_obs"] = line_flux_cfg.fluxes
         args["line_flux_err"] = line_flux_cfg.errors
         args["line_flux_waves"] = line_flux_cfg.wavelengths
