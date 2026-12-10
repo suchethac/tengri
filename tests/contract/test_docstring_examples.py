@@ -11,6 +11,7 @@ from __future__ import annotations
 import ast
 import doctest
 import importlib
+import json
 import os
 import subprocess
 import sys
@@ -74,18 +75,28 @@ def test_docstring_tengri_imports_resolve(module_name):
     assert _broken_tengri_imports(module_name) == []
 
 
-#: Runs one module's docstring examples and prints the failure count. It runs in a fresh
-#: interpreter: an example may mutate process-wide state (``register_agn_block``'s example
-#: registers ``"example_torus"`` into ``AGN_BLOCKS``), and in-process that leaked into every
-#: later test on the same worker (the menu-grammar and torus-support contracts).
+#: Runs one module's docstring examples in a fresh interpreter, then prints the AGN block
+#: names the run added to ``AGN_BLOCKS`` (a JSON list) and the failure count. An example may
+#: mutate process-wide state, so the registry is compared before and after within the run.
 _RUN_DOCTESTS = """
-import doctest, importlib, sys
+import doctest, importlib, json, sys
+from tengri.components.agn.blocks._protocol import AGN_BLOCKS
+
+def _block_names():
+    return {(cat, name) for cat, blocks in AGN_BLOCKS.items() for name in blocks}
+
+before = _block_names()
 module = importlib.import_module(sys.argv[1])
 runner = doctest.DocTestRunner(optionflags=doctest.ELLIPSIS)
 for test in doctest.DocTestFinder().find(module):
     runner.run(test, out=lambda _text: None)
+print(json.dumps(sorted(f"{cat}/{name}" for cat, name in _block_names() - before)))
 print(runner.failures)
 """
+
+#: Blocks each module's examples are meant to register. ``register_agn_block``'s example in
+#: ``_protocol`` registers ``torus/example_torus`` on purpose; any other added block is a leak.
+_EXPECTED_BLOCK_LEAKS = {"tengri.components.agn.blocks._protocol": ["torus/example_torus"]}
 
 
 @pytest.mark.parametrize("module_name", TOUCHED_MODULES)
@@ -98,19 +109,12 @@ def test_docstring_examples_pass(module_name):
         env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)},
     )
     assert out.returncode == 0, f"{module_name}: doctest runner crashed\n{out.stderr[-2000:]}"
-    failures = int(out.stdout.strip().splitlines()[-1])
+    lines = out.stdout.strip().splitlines()
+    failures = int(lines[-1])
     assert failures == 0, f"{failures} failing docstring example(s) in {module_name}"
-
-
-def test_docstring_examples_leave_no_registry_behind():
-    """Running the examples must not change this process's registries (#3452 leak)."""
-    from tengri.components.agn.blocks._protocol import AGN_BLOCKS
-
-    before = {cat: set(blocks) for cat, blocks in AGN_BLOCKS.items()}
-    for module_name in TOUCHED_MODULES:
-        test_docstring_examples_pass(module_name)
-    after = {cat: set(blocks) for cat, blocks in AGN_BLOCKS.items()}
-    assert after == before
+    leaked = json.loads(lines[-2])
+    expected = _EXPECTED_BLOCK_LEAKS.get(module_name, [])
+    assert leaked == expected, f"{module_name}: AGN_BLOCKS changed by the examples: {leaked}"
 
 
 def test_package_doctest_collection_does_not_raise():
