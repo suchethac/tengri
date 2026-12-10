@@ -73,16 +73,30 @@ def _fwd(model):
     return ForwardModel.build(sed=model, observation=model.observation)
 
 
-def _flux(model):
+def _params(model):
     fixed = model.spec.get_distribution("sigma_v_kms").is_fixed
-    params = {} if fixed else {"sigma_v_kms": 150.0}
-    return np.asarray(model.predict_spectrum(params), dtype=float)
+    return {} if fixed else {"sigma_v_kms": 150.0}
+
+
+def _flux(model):
+    return np.asarray(model.predict_spectrum(_params(model)), dtype=float)
 
 
 def _fit(model, *, data_type="spectroscopy", **kwargs):
     flux = _flux(model)
-    noise = np.full(flux.shape, 0.05 * np.max(np.abs(flux)))
-    return Fitter(_fwd(model), flux, noise, data_type=data_type, **kwargs)
+    if data_type == "joint":
+        phot = np.asarray(model.predict_photometry(_params(model)), dtype=float)
+        data = np.concatenate([phot, flux])
+        noise = np.concatenate(
+            [
+                np.full(phot.shape, 0.05 * np.max(np.abs(phot))),
+                np.full(flux.shape, 0.05 * np.max(np.abs(flux))),
+            ]
+        )
+    else:
+        data = flux
+        noise = np.full(flux.shape, 0.05 * np.max(np.abs(flux)))
+    return Fitter(_fwd(model), data, noise, data_type=data_type, **kwargs)
 
 
 # (a) fixed sigma_v, point pixels: auto engages the spectrum LUT ---------------
