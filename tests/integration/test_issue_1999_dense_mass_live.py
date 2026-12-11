@@ -147,7 +147,7 @@ def test_probe_is_load_bearing(monkeypatch):
         seen_steps.append(float(step))
         return jnp.asarray(next(verdicts))
 
-    monkeypatch.setattr(_shared, "_probe_nuts_stability_jit", _forced_probe)
+    monkeypatch.setattr(_shared, "_probe_divergence_fraction", _forced_probe)
 
     sed_model, forward, flux, noise = _build_forward_and_data(noise_seed=1)
     posterior = forward.fit(
