@@ -92,8 +92,7 @@ CASES = (
         UV_TO_MIR,
         0.05,
         seeds=(0, 1),
-        baseline=Baseline(cpu_seconds=4081.9, peak_rss_gb=5.10, map_iters=76),
-        fit_xfail_issue=3720,
+        baseline=Baseline(cpu_seconds=716.3, peak_rss_gb=4.41, map_iters=79),
         posterior_xfail_issue=3719,
     ),
     UseCase(
