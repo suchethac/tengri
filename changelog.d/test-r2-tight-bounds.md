@@ -1,0 +1,2 @@
+Changed
+- **Contract tests: tolerances tightened to measured values (test-only).** The attenuation LUT bound is 2e-3 (was 5e-3; worst measured 1.04e-3), the AGN own-convention bounds are 2e-6 and 3e-6 (were 1e-5), the AGN cell-center check is 3e-14 (was the 1e-3 production gate), and a fixed 3e-6 bound is added for the alpha/Fe LUT arms. The dust-law sub-band reads are counted exactly per node set.
