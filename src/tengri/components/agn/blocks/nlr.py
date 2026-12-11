@@ -130,15 +130,14 @@ def nlr_analytic_block(
     """
     del l5100_disc
     wave_aa = jnp.asarray(wavelength)
-    l_disc_bol_erg = 10.0**agn_log_lbol * _L_SUN_ERG
     L_nu = compute_nlr_sed(
         wave_aa,
-        l_disc_bol_erg=l_disc_bol_erg,
+        log10_l_disc_bol_erg=jnp.asarray(agn_log_lbol) + _LOG10_L_SUN_ERG,
         covering_fraction=agn_nlr_cf,
         fwhm_kms=agn_nlr_fwhm_kms,
         line_efficiency=agn_nlr_line_efficiency,
     )
-    L_lambda = L_nu * _C_AA_PER_S / wave_aa**2
+    L_lambda = L_nu * (_C_AA_PER_S / wave_aa**2)
     return jnp.zeros_like(L_lambda), L_lambda
 
 
@@ -230,10 +229,9 @@ def nlr_feltre_block(
     """
     del l5100_disc
     wave_aa = jnp.asarray(wavelength)
-    l_disc_bol_erg = 10.0**agn_log_lbol * _L_SUN_ERG
     L_nu = compute_nlr_sed_feltre(
         wave_aa,
-        l_disc_bol_erg=l_disc_bol_erg,
+        log10_l_disc_bol_erg=jnp.asarray(agn_log_lbol) + _LOG10_L_SUN_ERG,
         covering_fraction=agn_nlr_cf,
         fwhm_kms=agn_nlr_fwhm_kms,
         alpha_pl=agn_nlr_alpha_pl,
@@ -242,7 +240,7 @@ def nlr_feltre_block(
         neb_logZ_gas=agn_nlr_logZ,
         xi_d=agn_nlr_xi_d,
     )
-    L_lambda = L_nu * _C_AA_PER_S / wave_aa**2
+    L_lambda = L_nu * (_C_AA_PER_S / wave_aa**2)
     return jnp.zeros_like(L_lambda), L_lambda
 
 
@@ -296,10 +294,6 @@ def nlr_cue_block(
     """
     del l5100_disc
     wave_aa = jnp.asarray(wavelength)
-    # log10(l_disc_bol_erg), not 10.0**agn_log_lbol * _L_SUN_ERG: a real AGN
-    # has l_disc_bol_erg ~ 1e44-1e46, already past float32's 3.4e38 ceiling on
-    # its own, and this block's only use of it is Q_H (#1206 §C).
-    log10_l_disc_bol_erg = jnp.asarray(agn_log_lbol) + _LOG10_L_SUN_ERG
     L_nu = compute_nlr_sed_cue(
         wave_aa,
         _template=templates,
@@ -309,9 +303,9 @@ def nlr_cue_block(
         neb_logU=agn_nlr_logU,
         neb_logn=agn_nlr_logn,
         neb_logZ_gas=agn_nlr_logZ,
-        log10_l_disc_bol_erg=log10_l_disc_bol_erg,
+        log10_l_disc_bol_erg=jnp.asarray(agn_log_lbol) + _LOG10_L_SUN_ERG,
     )
-    L_lambda = L_nu * _C_AA_PER_S / wave_aa**2
+    L_lambda = L_nu * (_C_AA_PER_S / wave_aa**2)
     return jnp.zeros_like(L_lambda), L_lambda
 
 
@@ -358,10 +352,9 @@ def nlr_synthesizer_block(
     """
     del l5100_disc
     wave_aa = jnp.asarray(wavelength)
-    l_disc_bol_erg = 10.0**agn_log_lbol * _L_SUN_ERG
     L_nu = compute_nlr_sed_synthesizer(
         wave_aa,
-        l_disc_bol_erg=l_disc_bol_erg,
+        log10_l_disc_bol_erg=jnp.asarray(agn_log_lbol) + _LOG10_L_SUN_ERG,
         covering_fraction=agn_nlr_cf,
         fwhm_kms=agn_nlr_fwhm_kms,
         grid_path=_resolve_synthesizer_grid("nlr"),
@@ -370,7 +363,7 @@ def nlr_synthesizer_block(
         neb_logU=agn_nlr_logU,
         neb_logZ_gas=agn_nlr_logZ,
     )
-    L_lambda = L_nu * _C_AA_PER_S / wave_aa**2
+    L_lambda = L_nu * (_C_AA_PER_S / wave_aa**2)
     return jnp.zeros_like(L_lambda), L_lambda
 
 
@@ -426,10 +419,9 @@ def nlr_synthesizer_spectra_block(
     """
     del l5100_disc
     wave_aa = jnp.asarray(wavelength)
-    l_bol_erg = 10.0**agn_log_lbol * _L_SUN_ERG
     L_nu = compute_nlr_sed_synthesizer_spectra(
         wave_aa,
-        l_disc_bol_erg=l_bol_erg,
+        log10_l_disc_bol_erg=jnp.asarray(agn_log_lbol) + _LOG10_L_SUN_ERG,
         covering_fraction=agn_nlr_cf,
         grid_path=_resolve_synthesizer_grid("nlr"),
         log_bh_mass=agn_log_mbh,
@@ -439,5 +431,5 @@ def nlr_synthesizer_spectra_block(
         neb_logZ_gas=agn_nlr_logZ,
         region="nlr",
     )
-    L_lambda = L_nu * _C_AA_PER_S / wave_aa**2
+    L_lambda = L_nu * (_C_AA_PER_S / wave_aa**2)
     return jnp.zeros_like(L_lambda), L_lambda

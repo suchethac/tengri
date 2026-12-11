@@ -1663,7 +1663,7 @@ def unified_nlr_blr(
     nlr_fn : callable or None
         NLR emission backend. Signature::
 
-            nlr_fn(wavelength, l_disc_bol_erg, covering_fraction,
+            nlr_fn(wavelength, log10_l_disc_bol_erg, covering_fraction,
                    fwhm_kms=500.0, **kwargs) -> ndarray, shape (n_wave,)
 
         where the return value is L_nu [erg/s/Hz]. Default ``None`` uses the
@@ -1818,11 +1818,11 @@ def unified_nlr_blr(
     # --- NLR emission (isotropic, always visible) ---
     # NLR is illuminated by the disc bolometric luminosity.
     # Pluggable: use nlr_fn if provided, else the built-in analytic template.
-    l_disc_bol_erg = (1.0 - agn_torus_frac) * l_bol_erg
+    log10_l_disc_bol_erg = jnp.log10((1.0 - agn_torus_frac) * l_bol_erg)
     _nlr_fn = nlr_fn if nlr_fn is not None else compute_nlr_sed
     l_nlr = _nlr_fn(
         wavelength,
-        l_disc_bol_erg=l_disc_bol_erg,
+        log10_l_disc_bol_erg=log10_l_disc_bol_erg,
         covering_fraction=agn_nlr_cf,
         fwhm_kms=agn_nlr_fwhm,
         **_kwargs,
@@ -1833,7 +1833,9 @@ def unified_nlr_blr(
     _blr_fn = blr_fn if blr_fn is not None else compute_blr_sed
     l_blr_raw = _blr_fn(
         wavelength,
-        l_disc_bol_erg=l_bol_erg,  # Full intrinsic L_bol; BLR is interior to torus
+        log10_l_disc_bol_erg=jnp.log10(
+            l_bol_erg
+        ),  # Full intrinsic L_bol; BLR is interior to torus
         covering_fraction=agn_blr_cf,
         fwhm_kms=agn_blr_fwhm,
         **_kwargs,

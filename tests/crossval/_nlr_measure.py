@@ -49,7 +49,7 @@ def nlr_sed(
     from tengri.components.agn.nlr import compute_nlr_sed
 
     wave = jnp.linspace(lo_aa, hi_aa, n_points)
-    sed = compute_nlr_sed(wave, l_disc_bol_erg=L_DISC_BOL_ERG, fwhm_kms=FWHM_KMS)
+    sed = compute_nlr_sed(wave, log10_l_disc_bol_erg=np.log10(L_DISC_BOL_ERG), fwhm_kms=FWHM_KMS)
     return np.asarray(wave), np.asarray(sed)
 
 

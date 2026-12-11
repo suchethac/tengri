@@ -49,11 +49,11 @@ def test_backend_built_inside_a_trace_is_usable_afterwards():
 
     # First touch happens inside a trace — this is what poisoned the global.
     def _traced(l_bol):
-        return compute_nlr_sed_cue(wave, l_disc_bol_erg=l_bol)
+        return compute_nlr_sed_cue(wave, jnp.log10(l_bol))
 
     jax.jit(_traced)(jnp.asarray(1e45))
 
     # Now use it outside any trace. Pre-fix this raised UnexpectedTracerError.
-    eager = compute_nlr_sed_cue(wave, l_disc_bol_erg=1e45)
+    eager = compute_nlr_sed_cue(wave, 45.0)
     assert jnp.all(jnp.isfinite(eager))
     assert float(jnp.max(eager)) > 0.0

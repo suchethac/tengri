@@ -1,0 +1,2 @@
+Fixed
+- **Cue's ionizing tables are read with monotone PCHIP in metallicity, so the model is C1 in a free stellar metallicity at SSP metallicity nodes (#3720).** `interpolate_ionizing_params` and `interpolate_ionizing_seglum` read the metallicity axis bilinearly, which put a slope jump at every SSP node; both now hold no-photon nodes to the nearest photon node (#3573) and read metallicity by the stellar PCHIP, with the age step still linear.

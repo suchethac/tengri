@@ -38,6 +38,7 @@ from tengri.components.agn.blocks._consumes import (
     ALL_AGN_PARAMS,
     agn_active_param_set,
 )
+from tengri.components.agn.polar_dust import type1_weight
 
 _DECLARED = {pd.name for pd in _AGN_PARAMS}
 
@@ -399,7 +400,7 @@ def test_unified_agn_type1_type2_masking(synthetic_ssp_wide):
     through the composable grammar with independent nlr and blr slots.
     """
 
-    def sed(nlr_block, blr_block, cos_inc):
+    def sed(nlr_block, blr_block, cos_inc, key="sed_agn"):
         m = SEDModel.build(
             ssp_data=synthetic_ssp_wide,
             sfh={"type": "delayed", "all_params": Fixed(DEFAULT)},
@@ -426,7 +427,7 @@ def test_unified_agn_type1_type2_masking(synthetic_ssp_wide):
             },
             redshift=Fixed(0.05),
         )
-        return np.asarray(m.predict_state({}).derived["sed_agn"])
+        return np.asarray(m.predict_state({}).derived[key])
 
     base_f, base_e = sed("none", "none", 0.99), sed("none", "none", 0.05)
     nlr_f, nlr_e = sed("analytic", "none", 0.99), sed("analytic", "none", 0.05)
@@ -438,8 +439,13 @@ def test_unified_agn_type1_type2_masking(synthetic_ssp_wide):
     # BLR contribution is obscured edge-on.
     blr_ratio = (blr_e - base_e).sum() / (blr_f - base_f).sum()
     assert blr_ratio < 0.05
-    # The disc continuum is likewise obscured edge-on (sum over the SED drops).
-    assert base_e.sum() < base_f.sum()
+    # The disc term is 2 cos i (multicolor_disc) times the Type-1 weight of the gray mask
+    # (type1_weight at theta_torus = 45 deg). Both are closed forms; the ratio is exact
+    # to round-off (measured: pointwise max deviation 6.5e-16 at these two sightlines).
+    disc_e = sed("none", "none", 0.05, key="sed_agn_disc")
+    disc_f = sed("none", "none", 0.99, key="sed_agn_disc")
+    closed = (0.05 * float(type1_weight(0.05, 45.0))) / (0.99 * float(type1_weight(0.99, 45.0)))
+    assert disc_e.sum() / disc_f.sum() == pytest.approx(closed, rel=1e-9)
 
 
 def test_unified_agn_recipe_structure():
@@ -550,7 +556,10 @@ _SSP = Path(__file__).resolve().parents[1].parent / "data"
 _BARE = _SSP / "fsps_prsc_miles_chabrier.h5"
 
 
-@pytest.mark.skipif(not _BARE.exists(), reason="SSP grid not present (CI has no data/ssp_*.h5)")
+@pytest.mark.skipif(
+    not _BARE.exists(),
+    reason="SSP grid not present (data/fsps_prsc_miles_chabrier.h5, tracked in git)",
+)
 def test_agn_panchromatic_free_params_all_move_predict(real_ssp_only):
     """No-op guard: each free AGN param in agn_panchromatic changes predict().
 
@@ -558,6 +567,11 @@ def test_agn_panchromatic_free_params_all_move_predict(real_ssp_only):
     featureless continuum on which the AGN contribution is swamped, so the
     per-param ``predict`` deltas fall below the no-op threshold. Skips on CI
     (synthetic-only) via ``real_ssp_only``.
+
+    Each parameter is free in one build and evaluated at two values, so the
+    guard costs three builds, not one per value. ``agn_torus_frac`` and
+    ``agn_ir_frac`` cannot both be explicit (the fracAGN coupling raises
+    ConfigError), so they are free in two builds, each leaving the other out.
     """
     from tengri import load_ssp_data, recipes
     from tengri.observation import Observation, Photometry
@@ -583,23 +597,26 @@ def test_agn_panchromatic_free_params_all_move_predict(real_ssp_only):
 
     bounds = {pd.name: pd.prior.bounds for pd in _AGN_PARAMS}
 
-    def predict(name, value):
-        agn = {
-            "type": "composable",
-            "disc": {"type": "multicolor"},
-            "torus": {"type": "skirtor"},
-            "nlr": {"type": "analytic"},
-            "blr": {"type": "none"},
-            "feii": {"type": "none"},
-            # polar_dust, not none: the recipe frees agn_polar_ebv, and the
-            # polar params only act with the polar-dust atten stage on —
-            # atten 'none' would make them no-ops BY CONSTRUCTION here and
-            # invalidate the no-op guard for exactly those params.
-            "atten": {"type": "polar_dust"},
-            "agn_log_lbol": Fixed(12.0),
-            "all_params": Fixed(DEFAULT),
-        }
-        if name is not None:
+    base_agn = {
+        "type": "composable",
+        "disc": {"type": "multicolor"},
+        "torus": {"type": "skirtor"},
+        "nlr": {"type": "analytic"},
+        "blr": {"type": "none"},
+        "feii": {"type": "none"},
+        # polar_dust, not none: the recipe frees agn_polar_ebv, and the
+        # polar params only act with the polar-dust atten stage on —
+        # atten 'none' would make them no-ops BY CONSTRUCTION here and
+        # invalidate the no-op guard for exactly those params.
+        "atten": {"type": "polar_dust"},
+        "agn_log_lbol": Fixed(12.0),
+        "all_params": Fixed(DEFAULT),
+    }
+
+    def build(entries):
+        """Model whose AGN params named in ``entries`` are placed with their entry."""
+        agn = dict(base_agn)
+        for name, entry in entries.items():
             # #1980: sub-block-owned params must nest under their PARTITION
             # owner — the block the flat-placement error names. The consumes
             # map is NOT the placement authority: params consumed by several
@@ -610,14 +627,14 @@ def test_agn_panchromatic_free_params_all_move_predict(real_ssp_only):
             # pre-existing silent drop is its own issue). So ask the grammar:
             # try flat, and nest wherever its refusal points.
             if name in AGN_SHARED_PARAMS:
-                agn[name] = Fixed(value)
+                agn[name] = entry
             else:
                 from tengri.parameters.groups import parse_groups
 
                 short = name.removeprefix("agn_")
                 try:
                     parse_groups(
-                        agn={**agn, name: Fixed(value)},
+                        agn={**agn, name: entry},
                         sfh={"type": "delayed", "all_params": Fixed(DEFAULT)},
                         redshift=Fixed(0.05),
                     )
@@ -625,11 +642,11 @@ def test_agn_panchromatic_free_params_all_move_predict(real_ssp_only):
                     owner = re.search(r"'agn\.(\w+)' parameter", str(exc))
                     assert owner, f"unexpected flat-placement refusal for {name}: {exc}"
                     sub = owner.group(1)
-                    agn[sub] = {**agn[sub], short: Fixed(value)}
+                    agn[sub] = {**agn[sub], short: entry}
                 else:
                     # The grammar accepts it flat (a shared-style param).
-                    agn[name] = Fixed(value)
-        m = SEDModel.build(
+                    agn[name] = entry
+        return SEDModel.build(
             ssp_data=ssp,
             observation=obs,
             sfh={"type": "delayed", "all_params": Fixed(DEFAULT)},
@@ -640,20 +657,34 @@ def test_agn_panchromatic_free_params_all_move_predict(real_ssp_only):
                 "all_params": Fixed(DEFAULT),
             },
             dust_emission={"type": "dale2014_cigale"},
-            agn=agn,
+            agn=dict(agn),
             radio={"sf": {"type": "bell2003"}, "agn": {"type": "powerlaw"}},
             xray={"type": "simple"},
             redshift=Fixed(0.05),
         )
-        return np.asarray(m.predict_photometry({}))
 
-    f0 = predict(None, None)
+    # Baseline: every AGN param at its registry default, log_lbol pinned at 12.
+    m_base = build({})
+    f0 = np.asarray(m_base.predict_photometry({}))
     norm = max(np.max(np.abs(f0)), 1e-300)
+    # The two frees that cannot share a build; the other params are free in both.
+    groups = {
+        "without_ir_frac": [n for n in free_agn if n != "agn_ir_frac"],
+        "without_torus_frac": [n for n in free_agn if n != "agn_torus_frac"],
+    }
+    models = {key: build({n: FREE for n in names}) for key, names in groups.items()}
+    defaults = {n: float(m_base.spec.get_distribution(n).default) for n in free_agn}
+    defaults["agn_log_lbol"] = 12.0
+
     no_ops = []
     for name in free_agn:
+        key = "without_torus_frac" if name == "agn_ir_frac" else "without_ir_frac"
         lo, hi = bounds[name]
         a, b = lo + 0.3 * (hi - lo), lo + 0.7 * (hi - lo)
-        rel = np.max(np.abs(predict(name, b) - predict(name, a))) / norm
+        point = {n: defaults[n] for n in groups[key]}
+        pred_a = np.asarray(models[key].predict_photometry(point | {name: a}))
+        pred_b = np.asarray(models[key].predict_photometry(point | {name: b}))
+        rel = np.max(np.abs(pred_b - pred_a)) / norm
         if rel <= 1e-6:
             no_ops.append(name)
     assert not no_ops, f"recipe frees no-op AGN params (no effect on predict): {no_ops}"
