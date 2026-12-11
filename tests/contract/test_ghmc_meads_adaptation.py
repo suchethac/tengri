@@ -191,10 +191,11 @@ class TestTheRunnerNoLongerBorrowsHMCsAdaptation:
 class TestTheAdaptedPathSamplesAKnownTarget:
     """A signature test proves nothing about whether the sampler works.
 
-    This runs the real jitted entry point on a correlated Gaussian whose mean and
-    covariance are known exactly, so a wrong ``alpha``/step-size handoff (or a
-    wrong ``in_axes`` on the ensemble slice) shows up as a wrong moment rather
-    than as a shape error.
+    This runs the MEADS scan (``_meads_scan``, which calls ``run_chain`` directly)
+    on a correlated Gaussian whose mean and covariance are known exactly, so a
+    wrong ``alpha``/step-size handoff (or a wrong ``in_axes`` on the ensemble
+    slice) shows up as a wrong moment rather than as a shape error. ``run_ghmc``
+    itself is exercised in ``TestRunGhmcSamplesTheKnownTarget``.
     """
 
     @staticmethod
@@ -276,3 +277,84 @@ class TestTheAdaptedPathSamplesAKnownTarget:
             "make this whole change unobservable"
         )
         assert float(adapted_delta) != pytest.approx(0.65)
+
+
+class _SyntheticFitter:
+    """The few attributes ``run_ghmc`` reads from a Fitter when its flat target is patched in."""
+
+    def __init__(self):
+        import uuid
+        from types import SimpleNamespace
+
+        # Posterior reads the free names from the model's spec to judge frozen columns.
+        self.model = SimpleNamespace(spec=SimpleNamespace(free_params=("x",), stochastic=False))
+        self._token = uuid.uuid4().hex
+
+    def compile_signature(self):
+        return self._token
+
+    def _to_physical(self, params):
+        return params
+
+
+class TestRunGhmcSamplesTheKnownTarget:
+    """``run_ghmc`` itself, end to end, on the correlated Gaussian of the known-target test.
+
+    Only the three lookups that reach a real Fitter are replaced: the flat
+    log-posterior, the MAP start, and the adaptation cache. Everything else runs
+    as in production: ``run_chain`` under MEADS, the adapted ``alpha``/``delta``
+    reported back, and the ``Posterior`` assembly.
+    """
+
+    def test_run_ghmc_recovers_the_mean_and_the_scales_and_reports_adapted_damping(
+        self, monkeypatch
+    ):
+        import jax
+        import jax.numpy as jnp
+        from jax.flatten_util import ravel_pytree
+
+        from tengri.inference.backends.mcmc import ghmc as ghmc_mod
+
+        dim = 4
+        logdensity, mean, cov = TestTheAdaptedPathSamplesAKnownTarget._target(dim)
+        start = {"x": jnp.zeros(dim)}
+        init_flat, unravel = ravel_pytree(start)
+
+        monkeypatch.setattr(ghmc_mod, "_maybe_map_init", lambda f, k, i, v: (start, k))
+        monkeypatch.setattr(
+            ghmc_mod,
+            "_get_flat_logdensity",
+            lambda f, p: (lambda pos, data: logdensity(pos, data), unravel, init_flat, ()),
+        )
+        monkeypatch.setattr(ghmc_mod, "_get_cached_adaptation", lambda f, k: None)
+        monkeypatch.setattr(ghmc_mod, "_set_cached_adaptation", lambda f, k, p: None)
+
+        post = ghmc_mod.run_ghmc(
+            _SyntheticFitter(),
+            key=jax.random.PRNGKey(2),
+            n_warmup=600,
+            n_burnin=1000,
+            n_samples=2000,
+            n_chains=4,
+            verbose=False,
+        )
+
+        draws = np.asarray(post.samples["x"]).reshape(-1, dim)
+        assert np.all(np.isfinite(draws))
+        assert np.allclose(draws.mean(axis=0), mean, atol=0.35), (
+            f"mean off: {draws.mean(axis=0)} vs {mean}"
+        )
+        got = draws.std(axis=0)
+        want = np.sqrt(np.diag(cov))
+        assert np.all(got > 0.4 * want) and np.all(got < 1.8 * want), (
+            f"marginal scales off: {got} vs {want}"
+        )
+
+        diag = post.diagnostics
+        assert diag["alpha_adapted"] is True and diag["delta_adapted"] is True
+        alpha, delta = float(diag["alpha"]), float(diag["delta"])
+        assert np.isfinite(alpha) and np.isfinite(delta)
+        assert 0.0 < alpha <= 1.0
+        assert abs(delta - 0.5 * alpha) < 1e-6, "MEADS Algorithm 3 sets delta = alpha / 2"
+        assert alpha != pytest.approx(0.8), "alpha equals the retired hand-set constant"
+        assert delta != pytest.approx(0.65), "delta equals the retired hand-set constant"

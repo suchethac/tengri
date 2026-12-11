@@ -1,0 +1,2 @@
+Changed
+- **Contract tests: the bug-2869 edge-knot reference follows the one-sided push of #3766 (test-only).** `_dense_reference` now sends a node within 1e-6 of an edge to edge*(1-2e-6) on either side, as the production injector does; it was still sending nodes at or above the edge to edge*(1+2e-6), which left 39 tests red on main. No tolerance changed and no test was removed; the reference is still independent of the production function.

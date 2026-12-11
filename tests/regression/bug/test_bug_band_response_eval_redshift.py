@@ -267,28 +267,31 @@ def test_radio_and_xray_responses_follow_a_free_redshift(free_model, references,
 CATALOG_Z = (0.3, 0.8, 1.3, 1.9)
 
 
-def _catalog_data() -> tuple[np.ndarray, np.ndarray]:
+@pytest.fixture(scope="module")
+def exact_catalog_models() -> dict[float, SEDModel]:
+    """One exact Fixed(z_i) build per catalog redshift, shared by every catalog test."""
+    return {z: _emitter_model(Fixed(z), None) for z in CATALOG_Z}
+
+
+def _catalog_data(exact_models) -> tuple[np.ndarray, np.ndarray]:
     """Per-galaxy photometry from an exact Fixed(z_i) build, plus 2 % noise."""
     flux = np.stack(
-        [
-            np.asarray(_emitter_model(Fixed(z), None).predict_photometry(dict(_TAU)))
-            for z in CATALOG_Z
-        ]
+        [np.asarray(exact_models[z].predict_photometry(dict(_TAU))) for z in CATALOG_Z]
     )
     return flux, 0.02 * flux
 
 
 @pytest.fixture(scope="module")
-def catalog_data():
-    return _catalog_data()
+def catalog_data(exact_catalog_models):
+    return _catalog_data(exact_catalog_models)
 
 
 @pytest.fixture(scope="module")
-def exact_losses(catalog_data):
-    return _exact_losses(catalog_data)
+def exact_losses(catalog_data, exact_catalog_models):
+    return _exact_losses(catalog_data, exact_catalog_models)
 
 
-def _exact_losses(catalog_data) -> np.ndarray:
+def _exact_losses(catalog_data, exact_models) -> np.ndarray:
     """Single-galaxy Fixed(z_i) exact-build loss at the shared start point."""
     from tengri.inference.fitter import Fitter
     from tengri.inference.loss_functions import build_loss_fn
@@ -296,7 +299,7 @@ def _exact_losses(catalog_data) -> np.ndarray:
     flux, noise = catalog_data
     out = []
     for i, z in enumerate(CATALOG_Z):
-        fitter = Fitter(_emitter_model(Fixed(z), None), flux[i], noise[i])
+        fitter = Fitter(exact_models[z], flux[i], noise[i])
         init = fitter._initialize_unbounded(jax.random.PRNGKey(3))
         out.append(float(build_loss_fn(fitter)(init, dict(fitter._data_args))))
     return np.asarray(out)
@@ -361,28 +364,72 @@ def test_the_batched_catalog_engine_loss_follows_each_galaxys_redshift(
     )
 
 
-def test_the_batched_map_warm_start_runs_with_the_tables_threaded(catalog_model, catalog_data):
-    """``build_catalog_map_init`` vmapped over galaxies gives a finite start for each."""
+def _warm_starts(map_init, start, flux, noise, redshifts, shared) -> np.ndarray:
+    """``build_catalog_map_init`` vmapped over the galaxies in ``flux``."""
+    n_gal = flux.shape[0]
+    return np.asarray(
+        jax.vmap(map_init, in_axes=(0,) * 7 + (None,))(
+            jnp.tile(start, (n_gal, 1)),
+            jnp.asarray(flux),
+            jnp.asarray(noise),
+            jnp.ones_like(jnp.asarray(flux)),
+            jnp.asarray(redshifts),
+            jnp.zeros((n_gal, 1)),
+            jnp.ones((n_gal, 1)),
+            shared,
+        )
+    )
+
+
+#: Relative budget on the batched warm start against each galaxy's own Fixed(z) start.
+#: Measured 3.2e-6 here (threaded table vs own-z build, 3 ADAM steps, shared-runner
+#: float64); the placeholder-table start differs by 1.72, so 1e-4 sits ~30x above the
+#: measured error and far below the placeholder gap.
+WARM_RTOL = 1e-4
+
+
+def test_the_batched_map_warm_start_runs_with_the_tables_threaded(
+    catalog_model, catalog_data, exact_catalog_models
+):
+    """The batched MAP warm start equals each galaxy's own Fixed(z) warm start.
+
+    The reference is a per-galaxy build at its own redshift, with no threading,
+    so its redshift is its own fixed value. A warm start that read the
+    placeholder table descends a different posterior, which the placeholder
+    control below shows is far outside the budget.
+    """
     from tengri.inference.backends.mcmc.catalog import build_catalog_map_init
     from tengri.inference.fitter import Fitter
 
     flux, noise = catalog_data
     template = Fitter(catalog_model, flux[0], noise[0])
-    map_init = build_catalog_map_init(template, n_steps=3, thread_redshift=True)
     init = template._initialize_unbounded(jax.random.PRNGKey(3))
     start, _ = jax.flatten_util.ravel_pytree(init)
-    n_gal = flux.shape[0]
-    warm = jax.vmap(map_init, in_axes=(0,) * 7 + (None,))(
-        jnp.tile(start, (n_gal, 1)),
-        jnp.asarray(flux),
-        jnp.asarray(noise),
-        jnp.ones_like(jnp.asarray(flux)),
-        jnp.asarray(CATALOG_Z),
-        jnp.zeros((n_gal, 1)),
-        jnp.ones((n_gal, 1)),
-        template._data_args,
+    threaded = build_catalog_map_init(template, n_steps=3, thread_redshift=True)
+    warm = _warm_starts(threaded, start, flux, noise, CATALOG_Z, template._data_args)
+    assert np.all(np.isfinite(warm))
+
+    reference = []
+    for i, z in enumerate(CATALOG_Z):
+        own = Fitter(exact_catalog_models[z], flux[i], noise[i])
+        own_map = build_catalog_map_init(own, n_steps=3)
+        reference.append(
+            _warm_starts(own_map, start, flux[i : i + 1], noise[i : i + 1], [z], own._data_args)[0]
+        )
+    reference = np.stack(reference)
+    err = np.max(np.abs(warm - reference) / np.maximum(np.abs(reference), 1e-300))
+    assert err < WARM_RTOL, (
+        f"the batched warm start departs from each galaxy's own Fixed(z) start by "
+        f"{err:.3e} (budget {WARM_RTOL:.0e})"
     )
-    assert np.all(np.isfinite(np.asarray(warm)))
+
+    placeholder = build_catalog_map_init(template, n_steps=3, thread_redshift=False)
+    off = _warm_starts(placeholder, start, flux, noise, CATALOG_Z, template._data_args)
+    vacuity = np.max(np.abs(off - reference) / np.maximum(np.abs(reference), 1e-300))
+    assert vacuity > 10 * WARM_RTOL, (
+        f"vacuity: the placeholder-table warm start differs from the Fixed(z) reference "
+        f"by only {vacuity:.3e}, so the check cannot tell a placeholder read from a correct one"
+    )
 
 
 # ── T4: the energy-balance LUT of a z-reading attenuation law ─────────

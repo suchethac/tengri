@@ -306,14 +306,27 @@ def test_catalog_grid_matches_plain_grid_and_fast_line_fluxes():
 # ── B: evaluation methods (exact path, no build-time FeaturePrecomp) ──────
 
 
-def test_predict_line_fluxes_matches_plain_model_at_same_z():
-    """predict_line_fluxes: catalog model == plain model at the same Fixed(z)."""
+@pytest.fixture(scope="module")
+def line_models() -> dict:
+    """Catalog and plain models at z = 0.1 and 0.8, built once for the B-section tests."""
     ssp = synthetic_ssp_wide()
     obs = Observation(photometry=Photometry.from_names(BANDS), line_fluxes=line_data())
+    return {
+        "catalog_01": _build_model(
+            ssp, obs, 0.1, WavePrecomp(catalog_z_range=(0.01, 1.5), n_z=50)
+        ),
+        "plain_01": _build_model(ssp, obs, 0.1, WavePrecomp()),
+        "plain_08": _build_model(ssp, obs, 0.8, WavePrecomp()),
+    }
 
-    catalog_01 = _build_model(ssp, obs, 0.1, WavePrecomp(catalog_z_range=(0.01, 1.5), n_z=50))
-    plain_01 = _build_model(ssp, obs, 0.1, WavePrecomp())
-    plain_08 = _build_model(ssp, obs, 0.8, WavePrecomp())
+
+def test_predict_line_fluxes_matches_plain_model_at_same_z(line_models):
+    """predict_line_fluxes: catalog model == plain model at the same Fixed(z)."""
+    catalog_01, plain_01, plain_08 = (
+        line_models["catalog_01"],
+        line_models["plain_01"],
+        line_models["plain_08"],
+    )
 
     lf_catalog = np.asarray(catalog_01.predict_line_fluxes(PARAMS))
     lf_plain01 = np.asarray(plain_01.predict_line_fluxes(PARAMS))
@@ -325,14 +338,13 @@ def test_predict_line_fluxes_matches_plain_model_at_same_z():
     )
 
 
-def test_measure_line_fluxes_matches_plain_model_at_same_z():
+def test_measure_line_fluxes_matches_plain_model_at_same_z(line_models):
     """measure_line_fluxes: catalog model == plain model at the same Fixed(z)."""
-    ssp = synthetic_ssp_wide()
-    obs = Observation(photometry=Photometry.from_names(BANDS), line_fluxes=line_data())
-
-    catalog_01 = _build_model(ssp, obs, 0.1, WavePrecomp(catalog_z_range=(0.01, 1.5), n_z=50))
-    plain_01 = _build_model(ssp, obs, 0.1, WavePrecomp())
-    plain_08 = _build_model(ssp, obs, 0.8, WavePrecomp())
+    catalog_01, plain_01, plain_08 = (
+        line_models["catalog_01"],
+        line_models["plain_01"],
+        line_models["plain_08"],
+    )
 
     mlf_catalog = np.asarray(catalog_01.measure_line_fluxes(PARAMS))
     mlf_plain01 = np.asarray(plain_01.measure_line_fluxes(PARAMS))
@@ -344,7 +356,7 @@ def test_measure_line_fluxes_matches_plain_model_at_same_z():
     )
 
 
-def test_predict_line_ratios_matches_plain_model_at_same_z():
+def test_predict_line_ratios_matches_plain_model_at_same_z(line_models):
     """predict_line_ratios: catalog model == plain model at the same Fixed(z).
 
     ``LineRatioData`` is constructible here (``LineRatioData.from_dict``); the
@@ -352,12 +364,11 @@ def test_predict_line_ratios_matches_plain_model_at_same_z():
     returns the MODEL ratio only), only the numerator/denominator line names
     matter.
     """
-    ssp = synthetic_ssp_wide()
-    obs = Observation(photometry=Photometry.from_names(BANDS), line_fluxes=line_data())
-
-    catalog_01 = _build_model(ssp, obs, 0.1, WavePrecomp(catalog_z_range=(0.01, 1.5), n_z=50))
-    plain_01 = _build_model(ssp, obs, 0.1, WavePrecomp())
-    plain_08 = _build_model(ssp, obs, 0.8, WavePrecomp())
+    catalog_01, plain_01, plain_08 = (
+        line_models["catalog_01"],
+        line_models["plain_01"],
+        line_models["plain_08"],
+    )
 
     lrd = LineRatioData.from_dict({("Halpha", "Hbeta"): (2.86, 0.1)})
 

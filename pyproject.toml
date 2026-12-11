@@ -133,6 +133,8 @@ dev = [
     "docutils>=0.20",
     # Property-based tests (tests/physics/conservation/test_conservation_properties.py, #3288).
     "hypothesis>=6.170",
+    # The CSV/TSV catalog readers (load_catalog) go through pandas; these tests skip without it.
+    "pandas>=1.5",
 ]
 crossval = [
     "bagpipes>=1.0",

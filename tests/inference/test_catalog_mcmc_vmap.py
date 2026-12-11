@@ -117,6 +117,11 @@ _DISTINCT_MASSES = (9.0, 10.0, 11.0)
 
 _DISTINCT_TRUTHS = [{"sfh_dpl_log_total_mass": jnp.array(m)} for m in _DISTINCT_MASSES]
 
+#: Known systematic recovery offset of this synthetic-SSP fixture, in dex. Over three
+#: mock seeds the largest per-galaxy mean offset is 0.003 dex (both sampler arms);
+#: 0.005 is that, rounded up. The bounds below add it to 5 posterior SD.
+_FIXTURE_BIAS_DEX = 0.005
+
 
 def test_forward_chunk_size_honored_for_nuts(synthetic_ssp, simple_observation):
     """mcmc_nuts + forward_chunk_size must NOT warn, and must take the vectorized path."""
@@ -175,7 +180,8 @@ def test_distinct_galaxies_recovered_in_order(synthetic_ssp, simple_observation)
     )
     assert cp.diagnostics.get("vectorized") is True
 
-    mass = np.array([float(np.mean(cp[i].samples["sfh_dpl_log_total_mass"])) for i in range(3)])
+    draws = [np.asarray(cp[i].samples["sfh_dpl_log_total_mass"]) for i in range(3)]
+    mass = np.array([float(np.mean(d)) for d in draws])
 
     # Order preserved: galaxy i's data landed in slot i (not shuffled by the
     # batch axis), and each galaxy recovered near its own injected mass.
@@ -183,7 +189,10 @@ def test_distinct_galaxies_recovered_in_order(synthetic_ssp, simple_observation)
     # Read the targets off the truths that were injected, rather than restating
     # them — a third copy of these numbers is how the first two fell out of step.
     for i, truth in enumerate(_DISTINCT_MASSES):
-        assert abs(mass[i] - truth) < 0.4, f"galaxy {i} mass {mass[i]:.3f} far from truth {truth}"
+        sd = float(np.std(draws[i]))
+        assert abs(mass[i] - truth) < 5 * sd + _FIXTURE_BIAS_DEX, (
+            f"galaxy {i} mass {mass[i]:.3f} far from truth {truth} (posterior sd {sd:.4f})"
+        )
     assert np.all(np.isfinite(mass))
 
 
@@ -442,6 +451,7 @@ def test_profile_mass_reinserts_each_galaxys_own_mass(synthetic_ssp, simple_obse
     assert cp.diagnostics.get("vectorized") is True
 
     mass = []
+    sds = []
     for i in range(3):
         post = cp[i]
         # Engagement, not attachment: the resolved choice is recorded per
@@ -456,13 +466,15 @@ def test_profile_mass_reinserts_each_galaxys_own_mass(synthetic_ssp, simple_obse
         assert m.shape == a.shape[:1] + m.shape[1:] and m.shape[0] == a.shape[0]
         assert np.all(np.isfinite(m))
         mass.append(float(np.mean(m)))
+        sds.append(float(np.std(m)))
 
     # Order preserved and per-slot: galaxy i's OWN channels fed its reinsertion.
     # Galaxy-0 channels for everyone collapses all three toward _DISTINCT_MASSES[0].
     assert mass[0] < mass[1] < mass[2], f"reinserted mass not monotonic across slots: {mass}"
     for i, truth in enumerate(_DISTINCT_MASSES):
-        assert abs(mass[i] - truth) < 0.6, (
-            f"galaxy {i} reinserted mass {mass[i]:.3f} far from truth {truth}"
+        assert abs(mass[i] - truth) < 5 * sds[i] + _FIXTURE_BIAS_DEX, (
+            f"galaxy {i} reinserted mass {mass[i]:.3f} far from truth {truth} "
+            f"(posterior sd {sds[i]:.4f})"
         )
 
 

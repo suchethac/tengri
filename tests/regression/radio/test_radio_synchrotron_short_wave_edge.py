@@ -22,7 +22,7 @@ import numpy as np
 import pytest
 from tests._radio_band import band_l_ir
 
-from tengri import FREE, Fixed, SEDModel
+from tengri import DEFAULT, FREE, Fixed, SEDModel
 from tengri.components.radio import radio as R, radio_precompute as RP
 
 pytestmark = pytest.mark.regression_bug
@@ -149,7 +149,8 @@ def _build(ssp, obs, with_radio=True, sf_extra=None, neb=None):
     radio = {
         "sf": {"type": "bell2003", **({"freefree": False} if sf_extra is None else sf_extra)},
         "agn": {"type": "none"},
-        "all_params": FREE,
+        # q_ir and alpha_sf are pinned, so a FREE wildcard would cover nothing and be refused.
+        "all_params": Fixed(DEFAULT),
         "q_ir": Fixed(_Q),
         "alpha_sf": Fixed(_ALPHA),
     }

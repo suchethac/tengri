@@ -18,7 +18,7 @@ the parent commit (aff248c7e), 355 after the probe was jitted, and 277 after the
 transmission, the line-name lookup and the eline membership were compiled or moved to host
 arrays (2026-12-11). The bound is the after-count plus a margin of about 7 %. The quickstart
 model on the default SSP shows the same drop in ``jax_log_compiles`` lines: 1066 before,
-116 after the probe, 37 after the line-IGM and membership sites.
+115 after the probe, 37 after the line-IGM and membership sites.
 
 The guard is a budget, not a target: lower it when another eager evaluation at build
 time goes away, and a rise is the regression this file exists to catch.

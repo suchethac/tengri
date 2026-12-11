@@ -83,6 +83,8 @@ def test_radio_q_ir_override_round_trips() -> None:
 def test_xray_delta_alpha_ox_override_round_trips() -> None:
     spec = parse_groups(
         sfh={"type": "dpl"},
+        # delta_alpha_ox is an AGN-side key: it is read only with an AGN in the model.
+        agn={"type": "composable"},
         xray=builders.xray.simple(delta_alpha_ox=Uniform(-0.3, 0.3)),
         redshift=Fixed(0.1),
     )

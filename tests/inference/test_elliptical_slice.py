@@ -5,14 +5,11 @@ from pathlib import Path
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 
-from tengri.components.stellar.sfh.registry import _AGE_UNIV_GYR
-from tengri.forward.sed_model import SEDModel
 from tengri.inference.fitter import Fitter
 from tengri.inference.posterior import Posterior
-from tengri.parameters.parameters import Parameters
-from tengri.parameters.priors import Uniform
 from tests._grad_parity import assert_grad_matches_fd
 
 _DATA_DIR = Path(__file__).resolve().parents[2] / "data"
@@ -34,40 +31,9 @@ def _has_blackjax():
 
 
 @pytest.fixture(scope="session")
-def fitter_and_mock(ssp_data_wne, sdss_filters):
-    ssp = ssp_data_wne
-    filters = sdss_filters
-
-    spec = Parameters(
-        mean_sfh_type="dpl",
-        sfh_dpl_alpha=Uniform(0.5, 3.0),
-        sfh_dpl_beta=Uniform(0.3, 2.0),
-        sfh_dpl_tau_gyr=Uniform(0.5, 10.0),
-        sfh_dpl_log_total_mass=Uniform(7.0, 12.5),
-        met_logzsol=Uniform(-1.5, 0.2),
-        dust_tau_bc=Uniform(0.0, 3.0),
-        dust_tau_diff=0.3,
-        dust_slope=-0.7,
-        redshift=0.1,
-    )
-    model = SEDModel(spec, ssp, filters=filters)
-    true_params = {
-        "sfh_dpl_alpha": 1.2,
-        "sfh_dpl_beta": 1.0,
-        "sfh_dpl_tau_gyr": 4.0,
-        # 1e10 Msun, inside the declared Uniform(7.0, 12.5) above. Was 0.9 — an
-        # SFR left over from #369's rename, which #1839 converted the prior for
-        # but not the truth (#1832-adjacent; see test_fitter.py for the trace).
-        "sfh_dpl_log_total_mass": 10.0,
-        # free (it carries a prior) but never given a truth value — the forward
-        # used to substitute the spec default silently. Say it out loud (#1021).
-        "sfh_dpl_age_gyr": _AGE_UNIV_GYR,
-        "met_logzsol": -0.3,
-        "dust_tau_bc": 1.0,
-    }
-    mock = model.mock(true_params, snr=20.0, key=jax.random.PRNGKey(0))
-    fitter = Fitter(model, mock.flux_obs, mock.noise)
-    return fitter, true_params
+def fitter_and_mock(dpl_model_and_mock):
+    model, mock, true_params = dpl_model_and_mock
+    return Fitter(model, mock.flux_obs, mock.noise), true_params
 
 
 @pytest.mark.skipif(not _has_blackjax(), reason="blackjax not installed")
@@ -84,6 +50,23 @@ class TestEllipticalSlice:
         assert "Elliptical Slice" in result.method
         assert result.samples is not None
         assert result.wall_time_s > 0
+
+    def test_mean_recovers_log_total_mass(self, fitter_and_mock):
+        """The ESS posterior mean of the stellar mass lies within 3.1 posterior SD of the truth.
+
+        Measured at n_samples=200, n_burnin=50 on mock seeds 0, 1 and 2 and noise-free:
+        0.85, 0.88 and 1.03 SD (noise-free 0.92). The bound is 3x the largest measured
+        deviation, rounded to 3.1 SD. The chains do not mix on every parameter (R-hat
+        above 1.1 is reported by the run), so this check is on the mass alone.
+        """
+        fitter, truth = fitter_and_mock
+        result = fitter.run("mcmc_ess", n_samples=200, n_burnin=50, verbose=False)
+        name = "sfh_dpl_log_total_mass"
+        arr = np.asarray(result.samples[name])
+        dev = float(arr.mean()) - truth[name]
+        assert abs(dev) < 3.1 * float(arr.std()), (
+            f"{name}: ESS mean off truth by {dev / arr.std():.2f} SD"
+        )
 
     def test_samples_shape(self, fitter_and_mock):
         fitter, _ = fitter_and_mock
