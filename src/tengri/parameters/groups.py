@@ -7162,12 +7162,13 @@ def _reject_foreign_variant_keys(
 _AGN_SELECTABLE_CATEGORIES: tuple[str, ...] = ("disc", "torus", "nlr", "blr", "feii", "atten")
 
 
-def _agn_sub_block_type(category: str, sub: Mapping) -> str | None:
+def _agn_sub_block_type(category: str, sub: Mapping) -> str:
     """The block type a composable AGN sub-block resolves to, law form included.
 
     The ``atten`` law form (``{'law': 'prevot_smc'}``) carries no ``'type'``; it lowers
-    to the ``smc_prevot`` block, the only one the law selects. Every other sub-block
-    resolves to its string ``'type'``, or ``None`` when it names none.
+    to the ``smc_prevot`` block, the only one the law selects. A sub-block naming no
+    type is ``'none'``: the docs say "omitting one deactivates it", and the lowering
+    assumes ``'none'`` when neither ``'type'`` nor ``'law'`` is given.
 
     Parameters
     ----------
@@ -7178,14 +7179,15 @@ def _agn_sub_block_type(category: str, sub: Mapping) -> str | None:
 
     Returns
     -------
-    str or None
-        The block type, or ``None`` when the sub-block names none.
+    str
+        The block type: ``'smc_prevot'`` for the law form, the string ``'type'`` when
+        one is given, otherwise ``'none'``.
     """
     law = sub.get("law")
     if category == "atten" and isinstance(law, str) and law in _VALID_AGN_ATTEN_LAWS:
         return "smc_prevot"
     block_type = sub.get("type")
-    return block_type if isinstance(block_type, str) else None
+    return block_type if isinstance(block_type, str) else "none"
 
 
 def _agn_block_selection(agn_top: dict) -> dict[str, str]:
@@ -7210,8 +7212,8 @@ def _agn_block_selection(agn_top: dict) -> dict[str, str]:
     selection: dict[str, str] = {}
     for cat in _AGN_SELECTABLE_CATEGORIES:
         sub = agn_top.get(cat)
-        block_type = _agn_sub_block_type(cat, sub) if isinstance(sub, dict) else None
-        if block_type is not None:
+        block_type = _agn_sub_block_type(cat, sub) if isinstance(sub, dict) else "none"
+        if block_type != "none":
             selection[cat] = block_type
     lines = agn_top.get("lines")
     if isinstance(lines, dict) and isinstance(lines.get("type"), str):
@@ -7286,8 +7288,6 @@ def _reject_inert_agn_subblock_keys(
         read each key.
     """
     block_type = _agn_sub_block_type(category, sub)
-    if block_type is None:
-        return
     group = f"agn.{category}"
     # The validator accepts, inside this sub-block, the short names the group
     # owns AND the short names of the selected registered class (its prior
@@ -9782,13 +9782,13 @@ def _agn_emittable_names(group_name: str, spec: Parameters) -> frozenset[str] | 
     Returns
     -------
     frozenset of str or None
-        The declared set for the selected type (companions included), or ``None`` when the
-        block has no selected type or the type is not registered.
+        The declared set for the selected type (companions included); empty for ``'none'``,
+        and ``None`` when the type is not registered.
     """
     category = group_name.split(".", 1)[1]
-    block_type = _extract_group_type(group_name, spec)
-    if block_type is None:
-        return None
+    # A sub-block with no selected type is 'none', which reads nothing: its emitted
+    # keys are the inert ones the refusal would now reject on the way back in.
+    block_type = _extract_group_type(group_name, spec) or "none"
     selection = {}
     for sub in _AGN_SELECTABLE_CATEGORIES:
         selected = _extract_group_type(f"agn.{sub}", spec)
@@ -10102,6 +10102,13 @@ def parameters_to_groups(spec: Parameters) -> dict:
     if spec.n_grid != 256:
         # Only include if non-default
         result["n_grid"] = spec.n_grid
+
+    # A sub-block whose selected type is 'none' keeps no key and no type: drop the empty
+    # dict it leaves behind, as an absent sub-block means the same thing.
+    agn_out = result.get("agn")
+    if isinstance(agn_out, dict):
+        for category in [cat for cat, sub in agn_out.items() if sub == {}]:
+            del agn_out[category]
 
     return _without_undeclared_met_scatter(result, spec)
 
