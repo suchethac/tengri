@@ -43,7 +43,28 @@ _PROPERTY_CHUNK = 64
 _DRAW_CHUNK = 16
 
 
-def _map_over_draws(fn, samples, indices=None, *, owner, name):
+def _model_tables(model) -> dict:
+    """The SSP grid and template tables the fit objective passes as jit arguments.
+
+    The same source as ``data_term._add_jit_inputs``. Empty for any model other than
+    :class:`SEDModel`: a :class:`ForwardModel` wrapper's ``predict_state`` takes no
+    ``ztable_data``, so it keeps the closure form it always had.
+    """
+    from tengri.forward.sed_model import SEDModel
+
+    if not isinstance(model, SEDModel):
+        return {}
+    supports = getattr(model, "_supports_jit_threading", None)
+    if callable(supports) and not supports():
+        return {}
+    return {
+        "ssp_data": model.ssp_data,
+        "template_data": model._template_data_for_jit(),
+        "ztable_data": model._ztable_data_for_jit(),
+    }
+
+
+def _map_over_draws(fn, samples, indices=None, *, owner, name, shared=None):
     """Evaluate ``fn`` on every posterior draw in bounded, jitted chunks.
 
     Equivalent to the per-draw loop ``fn({k: v[i] if v.ndim >= 1 else v})`` for
@@ -53,7 +74,11 @@ def _map_over_draws(fn, samples, indices=None, *, owner, name):
     Parameters
     ----------
     fn : callable
-        ``dict -> pytree`` of one draw's parameters; must be jit-traceable.
+        ``dict -> pytree`` of one draw's parameters; must be jit-traceable. With
+        ``shared`` given, ``(dict, shared) -> pytree``.
+    shared : pytree, optional
+        Arguments every draw shares (the model tables), passed as jit inputs
+        rather than captured by ``fn``.
     samples : Mapping
         Parameter name to array with a leading draw axis. A 0-d entry is held
         fixed across draws.
@@ -99,10 +124,10 @@ def _map_over_draws(fn, samples, indices=None, *, owner, name):
         key = ("draw_map", name, signature())
         mapped = namespace.get(key)
         if mapped is None:
-            mapped = namespace[key] = vmap_chunked(fn, chunk_size=_DRAW_CHUNK)
+            mapped = namespace[key] = vmap_chunked(fn, chunk_size=_DRAW_CHUNK, shared=shared)
     else:
-        mapped = vmap_chunked(fn, chunk_size=_DRAW_CHUNK)
-    return mapped(batch)
+        mapped = vmap_chunked(fn, chunk_size=_DRAW_CHUNK, shared=shared)
+    return mapped(batch, shared=shared)
 
 
 def _bundle_siblings(model, name: str, exclude=()) -> tuple[str, ...]:
@@ -198,15 +223,19 @@ class PosteriorProperties(ReadOnlyPropertyMapping, Mapping):
         # A property computed with siblings (``Property.bundle``, the composable AGN's energy
         # ledger) is evaluated once for every name that shares it, not once per name.
         names = _bundle_siblings(model, name, exclude=cache)
+        tables = _model_tables(model)
         if post.samples is None:
             # MAP: one point, no sample axis. Same key, zero extra axes.
-            values = model.predict_properties(post._with_runtime(post.params), names=names)
+            values = model.predict_properties(
+                post._with_runtime(post.params), names=names, **tables
+            )
         else:
             from tengri.utils.batching import vmap_chunked
 
             fn = vmap_chunked(
-                lambda p: model.predict_properties(post._with_runtime(p), names=names),
+                lambda p, sh: model.predict_properties(post._with_runtime(p), names=names, **sh),
                 chunk_size=_PROPERTY_CHUNK,
+                shared=tables,
             )
             values = fn(post.samples)
         for key in names:
@@ -1886,16 +1915,18 @@ class Posterior:
         data_arr = jnp.asarray(data)
         noise_arr = jnp.asarray(noise)
 
-        def _predict_one(p: dict) -> jnp.ndarray:
-            return jnp.asarray(self._model.predict_photometry(self._with_runtime(p)))
+        tables = _model_tables(self._model)
+
+        def _predict_one(p: dict, sh) -> jnp.ndarray:
+            return jnp.asarray(self._model.predict_photometry(self._with_runtime(p), **sh))
 
         if self.samples is None:
-            preds = _predict_one(self.params)[None, :]
+            preds = _predict_one(self.params, tables)[None, :]
         else:
             sample_keys = [k for k, v in self.samples.items() if v.ndim >= 1]
             n_total = int(self.samples[sample_keys[0]].shape[0]) if sample_keys else 0
             if not sample_keys or n_total == 0:
-                preds = _predict_one(self.params)[None, :]
+                preds = _predict_one(self.params, tables)[None, :]
             else:
                 if n_samples is None or n_samples >= n_total:
                     indices = np.arange(n_total)
@@ -1911,6 +1942,7 @@ class Posterior:
                     indices=indices,
                     owner=self._model,
                     name="posterior_predictive",
+                    shared=tables,
                 )
 
         residuals = (data_arr[None, :] - preds) / noise_arr[None, :]
@@ -2160,20 +2192,22 @@ class Posterior:
         # :class:`~tengri.forward.prediction.Prediction` keeps.
         fixed_names = set(model.spec.fixed_params)
 
+        tables = _model_tables(model)
         if approx:
             # The lean hot-loop path: honors whatever `approx=` the model was
             # built with. Faster, and an approximation.
-            def fn(p):
+            def fn(p, sh):
                 free_p = {k: v for k, v in p.items() if k not in fixed_names}
-                return model.predict_photometry(self._with_runtime(free_p))
+                return model.predict_photometry(self._with_runtime(free_p), **sh)
         else:
             # The canonical exact projector, the same kernel Prediction.photometry()
             # uses, so a posterior band and a Prediction band answer the same question.
-            def fn(p):
+            def fn(p, sh):
                 free_p = {k: v for k, v in p.items() if k not in fixed_names}
-                return project_photometry(model.predict_state(self._with_runtime(free_p)), p, phot)
+                state = model.predict_state(self._with_runtime(free_p), **sh)
+                return project_photometry(state, p, phot)
 
-        return vmap_chunked(fn, chunk_size=chunk_size)(draws)
+        return vmap_chunked(fn, chunk_size=chunk_size, shared=tables)(draws)
 
     def spectra(
         self, wave_obs=None, n_draws=None, approx=False, key=None, chunk_size=64, *, fast=UNSET
@@ -2265,9 +2299,9 @@ class Posterior:
 
             fixed_names = set(model.spec.fixed_params)
 
-            def fn(p):
+            def fn(p, sh):
                 free_p = {k: v for k, v in p.items() if k not in fixed_names}
-                return model.predict_spectrum(self._with_runtime(free_p), wave_obs=wave_obs)
+                return model.predict_spectrum(self._with_runtime(free_p), wave_obs=wave_obs, **sh)
         else:
             # Exact, and the same kernel Prediction.spectrum uses:
             # Observation.predict calls project_spectrum (#1052) and applies the flux
@@ -2279,13 +2313,13 @@ class Posterior:
             # key of its own (#2296), so it gets the free-only subset instead.
             fixed_names = set(model.spec.fixed_params)
 
-            def fn(p):
+            def fn(p, sh):
                 free_p = {k: v for k, v in p.items() if k not in fixed_names}
-                state = model.predict_state(self._with_runtime(free_p))
+                state = model.predict_state(self._with_runtime(free_p), **sh)
                 out = model.observation.predict(state, p, wave_obs=wave_obs)
                 return out["spec_fnu"]
 
-        return vmap_chunked(fn, chunk_size=chunk_size)(draws)
+        return vmap_chunked(fn, chunk_size=chunk_size, shared=_model_tables(model))(draws)
 
     def _draws_for_lift(self, *, n_draws=None, key=None):
         r"""The draw batch to map a per-draw kernel over, with fixed values filled in.

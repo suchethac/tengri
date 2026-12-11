@@ -90,6 +90,7 @@ def _build(
     resolution_matrix=None,
     approx=None,
     filters=(),
+    sigma_v=None,
 ):
     obs = Observation(
         spectroscopy=Spectroscopy(
@@ -112,11 +113,11 @@ def _build(
             dust_attenuation=dust,
             neb={"type": "none"},
             redshift=Fixed(z),
-            approx=approx,
             **kwargs,
         )
-        merged = base.spec.merge_observation_params(sigma_v_kms=Uniform(0.0, 2000.0))
-        return SEDModel(merged, _ssp_or_skip(), observation=obs)
+        sigma_prior = Uniform(0.0, 2000.0) if sigma_v is None else Fixed(sigma_v)
+        merged = base.spec.merge_observation_params(sigma_v_kms=sigma_prior)
+        return SEDModel(merged, _ssp_or_skip(), observation=obs, approx=approx)
 
 
 def _params(model, sigma_v=300.0):
@@ -268,9 +269,14 @@ def test_spectrum_precomp_agrees_with_exact_path_for_agn_model():
     """
     agn, dust = _LINE_BEARING["composable_nlr_blr_feii"]
     wave_obs = jnp.linspace(4000.0, 5200.0, 200)
-    exact = _build(agn, dust, wave_obs, z=2.0, resolution=None)
-    lut = _build(agn, dust, wave_obs, z=2.0, resolution=None, approx=SpectrumPrecomp())
-    p = _params(exact, 0.0)
+    # sigma_v_kms=150 keeps the table serving point pixels (#3500); the exact twin takes it too.
+    exact = _build(agn, dust, wave_obs, z=2.0, resolution=None, sigma_v=150.0)
+    lut = _build(
+        agn, dust, wave_obs, z=2.0, resolution=None, sigma_v=150.0, approx=SpectrumPrecomp()
+    )
+    assert lut._approx.get("spectrum_precomp")
+    p = dict(exact.spec.sample(jax.random.PRNGKey(5)))
+    p["sfh_dpl_log_total_mass"] = jnp.asarray(10.0)
     p["dust_tau_bc"] = jnp.asarray(0.0)
     p["dust_tau_diff"] = jnp.asarray(0.0)
     flux_exact = np.asarray(exact.predict_spectrum(p))

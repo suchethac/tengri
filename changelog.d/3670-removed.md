@@ -1,0 +1,3 @@
+Removed
+- `precompute_spectroscopy`, `precompute_spectroscopy_ztable`, `broaden_template_cube`, `SpectroscopicPrecomputation` and `SpectroscopicZTable` in `tengri.components.stellar.sps.precompute`, and `instrument_stage_on_pixels` in `tengri.observation.spectrum`: the spectrum table is `SpectrumLatticeTable`, built by `precompute_spectrum_lattice` (#3500).
+- `compute_spectrum_conserving_lsf`: the flux-conserving kernel on the model grid. Every Gaussian resolution is applied on the ln-lambda lattice (`project_spectrum(..., conserving=True)`), with the lattice origin following a traced redshift (#3500).

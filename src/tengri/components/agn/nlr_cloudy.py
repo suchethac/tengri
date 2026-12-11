@@ -16,8 +16,9 @@ Both adapters use the canonical Gaussian-convolution path from the
 analytic ``nlr.py`` so the resulting continuous spectrum matches the
 existing line-broadening convention (``fwhm_kms`` ≈ 500 km/s for NLR).
 
-Plug into :func:`tengri.components.agn.unified.unified_nlr_blr` via the
-``nlr_fn`` keyword::
+The adapters take the disc luminosity as ``log10_l_disc_bol_erg``, the same
+argument :func:`tengri.components.agn.unified.unified_nlr_blr` passes to its
+``nlr_fn``. Plug one in via the ``nlr_fn`` keyword::
 
     from tengri.components.agn import unified_nlr_blr
     from tengri.components.agn.nlr_cloudy import compute_nlr_sed_feltre
@@ -248,7 +249,7 @@ def _lines_to_lnu(
 
 def compute_nlr_sed_feltre(
     wavelength: jnp.ndarray,
-    l_disc_bol_erg: float,
+    log10_l_disc_bol_erg: float | jnp.ndarray,
     covering_fraction: float = 0.1,
     fwhm_kms: float = 500.0,
     alpha_pl: float = -1.7,
@@ -269,9 +270,9 @@ def compute_nlr_sed_feltre(
     ----------
     wavelength : array, shape (n_wave,)
         Rest-frame wavelength grid [Å].
-    l_disc_bol_erg : float
-        AGN disc bolometric luminosity [erg/s]. The Feltre grid is
-        driven by Q_H, derived from ``covering_fraction × l_disc_bol_erg``
+    log10_l_disc_bol_erg : float
+        AGN disc bolometric luminosity [log10(erg/s)]. The Feltre grid is
+        driven by Q_H, derived from ``covering_fraction × L_disc``
         via the ionizing-spectrum mean photon energy.
     covering_fraction : float, optional
         NLR covering factor. Default 0.1.
@@ -324,8 +325,10 @@ def compute_nlr_sed_feltre(
     backend = get_feltre_backend(grid_path)
 
     # Intercepted accretion luminosity → log10(Q_H ionizing photon rate)
-    l_acc_erg = covering_fraction * l_disc_bol_erg
-    log_qh = _log_qh_from_lacc(l_acc_erg, alpha_pl)
+    log_qh = _log_qh_from_lacc(
+        alpha_pl=alpha_pl,
+        log10_l_acc_erg=log10_magnitude(covering_fraction) + log10_l_disc_bol_erg,
+    )
 
     line_wave_aa, log_line_lum_lsun = backend.predict_agn_nlr_lines(
         alpha_pl=alpha_pl,
@@ -417,7 +420,7 @@ def load_cue_agn_weights():
 
 def compute_nlr_sed_cue(
     wavelength: jnp.ndarray,
-    l_disc_bol_erg: float | None = None,
+    log10_l_disc_bol_erg: float | jnp.ndarray,
     covering_fraction: float = 0.1,
     fwhm_kms: float = 500.0,
     alpha_pl: float = -1.7,
@@ -426,8 +429,6 @@ def compute_nlr_sed_cue(
     neb_logZ_gas: float = -1.8477,
     weights_path: str | None = None,
     _template=None,
-    *,
-    log10_l_disc_bol_erg: float | None = None,
     **_kwargs,
 ) -> jnp.ndarray:
     r"""Cue-emulator AGN-ionized NLR adapter (the disc → Cue → NLR pipeline).
@@ -443,9 +444,8 @@ def compute_nlr_sed_cue(
     ----------
     wavelength : array, shape (n_wave,)
         Rest-frame wavelength grid [Å].
-    l_disc_bol_erg : float, optional
-        AGN disc bolometric luminosity [erg/s]; drives :math:`Q_{\rm H}`.
-        Ignored when ``log10_l_disc_bol_erg`` is given.
+    log10_l_disc_bol_erg : float
+        AGN disc bolometric luminosity [log10(erg/s)]; drives :math:`Q_{\rm H}`.
     covering_fraction : float, optional
         NLR covering factor; scales the emergent line luminosity. Default 0.1.
     fwhm_kms : float, optional
@@ -463,10 +463,6 @@ def compute_nlr_sed_cue(
         −1.8477 = solar.
     weights_path : str or None, optional
         Path to ``cue_weights.npz``. ``None`` uses the package default.
-    log10_l_disc_bol_erg : float, optional
-        ``log10(l_disc_bol_erg / (erg/s))``, keyword-only. When given, Q_H is
-        derived without ever forming the linear disc bolometric luminosity
-        (#1206 §C). Default ``None`` uses the linear ``l_disc_bol_erg``.
     **_kwargs
         Accepted for signature compatibility; ignored.
 
@@ -491,7 +487,6 @@ def compute_nlr_sed_cue(
     gas_logz_rel = neb_logZ_gas - _LOG10_ZSUN
     line_wave_aa, log_line_lum_lsun = agn_nlr_cue(
         backend,
-        l_acc_erg=l_disc_bol_erg,
         covering_fraction=covering_fraction,
         neb_logU=neb_logU,
         gas_logn=neb_logn,
@@ -511,7 +506,7 @@ def compute_nlr_sed_cue(
 
 def compute_nlr_sed_synthesizer(
     wavelength: jnp.ndarray,
-    l_disc_bol_erg: float,
+    log10_l_disc_bol_erg: float | jnp.ndarray,
     covering_fraction: float = 0.1,
     fwhm_kms: float = 500.0,
     grid_path: str | None = None,
@@ -535,8 +530,8 @@ def compute_nlr_sed_synthesizer(
     ----------
     wavelength : array, shape (n_wave,)
         Rest-frame wavelength grid [Å].
-    l_disc_bol_erg : float
-        Disc bolometric luminosity [erg/s]. Used only for Q_H normalization
+    log10_l_disc_bol_erg : float
+        Disc bolometric luminosity [log10(erg/s)]. Used only for Q_H normalization
         via the Synthesizer backend's internal accounting.
     covering_fraction : float, optional
         NLR covering factor. Default 0.1.
@@ -571,7 +566,7 @@ def compute_nlr_sed_synthesizer(
     backend = get_synthesizer_nlr_backend(grid_path)
     log_qh = _resolve_log_qh(
         backend,
-        l_disc_bol_erg,
+        log10_l_disc_bol_erg,
         use_grid_qh,
         log_bh_mass,
         log_eddington,
@@ -606,7 +601,7 @@ def compute_nlr_sed_synthesizer(
 
 def _resolve_log_qh(
     backend,
-    l_disc_bol_erg,
+    log10_l_disc_bol_erg,
     use_grid_qh,
     log_bh_mass,
     log_eddington,
@@ -627,13 +622,13 @@ def _resolve_log_qh(
         log_qh_specific = backend.interp_log_qh_specific(
             log_bh_mass, log_eddington, cosine_inclination, neb_logZ_gas, neb_logU, neb_logn
         )
-        return log_qh_specific + jnp.log10(l_disc_bol_erg) - 7.0
-    return _log_qh_from_lacc(l_disc_bol_erg, alpha_pl=-1.7)
+        return log_qh_specific + log10_l_disc_bol_erg - 7.0
+    return _log_qh_from_lacc(alpha_pl=-1.7, log10_l_acc_erg=log10_l_disc_bol_erg)
 
 
 def compute_blr_sed_synthesizer(
     wavelength: jnp.ndarray,
-    l_disc_bol_erg: float,
+    log10_l_disc_bol_erg: float | jnp.ndarray,
     covering_fraction: float = 0.1,
     fwhm_kms: float = 5000.0,
     grid_path: str | None = None,
@@ -660,8 +655,8 @@ def compute_blr_sed_synthesizer(
     ----------
     wavelength : array, shape (n_wave,)
         Rest-frame wavelength grid [Å].
-    l_disc_bol_erg : float
-        Disc bolometric luminosity [erg/s] (used for :math:`Q_H` normalization
+    log10_l_disc_bol_erg : float
+        Disc bolometric luminosity [log10(erg/s)] (used for :math:`Q_H` normalization
         via the backend's internal accounting).
     covering_fraction : float, optional
         BLR covering factor. Default 0.1.
@@ -711,7 +706,7 @@ def compute_blr_sed_synthesizer(
     # covering fraction scales the observed lines separately.
     log_qh = _resolve_log_qh(
         backend,
-        l_disc_bol_erg,
+        log10_l_disc_bol_erg,
         use_grid_qh,
         log_bh_mass,
         log_eddington,
@@ -741,7 +736,7 @@ def compute_blr_sed_synthesizer(
 
 def compute_nlr_sed_synthesizer_spectra(
     wavelength: jnp.ndarray,
-    l_disc_bol_erg: float,
+    log10_l_disc_bol_erg: float | jnp.ndarray,
     covering_fraction: float = 0.1,
     grid_path: str | None = None,
     log_bh_mass: float = 8.0,
@@ -766,8 +761,8 @@ def compute_nlr_sed_synthesizer_spectra(
     ----------
     wavelength : array_like, shape (n_wave,)
         Rest-frame wavelength grid [Angstrom].
-    l_disc_bol_erg : float
-        Disc bolometric luminosity [erg/s].
+    log10_l_disc_bol_erg : float
+        Disc bolometric luminosity [log10(erg/s)].
     covering_fraction : float, optional
         Line-region covering factor. Default 0.1.
     grid_path : str, required
@@ -805,7 +800,7 @@ def compute_nlr_sed_synthesizer_spectra(
     )
     return backend.predict_agn_nebular_spectrum(
         jnp.asarray(wavelength),
-        l_bol_erg=l_disc_bol_erg,
+        log10_l_bol_erg=log10_l_disc_bol_erg,
         covering_fraction=covering_fraction,
         log_bh_mass=log_bh_mass,
         log_eddington=log_eddington,

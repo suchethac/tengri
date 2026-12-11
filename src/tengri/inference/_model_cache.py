@@ -4,8 +4,8 @@
 Replaces the pattern of monkey-patching private dicts onto SEDModel at runtime
 (model._jit_engine_cache = {}, model._loss_fn_cache = {}, etc.).
 
-Keyed on the SEDModel object identity. When ``precompute_spectroscopy`` /
-``precompute_ztable`` later return a new SEDModel, the new instance
+Keyed on the SEDModel object identity. When a rebuild (``with_approx``,
+``with_runtime_redshift``) later returns a new SEDModel, the new instance
 gets a fresh cache and the JIT functions recompile on first use, an
 acceptable cost since the cached artefacts can always be regenerated.
 
@@ -156,7 +156,7 @@ def clear_model_cache(model: Any) -> None:
     """Drop *model*'s cached compiled functions (loss fns, JIT engines, etc.).
 
     Use after a state mutation that invalidates compiled artefacts
-    (``precompute_spectroscopy``, ``precompute_ztable``). The cache is
+    (none on the build path: a rebuild returns a new model). The cache is
     repopulated lazily on next inference call. The cached artefacts are
     JIT-compiled functions; recomputing them is a one-time first-call cost.
 

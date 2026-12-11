@@ -369,6 +369,11 @@ def test_the_default_pair_outputs_equal_the_golden(name):
     a full Cue forward pass (a neural-network emulator and a marginalized-line solve) carries
     accumulated last-bit differences, so the values are compared at rtol 1e-9 with a floor
     derived from the stored values.
+
+    The spectrum golden was re-captured for #3500 (the instrument kernel on the ln-lambda
+    lattice): it moved by 1.7e-2 of peak in the wing of H-alpha. Against an independent
+    convolution of the nebular SED the lattice is within 1.3e-5 of the line peak and the
+    earlier model-grid kernel 2.0e-2.
     """
     golden, stored = cases.load_golden(name)
     record, fresh = cases.capture(name)

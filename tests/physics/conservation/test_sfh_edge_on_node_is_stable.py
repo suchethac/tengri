@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: BSD-3-Clause
 """A binned SFH edge that sits on an SSP age node gets a round-off-independent answer (#3749).
 
 The continuity (binned) SFH is piecewise constant, with a step at every bin edge. Its

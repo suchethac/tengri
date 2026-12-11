@@ -264,7 +264,7 @@ from collections.abc import Sequence
 #: only for an empty filter. Both divisions are written inline so this inventory sees them.
 #: 75 -> 74 with one band projection: emitters that normalized a band integral themselves now
 #: call it, so their clamped divisions are gone.
-EXPECTED_SITES = 74
+EXPECTED_SITES = 72
 
 SRC = pathlib.Path(__file__).resolve().parent.parent / "src" / "tengri"
 
