@@ -91,3 +91,5 @@ zero and non-zero. The other eight golden files are unchanged.
 ## Re-frozen 2026-12-11 (#3613)
 
 `draine2021_pah_ir.npy` is re-frozen with the same call path as `tests/regression/test_dust_goldens_852.py` (`_draine_port_sed`, x64). 2026-12-11: Draine 2021 PAH templates resampled log-log (power law between nodes) instead of linear; values at 3-20 µm move by up to 2.5%, 20-1000 µm by < 5e-5; L_IR unchanged (#3613). The other files are unchanged.
+
+Re-frozen 2026-12-11 (#3759): the float32 template cube flushed small nu*P_nu*lambda/c values to 0 even with x64 on, so the L_IR normalization integral missed them and the emission was about 6.2% high; values now match a float64 evaluation of the cube to 5e-7.

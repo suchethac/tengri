@@ -32,7 +32,6 @@ from tengri.components.dust.emission_templates import (
     Draine2021PAHTemplates,
     load_draine2021_pahspec_templates,
 )
-from tengri.utils.physics_constants import C_CGS as _C_CGS
 
 __all__ = [
     "DRAINE2021_PAH_DEFAULT_PATH",
@@ -466,12 +465,16 @@ def resample_lnu_on_aa_grid(
     between template nodes, see :func:`tengri.utils.grid_interp.resample_template`).
     Values outside the template's native support are zero-padded.
 
+    The cube is divided by its peak before the conversion, so the result
+    is :math:`L_\nu\,c / \max(\nu P_\nu)` [cm]. The tabulated
+    :math:`L_\nu` per H is near :math:`10^{-39}`, below float32's smallest
+    normal, and a common factor cancels in the energy-balance rescale.
+
     Parameters
     ----------
     nu_pnu_um : array_like, shape ``(..., n_wave_um)``
         :math:`\nu P_\nu` cubes on the template's native wavelength
-        grid (microns).  Per-H units [erg/s/H]; the absolute
-        normalization does not survive the energy-balance rescale.
+        grid (microns).  Per-H units [erg/s/H].
     wave_um : array_like, shape ``(n_wave_um,)``
         Template wavelengths in microns; strictly increasing.
     wave_aa : array_like, shape ``(n_wave_aa,)``
@@ -480,7 +483,7 @@ def resample_lnu_on_aa_grid(
     Returns
     -------
     ndarray, shape ``(..., n_wave_aa)``
-        :math:`L_\nu` in [erg/s/Hz/H] on the pipeline grid.
+        :math:`L_\nu\,c / \max(\nu P_\nu)` [cm] on the pipeline grid.
 
     Notes
     -----
@@ -488,5 +491,7 @@ def resample_lnu_on_aa_grid(
     :func:`jax.vmap`.  **Gradient-safe**: yes.
     """
     lam_cm = wave_um * 1.0e-4
-    L_nu_template = nu_pnu_um * lam_cm[..., None, :] / _C_CGS  # broadcast over leading dims
+    peak = jnp.max(nu_pnu_um)
+    shape = nu_pnu_um / jnp.where(peak > 0, peak, 1.0)
+    L_nu_template = shape * lam_cm[..., None, :]  # broadcast over leading dims
     return _resample_lnu(L_nu_template, wave_um, wave_aa)
