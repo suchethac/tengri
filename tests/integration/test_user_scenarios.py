@@ -68,9 +68,12 @@ _MOCK_SEED = 42
 # Per-band chi-square of the MAP model against its mock. Measured max 2.47 over the
 # noise seeds (D1, seed 3); the truth itself sits near 1.0 per band.
 _CHI2_PER_BAND_MAX = 3.0
-# A1 only: a warm second fit must beat the cold first fit by this factor. Half the
-# measured 15.4x on the shared environment.
-_A1_MIN_SPEEDUP = 7.6
+# A1 only: a warm second fit must beat the cold first fit by this factor. Measured
+# 15x on darwin. 2x is the platform-safe floor: on Linux CI the cold fit can be served
+# partly from the persistent on-disk JAX cache and the runner is noisy, so a bar near
+# the darwin ratio would fail for reasons unrelated to the code. It still fails if
+# nothing is cached in-process.
+_A1_MIN_SPEEDUP = 2.0
 
 # ── Fixtures ──────────────────────────────────────────────────────
 
