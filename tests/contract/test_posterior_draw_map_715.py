@@ -61,20 +61,24 @@ def model(synthetic_ssp_wide_physical):
 
 @pytest.fixture(scope="module")
 def line_model(synthetic_ssp_wide_physical):
-    """Model whose SSP has an H-alpha bump strongest in the youngest ages.
+    """Model whose SSP has an H-alpha bump strongest in the youngest ages and an H-beta bump
+    strongest in the oldest ages.
 
     The plain synthetic SSP is smooth, so its equivalent widths are the same for every draw
-    and a percentile cannot see a dropped draw. The bump makes the width depend on the
-    age mix that each draw's SFH selects, so lo < med < hi.
+    and a percentile cannot see a dropped draw. Each bump makes its width depend on the age
+    mix that each draw's SFH selects, so lo < med < hi for both lines. The two lines have
+    different age dependences, so neither width tracks the other.
     """
     ssp = synthetic_ssp_wide_physical
     wave = np.asarray(ssp.ssp_wave)
     ages = np.asarray(ssp.ssp_lg_age_gyr)
-    bump = np.exp(-0.5 * ((wave - LINES["Halpha"]) / 5.0) ** 2)
     young = (ages.max() - ages) / (ages.max() - ages.min())
+    halpha = np.exp(-0.5 * ((wave - LINES["Halpha"]) / 5.0) ** 2)
+    hbeta = np.exp(-0.5 * ((wave - LINES["Hbeta"]) / 5.0) ** 2)
     flux = np.asarray(ssp.ssp_flux) * (
-        1.0 + 0.5 * bump[None, None, :] * (1.0 + 4.0 * young)[None, :, None]
+        1.0 + 0.5 * halpha[None, None, :] * (1.0 + 4.0 * young)[None, :, None]
     )
+    flux = flux * (1.0 + 2.0 * hbeta[None, None, :] * (1.0 - young)[None, :, None])
     return SEDModel.build(
         ssp_data=ssp._replace(ssp_flux=jnp.asarray(flux)),
         observation=Observation(photometry=Photometry.from_names(["sdss_g", "sdss_r", "sdss_i"])),

@@ -489,6 +489,7 @@ def fit_interim(
         tau_yr_stacked,
         log_age_grid,
         centering=getattr(model.spec, "field_centering", 1.0),
+        field_model=model._gp_kernel,
     )
 
     # Times for the grid
