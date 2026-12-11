@@ -541,10 +541,10 @@ def test_observables_fast_is_opt_in_not_default(posterior, model, monkeypatch):
     calls = []
     lean_kernel = model.predict_photometry
 
-    def spy(params):
+    def spy(params, **kwargs):
         # Count only: a traced ``params`` kept in this closure would refuse the JIT cache key.
         calls.append(1)
-        return lean_kernel(params)
+        return lean_kernel(params, **kwargs)
 
     monkeypatch.setattr(model, "predict_photometry", spy)
     exact = posterior.observables(n_draws=4, key=jax.random.PRNGKey(2))
