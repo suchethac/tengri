@@ -1,0 +1,2 @@
+Performance
+- **A fit no longer compiles the forward model twice before it starts.** The default pre-warm jitted `predict_photometry` and `predict_properties`, which no later call reuses, so the two programs were compiled and never run. A MAP fit followed by a photometry prediction now compiles the forward kernel 2 times instead of 4 (`tests/contract/test_fit_compiles_forward_model_once.py`). The `prewarm` argument is unchanged; the gradient pre-warm still runs.

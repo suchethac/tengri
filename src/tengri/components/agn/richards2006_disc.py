@@ -20,24 +20,30 @@ References
 
 from __future__ import annotations
 
+import functools
 from importlib.resources import files
+from typing import NamedTuple
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 
+from tengri.components.agn._params import DEFAULT_AGN_LOG_LBOL, DEFAULT_AGN_LUM_RATIO
 from tengri.utils.grid_interp import loglog_integral, resample_template
 from tengri.utils.host_array import device_table, host_array
+from tengri.utils.physics_constants import C_AA as _C_AA_PER_S, L_SUN as _L_SUN_ERG_S
+from tengri.utils.scale import pow10
 
 __all__ = [
-    "RICHARDS2006_LNU",
-    "RICHARDS2006_WAVE_AA",
+    "RICHARDS2006_LNU",  # noqa: F822 (served by module __getattr__)
+    "RICHARDS2006_WAVE_AA",  # noqa: F822 (served by module __getattr__)
     "richards2006",
     "richards2006_disc",
 ]
 
 
 def _load_template() -> tuple[np.ndarray, np.ndarray]:
-    """Load Richards+2006 (wavelength, L_nu) tabulation at import time.
+    """Load Richards+2006 (wavelength, L_nu) tabulation on first use.
 
     Column 2 of richards2006.dat is L_nu [erg/s/Hz], matching Richards et al. 2006
     ApJS 166, 470 Table 3 (mean Type-1 quasar SED, big blue bump only).
@@ -50,38 +56,63 @@ def _load_template() -> tuple[np.ndarray, np.ndarray]:
     return wave_aa, lnu
 
 
-RICHARDS2006_WAVE_AA, RICHARDS2006_LNU = (host_array(x) for x in _load_template())
-"""Tabulated Richards+2006 template, ascending in wavelength [Å].
-L_nu [erg/s/Hz] as stored in Richards et al. 2006 ApJS 166, 470 Table 3.
-"""
+class _Richards2006Tables(NamedTuple):
+    """Host NumPy tables of the Richards+2006 template."""
 
-# Pre-compute L_nu shape and bolometric integral for normalization.
-# The template's L_nu values are integrated over frequency to determine
-# the arbitrary-unit bolometric value, then rescaled at the bolometric anchor.
-from tengri.utils.physics_constants import C_AA as _C_AA_PER_S
+    wave_aa: np.ndarray
+    """Tabulated wavelength [Å], ascending."""
+    lnu: np.ndarray
+    """Tabulated L_nu [erg/s/Hz] (Richards et al. 2006 ApJS 166, 470 Table 3)."""
+    nu_hz: np.ndarray
+    """Frequency [Hz] of each tabulated node."""
 
-_RICHARDS2006_NU_HZ = _C_AA_PER_S / RICHARDS2006_WAVE_AA
-_RICHARDS2006_LNU_SHAPE = RICHARDS2006_LNU
-# Integrate L_nu shape over frequency for bolometric normalization
-_idx_sort = np.argsort(_RICHARDS2006_NU_HZ)
-# Log-log over the template's own nodes: the integral of the log-log interpolant the template is
-# resampled with. A trapezoid over the same nodes is 3.5e-4 high.
-_RICHARDS2006_BOL_INTEGRAL = float(
-    loglog_integral(
-        jnp.asarray(np.asarray(_RICHARDS2006_NU_HZ)[_idx_sort]),
-        jnp.asarray(np.asarray(_RICHARDS2006_LNU_SHAPE)[_idx_sort]),
-    )
-)
 
-# L_sun in erg/s (IAU 2015)
-from tengri.components.agn._params import DEFAULT_AGN_LOG_LBOL, DEFAULT_AGN_LUM_RATIO
-from tengri.utils.physics_constants import L_SUN as _L_SUN_ERG_S
-from tengri.utils.scale import pow10
+@functools.cache
+def _richards2006_tables() -> _Richards2006Tables:
+    """Host tables, read on first use. No JAX array is cached: the integral is per dtype."""
+    wave_aa, lnu = (host_array(x) for x in _load_template())
+    return _Richards2006Tables(wave_aa, lnu, _C_AA_PER_S / wave_aa)
 
-#: ``log10(L_sun / integral)`` [dex]: the template is scaled by ``10**(log_lbol + this)``.
-_RICHARDS2006_LOG10_NORM_OFFSET = float(
-    np.log10(_L_SUN_ERG_S) - np.log10(_RICHARDS2006_BOL_INTEGRAL)
-)
+
+def _richards2006_bol_integral() -> float:
+    """Log-log bolometric integral in the active float dtype, as the import-time value was.
+
+    Not cached: the value is dtype-dependent, so each caller takes it in its own precision.
+    """
+    tables = _richards2006_tables()
+    idx_sort = np.argsort(tables.nu_hz)
+    # Log-log over the template's own nodes: the integral of the log-log interpolant the
+    # template is resampled with. A trapezoid over the same nodes is 3.5e-4 high.
+    # Concrete even under jit: only the float result leaves this function.
+    with jax.ensure_compile_time_eval():
+        return float(
+            loglog_integral(
+                jnp.asarray(np.asarray(tables.nu_hz)[idx_sort]),
+                jnp.asarray(np.asarray(tables.lnu)[idx_sort]),
+            )
+        )
+
+
+def _richards2006_log10_norm_offset() -> float:
+    """``log10(L_sun / bol_integral)`` [dex]: the template scales as ``10**(log_lbol + this)``."""
+    return float(np.log10(_L_SUN_ERG_S) - np.log10(_richards2006_bol_integral()))
+
+
+_LAZY_TABLE_NAMES = {
+    "RICHARDS2006_WAVE_AA": lambda: _richards2006_tables().wave_aa,
+    "RICHARDS2006_LNU": lambda: _richards2006_tables().lnu,
+    "_RICHARDS2006_NU_HZ": lambda: _richards2006_tables().nu_hz,
+    "_RICHARDS2006_LNU_SHAPE": lambda: _richards2006_tables().lnu,
+    "_RICHARDS2006_BOL_INTEGRAL": _richards2006_bol_integral,
+    "_RICHARDS2006_LOG10_NORM_OFFSET": _richards2006_log10_norm_offset,
+}
+
+
+def __getattr__(name: str):
+    """Serve the former import-time tables on first access (``module.NAME`` still works)."""
+    if name in _LAZY_TABLE_NAMES:
+        return _LAZY_TABLE_NAMES[name]()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def richards2006_disc(
@@ -124,16 +155,17 @@ def richards2006_disc(
        https://doi.org/10.1086/506525
     """
     # Same power-law interpolant the bolometric integral was taken on (zero outside coverage)
+    tables = _richards2006_tables()
     lnu_shape = resample_template(
         wavelength,
-        device_table(RICHARDS2006_WAVE_AA),
-        device_table(_RICHARDS2006_LNU_SHAPE),
+        device_table(tables.wave_aa),
+        device_table(tables.lnu),
     )
     # Rescale to the L_bol target: ``norm = 10**log_lbol * L_sun / integral`` formed in
     # log10, so neither the erg/s-scale target (1e44) nor the template's bolometric
     # integral (1e46) is ever a linear float32 intermediate; only the net factor
     # (about 1e-2 to 1e-4 here) is exponentiated.
-    norm = pow10(log_lbol + _RICHARDS2006_LOG10_NORM_OFFSET)
+    norm = pow10(log_lbol + _richards2006_log10_norm_offset())
     return lnu_shape * norm
 
 
