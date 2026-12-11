@@ -130,16 +130,28 @@ def _build_prediction(
     # when ``jit_inputs`` was not built, then we fall back to the eager
     # ``model.predict_*`` accessors (which closure-capture the SSP grid, so
     # this path bakes it; acceptable for the non-inference / dummy-model uses).
+    fast_lines = bool(getattr(model, "_fast_line_measurement", False))
+    threaded = threaded_impl is not None and jit_inputs is not None and not use_components
+    # One kernel call returns the observables and the feature state, so line, ratio and index
+    # quantities add no second evaluation of the chain.
+    feature_route = threaded and (
+        has_line_ratios or has_indices or (has_line_fluxes and not fast_lines)
+    )
     _obs = None
     _threaded_lums = None
-    if threaded_impl is not None and jit_inputs is not None and not use_components:
-        _obs = threaded_impl(
+    feature_state = None
+    if threaded:
+        kernel_args = (
             params,
             jit_inputs["fixed_values"],
             jit_inputs["ssp_data"],
             jit_inputs["template_data"],
             jit_inputs.get("ztable_data"),
         )
+        if feature_route:
+            _obs, feature_state = threaded_impl(*kernel_args, with_state=True)
+        else:
+            _obs = threaded_impl(*kernel_args)
         if needs_line_lums:
             _obs, _threaded_lums = _obs
 
@@ -196,27 +208,25 @@ def _build_prediction(
     # it forces ``needs_state=False``, and computing the lines separately costs more
     # than sharing one ``predict_state`` with the photometry channel. Measured on a
     # 10-parameter Cue model: 5,021,451 -> 5,859,984 gradient FLOPs (+16.7%).
-    fast_lines = bool(getattr(model, "_fast_line_measurement", False))
     needs_state = (
         has_line_ratios
         or has_indices
         or (has_line_fluxes and not fast_lines)
         or (needs_line_lums and _threaded_lums is None)
     )
-    if not needs_state:
-        feature_state = None
-    elif jit_inputs is not None:
-        # Thread the SSP grid + template arrays so the feature forward
-        # (line fluxes / ratios / indices) does not bake them into the outer
-        # inference trace either.
-        feature_state = model.predict_state(
-            params,
-            fixed_values=jit_inputs["fixed_values"],
-            ssp_data=jit_inputs["ssp_data"],
-            template_data=jit_inputs["template_data"],
-        )
-    else:
-        feature_state = model.predict_state(eager_params)
+    if needs_state and feature_state is None:
+        if jit_inputs is not None:
+            # Thread the SSP grid + template arrays so the feature forward
+            # (line fluxes / ratios / indices) does not bake them into the outer
+            # inference trace either.
+            feature_state = model.predict_state(
+                params,
+                fixed_values=jit_inputs["fixed_values"],
+                ssp_data=jit_inputs["ssp_data"],
+                template_data=jit_inputs["template_data"],
+            )
+        else:
+            feature_state = model.predict_state(eager_params)
     if needs_line_lums and _threaded_lums is not None:
         prediction["log_line_lums_attenuated"] = _threaded_lums
     elif needs_line_lums:

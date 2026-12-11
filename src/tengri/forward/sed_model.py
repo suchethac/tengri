@@ -12088,17 +12088,17 @@ class SEDModel:
             else observation.spectroscopy.wave_obs
         )
 
-        def _forward(params, fixed_values, ssp_data, template_data, ztable_data):
-            # The one caller that may take the publication shortcuts: this
-            # kernel returns projected observables and never exposes the state,
-            # so a zeroed sed_nebular is invisible to it by construction.
+        def _forward(params, fixed_values, ssp_data, template_data, ztable_data, with_state=False):
+            # Without ``with_state`` this kernel returns projected observables and never
+            # exposes the state, so the publication shortcuts (a zeroed sed_nebular) are
+            # invisible to it. With it the state is returned, so the full chain runs.
             state = self.predict_state(
                 params,
                 fixed_values=fixed_values,
                 ssp_data=ssp_data,
                 template_data=template_data,
                 ztable_data=ztable_data,
-                observables_only=True,
+                observables_only=not with_state,
             )
             full = {**fixed_values, **params}
             # Part B: spectrum LUT (and, for a joint model, photometry LUT)
@@ -12181,23 +12181,36 @@ class SEDModel:
                 return obs, state
             return observation.predict(state, full, observables_type=observables_type), state
 
-        def _impl(params, fixed_values, ssp_data, template_data, ztable_data):
-            obs = _forward(params, fixed_values, ssp_data, template_data, ztable_data)[0]
-            return self._in_forward_dtype(obs)
+        def _impl(params, fixed_values, ssp_data, template_data, ztable_data, *, with_state=False):
+            obs, state = _forward(
+                params, fixed_values, ssp_data, template_data, ztable_data, with_state
+            )
+            obs = self._in_forward_dtype(obs)
+            # The state is not cast: it was never cast on the eager feature route either.
+            return (obs, state) if with_state else obs
 
-        def _impl_with_lines(params, fixed_values, ssp_data, template_data, ztable_data):
-            obs, state = _forward(params, fixed_values, ssp_data, template_data, ztable_data)
+        def _impl_with_lines(
+            params, fixed_values, ssp_data, template_data, ztable_data, *, with_state=False
+        ):
+            obs, state = _forward(
+                params, fixed_values, ssp_data, template_data, ztable_data, with_state
+            )
             derived = state.derived
             lines = derived.get("log_line_lums_attenuated", derived.get("log_line_lums"))
-            return self._in_forward_dtype((obs, lines))
+            out = self._in_forward_dtype((obs, lines))
+            return (out, state) if with_state else out
 
-        jit_fn = jax.jit(_impl)
+        # ``with_state`` is static: each value is its own compiled program, and the
+        # default value is the program the kernel has always been.
+        jit_fn = jax.jit(_impl, static_argnames=("with_state",))
         cache["predict_observables_jit"] = jit_fn
         # Cache the un-jitted closure too, so :meth:`predict_observables` can run
         # the IDENTICAL forward+projection logic eagerly (no XLA compile) without
         # a second implementation to keep in sync. Same code → bit-identical.
         cache["predict_observables_impl"] = _impl
-        cache["predict_observables_lines_jit"] = jax.jit(_impl_with_lines)
+        cache["predict_observables_lines_jit"] = jax.jit(
+            _impl_with_lines, static_argnames=("with_state",)
+        )
         return jit_fn
 
     def _get_or_build_predict_observables_lines_jit(self):
