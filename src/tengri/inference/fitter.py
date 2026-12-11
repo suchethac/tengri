@@ -4145,16 +4145,13 @@ class Fitter:
                 )
 
     def _auto_prewarm(self, key) -> None:
-        """JIT-compile the shared loss/grad + predict surface before the fit loop.
+        """JIT-compile the shared loss/grad before the fit loop.
 
         Called by :meth:`run` when ``prewarm=True`` (the default). Compiles the
-        two forward-model-heavy pieces every fit needs, the negative-log-
-        posterior **gradient** (which every backend evaluates and which subsumes
-        the loss compile) and the post-fit predict surface (``predict_photometry``
-        + ``predict_properties`` on the fit model), by building and evaluating
-        each once, blocked. This populates the persistent JAX cache so the fit
-        loop and immediate posterior-predictive / derived-quantity exploration
-        run warm.
+        negative-log-posterior **gradient**, which every backend evaluates and
+        which subsumes the loss compile, by building and evaluating it once,
+        blocked. This populates the persistent JAX cache so the fit loop runs
+        warm.
 
         Deliberately does **not** run a throwaway sampler fit: for optimizer
         backends (MAP) a throwaway ``run`` would repeat the full optimization,
@@ -4182,23 +4179,8 @@ class Fitter:
                 type(exc).__name__,
                 exc,
             )
-        # Post-fit predict surface on the fit model (LUT-honoring accessors).
-        # The wrappers are memoized per model: ``self.model.predict_photometry``
-        # builds a NEW bound-method object on every attribute access, so a bare
-        # ``jax.jit(...)`` here got a fresh cache entry and recompiled on every
-        # fit, the warming step was the one thing that never stayed warm. It cost
-        # two compiles per galaxy on a sequential catalog.
-        try:
-            warm_p = self.spec.sample(key)
-            for _name in ("predict_photometry", "predict_properties"):
-                _jax.block_until_ready(_memoized_predict_jit(self.model, _name)(warm_p))
-        except Exception as exc:
-            _prewarm_logger().debug(
-                "predict-surface prewarm skipped (%s: %s); post-fit accessors "
-                "will compile on first access",
-                type(exc).__name__,
-                exc,
-            )
+        # No predict-surface pre-warm: no later call reuses those jits, so warming
+        # them only added two forward-model compiles.
 
     def save_cache(self, path) -> None:
         """Persist this model's adaptation cache (step size + mass matrix) to disk.
@@ -4411,14 +4393,11 @@ class Fitter:
             development, not for science (#1287).
 
         prewarm : bool, optional
-            JIT-compile the loss/gradient and the predict surface
-            (``predict_photometry`` / ``predict_properties``) before the fit
-            loop, populating the persistent cache so the fit runs warm and
-            post-fit posterior-predictive / derived-quantity exploration is
-            already compiled. Default ``True``; pass ``False`` for the previous
-            lazy compile-on-first-call behavior. (The fit-time approximation
-            policy is set with ``approx=`` on the :class:`Fitter` constructor /
-            :meth:`ForwardModel.fit`, not here.)
+            JIT-compile the loss/gradient before the fit loop, populating the
+            persistent cache so the fit runs warm. Default ``True``; pass
+            ``False`` for the previous lazy compile-on-first-call behavior. (The
+            fit-time approximation policy is set with ``approx=`` on the
+            :class:`Fitter` constructor / :meth:`ForwardModel.fit`, not here.)
 
         **kwargs
             Method-specific keyword arguments passed to the underlying backend:
@@ -4743,7 +4722,7 @@ class Fitter:
             self._jit_sampler = None
         self._memory_mode = memory_mode
         self._posterior_chunk_size = kwargs.pop("posterior_chunk_size", None)
-        # Auto-prewarm the JIT (loss/grad + sampler + predict surface) before the
+        # Auto-prewarm the JIT (loss/grad + sampler) before the
         # fit loop unless opted out. Default True; internal throwaway runs from
         # prewarm() pass prewarm=False to avoid re-entry.
         prewarm = kwargs.pop("prewarm", True)
@@ -4811,8 +4790,8 @@ class Fitter:
         # even though the runner does not declare it.
         check_unknown_kwargs(entry, kwargs, also_accepted=fit_surface_ctor_names())
 
-        # Compile the loss/grad + predict surface up front so the fit loop runs
-        # warm and the persistent JAX cache is populated.
+        # Compile the loss/grad up front so the fit loop runs warm and the
+        # persistent JAX cache is populated.
         if prewarm:
             self._auto_prewarm(key)
 
