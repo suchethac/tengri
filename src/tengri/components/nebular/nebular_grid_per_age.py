@@ -312,7 +312,7 @@ def make_per_age_setup(
     probe_age_weights = jax.jit(lambda sfr: _probe_derived(sfr)["age_weights"])
     for name, spec in PER_AGE_PROBES.items():
         probe_sfr[name] = _delayed_bq_probe_sfr(t_gyr, t_univ, spec)
-        weights = probe_age_weights(jnp.asarray(probe_sfr[name]))
+        weights = probe_age_weights(probe_sfr[name])
         probe_weights[name] = np.asarray(weights, dtype=np.float64)
     has_bands = (
         jax.eval_shape(_probe_derived, jnp.asarray(probe_sfr["constant"])).get(
@@ -322,9 +322,11 @@ def make_per_age_setup(
     )
     # One jitted program, as the parent build does: the IGM stencil is the eager hot spot.
     wave_obs = jnp.asarray(wavelengths)
-    igm_t_ref = jax.jit(lambda p, z: model._line_igm_transmission(p, wave_obs, z))(
-        ref_params, ref_z
-    )
+    log10_div = jax.jit(
+        lambda p, z: (
+            _log10_four_pi_dl2(z) - jnp.log10(model._line_igm_transmission(p, wave_obs, z))
+        )
+    )(ref_params, ref_z)
     neb_state = _nebular_component(twin)._state
     wave_rest = np.asarray(twin._rest_wavelength, dtype=np.float64)
     convention = None if neb_state.band_spec is None else neb_state.band_spec.convention
@@ -334,7 +336,7 @@ def make_per_age_setup(
         params=base,
         axis_names=tuple(axis_names),
         wavelengths=jnp.asarray(wavelengths),
-        log10_div=_log10_four_pi_dl2(ref_z) - jnp.log10(igm_t_ref),
+        log10_div=log10_div,
         probe_sfr=probe_sfr,
         probe_weights=probe_weights,
         t_univ_gyr=t_univ,
