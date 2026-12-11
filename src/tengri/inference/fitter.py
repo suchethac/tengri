@@ -2985,6 +2985,31 @@ class Fitter:
         )
         return model if topped_up is None else topped_up
 
+    def _decide_per_age_table(self, method: str, kwargs: Mapping) -> bool:
+        """Build the deferred per-age table when this fit's evaluations repay it; else decline.
+
+        ``kwargs`` are the run's merged settings (the method's defaults under the caller's), the
+        same mapping the sampler reads, so the count and the run agree on every default.
+        """
+        evals = _per_age_evaluations(method, kwargs)
+        need = _per_age_break_even(self.model)
+        if evals >= need:
+            source = self.model
+            self.model = self._resolve_fit_approx(source, "auto")
+            self._pre_approx_model = source if self.model is not source else None
+            self._per_age_deferred = False
+            return True
+        self.model.record_decline(
+            "approx",
+            "feature_precomp",
+            f"per-age table not built: this fit makes {evals} likelihood evaluations, "
+            f"below the {need:.0f} break-even (table build "
+            f"{_per_age_build_seconds(self.model):.1f} s at "
+            f"{_PER_AGE_SAVED_S_PER_EVAL * 1e3:.1f} ms saved per evaluation); the exact "
+            "path serves it",
+        )
+        return False
+
     def _resolve_fit_approx(self, model: Any, approx, *, defer_per_age: bool = False):
         """Select the fit-time forward model per the ``approx`` policy.
 
@@ -4804,23 +4829,7 @@ class Fitter:
         # enough likelihood evaluations to repay the build; otherwise the exact path serves
         # the fit and the decline is recorded with its count.
         if getattr(self, "_per_age_deferred", False):
-            evals = _per_age_evaluations(method, kwargs)
-            need = _per_age_break_even(self.model)
-            if evals >= need:
-                source = self.model
-                self.model = self._resolve_fit_approx(source, "auto")
-                self._pre_approx_model = source if self.model is not source else None
-                self._per_age_deferred = False
-            else:
-                self.model.record_decline(
-                    "approx",
-                    "feature_precomp",
-                    f"per-age table not built: this fit makes {evals} likelihood evaluations, "
-                    f"below the {need:.0f} break-even (table build "
-                    f"{_per_age_build_seconds(self.model):.1f} s at "
-                    f"{_PER_AGE_SAVED_S_PER_EVAL * 1e3:.1f} ms saved per evaluation); the exact "
-                    "path serves it",
-                )
+            self._decide_per_age_table(method, kwargs)
 
         # Strip any stale vi_flavor kwarg that callers may pass (no longer used)
         kwargs.pop("vi_flavor", None)

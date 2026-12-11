@@ -127,3 +127,29 @@ def test_auto_table_is_deferred_at_construction_and_declined_below_break_even(ss
     assert getattr(fitter.model, "_nebular_grid_table", None) is None
     reasons = [str(getattr(d, "reason", "")) for d in fitter.model._band_tables["approx"].values()]
     assert any("below the" in r and "break-even" in r for r in reasons), reasons
+
+
+def test_plain_map_run_builds_the_ugriz_table(ssp):
+    """fitter.run("map") with no settings: the quickstart's call builds the photometry table."""
+    model = _per_age_model(ssp, _UGRIZ)
+    ref = dict(model.spec.sample(jax.random.PRNGKey(0)))
+    pred = np.asarray(model.predict_photometry(ref))
+    fitter = Fitter(model, pred * 1.1, np.abs(pred) * 0.1, data_type="photometry")
+    fitter.run("map")
+    assert not fitter._per_age_deferred
+    assert getattr(fitter.model, "_nebular_grid_table", None) is not None
+
+
+def test_plain_mcmc_defaults_are_the_sampler_defaults_and_build_the_photometry_table(ssp):
+    """The gate's MCMC count reads the merged defaults the sampler reads, with one chain."""
+    from tengri.parameters.defaults import get_inference_defaults
+
+    model = _per_age_model(ssp, _UGRIZ)
+    ref = dict(model.spec.sample(jax.random.PRNGKey(0)))
+    pred = np.asarray(model.predict_photometry(ref))
+    fitter = Fitter(model, pred * 1.1, np.abs(pred) * 0.1, data_type="photometry")
+    merged = {**get_inference_defaults("mcmc_nuts")}
+    assert merged["n_warmup"] == 500 and merged["n_samples"] == 1000
+    assert fitter_module._per_age_evaluations("mcmc_nuts", merged) == 1 * 1500 * 8
+    assert fitter._decide_per_age_table("mcmc_nuts", merged)
+    assert getattr(fitter.model, "_nebular_grid_table", None) is not None
