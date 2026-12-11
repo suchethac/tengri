@@ -21,6 +21,7 @@ source-level guard that no method can silently skip invalidation.
 from __future__ import annotations
 
 import ast
+import functools
 import inspect
 import os
 import re
@@ -144,30 +145,6 @@ class TestCompileSignatureInvariants:
     # ``tests/contract/test_inference_cache_keys.py``, which assert
     # completeness (every Fitter attribute classified) over five
     # representative Fitters instead of counting positions in one tuple.
-
-    def test_different_memory_modes_reuse_same_engine(self, mock_ssp_data, photometry, spec_dpl):
-        """Verify that different memory_mode settings would use the same cached engine.
-
-        This is a white-box test: it checks that the cache key derivation
-        (compile_signature) is consistent even when memory_mode is toggled.
-        The actual engine reuse happens in _get_or_build_engine.
-        """
-        model = SEDModel(spec_dpl, mock_ssp_data, observation=photometry)
-        data = jnp.ones(3)
-        noise = jnp.ones(3) * 0.1
-
-        fitter = Fitter(model, data, noise, data_type="photometry")
-
-        # Cache the signature before setting memory_mode
-        sig_before = fitter.compile_signature()
-
-        # Simulate what run() does: toggle memory_mode
-        fitter._memory_mode = "low"
-
-        # Signature must remain unchanged
-        sig_after = fitter.compile_signature()
-
-        assert sig_before == sig_after, "Toggling memory_mode must not invalidate the engine cache"
 
     def test_identical_ssp_content_produces_equal_signature(self, photometry, spec_dpl):
         """Two SEDModels with separately-constructed identical SSPData have equal signatures.
@@ -595,6 +572,7 @@ class TestSameStructureDifferentData:
 # rather than papering over a non-difference; see each test's docstring.
 
 
+@functools.cache
 def _bare_stellar_ssp():
     from tengri.components.stellar.sps.dsps_wrapper import load_ssp_data
 
