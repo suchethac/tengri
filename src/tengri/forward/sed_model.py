@@ -11721,6 +11721,20 @@ class SEDModel:
         self._cached_full_state_chain = (chain, full)
         return full
 
+    def _observables_chain_is_full_state(self) -> bool:
+        """Whether the observables chain gives the same values as the full-state chain.
+
+        A nebular component with a per-Q_H grid that serves bands zeroes its continuum on the
+        observables chain and reads the table; the full-state chain materializes the continuum
+        instead, so the observables kernel cannot also return the state it projected from.
+        Without such a grid the two chains compute the same values.
+        """
+        self._full_state_chain()  # warms the cached observables chain
+        return not any(
+            getattr(c, "grid_table", None) is not None and c.grid_table.serves_bands
+            for c in self._cached_component_chain
+        )
+
     def predict_state(
         self,
         params,

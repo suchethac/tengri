@@ -17,7 +17,7 @@ import jax
 import numpy as np
 import pytest
 
-from tengri import DEFAULT, Fixed, Observation, SEDModel
+from tengri import DEFAULT, Fixed, Observation, SEDModel, WavePrecomp
 from tengri.inference._model_cache import _default_owner
 from tengri.inference._prediction import _build_prediction
 from tengri.observation.spectral_indices import STANDARD_INDICES
@@ -91,15 +91,20 @@ def test_lines_access_is_single_forward_pass(cue_model, monkeypatch):
     )
 
 
+@pytest.mark.parametrize("grid", [False, True], ids=["full_chain", "grid_nebular"])
 def test_indices_prediction_traces_the_chain_once(
-    synthetic_ssp_wide, synthetic_tophat_obs, monkeypatch
+    synthetic_ssp_wide, synthetic_tophat_obs, monkeypatch, grid
 ):
     """A spectral-index prediction reads the state the observables kernel returns.
 
     The old route traced the chain twice per prediction (the kernel, then a separate
-    ``predict_state`` for the indices). The kernel now returns the state with the
-    observables, so one trace serves both.
+    ``predict_state`` for the indices). Where the observables chain is the full-state chain
+    the kernel returns the state with the observables, so one trace serves both. A per-Q_H
+    nebular grid serves photometry only on the observables chain, so it keeps two traces and
+    the photometry is the kernel's own, bit for bit.
     """
+    # The grid serves the photometry bands only on the WavePrecomp LUT.
+    approx = {"approx": WavePrecomp()} if grid else {}
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         model = SEDModel.build(
@@ -113,7 +118,10 @@ def test_indices_prediction_traces_the_chain_once(
             },
             neb={"type": "cue", "all_params": Fixed(DEFAULT)},
             redshift=Fixed(0.1),
+            **approx,
         )
+        if grid:
+            model.enable_fast_nebular(np.asarray([6564.61, 4862.68]), n_grid=8)
     params = model.spec.sample(jax.random.PRNGKey(0))
     jit_inputs = {
         "fixed_values": dict(model.spec.get_fixed_values()),
@@ -147,5 +155,18 @@ def test_indices_prediction_traces_the_chain_once(
 
     prediction = jax.jit(predict)(params)
 
+    expected = 2 if grid else 1
+    assert len(calls) == expected, f"the chain was traced {len(calls)} times, expected {expected}"
     assert np.isfinite(np.asarray(prediction["indices"])).all()
-    assert len(calls) == 1, f"the chain was traced {len(calls)} times for one prediction"
+    kernel_phot = jax.jit(
+        lambda p: (
+            kernel(
+                p,
+                jit_inputs["fixed_values"],
+                jit_inputs["ssp_data"],
+                jit_inputs["template_data"],
+                jit_inputs["ztable_data"],
+            ).phot_fnu
+        )
+    )(params)
+    assert np.array_equal(np.asarray(prediction["phot_fnu"]), np.asarray(kernel_phot))

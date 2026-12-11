@@ -158,6 +158,11 @@ def _build_prediction(
         or (has_line_fluxes and not lines_state_free)
         or (needs_line_lums and not threaded)
     )
+    # The kernel returns the state with the observables only where its chain is the full-state
+    # chain. A grid nebular serves photometry from its table on the observables chain alone, so
+    # there the state is a second pass, as before.
+    shares_chain = getattr(model, "_observables_chain_is_full_state", None)
+    single_pass = bool(callable(shares_chain) and shares_chain())
     _obs = None
     _threaded_lums = None
     feature_state = None
@@ -169,12 +174,14 @@ def _build_prediction(
             jit_inputs["template_data"],
             jit_inputs.get("ztable_data"),
         )
-        if needs_state:
+        if needs_state and single_pass:
             _kernel_out, feature_state = threaded_impl(*kernel_args, with_state=True)
         else:
             _kernel_out = threaded_impl(*kernel_args)
         if needs_line_lums:
             _obs, _threaded_lums = _kernel_out
+            if _threaded_lums is None:
+                raise KeyError("the model publishes no log_line_lums for the line prior")
         else:
             _obs = _kernel_out
 
@@ -213,8 +220,8 @@ def _build_prediction(
     if pred_spec is not None:
         prediction["spec_fnu"] = pred_spec
 
-    # The threaded kernel has already returned ``feature_state`` when ``needs_state``.
-    if needs_state and not threaded:
+    # The threaded kernel has already returned ``feature_state`` on the single pass.
+    if needs_state and feature_state is None:
         if jit_inputs is not None:
             # Thread the SSP grid + template arrays so the feature forward
             # (line fluxes / ratios / indices) does not bake them into the outer

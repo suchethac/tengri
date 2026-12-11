@@ -152,10 +152,11 @@ _INSTRUMENT_ONLY_KEYS = ("sed_nebular", "sed_shock", "sed_agn_lines_attenuated")
 def _has_instrument_only_group(state) -> bool:
     """Whether a component publishes instrument-only light, decided at trace time.
 
-    An absent or ``None`` key contributes nothing. A published array counts even when
-    it is all zeros, because its values are traced and cannot be inspected here.
+    An absent key contributes nothing, as in :func:`_instrument_only_rest_sed`. A
+    published array counts even when it is all zeros, because its values are traced and
+    cannot be inspected here.
     """
-    return any(state.derived.get(key) is not None for key in _INSTRUMENT_ONLY_KEYS)
+    return any(key in state.derived for key in _INSTRUMENT_ONLY_KEYS)
 
 
 def _instrument_only_rest_sed(state) -> jnp.ndarray:
@@ -874,7 +875,7 @@ def project_spectrum_kernel_split(
                 conserving=conserving,
             )
             # An absent group is a zero scalar here, so its lattice pass is skipped.
-            if _has_instrument_only_group(state) or lines_rest is not None:
+            if _has_instrument_only_group(state):
                 flux = flux + compute_spectrum_lattice_lsf(
                     sed_instrument_only_rest,
                     wave_rest,
