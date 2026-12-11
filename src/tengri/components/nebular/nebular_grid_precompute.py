@@ -838,6 +838,8 @@ def _log10_line_per_qh(model, p, wavelengths):
     """
     # The model is closed over, not a static argument: a static argument would stay
     # referenced by JAX's jit cache for the life of the process.
+    # Build the memoized chain eagerly: built inside the trace, it would cache tracers.
+    model._full_state_chain()
     kernel = jax.jit(functools.partial(_probe_line_per_qh, model))
     log_nion, flux = kernel(p, wavelengths)
     log_nion = float(log_nion)
