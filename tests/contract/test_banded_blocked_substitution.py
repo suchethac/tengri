@@ -109,8 +109,10 @@ def test_masked_pixels_are_identity_rows():
 def test_float32_gradient_is_finite_and_nonzero(p):
     """The float32 gradient matches the float64 one of the same case to float32 round-off.
 
-    Measured worst case over p in {1, 3, 80} at n = 4608: 1.9e-7 of max |g| (p = 80); the bound
-    is 3e-7, about 1.5 times that.
+    Measured worst case over p in {1, 3, 80} at n = 4608: 1.9e-7 of max |g| (p = 80) on Mac,
+    jax 0.11.1 and 0.12.1. Linux CI, jax 0.12.1: 4.1e-7 of max |g| at p = 80 (1 of 4608
+    elements off by 3.57e-8 against atol 3.26e-8). The bound is 6e-7, about 1.5 times the Linux
+    worst case. The bound is shared by all three parametrized arms.
     """
     n = 4608
     chol64 = banded_cholesky(_random_banded_cov(3, n, p))
@@ -128,7 +130,7 @@ def test_float32_gradient_is_finite_and_nonzero(p):
     assert bool(np.all(np.isfinite(np.asarray(y))))
     assert bool(np.all(np.isfinite(g)))
     assert float(np.linalg.norm(g)) > 0.0
-    np.testing.assert_allclose(g, g64, rtol=0.0, atol=3e-7 * float(np.max(np.abs(g64))))
+    np.testing.assert_allclose(g, g64, rtol=0.0, atol=6e-7 * float(np.max(np.abs(g64))))
 
 
 @pytest.mark.parametrize(("n", "p"), [(4608, 1), (4608, 80), (512, 3)])
