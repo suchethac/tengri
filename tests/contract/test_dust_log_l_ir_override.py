@@ -123,6 +123,17 @@ def _build(
     return tengri.SEDModel.build(**kwargs)
 
 
+_BUILD_MEMO: dict = {}
+
+
+def _shared_build(ssp, **kwargs):
+    """:func:`_build`, memoized on its arguments: one model per distinct spec per module."""
+    key = (id(ssp), tuple(sorted(kwargs.items())))
+    if key not in _BUILD_MEMO:
+        _BUILD_MEMO[key] = _build(ssp, **kwargs)
+    return _BUILD_MEMO[key]
+
+
 def _sed_dust_ir_integral(state):
     wave = np.asarray(state.wave)
     sed = np.asarray(state.derived["sed_dust_ir"])
@@ -140,7 +151,7 @@ def test_declared_fixed_replaces_two_component(ssp):
     which compares ``integral(sed_dust_ir)`` against the PUBLISHED budget
     (``L_ir``) -- that contract stays true, only what ``L_ir`` equals moves.
     """
-    m = _build(ssp, log_l_ir=11.0)
+    m = _shared_build(ssp, log_l_ir=11.0)
     state = m.predict_state({})
     log_l_ir = float(np.asarray(state.derived["log_L_ir"]))
     expected_log = 11.0 + LOG10_L_SUN
@@ -151,7 +162,7 @@ def test_declared_fixed_replaces_two_component(ssp):
 
 def test_declared_fixed_overrides_eta_relaxed_default_still_one(ssp):
     """Without an explicit eta, the guard leaves the implicit Fixed(1.0) untouched."""
-    m = _build(ssp, log_l_ir=11.0)
+    m = _shared_build(ssp, log_l_ir=11.0)
     assert m.spec.get_fixed_values()["dust_eta_balance"] == 1.0
 
 
@@ -226,7 +237,7 @@ def test_flat_parameters_escape_hatch_also_honors_the_override(ssp):
 
 def test_undeclared_is_bit_identical_to_energy_balance(ssp):
     """Omitting ``log_L_ir`` must reproduce the eta formula exactly."""
-    m_plain = _build(ssp)
+    m_plain = _shared_build(ssp)
     m_via_eta = _build(ssp, eta=1.0)
     state_plain = m_plain.predict_state({})
     state_eta = m_via_eta.predict_state({})
@@ -249,7 +260,7 @@ def test_undeclared_relaxed_eta_still_the_eta_formula(ssp):
 
 
 def test_declared_fixed_replaces_single_component(ssp):
-    m = _build(ssp, dust_model="single_component", log_l_ir=10.5)
+    m = _shared_build(ssp, dust_model="single_component", log_l_ir=10.5)
     state = m.predict_state({})
     log_l_ir = float(np.asarray(state.derived["log_L_ir"]))
     np.testing.assert_allclose(log_l_ir, 10.5 + LOG10_L_SUN, atol=1e-9)
@@ -268,7 +279,7 @@ def test_declared_fixed_replaces_wg00(ssp):
     ``log_L_ir`` derived keys.
     """
     try:
-        m = _build(ssp, dust_model="wg00", log_l_ir=10.5)
+        m = _shared_build(ssp, dust_model="wg00", log_l_ir=10.5)
         state = m.predict_state({})
     except (FileNotFoundError, OSError) as exc:
         pytest.skip(f"WG00 grid not on disk: {exc}")
@@ -279,8 +290,8 @@ def test_declared_fixed_replaces_wg00(ssp):
 
 
 def test_l_absorbed_unaffected_by_override_single_component(ssp):
-    m_plain = _build(ssp, dust_model="single_component")
-    m_over = _build(ssp, dust_model="single_component", log_l_ir=10.5)
+    m_plain = _shared_build(ssp, dust_model="single_component")
+    m_over = _shared_build(ssp, dust_model="single_component", log_l_ir=10.5)
     log_abs_plain = float(np.asarray(m_plain.predict_state({}).derived["log_L_absorbed"]))
     log_abs_over = float(np.asarray(m_over.predict_state({}).derived["log_L_absorbed"]))
     np.testing.assert_allclose(log_abs_over, log_abs_plain, rtol=1e-10)
@@ -288,8 +299,8 @@ def test_l_absorbed_unaffected_by_override_single_component(ssp):
 
 def test_l_absorbed_unaffected_by_override_wg00(ssp):
     try:
-        m_plain = _build(ssp, dust_model="wg00")
-        m_over = _build(ssp, dust_model="wg00", log_l_ir=10.5)
+        m_plain = _shared_build(ssp, dust_model="wg00")
+        m_over = _shared_build(ssp, dust_model="wg00", log_l_ir=10.5)
         log_abs_plain = float(np.asarray(m_plain.predict_state({}).derived["log_L_absorbed"]))
         log_abs_over = float(np.asarray(m_over.predict_state({}).derived["log_L_absorbed"]))
     except (FileNotFoundError, OSError) as exc:
@@ -305,13 +316,20 @@ def test_radio_follows_the_override(ssp):
     radio = {"sf": {"type": "bell2003"}, "all_params": Fixed(DEFAULT)}
     m_plain = _build(ssp, emission_type="dale2014_cigale", radio=radio)
     m_over = _build(ssp, emission_type="dale2014_cigale", log_l_ir=13.0, radio=radio)
-    sed_radio_plain = np.asarray(m_plain.predict_state({}).derived["sed_radio"])
-    sed_radio_over = np.asarray(m_over.predict_state({}).derived["sed_radio"])
-    assert np.any(sed_radio_plain != 0.0), "setup: expected a nonzero radio SED"
-    assert not np.allclose(sed_radio_plain, sed_radio_over), (
-        "radio SED did not move when dust_log_L_ir moved -- FIRRC amplitude "
-        "should track the declared IR budget"
-    )
+    state_plain = m_plain.predict_state({})
+    state_over = m_over.predict_state({})
+    wave = np.asarray(state_plain.wave)
+    lam_14 = _C_AA_PER_S / 1.4e9
+    assert wave.min() < lam_14 < wave.max(), "setup: 1.4 GHz is off the radio wave grid"
+    radio_plain = np.interp(lam_14, wave, np.asarray(state_plain.derived["sed_radio"]))
+    radio_over = np.interp(lam_14, wave, np.asarray(state_over.derived["sed_radio"]))
+    assert radio_plain > 0.0, "setup: expected a nonzero 1.4 GHz radio luminosity"
+    # Bell (2003) Eq. 1, as radio.py documents it: L_1.4 = L_IR / (3.75e12 Hz * 10**q_IR) with
+    # q_IR fixed, so at fixed shape the 1.4 GHz amplitude is linear in L_IR and the ratio
+    # between two builds is the ratio of their dust budgets.
+    log_l_ir_plain = float(np.asarray(state_plain.derived["log_L_ir"]))
+    expected_ratio = 10.0 ** (13.0 + LOG10_L_SUN - log_l_ir_plain)
+    np.testing.assert_allclose(radio_over / radio_plain, expected_ratio, rtol=1e-12, atol=0.0)
 
 
 # ── 6. Guard: dust_eta_balance inertness ───────────────────────────────────
@@ -333,7 +351,7 @@ def test_guard_fixed_unity_eta_passes(ssp):
 
 def test_guard_no_eta_mentioned_passes(ssp):
     """No explicit eta key at all -- the implicit Fixed(1.0) default agrees."""
-    m = _build(ssp, log_l_ir=11.0)
+    m = _shared_build(ssp, log_l_ir=11.0)
     assert m.spec.get_fixed_values()["dust_eta_balance"] == 1.0
 
 
@@ -353,39 +371,70 @@ def _tophat_observation():
     return Observation(photometry=Photometry(filters=curves))
 
 
+#: Relative bound of WavePrecomp photometry against the exact path, at each override value.
+#: Measured worst case on the shared runner: 3.43e-5 (energy-balance LUT, Fixed and Uniform
+#: declarations alike) and 2.66e-5 (band response); 1.5x the larger is 5.2e-5. Approximation
+#: error of the LUT, not round-off.
+_LUT_RTOL = 5.2e-5
+
+
+def _emission_for(declaration, value):
+    """Dale 2014 emission with the override fixed at ``value``, or left on its free prior."""
+    log_l_ir = Fixed(value) if declaration == "fixed" else Uniform(9.0, 12.0)
+    return {"type": "dale2014", "log_L_ir": log_l_ir, "all_params": Fixed(DEFAULT)}
+
+
+def _assert_lut_tracks_override(build, declaration, *, must_move=True):
+    """The WavePrecomp photometry matches the exact path at each override value.
+
+    With ``must_move`` the photometry must also change between the two values. The
+    energy-balance test's synthetic model changes its IR bands by about 1e-7 relative
+    under the override, so that test passes ``must_move=False`` and relies on the
+    exact-path agreement alone.
+    """
+    lut_by_value = {}
+    for value in (11.0, 10.0):
+        params = {} if declaration == "fixed" else {"dust_log_L_ir": value}
+        lut = np.asarray(build(WavePrecomp(), value).predict_photometry(params))
+        exact = np.asarray(build(None, value).predict_photometry(params))
+        np.testing.assert_allclose(lut, exact, rtol=_LUT_RTOL, atol=0.0)
+        lut_by_value[value] = lut
+    if must_move:
+        assert not np.allclose(lut_by_value[11.0], lut_by_value[10.0], rtol=1e-3, atol=0.0), (
+            f"photometry did not move with the {declaration} dust_log_L_ir override"
+        )
+
+
 @pytest.mark.parametrize("declaration", ["fixed", "free"])
 def test_energy_balance_lut_survives_declared_override(ssp, declaration):
     """The absorbed-energy LUT must stay live: it never reads dust_log_L_ir."""
     obs = _tophat_observation()
-    log_l_ir = Fixed(11.0) if declaration == "fixed" else Uniform(9.0, 12.0)
-    m = tengri.SEDModel.build(
-        ssp_data=ssp,
-        observation=obs,
-        approx=WavePrecomp(),
-        met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
-        sfh={
-            "type": "delayed",
-            "tau_gyr": Fixed(1.0),
-            "age_gyr": Fixed(5.0),
-            "log_total_mass": Fixed(10.0),
-            "all_params": Fixed(DEFAULT),
-        },
-        dust_attenuation={
-            "type": "two_component",
-            "law": "calzetti",
-            "tau_bc": Fixed(1.0),
-            "tau_diff": Fixed(0.7),
-            "all_params": Fixed(DEFAULT),
-        },
-        dust_emission={"type": "dale2014", "log_L_ir": log_l_ir, "all_params": Fixed(DEFAULT)},
-        redshift=Fixed(0.0),
-    )
-    chain = m._build_component_chain()
-    lut = m._energy_balance_lut(chain)
-    assert lut is not None, (
-        f"energy-balance LUT disabled under a {declaration} dust_log_L_ir override "
-        "-- it should be unaffected (it caches log_L_absorbed only)"
-    )
+
+    def build(approx, value):
+        return tengri.SEDModel.build(
+            ssp_data=ssp,
+            observation=obs,
+            approx=approx,
+            met={"logzsol": Fixed(0.0), "all_params": Fixed(DEFAULT)},
+            sfh={
+                "type": "delayed",
+                "tau_gyr": Fixed(1.0),
+                "age_gyr": Fixed(5.0),
+                "log_total_mass": Fixed(10.0),
+                "all_params": Fixed(DEFAULT),
+            },
+            dust_attenuation={
+                "type": "two_component",
+                "law": "calzetti",
+                "tau_bc": Fixed(1.0),
+                "tau_diff": Fixed(0.7),
+                "all_params": Fixed(DEFAULT),
+            },
+            dust_emission=_emission_for(declaration, value),
+            redshift=Fixed(0.0),
+        )
+
+    _assert_lut_tracks_override(build, declaration, must_move=False)
 
 
 @pytest.mark.parametrize("declaration", ["fixed", "free"])
@@ -404,22 +453,24 @@ def test_band_response_fast_path_survives_free_override(ssp_real, declaration, e
     correctly disabled for shape-dependent templates.
     """
     obs = _tophat_observation()
-    log_l_ir = Fixed(11.0) if declaration == "fixed" else Uniform(9.0, 12.0)
-    m = tengri.SEDModel.build(
-        ssp_data=ssp_real,
-        observation=obs,
-        approx=WavePrecomp(),
-        sfh={"all_params": Fixed(DEFAULT)},
-        dust_attenuation={"law": "calzetti", "all_params": Fixed(DEFAULT)},
-        dust_emission={"type": emission_type, "log_L_ir": log_l_ir, "all_params": Fixed(DEFAULT)},
-        redshift=Fixed(0.0),
-    )
-    resp = m.band_table("dust_emission", "emission_band_response")
-    assert resp is not None, (
-        f"{emission_type} band-response fast path disabled under a {declaration} "
-        "dust_log_L_ir override, though its emission shape does not depend on "
-        "dust_log_L_ir at all"
-    )
+
+    def build(approx, value):
+        log_l_ir = Fixed(value) if declaration == "fixed" else Uniform(9.0, 12.0)
+        return tengri.SEDModel.build(
+            ssp_data=ssp_real,
+            observation=obs,
+            approx=approx,
+            sfh={"all_params": Fixed(DEFAULT)},
+            dust_attenuation={"law": "calzetti", "all_params": Fixed(DEFAULT)},
+            dust_emission={
+                "type": emission_type,
+                "log_L_ir": log_l_ir,
+                "all_params": Fixed(DEFAULT),
+            },
+            redshift=Fixed(0.0),
+        )
+
+    _assert_lut_tracks_override(build, declaration)
 
 
 @pytest.mark.parametrize("declaration", ["fixed", "free"])

@@ -24,7 +24,7 @@ Differentiable SED fitting code in JAX. Models galaxy star formation histories a
 
 # The heavy trees (tests/inference, tests/integration) are auto-marked `slow`
 # in tests/conftest.py and deselected by default: 15% of the tests, but the
-# overwhelming majority of the wall clock (test_user_scenarios alone runs ~11-12 min).
+# overwhelming majority of the wall clock (test_user_scenarios alone runs about 9 min).
 # They run in CI as a schedule/label-gated job.
 .venv/bin/pytest tests/ -q -m slow            # the heavy trees only
 .venv/bin/pytest tests/ -q -m 'not crossval'  # everything (fast + slow)
@@ -58,8 +58,8 @@ export TENGRI_JAX_CACHE_MAX_GB=8                      # size cap; 0 = unbounded
 non-blocking, skipped if another process is trimming; JAX stays uncapped,
 `jax_compilation_cache_max_size=-1`, because its own eviction lock serialized
 batch writers, #3623). Before #1507 nothing passed a cap — `import tengri` left it at JAX's
-`-1` (unlimited) — and combined with `min_compile_time_secs=0.05` below, which
-deliberately persists every per-filter micro-kernel, the directory was measured
+`-1` (unlimited) — and combined with `min_compile_time_secs=0` below, which
+persists every compiled kernel, the directory was measured
 at **141 GB** on a 48 GB machine. `tengri.clear_cache()` now returns the bytes
 it reclaimed.
 
@@ -89,11 +89,11 @@ After upgrading JAX (`pip install -U jax`), wipe stale entries:
 import tengri; tengri.clear_cache()
 ```
 
-Default `min_compile_time_secs=0.05` persists per-filter
-`compute_flux_density` kernels and other ~150–250 ms component
-precompute compiles. Threshold history: 5.0 (≤ 2026-05-04, skipped
-the orchestrator chain), 0.5 (≤ 2026-05-22, missed per-filter
-micro-compiles), 0.05 (current). See
+Default `min_compile_time_secs=0` persists every compiled kernel, including
+the short eager primitives `Fitter` construction dispatches one at a time.
+Threshold history: 5.0 (≤ 2026-05-04, skipped the orchestrator chain), 0.5
+(≤ 2026-05-22, missed per-filter micro-compiles), 0.05 (≤ 2026-12-11, never
+wrote the eager primitives, so every process recompiled them), 0 (current). See
 `docs/performance/compilation.md` for full details.
 
 ## Naming contract (MANDATORY)

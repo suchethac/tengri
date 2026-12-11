@@ -1,0 +1,8 @@
+{
+ "captured_on": "2026-12-11",
+ "jax": "0.12.1",
+ "jaxlib": "0.12.1",
+ "max_rel_change_from_previous_pin": 1.4066570342902233e-12,
+ "numpy": "2.5.5",
+ "platform": "darwin-arm64"
+}

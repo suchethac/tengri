@@ -37,6 +37,7 @@ from tengri.observation.spectrum import (
     project_spectrum,
 )
 from tengri.utils.conversions import lnu_to_fnu
+from tests._jit_parity import _noise_floor
 
 pytestmark = pytest.mark.regression_bug
 
@@ -210,4 +211,8 @@ def test_real_model_conserving_forward_and_gradient_match_unscaled():
     grad_ref = np.asarray(jax.grad(ref_loss)(sed))
     assert np.all(np.isfinite(grad_new))
     assert np.any(grad_new != 0.0), "gradient is identically zero"
-    assert np.array_equal(grad_new, grad_ref)
+    # Round-off, judged against the gradient's own scale: entries near 1e-71 in an array of
+    # scale 1e-55 are not compared with each other (see _noise_floor).
+    np.testing.assert_allclose(
+        grad_new, grad_ref, rtol=0.0, atol=_noise_floor((grad_new, grad_ref))
+    )

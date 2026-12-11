@@ -205,19 +205,6 @@ class TestTheIssuePairs:
             _build(dust_ssp, uv_obs, _two("noll09", all_params=FREE, slope=FREE))
         assert "delta" in str(exc.value)
 
-    @pytest.mark.parametrize("law,key", _ISSUE_PAIRS)
-    def test_per_screen_spelling_raises_too(self, dust_ssp, uv_obs, law, key):
-        """``slope_bc``/``slope_diff`` was the half the group scope did not reach."""
-        lo, hi = _SCREEN_SWEEP[key]
-        with pytest.raises(ParameterError) as exc:
-            _build(
-                dust_ssp,
-                uv_obs,
-                _two(law, all_params=Fixed(DEFAULT), **{f"{key}_bc": lo, f"{key}_diff": hi}),
-            )
-        assert f"'{key}_bc'" in str(exc.value)
-        assert law in str(exc.value)
-
 
 class TestNoAdmittedParameterIsInert:
     """Whatever the grammar admits for a law must move that law's photometry."""
@@ -237,47 +224,56 @@ class TestNoAdmittedParameterIsInert:
 
     @pytest.mark.parametrize("law", _all_laws())
     def test_every_admitted_per_screen_key_moves(self, dust_ssp, uv_obs, law):
+        """Each admitted per-screen key moves photometry on its own screen.
+
+        The partner key is held at the midpoint of its sweep range in both arms, so
+        a screen that ignores its own key cannot hide behind the other one.
+        """
         admitted = _admitted_screen_keys(law)
-        # dust_tau_bc/dust_tau_diff are pinned at this specific (non-default)
-        # combo on every model in the comparison -- baked in at BUILD time
-        # (never "tau" among the swept stems, see TWO_COMPONENT_OVERRIDE_KEYS)
-        # rather than handed to predict_photometry as a runtime params dict,
-        # since #2296 refuses a params key the spec already declared Fixed.
-        base_model = _build(
-            dust_ssp, uv_obs, _two(law, all_params=Fixed(DEFAULT), tau_bc=1.0, tau_diff=0.5)
-        )
-        base = _phot(base_model, {})
-        for stem in admitted:
-            lo, hi = _SCREEN_SWEEP[stem]
-            model = _build(
+
+        def build(**screen_keys):
+            # dust_tau_bc/dust_tau_diff are pinned at this specific (non-default)
+            # combo on every model in the comparison -- baked in at BUILD time
+            # (never "tau" among the swept stems, see TWO_COMPONENT_OVERRIDE_KEYS)
+            # rather than handed to predict_photometry as a runtime params dict,
+            # since #2296 refuses a params key the spec already declared Fixed.
+            return _build(
                 dust_ssp,
                 uv_obs,
-                _two(
-                    law,
-                    all_params=Fixed(DEFAULT),
-                    tau_bc=1.0,
-                    tau_diff=0.5,
-                    **{f"{stem}_bc": lo, f"{stem}_diff": hi},
-                ),
+                _two(law, all_params=Fixed(DEFAULT), tau_bc=1.0, tau_diff=0.5, **screen_keys),
             )
-            moved = _rel(base, _phot(model, {}))
-            assert moved > _LIVE_FLOOR, (
-                f"law {law!r}: the grammar admits {stem}_bc/{stem}_diff, but setting "
-                f"them to ({lo}, {hi}) left predict_photometry bit-identical to "
-                f"omitting them (rel {moved:.3e}). Admitted and inert is #2185."
-            )
+
+        for stem in admitted:
+            lo, hi = _SCREEN_SWEEP[stem]
+            mid = 0.5 * (lo + hi)
+            base = _phot(build(**{f"{stem}_bc": mid, f"{stem}_diff": mid}), {})
+            arms = {
+                "birth-cloud": {f"{stem}_bc": lo, f"{stem}_diff": mid},
+                "diffuse": {f"{stem}_bc": mid, f"{stem}_diff": hi},
+            }
+            for screen, keys in arms.items():
+                moved = _rel(base, _phot(build(**keys), {}))
+                assert moved > _LIVE_FLOOR, (
+                    f"law {law!r}: the grammar admits {stem}_bc/{stem}_diff, but moving "
+                    f"the {screen} screen's {stem} key left predict_photometry "
+                    f"bit-identical to holding it at the midpoint (rel {moved:.3e}). "
+                    f"Admitted and inert on one screen is #2185."
+                )
 
     @pytest.mark.parametrize("law", _all_laws())
     def test_every_refused_per_screen_key_raises(self, dust_ssp, uv_obs, law):
         refused = set(TWO_COMPONENT_OVERRIDE_KEYS) - set(_admitted_screen_keys(law))
         for stem in sorted(refused):
             lo, hi = _SCREEN_SWEEP[stem]
-            with pytest.raises(ParameterError, match=rf"{stem}_bc"):
+            with pytest.raises(ParameterError, match=rf"{stem}_bc") as exc:
                 _build(
                     dust_ssp,
                     uv_obs,
                     _two(law, all_params=Fixed(DEFAULT), **{f"{stem}_bc": lo, f"{stem}_diff": hi}),
                 )
+            # A diffuse-only law is spelled with a birth-cloud partner, and the error
+            # may name either law.
+            assert any(name in str(exc.value) for name in law_screen_keys(law).values())
 
 
 class TestTheLawsRefuseWhatTheyCannotRead:

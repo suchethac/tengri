@@ -14,7 +14,7 @@ import pytest
 from tengri import DEFAULT, Fixed, SEDModel, Uniform
 from tengri.components.agn.blocks._consumes import AGN_BLOCK_CONSUMES
 from tengri.config.exceptions import ParameterError
-from tengri.parameters.agn_ownership import _agn_param_group
+from tengri.parameters.agn_ownership import _AGN_PARTITION, _agn_param_group
 from tengri.parameters.groups import _VALID_AGN_ATTEN_LAWS, parse_groups
 
 pytestmark = pytest.mark.regression_bug
@@ -46,6 +46,28 @@ def test_law_form_refuses_a_key_its_block_does_not_read(law, key):
             agn={"type": "composable", "atten": {"law": law, key: 0.1}},
             redshift=Fixed(0.1),
         )
+    assert repr(key) in str(info.value)
+
+
+def _first_owned_short_key(category: str) -> str:
+    """A short key the category owns (its own parameter, so the refusal, not a typo, fires)."""
+    return sorted(
+        name.removeprefix("agn_")
+        for name, owner in _AGN_PARTITION.items()
+        if owner == f"agn.{category}"
+    )[0]
+
+
+@pytest.mark.parametrize("category", ["disc", "torus", "nlr", "blr", "feii"])
+def test_typeless_sub_block_refuses_an_explicit_key(category):
+    """A sub-block naming no type is 'none' (docs: "Omitting one deactivates it")."""
+    key = _first_owned_short_key(category)
+    with pytest.raises(ParameterError, match="does not read") as info:
+        parse_groups(
+            agn={"type": "composable", category: {key: 0.1}},
+            redshift=Fixed(0.1),
+        )
+    assert "type 'none'" in str(info.value)
     assert repr(key) in str(info.value)
 
 

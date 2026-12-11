@@ -245,6 +245,29 @@ def _lut_tolerance(control_rel: float) -> float:
     return min(max(2.0 * control_rel, 1e-12), 1e-2)
 
 
+#: Largest error of the photometry LUT arms (fixed and free z), measured identically in both
+#: environments: 2.13e-6 (free z = 0.2). 1.5x the maximum, rounded down to one significant digit.
+_LUT_EVOLVING_BOUND = 3e-6
+
+
+@pytest.fixture(scope="module")
+def wave_controls(ssp4d, observation):
+    """Scalar-alpha photometry controls at fixed z: (exact, WavePrecomp)."""
+    return tuple(
+        _approx_model(ssp4d, observation, {"alpha_fe": Fixed(0.25)}, approx)
+        for approx in (None, WavePrecomp())
+    )
+
+
+@pytest.fixture(scope="module")
+def wave_controls_free_z(ssp4d, observation):
+    free_z = Uniform(0.05, 0.3)
+    return tuple(
+        _approx_model(ssp4d, observation, {"alpha_fe": Fixed(0.25)}, approx, redshift=free_z)
+        for approx in (None, WavePrecomp())
+    )
+
+
 def _max_rel(a, b):
     a, b = np.asarray(a), np.asarray(b)
     return float(np.max(np.abs(a / b - 1.0)))
@@ -275,26 +298,23 @@ def _evo_met(old, young):
 
 
 @pytest.mark.parametrize("old,young", [(0.5, 0.0), (0.3, 0.3)])
-def test_wave_precomp_photometry_fixed_z(ssp4d, observation, old, young):
+def test_wave_precomp_photometry_fixed_z(ssp4d, observation, wave_controls, old, young):
     exact = _approx_model(ssp4d, observation, _evo_met(old, young), None).predict_photometry({})
     lut = _approx_model(ssp4d, observation, _evo_met(old, young), WavePrecomp())
-    control_exact = _approx_model(ssp4d, observation, {"alpha_fe": Fixed(0.25)}, None)
-    control_lut = _approx_model(ssp4d, observation, {"alpha_fe": Fixed(0.25)}, WavePrecomp())
+    control_exact, control_lut = wave_controls
     ctrl = _max_rel(control_lut.predict_photometry({}), control_exact.predict_photometry({}))
     rel = _max_rel(lut.predict_photometry({}), exact)
     assert rel <= _lut_tolerance(ctrl)
+    assert rel <= _LUT_EVOLVING_BOUND
 
 
 @pytest.mark.parametrize("old,young", [(0.5, 0.0), (0.3, 0.3)])
-def test_wave_precomp_photometry_free_z(ssp4d, observation, old, young):
+def test_wave_precomp_photometry_free_z(ssp4d, observation, wave_controls_free_z, old, young):
     free_z = Uniform(0.05, 0.3)
     met = _evo_met(old, young)
     exact = _approx_model(ssp4d, observation, met, None, redshift=free_z)
     lut = _approx_model(ssp4d, observation, met, WavePrecomp(), redshift=free_z)
-    c_exact = _approx_model(ssp4d, observation, {"alpha_fe": Fixed(0.25)}, None, redshift=free_z)
-    c_lut = _approx_model(
-        ssp4d, observation, {"alpha_fe": Fixed(0.25)}, WavePrecomp(), redshift=free_z
-    )
+    c_exact, c_lut = wave_controls_free_z
     for z in (0.07, 0.2):
         ctrl = _max_rel(
             c_lut.predict_photometry({"redshift": z}), c_exact.predict_photometry({"redshift": z})
@@ -303,6 +323,7 @@ def test_wave_precomp_photometry_free_z(ssp4d, observation, old, young):
             lut.predict_photometry({"redshift": z}), exact.predict_photometry({"redshift": z})
         )
         assert rel <= _lut_tolerance(ctrl)
+        assert rel <= _LUT_EVOLVING_BOUND
 
 
 def _spectrum_model(ssp, observation, met, approx, *, redshift=None):
@@ -534,6 +555,7 @@ def test_vector_bracket_length_mismatch_raises():
 
 def test_grid_check_helper_is_consistent(ssp4d):
     assert has_alpha_grid(ssp4d)
+    assert not has_alpha_grid(_slab(ssp4d, 1))
 
 
 # ── h. a free AGB dust-shell weight beside the per-age ramp ────────────

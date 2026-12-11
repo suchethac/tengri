@@ -134,13 +134,10 @@ class TestSilentlyFixedParametersWarning:
             message = str(dfp_warnings[0].message)
             # Should suggest the fix
             assert "all_params" in message.lower()
-            has_disposition_hint = (
-                "FREE" in message
-                or "free" in message
-                or "Fixed(DEFAULT)" in message
-                or "fixed" in message
-            )
-            assert has_disposition_hint
+            # Both dispositions must be named: the header always says "fixed", so
+            # a bare "fixed" match proves nothing.
+            assert "FREE" in message, message
+            assert "Fixed(DEFAULT)" in message, message
 
     def test_stacklevel_points_to_build_call(self):
         """stacklevel points to user's parse_groups call, not tengri internals."""
@@ -327,32 +324,6 @@ class TestDefect2MessageAccuracy:
 
 class TestShippedRecipesNoWarning:
     """DEFECT 3: Shipped recipes must build without emitting this warning."""
-
-    def test_recipes_build_without_warning(self, ssp_data_wne):
-        """High-z, photoz, mock_recovery_minimal must not emit warnings.
-
-        Uses the session ``ssp_data_wne`` fixture, which skips on a missing data
-        file specifically. A blanket ``except Exception: pytest.skip`` here would
-        make a genuinely broken recipe look like absent data (#1615).
-        """
-        import tengri
-        from tengri import Observation, Photometry, SEDModel
-
-        obs = Observation(photometry=Photometry.from_names(["jwst_f150w", "jwst_f356w"]))
-
-        for recipe_name in ("high_z", "mock_recovery_minimal", "photoz"):
-            with warnings.catch_warnings(record=True) as w:
-                warnings.simplefilter("always")
-                rec = getattr(tengri.recipes, recipe_name)()
-                SEDModel.build(ssp_data=ssp_data_wne, observation=obs, **rec)
-
-                dfp_warnings = [
-                    x for x in w if issubclass(x.category, DefaultFixedParametersWarning)
-                ]
-                assert not dfp_warnings, (
-                    f"recipe {recipe_name!r} emitted {len(dfp_warnings)} "
-                    f"DefaultFixedParametersWarning: {[str(x.message)[:80] for x in dfp_warnings]}"
-                )
 
     def test_every_buildable_recipe_is_quiet(self, ssp_data_wne, ssp_data_fsps):
         """No shipped recipe may warn its own users.

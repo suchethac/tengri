@@ -30,7 +30,7 @@ import pytest
 
 from tengri import DEFAULT, Fixed, SEDModel
 from tengri.builders.dust import emission as emission_builders
-from tests._data_skip import PAHSPEC_EMISSION_TYPES, has_pahspec
+from tests._data_skip import PAHSPEC_EMISSION_TYPES, requires_pahspec
 
 pytestmark = pytest.mark.contract
 
@@ -143,21 +143,25 @@ def _sed_dust_ir(ssp, model_name, eta, **extra):
     return np.asarray(derived["sed_dust_ir"], dtype=np.float64)
 
 
-@pytest.mark.parametrize("model_name", sorted(emission_builders.available()))
+#: Every advertised model. The PAHspec types skip only where their untracked grid is absent
+#: (the same gate ``test_dust_emission_wildcard.py`` uses); any other exception fails.
+_EMISSION_NAMES = [
+    pytest.param(name, marks=(requires_pahspec,) if name in PAHSPEC_EMISSION_TYPES else ())
+    for name in sorted(emission_builders.available())
+]
+
+
+@pytest.mark.parametrize("model_name", _EMISSION_NAMES)
 def test_sed_dust_ir_is_proportional_to_l_ir(synthetic_ssp_wide, model_name):
     """Doubling ``L_ir`` must exactly double ``sed_dust_ir``.
 
     This is the invariant the float32 log-domain migration rests on. Models
     listed in :data:`AFFINE_MODELS` are expected to violate it and are checked
-    for the opposite.
+    for the opposite. Evaluating each advertised model here also proves it
+    resolves and runs, so no separate evaluability check is needed.
     """
-    try:
-        s1 = _sed_dust_ir(synthetic_ssp_wide, model_name, 1.0)
-        s2 = _sed_dust_ir(synthetic_ssp_wide, model_name, 2.0)
-    except pytest.skip.Exception:
-        raise
-    except (FileNotFoundError, OSError) as exc:
-        pytest.skip(f"{model_name} not constructible here: {type(exc).__name__}: {exc}")
+    s1 = _sed_dust_ir(synthetic_ssp_wide, model_name, 1.0)
+    s2 = _sed_dust_ir(synthetic_ssp_wide, model_name, 2.0)
 
     nonzero = np.abs(s1) > 0
     if not nonzero.any():
@@ -269,44 +273,6 @@ def test_shape_nonlinear_models_really_are_nonlinear(model_name):
         f"moved between L_ir={l_lo:.3e} and L_ir={l_hi:.3e} (max relative difference "
         f"{max_rel_diff:.3e}); if it is now proportional, remove the exemption"
     )
-
-
-def test_every_advertised_emission_model_can_be_evaluated(synthetic_ssp_wide):
-    """The builders menu must not name a model the forward pass rejects.
-
-    The linearity sweep above is parametrized off the same menu and skips
-    whatever raises, so a menu entry that does not resolve costs a silent hole
-    in the sweep rather than a failure. This asserts the two registries agree.
-
-    Evaluation, not construction: a build-only check proves nothing about
-    whether the forward pass runs.
-
-    ``_model`` routes each name through the surface that is supposed to accept
-    it — ``SEDModel.build`` for a model, the flat ``Parameters`` form for a
-    building block such as ``pah_drude``, which the builder refuses on purpose.
-    That keeps this a check on *evaluability* rather than a restatement of
-    which names the grammar happens to allow; the refusal itself is pinned in
-    ``tests/contract/test_valid_dust_types_parity.py``.
-
-    This carried an ``xfail(strict=True)`` exempting ``dh02_ce01``, which
-    ``emission_builders.available()`` advertised while ``predict_state``
-    raised ``ValueError: ... not found in registry``. The ratchet fired on
-    2026-08-16: the marker went XPASS after #1807 landed on main, with the
-    companion check confirming the name was still advertised — so it was
-    registered rather than quietly dropped from the menu, which is the outcome
-    the exemption was written to wait for. Marker and exemption both removed;
-    the sweep now covers every advertised name with no holes.
-    """
-    # The PAHspec grid is not committed; without it the component raises by name
-    # (#3284), which is a missing file on this machine, not an unevaluable menu entry.
-    data_gated = set() if has_pahspec() else PAHSPEC_EMISSION_TYPES
-    broken = {}
-    for name in sorted(set(emission_builders.available()) - data_gated):
-        try:
-            _model(synthetic_ssp_wide, name, 1.0).predict_state({})
-        except (ValueError, KeyError) as exc:
-            broken[name] = f"{type(exc).__name__}: {exc}"
-    assert not broken, f"advertised but not evaluable: {sorted(broken)}"
 
 
 def test_the_menu_is_not_empty():

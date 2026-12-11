@@ -73,9 +73,8 @@ _IONSPEC_TABLE_CACHE: dict[tuple, Mapping] = {}
 #: :func:`~tengri.components.lyc.edge_trapezoid` traced once per integrand shape. The
 #: table builder calls it from NumPy code, once per fitted bin and once per chunk of old
 #: bins; dispatched eagerly, each of its ``jnp`` operations compiled as its own XLA
-#: program on every cold table build (34 on the FSPS grid, none above the persistent
-#: cache's 0.05 s floor, #2914). Traced, each shape is one program, and the persistent
-#: cache serves it to the next process.
+#: program on every cold table build (34 on the FSPS grid, #2914). Traced, each shape
+#: is one program, and the persistent cache serves it to the next process.
 _edge_trapezoid_jit = jax.jit(
     edge_trapezoid, static_argnames=("variable", "side", "edge_aa", "axis")
 )

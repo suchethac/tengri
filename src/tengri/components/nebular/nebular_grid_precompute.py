@@ -45,6 +45,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import functools
 import itertools
 import math
 import warnings
@@ -829,14 +830,26 @@ def _quenched_reference_history(ref_params):
     return {**ref_params, "sfh_sfr": jnp.asarray(sfr)}
 
 
-def _log10_line_per_qh_eager(model, p, wavelengths):
-    """log10 of the per-Q_H line fluxes at one point, eagerly (build-time probe).
+def _log10_line_per_qh(model, p, wavelengths):
+    """log10 of the per-Q_H line fluxes at one point (build-time probe, one jitted program).
 
     Distance and IGM factors are omitted: both histories are evaluated at the same
     wavelengths and redshift, so they cancel in the ratio the probe takes.
     """
+    # The model is closed over, not a static argument: a static argument would stay
+    # referenced by JAX's jit cache for the life of the process.
+    # Build the memoized chain eagerly: built inside the trace, it would cache tracers.
+    model._full_state_chain()
+    kernel = jax.jit(functools.partial(_probe_line_per_qh, model))
+    log_nion, flux = kernel(p, wavelengths)
+    log_nion = float(log_nion)
+    with np.errstate(divide="ignore"):
+        return np.log10(np.asarray(flux, dtype=float)) - log_nion
+
+
+def _probe_line_per_qh(model, p, wavelengths):
+    """Traced body of :func:`_log10_line_per_qh`: ``(log10 Q_H, line fluxes)``."""
     state = model.predict_state(p, fixed_values={})
-    log_nion = float(_log_nion_of_state(state))
     flux = model.predict_line_fluxes(
         p,
         target_wavelengths=wavelengths,
@@ -844,8 +857,7 @@ def _log10_line_per_qh_eager(model, p, wavelengths):
         state=state,
         params_are_resolved=True,
     )
-    with np.errstate(divide="ignore"):
-        return np.log10(np.asarray(flux, dtype=float)) - log_nion
+    return _log_nion_of_state(state), flux
 
 
 #: Distance to a catalog line within which a probe target is labeled by that line [Angstrom]; the
@@ -860,7 +872,7 @@ def _line_names(wavelengths) -> list[str]:
 
     cat = LineList.default_optical()
     targets = np.asarray(wavelengths, dtype=float)
-    near, ok, _ = _match_to_catalog(targets, cat.wavelengths, _LINE_NAME_TOL_AA)
+    near, ok, _ = _match_to_catalog(targets, np.asarray(cat.wavelengths), _LINE_NAME_TOL_AA)
     return [
         str(cat.names[int(n)]) if bool(m) else f"{w:.1f} A" for w, n, m in zip(targets, near, ok)
     ]
@@ -886,9 +898,9 @@ def probe_ionizing_shape_drift(model, ref_params, *, axes, axis_names, wavelengt
     """Worst strong-line departure of a quenched history from the stand-in (#3526).
 
     One point, the grid center: the per-photon line luminosity of the stand-in and of a
-    delayed-tau quenched history (``_SHAPE_PROBE_TAU_GYR``), both evaluated eagerly. A
-    real history weights the ionizing regimes by their photons, so this is the shape a
-    quenched history actually produces.
+    delayed-tau quenched history (``_SHAPE_PROBE_TAU_GYR``), both evaluated by the jitted
+    probe kernel. A real history weights the ionizing regimes by their photons, so this is
+    the shape a quenched history actually produces.
 
     Returns
     -------
@@ -902,8 +914,8 @@ def probe_ionizing_shape_drift(model, ref_params, *, axes, axis_names, wavelengt
     waves = _probe_wavelengths(wavelengths)
     center = {n: jnp.asarray(float(a[len(a) // 2])) for n, a in zip(axis_names, axes, strict=True)}
     quenched = _quenched_reference_history(ref_params)
-    std = _log10_line_per_qh_eager(model, {**ref_params, **center}, waves)
-    qnc = _log10_line_per_qh_eager(model, {**quenched, **center}, waves)
+    std = _log10_line_per_qh(model, {**ref_params, **center}, waves)
+    qnc = _log10_line_per_qh(model, {**quenched, **center}, waves)
     lin_std = 10.0**std
     ok = (
         np.isfinite(std)
@@ -1639,8 +1651,17 @@ def precompute_nebular_grid(
     # at every query). Dividing it back out here, per line, keeps the grid
     # IGM-free -- exactly the "distance-free" contract it already has for
     # ``log10_ref_divisor`` -- so IGM enters exactly once, at read time.
-    igm_t_ref = model._line_igm_transmission(ref_params, wavelengths, ref_z)
-    log10_ref_divisor = log10_ref_divisor - jnp.log10(igm_t_ref)
+    # One jitted program for the transmission and its log10 (the stencil is the eager
+    # hot spot of this build). The wavelengths are closed over as concrete values: the
+    # kinematic groups are matched on host values, which a traced argument cannot be.
+    log10_ref_divisor = jax.jit(
+        lambda p, z, d: (
+            d
+            - jnp.log10(
+                model._line_igm_transmission(p, wavelengths, z, kinematic_waves=wavelengths)
+            )
+        )
+    )(ref_params, ref_z, log10_ref_divisor)
 
     axes, axis_kinds = [], []
     for name in axis_names:

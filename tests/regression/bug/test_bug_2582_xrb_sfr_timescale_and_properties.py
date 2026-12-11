@@ -101,7 +101,12 @@ def _build(ssp, sfh, xray_type, agn=None):
             "all_params": Fixed(DEFAULT),
         },
         neb={"type": "none"},
-        xray={"type": xray_type, "log_nh": Fixed(20.0), "all_params": Fixed(DEFAULT)},
+        # log_nh is an AGN-side key, read only with an AGN in the model; the no-AGN build drops it.
+        xray={
+            "type": xray_type,
+            "all_params": Fixed(DEFAULT),
+            **({"log_nh": Fixed(20.0)} if agn is not None else {}),
+        },
         redshift=Fixed(0.0),
         **kwargs,
     )

@@ -1,0 +1,2 @@
+Fixed
+- **An AGN sub-block with no type refuses the keys it cannot read, and `to_groups()` writes only the keys its type reads (#3787).** A sub-block with no `type` is `none` ("omitting one deactivates it"), so `disc={log_ledd: ...}` is refused the same way the typed form is. The emitter wrote every parameter of a `none` block, which the refusal would have rejected on the way back in; it now writes only what the selected type declares.
