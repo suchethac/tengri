@@ -32,4 +32,3 @@ src/tengri/utils/compile_log.py	jax_block_until_ready	1
 src/tengri/utils/compile_log.py	record_compile_event	1
 src/tengri/utils/interpolation.py	_check_axis_contract	1
 src/tengri/utils/interpolation.py	_check_uniform	1
-src/tengri/utils/jax_cache.py	cache_stats	1

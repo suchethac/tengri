@@ -18,6 +18,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import jax.numpy as jnp
+import numpy as np
 import pytest
 
 from tengri.components.agn.nlr_cloudy import compute_nlr_sed_cue
@@ -88,7 +89,7 @@ def test_rendered_nlr_sed_is_finite_and_physical(cue_backend):
     wavelength = jnp.linspace(4000.0, 7000.0, 3001)
     sed = compute_nlr_sed_cue(
         wavelength,
-        l_disc_bol_erg=_L_ACC_ERG,
+        log10_l_disc_bol_erg=np.log10(_L_ACC_ERG),
         covering_fraction=_COVERING,
     )
 
