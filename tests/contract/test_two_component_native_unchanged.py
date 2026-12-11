@@ -44,7 +44,8 @@ REST_WAVE = np.geomspace(1000.0, 3.0e4, 60)
 # Re-recorded: #3604: one Gaussian line profile everywhere, owner ruling. The values
 # before it were the base fb0aa11c0 literals; the native build's line profile moved in #3604.
 # Re-pinned after #3792 (PCHIP metallicity read of the Cue ionizing tables, owner-accepted).
-# Re-captured on the merged tree (#3792 PCHIP metallicity read, #3573 per-age default), Mac jax 0.11.1, twice bit-identical.
+# Re-captured on the merged tree (#3792 PCHIP metallicity read, #3573 per-age default),
+# Mac jax 0.11.1, twice bit-identical.
 _BASE_PHOT = np.array(
     [
         5.862192946674942e-30,
@@ -57,7 +58,8 @@ _BASE_PHOT = np.array(
 
 # Re-recorded: #3604: one Gaussian line profile everywhere, owner ruling. The values
 # before it were the base fb0aa11c0 literals; the native build's line profile moved in #3604.
-# Re-captured on the merged tree (#3792 PCHIP metallicity read, #3573 per-age default), Mac jax 0.11.1, twice bit-identical.
+# Re-captured on the merged tree (#3792 PCHIP metallicity read, #3573 per-age default),
+# Mac jax 0.11.1, twice bit-identical.
 _BASE_REST = np.array(
     [
         4.122288316467988e27,

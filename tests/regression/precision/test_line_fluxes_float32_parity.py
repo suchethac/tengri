@@ -125,7 +125,8 @@ _DUST_FREE = {
 #: to float32, so every line moves by -8e-8 to -2.9e-7 relative (values before:
 #: 4.895990747024662e-16, 5.986024961156531e-16, 1.7280498511462056e-15, 5.406742570472271e-16).
 # Re-pinned after #3792 (PCHIP metallicity read of the Cue ionizing tables, owner-accepted).
-# Re-captured on the merged tree (#3792 PCHIP metallicity read, #3573 per-age default), Mac jax 0.11.1, twice bit-identical.
+# Re-captured on the merged tree (#3792 PCHIP metallicity read, #3573 per-age default),
+# Mac jax 0.11.1, twice bit-identical.
 _CUE_F64_REF = np.array(
     [
         4.905705933551089e-16,
@@ -139,7 +140,8 @@ _CUE_F64_REF = np.array(
 #: stellar age. ``lyc_max_age_yr=1e8`` must reproduce it exactly. Re-pinned after the Cue
 #: float64 move (#3253): -3e-7 to -5e-7 relative (values before: 4.895990718894339e-16,
 #: 5.986027602596631e-16, 1.7280498380004032e-15, 5.406742978989404e-16).
-# Re-captured on the merged tree (#3792 PCHIP metallicity read, #3573 per-age default), Mac jax 0.11.1, twice bit-identical.
+# Re-captured on the merged tree (#3792 PCHIP metallicity read, #3573 per-age default),
+# Mac jax 0.11.1, twice bit-identical.
 _CUE_F64_REF_100MYR_CUT = np.array(
     [
         4.905704794902228e-16,
