@@ -2951,6 +2951,12 @@ class Fitter:
         # observation also carries an index or ratio channel must stay off the
         # feature LUT, whatever route asked for it.
         if _has_line_adjacent_channel(model):
+            model.record_decline(
+                "approx",
+                "feature_precomp",
+                "FeaturePrecomp is not added: the observation carries a line-internal channel "
+                "(line ratios or spectral indices), which the LUT cannot serve",
+            )
             return model
         # Nor top up a model the LUT cannot help, but "cannot help" is channel
         # specific, and conflating the two channels is what #1770 was (see
@@ -2970,8 +2976,8 @@ class Fitter:
             model.record_decline(
                 "approx",
                 "feature_precomp",
-                "FeaturePrecomp does not engage for this model: its nebular grid cannot serve "
-                "the requested channel, so the fit runs the exact path",
+                "FeaturePrecomp cannot pay here: its nebular grid cannot serve the requested "
+                "channel, so the fit runs the exact path",
             )
             return model
         existing = tuple(getattr(model, "approx_configs", ()))

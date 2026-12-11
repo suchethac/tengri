@@ -305,13 +305,9 @@ def _gather_observed_facts(model: Any) -> dict[str, Any]:
         None,
     )
     if grid is not None and grid.per_age_bytes is not None:
-        from tengri.components.nebular.nebular_grid_per_age import PER_AGE_RANK
-
         facts["per_age_grid_bytes"] = int(grid.per_age_bytes)
-        facts["per_age_grid_rank"] = (
-            f"per-age table rank {grid.per_age_rank} (floor {PER_AGE_RANK}, "
-            f"cap {grid.per_age_rank_cap})"
-        )
+        facts["per_age_grid_rank"] = int(grid.per_age_rank)
+        facts["per_age_grid_rank_cap"] = int(grid.per_age_rank_cap)
 
     # Free parameters
     if hasattr(model, "spec"):

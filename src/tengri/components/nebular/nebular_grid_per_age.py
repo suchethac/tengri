@@ -587,7 +587,7 @@ def _row_column_errors(node: PerAgeNode, uf, vf) -> np.ndarray:
     return np.max(resid / peak, axis=0)
 
 
-def _node_bound(setup: PerAgeSetup, node: PerAgeNode, uf, vf, lines_lg) -> np.ndarray:
+def _node_bound(setup: PerAgeSetup, node: PerAgeNode, uf, vf, lines_lg, col=None) -> np.ndarray:
     """Worst departure of the factors per (history, group), one node (float64).
 
     The row residual (label ``group / row``) is the bound: its largest per-column value per
@@ -608,7 +608,8 @@ def _node_bound(setup: PerAgeSetup, node: PerAgeNode, uf, vf, lines_lg) -> np.nd
         for g in _BOUND_GROUPS[:3]:
             errs.append(_group_error(g, exact, approx, groups[g]))
         errs.append(_line_error(q @ node.lines_pp, q @ lin, ref))
-    col = _row_column_errors(node, uf, vf)
+    if col is None:
+        col = _row_column_errors(node, uf, vf)
     for g in _BOUND_GROUPS[:3]:
         errs.append(float(np.max(col[groups[g]])) if groups[g].size else 0.0)
     return np.asarray(errs)
@@ -662,12 +663,6 @@ def _worst_column(node: PerAgeNode, col_err: np.ndarray, group: str) -> int:
     return int(cols[np.argmax(col_err[cols])]) if cols.size else -1
 
 
-def _row_group_columns(node: PerAgeNode, uf, vf) -> np.ndarray:
-    """The column carrying each of the bands, sub-bands and EB row residuals."""
-    col_err = _row_column_errors(node, uf, vf)
-    return np.asarray([_worst_column(node, col_err, g) for g in _BOUND_GROUPS[:3]])
-
-
 def _rank_cap(n_nodes: int, n_age: int, n_line: int, n_ch: int) -> int:
     """Largest rank whose table stays within :data:`PER_AGE_MAX_BYTES` (the repo's budget)."""
     line_bytes = n_nodes * n_age * n_line * 4
@@ -676,7 +671,11 @@ def _rank_cap(n_nodes: int, n_age: int, n_line: int, n_ch: int) -> int:
 
 
 def _smallest_passing_index(worst_by_rank, bound: float) -> int | None:
-    """Index of the first rank whose worst row residual is within ``bound``, or None."""
+    """Index of the first rank within ``bound``, or None.
+
+    The pass condition is not monotone in the rank (relative probe and line errors can
+    rise with it), so the search takes the first passing rank linearly, not by bisection.
+    """
     ok = np.flatnonzero(np.asarray(worst_by_rank) <= bound)
     return int(ok[0]) if ok.size else None
 
@@ -700,13 +699,16 @@ def _chunk_factors(setup: PerAgeSetup, out: dict, rank_cap: int) -> tuple:
         else:  # line-only: the lines are stored exactly, there are no channel factors
             uf = np.zeros((node.M.shape[0], rank_cap), dtype=np.float32)
             vf = np.zeros((rank_cap, 0), dtype=np.float32)
-        per_rank = [_node_bound(setup, node, uf[:, :r], vf[:r], lines_lg) for r in ranks]
-        col_rank = [_row_group_columns(node, uf[:, :r], vf[:r]) for r in ranks]
+        per_rank, col_rank = [], []
+        for r in ranks:
+            col = _row_column_errors(node, uf[:, :r], vf[:r])
+            per_rank.append(_node_bound(setup, node, uf[:, :r], vf[:r], lines_lg, col))
+            col_rank.append([_worst_column(node, col, g) for g in _BOUND_GROUPS[:3]])
         lg.append(lines_lg.astype(np.float32))
         us.append(uf)
         vs.append(vf)
         errs.append(np.stack(per_rank))
-        cols.append(np.stack(col_rank))
+        cols.append(np.asarray(col_rank))
     return (
         np.stack(lg),
         np.stack(us),
@@ -850,7 +852,7 @@ def build_per_age_table(
     lg, us, vs, errs, cols = chunk_runner(chunk_fn, pts, 5, PER_AGE_CHUNK_NODES)
     by_rank = np.asarray(errs)  # (node, rank, label): the row and probe bounds
     worst_by_rank = by_rank.max(axis=(0, 2))
-    r_idx = _smallest_passing_index(worst_by_rank, PER_AGE_BOUND) if n_ch else 0
+    r_idx = _smallest_passing_index(worst_by_rank, PER_AGE_BOUND)
     tried = worst_by_rank.size - 1 if r_idx is None else r_idx
     labels = bound_labels()
     node_err = by_rank[:, tried, :]
@@ -861,7 +863,7 @@ def build_per_age_table(
         f"{labels[label_idx]}"
     )
     row_first = len(labels) - len(_BOUND_GROUPS[:3])
-    if n_ch and label_idx >= row_first:
+    if n_ch and label_idx >= row_first:  # the row labels carry a column; probes and lines do not
         k = int(np.asarray(cols)[worst_node, tried, label_idx - row_first])
         if k >= 0:
             name = next(n for n, start, stop in layout if start <= k < stop)

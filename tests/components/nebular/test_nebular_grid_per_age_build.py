@@ -451,8 +451,8 @@ def test_row_bound_refusal_names_node_group_and_column(model_and_setup, monkeypa
     real = per_age._node_bound
     bands_row = len(per_age.bound_labels()) - len(per_age._BOUND_GROUPS[:3])
 
-    def forced(setup, node, uf, vf, lines_lg):
-        errs = np.asarray(real(setup, node, uf, vf, lines_lg)).copy()
+    def forced(setup, node, uf, vf, lines_lg, col=None):
+        errs = np.asarray(real(setup, node, uf, vf, lines_lg, col)).copy()
         errs[bands_row] = 1.0  # the bands row residual, at every candidate rank
         return errs
 
@@ -461,6 +461,27 @@ def test_row_bound_refusal_names_node_group_and_column(model_and_setup, monkeypa
         PrecomputeRefusal,
         match=r"node \{'met_logzsol'.*bands / row, column band_(obs|rest) \(index \d+\)",
     ):
+        precompute_nebular_grid(
+            m, _WL, n_grid=2, dust_component=dust, eb_tau_grids=eb_grids, n_subbands=_K
+        )
+
+
+def test_bound_failure_refuses_even_without_channels(model_and_setup, monkeypatch):
+    """A bound failure refuses the table at every rank, including a lines-only one (no channels).
+
+    The bound is forced above :data:`PER_AGE_BOUND` on every entry (lines included), so the
+    refusal does not depend on which channels the table carries.
+    """
+    from tengri.components.nebular import nebular_grid_per_age as per_age
+
+    m, _, dust, eb_grids, _ = model_and_setup
+    real = per_age._node_bound
+
+    def forced(setup, node, uf, vf, lines_lg, col=None):
+        return np.full_like(np.asarray(real(setup, node, uf, vf, lines_lg, col)), 1.0)
+
+    monkeypatch.setattr(per_age, "_node_bound", forced)
+    with pytest.raises(PrecomputeRefusal, match=r"no rank up to the budget's cap"):
         precompute_nebular_grid(
             m, _WL, n_grid=2, dust_component=dust, eb_tau_grids=eb_grids, n_subbands=_K
         )
