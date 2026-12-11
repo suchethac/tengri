@@ -41,6 +41,7 @@ import os
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 
 pytestmark = pytest.mark.regression_bug
@@ -86,7 +87,7 @@ def test_the_cached_weights_are_usable_after_the_trace_exits():
 
     weights = _load_inside_a_trace(lambda: load_cue_weights(_WEIGHTS))
     total = float(jnp.sum(weights.batched_param_shifts))
-    assert total == total, "sum is NaN — the array did not survive the trace"
+    assert np.isfinite(total), "sum is NaN — the array did not survive the trace"
 
 
 @_needs_weights
@@ -107,7 +108,7 @@ def test_the_cached_agn_backend_survives_being_warmed_inside_a_trace():
         assert not isinstance(arr, jax.core.Tracer), (
             "the module-level backend cache was populated with tracers"
         )
-        assert float(jnp.sum(arr)) is not None
+        assert np.isfinite(float(jnp.sum(arr)))
     finally:
         nlr_cloudy._CUE_AGN_BACKEND = saved
 

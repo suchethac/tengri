@@ -5,7 +5,7 @@ Ensures that:
 1. Closures are keyed by their captured contents, never by address
 2. functools.partial is keyed by func + args + keywords
 3. Bound methods are keyed by function identity + instance
-4. Plain functions, classes, and builtins key unchanged
+4. Plain functions key by qualname + code digest; classes and builtins by qualname
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ import numpy as np
 import pytest
 
 from tengri._cache_keys import baked
+from tests.contract._nonsplat_ssp import nonsplat_flux
 
 pytestmark = pytest.mark.contract
 
@@ -101,14 +102,16 @@ class TestClosureKeying:
         with pytest.raises(TypeError):
             baked(closure)
 
-    def test_plain_function_unchanged_format(self):
-        """Plain module function keys exactly as before."""
+    def test_plain_function_key_carries_code_digest(self):
+        """Plain module function keys by qualname + code digest + defaults (#3608)."""
 
         key = baked(baked)  # A real module function
         assert isinstance(key, tuple)
-        assert len(key) == 2
+        assert len(key) == 4
         assert key[0] == "callable"
         assert "baked" in key[1]  # The qualname should be there
+        assert isinstance(key[2], str)  # code digest
+        assert baked(baked) == key
 
 
 class TestPartialKeying:
@@ -322,8 +325,8 @@ class TestEngineLevel:
         n_met, n_age, n_wave = 8, 15, 100
         ssp = SSPData(
             ssp_wave=jnp.logspace(3, 4.5, n_wave),
-            ssp_flux=jnp.ones((n_met, n_age, n_wave), dtype=jnp.float64),
-            ssp_lg_age_gyr=jnp.linspace(6, 10.1, n_age),
+            ssp_flux=nonsplat_flux((n_met, n_age, n_wave)),
+            ssp_lg_age_gyr=jnp.linspace(-3.0, 1.1, n_age),
             ssp_lgmet=jnp.linspace(-2.0, 0.3, n_met),
         )
 
@@ -370,8 +373,8 @@ class TestEngineLevel:
         n_met, n_age, n_wave = 8, 15, 100
         ssp = SSPData(
             ssp_wave=jnp.logspace(3, 4.5, n_wave),
-            ssp_flux=jnp.ones((n_met, n_age, n_wave), dtype=jnp.float64),
-            ssp_lg_age_gyr=jnp.linspace(6, 10.1, n_age),
+            ssp_flux=nonsplat_flux((n_met, n_age, n_wave)),
+            ssp_lg_age_gyr=jnp.linspace(-3.0, 1.1, n_age),
             ssp_lgmet=jnp.linspace(-2.0, 0.3, n_met),
         )
 

@@ -18,16 +18,22 @@ import jax.numpy as jnp
 from jax import Array
 
 from tengri.components.agn._params import (
+    DEFAULT_AGN_BLR_CF,
+    DEFAULT_AGN_BLR_LINE_EFFICIENCY,
+    DEFAULT_AGN_BLR_LOGN,
+    DEFAULT_AGN_BLR_LOGU,
+    DEFAULT_AGN_BLR_LOGZ,
+    DEFAULT_AGN_FE2_STRENGTH,
     DEFAULT_AGN_LOG_LEDD,
     DEFAULT_AGN_LOG_MBH,
 )
 from tengri.components.agn.blocks._protocol import register_agn_block, register_line_energy
-from tengri.components.agn.blr import _blr_l_hbeta, _fe2_total_power, compute_blr_sed
+from tengri.components.agn.blocks.nlr import _LOG10_L_SUN_ERG
+from tengri.components.agn.blr import _blr_log10_l_hbeta, _fe2_total_power, compute_blr_sed
 from tengri.components.agn.nlr_cloudy import (
     compute_blr_sed_synthesizer,
     compute_nlr_sed_synthesizer_spectra,
 )
-from tengri.utils.physics_constants import L_SUN as _L_SUN_ERG
 
 __all__ = [
     "blr_analytic_block",
@@ -36,6 +42,7 @@ __all__ = [
 ]
 
 from tengri.utils.physics_constants import C_AA as _C_AA_PER_S
+from tengri.utils.scale import log10_magnitude, pow10
 
 DEFAULT_F_BOL_5100: float = 9.0
 
@@ -78,10 +85,10 @@ def blr_analytic_block(
     agn_log_lbol: float,
     l5100_disc: Array,
     *,
-    agn_blr_cf: float = 0.1,
+    agn_blr_cf: float = DEFAULT_AGN_BLR_CF,
     agn_blr_fwhm_kms: float = 5000.0,
-    agn_fe2_strength: float = 0.0,
-    agn_blr_line_efficiency: float = 0.08,
+    agn_fe2_strength: float = DEFAULT_AGN_FE2_STRENGTH,
+    agn_blr_line_efficiency: float = DEFAULT_AGN_BLR_LINE_EFFICIENCY,
     agn_blr_f_bol: float = DEFAULT_F_BOL_5100,
     **_params,
 ) -> Array:
@@ -131,16 +138,15 @@ def blr_analytic_block(
     """
     del agn_log_lbol  # normalization comes from l5100_disc
     wave_aa = jnp.asarray(wavelength)
-    l_disc_bol_erg = jnp.asarray(l5100_disc) * agn_blr_f_bol
     L_nu = compute_blr_sed(
         wave_aa,
-        l_disc_bol_erg=l_disc_bol_erg,
+        log10_l_disc_bol_erg=jnp.log10(jnp.asarray(l5100_disc) * agn_blr_f_bol),
         covering_fraction=agn_blr_cf,
         fwhm_kms=agn_blr_fwhm_kms,
         agn_fe2_strength=agn_fe2_strength,
         line_efficiency=agn_blr_line_efficiency,
     )
-    return L_nu * _C_AA_PER_S / wave_aa**2
+    return L_nu * (_C_AA_PER_S / wave_aa**2)
 
 
 @register_line_energy("blr", "analytic")
@@ -148,10 +154,10 @@ def blr_analytic_line_power(
     agn_log_lbol: float,
     l5100_disc: Array,
     *,
-    agn_blr_cf: float = 0.1,
+    agn_blr_cf: float = DEFAULT_AGN_BLR_CF,
     agn_blr_fwhm_kms: float = 5000.0,
-    agn_fe2_strength: float = 0.0,
-    agn_blr_line_efficiency: float = 0.08,
+    agn_fe2_strength: float = DEFAULT_AGN_FE2_STRENGTH,
+    agn_blr_line_efficiency: float = DEFAULT_AGN_BLR_LINE_EFFICIENCY,
     agn_blr_f_bol: float = DEFAULT_F_BOL_5100,
     **_params,
 ) -> Array:
@@ -189,10 +195,10 @@ def blr_analytic_line_power(
     **JIT-compatible**: yes, pure ``jnp``; differentiable in all arguments.
     """
     del agn_log_lbol
-    l_disc_bol_erg = jnp.asarray(l5100_disc) * agn_blr_f_bol
-    l_lines = agn_blr_line_efficiency * agn_blr_cf * l_disc_bol_erg
-    l_hbeta = _blr_l_hbeta(l_disc_bol_erg, agn_blr_cf, agn_blr_line_efficiency)
-    return l_lines + l_hbeta * _fe2_total_power(agn_blr_fwhm_kms, agn_fe2_strength)
+    log10_l_disc_bol_erg = jnp.log10(jnp.asarray(l5100_disc) * agn_blr_f_bol)
+    l_lines = pow10(log10_magnitude(agn_blr_line_efficiency * agn_blr_cf) + log10_l_disc_bol_erg)
+    log10_l_hbeta = _blr_log10_l_hbeta(log10_l_disc_bol_erg, agn_blr_cf, agn_blr_line_efficiency)
+    return l_lines + pow10(log10_l_hbeta) * _fe2_total_power(agn_blr_fwhm_kms, agn_fe2_strength)
 
 
 @register_agn_block(
@@ -207,11 +213,11 @@ def blr_synthesizer_block(
     agn_log_lbol: float,
     l5100_disc: Array,
     *,
-    agn_blr_cf: float = 0.1,
+    agn_blr_cf: float = DEFAULT_AGN_BLR_CF,
     agn_blr_fwhm_kms: float = 5000.0,
     agn_blr_f_bol: float = DEFAULT_F_BOL_5100,
-    agn_blr_logU: float = -1.0,
-    agn_blr_logZ: float = -1.8477,
+    agn_blr_logU: float = DEFAULT_AGN_BLR_LOGU,
+    agn_blr_logZ: float = DEFAULT_AGN_BLR_LOGZ,
     agn_log_mbh: float = DEFAULT_AGN_LOG_MBH,
     agn_log_ledd: float = DEFAULT_AGN_LOG_LEDD,
     **_params,
@@ -252,10 +258,9 @@ def blr_synthesizer_block(
     """
     del agn_log_lbol
     wave_aa = jnp.asarray(wavelength)
-    l_disc_bol_erg = jnp.asarray(l5100_disc) * agn_blr_f_bol
     L_nu = compute_blr_sed_synthesizer(
         wave_aa,
-        l_disc_bol_erg=l_disc_bol_erg,
+        log10_l_disc_bol_erg=jnp.log10(jnp.asarray(l5100_disc) * agn_blr_f_bol),
         covering_fraction=agn_blr_cf,
         fwhm_kms=agn_blr_fwhm_kms,
         grid_path=_resolve_synthesizer_grid("blr"),
@@ -264,7 +269,7 @@ def blr_synthesizer_block(
         neb_logU=agn_blr_logU,
         neb_logZ_gas=agn_blr_logZ,
     )
-    return L_nu * _C_AA_PER_S / wave_aa**2
+    return L_nu * (_C_AA_PER_S / wave_aa**2)
 
 
 @register_agn_block(
@@ -279,10 +284,10 @@ def blr_synthesizer_spectra_block(
     agn_log_lbol: float,
     l5100_disc: Array,
     *,
-    agn_blr_cf: float = 0.1,
-    agn_blr_logU: float = -1.0,
-    agn_blr_logn: float = 4.0,
-    agn_blr_logZ: float = -2.0,
+    agn_blr_cf: float = DEFAULT_AGN_BLR_CF,
+    agn_blr_logU: float = DEFAULT_AGN_BLR_LOGU,
+    agn_blr_logn: float = DEFAULT_AGN_BLR_LOGN,
+    agn_blr_logZ: float = DEFAULT_AGN_BLR_LOGZ,
     agn_log_mbh: float = DEFAULT_AGN_LOG_MBH,
     agn_log_ledd: float = DEFAULT_AGN_LOG_LEDD,
     **_params,
@@ -325,10 +330,9 @@ def blr_synthesizer_spectra_block(
     """
     del l5100_disc
     wave_aa = jnp.asarray(wavelength)
-    l_bol_erg = 10.0**agn_log_lbol * _L_SUN_ERG
     L_nu = compute_nlr_sed_synthesizer_spectra(
         wave_aa,
-        l_disc_bol_erg=l_bol_erg,
+        log10_l_disc_bol_erg=jnp.asarray(agn_log_lbol) + _LOG10_L_SUN_ERG,
         covering_fraction=agn_blr_cf,
         grid_path=_resolve_synthesizer_grid("blr"),
         log_bh_mass=agn_log_mbh,
@@ -338,5 +342,5 @@ def blr_synthesizer_spectra_block(
         neb_logZ_gas=agn_blr_logZ,
         region="blr",
     )
-    L_lambda = L_nu * _C_AA_PER_S / wave_aa**2
+    L_lambda = L_nu * (_C_AA_PER_S / wave_aa**2)
     return jnp.zeros_like(L_lambda), L_lambda

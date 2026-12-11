@@ -359,3 +359,157 @@ class TestCiSplitByDuration:
         assert len(splits) == 2
         for ln in splits:
             assert "--durations tools/ci_bug_durations.json" in ln
+
+
+INFERENCE_ROOT = "tests/inference"
+INFERENCE_LEDGER = REPO / "tools" / "ci_inference_durations.json"
+
+
+class TestCiSplitInference:
+    """The slow-tier inference legs are split by the measured per-file ledger."""
+
+    def test_ledger_names_exactly_the_inference_test_files(self) -> None:
+        ledger = json.loads(INFERENCE_LEDGER.read_text())
+        tree = {
+            str(pathlib.Path(INFERENCE_ROOT) / p.name)
+            for p in (REPO / INFERENCE_ROOT).glob("test_*.py")
+        }
+        assert set(ledger) == tree
+        assert all(isinstance(v, (int, float)) and v >= 0 for v in ledger.values())
+
+    def test_legs_are_disjoint_cover_the_tree_and_none_is_empty(self) -> None:
+        parts = _parts(INFERENCE_ROOT, 3, "--durations", str(INFERENCE_LEDGER))
+        flat = [p for part in parts for p in part]
+        assert len(flat) == len(set(flat)), "legs overlap"
+        tree = sorted(
+            str(pathlib.Path(INFERENCE_ROOT) / p.name)
+            for p in (REPO / INFERENCE_ROOT).glob("test_*.py")
+        )
+        assert sorted(flat) == tree
+        assert all(parts)
+
+    def test_the_two_heaviest_files_do_not_share_a_leg(self) -> None:
+        ledger = json.loads(INFERENCE_LEDGER.read_text())
+        heaviest = sorted(ledger, key=lambda k: -ledger[k])[:2]
+        parts = _parts(INFERENCE_ROOT, 3, "--durations", str(INFERENCE_LEDGER))
+        homes = [next(i for i, part in enumerate(parts) if f in part) for f in heaviest]
+        assert homes[0] != homes[1], heaviest
+
+    def test_the_lighter_legs_are_balanced(self) -> None:
+        ledger = json.loads(INFERENCE_LEDGER.read_text())
+        parts = _parts(INFERENCE_ROOT, 3, "--durations", str(INFERENCE_LEDGER))
+        sums = sorted(sum(ledger[p] for p in part) for part in parts)
+        # The heaviest file fills one leg; the other two split the rest evenly.
+        assert sums[1] / sums[0] <= 1.05, sums
+
+    def test_workflow_passes_the_inference_ledger_and_the_hang_flags(self) -> None:
+        text = (REPO / ".github" / "workflows" / "tests.yml").read_text()
+        lines = [
+            ln
+            for ln in text.splitlines()
+            if "ci_split_paths.py" in ln and f"--root {INFERENCE_ROOT}" in ln
+        ]
+        assert len(lines) == 1
+        line = lines[0]
+        assert "--durations tools/ci_inference_durations.json" in line
+        for flag in ("-v", "--timeout=600", "--timeout-method=signal", "--durations=30"):
+            assert flag in line.split(), flag
+
+
+class TestContractWorkflowSplit:
+    """The five contract pieces split the tree with the 14 own-shard files left out."""
+
+    REPO = pathlib.Path(__file__).resolve().parents[2]
+    PARTS = ("1", "2", "3", "4", "5")
+
+    def _table(self) -> list[dict]:
+        import yaml
+
+        steps = yaml.safe_load((self.REPO / ".github/workflows/tests.yml").read_text())
+        steps = steps["jobs"]["gallery-changes"]["steps"]
+        script = next(s for s in steps if s.get("id") == "decide")["run"]
+        body = script.split("<<'JSON'\n", 1)[1].split("\nJSON\n", 1)[0]
+        return json.loads(body)
+
+    def _split_line(self) -> str:
+        text = (self.REPO / ".github" / "workflows" / "tests.yml").read_text()
+        lines = [ln for ln in text.splitlines() if "--root tests/contract " in ln]
+        assert len(lines) == 1
+        return lines[0]
+
+    def test_five_pieces_are_the_contract_rows(self) -> None:
+        rows = [e for e in self._table() if e.get("contract_part")]
+        assert sorted(e["contract_part"] for e in rows) == list(self.PARTS)
+        assert all(e["paths"] == "" for e in rows)
+
+    def test_split_command_uses_five_parts_and_the_ledger(self) -> None:
+        line = self._split_line()
+        assert "--of 5" in line
+        assert "--durations tools/ci_contract_durations.json" in line
+
+    def test_exclude_list_is_the_heavy_and_redshift_shards(self) -> None:
+        excluded = set(self._split_line().split("--exclude ", 1)[1].split()[0].split(","))
+        own = set()
+        for e in self._table():
+            if e["shard"] in ("contract-heavy", "contract-redshift"):
+                own.update(pathlib.PurePosixPath(p).name for p in e["paths"].split())
+        assert excluded == own
+
+
+class TestCiSplitExclude:
+    """--exclude leaves named basenames out of every part."""
+
+    def _tree(self, tmp_path: pathlib.Path) -> tuple[pathlib.Path, list[str]]:
+        root = tmp_path / "tests"
+        (root / "sub").mkdir(parents=True)
+        names = [f"test_{i:02d}.py" for i in range(9)]
+        for name in names:
+            (root / name).touch()
+        (root / "sub" / "test_nested.py").touch()
+        return root, [*names, "sub/test_nested.py"]
+
+    def test_excluded_names_appear_in_no_part_and_the_rest_is_covered(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        root, all_paths = self._tree(tmp_path)
+        excluded = ["test_01.py", "test_07.py", "test_nested.py"]
+        parts = []
+        for part in range(1, 4):
+            res = _run(
+                "--root",
+                str(root),
+                "--pattern",
+                "**/test_*.py",
+                "--part",
+                str(part),
+                "--of",
+                "3",
+                "--join",
+                "--exclude",
+                ",".join(excluded),
+            )
+            assert res.returncode == 0, res.stderr
+            parts.append(res.stdout.split())
+        union = [p for part in parts for p in part]
+        assert len(union) == len(set(union)), "a file landed in two parts"
+        names = {pathlib.PurePosixPath(p).name for p in union}
+        assert names == {pathlib.PurePosixPath(p).name for p in all_paths} - set(excluded)
+        assert not names & set(excluded)
+
+    def test_a_name_that_matches_no_file_is_ignored(self, tmp_path: pathlib.Path) -> None:
+        root, all_paths = self._tree(tmp_path)
+        res = _run(
+            "--root",
+            str(root),
+            "--pattern",
+            "**/test_*.py",
+            "--part",
+            "1",
+            "--of",
+            "1",
+            "--join",
+            "--exclude",
+            "test_does_not_exist.py",
+        )
+        assert res.returncode == 0, res.stderr
+        assert len(res.stdout.split()) == len(all_paths)

@@ -40,6 +40,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from tengri.components.agn._params import DEFAULT_AGN_FE2_STRENGTH
 from tengri.components.agn._phys import gaussian_line_profile as _gaussian_line_profile
 from tengri.utils.host_array import device_table, host_array
 
@@ -47,8 +48,9 @@ from tengri.utils.host_array import device_table, host_array
 from tengri.utils.physics_constants import (
     C_AA as _C_AA,
     C_KM_S as _C_LIGHT_KMS,
+    GAUSSIAN_FWHM_PER_SIGMA,
 )
-from tengri.utils.scale import representable_denominator
+from tengri.utils.scale import apply_log10_scale, log10_magnitude, representable_denominator
 
 # ── BLR emission-line template ────────────────────────────────────
 
@@ -285,7 +287,7 @@ def _fe2_broadened_on_grid(fwhm_kms):
     """
     _, template, _, dln = _fe2_internal_grid()
     n_fft = _FE2_FFT_SIZE
-    sigma_samples = (fwhm_kms / 2.3548 / _C_LIGHT_KMS) / dln
+    sigma_samples = (fwhm_kms / GAUSSIAN_FWHM_PER_SIGMA / _C_LIGHT_KMS) / dln
     freq = jnp.fft.rfftfreq(n_fft)
     transfer = jnp.exp(-2.0 * (jnp.pi * sigma_samples * freq) ** 2)
     spec = jnp.fft.rfft(template, n=n_fft)
@@ -365,7 +367,9 @@ def _fe2_spectral_tables():
     """
     n_fft = _FE2_FFT_SIZE
     _, template, window, trapezoid = _fe2_lattice_host()
-    sigma_min = (_FE2_MIN_FWHM_KMS / 2.3548 / _C_LIGHT_KMS) / (_FE2_GRID_STEP_KMS / _C_LIGHT_KMS)
+    sigma_min = (_FE2_MIN_FWHM_KMS / GAUSSIAN_FWHM_PER_SIGMA / _C_LIGHT_KMS) / (
+        _FE2_GRID_STEP_KMS / _C_LIGHT_KMS
+    )
     f_cut = np.sqrt(-0.5 * np.log(_FE2_TRUNCATION)) / (np.pi * sigma_min)
     n_keep = int(np.ceil(f_cut * n_fft)) + 1
     spec = np.fft.rfft(template, n=n_fft)[:n_keep]
@@ -397,7 +401,9 @@ def _fe2_transfer(fwhm_kms, n_keep):
     ``exp(-2 pi^2 sigma_s^2 f^2)`` with ``sigma_s`` in lattice samples, ``f = k / N`` in
     cycles/sample, as in :func:`_fe2_broadened_on_grid` (unit DC gain).
     """
-    sigma_samples = (fwhm_kms / 2.3548 / _C_LIGHT_KMS) / (_FE2_GRID_STEP_KMS / _C_LIGHT_KMS)
+    sigma_samples = (fwhm_kms / GAUSSIAN_FWHM_PER_SIGMA / _C_LIGHT_KMS) / (
+        _FE2_GRID_STEP_KMS / _C_LIGHT_KMS
+    )
     freq = jnp.arange(n_keep) / _FE2_FFT_SIZE
     return jnp.exp(-2.0 * (jnp.pi * sigma_samples * freq) ** 2)
 
@@ -633,12 +639,12 @@ def _fe2_total_power(fwhm_kms, fe2_strength):
     return fe2_strength * total / window_flux
 
 
-def _blr_l_hbeta(
-    l_disc_bol_erg: float,
+def _blr_log10_l_hbeta(
+    log10_l_disc_bol_erg: float | jnp.ndarray,
     covering_fraction: float = _BLR_COVERING_FRACTION_DEFAULT,
     line_efficiency: float = _BLR_LINE_EFFICIENCY_DEFAULT,
 ) -> jnp.ndarray:
-    """Compute H-beta luminosity from disc bolometric and BLR parameters.
+    """Compute log10 of the H-beta luminosity from disc bolometric and BLR parameters.
 
     This helper computes the H-beta luminosity used to normalize the Fe II
     pseudo-continuum. It ensures consistent normalization between the
@@ -646,8 +652,8 @@ def _blr_l_hbeta(
 
     Parameters
     ----------
-    l_disc_bol_erg : float
-        Bolometric disc luminosity [erg/s].
+    log10_l_disc_bol_erg : float
+        Bolometric disc luminosity [log10(erg/s)].
     covering_fraction : float, optional
         BLR covering fraction (0 to 1). Default 0.1.
     line_efficiency : float, optional
@@ -657,7 +663,7 @@ def _blr_l_hbeta(
     Returns
     -------
     jnp.ndarray
-        H-beta luminosity [erg/s].
+        H-beta luminosity [log10(erg/s)].
 
     Notes
     -----
@@ -672,22 +678,21 @@ def _blr_l_hbeta(
     """
     hbeta_strength = 1.0000  # H-beta (4862.68 Å, VB01 rel flux 8.649)
     strength_sum = jnp.sum(device_table(_BLR_LINE_STRENGTHS))
-    l_intercepted = covering_fraction * l_disc_bol_erg
-    l_lines_total = line_efficiency * l_intercepted
-    l_hbeta = (
-        hbeta_strength
-        * l_lines_total
-        / jnp.maximum(strength_sum, representable_denominator(1e-30))
+    return (
+        jnp.log10(hbeta_strength)
+        + log10_magnitude(covering_fraction)
+        + log10_magnitude(line_efficiency)
+        + log10_l_disc_bol_erg
+        - jnp.log10(jnp.maximum(strength_sum, representable_denominator(1e-30)))
     )
-    return l_hbeta
 
 
 def compute_blr_sed(
     wavelength: jnp.ndarray,
-    l_disc_bol_erg: float,
+    log10_l_disc_bol_erg: float | jnp.ndarray,
     covering_fraction: float = 0.1,
     fwhm_kms: float = _BLR_FWHM_KMS,
-    agn_fe2_strength: float = 0.0,
+    agn_fe2_strength: float = DEFAULT_AGN_FE2_STRENGTH,
     line_efficiency: float = _BLR_LINE_EFFICIENCY_DEFAULT,
     **_kwargs,
 ) -> jnp.ndarray:
@@ -705,8 +710,8 @@ def compute_blr_sed(
     ----------
     wavelength : array, shape (n_wave,)
         Rest-frame wavelength [Angstrom].
-    l_disc_bol_erg : float
-        Bolometric disc luminosity [erg s^-1].
+    log10_l_disc_bol_erg : float
+        Bolometric disc luminosity [log10(erg s^-1)].
     covering_fraction : float
         BLR covering fraction (0 to 1). Default 0.1.
     fwhm_kms : float
@@ -767,31 +772,36 @@ def compute_blr_sed(
        Relations in Quasar Emission Lines," ApJS, 134, 1 (2001).
        https://doi.org/10.1086/320360
     """
-    l_intercepted = covering_fraction * l_disc_bol_erg
-    l_lines_total = line_efficiency * l_intercepted
+    # The line luminosity is carried in log10: the linear erg/s value overflows float32.
+    log10_l_lines_total = (
+        log10_magnitude(covering_fraction)
+        + log10_magnitude(line_efficiency)
+        + log10_l_disc_bol_erg
+    )
 
     # Sum broad Gaussian profiles for each line
     def _single_line(line_data):
         """Compute Gaussian line profile at rest wavelength with FWHM broadening."""
         lam_c = line_data[0]
         strength = line_data[1]
-        profile = _gaussian_line_profile(wavelength, lam_c, fwhm_kms)
-        return strength * l_lines_total * profile
+        return strength * _gaussian_line_profile(wavelength, lam_c, fwhm_kms)
 
     from jax import vmap
 
     line_spectra = vmap(_single_line)(device_table(_BLR_LINES))
     strength_sum = jnp.sum(device_table(_BLR_LINE_STRENGTHS))
-    l_nu_blr = jnp.sum(line_spectra, axis=0) / jnp.maximum(
-        strength_sum, representable_denominator(1e-30)
+    l_nu_blr = apply_log10_scale(
+        jnp.sum(line_spectra, axis=0)
+        / jnp.maximum(strength_sum, representable_denominator(1e-30)),
+        log10_l_lines_total,
     )
 
     # Fe II pseudo-continuum (scaled relative to H-beta luminosity)
-    l_hbeta = _blr_l_hbeta(l_disc_bol_erg, covering_fraction, line_efficiency)
+    log10_l_hbeta = _blr_log10_l_hbeta(log10_l_disc_bol_erg, covering_fraction, line_efficiency)
 
     # _fe2_pseudo_continuum returns L_lambda [1/Angstrom] per unit H-beta
     # luminosity; this function returns L_nu, so L_nu = L_lambda * lambda^2 / c.
     fe2_spectrum = _fe2_pseudo_continuum(wavelength, fwhm_kms, agn_fe2_strength)
-    l_nu_blr = l_nu_blr + l_hbeta * fe2_spectrum * wavelength**2 / _C_AA
+    l_nu_blr = l_nu_blr + apply_log10_scale(fe2_spectrum * wavelength**2 / _C_AA, log10_l_hbeta)
 
     return l_nu_blr

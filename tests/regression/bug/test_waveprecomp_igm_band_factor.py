@@ -21,6 +21,8 @@ time instead. These tests pin all three properties that makes safe: the kernel i
 cheap again, the numbers are bit-identical, and the IGM is still actually applied.
 """
 
+import functools
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -30,6 +32,41 @@ from tengri import DEFAULT, Fixed, Observation, SEDModel, WavePrecomp
 from tengri.observation.photometry_config import Photometry
 
 FILTERS = ["sdss_u", "sdss_g", "sdss_r", "sdss_i", "sdss_z"]
+
+
+@functools.cache
+def _ssp():
+    return pytest.importorskip("tengri").load_ssp()
+
+
+@functools.cache
+def _spectrum_pair():
+    """(IGM on, IGM off) SpectrumPrecomp models on the same instrument grid."""
+    from tengri import SpectrumPrecomp
+    from tengri.observation.spectroscopy import Spectroscopy
+
+    # Flux-conserving pixels: with no kernel at all the table declines point-sampled ones
+    # (#3500), and both builds would then be the exact path.
+    obs = Observation(
+        spectroscopy=Spectroscopy(
+            wave_obs=jnp.asarray(np.linspace(4000.0, 9000.0, 2000)), resample="conserving"
+        )
+    )
+
+    def build(**extra):
+        if "igm" not in extra:
+            extra["igm"] = {"type": "inoue"}
+        return SEDModel.build(
+            ssp_data=_ssp(),
+            observation=obs,
+            redshift=Fixed(3.0),
+            sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
+            approx=SpectrumPrecomp(),
+            **extra,
+        )
+
+    return build(), build(igm={"type": "none"})
+
 
 # The stellar-only LUT kernel is ~2.7e5 FLOPs once the IGM curve is precomputed and
 # the SED einsum is pruned. The regressed kernel was 1.24e7. Anything above this
@@ -41,7 +78,7 @@ def _model(*, approx=None, z=3.0, **extra):
     if "igm" not in extra:
         extra["igm"] = {"type": "inoue"}
     return SEDModel.build(
-        ssp_data=pytest.importorskip("tengri").load_ssp(),
+        ssp_data=_ssp(),
         observation=Observation(photometry=Photometry.from_names(FILTERS)),
         redshift=Fixed(z),
         sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
@@ -122,7 +159,10 @@ def test_band_factor_is_bit_identical_to_the_runtime_band_average():
         : phot.n_filters
     ]
 
-    np.testing.assert_array_equal(np.asarray(tabulated), np.asarray(reference))
+    # Same arithmetic in both routes, but XLA may fuse it differently per platform: Linux CI
+    # differed by one ulp in one band (0.5031952403869955 vs ...954, #3483), macOS is bit-equal.
+    # rtol 1e-12 admits only that platform noise, the platform-honest rule of #3329.
+    np.testing.assert_allclose(np.asarray(tabulated), np.asarray(reference), rtol=1e-12, atol=0)
 
 
 @pytest.mark.regression_bug
@@ -162,33 +202,13 @@ def test_spectrum_lut_does_not_evaluate_the_igm_on_the_full_grid():
     Pinned via FLOPs: with the table in place the IGM-on and IGM-off spectrum kernels
     must compile the SAME work, because the transmission is no longer computed at all.
     """
-    import numpy as np
-
-    from tengri import SpectrumPrecomp
-    from tengri.observation.spectroscopy import Spectroscopy
-
-    ssp = pytest.importorskip("tengri").load_ssp()
-    obs = Observation(
-        spectroscopy=Spectroscopy(wave_obs=jnp.asarray(np.linspace(4000.0, 9000.0, 2000)))
-    )
-
-    def build(**extra):
-        if "igm" not in extra:
-            extra["igm"] = {"type": "inoue"}
-        return SEDModel.build(
-            ssp_data=ssp,
-            observation=obs,
-            redshift=Fixed(3.0),
-            sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-            approx=SpectrumPrecomp(),
-            **extra,
-        )
 
     def flops(m):
         c = jax.jit(m.predict_spectrum).lower(_params(m)).compile().cost_analysis()
         return (c[0] if isinstance(c, list) else c)["flops"]
 
-    on, off = flops(build()), flops(build(igm={"type": "none"}))
+    on_model, off_model = _spectrum_pair()
+    on, off = flops(on_model), flops(off_model)
     # Applying the factor costs one multiply per pixel and nothing more; the
     # regressed path cost 6.65M FLOPs extra (a 5994-point Inoue+2014 evaluation).
     n_pix = 2000
@@ -202,29 +222,7 @@ def test_spectrum_lut_does_not_evaluate_the_igm_on_the_full_grid():
 @pytest.mark.regression_bug
 def test_the_igm_is_still_applied_to_the_lut_spectrum():
     """...and the per-pixel factor must not have become a silent no-op either."""
-    import numpy as np
-
-    from tengri import SpectrumPrecomp
-    from tengri.observation.spectroscopy import Spectroscopy
-
-    ssp = pytest.importorskip("tengri").load_ssp()
-    obs = Observation(
-        spectroscopy=Spectroscopy(wave_obs=jnp.asarray(np.linspace(4000.0, 9000.0, 2000)))
-    )
-
-    def build(**extra):
-        if "igm" not in extra:
-            extra["igm"] = {"type": "inoue"}
-        return SEDModel.build(
-            ssp_data=ssp,
-            observation=obs,
-            redshift=Fixed(3.0),
-            sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-            approx=SpectrumPrecomp(),
-            **extra,
-        )
-
-    m, m0 = build(), build(igm={"type": "none"})
+    m, m0 = _spectrum_pair()
     p = _params(m)
     s = np.asarray(m.predict_spectrum(p))
     s0 = np.asarray(m0.predict_spectrum(p))
@@ -253,7 +251,7 @@ def test_free_redshift_band_factor_interpolation_stays_bounded():
     those explode in the rest-UV at high z -- the documented #617 blue bias -- which is
     why this checks the red bands at high z and all bands at low z.)
     """
-    ssp = pytest.importorskip("tengri").load_ssp()
+    ssp = _ssp()
     obs = Observation(photometry=Photometry.from_names(FILTERS))
 
     def build(approx):

@@ -17,13 +17,16 @@ chosen from the static grid kind, never from a traced grid: under a trace
 ``_is_log_uniform`` (``tengri.observation.spectrum``) answers ``False`` (unknown),
 which sends the grid down the general path (#2847).
 
-Why the redshift is free in the template
-----------------------------------------
-The template model must have its redshift free. A fixed redshift is baked
-into the model's luminosity distance and into the stellar redshift
-interpolation, so a per-galaxy ``obs.z`` could not reach them. The per-galaxy
-redshift enters through the parameter dictionary instead, and any ``redshift``
-key in ``params`` is ignored in favor of ``obs.z``.
+Redshift of each galaxy
+-----------------------
+Every galaxy is evaluated at its own ``obs.z``, whatever the template's redshift
+setting: a free redshift, a fixed redshift or a ``catalog_z_range`` window
+(``WavePrecomp(catalog_z_range=...)``). The per-galaxy redshift enters through the
+parameter dictionary, and any ``redshift`` key in ``params`` is ignored in favor of
+``obs.z``. A fixed template's value is overridden the same way, so the batch never
+reads the template's fixed redshift. Each galaxy's ``z`` must lie inside the template's
+``catalog_z_range`` when it has one (:func:`~tengri.observation.batched.build_spectro_batches`
+checks this at build time).
 
 Per-galaxy SFH bin edges
 ------------------------
@@ -38,17 +41,37 @@ the edge count, since its declared ratio parameters fix the bin count; the
 stellar component refuses a ladder of any other length, and any SFH type
 outside ``RUNTIME_BIN_EDGE_TYPES`` (``tengri.components.stellar.sfh.registry``).
 
+Per-galaxy Milky Way foreground
+-------------------------------
+The template fixes the foreground law and R_V; E(B-V) is a traced per-galaxy leaf
+(``ebmv_mw`` of :class:`~tengri.observation.batched.GalaxySpectrum`, a ``(B,)`` array on
+the batch). The screen multiplies the spectrum and the photometry of each galaxy at its own
+observed wavelengths. A bucket whose galaxies carry no ``ebmv_mw`` compiles without the
+screen. A template with a nonzero foreground E(B-V) refuses galaxies that do not carry their own.
+
 Flux-conserving mode
 --------------------
 The resample mode is not a caller choice. :func:`~tengri.observation.batched.build_spectro_batches`
 resolves it per galaxy from the template's ``resample`` setting, stores it in
 ``spec.conserving``, and every entry point here reads it from there.
 
+Photometry projection
+---------------------
+With ``approx=WavePrecomp(...)`` on the template, the batched photometry is projected
+through the same LUT call as the per-galaxy joint kernel (``predict_via_precomp``, beside
+the exact spectrum), with the galaxy's own traced redshift ``obs.z``. Without it, the
+exact projector :func:`~tengri.observation.photometry.project_photometry` is used. The
+LUT is used whatever the nebular setting: a model with a fast nebular grid
+(``enable_fast_nebular``) keeps the LUT photometry and the exact spectrum, as the per-galaxy
+joint kernel does. Its accuracy is the LUT's own (see
+``predict_via_precomp``), not the exact projector's.
+
 JIT note
 --------
 :func:`make_batched_predict` returns a jitted, vmapped function. The template
 model's spectrum LUT must be off (:func:`check_template_model` refuses it), and
-the template's structure, not its grid, sets the compile. The per-call arrays
+the template's structure, not its grid, sets the compile. The redshift is a traced
+per-galaxy leaf, so galaxies at different redshifts share one compile. The per-call arrays
 are the batch and the parameters, so one compile serves every batch that shares
 a :class:`~tengri.observation.batched.SpectroBatchSpec`.
 """
@@ -56,15 +79,32 @@ a :class:`~tengri.observation.batched.SpectroBatchSpec`.
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 import jax
 import jax.numpy as jnp
 import numpy as np
 
+from tengri.components.dust.foreground import (
+    combine_observed_transmission,
+    foreground_rest_transmission,
+)
 from tengri.components.stellar.component import RUNTIME_SFH_BIN_EDGES_KEY
 from tengri.observation.banded import BandedMatrix
 from tengri.observation.batched import SpectroBatch, SpectroBatchSpec, require_spec
+from tengri.observation.eline_marginalization import (
+    apply_doublet_constraints,
+    build_eline_design_matrix,
+    eline_amplitude_names,
+    line_kinematics,
+    model_line_match,
+)
+from tengri.observation.spectrum import lattice_window_at
+from tengri.utils.batching import GALAXY_CHUNK_SIZE, vmap_chunked
+
+# Prefix of the per-line amplitude parameters of the fitted emission-line mode.
+_ELINE_AMP_PREFIX = "eline_amp_"
 
 # Observation channels the batched Gaussian likelihood does not evaluate. A template
 # that configures one would be fitted without it, silently, so it is refused.
@@ -82,10 +122,15 @@ def check_template_model(model) -> None:
     Parameters
     ----------
     model : SEDModel
-        Template model. Its redshift must be free, its spectroscopy must be
-        configured, and it must not use the spectrum LUT, a ``catalog_z_range``,
-        line fluxes, line ratios, spectral indices, emission-line fitting, a
-        spectral covariance or a Student-t or calibration-floor noise model.
+        Template model. Its spectroscopy must be configured, and it must not use the
+        spectrum LUT, line fluxes, line ratios, spectral indices, emission lines with a Cloudy
+        prior, a spectral covariance or a Student-t or calibration-floor noise model.
+        Emission lines with ``mode='fitted'`` or ``'marginalized'`` (flat or
+        model-centered prior) are accepted, in kinematic groups (``LineTreatment.kinematics``)
+        as on the per-galaxy path. The redshift may be free, fixed or a
+        ``catalog_z_range`` window: each galaxy's ``obs.z`` is the redshift used. A pixel
+        covariance is a per-galaxy input (:class:`~tengri.observation.batched.GalaxySpectrum`)
+        and the template must not carry one.
 
     Raises
     ------
@@ -102,37 +147,32 @@ def check_template_model(model) -> None:
     observation = getattr(model, "observation", None)
     if observation is None or not observation.can_do_spectroscopy:
         raise ValueError("template model has no spectroscopy configured")
-    if model.z_fixed is not None:
-        raise ValueError(
-            "template model has a fixed redshift; build it with redshift free "
-            "so the per-galaxy obs.z is the only redshift the batch uses"
-        )
-    if getattr(model, "_catalog_z_range", None) is not None:
-        raise ValueError(
-            "template model has a catalog_z_range (a per-galaxy redshift window in "
-            "WavePrecomp); build it with redshift free and without catalog_z_range"
-        )
     if bool(model._approx.get("spectrum_precomp")):
         raise ValueError(
             "template model uses the SpectrumPrecomp spectrum LUT, which bakes the "
             "observation grid; build it with spectrum_precomp off"
         )
     spectroscopy = observation.spectroscopy
+    line_treatment = observation.line_treatment
     if spectroscopy.covariance is not None:
         raise ValueError(
-            "template model has a spectral covariance (correlated noise), which the "
-            "batched Gaussian likelihood does not evaluate; use diagonal noise"
+            "template model carries a spectral covariance; the batched path reads each "
+            "GalaxySpectrum's own covariance (give every record its BandedMatrix and "
+            "build the template without one)"
         )
-    if spectroscopy.eline_mode != "off":
+    if line_treatment.mode == "marginalized" and line_treatment.prior_type == "cloudy":
         raise ValueError(
-            f"template model fits emission lines (eline_mode={spectroscopy.eline_mode!r}), "
-            "which the batched likelihood does not evaluate; use eline_mode='off'"
+            "template model marginalizes emission lines with a Cloudy prior "
+            "(prior_type='cloudy'), which the batched likelihood does not evaluate; "
+            "use prior_type='flat', or mode='fitted' or 'off'"
         )
+    if line_treatment.mode == "marginalized" and line_treatment.prior_type == "model":
+        model_line_match(model, batched_line_set(model).independent_wavelengths)
     for name in _UNSUPPORTED_CHANNELS:
         if getattr(observation, name, None) is not None:
             raise ValueError(
                 f"template model configures observation.{name}, which the batched "
-                "likelihood does not evaluate"
+                "likelihood does not evaluate; remove it from the template"
             )
     noise = observation.noise
     if noise is not None and (
@@ -140,7 +180,8 @@ def check_template_model(model) -> None:
     ):
         raise ValueError(
             "template model has a Student-t or calibration-floor noise model, which the "
-            "batched Gaussian likelihood does not evaluate"
+            "batched Gaussian likelihood does not evaluate; use diagonal Gaussian noise "
+            "with a zero calibration floor"
         )
 
 
@@ -176,6 +217,12 @@ def require_model_spec(model, spec) -> SpectroBatchSpec:
             "this bucket's resample mode is unresolved (it was built without the "
             "template); rebuild it with build_spectro_batches(..., model=template)"
         )
+    expected_lines = _template_line_count(model)
+    if spec.n_lines != expected_lines:
+        raise ValueError(
+            f"bucket n_lines={spec.n_lines} disagrees with the template model "
+            f"({expected_lines}); rebuild the batch with model=template"
+        )
     template_bins = int(model._lsf_n_bins)
     if spec.lsf_n_bins != template_bins:
         raise ValueError(
@@ -194,12 +241,266 @@ def require_model_spec(model, spec) -> SpectroBatchSpec:
     return spec
 
 
+def batched_template(model, spec):
+    """Return the template that the batch of ``spec`` is evaluated on.
+
+    A fixed-z template with ``WavePrecomp`` bakes its photometry LUT at the fixed
+    value (see :func:`~tengri.inference.fitter.promote_to_runtime_redshift`).
+    For such a bucket, ``spec.z_span`` names the span of its galaxies, and the
+    evaluation uses the catalog twin over that span, so each galaxy's photometry is
+    projected at its own ``obs.z``. Every other bucket gets ``model`` back.
+
+    Parameters
+    ----------
+    model : SEDModel
+        Template model.
+    spec : SpectroBatchSpec
+        Bucket key; its ``z_span`` is ``None`` unless the template needs a twin.
+
+    Returns
+    -------
+    SEDModel
+        ``model``, or its cached catalog twin over ``spec.z_span``.
+
+    Notes
+    -----
+    Build-time Python, not JIT-compatible. The promotion is delegated to
+    :func:`~tengri.inference.fitter.promote_to_runtime_redshift`, which caches it per
+    model and span, so every entry point that takes the same template and bucket
+    evaluates the same model object and compiles once.
+    """
+    span = getattr(spec, "z_span", None)
+    if span is None:
+        return model
+    # Local import: inference.fitter imports observation, and this module is loaded
+    # before fitter by the batched entry points.
+    from tengri.inference.fitter import promote_to_runtime_redshift
+
+    return promote_to_runtime_redshift(model, span)
+
+
+def batched_template_for_batches(model, batches):
+    """Return the template for a list of buckets, which must share one ``z_span``.
+
+    Parameters
+    ----------
+    model : SEDModel
+        Template model.
+    batches : sequence of (SpectroBatchSpec, SpectroBatch, ndarray)
+        Buckets from one :func:`~tengri.observation.batched.build_spectro_batches` call.
+
+    Returns
+    -------
+    SEDModel
+        The template twin shared by every bucket, or ``model`` when there are none
+        or the template needs no twin.
+
+    Raises
+    ------
+    ValueError
+        If the buckets carry different ``z_span`` values. They then come from
+        different builds and would need different twins; build the catalog in one call.
+
+    Notes
+    -----
+    Build-time Python, not JIT-compatible. Delegates to :func:`batched_template`, so
+    the twin is cached on the template and shared by every bucket of the call.
+    """
+    if not batches:
+        return model
+    spans = {getattr(spec, "z_span", None) for spec, _, _ in batches}
+    if len(spans) > 1:
+        raise ValueError(
+            f"buckets carry {len(spans)} different redshift spans {sorted(map(str, spans))}; "
+            "build the whole catalog in one build_spectro_batches call"
+        )
+    return batched_template(model, batches[0][0])
+
+
+@dataclass(frozen=True)
+class BatchedLineSet:
+    """Emission-line data of a template, read once outside the trace.
+
+    Attributes
+    ----------
+    amplitude_names : tuple of str
+        ``eline_amp_<name>`` keys of the independent lines, in column order.
+    catalog : LineList
+        The template's effective catalog; its kinematic groups set which width and
+        offset parameters each line reads (``line_kinematics``).
+    wavelengths : ndarray, shape (n_lines,)
+        Rest-frame vacuum line centers [Angstrom] of the full catalog.
+    independent_wavelengths : ndarray, shape (n_independent,)
+        Rest-frame vacuum centers [Angstrom] of the independent amplitudes, in column order.
+    constraint_matrix : ndarray, shape (n_lines, n_independent)
+        Doublet constraint matrix; maps independent amplitudes to all lines.
+
+    Notes
+    -----
+    Frozen arrays are closed over by the compiled function; they carry no
+    per-galaxy data.
+    """
+
+    amplitude_names: tuple[str, ...]
+    catalog: object
+    wavelengths: jax.Array
+    independent_wavelengths: np.ndarray
+    constraint_matrix: jax.Array
+
+
+def _template_line_count(model) -> int:
+    """Return the number of catalog lines the template fits, or 0 when lines are off."""
+    line_treatment = model.observation.line_treatment
+    if line_treatment.mode == "off":
+        return 0
+    return int(line_treatment.effective_catalog.n_lines)
+
+
+def batched_line_set(model) -> BatchedLineSet | None:
+    """Return the template's :class:`BatchedLineSet`, or ``None`` when lines are off.
+
+    Parameters
+    ----------
+    model : SEDModel
+        Template model (see :func:`check_template_model`).
+
+    Returns
+    -------
+    BatchedLineSet or None
+        ``None`` when ``eline_mode == "off"``.
+
+    Notes
+    -----
+    Build-time Python function, not JIT-compatible: it reads the line catalog.
+    Mirrors ``Fitter._init_eline_arrays`` for the line centers and the constraint
+    matrix.
+    """
+    line_treatment = model.observation.line_treatment
+    if line_treatment.mode == "off":
+        return None
+    catalog = line_treatment.effective_catalog
+    constraint = (
+        catalog.build_constraint_matrix()
+        if line_treatment.fix_doublets
+        else jnp.eye(catalog.n_lines)
+    )
+    independent = (
+        catalog.independent_wavelengths if line_treatment.fix_doublets else catalog.wavelengths
+    )
+    return BatchedLineSet(
+        amplitude_names=tuple(eline_amplitude_names(catalog)),
+        catalog=catalog,
+        wavelengths=jnp.asarray(catalog.wavelengths),
+        independent_wavelengths=np.asarray(independent, dtype=np.float64),
+        constraint_matrix=jnp.asarray(constraint),
+    )
+
+
+def batched_eline_design(
+    model, spec: SpectroBatchSpec, line_set: BatchedLineSet, obs: SpectroBatch, params: dict
+) -> jax.Array:
+    r"""Return the doublet-constrained line design matrix of one galaxy.
+
+    Parameters
+    ----------
+    model : SEDModel
+        Template model (see :func:`check_template_model`); its rest grid, instrument
+        settings and line kinematic groups set the columns.
+    spec : SpectroBatchSpec
+        Static bucket key of the batch ``obs`` belongs to.
+    line_set : BatchedLineSet
+        Template line data from :func:`batched_line_set`.
+    obs : SpectroBatch
+        One galaxy, without the batch axis. Supplies the observed grid ``wave``,
+        the redshift ``z``, the resolution, the pixel mask ``pix_mask`` and the line
+        mask ``line_mask``.
+    params : dict
+        Parameter values, fixed values included. Each line's width and offset are
+        those of its kinematic group (``eline_sigma_kms[_<group>]``,
+        ``eline_delta_v_kms[_<group>]``, read by ``line_kinematics``); absent ones
+        are zero.
+
+    Returns
+    -------
+    ndarray, shape (n_max, n_independent)
+        Design matrix :math:`\mathbf{G}_\mathrm{eff} = \mathbf{G}\,\mathbf{C}` with
+        padded pixels and unused lines set to zero.
+
+    Notes
+    -----
+    Each column of :math:`\mathbf{G}` is the spectrum of a line of unit integrated flux as
+    :func:`predict_batched_observables` renders and projects the model's own lines
+    (``tengri.observation.eline_marginalization.build_eline_design_matrix``).
+    :math:`m_i` is ``pix_mask`` (1 on a good real pixel) and :math:`p_j` is ``line_mask``
+    (1 when line :math:`j` is redshifted onto the real grid), so
+    :math:`G_{ij} \to m_i\,p_j\,G_{ij}`. :math:`\mathbf{C}` is the doublet constraint
+    matrix, so each column of :math:`\mathbf{G}_\mathrm{eff}` is one independent amplitude's
+    profile.
+
+    **JIT-compatible**: yes. The catalog and constraint matrix come from
+    ``line_set`` and are closed over; the per-galaxy arrays are traced.
+    **Gradient-safe**: yes, with respect to ``sigma`` and the redshift. The masks
+    are constants, so a zero mask gives an exactly zero column.
+    **vmap-compatible**: yes, over the galaxy axis.
+    """
+    sigma_kms, delta_v_kms = line_kinematics(params, {}, line_set.catalog)
+    wave_rest = model._rest_wavelength
+    has_igm = model._line_igm_component() is not None or spec.has_foreground
+    G = build_eline_design_matrix(
+        wave_rest,
+        line_set.wavelengths,
+        sigma_kms,
+        delta_v_kms,
+        obs.wave,
+        obs.z,
+        has_igm=has_igm,
+        **_spectrum_kwargs(model, spec, obs, params, model.ssp_data),
+    )
+    G = G * obs.line_mask[None, :] * obs.pix_mask[:, None]
+    return apply_doublet_constraints(G, line_set.constraint_matrix)
+
+
+def _spectrum_kwargs(model, spec: SpectroBatchSpec, obs: SpectroBatch, full: dict, ssp_data):
+    """Instrument keywords of ``project_spectrum_kernel_split`` for one galaxy.
+
+    The settings of :meth:`Observation.spectrum_kernel_kwargs`, with the galaxy's grid, resolution
+    operator, calibration range and the bucket's static choices; resolved once, for the model's
+    spectrum and for the columns of its lines.
+    """
+    _, kernel = model.observation.spectrum_kernel_kwargs(
+        model._rest_wavelength,
+        full,
+        obs.z,
+        wave_obs=obs.wave,
+        lsf_sigma_lib_kms=model._sigma_lib_kms,
+        lsf_sigma_lib_curve=_curve(ssp_data),
+        lsf_n_bins=spec.lsf_n_bins,
+        conserving=spec.conserving,
+        cal_wave_range=(obs.cal_lo, obs.cal_hi),
+    )
+    return {
+        **kernel,
+        "resolution": _resolution_for(model, spec, obs),
+        "resolution_matrix": _banded_operator(spec, obs),
+        "sigma_v_kms": model._get_sigma_v_kms(full),
+        "lsf_scale": model._get_lsf_scale(full),
+        "lsf_pad_pixels": spec.lsf_pad_pixels,
+        # The bucket's static cell count, with the lattice origin at this galaxy's redshift.
+        "lattice_window": (
+            None
+            if spec.lattice_cells is None
+            else lattice_window_at(obs.wave, obs.z, spec.lattice_cells)
+        ),
+    }
+
+
 def _resolution_for(model, spec: SpectroBatchSpec, obs: SpectroBatch):
     """Return the ``resolution`` argument for the spectral projection.
 
-    A per-pixel array selects the variable-R path on a nonuniform grid, and a
-    scalar is used only on a log-uniform grid, where the single-FFT path is exact.
-    Banded resolution ignores this argument.
+    A ``"log_uniform"`` bucket has a constant resolution (the builder sends a varying
+    per-pixel R to ``"nonuniform"``), so its first pixel is the value of every pixel,
+    and the scalar feeds the single-FFT path. Every other Gaussian bucket passes the
+    per-pixel row to the variable-R path. Banded resolution ignores this argument.
     """
     if spec.grid_kind == "banded":
         return model._lsf_resolution
@@ -215,13 +516,15 @@ def predict_batched_observables(
     spec: SpectroBatchSpec,
     *,
     threaded: tuple[Any, Any, Any] | None = None,
+    line_set: BatchedLineSet | None = None,
 ) -> dict[str, jax.Array]:
     """Forward spectrum (and photometry) for one galaxy from its batch slice.
 
     Parameters
     ----------
     model : SEDModel
-        Template model with a free redshift (see :func:`check_template_model`).
+        Template model (see :func:`check_template_model`). Its redshift may be free,
+        fixed or a ``catalog_z_range`` window; the galaxy is evaluated at ``obs.z``.
     params : dict
         Free parameter values for this galaxy. A ``redshift`` key is ignored;
         the redshift is ``obs.z``.
@@ -234,13 +537,25 @@ def predict_batched_observables(
     threaded : tuple, optional
         ``(ssp_data, template_data, ztable_data)`` from
         ``model._resolve_threaded_data``. Resolved from the model when ``None``.
+    line_set : BatchedLineSet, optional
+        Template line data from :func:`batched_line_set`. Built from the model
+        when ``None`` and the template fits lines.
 
     Returns
     -------
     dict
         ``"spec_fnu"`` of shape ``(n_max,)``, F_nu [erg/s/cm^2/Hz], zero on padded
-        and masked pixels. ``"phot_fnu"`` of shape ``(n_filt,)`` when ``spec.has_phot``,
-        otherwise shape ``(0,)``.
+        and masked pixels. With ``mode="fitted"`` the line model
+        ``G_eff @ a`` is added to the calibrated continuum before the pixel mask,
+        with ``a`` the ``eline_amp_*`` entries of ``params``. With
+        ``mode="marginalized"`` ``spec_fnu`` is the calibrated continuum alone:
+        the line columns enter the likelihood through :func:`batched_eline_design`.
+        ``"phot_fnu"`` of
+        shape ``(n_filt,)`` when ``spec.has_phot``, otherwise shape ``(0,)``.
+        With ``mode="marginalized"`` and ``prior_type="model"`` the dict also
+        carries ``"log_line_lums_attenuated"``, shape ``(n_model_lines,)``
+        [dex, log10 erg/s], the attenuated line luminosities of the same forward that
+        paints the spectrum.
 
     Raises
     ------
@@ -265,17 +580,20 @@ def predict_batched_observables(
     from tengri.cosmology import luminosity_distance
     from tengri.observation.observation import project_spectrum_kernel_split
     from tengri.observation.photometry import project_photometry
-    from tengri.observation.spectrum import resolve_sigma_lib_kms
 
+    model = batched_template(model, spec)
     require_model_spec(model, spec)
-    conserving = spec.conserving
     observation = model.observation
 
     if threaded is None:
         threaded = model._resolve_threaded_data(None, None, None)
     ssp_data, template_data, ztable_data = threaded
 
-    free = {k: v for k, v in params.items() if k != "redshift"}
+    if line_set is None:
+        line_set = batched_line_set(model)
+    free = {
+        k: v for k, v in params.items() if k != "redshift" and not k.startswith(_ELINE_AMP_PREFIX)
+    }
     fixed = {**dict(model.spec.get_fixed_values()), "redshift": obs.z}
     if spec.n_sfh_edges:
         fixed[RUNTIME_SFH_BIN_EDGES_KEY] = obs.sfh_bin_edges_gyr
@@ -290,19 +608,35 @@ def predict_batched_observables(
     full = {**fixed, **free}
 
     z = obs.z
+    if spec.has_foreground:
+        screen = foreground_rest_transmission(
+            state.wave,
+            z,
+            obs.ebmv_mw,
+            model.spec.foreground_rv,
+            model.spec.foreground_law,
+        )
+        state = state.with_(derived=state.derived.with_(foreground_transmission=screen))
     dl_cm = jnp.asarray(luminosity_distance(z)).reshape(())
     sed_rest = state.sed_intrinsic
     wave_rest = state.wave
-    igm_trans = state.derived.get("igm_transmission", None) if state.derived is not None else None
+    igm_trans = combine_observed_transmission(
+        state.derived.get("igm_transmission", None), state.derived.get("foreground_transmission")
+    )
 
     out: dict[str, jax.Array] = {}
     if spec.has_phot:
-        out["phot_fnu"] = project_photometry(state, full, observation.photometry, dl_cm=dl_cm)
+        if bool(model._approx.get("wave_precomp")):
+            # The per-galaxy joint kernel (SEDModel._forward, mixed_phot_lut) projects
+            # photometry through the same LUT call beside its exact spectrum.
+            lut_obs = observation.predict_via_precomp(state, full, observables_type=None)
+            out["phot_fnu"] = lut_obs["phot_fnu"]
+        else:
+            out["phot_fnu"] = project_photometry(state, full, observation.photometry, dl_cm=dl_cm)
     else:
         out["phot_fnu"] = jnp.zeros((0,))
 
-    spectroscopy = observation.spectroscopy
-    sigma_lib = resolve_sigma_lib_kms(obs.wave, z, model._sigma_lib_kms, _curve(ssp_data))
+    line_treatment = observation.line_treatment
     spec_fnu = project_spectrum_kernel_split(
         state,
         sed_rest,
@@ -311,19 +645,17 @@ def predict_batched_observables(
         obs.wave,
         z,
         dl_cm,
-        resolution=_resolution_for(model, spec, obs),
-        sigma_lib_kms=sigma_lib,
-        sigma_v_kms=model._get_sigma_v_kms(full),
-        lsf_scale=model._get_lsf_scale(full),
-        n_bins=spec.lsf_n_bins,
-        cal_coeffs=spectroscopy.calibration_coeffs(full),
-        cal_wave_range=(obs.cal_lo, obs.cal_hi),
-        conserving=conserving,
-        resolution_matrix=_banded_operator(spec, obs),
-        lsf_pad_pixels=spec.lsf_pad_pixels,
-        nebular_lines=spectroscopy.nebular_lines,
+        **_spectrum_kwargs(model, spec, obs, full, ssp_data),
     )
+    if line_set is not None and line_treatment.mode == "fitted":
+        amps = jnp.asarray([params[nm] for nm in line_set.amplitude_names])
+        spec_fnu = spec_fnu + batched_eline_design(model, spec, line_set, obs, full) @ amps
     out["spec_fnu"] = spec_fnu * obs.pix_mask
+    if line_treatment.mode == "marginalized" and line_treatment.prior_type == "model":
+        derived = state.derived
+        out["log_line_lums_attenuated"] = derived.get(
+            "log_line_lums_attenuated", derived.get("log_line_lums")
+        )
     return out
 
 
@@ -341,9 +673,9 @@ def _banded_operator(spec: SpectroBatchSpec, obs: SpectroBatch):
 
 
 def make_batched_predict(
-    model, spec: SpectroBatchSpec
+    model, spec: SpectroBatchSpec, chunk_size: int = GALAXY_CHUNK_SIZE
 ) -> Callable[[dict, SpectroBatch], dict[str, jax.Array]]:
-    """Return a jitted function mapping a batch of parameters and observations.
+    """Return a function mapping a batch of parameters and observations, in galaxy chunks.
 
     Parameters
     ----------
@@ -352,6 +684,10 @@ def make_batched_predict(
     spec : SpectroBatchSpec
         Static bucket key shared by every galaxy the function will receive. Its
         ``conserving`` flag is used for every galaxy.
+    chunk_size : int, optional
+        Galaxies per compiled chunk [galaxies]. Default 32. Peak memory scales with
+        the chunk: each galaxy holds one ``(n_age, n_wave)`` per-age cube, about
+        ``n_age * n_wave * 8`` bytes [bytes].
 
     Returns
     -------
@@ -362,16 +698,25 @@ def make_batched_predict(
 
     Notes
     -----
-    **JIT-compatible**: the returned function is jitted. One compile per
-    ``spec``; the batch and parameter arrays are traced.
+    **JIT-compatible**: each chunk is one jitted ``vmap`` kernel, driven from
+    Python through :func:`tengri.utils.batching.vmap_chunked`; one compile per
+    ``spec`` and per chunk shape. The batch and parameter arrays are traced.
     The template's component chain is built here, outside the trace, so that
     the first call does not build it inside ``jit``.
     """
+    model = batched_template(model, spec)
     check_template_model(model)
     require_model_spec(model, spec)
     threaded = model.threaded_template_inputs()
+    line_set = batched_line_set(model)
 
-    def one(p, o):
-        return predict_batched_observables(model, p, o, spec, threaded=threaded)
+    def one(pair):
+        p, o = pair
+        return predict_batched_observables(model, p, o, spec, threaded=threaded, line_set=line_set)
 
-    return jax.jit(jax.vmap(one, in_axes=(0, 0)))
+    mapped = vmap_chunked(one, chunk_size=chunk_size)
+
+    def predict(params: dict, batch: SpectroBatch) -> dict[str, jax.Array]:
+        return mapped((params, batch))
+
+    return predict

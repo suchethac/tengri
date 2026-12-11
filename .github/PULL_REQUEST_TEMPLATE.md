@@ -36,7 +36,7 @@ A `tools/check_*.py` glob is **not** the same list: it misses
 have failed PRs that looked green locally.
 
 - [ ] `ruff check src/ tests/` and `ruff format --check src/ tests/` pass
-- [ ] `pytest tests/ -q` passes
+- [ ] The tests that cover the diff pass, and this PR lists the files run with their counts (`AGENTS.md`, section 6)
 - [ ] The `lint` and `smoke` steps above pass
 
 ## Physics and documentation
@@ -46,7 +46,7 @@ have failed PRs that looked green locally.
 - [ ] Units in brackets, e.g. `[erg/s/Hz]`, `[yr]`
 - [ ] Equations checked against the primary source, and cited
 - [ ] Regression test added if physics changed
-- [ ] CHANGELOG entry if user-facing
+- [ ] If user-facing: a `changelog.d/<PR-or-slug>.md` fragment (see `changelog.d/README.md`), not an edit to `CHANGELOG.md`
 - [ ] New physics module has a VERIFICATION entry
 - [ ] New public names exported from `__init__.py`
 

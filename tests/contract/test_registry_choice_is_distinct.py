@@ -59,6 +59,7 @@ import numpy as np
 import pytest
 
 from tengri import DEFAULT, FREE, Fixed, SEDModel, WavePrecomp
+from tengri.components.dust.laws._registry import is_diffuse_only_law, law_screen_keys
 from tengri.components.stellar.sps.dsps_wrapper import SSPData
 from tengri.observation import Observation, Photometry
 from tengri.observation.photometry import FilterCurve
@@ -203,7 +204,23 @@ _KIND_BAND: dict[str, tuple[float, float]] = {
 _IGM_TEST_Z = 7.0
 
 
+_SED_MEMO: dict[str, jnp.ndarray] = {}
+
+
 def _sed(group: str, cfg: dict | None, *, extra: dict | None = None) -> jnp.ndarray:
+    """Return the SED of one configuration, built once per distinct configuration.
+
+    The memo key is the repr of the arguments (every config value has a value-based repr), so
+    identical configurations requested by different tests share one build. The SED is an
+    immutable array and is only read by callers.
+    """
+    key = repr((group, cfg, extra))
+    if key not in _SED_MEMO:
+        _SED_MEMO[key] = _build_sed(group, cfg, extra=extra)
+    return _SED_MEMO[key]
+
+
+def _build_sed(group: str, cfg: dict | None, *, extra: dict | None = None) -> jnp.ndarray:
     """Build one configuration and return its SED where the physics lives."""
     lo, hi, surface = _KIND_INSTRUMENT[group]
     groups: dict = {"redshift": Fixed(0.1), "sfh": {"type": "const"}}
@@ -455,6 +472,10 @@ def _type_cfg(group: str, name: str) -> dict:
     ledger (condon92 vs radio_powerlaw) still measures real outputs.
     """
     if group == "dust":
+        if is_diffuse_only_law(name):
+            # Declared diffuse-screen only: the single-screen spelling does not build,
+            # so the law is carried on law_diff of a two-screen model.
+            return {"type": "two_component", **law_screen_keys(name)}
         return {"type": "single_component", "law": name}
     if group == "radio":
         from tengri.parameters.groups import _legacy_radio_type_to_blocks
@@ -745,6 +766,11 @@ def test_selector_surface_every_accepted_value_gives_distinct_sed(group: str) ->
     """
     accepted_set = _get_accepted_set(group, "law")
     names = sorted(accepted_set)
+    if len(names) < 2:
+        # One accepted value leaves no pair to compare, so nothing is built here. The control
+        # test proves the selector is wired; pairs are compared the day a second value appears.
+        assert len(names) == 1 and _get_control_param_name(group), group
+        return
 
     seds = {}
     for name in names:
@@ -990,15 +1016,16 @@ def _gradients(label: str) -> tuple[dict[str, float], float]:
         params = model.spec.sample(jax.random.PRNGKey(0))
         scale = float(jnp.sum(model.predict_photometry(params)))
 
-        grads = {}
-        for name in sorted(model.spec.free_params):
+        free = sorted(model.spec.free_params)
+        free_values = {name: jnp.asarray(params[name], dtype=jnp.float64) for name in free}
 
-            def objective(value, _n=name):
-                probe = dict(params)
-                probe[_n] = value
-                return jnp.sum(model.predict_photometry(probe))
+        def objective(values):
+            return jnp.sum(model.predict_photometry({**params, **values}))
 
-            grads[name] = float(jax.grad(objective)(jnp.asarray(params[name], dtype=jnp.float64)))
+        # One reverse pass gives every partial: each one is the gradient of the same sum with
+        # the other free parameters held at their sampled values.
+        partials = jax.grad(objective)(free_values)
+        grads = {name: float(partials[name]) for name in free}
     return grads, scale
 
 

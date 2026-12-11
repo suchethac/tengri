@@ -120,13 +120,19 @@ _CONTROLS: dict[str, tuple[str, float, float]] = {
 #: a parameter that genuinely does nothing.
 _MIN_RESPONSE = 1e-9
 
-#: Parameters whose response is swept from a shifted base point. ``agn_r_warm_ratio`` sets the
+#: Parameters whose response is swept from a shifted base point. ``agn_kt_warm`` is the electron
+#: temperature of the warm Comptonization zone, which has zero width wherever the hot flow fills
+#: the disc (``R_warm = R_hot = R_out``, Kubota & Done 2018 Sec. 2.2 and the RELQSO source, #3015),
+#: so it shares the base point of ``agn_r_warm_ratio`` below. ``agn_r_warm_ratio`` sets the
 #: warm-zone radius relative to ``R_hot``; at the fixture's sampled draw (``agn_log_lbol`` 9.0,
 #: ``log M_BH`` 7.59, ``f_hard`` 0.096, so lambda_Edd = 7.8e-4) the hot flow fills the disc and
 #: ``R_hot`` and ``R_warm`` both clip to ``R_out`` for ratio 1 and 5 alike, where the parameter
 #: has no effect by physics. At ``agn_log_lbol`` 11.5 the zones are separate (``R_warm`` 17.1 vs
 #: 77.8 r_g, response 0.145; at 12.9 it is 0.60).
-_SWEPT_AT: dict[str, dict[str, float]] = {"agn_r_warm_ratio": {"agn_log_lbol": 11.5}}
+_SWEPT_AT: dict[str, dict[str, float]] = {
+    "agn_r_warm_ratio": {"agn_log_lbol": 11.5},
+    "agn_kt_warm": {"agn_log_lbol": 11.5},
+}
 
 
 # ── Measurement ───────────────────────────────────────────────────
@@ -315,7 +321,23 @@ _BUILDERS = {
 
 
 @pytest.fixture(scope="module")
-def responses(synthetic_tophat_obs):
+def family_models(synthetic_tophat_obs):
+    """Each family's model, built once and shared by the sweep and the switch tests.
+
+    Tests that need one of these exact configurations read it from here instead
+    of rebuilding it.
+    """
+    ssp_optical = _synthetic_ssp()
+    # Radio lives longward of 1 mm; on the optical grid there is nothing to see.
+    ssp_radio = _synthetic_ssp(log_wave_max=11.0, n_wave=900)
+    return {
+        family: builder(ssp_radio if family == "radio" else ssp_optical, synthetic_tophat_obs)
+        for family, builder in _BUILDERS.items()
+    }
+
+
+@pytest.fixture(scope="module")
+def responses(family_models):
     """Sweep every parameter in :data:`_FORWARDED`, once, per family.
 
     Module-scoped and computed in one pass: each family's model is built once
@@ -323,17 +345,12 @@ def responses(synthetic_tophat_obs):
     on numbers that already exist.  Sweeping inside each test would rebuild
     four models nineteen times.
     """
-    ssp_optical = _synthetic_ssp()
-    # Radio lives longward of 1 mm; on the optical grid there is nothing to see.
-    ssp_radio = _synthetic_ssp(log_wave_max=11.0, n_wave=900)
-
     measured: dict[str, tuple[float, str]] = {}
     controls: dict[str, tuple[float, str]] = {}
     free_params: dict[str, set[str]] = {}
 
-    for family, builder in _BUILDERS.items():
-        ssp = ssp_radio if family == "radio" else ssp_optical
-        model = builder(ssp, synthetic_tophat_obs)
+    for family in _BUILDERS:
+        model = family_models[family]
         base = model.spec.sample(jax.random.PRNGKey(0))
         free_params[family] = set(base)
 
@@ -390,14 +407,13 @@ def test_parameter_reaches_the_physics(responses, param, family, lo, hi):
     )
 
 
-def test_xray_e_cut_moves_the_corona_spectrum_and_not_the_xrbs(synthetic_tophat_obs):
+def test_xray_e_cut_moves_the_corona_spectrum_and_not_the_xrbs(family_models):
     """``xray_E_cut`` is the AGN corona's cutoff (Yang+2020 Sect. 2.2.2, #2944).
 
     With a corona it changes the published ``sed_xray``; without one (XRBs only,
     whose cutoff is the fixed 100 keV) the same sweep changes nothing at all.
     """
-    ssp = _synthetic_ssp()
-    with_corona = _xray_corona_model(ssp, synthetic_tophat_obs)
+    with_corona = family_models["xray_corona"]
     base = with_corona.spec.sample(jax.random.PRNGKey(0))
     low = _published(with_corona.predict_state({**base, "xray_E_cut": jnp.array(100.0)}))
     high = _published(with_corona.predict_state({**base, "xray_E_cut": jnp.array(500.0)}))
@@ -406,7 +422,7 @@ def test_xray_e_cut_moves_the_corona_spectrum_and_not_the_xrbs(synthetic_tophat_
     # Measured 1.4e-2 for 100 -> 500 keV; the bar leaves 10x headroom.
     assert rel_corona > 1e-3, f"corona cutoff moved sed_xray by only {rel_corona:.3e}"
 
-    xrb_only = _xray_model(ssp, synthetic_tophat_obs)
+    xrb_only = family_models["xray"]
     xrb_base = xrb_only.spec.sample(jax.random.PRNGKey(0))
     rel, where = _response(xrb_only, xrb_base, "xray_E_cut", 100.0, 500.0)
     assert rel == 0.0, f"XRB-only model responded to the corona cutoff on {where!r}"
@@ -447,9 +463,7 @@ def test_parameter_is_in_its_declaring_bucket(bucket, param):
 
 
 # ── Model-level switches ──────────────────────────────────────────
-def test_radio_model_attributes_carry_the_configured_values(
-    synthetic_tophat_obs,
-):
+def test_radio_model_attributes_carry_the_configured_values(family_models):
     """``sfr_mode`` is a model attribute, not a param; ``include_freefree``
     reaches the live ``RadioSEDComponentConfig``, not a model-level attribute.
 
@@ -470,7 +484,7 @@ def test_radio_model_attributes_carry_the_configured_values(
     """
     from tengri.components.radio.component import RadioSEDComponent
 
-    model = _radio_model(_synthetic_ssp(log_wave_max=11.0, n_wave=900), synthetic_tophat_obs)
+    model = family_models["radio"]
 
     assert model._radio_sfr_mode == "bell2003", (
         f"radio sf block 'bell2003' must reach the model; got {model._radio_sfr_mode!r}"
@@ -485,7 +499,7 @@ def test_radio_model_attributes_carry_the_configured_values(
     )
 
 
-def test_radio_include_freefree_plumbing_is_live(synthetic_tophat_obs):
+def test_radio_include_freefree_plumbing_is_live(synthetic_tophat_obs, family_models):
     """The grammar's ``radio.sf.freefree`` value is what the radio component gates on.
 
     Three layers must agree: ``model.spec.radio_include_freefree`` (set by
@@ -534,7 +548,7 @@ def test_radio_include_freefree_plumbing_is_live(synthetic_tophat_obs):
         "the switch the radio component actually gates on"
     )
 
-    default_model = _radio_model(ssp, synthetic_tophat_obs)
+    default_model = family_models["radio"]
     default_radio_component = next(
         (c for c in default_model._feature_chain() if isinstance(c, RadioSEDComponent)), None
     )

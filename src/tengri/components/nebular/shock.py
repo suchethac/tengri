@@ -7,11 +7,13 @@ and interpolates line ratios across the full 4-D grid:
 
     (v_shock, B/√n or B, log_density, abundance)
 
-If the HDF5 file is missing, falls back to the Allen+2008 Table 5
-hardcoded arrays (solar, n=1 cm⁻³, 8 velocity points, 10 lines) with a
-``DeprecationWarning``.  Build the grid with::
+If the HDF5 file is missing, loading raises ``FileNotFoundError`` (#3626).
+Build the grid with::
 
     python scripts/download_mappings_templates.py
+
+The Allen+2008 Table 5 hardcoded arrays (solar, n=1 cm⁻³, 8 velocity points,
+10 lines) are used only on request, with ``shock={'abundance': 'allen2008'}``.
 
 Interpolation strategy
 ----------------------
@@ -34,8 +36,7 @@ References
 from __future__ import annotations
 
 import functools
-import warnings
-from dataclasses import dataclass, field
+from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 
@@ -43,14 +44,30 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from tengri.components.nebular._line_ingest import catalog_air_to_vacuum
-from tengri.components.nebular._shared import render_nebular_lines as _place_line_profiles
+from tengri.components.nebular._line_ingest import rounded_labels_to_vacuum
+from tengri.components.nebular._params import (
+    DEFAULT_SHOCK_B_OVER_SQRT_N,
+    DEFAULT_SHOCK_LOG_DENSITY,
+)
+from tengri.components.nebular._shared import (
+    render_nebular_lines as _render_lines,
+)
 
 # Physical constants
 from tengri.utils.grid_interp import library_lookup as _library_lookup
 from tengri.utils.host_array import device_table, host_array
+from tengri.utils.scale import representable_floor
 
-# ── Legacy hardcoded fallback: Allen+2008 Table 5 (solar, n=1 cm⁻³)
+#: The 3MdB template labels are integer names, some set by hand up to 1.4 Angstrom
+#: from the air wavelength (Hg 4341, [Ar III] 7135, [S III] 9532); its 7320 and
+#: 7330 labels name the whole [O II] blend.
+_HAND_SET_LABEL_HALF_WIDTH_AA = 1.5
+
+# ── Hardcoded Allen+2008 Table 5 (solar, n=1 cm⁻³), used only on request
+
+#: ``shock_abundance`` value that selects the hardcoded Allen+2008 Table 5
+#: instead of the MAPPINGS grid (#3626).
+ALLEN_TABLE_ABUNDANCE = "allen2008"
 
 # 8-point velocity grid [km/s]
 _FALLBACK_V = host_array([100.0, 150.0, 200.0, 300.0, 400.0, 500.0, 750.0, 1000.0])
@@ -217,12 +234,36 @@ def _validate_shock_params(
 # ── HDF5 grid cache ───────────────────────────────────────────────
 
 
+def _grids_for(shock_abundance: str) -> dict | None:
+    """The MAPPINGS grids, or ``None`` when *shock_abundance* names the Allen table."""
+    if shock_abundance == ALLEN_TABLE_ABUNDANCE:
+        return None
+    grids = _load_mappings_grids()
+    if grids is None or "mappings5" not in grids:
+        raise FileNotFoundError(_NOT_FOUND_MSG)
+    return grids
+
+
+_NOT_FOUND_MSG = (
+    "MAPPINGS shock grid not found (mappings_templates.h5).\n"
+    "Fetch it with:\n"
+    "    python scripts/download_mappings_templates.py\n"
+    "or select the hardcoded Allen+2008 Table 5 explicitly with "
+    "shock={'abundance': 'allen2008'}."
+)
+
+
 @functools.cache
 def _load_mappings_grids() -> dict | None:
     """Load MAPPINGS III + V grids from ``data/mappings_templates.h5``.
 
-    Returns the cached grid dict on subsequent calls.  Returns ``None`` and
-    emits ``DeprecationWarning`` if the file is absent.
+    Returns the cached grid dict on subsequent calls, or ``None`` when the
+    file carries no ``mappings5`` group.
+
+    Raises
+    ------
+    FileNotFoundError
+        If ``data/mappings_templates.h5`` is absent (#3626).
     """
     # Built under ensure_compile_time_eval: this cache outlives any trace, so
     # every jnp array it keeps must be concrete (same guard as fritz/skirtor).
@@ -234,14 +275,7 @@ def _load_mappings_grids() -> dict | None:
         h5_path = find_data("mappings_templates.h5") or Path("mappings_templates.h5")
 
         if not h5_path.exists():
-            warnings.warn(
-                "MAPPINGS grid file not found; using hardcoded Allen+2008 Table 5 "
-                "subset (solar, n=1 cm⁻³, 8 velocity points, 10 lines). "
-                "Run scripts/download_mappings_templates.py to enable the full grid.",
-                DeprecationWarning,
-                stacklevel=3,
-            )
-            return None
+            raise FileNotFoundError(_NOT_FOUND_MSG)
 
         import h5py  # optional dependency: only needed when HDF5 exists
 
@@ -301,7 +335,12 @@ def _load_mappings_grids() -> dict | None:
                 # 3MdB/MAPPINGS V line labels are PyNeb-style air labels (6563,
                 # 5007, ...); ingested once here, so every consumer sees vacuum.
                 "line_wavelengths_aa": jnp.array(
-                    catalog_air_to_vacuum(g["line_wavelengths_aa"][:]), dtype=jnp.float32
+                    rounded_labels_to_vacuum(
+                        g["line_wavelengths_aa"][:],
+                        half_width_aa=_HAND_SET_LABEL_HALF_WIDTH_AA,
+                        blends=True,
+                    ),
+                    dtype=jnp.float32,
                 ),
                 # Shape (N_abund, N_n, N_v, N_B, N_lines): NaN-filled cells → 0.0
                 "shock_ratios": shock_ratios,
@@ -362,23 +401,32 @@ class ShockTemplateGrid(NamedTuple):
     hbeta_log_lum_erg_s: jnp.ndarray
 
 
-def load_shock_template_grid() -> ShockTemplateGrid | None:
+def load_shock_template_grid(shock_abundance: str = "solar") -> ShockTemplateGrid | None:
     """Load the MAPPINGS V ratio cubes in threadable form.
+
+    Parameters
+    ----------
+    shock_abundance : str
+        Abundance set; ``"allen2008"`` selects the hardcoded Allen+2008
+        table, which has no cubes to thread.
 
     Returns
     -------
     ShockTemplateGrid or None
-        ``None`` when ``data/mappings_templates.h5`` is absent or carries no
-        ``mappings5`` group: the caller then falls back to the hardcoded
-        Allen+2008 subset, exactly as before threading existed.
+        ``None`` for ``shock_abundance="allen2008"``.
+
+    Raises
+    ------
+    FileNotFoundError
+        If the MAPPINGS grid is absent (#3626).
 
     Notes
     -----
     **JIT-compatible**: no, call at build time. The returned value is what
     threads.
     """
-    grids = _load_mappings_grids()
-    if grids is None or "mappings5" not in grids:
+    grids = _grids_for(shock_abundance)
+    if grids is None:
         return None
     g = grids["mappings5"]
     return ShockTemplateGrid(
@@ -427,8 +475,8 @@ def population_envelope(
         ``(dens_lo, dens_hi, b_lo, b_hi)``: populated envelope in the grid's
         native units (log10(cm^-3), uG). ``nan`` for all four when the
         (abundance, component) combination has no populated cells at all.
-        ``None`` when ``data/mappings_templates.h5`` is absent: the fallback
-        Allen+2008 Table 5 path has no sparsity to guard against.
+        ``None`` for ``shock_abundance="allen2008"``: the Allen+2008 Table 5
+        path has no sparsity to guard against.
 
     Notes
     -----
@@ -436,8 +484,8 @@ def population_envelope(
     guard needs a concrete Python ``shock_abundance`` string, never legal
     inside a JAX trace).
     """
-    grids = _load_mappings_grids()
-    if grids is None or "mappings5" not in grids:
+    grids = _grids_for(shock_abundance)
+    if grids is None:
         return None
     g = grids["mappings5"]
     i_abund = _resolve_abundance(shock_abundance, g["abundance_names"])
@@ -463,8 +511,8 @@ def population_envelope(
 
 def shock_line_ratios(
     shock_velocity: float,
-    shock_log_density: float = 0.0,
-    shock_b_over_sqrt_n: float = 1.0,
+    shock_log_density: float = DEFAULT_SHOCK_LOG_DENSITY,
+    shock_b_over_sqrt_n: float = DEFAULT_SHOCK_B_OVER_SQRT_N,
     shock_abundance: str = "solar",
     shock_component: str = "combined",
     templates: ShockTemplateGrid | None = None,
@@ -472,8 +520,8 @@ def shock_line_ratios(
     """Return emission line luminosity ratios relative to Hβ.
 
     Loads the MAPPINGS V (3MdBs) grid from ``data/mappings_templates.h5``.
-    If the file is missing, falls back to the Allen+2008 Table 5 hardcoded
-    subset with a ``DeprecationWarning``.
+    If the file is missing, raises ``FileNotFoundError``; the Allen+2008
+    Table 5 hardcoded subset is used only for ``shock_abundance="allen2008"``.
 
     Parameters
     ----------
@@ -507,8 +555,9 @@ def shock_line_ratios(
         Abundance pattern.  Accepted short names:
         ``"solar"``, ``"2xsolar"`` / ``"twice_solar"``, ``"dopita2005"``,
         ``"lmc"``, ``"smc"``.  Full 3MdBs DB names (e.g.
-        ``"Allen2008_Solar"``) also accepted.  Raises ``ValueError`` for
-        unknown names.
+        ``"Allen2008_Solar"``) also accepted.  ``"allen2008"`` selects the
+        hardcoded Allen+2008 Table 5 (solar, n=1 cm⁻³, 100-1000 km/s)
+        instead of the grid.  Raises ``ValueError`` for unknown names.
     shock_component : str
         Which emission component to return.  One of ``"shock"``,
         ``"precursor"``, ``"combined"`` (default).  Raises ``ValueError``
@@ -550,10 +599,11 @@ def shock_line_ratios(
     ``jax.jit``. Discrete parameters (abundance, component) are resolved
     at call time and not traced.
 
-    **Fallback**: If the MAPPINGS V HDF5 grid is missing, falls back to
-    the Allen+2008 Table 5 hardcoded array (solar abundance, n=1 cm⁻³,
-    8 velocity points) with a ``DeprecationWarning``. To avoid this,
-    download the grid via ``scripts/download_mappings_templates.py``.
+    **Missing grid**: If the MAPPINGS V HDF5 grid is missing, raises
+    ``FileNotFoundError`` (#3626); download it via
+    ``scripts/download_mappings_templates.py``. ``shock_abundance="allen2008"``
+    uses the Allen+2008 Table 5 hardcoded array (solar abundance, n=1 cm⁻³,
+    8 velocity points) and needs no grid.
 
     **Interpolation**: masked PCHIP (node-exact, C¹) over the populated cells of
     velocity, density, and B-field (:mod:`tengri.utils.masked_pchip`); the read is
@@ -566,10 +616,10 @@ def shock_line_ratios(
     >>> ratios = shock_line_ratios(400.0, shock_abundance="lmc", shock_log_density=1.0)
 
     """
-    grids = _load_mappings_grids()
+    grids = _grids_for(shock_abundance)
 
     # ── HDF5 grid path ─────────────────────────────────────────────
-    if grids is not None and "mappings5" in grids:
+    if grids is not None:
         g = grids["mappings5"]
 
         # Validate before any indexing: raises ValueError for out-of-range inputs
@@ -633,7 +683,7 @@ def shock_line_ratios(
 
         return {name: ratios_vec[j] for j, name in enumerate(g["line_names"])}
 
-    # ── Fallback path: hardcoded Allen+2008 Table 5 ───────────────
+    # ── Hardcoded Allen+2008 Table 5 (shock_abundance="allen2008") ──
     v_clip = jnp.clip(shock_velocity, 100.0, 1000.0)
     r_oiii = jnp.interp(v_clip, device_table(_FALLBACK_V), device_table(_FALLBACK_R_OIII))
     r_nii = jnp.interp(v_clip, device_table(_FALLBACK_V), device_table(_FALLBACK_R_NII))
@@ -656,11 +706,84 @@ def shock_line_ratios(
     }
 
 
+#: Reference Hα luminosity the float32 shock path carries the shock shape at, as
+#: log10 of erg/s (#1206). The shock SED is exactly linear in L_Hα, so any split
+#: of the scale is exact; the split point decides whether float32 survives. A
+#: unit-Hα reference puts ~41 dex on one log10 offset, whose Jacobian is inf in
+#: float32 while the forward stays finite. At 1e30 the carried array and its
+#: derivative both sit well inside float32.
+SHOCK_LHA_LOG_REF: float = 30.0
+
+
+def factored_l_bol(sed, nu):
+    r"""Bolometric ``-trapz(sed, nu)`` as a power-of-two mantissa and exponent.
+
+    Returns ``(hat, exponent)`` with ``-trapz(sed, nu) == ldexp(hat, exponent)``.
+    The integral is taken of ``sed`` divided by ``2**exponent``, where the
+    exponent is the binary exponent of the peak of ``|sed|``, so the quadrature
+    runs on values of order one. A power of two is exact in binary floating
+    point, so the restored value is the unfactored integral to the last bit in
+    float64. The peak is a ``stop_gradient`` factorization constant; the
+    derivative runs through ``sed`` alone.
+
+    Parameters
+    ----------
+    sed : ndarray, shape (n_wave,)
+        Rest-frame SED [erg/s/Hz].
+    nu : ndarray, shape (n_wave,)
+        Frequency grid [Hz], ascending.
+
+    Returns
+    -------
+    hat : ndarray, scalar
+        Mantissa integral, dimensionless. An all-zero SED gives exponent 0.
+    exponent : ndarray, scalar, int32
+        Binary exponent of the peak [dimensionless].
+
+    Notes
+    -----
+    **JIT-compatible**: yes. The integrated bolometric luminosity of a 1e10 Msun
+    galaxy is ~1e46 erg/s, past the float32 ceiling of 3.4e38, so the linear
+    integral cannot be formed in float32 at all.
+    """
+    peak = jax.lax.stop_gradient(jnp.max(jnp.abs(sed)))
+    exponent = jnp.frexp(peak)[1]
+    hat = -jnp.trapezoid(jnp.ldexp(sed, -exponent), nu)
+    return hat, exponent
+
+
+def shock_log10_halpha_anchor(hat, exponent, frac):
+    r"""``log10`` of the shock H-alpha anchor from a factored bolometric integral.
+
+    The anchor is :math:`f\,\max(10^{-3} L_\mathrm{bol}, 10^{-30})` [erg/s], as
+    the shock template is normalized to a fraction of the galaxy's approximate
+    H-alpha. It is returned in log10 so that a ~1e41 erg/s value is never formed
+    in float32.
+
+    Parameters
+    ----------
+    hat, exponent
+        Output of :func:`factored_l_bol`.
+    frac : float or ndarray
+        Fraction of H-alpha channeled into shocks [dimensionless].
+
+    Returns
+    -------
+    ndarray
+        ``log10`` of the anchor [dex, erg/s].
+    """
+    log_l_bol = jnp.log10(jnp.maximum(hat, representable_floor(1e-30))) + exponent * _LOG10_2
+    return jnp.log10(jnp.maximum(frac, representable_floor(1e-30))) + log_l_bol - 3.0
+
+
+_LOG10_2 = float(jnp.log10(2.0))
+
+
 def _shock_line_arrays(
     shock_velocity: float,
     l_shock_halpha: float,
-    shock_log_density: float = 0.0,
-    shock_b_over_sqrt_n: float = 1.0,
+    shock_log_density: float = DEFAULT_SHOCK_LOG_DENSITY,
+    shock_b_over_sqrt_n: float = DEFAULT_SHOCK_B_OVER_SQRT_N,
     shock_abundance: str = "solar",
     shock_component: str = "combined",
     templates: ShockTemplateGrid | None = None,
@@ -684,8 +807,8 @@ def _shock_line_arrays(
         templates=templates,
     )
 
-    grids = _load_mappings_grids()
-    if grids is not None and "mappings5" in grids:
+    grids = _grids_for(shock_abundance)
+    if grids is not None:
         line_waves = grids["mappings5"]["line_wavelengths_aa"]
         line_names = grids["mappings5"]["line_names"]
     else:
@@ -711,18 +834,17 @@ def compute_shock_sed(
     wavelength: jnp.ndarray,
     shock_velocity: float,
     l_shock_halpha: float,
-    shock_log_density: float = 0.0,
-    shock_b_over_sqrt_n: float = 1.0,
+    shock_log_density: float = DEFAULT_SHOCK_LOG_DENSITY,
+    shock_b_over_sqrt_n: float = DEFAULT_SHOCK_B_OVER_SQRT_N,
     shock_abundance: str = "solar",
     shock_component: str = "combined",
-    line_sigma_aa: float = 0.0,
-    line_sigma_kms: float = 0.0,
+    line_sigma_kms: float | Callable = 0.0,
     templates: ShockTemplateGrid | None = None,
 ) -> jnp.ndarray:
     """Compute shock emission line SED.
 
     Places MAPPINGS V (3MdBs) shock emission lines on an arbitrary wavelength
-    grid as Gaussians (``line_sigma_aa > 0``) or delta functions.
+    grid as Gaussians of velocity width ``line_sigma_kms`` (a width of 0 is a delta line).
 
     Parameters
     ----------
@@ -740,8 +862,10 @@ def compute_shock_sed(
         Abundance set (see ``shock_line_ratios``).
     shock_component : str
         ``"shock"``, ``"precursor"``, or ``"combined"``.
-    line_sigma_aa : float
-        Gaussian line width in Å.  ``0`` → delta function into nearest pixel.
+    line_sigma_kms : float, array_like or callable, optional
+        Line velocity dispersion [km/s]: a scalar, a width per line, or a callable
+        ``kinematics(line_wavelengths) -> (sigma_kms, delta_v_kms)`` (see
+        ``render_nebular_lines``).
     templates : ShockTemplateGrid, optional
         Pre-loaded ratio cubes threaded as a JIT argument instead of baked into
         the graph as 3.73 MB of constants (#1694). Forwarded to
@@ -755,12 +879,10 @@ def compute_shock_sed(
     Notes
     -----
     **JIT-compatible**: yes, all operations use ``jnp`` primitives and
-    calls to ``_shock_line_arrays`` and ``_place_line_profiles``.
+    calls to ``_shock_line_arrays`` and ``_render_lines``.
 
-    **Line placement**: Emission lines are placed as Gaussian profiles
-    (if ``line_sigma_aa > 0``) or delta functions (if ``line_sigma_aa = 0``).
-    Delta functions scatter energy into the nearest pixel, normalized
-    by pixel width to preserve flux.
+    **Line placement**: Emission lines are Gaussians integrated over the grid cells
+    (a width of 0 puts a line in its cell), normalized by cell width to preserve flux.
 
     """
     line_waves, line_lums = _shock_line_arrays(
@@ -773,108 +895,4 @@ def compute_shock_sed(
         templates=templates,
     )
 
-    return _place_line_profiles(line_waves, line_lums, wavelength, line_sigma_aa, line_sigma_kms)
-
-
-# ── Protocol-conformant backend class ─────────────────────────────
-
-
-@dataclass
-class ShockBackend:
-    """MAPPINGS V shock emission backend satisfying the NebularBackend Protocol.
-
-    Wraps :func:`compute_shock_sed` as an object-oriented backend so that shock
-    emission can be stored and dispatched using the same interface as other
-    nebular backends (CueBackend, CloudyGridBackend, etc.).
-
-    Static (non-traced) configuration is stored as dataclass fields.
-    JAX-traced continuous parameters (velocity, density, B-field, Hα luminosity)
-    are passed as arguments to :meth:`predict_nebular_sed`.
-
-    Parameters
-    ----------
-    shock_abundance : str
-        Abundance set name: ``"solar"``, ``"2xsolar"``, ``"lmc"``, ``"smc"``, etc.
-    shock_component : str
-        ``"shock"``, ``"precursor"``, or ``"combined"``.
-    has_continuum : bool
-        Always ``False``: MAPPINGS V provides line emission only.
-    has_free_params : bool
-        Always ``True``: velocity, density, B-field are differentiable parameters.
-    name : str
-        Backend identifier string ("shock").
-
-    Notes
-    -----
-    **JIT-compatible**: Methods return JAX arrays suitable for JIT compilation.
-    All computations use pure functions with no side effects.
-
-    **Attributes**: ``has_continuum`` is always False; MAPPINGS V provides
-    shock-associated emission lines only (no underlying continuum).
-    ``has_free_params`` is always True: all parameters (velocity, density,
-    B-field) are differentiable and suitable for optimization.
-
-    """
-
-    shock_abundance: str = "solar"
-    shock_component: str = "combined"
-    has_continuum: bool = field(default=False, init=False)
-    has_free_params: bool = field(default=True, init=False)
-    name: str = field(default="shock", init=False)
-
-    def predict_nebular_sed(
-        self,
-        wavelength: jnp.ndarray,
-        shock_velocity: float,
-        l_shock_halpha: float,
-        shock_log_density: float = 0.0,
-        shock_b_over_sqrt_n: float = 1.0,
-        line_sigma_aa: float = 0.0,
-        line_sigma_kms: float = 0.0,
-        **_kwargs,
-    ) -> jnp.ndarray:
-        """Compute shock emission line SED on a wavelength grid.
-
-        Parameters
-        ----------
-        wavelength : array, shape (n_wave,)
-            Wavelength grid in Å (rest-frame, increasing).
-        shock_velocity : float
-            Shock velocity in km/s.
-        l_shock_halpha : float
-            Total shock Hα luminosity in erg/s (normalization anchor).
-        shock_log_density : float
-            Log10 pre-shock density in cm⁻³.
-        shock_b_over_sqrt_n : float
-            Absolute B-field in μG.
-        line_sigma_aa : float
-            Gaussian line width in Å.  ``0`` → delta function into nearest pixel.
-        **_kwargs
-            Extra keyword arguments silently ignored for protocol compatibility.
-
-        Returns
-        -------
-        ndarray, shape (n_wave,)
-            Shock emission SED [erg/s/Hz].
-
-        Notes
-        -----
-        **JIT-compatible**: yes, delegates to ``compute_shock_sed``.
-
-        **Abundance and component**: These are fixed at backend initialization
-        via ``shock_abundance`` and ``shock_component`` dataclass fields.
-        Continuous parameters (velocity, density, B-field, H-alpha luminosity)
-        are traced and differentiable under ``jax.jit``.
-
-        """
-        return compute_shock_sed(
-            wavelength,
-            shock_velocity,
-            l_shock_halpha,
-            shock_log_density=shock_log_density,
-            shock_b_over_sqrt_n=shock_b_over_sqrt_n,
-            shock_abundance=self.shock_abundance,
-            shock_component=self.shock_component,
-            line_sigma_aa=line_sigma_aa,
-            line_sigma_kms=line_sigma_kms,
-        )
+    return _render_lines(line_waves, line_lums, wavelength, line_sigma_kms)

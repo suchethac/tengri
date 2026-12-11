@@ -37,17 +37,23 @@ unchanged.
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Mapping
 from dataclasses import KW_ONLY, dataclass
 
 import jax.numpy as jnp
+import numpy as np
 
 from tengri._cache_keys import KeyPolicy, content, derive_key, shape
 from tengri.inference.likelihoods.gaussian import diag_gaussian_log_prob
-from tengri.observation.noise import (
-    censored_neg_log_likelihood as _censored_neg_log_lik,
-    variable_noise_hamiltonian as _student_t_neg_log_lik,
+from tengri.inference.likelihoods.terms import (
+    censored_term,
+    correlated_noise_term,
+    correlated_term,
+    floor_value,
+    student_t_term,
 )
+from tengri.utils.scale import diag_gaussian_log_normalization
 
 __all__ = [
     "CensoredLikelihood",
@@ -99,6 +105,34 @@ def resolve_channel_data(baked, key, data_slice, data_args):
 # ─────────────────────────────────────────────────────────────────────
 # 1. Diagonal Gaussian, the workhorse
 # ─────────────────────────────────────────────────────────────────────
+
+
+def log_normalization_of(likelihood, data_args=None):
+    """Return the constant a likelihood's ``log_prob`` omits, or 0 with a warning (#3427).
+
+    Parameters
+    ----------
+    likelihood : Likelihood
+        Any cohort member or user likelihood.
+    data_args : dict, optional
+        The traced data bundle the likelihood reads its channels from.
+
+    Returns
+    -------
+    scalar
+        ``log p(d | params) - likelihood.log_prob(...)`` at any parameters, in nats. Zero
+        when the class does not implement :meth:`log_normalization`; the evidence then
+        omits that class's constant, and a warning says so.
+    """
+    method = getattr(likelihood, "log_normalization", None)
+    if method is None:
+        warnings.warn(
+            f"{type(likelihood).__name__} has no exact log normalization: log_evidence "
+            "omits its constant (#3427).",
+            stacklevel=3,
+        )
+        return 0.0
+    return method(data_args)
 
 
 @dataclass(frozen=True)
@@ -160,6 +194,26 @@ class GaussianLikelihood:
             prediction[self.channel], obs, err, sigma_floor=self.sigma_floor, presence=presence
         )
 
+    def log_normalization(self, data_args: Mapping[str, jnp.ndarray] | None = None):
+        """Return ``-sum_present log sigma_eff - (n_present/2) log 2 pi`` (#3427).
+
+        The fractional floor is a fixed float, so this depends on the data only. Absent
+        bands (presence 0) count in neither term.
+        """
+        obs = resolve_channel_data(self.obs, self.obs_key, self.data_slice, data_args)
+        err = resolve_channel_data(self.err, self.err_key, self.data_slice, data_args)
+        presence = None
+        if (
+            data_args is not None
+            and self.presence_key is not None
+            and self.presence_key in data_args
+        ):
+            presence = data_args[self.presence_key]
+            if self.data_slice is not None:
+                presence = presence[self.data_slice[0] : self.data_slice[1]]
+        sigma_eff = jnp.hypot(err, self.sigma_floor * obs)
+        return diag_gaussian_log_normalization(sigma_eff, presence)
+
     def declared_parameters(self):
         return []
 
@@ -193,6 +247,17 @@ _GAUSSIAN_LIKELIHOOD_CACHE_KEY_POLICY: KeyPolicy = {
     "presence_key": content("presence-masking routing key changes the likelihood"),
     "data_slice": content("channel slice changes which part of the traced input is read"),
 }
+
+
+def _channel_norm(name, data, **noise_fields):
+    """The constant a channel of :mod:`tengri.inference.channels` omits, for these arrays.
+
+    The shipped likelihood classes keep a ``log_normalization`` method for the composite and
+    the user-likelihood path; the constant itself lives once, in the channel's ``log_norm``.
+    """
+    from tengri.inference.channels import NoiseSpec, channel_keys
+
+    return channel_keys()[name].log_norm(data, NoiseSpec(**noise_fields))
 
 
 # ─────────────────────────────────────────────────────────────────────
@@ -250,16 +315,13 @@ class StudentTLikelihood:
         # free parameter the inference engine fits, read it from the
         # params dict each call. Otherwise fall back to the static
         # ``f_cal`` constant.
-        if self.f_cal_param is not None and params is not None and self.f_cal_param in params:
-            f_cal = params[self.f_cal_param]
-        else:
-            f_cal = self.f_cal
-        return -_student_t_neg_log_lik(
-            data=resolve_channel_data(self.obs, self.obs_key, self.data_slice, data_args),
-            noise_obs=resolve_channel_data(self.err, self.err_key, self.data_slice, data_args),
-            predicted=prediction[self.channel],
-            f_cal=f_cal,
-            dof=self.dof,
+        f_cal = floor_value(params, self.f_cal_param, self.f_cal)
+        return student_t_term(
+            prediction[self.channel],
+            resolve_channel_data(self.obs, self.obs_key, self.data_slice, data_args),
+            resolve_channel_data(self.err, self.err_key, self.data_slice, data_args),
+            f_cal,
+            self.dof,
         )
 
     def declared_parameters(self):
@@ -271,6 +333,23 @@ class StudentTLikelihood:
         See :meth:`GaussianLikelihood.cache_key` for the rationale.
         """
         return derive_key(self, _STUDENT_T_LIKELIHOOD_CACHE_KEY_POLICY)
+
+    def log_normalization(self, data_args: Mapping[str, jnp.ndarray] | None = None):
+        """Return ``-(n/2) log 2 pi``, the constant :meth:`log_prob` omits (#3427).
+
+        The energy already carries ``sum log sigma_eff`` (a free calibration floor
+        included) and, for Student-t, the ``lgamma`` term (#2525), so only the ``2 pi``
+        constant is missing.
+        """
+        obs = resolve_channel_data(self.obs, self.obs_key, self.data_slice, data_args)
+        err = resolve_channel_data(self.err, self.err_key, self.data_slice, data_args)
+        photometry = self.channel == "phot_fnu"
+        return _channel_norm(
+            "photometry" if photometry else "spectrum",
+            {"data": obs, "noise": err},
+            data_type="photometry" if photometry else "spectroscopy",
+            student_t=True,
+        )
 
 
 _STUDENT_T_LIKELIHOOD_CACHE_KEY_POLICY: KeyPolicy = {
@@ -346,18 +425,15 @@ class CensoredLikelihood:
         params: Mapping[str, jnp.ndarray] | None = None,
         data_args: Mapping[str, jnp.ndarray] | None = None,
     ) -> jnp.ndarray:
-        if self.f_cal_param is not None and params is not None and self.f_cal_param in params:
-            f_cal = params[self.f_cal_param]
-        else:
-            f_cal = self.f_cal
-        return -_censored_neg_log_lik(
-            data=resolve_channel_data(self.obs, self.obs_key, self.data_slice, data_args),
-            noise_obs=resolve_channel_data(self.err, self.err_key, self.data_slice, data_args),
-            predicted=prediction[self.channel],
-            mask=resolve_channel_data(self.mask, self.mask_key, self.data_slice, data_args),
-            f_cal=f_cal,
-            dof=self.dof,
-            model_sigma_frac=resolve_channel_data(
+        f_cal = floor_value(params, self.f_cal_param, self.f_cal)
+        return censored_term(
+            prediction[self.channel],
+            resolve_channel_data(self.obs, self.obs_key, self.data_slice, data_args),
+            resolve_channel_data(self.err, self.err_key, self.data_slice, data_args),
+            resolve_channel_data(self.mask, self.mask_key, self.data_slice, data_args),
+            f_cal,
+            self.dof,
+            resolve_channel_data(
                 self.model_sigma_frac, self.model_sigma_frac_key, self.data_slice, data_args
             ),
         )
@@ -375,6 +451,16 @@ class CensoredLikelihood:
         all -- see ``ENGINE_POLICY['data_mask']``).
         """
         return derive_key(self, _CENSORED_LIKELIHOOD_CACHE_KEY_POLICY)
+
+    def log_normalization(self, data_args: Mapping[str, jnp.ndarray] | None = None):
+        """Return the constant :meth:`log_prob` omits, from the detected bands (#3427).
+
+        Upper and lower limits are normalized CDFs already. Each detected band carries
+        ``-(1/2) log 2 pi``, and for Student-t detections the per-point ``lgamma`` term,
+        which :func:`~tengri.observation.noise.censored_neg_log_likelihood` leaves out.
+        """
+        mask = resolve_channel_data(self.mask, self.mask_key, self.data_slice, data_args)
+        return _channel_norm("censoring", {"data_mask": mask}, dof=self.dof)
 
 
 _CENSORED_LIKELIHOOD_CACHE_KEY_POLICY: KeyPolicy = {
@@ -435,12 +521,19 @@ class MultivariateGaussianLikelihood:
     """
 
     obs: jnp.ndarray
-    cov_inv: jnp.ndarray
+    cov_inv: jnp.ndarray | None = None
     _: KW_ONLY
+    chol_data: jnp.ndarray | None = None
+    chol_offsets: tuple[int, ...] | None = None
+    chol_key: str | None = None
     channel: str = "spec_fnu"
     name: str = "mvn_gaussian"
     obs_key: str | None = None
+    presence_key: str | None = None
     data_slice: tuple[int, int] | None = None
+    student_t: bool = False
+    dof: float | None = None
+    f_cal_param: str | None = None
 
     def log_prob(
         self,
@@ -448,10 +541,38 @@ class MultivariateGaussianLikelihood:
         params: Mapping[str, jnp.ndarray] | None = None,
         data_args: Mapping[str, jnp.ndarray] | None = None,
     ) -> jnp.ndarray:
-        del params
+        """Return ``-0.5 diff^T C^-1 diff``, evaluated through the banded factor when given.
+
+        With ``chol_data`` the quadratic form is ``-0.5 |L^-1 diff|^2`` for the lower
+        factor ``L`` of the covariance, so the dense inverse is never formed.
+        """
         obs = resolve_channel_data(self.obs, self.obs_key, self.data_slice, data_args)
-        diff = obs - prediction[self.channel]
-        return -0.5 * (diff @ self.cov_inv @ diff)
+        presence = None
+        if (
+            data_args is not None
+            and self.presence_key is not None
+            and self.presence_key in data_args
+        ):
+            presence = data_args[self.presence_key]
+            if self.data_slice is not None:
+                presence = presence[self.data_slice[0] : self.data_slice[1]]
+        chol = None
+        if self.chol_data is not None:
+            chol = resolve_channel_data(self.chol_data, self.chol_key, None, data_args)
+        if self.student_t:
+            f_cal = floor_value(params, self.f_cal_param)
+            return correlated_noise_term(
+                prediction[self.channel],
+                obs,
+                cov_inv=self.cov_inv,
+                chol_data=chol,
+                chol_offsets=self.chol_offsets,
+                f_cal=f_cal,
+                dof=self.dof,
+            )
+        return correlated_term(
+            prediction[self.channel], obs, self.cov_inv, chol, self.chol_offsets, presence
+        )
 
     def declared_parameters(self):
         return []
@@ -467,14 +588,48 @@ class MultivariateGaussianLikelihood:
         """
         return derive_key(self, _MULTIVARIATE_GAUSSIAN_LIKELIHOOD_CACHE_KEY_POLICY)
 
+    def log_normalization(self, data_args: Mapping[str, jnp.ndarray] | None = None):
+        """Return ``-(1/2) log det C - (n/2) log 2 pi`` (#3427).
+
+        The determinant comes from the banded Cholesky factor when one is given (twice
+        the sum of the log of its diagonal), otherwise from the dense inverse. The
+        covariance is per model, so this does not depend on the parameters. The correlated
+        floor and Student-t variants return their normalization inside ``log_prob``.
+        """
+        if self.student_t:
+            return 0.0
+        obs = resolve_channel_data(self.obs, self.obs_key, self.data_slice, data_args)
+        if self.chol_data is None:
+            return _channel_norm(
+                "spectrum",
+                {"data": obs, "spec_cov_inv": self.cov_inv},
+                data_type="spectroscopy",
+                covariance="dense",
+            )
+        chol = resolve_channel_data(self.chol_data, self.chol_key, None, data_args)
+        return _channel_norm(
+            "spectrum",
+            {"data": obs, "spec_chol_data": chol},
+            data_type="spectroscopy",
+            covariance="banded",
+            chol_offsets=tuple(int(k) for k in np.asarray(self.chol_offsets)),
+        )
+
 
 _MULTIVARIATE_GAUSSIAN_LIKELIHOOD_CACHE_KEY_POLICY: KeyPolicy = {
     "obs": shape("per-galaxy data; program shape depends on length, not values"),
     "cov_inv": content(
         "the noise covariance basis; a per-model structural input, not per-galaxy data"
     ),
+    "chol_data": shape("banded factor bands; only their shape fixes the program"),
+    "chol_offsets": content("diagonal offsets of the factor are static program structure"),
+    "chol_key": content("data_args routing key changes which traced input is read"),
+    "student_t": content("heavy-tailed scoring changes the likelihood"),
+    "dof": content("degrees of freedom changes the tail weight"),
+    "f_cal_param": content("routing to a free calibration floor changes the graph"),
     "channel": content("which prediction-dict key to read determines the graph"),
     "name": content("diagnostic identifier, cheap and harmless to key"),
     "obs_key": content("data_args routing key changes which traced input is read"),
+    "presence_key": content("presence-masking routing key changes the likelihood"),
     "data_slice": content("channel slice changes which part of the traced input is read"),
 }

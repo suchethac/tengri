@@ -296,6 +296,7 @@ ENGINE_POLICY: KeyPolicy = {
     # ── Emission lines: every _eline_* attribute bakes the loss ─────────
     "_eline_marginalize": content("enables the eline-marginalized likelihood"),
     "_eline_fitted": content("enables explicit eline-amplitude latent parameters"),
+    "_eline_band_columns": content("the lines have band-response columns in the likelihood"),
     "_eline_prior_type": content("eline amplitude prior family changes the likelihood"),
     "_eline_prior_sigma": content("eline marginalization prior width is baked in"),
     "_eline_prior_width_dex": content("eline amplitude prior width is baked in"),
@@ -333,9 +334,10 @@ ENGINE_POLICY: KeyPolicy = {
         "pattern -- would otherwise silently share whichever closure compiled first "
         "regardless of the hook: a plain Fitter built after a hooked one would run the "
         "HOOKED objective (or vice versa), never raising. baked() keys a callable by "
-        "its module-qualified name, never by address (the ledger's no-address rule), "
-        "so None vs a function, and two differently-named functions, get distinct "
-        "engines; two closures returned by the same factory share one. Pinned by "
+        "its module-qualified name plus a digest of its code and defaults, never by "
+        "address (the ledger's no-address rule), so None vs a function, two "
+        "differently-named functions, and two same-named lambdas with different "
+        "bodies (#3608) get distinct engines; identical definitions share one. Pinned by "
         "tests/contract/test_fitter_extra_log_prior.py"
     ),
 }
@@ -414,6 +416,7 @@ FINGERPRINT_POLICY: KeyPolicy = {
     "_cal_prior_sigma": exclude(_STRUCTURE_REASON),
     "_eline_marginalize": exclude(_STRUCTURE_REASON),
     "_eline_fitted": exclude(_STRUCTURE_REASON),
+    "_eline_band_columns": exclude(_STRUCTURE_REASON),
     "_eline_prior_type": exclude(_STRUCTURE_REASON),
     "_eline_prior_sigma": exclude(_STRUCTURE_REASON),
     "_eline_prior_width_dex": exclude(_STRUCTURE_REASON),

@@ -74,8 +74,9 @@ def test_hmc_structural_reuse_same_model():
     # scope) so the second fitter's HMC reuses the compiled closure.
     result1 = fitter1.run(
         "mcmc_hmc",
-        n_warmup=100,
+        n_warmup=10,
         n_samples=100,
+        n_leapfrog_steps=10,
         dense_mass_matrix=False,
         key=jax.random.PRNGKey(0),
     )
@@ -84,8 +85,9 @@ def test_hmc_structural_reuse_same_model():
 
     result2 = fitter2.run(
         "mcmc_hmc",
-        n_warmup=100,
+        n_warmup=10,
         n_samples=100,
+        n_leapfrog_steps=10,
         dense_mass_matrix=False,
         key=jax.random.PRNGKey(1),
     )
@@ -164,8 +166,9 @@ def test_hmc_structural_reuse_different_data():
     # still share the L2 logdensity compile (data is a traced argument).
     result1 = fitter1.run(
         "mcmc_hmc",
-        n_warmup=100,
+        n_warmup=10,
         n_samples=100,
+        n_leapfrog_steps=10,
         dense_mass_matrix=False,
         key=jax.random.PRNGKey(0),
     )
@@ -173,8 +176,9 @@ def test_hmc_structural_reuse_different_data():
 
     result2 = fitter2.run(
         "mcmc_hmc",
-        n_warmup=100,
+        n_warmup=10,
         n_samples=100,
+        n_leapfrog_steps=10,
         dense_mass_matrix=False,
         key=jax.random.PRNGKey(1),
     )

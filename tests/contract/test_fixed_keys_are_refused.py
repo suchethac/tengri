@@ -184,8 +184,7 @@ def test_catalog_predict_refuses_fixed_keys(
 def test_fixed_key_omitted_works(model_with_fixed_redshift, free_params_dict):
     """Params dict without the Fixed key works fine."""
     model = model_with_fixed_redshift
-    output = model.predict(free_params_dict)
-    assert output is not None
+    model.predict(free_params_dict)
 
 
 def test_spec_sample_returns_only_free_keys(model_with_fixed_redshift):

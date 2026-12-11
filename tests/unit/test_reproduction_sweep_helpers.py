@@ -165,7 +165,7 @@ def test_sweep_fig_with_x_of_wave():
     cases = [("case", w_ref, L_ref, w_ref, L_t)]
 
     # x_of_wave: convert Angstrom to micrometers
-    fig, (_ax, _ax_ratio), _ratios = sweep_fig(
+    fig, (ax, _ax_ratio), _ratios = sweep_fig(
         cases,
         ref_label="reference",
         title="Test",
@@ -174,6 +174,7 @@ def test_sweep_fig_with_x_of_wave():
     )
 
     assert fig is not None
+    np.testing.assert_allclose(ax.get_lines()[0].get_xdata(), w_ref / 1e4)
     plt.close(fig)
 
 
@@ -729,6 +730,7 @@ def test_sweep_fig_cmap_none_uses_categorical():
     lines = ax.get_lines()
     # Two lines per case (ref solid + tengri dashed), so 4 lines total
     assert len(lines) == 4
+    assert {ln.get_color() for ln in lines} == {"C0", "C1"}
 
     plt.close(fig)
 
@@ -772,11 +774,9 @@ def test_sweep_fig_cmap_assigns_colors_in_value_order():
     color1 = lines[0].get_color()  # First case reference line
     color3 = lines[4].get_color()  # Third case reference line
 
-    # Convert RGBA to grayscale to check darkness
-    # For Blues colormap: darker values = higher alpha in blue channel
-    # Both should be valid RGBA tuples
-    assert len(color1) == 4
-    assert len(color3) == 4
+    from matplotlib.colors import to_rgb
+
+    assert sum(to_rgb(color3)) < sum(to_rgb(color1))
 
     plt.close(fig)
 
@@ -806,10 +806,12 @@ def test_sweep_fig_unequal_values_positions_middle_case_correctly():
         values=values,
     )
 
-    # The middle case (10) should be closer in color to case 3 (100) than to case 1 (1)
-    # on a linear scale: 1 < 10 < 100, so 10 is 1/11 of the way, very close to the start
+    from matplotlib.colors import to_rgb
+
+    # Values span two decades, so placement is by log10: 10 is the log-midpoint, ramp position 0.6
     lines = ax.get_lines()
     assert len(lines) == 6
+    assert to_rgb(lines[2].get_color()) == pytest.approx(to_rgb(plt.get_cmap("Reds")(0.6)))
 
     plt.close(fig)
 
@@ -941,8 +943,7 @@ def test_default_colors_are_categorical_not_a_ramp():
 
     fig, (ax, _ax_r), _ratios = sweep_fig(cases, ref_label="ref", title="t")
     drawn = [ln.get_color() for ln in ax.get_lines()]
-    # Categorical cycle entries are distinct hues, not samples of one ramp.
-    assert len({str(c) for c in drawn}) >= 4
+    assert set(drawn) == {"C0", "C1", "C2", "C3"}
     plt.close(fig)
 
 

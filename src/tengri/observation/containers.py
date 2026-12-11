@@ -3,7 +3,7 @@
 
 This namespace gathers the dataclass-shaped containers a user constructs
 to describe their observations: photometry, spectroscopy, line-flux
-constraints, spectral-index measurements, noise models, the :class:`Instrument`
+constraints, line treatment, spectral-index measurements, noise models, the :class:`Instrument`
 bundle, and the top-level :class:`Observation` composite.
 
 The flat ``tengri.observation.X`` and top-level ``tengri.X`` import paths
@@ -37,6 +37,7 @@ from tengri.observation.instrument import Instrument, list_instruments
 from tengri.observation.line_flux_data import LineFluxData
 from tengri.observation.line_list import LineList
 from tengri.observation.line_ratio_data import LineRatioData
+from tengri.observation.line_treatment import LineTreatment
 from tengri.observation.noise_model import NoiseModel
 from tengri.observation.observation import Observation
 from tengri.observation.photometry_config import Photometry
@@ -49,6 +50,7 @@ __all__ = [
     "LineFluxData",
     "LineList",
     "LineRatioData",
+    "LineTreatment",
     "NoiseModel",
     "Observation",
     "Photometry",

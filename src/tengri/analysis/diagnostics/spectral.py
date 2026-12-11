@@ -279,7 +279,12 @@ def equivalent_width(
     .. [1] Vollmann, K. & Eversberg, T., 2006, AN, 327, 862.
            Standard definition of spectroscopic equivalent width.
     """
-    f_lambda = l_nu * (C_AA / (wavelength_aa**2))
+    # The width is a ratio, so the overall flux scale cancels. Divide L_nu by its peak
+    # before the C_AA / lambda**2 multiply: at galaxy scale (1e33 erg/s/Hz, 100 Angstrom)
+    # the unscaled product (~6e47) overflows float32. A zero spectrum keeps scale 1.
+    scale = jnp.max(jnp.abs(l_nu))
+    scale = jnp.where(scale > 0.0, scale, 1.0)
+    f_lambda = (l_nu / scale) * (C_AA / (wavelength_aa**2))
 
     blue_lo = line_center_aa - window_aa - continuum_width_aa
     blue_hi = line_center_aa - window_aa
@@ -306,7 +311,7 @@ def rest_frame_luminosity(
     l_nu: jnp.ndarray,
     filter_wave_aa: jnp.ndarray,
     filter_trans: jnp.ndarray,
-    convention: FilterConvention = FilterConvention.BESSELL,
+    convention: FilterConvention,
 ) -> float:
     r"""Synthetic rest-frame luminosity through a filter.
 
@@ -379,6 +384,8 @@ def rest_frame_color(
     filter1_trans: jnp.ndarray,
     filter2_wave_aa: jnp.ndarray,
     filter2_trans: jnp.ndarray,
+    *,
+    convention: FilterConvention,
 ) -> float:
     r"""Rest-frame color from two filters (magnitude difference).
 
@@ -419,8 +426,12 @@ def rest_frame_color(
     If either flux is zero or negative (due to interpolation artifacts),
     the color is set to 0.
     """
-    l1 = rest_frame_luminosity(wavelength_aa, l_nu, filter1_wave_aa, filter1_trans)
-    l2 = rest_frame_luminosity(wavelength_aa, l_nu, filter2_wave_aa, filter2_trans)
+    l1 = rest_frame_luminosity(
+        wavelength_aa, l_nu, filter1_wave_aa, filter1_trans, convention=convention
+    )
+    l2 = rest_frame_luminosity(
+        wavelength_aa, l_nu, filter2_wave_aa, filter2_trans, convention=convention
+    )
 
     l1_safe = jnp.maximum(l1, 1e-40)
     l2_safe = jnp.maximum(l2, 1e-40)

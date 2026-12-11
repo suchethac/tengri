@@ -30,42 +30,19 @@ _REGISTRY: dict[str, str] = {
     # Nebular (CLOUDY emulator / tabulated grid)
     "cloudy": "tengri.components.nebular.cloudy_precompute",
     # Feltre+2016 AGN NLR (CLOUDY c13.03)
-    "feltre_nlr": "tengri.components.nebular.feltre_precompute",
     # MAPPINGS shock
     "mappings_shock": "tengri.components.nebular.mappings_shock_precompute",
-    # Dust IR emission, template-based models
-    "dl07": "tengri.components.dust.dust_emission_precompute",
-    "draine_li2007": "tengri.components.dust.dust_emission_precompute",
+    # Dust IR emission, template-based models. Only dale2014 has a free-shape gap table
+    # (its adapter is read through ``EmissionComponent.precompute_key``). The other template
+    # models (DL07, DL14, astrodust, BOSA, THEMIS) were registered as duplicates of the exact
+    # all-fixed band response and had no gap-filling consumer, so they are not registered.
     "dale2014": "tengri.components.dust.dust_emission_precompute",
-    "draine_li2014": "tengri.components.dust.dust_emission_precompute",
-    "astrodust": "tengri.components.dust.dust_emission_precompute",
-    "bosa": "tengri.components.dust.dust_emission_precompute",
-    "themis": "tengri.components.dust.dust_emission_precompute",
-    # Dust IR emission, analytic models
+    # Dust IR emission, analytic models. casey2012 (no gap table: its 4-D lookup missed the
+    # 1e-3 contract and ran slower than the per-call integral) and pah_drude (no free shape, so
+    # the exact band response always applies) are not registered for the same reason.
     "modified_blackbody": "tengri.components.dust.dust_analytic_precompute",
-    "casey2012": "tengri.components.dust.dust_analytic_precompute",
     "graybody": "tengri.components.dust.dust_analytic_precompute",
-    "pah_drude": "tengri.components.dust.dust_analytic_precompute",
-    # AGN torus templates
-    "skirtor": "tengri.components.agn.skirtor_precompute",
-    "skirtor_agnfitter": "tengri.components.agn.skirtor_agnfitter_precompute",
-    "silva04": "tengri.components.agn.silva04_precompute",
-    "nenkova_agnfitter": "tengri.components.agn.nenkova_agnfitter_precompute",
-    "nenkova_agnfitter_2p": "tengri.components.agn.nenkova_agnfitter_2p_precompute",
-    "nenkova_agnfitter_3p": "tengri.components.agn.nenkova_agnfitter_3p_precompute",
-    "skirtor_agnfitter_1p": "tengri.components.agn.skirtor_agnfitter_1p_precompute",
-    "skirtor_agnfitter_2p": "tengri.components.agn.skirtor_agnfitter_2p_precompute",
-    "cat3d_wind": "tengri.components.agn.cat3d_precompute",
-    "cat3d_wind_lowfwd": "tengri.components.agn.cat3d_wind_lowfwd_precompute",
-    # AGN K&D 3-zone disc (custom dataclass, but still Protocol-shaped)
-    "kd_disc": "tengri.components.agn.kd_precompute",
-    "kubota_done": "tengri.components.agn.kd_precompute",
-    # AGN analytic disc models
-    "powerlaw_disc": "tengri.components.agn.disc_precompute",
-    "ss_disc": "tengri.components.agn.disc_precompute",
-    "cigale_disc": "tengri.components.agn.disc_precompute",
     # AGN empirical quasar model
-    "qsogen": "tengri.components.agn.qsogen_precompute",
     # Radio analytic components
     "radio_synchrotron": "tengri.components.radio.radio_precompute",
     "radio_freefree": "tengri.components.radio.radio_precompute",
@@ -84,6 +61,42 @@ _REGISTRY: dict[str, str] = {
     "blr": "tengri.components.agn.blr_precompute",
     "nlr_gaussian": "tengri.components.agn.nlr_gaussian_precompute",
 }
+
+#: Maps a component that owns band tables to the adapter module that builds them. The contract
+#: is :class:`~tengri.forward.precompute.band_table.BandTableProvider`, a sibling of
+#: :class:`~tengri.forward.precompute.protocol.PrecomputeModule`.
+BAND_TABLE_PROVIDERS: dict[str, str] = {
+    "dust_emission": "tengri.components.dust.dust_emission_precompute",
+    "agn": "tengri.components.agn.blocks.composable_precompute",
+    "nebular": "tengri.components.nebular.cloudy_precompute",
+    "shock": "tengri.components.nebular.mappings_shock_precompute",
+    "radio": "tengri.components.radio.radio_precompute",
+    "xray": "tengri.components.xray.xray_precompute",
+}
+
+
+def resolve_band_table_provider(name: str) -> ModuleType:
+    """Return the band-table provider module of a component.
+
+    Parameters
+    ----------
+    name : str
+        Component name, a key of ``BAND_TABLE_PROVIDERS``.
+
+    Returns
+    -------
+    ModuleType
+        The adapter module, which satisfies ``BandTableProvider``.
+
+    Raises
+    ------
+    KeyError
+        If the component has no band-table provider. The message names the component.
+    """
+    module_path = BAND_TABLE_PROVIDERS.get(name)
+    if module_path is None:
+        raise KeyError(f"no band-table provider registered for component {name!r}")
+    return importlib.import_module(module_path)
 
 
 def resolve(component_name: str) -> ModuleType | None:

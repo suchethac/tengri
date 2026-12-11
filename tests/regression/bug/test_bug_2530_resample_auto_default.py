@@ -424,12 +424,14 @@ def test_auto_equals_conserving_on_coarse_pixels_and_differs_from_point(ssp):
 def test_sfh_spectrum_honors_resample(ssp):
     """``spectrum_from_sfh`` integrates 2 Angstrom pixels under auto, samples under point."""
     from tengri.analysis.simulate import sed_from_sfh, spectrum_from_sfh
-    from tengri.cosmology import luminosity_distance
+    from tengri.cosmology import age_at_z, luminosity_distance
 
     z = 0.5
     wave = jnp.asarray(CASES["2A"][0])
-    t, sfr = jnp.linspace(0.01, 13.7, 60), jnp.ones(60) * 5.0
-    sed = sed_from_sfh(t, sfr, ssp)
+    # The history ends at the observation time, and the reference SED is taken at
+    # the same redshift: the lookback origin is age(z), not a fixed 13.7 Gyr (#3467).
+    t, sfr = jnp.linspace(0.01, float(age_at_z(z)), 60), jnp.ones(60) * 5.0
+    sed = sed_from_sfh(t, sfr, ssp, redshift=z)
     dl = luminosity_distance(z)
     scale = float(lnu_to_fnu(1.0, dl, z))
     wr = np.asarray(sed["wavelength"])
@@ -446,8 +448,8 @@ def test_sfh_spectrum_honors_resample(ssp):
     assert np.max(np.abs(point - ref)) / ref.max() > 5e-3
 
 
-def test_spectrum_lut_refuses_a_pixel_integral(ssp):
-    """The spectrum LUT samples at pixel centers; pixels wider than the model must be refused."""
+def test_spectrum_lut_serves_a_pixel_integral(ssp):
+    """The spectrum LUT serves a flux-conserving pixel integral on coarse pixels (#3500)."""
     from tengri import SpectrumPrecomp
 
     wave, resolution = CASES["2A"]
@@ -466,13 +468,16 @@ def test_spectrum_lut_refuses_a_pixel_integral(ssp):
             ),
         )
 
-    with pytest.raises(ValueError, match=r"approx=None"):
-        SEDModel.build(observation=obs("auto"), **kwargs)
-    SEDModel.build(observation=obs("point"), **kwargs)
+    served = SEDModel.build(observation=obs("auto"), **kwargs)
+    assert served._approx.get("spectrum_precomp"), "the table did not serve the pixel integral"
+    # Point pixels at this kernel width are declined, with a warning and the exact path (#3500).
+    with pytest.warns(UserWarning, match="cannot serve"):
+        declined = SEDModel.build(observation=obs("point"), **kwargs)
+    assert not declined._approx.get("spectrum_precomp")
 
 
-def test_joint_photometry_lut_keeps_coarse_spectrum_exact(ssp):
-    """A photometry LUT on a joint model does not promote a coarse-pixel spectrum onto the LUT."""
+def test_joint_photometry_lut_promotes_coarse_spectrum_onto_the_table(ssp):
+    """A photometry LUT on a joint model promotes a coarse spectrum onto the table (#3500)."""
     from tengri import WavePrecomp
 
     wave, resolution = CASES["2A"]
@@ -486,7 +491,7 @@ def test_joint_photometry_lut_keeps_coarse_spectrum_exact(ssp):
         redshift=Fixed(0.5),
         approx=WavePrecomp(),
     )
-    assert m._approx.get("wave_precomp") and not m._approx.get("spectrum_precomp")
+    assert m._approx.get("wave_precomp") and m._approx.get("spectrum_precomp")
 
 
 # ── 4. smoothness in redshift ──────────────────────────────────────────────────

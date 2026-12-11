@@ -294,3 +294,4 @@ class TestEndToEndRadioDiscCoupling:
             sed_radio = state.derived.get("sed_radio")
             assert sed_radio is not None, "probe setup failed: sed_radio was not published"
             assert jnp.all(jnp.isfinite(sed_radio)), f"radio NaN/Inf for disc={disc}"
+            assert float(jnp.max(jnp.abs(sed_radio))) > 0.0, f"radio SED is zero for disc={disc}"

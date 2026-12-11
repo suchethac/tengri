@@ -34,7 +34,7 @@ from jax.tree_util import Partial
 # without importing ``inference/``, the layering runs
 # observation -> inference, never back (#1588). Re-exported here because every
 # likelihood in this module is written in terms of it.
-from tengri.utils.scale import whiten
+from tengri.utils.scale import present_noise, whiten
 
 __all__ = [
     "diag_gaussian_chi2",
@@ -209,11 +209,11 @@ def diag_gaussian_chi2(
     what lets a pure-float32 fit produce a finite likelihood; identical in
     float64 to the last bit.
     """
-    sigma_eff = jnp.hypot(sigma, sigma_floor * observed)
+    sigma_eff = jnp.hypot(present_noise(sigma, presence), sigma_floor * observed)
     r = standardized_residual(observed, predicted, sigma_eff)
     chi2_summand = r * r
     if presence is not None:
-        chi2_summand = presence * chi2_summand
+        chi2_summand = jnp.where(presence > 0, chi2_summand, 0.0)
     return jnp.sum(chi2_summand)
 
 
@@ -227,9 +227,9 @@ def diag_gaussian_log_prob(
     r"""Data-term log-probability of a diagonal Gaussian: :math:`-\tfrac12 \chi^2`.
 
     The Gaussian normalization constant
-    :math:`-\tfrac{1}{2} n \log(2\pi) - \sum_i \log\sigma_i` is dropped
-    most inference engines treat it as an additive constant. Add it
-    back explicitly if you need a true log-evidence term.
+    :math:`-\tfrac{1}{2} n \log(2\pi) - \sum_i \log\sigma_i` is dropped here, because
+    the posterior does not need it. :func:`tengri.utils.scale.diag_gaussian_log_normalization`
+    returns it; the published ``log_evidence`` adds it back (#3427).
 
     Parameters
     ----------

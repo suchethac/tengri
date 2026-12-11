@@ -1,0 +1,2 @@
+Fixed
+- **Tests track LineTreatment's export and the Cloudy grid's gas-metallicity extent.** The API-surface allow-list and migration doc now record `LineTreatment` as a top-level name (#3606), and the #1677 tests build their gas-phase prior and the enriched stellar endpoint (0.2, the Cloudy grid's upper edge, still 0.5 dex above the -0.3 default) inside the Cloudy grid extent, and pass the stellar history to `from_histories` so the gas-phase check is reached (#3606).

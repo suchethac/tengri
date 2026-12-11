@@ -64,7 +64,9 @@ def test_iter_yields_citation_records():
     from tengri.citations import Citation
 
     bib = Bibliography().add("tengri", "dsps")
-    for c in bib:
+    cites = list(bib)
+    assert len(cites) == 2
+    for c in cites:
         assert isinstance(c, Citation)
 
 

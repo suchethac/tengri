@@ -56,12 +56,28 @@ the forward model, and listed oldest first within each group.
   & MacKay (2010), [arXiv:1001.0175](https://arxiv.org/abs/1001.0175).
 - Importance-sampling evidence estimation. Perrakis, Ntzoufras &
   Tsamardinos (2014), [arXiv:1106.5578](https://arxiv.org/abs/1106.5578).
+- Generalized Pareto fit by profile likelihood, used for the Pareto-smoothed
+  importance-sampling tail. Zhang and Stephens (2009),
+  [doi:10.1198/tech.2009.08017](https://doi.org/10.1198/tech.2009.08017).
+- Saddle-free Newton steps, which move past saddle points using the Hessian's
+  negative curvature. Dauphin et al. (2014),
+  [arXiv:1406.2572](https://arxiv.org/abs/1406.2572).
+- Pareto-smoothed importance sampling: stabilizes the importance weights and
+  checks their reliability with the Pareto k diagnostic. Vehtari et al. (2024),
+  [arXiv:1507.02646](https://arxiv.org/abs/1507.02646).
+- Predictive model comparison by WAIC and Pareto-smoothed leave-one-out
+  cross-validation, with the paired standard error of an elpd difference.
+  Vehtari et al. (2017),
+  [doi:10.1007/s11222-016-9696-4](https://doi.org/10.1007/s11222-016-9696-4).
 - The Barker proposal: gradient-based MCMC robust to a step size that is
   wrong for one direction's scale. Livingstone & Zanella (2022),
   [arXiv:1908.11812](https://arxiv.org/abs/1908.11812).
 - Optimal scaling of Langevin diffusions: the 0.574 acceptance rate the
   Barker and MALA backends tune to. Roberts & Rosenthal (1998),
   [doi:10.1111/1467-9868.00123](https://doi.org/10.1111/1467-9868.00123).
+- Student-t noise as a Gaussian scale mixture, whose reweighted least squares finds the
+  mode of the heavy-tailed marginal over nuisance coefficients. Lange et al. (1989),
+  [doi:10.1080/01621459.1989.10478852](https://doi.org/10.1080/01621459.1989.10478852).
 - Pathfinder: fast approximate-posterior sampler. Zhang et al. (2022),
   *Journal of Machine Learning Research* **23**(306), 1–49.
 - [NIFTy.re](https://github.com/NIFTy-PPL/NIFTy): information field theory,
@@ -162,6 +178,9 @@ the forward model, and listed oldest first within each group.
   [doi:10.1093/mnras/staa2620](https://doi.org/10.1093/mnras/staa2620).
 - PSD-governed SFH variability in cosmological simulations. Iyer et al.
   (2020), [arXiv:2007.07916](https://arxiv.org/abs/2007.07916).
+- Current-episode star formation (constant rate over the last Delta t, spliced
+  over a smooth history; `recent`, `recent_ssfr`). Chevallard & Charlot (2016),
+  [doi:10.1093/mnras/stw1756](https://doi.org/10.1093/mnras/stw1756).
 
 ### Nebular emission
 
@@ -172,6 +191,9 @@ the forward model, and listed oldest first within each group.
   [arXiv:1705.10877](https://arxiv.org/abs/1705.10877).
 - FSPS nebular emission grids baked into the with-nebular SSP files. Byler
   et al. (2017), [arXiv:1611.08305](https://arxiv.org/abs/1611.08305).
+- Density-bounded H II regions and Lyman-continuum escape in the emission-line
+  spectra of metal-poor galaxies, the context of the Gutkin+2016 backend. Plat
+  et al. (2019), [arXiv:1909.07386](https://arxiv.org/abs/1909.07386).
 - [Cue](https://github.com/yi-jia-li/cue): neural emulator for nebular
   emission lines. Li et al. (2025),
   [arXiv:2405.04598](https://arxiv.org/abs/2405.04598).
@@ -191,11 +213,16 @@ the forward model, and listed oldest first within each group.
   [arXiv:astro-ph/9911459](https://arxiv.org/abs/astro-ph/9911459).
 - Two-component birth-cloud plus ISM attenuation. Charlot & Fall (2000),
   [arXiv:astro-ph/0003128](https://arxiv.org/abs/astro-ph/0003128).
+- Optical-depth-dependent diffuse-ISM attenuation curve, the `chevallard13` law. Chevallard et al. (2013),
+  "Insights into the content and spatial distribution of dust from the integrated spectral properties of galaxies",
+  MNRAS 432, 2061, [doi:10.1093/mnras/stt523](https://doi.org/10.1093/mnras/stt523).
 - Clumpy-medium radiative transfer attenuation. Witt & Gordon (2000),
   [arXiv:astro-ph/9907342](https://arxiv.org/abs/astro-ph/9907342).
 - FM90 ultraviolet extinction parameterization (c1, c2, c3, c4, x0, gamma) used by
   gordon03_smcbar. Fitzpatrick & Massa (1990),
   [doi:10.1086/191413](https://doi.org/10.1086/191413).
+- Milky Way foreground extinction law (spline anchors and R_V dependence). Fitzpatrick (1999),
+  [doi:10.1086/316293](https://doi.org/10.1086/316293).
 - SMC, LMC, and MW extinction curves. Gordon et al. (2003),
   [arXiv:astro-ph/0305257](https://arxiv.org/abs/astro-ph/0305257).
 - Four-coefficient analytical extinction curve, tengri's `li08` law. Li et

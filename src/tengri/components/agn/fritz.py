@@ -46,9 +46,20 @@ import jax.numpy as jnp
 import numpy as np
 
 from tengri._deprecated import deprecated_alias
-from tengri.components.agn._params import DEFAULT_AGN_LOG_LBOL
-from tengri.components.agn._phys import L_SUN as _L_SUN
-from tengri.components.agn._template_grid import native_bolometric_nu
+from tengri.components.agn._params import (
+    DEFAULT_AGN_FRITZ_BETA,
+    DEFAULT_AGN_FRITZ_GAMMA,
+    DEFAULT_AGN_FRITZ_OA,
+    DEFAULT_AGN_FRITZ_R_RATIO,
+    DEFAULT_AGN_FRITZ_TAU,
+    DEFAULT_AGN_LOG_LBOL,
+    DEFAULT_AGN_TORUS_FRAC,
+)
+from tengri.components.agn._template_grid import (
+    cache_per_float_dtype,
+    native_bolometric_nu,
+    scale_by_torus_power,
+)
 from tengri.components.agn._torus_inclination import (
     AnisotropyGrid,
     TorusInclination,
@@ -58,6 +69,7 @@ from tengri.components.agn._torus_inclination import (
 from tengri.components.agn.skirtor import SkirtorDiscTie
 from tengri.config.exceptions import TengriIOError
 from tengri.utils.grid_interp import interp_nd_pchip, resample_template
+from tengri.utils.host_array import device_table
 from tengri.utils.interpolation import edges_for_grid
 from tengri.utils.physics_constants import C_AA as _C_AA_PER_S
 from tengri.utils.scale import pow10, representable_denominator
@@ -88,6 +100,53 @@ class FritzComponents(NamedTuple):
 # ── Template grid interpolation ───────────────────────────────────
 
 
+#: Unit tag the loader's reading of ``dust`` and ``disk`` presumes: CIGALE's
+#: ``model.dust`` / ``model.disk``, :math:`L_\lambda` [W/nm], the dust normalized to
+#: unit integral.
+_EXPECTED_UNIT = "W/nm"
+
+#: The tag the grid carried before #3077, on the hosted copy that
+#: ``scripts/download_fritz2006_templates.py`` fetches until it is re-uploaded.
+#: The records under it are the same W/nm data; only the tag was wrong. Remove
+#: this acceptance once the hosted file carries the corrected tags.
+_LEGACY_UNIT_TAG = "erg/s/Hz"
+
+
+@functools.cache
+def _warn_legacy_unit_tag(grid_path: str, key: str) -> None:
+    """Warn once per file and attribute that the grid carries the pre-#3077 unit tag."""
+    warnings.warn(
+        f"Fritz grid {grid_path!r} declares {key}={_LEGACY_UNIT_TAG!r}, the tag of the "
+        f"grid before it was corrected; the records are L_lambda [{_EXPECTED_UNIT}] "
+        "and are read as such. Re-download the corrected file with "
+        "`python scripts/download_fritz2006_templates.py --force`.",
+        UserWarning,
+        stacklevel=3,
+    )
+
+
+def _check_unit_attrs(attrs, grid_path: str) -> None:
+    """Refuse a grid whose ``dust_unit`` / ``disk_unit`` tag is not W/nm.
+
+    The exact legacy mislabel ``erg/s/Hz`` is read as W/nm with a one-time warning.
+    """
+    for key in ("dust_unit", "disk_unit"):
+        tag = attrs.get(key)
+        if isinstance(tag, bytes):
+            tag = tag.decode()
+        if tag is not None and str(tag).startswith(_EXPECTED_UNIT):
+            continue
+        if tag is not None and str(tag).startswith(_LEGACY_UNIT_TAG):
+            _warn_legacy_unit_tag(grid_path, key)
+            continue
+        raise TengriIOError(
+            f"Fritz grid {grid_path!r} declares {key}={tag!r}, but the loader reads "
+            f"the records as L_lambda [{_EXPECTED_UNIT}] (CIGALE model.dust / model.disk). "
+            "Re-download the grid with scripts/download_fritz2006_templates.py "
+            "--force, or rebuild it with scripts/build_fritz2006_grid.py."
+        )
+
+
 def _load_grid_arrays(grid_path: str):
     """Load raw numpy arrays from a Fritz grid file.
 
@@ -112,6 +171,7 @@ def _load_grid_arrays(grid_path: str):
     import h5py as _h5py
 
     with _h5py.File(grid_path, "r") as f:
+        _check_unit_attrs(f["fritz2006"].attrs, grid_path)
         result["wave"] = np.array(f["fritz2006/wavelength_aa"][:])
         # Read as float64 on the host: the file stores float32, and a few far-UV nodes are
         # float32 subnormals that a device-side conversion would flush to zero.
@@ -292,6 +352,12 @@ def _interpolate_and_normalize(
     """
     # The torus library is a tabulated radiative-transfer result, so the lookup is a
     # node-exact PCHIP interpolant rather than the triweight smoother (#2606).
+    sed_nu, integral_safe = _interpolate_unit(grid_jax, wave_grid, axes, wavelength, point)
+    return l_scale * sed_nu / integral_safe
+
+
+def _interpolate_unit(grid_jax, wave_grid, axes, wavelength, point):
+    """The interpolated template as :math:`L_\\nu` [template units] and its native integral."""
     _refuse_off_grid("agn_fritz_oa", point[4], axes[4])
     _refuse_off_grid("agn_fritz_psy", point[5], axes[5], margin=FRITZ_PSY_EDGE_MARGIN)
     template = interp_nd_pchip(grid_jax, axes, point, extrapolate=_PSY_EXTRAPOLATE)
@@ -299,8 +365,36 @@ def _interpolate_and_normalize(
     # result does not depend on the caller's wavelength sampling or range.
     integral_safe = native_bolometric_nu(template * wave_grid**2 / _C_AA_PER_S, wave_grid)
     sed_lam = resample_template(wavelength, wave_grid, template, left=0.0, right=0.0)
-    sed_nu = sed_lam * wavelength**2 / _C_AA_PER_S
-    return l_scale * sed_nu / integral_safe
+    return sed_lam * wavelength**2 / _C_AA_PER_S, integral_safe
+
+
+def _interpolate_to_power(grid_jax, wave_grid, axes, wavelength, point, agn_log_lbol, frac):
+    r""":func:`_interpolate_and_normalize` at :math:`f\,10^{\rm agn\_log\_lbol} L_\odot`.
+
+    Parameters
+    ----------
+    grid_jax, wave_grid, axes, wavelength, point
+        As for :func:`_interpolate_and_normalize`.
+    agn_log_lbol : float
+        :math:`\log_{10}(L_{\rm bol}/L_\odot)`, the accretion power [dex].
+    frac : float
+        Fraction :math:`f` of :math:`L_{\rm bol}` the template carries [dimensionless].
+
+    Returns
+    -------
+    ndarray, shape (n_wave,)
+        Specific luminosity :math:`L_\nu` [erg/s/Hz].
+
+    Notes
+    -----
+    **JIT/grad/vmap-safe**: yes. The power is applied by
+    ``_template_grid.scale_by_torus_power``: in float64 the linear product
+    ``10**agn_log_lbol * L_sun * f * sed / integral`` of :func:`_interpolate_and_normalize`
+    (bit for bit), in float32 as a ``log10`` offset, since ``10**agn_log_lbol L_sun`` alone
+    overflows there beyond ``agn_log_lbol`` of about 4.9 (#3084).
+    """
+    sed_nu, integral_safe = _interpolate_unit(grid_jax, wave_grid, axes, wavelength, point)
+    return scale_by_torus_power(sed_nu, integral_safe, agn_log_lbol, frac)
 
 
 class FritzGrid(NamedTuple):
@@ -390,13 +484,13 @@ def fritz_anisotropy(grid: FritzGrid) -> AnisotropyGrid:
        A&A, 622, A103 (2019). arXiv:1811.03094.
        https://doi.org/10.1051/0004-6361/201834156
     """
-    axes = tuple(jnp.asarray(a) for a in grid.axes)
+    axes = tuple(device_table(a) for a in grid.axes)
     if grid.norm is None:
         return anisotropy_grid(jnp.ones(jnp.shape(grid.dust)[:-1]), axes, TORUS_INCLINATION)
     return anisotropy_grid(grid.norm, axes, TORUS_INCLINATION)
 
 
-@functools.cache
+@cache_per_float_dtype
 def load_fritz_grid(grid_path: str) -> FritzGrid:
     """Load a Fritz+2006 grid HDF5 into a :class:`FritzGrid` pytree.
 
@@ -414,9 +508,12 @@ def load_fritz_grid(grid_path: str) -> FritzGrid:
     **JIT-compatible**: no, performs HDF5 I/O. Call outside the trace.
 
     ``jax.ensure_compile_time_eval`` keeps the derived edge arrays concrete
-    even when this first runs inside a trace; without it the
-    ``functools.cache`` would immortalize ``DynamicJaxprTracer`` values that
-    leak out of the trace scope.
+    even when this first runs inside a trace; without it the cache would
+    immortalize ``DynamicJaxprTracer`` values that leak out of the trace scope.
+    The cache is keyed on the process float dtype as well as the path
+    (``_template_grid.cache_per_float_dtype``): the
+    arrays take the dtype of the mode they are built in, so a path-only key
+    handed a float32 load to every later float64 run.
     """
     raw = _load_grid_arrays(grid_path)
     if "norm" not in raw:
@@ -443,13 +540,13 @@ def load_fritz_grid(grid_path: str) -> FritzGrid:
 def fritz_sed_from_grid(
     grid: FritzGrid,
     wavelength: jnp.ndarray,
-    agn_log_lbol: float = 10.0,
-    agn_torus_frac: float = 0.5,
-    agn_fritz_r_ratio: float = 60.0,
-    agn_fritz_tau: float = 1.0,
-    agn_fritz_beta: float = -0.5,
-    agn_fritz_gamma: float = 4.0,
-    agn_fritz_oa: float = 60.0,
+    agn_log_lbol: float = DEFAULT_AGN_LOG_LBOL,
+    agn_torus_frac: float = DEFAULT_AGN_TORUS_FRAC,
+    agn_fritz_r_ratio: float = DEFAULT_AGN_FRITZ_R_RATIO,
+    agn_fritz_tau: float = DEFAULT_AGN_FRITZ_TAU,
+    agn_fritz_beta: float = DEFAULT_AGN_FRITZ_BETA,
+    agn_fritz_gamma: float = DEFAULT_AGN_FRITZ_GAMMA,
+    agn_fritz_oa: float = DEFAULT_AGN_FRITZ_OA,
     agn_fritz_psy: float = 0.001,
     **_kwargs,
 ) -> jnp.ndarray:
@@ -526,7 +623,7 @@ def fritz_sed_from_grid(
        A&A, 622, A103 (2019). arXiv:1811.03094.
        https://doi.org/10.1051/0004-6361/201834156
     """
-    axes = tuple(jnp.asarray(a) for a in grid.axes)
+    axes = tuple(device_table(a) for a in grid.axes)
     _refuse_off_grid("agn_fritz_oa", agn_fritz_oa, axes[4])
     _refuse_off_grid("agn_fritz_psy", agn_fritz_psy, axes[5], margin=FRITZ_PSY_EDGE_MARGIN)
     point = (
@@ -543,13 +640,14 @@ def fritz_sed_from_grid(
     # scalar on the six axes; the shape is the unit-power ``fritz2006/dust`` records as
     # before. Sightline: ``psy`` is the elevation above the equatorial plane [deg], last
     # axis, mu = cos i = sin(psy).
-    shape = _interpolate_and_normalize(
-        jnp.asarray(grid.dust),
-        jnp.asarray(grid.wave_grid),
+    shape = _interpolate_to_power(
+        device_table(grid.dust),
+        device_table(grid.wave_grid),
         axes,
         wavelength,
         point,
-        10.0**agn_log_lbol * _L_SUN * agn_torus_frac,
+        agn_log_lbol,
+        agn_torus_frac,
     )
     return shape * pow10(log10_anisotropy(fritz_anisotropy(grid), point, TORUS_INCLINATION))
 
@@ -579,7 +677,7 @@ def create_fritz_from_grid(grid_path: str) -> Callable:
     Notes
     -----
     **JIT-compatible**: yes, the returned function is pure JAX.
-    Grid loading is cached via ``@functools.cache``.
+    Grid loading is cached per path and process float dtype.
 
     References
     ----------
@@ -619,7 +717,7 @@ def create_fritz_components_from_grid(grid_path: str) -> Callable:
     Notes
     -----
     **JIT-compatible**: yes, the returned function is pure JAX.
-    Grid loading is cached via ``@functools.cache``.
+    Grid loading is cached per path and process float dtype.
 
     **Gradient-safe**: yes, PCHIP interpolation is C1 in every coordinate.
 
@@ -637,12 +735,12 @@ def create_fritz_components_from_grid(grid_path: str) -> Callable:
     def fritz_components(
         wavelength: jnp.ndarray,
         agn_log_lbol: float = DEFAULT_AGN_LOG_LBOL,
-        agn_torus_frac: float = 0.5,
-        agn_fritz_r_ratio: float = 60.0,
-        agn_fritz_tau: float = 1.0,
-        agn_fritz_beta: float = -0.5,
-        agn_fritz_gamma: float = 4.0,
-        agn_fritz_oa: float = 60.0,
+        agn_torus_frac: float = DEFAULT_AGN_TORUS_FRAC,
+        agn_fritz_r_ratio: float = DEFAULT_AGN_FRITZ_R_RATIO,
+        agn_fritz_tau: float = DEFAULT_AGN_FRITZ_TAU,
+        agn_fritz_beta: float = DEFAULT_AGN_FRITZ_BETA,
+        agn_fritz_gamma: float = DEFAULT_AGN_FRITZ_GAMMA,
+        agn_fritz_oa: float = DEFAULT_AGN_FRITZ_OA,
         agn_fritz_psy: float = 0.001,
         **_kwargs,
     ) -> FritzComponents:
@@ -666,7 +764,6 @@ def create_fritz_components_from_grid(grid_path: str) -> Callable:
             Named tuple with ``disk`` and ``dust`` arrays,
             each shape (n_wave,) in [erg s⁻¹ Hz⁻¹].
         """
-        l_scale = 10.0**agn_log_lbol * _L_SUN * agn_torus_frac
         point = (
             agn_fritz_r_ratio,
             agn_fritz_tau,
@@ -675,8 +772,9 @@ def create_fritz_components_from_grid(grid_path: str) -> Callable:
             agn_fritz_oa,
             agn_fritz_psy,
         )
-        disk = _interpolate_and_normalize(disk_jax, wave_grid, axes, wavelength, point, l_scale)
-        dust = _interpolate_and_normalize(dust_jax, wave_grid, axes, wavelength, point, l_scale)
+        power = (agn_log_lbol, agn_torus_frac)
+        disk = _interpolate_to_power(disk_jax, wave_grid, axes, wavelength, point, *power)
+        dust = _interpolate_to_power(dust_jax, wave_grid, axes, wavelength, point, *power)
         return FritzComponents(disk=disk, dust=dust)
 
     return fritz_components
@@ -762,7 +860,7 @@ def fritz_disc_dust_wave(template: FritzGrid | None = None):
         The library's native wavelength axis [Å].
     """
     grid = load_fritz_default_grid() if template is None else template
-    return jnp.asarray(grid.wave_grid)
+    return device_table(grid.wave_grid)
 
 
 def fritz_disc_dust_ratio(
@@ -770,11 +868,11 @@ def fritz_disc_dust_ratio(
     disc_lambda_unreddened: jnp.ndarray,
     disc_ext_fac: jnp.ndarray,
     *,
-    agn_fritz_r_ratio: float = 60.0,
-    agn_fritz_tau: float = 1.0,
-    agn_fritz_beta: float = -0.5,
-    agn_fritz_gamma: float = 4.0,
-    agn_fritz_oa: float = 60.0,
+    agn_fritz_r_ratio: float = DEFAULT_AGN_FRITZ_R_RATIO,
+    agn_fritz_tau: float = DEFAULT_AGN_FRITZ_TAU,
+    agn_fritz_beta: float = DEFAULT_AGN_FRITZ_BETA,
+    agn_fritz_gamma: float = DEFAULT_AGN_FRITZ_GAMMA,
+    agn_fritz_oa: float = DEFAULT_AGN_FRITZ_OA,
     agn_fritz_psy: float = 0.001,
     incl_wave: jnp.ndarray | None = None,
     _template: FritzGrid | None = None,
@@ -839,8 +937,8 @@ def fritz_disc_dust_ratio(
     grid = _template if _template is not None and _template.disk is not None else None
     if grid is None:
         grid = load_fritz_default_grid()
-    axes = tuple(jnp.asarray(a) for a in grid.axes)
-    wave_grid = jnp.asarray(grid.wave_grid)
+    axes = tuple(device_table(a) for a in grid.axes)
+    wave_grid = device_table(grid.wave_grid)
 
     def _interp(table, psy):
         point = (
@@ -855,7 +953,7 @@ def fritz_disc_dust_ratio(
         # does not pass through the grid nodes and moves the disk/dust integral ratio, which
         # is what this tie reads, by several per cent even at a node.
         return interp_nd_pchip(
-            jnp.asarray(table),
+            device_table(table),
             axes,
             tuple(jnp.asarray(c) for c in point),
             extrapolate=_PSY_EXTRAPOLATE,
@@ -909,13 +1007,13 @@ def fritz_disc_dust_ratio(
     )
 
 
-@functools.cache
+@cache_per_float_dtype
 def _load_fritz_default():
     """Load Fritz2006 template grid from file (dust-only, the torus component)."""
     return create_fritz_from_grid(_find_fritz_grid())
 
 
-@functools.cache
+@cache_per_float_dtype
 def _load_fritz_components():
     """Load Fritz2006 template grid with separate components."""
     path = _find_fritz_grid()

@@ -36,6 +36,8 @@ from tengri.components.dust.emission._physics import (
 from tengri.components.sed_model_component import SEDModelComponent
 from tengri.parameters.resolve import require_redshift
 from tengri.protocols.component import BARE_NAME_ALLOWLIST, ForwardState
+from tengri.utils.band_projection import project_bands
+from tengri.utils.scale import representable_floor
 
 __all__ = ["EmissionComponent"]
 
@@ -112,13 +114,15 @@ def _apply_diffuse_screen(
     # pre-screen IR budget that escapes.
     integral_full = integrate_lnu_over_nu(sed_ir, wave)
     integral_transmitted = integrate_lnu_over_nu(sed_ir * dust_diff_t, wave)
-    # Avoid division by zero or log of zero.
+    # Avoid division by zero or log of zero. The denominator is made safe before
+    # the divide too: a 0/0 in the unselected branch would turn the gradient NaN.
+    has_flux = integral_full > 0
     transmission_factor = jnp.where(
-        integral_full > 0,
-        integral_transmitted / integral_full,
+        has_flux,
+        integral_transmitted / jnp.where(has_flux, integral_full, 1.0),
         0.0,
     )
-    transmission_factor = jnp.maximum(transmission_factor, 1e-40)  # Floor for log safety.
+    transmission_factor = jnp.maximum(transmission_factor, representable_floor(1e-40))  # log floor
     if log_l_ir is not None:
         new_published["log_L_ir_emergent"] = jnp.asarray(log_l_ir) + jnp.log10(transmission_factor)
 
@@ -669,17 +673,14 @@ class EmissionComponent(SEDModelComponent):
             phot_lnu = jnp.interp(filter_eff_waves, state.wave, sed_ir)
         else:
             # Exact path: full filter integral (when padded curves are available)
-            fw_pad = state.derived.get("phot_filter_waves_padded")
-            ft_pad = state.derived.get("phot_filter_trans_padded")
-            if fw_pad is not None:
-                from tengri.observation.photometry import lnu_filter_integral_batch
-
+            bands = state.derived.get("phot_band_spec")
+            if bands is not None:
                 redshift = jnp.asarray(
                     require_redshift(
                         p, "components.dust.emission._component_base._apply_photometry_precomp"
                     )
                 )
-                phot_lnu = lnu_filter_integral_batch(sed_ir, state.wave, fw_pad, ft_pad, redshift)
+                phot_lnu = project_bands(sed_ir, state.wave, bands, redshift)
             else:
                 # Fallback: effective wavelength sample (no padded curves)
                 phot_lnu = jnp.interp(filter_eff_waves, state.wave, sed_ir)
@@ -690,7 +691,11 @@ class EmissionComponent(SEDModelComponent):
             restband_lnu = self._shape_table_phot(p, shape_table, L_ir, rest=True)
         else:
             restband_lnu = self._restband_phot_lnu(
-                sed_ir, state, band_response, L_ir, filter_eff_waves
+                sed_ir,
+                state,
+                band_response,
+                L_ir,
+                filter_eff_waves,
             )
         return {
             "dust_emission_phot_lnu_precomp": phot_lnu,
@@ -720,12 +725,9 @@ class EmissionComponent(SEDModelComponent):
         table = None if band_response is None else band_response.get("rest_values")
         if table is not None:
             return L_ir * table
-        fw_pad = state.derived.get("phot_filter_waves_padded")
-        ft_pad = state.derived.get("phot_filter_trans_padded")
-        if fw_pad is not None:
-            from tengri.observation.photometry import lnu_filter_integral_batch
-
-            return lnu_filter_integral_batch(sed_ir, state.wave, fw_pad, ft_pad, 0.0)
+        bands = state.derived.get("phot_band_spec")
+        if bands is not None:
+            return project_bands(sed_ir, state.wave, bands, 0.0)
         rest_eff = state.derived.get("filter_restband_eff_waves")
         if rest_eff is None:
             rest_eff = filter_eff_waves
@@ -818,7 +820,9 @@ class EmissionComponent(SEDModelComponent):
         """
         # ``sed_ir`` is the shared full-grid emission from apply() (see the photometry
         # branch). Sample at spectrum pixels.
-        spec_lnu = jnp.interp(spec_eff_waves, state.wave, sed_ir)
+        from tengri.observation.spectrum import lattice_cell_lnu
+
+        spec_lnu = lattice_cell_lnu(spec_eff_waves, state.wave, sed_ir)
 
         return {"dust_emission_spec_lnu_precomp": spec_lnu}
 

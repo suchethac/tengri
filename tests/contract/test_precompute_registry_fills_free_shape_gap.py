@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """WavePrecomp tabulates a component through the registry when its shape parameters are free.
 
-The exact band-response tables (``_dust_emission_band_response``,
-``_additive_term_band_response``) need every shape parameter fixed. With a shape parameter free
+The exact band-response tables (``_emission_band_response``,
+``additive_term_band_response``) need every shape parameter fixed. With a shape parameter free
 (the usual fit) the component used to integrate the filters on every call. The registry
 adapters tabulate the band fluxes over those shape axes at build, so WavePrecomp reads a table
 there instead. Three things are pinned per family:
@@ -13,7 +13,8 @@ there instead. Three things are pinned per family:
 (c) with every shape parameter fixed the exact table is still used and the registry is not
     asked for the family.
 
-A family whose table misses its stated accuracy stays unwired and is recorded in ``UNWIRED``.
+A family whose table misses its stated accuracy, or that has no gap to fill, is not registered:
+it is recorded in ``RETIRED`` and the registry must not list it.
 """
 
 from __future__ import annotations
@@ -40,7 +41,9 @@ def _missed(measured: str, detail: str) -> str:
 
 
 _UNMEASURED = f"not measured separately, same adapter module as dale2014; {_TRIWEIGHT}"
-UNWIRED: dict[str, str] = {
+#: Keys removed from the registry (#2324). Each was a duplicate of the exact all-fixed band
+#: response with no gap-filling consumer. ``RETIRED`` records why, so the reason survives.
+RETIRED: dict[str, str] = {
     "draine_li2007": _missed("4.3e-1", "30 draws, umin and qpah free, z = 0.05"),
     "dl07": "same adapter as draine_li2007",
     "draine_li2014": _UNMEASURED,
@@ -52,6 +55,7 @@ UNWIRED: dict[str, str] = {
         "alpha_mir ~ 1.15, T ~ 30 K) vs the adapter's 1e-3 contract; the 4-D lookup is also "
         "2x slower than the per-call integral (2.6 vs 1.25 ms per jitted predict)"
     ),
+    "pah_drude": "no free shape: the exact all-fixed band response always applies",
 }
 
 
@@ -135,36 +139,38 @@ def _dust_model(model_key: str, approx, *, free: bool, ssp=None, bands_aa=_FAR_I
     )
 
 
-# Accuracy: the analytic dust adapters assert 1e-3 against the exact closure at random points
-# inside the declared priors (dust_analytic_precompute.build_lookup). Measured here through the
-# model at z = 0.05 in the 100-500 um bands, max over 100 seeded draws with every table axis
-# free: modified_blackbody 3.5e-4, graybody 3.6e-4, casey2012 2.7e-3 (see UNWIRED).
+# Accuracy: the analytic dust adapters assert against the exact closure at random points inside
+# the declared priors (dust_analytic_precompute.build_lookup). Measured here through the model at
+# z = 0.05 in the 100-500 um bands, every table axis free, over 30 seeded draws (seeds 11 to 40),
+# identical in the shared jax 0.11.1 and the CI-pin jax 0.12.1 environments: modified_blackbody
+# max 1.94e-4, graybody max 2.63e-4. Each rtol is 1.5x its measured maximum, rounded up to one
+# significant digit (casey2012 is in ``RETIRED``).
 FAMILIES: dict[str, Family] = {
     key: Family(
         key,
         lambda approx, *, free, _key=key: _dust_model(_key, approx, free=free),
-        rtol=1e-3,
+        rtol=rtol,
         stated=stated,
     )
-    for key, stated in (
-        ("modified_blackbody", "3.5e-4"),
-        ("graybody", "2.9e-4"),
-        ("casey2012", "8.0e-4"),
+    for key, stated, rtol in (
+        ("modified_blackbody", "3.5e-4", 3e-4),
+        ("graybody", "2.9e-4", 4e-4),
     )
 }
 # Dale2014: 30 seeded draws of alpha_dale over the template library's span, z = 0.05, 8-500 um.
-# Measured 2.9e-4 at the library's nodes and between them (the residual is the shared
-# preintegration quadrature at 8 um, present at the nodes too).
+# Measured max 2.66e-4 in both environments, at the library's nodes and between them (the
+# residual is the shared preintegration quadrature at 8 um, present at the nodes too). rtol is
+# 1.5x that, rounded up to one significant digit.
 FAMILIES["dale2014"] = Family(
     "dale2014",
     lambda approx, *, free: _dust_model("dale2014", approx, free=free, bands_aa=_DALE_BANDS_AA),
-    rtol=1e-3,
+    rtol=4e-4,
     stated="2.9e-4",
 )
 
 
 def _wired():
-    return [k for k in FAMILIES if k not in UNWIRED]
+    return list(FAMILIES)
 
 
 def _shape_table(model) -> dict | None:
@@ -200,6 +206,36 @@ def integral_spy(monkeypatch):
 
     monkeypatch.setattr(photometry, "lnu_filter_integral_batch", spy)
     return calls
+
+
+@pytest.fixture(scope="module")
+def radio_table_model():
+    """One free-shape radio table model per key, for the tests that read it without a spy."""
+    memo: dict[str, object] = {}
+
+    def get(key):
+        if key not in memo:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                memo[key] = _radio_model(key, _wavepre(), free=True)
+        return memo[key]
+
+    return get
+
+
+@pytest.fixture(scope="module")
+def xray_table_model():
+    """One free-shape X-ray table model per key, for the tests that read it without a spy."""
+    memo: dict[str, object] = {}
+
+    def get(key):
+        if key not in memo:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                memo[key] = _xray_model(key, _wavepre(), free=True)
+        return memo[key]
+
+    return get
 
 
 @pytest.mark.parametrize("key", _wired())
@@ -242,18 +278,10 @@ def test_free_shape_matches_exact_and_has_finite_gradients(key):
     assert any(float(g) != 0.0 for g in grads.values())
 
 
-def test_unwired_keys_are_registered_adapters():
+def test_retired_keys_are_not_registered():
     from tengri.forward.precompute import registry
 
-    assert set(UNWIRED) <= set(registry.registered_components())
-
-
-@pytest.mark.parametrize("key", sorted(set(UNWIRED) & set(FAMILIES)))
-def test_unwired_family_is_not_engaged(key):
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        model = FAMILIES[key].build(_wavepre(), free=True)
-    assert _shape_table(model) is None, f"{key} is recorded as unwired: {UNWIRED[key]}"
+    assert not set(RETIRED) & set(registry.registered_components())
 
 
 @pytest.mark.parametrize("key", _wired())
@@ -433,11 +461,13 @@ def test_radio_free_shape_builds_term_table_and_predict_does_not_integrate(
 
 
 @pytest.mark.parametrize("key", sorted(RADIO_SHAPE_PRIORS))
-def test_radio_free_shape_term_matches_dense_precomp_within_1e3(key, integral_spy, monkeypatch):
+def test_radio_free_shape_term_matches_dense_precomp_within_1e3(
+    key, radio_table_model, integral_spy, monkeypatch
+):
     """The radio term from its shape table against the same model's per-call integral."""
+    table_model = radio_table_model(key)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        table_model = _radio_model(key, _wavepre(), free=True)
         dense_model = _radio_model(key, _wavepre(), free=True)
     assert _term_shape_table(table_model) is not None, "the registry table was not engaged"
     for seed in (11, 12, 13):
@@ -446,14 +476,13 @@ def test_radio_free_shape_term_matches_dense_precomp_within_1e3(key, integral_sp
         before = len(integral_spy)
         want = _dense_radio_term_photometry(dense_model, params, monkeypatch)
         assert len(integral_spy) > before, "the dense reference did not integrate per call"
-        np.testing.assert_allclose(got, want, rtol=1e-3, atol=0.0)
+        # Measured max 2.67e-10 over 30 seeds (shared and CI-pin identical); 1.5x, rounded up.
+        np.testing.assert_allclose(got, want, rtol=5e-10, atol=0.0)
 
 
 @pytest.mark.parametrize("key", sorted(RADIO_SHAPE_PRIORS))
-def test_radio_free_shape_term_has_finite_nonzero_gradients(key):
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        model = _radio_model(key, _wavepre(), free=True)
+def test_radio_free_shape_term_has_finite_nonzero_gradients(key, radio_table_model):
+    model = radio_table_model(key)
     params = dict(model.spec.sample(jax.random.PRNGKey(11)))
     free = {k: v for k, v in params.items() if k in model.spec.free_params}
     fixed = {k: v for k, v in params.items() if k not in free}
@@ -589,11 +618,13 @@ def test_xray_free_shape_builds_term_table_and_predict_does_not_integrate(
 
 
 @pytest.mark.parametrize("key", sorted(XRAY_SHAPE_PRIORS))
-def test_xray_free_shape_term_matches_dense_precomp_within_1e3(key, integral_spy, monkeypatch):
+def test_xray_free_shape_term_matches_dense_precomp_within_1e3(
+    key, xray_table_model, integral_spy, monkeypatch
+):
     """The X-ray term from its shape tables against the same model's per-call integral."""
+    table_model = xray_table_model(key)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        table_model = _xray_model(key, _wavepre(), free=True)
         dense_model = _xray_model(key, _wavepre(), free=True)
     assert _xray_term_table(table_model) is not None, "the registry table was not engaged"
     for seed in (11, 12, 13):
@@ -602,14 +633,13 @@ def test_xray_free_shape_term_matches_dense_precomp_within_1e3(key, integral_spy
         before = len(integral_spy)
         want = _dense_xray_photometry(dense_model, params, monkeypatch)
         assert len(integral_spy) > before, "the dense reference did not integrate per call"
-        np.testing.assert_allclose(got, want, rtol=1e-3, atol=0.0)
+        # Measured max 8.05e-10 over 30 seeds (shared and CI-pin identical); 1.5x, rounded up.
+        np.testing.assert_allclose(got, want, rtol=2e-9, atol=0.0)
 
 
 @pytest.mark.parametrize("key", sorted(XRAY_SHAPE_PRIORS))
-def test_xray_free_shape_term_has_finite_nonzero_gradients(key):
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        model = _xray_model(key, _wavepre(), free=True)
+def test_xray_free_shape_term_has_finite_nonzero_gradients(key, xray_table_model):
+    model = xray_table_model(key)
     params = dict(model.spec.sample(jax.random.PRNGKey(11)))
     free = {k: v for k, v in params.items() if k in model.spec.free_params}
     fixed = {k: v for k, v in params.items() if k not in free}

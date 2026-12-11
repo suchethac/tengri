@@ -52,7 +52,7 @@ import math
 import jax.numpy as jnp
 import numpy as np
 
-from tengri.components.stellar.sfh.mean_sfh import periodic, window_weight
+from tengri.components.stellar.sfh.mean_sfh import periodic
 from tengri.utils.host_array import device_table, host_array
 from tengri.utils.scale import (
     log10_weighted_sum,
@@ -108,65 +108,6 @@ def _piecewise_constant_sfr(age_yr, bin_edges_yr, sfr_bins, n_bins):
     bin_idx = jnp.searchsorted(bin_edges_yr, age_yr, side="right") - 1
     bin_idx = jnp.clip(bin_idx, 0, n_bins - 1)
     sfr = jnp.where(age_yr > bin_edges_yr[-1], 0.0, sfr_bins[bin_idx])
-    return jnp.maximum(sfr, 0.0)
-
-
-def _piecewise_constant_sfr_smooth(age_yr, bin_edges_yr, sfr_bins, n_bins):
-    """Evaluate a binned SFR with partial-cell weighting at each bin edge.
-
-    Generalizes :func:`window_weight`'s exact cell-coverage treatment of a
-    single boundary to an N-bin ladder: each grid cell's value is the
-    coverage-weighted average of every bin's SFR it overlaps, rather than a
-    point-sample lookup of whichever bin its own coordinate falls in. A grid
-    cell lying entirely inside one bin is unaffected (the one window with
-    nonzero coverage there contributes its full SFR, exactly the hard-lookup
-    value); only the 1-2 cells straddling a bin edge differ.
-
-    Use this in place of :func:`_piecewise_constant_sfr` where the bin edges
-    themselves are free parameters (e.g. ``tlast_gyr`` / ``tflex_gyr`` in
-    :func:`psb_continuity` and :func:`psb_continuity_flex`): a hard lookup
-    there makes the moving edge a staircase in that parameter, the same
-    mechanism `window_weight` exists to remove at a single support boundary
-    (#2476). Bins with static edges (:func:`continuity`, :func:`dirichlet`)
-    keep the point-sample lookup, which is exact and cheaper when nothing
-    moves.
-
-    Parameters
-    ----------
-    age_yr : array_like, shape (n_age,)
-        Lookback times to evaluate [yr].
-    bin_edges_yr : array_like, shape (n_bins+1,)
-        Bin edges [yr], ascending; may be traced (a function of free
-        parameters).
-    sfr_bins : array_like, shape (n_bins,)
-        SFR in each bin [Msun/yr].
-    n_bins : int
-        Number of bins, a static Python int (the loop below is unrolled at
-        trace time, matching :func:`_piecewise_constant_sfr`'s own
-        constraint on ``n_bins``).
-
-    Returns
-    -------
-    ndarray, shape (n_age,)
-        SFR at each lookback time [Msun/yr], non-negative.
-
-    Notes
-    -----
-    **JIT-compatible**: yes; the Python ``for`` loop over ``n_bins`` unrolls
-    at trace time into ``n_bins`` calls to :func:`window_weight`, each
-    vectorized over ``age_yr``.
-
-    Ages older than ``bin_edges_yr[-1]`` fall outside every bin's window and
-    so are zero, matching :func:`_piecewise_constant_sfr` (#1978); ages
-    younger than ``bin_edges_yr[0]`` are covered by the youngest bin's own
-    window whenever the ladder starts at zero lookback (every ladder these
-    functions build does).
-    """
-    weights = jnp.stack(
-        [window_weight(age_yr, bin_edges_yr[i], bin_edges_yr[i + 1]) for i in range(n_bins)],
-        axis=0,
-    )
-    sfr = jnp.sum(weights * jnp.asarray(sfr_bins)[:, None], axis=0)
     return jnp.maximum(sfr, 0.0)
 
 
@@ -1371,7 +1312,9 @@ def sfh_bin_edges_yr(fn, sfh_kwargs: dict) -> jnp.ndarray | None:
         return _continuity_flex_edges_yr(sfh_kwargs)
     if fn is psb_continuity_flex:
         return _psb_flex_edges_yr(sfh_kwargs)
-    if fn is continuity or fn is dirichlet:
+    from tengri.components.stellar.sfh.young_fraction import continuity_young_fraction
+
+    if fn is continuity or fn is dirichlet or fn is continuity_young_fraction:
         bin_edges_gyr = sfh_kwargs.get("bin_edges_gyr")
         if bin_edges_gyr is None:
             return device_table(DEFAULT_BIN_EDGES_GYR) * 1e9

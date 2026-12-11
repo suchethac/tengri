@@ -103,6 +103,9 @@ from collections.abc import Callable, Iterable, Mapping
 from functools import cache, lru_cache
 from typing import NamedTuple
 
+from tengri.components.dust.foreground import FOREGROUND_LAWS
+from tengri.components.dust.laws._registry import refuse_diffuse_only_law
+from tengri.components.nebular._balmer_series import BALMER_SERIES_N_MAX_DEFAULT
 from tengri.config.exceptions import (
     AdvisoryWarning,
     ConfigError,
@@ -188,6 +191,70 @@ _CANONICAL_FIXED_DEFAULTS: dict[str, float] = {
 }
 
 
+_ALPHA_FE_PARAM = "met_alpha_fe"
+
+
+#: The [alpha/Fe] parameters: the scalar and the per-age pair (#2250). Each is Fixed(0) by
+#: default on every grid (owner ruling 2026-11-14); an explicit prior is honored and checked
+#: against the grid's nodes.
+_ALPHA_FE_PARAMS = ("met_alpha_fe", "met_alpha_fe_old", "met_alpha_fe_young")
+
+
+def _alpha_fe_grid_hint(ssp_data, short_name: str = "alpha_fe") -> str:
+    """Name the grid's [alpha/Fe] node range for a refusal, or ``""`` on a 3D grid."""
+    import numpy as np
+
+    from tengri.components.stellar.sps.dsps_wrapper import has_alpha_grid
+
+    if ssp_data is None or not has_alpha_grid(ssp_data):
+        return ""
+    nodes = np.asarray(ssp_data.ssp_alpha_fe, dtype=float)
+    return (
+        f" For this grid: {short_name}: Uniform({nodes.min():g}, {nodes.max():g}), "
+        "its [alpha/Fe] node range."
+    )
+
+
+def _check_alpha_fe_explicit_prior(resolved: dict, provenance: dict[str, str], ssp_data) -> None:
+    """Refuse an explicit [alpha/Fe] prior that misses the grid; warn if it overhangs.
+
+    Covers ``met_alpha_fe`` and the per-age pair ``met_alpha_fe_old`` / ``_young``.
+
+    An explicit prior is always honored. A prior with no overlap with the grid's
+    [alpha/Fe] nodes is refused by name; one that extends past them is kept and
+    warned about once with :class:`GridSupportWarning`, naming the nodes.
+    """
+    import numpy as np
+
+    from tengri.components.stellar.sps.dsps_wrapper import has_alpha_grid
+    from tengri.config.exceptions import GridSupportWarning
+
+    if ssp_data is None or not has_alpha_grid(ssp_data):
+        return
+    nodes = np.asarray(ssp_data.ssp_alpha_fe, dtype=float)
+    g_lo, g_hi = float(nodes.min()), float(nodes.max())
+    for name in _ALPHA_FE_PARAMS:
+        dist = resolved.get(name)
+        if dist is None or provenance.get(name) != "user_prior":
+            continue
+        d_lo, d_hi = dist.bounds
+        if d_hi < g_lo or d_lo > g_hi:
+            raise ParameterError(
+                f"{name}: the prior Uniform({d_lo:g}, {d_hi:g}) does not overlap "
+                f"the [alpha/Fe] nodes of the SSP grid ({g_lo:g}..{g_hi:g}), so every draw "
+                "would be clipped onto an edge node. Choose a range inside the grid."
+            )
+        if d_lo < g_lo or d_hi > g_hi:
+            warnings.warn(
+                f"{name}: the prior Uniform({d_lo:g}, {d_hi:g}) extends past the "
+                f"[alpha/Fe] nodes of the SSP grid ({g_lo:g}..{g_hi:g}); the part outside "
+                "is clipped onto the edge nodes, so the prior mass there has no effect on "
+                "the SED.",
+                GridSupportWarning,
+                stacklevel=3,
+            )
+
+
 def _expand_free(param_name: str, registry_default: Distribution) -> Distribution:
     """Resolve ``FREE`` for one parameter: its declared range, else the default.
 
@@ -226,7 +293,25 @@ def _expand_free(param_name: str, registry_default: Distribution) -> Distributio
 
     record = registry().get(param_name)
     free_prior = getattr(record, "free_prior", None) if record is not None else None
+    if record is None:
+        free_prior = _eline_group_free_prior(param_name)
     return free_prior if free_prior is not None else registry_default
+
+
+def _eline_group_free_prior(param_name: str) -> Distribution | None:
+    """Free prior of a named kinematic group's width or offset, else ``None``.
+
+    The group names come from the observation, so these parameters are declared
+    per model by ``eline_group_params`` and are absent from the static registry.
+    """
+    for stem in ("eline_sigma_kms_", "eline_delta_v_kms_"):
+        if param_name.startswith(stem):
+            from tengri.components.nebular._params import eline_group_params
+
+            for decl in eline_group_params(param_name[len(stem) :]):
+                if decl.name == param_name:
+                    return decl.free_prior
+    return None
 
 
 def _default_fixed_value(param_name: str, registry_default: Distribution) -> float:
@@ -613,6 +698,27 @@ def _valid_xray_types() -> frozenset[str]:
     return frozenset(valid_types)
 
 
+def _slot_laws(valid_laws, *, diffuse: bool) -> list[str]:
+    """Return the laws a grammar slot may be offered as remedies in an error.
+
+    Parameters
+    ----------
+    valid_laws : iterable of str
+        Every accepted dust law name.
+    diffuse : bool
+        True for the ``law_diff`` slot, False for ``law``/``law_bc``/``law_neb``.
+
+    Returns
+    -------
+    list of str
+        The names the slot accepts, so a remedy never names a spelling the
+        build refuses (the diffuse-only law on a birth-cloud slot, #3178).
+    """
+    from tengri.components.dust.laws._registry import names_legal_in_slot
+
+    return names_legal_in_slot(sorted(valid_laws), diffuse_slot=diffuse)
+
+
 def _valid_dust_laws() -> frozenset[str]:
     """Return accepted ``dust_attenuation.law`` values from the registry.
 
@@ -867,8 +973,8 @@ _VALID_AGN_TORUS_TYPES = _agn_block_types("torus")
 _VALID_AGN_NLR_TYPES = _agn_block_types("nlr")
 
 #: Valid AGN broad-line region block types (derived from ``AGN_BLOCKS['blr']``).
-#: Includes ``"qsogen"`` which lives on the qsogen model.
-_VALID_AGN_BLR_TYPES = _agn_block_types("blr") | {"qsogen"}
+#: ``"qsogen"`` is one of those registrations (``qsogen_blocks.py``).
+_VALID_AGN_BLR_TYPES = _agn_block_types("blr")
 
 #: Valid AGN feii block types (derived from ``AGN_BLOCKS['feii']``: the
 #: block-registration decorator is the single source of truth, so a new feii
@@ -928,7 +1034,27 @@ _TOP_LEVEL_SETTINGS = {
     # ``eline_delta_v_kms``). ``SEDModel.build`` auto-propagates this from a
     # ``Spectroscopy`` observation so it need not be set twice (#653).
     "eline_mode",
+    # Names of the kinematic groups of ``LineTreatment(kinematics=...)``; each
+    # registers ``eline_sigma_kms_<group>`` and ``eline_delta_v_kms_<group>`` (#3332).
+    "eline_groups",
+    # Line aperture factor of the model-centered emission-line prior; registered with
+    # ``eline_mode`` and freed or pinned here (``FREE``, ``Fixed(...)``, a prior).
+    "eline_aperture_frac",
 }
+
+#: Name stems of the emission-line kinematic parameters: the default group's pair and,
+#: with a ``_<group>`` suffix, each named group's (#3332).
+_ELINE_KINEMATIC_STEMS = ("eline_sigma_kms", "eline_delta_v_kms")
+
+
+def _is_top_level_setting(key: str) -> bool:
+    """True for a top-level setting or an emission-line kinematic parameter.
+
+    The kinematic parameters belong to the observation's line fit, not to a physics
+    group, so they are freed or pinned at top level like ``eline_aperture_frac``.
+    """
+    return key in _TOP_LEVEL_SETTINGS or key.startswith(_ELINE_KINEMATIC_STEMS)
+
 
 #: Top-level kwargs that are SEDModel-only settings (silently ignored here).
 #:
@@ -1431,12 +1557,18 @@ def parse_groups(**kwargs) -> Parameters:
         if not wildcard_active and claiming_category is not None:
             claim_scope = wildcard_scopes.get(f"agn.{claiming_category}")
             wildcard_active = claim_scope is None or param_name in claim_scope
-        final_dist, tag = _resolve_value(
-            param_name,
-            group_dict,
-            structural_params.get_distribution(param_name),
-            wildcard_active=wildcard_active,
-        )
+        try:
+            final_dist, tag = _resolve_value(
+                param_name,
+                group_dict,
+                structural_params.get_distribution(param_name),
+                wildcard_active=wildcard_active,
+            )
+        except ParameterError as err:
+            if param_name not in _ALPHA_FE_PARAMS:
+                raise
+            hint = _alpha_fe_grid_hint(ssp_data, param_name.removeprefix("met_"))
+            raise ParameterError(f"{err}{hint}") from err
 
         # Record whether an active wildcard-FREE actually freed this parameter.
         # ``wildcard_fixed_inactive`` is deliberate block scoping, not a failure,
@@ -1528,7 +1660,8 @@ def parse_groups(**kwargs) -> Parameters:
                     wildcard_free_outcome, structural_params, wildcard_scopes
                 ),
                 kwargs,
-            )
+            ),
+            structural_params=structural_params,
         )
 
     # ── Construct final Parameters ────────────────────────────────────
@@ -1540,6 +1673,7 @@ def parse_groups(**kwargs) -> Parameters:
         provenance,
     )
     grid_labels = _narrow_free_priors_to_grid(resolved_kwargs, provenance, structural_params)
+    _check_alpha_fe_explicit_prior(resolved_kwargs, provenance, ssp_data)
     _refuse_explicit_grid_overhang(resolved_kwargs, provenance, structural_params)
     _approx = kwargs.get("approx")
     _warn_free_redshift_onset_ceiling(resolved_kwargs)
@@ -1547,7 +1681,12 @@ def parse_groups(**kwargs) -> Parameters:
     _check_met_bins_fit_cosmic_age(resolved_kwargs, kwargs)
 
     final_params = Parameters(
-        **resolved_kwargs, _grammar_validated=True, _timing_excluded=timing_dropped
+        **resolved_kwargs,
+        _grammar_validated=True,
+        _timing_excluded=timing_dropped,
+        # Which names only an ``all_params: FREE`` wildcard freed: the spec distinguishes them
+        # from a FREE the user wrote by name (the screened-fracAGN settlement reads it).
+        _wildcard_freed=frozenset(n for n, t in provenance.items() if t == "wildcard_free"),
     )
     # Fill in provenance for params not touched by user/wildcard
     for name in list(final_params._distributions.keys()):
@@ -2027,7 +2166,13 @@ def _warn_free_redshift_onset_ceiling(resolved: dict) -> None:
 #: edges from other declared parameters (``tflex_gyr`` and friends) and are
 #: out of scope here.
 _Z_SCALED_DEFAULT_BIN_LADDER_FAMILIES = frozenset(
-    {"continuity", "dirichlet", "bursty_continuity", "prospector_beta"}
+    {
+        "continuity",
+        "continuity_young_fraction",
+        "dirichlet",
+        "bursty_continuity",
+        "prospector_beta",
+    }
 )
 
 
@@ -2545,8 +2690,38 @@ def _without_twinned_gyr_aliases(entries: list[tuple[str, bool]]) -> list[tuple[
     return [(name, freed) for name, freed in entries if name not in twinned]
 
 
+def _empty_scope_reason(group: str, structural_params: Parameters | None) -> str:
+    """Why a group's wildcard covers nothing under the selected variant, or ``""``.
+
+    Only the groups whose empty scope has a specific cause say so; the generic
+    "declares none" wording stands for the rest.
+    """
+    if structural_params is None:
+        return ""
+    agn_present = _agn_in_build(getattr(structural_params, "agn_model", None))
+    if group == "radio":
+        mode = structural_params.radio_sfr_mode
+        return (
+            f"The selected star-forming radio mode {mode!r} reads none of this group's "
+            f"parameters, so there is nothing for FREE to free."
+        )
+    if group == "radio.agn" and not agn_present:
+        return (
+            "With no AGN in the model, the AGN radio jet is zero, so the "
+            f"{structural_params.radio_agn_model!r} model reads none of these parameters."
+        )
+    if group == "xray" and not agn_present:
+        return (
+            f"With no AGN in the model, the X-ray model {structural_params.xray_model!r} "
+            "reads none of its parameters, because its only term is the AGN corona."
+        )
+    return ""
+
+
 def _check_wildcard_freed_something(
     outcome: dict[str, list[tuple[str, bool]]],
+    *,
+    structural_params: Parameters | None = None,
 ) -> None:
     """Adjudicate what an ``all_params: FREE`` wildcard actually freed.
 
@@ -2602,10 +2777,11 @@ def _check_wildcard_freed_something(
     """
     for group, entries in sorted(outcome.items()):
         if not entries:
+            reason = _empty_scope_reason(group, structural_params)
             raise ParameterError(
                 f"'all_params'/'other_params': FREE in group {group!r} "
                 f"covers no parameters -- this group declares none to free "
-                f"under the selected configuration.\n"
+                f"under the selected configuration." + (f" {reason}" if reason else "") + "\n"
                 f"FREE resolves each parameter's registry default; with "
                 f"nothing declared here there is nothing for it to resolve, "
                 f"so the fit would silently not vary anything in this "
@@ -2946,9 +3122,37 @@ def _all_law_shape_params() -> frozenset[str]:
     return frozenset().union(*(_law_shape_params(name) for name in DUST_LAWS), frozenset())
 
 
+#: Shape parameters a law reads but that an ``all_params`` wildcard must not free.
+#: The power law's UV bump is opt-in: a wildcard keeps the bare Charlot & Fall
+#: curve, and the bump is freed only when named explicitly. Laws that read the
+#: bump by default (noll09, ...) are not listed here and keep the wildcard freeing it.
+_WILDCARD_EXCLUDED_LAW_PARAMS: dict[str, frozenset[str]] = {
+    "power_law": frozenset({"dust_bump_strength", "dust_bump_x0", "dust_bump_gamma"}),
+}
+
 #: Law slots a two-component/single-component dust model can select. Each is an
 #: independent choice, so a shape parameter is live if *any* slot's law reads it.
 _DUST_LAW_SLOTS: tuple[str, ...] = ("dust_law_bc", "dust_law_diff", "dust_law_neb")
+
+
+def _selected_dust_laws(structural_params: Parameters) -> list[str]:
+    """Attenuation law names the structural spec selects, one per filled slot.
+
+    Parameters
+    ----------
+    structural_params : Parameters
+        Structural-only spec; the law slots are read off it.
+
+    Returns
+    -------
+    list of str
+        Law names in slot order, with unfilled slots omitted.
+    """
+    return [
+        law
+        for law in (getattr(structural_params, slot, None) for slot in _DUST_LAW_SLOTS)
+        if law is not None
+    ]
 
 
 def _agn_ir_frac_explicit_and_active(agn_dict: object) -> bool:
@@ -3092,9 +3296,8 @@ def _dust_wildcard_scopes(
         # inverted.
         active_shape = frozenset().union(
             *(
-                _law_shape_params(law)
-                for law in (getattr(structural_params, slot, None) for slot in _DUST_LAW_SLOTS)
-                if law is not None
+                _law_shape_params(law) - _WILDCARD_EXCLUDED_LAW_PARAMS.get(law, frozenset())
+                for law in _selected_dust_laws(structural_params)
             ),
             frozenset(),
         )
@@ -3113,6 +3316,103 @@ def _dust_wildcard_scopes(
             dust_group_params - (_all_law_shape_params() - active_shape) - per_screen_inert
         )
 
+    return scopes
+
+
+def _agn_in_build(agn_model: object) -> bool:
+    """Whether the build carries an AGN, from its ``agn_model`` selection.
+
+    ``None`` (no ``agn`` group, or ``agn={'type': 'none'}``) is "no AGN"; anything
+    else names a model. This is not :func:`agn_active_param_set`'s test: that function
+    returns the empty set only for a falsy model, so it does not treat ``"none"`` as no
+    AGN. A composable AGN with every block ``none`` still counts as present, and the
+    X-ray corona does read its parameters there (measured: ``xray simple`` with a bare
+    composable AGN, ``gamma_agn`` moves the SED by 50.5).
+    """
+    return bool(agn_model) and agn_model != "none"
+
+
+def _radio_agn_reads(model: str | None, *, agn_present: bool) -> frozenset[str] | None:
+    """The ``radio.agn`` parameters ``model`` reads, or ``None`` for an unknown model.
+
+    With no AGN in the build the jet term is zero, so nothing is read.
+    """
+    read = _RADIO_AGN_READS_BY_MODEL.get(model)
+    if read is None:
+        return None
+    return read if agn_present else frozenset()
+
+
+def _radio_xray_wildcard_scopes(
+    param_partition: dict[str, str],
+    *,
+    sfr_mode: str | None,
+    include_freefree: bool | None,
+    xray_model: str | None,
+    xray_alpha_ox_mode: str,
+    agn_present: bool,
+) -> dict[str, frozenset[str]]:
+    """Scope for the flat ``radio`` group and the ``xray`` group, from the variant alone.
+
+    Parameters
+    ----------
+    param_partition : dict
+        Parameter name -> owning group, from :func:`_partition_by_group`.
+    sfr_mode : str or None
+        The selected star-forming radio mode (``radio_sfr_mode``).
+    xray_model : str or None
+        The selected X-ray corona model.
+    xray_alpha_ox_mode : str
+        ``"delta"`` or ``"absolute"`` (#2661).
+    agn_present : bool
+        Whether the build contains an AGN (:func:`_agn_in_build`).
+
+    Returns
+    -------
+    dict
+        Group name -> the parameters its wildcard may free: only the ones the selected
+        variant reads. Only groups that have parameters in the partition appear.
+
+    Notes
+    -----
+    Takes only what a finished :class:`Parameters` carries, so the round-trip emitter
+    (:func:`_spec_variant_scopes`) and the resolver ask the same question. The X-ray
+    scope keeps the names the model reads with the AGN selection in force; the binary
+    side is what remains with no AGN.
+    """
+    scopes: dict[str, frozenset[str]] = {}
+    radio_flat = {name for name, grp in param_partition.items() if grp == "radio"}
+    if radio_flat:
+        scopes["radio"] = frozenset(radio_flat & _radio_flat_reads(sfr_mode, include_freefree))
+    xray_group_params = {name for name, grp in param_partition.items() if grp == "xray"}
+    if xray_group_params:
+        reads = _xray_reads(xray_model, agn_present=agn_present, alpha_ox_mode=xray_alpha_ox_mode)
+        scopes["xray"] = frozenset(
+            xray_group_params - (_XRAY_VARIANT_PARAMS - reads) - _XRAY_UNREACHABLE_PARAMS
+        )
+    return scopes
+
+
+def _spec_variant_scopes(
+    spec: Parameters, param_partition: dict[str, str]
+) -> dict[str, frozenset[str] | None]:
+    """Every variant-derived scope, computed from a finished spec alone.
+
+    The round-trip emitter's view of :func:`_wildcard_scopes`: the two dust groups
+    (:func:`_dust_wildcard_scopes`) and the flat radio and X-ray groups, so a key the
+    parser would refuse is never written back.
+    """
+    scopes: dict[str, frozenset[str] | None] = dict(_dust_wildcard_scopes(spec, param_partition))
+    scopes.update(
+        _radio_xray_wildcard_scopes(
+            param_partition,
+            sfr_mode=getattr(spec, "radio_sfr_mode", None),
+            include_freefree=getattr(spec, "radio_include_freefree", None),
+            xray_model=getattr(spec, "xray_model", None),
+            xray_alpha_ox_mode=getattr(spec, "xray_alpha_ox_mode", None) or "delta",
+            agn_present=_agn_in_build(getattr(spec, "agn_model", None)),
+        )
+    )
     return scopes
 
 
@@ -3212,11 +3512,16 @@ def _wildcard_scopes(
             scopes[group] = declared
 
     # ── radio: the selected sf mode / agn model ──
+    # The AGN radio jet is zero with no AGN in the build (its loudness is anchored to
+    # the AGN luminosity), so its sub-block scope is empty then.
+    agn_present = _agn_in_build(structural_kwargs.get("agn_model"))
     scopes["radio.sf"] = _RADIO_SF_PARAMS_BY_MODE.get(
         structural_kwargs.get("radio_sfr_mode"), frozenset()
     )
-    scopes["radio.agn"] = _RADIO_AGN_PARAMS_BY_MODEL.get(
-        structural_kwargs.get("radio_agn_model"), frozenset()
+    scopes["radio.agn"] = (
+        _RADIO_AGN_PARAMS_BY_MODEL.get(structural_kwargs.get("radio_agn_model"), frozenset())
+        if agn_present
+        else frozenset()
     )
 
     # ── the two dust groups ──
@@ -3225,28 +3530,21 @@ def _wildcard_scopes(
     # emitter needs.
     scopes.update(_dust_wildcard_scopes(structural_params, param_partition))
 
-    # ── xray: the selected corona model ──
-    # Read the model off ``structural_params`` for the same reason the dust
-    # slots are: an ``xray`` group that names no model still resolves to one.
-    xray_group_params = {name for name, grp in param_partition.items() if grp == "xray"}
-    if xray_group_params:
-        xray_model = getattr(structural_params, "xray_model", None) or structural_kwargs.get(
-            "xray_model"
+    # ── the flat radio group and xray: the selected variant, and the AGN ──
+    # The model is read off ``structural_params`` for the same reason the dust slots
+    # are: an ``xray`` group that names no model still resolves to one.
+    scopes.update(
+        _radio_xray_wildcard_scopes(
+            param_partition,
+            sfr_mode=structural_kwargs.get("radio_sfr_mode"),
+            include_freefree=structural_kwargs.get("radio_include_freefree"),
+            xray_model=getattr(structural_params, "xray_model", None)
+            or structural_kwargs.get("xray_model"),
+            xray_alpha_ox_mode=getattr(structural_params, "xray_alpha_ox_mode", None)
+            or structural_kwargs.get("xray_alpha_ox_mode", "delta"),
+            agn_present=agn_present,
         )
-        xray_alpha_ox_mode = getattr(
-            structural_params, "xray_alpha_ox_mode", None
-        ) or structural_kwargs.get("xray_alpha_ox_mode", "delta")
-        reads = _XRAY_PARAMS_BY_MODEL.get(xray_model, _XRAY_DEFAULT_MODEL_PARAMS)
-        if xray_model in _XRAY_ALPHA_OX_MODELS:
-            # The Just+2007 corona reads exactly one of the two alpha_ox declarations,
-            # chosen by how the group named it (#2661).
-            alpha_ox_read = (
-                "xray_alpha_ox" if xray_alpha_ox_mode == "absolute" else "xray_delta_alpha_ox"
-            )
-            reads = (reads - _XRAY_ALPHA_OX_PARAMS) | {alpha_ox_read}
-        scopes["xray"] = frozenset(
-            xray_group_params - (_XRAY_VARIANT_PARAMS - reads) - _XRAY_UNREACHABLE_PARAMS
-        )
+    )
 
     # ── shock: the selected normalization ──
     # ``norm='frac'`` scales the galaxy Halpha via ``shock_frac``; ``'lhalpha'``
@@ -3303,7 +3601,7 @@ def _translate_structural(groups: dict) -> dict:
     _GATE_SUGGESTED_TYPE = {"radio": "condon92", "xray": "simple", "shock": "mappings"}
 
     for group_name, group_dict in groups.items():
-        if group_name in _TOP_LEVEL_SETTINGS:
+        if _is_top_level_setting(group_name):
             continue
         if group_name in _SEDMODEL_PASSTHROUGH:
             # SEDModel-only kwarg (e.g. ``approx=WavePrecomp()``) splatted
@@ -3430,7 +3728,7 @@ def _translate_structural(groups: dict) -> dict:
     # ``Fixed(DEFAULT)`` because its readers raise until resolved, bare
     # ``DEFAULT`` because it is not a Distribution/scalar/tuple at all.
     for key in list(groups.keys()):
-        if key in _TOP_LEVEL_SETTINGS:
+        if _is_top_level_setting(key):
             val = groups[key]
             is_sentinel_or_token = val is FREE or val is DEFAULT or _is_default_fixed(val)
             if not is_sentinel_or_token:
@@ -3614,6 +3912,43 @@ def _validate_sfh_quench_ordering(sfh_type, resolved: dict, provenance: dict[str
         )
 
 
+#: Registry name of the continuity SFH in young-fraction coordinates (#3139).
+_CONTINUITY_YOUNG_FRACTION = "continuity_young_fraction"
+
+
+def _continuity_coordinates_type(sfh_type, coordinates):
+    """Map ``sfh={'type': 'continuity', 'coordinates': ...}`` to its registry name.
+
+    Parameters
+    ----------
+    sfh_type : str or list
+        The ``sfh`` group's ``type``.
+    coordinates : str
+        ``"ratios"`` (the default Student-t ratio coordinates) or ``"young_fraction"``
+        (stick-breaking fractions from the youngest bin).
+
+    Returns
+    -------
+    str
+        ``"continuity"`` or ``"continuity_young_fraction"``.
+
+    Raises
+    ------
+    ValueError
+        If ``coordinates`` is unknown, or applied to a type other than ``continuity``.
+    """
+    if coordinates not in ("ratios", "young_fraction"):
+        raise ValueError(
+            f"sfh coordinates must be 'ratios' or 'young_fraction', got {coordinates!r}."
+        )
+    if sfh_type != "continuity":
+        raise ValueError(
+            f"sfh coordinates={coordinates!r} applies only to sfh type 'continuity', "
+            f"got {sfh_type!r}."
+        )
+    return _CONTINUITY_YOUNG_FRACTION if coordinates == "young_fraction" else "continuity"
+
+
 def _translate_sfh(sfh_dict: dict, result: dict) -> None:
     """Resolve `sfh.type` (or a list composition) into `mean_sfh_type`.
 
@@ -3623,6 +3958,8 @@ def _translate_sfh(sfh_dict: dict, result: dict) -> None:
     nested-dict grammar (#337).
     """
     sfh_type = sfh_dict.get("type")
+    if "coordinates" in sfh_dict:
+        sfh_type = _continuity_coordinates_type(sfh_type, sfh_dict["coordinates"])
 
     # ``bin_edges_gyr`` is a structural setting (array of bin edges in
     # Gyr) that only applies to non-parametric SFHs. Surface it as a
@@ -3777,6 +4114,7 @@ def _translate_met(met_dict: dict, result: dict) -> None:
             "still works; this mixes the two.)"
         )
     _set_met_mode(met_dict.get("type"), result)
+    _translate_alpha_fe_evolving(met_dict, result)
 
     # ``met_bin_edges_log_yr`` is a structural setting (array of bin edges in
     # log Gyr) that only applies to metallicity-history modes (bins, bins_continuity).
@@ -3789,6 +4127,38 @@ def _translate_met(met_dict: dict, result: dict) -> None:
         _validate_met_bin_edges(met_type, met_dict["met_bin_edges_log_yr"])
         _validate_met_ladder_keys(met_type, met_dict, len(met_dict["met_bin_edges_log_yr"]) - 1)
         result["met_bin_edges_log_yr"] = met_dict["met_bin_edges_log_yr"]
+
+
+def _translate_alpha_fe_evolving(met_dict: dict, result: dict) -> None:
+    """Route ``met={'alpha_fe_evolving': True, 'alpha_fe_old': ..., 'alpha_fe_young': ...}``.
+
+    The flag swaps the scalar ``met_alpha_fe`` for the pair ``met_alpha_fe_old`` (oldest
+    stars) and ``met_alpha_fe_young`` (present day), #2250. The two spellings are exclusive
+    and are refused by name when mixed; the pair is refused without the flag.
+
+    Raises
+    ------
+    ValueError
+        If the flag is not a bool, if ``alpha_fe`` and ``alpha_fe_evolving`` are both given,
+        or if ``alpha_fe_old`` / ``alpha_fe_young`` appear without the flag set to True.
+    """
+    evolving = met_dict.get("alpha_fe_evolving", False)
+    if not isinstance(evolving, bool):
+        raise ValueError(f"met['alpha_fe_evolving'] must be True or False, not {evolving!r}.")
+    pair = [k for k in ("alpha_fe_old", "alpha_fe_young") if k in met_dict]
+    if evolving:
+        if "alpha_fe" in met_dict:
+            raise ValueError(
+                "met group: 'alpha_fe' (a scalar [alpha/Fe]) and 'alpha_fe_evolving': True "
+                "are exclusive. Give alpha_fe_old and alpha_fe_young for a per-age ramp, or "
+                "alpha_fe for one [alpha/Fe] at every age."
+            )
+        result["alpha_fe_evolving"] = True
+    elif pair:
+        raise ValueError(
+            f"met group: {pair} need 'alpha_fe_evolving': True; without it the model has a "
+            "single scalar met_alpha_fe, so give alpha_fe instead."
+        )
 
 
 def _set_met_mode(met_mode, result: dict) -> None:
@@ -4043,7 +4413,9 @@ def _translate_age_binned(dust_atten_dict: dict, result: dict) -> None:
     if law_neb is not None:
         valid_laws = _valid_dust_laws()
         if law_neb not in valid_laws:
-            raise _unknown_name_error("dust law", law_neb, valid_laws, keyword="law_neb")
+            raise _unknown_name_error(
+                "dust law", law_neb, _slot_laws(valid_laws, diffuse=False), keyword="law_neb"
+            )
         result["dust_law_neb"] = law_neb
     declared = AgeBinnedDustComponent(
         config=AgeBinnedDustComponentConfig(
@@ -4295,6 +4667,61 @@ def _own_screen_keys_given(dust_atten_dict: dict, dust_type: str) -> list[str]:
     return [k for k in dust_atten_dict if k in names]
 
 
+_NATIVE_DEPTH_KEYS = ("tau_bc", "tau_diff", "dust_tau_bc", "dust_tau_diff")
+_TAUV_MU_KEYS = ("tau_v", "mu", "dust_tau_v", "dust_mu")
+
+
+def _translate_parameterization(dust_atten_dict: dict, result: dict, dust_type: str) -> str:
+    """Resolve the screen-depth parameterization of a dust_attenuation block (#3176).
+
+    ``'tau_bc_diff'`` (default) declares the native birth-cloud / diffuse pair;
+    ``'tauv_mu'`` declares ``tau_v`` and ``mu`` instead. Only ``two_component``
+    reads it. Refuses a native depth key under ``tauv_mu`` and a tauv_mu key
+    under the native choice, so a block never names both descriptions.
+
+    Returns the resolved parameterization and writes it to ``result`` when it is
+    set on a two_component block.
+    """
+    from tengri.components.dust._params import DUST_PARAMETERIZATIONS
+
+    tauv_mu_given = [k for k in _TAUV_MU_KEYS if k in dust_atten_dict]
+    if "parameterization" not in dust_atten_dict:
+        if dust_type == "two_component" and tauv_mu_given:
+            raise ValueError(
+                f"dust_attenuation {tauv_mu_given} needs parameterization='tauv_mu' (got the "
+                f"native tau_bc/tau_diff pair). Set parameterization='tauv_mu', or give "
+                f"tau_bc and tau_diff instead."
+            )
+        return "tau_bc_diff"
+    value = dust_atten_dict["parameterization"]
+    if dust_type != "two_component":
+        raise ValueError(
+            f"dust_attenuation 'parameterization' is a two_component setting (got "
+            f"type={dust_type!r}); drop 'parameterization'."
+        )
+    if value not in DUST_PARAMETERIZATIONS:
+        raise ValueError(
+            f"dust_attenuation['parameterization'] must be one of {DUST_PARAMETERIZATIONS}; "
+            f"got {value!r}."
+        )
+    native_given = [k for k in _NATIVE_DEPTH_KEYS if k in dust_atten_dict]
+    if value == "tauv_mu" and native_given:
+        raise ValueError(
+            f"dust_attenuation parameterization='tauv_mu' declares the total V-band depth "
+            f"and the diffuse fraction, not {native_given}. Give tau_v and mu instead, "
+            f"where tau_v = tau_bc + tau_diff and mu = tau_diff / (tau_bc + tau_diff); "
+            f"or drop parameterization='tauv_mu' to keep tau_bc and tau_diff."
+        )
+    if value == "tau_bc_diff" and tauv_mu_given:
+        raise ValueError(
+            f"dust_attenuation {tauv_mu_given} needs parameterization='tauv_mu' (got the "
+            f"native tau_bc/tau_diff pair). Set parameterization='tauv_mu', or give "
+            f"tau_bc and tau_diff instead."
+        )
+    result["dust_parameterization"] = value
+    return value
+
+
 def _translate_dust_attenuation(dust_atten_dict: dict, result: dict) -> None:
     """Translate dust_attenuation group to dust_model and law settings.
 
@@ -4436,6 +4863,7 @@ def _translate_dust_attenuation(dust_atten_dict: dict, result: dict) -> None:
         )
 
     result["dust_model"] = dust_type
+    parameterization = _translate_parameterization(dust_atten_dict, result, dust_type)
 
     # age_binned (#2528): N independent screens, each its own law and age
     # window. Its parameter set is a per-build variable (one dust_tau_i per
@@ -4443,6 +4871,14 @@ def _translate_dust_attenuation(dust_atten_dict: dict, result: dict) -> None:
     # law-XOR-law_bc/law_diff machinery below, which is two_component/
     # single_component-specific.
     if dust_type == "age_binned":
+        refuse_diffuse_only_law(
+            dust_atten_dict.get("law_neb"), key="law_neb", dust_model=dust_type
+        )
+        for _screen in dust_atten_dict.get("screens") or ():
+            if isinstance(_screen, dict):
+                refuse_diffuse_only_law(
+                    _screen.get("law"), key="screens[...]['law']", dust_model=dust_type
+                )
         _translate_age_binned(dust_atten_dict, result)
         _translate_age_split_and_lyc_keys(dust_atten_dict, result)
         return
@@ -4611,7 +5047,9 @@ def _translate_dust_attenuation(dust_atten_dict: dict, result: dict) -> None:
     # give, because noll09 has no slope to set. Demanding one there and then
     # refusing it as unread (#2185) would leave no spelling that parses.
     if dust_type == "two_component" and not ({"all_params", "*"} & set(dust_atten_dict)):
-        for stem in ("tau", *OVERRIDE_STEMS):
+        # Under tauv_mu the depth is tau_v + mu, not a tau_bc/tau_diff pair (#3176).
+        _pair_stems = OVERRIDE_STEMS if parameterization == "tauv_mu" else ("tau", *OVERRIDE_STEMS)
+        for stem in _pair_stems:
             bc, diff = f"{stem}_bc", f"{stem}_diff"
             has_bc = dust_atten_dict.get(bc) is not None
             has_diff = dust_atten_dict.get(diff) is not None
@@ -4647,7 +5085,9 @@ def _translate_dust_attenuation(dust_atten_dict: dict, result: dict) -> None:
                 f"'law': 'calzetti', 'tau_v': ...}}"
             )
         if dust_law not in valid_laws:
-            raise _unknown_name_error("dust law", dust_law, valid_laws, keyword="law")
+            raise _unknown_name_error(
+                "dust law", dust_law, _slot_laws(valid_laws, diffuse=False), keyword="law"
+            )
         # Store law on both _bc and _diff for consistency (single screen)
         result["dust_law_bc"] = dust_law
         result["dust_law_diff"] = dust_law
@@ -4699,19 +5139,34 @@ def _translate_dust_attenuation(dust_atten_dict: dict, result: dict) -> None:
         # Resolve to the two-screen form
         if has_law:
             if dust_law not in valid_laws:
-                raise _unknown_name_error("dust law", dust_law, valid_laws, keyword="law")
+                raise _unknown_name_error(
+                    "dust law", dust_law, _slot_laws(valid_laws, diffuse=False), keyword="law"
+                )
             result["dust_law_bc"] = dust_law
             result["dust_law_diff"] = dust_law
         else:
             # Both law_bc and law_diff are given (already checked above)
             if dust_law_bc not in valid_laws:
-                raise _unknown_name_error("dust law", dust_law_bc, valid_laws, keyword="law_bc")
+                raise _unknown_name_error(
+                    "dust law",
+                    dust_law_bc,
+                    _slot_laws(valid_laws, diffuse=False),
+                    keyword="law_bc",
+                )
             if dust_law_diff not in valid_laws:
                 raise _unknown_name_error(
-                    "dust law", dust_law_diff, valid_laws, keyword="law_diff"
+                    "dust law",
+                    dust_law_diff,
+                    _slot_laws(valid_laws, diffuse=True),
+                    keyword="law_diff",
                 )
             result["dust_law_bc"] = dust_law_bc
             result["dust_law_diff"] = dust_law_diff
+
+    # Diffuse-only laws (#3178): chevallard13 is legal only as law_diff.
+    refuse_diffuse_only_law(dust_law, key="law", dust_model=dust_type)
+    refuse_diffuse_only_law(dust_law_bc, key="law_bc", dust_model=dust_type)
+    refuse_diffuse_only_law(dust_law_neb, key="law_neb", dust_model=dust_type)
 
     # law_neb: optional per-screen override for nebular birth cloud. None -> inherit dust_law_bc
     if dust_law_neb is not None:
@@ -5135,6 +5590,13 @@ def _translate_neb(neb_dict: dict, result: dict) -> None:
             from tengri.components.nebular.ionizing_spectrum import validate_lyc_max_age_yr
 
             result["cue_lyc_max_age_yr"] = validate_lyc_max_age_yr(neb_dict["lyc_max_age_yr"])
+        # Highest Balmer level appended above Cue's last native line (H10): None or 10-50.
+        if "balmer_series_n_max" in neb_dict:
+            from tengri.components.nebular._balmer_series import validate_balmer_series_n_max
+
+            result["cue_balmer_series_n_max"] = validate_balmer_series_n_max(
+                neb_dict["balmer_series_n_max"]
+            )
         # Opt-in: publish the line share of the Cue SED, so a spectrum can be
         # predicted without the nebular lines (Spectroscopy(nebular_lines=False)).
         if "publish_line_fraction" in neb_dict:
@@ -5155,6 +5617,16 @@ def _translate_neb(neb_dict: dict, result: dict) -> None:
         # cloudy/mappings/mappings_agn read it.
         if "grid" in neb_dict:
             result["nebular_cb19_grid_path"] = str(neb_dict["grid"])
+    elif neb_type == "gutkin16":
+        result["nebular"] = "gutkin16"
+        # Pass only what the user wrote; Parameters holds the defaults (mup=100,
+        # continuum="analytic", the packaged data/gutkin16_grid.h5).
+        if "grid" in neb_dict:
+            result["nebular_gutkin16_grid_path"] = str(neb_dict["grid"])
+        if "mup" in neb_dict:
+            result["nebular_gutkin16_mup"] = neb_dict["mup"]
+        if "continuum" in neb_dict:
+            result["nebular_gutkin16_continuum"] = neb_dict["continuum"]
     elif neb_type == "mappings":
         result["nebular"] = "mappings"
         # Pass only what the user explicitly wrote; constructor defaults are the
@@ -5192,7 +5664,8 @@ def _translate_shock(shock_dict: dict, result: dict) -> None:
 
     - ``norm``: ``"frac"`` (relative to the galaxy Halpha, default) or
       ``"lhalpha"`` (absolute ``shock_log_lhalpha``).
-    - ``abundance``: MAPPINGS abundance set (``"solar"``, ``"2xsolar"``, …).
+    - ``abundance``: MAPPINGS abundance set (``"solar"``, ``"2xsolar"``, …), or
+      ``"allen2008"`` for the hardcoded Allen+2008 Table 5 (no grid file needed).
     - ``component``: ``"shock"`` | ``"precursor"`` | ``"combined"``.
 
     Per-parameter overrides (``frac``, ``log_lhalpha``, ``velocity``,
@@ -5545,6 +6018,62 @@ _RADIO_AGN_PARAMS_BY_MODEL: dict[str, frozenset[str]] = {
 _RADIO_AGN_READS_BY_MODEL: dict[str, frozenset[str]] = {
     model: names | {"radio_log_nu_cut"} for model, names in _RADIO_AGN_PARAMS_BY_MODEL.items()
 }
+#: The FLAT ``radio`` group's parameters each star-forming mode reads through its own
+#: FIRRC term (``radio_q_ir``, ``radio_alpha_sf``), measured with explicit priors on
+#: HEAD (2026-12-11, $JOB/tmp/fix3750/measure.py). Beside :data:`_RADIO_SF_PARAMS_BY_MODE`,
+#: which holds the *nested* ``radio.sf`` names (FIRRC coefficients) and is a different fact.
+#: ``bell2003_split`` reads ``q_ir`` alone: its thermal law is the split's own.
+#: The free-free pair ``radio_T_e`` / ``radio_alpha_ff`` is not per mode; it is read
+#: whenever the free-free term is on (:func:`_radio_flat_reads`).
+_RADIO_FLAT_SF_PARAMS_BY_MODE: dict[str, frozenset[str]] = {
+    "bell2003": frozenset({"radio_q_ir", "radio_alpha_sf"}),
+    "bell2003_split": frozenset({"radio_q_ir"}),
+    "delvecchio2021": frozenset(),
+    "mccheyne2022": frozenset(),
+    "none": frozenset(),
+}
+#: The free-free pair, read when the free-free term is on (the ``radio_freefree`` term and
+#: the thermal reference of the q-calibrated modes both take them).
+_RADIO_FLAT_FREEFREE_PARAMS: frozenset[str] = frozenset({"radio_T_e", "radio_alpha_ff"})
+
+
+def _radio_flat_reads(
+    sfr_mode: str | None, include_freefree: bool | None = None
+) -> frozenset[str]:
+    """The flat ``radio`` parameters a star-forming mode reads, with the free-free switch set.
+
+    Parameters
+    ----------
+    sfr_mode : str or None
+        The selected star-forming mode (``radio_sfr_mode``); ``None`` reads nothing.
+    include_freefree : bool or None
+        The user's ``sf.freefree`` setting, resolved as the component resolves it:
+        :class:`~tengri.components.radio.component.RadioSEDComponentConfig` maps ``None``
+        to on, except ``bell2003_split``, which forces it off.
+
+    Returns
+    -------
+    frozenset of str
+        Full ``radio_*`` names the mode reads.
+
+    Notes
+    -----
+    Through the grammar ``q_is_total`` equals the resolved ``include_freefree``
+    (``forward/component_factory.py``, the ``q_is_total=`` argument), so the thermal
+    reference and the free-free term switch together. The grammar has no key that sets
+    ``q_is_total`` on its own, so no other cell is reachable from the grammar.
+    """
+    if sfr_mode is None:
+        return frozenset()
+    from tengri.components.radio.component import RadioSEDComponentConfig
+
+    resolved = RadioSEDComponentConfig(
+        sfr_mode=sfr_mode, include_freefree=include_freefree
+    ).include_freefree
+    reads = _RADIO_FLAT_SF_PARAMS_BY_MODE.get(sfr_mode, frozenset())
+    return reads | _RADIO_FLAT_FREEFREE_PARAMS if resolved else reads
+
+
 #: X-ray corona params that only *some* models read. ``XRaySEDComponent`` picks
 #: one of two argument lists on ``config.model``: the ``lopez24`` corona passes
 #: ``alpha_irx`` (the 12um -> L_X ratio) and no ``delta_alpha_ox``; every other
@@ -5573,39 +6102,80 @@ _RADIO_AGN_READS_BY_MODEL: dict[str, frozenset[str]] = {
 #: So every entry now lists what its model reads in full, rather than only the
 #: names unique to it. Omission no longer means "shared", it means "not read",
 #: which is what the narrowing needs to be able to say.
-_XRAY_PARAMS_BY_MODEL: dict[str, frozenset[str]] = {
-    "lopez24": frozenset(
-        {
-            "xray_alpha_irx",
-            "xray_E_cut",
-            "xray_gamma_agn",
-            "xray_log_nh",
-            "xray_det_hmxb",
-            "xray_det_lmxb",
-        }
-    ),
-    # Aird+2015 XRB scaling: the Fragos+2013 offsets, and no corona.
-    "xray_aird": frozenset({"xray_det_hmxb", "xray_det_lmxb"}),
-    # The alpha_ox corona and nothing else: no XRB channel, so the Fragos+2013
-    # offsets are genuinely unread here, and no N_H screen.
+#: The X-ray parameters each model reads WITH NO AGN in the build, the binary side:
+#: the HMXB and LMXB photon indices and the Fragos+2013 XRB offsets. Measured with
+#: explicit priors under ``simple``, ``yang20``, ``lopez24`` and ``xray_aird`` (the
+#: indices are Fixed by default, so only an explicit prior or the wildcard reaches
+#: them). ``agn_xray_corona`` builds its own component with no XRB channel, so it has
+#: no binary side at all (measured: every parameter unread with no AGN).
+_XRAY_BINARY_PARAMS_BY_MODEL: dict[str, frozenset[str]] = {
+    "agn_xray_corona": frozenset(),
+}
+_XRAY_DEFAULT_BINARY_PARAMS: frozenset[str] = frozenset(
+    {"xray_gamma_hmxb", "xray_gamma_lmxb", "xray_det_hmxb", "xray_det_lmxb"}
+)
+#: The X-ray parameters each model reads only WHEN an AGN is in the build, the
+#: corona (AGN) side. ``lopez24`` reads ``alpha_irx`` (the 12 um ratio) instead of
+#: ``alpha_ox``. ``xray_aird`` has no corona. ``xray_a1`` / ``xray_a2`` are the
+#: yang20 anisotropy coefficients (#2661).
+_XRAY_AGN_PARAMS_BY_MODEL: dict[str, frozenset[str]] = {
+    "lopez24": frozenset({"xray_alpha_irx", "xray_E_cut", "xray_gamma_agn", "xray_log_nh"}),
+    "xray_aird": frozenset(),
     "agn_xray_corona": frozenset({"xray_gamma_agn", "xray_E_cut", "xray_delta_alpha_ox"}),
 }
-#: What the shared ``XRaySEDComponent`` corona reads on its non-``lopez24``
-#: branch (``yang20`` / ``simple`` / ``agn_xray_corona``, which all resolve to
-#: it). ``xray_alpha_irx`` is absent because only the lopez24 branch reads it.
-#: ``xray_a1`` / ``xray_a2`` are the yang20 anisotropy coefficients (#2661).
-_XRAY_DEFAULT_MODEL_PARAMS: frozenset[str] = frozenset(
+_XRAY_DEFAULT_AGN_PARAMS: frozenset[str] = frozenset(
     {
         "xray_delta_alpha_ox",
         "xray_E_cut",
         "xray_gamma_agn",
         "xray_log_nh",
-        "xray_det_hmxb",
-        "xray_det_lmxb",
         "xray_a1",
         "xray_a2",
     }
 )
+#: Every X-ray parameter each model reads, with an AGN in the build (the union of the two
+#: sides above). Derived, so a name is written once per side.
+_XRAY_PARAMS_BY_MODEL: dict[str, frozenset[str]] = {
+    model: _XRAY_BINARY_PARAMS_BY_MODEL.get(model, _XRAY_DEFAULT_BINARY_PARAMS)
+    | _XRAY_AGN_PARAMS_BY_MODEL.get(model, _XRAY_DEFAULT_AGN_PARAMS)
+    for model in _XRAY_BINARY_PARAMS_BY_MODEL.keys() | _XRAY_AGN_PARAMS_BY_MODEL.keys()
+}
+#: The default-model reads (the shared ``XRaySEDComponent`` corona: ``yang20`` /
+#: ``simple``): ``xray_alpha_irx`` is absent because only the lopez24 branch reads it.
+_XRAY_DEFAULT_MODEL_PARAMS: frozenset[str] = _XRAY_DEFAULT_BINARY_PARAMS | _XRAY_DEFAULT_AGN_PARAMS
+
+
+def _xray_reads(
+    model: str | None, *, agn_present: bool, alpha_ox_mode: str = "delta"
+) -> frozenset[str]:
+    """The X-ray parameters ``model`` reads, with or without an AGN in the build.
+
+    Parameters
+    ----------
+    model : str or None
+        The selected X-ray corona model.
+    agn_present : bool
+        Whether the build contains an AGN. With none, the corona term is zero and
+        only the binary side is read.
+    alpha_ox_mode : str, optional
+        ``"delta"`` (Just+2007 offset) or ``"absolute"``; selects which alpha_ox
+        declaration the Just+2007 corona reads (#2661). Only matters with an AGN.
+
+    Returns
+    -------
+    frozenset of str
+        Full ``xray_*`` names the model reads.
+    """
+    binary = _XRAY_BINARY_PARAMS_BY_MODEL.get(model, _XRAY_DEFAULT_BINARY_PARAMS)
+    if not agn_present:
+        return binary
+    reads = binary | _XRAY_AGN_PARAMS_BY_MODEL.get(model, _XRAY_DEFAULT_AGN_PARAMS)
+    if model in _XRAY_ALPHA_OX_MODELS:
+        alpha_ox_read = "xray_alpha_ox" if alpha_ox_mode == "absolute" else "xray_delta_alpha_ox"
+        reads = (reads - _XRAY_ALPHA_OX_PARAMS) | {alpha_ox_read}
+    return reads
+
+
 #: The two ways to declare the yang20 corona's alpha_ox (#2661): the offset from the
 #: Just+2007 relation, or the absolute value. Exactly one is read, chosen by the
 #: group's keys (``xray_alpha_ox_mode``), never both.
@@ -5648,18 +6218,19 @@ _RADIO_SF_PARAM_NAMES: frozenset[str] = frozenset().union(*_RADIO_SF_PARAMS_BY_M
 _RADIO_AGN_PARAM_NAMES: frozenset[str] = frozenset().union(*_RADIO_AGN_READS_BY_MODEL.values())
 
 
-#: Valid laws for the MW foreground screen (#297). Only the closed-form
-#: laws that take a single ``R_V`` parameter are usable as a foreground
-#: screen: host-dust laws with two free knobs (slope, bump, ...) would
-#: collide with the host ``dust`` block's parameter prefix.
-_VALID_FOREGROUND_LAWS = frozenset({"cardelli"})
+#: Valid laws for the MW foreground screen (#297), derived from the dispatch
+#: table :data:`FOREGROUND_LAWS` that :func:`foreground_transmission` evaluates.
+#: Only the closed-form laws that take a single ``R_V`` parameter are in that
+#: table: host-dust laws with two free knobs (slope, bump, ...) would collide
+#: with the host ``dust`` block's parameter prefix.
+_VALID_FOREGROUND_LAWS = frozenset(FOREGROUND_LAWS)
 
 #: Laws the AGN attenuation-stage block actually implements. One entry, and that
 #: is the honest count: ``components/agn/reddening.py`` imports ``prevot_smc``
 #: and applies it unconditionally, so the block is single-curve by construction
 #: -- its own name (``smc_prevot``) and its E(B-V) parameter's description say so.
 #:
-#: This was validated against ``DUST_LAWS`` (22 entries) with every accepted
+#: This was validated against ``DUST_LAWS`` (23 entries) with every accepted
 #: name mapped to the same block, so ``agn={'atten': {'law': 'calzetti'}}`` was
 #: validated, accepted, and silently given the Prevot SMC curve. Measured: five
 #: distinct law names produced bit-identical SEDs at E(B-V)=0.4, while the same
@@ -5808,13 +6379,21 @@ _AGN_SUBBLOCK_KEYS = frozenset({"disc", "torus", "nlr", "blr", "feii", "atten", 
 # group still reads this table alone for both.
 _GROUP_STRUCTURAL_KEYS: dict[str, frozenset[str]] = {
     "sfh": frozenset(
-        {"type", "*", "all_params", "bin_edges_gyr", "age_kernel", "field_centering"}
+        {
+            "type",
+            "*",
+            "all_params",
+            "bin_edges_gyr",
+            "age_kernel",
+            "field_centering",
+            "coordinates",
+        }
     ),
     # ``met`` is the parallel of ``sfh``: both describe the stellar population's
     # history, and both select a model with ``type`` like every other group
     # (#1720). It replaces ``met={'type': ...}`` (#311) outright: two
     # spellings of one setting is the maintenance cost this removes.
-    "met": frozenset({"type", "*", "all_params", "met_bin_edges_log_yr"}),
+    "met": frozenset({"type", "*", "all_params", "met_bin_edges_log_yr", "alpha_fe_evolving"}),
     "dust_attenuation": frozenset(
         {
             "type",
@@ -5856,6 +6435,9 @@ _GROUP_STRUCTURAL_KEYS: dict[str, frozenset[str]] = {
             # Evaluation order of the two-component age mixture ('per_node' |
             # 'grouped'); same model either way. Two-component only.
             "age_mixture",
+            # Screen-depth parameterization (#3176): 'tau_bc_diff' (default) or
+            # 'tauv_mu' (tau_v and mu in place of tau_bc/tau_diff). Two-component only.
+            "parameterization",
             # Young/old split: birth-cloud dispersal age [yr] (two_component) and
             # the dispersal width [dex] of every age edge (0 = hard step). Static.
             "t_birth_yr",
@@ -5893,7 +6475,7 @@ _GROUP_STRUCTURAL_KEYS: dict[str, frozenset[str]] = {
         }
     ),
     # "grid" is NOT here (#2220 follow-up): it is legal only for the neb
-    # types that read it ("cloudy", "cb19", "mappings", "mappings_agn"),
+    # types that read it ("cloudy", "cb19", "gutkin16", "mappings", "mappings_agn"),
     # added per-type via _NEB_TYPE_SPECIFIC_KEYS (defined below this table) in
     # _validate_user_keys so a type that never reads it (cue, ssp, none)
     # raises instead of silently dropping the path.
@@ -5960,7 +6542,12 @@ _GROUP_STRUCTURAL_KEYS = {
 _NEB_TYPE_SPECIFIC_KEYS: dict[str, frozenset[str]] = {
     "cloudy": frozenset({"grid"}),
     "cb19": frozenset({"grid"}),
-    "cue": frozenset({"nitrogen", "lyc_max_age_yr", "publish_line_fraction"}),
+    # "gutkin16": the grid path, the upper mass cutoff (100 or 300) and the
+    # continuum switch. ``mup`` and ``continuum`` are not read by any other type.
+    "gutkin16": frozenset({"grid", "mup", "continuum"}),
+    "cue": frozenset(
+        {"nitrogen", "lyc_max_age_yr", "balmer_series_n_max", "publish_line_fraction"}
+    ),
     # "mappings" (stellar): grid plus its own model/density/warning knobs.
     "mappings": frozenset({"model", "density", "ionizing_source_warning", "grid"}),
     # "mappings_agn": grid plus density/warning, but NOT model (5D AGN grid
@@ -6027,6 +6614,9 @@ _STRUCTURAL_ROUNDTRIP: dict[str, tuple[_Structural, ...]] = {
         # met={} entry is never forced onto call sites that diff against
         # from_groups.
         _Structural("type", "met_mode", "delta"),
+        # Per-age [alpha/Fe] ramp (#2250): the boolean that replaces the scalar
+        # ``alpha_fe`` with ``alpha_fe_old`` / ``alpha_fe_young`` in this group.
+        _Structural("alpha_fe_evolving", "alpha_fe_evolving", False),
         # Bin edges [log Gyr] for metallicity-history modes (bins, bins_continuity).
         # None falls back to _DEFAULT_MET_BIN_EDGES_LOG_YR. Only valid for types that
         # use lookback-time bins for metallicity history.
@@ -6070,7 +6660,13 @@ _STRUCTURAL_ROUNDTRIP: dict[str, tuple[_Structural, ...]] = {
         ),
         _Structural("shock_screen", "dust_shock_screen", "diffuse", only_types=("two_component",)),
         _Structural("agn_screen", "dust_agn_screen", "none", only_types=("two_component",)),
-        _Structural("age_mixture", "dust_age_mixture", "per_node", only_types=("two_component",)),
+        _Structural("age_mixture", "dust_age_mixture", "grouped", only_types=("two_component",)),
+        _Structural(
+            "parameterization",
+            "dust_parameterization",
+            "tau_bc_diff",
+            only_types=("two_component",),
+        ),
         # Per-component law-parameter overrides (slope/bump_strength/delta/Rv x
         # bc/diff/neb), the Lyman flags and the law keys are emitted by
         # _add_structural_settings / _emit_declared_structural, not by this table.
@@ -6103,6 +6699,12 @@ _STRUCTURAL_ROUNDTRIP: dict[str, tuple[_Structural, ...]] = {
         _Structural("nitrogen", "cue_nitrogen", "absolute", only_types=("cue",)),
         _Structural("lyc_max_age_yr", "cue_lyc_max_age_yr", "all", only_types=("cue",)),
         _Structural(
+            "balmer_series_n_max",
+            "cue_balmer_series_n_max",
+            BALMER_SERIES_N_MAX_DEFAULT,
+            only_types=("cue",),
+        ),
+        _Structural(
             "publish_line_fraction", "cue_publish_line_fraction", False, only_types=("cue",)
         ),
         _Structural(
@@ -6123,6 +6725,13 @@ _STRUCTURAL_ROUNDTRIP: dict[str, tuple[_Structural, ...]] = {
         # (#2220) had just wired in: parse_groups(**spec.to_groups()) reverted
         # a cb19 model to the packaged default grid with no error.
         _Structural("grid", "nebular_cb19_grid_path", None, only_types=("cb19",)),
+        # Gutkin+2016 structural selectors. Only read when type is 'gutkin16', so a
+        # cb19 or cloudy spec never emits them.
+        _Structural("grid", "nebular_gutkin16_grid_path", None, only_types=("gutkin16",)),
+        _Structural("mup", "nebular_gutkin16_mup", 100.0, only_types=("gutkin16",)),
+        _Structural(
+            "continuum", "nebular_gutkin16_continuum", "analytic", only_types=("gutkin16",)
+        ),
     ),
     "shock": (
         _Structural("norm", "shock_norm", "frac"),
@@ -6333,13 +6942,17 @@ _PARAM_NAMES_LIST_THRESHOLD: int = 12
 #: is an "Unknown key"); these two did not, because their partition is wide
 #: enough to contain the foreign name.
 #:
-#: The accepted set is derived from :func:`_dust_wildcard_scopes`, which is also
-#: what :func:`_wildcard_scopes` gives these two groups, so the validator and the
-#: ``all_params`` wildcard cannot drift apart: a key this validator accepts is a
-#: key that wildcard would free. :func:`parameters_to_groups` narrows what it
-#: emits by the same scope, so a spec round-trips through a dict this validator
-#: accepts.
-_VARIANT_SCOPED_KEY_GROUPS: frozenset[str] = frozenset({"dust_attenuation", "dust_emission"})
+#: The accepted set is derived from the variant scope :func:`_wildcard_scopes` gives
+#: these groups (:func:`_dust_wildcard_scopes` for the two dust groups,
+#: :func:`_radio_xray_wildcard_scopes` for the flat ``radio`` and ``xray`` groups),
+#: so the validator and the ``all_params`` wildcard cannot drift apart: a key this
+#: validator accepts is a key that wildcard would free. :func:`parameters_to_groups`
+#: narrows what it emits by the same scope (:func:`_spec_variant_scopes`), so a spec
+#: round-trips through a dict this validator accepts. ``radio.agn`` is validated
+#: separately against :func:`_radio_agn_reads`.
+_VARIANT_SCOPED_KEY_GROUPS: frozenset[str] = frozenset(
+    {"dust_attenuation", "dust_emission", "radio", "xray"}
+)
 
 
 def _variant_scoped_param_names(
@@ -6428,6 +7041,13 @@ def _variant_scoped_param_names(
             return law is not None and short_to_full(stem) in _law_shape_params(law)
 
         shared = {name for name in shared if name not in per_screen or _screen_law_reads(name)}
+        # Naming a flat parameter explicitly is accepted whenever a selected law reads it,
+        # including the opt-in bump that the wildcard scope leaves out.
+        explicit_reads = frozenset().union(
+            *(_law_shape_params(law) for law in _selected_dust_laws(structural_params)),
+            frozenset(),
+        )
+        shared = shared | (owned & explicit_reads)
 
     return frozenset(set(scope) | shared)
 
@@ -6448,8 +7068,17 @@ def _variant_selection_text(group: str, structural_params: Parameters) -> str:
         e.g. ``"type 'casey2012'"`` or
         ``"type 'two_component' with law_bc='calzetti', law_diff='power_law'"``.
     """
+    agn_clause = (
+        ""
+        if _agn_in_build(getattr(structural_params, "agn_model", None))
+        else (" with no AGN in the model")
+    )
     if group == "radio.agn":
-        return f"type {structural_params.radio_agn_model!r}"
+        return f"type {structural_params.radio_agn_model!r}{agn_clause}"
+    if group == "radio":
+        return f"sf type {structural_params.radio_sfr_mode!r}"
+    if group == "xray":
+        return f"type {structural_params.xray_model!r}{agn_clause}"
     if group == "dust_emission":
         return f"type {structural_params.dust_emission!r}"
     model = getattr(structural_params, "dust_model", None)
@@ -6511,6 +7140,13 @@ def _reject_foreign_variant_keys(
     many = len(foreign) > 1
     noun, verb, pronoun = ("keys", "are", "them") if many else ("key", "is", "it")
     offending = ", ".join(repr(k) for k in foreign)
+    if _keys_need_an_agn(group, foreign, structural_params):
+        raise ParameterError(
+            f"{offending} {verb} read only when an AGN is in the model, and this build has "
+            f"none, so writing {pronoun} here would be silently ignored. This {selection} "
+            f"accepts: {accepts} (either spelling, short or fully prefixed). Add an AGN "
+            f"(agn=...) to the model, or drop the {noun}."
+        )
     raise ParameterError(
         f"{offending} {verb} not read by the {group!r} {selection}, so writing {pronoun} "
         f"here would be silently ignored: the {noun} {'belong' if many else 'belongs'} to "
@@ -6526,6 +7162,32 @@ def _reject_foreign_variant_keys(
 _AGN_SELECTABLE_CATEGORIES: tuple[str, ...] = ("disc", "torus", "nlr", "blr", "feii", "atten")
 
 
+def _agn_sub_block_type(category: str, sub: Mapping) -> str | None:
+    """The block type a composable AGN sub-block resolves to, law form included.
+
+    The ``atten`` law form (``{'law': 'prevot_smc'}``) carries no ``'type'``; it lowers
+    to the ``smc_prevot`` block, the only one the law selects. Every other sub-block
+    resolves to its string ``'type'``, or ``None`` when it names none.
+
+    Parameters
+    ----------
+    category : str
+        Sub-block key, as in :data:`_AGN_SELECTABLE_CATEGORIES`.
+    sub : mapping
+        The user's sub-block dict.
+
+    Returns
+    -------
+    str or None
+        The block type, or ``None`` when the sub-block names none.
+    """
+    law = sub.get("law")
+    if category == "atten" and isinstance(law, str) and law in _VALID_AGN_ATTEN_LAWS:
+        return "smc_prevot"
+    block_type = sub.get("type")
+    return block_type if isinstance(block_type, str) else None
+
+
 def _agn_block_selection(agn_top: dict) -> dict[str, str]:
     """Category -> block type for each composable AGN sub-block dict that names a type.
 
@@ -6537,7 +7199,8 @@ def _agn_block_selection(agn_top: dict) -> dict[str, str]:
     Returns
     -------
     dict of str to str
-        The selected block type of every sub-block that declares a string ``'type'``.
+        The selected block type of every sub-block that names one: a string ``'type'``,
+        or the ``atten`` law form (:func:`_agn_sub_block_type`).
         A deprecated ``lines`` sub-block contributes its ``nlr`` and ``blr`` types,
         expanded by the grammar's own :func:`expand_lines_alias`. An explicit
         ``nlr`` / ``blr`` takes precedence; the grammar refuses the two together.
@@ -6547,8 +7210,9 @@ def _agn_block_selection(agn_top: dict) -> dict[str, str]:
     selection: dict[str, str] = {}
     for cat in _AGN_SELECTABLE_CATEGORIES:
         sub = agn_top.get(cat)
-        if isinstance(sub, dict) and isinstance(sub.get("type"), str):
-            selection[cat] = sub["type"]
+        block_type = _agn_sub_block_type(cat, sub) if isinstance(sub, dict) else None
+        if block_type is not None:
+            selection[cat] = block_type
     lines = agn_top.get("lines")
     if isinstance(lines, dict) and isinstance(lines.get("type"), str):
         try:
@@ -6621,8 +7285,8 @@ def _reject_inert_agn_subblock_keys(
         Naming the refused keys, the selected type, and the block types that do
         read each key.
     """
-    block_type = sub.get("type")
-    if not isinstance(block_type, str):
+    block_type = _agn_sub_block_type(category, sub)
+    if block_type is None:
         return
     group = f"agn.{category}"
     # The validator accepts, inside this sub-block, the short names the group
@@ -6702,14 +7366,40 @@ def _agn_registered_block_types(category: str) -> tuple[str, ...]:
     return tuple(sorted(AGN_BLOCKS.get(_AGN_CONSUMES_CATEGORY.get(category, category), {})))
 
 
+def _prefixed_names(keys: list[str], prefix: str) -> set[str]:
+    """Full names for ``keys`` written in either spelling (``E_cut`` or ``xray_E_cut``)."""
+    return {k if k.startswith(prefix) else f"{prefix}{k}" for k in keys}
+
+
+def _keys_need_an_agn(group: str, foreign: list[str], structural_params: Parameters) -> bool:
+    """Whether every rejected key is read only with an AGN, and the build has none.
+
+    Such a key gets the AGN-condition message rather than the "another variant" one,
+    which would be false: no variant of this group reads it without an AGN.
+    """
+    if _agn_in_build(getattr(structural_params, "agn_model", None)):
+        return False
+    wanted = _prefixed_names(foreign, "radio_" if group == "radio.agn" else "xray_")
+    if group == "radio.agn":
+        return bool(wanted)
+    if group == "xray":
+        model = structural_params.xray_model
+        with_agn = _xray_reads(model, agn_present=True) | _xray_reads(
+            model, agn_present=True, alpha_ox_mode="absolute"
+        )
+        without = _xray_reads(model, agn_present=False)
+        return bool(wanted) and wanted <= (with_agn - without)
+    return False
+
+
 def _laws_reading_hint(group: str, foreign: list[str]) -> str:
     """Name the laws (or radio AGN models) that read a key the selected one does not.
 
     Parameters
     ----------
     group : str
-        Group being validated; only ``"dust_attenuation"`` and ``"radio.agn"``
-        get a hint.
+        Group being validated; ``"dust_attenuation"``, ``"radio.agn"``, the flat
+        ``"radio"`` (star-forming modes) and ``"xray"`` (corona models) get a hint.
     foreign : list of str
         Rejected keys, in either spelling.
 
@@ -6727,10 +7417,31 @@ def _laws_reading_hint(group: str, foreign: list[str]) -> str:
     median curve at z and reads no slope or bump at all, and the answer a user
     wants is the name of the law that does, which is ``kriek_conroy``.
     """
+    noun = "keys" if len(foreign) > 1 else "key"
     if group == "radio.agn":
-        wanted = {k if k.startswith("radio_") else f"radio_{k}" for k in foreign}
+        wanted = _prefixed_names(foreign, "radio_")
         models = sorted(m for m, names in _RADIO_AGN_READS_BY_MODEL.items() if wanted & names)
-        noun = "keys" if len(foreign) > 1 else "key"
+        return f" Models that do read the {noun}: {', '.join(models)}." if models else ""
+    if group == "radio":
+        wanted = _prefixed_names(foreign, "radio_")
+        modes = sorted(
+            m
+            for m in _RADIO_FLAT_SF_PARAMS_BY_MODE
+            if wanted & _radio_flat_reads(m, include_freefree=None)
+        )
+        return f" Star-forming modes that do read the {noun}: {', '.join(modes)}." if modes else ""
+    if group == "xray":
+        wanted = _prefixed_names(foreign, "xray_")
+        models = sorted(
+            m
+            for m in _valid_xray_types()
+            if m != "none"
+            and wanted
+            & (
+                _xray_reads(m, agn_present=True)
+                | _xray_reads(m, agn_present=True, alpha_ox_mode="absolute")
+            )
+        )
         return f" Models that do read the {noun}: {', '.join(models)}." if models else ""
     if group != "dust_attenuation":
         return ""
@@ -6800,7 +7511,7 @@ def _validate_user_keys(
     agn_shared_names = _short_names_for_group("agn", param_partition)
 
     for top_key, top_val in kwargs.items():
-        if top_key in _TOP_LEVEL_SETTINGS:
+        if _is_top_level_setting(top_key):
             continue
         if top_key in _SEDMODEL_PASSTHROUGH:
             continue
@@ -6874,7 +7585,7 @@ def _validate_user_keys(
         # "grid" (#2220 follow-up) used to be legal for every type via the
         # base _GROUP_STRUCTURAL_KEYS["neb"] set, so neb={'type': 'cue',
         # 'grid': p} / {'type': 'ssp', ...} accepted the key and silently
-        # dropped it -- only "cloudy", "cb19", "mappings" and "mappings_agn"
+        # dropped it -- only "cloudy", "cb19", "gutkin16", "mappings" and "mappings_agn"
         # read it in _translate_neb. It is legal only for those four types
         # now, and the check just below refuses it by name for every other
         # type.
@@ -6908,6 +7619,16 @@ def _validate_user_keys(
                 )
 
             if (
+                "balmer_series_n_max" in top_val
+                and "balmer_series_n_max" not in neb_type_specific_keys
+            ):
+                raise ConfigError(
+                    f"neb 'balmer_series_n_max' is only available for type 'cue' (got "
+                    f"{neb_type!r}): it sets the highest Balmer level appended above Cue's "
+                    "last native line, H10, and the grid backends carry their own catalogs."
+                )
+
+            if (
                 "publish_line_fraction" in top_val
                 and "publish_line_fraction" not in neb_type_specific_keys
             ):
@@ -6922,7 +7643,7 @@ def _validate_user_keys(
                     f"Unknown key 'grid' in group 'neb': type {neb_type!r} does not "
                     "read a grid file, so the key would be silently ignored. "
                     "'grid' is only accepted when type is one of 'cloudy', 'cb19', "
-                    "'mappings', 'mappings_agn'."
+                    "'gutkin16', 'mappings', 'mappings_agn'."
                 )
 
         # A group whose parameter partition spans several structural variants
@@ -6937,9 +7658,16 @@ def _validate_user_keys(
                 # A user-registered subclass declares params the partition has
                 # never seen (#391); those stay accepted for the same reason
                 # they are accepted above.
-                accepted = _name_spellings(accepted_full) | _short_names_for_registered_type(
+                registered = _short_names_for_registered_type(
                     top_val.get("type") if isinstance(top_val.get("type"), str) else None
                 )
+                if top_key in ("radio", "xray"):
+                    # One rule for the radio and X-ray groups (#3750): a registered
+                    # component's declared names that the partition already owns are
+                    # governed by the variant scope, not re-admitted here. Otherwise
+                    # xray_aird's registered log_nh and gamma_agn bypass the scope.
+                    registered = registered - _name_spellings(param_partition)
+                accepted = _name_spellings(accepted_full) | registered
                 _reject_foreign_variant_keys(
                     top_key, top_val, accepted, accepted_full, param_names, structural_params
                 )
@@ -7041,8 +7769,9 @@ def _validate_user_keys(
                 if sub_name == "agn":
                     # A key some AGN radio model reads but the selected one does not
                     # (#2689): refused by name instead of silently ignored.
-                    read = _RADIO_AGN_READS_BY_MODEL.get(
-                        getattr(structural_params, "radio_agn_model", None)
+                    read = _radio_agn_reads(
+                        getattr(structural_params, "radio_agn_model", None),
+                        agn_present=_agn_in_build(getattr(structural_params, "agn_model", None)),
                     )
                     if read is not None:
                         _reject_foreign_variant_keys(
@@ -8259,7 +8988,7 @@ def _translate_agn(agn_dict: dict, result: dict) -> None:
                         f"agn={{'atten': {{'type': 'polar_dust', 'polar_ebv': 0.1}}}} "
                         f"to apply polar dust extinction (using Pei 1992 SMC curve)."
                     )
-                block_type = "smc_prevot"
+                block_type = _agn_sub_block_type(block_name, block_spec)
             else:
                 block_type = type_key
 
@@ -8455,7 +9184,9 @@ def _partition_by_group(
     partition = {}
 
     for name in all_param_names:
-        if name == "redshift" or name == "apply_igm":
+        if name in ("redshift", "apply_igm", "eline_aperture_frac") or name.startswith(
+            _ELINE_KINEMATIC_STEMS
+        ):
             partition[name] = "_toplevel"
         elif name.startswith("agn_"):
             if agn_flat:
@@ -8567,7 +9298,11 @@ def _dust_group_accepted_keys() -> frozenset[str]:
     structural = _GROUP_STRUCTURAL_KEYS["dust_attenuation"]
     # Gather the short forms of all dust attenuation parameters
     param_short_forms = frozenset()
-    for param_tuple in [_params.ATTENUATION_PARAMS, _params.SINGLE_COMPONENT_PARAMS]:
+    for param_tuple in [
+        _params.ATTENUATION_PARAMS,
+        _params.SINGLE_COMPONENT_PARAMS,
+        _params.TAUV_MU_PARAMS,
+    ]:
         param_short_forms |= frozenset(
             param.name[len("dust_") :] if param.name.startswith("dust_") else param.name
             for param in param_tuple
@@ -9158,7 +9893,9 @@ def parameters_to_groups(spec: Parameters) -> dict:
     #
     # The block emitted is ``met`` (#1720), which is the only spelling now:
     # ``met={'type': ...}``, the parallel of ``sfh={'type': ...}``.
-    use_met_block = getattr(spec, "met_mode", "delta") != "delta"
+    use_met_block = getattr(spec, "met_mode", "delta") != "delta" or bool(
+        getattr(spec, "alpha_fe_evolving", False)
+    )
     # A monolithic AGN model and the six sub-block selectors are mutually
     # exclusive surfaces: ``_translate_agn`` raises when a non-composable
     # ``agn['type']`` appears next to sub-block keys. So the moment the type is
@@ -9199,13 +9936,14 @@ def parameters_to_groups(spec: Parameters) -> dict:
             groups_dict[group] = []
         groups_dict[group].append(param_name)
 
-    # The two dust groups accept only the per-parameter keys their selected
+    # The variant-scoped groups accept only the per-parameter keys their selected
     # variant reads (:data:`_VARIANT_SCOPED_KEY_GROUPS`), so emitting the whole
     # partition writes a dict the parser refuses on the way back in. Narrow the
     # emitted list by the same scope the validator applies: a shape parameter no
-    # selected law names, or an engine knob the selected engine does not declare,
-    # carried no effect in the spec being emitted either.
-    dust_scopes = _dust_wildcard_scopes(spec, partition)
+    # selected law names, an engine knob the selected engine does not declare, a
+    # radio coefficient the selected mode does not read, or an X-ray corona term with
+    # no AGN, carried no effect in the spec being emitted either.
+    variant_scopes = _spec_variant_scopes(spec, partition)
 
     # Process each group
     for group_name in sorted(groups_dict.keys()):
@@ -9216,14 +9954,18 @@ def parameters_to_groups(spec: Parameters) -> dict:
                 group_name,
                 partition,
                 _GROUP_STRUCTURAL_KEYS.get(group_name, frozenset()),
-                dust_scopes,
+                variant_scopes,
                 spec,
             )
             if emittable is not None:
                 param_names = [name for name in param_names if name in emittable]
         elif group_name == "radio.agn":
-            # Same rule for the radio AGN jet: emit only what its model reads.
-            read = _RADIO_AGN_READS_BY_MODEL.get(getattr(spec, "radio_agn_model", None))
+            # Same rule for the radio AGN jet: emit only what its model reads, and
+            # nothing with no AGN in the build.
+            read = _radio_agn_reads(
+                getattr(spec, "radio_agn_model", None),
+                agn_present=_agn_in_build(getattr(spec, "agn_model", None)),
+            )
             if read is not None:
                 param_names = [name for name in param_names if name in read]
         elif group_name.startswith("agn.") and group_name != "agn":
@@ -9343,11 +10085,63 @@ def parameters_to_groups(spec: Parameters) -> dict:
     if "redshift" in spec.all_params:
         result["redshift"] = spec.get_distribution("redshift")
 
+    if "eline_aperture_frac" in spec.all_params:
+        aperture = spec.get_distribution("eline_aperture_frac")
+        if not (aperture.is_fixed and aperture.value == 1.0):
+            result["eline_aperture_frac"] = aperture
+
+    # Emission-line widths and offsets, default group and named kinematic groups
+    # (#3332). They default to Fixed(0.0); anything else is the user's choice and
+    # must survive the round trip, or a rebuilt model pins the lines at zero width.
+    for name in sorted(spec.all_params):
+        if name.startswith(_ELINE_KINEMATIC_STEMS):
+            dist = spec.get_distribution(name)
+            if not (dist.is_fixed and dist.value == 0.0):
+                result[name] = dist
+
     if spec.n_grid != 256:
         # Only include if non-default
         result["n_grid"] = spec.n_grid
 
-    return result
+    return _without_undeclared_met_scatter(result, spec)
+
+
+def _without_undeclared_met_scatter(result: dict, spec: Parameters) -> dict:
+    """Withhold an undeclared metallicity scatter from the emitted groups.
+
+    The scatter decides how a metallicity is read from the SSP grid: an undeclared
+    scatter is read node-exactly, a declared one through the lognormal kernel
+    (``_met_scatter_declared``). A flat spec lists every parameter explicitly, so
+    the untouched default would be emitted as a user ``Fixed`` and read back as a
+    declaration, which changes the photometry of the round-tripped model. The key
+    is withheld unless the spec declares it; the grammar then fills in the same
+    registry default the original carried.
+
+    Parameters
+    ----------
+    result : dict
+        Nested-dict output of :func:`parameters_to_groups`.
+    spec : Parameters
+        The spec the output was emitted from.
+
+    Returns
+    -------
+    dict
+        ``result`` with the ``logzsol_scatter`` key removed from its groups when
+        the scatter is undeclared, otherwise ``result`` unchanged.
+    """
+    from tengri.forward.sed_model import _met_scatter_declared
+
+    if _met_scatter_declared(spec):
+        return result
+    return {
+        key: (
+            {k: v for k, v in value.items() if k != "logzsol_scatter"}
+            if isinstance(value, dict)
+            else value
+        )
+        for key, value in result.items()
+    }
 
 
 @cache
@@ -9410,7 +10204,11 @@ def _extract_group_type(group_name: str, spec: Parameters) -> str | list[str] | 
         sfh_type = spec.mean_sfh_type
         # Normalize: if single-element list, return string
         if isinstance(sfh_type, list):
-            return sfh_type[0] if len(sfh_type) == 1 else sfh_type
+            sfh_type = sfh_type[0] if len(sfh_type) == 1 else sfh_type
+        # The young-fraction registry name is emitted as the continuity type with
+        # its coordinates key, so the grammar round-trips (#3139).
+        if sfh_type == _CONTINUITY_YOUNG_FRACTION:
+            return "continuity"
         return sfh_type
     elif group_name == "dust_attenuation":
         return spec.dust_model
@@ -9496,6 +10294,13 @@ def _add_structural_settings(group_name: str, group_output: dict, spec: Paramete
     grammar takes.
     """
     _emit_declared_structural(group_name, group_output, spec)
+
+    if group_name == "sfh":
+        sfh_type = spec.mean_sfh_type
+        if sfh_type == _CONTINUITY_YOUNG_FRACTION or (
+            isinstance(sfh_type, list) and _CONTINUITY_YOUNG_FRACTION in sfh_type
+        ):
+            group_output["coordinates"] = "young_fraction"
 
     if group_name == "dust_attenuation":
         # Dust laws are now handled in _emit_declared_structural with the new 'law' key.

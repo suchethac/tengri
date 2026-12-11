@@ -18,7 +18,11 @@ from __future__ import annotations
 
 import jax.numpy as jnp
 
-from tengri.inference.likelihoods.gaussian import standardized_residual
+from tengri.components.stellar.sfh.young_fraction import (
+    YOUNG_FRACTION_NAMES,
+    young_fraction_latents,
+    young_fraction_prior_for_spec,
+)
 
 __all__ = [
     "build_loglikelihood_fn",
@@ -32,6 +36,65 @@ __all__ = [
 
 
 def standardized_neg_log_prior(
+    params_unbounded,
+    free_names,
+    *,
+    stochastic,
+    centering=1.0,
+    psd_sigma_dex=None,
+    young_fraction=None,
+):
+    r"""Negative log-prior of the standardized latents, up to a constant.
+
+    Adds the young-fraction term of the continuity SFH when the latents carry
+    ``sfh_cont_young_frac_k``; see :func:`_standardized_neg_log_prior_core` for
+    the iid part and the GP-field term.
+
+    Parameters
+    ----------
+    young_fraction : YoungFractionPrior or None, optional
+        The exact pullback of the ratio prior to the young fractions, from
+        :func:`~tengri.components.stellar.sfh.young_fraction.young_fraction_prior_for_spec`.
+        Required whenever ``params_unbounded`` carries the young-fraction
+        latents; omitting it there raises rather than dropping the term.
+
+    Returns
+    -------
+    ndarray, scalar
+        Negative log-prior [nats], rank 0.
+
+    Raises
+    ------
+    ConfigError
+        If the young-fraction latents are present and ``young_fraction`` is None.
+
+    Notes
+    -----
+    **JIT/grad/vmap-safe**: pure reductions and a ``jnp.where`` box test.
+    """
+    base = _standardized_neg_log_prior_core(
+        params_unbounded,
+        free_names,
+        stochastic=stochastic,
+        centering=centering,
+        psd_sigma_dex=psd_sigma_dex,
+    )
+    has_young = any(name in params_unbounded for name in YOUNG_FRACTION_NAMES)
+    if not has_young:
+        return base
+    if young_fraction is None:
+        from tengri.config.exceptions import ConfigError
+
+        raise ConfigError(
+            "the continuity young-fraction latents are present but no young-fraction "
+            "prior was passed to standardized_neg_log_prior; without it the Student-t "
+            "ratio prior is dropped. Pass young_fraction=young_fraction_prior_for_spec(spec)."
+        )
+    log_density = young_fraction.log_density_from_latents(young_fraction_latents(params_unbounded))
+    return base - log_density
+
+
+def _standardized_neg_log_prior_core(
     params_unbounded, free_names, *, stochastic, centering=1.0, psd_sigma_dex=None
 ):
     r"""Negative log-prior of the standardized latents, up to a constant.
@@ -113,8 +176,22 @@ def standardized_neg_log_prior(
     return 0.5 * penalty
 
 
-def _unstandardize_parameters(params_unbounded, spec, free_names, fixed_values, stochastic):
-    """Convert unbounded ξ → physical params, merge fixed values, attach psd_xi, resolve mirrors.
+def _physical_params(params, data_args, fixed_values, spec):
+    """Physical parameters for one evaluation: fixed values, per-fit redshift, mirrors.
+
+    A redshift given per fit or per galaxy at run time in ``data_args`` replaces
+    the model's fixed redshift. Idempotent on an already-resolved dict.
+    """
+    merged = {**params, **fixed_values}
+    if "redshift" in data_args:
+        merged["redshift"] = data_args["redshift"]
+    return spec.resolve_mirrors(merged)
+
+
+def _unstandardize_parameters(
+    params_unbounded, spec, free_names, fixed_values, stochastic, data_args
+):
+    """Convert unbounded ξ → physical params, attach psd_xi, then :func:`_physical_params`.
 
     The single source of truth for the standardized → physical transform.
     Each distribution's unstandardize() method implements h(ξ) such that
@@ -124,8 +201,6 @@ def _unstandardize_parameters(params_unbounded, spec, free_names, fixed_values, 
     for name in free_names:
         dist = spec.get_distribution(name)
         params[name] = dist.unstandardize(params_unbounded[name])
-    for name, val in fixed_values.items():
-        params[name] = val
     if stochastic and "psd_xi" in params_unbounded:
         # Publish under BOTH names. The sampler's vector keys the GP latents
         # ``psd_xi``, but ``StellarSEDComponent`` reads ``sfh_field_xi`` and
@@ -137,462 +212,49 @@ def _unstandardize_parameters(params_unbounded, spec, free_names, fixed_values, 
         # were sampled from their prior and never reached the SED.
         params["psd_xi"] = params_unbounded["psd_xi"]
         params["sfh_field_xi"] = params_unbounded["psd_xi"]
-    return spec.resolve_mirrors(params)
+    return _physical_params(params, data_args, fixed_values, spec)
 
 
-def _build_prediction(
-    model,
-    params,
-    data_type,
-    *,
-    has_line_fluxes,
-    has_indices,
-    index_defs,
-    data_args,
-    use_components=False,
-    has_line_ratios=False,
-    measured_line_defs=None,
-    jit_inputs=None,
-    threaded_impl=None,
-):
-    """Forward-model prediction in one place.
-
-    Returns ``(prediction_dict, predicted, pred_phot, pred_spec)``:
-
-    - ``prediction_dict``: keys ``phot_fnu`` / ``spec_fnu`` / optional
-      ``line_fluxes`` / ``indices``, fed to user / auto-built Likelihood adapters.
-    - ``predicted``: concatenated array (legacy χ² fall-through still uses this).
-    - ``pred_phot`` / ``pred_spec``: split components or ``None``.
-
-    **JIT data threading.** When ``jit_inputs`` (the ``data_args["_jit_inputs"]``
-    bundle of ``ssp_data`` / ``template_data`` / ``fixed_values``) and
-    ``threaded_impl`` (``model._get_or_build_predict_observables_jit()``) are
-    supplied, the photometry / spectroscopy / joint channels route through the
-    threaded orchestrator and the feature channels thread ``predict_state``. This
-    keeps the SSP grid and template arrays as XLA ``Parameter`` ops in the outer
-    inference trace instead of closure-captured ``Constant`` ops, see
-    :func:`_build_data_neg_log_likelihood_fn`. ``use_components`` keeps its own
-    component-split path (not threaded here).
-    """
-    # ``params`` here is the fit machinery's own resolved physical dict (free
-    # + Fixed, mirrors merged) -- Fitter's contract for neg_log_lik / the
-    # extra_log_prior hook, and NOT a user-supplied params dict (#2296 refuses
-    # THOSE; this one is always internally consistent with the spec, so
-    # naming a Fixed key here can never disagree with the pinned value).
-    # Every public predict_*/measure_* method below refuses a Fixed key of
-    # its own regardless, so it gets the free-only subset; the merged
-    # ``params`` stays available to the caller (neg_log_lik reads
-    # ``params.get("noise_frac_cal", ...)`` and hands ``params`` to the
-    # Likelihood adapter directly).
-    _spec = getattr(model, "spec", None)
-    if _spec is not None and hasattr(_spec, "free_params"):
-        _free_names = set(_spec.free_params)
-        free_params = {k: v for k, v in params.items() if k in _free_names}
-        # Evaluation's fixed values (e.g., runtime redshift from data_args)
-        eval_fixed = {k: v for k, v in params.items() if k not in _free_names}
-    else:
-        free_params = params
-        eval_fixed = None
-
-    # Single threaded forward for phot/spec/joint: one orchestrator call
-    # returns an Observables carrying every configured channel. ``_obs`` is
-    # None when threading is unavailable (dummy models, ``use_components``) or
-    # when ``jit_inputs`` was not built, then we fall back to the eager
-    # ``model.predict_*`` accessors (which closure-capture the SSP grid, so
-    # this path bakes it; acceptable for the non-inference / dummy-model uses).
-    _obs = None
-    if threaded_impl is not None and jit_inputs is not None and not use_components:
-        _obs = threaded_impl(
-            params,
-            jit_inputs["fixed_values"],
-            jit_inputs["ssp_data"],
-            jit_inputs["template_data"],
-            jit_inputs.get("ztable_data"),
-        )
-
-    if data_type == "photometry":
-        if _obs is not None:
-            predicted = _obs.phot_fnu
-        elif use_components:
-            predicted = model._photometry_via_state(free_params)
-        else:
-            predicted = model.predict_photometry(free_params)
-        pred_phot, pred_spec = predicted, None
-    elif data_type == "spectroscopy":
-        if _obs is not None:
-            predicted = _obs.spec_fnu
-        elif use_components:
-            predicted = model._spectrum_via_state(free_params)
-        else:
-            predicted = model.predict_spectrum(free_params)
-        pred_phot, pred_spec = None, predicted
-    elif data_type == "joint":
-        if _obs is not None:
-            pred_phot, pred_spec = _obs.phot_fnu, _obs.spec_fnu
-        elif use_components:
-            pred_phot = model._photometry_via_state(free_params)
-            pred_spec = model._spectrum_via_state(free_params)
-        else:
-            pred_phot = model.predict_photometry(free_params)
-            pred_spec = model.predict_spectrum(free_params)
-        predicted = jnp.concatenate([pred_phot, pred_spec])
-    else:
-        raise ValueError(f"Unknown data_type: {data_type}")
-
-    prediction = {}
-    if pred_phot is not None:
-        prediction["phot_fnu"] = pred_phot
-    if pred_spec is not None:
-        prediction["spec_fnu"] = pred_spec
-
-    # Line fluxes, line ratios, and spectral indices all derive from the SAME
-    # orchestrator forward, so ``predict_state`` is computed ONCE when a feature
-    # channel needs it and threaded into each predictor, a joint fit with lines +
-    # ratios + indices runs the full-grid forward once per loss eval, not three
-    # times.
-    #
-    # But ``predict_state`` *is* the full-grid forward, and that is exactly what
-    # the emission-line precompute (``approx=FeaturePrecomp()``) exists to skip:
-    # the window LUT reconstructs the lines from SED-free SFH weights. Calling
-    # predict_state anyway would leave the LUT wrapped around the cost it was
-    # meant to avoid, a fast path that is a no-op. So when lines are the only
-    # feature channel and the model carries the precompute, the full-grid forward
-    # is not built at all.
-    # NB: reading ``model.approx.feature_precomp`` here instead looks like the
-    # obvious fix for the flag/config disagreement below, and it is a PESSIMIZATION:
-    # it forces ``needs_state=False``, and computing the lines separately costs more
-    # than sharing one ``predict_state`` with the photometry channel. Measured on a
-    # 10-parameter Cue model: 5,021,451 -> 5,859,984 gradient FLOPs (+16.7%).
-    fast_lines = bool(getattr(model, "_fast_line_measurement", False))
-    needs_state = has_line_ratios or has_indices or (has_line_fluxes and not fast_lines)
-    if not needs_state:
-        feature_state = None
-    elif jit_inputs is not None:
-        # Thread the SSP grid + template arrays so the feature forward
-        # (line fluxes / ratios / indices) does not bake them into the outer
-        # inference trace either.
-        feature_state = model.predict_state(
-            params,
-            fixed_values=jit_inputs["fixed_values"],
-            ssp_data=jit_inputs["ssp_data"],
-            template_data=jit_inputs["template_data"],
-        )
-    else:
-        feature_state = model.predict_state(free_params)
-    if has_line_fluxes:
-        if measured_line_defs is not None:
-            # No discrete line catalog (BakedIn) → measure the fluxes off the
-            # model spectrum the way a pipeline does (measure_line_fluxes). With
-            # FeaturePrecomp the measurement runs against the SSP window LUT.
-            prediction["line_fluxes"] = model.measure_line_fluxes(
-                free_params,
-                measured_line_defs,
-                approx=fast_lines,
-                state=feature_state,
-                fixed_values=eval_fixed,
-            )
-        else:
-            prediction["line_fluxes"] = model.predict_line_fluxes(
-                free_params,
-                target_wavelengths=data_args["line_flux_waves"],
-                state=feature_state,
-                fixed_values=eval_fixed,
-            )
-        # ``line_flux_scaling`` (#2527): a declared calibration nuisance of the
-        # DATA channel (default ``Fixed(1.0)``, bit-identical unless a user
-        # frees it), absorbing an aperture/absolute-flux-calibration mismatch
-        # between the line-flux measurement and the rest of the SED. Applied
-        # HERE, to the array the likelihood compares against
-        # ``data_args["line_flux_obs"]`` -- never inside ``predict_line_fluxes``
-        # / ``measure_line_fluxes`` themselves, so line ratios, BPT, and every
-        # other derived property built from those methods are untouched.
-        prediction["line_fluxes"] = prediction["line_fluxes"] * params.get(
-            "line_flux_scaling", 1.0
-        )
-    if has_line_ratios:
-        prediction["line_ratios"] = model.predict_line_ratios(
-            free_params,
-            model.observation.line_ratios,
-            state=feature_state,
-            fixed_values=eval_fixed,
-        )
-    if has_indices:
-        # Spectral indices accept evaluation-time fixed_values (e.g. runtime z).
-        prediction["indices"] = model.predict_spectral_indices(
-            free_params, index_defs, state=feature_state, fixed_values=eval_fixed
-        )
-
-    return prediction, predicted, pred_phot, pred_spec
-
+from tengri.inference._prediction import (  # noqa: F401 (re-exported for callers)
+    _build_prediction,
+    _resolve_measured_line_defs,
+)
+from tengri.inference.data_term import (
+    DataTermOptions,
+    build_data_term,
+)
 
 # ── Builders ─────────────────────────────────────────────────────────────
 
 
-def _build_data_neg_log_likelihood_fn(fitter):
-    """Build the data-term function ``neg_log_lik(params, data_args) -> -log p(d|params)``.
+def build_data_term_for_fitter(fitter):
+    """Build the positive :class:`~tengri.inference.data_term.DataTerm` of a Fitter-like object.
 
-    Single source of truth for the data term. All three public builders
-    (:func:`build_loss_fn`, :func:`build_loglikelihood_fn`,
-    :func:`build_loglikelihood_unbounded_fn`) compose around this so they
-    cannot drift in sign / formula / branch coverage.
-
-    Routes through ``fitter._user_likelihood`` when set (the adapter
-    cohort built by :meth:`Fitter._maybe_build_default_likelihood`). The
-    only configuration that still falls through to the inline χ² is
-    ``data_mask + non-photometry`` (censoring across the concatenated
-    data array, not yet expressible as a single-channel adapter); any
-    other configuration that reaches the fall-through hits an explicit
-    ``AssertionError`` so missing auto-build coverage is loud, not
-    silent.
-
-    Takes **physical** parameters; the unstandardize transform belongs
-    in the wrappers.
+    The structural options are read with defaults, so a bare stand-in works.
     """
-    from tengri.observation.noise import (
-        censored_neg_log_likelihood,
-        get_noise_dof,
-        uses_student_t,
+    return build_data_term(
+        fitter.model,
+        spec=fitter.spec,
+        data_args=fitter._data_args,
+        options=DataTermOptions.from_fitter(fitter),
+        likelihood=getattr(fitter, "_user_likelihood", None),
+        fixed_values=getattr(fitter, "_fixed_values", None),
     )
 
-    model = fitter.model
-    data_type = fitter.data_type
-    spec = fitter.spec
-    # ``neg_log_lik``'s ``params`` is the fit machinery's resolved physical
-    # dict (free + Fixed, mirrors merged) -- not a user-supplied params dict
-    # -- but the predict_* methods it calls below refuse a Fixed key of
-    # their own regardless (#2296), so the legacy censored fall-through
-    # filters to free names before calling them.
-    _free_names = set(spec.free_params)
-    noise_dof = get_noise_dof(spec) if uses_student_t(spec) else None
-    use_censored = fitter.data_mask is not None
-    has_line_fluxes = "line_flux_waves" in fitter._data_args
-    has_line_ratios = "line_ratio_obs" in fitter._data_args
-    has_indices = "index_obs" in fitter._data_args
-    index_defs = None
-    if has_indices:
-        obs_for_idx = getattr(model, "observation", None)
-        if obs_for_idx is not None and obs_for_idx.spectral_indices is not None:
-            index_defs = obs_for_idx.spectral_indices.index_defs
-    measured_line_defs = _resolve_measured_line_defs(model, has_line_fluxes=has_line_fluxes)
-    user_likelihood = getattr(fitter, "_user_likelihood", None)
-    use_components = bool(getattr(fitter, "use_components", False))
-    # Build-time signature check: the internal adapter cohort accepts
-    # ``data_args`` (call-time data threading); user-supplied likelihoods
-    # with the two-argument signature keep working on their baked arrays.
-    if user_likelihood is not None:
-        import inspect
 
-        _likelihood_takes_data_args = (
-            "data_args" in inspect.signature(user_likelihood.log_prob).parameters
-        )
-    else:
-        _likelihood_takes_data_args = False
+def _build_data_neg_log_likelihood_fn(fitter):
+    """Return ``neg_log_lik(params, data_args) -> -log p(d|params)`` for a Fitter-like object.
 
-    # Template threading (#250 follow-up, generalized): route every channel
-    # through the threaded orchestrator ``_impl`` so the outer JIT trace
-    # (HMC/NUTS/VI/MAP loss_fn) sees ssp_data + template_data + fixed_values as
-    # outer-level Parameters. Without threading, the outer JIT inlines
-    # ``model.predict_photometry`` / ``predict_spectrum`` / ``predict_state`` →
-    # ``predict_observables_jit`` and bakes the SSP grid (15×93×5994 floats) into
-    # the HLO as a constant, ballooning cold compile to ~40 s. Threaded path:
-    # cold ≈ 3-5 s. Originally photometry-only; now covers spectroscopy, joint,
-    # and the feature channels too (the SSP bake was identical on those paths,
-    # the fast path just never reached them). ``_build_prediction`` reads the
-    # threaded arrays out of ``data_args["_jit_inputs"]`` at call time.
-    _threaded_impl = (
-        model._get_or_build_predict_observables_jit()
-        if not use_components and hasattr(model, "_get_or_build_predict_observables_jit")
-        else None
-    )
-
-    # Eager channel-scale pre-check (#1495): evaluate every likelihood channel
-    # once, at a reference parameter draw, against the SAME prediction dict the
-    # traced loss builds below, and refuse to hand back a loss whose channels
-    # cannot coexist on a representable scale. A units-mismatched channel
-    # produces a chi-squared that silently annihilates every other channel via
-    # floating-point absorption; this converts that into a loud construction
-    # error naming the channel. Runs once per loss build, outside JIT.
-    if user_likelihood is not None:
-        import jax as _jax
-
-        from tengri.inference.composite_likelihood import (
-            CompositeLikelihood,
-            _check_channel_scales,
-        )
-
-        # The fitter's working spec carries every registered latent: ``merge_observation_params``
-        # merges eline amplitudes and noise calibration into the spec that
-        # ``model.spec`` lacks. ``spec.sample()`` returns free parameters only (#2296),
-        # so fixed values are merged in from ``fitter._fixed_values`` (always present:
-        # assigned at Fitter.__init__ and reassigned at mass_profile.py:705 when
-        # profile_mass engages). The reference point spans fitter's full parameter space
-        # (free + fixed) so the likelihood can read every name without KeyError.
-        # ``_build_prediction`` then filters to ``model.spec.free_params`` for validation.
-        _ref_params = dict(spec.sample(_jax.random.PRNGKey(0)))
-        _ref_params.update(fitter._fixed_values)
-        _ref_prediction, _, _, _ = _build_prediction(
-            model,
-            _ref_params,
-            data_type,
-            has_line_fluxes=has_line_fluxes,
-            has_indices=has_indices,
-            index_defs=index_defs,
-            data_args=fitter._data_args,
-            use_components=use_components,
-            has_line_ratios=has_line_ratios,
-            measured_line_defs=measured_line_defs,
-        )
-        _channels = (
-            user_likelihood.likelihoods
-            if isinstance(user_likelihood, CompositeLikelihood)
-            else (user_likelihood,)
-        )
-        _check_channel_scales(_channels, _ref_prediction, _ref_params, fitter._data_args)
+    Thin adapter over :func:`~tengri.inference.data_term.build_data_term`; the term itself is
+    positive and is negated here for the minimizers.
+    """
+    term = build_data_term_for_fitter(fitter)
 
     def neg_log_lik(params, data_args):
         """-log p(d | params). Caller supplies physical params + data_args."""
-        data = data_args["data"]
-        noise = data_args["noise"]
-
-        prediction, predicted, _pred_phot, _pred_spec = _build_prediction(
-            model,
-            params,
-            data_type,
-            has_line_fluxes=has_line_fluxes,
-            has_indices=has_indices,
-            index_defs=index_defs,
-            data_args=data_args,
-            use_components=use_components,
-            has_line_ratios=has_line_ratios,
-            measured_line_defs=measured_line_defs,
-            jit_inputs=data_args.get("_jit_inputs"),
-            threaded_impl=_threaded_impl,
-        )
-
-        # Auto-built / user-supplied Likelihood adapter handles the data
-        # term (and any extras composed via CompositeLikelihood).
-        # ``data_args`` is forwarded so adapters read the CURRENT
-        # Fitter's data, the compiled loss is shared across Fitters
-        # (get_or_build_cached), and adapter-baked arrays would XLA-bake
-        # the first galaxy's data into every subsequent fit.
-        if user_likelihood is not None:
-            if _likelihood_takes_data_args:
-                return -user_likelihood.log_prob(prediction, params, data_args=data_args)
-            return -user_likelihood.log_prob(prediction, params)
-
-        # Legacy χ² fall-through. Exactly one case reaches this code path:
-        # data_mask + spec/joint (censoring across the
-        # concatenated data array, not addressable via a single-channel
-        # adapter). All other configurations are covered by auto-build
-        # in Fitter._maybe_build_default_likelihood. If you find yourself
-        # hitting the AssertionError below, the auto-build cohort is
-        # missing coverage for your case, extend it there, don't add a
-        # branch here.
-        if use_censored:
-            mask = data_args["data_mask"]
-            f_cal = params.get("noise_frac_cal", 0.0)
-            e_lh = censored_neg_log_likelihood(
-                data, noise, predicted, mask, f_cal=f_cal, dof=noise_dof
-            )
-        else:
-            raise AssertionError(
-                "Legacy χ² fall-through reached for an unexpected configuration. "
-                "Auto-build (Fitter._maybe_build_default_likelihood) returned None "
-                "but use_censored is False. Either extend the auto-build cohort to "
-                "cover this configuration, or raise NotImplementedError at the "
-                "auto-build bail-out site rather than falling through here."
-            )
-
-        # Line-flux / spectral-index extras for the censored fall-through.
-        # The user-likelihood path composes these via CompositeLikelihood;
-        # the censored path needs them inlined since it bypasses the cohort.
-        # Free-only: none of these three pass ``state=``, so each would
-        # otherwise self-merge Fixed values from ``params`` and refuse (#2296).
-        _free_params = {k: v for k, v in params.items() if k in _free_names}
-        if has_line_fluxes:
-            model_lf = model.predict_line_fluxes(
-                _free_params, target_wavelengths=data_args["line_flux_waves"]
-            )
-            # ``line_flux_scaling`` (#2527), same as the auto-built path in
-            # ``_build_prediction``: a declared calibration nuisance of the
-            # line-flux DATA channel, applied to the array compared against
-            # the data, never inside ``predict_line_fluxes`` itself.
-            model_lf = model_lf * params.get("line_flux_scaling", 1.0)
-            # Score with the censored likelihood if limits are present, or if the
-            # nebular model error is packed (its ln sigma_eff term is only in the
-            # censored form; the chi-squared below has none). Else chi-squared.
-            line_flux_limit_mask = data_args.get("line_flux_limit_mask")
-            line_flux_model_sigma = data_args.get("line_flux_model_sigma_frac")
-            if line_flux_limit_mask is not None or line_flux_model_sigma is not None:
-                if line_flux_limit_mask is None:
-                    # All detections: zeros of the line count, as in build_likelihood_extras.
-                    line_flux_limit_mask = jnp.zeros(
-                        data_args["line_flux_obs"].shape[0], dtype=jnp.int32
-                    )
-                e_lh = e_lh + censored_neg_log_likelihood(
-                    data_args["line_flux_obs"],
-                    data_args["line_flux_err"],
-                    model_lf,
-                    line_flux_limit_mask,
-                    model_sigma_frac=line_flux_model_sigma,
-                )
-            else:
-                chi2_lines = jnp.sum(
-                    standardized_residual(
-                        data_args["line_flux_obs"], model_lf, data_args["line_flux_err"]
-                    )
-                    ** 2
-                )
-                e_lh = e_lh + 0.5 * chi2_lines
-        if has_line_ratios:
-            model_lr = model.predict_line_ratios(_free_params, model.observation.line_ratios)
-            chi2_ratios = jnp.sum(
-                standardized_residual(
-                    data_args["line_ratio_obs"], model_lr, data_args["line_ratio_err"]
-                )
-                ** 2
-            )
-            e_lh = e_lh + 0.5 * chi2_ratios
-        if has_indices:
-            model_idx = model.predict_spectral_indices(_free_params, index_defs)
-            chi2_idx = jnp.sum(
-                standardized_residual(data_args["index_obs"], model_idx, data_args["index_err"])
-                ** 2
-            )
-            e_lh = e_lh + 0.5 * chi2_idx
-
-        return e_lh
+        return -term.log_prob(params, data_args)
 
     return neg_log_lik
-
-
-def _resolve_measured_line_defs(model, *, has_line_fluxes: bool):
-    """Continuum-window line definitions for backends with no discrete catalog.
-
-    BakedIn nebular backends cannot run ``predict_line_fluxes``, so the fluxes
-    are measured off the model spectrum instead; these are the windows that
-    measurement uses. Built from the observation's concrete line centers (never
-    from traced ``data_args``) so a jitted loss sees a static ``LineDef`` set.
-
-    Returns ``None`` when the model has a discrete line catalog, in which case
-    the caller uses ``predict_line_fluxes`` directly.
-
-    Shared with :mod:`tengri.inference.mass_profile`, which must resolve the
-    same windows the loss does: the profiled quadratic scores its line block
-    against the loss's own prediction, so two derivations that could disagree
-    would silently score different quantities.
-    """
-    measured_line_defs = None
-    if has_line_fluxes and not model._has_line_catalog():
-        obs_for_lines = getattr(model, "observation", None)
-        lf = getattr(obs_for_lines, "line_fluxes", None) if obs_for_lines is not None else None
-        if lf is not None:
-            import numpy as _np
-
-            from tengri.observation.line_measurement import default_line_defs
-
-            measured_line_defs = default_line_defs(_np.asarray(lf.wavelengths), tuple(lf.names))
-    return measured_line_defs
 
 
 def build_loss_fn(fitter):
@@ -689,6 +351,7 @@ def build_loss_fn(fitter):
     # Static: the field parameterization is a build-time choice, so it is read
     # once here rather than per call (#1355).
     field_centering = float(getattr(spec, "field_centering", 1.0))
+    young_fraction = young_fraction_prior_for_spec(spec)
     neg_log_lik = _build_data_neg_log_likelihood_fn(fitter)
     # Extra log-prior hook (#[task-7], RULING R10): the SAME fitter._extra_log_prior
     # honored by build_logprior_fn (physical-space prior, nested sampling /
@@ -703,16 +366,8 @@ def build_loss_fn(fitter):
     def loss_fn(params_unbounded, data_args):
         """Compute loss: -log_lik + ½ξᵀξ prior on standardized params [- extra_log_prior]."""
         params = _unstandardize_parameters(
-            params_unbounded, spec, free_names, fixed_values, stochastic
+            params_unbounded, spec, free_names, fixed_values, stochastic, data_args
         )
-        # Per-galaxy runtime redshift override (batched catalog path, #1337 phase 2).
-        # When the caller threads a redshift through ``data_args`` it replaces the
-        # baked fixed value, so ONE compiled program serves every per-galaxy redshift
-        # (via the ``catalog_z_range`` ztable LUT). No single-galaxy fit ever sets
-        # ``data_args["redshift"]``, so ``params`` is unchanged there and the emitted
-        # program is byte-identical.
-        if "redshift" in data_args:
-            params = {**params, "redshift": data_args["redshift"]}
         e_lh = neg_log_lik(params, data_args)
 
         # Prior contributions (IFT Hamiltonian).
@@ -736,6 +391,7 @@ def build_loss_fn(fitter):
             # latent prior depends on it, so it has to be the sampled value and
             # not a constant.
             psd_sigma_dex=(params.get("sfh_field_psd_sigma") if field_centering != 1.0 else None),
+            young_fraction=young_fraction,
         )
         if extra_log_prior is not None:
             # ``loss`` is a NEGATIVE log posterior (to minimize); extra_log_prior
@@ -814,11 +470,18 @@ def build_logprior_fn(fitter):
     >>> logprior = build_logprior_fn(fitter)
     >>> lp = logprior({"stellar_mass": 11.0, "age_gyr": 1.5})
     """
+    from tengri.config.exceptions import ConfigError
     from tengri.parameters.priors import Uniform
 
     spec = fitter.spec
     free_names = fitter._free_names
     extra_log_prior = getattr(fitter, "_extra_log_prior", None)
+    if young_fraction_prior_for_spec(spec) is not None:
+        raise ConfigError(
+            "the young-fraction prior term is not evaluated on the physical-space log-prior "
+            "(build_logprior_fn, used by evidence and nested sampling); the Student-t ratio "
+            "prior would be dropped. Use coordinates='ratios' on this path."
+        )
 
     # Check if all distributions are Uniform
     all_uniform = all(isinstance(spec.get_distribution(name), Uniform) for name in free_names)
@@ -922,10 +585,7 @@ def build_loglikelihood_fn(fitter):
 
     def loglikelihood_fn(free_params, data_args):
         """Compute log p(d | params), physical params, no prior."""
-        params = dict(free_params)
-        for name, val in fixed_values.items():
-            params[name] = val
-        params = spec.resolve_mirrors(params)
+        params = _physical_params(free_params, data_args, fixed_values, spec)
         return -neg_log_lik(params, data_args)
 
     return loglikelihood_fn
@@ -963,7 +623,7 @@ def build_loglikelihood_unbounded_fn(fitter):
     def loglik_unbounded(params_unbounded, data_args):
         """Compute log-likelihood after unstandardizing unbounded parameters to physical space."""
         params = _unstandardize_parameters(
-            params_unbounded, spec, free_names, fixed_values, stochastic
+            params_unbounded, spec, free_names, fixed_values, stochastic, data_args
         )
         return -neg_log_lik(params, data_args)
 

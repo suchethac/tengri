@@ -29,6 +29,31 @@ import math as _math
 import jax.numpy as jnp
 from jax import Array
 
+from tengri.components.agn._params import (
+    DEFAULT_AGN_GRAHSP_A_BC,
+    DEFAULT_AGN_GRAHSP_A_FEII,
+    DEFAULT_AGN_GRAHSP_A_LINES,
+    DEFAULT_AGN_GRAHSP_COOL_LAM_UM,
+    DEFAULT_AGN_GRAHSP_COOL_WIDTH,
+    DEFAULT_AGN_GRAHSP_CUTOFF_NM,
+    DEFAULT_AGN_GRAHSP_EBV,
+    DEFAULT_AGN_GRAHSP_EBV_AGN,
+    DEFAULT_AGN_GRAHSP_FCOV,
+    DEFAULT_AGN_GRAHSP_HOT_FCOV,
+    DEFAULT_AGN_GRAHSP_HOT_LAM_UM,
+    DEFAULT_AGN_GRAHSP_HOT_WIDTH,
+    DEFAULT_AGN_GRAHSP_LINEWIDTH_KMS,
+    DEFAULT_AGN_GRAHSP_NETZER_LOG_MBH,
+    DEFAULT_AGN_GRAHSP_NETZER_LOG_MDOT,
+    DEFAULT_AGN_GRAHSP_NETZER_SPIN,
+    DEFAULT_AGN_GRAHSP_PLBENDLOC_NM,
+    DEFAULT_AGN_GRAHSP_PLBENDWIDTH,
+    DEFAULT_AGN_GRAHSP_PLSLOPE,
+    DEFAULT_AGN_GRAHSP_SI,
+    DEFAULT_AGN_GRAHSP_TOR_CUTOFF_UM,
+    DEFAULT_AGN_GRAHSP_TOR_TEMP,
+    DEFAULT_AGN_GRAHSP_UVSLOPE,
+)
 from tengri.components.agn.blocks._protocol import register_agn_block
 from tengri.components.agn.grahsp.attenuation import attenuation_factors
 from tengri.components.agn.grahsp.balmer import balmer_continuum
@@ -192,18 +217,20 @@ def grahsp_sbpl_disc_block(
     agn_log_lbol: float,
     *,
     agn_grahsp_log_l5100: float | None = None,
-    agn_grahsp_uvslope: float = 0.0,
-    agn_grahsp_plslope: float = -1.7,
-    agn_grahsp_plbendloc_nm: float = 100.0,
-    agn_grahsp_plbendwidth: float = 1.0,
-    agn_grahsp_cutoff_nm: float = 10000.0,
+    agn_grahsp_uvslope: float = DEFAULT_AGN_GRAHSP_UVSLOPE,
+    agn_grahsp_plslope: float = DEFAULT_AGN_GRAHSP_PLSLOPE,
+    agn_grahsp_plbendloc_nm: float = DEFAULT_AGN_GRAHSP_PLBENDLOC_NM,
+    agn_grahsp_plbendwidth: float = DEFAULT_AGN_GRAHSP_PLBENDWIDTH,
+    agn_grahsp_cutoff_nm: float = DEFAULT_AGN_GRAHSP_CUTOFF_NM,
     **_params,
 ) -> Array:
     r"""GRAHSP smooth bending power-law BBB as a disc-stage block.
 
-    If ``agn_grahsp_log_l5100`` is unset (``None``), normalize so the BBB-only
-    bolometric integral matches ``10**agn_log_lbol * L_sun``. Otherwise use
-    the explicit ``λL_λ(5100Å)`` value.
+    If ``agn_grahsp_log_l5100`` is unset (``None``), normalize so the integral above
+    upstream's 91.1753 nm cut (``BBB_BOL_CUT_NM``) matches ``10**agn_log_lbol * L_sun``; the
+    sub-cut share lies outside that bolometric. Otherwise use the explicit ``λL_λ(5100Å)``
+    value. In a composable recipe the runner passes the explicit value, unless one is given,
+    set from the disc and the selected GRAHSP lines together (``grahsp_recipe_log_l5100``).
 
     Parameters
     ----------
@@ -261,15 +288,16 @@ agn_grahsp_plbendwidth, agn_grahsp_cutoff_nm
     citation="Netzer & Trakhtenbrot 2014, MNRAS 438, 672; Buchner et al. 2024, arXiv:2405.19297",
     status="production",
     short_doc="GRAHSP Netzer & Trakhtenbrot 2014 disc templates",
+    template_loader=load_grahsp_templates,
 )
 def grahsp_netzer_disc_block(
     wavelength: Array,
     agn_log_lbol: float,
     *,
     agn_grahsp_log_l5100: float | None = None,
-    agn_grahsp_netzer_log_mbh: float = 8.0,
-    agn_grahsp_netzer_spin: float = 0.0,
-    agn_grahsp_netzer_log_mdot: float = -0.5228787452803376,
+    agn_grahsp_netzer_log_mbh: float = DEFAULT_AGN_GRAHSP_NETZER_LOG_MBH,
+    agn_grahsp_netzer_spin: float = DEFAULT_AGN_GRAHSP_NETZER_SPIN,
+    agn_grahsp_netzer_log_mdot: float = DEFAULT_AGN_GRAHSP_NETZER_LOG_MDOT,
     templates=None,
     **_params,
 ) -> Array:
@@ -288,9 +316,10 @@ def grahsp_netzer_disc_block(
     is 510 times brighter than its stated L5100; this block does not
     reproduce that).
 
-    If ``agn_grahsp_log_l5100`` is unset (``None``), normalize so the disc-only
-    bolometric integral matches ``10**agn_log_lbol * L_sun``. Otherwise use
-    the explicit ``λL_λ(5100Å)`` value.
+    If ``agn_grahsp_log_l5100`` is unset (``None``), normalize so the integral above
+    upstream's 91.1753 nm cut (``BBB_BOL_CUT_NM``) matches ``10**agn_log_lbol * L_sun``; the
+    sub-cut share lies outside that bolometric. Otherwise use the explicit ``λL_λ(5100Å)``
+    value (a composable recipe passes it, see the ``grahsp_sbpl`` block).
 
     Parameters
     ----------
@@ -369,8 +398,8 @@ def grahsp_nlr_block(
     agn_log_lbol: float,
     l5100_disc: Array,
     *,
-    agn_grahsp_a_lines: float = 1.0,
-    agn_grahsp_linewidth_kms: float = 5000.0,
+    agn_grahsp_a_lines: float = DEFAULT_AGN_GRAHSP_A_LINES,
+    agn_grahsp_linewidth_kms: float = DEFAULT_AGN_GRAHSP_LINEWIDTH_KMS,
     agn_type: int = 1,
     templates=None,
     **_params,
@@ -436,9 +465,9 @@ def grahsp_blr_block(
     agn_log_lbol: float,
     l5100_disc: Array,
     *,
-    agn_grahsp_a_lines: float = 1.0,
-    agn_grahsp_linewidth_kms: float = 5000.0,
-    agn_grahsp_a_bc: float = 0.0,
+    agn_grahsp_a_lines: float = DEFAULT_AGN_GRAHSP_A_LINES,
+    agn_grahsp_linewidth_kms: float = DEFAULT_AGN_GRAHSP_LINEWIDTH_KMS,
+    agn_grahsp_a_bc: float = DEFAULT_AGN_GRAHSP_A_BC,
     agn_type: int = 1,
     templates=None,
     **_params,
@@ -506,8 +535,8 @@ def grahsp_feii_block(
     agn_log_lbol: float,
     l5100_disc: Array,
     *,
-    agn_grahsp_a_lines: float = 1.0,
-    agn_grahsp_a_feii: float = 5.0,
+    agn_grahsp_a_lines: float = DEFAULT_AGN_GRAHSP_A_LINES,
+    agn_grahsp_a_feii: float = DEFAULT_AGN_GRAHSP_A_FEII,
     agn_type: int = 1,
     templates=None,
     **_params,
@@ -550,8 +579,8 @@ def grahsp_veroncetty_feii_block(
     agn_log_lbol: float,
     l5100_disc: Array,
     *,
-    agn_grahsp_a_lines: float = 1.0,
-    agn_grahsp_a_feii: float = 5.0,
+    agn_grahsp_a_lines: float = DEFAULT_AGN_GRAHSP_A_LINES,
+    agn_grahsp_a_feii: float = DEFAULT_AGN_GRAHSP_A_FEII,
     agn_type: int = 1,
     templates=None,
     **_params,
@@ -603,13 +632,13 @@ def grahsp_torus_block(
     agn_log_lbol: float,
     l5100_disc: Array,
     *,
-    agn_grahsp_fcov: float = 0.4,
-    agn_grahsp_si: float = 0.0,
-    agn_grahsp_cool_lam_um: float = 17.0,
-    agn_grahsp_cool_width: float = 0.45,
-    agn_grahsp_hot_lam_um: float = 2.0,
-    agn_grahsp_hot_width: float = 0.5,
-    agn_grahsp_hot_fcov: float = 1.0,
+    agn_grahsp_fcov: float = DEFAULT_AGN_GRAHSP_FCOV,
+    agn_grahsp_si: float = DEFAULT_AGN_GRAHSP_SI,
+    agn_grahsp_cool_lam_um: float = DEFAULT_AGN_GRAHSP_COOL_LAM_UM,
+    agn_grahsp_cool_width: float = DEFAULT_AGN_GRAHSP_COOL_WIDTH,
+    agn_grahsp_hot_lam_um: float = DEFAULT_AGN_GRAHSP_HOT_LAM_UM,
+    agn_grahsp_hot_width: float = DEFAULT_AGN_GRAHSP_HOT_WIDTH,
+    agn_grahsp_hot_fcov: float = DEFAULT_AGN_GRAHSP_HOT_FCOV,
     **_params,
 ) -> Array:
     r"""GRAHSP infrared torus as a torus-stage block.
@@ -652,10 +681,10 @@ def grahsp_mn12_torus_block(
     agn_log_lbol: float,
     l5100_disc: Array,
     *,
-    agn_grahsp_fcov: float = 0.4,
-    agn_grahsp_si: float = 0.0,
-    agn_grahsp_tor_temp: float = 0.0,
-    agn_grahsp_tor_cutoff_um: float = 1.2,
+    agn_grahsp_fcov: float = DEFAULT_AGN_GRAHSP_FCOV,
+    agn_grahsp_si: float = DEFAULT_AGN_GRAHSP_SI,
+    agn_grahsp_tor_temp: float = DEFAULT_AGN_GRAHSP_TOR_TEMP,
+    agn_grahsp_tor_cutoff_um: float = DEFAULT_AGN_GRAHSP_TOR_CUTOFF_UM,
     templates=None,
     **_params,
 ) -> Array:
@@ -724,8 +753,8 @@ def grahsp_mn12_torus_block(
 def grahsp_biatten_block(
     wavelength: Array,
     *,
-    agn_grahsp_ebv: float = 0.0,
-    agn_grahsp_ebv_agn: float = 0.0,
+    agn_grahsp_ebv: float = DEFAULT_AGN_GRAHSP_EBV,
+    agn_grahsp_ebv_agn: float = DEFAULT_AGN_GRAHSP_EBV_AGN,
     **_params,
 ) -> Array:
     r"""GRAHSP SMC-like bi-attenuation as an attenuation-stage block.

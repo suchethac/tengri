@@ -225,7 +225,16 @@ class TestAcceptedListLawScopesPerScreenNames:
             )
         message = str(exc_info.value)
 
-        for accepted in ("slope_bc", "slope_diff", "slope_neb"):
+        # power_law reads its opt-in UV bump, so the bump names are accepted here
+        # (the wildcard leaves them out, but naming one explicitly is allowed).
+        for accepted in (
+            "slope_bc",
+            "slope_diff",
+            "slope_neb",
+            "bump_strength_bc",
+            "bump_strength_diff",
+            "bump_strength_neb",
+        ):
             assert accepted in message, f"{accepted!r} should be listed as accepted: {message}"
 
         for foreign in (
@@ -235,9 +244,6 @@ class TestAcceptedListLawScopesPerScreenNames:
             "delta_bc",
             "delta_diff",
             "delta_neb",
-            "bump_strength_bc",
-            "bump_strength_diff",
-            "bump_strength_neb",
         ):
             assert foreign not in message, (
                 f"{foreign!r} is not read by power_law and must not be advertised "
@@ -321,7 +327,12 @@ class TestOwnParametersAccepted:
         spec = build_groups(
             dust_emission={"type": emission_type, "all_params": WILDCARD, **params}
         )
-        assert spec is not None
+        fixed = spec.get_fixed_values()
+        for name, prior in params.items():
+            if isinstance(prior, Fixed):
+                assert fixed[f"dust_{name}"] == prior.value
+            else:
+                assert f"dust_{name}" in spec.free_params
 
     def test_calzetti_accepts_the_optical_depths(self):
         spec = build_groups(
@@ -364,7 +375,7 @@ class TestOwnParametersAccepted:
                 "slope": Fixed(-0.7),
             }
         )
-        assert spec is not None
+        assert spec.get_fixed_values()["dust_slope"] == -0.7
 
     @pytest.mark.parametrize(
         ("law", "param"),
@@ -385,7 +396,7 @@ class TestOwnParametersAccepted:
                 param: Fixed(1.0),
             }
         )
-        assert spec is not None
+        assert spec.get_fixed_values()[f"dust_{param}"] == 1.0
 
 
 class TestGroupSharedKnobs:
@@ -402,7 +413,7 @@ class TestGroupSharedKnobs:
                 "eta_balance": Fixed(1.0),
             }
         )
-        assert spec is not None
+        assert spec.get_fixed_values()["dust_eta_balance"] == 1.0
 
     def test_full_name_spelling_of_the_shared_knob(self):
         spec = build_groups(
@@ -412,7 +423,7 @@ class TestGroupSharedKnobs:
                 "dust_eta_balance": Fixed(1.0),
             }
         )
-        assert spec is not None
+        assert spec.get_fixed_values()["dust_eta_balance"] == 1.0
 
     def test_a_declaration_free_engine_still_rejects_a_foreign_key(self):
         """``pah_drude`` is a pure template shape; every per-parameter key is foreign."""
@@ -448,7 +459,7 @@ class TestGroupSharedKnobs:
                 "dust_log_L_ir": Fixed(11.0),
             }
         )
-        assert spec is not None
+        assert spec.get_fixed_values()["dust_log_L_ir"] == 11.0
 
     def test_log_l_ir_wildcard_never_frees_it(self):
         """``all_params: FREE`` must not free ``dust_log_L_ir`` -- it has no free_prior."""
@@ -478,7 +489,8 @@ class TestAliasTypes:
                 "beta_ir": Fixed(1.8),
             }
         )
-        assert spec is not None
+        assert spec.get_fixed_values()["dust_epsilon_mbb"] == 1e-2
+        assert spec.get_fixed_values()["dust_beta_ir"] == 1.8
 
     def test_dl14_accepts_the_canonical_parameters(self):
         spec = build_groups(
@@ -489,7 +501,8 @@ class TestAliasTypes:
                 "umin": Fixed(2.0),
             }
         )
-        assert spec is not None
+        assert spec.get_fixed_values()["dust_alpha_dl14"] == 2.5
+        assert spec.get_fixed_values()["dust_umin"] == 2.0
 
     def test_dl07_alias_rejects_the_2014_axis(self):
         """The alias must narrow like its canonical name, not fall back to the union."""
@@ -556,6 +569,32 @@ class TestFullNameSpelling:
         assert "dust_tau_bc" in spec.free_params
 
 
+class TestAstrodustRefusesQpah:
+    """The shipped astrodust grid has one fiducial size distribution, no qPAH axis.
+
+    ``dust_qpah`` is therefore not a parameter the astrodust variant reads: a set
+    value, a FREE prior and the ``all_params`` wildcard must all leave it out.
+    """
+
+    def test_fixed_qpah_is_refused(self):
+        with pytest.raises(ParameterError) as exc_info:
+            build_groups(
+                dust_emission={"type": "astrodust", "all_params": WILDCARD, "qpah": Fixed(2.5)}
+            )
+        message = str(exc_info.value)
+        assert "'qpah'" in message
+        assert "astrodust" in message
+
+    def test_free_qpah_is_refused(self):
+        with pytest.raises(ParameterError):
+            build_groups(dust_emission={"type": "astrodust", "all_params": WILDCARD, "qpah": FREE})
+
+    def test_all_params_free_does_not_free_qpah(self):
+        spec = build_groups(dust_emission={"type": "astrodust", "all_params": FREE})
+        assert not [p for p in spec.free_params if "qpah" in p]
+        assert "dust_lgU" in spec.free_params
+
+
 class TestWildcardOnlyBuildsUnaffected:
     """A group with no per-parameter key at all is untouched by the guard."""
 
@@ -564,19 +603,16 @@ class TestWildcardOnlyBuildsUnaffected:
         ["casey2012", "dale2014", "draine_li2007", "draine_li2014", "themis", "mbb"],
     )
     def test_emission_wildcard_only(self, emission_type):
-        spec = build_groups(dust_emission={"type": emission_type, "all_params": WILDCARD})
-        assert spec is not None
+        build_groups(dust_emission={"type": emission_type, "all_params": WILDCARD})
 
     @pytest.mark.parametrize("law", ["calzetti", "power_law", "cardelli", "noll09", "smc"])
     def test_attenuation_wildcard_only(self, law):
         spec = build_groups(
             dust_attenuation={"type": "two_component", "law": law, "all_params": WILDCARD}
         )
-        assert spec is not None
 
     def test_wg00_wildcard_only(self):
-        spec = build_groups(dust_attenuation={"type": "wg00", "all_params": WILDCARD})
-        assert spec is not None
+        build_groups(dust_attenuation={"type": "wg00", "all_params": WILDCARD})
 
     def test_no_emission_group_at_all(self):
         spec = parse_groups(
@@ -584,15 +620,16 @@ class TestWildcardOnlyBuildsUnaffected:
             dust_attenuation=dict(CALZETTI),
             redshift=Fixed(0.05),
         )
-        assert spec is not None
 
     def test_other_params_synonym_only(self):
         spec = build_groups(dust_emission={"type": "casey2012", "other_params": WILDCARD})
-        assert spec is not None
+        reference = build_groups(dust_emission={"type": "casey2012", "all_params": WILDCARD})
+        assert spec.free_params == reference.free_params
+        assert spec.get_fixed_values() == reference.get_fixed_values()
 
     def test_free_wildcard_only(self):
         spec = build_groups(dust_emission={"type": "themis", "all_params": FREE})
-        assert spec is not None
+        assert {"dust_qhac", "dust_gamma_dl"} <= set(spec.free_params)
 
 
 class TestUnknownKeysKeepTheirOwnMessage:

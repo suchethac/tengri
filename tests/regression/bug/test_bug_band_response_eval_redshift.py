@@ -33,6 +33,7 @@ with ``approx=None``, which never touches any table.
 
 from __future__ import annotations
 
+import functools
 import warnings
 
 import jax
@@ -96,12 +97,17 @@ def _observation(*names: str, extra: tuple = ()) -> Observation:
     return Observation(photometry=Photometry(filters=(*tuple(optical.filters), *extra)))
 
 
-def _emitter_model(z, approx) -> SEDModel:
-    """Dale IR (radio-tail-free grid) + radio + X-ray on the tracked FSPS SSP at ``z``."""
+@functools.cache
+def _fsps_ssp():
     from tengri import load_ssp
 
+    return load_ssp()
+
+
+def _emitter_model(z, approx) -> SEDModel:
+    """Dale IR (radio-tail-free grid) + radio + X-ray on the tracked FSPS SSP at ``z``."""
     return _quiet_build(
-        ssp_data=load_ssp(),
+        ssp_data=_fsps_ssp(),
         observation=_observation("sdss_r", "wise_w4", "wise_w3", extra=(XRAY_BAND, RADIO_BAND)),
         redshift=z,
         sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
@@ -204,7 +210,9 @@ def test_dust_ir_response_follows_the_catalog_runtime_redshift(catalog_model, re
 
 def test_a_free_redshift_engages_the_dust_ir_band_response(free_model):
     """A free z must use the fast path: the table exists and spans the prior."""
-    table = free_model._dust_band_response_cache
+    table = getattr(
+        free_model.band_table("dust_emission", "emission_band_response"), "arrays", None
+    )
     assert table is not None, (
         "a free redshift left the dust-IR band response off: the model fell back to "
         "the per-call dense filter integral"
@@ -232,7 +240,9 @@ def test_the_emitter_bands_are_not_vacuous(references):
 def test_radio_and_xray_responses_are_engaged_under_both_redshift_modes(catalog_model, free_model):
     for label, model in (("catalog", catalog_model), ("free", free_model)):
         for name in ("radio", "xray"):
-            table = getattr(model, f"_{name}_term_response_cache")
+            from tengri.forward.precompute.band_table import arrays_of
+
+            table = arrays_of(model.band_table(name, "term_band_response"))
             assert table is not None, f"{label} z: the {name} term response is off"
             assert table["ln1pz"].shape[0] == N_Z, (label, name)
 
@@ -273,6 +283,11 @@ def catalog_data():
     return _catalog_data()
 
 
+@pytest.fixture(scope="module")
+def exact_losses(catalog_data):
+    return _exact_losses(catalog_data)
+
+
 def _exact_losses(catalog_data) -> np.ndarray:
     """Single-galaxy Fixed(z_i) exact-build loss at the shared start point."""
     from tengri.inference.fitter import Fitter
@@ -288,14 +303,14 @@ def _exact_losses(catalog_data) -> np.ndarray:
 
 
 def test_the_sequential_catalog_engine_loss_follows_each_galaxys_redshift(
-    catalog_model, catalog_data
+    catalog_model, catalog_data, exact_losses
 ):
     """``CatalogFitter``'s sequential path: ``Fitter(params_override={"redshift": z_i})``."""
     from tengri.inference.fitter import Fitter
     from tengri.inference.loss_functions import build_loss_fn
 
     flux, noise = catalog_data
-    exact = _exact_losses(catalog_data)
+    exact = exact_losses
     for i, z in enumerate(CATALOG_Z):
         fitter = Fitter(catalog_model, flux[i], noise[i], params_override={"redshift": z})
         init = fitter._initialize_unbounded(jax.random.PRNGKey(3))
@@ -305,7 +320,9 @@ def test_the_sequential_catalog_engine_loss_follows_each_galaxys_redshift(
         assert abs(loss - exact[i]) < LOSS_RTOL * abs(exact[i]), (
             f"galaxy {i} (z={z}): loss {loss:.4f} vs exact Fixed(z) {exact[i]:.4f}"
         )
-    assert catalog_model._dust_band_response_cache is not None, "the fast path fell off"
+    assert catalog_model.band_table("dust_emission", "emission_band_response") is not None, (
+        "the fast path fell off"
+    )
 
 
 #: Relative budget on the loss (chi^2/2 + prior) at a shared start point, 2 % noise.
@@ -315,7 +332,7 @@ LOSS_RTOL = 1e-2
 
 
 def test_the_batched_catalog_engine_loss_follows_each_galaxys_redshift(
-    catalog_model, catalog_data
+    catalog_model, catalog_data, exact_losses
 ):
     """The vmapped batch engine: one compiled loss, a per-galaxy traced redshift."""
     from tengri.inference.backends.mcmc._shared import _get_flat_logdensity
@@ -323,21 +340,25 @@ def test_the_batched_catalog_engine_loss_follows_each_galaxys_redshift(
     from tengri.inference.fitter import Fitter
 
     flux, noise = catalog_data
-    exact = _exact_losses(catalog_data)
+    exact = exact_losses
     template = Fitter(catalog_model, flux[0], noise[0])
     init = template._initialize_unbounded(jax.random.PRNGKey(3))
     log_post, _unravel, init_flat, template_args = _get_flat_logdensity(template, init)
-    substitute = _make_substitute(template_args, True, False)
+    substitute = _make_substitute(True, False)
     presence = jnp.ones_like(jnp.asarray(flux))
 
     def loss_one(data, noise_i, presence_i, z):
-        return -log_post(init_flat, substitute(data, noise_i, presence_i, z, None, None))
+        return -log_post(
+            init_flat, substitute(data, noise_i, presence_i, z, None, None, template_args)
+        )
 
     losses = np.asarray(
         jax.vmap(loss_one)(jnp.asarray(flux), jnp.asarray(noise), presence, jnp.asarray(CATALOG_Z))
     )
     np.testing.assert_allclose(losses, exact, rtol=LOSS_RTOL)
-    assert catalog_model._dust_band_response_cache is not None, "the fast path fell off"
+    assert catalog_model.band_table("dust_emission", "emission_band_response") is not None, (
+        "the fast path fell off"
+    )
 
 
 def test_the_batched_map_warm_start_runs_with_the_tables_threaded(catalog_model, catalog_data):
@@ -351,7 +372,7 @@ def test_the_batched_map_warm_start_runs_with_the_tables_threaded(catalog_model,
     init = template._initialize_unbounded(jax.random.PRNGKey(3))
     start, _ = jax.flatten_util.ravel_pytree(init)
     n_gal = flux.shape[0]
-    warm = jax.vmap(map_init)(
+    warm = jax.vmap(map_init, in_axes=(0,) * 7 + (None,))(
         jnp.tile(start, (n_gal, 1)),
         jnp.asarray(flux),
         jnp.asarray(noise),
@@ -359,6 +380,7 @@ def test_the_batched_map_warm_start_runs_with_the_tables_threaded(catalog_model,
         jnp.asarray(CATALOG_Z),
         jnp.zeros((n_gal, 1)),
         jnp.ones((n_gal, 1)),
+        template._data_args,
     )
     assert np.all(np.isfinite(np.asarray(warm)))
 
@@ -619,7 +641,10 @@ def test_catalog_models_share_a_signature_and_a_grid_not_keyed_on_the_placeholde
     signatures = {m.compile_signature() for m in models}
     assert len(signatures) == 1, "placeholder redshifts must not split the compile signature"
 
-    tables = [m._dust_band_response_cache for m in models]
+    tables = [
+        getattr(m.band_table("dust_emission", "emission_band_response"), "arrays", None)
+        for m in models
+    ]
     assert all(t is not None for t in tables)
     for table in tables[1:]:
         np.testing.assert_array_equal(np.asarray(table["ln1pz"]), np.asarray(tables[0]["ln1pz"]))

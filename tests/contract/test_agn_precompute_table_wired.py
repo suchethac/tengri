@@ -12,7 +12,7 @@ that table instead of integrating. Five things are pinned:
 (c) ``agn['axis_grids']`` (``agn_axis_grids``) sets the table's axes (#2471);
 (d) exact mode is unchanged: no table, no registry call, the per-filter integrals run;
 (e) the build measures its own table at the cell centers and declines one that misses
-    ``SEDModel._AGN_TABLE_RTOL``: the kubota_done disc over its whole luminosity prior (a jump
+    ``_AGN_TABLE_RTOL``: the kubota_done disc over its whole luminosity prior (a jump
     of the disc flux near agn_log_lbol 9.8) and SKIRTOR's inclination (the disc passing behind
     the torus) are declined, with the measured error as the reason.
 
@@ -32,9 +32,10 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from tengri.components.agn.blocks.composable_precompute import UNWIRED_BLOCKS
+from tengri.components.agn.blocks.composable_precompute import _AGN_TABLE_RTOL, UNWIRED_BLOCKS
 from tengri.config.exceptions import TengriIOError
-from tengri.forward.sed_model import SEDModel
+from tengri.forward.precompute.band_table import Decline
+from tengri.utils.filter_convention import FilterConvention
 
 pytestmark = pytest.mark.contract
 
@@ -42,7 +43,7 @@ pytestmark = pytest.mark.contract
 _KEY = "composable_agn"
 
 #: The bound the build holds every kept table to, at its cell centers.
-_AGN_RTOL = SEDModel._AGN_TABLE_RTOL
+_AGN_RTOL = _AGN_TABLE_RTOL
 
 
 def _ssp():
@@ -103,7 +104,7 @@ def _atten_ebv():
 
 # Accuracy: the AGN band fluxes of the table against the exact model's AGN SED integrated
 # through the same filters, z = 0.1, six bands from 3000 A to 800 um. The build's cell-center
-# gate holds every table it keeps to ``SEDModel._AGN_TABLE_RTOL`` (1e-3), so that is each rtol.
+# gate holds every table it keeps to ``_AGN_TABLE_RTOL`` (1e-3), so that is each rtol.
 # Measured at the cell centers (the build's own probe): kubota_done over lbol (10.5, 14) passes
 # at the 129 one-axis nodes (1.06e-3 at 65, 1.13e-3 at 33); powerlaw+simple with the SMC
 # E(B-V) axis passes. powerlaw+simple over lbol alone is rank-1, so the exact term response
@@ -148,6 +149,22 @@ UNWIRED: dict[str, tuple[str, str]] = {
 
 def _wired():
     return [k for k in FAMILIES if k not in UNWIRED]
+
+
+#: The cheap family the PR gate runs for a statement about the precompute mechanism. The
+#: kubota_done arms cost 10-17 times as much for the same statement, so they are marked slow
+#: (run by the nightly slow tier, which selects this file's marks; see tests/TESTING.md).
+_GATE_FAMILY = "powerlaw+simple+smc_prevot/lbol+ebv"
+
+
+def _gated(keys, gate):
+    """``keys`` as parametrize values; each key outside ``gate`` carries the slow marker."""
+    return [
+        k
+        if k in gate
+        else pytest.param(*(k if isinstance(k, tuple) else (k,)), marks=pytest.mark.slow)
+        for k in keys
+    ]
 
 
 def _model(family: Family, approx, *, axis_grids=None, redshift=0.1, agn_extra=None):
@@ -195,6 +212,48 @@ def _band_table(model) -> dict | None:
     return data.get("agn", {}).get("band_table")
 
 
+def _decline_reason(model) -> str | None:
+    """The reason the AGN band table of ``model`` is declined, or None when it is built."""
+    declined = model.band_table_decline("agn", "band_table")
+    return None if declined is None else declined.reason
+
+
+#: Built models shared by the tests of this module, keyed by (role, case). A build (for the
+#: kubota_done families, a 129-node table plus its cell-center check) dominates the run time, and
+#: most tests only read a model, so each is built once per worker. Tests that observe the build
+#: itself (``resolve_spy``) or the first trace of a predict (``integral_spy``) build their own.
+_SHARED: dict = {}
+
+
+def _shared(role: str, case, build):
+    """The model for ``(role, case)``, built once per worker by ``build()``.
+
+    A ``"per_call"`` role drops the table after the build, so the model runs the per-call
+    WavePrecomp integral the table replaces.
+    """
+    if (role, case) not in _SHARED:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            model = build()
+        if role == "per_call":
+            model._band_tables["agn"]["band_table"] = Decline("test")
+        _SHARED[(role, case)] = model
+    return _SHARED[(role, case)]
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _release_shared_models():
+    """Free the shared models when the module ends; hosted runners have 7 GB."""
+    yield
+    _SHARED.clear()
+
+
+def _family_model(role: str, key: str):
+    """A FAMILIES model: ``"table"`` and ``"per_call"`` under WavePrecomp, ``"exact"`` without."""
+    approx = None if role == "exact" else _wavepre()
+    return _shared(role, key, lambda: _model(FAMILIES[key], approx))
+
+
 # The comparisons below read the AGN band fluxes, never the total photometry. In this fixture
 # the synthetic stellar population outshines the AGN by ~1e11 (doubling the table read moves
 # the total by <= 2e-11), so a total-photometry comparison passes whatever the table returns.
@@ -211,7 +270,7 @@ def _table_row(model, params) -> np.ndarray:
 def _per_call_row(model, params) -> np.ndarray:
     """Observed-band AGN L_nu [erg/s/Hz] the component integrates per call.
 
-    ``model`` must have no table (``_agn_band_table_cache = None``), so this is the per-call
+    ``model`` must have no table (its memo entry is a ``Decline``), so this is the per-call
     WavePrecomp integral the table replaces, whichever chain the state runs.
     """
     assert _band_table(model) is None, "the per-call reference model still holds a table"
@@ -248,7 +307,7 @@ def integral_spy(monkeypatch):
     return calls
 
 
-@pytest.mark.parametrize("key", _wired())
+@pytest.mark.parametrize("key", _gated(_wired(), {_GATE_FAMILY}))
 def test_table_is_built_through_the_registry_and_predict_does_not_integrate(
     key, resolve_spy, integral_spy
 ):
@@ -256,22 +315,18 @@ def test_table_is_built_through_the_registry_and_predict_does_not_integrate(
         warnings.simplefilter("ignore")
         model = _model(FAMILIES[key], _wavepre())
     assert _KEY in resolve_spy, "WavePrecomp never asked the registry for the composable AGN"
-    assert _band_table(model) is not None, model._agn_band_table_decline
+    assert _band_table(model) is not None, _decline_reason(model)
     params = dict(model.spec.sample(jax.random.PRNGKey(0)))
     before = len(integral_spy)
     jax.block_until_ready(model.predict_photometry(params))
     assert len(integral_spy) == before, "predict integrated the AGN SED through the filters"
 
 
-@pytest.mark.parametrize("key", _wired())
+@pytest.mark.parametrize("key", _gated(_wired(), {_GATE_FAMILY}))
 def test_photometry_graph_drops_the_sed_build(key):
     """Nothing in a photometry predict consumes the SED, so the compiled graph no longer has it."""
-    family = FAMILIES[key]
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        table_model = _model(family, _wavepre())
-        per_call = _model(family, _wavepre())
-    per_call._agn_band_table_cache = None
+    table_model = _family_model("table", key)
+    per_call = _family_model("per_call", key)
     params = dict(table_model.spec.sample(jax.random.PRNGKey(0)))
 
     def flops(model):
@@ -284,11 +339,9 @@ def test_photometry_graph_drops_the_sed_build(key):
 @pytest.mark.parametrize("key", _wired())
 def test_table_matches_exact_and_has_finite_gradients(key):
     family = FAMILIES[key]
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        table_model = _model(family, _wavepre())
-        exact_model = _model(family, None)
-    assert _band_table(table_model) is not None, table_model._agn_band_table_decline
+    table_model = _family_model("table", key)
+    exact_model = _family_model("exact", key)
+    assert _band_table(table_model) is not None, _decline_reason(table_model)
     for seed in (11, 12, 13):
         params = dict(exact_model.spec.sample(jax.random.PRNGKey(seed)))
         np.testing.assert_allclose(
@@ -316,13 +369,20 @@ def test_table_matches_exact_and_has_finite_gradients(key):
     assert any(float(g) != 0.0 for g in grads.values())
 
 
-def test_agn_axis_grids_sets_the_table_axes():
+@pytest.mark.parametrize(
+    "key, lbol_lo",
+    [
+        ("powerlaw+simple+smc_prevot/lbol+ebv", 8.0),
+        pytest.param("kubota_done+skirtor/lbol>10.5", 10.5, marks=pytest.mark.slow),
+    ],
+)
+def test_agn_axis_grids_sets_the_table_axes(key, lbol_lo):
     """The grids a user gives reach the table (#2471); a grid short of the prior is refused."""
-    family = FAMILIES["kubota_done+skirtor/lbol>10.5"]
-    nodes = np.linspace(10.5, 14.0, 193)
+    family = FAMILIES[key]
+    nodes = np.linspace(lbol_lo, 14.0, 193)
+    default = _family_model("table", key)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        default = _model(family, _wavepre())
         gridded = _model(family, _wavepre(), axis_grids={"agn_log_lbol": nodes})
     default_axis = np.asarray(_band_table(default)["axes"]["agn_log_lbol"])
     gridded_axis = np.asarray(_band_table(gridded)["axes"]["agn_log_lbol"])
@@ -347,7 +407,7 @@ def test_agn_axis_grids_round_trips_through_the_groups():
     )
 
 
-@pytest.mark.parametrize("key", _wired())
+@pytest.mark.parametrize("key", _gated(_wired(), {_GATE_FAMILY}))
 def test_table_matches_the_per_call_integral_path(key):
     """The table's AGN row reproduces the per-call WavePrecomp integral it replaces.
 
@@ -355,13 +415,9 @@ def test_table_matches_the_per_call_integral_path(key):
     ``_AGN_RTOL`` at the cell centers (measured at a random draw: 2.5e-7 for kubota_done over
     lbol (10.5, 14), 1.2e-8 for powerlaw+simple with E(B-V)).
     """
-    family = FAMILIES[key]
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        table = _model(family, _wavepre())
-        per_call = _model(family, _wavepre())
-    per_call._agn_band_table_cache = None
-    assert _band_table(table) is not None, table._agn_band_table_decline
+    table = _family_model("table", key)
+    per_call = _family_model("per_call", key)
+    assert _band_table(table) is not None, _decline_reason(table)
     params = dict(table.spec.sample(jax.random.PRNGKey(0)))
     np.testing.assert_allclose(
         _table_row(table, params), _per_call_row(per_call, params), rtol=_AGN_RTOL
@@ -377,7 +433,7 @@ def test_exact_mode_does_not_touch_the_registry(key, resolve_spy):
     assert _band_table(model) is None
 
 
-@pytest.mark.parametrize("key", _wired())
+@pytest.mark.parametrize("key", _gated(_wired(), {_GATE_FAMILY}))
 def test_a_declined_gate_leaves_the_exact_path_bit_for_bit(key):
     """A model the table cannot represent (redshift free) is the exact model, with the reason."""
     from tengri import Uniform
@@ -387,9 +443,9 @@ def test_a_declined_gate_leaves_the_exact_path_bit_for_bit(key):
         warnings.simplefilter("ignore")
         declined = _model(family, _wavepre(), redshift={"prior": Uniform(0.05, 0.2)})
         per_call = _model(family, _wavepre(), redshift={"prior": Uniform(0.05, 0.2)})
-    per_call._agn_band_table_cache = None
+    per_call._band_tables["agn"]["band_table"] = Decline("test")
     assert _band_table(declined) is None
-    assert "not Fixed" in declined._agn_band_table_decline
+    assert "not Fixed" in _decline_reason(declined)
     params = dict(declined.spec.sample(jax.random.PRNGKey(5)))
     # The reference is the same WavePrecomp model with no table: a declined gate must leave that
     # path unchanged. (Against approx=None the WavePrecomp stellar floor, ~5e-5, is not 1e-6.)
@@ -404,7 +460,7 @@ def test_unwired_keys_name_known_families():
     assert set(UNWIRED) <= set(FAMILIES)
 
 
-@pytest.mark.parametrize("key", sorted(FAMILIES))
+@pytest.mark.parametrize("key", _gated(sorted(FAMILIES), {_GATE_FAMILY, "powerlaw+simple/lbol"}))
 def test_family_is_engaged_unless_recorded_unwired(key):
     """Every family is engaged, or it is recorded in UNWIRED and the build's own probe declines it.
 
@@ -412,15 +468,13 @@ def test_family_is_engaged_unless_recorded_unwired(key):
     disc over its whole luminosity prior) and a step (SKIRTOR's inclination) must be refused with
     the measured error, and the smooth families beside them must be kept.
     """
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        model = _model(FAMILIES[key], _wavepre())
+    model = _family_model("table", key)
     if key in UNWIRED:
         prefix, why = UNWIRED[key]
         assert _band_table(model) is None, f"{key} is recorded as unwired: {why}"
-        assert model._agn_band_table_decline.startswith(prefix), model._agn_band_table_decline
+        assert _decline_reason(model).startswith(prefix), _decline_reason(model)
     else:
-        assert _band_table(model) is not None, model._agn_band_table_decline
+        assert _band_table(model) is not None, _decline_reason(model)
 
 
 def _fixed_model(approx, *, agn_extra=None):
@@ -452,7 +506,7 @@ def _fixed_model(approx, *, agn_extra=None):
     )
 
 
-@pytest.mark.parametrize("lum_ratio", [1.0, 0.5])
+@pytest.mark.parametrize("lum_ratio", [1.0, pytest.param(0.5, marks=pytest.mark.slow)])
 def test_fully_fixed_agn_is_a_constant_band_row(lum_ratio, integral_spy):
     """A fully Fixed AGN holds one exact row of band fluxes, scaled by agn_lum_ratio.
 
@@ -464,12 +518,20 @@ def test_fully_fixed_agn_is_a_constant_band_row(lum_ratio, integral_spy):
     from tengri import Fixed
 
     extra = {"agn_lum_ratio": Fixed(lum_ratio)} if lum_ratio != 1.0 else None
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        table = _fixed_model(_wavepre(), agn_extra=extra)
-        per_call = _fixed_model(_wavepre(), agn_extra=extra)
-    per_call._agn_band_table_cache = None
-    assert _band_table(table) is not None, table._agn_band_table_decline
+    if extra is None:
+        # The model test_fully_fixed_agn_photometry_graph_drops_the_sed_build reads back. This
+        # test is its first user in file order (that test sits below it, and no other test
+        # takes the ("table", "fixed") key), so the spy still sees the model's first predict.
+        table = _shared("table", "fixed", lambda: _fixed_model(_wavepre()))
+    else:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            # Built here, not shared: the spy must see this model's first predict.
+            table = _fixed_model(_wavepre(), agn_extra=extra)
+    per_call = _shared(
+        "per_call", ("fixed", lum_ratio), lambda: _fixed_model(_wavepre(), agn_extra=extra)
+    )
+    assert _band_table(table) is not None, _decline_reason(table)
     params = dict(table.spec.sample(jax.random.PRNGKey(0)))
     before = len(integral_spy)
     jax.block_until_ready(table.predict_photometry(params))
@@ -479,13 +541,12 @@ def test_fully_fixed_agn_is_a_constant_band_row(lum_ratio, integral_spy):
     )
 
 
+#: The same statement as the free-AGN graph test, on the fixed row (see ``_GATE_FAMILY``).
+@pytest.mark.slow
 def test_fully_fixed_agn_photometry_graph_drops_the_sed_build():
     """The compiled photometry of a fully Fixed AGN has no AGN SED build (flops, not a spy)."""
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        table = _fixed_model(_wavepre())
-        per_call = _fixed_model(_wavepre())
-    per_call._agn_band_table_cache = None
+    table = _shared("table", "fixed", lambda: _fixed_model(_wavepre()))
+    per_call = _shared("per_call", ("fixed", 1.0), lambda: _fixed_model(_wavepre()))
     params = dict(table.spec.sample(jax.random.PRNGKey(0)))
 
     def flops(model):
@@ -503,7 +564,14 @@ def _exact_agn_band(model, params) -> np.ndarray:
     sed = state.derived["sed_agn"]
     return np.asarray(
         [
-            lnu_filter_integral(sed, state.wave, f.wave, f.trans, redshift=jnp.asarray(0.1))
+            lnu_filter_integral(
+                sed,
+                state.wave,
+                f.wave,
+                f.trans,
+                redshift=jnp.asarray(0.1),
+                convention=FilterConvention.BESSELL,
+            )
             for f in (_tophat(c) for c in _BANDS_AA)
         ]
     )
@@ -514,9 +582,7 @@ def _assert_kept_tables_match_exact(table, exact):
     carries the gate's measured reason (the build never keeps a table it has not measured)."""
 
     if _band_table(table) is None:
-        assert table._agn_band_table_decline.startswith((_MISSES, _RANK1)), (
-            table._agn_band_table_decline
-        )
+        assert _decline_reason(table).startswith((_MISSES, _RANK1)), _decline_reason(table)
         return False
     for seed in (0, 1, 2):
         params = dict(table.spec.sample(jax.random.PRNGKey(seed)))
@@ -613,7 +679,12 @@ def test_every_torus_type_declares_a_shape_axis():
 _KEPT_TORUS_AXES = {("silva04", "agn_cos_inc"), ("nenkova", "agn_cos_inc")}
 
 
-@pytest.mark.parametrize("torus,param", TORUS_AXIS_PAIRS)
+#: Torus axes the PR gate runs: one declined by the gate's measured error (simple's T_torus), one
+#: kept (nenkova's cos_inc). The other pairs check the same two outcomes, so they are slow.
+_GATE_TORUS_AXES = {("simple", "agn_T_torus"), ("nenkova", "agn_cos_inc")}
+
+
+@pytest.mark.parametrize("torus,param", _gated(TORUS_AXIS_PAIRS, _GATE_TORUS_AXES))
 def test_torus_axis_table_matches_exact_or_is_declined(torus, param):
     """A torus shape axis is tabulated to the gate's bound against exact, or declined by it."""
     try:
@@ -625,7 +696,7 @@ def test_torus_axis_table_matches_exact_or_is_declined(torus, param):
         pytest.skip(f"{torus}: model needs data absent from this checkout ({exc})")
     kept = _assert_kept_tables_match_exact(table, exact)
     if (torus, param) in _KEPT_TORUS_AXES:
-        assert kept, table._agn_band_table_decline
+        assert kept, _decline_reason(table)
 
 
 #: Every disc, nlr, blr, feii, torus and attenuation block that loads a library or a grid,
@@ -676,7 +747,20 @@ def _block_model(key: str, approx):
         )
 
 
-@pytest.mark.parametrize("key", TEMPLATE_BLOCKS)
+#: Template arms the PR gate runs: one kept block (cheapest kept), and the Synthesizer arms,
+#: which skip at once where the grid is absent. The rank-1 gate outcome is in the gate through
+#: test_family_is_engaged_unless_recorded_unwired[powerlaw+simple/lbol]; the measured decline
+#: through test_torus_axis_table_matches_exact_or_is_declined[simple-agn_T_torus].
+_GATE_TEMPLATE_BLOCKS = {
+    "attenuation/grahsp_biatten",
+    "nlr/synthesizer",
+    "nlr/synthesizer_spectra",
+    "blr/synthesizer",
+    "blr/synthesizer_spectra",
+}
+
+
+@pytest.mark.parametrize("key", _gated(TEMPLATE_BLOCKS, _GATE_TEMPLATE_BLOCKS))
 def test_template_block_table_matches_exact_or_is_declined(key):
     """Each template-backed block builds its table (no hand-kept exclusion list), and the table
     the build keeps matches the exact AGN SED. Data absent from this checkout skips by name."""
@@ -687,7 +771,7 @@ def test_template_block_table_matches_exact_or_is_declined(key):
         pytest.skip(f"{key}: model needs data absent from this checkout ({exc})")
     kept = _assert_kept_tables_match_exact(table, exact)
     if key in _KEPT_BLOCKS:
-        assert kept, table._agn_band_table_decline
+        assert kept, _decline_reason(table)
 
 
 @pytest.mark.parametrize("key", sorted(UNWIRED_BLOCKS))
@@ -703,4 +787,95 @@ def test_unwired_block_is_declined_with_its_reason(key):
     except (FileNotFoundError, TengriIOError) as exc:
         pytest.skip(f"{key}: model needs data absent from this checkout ({exc})")
     assert _band_table(model) is None
-    assert model._agn_band_table_decline == f"{key} is not tabulated: {UNWIRED_BLOCKS[key]}"
+    assert _decline_reason(model) == f"{key} is not tabulated: {UNWIRED_BLOCKS[key]}"
+
+
+def _agn_model(agn: dict, approx):
+    """A WavePrecomp-or-exact model with the given ``agn`` group and no other free parameter."""
+    from tengri import DEFAULT, Fixed, Observation, Photometry, SEDModel
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return SEDModel.build(
+            ssp_data=_ssp(),
+            observation=Observation(
+                photometry=Photometry(filters=tuple(_tophat(c) for c in _BANDS_AA))
+            ),
+            redshift=Fixed(0.1),
+            approx=approx,
+            sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
+            dust_attenuation={
+                "type": "two_component",
+                "law": "calzetti",
+                "all_params": Fixed(DEFAULT),
+            },
+            neb={"type": "none"},
+            agn=agn,
+        )
+
+
+#: Deprecated presets whose agn_norm is ``cigale_joint``, the only tie the precompute evaluates
+#: (``composable_precompute._evaluate_recipe_on_grid`` does not pass agn_norm into the recipe).
+#: The other presets carry ``conserving`` or ``independent``; their tables would be built under
+#: the wrong normalization, so the gate declines them (see ``test_conserving_preset_...``).
+PRESET_CIGALE_JOINT = ("skirtor",)
+
+
+@pytest.mark.parametrize("name", [pytest.param("skirtor", marks=pytest.mark.slow)])
+def test_preset_table_is_built_and_matches_exact_when_fixed(name, integral_spy):
+    """A preset with every AGN parameter Fixed takes the table; its AGN row is exact to 1e-3."""
+    from tengri import DEFAULT, Fixed
+
+    agn = {"type": name, "all_params": Fixed(DEFAULT)}
+    table = _agn_model(agn, _wavepre())
+    exact = _agn_model(agn, None)
+    assert _band_table(table) is not None, _decline_reason(table)
+    params = dict(table.spec.sample(jax.random.PRNGKey(0)))
+    before = len(integral_spy)
+    jax.block_until_ready(table.predict_photometry(params))
+    assert len(integral_spy) == before, "predict integrated the AGN SED through the filters"
+    assert _assert_kept_tables_match_exact(table, exact)
+
+
+@pytest.mark.parametrize("name", PRESET_CIGALE_JOINT)
+def test_preset_with_one_free_axis_matches_exact_off_node(name):
+    """A preset with a free agn_log_lbol is tabulated; off-node draws match exact to 1e-3."""
+    from tengri import DEFAULT, Fixed, Uniform
+
+    agn = {"type": name, "all_params": Fixed(DEFAULT), "agn_log_lbol": Uniform(10.5, 12.0)}
+    table = _agn_model(agn, _wavepre())
+    exact = _agn_model(agn, None)
+    assert _band_table(table) is not None, _decline_reason(table)
+    assert list(_band_table(table)["axes"]) == ["agn_log_lbol"]
+    # Off the node grid (the axis spacing is 1.5 / 128): none of these is a node.
+    for lbol in (10.87, 11.31, 11.73):
+        params = {"agn_log_lbol": lbol}
+        np.testing.assert_allclose(
+            _table_row(table, params), _exact_agn_band(exact, params), rtol=_AGN_RTOL
+        )
+
+
+@pytest.mark.parametrize("name", ["grahsp", "skirtor_stalevski"])
+def test_self_contained_models_are_declined_as_not_composable(name):
+    """The self-contained models are not composable recipes, preset or not: declined."""
+    from tengri import DEFAULT, Fixed
+
+    model = _agn_model({"type": name, "all_params": Fixed(DEFAULT)}, _wavepre())
+    assert _band_table(model) is None
+    assert _decline_reason(model) == "the AGN is not a composable recipe"
+
+
+@pytest.mark.parametrize("name", ["silva04", "kubota_done"])
+def test_conserving_preset_is_declined_by_the_norm_rule(name):
+    """A preset with agn_norm='conserving' is declined: its table would use cigale_joint.
+
+    The gate reads the preset's resolved norm, not the component's config (which holds the
+    grammar default ``cigale_joint`` for every preset). The reason names the norm.
+    """
+    from tengri import DEFAULT, Fixed
+
+    model = _agn_model({"type": name, "all_params": Fixed(DEFAULT)}, _wavepre())
+    assert _band_table(model) is None
+    assert _decline_reason(model).startswith(
+        "the table is evaluated under agn_norm='cigale_joint'"
+    ), _decline_reason(model)

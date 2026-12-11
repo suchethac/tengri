@@ -72,20 +72,31 @@ class Property:
         Group name for related properties (e.g., ``"sfh"``, ``"sed"``).
     doc : str
         One-line description of the quantity.
-    fn : Callable
+    fn : Callable, optional
         Pure function ``fn(state, params) -> scalar`` that reads
         ``state.derived[...]`` and returns a JAX scalar.
+    bundle : Callable, optional
+        For a property computed only on request, in place of ``fn``:
+        ``bundle(state, params, model, template_data) -> dict`` returning this property
+        and its siblings, evaluated once per request for every property that names the same
+        ``bundle`` (the composable AGN's energy ledger, which re-evaluates the chain at many
+        sightlines and so is not part of the forward pass).
+    available : Callable, optional
+        ``available(component) -> bool``: whether the declaring component, as configured,
+        provides the property; ``None`` means always.
 
     Notes
     -----
-    The ``fn`` field is not compared or hashed (marked ``compare=False``)
-    so frozen dataclasses can store it.
+    The callables are not compared or hashed (marked ``compare=False``)
+    so frozen dataclasses can store them.
     """
 
     units: str
     group: str
     doc: str
-    fn: Callable = field(compare=False, hash=False)
+    fn: Callable | None = field(default=None, compare=False, hash=False)
+    bundle: Callable | None = field(default=None, compare=False, hash=False)
+    available: Callable | None = field(default=None, compare=False, hash=False)
 
 
 @dataclass(frozen=True)
@@ -104,8 +115,12 @@ class PropertyEntry:
         Short description.
     component_name : str
         Name of the component that declared this property.
-    fn : Callable
+    fn : Callable, optional
         Pure function ``fn(state, params) -> scalar``.
+    bundle : Callable, optional
+        See :class:`Property`.
+    available : Callable, optional
+        See :class:`Property`.
     """
 
     name: str
@@ -113,7 +128,37 @@ class PropertyEntry:
     group: str
     doc: str
     component_name: str
-    fn: Callable = field(compare=False, hash=False)
+    fn: Callable | None = field(default=None, compare=False, hash=False)
+    bundle: Callable | None = field(default=None, compare=False, hash=False)
+    available: Callable | None = field(default=None, compare=False, hash=False)
+
+    def evaluate(self, state, params, model=None, template_data=None, cache=None):
+        """The property's value: ``fn``, or its entry of the (cached) ``bundle``.
+
+        Parameters
+        ----------
+        state : ForwardState
+            The forward state.
+        params : mapping
+            The parameters ``state`` was computed from.
+        model : SEDModel, optional
+            The model, for a ``bundle`` property.
+        template_data : Any, optional
+            The JIT-threading channel, for a ``bundle`` property.
+        cache : dict, optional
+            ``{bundle: result}`` shared across the properties of one request.
+
+        Returns
+        -------
+        scalar
+            The property value.
+        """
+        if self.bundle is None:
+            return self.fn(state, params)
+        cache = {} if cache is None else cache
+        if self.bundle not in cache:
+            cache[self.bundle] = self.bundle(state, params, model, template_data)
+        return cache[self.bundle][self.name]
 
 
 def register_properties(component_name: str, props: dict[str, Property]) -> None:
@@ -144,13 +189,17 @@ def register_properties(component_name: str, props: dict[str, Property]) -> None
             doc=prop.doc,
             component_name=component_name,
             fn=prop.fn,
+            bundle=prop.bundle,
+            available=prop.available,
         )
         if name not in PROPERTY_REGISTRY:
             PROPERTY_REGISTRY[name] = []
         PROPERTY_REGISTRY[name].append(entry)
 
 
-def assemble_available_properties(active_component_names: set[str]) -> dict[str, PropertyEntry]:
+def assemble_available_properties(
+    active_component_names: set[str], components=None
+) -> dict[str, PropertyEntry]:
     """Assemble properties available in a built model.
 
     Filters :data:`PROPERTY_REGISTRY` to only entries whose component
@@ -162,6 +211,9 @@ def assemble_available_properties(active_component_names: set[str]) -> dict[str,
     active_component_names : set[str]
         Set of component names present in the model
         (e.g., ``{"stellar", "dust", "neb"}``).
+    components : sequence, optional
+        The active component objects, against which an entry's ``available`` predicate is
+        evaluated; entries with a predicate are dropped when ``None``.
 
     Returns
     -------
@@ -173,9 +225,19 @@ def assemble_available_properties(active_component_names: set[str]) -> dict[str,
     ValueError
         If two active components declare the same property name.
     """
+    by_name = {getattr(c, "name", None): c for c in (components or ())}
+
+    def _provided(entry: PropertyEntry) -> bool:
+        if entry.component_name not in active_component_names:
+            return False
+        if entry.available is None:
+            return True
+        component = by_name.get(entry.component_name)
+        return component is not None and bool(entry.available(component))
+
     catalog: dict[str, PropertyEntry] = {}
     for name, entries in PROPERTY_REGISTRY.items():
-        active_entries = [e for e in entries if e.component_name in active_component_names]
+        active_entries = [e for e in entries if _provided(e)]
         if len(active_entries) > 1:
             component_list = ", ".join(e.component_name for e in active_entries)
             raise ValueError(
@@ -363,13 +425,31 @@ def _published_line_wavelengths_static(model, backend):
     vacuum ``KEY_LINES`` target shrank every optical headline line's margin
     from the true ~0.1 A to ~1.9 A against the 5 A tolerance).
     """
+    return static_line_wavelengths(
+        backend,
+        bool(getattr(getattr(model, "spec", None), "cue_full_catalog", CUE_FULL_CATALOG_DEFAULT)),
+    )
+
+
+def static_line_wavelengths(backend, cue_full_catalog):
+    """The catalog wavelengths ``backend`` publishes, concrete (see the model-level reader).
+
+    Parameters
+    ----------
+    backend : object
+        The active nebular backend.
+    cue_full_catalog : bool
+        Which Cue catalog is published (ignored by every other backend).
+
+    Returns
+    -------
+    ndarray or None
+        Rest-frame vacuum wavelengths [Angstrom]; ``None`` when no static source is known.
+    """
     import numpy as np
 
     if hasattr(backend, "published_line_wavelengths"):
-        cloudyfsps_only = not bool(
-            getattr(getattr(model, "spec", None), "cue_full_catalog", CUE_FULL_CATALOG_DEFAULT)
-        )
-        raw = backend.published_line_wavelengths(cloudyfsps_only=cloudyfsps_only)
+        raw = backend.published_line_wavelengths(cloudyfsps_only=not cue_full_catalog)
     else:
         grid = getattr(backend, "grid", None)
         raw = getattr(grid, "line_wavelengths", None)
@@ -405,7 +485,7 @@ def _warn_if_headline_line_uncovered(model, backend, requested) -> None:
 
     The tolerance check (``min over targets of nearest distance > TOL``) is
     exactly :func:`~tengri.utils.sed_quantities.extract_line_luminosity`'s
-    ``any_match`` false condition (``sed_quantities._LINE_MATCH_TOL_AA``,
+    ``any_match`` false condition (``sed_quantities._CROSS_CATALOG_LINE_TOL_AA``,
     the same ``<=`` on both sides), so this warns exactly when (and only
     when) that NaN is about to happen -- true only because
     :func:`_published_line_wavelengths_static` returns the vacuum-frame
@@ -423,7 +503,8 @@ def _warn_if_headline_line_uncovered(model, backend, requested) -> None:
     import numpy as np
 
     from tengri.config.exceptions import warn_measured
-    from tengri.utils.sed_quantities import _LINE_MATCH_TOL_AA
+    from tengri.observation.eline_marginalization import _match_to_catalog
+    from tengri.utils.sed_quantities import _CROSS_CATALOG_LINE_TOL_AA
 
     line_waves = _published_line_wavelengths_static(model, backend)
     if line_waves is None:
@@ -452,14 +533,18 @@ def _warn_if_headline_line_uncovered(model, backend, requested) -> None:
                 stacklevel=4,
             )
             continue
-        offsets = [float(np.min(np.abs(line_waves - tw))) for tw in target_waves]
-        best_offset = min(offsets)
-        if best_offset <= _LINE_MATCH_TOL_AA:
+        nearest, matched, _ = _match_to_catalog(
+            np.asarray(target_waves), line_waves, _CROSS_CATALOG_LINE_TOL_AA
+        )
+        if bool(matched.any()):
             continue
-        nearest_target = target_waves[offsets.index(best_offset)]
-        nearest_line_aa = float(line_waves[int(np.argmin(np.abs(line_waves - nearest_target)))])
+        nearest = np.asarray(nearest)
+        offsets = np.abs(line_waves[nearest] - np.asarray(target_waves))
+        best = int(np.argmin(offsets))
+        best_offset = float(offsets[best])
+        nearest_line_aa = float(line_waves[nearest[best]])
         warn_measured(
-            f"{name!r} has no catalog line within {_LINE_MATCH_TOL_AA:.0f} "
+            f"{name!r} has no catalog line within {_CROSS_CATALOG_LINE_TOL_AA:.0f} "
             f"Angstrom of its target wavelength on this {backend_name!r} "
             f"catalog (nearest catalog line {nearest_line_aa:.2f} Å, "
             f"{best_offset:.1f} Å away), so {name!r} will be NaN. "

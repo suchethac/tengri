@@ -106,11 +106,24 @@ class DerivedState:
     # published so DustSEDComponent can evaluate L_ir from a precomputed
     # bolometric (tau_bc, tau_diff) LUT instead of the full stellar cube.
     joint_weights: jnp.ndarray | None = None
-    stellar_mass_scale: jnp.ndarray | None = None
-    #: log10(total_mass x L_sun) [dex]: the float32-safe form of
-    #: ``stellar_mass_scale``, which is ~1e43 and so overflows float32 for
-    #: any galaxy above ~9e4 Msun (#1206).
+    #: Metallicity-read joint for the exact contractions (#3434, phase 2): (n_met, n_age)
+    #: on a declared scatter, (1, n_age) age marginal when undeclared; with the galaxy's
+    #: log Z (scalar or per age) and the SSP metallicity nodes it is read over.
+    met_exact_joint: jnp.ndarray | None = None
+    met_exact_z: jnp.ndarray | None = None
+    met_exact_lgmet: jnp.ndarray | None = None
+    #: log10(total_mass x L_sun) [dex]. The linear erg/s scale is ~1e43 for a
+    #: 1e10 Msun galaxy and overflows float32 for any galaxy above ~9e4 Msun, so
+    #: only the log form is published (#1206, #3149).
     log_stellar_mass_scale: jnp.ndarray | None = None
+    #: Lower [alpha/Fe] node index ``ia`` and fraction ``fa`` of the model's
+    #: ``met_alpha_fe`` on a 4D grid, shape () each, or (n_age,) each under
+    #: ``alpha_fe_evolving`` (one bracket per SSP age): the bracket the stellar
+    #: component collapses its own cube at. Published only on a grid with an
+    #: [alpha/Fe] axis; the dust energy-balance LUT collapses its alpha axis at
+    #: the same bracket. ``None`` on a 3D grid.
+    stellar_alpha_bracket_index: jnp.ndarray | None = None
+    stellar_alpha_bracket_fraction: jnp.ndarray | None = None
     ssp_ages_yr: jnp.ndarray | None = None
     age_weights: jnp.ndarray | None = None
     #: Surviving mass per SSP age bin [Msun], shape (n_age,): ``age_weights`` times
@@ -448,6 +461,10 @@ class DerivedState:
     # ``(n_filters, max_len)``; ``phot_filter_waves_padded`` units Å.
     phot_filter_waves_padded: jnp.ndarray | None = None
     phot_filter_trans_padded: jnp.ndarray | None = None
+    # The band spec those padded curves belong to: filter curves, convention and sub-band scheme,
+    # published once by the observation's stellar block. The additive projections read the
+    # convention from it. A ``BandSpec`` is a childless pytree, so it adds no traced leaves.
+    phot_band_spec: Any | None = None
     # Spectrum pixel effective wavelengths in the rest frame (published
     # when approx=SpectrumPrecomp() is set). Per-pixel effective
     # wavelengths in the galaxy rest frame, computed as observed wavelengths
@@ -465,12 +482,22 @@ class DerivedState:
     # term (#1206) via ``apply_log10_scale`` so the AGN-driven radio emission
     # never materializes the out-of-range linear luminosity.
     log_L_agn_bol: jnp.ndarray | None = None
+    # The torus fraction the composable AGN was evaluated at (``agn_torus_frac``, or the value
+    # the ``agn_ir_frac`` coupling derives); its energy ledger, computed on request as
+    # properties (#3076), re-evaluates the chain at it.
+    agn_torus_frac_effective: jnp.ndarray | None = None
+    # 1.0 when agn_norm='conserving' cannot reach the requested agn_ir_frac (its covering factor
+    # sits at a bound), else 0.0. Published by the composable AGN only.
+    agn_ir_frac_saturated: jnp.ndarray | None = None
+    # log10 of the host light in the agn_ir_frac window (int L_nu / lambda^2 dlambda, or its
+    # value at one wavelength); the realized window fraction is served from it on request.
+    log_agn_ir_frac_window_host: jnp.ndarray | None = None
     # log10 of the line-of-sight isotropic-equivalent bolometric luminosity of
     # the AGN's direct emission [dex re erg/s]: int L_nu(i) dnu with
-    # L_nu(i) = 2 cos i D_nu + H_nu, before the torus screen and the polar dust.
-    # ``L_agn_bol`` is the accretion power integrated over all directions.
-    # Published by the composable AGN only.
-    log_L_agn_los: jnp.ndarray | None = None
+    # L_nu(i) = 2 cos i D_nu + H_nu, before the torus screen and the polar dust
+    # (``log_L_agn_los`` until #3076). ``L_agn_bol`` is the accretion power integrated over
+    # all directions. Published by the composable AGN only.
+    log_L_agn_direct_los: jnp.ndarray | None = None
     # log10 of the AGN component luminosities published by the standalone AGN components
     # [dex re erg/s]; the erg/s values (~1e44) are ``inf`` in float32 (NAMING_CONTRACT 4c).
     # ``*_disc`` / ``*_torus`` / ``*_polar_dust`` are angle-integrated powers where the
@@ -497,7 +524,7 @@ class DerivedState:
     # ``log_L_agn_<piece>``: 1e8 to 1e14 Lsun is representable in float32 where the erg/s value
     # is not (NAMING_CONTRACT 4c). Formed from the dex value as pow10(log - log10(L_sun)).
     L_agn_bol_lsun: jnp.ndarray | None = None
-    L_agn_los_lsun: jnp.ndarray | None = None
+    L_agn_direct_los_lsun: jnp.ndarray | None = None
     L_agn_disc_lsun: jnp.ndarray | None = None
     L_agn_disc_los_lsun: jnp.ndarray | None = None
     L_agn_torus_lsun: jnp.ndarray | None = None
@@ -759,6 +786,10 @@ class DerivedState:
     log_L_x_agn_total: jnp.ndarray | None = None
     log_Lnu_2keV_30deg: jnp.ndarray | None = None
     igm_transmission: jnp.ndarray | None = None
+    # Milky Way foreground screen T(lambda) on the rest grid, shape (n_wave,), dimensionless:
+    # the observed-frame transmission evaluated at wave_rest * (1 + z). Absent when no screen
+    # is configured. Consumed by every projection, after the IGM factor.
+    foreground_transmission: jnp.ndarray | None = None
     # Filter-averaged IGM transmission <T>_f, shape (n_filters,), dimensionless.
     # The WavePrecomp twin of ``igm_transmission``: the LUT projector needs one
     # number per band, and <T>_f depends only on (z, filter, convention): the
@@ -788,6 +819,10 @@ class DerivedState:
     shock_log_lhalpha: jnp.ndarray | None = None
     # Absolute [N/O] (dex) the Cue backend is fed: gas_logno, or relation + offset (#2693).
     neb_log_no: jnp.ndarray | None = None
+    # DIG mass fraction whose query was held at the trained logU edge; 0 when in range (#3683).
+    neb_dig_clamped_frac: jnp.ndarray | None = None
+    # 1.0 when the HII neb_logU was held at Cue's trained edge, else 0.0 (#3683).
+    neb_logU_clamped: jnp.ndarray | None = None
 
     # Spatial: 2D surface-brightness profile and the (x, y) kpc grid that
     # underlies it. Published by spatial components (Sersic, Exponential,

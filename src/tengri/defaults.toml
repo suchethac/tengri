@@ -1,10 +1,10 @@
 # tengri default model configuration
 # ─────────────────────────────────────────────────────────────────────────────
-# This file controls what Model.from_config() uses when arguments are omitted.
+# Packaged defaults read by tengri.parameters.defaults ([from_config] and
+# [inference]).
 #
-# To customise without editing the package, copy this file to:
-#   ~/.tengri/defaults.toml
-# and change any values there.  Your copy takes full precedence.
+# To customise without editing the package, create ~/.tengri/defaults.toml
+# with only the keys you change. Every other value comes from this file.
 #
 # Empty string ("") represents None / disabled.
 # ─────────────────────────────────────────────────────────────────────────────
@@ -58,48 +58,7 @@ met_interp = "smooth"
 lgmet_scatter = 0.1
 
 
-[dust]
-# Geometry: "two_component" (Charlot & Fall) | "single_component" (screen)
-model = "two_component"
 
-# Birth-cloud attenuation law:
-# "power_law" | "calzetti" | "kriek_conroy" | "smc" | "cardelli" | "salim" | "li08"
-law_bc = "power_law"
-
-# Diffuse ISM law: "" = same as law_bc
-law_diff = ""
-
-# IR dust emission: "modified_blackbody" | "casey2012" |
-#                   "dale2014" | "draine_li2007" | "draine_li2014" | "" (off)
-emission = "modified_blackbody"
-
-# Use fused (approximate) photometry path — faster, <0.1% error
-approx = true
-
-
-[nebular]
-# Ionization source for Cue backend
-ionization = "ssp"
-
-# Emission line treatment: "off" | "fixed" | "marginalized"
-eline_mode = "off"
-
-# Enable broad AGN emission line component
-eline_broad = false
-
-
-[multiwavelength]
-# Enable radio synchrotron + AGN jet emission
-radio = false
-
-# Enable X-ray (XRB + AGN corona) emission
-xray = false
-
-# Enable shock emission (MAPPINGS III)
-shock = false
-
-# Apply Inoue+2014 IGM absorption
-apply_igm = true
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -191,7 +150,6 @@ n_live             = 500
 num_delete         = 50
 log_evidence_tol   = -3.0
 max_iterations     = 10000
-n_posterior_samples = 1000
 
 
 [inference.pathfinder]

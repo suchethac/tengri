@@ -12,15 +12,13 @@ from typing import NamedTuple
 
 import numpy as np
 
-from tengri.utils.conversions import maggies_to_fnu, ujy_to_fnu
+from tengri.utils.catalog_status import (
+    LIM_FLAGS,
+    assign_cell_status,
+    convert_flux_to_cgs,
+)
 
-__all__ = ["CatalogArrays", "ingest_catalog"]
-
-# CIGALE ``pdf_analysis`` ``lim_flag`` options (pcigale 2025.1,
-# ``analysis_modules/pdf_analysis/__init__.py``) and the sentinel below which
-# ``ObservationsManagerPassbands._check_invalid`` treats a flux as invalid.
-_CIGALE_LIM_FLAGS = ("none", "noscaling", "full")
-_CIGALE_INVALID_FLUX_THRESHOLD = -9990.0
+__all__ = ["CatalogArrays"]
 
 
 class CatalogArrays(NamedTuple):
@@ -79,6 +77,7 @@ def ingest_catalog(
     missing="error",
     default_relative_error=None,
     lim_flag=None,
+    observed_relative_error=None,
 ) -> CatalogArrays:
     """Convert a heterogeneous table into contiguous validated arrays.
 
@@ -131,8 +130,9 @@ def ingest_catalog(
         of the band axis. A list rather than a name-keyed dict because its
         two siblings ``line_cols`` / ``line_err_cols`` bind positionally.
     missing : {"error", "mask"}, default "error"
-        Policy for NaN flux values. "error" raises with guidance on
-        `missing="mask"`; "mask" sets presence to False for that cell.
+        Policy for NaN flux values and for a present band whose final error is
+        not positive. "error" raises with guidance on `missing="mask"`; "mask"
+        sets presence to False for that cell.
 
     default_relative_error : float, optional
         CIGALE's ``defaulterror`` (Boquien et al. 2019, A&A 622, A103). When given,
@@ -142,31 +142,40 @@ def ingest_catalog(
         Not available with ``flux_unit="ab_mag"`` (a magnitude error is not a
         fraction of the flux).
 
-        Without ``lim_flag`` a sentinel flux (for example -9999) receives the
-        finite error ``default_relative_error * 9999`` and stays present, and a
-        flux of exactly 0 receives an error of 0. CIGALE always follows the
-        default error with its invalid-data check, which ``lim_flag`` reproduces:
-        pass ``lim_flag`` together with this option for a table that uses
-        CIGALE's sentinels.
+        A table with CIGALE's sentinels (a flux equal to one of
+        :data:`~tengri.utils.catalog_status.PLACEHOLDER_FLUXES`) needs ``lim_flag``
+        together with this option: CIGALE always follows the default error with its
+        invalid-data check, which ``lim_flag`` reproduces. Without ``lim_flag`` the
+        sentinel is refused, not given the error ``default_relative_error * |flux|``.
     lim_flag : {"none", "noscaling", "full"}, optional
         CIGALE's ``lim_flag`` convention (Boquien et al. 2019, A&A 622, A103) for
         a table whose error column encodes limits (pcigale
         ``managers/observations.py`` ``_check_invalid``). ``"none"``: a band
-        with ``err <= 0`` (or a flux below -9990) is dropped (``presence``
+        with ``err <= 0`` (or a placeholder flux) is dropped (``presence``
         False). ``"noscaling"`` and ``"full"``: a band with ``err < 0`` is an
         upper limit at the flux value with sigma = ``|err|`` (``censor`` = 1,
-        ``noise`` = ``|err|``); ``err == 0`` or a flux below -9990 is dropped.
+        ``noise`` = ``|err|``); ``err == 0`` or a placeholder flux is dropped.
 
-        The -9990 threshold is compared with the table's own numbers, in
-        ``flux_unit`` (CIGALE tables are in mJy): a table in another unit with a
-        different sentinel (for example -99) is not caught by it.
+        The placeholder fluxes (-99, -999, -9999, -99999) are matched exactly, in the
+        table's own ``flux_unit``. Any other negative flux is real data and is kept.
 
         ``"noscaling"`` and ``"full"`` give the same arrays here: CIGALE's
         ``"full"`` adds an analytic rescaling of the model amplitude that tengri
         does not perform (the amplitude is a fitted parameter). ``None`` (default)
-        leaves errors untouched. The two limit-producing options refuse
+        refuses a table that carries either encoding: a placeholder flux or a
+        negative error raises ``ValueError`` naming the column and the row count,
+        and asks for ``lim_flag="full"`` (the declaration of the CIGALE convention).
+        Otherwise errors are untouched. The two limit-producing options refuse
         ``censor_cols`` (two sources of censor flags), and every option refuses
         ``flux_unit="ab_mag"``.
+
+    observed_relative_error : float, optional
+        CIGALE's ``additionalerror`` (Boquien et al. 2019, A&A 622, A103), scaled by
+        the observed flux. Each detected band (``presence`` true, not a limit, error
+        >= 0) gets ``noise = sqrt(noise**2 + (observed_relative_error * |flux|)**2)``
+        (pcigale ``managers/observations.py`` ``_add_model_error``). Limits and absent
+        bands are untouched. ``None`` (default) adds nothing. Must be finite and >= 0.
+        Not available with ``flux_unit="ab_mag"``.
 
     Returns
     -------
@@ -193,6 +202,7 @@ def ingest_catalog(
     if flux_unit is None:
         raise TypeError("flux_unit is required")
     _validate_cigale_input_options(default_relative_error, lim_flag, flux_unit, censor_cols)
+    _validate_observed_floor(observed_relative_error, flux_unit)
 
     n_bands = photometry.n_filters
     band_names = tuple(photometry.names)
@@ -257,6 +267,16 @@ def ingest_catalog(
     flux_raw = np.column_stack(flux_arrays)  # (N, n_bands)
     err_raw = np.column_stack(err_arrays)  # (N, n_bands)
     n_galaxies = flux_raw.shape[0]
+    if lim_flag is None:
+        # Refuses an undeclared placeholder flux or negative error.
+        assign_cell_status(
+            flux_raw,
+            err_raw,
+            names=flux_cols,
+            err_names=err_cols,
+            flux_unit=flux_unit,
+            refuse_undeclared=True,
+        )
 
     # Step 4: Handle NaN in flux
     presence = np.isfinite(flux_raw)  # (N, n_bands), True = present
@@ -269,8 +289,9 @@ def ingest_catalog(
                 f"(e.g., -99) to NaN before ingestion."
             )
     elif missing == "mask":
-        # Set NaN flux to finite placeholder (doesn't matter, presence=False)
-        flux_raw = np.nan_to_num(flux_raw, nan=0.0)
+        # Absent placeholder (presence=False): NaN and +/-inf alike. nan_to_num would
+        # turn +inf into 1.8e308, a finite value the likelihood then reads.
+        flux_raw = _zero_non_finite(flux_raw)
     else:
         raise ValueError(f"missing='{missing}' not in {{'error', 'mask'}}")
 
@@ -286,18 +307,25 @@ def ingest_catalog(
                 f"band(s) {j.tolist()}. This is always an error; an unknown "
                 f"uncertainty is not an absent band."
             )
-    # Set error NaN to 0 (for absent bands where flux was also NaN)
-    err_raw = np.nan_to_num(err_raw, nan=0.0)
+    # Set non-finite error to 0 (absent bands: their flux was NaN or inf)
+    err_raw = _zero_non_finite(err_raw)
 
     # Step 5b: CIGALE ``lim_flag`` encoding of limits / invalid bands
     censor_from_flag = None
     if lim_flag is not None:
-        presence, err_raw, censor_from_flag = _apply_cigale_lim_flag(
-            flux_raw, err_raw, presence, lim_flag
+        status = assign_cell_status(
+            flux_raw,
+            err_raw,
+            names=flux_cols,
+            err_names=err_cols,
+            flux_unit=flux_unit,
+            presence=presence,
+            lim_flag=lim_flag,
         )
+        presence, err_raw, censor_from_flag = status.presence, status.err, status.censor
 
     # Step 6: Convert units
-    flux, err = _convert_flux_unit(flux_raw, err_raw, flux_unit)
+    flux, err = convert_flux_to_cgs(flux_raw, err_raw, flux_unit)
 
     # Step 7: Read redshift if requested
     if redshift_col is not None:
@@ -323,34 +351,45 @@ def ingest_catalog(
 
     # Step 8: Read censoring if requested
     if censor_cols is not None:
-        censor = np.zeros((n_galaxies, n_bands), dtype=int)
-        for band_idx, band_name in enumerate(band_names):
+        flag_names, flag_columns = [], []
+        for band_name in band_names:
             if band_name not in censor_cols:
                 raise ValueError(f"Band '{band_name}' not in censor_cols mapping")
-            col_name = censor_cols[band_name]
-            col = np.asarray(table[col_name])
-            # Reject boolean flags: a bool ``True`` would silently cast to 1
-            # ("upper limit"), laundering an intended include-mask past the
-            # Fitter's data_mask guard (spec §3.3). Flags are integers {0,1,-1}.
-            if col.dtype == bool:
-                raise ValueError(
-                    f"censor column '{col_name}' is boolean; censor flags are "
-                    f"integers 0 (detected), 1 (upper limit), -1 (lower limit). "
-                    f"A boolean mask is not a censor flag, convert it explicitly."
-                )
-            # Reject garbage flag values (-99, 2, 0.5, NaN, ...) at the seam.
-            in_range = np.isin(col, (-1, 0, 1))
-            if not in_range.all():
-                bad = np.unique(col[~in_range]).tolist()
-                raise ValueError(
-                    f"censor column '{col_name}' has invalid flag value(s) {bad}; "
-                    f"allowed: 0 (detected), 1 (upper limit), -1 (lower limit)."
-                )
-            censor[:, band_idx] = col.astype(int)
+            flag_names.append(censor_cols[band_name])
+            flag_columns.append(np.asarray(table[censor_cols[band_name]]))
+        censor = assign_cell_status(
+            flux_raw,
+            err_raw,
+            names=band_names,
+            flux_unit=flux_unit,
+            censor_flags=flag_columns,
+            flag_names=flag_names,
+        ).censor
     elif censor_from_flag is not None:
         censor = censor_from_flag
     else:
         censor = None
+
+    # Step 8b: CIGALE ``additionalerror`` on the detected bands (opt-in)
+    err = _apply_observed_floor(flux, err, presence, censor, observed_relative_error)
+
+    # Step 8c: the fitter refuses a present band whose sigma is not > 0, censored or not,
+    # so refuse or mask it here on the final arrays.
+    bad = presence & ~(err > 0.0)
+    if bad.any():
+        if missing == "error":
+            i, j = np.where(bad)
+            raise ValueError(
+                f"Non-positive error with finite flux at row(s) {i.tolist()}, "
+                f"band(s) {j.tolist()}. The error must be positive; missing='mask' "
+                f"treats such a band as absent, and lim_flag or observed_relative_error "
+                f"give such a band a meaning."
+            )
+        # The absent value the mask path stores (zeros, converted), so both routes agree.
+        absent_flux, _ = convert_flux_to_cgs(np.zeros_like(flux), np.zeros_like(err), flux_unit)
+        presence = presence & ~bad
+        flux = np.where(bad, absent_flux, flux)
+        err = np.where(bad, 0.0, err)
 
     # Step 9: Read emission-line fluxes if requested
     line_flux_obs = None
@@ -471,7 +510,7 @@ def ingest_catalog(
                 )
         elif missing == "mask":
             # Set NaN line flux to finite placeholder
-            line_flux_obs = np.nan_to_num(line_flux_obs, nan=0.0)
+            line_flux_obs = _zero_non_finite(line_flux_obs)
 
         # Check error NaN – ALWAYS an error
         line_err_has_nan = ~np.isfinite(line_flux_err)
@@ -484,7 +523,7 @@ def ingest_catalog(
                     f"line(s) {j.tolist()}. This is always an error; an unknown "
                     f"uncertainty is not an absent line."
                 )
-        line_flux_err = np.nan_to_num(line_flux_err, nan=0.0)
+        line_flux_err = _zero_non_finite(line_flux_err)
 
     return CatalogArrays(
         flux=flux,
@@ -500,53 +539,67 @@ def ingest_catalog(
     )
 
 
-def _convert_flux_unit(
-    flux_raw: np.ndarray,
-    err_raw: np.ndarray,
-    flux_unit: str,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Convert flux and error to CGS f_ν [erg/s/cm²/Hz].
+def _validate_observed_floor(observed_relative_error, flux_unit):
+    """Refuse an invalid ``observed_relative_error`` (finite, >= 0, linear flux only)."""
+    if observed_relative_error is None:
+        return
+    if not (np.isfinite(observed_relative_error) and observed_relative_error >= 0.0):
+        raise ValueError(
+            f"observed_relative_error must be finite and >= 0 (CIGALE: 'The relative "
+            f"model error must be positive'); got {observed_relative_error!r}."
+        )
+    if flux_unit == "ab_mag":
+        raise ValueError(
+            "observed_relative_error scales the linear observed flux; it is not "
+            "defined for flux_unit='ab_mag'. Convert the table to a flux unit first."
+        )
+
+
+def _apply_observed_floor(flux, err, presence, censor, fraction):
+    r"""Add an observed-flux-scaled relative error in quadrature on the detections.
+
+    .. math::
+
+        \sigma_{\rm eff}^2 = \sigma^2 + (f_{\rm obs}\, \epsilon)^2
+
+    for each band with ``presence`` true, a non-negative error and a censor flag of
+    zero (CIGALE ``_add_model_error``, Boquien et al. 2019 Sect. 4.3). Limits and absent
+    bands keep ``err``. Returns a new array; the inputs are not modified.
 
     Parameters
     ----------
-    flux_raw : ndarray, shape (N, n_bands)
-        Flux in the input unit.
-    err_raw : ndarray, shape (N, n_bands)
-        Error in the input unit.
-    flux_unit : str
-        Unit identifier.
+    flux : ndarray, shape (N, n_bands)
+        Observed flux [erg/s/cm^2/Hz], already converted.
+    err : ndarray, shape (N, n_bands)
+        1-sigma error, same unit as ``flux``.
+    presence : ndarray of bool, shape (N, n_bands)
+        True where the band is present.
+    censor : ndarray of int, shape (N, n_bands), or None
+        Censor flags (0 detected, 1 upper limit, -1 lower limit); None if absent.
+    fraction : float or None
+        Relative error :math:`\epsilon`; None returns ``err`` unchanged.
 
     Returns
     -------
-    flux, err : (ndarray, ndarray)
-        Converted to CGS f_ν.
+    ndarray, shape (N, n_bands)
+        Effective 1-sigma error, same unit as ``err``.
 
-    Raises
-    ------
-    ValueError
-        If flux_unit is unknown.
+    Notes
+    -----
+    Not JIT-traced: runs once on host arrays during ingest.
     """
-    if flux_unit == "cgs_fnu":
-        return flux_raw, err_raw
-    elif flux_unit == "mJy":
-        # mJy = 1e-3 Jy = 1e-3 * 1e-23 erg/s/cm²/Hz = 1e-26 erg/s/cm²/Hz
-        factor = 1e-26
-        return flux_raw * factor, err_raw * factor
-    elif flux_unit == "uJy":
-        # uJy: use existing converter
-        return ujy_to_fnu(flux_raw), ujy_to_fnu(err_raw)
-    elif flux_unit == "maggies":
-        # maggies: use existing converter
-        return maggies_to_fnu(flux_raw), maggies_to_fnu(err_raw)
-    elif flux_unit == "ab_mag":
-        # AB mag formula: f_ν = 10^(−0.4(m+48.60))
-        # Error propagation: σ_f = f · ln(10)/2.5 · σ_m
-        flux_cgs = 10.0 ** (-0.4 * (flux_raw + 48.60))
-        err_cgs = flux_cgs * np.log(10.0) / 2.5 * err_raw
-        return flux_cgs, err_cgs
-    else:
-        valid_units = {"cgs_fnu", "mJy", "uJy", "maggies", "ab_mag"}
-        raise ValueError(f"Unknown flux_unit='{flux_unit}'. Valid options: {sorted(valid_units)}")
+    if fraction is None:
+        return err
+    detected = presence & (err >= 0.0)
+    if censor is not None:
+        detected = detected & (censor == 0)
+    inflated = np.sqrt(err**2 + (fraction * np.abs(flux)) ** 2)
+    return np.where(detected, inflated, err)
+
+
+def _zero_non_finite(values: np.ndarray) -> np.ndarray:
+    """Replace every NaN and +/-inf by 0.0; finite values are returned unchanged."""
+    return np.where(np.isfinite(values), values, 0.0)
 
 
 def _validate_cigale_input_options(default_relative_error, lim_flag, flux_unit, censor_cols):
@@ -556,8 +609,8 @@ def _validate_cigale_input_options(default_relative_error, lim_flag, flux_unit, 
             f"default_relative_error must be >= 0 (CIGALE: 'The relative default "
             f"error must be positive'); got {default_relative_error!r}."
         )
-    if lim_flag is not None and lim_flag not in _CIGALE_LIM_FLAGS:
-        raise ValueError(f"lim_flag={lim_flag!r} not in {list(_CIGALE_LIM_FLAGS)}.")
+    if lim_flag is not None and lim_flag not in LIM_FLAGS:
+        raise ValueError(f"lim_flag={lim_flag!r} not in {list(LIM_FLAGS)}.")
     if (default_relative_error is not None or lim_flag is not None) and flux_unit == "ab_mag":
         raise ValueError(
             "default_relative_error and lim_flag encode CIGALE's linear-flux "
@@ -570,22 +623,3 @@ def _validate_cigale_input_options(default_relative_error, lim_flag, flux_unit, 
             "errors; it cannot be combined with censor_cols (two sources of "
             "censor flags). Pass one of them."
         )
-
-
-def _apply_cigale_lim_flag(flux_raw, err_raw, presence, lim_flag):
-    """Apply CIGALE's ``lim_flag`` rules (pcigale ``_check_invalid``).
-
-    Returns new ``(presence, err, censor)``; the inputs are not modified.
-    ``censor`` is ``None`` for ``"none"`` and an int array otherwise.
-    """
-    invalid_flux = flux_raw < _CIGALE_INVALID_FLUX_THRESHOLD
-    if lim_flag == "none":
-        drop = invalid_flux | (err_raw <= 0.0)
-        limit = np.zeros(drop.shape, dtype=bool)
-    else:
-        drop = invalid_flux | (err_raw == 0.0)
-        limit = (~drop) & (err_raw < 0.0)
-    new_presence = presence & ~drop
-    new_err = np.where(limit, -err_raw, np.where(drop, 0.0, err_raw))
-    censor = None if lim_flag == "none" else limit.astype(int)
-    return new_presence, new_err, censor

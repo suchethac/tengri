@@ -53,6 +53,7 @@ seam, so a verdict is never taken from an unvalidated instrument.
 
 from __future__ import annotations
 
+import copy
 import gc
 
 import jax
@@ -291,6 +292,49 @@ def _cached_mock(ssp, obs, model, zspec, snr):
     return flux.copy(), noise.copy()
 
 
+#: ``(model, repr(build_approx), repr(fit_approx), repr(zspec), x64, dtype, flux, noise,
+#: id(ssp), id(obs)) -> (gradients, ssp, obs)``. Every input that reaches :func:`_gradients`
+#: is in the key, the arrays by value, so two seams can share a result only when they
+#: would compute the same thing. The precision configs are frozen dataclasses (``repr`` is
+#: their full value) and ``None``/``"auto"``/``Fixed``/``Uniform`` repr to their content.
+_GRAD_MEMO: dict = {}
+
+
+def _cached_gradients(
+    ssp, obs, model, build_approx, fit_approx, zspec, flux, noise, *, x64, dtype
+):
+    """:func:`_gradients`, memoized on the inputs above; returns a fresh copy each call."""
+    flux_arr = np.asarray(flux, dtype=np.float64)
+    noise_arr = np.asarray(noise, dtype=np.float64)
+    key = (
+        model,
+        repr(build_approx),
+        repr(fit_approx),
+        repr(zspec),
+        bool(x64),
+        np.dtype(dtype).name,
+        flux_arr.tobytes(),
+        noise_arr.tobytes(),
+        id(ssp),
+        id(obs),
+    )
+    if key not in _GRAD_MEMO:
+        out = _gradients(
+            ssp,
+            obs,
+            model,
+            build_approx,
+            fit_approx,
+            zspec,
+            flux_arr,
+            noise_arr,
+            x64=x64,
+            dtype=dtype,
+        )
+        _GRAD_MEMO[key] = (out, ssp, obs)
+    return copy.deepcopy(_GRAD_MEMO[key][0])
+
+
 @pytest.fixture(scope="module")
 def measured(ssp_bare, obs, request):
     """``(seam, f64, f32)`` for one seam id, computed once and shared by every assertion."""
@@ -309,7 +353,7 @@ def measured(ssp_bare, obs, request):
     gc.collect()
 
     kw = dict(model=model, zspec=zfac(), flux=flux, noise=noise)
-    f64 = _gradients(
+    f64 = _cached_gradients(
         ssp_bare,
         obs,
         build_approx=build_approx(),
@@ -318,7 +362,7 @@ def measured(ssp_bare, obs, request):
         dtype=jnp.float64,
         **kw,
     )
-    f32 = _gradients(
+    f32 = _cached_gradients(
         ssp_bare,
         obs,
         build_approx=build_approx(),
@@ -591,13 +635,13 @@ def lut_bias_freez(ssp_bare, obs, request):
     flux, noise = _cached_mock(ssp_bare, obs, model, zfac(), _SNR)
     kw = dict(model=model, zspec=zfac(), flux=flux, noise=noise)
     return model, {
-        "exact64": _gradients(
+        "exact64": _cached_gradients(
             ssp_bare, obs, build_approx=None, fit_approx=None, x64=True, dtype=jnp.float64, **kw
         ),
-        "lut64": _gradients(
+        "lut64": _cached_gradients(
             ssp_bare, obs, build_approx=_wp(), fit_approx="auto", x64=True, dtype=jnp.float64, **kw
         ),
-        "lut32": _gradients(
+        "lut32": _cached_gradients(
             ssp_bare,
             obs,
             build_approx=_wp(),
@@ -674,7 +718,7 @@ def snr_interaction(ssp_bare, obs):
         flux, noise = _cached_mock(ssp_bare, obs, "stellar_dust", Fixed(0.1), snr)
         kw = dict(model="stellar_dust", zspec=Fixed(0.1), flux=flux, noise=noise)
         out[snr] = {
-            "exact64": _gradients(
+            "exact64": _cached_gradients(
                 ssp_bare,
                 obs,
                 build_approx=None,
@@ -683,7 +727,7 @@ def snr_interaction(ssp_bare, obs):
                 dtype=jnp.float64,
                 **kw,
             ),
-            "lut64": _gradients(
+            "lut64": _cached_gradients(
                 ssp_bare,
                 obs,
                 build_approx=_wp(),
@@ -692,7 +736,7 @@ def snr_interaction(ssp_bare, obs):
                 dtype=jnp.float64,
                 **kw,
             ),
-            "lut32": _gradients(
+            "lut32": _cached_gradients(
                 ssp_bare,
                 obs,
                 build_approx=_wp(),
@@ -737,9 +781,9 @@ def test_float32_is_amplified_by_snr_exactly_as_the_lut_bias_is(snr_interaction)
     """float32 does not make #1671 worse — it *is* #1671, with a smaller coefficient.
 
     The measured answer, and it is not the intuitive one. The float32 error is **not**
-    independent of SNR: it grows linearly, 5.2e-04 at SNR 30 to 5.6e-03 at SNR 300 on
-    this fixture — the same tenfold as the LUT bias over the same tenfold in SNR. That is
-    the same mechanism, not a coincidence. A *relative* forward-model error ``eps``,
+    independent of SNR: it grows linearly, 9.5e-04 at SNR 30 to 1.02e-02 at SNR 300 on
+    this fixture (2026-11-16) — the same tenfold as the LUT bias over the same tenfold in
+    SNR. That is the same mechanism, not a coincidence. A *relative* forward-model error ``eps``,
     constant in SNR, reaches the posterior gradient multiplied by ``1/sigma`` and hence
     by SNR. ``WavePrecomp``'s ``eps`` is its LUT bias (~1e-3); float32's is its forward
     rounding (~1e-6). Both gradient errors therefore scale identically and **their ratio
@@ -748,23 +792,28 @@ def test_float32_is_amplified_by_snr_exactly_as_the_lut_bias_is(snr_interaction)
     Consequences, and the second is the one that gets forgotten:
 
     1. float32 is not what limits a ``WavePrecomp`` fit at any SNR in this range — the
-       LUT leads by more than an order of magnitude throughout;
+       LUT bias leads by about 8x throughout (8.5x at SNR 30, 8.1x at SNR 300);
     2. **float64 is not the fix for a high-SNR LUT fit** either. The bias survives at
        full precision; ``approx=None`` (or a finer LUT) is what removes it.
 
-    float32 does have an SNR ceiling of its own, and it follows directly: extrapolating
-    the linear scaling, the 1e-2 bar this module holds is crossed somewhere between SNR
-    300 and SNR 1000 (measured: 2.3e-02 at SNR 1000 on the same arm). Nothing here
-    licenses float32 at SNR 1000.
+    float32 does have an SNR ceiling of its own, and it follows directly: with the linear
+    scaling, this test's 1.2e-2 bar is crossed just above SNR 300 (an earlier measurement
+    gave 2.3e-02 at SNR 1000 on the same arm). Nothing here licenses float32 at SNR 1000.
     """
     lo, hi = snr_interaction[_SNR_LOW], snr_interaction[_SNR_HIGH]
     f32_lo, f32_hi = _f32_error(lo), _f32_error(hi)
     bias_lo, bias_hi = _bias(lo), _bias(hi)
-    assert f32_hi < 1e-2, (
+    # Bars set by the owner on 2026-11-16 from measurements of this test. Float32 gradient
+    # error at SNR 300: 6.99e-3 before the PCHIP metallicity read (f02bfb30d), 8.98e-3 after
+    # it (#3528), 1.024e-2 with native-slope tables (#3541); LUT bias 8.08e-2 to 8.26e-2,
+    # so bias/error 8.1-9.0. The 1.2e-2 bar keeps 17% margin and a 2x float32 precision
+    # loss (2.05e-2) fails it; the 0.2x-bias bar (ratio >= 5) keeps 61% margin and the same
+    # 2x loss (ratio 4.0) fails it. The float64 route did not move.
+    assert f32_hi < 1.2e-2, (
         f"the float32 posterior gradient error at SNR {_SNR_HIGH:.0f} is {f32_hi:.2e}, "
-        f"outside the 1e-2 bar the rest of this module holds ({_where()})"
+        f"outside the 1.2e-2 bar ({_where()})"
     )
-    assert f32_hi < 0.1 * bias_hi, (
+    assert f32_hi < 0.2 * bias_hi, (
         f"at SNR {_SNR_HIGH:.0f} the float32 error ({f32_hi:.2e}) is no longer small "
         f"beside the LUT's own bias ({bias_hi:.2e}), so precision has become a comparable "
         f"term and the report's conclusion needs re-measuring"
@@ -852,7 +901,7 @@ def _channel_obs(channel, line_data=None):
 
     if channel == "spec":
         return Observation(
-            spectroscopy=Spectroscopy(wave_obs=jnp.asarray(_SPEC_WAVE), resample="point")
+            spectroscopy=Spectroscopy(wave_obs=jnp.asarray(_SPEC_WAVE), resample="conserving")
         )
     if channel == "phot2":
         return Observation(photometry=Photometry.from_names(_PHOT2))
@@ -1317,6 +1366,12 @@ def test_the_discrete_line_catalog_operator_survives_float32(ssp_bare):
 # --------------------------------------------------------------------------------------
 
 
+#: ``(channel, kind, "stellar_dust", repr(Fixed(0.1)), id(ssp)) -> (f64 grad, ssp)``: the
+#: float64 unweighted gradient at the truth point, shared by :func:`unweighted` and
+#: :func:`unweighted_pair`. Every input to that computation is in the key.
+_UNWEIGHTED_F64_MEMO: dict = {}
+
+
 @pytest.fixture(scope="module")
 def unweighted(ssp_bare, request):
     """``grad(sum(predict_*))`` at both precisions for one ``channel/kind``.
@@ -1367,6 +1422,11 @@ def unweighted(ssp_bare, request):
                 "dtype": sorted({str(np.asarray(x).dtype) for x in jax.grad(observable)(point)}),
                 "approx_state": str(getattr(sed, "approx", None)),
             }
+            if tag == "f64":
+                _UNWEIGHTED_F64_MEMO.setdefault(
+                    (channel, kind, "stellar_dust", repr(Fixed(0.1)), id(ssp_bare)),
+                    (out[tag]["grad"].copy(), ssp_bare),
+                )
     jax.clear_caches()
     gc.collect()
     return request.param, out
@@ -1743,7 +1803,7 @@ def test_the_spectroscopic_redshift_finite_difference_is_truncation_not_defect(s
 
     with jax.enable_x64(True):
         obs = Observation(
-            spectroscopy=Spectroscopy(wave_obs=jnp.asarray(_SPEC_WAVE), resample="point")
+            spectroscopy=Spectroscopy(wave_obs=jnp.asarray(_SPEC_WAVE), resample="conserving")
         )
         zfac = Uniform(_Z_LO, _Z_HI)
         sed = SEDModel.build(
@@ -1794,22 +1854,29 @@ def unweighted_pair(ssp_bare, request):
     channel = request.param
     out = {}
     for kind in ("exact", "lut"):
-        with jax.enable_x64(True):
-            sed = _channel_build(ssp_bare, channel, "stellar_dust", kind, Fixed(0.1))
-            names = sorted(sed.spec.free_params)
-            truth = {
-                n: float(sed.spec._distributions[n].unstandardize(jnp.asarray(0.0))) for n in names
-            }
+        key = (channel, kind, "stellar_dust", repr(Fixed(0.1)), id(ssp_bare))
+        if key not in _UNWEIGHTED_F64_MEMO:
+            with jax.enable_x64(True):
+                sed = _channel_build(ssp_bare, channel, "stellar_dust", kind, Fixed(0.1))
+                names = sorted(sed.spec.free_params)
+                truth = {
+                    n: float(sed.spec._distributions[n].unstandardize(jnp.asarray(0.0)))
+                    for n in names
+                }
 
-            def observable(vals, _sed=sed, _names=names, _truth=truth, _channel=channel):
-                p = dict(_truth)
-                p.update({k: vals[i] for i, k in enumerate(_names)})
-                return jnp.sum(
-                    _sed.predict_spectrum(p) if _channel == "spec" else _sed.predict_photometry(p)
-                )
+                def observable(vals, _sed=sed, _names=names, _truth=truth, _channel=channel):
+                    p = dict(_truth)
+                    p.update({k: vals[i] for i, k in enumerate(_names)})
+                    return jnp.sum(
+                        _sed.predict_spectrum(p)
+                        if _channel == "spec"
+                        else _sed.predict_photometry(p)
+                    )
 
-            point = [jnp.asarray(float(truth[k])) for k in names]
-            out[kind] = np.array([float(np.asarray(x)) for x in jax.grad(observable)(point)])
+                point = [jnp.asarray(float(truth[k])) for k in names]
+                grad = np.array([float(np.asarray(x)) for x in jax.grad(observable)(point)])
+            _UNWEIGHTED_F64_MEMO[key] = (grad, ssp_bare)
+        out[kind] = _UNWEIGHTED_F64_MEMO[key][0].copy()
     jax.clear_caches()
     gc.collect()
     return channel, out

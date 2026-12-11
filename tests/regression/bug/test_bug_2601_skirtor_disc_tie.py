@@ -495,6 +495,12 @@ def test_untied_disc_is_screened(i_deg):
 # ----------------------------------------------------------------------------------
 # 4. polar dust
 # ----------------------------------------------------------------------------------
+@functools.cache
+def _off_dense(i_deg):
+    """The polar-off run on the dense grid; each ebv arm compares against the same one."""
+    return _run(i_deg, wave=_DENSE_WAVE)
+
+
 @pytest.mark.parametrize("i_deg", _INCLINATIONS)
 @pytest.mark.parametrize("ebv", [0.0, 0.03, 0.3])
 def test_polar_dust_leaves_the_tie_unchanged(i_deg, ebv):
@@ -509,7 +515,7 @@ def test_polar_dust_leaves_the_tie_unchanged(i_deg, ebv):
     # The budget closes exactly on the runner's fixed grids and is independent of the
     # caller's; it is summed here on a dense covering grid, since the quadrature error
     # of the 3000-node ``_WAVE`` alone is ~1e-6.
-    _, off = _run(i_deg, wave=_DENSE_WAVE)
+    _, off = _off_dense(i_deg)
     _, on = _run(i_deg, wave=_DENSE_WAVE, **_POLAR, agn_polar_ebv=ebv)
     budget = (_power(on["torus"], _DENSE_WAVE) + _power(on["polar"], _DENSE_WAVE)) / _power(
         off["torus"], _DENSE_WAVE
@@ -713,26 +719,45 @@ def test_written_out_discs_agree_with_cigale_output(disk_type, delta):
 #: (log M_BH 10). The standalone kubota_done SED at 1e4 A moves +3.6% at log M_BH 8 (the warm
 #: zone moved out) and the corona at 0.01 A moves -1.85% at log M_BH 10 (the clipped corona
 #: carries ``L_0 h(x_clip)``, which follows ``Mdot``).
+# Re-pinned 2026-11-15 after #3434 (in #3462): an undeclared metallicity scatter is now a node-
+# exact cubic-Hermite read of the SSP. The sum moves +3.9e-4 to +4.6e-4 and the other elements by
+# up to -1.6e-3; 8aff37cb3 reproduces the previous values to 5.6e-9 (largest element).
+#: Re-pinned after #3528 (monotone PCHIP read of the SSP table in log Z): this PARSEC grid's
+#: solar node (Z = 0.0152) sits 0.03 dex from the default metallicity, so the stellar part of
+#: the SED moved; old -> new, relative, max over (sum, first, middle, last): 1.48e-03 (6),
+#: 1.47e-03 (8), 1.48e-03 (10), largest in the last bin.
 _DISC_TIMES_ETA_T_REFERENCE = {
     6.0: (
-        1.558710938929855e32,
-        85017112985480.6,
-        2.8902213555268623e28,
-        8.773309142845245e21,
+        1.5593326420603484e32,
+        85394909374405.42,
+        2.88601404085053e28,
+        8.765596894150294e21,
     ),
     8.0: (
-        1.652877199966401e32,
-        2.0700319790200544e16,
-        3.103315723328423e28,
-        8.825368698532178e21,
+        1.6538935910010686e32,
+        2.4201055156484108e16,
+        3.099914282303837e28,
+        8.817691263460114e21,
     ),
     10.0: (
-        1.672066126593175e32,
-        9818827856132108.0,
-        3.1299782093620715e28,
-        9.558113648207253e21,
+        1.781930149298449e32,
+        6.035185906510221e17,
+        3.3367798043788174e28,
+        8.765115666069333e21,
     ),
 }
+#: Re-captured for #3015. (1) The disc ends at R_out = r_sg (Kubota & Done 2018; RELAGN), with no
+#: 10 R_isco floor or 0.5 R_out clip, and the dissipation beyond it is unemitted. (2) The tied
+#: corona keeps the untied model's ratio to the disc, ``H / D = f / (1 - f - R_unem / L)``: the
+#: disc and warm zones now carry ``1 - f - R_unem / L`` of the accretion power, not ``1 - f``.
+#: At log M_BH 10, log L_bol 11 (lambda_Edd = 3.0e-4) ``r_sg`` = 21.1 R_g, the hot flow fills the
+#: disc (R_hot = R_out), the model has no disc or warm zone and the corona keeps its own scale.
+#: Old -> new, relative, in (sum, first, middle, last) order, against the pins before this change:
+#:   log M_BH 6:  +8.7e-11 / +3.77e-03 / 0 / 0
+#:   log M_BH 8:  +2.01e-04 / +1.68e-01 / +2.14e-04 / 0
+#:   log M_BH 10: +0.143 / +105 / +0.156 / 0 (the corona at the 0.01 A bin is 1e-8 of the peak)
+#: At log M_BH 8 the corona rises by ``(1 - f) / (1 - f - R_unem / L)`` = 0.342 / 0.2926 = 1.169
+#: (f = 0.658, R_unem / L = 0.0494), which is the first-bin move, where the corona dominates.
 
 
 @pytest.mark.parametrize("agn_log_mbh", [6.0, 8.0, 10.0])

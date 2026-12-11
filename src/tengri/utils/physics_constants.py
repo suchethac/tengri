@@ -38,7 +38,9 @@ Naming conventions
 - ``M_ELECTRON``: electron mass m_e
 - ``M_SUN``: solar mass M_⊙
 - ``L_SUN``: solar luminosity L_⊙ (IAU 2015 nominal)
+- ``C_NM_PER_S``: speed of light in nm/s
 - ``PC_CM``: parsec in cm
+- ``GAUSSIAN_FWHM_PER_SIGMA``: 2 sqrt(2 ln 2), Gaussian FWHM per sigma
 - ``AA_TO_CM``: Ångström → cm conversion factor
 - ``KEV_TO_ERG``: keV → erg energy conversion
 - ``KEV_TO_HZ``: keV → Hz frequency conversion (E = hν)
@@ -82,6 +84,19 @@ Derivation: c = 2.99792458e8 m/s (exact)
             = 2.99792458e18 Å/s
 
 Used for ν = c/λ when λ is in Ångström.
+"""
+
+C_NM_PER_S: float = C_AA / 10.0
+"""Speed of light c [nm s⁻¹], defined from ``C_AA`` so the value has one source.
+
+Equal to 2.99792458e17 exactly in float64. Used for ν = c/λ when λ is in nanometers.
+"""
+
+GAUSSIAN_FWHM_PER_SIGMA: float = 2.3548200450309493
+"""FWHM of a Gaussian in units of its standard deviation, 2 sqrt(2 ln 2) [dimensionless].
+
+Exact value 2.354820045030949...; converts a resolving power R = lambda/FWHM to the
+Gaussian sigma = lambda / (GAUSSIAN_FWHM_PER_SIGMA * R).
 """
 
 C_KM_S: float = 2.99792458e5
@@ -207,12 +222,12 @@ Held at the full CODATA 2018 value; a 5-digit rounding (9.1094e-28) moves
 theta_e = k T_e / (m_e c^2) by 1.8e-6 relative.
 """
 
-E_CHARGE_ESU: float = 4.80326e-10
+E_CHARGE_ESU: float = 4.803204712570263e-10
 """Elementary charge e [statcoulomb (esu)].
 
 Derivation: e = 1.602176634e-19 C  (exact, SI 2019)
             × 2.99792458e9 statC/C  (SI → Gaussian CGS)
-            = 4.80326e-10 statC
+            = 4.803204712570263e-10 statC
 
 Used in Ly-alpha cross-section for DLA absorption models:
 σ_α = (√π e² f) / (m_e c Δν_D) × H(a, x).
@@ -258,11 +273,14 @@ Z_SUN: float = 0.0142
 Reference: Asplund et al. (2009), ARA&A 47, 481, "The Chemical Composition of
 the Sun", https://doi.org/10.1146/annurev.astro.46.060407.145222
 
-This is the photospheric present-day value, and matches the MIST/DSPS
-convention.  Other SSP libraries adopt different solar scales: BC03/Padova
-= 0.0190, PARSEC = 0.0152, BASTI = 0.0200.  Per-library values live in
-``LOG10_ZSUN_BY_LIBRARY`` (:mod:`tengri.parameters.translate`); use those,
-not this constant, when reproducing another code bit-exactly.
+This is the proto-solar value of Asplund et al. (2009) (the photospheric value
+there is 0.0134), and matches the MIST/DSPS convention. ``met_logzsol`` is
+log10(Z_total / Z_SUN) with this value on every SSP grid (#3411). Other libraries
+quote their nodes against a different solar scale (BC03/Padova 0.0190, PARSEC
+0.0152, BASTI 0.0200; listed in ``LOG10_ZSUN_BY_LIBRARY``,
+:mod:`tengri.parameters.translate`): those label the nodes and never enter the
+interpolation. To reproduce another code bit-exactly,
+convert its metallicity to absolute Z and pin ``met_logzsol = log10(Z / Z_SUN)``.
 """
 
 LOG10_ZSUN: float = math.log10(Z_SUN)

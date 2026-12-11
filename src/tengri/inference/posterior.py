@@ -37,6 +37,105 @@ logger = logging.getLogger(__name__)
 # memory scales with this, not with n_samples.
 _PROPERTY_CHUNK = 64
 
+# Draws per compiled kernel for the per-draw summaries (sed_components,
+# equivalent_widths, posterior_predictive). A bare vmap over 1000 draws peaked at
+# 17.7 GB where this chunked map peaks near 1 GB (#715).
+_DRAW_CHUNK = 16
+
+
+def _map_over_draws(fn, samples, indices=None, *, owner, name):
+    """Evaluate ``fn`` on every posterior draw in bounded, jitted chunks.
+
+    Equivalent to the per-draw loop ``fn({k: v[i] if v.ndim >= 1 else v})`` for
+    ``i`` in ``indices``, stacked along a new leading axis, but compiled once per
+    chunk instead of once per draw.
+
+    Parameters
+    ----------
+    fn : callable
+        ``dict -> pytree`` of one draw's parameters; must be jit-traceable.
+    samples : Mapping
+        Parameter name to array with a leading draw axis. A 0-d entry is held
+        fixed across draws.
+    indices : array_like of int, optional
+        Draws to evaluate, in order. Default ``None`` evaluates every draw.
+    owner : SEDModel
+        The model ``fn`` closes over. Its compiled chunk kernel is cached on it,
+        keyed by ``name`` and ``owner.compile_signature()``, so a repeated call
+        reuses the program and a structural change to the model recompiles.
+    name : hashable
+        Identifies ``fn`` among the kernels cached on ``owner``; must include every
+        value ``fn`` closes over besides ``owner``.
+
+    Returns
+    -------
+    pytree
+        Each leaf of ``fn``'s output with leading axis ``len(indices)``.
+
+    Notes
+    -----
+    **JIT-compatible**: ``fn`` is jitted per chunk of ``_DRAW_CHUNK`` draws through
+    :func:`tengri.utils.batching.vmap_chunked`, which falls back to an eager loop
+    (with a warning) if ``fn`` is not traceable.
+    """
+    from tengri.inference._model_cache import _default_owner
+    from tengri.utils.batching import vmap_chunked
+
+    sel = None if indices is None else np.asarray(indices)
+    if sel is None:
+        n = int(next(np.shape(v)[0] for v in samples.values() if np.ndim(v) >= 1))
+    else:
+        n = int(sel.shape[0])
+    batch = {}
+    for k, v in samples.items():
+        arr = jnp.asarray(v)
+        if arr.ndim == 0:
+            batch[k] = jnp.broadcast_to(arr, (n,))
+        else:
+            batch[k] = arr if sel is None else arr[sel]
+    signature = getattr(owner, "compile_signature", None)
+    if callable(signature):
+        namespace = _default_owner.get_or_compile_model(owner)
+        key = ("draw_map", name, signature())
+        mapped = namespace.get(key)
+        if mapped is None:
+            mapped = namespace[key] = vmap_chunked(fn, chunk_size=_DRAW_CHUNK)
+    else:
+        mapped = vmap_chunked(fn, chunk_size=_DRAW_CHUNK)
+    return mapped(batch)
+
+
+def _bundle_siblings(model, name: str, exclude=()) -> tuple[str, ...]:
+    """``name`` and every not-yet-computed property evaluated in the same bundle.
+
+    Parameters
+    ----------
+    model : object
+        Any model a posterior carries (``SEDModel``, ``ForwardModel``, ...). One without an
+        inspectable property catalog evaluates ``name`` on its own.
+    name : str
+        The requested property.
+    exclude : container, optional
+        Names already computed.
+
+    Returns
+    -------
+    tuple of str
+        ``(name,)`` unless the model's catalog marks ``name`` as part of a bundle.
+    """
+    ensure = getattr(model, "_ensure_property_catalog", None)
+    if not callable(ensure):
+        return (name,)
+    catalog = ensure()
+    entry = catalog.get(name) if hasattr(catalog, "get") else None
+    bundle = getattr(entry, "bundle", None)
+    if bundle is None:
+        return (name,)
+    siblings = tuple(
+        k for k, e in catalog.items() if getattr(e, "bundle", None) is bundle and k not in exclude
+    )
+    return siblings if name in siblings else (name, *siblings)
+
 
 class PosteriorProperties(ReadOnlyPropertyMapping, Mapping):
     r"""The property catalog lifted over the sample axis.
@@ -96,20 +195,23 @@ class PosteriorProperties(ReadOnlyPropertyMapping, Mapping):
 
             raise KeyError(missing_property_message(name, available=available))
 
+        # A property computed with siblings (``Property.bundle``, the composable AGN's energy
+        # ledger) is evaluated once for every name that shares it, not once per name.
+        names = _bundle_siblings(model, name, exclude=cache)
         if post.samples is None:
             # MAP: one point, no sample axis. Same key, zero extra axes.
-            value = model.predict_properties(post.params, names=(name,))[name]
+            values = model.predict_properties(post._with_runtime(post.params), names=names)
         else:
             from tengri.utils.batching import vmap_chunked
 
             fn = vmap_chunked(
-                lambda p: model.predict_properties(p, names=(name,))[name],
+                lambda p: model.predict_properties(post._with_runtime(p), names=names),
                 chunk_size=_PROPERTY_CHUNK,
             )
-            value = fn(post.samples)
-
-        cache[name] = value
-        return value
+            values = fn(post.samples)
+        for key in names:
+            cache[key] = values[key]
+        return cache[name]
 
     def __contains__(self, name: str) -> bool:
         return name in self._model().available_properties
@@ -315,7 +417,7 @@ class Posterior:
 
     **Emission line diagnostics**: Methods ``line_fluxes()``, ``bpt_nii()``,
     and ``balmer_decrement()`` provide astrophysical diagnostics on emission
-    lines. Require ``eline_mode != "none"`` in Spectroscopy config.
+    lines. Require ``observation.line_treatment.mode`` other than "off".
 
     **Convergence diagnostics**: Use ``check_convergence()``, ``autocorrelation()``,
     and ``effective_sample_size()`` to assess MCMC chain quality.
@@ -372,6 +474,7 @@ class Posterior:
     log_evidence: float | None = None
     _model: object = field(default=None, repr=False)
     _fitter: object = field(default=None, repr=False)
+    _runtime_values: dict | None = field(default=None, repr=False)
     eline_fluxes: jnp.ndarray | None = field(default=None, repr=False)
     eline_flux_cov: jnp.ndarray | None = field(default=None, repr=False)
     eline_names: tuple | None = field(default=None, repr=False)
@@ -566,6 +669,45 @@ class Posterior:
             values = {k: v for k, v in values.items() if k not in free_on_model}
         return values
 
+    @property
+    def runtime_values(self) -> dict:
+        """This galaxy's own values of the model's runtime keys (its redshift).
+
+        A model that reads its redshift at call time evaluates every derived quantity
+        at the redshift of the galaxy that was fit, not at the placeholder it was built
+        at. A catalog fit records each galaxy's value here; a single fit reads it from
+        its fitter's ``params_override``.
+
+        Returns
+        -------
+        dict
+            Runtime key -> value [dimensionless for redshift]. Empty when the model
+            reads nothing at call time.
+        """
+        from tengri.inference._prediction import assemble_eval_params
+
+        if self._model is None:
+            return {}
+        held = dict(self._runtime_values or {})
+        if not held and self._fitter is not None:
+            held = dict(getattr(self._fitter, "_fixed_values", {}))
+        return {k: v for k, v in assemble_eval_params(self._model, {}, held).items()}
+
+    def _with_runtime(self, params: dict) -> dict:
+        """``params`` with this galaxy's runtime values, for every evaluation of the model.
+
+        Parameters
+        ----------
+        params : dict
+            Free parameter values of one draw or point estimate.
+
+        Returns
+        -------
+        dict
+            A new dict; ``params`` itself is not modified.
+        """
+        return {**params, **self.runtime_values}
+
     # ── Derived quantities ────────────────────────────────────────
 
     @functools.cached_property
@@ -733,7 +875,7 @@ class Posterior:
         ------
         ValueError
             If no emission line fluxes are available. Set
-            ``eline_mode="marginalized"`` or ``"fitted"`` in ``Spectroscopy`` to enable.
+            ``LineTreatment(mode="marginalized")`` or ``"fitted"`` on the observation to enable.
 
         Notes
         -----
@@ -751,7 +893,7 @@ class Posterior:
         if self.eline_fluxes is None:
             raise ValueError(
                 "No emission line fluxes available. "
-                "Set eline_mode='marginalized' or 'fitted' in Spectroscopy."
+                "Set LineTreatment(mode='marginalized' or 'fitted') on the observation."
             )
         result = {}
         for i, name in enumerate(self.eline_names):
@@ -1039,9 +1181,8 @@ class Posterior:
         ``sed_intrinsic`` (stellar pre-attenuation) is reconstructed
         from the published ``lnu_age`` cube via ``sum(lnu_age, axis=0)``.
 
-        For Posterior draws this is still a Python loop (one
-        orchestrator pass per sample); JIT vectorization across draws
-        is a separate optimization.
+        For Posterior draws the orchestrator pass runs once per sample, compiled
+        in chunks of ``_DRAW_CHUNK`` draws (bounded peak memory).
 
         Examples
         --------
@@ -1064,7 +1205,7 @@ class Posterior:
             # call injected, not on anything the caller overrode -- the same
             # hazard Prediction/Catalog avoid by keeping a free-only params
             # dict alongside the merged one.
-            state = self._model.predict_state(p)
+            state = self._model.predict_state(self._with_runtime(p))
             return state_to_sed_components(state)
 
         if self.samples is None:
@@ -1074,21 +1215,15 @@ class Posterior:
                 out[key] = comp[key]
             return out
 
-        # Sampling path
+        # Sampling path: one orchestrator pass per draw, compiled in bounded chunks.
         sample_keys = [k for k, v in self.samples.items() if v.ndim >= 1]
-        n = int(self.samples[sample_keys[0]].shape[0]) if sample_keys else 1
-
-        first = _one({k: (v[0] if v.ndim >= 1 else v) for k, v in self.samples.items()})
-        wave_out = first["wavelength"]
-        stacked = {key: [first[key]] for key in self._COMPONENT_KEYS}
-        for i in range(1, n):
-            params_i = {k: (v[i] if v.ndim >= 1 else v) for k, v in self.samples.items()}
-            comp = _one(params_i)
-            for key in self._COMPONENT_KEYS:
-                stacked[key].append(comp[key])
-        out = {"wavelength": wave_out}
+        if sample_keys:
+            comp = _map_over_draws(_one, self.samples, owner=self._model, name="sed_components")
+        else:
+            comp = jax.tree_util.tree_map(lambda x: x[None], _one(self.samples))
+        out = {"wavelength": comp["wavelength"][0]}
         for key in self._COMPONENT_KEYS:
-            out[key] = jnp.stack(stacked[key], axis=0)
+            out[key] = comp[key]
         return out
 
     def agn_fraction(self, wavelength=None) -> jnp.ndarray:
@@ -1231,7 +1366,7 @@ class Posterior:
         if self.eline_fluxes is None or self.eline_wavelengths is None:
             raise ValueError(
                 "No emission line fluxes available. "
-                "Set eline_mode='marginalized' or 'fitted' in Spectroscopy."
+                "Set LineTreatment(mode='marginalized' or 'fitted') on the observation."
             )
         if self._model is None:
             raise ValueError(
@@ -1264,11 +1399,15 @@ class Posterior:
             ew_arr = np.asarray(_ew_for_params(self.params))
             return {name: (float(ew_arr[i]),) * 3 for i, name in enumerate(names)}
 
-        n = int(self.samples[keys[0]].shape[0])
-        ew_samples = np.empty((n, len(names)))
-        for i in range(n):
-            params_i = {k: (v[i] if v.ndim >= 1 else v) for k, v in self.samples.items()}
-            ew_samples[i] = np.asarray(_ew_for_params(params_i))
+        ew_name = (
+            "equivalent_widths",
+            float(window_aa),
+            float(continuum_width_aa),
+            tuple(wavelengths),
+        )
+        ew_samples = np.asarray(
+            _map_over_draws(_ew_for_params, self.samples, owner=self._model, name=ew_name)
+        )
 
         result: dict[str, tuple[float, float, float]] = {}
         for j, name in enumerate(names):
@@ -1394,7 +1533,7 @@ class Posterior:
         """Return a formatted string table of parameter summaries.
 
         For MAP: shows parameter values.
-        For sampling: shows median with 68% credible intervals and ESS.
+        For sampling: shows median with 68% credible intervals, ESS and split R-hat.
 
         Returns
         -------
@@ -1409,7 +1548,8 @@ class Posterior:
         - Method name and number of samples (or ``"MAP"``)
         - Wall-clock time in seconds
         - Parameter names with median and credible intervals
-        - Effective sample size (ESS) for sampling methods
+        - Effective sample size (ESS) and split R-hat for sampling methods; ``-``
+          where a value is undefined (a frozen parameter, a short chain)
         - Method-specific diagnostics (accept rate, divergences, loss, etc.)
         - Log evidence (if available from nested sampling)
 
@@ -1418,11 +1558,11 @@ class Posterior:
         >>> print(result.summary_table())
         Posterior  method: mcmc_nuts  samples: 1000  wall_time: 5.2s
         ─────────────────────────────────────────────────────────────
-          Parameter                   Median        16%        84%     ESS
-          ─────────────────────────────────────────────────────────────
+          Parameter                   Median        16%        84%     ESS   R-hat
+          ──────────────────────────────────────────────────────────────────────────
           ...
         """
-        sep = "─" * 66
+        sep = "─" * (66 if self.samples is None else 76)
         lines: list[str] = []
         n_samples = "MAP" if self.samples is None else next(iter(self.samples.values())).shape[0]
         lines.append(
@@ -1447,20 +1587,31 @@ class Posterior:
                 val = stats[name]["value"]
                 lines.append(f"  {name:<32s} {val:>12.4f}")
         else:
-            # Sampling table with credible intervals
-            # Try to get ESS if available
-            ess = self.diagnostics.get("ess_bulk", {})
-            hdr = f"  {'Parameter':<28s} {'Median':>9s} {'16%':>9s} {'84%':>9s} {'ESS':>7s}"
+            # Sampling table with credible intervals, ESS and split R-hat
+            ess = self.effective_sample_size()
+            try:
+                rhat = self.rhat()
+            except ValueError:
+                # rhat() refuses a frozen chain (every parameter static, #1438)
+                rhat = {}
+            hdr = (
+                f"  {'Parameter':<28s} {'Median':>9s} {'16%':>9s} {'84%':>9s} "
+                f"{'ESS':>7s} {'R-hat':>7s}"
+            )
             lines.append(hdr)
-            lines.append("  " + "─" * 64)
+            lines.append("  " + "─" * 74)
             for name in sorted(stats):
                 s = stats[name]
                 med = f"{s['median']:.4f}"
                 lo = f"{s['lo_68']:.4f}"
                 hi = f"{s['hi_68']:.4f}"
-                ess_val = ess.get(name)
-                ess_str = f"{ess_val:.0f}" if ess_val is not None else ","
-                lines.append(f"  {name:<28s} {med:>9s} {lo:>9s} {hi:>9s} {ess_str:>7s}")
+                ess_val = ess.get(name, np.nan)
+                ess_str = f"{ess_val:.0f}" if np.isfinite(ess_val) else "-"
+                rhat_val = rhat.get(name, np.nan)
+                rhat_str = f"{rhat_val:.3f}" if np.isfinite(rhat_val) else "-"
+                lines.append(
+                    f"  {name:<28s} {med:>9s} {lo:>9s} {hi:>9s} {ess_str:>7s} {rhat_str:>7s}"
+                )
 
         # Diagnostics summary
         diag = self.diagnostics
@@ -1471,6 +1622,13 @@ class Posterior:
             diag_parts.append(f"divergences={diag['n_divergent']}")
         if "final_loss" in diag:
             diag_parts.append(f"loss={diag['final_loss']:.2f}")
+        pareto_k = diag.get("pareto_k")
+        if pareto_k is not None and np.isfinite(pareto_k):
+            entry = f"pareto_k={pareto_k:.2f}"
+            limit = diag.get("pareto_k_threshold")
+            if limit is not None and pareto_k > limit:
+                entry += f" (> {limit:.2f}, importance weights unreliable)"
+            diag_parts.append(entry)
         if diag_parts:
             lines.append("")
             lines.append(f"  Diagnostics: {', '.join(diag_parts)}")
@@ -1580,9 +1738,9 @@ class Posterior:
         if self.samples is None:
             raise ValueError("ESS requires samples (not MAP)")
 
-        from tengri.analysis.diagnostics.autocorrelation import effective_sample_size
+        from tengri.analysis.diagnostics.autocorrelation import effective_sample_size_by_chain
 
-        ess_info = effective_sample_size({k: np.asarray(v) for k, v in self.samples.items()})
+        ess_info = effective_sample_size_by_chain(self._chain_samples())
         return {name: info["ess"] for name, info in ess_info.items()}
 
     def autocorrelation_time(self) -> dict:
@@ -1622,9 +1780,9 @@ class Posterior:
         if self.samples is None:
             raise ValueError("Autocorrelation time requires samples (not MAP)")
 
-        from tengri.analysis.diagnostics.autocorrelation import effective_sample_size
+        from tengri.analysis.diagnostics.autocorrelation import effective_sample_size_by_chain
 
-        return effective_sample_size({k: np.asarray(v) for k, v in self.samples.items()})
+        return effective_sample_size_by_chain(self._chain_samples())
 
     def check_convergence(self, verbose: bool = True) -> dict:
         """Check chain convergence using autocorrelation diagnostics.
@@ -1663,10 +1821,7 @@ class Posterior:
 
         from tengri.analysis.diagnostics.autocorrelation import check_chain_length
 
-        return check_chain_length(
-            {k: np.asarray(v) for k, v in self.samples.items()},
-            verbose=verbose,
-        )
+        return check_chain_length(self._chain_samples(), verbose=verbose)
 
     def posterior_predictive(
         self,
@@ -1732,7 +1887,7 @@ class Posterior:
         noise_arr = jnp.asarray(noise)
 
         def _predict_one(p: dict) -> jnp.ndarray:
-            return jnp.asarray(self._model.predict_photometry(p))
+            return jnp.asarray(self._model.predict_photometry(self._with_runtime(p)))
 
         if self.samples is None:
             preds = _predict_one(self.params)[None, :]
@@ -1750,11 +1905,13 @@ class Posterior:
                     indices = np.asarray(
                         jax.random.choice(key, n_total, shape=(int(n_samples),), replace=True)
                     )
-                preds_list = []
-                for idx in indices:
-                    params_i = {k: (v[idx] if v.ndim >= 1 else v) for k, v in self.samples.items()}
-                    preds_list.append(_predict_one(params_i))
-                preds = jnp.stack(preds_list, axis=0)
+                preds = _map_over_draws(
+                    _predict_one,
+                    self.samples,
+                    indices=indices,
+                    owner=self._model,
+                    name="posterior_predictive",
+                )
 
         residuals = (data_arr[None, :] - preds) / noise_arr[None, :]
         chi2 = jnp.sum(residuals**2, axis=1)
@@ -1771,6 +1928,19 @@ class Posterior:
             "chi2_lo": float(lo),
             "chi2_hi": float(hi),
         }
+
+    def _n_chains(self) -> int:
+        return max(int((self.diagnostics or {}).get("n_chains", 1) or 1), 1)
+
+    def _chain_samples(self) -> dict[str, np.ndarray]:
+        """Scalar columns as ``(n_chains, n_draw)``: the view the ESS checks pool over."""
+        from tengri.analysis.diagnostics.autocorrelation import chain_matrix
+
+        samples = self.samples
+        if samples is None:
+            raise ValueError("chain view requires samples (not a MAP result)")
+        n_chains = self._n_chains()
+        return {k: chain_matrix(v, n_chains) for k, v in samples.items() if np.ndim(v) == 1}
 
     def rhat(self, exclude_prefixes: tuple[str, ...] = ("psd_xi",)) -> dict[str, float]:
         r"""Per-parameter split-:math:`\hat R` (Gelman-Rubin).
@@ -1811,10 +1981,11 @@ class Posterior:
         """
         if self.samples is None:
             raise ValueError("R-hat requires samples (not a MAP result).")
-        from tengri.analysis.diagnostics.autocorrelation import rhat as _rhat
+        from tengri.analysis.diagnostics.autocorrelation import chain_matrix, rhat as _rhat
 
+        n_chains = self._n_chains()
         result = _rhat(
-            {k: np.asarray(v) for k, v in self.samples.items()},
+            {k: chain_matrix(v, n_chains) for k, v in self.samples.items()},
             exclude_prefixes=exclude_prefixes,
         )
         # A frozen chain must not leave silently (#1438). Static parameters are
@@ -1994,13 +2165,13 @@ class Posterior:
             # built with. Faster, and an approximation.
             def fn(p):
                 free_p = {k: v for k, v in p.items() if k not in fixed_names}
-                return model.predict_photometry(free_p)
+                return model.predict_photometry(self._with_runtime(free_p))
         else:
             # The canonical exact projector, the same kernel Prediction.photometry()
             # uses, so a posterior band and a Prediction band answer the same question.
             def fn(p):
                 free_p = {k: v for k, v in p.items() if k not in fixed_names}
-                return project_photometry(model.predict_state(free_p), p, phot)
+                return project_photometry(model.predict_state(self._with_runtime(free_p)), p, phot)
 
         return vmap_chunked(fn, chunk_size=chunk_size)(draws)
 
@@ -2096,7 +2267,7 @@ class Posterior:
 
             def fn(p):
                 free_p = {k: v for k, v in p.items() if k not in fixed_names}
-                return model.predict_spectrum(free_p, wave_obs=wave_obs)
+                return model.predict_spectrum(self._with_runtime(free_p), wave_obs=wave_obs)
         else:
             # Exact, and the same kernel Prediction.spectrum uses:
             # Observation.predict calls project_spectrum (#1052) and applies the flux
@@ -2110,7 +2281,8 @@ class Posterior:
 
             def fn(p):
                 free_p = {k: v for k, v in p.items() if k not in fixed_names}
-                out = model.observation.predict(model.predict_state(free_p), p, wave_obs=wave_obs)
+                state = model.predict_state(self._with_runtime(free_p))
+                out = model.observation.predict(state, p, wave_obs=wave_obs)
                 return out["spec_fnu"]
 
         return vmap_chunked(fn, chunk_size=chunk_size)(draws)
@@ -2136,7 +2308,8 @@ class Posterior:
             draws = self.resample(jax.random.PRNGKey(0) if key is None else key, n=n_draws)
 
         n = next(iter(draws.values())).shape[0]
-        fixed = resolve_fixed_params(self._model, {})
+        # A runtime key's Fixed value is the build placeholder; this galaxy's own value wins.
+        fixed = {**resolve_fixed_params(self._model, {}), **self.runtime_values}
         return {**{k: jnp.broadcast_to(v, (n,)) for k, v in fixed.items()}, **draws}
 
     # ── Resampling ────────────────────────────────────────────────
@@ -2323,6 +2496,43 @@ class Posterior:
                 "Posterior.load(path, model=model) to reattach it."
             )
 
+    def pointwise_log_likelihood(self, n_draws: int | None = None, key=None):
+        """Log-likelihood of every data point under every posterior draw.
+
+        Parameters
+        ----------
+        n_draws : int, optional
+            Number of draws to use. Default: all.
+        key : jax PRNG key, optional
+            Selects the subset when ``n_draws`` is given.
+
+        Returns
+        -------
+        ndarray, shape (n_draws, n_points)
+            Input of :func:`tengri.inference.waic`, :func:`tengri.inference.loo`
+            and :func:`tengri.inference.compare_models`.
+
+        Raises
+        ------
+        ValueError
+            If the posterior has no draws or no fitter (a reloaded or hand-built
+            posterior), or the likelihood does not factorize over data points.
+
+        Notes
+        -----
+        See :func:`tengri.inference.predictive.pointwise_log_likelihood`.
+        """
+        from tengri.inference.predictive import pointwise_log_likelihood
+
+        if self._fitter is None or self.samples is None:
+            raise ValueError(
+                "pointwise_log_likelihood needs the posterior's draws and its fitter; a "
+                "reloaded posterior carries no fitter. Call "
+                "tengri.inference.pointwise_log_likelihood(fitter, samples) with a "
+                "rebuilt fitter."
+            )
+        return pointwise_log_likelihood(self._fitter, self.samples, n_draws=n_draws, key=key)
+
     def to_arviz(self):
         """Convert to ArviZ InferenceData for diagnostics.
 
@@ -2336,7 +2546,8 @@ class Posterior:
         -----
         Requires arviz to be installed: ``pip install arviz``.
         High-dimensional latent fields (``psd_xi``) are excluded.
-        Samples are reshaped to (1, n_samples) format (1 chain).
+        Samples are reshaped to (n_chains, n_draws), or (1, n_samples) for a
+        single chain.
         Use ArviZ tools for advanced visualization and diagnostics
         (forest plots, rank plots, etc.).
 
@@ -2350,6 +2561,7 @@ class Posterior:
             import arviz as az
         except ImportError:
             raise ImportError("arviz required: pip install arviz") from None
+        from tengri.analysis.diagnostics.autocorrelation import chain_matrix
 
         if self.samples is None:
             raise ValueError("Cannot convert MAP result to ArviZ (no samples)")
@@ -2360,8 +2572,8 @@ class Posterior:
                 continue  # skip high-dimensional latent
             arr_np = np.array(arr)
             if arr_np.ndim == 1:
-                # Add chain dimension: (1, n_samples)
-                posterior[name] = arr_np[np.newaxis, :]
+                # (n_chains, n_draw) for a multi-chain run, (1, n_samples) otherwise
+                posterior[name] = np.atleast_2d(chain_matrix(arr_np, self._n_chains()))
 
         return az.from_dict(posterior=posterior)
 
@@ -2389,6 +2601,8 @@ class Posterior:
 
         - ``samples``: posterior samples (if available)
         - ``params``: best-fit or MAP parameters
+        - ``runtime_values``: this galaxy's runtime values, e.g. its redshift
+          (if any); restored into ``_runtime_values`` by ``load()``
         - ``loss_history``: optimization loss over iterations (if available)
         - ``diagnostics``: method-specific convergence metrics
         - ``eline``: emission line fluxes, covariances, names, wavelengths
@@ -2430,6 +2644,16 @@ class Posterior:
             grp = f.create_group("params")
             for name, val in self.params.items():
                 grp.create_dataset(name, data=np.asarray(val))
+
+            # This galaxy's runtime values (its redshift), the model's runtime keys
+            # only. Without them a reloaded posterior evaluates the model at the
+            # build-time placeholder. Absent when there are none, so files without
+            # the group load exactly as before.
+            runtime = self.runtime_values
+            if runtime:
+                rt_grp = f.create_group("runtime_values")
+                for name, val in runtime.items():
+                    rt_grp.create_dataset(name, data=np.asarray(val))
 
             if self.loss_history is not None:
                 f.create_dataset("loss_history", data=np.asarray(self.loss_history))
@@ -2581,6 +2805,13 @@ class Posterior:
 
             params = {name: _read_ds(ds) for name, ds in f["params"].items()}
 
+            # Absent in files written before runtime values were saved; those load
+            # with none, exactly as they did before.
+            runtime_values = None
+            rt_grp = f.get("runtime_values")
+            if isinstance(rt_grp, h5py.Group):
+                runtime_values = {name: _read_ds(ds) for name, ds in rt_grp.items()} or None
+
             loss_history = None
             if "loss_history" in f:
                 loss_history = jnp.asarray(f["loss_history"][:])
@@ -2610,6 +2841,7 @@ class Posterior:
             loss_history=loss_history,
             log_evidence=log_evidence,
             _model=model,
+            _runtime_values=runtime_values,
             eline_fluxes=eline_fluxes,
             eline_flux_cov=eline_flux_cov,
             eline_names=eline_names,
@@ -3075,7 +3307,7 @@ class Posterior:
                     for k, v in self.samples.items()
                 }
                 try:
-                    sfh_dict = model.predict_sfh(p)
+                    sfh_dict = model.predict_sfh(self._with_runtime(p))
                     if t_gyr is None:
                         t_gyr = np.array(sfh_dict["t_gyr"])
                     sfhs_mean.append(np.array(sfh_dict["sfr_mean"]))
@@ -3097,7 +3329,7 @@ class Posterior:
                 med_mean = np.percentile(sfhs_mean, 50, axis=0)
                 ax.plot(t_gyr, med_mean, color="0.5", lw=1.2, ls="--", label="median (smooth)")
         else:
-            sfh_dict = model.predict_sfh(self.params)
+            sfh_dict = model.predict_sfh(self._with_runtime(self.params))
             t_gyr = np.array(sfh_dict["t_gyr"])
             ax.plot(t_gyr, np.array(sfh_dict["sfr_full"]), color="C0", lw=1.8, label="best-fit")
             ax.plot(

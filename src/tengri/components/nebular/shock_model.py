@@ -19,8 +19,7 @@ Normalization (two knobs, selected by the static ``norm`` config)
 * ``norm="frac"`` (**default**) is *relative*: the shock Hα luminosity is a
   fraction ``shock_frac`` of the galaxy's approximate Hα
   (``L(Hα) ~ 1e-3 L_bol`` of the SED accumulated so far). Intuitive "how
-  much of the line budget is shock-driven"; reproduces the legacy
-  :func:`tengri.forward.emission_helpers.shock_emission` bit-for-bit.
+  much of the line budget is shock-driven".
 * ``norm="lhalpha"``: *absolute*: the shock Hα luminosity is set directly by
   ``shock_log_lhalpha`` (``log10(L_Hα / [erg/s])``), decoupled from the star
   formation rate. Preferred for AGN narrow-line-region / outflow / SN-remnant
@@ -36,23 +35,24 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
-import jax
 import jax.numpy as jnp
+import numpy as np
 
-from tengri.components.nebular.shock import _shock_line_arrays, compute_shock_sed
+from tengri.components.nebular._shared import line_kinematics_for
+from tengri.components.nebular.shock import (
+    SHOCK_LHA_LOG_REF,
+    _grids_for,
+    _shock_line_arrays,
+    compute_shock_sed,
+    factored_l_bol,
+    shock_log10_halpha_anchor,
+)
 from tengri.components.sed_model_component import SEDModelComponent
 from tengri.protocols.component import SEDComponentConfig
 from tengri.utils.physics_constants import C_AA
 from tengri.utils.scale import apply_log10_scale, pow10 as _pow10
 
-#: Reference Hα luminosity the float32 path carries the shock shape at, as log10
-#: of erg/s (#1206). The shock SED is exactly linear in L_Hα, so ANY split of the
-#: scale is exact: but the split point decides whether float32 survives. Carrying
-#: at unit Hα pushes the whole ~41 dex onto ``apply_log10_scale``, whose Jacobian
-#: is ``10**offset`` and therefore ``inf`` past 38.5 dex: the forward stayed finite
-#: while the gradient became NaN. At 1e30 the carried array (~1e18) and the
-#: derivative (~1e30) both sit well inside float32.
-_SHOCK_LHA_LOG_REF: float = 30.0
+_SHOCK_LHA_LOG_REF: float = SHOCK_LHA_LOG_REF
 
 __all__ = ["ShockNebular", "ShockNebularConfig"]
 
@@ -71,7 +71,8 @@ class ShockNebularConfig(SEDComponentConfig):
         ``"frac"``.
     abundance : str
         MAPPINGS abundance set: ``"solar"`` | ``"2xsolar"`` | ``"lmc"`` |
-        ``"smc"`` | ``"dopita2005"``. Default ``"solar"``.
+        ``"smc"`` | ``"dopita2005"``, or ``"allen2008"`` for the hardcoded
+        Allen+2008 Table 5 (no grid file needed). Default ``"solar"``.
     component : str
         Emission component: ``"shock"`` (post-shock only) | ``"precursor"``
         (pre-shock photoionization) | ``"combined"`` (sum). Default
@@ -136,10 +137,18 @@ class ShockNebular(SEDModelComponent):
     config: ShockNebularConfig = ShockNebularConfig()
     name: str = "shock"
     parameter_prefix: str = "shock_"
-    # Justified by design fallback: load() returns None when data/mappings_templates.h5
-    # is absent, but predict() falls back to hardcoded Allen+2008 subset (see load()
-    # docstring and shock.compute_shock_sed). Missing template data is not an error.
+    # Justified by design: load() returns None only for abundance="allen2008", the
+    # hardcoded Allen+2008 table (see load() and shock.compute_shock_sed); a missing
+    # MAPPINGS grid raises FileNotFoundError (#3626).
     requires_template_data: ClassVar[bool] = False
+
+    #: Parameters beyond the ``shock_`` prefix the component reads: the width and offset of its
+    #: lines, which the observation's kinematic groups set like those of every rendered line.
+    extra_parameter_prefixes: ClassVar[tuple[str, ...]] = ("eline_",)
+
+    #: The model's observation (its kinematic groups give each line its width); ``None`` is a
+    #: photometry-only model. Set by the component factory.
+    observation: Any | None = None
 
     # Params are supplied by the ``shock_*`` bucket, not auto-declared here.
     inputs: ClassVar[dict[str, str]] = {}
@@ -162,9 +171,13 @@ class ShockNebular(SEDModelComponent):
         Returns
         -------
         ShockTemplateGrid or None
-            ``None`` when ``data/mappings_templates.h5`` is absent, in which
-            case :meth:`predict` falls back to the hardcoded Allen+2008 subset
-            exactly as before.
+            ``None`` for ``abundance="allen2008"``, in which case
+            :meth:`predict` uses the hardcoded Allen+2008 table.
+
+        Raises
+        ------
+        FileNotFoundError
+            If ``data/mappings_templates.h5`` is absent (#3626).
 
         Notes
         -----
@@ -172,7 +185,18 @@ class ShockNebular(SEDModelComponent):
         """
         from tengri.components.nebular.shock import load_shock_template_grid
 
-        return load_shock_template_grid()
+        return load_shock_template_grid(self.config.abundance)
+
+    def slice_params(self, params):
+        """The ``shock_`` parameters without their prefix, plus the line-kinematic ones whole."""
+        p = super().slice_params(params)
+        return {**p, **{k: v for k, v in params.items() if k.startswith("eline_")}}
+
+    def _line_kinematics(self, p):
+        """Per-line width and offset: the observation's groups matched on the MAPPINGS V lines."""
+        grids = _grids_for(self.config.abundance)
+        catalog = None if grids is None else np.asarray(grids["mappings5"]["line_wavelengths_aa"])
+        return line_kinematics_for(p, self.observation, catalog)
 
     def _band_table_bands(self, p, sed_in, wave, coeff, templates):
         """Observed and rest shock bands from the per-line band coefficients.
@@ -226,15 +250,9 @@ class ShockNebular(SEDModelComponent):
         # Gate on ``sed_in``: the SED actually being accumulated. This is the
         # quantity whose range is at stake, so it is the honest thing to key on.
         #
-        # The justification here used to be that ``wave`` "arrives as float64 even
-        # when the pipeline runs in float32", and that ``sed_in`` is float32 in the
-        # mixed-precision ``forward_dtype="float32"`` mode as well. Both were
-        # measured false (#1411, #1433): ``wave`` and ``sed_in`` carry the *same*
-        # dtype at every gate-bearing component, in all four configurations
-        # (exact/WavePrecomp x float64/pure float32), and ``forward_dtype`` casts
-        # nothing so mixed mode leaves both in float64. Gating on ``sed_in`` and
-        # gating on ``wave`` are therefore equivalent today: this one is kept
-        # because it names the array whose magnitude the rescale exists to protect.
+        # ``wave`` and ``sed_in`` carry the same dtype at every gate-bearing component
+        # (measured in exact/WavePrecomp x float64/pure float32), so gating on either
+        # is equivalent; this one names the array whose magnitude the rescale protects.
         _f32 = jnp.asarray(sed_in).dtype == jnp.float32
 
         if self.config.norm == "lhalpha":
@@ -246,25 +264,17 @@ class ShockNebular(SEDModelComponent):
             )
         else:
             # Relative: fraction of the galaxy's approximate Hα. Same
-            # order-of-magnitude proxy (L(Hα) ~ 1e-3 L_bol) as the legacy
-            # ``shock_emission`` helper, so the two paths agree bit-for-bit.
+            # order-of-magnitude proxy (L(Hα) ~ 1e-3 L_bol).
+            # ``l_bol`` ~1e44 erg/s overflows float32, so both branches take it in
+            # the same peak-factored form (#3149). Float32 carries the anchor in
+            # log10 (#1436); float64 restores the linear value, exact because the
+            # factor is a power of two.
+            _hat_l_bol, _exponent = factored_l_bol(sed_in, nu)
             if _f32:
-                # ``l_bol`` ~1e44 erg/s overflows too: peak-factor the integrand
-                # so only the O(1) residual is integrated, and carry the peak in
-                # log10 along with the 1e-3 proxy and the user's fraction.
-                # stop_gradient: factorization constant, added back as log10(_peak) (#1436).
-                _peak = jax.lax.stop_gradient(jnp.max(jnp.abs(sed_in)))
-                _peak = jnp.where(_peak > 0.0, _peak, 1.0)
-                _hat_l_bol = -jnp.trapezoid(sed_in / _peak, nu)
-                _log_l_shock_halpha = (
-                    jnp.log10(_peak)
-                    + jnp.log10(jnp.maximum(_hat_l_bol, 1e-30))
-                    - 3.0
-                    + jnp.log10(jnp.maximum(p["frac"], 1e-30))
-                )
+                _log_l_shock_halpha = shock_log10_halpha_anchor(_hat_l_bol, _exponent, p["frac"])
                 l_shock_halpha = _pow10(_log_l_shock_halpha - _SHOCK_LHA_LOG_REF)
             else:
-                l_bol = -jnp.trapezoid(sed_in, nu)
+                l_bol = jnp.ldexp(_hat_l_bol, _exponent)
                 l_halpha_approx = jnp.maximum(l_bol * 1e-3, 1e-30)
                 l_shock_halpha = p["frac"] * l_halpha_approx
                 _log_l_shock_halpha = None
@@ -319,9 +329,7 @@ class ShockNebular(SEDModelComponent):
         with :math:`L_{\rm bol} = -\int S_\nu\,d\nu` over ``sed_in`` [erg/s]
         and :math:`\epsilon = 10^{-30}` guarding the log. The shock template is
         then scaled to this Hα anchor by
-        :func:`tengri.components.nebular.shock.compute_shock_sed`. The ``frac``
-        branch reproduces
-        :func:`tengri.forward.emission_helpers.shock_emission` exactly.
+        :func:`tengri.components.nebular.shock.compute_shock_sed`.
         """
         l_shock_halpha, _f32 = self._halpha_anchor(p, sed_in, wave)
         shock_sed = compute_shock_sed(
@@ -332,6 +340,7 @@ class ShockNebular(SEDModelComponent):
             shock_b_over_sqrt_n=p["b_over_sqrt_n"],
             shock_abundance=self.config.abundance,
             shock_component=self.config.component,
+            line_sigma_kms=self._line_kinematics(p),
             templates=templates,
         )
         if _f32:
@@ -462,13 +471,14 @@ class ShockNebular(SEDModelComponent):
 
                 z = jnp.asarray(p["redshift"])
                 shock_sed = published["sed_shock"]
+                convention = state.derived["phot_band_spec"].convention
                 published = {
                     **published,
                     "shock_phot_lnu_precomp": lnu_filter_integral_batch(
-                        shock_sed, state.wave, fw, ft, z
+                        shock_sed, state.wave, fw, ft, z, convention=convention
                     ),
                     "shock_restband_lnu_precomp": lnu_filter_integral_batch(
-                        shock_sed, state.wave, fw, ft, 0.0
+                        shock_sed, state.wave, fw, ft, 0.0, convention=convention
                     ),
                 }
 

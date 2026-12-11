@@ -46,10 +46,14 @@ from typing import NamedTuple
 import numpy as np
 from jax import numpy as jnp
 
-from tengri.components.agn._params import DEFAULT_AGN_LOG_LBOL, DEFAULT_AGN_LOG_MBH
-from tengri.components.agn._template_grid import scale_to_lbol_native
+from tengri.components.agn._params import (
+    DEFAULT_AGN_GAMMA_WARM,
+    DEFAULT_AGN_LOG_LBOL,
+    DEFAULT_AGN_LOG_MBH,
+)
+from tengri.components.agn._template_grid import scale_to_torus_power_native
 from tengri.utils.grid_interp import resample_template
-from tengri.utils.physics_constants import L_SUN as _LSUN_ERG
+from tengri.utils.host_array import device_table
 
 __all__ = [
     "KD18AGNfitterGrid",
@@ -119,9 +123,10 @@ def _renormalize(
     Notes
     -----
     **JIT-compatible**: yes. The float32 two-trap factorization lives in
-    ``scale_to_lbol_native`` in ``_template_grid``.
+    ``scale_to_torus_power_native`` in ``_template_grid``.
     """
-    return scale_to_lbol_native(template, wave_native, sed, 10.0**agn_log_lbol * _LSUN_ERG)
+    # Log-space power (#3183): the erg/s-scale linear power is never formed in float32.
+    return scale_to_torus_power_native(template, wave_native, sed, agn_log_lbol, 1.0)
 
 
 # ─────────────────────────────────────────────────────────────────────────
@@ -265,10 +270,10 @@ def kd18_agnfitter_sed_from_grid(
     -----
     **JIT-compatible**: yes.
     """
-    grid_jax = jnp.asarray(grid.template)
-    wave_grid = jnp.asarray(grid.wave_grid)
-    mbh_ax = jnp.asarray(grid.log_mbh)
-    edd_ax = jnp.asarray(grid.log_edd)
+    grid_jax = device_table(grid.template)
+    wave_grid = device_table(grid.wave_grid)
+    mbh_ax = device_table(grid.log_mbh)
+    edd_ax = device_table(grid.log_edd)
     m = _hold_at_axis(agn_log_mbh, mbh_ax)
     e = _hold_at_axis(agn_log_ledd, edd_ax)
     i = jnp.clip(jnp.searchsorted(mbh_ax, m) - 1, 0, mbh_ax.shape[0] - 2)
@@ -473,7 +478,7 @@ def kd18_agnfitter_warmindex_sed_from_grid(
     agn_log_lbol: float = DEFAULT_AGN_LOG_LBOL,
     agn_log_mbh: float = DEFAULT_AGN_LOG_MBH,
     agn_log_ledd: float = _DEFAULT_AGN_LOG_LEDD,
-    agn_gamma_warm: float = 2.5,
+    agn_gamma_warm: float = DEFAULT_AGN_GAMMA_WARM,
     **_kwargs,
 ) -> jnp.ndarray:
     r"""AGNfitter-rX KD18-warmIndex disc SED at a single grid point.
@@ -506,11 +511,11 @@ def kd18_agnfitter_warmindex_sed_from_grid(
     axes: node-exact at any grid corner, same rationale as the 2-D bilinear
     case (a smooth kernel is not node-exact and would smear the disc peak).
     """
-    grid_jax = jnp.asarray(grid.template)
-    wave_grid = jnp.asarray(grid.wave_grid)
-    mbh_ax = jnp.asarray(grid.log_mbh)
-    edd_ax = jnp.asarray(grid.log_edd)
-    warm_ax = jnp.asarray(grid.gamma_warm)
+    grid_jax = device_table(grid.template)
+    wave_grid = device_table(grid.wave_grid)
+    mbh_ax = device_table(grid.log_mbh)
+    edd_ax = device_table(grid.log_edd)
+    warm_ax = device_table(grid.gamma_warm)
 
     m = _hold_at_axis(agn_log_mbh, mbh_ax)
     e = _hold_at_axis(agn_log_ledd, edd_ax)

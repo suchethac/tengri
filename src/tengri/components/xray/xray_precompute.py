@@ -37,8 +37,9 @@ References
 .. [3] E. Lusso et al., "The X-ray to optical-UV luminosity ratio of X-ray
    selected type 1 AGN in XMM-COSMOS," A&A, 512, A34 (2010).
    https://doi.org/10.1051/0004-6361/200913298
-.. [4] G. López et al., "An α-IRX relation for AGN," 2024 (paper credited in
-   xray.py source docstring).
+.. [4] I. E. Lopez et al., "A CIGALE module tailored (not only) for
+   low-luminosity active galactic nuclei," A&A, 692, A209 (2024).
+   arXiv:2404.16938. https://doi.org/10.1051/0004-6361/202450510
 .. [5] G. Yang et al., "Inclination-dependent anisotropy of AGN X-ray
    emission," ApJ, 927, 192 (2022).
    https://doi.org/10.3847/1538-4357/ac4971
@@ -65,6 +66,7 @@ from tengri.forward.precompute.templates import (
     collapse_fixed_axes,
     precompute_template_photometry,
 )
+from tengri.utils.filter_convention import FilterConvention
 from tengri.utils.grid_interp import PreintegratedGrid
 from tengri.utils.host_array import device_table, host_array
 from tengri.utils.physics_constants import C_AA as _C_AA
@@ -96,6 +98,8 @@ def _build_grid_xrb(
     redshift: float,
     gamma_h_grid: np.ndarray,
     gamma_l_grid: np.ndarray,
+    *,
+    convention: FilterConvention,
 ) -> PreintegratedGrid:
     gamma_h_grid = np.asarray(gamma_h_grid, dtype=np.float64)
     gamma_l_grid = np.asarray(gamma_l_grid, dtype=np.float64)
@@ -121,6 +125,7 @@ def _build_grid_xrb(
         dl_cm=1.0,
         energy_normalize=False,
         units="lnu",
+        convention=convention,
     )
 
 
@@ -130,6 +135,8 @@ def _build_grid_corona(
     redshift: float,
     gamma_grid: np.ndarray,
     alpha_ox_grid: np.ndarray,
+    *,
+    convention: FilterConvention,
 ) -> PreintegratedGrid:
     gamma_grid = np.asarray(gamma_grid, dtype=np.float64)
     alpha_ox_grid = np.asarray(alpha_ox_grid, dtype=np.float64)
@@ -171,6 +178,7 @@ def _build_grid_corona(
         dl_cm=1.0,
         energy_normalize=False,
         units="lnu",
+        convention=convention,
     )
 
 
@@ -180,6 +188,8 @@ def _build_grid_corona_lopez24(
     redshift: float,
     gamma_grid: np.ndarray,
     alpha_irx_grid: np.ndarray,
+    *,
+    convention: FilterConvention,
 ) -> PreintegratedGrid:
     gamma_grid = np.asarray(gamma_grid, dtype=np.float64)
     alpha_irx_grid = np.asarray(alpha_irx_grid, dtype=np.float64)
@@ -205,6 +215,7 @@ def _build_grid_corona_lopez24(
         dl_cm=1.0,
         energy_normalize=False,
         units="lnu",
+        convention=convention,
     )
 
 
@@ -259,6 +270,7 @@ def precompute(
     *,
     model: str = "xray_corona",
     axis_grids: tuple[np.ndarray, np.ndarray] | None = None,
+    convention: FilterConvention,
 ) -> dict:
     """Build preintegrated X-ray grid; auto-collapse Fixed-parameter axes.
 
@@ -275,6 +287,8 @@ def precompute(
     axis_grids : tuple[ndarray, ndarray], optional
         Custom 2D grid axes; defaults match the documented validity ranges
         of the underlying physics functions.
+    convention : FilterConvention, keyword-only
+        Bandpass weight, the observation's (``BandSpec.convention``).
 
     Returns
     -------
@@ -298,7 +312,7 @@ def precompute(
         a1 = literal1 if user1 is None else np.asarray(user1, dtype=np.float64)
     else:
         a1 = _axis(AXIS_PARAMS[model][1], user1, literal1, parameters)
-    preint = _BUILDERS[model](filter_waves, filter_trans, redshift, a0, a1)
+    preint = _BUILDERS[model](filter_waves, filter_trans, redshift, a0, a1, convention=convention)
     result = {
         "grid_phot": preint.phot,
         "axes": (jnp.asarray(a0), jnp.asarray(a1)),
@@ -418,6 +432,7 @@ def term_shape_table(
     parameters: Any,
     model: str,
     term: str,
+    convention: FilterConvention,
 ) -> dict | None:
     """Shape-only band table of one X-ray term, built through the shared normalizer.
 
@@ -467,4 +482,16 @@ def term_shape_table(
         filter_waves_padded,
         filter_trans_padded,
         redshift,
+        convention=convention,
     )
+
+
+#: Band-table slots this adapter provides, read through :func:`band_table`.
+BAND_SLOTS: tuple[str, ...] = ("term_band_response", "term_shape_table")
+
+
+def band_table(ctx, *, component: str, slot: str):
+    """Build one term slot of ``component``: the rank-1 band response or the shape tables."""
+    from tengri.components._term_response_table import term_band_table
+
+    return term_band_table(ctx, component=component, slot=slot)

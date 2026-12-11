@@ -48,6 +48,8 @@ from tengri.protocols.component import (
     SEDComponentConfig,
     SEDComponentState,
 )
+from tengri.utils.band_projection import BandSpec, project_bands
+from tengri.utils.batching import vmap_chunked
 
 __all__ = ["IGMSEDComponent", "IGMSEDComponentConfig", "igm_absorption_for_component"]
 
@@ -229,8 +231,7 @@ class IGMSEDComponent(TemplateThreading):
     def precompute_band_factors(
         self,
         wave_rest: jnp.ndarray,
-        photometry: Any,
-        filters: tuple[tuple[jnp.ndarray, jnp.ndarray], ...] | None = None,
+        bands: BandSpec | None,
         redshift_spec: Mapping[str, Any] | None = None,
     ) -> IGMSEDComponentState:
         r"""Tabulate the filter-averaged IGM transmission against redshift.
@@ -264,8 +265,8 @@ class IGMSEDComponent(TemplateThreading):
         ----------
         wave_rest : array_like, shape (n_wave,)
             Rest-frame model wavelength grid [Angstrom].
-        photometry : Photometry
-            Supplies the padded filter curves and the convention.
+        bands : BandSpec or None
+            The observation's band spec: the filter curves and the convention.
         redshift_spec : mapping or None
             ``{'mode': 'fixed', 'value': z}`` or
             ``{'mode': 'free', 'z_min':, 'z_max':, 'n_z':}``.
@@ -287,22 +288,16 @@ class IGMSEDComponent(TemplateThreading):
         """
         import numpy as np
 
-        from tengri.observation.photometry import lnu_filter_integral_batch, pad_filters
-
         if self.config.igm_patchy or self.config.use_dla:
             return IGMSEDComponentState(name=self.name)
 
-        if not filters or wave_rest is None or photometry is None:
+        if bands is None or bands.n_filters == 0 or wave_rest is None:
             return IGMSEDComponentState(name=self.name)
 
-        # Pad exactly as the stellar component does when it publishes
-        # ``phot_filter_waves_padded``: same arrays, same quadrature, so the
-        # tabulated factor is bit-identical to the runtime band average.
-        fws, fts = zip(*filters, strict=False)
-        fw_pad, ft_pad, _ = pad_filters(
-            [jnp.asarray(w) for w in fws], [jnp.asarray(t) for t in fts]
-        )
-        n_filters = int(getattr(photometry, "n_filters", len(filters)))
+        # The runtime band average integrates with the same spec, so the tabulated
+        # factor is bit-identical to it at the nodes.
+        fws, _ = bands.filters
+        n_filters = bands.n_filters
 
         spec = dict(redshift_spec or {"mode": "fixed", "value": 0.0})
         if spec.get("mode") == "free":
@@ -323,12 +318,10 @@ class IGMSEDComponent(TemplateThreading):
         # unlike the node table this integrates against the bandpass.
         from tengri.components.igm import _subband_cache
 
-        key = _subband_cache.band_factor_key(
-            wave_rest, fws, fts, zgrid, self.config.igm_model, photometry.convention
-        )
+        key = _subband_cache.band_factor_key(wave_rest, bands, zgrid, self.config.igm_model)
         cached = _subband_cache.memo_get(key)
         if cached is None:
-            cached = _subband_cache.load(key)
+            cached = _subband_cache.load(key, expected_shape=(len(zgrid), n_filters))
             if cached is not None:
                 _subband_cache.memo_put(key, cached)
         rest = self._rest_transmission_state(wave_rest, zgrid, fws)
@@ -341,9 +334,8 @@ class IGMSEDComponent(TemplateThreading):
             )
 
         igm_model = self.config.igm_model
-        convention = photometry.convention
 
-        def _band_row(z, wave, fw_p, ft_p):
+        def _band_row(z, wave):
             trans = igm_absorption(
                 wave * (1.0 + z),
                 z,
@@ -351,15 +343,11 @@ class IGMSEDComponent(TemplateThreading):
                 igm_model=igm_model,
                 use_dla=False,
             )
-            return lnu_filter_integral_batch(trans, wave, fw_p, ft_p, z, convention=convention)[
-                :n_filters
-            ]
+            return project_bands(trans, wave, bands, z)
 
         # One jitted program over the whole z grid: the eager per-z loop paid
         # hundreds of op-by-op dispatches per redshift (#2769).
-        band_table = jax.jit(jax.vmap(_band_row, in_axes=(0, None, None, None)))(
-            jnp.asarray(zgrid), wave_rest, fw_pad, ft_pad
-        )
+        band_table = vmap_chunked(_band_row, shared=wave_rest)(jnp.asarray(zgrid))
         _subband_cache.memo_put(key, np.asarray(band_table))
         _subband_cache.store(key, np.asarray(band_table))
         return IGMSEDComponentState(
@@ -414,7 +402,7 @@ class IGMSEDComponent(TemplateThreading):
         key = _subband_cache.cache_key(blue, zs, self.config.igm_model)
         table = _subband_cache.memo_get(key)
         if table is None:
-            table = _subband_cache.load(key, prefix="igm_rest")
+            table = _subband_cache.load(key, prefix="igm_rest", expected_shape=(zs.size, n_blue))
         if table is None or table.shape != (zs.size, n_blue):
             igm_model = self.config.igm_model
 
@@ -427,9 +415,7 @@ class IGMSEDComponent(TemplateThreading):
                     use_dla=False,
                 )
 
-            table = np.asarray(
-                jax.jit(jax.vmap(_blue_row, in_axes=(0, None)))(jnp.asarray(zs), jnp.asarray(blue))
-            )
+            table = np.asarray(vmap_chunked(_blue_row, shared=jnp.asarray(blue))(jnp.asarray(zs)))
             _subband_cache.store(key, table, prefix="igm_rest")
         _subband_cache.memo_put(key, table)
         return {
@@ -442,55 +428,46 @@ class IGMSEDComponent(TemplateThreading):
     def precompute_spec_factors(
         self,
         wave_rest: jnp.ndarray,
-        spec_wave_obs: jnp.ndarray,
+        spec_lattice: tuple[float, int] | None,
         redshift_spec: Mapping[str, Any] | None = None,
     ) -> IGMSEDComponentState:
-        r"""Tabulate the per-pixel IGM transmission against redshift.
+        r"""Tabulate the IGM transmission on the spectrum lattice against redshift.
 
-        The SpectrumPrecomp twin of :meth:`precompute_band_factors`, and the same
-        bug: ``predict_spectrum_via_precomp`` sampled the full-grid Inoue+2014
-        curve at each pixel on every call, so the LUT bought nothing (2120 us
-        exact vs 2098 us LUT, 1.0x).
-
-        Pixel *i* is sampled at its rest effective wavelength
-        :math:`\lambda_{{\rm obs},i}/(1+z)` from a curve defined as
-        :math:`T(\lambda_{\rm rest}(1+z), z)`: the redshift cancels out of the
-        *wavelength*, leaving the transmission at the **fixed observed instrument
-        grid**. So the factor is a function of :math:`(z, i)` alone and moves to
-        build time.
-
-        Tabulates the *composed* operation (interp through the rest grid), not a
-        direct evaluation at the pixels, so the result is **bit-identical** to the
-        runtime; a direct evaluation would be marginally more accurate, but that
-        is still a behavior change, and this is meant to be a pure speedup.
+        The SpectrumPrecomp twin of :meth:`precompute_band_factors`. Each row is the mean
+        over every lattice cell of the rest-grid curve
+        :math:`T(\lambda_{\rm rest}(1+z), z)`, the factor the exact projection applies on
+        the same lattice (:func:`tengri.observation.spectrum.lattice_cell_transmission`).
+        The lattice is in the rest frame, where the Lyman edges do not move with
+        redshift, so the rows interpolate smoothly in :math:`z`.
 
         Parameters
         ----------
         wave_rest : array_like, shape (n_wave,)
             Rest-frame model wavelength grid [Angstrom].
-        spec_wave_obs : array_like, shape (n_pix,)
-            Observed-frame spectrum pixel centers [Angstrom].
+        spec_lattice : tuple of (float, int) or None
+            Static ln-lambda lattice ``(origin, n_cells)`` of the spectrum table.
         redshift_spec : mapping or None
             ``{'mode': 'fixed', 'value': z}`` or ``{'mode': 'free', ...}``.
 
         Returns
         -------
         IGMSEDComponentState
-            Carrying ``spec_zgrid`` / ``spec_table``, shape (n_z, n_pix).
+            Carrying ``spec_zgrid`` / ``spec_table``, shape (n_z, n_cells).
 
         Notes
         -----
         **JIT-compatible**: build-time only. Patchy reionization and DLAs read
         free parameters, so the factor is not a function of redshift alone;
-        those keep the exact full-grid path.
+        those keep the full-grid curve, averaged over the cells per draw.
         """
         import numpy as np
 
+        from tengri.observation.spectrum import lattice_cell_transmission
+
         if self.config.igm_patchy or self.config.use_dla:
             return IGMSEDComponentState(name=self.name)
-        if wave_rest is None or spec_wave_obs is None:
+        if wave_rest is None or spec_lattice is None:
             return IGMSEDComponentState(name=self.name)
-
         spec = dict(redshift_spec or {"mode": "fixed", "value": 0.0})
         if spec.get("mode") == "free":
             zgrid = np.linspace(
@@ -500,12 +477,11 @@ class IGMSEDComponent(TemplateThreading):
             )
         else:
             zgrid = np.asarray([float(spec.get("value", 0.0))])
-
         wave_rest = jnp.asarray(wave_rest)
-        wave_obs = jnp.asarray(spec_wave_obs)
+        origin, n_cells = float(spec_lattice[0]), int(spec_lattice[1])
         igm_model = self.config.igm_model
 
-        def _spec_row(z, wave_rest, wave_obs):
+        def _spec_row(z, wave_rest):
             trans = igm_absorption(
                 wave_rest * (1.0 + z),
                 z,
@@ -513,15 +489,11 @@ class IGMSEDComponent(TemplateThreading):
                 igm_model=igm_model,
                 use_dla=False,
             )
-            # Exactly what predict_spectrum_via_precomp did at runtime: sample the
-            # rest-grid curve at each pixel's rest effective wavelength.
-            return jnp.interp(wave_obs / (1.0 + z), wave_rest, trans)
+            return lattice_cell_transmission(wave_rest, trans, origin, n_cells)
 
         # One jitted program over the whole z grid, not one eager call per z
         # (#2769), as in precompute_band_factors.
-        spec_table = jax.jit(jax.vmap(_spec_row, in_axes=(0, None, None)))(
-            jnp.asarray(zgrid), wave_rest, wave_obs
-        )
+        spec_table = vmap_chunked(_spec_row, shared=wave_rest)(jnp.asarray(zgrid))
         return IGMSEDComponentState(
             name=self.name,
             spec_zgrid=jnp.asarray(zgrid),
@@ -634,7 +606,7 @@ class IGMSEDComponent(TemplateThreading):
         )
         cached = _subband_cache.memo_get(key)
         if cached is None:
-            cached = _subband_cache.load(key)
+            cached = _subband_cache.load(key, expected_shape=tuple(waves.shape))
             if cached is not None:
                 _subband_cache.memo_put(key, cached)
         if cached is not None and cached.shape == waves.shape:

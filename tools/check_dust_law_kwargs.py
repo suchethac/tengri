@@ -17,7 +17,7 @@ three are the same *shape* of call rather than the same physics:
   ``params.get("dust_slope", -0.7)``, so a spectroscopic fit reddened its pixels
   with a different curve from the model it was fitting (#1856, fixed in
   ``db75b3fa6``);
-- ``emission_helpers.attenuate_emission`` had no ``dust_delta`` or ``dust_Rv``
+- ``emission_helpers.attenuate_emission`` (module since removed) had no ``dust_delta`` or ``dust_Rv``
   parameter at all, so lines and continuum sat on different curves whenever
   either was free (#1858, fixed in #2223 by deleting the function and routing
   its one caller through the dust component's own ``attenuate_line_catalog``).
@@ -131,7 +131,6 @@ EXEMPT_FILES: dict[str, str] = {
 DECLARATION_FILES: dict[str, str] = {
     "components/dust/laws/_registry.py": "declares which parameters each law accepts",
     "components/dust/priors.py": "declares the priors, keyed by parameter name",
-    "parameters/translate.py": "maps external parameter names onto tengri's",
     "presets/synthesizer.py": "a preset's parameter values, not a law evaluation",
 }
 
@@ -143,9 +142,9 @@ DECLARATION_FILES: dict[str, str] = {
 # it failed on the rebase before any human reread the file. That is the point of
 # expiring an exception rather than recording it.
 ALLOWLIST: dict[str, str] = {
-    "forward/sed_model.py::cardelli": (
+    "components/dust/foreground.py::<expr>": (
         "Milky Way FOREGROUND extinction, not the galaxy's attenuation law: "
-        "`dust_Rv` here is `spec.foreground_rv`, a separate field with its own "
+        "`dust_Rv` here is the foreground R_V, a separate field with its own "
         "physical meaning. There is no resolved galaxy-law dict to splat, and "
         "splatting one would be wrong"
     ),

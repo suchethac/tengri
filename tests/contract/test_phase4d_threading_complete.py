@@ -88,7 +88,16 @@ _BUILDABLE_NEBULAR = ["cb19", "cue"]
 
 #: What the grammar advertises. Pinned so that registering a type -- or
 #: dropping one -- is a deliberate edit rather than a silent change.
-_REGISTERED_NEBULAR = {"cb19", "cloudy", "cue", "mappings", "mappings_agn", "none", "ssp"}
+_REGISTERED_NEBULAR = {
+    "cb19",
+    "cloudy",
+    "cue",
+    "gutkin16",
+    "mappings",
+    "mappings_agn",
+    "none",
+    "ssp",
+}
 
 
 @pytest.fixture(scope="module")
@@ -173,9 +182,8 @@ class TestNebularBackendSelection:
         """An unknown backend raises, and the message names the real ones.
 
         This is the check the two ``..._config_declaration`` tests were reaching
-        for. ``NebularSEDComponentConfig(backend=...)`` performs no validation at
-        all -- it accepts ``"bogus_backend"`` -- so asserting the field reads
-        back what was just assigned tested the dataclass, not the wiring.
+        for. ``NebularSEDComponentConfig(backend=...)`` refuses ``"bogus_backend"``
+        at construction, so this test exercises the grammar's own message instead.
         """
         with pytest.raises(ValueError, match="Unknown nebular type") as exc:
             SEDModel.build(
@@ -247,8 +255,8 @@ class TestNebularBackendGrids:
         """
         # Direct construction should work (grid check moved to model path)
         backend = MappingsPhotoStellarBackend(ionizing_source_warning="suppress")
-        assert backend is not None, "Backend construction should succeed"
-        assert backend.grid is not None, "Grid should be loaded in backend"
+        self._axis_is_usable(backend.grid.log_age_yr_axis, "mappings log_age_yr_axis")
+        self._axis_is_usable(backend.grid.logU_axis, "mappings logU_axis")
 
     def test_bare_mappings_construction_refuses_loudly(self):
         """Constructing without acknowledging the ionizing-source mismatch raises.

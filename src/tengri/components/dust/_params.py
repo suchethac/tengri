@@ -488,6 +488,7 @@ ATTENUATION_PARAMS: tuple[ParamDeclaration, ...] = (
         "Birth cloud optical depth",
         lambda lo, hi: lo >= 0,
         "must have lo >= 0",
+        internal_name="tau_bc",
     ),
     ParamDeclaration(
         "dust_tau_diff",
@@ -496,6 +497,7 @@ ATTENUATION_PARAMS: tuple[ParamDeclaration, ...] = (
         "Diffuse ISM optical depth",
         lambda lo, hi: lo >= 0,
         "must have lo >= 0",
+        internal_name="tau_diff",
     ),
     ParamDeclaration(
         "dust_tau_neb",
@@ -519,6 +521,7 @@ ATTENUATION_PARAMS: tuple[ParamDeclaration, ...] = (
         # ``dust_bump_strength`` for why that scoping is what makes it
         # declarable.
         free_prior=Uniform(-1.5, -0.3, "Dust power-law index", default=-0.7),
+        internal_name="dust_slope",
     ),
     ParamDeclaration(
         "dust_f_obscuration",
@@ -526,6 +529,7 @@ ATTENUATION_PARAMS: tuple[ParamDeclaration, ...] = (
         "Fraction of unobscured sightlines (Lower 2022)",
         lambda lo, hi: lo >= 0 and hi <= 1,
         "must be in [0, 1]",
+        internal_name="f_obscuration",
         # Deliberately NO free_prior. The reason is recorded once, in the REFUSED
         # ledger of tools/check_param_free_priors.py ("explicit-only"); do not
         # restate it here so the two cannot drift again. Explicit priors work.
@@ -568,6 +572,7 @@ ATTENUATION_PARAMS: tuple[ParamDeclaration, ...] = (
         # ``Gaussian`` (``components/dust/priors.py``) bypasses this
         # ``free_prior`` entirely; only FREE/wildcard callers see the ceiling.
         free_prior=Uniform(0.0, 4.0, "UV bump strength at 2175A", default=0.0),
+        internal_name="dust_bump_strength",
     ),
     ParamDeclaration(
         "dust_delta",
@@ -582,6 +587,7 @@ ATTENUATION_PARAMS: tuple[ParamDeclaration, ...] = (
         # delta = 0.447 -- an inverted bump -- so 0.4 is where the bump
         # amplitude stays positive across the whole range.
         free_prior=Uniform(-1.0, 0.4, "Attenuation curve slope modification", default=0.0),
+        internal_name="dust_delta",
     ),
     ParamDeclaration(
         "dust_Rv",
@@ -598,6 +604,7 @@ ATTENUATION_PARAMS: tuple[ParamDeclaration, ...] = (
         # Mathis 1989) and sightline-to-sightline variation spans roughly 2-6,
         # dense clouds at the high end.
         free_prior=Uniform(2.0, 6.0, "Total-to-selective extinction R_V", default=3.1),
+        internal_name="dust_Rv",
     ),
     # ── Per-screen dust law shape parameters (#2428) ──────────────────────────
     # The 12 per-screen variants (slope, delta, bump_strength, Rv) x (bc, diff, neb)
@@ -838,6 +845,11 @@ ATTENUATION_TWO_COMPONENT_ONLY: frozenset[str] = frozenset(
     {"dust_tau_bc", "dust_tau_diff", "dust_tau_neb"}
 ) | frozenset(short_to_full(f"{stem}_{screen}") for stem in OVERRIDE_STEMS for screen in SCREENS)
 
+#: The native birth-cloud / diffuse depth pair. Not declared under
+#: ``parameterization="tauv_mu"``, where :data:`TAUV_MU_PARAMS` and ``dust_tau_v``
+#: take their place (#3176).
+ATTENUATION_NATIVE_TAU_ONLY: frozenset[str] = frozenset({"dust_tau_bc", "dust_tau_diff"})
+
 SINGLE_COMPONENT_PARAMS: tuple[ParamDeclaration, ...] = (
     ParamDeclaration(
         "dust_tau_v",
@@ -849,8 +861,34 @@ SINGLE_COMPONENT_PARAMS: tuple[ParamDeclaration, ...] = (
     ),
 )
 
+#: Two-component parameterizations the component accepts (#3176). ``tau_bc_diff``
+#: is the native pair (``dust_tau_bc``, ``dust_tau_diff``); ``tauv_mu`` derives the
+#: same pair from a total V-band depth and the diffuse-ISM fraction (Charlot &
+#: Fall 2000): ``tau_BC = (1 - mu) tau_V``, ``tau_ISM = mu tau_V``.
+DUST_PARAMETERIZATIONS: tuple[str, ...] = ("tau_bc_diff", "tauv_mu")
+
+#: Declared only under ``parameterization="tauv_mu"`` (the conditional-declaration
+#: precedent is ``dust_tau_neb``). ``dust_tau_v`` is reused from
+#: :data:`SINGLE_COMPONENT_PARAMS`, not redeclared.
+TAUV_MU_PARAMS: tuple[ParamDeclaration, ...] = (
+    ParamDeclaration(
+        "dust_mu",
+        Fixed(0.3),
+        "fraction of the total V-band attenuation optical depth arising in the "
+        "diffuse ISM (Charlot & Fall 2000)",
+        lambda lo, hi: lo >= 0 and hi <= 1,
+        "must lie in [0, 1]",
+        free_prior=Uniform(0.0, 1.0, "diffuse-ISM fraction of V-band depth", default=0.3),
+    ),
+)
+
+# Read off SINGLE_COMPONENT_PARAMS (defined above); chevallard13 and other
+# single-screen signatures import this rather than repeating 1.0 (#3178).
+DEFAULT_DUST_TAU_V = declared_default(SINGLE_COMPONENT_PARAMS, "dust_tau_v")
+
 __all__ = [
     "ANALYTIC_BETA_IR_DEFAULT",
+    "ATTENUATION_NATIVE_TAU_ONLY",
     "ATTENUATION_PARAMS",
     "ATTENUATION_TWO_COMPONENT_ONLY",
     "CASEY_T_K_DEFAULT",
@@ -877,14 +915,17 @@ __all__ = [
     "DEFAULT_DUST_QPAH",
     "DEFAULT_DUST_RV",
     "DEFAULT_DUST_SLOPE",
+    "DEFAULT_DUST_TAU_V",
     "DEFAULT_DUST_T_COLD",
     "DEFAULT_DUST_T_WARM",
     "DEFAULT_DUST_UMIN",
+    "DUST_PARAMETERIZATIONS",
     "KRIEK_CONROY_BUMP_STRENGTH_DEFAULT",
     "MBB_T_K_DEFAULT",
     "PARAMS",
     "SCHREIBER2018_T_K_DEFAULT",
     "SCHREIBER_T_K_DEFAULT",
     "SINGLE_COMPONENT_PARAMS",
+    "TAUV_MU_PARAMS",
     "TEA_DELTA_DEFAULT",
 ]

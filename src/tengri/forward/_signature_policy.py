@@ -144,6 +144,9 @@ SIGNATURE_POLICY: KeyPolicy = {
     "_dust_lyc_reprocessed_by": content("young-only vs absorb-all stellar LyC changes the chain"),
     "_dust_lyc_in_energy_balance": content("LyC-in-energy-balance flag rescales L_IR"),
     "_dust_t_birth_yr": content("birth-cloud dispersal age sets the young/old split"),
+    "_dust_parameterization": content(
+        "tau_bc_diff vs tauv_mu changes which depths the two-component screens read"
+    ),
     "_dust_transition_width_dex": content(
         "dispersal width of the young/old split (0 = hard step) changes the mass fractions"
     ),
@@ -244,6 +247,7 @@ SIGNATURE_POLICY: KeyPolicy = {
     # ── Redshift / cosmology ────────────────────────────────────────────
     "_z_fixed": content("fixed-redshift VALUE; compiled kernels close over derived tables"),
     "_catalog_z_range": content("catalog-fit redshift range; the ztable shape can differ"),
+    "_z_runtime": content("runtime redshift (#3505): z is traced, no distance is baked"),
     # ── Param map (build-time, frozen) ─────────────────────────────────
     "_param_map": content("owner-flagged: the frozen name map decides which runtime inputs exist"),
     # ── Compile-time knobs ──────────────────────────────────────────────
@@ -262,6 +266,10 @@ SIGNATURE_POLICY: KeyPolicy = {
     # x64 tail passed to derive_key(), not through any instance attribute.
     # ── The memo, and true no-ops ──────────────────────────────────────
     "_signature_memo": exclude("the memo itself: compile_signature() reads/writes this"),
+    "_draw_kernels": exclude(
+        "owner-cached plot kernels (draw_maps.map_draws), keyed BY compile_signature(); "
+        "keying the signature on them would be circular"
+    ),
     "_Observables": exclude("class object assembling accessors; no structure of its own"),
     "_cached_component_chain": exclude(
         "memo of the built chain; the chain's configs are keyed through _component_configs instead"
@@ -269,51 +277,11 @@ SIGNATURE_POLICY: KeyPolicy = {
     "_cached_full_state_chain": exclude(
         "memo of the built chain; the chain's configs are keyed through _component_configs instead"
     ),
-    "_dust_band_response_cache": exclude("memo cache computed from keyed structure"),
-    "_cloudy_band_table_cache": exclude(
-        "memo of the CLOUDY band table, built from the keyed nebular backend, the "
-        "filters, the fixed redshift and line width, and the spec's priors"
-    ),
-    "_shock_band_table_cache": exclude(
-        "memo of the shock line-band coefficients, built from the keyed shock component, "
-        "the filters, the fixed redshift and the rest grid"
-    ),
-    "_shock_band_table_decline": exclude(
-        "the verdict that accompanies _shock_band_table_cache: why the coefficients were "
-        "refused, recorded for precompute_report. Read by no numerical path"
-    ),
-    "_cloudy_band_table_decline": exclude(
-        "the verdict that accompanies _cloudy_band_table_cache: why the table was "
-        "refused, recorded for precompute_report. Read by no numerical path"
-    ),
-    "_dust_band_response_decline": exclude(
-        "the verdict that accompanies _dust_band_response_cache: why the response "
-        "was refused, recorded for precompute_report. Derived from the same keyed "
-        "structure as the cache, and read by no numerical path"
-    ),
-    "_dust_shape_table_cache": exclude("memo cache computed from keyed structure"),
-    "_dust_shape_table_decline": exclude(
-        "the verdict that accompanies _dust_shape_table_cache; derived from the same keyed "
-        "structure and read by no numerical path"
-    ),
-    "_agn_band_table_cache": exclude("memo cache computed from keyed structure"),
-    "_agn_band_table_decline": exclude(
-        "the verdict that accompanies _agn_band_table_cache; derived from the same keyed "
-        "structure and read by no numerical path"
+    "_band_tables": exclude(
+        "the one memo of every component band table and its decline verdict, keyed "
+        "[component][slot]; built from keyed structure, read by no numerical path"
     ),
     "_energy_balance_lut_cache": exclude("memo cache computed from keyed structure"),
-    "_*_term_response_cache": exclude(
-        "memo cache computed from keyed structure; pattern matches all additive "
-        "emitters (radio, xray, agn, and any new ones)"
-    ),
-    "_*_term_response_decline": exclude(
-        "the verdict that accompanies _*_term_response_cache: why the response was "
-        "refused, recorded for precompute_report. Read by no numerical path"
-    ),
-    "_*_term_shape_cache": exclude(
-        "memo cache computed from keyed structure; pattern matches the shape-only term "
-        "table of every additive emitter (radio, xray, and any new ones)"
-    ),
     "_index_window_lut_cache": exclude("memo cache computed from keyed structure"),
     "_line_window_lut_cache": exclude("memo cache computed from keyed structure"),
     "_property_catalog": exclude("memo cache computed from keyed structure"),
@@ -324,11 +292,6 @@ SIGNATURE_POLICY: KeyPolicy = {
         "ways and recompiled the whole model to compute the same numbers. "
         "Measured: 5 distinct signatures, 0 differing outputs."
     ),
-    "_forward_dtype": exclude(
-        "deliberately NOT part of this key (#1433). It is retired and casts "
-        "nothing, so two models differing only in it compute bit-identical "
-        "results; keying on it bought a second compile of an identical kernel "
-        "and nothing else. Anyone who wires it must put it back here in the "
-        "same change, or the two precisions will share a kernel."
-    ),
+    "_ssp_data_as_given": exclude("the SSP grid before the forward_dtype cast; ssp_data is keyed"),
+    "_forward_dtype": content("the two precisions compile different kernels"),
 }

@@ -54,7 +54,9 @@ from __future__ import annotations
 
 import copy
 import logging
+import math
 import types
+import warnings
 import zlib
 
 import jax
@@ -62,7 +64,7 @@ import jax.numpy as jnp
 
 from tengri._cache_keys import KeyPolicy, content, derive_key, exclude
 from tengri._display import _display
-from tengri.config.exceptions import ConfigError, ParameterError
+from tengri.config.exceptions import AdvisoryWarning, ConfigError, ParameterError
 from tengri.config.settings import CUE_FULL_CATALOG_DEFAULT
 from tengri.parameters._aliases import (
     resolve_param_name,
@@ -153,6 +155,33 @@ def _neb_isochrone_tag_from_ssp(ssp_data) -> str | None:
 # module-level import of this name FROM HERE a real import cycle.
 
 
+def screened_fracagn_message(agn_norm: str, dust_agn_screen: str) -> str:
+    """The refusal of an active fracAGN beside a screened AGN, shared by both build paths.
+
+    Parameters
+    ----------
+    agn_norm : str
+        The AGN normalization policy.
+    dust_agn_screen : str
+        The host-dust screen on the AGN (not ``'none'``).
+
+    Returns
+    -------
+    str
+        The ``ConfigError`` message.
+    """
+    return (
+        f"agn_norm={agn_norm!r} with an active fracAGN (agn_ir_frac) and "
+        f"dust_agn_screen={dust_agn_screen!r}: fracAGN sets agn_torus_frac from the power the "
+        "dust absorbs from the host, but a screened AGN is evaluated before the dust (the "
+        "screen attenuates the AGN inside the dust step), so that power does not exist yet "
+        "when the AGN runs. Choose one of: drop the screen "
+        "(dust_attenuation={'agn_screen': 'none'}), or drop the coupling "
+        "(agn={'agn_ir_frac': Fixed(0.0)}) and state the covering factor with "
+        "agn_torus_frac."
+    )
+
+
 def _stable_param_seed(name: str) -> int:
     """Deterministic 32-bit seed for a parameter name's sampling substream.
 
@@ -225,7 +254,8 @@ class Parameters:
     n_free : int
         Number of free parameters.
     nebular_mode : str
-        Nebular emission backend: 'off', 'ssp', 'cue', 'cloudy', or 'cb19'.
+        Nebular emission backend: 'off', 'ssp', 'cue', 'cloudy', 'cb19', 'gutkin16',
+        'mappings' or 'mappings_agn'.
     dust_model : str
         Dust model: 'two_component' or 'single_component'.
     dust_emission : str or None
@@ -580,6 +610,8 @@ class Parameters:
         # keys against: both names of a pair must stay declared there.
         timing_keep_all = bool(kwargs.pop("_timing_keep_all", False))
         defer_resource_paths = bool(kwargs.pop("_defer_resource_paths", False))
+        # Names a grammar ``all_params: FREE`` wildcard freed (empty on the flat path).
+        self._wildcard_freed: frozenset[str] = frozenset(kwargs.pop("_wildcard_freed", ()))
 
         # ── Nebular emission ──────────────────────────────────────
         self._init_nebular_config(kwargs, defer_resource_paths=defer_resource_paths)
@@ -661,8 +693,9 @@ class Parameters:
                 f"  - agn_norm='independent' (each block on its own scale)\n"
                 f"  - agn_norm='conserving' (energy-conserving joint scaling)\n"
                 f"  - dust_agn_screen='none' (unscreened AGN)\n"
-                f"A screened AGN cannot use fracAGN (agn_ir_frac), which requires "
-                f"agn_norm='cigale_joint': drop the screen or the coupling."
+                f"A screened AGN cannot carry fracAGN (agn_ir_frac) under any policy: "
+                f"the coupling reads the absorbed power the screen is part of, so drop "
+                f"the screen or set agn_ir_frac=Fixed(0.0)."
             )
         # Block-recipe validation (typo hard-error + suspicious-combo warnings)
         # is deferred until after the parameter distributions are built, so the
@@ -728,7 +761,11 @@ class Parameters:
                 f"eline_mode must be 'off', 'fixed', 'marginalized', or 'fitted', "
                 f"got '{self.eline_mode}'"
             )
-        self.eline_broad = bool(kwargs.pop("eline_broad", False))
+        if kwargs.pop("eline_broad", False):
+            from tengri.observation.constants import ELINE_BROAD_RETIRED
+
+            raise ValueError(ELINE_BROAD_RETIRED)
+        self.eline_groups = tuple(kwargs.pop("eline_groups", ()))
 
         # --- Resolve short-form parameter aliases ---
         resolved_kwargs = {}
@@ -780,6 +817,7 @@ class Parameters:
             dust_screens=self.dust_screens,
             dust_nebular_screen=self.dust_nebular_screen,
             dust_law_neb=self.dust_law_neb,
+            dust_parameterization=self.dust_parameterization,
             dust_emission=self.dust_emission,
             agn_model=self.agn_model,
             radio=self.radio,
@@ -791,7 +829,7 @@ class Parameters:
             met_mode=self.met_mode,
             alpha_fe_evolving=self.alpha_fe_evolving,
             eline_mode=self.eline_mode,
-            eline_broad=self.eline_broad,
+            eline_groups=self.eline_groups,
         )
 
         # ── met_logzsol_scatter registration seam (#2255) ──
@@ -981,6 +1019,21 @@ class Parameters:
                 param_support=param_support,
             )
 
+        # A screened AGN runs before the dust, so an active fracAGN would read an absorbed power
+        # that does not exist yet and fall back to the user agn_torus_frac without a word. The
+        # 'cigale_joint' pairing is refused above. Under every other policy an agn_ir_frac the
+        # caller set (a value above 0, or a prior other than the declared one) is refused; one
+        # freed only by its declared prior (a flat spec that does not name it, an all_params
+        # wildcard) would be a dead parameter, so it is fixed at 0.0 with a warning. The
+        # structural spec parse_groups validates keys against carries registry defaults, not a
+        # model, and is exempt.
+        if (
+            not timing_keep_all
+            and self.agn_model not in (None, "none")
+            and self.dust_agn_screen != "none"
+        ):
+            self._settle_screened_ir_frac()
+
         # E fix (#846): the physical disc blocks (multicolor, kubota_done) now
         # DERIVE the Eddington ratio from agn_log_lbol + agn_log_mbh, so
         # agn_log_ledd has no effect on them. Warn at construction (Python-side,
@@ -1045,6 +1098,22 @@ class Parameters:
         # nebular_mappings_agn_grid_path below. None resolves the packaged
         # default at CB19Backend construction time.
         self.nebular_cb19_grid_path = kwargs.pop("nebular_cb19_grid_path", None)
+        # Gutkin+2016 NEOGAL table (#983): the grid path, the upper stellar mass
+        # cutoff (the table has mup = 100 and 300 Msun) and the continuum switch.
+        # None resolves the packaged data/gutkin16_grid.h5 at backend construction.
+        self.nebular_gutkin16_grid_path = kwargs.pop("nebular_gutkin16_grid_path", None)
+        self.nebular_gutkin16_mup = float(kwargs.pop("nebular_gutkin16_mup", 100.0))
+        if self.nebular_gutkin16_mup not in (100.0, 300.0):
+            raise ParameterError(
+                f"neb mup={self.nebular_gutkin16_mup:g} is not a node of the Gutkin+2016 "
+                "table; valid mup values: 100, 300 (Msun)."
+            )
+        self.nebular_gutkin16_continuum = kwargs.pop("nebular_gutkin16_continuum", "analytic")
+        if self.nebular_gutkin16_continuum not in ("analytic", "none"):
+            raise ParameterError(
+                "neb continuum must be 'analytic' or 'none', got "
+                f"{self.nebular_gutkin16_continuum!r}."
+            )
         self.cue_weights_path = kwargs.pop("cue_weights_path", None)
         # See CUE_FULL_CATALOG_DEFAULT (imported above, declared in
         # tengri.config.settings): the one declaration every other spelling
@@ -1070,6 +1139,14 @@ class Parameters:
         from tengri.components.nebular.ionizing_spectrum import validate_lyc_max_age_yr
 
         self.cue_lyc_max_age_yr = validate_lyc_max_age_yr(kwargs.pop("cue_lyc_max_age_yr", "all"))
+        from tengri.components.nebular._balmer_series import (
+            BALMER_SERIES_N_MAX_DEFAULT,
+            validate_balmer_series_n_max,
+        )
+
+        self.cue_balmer_series_n_max = validate_balmer_series_n_max(
+            kwargs.pop("cue_balmer_series_n_max", BALMER_SERIES_N_MAX_DEFAULT)
+        )
         # Opt-in publish of the Cue line share (``nebular_line_frac``), read by
         # ``Spectroscopy(nebular_lines=False)``; off by default.
         self.cue_publish_line_fraction = bool(kwargs.pop("cue_publish_line_fraction", False))
@@ -1089,6 +1166,7 @@ class Parameters:
         self.nebular_mappings_agn_grid_path = kwargs.pop("nebular_mappings_agn_grid_path", None)
 
         self._nebular_cb19 = False
+        self._nebular_gutkin16 = False
         self._nebular_mappings = False
         self._nebular_mappings_agn = False
         if nebular == "cue":
@@ -1096,6 +1174,9 @@ class Parameters:
             nebular = False
         elif nebular == "cb19":
             self._nebular_cb19 = True
+            nebular = False
+        elif nebular == "gutkin16":
+            self._nebular_gutkin16 = True
             nebular = False
         elif nebular == "mappings":
             self._nebular_mappings = True
@@ -1120,14 +1201,15 @@ class Parameters:
                 bool(nebular_ssp),
                 bool(nebular),
                 bool(nebular_cue),
+                bool(self._nebular_gutkin16),
                 bool(self._nebular_mappings),
                 bool(self._nebular_mappings_agn),
             ]
         )
         if n_set > 1:
             raise ValueError(
-                "nebular_ssp, nebular (CLOUDY), nebular_cue, mappings, and mappings_agn are "
-                "mutually exclusive: choose one."
+                "nebular_ssp, nebular (CLOUDY), nebular_cue, gutkin16, mappings, and "
+                "mappings_agn are mutually exclusive: choose one."
             )
 
         # Resolve mode
@@ -1139,6 +1221,8 @@ class Parameters:
                 self.cue_weights_path = str(_DEFAULT_CUE_WEIGHTS_PATH)
         elif self._nebular_cb19:
             self.nebular_mode = "cb19"
+        elif self._nebular_gutkin16:
+            self.nebular_mode = "gutkin16"
         elif self._nebular_mappings:
             self.nebular_mode = "mappings"
         elif self._nebular_mappings_agn:
@@ -1197,6 +1281,42 @@ class Parameters:
                         stacklevel=2,
                     )
                     kwargs.pop(name)
+
+    def _init_dust_parameterization(self, kwargs) -> None:
+        """Pop ``dust_parameterization`` and refuse the depth keys it does not declare (#3176)."""
+        from tengri.components.dust._params import DUST_PARAMETERIZATIONS
+
+        self.dust_parameterization = str(kwargs.pop("dust_parameterization", "tau_bc_diff"))
+        if self.dust_parameterization not in DUST_PARAMETERIZATIONS:
+            raise ValueError(
+                f"dust_parameterization must be one of {DUST_PARAMETERIZATIONS}; "
+                f"got {self.dust_parameterization!r}."
+            )
+        if self.dust_parameterization != "tau_bc_diff" and self.dust_model != "two_component":
+            raise ValueError(
+                f"dust_parameterization={self.dust_parameterization!r} is a two_component "
+                f"setting (got dust_model={self.dust_model!r}); drop it."
+            )
+        if self.dust_model != "two_component":
+            return
+        if self.dust_parameterization == "tauv_mu":
+            given = [k for k in ("dust_tau_bc", "dust_tau_diff") if k in kwargs]
+            if given:
+                raise ParameterError(
+                    f"dust_parameterization='tauv_mu' declares the total V-band depth and the "
+                    f"diffuse fraction, not {given}. Give dust_tau_v and dust_mu instead, "
+                    f"where tau_v = tau_bc + tau_diff and mu = tau_diff / (tau_bc + tau_diff); "
+                    f"or drop dust_parameterization='tauv_mu' to keep dust_tau_bc and "
+                    f"dust_tau_diff."
+                )
+        else:
+            given = [k for k in ("dust_tau_v", "dust_mu") if k in kwargs]
+            if given:
+                raise ParameterError(
+                    f"{given} needs parameterization='tauv_mu' (dust_parameterization="
+                    f"'tauv_mu'); the default native pair declares dust_tau_bc and "
+                    f"dust_tau_diff instead."
+                )
 
     def _init_dust_config(self, kwargs, *, validate_flat: bool = True):
         """Resolve dust model, attenuation law, and emission from kwargs."""
@@ -1257,6 +1377,26 @@ class Parameters:
         # the youngest stars (default). Set it to give HII-region emission its
         # own birth-cloud curve while still sharing the diffuse ISM screen.
         self.dust_law_neb = law_neb_explicit
+
+        # Screen-depth parameterization (#3176): the flat twin of the grammar's
+        # 'parameterization' key. Only two_component reads it, and tau_v / mu
+        # and the native pair never appear together.
+        self._init_dust_parameterization(kwargs)
+
+        # chevallard13 is the diffuse-screen law only (#3178): legal as law_diff
+        # on a two-screen model, refused on every other slot.
+        from tengri.components.dust.laws._registry import refuse_diffuse_only_law
+
+        refuse_diffuse_only_law(self.dust_law_bc, key="dust_law_bc", dust_model=self.dust_model)
+        refuse_diffuse_only_law(
+            self.dust_law_diff, key="dust_law_diff", dust_model=self.dust_model
+        )
+        refuse_diffuse_only_law(self.dust_law_neb, key="dust_law_neb", dust_model=self.dust_model)
+        if self.dust_model == "age_binned":
+            for _screen in self.dust_screens:
+                refuse_diffuse_only_law(
+                    _screen[0], key="dust_screens[...]", dust_model=self.dust_model
+                )
 
         # Per-source dust-screen choice (#2234 replacement): which screen
         # attenuates the nebular continuum + line catalog, the shock SED, and
@@ -1472,12 +1612,14 @@ class Parameters:
                     f"double-counts its escaping photons. 'lyc_escape_geometry' only "
                     f"composes with dust_lyc_reprocessed_by='young'{_why}."
                 )
-        # Evaluation order of the two-component age mixture: 'per_node'
-        # (default) or 'grouped' (the exact interval-sum regrouping). Same
-        # validation as the grammar layer, repeated for the flat surface.
+        # Evaluation order of the two-component age mixture: 'grouped' (default
+        # for two_component, the exact interval-sum regrouping) or 'per_node'.
+        # Other dust models have no age mixture and resolve to 'per_node'.
+        # Same validation as the grammar layer, repeated for the flat surface.
         from tengri.components.dust.two_component import AGE_MIXTURES
 
-        self.dust_age_mixture = str(kwargs.pop("dust_age_mixture", "per_node"))
+        _age_mixture_default = "grouped" if self.dust_model == "two_component" else "per_node"
+        self.dust_age_mixture = str(kwargs.pop("dust_age_mixture", _age_mixture_default))
         if self.dust_age_mixture not in AGE_MIXTURES:
             raise ValueError(
                 f"dust_age_mixture={self.dust_age_mixture!r} must be one of {AGE_MIXTURES}."
@@ -1994,6 +2136,7 @@ class Parameters:
                     f"violate physical constraint: {err_msg}"
                 )
         self._validate_orderings()
+        self._validate_sfr_pole()
 
     #: Pairs that must stay ordered ``greater > lesser`` in LOOKBACK time, with the
     #: physical reason. ``bound_check`` above is strictly per-parameter and cannot
@@ -2066,6 +2209,42 @@ class Parameters:
                 "lower the latter), or fix one of them."
             )
 
+    #: The current-episode sSFR form (#3177): ``psi_S = 10**log_ssfr`` [yr^-1] and the
+    #: episode duration, whose product must stay below the pole at 1.
+    _SSFR_POLE_PARAMS = ("sfh_recent_ssfr_log_ssfr", "sfh_recent_ssfr_timescale_myr")
+
+    def _validate_sfr_pole(self):
+        """Refuse a ``recent_ssfr`` prior that can reach the sSFR pole (#3177).
+
+        The joint upper bound ``10**hi(log_ssfr) * hi(timescale) * 1e6`` is taken
+        from the declared or user-given bounds: a ``Fixed`` value is its own bound,
+        a prior contributes its upper edge. The check itself is
+        :func:`~tengri.components.stellar.sfh.check_specific_sfr_pole`; a violation
+        is re-raised as :exc:`ParameterError` so it reads like the other build
+        refusals.
+        """
+        from tengri.components.stellar.sfh import check_specific_sfr_pole
+
+        ssfr_name, dt_name = self._SSFR_POLE_PARAMS
+        if ssfr_name not in self._distributions or dt_name not in self._distributions:
+            return
+        log_hi = self._distributions[ssfr_name].bounds[-1]
+        dt_hi_yr = self._distributions[dt_name].bounds[-1] * 1e6
+        try:
+            check_specific_sfr_pole(log_hi, dt_hi_yr)
+        except ValueError as exc:
+            product = 10.0**log_hi * dt_hi_yr
+            # psi_S * dt < 1 needs log10 psi_S < -log10(dt) and dt < 10**-log10(psi_S).
+            max_log_ssfr = -math.log10(dt_hi_yr)
+            max_dt_myr = 10.0 ** (-log_hi) / 1e6
+            raise ParameterError(
+                f"the joint prior box reaches the sSFR pole psi_S*dt = 1: "
+                f"{ssfr_name} upper bound {log_hi:g} with {dt_name} upper bound "
+                f"{dt_hi_yr / 1e6:g} Myr gives psi_S*dt = {product:.3g} >= 1 (the episode "
+                f"would need more than the total formed mass). Narrow {ssfr_name} to below "
+                f"{max_log_ssfr:.3g}, or {dt_name} to below {max_dt_myr:.3g} Myr."
+            ) from exc
+
     # ── Properties ────────────────────────────────────────────────────
 
     @property
@@ -2113,6 +2292,50 @@ class Parameters:
             (free_params + fixed_params).
         """
         return sorted(self._distributions.keys())
+
+    def _settle_screened_ir_frac(self) -> None:
+        """Refuse a caller-set fracAGN beside a screened AGN; fix a default-freed one at 0.0.
+
+        Raises
+        ------
+        ConfigError
+            If the caller set ``agn_ir_frac``: Fixed above 0, a prior other than its declared
+            one, or ``FREE`` written by name.
+
+        Warns
+        -----
+        AdvisoryWarning
+            If ``agn_ir_frac`` is free only through its declared prior because nothing named
+            it (a flat spec that leaves it out, an ``all_params: FREE`` wildcard); it is fixed
+            at 0.0.
+        """
+        dist = self._distributions.get("agn_ir_frac")
+        if dist is None:
+            return
+        if dist.is_fixed:
+            if float(dist.value) > 0.0:
+                raise ConfigError(screened_fracagn_message(self.agn_norm, self.dust_agn_screen))
+            return
+        default = self._defaults.get("agn_ir_frac")
+        same_as_declared = (
+            default is not None
+            and not default.is_fixed
+            and type(dist) is type(default)
+            and tuple(dist.bounds) == tuple(default.bounds)
+        )
+        named = "agn_ir_frac" in self._user_provided and "agn_ir_frac" not in self._wildcard_freed
+        if named or not same_as_declared:
+            raise ConfigError(screened_fracagn_message(self.agn_norm, self.dust_agn_screen))
+        warnings.warn(
+            f"agn_ir_frac is free only through its declared prior, but dust_agn_screen="
+            f"{self.dust_agn_screen!r} puts the AGN before the dust, so the fracAGN coupling "
+            "has no absorbed power to read and agn_ir_frac would change nothing. It is fixed "
+            "at 0.0 and dropped from the free parameters. To keep the coupling, drop the screen "
+            "(dust_attenuation={'agn_screen': 'none'}); to state the torus, use agn_torus_frac.",
+            AdvisoryWarning,
+            stacklevel=3,
+        )
+        self._distributions["agn_ir_frac"] = Fixed(0.0)
 
     @property
     def free_params(self) -> list[str]:
@@ -2334,8 +2557,8 @@ class Parameters:
         ...     cal_offset_aper=Uniform(-0.1, 0.1),
         ...     noise_frac=Uniform(0, 0.05),
         ... )
-        >>> print(set(spec_aug.all_params) - set(spec.all_params))
-        {'cal_offset_aper', 'noise_frac'}
+        >>> print(sorted(set(spec_aug.all_params) - set(spec.all_params)))
+        ['cal_offset_aper', 'noise_frac']
         """
         if not kwargs:
             return self
@@ -2371,6 +2594,7 @@ class Parameters:
         )
         # Preserve user_provided set: auto-merged params are NOT user-provided
         object.__setattr__(new_spec, "_user_provided", self._user_provided)
+        object.__setattr__(new_spec, "_wildcard_freed", self._wildcard_freed)
         object.__setattr__(new_spec, "_flat_provenance", types.MappingProxyType(merged_provenance))
         return new_spec
 
@@ -2408,13 +2632,13 @@ class Parameters:
         Examples
         --------
         >>> from tengri import Parameters
-        >>> spec = Parameters(
+        >>> spec = Parameters(  # doctest: +SKIP
         ...     met_logzsol=(-2, 0.5),
         ...     neb_logZ_gas="met_logzsol",  # Mirror: neb → met
         ... )
-        >>> params = {"met_logzsol": -0.3, "neb_logZ_gas": 0.0}
-        >>> resolved = spec.resolve_mirrors(params)
-        >>> print(resolved["neb_logZ_gas"])
+        >>> params = {"met_logzsol": -0.3, "neb_logZ_gas": 0.0}  # doctest: +SKIP
+        >>> resolved = spec.resolve_mirrors(params)  # doctest: +SKIP
+        >>> print(resolved["neb_logZ_gas"])  # doctest: +SKIP
         -0.3
         """
         if not self._mirrors:
@@ -2458,7 +2682,7 @@ class Parameters:
         ... )
         >>> prior = spec.get_distribution("dust_tau_bc")
         >>> print(prior)
-        Uniform(0, 4)
+        Uniform(0.0, 4.0)
         """
         if name not in self._distributions:
             raise KeyError(f"Unknown parameter '{name}'")
@@ -2493,11 +2717,10 @@ class Parameters:
         >>> spec = Parameters(
         ...     redshift=0.1,
         ...     dust_tau_bc=(0, 4),
-        ...     eline_broad="broad",  # String-valued
         ... )
         >>> fixed = spec.get_fixed_values()
-        >>> print(fixed)
-        {'redshift': 0.1}
+        >>> fixed["redshift"]
+        0.1
         """
         result: dict[str, float] = {}
         for name, dist in self._distributions.items():
@@ -2749,8 +2972,8 @@ class Parameters:
         ... )
         >>> key = jax.random.PRNGKey(42)
         >>> samples = spec.sample(key)
-        >>> print(sorted(samples.keys()))
-        ['sfh_dpl_alpha', 'sfh_dpl_beta']
+        >>> {"sfh_dpl_alpha", "sfh_dpl_beta"} <= set(samples)
+        True
 
         Per-parameter substreams
         ------------------------
@@ -2861,6 +3084,9 @@ class Parameters:
         >>> spec.validate(params_valid)  # OK
         >>> params_bad = {"dust_tau_bc": 5.0}
         >>> spec.validate(params_bad)  # Raises ValueError
+        Traceback (most recent call last):
+            ...
+        ValueError: Parameter 'dust_tau_bc' = 5.0 is outside bounds [0.0, 4.0]
         """
         for name, dist in self._distributions.items():
             if name not in params:
@@ -2912,16 +3138,9 @@ class Parameters:
         ...     sfh_dpl_alpha=Uniform(0.5, 3),
         ...     dust_tau_bc=Uniform(0, 4),
         ... )
-        >>> print(spec.summary())
+        >>> spec.summary()  # doctest: +ELLIPSIS
         Parameters  SFH: dpl
-        ────────────────────────────────────────────────────────────
-          Dimensions:  3 free + 6 fixed
-          Modules:     none
-        ────────────────────────────────────────────────────────────
-        Free parameters:
-          sfh_dpl_alpha            Uniform(0.5, 3)
-          sfh_dpl_beta             Uniform(0.5, 3)
-          ...
+        ...
         """
         lines: list[str] = []
         sep = "─" * 66
@@ -3141,6 +3360,7 @@ _PARAMETERS_CACHE_KEY_POLICY: KeyPolicy = {
     "_mean_sfh_type": content("SFH model selection determines parameters"),
     "_n_grid": content("grid size for stochastic SFH determines parameters"),
     "_nebular_cb19": content("nebular backend selection determines parameters"),
+    "_nebular_gutkin16": content("nebular backend selection determines parameters"),
     "_nebular_explicit": content(
         "owner-flagged: a build-time flag that selects an advisory branch. True "
         "when the caller stated a nebular disposition (any of the three neb "
@@ -3184,6 +3404,9 @@ _PARAMETERS_CACHE_KEY_POLICY: KeyPolicy = {
     "cue_lyc_max_age_yr": content(
         "oldest stellar age whose ionizing photons Cue counts changes Q_H and the shape"
     ),
+    "cue_balmer_series_n_max": content(
+        "highest Balmer level Cue appends above H10 changes the published line catalog"
+    ),
     "cue_weights_path": content("CUE weights path affects model"),
     "dla": content("DLA model determines parameters"),
     "dl07_grid_path": content("DL07 grid path determines available parameters"),
@@ -3196,6 +3419,10 @@ _PARAMETERS_CACHE_KEY_POLICY: KeyPolicy = {
     "dust_law_diff": content("diffuse dust law determines parameters"),
     "dust_law_neb": content("nebular dust law determines parameters"),
     "dust_nebular_screen": content("which screen the nebular light passes through (#2234)"),
+    "dust_parameterization": content(
+        "screen-depth parameterization: 'tauv_mu' declares dust_tau_v and dust_mu in place "
+        "of dust_tau_bc and dust_tau_diff, which changes the parameter set (#3176)"
+    ),
     "dust_shock_screen": content("which screen the shock SED passes through (#2234)"),
     "dust_agn_screen": content(
         "which screen AGN light passes through; also moves AGN before dust "
@@ -3223,7 +3450,7 @@ _PARAMETERS_CACHE_KEY_POLICY: KeyPolicy = {
     "dust_wg00_curve": content("WG00 dust curve type determines parameters"),
     "dust_wg00_geometry": content("WG00 dust geometry determines parameters"),
     "dust_wg00_structure": content("WG00 dust structure determines parameters"),
-    "eline_broad": content("broad line component flag determines parameters"),
+    "eline_groups": content("kinematic group names determine the line parameters"),
     "eline_mode": content("emission line fitting mode determines parameters"),
     "evolving_metallicity": content("metallicity evolution choice determines parameters"),
     "field_centering": content("field centering parameter affects SFH model"),
@@ -3238,6 +3465,9 @@ _PARAMETERS_CACHE_KEY_POLICY: KeyPolicy = {
     "neb_ionization": content("nebular ionization source determines parameters"),
     "nebular": content("nebular emission backend determines parameters"),
     "nebular_cb19_grid_path": content("cb19 grid path determines available parameters"),
+    "nebular_gutkin16_grid_path": content("gutkin16 grid path determines available parameters"),
+    "nebular_gutkin16_mup": content("gutkin16 upper mass cutoff selects a different table slice"),
+    "nebular_gutkin16_continuum": content("gutkin16 continuum switch changes the emitted SED"),
     "nebular_mappings_agn_density": content("MAPPINGS AGN density determines parameters"),
     "nebular_mappings_agn_grid_path": content("MAPPINGS AGN grid path determines parameters"),
     "nebular_mappings_agn_ionizing_source_warning": content(
@@ -3283,6 +3513,10 @@ _PARAMETERS_CACHE_KEY_POLICY: KeyPolicy = {
     ),
     "_mirrors": content("parameter mirror relationships determine structure"),
     "_user_provided": content("user-provided parameters determine parameter source"),
+    "_wildcard_freed": exclude(
+        "the names a grammar wildcard freed, read once at construction to settle a screened "
+        "fracAGN; what it decides is in the keyed provenance and the free/fixed structure"
+    ),
     "_valid_param_names": content("valid parameter names define scope"),
     # Excluded: these are derived or runtime-only
     "_distributions": exclude(

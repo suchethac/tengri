@@ -158,7 +158,7 @@ from __future__ import annotations
 import warnings
 from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any, ClassVar, NamedTuple
 
 import h5py
 import jax
@@ -168,10 +168,22 @@ import numpy as np
 from tengri._cache_keys import KeyPolicy, content, derive_key, exclude
 from tengri._data_setup import package_or_env_data_path
 from tengri.components.lyc import lyc_shares
+from tengri.components.nebular._component_params import NEBULAR_STANDARD_PARAMS
 from tengri.components.nebular._constants import _LOG_OH_OFFSET, _LSUN_ERG
 from tengri.components.nebular._line_ingest import catalog_air_to_vacuum
+from tengri.components.nebular._params import (
+    DEFAULT_NEB_CO,
+    DEFAULT_NEB_DNO,
+    DEFAULT_NEB_FDUST_FRAC,
+    DEFAULT_NEB_FESC,
+    DEFAULT_NEB_FESC_LYA,
+    DEFAULT_NEB_HBFRAC,
+    DEFAULT_NEB_LOG_NH,
+    DEFAULT_NEB_LOGU,
+)
 from tengri.components.nebular._recombination_coeffs import lyc_dust_escape_factor
 from tengri.components.nebular._shared import (
+    NebularBackendDefaults,
     _qh_bilinear,
     apply_lya_escape,
     compute_qh,
@@ -181,7 +193,9 @@ from tengri.components.nebular._shared import (
     sanitize_qh_table,
     ssp_log_age_yr_axis,
 )
+from tengri.components.nebular.ionizing_spectrum import require_ionizing_coverage
 from tengri.config.exceptions import ParameterError, TengriIOError
+from tengri.utils.filter_convention import FilterConvention
 from tengri.utils.grid_interp import (
     PreintegratedGrid,
     PreintegratedLines,
@@ -212,9 +226,10 @@ _CB19_AIR_MATCH_AA: float = 0.05
 
 def _cb19_air_mask(waves) -> np.ndarray:
     """Which CB_19 line wavelengths are Cloudy air labels (see :data:`_CB19_AIR_LABELS_AA`)."""
+    from tengri.observation.eline_marginalization import _match_to_catalog
+
     wave = np.asarray(waves, dtype=np.float64)
-    labels = np.asarray(_CB19_AIR_LABELS_AA)
-    return np.any(np.abs(wave[:, None] - labels[None, :]) < _CB19_AIR_MATCH_AA, axis=1)
+    return np.asarray(_match_to_catalog(wave, _CB19_AIR_LABELS_AA, _CB19_AIR_MATCH_AA)[1])
 
 
 # ── Ionizing spectrum warnings ────────────────────────────────────
@@ -749,7 +764,15 @@ _compute_log_qh_grid = jax.vmap(
 # ── Main backend class ────────────────────────────────────────────
 
 
-class CB19Backend:
+class CB19WNESSPError(ValueError):
+    """Raised when CB19Backend is constructed with an explicitly named wNE SSP (#3465).
+
+    Mirrors :class:`~tengri.components.nebular.cue.CueWNESSPError`. Not bypassable by a
+    switch: the flag is metadata, with no false-positive mode.
+    """
+
+
+class CB19Backend(NebularBackendDefaults):
     """CB_19 CLOUDY grid-based nebular emission backend.
 
     Loads a precomputed CB_19 CLOUDY photoionization grid (Martinez-Paredes et al.
@@ -817,6 +840,20 @@ class CB19Backend:
 
     """
 
+    config_name: ClassVar[str] = "cb19"
+    supports_split_sed: ClassVar[bool] = True
+    line_fraction_policy: ClassVar[bool] = False
+    reads: ClassVar[tuple[str, ...]] = ("lnu_age", "ssp_ages_yr")
+    carries_freefree: ClassVar[bool] = False
+    additive: ClassVar[bool] = True
+    requires_instance: ClassVar[bool] = True
+    caches_filters: ClassVar[bool] = True
+
+    @classmethod
+    def parameters(cls) -> list:
+        """Free-parameter declarations this backend contributes [see class docs]."""
+        return list(NEBULAR_STANDARD_PARAMS)
+
     name = "cb19_grid"
     has_free_params = True
 
@@ -832,6 +869,36 @@ class CB19Backend:
     #: ``AttributeError``. 0.0 means "table already in photons/s".
     _log_qh_scale: float = 0.0
 
+    @classmethod
+    def from_spec(cls, spec, ssp_data):
+        """Build the CB19 backend that a model spec selects, and check its free parameters.
+
+        Parameters
+        ----------
+        spec : Parameters
+            Model spec. Reads ``nebular_cb19_grid_path`` and ``free_params``.
+        ssp_data : SSPData
+            Stellar grid the backend is evaluated on.
+
+        Returns
+        -------
+        CB19Backend
+            The backend instance.
+
+        Raises
+        ------
+        CB19DegenerateGridError
+            If the grid is the flat placeholder and a nebular parameter is free.
+        """
+        kwargs = {"ssp_data": ssp_data}
+        if spec.nebular_cb19_grid_path is not None:
+            kwargs["grid_path"] = spec.nebular_cb19_grid_path
+        backend = cls(**kwargs)
+        # The grid's own axes decide which nebular parameters can move the prediction.
+        # Refuse at construction rather than at the end of a fit (#2181).
+        check_cb19_free_params(backend.grid, spec.free_params, grid_path=backend.grid_path)
+        return backend
+
     def __init__(
         self,
         sed_type: str = "SSP",
@@ -843,6 +910,17 @@ class CB19Backend:
         ionizing_source_warning: str = "warn",
         continuum_warning: str = "warn",
     ) -> None:
+        # Metadata check first (#3465, mirrors CueBackend and CloudyGridBackend): a grid
+        # flagged nebular-included already carries CLOUDY emission, and CB19 on top would
+        # double-count it. Checked before the grid loads, so it is the refusal a user sees.
+        # The default wNE grid never reaches here: build() pairs it with its bare twin.
+        if ssp_data is not None and getattr(ssp_data, "nebular", "unknown") == "included":
+            raise CB19WNESSPError(
+                "CB19Backend received an SSP flagged nebular-included (wNE): nebular "
+                "continuum and lines are already baked into the templates, so adding CB_19 "
+                "on top double-counts nebular emission. Fix: use the bare stellar twin of "
+                "this grid, or neb={'type': 'ssp'} to keep the baked-in emission."
+            )
         _emit_cb19_warnings(ionizing_source_warning, continuum_warning)
 
         self.has_continuum = False
@@ -896,10 +974,11 @@ class CB19Backend:
         dl_cm: float,
         fixed: dict[int, float] | None = None,
         *,
-        neb_log_nH: float = 2.0,
-        neb_co: float = -0.36,
-        neb_dno: float = 0.0,
-        neb_hbfrac: float = 1.0,
+        neb_log_nH: float = DEFAULT_NEB_LOG_NH,
+        neb_co: float = DEFAULT_NEB_CO,
+        neb_dno: float = DEFAULT_NEB_DNO,
+        neb_hbfrac: float = DEFAULT_NEB_HBFRAC,
+        convention: FilterConvention,
     ) -> None:
         """Preintegrate CB19 lines through filters; expose CLOUDY-shaped surface.
 
@@ -1022,6 +1101,7 @@ class CB19Backend:
             filter_trans,
             redshift,
             axes=surface_axes,
+            convention=convention,
         )
 
         # 6. Apply caller-provided fixed dict (axes are CLOUDY-shape indices: 0,1,2).
@@ -1053,6 +1133,7 @@ class CB19Backend:
         Stores a (n_met, n_age) table of ionizing photon rates. At prediction
         time, bilinear interpolation gives Q_H for each SSP age bin.
         """
+        require_ionizing_coverage(ssp_data.ssp_wave, backend="cb19 (CB19Backend)")
         ssp_wave = ssp_data.ssp_wave
         ssp_flux = ssp_data.ssp_flux  # (n_met, n_age, n_wave)
 
@@ -1127,14 +1208,14 @@ class CB19Backend:
         ssp_weights: jnp.ndarray,
         ssp_log_ages_yr: jnp.ndarray,
         log_z: float,
-        neb_logU: float = -3.0,
+        neb_logU: float = DEFAULT_NEB_LOGU,
         neb_logZ_gas: float | None = None,
-        neb_fesc: float = 0.0,
-        neb_fesc_lya: float = 1.0,
-        neb_fdust_frac: float = 0.0,
-        neb_log_nH: float = 2.0,
-        neb_co: float = -0.36,
-        neb_dno: float = 0.0,
+        neb_fesc: float = DEFAULT_NEB_FESC,
+        neb_fesc_lya: float = DEFAULT_NEB_FESC_LYA,
+        neb_fdust_frac: float = DEFAULT_NEB_FDUST_FRAC,
+        neb_log_nH: float = DEFAULT_NEB_LOG_NH,
+        neb_co: float = DEFAULT_NEB_CO,
+        neb_dno: float = DEFAULT_NEB_DNO,
         neb_hbfrac: float | None = None,
         template_data: Any | None = None,
         **_kwargs,
@@ -1357,16 +1438,15 @@ class CB19Backend:
         ssp_wave: jnp.ndarray,
         ssp_log_ages_yr: jnp.ndarray,
         log_z: float,
-        neb_logU: float = -3.0,
+        neb_logU: float = DEFAULT_NEB_LOGU,
         neb_logZ_gas: float | None = None,
-        neb_fesc: float = 0.0,
-        neb_fesc_lya: float = 1.0,
-        neb_fdust_frac: float = 0.0,
-        neb_log_nH: float = 2.0,
-        neb_co: float = -0.36,
-        neb_dno: float = 0.0,
+        neb_fesc: float = DEFAULT_NEB_FESC,
+        neb_fesc_lya: float = DEFAULT_NEB_FESC_LYA,
+        neb_fdust_frac: float = DEFAULT_NEB_FDUST_FRAC,
+        neb_log_nH: float = DEFAULT_NEB_LOG_NH,
+        neb_co: float = DEFAULT_NEB_CO,
+        neb_dno: float = DEFAULT_NEB_DNO,
         neb_hbfrac: float | None = None,
-        line_sigma_aa: float = 0.0,
         line_sigma_kms: float = 0.0,
         template_data: Any | None = None,
         **_kwargs,
@@ -1374,8 +1454,8 @@ class CB19Backend:
         r"""Compute CB_19 nebular emission lines on the SSP wavelength grid.
 
         Emission lines from CB_19 are placed onto the SSP wavelength grid as
-        Gaussian profiles (if ``line_sigma_aa > 0``) or delta functions added
-        to the nearest pixel. There is no nebular continuum component.
+        Gaussians of velocity width ``line_sigma_kms`` integrated over the grid cells
+        (width 0 puts a line in its cell). There is no nebular continuum component.
 
         **Hβ conversion and k-factor**: CB_19 stores L_line/L_Hβ (ratios). This
         method converts to absolute L_line via the Case B factor L_Hβ/Q_H =
@@ -1428,9 +1508,6 @@ class CB19Backend:
             HbFrac = L_Hβ(matter-bounded)/L_Hβ(radiation-bounded)
             [dimensionless]. Grid range [0, 1] (#2213). ``None`` falls back to
             ``self.hbfrac`` (see :meth:`predict_nebular_line_luminosities`).
-        line_sigma_aa : float
-            Gaussian line width (σ) for line profiles [Å]. 0 = nearest-pixel
-            delta function. Default 0.0.
         template_data : CB19GridData, optional
             Pre-loaded grid, forwarded to
             :meth:`predict_nebular_line_luminosities` so it threads as a JIT
@@ -1485,7 +1562,7 @@ class CB19Backend:
         )
 
         neb_sed = render_nebular_lines(
-            jnp.asarray(line_wave), jnp.asarray(line_lum), ssp_wave, line_sigma_aa, line_sigma_kms
+            jnp.asarray(line_wave), jnp.asarray(line_lum), ssp_wave, line_sigma_kms
         )
 
         return neb_sed * _LSUN_ERG  # convert Lsun/Hz → erg/s/Hz, matching CloudyGridBackend

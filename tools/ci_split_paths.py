@@ -10,7 +10,17 @@ With --durations <json> the split is instead balanced by measured duration:
 files are assigned by greedy longest-processing-time (duration descending,
 ties by path; each goes to the currently lightest part, ties by lowest part
 index). A file missing from the ledger gets the ledger's median duration.
-Within a part the paths are sorted. The ledger for tests/regression/bug is
+Within a part the paths are sorted. The ledger for tests/contract is
+tools/ci_contract_durations.json; it is read with --pattern '**/test_*.py' (the
+builders/ subtree) and --exclude for the 14 files that have their own shards. Its
+entries are not all measurements: the 154 files that finished in a `test (contract)`
+log of main 09a4dda2c (run 48517313719) or of PR run 48486695535 (both cut off by a
+runner shutdown) carry their wall time on the worker, averaged over the logs where
+they finished; every other file is its collected test count times 1.8 s, the mean
+per test of those 154. The ledger is a balance input, not a runner time; re-measure
+from a completed run before trusting it.
+
+The ledger for tests/regression/bug is
 tools/ci_bug_durations.json ({path: seconds}); regenerate it by running, from
 the repo root, with PYTHONPATH=$PWD/src JAX_PLATFORMS=cpu TENGRI_DATA_DIR=<data>
 TENGRI_DISABLE_JAX_CACHE=1:
@@ -25,6 +35,17 @@ TENGRI_DISABLE_JAX_CACHE=1:
 
 then sum the setup+call+teardown lines per file and write them rounded to 0.1 s
 with sorted keys (a per-file sum of the three phases).
+
+The ledger for tests/inference is tools/ci_inference_durations.json, the
+wall-clock seconds of each file run alone under the slow-tier selection
+(-m 'not crossval and not population_fit' -n 0, one process per file, JAX_PLATFORMS=cpu)
+on a Mac under heavy load (load average 400 to 600), so the values are
+relative weights, not runner times. Two entries are not plain wall times:
+test_profile_mass.py is the 489 s its 27 other tests take (its joint NUTS test runs in
+the weekly workflow, 3,652 s on a runner), and
+test_profile_mass_posterior_identity.py is 739 s (656 s for its three
+tests plus 83 s for the seed-3 warmup test, at the same load).
+Regenerate by timing each file alone and writing {path: seconds}, sorted.
 
 Output format: one path per line by default, or space-joined on one line
 with --join. Exits with code 2 if the requested part is empty (no files
@@ -81,6 +102,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="JSON ledger {path: seconds}; balance parts by duration (greedy LPT) "
         "instead of contiguous equal-count slices.",
     )
+    parser.add_argument(
+        "--exclude",
+        type=str,
+        default="",
+        help="Comma-separated file basenames to leave out of every part (they run in "
+        "another shard).",
+    )
     return parser.parse_args(argv)
 
 
@@ -123,7 +151,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     # Use rglob with maxdepth simulation via glob
-    all_files = sorted(root.glob(args.pattern))
+    excluded = {name.strip() for name in args.exclude.split(",") if name.strip()}
+    all_files = sorted(f for f in root.glob(args.pattern) if f.name not in excluded)
 
     if not all_files:
         print(f"::error::no files matching {args.pattern} in {root}", file=sys.stderr)

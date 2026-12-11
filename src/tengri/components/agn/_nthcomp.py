@@ -42,6 +42,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from tengri._data_setup import package_or_env_data_path
+from tengri.utils.host_array import device_table
 from tengri.utils.table_log import log_table_f32
 
 # ── Template loading (lazy: no computation at import time) ───────
@@ -90,25 +91,6 @@ def _get_nthcomp_templates():
     return (*device, available)
 
 
-#: Backward-compat global accessors (for interpolation functions below)
-def _get_gamma_jax():
-    """Return photon index grid from cached nthcomp templates."""
-    gamma, _, _, _, _, _ = _get_nthcomp_templates()
-    return gamma
-
-
-def _get_kte_jax():
-    """Return electron temperature grid from cached nthcomp templates."""
-    _, kte, _, _, _, _ = _get_nthcomp_templates()
-    return kte
-
-
-def _get_ktbb_jax():
-    """Return seed blackbody temperature grid from cached nthcomp templates."""
-    _, _, ktbb, _, _, _ = _get_nthcomp_templates()
-    return ktbb
-
-
 def _get_nu_jax():
     """Return frequency grid from cached nthcomp templates."""
     _, _, _, nu, _, _ = _get_nthcomp_templates()
@@ -125,12 +107,6 @@ def _get_nu_host() -> np.ndarray:
     if not available:
         raise RuntimeError("nthcomp templates are not available; cannot build the norm grid")
     return nu
-
-
-def _get_table_jax():
-    """Return log-space nthcomp template table from cached templates."""
-    _, _, _, _, table_log, _ = _get_nthcomp_templates()
-    return table_log
 
 
 def _is_table_available():
@@ -263,7 +239,7 @@ def _interp_with_slopes(
     it, ft = _clamp_interp_index(t, kte_jax)
     ib, fb = _clamp_interp_index(b, ktbb_jax)
 
-    table_jax = jnp.asarray(table.table_log)
+    table_jax = device_table(table.table_log)
 
     def _c(dg: int, dt: int, db: int) -> jnp.ndarray:
         """Return table value at the interpolation-cell corner offset (dg, dt, db)."""

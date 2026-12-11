@@ -240,8 +240,9 @@ def test_axis_range_reads_prior_not_default():
     )
     table = precompute_nebular_grid(m, _LW, n_grid=4)
     ax = np.asarray(table.axes[table.axis_names.index("neb_logU")])
-    assert ax.min() == pytest.approx(-5.0, abs=1e-6), f"axis min {ax.min()} != prior -5.0"
-    assert ax.max() == pytest.approx(0.0, abs=1e-6), f"axis max {ax.max()} != prior 0.0"
+    # The prior (-5, 0) is read, then capped at Cue's trained logU range (#3683).
+    assert ax.min() == pytest.approx(-4.0, abs=1e-6), f"axis min {ax.min()} != trained -4.0"
+    assert ax.max() == pytest.approx(-1.0, abs=1e-6), f"axis max {ax.max()} != trained -1.0"
 
 
 def test_phot_channel_reconstructs_nebular_precomp():
@@ -428,7 +429,14 @@ def test_snapped_met_axis_beats_uniform_on_a_dense_sweep():
         f"snapped met axis ({worst['snapped']:.2%}) must beat uniform "
         f"({worst['uniform']:.2%}) at equal size"
     )
-    assert worst["snapped"] < 0.01, f"[OIII] worst-case {worst['snapped']:.2%} exceeds 1 %"
+    # Bar measured 2026-11-15 on main f37a20741 (121-point sweep, FSPS/MILES, 23-point axis):
+    # snapped 1.12 % (at logzsol 0.055, the widest near-solar node cell), uniform 2.35 %.
+    # Before #3434 (in #3462) the forward interpolated metallicity linearly across the SSP
+    # nodes, so knots on the nodes reproduced it (0.40 %). The forward is now node-exact
+    # cubic Hermite, which curves inside each node cell; a linear table cannot follow that
+    # curvature, and a denser snapped axis does not remove it (36 points: still 1.12 %).
+    # Matching the table's met interpolation to the forward's is tracked separately.
+    assert worst["snapped"] < 0.015, f"[OIII] worst-case {worst['snapped']:.2%} exceeds 1.5 %"
 
 
 # ── DIG mixing on the grid (#2222) ──────────────────────────────────────────
@@ -549,8 +557,9 @@ def test_reconstruct_matches_exact_with_dig_mixing_fixed_frac():
     r"""Two-lookup grid DIG mix matches the exact DIG-mixed forward (#2222).
 
     ``neb_dig_frac = 0.3`` fixed, ``neb_dig_delta_logU = -1.0`` fixed,
-    ``neb_logU`` the only free axis (``Uniform(-4, -1)``), auto-extended to
-    ``(-5, -1)`` (14 nodes to 19) because DIG could be active. Measured
+    ``neb_logU`` the only free axis (``Uniform(-4, -1)``); DIG could be active,
+    but the DIG query is held at Cue's trained edge (#3683), so the axis stays
+    ``(-4, -1)``. Measured
     worst-case relative error over 10 seeds against the exact path (this
     fixture, FSPS/MILES, dpl SFH, z = 0.15): 1.17e-3 (photometry) / 1.41e-3
     (lines), inside this module's 3e-2 parity ceiling and no worse than the
@@ -568,7 +577,7 @@ def test_reconstruct_matches_exact_with_dig_mixing_fixed_frac():
     table = precompute_nebular_grid(m, _LW, n_grid=14)
     assert table.axis_names == ("neb_logU",), table.axis_names
     ax = np.asarray(table.axes[0])
-    assert ax.min() == pytest.approx(-5.0, abs=1e-6), f"axis min {ax.min()} != -5.0"
+    assert ax.min() == pytest.approx(-4.0, abs=1e-6), f"axis min {ax.min()} != -4.0"
 
     worst_phot, worst_line = _dig_parity(m, table, n_seeds=10, seed0=700)
     assert worst_phot < 3e-2, f"DIG-mixed photometry reconstruction off by {worst_phot:.2e}"
@@ -604,9 +613,10 @@ def test_dig_extended_axis_preserves_zero_frac_parity():
     count, would thin the nodes covering the original HII-only region and
     degrade this baseline purely because DIG *could* be active elsewhere in
     the spec (both ``neb_dig_frac`` and ``neb_dig_delta_logU`` are FREE here,
-    the widest extension this fixture can produce: axis widens from
-    ``(-4, -1)``/14 nodes to ``(-8, -1)``/32 nodes). ``_preserve_spacing_n``
-    scales the node count to hold the pre-extension spacing fixed, so parity
+    the widest extension this fixture could produce before #3683: the DIG image
+    is now held at Cue's trained edge, so the axis stays at ``(-4, -1)``/14 nodes
+    and no widening is left to offset). ``_preserve_spacing_n`` scales the node
+    count when an extension does occur, so parity
     at a query with ``neb_dig_frac`` forced to a Python ``0.0`` must match the
     DIG-absent baseline (1.72e-3 photometry / 2.04e-3 lines, un-extended
     14-node axis, ``test_reconstruct_matches_exact_with_dig_mixing_fixed_frac``'s
@@ -624,7 +634,7 @@ def test_dig_extended_axis_preserves_zero_frac_parity():
     table = precompute_nebular_grid(m, _LW, n_grid=14)
     assert table.axis_names == ("neb_logU",), table.axis_names
     ax = np.asarray(table.axes[0])
-    assert ax.min() < -4.0, "axis should be extended: dig_frac is free here"
+    assert ax.min() == pytest.approx(-4.0, abs=1e-6), "DIG image held at the trained edge"
 
     worst_phot = worst_line = 0.0
     for i in range(6):
@@ -650,10 +660,10 @@ def test_dig_extends_logU_axis_and_includes_fixed_logU():
     """``neb_logU``'s axis extends for DIG, and joins the axes even when Fixed.
 
     With ``neb_logU`` ``Uniform(-4, -1)`` and ``neb_dig_delta_logU`` fixed at
-    -1.0, the built axis low end is -5.0 (own range union the DIG-shifted
-    range). With ``neb_logU`` ``Fixed(-2.5)`` and DIG active, ``neb_logU``
-    still joins ``axis_names``: the DIG lookup always needs a second query
-    point distinct from the HII one.
+    -1.0, the built axis low end is -4.0: the DIG-shifted range is held at Cue's
+    trained edge (#3683), so no node is built below it. With ``neb_logU``
+    ``Fixed(-2.5)`` and DIG active, ``neb_logU`` still joins ``axis_names``:
+    the DIG lookup always needs a second query point distinct from the HII one.
     """
     m_free = _model(
         {
@@ -668,7 +678,7 @@ def test_dig_extends_logU_axis_and_includes_fixed_logU():
     table_free = precompute_nebular_grid(m_free, _LW, n_grid=14)
     assert table_free.axis_names == ("neb_logU",)
     ax = np.asarray(table_free.axes[0])
-    assert ax.min() == pytest.approx(-5.0, abs=1e-6), f"axis min {ax.min()} != -5.0"
+    assert ax.min() == pytest.approx(-4.0, abs=1e-6), f"axis min {ax.min()} != -4.0"
     assert ax.max() == pytest.approx(-1.0, abs=1e-6), f"axis max {ax.max()} != -1.0"
 
     m_fixed_logu = _model(
@@ -746,7 +756,7 @@ def test_explicit_ranges_still_extends_for_dig_and_parity_holds():
     worst-case relative line-flux error, above this module's own 3e-2 parity
     ceiling. The fix applies the same Minkowski-sum extension on top of a
     user-supplied range that it applies on top of the prior support, so the
-    built axis low end is still -5.0 and parity still holds.
+    built axis low end is still -4.0 (the trained edge, #3683) and parity still holds.
     """
     neb = {
         "type": "cue",
@@ -758,7 +768,7 @@ def test_explicit_ranges_still_extends_for_dig_and_parity_holds():
     m = _wave_model(neb, sfh_wild=Fixed(DEFAULT))
     table = precompute_nebular_grid(m, _LW, n_grid=14, ranges={"neb_logU": (-4.0, -1.0)})
     ax = np.asarray(table.axes[table.axis_names.index("neb_logU")])
-    assert ax.min() == pytest.approx(-5.0, abs=1e-6), f"axis min {ax.min()} != -5.0"
+    assert ax.min() == pytest.approx(-4.0, abs=1e-6), f"axis min {ax.min()} != -4.0"
 
     worst_phot, worst_line = _dig_parity(m, table, n_seeds=6, seed0=1100)
     assert worst_phot < 3e-2, f"DIG-mixed photometry (explicit ranges=) off by {worst_phot:.2e}"

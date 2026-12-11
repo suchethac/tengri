@@ -14,13 +14,16 @@ The data split into two halves:
 
 * **Traced** (:class:`SpectroBatch`): pixel wavelengths, masks, fluxes, errors,
   the resolution rows, redshifts, calibration ranges, photometry and, when
-  given, each galaxy's non-parametric SFH bin edges. Each leaf has a leading
+  given, each galaxy's non-parametric SFH bin edges, the emission-line mask and
+  resolution, each galaxy's Milky Way E(B-V), and the banded Cholesky factor of
+  its pixel covariance (``chol_data``, factored on the host at build time with
+  the galaxy's pixel mask). Each leaf has a leading
   batch axis ``B``, so the batch can be mapped with :func:`jax.vmap` or passed
   as a regular argument to a jitted function.
 * **Static** (:class:`SpectroBatchSpec`): the bucketed pixel count ``n_max``,
-  the banded diagonal offsets, the grid kind, the spectral-LSF binning and the
-  photometry width. These fix array shapes and control flow, so they are part
-  of the compile signature. The builder groups galaxies by spec so that each
+  the banded diagonal offsets, the covariance-factor offsets, the grid kind, the
+  spectral-LSF binning and the photometry width. These fix array shapes and control
+  flow, so they are part of the compile signature. The builder groups galaxies by spec so that each
   bucket compiles once.
 
 Why the grid kind is static
@@ -52,12 +55,15 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from tengri.observation.banded import BandedMatrix
+from tengri.observation.banded import BandedMatrix, banded_cholesky
+from tengri.observation.calibration_segments import check_cal_scale_prior, segment_ids
+from tengri.observation.eline_marginalization import line_on_grid
 from tengri.observation.spectroscopy import resolve_resample_mode
 from tengri.observation.spectrum import (
     _LSF_MAX_SIGMA_KMS,
     _lsf_pad_pixels,
     _lsf_sigma_bound_kms,
+    lattice_cells_for,
 )
 from tengri.utils.conversions import flambda_to_fnu
 
@@ -80,6 +86,12 @@ _BATCH_FIELDS: tuple[str, ...] = (
     "phot_err",
     "phot_presence",
     "sfh_bin_edges_gyr",
+    "line_mask",
+    "ebmv_mw",
+    "chol_data",
+    "segment",
+    "cal_scale_center",
+    "cal_scale_sigma",
 )
 
 
@@ -118,6 +130,20 @@ class GalaxySpectrum(NamedTuple):
         build-time ladder for this galaxy only, so a bucket can mix galaxies
         whose ladders differ. ``n_edges`` must equal the template's edge count.
         ``None`` (default) uses the template's ladder.
+    segment_ids : array_like of int, shape (n_pix,), optional
+        Camera segment of every pixel for the per-segment calibration scales, the
+        ids being ``0 .. n_seg - 1``. Galaxies in one bucket share ``n_seg``.
+        ``None`` (default) gives the calibration multiplier no segment scales.
+    cal_scale_prior : tuple of float, optional
+        ``(log10_center, sigma_dex)`` of this galaxy's log-normal prior on the mean
+        calibration multiplier ``q``. ``None`` (default) takes the template's
+        ``Spectroscopy.cal_scale_prior``.
+    covariance : BandedMatrix, optional
+        Symmetric banded pixel covariance of ``flux`` [(erg/s/cm^2/Hz)^2], with
+        ``n_pix`` columns. The spectral likelihood whitens by its banded Cholesky
+        factor instead of ``ivar``; ``ivar`` still selects the good pixels. Every
+        galaxy that carries one must use the same diagonal offsets. ``None`` (default)
+        keeps the diagonal ``ivar`` noise.
     """
 
     wave: Any
@@ -129,6 +155,10 @@ class GalaxySpectrum(NamedTuple):
     phot_flux: Any = None
     phot_err: Any = None
     sfh_bin_edges_gyr: Any = None
+    ebmv_mw: float | None = None
+    segment_ids: Any = None
+    cal_scale_prior: tuple[float, float] | None = None
+    covariance: Any = None
 
     @classmethod
     def from_flambda(
@@ -144,6 +174,8 @@ class GalaxySpectrum(NamedTuple):
         phot_err_lambda=None,
         phot_wave_eff=None,
         sfh_bin_edges_gyr=None,
+        ebmv_mw=None,
+        covariance_lambda=None,
     ) -> GalaxySpectrum:
         """Build a record from data per wavelength, converting to F_nu.
 
@@ -169,11 +201,13 @@ class GalaxySpectrum(NamedTuple):
             which the per-wavelength photometry is converted.
         sfh_bin_edges_gyr : array_like, shape (n_edges,), optional
             Per-galaxy SFH bin edges [Gyr], as in :class:`GalaxySpectrum`.
+        covariance_lambda : BandedMatrix, optional
+            Banded pixel covariance of ``flux_lambda`` [(erg/s/cm^2/Angstrom)^2].
 
         Returns
         -------
         GalaxySpectrum
-            Record with ``flux`` and ``ivar`` in F_nu units.
+            Record with ``flux``, ``ivar`` and ``covariance`` in F_nu units.
 
         Raises
         ------
@@ -185,7 +219,8 @@ class GalaxySpectrum(NamedTuple):
         Uses :func:`tengri.utils.conversions.flambda_to_fnu`, so F_nu = F_lambda
         lambda^2 / c with c from :mod:`tengri.utils.physics_constants`. Errors
         scale the same way, and an inverse variance divides by the square of
-        that factor: ivar_nu = ivar_lambda / (lambda^2 / c)^2.
+        that factor: ivar_nu = ivar_lambda / (lambda^2 / c)^2. A covariance entry
+        scales by the factors of its two pixels, C_nu[i, j] = s_i s_j C_lambda[i, j].
         """
         w = np.asarray(wave, dtype=np.float64)
         scale = np.asarray(flambda_to_fnu(np.ones_like(w), w), dtype=np.float64)
@@ -215,7 +250,23 @@ class GalaxySpectrum(NamedTuple):
             phot_flux=phot_flux,
             phot_err=phot_err,
             sfh_bin_edges_gyr=sfh_bin_edges_gyr,
+            ebmv_mw=ebmv_mw,
+            covariance=_covariance_to_fnu(covariance_lambda, scale),
         )
+
+
+def _covariance_to_fnu(cov, scale: np.ndarray):
+    """Scale a banded F_lambda covariance to F_nu with the per-pixel factors ``scale``."""
+    if cov is None:
+        return None
+    offs = np.asarray(cov.offsets, dtype=int).ravel()
+    data = np.asarray(cov.data, dtype=np.float64)
+    n = scale.shape[0]
+    out = np.zeros_like(data)
+    for k, off in enumerate(offs):
+        rows = np.arange(max(0, -off), min(n, n - off))
+        out[k, rows] = data[k, rows] * scale[rows] * scale[rows + off]
+    return BandedMatrix(offsets=offs, data=out)
 
 
 @dataclass(frozen=True)
@@ -231,7 +282,9 @@ class SpectroBatchSpec:
         Gaussian resolution ``R``.
     grid_kind : str
         One of ``"banded"`` (banded resolution), ``"log_uniform"`` or
-        ``"nonuniform"`` (Gaussian resolution on that grid).
+        ``"nonuniform"`` (Gaussian resolution). ``"log_uniform"`` means a log-uniform
+        grid with a constant resolution (a scalar or an all-equal per-pixel array).
+        A log-uniform grid with a varying per-pixel resolution is ``"nonuniform"``.
     lsf_n_bins : int
         Number of bins used by the spectral LSF approximation. Stored in the
         key so that buckets built with different binning never share a compile.
@@ -253,6 +306,37 @@ class SpectroBatchSpec:
     n_sfh_edges : int
         Length of the per-galaxy SFH bin ladder the bucket carries; ``0`` (default)
         when its galaxies use the template's build-time ladder.
+    has_foreground : bool
+        Whether the bucket's galaxies carry their own Milky Way E(B-V). ``False``
+        (default) leaves the foreground screen out of the compiled program, so a
+        bucket without it evaluates exactly as a model with no screen.
+    n_lines : int
+        Number of emission lines in the template's effective catalog when the
+        template fits lines (``eline_mode != "off"``); ``0`` otherwise. The count
+        is fixed by the template, so galaxies with different counts never share
+        a bucket.
+    n_segments : int
+        Number of calibration segments of the galaxies' ``segment_ids``; ``0``
+        (default) when they carry none. Galaxies with different counts never share
+        a bucket.
+    cov_offsets : tuple of int
+        Diagonal offsets ``(0, -1, ..., -p)`` of the banded Cholesky factor of the
+        pixel covariance; ``()`` (default) when the bucket has no covariance.
+    z_span : tuple of float or None
+        ``(z_min, z_max)`` [dimensionless] spanning every galaxy of the
+        :func:`build_spectro_batches` call that built the bucket, set only for a
+        fixed-z template with ``WavePrecomp``. All buckets of one call share it, so
+        they share one twin and one compile per bucket. The batched entry points evaluate
+        the bucket on :func:`~tengri.inference.fitter.promote_to_runtime_redshift`
+        of this span, so each galaxy's photometry is projected at its own ``obs.z``.
+        ``None`` (default) when the template needs no such twin.
+    lattice_cells : int or None
+        Cell count of the ln-lambda lattice the projection applies its kernels on, enough
+        for the widest real pixel range in the bucket. A galaxy's rest-frame range has the
+        same width in ln-lambda at any redshift, so the count does not depend on the
+        redshifts; the lattice origin follows each galaxy's own redshift at run time
+        (:func:`~tengri.observation.spectrum.lattice_window_at`). Set by
+        :func:`build_spectro_batches`; ``None`` on a hand-built spec.
 
     Raises
     ------
@@ -276,6 +360,12 @@ class SpectroBatchSpec:
     conserving: bool | None = None
     lsf_pad_pixels: int | None = None
     n_sfh_edges: int = 0
+    has_foreground: bool = False
+    n_lines: int = 0
+    n_segments: int = 0
+    cov_offsets: tuple[int, ...] = ()
+    z_span: tuple[float, float] | None = None
+    lattice_cells: int | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.n_max, int) or self.n_max < 1:
@@ -303,10 +393,19 @@ class SpectroBatchSpec:
         pad = self.lsf_pad_pixels
         if pad is not None and (isinstance(pad, bool) or not isinstance(pad, int) or pad < 0):
             raise ValueError(f"lsf_pad_pixels must be None or a non-negative int, got {pad!r}")
+        n_seg = self.n_segments
+        if isinstance(n_seg, bool) or not isinstance(n_seg, int) or n_seg < 0:
+            raise ValueError(f"n_segments must be a non-negative integer, got {n_seg!r}")
         n_edges = self.n_sfh_edges
         is_int = isinstance(n_edges, int) and not isinstance(n_edges, bool)
         if not is_int or n_edges < 0 or n_edges == 1:
             raise ValueError(f"n_sfh_edges must be 0 or an integer >= 2, got {n_edges!r}")
+        n_lines = self.n_lines
+        if isinstance(n_lines, bool) or not isinstance(n_lines, int) or n_lines < 0:
+            raise ValueError(f"n_lines must be a non-negative integer, got {n_lines!r}")
+        cov = self.cov_offsets
+        if not isinstance(cov, tuple) or cov != tuple(-k for k in range(len(cov))):
+            raise ValueError(f"cov_offsets must be () or (0, -1, ..., -p), got {cov!r}")
 
 
 @dataclass(frozen=True)
@@ -340,6 +439,23 @@ class SpectroBatch:
     sfh_bin_edges_gyr : ndarray, shape (B, n_sfh_edges)
         Per-galaxy SFH bin edges [Gyr]; zero-width when the bucket uses the
         template's ladder (``spec.n_sfh_edges == 0``).
+    line_mask : ndarray, shape (B, n_lines)
+        1.0 for each catalog line whose redshifted center ``lambda_i (1 + z)``
+        lies inside the galaxy's real (unpadded) grid ``[wave.min(), wave.max()]``,
+        else 0.0. Zero-width when the template does not fit lines
+        (``spec.n_lines == 0``).
+    chol_data : ndarray, shape (B, p + 1, n_max)
+        Bands of each galaxy's lower Cholesky factor of the pixel covariance,
+        ``chol_data[b, k, i] = L[i, i - k]`` [F_nu units], factored on the host with
+        that galaxy's ``pix_mask``. A masked or padded pixel has an identity row, so
+        it contributes nothing to the whitened residual or to ``ln det``. Zero-width
+        (``p + 1 = 0``) when the bucket has no covariance (``spec.cov_offsets == ()``).
+    segment : ndarray of int, shape (B, n_max)
+        Calibration segment id of every pixel, padded with the last real id;
+        zeros when ``spec.n_segments == 0``.
+    cal_scale_center, cal_scale_sigma : ndarray, shape (B,)
+        ``log10_center`` and ``sigma_dex`` of the galaxy's log-normal prior on the
+        mean calibration multiplier; zeros and ones when the galaxy has none.
 
     Notes
     -----
@@ -363,6 +479,12 @@ class SpectroBatch:
     phot_err: jax.Array
     phot_presence: jax.Array
     sfh_bin_edges_gyr: jax.Array
+    line_mask: jax.Array
+    ebmv_mw: jax.Array
+    chol_data: jax.Array
+    segment: jax.Array
+    cal_scale_center: jax.Array
+    cal_scale_sigma: jax.Array
 
     def galaxy(self, i: int) -> SpectroBatch:
         """Return galaxy ``i`` as an unbatched :class:`SpectroBatch`.
@@ -403,7 +525,8 @@ def classify_grid(wave) -> str:
     -------
     str
         ``"log_uniform"`` if ``diff(log wave)`` is constant to relative
-        tolerance ``1e-6``, otherwise ``"nonuniform"``.
+        tolerance ``1e-6``, otherwise ``"nonuniform"``. This looks at the grid
+        alone; the builder also requires a constant resolution for ``"log_uniform"``.
 
     Raises
     ------
@@ -546,6 +669,21 @@ def _prepare_resolution(g: GalaxySpectrum, n: int, n_max: int):
     return None, np.zeros((0, n_max)), r_pp
 
 
+def _builder_grid_kind(wave: np.ndarray, offsets, r_pp: np.ndarray) -> str:
+    """Return the grid kind the builder assigns to one Gaussian-or-banded galaxy.
+
+    A log-uniform grid keeps the ``"log_uniform"`` kind only when its resolution is
+    constant: a scalar, or a per-pixel array whose values are all equal. A varying
+    per-pixel R on a log-uniform grid is ``"nonuniform"``, so it takes the variable-R
+    path. ``r_pp`` is the padded per-pixel row, which repeats the last real value, so
+    its spread equals the spread of the real pixels. Banded galaxies keep their kind.
+    """
+    kind = classify_grid(wave)
+    if kind == "log_uniform" and offsets is None and np.ptp(r_pp) != 0.0:
+        return "nonuniform"
+    return kind
+
+
 def _prepare_photometry(g: GalaxySpectrum):
     """Return ``(has_phot, flux, err, presence)`` with flux and error zero-filled."""
     if g.phot_flux is None:
@@ -660,8 +798,9 @@ def padding_exact(policy: TemplatePolicy, spec: SpectroBatchSpec, log_grid: bool
     spec : SpectroBatchSpec
         Bucket key, with ``offsets`` and ``conserving`` resolved.
     log_grid : bool
-        Whether this galaxy's own wavelength grid is log-uniform (its padding
-        is then geometric).
+        Whether this galaxy's builder-assigned grid kind is ``"log_uniform"``, that is,
+        its grid is log-uniform and its resolution constant (its padding is then
+        geometric). A log-uniform grid with a varying resolution is padded linearly.
 
     Returns
     -------
@@ -679,13 +818,13 @@ def padding_exact(policy: TemplatePolicy, spec: SpectroBatchSpec, log_grid: bool
       reaches a padded pixel, so padding is exact when the galaxy broadening
       does not run on the observed grid: ``sigma_v`` fixed at 0, or IGM on (then
       ``sigma_v`` acts on the rest grid before resampling).
-    * Gaussian resolution, flux-conserving: the LSF acts on the rest grid
-      (:func:`~tengri.observation.spectrum.compute_spectrum_conserving_lsf`), so
-      ``sigma_v`` is never on the observed grid. But the rest-frame range the LSF
-      covers is set by the observed grid, and padding widens it. That shifts the
-      sub-pixel ringing tail by 1e-7 to 1.8e-6 of peak, so the path is refused and
-      the batch is exact or the build raises. Point sampling applies the Gaussian
-      LSF to the observed grid, so it is not exact either.
+    * Gaussian resolution, flux-conserving: the kernel is applied on the ln-lambda
+      lattice, whose window is set by the real pixels, and the pixel means are read
+      from it, so padding is exact on a linearly padded grid (measured: 6e-13 to
+      8e-13 of peak).
+    * Gaussian resolution, point sampling: the kernel is applied before the pixels
+      are read, on the ln-lambda lattice or in closed form, so a real pixel does not
+      depend on a padded one and padding is exact (measured: 3e-13 to 1e-12 of peak).
     * Flux-conserving sampling takes the upper edge of the last real pixel from
       its padded neighbor. A linear extension reproduces the edge exactly; a
       geometric one does not, so a log-uniform grid is refused under it.
@@ -703,22 +842,72 @@ def padding_exact(policy: TemplatePolicy, spec: SpectroBatchSpec, log_grid: bool
             )
         return True, ""
     if not spec.conserving:
-        return False, (
-            "a Gaussian LSF on the observed grid with point sampling reads the padded pixels"
-        )
+        # Point sampling applies the kernel before the pixels are read, so a real pixel does
+        # not depend on a padded one (#3500).
+        return True, ""
     if log_grid:
         return False, (
             "the flux-conserving pixel edge of the last real pixel moves when a "
             "log-uniform grid is padded geometrically"
         )
-    return False, (
-        "the flux-conserving Gaussian LSF covers a rest-frame range set by the observed "
-        "grid, so padding widens it and shifts the sub-pixel ringing tail"
-    )
+    # The kernel is applied on the ln-lambda lattice, whose window covers the real pixels
+    # only, before the pixel means are read (#3500).
+    return True, ""
 
 
-def _prepare_galaxy(index: int, g: GalaxySpectrum, quantum, lsf_n_bins, rest_wave_range, policy):
-    """Validate one galaxy and return ``(spec, row, n_real, log_grid)``."""
+def _prepare_segments(g: GalaxySpectrum, n: int, n_max: int) -> tuple[np.ndarray, int]:
+    """Return the padded per-pixel segment ids and the segment count (0 without ids)."""
+    if g.segment_ids is None:
+        return np.zeros(n_max, dtype=np.int64), 0
+    ids = segment_ids(g.segment_ids, n)
+    padded = np.concatenate([ids, np.full(n_max - n, ids[-1], dtype=np.int64)])
+    return padded, int(ids.max()) + 1
+
+
+def _covariance_offsets(g: GalaxySpectrum) -> tuple[int, ...] | None:
+    """Return the diagonal offsets of a galaxy's covariance, or ``None`` without one."""
+    if g.covariance is None:
+        return None
+    return tuple(int(o) for o in np.asarray(g.covariance.offsets).ravel())
+
+
+def _chol_leaf(g: GalaxySpectrum, good: np.ndarray, n: int, n_max: int) -> np.ndarray:
+    """Return the lower-factor bands ``(p + 1, n_max)`` of one galaxy's covariance.
+
+    The real ``n`` pixels are factored with the galaxy's good-pixel mask, so a masked
+    pixel has an identity row; the padded rows are identity rows as well.
+    """
+    cov = g.covariance
+    if not isinstance(cov, BandedMatrix):
+        raise ValueError("covariance must be a BandedMatrix")
+    if np.shape(cov.data)[1] != n:
+        raise ValueError(f"covariance has {np.shape(cov.data)[1]} columns, expected {n}")
+    factor = banded_cholesky(cov, good.astype(float))
+    bands = np.asarray(factor.data, dtype=np.float64)
+    out = np.zeros((bands.shape[0], n_max))
+    out[:, :n] = bands
+    out[0, n:] = 1.0
+    return out
+
+
+def _prepare_galaxy(
+    index: int,
+    g: GalaxySpectrum,
+    quantum,
+    lsf_n_bins,
+    rest_wave_range,
+    policy,
+    eline=None,
+    template_cal_prior=None,
+    template_cal_window=None,
+):
+    """Validate one galaxy and return ``(spec, row, n_real, log_grid)``.
+
+    ``eline`` is ``None`` when the template does not fit lines, else the catalog's
+    rest wavelengths. ``template_cal_prior`` and
+    ``template_cal_window`` are the template's ``cal_scale_prior`` and
+    ``cal_scale_window`` (``None`` without a template).
+    """
     try:
         wave = np.asarray(g.wave, dtype=np.float64)
         if wave.ndim != 1 or wave.size < 3:
@@ -743,7 +932,7 @@ def _prepare_galaxy(index: int, g: GalaxySpectrum, quantum, lsf_n_bins, rest_wav
 
         n_max = n if quantum is None else -(-n // quantum) * quantum
         offsets, r_data, r_pp = _prepare_resolution(g, n, n_max)
-        kind = classify_grid(wave)
+        kind = _builder_grid_kind(wave, offsets, r_pp)
         log_grid = kind == "log_uniform"
         grid_kind = "banded" if offsets is not None else kind
         conserving = None
@@ -761,7 +950,31 @@ def _prepare_galaxy(index: int, g: GalaxySpectrum, quantum, lsf_n_bins, rest_wav
                 )
 
         has_phot, p_flux, p_err, p_pres = _prepare_photometry(g)
+        if policy is not None and has_phot and policy.n_filters != p_flux.shape[0]:
+            raise ValueError(
+                f"galaxy {index} has {p_flux.shape[0]} photometric filters but the template "
+                f"has {policy.n_filters}; the photometry must match the template's filters"
+            )
         sfh_edges = _prepare_sfh_edges(g)
+        if eline is None:
+            rest_lines = np.zeros((0,))
+            line_mask = np.zeros((0,))
+        else:
+            rest_lines = np.asarray(eline, dtype=np.float64)
+            line_mask = np.asarray(line_on_grid(wave, rest_lines, z), dtype=np.float64)
+        seg_row, n_segments = _prepare_segments(g, n, n_max)
+        cal_prior = check_cal_scale_prior(
+            g.cal_scale_prior if g.cal_scale_prior is not None else template_cal_prior
+        )
+        if cal_prior is not None and n_segments == 0 and template_cal_window is None:
+            raise ValueError(
+                "cal_scale_prior without cal_scale_window needs segment_ids: the default "
+                "window is the segment that contains the r band"
+            )
+        if g.covariance is None:
+            chol = np.zeros((0, n_max))
+        else:
+            chol = _chol_leaf(g, good, n, n_max)
         spec = SpectroBatchSpec(
             n_max=n_max,
             offsets=offsets,
@@ -771,6 +984,10 @@ def _prepare_galaxy(index: int, g: GalaxySpectrum, quantum, lsf_n_bins, rest_wav
             n_filt=int(p_flux.shape[0]),
             conserving=conserving,
             n_sfh_edges=int(sfh_edges.shape[0]),
+            has_foreground=g.ebmv_mw is not None,
+            n_lines=int(rest_lines.shape[0]),
+            n_segments=n_segments,
+            cov_offsets=tuple(-k for k in range(chol.shape[0])),
         )
     except ValueError as exc:
         raise ValueError(f"galaxy {index}: {exc}") from exc
@@ -795,6 +1012,12 @@ def _prepare_galaxy(index: int, g: GalaxySpectrum, quantum, lsf_n_bins, rest_wav
         "phot_err": p_err,
         "phot_presence": p_pres,
         "sfh_bin_edges_gyr": sfh_edges,
+        "line_mask": line_mask,
+        "ebmv_mw": np.asarray(0.0 if g.ebmv_mw is None else float(g.ebmv_mw)),
+        "chol_data": chol,
+        "segment": seg_row,
+        "cal_scale_center": np.asarray(0.0 if cal_prior is None else cal_prior[0]),
+        "cal_scale_sigma": np.asarray(1.0 if cal_prior is None else cal_prior[1]),
     }
     return spec, row, n, log_grid
 
@@ -863,6 +1086,85 @@ def _bucket_lsf_pad(model, spec: SpectroBatchSpec, rows: list[dict]) -> int:
     return max(pads)
 
 
+def _template_eline(model):
+    """Return the catalog's rest wavelengths when the template fits lines.
+
+    ``None`` when there is no template or its ``eline_mode`` is ``"off"``. The
+    catalog is read once per call, outside any trace.
+    """
+    if model is None:
+        return None
+    line_treatment = model.observation.line_treatment
+    if line_treatment.mode == "off":
+        return None
+    return np.asarray(line_treatment.effective_catalog.wavelengths, dtype=np.float64)
+
+
+def _require_common_covariance_offsets(galaxies: Sequence[GalaxySpectrum]) -> None:
+    """Raise when two galaxies that carry a covariance use different diagonal offsets."""
+    first = None
+    for i, g in enumerate(galaxies):
+        offsets = _covariance_offsets(g)
+        if offsets is None:
+            continue
+        if first is None:
+            first = (i, offsets)
+        elif offsets != first[1]:
+            raise ValueError(
+                f"galaxy {i} covariance offsets {offsets} differ from galaxy {first[0]} "
+                f"offsets {first[1]}; every galaxy with a covariance must share one banded layout"
+            )
+
+
+def _needs_z_twin(model) -> bool:
+    """Whether the template's photometry LUT bakes its fixed redshift.
+
+    A template with ``WavePrecomp`` whose redshift is not runtime (a fixed value, no
+    ``catalog_z_range``) builds its stellar photometry LUT at that value. The batched
+    path then evaluates the bucket on the runtime-redshift model of
+    :func:`~tengri.inference.fitter.promote_to_runtime_redshift`. Every other template
+    reads each galaxy's ``obs.z`` directly, or is exact.
+    """
+    from tengri.forward.sed_model import redshift_is_runtime
+
+    return bool(model._approx.get("wave_precomp")) and not redshift_is_runtime(
+        model.spec.get_distribution("redshift"), model._catalog_z_range, model._z_runtime
+    )
+
+
+def _require_banded_records(model, galaxies: Sequence[GalaxySpectrum]) -> None:
+    """Refuse scalar or per-pixel resolutions when the template is banded.
+
+    Parameters
+    ----------
+    model : SEDModel
+        Template model with spectroscopy configured.
+    galaxies : sequence of GalaxySpectrum
+        Records, in catalog order; the index in the message is the position here.
+
+    Raises
+    ------
+    ValueError
+        If the template carries a banded resolution operator and a record's
+        ``resolution`` is not a :class:`~tengri.observation.banded.BandedMatrix`.
+
+    Notes
+    -----
+    Build-time Python check. A scalar or per-pixel record would be fitted with a
+    different line spread function from the one that the template applies.
+    """
+    if not model.observation.spectroscopy.has_resolution_matrix:
+        return
+    for i, g in enumerate(galaxies):
+        if not isinstance(g.resolution, BandedMatrix):
+            raise ValueError(
+                f"galaxy {i} has a scalar or per-pixel resolution, but the template's "
+                "resolution is banded; give each GalaxySpectrum the same banded operator "
+                "(gaussian_resolution_bands or the instrument's R matrix) or build the "
+                "template with a scalar/per-pixel resolution"
+            )
+
+
 def build_spectro_batches(
     galaxies: Sequence[GalaxySpectrum],
     *,
@@ -889,11 +1191,16 @@ def build_spectro_batches(
         ``(lo, hi)`` [Angstrom]. When given, every galaxy's padded grid divided
         by ``1 + z`` must lie inside it, or a ``ValueError`` is raised.
     model : SEDModel, optional
-        Template model. When given, each galaxy's flux-conserving flag is resolved
+        Template model. When the template carries a ``catalog_z_range``, every
+        galaxy's ``z`` must lie inside it, or a ``ValueError`` is raised. When given,
+        each galaxy's flux-conserving flag is resolved
         from the template's ``resample`` mode with the same rule as
         :meth:`~tengri.observation.observation.Observation.predict`, and every
         padded bucket is checked with :func:`padding_exact`. Without it the
-        buckets carry ``conserving=None`` and cannot be evaluated.
+        buckets carry ``conserving=None`` and cannot be evaluated. When the template's
+        spectroscopy carries a banded resolution operator, the function refuses any
+        galaxy whose ``resolution`` is a scalar or per-pixel array: it would be fitted
+        with a different line spread function from the one that generated the data.
 
     Returns
     -------
@@ -906,21 +1213,41 @@ def build_spectro_batches(
     ValueError
         If a galaxy is malformed (the message names its index), if its padded
         rest-frame grid leaves ``rest_wave_range``, if ``quantum`` is not a
-        positive integer, if ``lsf_n_bins`` disagrees with the template, or if
+        positive integer, if ``lsf_n_bins`` disagrees with the template, if a galaxy's
+        ``z`` lies outside the template's ``catalog_z_range`` (the message names the
+        galaxy index, its ``z`` and the range), or if
         padding would change the real pixels of a galaxy (the message names the
-        galaxies, their n_real and n_max, the reason, and the remedy).
+        galaxies, their n_real and n_max, the reason, and the remedy), or if a galaxy's
+        photometry width differs from the template's filters (the message names the
+        galaxy index and both widths).
 
     Notes
     -----
     Build-time NumPy helper, not JIT-compatible; call it once per catalog.
     Galaxies are grouped by :class:`SpectroBatchSpec`, so galaxies with
     different offsets, grid kinds, photometry widths or resample modes never share
-    a bucket, even when their pixel counts match.
+    a bucket, even when their pixel counts match. The grid kind of a Gaussian galaxy
+    is ``"log_uniform"`` only when its grid is log-uniform and its resolution is
+    constant (a scalar, or a per-pixel array with ``np.ptp == 0``). A log-uniform
+    grid with a varying per-pixel resolution is ``"nonuniform"``, so the two resolution
+    cases on one grid land in different buckets and each takes its own LSF path.
 
     Padded pixels get ``flux = 0``, ``sigma = 1`` and ``pix_mask = 0``. Real
     pixels with a non-finite flux or ivar, ``ivar <= 0`` or a false mask get
     ``pix_mask = 0``, ``sigma = 1`` and ``flux = 0``; the other pixels get
     ``sigma = 1 / sqrt(ivar)``.
+
+    When ``model`` fits emission lines (``eline_mode != "off"``), ``spec.n_lines``
+    is the catalog's line count and each galaxy's ``line_mask`` has shape
+    ``(n_lines,)``: 1.0 where the redshifted line center lies inside the real
+    grid, else 0.0. Otherwise ``n_lines = 0`` and ``line_mask`` has shape
+    ``(0,)``.
+
+    A galaxy with a ``covariance`` gets ``chol_data``, the bands of the Cholesky factor
+    of ``M C M + (I - M)`` with ``M`` its good-pixel mask, factored here on the host;
+    padded rows are identity rows. A covariance that is not positive definite raises
+    ``ValueError`` naming the galaxy, and galaxies whose covariances use different
+    diagonal offsets raise ``ValueError`` naming both offset tuples.
     """
     if quantum is not None and (not isinstance(quantum, int) or quantum < 1):
         raise ValueError(f"quantum must be a positive integer or None, got {quantum!r}")
@@ -933,13 +1260,37 @@ def build_spectro_batches(
                 f"({policy.lsf_n_bins}); omit it to take the template's value"
             )
         lsf_n_bins = policy.lsf_n_bins
+        _require_banded_records(model, galaxies)
+        z_window = getattr(model, "_catalog_z_range", None)
+        if z_window is not None:
+            # Local import: inference.fitter imports observation, so a module-level
+            # import would be circular.
+            from tengri.inference.fitter import require_redshifts_in_range
+
+            require_redshifts_in_range([float(g.z) for g in galaxies], z_window)
+        if model.spec.foreground_ebmv_mw > 0.0:
+            missing = [i for i, g in enumerate(galaxies) if g.ebmv_mw is None]
+            if missing:
+                raise ValueError(
+                    "the template model carries a Milky Way foreground screen "
+                    f"(foreground_ebmv_mw={model.spec.foreground_ebmv_mw}), so every galaxy "
+                    f"needs its own E(B-V): galaxies {missing} have ebmv_mw=None. Give "
+                    "each GalaxySpectrum an ebmv_mw, or set the template's foreground "
+                    "E(B-V) to 0."
+                )
     elif lsf_n_bins is None:
         lsf_n_bins = 16
 
+    _require_common_covariance_offsets(galaxies)
+    eline = _template_eline(model)
+    cal_prior, cal_window = None, None
+    if model is not None:
+        spectroscopy = model.observation.spectroscopy
+        cal_prior, cal_window = spectroscopy.cal_scale_prior, spectroscopy.cal_scale_window
     buckets: dict[SpectroBatchSpec, list[tuple[int, dict, int, bool]]] = {}
     for i, g in enumerate(galaxies):
         spec, row, n_real, log_grid = _prepare_galaxy(
-            i, g, quantum, lsf_n_bins, rest_wave_range, policy
+            i, g, quantum, lsf_n_bins, rest_wave_range, policy, eline, cal_prior, cal_window
         )
         buckets.setdefault(spec, []).append((i, row, n_real, log_grid))
 
@@ -954,11 +1305,26 @@ def build_spectro_batches(
             if offenders:
                 raise _padding_error(spec, offenders)
 
+    call_span = None
+    if model is not None and _needs_z_twin(model):
+        # Local import for the same cycle reason as the range check above.
+        from tengri.inference.fitter import catalog_redshift_span
+
+        call_span = catalog_redshift_span([g.z for g in galaxies])
     out = []
     for spec, members in buckets.items():
         rows = [row for _, row, _, _ in members]
+        spec = replace(
+            spec,
+            lattice_cells=max(
+                lattice_cells_for(np.asarray(row["wave"], dtype=np.float64)[:n_real])
+                for _, row, n_real, _ in members
+            ),
+        )
         if model is not None:
-            spec = replace(spec, lsf_pad_pixels=_bucket_lsf_pad(model, spec, rows))
+            spec = replace(
+                spec, lsf_pad_pixels=_bucket_lsf_pad(model, spec, rows), z_span=call_span
+            )
         out.append(
             (spec, _stack_bucket(rows), np.asarray([i for i, _, _, _ in members], dtype=int))
         )

@@ -32,6 +32,7 @@ def fd_grad(f, x: float, eps: float = 1e-4) -> float:
 
 
 class MockNebularBackend:
+    trained_log_u = None  # no trained logU range declared (#3683)
     """Fake backend whose SED is a known linear function of logU.
 
     predict_nebular_sed returns  wave * (logU + offset)  so that:
@@ -53,7 +54,7 @@ class MockNebularBackend:
         neb_logZ_gas=None,
         neb_fesc=0.0,
         neb_fesc_lya=1.0,
-        line_sigma_aa=0.0,
+        line_sigma_kms=0,
         **kwargs,
     ) -> jnp.ndarray:
         """Return wave * (logU + offset) so the SED depends linearly on logU."""
@@ -81,7 +82,7 @@ def common_kw():
         log_z=-1.848,
         neb_fesc=0.0,
         neb_fesc_lya=1.0,
-        line_sigma_aa=0.0,
+        line_sigma_kms=0,
     )
 
 

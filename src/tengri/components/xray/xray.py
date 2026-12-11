@@ -40,6 +40,7 @@ from tengri.utils.physics_constants import (
     Z_SUN as _Z_SUN,
 )
 from tengri.utils.scale import (
+    is_float32_arithmetic,
     log10_magnitude as _log10_magnitude,
     pow10 as _pow10,
     representable_floor,
@@ -987,7 +988,7 @@ def xray_xrb_terms(
     # ``nan`` wherever the spectrum underflows: although the result ~1e22
     # erg/s/Hz is representable. Fold the band integral into the exponent so no
     # out-of-range intermediate forms. Float64 keeps the literal expressions.
-    if wavelength.dtype == jnp.float32:
+    if is_float32_arithmetic(wavelength):
         L_nu_hmxb = (
             _pow10(log_l_hmxb_per_sfr + log_L_hmxb_offset - jnp.log10(band_int_hmxb))
             * sfr
@@ -1130,8 +1131,8 @@ def xray_xrb(
         AGN corona, so the model components never pass the corona's
         ``xray_E_cut`` here; ``E_cut`` exists for direct calls only.
 
-    **Wavelength coverage**: X-ray binaries emit primarily in 0.1–10 keV
-    (λ ≈ 1.2 Å – 124 Å). Outside this range, flux is negligible.
+    **Wavelength coverage**: the mask keeps E > 0.1 keV (λ < 124 Å) with no upper
+    cut; above 10 keV the spectrum is shaped only by the 100 keV cutoff.
 
     **Offsets**: The log_L_*_offset parameters allow captured intrinsic
     scatter (e.g., redshift-dependent evolution) in hierarchical models.
@@ -1318,10 +1319,10 @@ def xray_hotgas(
 
         .. math::
 
-            \log(L_X^{\mathrm{hot\,gas}}(0.5\text{–}2\,\mathrm{keV})/\mathrm{SFR}) = 38.9
+            \log(L_X^{\mathrm{hot\,gas}}(0.5\text{–}2\,\mathrm{keV})/\mathrm{SFR}) = 38.92
                 \quad [\mathrm{erg\,s^{-1}\,(M_\odot\,yr^{-1})^{-1}}]
 
-        This gives L_X^{hot gas} ≈ 7.94×10^38 erg/s per M_sun/yr SFR.
+        This gives L_X^{hot gas}(0.5–2 keV) ≈ 8.3×10^38 erg/s per M_sun/yr SFR.
 
     **Spectral shape**: Hot gas is modeled as thermal bremsstrahlung from
     optically-thin plasma (Γ = 1; free-free and free-bound emission):
@@ -1332,8 +1333,12 @@ def xray_hotgas(
 
         Typical cutoff: E_cut ≈ 1 keV (plasma temperature ~ 10^7 K).
 
-    **Wavelength coverage**: Hot gas emits in soft X-rays (0.5–2 keV,
-        λ ≈ 6–124 Å). Outside this range, flux is negligible.
+    **Wavelength coverage**: the calibration is the 0.5–2 keV (λ ≈ 6.2–24.8 Å)
+        luminosity. The Γ = 1, E_cut = 1 keV spectrum is emitted for E > 0.1 keV
+        (λ < 124 Å) with no upper cut. Relative to the in-band luminosity, the
+        0.1–0.5 keV band adds 63% and the band above 2 keV adds 29%
+        (∫ e^{−E} dE over each band), so the total is about 1.9 times the
+        calibrated value.
 
     References
     ----------
@@ -1370,14 +1375,13 @@ def xray_hotgas(
     # even though the result ``L_nu`` (~1e26 erg/s/Hz) is perfectly
     # representable. Divide the constant by the band integral in log space so no
     # out-of-range intermediate forms. Float64 keeps the literal expression.
-    if wavelength.dtype == jnp.float32:
+    if is_float32_arithmetic(wavelength):
         L_nu = _pow10(log_l_hotgas_per_sfr - jnp.log10(band_int)) * sfr * spec
     else:
         L_hotgas_ref = 10.0**log_l_hotgas_per_sfr * sfr
         L_nu = L_hotgas_ref / band_int * spec
 
-    # Soft X-ray only (0.5-2 keV => 6-124 A)
-    # but allow slightly beyond for smoothness
+    # Emitted for E > 0.1 keV (lambda < 124 A); the normalization fixes 0.5-2 keV only
     xray_mask = wavelength < 124.0
     return jnp.where(xray_mask, L_nu, 0.0)
 
@@ -2189,14 +2193,14 @@ def xray_agn_corona_lopez24(
     which can be absorbed by orders of magnitude). This makes α_IRX
     especially suitable for LLAGN and obscured Seyferts.
 
-    **Reference**: Implements CIGALE IRX-CIGALE module (Lopez et al. 2024
+    **Reference**: Implements the CIGALE module for low-luminosity AGN (Lopez et al. 2024
     [1]_); validated against its output.
 
     References
     ----------
-    .. [1] I. E. Lopez et al., "IRX-CIGALE: a tailored module for
-       Low-Luminosity AGN," A&A, 692, A209 (2024). arXiv:2404.16938.
-       https://doi.org/10.1051/0004-6361/202449801
+    .. [1] I. E. Lopez et al., "A CIGALE module tailored (not only) for
+       low-luminosity active galactic nuclei," A&A, 692, A209 (2024).
+       arXiv:2404.16938. https://doi.org/10.1051/0004-6361/202450510
     .. [2] P. Gandhi et al., "Resolving the mid-infrared cores of local
        Seyferts," A&A, 502, 457 (2009). arXiv:0905.2577.
        https://doi.org/10.1051/0004-6361/200811368

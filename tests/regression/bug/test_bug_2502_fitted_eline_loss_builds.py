@@ -19,8 +19,10 @@ import jax.numpy as jnp
 import pytest
 
 from tengri.inference.fitter import Fitter
+from tengri.observation.line_treatment import LineTreatment
 from tengri.observation.spectroscopy import Spectroscopy
 from tengri.parameters.parameters import Parameters
+from tests._line_columns import line_columns
 
 pytestmark = pytest.mark.regression_bug
 
@@ -41,13 +43,21 @@ def fitted_eline_model():
         dust_tau_diff=0.1,
         redshift=0.0,
     )
-    cfg = Spectroscopy(wave_obs=wave, eline_mode="fitted")
+    cfg = Spectroscopy(wave_obs=wave)
+    line = LineTreatment(mode="fitted")
     model = types.SimpleNamespace(
         spec=model_spec,
         wave_obs=wave,
-        _spectral_resolution=2000.0,
+        line_design=lambda params, lines, sigma, delta_v, *, fixed_values=None: line_columns(
+            wave,
+            lines,
+            2000.0,
+            {**(fixed_values or {}), **params}.get("redshift", 0.0),
+            sigma,
+            delta_v,
+        ),
         predict_spectrum=lambda params, w=None, **kwargs: jnp.ones(len(wave)),
-        observation=types.SimpleNamespace(spectroscopy=cfg, photometry=None),
+        observation=types.SimpleNamespace(spectroscopy=cfg, line_treatment=line, photometry=None),
     )
     return model, wave
 

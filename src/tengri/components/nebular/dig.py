@@ -36,11 +36,75 @@ backend forward, for the ``FeaturePrecomp`` fast path (#2222).
 
 import jax.numpy as jnp
 
+from tengri.components.nebular._params import (
+    DEFAULT_NEB_DIG_DELTA_LOGU,
+    DEFAULT_NEB_DIG_FRAC,
+    DEFAULT_NEB_FESC,
+    DEFAULT_NEB_FESC_LYA,
+    DEFAULT_NEB_LOGU,
+)
 from tengri.utils.scale import pow10
 
 
+def held_logU_flag(logU, trained_log_u):
+    """1.0 where a gas logU lies outside the trained range (was held), else 0.0 (#3683).
+
+    Parameters
+    ----------
+    logU : float or array_like, shape ()
+        Gas ionization parameter (HII or DIG query). [log10(U)]
+    trained_log_u : tuple of float or None
+        Trained ``(lo, hi)`` range. [log10(U)] ``None`` gives 0.0.
+
+    Returns
+    -------
+    jnp.ndarray, shape ()
+        1.0 if ``logU`` was held at an edge, else 0.0. [dimensionless]
+
+    Notes
+    -----
+    Pure ``jnp``, JIT and vmap compatible. The comparison is piecewise constant, so
+    the value carries no gradient: it is a diagnostic, not a fit term.
+    """
+    x = jnp.asarray(logU)
+    if trained_log_u is None:
+        return jnp.zeros_like(x)
+    lo, hi = trained_log_u
+    return jnp.where((x < lo) | (x > hi), 1.0, 0.0)
+
+
+def dig_clamped_frac(neb_logU, neb_dig_frac, neb_dig_delta_logU, trained_log_u):
+    r"""Published DIG clamp: ``neb_dig_frac`` when the DIG query was held, else 0 (#3683).
+
+    Parameters
+    ----------
+    neb_logU : float or array_like, shape ()
+        HII ionization parameter. [log10(U)]
+    neb_dig_frac : float or array_like, shape ()
+        DIG mass fraction. [dimensionless, in [0, 1]]
+    neb_dig_delta_logU : float or array_like, shape ()
+        DIG offset. [dex]
+    trained_log_u : tuple of float or None
+        Trained ``(lo, hi)`` range. [log10(U)] ``None`` gives 0.
+
+    Returns
+    -------
+    jnp.ndarray, shape ()
+        The DIG mass fraction whose query lies outside the trained range, else 0.
+        [dimensionless, in [0, 1]]
+    """
+    query = jnp.asarray(neb_logU) + jnp.asarray(neb_dig_delta_logU)
+    return jnp.asarray(neb_dig_frac) * held_logU_flag(query, trained_log_u)
+
+
 def _mix_dig_backend_evaluations(
-    evaluate, combine, neb_logU, neb_dig_frac, neb_dig_delta_logU, *, dig_active=None
+    evaluate,
+    combine,
+    neb_logU,
+    neb_dig_frac,
+    neb_dig_delta_logU,
+    *,
+    dig_active=None,
 ):
     """Evaluate a backend at the HII and (if needed) DIG ionization parameters.
 
@@ -217,13 +281,12 @@ def mix_dig_emission(
     ssp_weights: jnp.ndarray,
     ssp_log_ages_yr: jnp.ndarray,
     log_z: float,
-    neb_logU: float = -3.0,
+    neb_logU: float = DEFAULT_NEB_LOGU,
     neb_logZ_gas: float | None = None,
-    neb_fesc: float = 0.0,
-    neb_fesc_lya: float = 1.0,
-    neb_dig_frac: float = 0.0,
-    neb_dig_delta_logU: float = -1.0,
-    line_sigma_aa: float = 0.0,
+    neb_fesc: float = DEFAULT_NEB_FESC,
+    neb_fesc_lya: float = DEFAULT_NEB_FESC_LYA,
+    neb_dig_frac: float = DEFAULT_NEB_DIG_FRAC,
+    neb_dig_delta_logU: float = DEFAULT_NEB_DIG_DELTA_LOGU,
     *,
     dig_active: bool | None = None,
     **kwargs,
@@ -262,9 +325,6 @@ def mix_dig_emission(
     neb_dig_delta_logU : float, optional
         Offset in ionization parameter for DIG (negative). Default: −1.0 dex.
         [dex]
-    line_sigma_aa : float, optional
-        Gaussian line width for emission-line placement. Default: 0.0 (delta).
-        [Å]
     dig_active : bool, optional
         Whether DIG mixing is active. When ``True``, both HII and DIG are
         evaluated. When ``False``, only HII is evaluated (skip DIG entirely).
@@ -339,7 +399,6 @@ def mix_dig_emission(
         neb_logZ_gas=neb_logZ_gas,
         neb_fesc=neb_fesc,
         neb_fesc_lya=neb_fesc_lya,
-        line_sigma_aa=line_sigma_aa,
         **kwargs,
     )
 
@@ -350,7 +409,12 @@ def mix_dig_emission(
         return _linear_mix(neb_hii, neb_dig, frac)
 
     return _mix_dig_backend_evaluations(
-        _evaluate, _combine, neb_logU, neb_dig_frac, neb_dig_delta_logU, dig_active=dig_active
+        _evaluate,
+        _combine,
+        neb_logU,
+        neb_dig_frac,
+        neb_dig_delta_logU,
+        dig_active=dig_active,
     )
 
 
@@ -360,13 +424,12 @@ def mix_dig_line_luminosities(
     ssp_weights: jnp.ndarray,
     ssp_log_ages_yr: jnp.ndarray,
     log_z: float,
-    neb_logU: float = -3.0,
+    neb_logU: float = DEFAULT_NEB_LOGU,
     neb_logZ_gas: float | None = None,
-    neb_fesc: float = 0.0,
-    neb_fesc_lya: float = 1.0,
-    neb_dig_frac: float = 0.0,
-    neb_dig_delta_logU: float = -1.0,
-    line_sigma_aa: float = 0.0,
+    neb_fesc: float = DEFAULT_NEB_FESC,
+    neb_fesc_lya: float = DEFAULT_NEB_FESC_LYA,
+    neb_dig_frac: float = DEFAULT_NEB_DIG_FRAC,
+    neb_dig_delta_logU: float = DEFAULT_NEB_DIG_DELTA_LOGU,
     *,
     dig_active: bool | None = None,
     **kwargs,
@@ -410,10 +473,6 @@ def mix_dig_line_luminosities(
     neb_dig_delta_logU : float, optional
         Offset in ionization parameter for DIG (negative). Default: −1.0 dex.
         [dex]
-    line_sigma_aa : float, optional
-        Unused by the line-luminosity channel (kept for a signature identical
-        to :func:`mix_dig_emission`; forwarded via ``**kwargs`` to the backend,
-        which ignores it). Default: 0.0. [Å]
     dig_active : bool, optional
         Whether DIG mixing is active. When ``True``, both HII and DIG are
         evaluated. When ``False``, only HII is evaluated (skip DIG entirely).
@@ -475,7 +534,6 @@ def mix_dig_line_luminosities(
         neb_logZ_gas=neb_logZ_gas,
         neb_fesc=neb_fesc,
         neb_fesc_lya=neb_fesc_lya,
-        line_sigma_aa=line_sigma_aa,
         **kwargs,
     )
 
@@ -488,7 +546,12 @@ def mix_dig_line_luminosities(
         return line_waves, _linear_mix(line_lums_hii, line_lums_dig, frac)
 
     return _mix_dig_backend_evaluations(
-        _evaluate, _combine, neb_logU, neb_dig_frac, neb_dig_delta_logU, dig_active=dig_active
+        _evaluate,
+        _combine,
+        neb_logU,
+        neb_dig_frac,
+        neb_dig_delta_logU,
+        dig_active=dig_active,
     )
 
 
@@ -653,5 +716,10 @@ def mix_dig_grid_reconstruction(
         return _linear_mix(hii_result, dig_result, frac)
 
     return _mix_dig_backend_evaluations(
-        _evaluate, _combine, neb_logU, neb_dig_frac, neb_dig_delta_logU, dig_active=dig_active
+        _evaluate,
+        _combine,
+        neb_logU,
+        neb_dig_frac,
+        neb_dig_delta_logU,
+        dig_active=dig_active,
     )

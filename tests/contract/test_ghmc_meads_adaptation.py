@@ -36,6 +36,39 @@ from tengri.inference.backends.mcmc._shared import (
 from tengri.inference.backends.mcmc.ghmc import run_ghmc
 
 
+def _meads_scan(
+    init,
+    warmup_key,
+    chain_keys,
+    logdensity,
+    data_args,
+    n_warmup,
+    n_ensemble,
+    n_folds,
+    alpha,
+    delta,
+    jitter_scale,
+    low_rank_rank,
+    low_rank_window_fraction,
+):
+    """Run GHMC under MEADS on the chain runner; return the six diagnostics of run_ghmc."""
+    from tengri.inference.backends.mcmc.chain_program import GHMC, MEADS, GHMCConfig, run_chain
+
+    cfg = GHMCConfig(
+        alpha=alpha,
+        delta=delta,
+        n_ensemble=n_ensemble,
+        n_folds=n_folds,
+        jitter_scale=jitter_scale,
+        low_rank_rank=low_rank_rank,
+        low_rank_window_fraction=low_rank_window_fraction,
+    )
+    draws, tuned = run_chain(
+        GHMC, MEADS, init, warmup_key, None, chain_keys, logdensity, data_args, n_warmup, cfg
+    )
+    return draws.position, draws.divergent, tuned[0], tuned[1], tuned[2], tuned[3]
+
+
 class TestTheEnsembleResolver:
     """The ensemble is a *superset* of the sampling chains, never the same axis."""
 
@@ -97,63 +130,14 @@ class TestTheEnsembleResolver:
 
 
 class TestTheRunnerNoLongerBorrowsHMCsAdaptation:
-    def test_run_ghmc_does_not_call_window_adaptation(self, monkeypatch):
-        """Anti-drift: GHMC must use MEADS, not HMC's window adaptation.
-
-        The defect was a *call site* — run_ghmc was calling window_adaptation,
-        which tunes a target acceptance rate GHMC does not have. Verify by
-        ensuring window_adaptation is never reached during a GHMC initialization.
-        """
-
-        class _WindowAdaptationCalled(Exception):
-            """Marker: window_adaptation was called (this is the bug)."""
-
-        def _stub_window_adaptation(*args, **kwargs):
-            raise _WindowAdaptationCalled(
-                "run_ghmc reached window_adaptation, which it should not"
-            )
-
-        # Patch window_adaptation to raise if called
-        blackjax = pytest.importorskip("blackjax")
-        monkeypatch.setattr(blackjax, "window_adaptation", _stub_window_adaptation)
-
-        import jax
-        import jax.numpy as jnp
-
-        def _target(x, data):
-            return -0.5 * jnp.sum(x**2)
-
-        key = jax.random.PRNGKey(0)
-        keys = jax.random.split(key, 2)
-
-        # Try to initialize GHMC - it should NOT reach window_adaptation
-        try:
-            run_ghmc(
-                logdensity=_target,
-                init_key=key,
-                sample_keys=keys,
-                data_args=(),
-            )
-        except _WindowAdaptationCalled as e:
-            # This is the defect we guard against
-            pytest.fail(f"run_ghmc reached window_adaptation: {e}")
-        except Exception:
-            # Other exceptions are OK - we just want to verify window_adaptation
-            # wasn't called. run_ghmc will fail early due to improper setup, but
-            # that's fine - we're just checking it doesn't use window_adaptation
-            pass
-
     def test_run_ghmc_uses_meads_scan(self):
-        """run_ghmc must call _ghmc_meads_scan for MEADS adaptation.
-
-        GHMC's nonreversible kernel requires MEADS for proper tuning,
-        which is a structural requirement verified via source.
-        """
-        source = inspect.getsource(run_ghmc)
-        assert "_ghmc_meads_scan" in source, (
-            "run_ghmc must invoke _ghmc_meads_scan to adapt alpha and delta; "
+        """run_ghmc runs GHMC under MEADS on the chain runner, never window_adaptation."""
+        source = "".join(inspect.getsource(run_ghmc).split())
+        assert "run_chain(GHMC,MEADS," in source, (
+            "run_ghmc must call run_chain(GHMC, MEADS, ...) to adapt alpha and delta; "
             "see the defect in the docstring if this was changed"
         )
+        assert "window_adaptation" not in source
 
     def test_alpha_and_delta_default_to_adapted(self):
         """``0.8`` / ``0.65`` were guesses; MEADS derives both."""
@@ -232,15 +216,13 @@ class TestTheAdaptedPathSamplesAKnownTarget:
     def test_it_recovers_the_mean_and_the_marginal_scales(self):
         import jax
 
-        from tengri.inference.backends.mcmc._shared import _ghmc_meads_scan
-
         dim = 4
         logdensity, mean, cov = self._target(dim)
         n_chains, n_iter = 4, 3000
         keys = jax.random.split(jax.random.PRNGKey(1), n_chains * n_iter)
         keys = keys.reshape(n_chains, n_iter, 2)
 
-        positions, divergent, step_size, mis, alpha, delta = _ghmc_meads_scan(
+        positions, divergent, step_size, mis, alpha, delta = _meads_scan(
             jax.numpy.zeros(dim),
             jax.random.PRNGKey(0),
             keys,
@@ -279,19 +261,13 @@ class TestTheAdaptedPathSamplesAKnownTarget:
         """The override is what the old hand-set default did unconditionally."""
         import jax
 
-        from tengri.inference.backends.mcmc._shared import _ghmc_meads_scan
-
         dim = 4
         logdensity, _, _ = self._target(dim)
         keys = jax.random.split(jax.random.PRNGKey(1), 2 * 50).reshape(2, 50, 2)
         common = (jax.numpy.zeros(dim), jax.random.PRNGKey(0), keys, logdensity, (), 100, 16, 4)
 
-        _, _, _, _, adapted_alpha, adapted_delta = _ghmc_meads_scan(
-            *common, None, None, 1.0, None, 0.5
-        )
-        _, _, _, _, pinned_alpha, pinned_delta = _ghmc_meads_scan(
-            *common, 0.8, 0.65, 1.0, None, 0.5
-        )
+        _, _, _, _, adapted_alpha, adapted_delta = _meads_scan(*common, None, None, 1.0, None, 0.5)
+        _, _, _, _, pinned_alpha, pinned_delta = _meads_scan(*common, 0.8, 0.65, 1.0, None, 0.5)
 
         assert float(pinned_alpha) == pytest.approx(0.8)
         assert float(pinned_delta) == pytest.approx(0.65)

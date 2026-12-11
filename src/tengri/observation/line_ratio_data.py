@@ -35,9 +35,9 @@ import dataclasses
 import jax.numpy as jnp
 
 from tengri._cache_keys import KeyPolicy, content, derive_key, shape
-from tengri.observation.line_list import _DEFAULT_OPTICAL_LINES
+from tengri.observation.line_list import _CATALOG_LINES
 
-_NAME_TO_WAVELENGTH: dict[str, float] = {t[0]: t[1] for t in _DEFAULT_OPTICAL_LINES}
+_NAME_TO_WAVELENGTH: dict[str, float] = {t[0]: t[1] for t in _CATALOG_LINES}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -104,6 +104,11 @@ class LineRatioData:
                     f"{field_name} shape {arr.shape} does not match expected ({n},) "
                     f"for {n} ratios."
                 )
+        if not bool(jnp.all(jnp.isfinite(jnp.asarray(self.ratios)))):
+            raise ValueError("ratios must be finite; drop missing ratios instead")
+        errors = jnp.asarray(self.errors)
+        if not bool(jnp.all(jnp.isfinite(errors) & (errors > 0.0))):
+            raise ValueError("errors must be finite and > 0; drop missing ratios instead")
 
     def cache_key(self) -> tuple:
         """Return a hashable cache key for this line ratio data.

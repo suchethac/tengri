@@ -42,6 +42,7 @@ bite everywhere.
 
 from __future__ import annotations
 
+import functools
 import importlib.util
 import re
 from pathlib import Path
@@ -151,12 +152,13 @@ def _stellar_mass_scale(ssp, dtype):
     with jax.enable_x64(dtype is jnp.float64):
         from tengri.observation.spectroscopy import Spectroscopy
 
-        sed = SEDModel.build(
+        obs = Observation(
+            spectroscopy=Spectroscopy(wave_obs=jnp.asarray(_SPEC_WAVE), resample="point")
+        )
+        built = SEDModel.build(
             ssp_data=ssp,
-            observation=Observation(
-                spectroscopy=Spectroscopy(wave_obs=jnp.asarray(_SPEC_WAVE), resample="point")
-            ),
-            approx=SpectrumPrecomp(n_z=16, z_min=0.05, z_max=1.0),
+            observation=obs,
+            approx=None,
             sfh={
                 "type": "delayed",
                 "all_params": Fixed(DEFAULT),
@@ -167,6 +169,15 @@ def _stellar_mass_scale(ssp, dtype):
             redshift=Fixed(0.1),
             dust_attenuation=_DUST,
         )
+        # A Fixed sigma_v of 150 km/s keeps the spectrum table servable on point pixels (#3500).
+        spec = built.spec.merge_observation_params(sigma_v_kms=Fixed(150.0))
+        sed = SEDModel(
+            spec,
+            ssp,
+            observation=obs,
+            approx=SpectrumPrecomp(n_z=16, z_min=0.05, z_max=1.0),
+        )
+        assert sed._approx.get("spectrum_precomp")
         base = _reference_point(sed)
 
         def objective(x):
@@ -477,27 +488,51 @@ _AGN_MBH_DUST = {
 #:               rest_sed_last +1.4e-03; photometry -1.7e-04, +1.8e-04, +6.1e-05
 #: (rest_sed_0 is the 0.01 A bin, where the corona is ~10 orders below its peak and the pin is
 #: the most ill-conditioned key.) Captured on this tree by ``_F64_REFERENCE_CHILD`` per mass.
+#: Re-captured for #3015. The kubota_done disc ends at R_out = r_sg (Kubota & Done 2018; RELAGN)
+#: with no 10 R_isco floor or 0.5 R_out clip, and the SKIRTOR tie keeps the corona's ratio to the
+#: disc, ``H / D = f / (1 - f - R_unem / L)`` (see test_bug_2601_skirtor_disc_tie.py). Old -> new,
+#: relative, in (rest_sed_sum, rest_sed_0, rest_sed_mid, rest_sed_last) order:
+#:   log M_BH 6:  +1.1e-10 / +3.77e-03 / 0 / 0; photometry unchanged
+#:   log M_BH 8:  +2.51e-04 / +1.68e-01 / +2.66e-04 / 0; photometry (r, W3, W4) +2.93e-04, 0, 0
+#:   log M_BH 10: +0.182 / +105 / +0.198 / 0; photometry +0.207, +0.0132, +1.94e-04
+#: At log M_BH 10, log L_bol 11 (lambda_Edd = 3.0e-4) r_sg = 21.1 R_g, the hot flow fills the disc
+#: and the corona keeps its own scale; 0.01 A is 1e-8 of the peak there.
 _REF_F64_AGN_BLACK_HOLE_MASS = {
+    # Re-pinned 2026-11-16 for #3541 (native slopes): the undeclared metallicity read of the
+    # SSP tables is now the Hermite of (values, native PCHIP slopes). Measured moves vs the
+    # previous pin:
+    #   rest_sed_sum -4.95e-5, rest_sed_0 +6.46e-5, rest_sed_mid +1.63e-4,
+    #   rest_sed_last -1.48e-3, photometry +1.63e-4, -1.49e-3, -1.62e-3.
     6.0: {
-        "rest_sed_sum": 1.5594106635660487e32,
-        "rest_sed_0": 107797379767304.1,
-        "rest_sed_mid": 2.8914653865344756e28,
-        "rest_sed_last": 8.773438001349959e21,
-        "photometry": (1.099527068736421e-27, 1.5613865677248782e-27, 1.7704391179433187e-27),
+        "rest_sed_sum": 1.5600328322961183e32,
+        "rest_sed_0": 108276406393609.36,
+        "rest_sed_mid": 2.887258903775085e28,
+        "rest_sed_last": 8.76572583882615e21,
+        "photometry": (1.0982090058766199e-27, 1.5879384016070353e-27, 1.8086441533885063e-27),
     },
+    # Re-pinned 2026-11-16 for #3541 (native slopes): the undeclared metallicity read of the
+    # SSP tables is now the Hermite of (values, native PCHIP slopes). Measured moves vs the
+    # previous pin:
+    #   rest_sed_sum -4.14e-5, rest_sed_0 +6.46e-5, rest_sed_mid +1.55e-4,
+    #   rest_sed_last -1.47e-3, photometry +1.54e-4, -1.48e-3, -1.62e-3.
     8.0: {
-        "rest_sed_sum": 1.6789229681932187e32,
-        "rest_sed_0": 2.624695376459065e16,
-        "rest_sed_mid": 3.161888044610268e28,
-        "rest_sed_last": 8.839446872961821e21,
-        "photometry": (1.2086542983710622e-27, 1.5635657807579732e-27, 1.7710697344413592e-27),
+        "rest_sed_sum": 1.680046174265232e32,
+        "rest_sed_0": 3.0685708345783624e16,
+        "rest_sed_mid": 3.1587042378475583e28,
+        "rest_sed_last": 8.831778852343052e21,
+        "photometry": (1.2077635285441751e-27, 1.5901190719397972e-27, 1.809275191596727e-27),
     },
+    # Re-pinned 2026-11-16 for #3541 (native slopes): the undeclared metallicity read of the
+    # SSP tables is now the Hermite of (values, native PCHIP slopes). Measured moves vs the
+    # previous pin:
+    #   rest_sed_sum -4.21e-5, rest_sed_0 0, rest_sed_mid +1.36e-4,
+    #   rest_sed_last -1.48e-3, photometry +1.35e-4, -1.47e-3, -1.62e-3.
     10.0: {
-        "rest_sed_sum": 1.7032554952206092e32,
-        "rest_sed_0": 1.2449774852481998e16,
-        "rest_sed_mid": 3.19572347826585e28,
-        "rest_sed_last": 9.768530240445937e21,
-        "photometry": (1.2154923004059334e-27, 1.5875125651576988e-27, 1.7788693045472384e-27),
+        "rest_sed_sum": 1.8425335276988755e32,
+        "rest_sed_0": 7.652309097363384e17,
+        "rest_sed_mid": 3.4592931494497416e28,
+        "rest_sed_last": 8.765115666069333e21,
+        "photometry": (1.3249982030901379e-27, 1.608723114816339e-27, 1.8089841397077586e-27),
     },
 }
 
@@ -558,7 +593,7 @@ import tengri
 from tengri import DEFAULT, Fixed, Observation, Photometry, SEDModel, Uniform
 from tengri.components.stellar.sps.dsps_wrapper import load_ssp_data
 
-mbh = float(sys.argv[1])
+masses = [float(m) for m in sys.argv[1].split(",")]
 ssp = load_ssp_data("data/fsps_prsc_miles_chabrier.h5")
 model = SEDModel.build(
     ssp_data=ssp,
@@ -574,24 +609,34 @@ model = SEDModel.build(
          "norm": "cigale_joint", "log_lbol": Fixed(11.0), "fracAGN": 0.1},
     redshift=Fixed(0.1),
 )
-p = {"sfh_delayed_log_total_mass": jnp.asarray(10.0), "agn_log_mbh": jnp.asarray(mbh)}
-pred = model.predict(p)
-rest_sed = np.asarray(pred.rest_sed())
-mid = len(rest_sed) // 2
+by_mass = {}
+for mbh in masses:
+    p = {"sfh_delayed_log_total_mass": jnp.asarray(10.0), "agn_log_mbh": jnp.asarray(mbh)}
+    pred = model.predict(p)
+    rest_sed = np.asarray(pred.rest_sed())
+    mid = len(rest_sed) // 2
+    by_mass[repr(mbh)] = {
+        "rest_sed_sum": float(np.sum(rest_sed)),
+        "rest_sed_0": float(rest_sed[0]),
+        "rest_sed_mid": float(rest_sed[mid]),
+        "rest_sed_last": float(rest_sed[-1]),
+        "photometry": [float(x) for x in np.asarray(pred.photometry())],
+    }
 print(json.dumps({
     "tengri_file": tengri.__file__,
     "x64": bool(jax.config.jax_enable_x64),
-    "rest_sed_sum": float(np.sum(rest_sed)),
-    "rest_sed_0": float(rest_sed[0]),
-    "rest_sed_mid": float(rest_sed[mid]),
-    "rest_sed_last": float(rest_sed[-1]),
-    "photometry": [float(x) for x in np.asarray(pred.photometry())],
+    "by_mass": by_mass,
 }))
 """
 
 
-def _f64_reference_in_fresh_process(agn_log_mbh: float) -> dict:
-    """The #2210 model's float64 forward, evaluated in a process that has never run float32.
+@functools.cache
+def _f64_reference_in_fresh_process() -> dict:
+    """The #2210 model's float64 forward at every reference mass, from one fresh process.
+
+    Returns ``{repr(mass): values}``. One child serves all masses, so the interpreter
+    start and the SSP load are paid once rather than once per mass. The child never runs
+    float32: a float32 forward leaves a precision-blind cache that shifts float64 later.
 
     A float32 forward leaves a precision-blind cache behind that shifts a later
     float64 forward of this model by ~1.4e-9 (measured on origin/main 18cf9fb9e,
@@ -615,7 +660,7 @@ def _f64_reference_in_fresh_process(agn_log_mbh: float) -> dict:
     env["JAX_PLATFORMS"] = "cpu"
     env.pop("JAX_ENABLE_X64", None)
     out = subprocess.run(
-        [sys.executable, "-c", _F64_REFERENCE_CHILD, str(agn_log_mbh)],
+        [sys.executable, "-c", _F64_REFERENCE_CHILD, ",".join(repr(m) for m in _AGN_LOG_MBH)],
         env=env,
         capture_output=True,
         text=True,
@@ -627,7 +672,10 @@ def _f64_reference_in_fresh_process(agn_log_mbh: float) -> dict:
     assert Path(got["tengri_file"]).resolve() == Path(tengri.__file__).resolve(), (
         f"child imported tengri from {got['tengri_file']}, parent from {tengri.__file__}"
     )
-    return got
+    return got["by_mass"]
+
+
+_AGN_LOG_MBH = (6.0, 8.0, 10.0)
 
 
 @pytest.mark.parametrize("agn_log_mbh", [6.0, 8.0, 10.0])
@@ -661,7 +709,7 @@ def test_agn_black_hole_mass_float64_is_unchanged_by_the_2210_regrouping(agn_log
     own perturbation there is 2.4e-14, five orders below that threshold.
     """
     ref = _REF_F64_AGN_BLACK_HOLE_MASS[agn_log_mbh]
-    got = _f64_reference_in_fresh_process(agn_log_mbh)
+    got = _f64_reference_in_fresh_process()[repr(agn_log_mbh)]
     failures = []
     for key in ("rest_sed_sum", "rest_sed_0", "rest_sed_mid", "rest_sed_last", "photometry"):
         try:

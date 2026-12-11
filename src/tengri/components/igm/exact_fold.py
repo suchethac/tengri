@@ -33,6 +33,7 @@ from typing import NamedTuple
 
 import numpy as np
 
+from tengri.utils.band_projection import BandSpec, project_bands
 from tengri.utils.physics_constants import LYMAN_LIMIT_AA
 
 __all__ = ["SubbandFold", "subband_fold", "subband_fold_table"]
@@ -51,10 +52,19 @@ class SubbandFold(NamedTuple):
         screen multiplying it must be evaluated. NaN for bands the IGM cannot
         reach (their node is the bare one) and the bare node wherever the IGM
         removes a chunk entirely.
+    phi : ndarray, same shape
+        The folded sub-band integral itself, ``int_k S T_IGM T_b w / int T_b w``:
+        linear in the template, so it has a native-slope sibling of its own (#3541).
+        NaN for bands the IGM cannot reach.
+    num_rest : ndarray, same shape
+        The folded rest-frame numerator ``int_k lambda_rest S T_IGM T_b w / int T_b w``
+        [Angstrom], linear in the template. NaN for bands the IGM cannot reach.
     """
 
     ratio: np.ndarray
     nodes_rest: np.ndarray
+    phi: np.ndarray
+    num_rest: np.ndarray
 
 
 def _transmission(igm_model, wave_rest, z):
@@ -72,11 +82,13 @@ def _transmission(igm_model, wave_rest, z):
 
 
 def _transmission_table(igm_model, wave_rest, z_grid):
-    """:func:`_transmission` on every z node, one jitted ``vmap`` over z.
+    """:func:`_transmission` on every z node, one chunked ``vmap`` over z.
 
-    Batching the z axis replaces ``n_z`` eager op-by-op evaluations with one
-    compiled call. Each row equals :func:`_transmission` at that node to
-    floating-point roundoff.
+    Batching the z axis replaces ``n_z`` eager op-by-op evaluations with
+    compiled calls. Each row equals :func:`_transmission` at that node to
+    floating-point roundoff. The z axis is mapped in chunks of
+    :func:`~tengri.utils.batching.vmap_chunked` so the peak transient stays
+    bounded (#3153).
 
     Parameters
     ----------
@@ -92,10 +104,10 @@ def _transmission_table(igm_model, wave_rest, z_grid):
     ndarray, shape (n_z, n_wave)
         IGM transmission [dimensionless, 0-1], float64.
     """
-    import jax
     import jax.numpy as jnp
 
     from tengri.components.igm import igm_absorption
+    from tengri.utils.batching import vmap_chunked
 
     wave_rest_j = jnp.asarray(wave_rest, dtype=jnp.float64)
 
@@ -104,7 +116,7 @@ def _transmission_table(igm_model, wave_rest, z_grid):
             wave_rest_j * (1.0 + z), z, igm_patchy=False, igm_model=igm_model, use_dla=False
         )
 
-    table = jax.jit(jax.vmap(_one))(jnp.asarray(z_grid, dtype=jnp.float64))
+    table = vmap_chunked(_one)(jnp.asarray(z_grid, dtype=jnp.float64))
     return np.asarray(table, dtype=np.float64)
 
 
@@ -170,13 +182,10 @@ def _host_inputs(ssp_data, filters):
 
 def subband_fold(
     ssp_data,
-    filters,
+    bands,
     z,
     *,
     igm_model,
-    n_subbands,
-    lyc_gate,
-    convention,
     transmission=None,
     wave_rest=None,
     templates_T=None,
@@ -188,19 +197,15 @@ def subband_fold(
     ----------
     ssp_data : SSPData
         Template grid, ``ssp_flux`` shape ``(n_met, n_age, n_wave)`` [erg/s/Hz/Msun].
-    filters : sequence of (wave, trans) pairs
-        Filter curves, observed frame [Angstrom], [dimensionless].
+    bands : BandSpec
+        The spec of the table the ratio multiplies: filter curves (observed frame
+        [Angstrom], [dimensionless]), bandpass weight, base sub-band count ``K`` (without
+        the extra chunk the Lyman gate adds) and whether that table carries the forced
+        Lyman-limit edge (``K + 1`` chunks).
     z : float
         Redshift [dimensionless].
     igm_model : str
         Transmission law passed to :func:`igm_absorption`.
-    n_subbands : int
-        Base sub-band count ``K`` of the table the ratio multiplies (without
-        the extra chunk ``lyc_gate`` adds).
-    lyc_gate : bool
-        Whether that table carries the forced Lyman-limit edge (``K + 1`` chunks).
-    convention : FilterConvention
-        Bandpass weight of that table.
     transmission : array_like, shape (n_wave,), optional
         IGM transmission on ``ssp_data.ssp_wave`` at ``z`` [dimensionless]. When
         None it is evaluated here; :func:`subband_fold_table` passes precomputed
@@ -221,8 +226,8 @@ def subband_fold(
         integral is zero (no flux either way) and exactly one for filters the
         IGM cannot reach.
     """
-    from tengri.utils.grid_interp import preintegrate_transposed
-
+    filters = list(zip(*bands.filters, strict=True))
+    n_subbands, lyc_gate, convention = bands.subbands, bands.lyc_gate, bands.convention
     if wave_rest is None or templates_T is None or filter_arrays is None:
         wave_rest, templates_T, filter_arrays = _host_inputs(ssp_data, filters)
     filter_waves = [fw for fw, _ in filter_arrays]
@@ -233,13 +238,15 @@ def subband_fold(
     shape = (*lead, len(filters), n_chunks)
     ratio = np.ones(shape, dtype=np.float64)
     nodes = np.full(shape, np.nan, dtype=np.float64)
+    phi = np.full(shape, np.nan, dtype=np.float64)
+    num_rest = np.full(shape, np.nan, dtype=np.float64)
     if transmission is None:
         transmission = _transmission(igm_model, wave_rest, z)
     else:
         transmission = np.asarray(transmission, dtype=np.float64)
     reached = _absorbed_filters(transmission, wave_rest, z, filter_waves)
     if not reached:
-        return SubbandFold(ratio, nodes)
+        return SubbandFold(ratio, nodes, phi, num_rest)
 
     # Only the SSP nodes the reached filters' quadratures read are multiplied
     # and stacked (#2769): everything outside the slice is never indexed, so the
@@ -252,32 +259,30 @@ def subband_fold(
     # partition, so one quadrature over a stacked template axis yields both. The
     # stack is a single concatenate of the sliced rows (bare columns, then folded).
     stacked_T = np.concatenate([src_T_sl, src_T_sl * transmission_sl[:, None]], axis=1)
-    grid = preintegrate_transposed(
-        stacked_T,
-        (2, *lead),
-        wave_sl,
-        [filter_waves[i] for i in reached],
-        [filter_trans[i] for i in reached],
-        z,
-        1.0,  # dl_cm: constant factor of both integrals, cancels in the ratio
-        axes=(),  # runtime interpolation axes; unused by the sub-band outputs
-        taylor=False,
-        n_subbands=n_subbands,
+    spec = BandSpec(
+        filters=([filter_waves[i] for i in reached], [filter_trans[i] for i in reached]),
         convention=convention,
+        n_subbands=n_subbands,
         lyc_gate=lyc_gate,
     )
+    # dl_cm stays 1: a constant factor of both integrals, it cancels in the ratio.
+    grid = project_bands(stacked_T, wave_sl, spec, z, grid_dims=(2, *lead))
     sub_phot = np.asarray(grid.subband_phot, dtype=np.float64)
     sub_nodes = np.asarray(grid.subband_waves_rest, dtype=np.float64)
+    sub_num = np.asarray(grid.subband_num_rest, dtype=np.float64)
     bare, folded = sub_phot[0], sub_phot[1]
     bare_nodes, folded_nodes = sub_nodes[0], sub_nodes[1]
     ratio[..., reached, :] = np.where(bare != 0.0, folded / np.where(bare != 0.0, bare, 1.0), 0.0)
     nodes[..., reached, :] = np.where(folded != 0.0, folded_nodes, bare_nodes)
-    return SubbandFold(ratio, nodes)
+    # The folded integrals are the linear objects: each is its own quadrature of the
+    # template, so the native-slope sibling is the same quadrature on S (#3541). The
+    # ratio to the bare integral is nonlinear in the flux and is not stored.
+    phi[..., reached, :] = folded
+    num_rest[..., reached, :] = sub_num[1]
+    return SubbandFold(ratio, nodes, phi, num_rest)
 
 
-def subband_fold_table(
-    ssp_data, filters, z_grid, *, igm_model, n_subbands, lyc_gate, convention
-) -> SubbandFold:
+def subband_fold_table(ssp_data, bands, z_grid, *, igm_model) -> SubbandFold:
     """:func:`subband_fold` on every node of a z grid, content-cached.
 
     The table is a build-time constant of (SSP grid, filters, z grid, partition,
@@ -287,7 +292,7 @@ def subband_fold_table(
 
     Parameters
     ----------
-    ssp_data, filters, igm_model, n_subbands, lyc_gate, convention
+    ssp_data, bands, igm_model
         As :func:`subband_fold`.
     z_grid : array_like, shape (n_z,)
         Redshift nodes of the z-table the ratio multiplies.
@@ -300,18 +305,22 @@ def subband_fold_table(
     from tengri.components.igm import _subband_cache
 
     z_grid = np.asarray(z_grid, dtype=np.float64)
-    key = _subband_cache.exact_fold_key(
-        ssp_data,
-        filters,
-        z_grid,
-        igm_model=igm_model,
-        n_subbands=n_subbands,
-        lyc_gate=lyc_gate,
-        convention=convention,
-    )
+    filters = list(zip(*bands.filters, strict=True))
+    key = _subband_cache.exact_fold_key(ssp_data, bands, z_grid, igm_model=igm_model)
     cached = _subband_cache.memo_get(key)
     if cached is None:
-        cached = _subband_cache.load(key, prefix=_subband_cache.EXACT_FOLD_PREFIX)
+        # (ratio, nodes) stacked on axis 0, then (n_z, n_met, n_age, n_filters, n_chunks).
+        cached = _subband_cache.load(
+            key,
+            prefix=_subband_cache.EXACT_FOLD_PREFIX,
+            expected_shape=(
+                len(SubbandFold._fields),
+                z_grid.size,
+                *np.shape(ssp_data.ssp_flux)[:-1],  # (n_met[, n_alpha], n_age)
+                len(filters),
+                None,
+            ),
+        )
         if cached is not None:
             _subband_cache.memo_put(key, cached)
     if cached is not None:
@@ -322,12 +331,9 @@ def subband_fold_table(
     folds = [
         subband_fold(
             ssp_data,
-            filters,
+            bands,
             float(z),
             igm_model=igm_model,
-            n_subbands=n_subbands,
-            lyc_gate=lyc_gate,
-            convention=convention,
             transmission=transmission_z,
             wave_rest=wave_rest,
             templates_T=templates_T,
@@ -335,8 +341,8 @@ def subband_fold_table(
         )
         for z, transmission_z in zip(z_grid, transmissions)
     ]
-    # One array on disk: (2, n_z, ...) = (ratio, nodes).
-    table = np.stack([np.stack([f.ratio for f in folds]), np.stack([f.nodes_rest for f in folds])])
+    # One array on disk: (4, n_z, ...) = (ratio, nodes, phi, num_rest).
+    table = np.stack([np.stack([getattr(f, name) for f in folds]) for name in SubbandFold._fields])
     _subband_cache.memo_put(key, table)
     _subband_cache.store(key, table, prefix=_subband_cache.EXACT_FOLD_PREFIX)
     return SubbandFold(*table)

@@ -9,7 +9,7 @@ energy-normalization for templates scaled by L_absorbed / L_bol at runtime,
 and a standard JIT lookup closure.
 
 Component-specific adapters (``components/dust/dust_emission_precompute.py``,
-``components/agn/skirtor_precompute.py``, etc.) should call these functions
+etc.) should call these functions
 rather than talk to ``preintegrate_grid`` directly, so their shapes remain
 consistent under the Precompute Protocol.
 """
@@ -24,6 +24,7 @@ import jax
 import numpy as np
 
 from tengri.config.exceptions import DeadPrecomputeAxisWarning
+from tengri.utils.filter_convention import FilterConvention
 from tengri.utils.grid_interp import (
     PreintegratedGrid,
     PreintegratedLines,
@@ -222,6 +223,8 @@ def precompute_template_photometry(
     dl_cm: float = 1.0,
     energy_normalize: bool = True,
     units: str = "lnu",
+    *,
+    convention: FilterConvention,
 ) -> PreintegratedGrid:
     """Preintegrate any template grid through photometric filters.
 
@@ -281,6 +284,7 @@ def precompute_template_photometry(
         dl_cm=dl_cm,
         axes=tuple(np.asarray(ax) for ax in axes),
         energy_normalize=energy_normalize,
+        convention=convention,
     )
 
 

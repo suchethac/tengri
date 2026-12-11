@@ -54,6 +54,8 @@ ALLOWED_TOP_LEVEL: frozenset[str] = frozenset(
         "Spectroscopy",
         "NoiseModel",
         "LineList",
+        # ── Emission-line treatment on Observation (#3606) ──────────
+        "LineTreatment",
         # ── Catalog fitting — the astronomer-facing noun (#1317) ────
         "Catalog",
         # ── Spatial profile components ──────────────────────────────
@@ -164,13 +166,19 @@ ALLOWED_TOP_LEVEL: frozenset[str] = frozenset(
         "list_agn_blocks",
         "list_agn_models",
         "list_all",
+        "list_approx_configs",
         "list_components",
         "list_dust_emission_models",
         "list_dust_laws",
         "list_dust_models",
         "list_filter_conventions",
         "list_filters",
+        "list_foreground_laws",
+        "list_imfs",
+        "list_instruments",
+        "list_presets",
         "list_registered_filters",
+        "list_spatial_models",
         "list_synthetic_bands",
         "load_alma_band",
         "load_custom_filter",

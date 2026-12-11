@@ -85,12 +85,17 @@ class TestBackendInitialization:
 
     def test_backend_precomputes_edges(self, synthesizer_backend):
         """Edges precomputed for all 6 axes."""
-        assert hasattr(synthesizer_backend, "_edges_mass")
-        assert hasattr(synthesizer_backend, "_edges_edd")
-        assert hasattr(synthesizer_backend, "_edges_cos")
-        assert hasattr(synthesizer_backend, "_edges_met")
-        assert hasattr(synthesizer_backend, "_edges_ionU")
-        assert hasattr(synthesizer_backend, "_edges_nH")
+        grid = synthesizer_backend.grid
+        axes = {
+            "_edges_mass": grid.mass_axis,
+            "_edges_edd": grid.eddington_axis,
+            "_edges_cos": grid.cosine_axis,
+            "_edges_met": grid.metallicity_axis,
+            "_edges_ionU": grid.logU_axis,
+            "_edges_nH": grid.logn_axis,
+        }
+        for attr, axis in axes.items():
+            assert getattr(synthesizer_backend, attr).shape == (len(axis) + 1,), attr
 
 
 class TestPrediction:
@@ -134,7 +139,7 @@ class TestPrediction:
             log_nH=4.0,
             log_qh=53.0,
         )
-        assert_non_negative(lum, name="lum")
+        assert_non_negative(10.0**lum, name="lum")
 
     def test_predict_respects_escape_fraction(self, synthesizer_backend):
         """Escape fraction reduces luminosities."""
@@ -297,7 +302,11 @@ class TestNebularSpectrumUnifiedAGNParity:
         backend = SynthesizerNLRBackend(nebular_grid_path)
         wave = jnp.linspace(1000.0, 10000.0, 2000)
         l_nu = backend.predict_agn_nebular_spectrum(
-            wave, l_bol_erg=1e46, covering_fraction=0.1, log_eddington=0.0, log_metallicity=-2.0
+            wave,
+            log10_l_bol_erg=46.0,
+            covering_fraction=0.1,
+            log_eddington=0.0,
+            log_metallicity=-2.0,
         )
         chex.assert_shape(l_nu, (2000,))
         assert jnp.all(jnp.isfinite(l_nu))
@@ -312,7 +321,11 @@ class TestNebularSpectrumUnifiedAGNParity:
         backend = SynthesizerNLRBackend(nebular_grid_path)
         wave = jnp.linspace(1000.0, 10000.0, 6000)
         l_nu = backend.predict_agn_nebular_spectrum(
-            wave, l_bol_erg=1e46, covering_fraction=0.1, log_eddington=0.0, log_metallicity=-2.0
+            wave,
+            log10_l_bol_erg=46.0,
+            covering_fraction=0.1,
+            log_eddington=0.0,
+            log_metallicity=-2.0,
         )
 
         def peak(w0, half=15.0):
@@ -331,8 +344,10 @@ class TestNebularSpectrumUnifiedAGNParity:
         @jax.jit
         def predict(lbol):
             return backend.predict_agn_nebular_spectrum(
-                wave, l_bol_erg=lbol, covering_fraction=0.1
+                wave, log10_l_bol_erg=jnp.log10(lbol), covering_fraction=0.1
             )
 
-        eager = backend.predict_agn_nebular_spectrum(wave, l_bol_erg=1e46, covering_fraction=0.1)
+        eager = backend.predict_agn_nebular_spectrum(
+            wave, log10_l_bol_erg=46.0, covering_fraction=0.1
+        )
         assert jnp.allclose(eager, predict(1e46))

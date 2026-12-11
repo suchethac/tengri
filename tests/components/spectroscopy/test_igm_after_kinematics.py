@@ -117,6 +117,19 @@ def _edge_steepness(wave_obs: np.ndarray, flux: np.ndarray, z: float) -> float:
     return float(np.max(np.abs(np.diff(flux[edge]))))
 
 
+def _away_from_model_ends(wave_rest: np.ndarray, *sigmas_kms: float) -> np.ndarray:
+    """Pixels at least six combined kernel widths inside both ends of the model grid.
+
+    The fixture's model grid ends where the observed window ends. Beyond its last node
+    the model is zero for the point path, as for point sampling, while the numpy reference
+    mirrors the spectrum there, so the two differ at the end pixels by construction
+    (measured: 0.11-0.20 of peak at the first or last pixel, 6e-5 to 3.4e-4 inside).
+    """
+    reach = 6.0 * float(np.sqrt(sum(s * s for s in sigmas_kms))) / _C_KMS
+    u = np.log(np.asarray(wave_rest))
+    return (u > u[0] + reach) & (u < u[-1] - reach)
+
+
 # ── (a) tengri's actual order vs. an independent numpy physical-order reference ──
 
 
@@ -184,7 +197,8 @@ def test_matches_physical_order_numpy_reference(igm_model, z, sigma_v, sigma_ins
     )
 
     peak = np.max(flux_physical)
-    max_diff = np.max(np.abs(flux_tengri - flux_physical))
+    inside = _away_from_model_ends(np.asarray(wave_rest), sigma_v, sigma_inst_kms)
+    max_diff = np.max(np.abs(flux_tengri - flux_physical)[inside])
     assert max_diff / peak < 1e-3, (igm_model, z, sigma_v, sigma_inst_kms, max_diff / peak)
 
     jump_tengri = _edge_steepness(np.asarray(wave_obs), flux_tengri, z)
@@ -388,7 +402,7 @@ def test_hbeta_width_unchanged_with_igm_on():
         )
         merged = base.spec.merge_observation_params(sigma_v_kms=Uniform(0.0, 2000.0))
         model = SEDModel(merged, ssp, observation=obs)
-    sigma_gas = float(model.spec.get_distribution("neb_eline_sigma_kms").value)
+    sigma_gas = float(model.spec.get_distribution("eline_sigma_kms").value)
     p0 = dict(model.spec.sample(jax.random.PRNGKey(1)))
     p0["sfh_dpl_log_total_mass"] = jnp.asarray(10.0)
     p0["dust_tau_bc"] = jnp.asarray(0.0)
@@ -410,7 +424,9 @@ def test_hbeta_width_unchanged_with_igm_on():
 # ── (e) cross-path agreement with IGM on, incl. the LUT and banded paths ──
 
 
-def _build_igm_model(ssp, wave_obs, z, *, resolution=None, resolution_matrix=None, approx=None):
+def _build_igm_model(
+    ssp, wave_obs, z, *, resolution=None, resolution_matrix=None, approx=None, sigma_v=None
+):
     spec = Spectroscopy(
         wave_obs=wave_obs,
         resolution=resolution,
@@ -428,10 +444,10 @@ def _build_igm_model(ssp, wave_obs, z, *, resolution=None, resolution_matrix=Non
             neb={"type": "none"},
             igm={"type": "inoue14"},
             redshift=Fixed(z),
-            approx=approx,
         )
-        merged = base.spec.merge_observation_params(sigma_v_kms=Uniform(0.0, 2000.0))
-        return SEDModel(merged, ssp, observation=obs)
+        sigma_prior = Uniform(0.0, 2000.0) if sigma_v is None else Fixed(sigma_v)
+        merged = base.spec.merge_observation_params(sigma_v_kms=sigma_prior)
+        return SEDModel(merged, ssp, observation=obs, approx=approx)
 
 
 def _params_for(model, sigma_v):
@@ -493,28 +509,48 @@ def test_banded_path_agrees_with_igm(sigma_v):
     chex.assert_trees_all_close(flux_eager, flux_pred, rtol=1e-10, atol=0.0)
 
 
-def test_spectrum_precomp_lut_agrees_at_zero_sigma_v():
-    """SpectrumPrecomp (the spectrum LUT path) applies no kinematic
-    broadening at all -- a documented, pre-existing limitation orthogonal to
-    #2589 (``src/tengri/forward/sed_model.py``, the ``spec_lut`` branch of
-    the compiled-kernel ``_impl``: "Velocity dispersion / LSF are not
-    applied on the per-pixel continuum LUT"). At sigma_v=0 there is no
-    kinematics to misorder against IGM, so the LUT must still agree with
-    the exact path; #2589 does not touch ``predict_spectrum_via_precomp``
-    and does not change this agreement.
+def test_spectrum_precomp_lut_agrees_under_igm_to_the_edge_bound():
+    """SpectrumPrecomp against the exact path with an IGM, blueward of Lyman-alpha (#3500).
+
+    The point pixels need a kernel of at least 20 km/s for the table to serve them, so
+    sigma_v = 150 is fixed on both. Both paths apply the IGM after the kernel. On this
+    10 Angstrom grid they differ inside the grid interval that holds a transmission edge
+    (the exact path interpolates the product, the table multiplies the interpolants):
+    measured 1.03e-2 of peak next to 912 and 1216 Angstrom, 1.4e-4 in the median. The
+    bound was 1e-6 when both sides sampled the same nodes with no kernel.
     """
     from tengri import SpectrumPrecomp
 
     ssp = _ssp_or_skip(_MILES_BARE)
     z = 3.0
     wave_obs = jnp.linspace(900.0 * (1 + z), 1300.0 * (1 + z), 200)
-    model_exact = _build_igm_model(ssp, wave_obs, z, resolution=None)
-    model_lut = _build_igm_model(ssp, wave_obs, z, resolution=None, approx=SpectrumPrecomp())
-    p = _params_for(model_exact, 0.0)
+    model_exact = _build_igm_model(ssp, wave_obs, z, resolution=None, sigma_v=150.0)
+    with pytest.warns(UserWarning, match="reaches below rest Lyman-alpha"):
+        model_lut = SEDModel(
+            model_exact.spec, ssp, observation=model_exact.observation, approx=SpectrumPrecomp()
+        )
+    assert model_lut._approx.get("spectrum_precomp")
+    # approx="auto" keeps such a spectrum on the exact path.
+    assert not model_lut._spectrum_lut_serves_exactly(model_lut.observation)
+    p = dict(model_exact.spec.sample(jax.random.PRNGKey(11)))
+    p["sfh_dpl_log_total_mass"] = jnp.asarray(10.0)
+    p["dust_tau_bc"] = jnp.asarray(0.0)
+    p["dust_tau_diff"] = jnp.asarray(0.0)
 
-    flux_exact = model_exact.predict_spectrum(p)
-    flux_lut = model_lut.predict_spectrum(p)
-    chex.assert_trees_all_close(flux_exact, flux_lut, rtol=1e-6, atol=0.0)
+    flux_exact = np.asarray(model_exact.predict_spectrum(p))
+    flux_lut = np.asarray(model_lut.predict_spectrum(p))
+    of_peak = np.abs(flux_lut - flux_exact) / np.max(np.abs(flux_exact))
+    assert np.max(of_peak) < 1.3e-2
+    assert np.median(of_peak) < 3e-4
+
+
+def test_igm_edge_gate_is_off_redward_of_lyman_alpha():
+    """Redward of Lyman-alpha the transmission is unity and the gate does not fire."""
+    ssp = _ssp_or_skip(_MILES_BARE)
+    z = 3.0
+    wave_obs = jnp.linspace(1300.0 * (1 + z), 1700.0 * (1 + z), 50)
+    model = _build_igm_model(ssp, wave_obs, z, resolution=None, sigma_v=150.0)
+    assert not model._igm_edge_in_spectrum(model.observation)
 
 
 # ── (f) mutation: restore IGM-before-kinematics ──
@@ -583,26 +619,30 @@ def test_mutation_igm_before_kinematics_would_fail(tmp_path):
     src_path = Path("src/tengri/observation/observation.py")
     original_text = src_path.read_text()
 
-    # The rest-grid pass sits in the window-aware block (#2832): target that whole block,
-    # from the window computation through the IGM multiply, and fold the IGM in first.
+    # Fold the IGM into the stellar group before the lattice applies the dispersion.
     mutated_text = original_text.replace(
-        "        window = (\n"
-        "            None if window_z is None "
-        "else rest_grid_observed_window(wave_rest, wave_obs, window_z)\n"
-        "        )\n"
-        "        if window is None:\n"
-        "            sed_stellar_v = broaden_velocity_only("
-        "sed_stellar_rest, wave_rest, sigma_v_kms, n_bins)\n"
-        "        else:\n"
-        "            sed_stellar_v = broaden_velocity_only_window(\n"
-        "                sed_stellar_rest, wave_rest, sigma_v_kms, n_bins, *window\n"
-        "            )\n"
-        "        sed_stellar = sed_stellar_v * igm_trans\n"
-        "        sed_instrument_only = sed_instrument_only_rest * igm_trans\n",
-        "        sed_stellar = broaden_velocity_only(\n"
-        "            sed_stellar_rest * igm_trans, wave_rest, sigma_v_kms, n_bins\n"
-        "        )\n"
-        "        sed_instrument_only = sed_instrument_only_rest * igm_trans\n",
+        "            flux = compute_spectrum_lattice_lsf(\n"
+        "                sed_stellar_rest,\n"
+        "                wave_rest,\n"
+        "                wave_obs,\n"
+        "                redshift,\n"
+        "                dl_cm,\n"
+        "                resolution=resolution_scaled,\n"
+        "                span=span,\n"
+        "                sigma_lib_kms=sigma_lib_kms,\n"
+        "                sigma_v_kms=sigma_v_kms,\n"
+        "                igm_rest=igm_trans,\n",
+        "            flux = compute_spectrum_lattice_lsf(\n"
+        "                sed_stellar_rest * igm_trans,\n"
+        "                wave_rest,\n"
+        "                wave_obs,\n"
+        "                redshift,\n"
+        "                dl_cm,\n"
+        "                resolution=resolution_scaled,\n"
+        "                span=span,\n"
+        "                sigma_lib_kms=sigma_lib_kms,\n"
+        "                sigma_v_kms=sigma_v_kms,\n"
+        "                igm_rest=None,\n",
         1,
     )
     assert mutated_text != original_text, "mutation target string not found -- update this test"
@@ -646,7 +686,8 @@ def test_mutation_igm_before_kinematics_would_fail(tmp_path):
         )
     )
     peak = np.max(flux_physical)
-    max_diff = np.max(np.abs(flux_mutated - flux_physical))
+    inside = _away_from_model_ends(np.asarray(wave_rest), sigma_v, sigma_inst_kms)
+    max_diff = np.max(np.abs(flux_mutated - flux_physical)[inside])
     jump_tengri = _edge_steepness(np.asarray(wave_obs), flux_mutated, z)
     jump_physical = _edge_steepness(np.asarray(wave_obs), flux_physical, z)
 

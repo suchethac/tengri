@@ -290,8 +290,7 @@ class SEDModelState:
     This is the kernel-layer seam: ``hybrid``, ``compositional``, and ``exact``
     builders accept ``state: SEDModelState`` instead of the full ``SEDModel``
     instance. Built once at ``SEDModel.__init__`` and updated immutably via
-    ``dataclasses.replace`` when ``precompute_spectroscopy`` /
-    ``precompute_ztable`` are called.
+    ``dataclasses.replace``.
 
     Future ``SpatialModelState`` and composed ``SpatialSEDModelState`` will
     follow the same pattern for spatially-resolved SED fitting.

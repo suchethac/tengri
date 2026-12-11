@@ -18,6 +18,8 @@ class TestDIGShortCircuit:
         call_count = {"n": 0}
 
         class _FakeBackend:
+            trained_log_u = None  # no trained logU range declared (#3683)
+
             def predict_nebular_sed(self, **kwargs):
                 call_count["n"] += 1
                 return jnp.zeros(100)
@@ -36,7 +38,7 @@ class TestDIGShortCircuit:
             neb_logU=-3.0,
             neb_dig_frac=0.0,  # Python float — should short-circuit
             neb_dig_delta_logU=-1.0,
-            line_sigma_aa=50.0,
+            line_sigma_kms=3000,
         )
         assert call_count["n"] == 1, (
             f"DIG forward pass called {call_count['n']} times with neb_dig_frac=0.0; "
@@ -48,6 +50,8 @@ class TestDIGShortCircuit:
         call_count = {"n": 0}
 
         class _FakeBackend:
+            trained_log_u = None  # no trained logU range declared (#3683)
+
             def predict_nebular_sed(self, **kwargs):
                 call_count["n"] += 1
                 return jnp.zeros(100)
@@ -66,7 +70,7 @@ class TestDIGShortCircuit:
             neb_logU=-3.0,
             neb_dig_frac=0.0,
             neb_dig_delta_logU=-1.0,
-            line_sigma_aa=50.0,
+            line_sigma_kms=3000,
             dig_active=False,  # Explicit build-time decision
         )
         assert call_count["n"] == 1, (
@@ -79,6 +83,8 @@ class TestDIGShortCircuit:
         call_count = {"n": 0}
 
         class _FakeBackend:
+            trained_log_u = None  # no trained logU range declared (#3683)
+
             def predict_nebular_sed(self, **kwargs):
                 call_count["n"] += 1
                 return jnp.zeros(100)
@@ -97,7 +103,7 @@ class TestDIGShortCircuit:
             neb_logU=-3.0,
             neb_dig_frac=0.0,  # Python float is 0.0
             neb_dig_delta_logU=-1.0,
-            line_sigma_aa=50.0,
+            line_sigma_kms=3000,
             dig_active=True,  # Force both evaluations
         )
         assert call_count["n"] == 2, (

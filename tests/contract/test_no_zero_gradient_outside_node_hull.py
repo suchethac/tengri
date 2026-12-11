@@ -267,6 +267,11 @@ PHYSICAL_ROWS: tuple[tuple[str, str, str, tuple[float, float], float, str], ...]
 #: or could not be traced.
 CENSUS: dict[str, str] = {
     "components/stellar/component.py": "fitted-fixed (z-table, numerical gap 0.001 in z)",
+    "components/stellar/sps/met_pchip.py": (
+        "fitted-ok (log Z read; the declared met_logzsol prior, -3.85 to -1.65 in log Z, sits "
+        "inside every shipped grid's hull, -4.0 to -1.22 or wider; held at the hull by a "
+        "where, which keeps the one-sided slope)"
+    ),
     "components/_z_response.py": "fitted-fixed (z-table read, extrapolate flag)",
     "components/_term_response.py": "fitted-fixed (redshift table read)",
     "components/radio/component.py": (
@@ -295,24 +300,7 @@ CENSUS: dict[str, str] = {
         "the sightline reuses each library's own inclination rule, NK0_mean_1p's cos gap "
         "registered as GRID_SUPPORT nenkova_agnfitter, Fritz psy extended)"
     ),
-    "components/agn/cat3d_precompute.py": "fitted-ok (cos 6.1e-17 vs prior 0)",
-    "components/agn/cat3d_wind_lowfwd_precompute.py": "fitted-ok (cos 6.1e-17 vs prior 0)",
     "components/agn/silva04.py": "fitted-ok",
-    "components/agn/silva04_precompute.py": "fitted-ok",
-    "components/agn/nenkova_agnfitter_precompute.py": (
-        "fitted-physical-registered (GRID_SUPPORT nenkova_agnfitter, gap 1.0 spacing)"
-    ),
-    "components/agn/nenkova_agnfitter_2p_precompute.py": "fitted-ok",
-    "components/agn/nenkova_agnfitter_3p_precompute.py": "fitted-ok",
-    "components/agn/skirtor_agnfitter_precompute.py": "fitted-ok",
-    "components/agn/skirtor_agnfitter_1p_precompute.py": "fitted-ok",
-    "components/agn/skirtor_agnfitter_2p_precompute.py": "fitted-ok",
-    "components/agn/_template_power_table.py": (
-        "fitted-ok (read_at_fixed_axes: the Fixed-axis read of the power-weighted tables "
-        "above, on the same tables, axes and hulls as their full lookups)"
-    ),
-    "components/agn/skirtor_precompute.py": "fitted-ok (triweight, grid over prior)",
-    "components/agn/disc_precompute.py": "fitted-ok by construction (axes over prior)",
     "components/agn/disc.py": "fitted-physical-registered (GRID_SUPPORT relagn, gap 6.3 spacings)",
     "components/agn/torus.py": "fitted-ok (agn_tau hull = prior)",
     "components/agn/blocks/torus_library_transmission.py": (
@@ -323,7 +311,6 @@ CENSUS: dict[str, str] = {
     "components/agn/blocks/composable_precompute.py": "fitted-ok by construction",
     "components/agn/agn_nebular.py": "unknown (6-D grid file not identified)",
     "components/nebular/agn_nebular.py": "unknown (6-D grid file not identified)",
-    "components/nebular/feltre_precompute.py": "fitted-ok",
     "components/nebular/mappings_shock_precompute.py": (
         "fitted-ok (jnp.clip upstream; velocity/density inside hull)",
     ),
@@ -339,7 +326,6 @@ CENSUS: dict[str, str] = {
         "build since #2970, so the (Z, U) reads never see a query beyond the hull)"
     ),
     "components/nebular/mappings_photo.py": "fitted-ok",
-    "components/_collapsed_lookup.py": "fitted-ok by construction (axes over prior)",
     "components/dust/wg00.py": "fitted-physical-registered (GRID_SUPPORT wg00, gap 1.0 spacing)",
     "components/dust/dust_emission_precompute.py": (
         "fitted-ok (GRID_SUPPORT registered); log_ltir derived"

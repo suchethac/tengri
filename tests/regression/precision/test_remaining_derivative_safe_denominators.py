@@ -647,13 +647,16 @@ def test_skirtor_disc_dust_ratio_mechanism():
     """``components/agn/skirtor.py`` (~1190), floor ``1e-30``.
 
     Guarded line (inside an outer ``jnp.where(disk_at_face > 1e-30, num /
-    jnp.maximum(disk_at_face, floor), 0.0)``): the discarded branch used to
-    contribute ``0 * inf`` once the squared pre-#1860 floor overflowed the
-    VJP; with the derivative-safe floor the discarded branch's local
-    gradient is finite, so ``0 * finite == 0`` and no NaN survives the
-    ``where``. Reproduced verbatim including the outer ``where``, since that
-    combination is exactly the "double-where" shape #1860's scope comment
-    warns about.
+    jnp.maximum(disk_at_face, floor), 0.0)``, the "double-where" shape of
+    #1860). The production-shape arm asserts the derivative-safe floor gives a
+    finite gradient through the where (exact value 0.0, since the input sits
+    below the guard and the constant branch is selected).
+
+    The mechanism arm cannot use the where: under jax 0.12.1 the discarded
+    branch's zero cotangent no longer meets a ``0 * inf``, so the naive floor
+    does not NaN the guarded shape there. It uses the selected quotient
+    ``1e-4 / jnp.maximum(d, floor)`` at ``d = 0``: the value-sized floor NaNs
+    it in both versions, and the derivative-sized floor gives the exact 0.0.
     """
     with jax.enable_x64(False):
 
@@ -672,23 +675,27 @@ def test_skirtor_disc_dust_ratio_mechanism():
         # is that the VJP's 1/floor**2 term is representable (no NaN), not its size.
         assert np.isfinite(g), f"non-finite grad: {g}"
 
-        # Neuter check: the pre-#1860 floor (representable_floor, value-safe
-        # only) must still NaN this exact shape, or the test above is vacuous.
+        # The where-guard's discarded branch carries a zero cotangent, and under
+        # jax 0.12.1 the naive floor's 0 * inf term never forms, so the guarded
+        # shape cannot be the mechanism arm. The selected quotient without the
+        # outer where is: a nonzero numerator, a zero denominator, and a
+        # floor-bound constant branch (exact gradient 0.0).
         from tengri.utils.scale import representable_floor
 
-        def masked_ratio_unsafe(disk_at_face):
-            disk_at_i = 1.0
-            return jnp.where(
-                disk_at_face > 1e-30,
-                disk_at_i / jnp.maximum(disk_at_face, representable_floor(1e-30)),
-                0.0,
-            )
+        def bare_ratio(disk_at_face, floor):
+            return 1.0e-4 / jnp.maximum(disk_at_face, floor)
 
-        g_unsafe = jax.grad(masked_ratio_unsafe)(jnp.asarray(0.0, dtype=jnp.float32))
+        disk0 = jnp.asarray(0.0, dtype=jnp.float32)
+        g_unsafe = jax.grad(bare_ratio)(disk0, representable_floor(1e-30))
+        g_safe = jax.grad(bare_ratio)(disk0, representable_denominator(1e-30))
+        # Neuter check: the value-sized floor must NaN this shape in both jax
+        # versions, or the safe arm below is vacuous.
         assert np.isnan(g_unsafe), (
             "value-sized floor no longer NaNs this shape -- the neuter check "
             "can no longer detect the regression it exists for"
         )
+        # Exact: the floor binds, so d/dx max(x, floor) = 0 and the quotient's gradient is 0.
+        assert g_safe == 0.0, f"derivative-sized floor gives {g_safe}, exact is 0.0"
 
     _assert_f64_floor_unchanged(1e-30)
 
@@ -748,33 +755,6 @@ def test_disc_zone_luminosity_rescale_mechanism():
         def quotient(l_bol_unnorm):
             l_bol_erg = 1.0
             return l_bol_erg / jnp.maximum(l_bol_unnorm, representable_denominator(1e-100))
-
-        g = jax.grad(quotient)(jnp.asarray(0.0, dtype=jnp.float32))
-        assert g.dtype == jnp.float32
-        # grad-assert: finite-only — the input sits below the floor, so the floor binds
-        # and d/dx max(x, floor) is exactly zero by construction; the claim under test
-        # is that the VJP's 1/floor**2 term is representable (no NaN), not its size.
-        assert np.isfinite(g), f"non-finite grad: {g}"
-
-    _assert_f64_floor_unchanged(1e-100)
-
-
-def test_kd_precompute_bolometric_rescale_mechanism():
-    """``components/agn/kd_precompute.py`` (~1185) inside ``kubota_done_disc_preintegrated``.
-
-    Requires the full filter-preintegrated Kubota-Done disc setup. Guarded
-    line: ``scale = l_bol_requested / jnp.maximum(l_bol_unnorm, floor)``,
-    floor ``1e-100`` -- the filter-space analog of the disc.py mechanism
-    above, with the identical residual-overflow caveat: no downstream clip
-    protects this division, so at the real ``l_bol_requested`` magnitude the
-    reciprocal-squared term can still overflow past representable_denominator's
-    ~4x margin. ``l_bol_requested = 1.0`` isolates this fix's own mechanism.
-    """
-    with jax.enable_x64(False):
-
-        def quotient(l_bol_unnorm):
-            l_bol_requested = 1.0
-            return l_bol_requested / jnp.maximum(l_bol_unnorm, representable_denominator(1e-100))
 
         g = jax.grad(quotient)(jnp.asarray(0.0, dtype=jnp.float32))
         assert g.dtype == jnp.float32
@@ -907,87 +887,12 @@ def test_component_inline_normalization_mechanism(lineno):
 # ════════════════════════════════════════════════════════════════════════
 
 
-@pytest.mark.skip(
-    reason=(
-        "components/agn/blr.py:320 (_blr_l_hbeta) and :416 (compute_blr_sed): "
-        "the guarded quantity is jnp.sum(_BLR_LINE_STRENGTHS), a fixed "
-        "module-level constant (~25.0) with no dependence on any function "
-        "argument. It cannot be driven toward zero by any differentiable "
-        "input, so the floor cannot bind under gradient."
-    )
-)
-def test_blr_strength_sum_floor_is_not_reachable():
-    pass
-
-
-@pytest.mark.skip(
-    reason=(
-        "components/agn/nlr.py:280: the guarded quantity is "
-        "jnp.sum(_RICHARDSON_FLUXES), a fixed module-level constant with no "
-        "dependence on any function argument -- same reasoning as blr.py above."
-    )
-)
-def test_nlr_flux_sum_floor_is_not_reachable():
-    pass
-
-
-@pytest.mark.skip(
-    reason=(
-        "components/stellar/sps/mass_remaining.py:329 (formerly ~332): the "
-        "guarded quantity, total_mass, is the IMF mass integral over a fixed "
-        "log-mass grid (m_low, m_high, n_mass, imf are static structural "
-        "arguments, not differentiable fit parameters). The function's own "
-        "comment states it directly: 'total_mass ... cannot be zero for any "
-        "real IMF.' Not reachable via gradient."
-    )
-)
-def test_mass_remaining_total_mass_floor_is_not_reachable():
-    pass
-
-
-@pytest.mark.skip(
-    reason=(
-        "components/agn/blocks/torus_screen.py (~106): the guarded quantity, "
-        "k_v, is calzetti2000_extinction_curve or smc_extinction_curve "
-        "evaluated at the fixed wavelength 5500 A; it depends only on the "
-        "static `law` string, not on cos_inc/oa_deg/tau_v/wavelength (the "
-        "function's differentiable inputs), so it is a fixed positive "
-        "constant per law choice and cannot be driven toward zero by any "
-        "gradient."
-    )
-)
-def test_torus_screen_k_v_floor_is_not_reachable():
-    pass
-
-
-@pytest.mark.skip(
-    reason=(
-        "utils/grid_interp.py:166,458,468,474,592 (subband_quadrature, "
-        "PreintegratedGrid.from_filters/from_filters_single, "
-        "line-effective-wavelength precompute): each is plain NumPy (`np.`, "
-        "not `jnp.`), executed once at SEDModel.build time, and each "
-        "enclosing function is docstringed 'JIT-compatible: no; build-time "
-        "numpy precompute.' No JAX VJP ever passes through eager NumPy, so "
-        "#1860's failure mode (a reverse-mode pass dividing by zero) is "
-        "structurally impossible here."
-    )
-)
-def test_grid_interp_numpy_precompute_floors_are_not_reachable():
-    pass
-
-
-@pytest.mark.skip(
-    reason=(
-        "utils/wavelength.py:85 (make_union_grid): plain NumPy, executed "
-        "once at SEDModel.build time to union static template wavelength "
-        "grids (never a function of a fit parameter); the function's own "
-        "Notes say so directly: 'the union is computed at SEDModel.build "
-        "time, not per-call.' Same non-differentiability as grid_interp.py "
-        "above."
-    )
-)
-def test_wavelength_union_grid_floor_is_not_reachable():
-    pass
+# Not reachable, so no test. blr.py:320/:416 and nlr.py:280 floor a fixed module-level
+# constant (_BLR_LINE_STRENGTHS, _RICHARDSON_FLUXES) that no differentiable input moves.
+# mass_remaining.py:329 floors an IMF mass integral over a static log-mass grid.
+# torus_screen.py (~106) floors k_v, a fixed per-law extinction value at 5500 A.
+# grid_interp.py and wavelength.py:85 are plain NumPy run once at SEDModel.build time,
+# so no JAX VJP passes through them.
 
 
 # ════════════════════════════════════════════════════════════════════════

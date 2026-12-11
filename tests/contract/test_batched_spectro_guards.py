@@ -25,7 +25,6 @@ from tengri import (
     SEDModel,
     Spectroscopy,
     Uniform,
-    WavePrecomp,
 )
 from tengri.forward.batched_spectrum import (
     check_template_model,
@@ -173,10 +172,8 @@ def test_photometry_filter_count_mismatch_is_refused(synthetic_ssp, n_data):
         phot_flux=np.ones(n_data) * 1e-30,
         phot_err=np.ones(n_data) * 1e-31,
     )
-    [(spec, _, _)] = build_spectro_batches([rec], model=template)
-    assert spec.n_filt == n_data
     with pytest.raises(ValueError, match=f"{n_data} photometric filters but the template has 4"):
-        batched_log_likelihood(template, spec)
+        build_spectro_batches([rec], model=template)
 
 
 def test_photometry_bucket_matches_the_template_filter_count(synthetic_ssp):
@@ -184,6 +181,7 @@ def test_photometry_bucket_matches_the_template_filter_count(synthetic_ssp):
     template = _phot_template(synthetic_ssp, wave, 4)
     rec = _record_for(wave, phot_flux=np.ones(4) * 1e-30, phot_err=np.ones(4) * 1e-31)
     [(spec, batch, _)] = build_spectro_batches([rec], model=template)
+    assert spec.n_filt == 4
     loglik = batched_log_likelihood(template, spec)
     assert np.isfinite(float(loglik({_MASS: jnp.asarray(10.0)}, batch.galaxy(0))))
 
@@ -200,13 +198,6 @@ def _refusal_cases(ssp):
         wavelengths=jnp.array([6564.61]),
     )
     return {
-        "catalog_z_range": lambda: _model(
-            ssp,
-            wave,
-            redshift=Uniform(0.05, 0.5),
-            spectro_kw={"resolution": 1000.0},
-            kw={"approx": WavePrecomp(catalog_z_range=(0.05, 0.5))},
-        ),
         "covariance": lambda: _model(
             ssp, wave, spectro_kw={"resolution": 1000.0, "covariance": jnp.eye(100) * 1e-3}
         ),
@@ -222,12 +213,19 @@ def _refusal_cases(ssp):
 
 @pytest.mark.parametrize(
     "case",
-    ["catalog_z_range", "covariance", "student_t_noise", "calibration_floor", "line_fluxes"],
+    ["covariance", "student_t_noise", "calibration_floor", "line_fluxes"],
 )
 def test_template_with_unsupported_setting_is_refused(synthetic_ssp, case):
     template = _refusal_cases(synthetic_ssp)[case]()
     with pytest.raises(ValueError):
         check_template_model(template)
+
+
+def test_template_covariance_refusal_names_the_per_galaxy_leaf(synthetic_ssp):
+    template = _refusal_cases(synthetic_ssp)["covariance"]()
+    with pytest.raises(ValueError, match="template model carries a spectral covariance") as err:
+        check_template_model(template)
+    assert "give every record its BandedMatrix" in str(err.value)
 
 
 def test_plain_free_redshift_template_is_accepted(synthetic_ssp):
@@ -305,22 +303,92 @@ def test_chunk_size_must_be_a_positive_integer(synthetic_ssp, bad):
 
 
 def test_chunk_size_splits_the_bucket_into_vmapped_chunks(synthetic_ssp, monkeypatch):
-    """chunk_size must reach the vmap: three galaxies in chunks of one run three calls."""
+    """chunk_size must reach the vmap: three galaxies in chunks of one run three calls.
+
+    The chunk program is jitted and cached (#3247), so the Python chunk functions run
+    only while tracing: three equal-shape chunks share one trace. The count is taken
+    on the program calls, one per chunk, which is what chunk_size controls.
+    """
     import tengri.inference.batched_spectro as module
 
     mock = _mock_catalog(synthetic_ssp)
     template = _free_z_model(synthetic_ssp, mock[0]["wave"], _banded(mock[0]["wave"]))
     batches = build_spectro_batches([_record(g) for g in mock], quantum=420, model=template)
     calls = []
-    original = module._fit_chunk
+    real_chunk_program = module._chunk_program
 
-    def counting(*args, **kwargs):
-        calls.append(int(args[1].z.shape[0]))
-        return original(*args, **kwargs)
+    def counting_chunk_program(model, spec, options):
+        program = real_chunk_program(model, spec, options)
 
-    monkeypatch.setattr(module, "_fit_chunk", counting)
+        def counting(batch, init, tables):
+            calls.append(int(batch.z.shape[0]))
+            return program(batch, init, tables)
+
+        return counting
+
+    monkeypatch.setattr(module, "_chunk_program", counting_chunk_program)
     fit_spectra_map_vmap(template, batches, n_steps=2, chunk_size=1)
     assert calls == [1, 1, 1]
     calls.clear()
     fit_spectra_map_vmap(template, batches, n_steps=2)
     assert calls == [3]
+
+
+def test_chunk_size_none_maps_the_whole_bucket_in_one_call(synthetic_ssp, monkeypatch):
+    """Documented contract: chunk_size=None is one whole-bucket call, handled in this module."""
+    import tengri.inference.batched_spectro as module
+
+    mock = _mock_catalog(synthetic_ssp)
+    template = _free_z_model(synthetic_ssp, mock[0]["wave"], _banded(mock[0]["wave"]))
+    batches = build_spectro_batches([_record(g) for g in mock], quantum=420, model=template)
+    calls = []
+    real_chunk_program = module._chunk_program
+
+    def counting_chunk_program(model, spec, options):
+        program = real_chunk_program(model, spec, options)
+
+        def counting(batch, init, tables):
+            calls.append(int(batch.z.shape[0]))
+            return program(batch, init, tables)
+
+        return counting
+
+    monkeypatch.setattr(module, "_chunk_program", counting_chunk_program)
+    none_fit = fit_spectra_map_vmap(template, batches, n_steps=2, chunk_size=None)
+    assert calls == [3]
+    np.testing.assert_allclose(
+        np.asarray(none_fit["nlp"]),
+        np.asarray(fit_spectra_map_vmap(template, batches, n_steps=2)["nlp"]),
+        rtol=1e-9,
+    )
+
+
+# ── A banded template refuses records without the banded operator ─────────
+
+
+def _banded_template(ssp, wave):
+    """Template whose spectroscopy carries the banded resolution operator."""
+    return _model(ssp, wave, spectro_kw={"resolution": _R_BANDED, **_banded(wave)})
+
+
+@pytest.mark.parametrize("kind", ["scalar", "per_pixel"])
+def test_banded_template_refuses_records_without_the_banded_operator(synthetic_ssp, kind):
+    wave = _grid(300, 4000.0, 7000.0)
+    template = _banded_template(synthetic_ssp, wave)
+    if kind == "scalar":
+        resolution = _R_BANDED
+    else:
+        resolution = np.full(wave.size, _R_BANDED)
+    with pytest.raises(ValueError, match="the template's resolution is banded") as err:
+        build_spectro_batches([_record_for(wave, resolution=resolution)], model=template)
+    assert "gaussian_resolution_bands" in str(err.value)
+
+
+def test_banded_template_accepts_records_with_the_banded_operator(synthetic_ssp):
+    wave = _grid(300, 4000.0, 7000.0)
+    template = _banded_template(synthetic_ssp, wave)
+    operator = _banded(wave)["resolution_matrix"]
+    [(spec, _, _)] = build_spectro_batches(
+        [_record_for(wave, resolution=operator)], model=template
+    )
+    assert spec.grid_kind == "banded"

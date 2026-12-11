@@ -100,6 +100,7 @@ from tengri.observation.filters.synthetic import (
 )
 from tengri.observation.photometry import FilterCurve
 from tengri.registry import _RegistryTable
+from tengri.utils.atomic_io import atomic_path
 from tengri.utils.physics_constants import C_AA
 
 # Speed of light (legacy alias for backward compatibility)
@@ -240,6 +241,10 @@ _FACILITY_FROM_PREFIX: dict[str, str] = {
     # Millimeter.
     "planck": "Planck",
     "spt": "SPT",
+    # Radio.
+    "vla": "VLA",
+    "meerkat": "MeerKAT",
+    "lofar": "LOFAR",
 }
 
 
@@ -469,7 +474,8 @@ def _svo_name_to_key() -> dict[str, str]:
 def _save_filter(filepath: Path, wave: np.ndarray, trans: np.ndarray) -> None:
     """Write wavelength and transmission columns to a two-column text file."""
     header = "# Wavelength(Angstrom)  Transmission"
-    np.savetxt(str(filepath), np.column_stack([wave, trans]), header=header, fmt="%.6e")
+    with atomic_path(filepath) as tmp:
+        np.savetxt(tmp, np.column_stack([wave, trans]), header=header, fmt="%.6e")
 
 
 def _sanitize_filter_curve(wave: np.ndarray, trans: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -485,17 +491,6 @@ def _sanitize_filter_curve(wave: np.ndarray, trans: np.ndarray) -> tuple[np.ndar
     from tengri.observation.filters.custom import _sanitize_filter_curve as _sanitize
 
     return _sanitize(wave, trans)
-
-
-def _load_filter_file(filepath: Path) -> tuple[np.ndarray, np.ndarray]:
-    """Read and return wavelength and transmission columns from a text file."""
-    data = np.loadtxt(str(filepath))
-    if data.ndim != 2 or data.shape[1] < 2:
-        raise ValueError(
-            f"Filter file {filepath} must have at least 2 columns "
-            f"(wavelength, transmission). Got shape {data.shape}."
-        )
-    return _sanitize_filter_curve(data[:, 0], data[:, 1])
 
 
 def _fetch_from_svo(svo_id: str, short_name: str | None = None) -> tuple[np.ndarray, np.ndarray]:
@@ -1332,6 +1327,7 @@ def suggest(
 # ── Re-export custom filter functions ──────────────────────────────
 
 from tengri.observation.filters.custom import (
+    _load_filter_file,
     list_registered_filters,
     load_filter_from_dsps_file,
     load_filter_from_dsps_transmission_curve,

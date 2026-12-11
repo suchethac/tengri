@@ -203,6 +203,8 @@ _CANONICAL_UNITS: dict[str, str] = {
     "age_weights": "Msun",
     "age_weights_surviving": "Msun",
     "log_stellar_mass_scale": "dex",
+    "stellar_alpha_bracket_index": "",
+    "stellar_alpha_bracket_fraction": "",
     # Stellar, ionizing rate + SFH grid + chemistry history
     "nion": "photons/s",
     "log_nion": "dex",
@@ -269,7 +271,7 @@ _CANONICAL_UNITS: dict[str, str] = {
     "lyc_fdust": "",
     "lyc_fesc": "",
     "log_L_agn_bol": "dex",
-    "log_L_agn_los": "dex",
+    "log_L_agn_direct_los": "dex",
     "dust_attenuation_factor": "",
     "sed_dust_attenuated": "erg/s/Hz",
     "sed_dust_ir": "erg/s/Hz",
@@ -284,12 +286,15 @@ _CANONICAL_UNITS: dict[str, str] = {
     "log_L_agn_torus_los": "dex",
     "log_L_agn_polar_dust": "dex",
     "log_L_agn_polar_dust_los": "dex",
+    "agn_torus_frac_effective": "",
+    "agn_ir_frac_saturated": "",
+    "log_agn_ir_frac_window_host": "dex",
     "log_L_agn_absorbed": "dex",
     "log_L_agn_bol_ionizing": "dex",
     "agn_adaf_mdot": "",
     "log_L_agn_adaf_accretion": "dex",
     "L_agn_bol_lsun": "Lsun",
-    "L_agn_los_lsun": "Lsun",
+    "L_agn_direct_los_lsun": "Lsun",
     "L_agn_disc_lsun": "Lsun",
     "L_agn_disc_los_lsun": "Lsun",
     "L_agn_torus_lsun": "Lsun",
@@ -387,6 +392,9 @@ _CANONICAL_UNITS: dict[str, str] = {
     # Shock (MAPPINGS path)
     "shock_log_lhalpha": "dex",
     "neb_log_no": "dex",
+    # DIG mass fraction whose query was held at Cue's trained logU edge (#3683)
+    "neb_dig_clamped_frac": "",
+    "neb_logU_clamped": "",
     # Spatial, 2D surface-brightness profile + the (x, y) kpc grid
     # underlying it. Published by spatial components (Sersic, Exponential,
     # FlatSlab, …). See architecture spec §3.3.
@@ -706,6 +714,7 @@ def slice_params_for_component(
     # StellarSEDComponent owns ("sfh_", "met_", "chem_")). Normalize to
     # tuple so downstream logic handles one shape only.
     prefixes = (prefix,) if isinstance(prefix, str) else tuple(prefix)
+    prefixes += tuple(getattr(component, "extra_parameter_prefixes", ()))
     if "" in prefixes or len(prefixes) == 0:
         raise ValueError(
             f"Component {component.name!r} declares an empty parameter_prefix. "

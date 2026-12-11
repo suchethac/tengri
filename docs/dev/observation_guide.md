@@ -325,8 +325,9 @@ stellar velocity dispersion:
   `sqrt(sigma_line^2 + sigma_inst^2)` and does not move with `sigma_v_kms`.
 - **Nebular and shock emission lines** (continuum and lines together):
   the instrument kernel only, `sigma_eff = sigma_inst(lambda)`. Lines are
-  painted at their own intrinsic width (`neb_eline_sigma_kms`) when the
-  rest-frame SED is built; they were never broadened by the SSP library
+  painted at their own intrinsic width (`eline_sigma_kms`, or
+  `eline_sigma_kms_<group>` for a named kinematic group of the observation; default
+  100 km/s) when the rest-frame SED is built; they were never broadened by the SSP library
   and do not share `sigma_v_kms`. This matches Prospector's convention
   (Johnson et al. 2021, ApJS, 254, 22): lines added with their own
   width, after the continuum's instrumental smoothing.
@@ -497,7 +498,8 @@ spec_config = Spectroscopy.nirspec_prism(
     wave_obs,
     eline_marginalize=True,
     eline_wavelengths=custom_lines,
-    eline_prior_sigma=50.0,        # prior width on line amplitudes (default: 100.0)
+    # prior width on line amplitudes (default: 100.0) lives on the line treatment:
+    # Observation(spectroscopy=spec_config, line_treatment=LineTreatment(prior_sigma=50.0))
 )
 ```
 
@@ -1138,7 +1140,7 @@ Frozen dataclass. Declares the spectroscopic instrument.
 | `calibration_order` | `int`                             | `0`      | Chebyshev calibration polynomial order (0 = disabled)   |
 | `eline_marginalize` | `bool`                            | `False`  | Analytically marginalize emission line amplitudes       |
 | `eline_wavelengths` | `jnp.ndarray` or `None`           | `None`   | Custom emission line wavelengths (rest-frame Angstrom)  |
-| `eline_prior_sigma` | `float`                           | `100.0`  | Prior width on emission line amplitudes                 |
+| `LineTreatment.prior_sigma` | `float`                   | `100.0`  | Prior width on emission line amplitudes                 |
 
 **Properties:**
 

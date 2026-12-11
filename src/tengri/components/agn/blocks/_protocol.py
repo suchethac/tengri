@@ -72,6 +72,7 @@ strings (static); the dispatched callables are pure JAX.
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from typing import Literal
 
 import jax.numpy as jnp
@@ -86,7 +87,10 @@ __all__ = [
     "DISC_SPLIT_BLOCKS",
     "DISC_STATE_BLOCKS",
     "LINE_ENERGY_BLOCKS",
+    "SPECTRAL_EDGE_BLOCKS",
+    "TORUS_ANISOTROPY_BLOCKS",
     "BlockCategory",
+    "BlockTemplates",
     "collect_block_templates",
     "disc_emits_xray",
     "register_agn_block",
@@ -94,6 +98,8 @@ __all__ = [
     "register_disc_split",
     "register_disc_state",
     "register_line_energy",
+    "register_spectral_edges",
+    "register_torus_anisotropy",
     "resolve_agn_block",
 ]
 
@@ -152,6 +158,22 @@ DISC_STATE_BLOCKS: dict[str, Callable] = {}
 # closed form. A disc with no corona registers nothing: the runner treats it as all disc.
 DISC_SPLIT_BLOCKS: dict[str, Callable] = {}
 
+# Library anisotropy of a torus block: torus name -> callable
+# ``fn(templates, dtype, **params) -> log10(a(mu) / a_bar)`` [dex], the torus power along the
+# model's sightline over its sphere mean (``_torus_inclination.log10_anisotropy``). A torus whose
+# library keeps its flux ratio between sightlines registers it here, so the energy ledger takes
+# the angle-integrated torus power as the sightline power minus this; a torus that registers
+# nothing carries the same power along every sightline.
+TORUS_ANISOTROPY_BLOCKS: dict[str, Callable] = {}
+
+# Spectral edges of a block: (category, name) -> zero-argument callable returning the
+# wavelengths [Angstrom] where the block's spectrum is discontinuous (a band cut, a template's
+# first or last node, a tabulated curve's domain). A fixed-grid integral is first order across a
+# discontinuity and second order once a node sits on each side of it, so the energy ledger puts a
+# node pair at every registered edge of the selected blocks. Host floats; structural (they do not
+# depend on fitted parameters).
+SPECTRAL_EDGE_BLOCKS: dict[tuple[str, str], Callable[[], tuple[float, ...]]] = {}
+
 # Cross-block normalization policies (``agn_norm``). Single source of truth
 # shared by the runner (``compose_l_nu``) and the grammar validator
 # (``parameters/groups.py``) so the two can never drift, the repo's recurring
@@ -165,7 +187,9 @@ AGN_NORM_POLICIES: dict[str, str] = {
     ),
     "conserving": (
         "Disc debited by the reprocessed fraction so disc(1-f)+torus(f) "
-        "conserves L_bol for every torus. Reproduces the monolithic models."
+        "conserves L_bol for every torus. Reproduces the monolithic models. "
+        "A GRAHSP disc with its GRAHSP lines is debited from its recipe share "
+        "instead: disc (s - t) L_bol, lines (1 - s) L_bol, torus t L_bol."
     ),
     "independent": (
         "Each component on its own luminosity scale; no cross-block energy "
@@ -235,7 +259,7 @@ def register_agn_block(
     --------
     >>> @register_agn_block(
     ...     "torus",
-    ...     "grahsp",
+    ...     "example_torus",
     ...     citation="Nenkova et al. 2008",
     ...     short_doc="Clumpy toroidal dust model",
     ... )
@@ -417,6 +441,76 @@ def register_disc_split(name: str) -> Callable:
     return decorator
 
 
+def register_torus_anisotropy(name: str) -> Callable:
+    """Decorator factory: register the library anisotropy of a torus block.
+
+    Parameters
+    ----------
+    name : str
+        Torus block name; the block must be registered separately with
+        :func:`register_agn_block`.
+
+    Returns
+    -------
+    decorator : callable
+        Registers ``fn(templates, dtype, **params) -> log10(a/a_bar)`` [dex], the block's torus
+        power along ``agn_cos_inc`` over its angle-integrated power, and returns it unchanged.
+
+    Raises
+    ------
+    ValueError
+        If ``name`` already has a registered anisotropy.
+
+    Notes
+    -----
+    **JIT-compatible**: not applicable -- registration only; the registered function must be
+    pure ``jnp`` and traceable.
+    """
+
+    def decorator(fn: Callable) -> Callable:
+        if name in TORUS_ANISOTROPY_BLOCKS:
+            raise ValueError(f"Torus anisotropy {name!r} is already registered.")
+        TORUS_ANISOTROPY_BLOCKS[name] = fn
+        return fn
+
+    return decorator
+
+
+def register_spectral_edges(category: BlockCategory, name: str) -> Callable:
+    """Decorator factory: register where a block's spectrum is discontinuous.
+
+    Parameters
+    ----------
+    category : str
+        Block category.
+    name : str
+        Block name; the block must be registered separately with :func:`register_agn_block`.
+
+    Returns
+    -------
+    decorator : callable
+        Registers ``fn() -> tuple[float, ...]``, the edge wavelengths [Angstrom], and returns
+        it unchanged.
+
+    Raises
+    ------
+    ValueError
+        If ``(category, name)`` already has registered edges.
+
+    Notes
+    -----
+    **JIT-compatible**: not applicable -- registration and host values only.
+    """
+
+    def decorator(fn: Callable) -> Callable:
+        if (category, name) in SPECTRAL_EDGE_BLOCKS:
+            raise ValueError(f"Spectral edges {category}/{name!r} are already registered.")
+        SPECTRAL_EDGE_BLOCKS[(category, name)] = fn
+        return fn
+
+    return decorator
+
+
 def disc_emits_xray(name: str) -> bool:
     """Whether a registered disc block's template carries its own hot corona.
 
@@ -439,7 +533,30 @@ def disc_emits_xray(name: str) -> bool:
     return bool(AGN_BLOCK_META.get(("disc", name), {}).get("emits_xray", False))
 
 
-def collect_block_templates(recipe: dict[str, str]) -> dict[str, object]:
+@dataclass(frozen=True)
+class BlockTemplates:
+    """The outcome of :func:`collect_block_templates`: the libraries and the refusals.
+
+    Attributes
+    ----------
+    templates : dict
+        Maps ``"<category>/<name>"`` to that block's template pytree.
+    declines : tuple of (str, str)
+        One ``("template_loader:<category>/<name>", reason)`` pair per loader that
+        could not read its data file. The block then falls back to its on-disk load.
+    """
+
+    templates: dict[str, object] = field(default_factory=dict)
+    declines: tuple[tuple[str, str], ...] = ()
+
+
+#: Exceptions a template loader raises when its data file is missing or unreadable
+#: (``FileNotFoundError`` from the data locator, ``OSError`` from ``h5py.File``). Any
+#: other exception is a bug in the loader and propagates.
+_MISSING_DATA_ERRORS = (OSError,)
+
+
+def collect_block_templates(recipe: dict[str, str]) -> BlockTemplates:
     """Load the template libraries a block recipe needs, outside any trace.
 
     Parameters
@@ -451,9 +568,10 @@ def collect_block_templates(recipe: dict[str, str]) -> dict[str, object]:
 
     Returns
     -------
-    dict
-        Maps ``"<category>/<name>"`` to that block's template pytree. Blocks
-        that declare no loader are absent. Empty if nothing needs threading.
+    BlockTemplates
+        ``templates`` maps ``"<category>/<name>"`` to each block's template pytree;
+        blocks that declare no loader, or whose loader returned None, are absent.
+        ``declines`` records every loader whose data file was missing or unreadable.
 
     Notes
     -----
@@ -461,20 +579,23 @@ def collect_block_templates(recipe: dict[str, str]) -> dict[str, object]:
     must happen *before* tracing so the arrays can be passed in as
     arguments. Calling it inside a trace defeats its entire purpose.
 
-    A loader that raises (missing data file, unreadable grid) is skipped
-    rather than propagated: the block will then fall back to its own
+    A loader that raises ``OSError`` (missing data file, unreadable grid) is
+    declined rather than propagated: the block will then fall back to its own
     on-disk load and merely bake, which is slow but still correct. Failing
     the whole model build here would turn a performance regression into an
-    outage.
+    outage. Any other exception propagates.
     """
     templates: dict[str, object] = {}
+    declines: list[tuple[str, str]] = []
     for category, name in recipe.items():
         loader = AGN_BLOCK_TEMPLATE_LOADERS.get((category, name))
         if loader is None:
             continue
+        key = f"{category}/{name}"
         try:
             bundle = loader()
-        except Exception:
+        except _MISSING_DATA_ERRORS as exc:
+            declines.append((f"template_loader:{key}", f"{key} template library: {exc}"))
             continue
         # A loader may legitimately return None when its library is absent in a
         # given install (e.g. the v2 SKIRTOR grid has no separate disc column,
@@ -482,8 +603,8 @@ def collect_block_templates(recipe: dict[str, str]) -> dict[str, object]:
         # in the dict that reads as "threaded" to anything doing a membership
         # test, so leave it out entirely.
         if bundle is not None:
-            templates[f"{category}/{name}"] = bundle
-    return templates
+            templates[key] = bundle
+    return BlockTemplates(templates=templates, declines=tuple(declines))
 
 
 def resolve_agn_block(category: BlockCategory, name: str) -> Callable:

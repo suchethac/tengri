@@ -141,6 +141,12 @@ def _shards(result: dict[str, str]) -> list[str]:
 CHEAP = ["physics", "regression-c"]
 DOCS = [
     "contract",
+    "contract-b",
+    "contract-c",
+    "contract-d",
+    "contract-e",
+    "contract-heavy",
+    "contract-redshift",
     "components",
     "regression-a1",
     "regression-a2",
@@ -149,6 +155,12 @@ DOCS = [
 ]
 EVERY = [
     "contract",
+    "contract-b",
+    "contract-c",
+    "contract-d",
+    "contract-e",
+    "contract-heavy",
+    "contract-redshift",
     "components",
     "regression-a1",
     "regression-a2",
@@ -399,7 +411,7 @@ def test_the_matrix_carries_what_the_test_job_reads(tmp_path):
     result = _run_gate(tmp_path, event="schedule")
     matrix = json.loads(result["shards"])
     assert list(matrix) == ["include"]
-    keys = {"shard", "paths", "bug_half", "nproc", "timeout", "cache_gb"}
+    keys = {"shard", "paths", "bug_half", "contract_part", "nproc", "timeout", "cache_gb"}
     for entry in matrix["include"]:
         assert set(entry) == keys, entry
     job = json.dumps(_workflow()["jobs"]["test"])
@@ -450,6 +462,14 @@ def test_the_cache_key_rotates_weekly():
 def test_a_bug_duration_ledger_change_runs_everything(tmp_path):
     """The ledger moves tests between the bug/ shards, so its edit forces the full run."""
     result = _run_gate(tmp_path, files=[_f("tools/ci_bug_durations.json")])
+    assert (result["scope"], result["needed"]) == ("all", "false"), result["_log"]
+    assert sorted(_shards(result)) == sorted(EVERY)
+
+
+@needs_tools
+def test_an_inference_duration_ledger_change_runs_everything(tmp_path):
+    """The ledger moves tests between the slow inference legs, so its edit forces the full run."""
+    result = _run_gate(tmp_path, files=[_f("tools/ci_inference_durations.json")])
     assert (result["scope"], result["needed"]) == ("all", "false"), result["_log"]
     assert sorted(_shards(result)) == sorted(EVERY)
 

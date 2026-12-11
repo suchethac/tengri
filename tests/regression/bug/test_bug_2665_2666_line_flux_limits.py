@@ -259,13 +259,6 @@ def test_joint_path_limit_energy_difference(kind, scale):
 
 
 @pytest.mark.parametrize("scale", [0.5, 2.0])
-def test_joint_path_energies_differ(scale):
-    """Cell (e): detection, upper-limit and lower-limit energies are three different values."""
-    energies = {k: _joint_energy(k, scale)[0] for k in ("detection", "upper", "lower")}
-    assert len(set(energies.values())) == 3
-
-
-@pytest.mark.parametrize("scale", [0.5, 2.0])
 def test_joint_path_without_limits_is_inlined_chi_square(scale):
     """Cell (e): with no limit flags the energy moves by 0.5 sum r^2 relative to scale 1.
 

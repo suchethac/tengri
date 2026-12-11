@@ -31,12 +31,11 @@ References
 
 from __future__ import annotations
 
-import math
-
 import jax.numpy as jnp
 from jax import Array
 
 from tengri.utils.host_array import device_table, host_array
+from tengri.utils.physics_constants import C_KM_S as _C_KMS, GAUSSIAN_FWHM_PER_SIGMA
 
 __all__ = [
     "AGN_TYPE_BL",
@@ -51,9 +50,8 @@ AGN_TYPE_SY2: int = 2
 AGN_TYPE_LINER: int = 3
 
 # Speed of light, km/s
-_C_KMS: float = 299792.458
 # FWHM-to-sigma conversion factor.
-_FWHM_TO_SIGMA = host_array(1.0 / (2.0 * (2.0 * math.log(2.0)) ** 0.5))  # 0-d, see #2271
+_FWHM_TO_SIGMA = host_array(1.0 / GAUSSIAN_FWHM_PER_SIGMA)  # 0-d, see #2271
 # Reference wavelength in nm (5100 Å).
 _LAMBDA_5100_NM: float = 510.0
 # H-beta to L(5100) ratios.
@@ -137,15 +135,15 @@ def gaussian_lines(
     l_broad = _HBETA_BROAD_RATIO * l_agn * a_lines
     l_narrow = _HBETA_NARROW_RATIO * l_agn * a_lines
     wave_nm = jnp.asarray(wave_nm)
-    line_wave_nm = jnp.asarray(line_wave_nm)
+    line_wave_nm = device_table(line_wave_nm)
     if agn_type == AGN_TYPE_BL:
         broad_total = _add_gaussians(
-            wave_nm, line_wave_nm, l_broad * jnp.asarray(line_broad), linewidth_kms
+            wave_nm, line_wave_nm, l_broad * device_table(line_broad), linewidth_kms
         )
         narrow_total = _add_gaussians(
             wave_nm,
             line_wave_nm,
-            l_narrow * jnp.asarray(line_narrow_sy2),
+            l_narrow * device_table(line_narrow_sy2),
             linewidth_kms,
         )
     elif agn_type == AGN_TYPE_SY2:
@@ -153,7 +151,7 @@ def gaussian_lines(
         narrow_total = _add_gaussians(
             wave_nm,
             line_wave_nm,
-            l_narrow * jnp.asarray(line_narrow_sy2),
+            l_narrow * device_table(line_narrow_sy2),
             linewidth_kms,
         )
     elif agn_type == AGN_TYPE_LINER:
@@ -161,7 +159,7 @@ def gaussian_lines(
         narrow_total = _add_gaussians(
             wave_nm,
             line_wave_nm,
-            l_narrow * jnp.asarray(line_narrow_liner),
+            l_narrow * device_table(line_narrow_liner),
             linewidth_kms,
         )
     else:
@@ -224,8 +222,8 @@ def feii_forest(
     l_broadlines = _HBETA_BROAD_RATIO * (l5100 / _LAMBDA_5100_NM) * a_lines
     interp = jnp.interp(
         wave_nm,
-        jnp.asarray(template_wave_nm),
-        jnp.asarray(template_lumin),
+        device_table(template_wave_nm),
+        device_table(template_lumin),
         left=0.0,
         right=0.0,
     )

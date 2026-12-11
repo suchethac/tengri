@@ -79,13 +79,13 @@ def _grid_reference_onsets(monkeypatch, approx):
     recorded = []
     original = SEDModel._line_igm_transmission
 
-    def record(self, params, line_wave_rest, z):
+    def record(self, params, line_wave_rest, z, kinematic_waves=None, **kwargs):
         frac = params.get("sfh_dpl_age_frac")
         # Only the build's concrete reference call; a traced evaluation has no value.
         concrete = not isinstance(frac, jax.core.Tracer) and not isinstance(z, jax.core.Tracer)
         if frac is not None and concrete:
             recorded.append((float(frac), float(z)))
-        return original(self, params, line_wave_rest, z)
+        return original(self, params, line_wave_rest, z, kinematic_waves=kinematic_waves, **kwargs)
 
     monkeypatch.setattr(SEDModel, "_line_igm_transmission", record)
     ssp = synthetic_ssp_wide()

@@ -11,12 +11,16 @@ Precomputation pipeline: fit all (metallicity, age) SSPs once, store in a
 table, and interpolate at inference time for rapid gradient evaluation.
 """
 
+from collections.abc import Mapping
+from types import MappingProxyType
+
 import jax
 import jax.numpy as jnp
 import numpy as np
 
 from tengri.components.lyc import LYMAN_LIMIT_AA, edge_trapezoid
 from tengri.components.nebular._constants import _C_AA, _H_PLANCK
+from tengri.config.exceptions import ConfigError
 from tengri.utils.host_array import host_array
 
 # numpy < 2.0 compat: numpy 2.0 removed `trapz`; numpy >= 1.26 provides `trapezoid`.
@@ -64,7 +68,7 @@ from tengri.utils.physics_constants import L_SUN as _LSUN
 #: of the key, so the young-only tables written under version 3 are never served.
 _IONSPEC_CACHE_VERSION = 4
 
-_IONSPEC_TABLE_CACHE: dict[tuple, dict] = {}
+_IONSPEC_TABLE_CACHE: dict[tuple, Mapping] = {}
 
 #: :func:`~tengri.components.lyc.edge_trapezoid` traced once per integrand shape. The
 #: table builder calls it from NumPy code, once per fitted bin and once per chunk of old
@@ -273,6 +277,40 @@ _LOG_H = np.log10(_H_PLANCK)
 _LN10 = np.log(10.0)
 
 
+def _power_integral(alpha: float, xmin: float, xmax: float) -> tuple[float, float]:
+    r"""Return ``R = (xmax**a - xmin**a) / a`` and ``d ln R / d a`` for a power-law integral.
+
+    Parameters
+    ----------
+    alpha : float
+        Power-law slope ``a`` [dimensionless].
+    xmin, xmax : float
+        Integration limits, ``0 < xmin < xmax`` [Å].
+
+    Returns
+    -------
+    ratio : float
+        ``R`` [Å^alpha]; the limit ``ln(xmax/xmin)`` is used at ``alpha == 0``.
+    dlog_ratio : float
+        ``d ln R / d a``; the limit ``(ln xmax + ln xmin)/2`` is used at ``alpha == 0``.
+
+    Notes
+    -----
+    The limits are the ``a -> 0`` expansion of ``R``. The switch is taken only when the
+    powers are equal in floating point (``denom == 0``), which covers ``a == 0`` and tiny
+    slopes whose powers round to 1. Every other slope is bit-identical to the unguarded
+    expression.
+    """
+    ln_xmin, ln_xmax = np.log(xmin), np.log(xmax)
+    x_max_alpha = xmax**alpha
+    x_min_alpha = xmin**alpha
+    denom = x_max_alpha - x_min_alpha
+    if denom == 0.0:
+        return ln_xmax - ln_xmin, 0.5 * (ln_xmax + ln_xmin)
+    dlog_ratio = (x_max_alpha * ln_xmax - x_min_alpha * ln_xmin) / denom - 1.0 / alpha
+    return denom / alpha, dlog_ratio
+
+
 def _fit_segment(
     seg_wave: np.ndarray,
     seg_flux: np.ndarray,
@@ -348,16 +386,13 @@ def _fit_segment(
     # Precompute constants used by both objective and gradient
     xmin = seg_wave[0]
     xmax = seg_wave[-1]
-    ln_xmin = np.log(xmin)
-    ln_xmax = np.log(xmax)
     n_data = len(seg_wave)
 
     def objective(params):
         alpha, b = params[0], params[1]
         pred = b + alpha * log_wave
-        x_max_alpha = xmax**alpha
-        x_min_alpha = xmin**alpha
-        log_Q_pred = b - _LOG_H + np.log10(np.abs((x_max_alpha - x_min_alpha) / alpha))
+        ratio, _ = _power_integral(alpha, xmin, xmax)
+        log_Q_pred = b - _LOG_H + np.log10(np.abs(ratio))
         term1 = 0.5 * np.sum((log_flux - pred) ** 2)
         term2 = 0.5 * n_data * (log_Q - log_Q_pred) ** 2
         return term1 + term2
@@ -366,12 +401,9 @@ def _fit_segment(
         # Analytical gradient: mirrors Cue's gradient_func_loglinear_analytical
         # (https://github.com/yi-jia-li/cue/blob/main/src/cue/utils.py).
         alpha, b = params[0], params[1]
-        x_max_alpha = xmax**alpha
-        x_min_alpha = xmin**alpha
-        denom = x_max_alpha - x_min_alpha
-        term_Q = b + np.log10(np.abs(denom / alpha)) - log_Q - _LOG_H
+        ratio, d_logQ_dα = _power_integral(alpha, xmin, xmax)
+        term_Q = b + np.log10(np.abs(ratio)) - log_Q - _LOG_H
         term_sum = b + alpha * log_wave - log_flux
-        d_logQ_dα = (x_max_alpha * ln_xmax - x_min_alpha * ln_xmin) / denom - 1.0 / alpha
         grad_slope = np.sum(term_sum * log_wave) + (n_data / _LN10) * term_Q * d_logQ_dα
         grad_norm = np.sum(term_sum) + n_data * term_Q
         return np.array([grad_slope, grad_norm])
@@ -447,6 +479,44 @@ HI_LIMIT = LYMAN_LIMIT_AA
 # Segment boundaries: [1, HeII, OII, HeI, HI]
 SEGMENT_EDGES = host_array([1.0, HEII_EDGE, OII_EDGE, HEI_EDGE, HI_LIMIT])
 
+
+def require_ionizing_coverage(ssp_wave, *, backend: str) -> None:
+    """Refuse an SSP wavelength axis with no point at or below the Lyman limit (#3444).
+
+    Parameters
+    ----------
+    ssp_wave : array_like, shape (n_wave,)
+        SSP wavelength axis [Angstrom].
+    backend : str
+        Name of the photoionized backend that asks, quoted in the error.
+
+    Raises
+    ------
+    ConfigError
+        If no wavelength is at or below ``HI_LIMIT`` [Angstrom]. Such a grid has no
+        ionizing spectrum, so the backend cannot predict nebular emission from it.
+
+    Notes
+    -----
+    The mask is the same ``wave <= HI_LIMIT`` the ionizing-table builder uses, so the
+    check and the builder cannot disagree. Pure NumPy, no JAX transform.
+    """
+    wave_axis = np.asarray(ssp_wave, dtype=np.float64)
+    if np.any(wave_axis <= HI_LIMIT):
+        return
+    raise ConfigError(
+        f"neb backend '{backend}' cannot use this SSP grid: its wavelength axis "
+        f"starts at {wave_axis.min():.6g} A, above the Lyman limit at {HI_LIMIT:.0f} A, "
+        "so it carries no ionizing spectrum from which to predict nebular emission. "
+        "A grid truncated above the limit is not a dark grid, so the build is refused.\n"
+        "\n"
+        "Fix (one of):\n"
+        "  1. Use an SSP grid whose wavelength axis extends below 912 A.\n"
+        "  2. Use a nebular backend that does not need the ionizing spectrum.\n"
+        "  3. Drop the nebular emission: neb={'type': 'none'}."
+    )
+
+
 # Cue-emulator range of the 7 ionizing-shape parameters, used to clip the
 # auto-derived (SSP-fit) ionspec coefficients so the Cue neural emulator is never
 # evaluated outside the range it was trained on.
@@ -483,6 +553,51 @@ _CLIP_RANGES = {
 IONSPEC_NAMES: tuple[str, ...] = tuple(_CLIP_RANGES)
 
 
+def straight_through_clip(x, lo, hi):
+    r"""Clip ``x`` to ``[lo, hi]`` with a straight-through gradient.
+
+    The value is ``clip(x, lo, hi)``; the gradient is the identity wherever ``x`` is
+    finite, so a parameter pushed past the edge keeps a signal. ``lo`` and ``hi`` may
+    be scalars or arrays that broadcast against ``x``.
+
+    Parameters
+    ----------
+    x : array_like
+        Value(s) to hold, in the caller's units.
+    lo, hi : float or array_like
+        Range bounds, in the same units, broadcastable against ``x``.
+
+    Returns
+    -------
+    jnp.ndarray
+        ``clip(x, lo, hi)`` in value, with the broadcast shape of ``x``, ``lo``, ``hi``.
+
+    Notes
+    -----
+    Trade-off: the value is flat beyond the edge but the gradient is the identity, so
+    a gradient-based sampler sees a slope the likelihood does not have there. A zero
+    gradient was rejected: it would leave a chain pushed out of range with no pull back
+    into the trained range. The ionizing-shape clamp (:func:`clamp_ionspec_straight_through`)
+    makes the same choice.
+
+    Non-finite input: ``+/-inf`` returns the bound (zero gradient); ``nan`` stays
+    ``nan``. A non-finite component carries neither a NaN nor a tangent into the finite
+    components. JIT, grad and vmap compatible.
+    """
+    x = jnp.asarray(x)
+    lo = jnp.asarray(lo, dtype=x.dtype)
+    hi = jnp.asarray(hi, dtype=x.dtype)
+    # Double-where: the straight-through arithmetic only ever sees finite input
+    # (``inf - inf`` is NaN, and a single outer ``where`` still differentiates that
+    # branch), and the non-finite branch is a constant for autodiff.
+    finite = jnp.isfinite(x)
+    x_safe = jnp.where(finite, x, 0.5 * (lo + hi))
+    clipped_safe = jnp.clip(x_safe, lo, hi)
+    through = jax.lax.stop_gradient(clipped_safe) + (x_safe - jax.lax.stop_gradient(x_safe))
+    bound = jax.lax.stop_gradient(jnp.clip(x, lo, hi))  # +/-inf -> bound, nan -> nan
+    return jnp.where(finite, through, bound)
+
+
 def clamp_ionspec_straight_through(i7):
     """Clamp a 7-vector of ionizing-shape parameters to the Cue training box.
 
@@ -513,16 +628,7 @@ def clamp_ionspec_straight_through(i7):
     x = jnp.asarray(i7)
     lo = jnp.asarray([_CLIP_RANGES[k][0] for k in IONSPEC_NAMES], dtype=x.dtype)
     hi = jnp.asarray([_CLIP_RANGES[k][1] for k in IONSPEC_NAMES], dtype=x.dtype)
-    # Double-where: the straight-through arithmetic only ever sees finite input
-    # (``inf - inf`` is NaN, and a single outer ``where`` still differentiates that
-    # branch), and the non-finite branch is a constant for autodiff, so a +/-inf or
-    # NaN component carries neither a NaN nor a tangent into the finite ones.
-    finite = jnp.isfinite(x)
-    x_safe = jnp.where(finite, x, 0.5 * (lo + hi))
-    clipped_safe = jnp.clip(x_safe, lo, hi)
-    through = jax.lax.stop_gradient(clipped_safe) + (x_safe - jax.lax.stop_gradient(x_safe))
-    bound = jax.lax.stop_gradient(jnp.clip(x, lo, hi))  # +/-inf -> bound, nan -> nan
-    return jnp.where(finite, through, bound)
+    return straight_through_clip(x, lo, hi)
 
 
 def fit_ionizing_spectrum(
@@ -924,13 +1030,30 @@ def _share_nearest_fit(
         logq[im, todo] = exact
 
 
+def _memoize_ionspec_table(key: tuple, table: dict) -> Mapping:
+    """Store ``table`` in the process memo as a read-only mapping and return it.
+
+    The memo is shared by every model built on the same SSP content, and callers
+    key their own bookkeeping on the identity of the entry, so the same object is
+    returned every time. It must therefore not be writable: the mapping refuses
+    assignment and the arrays are marked read-only. A caller that wants to change
+    a field copies first (``dict(table)``).
+    """
+    for value in table.values():
+        if isinstance(value, np.ndarray):
+            value.setflags(write=False)
+    frozen = MappingProxyType(table)
+    _IONSPEC_TABLE_CACHE[key] = frozen
+    return frozen
+
+
 def precompute_ionizing_params_table(
     ssp_wave: np.ndarray,
     ssp_flux: np.ndarray,
     ssp_lgmet: np.ndarray,
     ssp_log_age_yr: np.ndarray | None = None,
     max_log_age: float | None = None,
-) -> dict:
+) -> Mapping:
     """Precompute Cue ionizing parameters for a full SSP grid.
 
     Batch-fits piecewise power laws to (metallicity, age) SSP spectra. Bins up to
@@ -1020,8 +1143,7 @@ def precompute_ionizing_params_table(
         return cached
     disk_cached = _load_ionspec_disk(key)
     if disk_cached is not None:
-        _IONSPEC_TABLE_CACHE[key] = disk_cached
-        return disk_cached
+        return _memoize_ionspec_table(key, disk_cached)
 
     n_met, n_age, _ = ssp_flux.shape
     ionspec_table = np.zeros((n_met, n_age, 7))
@@ -1055,6 +1177,10 @@ def precompute_ionizing_params_table(
         fit_mask[im, chosen] = True
 
     fitted = np.zeros((n_met, n_age), dtype=bool)
+    # The ionizing slice depends on the wavelength axis alone, so it is formed once. Its
+    # reduction is empty only when the axis has no point at or below the Lyman limit; the
+    # backend refuses such a grid by name before it gets here (#3417).
+    ionizing_mask = wave_np <= HI_LIMIT
     with _single_thread_blas():
         for im in range(n_met):
             for ia in range(n_age):
@@ -1063,7 +1189,6 @@ def precompute_ionizing_params_table(
                 flux_np = np.asarray(ssp_flux[im, ia, :])
 
                 # Skip if no ionizing flux
-                ionizing_mask = wave_np <= HI_LIMIT
                 if np.max(flux_np[ionizing_mask]) <= 0:
                     continue
 
@@ -1106,9 +1231,8 @@ def precompute_ionizing_params_table(
         "n_met": n_met,
         "n_age": n_age,
     }
-    _IONSPEC_TABLE_CACHE[key] = result
     _store_ionspec_disk(key, result)
-    return result
+    return _memoize_ionspec_table(key, result)
 
 
 def _cell_fraction(target, grid, idx):
@@ -1129,6 +1253,21 @@ def _cell_fraction(target, grid, idx):
     return jnp.where(finite, frac, jnp.where(target == left, 0.0, 1.0))
 
 
+def _hold_nearest_photon(ionspec_col, logq_col):
+    """Replace each no-photon metallicity node by its nearest photon-bearing node (#3573).
+
+    ``ionspec_col`` (n_met, 7) and ``logq_col`` (n_met,) at one age. Ties go to the lower
+    node. A column with no photons has no real node to hold to, so every row takes row 0
+    (a sentinel row), which stays at the sentinel.
+    Index-based, so a NaN in a no-photon row is gathered away, never arithmetically mixed.
+    """
+    real = logq_col > _NO_IONIZING_LOG_Q
+    node = jnp.arange(logq_col.shape[0])
+    dist = jnp.where(real[None, :], jnp.abs(node[:, None] - node[None, :]), logq_col.shape[0])
+    src = jnp.argmin(dist, axis=1)
+    return ionspec_col[src], logq_col[src]
+
+
 def interpolate_ionizing_params(
     ionspec_table: jnp.ndarray,
     logqion_table: jnp.ndarray,
@@ -1137,10 +1276,11 @@ def interpolate_ionizing_params(
     log_z: float,
     log_age_yr: float,
 ) -> tuple[jnp.ndarray, float]:
-    """Bilinearly interpolate ionizing spectrum parameters at target (Z, age).
+    """Interpolate ionizing spectrum parameters at target (Z, age).
 
     Looks up precomputed ionizing parameters on the (metallicity, age) SSP grid
-    and returns bilinearly interpolated values at the target point.
+    and returns the interpolated values at the target point: linear in age,
+    PCHIP across metallicity.
 
     Parameters
     ----------
@@ -1168,14 +1308,22 @@ def interpolate_ionizing_params(
     Notes
     -----
     **JIT-compatible**: yes, all operations use ``jnp`` primitives with
-    searchsorted and linear interpolation.
+    searchsorted, linear interpolation and :func:`read_met`.
 
     **Clipping**: Target (log_z, log_age_yr) are clipped to grid bounds
     before interpolation to prevent extrapolation artifacts.
 
-    **Bilinear interpolation**: Uses 2×2 neighborhood of grid points,
-    with fractional weights (fz, fa) computed from target position within
-    the bracketing cell.
+    **Metallicity read** (#3560, #3573): before the age step, each of the two
+    bracketing age columns is held: every no-photon metallicity node (``logqion_table
+    <= -99``, zero shape row) takes the ``ionspec`` and ``logqion`` of its nearest
+    photon-bearing node at that age (ties to the lower node). The age step is linear,
+    and the metallicity read is one native-slope PCHIP over the held column, so no
+    sentinel enters a read. A column with no photons is kept at the sentinel. Held
+    values are gathered by index, so no NaN enters the forward value or its gradient.
+    On the shipped table (15 metallicity x 93 age nodes, 202 no-photon cells in 21
+    age columns) the hold changes the read of 220 (metallicity cell, age cell) pairs: those
+    whose 4-node stencil (``iz-1..iz+2``) reaches a no-photon node in either bracketing
+    column. Of these, 203 have a no-photon bracket node and 17 only a stencil end node.
 
     **Infinite grid edges** (#1001): SSP grids with an age-0 anchor bin
     carry ``log10(age) = -inf`` as the first age entry, making the first
@@ -1189,31 +1337,24 @@ def interpolate_ionizing_params(
 
     """
 
-    # Bilinear interpolation
+    # Local import: stellar/__init__ imports this module (circular at package load).
+    from tengri.components.stellar.sps.met_pchip import read_met
+
     log_z_c = jnp.clip(log_z, ssp_lgmet[0], ssp_lgmet[-1])
     log_age_c = jnp.clip(log_age_yr, ssp_log_age_yr[0], ssp_log_age_yr[-1])
 
-    iz = jnp.clip(jnp.searchsorted(ssp_lgmet, log_z_c) - 1, 0, len(ssp_lgmet) - 2)
     ia = jnp.clip(jnp.searchsorted(ssp_log_age_yr, log_age_c) - 1, 0, len(ssp_log_age_yr) - 2)
 
-    fz = _cell_fraction(log_z_c, ssp_lgmet, iz)
     fa = _cell_fraction(log_age_c, ssp_log_age_yr, ia)
 
-    # Bilinear for 7-vector
-    t00 = ionspec_table[iz, ia]
-    t01 = ionspec_table[iz, ia + 1]
-    t10 = ionspec_table[iz + 1, ia]
-    t11 = ionspec_table[iz + 1, ia + 1]
+    # Hold (#3573) each bracketing column, then the age step and the metallicity read.
+    ion_a, q_a = _hold_nearest_photon(ionspec_table[:, ia], logqion_table[:, ia])
+    ion_b, q_b = _hold_nearest_photon(ionspec_table[:, ia + 1], logqion_table[:, ia + 1])
+    col_ion = (1 - fa) * ion_a + fa * ion_b
+    col_q = (1 - fa) * q_a + fa * q_b
 
-    ionspec = (1 - fz) * (1 - fa) * t00 + (1 - fz) * fa * t01 + fz * (1 - fa) * t10 + fz * fa * t11
-
-    # Bilinear for scalar Q_H
-    q00 = logqion_table[iz, ia]
-    q01 = logqion_table[iz, ia + 1]
-    q10 = logqion_table[iz + 1, ia]
-    q11 = logqion_table[iz + 1, ia + 1]
-
-    logqion = (1 - fz) * (1 - fa) * q00 + (1 - fz) * fa * q01 + fz * (1 - fa) * q10 + fz * fa * q11
+    ionspec = read_met(col_ion, ssp_lgmet, log_z_c)
+    logqion = read_met(col_q, ssp_lgmet, log_z_c)
 
     return ionspec, logqion
 
@@ -1225,7 +1366,7 @@ def interpolate_ionizing_seglum(
     log_z: float,
     log_age_yr: float,
 ) -> jnp.ndarray:
-    r"""Bilinearly interpolate the per-segment ionizing luminosities at (Z, age).
+    r"""Interpolate the per-segment ionizing luminosities at (Z, age): PCHIP in Z, linear in age.
 
     The **absolute** normalization that ``ionspec_logLratio1..3`` discards. Needed
     to combine several stellar populations into one effective ionizing spectrum:
@@ -1251,22 +1392,26 @@ def interpolate_ionizing_seglum(
 
     Notes
     -----
-    **JIT-compatible / differentiable**: yes. Uses the shared, ``-inf``-safe
-    :func:`_cell_fraction` (#1001) and the same clip + searchsorted bracketing as
-    :func:`interpolate_ionizing_params`, so the two always land on the same cell.
+    **JIT-compatible / differentiable**: yes. Uses :func:`read_met` for the metallicity
+    read and the shared, ``-inf``-safe :func:`_cell_fraction` (#1001) for the age weight.
+    The metallicity read is monotone PCHIP on the table's own nodes (C1 at SSP nodes),
+    and the age step is linear in log age. Each bracketing age column is held on its
+    first segment by :func:`_hold_nearest_photon` (#3573) before the read, so a
+    no-photon node does not enter it.
     """
     log_z_c = jnp.clip(log_z, ssp_lgmet[0], ssp_lgmet[-1])
     log_age_c = jnp.clip(log_age_yr, ssp_log_age_yr[0], ssp_log_age_yr[-1])
 
-    iz = jnp.clip(jnp.searchsorted(ssp_lgmet, log_z_c) - 1, 0, len(ssp_lgmet) - 2)
-    ia = jnp.clip(jnp.searchsorted(ssp_log_age_yr, log_age_c) - 1, 0, len(ssp_log_age_yr) - 2)
+    # Local import: stellar/__init__ imports this module (circular at package load).
+    from tengri.components.stellar.sps.met_pchip import read_met
 
-    fz = _cell_fraction(log_z_c, ssp_lgmet, iz)
+    ia = jnp.clip(jnp.searchsorted(ssp_log_age_yr, log_age_c) - 1, 0, len(ssp_log_age_yr) - 2)
     fa = _cell_fraction(log_age_c, ssp_log_age_yr, ia)
 
-    s00 = seglum_table[iz, ia]
-    s01 = seglum_table[iz, ia + 1]
-    s10 = seglum_table[iz + 1, ia]
-    s11 = seglum_table[iz + 1, ia + 1]
+    # Hold (#3573) each bracketing column on its first segment, then the age step and the
+    # metallicity read.
+    s_a, _ = _hold_nearest_photon(seglum_table[:, ia], seglum_table[:, ia, 0])
+    s_b, _ = _hold_nearest_photon(seglum_table[:, ia + 1], seglum_table[:, ia + 1, 0])
+    col = (1 - fa) * s_a + fa * s_b
 
-    return (1 - fz) * (1 - fa) * s00 + (1 - fz) * fa * s01 + fz * (1 - fa) * s10 + fz * fa * s11
+    return read_met(col, ssp_lgmet, log_z_c)

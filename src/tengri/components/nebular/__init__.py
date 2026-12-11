@@ -19,6 +19,11 @@ continuum) to the stellar SED. Six backends:
   HbFrac. **Lines only: no nebular continuum.** Run
   ``scripts/download_cb19_templates.py`` to build the HDF5 file.
 
+- **Gutkin16**: Gutkin, Charlot & Bruzual (2016) Cloudy c13.03 H II-region line grids
+  from the public NEOGAL tables, as per-ionizing-photon templates over logU, logZ_gas,
+  xi_d, log n_H and C/O. **Lines plus an analytic continuum (free-free and two-photon)
+  by default.** Run ``scripts/build_gutkin16_grid.py`` to rebuild the HDF5 file.
+
 - **MappingsPhotoStellar**: MAPPINGS V v5.2.1 photoionization grids (Flury
   et al. 2024, arXiv:2412.06763; Zenodo 14140949). Stellar ionizing spectra
   from Starburst99 or BPASS v2.2, with Nicholls+2017 abundance patterns and
@@ -103,6 +108,11 @@ from tengri.components.nebular.dig import (
     mix_dig_grid_reconstruction,
     mix_dig_line_luminosities,
 )
+from tengri.components.nebular.gutkin16 import (
+    Gutkin16Backend,
+    Gutkin16MupError,
+    load_gutkin16_grid,
+)
 from tengri.components.nebular.mappings_photo import (
     IonizingSpectrumInconsistencyError,
     IonizingSpectrumInconsistencyWarning,
@@ -110,7 +120,6 @@ from tengri.components.nebular.mappings_photo import (
     MappingsPhotoStellarBackend,
 )
 from tengri.components.nebular.shock import (
-    ShockBackend,
     compute_shock_sed,
     shock_line_ratios,
 )
@@ -142,33 +151,47 @@ register_nebular_model(
     "ssp",
     citation="DSPS / FSPS SSP-internal",
     short_doc="Emission baked into SSP grid; zero free params (BakedInBackend)",
+    config_backend="baked_in",
 )(BakedInBackend)
 register_nebular_model(
     "cue",
     citation="Li et al. 2025 (CUE neural emulator)",
     short_doc="Neural-network Cloudy emulator with 12 free params (CueBackend)",
+    config_backend="cue",
 )(CueBackend)
 register_nebular_model(
     "cloudy",
     citation="Byler+2017 / Cloudy grids",
     short_doc="Trilinear interp on Cloudy photoionization grid (CloudyGridBackend)",
+    config_backend="cloudy_grid",
 )(CloudyGridBackend)
 register_nebular_model(
     "cb19",
     citation="Charlot & Bruzual 2019 / Martinez-Paredes+2023 (3MdB_17)",
     short_doc="6D CB19 lines-only nebular grid (CB19Backend)",
+    config_backend="cb19",
 )(CB19Backend)
+register_nebular_model(
+    "gutkin16",
+    citation="Gutkin, Charlot & Bruzual 2016 (MNRAS 462, 1757)",
+    short_doc=(
+        "Gutkin+2016 NEOGAL CLOUDY c13.03 line table (BEAGLE's nebular model) per ionizing photon"
+    ),
+    config_backend="gutkin16",
+)(Gutkin16Backend)
 register_nebular_model(
     "mappings",
     citation="Flury et al. 2024 (MAPPINGS V stellar grids, Zenodo 14140949)",
     status="experimental",
     short_doc="Stellar: refuses until #2082 (grid 51% NaN)",
+    config_backend="mappings",
 )(MappingsPhotoStellarBackend)
 register_nebular_model(
     "mappings_agn",
     citation="Flury et al. 2024 (MAPPINGS V AGN grids, Zenodo 14140949)",
     status="experimental",
     short_doc="AGN: refuses until #2082 (model protocol incomplete)",
+    config_backend=None,
 )(MappingsPhotoAGNBackend)
 
 
@@ -190,6 +213,8 @@ __all__ = [
     "CueBackend",
     "FeltreGridData",
     "FeltreNLRBackend",
+    "Gutkin16Backend",
+    "Gutkin16MupError",
     "IonizingSpectrumInconsistencyError",
     "IonizingSpectrumInconsistencyWarning",
     "MappingsPhotoAGNBackend",
@@ -198,7 +223,6 @@ __all__ = [
     "NebularContinuumFallback",
     "NebularContinuumUnavailableError",
     "NebularRegistryEntry",
-    "ShockBackend",
     "ShockNebular",
     "ShockNebularConfig",
     "SynthesizerGridData",
@@ -206,6 +230,7 @@ __all__ = [
     "build_cloudy23_deck",
     "compute_qh",
     "compute_shock_sed",
+    "load_gutkin16_grid",
     "mix_dig_emission",
     "mix_dig_grid_reconstruction",
     "mix_dig_line_luminosities",

@@ -27,16 +27,20 @@ Behroozi, P. (2025), "The Ray Tracing Sampler", arXiv:2510.25824.
 
 from __future__ import annotations
 
+import jax.numpy as jnp
 import numpy as np
+from jax.scipy.special import ndtri
 
 __all__ = [
     "autocorrelation_at_lag",
     "autocorrelation_time",
     "check_chain_length",
     "effective_sample_size",
+    "nested_rhat",
     "rank_normalized_rhat",
     "rhat",
     "split_rhat",
+    "tail_ess",
 ]
 
 
@@ -271,6 +275,84 @@ def effective_sample_size(
     return result
 
 
+RHAT_MAX = 1.01  # Vehtari et al. 2021 split-R-hat threshold
+
+
+def chain_matrix(arr, n_chains: int) -> np.ndarray:
+    """Reshape a chain-major flattened draw column to ``(n_chains, n_draw)``.
+
+    Parameters
+    ----------
+    arr : array_like, shape (n_chains * n_draw,)
+        Draws of one parameter, flattened chain by chain.
+    n_chains : int
+        Number of chains the run was sampled with.
+
+    Returns
+    -------
+    ndarray, shape (n_chains, n_draw) or unchanged
+        The chain matrix when ``n_chains >= 2`` and ``arr`` is 1-D with a length
+        divisible by ``n_chains``; otherwise ``arr`` as an array, unchanged.
+    """
+    arr = np.asarray(arr)
+    if n_chains >= 2 and arr.ndim == 1 and arr.size % n_chains == 0:
+        return arr.reshape(n_chains, -1)
+    return arr
+
+
+def _pooled_chain_info(chains: np.ndarray) -> dict:
+    """Pool per-chain autocorrelation of a ``(n_chain, n)`` matrix (#3615).
+
+    The per-chain ESS values are summed, and the pooled tau is the total draw
+    count over that sum. A frozen chain contributes no ESS.
+    """
+    total = chains.size
+    n = chains.shape[1]
+    infos = [autocorrelation_time_combined(c) for c in chains if not _never_moved(c)]
+    out = {}
+    for key in ("tau_standard", "tau_absolute", "tau_max"):
+        ess = sum(n / i[key] if i[key] > 0 else float(n) for i in infos)
+        out[key] = total / ess if ess > 0 else float("inf")
+    out["ess"] = total / out["tau_max"] if np.isfinite(out["tau_max"]) else 0.0
+    out["chain_converged"] = bool(out["tau_max"] * 5 <= total)
+    return out
+
+
+def effective_sample_size_by_chain(
+    chains: dict[str, np.ndarray],
+    exclude_prefixes: tuple[str, ...] = ("psd_xi",),
+) -> dict:
+    """ESS and autocorrelation info per parameter, chain-aware.
+
+    A 1-D value is one chain and is handled by :func:`effective_sample_size`.
+    A 2-D value is ``(n_chain, n)`` and is pooled per chain, so chains are
+    never concatenated (a two-mode run is not one slow series).
+
+    Parameters
+    ----------
+    chains : dict
+        Parameter name → array of shape (N,) or (n_chain, n).
+    exclude_prefixes : tuple of str
+        Parameter name prefixes to skip.
+
+    Returns
+    -------
+    dict
+        Parameter name → dict as in :func:`autocorrelation_time_combined`.
+    """
+    arrays = {
+        name: np.asarray(arr)
+        for name, arr in chains.items()
+        if not any(name.startswith(p) for p in exclude_prefixes)
+    }
+    flat = {name: a for name, a in arrays.items() if a.ndim == 1}
+    result = effective_sample_size(flat, exclude_prefixes=())
+    for name, a in arrays.items():
+        if a.ndim == 2 and not _never_moved(a.reshape(-1)):
+            result[name] = _pooled_chain_info(a)
+    return result
+
+
 def check_chain_length(
     chains: dict[str, np.ndarray],
     exclude_prefixes: tuple[str, ...] = ("psd_xi",),
@@ -279,12 +361,14 @@ def check_chain_length(
     """Check chain convergence using autocorrelation time estimates.
 
     Follows Behroozi's criterion: chain is converged when N > 5τ for
-    all parameters. Reports both standard and absolute ACT.
+    all parameters. Reports both standard and absolute ACT. A 2-D value
+    ``(n_chain, n)`` also needs split R-hat below :data:`RHAT_MAX`, because
+    chains in different modes each mix well on their own.
 
     Parameters
     ----------
     chains : dict
-        Parameter name → array of shape (N,).
+        Parameter name → array of shape (N,) or (n_chain, n).
     exclude_prefixes : tuple of str
         Prefixes to skip.
     verbose : bool
@@ -296,12 +380,12 @@ def check_chain_length(
         Keys: 'all_converged' (bool), 'params' (per-parameter info),
         'warnings' (list of str).
     """
-    ess_info = effective_sample_size(chains, exclude_prefixes)
+    ess_info = effective_sample_size_by_chain(chains, exclude_prefixes)
 
     if not ess_info:
         return {"all_converged": True, "params": {}, "warnings": []}
 
-    n = len(next(iter(chains.values())))
+    n = int(np.asarray(next(iter(chains.values()))).size)
     warnings = []
     all_converged = True
 
@@ -312,6 +396,14 @@ def check_chain_length(
                 f"{name}: τ={info['tau_max']:.1f} but need N > 5τ = "
                 f"{5 * info['tau_max']:.0f} (have N={n}). "
                 f"Autocorrelation time is likely underestimated."
+            )
+
+    multi = {k: np.asarray(v) for k, v in chains.items() if np.ndim(v) == 2}
+    for name, value in rhat(multi, exclude_prefixes=exclude_prefixes).items():
+        if name in ess_info and np.isfinite(value) and value > RHAT_MAX:
+            all_converged = False
+            warnings.append(
+                f"{name}: split R-hat {value:.3f} > {RHAT_MAX} across chains (chains disagree)."
             )
 
     if verbose:
@@ -570,3 +662,216 @@ def rank_normalized_rhat(chain: np.ndarray) -> float:
     if not (np.isfinite(r_basic) and np.isfinite(r_fold)):
         return float("nan")
     return float(max(r_basic, r_fold))
+
+
+# ── Nested R-hat (Margossian et al.) and tail ESS (Vehtari+2021) ───────
+
+
+def _fold(values: jnp.ndarray) -> jnp.ndarray:
+    """Absolute deviation of each draw from the pooled median."""
+    return jnp.abs(values - jnp.median(values))
+
+
+def _rank_normalize_jnp(values: jnp.ndarray) -> jnp.ndarray:
+    r"""Rank-normalize a pooled array with tied ranks averaged, as a JAX array.
+
+    Each value is replaced by :math:`\Phi^{-1}((\bar r - 1/2)/S)`, with
+    :math:`\bar r` the mean of its 1-based ranks over the :math:`S` pooled
+    draws; ties share the mean rank of their group.
+    """
+    flat = jnp.ravel(values)
+    ordered = jnp.sort(flat)
+    below = jnp.searchsorted(ordered, flat, side="left")
+    through = jnp.searchsorted(ordered, flat, side="right")
+    mean_rank = 0.5 * (below + through + 1)
+    return ndtri((mean_rank - 0.5) / flat.shape[0]).reshape(values.shape)
+
+
+def _nested_rhat_core(z: jnp.ndarray, n_superchains: int) -> jnp.ndarray:
+    r"""Nested :math:`\hat R` of an already transformed ``(n_chains, n_iter)`` array.
+
+    Implements Margossian et al. Eqs. 6-8 with :math:`K` superchains of
+    :math:`M` chains of :math:`N` draws. Terms that need more than one chain
+    or more than one draw are zero when that count is one, as in the paper.
+    """
+    n_chains, n_iter = z.shape
+    n_chains_per = n_chains // n_superchains
+    grouped = z.reshape(n_superchains, n_chains_per, n_iter)
+    chain_means = grouped.mean(axis=2)
+    superchain_means = grouped.mean(axis=(1, 2))
+    grand_mean = superchain_means.mean()
+
+    b_hat = jnp.sum((superchain_means - grand_mean) ** 2) / (n_superchains - 1)
+
+    if n_chains_per > 1:
+        between_chain = jnp.sum((chain_means - superchain_means[:, None]) ** 2, axis=1) / (
+            n_chains_per - 1
+        )
+    else:
+        between_chain = jnp.zeros(n_superchains, dtype=z.dtype)
+
+    if n_iter > 1:
+        within_chain = jnp.sum((grouped - chain_means[:, :, None]) ** 2, axis=(1, 2)) / (
+            n_chains_per * (n_iter - 1)
+        )
+    else:
+        within_chain = jnp.zeros(n_superchains, dtype=z.dtype)
+
+    w_hat = jnp.mean(between_chain + within_chain)
+    return jnp.sqrt((w_hat + b_hat) / w_hat)
+
+
+def nested_rhat(draws: jnp.ndarray, n_superchains: int, fold: bool = True) -> jnp.ndarray:
+    r"""Nested :math:`\hat R` for many short chains grouped into superchains.
+
+    Parameters
+    ----------
+    draws : array_like, shape (n_chains, n_iter)
+        Draws of one scalar coordinate. Chains are ordered superchain-major:
+        chains ``k*M`` to ``(k+1)*M - 1`` belong to superchain ``k``.
+        [any units]
+    n_superchains : int
+        Number of superchains :math:`K`, at least 2. ``n_chains`` must be a
+        multiple of it. [dimensionless]
+    fold : bool, optional
+        ``True`` returns the max of the rank-normalized and the folded
+        rank-normalized nested :math:`\hat R`, as Vehtari et al. 2021 [2]_
+        recommend; ``False`` returns the rank-normalized term alone. Only the
+        rank-normalized term is invariant under a nonlinear monotone map of
+        the draws. Default ``True``.
+
+    Returns
+    -------
+    ndarray, shape ()
+        With ``fold=True``, the larger of the nested :math:`\hat R` of the
+        rank-normalized draws and of the rank-normalized folded draws
+        :math:`|x - \mathrm{median}(x)|`; with ``fold=False``, the first of
+        the two. [dimensionless]
+
+    Raises
+    ------
+    ValueError
+        If ``draws`` is not two-dimensional, ``n_superchains`` is below 2, or
+        ``n_chains`` is not a multiple of ``n_superchains``.
+
+    Notes
+    -----
+    With :math:`M = n_\mathrm{chains} / K` chains per superchain and
+    :math:`N = n_\mathrm{iter}` draws per chain, the nested variances of
+    Margossian et al. (2024) [1]_ are
+
+    .. math::
+
+        \hat B_\nu &= \frac{1}{K-1} \sum_{k=1}^{K}
+            \left(\bar f^{(\cdot\cdot k)} - \bar f^{(\cdot\cdot\cdot)}\right)^2
+            \qquad \text{(Eq. 6)} \\
+        \hat W_\nu &= \frac{1}{K} \sum_{k=1}^{K}
+            \left(\tilde B_k + \tilde W_k\right)
+            \qquad \text{(Eq. 7)} \\
+        \tilde B_k &= \frac{1}{M-1} \sum_{m=1}^{M}
+            \left(\bar f^{(\cdot m k)} - \bar f^{(\cdot\cdot k)}\right)^2,
+        \qquad
+        \tilde W_k = \frac{1}{M} \sum_{m=1}^{M} \frac{1}{N-1} \sum_{n=1}^{N}
+            \left(f^{(n m k)} - \bar f^{(\cdot m k)}\right)^2 \\
+        \hat R_\nu &= \sqrt{\frac{\hat W_\nu + \hat B_\nu}{\hat W_\nu}}
+            \qquad \text{(Eq. 8)}
+
+    Here :math:`f^{(nmk)}` is draw :math:`n` of chain :math:`m` in superchain
+    :math:`k`; a bar over an index denotes the mean over that index, and a
+    dot denotes the summed-out index. With :math:`M = 1` the ratio reduces to
+    the classical :math:`\hat R` of the chains. The draws are rank-normalized
+    over the pooled sample and the folded draws are rank-normalized in the
+    same way, following Vehtari et al. (2021) [2]_ and the classical form
+    implemented in :func:`rank_normalized_rhat`. For iid Gaussian draws of
+    8 superchains of 16 chains and 50 draws, 200 seeds give a mean of 1.0065
+    and a standard deviation of 0.0027 for the ``fold=True`` value, so the
+    estimate is biased upward at short chain lengths and approaches 1 as the
+    draws per chain grow.
+
+    **JIT-compatible**: yes, for a static ``n_superchains``
+    (``jax.jit(nested_rhat, static_argnums=1)``). **Gradient-safe**: the value
+    is differentiable where the ranks are fixed. **vmap**: yes, over a leading
+    batch axis of ``draws`` with a static ``n_superchains``.
+
+    References
+    ----------
+    .. [1] Margossian, C. C., Hoffman, M. D., Sountsov, P., Riou-Durand, L.,
+       Vehtari, A., Gelman, A., 2024, "Nested R-hat: Assessing the Convergence
+       of Markov Chain Monte Carlo When Running Many Short Chains", Bayesian
+       Analysis (arXiv id only; arXiv:2110.13017; journal reference not
+       verified).
+    .. [2] Vehtari, A., Gelman, A., Simpson, D., Carpenter, B., Bürkner, P.-C.,
+       2021, "Rank-Normalization, Folding, and Localization: An Improved R-hat
+       for Assessing Convergence of MCMC", Bayesian Analysis, 16, 667-718.
+       arXiv:1903.08008.
+    """
+    draws = jnp.asarray(draws)
+    if draws.ndim != 2:
+        raise ValueError(
+            f"nested_rhat expects a 2-D (n_chains, n_iter) array, got ndim={draws.ndim}"
+        )
+    n_chains = draws.shape[0]
+    if n_superchains < 2:
+        raise ValueError(f"n_superchains must be at least 2, got {n_superchains}")
+    if n_chains % n_superchains != 0:
+        raise ValueError(
+            f"n_chains ({n_chains}) must be a multiple of n_superchains ({n_superchains})"
+        )
+    z_rank = _rank_normalize_jnp(draws).reshape(draws.shape)
+    rank_value = _nested_rhat_core(z_rank, n_superchains)
+    if not fold:
+        return rank_value
+    z_fold = _rank_normalize_jnp(_fold(draws)).reshape(draws.shape)
+    return jnp.maximum(rank_value, _nested_rhat_core(z_fold, n_superchains))
+
+
+def tail_ess(draws: np.ndarray) -> float:
+    r"""Tail effective sample size: the smaller of the 5 % and 95 % quantile ESS.
+
+    Parameters
+    ----------
+    draws : array_like, shape (n_chains, n_iter)
+        Draws of one scalar coordinate, one row per chain. [any units]
+
+    Returns
+    -------
+    float
+        Minimum over the two indicator variables of the summed per-chain
+        effective sample size, :math:`\min(\mathrm{ESS}_{q_{0.05}},
+        \mathrm{ESS}_{q_{0.95}})`. [draws]. Returns ``np.nan`` when an
+        indicator is constant on some chain, since its autocorrelation time
+        is then undefined. A NaN therefore means a chain's quantile indicator is constant,
+        which is a chain that has not mixed, not a defect of the diagnostic.
+
+    Notes
+    -----
+    Following Vehtari et al. (2021) §4.4 [1]_, the quantiles :math:`q_{0.05}`
+    and :math:`q_{0.95}` are taken over all draws, and each indicator
+    :math:`I_{\le}(x) = \mathbf{1}[x \le q_{0.05}]` and
+    :math:`I_{\ge}(x) = \mathbf{1}[x \ge q_{0.95}]` is passed through the
+    module's Sokal :func:`effective_sample_size` chain by chain. The per-chain
+    values are summed, so iid draws give roughly the total draw count.
+    NumPy only, not JIT-compatible.
+
+    References
+    ----------
+    .. [1] Vehtari, A., Gelman, A., Simpson, D., Carpenter, B., Bürkner, P.-C.,
+       2021, "Rank-Normalization, Folding, and Localization: An Improved R-hat
+       for Assessing Convergence of MCMC", Bayesian Analysis, 16, 667-718.
+       arXiv:1903.08008.
+    """
+    arr = np.asarray(draws, dtype=float)
+    if arr.ndim != 2:
+        raise ValueError(f"tail_ess expects a 2-D (n_chains, n_iter) array, got ndim={arr.ndim}")
+    q_low, q_high = np.quantile(arr, [0.05, 0.95])
+    indicators = (arr <= q_low, arr >= q_high)
+    ess_totals = []
+    for indicator in indicators:
+        per_chain = [
+            effective_sample_size({"indicator": row.astype(float)}).get("indicator", {})
+            for row in indicator
+        ]
+        ess_totals.append(
+            np.sum([p["ess"] for p in per_chain]) if all(p for p in per_chain) else np.nan
+        )
+    return float(np.min(ess_totals))

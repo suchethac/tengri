@@ -391,8 +391,7 @@ class XRaySEDComponent(TemplateThreading):
         filter_eff = state.derived.get("filter_eff_waves")
         if filter_eff is not None:
             band = _term_band_response(template_data, "xray", params)
-            fw_pad = state.derived.get("phot_filter_waves_padded")
-            ft_pad = state.derived.get("phot_filter_trans_padded")
+            bands = state.derived.get("phot_band_spec")
 
             # Compute precomputed photometry if band response is available.
             precomputed = None
@@ -412,7 +411,8 @@ class XRaySEDComponent(TemplateThreading):
                 # (Gamma=2.0) and LMXB (Gamma=1.56) carry different photon indices, so
                 # the mix shifts with SFR and stellar mass. Integrating each term
                 # separately at build time is therefore exact where integrating the
-                # total would not be. See SEDModel._additive_term_band_response.
+                # total would not be. See
+                # tengri.components._term_response_table.additive_term_band_response.
                 ref = self.emission_terms(params, band["lam_ref"], **inputs)
                 amps = jnp.stack([t[i] for i, t in enumerate(ref.values())]) / band["S_ref"]
                 precomputed = amps @ band["R"]
@@ -423,7 +423,7 @@ class XRaySEDComponent(TemplateThreading):
             # fail where it used to work.
             z_xray = (
                 jnp.asarray(require_redshift(params, "components.xray.component.apply"))
-                if precomputed is None and fw_pad is not None
+                if precomputed is None and bands is not None
                 else None
             )
 
@@ -433,8 +433,7 @@ class XRaySEDComponent(TemplateThreading):
                 L_xray,
                 wave,
                 filter_eff,
-                fw_pad,
-                ft_pad,
+                bands,
                 z_xray,
                 fallback_fn=_emit,
             )
@@ -456,9 +455,9 @@ class XRaySEDComponent(TemplateThreading):
 
     #: Cross-component scalars this emitter reads off ``state.derived``, with two
     #: deliberately distant probe draws: see
-    #: ``tengri.SEDModel._additive_term_band_response``. Every term must come back
-    #: *proportional* between the two, or it is not rank-1 and earns no constant band
-    #: response. Every value is nonzero on purpose, so a term that stays identically
+    #: ``tengri.components._term_response_table.additive_term_band_response``. Every term
+    #: must come back *proportional* between the two, or it is not rank-1 and earns no
+    #: constant band response. Every value is nonzero on purpose, so a term that stays identically
     #: zero across both draws is zero for a structural reason, not a probe artifact.
     EMITTER_PROBE_INPUTS: ClassVar[tuple[dict[str, float], dict[str, float]]] = (
         {

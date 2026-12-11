@@ -11,8 +11,14 @@ from __future__ import annotations
 import jax.numpy as jnp
 from jax import Array
 
+from tengri.components.agn._params import (
+    DEFAULT_AGN_BLR_CF,
+    DEFAULT_AGN_BLR_LINE_EFFICIENCY,
+    DEFAULT_AGN_FE2_STRENGTH,
+)
 from tengri.components.agn.blocks._protocol import register_agn_block, register_line_energy
-from tengri.components.agn.blr import _blr_l_hbeta, _fe2_pseudo_continuum, _fe2_total_power
+from tengri.components.agn.blr import _blr_log10_l_hbeta, _fe2_pseudo_continuum, _fe2_total_power
+from tengri.utils.scale import apply_log10_scale, pow10
 
 __all__ = [
     "boroson_green_feii_block",
@@ -34,11 +40,11 @@ def boroson_green_feii_block(
     agn_log_lbol: float,
     l5100_disc: Array,
     *,
-    agn_fe2_strength: float = 0.0,
+    agn_fe2_strength: float = DEFAULT_AGN_FE2_STRENGTH,
     agn_blr_fwhm_kms: float = 5000.0,
     agn_blr_f_bol: float = DEFAULT_F_BOL_5100,
-    agn_blr_cf: float = 0.1,
-    agn_blr_line_efficiency: float = 0.08,
+    agn_blr_cf: float = DEFAULT_AGN_BLR_CF,
+    agn_blr_line_efficiency: float = DEFAULT_AGN_BLR_LINE_EFFICIENCY,
     **_params,
 ) -> Array:
     r"""FeII pseudo-continuum block using Boroson & Green (1992) templates.
@@ -108,18 +114,18 @@ def boroson_green_feii_block(
     """
     del agn_log_lbol  # normalization comes from l5100_disc
     wave_aa = jnp.asarray(wavelength)
-    l_disc_bol_erg = jnp.asarray(l5100_disc) * agn_blr_f_bol
+    log10_l_disc_bol_erg = jnp.log10(jnp.asarray(l5100_disc) * agn_blr_f_bol)
 
     # Compute H-beta luminosity using the same normalization as compute_blr_sed.
     # This ensures FeII scales consistently with BLR emission lines.
-    l_hbeta = _blr_l_hbeta(l_disc_bol_erg, agn_blr_cf, agn_blr_line_efficiency)
+    log10_l_hbeta = _blr_log10_l_hbeta(log10_l_disc_bol_erg, agn_blr_cf, agn_blr_line_efficiency)
 
     # FeII L_lambda [1/Angstrom] per unit H-beta luminosity, scaled by
     # fe2_strength (the template's F_lambda shape is the L_lambda shape).
     fe2_spectrum = _fe2_pseudo_continuum(wave_aa, agn_blr_fwhm_kms, agn_fe2_strength)
 
     # Scale to absolute luminosity: L_lambda [erg/s/A] = L(H-beta) * spectrum.
-    return l_hbeta * fe2_spectrum
+    return apply_log10_scale(fe2_spectrum, log10_l_hbeta)
 
 
 @register_line_energy("feii", "boroson_green")
@@ -127,11 +133,11 @@ def boroson_green_feii_line_power(
     agn_log_lbol: float,
     l5100_disc: Array,
     *,
-    agn_fe2_strength: float = 0.0,
+    agn_fe2_strength: float = DEFAULT_AGN_FE2_STRENGTH,
     agn_blr_fwhm_kms: float = 5000.0,
     agn_blr_f_bol: float = DEFAULT_F_BOL_5100,
-    agn_blr_cf: float = 0.1,
-    agn_blr_line_efficiency: float = 0.08,
+    agn_blr_cf: float = DEFAULT_AGN_BLR_CF,
+    agn_blr_line_efficiency: float = DEFAULT_AGN_BLR_LINE_EFFICIENCY,
     **_params,
 ) -> Array:
     r"""Bolometric power of :func:`boroson_green_feii_block` [erg/s].
@@ -166,6 +172,6 @@ def boroson_green_feii_line_power(
     **JIT-compatible**: yes, pure ``jnp``; differentiable in all arguments.
     """
     del agn_log_lbol
-    l_disc_bol_erg = jnp.asarray(l5100_disc) * agn_blr_f_bol
-    l_hbeta = _blr_l_hbeta(l_disc_bol_erg, agn_blr_cf, agn_blr_line_efficiency)
-    return l_hbeta * _fe2_total_power(agn_blr_fwhm_kms, agn_fe2_strength)
+    log10_l_disc_bol_erg = jnp.log10(jnp.asarray(l5100_disc) * agn_blr_f_bol)
+    log10_l_hbeta = _blr_log10_l_hbeta(log10_l_disc_bol_erg, agn_blr_cf, agn_blr_line_efficiency)
+    return pow10(log10_l_hbeta) * _fe2_total_power(agn_blr_fwhm_kms, agn_fe2_strength)

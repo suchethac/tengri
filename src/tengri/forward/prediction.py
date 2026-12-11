@@ -135,6 +135,10 @@ class _SEDCallable:
 
 # ── Module-level warn-once guard ──────────────────────────────────
 
+#: Default distance within which a user-supplied wavelength finds a published line [Angstrom]:
+#: users give rounded or air wavelengths, so it is looser than line identity.
+_USER_LINE_LOOKUP_TOL_AA: float = 2.0
+
 _WARNED_RUNTIME_PHOTOMETRY = False
 
 
@@ -304,6 +308,12 @@ class SEDQuantities(NamedTuple):
 class EmissionLines(NamedTuple):
     """Emission line luminosities, headline survey lines plus the full backend catalog.
 
+    **Units: every field is in erg/s.** This is the NamedTuple returned by
+    :meth:`SEDModel.predict_emission_lines` and built by
+    :func:`tengri.forward.state_to_emission_lines`. It is not the
+    :attr:`Prediction.lines` accessor, whose headline fields are in L_sun
+    (:class:`LineProperties`, #1206 section A).
+
     NaN for the headline fields and empty arrays for ``all_*`` when no
     nebular model is active. For doublets ([O II], C IV) the headline
     fields sum both components.
@@ -356,17 +366,14 @@ class EmissionLines(NamedTuple):
     Notes
     -----
     JAX-compatible array container. All fields are JAX arrays compatible with
-    ``jax.jit`` and ``jax.vmap``. Returned by :attr:`Prediction.lines` when
-    accessed. All fields return NaN if no nebular model is active in the SEDModel.
+    ``jax.jit`` and ``jax.vmap``. All fields return NaN if no nebular model is
+    active in the SEDModel.
 
     Examples
     --------
-    Access via :attr:`Prediction.lines` after calling :meth:`SEDModel.predict`:
-
     .. code-block:: python
 
-        pred = model.predict(params)
-        lines = pred.lines  # LineProperties accessor with .get() method
+        lines = model.predict_emission_lines(params)  # EmissionLines, erg/s
         print(float(lines.halpha))  # H-alpha luminosity [erg/s]
         print(float(lines.oiii_5007))  # [OIII] 5007 Å luminosity [erg/s]
         # BPT diagram
@@ -374,6 +381,9 @@ class EmissionLines(NamedTuple):
         bpt_y = float(lines.oiii_5007 / lines.hbeta)
         # Access lines outside the headline catalog via nearest-wavelength
         heii_1640 = lines.get(1640.42)  # closest match in ``all_waves``
+
+    ``model.predict(params).lines`` is a different object (:class:`LineProperties`):
+    its headline fields are in L_sun, while its ``all_lums`` and ``get`` are in erg/s.
     """
 
     lya: jnp.ndarray
@@ -390,7 +400,7 @@ class EmissionLines(NamedTuple):
     all_waves: jnp.ndarray
     all_lums: jnp.ndarray
 
-    def get(self, wavelength: float, tol_aa: float = 2.0) -> jnp.ndarray:
+    def get(self, wavelength: float, tol_aa: float = _USER_LINE_LOOKUP_TOL_AA) -> jnp.ndarray:
         """Return the luminosity at the species nearest ``wavelength`` Å.
 
         Parameters
@@ -410,9 +420,10 @@ class EmissionLines(NamedTuple):
         """
         if self.all_waves.size == 0:
             return jnp.asarray(jnp.nan)
-        diff = jnp.abs(self.all_waves - jnp.asarray(wavelength))
-        idx = jnp.argmin(diff)
-        return jnp.where(diff[idx] <= tol_aa, self.all_lums[idx], jnp.asarray(jnp.nan))
+        from tengri.observation.eline_marginalization import _match_to_catalog
+
+        idx, matched, _ = _match_to_catalog(wavelength, self.all_waves, tol_aa)
+        return jnp.where(matched, self.all_lums[idx], jnp.asarray(jnp.nan))
 
 
 class DerivedQuantities(NamedTuple):
@@ -1446,7 +1457,7 @@ class LineProperties(_CachedBase):
         self._pred._ensure_lines()
         return self._pred._cache.get("line_lums", jnp.array([]))
 
-    def get(self, wavelength: float, tol_aa: float = 2.0) -> jnp.ndarray:
+    def get(self, wavelength: float, tol_aa: float = _USER_LINE_LOOKUP_TOL_AA) -> jnp.ndarray:
         """Return the luminosity at the species nearest *wavelength* Å.
 
         Matches the semantics of :meth:`EmissionLines.get` for parity between
@@ -1482,9 +1493,10 @@ class LineProperties(_CachedBase):
         all_lums = self.all_lums
         if all_waves.size == 0:
             return jnp.asarray(jnp.nan)
-        diff = jnp.abs(all_waves - jnp.asarray(wavelength))
-        idx = jnp.argmin(diff)
-        return jnp.where(diff[idx] <= tol_aa, all_lums[idx], jnp.asarray(jnp.nan))
+        from tengri.observation.eline_marginalization import _match_to_catalog
+
+        idx, matched, _ = _match_to_catalog(wavelength, all_waves, tol_aa)
+        return jnp.where(matched, all_lums[idx], jnp.asarray(jnp.nan))
 
 
 # ── Radio properties (lazy) ───────────────────────────────────────
@@ -1815,7 +1827,8 @@ class PropertyCatalog(ReadOnlyPropertyMapping):
         warn_if_lines_are_unavailable(pred._model, (name,))
         entry = catalog[name]
         state = pred._ensure_state()
-        return entry.fn(state, pred._params)
+        cache = pred._cache.setdefault("_property_bundles", {})
+        return entry.evaluate(state, pred._params, model=pred._model, cache=cache)
 
     def __contains__(self, name: str) -> bool:
         """Check if a property is available."""
@@ -2164,15 +2177,13 @@ class Prediction:
 
         self._cache["sed_total"] = state.sed_intrinsic
 
-        lnu_age = derived.get("lnu_age")
-        if lnu_age is not None:
-            from tengri.utils.physics_constants import L_SUN
+        from tengri.utils.physics_constants import L_SUN
 
-            lnu_age_arr = jnp.asarray(lnu_age)
-            self._cache["sed_intrinsic"] = jnp.sum(lnu_age_arr, axis=0)
-            aw = jnp.asarray(self._cache["weights"])
-            aw_safe = jnp.maximum(aw, 1e-30)
-            self._cache["ssp_flux_at_z"] = lnu_age_arr / (aw_safe[:, None] * L_SUN)
+        lnu_age_arr = jnp.asarray(derived["lnu_age"])
+        self._cache["sed_intrinsic"] = jnp.sum(lnu_age_arr, axis=0)
+        aw = jnp.asarray(self._cache["weights"])
+        aw_safe = jnp.maximum(aw, 1e-30)
+        self._cache["ssp_flux_at_z"] = lnu_age_arr / (aw_safe[:, None] * L_SUN)
 
         sed_attenuated = derived.get("sed_dust_attenuated")
         if sed_attenuated is not None:

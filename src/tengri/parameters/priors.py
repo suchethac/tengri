@@ -554,6 +554,9 @@ class Uniform(Distribution):
     def __eq__(self, other) -> bool:
         return isinstance(other, Uniform) and self._lo == other._lo and self._hi == other._hi
 
+    def __hash__(self) -> int:
+        return hash((Uniform, self._lo, self._hi))
+
 
 class Gaussian(Distribution):
     """Gaussian (normal) prior, optionally clipped to [lo, hi].
@@ -816,6 +819,9 @@ class Gaussian(Distribution):
             and self._hi == other._hi
         )
 
+    def __hash__(self) -> int:
+        return hash((Gaussian, self._mu, self._sigma, self._lo, self._hi))
+
 
 class LogUniform(Distribution):
     """Uniform in log10 space on [lo, hi].
@@ -1036,6 +1042,9 @@ class LogUniform(Distribution):
 
     def __eq__(self, other) -> bool:
         return isinstance(other, LogUniform) and self._lo == other._lo and self._hi == other._hi
+
+    def __hash__(self) -> int:
+        return hash((LogUniform, self._lo, self._hi))
 
 
 class LogNormal(Distribution):
@@ -1285,6 +1294,9 @@ class LogNormal(Distribution):
             and self._hi == other._hi
         )
 
+    def __hash__(self) -> int:
+        return hash((LogNormal, self._mu, self._sigma, self._lo, self._hi))
+
 
 # ── StudentT quantile machinery (module level: jax.custom_jvp cannot wrap a
 # bound method's traced ``self``, and df is shared static data, not per-call
@@ -1329,38 +1341,35 @@ def _student_t_pdf(z: jnp.ndarray, df: float) -> jnp.ndarray:
 
 @functools.partial(jax.custom_jvp, nondiff_argnums=(1,))
 def _student_t_cdf(z: jnp.ndarray, df: float) -> jnp.ndarray:
-    r"""Exact standard Student-t CDF, genuinely singularity-free at z = 0.
+    r"""Exact standard Student-t CDF, accurate in both the core and the far lower tail.
+
+    Written for the lower tail :math:`L(z) = F_t(-|z|;\nu)` and mirrored for
+    :math:`z > 0` as :math:`1 - L`. Two equivalent regularized-incomplete-beta
+    forms are used, selected by :math:`|z|`:
 
     .. math::
 
-        F_t(z;\nu) = \tfrac12 + \tfrac12\,\mathrm{sign}(z)\,
-        I_y\!\left(\tfrac12, \tfrac{\nu}{2}\right),
+        L_{\rm core}(z) = \tfrac12 - \tfrac12\, I_y\!\left(\tfrac12, \tfrac{\nu}{2}\right),
         \qquad y = \frac{z^2}{\nu + z^2}
 
-    with :math:`I_y` the regularized incomplete beta function
-    (``jax.scipy.special.betainc``). This is the textbook
-    :math:`F_t(z) = 1-\tfrac12 I_x(\nu/2,\tfrac12)`, :math:`x=\nu/(\nu+z^2)`,
-    rewritten with the beta-function symmetry relation
-    :math:`I_x(a,b) = 1-I_{1-x}(b,a)` so the incomplete-beta argument is
-    :math:`y = 1-x`, not :math:`x` itself.
+    for :math:`|z| < 1`, and
 
-    This is not cosmetic. Forming ``x = df/(df+z**2)`` and subtracting from
-    1 loses the entire z-dependence once ``z**2/df`` drops below double
-    precision's epsilon relative to 1 -- e.g. ``z=1e-7, df=100`` gives
-    ``z**2/df = 1e-16``, at the float64 ULP of 1.0, so ``1 - x`` rounds to
-    noise there: measured ``F_t(z_exact) - p = -2.0e-9`` at that point
-    against the true CDF, six orders of magnitude worse than double
-    precision should allow, and not correctable by more Newton iterations
-    in :func:`_student_t_quantile` since the residual it refines against is
-    itself wrong. ``y`` never subtracts near 1 -- it is a plain ratio,
-    accurate to machine precision for every z (measured <1.3e-13 against
-    the true CDF at ``z = stdtrit(df, p)`` for df in {3,5,10,30,100}, xi in
-    {-4.5,-2.8,-1.5,-1e-7,0,1e-7,1.5,2.8,4.5}). ``sign(0) = 0`` and
-    :math:`I_0(\cdot,\cdot)=0` make ``F_t(0) = 0.5`` exactly with no
-    ``jnp.where`` needed at all: this parameterization's removable
-    singularity is removed by construction, not patched with a safe-value
-    substitution at a single point that the neighboring ``z=1e-7`` case
-    would still fall through.
+    .. math::
+
+        L_{\rm tail}(z) = \tfrac12\, I_x\!\left(\tfrac{\nu}{2}, \tfrac12\right),
+        \qquad x = \frac{\nu}{\nu + z^2}
+
+    for :math:`|z| \ge 1`. The core form keeps :math:`y` small, so its value is
+    not a difference of near-equal numbers at the center. The tail form keeps
+    :math:`x` small, so the far lower tail is not lost to cancellation (the
+    subtraction in the core form is what loses it, at :math:`I_y \to 1`).
+    The core form is also the reason the center is not computed from
+    :math:`x`: ``x = df/(df+z**2)`` rounds to 1 near z = 0, and the single-tail
+    form measured an absolute error of 2e-9 at ``z=1e-7, df=100`` (#2576).
+    Measured against 60-digit evaluations of the same expression: worst relative
+    error 1.2e-13 over :math:`\nu \in \{2, 10, 30, 100\}` and
+    :math:`z \in [-40, -10^{-3}]` (the earlier single-form CDF lost all relative
+    accuracy below about 1e-16, e.g. 0 at :math:`\nu = 30`, :math:`z = -20`).
 
     Parameters
     ----------
@@ -1372,19 +1381,25 @@ def _student_t_cdf(z: jnp.ndarray, df: float) -> jnp.ndarray:
     Returns
     -------
     ndarray
-        :math:`F_t(z;\nu) \in [0, 1]`.
+        :math:`F_t(z;\nu) \in [0, 1]`; exactly 0 at :math:`z = -\infty` and 1 at
+        :math:`z = +\infty`; nan for nan input.
 
     Notes
     -----
     **JIT/grad/vmap-safe**: yes. ``jax.custom_jvp`` with
     :func:`_student_t_cdf_jvp` supplies the exact tangent
     :math:`dF_t/dz = f_t(z)` directly, so autodiff never differentiates
-    ``betainc`` itself, whose own derivative is singular at the x=1 boundary
-    this reparameterization also happens to avoid in the *value*.
+    ``betainc`` or either branch of the selection, and no branch's non-finite
+    value at infinity can reach a gradient. Both branches are evaluated on every
+    input and selected with ``jnp.where``; the branch values at :math:`|z| = \infty`
+    are nan (core) or 0 (tail) and are discarded by the selection.
     """
-    y = z**2 / (df + z**2)
-    i_y = jax.scipy.special.betainc(0.5, df / 2.0, y)
-    return 0.5 + 0.5 * jnp.sign(z) * i_y
+    a = jnp.abs(z)
+    a2 = a * a
+    core = 0.5 - 0.5 * jax.scipy.special.betainc(0.5, df / 2.0, a2 / (df + a2))
+    tail = 0.5 * jax.scipy.special.betainc(df / 2.0, 0.5, df / (df + a2))
+    lower = jnp.where(a < 1.0, core, tail)
+    return jnp.where(z < 0.0, lower, 1.0 - lower)
 
 
 @_student_t_cdf.defjvp
@@ -1646,9 +1661,9 @@ class StudentT(Distribution):
         """Monotone (CDF, z, dz/dp) table seeding the Hermite-then-Newton guess.
 
         z on a tan-spaced grid reaching the extreme quantiles heavy tails
-        need; CDF via :func:`_student_t_cdf`'s ``y = z^2/(df+z^2)``
-        parameterization (accurate to machine precision, no near-1
-        cancellation); dz/dp at each node is the exact
+        need; CDF via :func:`_student_t_cdf` (the ``y = z^2/(df+z^2)`` core
+        for |z| < 1, the ``x = df/(df+z^2)`` tail beyond it; both accurate
+        to machine precision, no near-1 cancellation); dz/dp at each node is the exact
         ``1/f_t(z_k; df)`` (:func:`_student_t_pdf`), supplied to
         :func:`_hermite_quantile_guess` as the knot slope rather than
         estimated from the tabulated data.
@@ -1807,6 +1822,9 @@ class StudentT(Distribution):
             and self._lo == other._lo
             and self._hi == other._hi
         )
+
+    def __hash__(self) -> int:
+        return hash((StudentT, self._mu, self._sigma, self._df, self._lo, self._hi))
 
 
 def _laplace_cdf_float(x: float, mu: float, b: float) -> float:
@@ -2010,6 +2028,9 @@ class Laplace(Distribution):
             and self._lo == other._lo
             and self._hi == other._hi
         )
+
+    def __hash__(self) -> int:
+        return hash((Laplace, self._mu, self._b, self._lo, self._hi))
 
 
 #: Raised by :class:`Fixed`'s readers when an unresolved ``Fixed(DEFAULT)``
@@ -2256,6 +2277,9 @@ class Fixed(Distribution):
 
     def __eq__(self, other) -> bool:
         return isinstance(other, Fixed) and self._value == other._value
+
+    def __hash__(self) -> int:
+        return hash((Fixed, self._value))
 
 
 # ── Shorthand resolution ──────────────────────────────────────────
