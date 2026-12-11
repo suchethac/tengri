@@ -27,10 +27,9 @@ README = Path(__file__).resolve().parents[2] / "README.md"
 DEFAULT_SSP = "ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5"
 #: Every decline the quickstart's model records on main (2026-12-11). Four say the recipe
 #: has no such component or table (no composable AGN or shock, a nebular backend that is
-#: not the CLOUDY grid, a fixed dust-emission shape); ``approx.feature_precomp`` is #3573.
+#: not the CLOUDY grid, a fixed dust-emission shape). The quickstart nebular table is engaged.
 RECORDED_DECLINES = {
     "agn.band_table",
-    "approx.feature_precomp",
     "dust_emission.emission_shape_table",
     "nebular.band_table",
     "shock.band_table",
@@ -86,16 +85,6 @@ def test_quickstart_engagement_is_the_recorded_state(quickstart_report):
 
 
 @requires_cue_weights
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "#3573: on the default grid FeaturePrecomp declines the quickstart (the OIII_5007 "
-        "per-photon luminosity departs from the constant-SFR stand-in history, #3526), so "
-        "the fit evaluates the nebular lines on the exact path. The change that serves "
-        "the quickstart from the table removes this mark."
-    ),
-)
 def test_quickstart_nebular_table_is_engaged(quickstart_report):
     state = quickstart_report.feature_precomp
     assert state.state == "engaged", state
