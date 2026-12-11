@@ -13895,8 +13895,6 @@ class SEDModel:
                 # observation's filter curves, its convention, the sub-band count and
                 # whether a live Lyman-continuum mask is in force.
                 bands = self._band_spec().replace(lyc_gate=lyc_mask_live)
-                if self._z_fixed is not None:
-                    bands.register_fixed_weights(self.ssp_data.ssp_wave, self._z_fixed)
 
                 # Redshift spec for photometry
                 if not runtime_z:
