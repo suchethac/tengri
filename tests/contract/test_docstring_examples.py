@@ -101,6 +101,9 @@ _EXPECTED_BLOCK_LEAKS = {"tengri.components.agn.blocks._protocol": ["torus/examp
 
 @pytest.mark.parametrize("module_name", TOUCHED_MODULES)
 def test_docstring_examples_pass(module_name):
+    from tengri.components.agn.blocks._protocol import AGN_BLOCKS
+
+    before = {cat: set(blocks) for cat, blocks in AGN_BLOCKS.items()}
     out = subprocess.run(
         [sys.executable, "-c", _RUN_DOCTESTS, module_name],
         capture_output=True,
@@ -108,6 +111,9 @@ def test_docstring_examples_pass(module_name):
         check=False,
         env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)},
     )
+    # #3452: run in-process, the torus example leaked into AGN_BLOCKS of later tests.
+    after = {cat: set(blocks) for cat, blocks in AGN_BLOCKS.items()}
+    assert after == before, f"{module_name}: this process's AGN_BLOCKS changed (#3452 leak)"
     assert out.returncode == 0, f"{module_name}: doctest runner crashed\n{out.stderr[-2000:]}"
     lines = out.stdout.strip().splitlines()
     failures = int(lines[-1])
