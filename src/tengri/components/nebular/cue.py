@@ -429,6 +429,7 @@ class CueWeights(NamedTuple):
     batched_n_lines: tuple = None  # tuple of int (actual n_lines per net)
     batched_sort_idx: jnp.ndarray = None  # (n_total_lines,) wavelength sort
     line_emul_sigma_frac: jnp.ndarray = None  # (n_lines_total,) float32 fractional 1-sigma
+    cont_sort_idx: jnp.ndarray = None  # (n_wave_cont,) stable argsort of cont_wav
 
 
 # ── Weight loading ────────────────────────────────────────────────
@@ -635,6 +636,7 @@ def _load_cue_weights_eager(npz_path: str) -> CueWeights:
         nn_line_wav=nn_line_wav,
         line_old_idx=np.asarray(npz["line_old_idx"]),
         cont_wav=np.asarray(npz["cont_wavelength"]),
+        cont_sort_idx=np.argsort(np.asarray(npz["cont_wavelength"]), kind="stable"),
         # Precomputed batched arrays
         batched_param_shifts=np.stack([n.param_shift for n in nets]),
         batched_param_scales=np.stack([n.param_scale for n in nets]),
@@ -1132,16 +1134,14 @@ def predict_continuum(
     """
     log_spec = _speculator_log_spectrum(nn_params, weights.cont_net)
 
-    # Sort by wavelength (Cue does wavind_sorted = argsort(cont_wavelength))
-    #
+    # Sort by wavelength (Cue does wavind_sorted = argsort(cont_wavelength)).
+    # The index is precomputed at load (no per-call sort; the grid is fixed).
     # ``jnp.asarray`` at use, because ``cont_wav`` is NumPy when it comes from
     # ``load_cue_weights`` and a tracer when it arrives threaded as
-    # ``template_data`` (#1631). ``jnp.argsort`` stages out under jit, so
-    # ``sort_idx`` is traced either way -- and indexing a *NumPy* array with a
-    # tracer calls ``__array__()`` on it and raises
-    # ``TracerArrayConversionError``.
+    # ``template_data`` (#1631): indexing a *NumPy* array with a tracer calls
+    # ``__array__()`` on it and raises ``TracerArrayConversionError``.
     cont_wav = jnp.asarray(weights.cont_wav)
-    sort_idx = jnp.argsort(cont_wav)
+    sort_idx = weights.cont_sort_idx
     log_spec_sorted = log_spec[sort_idx]
     wav_sorted = cont_wav[sort_idx]
 
@@ -1606,7 +1606,6 @@ class CueBackend(NebularBackendDefaults):
         # global (``nlr_cloudy._CUE_AGN_BACKEND``), so anything built here
         # inside a jit trace would be handed to the *next* trace (#1631).
         self._line_sort_idx = np.argsort(self.weights.nn_line_wav)
-        self._cont_sort_idx = np.argsort(self.weights.cont_wav)
         self.balmer_series_n_max = validate_balmer_series_n_max(balmer_series_n_max)
         self._balmer = _build_balmer_extension(
             np.asarray(self.weights.nn_line_wav)[np.asarray(self.weights.batched_sort_idx)],
@@ -2910,7 +2909,6 @@ _CUE_BACKEND_CACHE_KEY_POLICY: KeyPolicy = {
     ),
     "_lyc_max_log_age": exclude("log10 of lyc_max_age_yr, which is already content-keyed"),
     "_line_sort_idx": exclude("argsort of weights.nn_line_wav; weights is already content-keyed"),
-    "_cont_sort_idx": exclude("argsort of weights.cont_wav; weights is already content-keyed"),
     "_ionspec_table": exclude(
         "precomputed from ssp_data (content-keyed at the model level); "
         "deterministic function of an already-keyed input"
@@ -3062,6 +3060,7 @@ def _cue_weights_flatten(cw):
         cw.line_wav_selections,
         # Optional per-line emulator error (None for pre-#2941 weights files).
         cw.line_emul_sigma_frac,
+        cw.cont_sort_idx,
     )
     # Non-array aux: strings and int tuples only.
     aux_data = (cw.line_names, cw.batched_n_lines)
@@ -3094,6 +3093,7 @@ def _cue_weights_unflatten(aux_data, children):
         b_si,
         line_wav_selections,
         line_emul_sigma_frac,
+        cont_sort_idx,
     ) = children
     line_names, batched_n_lines = aux_data
     return CueWeights(
@@ -3122,6 +3122,7 @@ def _cue_weights_unflatten(aux_data, children):
         batched_n_lines=batched_n_lines,
         batched_sort_idx=b_si,
         line_emul_sigma_frac=line_emul_sigma_frac,
+        cont_sort_idx=cont_sort_idx,
     )
 
 

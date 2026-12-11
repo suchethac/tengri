@@ -723,10 +723,9 @@ class NebularSEDComponent(TemplateThreading):
         Returns
         -------
         ForwardState
-            New state with ``derived["sed_nebular"]`` and ``derived["sed_shock"]``
-            populated (``sed_shock`` is zeros), except when the grid
-            serves nebular emission with dust channels, where ``derived["sed_shock"]``
-            is absent. ``sed_intrinsic`` is updated to include the active emission
+            New state with ``derived["sed_nebular"]`` populated. ``derived["sed_shock"]``
+            is not published here; it is absent unless ``ShockNebular`` runs.
+            ``sed_intrinsic`` is updated to include the active emission
             for non-BakedIn backends.
         """
         # NOTE: do not publish ``self.config.backend`` (a Python string)
@@ -944,11 +943,12 @@ class NebularSEDComponent(TemplateThreading):
         # and reddens the published ``sed_nebular`` with the young-limit screen.
 
         # Photoionized path: ``sed_nebular`` carries continuum + lines;
-        # the shock contribution is published as zeros here (``ShockNebular``
-        # writes the real ``sed_shock`` when its component is present).
+        # no ``sed_shock`` is published here: ``ShockNebular`` writes it when its
+        # component is present, and readers treat its absence as zero. A zero
+        # placeholder would be integrated over every filter by the dust component.
         # Filter-integrate the nebular SED and publish
         # ``nebular_phot_lnu_precomp`` for consumption by predict_via_precomp.
-        derived_overrides = dict(sed_nebular=nebular_sed, sed_shock=zeros)
+        derived_overrides = dict(sed_nebular=nebular_sed)
         if line_frac is not None:
             derived_overrides["nebular_line_frac"] = line_frac
         # The grid fixes the ionizing shape at build: its share is the build-time constant.
@@ -1081,10 +1081,6 @@ class NebularSEDComponent(TemplateThreading):
             )
             # Dust-screen channels: published only when the grid serves a dust screen.
             if grid.serves_dust:
-                # A zero ``sed_shock`` placeholder would make the dust component
-                # integrate an all-zero shock SED over every filter on each call;
-                # ``sed_shock`` is absent, as it is when no shock component runs.
-                derived_overrides.pop("sed_shock", None)
                 # Per-subband nebular photometry (observed and rest frames). A split
                 # table published the observed chunks above at the evaluation
                 # redshift; its ``log_phot_subband_per_qh`` channel is the reference

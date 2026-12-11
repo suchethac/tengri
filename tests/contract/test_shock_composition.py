@@ -373,3 +373,31 @@ def test_absolute_knob_composes_via_grammar(synthetic_ssp_wide, synthetic_tophat
     nu = C_AA / np.asarray(st.wave)
     L_shock = float(np.abs(np.trapezoid(shock, nu)))
     assert L_shock > 10.0**41.0
+
+
+def test_exact_nebular_without_shock_publishes_no_sed_shock(
+    synthetic_ssp_wide, synthetic_tophat_obs
+):
+    """Absence is the contract: no zero ``sed_shock`` without a shock component.
+
+    Two-component dust keeps the model on the exact nebular path (the grid path
+    does not run it), and that is where a zero placeholder used to be published.
+    """
+    dust = {
+        "type": "two_component",
+        "law": "calzetti",
+        "all_params": tengri.Fixed(tengri.DEFAULT),
+        "tau_diff": tengri.Fixed(0.0),
+        "tau_bc": tengri.Fixed(0.0),
+    }
+    model = tengri.SEDModel.build(
+        ssp_data=synthetic_ssp_wide,
+        observation=synthetic_tophat_obs,
+        sfh={"type": "const", "all_params": tengri.Fixed(tengri.DEFAULT)},
+        neb={"type": "cue", "all_params": tengri.Fixed(tengri.DEFAULT)},
+        dust_attenuation=dust,
+        redshift=tengri.Fixed(0.1),
+    )
+    state = model.predict_state(dict(model.spec.sample(jax.random.PRNGKey(0))))
+    assert state.derived.get("sed_shock") is None
+    assert state.derived.get("sed_nebular") is not None
