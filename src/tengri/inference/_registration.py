@@ -28,6 +28,7 @@ See ADR-0010 for the full Protocol contract.
 from __future__ import annotations
 
 import inspect
+from typing import Any
 
 from tengri.inference._backend_registry import register_backend
 from tengri.inference.backends.evidence import run_nss as _ctx_run_nss
@@ -438,7 +439,9 @@ def _run_nuts_fast(context, *, key, init_from=None, precondition=None, **kw):
             int(kw.get("n_chains", 4)),
             int(kw.get("n_chains", 4)),
         )
-    settings = dict(n_chains=4, n_warmup=150, n_burnin=0, n_samples=300, target_accept_rate=0.8)
+    settings: dict[str, Any] = dict(
+        n_chains=4, n_warmup=150, n_burnin=0, n_samples=300, target_accept_rate=0.8
+    )
     settings.update(kw)
     return _ctx_run_nuts(
         context, key=key, init_from=init_from, precondition=precondition, **settings

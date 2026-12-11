@@ -171,3 +171,47 @@ def test_cue_predict_all_lines_clip_saturates_on_synthetic_bug():
     # And the median is right at the ceiling — the bug signature is a
     # degenerate distribution at the clip value.
     assert float(jnp.median(log_buggy)) >= 49.9
+
+
+def test_cue_continuum_sort_index_is_precomputed_with_the_weights():
+    """``predict_continuum`` takes its wavelength sort from the weights, not a per-call argsort.
+
+    The index is ``CueWeights.cont_sort_idx`` (computed once at load). The lowered program
+    holds no ``stablehlo.sort``, and the output equals, exactly, the one from an explicit
+    argsort of the same grid.
+    """
+    import os
+    import re
+
+    import jax
+    import jax.numpy as jnp
+    import numpy as np
+
+    from tengri.components.nebular import _DEFAULT_CUE_WEIGHTS_PATH
+    from tengri.components.nebular.cue import load_cue_weights, predict_continuum
+
+    if not os.path.exists(_DEFAULT_CUE_WEIGHTS_PATH):
+        pytest.skip(f"Cue weights file not found at {_DEFAULT_CUE_WEIGHTS_PATH}")
+    weights = load_cue_weights(str(_DEFAULT_CUE_WEIGHTS_PATH))
+    nn_params = jnp.array(
+        [19.7, 5.3, 1.6, 0.6, 3.9, 0.01, 0.2, 48.5, 2.0, 0.0, 0.0, 0.0], dtype=jnp.float32
+    )
+    gas_logq, gas_logqion = jnp.asarray(48.5), jnp.asarray(52.0)
+
+    sort_op = re.compile(r'"?stablehlo\.sort"?[\s(]')
+    control = jax.jit(jnp.argsort).lower(jnp.asarray(weights.cont_wav)).as_text()
+    assert sort_op.search(control), "control argsort lowering has no stablehlo.sort op"
+    text = (
+        jax.jit(lambda w, p, q, qi: predict_continuum(p, w, q, qi))
+        .lower(weights, nn_params, gas_logq, gas_logqion)
+        .as_text()
+    )
+    assert sort_op.search(text) is None
+
+    explicit = np.asarray(jnp.argsort(jnp.asarray(weights.cont_wav)))
+    wav, lum = predict_continuum(nn_params, weights, gas_logq, gas_logqion)
+    ref_wav, ref_lum = predict_continuum(
+        nn_params, weights._replace(cont_sort_idx=explicit), gas_logq, gas_logqion
+    )
+    np.testing.assert_array_equal(np.asarray(wav), np.asarray(ref_wav))
+    np.testing.assert_array_equal(np.asarray(lum), np.asarray(ref_lum))
