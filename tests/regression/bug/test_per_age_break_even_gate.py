@@ -195,4 +195,4 @@ def test_feature_precomp_that_cannot_pay_records_its_decline(ssp, monkeypatch):
     out = fitter._add_feature_precomp(model)
     assert out is model
     reasons = [str(getattr(d, "reason", "")) for d in model._band_tables["approx"].values()]
-    assert any("does not engage" in r for r in reasons), reasons
+    assert any("cannot pay" in r for r in reasons), reasons
