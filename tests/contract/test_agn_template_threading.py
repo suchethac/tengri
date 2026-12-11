@@ -22,6 +22,7 @@ the day someone remembers to extend this file.
 from __future__ import annotations
 
 import pathlib
+import re
 import warnings
 
 import chex
@@ -169,6 +170,28 @@ _KNOWN_BAKING: dict[tuple[str, str], str] = {}
 # had anything to do with where its templates lived.
 _KNOWN_NOT_JITTABLE: dict[tuple[str, str], str] = {}
 
+# Arms whose Synthesizer grid is absent from a plain checkout, so the build skips. Each is
+# the only arm allowed to skip on a missing grid; any other missing-file error fails.
+_KNOWN_UNAVAILABLE_GRIDS: dict[tuple[str, str], str] = {
+    ("nlr", "synthesizer"): "needs test_grid_agn-nlr.hdf5 (synthesizer-download --agn-test-grids)",
+    (
+        "nlr",
+        "synthesizer_spectra",
+    ): "needs test_grid_agn-nlr.hdf5 (synthesizer-download --agn-test-grids)",
+    ("blr", "synthesizer"): "needs test_grid_agn-blr.hdf5 (synthesizer-download --agn-test-grids)",
+    (
+        "blr",
+        "synthesizer_spectra",
+    ): "needs test_grid_agn-blr.hdf5 (synthesizer-download --agn-test-grids)",
+}
+
+_MISSING_FILE = re.compile(r"'[^']+\.\w+' not found")
+
+
+def _names_missing_file(exc):
+    """True when ``exc`` reports a data file that is absent, not a failed read of one."""
+    return isinstance(exc, FileNotFoundError) or bool(_MISSING_FILE.search(str(exc)))
+
 
 def _all_block_cases():
     """Every (category, name) the recipe grammar can select, from the registry."""
@@ -202,11 +225,14 @@ def test_block_template_threads_as_argument(ssp, obs, category, block):
     else:
         group[_GROUP_KEY[category]] = {"type": block}
 
+    arm = (category, block)
     try:
         model = _build(ssp, obs, agn=group)
-        baked = _traced_baked_mb(model)
-    except (FileNotFoundError, TengriIOError, NotImplementedError) as exc:
-        pytest.skip(f"{category}/{block} unavailable: {exc}")
+    except (FileNotFoundError, TengriIOError) as exc:
+        if arm not in _KNOWN_UNAVAILABLE_GRIDS or not _names_missing_file(exc):
+            raise
+        pytest.skip(f"{category}/{block} unavailable ({_KNOWN_UNAVAILABLE_GRIDS[arm]}): {exc}")
+    baked = _traced_baked_mb(model)
 
     assert baked < _BAKED_BUDGET_MB, (
         f"{category} block {block!r} bakes {baked:.2f} MB of templates into "
@@ -264,9 +290,12 @@ def test_tied_fritz_disc_bakes_one_budget_grid_at_most(ssp, obs):
         "nlr": {"type": "analytic"},
     }
     try:
-        baked = _traced_baked_mb(_build(ssp, obs, agn=group))
+        model = _build(ssp, obs, agn=group)
     except (FileNotFoundError, TengriIOError) as exc:
+        if not _names_missing_file(exc):
+            raise
         pytest.skip(f"fritz template unavailable: {exc}")
+    baked = _traced_baked_mb(model)
     assert baked < _FRITZ_TIED_BUDGET_MB, (
         f"kubota_done + fritz bakes {baked:.3f} MB (budget {_FRITZ_TIED_BUDGET_MB} MB): "
         "a fixed budget grid enters the graph as a literal more than once"
