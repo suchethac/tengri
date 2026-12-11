@@ -1974,13 +1974,22 @@ def _refuse_uncovered_bands(model, data, noise, presence, data_type=None, redshi
         )
 
 
-#: Measured 2026-12-11: the per-age FeaturePrecomp table builds in 374.8 s on the default
-#: grid, and a Cue likelihood evaluation takes 2.7 ms with it against 11.2 ms exact (value and
-#: gradient). Break-even = 374.8 s / 8.5 ms, about 44,100 evaluations.
-_PER_AGE_BREAK_EVEN_EVALS = 44_100
-#: Shortcut: mean gradient evaluations per NUTS draw. Verify against the measured tree depth
-#: before relying on the gate close to the break-even.
+#: Per-age table build cost, scaled by the table's cells (nodes x ages) and by its channels and
+#: lines. Two measured points on the 22 x 16 x 16 default grid with 93 ages (5632 x 93 cells):
+#: 6 bands and 138 lines, 374.8 s wall; quickstart ugriz photometry only (5 bands), about 6 s.
+#: Channels per band with K sub-bands: 2 (observed, rest) + 4K (sub-band and product), plus 2 for
+#: the energy balance. The per-channel and per-line costs below reproduce both points.
+_PER_AGE_REF_CELLS = 5632 * 93
+_PER_AGE_S_PER_CELL_CHANNEL = 6.0 / (_PER_AGE_REF_CELLS * 112)
+_PER_AGE_S_PER_CELL_LINE = (374.8 - 134 * 6.0 / 112) / (_PER_AGE_REF_CELLS * 138)
+#: Saving per Cue likelihood evaluation with the table: 11.2 ms exact against 2.7 ms (value and
+#: gradient, line case, 2026-12-11). A conservative floor for the photometry case, where the
+#: measured saving is larger (approx=None 14.7 ms, table path a few ms).
+_PER_AGE_SAVED_S_PER_EVAL = 8.5e-3
+#: Shortcut: mean gradient evaluations per NUTS draw. Verify against the measured tree depth.
 _NUTS_EVALS_PER_DRAW = 8
+#: Shortcut: value-and-gradient evaluations per L-BFGS iteration, including line search.
+_MAP_EVALS_PER_STEP = 2
 
 
 def _is_per_age_cue(model) -> bool:
@@ -1991,13 +2000,52 @@ def _is_per_age_cue(model) -> bool:
     return getattr(backend, "ionizing_combine", None) == "per_age"
 
 
-def _per_age_evaluations(method: str, kwargs: Mapping) -> int:
-    """Likelihood evaluations a fit makes, from its sampler settings.
+def _per_age_build_seconds(model) -> float:
+    """Estimated wall time of the per-age table on this model, from its cells and channels.
 
-    Only an MCMC sampler makes enough evaluations: its count is chains x (warmup + samples)
-    x :data:`_NUTS_EVALS_PER_DRAW`. Optimizers, Laplace, VI and nested sampling count as zero
-    and decline the per-age table.
+    Cells are the default grid's nodes (metallicity nodes x 16 x 16) times the SSP ages. Channels
+    are 2 per band plus 4K per band for K sub-bands, plus 2 for the energy balance; lines are the
+    observation's line fluxes. K is the WavePrecomp sub-band count, 5 when none is set (the
+    calibration grid's value).
     """
+    # shortcut: the metallicity axis is the shipped default grid's 22 nodes; a prior or an SSP
+    # with another node count is not read here. The 16 x 16 gas axes are the grid default.
+    cells = 22 * 16 * 16 * len(model.ssp_data.ssp_lg_age_gyr)
+    obs = model.observation
+    n_bands = len(obs.photometry.filters) if obs.photometry is not None else 0
+    n_lines = len(obs.line_fluxes.names) if obs.line_fluxes is not None else 0
+    k = next(
+        (getattr(c, "n_subbands", None) for c in model.approx_configs if _is_wave_precomp(c)),
+        None,
+    )
+    k = 5 if k is None else int(k)
+    n_channels = 2 * n_bands * (1 + 2 * k) + 2
+    return cells * (_PER_AGE_S_PER_CELL_CHANNEL * n_channels + _PER_AGE_S_PER_CELL_LINE * n_lines)
+
+
+def _is_wave_precomp(config) -> bool:
+    from tengri.forward.sed_model import WavePrecomp
+
+    return isinstance(config, WavePrecomp)
+
+
+def _per_age_break_even(model) -> float:
+    """Likelihood evaluations at which the table repays its build (build time / saving)."""
+    return _per_age_build_seconds(model) / _PER_AGE_SAVED_S_PER_EVAL
+
+
+def _per_age_evaluations(method: str, kwargs: Mapping) -> int:
+    """Likelihood evaluations a fit makes, from its method and settings.
+
+    MCMC: chains x (warmup + samples) x :data:`_NUTS_EVALS_PER_DRAW`. MAP: restarts x steps x
+    :data:`_MAP_EVALS_PER_STEP`. Laplace, VI and nested sampling count as zero and decline.
+    """
+    if method == "map":
+        return (
+            int(kwargs.get("n_restarts") or 1)
+            * int(kwargs.get("n_steps", 0))
+            * _MAP_EVALS_PER_STEP
+        )
     if not method.startswith("mcmc"):
         return 0
     chains = int(kwargs.get("n_chains") or 1)
@@ -4757,7 +4805,8 @@ class Fitter:
         # the fit and the decline is recorded with its count.
         if getattr(self, "_per_age_deferred", False):
             evals = _per_age_evaluations(method, kwargs)
-            if evals >= _PER_AGE_BREAK_EVEN_EVALS:
+            need = _per_age_break_even(self.model)
+            if evals >= need:
                 source = self.model
                 self.model = self._resolve_fit_approx(source, "auto")
                 self._pre_approx_model = source if self.model is not source else None
@@ -4767,8 +4816,10 @@ class Fitter:
                     "approx",
                     "feature_precomp",
                     f"per-age table not built: this fit makes {evals} likelihood evaluations, "
-                    f"below the {_PER_AGE_BREAK_EVEN_EVALS} break-even (table build 374.8 s at "
-                    "8.5 ms saved per evaluation); the exact path serves it",
+                    f"below the {need:.0f} break-even (table build "
+                    f"{_per_age_build_seconds(self.model):.1f} s at "
+                    f"{_PER_AGE_SAVED_S_PER_EVAL * 1e3:.1f} ms saved per evaluation); the exact "
+                    "path serves it",
                 )
 
         # Strip any stale vi_flavor kwarg that callers may pass (no longer used)

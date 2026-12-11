@@ -1,19 +1,22 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """The auto per-age table is built only when a fit makes enough likelihood evaluations (#3573).
 
-The table costs 374.8 s to build and saves 8.5 ms per evaluation, so it repays itself after
-about 44,100 evaluations. Under ``approx='auto'`` the fitter defers the table from construction
-to ``run``, which counts the sampler's evaluations: below the break-even the exact path serves
-the fit and the decline is recorded with its count. The count itself is pinned on both sides of
-the break-even, and one run on a per-age model checks the decline end to end.
+The table's build cost scales with its cells and channels, and the lines in it. Two measured
+points calibrate it: the quickstart's ugriz photometry table (about 6 s) and the 138-line table
+(374.8 s). A fit repays the build after build seconds / 8.5 ms evaluations. Under
+``approx='auto'`` the fitter defers the table from construction to ``run``, which counts the
+method's evaluations: below the break-even the exact path serves the fit and the decline records
+its count and the break-even.
 
 Data-gated on the bare FSPS SSP (skips where absent).
 """
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
+import jax
 import numpy as np
 import pytest
 
@@ -29,32 +32,14 @@ from tengri import (
     load_ssp_data,
 )
 from tengri.inference import fitter as fitter_module
+from tengri.observation.line_flux_data import LineFluxData
 
 pytestmark = pytest.mark.regression_bug
 
 _BARE = "data/fsps_prsc_miles_chabrier.h5"
-_BANDS = ["galex_nuv", "des_g", "des_r", "des_i", "des_z", "wise_w1"]
-_BE = fitter_module._PER_AGE_BREAK_EVEN_EVALS
-_PER_DRAW = fitter_module._NUTS_EVALS_PER_DRAW
-
-
-def _evals(draws: int, chains: int = 1) -> int:
-    return fitter_module._per_age_evaluations(
-        "mcmc_nuts", {"n_chains": chains, "n_warmup": draws, "n_samples": 0}
-    )
-
-
-def test_only_mcmc_counts_and_optimizers_fall_below():
-    kwargs = {"n_chains": 4, "n_warmup": 1000, "n_samples": 1000}
-    assert _evals(1000, chains=4) == 4 * 1000 * _PER_DRAW
-    for method in ("map", "laplace", "vi", "nested"):
-        assert fitter_module._per_age_evaluations(method, kwargs) == 0
-
-
-def test_gate_pays_at_the_break_even_and_declines_one_draw_below():
-    pays = -(-_BE // _PER_DRAW)  # the fewest draws whose count reaches the break-even
-    assert _evals(pays) >= _BE
-    assert _evals(pays - 1) < _BE
+_CUE = "data/cue_weights.npz"
+_UGRIZ = ["sdss_u", "sdss_g", "sdss_r", "sdss_i", "sdss_z"]
+_BANDS6 = ["galex_nuv", "des_g", "des_r", "des_i", "des_z", "wise_w1"]
 
 
 @pytest.fixture(scope="module")
@@ -64,12 +49,23 @@ def ssp():
     return load_ssp_data(_BARE)
 
 
-def _per_age_model(ssp):
+def _line_fluxes():
+    if not Path(_CUE).is_file():
+        pytest.skip(f"missing {_CUE}")
+    w = np.load(_CUE, allow_pickle=True)
+    wl = np.asarray(w["sorted_line_wavelength"], dtype=np.float64)
+    names = tuple(str(x) for x in w["sorted_line_name"])
+    return LineFluxData(
+        names=names, wavelengths=wl, fluxes=np.ones(wl.size), errors=np.ones(wl.size)
+    )
+
+
+def _per_age_model(ssp, bands, line_fluxes=None):
     return SEDModel.build(
         ssp_data=ssp,
-        observation=Observation(photometry=Photometry.from_names(_BANDS)),
+        observation=Observation(photometry=Photometry.from_names(bands), line_fluxes=line_fluxes),
         approx=WavePrecomp(n_subbands=5),
-        redshift=Fixed(0.15),
+        redshift=Fixed(0.05),
         sfh={"type": "delayed_bq", "all_params": Fixed(DEFAULT), "log_total_mass": Uniform(8, 12)},
         met={"logzsol": Uniform(-1.0, 0.2)},
         dust_attenuation={
@@ -90,19 +86,44 @@ def _per_age_model(ssp):
     )
 
 
-def test_auto_table_is_deferred_at_construction_and_declined_below_break_even(ssp):
-    import jax
+def test_evaluation_counts_by_method():
+    kw = {"n_chains": 4, "n_warmup": 1000, "n_samples": 1000}
+    assert fitter_module._per_age_evaluations("mcmc_nuts", kw) == 4 * 2000 * 8
+    assert fitter_module._per_age_evaluations("map", {"n_steps": 500}) == 1000
+    assert fitter_module._per_age_evaluations("laplace", {"n_steps": 500}) == 0
 
-    model = _per_age_model(ssp)
+
+def test_build_cost_reproduces_both_measured_points(ssp):
+    photometry_only = _per_age_model(ssp, _UGRIZ)
+    lines = _per_age_model(ssp, _BANDS6, line_fluxes=_line_fluxes())
+    assert fitter_module._per_age_build_seconds(photometry_only) == pytest.approx(6.0, rel=0.05)
+    assert fitter_module._per_age_build_seconds(lines) == pytest.approx(374.8, rel=1e-9)
+
+
+def test_map_repays_the_photometry_table_but_not_the_line_table(ssp):
+    photometry_only = _per_age_model(ssp, _UGRIZ)
+    lines = _per_age_model(ssp, _BANDS6, line_fluxes=_line_fluxes())
+    map_evals = fitter_module._per_age_evaluations("map", {"n_steps": 500})
+    assert map_evals >= fitter_module._per_age_break_even(photometry_only)
+    assert map_evals < fitter_module._per_age_break_even(lines)
+
+
+def test_gate_pays_at_the_break_even_and_declines_one_step_below(ssp):
+    need = fitter_module._per_age_break_even(_per_age_model(ssp, _UGRIZ))
+    steps_pay = math.ceil(need / fitter_module._MAP_EVALS_PER_STEP)
+    assert fitter_module._per_age_evaluations("map", {"n_steps": steps_pay}) >= need
+    assert fitter_module._per_age_evaluations("map", {"n_steps": steps_pay - 1}) < need
+
+
+def test_auto_table_is_deferred_at_construction_and_declined_below_break_even(ssp):
+    model = _per_age_model(ssp, _UGRIZ)
     ref = dict(model.spec.sample(jax.random.PRNGKey(0)))
     pred = np.asarray(model.predict_photometry(ref))
-    data = pred * 1.1
-    err = np.abs(pred) * 0.1
-    fitter = Fitter(model, data, err, data_type="photometry")
+    fitter = Fitter(model, pred * 1.1, np.abs(pred) * 0.1, data_type="photometry")
     assert fitter._per_age_deferred
     assert getattr(fitter.model, "_nebular_grid_table", None) is None
     fitter.run("mcmc_nuts", n_warmup=2, n_samples=2)
     assert fitter._per_age_deferred  # still open: a later run with more draws may build it
     assert getattr(fitter.model, "_nebular_grid_table", None) is None
     reasons = [str(getattr(d, "reason", "")) for d in fitter.model._band_tables["approx"].values()]
-    assert any(f"below the {_BE} break-even" in r for r in reasons), reasons
+    assert any("below the" in r and "break-even" in r for r in reasons), reasons
