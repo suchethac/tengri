@@ -485,7 +485,9 @@ def test_agn_table_is_accurate_and_matches_the_direct_band_flux_at_a_node(monkey
     result = adapter.band_table(ctx, component="agn", slot="band_table")
     assert isinstance(result, BandTable)
     assert len(reports) == 1
-    assert reports[0] < adapter._AGN_TABLE_RTOL
+    # Measured 1.42e-14 in both environments; 1.5x, rounded up. The production gate
+    # (composable_precompute._AGN_TABLE_RTOL, 1e-3) declines a table that misses it at build.
+    assert reports[0] < 3e-14
 
     table = result.arrays
     grid = np.asarray(table["axes"]["agn_log_lbol"])
