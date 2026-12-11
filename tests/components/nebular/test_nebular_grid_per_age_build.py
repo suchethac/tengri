@@ -263,8 +263,21 @@ def test_table_records_bound_size_and_factor_shapes(model_and_setup):
     n_age, n_line = table.per_age_log_line_per_qh.shape[-2:]
     assert table.per_age_log_line_per_qh.shape == (*grid, n_age, n_line)
     assert table.per_age_log_line_per_qh.dtype == np.float32
-    assert table.per_age_u.shape == (*grid, n_age, PER_AGE_RANK)
-    assert table.per_age_v.shape == (*grid, PER_AGE_RANK, table.per_age_v.shape[-1])
+    rank = table.per_age_rank
+    assert PER_AGE_RANK <= rank <= table.per_age_rank_cap
+    assert table.per_age_u.shape == (*grid, n_age, rank)
+    assert table.per_age_v.shape == (*grid, rank, table.per_age_v.shape[-1])
+    # The chosen rank enters the compile signature explicitly, not only through the shapes.
+    import copy
+    import dataclasses
+
+    sigs = []
+    for r in (rank, rank + 1):
+        twin = copy.copy(m)
+        twin._nebular_grid_table = dataclasses.replace(table, per_age_rank=r)
+        twin._invalidate_signature()
+        sigs.append(twin.compile_signature())
+    assert sigs[0] != sigs[1]
     assert table.per_age_bytes > 0
     assert table.per_age_bytes <= 0.9e9
     assert table.per_age_worst_error < PER_AGE_BOUND, table.per_age_worst_where
@@ -435,15 +448,15 @@ def test_row_bound_refusal_names_node_group_and_column(model_and_setup, monkeypa
     from tengri.components.nebular import nebular_grid_per_age as per_age
 
     m, _, dust, eb_grids, _ = model_and_setup
-    real = per_age._row_group_errors
+    real = per_age._node_bound
+    bands_row = len(per_age.bound_labels()) - len(per_age._BOUND_GROUPS[:3])
 
-    def forced(node, uf, vf):
-        errs, cols = real(node, uf, vf)
-        errs = errs.copy()
-        errs[0] = 1.0  # the bands row residual, at every candidate rank
-        return errs, cols
+    def forced(setup, node, uf, vf, lines_lg):
+        errs = np.asarray(real(setup, node, uf, vf, lines_lg)).copy()
+        errs[bands_row] = 1.0  # the bands row residual, at every candidate rank
+        return errs
 
-    monkeypatch.setattr(per_age, "_row_group_errors", forced)
+    monkeypatch.setattr(per_age, "_node_bound", forced)
     with pytest.raises(
         PrecomputeRefusal,
         match=r"node \{'met_logzsol'.*bands / row, column band_(obs|rest) \(index \d+\)",

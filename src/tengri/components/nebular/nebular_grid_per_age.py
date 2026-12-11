@@ -4,12 +4,13 @@
 The grid stores, at every node, the contribution of every SSP age per ionizing photon
 of that age. A fit reads the sum over ages weighted by its own per-age Q_H, so the
 per-photon values are what the table keeps. The channels of every age are compressed to
-rank :data:`PER_AGE_RANK` by a Q_H-weighted SVD (:func:`compress_per_age`). The build
-checks the compression at every node against :data:`PER_AGE_BOUND` and refuses above it.
-The bound that holds for every history is the row residual: a share vector ``q`` on the
-simplex gives ``|q·(M - UV)| <= max_a |M_a - (UV)_a|``, normalized per column by its peak
-over ages. The build history and the four delayed-tau probe histories
-(:data:`PER_AGE_PROBES`) are an extra check on top of it.
+rank r (from :data:`PER_AGE_RANK` up, within the byte budget) by a Q_H-weighted SVD
+(:func:`compress_per_age`). The build takes the smallest r at which the compression passes
+:data:`PER_AGE_BOUND` at every node, and refuses if none does. The row residual holds for
+every history: a share vector ``q`` on the simplex gives
+``|q·(M - UV)| <= max_a |M_a - (UV)_a|``, normalized per column by its peak over ages. The
+build history and the four delayed-tau probe histories (:data:`PER_AGE_PROBES`) are checked
+as well.
 
 The read is :mod:`~tengri.components.nebular.nebular_grid_per_age_read`: a fit reads the
 history-weighted window of its own query point, so the build history's lines are not kept.
@@ -64,7 +65,7 @@ _ZERO_LOG_QH = -99.0
 _LOG_QH_CLAMP = -30.0
 #: Delayed-bq probe histories, ``(tau_main_gyr, age_main_frac, age_bq_gyr, r_sfr)``. The
 #: main episode starts at ``age_main_frac`` of the universe's age at the build redshift.
-#: Fixed share sets for the extra check. They are not a bound for every history.
+#: Fixed share sets checked alongside the row bound. They are not a bound for every history.
 PER_AGE_PROBES: dict[str, tuple[float, float, float, float]] = {
     "constant": (10.0, 0.9, 0.1, 1.0),
     "burst3_on_old": (1.0, 0.9, 0.003, 10.0),
@@ -590,11 +591,11 @@ def _node_bound(setup: PerAgeSetup, node: PerAgeNode, uf, vf, lines_lg) -> np.nd
     """Worst departure of the factors per (history, group), one node (float64).
 
     The row residual (label ``group / row``) is the bound: its largest per-column value per
-    group (:func:`_row_column_errors`). The probe histories are an extra check. Bands and
-    sub-bands: the largest ``|approx - exact| / |exact|`` over the columns whose exact value
-    is nonzero. EB: the largest ``|approx - exact|`` over the block, relative to its largest
-    exact value. Lines: over the lines whose exact value exceeds 3 % of the reference line's
-    (H-beta; the largest line where H-beta is absent).
+    group (:func:`_row_column_errors`). The build and probe histories are checked as well.
+    Bands and sub-bands: the largest ``|approx - exact| / |exact|`` over the columns whose
+    exact value is nonzero. EB: the largest ``|approx - exact|`` over the block, relative to
+    its largest exact value. Lines: over the lines whose exact value exceeds 3 % of the
+    reference line's (H-beta; the largest line where H-beta is absent).
     """
     uf64, vf64 = np.asarray(uf, np.float64), np.asarray(vf, np.float64)
     lin = 10.0 ** np.asarray(lines_lg, dtype=np.float64)
@@ -661,15 +662,10 @@ def _worst_column(node: PerAgeNode, col_err: np.ndarray, group: str) -> int:
     return int(cols[np.argmax(col_err[cols])]) if cols.size else -1
 
 
-def _row_group_errors(node: PerAgeNode, uf, vf) -> tuple[np.ndarray, np.ndarray]:
-    """Row residual per group (bands, sub-bands, EB) and the column that carries it."""
+def _row_group_columns(node: PerAgeNode, uf, vf) -> np.ndarray:
+    """The column carrying each of the bands, sub-bands and EB row residuals."""
     col_err = _row_column_errors(node, uf, vf)
-    errs, cols = [], []
-    for g in _BOUND_GROUPS[:3]:
-        idx = _group_columns(node.columns, g)
-        errs.append(float(col_err[idx].max()) if idx.size else 0.0)
-        cols.append(_worst_column(node, col_err, g))
-    return np.asarray(errs), np.asarray(cols)
+    return np.asarray([_worst_column(node, col_err, g) for g in _BOUND_GROUPS[:3]])
 
 
 def _rank_cap(n_nodes: int, n_age: int, n_line: int, n_ch: int) -> int:
@@ -686,11 +682,12 @@ def _smallest_passing_index(worst_by_rank, bound: float) -> int | None:
 
 
 def _chunk_factors(setup: PerAgeSetup, out: dict, rank_cap: int) -> tuple:
-    """Per-node factors at ``rank_cap`` and the row residual at every rank from the floor up.
+    """Per-node factors at ``rank_cap`` and the bound numbers at every rank from the floor up.
 
     One SVD per node serves every rank: the rank-r factors are the first r columns of the
-    cap-rank factors. Returns ``(log lines, U, V, row errors (node, rank, group), row columns
-    (node, rank, group))``; nothing per-age at full wavelength resolution leaves the chunk.
+    cap-rank factors. Returns ``(log lines, U, V, bound (node, rank, label), row column
+    (node, rank, group))``; the labels are :func:`bound_labels`. Nothing per-age at full
+    wavelength resolution leaves the chunk.
     """
     lg, us, vs, errs, cols = [], [], [], [], []
     ranks = range(PER_AGE_RANK, rank_cap + 1)
@@ -703,12 +700,13 @@ def _chunk_factors(setup: PerAgeSetup, out: dict, rank_cap: int) -> tuple:
         else:  # line-only: the lines are stored exactly, there are no channel factors
             uf = np.zeros((node.M.shape[0], rank_cap), dtype=np.float32)
             vf = np.zeros((rank_cap, 0), dtype=np.float32)
-        per_rank = [_row_group_errors(node, uf[:, :r], vf[:r]) for r in ranks]
+        per_rank = [_node_bound(setup, node, uf[:, :r], vf[:r], lines_lg) for r in ranks]
+        col_rank = [_row_group_columns(node, uf[:, :r], vf[:r]) for r in ranks]
         lg.append(lines_lg.astype(np.float32))
         us.append(uf)
         vs.append(vf)
-        errs.append(np.stack([e for e, _ in per_rank]))
-        cols.append(np.stack([c for _, c in per_rank]))
+        errs.append(np.stack(per_rank))
+        cols.append(np.stack(col_rank))
     return (
         np.stack(lg),
         np.stack(us),
@@ -850,26 +848,30 @@ def build_per_age_table(
         return tuple(jnp.asarray(x) for x in _chunk_factors(setup, core(rows), rank_cap))
 
     lg, us, vs, errs, cols = chunk_runner(chunk_fn, pts, 5, PER_AGE_CHUNK_NODES)
-    by_rank = np.asarray(errs)  # (node, rank, group)
+    by_rank = np.asarray(errs)  # (node, rank, label): the row and probe bounds
     worst_by_rank = by_rank.max(axis=(0, 2))
     r_idx = _smallest_passing_index(worst_by_rank, PER_AGE_BOUND) if n_ch else 0
-    tried = PER_AGE_RANK + (worst_by_rank.size - 1 if r_idx is None else r_idx)
-    node_err = by_rank[:, tried - PER_AGE_RANK, :]
+    tried = worst_by_rank.size - 1 if r_idx is None else r_idx
+    labels = bound_labels()
+    node_err = by_rank[:, tried, :]
     worst_node = int(np.argmax(node_err.max(axis=1)))
-    group_idx = int(np.argmax(node_err[worst_node]))
-    label = f"{_BOUND_GROUPS[group_idx]} / row"
-    k = int(np.asarray(cols)[worst_node, tried - PER_AGE_RANK, group_idx])
+    label_idx = int(np.argmax(node_err[worst_node]))
     where_text = (
-        f"node {dict(zip(axis_names, np.asarray(pts[worst_node]).tolist(), strict=True))}, {label}"
+        f"node {dict(zip(axis_names, np.asarray(pts[worst_node]).tolist(), strict=True))}, "
+        f"{labels[label_idx]}"
     )
-    if n_ch:
-        name = next(n for n, start, stop in layout if start <= k < stop)
-        where_text += f", column {name} (index {k})"
+    row_first = len(labels) - len(_BOUND_GROUPS[:3])
+    if n_ch and label_idx >= row_first:
+        k = int(np.asarray(cols)[worst_node, tried, label_idx - row_first])
+        if k >= 0:
+            name = next(n for n, start, stop in layout if start <= k < stop)
+            where_text += f", column {name} (index {k})"
     if r_idx is None:
         raise PrecomputeRefusal(
-            f"per-age grid: no rank up to the budget's cap {rank_cap} passes the bound: rank "
-            f"{rank_cap} departs by {worst_by_rank[-1]:.3e} (bound {PER_AGE_BOUND:.0e}) at "
-            f"{where_text}. Refusing the table."
+            "per-age grid: no rank up to the budget's cap "
+            f"{rank_cap} passes the bound: rank {PER_AGE_RANK + tried} departs by "
+            f"{worst_by_rank[tried]:.3e} (bound {PER_AGE_BOUND:.0e}) at {where_text}. "
+            "Refusing the table."
         )
     rank = PER_AGE_RANK + r_idx
     worst_error = float(worst_by_rank[r_idx])
@@ -903,4 +905,6 @@ def build_per_age_table(
         per_age_bytes=stored,
         per_age_worst_error=worst_error,
         per_age_worst_where=where_text,
+        per_age_rank=rank,
+        per_age_rank_cap=rank_cap,
     )

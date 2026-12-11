@@ -436,7 +436,7 @@ class NebularGridTable:
     #:     ``log10`` of each SSP age's line luminosity per ionizing photon of that age
     #:     [erg/s per (photon/s)]; ``-inf`` where the age has no photon or the line is zero.
     #: ``per_age_u`` : ndarray, shape ``(*grid_dims, n_age, 15)``, float32
-    #:     Per-age factor of the rank-20 compression (singular values folded in).
+    #:     Per-age factor of the compression at ``per_age_rank`` (singular values folded in).
     #: ``per_age_v`` : ndarray, shape ``(*grid_dims, 15, n_ch)``, float32
     #:     Channel factor (the Q_H-mean scale folded in); ``(q @ u) @ v`` reconstructs
     #:     ``q @ M`` for a per-age share vector ``q``.
@@ -456,6 +456,12 @@ class NebularGridTable:
     per_age_bytes: int | None = None
     per_age_worst_error: float | None = None
     per_age_worst_where: str | None = None
+    #: ``per_age_rank`` : int
+    #:     The smallest rank from the floor whose row and probe bounds both pass, and
+    #:     ``per_age_rank_cap`` : int, the largest rank the byte budget allows (the search ran
+    #:     to it). Both enter the compile signature and the engagement report.
+    per_age_rank: int | None = None
+    per_age_rank_cap: int | None = None
     #: Per-age tables only: flux-weighted wavelength a sub-band chunk takes when it carries no
     #: flux, observed and rest frame, shape ``(n_filter, K)`` [Angstrom]. Filter-only, so static.
     per_age_subband_fallback_obs: jnp.ndarray | None = None

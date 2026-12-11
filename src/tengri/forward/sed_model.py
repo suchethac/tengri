@@ -7952,6 +7952,11 @@ class SEDModel:
         static_sigma_v_kms = self._fixed_sigma_v_kms()
         if static_sigma_v_kms:
             tail = (*tail, ("spec_static_sigma_v_kms", static_sigma_v_kms))
+        # The per-age rank is the build's choice from the bound, keyed here rather than left to
+        # the factor shapes (#3573).
+        grid = getattr(self, "_nebular_grid_table", None)
+        if grid is not None and grid.per_age_rank is not None:
+            tail = (*tail, ("per_age_rank", int(grid.per_age_rank)))
         signature = derive_key(
             self,
             SIGNATURE_POLICY,
