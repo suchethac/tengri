@@ -13,10 +13,14 @@ users saw the recommended API die where the deprecated one survived.
 import os
 import warnings
 
+import jax
 import numpy as np
 import pytest
 
-from tengri import DEFAULT, Fixed, SEDModel
+from tengri import DEFAULT, Fixed, Observation, SEDModel, Uniform, WavePrecomp
+from tengri.inference._model_cache import _default_owner
+from tengri.inference._prediction import _build_prediction
+from tengri.observation.spectral_indices import STANDARD_INDICES
 
 _WEIGHTS = os.path.join("data", "cue_weights.npz")
 pytestmark = [
@@ -85,3 +89,85 @@ def test_lines_access_is_single_forward_pass(cue_model, monkeypatch):
         "lines/sfh/sed accesses — the Prediction wrapper must reuse the "
         "one ForwardState cached by _ensure_sfh (see prediction.py:_ensure_lines)."
     )
+
+
+@pytest.mark.parametrize("grid", [False, True], ids=["full_chain", "grid_nebular"])
+def test_indices_prediction_traces_the_chain_once(
+    synthetic_ssp_wide, synthetic_tophat_obs, monkeypatch, grid
+):
+    """A spectral-index prediction reads the state the observables kernel returns.
+
+    The old route traced the chain twice per prediction (the kernel, then a separate
+    ``predict_state`` for the indices). Where the observables chain is the full-state chain
+    the kernel returns the state with the observables, so one trace serves both. A per-Q_H
+    nebular grid serves photometry only on the observables chain, so it keeps two traces and
+    the photometry is the kernel's own, bit for bit.
+    """
+    # The grid serves the photometry bands only on the WavePrecomp LUT, and only where no dust
+    # component materializes the continuum. Without a grid the model has no nebular grid.
+    approx = {"approx": WavePrecomp()} if grid else {}
+    neb = {"type": "cue", "all_params": Fixed(DEFAULT)} if grid else {"type": "none"}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        model = SEDModel.build(
+            synthetic_ssp_wide,
+            observation=Observation(photometry=synthetic_tophat_obs.photometry),
+            sfh={
+                "type": "dpl",
+                "all_params": Fixed(DEFAULT),
+                "log_total_mass": Uniform(9.0, 11.0),
+            },
+            neb=neb,
+            redshift=Fixed(DEFAULT),
+            **approx,
+        )
+        if grid:
+            model.enable_fast_nebular(np.asarray([6564.61, 4862.68]), n_grid=8)
+    params = model.spec.sample(jax.random.PRNGKey(0))
+    jit_inputs = {
+        "fixed_values": dict(model.spec.get_fixed_values()),
+        "ssp_data": model.ssp_data,
+        "template_data": model._template_data_for_jit(),
+        "ztable_data": model._ztable_data_for_jit(),
+    }
+    _default_owner.clear()
+    kernel = model._get_or_build_predict_observables_jit()
+    calls = []
+    orig_predict_state = type(model).predict_state
+
+    def counting_predict_state(self, *args, **kwargs):
+        calls.append(1)
+        return orig_predict_state(self, *args, **kwargs)
+
+    monkeypatch.setattr(type(model), "predict_state", counting_predict_state)
+
+    def predict(p):
+        return _build_prediction(
+            model,
+            p,
+            "photometry",
+            has_line_fluxes=False,
+            has_indices=True,
+            index_defs=[STANDARD_INDICES["D4000"]],
+            data_args={},
+            jit_inputs=jit_inputs,
+            threaded_impl=kernel,
+        )[0]
+
+    prediction = jax.jit(predict)(params)
+
+    expected = 2 if grid else 1
+    assert len(calls) == expected, f"the chain was traced {len(calls)} times, expected {expected}"
+    assert np.isfinite(np.asarray(prediction["indices"])).all()
+    kernel_phot = jax.jit(
+        lambda p: (
+            kernel(
+                p,
+                jit_inputs["fixed_values"],
+                jit_inputs["ssp_data"],
+                jit_inputs["template_data"],
+                jit_inputs["ztable_data"],
+            ).phot_fnu
+        )
+    )(params)
+    assert np.array_equal(np.asarray(prediction["phot_fnu"]), np.asarray(kernel_phot))
