@@ -2487,6 +2487,18 @@ class StellarSEDComponentConfig(SEDComponentConfig):
     #: docstring). Set by ``wire_age_boundaries`` for a grouped attenuator.
     publish_interval_spectra: bool = False
 
+    def cache_key(self) -> tuple:
+        """Field-by-field key, with the default ``field_model`` left out (#3790).
+
+        The model's kernel is already keyed by ``SEDModel``'s ``_gp_kernel`` row, so
+        the default ``"drw"`` adds nothing: leaving it out keeps the signature of
+        every default model byte-identical to the one before the kernel was threaded.
+        """
+        qualname, items = super().cache_key()
+        if self.field_model == "drw":
+            items = tuple(item for item in items if item[0] != "field_model")
+        return qualname, items
+
     def __post_init__(self):
         """Emit deprecation warning for sps_backend and advisory for field=True."""
         self._validate_bin_edges()
