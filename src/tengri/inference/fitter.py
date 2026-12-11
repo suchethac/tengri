@@ -475,7 +475,7 @@ def _spectrum_lut_for_auto(model):
     from tengri.forward.sed_model import SpectrumPrecomp
 
     inner = _inner_sed(model)
-    if inner._spectrum_lut_serves_exactly(inner.observation):
+    if inner.record_spectrum_auto_exact_reason() is None:
         return SpectrumPrecomp()
     if inner._fixed_sigma_v_kms() is None:
         import warnings
@@ -2340,6 +2340,20 @@ class Fitter:
         self._line_flux_override = line_flux_data
         self.data_type = self._resolve_data_type(data_type, model)
         self.spec = model.spec
+        obs = getattr(model, "observation", None)
+        if self.data_type == "joint" and obs is not None:
+            n_phot, n_spec = obs.n_data_phot, obs.n_data_spec
+            n_data = int(self.data.shape[0])
+            if n_data != n_phot + n_spec:
+                missing = (
+                    " The spectrum block is missing; joint data needs both blocks."
+                    if n_data == n_phot
+                    else ""
+                )
+                raise ValueError(
+                    f"Joint model expects {n_phot} photometric + {n_spec} spectral = "
+                    f"{n_phot + n_spec} data values, got length {n_data}.{missing}"
+                )
 
         if self.use_components and self.data_type not in ("photometry", "spectroscopy", "joint"):
             raise NotImplementedError(

@@ -83,7 +83,7 @@ def _nlr_spectrum():
     wave = jnp.linspace(4700.0, 6700.0, 30_000)
     sed = compute_nlr_sed_richardson2014(
         wavelength=wave,
-        l_disc_bol_erg=1e45,
+        log10_l_disc_bol_erg=45.0,
         covering_fraction=0.1,
         fwhm_kms=_FWHM_KMS,
         line_efficiency=0.10,
@@ -227,7 +227,7 @@ def test_nlr_delegate_to_richardson():
     """``compute_nlr_sed`` delegates to the Richardson implementation."""
     wavelength = jnp.linspace(3000, 10000, 500)
     kwargs = dict(
-        l_disc_bol_erg=1e45,
+        log10_l_disc_bol_erg=45.0,
         covering_fraction=0.1,
         fwhm_kms=500.0,
         line_efficiency=0.10,

@@ -100,6 +100,7 @@ from tengri.observation.eline_marginalization import (
     line_kinematics,
     model_line_match,
 )
+from tengri.observation.spectrum import lattice_window_at
 from tengri.utils.batching import GALAXY_CHUNK_SIZE, vmap_chunked
 
 # Prefix of the per-line amplitude parameters of the fitted emission-line mode.
@@ -484,6 +485,12 @@ def _spectrum_kwargs(model, spec: SpectroBatchSpec, obs: SpectroBatch, full: dic
         "sigma_v_kms": model._get_sigma_v_kms(full),
         "lsf_scale": model._get_lsf_scale(full),
         "lsf_pad_pixels": spec.lsf_pad_pixels,
+        # The bucket's static cell count, with the lattice origin at this galaxy's redshift.
+        "lattice_window": (
+            None
+            if spec.lattice_cells is None
+            else lattice_window_at(obs.wave, obs.z, spec.lattice_cells)
+        ),
     }
 
 

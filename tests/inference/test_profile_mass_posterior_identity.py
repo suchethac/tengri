@@ -196,11 +196,15 @@ def _evaluate_cdf_at_sample(sample_mass, sample_params, model, forward, flux, no
 #: independent Uniform(0, 1) draws and their pool is one Uniform(0, 1) sample.
 #: One KS test on the pool has a false-alarm rate of ``_PIT_ALPHA`` by
 #: construction, whatever the seed count. Single-seed tests at the same bar
-#: would each fail at that rate (#2424). Three seeds pool to about 300 thinned
-#: PIT values per model, for which the KS bar at ``_PIT_ALPHA`` is 0.094; a
-#: shift of the conditional by s posterior widths moves the PIT CDF by about
-#: 0.40 s, so a shift of 0.24 widths or more is detected (0.15 widths at six seeds).
-_PIT_SEEDS = (0, 1, 2)
+#: would each fail at that rate (#2424). Six seeds pool to about 900 to 1,100
+#: thinned PIT values per model (measured: minimal n=900, sparse n=1100; thinning
+#: keeps about 150 per seed), for which the KS bar at ``_PIT_ALPHA`` is 0.049 to
+#: 0.054; a shift of the conditional by s posterior widths moves the PIT CDF by
+#: about 0.40 s, so a shift of about 0.13 widths or more is detected.
+#: On Linux CI the chains differ by runner CPU model (#3688), so the pooled
+#: verdict depends less on any one chain; the false-alarm rate stays
+#: ``_PIT_ALPHA`` per evaluation.
+_PIT_SEEDS = (0, 1, 2, 3, 4, 5)
 _PIT_ALPHA = 0.01
 
 
@@ -349,14 +353,6 @@ class TestProfileMassPosteriorIdentityPIT:
             label="minimal (8 filters, SNR=30)",
         )
 
-    @pytest.mark.xfail(
-        strict=False,
-        reason=(
-            "#3698: known-flaky, sampler variance. Same commit 556d9041e: CI run "
-            "48385687719 FAIL (n=500, KS 0.0841, p=0.0016), CI run 48385696313 PASS "
-            "(n=600, KS 0.0336, p=0.4961). Fix: pool more seeds, no threshold change"
-        ),
-    )
     def test_pit_uniformity_sparse_model(self, ssp_data_fsps):
         """PIT test on the sparse (3-filter) model with low SNR.
 

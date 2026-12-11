@@ -285,7 +285,7 @@ class TestBLRNLRCrossval:
 
         wave = jnp.linspace(4700, 5000, 1000)
         # l_disc_bol_erg = 10^45 erg/s
-        blr = np.asarray(compute_blr_sed(wave, l_disc_bol_erg=1e45))
+        blr = np.asarray(compute_blr_sed(wave, log10_l_disc_bol_erg=45.0))
         w = np.asarray(wave)
 
         peak = w[np.argmax(blr)]
@@ -304,8 +304,8 @@ class TestBLRNLRCrossval:
         from tengri.components.agn.nlr import compute_nlr_sed
 
         wave = jnp.linspace(6400, 6700, 1000)
-        blr = np.asarray(compute_blr_sed(wave, l_disc_bol_erg=1e45))
-        nlr = np.asarray(compute_nlr_sed(wave, l_disc_bol_erg=1e45))
+        blr = np.asarray(compute_blr_sed(wave, log10_l_disc_bol_erg=45.0))
+        nlr = np.asarray(compute_nlr_sed(wave, log10_l_disc_bol_erg=45.0))
 
         # Measure FWHM of Hα in both
         def fwhm_pix(flux):
@@ -318,8 +318,8 @@ class TestBLRNLRCrossval:
         from tengri.components.agn.blr import compute_blr_sed
 
         wave = jnp.linspace(6400, 6700, 500)
-        blr_lo = np.asarray(compute_blr_sed(wave, l_disc_bol_erg=1e44))
-        blr_hi = np.asarray(compute_blr_sed(wave, l_disc_bol_erg=1e45))
+        blr_lo = np.asarray(compute_blr_sed(wave, log10_l_disc_bol_erg=44.0))
+        blr_hi = np.asarray(compute_blr_sed(wave, log10_l_disc_bol_erg=45.0))
 
         ratio = np.max(blr_hi) / max(np.max(blr_lo), 1e-50)
         np.testing.assert_allclose(ratio, 10.0, rtol=0.5)

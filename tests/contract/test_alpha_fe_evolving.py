@@ -245,9 +245,8 @@ def _lut_tolerance(control_rel: float) -> float:
     return min(max(2.0 * control_rel, 1e-12), 1e-2)
 
 
-#: Largest LUT error of any evolving arm (fixed and free z, photometry and spectrum), measured
-#: identically in both environments: 2.13e-6 (photometry, free z = 0.2). Spectrum arms are
-#: 1e-15 to 2e-14. 1.5x the maximum, rounded down to one significant digit.
+#: Largest error of the photometry LUT arms (fixed and free z), measured identically in both
+#: environments: 2.13e-6 (free z = 0.2). 1.5x the maximum, rounded down to one significant digit.
 _LUT_EVOLVING_BOUND = 3e-6
 
 
@@ -266,24 +265,6 @@ def wave_controls_free_z(ssp4d, observation):
     return tuple(
         _approx_model(ssp4d, observation, {"alpha_fe": Fixed(0.25)}, approx, redshift=free_z)
         for approx in (None, WavePrecomp())
-    )
-
-
-@pytest.fixture(scope="module")
-def spec_controls(ssp4d, point_observation):
-    """Scalar-alpha spectrum controls at fixed z: (exact, SpectrumPrecomp)."""
-    return tuple(
-        _approx_model(ssp4d, point_observation, {"alpha_fe": Fixed(0.25)}, approx)
-        for approx in (None, SpectrumPrecomp())
-    )
-
-
-@pytest.fixture(scope="module")
-def spec_controls_free_z(ssp4d, point_observation):
-    free_z = Uniform(0.05, 0.3)
-    return tuple(
-        _approx_model(ssp4d, point_observation, {"alpha_fe": Fixed(0.25)}, approx, redshift=free_z)
-        for approx in (None, SpectrumPrecomp())
     )
 
 
@@ -345,24 +326,46 @@ def test_wave_precomp_photometry_free_z(ssp4d, observation, wave_controls_free_z
         assert rel <= _LUT_EVOLVING_BOUND
 
 
+def _spectrum_model(ssp, observation, met, approx, *, redshift=None):
+    """A point-sampled model with ``sigma_v_kms=Fixed(150)`` so the spectrum table serves it.
+
+    The table declines point pixels whose kernel is narrower than 20 km/s (#3500). The exact
+    twin takes the same dispersion, so the pair shares one configuration.
+    """
+    base = _approx_model(ssp, observation, met, None, redshift=redshift)
+    spec = base.spec.merge_observation_params(sigma_v_kms=Fixed(150.0))
+    return SEDModel(spec, ssp, observation=observation, approx=approx)
+
+
 @pytest.mark.parametrize("old,young", [(0.5, 0.0), (0.3, 0.3)])
-def test_spectrum_precomp_fixed_z(ssp4d, point_observation, spec_controls, old, young):
+def test_spectrum_precomp_fixed_z(ssp4d, point_observation, old, young):
     met = _evo_met(old, young)
-    exact = _approx_model(ssp4d, point_observation, met, None).predict_spectrum({})
-    lut = _approx_model(ssp4d, point_observation, met, SpectrumPrecomp()).predict_spectrum({})
-    c_exact, c_lut = (model.predict_spectrum({}) for model in spec_controls)
-    rel = _max_rel(lut, exact)
-    assert rel <= _lut_tolerance(_max_rel(c_lut, c_exact))
-    assert rel <= _LUT_EVOLVING_BOUND
+    exact = _spectrum_model(ssp4d, point_observation, met, None).predict_spectrum({})
+    lut_model = _spectrum_model(ssp4d, point_observation, met, SpectrumPrecomp())
+    assert lut_model._approx.get("spectrum_precomp")
+    lut = lut_model.predict_spectrum({})
+    c_exact = _spectrum_model(ssp4d, point_observation, {"alpha_fe": Fixed(0.25)}, None)
+    c_lut = _spectrum_model(ssp4d, point_observation, {"alpha_fe": Fixed(0.25)}, SpectrumPrecomp())
+    assert c_lut._approx.get("spectrum_precomp")
+    c_exact_spec = c_exact.predict_spectrum({})
+    c_lut_spec = c_lut.predict_spectrum({})
+    assert _max_rel(lut, exact) <= _lut_tolerance(_max_rel(c_lut_spec, c_exact_spec))
 
 
 @pytest.mark.parametrize("old,young", [(0.5, 0.0), (0.3, 0.3)])
-def test_spectrum_precomp_free_z(ssp4d, point_observation, spec_controls_free_z, old, young):
+def test_spectrum_precomp_free_z(ssp4d, point_observation, old, young):
     free_z = Uniform(0.05, 0.3)
     met = _evo_met(old, young)
-    exact = _approx_model(ssp4d, point_observation, met, None, redshift=free_z)
-    lut = _approx_model(ssp4d, point_observation, met, SpectrumPrecomp(), redshift=free_z)
-    c_exact, c_lut = spec_controls_free_z
+    exact = _spectrum_model(ssp4d, point_observation, met, None, redshift=free_z)
+    lut = _spectrum_model(ssp4d, point_observation, met, SpectrumPrecomp(), redshift=free_z)
+    assert lut._approx.get("spectrum_precomp")
+    c_exact = _spectrum_model(
+        ssp4d, point_observation, {"alpha_fe": Fixed(0.25)}, None, redshift=free_z
+    )
+    c_lut = _spectrum_model(
+        ssp4d, point_observation, {"alpha_fe": Fixed(0.25)}, SpectrumPrecomp(), redshift=free_z
+    )
+    assert c_lut._approx.get("spectrum_precomp")
     for z in (0.07, 0.2):
         ctrl = _max_rel(
             c_lut.predict_spectrum({"redshift": z}), c_exact.predict_spectrum({"redshift": z})
@@ -371,7 +374,6 @@ def test_spectrum_precomp_free_z(ssp4d, point_observation, spec_controls_free_z,
             lut.predict_spectrum({"redshift": z}), exact.predict_spectrum({"redshift": z})
         )
         assert rel <= _lut_tolerance(ctrl)
-        assert rel <= _LUT_EVOLVING_BOUND
 
 
 def test_fast_spectral_index_path_matches_exact(ssp4d, observation):

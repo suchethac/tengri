@@ -226,28 +226,43 @@ def _aniso(grid, mod):
     return lambda dtype: library_anisotropy(grid, mod.TORUS_INCLINATION, dtype)
 
 
+#: One ``jit`` per (library, dtype) of ``_ledger``; each library name maps to one grid in this
+#: file, and the sightline is the traced argument, so no other shape enters the key.
+_LEDGER_JITTED: dict = {}
+#: One ``jit`` per library of the public-kernel SED in ``mu``, shared by the two tests below.
+_SED_JITTED: dict = {}
+
+
 def _ledger(case, mu, dtype=jnp.float64):
-    """``torus_ledger_from_grid`` at ``mu`` (jitted in ``mu``), as floats."""
+    """``torus_ledger_from_grid`` at ``mu`` (jitted in ``mu``, cached per library), as floats."""
     from tengri.components.agn._torus_inclination import torus_ledger_from_grid
 
-    _, make_aniso, _, coords, inc, _ = case
-
-    @jax.jit
-    def _at(m):
-        return torus_ledger_from_grid(make_aniso(dtype), tuple(coords(m)), inc, **_KW)
-
-    pub = _at(jnp.asarray(mu, dtype=dtype))
+    name, make_aniso, _, coords, inc, _ = case
+    key = (name, jnp.dtype(dtype).name)
+    if key not in _LEDGER_JITTED:
+        _LEDGER_JITTED[key] = jax.jit(
+            lambda m: torus_ledger_from_grid(make_aniso(dtype), tuple(coords(m)), inc, **_KW)
+        )
+    pub = _LEDGER_JITTED[key](jnp.asarray(mu, dtype=dtype))
     return {k: float(v) for k, v in pub.items()}
+
+
+def _sed_jitted(restored):
+    """The public-kernel SED of one restored library in ``mu``, jitted once per library."""
+    name, _, sed_fn, _, _, grid = restored
+    if name not in _SED_JITTED:
+        _SED_JITTED[name] = jax.jit(lambda m: sed_fn(grid, jnp.asarray(_WIDE), m, **_KW))
+    return _SED_JITTED[name]
 
 
 @pytest.mark.parametrize("mu", [0.0, 0.2, 0.5, 0.866, 1.0])
 def test_restored_ledger_closes_and_integrates_the_spectrum(restored, mu):
     """C2 and C3 along five sightlines from edge-on to face-on."""
-    name, _, sed_fn, _, _, grid = restored
+    name = restored[0]
     pub = _ledger(restored, mu)
     total = _linear(pub, "log_L_agn_torus") + _linear(pub, "log_L_agn_disc_unemitted")
     assert total == pytest.approx(_lbol_erg(_KW["agn_log_lbol"]), rel=1e-12), name
-    sed = np.asarray(jax.jit(lambda m: sed_fn(grid, jnp.asarray(_WIDE), m, **_KW))(mu))
+    sed = np.asarray(_sed_jitted(restored)(mu))
     spectrum = ln_nu_integral(sed, _WIDE)
     assert _linear(pub, "log_L_agn_torus_los") == pytest.approx(spectrum, rel=1e-6), (name, mu)
 
@@ -258,8 +273,8 @@ def test_restored_main_key_is_the_sphere_mean_of_the_emitted_power(restored):
     The reference is a 401-point trapezoid in ``mu`` of the spectrum integrals; the sightlines
     differ (the libraries keep their anisotropy), so the mean is not any one of them.
     """
-    name, _, sed_fn, _, _, grid = restored
-    fn = jax.jit(lambda m: sed_fn(grid, jnp.asarray(_WIDE), m, **_KW))
+    name = restored[0]
+    fn = _sed_jitted(restored)
     powers = np.array([ln_nu_integral(np.asarray(fn(m)), _WIDE) for m in _MU])
     mean = float(np.trapezoid(powers, _MU))
     pub = _ledger(restored, 0.5)

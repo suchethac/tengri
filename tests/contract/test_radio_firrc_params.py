@@ -104,6 +104,14 @@ class TestFirrcGrammar:
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
             radio={"agn": {"type": "dpl", "alpha_thin": Uniform(-1.5, 0.0)}},
+            # An AGN must be in the build: the radio AGN jet reads nothing without one (#3750).
+            agn={
+                "type": "composable",
+                "all_params": Fixed(DEFAULT),
+                "log_lbol": Fixed(13.0),
+                "disc": {"type": "multicolor"},
+                "torus": {"type": "skirtor"},
+            },
             redshift=Fixed(0.1),
         )
         assert "radio_alpha_thin" in params.free_params
@@ -228,6 +236,14 @@ class TestFirrcBuilderGrammar:
         params = parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
             radio={"agn": agn},
+            # An AGN must be in the build: the radio AGN jet reads nothing without one (#3750).
+            agn={
+                "type": "composable",
+                "all_params": Fixed(DEFAULT),
+                "log_lbol": Fixed(13.0),
+                "disc": {"type": "multicolor"},
+                "torus": {"type": "skirtor"},
+            },
             redshift=Fixed(0.1),
         )
         assert "radio_alpha_thin" in params.free_params
