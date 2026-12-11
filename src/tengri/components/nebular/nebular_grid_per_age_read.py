@@ -22,7 +22,7 @@ from jax.scipy.special import logsumexp
 
 from tengri.components.nebular.cue import per_age_log_qion
 from tengri.utils.grid_interp import _axis_stencil
-from tengri.utils.scale import representable_floor
+from tengri.utils.scale import centroid_ratio, representable_floor
 
 _LN10 = math.log(10.0)
 #: Log10 share of a row with no ionizing photon (the convention of ``per_age_log_qion``).
@@ -94,9 +94,7 @@ def _subband_fields(span: dict, n_band: int, tag: str, fallback) -> tuple:
     n_sub = sub.shape[-1] // n_band
     sub = sub.reshape(*lead, n_band, n_sub)
     prod = span[f"prod_{tag}"].reshape(*lead, n_band, n_sub)
-    positive = sub > 0
-    lam = jnp.where(positive, prod / jnp.where(positive, sub, 1.0), fallback)
-    return _log10_floored(sub), lam
+    return _log10_floored(sub), centroid_ratio(prod, sub, fallback)
 
 
 def _composite_fields(table, u, v, lg, log_shares, fields=ALL_FIELDS) -> dict:

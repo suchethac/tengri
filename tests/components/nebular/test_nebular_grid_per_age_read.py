@@ -282,3 +282,47 @@ def test_per_age_window_value_and_gradient_are_finite(pairs, node):
     assert np.isfinite(float(value))
     assert np.all(np.isfinite(np.asarray(grad)))
     assert np.any(np.asarray(grad) != 0.0)
+
+
+def test_centroid_ratio_derivative_matches_the_quotient_rule_in_float64():
+    """The custom tangent of ``prod / sub`` agrees with JAX's quotient rule (float64)."""
+    import jax
+    import jax.numpy as jnp
+    from jax.test_util import check_grads
+
+    from tengri.utils.scale import centroid_ratio
+
+    prod = jnp.array([0.3, 1.7, 2.2])
+    sub = jnp.array([0.9, 0.4, 3.1])
+    fallback = jnp.array([5.0, 5.0, 5.0])
+    check_grads(centroid_ratio, (prod, sub, fallback), order=1, modes=("fwd", "rev"))
+    ref = jax.grad(lambda s: jnp.sum(jnp.where(s > 0, 2.0 / s, 5.0)))(sub)
+    got = jax.grad(lambda s: jnp.sum(centroid_ratio(jnp.full(3, 2.0), s, fallback)))(sub)
+    np.testing.assert_allclose(got, ref, rtol=1e-12)
+
+
+def test_subnormal_subband_gives_a_finite_float32_gradient_matching_float64():
+    """A float32 sub-band whose square underflows keeps a finite gradient and its value."""
+    import jax
+    import jax.numpy as jnp
+
+    from tengri.utils.scale import centroid_ratio
+
+    def run(dtype):
+        with jax.enable_x64(dtype == jnp.float64):
+            prod = jnp.asarray([3.0e-20, 1.0e-3], dtype=dtype)
+            sub = jnp.asarray([1.0e-20, 1.0e-3], dtype=dtype)
+            fb = jnp.zeros(2, dtype=dtype)
+
+            def f(p, s):
+                return jnp.sum(centroid_ratio(p, s, fb) * jnp.asarray([1.0, 2.0], dtype))
+
+            val, (gp, gs) = jax.value_and_grad(f, argnums=(0, 1))(prod, sub)
+            return np.asarray(val), np.asarray(gp), np.asarray(gs)
+
+    v32, gp32, gs32 = run(jnp.float32)
+    v64, gp64, gs64 = run(jnp.float64)
+    assert np.all(np.isfinite(gp32)) and np.all(np.isfinite(gs32))
+    np.testing.assert_allclose(v32, v64, rtol=1e-5)
+    np.testing.assert_allclose(gp32, gp64, rtol=1e-4, atol=1e-30)
+    np.testing.assert_allclose(gs32, gs64, rtol=1e-3, atol=1e-6)
