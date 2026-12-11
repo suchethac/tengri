@@ -269,7 +269,7 @@ class TestBLRBalmerDecrement:
 
         wavelength = jnp.linspace(6400.0, 6700.0, 500)
         l_bol_erg = 1e44
-        l_nu = compute_blr_sed(wavelength, l_disc_bol_erg=l_bol_erg)
+        l_nu = compute_blr_sed(wavelength, log10_l_disc_bol_erg=np.log10(l_bol_erg))
         # Should have a clear peak near H-alpha
         peak_idx = int(jnp.argmax(l_nu))
         peak_wave = float(wavelength[peak_idx])
@@ -328,7 +328,7 @@ class TestNLRLineRatios:
         from tengri.components.agn.nlr import compute_nlr_sed
 
         wavelength = jnp.linspace(4900.0, 5100.0, 200)
-        l_nu = compute_nlr_sed(wavelength, l_disc_bol_erg=1e44)
+        l_nu = compute_nlr_sed(wavelength, log10_l_disc_bol_erg=44.0)
         peak_idx = int(jnp.argmax(l_nu))
         peak_wave = float(wavelength[peak_idx])
         assert abs(peak_wave - 5007.0) < 15.0, (

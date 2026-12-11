@@ -202,26 +202,27 @@ def test_output_stays_on_the_input_grid():
 # ── it has to engage on the path the model actually runs ──────────
 
 
-def test_the_local_scale_path_engages_inside_predict_spectrum(ssp_data_wne):
+def test_the_lattice_kernel_engages_inside_predict_spectrum(ssp_data_wne):
     """A fix that never reaches the forward model reads exactly like a working one.
 
-    That is the #1748 / #1770 failure mode, and it is the reason this asserts on
-    a real ``predict_spectrum`` rather than on ``apply_lsf`` alone: the piecewise
-    path is chosen only if ``wave_obs`` arrives concrete, which is a fact about
-    how the forward model closes over the instrument grid, not about ``apply_lsf``.
+    That is the #1748 / #1770 failure mode, and it is the reason this asserts on a real
+    ``predict_spectrum``. Since #3500 the forward model applies a Gaussian resolution on
+    the ln-lambda lattice, where the kernel has one scale at every wavelength whatever the
+    pixel grid, so the linear-grid shortfall of #1791 cannot occur there. The lattice is
+    used only if its window arrives static, which is a fact about how the forward model
+    closes over the instrument grid and the redshift.
     """
     from tengri import FREE, Fixed, SEDModel
     from tengri.observation import Spectroscopy, spectrum as spectrum_module
 
     seen = []
-    original = spectrum_module._is_log_uniform
+    original = spectrum_module.compute_spectrum_lattice_lsf
 
-    def _spy(wave):
-        result = original(wave)
-        seen.append((isinstance(wave, jax.core.Tracer), result))
-        return result
+    def _spy(*args, span=None, **kwargs):
+        seen.append(span)
+        return original(*args, span=span, **kwargs)
 
-    spectrum_module._is_log_uniform = _spy
+    spectrum_module.compute_spectrum_lattice_lsf = _spy
     try:
         wave_obs = np.linspace(4000.0, 9000.0, 2000)  # linear, as instruments ship
         model = SEDModel.build(
@@ -233,18 +234,11 @@ def test_the_local_scale_path_engages_inside_predict_spectrum(ssp_data_wne):
         )
         model.predict_spectrum(model.spec.sample(jax.random.PRNGKey(0)))
     finally:
-        spectrum_module._is_log_uniform = original
+        spectrum_module.compute_spectrum_lattice_lsf = original
 
-    assert seen, "apply_lsf was never reached — this test no longer covers the fix"
-    traced_flags = [traced for traced, _ in seen]
-    verdicts = [uniform for _, uniform in seen]
-    assert not all(traced_flags), (
-        "wave_obs arrives traced, so the grid cannot be inspected and the "
-        "single-scale path is kept; #1791 would still be live on the forward path"
-    )
-    assert not all(verdicts), (
-        f"a linear grid was judged log-uniform (verdicts {verdicts}), so the "
-        f"single-FFT path ran and the broadening is still short by wave[0]/lambda"
+    assert seen, "the lattice kernel was never reached: this test no longer covers the fix"
+    assert all(span is not None for span in seen), (
+        "the lattice window arrives unset, so the kernel fell back off the lattice"
     )
 
 

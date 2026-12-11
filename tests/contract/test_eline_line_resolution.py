@@ -167,10 +167,12 @@ def test_column_derivative_with_respect_to_redshift_matches_a_central_difference
         return jnp.sum(wave[:, None] * columns)
 
     grad = float(jax.grad(moment)(_Z))
-    step = 1e-5
+    step = 1e-6
     difference = (float(moment(_Z + step)) - float(moment(_Z - step))) / (2.0 * step)
     assert np.isfinite(grad) and grad != 0.0
-    # Measured 8e-6 relative at this step (2e-4 at 1e-3: the columns are piecewise smooth).
+    # Measured 4e-8 relative at this step. The columns are piecewise smooth on the scale of
+    # a cell of the ln-lambda lattice (#3500): 2e-6 at a step of 3e-6, 5e-5 at 1e-5 and
+    # 3e-4 beyond, where the difference straddles the joins.
     assert grad == pytest.approx(difference, rel=2e-5)
 
 
