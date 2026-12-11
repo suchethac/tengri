@@ -29,12 +29,10 @@ The assertions stop at *reachability* — a backend dispatches and returns a
 populated ``PopulationPosterior``. They deliberately do not assert posterior
 quality: folding a quality bar into this file would conflate "the seam
 dispatches" with "the sampler works", and those two fail for unrelated
-reasons. ``mcmc_raytrace`` is the exception that proves the rule: at this
-fixture's hierarchical D its chain is genuinely degenerate (measured
-acceptance ~1e-117, 500 draws collapsing to one unique point — #1530), and
-since #1569 the run *raises* ``DegenerateChainError`` instead of returning
-MAP echoes. Reachability for raytrace therefore means dispatching far enough
-to hit that guard — asserted below as its own case.
+reasons. ``mcmc_raytrace`` is the exception that proves the rule: its guard against a
+collapsed chain (#1530, #1569, which made the run raise ``DegenerateChainError``) is pinned
+in ``tests/regression/bug/test_bug_1530_raytrace_degenerate_chain.py``. On this fixture the
+chain does not collapse, so the arm here asserts a populated posterior whose draws move.
 """
 
 from __future__ import annotations
@@ -55,6 +53,7 @@ from tengri import (
     Spectroscopy,
     Uniform,
 )
+from tengri.config.exceptions import BackendError
 
 pytestmark = pytest.mark.contract
 
@@ -262,6 +261,8 @@ def test_backend_dispatches_and_returns_a_populated_posterior(population, method
         values = np.asarray(draws)
         assert values.size > 0, f"{method}: {name} is empty"
         assert np.all(np.isfinite(values)), f"{method}: {name} carries non-finite draws"
+        if method == "mcmc_raytrace":
+            assert np.unique(values).size > 1, f"{method}: {name} never moved"
 
 
 def test_an_unsupported_method_names_what_was_asked_for(population):
@@ -289,7 +290,7 @@ def test_broken_tier_stays_gated_through_the_seam(population, method):
     factory, galaxies = population
     fitter = PopulationFitter(factory, galaxies)
 
-    with pytest.raises(Exception) as exc:
+    with pytest.raises(BackendError, match="tier='broken'") as exc:
         fitter.run(method, key=jax.random.PRNGKey(0))
     assert method in str(exc.value) or "unvalidated" in str(exc.value).lower()
 
