@@ -46,7 +46,10 @@ def _observation() -> Observation:
     wave_obs = jnp.linspace(4000.0, 8000.0, 400)
     return Observation(
         photometry=Photometry.from_names(["sdss_g", "sdss_r"]),
-        spectroscopy=Spectroscopy(wave_obs=wave_obs, resolution=jnp.full(400, 2000.0)),
+        # Conserving pixels let the table serve at sigma_v 0 too, which the test needs (#3500).
+        spectroscopy=Spectroscopy(
+            wave_obs=wave_obs, resolution=jnp.full(400, 2000.0), resample="conserving"
+        ),
     )
 
 
@@ -68,7 +71,9 @@ def _model(ssp: SSPData, sigma_v_kms: float) -> SEDModel:
     )
     base = SEDModel.build(**kwargs, approx=None)
     spec = base.spec.merge_observation_params(sigma_v_kms=Fixed(sigma_v_kms))
-    return SEDModel(spec, ssp, observation=_observation(), approx=SpectrumPrecomp())
+    model = SEDModel(spec, ssp, observation=_observation(), approx=SpectrumPrecomp())
+    assert model._approx.get("spectrum_precomp")
+    return model
 
 
 def _surfaces(model: SEDModel) -> dict[str, np.ndarray]:
