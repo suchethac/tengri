@@ -892,7 +892,9 @@ def test_reinsertion_scratch_is_bounded_by_chunk_size(ssp_data_fsps, monkeypatch
     names = [n for n in fitter._free_names if n != fitter._profile_mass_name]
 
     def scratch_bytes(n_draws, width):
-        monkeypatch.setattr(mass_profile, "_compute_reinsertion_chunk_size", lambda _fitter: width)
+        monkeypatch.setattr(
+            mass_profile, "_compute_reinsertion_chunk_size", lambda _fitter, _block: (width, None)
+        )
         _default_owner.get_or_compile_model(fitter.model).pop("profile_mass_reinsert", None)
         fn = mass_profile._reinsert_mass_fn(fitter)
         samples = {name: jnp.zeros((n_draws,)) for name in names}
@@ -954,7 +956,8 @@ def test_reinsertion_chunk_size_never_exceeds_ceiling(ssp_data_fsps):
         ForwardModel.build(sed=model, observation=obs), flux, noise, profile_mass="auto"
     )
     assert fitter._profile_mass is True
-    chunk = mass_profile._compute_reinsertion_chunk_size(fitter)
+    # Production derives the width inside _reinsert_mass_fn, from the jitted block it builds.
+    chunk = mass_profile._reinsert_mass_fn(fitter).chunk_size
     assert 1 <= chunk <= mass_profile._REINSERT_CHUNK_MAX
 
 
@@ -995,7 +998,9 @@ def test_chunking_changes_reinserted_draws_by_reduction_noise_only(ssp_data_fsps
     keys = jax.random.split(jax.random.PRNGKey(11), n_draws)
 
     def draws_at(width):
-        monkeypatch.setattr(mass_profile, "_compute_reinsertion_chunk_size", lambda _fitter: width)
+        monkeypatch.setattr(
+            mass_profile, "_compute_reinsertion_chunk_size", lambda _fitter, _block: (width, None)
+        )
         _default_owner.get_or_compile_model(fitter.model).pop("profile_mass_reinsert", None)
         return np.asarray(
             mass_profile._reinsert_mass_fn(fitter)(samples, keys, flux, noise, None, None, None)
@@ -1049,7 +1054,9 @@ def test_reinsertion_logs_the_chunk_width_and_whether_chunking_engaged(
     def run_arm(width):
         """Run reinsertion with a patched chunk width and return captured logs."""
         # Patch the chunk size computation to return the test width
-        monkeypatch.setattr(mass_profile, "_compute_reinsertion_chunk_size", lambda _f: width)
+        monkeypatch.setattr(
+            mass_profile, "_compute_reinsertion_chunk_size", lambda _f, _block: (width, None)
+        )
         # Clear the cached program so it recompiles with the new width
         _default_owner.get_or_compile_model(fitter.model).pop("profile_mass_reinsert", None)
 

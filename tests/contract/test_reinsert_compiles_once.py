@@ -112,7 +112,11 @@ def _draws(fitter, n_draws, seed=0):
 
 
 def _call(fitter, samples, keys):
-    """Call the cached reinsertion program with no line channel, as the tests do."""
+    """Call the cached program with no line channel and the runtime values the fit passes.
+
+    ``reinsert_profiled_mass`` always passes a runtime-values dict; the analyzed executable
+    is specialized to that structure, so passing ``None`` here would not reuse it.
+    """
     from tengri.inference.mass_profile import _reinsert_mass_fn
 
     return _reinsert_mass_fn(fitter)(
@@ -123,14 +127,17 @@ def _call(fitter, samples, keys):
         None,
         None,
         None,
+        assemble_eval_params(fitter.model, {}, fitter._fixed_values),
     )
 
 
 def _set_width(monkeypatch, width):
-    """Pin the derived chunk width and drop the cached program so it is rebuilt."""
+    """Pin the derived chunk width (no analyzed executable) and drop the cached program."""
     from tengri.inference import mass_profile
 
-    monkeypatch.setattr(mass_profile, "_compute_reinsertion_chunk_size", lambda _f: width)
+    monkeypatch.setattr(
+        mass_profile, "_compute_reinsertion_chunk_size", lambda _fitter, _block: (width, None)
+    )
 
 
 def _drop_program(fitter):
@@ -185,48 +192,49 @@ def test_second_draw_count_triggers_no_chunk_compile(ssp_data_fsps, monkeypatch)
 
 
 def test_chunk_width_is_derived_once_per_identical_model(ssp_data_fsps, monkeypatch):
-    """Identical models share one reference compile; a structurally different one does not.
+    """Identical models share one derived width; a structurally different one derives its own.
 
-    The reference program is the ``_reference_chunk`` jit. Two Fitters on separately
-    built but identical models must compile it once. A model with fewer bands has a
-    different structure and must derive its own width.
+    The derivation analyses the real block and records its width in ``_CHUNK_SIZE_MEMO``.
+    A second Fitter on an identical model must not grow the memo and must compile no
+    reinsertion block, which shows that it reused the width.
     """
     from tengri.inference import mass_profile
 
-    monkeypatch.setattr(mass_profile, "_CHUNK_SIZE_MEMO", {}, raising=False)
+    memo: dict = {}
+    monkeypatch.setattr(mass_profile, "_CHUNK_SIZE_MEMO", memo)
 
     def derive(fitter):
-        def run():
-            return mass_profile._reinsert_mass_fn(fitter)
-
         _default_owner.get_or_compile_model(fitter.model).pop(_CACHE_SLOT, None)
-        return _compiled_during(run)[1]
+        return _compiled_during(lambda: mass_profile._reinsert_mass_fn(fitter))[1]
 
     first = derive(_fitter(ssp_data_fsps))
-    assert len(_named(first, "_reference_chunk")) == 1, first
+    assert len(_named(first, "_reinsert")) == 1, first
+    assert len(memo) == 1, "the first Fitter should record its derived width"
+
     second = derive(_fitter(ssp_data_fsps))
-    assert len(_named(second, "_reference_chunk")) == 0, (
-        f"a second Fitter on an identical model recompiled the reference: {second}"
+    assert len(memo) == 1, "a second Fitter on an identical model derived its width again"
+    assert _named(second, "_reinsert") == [], (
+        f"a second Fitter on an identical model recompiled the block: {second}"
     )
 
-    other = derive(_fitter(ssp_data_fsps, filters=_FILTERS[:5]))
-    assert len(_named(other, "_reference_chunk")) == 1, (
-        "a model with a different band count must derive its own chunk width"
-    )
+    derive(_fitter(ssp_data_fsps, filters=_FILTERS[:5]))
+    assert len(memo) == 2, "a model with a different band count must derive its own width"
 
-    # Same bands, different free/fixed split: the reference program's samples are built
-    # from the free names, so this is a different program and must derive its own width.
+    # Same bands, different free/fixed split: the block's samples are built from the free
+    # names, so this is a different program and must derive its own width.
     from tengri import Fixed
 
     base = _fitter(ssp_data_fsps)
-    pinned = _fitter(ssp_data_fsps, redshift=Fixed(0.05))
+    assert "met_logzsol" in base._free_names, "the base fixture must have met_logzsol free"
+    dist = base.model.spec.get_distribution("met_logzsol")
+    value = float(dist.unstandardize(jnp.asarray(0.0)))
+    met = {**recipes.mock_recovery_minimal()["met"], "logzsol": Fixed(value)}
+    pinned = _fitter(ssp_data_fsps, met=met)
     assert set(base._free_names) != set(pinned._free_names), (
         "the pinned model must differ in its free parameters or this case tests nothing"
     )
-    split = derive(pinned)
-    assert len(_named(split, "_reference_chunk")) == 1, (
-        "a different free/fixed split must derive its own chunk width"
-    )
+    derive(pinned)
+    assert len(memo) == 3, "a different free/fixed split must derive its own chunk width"
 
 
 def test_single_vmap_branch_is_bit_identical_to_one_vmap(ssp_data_fsps, monkeypatch):
@@ -279,3 +287,96 @@ def test_single_vmap_branch_is_bit_identical_to_one_vmap(ssp_data_fsps, monkeypa
 
     assert got.shape == (n_draws,)
     assert np.array_equal(got, reference), "single-vmap branch differs from one vmap"
+
+
+def test_light_model_compiles_block_once_and_runs_every_draw_count(ssp_data_fsps, monkeypatch):
+    """A light model's first call compiles the block once; a new draw count compiles nothing."""
+    from tengri.inference import mass_profile
+
+    monkeypatch.setattr(mass_profile, "_CHUNK_SIZE_MEMO", {})
+    fitter = _fitter(ssp_data_fsps)
+    _drop_program(fitter)
+
+    samples_a, keys_a = _draws(fitter, 21)
+    _, first = _compiled_during(lambda: _call(fitter, samples_a, keys_a))
+    program = mass_profile._reinsert_mass_fn(fitter)
+    assert program.chunk_size == mass_profile._REINSERT_CHUNK_MAX, (
+        "this model is expected to derive a width at the cap; the test needs a light model"
+    )
+    assert len(_named(first, "_reinsert")) == 1, (
+        f"the first call should compile the block exactly once; compiled: {first}"
+    )
+
+    samples_b, keys_b = _draws(fitter, 23)
+    _, second = _compiled_during(lambda: _call(fitter, samples_b, keys_b))
+    assert _named(second, "_reinsert") == [], f"a new draw count recompiled the block: {second}"
+
+
+def test_width_in_use_never_exceeds_derived_width_or_cap(ssp_data_fsps, monkeypatch):
+    """The memoized width is the width in use, and it is within 1..``_REINSERT_CHUNK_MAX``."""
+    from tengri.inference import mass_profile
+
+    monkeypatch.setattr(mass_profile, "_CHUNK_SIZE_MEMO", {})
+    fitter = _fitter(ssp_data_fsps)
+    _drop_program(fitter)
+    program = mass_profile._reinsert_mass_fn(fitter)
+
+    memoized = mass_profile._CHUNK_SIZE_MEMO[mass_profile._chunk_memo_key(fitter)]
+    assert program.chunk_size == memoized
+    assert 1 <= program.chunk_size <= mass_profile._REINSERT_CHUNK_MAX
+    assert mass_profile._REINSERT_REFERENCE_WIDTH <= mass_profile._REINSERT_CHUNK_MAX
+
+
+def test_reference_width_executable_matches_jitted_block_and_narrow_chunks(
+    ssp_data_fsps, monkeypatch
+):
+    """At the reference width the analyzed executable equals the jitted block bit for bit.
+
+    Narrower chunks of the same draws agree to 8 eps, the tolerance the width-change test
+    above uses. The draws span two chunks, the second padded.
+    """
+    from tengri.inference import mass_profile
+
+    width = mass_profile._REINSERT_CHUNK_MAX
+    n_draws = width + 6
+    fitter = _fitter(ssp_data_fsps)
+    samples, keys = _draws(fitter, n_draws)
+
+    monkeypatch.setattr(mass_profile, "_CHUNK_SIZE_MEMO", {})
+    _drop_program(fitter)
+    via_executable = np.asarray(_call(fitter, samples, keys))
+
+    _set_width(monkeypatch, width)
+    _drop_program(fitter)
+    via_jit = np.asarray(_call(fitter, samples, keys))
+    assert np.array_equal(via_executable, via_jit)
+
+    _set_width(monkeypatch, _WIDTH)
+    _drop_program(fitter)
+    narrow = np.asarray(_call(fitter, samples, keys))
+    rel = np.max(np.abs((via_executable - narrow) / narrow))
+    assert rel < 8 * np.finfo(float).eps, f"width {width} vs {_WIDTH}: relative {rel:.3e}"
+
+
+def test_unavailable_analysis_falls_back_and_is_not_memoized(ssp_data_fsps, monkeypatch):
+    """With no memory analysis the width is the capped fallback, and nothing is memoized.
+
+    The fallback is min(100, cap), which is 64 at the current cap, not 100.
+    """
+    from tengri.inference import mass_profile
+
+    memo: dict = {}
+    monkeypatch.setattr(mass_profile, "_CHUNK_SIZE_MEMO", memo)
+    monkeypatch.setattr(jax.stages.Compiled, "memory_analysis", lambda self: None)
+    fitter = _fitter(ssp_data_fsps)
+    _drop_program(fitter)
+
+    program = mass_profile._reinsert_mass_fn(fitter)
+    assert program.chunk_size == min(100, mass_profile._REINSERT_CHUNK_MAX)
+    assert memo == {}, "a fallback width must not be memoized"
+
+    monkeypatch.undo()
+    monkeypatch.setattr(mass_profile, "_CHUNK_SIZE_MEMO", memo)
+    _drop_program(fitter)
+    mass_profile._reinsert_mass_fn(fitter)
+    assert len(memo) == 1, "once analysis works again the derived width is memoized"
