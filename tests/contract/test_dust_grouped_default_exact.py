@@ -144,7 +144,7 @@ def _build(ssp, obs, mode, *, sfh, dust, neb=None, emission=False, approx=None, 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         # Keep the grouped-fallback warning visible to the autouse fixture (later filter wins).
-        warnings.filterwarnings("always", message=_FALLBACK_TEXT)
+        warnings.filterwarnings("always", message=".*" + _FALLBACK_TEXT)
         return SEDModel.build(
             ssp_data=ssp,
             observation=obs,
