@@ -5,7 +5,7 @@ Ensures that:
 1. Closures are keyed by their captured contents, never by address
 2. functools.partial is keyed by func + args + keywords
 3. Bound methods are keyed by function identity + instance
-4. Plain functions, classes, and builtins key unchanged
+4. Plain functions key by qualname + code digest; classes and builtins by qualname
 """
 
 from __future__ import annotations
@@ -102,14 +102,16 @@ class TestClosureKeying:
         with pytest.raises(TypeError):
             baked(closure)
 
-    def test_plain_function_unchanged_format(self):
-        """Plain module function keys exactly as before."""
+    def test_plain_function_key_carries_code_digest(self):
+        """Plain module function keys by qualname + code digest + defaults (#3608)."""
 
         key = baked(baked)  # A real module function
         assert isinstance(key, tuple)
-        assert len(key) == 2
+        assert len(key) == 4
         assert key[0] == "callable"
         assert "baked" in key[1]  # The qualname should be there
+        assert isinstance(key[2], str)  # code digest
+        assert baked(baked) == key
 
 
 class TestPartialKeying:
