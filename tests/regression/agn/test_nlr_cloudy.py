@@ -49,7 +49,7 @@ def test_feltre_nlr_line_ratios_seyfert2():
     wave = jnp.linspace(3000.0, 7500.0, 5000)
     sed = compute_nlr_sed_feltre(
         wave,
-        l_disc_bol_erg=1e45,
+        log10_l_disc_bol_erg=45.0,
         covering_fraction=0.1,
         fwhm_kms=500.0,
         alpha_pl=-1.7,
@@ -91,8 +91,8 @@ def test_feltre_nlr_scales_linearly_with_lbol():
         neb_logZ_gas=-1.8477,
         xi_d=0.3,
     )
-    sed_1e44 = compute_nlr_sed_feltre(wave, l_disc_bol_erg=1e44, **kw)
-    sed_1e45 = compute_nlr_sed_feltre(wave, l_disc_bol_erg=1e45, **kw)
+    sed_1e44 = compute_nlr_sed_feltre(wave, log10_l_disc_bol_erg=44.0, **kw)
+    sed_1e45 = compute_nlr_sed_feltre(wave, log10_l_disc_bol_erg=45.0, **kw)
     ratio = jnp.max(sed_1e45) / jnp.max(sed_1e44)
     np.testing.assert_allclose(float(ratio), 10.0, rtol=0.05)
 
@@ -145,8 +145,8 @@ def test_feltre_nlr_singleton_caching():
     from tengri.components.agn.nlr_cloudy import compute_nlr_sed_feltre, get_feltre_backend
 
     wave = jnp.linspace(4000.0, 7000.0, 500)
-    _ = compute_nlr_sed_feltre(wave, l_disc_bol_erg=1e45)
+    _ = compute_nlr_sed_feltre(wave, log10_l_disc_bol_erg=45.0)
     b1 = get_feltre_backend()
-    _ = compute_nlr_sed_feltre(wave, l_disc_bol_erg=1e45)
+    _ = compute_nlr_sed_feltre(wave, log10_l_disc_bol_erg=45.0)
     b2 = get_feltre_backend()
     assert b1 is b2, "Feltre backend should be cached as a process-level singleton"

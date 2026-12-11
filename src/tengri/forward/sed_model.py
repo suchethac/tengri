@@ -8678,7 +8678,8 @@ class SEDModel:
         Raises
         ------
         ValueError
-            If no nebular backend is configured.
+            If no nebular backend is configured. Line fluxes need a line-capable
+            nebular setting, for example ``neb={'type': 'cue', 'all_params': Fixed(DEFAULT)}``.
 
         Notes
         -----
@@ -8706,7 +8707,8 @@ class SEDModel:
         backend = self._nebular_backend
         if backend is None or not hasattr(backend, "predict_nebular_line_luminosities"):
             raise ValueError(
-                "No nebular backend with line prediction configured. Cannot compute line fluxes."
+                "No nebular backend with line prediction configured. Cannot compute line fluxes. "
+                "Build with neb={'type': 'cue', 'all_params': Fixed(DEFAULT)} to get them."
             )
 
         # Warn if shock component is active with photoionized backend (#927): shock
@@ -14080,6 +14082,7 @@ class SEDModel:
         redshift=None,
         filters=None,
         observation=None,
+        sigma_v_kms=None,
         **model_kwargs,
     ) -> SEDModel:
         """Build an SEDModel from the nested-dict grammar.
@@ -14396,6 +14399,8 @@ class SEDModel:
 
         ssp_data = resolve_nebular_grid(ssp_data, groups.get("neb"))
         spec = parse_groups(ssp_data=ssp_data, **groups)
+        if sigma_v_kms is not None:
+            spec = spec.merge_observation_params(sigma_v_kms=sigma_v_kms)
         _validate_dust_emission_is_energy_balanced(spec)
         _validate_torus_frac_fracagn_conflict(spec)
         _validate_fracagn_norm_policy(spec)
@@ -14818,8 +14823,8 @@ class SEDModel:
 
         Notes
         -----
-        Requires model to have filters configured (``filters=`` or
-        ``observation=`` in constructor).
+        Requires photometry: ``filters=`` or an ``observation=`` with photometry
+        in the constructor. A spectroscopy-only model uses :meth:`mock_spectrum`.
 
         Examples
         --------

@@ -52,7 +52,7 @@ def test_adapter_finite_nonnegative(blr_grid_path):
     wave = jnp.asarray(np.logspace(2.7, 6.0, 2000))
     L = np.asarray(
         compute_blr_sed_synthesizer(
-            wave, l_disc_bol_erg=1e45, covering_fraction=0.1, grid_path=blr_grid_path
+            wave, log10_l_disc_bol_erg=45.0, covering_fraction=0.1, grid_path=blr_grid_path
         )
     )
     assert np.all(np.isfinite(L))
@@ -65,12 +65,12 @@ def test_covering_fraction_scales_linearly(blr_grid_path):
     wave = jnp.asarray(np.logspace(2.7, 6.0, 2000))
     L1 = np.asarray(
         compute_blr_sed_synthesizer(
-            wave, l_disc_bol_erg=1e45, covering_fraction=0.1, grid_path=blr_grid_path
+            wave, log10_l_disc_bol_erg=45.0, covering_fraction=0.1, grid_path=blr_grid_path
         )
     )
     L2 = np.asarray(
         compute_blr_sed_synthesizer(
-            wave, l_disc_bol_erg=1e45, covering_fraction=0.2, grid_path=blr_grid_path
+            wave, log10_l_disc_bol_erg=45.0, covering_fraction=0.2, grid_path=blr_grid_path
         )
     )
     peak1, peak2 = L1.max(), L2.max()
@@ -89,12 +89,18 @@ def test_broad_wider_than_narrow(blr_grid_path):
     wave = jnp.asarray(np.logspace(2.7, 6.0, 4000))
     L_blr = np.asarray(
         compute_blr_sed_synthesizer(
-            wave, l_disc_bol_erg=6e45, covering_fraction=0.1, grid_path=blr_grid_path
+            wave,
+            log10_l_disc_bol_erg=np.log10(6e45),
+            covering_fraction=0.1,
+            grid_path=blr_grid_path,
         )
     )
     L_nlr = np.asarray(
         compute_nlr_sed_synthesizer(
-            wave, l_disc_bol_erg=6e45, covering_fraction=0.1, grid_path=str(_NLR_GRID)
+            wave,
+            log10_l_disc_bol_erg=np.log10(6e45),
+            covering_fraction=0.1,
+            grid_path=str(_NLR_GRID),
         )
     )
     assert L_blr.max() < L_nlr.max()
@@ -104,7 +110,7 @@ def test_requires_grid_path():
     """A missing grid_path raises a clear error (grids are not packaged)."""
     wave = jnp.asarray(np.logspace(2.7, 6.0, 100))
     with pytest.raises(ValueError, match="grid_path"):
-        compute_blr_sed_synthesizer(wave, l_disc_bol_erg=1e45)
+        compute_blr_sed_synthesizer(wave, log10_l_disc_bol_erg=45.0)
 
 
 def test_jit_core(blr_grid_path):

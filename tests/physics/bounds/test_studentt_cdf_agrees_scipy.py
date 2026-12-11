@@ -5,7 +5,7 @@ The bound is a probability in [0, 1] that is monotone in z, equals 1/2 at
 z = 0 by symmetry, and runs from 0 at z = -inf to 1 at z = +inf. The
 young-fraction ratio prior takes the log of truncation masses
 ``F(hi) - F(lo)``, so the far lower tail needs relative accuracy as well as
-absolute accuracy near the centre. The shared CDF in ``tengri.parameters.priors``
+absolute accuracy near the center. The shared CDF in ``tengri.parameters.priors``
 switches between two exact incomplete-beta forms at ``|z| = 1``; this file
 checks both sides of that switch.
 """

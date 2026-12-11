@@ -29,6 +29,7 @@ Requires: ``pip install blackjax optax``
 
 from __future__ import annotations
 
+import functools
 import logging
 import time
 
@@ -64,9 +65,50 @@ def _family(name: str):
         raise ValueError(f"family must be 'meanfield' or 'fullrank', got {name!r}") from None
 
 
+@functools.partial(
+    jax.jit, static_argnames=("family", "logdensity", "n_steps", "n_mc_samples", "learning_rate")
+)
+def _optimize(
+    state, run_key, data_args, *, family, logdensity, n_steps, n_mc_samples, learning_rate
+):
+    """One fixed-length ELBO scan, jitted once per ``logdensity``; ``data_args`` is traced."""
+    import optax
+
+    algorithm = _family(family)
+    optimizer = optax.adam(learning_rate)
+
+    def one_step(carry, step_key):
+        new_state, info = algorithm.step(
+            step_key,
+            carry,
+            lambda x: logdensity(x, data_args),
+            optimizer,
+            num_samples=n_mc_samples,
+        )
+        return new_state, info.elbo
+
+    return jax.lax.scan(one_step, state, jax.random.split(run_key, n_steps))
+
+
+@functools.lru_cache(maxsize=32)  # bounded: a cache entry keeps its model alive
+def _whitened_2arg(logdensity):
+    """``log_p(zeta, (A, data_args))``: one function object per ``logdensity`` (#3618).
+
+    The whitening matrix ``A`` is per galaxy, so it travels as a traced argument rather than
+    in a closure; the jit then compiles once per model, not once per fit.
+    """
+
+    def whitened(zeta, packed):
+        matrix, data_args = packed
+        return logdensity(matrix @ zeta, data_args)
+
+    return whitened
+
+
 def fit_gaussian_vi(
     key,
     logdensity,
+    data_args,
     init_flat,
     *,
     family="fullrank",
@@ -85,7 +127,10 @@ def fit_gaussian_vi(
     key : PRNGKey
         Random key.
     logdensity : callable
-        ``log_p(x) -> scalar`` on the flat latent vector, data bound.
+        ``log_p(x, data_args) -> scalar`` on the flat latent vector. Compiled once per
+        function object, so reuse one object across fits to avoid recompiling (#3618).
+    data_args : pytree
+        Observed-data tensors, traced.
     init_flat : ndarray, shape (D,)
         Starting variational mean.
     family : {'fullrank', 'meanfield'}
@@ -118,22 +163,18 @@ def fit_gaussian_vi(
     optimizer = optax.adam(learning_rate)
     state = algorithm.init(init_flat, optimizer)
 
-    def _one_step(carry, step_key):
-        new_state, info = algorithm.step(
-            step_key, carry, logdensity, optimizer, num_samples=n_mc_samples
-        )
-        return new_state, info.elbo
-
     key, scan_key, sample_key = jax.random.split(key, 3)
 
-    # One fixed-length scan. The whole reason this backend exists: the graph does
-    # not depend on the posterior, so its compile cost is a property of the model
-    # rather than of the geometry -- unlike a tree-doubling `while` loop.
-    @jax.jit
-    def _optimize(initial_state, run_key):
-        return jax.lax.scan(_one_step, initial_state, jax.random.split(run_key, n_steps))
-
-    final_state, elbo_history = _optimize(state, scan_key)
+    final_state, elbo_history = _optimize(
+        state,
+        scan_key,
+        data_args,
+        family=family,
+        logdensity=logdensity,
+        n_steps=n_steps,
+        n_mc_samples=n_mc_samples,
+        learning_rate=float(learning_rate),
+    )
     jax.block_until_ready(elbo_history)
     t_fit = time.time() - t0
     elbo_final = float(jnp.mean(elbo_history[-max(n_steps // 20, 1) :]))
@@ -175,6 +216,7 @@ def run_gaussian_vi(
     *,
     key,
     log_posterior_flat,
+    data_args,
     init_flat,
     unravel_fn,
     to_physical_fn,
@@ -195,7 +237,9 @@ def run_gaussian_vi(
     key : PRNGKey
         Random key.
     log_posterior_flat : callable
-        ``log_p(xi) -> scalar`` on the flattened latent vector, data already bound.
+        ``log_p(xi, data_args) -> scalar`` on the flattened latent vector.
+    data_args : pytree
+        Observed-data tensors, traced (see :func:`fit_gaussian_vi`).
     init_flat : ndarray, shape (D,)
         Starting variational mean, normally the MAP.
     unravel_fn : callable
@@ -270,6 +314,7 @@ def run_gaussian_vi(
     samples_flat, fit = fit_gaussian_vi(
         key,
         log_posterior_flat,
+        data_args,
         init_flat,
         family=family,
         n_steps=n_steps,
@@ -360,15 +405,18 @@ def run_gaussian_vi_fitter(context, *, key, init_from=None, precondition=None, *
             problem.whitened_condition,
         )
 
-    whitened_logdensity = problem.logdensity
-
-    def log_posterior_flat(pos):
-        """Bind ``data_args`` from the enclosing scope, as BlackJAX's VI expects."""
-        return whitened_logdensity(pos, data_args)
+    if problem.enabled:
+        # Same ops as ``problem.logdensity``, with A traced so the compiled fit is reused.
+        logdensity = _whitened_2arg(log_posterior_flat_2arg)
+        assert problem.preconditioner is not None
+        data_args = (problem.preconditioner.matrix, data_args)
+    else:
+        logdensity = log_posterior_flat_2arg
 
     return run_gaussian_vi(
         key=key,
-        log_posterior_flat=log_posterior_flat,
+        log_posterior_flat=logdensity,
+        data_args=data_args,
         init_flat=problem.init_flat,
         unravel_fn=unravel_fn,
         to_physical_fn=context.to_physical,

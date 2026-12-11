@@ -21,6 +21,7 @@ no lazy shortcuts were taken.
 
 import chex
 import jax.numpy as jnp
+import numpy as np
 import pytest
 
 # Age of the universe today [yr], from the default cosmology — never a
@@ -665,7 +666,7 @@ class TestEmissionLinesAtCorrectWavelengths:
 
         for line_wave in expected_lines:
             wave = jnp.linspace(line_wave - 200, line_wave + 200, 1000)
-            l_nu = compute_blr_sed(wave, l_disc_bol_erg=l_disc)
+            l_nu = compute_blr_sed(wave, log10_l_disc_bol_erg=np.log10(l_disc))
             peak = float(wave[jnp.argmax(l_nu)])
             assert abs(peak - line_wave) < 30.0, (
                 f"BLR line expected at {line_wave:.0f} A, peaked at {peak:.0f} A"
@@ -680,7 +681,7 @@ class TestEmissionLinesAtCorrectWavelengths:
 
         for line_wave in expected_lines:
             wave = jnp.linspace(line_wave - 100, line_wave + 100, 500)
-            l_nu = compute_nlr_sed(wave, l_disc_bol_erg=l_disc)
+            l_nu = compute_nlr_sed(wave, log10_l_disc_bol_erg=np.log10(l_disc))
             if float(jnp.max(l_nu)) > 0:
                 peak = float(wave[jnp.argmax(l_nu)])
                 assert abs(peak - line_wave) < 20.0, (

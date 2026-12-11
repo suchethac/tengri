@@ -2371,6 +2371,20 @@ class Fitter:
         self._line_flux_override = line_flux_data
         self.data_type = self._resolve_data_type(data_type, model)
         self.spec = model.spec
+        obs = getattr(model, "observation", None)
+        if self.data_type == "joint" and obs is not None:
+            n_phot, n_spec = obs.n_data_phot, obs.n_data_spec
+            n_data = int(self.data.shape[0])
+            if n_data != n_phot + n_spec:
+                missing = (
+                    " The spectrum block is missing; joint data needs both blocks."
+                    if n_data == n_phot
+                    else ""
+                )
+                raise ValueError(
+                    f"Joint model expects {n_phot} photometric + {n_spec} spectral = "
+                    f"{n_phot + n_spec} data values, got length {n_data}.{missing}"
+                )
 
         if self.use_components and self.data_type not in ("photometry", "spectroscopy", "joint"):
             raise NotImplementedError(

@@ -648,9 +648,19 @@ redshift=0.05                         # Auto-converts to Fixed(0.05)
 
 ### Stellar velocity dispersion: `sigma_v_kms`
 
-`sigma_v_kms` is the stellar velocity dispersion $\sigma_v$ [km/s]. It is added in quadrature to the instrument LSF when a spectrum is predicted. It is not a build group, so `build` rejects `sigma_v` and `sigma_v_kms` as unknown group keys. Set it on the spec that `parse_groups` returns.
+`sigma_v_kms` is the stellar velocity dispersion $\sigma_v$ [km/s]. It is added in quadrature to the instrument LSF when a spectrum is predicted. `SEDModel.build` takes it as the `sigma_v_kms=` keyword, a `Fixed` value or a prior. The short spelling `sigma_v` is refused as an unknown group key. The lower-level route below sets it on the spec that `parse_groups` returns; both routes give the same spec.
 
 - Declared default: `Fixed(0.0)`. Declared free prior: `Uniform(0.0, 2000.0)` [km/s]. Allowed range: [0, 2000] km/s.
+
+```python
+model = SEDModel.build(
+    ssp_data=ssp, observation=obs,
+    sfh={'type': 'dpl', 'all_params': FREE}, redshift=Fixed(0.05),
+    sigma_v_kms=Uniform(0.0, 2000.0),  # free; or sigma_v_kms=Fixed(150.0)
+)
+```
+
+The lower-level form, which `build` wraps:
 
 ```python
 spec = parse_groups(sfh={'type': 'dpl', 'all_params': FREE}, redshift=Fixed(0.05))

@@ -1,0 +1,2 @@
+Fixed
+- **`agn_lum_ratio` now scales the 2500 and 4400 A anchors and the published AGN power, so the X-ray and radio components follow the one ratio like the disc and torus (#3622).** `L_2500_intrinsic`, `L_4400_intrinsic`, `L_agn_bol` and `log_L_agn_bol` were published unscaled, so with `agn_lum_ratio` below 1 the yang20 corona and the AGN radio kept full power while the disc dimmed (lopez24 already followed the ratio through the 12 um luminosity); at ratio 0 the anchors and the power are exactly zero.

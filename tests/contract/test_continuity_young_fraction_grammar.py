@@ -114,15 +114,19 @@ def test_hierarchical_flat_seam_refuses_the_young_fraction_spec():
 # Re-pinned 2026-11-15 after #3434 (in #3462): an undeclared metallicity scatter is now a node-
 # exact cubic-Hermite read of the SSP (the fixed-Z metallicity is declared-free here). The SED
 # sums move +0.055% to +0.081%; 8aff37cb3 reproduces the previous digests exactly (macOS).
+# Re-pinned after #3749 (edge-on-node fix), to the CI-pin jax 0.12.1 values: the SED sums moved
+# (relative) flat +8.98e-10, tilted -6.93e-5, young-heavy +5.29e-4. The young-heavy stellar mass
+# sits 33 ulp under 0.12.1 from its previous pin, which jax 0.11.1 still reproduces, so that move
+# is the environment, not the fix. jax 0.11.1 differs from these digests in the last bits.
 _RATIO_GOLDEN = (
     {
         "params": {
             "sfh_cont_log_total_mass": 10.0,
             **{f"sfh_cont_ratio_{k}": 0.0 for k in range(6)},
         },
-        "sha256": "d2711a43a9d25631299546308ee9eafeeea24e5cf413bed541a47ac85d336486",
+        "sha256": "c29bac3d496dfe6b4048e1a7f6057c2c8a481b3608660ec63b257042b99ccf8f",
         "stellar_mass_hex": "0x1.2a05f20000000p+33",
-        "sed_sum_hex": "0x1.2825ba6cb3848p+141",
+        "sed_sum_hex": "0x1.2825ba712956dp+141",
     },
     {
         "params": {
@@ -134,9 +138,9 @@ _RATIO_GOLDEN = (
             "sfh_cont_ratio_4": 0.3,
             "sfh_cont_ratio_5": -0.7,
         },
-        "sha256": "b6e0d497c98ecd3bed39cf69d122315445020471575c52d222c8bdbe07e714c6",
+        "sha256": "0ab7687b852f09880892dd51bdfdf89a513305b37f5cd855833e171961dc9b45",
         "stellar_mass_hex": "0x1.2b70b0bf04e6ap+31",
-        "sed_sum_hex": "0x1.27dfac7fa2871p+139",
+        "sed_sum_hex": "0x1.27da6ccdaad54p+139",
     },
     {
         "params": {
@@ -148,9 +152,9 @@ _RATIO_GOLDEN = (
             "sfh_cont_ratio_4": -0.05,
             "sfh_cont_ratio_5": 0.9,
         },
-        "sha256": "ac0d8f6a56f6e4906ce139a33894ab997ba30b75a88abb0fd917d94714f44a45",
-        "stellar_mass_hex": "0x1.d4fc7bafb6aa7p+36",
-        "sed_sum_hex": "0x1.c9ab35d539bb4p+144",
+        "sha256": "ed057bc6b595a629ae48840c9448d95fbf28e6ee0cca9ff08bc2010f87be9ec7",
+        "stellar_mass_hex": "0x1.d4fc7bafb6a86p+36",
+        "sed_sum_hex": "0x1.c9e92507004f7p+144",
     },
 )
 

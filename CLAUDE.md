@@ -53,8 +53,11 @@ export TENGRI_DISABLE_JAX_CACHE=1                     # opt out
 export TENGRI_JAX_CACHE_MAX_GB=8                      # size cap; 0 = unbounded
 ```
 
-**The cache is capped at 8 GiB** (`jax_compilation_cache_max_size`, so JAX
-evicts). Before #1507 nothing passed a cap — `import tengri` left it at JAX's
+**The cache is held to 8 GiB by tengri, not by JAX** (`import tengri` runs
+`trim_cache`: least-recently-used entries are deleted down to 80 % of the budget,
+non-blocking, skipped if another process is trimming; JAX stays uncapped,
+`jax_compilation_cache_max_size=-1`, because its own eviction lock serialized
+batch writers, #3623). Before #1507 nothing passed a cap — `import tengri` left it at JAX's
 `-1` (unlimited) — and combined with `min_compile_time_secs=0.05` below, which
 deliberately persists every per-filter micro-kernel, the directory was measured
 at **141 GB** on a 48 GB machine. `tengri.clear_cache()` now returns the bytes
