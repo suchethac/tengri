@@ -13,10 +13,14 @@ users saw the recommended API die where the deprecated one survived.
 import os
 import warnings
 
+import jax
 import numpy as np
 import pytest
 
-from tengri import DEFAULT, Fixed, SEDModel
+from tengri import DEFAULT, Fixed, Observation, SEDModel
+from tengri.inference._model_cache import _default_owner
+from tengri.inference._prediction import _build_prediction
+from tengri.observation.spectral_indices import STANDARD_INDICES
 
 _WEIGHTS = os.path.join("data", "cue_weights.npz")
 pytestmark = [
@@ -85,3 +89,63 @@ def test_lines_access_is_single_forward_pass(cue_model, monkeypatch):
         "lines/sfh/sed accesses — the Prediction wrapper must reuse the "
         "one ForwardState cached by _ensure_sfh (see prediction.py:_ensure_lines)."
     )
+
+
+def test_indices_prediction_traces_the_chain_once(
+    synthetic_ssp_wide, synthetic_tophat_obs, monkeypatch
+):
+    """A spectral-index prediction reads the state the observables kernel returns.
+
+    The old route traced the chain twice per prediction (the kernel, then a separate
+    ``predict_state`` for the indices). The kernel now returns the state with the
+    observables, so one trace serves both.
+    """
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        model = SEDModel.build(
+            synthetic_ssp_wide,
+            observation=Observation(photometry=synthetic_tophat_obs.photometry),
+            sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
+            dust_attenuation={
+                "type": "two_component",
+                "law": "calzetti",
+                "all_params": Fixed(DEFAULT),
+            },
+            neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+            redshift=Fixed(0.1),
+        )
+    params = model.spec.sample(jax.random.PRNGKey(0))
+    jit_inputs = {
+        "fixed_values": dict(model.spec.get_fixed_values()),
+        "ssp_data": model.ssp_data,
+        "template_data": model._template_data_for_jit(),
+        "ztable_data": model._ztable_data_for_jit(),
+    }
+    _default_owner.clear()
+    kernel = model._get_or_build_predict_observables_jit()
+    calls = []
+    orig_predict_state = type(model).predict_state
+
+    def counting_predict_state(self, *args, **kwargs):
+        calls.append(1)
+        return orig_predict_state(self, *args, **kwargs)
+
+    monkeypatch.setattr(type(model), "predict_state", counting_predict_state)
+
+    def predict(p):
+        return _build_prediction(
+            model,
+            p,
+            "photometry",
+            has_line_fluxes=False,
+            has_indices=True,
+            index_defs=[STANDARD_INDICES["D4000"]],
+            data_args={},
+            jit_inputs=jit_inputs,
+            threaded_impl=kernel,
+        )[0]
+
+    prediction = jax.jit(predict)(params)
+
+    assert np.isfinite(np.asarray(prediction["indices"])).all()
+    assert len(calls) == 1, f"the chain was traced {len(calls)} times for one prediction"
