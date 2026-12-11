@@ -145,6 +145,20 @@ def _restband_lnu(state) -> jnp.ndarray:
     return total
 
 
+#: The ``state.derived`` keys that make up the instrument-only group.
+_INSTRUMENT_ONLY_KEYS = ("sed_nebular", "sed_shock", "sed_agn_lines_attenuated")
+
+
+def _has_instrument_only_group(state) -> bool:
+    """Whether a component publishes instrument-only light, decided at trace time.
+
+    An absent key contributes nothing, as in :func:`_instrument_only_rest_sed`. A
+    published array counts even when it is all zeros, because its values are traced and
+    cannot be inspected here.
+    """
+    return any(key in state.derived for key in _INSTRUMENT_ONLY_KEYS)
+
+
 def _instrument_only_rest_sed(state) -> jnp.ndarray:
     """Rest-frame light that receives the instrument kernel alone (#2519, #2565).
 
@@ -162,10 +176,7 @@ def _instrument_only_rest_sed(state) -> jnp.ndarray:
     ndarray, shape (n_wave,)
         Instrument-only light [erg/s/Hz], pre-IGM.
     """
-    return sum(
-        jnp.asarray(state.derived.get(key, 0.0))
-        for key in ("sed_nebular", "sed_shock", "sed_agn_lines_attenuated")
-    )
+    return sum(jnp.asarray(state.derived.get(key, 0.0)) for key in _INSTRUMENT_ONLY_KEYS)
 
 
 #: The one wording of the refusal, raised at build time (``SEDModel``) and at
@@ -862,21 +873,24 @@ def project_spectrum_kernel_split(
                 n_bins=n_bins,
                 has_lyc_edge=has_lyc_edge,
                 conserving=conserving,
-            ) + compute_spectrum_lattice_lsf(
-                sed_instrument_only_rest,
-                wave_rest,
-                wave_obs,
-                redshift,
-                dl_cm,
-                resolution=resolution_scaled,
-                span=span,
-                sigma_lib_kms=0.0,
-                sigma_v_kms=0.0,
-                igm_rest=igm_trans,
-                n_bins=n_bins,
-                has_lyc_edge=has_lyc_edge,
-                conserving=conserving,
             )
+            # An absent group is a zero scalar here, so its lattice pass is skipped.
+            if _has_instrument_only_group(state):
+                flux = flux + compute_spectrum_lattice_lsf(
+                    sed_instrument_only_rest,
+                    wave_rest,
+                    wave_obs,
+                    redshift,
+                    dl_cm,
+                    resolution=resolution_scaled,
+                    span=span,
+                    sigma_lib_kms=0.0,
+                    sigma_v_kms=0.0,
+                    igm_rest=igm_trans,
+                    n_bins=n_bins,
+                    has_lyc_edge=has_lyc_edge,
+                    conserving=conserving,
+                )
         else:
             # The rest-grid pass only has to be exact where the observed grid reads it (#2832):
             # with a concrete ``window_z`` and concrete grids, broaden the rest-frame window the
