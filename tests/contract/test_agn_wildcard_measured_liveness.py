@@ -143,11 +143,10 @@ def _build_one_category(ssp_data, observation, category, block_type, *, all_para
 
 
 #: PR-tier sample: one type per category, chosen as the type each category's
-#: own fixtures already exercise elsewhere. The exhaustive sweep over every
-#: registered (category, type) pair -- 50 cases -- runs in the slow tier: one
-#: compiled gradient per case, ~20 s for the sweep on an M-series laptop and
-#: ~5 min on a GitHub runner. The contract is per-category, not per-type, so
-#: the PR tier keeps one type per category.
+#: own fixtures already exercise elsewhere. The slow tier runs the complement
+#: (every other registered pair, :data:`_OWNED_SLOW_CASES`), so each pair runs
+#: in exactly one tier. The contract is per-category, not per-type, so the PR
+#: tier keeps one type per category.
 _SMOKE_CASES = tuple(
     (category, block_type)
     for category, block_type in _ALL_CASES
@@ -161,14 +160,24 @@ _SMOKE_CASES = tuple(
         ("atten", "polar_dust"),
     }
 )
+_OWNED_SLOW_CASES = tuple(case for case in _ALL_CASES if case not in _SMOKE_CASES)
+
+
+def test_owned_tiers_partition_the_registry():
+    """The smoke sample and the slow complement together cover every pair, once each."""
+    assert len(_SMOKE_CASES) == 6, _SMOKE_CASES
+    assert set(_SMOKE_CASES) | set(_OWNED_SLOW_CASES) == set(_ALL_CASES)
+    assert not set(_SMOKE_CASES) & set(_OWNED_SLOW_CASES)
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize(
-    ("category", "block_type"), _ALL_CASES, ids=[f"{c}/{t}" for c, t in _ALL_CASES]
+    ("category", "block_type"),
+    _OWNED_SLOW_CASES,
+    ids=[f"{c}/{t}" for c, t in _OWNED_SLOW_CASES],
 )
 def test_owned_and_live_params_are_all_freed_exhaustive(ssp, obs, category, block_type):
-    """The full sweep over every registered (category, type) -- slow tier."""
+    """The complement of the smoke sample over every registered (category, type) -- slow tier."""
     _assert_owned_and_live_are_freed(ssp, obs, category, block_type)
 
 
@@ -313,18 +322,37 @@ def _build_torus_atten(ssp_data, observation, torus_type: str, atten_type: str, 
 _POLAR_SMOKE_TORUS_TYPES = tuple(t for t in ("skirtor", "simple") if t in _ALL_TORUS_TYPES)
 
 
+#: The torus types the fast tier does not sample, crossed with every atten type.
+_POLAR_SLOW_PAIRS = tuple(
+    (torus_type, atten_type)
+    for torus_type in _ALL_TORUS_TYPES
+    if torus_type not in _POLAR_SMOKE_TORUS_TYPES
+    for atten_type in _ALL_ATTEN_TYPES
+)
+
+
+def test_polar_tiers_partition_the_torus_atten_grid():
+    """The fast torus sample and the slow complement cover the full grid, once each."""
+    assert len(_POLAR_SMOKE_TORUS_TYPES) == 2, _POLAR_SMOKE_TORUS_TYPES
+    fast = {(t, a) for t in _POLAR_SMOKE_TORUS_TYPES for a in _ALL_ATTEN_TYPES}
+    full = {(t, a) for t in _ALL_TORUS_TYPES for a in _ALL_ATTEN_TYPES}
+    assert fast | set(_POLAR_SLOW_PAIRS) == full
+    assert not fast & set(_POLAR_SLOW_PAIRS)
+
+
 @pytest.mark.slow
-@pytest.mark.parametrize("atten_type", _ALL_ATTEN_TYPES)
-@pytest.mark.parametrize("torus_type", _ALL_TORUS_TYPES)
+@pytest.mark.parametrize(
+    ("torus_type", "atten_type"),
+    _POLAR_SLOW_PAIRS,
+    ids=[f"{t}-{a}" for t, a in _POLAR_SLOW_PAIRS],
+)
 def test_polar_names_owned_by_atten_only_under_polar_dust_exhaustive(
     ssp, obs, torus_type, atten_type
 ):
-    """The full 16 torus x 5 atten sweep (slow tier).
+    """R22 over the torus types the fast tier does not sample, x every atten type (slow tier).
 
-    80 measured builds cost ~4 minutes, which is PR-gate wall clock for a
-    statement whose torus axis is a control. The smoke test below keeps four
-    representative torus types in the fast tier; this keeps the exhaustive
-    claim, run on the schedule-gated tier.
+    The fast test keeps two representative torus types; this runs the rest, so
+    the torus x atten grid is covered once across the two tiers.
     """
     _assert_polar_ownership(ssp, obs, torus_type, atten_type)
 
@@ -356,25 +384,28 @@ def _assert_polar_ownership(ssp, obs, torus_type: str, atten_type: str) -> None:
         missing = _POLAR_NAMES - free
         assert not missing, f"{torus_type}/polar_dust: polar names not freed: {sorted(missing)}"
 
-        def obj(pd):
+        polar = sorted(_POLAR_NAMES)
+
+        def obj_vec(v, p):
+            pd = {**p, **{n: v[i] for i, n in enumerate(polar)}}
             return jnp.log(jnp.sum(model.predict_photometry(pd)) + 1e-300)
+
+        # One jitted gradient per model, over every polar name at once: component i is the
+        # partial wrt that name with the others held at the draw, as a per-name grad would be.
+        grad_vec = jax.jit(jax.grad(obj_vec))
 
         # Multi-seed retry (same rationale as Q1's own check in
         # test_agn_subblock_wildcard_scoping.py): a real-but-tiny effect
         # can underflow to exactly 0.0 at one unlucky draw.
         _SEEDS = (0, 1, 2, 3, 4)
-        dead = []
-        for name in sorted(_POLAR_NAMES):
-            live_at_any_seed = False
-            for seed in _SEEDS:
-                p = dict(model.spec.sample(jax.random.PRNGKey(seed)))
-                v0 = jnp.asarray(p[name])
-                g = float(jax.grad(lambda v, name=name, p=p: obj({**p, name: v}))(v0))
-                if g != 0.0:
-                    live_at_any_seed = True
-                    break
-            if not live_at_any_seed:
-                dead.append(name)
+        live = np.zeros(len(polar), dtype=bool)
+        for seed in _SEEDS:
+            p = dict(model.spec.sample(jax.random.PRNGKey(seed)))
+            g = grad_vec(jnp.asarray([p[n] for n in polar]), p)
+            live |= np.asarray(g) != 0.0
+            if np.all(live):
+                break
+        dead = [n for n, alive in zip(polar, live) if not alive]
         assert not dead, (
             f"{torus_type}/polar_dust: polar names freed but dead (grad=0 at "
             f"every one of {len(_SEEDS)} seeds): {dead}"
@@ -395,8 +426,8 @@ def _assert_polar_ownership(ssp, obs, torus_type: str, atten_type: str) -> None:
 @pytest.mark.parametrize("atten_type", _ALL_ATTEN_TYPES)
 @pytest.mark.parametrize("torus_type", _POLAR_SMOKE_TORUS_TYPES)
 def test_polar_names_owned_by_atten_only_under_polar_dust(ssp, obs, torus_type, atten_type):
-    """R22 over a torus sample x every atten type; the exhaustive 16-type
-    sweep is the slow-tier test above."""
+    """R22 over a torus sample x every atten type; the remaining torus types
+    run in the slow tier above."""
     _assert_polar_ownership(ssp, obs, torus_type, atten_type)
 
 
