@@ -159,17 +159,32 @@ class PrecomputeEngagementReport(NamedTuple):
         raise KeyError(f"unknown precompute mechanism {what!r}; known: {known}")
 
 
+def _inner_sed(model: Any) -> Any:
+    """Return the SEDModel whose private cache state the report reads.
+
+    A single-population ForwardModel resolves to its inner SED, the walk its delegated
+    properties use. A multi-population ForwardModel has no single inner model, so it is
+    returned as given and its private reads stay empty, as before.
+    """
+    from tengri.forward.forward_model import ForwardModel
+
+    if isinstance(model, ForwardModel) and len(model.populations) == 1:
+        return model._inner_sed_for_delegation()
+    return model
+
+
 def precompute_engagement_report(model: Any) -> PrecomputeEngagementReport:
     """Inspect a built SEDModel for precompute mechanism engagement.
 
     Reads the model's cache attributes without recomputing or duplicating
     any gate logic. Distinguishes three states: engaged (object stored),
-    declined (None stored), and never attempted (attribute unset).
+    declined (None stored), and never attempted (attribute unset). A single-population
+    ForwardModel is read through its inner SEDModel; a multi-population one is read as given.
 
     Parameters
     ----------
-    model : SEDModel
-        Built SED model instance.
+    model : SEDModel or ForwardModel
+        Built SED model instance, or a ForwardModel wrapping one.
 
     Returns
     -------
@@ -177,8 +192,9 @@ def precompute_engagement_report(model: Any) -> PrecomputeEngagementReport:
         Structured report including engagement state, reasons for decline,
         and context facts.
     """
+    sed = _inner_sed(model)
     # Check each mechanism's cache attribute
-    eb_lut_cached = getattr(model, "_energy_balance_lut_cache", "unset")
+    eb_lut_cached = getattr(sed, "_energy_balance_lut_cache", "unset")
 
     # Determine state and reason for energy balance LUT
     if eb_lut_cached == "unset":
@@ -228,7 +244,7 @@ def precompute_engagement_report(model: Any) -> PrecomputeEngagementReport:
         feature_state_obj = PrecomputeState(state="never_attempted")
 
     # Gather observed facts that may explain decline decisions
-    observed_facts = _gather_observed_facts(model)
+    observed_facts = _gather_observed_facts(model, sed)
 
     return PrecomputeEngagementReport(
         energy_balance_lut=eb_state_obj,
@@ -280,8 +296,10 @@ def _state_from_memo(entry: Any) -> str:
     return "engaged" if isinstance(entry, BandTable) else "declined"
 
 
-def _gather_observed_facts(model: Any) -> dict[str, Any]:
+def _gather_observed_facts(model: Any, sed: Any) -> dict[str, Any]:
     """Collect observable facts that may explain precompute decisions.
+
+    ``model`` supplies the public spec; ``sed`` is the SEDModel whose private cache state is read.
 
     Returns
     -------
@@ -292,9 +310,9 @@ def _gather_observed_facts(model: Any) -> dict[str, Any]:
     facts = {}
 
     # Approximation mode
-    if hasattr(model, "_approx"):
-        facts["wave_precomp_enabled"] = model._approx.get("wave_precomp", False)
-        facts["ztable_enabled"] = model._approx.get("ztable", False)
+    if hasattr(sed, "_approx"):
+        facts["wave_precomp_enabled"] = sed._approx.get("wave_precomp", False)
+        facts["ztable_enabled"] = sed._approx.get("ztable", False)
 
     # A per-age Cue grid: its stored factors, read through a window per query point (#3573)
     from tengri.components.nebular.component import NebularSEDComponent
@@ -319,16 +337,16 @@ def _gather_observed_facts(model: Any) -> dict[str, Any]:
 
     # Component presence
     components = []
-    if hasattr(model, "_cached_component_chain") and model._cached_component_chain:
-        for c in model._cached_component_chain:
+    if hasattr(sed, "_cached_component_chain") and sed._cached_component_chain:
+        for c in sed._cached_component_chain:
             if hasattr(c, "name"):
                 components.append(c.name)
     if components:
         facts["components"] = components
 
     # Dust configuration
-    if hasattr(model, "_dust_emission_model"):
-        facts["dust_emission_configured"] = model._dust_emission_model is not None
+    if hasattr(sed, "_dust_emission_model"):
+        facts["dust_emission_configured"] = sed._dust_emission_model is not None
 
     # Redshift mode
     if hasattr(model, "spec") and hasattr(model.spec, "get_fixed_values"):
@@ -342,14 +360,14 @@ def _gather_observed_facts(model: Any) -> dict[str, Any]:
     # (None when no fold was built), so "auto" is never left unresolved (#2445).
     from tengri.forward.sed_model import WavePrecomp
 
-    cfg = getattr(model, "_approx_config_wave", None)
+    cfg = getattr(sed, "_approx_config_wave", None)
     if cfg is not None:
         declared = cfg.igm_fold
     elif facts.get("wave_precomp_enabled"):
         declared = WavePrecomp.igm_fold
     else:
         declared = None
-    chain = getattr(model, "_cached_component_chain", None) or []
+    chain = getattr(sed, "_cached_component_chain", None) or []
     stellar_state = next(
         (getattr(c, "_state", None) for c in chain if getattr(c, "name", None) == "stellar"),
         None,

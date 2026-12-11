@@ -1,0 +1,2 @@
+Changed
+- **`import tengri` no longer loads the Richards+2006 template or computes its bolometric integral.** The tables and normalization are built on first use and cached; `richards2006_disc.RICHARDS2006_WAVE_AA` and the other former module-level tables still resolve on access with identical values. The nthcomp availability check reads only the host cache and no longer makes device copies of the template.
