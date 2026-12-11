@@ -296,8 +296,9 @@ def test_extra_log_prior_is_an_engine_ledger_row(synthetic_ssp):
     assert hooked._engine_cache_key() == hooked_again._engine_cache_key()
 
     entries = dict(hooked._engine_cache_key()[2])
-    assert entries["_extra_log_prior"] == (
+    assert entries["_extra_log_prior"][:2] == (
         "callable",
         f"{_extra_term.__module__}.{_extra_term.__qualname__}",
     )
+    assert len(entries["_extra_log_prior"]) == 4  # + code digest, defaults (#3608)
     assert dict(plain._engine_cache_key()[2])["_extra_log_prior"] is None
