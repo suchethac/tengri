@@ -42,7 +42,12 @@ BANDS = ["sdss_g", "wise_w3", "wise_w4"]
 #: The LUT fit path compiled to ~3.6e5 FLOPs with this fix in place, against ~3.7e5
 #: before it. If someone "restores" the no-write policy for speed, this budget shows there
 #: was never any speed to restore.
-MAX_LUT_FLOPS = 1_000_000
+# Linux jax >= 0.12.1 baseline (owner ruling 2026-12-12, "a, re-baseline"): jax 0.12.1 passes
+# closed-over arrays to the executable as arguments instead of folding them as constants,
+# which raises the counted FLOPs (#3839). Measured on the CI runner (AMD EPYC 9V74, linux
+# x86, PR #3763 run 48782732310, 2026-12-12): 1,198,174. Budget = ~1.5x the largest
+# measurement, rounded up; the jax 0.11 budget is unchanged.
+MAX_LUT_FLOPS = 1_800_000 if jax.__version_info__ >= (0, 12, 1) else 1_000_000
 
 
 def _model(approx, *, emission=True):
