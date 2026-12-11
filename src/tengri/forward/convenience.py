@@ -67,6 +67,11 @@ def mock(model: SEDModel, params, snr=20.0, key=None) -> MockData:
     -----
     **JIT-compatible**: yes, all operations use ``jnp`` primitives.
     """
+    if model.filter_waves is None and getattr(model, "observation", None) is not None:
+        raise ValueError(
+            "mock() needs photometry, but this model's observation has no photometry. "
+            "Use mock_spectrum(params, wave_obs) for spectroscopy."
+        )
     flux_true = model.predict_photometry(params)
     # No abs() here (unlike mock_spectrum), inherited difference kept bit-exact.
     return _assemble_mock(params, flux_true, flux_true / snr, key)
