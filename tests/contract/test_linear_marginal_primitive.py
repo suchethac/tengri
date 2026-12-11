@@ -314,6 +314,32 @@ class TestScale:
             assert bool(jnp.all(jnp.isfinite(grad)))
             assert bool(jnp.any(grad != 0.0))
 
+        # The same arrays in float64. Measured float32 error: value 5.4e-9 relative, gradient
+        # 2.0e-6 of max |g|; the bounds (8e-9 and 3e-6) are about 1.5 times those.
+        with jax.enable_x64(True):
+            prec64 = jnp.eye(2, dtype=jnp.float64) if gaussian else None
+
+            def log_like64(model0):
+                return marginalize_linear_nuisance(
+                    jnp.asarray(data_np),
+                    model0,
+                    jnp.asarray(design_np),
+                    sigma=jnp.asarray(sigma_np),
+                    prior_precision=prec64,
+                    scale=1e-28,
+                ).log_like
+
+            m0_64 = jnp.asarray(model0_np)
+            value64 = float(log_like64(m0_64))
+            grad64 = np.asarray(jax.grad(log_like64)(m0_64))
+        np.testing.assert_allclose(float(value), value64, rtol=8e-9)
+        np.testing.assert_allclose(
+            np.asarray(grad, dtype=np.float64),
+            grad64,
+            rtol=0.0,
+            atol=3e-6 * float(np.max(np.abs(grad64))),
+        )
+
 
 class TestCalibrationBasis:
     """calibration_basis is the Chebyshev matrix behind calibration_polynomial."""
@@ -562,6 +588,20 @@ def test_flat_zero_column_value_is_finite_in_float32_and_jit_agrees_with_eager()
     assert np.isfinite(float(eager.log_like))
     assert np.all(np.isfinite(np.asarray(eager.coef_hat)))
     np.testing.assert_allclose(float(jitted.log_like), float(eager.log_like), rtol=1e-5)
+
+    # Float32 with x64 off against float64 on the same arrays. Measured float32 error: value
+    # 2.6e-8 relative, coefficients 2.8e-7 of max |c|; the bounds are about 1.5 times those.
+    data64, design64, sigma64 = _flat_zero_column_problem(np.float64)
+    with jax.enable_x64(False):
+        f32 = marginalize_linear_nuisance(data, jnp.zeros(30, jnp.float32), design, sigma=sigma)
+        value32, coef32 = float(f32.log_like), np.asarray(f32.coef_hat, dtype=np.float64)
+    with jax.enable_x64(True):
+        f64 = marginalize_linear_nuisance(data64, jnp.zeros(30), design64, sigma=sigma64)
+        value64, coef64 = float(f64.log_like), np.asarray(f64.coef_hat, dtype=np.float64)
+    np.testing.assert_allclose(value32, value64, rtol=4e-8)
+    np.testing.assert_allclose(
+        coef32, coef64, rtol=0.0, atol=4.2e-7 * float(np.max(np.abs(coef64)))
+    )
 
 
 @pytest.mark.xfail(
