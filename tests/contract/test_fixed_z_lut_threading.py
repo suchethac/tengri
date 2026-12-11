@@ -102,7 +102,7 @@ def _lut_constants(model, field, *, bake=False):
     rest = {k: v for k, v in tmpl.items() if k != "stellar"}
 
     def loss(q, fv_, ssp_, rest_, zt_, stellar_):
-        out = jit_fn(q, fv_, ssp_, dict(rest_, stellar=stellar_), zt_)
+        out = jit_fn(q, fv_, ssp_, {**rest_, "stellar": stellar_}, zt_)
         return jnp.sum(jnp.abs(getattr(out, field)))
 
     if bake:
