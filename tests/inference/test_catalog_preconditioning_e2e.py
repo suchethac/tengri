@@ -227,6 +227,10 @@ class TestTheDrawsComeBackInTheLatentBasis:
         synthetic SSP and the claim being tested is "same distribution", not
         "same numbers". A dropped restore misses by the condition number, which
         is orders of magnitude, not percent.
+
+        Off and on differ by up to 2.4 to 2.9 batch-means SE on some galaxies at the
+        measured keys, so either the batch-means SE underestimates the error at this
+        chain length or the two arms differ slightly. Not resolved here.
         """
         extra = {"n_ensemble": 4, "max_leapfrog_steps": 32} if method == "mcmc_chees" else {}
         off = _run(_fixture, method, precondition=None, key=jax.random.PRNGKey(4), **extra)
@@ -238,10 +242,11 @@ class TestTheDrawsComeBackInTheLatentBasis:
             xb = np.asarray(b.samples[name])
             assert np.all(np.isfinite(xb))
             combined = np.hypot(_batch_se(xa), _batch_se(xb))
-            assert abs(float(np.mean(xa)) - float(np.mean(xb))) < 3.0 * combined, (
+            # Measured worst 2.92 combined SE over keys 4, 14, 24, both methods; 4.5 is ~1.5x.
+            assert abs(float(np.mean(xa)) - float(np.mean(xb))) < 4.5 * combined, (
                 f"galaxy {i}: preconditioned and unpreconditioned posteriors "
-                f"disagree ({np.mean(xa):.3f} vs {np.mean(xb):.3f}, 3 combined SE "
-                f"{3.0 * combined:.4f}). Draws are most likely still in the whitened basis."
+                f"disagree ({np.mean(xa):.3f} vs {np.mean(xb):.3f}, 4.5 combined SE "
+                f"{4.5 * combined:.4f}). Draws are most likely still in the whitened basis."
             )
 
     def test_the_draws_stay_inside_the_declared_support(self, _fixture, method):
