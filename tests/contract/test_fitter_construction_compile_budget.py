@@ -26,13 +26,10 @@ time goes away, and a rise is the regression this file exists to catch.
 
 from __future__ import annotations
 
-import collections
-from unittest import mock
-
-import jax
 import numpy as np
 import pytest
 
+from tests._compile_count import count_fitter_compiles
 from tests._data_skip import CUE_WEIGHTS, DATA_DIR, requires_cue_weights
 
 pytestmark = pytest.mark.contract
@@ -60,24 +57,6 @@ def _build_forward():
     cfg["redshift"] = Fixed(0.05)
     sed = SEDModel.build(ssp_data=ssp, observation=obs, **cfg)
     return ForwardModel.build(sed=sed, observation=obs)
-
-
-def count_fitter_compiles(build):
-    """Run ``build()`` on cold caches and return ``(n_compiles, Counter of module names)``."""
-    from jax._src import compiler
-    from jax._src.lib.mlir import ir
-
-    names: collections.Counter = collections.Counter()
-    real = compiler.compile_or_get_cached
-
-    def counting(backend, computation, *args, **kwargs):
-        names[ir.StringAttr(computation.operation.attributes["sym_name"]).value] += 1
-        return real(backend, computation, *args, **kwargs)
-
-    jax.clear_caches()
-    with mock.patch.object(compiler, "compile_or_get_cached", counting):
-        build()
-    return sum(names.values()), names
 
 
 @requires_cue_weights

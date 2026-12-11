@@ -35,20 +35,21 @@ passes ``--pythonpath`` set to the running interpreter, because pyright otherwis
 reads the ``python`` on PATH for its installed packages and so analyzes an
 environment other than the one that built the baseline.
 
-The ``quickstart`` subcommand holds the cost of the README quickstart under the same
-rule, in :data:`QUICKSTART_BASELINE_PATH`. It runs the README's own listing up to its
-``Fitter`` (through ``tools/check_build_listings.py``, so there is one copy of the
-quickstart) and records three numbers that do not depend on machine load: the FLOPs of
-the fit model's ``predict_photometry``, the FLOPs of the value and gradient of the fit
-objective, both read off the compiled program, and the gradients a default ``mcmc_hmc``
-run takes, ``(n_warmup + n_samples) * n_leapfrog_steps * n_chains`` from the signature of
-``run_hmc``. The nebular table stopped serving the quickstart in #3483 and the gradient
-went from 32 M to 222 M FLOPs with every test green; a rise here fails. XLA counts both
-branches of a ``lax.cond``, so each FLOP figure is an upper bound on the work a call
-executes and not a measure of its wall time. The FLOP counts
-are XLA's for one platform and jax version, so the baseline is the Linux CI count and
-is updated from the numbers a CI run prints, never from a macOS run. It needs the
-package and the default SSP grid, so it runs in the ``smoke`` job.
+The ``quickstart`` subcommand holds the cost of the README quickstart under the same rule, in
+:data:`QUICKSTART_BASELINE_PATH`. It runs the README's own listing up to its ``Fitter``
+(through ``tools/check_build_listings.py``, so there is one copy of the quickstart) and records
+four numbers that do not depend on machine load: the FLOPs of the fit model's
+``predict_photometry``, the FLOPs of the value and gradient of the fit objective, both read off
+the compiled program, the gradients a default ``mcmc_hmc`` run takes, ``(n_warmup + n_samples)
+* n_leapfrog_steps * n_chains`` from the signature of ``run_hmc``, and the XLA programs
+compiled while the ``Fitter`` is constructed on cold caches (``tests/_compile_count.py``, the
+counter of the compile-budget tests). The nebular table stopped serving the quickstart in #3483
+and the gradient went from 32 M to 222 M FLOPs with every test green; a rise here fails. XLA
+counts both branches of a ``lax.cond``, so each FLOP figure is an upper bound on the work a
+call executes and not a measure of its wall time. The FLOP counts are XLA's for one platform
+and jax version, so the baseline is the Linux CI count and is updated from the numbers a CI run
+prints, never from a macOS run. It needs the package and the default SSP grid, so it runs in
+the ``smoke`` job.
 
 Usage
 -----
@@ -355,13 +356,19 @@ def _compiled_flops(fn: Callable, *args: object) -> int:
 
 def _measure_quickstart() -> tuple[str, dict[Key, int]]:
     """Run the README quickstart up to its ``Fitter`` and return ``(jax version, counts)``."""
+    import ast
     import inspect
+    import tempfile
     import warnings
 
     import check_build_listings as listings  # beside this file, on sys.path for a script
     import jax
 
+    sys.path.insert(0, str(ROOT))
+    from tests._compile_count import count_fitter_compiles
+
     from tengri._data_setup import find_data
+    from tengri.components.nebular import ionizing_spectrum
     from tengri.inference.backends.mcmc.hmc import run_hmc
     from tengri.inference.context import InferenceContext
 
@@ -381,7 +388,15 @@ def _measure_quickstart() -> tuple[str, dict[Key, int]]:
         warnings.simplefilter("ignore")
         # An absolute path survives the helper's join with its own data directory.
         prefix = listings.build_prefix(codes[0], str(ssp_path))
-        exec(compile(prefix, "README.md", "exec"), namespace)
+        *build, construct = prefix.body
+        if "Fitter(" not in ast.unparse(construct):
+            raise RuntimeError("the README quickstart no longer ends its build in a Fitter")
+        # Cue's ionizing table is also cached on disk; a fresh directory keeps the count cold.
+        with tempfile.TemporaryDirectory() as cold:
+            ionizing_spectrum._ionspec_disk_cache_dir = lambda: Path(cold)
+            exec(compile(ast.Module(build, []), "README.md", "exec"), namespace)
+            fitter_code = compile(ast.Module([construct], []), "README.md", "exec")
+            compiles, _ = count_fitter_compiles(lambda: exec(fitter_code, namespace))
         fitter, sed, key = namespace["fitter"], namespace["sed"], namespace["key"]
         context = InferenceContext.from_target(fitter)
         objective = jax.value_and_grad(context.neg_log_posterior_fn)
@@ -390,6 +405,7 @@ def _measure_quickstart() -> tuple[str, dict[Key, int]]:
     hmc = {name: p.default for name, p in inspect.signature(run_hmc).parameters.items()}
     per_run = (hmc["n_warmup"] + hmc["n_samples"]) * hmc["n_leapfrog_steps"] * hmc["n_chains"]
     counts = {
+        ("quickstart", "fitter_compiles"): compiles,
         ("quickstart", "forward_flops"): forward,
         ("quickstart", "gradient_flops"): gradient,
         ("quickstart", "hmc_default_gradients"): per_run,
