@@ -96,7 +96,7 @@ def test_evaluation_counts_by_method():
 def test_build_cost_reproduces_both_measured_points(ssp):
     photometry_only = _per_age_model(ssp, _UGRIZ)
     lines = _per_age_model(ssp, _BANDS6, line_fluxes=_line_fluxes())
-    assert fitter_module._per_age_build_seconds(photometry_only) == pytest.approx(6.0, rel=0.05)
+    assert fitter_module._per_age_build_seconds(photometry_only) == pytest.approx(6.0, rel=1e-9)
     assert fitter_module._per_age_build_seconds(lines) == pytest.approx(374.8, rel=1e-9)
 
 
