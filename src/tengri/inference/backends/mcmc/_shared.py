@@ -757,6 +757,8 @@ def _probe_divergence_fraction(
     else:
         raise ValueError("the stability probe takes the NUTS or HMC kernel")
     keys = jax.random.split(jax.random.PRNGKey(0), STABILITY_PROBE_LENGTH)
+    # A Python float step size is a different jit signature from the adapted weak-typed array.
+    step_size = jnp.asarray(step_size)
     draws = chain_program.sample_chain(
         program, state, keys, logdensity_fn_2arg, data_args, (step_size, inv_mass_matrix), cfg
     )
