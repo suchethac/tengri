@@ -64,6 +64,7 @@ def test_luminous_nlr_block_float32_finite_and_matches_float64(name, synthetic_s
     with jax.enable_x64(False):
         out = lam(jnp.float32)
     assert np.all(np.isfinite(out)), "float32 NLR L_lambda is non-finite"
+    assert np.any(out != 0.0), "float32 NLR L_lambda flushed to zero"
     np.testing.assert_allclose(out, ref, rtol=5e-4, atol=1e-6 * ref.max())
 
 
@@ -89,4 +90,5 @@ def test_1e46_disc_adapter_float32_finite_and_matches_float64(name, synthetic_sy
     with jax.enable_x64(False):
         out = lnu(jnp.float32)
     assert np.all(np.isfinite(out)), "float32 NLR L_nu is non-finite"
+    assert np.any(out != 0.0), "float32 NLR L_nu flushed to zero"
     np.testing.assert_allclose(out, ref, rtol=5e-4, atol=1e-6 * ref.max())
