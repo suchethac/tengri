@@ -32,6 +32,8 @@ from __future__ import annotations
 
 import warnings
 
+import jax
+import jax.numpy as jnp
 import numpy as np
 import pytest
 
@@ -575,6 +577,28 @@ def test_wave_precomp_serves_a_metallicity_history(
     )
 
 
+def _history_arguments(fn, columns, *, baked=False):
+    """Count the ``(N, n_t)`` arguments of the traced batched photometry program.
+
+    Read from the traced signature, not the lowered text: JAX 0.12.1 passes a large
+    closed-over array to the executable as an argument and prints neither, so the text
+    counts a baked history as an argument too. ``baked=True`` closes ``met_history``
+    over the program, the control that must show one argument fewer.
+
+    Returns
+    -------
+    int
+        Number of traced inputs with shape ``(_N, _N_T)``.
+    """
+    if baked:
+        met_const = jnp.asarray(columns["met_history"])
+        rest = {k: v for k, v in columns.items() if k != "met_history"}
+        closed = jax.make_jaxpr(lambda cols: fn(dict(cols, met_history=met_const)))(rest)
+    else:
+        closed = jax.make_jaxpr(fn)(columns)
+    return sum(tuple(a.shape) == (_N, _N_T) for a in closed.in_avals)
+
+
 def test_the_catalog_costs_one_compile_with_a_metallicity_history(fwd_table_met, histories):
     """Threading, not baking: the histories are arguments to one compiled program.
 
@@ -584,8 +608,8 @@ def test_the_catalog_costs_one_compile_with_a_metallicity_history(fwd_table_met,
     the risk is that it arrives closed-over instead — constant-folded into the
     HLO, which recompiles for every new catalog and inflates the program.
 
-    Asserted on the lowered signature rather than on a timing, so it cannot go
-    flaky: three ``(N, n_t)`` arguments must appear at the entry point.
+    Asserted on the traced signature rather than on a timing, so it cannot go
+    flaky: three ``(N, n_t)`` arguments must appear in the traced program.
     """
     from tengri import Catalog
 
@@ -599,12 +623,13 @@ def test_the_catalog_costs_one_compile_with_a_metallicity_history(fwd_table_met,
         "sfh_sfr": sfr,
         "met_history": met,
     }
-    text = cat._batched_cache["photometry"].lower(columns).as_text()
-    entry = next(ln for ln in text.splitlines() if "func public @main" in ln)
-    assert entry.count(f"tensor<{_N}x{_N_T}x") == 3, (
+    fn = cat._batched_cache["photometry"]
+    assert _history_arguments(fn, columns) == 3, (
         f"expected t_gyr, sfr and met_history as three ({_N}, {_N_T}) arguments; "
-        f"a missing one has been baked into the program as a constant:\n{entry}"
+        "a missing one has been baked into the program as a constant"
     )
+    # Positive control: met closed over the same program must leave two arguments.
+    assert _history_arguments(fn, columns, baked=True) == 2
 
 
 # ── the history is genuinely wired to the SED ────────────────────────

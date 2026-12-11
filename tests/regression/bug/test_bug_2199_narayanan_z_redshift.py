@@ -55,6 +55,7 @@ from tengri import (
 from tengri.components.stellar.sfh.registry import _AGE_UNIV_GYR
 from tengri.observation.photometry import FilterCurve
 from tengri.utils.cosmology import age_at_z
+from tests._grad_parity import assert_grad_matches_fd
 
 pytestmark = pytest.mark.regression_bug
 
@@ -261,11 +262,20 @@ def _median_curves() -> tuple[np.ndarray, np.ndarray]:
     return wavelength[order], table[:, 1:].T[:, order]
 
 
+@pytest.fixture(scope="module")
+def narayanan_z0(uv_ssp, uv_obs) -> dict:
+    """``narayanan_z`` at z = 0, one build per screen, shared by the tests that read it."""
+    return {
+        screen: _build(uv_ssp, uv_obs, screen, "narayanan_z", Fixed(0.0))
+        for screen in ("single_component", "two_component")
+    }
+
+
 # ── (i) z = 0 is the fitted z = 0 row, exactly ───────────────────────
 
 
 @pytest.mark.parametrize("screen", ["single_component", "two_component"])
-def test_at_z0_the_law_is_kriek_conroy_at_the_fitted_z0_row(screen, uv_ssp, uv_obs):
+def test_at_z0_the_law_is_kriek_conroy_at_the_fitted_z0_row(screen, uv_ssp, uv_obs, narayanan_z0):
     """At z = 0 the law must be the KC13 curve carrying the fitted z = 0 values.
 
     Not "close to": the law *is* ``kriek_conroy`` evaluated at the table's first
@@ -283,7 +293,8 @@ def test_at_z0_the_law_is_kriek_conroy_at_the_fitted_z0_row(screen, uv_ssp, uv_o
         dust_delta=Fixed(row["dust_delta"]),
         dust_bump_strength=Fixed(row["dust_bump_strength"]),
     )
-    ours = _photometry(uv_ssp, uv_obs, screen, "narayanan_z", 0.0)
+    model = narayanan_z0[screen]
+    ours = np.asarray(model.predict_photometry(_params(model, screen)))
     np.testing.assert_allclose(ours, theirs, rtol=1e-10)
 
 
@@ -315,7 +326,7 @@ def test_the_module_table_is_the_fit_script_output_element_for_element():
 
 
 @pytest.mark.parametrize("screen", ["single_component", "two_component"])
-def test_the_model_redshift_reaches_the_law(screen, uv_ssp, uv_obs):
+def test_the_model_redshift_reaches_the_law(screen, uv_ssp, uv_obs, narayanan_z0):
     """The model-evaluated curve at z = 2 must differ from z = 0, and from KC13.
 
     Cosmological dimming cannot be what moves: k(lambda) here is a ratio of two
@@ -332,7 +343,7 @@ def test_the_model_redshift_reaches_the_law(screen, uv_ssp, uv_obs):
     probe = jnp.asarray([1200.0, 1500.0, 2175.0, 3000.0, 5500.0, 8000.0])
     with warnings.catch_warnings():
         _filter_fixture_warnings()
-        model_z0 = _build(uv_ssp, uv_obs, screen, "narayanan_z", Fixed(0.0))
+        model_z0 = narayanan_z0[screen]
         model_z2 = _build(uv_ssp, uv_obs, screen, "narayanan_z", Fixed(2.0))
         model_kc = _build(uv_ssp, uv_obs, screen, "kriek_conroy", Fixed(2.0))
         at_z0 = np.asarray(_curve(model_z0, screen, probe))
@@ -350,7 +361,7 @@ def test_the_model_redshift_reaches_the_law(screen, uv_ssp, uv_obs):
 
 
 @pytest.mark.parametrize("screen", ["single_component", "two_component"])
-def test_the_curve_gets_grayer_with_redshift(screen, uv_ssp, uv_obs):
+def test_the_curve_gets_grayer_with_redshift(screen, uv_ssp, uv_obs, narayanan_z0):
     """A(1500)/A(5500) must fall from z = 0 to z = 6.
 
     Narayanan et al. (2018) Section 5.1: the median attenuation curves become
@@ -361,7 +372,7 @@ def test_the_curve_gets_grayer_with_redshift(screen, uv_ssp, uv_obs):
     probe = jnp.asarray([1500.0, 5500.0])
     with warnings.catch_warnings():
         _filter_fixture_warnings()
-        model_z0 = _build(uv_ssp, uv_obs, screen, "narayanan_z", Fixed(0.0))
+        model_z0 = narayanan_z0[screen]
         model_z6 = _build(uv_ssp, uv_obs, screen, "narayanan_z", Fixed(6.0))
         k_z0 = np.asarray(_curve(model_z0, screen, probe))
         k_z6 = np.asarray(_curve(model_z6, screen, probe))
@@ -537,7 +548,12 @@ def test_the_table_interpolates_between_its_nodes_and_clips_outside():
     Extrapolating a fit past the data it was fitted to is how a z = 12 galaxy
     gets a curve nobody measured; the table is clipped instead.
     """
-    from tengri.components.dust.attenuation import narayanan_z
+    from tengri.components.dust.attenuation import (
+        _NARAYANAN_BUMP_STRENGTH,
+        _NARAYANAN_DELTA,
+        kriek_conroy,
+        narayanan_z,
+    )
 
     wave = jnp.asarray([1500.0, 2175.0, 5500.0])
     half = np.asarray(narayanan_z(wave, redshift=0.5))
@@ -545,6 +561,14 @@ def test_the_table_interpolates_between_its_nodes_and_clips_outside():
     at_1 = np.asarray(narayanan_z(wave, redshift=1.0))
     assert np.all(half >= np.minimum(at_0, at_1) - 1e-12)
     assert np.all(half <= np.maximum(at_0, at_1) + 1e-12)
+
+    # The node curves must differ, or the midpoint check below compares a curve with itself.
+    assert np.max(np.abs(at_1 - at_0)) > 1e-3, "the z = 0 and z = 1 node curves are identical"
+    # The table is linear in z, and the law is kriek_conroy at the interpolated parameters.
+    delta_mid = 0.5 * (float(_NARAYANAN_DELTA[0]) + float(_NARAYANAN_DELTA[1]))
+    bump_mid = 0.5 * (float(_NARAYANAN_BUMP_STRENGTH[0]) + float(_NARAYANAN_BUMP_STRENGTH[1]))
+    expected = np.asarray(kriek_conroy(wave, dust_bump_strength=bump_mid, dust_delta=delta_mid))
+    np.testing.assert_allclose(half, expected, rtol=1e-10)
 
     np.testing.assert_allclose(
         np.asarray(narayanan_z(wave, redshift=9.0)),
@@ -719,6 +743,11 @@ def test_gradient_wrt_a_free_redshift_reaches_the_law(screen, uv_ssp, uv_obs):
         _filter_fixture_warnings()
         grad_photometry = float(jax.grad(photometry_sum)(jnp.asarray(2.0, dtype=jnp.float64)))
         grad_curve = float(jax.grad(curve_ratio)(jnp.asarray(2.0, dtype=jnp.float64)))
+        # The table is piecewise linear with kinks at the integer nodes, so a central
+        # difference at z = 2.0 (a node) straddles one. Check the gradients off the node.
+        z_off_node = jnp.asarray(2.3, dtype=jnp.float64)
+        assert_grad_matches_fd(photometry_sum, z_off_node)
+        assert_grad_matches_fd(curve_ratio, z_off_node)
 
     assert np.isfinite(grad_photometry), f"{screen}: non-finite photometry gradient in z"
     assert grad_photometry != 0.0, (

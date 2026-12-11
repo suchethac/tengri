@@ -70,8 +70,8 @@ import tengri
 tengri.clear_cache()
 ```
 
-Default `min_compile_time_secs=0.05` persists per-filter kernels and
-component precompute compiles. See
+Default `min_compile_time_secs=0` persists every compiled kernel, including
+the eager primitives of `Fitter` construction. See
 [Compilation: caching and diagnostics](compilation) for full details,
 including how to trace what is recompiling and why.
 

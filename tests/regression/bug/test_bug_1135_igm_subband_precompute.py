@@ -80,6 +80,16 @@ def _flops(model, p):
     return int(analysis["flops"])
 
 
+@pytest.fixture(scope="module")
+def fold_models(ssp) -> dict:
+    """Exact, LUT and LUT-without-IGM builds at one dust setting, shared by the fold tests."""
+    return {
+        "exact": _build(ssp, None, tau_diff=0.7, tau_bc=1.0),
+        "lut": _build(ssp, WavePrecomp(), tau_diff=0.7, tau_bc=1.0),
+        "lut_no_igm": _build(ssp, WavePrecomp(), tau_diff=0.7, tau_bc=1.0, igm=False),
+    }
+
+
 # ── 1. the covariance term itself ─────────────────────────────────────────────
 
 
@@ -115,7 +125,7 @@ def test_the_igm_is_the_whole_fuv_floor(ssp):
 # ── 2. the cost — the reason #1133's version was reverted ─────────────────────
 
 
-def test_the_fold_is_free_at_runtime(ssp):
+def test_the_fold_is_free_at_runtime(fold_models):
     """Folding T at build time must not move the compiled kernel appreciably.
 
     The reverted runtime implementation cost 2.42M FLOPs (277k before it) because it
@@ -125,11 +135,11 @@ def test_the_fold_is_free_at_runtime(ssp):
 
     Neuter-check: restore the runtime evaluation and this goes to ~2.0M.
     """
-    m_exact = _build(ssp, None, tau_diff=0.7, tau_bc=1.0)
+    m_exact = fold_models["exact"]
     p = dict(m_exact.spec.sample(KEY))
 
-    with_igm = _flops(_build(ssp, WavePrecomp(), tau_diff=0.7, tau_bc=1.0), p)
-    without_igm = _flops(_build(ssp, WavePrecomp(), tau_diff=0.7, tau_bc=1.0, igm=False), p)
+    with_igm = _flops(fold_models["lut"], p)
+    without_igm = _flops(fold_models["lut_no_igm"], p)
     igm_cost = with_igm - without_igm
 
     assert igm_cost < 300_000, (
@@ -148,7 +158,7 @@ def test_the_fold_is_free_at_runtime(ssp):
 # ── 3. rest-frame photometry carries no IGM ───────────────────────────────────
 
 
-def test_rest_frame_photometry_carries_no_igm(ssp):
+def test_rest_frame_photometry_carries_no_igm(fold_models):
     """``phot_rest_fnu`` is projected at z=0 and carries no IGM, by contract.
 
     The IGM-folded tensor is therefore published *alongside* the IGM-free one rather
@@ -156,15 +166,9 @@ def test_rest_frame_photometry_carries_no_igm(ssp):
     redden rest-frame photometry, which is exactly the kind of quiet corruption the
     fast path is prone to.
     """
-    p = dict(_build(ssp, None, tau_diff=0.7, tau_bc=1.0).spec.sample(KEY))
-    rest_igm = np.asarray(
-        _build(ssp, WavePrecomp(), tau_diff=0.7, tau_bc=1.0).predict_observables(p).phot_rest_fnu
-    )
-    rest_none = np.asarray(
-        _build(ssp, WavePrecomp(), tau_diff=0.7, tau_bc=1.0, igm=False)
-        .predict_observables(p)
-        .phot_rest_fnu
-    )
+    p = dict(fold_models["exact"].spec.sample(KEY))
+    rest_igm = np.asarray(fold_models["lut"].predict_observables(p).phot_rest_fnu)
+    rest_none = np.asarray(fold_models["lut_no_igm"].predict_observables(p).phot_rest_fnu)
     np.testing.assert_allclose(rest_igm, rest_none, rtol=1e-12)
 
 

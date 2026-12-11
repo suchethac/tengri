@@ -3,17 +3,12 @@
 
 from pathlib import Path
 
-import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from tengri.components.stellar.sfh.registry import _AGE_UNIV_GYR
-from tengri.forward.sed_model import SEDModel
 from tengri.inference.fitter import Fitter
 from tengri.inference.posterior import Posterior
-from tengri.parameters.parameters import Parameters
-from tengri.parameters.priors import Uniform
 
 _DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 _SSP_FILE = _DATA_DIR / "ssp_prsc_miles_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5"
@@ -26,42 +21,18 @@ pytestmark = [
 
 
 @pytest.fixture(scope="session")
-def fitter_and_map(ssp_data_wne, sdss_filters):
-    ssp = ssp_data_wne
-    filters = sdss_filters
-
-    spec = Parameters(
-        mean_sfh_type="dpl",
-        sfh_dpl_alpha=Uniform(0.5, 3.0),
-        sfh_dpl_beta=Uniform(0.3, 2.0),
-        sfh_dpl_tau_gyr=Uniform(0.5, 10.0),
-        sfh_dpl_log_total_mass=Uniform(7.0, 12.5),
-        met_logzsol=Uniform(-1.5, 0.2),
-        dust_tau_bc=Uniform(0.0, 3.0),
-        dust_tau_diff=0.3,
-        dust_slope=-0.7,
-        redshift=0.1,
-    )
-    model = SEDModel(spec, ssp, filters=filters)
-
-    true_params = {
-        "sfh_dpl_alpha": 1.2,
-        "sfh_dpl_beta": 1.0,
-        "sfh_dpl_tau_gyr": 4.0,
-        # 1e10 Msun, inside the declared Uniform(7.0, 12.5) above. Was 0.9 — an
-        # SFR left over from #369's rename, which #1839 converted the prior for
-        # but not the truth (see test_fitter.py for the trace).
-        "sfh_dpl_log_total_mass": 10.0,
-        # free (it carries a prior) but never given a truth value — the forward
-        # used to substitute the spec default silently. Say it out loud (#1021).
-        "sfh_dpl_age_gyr": _AGE_UNIV_GYR,
-        "met_logzsol": -0.3,
-        "dust_tau_bc": 1.0,
-    }
-    mock = model.mock(true_params, snr=20.0, key=jax.random.PRNGKey(0))
+def fitter_and_map(dpl_model_and_mock):
+    model, mock, true_params = dpl_model_and_mock
     fitter = Fitter(model, mock.flux_obs, mock.noise)
     map_result = fitter.run("map", n_steps=200, verbose=False)
     return fitter, map_result, true_params
+
+
+@pytest.fixture(scope="module")
+def laplace_50(fitter_and_map):
+    """The 50-sample Laplace run that four evidence tests read; run once per module."""
+    fitter, map_result, _ = fitter_and_map
+    return fitter.run("laplace", init_from=map_result, n_samples=50, verbose=False)
 
 
 class TestLaplace:
@@ -90,20 +61,32 @@ class TestLaplace:
                 laplace_mean = float(result.params[name])
                 # Allow generous tolerance (5 sigma of sample std)
                 sample_std = float(jnp.std(result.samples[name]))
-                if sample_std > 0:
-                    assert abs(laplace_mean - map_val) < 5 * sample_std, (
-                        f"{name}: mean {laplace_mean:.3f} far from MAP {map_val:.3f}"
-                    )
+                assert sample_std > 0, f"{name}: samples have no spread"
+                assert abs(laplace_mean - map_val) < 5 * sample_std, (
+                    f"{name}: mean {laplace_mean:.3f} far from MAP {map_val:.3f}"
+                )
 
-    def test_log_evidence(self, fitter_and_map):
-        fitter, map_result, _ = fitter_and_map
-        result = fitter.run("laplace", init_from=map_result, n_samples=50, verbose=False)
+    def test_mean_recovers_log_total_mass(self, fitter_and_map):
+        """The Laplace mean of the stellar mass lies within 4.2 posterior SD of the truth.
+
+        Measured at n_samples=2000 on mock seeds 0, 1 and 2 and noise-free: 1.22,
+        1.20 and 1.41 SD (noise-free 1.41). The bound is 3x the largest measured
+        deviation, rounded to 4.2 SD.
+        """
+        fitter, map_result, truth = fitter_and_map
+        result = fitter.run("laplace", init_from=map_result, n_samples=2000, verbose=False)
+        name = "sfh_dpl_log_total_mass"
+        sd = float(jnp.std(result.samples[name]))
+        dev = float(result.params[name]) - truth[name]
+        assert abs(dev) < 4.2 * sd, f"{name}: mean off truth by {dev / sd:.2f} SD"
+
+    def test_log_evidence(self, laplace_50):
+        result = laplace_50
         assert "log_evidence" in result.diagnostics
         assert np.isfinite(result.diagnostics["log_evidence"])
 
-    def test_eigenvalue_diagnostics(self, fitter_and_map):
-        fitter, map_result, _ = fitter_and_map
-        result = fitter.run("laplace", init_from=map_result, n_samples=50, verbose=False)
+    def test_eigenvalue_diagnostics(self, laplace_50):
+        result = laplace_50
         assert "eigenvalues" in result.diagnostics
         eigs = result.diagnostics["eigenvalues"]
         assert jnp.all(eigs > 0), "All eigenvalues should be positive"
@@ -116,17 +99,15 @@ class TestLaplace:
         assert isinstance(result, Posterior)
         assert result.samples is not None
 
-    def test_posterior_log_evidence_populated(self, fitter_and_map):
+    def test_posterior_log_evidence_populated(self, laplace_50):
         """Posterior.log_evidence should be populated and finite."""
-        fitter, map_result, _ = fitter_and_map
-        result = fitter.run("laplace", init_from=map_result, n_samples=50, verbose=False)
+        result = laplace_50
         assert result.log_evidence is not None
         assert np.isfinite(result.log_evidence)
 
-    def test_posterior_log_evidence_equals_diagnostics(self, fitter_and_map):
+    def test_posterior_log_evidence_equals_diagnostics(self, laplace_50):
         """Posterior.log_evidence should match diagnostics['log_evidence']."""
-        fitter, map_result, _ = fitter_and_map
-        result = fitter.run("laplace", init_from=map_result, n_samples=50, verbose=False)
+        result = laplace_50
         assert result.log_evidence is not None
         assert "log_evidence" in result.diagnostics
         np.testing.assert_allclose(

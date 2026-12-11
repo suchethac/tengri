@@ -58,6 +58,10 @@ _MAP_PARITY_SIGMA_FRACTION = 0.02
 #: (profiled); the #2841 early stop sat 1.4e-3 above the minimum. 1e-8 lies
 #: five decades from each, and is an offset of 1.4e-4 sigma.
 _NEWTON_DECREMENT_BAR = 1e-8
+#: float32 vs float64 Laplace posterior-mean bar, in float64 posterior sigma. Measured on
+#: the shared env (jax 0.11.1): worst 0.039 sigma (sfh_tsnorm_width_gyr) over seven
+#: parameters with one key, so 0.1 is 2.5x that worst case.
+_LAPLACE_F32_MEAN_BAR_SIGMA = 0.1
 _SPEC_WAVE = jnp.linspace(4000.0, 7000.0, 40)
 
 
@@ -813,25 +817,54 @@ def test_profile_mass_float32_end_to_end(ssp_data_fsps):
 
 
 def test_profile_mass_laplace_serves_float32(ssp_data_fsps):
-    """Laplace resolves in float32 and keeps profiling on: the Hessian is finite there."""
+    """Laplace resolves in float32 and keeps profiling on: the Hessian is finite there.
+
+    The same mock is fitted in float64 and, after a cast, in float32. The float32
+    Hessian must stay positive definite with no eigenvalue clipped, and the float32
+    posterior mean must sit within Monte Carlo error of the float64 mean.
+    """
+    from tengri.inference.mass_profile import resolve_profile_mass_for_method
+
+    model64 = _minimal_model(ssp_data_fsps)
+    key_t, key_m = jax.random.split(jax.random.PRNGKey(42))
+    truth = model64.spec.sample(key_t)
+    mock = generate_mock(model64, truth, key=key_m, snr=30.0)
+    flux64 = jnp.asarray(mock["flux_obs"])
+    noise64 = jnp.asarray(mock["noise"])
+    fit_key = jax.random.PRNGKey(5)
+    fitter64 = Fitter(ForwardModel.build(sed=model64), flux64, noise64)
+    post64 = fitter64.run("laplace", key=fit_key, n_samples=2000, verbose=False)
+
     with jax.enable_x64(False):
         model = _minimal_model(ssp_data_fsps)
-        obs = Observation(photometry=Photometry.from_names(_FILTERS))
+        flux = flux64.astype(jnp.float32)
+        noise = noise64.astype(jnp.float32)
 
-        key_t, key_m = jax.random.split(jax.random.PRNGKey(42))
-        truth = model.spec.sample(key_t)
-        mock = generate_mock(model, truth, key=key_m, snr=30.0)
-        flux = jnp.asarray(mock["flux_obs"])
-        noise = jnp.asarray(mock["noise"])
-
-        forward = ForwardModel.build(sed=model, observation=obs)
+        forward = ForwardModel.build(sed=model)
         fitter = Fitter(forward, flux, noise, profile_mass="auto")
         assert fitter._profile_mass is True
 
-        from tengri.inference.mass_profile import resolve_profile_mass_for_method
-
         resolve_profile_mass_for_method(fitter, "laplace", "auto")
         assert fitter._profile_mass is True
+
+        post = fitter.run("laplace", key=fit_key, n_samples=2000, verbose=False)
+
+    eigenvalues = np.asarray(post.diagnostics["eigenvalues"], dtype=float)
+    assert post.diagnostics["n_clipped_eigenvalues"] == 0, "float32 Hessian needed clipping"
+    # The float32 expansion must be the one that ran, not the float64 fallback.
+    assert post.diagnostics["curvature_dtype"] == "float32", post.diagnostics["curvature_dtype"]
+    assert "float32_curvature_decline" not in post.diagnostics
+    assert np.all(np.isfinite(eigenvalues)) and np.all(eigenvalues > 0.0), eigenvalues
+
+    # Mean agreement in units of the float64 posterior sigma. Both arms draw from
+    # the same key, so the residual is float32 round-off in the expansion, not
+    # sampling noise.
+    for name in post64.params:
+        sigma = float(np.std(np.asarray(post64.samples[name], dtype=float)))
+        shift = abs(float(post.params[name]) - float(post64.params[name]))
+        assert shift < _LAPLACE_F32_MEAN_BAR_SIGMA * sigma, (
+            f"{name}: float32 mean off by {shift / sigma:.3g} sigma"
+        )
 
 
 def test_reinsertion_scratch_is_bounded_by_chunk_size(ssp_data_fsps, monkeypatch):
@@ -1011,6 +1044,7 @@ def test_reinsertion_logs_the_chunk_width_and_whether_chunking_engaged(
 
     # Helper to get the free parameter names (excluding the mass)
     free_names = [n for n in fitter._free_names if n != fitter._profile_mass_name]
+    n_draws = 64
 
     def run_arm(width):
         """Run reinsertion with a patched chunk width and return captured logs."""
@@ -1022,9 +1056,9 @@ def test_reinsertion_logs_the_chunk_width_and_whether_chunking_engaged(
         # Clear captured records for this arm
         caplog.clear()
 
-        # Build test data: 64 draws, placeholder data
-        samples = {name: jnp.zeros((64,)) for name in free_names}
-        keys = jax.random.split(jax.random.PRNGKey(0), 64)
+        # Build test data: n_draws draws, placeholder data
+        samples = {name: jnp.zeros((n_draws,)) for name in free_names}
+        keys = jax.random.split(jax.random.PRNGKey(0), n_draws)
 
         # Call the reinsertion function; this triggers _reinsert which logs the message
         _fn = mass_profile._reinsert_mass_fn(fitter)
@@ -1033,16 +1067,20 @@ def test_reinsertion_logs_the_chunk_width_and_whether_chunking_engaged(
         return caplog.text
 
     # Arm A: width 16, which is less than 64 draws, so chunking engages (4 chunks)
-    text_a = run_arm(16)
-    assert "64" in text_a and "draws" in text_a  # 64 draws logged
-    assert "4" in text_a and "chunks" in text_a  # 4 chunks logged
-    assert "16" in text_a  # chunk width logged
+    width_a = 16
+    text_a = run_arm(width_a)
+    n_chunks_a = -(-n_draws // width_a)
+    expected_a = f"profile_mass reinsertion: {n_draws} draws in {n_chunks_a} chunks of {width_a}"
+    assert expected_a in text_a, text_a
 
     # Arm B: width 128, which exceeds 64 draws, so no chunking (single vmap)
-    text_b = run_arm(128)
-    assert "64" in text_b and "draws" in text_b  # 64 draws logged
-    assert "single vmap" in text_b or "bit-identical" in text_b  # Single vmap logged
-    assert "128" in text_b  # chunk width logged
+    width_b = 128
+    text_b = run_arm(width_b)
+    expected_b = (
+        f"profile_mass reinsertion: {n_draws} draws in a single vmap "
+        f"(chunk width {width_b} >= n_draws"
+    )
+    assert expected_b in text_b, text_b
 
 
 class TestLinearityProbeMultiTheta:
@@ -1174,3 +1212,18 @@ class TestLinearityProbeMultiTheta:
         assert measured_dev < tolerance, (
             f"measured deviation {measured_dev:.3e} should be below tolerance {tolerance:.3e}"
         )
+
+        # The printed numbers must be the probe's own values, in the precision the
+        # string carries (``.3e`` deviation, ``.0e`` tolerance). The probe is re-run
+        # on a fitter that keeps the mass free, the view the guard evaluates.
+        from tengri.inference.mass_profile import (
+            _linearity_max_deviation,
+            _mass_prior_bounds,
+        )
+
+        probe = Fitter(forward, data=flux, noise=noise, profile_mass=False)
+        mass_name = next(n for n in probe.spec.free_params if n.endswith("log_total_mass"))
+        bounds = _mass_prior_bounds(probe.spec.get_distribution(mass_name))
+        probe_dev, probe_tol, _kind = _linearity_max_deviation(probe, mass_name, bounds)
+        assert match.group(1) == f"{probe_dev:.3e}", (match.group(1), probe_dev)
+        assert match.group(2) == f"{probe_tol:.0e}", (match.group(2), probe_tol)

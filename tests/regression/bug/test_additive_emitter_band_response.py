@@ -89,7 +89,13 @@ def _selectable_shapes() -> list[str]:
 # Emission-free WavePrecomp photometry compiles ~2.9e5 FLOPs. With the band response the
 # emitter adds only L_ir * R (a few ops per filter). The dense per-call integral cost
 # 6.6e6 - 2.3e7. 1e6 separates them by an order of magnitude either way.
-MAX_FLOPS = 1_000_000
+# Linux jax >= 0.12.1 baseline (owner ruling 2026-12-12, "a, re-baseline"): jax 0.12.1 passes
+# closed-over arrays to the executable as arguments instead of folding them as constants,
+# which raises the counted FLOPs (#3839). Measured on the CI runner (AMD EPYC 9V74, linux
+# x86, PR #3763 run 48782732310, 2026-12-12): 11 emitter arms, 1,188,638 (casey2012) to
+# 1,244,726 (dale2014). Budget = ~1.5x the largest measurement, rounded up; the jax 0.11
+# budget is unchanged.
+MAX_FLOPS = 1_900_000 if jax.__version_info__ >= (0, 12, 1) else 1_000_000
 
 
 def _model(emission_type, shape, *, approx):
