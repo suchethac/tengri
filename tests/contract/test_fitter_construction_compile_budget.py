@@ -14,9 +14,11 @@ first, so the count is the cold one a fresh process pays.
 
 Measured on this file's fixture (bare SSP ``fsps_prsc_miles_chabrier``, the Cue recipe,
 SDSS ugriz at z = 0.05; jax 0.11.1, CPU; count is the funnel above): 1304 compiles on
-the parent commit (aff248c7e), 355 after the probe was jitted (2026-12-11). The bound is
-the after-count plus a margin of about 7 %. The quickstart model on the default SSP shows
-the same drop in ``jax_log_compiles`` lines: 1066 before, 115 after.
+the parent commit (aff248c7e), 355 after the probe was jitted, and 277 after the line-IGM
+transmission, the line-name lookup and the eline membership were compiled or moved to host
+arrays (2026-12-11). The bound is the after-count plus a margin of about 7 %. The quickstart
+model on the default SSP shows the same drop in ``jax_log_compiles`` lines: 1066 before,
+116 after the probe, 37 after the line-IGM and membership sites.
 
 The guard is a budget, not a target: lower it when another eager evaluation at build
 time goes away, and a rise is the regression this file exists to catch.
@@ -37,8 +39,8 @@ pytestmark = pytest.mark.contract
 
 _SSP_PATH = DATA_DIR / "fsps_prsc_miles_chabrier.h5"
 
-#: Cold XLA compiles of ``Fitter(...)`` on the fixture below (measured 355); see the docstring.
-FITTER_COMPILE_BUDGET = 380
+#: Cold XLA compiles of ``Fitter(...)`` on the fixture below (measured 277); see the docstring.
+FITTER_COMPILE_BUDGET = 297
 
 
 @pytest.fixture(scope="module")

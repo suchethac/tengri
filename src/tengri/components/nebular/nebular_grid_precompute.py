@@ -870,7 +870,7 @@ def _line_names(wavelengths) -> list[str]:
 
     cat = LineList.default_optical()
     targets = np.asarray(wavelengths, dtype=float)
-    near, ok, _ = _match_to_catalog(targets, cat.wavelengths, _LINE_NAME_TOL_AA)
+    near, ok, _ = _match_to_catalog(targets, np.asarray(cat.wavelengths), _LINE_NAME_TOL_AA)
     return [
         str(cat.names[int(n)]) if bool(m) else f"{w:.1f} A" for w, n, m in zip(targets, near, ok)
     ]
@@ -1649,8 +1649,17 @@ def precompute_nebular_grid(
     # at every query). Dividing it back out here, per line, keeps the grid
     # IGM-free -- exactly the "distance-free" contract it already has for
     # ``log10_ref_divisor`` -- so IGM enters exactly once, at read time.
-    igm_t_ref = model._line_igm_transmission(ref_params, wavelengths, ref_z)
-    log10_ref_divisor = log10_ref_divisor - jnp.log10(igm_t_ref)
+    # One jitted program for the transmission and its log10 (the stencil is the eager
+    # hot spot of this build). The wavelengths are closed over as concrete values: the
+    # kinematic groups are matched on host values, which a traced argument cannot be.
+    log10_ref_divisor = jax.jit(
+        lambda p, z, d: (
+            d
+            - jnp.log10(
+                model._line_igm_transmission(p, wavelengths, z, kinematic_waves=wavelengths)
+            )
+        )
+    )(ref_params, ref_z, log10_ref_divisor)
 
     axes, axis_kinds = [], []
     for name in axis_names:
