@@ -8387,8 +8387,8 @@ class SEDModel:
             from tengri.observation.observation import project_spectrum_kernel_split
             from tengri.observation.spectrum import resolve_sigma_lib_kms
 
-            # Merged view, as in predict_observables_jit: a Fixed value enters
-            # through the runtime fixed_values input, never a closure constant.
+            # Merged view, as in predict_observables_jit. Fixed values enter here through the
+            # runtime fixed_values input; the inference objectives close over theirs as constants.
             full = {**fixed_values, **params}
             state = self.predict_state(
                 params,
