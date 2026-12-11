@@ -8,12 +8,11 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from tengri.components.stellar.sfh.registry import _AGE_UNIV_GYR
 from tengri.forward.sed_model import SEDModel
 from tengri.inference.fitter import Fitter
 from tengri.inference.posterior import Posterior
 from tengri.parameters.parameters import Parameters
-from tengri.parameters.priors import Gaussian, Uniform
+from tengri.parameters.priors import Gaussian
 from tests._grad_parity import assert_grad_matches_fd
 
 _DATA_DIR = Path(__file__).resolve().parents[2] / "data"
@@ -26,69 +25,30 @@ pytestmark = [
 ]
 
 
-@pytest.fixture(scope="session")
-def model_and_mock(ssp_data_wne, sdss_filters):
-    ssp = ssp_data_wne
-    filters = sdss_filters
-
-    spec = Parameters(
-        mean_sfh_type="dpl",
-        sfh_dpl_alpha=Uniform(0.5, 3.0),
-        sfh_dpl_beta=Uniform(0.3, 2.0),
-        sfh_dpl_tau_gyr=Uniform(0.5, 10.0),
-        sfh_dpl_log_total_mass=Uniform(7.0, 12.5),
-        met_logzsol=Uniform(-1.5, 0.2),
-        dust_tau_bc=Uniform(0.0, 3.0),
-        dust_tau_diff=0.3,
-        dust_slope=-0.7,
-        redshift=0.1,
-    )
-    model = SEDModel(spec, ssp, filters=filters)
-
-    true_params = {
-        "sfh_dpl_alpha": 1.2,
-        "sfh_dpl_beta": 1.0,
-        "sfh_dpl_tau_gyr": 4.0,
-        # 1e10 Msun. Was 0.9 with the comment "log10(8 Msun/yr)" — an SFR, this
-        # name's pre-#369 meaning. c66c0aff0 (#1839) converted the prior above to
-        # the declared Uniform(7.0, 12.5) and left the truth behind, so the fit
-        # ran on an 8 Msun galaxy under a prior admitting nothing below 1e7. It
-        # stayed green because the assertions here check finiteness, not recovery.
-        "sfh_dpl_log_total_mass": 10.0,
-        # free (it carries a prior) but never given a truth value — the forward
-        # used to substitute the spec default silently. Say it out loud (#1021).
-        "sfh_dpl_age_gyr": _AGE_UNIV_GYR,
-        "met_logzsol": -0.3,
-        "dust_tau_bc": 1.0,
-    }
-    mock = model.mock(true_params, snr=20.0, key=jax.random.PRNGKey(0))
-    return model, mock, true_params
-
-
 class TestFitterConstruction:
-    def test_creates(self, model_and_mock):
-        model, mock, _ = model_and_mock
+    def test_creates(self, dpl_model_and_mock):
+        model, mock, _ = dpl_model_and_mock
         fitter = Fitter(model, mock.flux_obs, mock.noise)
         assert fitter.data_type == "photometry"
 
-    def test_free_names(self, model_and_mock):
-        model, mock, _ = model_and_mock
+    def test_free_names(self, dpl_model_and_mock):
+        model, mock, _ = dpl_model_and_mock
         fitter = Fitter(model, mock.flux_obs, mock.noise)
         assert "sfh_dpl_alpha" in fitter._free_names or "sfh_alpha" in fitter._free_names
         assert "dust_slope" not in fitter._free_names  # fixed
 
 
 class TestLossFunction:
-    def test_loss_finite(self, model_and_mock):
-        model, mock, _ = model_and_mock
+    def test_loss_finite(self, dpl_model_and_mock):
+        model, mock, _ = dpl_model_and_mock
         fitter = Fitter(model, mock.flux_obs, mock.noise)
         loss_fn = fitter._build_loss_fn()
         init = fitter._initialize_unbounded(jax.random.PRNGKey(0))
         loss = loss_fn(init, fitter._data_args)
         assert jnp.isfinite(loss)
 
-    def test_loss_gradient_finite(self, model_and_mock):
-        model, mock, _ = model_and_mock
+    def test_loss_gradient_finite(self, dpl_model_and_mock):
+        model, mock, _ = dpl_model_and_mock
         fitter = Fitter(model, mock.flux_obs, mock.noise)
         loss_fn = fitter._build_loss_fn()
         data_args = fitter._data_args
@@ -103,8 +63,8 @@ class TestLossFunction:
 
 
 class TestMAP:
-    def test_returns_posterior(self, model_and_mock):
-        model, mock, _ = model_and_mock
+    def test_returns_posterior(self, dpl_model_and_mock):
+        model, mock, _ = dpl_model_and_mock
         fitter = Fitter(model, mock.flux_obs, mock.noise)
         result = fitter.run("map", n_steps=50, verbose=False)
         assert isinstance(result, Posterior)
@@ -112,21 +72,36 @@ class TestMAP:
         assert result.samples is None
         assert result.loss_history is not None
 
-    def test_loss_decreases(self, model_and_mock):
-        model, mock, _ = model_and_mock
+    def test_loss_decreases(self, dpl_model_and_mock):
+        model, mock, _ = dpl_model_and_mock
         fitter = Fitter(model, mock.flux_obs, mock.noise)
         result = fitter.run("map", n_steps=200, verbose=False)
         loss = np.array(result.loss_history)
         assert loss[-1] < loss[0], "Loss should decrease"
 
-    def test_init_from_posterior(self, model_and_mock):
-        model, mock, _ = model_and_mock
+    def test_init_from_posterior(self, dpl_model_and_mock):
+        model, mock, _ = dpl_model_and_mock
         fitter = Fitter(model, mock.flux_obs, mock.noise)
         result1 = fitter.run("map", n_steps=100, verbose=False)
         result2 = fitter.run("map", n_steps=50, init_from=result1, verbose=False)
         assert isinstance(result2, Posterior)
         # A warm start begins below the cold start loss; an ignored init would not.
         assert result2.loss_history[0] < result1.loss_history[0]
+
+    def test_map_recovers_log_total_mass(self, dpl_model_and_mock):
+        """The MAP stellar mass lands within 0.3 dex of the truth (20 SNR photometry).
+
+        Measured at n_steps=200 on mock seeds 0, 1 and 2: -0.085, -0.086 and
+        -0.115 dex (noise-free: -0.114). The bound is the 0.3 dex cap; 3x the
+        largest deviation (0.35 dex) would be looser.
+        """
+        model, mock, truth = dpl_model_and_mock
+        fitter = Fitter(model, mock.flux_obs, mock.noise)
+        result = fitter.run("map", n_steps=200, verbose=False)
+        name = "sfh_dpl_log_total_mass"
+        assert abs(float(result.params[name]) - truth[name]) < 0.3, (
+            f"MAP {name} = {float(result.params[name]):.3f}, truth {truth[name]}"
+        )
 
 
 class TestGaussianPrior:
