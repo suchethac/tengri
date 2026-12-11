@@ -27,16 +27,20 @@ EPS = 1e-6
 
 
 def _dense_reference(fine_age_yr, edges_yr, lo_yr, hi_yr):
-    """The pre-#2869 algorithm, verbatim (dense membership matrix)."""
+    """Dense membership matrix (the #2869 algorithm) with the one-sided push of #3766.
+
+    A node within ``eps`` (relative) of any edge goes to ``edge * (1 - 2 eps)``,
+    whichever side of the edge it sits on. Written independently of the production
+    function, so it is the oracle, not a copy of it.
+    """
     eps = 1e-6
     knots = jnp.concatenate([edges_yr * (1.0 - eps), edges_yr * (1.0 + eps)])
     knots = jnp.clip(knots, lo_yr * (1.0 + eps), hi_yr * (1.0 - eps))
     e = edges_yr[None, :]
     node = fine_age_yr[:, None]
     inside = jnp.abs(node - e) <= eps * e
-    outside = jnp.where(node < e, e * (1.0 - 2.0 * eps), e * (1.0 + 2.0 * eps))
     pick = jnp.argmax(inside, axis=1)
-    pushed = jnp.take_along_axis(outside, pick[:, None], axis=1)[:, 0]
+    pushed = edges_yr[pick] * (1.0 - 2.0 * eps)
     fine_age_yr = jnp.where(jnp.any(inside, axis=1), pushed, fine_age_yr)
     return jnp.sort(jnp.concatenate([fine_age_yr, knots]))
 
