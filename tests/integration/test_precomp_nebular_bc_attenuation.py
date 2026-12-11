@@ -82,7 +82,8 @@ def _sfh_dust_neb():
 def test_spectrum_precomp_nebular_line_matches_exact(ssp, tau):
     """The Cue Hα line flux under SpectrumPrecomp matches the exact path."""
     wave = jnp.linspace(6400.0, 6700.0, 300)
-    obs = Observation(spectroscopy=Spectroscopy(wave_obs=wave, resample="point"))
+    # Conserving pixels: a Cue nebular component on point pixels is always declined (#3500).
+    obs = Observation(spectroscopy=Spectroscopy(wave_obs=wave, resample="conserving"))
     build = lambda approx: SEDModel.build(  # noqa: E731
         ssp_data=ssp,
         observation=obs,
@@ -96,7 +97,9 @@ def test_spectrum_precomp_nebular_line_matches_exact(ssp, tau):
     line, cont = (w > 6540) & (w < 6590), (w < 6520) | (w > 6610)
     lf = lambda s: float(np.trapezoid(s[line] - np.median(s[cont]), w[line]))  # noqa: E731
     s_exact = np.asarray(build(None).predict_spectrum(sf))
-    s_lut = np.asarray(build(SpectrumPrecomp()).predict_spectrum(sf))
+    lut_model = build(SpectrumPrecomp())
+    assert lut_model._approx.get("spectrum_precomp")
+    s_lut = np.asarray(lut_model.predict_spectrum(sf))
     assert lf(s_exact) > 0  # there is a real emission line to match
     assert abs(lf(s_lut) / lf(s_exact) - 1.0) < 0.02
 
