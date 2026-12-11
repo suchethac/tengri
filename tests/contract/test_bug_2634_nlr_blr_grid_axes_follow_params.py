@@ -161,7 +161,7 @@ def _backend(key, mbh, ledd, knobs=None):
         kwargs["neb_logn"] = values["logn"]
     l_nu = case["backend"](
         _WAVE,
-        l_disc_bol_erg=_L_BOL_ERG,
+        log10_l_disc_bol_erg=float(np.log10(_L_BOL_ERG)),
         covering_fraction=0.1,
         grid_path=_resolve_synthesizer_grid(key[1]),
         log_bh_mass=mbh,

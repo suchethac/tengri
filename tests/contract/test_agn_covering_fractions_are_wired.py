@@ -15,8 +15,8 @@ normalized per ionizing photon (``log10(L_Hbeta / Q_H)``, from NEOGAL files stor
 reference ``L_acc = 1e45 erg/s``), so precisely one external factor converts disc
 bolometric luminosity into the intercepted accretion luminosity that sets ``Q_H``:
 
-    l_acc_erg = covering_fraction * l_disc_bol_erg      # nlr_cloudy.py
-    log_qh    = _log_qh_from_lacc(l_acc_erg, alpha_pl)
+    log10_l_acc_erg = log10(covering_fraction) + log10_l_disc_bol_erg   # nlr_cloudy.py
+    log_qh          = _log_qh_from_lacc(log10_l_acc_erg=..., alpha_pl=alpha_pl)
 
 A second covering-fraction parameter could only double-count it or displace the working
 one. Hence this guard: if an ``agn_*_cf`` parameter is declared, some AGN block must
