@@ -78,8 +78,13 @@ def test_the_fast_grid_matches_groups_on_its_own_requested_lines(ssp):
     model.enable_fast_nebular(_LINES)
     fast = np.asarray(model.predict_line_fluxes(params))
     assert fast.shape == exact.shape
-    # Measured 9.1e-3: the per-Q_H grid's own interpolation error against the exact path.
-    np.testing.assert_allclose(fast, exact, rtol=9.5e-3)
+    # Bound re-measured after #3792 (owner ruling). The fast grid interpolates Cue outputs
+    # between SSP metallicity nodes; the exact path interpolates the ionizing-table inputs
+    # (PCHIP) between them, so the two differ off-node. Measured at 0b2f27a11: 1549 A
+    # 1.42e-2 (off-node, free metallicity); 1215.67 A 3.8e-4 and 6564.61 A 3.6e-4 at the
+    # same point. At a metallicity node the gap is 1.5e-3 at 1549 A. Before #3792 the
+    # off-node gap was 9.1e-3 (caa079f9f^).
+    np.testing.assert_allclose(fast, exact, rtol=2e-2)
 
 
 def jax_key():
