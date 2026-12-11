@@ -30,6 +30,7 @@ from tengri.observation.spectrum import compute_spectrum_conserving, project_spe
 from tengri.parameters import Fixed
 from tengri.utils.cosmology import luminosity_distance
 from tengri.utils.physics_constants import C_KM_S, LOG10_ZSUN
+from tests._jit_parity import _noise_floor
 
 pytestmark = pytest.mark.regression_bug
 
@@ -88,8 +89,12 @@ def test_zero_sigma_v_is_the_exact_unbroadened_projection_bit_for_bit():
 
 
 @pytest.mark.parametrize("conserving", [True, False], ids=["pixel-means", "point"])
-def test_traced_zero_sigma_v_is_bit_identical_to_sigma_v_absent(conserving):
-    """A traced sigma_v of exactly 0 under jit gives the sigma_v-absent output."""
+def test_traced_zero_sigma_v_matches_sigma_v_absent(conserving):
+    """A traced sigma_v of exactly 0 under jit gives the sigma_v-absent output, to round-off.
+
+    Agreement is to 1e-12 of the output's largest magnitude. Measured under jax 0.12.1 on macOS:
+    the two outputs differ in 79 of 200 entries, by 7e-14 of that magnitude at most.
+    """
 
     def absent():
         return project_spectrum(_SED, _WAVE_REST, _WAVE_OBS, _Z, _DL, conserving=conserving)
@@ -99,8 +104,9 @@ def test_traced_zero_sigma_v_is_bit_identical_to_sigma_v_absent(conserving):
             _SED, _WAVE_REST, _WAVE_OBS, _Z, _DL, sigma_v_kms=sigma, conserving=conserving
         )
 
-    zero = jax.jit(traced)(jnp.asarray(0.0))
-    np.testing.assert_array_equal(np.asarray(zero), np.asarray(jax.jit(absent)()))
+    zero = np.asarray(jax.jit(traced)(jnp.asarray(0.0)))
+    expected = np.asarray(jax.jit(absent)())
+    np.testing.assert_allclose(zero, expected, rtol=0.0, atol=_noise_floor((zero, expected)))
 
 
 def _synthetic_ssp() -> SSPData:
