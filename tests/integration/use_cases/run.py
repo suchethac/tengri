@@ -39,9 +39,10 @@ CHI2_QUANTILE = 0.999
 KILL_WAIT_S = 60
 KILL_CODES = (-9, 137)
 TAIL_LINES = 20
-IMPORTANCE_DRAWS = 2000
+IMPORTANCE_DRAWS = 8000
 RHAT_BAR = 1.01
 ESS_BAR = 400
+IMPORTANCE_ESS_BAR = 400
 MAX_DIVERGENCE_FRACTION = 0.01
 EDGE_WIDTH = 0.05
 CHILD_ENV_KEYS = ("PATH", "HOME", "USER", "LANG", "TMPDIR", "TENGRI_DATA_DIR")
@@ -666,10 +667,19 @@ def check_posterior(record: dict, case: UseCase) -> list[str]:
                 f"{seed['pareto_k_threshold']:.3g}, importance ESS {seed['importance_ess']:.3g} "
                 f"of {IMPORTANCE_DRAWS}; pulls not judged on seed {s}"
             )
+        elif not seed["importance_ess"] >= IMPORTANCE_ESS_BAR:
+            problems.append(
+                f"{name}: importance ESS {seed['importance_ess']:.3g} of {IMPORTANCE_DRAWS}, "
+                f"bar {IMPORTANCE_ESS_BAR}; pulls not judged on seed {s}"
+            )
     judged = [
         seed
         for seed in seeds
-        if case.posterior == "mcmc_hmc" or seed["pareto_k"] <= seed["pareto_k_threshold"]
+        if case.posterior == "mcmc_hmc"
+        or (
+            seed["pareto_k"] <= seed["pareto_k_threshold"]
+            and seed["importance_ess"] >= IMPORTANCE_ESS_BAR
+        )
     ]
     for seed in judged:
         for param, pull in seed["pulls"].items():

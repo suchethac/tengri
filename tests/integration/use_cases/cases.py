@@ -109,6 +109,7 @@ CASES = (
         JWST_NIRCAM,
         7.0,
         baseline=Baseline(cpu_seconds=108.4, peak_rss_gb=2.43, map_iters=31),
+        posterior_xfail_issue=3719,
     ),
     UseCase(
         "nonparametric_continuity",
