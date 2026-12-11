@@ -40,6 +40,7 @@ KILL_WAIT_S = 60
 KILL_CODES = (-9, 137)
 TAIL_LINES = 20
 IMPORTANCE_DRAWS = 8000
+IMPORTANCE_KEYS = 3
 RHAT_BAR = 1.01
 ESS_BAR = 400
 IMPORTANCE_ESS_BAR = 400
@@ -339,7 +340,6 @@ def _seed(case: UseCase, sed, forward, seed: int, truth_shift: float, probe: boo
     import jax
 
     from tengri import Fitter
-    from tengri.config.exceptions import ImportanceSamplingUnreliableWarning
 
     key = jax.random.PRNGKey(seed)
     truth = _truth(case, sed, key)
@@ -361,21 +361,31 @@ def _seed(case: UseCase, sed, forward, seed: int, truth_shift: float, probe: boo
             "n_draws": int(np.size(post.samples[mass])),
         }
     else:
-        import warnings
-
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            post = fitter.run("laplace", importance_draws=IMPORTANCE_DRAWS)
-        imp = post.diagnostics
+        # init_from skips the MAP; the keys share one MAP and Hessian, so each redraws only IS.
+        posts, keys = [], []
+        for i, k in enumerate(jax.random.split(key, IMPORTANCE_KEYS)):
+            posts.append(
+                fitter.run("laplace", key=k, init_from=map_post, importance_draws=IMPORTANCE_DRAWS)
+            )
+            imp = posts[-1].diagnostics
+            keys.append(
+                {
+                    "key": i,
+                    "pareto_k": float(imp["pareto_k"]),
+                    "pareto_k_threshold": float(imp["pareto_k_threshold"]),
+                    "importance_ess": float(imp["importance_ess"]),
+                }
+            )
+        ref = posts[0].diagnostics
+        for p in posts[1:]:
+            for name in ("loss_at_map", "eigenvalues", "log_evidence"):
+                np.testing.assert_allclose(p.diagnostics[name], ref[name], rtol=1e-10)
+        post = posts[0]
         extra = {
-            "pareto_k": float(imp["pareto_k"]),
-            "pareto_k_threshold": float(imp["pareto_k_threshold"]),
-            "importance_ess": float(imp["importance_ess"]),
-            "importance_warnings": [
-                str(w.message)
-                for w in caught
-                if issubclass(w.category, ImportanceSamplingUnreliableWarning)
-            ],
+            "importance_keys": keys,
+            "pareto_k": max(k["pareto_k"] for k in keys),
+            "pareto_k_threshold": keys[0]["pareto_k_threshold"],
+            "importance_ess": min(k["importance_ess"] for k in keys),
         }
     record = {
         "seed": seed,
@@ -643,7 +653,7 @@ def check_posterior(record: dict, case: UseCase) -> list[str]:
     problems = []
     seeds = record["seeds"]
     for seed in seeds:
-        s = seed["seed"]
+        s, keys = seed["seed"], seed.get("importance_keys", [seed])
         if case.posterior == "mcmc_hmc":
             if not seed["rhat_max"] < RHAT_BAR:
                 problems.append(
@@ -661,24 +671,26 @@ def check_posterior(record: dict, case: UseCase) -> list[str]:
                     f"{name}: {div} divergences in {n} draws ({div / n:.1%}) on seed {s}, "
                     f"bar {MAX_DIVERGENCE_FRACTION:.0%}"
                 )
-        elif not seed["pareto_k"] <= seed["pareto_k_threshold"]:
+        elif any(k["pareto_k"] > k["pareto_k_threshold"] for k in keys):
+            w = max(keys, key=lambda k: k["pareto_k"])
             problems.append(
-                f"{name}: Laplace inadequate: k-hat {seed['pareto_k']:.3g} > "
-                f"{seed['pareto_k_threshold']:.3g}, importance ESS {seed['importance_ess']:.3g} "
-                f"of {IMPORTANCE_DRAWS}; pulls not judged on seed {s}"
+                f"{name}: Laplace inadequate: k-hat {w['pareto_k']:.3g} > "
+                f"{w['pareto_k_threshold']:.3g}, importance ESS {w['importance_ess']:.3g} "
+                f"of {IMPORTANCE_DRAWS} on key {w.get('key', 0)}; pulls not judged on seed {s}"
             )
-        elif not seed["importance_ess"] >= IMPORTANCE_ESS_BAR:
+        elif any(k["importance_ess"] < IMPORTANCE_ESS_BAR for k in keys):
+            w = min(keys, key=lambda k: k["importance_ess"])
             problems.append(
-                f"{name}: importance ESS {seed['importance_ess']:.3g} of {IMPORTANCE_DRAWS}, "
-                f"bar {IMPORTANCE_ESS_BAR}; pulls not judged on seed {s}"
+                f"{name}: importance ESS {w['importance_ess']:.3g} of {IMPORTANCE_DRAWS}, "
+                f"bar {IMPORTANCE_ESS_BAR} on key {w.get('key', 0)}; pulls not judged on seed {s}"
             )
     judged = [
         seed
         for seed in seeds
         if case.posterior == "mcmc_hmc"
-        or (
-            seed["pareto_k"] <= seed["pareto_k_threshold"]
-            and seed["importance_ess"] >= IMPORTANCE_ESS_BAR
+        or all(
+            k["pareto_k"] <= k["pareto_k_threshold"] and k["importance_ess"] >= IMPORTANCE_ESS_BAR
+            for k in seed.get("importance_keys", [seed])
         )
     ]
     for seed in judged:

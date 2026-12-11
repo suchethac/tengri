@@ -118,6 +118,26 @@ def test_laplace_with_passing_k_hat_and_low_importance_ess_is_reported():
     assert any("importance ESS 2" in p for p in check_posterior(record, laplace))
 
 
+def test_laplace_with_a_failing_third_key_is_reported():
+    laplace = dataclasses.replace(QUICKSTART, posterior="laplace")
+    keys = [
+        {"key": i, "pareto_k": 0.5, "pareto_k_threshold": 0.7, "importance_ess": ess}
+        for i, ess in enumerate((900.0, 900.0, 181.0))
+    ]
+    seed = {
+        "seed": 0,
+        "map_converged": True,
+        "map_iters": 1,
+        "pulls": {},
+        "pareto_k": 0.5,
+        "pareto_k_threshold": 0.7,
+        "importance_ess": 900.0,
+        "importance_keys": keys,
+    }
+    record = {"name": QUICKSTART.name, "error": None, "seeds": [seed], "mean_pull": {}}
+    assert any("importance ESS 181" in p for p in check_posterior(record, laplace))
+
+
 def test_map_loss_above_truth_is_reported():
     record = _record(QUICKSTART.name)
     first, *rest = record["seeds"]
