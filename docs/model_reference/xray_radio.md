@@ -19,6 +19,8 @@ $$ (eq-alpha-ox)
 
 #### Reproducing CIGALE's yang20 controls.
 
+These keys are AGN-side: a model with no AGN refuses them, so include an `agn` block with them.
+
 The `xray={'type': 'yang20'}` block exposes the three controls of CIGALE's `yang20` module, with the same formulas:
 
 - **Absolute $\alpha_{\rm ox}$.** `xray={'type': 'yang20', 'alpha_ox': Uniform(-1.9, -1.1)}` sets the slope directly, as CIGALE's `alpha_ox` list does. The corona forms the offset $\Delta\alpha_{\rm ox} = \alpha_{\rm ox} - \alpha_{\rm ox}^{\rm Just07}(L_{2500})$ on every draw, so the 2 keV anchor is exactly $\alpha_{\rm ox}$. Give `alpha_ox` or `delta_alpha_ox`, never both: naming both raises `ParameterError`. Without either key the offset defaults to $\Delta\alpha_{\rm ox} = 0$.
