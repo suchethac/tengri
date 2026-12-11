@@ -108,7 +108,7 @@ dev = [
     # to sit until the 25-min job timeout (a silent, undiagnosable hang). A
     # generous per-test `--timeout` turns that into a fast, named failure.
     "pytest-timeout>=2.3",
-    "ruff>=0.9",
+    "ruff==0.15.6",
     "jupytext>=1.16",
     # JAX-native test assertions (shape, finiteness, tree-allclose, JIT/eager
     # variants). See docs/dev/testing-with-chex.md for the conventions.

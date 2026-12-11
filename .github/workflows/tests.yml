@@ -270,7 +270,7 @@ jobs:
           cache-dependency-path: |
             pyproject.toml
             .github/ci-constraints.txt
-      - run: pip install ruff jupytext
+      - run: pip install ruff==0.15.6 jupytext
       - run: ruff check src/ tests/
       - run: ruff format --check src/ tests/
       # BLE001 (blind except), ERA001 (commented-out code) and T201 (stray print) are not in
