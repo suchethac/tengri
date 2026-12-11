@@ -84,9 +84,16 @@ def tsv_file(tmp_path):
     return path
 
 
+@pytest.fixture()
+def needs_pandas():
+    """CSV and TSV reads go through pandas; skip the test where it is not installed."""
+    pytest.importorskip("pandas")
+
+
 # ── Basic parsing ─────────────────────────────────────────────────
 
 
+@pytest.mark.usefixtures("needs_pandas")
 class TestCatalogParsing:
     """CSV parsing through load_catalog."""
 
@@ -139,6 +146,7 @@ class TestCatalogParsing:
 # ── Mask conventions, through the kept path ───────────────────────
 
 
+@pytest.mark.usefixtures("needs_pandas")
 class TestMaskConventions:
     """Detection, upper limit and negative detection, read by ingest_catalog."""
 
@@ -222,6 +230,7 @@ class TestMaskConventions:
 # ── Filter mapping ────────────────────────────────────────────────
 
 
+@pytest.mark.usefixtures("needs_pandas")
 class TestFilterMapping:
     """Custom filter_mapping parameter."""
 
@@ -281,6 +290,7 @@ class TestPrebuiltMappings:
                 f"CANDELS mapping '{candels_name}' → '{tengri_name}' not found in FILTER_REGISTRY"
             )
 
+    @pytest.mark.usefixtures("needs_pandas")
     def test_cigale_mapping_with_csv(self, tmp_path):
         """Use CIGALE_TO_TENGRI mapping to read a CIGALE-style catalog."""
         from tengri.io import CIGALE_TO_TENGRI
@@ -294,6 +304,7 @@ class TestPrebuiltMappings:
         assert "galex_fuv" in _bands(cat)
         assert "galex_nuv" in _bands(cat)
 
+    @pytest.mark.usefixtures("needs_pandas")
     def test_candels_mapping_with_csv(self, tmp_path):
         """Use CANDELS_TO_TENGRI mapping to read a CANDELS-style catalog."""
         from tengri.io import CANDELS_TO_TENGRI
@@ -311,6 +322,7 @@ class TestPrebuiltMappings:
 # ── Custom columns ────────────────────────────────────────────────
 
 
+@pytest.mark.usefixtures("needs_pandas")
 class TestCustomColumns:
     """Custom id_col, redshift_col, delimiter."""
 
@@ -348,24 +360,28 @@ class TestCatalogErrors:
         with pytest.raises(FileNotFoundError, match=r"catalog\.csv"):
             load_catalog("/nonexistent/path/catalog.csv", flux_unit="mJy")
 
+    @pytest.mark.usefixtures("needs_pandas")
     def test_empty_file(self, tmp_path):
         path = tmp_path / "empty.csv"
         path.write_text("id,redshift,sdss_r,sdss_r_err\n")
         with pytest.raises(ValueError, match="Empty catalog"):
             load_catalog(path, flux_unit="mJy", filter_mapping={"sdss_r": "sdss_r"})
 
+    @pytest.mark.usefixtures("needs_pandas")
     def test_no_filter_columns(self, tmp_path):
         path = tmp_path / "no_filters.csv"
         path.write_text("id,redshift,random_col,random_col_err\ngal1,0.5,1.0,0.1\n")
         with pytest.raises(ValueError, match="No flux / error column pairs"):
             load_catalog(path, flux_unit="mJy", filter_mapping=_SDSS)
 
+    @pytest.mark.usefixtures("needs_pandas")
     def test_accepts_path_object(self, basic_csv):
         """Works with pathlib.Path and str."""
         cat_path = load_catalog(basic_csv, flux_unit="mJy", filter_mapping=_SDSS)
         cat_str = load_catalog(str(basic_csv), flux_unit="mJy", filter_mapping=_SDSS)
         npt.assert_array_equal(cat_path["sdss_r"], cat_str["sdss_r"])
 
+    @pytest.mark.usefixtures("needs_pandas")
     def test_no_headers_in_file(self, tmp_path):
         """File without proper CSV headers."""
         path = tmp_path / "no_header.csv"

@@ -34,11 +34,19 @@ from __future__ import annotations
 from unittest.mock import patch
 
 import jax
+import numpy as np
 import pytest
 
 from tengri import Fitter, Fixed, Parameters, SEDModel, Uniform
 
 pytestmark = pytest.mark.contract
+
+
+def _assert_finite_params(post):
+    """Every fitted parameter value of ``post`` is a finite number."""
+    values = np.asarray([float(v) for v in post.params.values()])
+    assert values.size > 0 and bool(np.all(np.isfinite(values))), post.params
+
 
 # ── Fixtures ──────────────────────────────────────────────────────
 
@@ -129,7 +137,7 @@ class TestCompileModesDefault:
 
         # run("map") should not raise; the engine compiles on-demand
         result = fitter.run("map", n_steps=10, verbose=False)
-        assert result is not None
+        _assert_finite_params(result)
 
 
 class TestCompileModesAuto:
@@ -309,7 +317,7 @@ class TestCompileModesIntegration:
 
         # First run() should compile lazily and work fine
         result = fitter.run("map", n_steps=10, verbose=False)
-        assert result is not None
+        _assert_finite_params(result)
 
     def test_auto_compile_spawns_thread(self, model_and_data_parametric, monkeypatch):
         """compile_modes='auto' should spawn a thread (when cache is empty)."""
@@ -318,10 +326,14 @@ class TestCompileModesIntegration:
         monkeypatch.delenv("TENGRI_NO_BACKGROUND_COMPILE", raising=False)
         model, mock = model_and_data_parametric
 
-        # Clear cache to ensure thread spawns
+        # Clear both caches, the per-model engine and the module-level shared one the
+        # worker checks, so the worker really compiles and the thread is created.
+        from tengri.inference.jit_engine import _SHARED_ENGINE_CACHE
+
         engine_cache = get_model_cache(model).get("jit_engine")
         if engine_cache is not None:
             engine_cache.clear()
+        _SHARED_ENGINE_CACHE.clear()
 
         # Create fitter with background compile
         fitter = Fitter(
@@ -331,11 +343,11 @@ class TestCompileModesIntegration:
             data_type="photometry",
             compile_modes="auto",
         )
-        # Thread should be spawned (or None if cache was already warm)
-        # Wait for background thread to finish
+        assert fitter._compilation_thread is not None, "no background thread was spawned"
         fitter._compilation_event.wait(timeout=120)
         assert fitter._compilation_event.is_set()
+        assert fitter._compilation_error is None, fitter._compilation_error
 
-        # run() should not raise and should work correctly
+        # run() should work correctly on the background-compiled engine
         result = fitter.run("mcmc_nuts", n_warmup=10, n_burnin=5, n_samples=5, verbose=False)
-        assert result is not None
+        _assert_finite_params(result)

@@ -87,6 +87,30 @@ def _mock(model, *, seed: int, snr: float = 30.0):
     return truth, jnp.asarray(mock["flux_obs"]), jnp.asarray(mock["noise"])
 
 
+def _thinning(samples, max_thinned_count=500):
+    """Thinning step and ESS-per-draw ratio of one chain of draws.
+
+    Parameters
+    ----------
+    samples : array_like, shape (n_draws,)
+        MCMC samples of one chain, potentially autocorrelated.
+    max_thinned_count : int, optional
+        Maximum number of independent samples to keep.
+
+    Returns
+    -------
+    step : int
+        Keep every ``step``-th draw. Ceiling division, so a chain with ESS 150 out of
+        200 draws gives step 2 and 100 kept draws.
+    ess_per_draw : float
+        ESS / n_draws ratio (autocorrelation penalty).
+    """
+    n = np.asarray(samples).reshape(-1).shape[0]
+    ess = float(effective_sample_size(jnp.asarray(np.asarray(samples).reshape(1, -1))))
+    target_count = min(ess, max_thinned_count)
+    return max(1, -(-int(float(n)) // int(target_count))), ess / float(n)
+
+
 def _thin_by_ess(samples, max_thinned_count=500):
     """Thin MCMC samples to approximate independence using ESS.
 
@@ -127,68 +151,10 @@ def _thin_by_ess(samples, max_thinned_count=500):
     except ValueError:
         samples_2d = np.asarray(samples).reshape(1, -1)
 
-    ess = float(effective_sample_size(jnp.asarray(samples_2d)))
-    ess_per_draw = ess / float(n)
     # Thin to roughly min(ess, max_thinned_count) independent samples.
-    # Use ceiling division to ensure we actually thin: e.g., if n=200 and
-    # ess=150, step = ceil(200/150) = 2, keeping 100 truly independent samples.
-    target_count = min(ess, max_thinned_count)
-    step = max(1, -(-int(float(n)) // int(target_count)))  # Ceiling division
+    step, ess_per_draw = _thinning(samples_2d, max_thinned_count)
     thinned = samples[::step]
     return thinned, len(thinned), ess_per_draw
-
-
-def _evaluate_cdf_at_sample(sample_mass, sample_params, model, forward, flux, noise, data_type):
-    """Evaluate the profiled conditional CDF at a single sample's mass.
-
-    Computes F(ell | theta, d) using the exact quadrature from the profiled arm.
-    Returns u = F(sample_mass | sample_params, data).
-
-    Parameters
-    ----------
-    sample_mass : float
-        The unprofiled sample's log10(mass) value.
-    sample_params : dict
-        Physical parameter dict (NOT standardized, complete with all free and fixed params).
-    model : SEDModel
-    forward : ForwardModel
-    flux, noise : arrays
-        Data.
-    data_type : str
-        "photometry", "spectroscopy", or "joint".
-
-    Returns
-    -------
-    u : float
-        The CDF value at sample_mass. Should be uniform [0, 1] if conditional
-        is correct.
-    """
-    # Call _profile_stats to get the quadrature parameters A_ref, a_star
-    A_ref, a_star, _chi2_min, ell_ref = _profile_stats(
-        model, _MASS_NAME, sample_params, flux, noise, data_type=data_type
-    )
-
-    # Get mass prior and bounds
-    mass_prior = model.spec.get_distribution(_MASS_NAME)
-    ell_lo, ell_hi = mass_prior.bounds
-
-    # Build quadrature terms using the same finer grid as _sample_log_mass
-    u_nodes, log_terms = _log_quadrature_terms(
-        A_ref, a_star, ell_lo, ell_hi, mass_prior, ell_ref, quad_nodes=_REINSERT_QUAD_NODES
-    )
-
-    # Reconstruct absolute ell nodes from offset and reference
-    ell_nodes = u_nodes + ell_ref
-
-    # Form normalized CDF from softmax + cumsum (same as _sample_log_mass)
-    probs = jax.nn.softmax(log_terms)
-    cdf = jnp.cumsum(probs)
-    cdf_normalized = cdf / cdf[-1]
-
-    # Interpolate CDF at the sample's mass to get u
-    u = float(jnp.interp(sample_mass, ell_nodes, cdf_normalized))
-
-    return u
 
 
 #: Seeds pooled into one PIT statistic per model. Each seed draws its own truth
@@ -205,132 +171,191 @@ def _evaluate_cdf_at_sample(sample_mass, sample_params, model, forward, flux, no
 #: verdict depends less on any one chain; the false-alarm rate stays
 #: ``_PIT_ALPHA`` per evaluation.
 _PIT_SEEDS = (0, 1, 2, 3, 4, 5)
+#: The planted conditional shift in the power test (0.24 sigma) was measured at three seeds
+#: (KS 0.096, p = 0.0002); the six-seed value is in the run log of that test.
 _PIT_ALPHA = 0.01
+#: Lower bound on the 16-84 width of the mass posterior of an adapted run [dex]. The
+#: stalled run pinned the mass at 9.79-9.80 dex (about 0.01 dex wide); the adapted seed-3
+#: run is 0.119 dex wide (measured, shared env). 0.05 dex is 5x the stalled width.
+_STUCK_MASS_WIDTH_DEX = 0.05
 
 
-def _pit_thinned_for_seed(model, forward, *, seed, snr, key_offset, mass_shift=0.0):
-    """Return the ESS-thinned PIT values of one seed's unprofiled posterior.
-
-    Parameters
-    ----------
-    model : SEDModel
-        Photometry model the mock and fit are built on.
-    forward : ForwardModel
-        Forward model wrapping ``model``.
-    seed : int
-        Seed of the injected truth and the mock noise.
-    snr : float
-        Photometric signal-to-noise of the mock.
-    key_offset : int
-        Offset added to ``seed`` for the fit's PRNG key.
-    mass_shift : float, optional
-        Added to each draw's mass before the conditional CDF is evaluated
-        [dex]. Zero in the shipped test; nonzero only to plant a defect.
+def _fit_one_seed(model, forward, *, seed, snr, key_offset):
+    """Run one unprofiled NUTS fit on the mock of ``seed``.
 
     Returns
     -------
-    ndarray, shape (n_thinned,)
-        Uniform(0, 1) PIT values under the null.
+    post : Posterior
+        Unprofiled posterior; its draws are the PIT inputs.
+    flux, noise : jax.Array
+        The mock the fit was run on.
     """
     _truth, flux, noise = _mock(model, seed=seed, snr=snr)
-    fit_kw = dict(
+    post = forward.fit(
+        flux,
+        noise,
+        profile_mass=False,
+        key=jax.random.PRNGKey(seed + key_offset),
         method="mcmc_nuts",
         dense_mass_matrix=False,
         n_warmup=100,
         n_samples=200,
         n_chains=1,
     )
+    return post, flux, noise
 
-    t0 = time.time()
-    key_fit = jax.random.PRNGKey(seed + key_offset)
-    post = forward.fit(flux, noise, profile_mass=False, key=key_fit, **fit_kw)
-    elapsed_fit = time.time() - t0
 
-    mass_samples = np.asarray(post.samples[_MASS_NAME]).flatten()
-    n_raw = len(mass_samples)
-    fixed_vals = model.spec.get_fixed_values()
+def _conditional_tables(model, fit):
+    """Per-draw CDF of the profiled conditional p(ell | theta, d), its sigma, and the draws.
 
-    t0 = time.time()
-    u_samples = np.empty(n_raw)
-    for i, m_i in enumerate(mass_samples):
-        sample_params = {
-            name: float(post.samples[name].flatten()[i])
+    Each unprofiled draw's theta goes through the same profiled quadrature as the
+    reinsertion (:func:`_profile_stats` then :func:`_log_quadrature_terms`). The
+    loop over draws is deliberate: a ``jax.vmap`` of the same computation moved the
+    PIT values by up to 6.4e-12 relative (5.4e-13 absolute) on the minimal model,
+    outside the 1e-12 identity bar, so the per-draw form stays. The sigma is the
+    Gaussian width of the conditional in log10 mass, ``1 / (sqrt(A_ref) * a_star *
+    ln 10)`` [dex], as documented on :func:`_profile_stats`.
+
+    Returns
+    -------
+    dict
+        ``ell_nodes`` : ndarray, shape (n_draws, n_nodes), absolute log10 mass of the
+        quadrature nodes, ascending per draw [dex]; ``cdf`` : ndarray, shape
+        (n_draws, n_nodes), normalized conditional CDF at ``ell_nodes``; ``sigma`` :
+        ndarray, shape (n_draws,), conditional sigma [dex]; ``masses`` : ndarray,
+        shape (n_draws,), the unprofiled log10 mass draws [dex].
+    """
+    post, flux, noise = fit
+    mass_prior = model.spec.get_distribution(_MASS_NAME)
+    ell_lo, ell_hi = mass_prior.bounds
+    fixed = {
+        name: float(val) if hasattr(val, "__float__") else val
+        for name, val in model.spec.get_fixed_values().items()
+    }
+    masses = np.asarray(post.samples[_MASS_NAME]).reshape(-1)
+    ell_nodes, cdfs, sigmas = [], [], []
+    for i in range(masses.shape[0]):
+        theta = {
+            name: float(np.asarray(post.samples[name]).reshape(-1)[i])
             for name in post.samples
             if name != _MASS_NAME
         }
-        for name, val in fixed_vals.items():
-            sample_params[name] = float(val) if hasattr(val, "__float__") else val
-        # Required by model.predict but unused by _profile_stats.
-        sample_params[_MASS_NAME] = 0.0
-        u_samples[i] = _evaluate_cdf_at_sample(
-            float(m_i) + mass_shift,
-            sample_params,
-            model,
-            forward,
-            flux,
-            noise,
-            data_type="photometry",
+        # The mass is a required placeholder for model.predict; _profile_stats does not use it.
+        phys = {**theta, **fixed, _MASS_NAME: 0.0}
+        A_ref, a_star, _chi2_min, ell_ref = _profile_stats(
+            model, _MASS_NAME, phys, flux, noise, data_type="photometry"
         )
-    elapsed_cdf = time.time() - t0
+        u_nodes, log_terms = _log_quadrature_terms(
+            A_ref, a_star, ell_lo, ell_hi, mass_prior, ell_ref, quad_nodes=_REINSERT_QUAD_NODES
+        )
+        cdf = jnp.cumsum(jax.nn.softmax(log_terms))
+        ell_nodes.append(np.asarray(u_nodes + ell_ref))
+        cdfs.append(np.asarray(cdf / cdf[-1]))
+        sigmas.append(float(1.0 / (jnp.sqrt(A_ref) * a_star * jnp.log(10.0))))
+    return {
+        "ell_nodes": np.stack(ell_nodes),
+        "cdf": np.stack(cdfs),
+        "sigma": np.asarray(sigmas),
+        "masses": masses,
+    }
 
-    thinned, n_thinned, ess_ratio = _thin_by_ess(u_samples, max_thinned_count=500)
-    print(
-        f"\nSeed {seed} (snr={snr}): fit {elapsed_fit:.1f}s, CDF {elapsed_cdf:.1f}s. "
-        f"Raw draws: {n_raw}. ESS ratio: {ess_ratio:.3f}. Thinned: {n_thinned}."
+
+def _pit_values(tables, *, shift_sigma=0.0):
+    """Conditional-CDF values u_i at each draw's own mass, optionally shifted.
+
+    ``shift_sigma`` moves each draw's mass by that many conditional sigmas before
+    the CDF is read, which plants a known miscalibration. Zero in the shipped tests.
+
+    Returns
+    -------
+    u : ndarray, shape (n_draws,)
+        PIT values; Uniform(0, 1) under the null.
+    """
+    shifted = tables["masses"] + shift_sigma * tables["sigma"]
+    return np.asarray(
+        [
+            float(jnp.interp(x, ell, cdf))
+            for x, ell, cdf in zip(shifted, tables["ell_nodes"], tables["cdf"], strict=True)
+        ]
     )
-    return thinned
 
 
-def _pooled_pit_ks(model, forward, *, snr, key_offset, label, mass_shift=0.0):
-    """Pool the PIT values of ``_PIT_SEEDS`` and assert one KS test passes.
+def _pit_thinned_for_seed(tables, *, seed, shift_sigma=0.0):
+    """ESS-thinned PIT values of one seed, with the thinning step fixed by the unshifted draws.
 
     Parameters
     ----------
-    model, forward : SEDModel, ForwardModel
-        As in :func:`_pit_thinned_for_seed`.
-    snr : float
-        Mock signal-to-noise.
-    key_offset : int
-        Fit PRNG key offset, as in :func:`_pit_thinned_for_seed`.
-    label : str
-        Model description for the failure message.
-    mass_shift : float, optional
-        Planted mass offset [dex], forwarded to every seed. Zero in the test.
+    tables : dict
+        Output of :func:`_conditional_tables` for the seed's fit.
+    seed : int
+        Seed, for the printed report only.
+    shift_sigma : float, optional
+        Planted shift in conditional sigmas, see :func:`_pit_values`.
 
-    Raises
-    ------
-    AssertionError
-        If the pooled KS p-value is below ``_PIT_ALPHA``.
+    Returns
+    -------
+    ndarray, shape (n_thinned,)
+        Uniform(0, 1) PIT values under the null.
+    """
+    u_null = _pit_values(tables)
+    step, ess_ratio = _thinning(u_null, max_thinned_count=500)
+    u = _pit_values(tables, shift_sigma=shift_sigma)[::step]
+    print(
+        f"\nSeed {seed}: raw draws {len(u_null)}, ESS ratio {ess_ratio:.3f}, "
+        f"thinned {len(u)} (shift {shift_sigma} sigma)."
+    )
+    return u
+
+
+def _pooled_pit_ks(tables_by_seed, *, label, shift_sigma=0.0):
+    """Pool the PIT values of ``_PIT_SEEDS``, run one KS test, and return its p-value.
+
+    Parameters
+    ----------
+    tables_by_seed : dict
+        ``{seed: tables}`` for every seed in ``_PIT_SEEDS``, from :func:`_conditional_tables`.
+    label : str
+        Model description for the printed report.
+    shift_sigma : float, optional
+        Planted shift in conditional sigmas, forwarded to every seed. Zero in the tests.
+
+    Returns
+    -------
+    float
+        KS p-value of the pooled PIT values against Uniform(0, 1).
     """
     pooled = np.concatenate(
         [
-            _pit_thinned_for_seed(
-                model,
-                forward,
-                seed=seed,
-                snr=snr,
-                key_offset=key_offset,
-                mass_shift=mass_shift,
-            )
+            _pit_thinned_for_seed(tables_by_seed[seed], seed=seed, shift_sigma=shift_sigma)
             for seed in _PIT_SEEDS
         ]
     )
     ks_stat, ks_pvalue = stats.kstest(pooled, stats.uniform(0, 1).cdf)
     print(
-        f"\nPooled PIT over seeds {_PIT_SEEDS}, {label}: n={len(pooled)}, "
-        f"KS stat={ks_stat:.4f}, p-value={ks_pvalue:.4f} (alpha={_PIT_ALPHA})."
+        f"\nPooled PIT over seeds {_PIT_SEEDS}, {label}, shift {shift_sigma} sigma: "
+        f"n={len(pooled)}, KS stat={ks_stat:.4f}, p-value={ks_pvalue:.4f} (alpha={_PIT_ALPHA})."
     )
-    assert ks_pvalue >= _PIT_ALPHA, (
-        f"Pooled PIT over seeds {_PIT_SEEDS} on the {label} model: KS p-value "
-        f"{ks_pvalue:.4f} < {_PIT_ALPHA}. PIT u samples are not uniform; the "
-        f"conditional may be incorrect."
-    )
+    return ks_pvalue
+
+
+@pytest.fixture(scope="module")
+def minimal_fits(ssp_data_fsps):
+    """Conditional tables of one unprofiled NUTS fit per ``_PIT_SEEDS`` seed (minimal model)."""
+    model = _minimal_model(ssp_data_fsps)
+    forward = ForwardModel.build(sed=model)
+    return {
+        seed: _conditional_tables(
+            model,
+            _fit_one_seed(model, forward, seed=seed, snr=30.0, key_offset=10000),
+        )
+        for seed in _PIT_SEEDS
+    }
 
 
 class TestProfileMassPosteriorIdentityPIT:
     """PIT uniformity test: the profiled conditional CDF is correct."""
 
-    def test_pit_uniformity_minimal_model(self, ssp_data_fsps):
+    def test_pit_uniformity_minimal_model(self, minimal_fits):
         """PIT test on the minimal (8-filter) photometry model.
 
         Procedure, per seed in ``_PIT_SEEDS``:
@@ -343,14 +368,11 @@ class TestProfileMassPosteriorIdentityPIT:
         determined (A is large). This tests that the quadrature is accurate
         in the well-determined regime.
         """
-        model = _minimal_model(ssp_data_fsps)
-        forward = ForwardModel.build(sed=model)
-        _pooled_pit_ks(
-            model,
-            forward,
-            snr=30.0,
-            key_offset=10000,
-            label="minimal (8 filters, SNR=30)",
+        ks_pvalue = _pooled_pit_ks(minimal_fits, label="minimal (8 filters, SNR=30)")
+        assert ks_pvalue >= _PIT_ALPHA, (
+            f"Pooled PIT over seeds {_PIT_SEEDS} on the minimal model: KS p-value "
+            f"{ks_pvalue:.4f} < {_PIT_ALPHA}. PIT u samples are not uniform; the "
+            f"conditional may be incorrect."
         )
 
     def test_pit_uniformity_sparse_model(self, ssp_data_fsps):
@@ -363,12 +385,36 @@ class TestProfileMassPosteriorIdentityPIT:
         """
         model = _sparse_model(ssp_data_fsps)
         forward = ForwardModel.build(sed=model)
-        _pooled_pit_ks(
-            model,
-            forward,
-            snr=10.0,
-            key_offset=20000,
-            label="sparse (3 filters, SNR=10)",
+        tables = {
+            seed: _conditional_tables(
+                model,
+                _fit_one_seed(model, forward, seed=seed, snr=10.0, key_offset=20000),
+            )
+            for seed in _PIT_SEEDS
+        }
+        ks_pvalue = _pooled_pit_ks(tables, label="sparse (3 filters, SNR=10)")
+        assert ks_pvalue >= _PIT_ALPHA, (
+            f"Pooled PIT over seeds {_PIT_SEEDS} on the sparse model: KS p-value "
+            f"{ks_pvalue:.4f} < {_PIT_ALPHA}. PIT u samples are not uniform."
+        )
+
+
+class TestProfileMassPosteriorIdentityPower:
+    """The PIT test rejects a planted miscalibration of the conditional."""
+
+    def test_pit_rejects_planted_conditional_shift(self, minimal_fits):
+        """A conditional shifted by 0.24 conditional sigmas fails the KS test.
+
+        Reuses the primary test's fits: only the CDF read-out moves. Measured
+        p = 0.0002 (KS 0.096) at 0.24 sigma; 0.24 is the smallest shift the
+        power check needs to reject, and 0.5 and 1.0 sigma are rejected too.
+        """
+        ks_pvalue = _pooled_pit_ks(
+            minimal_fits, label="minimal (8 filters, SNR=30)", shift_sigma=0.24
+        )
+        assert ks_pvalue < _PIT_ALPHA, (
+            f"planted shift of 0.24 conditional sigmas was not rejected: "
+            f"KS p-value {ks_pvalue:.4f} >= {_PIT_ALPHA}"
         )
 
 
@@ -473,3 +519,9 @@ class TestProfileMassPosteriorIdentitySmoke:
             n_chains=1,
         )
         assert post.diagnostics.get("n_divergent") == 0, post.diagnostics.get("n_divergent")
+        # The stall signature is the mass posterior pinned near one value, so the
+        # 16-84 percentile width is the check that warmup adapted the mass scale.
+        mass = np.asarray(post.samples[_MASS_NAME]).reshape(-1)
+        p16, p84 = np.percentile(mass, [16, 84])
+        print(f"\nSeed 3 mass 16-84 width: {p84 - p16:.4f} dex")
+        assert p84 - p16 > _STUCK_MASS_WIDTH_DEX, (p16, p84)

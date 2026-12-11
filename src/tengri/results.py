@@ -479,6 +479,7 @@ class FitResult:
         except ImportError:
             raise ImportError("save() requires h5py: pip install h5py") from None
 
+        dropped: ResultSerializationError | None = None
         with atomic_path(path) as tmp, h5py.File(tmp, "w") as f:
             # Root group for versioning
             grp = f.create_group("tengri_fitresult")
@@ -559,7 +560,9 @@ class FitResult:
 
             if skipped:
                 samples_grp.attrs["skipped_keys"] = json.dumps(skipped)
-                raise ResultSerializationError(
+                # Raised after the file is published: raising here would make
+                # atomic_path discard the temp file and the writable entries.
+                dropped = ResultSerializationError(
                     f"{len(skipped)} of {len(source)} sample entries could not be "
                     f"written to {path!r} and are missing from the file:\n  "
                     + "\n  ".join(skipped)
@@ -569,6 +572,9 @@ class FitResult:
                     "that silently lacks its samples is indistinguishable from a "
                     "complete one until you try to use it."
                 )
+
+        if dropped is not None:
+            raise dropped
 
     @classmethod
     def load(cls, path: str) -> FitResult:

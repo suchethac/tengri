@@ -97,3 +97,5 @@ zero and non-zero. The other eight golden files are unchanged.
 `astrodust.npy`: the float32 template cube flushed values below the float32 normal range even with x64 on; output now equals a float64 evaluation of the h5 arrays (the peak moves 2.046e31 -> 1.892e31, 7.5%). Re-captured with the same call path as `tests/regression/test_dust_goldens_852.py` (`_astrodust_port_sed`, x64).
 
 Re-frozen 2026-12-11 (#3759): the float32 template cube flushed small nu*P_nu*lambda/c values to 0 even with x64 on, so the L_IR normalization integral missed them and the emission was about 6.2% high; values now match a float64 evaluation of the cube to 5e-7.
+
+Re-frozen 2026-12-11 (#3795): resample_template promotes wavelengths and flux to float64 before the logs; the PAH SED moves by up to 1.17e-5 relative, now 2.1e-7 from a float64 reference (was 1.16e-5).

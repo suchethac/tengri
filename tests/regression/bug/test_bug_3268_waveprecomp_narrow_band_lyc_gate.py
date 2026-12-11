@@ -25,7 +25,10 @@ from tengri import DEFAULT, FREE, Fixed, Observation, Photometry, SEDModel, Wave
 
 pytestmark = pytest.mark.regression_bug
 
-#: The documented WavePrecomp photometry contract (relative error, worst band, worst draw).
+#: This file's bound on the relative error (worst band, worst draw) for the cases below. It
+#: is not the table's accuracy on every model: the measured statement, with its domain, is in
+#: docs/known_limitations.md (worst optical or near-infrared band 1.5e-4 to 5.4e-4 at the
+#: default settings).
 CONTRACT = 3e-4
 REDSHIFT = 0.244
 N_DRAWS = 6

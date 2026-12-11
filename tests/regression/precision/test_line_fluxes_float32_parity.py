@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: BSD-3-Clause
 r"""Float32 parity for the two line-flux operators #1206 repairs (regression pins).
 
-``test_float32_fitting_path_seams.py`` establishes that the two operators run at all
-in pure float32 (``test_the_discrete_line_catalog_operator_survives_float32``,
-``test_the_feature_precomp_line_path_survives_float32``, both flipped from strict
-``xfail`` to plain passing tests by the same change this module pins). This module
-adds the **accuracy** and **float64-regression** bar those tests do not: how close
-float32 tracks float64 on each operator's flux and gradient, and that float64 itself
-has not moved.
+This module owns the Cue ``predict_line_fluxes`` float32 check: that the operator runs at
+all in pure float32 (finite, non-zero, dtype-proven) and tracks float64 in norm
+(``test_predict_line_fluxes_cue_float32_tracks_float64``). The feature-precomp line path
+is pinned in ``test_float32_fitting_path_seams.py``
+(``test_the_feature_precomp_line_path_survives_float32``). This module adds the
+**accuracy** and **float64-regression** bar on each operator's flux and gradient, and
+that float64 itself has not moved.
 
 Two operators, matching the two channel families a line fit can select
 (``loss_functions.py`` dispatches on ``model._has_line_catalog()``):
@@ -124,12 +124,13 @@ _DUST_FREE = {
 #: Re-pinned after the Cue float64 move (#3253): float64 Cue no longer rounds its weights
 #: to float32, so every line moves by -8e-8 to -2.9e-7 relative (values before:
 #: 4.895990747024662e-16, 5.986024961156531e-16, 1.7280498511462056e-15, 5.406742570472271e-16).
+# Re-pinned after #3792 (PCHIP metallicity read of the Cue ionizing tables, owner-accepted).
 _CUE_F64_REF = np.array(
     [
-        4.895990319599183e-16,
-        5.986023216024387e-16,
-        1.728049709748532e-15,
-        5.406741105192729e-16,
+        4.897617043393713e-16,
+        5.996026259996665e-16,
+        1.7286254818861781e-15,
+        5.406934406342876e-16,
     ]
 )
 
@@ -139,10 +140,10 @@ _CUE_F64_REF = np.array(
 #: 5.986027602596631e-16, 1.7280498380004032e-15, 5.406742978989404e-16).
 _CUE_F64_REF_100MYR_CUT = np.array(
     [
-        4.895989211624023e-16,
-        5.986024530552999e-16,
-        1.7280493151633745e-15,
-        5.406740404021367e-16,
+        4.897615934004239e-16,
+        5.996027576052031e-16,
+        1.7286250867987726e-15,
+        5.406933704197238e-16,
     ]
 )
 
@@ -338,6 +339,13 @@ def test_predict_line_fluxes_cue_float32_tracks_float64(ssp_bare):
     rel = np.abs(f32 - f64) / np.abs(f64)
     assert np.all(rel <= 3e-3), (
         f"float32 predict_line_fluxes disagrees with float64 by up to {rel.max():.2e} "
+        f"(f32={f32}, f64={f64})"
+    )
+    # The vector bar: the metric a sampler consumes. Componentwise alone can hide one
+    # wrong direction inside a large norm; the norm alone can hide a small component.
+    rel_norm = np.linalg.norm(f32 - f64) / np.linalg.norm(f64)
+    assert rel_norm < 1e-4, (
+        f"float32 predict_line_fluxes disagrees with float64 by {rel_norm:.2e} in norm "
         f"(f32={f32}, f64={f64})"
     )
 

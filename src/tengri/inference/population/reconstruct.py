@@ -11,7 +11,7 @@ from tengri.components.stellar.sfh.registry import compute_field_gp
 __all__ = ["centered_fields"]
 
 
-def centered_fields(xi, psd_sigma_dex, psd_tau_yr, log_age_grid, centering=1.0):
+def centered_fields(xi, psd_sigma_dex, psd_tau_yr, log_age_grid, centering=1.0, field_model="drw"):
     r"""SFH log-modulation implied by stored latents and hyperparameters.
 
     tengri stores the field in non-centered coordinates: the posterior samples
@@ -92,6 +92,7 @@ def centered_fields(xi, psd_sigma_dex, psd_tau_yr, log_age_grid, centering=1.0):
             d_log_age,
             log_age_grid=log_age_grid,
             centering=centering,
+            field_model=field_model,
         )
         return gp_x - k0_half
 
