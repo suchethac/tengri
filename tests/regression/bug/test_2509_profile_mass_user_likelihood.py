@@ -132,6 +132,13 @@ def _model_phot_with_noise(ssp_data, *, calibration_floor=0.0, student_t_dof=Non
     return SEDModel.build(ssp_data=ssp_data, observation=obs, **recipe), obs
 
 
+def _has_both_blocks(obs):
+    """True when the observation carries photometry and spectroscopy (a joint model)."""
+    return getattr(obs, "photometry", None) is not None and (
+        getattr(obs, "spectroscopy", None) is not None
+    )
+
+
 def _fitter(model, obs, ssp_data, profile_mass="auto", likelihood=None, data_type=None, **kwargs):
     """Build a fitter with the given configuration.
 
@@ -157,6 +164,13 @@ def _fitter(model, obs, ssp_data, profile_mass="auto", likelihood=None, data_typ
         mock = generate_mock(model, truth, key=key_mock, snr=30.0)
         flux_obs = jnp.asarray(mock["flux_obs"])
         noise = jnp.asarray(mock["noise"])
+        if likelihood is None and _has_both_blocks(obs):
+            # The built-in joint layout is photometry then spectrum (#3725).
+            flux_s = model.predict_spectrum(truth)
+            noise_s = jnp.maximum(jnp.abs(flux_s) / 30.0, 1e-3 * jnp.max(jnp.abs(flux_s)))
+            spec_obs = flux_s + noise_s * jax.random.normal(key_mock, flux_s.shape)
+            flux_obs = jnp.concatenate([flux_obs, spec_obs])
+            noise = jnp.concatenate([noise, noise_s])
 
     forward = ForwardModel.build(sed=model, observation=obs)
     fitter = Fitter(
