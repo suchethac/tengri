@@ -31,6 +31,7 @@ from tengri.components.nebular.ionizing_spectrum import (
     IONSPEC_NAMES,
     clamp_ionspec_straight_through,
 )
+from tests._cue_lnu import cue_population_kwargs
 
 pytestmark = pytest.mark.gradient
 
@@ -123,13 +124,15 @@ def test_clamped_weighted_shape_jacobian_is_finite(synthetic_ssp_wide):
     """
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        be = CueBackend(_CUE_WEIGHTS, ssp_data=synthetic_ssp_wide)
+        be = CueBackend(_CUE_WEIGHTS, ssp_data=synthetic_ssp_wide, ionizing_combine="composite")
     log_age = jnp.asarray(be._ssp_log_age_yr)
     w0 = jnp.ones(log_age.shape[0])
     log_z = float(jnp.asarray(synthetic_ssp_wide.ssp_lgmet)[1])
 
     def stack(method, w):
-        out = getattr(be, method)(w, log_age, log_z)
+        out = getattr(be, method)(
+            w, log_age, log_z, **cue_population_kwargs(synthetic_ssp_wide, w, log_z)
+        )
         return jnp.stack([out[k] for k in IONSPEC_NAMES])
 
     raw = np.asarray(stack("_weighted_cue_params_raw", w0))

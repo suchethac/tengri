@@ -1890,6 +1890,11 @@ def build_profiled_loglikelihood_fn(fitter: Fitter):
 # Do not optimize away chunking on benchmarks that only exercise the fast path.
 
 
+# Derived chunk widths, memoized per process. Identical models share one measurement;
+# the fallback width is never stored.
+_CHUNK_SIZE_MEMO: dict[tuple, int] = {}
+
+
 def _compute_reinsertion_chunk_size(fitter: Fitter) -> int:
     """Chunk size for mass reinsertion vmaps, targeting ~1 GB per-chunk vmap scratch.
 
@@ -1909,7 +1914,8 @@ def _compute_reinsertion_chunk_size(fitter: Fitter) -> int:
 
     Clamps to >= 1 so one draw is always valid (``jax.lax.map`` clamps the
     upper bound at call time). Fallback: 100 draws if XLA memory analysis is
-    unavailable (preserves safe behavior).
+    unavailable (preserves safe behavior). The derived width is memoized per process
+    in ``_CHUNK_SIZE_MEMO``; the fallback is not.
 
     Returns
     -------
@@ -1935,6 +1941,32 @@ def _compute_reinsertion_chunk_size(fitter: Fitter) -> int:
 
         line_schema = _line_flux_schema(fitter)
         n_lines = 0 if line_schema is None else int(jnp.asarray(line_schema[0]).shape[0])
+        mass_prior_key = (
+            mass_prior.jit_cache_key()
+            if hasattr(mass_prior, "jit_cache_key")
+            else repr(mass_prior)
+        )
+        memo_key = (
+            model.compile_signature(),
+            fitter._engine_cache_key(),
+            data_type,
+            use_components,
+            tuple(sorted(fitter._free_names)),
+            mass_name,
+            (ell_lo, ell_hi),
+            jnp.shape(fitter.data),
+            jnp.shape(fitter.noise),
+            None if fitter.presence is None else jnp.shape(fitter.presence),
+            n_lines,
+            mass_prior_key,
+        )
+        if memo_key in _CHUNK_SIZE_MEMO:
+            logger.info(
+                "reinsertion chunk size derived: %d draws (reused for an identical model "
+                "already measured in this process)",
+                _CHUNK_SIZE_MEMO[memo_key],
+            )
+            return _CHUNK_SIZE_MEMO[memo_key]
         # Placeholder line values, sized from the schema. The line channel adds a
         # real measurement call to the traced program, so omitting it here would
         # size the chunk against a cheaper program than the one that runs.
@@ -1997,7 +2029,9 @@ def _compute_reinsertion_chunk_size(fitter: Fitter) -> int:
             target_bytes / 1e9,
             _REINSERT_CHUNK_MAX,
         )
-        return min(derived_chunk_size, _REINSERT_CHUNK_MAX)
+        chunk = min(derived_chunk_size, _REINSERT_CHUNK_MAX)
+        _CHUNK_SIZE_MEMO[memo_key] = chunk
+        return chunk
     except (ArithmeticError, AttributeError, RuntimeError, TypeError, ValueError) as exc:
         # Fallback: use a conservative fixed size if XLA analysis fails
         # (e.g., on some hardware or JAX versions where memory_analysis is unavailable)

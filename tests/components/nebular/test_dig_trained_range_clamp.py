@@ -32,7 +32,7 @@ from tengri import (
     WavePrecomp,
     load_ssp_data,
 )
-from tengri.components.nebular.cue import CUE_TRAINED_LOG_U
+from tengri.components.nebular.cue import CUE_TRAINED_LOG_U, CueBackend
 from tengri.components.nebular.dig import mix_dig_grid_reconstruction
 from tengri.components.nebular.nebular_grid_precompute import (
     precompute_nebular_grid,
@@ -44,9 +44,6 @@ pytestmark = pytest.mark.regression_bug
 _DATA = Path(__file__).resolve().parents[3] / "data"
 _SSP_PATH = _DATA / "fsps_prsc_miles_chabrier.h5"
 _BANDS = ["galex_fuv", "galex_nuv", "des_g", "des_r", "des_i", "des_z", "wise_w1", "wise_w2"]
-#: Pre-change value of the summed nebular SED at (frac 0.4, logU -2.5, delta -1), an
-#: in-range DIG query (-3.5), captured on origin/main f51d6029d before the clamp.
-_IN_RANGE_SED_SUM = 6.823240517472962e30
 
 
 def _require_data():
@@ -64,6 +61,7 @@ def _cue_model(*, approx=None, bands=None):
         dust_attenuation=None,
         neb={
             "type": "cue",
+            "ionizing_combine": "composite",
             "all_params": Fixed(DEFAULT),
             "logU": Uniform(-4.0, -1.0),
             "dig_frac": FREE,
@@ -115,12 +113,25 @@ def test_published_clamp_is_nonzero_when_held(cue_model):
     assert float(st.derived["neb_dig_clamped_frac"]) == pytest.approx(1.0)
 
 
-def test_in_range_dig_query_is_unchanged_and_unpublished(cue_model):
-    """DIG query -3.5 is inside [-4, -1]: output bit-identical to the pre-change value."""
+def test_in_range_dig_query_is_unchanged_and_unpublished(cue_model, monkeypatch):
+    """DIG query -3.5 is inside [-4, -1]: the clamp changes nothing and publishes 0.
+
+    The reference is the same model built with the clamp disabled
+    (``CueBackend.trained_log_u`` patched to None), so the check is exact and does not
+    depend on a stored number from an older model version.
+    """
     st = _state(cue_model, 0.4, -2.5, -1.0)
     total = float(np.sum(np.asarray(st.derived["sed_nebular"])))
-    assert total == pytest.approx(_IN_RANGE_SED_SUM, rel=1e-12, abs=0.0)
     assert float(st.derived["neb_dig_clamped_frac"]) == 0.0
+    held_out = _sed_sum(cue_model, 1.0, -3.5, -3.0)  # DIG query -6.5, clamped
+
+    with monkeypatch.context() as mp:
+        mp.setattr(CueBackend, "trained_log_u", None)
+        raw_model = _cue_model()
+        raw_total = _sed_sum(raw_model, 0.4, -2.5, -1.0)
+        # Positive control: the patch must reach the raw build, or the equality is vacuous.
+        assert _sed_sum(raw_model, 1.0, -3.5, -3.0) != held_out
+    assert total == raw_total
 
 
 def test_gradient_wrt_dig_delta_is_finite_at_clamped_query(cue_model):
@@ -167,16 +178,11 @@ def test_grid_axis_stops_at_trained_edge_and_grid_read_matches_exact():
 
 _CAPTURE_BANDS = ["galex_fuv", "des_g", "wise_w1"]
 _CAPTURE_LW = np.array([6562.8, 5006.8, 4861.3])
-#: Pre-change values from origin/main f51d6029d: default Cue (neb_logU = -3.0, DIG off),
-#: exact path. Captured before the clamp; the in-range path must reproduce them bit for bit.
-_DEFAULT_SED_SUM = 6.639190990674201e30
-_DEFAULT_PHOT = [7.166967670130732e-28, 2.4298247508038097e-27, 4.458303009297763e-27]
-_DEFAULT_LINES = [1.1745493021054736e-14, 5.026575558558797e-15, 4.212014954310051e-15]
 
 
 def _default_cue_model(logu=None):
     _require_data()
-    neb = {"type": "cue", "all_params": Fixed(DEFAULT)}
+    neb = {"type": "cue", "ionizing_combine": "composite", "all_params": Fixed(DEFAULT)}
     if logu is not None:
         neb["logU"] = logu
     with warnings.catch_warnings():
@@ -191,15 +197,30 @@ def _default_cue_model(logu=None):
         )
 
 
-def test_default_cue_in_range_is_bit_identical_to_pre_change():
-    """Default Cue, HII logU inside [-4, -1], DIG off: photometry and lines unchanged."""
-    m = _default_cue_model()
+def _default_outputs(m):
+    """SED sum, photometry and line fluxes of a default Cue model at its default point."""
     st = m.predict_state({})
-    assert float(np.sum(np.asarray(st.derived["sed_nebular"]))) == _DEFAULT_SED_SUM
-    assert np.asarray(m.predict_photometry({})).tolist() == _DEFAULT_PHOT
-    lines = m.predict_line_fluxes({}, target_wavelengths=_CAPTURE_LW, redden=False)
-    assert np.asarray(lines).tolist() == _DEFAULT_LINES
+    sed_sum = float(np.sum(np.asarray(st.derived["sed_nebular"])))
+    phot = np.asarray(m.predict_photometry({}))
+    lines = np.asarray(m.predict_line_fluxes({}, target_wavelengths=_CAPTURE_LW, redden=False))
+    return st, sed_sum, phot, lines
+
+
+def test_default_cue_in_range_is_unchanged_by_the_clamp(monkeypatch):
+    """Default Cue, HII logU inside [-4, -1], DIG off: the clamp changes nothing.
+
+    The reference is the same default model built with the clamp disabled, compared
+    bit for bit on the SED, the photometry and the line fluxes.
+    """
+    st, sed_sum, phot, lines = _default_outputs(_default_cue_model())
     assert float(st.derived["neb_logU_clamped"]) == 0.0
+
+    with monkeypatch.context() as mp:
+        mp.setattr(CueBackend, "trained_log_u", None)
+        _, raw_sum, raw_phot, raw_lines = _default_outputs(_default_cue_model())
+    assert sed_sum == raw_sum
+    assert phot.tolist() == raw_phot.tolist()
+    assert lines.tolist() == raw_lines.tolist()
 
 
 def test_hii_out_of_range_logu_matches_trained_edge():
@@ -254,6 +275,7 @@ def test_degenerate_trained_logu_range_drops_the_axis_and_matches_the_edge():
     _require_data()
     neb = {
         "type": "cue",
+        "ionizing_combine": "composite",
         "all_params": Fixed(DEFAULT),
         "logU": Uniform(-5.0, -4.5),  # wholly below the trained [-4, -1]; within [-5, 0]
     }
@@ -299,6 +321,7 @@ def _cue_model_with_precomp(*, grid: bool):
             dust_attenuation=None,
             neb={
                 "type": "cue",
+                "ionizing_combine": "composite",
                 "all_params": Fixed(DEFAULT),
                 "logU": Uniform(-5.0, -1.0),
                 "dig_frac": FREE,
@@ -341,7 +364,12 @@ def _cue_logu_model(logu, *, grid: bool):
             observation=Observation(photometry=Photometry.from_names(_BANDS)),
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
             dust_attenuation=None,
-            neb={"type": "cue", "all_params": Fixed(DEFAULT), "logU": neb_logu},
+            neb={
+                "type": "cue",
+                "ionizing_combine": "composite",
+                "all_params": Fixed(DEFAULT),
+                "logU": neb_logu,
+            },
             redshift=Fixed(0.05),
             approx=approx,
         )

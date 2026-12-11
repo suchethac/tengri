@@ -404,6 +404,12 @@ def lnu_filter_integral(
         :func:`lnu_to_fnu`).
     FilterConvention : The supported bandpass weights.
     """
+    if jnp.ndim(L_nu_rest) == 2:  # a leading per-age axis (Cue keep_age_axis, build only)
+        return jax.vmap(
+            lambda sed: lnu_filter_integral(
+                sed, wave_rest, filter_wave, filter_trans, redshift, convention, has_lyc_edge
+            )
+        )(L_nu_rest)
     wave_obs = wave_rest * (1.0 + redshift)
     lyman_edge_obs_aa = LYMAN_LIMIT_AA * (1.0 + redshift) if has_lyc_edge else None
     return _filter_integral_union(

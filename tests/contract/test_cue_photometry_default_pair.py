@@ -127,6 +127,7 @@ def _cue(**extra):
 
     return {
         "type": "cue",
+        "ionizing_combine": "composite",
         "all_params": Fixed(DEFAULT),
         "neb_logU": Uniform(-3.5, -2.0),
         **extra,

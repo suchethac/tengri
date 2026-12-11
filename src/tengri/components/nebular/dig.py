@@ -712,6 +712,11 @@ def mix_dig_grid_reconstruction(
 
     def _combine(hii_result, dig_result, frac):
         if log_domain:
+            if jnp.ndim(hii_result) > 1:
+                raise ValueError(
+                    "log-domain DIG mix with a kept per-age axis: the age sum must come "
+                    "first (stage 2, not built yet)"
+                )
             return _log10_weighted_mix(hii_result, dig_result, frac)
         return _linear_mix(hii_result, dig_result, frac)
 

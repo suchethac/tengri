@@ -18,6 +18,7 @@ the vmapped per-node forward.
 
 from __future__ import annotations
 
+import functools
 import itertools
 import math
 from collections.abc import Mapping, Sequence
@@ -94,18 +95,29 @@ def _nebular_subband_channels(
     -----
     **JIT-compatible**: no; build-time numpy precompute.
     """
-    sed_T = np.ascontiguousarray(np.asarray(sed_nodes_rest, dtype=np.float64).T)
     spec = BandSpec(
         filters=([fw for fw, _ in filters], [ft for _, ft in filters]),
         convention=convention,
         n_subbands=n_subbands,
         lyc_gate=False,
     )
-    grid = project_bands(sed_T, wave_rest, spec, redshift, grid_dims=(sed_T.shape[1],))
-    return (
-        np.asarray(grid.subband_phot, dtype=np.float64),
-        np.asarray(grid.subband_waves_rest, dtype=np.float64),
-    )
+
+    def _project(seds):
+        sed_T = np.ascontiguousarray(seds.T)
+        grid = project_bands(sed_T, wave_rest, spec, redshift, grid_dims=(sed_T.shape[1],))
+        return (
+            np.asarray(grid.subband_phot, dtype=np.float64),
+            np.asarray(grid.subband_waves_rest, dtype=np.float64),
+        )
+
+    seds = np.asarray(sed_nodes_rest, dtype=np.float64)
+    if seds.ndim == 2:
+        return _project(seds)
+    # Build mode (Cue keep_age_axis): (n_points, n_age, n_wave). The sub-band integrals are
+    # linear, so they keep the age axis; the flux-weighted wavelengths come from the age sum.
+    phi, _ = _project(seds.reshape(-1, seds.shape[-1]))
+    _, lam = _project(seds.sum(axis=1))
+    return phi.reshape(*seds.shape[:2], *phi.shape[1:]), lam
 
 
 def _nebular_screen_for(
@@ -215,6 +227,65 @@ def _tau_params(dust, ref_params: Mapping, tau_a: float, tau_b: float) -> dict:
     return q
 
 
+#: Rows per batched energy-balance call; bounds the (rows, n_wave) intermediates of one call.
+_EB_ROW_BLOCK = 128
+
+
+@functools.partial(jax.jit, static_argnames=("cutoff",))
+def _eb_rows(seds, t_stack, nu, wave, cutoff):
+    """Absorbed log10 magnitude and sign of each row under each screen of ``t_stack``.
+
+    Module-level so the compile is shared by every node of a build (one compile per
+    row-block shape, not per call).
+    """
+
+    def one_row(sed):
+        def one(t):
+            return bolometric_absorbed_log10(sed, sed * t, nu, wave=wave, lyman_cutoff_aa=cutoff)
+
+        log_abs, sign = jax.lax.map(one, t_stack)
+        return jnp.stack([log_abs, sign])
+
+    return jax.vmap(one_row)(seds)  # (n_rows, 2, n_a * n_b)
+
+
+def _eb_screen_stacks(dust, params: Mapping, wave, eb_tau_grids) -> list:
+    """Nebular screens over the energy-balance tau grid, one stack per screen channel.
+
+    One channel per pure screen of an age-split attenuator (the absorbed energy is linear
+    in the nebular screen, so the runtime mixes the channels by the ionizing-luminosity
+    weights); a single screen has one channel.
+
+    Parameters
+    ----------
+    dust : SEDModelComponent
+        The chain's dust attenuator, for the nebular screens.
+    params : Mapping
+        Resolved reference parameters (law shapes, redshift).
+    wave : array_like, shape (n_wave,)
+        Rest-frame wavelength grid [Angstrom].
+    eb_tau_grids : tuple
+        ``(tau_a_grid, tau_b_grid)`` of the stellar energy-balance LUT.
+
+    Returns
+    -------
+    list of ndarray, shape (n_a * n_b, n_wave)
+        One stack per channel; rows run over ``(tau_a, tau_b)`` in product order.
+    """
+    tau_a = np.asarray(eb_tau_grids[0], dtype=float)
+    tau_b = np.asarray(eb_tau_grids[1], dtype=float)
+    channels = getattr(dust, "nebular_weight_channels", None) or (None,)
+    return [
+        jnp.stack(
+            [
+                _nebular_screen_for(dust, _tau_params(dust, params, ta, tb), wave, weights)
+                for ta, tb in itertools.product(tau_a, tau_b)
+            ]
+        )
+        for weights in channels
+    ]
+
+
 def _nebular_eb_channel(
     sed_nodes_rest: np.ndarray,
     neg_log_qh: np.ndarray,
@@ -259,47 +330,35 @@ def _nebular_eb_channel(
     wave = jnp.asarray(wave_rest)
     nu = C_AA / wave
     cutoff = _lyc_cutoff_for(dust)
-    # One channel per pure screen of an age-split attenuator (the absorbed energy
-    # is linear in the nebular screen, so the runtime mixes the channels by the
-    # ionizing-luminosity weights); a single screen has the one.
-    channels = getattr(dust, "nebular_weight_channels", None) or (None,)
-    t_stacks = [
-        jnp.stack(
-            [
-                _nebular_screen_for(dust, _tau_params(dust, ref_params, ta, tb), wave, weights)
-                for ta, tb in itertools.product(tau_a, tau_b)
-            ]
-        )
-        for weights in channels
-    ]  # each (n_a * n_b, n_wave)
+    t_stacks = _eb_screen_stacks(dust, ref_params, wave, eb_tau_grids)
 
-    @jax.jit
-    def _node(sed, t_stack):
-        def one(t):
-            log_abs, sign = bolometric_absorbed_log10(
-                sed, sed * t, nu, wave=wave, lyman_cutoff_aa=cutoff
-            )
-            return log_abs, sign
-
-        return jax.lax.map(one, t_stack)
-
+    # Build mode (Cue keep_age_axis): (n_points, n_age, n_wave) is flattened to one row per
+    # (node, age). Each row is its own log, so no log sees the age axis; the screen is shared.
+    seds = np.asarray(sed_nodes_rest)
+    per_age = seds.ndim == 3
+    rows = seds.reshape(-1, seds.shape[-1]) if per_age else seds
+    neg = np.repeat(neg_log_qh, seds.shape[1]) if per_age else neg_log_qh
     channel_tables = []
     for t_stack in t_stacks:
-        results = np.stack(
+        results = np.concatenate(
             [
-                np.asarray(_node(jnp.asarray(row), t_stack), dtype=np.float64)
-                for row in np.asarray(sed_nodes_rest)
+                np.asarray(
+                    _eb_rows(jnp.asarray(rows[i : i + _EB_ROW_BLOCK]), t_stack, nu, wave, cutoff),
+                    dtype=np.float64,
+                )
+                for i in range(0, rows.shape[0], _EB_ROW_BLOCK)
             ]
-        )  # (n_points, 2, n_a * n_b)
+        )  # (n_rows, 2, n_a * n_b)
         log_abs = results[:, 0, :]
         sign = results[:, 1, :]
         finite = np.isfinite(log_abs)
-        exponent = np.where(
-            finite, log_abs + np.asarray(neg_log_qh, dtype=np.float64)[:, None], 0.0
-        )
+        exponent = np.where(finite, log_abs + np.asarray(neg, dtype=np.float64)[:, None], 0.0)
         eb = np.where(finite, sign * 10.0**exponent, 0.0)
         channel_tables.append(eb.reshape(eb.shape[0], tau_a.size, tau_b.size))
-    return np.stack(channel_tables, axis=1)  # (n_points, K, n_a, n_b)
+    out = np.stack(channel_tables, axis=1)  # (n_rows, K, n_a, n_b)
+    if per_age:
+        return out.reshape(seds.shape[0], seds.shape[1], *out.shape[1:])
+    return out  # (n_points, K, n_a, n_b)
 
 
 _SUBBAND_NODE_CHUNK = 128

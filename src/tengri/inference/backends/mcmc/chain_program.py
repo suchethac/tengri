@@ -5,8 +5,8 @@ A chain is an adaptation followed by a sampling scan. The adaptation tunes the s
 size and the mass matrix from a warmup of ``n_warmup`` steps; the sampling scan then
 draws from the tuned kernel. Each MCMC family differs only in its kernel, its
 adaptation and the quantities it collects per draw, so a family is described once as
-a :class:`ChainProgram` and an :class:`Adaptation`, and the three jitted entries
-below run any pair of them.
+a :class:`ChainProgram` and an :class:`Adaptation`, and the entries below run any
+pair of them.
 
 Seam: ``adapt_chain`` returns the tuned parameters, ``sample_chain`` draws from a
 given state with given parameters, and ``run_chain`` fuses both. The runner takes
@@ -26,11 +26,19 @@ import jax
 import jax.numpy as jnp
 
 from tengri.inference.backends.mcmc import _shared
+from tengri.inference.preconditioning import negative_hessian_metric
 from tengri.inference.sampling.chains import (
     jittered_starts,
     run_jittered_chains,
     start_scale,
 )
+
+#: Warmup seed that starts window adaptation from the inverse negative Hessian at the start.
+HESSIAN_WARMUP_SEED = "hessian"
+
+#: Initial step size of the Hessian-seeded warmup. From the prototype that measured the seed:
+#: with it, adaptation reached a step size and mixing comparable to the unseeded run.
+HESSIAN_SEED_STEP_SIZE = 0.5
 
 
 @dataclass(frozen=True)
@@ -45,11 +53,20 @@ class NUTSConfig:
         Dense mass matrix when True, diagonal when False.
     target_accept_rate : float
         Target acceptance rate of the step-size adaptation.
+    warmup_seed : str or None
+        None starts window adaptation at step size 1 with the identity metric (today's
+        behavior). ``"hessian"`` seeds it from the inverse negative Hessian at the start.
     """
 
     max_doublings: int
     use_dense: bool
     target_accept_rate: float
+    warmup_seed: str | None = None
+
+    def __post_init__(self):
+        """Refuse an unknown warmup seed."""
+        if self.warmup_seed not in (None, HESSIAN_WARMUP_SEED):
+            raise ValueError(f"unknown warmup_seed {self.warmup_seed!r}")
 
     def sampling(self) -> NUTSSamplerConfig:
         """Return the sampling-scan config: the tree-depth cap, nothing else."""
@@ -274,8 +291,20 @@ def _adapt_info_fn(keep_info: bool):
     return get_filter_adapt_info_fn()
 
 
+def _nuts_warmup_seed(init_flat, ld, cfg) -> dict:
+    """Return the extra window-adaptation arguments of the warmup seed; empty by default."""
+    if cfg.warmup_seed is None:
+        return {}
+    # Inverse of -Hessian at the start: the first window begins at the posterior's scale.
+    inverse = jnp.linalg.inv(negative_hessian_metric(lambda p, _data: ld(p), init_flat, None))
+    return {
+        "initial_inverse_mass_matrix": inverse if cfg.use_dense else jnp.diag(inverse),
+        "initial_step_size": HESSIAN_SEED_STEP_SIZE,
+    }
+
+
 def _window_nuts(warmup_key, init_flat, ld, n_warmup, cfg, info_fn):
-    """Run BlackJAX window adaptation around the NUTS kernel."""
+    """Run BlackJAX window adaptation around the NUTS kernel, seeded when ``cfg`` asks."""
     import blackjax
 
     warmup = blackjax.window_adaptation(
@@ -285,6 +314,7 @@ def _window_nuts(warmup_key, init_flat, ld, n_warmup, cfg, info_fn):
         target_acceptance_rate=cfg.target_accept_rate,
         adaptation_info_fn=info_fn,
         max_num_doublings=cfg.max_doublings,
+        **_nuts_warmup_seed(init_flat, ld, cfg),
     )
     (state, parameters), info = warmup.run(warmup_key, init_flat, num_steps=n_warmup)
     return state, parameters, info
@@ -675,16 +705,35 @@ def _adapt_body(
     return state, params, info
 
 
-def _sample_body(program, state, chain_keys, ld, params, cfg):
-    """Scan the sampler over ``chain_keys`` from ``state`` and return the stacked draws."""
+#: Steps per compiled sampling block. One program of this width serves every chain length
+#: and the stability probe, so changing the draw count does not recompile the forward model.
+SAMPLE_BLOCK_STEPS = 128
+
+
+def _sample_body(program, state, chain_keys, ld, params, cfg, n_valid=None):
+    """Scan the sampler over ``chain_keys``; return ``(final_state, draws)``.
+
+    With ``n_valid``, step ``i`` runs only when ``i < n_valid``. A padded step leaves the
+    state unchanged and emits zero draws shaped like a real one.
+    """
     kernel = program.kernel(cfg)
 
-    def _step(s, k):
+    def _run(s, k):
         s, info = program.step(kernel, s, k, ld, params, cfg)
         return s, program.collect(s, info)
 
-    _, draws = jax.lax.scan(_step, state, chain_keys)
-    return draws
+    if n_valid is None:
+        return jax.lax.scan(_run, state, chain_keys)
+    out_struct = jax.eval_shape(_run, state, chain_keys[0])[1]
+
+    def _skip(s, k):
+        return s, jax.tree.map(lambda sd: jnp.zeros(sd.shape, sd.dtype), out_struct)
+
+    def _step(s, indexed):
+        i, k = indexed
+        return jax.lax.cond(i < n_valid, _run, _skip, s, k)
+
+    return jax.lax.scan(_step, state, (jnp.arange(chain_keys.shape[0]), chain_keys))
 
 
 @functools.partial(jax.jit, static_argnums=(0, 1, 4, 6, 7))
@@ -732,8 +781,82 @@ def adapt_chain(
 
 
 @functools.partial(jax.jit, static_argnums=(0, 3, 6))
+def _sample_scan(program, state, chain_keys, ld2, data_args, params, cfg) -> Draw:
+    """Single jitted scan of length ``n_iter``: the traced route of :func:`sample_chain`."""
+    ld = bind_logdensity(ld2, data_args, wall=program.wall)
+    return _sample_body(program, state, chain_keys, ld, params, cfg)[1]
+
+
+@functools.partial(jax.jit, static_argnums=(0, 4, 7))
+def sample_block(program, state, block_keys, n_valid, ld2, data_args, params, cfg):
+    """Sample the first ``n_valid`` steps of a fixed-width block; return ``(state, draws)``.
+
+    The masked form, used for a partial block only: each step sits behind a conditional,
+    which costs XLA the loop-invariant hoisting a plain scan gets. Full blocks use
+    :func:`sample_block_full`.
+
+    Parameters
+    ----------
+    block_keys : ndarray, shape (SAMPLE_BLOCK_STEPS, 2)
+        One key per step; rows from ``n_valid`` on are padding and never run.
+    n_valid : int (traced)
+        Number of steps that run.
+    Other parameters as in :func:`sample_chain`.
+    """
+    ld = bind_logdensity(ld2, data_args, wall=program.wall)
+    return _sample_body(program, state, block_keys, ld, params, cfg, n_valid=n_valid)
+
+
+@functools.partial(jax.jit, static_argnums=(0, 3, 6))
+def sample_block_full(program, state, block_keys, ld2, data_args, params, cfg):
+    """Sample a full block of :data:`SAMPLE_BLOCK_STEPS` steps without masking.
+
+    Same draws as :func:`sample_block` with ``n_valid`` equal to the block width, but a
+    plain scan with no per-step conditional, so it runs at the speed of the single scan.
+    """
+    ld = bind_logdensity(ld2, data_args, wall=program.wall)
+    return _sample_body(program, state, block_keys, ld, params, cfg)
+
+
+def _is_traced(*trees) -> bool:
+    """True when any leaf of ``trees`` is a tracer, that is, the call sits under a transform."""
+    return any(isinstance(leaf, jax.core.Tracer) for leaf in jax.tree.leaves(trees))
+
+
+def _trim(draws, n_valid: int):
+    """Keep the first ``n_valid`` rows of every leaf of a block's draws."""
+    return jax.tree.map(lambda x: x[:n_valid], draws)
+
+
+def _sample_blocks(program, state, chain_keys, ld2, data_args, params, cfg) -> Draw:
+    """Run concrete keys as consecutive fixed-width blocks and join their valid draws.
+
+    Full blocks run the unmasked program; only a final partial block runs the masked one.
+    """
+    n_iter = chain_keys.shape[0]
+    parts = []
+    for start in range(0, n_iter, SAMPLE_BLOCK_STEPS):
+        stop = min(start + SAMPLE_BLOCK_STEPS, n_iter)
+        keys = jnp.asarray(chain_keys[start:stop])
+        if stop - start == SAMPLE_BLOCK_STEPS:
+            state, draws = sample_block_full(program, state, keys, ld2, data_args, params, cfg)
+        else:
+            padding = jnp.repeat(keys[-1:], SAMPLE_BLOCK_STEPS - keys.shape[0], axis=0)
+            block_keys = jnp.concatenate([keys, padding])
+            state, draws = sample_block(
+                program, state, block_keys, stop - start, ld2, data_args, params, cfg
+            )
+            draws = _trim(draws, stop - start)
+        parts.append(draws)
+    return jax.tree.map(lambda *xs: jnp.concatenate(xs), *parts)
+
+
 def sample_chain(program, state, chain_keys, ld2, data_args, params, cfg) -> Draw:
     """Sample from ``state`` with fixed adaptation and return the stacked draws.
+
+    Concrete inputs run as blocks of :data:`SAMPLE_BLOCK_STEPS` steps through one compiled
+    program, so the chain length does not recompile it. Traced inputs (under ``vmap`` or
+    ``jit``) run one scan of length ``n_iter``.
 
     Parameters
     ----------
@@ -757,8 +880,9 @@ def sample_chain(program, state, chain_keys, ld2, data_args, params, cfg) -> Dra
     Draw
         Positions, divergence flags and extras, each with leading axis ``n_iter``.
     """
-    ld = bind_logdensity(ld2, data_args, wall=program.wall)
-    return _sample_body(program, state, chain_keys, ld, params, cfg)
+    if chain_keys.shape[0] == 0 or _is_traced(state, chain_keys, params, data_args):
+        return _sample_scan(program, state, chain_keys, ld2, data_args, params, cfg)
+    return _sample_blocks(program, state, chain_keys, ld2, data_args, params, cfg)
 
 
 @functools.partial(jax.jit, static_argnums=(0, 1, 6, 8, 9))
@@ -826,7 +950,7 @@ def run_chain(
     if adaptation.ensemble:
         n_chains = chain_keys.shape[0]
         states = jax.tree.map(lambda leaf: leaf[:n_chains], state)
-        draws = jax.vmap(lambda s, k: _sample_body(program, s, k, ld, params, cfg))(
+        draws = jax.vmap(lambda s, k: _sample_body(program, s, k, ld, params, cfg)[1])(
             states, chain_keys
         )
         return draws, params
@@ -840,11 +964,11 @@ def run_chain(
         scale = start_scale(params[1] if adaptation.adapts_metric else None, chain_jitter)
         starts = jittered_starts(base, warmup_key, chain_keys.shape[0], scale)
         return run_jittered_chains(
-            lambda s, k: _sample_body(program, s, k, ld, params, cfg),
+            lambda s, k: _sample_body(program, s, k, ld, params, cfg)[1],
             lambda p: program.init(p, ld, init_key, cfg),
             starts,
             chain_keys,
         ), params
     if not program.starts_from_warmup:
         state = program.init(init_flat, ld, init_key, cfg)
-    return _sample_body(program, state, chain_keys, ld, params, cfg), params
+    return _sample_body(program, state, chain_keys, ld, params, cfg)[1], params

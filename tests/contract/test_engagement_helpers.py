@@ -86,7 +86,13 @@ def test_state_of_feature_precomp_is_engaged_when_the_top_up_is_live(
         ssp_data=synthetic_ssp_wide,
         observation=synthetic_tophat_obs,
         sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-        neb={"type": "cue", "all_params": Fixed(DEFAULT), "logU": Uniform(-4.0, -1.0)},
+        # the FeaturePrecomp table serves composite Cue only (#3573)
+        neb={
+            "type": "cue",
+            "all_params": Fixed(DEFAULT),
+            "logU": Uniform(-4.0, -1.0),
+            "ionizing_combine": "composite",
+        },
         redshift=Fixed(0.1),
         approx=(WavePrecomp(), FeaturePrecomp()),
     )

@@ -99,6 +99,10 @@ ALLOWLIST: dict[str, str] = {
         "catalog -> catalog floor; Fixed -> its value; free -> prior floor (no fixed value used "
         "for a runtime z)"
     ),
+    "components/nebular/nebular_grid_per_age.py::build_per_age_table": (
+        "a runtime redshift (free, catalog, or promoted) raises PrecomputeRefusal, so the fit "
+        "stays on the exact path; a fixed redshift builds the per-age table at its own z"
+    ),
     "components/stellar/component.py::StellarSEDComponent._spectrum_lut_families": (
         "a traced draw dispersion only skips the equality check against the table's build-time "
         "sigma_v; the pre-broadened table exists only for a fixed sigma_v (a free one leaves "

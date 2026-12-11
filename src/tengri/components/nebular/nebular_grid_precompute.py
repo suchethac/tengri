@@ -425,6 +425,47 @@ class NebularGridTable:
     #: Bandpass weight the table's band channels were integrated with (the observation's
     #: ``BandSpec.convention``); the runtime kernels read it, so build and apply agree.
     band_convention: FilterConvention | None = None
+    #: Cue ``cue_clamped_qh_share`` at the build's reference history (#3573). The grid fixes
+    #: the ionizing shape at build, so the published share is this constant: the build-time
+    #: reference history's share; the shape is fixed at build.
+    cue_clamped_qh_share: float | None = None
+    #: Per-age build (#3573, build only; ``None`` on every composite table). Every field below
+    #: is ``None`` unless the table is a per-age Cue table (``ionizing_combine='per_age'``).
+    #:
+    #: ``per_age_log_line_per_qh`` : ndarray, shape ``(*grid_dims, n_age, n_line)``, float32
+    #:     ``log10`` of each SSP age's line luminosity per ionizing photon of that age
+    #:     [erg/s per (photon/s)]; ``-inf`` where the age has no photon or the line is zero.
+    #: ``per_age_u`` : ndarray, shape ``(*grid_dims, n_age, 15)``, float32
+    #:     Per-age factor of the compression at ``per_age_rank`` (singular values folded in).
+    #: ``per_age_v`` : ndarray, shape ``(*grid_dims, 15, n_ch)``, float32
+    #:     Channel factor (the Q_H-mean scale folded in); ``(q @ u) @ v`` reconstructs
+    #:     ``q @ M`` for a per-age share vector ``q``.
+    #: ``per_age_columns`` : tuple of (name, start, stop)
+    #:     Column layout of ``M`` (the channels ``per_age_v`` reconstructs).
+    #: ``per_age_bytes`` : int
+    #:     Stored bytes of the per-age factors across the grid.
+    #: ``per_age_worst_error`` : float
+    #:     The build's worst relative departure over every node, channel group and probe
+    #:     history (dimensionless); the build refuses above 1e-3.
+    #: ``per_age_worst_where`` : str
+    #:     The node, channel group and probe that produced ``per_age_worst_error``.
+    per_age_log_line_per_qh: jnp.ndarray | None = None
+    per_age_u: jnp.ndarray | None = None
+    per_age_v: jnp.ndarray | None = None
+    per_age_columns: tuple | None = None
+    per_age_bytes: int | None = None
+    per_age_worst_error: float | None = None
+    per_age_worst_where: str | None = None
+    #: ``per_age_rank`` : int
+    #:     The smallest rank from the floor whose row and probe bounds both pass, and
+    #:     ``per_age_rank_cap`` : int, the largest rank the byte budget allows (the search ran
+    #:     to it). Both enter the compile signature and the engagement report.
+    per_age_rank: int | None = None
+    per_age_rank_cap: int | None = None
+    #: Per-age tables only: flux-weighted wavelength a sub-band chunk takes when it carries no
+    #: flux, observed and rest frame, shape ``(n_filter, K)`` [Angstrom]. Filter-only, so static.
+    per_age_subband_fallback_obs: jnp.ndarray | None = None
+    per_age_subband_fallback_rest: jnp.ndarray | None = None
 
     @property
     def serves_split_bands(self) -> bool:
@@ -452,10 +493,32 @@ class NebularGridTable:
     #: backend's ``trained_log_u`` (#3683); ``None`` when the backend declares none.
     trained_log_u: tuple | None = None
 
+    def _per_age_has(self, *names: str) -> bool:
+        """Whether a per-age table stores every named channel group (its column layout)."""
+        stored = {name for name, _, _ in self.per_age_columns or ()}
+        return set(names) <= stored
+
+    @property
+    def serves_bands(self) -> bool:
+        """Whether the grid serves the observed and rest-band photometry channels.
+
+        A per-age table serves them through its window (:func:`per_age_window`), so the
+        composite fields are read off its column layout instead.
+        """
+        if self.per_age_columns is not None:
+            return self._per_age_has("band_obs", "band_rest")
+        return self.log_phot_per_qh is not None and self.log_restband_per_qh is not None
+
     @property
     def serves_dust(self) -> bool:
         """True iff all seven dust-channel arrays (and, when the band photometry is
         split by redshift, the continuum chunk channels) are not None."""
+        if self.per_age_columns is not None:
+            return (
+                self._per_age_has("sub_obs", "sub_rest", "prod_obs", "prod_rest", "eb")
+                and self.eb_tau_a_grid is not None
+                and self.per_age_subband_fallback_obs is not None
+            )
         if self.serves_split_bands and self.cont_subband_frac is None:
             return False
         return all(
@@ -778,6 +841,33 @@ def _refuse_tabulated_metallicity(model):
     )
 
 
+def _is_per_age_cue(model) -> bool:
+    """Whether the model's nebular is Cue with ``ionizing_combine='per_age'``."""
+    backend = getattr(_nebular_component(model), "backend", None)
+    return getattr(backend, "ionizing_combine", "composite") == "per_age"
+
+
+def _refuse_non_composite_cue(model):
+    """Refuse a young/old Cue: its per-photon lines depend on the SFH.
+
+    The per-Q_H table assumes per-photon line output independent of the SFH. That holds
+    roughly for ``composite``; under ``young_old`` the split moves the per-photon lines with
+    the SFH. A ``per_age`` table keeps the SFH dependence per age (see
+    :func:`~tengri.components.nebular.nebular_grid_per_age.build_per_age_table`) and is not
+    refused here.
+    """
+    backend = getattr(_nebular_component(model), "backend", None)
+    combine = getattr(backend, "ionizing_combine", "composite")
+    if combine == "composite":
+        return
+    label = "per-age" if combine == "per_age" else combine
+    raise PrecomputeRefusal(
+        f"{label} Cue has no table; the exact path serves. Its per-photon line output "
+        "depends on the star formation history, which the per-Q_H table does not carry "
+        f"(ionizing_combine={combine!r})."
+    )
+
+
 # Shape probe (#3526). The per-Q_H table is built on a constant-SFR stand-in, and the
 # per-photon line luminosity depends on the ionizing spectrum, which depends on the
 # SFH: a quenched history's ionizing mix differs from the stand-in's. A tabulated SFH
@@ -962,14 +1052,15 @@ def _tabulated_sfh_twin(model):
 
     Raises
     ------
-    Exception
-        Whatever the build raises; the caller turns it into a refusal (#3526).
+    TengriError, ValueError, TypeError, NotImplementedError
+        The build's refusals of an unsupported configuration; the caller turns them into a
+        refusal (#3526). Any other exception is a bug and propagates.
     """
-    from tengri.forward.sed_model import SEDModel
+    from tengri.forward.sed_model import SEDModel, agn_lbol_probe_suspended
 
     groups = dict(model.to_dict())
     groups["sfh"] = {"type": "table"}
-    with warnings.catch_warnings():
+    with warnings.catch_warnings(), agn_lbol_probe_suspended():
         warnings.simplefilter("ignore")
         return SEDModel.build(ssp_data=model.ssp_data, observation=model.observation, **groups)
 
@@ -1358,6 +1449,71 @@ def reconstruction_amplitude_log10(log_nion, params) -> jnp.ndarray:
     return jnp.asarray(log_nion) + log_k
 
 
+def build_reference_params(model, ref_params: dict | None = None) -> tuple[dict, float]:
+    """The resolved reference parameters the nebular grid is evaluated at, and their redshift.
+
+    Parameters
+    ----------
+    model : SEDModel
+        The model whose spec supplies the sample and the Fixed values.
+    ref_params : dict, optional
+        Caller-supplied reference point (its ``redshift`` is honored); default a deterministic
+        sample of the spec.
+
+    Returns
+    -------
+    ref_params : dict
+        The resolved point, with the DIG mix and the reconstruction-scaled channels at zero.
+    ref_z : float
+        The reference redshift.
+    """
+    spec = model.spec
+    caller_z = None
+    if ref_params is None:
+        ref_params = dict(spec.sample(jax.random.PRNGKey(0)))
+    else:
+        ref_params = dict(ref_params)
+        caller_z = ref_params.get("redshift")
+    # spec.sample() (and any caller-supplied stand-in) is free-only (#2296):
+    # merge the spec's Fixed values in explicitly, so e.g. a Fixed redshift is
+    # actually present below rather than silently defaulting to 0.0.
+    ref_params = merge_fixed_params(spec, ref_params)
+    # The reference redshift is a documented convention, not a prior draw: the
+    # per-Q_H channels below are independent of it, and the band photometry is
+    # tabulated over redshift.
+    ref_z = caller_z if caller_z is not None else reference_redshift(model)
+    ref_params["redshift"] = ref_z
+    # A timing fraction converts to Gyr at ref_z, so the reference onset would differ
+    # between a catalog build (lower bound 0.01) and a plain one (0.1). Written in the
+    # z = 0 frame, it is the same absolute onset at every reference redshift (#2748).
+    ref_params = reference_timing_fracs(spec, ref_params, ref_z)
+    # A tabulated SFH declares no parameters, so `spec.sample` cannot produce
+    # its runtime arrays and the stellar component raises before the first row.
+    # This table is per-Q_H and so independent of the SFH that built it (#1718),
+    # which is why a stand-in serves: and why one already has to, since the
+    # whole grid is built at a single sampled SFH for parametric models too.
+    ref_params = {**reference_history_params(model, redshift=ref_z), **ref_params}
+    # The table stores ONE photoionization regime per node (pure HII, no DIG):
+    # DIG mixing happens at RECONSTRUCTION time via two lookups into this same
+    # table (dig.py's mix_dig_grid_reconstruction), not by baking a mix into
+    # the node itself. Each per-node build below calls model.predict_state /
+    # predict_line_fluxes on the ORIGINAL (not-yet-grid-attached) chain, which
+    # still applies the exact path's own DIG mix
+    # (mix_dig_emission/mix_dig_line_luminosities) whenever neb_dig_frac is
+    # nonzero -- and ref_params may carry the model's actual Fixed value
+    # (#2222 allows building a grid from a DIG-active model). A Python-literal
+    # 0.0 here makes that mix's own short-circuit fire during every node
+    # build, regardless of the reference model's disposition, so the stored
+    # per-Q_H value is always the undiluted HII term.
+    ref_params["neb_dig_frac"] = 0.0
+    # The table stores the emission of a nebula that reprocesses every ionizing
+    # photon; the escape and dust-destruction fractions rescale every channel by
+    # one scalar and are applied at reconstruction from the evaluation's values.
+    for _name in _RECONSTRUCTION_SCALED:
+        ref_params[_name] = 0.0
+    return ref_params, ref_z
+
+
 def precompute_nebular_grid(
     model,
     wavelengths,
@@ -1552,6 +1708,11 @@ def precompute_nebular_grid(
     )
 
     _refuse_tabulated_metallicity(model)
+    # A per-age Cue table carries the SFH dependence in its per-age rows (#3573); the
+    # composite and young/old splits are the ones a per-Q_H table can stand for.
+    per_age = _is_per_age_cue(model)
+    if not per_age:
+        _refuse_non_composite_cue(model)
 
     met_nodes = _ssp_met_nodes(model) if snap_met_to_ssp_nodes else None
 
@@ -1594,53 +1755,11 @@ def precompute_nebular_grid(
     # The precompute states its wavelength table's dtype once for the whole build (#3027,
     # #3184); the line-IGM seam does the same inside _line_igm_transmission.
     wavelengths = device_table(wavelengths)
-    caller_z = None
-    if ref_params is None:
-        ref_params = dict(spec.sample(jax.random.PRNGKey(0)))
-    else:
-        ref_params = dict(ref_params)
-        caller_z = ref_params.get("redshift")
-    # spec.sample() (and any caller-supplied stand-in) is free-only (#2296):
-    # merge the spec's Fixed values in explicitly, so e.g. a Fixed redshift is
-    # actually present below rather than silently defaulting to 0.0.
-    ref_params = merge_fixed_params(spec, ref_params)
-    # The reference redshift is a documented convention, not a prior draw: the
-    # per-Q_H channels below are independent of it, and the band photometry is
-    # tabulated over redshift.
-    ref_z = caller_z if caller_z is not None else reference_redshift(model)
-    ref_params["redshift"] = ref_z
-    # A timing fraction converts to Gyr at ref_z, so the reference onset would differ
-    # between a catalog build (lower bound 0.01) and a plain one (0.1). Written in the
-    # z = 0 frame, it is the same absolute onset at every reference redshift (#2748).
-    ref_params = reference_timing_fracs(spec, ref_params, ref_z)
-    # A tabulated SFH declares no parameters, so `spec.sample` cannot produce
-    # its runtime arrays and the stellar component raises before the first row.
-    # This table is per-Q_H and so independent of the SFH that built it (#1718),
-    # which is why a stand-in serves: and why one already has to, since the
-    # whole grid is built at a single sampled SFH for parametric models too.
-    ref_params = {**reference_history_params(model, redshift=ref_z), **ref_params}
-    # The table stores ONE photoionization regime per node (pure HII, no DIG):
-    # DIG mixing happens at RECONSTRUCTION time via two lookups into this same
-    # table (dig.py's mix_dig_grid_reconstruction), not by baking a mix into
-    # the node itself. Each per-node build below calls model.predict_state /
-    # predict_line_fluxes on the ORIGINAL (not-yet-grid-attached) chain, which
-    # still applies the exact path's own DIG mix
-    # (mix_dig_emission/mix_dig_line_luminosities) whenever neb_dig_frac is
-    # nonzero -- and ref_params may carry the model's actual Fixed value
-    # (#2222 allows building a grid from a DIG-active model). A Python-literal
-    # 0.0 here makes that mix's own short-circuit fire during every node
-    # build, regardless of the reference model's disposition, so the stored
-    # per-Q_H value is always the undiluted HII term.
-    ref_params["neb_dig_frac"] = 0.0
+    ref_params, ref_z = build_reference_params(model, ref_params)
     # A neb_logU that is not a grid axis is baked at the reference point, so hold it
     # the way the reader does (#3683): the table then sits at the trained edge.
     if trained_log_u is not None and "neb_logU" not in axis_names and "neb_logU" in ref_params:
         ref_params["neb_logU"] = straight_through_clip(ref_params["neb_logU"], *trained_log_u)
-    # The table stores the emission of a nebula that reprocesses every ionizing
-    # photon; the escape and dust-destruction fractions rescale every channel by
-    # one scalar and are applied at reconstruction from the evaluation's values.
-    for _name in _RECONSTRUCTION_SCALED:
-        ref_params[_name] = 0.0
     log10_ref_divisor = _log10_four_pi_dl2(ref_z)  # observed flux -> luminosity
     # Cancel the IGM transmission (#2520) the same way the line above cancels
     # the distance: each per-node probe below calls the model's own
@@ -1697,13 +1816,16 @@ def precompute_nebular_grid(
     # The table is built on the stand-in; a tabulated SFH is runtime data the build cannot
     # see, so the table is refused when a quenched history moves the per-photon lines past
     # the tolerance (#3526).
-    _refuse_ionizing_shape_drift(
-        model,
-        ref_params,
-        axes=axes,
-        axis_names=axis_names,
-        wavelengths=wavelengths,
-    )
+    # The per-age table carries the SFH dependence itself (its per-photon rows are per
+    # age), so the stand-in drift probe, which judges a single stand-in table, does not apply.
+    if not per_age:
+        _refuse_ionizing_shape_drift(
+            model,
+            ref_params,
+            axes=axes,
+            axis_names=axis_names,
+            wavelengths=wavelengths,
+        )
 
     def _params_at(point_values):
         """Resolved reference parameters with the grid axes set to ``point_values``."""
@@ -1845,23 +1967,42 @@ def precompute_nebular_grid(
             "band. Refusing to build a half-grid."
         )
 
-    def _in_chunks(fn, pts, n_out):
-        """Run the vmapped ``fn`` over ``pts`` in batches of ``_BUILD_CHUNK_NODES``.
+    def _in_chunks(fn, pts, n_out, chunk=_BUILD_CHUNK_NODES):
+        """Run the vmapped ``fn`` over ``pts`` in batches of ``chunk`` nodes.
 
         Each chunk is forced to completion before the next is dispatched. Without
         that, JAX's async dispatch queues every chunk and holds all their
         intermediates live anyway: which is the very thing chunking is for.
         """
         n = pts.shape[0]
-        if n <= _BUILD_CHUNK_NODES:
+        if n <= chunk:
             return fn(pts)
         parts = []
-        for i in range(0, n, _BUILD_CHUNK_NODES):
-            part = fn(pts[i : i + _BUILD_CHUNK_NODES])
+        for i in range(0, n, chunk):
+            part = fn(pts[i : i + chunk])
             parts.append(jax.block_until_ready(part))
         if n_out == 1:
             return jnp.concatenate(parts, axis=0)
         return tuple(jnp.concatenate([p[k] for p in parts], axis=0) for k in range(n_out))
+
+    if per_age:
+        from tengri.components.nebular.nebular_grid_per_age import build_per_age_table
+
+        return build_per_age_table(
+            model,
+            ref_params=ref_params,
+            ref_z=ref_z,
+            axes=axes,
+            axis_names=axis_names,
+            axis_kinds=axis_kinds,
+            pts=pts_arr,
+            wavelengths=wavelengths,
+            dust_component=dust_component,
+            eb_tau_grids=eb_tau_grids,
+            n_subbands=n_subbands,
+            chunk_runner=lambda fn, pts, n_out, chunk: _in_chunks(fn, pts, n_out, chunk),
+            trained_log_u=trained_log_u,
+        )
 
     want_split = has_phot and can_split
     split_all = None
@@ -1951,7 +2092,11 @@ def precompute_nebular_grid(
         convention=convention,
     )
 
+    ref_share = model.predict_state(ref_params, fixed_values={}).derived.get(
+        "cue_clamped_qh_share"
+    )
     return NebularGridTable(
+        cue_clamped_qh_share=None if ref_share is None else float(ref_share),
         axis_names=axis_names,
         axes=axes,
         log_line_per_qh=log_line,

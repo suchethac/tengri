@@ -46,10 +46,12 @@ from tengri.inference.backends.mcmc.chain_program import (
     GHMCConfig,
     HMCConfig,
     NUTSConfig,
+    _sample_scan,
     adapt_chain,
     bind_logdensity,
     divergence_record,
     run_chain,
+    sample_block,
     sample_chain,
 )
 from tests._jit_parity import _noise_floor
@@ -231,7 +233,7 @@ def test_run_chain_matches_raw_warmup_then_sampling(setup):
 
 
 def test_sampling_scan_ignores_the_adaptation_only_statics(setup):
-    """Two sampling configs that differ only in target acceptance share one compiled scan."""
+    """Two sampling configs that differ only in target acceptance share one compiled block."""
     init, _, keys, scales = setup
     step_size = jnp.asarray(0.5)
     inv_mass = scales**2
@@ -240,19 +242,19 @@ def test_sampling_scan_ignores_the_adaptation_only_statics(setup):
     retargeted = NUTSConfig(max_doublings=10, use_dense=False, target_accept_rate=0.9)
 
     sample_chain(NUTS, state, keys, _target, scales, (step_size, inv_mass), tuned.sampling())
-    size_before = sample_chain._cache_size()
+    size_before = sample_block._cache_size()
     sample_chain(NUTS, state, keys, _target, scales, (step_size, inv_mass), retargeted.sampling())
-    assert sample_chain._cache_size() == size_before
+    assert sample_block._cache_size() == size_before
 
 
 def test_sample_and_run_lower_to_the_same_control_flow(setup):
-    """The sampling entry lowers to the same while ops and lines as the raw scan."""
+    """The single sampling scan lowers to the same while ops and lines as the raw scan."""
     init, _, keys, scales = setup
     step_size = jnp.asarray(0.5)
     inv_mass = scales**2
     state = blackjax.mcmc.nuts.init(init, lambda p: _target(p, scales))
 
-    ours = sample_chain.lower(
+    ours = _sample_scan.lower(
         NUTS, state, keys, _target, scales, (step_size, inv_mass), CFG.sampling()
     )
     theirs = jax.jit(_raw_sampling_scan).lower(state, keys, scales, step_size, inv_mass)
@@ -892,6 +894,11 @@ def test_ghmc_compile_warms_the_window_and_run_samples_with_meads():
         entry.adaptation_for(_RESOLVED_KWARGS, path="sample")
 
 
+def _sampling_cache_sizes():
+    """Compiled-entry counts of the adaptation, the concrete sampling block and the traced scan."""
+    return (adapt_chain._cache_size(), sample_block._cache_size(), _sample_scan._cache_size())
+
+
 @pytest.mark.parametrize("method", ["mcmc_nuts", "mcmc_hmc", "mcmc_dynamic_hmc", "mcmc_mala"])
 def test_compile_warms_the_programs_run_then_hits(method):
     """A run() after compile() adds no adaptation or sampling compilation."""
@@ -904,9 +911,9 @@ def test_compile_warms_the_programs_run_then_hits(method):
         n_mcmc_samples=20,
         verbose=False,
     )
-    sizes = (adapt_chain._cache_size(), sample_chain._cache_size())
+    sizes = _sampling_cache_sizes()
     fitter.run(method, key=jax.random.PRNGKey(0), n_warmup=20, n_burnin=20, n_samples=20)
-    assert (adapt_chain._cache_size(), sample_chain._cache_size()) == sizes
+    assert _sampling_cache_sizes() == sizes
 
 
 def test_dynamic_hmc_compile_warms_the_policy_run_adapts_under_a_dense_basis_spec(monkeypatch):
@@ -927,11 +934,11 @@ def test_dynamic_hmc_compile_warms_the_policy_run_adapts_under_a_dense_basis_spe
         n_mcmc_samples=20,
         verbose=False,
     )
-    sizes = (adapt_chain._cache_size(), sample_chain._cache_size())
+    sizes = _sampling_cache_sizes()
     fitter.run(
         "mcmc_dynamic_hmc", key=jax.random.PRNGKey(0), n_warmup=20, n_burnin=20, n_samples=20
     )
-    assert (adapt_chain._cache_size(), sample_chain._cache_size()) == sizes
+    assert _sampling_cache_sizes() == sizes
 
 
 def test_compile_refuses_a_registered_method_without_a_program_by_name():

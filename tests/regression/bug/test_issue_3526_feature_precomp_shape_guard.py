@@ -62,6 +62,11 @@ def phot_and_line_obs():
 
 
 def _build(ssp, obs, *, approx, sfh=None):
+    """Cue pinned to composite: the shape-sensitive table these guards exist for.
+
+    The per-age table reads the SFH per age and never refuses a tabulated history, so
+    the composite pin keeps the refusal under test (see the per-age test in #1718).
+    """
     from tengri import DEFAULT, SEDModel
     from tengri.parameters.priors import Fixed, Uniform
 
@@ -76,6 +81,7 @@ def _build(ssp, obs, *, approx, sfh=None):
             met={"logzsol": Uniform(-2.0, 0.4)},
             neb={
                 "type": "cue",
+                "ionizing_combine": "composite",
                 "all_params": Fixed(DEFAULT),
                 "logU": Uniform(-4.0, -1.0),
                 "logZ_gas": Uniform(-1.5, 0.3),
@@ -348,3 +354,36 @@ def test_a_free_amplitude_only_sfh_builds_with_feature_precomp_on_the_mist_defau
             "age_gyr": 5.0,
         },
     )
+
+
+def test_per_age_cue_builds_its_table_on_a_tabulated_sfh(phot_and_line_obs):
+    """Per-age Cue reads the SFH per age, so a tabulated history builds its table.
+
+    One axis left (neb_logU): met and logZ_gas are fixed, so the build is small.
+    """
+    import tengri
+    from tengri import DEFAULT, FeaturePrecomp, SEDModel, WavePrecomp
+    from tengri.parameters.priors import Fixed, Uniform
+
+    obs, _ = phot_and_line_obs
+    model = SEDModel.build(
+        tengri.load_ssp("fsps_prsc_miles_chabrier"),
+        observation=obs,
+        sfh={"type": "table"},
+        met={"logzsol": Fixed(-0.3)},
+        neb={
+            "type": "cue",
+            "ionizing_combine": "per_age",
+            "all_params": Fixed(DEFAULT),
+            "logU": Uniform(-4.0, -1.0),
+            "logZ_gas": Fixed(-0.2),
+        },
+        dust_attenuation={
+            "law": "power_law",
+            "type": "two_component",
+            "all_params": Fixed(DEFAULT),
+        },
+        redshift=Fixed(0.1),
+        approx=(WavePrecomp(), FeaturePrecomp()),
+    )
+    assert model.approx.feature_precomp
