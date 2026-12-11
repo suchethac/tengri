@@ -766,7 +766,8 @@ class TestXRayGroupBitEquality:
         assert all(28.0 <= np.log10(v) <= 33.0 for v in l_2500), l_2500
         expected = (l_2500[1] / l_2500[0]) ** (1.0 - 0.137 / 0.3838)
         measured = float(state_to_xray_quantities(raised).l_x_agn) / float(xray_qty.l_x_agn)
-        assert measured == pytest.approx(expected, rel=1e-9)
+        # Measured 2.2e-15 relative on the shared runner: round-off, so the 1e-12 floor.
+        assert measured == pytest.approx(expected, rel=1e-12)
 
 
 class TestLinesGroupNaNBehavior:
