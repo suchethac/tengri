@@ -70,6 +70,9 @@ NODE_RTOL = 1e-8
 #: three midpoints. So this bound documents a pre-existing property of the
 #: energy-balance LUT rather than anything this change introduced, and it is
 #: tracked separately. Asserting it here keeps it from growing unnoticed.
+#:
+#: The bound is 1.5 x the measured maximum (6.4e-2) = 0.096, rounded up to one
+#: significant digit: 0.10.
 INTERP_RTOL = 0.10
 
 
@@ -138,16 +141,7 @@ def test_the_lut_agrees_with_the_exact_integral_at_its_nodes(single_screen_pair)
         "the control arm also built the LUT, so this compares a path with itself"
     )
 
-    base = dict(lut_model.spec.sample(jax.random.PRNGKey(0)))
-    worst, worst_tau = 0.0, None
-    for tau_v in nodes:
-        p = dict(base)
-        p["dust_tau_v"] = np.float64(tau_v)
-        a = np.asarray(lut_model.predict_photometry(p))
-        b = np.asarray(exact_model.predict_photometry(p))
-        rel = float(np.max(np.abs(a - b) / np.maximum(np.abs(b), 1e-300)))
-        if rel > worst:
-            worst, worst_tau = rel, float(tau_v)
+    worst, worst_tau = _worst_at_nodes(lut_model, exact_model)
 
     assert worst < NODE_RTOL, (
         f"at a LUT node the interpolation is exact, so this is the mapping "
@@ -273,12 +267,30 @@ def _with_neb(ssp, neb, redshift=Z_FIXED, law="calzetti"):
     )
 
 
+def _worst_at_nodes(on, off):
+    """Max relative photometry difference of two models over the LUT's own nodes.
+
+    Returns ``(worst, tau_v)``, the worst error and the node where it occurs.
+    """
+    nodes = np.asarray(on._energy_balance_lut_cache.tau_diff_grid)
+    base = dict(on.spec.sample(jax.random.PRNGKey(0)))
+    worst, worst_tau = 0.0, None
+    for tau_v in nodes:
+        p = dict(base)
+        p["dust_tau_v"] = np.float64(tau_v)
+        a = np.asarray(on.predict_photometry(p))
+        b = np.asarray(off.predict_photometry(p))
+        rel = float(np.max(np.abs(a - b) / np.maximum(np.abs(b), 1e-300)))
+        if rel > worst:
+            worst, worst_tau = rel, float(tau_v)
+    return worst, worst_tau
+
+
 def _worst_node_error(ssp, monkeypatch, **kw):
-    """Max relative photometry difference over the LUT's own nodes."""
+    """Max relative photometry difference over the LUT's own nodes, LUT arm vs control arm."""
     on = _with_neb(ssp, **kw)
     if on._energy_balance_lut_cache is None:
         return None  # declined
-    nodes = np.asarray(on._energy_balance_lut_cache.tau_diff_grid)
     monkeypatch.setattr(
         SEDModel,
         "_EB_ATTEN_FREE_OK",
@@ -286,14 +298,7 @@ def _worst_node_error(ssp, monkeypatch, **kw):
     )
     off = _with_neb(ssp, **kw)
     assert off._energy_balance_lut_cache is None, "control arm kept the LUT"
-    base = dict(on.spec.sample(jax.random.PRNGKey(0)))
-    worst = 0.0
-    for tau_v in nodes:
-        p = dict(base)
-        p["dust_tau_v"] = np.float64(tau_v)
-        a = np.asarray(on.predict_photometry(p))
-        b = np.asarray(off.predict_photometry(p))
-        worst = max(worst, float(np.max(np.abs(a - b) / np.maximum(np.abs(b), 1e-300))))
+    worst, _ = _worst_at_nodes(on, off)
     return worst
 
 
