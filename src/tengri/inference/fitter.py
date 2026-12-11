@@ -2632,7 +2632,8 @@ class Fitter:
         self._compilation_lock = threading.Lock()
         self._compilation_thread: threading.Thread | None = None
         self._start_background_compilation()
-        self._constructed = True
+        # Construction is done: a deferred table now settles on the first model read.
+        self._per_age_declined = False
 
     def __repr__(self) -> str:
         """One-line summary of how this fitter is configured."""
@@ -2993,10 +2994,13 @@ class Fitter:
     def model(self):
         """The fit's model. The first read after construction settles a deferred per-age table.
 
-        Reads inside ``run()`` before its gate do not settle (``_settle_allowed``), so the gate
-        decides. Construction, ``repr`` and pickling read the stored model without settling.
+        Construction, ``repr`` and pickling read the stored model without settling. Inside
+        ``run()`` the flag ``_per_age_declined`` is set until the gate decides, so the gate
+        alone decides a run.
         """
-        if getattr(self, "_constructed", False) and getattr(self, "_settle_allowed", True):
+        if getattr(self, "_per_age_deferred", False) and not getattr(
+            self, "_per_age_declined", False
+        ):
             self._settle_per_age_table()
         return self._model_store
 
@@ -3007,18 +3011,13 @@ class Fitter:
     def _settle_per_age_table(self) -> None:
         """Attach a deferred per-age table by the ``auto`` policy, unless a run declined it.
 
-        Likelihood, gradient, prewarm and cache accessors evaluate ``self.model`` outside
-        ``run()``. They attach the table, as main's auto policy did at construction, rather than
-        silently run the exact path. A run that declined the table keeps it exact, with the
-        decline recorded.
+        Works on the stored model only, and clears the deferred flag first, so no property read
+        inside this method can re-enter it.
         """
-        if getattr(self, "_per_age_deferred", False) and not getattr(
-            self, "_per_age_declined", False
-        ):
-            source = self._model_store
-            self.model = self._resolve_fit_approx(source, "auto")
-            self._pre_approx_model = source if self.model is not source else None
-            self._per_age_deferred = False
+        self._per_age_deferred = False
+        source = self._model_store
+        self._model_store = self._resolve_fit_approx(source, "auto")
+        self._pre_approx_model = source if self._model_store is not source else None
 
     def _decide_per_age_table(self, method: str, kwargs: Mapping) -> bool:
         """Build the deferred per-age table when this fit's evaluations repay it; else decline.
@@ -3082,6 +3081,7 @@ class Fitter:
             # The per-age table is built eagerly, so it waits for run(), which knows the
             # sampler's evaluation count (see _per_age_evaluations). Until then: exact.
             self._per_age_deferred = True
+            self._per_age_declined = True  # cleared at the end of __init__
             return model
         if isinstance(approx, str):  # "auto"
             has = getattr(model, "_has_modern_approx", None)
@@ -4723,7 +4723,10 @@ class Fitter:
 
         >>> result = fitter.run("auto")  # NUTS if D≤20, VI if D>20
         """
-        self._settle_allowed = False
+        # A deferred fit's model is read only after the gate below decides it. If run() raises
+        # before the gate, the fit stays exact until the next run (fails safe, never silent).
+        if getattr(self, "_per_age_deferred", False):
+            self._per_age_declined = True
         if key is None:
             key = jax.random.PRNGKey(42)
 
@@ -4870,7 +4873,6 @@ class Fitter:
         if getattr(self, "_per_age_deferred", False):
             self._decide_per_age_table(method, kwargs)
 
-        self._settle_allowed = True
         # Strip any stale vi_flavor kwarg that callers may pass (no longer used)
         kwargs.pop("vi_flavor", None)
 

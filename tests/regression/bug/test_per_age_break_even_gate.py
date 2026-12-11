@@ -153,3 +153,30 @@ def test_plain_mcmc_defaults_are_the_sampler_defaults_and_build_the_photometry_t
     assert fitter_module._per_age_evaluations("mcmc_nuts", merged) == 1 * 1500 * 8
     assert fitter._decide_per_age_table("mcmc_nuts", merged)
     assert getattr(fitter.model, "_nebular_grid_table", None) is not None
+
+
+def test_first_model_read_before_run_settles_the_deferred_table(ssp):
+    """A deferred fitter's first model read attaches the table; no re-entry, no RecursionError."""
+    model = _per_age_model(ssp, _UGRIZ)
+    ref = dict(model.spec.sample(jax.random.PRNGKey(0)))
+    pred = np.asarray(model.predict_photometry(ref))
+    fitter = Fitter(model, pred * 1.1, np.abs(pred) * 0.1, data_type="photometry")
+    assert fitter._per_age_deferred
+    assert getattr(fitter.model, "_nebular_grid_table", None) is not None
+    assert not fitter._per_age_deferred
+
+
+def test_run_that_raises_before_the_gate_stays_exact_until_the_next_run(ssp):
+    """Behaviour chosen: an unknown method raises before the gate; the fitter stays exact (no
+    table built, no silent attach) and stays deferred, so the next run decides."""
+    from tengri.config.exceptions import ParameterError
+
+    model = _per_age_model(ssp, _UGRIZ)
+    ref = dict(model.spec.sample(jax.random.PRNGKey(0)))
+    pred = np.asarray(model.predict_photometry(ref))
+    fitter = Fitter(model, pred * 1.1, np.abs(pred) * 0.1, data_type="photometry")
+    with pytest.raises(ParameterError):
+        fitter.run("bogus")
+    assert fitter._per_age_deferred
+    assert fitter._per_age_declined
+    assert getattr(fitter.model, "_nebular_grid_table", None) is None
