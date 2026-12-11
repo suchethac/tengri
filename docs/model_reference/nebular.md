@@ -73,7 +73,7 @@ For a single power law $f_\nu \propto \nu^{\alpha_{\rm pl}}$ (as used for AGN; {
 
 Five additional parameters describe the photoionized gas:
 
-- $\log U \in [-5, 0]$ (declared prior; Cue was trained on $[-4, -1]$): ionization parameter at the illuminated face of the cloud, at $R = 10^{19}$ cm (Cue's default); the HII and DIG gas values are held inside $[-4, -1]$ by one straight-through clamp, published as `neb_logU_clamped` and `neb_dig_clamped_frac`.
+- $\log U$: ionization parameter at the illuminated face of the cloud, at $R = 10^{19}$ cm (Cue's default). The registry declares the default $-3$ and the free prior $\log U \in [-5, 0]$ for the generic parameter; Cue was trained on $\log U \in [-4, -1]$, and its HII and DIG gas values are held inside that range by one straight-through clamp, published as `neb_logU_clamped` and `neb_dig_clamped_frac`.
 
 - $\log n_{\rm H} \in [1, 4]$: hydrogen number density ($\mathrm{cm}^{-3}$).
 
