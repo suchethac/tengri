@@ -21,7 +21,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from tengri import Fixed
+from tengri import DEFAULT, Fixed
 from tests._bounds import assert_non_negative
 from tests._grad_parity import assert_grad_matches_fd
 from tests._jit_parity import assert_jit_matches_eager
@@ -101,18 +101,14 @@ def test_fritz_grid_shape(fritz_grid_path: Path) -> None:
 @pytest.mark.contract
 def test_fritz_create_from_grid(fritz_grid_path: Path) -> None:
     """create_fritz_from_grid returns a callable."""
-    from tengri.components.agn.fritz import create_fritz_from_grid
-
-    fritz_fn = create_fritz_from_grid(str(fritz_grid_path))
+    fritz_fn = _fritz_engine(str(fritz_grid_path))
     assert callable(fritz_fn)
 
 
 @pytest.mark.contract
 def test_fritz_analytic_basic(fritz_grid_path: Path, wavelength_aa: jnp.ndarray) -> None:
     """fritz_analytic returns finite positive output."""
-    from tengri.components.agn.fritz import create_fritz_from_grid
-
-    fritz_fn = create_fritz_from_grid(str(fritz_grid_path))
+    fritz_fn = _fritz_engine(str(fritz_grid_path))
     L_nu = fritz_fn(
         wavelength_aa,
         agn_log_lbol=10.42,
@@ -140,9 +136,8 @@ def test_fritz_torus_frac_normalization(fritz_grid_path: Path, wavelength_aa: jn
     import h5py
 
     from tengri.components.agn._phys import wavelength_to_nu
-    from tengri.components.agn.fritz import create_fritz_from_grid
 
-    fritz_fn = create_fritz_from_grid(str(fritz_grid_path))
+    fritz_fn = _fritz_engine(str(fritz_grid_path))
 
     # The template carries power out to the far infrared, past the standard 100 um
     # grid, and the normalization is the template's whole power: integrate over a
@@ -452,9 +447,7 @@ def test_fritz_refuses_the_opening_angle_beyond_the_grid(
 @pytest.mark.contract
 def test_fritz_jit_compiles(fritz_grid_path: Path, wavelength_aa: jnp.ndarray) -> None:
     """fritz_analytic is JIT-compatible."""
-    from tengri.components.agn.fritz import create_fritz_from_grid
-
-    fritz_fn = create_fritz_from_grid(str(fritz_grid_path))
+    fritz_fn = _fritz_engine(str(fritz_grid_path))
 
     L_nu = assert_jit_matches_eager(
         fritz_fn,
@@ -521,19 +514,52 @@ def test_fritz_torus_block_callable(fritz_grid_path: Path, wavelength_aa: jnp.nd
 def test_fritz_in_seds_model_build(
     fritz_grid_path: Path, synthetic_ssp_wide, synthetic_tophat_obs
 ) -> None:
-    """Fritz torus is reachable through ``SEDModel.build`` and the built model
-    predicts a finite SED. Uses the synthetic SSP fixture so this runs on CI
-    without the gitignored real SSP grids (#613)."""
+    """Fritz torus is reachable through ``SEDModel.build``; the built model predicts
+    finite, positive photometry, and the torus changes it in the infrared bands.
+    Uses the synthetic SSP fixture so this runs on CI without the gitignored
+    real SSP grids (#613)."""
     from tengri import SEDModel
+    from tengri.observation import Observation, Photometry
+    from tengri.observation.photometry import FilterCurve
+
+    # Three infrared top-hats (2, 5 and 10 um); the optical fixture cannot see the torus.
+    def _tophat(center, frac=0.16, n=40):
+        wave = jnp.linspace(center * (1.0 - frac), center * (1.0 + frac), n)
+        trans = jnp.sin(jnp.linspace(0.0, jnp.pi, n)) * 0.6
+        return FilterCurve(wave=wave, trans=trans, name=f"ir{int(center)}")
+
+    obs_ir = Observation(photometry=Photometry(filters=tuple(_tophat(c) for c in (2e4, 5e4, 1e5))))
 
     # A disc must be active for the composable runner's normalization chain to
     # be physically meaningful; the Fritz torus itself self-normalizes off
     # agn_log_lbol × agn_torus_frac.
-    model = SEDModel.build(
-        ssp_data=synthetic_ssp_wide,
-        observation=synthetic_tophat_obs,
-        agn={"disc": {"type": "skirtor"}, "torus": {"type": "fritz"}},
-        redshift=Fixed(0.1),
-    )
+    # SFH and metallicity are pinned so the two builds differ only in the torus. A 1 Msun
+    # galaxy keeps the stars out of the IR bands, so the AGN sets the photometry there.
+    def _build(torus_type):
+        return SEDModel.build(
+            ssp_data=synthetic_ssp_wide,
+            observation=obs_ir,
+            sfh={"type": "dpl", "all_params": Fixed(DEFAULT), "log_total_mass": 0.0},
+            met={"all_params": Fixed(DEFAULT)},
+            agn={
+                "disc": {"type": "skirtor"},
+                "torus": {"type": torus_type},
+                "agn_log_lbol": Fixed(12.0),
+                "all_params": Fixed(DEFAULT),
+            },
+            redshift=Fixed(0.1),
+        )
+
+    model = _build("fritz")
     assert model is not None
     assert "fritz" in str(model.spec.to_groups()["agn"])
+
+    phot = np.asarray(model.predict_photometry({}))
+    assert phot.shape == (3,)
+    assert np.all(np.isfinite(phot)), f"non-finite photometry: {phot}"
+    assert np.all(phot > 0.0), f"non-positive photometry: {phot}"
+
+    # The same build without the torus: the torus must move at least one IR band.
+    bare = np.asarray(_build("none").predict_photometry({}))
+    rel = np.abs(phot - bare) / bare
+    assert np.max(rel) > 1e-3, f"torus leaves every IR band unchanged: rel={rel}"
