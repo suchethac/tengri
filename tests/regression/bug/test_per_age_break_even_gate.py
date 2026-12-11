@@ -196,3 +196,14 @@ def test_feature_precomp_that_cannot_pay_records_its_decline(ssp, monkeypatch):
     assert out is model
     reasons = [str(getattr(d, "reason", "")) for d in model._band_tables["approx"].values()]
     assert any("cannot pay" in r for r in reasons), reasons
+
+
+def test_auto_keeps_a_nebular_grid_the_user_attached(ssp):
+    """``approx='auto'`` keeps the user's grid, not a default-size one (#3573)."""
+    from tests.components.nebular.test_nebular_grid_per_age_read import _HISTORIES, _model
+    from tests.contract.test_feature_precomp_api import BANDS, _line_data, _line_waves
+
+    m = _model(ssp, _HISTORIES["constant"], bands=BANDS, line_fluxes=_line_data())
+    m.enable_fast_nebular(_line_waves(), n_grid=3)
+    fitter = Fitter(m, np.ones(len(BANDS)), np.ones(len(BANDS)), approx="auto")
+    assert [len(a) for a in fitter.model._nebular_grid_table.axes] == [10, 3, 3]

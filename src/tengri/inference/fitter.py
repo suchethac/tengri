@@ -3031,6 +3031,10 @@ class Fitter:
         source = self._model_store
         self._model_store = self._resolve_fit_approx(source, "auto")
         self._pre_approx_model = source if self._model_store is not source else None
+        # The data args carry the template of the model they were built from: rebuild them
+        # from the settled model, so the loss never pairs a stale template with a new table.
+        if self._model_store is not source and hasattr(self, "_data_args"):
+            self._data_args = self._build_data_args(self._model_store)
 
     def _decide_per_age_table(self, method: str, kwargs: Mapping) -> bool:
         """Build the deferred per-age table when this fit's evaluations repay it; else decline.
@@ -3097,6 +3101,10 @@ class Fitter:
             self._per_age_declined = True  # cleared at the end of __init__
             return model
         if isinstance(approx, str):  # "auto"
+            # A nebular grid the user attached with enable_fast_nebular is an explicit
+            # setting: auto keeps it rather than building and swapping in the default grid.
+            if getattr(model, "_nebular_grid_table", None) is not None:
+                return model
             has = getattr(model, "_has_modern_approx", None)
             if callable(has) and has():
                 # Respect the build-time approx, but do not let it suppress the

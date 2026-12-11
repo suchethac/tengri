@@ -996,6 +996,16 @@ class NebularSEDComponent(TemplateThreading):
                 grid, params, state, neb_logU=common_kwargs["neb_logU"]
             )
             if grid_arrays is not None:
+                # The template arrays and the grid's axes must come from one table: a mismatch
+                # would read a window of one table's arrays with another table's stencil.
+                if "per_age_u" in grid_arrays and grid is not None:
+                    dims = tuple(grid_arrays["per_age_u"].shape[:-2])
+                    axes = tuple(len(a) for a in grid.axes)
+                    if dims != axes:
+                        raise ValueError(
+                            f"nebular grid template arrays have grid dims {dims} but the "
+                            f"chain's grid_table has axes {axes}: they come from different tables"
+                        )
                 grid = replace(grid, **grid_arrays)
             # A per-age table is read through the history-weighted window of each point
             # (``shares`` None for a composite table: its readers run unchanged).
