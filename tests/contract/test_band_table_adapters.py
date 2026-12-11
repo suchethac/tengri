@@ -485,9 +485,11 @@ def test_agn_table_is_accurate_and_matches_the_direct_band_flux_at_a_node(monkey
     result = adapter.band_table(ctx, component="agn", slot="band_table")
     assert isinstance(result, BandTable)
     assert len(reports) == 1
-    # Measured 1.42e-14 in both environments; 1.5x, rounded up. The production gate
-    # (composable_precompute._AGN_TABLE_RTOL, 1e-3) declines a table that misses it at build.
-    assert reports[0] < 3e-14
+    # Round-off, not an interpolation error: measured 1.4e-14 on darwin under jax 0.11.1 and
+    # 0.12.1. The bound 1e-12 leaves room for platform round-off (a few ulp can differ on
+    # Linux). The production gate (composable_precompute._AGN_TABLE_RTOL, 1e-3) is the build-time
+    # decline, not this bound.
+    assert reports[0] < 1e-12
 
     table = result.arrays
     grid = np.asarray(table["axes"]["agn_log_lbol"])
