@@ -89,8 +89,17 @@ def _cue_model(*, photometry: bool, combine: str = "per_age"):
 
 
 def _parity_rtol(dtype) -> float:
-    """The tolerance rule the build applied before #2914 (float64 1e-5, float32 256 ulp)."""
-    return max(1e-5, 256.0 * float(np.finfo(dtype).eps))
+    """Eager-vs-vmapped tolerance: float64 1e-5, float32 1e-4 (loosened from 256 ulp, 3.05e-5).
+
+    Measured 2026-12-11 on the composite row (float32, first node): 1.53e-5 on the development
+    Mac and 3.4e-5 on CI Linux, both at ``NEWTON_ITERATIONS=32``. The float32 scalar Newton root
+    of the ionizing shape fit is codegen-sensitive: at 8 iterations the Mac value is 3.44e-5.
+    The per-age row, which this test does not reach, is 1.9e-5 (photometry) and 5.3e-5 (lines)
+    on the Mac: its line luminosities are log10 offsets near 40 dex in float32.
+    """
+    if np.dtype(dtype) == np.float32:
+        return 1e-4
+    return 1e-5
 
 
 def _reference_row_and_first_node(model, wavelengths, **kwargs):

@@ -47,7 +47,7 @@ import logging
 import threading
 import time
 import weakref
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from tengri.inference._backend_registry import DEFAULT_METHOD
@@ -1974,6 +1974,37 @@ def _refuse_uncovered_bands(model, data, noise, presence, data_type=None, redshi
         )
 
 
+#: Measured 2026-12-11: the per-age FeaturePrecomp table builds in 374.8 s on the default
+#: grid, and a Cue likelihood evaluation takes 2.7 ms with it against 11.2 ms exact (value and
+#: gradient). Break-even = 374.8 s / 8.5 ms, about 44,100 evaluations.
+_PER_AGE_BREAK_EVEN_EVALS = 44_100
+#: Shortcut: mean gradient evaluations per NUTS draw. Verify against the measured tree depth
+#: before relying on the gate close to the break-even.
+_NUTS_EVALS_PER_DRAW = 8
+
+
+def _is_per_age_cue(model) -> bool:
+    """Whether the model's nebular component is Cue in ``per_age`` mode."""
+    from tengri.components.nebular.nebular_grid_precompute import _nebular_component
+
+    backend = getattr(_nebular_component(model), "backend", None)
+    return getattr(backend, "ionizing_combine", None) == "per_age"
+
+
+def _per_age_evaluations(method: str, kwargs: Mapping) -> int:
+    """Likelihood evaluations a fit makes, from its sampler settings.
+
+    Only an MCMC sampler makes enough evaluations: its count is chains x (warmup + samples)
+    x :data:`_NUTS_EVALS_PER_DRAW`. Optimizers, Laplace, VI and nested sampling count as zero
+    and decline the per-age table.
+    """
+    if not method.startswith("mcmc"):
+        return 0
+    chains = int(kwargs.get("n_chains") or 1)
+    draws = int(kwargs.get("n_warmup", 0)) + int(kwargs.get("n_samples", 0))
+    return chains * draws * _NUTS_EVALS_PER_DRAW
+
+
 class Fitter:
     """Inference engine for differentiable SED fitting with flexible method dispatch.
 
@@ -2365,7 +2396,7 @@ class Fitter:
         # references this fit model. ``approx=None`` forces the exact
         # wave-grid path; an explicit config (or tuple) overrides. Spec:
         # docs/internal/specs/2026-07-15-fit-precomp-default-design.md.
-        self.model = self._resolve_fit_approx(model, approx)
+        self.model = self._resolve_fit_approx(model, approx, defer_per_age=True)
         # For the #1671 bias advisory in run(): when resolution produced a LUT
         # clone, the caller's un-resolved object is the exact reference. When
         # the caller built the LUT into the model themselves there is no exact
@@ -2892,7 +2923,7 @@ class Fitter:
         )
         return model if topped_up is None else topped_up
 
-    def _resolve_fit_approx(self, model: Any, approx):
+    def _resolve_fit_approx(self, model: Any, approx, *, defer_per_age: bool = False):
         """Select the fit-time forward model per the ``approx`` policy.
 
         - ``"auto"`` (default): route the fit through the precompute LUT chosen
@@ -2925,6 +2956,11 @@ class Fitter:
             )
         with_approx = getattr(model, "with_approx", None)
         if not callable(with_approx):
+            return model
+        if defer_per_age and approx == "auto" and _is_per_age_cue(model):
+            # The per-age table is built eagerly, so it waits for run(), which knows the
+            # sampler's evaluation count (see _per_age_evaluations). Until then: exact.
+            self._per_age_deferred = True
             return model
         if isinstance(approx, str):  # "auto"
             has = getattr(model, "_has_modern_approx", None)
@@ -4701,6 +4737,25 @@ class Fitter:
         except (ImportError, FileNotFoundError, OSError):
             # Config file unavailable or unreadable, skip defaults merge
             pass
+
+        # Per-age auto table (deferred from construction): build it only when this fit makes
+        # enough likelihood evaluations to repay the build; otherwise the exact path serves
+        # the fit and the decline is recorded with its count.
+        if getattr(self, "_per_age_deferred", False):
+            evals = _per_age_evaluations(method, kwargs)
+            if evals >= _PER_AGE_BREAK_EVEN_EVALS:
+                source = self.model
+                self.model = self._resolve_fit_approx(source, "auto")
+                self._pre_approx_model = source if self.model is not source else None
+                self._per_age_deferred = False
+            else:
+                self.model.record_decline(
+                    "approx",
+                    "feature_precomp",
+                    f"per-age table not built: this fit makes {evals} likelihood evaluations, "
+                    f"below the {_PER_AGE_BREAK_EVEN_EVALS} break-even (table build 374.8 s at "
+                    "8.5 ms saved per evaluation); the exact path serves it",
+                )
 
         # Strip any stale vi_flavor kwarg that callers may pass (no longer used)
         kwargs.pop("vi_flavor", None)
