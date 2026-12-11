@@ -154,6 +154,28 @@ ALLOWLIST: dict[str, str] = {
         "traced model grid -> every cell in the window, the exact general path; the static "
         "window width is only an optimization for a concrete grid (#3512)"
     ),
+    "observation/spectrum.py::_point_lsf_closed_form": (
+        "the dispersion is read at the model nodes unless it is a concrete zero; a traced "
+        "value takes the read and is gated to the input where it is not positive"
+    ),
+    "observation/spectrum.py::compute_spectrum_lattice_lsf": (
+        "with an IGM a concrete zero dispersion multiplies the model at its nodes; a traced "
+        "value takes the lattice order sigma_v, IGM, instrument (equal at zero)"
+    ),
+    "observation/spectrum.py::point_lattice_span": (
+        "a traced redshift with no window -> a lattice of static cell count whose origin "
+        "follows the redshift; a traced pixel grid with no window returns None and point "
+        "mode reads in closed form (the flux-conserving read raises)"
+    ),
+    "forward/sed_model.py::SEDModel._spectrum_table_z_range": (
+        "a redshift that is a runtime input -> the range of the table configuration or of "
+        "the prior bounds (catalog range); only a redshift fixed at build gives its one value"
+    ),
+    "forward/sed_model.py::SEDModel._require_redshift_in_spectrum_table": (
+        "a traced redshift cannot be compared with the table's range and is not checked "
+        "here; the catalog entry point checks its redshifts before tracing, and the decline "
+        "rule keeps a prior wider than the table's range off the table"
+    ),
     "observation/spectrum.py::_concrete_z_range": (
         "traced redshift with no static window -> ValueError at build naming the fix (a fixed "
         "redshift or finite prior bounds); never a lattice spanned from a guessed z (#3436)"

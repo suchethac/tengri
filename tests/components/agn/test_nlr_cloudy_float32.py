@@ -24,7 +24,7 @@ from tests.components.nebular.test_nlr_float32_log_qh import _synthetic_synthesi
 
 pytestmark = pytest.mark.regression_bug
 
-L_DISC = 1e38  # erg/s: the largest linear disc luminosity float32 holds
+L_DISC = 46.0  # log10(erg/s): far past the linear float32 ceiling (1e38)
 LOG_QH = 53.0  # luminous AGN: lines of ~1e7 L_sun
 WAVE = np.linspace(4800.0, 6600.0, 400).astype(np.float32).astype(np.float64)  # exact in both
 
