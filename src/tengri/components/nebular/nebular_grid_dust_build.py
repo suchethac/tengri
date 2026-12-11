@@ -275,14 +275,18 @@ def _eb_screen_stacks(dust, params: Mapping, wave, eb_tau_grids) -> list:
     tau_a = np.asarray(eb_tau_grids[0], dtype=float)
     tau_b = np.asarray(eb_tau_grids[1], dtype=float)
     channels = getattr(dust, "nebular_weight_channels", None) or (None,)
+    # One jitted screen per channel, called per node: the eager screen compiled each op.
+    screens = [
+        jax.jit(lambda q, w=weights: _nebular_screen_for(dust, q, wave, w)) for weights in channels
+    ]
     return [
         jnp.stack(
             [
-                _nebular_screen_for(dust, _tau_params(dust, params, ta, tb), wave, weights)
+                screen(_tau_params(dust, params, ta, tb))
                 for ta, tb in itertools.product(tau_a, tau_b)
             ]
         )
-        for weights in channels
+        for screen in screens
     ]
 
 
