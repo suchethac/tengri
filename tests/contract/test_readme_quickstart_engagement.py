@@ -72,11 +72,13 @@ def quickstart_report():
 
 @requires_cue_weights
 def test_quickstart_engagement_is_the_recorded_state(quickstart_report):
-    """Every mechanism the report states, except the nebular table (next test)."""
+    """The band tables and recorded declines; the nebular table is the next test.
+
+    The energy-balance field is not asserted: read through a ``Fitter`` it is
+    ``never_attempted`` whatever the model does, so an assertion on it could not fail.
+    """
     report = quickstart_report
     assert report.dust_band_response.state == "engaged", report.dust_band_response
-    # The recipe has no dust emission, so no energy-balance table is asked for.
-    assert report.energy_balance_lut.state == "never_attempted", report.energy_balance_lut
     assert report.emitter_term_responses == {}, report.emitter_term_responses
     # A new key here is a table that stopped serving the quickstart; a missing one is a
     # table that started to, and the set is then updated with it.
