@@ -1257,7 +1257,8 @@ def _hold_nearest_photon(ionspec_col, logq_col):
     """Replace each no-photon metallicity node by its nearest photon-bearing node (#3573).
 
     ``ionspec_col`` (n_met, 7) and ``logq_col`` (n_met,) at one age. Ties go to the lower
-    node. A column with no photons is returned unchanged (argmin picks its own row 0).
+    node. A column with no photons has no real node to hold to, so every row takes row 0
+    (a sentinel row), which stays at the sentinel.
     Index-based, so a NaN in a no-photon row is gathered away, never arithmetically mixed.
     """
     real = logq_col > _NO_IONIZING_LOG_Q
@@ -1320,7 +1321,7 @@ def interpolate_ionizing_params(
     sentinel enters a read. A column with no photons is kept at the sentinel. Held
     values are gathered by index, so no NaN enters the forward value or its gradient.
     On the shipped table (15 metallicity x 93 age nodes, 202 no-photon cells in 21
-    age columns) the hold changes the read of 220 (metallicity cell, age) pairs: those
+    age columns) the hold changes the read of 220 (metallicity cell, age cell) pairs: those
     whose 4-node stencil (``iz-1..iz+2``) reaches a no-photon node in either bracketing
     column. Of these, 203 have a no-photon bracket node and 17 only a stencil end node.
 
