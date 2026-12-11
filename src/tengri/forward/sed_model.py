@@ -714,66 +714,58 @@ class WavePrecomp:
 
 @dataclasses.dataclass(frozen=True)
 class SpectrumPrecomp:
-    r"""Configuration for spectrum-grid LUT precomputation.
+    r"""Configuration for the spectrum lookup table.
 
-    Pass this to :class:`SEDModel` via ``approx=`` to enable spectroscopic
-    LUT precomputation. The SSP × dust × IGM stack is precomputed at
-    spectrum pixel centers (effective wavelengths in the galaxy rest frame)
-    and cached per redshift. This is analogous to the photometric
-    ``WavePrecomp`` LUT path but for spectroscopy.
+    Pass this to :class:`SEDModel` via ``approx=`` to serve the spectrum channel
+    from a table. Each SSP template is stored as cell means of
+    :math:`\lambda L_\nu` on the uniform :math:`\ln\lambda` lattice (15 km/s
+    cells) that the exact spectrum path uses. The lattice is in the rest frame,
+    so one table serves a fixed and a free redshift; its cells span the rest
+    range of the pixels (``Observation.spectroscopy.wave_obs``) over the
+    table's redshift range.
 
-    The pixel grid is inherited from ``Observation.spectroscopy.wave_obs``.
-    For a free redshift, a redshift table is built so the rest-frame pixel
-    grid ``wave_obs / (1 + z)`` can be interpolated at runtime; ``n_z`` /
-    ``z_min`` / ``z_max`` tune that table (mirroring :class:`WavePrecomp`).
-    When redshift is Fixed, these are ignored.
+    The table runs the exact path's stages in order on the lattice: (1) the
+    stellar velocity dispersion ``sigma_v_kms``, a Gaussian in
+    :math:`\ln\lambda`; (2) the IGM transmission; (3) the instrument kernel,
+    :math:`\sigma_{\rm eff} = \sqrt{\sigma_{\rm inst}^2\,s^2 -
+    \sigma_{\rm lib}^2}` on the stellar bucket (``s`` is ``lsf_scale``) and
+    :math:`\sigma_{\rm inst}\,s` on the dust-attenuated nebular bucket. The
+    pixels are then read at their centers (point-sampled) or as the mean
+    between the pixel edges (flux-conserving), by the function the exact path
+    ends in. With a fixed ``sigma_v_kms`` the templates are broadened once at
+    build; with a free one the kernel is applied on the lattice every draw, and
+    once per age row with two-component dust, which is slower than the exact
+    path. The model is differentiable in ``sigma_v_kms`` and ``lsf_scale``.
 
-    The LUT applies the same three stages, in the same order, as the exact
-    spectrum path: (1) the stellar velocity dispersion ``sigma_v_kms``, a
-    Gaussian in :math:`\ln\lambda` applied to the stellar family on the model
-    grid, before the pixels are sampled; (2) the IGM transmission; (3) the
-    instrument kernel on the pixel grid, :math:`\sigma_{\rm eff} =
-    \sqrt{\sigma_{\rm inst}^2\,s^2 - \sigma_{\rm lib}^2}` on the stellar
-    bucket (``s`` is ``lsf_scale``) and :math:`\sigma_{\rm inst}\,s` on the
-    dust-attenuated nebular bucket. Stage 1 acts on the model grid because point
-    sampling aliases sharp stellar features, so broadening after sampling is not
-    equivalent. With a fixed redshift **and** a fixed ``sigma_v_kms``, every SSP
-    template is broadened once at build and the per-draw cost is one weighted
-    sum over the pixel table. With a free ``sigma_v_kms`` or a free redshift,
-    the stellar weighted sum is formed on the full model grid, broadened with the
-    draw's dispersion and then sampled; the per-age family read by two-component
-    dust is broadened row by row, which dominates the cost (a gradient step with
-    free ``sigma_v_kms`` is roughly 15 times the exact path's on the line-rich
-    test fixture). A banded ``resolution_matrix`` cannot be carried by a
-    per-pixel table: the model warns and uses the exact path. The model is
-    differentiable in ``sigma_v_kms`` and ``lsf_scale``.
+    Approximation: the table applies dust after the velocity kernel and the
+    exact path before it. The two differ only where a dust law has a step
+    (4.5e-4 of peak at the 0.63 micron join of the Calzetti branches at R =
+    2000 and ``sigma_v_kms`` = 150), and inside a model-grid interval that
+    holds an IGM transmission edge (1.0e-2 of peak next to 912 and 1216
+    Angstrom on a 10 Angstrom grid at z = 3). An explicit ``SpectrumPrecomp()``
+    serves such a spectrum and warns with the bound; ``approx="auto"`` keeps
+    it, and a free ``sigma_v_kms``, on the exact path
+    (:meth:`SEDModel._spectrum_lut_serves_exactly`).
 
-    Two routing rules follow from that cost. With a fixed ``sigma_v_kms`` and a
-    free redshift, the SSP cube is broadened once at build (the velocity kernel
-    does not depend on redshift) and each draw only interpolates it, so the cost
-    is the unbroadened LUT's; this holds unless a 4-D alpha grid or a free AGB
-    weight modifies the cube per draw, which keeps the full-grid sum. With a
-    free ``sigma_v_kms``, an explicit ``SpectrumPrecomp()`` stays on the lookup
-    table and warns once about the cost, and a joint observation's photometry
-    ``WavePrecomp()`` is not promoted onto the spectrum channel, which stays exact
-    and says so once; ``approx="auto"`` selects the table only where it serves the
-    pixels exactly (:meth:`_spectrum_lut_serves_exactly`).
+    The table declines, with a warning and the exact path: a banded
+    ``resolution_matrix``; point-sampled pixels whose kernel can be narrower
+    than 20 km/s; a runtime redshift with no declared range; and a redshift
+    prior wider than the table's range.
 
     Parameters
     ----------
     n_z : int, default 100
         Number of grid points in the free-z redshift table.
     z_min, z_max : float or None
-        Bounds of the free-z table. When None, taken from the redshift
-        prior with 1% padding. Ignored for fixed redshift.
+        Bounds of the redshift range the table's cells span [dimensionless].
+        When None, taken from the redshift prior bounds (or the catalog
+        redshift range). Ignored for a fixed redshift.
 
     Notes
     -----
-    Emission lines are not representable by the per-pixel effective-wavelength
-    LUT (they are delta-like). When a line-publishing nebular backend (Cue,
-    CloudyGrid, CB19, MAPPINGS, Cue-NLR) is present, its discrete line
-    luminosities are rasterized onto the pixel grid separately at projection
-    time (design-doc option A); the smooth continuum still uses the LUT.
+    Nebular, AGN and dust emission enter as lattice cell means of their
+    model-grid SED, so emission lines pass through the same kernel and readout
+    as the continuum.
 
     Examples
     --------
