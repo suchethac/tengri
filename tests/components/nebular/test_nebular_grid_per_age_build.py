@@ -435,14 +435,15 @@ def test_row_bound_refusal_names_node_group_and_column(model_and_setup, monkeypa
     from tengri.components.nebular import nebular_grid_per_age as per_age
 
     m, _, dust, eb_grids, _ = model_and_setup
-    real = per_age._node_bound
+    real = per_age._row_group_errors
 
-    def forced(setup, node, uf, vf, lines_lg):
-        errs = real(setup, node, uf, vf, lines_lg)
-        errs[-3] = 1.0  # "bands / row" is the third-from-last label
-        return errs
+    def forced(node, uf, vf):
+        errs, cols = real(node, uf, vf)
+        errs = errs.copy()
+        errs[0] = 1.0  # the bands row residual, at every candidate rank
+        return errs, cols
 
-    monkeypatch.setattr(per_age, "_node_bound", forced)
+    monkeypatch.setattr(per_age, "_row_group_errors", forced)
     with pytest.raises(
         PrecomputeRefusal,
         match=r"node \{'met_logzsol'.*bands / row, column band_(obs|rest) \(index \d+\)",
@@ -450,3 +451,35 @@ def test_row_bound_refusal_names_node_group_and_column(model_and_setup, monkeypa
         precompute_nebular_grid(
             m, _WL, n_grid=2, dust_component=dust, eb_tau_grids=eb_grids, n_subbands=_K
         )
+
+
+def test_smallest_passing_rank_is_taken_above_the_floor():
+    """A model whose rank-20 row residual exceeds the bound takes the smallest passing rank."""
+    from tengri.components.nebular.nebular_grid_per_age import (
+        PER_AGE_BOUND,
+        PER_AGE_RANK,
+        _smallest_passing_index,
+    )
+
+    worst_by_rank = np.array([0.5, 0.2, 0.0009, 0.0002])  # ranks 20, 21, 22, 23
+    idx = _smallest_passing_index(worst_by_rank, PER_AGE_BOUND)
+    assert idx == 2
+    assert PER_AGE_RANK + idx == 22
+
+
+def test_no_rank_within_the_cap_passes_the_bound():
+    from tengri.components.nebular.nebular_grid_per_age import (
+        PER_AGE_BOUND,
+        _smallest_passing_index,
+    )
+
+    assert _smallest_passing_index(np.array([0.5, 0.2]), PER_AGE_BOUND) is None
+
+
+def test_rank_cap_is_the_largest_rank_inside_the_byte_budget():
+    from tengri.components.nebular.nebular_grid_per_age import PER_AGE_MAX_BYTES, _rank_cap
+
+    n_nodes, n_age, n_ch = 5632, 93, 266
+    per_rank = n_nodes * (n_age + n_ch) * 4
+    cap = _rank_cap(n_nodes, n_age, 0, n_ch)
+    assert cap * per_rank <= PER_AGE_MAX_BYTES < (cap + 1) * per_rank

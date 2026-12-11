@@ -2966,6 +2966,13 @@ class Fitter:
         # reduction, against a dust-free control that is identical to the digit
         # (251,783 either way) because the top-up has already happened there. (#2377)
         if not _feature_precomp_can_pay(model, serves_line_channel=serves_line_channel):
+            # Recorded, not silent: the fit runs exact because the table cannot pay here.
+            model.record_decline(
+                "approx",
+                "feature_precomp",
+                "FeaturePrecomp does not engage for this model: its nebular grid cannot serve "
+                "the requested channel, so the fit runs the exact path",
+            )
             return model
         existing = tuple(getattr(model, "approx_configs", ()))
 

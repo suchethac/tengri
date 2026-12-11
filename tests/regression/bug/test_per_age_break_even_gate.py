@@ -181,3 +181,18 @@ def test_run_that_raises_before_the_gate_stays_exact_until_the_next_run(ssp):
     assert fitter._per_age_deferred
     assert fitter._per_age_declined
     assert getattr(fitter.model, "_nebular_grid_table", None) is None
+
+
+def test_feature_precomp_that_cannot_pay_records_its_decline(ssp, monkeypatch):
+    """No silent exact path: when the table cannot pay, the decline is recorded with a reason."""
+    from tengri.inference import fitter as fitter_mod
+
+    model = _per_age_model(ssp, _UGRIZ)
+    ref = dict(model.spec.sample(jax.random.PRNGKey(0)))
+    pred = np.asarray(model.predict_photometry(ref))
+    fitter = Fitter(model, pred * 1.1, np.abs(pred) * 0.1, data_type="photometry")
+    monkeypatch.setattr(fitter_mod, "_feature_precomp_can_pay", lambda *a, **k: False)
+    out = fitter._add_feature_precomp(model)
+    assert out is model
+    reasons = [str(getattr(d, "reason", "")) for d in model._band_tables["approx"].values()]
+    assert any("does not engage" in r for r in reasons), reasons

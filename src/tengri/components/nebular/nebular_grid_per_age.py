@@ -46,7 +46,8 @@ from tengri.forward.energy_balance import bolometric_absorbed
 from tengri.utils.physics_constants import C_AA
 from tengri.utils.scale import apply_log10_scale
 
-#: Rank of the per-age factorization (the stored U and V have this many columns).
+#: Floor of the per-age factorization rank. The build takes the smallest rank from here that
+#: passes the row bound, up to the byte budget (``_rank_cap``); the stored U and V carry it.
 PER_AGE_RANK = 20
 #: Largest tolerated relative departure of a factorized channel from the exact matrix.
 PER_AGE_BOUND = 1e-3
@@ -660,38 +661,60 @@ def _worst_column(node: PerAgeNode, col_err: np.ndarray, group: str) -> int:
     return int(cols[np.argmax(col_err[cols])]) if cols.size else -1
 
 
-def _chunk_factors(setup: PerAgeSetup, out: dict) -> tuple:
-    """Per-node factors and bound numbers of one chunk, stacked over nodes.
+def _row_group_errors(node: PerAgeNode, uf, vf) -> tuple[np.ndarray, np.ndarray]:
+    """Row residual per group (bands, sub-bands, EB) and the column that carries it."""
+    col_err = _row_column_errors(node, uf, vf)
+    errs, cols = [], []
+    for g in _BOUND_GROUPS[:3]:
+        idx = _group_columns(node.columns, g)
+        errs.append(float(col_err[idx].max()) if idx.size else 0.0)
+        cols.append(_worst_column(node, col_err, g))
+    return np.asarray(errs), np.asarray(cols)
 
-    Returns ``(log lines, U, V, worst, worst label, worst row column per group)``: nothing
-    per-age at full wavelength resolution leaves the chunk. The row column is ``(n_node, 3)``:
-    the column of the largest row residual in each of bands, sub-bands and EB (-1 if empty).
+
+def _rank_cap(n_nodes: int, n_age: int, n_line: int, n_ch: int) -> int:
+    """Largest rank whose table stays within :data:`PER_AGE_MAX_BYTES` (the repo's budget)."""
+    line_bytes = n_nodes * n_age * n_line * 4
+    per_rank = n_nodes * (n_age + n_ch) * 4
+    return int((PER_AGE_MAX_BYTES - line_bytes) // per_rank)
+
+
+def _smallest_passing_index(worst_by_rank, bound: float) -> int | None:
+    """Index of the first rank whose worst row residual is within ``bound``, or None."""
+    ok = np.flatnonzero(np.asarray(worst_by_rank) <= bound)
+    return int(ok[0]) if ok.size else None
+
+
+def _chunk_factors(setup: PerAgeSetup, out: dict, rank_cap: int) -> tuple:
+    """Per-node factors at ``rank_cap`` and the row residual at every rank from the floor up.
+
+    One SVD per node serves every rank: the rank-r factors are the first r columns of the
+    cap-rank factors. Returns ``(log lines, U, V, row errors (node, rank, group), row columns
+    (node, rank, group))``; nothing per-age at full wavelength resolution leaves the chunk.
     """
-    lg, us, vs, worst, where, row_col = [], [], [], [], [], []
+    lg, us, vs, errs, cols = [], [], [], [], []
+    ranks = range(PER_AGE_RANK, rank_cap + 1)
     for i in range(out["share"].shape[0]):
         node = _node_result(setup, {k: _take(v, i) for k, v in out.items()})
         with np.errstate(divide="ignore"):
             lines_lg = np.where(node.lines_pp > 0, np.log10(node.lines_pp), _LOG_ZERO)
         if node.M.shape[1]:
-            uf, vf = compress_per_age(node.M, node.qc, PER_AGE_RANK)
+            uf, vf = compress_per_age(node.M, node.qc, rank_cap)
         else:  # line-only: the lines are stored exactly, there are no channel factors
-            uf = np.zeros((node.M.shape[0], PER_AGE_RANK), dtype=np.float32)
-            vf = np.zeros((PER_AGE_RANK, 0), dtype=np.float32)
-        errs = _node_bound(setup, node, uf, vf, lines_lg)
+            uf = np.zeros((node.M.shape[0], rank_cap), dtype=np.float32)
+            vf = np.zeros((rank_cap, 0), dtype=np.float32)
+        per_rank = [_row_group_errors(node, uf[:, :r], vf[:r]) for r in ranks]
         lg.append(lines_lg.astype(np.float32))
         us.append(uf)
         vs.append(vf)
-        worst.append(float(np.max(errs)))
-        where.append(int(np.argmax(errs)))
-        col = _row_column_errors(node, uf, vf)
-        row_col.append([_worst_column(node, col, g) for g in _BOUND_GROUPS[:3]])
+        errs.append(np.stack([e for e, _ in per_rank]))
+        cols.append(np.stack([c for _, c in per_rank]))
     return (
         np.stack(lg),
         np.stack(us),
         np.stack(vs),
-        np.asarray(worst),
-        np.asarray(where),
-        np.asarray(row_col),
+        np.stack(errs),
+        np.stack(cols),
     )
 
 
@@ -718,11 +741,11 @@ def _take(value, i):
     return value[i]
 
 
-def _stored_bytes(n_nodes: int, n_age: int, n_line: int, n_ch: int) -> int:
-    """Bytes of the stored per-age table: the line table, and the rank-20 factors if any."""
+def _stored_bytes(n_nodes: int, n_age: int, n_line: int, n_ch: int, rank: int) -> int:
+    """Bytes of the stored per-age table: the line table, and the rank-``rank`` factors if any."""
     per_node = n_age * n_line * 4
     if n_ch:
-        per_node += n_age * PER_AGE_RANK * 4 + PER_AGE_RANK * n_ch * 4
+        per_node += n_age * rank * 4 + rank * n_ch * 4
     return int(n_nodes * per_node)
 
 
@@ -794,7 +817,7 @@ def build_per_age_table(
         _eb_width(dust_component, eb_tau_grids),
     )
     n_ch = layout[-1][2] if layout else 0
-    stored = _stored_bytes(n_nodes, n_age, n_line, n_ch)
+    stored = _stored_bytes(n_nodes, n_age, n_line, n_ch, PER_AGE_RANK)
     # Runtime redshift (free, catalog, or promoted with ``with_runtime_redshift``) reuses a
     # table built at one redshift at every other, so it declines like a free one.
     from tengri.forward.sed_model import redshift_is_runtime
@@ -813,27 +836,46 @@ def build_per_age_table(
             f"{PER_AGE_MAX_BYTES:.0f} byte gate; {_describe_shapes(n_age, n_line, n_ch)}."
         )
 
-    def chunk_fn(rows):
-        return tuple(jnp.asarray(x) for x in _chunk_factors(setup, core(rows)))
+    # The rank is the smallest from the floor that passes the row bound, up to the cap the
+    # repo's byte budget allows. One SVD per node serves every candidate rank.
+    # Ranks past min(n_age, n_ch) are exact copies of the full factorization, so the cap stops
+    # there; the floor always stands (the stored-size gate above already fits it).
+    rank_cap = (
+        max(PER_AGE_RANK, min(_rank_cap(n_nodes, n_age, n_line, n_ch), n_age, n_ch))
+        if n_ch
+        else PER_AGE_RANK
+    )
 
-    lg, us, vs, worst, where, row_col = chunk_runner(chunk_fn, pts, 6, PER_AGE_CHUNK_NODES)
-    worst_np = np.asarray(worst)
-    worst_node = int(np.argmax(worst_np))
-    worst_error = float(worst_np[worst_node])
-    label = bound_labels()[int(np.asarray(where)[worst_node])]
+    def chunk_fn(rows):
+        return tuple(jnp.asarray(x) for x in _chunk_factors(setup, core(rows), rank_cap))
+
+    lg, us, vs, errs, cols = chunk_runner(chunk_fn, pts, 5, PER_AGE_CHUNK_NODES)
+    by_rank = np.asarray(errs)  # (node, rank, group)
+    worst_by_rank = by_rank.max(axis=(0, 2))
+    r_idx = _smallest_passing_index(worst_by_rank, PER_AGE_BOUND) if n_ch else 0
+    tried = PER_AGE_RANK + (worst_by_rank.size - 1 if r_idx is None else r_idx)
+    node_err = by_rank[:, tried - PER_AGE_RANK, :]
+    worst_node = int(np.argmax(node_err.max(axis=1)))
+    group_idx = int(np.argmax(node_err[worst_node]))
+    label = f"{_BOUND_GROUPS[group_idx]} / row"
+    k = int(np.asarray(cols)[worst_node, tried - PER_AGE_RANK, group_idx])
     where_text = (
         f"node {dict(zip(axis_names, np.asarray(pts[worst_node]).tolist(), strict=True))}, {label}"
     )
-    group = label.split(" / ")[0]
-    if label.endswith("/ row"):
-        k = int(np.asarray(row_col)[worst_node, _BOUND_GROUPS[:3].index(group)])
+    if n_ch:
         name = next(n for n, start, stop in layout if start <= k < stop)
         where_text += f", column {name} (index {k})"
-    if worst_error > PER_AGE_BOUND:
+    if r_idx is None:
         raise PrecomputeRefusal(
-            f"per-age grid: the rank-{PER_AGE_RANK} factors depart by {worst_error:.3e} "
-            f"(bound {PER_AGE_BOUND:.0e}) at {where_text}. Refusing the table."
+            f"per-age grid: no rank up to the budget's cap {rank_cap} passes the bound: rank "
+            f"{rank_cap} departs by {worst_by_rank[-1]:.3e} (bound {PER_AGE_BOUND:.0e}) at "
+            f"{where_text}. Refusing the table."
         )
+    rank = PER_AGE_RANK + r_idx
+    worst_error = float(worst_by_rank[r_idx])
+    us = us[:, :, :rank]
+    vs = vs[:, :rank, :]
+    stored = _stored_bytes(n_nodes, n_age, n_line, n_ch, rank)
     grid = tuple(len(a) for a in axes)
     sub_obs, sub_rest = _subband_fallbacks(setup)
     has_eb = dust_component is not None and eb_tau_grids is not None
@@ -855,8 +897,8 @@ def build_per_age_table(
         per_age_subband_fallback_obs=sub_obs,
         per_age_subband_fallback_rest=sub_rest,
         per_age_log_line_per_qh=lg.reshape(*grid, n_age, n_line),
-        per_age_u=us.reshape(*grid, n_age, PER_AGE_RANK) if n_ch else None,
-        per_age_v=vs.reshape(*grid, PER_AGE_RANK, n_ch) if n_ch else None,
+        per_age_u=us.reshape(*grid, n_age, rank) if n_ch else None,
+        per_age_v=vs.reshape(*grid, rank, n_ch) if n_ch else None,
         per_age_columns=layout or None,
         per_age_bytes=stored,
         per_age_worst_error=worst_error,
