@@ -155,7 +155,7 @@ def _xray_sf() -> dict:
     )
 
 
-#: Model configurations copied from docs/spine notebooks, or composed from tengri recipes.
+#: Model configurations taken as written in the docs/spine notebooks, or composed from tengri recipes.
 NOTEBOOK_RECIPES = {
     "nb06_spectrum": _nb06_spectrum,
     "nb07_joint": _nb07_joint,
