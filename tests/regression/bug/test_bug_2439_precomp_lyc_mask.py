@@ -104,6 +104,26 @@ def lyc_ssp():
     return _make_lyc_ssp()
 
 
+@pytest.fixture(scope="module")
+def fesc1_models(lyc_ssp):
+    """Exact and LUT builds at neb_fesc = 1 on the straddle and clean filters, one pair per z."""
+    pairs = {}
+
+    def get(z: float):
+        if z not in pairs:
+            filters = [
+                _straddle_filter(z, name="straddle"),
+                _clean_filter(5000.0, z, name="clean"),
+            ]
+            pairs[z] = (
+                _build(lyc_ssp, z, None, filters, fesc=1.0),
+                _build(lyc_ssp, z, WavePrecomp(), filters, fesc=1.0),
+            )
+        return pairs[z]
+
+    return get
+
+
 def _straddle_filter(z: float, frac: float = 0.35, n: int = 60, name: str = "straddle"):
     """Top-hat filter whose REST-frame footprint straddles 912 A at ANY z.
 
@@ -226,7 +246,7 @@ def _worst_band(exact, lut, names):
 
 
 @pytest.mark.parametrize("z", [2.0, 3.0])
-def test_case1_worst_band_exact_vs_lut(lyc_ssp, z):
+def test_case1_worst_band_exact_vs_lut(lyc_ssp, fesc1_models, z):
     """Worst band <= the fesc=1 floor after the fix; +915%/+69%-style before it."""
     straddle = _straddle_filter(z, name="straddle")
     clean = _clean_filter(5000.0, z, name="clean")
@@ -244,7 +264,7 @@ def test_case1_worst_band_exact_vs_lut(lyc_ssp, z):
 
     # Ablation assertion: the exact path's own SED must move with fesc, or this
     # config cannot demonstrate the defect at all.
-    model_exact_fesc1 = _build(lyc_ssp, z, None, filters, fesc=1.0)
+    model_exact_fesc1, model_lut_fesc1 = fesc1_models(z)
     params_fesc1 = _params(model_exact_fesc1)
     exact_phot_fesc1 = np.asarray(model_exact_fesc1.predict_photometry(params_fesc1))
     straddle_idx = names.index("straddle")
@@ -255,7 +275,6 @@ def test_case1_worst_band_exact_vs_lut(lyc_ssp, z):
     ), "exact-path straddle-band flux does not move with neb_fesc -- fixture cannot see the defect"
 
     # The floor: exact vs LUT at fesc=1, where the mask is a no-op end to end.
-    model_lut_fesc1 = _build(lyc_ssp, z, WavePrecomp(), filters, fesc=1.0)
     lut_phot_fesc1 = np.asarray(model_lut_fesc1.predict_photometry(params_fesc1))
     floor_name, floor_err, _, _ = _worst_band(exact_phot_fesc1, lut_phot_fesc1, names)
 
@@ -275,12 +294,8 @@ def test_case1_worst_band_exact_vs_lut(lyc_ssp, z):
 # ── Case 2: fesc=1 arm is a bit-level no-op ─────────────────────────────────
 
 
-def test_case2_fesc1_no_op(lyc_ssp):
-    z = 2.0
-    filters = [_straddle_filter(z, name="straddle"), _clean_filter(5000.0, z, name="clean")]
-
-    model_exact = _build(lyc_ssp, z, None, filters, fesc=1.0)
-    model_lut = _build(lyc_ssp, z, WavePrecomp(), filters, fesc=1.0)
+def test_case2_fesc1_no_op(fesc1_models):
+    model_exact, model_lut = fesc1_models(2.0)
     params = _params(model_exact)
 
     exact_phot = np.asarray(model_exact.predict_photometry(params))
@@ -731,7 +746,7 @@ def test_r3a_subband_partition_sums_to_whole_band(lyc_ssp):
     )
 
 
-def test_r3b_fesc1_bit_exact_no_op(lyc_ssp):
+def test_r3b_fesc1_bit_exact_no_op(lyc_ssp, fesc1_models):
     """R3(b): fesc=1 is bit-for-bit identical to a model with no nebular at all.
 
     Not merely close: ``neb_fesc=1.0`` means every stellar LyC photon
@@ -742,7 +757,7 @@ def test_r3b_fesc1_bit_exact_no_op(lyc_ssp):
     """
     z = 2.0
     filters = [_straddle_filter(z, name="straddle"), _clean_filter(5000.0, z, name="clean")]
-    model_fesc1 = _build(lyc_ssp, z, WavePrecomp(), filters, fesc=1.0)
+    model_fesc1 = fesc1_models(z)[1]
     model_noneb = _build(lyc_ssp, z, WavePrecomp(), filters, nebular=False)
     state1 = model_fesc1.predict_state(_params(model_fesc1))
     state0 = model_noneb.predict_state(_params(model_noneb))
