@@ -1981,9 +1981,13 @@ def precompute_nebular_grid(
         for i in range(0, n, chunk):
             part = fn(pts[i : i + chunk])
             parts.append(jax.block_until_ready(part))
+        # Host chunks (NumPy, from the per-age build) join on host: an eager jnp concatenate
+        # would compile once per output shape.
+        first = parts[0] if n_out == 1 else parts[0][0]
+        cat = np.concatenate if isinstance(first, np.ndarray) else jnp.concatenate
         if n_out == 1:
-            return jnp.concatenate(parts, axis=0)
-        return tuple(jnp.concatenate([p[k] for p in parts], axis=0) for k in range(n_out))
+            return cat(parts, axis=0)
+        return tuple(cat([p[k] for p in parts], axis=0) for k in range(n_out))
 
     if per_age:
         from tengri.components.nebular.nebular_grid_per_age import build_per_age_table
