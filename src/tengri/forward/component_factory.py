@@ -344,6 +344,8 @@ def build_components(
     # GP-field parameterization: 1.0 = non-centered (shipped), a < 1 moves
     # amplitude dependence out of the xi -> SFH map (#1355).
     field_centering: float = 1.0,
+    # GP-field kernel (``sfh_field_model``), shared with predict_sfh (#3790).
+    field_model: str = "drw",
     # AGB circumstellar dust-shell weighting (#2534). Only set for a FREE
     # agb_dust_weight: the ratio template resampled onto ``ssp_data``'s own
     # (Z, age, wave) axes (see components/stellar/agb_dust_shell.py). A
@@ -708,6 +710,7 @@ def build_components(
                 lgmet_scatter_declared=lgmet_scatter_declared,
                 age_kernel=age_kernel,
                 field_centering=field_centering,
+                field_model=field_model,
                 sfh_bin_edges_gyr=sfh_bin_edges_gyr,
                 met_bin_edges_log_yr=met_bin_edges_log_yr,
                 age_boundaries_yr=tuple(getattr(atten_config, "age_boundaries_yr", ())),

@@ -183,11 +183,12 @@ CASES: dict[str, _Case] = {
         tol=1e-7,
         per_unit_power=True,
     ),
-    # composable AGN, power-law disc: term_band_response, 8.3e-7 (the stellar remainder at the
-    # SFH's unit mass).
-    "agn_term": _agn("powerlaw", "term_band_response", 1e-5),
-    # composable AGN, multicolor disc: band_table over the luminosity axis, 1.8e-6.
-    "agn_table": _agn("multicolor", "band_table", 1e-5),
+    # composable AGN, power-law disc: term_band_response. Worst band, energy convention: 8.35e-7
+    # (shared and CI-pin environments agree to four digits); 1.5x, rounded up.
+    "agn_term": _agn("powerlaw", "term_band_response", 2e-6),
+    # composable AGN, multicolor disc: band_table over the luminosity axis. Worst band, energy
+    # convention: 1.77e-6; 1.5x, rounded up.
+    "agn_table": _agn("multicolor", "band_table", 3e-6),
     # CLOUDY grid nebular (continuum and lines): 1.3e-14.
     "nebular": _Case(
         provider="nebular",
@@ -280,13 +281,27 @@ _UNCOVERED_SLOTS = {
 
 
 @cache
+def _wavepre_on(name: str, convention) -> SEDModel:
+    """The emitter's WavePrecomp model at the default redshift, built once per case."""
+    return CASES[name].model(convention, WavePrecomp())
+
+
+def _wavepre_model(name, convention, redshift):
+    if isinstance(redshift, Fixed) and redshift == Fixed(0.1):
+        return _wavepre_on(name, convention)
+    return CASES[name].model(convention, WavePrecomp(), redshift=redshift)
+
+
+@cache
 def _photometry(name: str) -> dict:
     """Emitter contribution per path and convention: ``{(exact?, convention): array}``."""
     case = CASES[name]
     out = {}
     for approx in (None, WavePrecomp()):
         for convention in CONVENTIONS:
-            on = case.model(convention, approx)
+            on = (
+                case.model(convention, approx) if approx is None else _wavepre_on(name, convention)
+            )
             off = case.model(convention, approx, emitter=False)
             if approx is not None:
                 entry = on._band_table(case.provider, case.slot)
@@ -362,10 +377,6 @@ def test_dust_emission_absolute_agreement(convention):
 
 def _table_context(model):
     return model._band_table_context(model._cached_component_chain)
-
-
-def _wavepre_model(name, convention, redshift):
-    return CASES[name].model(convention, WavePrecomp(), redshift=redshift)
 
 
 @pytest.mark.parametrize("name", ["agn_term", "radio", "xray"])

@@ -100,24 +100,35 @@ def test_masked_pixels_are_identity_rows():
     y = np.asarray(banded_forward_substitution(chol, r))
     masked = mask == 0.0
     np.testing.assert_allclose(y[masked], np.asarray(r)[masked], rtol=RTOL, atol=0.0)
+    # The unmasked rows must still follow the recurrence on the same masked factor.
+    ref = np.asarray(_scan_reference(chol, r))
+    np.testing.assert_allclose(y[~masked], ref[~masked], rtol=RTOL, atol=ATOL)
 
 
 @pytest.mark.parametrize("p", [1, 3, 80])
 def test_float32_gradient_is_finite_and_nonzero(p):
+    """The float32 gradient matches the float64 one of the same case to float32 round-off.
+
+    Measured worst case over p in {1, 3, 80} at n = 4608: 1.9e-7 of max |g| (p = 80); the bound
+    is 3e-7, about 1.5 times that.
+    """
     n = 4608
     chol64 = banded_cholesky(_random_banded_cov(3, n, p))
-    chol = BandedMatrix(offsets=chol64.offsets, data=chol64.data.astype(jnp.float32))
-    r = _rhs(3, n, "vec").astype(jnp.float32)
+    r64 = _rhs(3, n, "vec")
 
-    def loss(rr):
+    def loss(chol, rr):
         return jnp.sum(banded_forward_substitution(chol, rr) ** 2)
 
+    g64 = np.asarray(jax.grad(lambda rr: loss(chol64, rr))(r64))
+    chol = BandedMatrix(offsets=chol64.offsets, data=chol64.data.astype(jnp.float32))
+    r = r64.astype(jnp.float32)
     y = banded_forward_substitution(chol, r)
-    g = jax.grad(loss)(r)
+    g = np.asarray(jax.grad(lambda rr: loss(chol, rr))(r))
     assert y.dtype == jnp.float32
-    assert bool(jnp.all(jnp.isfinite(y)))
-    assert bool(jnp.all(jnp.isfinite(g)))
-    assert float(jnp.linalg.norm(g)) > 0.0
+    assert bool(np.all(np.isfinite(np.asarray(y))))
+    assert bool(np.all(np.isfinite(g)))
+    assert float(np.linalg.norm(g)) > 0.0
+    np.testing.assert_allclose(g, g64, rtol=0.0, atol=3e-7 * float(np.max(np.abs(g64))))
 
 
 @pytest.mark.parametrize(("n", "p"), [(4608, 1), (4608, 80), (512, 3)])

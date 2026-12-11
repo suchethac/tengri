@@ -1,0 +1,2 @@
+Fixed
+- **Photometry now draws its GP field with the model's `sfh_field_model` (#3790).** The stellar component hard-coded the `drw` kernel for the SFH the photometry is computed from, so a model built with another field kernel reported an SFH from that kernel while its photometry used drw. Both paths (exact and `WavePrecomp`) and `predict_sfh` now share one kernel. Default `drw` models are bit-identical.

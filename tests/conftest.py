@@ -345,8 +345,8 @@ def fully_skipped_test_files(
 #
 # EXCLUDED TREES (checked via path, not allowlisted):
 #   - tests/integration/: needs real SSP grids (data/ssp_*.h5), shipped to
-#     developers only. BUG-NSS-01 regression test (test_user_scenarios.py)
-#     is here; it skips if BPASS grid missing — that skip is expected.
+#     developers only. The user-scenario fits (test_user_scenarios.py) live
+#     here; they need the MIST grid, not the BPASS grid.
 #   - tests/crossval/: regression against external code (bagpipes, FSPS),
 #     not run by default (explicitly gated with -m crossval).
 #
