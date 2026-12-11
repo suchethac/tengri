@@ -13,6 +13,7 @@ the declaration of the default pair whenever lines are rendered, and its default
 from __future__ import annotations
 
 import dataclasses
+import functools
 from types import SimpleNamespace
 from unittest import mock
 
@@ -248,23 +249,35 @@ def test_the_line_index_lookup_runs_under_jit():
 
 @requires_cue_weights
 def test_the_nebular_catalog_snap_goes_through_the_shared_matcher():
+    from tengri.forward.properties import _published_line_wavelengths_static
     from tengri.forward.sed_model import _snap_to_nebular_catalog
 
-    model = cases.photometry_model()
+    model = _photometry_model()
     with mock.patch(
         "tengri.observation.eline_marginalization._match_to_catalog", wraps=_match_to_catalog
     ) as matcher:
         snapped = np.asarray(_snap_to_nebular_catalog(model, np.array([6564.5, 4000.0])))
     assert matcher.call_count == 1
-    assert snapped[0] != 6564.5 and snapped[1] == 4000.0
+    # The matcher reads the backend's published catalog; H-alpha is its entry nearest 6564.61.
+    catalog = np.asarray(_published_line_wavelengths_static(model, model._nebular_backend))
+    halpha = catalog[np.argmin(np.abs(catalog - 6564.61))]
+    assert abs(halpha - 6564.61) < 0.01, halpha
+    assert snapped[0] == halpha
+    assert snapped[1] == 4000.0
 
 
 # ---- real models -----------------------------------------------------------------------------
 
 
+@functools.cache
 def _cue_rendered_waves():
     model = cases.photometry_model_full_catalog()
     return np.asarray(model.predict_state({}).derived["line_waves"])
+
+
+@functools.cache
+def _photometry_model():
+    return cases.photometry_model()
 
 
 @requires_cue_weights
@@ -342,7 +355,7 @@ def test_a_cue_photometry_model_declares_the_pair_fixed():
     from tengri.components.nebular._params import ELINE_PARAMS
 
     defaults = {d.name: float(d.prior.value) for d in ELINE_PARAMS}
-    model = cases.photometry_model()
+    model = _photometry_model()
     fixed = dict(model.spec.get_fixed_values())
     for name in _PAIR:
         assert name not in model.spec.free_params, name

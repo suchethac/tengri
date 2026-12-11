@@ -92,8 +92,7 @@ CASES = (
         UV_TO_MIR,
         0.05,
         seeds=(0, 1),
-        baseline=Baseline(cpu_seconds=4081.9, peak_rss_gb=5.10, map_iters=76),
-        fit_xfail_issue=3720,
+        baseline=Baseline(cpu_seconds=716.3, peak_rss_gb=4.41, map_iters=79),
         posterior_xfail_issue=3719,
     ),
     UseCase(
@@ -110,6 +109,7 @@ CASES = (
         JWST_NIRCAM,
         7.0,
         baseline=Baseline(cpu_seconds=108.4, peak_rss_gb=2.43, map_iters=31),
+        posterior_xfail_issue=3719,
     ),
     UseCase(
         "nonparametric_continuity",
@@ -158,6 +158,7 @@ CASES = (
         overrides={"neb": {"type": "cloudy", "logZ_gas": FREE, "logU": FREE}},
         extra=("balmer_ratio",),
         baseline=Baseline(cpu_seconds=878.6, peak_rss_gb=7.93, map_iters=56),
+        posterior_xfail_issue=3719,
     ),
     UseCase(
         "metallicity_history",

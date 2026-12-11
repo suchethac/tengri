@@ -22,6 +22,9 @@ pytestmark = pytest.mark.contract
 
 _MASSES = (9.5, 10.5)
 _N_SAMPLES = 40
+#: Posterior std ceiling [dex]. The widest cell measured on the shared runner is 0.140 (the
+#: diagonal 4-chain MALA arm, galaxy 0); three times that is 0.42, so the 0.2 cap binds.
+_STD_CEILING = 0.2
 #: First-order proposals take small steps from starts dispersed at the prior's scale, so they
 #: need a longer adaptation than the gradient-trajectory samplers to reach the posterior.
 _FIRST_ORDER = ("mcmc_barker", "mcmc_mala")
@@ -66,17 +69,26 @@ def _catalog(model):
     return galaxies
 
 
+@pytest.fixture(scope="module")
+def sweep_model(synthetic_ssp, simple_observation):
+    return _model(synthetic_ssp, simple_observation)
+
+
+@pytest.fixture(scope="module")
+def sweep_catalog(sweep_model):
+    return _catalog(sweep_model)
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("dense", [False, True])
 @pytest.mark.parametrize("n_chains", [1, 4])
 @pytest.mark.parametrize("method", _methods())
 def test_every_vmapped_sampler_runs_through_the_catalog_fitter(
-    method, n_chains, dense, synthetic_ssp, simple_observation
+    method, n_chains, dense, sweep_model, sweep_catalog
 ):
     from tengri import CatalogFitter
 
-    model = _model(synthetic_ssp, simple_observation)
-    catalog = CatalogFitter(model, _catalog(model), data_type="photometry")
+    catalog = CatalogFitter(sweep_model, sweep_catalog, data_type="photometry")
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         result = catalog.run(
@@ -100,5 +112,11 @@ def test_every_vmapped_sampler_runs_through_the_catalog_fitter(
         assert returned >= n_chains
         assert draws.shape[0] == returned * _N_SAMPLES
         assert np.all(np.isfinite(draws))
-        assert abs(float(draws.mean()) - mass) < 0.6, (method, i, float(draws.mean()))
-        assert isinstance(galaxy.diagnostics["metric_fallback"], bool)
+        mean, std = float(draws.mean()), float(draws.std())
+        # The posterior, not the prior: the draws sit within five posterior widths of the
+        # true mass and are far narrower than the Uniform(7.0, 12.5) prior.
+        assert abs(mean - mass) < 5 * std, (method, dense, n_chains, i, mean, std)
+        assert std < _STD_CEILING, (method, dense, n_chains, i, std)
+        # The pilot defines the dense metric for this well-posed one-parameter model, so no
+        # cell falls back to the diagonal pass.
+        assert galaxy.diagnostics["metric_fallback"] is False, (method, dense, n_chains, i)

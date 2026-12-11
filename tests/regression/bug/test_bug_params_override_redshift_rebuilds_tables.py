@@ -554,6 +554,14 @@ def test_hierarchical_population_override_rebuilds_the_template(synthetic_ssp_wi
     assert dict(sub.priors) == dict(pop.priors)
     assert pop.sed.spec.get_fixed_values()["redshift"] == Z_BASE
 
+    # The rebuilt template must predict what a direct build at the override redshift does.
+    direct = _mass_only(synthetic_ssp_wide, obs, Z_OVERRIDE, WavePrecomp())
+    base = template
+    params = {"sfh_dpl_log_total_mass": 10.0}
+    phot = lambda m: np.asarray(m.predict_photometry(params))  # noqa: E731
+    np.testing.assert_allclose(phot(sub.sed), phot(direct), rtol=RTOL)
+    assert np.max(np.abs(phot(base) - phot(direct)) / np.abs(phot(direct))) > VACUITY_FLOOR
+
 
 def test_a_free_redshift_population_refuses_the_rebuild(synthetic_ssp_wide):
     """A free redshift is fit, not pinned: the error names the parameter, not NotImplemented."""

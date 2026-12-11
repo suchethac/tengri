@@ -541,6 +541,9 @@ def test_single_chain_matches_the_golden_array_from_before_multichain():
     The golden was generated at the parent of the first multi-chain commit, with the same
     key, target and counts, and is pinned as a file so the single-chain path cannot drift
     without the change being visible.
+
+    Re-captured under jax 0.12.1 / jaxlib 0.12.1 / numpy 2.5.5 on macOS arm64, 2026-12-11;
+    maximum relative change from the 0.11.1 pin 2.1e-12.
     """
     from pathlib import Path
 
