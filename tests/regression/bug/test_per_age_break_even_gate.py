@@ -168,7 +168,7 @@ def test_first_model_read_before_run_settles_the_deferred_table(ssp):
 
 
 def test_run_that_raises_before_the_gate_stays_exact_until_the_next_run(ssp):
-    """Behaviour chosen: an unknown method raises before the gate; the fitter stays exact (no
+    """Behavior chosen: an unknown method raises before the gate; the fitter stays exact (no
     table built, no silent attach) and stays deferred, so the next run decides."""
     from tengri.config.exceptions import ParameterError
 
