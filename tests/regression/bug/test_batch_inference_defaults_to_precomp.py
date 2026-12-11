@@ -64,8 +64,11 @@ class _StubModel:
         self.received_cfg = None
         self.declines = {}
 
-    def _spectrum_lut_serves_exactly(self, observation):
-        return self._spectrum_serves_exactly
+    def record_spectrum_auto_exact_reason(self):
+        if self._spectrum_serves_exactly:
+            return None
+        self.record_decline("stellar", "spectrum_table", "stub: the table cannot serve")
+        return "stub: the table cannot serve"
 
     def _fixed_sigma_v_kms(self):
         return None if not self._spectrum_serves_exactly else 150.0

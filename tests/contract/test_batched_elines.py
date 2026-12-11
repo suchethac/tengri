@@ -48,6 +48,16 @@ def _grid(n_pix: int, lo: float, hi: float) -> np.ndarray:
     return np.linspace(lo, hi, n_pix)
 
 
+def _wing_floor(reference) -> float:
+    """Absolute floor for a line-design comparison: 1e-12 of the reference's peak.
+
+    The batch and the per-galaxy model apply the kernel on lattices of different length
+    (#3500), so far from a line one holds an exact zero and the other FFT round-off of
+    about 1e-19. Measured agreement: 9e-14 of each column's peak.
+    """
+    return 1e-12 * float(np.max(np.abs(np.asarray(reference))))
+
+
 def _template(
     ssp,
     wave,
@@ -421,12 +431,13 @@ def test_kinematic_group_design_and_its_derivative_match_the_per_galaxy_builder(
         return _build_eline_G_eff(full, fixed, template, catalog.wavelengths, constraint)
 
     args = (jnp.asarray(1500.0), jnp.asarray(300.0))
-    np.testing.assert_allclose(batched(*args), per_galaxy(*args), rtol=1e-10, atol=1e-30)
+    want = per_galaxy(*args)
+    np.testing.assert_allclose(batched(*args), want, rtol=1e-10, atol=_wing_floor(want))
     for argnum in (0, 1):
         got = jax.jacfwd(batched, argnums=argnum)(*args)
         want = jax.jacfwd(per_galaxy, argnums=argnum)(*args)
         assert float(jnp.max(jnp.abs(want))) > 0.0, "the group parameter has no effect"
-        np.testing.assert_allclose(got, want, rtol=1e-10, atol=1e-30)
+        np.testing.assert_allclose(got, want, rtol=1e-10, atol=_wing_floor(want))
 
 
 def test_kinematic_group_loglik_and_gradient_match_eline_fitted_likelihood(synthetic_ssp):
@@ -607,7 +618,8 @@ def test_sampled_group_width_two_galaxies_match_per_galaxy(synthetic_ssp):
         w = float(want["eline_sigma_kms_broad"])
         assert np.isfinite(w) and w != 0.0
         design = batched_eline_design(template, spec, line_set, obs, {**fixed, **params})
-        np.testing.assert_allclose(design, ref_design(params), rtol=1e-10, atol=1e-30)
+        want_design = ref_design(params)
+        np.testing.assert_allclose(design, want_design, rtol=1e-10, atol=_wing_floor(want_design))
 
 
 def test_sampled_group_padded_rows_carry_no_line(synthetic_ssp):

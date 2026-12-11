@@ -77,7 +77,7 @@ _WINDOW_SIGMA = 8.0
 def _sed_on(wave):
     return compute_blr_sed(
         wavelength=wave,
-        l_disc_bol_erg=1e45,
+        log10_l_disc_bol_erg=45.0,
         covering_fraction=0.1,
         fwhm_kms=_FWHM_KMS,
         agn_fe2_strength=0.0,  # Fe II off: it is a pseudo-continuum under the lines

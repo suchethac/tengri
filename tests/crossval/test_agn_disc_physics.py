@@ -373,7 +373,7 @@ class TestBLRPhysics:
         from tengri.components.agn.blr import compute_blr_sed
 
         wave_opt = jnp.linspace(4000.0, 8000.0, 5000)
-        l_nu = compute_blr_sed(wave_opt, l_disc_bol_erg=self._L_DISC)
+        l_nu = compute_blr_sed(wave_opt, log10_l_disc_bol_erg=np.log10(self._L_DISC))
         peak_wave = float(wave_opt[jnp.argmax(l_nu)])
         # Should peak near Hα 6563A
         assert abs(peak_wave - 6563.0) < 50.0, (
@@ -385,7 +385,7 @@ class TestBLRPhysics:
         from tengri.components.agn.blr import compute_blr_sed
 
         wave_uv = jnp.linspace(1000.0, 2000.0, 5000)
-        l_nu = compute_blr_sed(wave_uv, l_disc_bol_erg=self._L_DISC)
+        l_nu = compute_blr_sed(wave_uv, log10_l_disc_bol_erg=np.log10(self._L_DISC))
         peak_wave = float(wave_uv[jnp.argmax(l_nu)])
         assert abs(peak_wave - 1216.0) < 50.0, (
             f"UV BLR peak should be near Lyα 1216A, got {peak_wave:.0f} A"
@@ -395,8 +395,8 @@ class TestBLRPhysics:
         """BLR luminosity should increase with AGN luminosity."""
         from tengri.components.agn.blr import compute_blr_sed
 
-        l_faint = compute_blr_sed(WAVE, l_disc_bol_erg=1e43)
-        l_bright = compute_blr_sed(WAVE, l_disc_bol_erg=1e45)
+        l_faint = compute_blr_sed(WAVE, log10_l_disc_bol_erg=43.0)
+        l_bright = compute_blr_sed(WAVE, log10_l_disc_bol_erg=45.0)
         ratio = float(jnp.sum(l_bright)) / float(jnp.sum(l_faint))
         # 2 dex in L_bol → ~100x in BLR (within factor of ~2)
         assert 10.0 < ratio < 1000.0, f"BLR should scale with Lbol, got ratio {ratio}"
@@ -406,8 +406,12 @@ class TestBLRPhysics:
         from tengri.components.agn.blr import compute_blr_sed
 
         wave_ha = jnp.linspace(6400.0, 6700.0, 3000)
-        l_narrow = compute_blr_sed(wave_ha, l_disc_bol_erg=self._L_DISC, fwhm_kms=2000.0)
-        l_broad = compute_blr_sed(wave_ha, l_disc_bol_erg=self._L_DISC, fwhm_kms=10000.0)
+        l_narrow = compute_blr_sed(
+            wave_ha, log10_l_disc_bol_erg=np.log10(self._L_DISC), fwhm_kms=2000.0
+        )
+        l_broad = compute_blr_sed(
+            wave_ha, log10_l_disc_bol_erg=np.log10(self._L_DISC), fwhm_kms=10000.0
+        )
 
         # Broader → lower peak
         peak_narrow = float(jnp.max(l_narrow))
@@ -428,7 +432,7 @@ class TestNLRPhysics:
         from tengri.components.agn.nlr import compute_nlr_sed
 
         wave_opt = jnp.linspace(3500.0, 7000.0, 5000)
-        l_nu = compute_nlr_sed(wave_opt, l_disc_bol_erg=self._L_DISC)
+        l_nu = compute_nlr_sed(wave_opt, log10_l_disc_bol_erg=np.log10(self._L_DISC))
         peak_wave = float(wave_opt[jnp.argmax(l_nu)])
         assert abs(peak_wave - 5007.0) < 30.0, (
             f"NLR peak should be near [OIII] 5007A, got {peak_wave:.0f} A"
@@ -451,8 +455,8 @@ class TestNLRPhysics:
         from tengri.components.agn.nlr import compute_nlr_sed
 
         wave_ha = jnp.linspace(6400.0, 6700.0, 3000)
-        l_blr = compute_blr_sed(wave_ha, l_disc_bol_erg=self._L_DISC)
-        l_nlr = compute_nlr_sed(wave_ha, l_disc_bol_erg=self._L_DISC)
+        l_blr = compute_blr_sed(wave_ha, log10_l_disc_bol_erg=np.log10(self._L_DISC))
+        l_nlr = compute_nlr_sed(wave_ha, log10_l_disc_bol_erg=np.log10(self._L_DISC))
 
         blr_fwhm = float(jnp.sum(l_blr > 0.5 * jnp.max(l_blr)) * (wave_ha[1] - wave_ha[0]))
         nlr_fwhm = float(jnp.sum(l_nlr > 0.5 * jnp.max(l_nlr)) * (wave_ha[1] - wave_ha[0]))

@@ -107,7 +107,7 @@ def test_photometry_lut_matches_exact_path_on_the_4d_grid(request, obs, grid):
 
 
 def _build_spectrum_lut(ssp4, obs_spec, approx):
-    return SEDModel.build(
+    base = SEDModel.build(
         ssp_data=ssp4,
         observation=obs_spec,
         neb={"type": "none"},
@@ -123,8 +123,11 @@ def _build_spectrum_lut(ssp4, obs_spec, approx):
         met={"type": "delta", "alpha_fe": Fixed(0.3), "all_params": Fixed(DEFAULT)},
         dust_attenuation={"type": "none"},
         dust_emission={"type": "none"},
-        approx=approx,
+        approx=None,
     )
+    # A Fixed sigma_v of 150 km/s keeps the table servable on point pixels (#3500).
+    spec = base.spec.merge_observation_params(sigma_v_kms=Fixed(150.0))
+    return SEDModel(spec, ssp4, observation=obs_spec, approx=approx)
 
 
 @pytest.mark.parametrize("grid", ["control_multiplicative", "non_multiplicative"])
@@ -139,10 +142,9 @@ def test_spectrum_lut_matches_exact_path_on_the_4d_grid(request, grid):
             wave_obs=jnp.linspace(3600.0, 9800.0, 300), resolution=3000.0, resample="point"
         ),
     )
-    lut = np.asarray(
-        _build_spectrum_lut(ssp4, obs_spec, SpectrumPrecomp()).predict_spectrum({}),
-        dtype=np.float64,
-    )
+    table = _build_spectrum_lut(ssp4, obs_spec, SpectrumPrecomp())
+    assert table._approx.get("spectrum_precomp")
+    lut = np.asarray(table.predict_spectrum({}), dtype=np.float64)
     exact = np.asarray(
         _build_spectrum_lut(ssp4, obs_spec, approx=None).predict_spectrum({}), dtype=np.float64
     )

@@ -40,8 +40,11 @@ def _build(approx, wave_lo=3500.0):
     if ssp_path is None:
         pytest.skip("No SSP grid available under data/.")
     ssp = load_ssp_data(ssp_path)
+    # Conserving pixels: the spectrum table serves them at any kernel width (#3500).
     obs = Observation(
-        spectroscopy=Spectroscopy(resample="point", wave_obs=jnp.linspace(wave_lo, 7500.0, 300))
+        spectroscopy=Spectroscopy(
+            resample="conserving", wave_obs=jnp.linspace(wave_lo, 7500.0, 300)
+        )
     )
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -87,8 +90,10 @@ class TestSpectralIndexThroughModel:
 
     def test_d4000_exact_vs_precomp(self):
         d4000 = [STANDARD_INDICES["D4000"]]
+        table = _build(SpectrumPrecomp())
+        assert table._approx.get("spectrum_precomp")
         ve = np.asarray(_build(None).predict_spectral_indices({}, d4000))
-        vl = np.asarray(_build(SpectrumPrecomp()).predict_spectral_indices({}, d4000))
+        vl = np.asarray(table.predict_spectral_indices({}, d4000))
         np.testing.assert_allclose(vl, ve, rtol=1e-3)
 
     def test_uv_slope_matches_sed_property(self):
@@ -99,10 +104,10 @@ class TestSpectralIndexThroughModel:
 
     def test_uv_slope_exact_vs_precomp(self):
         uv = [STANDARD_INDICES["uv_slope_beta"]]
+        table = _build(SpectrumPrecomp(), 1300.0)
+        assert table._approx.get("spectrum_precomp")
         ve = float(np.asarray(_build(None, 1300.0).predict_spectral_indices({}, uv))[0])
-        vl = float(
-            np.asarray(_build(SpectrumPrecomp(), 1300.0).predict_spectral_indices({}, uv))[0]
-        )
+        vl = float(np.asarray(table.predict_spectral_indices({}, uv))[0])
         assert abs(vl - ve) < 1e-3
 
 

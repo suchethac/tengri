@@ -186,3 +186,31 @@ def test_short_axes_match_full_axis_at_every_node(n):
             ref = _reference_interp_nd_pchip(grid, axes, point, kinds, extrapolate)
             _assert_close(got, ref, f"n={n} node {point}")
             _assert_close(got, grid[i, j], f"n={n} stored node {point}")
+
+
+# Four nodes; per extrapolation_band the numerical band is [1 - (2-1)/2, 7 + (7-4)/2]
+# = [0.5, 8.5], and without extrapolation the query is held at the node hull [1, 7].
+_HAND_AXIS = (1.0, 2.0, 4.0, 7.0)
+
+
+@pytest.mark.parametrize(
+    ("query", "extrapolate", "expected"),
+    [
+        (0.75, True, 0.75),  # inside the band: kept, so the end cubic extrapolates
+        (9.0, True, 8.5),  # beyond the upper band edge: held at the band edge
+        (0.0, True, 0.5),  # below the lower band edge: held at the band edge
+        (0.75, False, 1.0),  # inside the band but outside the hull: held at x[0]
+        (9.0, False, 7.0),  # beyond the upper hull edge: held at x[-1]
+        (0.0, False, 1.0),  # below the lower hull edge: held at x[0]
+    ],
+)
+def test_library_axis_query_clamps_to_the_documented_band_or_hull(query, extrapolate, expected):
+    """A library query is held at the numerical band with extrapolation, else at the node hull.
+
+    Pins :func:`_library_axis_query` on a hand-made axis at literal values taken from the
+    band and hull definitions in its docstring, not from a call to the function under test.
+    """
+    got = float(_library_axis_query(jnp.asarray(_HAND_AXIS), query, extrapolate))
+    assert got == expected, (
+        f"query {query} with extrapolate={extrapolate}: got {got}, expected {expected}"
+    )

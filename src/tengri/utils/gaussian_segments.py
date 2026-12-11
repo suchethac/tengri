@@ -35,9 +35,22 @@ def ndtr_diff(upper, lower):
     -----
     **JIT-compatible**: yes. **Gradient-safe**: yes.
     """
-    direct = ndtr(upper) - ndtr(lower)
-    mirrored = ndtr(-lower) - ndtr(-upper)
-    return jnp.where(upper + lower > 0.0, mirrored, direct)
+    upper, lower = jnp.broadcast_arrays(jnp.asarray(upper), jnp.asarray(lower))
+    return _cdf_differences(jnp.stack([lower, upper], axis=-1))[..., 0]
+
+
+def _cdf_differences(x):
+    """Normal CDF differences between neighboring entries of ``x`` along its last axis.
+
+    A difference whose midpoint is positive is formed from the upper tails,
+    ``ndtr(-x_i) - ndtr(-x_{i+1})``, so it never cancels two values near one. Each tail is
+    evaluated once per entry and shared by the two differences that meet there.
+    """
+    lower_tail = ndtr(x)
+    upper_tail = ndtr(-x)
+    direct = lower_tail[..., 1:] - lower_tail[..., :-1]
+    mirrored = upper_tail[..., :-1] - upper_tail[..., 1:]
+    return jnp.where(x[..., 1:] + x[..., :-1] > 0.0, mirrored, direct)
 
 
 def gaussian_exp_moments(s_lo, s_hi, sigma):
@@ -70,10 +83,52 @@ def gaussian_exp_moments(s_lo, s_hi, sigma):
     **JIT-compatible**: yes. **Gradient-safe**: yes for ``sigma > 0``; the caller gates the
     zero-width case.
     """
+    s_lo, s_hi, sigma = jnp.broadcast_arrays(
+        jnp.asarray(s_lo), jnp.asarray(s_hi), jnp.asarray(sigma)
+    )
+    m1, m2 = gaussian_exp_moments_between_edges(jnp.stack([s_lo, s_hi], axis=-1), sigma[..., None])
+    return m1[..., 0], m2[..., 0]
+
+
+def gaussian_exp_moments_between_edges(s_edges, sigma):
+    r"""Moments :math:`M_1, M_2` of :math:`e^{ks}` over consecutive segments of a Gaussian.
+
+    The segments are the intervals between neighboring entries of ``s_edges`` along its
+    last axis, with :math:`M_k` as in :func:`gaussian_exp_moments`. Each normal CDF is
+    evaluated once per edge and shared by the two segments that meet there:
+
+    .. math::
+
+        M_k^{(i)} = e^{k^2\sigma^2/2}\,\bigl[\Phi(x_{i+1}) - \Phi(x_i)\bigr],
+        \qquad x_i = (s_i - k\sigma^2)/\sigma ,
+
+    where :math:`s_i` are the edges, :math:`\sigma` the kernel width and :math:`\Phi` the
+    normal CDF. In the upper tail the difference is taken as
+    :math:`\Phi(-x_i) - \Phi(-x_{i+1})`, so it never cancels two values near one.
+
+    Parameters
+    ----------
+    s_edges : array_like, shape (..., n + 1)
+        Segment edges, non-decreasing along the last axis [same units as ``sigma``].
+    sigma : array_like, broadcastable to shape (..., 1)
+        Kernel width, positive [same units as the edges].
+
+    Returns
+    -------
+    m1, m2 : ndarray, shape (..., n)
+        :math:`M_1` and :math:`M_2` of each segment [dimensionless].
+
+    Notes
+    -----
+    **JIT-compatible**: yes. **Gradient-safe**: yes for ``sigma > 0``; the caller gates the
+    zero-width case.
+    """
     s2 = sigma * sigma
-    m1 = jnp.exp(0.5 * s2) * ndtr_diff((s_hi - s2) / sigma, (s_lo - s2) / sigma)
-    m2 = jnp.exp(2.0 * s2) * ndtr_diff((s_hi - 2.0 * s2) / sigma, (s_lo - 2.0 * s2) / sigma)
-    return m1, m2
+
+    def moment(k):
+        return jnp.exp(0.5 * k * k * s2) * _cdf_differences((s_edges - k * s2) / sigma)
+
+    return moment(1.0), moment(2.0)
 
 
 def positive_width(width):

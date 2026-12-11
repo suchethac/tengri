@@ -152,12 +152,13 @@ def _stellar_mass_scale(ssp, dtype):
     with jax.enable_x64(dtype is jnp.float64):
         from tengri.observation.spectroscopy import Spectroscopy
 
-        sed = SEDModel.build(
+        obs = Observation(
+            spectroscopy=Spectroscopy(wave_obs=jnp.asarray(_SPEC_WAVE), resample="point")
+        )
+        built = SEDModel.build(
             ssp_data=ssp,
-            observation=Observation(
-                spectroscopy=Spectroscopy(wave_obs=jnp.asarray(_SPEC_WAVE), resample="point")
-            ),
-            approx=SpectrumPrecomp(n_z=16, z_min=0.05, z_max=1.0),
+            observation=obs,
+            approx=None,
             sfh={
                 "type": "delayed",
                 "all_params": Fixed(DEFAULT),
@@ -168,6 +169,15 @@ def _stellar_mass_scale(ssp, dtype):
             redshift=Fixed(0.1),
             dust_attenuation=_DUST,
         )
+        # A Fixed sigma_v of 150 km/s keeps the spectrum table servable on point pixels (#3500).
+        spec = built.spec.merge_observation_params(sigma_v_kms=Fixed(150.0))
+        sed = SEDModel(
+            spec,
+            ssp,
+            observation=obs,
+            approx=SpectrumPrecomp(n_z=16, z_min=0.05, z_max=1.0),
+        )
+        assert sed._approx.get("spectrum_precomp")
         base = _reference_point(sed)
 
         def objective(x):

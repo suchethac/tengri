@@ -185,8 +185,8 @@ class TestLineEfficiencyExposed:
         from tengri.components.agn.nlr import compute_nlr_sed
 
         wave = jnp.linspace(3000.0, 8000.0, 500)
-        l1 = jnp.sum(compute_nlr_sed(wave, 1e44, line_efficiency=0.10))
-        l2 = jnp.sum(compute_nlr_sed(wave, 1e44, line_efficiency=0.05))
+        l1 = jnp.sum(compute_nlr_sed(wave, 44.0, line_efficiency=0.10))
+        l2 = jnp.sum(compute_nlr_sed(wave, 44.0, line_efficiency=0.05))
         ratio = float(l1 / jnp.maximum(l2, 1e-100))
         # Ratio should be >1 since l1 uses higher efficiency
         assert 1.5 < ratio < 2.2

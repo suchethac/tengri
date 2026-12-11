@@ -89,8 +89,8 @@ class TestGaussianLineProfile:
         """
         from tengri.components.agn.nlr import compute_nlr_sed
 
-        l_bol = 1e45
-        sed = compute_nlr_sed(wavelength, l_bol, covering_fraction=0.1)
+        log10_l_bol = 45.0
+        sed = compute_nlr_sed(wavelength, log10_l_bol, covering_fraction=0.1)
         chex.assert_tree_all_finite(sed)
         assert float(jnp.max(sed)) > 0.0
 

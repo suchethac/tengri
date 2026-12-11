@@ -1,0 +1,2 @@
+Changed
+- Contract tests for the AGN torus ledger and the AGN block consumes run faster, and the masking check is sharper (test-only). The torus ledger jits once per library and dtype instead of once per arm (69.9 s to 49.9 s). The panchromatic no-op guard builds three models, not 32 (76.3 s to 35.5 s for the file), and the unified Type-1/2 test asserts the disc term ratio against its closed form instead of a bare inequality.
