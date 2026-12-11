@@ -3527,7 +3527,7 @@ class Fitter:
             chain_keys = jax.random.split(jax.random.PRNGKey(5), n_chain)
 
         if plan.fused:
-            run_chain(
+            params = run_chain(
                 program,
                 adaptation,
                 init_flat,
@@ -3538,13 +3538,48 @@ class Fitter:
                 data_args,
                 n_warmup,
                 plan.adapt_cfg,
+            )[1]
+        else:
+            params = adapt_chain(
+                program,
+                adaptation,
+                init_flat,
+                warmup_key,
+                ld2,
+                data_args,
+                n_warmup,
+                plan.adapt_cfg,
+            )[0]
+            state = program.init(
+                init_flat, bind_logdensity(ld2, data_args), init_key, plan.sample_cfg
             )
-            return
-        params = adapt_chain(
-            program, adaptation, init_flat, warmup_key, ld2, data_args, n_warmup, plan.adapt_cfg
-        )[0]
-        state = program.init(init_flat, bind_logdensity(ld2, data_args), init_key, plan.sample_cfg)
-        sample_chain(program, state, chain_keys, ld2, data_args, params, plan.sample_cfg)
+            sample_chain(program, state, chain_keys, ld2, data_args, params, plan.sample_cfg)
+        # run() probes the dense-mass step size with the same predicate and probe (#2157).
+        if plan.kwargs.get("dense_mass_matrix") and canonical != "mcmc_ghmc":
+            self._warm_dense_mass_probe(canonical, plan, init_flat, ld2, data_args, params)
+
+    @staticmethod
+    def _warm_dense_mass_probe(canonical, plan, init_flat, ld2, data_args, params):
+        """Compile the stability probe that ``run()`` executes after a dense-mass adaptation."""
+        import blackjax
+
+        from tengri.inference.backends.mcmc._shared import (
+            _get_hmc_kernel,
+            _get_nuts_kernel,
+            _probe_divergence_fraction,
+        )
+
+        if canonical == "mcmc_nuts":
+            kernel = _get_nuts_kernel()
+            state = blackjax.nuts.init(init_flat, lambda p: ld2(p, data_args))
+            max_doublings = plan.sample_cfg.max_doublings
+        else:
+            kernel = _get_hmc_kernel()
+            state = blackjax.hmc.init(init_flat, lambda p: ld2(p, data_args))
+            max_doublings = plan.adapt_cfg.n_leapfrog
+        _probe_divergence_fraction(
+            kernel, state, ld2, data_args, params[0], params[1], max_doublings
+        )
 
     def compile(
         self,
