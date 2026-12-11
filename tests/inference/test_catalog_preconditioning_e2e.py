@@ -151,9 +151,23 @@ def _fixture(synthetic_ssp, simple_observation):
     return CatalogFitter(model, galaxies, data_type="photometry")
 
 
+def _batch_se(draws, n_batches=20):
+    """Batch-means standard error of a chain's mean, robust to autocorrelation."""
+    flat = np.ravel(draws)
+    n = (flat.size // n_batches) * n_batches
+    means = flat[:n].reshape(n_batches, -1).mean(axis=1)
+    return float(means.std(ddof=1) / np.sqrt(n_batches))
+
+
+@pytest.fixture(scope="module")
+def _preconditioned_hmc(_fixture):
+    """The one preconditioned mcmc_hmc run that two metric tests read."""
+    return _run(_fixture, "mcmc_hmc", precondition=True, key=jax.random.PRNGKey(1))
+
+
 class TestTheMetricActuallyEngages:
-    def test_it_reports_what_it_whitened(self, _fixture):
-        cp = _run(_fixture, "mcmc_hmc", precondition=True, key=jax.random.PRNGKey(1))
+    def test_it_reports_what_it_whitened(self, _preconditioned_hmc):
+        cp = _preconditioned_hmc
         d = cp.diagnostics
         assert d["whitening_strength"] == 0.5
         assert d["preconditioned"] == 3, "every galaxy should have been whitened"
@@ -183,7 +197,7 @@ class TestTheMetricActuallyEngages:
 
 
 class TestTheMetricIsPerGalaxy:
-    def test_galaxies_with_different_data_get_different_metrics(self, _fixture):
+    def test_galaxies_with_different_data_get_different_metrics(self, _preconditioned_hmc):
         """One matrix broadcast to every lane would make these identical.
 
         Three galaxies a decade apart in mass have measurably different
@@ -191,7 +205,7 @@ class TestTheMetricIsPerGalaxy:
         built once and shared, which is a silent correctness failure rather than
         a performance one.
         """
-        cp = _run(_fixture, "mcmc_hmc", precondition=True, key=jax.random.PRNGKey(1))
+        cp = _preconditioned_hmc
         conds = [p.diagnostics["metric_condition"] for p in cp.posteriors]
         assert len(set(np.round(conds, 6))) == len(conds), (
             f"per-galaxy metric condition numbers coincide ({conds}); the metric "
@@ -223,11 +237,11 @@ class TestTheDrawsComeBackInTheLatentBasis:
             xa = np.asarray(a.samples[name])
             xb = np.asarray(b.samples[name])
             assert np.all(np.isfinite(xb))
-            spread = max(float(np.std(xa)), 0.05)
-            assert abs(float(np.mean(xa)) - float(np.mean(xb))) < 4.0 * spread, (
+            combined = np.hypot(_batch_se(xa), _batch_se(xb))
+            assert abs(float(np.mean(xa)) - float(np.mean(xb))) < 3.0 * combined, (
                 f"galaxy {i}: preconditioned and unpreconditioned posteriors "
-                f"disagree ({np.mean(xa):.3f} vs {np.mean(xb):.3f}, spread "
-                f"{spread:.3f}). Draws are most likely still in the whitened basis."
+                f"disagree ({np.mean(xa):.3f} vs {np.mean(xb):.3f}, 3 combined SE "
+                f"{3.0 * combined:.4f}). Draws are most likely still in the whitened basis."
             )
 
     def test_the_draws_stay_inside_the_declared_support(self, _fixture, method):
