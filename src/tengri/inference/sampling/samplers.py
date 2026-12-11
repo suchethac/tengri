@@ -521,7 +521,8 @@ def _vi_runner(family: str):
         def single(tgt, k):
             samples, info = fit_gaussian_vi(
                 k,
-                _bound(tgt),
+                tgt.logdensity,
+                tgt.item_args,
                 tgt.init,
                 family=family,
                 n_steps=cfg["vi_n_steps"],

@@ -1,0 +1,2 @@
+Changed
+- **tengri trims its own JAX compilation cache instead of capping it in JAX (#3623).** JAX now runs uncapped, so its eviction lock and directory scan no longer serialize batch processes on every write; `import tengri` deletes least-recently-used entries down to 80 % of `TENGRI_JAX_CACHE_MAX_GB` (default 8 GiB) when the directory exceeds it, and skips the trim if another process holds the non-blocking trim lock.
