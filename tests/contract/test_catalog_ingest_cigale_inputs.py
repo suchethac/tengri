@@ -236,6 +236,7 @@ _FILTER_MAP = {"sdss_g": "sdss_g", "sdss_r": "sdss_r", "sdss_i": "sdss_i"}
 
 
 def test_load_catalog_refuses_a_band_without_errors_unless_dropped_by_name(tmp_path):
+    pytest.importorskip("pandas")
     from tengri.io import load_catalog
 
     path = _write_csv(tmp_path / "c.csv", _CSV_ROWS)
@@ -317,6 +318,7 @@ def test_lim_flag_dropped_cells_have_zero_error(flag):
 
 def test_load_catalog_ignores_a_column_that_is_not_mapped(tmp_path):
     """A column outside filter_mapping, with no ``_err`` partner, is not a band."""
+    pytest.importorskip("pandas")
     from tengri.io import load_catalog
 
     path = tmp_path / "test_unregistered.csv"
@@ -329,6 +331,7 @@ def test_load_catalog_ignores_a_column_that_is_not_mapped(tmp_path):
 
 def test_load_catalog_warns_when_a_mapped_band_is_dropped(tmp_path):
     """A mapped band with no ``_err`` partner is dropped only by name, and the drop is named."""
+    pytest.importorskip("pandas")
     from tengri.io import load_catalog
 
     path = _write_csv(tmp_path / "c.csv", _CSV_ROWS)
@@ -341,6 +344,7 @@ def test_load_catalog_warns_when_a_mapped_band_is_dropped(tmp_path):
 
 def test_load_catalog_does_not_warn_for_a_non_mapped_column(tmp_path):
     """A non-mapped column without ``_err`` (a comment, a flag) is not a dropped band."""
+    pytest.importorskip("pandas")
     from tengri.io import load_catalog
 
     path = tmp_path / "c.csv"

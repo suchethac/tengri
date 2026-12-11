@@ -89,6 +89,7 @@ def test_declared_placeholder_flux_is_dropped_by_lim_flag():
 
 def test_declared_placeholder_flux_is_honored_by_load_catalog(tmp_path):
     """load_catalog sentinels= maps -99 to a nodata cell; the declaration is honored."""
+    pytest.importorskip("pandas")
     from tengri.io import load_catalog
 
     path = tmp_path / "cat.csv"

@@ -2,7 +2,7 @@
 "tests/inference/test_autopick_dimension_1408.py": 9.0,
 "tests/inference/test_backend_conformance.py": 8.0,
 "tests/inference/test_batched_spectro_catalog.py": 101.0,
-"tests/inference/test_catalog.py": 9.0,
+"tests/inference/test_catalog_reader.py": 9.0,
 "tests/inference/test_catalog_batch.py": 12.0,
 "tests/inference/test_catalog_fitter.py": 10.0,
 "tests/inference/test_catalog_ghmc_conformance.py": 37.0,
