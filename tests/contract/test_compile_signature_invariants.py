@@ -749,13 +749,12 @@ def test_gp_kernel_signature_differs():
     two INDEPENDENTLY built models carry different kernels from
     construction (not a post-hoc attribute mutation on a shared JIT chain).
 
-    Measured: predict_photometry (WavePrecomp path) is bit-identical
-    between the two models (max reldiff 0.0) even with a 5x-scaled kernel --
-    reported verbatim, not asserted as a difference. predict_sfh()['sfr_full']
-    DOES differ (not allclose), proving _gp_kernel is genuinely read at
-    predict time for at least one observable; the photometry non-response
-    is filed as a finding (WavePrecomp's field-modulated age-weight LUT may
-    not route through the per-model field kernel), out of scope here.
+    Both observables must follow the kernel: predict_sfh()['sfr_full'] and
+    predict_photometry, on the WavePrecomp path too. Before #3790 the stellar
+    component drew the photometry's field with a hard-coded drw, so photometry
+    was bit-identical between the two models (max reldiff 0.0) while
+    predict_sfh moved. The regression test for that is
+    tests/regression/bug/test_bug_3790_photometry_honors_sfh_field_model.py.
     """
     from tengri import (
         FREE,
@@ -817,10 +816,9 @@ def test_gp_kernel_signature_differs():
         field_spec.settings.update(original_settings)
         del FIELD_MODEL_REGISTRY["e3_test_scaled_drw"]
 
-    assert max_reldiff == 0.0, (
-        f"expected the diagnosed null result on predict_photometry (0.0); measured "
-        f"{max_reldiff:.3e}. If this is now nonzero, the WavePrecomp field-modulated "
-        "path may have become sensitive to _gp_kernel -- tighten this assertion."
+    assert max_reldiff > 1e-6, (
+        f"predict_photometry must follow gp_kernel (max reldiff {max_reldiff:.3e}); "
+        "zero means the stellar component draws the field with a hard-coded kernel (#3790)."
     )
 
 

@@ -13367,6 +13367,7 @@ class SEDModel:
             sfh_bin_edges_gyr=getattr(self.spec, "bin_edges_gyr", None),
             met_bin_edges_log_yr=getattr(self.spec, "met_bin_edges_log_yr", None),
             field_centering=float(getattr(self.spec, "field_centering", 1.0)),
+            field_model=self._gp_kernel,
             nebular_backend=neb_backend_name,
             nebular_backend_instance=neb_backend_instance,
             cue_full_catalog=bool(

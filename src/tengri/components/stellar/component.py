@@ -310,7 +310,9 @@ def _is_periodic(fn):
     return fn is periodic
 
 
-def _apply_gp_field(sfr_history, params, n_grid, log_age_grid, centering: float = 1.0):
+def _apply_gp_field(
+    sfr_history, params, n_grid, log_age_grid, field_model: str, centering: float = 1.0
+):
     """Apply the multiplicative GP-field modulation to a smooth SFR history.
 
     :math:`\\mathrm{SFR}(t) = \\mathrm{SFR}_{\\rm mean}(t)\\,\\exp(x(t) - K_0/2)`,
@@ -355,6 +357,9 @@ def _apply_gp_field(sfr_history, params, n_grid, log_age_grid, centering: float 
         SFH grid resolution (the field latent dimension).
     log_age_grid : ndarray, shape (n_grid,)
         ``log10(age/yr)`` grid the field lives on.
+    field_model : str
+        The model's field kernel (``sfh_field_model``), the same one ``predict_sfh``
+        draws with (#3790).
     centering : float, optional
         Parameterization of the field latent, in ``[0, 1]`` [dimensionless].
         ``1.0`` (default) is the non-centered map ``s = L(sigma, tau) xi``;
@@ -389,7 +394,7 @@ def _apply_gp_field(sfr_history, params, n_grid, log_age_grid, centering: float 
         psd_tau_yr,
         n_grid,
         log_age_grid_step(n_grid),
-        field_model="drw",
+        field_model=field_model,
         log_age_grid=log_age_grid,
         centering=centering,
     )
@@ -2434,6 +2439,8 @@ class StellarSEDComponentConfig(SEDComponentConfig):
     sps_backend: str = "dsps"
     age_kernel: str | None = None
     field_centering: float = 1.0
+    #: GP-field kernel name (``sfh_field_model``); the same kernel ``predict_sfh`` uses (#3790).
+    field_model: str = "drw"
     use_alpha_grid: bool = False
     #: True when [alpha/Fe] is a per-age ramp (``met_alpha_fe_old`` to ``met_alpha_fe_young``,
     #: #2250, #1767) instead of the scalar ``met_alpha_fe``. Set by the model; on a 4D grid it
@@ -2911,7 +2918,7 @@ def evaluate_sfh(
     # the SFH registry next to the prior on ``sfh_field_xi``.
     if config.field:
         sfr_history = _apply_gp_field(
-            sfr_history, params, n_grid, log_age_grid, config.field_centering
+            sfr_history, params, n_grid, log_age_grid, config.field_model, config.field_centering
         )
         _age_sfh_fn, _age_tab_lbt_yr = _field_sfh_closure(sfh_lbt_grid, sfr_history)
     else:
