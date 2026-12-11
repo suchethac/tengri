@@ -17,7 +17,7 @@ import jax
 import numpy as np
 import pytest
 
-from tengri import DEFAULT, Fixed, Observation, SEDModel, WavePrecomp
+from tengri import DEFAULT, Fixed, Observation, SEDModel, Uniform, WavePrecomp
 from tengri.inference._model_cache import _default_owner
 from tengri.inference._prediction import _build_prediction
 from tengri.observation.spectral_indices import STANDARD_INDICES
@@ -103,21 +103,22 @@ def test_indices_prediction_traces_the_chain_once(
     nebular grid serves photometry only on the observables chain, so it keeps two traces and
     the photometry is the kernel's own, bit for bit.
     """
-    # The grid serves the photometry bands only on the WavePrecomp LUT.
+    # The grid serves the photometry bands only on the WavePrecomp LUT, and only where no dust
+    # component materializes the continuum. Without a grid the model has no nebular grid.
     approx = {"approx": WavePrecomp()} if grid else {}
+    neb = {"type": "cue", "all_params": Fixed(DEFAULT)} if grid else {"type": "none"}
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         model = SEDModel.build(
             synthetic_ssp_wide,
             observation=Observation(photometry=synthetic_tophat_obs.photometry),
-            sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
-            dust_attenuation={
-                "type": "two_component",
-                "law": "calzetti",
+            sfh={
+                "type": "dpl",
                 "all_params": Fixed(DEFAULT),
+                "log_total_mass": Uniform(9.0, 11.0),
             },
-            neb={"type": "cue", "all_params": Fixed(DEFAULT)},
-            redshift=Fixed(0.1),
+            neb=neb,
+            redshift=Fixed(DEFAULT),
             **approx,
         )
         if grid:

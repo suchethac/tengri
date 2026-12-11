@@ -11722,16 +11722,17 @@ class SEDModel:
         return full
 
     def _observables_chain_is_full_state(self) -> bool:
-        """Whether the observables chain gives the same values as the full-state chain.
+        """Whether the observables chain may return the full state it projected from.
 
-        A nebular component with a per-Q_H grid that serves bands zeroes its continuum on the
-        observables chain and reads the table; the full-state chain materializes the continuum
-        instead, so the observables kernel cannot also return the state it projected from.
-        Without such a grid the two chains compute the same values.
+        The full-state chain materializes what the observables chain serves from a table. A
+        component serves from a table only when it carries a grid that it has not materialized,
+        so the check is that no component does. A component with no grid is the same on both
+        chains (its ``materialized()`` copy differs only in a flag it does not read then).
+        Conservative: a grid that serves nothing still keeps the two passes.
         """
         self._full_state_chain()  # warms the cached observables chain
         return not any(
-            getattr(c, "grid_table", None) is not None and c.grid_table.serves_bands
+            getattr(c, "grid_table", None) is not None and not c.must_materialize_sed
             for c in self._cached_component_chain
         )
 
