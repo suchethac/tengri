@@ -249,8 +249,13 @@ class TestMarginalization:
 
 def _line_design(wave, resolution=2000.0):
     """Stand-in for ``SEDModel.line_design`` on a bare R = 2000 spectrograph."""
-    return lambda params, lines, sigma, delta_v: line_columns(
-        wave, lines, resolution, params.get("redshift", 0.0), sigma, delta_v
+    return lambda params, lines, sigma, delta_v, *, fixed_values=None: line_columns(
+        wave,
+        lines,
+        resolution,
+        {**(fixed_values or {}), **params}.get("redshift", 0.0),
+        sigma,
+        delta_v,
     )
 
 

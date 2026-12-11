@@ -26,7 +26,7 @@ import jax
 import numpy as np
 import pytest
 
-from tengri import FREE, Fixed, SEDModel
+from tengri import DEFAULT, FREE, Fixed, SEDModel
 from tengri.components.radio.component import RadioSEDComponentConfig
 from tengri.components.radio.radio import NU_REF_21CM_HZ
 from tengri.parameters.groups import parse_groups
@@ -62,7 +62,8 @@ def _build(ssp, obs, ir_window=None, **sf_extra):
             radio={
                 "sf": sf,
                 "agn": {"type": "none"},
-                "all_params": FREE,
+                # q_ir and alpha_sf are pinned: a FREE wildcard would cover nothing and be refused.
+                "all_params": Fixed(DEFAULT),
                 "q_ir": Fixed(2.5),
                 "alpha_sf": Fixed(0.8),
             },

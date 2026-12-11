@@ -162,12 +162,17 @@ def _thin_by_ess(samples, max_thinned_count=500):
 #: independent Uniform(0, 1) draws and their pool is one Uniform(0, 1) sample.
 #: One KS test on the pool has a false-alarm rate of ``_PIT_ALPHA`` by
 #: construction, whatever the seed count. Single-seed tests at the same bar
-#: would each fail at that rate (#2424). Three seeds pool to 500 thinned PIT
-#: values on the minimal model (measured), for which the asymptotic KS bar at
-#: ``_PIT_ALPHA`` is about 0.073. A planted conditional shift of s conditional
-#: sigmas moves the PIT CDF by about 0.40 s (measured: KS 0.096 at s = 0.24), so
-#: the 0.24-sigma shift in the power test is well past the bar.
-_PIT_SEEDS = (0, 1, 2)
+#: would each fail at that rate (#2424). Six seeds pool to about 900 to 1,100
+#: thinned PIT values per model (measured: minimal n=900, sparse n=1100; thinning
+#: keeps about 150 per seed), for which the KS bar at ``_PIT_ALPHA`` is 0.049 to
+#: 0.054; a shift of the conditional by s posterior widths moves the PIT CDF by
+#: about 0.40 s, so a shift of about 0.13 widths or more is detected.
+#: On Linux CI the chains differ by runner CPU model (#3688), so the pooled
+#: verdict depends less on any one chain; the false-alarm rate stays
+#: ``_PIT_ALPHA`` per evaluation.
+_PIT_SEEDS = (0, 1, 2, 3, 4, 5)
+#: The planted conditional shift in the power test (0.24 sigma) was measured at three seeds
+#: (KS 0.096, p = 0.0002); the six-seed value is in the run log of that test.
 _PIT_ALPHA = 0.01
 #: Lower bound on the 16-84 width of the mass posterior of an adapted run [dex]. The
 #: stalled run pinned the mass at 9.79-9.80 dex (about 0.01 dex wide); the adapted seed-3
@@ -370,14 +375,6 @@ class TestProfileMassPosteriorIdentityPIT:
             f"conditional may be incorrect."
         )
 
-    @pytest.mark.xfail(
-        strict=False,
-        reason=(
-            "#3698: known-flaky, sampler variance. Same commit 556d9041e: CI run "
-            "48385687719 FAIL (n=500, KS 0.0841, p=0.0016), CI run 48385696313 PASS "
-            "(n=600, KS 0.0336, p=0.4961). Fix: pool more seeds, no threshold change"
-        ),
-    )
     def test_pit_uniformity_sparse_model(self, ssp_data_fsps):
         """PIT test on the sparse (3-filter) model with low SNR.
 

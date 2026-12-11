@@ -16,6 +16,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from tengri.observation.eline_marginalization import build_eline_design_matrix
+from tengri.observation.spectrum import lattice_cells_for
 
 #: Spacing of the test rest grid in ln(lambda): 0.5 Angstrom at 5000 Angstrom.
 REST_DLNLAMBDA = 1e-4
@@ -32,8 +33,10 @@ def rest_grid(wave_obs, redshift=0.0):
     return jnp.asarray(np.exp(np.arange(np.log(lo), np.log(hi), REST_DLNLAMBDA)))
 
 
-@partial(jax.jit, static_argnames=("conserving",))
-def _columns(rest, lines, resolution, redshift, sigma, delta_v, wave_obs, *, conserving):
+@partial(jax.jit, static_argnames=("conserving", "lattice_cells"))
+def _columns(
+    rest, lines, resolution, redshift, sigma, delta_v, wave_obs, *, conserving, lattice_cells
+):
     return build_eline_design_matrix(
         rest,
         lines,
@@ -48,6 +51,9 @@ def _columns(rest, lines, resolution, redshift, sigma, delta_v, wave_obs, *, con
         n_bins=16,
         conserving=conserving,
         resolution_matrix=None,
+        # The pixel grid is traced here, so the kernel's lattice takes a static cell count
+        # and lets its origin follow the redshift (#3500).
+        lattice_window=(None, lattice_cells),
     )
 
 
@@ -75,4 +81,5 @@ def line_columns(
         eline_delta_v_kms,
         jnp.asarray(wave_obs),
         conserving=conserving,
+        lattice_cells=lattice_cells_for(np.asarray(wave_obs, dtype=np.float64)),
     )

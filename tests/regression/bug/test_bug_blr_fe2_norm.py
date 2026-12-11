@@ -21,8 +21,8 @@ class TestBLRFeIINormalization:
         wave_coarse = jnp.logspace(2.8, 4.2, 100)
         wave_fine = jnp.logspace(2.8, 4.2, 500)
 
-        sed_coarse = compute_blr_sed(wave_coarse, l_disc_bol_erg=1e46, agn_fe2_strength=1.0)
-        sed_fine = compute_blr_sed(wave_fine, l_disc_bol_erg=1e46, agn_fe2_strength=1.0)
+        sed_coarse = compute_blr_sed(wave_coarse, log10_l_disc_bol_erg=46.0, agn_fe2_strength=1.0)
+        sed_fine = compute_blr_sed(wave_fine, log10_l_disc_bol_erg=46.0, agn_fe2_strength=1.0)
 
         # The Fe II template in the 4434-4684 A window should normalize consistently.
         # Total power (integral over frequency) should agree within 10% between grids.

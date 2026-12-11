@@ -1,0 +1,2 @@
+Changed
+- **Posterior predictions pass the model tables as jit arguments, not constants (#3153).** `Posterior.properties`, `observables`, `spectra` and `posterior_predictive` called `predict_properties` / `predict_photometry` / `predict_state` without the SSP grid and template tables, so JAX baked them into the compiled program: 224 MB of constants for the AGN recipe's photometry and 251 MB for its properties, which filled the persistent compile cache. The tables now enter as `shared` arguments, the same source the fit objective uses. Values are unchanged.

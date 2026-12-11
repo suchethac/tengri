@@ -23,6 +23,7 @@ def _write(tmp_path):
 
 def test_load_catalog_records_the_flux_unit_it_read(tmp_path):
     """The unit the caller named is carried on the table, and is not a column."""
+    pytest.importorskip("pandas")
     table = load_catalog(_write(tmp_path), flux_unit="mJy")
     assert declared_flux_unit(table) == "mJy"
     assert set(table) == {"sdss_g", "sdss_g_err"}
@@ -30,6 +31,7 @@ def test_load_catalog_records_the_flux_unit_it_read(tmp_path):
 
 def test_catalog_refuses_a_flux_unit_that_differs_from_the_table(tmp_path):
     """An mJy table given as cgs_fnu raises before any value is converted or read."""
+    pytest.importorskip("pandas")
     table = load_catalog(_write(tmp_path), flux_unit="mJy")
     with pytest.raises(ValueError, match="flux_unit='mJy'"):
         Catalog(None, table, flux_unit="cgs_fnu")

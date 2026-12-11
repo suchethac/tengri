@@ -278,41 +278,35 @@ class AstrodustIRSEDComponent(EmissionComponent):
         # not suitable for science). The raw grid is process-cached (concrete).
         templates = _cached_astrodust_grid(self.config.template_path)
 
-        wave_aa = jnp.asarray(wave)
-        lnu_um = self._select_component_um(templates)
-        lnu_template = resample_lnu_on_aa_grid(
-            L_nu_um=lnu_um,
-            wave_um=templates.wavelength_um,
-            wave_aa=wave_aa,
-        )
-
-        if self.config.spinning_dust:
-            spd_um = self._compose_spinning_um(templates)
-            spd_aa = resample_lnu_on_aa_grid(
-                L_nu_um=spd_um[None, :],
+        out_dtype = jnp.result_type(float)
+        # float64 intermediates: the grid holds 1e-45..1e-31 erg/s/Hz, which float32
+        # flushes in the resample (#3773). Only the order-unity result is cast back.
+        with jax.enable_x64(True):
+            wave_aa = jnp.asarray(wave, dtype=jnp.float64)
+            lnu_template = resample_lnu_on_aa_grid(
+                L_nu_um=self._select_component_um(templates),
                 wave_um=templates.wavelength_um,
                 wave_aa=wave_aa,
-            )[0]
-        else:
-            spd_aa = jnp.zeros_like(wave_aa)
+            )
+            if self.config.spinning_dust:
+                spd_aa = resample_lnu_on_aa_grid(
+                    L_nu_um=self._compose_spinning_um(templates)[None, :],
+                    wave_um=templates.wavelength_um,
+                    wave_aa=wave_aa,
+                )[0]
+            else:
+                spd_aa = jnp.zeros_like(wave_aa)
 
-        # Store the template at order unity. The published grid is ~1e-36
-        # erg/s/Hz per unit U, and ``jnp.interp`` across lgU forms the product
-        # (row difference) x (fractional offset), which for values that small
-        # falls below float32's 1.2e-38 normal floor and is flushed: measured
-        # in pure float32 at lgU = 0 (the grid stores that node as 2.7e-15,
-        # so the lookup is a genuine two-row blend), 1.3% of the peak in shape
-        # and 5% in the integral. A power of two keeps float64 bit-exact, and
-        # ``predict`` normalizes on the evaluation grid, so the scale cancels
-        # identically; the spinning-dust term carries the same factor so the
-        # two stay in ratio.
-        peak = jnp.max(lnu_template)
-        unit_scale = jnp.where(peak > 0.0, jnp.exp2(-jnp.floor(jnp.log2(peak))), 1.0)
-        lnu_template = lnu_template * unit_scale
-        spd_aa = spd_aa * unit_scale
+            # Store the template at order unity (a power of two keeps float64
+            # bit-exact); ``predict`` normalizes on the evaluation grid, so the scale
+            # cancels, and the spinning-dust term carries the same factor.
+            peak = jnp.max(lnu_template)
+            unit_scale = jnp.where(peak > 0.0, jnp.exp2(-jnp.floor(jnp.log2(peak))), 1.0)
+            lnu_template = (lnu_template * unit_scale).astype(out_dtype)
+            spd_aa = (spd_aa * unit_scale).astype(out_dtype)
 
         return {
-            "lgU_grid": jnp.asarray(templates.lgU),
+            "lgU_grid": jnp.asarray(templates.lgU, dtype=out_dtype),
             "lnu_template": lnu_template,
             "lnu_spinning": spd_aa,
         }
