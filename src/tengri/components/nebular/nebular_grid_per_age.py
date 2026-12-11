@@ -133,7 +133,7 @@ def _delayed_bq_probe_sfr(t_gyr: np.ndarray, t_univ_gyr: float, spec) -> np.ndar
 
     tau_gyr, age_frac, age_bq_gyr, r_sfr = spec
     t_lb = (t_univ_gyr - np.asarray(t_gyr, dtype=np.float64)) * _YR_PER_GYR
-    sfr = delayed_bq(
+    sfr = jax.jit(delayed_bq)(
         jnp.asarray(t_lb[::-1]),
         0.0,
         tau_gyr * _YR_PER_GYR,
@@ -320,7 +320,11 @@ def make_per_age_setup(
         )
         is not None
     )
-    igm_t_ref = model._line_igm_transmission(ref_params, jnp.asarray(wavelengths), ref_z)
+    # One jitted program, as the parent build does: the IGM stencil is the eager hot spot.
+    wave_obs = jnp.asarray(wavelengths)
+    igm_t_ref = jax.jit(lambda p, z: model._line_igm_transmission(p, wave_obs, z))(
+        ref_params, ref_z
+    )
     neb_state = _nebular_component(twin)._state
     wave_rest = np.asarray(twin._rest_wavelength, dtype=np.float64)
     convention = None if neb_state.band_spec is None else neb_state.band_spec.convention
@@ -387,8 +391,9 @@ def _eb_weights(dust, params: Mapping, wave_rest, eb_tau_grids) -> np.ndarray:
     def absorbed(sed, t):
         return bolometric_absorbed(sed, sed * t, nu, wave=wave, lyman_cutoff_aa=cutoff)
 
-    def weights(stack):
-        return jax.vmap(lambda t: jax.grad(absorbed)(jnp.ones(wave.shape[0]), t))(stack)
+    weights = jax.jit(
+        lambda stack: jax.vmap(lambda t: jax.grad(absorbed)(jnp.ones(wave.shape[0]), t))(stack)
+    )
 
     w = np.concatenate([np.asarray(weights(stack), dtype=np.float64) for stack in screens])
     if not np.all(np.isfinite(w)):
@@ -847,7 +852,7 @@ def build_per_age_table(
     )
 
     def chunk_fn(rows):
-        return tuple(jnp.asarray(x) for x in _chunk_factors(setup, core(rows), rank_cap))
+        return _chunk_factors(setup, jax.tree.map(np.asarray, core(rows)), rank_cap)
 
     lg, us, vs, errs, cols = chunk_runner(chunk_fn, pts, 5, PER_AGE_CHUNK_NODES)
     by_rank = np.asarray(errs)  # (node, rank, label): the row and probe bounds
