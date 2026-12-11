@@ -66,6 +66,13 @@ def _build(ssp, obs, *, sf, agn_radio, agn=None, dusty=False):
         if dusty
         else {"dust_attenuation": {"type": "none"}, "dust_emission": {"type": "none"}}
     )
+    # Pin only the keys the star-forming mode reads (bell2003 reads q_ir and alpha_sf; 'none'
+    # reads neither, and an explicit key it does not read is refused at build, #3750). The
+    # flat wildcard then covers nothing free, so it is Fixed(DEFAULT), as in
+    # test_radio_freefree_switch._pinned_radio.
+    pinned = {}
+    if sf["type"] == "bell2003":
+        pinned = {"q_ir": Fixed(_Q_IR), "alpha_sf": Fixed(_ALPHA_SF)}
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return SEDModel.build(
@@ -74,13 +81,7 @@ def _build(ssp, obs, *, sf, agn_radio, agn=None, dusty=False):
             redshift=Fixed(0.0),
             sfh={"type": "const", "all_params": FREE},
             agn=agn if agn is not None else {"type": "none"},
-            radio={
-                "sf": sf,
-                "agn": agn_radio,
-                "all_params": FREE,
-                "q_ir": Fixed(_Q_IR),
-                "alpha_sf": Fixed(_ALPHA_SF),
-            },
+            radio={"sf": sf, "agn": agn_radio, "all_params": Fixed(DEFAULT), **pinned},
             **dust,
         )
 

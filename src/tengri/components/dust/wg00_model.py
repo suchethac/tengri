@@ -124,7 +124,7 @@ class WG00AttenuationSEDComponentState(SEDComponentState):
 
 @dataclass(frozen=True)
 class WG00AttenuationSEDComponent(TemplateThreading):
-    r"""SEDComponent for Witt & Gordon (2000) screen attenuation (FSPS ``dust_type=3``).
+    r"""SEDComponent for Witt & Gordon (2000) screen attenuation (FSPS dust_type=3).
 
     Notes
     -----

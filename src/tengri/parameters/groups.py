@@ -2701,6 +2701,15 @@ def _empty_scope_reason(group: str, structural_params: Parameters | None) -> str
     agn_present = _agn_in_build(getattr(structural_params, "agn_model", None))
     if group == "radio":
         mode = structural_params.radio_sfr_mode
+        reads = _radio_flat_reads(mode, getattr(structural_params, "radio_include_freefree", None))
+        if reads:
+            # The mode reads these, so the wildcard covered nothing only because each one
+            # is already set explicitly.
+            return (
+                f"The selected star-forming radio mode {mode!r} reads "
+                f"{', '.join(sorted(reads))}, and every one of them is already set "
+                f"explicitly, so FREE has nothing left to free."
+            )
         return (
             f"The selected star-forming radio mode {mode!r} reads none of this group's "
             f"parameters, so there is nothing for FREE to free."
@@ -7162,6 +7171,32 @@ def _reject_foreign_variant_keys(
 _AGN_SELECTABLE_CATEGORIES: tuple[str, ...] = ("disc", "torus", "nlr", "blr", "feii", "atten")
 
 
+def _agn_sub_block_type(category: str, sub: Mapping) -> str | None:
+    """The block type a composable AGN sub-block resolves to, law form included.
+
+    The ``atten`` law form (``{'law': 'prevot_smc'}``) carries no ``'type'``; it lowers
+    to the ``smc_prevot`` block, the only one the law selects. Every other sub-block
+    resolves to its string ``'type'``, or ``None`` when it names none.
+
+    Parameters
+    ----------
+    category : str
+        Sub-block key, as in :data:`_AGN_SELECTABLE_CATEGORIES`.
+    sub : mapping
+        The user's sub-block dict.
+
+    Returns
+    -------
+    str or None
+        The block type, or ``None`` when the sub-block names none.
+    """
+    law = sub.get("law")
+    if category == "atten" and isinstance(law, str) and law in _VALID_AGN_ATTEN_LAWS:
+        return "smc_prevot"
+    block_type = sub.get("type")
+    return block_type if isinstance(block_type, str) else None
+
+
 def _agn_block_selection(agn_top: dict) -> dict[str, str]:
     """Category -> block type for each composable AGN sub-block dict that names a type.
 
@@ -7173,7 +7208,8 @@ def _agn_block_selection(agn_top: dict) -> dict[str, str]:
     Returns
     -------
     dict of str to str
-        The selected block type of every sub-block that declares a string ``'type'``.
+        The selected block type of every sub-block that names one: a string ``'type'``,
+        or the ``atten`` law form (:func:`_agn_sub_block_type`).
         A deprecated ``lines`` sub-block contributes its ``nlr`` and ``blr`` types,
         expanded by the grammar's own :func:`expand_lines_alias`. An explicit
         ``nlr`` / ``blr`` takes precedence; the grammar refuses the two together.
@@ -7183,8 +7219,9 @@ def _agn_block_selection(agn_top: dict) -> dict[str, str]:
     selection: dict[str, str] = {}
     for cat in _AGN_SELECTABLE_CATEGORIES:
         sub = agn_top.get(cat)
-        if isinstance(sub, dict) and isinstance(sub.get("type"), str):
-            selection[cat] = sub["type"]
+        block_type = _agn_sub_block_type(cat, sub) if isinstance(sub, dict) else None
+        if block_type is not None:
+            selection[cat] = block_type
     lines = agn_top.get("lines")
     if isinstance(lines, dict) and isinstance(lines.get("type"), str):
         try:
@@ -7257,8 +7294,8 @@ def _reject_inert_agn_subblock_keys(
         Naming the refused keys, the selected type, and the block types that do
         read each key.
     """
-    block_type = sub.get("type")
-    if not isinstance(block_type, str):
+    block_type = _agn_sub_block_type(category, sub)
+    if block_type is None:
         return
     group = f"agn.{category}"
     # The validator accepts, inside this sub-block, the short names the group
@@ -8960,7 +8997,7 @@ def _translate_agn(agn_dict: dict, result: dict) -> None:
                         f"agn={{'atten': {{'type': 'polar_dust', 'polar_ebv': 0.1}}}} "
                         f"to apply polar dust extinction (using Pei 1992 SMC curve)."
                     )
-                block_type = "smc_prevot"
+                block_type = _agn_sub_block_type(block_name, block_spec)
             else:
                 block_type = type_key
 

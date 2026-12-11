@@ -22,7 +22,7 @@ import numpy as np
 import pytest
 from tests._radio_band import band_l_ir
 
-from tengri import FREE, Fixed, SEDModel
+from tengri import DEFAULT, FREE, Fixed, SEDModel
 from tengri.components.radio import radio as R
 from tengri.components.radio.component import RadioSEDComponentConfig
 from tengri.config.exceptions import ConfigError
@@ -83,7 +83,9 @@ def _build(ssp, obs, **sf_extra):
             radio={
                 "sf": {"type": "bell2003", "freefree": False, **sf_extra},
                 "agn": {"type": "none"},
-                "all_params": FREE,
+                # q_ir and alpha_sf are both pinned, so a FREE wildcard would cover nothing and
+                # be refused; the wildcard is Fixed(DEFAULT) instead.
+                "all_params": Fixed(DEFAULT),
                 "q_ir": Fixed(_Q),
                 "alpha_sf": Fixed(_ALPHA),
             },

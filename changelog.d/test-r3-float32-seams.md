@@ -1,0 +1,2 @@
+Changed
+- **Float32 precision tests: fewer builds, and the stale seams are pinned in source (test-only).** The seams file skips finite differences and boosts no float32 arm reads, memoizes channel mocks, and checks the feature-precomp line path against float64; the Cue float32 norm bar moves to the line-flux file, and the derivative-safe test reads the evaluate_sfh floor from source instead of line numbers.
