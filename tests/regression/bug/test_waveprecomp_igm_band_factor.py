@@ -45,8 +45,12 @@ def _spectrum_pair():
     from tengri import SpectrumPrecomp
     from tengri.observation.spectroscopy import Spectroscopy
 
+    # Flux-conserving pixels: with no kernel at all the table declines point-sampled ones
+    # (#3500), and both builds would then be the exact path.
     obs = Observation(
-        spectroscopy=Spectroscopy(wave_obs=jnp.asarray(np.linspace(4000.0, 9000.0, 2000)))
+        spectroscopy=Spectroscopy(
+            wave_obs=jnp.asarray(np.linspace(4000.0, 9000.0, 2000)), resample="conserving"
+        )
     )
 
     def build(**extra):

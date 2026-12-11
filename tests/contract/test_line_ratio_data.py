@@ -72,8 +72,11 @@ class TestLineRatioPrediction:
         lrd = LineRatioData.from_dict(
             {("Halpha", "Hbeta"): (4.2, 0.3), ("NII_6584", "Halpha"): (0.35, 0.05)}
         )
+        # Conserving pixels: a Cue nebular component on point pixels is always declined (#3500).
         obs = Observation(
-            spectroscopy=Spectroscopy(resample="point", wave_obs=jnp.linspace(4500.0, 7500.0, 64)),
+            spectroscopy=Spectroscopy(
+                resample="conserving", wave_obs=jnp.linspace(4500.0, 7500.0, 64)
+            ),
             line_ratios=lrd,
         )
         with warnings.catch_warnings():
@@ -97,6 +100,7 @@ class TestLineRatioPrediction:
         from tengri import SpectrumPrecomp
 
         m_lut, lrd = self._build(SpectrumPrecomp())
+        assert m_lut._approx.get("spectrum_precomp")
         m_exact, _ = self._build(None)
         r_lut = m_lut.predict_line_ratios({}, lrd)
         r_exact = m_exact.predict_line_ratios({}, lrd)

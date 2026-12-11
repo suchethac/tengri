@@ -33,6 +33,8 @@ _PARAMS = ({"sfh_delayed_log_total_mass": 10.0}, {"sfh_delayed_log_total_mass": 
 _RTOL = 1e-10
 # LUT photometry bound: 1e-6 is 30x the 3.2e-8 measured here and five orders below the -14 % bug.
 _LUT_RTOL = 1e-6
+# Spectrum table bound: 5e-5, about ten times the 4.6e-6 measured here (#3500).
+_TABLE_RTOL = 5e-5
 
 
 def _build(ssp, *, phot: bool, spec: bool, approx):
@@ -88,10 +90,14 @@ def test_joint_photometry_matches_the_exact_path(models, params):
 
 @pytest.mark.parametrize("params", _PARAMS)
 def test_joint_spectrum_matches_the_exact_path(models, params):
+    # Since #3500 the joint WavePrecomp promotes these flux-conserving pixels onto the
+    # spectrum table, so the spectrum agrees with the exact path to the table's accuracy
+    # (measured 4.6e-6 relative), not to round-off as when it stayed exact.
+    assert models["joint"]._approx.get("spectrum_precomp")
     np.testing.assert_allclose(
         np.asarray(models["joint"].predict_spectrum(params)),
         np.asarray(models["joint_exact"].predict_spectrum(params)),
-        rtol=_RTOL,
+        rtol=_TABLE_RTOL,
     )
 
 

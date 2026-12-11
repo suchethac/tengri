@@ -137,16 +137,21 @@ _WAVE = np.linspace(4000.0, 7000.0, 300)
 
 def _build_model(ssp, redshift, *, approx=None):
     """Real spectroscopic SEDModel with the default ``resample="auto"``."""
-    kwargs = {} if approx is None else {"approx": approx}
-    return SEDModel.build(
+    base = SEDModel.build(
         ssp_data=ssp,
         observation=Observation(spectroscopy=Spectroscopy(wave_obs=_WAVE, resolution=2000.0)),
         sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
         dust_attenuation={"type": "single_component", "law": "calzetti", "tau_v": Fixed(0.3)},
         neb={"type": "none"},
         redshift=redshift,
-        **kwargs,
     )
+    if approx is None:
+        return base
+    # A Fixed sigma_v of 150 km/s keeps the spectrum table servable on point pixels (#3500).
+    spec = base.spec.merge_observation_params(sigma_v_kms=Fixed(150.0))
+    model = SEDModel(spec, ssp, observation=base.observation, approx=approx)
+    assert model._approx.get("spectrum_precomp")
+    return model
 
 
 def test_real_free_bounded_redshift_decides_at_prior_lower_bound(synthetic_ssp_wide):

@@ -96,12 +96,16 @@ def test_fixed_z_spectrum_kernels_lower_identically_across_redshift(ssp_wneref):
     obs = Observation(
         spectroscopy=Spectroscopy(wave_obs=np.linspace(3800.0, 9000.0, 400), resample="point")
     )
-    text_a = _lowered_text(
-        _silent_build(_spec(0.3), ssp_wneref, obs, approx=SpectrumPrecomp()), "spec_fnu"
-    )
-    text_b = _lowered_text(
-        _silent_build(_spec(0.7), ssp_wneref, obs, approx=SpectrumPrecomp()), "spec_fnu"
-    )
+
+    # sigma_v_kms=150 keeps the spectrum table serving these point-sampled pixels (#3500).
+    def _table_model(z):
+        spec = _spec(z).merge_observation_params(sigma_v_kms=Fixed(150.0))
+        model = _silent_build(spec, ssp_wneref, obs, approx=SpectrumPrecomp())
+        assert model._approx.get("spectrum_precomp")
+        return model
+
+    text_a = _lowered_text(_table_model(0.3), "spec_fnu")
+    text_b = _lowered_text(_table_model(0.7), "spec_fnu")
     assert text_a == text_b, (
         f"fixed-z spectrum kernels differ across z (len {len(text_a)} vs {len(text_b)}); "
         f"the stellar fixed-z LUT is still baked in as a constant"

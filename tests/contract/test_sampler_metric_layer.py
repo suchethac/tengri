@@ -43,10 +43,10 @@ def test_dense_metric_is_applied_or_invariant_for_every_sampler(name):
     )
     record = result.diagnostics
     assert record["metric_requested"] == "dense"
-    assert record["metric_applied"] in ("pilot", "native", "internal", "invariant")
-    assert record["metric_applied"] == (
-        "invariant" if get_sampler(name).metric_mode == "invariant" else record["metric_applied"]
-    )
+    if get_sampler(name).metric_mode == "invariant":
+        assert record["metric_applied"] == "invariant"
+    else:
+        assert record["metric_applied"] in ("pilot", "native", "internal")
     assert bool(jnp.all(jnp.isfinite(result.draws)))
 
 
@@ -154,8 +154,6 @@ def spy_sampler():
 
 
 def test_a_fallback_to_the_diagonal_metric_warns_once_with_the_reason(spy_sampler):
-    import warnings
-
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         result = run_sampler(
