@@ -31,6 +31,7 @@ from pathlib import Path
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 from tengri.utils.grid_interp import resample_template
 
@@ -176,6 +177,12 @@ def _resolve_astrodust_path(template_path: str | None) -> Path:
         return Path(ASTRODUST_HD23_DEFAULT_PATH)
 
 
+def _f64(dataset) -> jnp.ndarray:
+    """Read an HDF5 dataset as float64, also in float32 mode (the file holds 1e-45..1e-31)."""
+    with jax.enable_x64(True):
+        return jnp.asarray(np.asarray(dataset, dtype=np.float64))
+
+
 def load_astrodust_hd23_or_raise(template_path: str | None) -> AstrodustHD23Templates:
     r"""Load the Astrodust+PAH HDF5 grid, raising on missing file.
 
@@ -203,23 +210,21 @@ def load_astrodust_hd23_or_raise(template_path: str | None) -> AstrodustHD23Temp
         raise FileNotFoundError(missing_astrodust_template_message(path))
 
     with h5py.File(path, "r") as f:
-        wavelength_um = jnp.asarray(f["wavelength_um"][:])
-        lgU = jnp.asarray(f["lgU"][:])
-        L_nu_total = jnp.asarray(f["L_nu_total"][...])
-        L_nu_astrodust = jnp.asarray(f["L_nu_astrodust"][...])
-        L_nu_pah = jnp.asarray(f["L_nu_pah"][...])
-        L_nu_spdust_total = jnp.asarray(f["L_nu_spdust_total"][...])
-        L_nu_spdust_Ad_CNM = jnp.asarray(f["L_nu_spdust_Ad_CNM"][...])
-        L_nu_spdust_Ad_WNM = jnp.asarray(f["L_nu_spdust_Ad_WNM"][...])
-        L_nu_spdust_PAH_CNM = jnp.asarray(f["L_nu_spdust_PAH_CNM"][...])
-        L_nu_spdust_PAH_WNM = jnp.asarray(f["L_nu_spdust_PAH_WNM"][...])
-        tau_per_H = jnp.asarray(f["extinction"][...])
-        sigma_sca_per_H = jnp.asarray(f["scattering"][...])
-        p_pol_per_H = jnp.asarray(f["polarized_extinction"][...])
-        lambda_P_lambda_polarized = jnp.asarray(f["lambda_P_lambda_polarized"][...])
-        size_distribution = (
-            jnp.asarray(f["size_distribution"][...]) if "size_distribution" in f else None
-        )
+        wavelength_um = _f64(f["wavelength_um"][:])
+        lgU = _f64(f["lgU"][:])
+        L_nu_total = _f64(f["L_nu_total"][...])
+        L_nu_astrodust = _f64(f["L_nu_astrodust"][...])
+        L_nu_pah = _f64(f["L_nu_pah"][...])
+        L_nu_spdust_total = _f64(f["L_nu_spdust_total"][...])
+        L_nu_spdust_Ad_CNM = _f64(f["L_nu_spdust_Ad_CNM"][...])
+        L_nu_spdust_Ad_WNM = _f64(f["L_nu_spdust_Ad_WNM"][...])
+        L_nu_spdust_PAH_CNM = _f64(f["L_nu_spdust_PAH_CNM"][...])
+        L_nu_spdust_PAH_WNM = _f64(f["L_nu_spdust_PAH_WNM"][...])
+        tau_per_H = _f64(f["extinction"][...])
+        sigma_sca_per_H = _f64(f["scattering"][...])
+        p_pol_per_H = _f64(f["polarized_extinction"][...])
+        lambda_P_lambda_polarized = _f64(f["lambda_P_lambda_polarized"][...])
+        size_distribution = _f64(f["size_distribution"][...]) if "size_distribution" in f else None
         M_Ad_over_M_H = float(f.attrs.get("M_Ad_over_M_H", 0.00642))
         M_PAH_over_M_H = float(f.attrs.get("M_PAH_over_M_H", 0.000659))
 
