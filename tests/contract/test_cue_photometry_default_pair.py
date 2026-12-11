@@ -56,7 +56,8 @@ def data():
 def built(ssp):
     """Memo of the default Cue model per (dust, ir, free_z, build-time WavePrecomp).
 
-    ``approx`` None and unset are one key: ``SEDModel`` defaults to ``approx=None``.
+    ``approx`` is its own key for each of unset, explicit None and WavePrecomp, so an explicit
+    ``approx=None`` is built with that argument rather than reusing the default's object.
     Tests that read the clone memo of their own model, or change the neb or SFH, build fresh.
     """
     from tengri import Uniform, WavePrecomp
@@ -64,13 +65,17 @@ def built(ssp):
     memo = {}
 
     def get(*, dust=True, ir=True, free_z=False, approx="unset"):
-        wave = isinstance(approx, WavePrecomp)
-        key = (dust, ir, free_z, wave)
+        if isinstance(approx, WavePrecomp):
+            mode = "wave"
+        elif approx is None:
+            mode = "none"
+        else:
+            mode = "unset"
+        key = (dust, ir, free_z, mode)
         if key not in memo:
             z = Uniform(0.1, 0.3) if free_z else None
-            memo[key] = _build(
-                ssp, _cue(), dust=dust, z=z, ir=ir, **({"approx": approx} if wave else {})
-            )
+            kwargs = {} if mode == "unset" else {"approx": approx}
+            memo[key] = _build(ssp, _cue(), dust=dust, z=z, ir=ir, **kwargs)
         return memo[key]
 
     return get
