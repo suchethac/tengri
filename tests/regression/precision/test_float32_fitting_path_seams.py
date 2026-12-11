@@ -41,8 +41,7 @@ under jaxlib 0.11.1 in PR #2178's follow-up: the float64 arm is finite, and the
 ``ValueError`` — carrying that run's own ``max |data| = 1.618e-27`` and ``2.751e-29`` —
 comes from the **float32** arm. It was one defect at one threshold, attributed to the
 wrong arm: ``_mass_scale_lnu``'s forward product going ``inf`` and then ``nan``. With
-the grouping stated in the graph this file runs 41 passed / 0 skipped / 6 xfailed on
-jaxlib 0.11.1, so the guard is deleted rather than widened.
+the grouping stated in the graph, the guard is deleted rather than widened.
 
 **The reference is float64 autodiff, not same-precision finite differences.** With
 chi-squared ~1e4 a float32 central difference subtracts two nearly-equal ~1e4 numbers and
@@ -206,10 +205,12 @@ def _build(ssp, obs, model, approx, zspec):
 def _gradients(ssp, obs, model, build_approx, fit_approx, zspec, flux, noise, *, x64, dtype):
     """Every gradient of one seam at one precision, from one model build.
 
-    Keys per point: ``grad`` (``jax.grad``), ``boosted`` (:func:`loss_scaled_grad`),
-    ``fd`` (central differences at the same precision), ``dtype`` (the dtypes the
-    gradient arrays actually came back as — the only admissible proof of precision,
-    #1840/#2097: a config flag can say float32 while the arrays are float64).
+    Keys per point: ``grad`` (``jax.grad``), ``dtype`` (the dtypes the gradient arrays
+    actually came back as — the only admissible proof of precision, #1840/#2097: a config
+    flag can say float32 while the arrays are float64). The float64 arm also carries
+    ``fd`` (central differences, the soundness reference) and ``boosted``
+    (:func:`loss_scaled_grad`); no float32 consumer reads either, so the float32 arm
+    does not compute them.
     """
     with jax.enable_x64(x64):
         sed = _build(ssp, obs, model, build_approx, zspec)
@@ -243,18 +244,20 @@ def _gradients(ssp, obs, model, build_approx, fit_approx, zspec, flux, noise, *,
         for label, offset in _POINTS.items():
             point = [jnp.asarray(offset, dtype=dtype) for _ in names]
             g = jax.grad(nlp)(point)
-            fd = []
-            for i in range(len(names)):
-                p, m = list(point), list(point)
-                p[i] = jnp.asarray(offset + _FD_H, dtype=dtype)
-                m[i] = jnp.asarray(offset - _FD_H, dtype=dtype)
-                fd.append(float((np.asarray(nlp(p)) - np.asarray(nlp(m))) / (2 * _FD_H)))
-            out[label] = {
+            entry = {
                 "grad": as_array(g),
-                "boosted": as_array(loss_scaled_grad(nlp)(point)),
-                "fd": np.array(fd),
                 "dtype": sorted({str(np.asarray(x).dtype) for x in g}),
             }
+            if x64:
+                fd = []
+                for i in range(len(names)):
+                    p, m = list(point), list(point)
+                    p[i] = jnp.asarray(offset + _FD_H, dtype=dtype)
+                    m[i] = jnp.asarray(offset - _FD_H, dtype=dtype)
+                    fd.append(float((np.asarray(nlp(p)) - np.asarray(nlp(m))) / (2 * _FD_H)))
+                entry["fd"] = np.array(fd)
+                entry["boosted"] = as_array(loss_scaled_grad(nlp)(point))
+            out[label] = entry
         return out
 
 
@@ -1027,6 +1030,24 @@ def _channel_mock(ssp, channel, model, zspec, snr):
         )
 
 
+#: ``(channel, model, repr(zspec), snr, ssp-key) -> (flux, noise, line_data, ssp)``. The
+#: same contract as ``_MOCK_MEMO``: the mock is exact-projector float64 with a fixed key,
+#: so the seams that name the same channel, model and redshift spec share one mock. The
+#: bakedin SSP is loaded fresh by each caller, so its key is the grid path, not the object.
+_CHANNEL_MOCK_MEMO: dict = {}
+
+
+def _cached_channel_mock(ssp, channel, model, zspec, snr):
+    """:func:`_channel_mock`, memoized on the inputs above; returns fresh array copies."""
+    ssp_key = _CHANNEL_SSP.get(model, id(ssp))
+    key = (channel, model, repr(zspec), float(snr), ssp_key)
+    if key not in _CHANNEL_MOCK_MEMO:
+        flux, noise, line_data = _channel_mock(ssp, channel, model, zspec, snr)
+        _CHANNEL_MOCK_MEMO[key] = (flux.copy(), noise.copy(), line_data, ssp)
+    flux, noise, line_data, _ = _CHANNEL_MOCK_MEMO[key]
+    return flux.copy(), noise.copy(), line_data
+
+
 def _channel_gradients(
     ssp, channel, model, kind, fit_approx, zspec, flux, noise, line_data, *, x64, dtype
 ):
@@ -1055,23 +1076,25 @@ def _channel_gradients(
         for label, offset in _POINTS.items():
             point = [jnp.asarray(offset, dtype=dtype) for _ in names]
             g = jax.grad(nlp)(point)
-            fd = []
-            for i in range(len(names)):
-                p, m = list(point), list(point)
-                p[i] = jnp.asarray(offset + _FD_H, dtype=dtype)
-                m[i] = jnp.asarray(offset - _FD_H, dtype=dtype)
-                fd.append(float((np.asarray(nlp(p)) - np.asarray(nlp(m))) / (2 * _FD_H)))
-            out[label] = {
+            entry = {
                 "grad": np.array([float(np.asarray(x)) for x in g]),
-                "fd": np.array(fd),
                 "dtype": sorted({str(np.asarray(x).dtype) for x in g}),
             }
+            if x64:  # finite differences are read from the float64 arm only
+                fd = []
+                for i in range(len(names)):
+                    p, m = list(point), list(point)
+                    p[i] = jnp.asarray(offset + _FD_H, dtype=dtype)
+                    m[i] = jnp.asarray(offset - _FD_H, dtype=dtype)
+                    fd.append(float((np.asarray(nlp(p)) - np.asarray(nlp(m))) / (2 * _FD_H)))
+                entry["fd"] = np.array(fd)
+            out[label] = entry
         return out
 
 
 #: ``channel/model/path``. Deliberately narrow: ``bakedin`` and ``stellar_dust`` build in
 #: seconds, and the Cue seams that would widen it are the ones the module cannot fit at
-#: all in float32 (see ``test_the_discrete_line_catalog_operator_survives_float32``).
+#: all in float32 (the Cue operator is pinned in ``test_line_fluxes_float32_parity.py``).
 _CHANNEL_SEAMS = [
     "spec/stellar_dust/exact_fixedz",
     "spec/stellar_dust/auto_fixedz",
@@ -1109,7 +1132,7 @@ def channel_measured(ssp_bare, request):
 
         ssp = load_ssp_data(_CHANNEL_SSP[model])
 
-    flux, noise, line_data = _channel_mock(ssp, channel, model, zfac(), _SNR)
+    flux, noise, line_data = _cached_channel_mock(ssp, channel, model, zfac(), _SNR)
 
     # Same reason as the photometry fixture above: this module builds many distinct
     # compiled programs in one process and XLA's CPU backend segfaults without this.
@@ -1231,7 +1254,8 @@ def test_float32_posterior_gradient_tracks_float64_on_every_channel(channel_meas
 
     Note the bar is **not** what makes the line channel interesting; two of its three
     operators do not produce a number at all. See
-    ``test_the_discrete_line_catalog_operator_survives_float32`` and
+    ``test_predict_line_fluxes_cue_float32_tracks_float64`` in
+    ``test_line_fluxes_float32_parity.py`` and
     ``test_the_feature_precomp_line_path_survives_float32``.
     """
     seam, f64, f32 = channel_measured
@@ -1255,110 +1279,6 @@ def test_float32_posterior_gradient_tracks_float64_on_every_channel(channel_meas
             f"f64={g64}, approx={f32['approx_state']}, "
             f"data_type={f32['data_type']}, {_where()})"
         )
-
-
-def test_the_discrete_line_catalog_operator_survives_float32(ssp_bare):
-    """``predict_line_fluxes`` returns ``nan`` in float32 — #1859's fix is one-sided.
-
-    ``loss_functions.py`` routes a line-flux fit to one of two operators on
-    ``model._has_line_catalog()``:
-
-    * **no catalog** (baked-in / wNE) → ``measure_line_fluxes``, the
-      ``line_measurement.py`` window path. #1859 grouped the ``erg/s`` line luminosity
-      (~1e40, against a float32 max of 3.4e38) and ``4*pi*d_L**2`` (~1e57) into a single
-      ~-45 dex exponent applied to an O(1e28) mean, so **no intermediate is
-      materialized**. Measured here: finite in float32 and tracking float64 to ~2e-04.
-    * **a catalog** (Cue and every other line-publishing backend) →
-      ``predict_line_fluxes``, which does materialize the luminosity. In float32 that
-      overflows to ``inf`` and the subsequent division by the distance gives ``nan`` —
-      on every line, at every redshift, which is exactly the failure #1859 describes.
-
-    Measured on this tree, stellar+dust+Cue at z = 0.1, standardized origin::
-
-        [cue/f64] L_Halpha = 4.60e+40
-                  predict_line_fluxes = [4.81e-16 5.88e-16 1.70e-15 5.31e-16]
-        [cue/f32] L_Halpha = inf
-                  predict_line_fluxes = [nan nan nan nan]
-
-    So a float32 fit with a line-publishing nebular backend cannot run. It does not run
-    *wrongly* — ``_check_channel_scales`` (#1495) raises at construction on the
-    non-finite log-prob, so this is a loud failure, not a silent one — but the channel
-    is unavailable in float32 and the report says so.
-
-    **Fixed.** #1859's grouping now reaches this operator: the ~1e40 luminosity and
-    the ~1e57 divisor exist only as exponents and one ``pow10`` produces the ~1e-16
-    answer, so no intermediate leaves float32 range. Measured on this tree at the
-    same point, float32 now returns
-    ``[4.81e-16 5.88e-16 1.70e-15 5.31e-16]`` against float64's
-    ``[4.81e-16 5.88e-16 1.70e-15 5.31e-16]``.
-
-    The assertions are **finite, non-zero, and tracking float64** — not merely
-    finite. PR #2100's trap is that a guard pinning the unweighted gradient *finite*
-    stayed green while the value was identically zero, and ``pow10`` of a large
-    negative exponent flushes to exactly 0.0, which is the failure mode this
-    particular repair could plausibly introduce.
-    """
-    # PR #2104's hazard, met again: this module accumulates a large number of
-    # distinct compiled programs, and XLA's CPU backend dies part-way through the
-    # inventory with tens of GiB still free. Observed 2026-09-05 killing the process
-    # outright at the 19th test of this file. Dropping the caches before each heavy
-    # standalone build is what keeps the module runnable in one process.
-    jax.clear_caches()
-    gc.collect()
-
-    with jax.enable_x64(False):
-        sed = SEDModel.build(
-            ssp_data=ssp_bare,
-            observation=Observation(photometry=Photometry.from_names(_PHOT2)),
-            approx=None,
-            **_base(Fixed(0.1)),
-            **_CHANNEL_MODELS["neb_cue"],
-        )
-        truth = {
-            n: float(sed.spec._distributions[n].unstandardize(jnp.asarray(0.0)))
-            for n in sed.spec.free_params
-        }
-        f32 = sed.predict_line_fluxes(truth, target_wavelengths=jnp.asarray(_LINE_WAVES))
-        dtype32 = f32.dtype
-        fluxes = np.asarray(f32)
-    with jax.enable_x64(True):
-        sed64 = SEDModel.build(
-            ssp_data=ssp_bare,
-            observation=Observation(photometry=Photometry.from_names(_PHOT2)),
-            approx=None,
-            **_base(Fixed(0.1)),
-            **_CHANNEL_MODELS["neb_cue"],
-        )
-        truth64 = {
-            n: float(sed64.spec._distributions[n].unstandardize(jnp.asarray(0.0)))
-            for n in sed64.spec.free_params
-        }
-        f64 = sed64.predict_line_fluxes(truth64, target_wavelengths=jnp.asarray(_LINE_WAVES))
-        dtype64 = f64.dtype
-        ref = np.asarray(f64)
-
-    # #1840: tengri/__init__.py re-enables x64 on import, so jax_enable_x64 lies.
-    # The dtype of the array that came back is the only admissible proof.
-    assert dtype32 == jnp.float32 and dtype64 == jnp.float64, (
-        f"precision not established from the returned arrays: f32 arm gave {dtype32}, "
-        f"f64 arm gave {dtype64} ({_where()})"
-    )
-    assert np.all(np.isfinite(fluxes)), (
-        f"predict_line_fluxes is non-finite in float32: {fluxes}. The line luminosity "
-        f"overflows float32 before the distance division (#1859 fixed this on "
-        f"measure_line_fluxes only). {_where()}"
-    )
-    # Zero is finite. A grouped ``pow10(logL - log(4 pi d_L^2))`` that lost its
-    # numerator would return exactly 0.0 and pass a finiteness check unchanged.
-    assert np.all(fluxes != 0.0), (
-        f"predict_line_fluxes is identically zero in float32: {fluxes} — finite, and "
-        f"not a line flux ({_where()})"
-    )
-    rel = _rel_norm(fluxes, ref)
-    assert rel < 1e-4, (
-        f"float32 predict_line_fluxes disagrees with float64 by {rel:.2e} in norm "
-        f"(f32={fluxes}, f64={ref}) — the grouping is finite but wrong ({_where()})"
-    )
 
 
 # --------------------------------------------------------------------------------------
@@ -1597,36 +1517,38 @@ def test_the_feature_precomp_line_path_survives_float32(ssp_bare):
     from tengri.components.stellar.sps.dsps_wrapper import load_ssp_data
 
     ssp = load_ssp_data(_SSP_WNE)
-    flux, noise, line_data = _channel_mock(ssp, "lines_meas", "bakedin", Fixed(0.1), _SNR)
-    out = _channel_gradients(
-        ssp,
-        "lines_meas",
-        "bakedin",
-        "exact",
-        "auto",
-        Fixed(0.1),
-        flux,
-        noise,
-        line_data,
-        x64=False,
-        dtype=jnp.float32,
-    )
-    grad = out["origin"]["grad"]
+    flux, noise, line_data = _cached_channel_mock(ssp, "lines_meas", "bakedin", Fixed(0.1), _SNR)
+    args = (ssp, "lines_meas", "bakedin", "exact", "auto", Fixed(0.1), flux, noise, line_data)
+    out = _channel_gradients(*args, x64=False, dtype=jnp.float32)
+    ref = _channel_gradients(*args, x64=True, dtype=jnp.float64)
     # #1840: the config flag lies; the returned array's dtype does not.
     assert out["origin"]["dtype"] == ["float32"], (
         f"this seam did not run in float32: gradient came back as "
         f"{out['origin']['dtype']} ({_where()})"
     )
-    assert np.all(np.isfinite(grad)), (
-        f"the default (approx='auto') float32 line fit produced a non-finite gradient: "
-        f"{grad} (approx={out['approx_state']}, {_where()})"
+    assert ref["origin"]["dtype"] == ["float64"], (
+        f"the float64 reference of the line seam came back as {ref['origin']['dtype']} "
+        f"({_where()})"
     )
-    # Zero is finite (PR #2100). A default line fit whose gradient is identically
-    # zero samples nothing, and would pass a finiteness-only guard unchanged.
-    assert np.any(grad != 0.0), (
-        f"the default (approx='auto') float32 line fit produced an identically zero "
-        f"gradient: {grad} (approx={out['approx_state']}, {_where()})"
-    )
+    for label in _POINTS:
+        grad = out[label]["grad"]
+        assert np.all(np.isfinite(grad)), (
+            f"the default (approx='auto') float32 line fit produced a non-finite gradient "
+            f"at {label}: {grad} (approx={out['approx_state']}, {_where()})"
+        )
+        # Zero is finite (PR #2100). A default line fit whose gradient is identically
+        # zero samples nothing, and would pass a finiteness-only guard unchanged.
+        assert np.any(grad != 0.0), (
+            f"the default (approx='auto') float32 line fit produced an identically zero "
+            f"gradient at {label}: {grad} (approx={out['approx_state']}, {_where()})"
+        )
+        # The bar the neighboring channel seams use (the channel test above).
+        rel_norm = _rel_norm(grad, ref[label]["grad"])
+        assert rel_norm < 2e-2, (
+            f"the default (approx='auto') float32 line gradient disagrees with float64 by "
+            f"{rel_norm:.2e} in norm at {label} (f32={grad}, f64={ref[label]['grad']}, "
+            f"approx={out['approx_state']}, {_where()})"
+        )
 
 
 def test_the_cue_fast_nebular_grid_builds_and_reconstructs_in_float32(ssp_bare):
@@ -1813,14 +1735,10 @@ def test_the_spectroscopic_redshift_finite_difference_is_truncation_not_defect(s
             **_base(zfac),
             **_CHANNEL_MODELS["stellar_dust"],
         )
-        truth = {
-            n: float(sed.spec._distributions[n].unstandardize(jnp.asarray(0.0)))
-            for n in sed.spec.free_params
-        }
-        mock = sed.mock_spectrum(
-            truth, jnp.asarray(_SPEC_WAVE), snr=_SNR, key=jax.random.PRNGKey(0)
+        flux, noise, _ = _cached_channel_mock(ssp_bare, "spec", "stellar_dust", zfac, _SNR)
+        ctx = InferenceContext.from_target(
+            Fitter(sed, jnp.asarray(flux), jnp.asarray(noise), approx=None)
         )
-        ctx = InferenceContext.from_target(Fitter(sed, mock.flux_obs, mock.noise, approx=None))
         names = sorted(ctx.initial_params(jax.random.PRNGKey(1)))
         data_args = ctx.data_args
 
