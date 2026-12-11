@@ -107,6 +107,7 @@ from typing import TYPE_CHECKING, Any
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 from jax.scipy.special import logsumexp
 
 from tengri.inference._prediction import assemble_eval_params
@@ -162,6 +163,11 @@ _REINSERT_QUAD_NODES = 384
 #: the finish line. The cost of the ceiling is a few seconds on models the
 #: analysis prices correctly.
 _REINSERT_CHUNK_MAX = 64
+#: Width the reinsertion block is analyzed at. It equals the cap, so a model whose
+#: derived width reaches the cap runs the analyzed executable and compiles once.
+_REINSERT_REFERENCE_WIDTH = _REINSERT_CHUNK_MAX
+#: Width used when XLA memory analysis is unavailable (capped at _REINSERT_CHUNK_MAX).
+_REINSERT_FALLBACK_CHUNK = 100
 _QUAD_HALF_WIDTH_SIGMAS = 8.0
 #: A profiled MAP mass this close to a prior bound (in dex) counts as sitting on it.
 _PROFILE_MASS_BOUND_TOL = 1e-9
@@ -1868,18 +1874,22 @@ def build_profiled_loglikelihood_fn(fitter: Fitter):
 #     1200    31.02 GB    2.19 GB    14.2x
 #     2400    62.03 GB    1.80 GB    34.5x
 #
-# Solution: use jax.lax.map to chunk draws into bounded-size groups, scanning
-# across chunks with vmap within each chunk. Peak scales with chunk_size rather
-# than n_draws. Chunk size is computed at fit construction time by XLA memory
-# analysis of a reference program (described in _compute_reinsertion_chunk_size),
-# targeting a ~1 GB budget for the per-chunk vmap working set. The compiled
-# program overhead (model constants, scan buffers) roughly doubles this: realized
-# scratch was measured at 1.80-2.24 GB, flat across draw counts. When
-# chunk_size >= n_draws the map degenerates to a single vmap, bit-identical to
-# the unchunked reference; when chunking engages, results agree to one ulp (max
-# relative difference 1.43e-16 measured at widths 1, 7, 38, 64 vs float64 eps
-# 2.22e-16). Each draw uses its corresponding PRNG key, unaffected by chunk
-# boundaries.
+# Solution: one jitted block vmaps the per-draw conditional-mass draw over a fixed
+# width, and the host runs it over the draws one chunk at a time, so peak scratch
+# is set by the chunk width rather than n_draws. The compiled block does not
+# depend on the draw count: a final partial chunk is padded to the full width by
+# repeating its last draw and key, and the padded results are trimmed. Chunk size
+# is derived once per model structure by XLA memory analysis of a reference
+# program (see _compute_reinsertion_chunk_size), targeting a ~1 GB budget for the
+# per-chunk vmap working set. The compiled program overhead (model constants)
+# roughly doubles this: realized scratch was measured at 1.80-2.24 GB, flat across
+# draw counts. When the width in use is below the reference width and at least
+# n_draws, the same block runs once at width n_draws, a single vmap, bit-identical
+# to the unchunked reference. At the reference width a shorter draw set is padded
+# to it and runs through the analyzed executable. Where chunking engages, results
+# agree to one ulp (max relative difference 1.43e-16 measured at
+# widths 1, 7, 38, 64 vs float64 eps 2.22e-16). Each draw uses its corresponding
+# PRNG key, unaffected by chunk boundaries.
 #
 # Wall-clock cost: chunking is free when not needed (bit-identical degeneration)
 # and costs ~1.9x wall time when it engages. Measured warm (best of three),
@@ -1890,141 +1900,240 @@ def build_profiled_loglikelihood_fn(fitter: Fitter):
 # Do not optimize away chunking on benchmarks that only exercise the fast path.
 
 
-def _compute_reinsertion_chunk_size(fitter: Fitter) -> int:
-    """Chunk size for mass reinsertion vmaps, targeting ~1 GB per-chunk vmap scratch.
+# Derived chunk widths, memoized per model structure. The key is the model's compile
+# signature (structure, approx, x64), the Fitter's engine cache key, and the reference
+# inputs named in _chunk_memo_key. The scratch depends on structure and shapes only, so
+# identical models share one measurement. The fallback width is never stored.
+_CHUNK_SIZE_MEMO: dict[tuple, int] = {}
 
-    Derives chunk size via XLA's own memory analysis of the compiled per-chunk
-    program. This measures scratch memory directly (temp_size_in_bytes) rather
-    than modeling the forward pass, adapting automatically to WavePrecomp,
-    float32/64, and model structure.
 
-    Procedure:
-    1. Compile the per-chunk jitted program at a reference chunk size (100).
-    2. Query XLA's memory_analysis() for the scratch memory that size requires.
-    3. Scale to the target budget (~1 GB vmap working set) and return the derived size.
+def _chunk_memo_key(fitter: Fitter) -> tuple:
+    """The memo key of a model's derived chunk width (see ``_CHUNK_SIZE_MEMO``)."""
+    line_schema = _line_flux_schema(fitter)
+    return (
+        fitter.model.compile_signature(),
+        fitter._engine_cache_key(),
+        # Every input of the reference program, named so a change to one is visible here:
+        fitter.data_type,
+        bool(getattr(fitter, "use_components", False)),
+        tuple(sorted(fitter._free_names)),
+        fitter._profile_mass_name,
+        tuple(fitter._profile_mass_bounds),
+        np.shape(fitter.data),
+        np.shape(fitter.noise),
+        None if fitter.presence is None else np.shape(fitter.presence),
+        0 if line_schema is None else int(jnp.asarray(line_schema[0]).shape[0]),
+    )
 
-    This is conservative: if scratch > 1 GB at chunk_size=100, we reduce the
-    chunk size further; if scratch is small, we increase it. The realized program
-    overhead roughly doubles this estimate: compiled scratch is typically 1.80-2.24 GB.
 
-    Clamps to >= 1 so one draw is always valid (``jax.lax.map`` clamps the
-    upper bound at call time). Fallback: 100 draws if XLA memory analysis is
-    unavailable (preserves safe behavior).
+def _reference_args(fitter: Fitter) -> tuple:
+    """The block's arguments at the reference width, with the fitter's real shapes and dtypes.
+
+    Values are placeholders: XLA's memory analysis depends on shapes, dtypes and the
+    argument structure only, and the executable it yields takes the real draws.
+    """
+    width = _REINSERT_REFERENCE_WIDTH
+    free = [n for n in fitter._free_names if n != fitter._profile_mass_name]
+    samples = {name: jnp.zeros(width) for name in free}
+    keys = jax.random.split(jax.random.PRNGKey(0), width)
+    line_schema = _line_flux_schema(fitter)
+    n_lines = 0 if line_schema is None else int(jnp.asarray(line_schema[0]).shape[0])
+    line_obs = None if line_schema is None else jnp.zeros(n_lines)
+    line_err = None if line_schema is None else jnp.ones(n_lines)
+    presence = None if fitter.presence is None else jnp.asarray(fitter.presence)
+    runtime_values = assemble_eval_params(fitter.model, {}, fitter._fixed_values)
+    return (
+        samples,
+        keys,
+        jnp.asarray(fitter.data),
+        jnp.asarray(fitter.noise),
+        presence,
+        line_obs,
+        line_err,
+        runtime_values,
+    )
+
+
+def _arg_signature(args: tuple):
+    """Pytree structure plus each leaf's shape and dtype: what a compiled call is fixed to."""
+    leaves, treedef = jax.tree_util.tree_flatten(args)
+    return treedef, tuple((np.shape(x), jnp.result_type(x)) for x in leaves)
+
+
+def _compute_reinsertion_chunk_size(fitter: Fitter, block) -> tuple[int, tuple | None]:
+    """Chunk width for mass reinsertion, and the analyzed executable at the reference width.
+
+    The width comes from XLA's memory analysis of ``block`` (the real jitted per-draw
+    vmap), lowered and compiled at the reference width with the fitter's real argument
+    shapes: ``temp_size_in_bytes`` per draw, scaled to ~1 GB and capped at
+    ``_REINSERT_CHUNK_MAX``. The same compile serves the run when the width is the
+    reference width.
+
+    Memoized per process by ``_chunk_memo_key``; a memo hit returns no executable.
+    Fallback when XLA memory analysis is unavailable: the capped fallback width, not
+    memoized, no executable.
 
     Returns
     -------
-    int
-        Number of draws to vmap per chunk.
+    tuple
+        ``(chunk, reference)``: the width in use, and ``(compiled, argument signature)``
+        when that width is the reference width, else ``None``.
     """
-    target_bytes = 1e9
-    reference_chunk_size = 100
-
-    # Build a reference per-chunk jitted function to measure scratch memory.
-    # The reference program is the real per-chunk vmap compiled at a fixed
-    # reference width (100), with placeholder data and noise: only the shapes
-    # and the model structure affect scratch memory (verified to match the
-    # real program's per-draw bytes to five significant figures).
-    try:
-        mass_name = fitter._profile_mass_name
-        mass_prior = fitter._profile_mass_prior
-        ell_lo, ell_hi = fitter._profile_mass_bounds
-        fixed_values = fitter._fixed_values
-        data_type = fitter.data_type
-        use_components = bool(getattr(fitter, "use_components", False))
-        model = fitter.model
-
-        line_schema = _line_flux_schema(fitter)
-        n_lines = 0 if line_schema is None else int(jnp.asarray(line_schema[0]).shape[0])
-        # Placeholder line values, sized from the schema. The line channel adds a
-        # real measurement call to the traced program, so omitting it here would
-        # size the chunk against a cheaper program than the one that runs.
-        ref_block = _block_for(
-            line_schema,
-            jnp.zeros(n_lines) if line_schema is not None else None,
-            jnp.ones(n_lines) if line_schema is not None else None,
-        )
-
-        # Placeholder data at the REAL length, not length 1. The original
-        # length-1 placeholder worked only by broadcasting against the
-        # prediction; once a line block concatenates onto both sides, a
-        # (1 + n_lines) data vector no longer broadcasts against an
-        # (n_bands + n_lines) prediction, and the TypeError is swallowed by this
-        # function's own ``except Exception`` -- so the chunk width degrades to
-        # the fallback with nothing but a warning to say the measurement stopped
-        # happening. Shapes are what this program exists to measure anyway.
-        ref_data = jnp.zeros_like(jnp.asarray(fitter.data))
-        ref_noise = jnp.ones_like(jnp.asarray(fitter.noise))
-
-        def _stats_one(sample_dict):
-            phys = {**fixed_values, **sample_dict}
-            return _profile_stats(
-                model,
-                mass_name,
-                phys,
-                ref_data,
-                ref_noise,
-                presence=None,
-                data_type=data_type,
-                use_components=use_components,
-                line_flux_block=ref_block,
-            )
-
-        def _reference_chunk(samples_chunk, keys_chunk):
-            """Reference per-chunk program for memory analysis."""
-            A_ref_chunk, a_star_chunk, _, ell_ref_chunk = jax.vmap(_stats_one)(samples_chunk)
-            return jax.vmap(
-                lambda k, a, m, r: _sample_log_mass(k, a, m, ell_lo, ell_hi, mass_prior, r)
-            )(keys_chunk, A_ref_chunk, a_star_chunk, ell_ref_chunk)
-
-        # Compile at the reference chunk size with dummy arguments
-        samples_ref = {name: jnp.zeros((reference_chunk_size,)) for name in fitter._free_names}
-        keys_ref = jax.random.split(jax.random.PRNGKey(0), reference_chunk_size)
-
-        jitted_fn = jax.jit(_reference_chunk)
-        lowered = jitted_fn.lower(samples_ref, keys_ref)
-        compiled = lowered.compile()
-        scratch_bytes = compiled.memory_analysis().temp_size_in_bytes
-
-        # Scale: if scratch is X bytes at reference_chunk_size, then at
-        # chunk_size it will be ~(chunk_size / reference_chunk_size) * X
-        per_chunk_overhead = scratch_bytes / reference_chunk_size
-        derived_chunk_size = max(1, int(target_bytes / per_chunk_overhead))
-
+    memo_key = _chunk_memo_key(fitter)
+    if memo_key in _CHUNK_SIZE_MEMO:
+        chunk = _CHUNK_SIZE_MEMO[memo_key]
         logger.info(
-            "reinsertion chunk size derived: %d draws (%.2f MB/draw, target=%.1f GB), ceiling %d",
-            derived_chunk_size,
-            scratch_bytes / reference_chunk_size / 1e6,
-            target_bytes / 1e9,
-            _REINSERT_CHUNK_MAX,
+            "reinsertion chunk size derived: %d draws (reused for an identical model "
+            "already measured in this process)",
+            chunk,
         )
-        return min(derived_chunk_size, _REINSERT_CHUNK_MAX)
+        return chunk, None
+
+    target_bytes = 1e9
+    try:
+        args = _reference_args(fitter)
+        compiled = block.lower(*args).compile()
+        scratch_bytes = compiled.memory_analysis().temp_size_in_bytes
+        per_draw_bytes = scratch_bytes / _REINSERT_REFERENCE_WIDTH
+        derived_chunk_size = max(1, int(target_bytes / per_draw_bytes))
     except (ArithmeticError, AttributeError, RuntimeError, TypeError, ValueError) as exc:
-        # Fallback: use a conservative fixed size if XLA analysis fails
-        # (e.g., on some hardware or JAX versions where memory_analysis is unavailable)
+        # Fallback: a conservative fixed width if XLA analysis fails (e.g., on some
+        # hardware or JAX versions where memory_analysis is unavailable).
+        fallback = min(_REINSERT_FALLBACK_CHUNK, _REINSERT_CHUNK_MAX)
         logger.warning(
             "reinsertion chunk size: XLA memory analysis failed, using fallback %d; exception: %r",
-            reference_chunk_size,
+            fallback,
             exc,
             exc_info=True,
         )
-        return min(reference_chunk_size, _REINSERT_CHUNK_MAX)
+        return fallback, None
+
+    chunk = min(derived_chunk_size, _REINSERT_CHUNK_MAX)
+    logger.info(
+        "reinsertion chunk size derived: %d draws (%.2f MB/draw, target=%.1f GB), ceiling %d",
+        derived_chunk_size,
+        per_draw_bytes / 1e6,
+        target_bytes / 1e9,
+        _REINSERT_CHUNK_MAX,
+    )
+    _CHUNK_SIZE_MEMO[memo_key] = chunk
+    if chunk != _REINSERT_REFERENCE_WIDTH:
+        return chunk, None
+    return chunk, (compiled, _arg_signature(args))
 
 
-def _reinsert_mass_fn(fitter: Fitter):
-    """The compiled draws -> conditional-mass-draws map, cached on the model.
+class _ReinsertProgram:
+    """The reinsertion of one model: a jitted block, run over the draws in chunks.
 
-    Uses ``jax.lax.map`` to vmap within each chunk and scan across chunks,
-    bounding peak allocation proportional to chunk_size rather than n_draws
-    (issue #2356). When chunk_size is at least n_draws, the map degenerates
-    to a single vmap, bit-identical to the unchunked path, so models that do
-    not need chunking pay nothing. When chunking engages, results agree to one
-    ulp (max relative difference 1.43e-16 measured at widths 1, 7, 38, 64).
-    Each draw uses its corresponding PRNG key, unaffected by chunk boundaries.
+    ``block`` is the jitted vmap of the per-draw conditional-mass draw. Called with
+    ``chunk_size`` draws it is the per-chunk working set that bounds peak memory
+    (issue #2356). When ``chunk_size`` is the reference width, ``reference`` holds the
+    executable XLA analyzed at that width with its argument signature: a chunk whose
+    arguments match runs that executable, so the width costs no second compile. Any
+    other call runs ``block``, which is compiled per shape.
+    """
 
-    The whole function is jitted and closes over the model, fixed values and
-    mass prior -- everything the fitter's engine cache key already covers --
-    and is keyed by ``_engine_cache_key`` alone, reused across fits on the
-    same model, whatever the galaxy.
+    def __init__(self, block, chunk_size: int, reference=None):
+        self._block = block
+        self.chunk_size = chunk_size
+        self._reference = reference
+
+    def _runner(self, args: tuple):
+        """The analyzed executable when ``args`` match its signature, else the block."""
+        if self._reference is not None:
+            compiled, signature = self._reference
+            if _arg_signature(args) == signature:
+                return compiled
+        return self._block
+
+    def __call__(
+        self,
+        samples_no_mass,
+        draw_keys,
+        data,
+        noise,
+        presence,
+        line_obs,
+        line_err,
+        runtime_values=None,
+    ):
+        """Return the conditional-mass draws, shape ``(n_draws,)``.
+
+        When the width in use is below the reference width and at least ``n_draws``, the
+        draws run in one vmap at their own width (bit-identical to the unchunked path).
+        Otherwise they run in chunks of the width in use, so at the reference width a
+        short draw set is padded to it and reuses the analyzed executable. Chunking
+        engages when ``chunk_size < n_draws``. The final partial chunk is padded by
+        repeating its last draw and key, and the padded results are dropped. The chunks
+        are concatenated on the host, so nothing accumulates on device across chunks.
+        """
+        n_draws = next(iter(samples_no_mass.values())).shape[0]
+        chunk = self.chunk_size
+        rest = (data, noise, presence, line_obs, line_err, runtime_values)
+        if chunk >= n_draws and chunk != _REINSERT_REFERENCE_WIDTH:
+            logger.info(
+                "profile_mass reinsertion: %d draws in a single vmap "
+                "(chunk width %d >= n_draws, so no chunking is needed and the "
+                "result is bit-identical to the unchunked path)",
+                n_draws,
+                chunk,
+            )
+            return self._block(samples_no_mass, draw_keys, *rest)
+
+        logger.info(
+            "profile_mass reinsertion: %d draws in %d chunks of %d "
+            "(peak scratch is set by the chunk width, not the draw count)",
+            n_draws,
+            -(-n_draws // chunk),
+            chunk,
+        )
+        parts = []
+        for start in range(0, n_draws, chunk):
+            stop = min(start + chunk, n_draws)
+            index = np.minimum(np.arange(start, start + chunk), n_draws - 1)
+            args = (
+                {k: jnp.take(v, index, axis=0) for k, v in samples_no_mass.items()},
+                jnp.take(draw_keys, index, axis=0),
+                *rest,
+            )
+            out = self._runner(args)(*args)
+            parts.append(np.asarray(out)[: stop - start])
+        return jnp.asarray(np.concatenate(parts))
+
+    def lower(
+        self,
+        samples_no_mass,
+        draw_keys,
+        data,
+        noise,
+        presence,
+        line_obs,
+        line_err,
+        runtime_values=None,
+    ):
+        """Lower the block at the width a call would run it at, for memory analysis."""
+        n_draws = next(iter(samples_no_mass.values())).shape[0]
+        width = min(self.chunk_size, n_draws)
+        head = {k: v[:width] for k, v in samples_no_mass.items()}
+        return self._block.lower(
+            head, draw_keys[:width], data, noise, presence, line_obs, line_err, runtime_values
+        )
+
+
+def _reinsert_mass_fn(fitter: Fitter) -> _ReinsertProgram:
+    """The compiled draws -> conditional-mass-draws program, cached on the model.
+
+    The per-draw draw is jitted once at the chunk width (issue #2356), and the
+    program runs it over the draws chunk by chunk, so the compiled block does not
+    depend on the draw count. When the chunk width is at least n_draws, the single
+    vmap, bit-identical to the unchunked path, is the same block at width n_draws.
+    When chunking engages, results agree to one ulp (max relative difference
+    1.43e-16 measured at widths 1, 7, 38, 64). Each draw uses its corresponding PRNG
+    key, unaffected by chunk boundaries.
+
+    The block closes over the model, fixed values and mass prior -- everything the
+    fitter's engine cache key already covers -- and is keyed by ``_engine_cache_key``
+    alone, reused across fits on the same model, whatever the galaxy.
     """
     from tengri.inference._model_cache import _default_owner as _model_cache_owner
 
@@ -2043,7 +2152,6 @@ def _reinsert_mass_fn(fitter: Fitter):
     fixed_values = fitter._fixed_values
     data_type = fitter.data_type
     use_components = bool(getattr(fitter, "use_components", False))
-    chunk_size = _compute_reinsertion_chunk_size(fitter)
     line_schema = _line_flux_schema(fitter)
 
     def _reinsert(
@@ -2056,13 +2164,12 @@ def _reinsert_mass_fn(fitter: Fitter):
         line_err,
         runtime_values=None,
     ):
-        """Map the per-draw conditional-mass draw over the posterior.
+        """Vmap the per-draw conditional-mass draw over one block of draws.
 
-        ``jax.lax.map(..., batch_size=chunk_size)`` vmaps within each chunk and
-        scans across chunks, so peak scratch scales with ``chunk_size`` rather
-        than with the number of draws (issue #2356). When ``chunk_size`` is at
-        least ``n_draws`` it degenerates to a single vmap, bit-identical to the
-        unchunked path, so a model that does not need chunking pays nothing.
+        Called at the chunk width by :class:`_ReinsertProgram`, so peak scratch
+        scales with the chunk width rather than with the number of draws (issue
+        #2356). Called at a width of ``n_draws`` it is a single vmap, bit-identical
+        to the unchunked path, so a model that does not need chunking pays nothing.
 
         ``line_obs``/``line_err`` are arguments, not closure values, for the same
         reason ``data``/``noise`` are: this program is cached on the model and
@@ -2093,32 +2200,13 @@ def _reinsert_mass_fn(fitter: Fitter):
             )
             return _sample_log_mass(key, A_ref, a_star, ell_lo, ell_hi, mass_prior, ell_ref)
 
-        # Log chunk width and whether chunking engaged at trace time (once per compiled shape,
-        # not once per call). This runs at trace time, not call time, so the n_draws read is
-        # static under jitting and costs nothing; it forces no trace-time value.
-        n_draws = next(iter(samples_no_mass.values())).shape[0]
-        if chunk_size >= n_draws:
-            logger.info(
-                "profile_mass reinsertion: %d draws in a single vmap "
-                "(chunk width %d >= n_draws, so no chunking is needed and the "
-                "result is bit-identical to the unchunked path)",
-                n_draws,
-                chunk_size,
-            )
-        else:
-            logger.info(
-                "profile_mass reinsertion: %d draws in %d chunks of %d "
-                "(peak scratch is set by the chunk width, not the draw count)",
-                n_draws,
-                -(-n_draws // chunk_size),
-                chunk_size,
-            )
+        return jax.vmap(one_draw)((samples_no_mass, draw_keys))
 
-        return jax.lax.map(one_draw, (samples_no_mass, draw_keys), batch_size=chunk_size)
-
-    fn = jax.jit(_reinsert)
-    cache[cache_key] = fn
-    return fn
+    block = jax.jit(_reinsert)
+    chunk_size, reference = _compute_reinsertion_chunk_size(fitter, block)
+    program = _ReinsertProgram(block, chunk_size, reference)
+    cache[cache_key] = program
+    return program
 
 
 #: Environment variable naming a lock file. When set, the reinsertion's

@@ -234,8 +234,9 @@ class TestReinsertionIsPerGalaxy:
     def test_chunk_size_is_still_measured_with_a_line_block(self, ssp_data_wne, caplog):
         """The #2356 chunk width must still come from XLA, not from the fallback.
 
-        ``_compute_reinsertion_chunk_size`` compiles a reference per-chunk
-        program and reads its scratch out of XLA's memory analysis. It wraps
+        ``_compute_reinsertion_chunk_size`` lowers and compiles the real per-draw
+        block at the reference width and reads its scratch out of XLA's memory
+        analysis. It wraps
         that in ``except Exception`` and falls back to a fixed width on any
         failure, logging a warning -- so a reference program that stops
         compiling degrades the measured width of #2356's OOM fix into a guess
