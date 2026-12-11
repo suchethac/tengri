@@ -14,6 +14,7 @@ from __future__ import annotations
 import chex
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
 
 from tengri import DEFAULT, FREE, Fixed, SEDModel
@@ -184,6 +185,8 @@ class TestJITCompatibility:
         result = compute_stellar_mass(params)
         chex.assert_shape(result, ())
         chex.assert_tree_all_finite(result)
+        eager = base_model.predict_properties(params, names=("stellar_mass",))["stellar_mass"]
+        np.testing.assert_allclose(np.asarray(result), np.asarray(eager), rtol=1e-12, atol=0.0)
 
     def test_vmap_batch(self, base_model):
         """predict_properties vmap over batch of parameters."""
@@ -197,6 +200,10 @@ class TestJITCompatibility:
 
         chex.assert_shape(result, (5,))
         chex.assert_tree_all_finite(result)
+        looped = np.stack(
+            [np.asarray(single_call({k: v[i] for k, v in params_batch.items()})) for i in range(5)]
+        )
+        np.testing.assert_allclose(np.asarray(result), looped, rtol=1e-12, atol=0.0)
 
     def test_grad_wrt_free_param(self, base_model):
         """Gradient through a free SFH parameter."""
@@ -521,96 +528,60 @@ class TestRegistryIntrospection:
 class TestSEDGroupBitEquality:
     """Test SED group properties bit-equality against state_to_sed_quantities."""
 
-    @pytest.fixture
-    def sed_model(self, synthetic_ssp_wide):
-        """Model with dust (required for full SED properties)."""
-        ssp = synthetic_ssp_wide
-        spec = SEDModel.build(
-            ssp_data=ssp,
-            sfh={"type": "dpl", "all_params": FREE},
-            dust_attenuation={
-                "type": "two_component",
-                "law": "calzetti",
-                "all_params": Fixed(DEFAULT),
-                "tau_bc": 0.5,
-            },
-            neb={"type": "none"},
-            redshift=Fixed(0.1),
-        )
-        return spec
-
-    def test_l_bol(self, sed_model):
+    def test_l_bol(self, base_model):
         """l_bol matches state_to_sed_quantities."""
         from tengri.forward.component_factory import state_to_sed_quantities
 
-        params = sed_model.spec.sample(jax.random.PRNGKey(100))
-        state = sed_model.predict_state(params)
+        params = base_model.spec.sample(jax.random.PRNGKey(100))
+        state = base_model.predict_state(params)
         sed_qty = state_to_sed_quantities(state)
 
-        props = sed_model.predict_properties(params, names=("l_bol",))
+        props = base_model.predict_properties(params, names=("l_bol",))
         chex.assert_trees_all_close(props["l_bol"], sed_qty.l_bol, rtol=0, atol=0)
 
-    def test_l_tir(self, sed_model):
+    def test_l_tir(self, base_model):
         """l_tir matches state_to_sed_quantities."""
         from tengri.forward.component_factory import state_to_sed_quantities
 
-        params = sed_model.spec.sample(jax.random.PRNGKey(101))
-        state = sed_model.predict_state(params)
+        params = base_model.spec.sample(jax.random.PRNGKey(101))
+        state = base_model.predict_state(params)
         sed_qty = state_to_sed_quantities(state)
 
-        props = sed_model.predict_properties(params, names=("l_tir",))
+        props = base_model.predict_properties(params, names=("l_tir",))
         chex.assert_trees_all_close(props["l_tir"], sed_qty.l_tir, rtol=0, atol=0)
 
-    def test_irx(self, sed_model):
+    def test_irx(self, base_model):
         """irx matches state_to_sed_quantities."""
         from tengri.forward.component_factory import state_to_sed_quantities
 
-        params = sed_model.spec.sample(jax.random.PRNGKey(102))
-        state = sed_model.predict_state(params)
+        params = base_model.spec.sample(jax.random.PRNGKey(102))
+        state = base_model.predict_state(params)
         sed_qty = state_to_sed_quantities(state)
 
-        props = sed_model.predict_properties(params, names=("irx",))
+        props = base_model.predict_properties(params, names=("irx",))
         chex.assert_trees_all_close(props["irx"], sed_qty.irx, rtol=0, atol=0)
 
-    def test_uv_slope_beta(self, sed_model):
+    def test_uv_slope_beta(self, base_model):
         """uv_slope_beta matches state_to_sed_quantities."""
         from tengri.forward.component_factory import state_to_sed_quantities
 
-        params = sed_model.spec.sample(jax.random.PRNGKey(103))
-        state = sed_model.predict_state(params)
+        params = base_model.spec.sample(jax.random.PRNGKey(103))
+        state = base_model.predict_state(params)
         sed_qty = state_to_sed_quantities(state)
 
-        props = sed_model.predict_properties(params, names=("uv_slope_beta",))
+        props = base_model.predict_properties(params, names=("uv_slope_beta",))
         chex.assert_trees_all_close(props["uv_slope_beta"], sed_qty.uv_slope_beta, rtol=0, atol=0)
 
 
 class TestLuminosityWeightedSFHBitEquality:
     """Test luminosity-weighted properties bit-equality against prediction.sfh."""
 
-    @pytest.fixture
-    def lw_model(self, synthetic_ssp_wide):
-        """Model for luminosity-weighted tests."""
-        ssp = synthetic_ssp_wide
-        spec = SEDModel.build(
-            ssp_data=ssp,
-            sfh={"type": "dpl", "all_params": FREE},
-            dust_attenuation={
-                "type": "two_component",
-                "law": "calzetti",
-                "all_params": Fixed(DEFAULT),
-                "tau_bc": 0.5,
-            },
-            neb={"type": "none"},
-            redshift=Fixed(0.1),
-        )
-        return spec
-
-    def test_luminosity_weighted_age_gyr(self, lw_model):
+    def test_luminosity_weighted_age_gyr(self, base_model):
         """luminosity_weighted_age_gyr matches Prediction.sfh."""
-        params = lw_model.spec.sample(jax.random.PRNGKey(110))
-        pred = lw_model.predict(params)
+        params = base_model.spec.sample(jax.random.PRNGKey(110))
+        pred = base_model.predict(params)
 
-        props = lw_model.predict_properties(params, names=("luminosity_weighted_age_gyr",))
+        props = base_model.predict_properties(params, names=("luminosity_weighted_age_gyr",))
         # Documented float-precision tolerance (not rtol=0): the catalog fn
         # computes from the orchestrator's published per-age luminosity
         # (state.derived["L_age"]) while Prediction.sfh recomputes from the full
@@ -624,12 +595,12 @@ class TestLuminosityWeightedSFHBitEquality:
             atol=1e-12,
         )
 
-    def test_luminosity_weighted_metallicity(self, lw_model):
+    def test_luminosity_weighted_metallicity(self, base_model):
         """luminosity_weighted_metallicity matches Prediction.sfh."""
-        params = lw_model.spec.sample(jax.random.PRNGKey(111))
-        pred = lw_model.predict(params)
+        params = base_model.spec.sample(jax.random.PRNGKey(111))
+        pred = base_model.predict(params)
 
-        props = lw_model.predict_properties(params, names=("luminosity_weighted_metallicity",))
+        props = base_model.predict_properties(params, names=("luminosity_weighted_metallicity",))
         # Documented float-precision tolerance (see luminosity_weighted_age_gyr):
         # orchestrator-L_age route vs the lazy SED-cube helper agree to ~ULP.
         chex.assert_trees_all_close(
@@ -643,29 +614,11 @@ class TestLuminosityWeightedSFHBitEquality:
 class TestIonizingGroupBitEquality:
     """Test ionizing group properties bit-equality against state_to_ionizing_quantities."""
 
-    @pytest.fixture
-    def ion_model(self, synthetic_ssp_wide):
-        """Model for ionizing tests."""
-        ssp = synthetic_ssp_wide
-        spec = SEDModel.build(
-            ssp_data=ssp,
-            sfh={"type": "dpl", "all_params": FREE},
-            dust_attenuation={
-                "type": "two_component",
-                "law": "calzetti",
-                "all_params": Fixed(DEFAULT),
-                "tau_bc": 0.5,
-            },
-            neb={"type": "none"},
-            redshift=Fixed(0.1),
-        )
-        return spec
-
-    def test_q_h_retired_raises(self, ion_model):
+    def test_q_h_retired_raises(self, base_model):
         """``q_h`` was retired with no alias (#1206 §C): raises, names ``log_q_h``."""
-        params = ion_model.spec.sample(jax.random.PRNGKey(120))
+        params = base_model.spec.sample(jax.random.PRNGKey(120))
         with pytest.raises(KeyError, match="log_q_h"):
-            ion_model.predict_properties(params, names=("q_h",))
+            base_model.predict_properties(params, names=("q_h",))
         # The bridge NamedTuple dropped the field entirely, not just the
         # registry entry (#1206 §C) -- a stray `.q_h` would otherwise pass
         # silently as an `AttributeError` some callers catch too broadly.
@@ -673,25 +626,25 @@ class TestIonizingGroupBitEquality:
 
         assert "q_h" not in IonizingQuantities._fields
 
-    def test_log_q_h_matches_state_to_ionizing_quantities_xi_ion_input(self, ion_model):
+    def test_log_q_h_matches_state_to_ionizing_quantities_xi_ion_input(self, base_model):
         """``log_q_h`` is finite and consistent with the bridge's own log_nion read."""
-        params = ion_model.spec.sample(jax.random.PRNGKey(120))
-        state = ion_model.predict_state(params)
+        params = base_model.spec.sample(jax.random.PRNGKey(120))
+        state = base_model.predict_state(params)
 
-        props = ion_model.predict_properties(params, names=("log_q_h",))
+        props = base_model.predict_properties(params, names=("log_q_h",))
         chex.assert_trees_all_close(
             props["log_q_h"], jnp.asarray(state.derived["log_nion"]), rtol=0, atol=0
         )
 
-    def test_xi_ion(self, ion_model):
+    def test_xi_ion(self, base_model):
         """xi_ion matches state_to_ionizing_quantities."""
         from tengri.forward.component_factory import state_to_ionizing_quantities
 
-        params = ion_model.spec.sample(jax.random.PRNGKey(121))
-        state = ion_model.predict_state(params)
+        params = base_model.spec.sample(jax.random.PRNGKey(121))
+        state = base_model.predict_state(params)
         ion_qty = state_to_ionizing_quantities(state)
 
-        props = ion_model.predict_properties(params, names=("xi_ion",))
+        props = base_model.predict_properties(params, names=("xi_ion",))
         chex.assert_trees_all_close(props["xi_ion"], ion_qty.xi_ion, rtol=0, atol=0)
 
 
@@ -763,6 +716,14 @@ class TestXRayGroupBitEquality:
                 "tau_bc": 0.5,
             },
             neb={"type": "none"},
+            agn={
+                "type": "composable",
+                # A disc without its own corona: kubota_done would double-count the X-rays.
+                "disc": {"type": "powerlaw"},
+                "torus": {"type": "simple"},
+                "agn_log_lbol": Fixed(11.0),
+                "all_params": Fixed(DEFAULT),
+            },
             xray={"type": "simple", "all_params": Fixed(DEFAULT)},
             redshift=Fixed(0.1),
         )
@@ -780,7 +741,14 @@ class TestXRayGroupBitEquality:
         chex.assert_trees_all_close(props["l_x_xrb"], xray_qty.l_x_xrb, rtol=0, atol=0)
 
     def test_l_x_agn(self, xray_model):
-        """l_x_agn matches state_to_xray_quantities (0 when inactive)."""
+        """l_x_agn is positive, matches state_to_xray_quantities, and follows Just+2007 alpha_ox.
+
+        Just et al. (2007, Eq. 3) gives alpha_ox = -0.137 log10(L_2500) + 2.638, and
+        alpha_ox = 0.3838 log10(L_2keV / L_2500) (Yang et al. 2020, Sect. 2.2.1). The 2-10 keV
+        band integral does not depend on agn_log_lbol, so raising agn_log_lbol by 1 dex
+        multiplies l_x_agn by (L_2500 ratio)**(1 - 0.137 / 0.3838), with L_2500 read from
+        the same states.
+        """
         from tengri.forward.component_factory import state_to_xray_quantities
 
         params = xray_model.spec.sample(jax.random.PRNGKey(141))
@@ -789,41 +757,33 @@ class TestXRayGroupBitEquality:
 
         props = xray_model.predict_properties(params, names=("l_x_agn",))
         chex.assert_trees_all_close(props["l_x_agn"], xray_qty.l_x_agn, rtol=0, atol=0)
+        assert float(props["l_x_agn"]) > 0.0
+
+        fixed = {**xray_model.spec.get_fixed_values(), "agn_log_lbol": 12.0}
+        raised = xray_model.predict_state(params, fixed_values=fixed)
+        l_2500 = [float(s.derived["L_2500_intrinsic"]) for s in (state, raised)]
+        # Inside the relation's calibration range, so the clamp in alpha_ox_from_l2500 is idle.
+        assert all(28.0 <= np.log10(v) <= 33.0 for v in l_2500), l_2500
+        expected = (l_2500[1] / l_2500[0]) ** (1.0 - 0.137 / 0.3838)
+        measured = float(state_to_xray_quantities(raised).l_x_agn) / float(xray_qty.l_x_agn)
+        assert measured == pytest.approx(expected, rel=1e-9)
 
 
 class TestLinesGroupNaNBehavior:
     """Test lines group returns NaN when catalog unavailable."""
 
-    @pytest.fixture
-    def no_lines_model(self, synthetic_ssp_wide):
-        """Model with no discrete line catalog."""
-        ssp = synthetic_ssp_wide
-        spec = SEDModel.build(
-            ssp_data=ssp,
-            sfh={"type": "dpl", "all_params": FREE},
-            dust_attenuation={
-                "type": "two_component",
-                "law": "calzetti",
-                "all_params": Fixed(DEFAULT),
-                "tau_bc": 0.5,
-            },
-            neb={"type": "none"},  # No nebular → no line catalog
-            redshift=Fixed(0.1),
-        )
-        return spec
-
-    def test_halpha_is_nan_when_no_catalog(self, no_lines_model):
+    def test_halpha_is_nan_when_no_catalog(self, base_model):
         """halpha returns NaN when nebular component has no catalog."""
-        params = no_lines_model.spec.sample(jax.random.PRNGKey(150))
+        params = base_model.spec.sample(jax.random.PRNGKey(150))
 
-        props = no_lines_model.predict_properties(params, names=("halpha",))
+        props = base_model.predict_properties(params, names=("halpha",))
         assert jnp.isnan(props["halpha"])
 
-    def test_bpt_nii_is_nan_when_no_catalog(self, no_lines_model):
+    def test_bpt_nii_is_nan_when_no_catalog(self, base_model):
         """bpt_nii returns NaN when nebular component has no catalog."""
-        params = no_lines_model.spec.sample(jax.random.PRNGKey(151))
+        params = base_model.spec.sample(jax.random.PRNGKey(151))
 
-        props = no_lines_model.predict_properties(params, names=("bpt_nii",))
+        props = base_model.predict_properties(params, names=("bpt_nii",))
         assert jnp.isnan(props["bpt_nii"])
 
 
