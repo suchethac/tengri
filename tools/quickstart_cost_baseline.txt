@@ -1,0 +1,7 @@
+# Quickstart cost baseline (tools/check_lint_ratchet.py quickstart): FLOPs of the README
+# quickstart's fit-model forward and of its fit-objective value and gradient, and the
+# gradients per default mcmc_hmc run, one quickstart<TAB>quantity<TAB>count line each.
+# Linux CI counts. This list may only shrink: copy the numbers a CI run prints.
+quickstart	forward_flops	1087399680
+quickstart	gradient_flops	2137930112
+quickstart	hmc_default_gradients	60000
