@@ -36,6 +36,8 @@ from tengri.inference.batched_spectro import (
     batched_neg_log_posterior,
     fit_spectra_map_vmap,
 )
+from tengri.inference.fitter import Fitter
+from tengri.inference.loss_functions import build_loglikelihood_fn
 from tengri.observation.banded import gaussian_resolution_bands
 from tengri.observation.batched import GalaxySpectrum, build_spectro_batches
 from tengri.observation.line_flux_data import LineFluxData
@@ -151,7 +153,7 @@ def test_forward_refuses_a_bucket_with_other_lsf_bins(synthetic_ssp):
         predict_batched_observables(template, {}, batch.galaxy(0), spec)
 
 
-def _phot_template(ssp, wave, n_filters):
+def _phot_template(ssp, wave, n_filters, redshift=None):
     filters = tuple(
         FilterCurve(
             wave=jnp.linspace(c * 0.84, c * 1.16, 40),
@@ -160,7 +162,7 @@ def _phot_template(ssp, wave, n_filters):
         )
         for k, c in enumerate(np.linspace(4800.0, 9000.0, n_filters))
     )
-    return _model(ssp, wave, photometry=Photometry(filters=filters))
+    return _model(ssp, wave, photometry=Photometry(filters=filters), redshift=redshift)
 
 
 @pytest.mark.parametrize("n_data", [1, 2, 5])
@@ -183,7 +185,17 @@ def test_photometry_bucket_matches_the_template_filter_count(synthetic_ssp):
     [(spec, batch, _)] = build_spectro_batches([rec], model=template)
     assert spec.n_filt == 4
     loglik = batched_log_likelihood(template, spec)
-    assert np.isfinite(float(loglik({_MASS: jnp.asarray(10.0)}, batch.galaxy(0))))
+
+    # Per-galaxy reference: the joint Fitter on the same photometry and spectrum at z = 0.1.
+    fixed = _phot_template(synthetic_ssp, wave, 4, redshift=Fixed(0.1))
+    data = np.r_[rec.phot_flux, np.ones(wave.size)]
+    noise = np.r_[rec.phot_err, np.ones(wave.size)]
+    fitter = Fitter(fixed, jnp.asarray(data), jnp.asarray(noise), data_type="joint", approx=None)
+    fitter_loglik = build_loglikelihood_fn(fitter)
+    for mass in (10.0, 10.2):
+        batched = float(loglik({_MASS: jnp.asarray(mass)}, batch.galaxy(0)))
+        reference = float(fitter_loglik({_MASS: jnp.asarray(mass)}, fitter._data_args))
+        np.testing.assert_allclose(batched, reference, rtol=1e-10, atol=0.0)
 
 
 # ── Template settings the batched likelihood cannot evaluate ─────────────
@@ -211,21 +223,23 @@ def _refusal_cases(ssp):
     }
 
 
-@pytest.mark.parametrize(
-    "case",
-    ["covariance", "student_t_noise", "calibration_floor", "line_fluxes"],
-)
+# The two noise cases share one message in check_template_model (Student-t and calibration
+# floor are one branch), so they share one match string.
+_REFUSAL_MATCH = {
+    "covariance": (
+        r"template model carries a spectral covariance.*give every record its BandedMatrix"
+    ),
+    "student_t_noise": r"template model has a Student-t or calibration-floor noise model",
+    "calibration_floor": r"template model has a Student-t or calibration-floor noise model",
+    "line_fluxes": r"template model configures observation\.line_fluxes, which the batched",
+}
+
+
+@pytest.mark.parametrize("case", list(_REFUSAL_MATCH))
 def test_template_with_unsupported_setting_is_refused(synthetic_ssp, case):
     template = _refusal_cases(synthetic_ssp)[case]()
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=_REFUSAL_MATCH[case]):
         check_template_model(template)
-
-
-def test_template_covariance_refusal_names_the_per_galaxy_leaf(synthetic_ssp):
-    template = _refusal_cases(synthetic_ssp)["covariance"]()
-    with pytest.raises(ValueError, match="template model carries a spectral covariance") as err:
-        check_template_model(template)
-    assert "give every record its BandedMatrix" in str(err.value)
 
 
 def test_plain_free_redshift_template_is_accepted(synthetic_ssp):
