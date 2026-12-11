@@ -100,6 +100,14 @@ class PrecomputeEngagementReport(NamedTuple):
             lines.append("\n• FeaturePrecomp top-up: DECLINED")
             lines.append(f"  Reason: {self.feature_precomp.reason}")
 
+        # Spectrum table: a refusal, or a table that serves with a known difference
+        recorded = dict(self.declines)
+        if "stellar.spectrum_table" in recorded:
+            lines.append("\n• Spectrum table: DECLINED")
+            lines.append(f"  Reason: {recorded['stellar.spectrum_table']}")
+        if "stellar.spectrum_table_bound" in recorded:
+            lines.append(f"\n• Spectrum table: {recorded['stellar.spectrum_table_bound']}")
+
         # Observed facts
         if self.observed_facts:
             lines.append("\n• Observed facts:")

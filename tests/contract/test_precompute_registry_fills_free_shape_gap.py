@@ -139,29 +139,32 @@ def _dust_model(model_key: str, approx, *, free: bool, ssp=None, bands_aa=_FAR_I
     )
 
 
-# Accuracy: the analytic dust adapters assert 1e-3 against the exact closure at random points
-# inside the declared priors (dust_analytic_precompute.build_lookup). Measured here through the
-# model at z = 0.05 in the 100-500 um bands, max over 100 seeded draws with every table axis
-# free: modified_blackbody 3.5e-4, graybody 3.6e-4 (casey2012 is in ``RETIRED``).
+# Accuracy: the analytic dust adapters assert against the exact closure at random points inside
+# the declared priors (dust_analytic_precompute.build_lookup). Measured here through the model at
+# z = 0.05 in the 100-500 um bands, every table axis free, over 30 seeded draws (seeds 11 to 40),
+# identical in the shared jax 0.11.1 and the CI-pin jax 0.12.1 environments: modified_blackbody
+# max 1.94e-4, graybody max 2.63e-4. Each rtol is 1.5x its measured maximum, rounded up to one
+# significant digit (casey2012 is in ``RETIRED``).
 FAMILIES: dict[str, Family] = {
     key: Family(
         key,
         lambda approx, *, free, _key=key: _dust_model(_key, approx, free=free),
-        rtol=1e-3,
+        rtol=rtol,
         stated=stated,
     )
-    for key, stated in (
-        ("modified_blackbody", "3.5e-4"),
-        ("graybody", "2.9e-4"),
+    for key, stated, rtol in (
+        ("modified_blackbody", "3.5e-4", 3e-4),
+        ("graybody", "2.9e-4", 4e-4),
     )
 }
 # Dale2014: 30 seeded draws of alpha_dale over the template library's span, z = 0.05, 8-500 um.
-# Measured 2.9e-4 at the library's nodes and between them (the residual is the shared
-# preintegration quadrature at 8 um, present at the nodes too).
+# Measured max 2.66e-4 in both environments, at the library's nodes and between them (the
+# residual is the shared preintegration quadrature at 8 um, present at the nodes too). rtol is
+# 1.5x that, rounded up to one significant digit.
 FAMILIES["dale2014"] = Family(
     "dale2014",
     lambda approx, *, free: _dust_model("dale2014", approx, free=free, bands_aa=_DALE_BANDS_AA),
-    rtol=1e-3,
+    rtol=4e-4,
     stated="2.9e-4",
 )
 
@@ -203,6 +206,36 @@ def integral_spy(monkeypatch):
 
     monkeypatch.setattr(photometry, "lnu_filter_integral_batch", spy)
     return calls
+
+
+@pytest.fixture(scope="module")
+def radio_table_model():
+    """One free-shape radio table model per key, for the tests that read it without a spy."""
+    memo: dict[str, object] = {}
+
+    def get(key):
+        if key not in memo:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                memo[key] = _radio_model(key, _wavepre(), free=True)
+        return memo[key]
+
+    return get
+
+
+@pytest.fixture(scope="module")
+def xray_table_model():
+    """One free-shape X-ray table model per key, for the tests that read it without a spy."""
+    memo: dict[str, object] = {}
+
+    def get(key):
+        if key not in memo:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                memo[key] = _xray_model(key, _wavepre(), free=True)
+        return memo[key]
+
+    return get
 
 
 @pytest.mark.parametrize("key", _wired())
@@ -428,11 +461,13 @@ def test_radio_free_shape_builds_term_table_and_predict_does_not_integrate(
 
 
 @pytest.mark.parametrize("key", sorted(RADIO_SHAPE_PRIORS))
-def test_radio_free_shape_term_matches_dense_precomp_within_1e3(key, integral_spy, monkeypatch):
+def test_radio_free_shape_term_matches_dense_precomp_within_1e3(
+    key, radio_table_model, integral_spy, monkeypatch
+):
     """The radio term from its shape table against the same model's per-call integral."""
+    table_model = radio_table_model(key)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        table_model = _radio_model(key, _wavepre(), free=True)
         dense_model = _radio_model(key, _wavepre(), free=True)
     assert _term_shape_table(table_model) is not None, "the registry table was not engaged"
     for seed in (11, 12, 13):
@@ -441,14 +476,13 @@ def test_radio_free_shape_term_matches_dense_precomp_within_1e3(key, integral_sp
         before = len(integral_spy)
         want = _dense_radio_term_photometry(dense_model, params, monkeypatch)
         assert len(integral_spy) > before, "the dense reference did not integrate per call"
-        np.testing.assert_allclose(got, want, rtol=1e-3, atol=0.0)
+        # Measured max 2.67e-10 over 30 seeds (shared and CI-pin identical); 1.5x, rounded up.
+        np.testing.assert_allclose(got, want, rtol=5e-10, atol=0.0)
 
 
 @pytest.mark.parametrize("key", sorted(RADIO_SHAPE_PRIORS))
-def test_radio_free_shape_term_has_finite_nonzero_gradients(key):
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        model = _radio_model(key, _wavepre(), free=True)
+def test_radio_free_shape_term_has_finite_nonzero_gradients(key, radio_table_model):
+    model = radio_table_model(key)
     params = dict(model.spec.sample(jax.random.PRNGKey(11)))
     free = {k: v for k, v in params.items() if k in model.spec.free_params}
     fixed = {k: v for k, v in params.items() if k not in free}
@@ -584,11 +618,13 @@ def test_xray_free_shape_builds_term_table_and_predict_does_not_integrate(
 
 
 @pytest.mark.parametrize("key", sorted(XRAY_SHAPE_PRIORS))
-def test_xray_free_shape_term_matches_dense_precomp_within_1e3(key, integral_spy, monkeypatch):
+def test_xray_free_shape_term_matches_dense_precomp_within_1e3(
+    key, xray_table_model, integral_spy, monkeypatch
+):
     """The X-ray term from its shape tables against the same model's per-call integral."""
+    table_model = xray_table_model(key)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        table_model = _xray_model(key, _wavepre(), free=True)
         dense_model = _xray_model(key, _wavepre(), free=True)
     assert _xray_term_table(table_model) is not None, "the registry table was not engaged"
     for seed in (11, 12, 13):
@@ -597,14 +633,13 @@ def test_xray_free_shape_term_matches_dense_precomp_within_1e3(key, integral_spy
         before = len(integral_spy)
         want = _dense_xray_photometry(dense_model, params, monkeypatch)
         assert len(integral_spy) > before, "the dense reference did not integrate per call"
-        np.testing.assert_allclose(got, want, rtol=1e-3, atol=0.0)
+        # Measured max 8.05e-10 over 30 seeds (shared and CI-pin identical); 1.5x, rounded up.
+        np.testing.assert_allclose(got, want, rtol=2e-9, atol=0.0)
 
 
 @pytest.mark.parametrize("key", sorted(XRAY_SHAPE_PRIORS))
-def test_xray_free_shape_term_has_finite_nonzero_gradients(key):
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        model = _xray_model(key, _wavepre(), free=True)
+def test_xray_free_shape_term_has_finite_nonzero_gradients(key, xray_table_model):
+    model = xray_table_model(key)
     params = dict(model.spec.sample(jax.random.PRNGKey(11)))
     free = {k: v for k, v in params.items() if k in model.spec.free_params}
     fixed = {k: v for k, v in params.items() if k not in free}

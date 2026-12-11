@@ -98,6 +98,10 @@ _NET_LOGQION = 50.0
 # the .venv JAX (0.11.1, not CI's pinned 0.12.0), by running the generator twice, bit-identical.
 # Re-recorded on the #3573 branch for the Cue ionizing-shape fit (the spectrum moved ~1 %, a
 # documented change). The Linux CI digest below is stale until it is re-recorded from CI.
+# Re-recorded: #3500: the instrument kernel on the ln-lambda lattice moves this emission-line
+# spectrum by 4.5e-3 of peak (owner ruling 2026-12-09, "Accept, state real size"). Recorded
+# on macOS at the .venv JAX by running the generator twice, bit-identical. The float32
+# spectrum is 1.4e-4 of peak from the float64 one on this model.
 _X64_OFF_REFERENCE = (
     Path(__file__).resolve().parents[2] / "regression" / "precision" / "fixtures"
     / "cue_x64_off_reference.npz"

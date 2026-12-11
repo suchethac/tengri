@@ -317,7 +317,7 @@ $$ (eq-line-reconstruct)
 
 #### Spectroscopy.
 
-The spectroscopic LUT precomputes the stellar${}\times{}$dust${}\times{}$IGM stack at the spectrum pixel centers, rest-frame effective wavelengths, and caches it per redshift, the pixel-space analog of the photometric LUT. A pixel is a point rather than a bandpass, so the dust attenuation is evaluated exactly at each pixel wavelength; there is no in-band covariance to correct and no sub-band quadrature is needed. Emission lines, being delta-like, cannot be represented by a per-pixel effective-wavelength LUT and are rasterized onto the pixel grid separately at projection time, while the smooth continuum uses the LUT. The continuum reconstruction is machine-precision with the dust screen off and holds to $\lesssim1\%$ with dust, degrading only in the deep rest-UV at high optical depth.
+The spectroscopic lookup table stores each SSP template as cell means of $\lambda L_\nu$ on the uniform ln-lambda lattice (15 km/s cells) of the exact spectrum path, in the rest frame, so one table serves a fixed and a free redshift. The dust transmission is evaluated at the cell centers, and nebular, AGN and dust emission enter as cell means of their model-grid SED, so emission lines pass through the same kernel and pixel readout as the continuum. Against the exact path the table agrees to 1e-6 to 1e-4 of peak (MILES, R = 2000, $\sigma_v$ = 150 km/s), and to 4.5e-4 at the 0.63 micron join of the Calzetti branches, where the table applies dust after the velocity kernel and the exact path before it.
 
 #### Free redshift and API.
 

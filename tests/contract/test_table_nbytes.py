@@ -24,7 +24,7 @@ from tengri.components.stellar.sps.precompute import (
     precompute_photometry,
     precompute_photometry_ztable,
     precompute_restband_photometry,
-    precompute_spectroscopy,
+    precompute_spectrum_lattice,
 )
 from tengri.utils.filter_convention import FilterConvention
 
@@ -125,27 +125,20 @@ def test_photometric_precomputation_without_sibling(ssp_data):
     _check(lut, expect_sibling=False)
 
 
-def test_spectroscopic_precomputation_counts_sibling(ssp_data):
+def test_spectrum_lattice_table_counts_values_slopes_and_cells(ssp_data):
+    from tengri.observation.spectrum import lattice_span
+
     wave_obs = np.linspace(5200.0, 7400.0, 200)
-    lut = precompute_spectroscopy(ssp_data, wave_obs, REDSHIFT, DL_CM)
-    slope = precompute_spectroscopy(_slope_ssp(ssp_data), wave_obs, REDSHIFT, DL_CM)
-    lut = lut._replace(ssp_on_pixels_slope=slope.ssp_on_pixels)
+    span = lattice_span(wave_obs, REDSHIFT, REDSHIFT)
+    lut = precompute_spectrum_lattice(ssp_data, span, slope_flux=_slope_ssp(ssp_data).ssp_flux)
     nbytes = lut.nbytes
     assert isinstance(nbytes, int) and nbytes > 0
+    # The slope sibling has the values' shape, so it adds exactly the values' bytes.
     assert nbytes == _independent_nbytes(lut)
-    # The sibling has the values' shape, so it adds exactly the values' bytes.
-    assert nbytes == 2 * lut.ssp_on_pixels.nbytes + lut.wave_rest_pixels.nbytes + (
-        lut.wave_obs_pixels.nbytes
-    )
+    assert nbytes == 2 * int(lut.ssp_on_lattice.nbytes) + int(lut.cell_centers.nbytes)
+    assert int(lut.ssp_on_lattice_slope.nbytes) == int(lut.ssp_on_lattice.nbytes)
     with pytest.raises(AttributeError):
         lut.nbytes = 0
-
-
-def test_spectroscopic_precomputation_without_sibling(ssp_data):
-    wave_obs = np.linspace(5200.0, 7400.0, 200)
-    lut = precompute_spectroscopy(ssp_data, wave_obs, REDSHIFT, DL_CM)
-    assert lut.ssp_on_pixels_slope is None
-    assert lut.nbytes == _independent_nbytes(lut) > 0
 
 
 def test_restband_precomputation_counts_sibling(ssp_data):
@@ -195,14 +188,6 @@ def test_energy_balance_lut_without_sibling(ssp_data):
     _check(lut, expect_sibling=False)
 
 
-def test_spectroscopic_ztable_counts_its_pixel_grid():
-    from tengri.components.stellar.sps.precompute import SpectroscopicZTable
-
-    wave_obs = jnp.linspace(5200.0, 7400.0, 200)
-    zt = SpectroscopicZTable(wave_obs_pixels=wave_obs, z_min=0.01, z_max=3.0)
-    assert zt.nbytes == int(wave_obs.nbytes)
-
-
 def test_stellar_state_counts_each_stored_array_once(ssp_data):
     """One number per state: its tables' nbytes plus the arrays it holds directly."""
     from tengri.components.stellar.component import StellarSEDComponentState
@@ -214,17 +199,13 @@ def test_stellar_state_counts_each_stored_array_once(ssp_data):
             _slope_ssp(ssp_data), waves, trans, REDSHIFT, DL_CM, convention=_CONV
         )
     )
-    cube = _rng_cube((3, 4, 50))
-    cube_slope = _rng_cube((3, 4, 50))
     fw = _rng_cube((3, 30))
     state = StellarSEDComponentState(
         ssp_phot_lut=lut,
-        spec_ssp_broadened=cube,
-        spec_ssp_broadened_slope=cube_slope,
         phot_fw_padded=fw,
         phot_ft_padded=fw,
         spec_sigma_v_fixed=80.0,
     )
-    expected = lut.nbytes + int(cube.nbytes) + int(cube_slope.nbytes) + 2 * int(fw.nbytes)
+    expected = lut.nbytes + 2 * int(fw.nbytes)
     assert state.nbytes == expected
     assert StellarSEDComponentState().nbytes == 0

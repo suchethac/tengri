@@ -215,7 +215,7 @@ Physical insight made obvious:
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 7.078 seconds)
+   **Total running time of the script:** (0 minutes 5.600 seconds)
 
 
 .. _sphx_glr_download_auto_examples_photometry_plot_red_sequence_blue_cloud.py:

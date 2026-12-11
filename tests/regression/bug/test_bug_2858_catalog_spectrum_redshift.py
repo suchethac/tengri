@@ -58,14 +58,18 @@ def _obs():
 def _build(ssp, redshift, approx):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        return SEDModel.build(
+        base = SEDModel.build(
             ssp_data=ssp,
             observation=_obs(),
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
             dust_attenuation={"type": "single_component", "law": "calzetti", "tau_v": Fixed(0.3)},
             redshift=redshift,
-            approx=approx,
+            approx=None,
         )
+    # A Fixed sigma_v of 150 km/s keeps the spectrum table servable on point pixels (#3500).
+    # The reference and the catalog model get the same change, so they stay comparable.
+    spec = base.spec.merge_observation_params(sigma_v_kms=Fixed(150.0))
+    return SEDModel(spec, ssp, observation=_obs(), approx=approx)
 
 
 def _loss_at_runtime_z(catalog, data_type, data, err, z):
@@ -85,6 +89,7 @@ def reference_and_catalog(ssp):
         Fixed(_PLACEHOLDER_Z),
         (WavePrecomp(catalog_z_range=_CATALOG_RANGE), SpectrumPrecomp()),
     )
+    assert catalog._approx.get("spectrum_precomp")
     reference = _build(ssp, Fixed(_TRUE_Z), None)
     return reference, catalog
 
