@@ -10,6 +10,8 @@ import functools
 import logging
 import time
 import warnings
+from collections.abc import Callable
+from typing import Any
 
 import jax
 import jax.numpy as jnp
@@ -46,7 +48,7 @@ from tengri.utils.compile_log import compile_timer
 logger = logging.getLogger(__name__)
 
 
-def _resolve_chain_runner(chain_method, n_chains):
+def _resolve_chain_runner(chain_method, n_chains) -> Callable[..., Any]:
     """Pick the multi-chain executor: sequential, vmap, or parallel.
 
     - ``"sequential"``: loop the single-chain scan (peak memory = one chain);
@@ -406,7 +408,7 @@ def run_hmc(
             return draws.position, draws.divergent
 
         chain_runner = _resolve_chain_runner(chain_method, n_chains)
-        chain_kw = dict(
+        chain_kw: dict[str, Any] = dict(
             init_flat=init_flat,
             chain_key=chain_key,
             n_chains=n_chains,

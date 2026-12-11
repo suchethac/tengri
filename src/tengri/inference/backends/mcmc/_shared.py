@@ -37,6 +37,7 @@ import functools
 import importlib.metadata
 import inspect
 import warnings
+from typing import Any
 
 import jax
 import jax.numpy as jnp
@@ -2610,7 +2611,7 @@ def _vmap_chains(
     chain_block_fn=None,
     chain_full_block_fn=None,
     block_args=(),
-):
+) -> Any:
     """Run ``n_chains`` independent MCMC chains, in parallel via ``jax.vmap`` or ``jax.pmap``.
 
     Shared multi-chain plumbing used by HMC / NUTS / dHMC / GHMC / MCLMC.
