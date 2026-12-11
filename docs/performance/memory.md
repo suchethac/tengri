@@ -56,7 +56,7 @@ cache at `~/.cache/tengri_jax_cache` to avoid re-compiling.
 If the directory is empty after a notebook run:
 - Check writability.
 - Check `TENGRI_JAX_CACHE_DIR` if set.
-- Compiles faster than `min_compile_time_secs` are skipped by design.
+- Nothing is skipped by compile time (`min_compile_time_secs=0`); an empty directory means the cache is disabled or unwritable.
 
 After upgrading JAX:
 

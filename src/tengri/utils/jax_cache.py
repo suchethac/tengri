@@ -78,9 +78,9 @@ _ENV_MAX_GB = "TENGRI_JAX_CACHE_MAX_GB"
 #: JAX does not evict unless ``jax_compilation_cache_max_size`` is set, and
 #: nothing used to set it: ``enable_persistent_cache`` accepted the argument but
 #: the auto-enable in ``tengri/__init__.py`` never passed one. Combined with
-#: ``min_compile_time_secs=0.05`` -- which deliberately persists every per-filter
-#: micro-kernel -- the cache grew without bound and was measured at **141 GB** on
-#: a 48 GB machine (#1507).
+#: ``min_compile_time_secs=0`` -- which persists every compiled kernel, per-filter
+#: micro-kernels included -- the cache grew without bound and was measured at
+#: **141 GB** on a 48 GB machine (#1507).
 #:
 #: 8 GiB is comfortably more than a working set of compiled kernels while staying
 #: small next to a laptop disk. Override with ``TENGRI_JAX_CACHE_MAX_GB``; set it
@@ -182,7 +182,7 @@ def _default_cache_dir() -> Path:
 def enable_persistent_cache(
     cache_dir: str | os.PathLike[str] | None = None,
     *,
-    min_compile_time_secs: float = 0.05,
+    min_compile_time_secs: float = 0.0,
     max_size_bytes: int | None = None,
 ) -> Path:
     """Enable JAX's persistent on-disk compilation cache.
@@ -198,16 +198,15 @@ def enable_persistent_cache(
         :func:`_default_cache_dir` (env var → XDG → ``~/.cache``).
     min_compile_time_secs : float
         Minimum compile time before a cached entry is persisted to disk.
-        Default 0.05 captures the per-filter ``compute_flux_density``
-        micro-kernels (~150–250 ms each) and other orchestrator-component
-        ops that dispatch individually under the eager
-        :meth:`SEDModel.predict_observables` path. Persisting these is
-        what makes a fresh-process ``predict_observables`` go from
-        ~12 s cold to ~1 s warm-disk.
+        Default 0 persists every compiled kernel, including the short eager
+        primitives that ``Fitter`` construction dispatches one at a time.
+        Under 0.05 those were never written, so every process recompiled
+        them; with 0 a later process reads them from the cache.
 
         Threshold history: 5.0 (≤ 2026-05-04, missed orchestrator),
         0.5 (≤ 2026-05-22, missed per-filter micro-compiles),
-        0.05 (current).
+        0.05 (≤ 2026-12-11, missed the eager primitives under Fitter construction),
+        0 (current).
     max_size_bytes : int or None
         Size budget [bytes]; if the directory exceeds it, :func:`trim_cache`
         deletes least-recently-used entries at enable time. Defaults to
@@ -480,7 +479,7 @@ def cache_stats(cache_dir: str | os.PathLike[str] | None = None) -> dict:
     """Report whether the cache cap binds, and on what.
 
     :func:`cache_size_bytes` answers "how big"; this answers "and is that a
-    problem, and would a smaller ``min_compile_time_secs`` help". The two
+    problem, and would a higher ``min_compile_time_secs`` help". The two
     questions come apart, which is why this exists as its own call.
 
     Parameters
@@ -506,11 +505,11 @@ def cache_stats(cache_dir: str | os.PathLike[str] | None = None) -> dict:
     ``bench/reports/2026-08-31_fast_nuts.md`` Finding 5): 2 200 entries filling
     7.91 GB of an 8 GiB cap, of which **1 506 entries were under 64 KB and held
     about 1.2 % of the bytes** while the **largest 100 held 79.6 %**. The cap is
-    reached by a few dozen compiled samplers, not by the per-filter micro-kernels
-    ``min_compile_time_secs = 0.05`` deliberately persists -- so raising that
-    threshold frees essentially nothing, and ``TENGRI_JAX_CACHE_MAX_GB`` is the
-    knob that does. Reading ``top100_bytes`` against ``max_bytes`` is how a
-    caller tells those two apart for their own workload.
+    reached by a few dozen compiled samplers, not by the many small kernels that
+    ``min_compile_time_secs = 0`` persists -- so raising that threshold frees
+    essentially nothing, and ``TENGRI_JAX_CACHE_MAX_GB`` is the knob that does.
+    Reading ``top100_bytes`` against ``max_bytes`` is how a caller tells those
+    two apart for their own workload.
 
     Examples
     --------

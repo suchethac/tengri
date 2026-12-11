@@ -13,7 +13,7 @@ import tengri  # cache auto-enabled at ~/.cache/tengri_jax_cache
 ```
 
 - Cache directory: `~/.cache/tengri_jax_cache`.
-- Compiles faster than `min_compile_time_secs` are not persisted. The default is tuned so that every kernel costing real wall time (from per-filter photometry kernels up to geoVI) survives a restart. See `tengri.enable_persistent_cache` for the knob.
+- Every compiled kernel is persisted (`min_compile_time_secs=0`), including the short eager primitives that `Fitter` construction dispatches one at a time, so a later process reads them instead of recompiling. See `tengri.enable_persistent_cache` for the knob.
 
 ## Configuration
 
@@ -94,7 +94,7 @@ print(s["top100_bytes"] / s["total_bytes"])       # a few big modules, or many s
 print(s["n_entries_under_64kb"], s["bytes_under_64kb"])
 ```
 
-Measured on a four-worktree development box at 99.0 % of an 8 GiB cap (`bench/reports/2026-08-31_fast_nuts.md`), 1 585 of 2 284 entries were under 64 KB and together held **0.11 %** of the bytes, while the largest **100 entries held 79.2 %** and the single largest was 124.8 MB. The cap is reached by a few dozen compiled samplers, not by the per-filter micro-kernels that `min_compile_time_secs = 0.05` deliberately persists. Raising that threshold would have freed nothing, so the cap is the knob that matters. Read your own numbers before choosing; the ratio is a property of your models, not of tengri.
+Measured on a four-worktree development box at 99.0 % of an 8 GiB cap (`bench/reports/2026-08-31_fast_nuts.md`), 1 585 of 2 284 entries were under 64 KB and together held **0.11 %** of the bytes, while the largest **100 entries held 79.2 %** and the single largest was 124.8 MB. The cap is reached by a few dozen compiled samplers, not by the many small kernels that `min_compile_time_secs = 0` persists. Raising that threshold would have freed nothing, so the cap is the knob that matters. Read your own numbers before choosing; the ratio is a property of your models, not of tengri.
 
 ## Use cases
 
