@@ -302,30 +302,6 @@ def _live_params(model):
     return freed, live
 
 
-@pytest.mark.parametrize("emission_type", EMISSION_TYPE_PARAMS)
-def test_wildcard_frees_at_least_one_live_parameter(
-    synthetic_ssp_wide, panchromatic_obs, emission_type
-):
-    """``'all_params': FREE`` must free something the selected engine actually reads."""
-    if emission_type in NOTHING_FREEABLE:
-        pytest.skip(f"{emission_type} has nothing freeable — covered by the raise test")
-    if emission_type in DECLARES_NOTHING:
-        # Not a failure: since #2187 this build raises ParameterError before
-        # a model ever exists (a zero-declaration wildcard is refused, not
-        # silently accepted). Asserted positively by
-        # test_wildcard_raises_when_the_backend_declares_nothing.
-        pytest.skip(f"{emission_type} declares no parameters — the wildcard now raises")
-
-    model = _build(synthetic_ssp_wide, panchromatic_obs, emission_type)
-    freed, live = _live_params(model)
-
-    assert live, (
-        f"dust.emission {{'type': '{emission_type}', 'all_params': FREE}} freed {freed} "
-        f"and not one of them moves predict_photometry — every freed dimension "
-        f"is a silent no-op a sampler would explore for free (#1482)"
-    )
-
-
 @pytest.mark.parametrize("emission_type", sorted(NOTHING_FREEABLE))
 def test_wildcard_refuses_when_the_backend_has_nothing_freeable(
     synthetic_ssp_wide, panchromatic_obs, emission_type
@@ -433,13 +409,13 @@ def test_dust_frac_agn_engine_scoped_freedom(synthetic_ssp_wide, panchromatic_ob
 
 @pytest.mark.parametrize("emission_type", EMISSION_TYPE_PARAMS)
 def test_no_freed_parameter_is_inert(synthetic_ssp_wide, panchromatic_obs, emission_type):
-    """Every parameter ``'all_params': FREE`` hands the sampler must move the prediction.
+    """``'all_params': FREE`` must free something the engine reads, and nothing it does not.
 
-    Stronger than :func:`test_wildcard_frees_at_least_one_live_parameter`, which
-    only requires *one* live parameter and so passed throughout the era when
-    ``themis`` was handed seven and read two. A free dimension the selected engine
-    never reads is a flat direction: the sampler explores it at full cost, the
-    posterior comes back matching the prior, and nothing in the fit says why.
+    Two statements on one build: at least one freed parameter moves the prediction,
+    and every freed parameter does. The second is the stronger one, since it alone
+    catches ``themis`` being handed seven parameters and reading two: a free dimension
+    the selected engine never reads is a flat direction, so the sampler explores it at
+    full cost and the posterior comes back matching the prior.
     """
     if emission_type in NOTHING_FREEABLE:
         pytest.skip(f"{emission_type} has nothing freeable — covered by the raise test")
@@ -453,6 +429,11 @@ def test_no_freed_parameter_is_inert(synthetic_ssp_wide, panchromatic_obs, emiss
 
     model = _build(synthetic_ssp_wide, panchromatic_obs, emission_type)
     freed, live = _live_params(model)
+    assert live, (
+        f"dust.emission {{'type': '{emission_type}', 'all_params': FREE}} freed {freed} "
+        f"and not one of them moves predict_photometry — every freed dimension "
+        f"is a silent no-op a sampler would explore for free (#1482)"
+    )
     inert = sorted(set(freed) - set(live))
 
     assert not inert, (
@@ -495,9 +476,12 @@ def test_dale2014_reads_alpha_dale_not_alpha(synthetic_ssp_wide, panchromatic_ob
         return np.asarray(model.predict_photometry({**params, name: jnp.asarray(value)}))
 
     # THEMIS's slope: accepted, validated, and ignored by Dale+2014.
-    assert np.allclose(photometry_at("dust_alpha", 1.0625), photometry_at("dust_alpha", 2.5)), (
-        "dust_alpha now moves a dale2014 model — the parameter split changed"
-    )
+    assert np.allclose(
+        photometry_at("dust_alpha", 1.0625),
+        photometry_at("dust_alpha", 2.5),
+        rtol=1e-9,
+        atol=0.0,
+    ), "dust_alpha now moves a dale2014 model — the parameter split changed"
 
     # Dale+2014's own slope: wired correctly, but Fixed-by-default so the
     # wildcard cannot free it. Only an explicit prior reaches it.
