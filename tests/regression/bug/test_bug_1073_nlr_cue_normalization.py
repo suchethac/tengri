@@ -18,6 +18,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import jax.numpy as jnp
+import numpy as np
 import pytest
 
 from tengri.components.agn.nlr_cloudy import compute_nlr_sed_cue
@@ -52,7 +53,7 @@ def test_nlr_lines_cannot_outshine_the_intercepted_accretion_luminosity(cue_back
     The pre-#1073 return was ~3.8e33x this bound.
     """
     _wav, lum_lsun = agn_nlr_cue(cue_backend, l_acc_erg=_L_ACC_ERG, covering_fraction=_COVERING)
-    total_erg = float(jnp.sum(jnp.asarray(lum_lsun)) * L_SUN)
+    total_erg = float(jnp.sum(10.0 ** jnp.asarray(lum_lsun)) * L_SUN)
 
     assert total_erg <= _COVERING * _L_ACC_ERG, (
         f"NLR lines total {total_erg:.3e} erg/s > intercepted "
@@ -68,7 +69,7 @@ def test_oiii_5007_lands_at_a_physical_luminosity(cue_backend):
     """[O III] 5007 is a few percent of L_acc, not 1e33x it (#1073)."""
     wav, lum_lsun = agn_nlr_cue(cue_backend, l_acc_erg=_L_ACC_ERG, covering_fraction=_COVERING)
     wav = jnp.asarray(wav)
-    oiii = jnp.asarray(lum_lsun)[jnp.argmin(jnp.abs(wav - 5007.0))] * L_SUN
+    oiii = 10.0 ** jnp.asarray(lum_lsun)[jnp.argmin(jnp.abs(wav - 5007.0))] * L_SUN
     oiii_erg = float(oiii)
 
     # A luminous AGN NLR: [O III] is a small fraction of the intercepted power.
@@ -88,7 +89,7 @@ def test_rendered_nlr_sed_is_finite_and_physical(cue_backend):
     wavelength = jnp.linspace(4000.0, 7000.0, 3001)
     sed = compute_nlr_sed_cue(
         wavelength,
-        l_disc_bol_erg=_L_ACC_ERG,
+        log10_l_disc_bol_erg=np.log10(_L_ACC_ERG),
         covering_fraction=_COVERING,
     )
 
@@ -106,5 +107,5 @@ def test_normalization_is_linear_in_l_acc(cue_backend):
     _w1, lum_1 = agn_nlr_cue(cue_backend, l_acc_erg=1e44, covering_fraction=_COVERING)
     _w2, lum_2 = agn_nlr_cue(cue_backend, l_acc_erg=1e45, covering_fraction=_COVERING)
 
-    ratio = float(jnp.sum(jnp.asarray(lum_2)) / jnp.sum(jnp.asarray(lum_1)))
+    ratio = float(jnp.sum(10.0 ** jnp.asarray(lum_2)) / jnp.sum(10.0 ** jnp.asarray(lum_1)))
     assert 5.0 < ratio < 20.0, f"10x L_acc gave {ratio:.2f}x lines"

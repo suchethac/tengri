@@ -151,6 +151,22 @@ def _wired():
     return [k for k in FAMILIES if k not in UNWIRED]
 
 
+#: The cheap family the PR gate runs for a statement about the precompute mechanism. The
+#: kubota_done arms cost 10-17 times as much for the same statement, so they are marked slow
+#: (run by the nightly slow tier, which selects this file's marks; see tests/TESTING.md).
+_GATE_FAMILY = "powerlaw+simple+smc_prevot/lbol+ebv"
+
+
+def _gated(keys, gate):
+    """``keys`` as parametrize values; each key outside ``gate`` carries the slow marker."""
+    return [
+        k
+        if k in gate
+        else pytest.param(*(k if isinstance(k, tuple) else (k,)), marks=pytest.mark.slow)
+        for k in keys
+    ]
+
+
 def _model(family: Family, approx, *, axis_grids=None, redshift=0.1, agn_extra=None):
     from tengri import DEFAULT, Fixed, Observation, Photometry, SEDModel
 
@@ -291,7 +307,7 @@ def integral_spy(monkeypatch):
     return calls
 
 
-@pytest.mark.parametrize("key", _wired())
+@pytest.mark.parametrize("key", _gated(_wired(), {_GATE_FAMILY}))
 def test_table_is_built_through_the_registry_and_predict_does_not_integrate(
     key, resolve_spy, integral_spy
 ):
@@ -306,7 +322,7 @@ def test_table_is_built_through_the_registry_and_predict_does_not_integrate(
     assert len(integral_spy) == before, "predict integrated the AGN SED through the filters"
 
 
-@pytest.mark.parametrize("key", _wired())
+@pytest.mark.parametrize("key", _gated(_wired(), {_GATE_FAMILY}))
 def test_photometry_graph_drops_the_sed_build(key):
     """Nothing in a photometry predict consumes the SED, so the compiled graph no longer has it."""
     table_model = _family_model("table", key)
@@ -353,11 +369,18 @@ def test_table_matches_exact_and_has_finite_gradients(key):
     assert any(float(g) != 0.0 for g in grads.values())
 
 
-def test_agn_axis_grids_sets_the_table_axes():
+@pytest.mark.parametrize(
+    "key, lbol_lo",
+    [
+        ("powerlaw+simple+smc_prevot/lbol+ebv", 8.0),
+        pytest.param("kubota_done+skirtor/lbol>10.5", 10.5, marks=pytest.mark.slow),
+    ],
+)
+def test_agn_axis_grids_sets_the_table_axes(key, lbol_lo):
     """The grids a user gives reach the table (#2471); a grid short of the prior is refused."""
-    family = FAMILIES["kubota_done+skirtor/lbol>10.5"]
-    nodes = np.linspace(10.5, 14.0, 193)
-    default = _family_model("table", "kubota_done+skirtor/lbol>10.5")
+    family = FAMILIES[key]
+    nodes = np.linspace(lbol_lo, 14.0, 193)
+    default = _family_model("table", key)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         gridded = _model(family, _wavepre(), axis_grids={"agn_log_lbol": nodes})
@@ -384,7 +407,7 @@ def test_agn_axis_grids_round_trips_through_the_groups():
     )
 
 
-@pytest.mark.parametrize("key", _wired())
+@pytest.mark.parametrize("key", _gated(_wired(), {_GATE_FAMILY}))
 def test_table_matches_the_per_call_integral_path(key):
     """The table's AGN row reproduces the per-call WavePrecomp integral it replaces.
 
@@ -410,7 +433,7 @@ def test_exact_mode_does_not_touch_the_registry(key, resolve_spy):
     assert _band_table(model) is None
 
 
-@pytest.mark.parametrize("key", _wired())
+@pytest.mark.parametrize("key", _gated(_wired(), {_GATE_FAMILY}))
 def test_a_declined_gate_leaves_the_exact_path_bit_for_bit(key):
     """A model the table cannot represent (redshift free) is the exact model, with the reason."""
     from tengri import Uniform
@@ -437,7 +460,7 @@ def test_unwired_keys_name_known_families():
     assert set(UNWIRED) <= set(FAMILIES)
 
 
-@pytest.mark.parametrize("key", sorted(FAMILIES))
+@pytest.mark.parametrize("key", _gated(sorted(FAMILIES), {_GATE_FAMILY, "powerlaw+simple/lbol"}))
 def test_family_is_engaged_unless_recorded_unwired(key):
     """Every family is engaged, or it is recorded in UNWIRED and the build's own probe declines it.
 
@@ -483,7 +506,7 @@ def _fixed_model(approx, *, agn_extra=None):
     )
 
 
-@pytest.mark.parametrize("lum_ratio", [1.0, 0.5])
+@pytest.mark.parametrize("lum_ratio", [1.0, pytest.param(0.5, marks=pytest.mark.slow)])
 def test_fully_fixed_agn_is_a_constant_band_row(lum_ratio, integral_spy):
     """A fully Fixed AGN holds one exact row of band fluxes, scaled by agn_lum_ratio.
 
@@ -495,10 +518,16 @@ def test_fully_fixed_agn_is_a_constant_band_row(lum_ratio, integral_spy):
     from tengri import Fixed
 
     extra = {"agn_lum_ratio": Fixed(lum_ratio)} if lum_ratio != 1.0 else None
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        # Built here, not shared: the spy must see this model's first predict.
-        table = _fixed_model(_wavepre(), agn_extra=extra)
+    if extra is None:
+        # The model test_fully_fixed_agn_photometry_graph_drops_the_sed_build reads back. This
+        # test is its first user in file order (that test sits below it, and no other test
+        # takes the ("table", "fixed") key), so the spy still sees the model's first predict.
+        table = _shared("table", "fixed", lambda: _fixed_model(_wavepre()))
+    else:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            # Built here, not shared: the spy must see this model's first predict.
+            table = _fixed_model(_wavepre(), agn_extra=extra)
     per_call = _shared(
         "per_call", ("fixed", lum_ratio), lambda: _fixed_model(_wavepre(), agn_extra=extra)
     )
@@ -512,6 +541,8 @@ def test_fully_fixed_agn_is_a_constant_band_row(lum_ratio, integral_spy):
     )
 
 
+#: The same statement as the free-AGN graph test, on the fixed row (see ``_GATE_FAMILY``).
+@pytest.mark.slow
 def test_fully_fixed_agn_photometry_graph_drops_the_sed_build():
     """The compiled photometry of a fully Fixed AGN has no AGN SED build (flops, not a spy)."""
     table = _shared("table", "fixed", lambda: _fixed_model(_wavepre()))
@@ -648,7 +679,12 @@ def test_every_torus_type_declares_a_shape_axis():
 _KEPT_TORUS_AXES = {("silva04", "agn_cos_inc"), ("nenkova", "agn_cos_inc")}
 
 
-@pytest.mark.parametrize("torus,param", TORUS_AXIS_PAIRS)
+#: Torus axes the PR gate runs: one declined by the gate's measured error (simple's T_torus), one
+#: kept (nenkova's cos_inc). The other pairs check the same two outcomes, so they are slow.
+_GATE_TORUS_AXES = {("simple", "agn_T_torus"), ("nenkova", "agn_cos_inc")}
+
+
+@pytest.mark.parametrize("torus,param", _gated(TORUS_AXIS_PAIRS, _GATE_TORUS_AXES))
 def test_torus_axis_table_matches_exact_or_is_declined(torus, param):
     """A torus shape axis is tabulated to the gate's bound against exact, or declined by it."""
     try:
@@ -711,7 +747,20 @@ def _block_model(key: str, approx):
         )
 
 
-@pytest.mark.parametrize("key", TEMPLATE_BLOCKS)
+#: Template arms the PR gate runs: one kept block (cheapest kept), and the Synthesizer arms,
+#: which skip at once where the grid is absent. The rank-1 gate outcome is in the gate through
+#: test_family_is_engaged_unless_recorded_unwired[powerlaw+simple/lbol]; the measured decline
+#: through test_torus_axis_table_matches_exact_or_is_declined[simple-agn_T_torus].
+_GATE_TEMPLATE_BLOCKS = {
+    "attenuation/grahsp_biatten",
+    "nlr/synthesizer",
+    "nlr/synthesizer_spectra",
+    "blr/synthesizer",
+    "blr/synthesizer_spectra",
+}
+
+
+@pytest.mark.parametrize("key", _gated(TEMPLATE_BLOCKS, _GATE_TEMPLATE_BLOCKS))
 def test_template_block_table_matches_exact_or_is_declined(key):
     """Each template-backed block builds its table (no hand-kept exclusion list), and the table
     the build keeps matches the exact AGN SED. Data absent from this checkout skips by name."""
@@ -772,7 +821,7 @@ def _agn_model(agn: dict, approx):
 PRESET_CIGALE_JOINT = ("skirtor",)
 
 
-@pytest.mark.parametrize("name", PRESET_CIGALE_JOINT)
+@pytest.mark.parametrize("name", [pytest.param("skirtor", marks=pytest.mark.slow)])
 def test_preset_table_is_built_and_matches_exact_when_fixed(name, integral_spy):
     """A preset with every AGN parameter Fixed takes the table; its AGN row is exact to 1e-3."""
     from tengri import DEFAULT, Fixed

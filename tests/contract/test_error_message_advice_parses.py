@@ -361,6 +361,25 @@ def test_every_menu_usage_hint_is_accepted_by_the_grammar() -> None:
     assert not failures, "menus advertise build calls the grammar rejects:\n" + "\n".join(failures)
 
 
+def _shows_owed_build_calls(note: str, owed: int) -> bool:
+    """Does an ambiguity note quote as many build calls as its buildable rows owe?"""
+    return len(_dict_snippets(note)) >= owed
+
+
+def test_ambiguity_guard_fails_when_a_buildable_call_is_missing() -> None:
+    """A note owes a call per buildable row: missing one fails, an unbuildable name owes none.
+
+    Without this the zero-owed case could pass by accident, as it did when the default
+    was one call for every name.
+    """
+    head = "'x' is registered in 2 places [dust_emission; component]: showing the first "
+    shown = head + "(SEDModel.build(sfh={'type': 'dpl'})). The others: tengri.x."
+    hidden = head + "(see dust_emission). The others: tengri.x."
+    assert _shows_owed_build_calls(shown, 1)
+    assert not _shows_owed_build_calls(hidden, 1)
+    assert _shows_owed_build_calls(hidden, 0)
+
+
 def test_ambiguity_note_advice_is_accepted_by_the_grammar() -> None:
     """``describe()``'s "registered in N places" note must also be executable.
 
@@ -387,8 +406,8 @@ def test_ambiguity_note_advice_is_accepted_by_the_grammar() -> None:
 
     for owner, note in notes.items():
         snippets = _dict_snippets(note)
-        assert len(snippets) >= owed.get(owner, 1), (
-            f"describe({owner!r})'s note names {owed.get(owner, 1)} menu entries but "
+        assert _shows_owed_build_calls(note, owed.get(owner, 0)), (
+            f"describe({owner!r})'s note names {owed.get(owner, 0)} menu entries but "
             f"offers only {len(snippets)} build call(s) — it is describing the "
             f"alternatives without showing how to reach them. Note: {note}"
         )

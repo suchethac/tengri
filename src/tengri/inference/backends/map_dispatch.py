@@ -1473,9 +1473,16 @@ def build_vectorized_map_solver(
 
 def run_laplace(context, *, key, init_from=None, n_map_steps=1000, **kwargs):
     """Laplace approximation: Gaussian posterior from Hessian at MAP."""
+    from tengri.config.exceptions import ParameterError
     from tengri.inference.backends.laplace import run_laplace
 
     context = InferenceContext.from_target(context)
+    if context.spec.n_free == 0:
+        raise ParameterError(
+            "the model has no free parameters, so there is nothing to fit for a Laplace "
+            "approximation. Print the parameters with model.spec.summary_str(); for a "
+            "fully fixed model, call model.predict(params) instead of fitting."
+        )
 
     if init_from is not None:
         map_params_posterior = init_from

@@ -34,9 +34,10 @@ The `baked()` function reduces a value to a hashable, equality-stable stand-in. 
 | object with `jit_cache_key()` | `("jit_cache_key", type_qualname, jit_cache_key())` |
 | frozen dataclass | `(type_qualname, ((field_name, baked_value), …))` |
 | `functools.partial` | `("partial", baked(func), baked(args), baked(keywords))` |
-| closure (non-empty `__closure__`) | `("callable", "module.qualname", tuple(baked captured content))` |
-| bound method (non-class `__self__`) | `("callable", "module.qualname", baked(instance))` |
-| plain function, class, builtin | `("callable", "module.qualname")` |
+| closure (non-empty `__closure__`) | `("callable", "module.qualname", tuple(baked captured content), code_digest, defaults)` |
+| bound method (non-class `__self__`) | `("callable", "module.qualname", baked(instance), code_digest, defaults)` |
+| plain function | `("callable", "module.qualname", code_digest, defaults)`; the digest covers `co_code`, names and constants, recursing into nested code without addresses (#3608) |
+| class, builtin | `("callable", "module.qualname")` |
 | array-like (shape + dtype) | array-specific: `("array", shape_tuple, str(dtype), digest)` — see below |
 | Enum member | `("enum", type_qualname, member_name)` |
 | custom `__repr__` | `("repr", type_qualname, repr(value))` |

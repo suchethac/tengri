@@ -131,6 +131,10 @@ CHEAP_SHARDS = frozenset({"physics", "regression-c"})
 DOCS_SHARDS = frozenset(
     {
         "contract",
+        "contract-b",
+        "contract-c",
+        "contract-d",
+        "contract-e",
         "contract-heavy",
         "contract-redshift",
         "components",

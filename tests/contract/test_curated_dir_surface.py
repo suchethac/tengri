@@ -118,7 +118,7 @@ def test_dir_returns_the_curated_list():
 #: each with the reason it is absent from ``__all__``.
 #:
 #: This gap is **by design**, and it looks exactly like a bug: two published
-#: lists over one namespace, differing by eleven names, one of them
+#: lists over one namespace, differing by ten names, one of them
 #: ``Posterior``. It has been diagnosed as "missing exports" three times and
 #: measurement refuted it every time (#1692 is the third). The rule is in
 #: ``docs/dev/api_migration_v0.x.md``: where a symbol's canonical home is a
@@ -139,7 +139,6 @@ CURATED_NOT_STAR_EXPORTED = {
     "__version__": "a dunder: in __all__ it would shadow the importer's own __version__",
     "cite": "canonical home tengri.citations",
     "generate_mock": "canonical home tengri.analysis",
-    "list_instruments": "canonical home tengri.observation",
     "parameter_information": "canonical home tengri.inference",
     "print_citations": "canonical home tengri.citations",
     "print_logo": "canonical home tengri._logo",

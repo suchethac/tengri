@@ -451,7 +451,9 @@ def _per_galaxy_pieces(template, z, params):
     merged = {**dict(template.spec.get_fixed_values()), **full}
     sigma_kms, delta_v_kms = line_kinematics(merged, {}, catalog)
     design = apply_doublet_constraints(
-        template.line_design(merged, jnp.asarray(catalog.wavelengths), sigma_kms, delta_v_kms),
+        template.line_design(
+            {}, jnp.asarray(catalog.wavelengths), sigma_kms, delta_v_kms, fixed_values=merged
+        ),
         catalog.build_constraint_matrix(),
     )
     independent = np.asarray(catalog.independent_wavelengths)

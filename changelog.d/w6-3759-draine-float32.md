@@ -1,0 +1,2 @@
+Fixed
+- **Draine et al. (2021) PAH emission was about 6 % too high in every fit, plus 2 zero points, because the float32 template cube flushed its L_nu per H (about 1e-39) to 0 (#3759).** This held in float64 runs too, since the cube is stored float32. The cube is now divided by its peak before the nu P_nu to L_nu conversion; the common factor cancels in the energy-balance rescale, so float64 results match a float64 evaluation of the cube to 5e-7 and float32 band fluxes agree to 1e-4.

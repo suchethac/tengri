@@ -300,7 +300,9 @@ def _line_mock(lines, *, eline_prior_type="flat", sample=True):
     continuum = np.asarray(model.predict_spectrum({"sfh_dpl_log_total_mass": 10.0}))
     full = {**dict(model.spec.get_fixed_values()), "sfh_dpl_log_total_mass": 10.0}
     gauss = np.asarray(
-        model.line_design(full, jnp.asarray([4862.68, 6564.61]), jnp.zeros(2), jnp.zeros(2))
+        model.line_design(
+            {}, jnp.asarray([4862.68, 6564.61]), jnp.zeros(2), jnp.zeros(2), fixed_values=full
+        )
     )
     amps = np.array([0.05, 0.15]) * np.abs(continuum).max() * 20.0
     noise = 0.02 * np.abs(continuum) + 1e-3 * np.abs(continuum).max()
@@ -355,7 +357,7 @@ def test_conditional_line_moments_match_the_marginalization_primitive():
     catalog = model.observation.line_treatment.effective_catalog
     full = {**dict(model.spec.get_fixed_values()), **theta}
     design = apply_doublet_constraints(
-        model.line_design(full, catalog.wavelengths, jnp.zeros(2), jnp.zeros(2)),
+        model.line_design({}, catalog.wavelengths, jnp.zeros(2), jnp.zeros(2), fixed_values=full),
         catalog.build_constraint_matrix(),
     )
     residual = jnp.asarray(data) - model.predict_spectrum(theta)
@@ -415,7 +417,7 @@ def test_marginalized_lines_with_a_centered_prior_are_refused():
             _data_args=fitter._data_args,
             data_type=fitter.data_type,
         )
-        with pytest.raises(ValueError, match="eline_prior_type='flat' only"):
+        with pytest.raises(ValueError, match="supports prior_type='flat' only"):
             _fitted_line_sibling(stub)
 
 

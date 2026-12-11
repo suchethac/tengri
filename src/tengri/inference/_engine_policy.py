@@ -334,9 +334,10 @@ ENGINE_POLICY: KeyPolicy = {
         "pattern -- would otherwise silently share whichever closure compiled first "
         "regardless of the hook: a plain Fitter built after a hooked one would run the "
         "HOOKED objective (or vice versa), never raising. baked() keys a callable by "
-        "its module-qualified name, never by address (the ledger's no-address rule), "
-        "so None vs a function, and two differently-named functions, get distinct "
-        "engines; two closures returned by the same factory share one. Pinned by "
+        "its module-qualified name plus a digest of its code and defaults, never by "
+        "address (the ledger's no-address rule), so None vs a function, two "
+        "differently-named functions, and two same-named lambdas with different "
+        "bodies (#3608) get distinct engines; identical definitions share one. Pinned by "
         "tests/contract/test_fitter_extra_log_prior.py"
     ),
 }

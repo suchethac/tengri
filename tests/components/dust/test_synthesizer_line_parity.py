@@ -128,7 +128,7 @@ def test_predicted_line_ratios_track_grid_node(backends):
         log_nH=float(g.logn_axis[-1]),
         log_qh=50.0,
     )
-    t_lines = np.asarray(t_lines)
+    t_lines = 10.0 ** np.asarray(t_lines)  # the backend returns log10(L_sun)
     m = (grid_lines > grid_lines.max() * 1e-3) & (t_lines > 0)
     tr = t_lines[m] / t_lines[m].max()
     gr = grid_lines[m] / grid_lines[m].max()
@@ -147,12 +147,12 @@ def test_covering_fraction_is_separate_multiplier(backends):
     wave = jnp.asarray(np.logspace(2.7, 6.0, 1500))
     a = np.asarray(
         compute_nlr_sed_synthesizer(
-            wave, l_disc_bol_erg=1e45, covering_fraction=0.1, grid_path=str(_NLR)
+            wave, log10_l_disc_bol_erg=45.0, covering_fraction=0.1, grid_path=str(_NLR)
         )
     )
     b = np.asarray(
         compute_nlr_sed_synthesizer(
-            wave, l_disc_bol_erg=1e45, covering_fraction=0.3, grid_path=str(_NLR)
+            wave, log10_l_disc_bol_erg=45.0, covering_fraction=0.3, grid_path=str(_NLR)
         )
     )
     assert b.max() == pytest.approx(3.0 * a.max(), rel=1e-5)

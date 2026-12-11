@@ -15,8 +15,10 @@ Cross-component publications
 ----------------------------
 
 - ``state.derived["L_agn_bol"]`` (scalar, erg/s): the AGN accretion power,
-  :math:`10^{\\mathtt{agn\\_log\\_lbol}} L_\\odot`, integrated over all directions
-  (the same at every inclination). Consumed by
+  :math:`\\mathtt{agn\\_lum\\_ratio}\\,10^{\\mathtt{agn\\_log\\_lbol}} L_\\odot`, integrated
+  over all directions (the same at every inclination). ``log_L_agn_bol`` and the 2500 and
+  4400 A anchors ``L_2500_intrinsic`` and ``L_4400_intrinsic`` carry the same ratio (#3622).
+  Consumed by
   :class:`tengri.components.xray.component.XRaySEDComponent` and
   :class:`tengri.components.radio.component.RadioSEDComponent` via their
   documented fallback (``state.derived.get("L_agn_bol", 0.0)``).
@@ -131,7 +133,7 @@ from tengri.protocols.component import (
     declared_default,
 )
 from tengri.utils.band_projection import BandSpec
-from tengri.utils.scale import log10_add
+from tengri.utils.scale import log10_add, log10_magnitude
 
 __all__ = [
     "AGNSEDComponent",
@@ -1136,7 +1138,12 @@ class AGNSEDComponent(TemplateThreading):
         # Published byproduct only [erg/s]; ~1e46 and ``inf`` in float32.
         # stop_gradient so that inf cannot poison the reverse pass via 0*inf;
         # consumers needing it linearly run in float64.
-        L_agn_bol = _jax.lax.stop_gradient(_pow10(agn_log_lbol + _LOG10_L_SUN))
+        # ``agn_lum_ratio`` scales the published power and the anchors the X-ray and radio
+        # components read, like the SED (#3622); the log keeps float32 in range and ratio 0
+        # gives exactly zero power (-inf in the log).
+        _lum_ratio = jnp.asarray(params.get("agn_lum_ratio", DEFAULT_AGN_LUM_RATIO))
+        _log_agn_power = agn_log_lbol + log10_magnitude(_lum_ratio)
+        L_agn_bol = _jax.lax.stop_gradient(_pow10(_log_agn_power + _LOG10_L_SUN))
 
         # Call AGN function. For composable models, request L_2500_intrinsic
         # and L_4400_intrinsic. For monolithic models, both default to 0.0
@@ -1165,6 +1172,8 @@ class AGNSEDComponent(TemplateThreading):
                 return_components=True,
                 **agn_kwargs,
             )
+            L_2500_intrinsic = _lum_ratio * L_2500_intrinsic
+            L_4400_intrinsic = _lum_ratio * L_4400_intrinsic
             n_ext = wave_ext.shape[0]
             L_agn = jnp.take(L_agn_ext, to_caller, axis=-1)
             agn_components = {
@@ -1243,7 +1252,7 @@ class AGNSEDComponent(TemplateThreading):
         # can include the AGN contribution in the LUT sum.
         derived_overrides = dict(
             L_agn_bol=L_agn_bol,
-            log_L_agn_bol=(agn_log_lbol + _LOG10_L_SUN),
+            log_L_agn_bol=(_log_agn_power + _LOG10_L_SUN),
             sed_agn=L_agn,
             L_2500_intrinsic=L_2500_intrinsic,
             L_4400_intrinsic=L_4400_intrinsic,

@@ -162,6 +162,8 @@ def preload_emission_model(name: str) -> Callable:
         # we only want the side effect of loading templates into the registry.
         import numpy as _np
 
+        from tengri.utils.sed_quantities import LOG10_L_SUN
+
         _dummy_wave = _np.linspace(1e3, 1e7, 5, dtype=_np.float64)
         # Only the side effect is wanted (templates into the registry), so the
         # returned SED is discarded. Narrowed from `Exception`: a missing or
@@ -169,8 +171,10 @@ def preload_emission_model(name: str) -> Callable:
         # ValueError from calling the model means the dummy-input convention no
         # longer matches its signature: a bug that would otherwise sit here
         # invisibly, with the only symptom being templates that never preload.
+        # The 1 Lsun dummy luminosity is LOG10_L_SUN in log_L_ir [erg/s], passed by keyword
+        # as the dust component does: dh02_ce01 requires it, the others take it via **kwargs.
         with contextlib.suppress(OSError, KeyError):
-            DUST_EMISSION_MODELS[name](_dummy_wave, 1.0)
+            DUST_EMISSION_MODELS[name](_dummy_wave, 1.0, log_L_ir=LOG10_L_SUN)
     return DUST_EMISSION_MODELS[name]
 
 
@@ -666,9 +670,25 @@ def _load_dl14_fn():
 
 
 def _dl14_lazy_wrapper(*args, **kwargs):
-    """Lazy loader for DL14: prioritizes v2 grid, falls back to legacy grid."""
-    fn = _load_dl14_fn()
-    return fn(*args, **kwargs)
+    """Draine & Li (2014): loads the templates on first call, then swaps its slots.
+
+    The v2 grid is preferred over the legacy one (see ``_load_dl14_fn``).
+    """
+    if "draine_li2014" not in _resolved:
+        # Built under ensure_compile_time_eval: functools.cache keeps whatever the
+        # first call creates, so a tracer from a jit trace would outlive it.
+        with jax.ensure_compile_time_eval():
+            tabulated = _load_dl14_fn()
+        for slot in ("draine_li2014", "dl14"):
+            DUST_EMISSION_MODELS[slot] = tabulated
+        _resolved.add("draine_li2014")
+        return tabulated(*args, **kwargs)
+    if DUST_EMISSION_MODELS["draine_li2014"] is _dl14_lazy_wrapper:
+        raise RuntimeError(
+            "'draine_li2014' lazy loader is in an inconsistent state: the first "
+            "resolution did not replace the registry entry. Check dl14_templates.h5."
+        )
+    return DUST_EMISSION_MODELS["draine_li2014"](*args, **kwargs)
 
 
 DUST_EMISSION_MODELS["draine_li2014"] = _dl14_lazy_wrapper

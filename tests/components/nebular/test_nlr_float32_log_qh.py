@@ -3,8 +3,9 @@
 
 The line luminosity is ``ratio * 10**logHB * 10**log_qh * (1 - fesc) / L_sun``.
 At ``log_qh = 53`` the ``10**log_qh`` factor alone is above the float32 maximum,
-so the product overflows to ``inf`` and its gradient to NaN. The fix keeps the
-sum in log10 and takes a single power at the end. The conservation law is
+so the product overflows to ``inf`` and its gradient to NaN. The backends return
+the sum in log10 [log10(L_sun)] and never form the power; ``fesc = 1`` is
+``-inf``, an exact zero. The conservation law is
 ``L_line = (line / H_beta) * L_Hbeta * (1 - fesc)``, with ``L_Hbeta = Q_H``
 scaled by its tabulated log10 ratio.
 
@@ -83,6 +84,10 @@ def _lines_f64(backend, fesc):
     return np.asarray(lum, dtype=np.float64)
 
 
+def _no_nan_or_plus_inf(x):
+    return not (np.any(np.isnan(x)) or np.any(np.isposinf(x)))
+
+
 def _lines_f32(backend, fesc):
     with jax.enable_x64(False):
         _, lum = backend.predict_agn_nlr_lines(log_qh=jnp.float32(LOG_QH), neb_fesc=fesc)
@@ -92,7 +97,7 @@ def _lines_f32(backend, fesc):
 def _grad_f32(backend, fesc):
     def total_line_lum(log_qh):
         _, lum = backend.predict_agn_nlr_lines(log_qh=log_qh, neb_fesc=fesc)
-        return jnp.sum(lum)
+        return jnp.sum(lum)  # log10(L_sun): d/d log_qh = n_lines
 
     with jax.enable_x64(False):
         return float(jax.grad(total_line_lum)(jnp.float32(LOG_QH)))
@@ -101,7 +106,7 @@ def _grad_f32(backend, fesc):
 @pytest.mark.parametrize("fesc", FESC_VALUES)
 def test_feltre_nlr_lines_float32_finite_and_match_float64(feltre_backend, fesc):
     l32 = _lines_f32(feltre_backend, fesc)
-    assert np.all(np.isfinite(l32)), f"float32 Feltre NLR lines non-finite: {l32}"
+    assert _no_nan_or_plus_inf(l32), f"float32 Feltre NLR lines not usable: {l32}"
     assert_allclose(l32, _lines_f64(feltre_backend, fesc), rtol=REL_TOL, atol=ABS_TOL)
 
 
@@ -115,7 +120,7 @@ def test_feltre_nlr_lines_gradient_wrt_log_qh_finite_and_nonzero(feltre_backend,
 @pytest.mark.parametrize("fesc", FESC_VALUES)
 def test_synthesizer_nlr_lines_float32_finite_and_match_float64(synthesizer_backend, fesc):
     l32 = _lines_f32(synthesizer_backend, fesc)
-    assert np.all(np.isfinite(l32)), f"float32 Synthesizer NLR lines non-finite: {l32}"
+    assert _no_nan_or_plus_inf(l32), f"float32 Synthesizer NLR lines not usable: {l32}"
     assert_allclose(l32, _lines_f64(synthesizer_backend, fesc), rtol=REL_TOL, atol=ABS_TOL)
 
 

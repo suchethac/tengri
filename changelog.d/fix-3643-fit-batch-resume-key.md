@@ -1,0 +1,2 @@
+Fixed
+- **`fit_batch` with `output_dir` reuses a saved row only when it was made from the same inputs.** Before, a second call with the same id returned the old posterior even after the row's fluxes, errors, redshift, method, run options or model changed. A stored result is now reused only if its recorded input key matches; a mismatched or unverifiable result raises `ValueError` and is not overwritten. Results saved by earlier versions carry no key, so they are refused: delete them or pass another `output_dir` to refit (#3643).

@@ -135,7 +135,11 @@ def _line_design(model, wave, z, sigma_kms=_SIGMA_KMS):
     n_lines = len(catalog.wavelengths)
     full = {**dict(model.spec.get_fixed_values()), "redshift": z}
     G = model.line_design(
-        full, jnp.asarray(catalog.wavelengths), jnp.full(n_lines, sigma_kms), jnp.zeros(n_lines)
+        {},
+        jnp.asarray(catalog.wavelengths),
+        jnp.full(n_lines, sigma_kms),
+        jnp.zeros(n_lines),
+        fixed_values=full,
     )
     return apply_doublet_constraints(G, catalog.build_constraint_matrix())
 

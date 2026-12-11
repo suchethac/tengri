@@ -264,7 +264,7 @@ register_backend(
 
 
 #: Leapfrog steps per HMC proposal when the caller names none (``run_hmc`` default).
-_HMC_DEFAULT_LEAPFROG_STEPS = 10
+_HMC_DEFAULT_LEAPFROG_STEPS = 20
 
 
 def _nuts_adaptation_rule(kwargs: dict):
@@ -475,11 +475,11 @@ register_backend(
     sampler=SAMPLERS["hmc"],
     tier="primary",
     short_doc=(
-        "Hamiltonian Monte Carlo (cold ~21s, ~5 GB on D=6-7). "
-        "Convergence-validated only with dense_mass_matrix=True, "
-        "n_warmup≥1000, n_leapfrog_steps≥20 on D=6 DPL "
-        "(R-hat 1.008, ESS 411). Default n_warmup=300 / dense=True "
-        "gives R-hat ≫ 1, do not lower the warmup for science."
+        "Hamiltonian Monte Carlo, dense metric up to 12 free parameters. "
+        "Defaults (1000 warmup, 20 leapfrog steps, 2000 draws) were validated "
+        "on the 8-parameter quick start over six seeds (min ESS 572 to 784, "
+        "split R-hat ≤ 1.005). 50 leapfrog steps mix worse on that model. "
+        "Do not lower the warmup for science."
     ),
     requires=("blackjax",),
     legacy_fitter=False,

@@ -7,11 +7,13 @@ and interpolates line ratios across the full 4-D grid:
 
     (v_shock, B/√n or B, log_density, abundance)
 
-If the HDF5 file is missing, falls back to the Allen+2008 Table 5
-hardcoded arrays (solar, n=1 cm⁻³, 8 velocity points, 10 lines) with a
-``DeprecationWarning``.  Build the grid with::
+If the HDF5 file is missing, loading raises ``FileNotFoundError`` (#3626).
+Build the grid with::
 
     python scripts/download_mappings_templates.py
+
+The Allen+2008 Table 5 hardcoded arrays (solar, n=1 cm⁻³, 8 velocity points,
+10 lines) are used only on request, with ``shock={'abundance': 'allen2008'}``.
 
 Interpolation strategy
 ----------------------
@@ -34,7 +36,6 @@ References
 from __future__ import annotations
 
 import functools
-import warnings
 from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
@@ -62,7 +63,11 @@ from tengri.utils.scale import representable_floor
 #: 7330 labels name the whole [O II] blend.
 _HAND_SET_LABEL_HALF_WIDTH_AA = 1.5
 
-# ── Legacy hardcoded fallback: Allen+2008 Table 5 (solar, n=1 cm⁻³)
+# ── Hardcoded Allen+2008 Table 5 (solar, n=1 cm⁻³), used only on request
+
+#: ``shock_abundance`` value that selects the hardcoded Allen+2008 Table 5
+#: instead of the MAPPINGS grid (#3626).
+ALLEN_TABLE_ABUNDANCE = "allen2008"
 
 # 8-point velocity grid [km/s]
 _FALLBACK_V = host_array([100.0, 150.0, 200.0, 300.0, 400.0, 500.0, 750.0, 1000.0])
@@ -229,12 +234,36 @@ def _validate_shock_params(
 # ── HDF5 grid cache ───────────────────────────────────────────────
 
 
+def _grids_for(shock_abundance: str) -> dict | None:
+    """The MAPPINGS grids, or ``None`` when *shock_abundance* names the Allen table."""
+    if shock_abundance == ALLEN_TABLE_ABUNDANCE:
+        return None
+    grids = _load_mappings_grids()
+    if grids is None or "mappings5" not in grids:
+        raise FileNotFoundError(_NOT_FOUND_MSG)
+    return grids
+
+
+_NOT_FOUND_MSG = (
+    "MAPPINGS shock grid not found (mappings_templates.h5).\n"
+    "Fetch it with:\n"
+    "    python scripts/download_mappings_templates.py\n"
+    "or select the hardcoded Allen+2008 Table 5 explicitly with "
+    "shock={'abundance': 'allen2008'}."
+)
+
+
 @functools.cache
 def _load_mappings_grids() -> dict | None:
     """Load MAPPINGS III + V grids from ``data/mappings_templates.h5``.
 
-    Returns the cached grid dict on subsequent calls.  Returns ``None`` and
-    emits ``DeprecationWarning`` if the file is absent.
+    Returns the cached grid dict on subsequent calls, or ``None`` when the
+    file carries no ``mappings5`` group.
+
+    Raises
+    ------
+    FileNotFoundError
+        If ``data/mappings_templates.h5`` is absent (#3626).
     """
     # Built under ensure_compile_time_eval: this cache outlives any trace, so
     # every jnp array it keeps must be concrete (same guard as fritz/skirtor).
@@ -246,14 +275,7 @@ def _load_mappings_grids() -> dict | None:
         h5_path = find_data("mappings_templates.h5") or Path("mappings_templates.h5")
 
         if not h5_path.exists():
-            warnings.warn(
-                "MAPPINGS grid file not found; using hardcoded Allen+2008 Table 5 "
-                "subset (solar, n=1 cm⁻³, 8 velocity points, 10 lines). "
-                "Run scripts/download_mappings_templates.py to enable the full grid.",
-                DeprecationWarning,
-                stacklevel=3,
-            )
-            return None
+            raise FileNotFoundError(_NOT_FOUND_MSG)
 
         import h5py  # optional dependency: only needed when HDF5 exists
 
@@ -379,23 +401,32 @@ class ShockTemplateGrid(NamedTuple):
     hbeta_log_lum_erg_s: jnp.ndarray
 
 
-def load_shock_template_grid() -> ShockTemplateGrid | None:
+def load_shock_template_grid(shock_abundance: str = "solar") -> ShockTemplateGrid | None:
     """Load the MAPPINGS V ratio cubes in threadable form.
+
+    Parameters
+    ----------
+    shock_abundance : str
+        Abundance set; ``"allen2008"`` selects the hardcoded Allen+2008
+        table, which has no cubes to thread.
 
     Returns
     -------
     ShockTemplateGrid or None
-        ``None`` when ``data/mappings_templates.h5`` is absent or carries no
-        ``mappings5`` group: the caller then falls back to the hardcoded
-        Allen+2008 subset, exactly as before threading existed.
+        ``None`` for ``shock_abundance="allen2008"``.
+
+    Raises
+    ------
+    FileNotFoundError
+        If the MAPPINGS grid is absent (#3626).
 
     Notes
     -----
     **JIT-compatible**: no, call at build time. The returned value is what
     threads.
     """
-    grids = _load_mappings_grids()
-    if grids is None or "mappings5" not in grids:
+    grids = _grids_for(shock_abundance)
+    if grids is None:
         return None
     g = grids["mappings5"]
     return ShockTemplateGrid(
@@ -444,8 +475,8 @@ def population_envelope(
         ``(dens_lo, dens_hi, b_lo, b_hi)``: populated envelope in the grid's
         native units (log10(cm^-3), uG). ``nan`` for all four when the
         (abundance, component) combination has no populated cells at all.
-        ``None`` when ``data/mappings_templates.h5`` is absent: the fallback
-        Allen+2008 Table 5 path has no sparsity to guard against.
+        ``None`` for ``shock_abundance="allen2008"``: the Allen+2008 Table 5
+        path has no sparsity to guard against.
 
     Notes
     -----
@@ -453,8 +484,8 @@ def population_envelope(
     guard needs a concrete Python ``shock_abundance`` string, never legal
     inside a JAX trace).
     """
-    grids = _load_mappings_grids()
-    if grids is None or "mappings5" not in grids:
+    grids = _grids_for(shock_abundance)
+    if grids is None:
         return None
     g = grids["mappings5"]
     i_abund = _resolve_abundance(shock_abundance, g["abundance_names"])
@@ -489,8 +520,8 @@ def shock_line_ratios(
     """Return emission line luminosity ratios relative to Hβ.
 
     Loads the MAPPINGS V (3MdBs) grid from ``data/mappings_templates.h5``.
-    If the file is missing, falls back to the Allen+2008 Table 5 hardcoded
-    subset with a ``DeprecationWarning``.
+    If the file is missing, raises ``FileNotFoundError``; the Allen+2008
+    Table 5 hardcoded subset is used only for ``shock_abundance="allen2008"``.
 
     Parameters
     ----------
@@ -524,8 +555,9 @@ def shock_line_ratios(
         Abundance pattern.  Accepted short names:
         ``"solar"``, ``"2xsolar"`` / ``"twice_solar"``, ``"dopita2005"``,
         ``"lmc"``, ``"smc"``.  Full 3MdBs DB names (e.g.
-        ``"Allen2008_Solar"``) also accepted.  Raises ``ValueError`` for
-        unknown names.
+        ``"Allen2008_Solar"``) also accepted.  ``"allen2008"`` selects the
+        hardcoded Allen+2008 Table 5 (solar, n=1 cm⁻³, 100-1000 km/s)
+        instead of the grid.  Raises ``ValueError`` for unknown names.
     shock_component : str
         Which emission component to return.  One of ``"shock"``,
         ``"precursor"``, ``"combined"`` (default).  Raises ``ValueError``
@@ -567,10 +599,11 @@ def shock_line_ratios(
     ``jax.jit``. Discrete parameters (abundance, component) are resolved
     at call time and not traced.
 
-    **Fallback**: If the MAPPINGS V HDF5 grid is missing, falls back to
-    the Allen+2008 Table 5 hardcoded array (solar abundance, n=1 cm⁻³,
-    8 velocity points) with a ``DeprecationWarning``. To avoid this,
-    download the grid via ``scripts/download_mappings_templates.py``.
+    **Missing grid**: If the MAPPINGS V HDF5 grid is missing, raises
+    ``FileNotFoundError`` (#3626); download it via
+    ``scripts/download_mappings_templates.py``. ``shock_abundance="allen2008"``
+    uses the Allen+2008 Table 5 hardcoded array (solar abundance, n=1 cm⁻³,
+    8 velocity points) and needs no grid.
 
     **Interpolation**: masked PCHIP (node-exact, C¹) over the populated cells of
     velocity, density, and B-field (:mod:`tengri.utils.masked_pchip`); the read is
@@ -583,10 +616,10 @@ def shock_line_ratios(
     >>> ratios = shock_line_ratios(400.0, shock_abundance="lmc", shock_log_density=1.0)
 
     """
-    grids = _load_mappings_grids()
+    grids = _grids_for(shock_abundance)
 
     # ── HDF5 grid path ─────────────────────────────────────────────
-    if grids is not None and "mappings5" in grids:
+    if grids is not None:
         g = grids["mappings5"]
 
         # Validate before any indexing: raises ValueError for out-of-range inputs
@@ -650,7 +683,7 @@ def shock_line_ratios(
 
         return {name: ratios_vec[j] for j, name in enumerate(g["line_names"])}
 
-    # ── Fallback path: hardcoded Allen+2008 Table 5 ───────────────
+    # ── Hardcoded Allen+2008 Table 5 (shock_abundance="allen2008") ──
     v_clip = jnp.clip(shock_velocity, 100.0, 1000.0)
     r_oiii = jnp.interp(v_clip, device_table(_FALLBACK_V), device_table(_FALLBACK_R_OIII))
     r_nii = jnp.interp(v_clip, device_table(_FALLBACK_V), device_table(_FALLBACK_R_NII))
@@ -774,8 +807,8 @@ def _shock_line_arrays(
         templates=templates,
     )
 
-    grids = _load_mappings_grids()
-    if grids is not None and "mappings5" in grids:
+    grids = _grids_for(shock_abundance)
+    if grids is not None:
         line_waves = grids["mappings5"]["line_wavelengths_aa"]
         line_names = grids["mappings5"]["line_names"]
     else:

@@ -168,7 +168,7 @@ from tengri.components.nebular._params import (
 )
 from tengri.components.nebular.ionizing_spectrum import _CLIP_RANGES, SEGMENT_EDGES
 from tengri.protocols.component import declared_default
-from tengri.utils.scale import pow10
+from tengri.utils.scale import log10_magnitude
 
 # Default path for the Feltre+2016 HDF5 grid. Honors $TENGRI_DATA_DIR (#1431).
 _DEFAULT_FELTRE_GRID_PATH = package_or_env_data_path("feltre_grid.h5")
@@ -280,8 +280,11 @@ def agn_ionspec_from_alpha_pl(alpha_pl: float) -> dict:
 
 
 def _log_qh_from_lacc(
-    l_acc_erg: float | None = None, alpha_pl: float = -1.7, *, log10_l_acc_erg: float | None = None
-) -> float:
+    l_acc_erg: float | None = None,
+    alpha_pl: float = -1.7,
+    *,
+    log10_l_acc_erg: float | jnp.ndarray | None = None,
+) -> jnp.ndarray:
     """Estimate log10(Q_H) from accretion luminosity and EUV slope.
 
     For f_nu ~ nu^{alpha_pl}, the ionizing photon rate is:
@@ -310,9 +313,8 @@ def _log_qh_from_lacc(
         ``log10(Q_H) = log10(f_ion) + log10_l_acc_erg - log10(<h*nu>)``
         without ever forming the linear accretion luminosity, the
         float32-safe path (#1206 §C): a real AGN has ``l_acc_erg`` ~
-        1e44-1e46, already past float32's 3.4e38 ceiling on its own, so
-        ``l_ion = f_ion * l_acc_erg`` was ``inf`` before ``mean_hnu`` ever
-        divided it. Default ``None`` uses the linear ``l_acc_erg``.
+        1e44-1e46, already past float32's 3.4e38 ceiling on its own.
+        Default ``None`` takes ``log10(l_acc_erg)``.
 
     Returns
     -------
@@ -336,8 +338,6 @@ def _log_qh_from_lacc(
     **JIT-compatible**: yes, all operations use ``jnp`` primitives.
 
     """
-    if l_acc_erg is None and log10_l_acc_erg is None:
-        raise ValueError("Pass either l_acc_erg or log10_l_acc_erg.")
     # Frequency limits for ionizing radiation
     nu_lyman = _NU_LYMAN  # 912 A
     # Upper limit: use 1 A (hard X-ray cutoff)
@@ -371,12 +371,14 @@ def _log_qh_from_lacc(
     mean_hnu = jnp.maximum(mean_hnu, _RYDBERG_ERG)
 
     if log10_l_acc_erg is None:
-        l_ion = f_ion * l_acc_erg
-        q_h = l_ion / mean_hnu
-        return jnp.log10(jnp.maximum(q_h, 1.0))
+        if l_acc_erg is None:
+            raise ValueError("Pass either l_acc_erg or log10_l_acc_erg.")
+        # shortcut: the linear value is itself float32-bounded, so this entry
+        # only serves callers that already hold a small l_acc_erg.
+        log10_l_acc_erg = jnp.log10(l_acc_erg)
 
     # log10(Q_H) = log10(f_ion) + log10(l_acc_erg) - log10(<h*nu>), never
-    # forming the linear l_ion (#1206 §C).
+    # forming the linear l_ion (#1206 §C, #3761).
     log10_q_h = jnp.log10(f_ion) + jnp.asarray(log10_l_acc_erg) - jnp.log10(mean_hnu)
     return jnp.maximum(log10_q_h, 0.0)
 
@@ -397,7 +399,7 @@ def agn_nlr_cue(
     ionspec_params: dict | None = None,
     template_data=None,
     *,
-    log10_l_acc_erg: float | None = None,
+    log10_l_acc_erg: float | jnp.ndarray | None = None,
 ) -> tuple[jnp.ndarray, jnp.ndarray]:
     """Compute AGN NLR emission using the Cue neural-network emulator.
 
@@ -441,7 +443,7 @@ def agn_nlr_cue(
     line_wavelengths : array, shape (n_lines,)
         Emission line vacuum wavelengths [Angstrom].
     line_luminosities : array, shape (n_lines,)
-        Emission line luminosities [L_sun], scaled by covering fraction.
+        Emission line luminosities [log10(L_sun)], scaled by covering fraction.
 
     References
     ----------
@@ -495,7 +497,7 @@ def agn_nlr_cue(
     # Cue predicts the line luminosity for the full Q_H; the NLR
     # intercepts only a fraction of those ionizing photons.
     #
-    # Units: this function's contract is [Lsun] **IAU 2015**, the unit its
+    # Units: this function's contract is log10 [Lsun] **IAU 2015**, the unit its
     # Feltre and Synthesizer siblings behind :func:`agn_nlr_emission` return,
     # and the one every consumer multiplies back out by. Cue's catalog is
     # [Lsun] in *Cue's own* convention (3.839e33, the value its network was
@@ -508,8 +510,12 @@ def agn_nlr_cue(
     # silently biased every NLR line low by 0.287%, which the #1073 bound test
     # (lines cannot outshine the accretion luminosity) is far too loose to see.
     # Same grouping as before, so the value is unchanged.
-    line_lum_erg = line_lum * cue_backend.lsun_erg
-    return line_wav, line_lum_erg * covering_fraction / _LSUN_ERG
+    log_lum = (
+        log10_magnitude(line_lum)
+        + jnp.log10(cue_backend.lsun_erg / _LSUN_ERG)
+        + log10_magnitude(covering_fraction)
+    )
+    return line_wav, log_lum
 
 
 # ── Synthesizer NLR backend ───────────────────────────────────────
@@ -819,7 +825,7 @@ class SynthesizerNLRBackend:
         log_metallicity: float = 0.0,
         log_ionU: float = -1.5,
         log_nH: float = 4.0,
-        log_qh: float = 53.0,
+        log_qh: float | jnp.ndarray = 53.0,
         neb_fesc: float = DEFAULT_NEB_FESC,
         **_kwargs,
     ) -> tuple[jnp.ndarray, jnp.ndarray]:
@@ -851,8 +857,8 @@ class SynthesizerNLRBackend:
         wavelengths : ndarray, shape (n_lines,)
             Emission line vacuum wavelengths [Angstrom].
         luminosities : ndarray, shape (n_lines,)
-            Emission line luminosities [L_sun], scaled by ionizing photon
-            rate and escape fraction.
+            Emission line luminosities [log10(L_sun)], scaled by ionizing
+            photon rate and escape fraction; ``-inf`` for an exactly zero line.
 
         Notes
         -----
@@ -896,12 +902,12 @@ class SynthesizerNLRBackend:
 
         log_line_per_qh_interp = library_lookup(log_line_slice, axes, point)
 
-        # Convert to linear luminosity and scale by Q_H and escape fraction
-        # L_line = 10^(log_line_per_qh) × Q_H × (1 - fesc)  [L_sun]
-        # Only the Q_H scaling is taken in log10 (#3626); the escape factor multiplies linearly.
-        line_lum = pow10(log_line_per_qh_interp + log_qh) * (1.0 - neb_fesc)
+        # log10(L_line) = log_line_per_qh + log Q_H + log10(1 - fesc)  [L_sun]
+        # Returned as log10 (#3626): a luminous AGN line (> 9e4 L_sun * L_sun in erg/s)
+        # overflows float32 once multiplied by L_sun. fesc = 1 gives -inf, an exact zero.
+        log_line_lum = log_line_per_qh_interp + log_qh + log10_magnitude(1.0 - neb_fesc)
 
-        return grid.line_wavelengths_aa, line_lum
+        return grid.line_wavelengths_aa, log_line_lum
 
     def interp_log_qh_specific(
         self,
@@ -966,7 +972,7 @@ class SynthesizerNLRBackend:
     def predict_agn_nebular_spectrum(
         self,
         wavelength_out: jnp.ndarray,
-        l_bol_erg: float,
+        log10_l_bol_erg: float | jnp.ndarray,
         covering_fraction: float = 0.1,
         log_bh_mass: float = 8.0,
         log_eddington: float = -0.3,
@@ -986,8 +992,8 @@ class SynthesizerNLRBackend:
         ----------
         wavelength_out : array_like, shape (n_wave,)
             Output (rest-frame) wavelength grid [Angstrom].
-        l_bol_erg : float
-            Disc bolometric luminosity [erg/s].
+        log10_l_bol_erg : float
+            Disc bolometric luminosity [log10(erg/s)].
         covering_fraction : float, optional
             Line-region covering fraction. Default 0.1.
         log_bh_mass, log_eddington, log_metallicity, log_ionU, log_nH : float
@@ -1045,7 +1051,13 @@ class SynthesizerNLRBackend:
         point = (log_bh_mass, log_eddington, 0.5, log_metallicity, log_ionU, log_nH)
         nebular_per_lbol = library_lookup(sl, axes, point)  # (n_wave_grid,)
 
-        l_nu_grid = nebular_per_lbol * l_bol_erg * covering_fraction
+        # 10**20 L_bol would overflow float32 on its own: scale the grid by 1e20
+        # and the luminosity by 1e-20 so the product stays finite (#3761).
+        l_nu_grid = (
+            nebular_per_lbol
+            * 1e20
+            * 10.0 ** (log10_l_bol_erg + log10_magnitude(covering_fraction) - 20.0)
+        )
         return jnp.interp(
             jnp.asarray(wavelength_out),
             grid.spectra_wavelengths_aa,
@@ -1081,7 +1093,7 @@ class SynthesizerBLRBackend(SynthesizerNLRBackend):
 
         The grid interpolation is identical; only the underlying grid file (and
         therefore the line luminosities) differs. Returns ``(wavelengths [Å],
-        luminosities [L_sun])``.
+        luminosities [log10(L_sun)])``.
         """
         return self.predict_agn_nlr_lines(*args, **kwargs)
 
@@ -1297,7 +1309,7 @@ class FeltreNLRBackend:
         neb_logn: float = 3.0,
         neb_logZ_gas: float = _LOG10_ZSUN,
         xi_d: float = 0.3,
-        log_qh: float = 53.0,
+        log_qh: float | jnp.ndarray = 53.0,
         neb_fesc: float = DEFAULT_NEB_FESC,
         **_kwargs,
     ) -> tuple[jnp.ndarray, jnp.ndarray]:
@@ -1330,8 +1342,8 @@ class FeltreNLRBackend:
         wavelengths : ndarray, shape (n_lines,)
             Emission line vacuum wavelengths [Angstrom].
         luminosities : ndarray, shape (n_lines,)
-            Emission line luminosities [L_sun], scaled by ionizing photon
-            rate and escape fraction.
+            Emission line luminosities [log10(L_sun)], scaled by ionizing
+            photon rate and escape fraction; ``-inf`` for an exactly zero line.
 
         Notes
         -----
@@ -1355,14 +1367,16 @@ class FeltreNLRBackend:
         ratios_interp = library_lookup(self._ratios_sorted, self._axes, point)
 
         # L_Hβ = 10^{logHB_per_logq} × Q_H  [erg/s]
-        # L_line = ratio × L_Hβ × (1 − fesc) / L_sun
-        # Only the Q_H scaling is taken in log10 (10**log_qh overflows float32, #3626); the
-        # bounded ratio and escape factors multiply linearly, so fesc = 1 gives exactly 0.
-        line_lum = (
-            ratios_interp * pow10(logHB_interp + log_qh - jnp.log10(_LSUN_ERG)) * (1.0 - neb_fesc)
+        # log10(L_line / L_sun) = log10(ratio) + log10(L_Hβ / L_sun) + log10(1 − fesc),
+        # returned in log10 so float32 never forms the linear erg/s value (#3626); a zero
+        # ratio or fesc = 1 gives -inf, an exact zero.
+        log_line_lum = (
+            log10_magnitude(ratios_interp)
+            + (logHB_interp + log_qh - jnp.log10(_LSUN_ERG))
+            + log10_magnitude(1.0 - neb_fesc)
         )
 
-        return self.grid.line_wavelengths_aa, line_lum
+        return self.grid.line_wavelengths_aa, log_line_lum
 
 
 # ── Backend: analytic (existing) ──────────────────────────────────
@@ -1387,7 +1401,7 @@ def agn_nlr_emission(
     ionspec_params: dict | None = None,
     neb_logZ_gas: float | None = None,
     xi_d: float = 0.3,
-    log_qh: float = 53.0,
+    log_qh: float | jnp.ndarray = 53.0,
     neb_fesc: float = DEFAULT_NEB_FESC,
     log_bh_mass: float = 8.0,
     log_eddington: float = -0.3,
@@ -1460,7 +1474,7 @@ def agn_nlr_emission(
         - line_wavelengths : ndarray, shape (n_lines,). Emission line vacuum
           wavelengths [Angstrom]
         - line_luminosities : ndarray, shape (n_lines,). Emission line
-          luminosities [L_sun]
+          luminosities [log10(L_sun)]
 
     Raises
     ------

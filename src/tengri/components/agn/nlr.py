@@ -50,7 +50,7 @@ import jax.numpy as jnp
 
 from tengri.components.agn._phys import gaussian_line_profile as _gaussian_line_profile
 from tengri.utils.host_array import device_table, host_array
-from tengri.utils.scale import representable_denominator
+from tengri.utils.scale import apply_log10_scale, log10_magnitude, representable_denominator
 
 # ── Physical constants ────────────────────────────────────────────
 
@@ -67,7 +67,7 @@ _NLR_LINE_EFFICIENCY_DEFAULT = 0.10
 
 def compute_nlr_sed(
     wavelength: jnp.ndarray,
-    l_disc_bol_erg: float,
+    log10_l_disc_bol_erg: float | jnp.ndarray,
     covering_fraction: float = 0.1,
     fwhm_kms: float = _NLR_FWHM_KMS,
     line_efficiency: float = _NLR_LINE_EFFICIENCY_DEFAULT,
@@ -86,8 +86,8 @@ def compute_nlr_sed(
     ----------
     wavelength : array, shape (n_wave,)
         Rest-frame wavelength [Angstrom].
-    l_disc_bol_erg : float
-        Bolometric disc luminosity [erg s^-1].
+    log10_l_disc_bol_erg : float
+        Bolometric disc luminosity [log10(erg s^-1)].
     covering_fraction : float
         NLR covering fraction (0 to 1). Default 0.1.
     fwhm_kms : float
@@ -107,7 +107,7 @@ def compute_nlr_sed(
     """
     return compute_nlr_sed_richardson2014(
         wavelength=wavelength,
-        l_disc_bol_erg=l_disc_bol_erg,
+        log10_l_disc_bol_erg=log10_l_disc_bol_erg,
         covering_fraction=covering_fraction,
         fwhm_kms=fwhm_kms,
         line_efficiency=line_efficiency,
@@ -204,7 +204,7 @@ _RICHARDSON_FLUXES = host_array(
 
 def compute_nlr_sed_richardson2014(
     wavelength: jnp.ndarray,
-    l_disc_bol_erg: float,
+    log10_l_disc_bol_erg: float | jnp.ndarray,
     covering_fraction: float = 0.1,
     fwhm_kms: float = _NLR_FWHM_KMS,
     line_efficiency: float = _NLR_LINE_EFFICIENCY_DEFAULT,
@@ -227,8 +227,8 @@ def compute_nlr_sed_richardson2014(
     ----------
     wavelength : array_like, shape (n_wave,)
         Rest-frame wavelength [Angstrom].
-    l_disc_bol_erg : float
-        Bolometric disc luminosity [erg s^-1].
+    log10_l_disc_bol_erg : float
+        Bolometric disc luminosity [log10(erg s^-1)].
     covering_fraction : float, optional
         NLR covering fraction (0 to 1). Default 0.1.
     fwhm_kms : float, optional
@@ -272,24 +272,23 @@ def compute_nlr_sed_richardson2014(
        Histories of Galaxies from Observed Spectral Energy Distributions,"
        ApJS, 254, 22, 2021. https://doi.org/10.3847/1538-4365/abef67
     """
-    l_intercepted = covering_fraction * l_disc_bol_erg
-
     # --- Line emission ---
-    l_lines_total = line_efficiency * l_intercepted
-
-    # Compute the total flux in the template (for normalization)
+    # log10 of the line luminosity per unit template flux (normalized to Hbeta),
+    # carried in log space: the linear erg/s value overflows float32.
     flux_sum = jnp.sum(device_table(_RICHARDSON_FLUXES))
-
-    # Luminosity per unit flux (normalized to Hbeta)
-    l_per_flux = l_lines_total / jnp.maximum(flux_sum, representable_denominator(1e-30))
+    log10_l_per_flux = (
+        log10_magnitude(covering_fraction)
+        + log10_magnitude(line_efficiency)
+        + log10_l_disc_bol_erg
+        - jnp.log10(jnp.maximum(flux_sum, representable_denominator(1e-30)))
+    )
 
     # Sum Gaussian profiles for each line
     def _single_line(line_data):
-        """Compute luminosity-weighted Gaussian profile for one emission line."""
+        """Compute the flux-weighted Gaussian profile for one emission line."""
         wave_c = line_data[0]
         flux_ratio = line_data[1]
-        profile = _gaussian_line_profile(wavelength, wave_c, fwhm_kms)
-        return flux_ratio * l_per_flux * profile
+        return flux_ratio * _gaussian_line_profile(wavelength, wave_c, fwhm_kms)
 
     # vmap over lines
     from jax import vmap
@@ -298,6 +297,4 @@ def compute_nlr_sed_richardson2014(
         [device_table(_RICHARDSON_WAVES), device_table(_RICHARDSON_FLUXES)], axis=1
     )
     line_spectra = vmap(_single_line)(line_data)
-    l_nu_lines = jnp.sum(line_spectra, axis=0)
-
-    return l_nu_lines
+    return apply_log10_scale(jnp.sum(line_spectra, axis=0), log10_l_per_flux)

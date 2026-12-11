@@ -1622,6 +1622,13 @@ class Posterior:
             diag_parts.append(f"divergences={diag['n_divergent']}")
         if "final_loss" in diag:
             diag_parts.append(f"loss={diag['final_loss']:.2f}")
+        pareto_k = diag.get("pareto_k")
+        if pareto_k is not None and np.isfinite(pareto_k):
+            entry = f"pareto_k={pareto_k:.2f}"
+            limit = diag.get("pareto_k_threshold")
+            if limit is not None and pareto_k > limit:
+                entry += f" (> {limit:.2f}, importance weights unreliable)"
+            diag_parts.append(entry)
         if diag_parts:
             lines.append("")
             lines.append(f"  Diagnostics: {', '.join(diag_parts)}")

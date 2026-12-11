@@ -6098,7 +6098,7 @@ class SEDModel:
 
         envelope = population_envelope(self._shock_abundance, self._shock_component)
         if envelope is None:
-            return  # data/mappings_templates.h5 absent; fallback path has no sparsity to guard
+            return  # abundance="allen2008": the hardcoded table has no sparsity to guard
         dens_lo, dens_hi, b_lo, b_hi = envelope
 
         where = (
@@ -6578,9 +6578,9 @@ class SEDModel:
         # MAPPINGS shock emission grids (nebular/shock.py:_load_mappings_grids)
         if self._uses_shock:
             try:
-                from tengri.components.nebular.shock import _load_mappings_grids
+                from tengri.components.nebular.shock import _grids_for
 
-                _load_mappings_grids()
+                _grids_for(self._shock_abundance)
             except (OSError, ImportError) as exc:
                 _warn_grid_warm_failed("MAPPINGS shock emission", exc)
 
@@ -8618,7 +8618,7 @@ class SEDModel:
                 return component
         return None
 
-    def line_design(self, params, line_wavelengths, sigma_kms, delta_v_kms):
+    def line_design(self, params, line_wavelengths, sigma_kms, delta_v_kms, *, fixed_values=None):
         """Unit-flux line columns of this model's spectrum, shape ``(n_pix, n_lines)``.
 
         Each column is the spectrum of one line as the model renders and projects its own lines
@@ -8628,15 +8628,28 @@ class SEDModel:
         Parameters
         ----------
         params : dict
-            Parameter values with the fixed ones merged in; supplies the redshift,
-            ``sigma_v_kms`` and the LSF scale.
+            Free parameter values; supplies the redshift, ``sigma_v_kms`` and the LSF scale.
+            A key the spec declared Fixed is refused, as at every entry point.
         line_wavelengths : array, shape (n_lines,)
             Rest-frame vacuum wavelengths [Angstrom].
         sigma_kms, delta_v_kms : array, shape (n_lines,)
             Intrinsic velocity dispersion and offset of each line [km/s].
+        fixed_values : dict, optional
+            The Fixed values to use in place of the spec's, for a caller that carries runtime
+            values (a fit's redshift) beside its free parameters.
+
+        Raises
+        ------
+        ParameterError
+            If ``params`` names a parameter the spec declared Fixed.
         """
         from tengri.observation.eline_marginalization import build_eline_design_matrix
 
+        if fixed_values is None:
+            params = merge_fixed_params(self.spec, params, self._runtime_keys)
+        else:
+            refuse_fixed_overrides(self.spec, params, self._runtime_keys)
+            params = {**fixed_values, **params}
         z = self._get_redshift(params)
         wave_rest = self._rest_wavelength
         wave_obs, kernel = self.observation.spectrum_kernel_kwargs(
@@ -8938,7 +8951,8 @@ class SEDModel:
         Raises
         ------
         ValueError
-            If no nebular backend is configured.
+            If no nebular backend is configured. Line fluxes need a line-capable
+            nebular setting, for example ``neb={'type': 'cue', 'all_params': Fixed(DEFAULT)}``.
 
         Notes
         -----
@@ -8966,7 +8980,8 @@ class SEDModel:
         backend = self._nebular_backend
         if backend is None or not hasattr(backend, "predict_nebular_line_luminosities"):
             raise ValueError(
-                "No nebular backend with line prediction configured. Cannot compute line fluxes."
+                "No nebular backend with line prediction configured. Cannot compute line fluxes. "
+                "Build with neb={'type': 'cue', 'all_params': Fixed(DEFAULT)} to get them."
             )
 
         # Warn if shock component is active with photoionized backend (#927): shock
@@ -14280,6 +14295,7 @@ class SEDModel:
         redshift=None,
         filters=None,
         observation=None,
+        sigma_v_kms=None,
         **model_kwargs,
     ) -> SEDModel:
         """Build an SEDModel from the nested-dict grammar.
@@ -14596,6 +14612,8 @@ class SEDModel:
 
         ssp_data = resolve_nebular_grid(ssp_data, groups.get("neb"))
         spec = parse_groups(ssp_data=ssp_data, **groups)
+        if sigma_v_kms is not None:
+            spec = spec.merge_observation_params(sigma_v_kms=sigma_v_kms)
         _validate_dust_emission_is_energy_balanced(spec)
         _validate_torus_frac_fracagn_conflict(spec)
         _validate_fracagn_norm_policy(spec)
@@ -15018,8 +15036,8 @@ class SEDModel:
 
         Notes
         -----
-        Requires model to have filters configured (``filters=`` or
-        ``observation=`` in constructor).
+        Requires photometry: ``filters=`` or an ``observation=`` with photometry
+        in the constructor. A spectroscopy-only model uses :meth:`mock_spectrum`.
 
         Examples
         --------
