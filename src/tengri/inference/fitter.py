@@ -2341,7 +2341,10 @@ class Fitter:
         self.data_type = self._resolve_data_type(data_type, model)
         self.spec = model.spec
         obs = getattr(model, "observation", None)
-        if self.data_type == "joint" and obs is not None:
+        # A user likelihood owns the data layout (the library passes it the whole
+        # prediction and never splits self.data), so the built-in block check must not
+        # pre-empt its refusal in configure_profile_mass (#2509).
+        if self.data_type == "joint" and obs is not None and not self._likelihood_is_user_supplied:
             n_phot, n_spec = obs.n_data_phot, obs.n_data_spec
             n_data = int(self.data.shape[0])
             if n_data != n_phot + n_spec:
