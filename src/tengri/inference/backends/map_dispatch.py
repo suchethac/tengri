@@ -415,13 +415,10 @@ def _run_map_scipy(
 
     n_evals = [0]
     # Per-iteration objective value, so ``Posterior.loss_history`` is a real
-    # curve rather than the single final number scipy's OptimizeResult
-    # reports. ``losses[0]`` is seeded with the value at the initial point
-    # (scipy's ``callback`` only fires *after* each completed iteration, so
-    # without this the curve would start one step late); every entry after
-    # that is one `callback(xk)` call, i.e. one iterate. D is small here
-    # (single-galaxy MAP), so the extra loss_fn eval per iteration is cheap.
-    losses = [float(loss_fn(init_params, data_args))]
+    # curve. The value comes from the value-and-gradient program the optimizer
+    # already runs: SciPy hands the callback ``intermediate_result.fun``, the
+    # objective at its ``x``, so no separate value-only program is compiled.
+    losses = [float(_warmup[0])]
 
     def objective(flat_params_np):
         """Objective and gradient for scipy optimizer: (loss, grad_flat)."""
@@ -431,10 +428,9 @@ def _run_map_scipy(
         n_evals[0] += 1
         return float(val), np.asarray(flat_grad, dtype=np.float64)
 
-    def callback(xk):
+    def callback(intermediate_result):
         """Record (and, if requested, print) the loss at each iterate."""
-        params = unravel_fn(jnp.asarray(xk))
-        loss_val = float(loss_fn(params, data_args))
+        loss_val = float(intermediate_result.fun)
         losses.append(loss_val)
         if verbose_steps:
             step = len(losses) - 1
@@ -463,11 +459,12 @@ def _run_map_scipy(
     )
 
     certify_loss = _certificate_loss(context.model, loss_fn, init_params)
-    # A converged stop needs no certificate: scipy's point is the answer (#3530). The
-    # certificate is called only when this gate says its check is needed.
+    # A converged stop needs no certificate: scipy's point is the answer (#3530). The gate
+    # reads the value and gradient already computed at that point, so it compiles no second
+    # value-and-gradient program of the same loss.
     x_scipy = jnp.asarray(result.x)
     accepted = _scipy_stop_accepted(
-        certify_loss, x_scipy, scipy_success=bool(result.success), gtol=tol, data=data_args
+        loss_stop, ravel_pytree(grad_stop)[0], scipy_success=bool(result.success), gtol=tol
     )
     if accepted is not None:
         final_loss, grad_norm = accepted
@@ -611,14 +608,13 @@ def _bind_data(flat_loss, data):
     return BoundLoss(flat_loss, data)
 
 
-def _scipy_stop_accepted(flat_loss, x, *, scipy_success, gtol, data=None):
+def _scipy_stop_accepted(value, grad, *, scipy_success, gtol):
     """``(nlp, grad_norm)`` at scipy's stop when it is accepted without a certificate.
 
-    Accepted when scipy reported success and max |grad| at ``x`` is below ``gtol``;
-    ``None`` otherwise, meaning the Newton-decrement certificate must decide.
+    ``value`` and ``grad`` (flat standardized) are the loss and gradient at scipy's stop.
+    Accepted when scipy reported success and max |grad| is below ``gtol``; ``None``
+    otherwise, meaning the Newton-decrement certificate must decide.
     """
-    value_and_grad, _ = compiled_derivatives(flat_loss)
-    value, grad = value_and_grad(x, data)
     if scipy_success and float(jnp.max(jnp.abs(grad))) < gtol:
         return float(value), float(jnp.linalg.norm(grad))
     return None
@@ -682,8 +678,9 @@ def _certify_map_point(flat_loss, x, *, scipy_success, n_steps, gtol, data=None)
     is returned, converged when it is genuinely stationary, otherwise with
     ``reason="precision_limit"``. Float64 keeps its continuation rounds.
     """
+    value_and_grad, _ = compiled_derivatives(flat_loss)
     accepted = _scipy_stop_accepted(
-        flat_loss, x, scipy_success=scipy_success, gtol=gtol, data=data
+        *value_and_grad(x, data), scipy_success=scipy_success, gtol=gtol
     )
     if accepted is not None:
         nlp, grad_norm = accepted

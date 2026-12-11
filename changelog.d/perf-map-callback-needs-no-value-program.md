@@ -1,0 +1,2 @@
+Changed
+- **The scipy MAP loss history reads the value-and-gradient program, so a cold MAP run compiles no value-only loss program (perf).** The L-BFGS callback used to call the jitted value-only `loss_fn` once per iteration, plus once for the starting point, which compiled a separate program of about 8 s. The objective value now comes from the value-and-gradient program the optimizer already runs, through SciPy's `intermediate_result.fun`. The loss history agrees with the value-only program to 7e-13 relative; the reported point and diagnostics are unchanged.
