@@ -40,6 +40,7 @@ import pytest
 from tengri import DEFAULT, FREE, Fixed, SEDModel
 from tengri.components.radio.component import RadioSEDComponentConfig
 from tengri.config.exceptions import ConfigError
+from tengri.parameters.groups import _radio_flat_reads
 from tengri.radio import radio_sfr_bell2003
 from tests._radio_band import band_l_ir
 
@@ -77,6 +78,30 @@ def synthetic_radio_ssp():
     return _synthetic_ssp()
 
 
+def _pinned_radio(sf_dict, freefree, sf_type=None):
+    """The ``radio`` group with the flat parameters the mode reads pinned, as the tests need.
+
+    Pins ``q_ir`` and ``alpha_sf`` where the mode and free-free setting read them (an
+    explicit key they do not read is refused at build, #3750). ``bell2003_split`` reads
+    ``q_ir`` alone, so ``q_ir`` stays free there. A flat wildcard with nothing unpinned
+    left covers no parameter and is refused, so the wildcard drops to ``Fixed(DEFAULT)``.
+    """
+    mode = sf_dict["type"] if sf_type is None else sf_type
+    reads = _radio_flat_reads(mode, freefree)
+    pinned: dict = {}
+    if "radio_q_ir" in reads and mode != "bell2003_split":
+        pinned["q_ir"] = Fixed(2.5)
+    if "radio_alpha_sf" in reads:
+        pinned["alpha_sf"] = Fixed(0.8)
+    pinned_full = {"radio_" + k for k in pinned}
+    return {
+        "sf": sf_dict,
+        "agn": {"type": "powerlaw"},
+        "all_params": FREE if reads - pinned_full else Fixed(DEFAULT),
+        **pinned,
+    }
+
+
 def _build_radio_model(ssp, obs, freefree=None, *, sf_type="bell2003"):
     """A dusty, radio-emitting model with the given ``sf.freefree`` setting.
 
@@ -91,6 +116,10 @@ def _build_radio_model(ssp, obs, freefree=None, *, sf_type="bell2003"):
     sf_dict = {"type": sf_type}
     if freefree is not None:
         sf_dict["freefree"] = freefree
+    # Pin only what the selected mode and free-free setting read: an explicit key they do
+    # not read is refused at build (#3750). bell2003_split reads q_ir alone, so q_ir is
+    # left free there and the flat wildcard keeps something to free.
+    radio = _pinned_radio(sf_dict, freefree, sf_type)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return SEDModel.build(
@@ -100,13 +129,7 @@ def _build_radio_model(ssp, obs, freefree=None, *, sf_type="bell2003"):
             sfh={"type": "const", "all_params": FREE},
             dust_attenuation={"type": "two_component", "law": "calzetti"},
             dust_emission={"type": "draine_li2014"},
-            radio={
-                "sf": sf_dict,
-                "agn": {"type": "powerlaw"},
-                "all_params": FREE,
-                "q_ir": Fixed(2.5),
-                "alpha_sf": Fixed(0.8),
-            },
+            radio=radio,
         )
 
 
@@ -283,13 +306,7 @@ def _build_cue_radio_model(ssp, obs, freefree=None):
             dust_attenuation={"type": "two_component", "law": "calzetti"},
             dust_emission={"type": "draine_li2014"},
             neb={"type": "cue", "all_params": Fixed(DEFAULT)},
-            radio={
-                "sf": sf_dict,
-                "agn": {"type": "powerlaw"},
-                "all_params": FREE,
-                "q_ir": Fixed(2.5),
-                "alpha_sf": Fixed(0.8),
-            },
+            radio=_pinned_radio(sf_dict, freefree),
         )
 
 
