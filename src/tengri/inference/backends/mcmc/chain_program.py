@@ -24,6 +24,7 @@ from typing import Any, NamedTuple
 
 import jax
 import jax.numpy as jnp
+from jax.core import Tracer
 
 from tengri.inference.backends.mcmc import _shared
 from tengri.inference.preconditioning import negative_hessian_metric
@@ -820,7 +821,7 @@ def sample_block_full(program, state, block_keys, ld2, data_args, params, cfg):
 
 def _is_traced(*trees) -> bool:
     """True when any leaf of ``trees`` is a tracer, that is, the call sits under a transform."""
-    return any(isinstance(leaf, jax.core.Tracer) for leaf in jax.tree.leaves(trees))
+    return any(isinstance(leaf, Tracer) for leaf in jax.tree.leaves(trees))
 
 
 def _trim(draws, n_valid: int):
