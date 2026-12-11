@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Test AGN attenuation law-key alignment: smc_prevot uses 'law', others use 'type'."""
 
+import jax
+import numpy as np
 import pytest
 
 from tengri import FREE, Fixed, SEDModel, Uniform
@@ -191,6 +193,13 @@ class TestAgNAttenLawKey:
         groups1 = model.spec.to_groups()
         groups2 = model2.spec.to_groups()
         assert groups1["agn"]["atten"] == groups2["agn"]["atten"]
+        # The rebuilt model is the same model: same free parameters, same flux (#3787).
+        assert sorted(model2.spec.free_params) == sorted(model.spec.free_params)
+        params = dict(model.spec.sample(jax.random.PRNGKey(0)))
+        assert np.array_equal(
+            np.asarray(model.predict_photometry(params)),
+            np.asarray(model2.predict_photometry(params)),
+        )
 
     def test_atten_law_and_type_together_raises(self, synthetic_ssp_wide, simple_observation):
         """Test that specifying both law and type keys raises ValueError.

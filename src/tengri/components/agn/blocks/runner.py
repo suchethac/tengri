@@ -1615,7 +1615,10 @@ agn_torus_block, agn_attenuation_block : str
             # spanning it (8001 points, 2e-3 in ln lambda per node), integrated log-log:
             # the trapezoid on 4001 nodes sat 3e-6 high on the Kubota disc, the log-log on
             # 8001 nodes 4e-7 off the 400000-node value.
+            # jnp.geomspace misses its endpoints by an ulp on some jax versions; a node outside
+            # the template range would take the zero fill below, so the ends are set exactly.
             _fine = jnp.geomspace(_tie_wave[0], _tie_wave[-1], _TIE_FINE_NODES)
+            _fine = _fine.at[0].set(_tie_wave[0]).at[-1].set(_tie_wave[-1])
             if _split_fn is None:
                 _disc_fine = redden_disc(
                     _fine,
