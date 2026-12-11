@@ -1,0 +1,2 @@
+Fixed
+- **The #715 draw-map fixture gives Hβ its own age dependence, so its equivalent width varies across draws.** The synthetic SSP in `test_equivalent_widths_match_the_per_draw_loop` had an Hα bump that depends on age but an Hβ column that is linear in age, so the Hβ width was the same for every draw and the `lo < med < hi` check passed only on round-off. The fixture now adds an Hβ bump weighted by the old-age fraction; the assertions and tolerances are unchanged (test-only).

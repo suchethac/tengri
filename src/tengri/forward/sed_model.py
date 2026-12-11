@@ -523,10 +523,15 @@ class WavePrecomp:
     the sub-band SSP × filter integrals are build-time constants, so the exact
     factorization of the fast path is preserved.
 
-    Converges as 1/K². Worst case over z ≤ 1, τ ≤ 2 (GALEX FUV): K=1 → 8.7 %,
-    K=3 → 1.4 %, **K=5 → 0.6 %** (default), K=8 → 0.3 %. Runtime is *cheaper* than
-    the Taylor form it replaces (0.93× its gradient at K=5), because that form
-    carries a second tensor and a ``pow`` with a traced exponent.
+    Measured against the exact path at the default K=5 (``star_forming_photometry``
+    recipe, default SSP, fixed redshift, SDSS ugriz and 2MASS JHKs, three prior
+    draws): the worst band differs by 5.4e-4 at z = 0.01, 1.5e-4 at z = 0.5 and
+    4.1e-4 at z = 2. At K=10 and z = 0.5 seven of the eight bands improve three to
+    four times and the eighth (sdss_z) moves to 2.1e-4. Heavy attenuation is the
+    exception (7.5e-3 in GALEX NUV at z = 0.01 with ``tau_diff`` = 4); the full
+    statement and its domain are in ``docs/known_limitations.md``. Runtime is
+    *cheaper* than the Taylor form it replaces (0.93× its gradient at K=5), because
+    that form carries a second tensor and a ``pow`` with a traced exponent.
 
     Defaults to 5 when :attr:`band_integration` is ``"quadrature"``, and to 0
     otherwise. Setting it to ``0`` explicitly is the legacy spelling of
