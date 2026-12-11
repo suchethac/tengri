@@ -2701,6 +2701,15 @@ def _empty_scope_reason(group: str, structural_params: Parameters | None) -> str
     agn_present = _agn_in_build(getattr(structural_params, "agn_model", None))
     if group == "radio":
         mode = structural_params.radio_sfr_mode
+        reads = _radio_flat_reads(mode, getattr(structural_params, "radio_include_freefree", None))
+        if reads:
+            # The mode reads these, so the wildcard covered nothing only because each one
+            # is already set explicitly.
+            return (
+                f"The selected star-forming radio mode {mode!r} reads "
+                f"{', '.join(sorted(reads))}, and every one of them is already set "
+                f"explicitly, so FREE has nothing left to free."
+            )
         return (
             f"The selected star-forming radio mode {mode!r} reads none of this group's "
             f"parameters, so there is nothing for FREE to free."

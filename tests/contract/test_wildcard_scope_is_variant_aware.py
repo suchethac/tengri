@@ -95,6 +95,7 @@ because a wildcard test only reaches parameters the wildcard frees.
 from __future__ import annotations
 
 import functools
+import inspect
 import warnings
 
 import jax
@@ -539,6 +540,11 @@ def _partition_freed(model, prefix, overrides):
     return freed, live, inert
 
 
+#: ``dust_*`` names the wildcard froze free, per dust-law case label. Filled by the sweep
+#: below as it builds each model, so the scope check reuses those builds.
+_FREED_DUST_BY_CASE: dict[str, frozenset[str]] = {}
+
+
 @pytest.mark.parametrize("case", CASES, ids=[c["label"] for c in CASES])
 def test_no_wildcard_freed_parameter_is_inert(
     synthetic_ssp_wide, xray_capable_ssp, panchromatic_obs, case
@@ -547,6 +553,8 @@ def test_no_wildcard_freed_parameter_is_inert(
     ssp = xray_capable_ssp if case["ssp"] == "xray" else synthetic_ssp_wide
     model = _build(ssp, panchromatic_obs, case)
     freed, live, inert = _partition_freed(model, case["prefix"], case["overrides"])
+    if case["label"].startswith("dust[law="):
+        _FREED_DUST_BY_CASE[case["label"]] = frozenset(freed)
 
     if not inert:
         return
@@ -612,6 +620,64 @@ def test_the_dust_freed_set_depends_on_the_selected_law(synthetic_ssp_wide, panc
             f"{law} lost the Charlot & Fall optical depths — the scope is "
             f"subtracting parameters no law claims (got {sorted(names)})"
         )
+
+
+def _freed_dust_params(case, ssp, obs):
+    """The ``dust_*`` names the wildcard frees for ``case``, from the sweep's build if it ran."""
+    label = case["label"]
+    if label not in _FREED_DUST_BY_CASE:
+        model = _build(ssp, obs, case)
+        _FREED_DUST_BY_CASE[label] = frozenset(
+            p for p in model.spec.free_params if p.startswith("dust_")
+        )
+    return _FREED_DUST_BY_CASE[label]
+
+
+def _law_declared_dust_params(law):
+    """The ``dust_*`` keywords the law function's signature declares.
+
+    Read from ``inspect.signature`` of the registered callable. The grammar reaches
+    the same signature through ``law_kwarg_names``, so this is one source read by a
+    separate path: the check covers the chain from signature to freed set.
+    """
+    from tengri.components.dust.laws._registry import DUST_LAWS
+
+    params = inspect.signature(DUST_LAWS[law].callable).parameters
+    return frozenset(name for name in params if name.startswith("dust_"))
+
+
+#: Shape parameters a law declares that the wildcard leaves fixed on purpose. The power
+#: law's UV bump is opt-in, so a wildcard keeps the bare Charlot & Fall curve.
+_OPT_IN_BUMP = {
+    "power_law": frozenset({"dust_bump_strength", "dust_bump_x0", "dust_bump_gamma"}),
+}
+
+_DUST_LAW_CASES = [c for c in CASES if c["label"].startswith("dust[law=")]
+
+
+@pytest.mark.parametrize("case", _DUST_LAW_CASES, ids=[c["label"] for c in _DUST_LAW_CASES])
+def test_wildcard_frees_every_dust_parameter_the_law_declares(
+    synthetic_ssp_wide, panchromatic_obs, case
+):
+    """Under each law the wildcard frees the law's ``dust_*`` parameters and both optical depths.
+
+    The sweep above only sees freed parameters, so a shape parameter the wildcard
+    forgot to free passes it. This pins the other direction for every registered law.
+    """
+    law = case["label"].removeprefix("dust[law=").removesuffix("]")
+    freed = _freed_dust_params(case, synthetic_ssp_wide, panchromatic_obs)
+    declared = _law_declared_dust_params(law)
+    opt_in = _OPT_IN_BUMP.get(law, frozenset())
+    assert opt_in <= declared, (
+        f"{law}: the opt-in set {sorted(opt_in)} is not in the law's signature, "
+        f"so the exception is stale"
+    )
+    expected = (declared - opt_in) | {"dust_tau_bc", "dust_tau_diff"}
+    assert freed == expected, (
+        f"{law}: the wildcard freed {sorted(freed)}; the law declares "
+        f"{sorted(declared)} plus the optical depths. "
+        f"missing={sorted(expected - freed)} extra={sorted(freed - expected)}"
+    )
 
 
 def test_an_omitted_law_scopes_as_its_resolved_default():
