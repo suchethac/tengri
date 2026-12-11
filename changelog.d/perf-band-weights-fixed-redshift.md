@@ -1,0 +1,2 @@
+Added
+- **Fixed-grid band weights: `union_quadrature_weights` builds the linear form of the union-grid band integral, and `project_bands(..., weights=...)` applies it as one matrix product (perf, step one).** For a fixed SED grid and redshift the per-band integral is `(W @ L) / max(D, tiny)`, with values equal to `lnu_filter_integral_batch` to about 1e-14. No caller uses the builder or the argument yet, so no output changes.

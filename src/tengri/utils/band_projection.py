@@ -181,6 +181,7 @@ def project_bands(
     dl_cm: float = 1.0,
     node_transmission: Any = None,
     select: Any = None,
+    weights: tuple[Any, Any] | None = None,
 ) -> Any:
     r"""Project a rest-frame basis onto the bands of ``spec``.
 
@@ -213,16 +214,25 @@ def project_bands(
     select : array_like of int, optional
         Runtime engine only: the bands to integrate, as indices into ``spec.filters``
         (may be traced). Every other band is not evaluated.
+    weights : tuple of (ndarray, ndarray), optional
+        Runtime engine only: ``(matrix, denominator)`` from
+        :func:`~tengri.observation.photometry.union_quadrature_weights` on this ``wave_rest``
+        and ``z``. The integral becomes ``matrix @ basis / max(denominator, tiny)``, the same
+        values as the default route with no sort or interpolation in the compiled program.
+        A stack of spectra has the wave axis last: ``(..., n_wave)``.
 
     Returns
     -------
     PreintegratedGrid or jax.Array
         The preintegrated table for a NumPy basis; per-band filter-weighted ``L_nu`` of shape
-        ``(n_filters,)`` [erg/s/Hz] for a JAX basis.
+        ``(n_filters,)`` [erg/s/Hz] for a JAX basis (``(..., n_filters)`` for a stack with
+        ``weights``).
     """
     if grid_dims is not None:
         from tengri.utils.grid_interp import preintegrate_transposed
 
+        if weights is not None:
+            raise ValueError("project_bands: weights apply to the runtime engine only")
         if node_transmission is not None:
             basis = basis * np.asarray(node_transmission, dtype=np.float64)[:, None]
         return preintegrate_transposed(
@@ -238,6 +248,22 @@ def project_bands(
             n_subbands=spec.subbands,
             convention=spec.convention,
             lyc_gate=spec.lyc_gate,
+        )
+    if weights is not None:
+        matrix, denominator = weights
+        if basis.ndim == 0 or basis.shape[-1] != np.shape(matrix)[1]:
+            raise ValueError(
+                f"project_bands: basis shape {tuple(basis.shape)} does not end in the "
+                f"{np.shape(matrix)[1]} nodes the weights were built on"
+            )
+        if select is not None:
+            matrix, denominator = jnp.asarray(matrix)[select], jnp.asarray(denominator)[select]
+        if node_transmission is not None:
+            basis = basis * node_transmission
+        # basis @ matrix.T is matrix @ basis for one spectrum and batches over leading axes.
+        floor = representable_denominator(1e-30)
+        return jnp.matmul(basis, jnp.asarray(matrix).T) / jnp.maximum(
+            jnp.asarray(denominator), floor
         )
     from tengri.observation.photometry import lnu_filter_integral_batch
 
