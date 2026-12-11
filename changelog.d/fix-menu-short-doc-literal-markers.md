@@ -1,0 +1,2 @@
+Fixed
+- **Component short docs carry no inline literal markers, so the menu contract test passes on main again (#3577).** The `WG00AttenuationSEDComponent` first docstring line wrapped `dust_type=3` in RST double backticks, which `list_components` copied into `short_doc`; `test_menu_use_strings_have_no_trailing_whitespace` rejects that. The marker is dropped from the first line only; the component's behavior is unchanged.
