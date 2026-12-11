@@ -15,7 +15,10 @@ Lyman edge into the partition). Four consumers read them:
   published node is the filter's effective wavelength by design, and those entries are skipped;
 * the dust screens (:func:`resolve_dust_law`), the nebular sub-band decomposition and the
   Lyman-continuum gate (``ionizing_mask``), and the runtime IGM node fold of a patchy IGM read
-  the published array: each call's argument must be ``array_equal`` to it.
+  the published array: each call's argument must be ``array_equal`` to it. A dust law is
+  evaluated at the observed-frame stellar nodes and the rest-band stellar nodes
+  (``two_component.py``), and additionally at the IGM-folded nodes only under the exact fold,
+  which is the one variant that publishes them. The multiset of those reads is asserted exactly.
 
 The SSP is separable (a wavelength shape times an age and a metallicity factor), so every grid
 point has the same nodes and the contracted node can be compared with one stored row. Runtime
@@ -25,6 +28,7 @@ reads are recorded under ``jax.disable_jit`` (a spy cannot see inside a compiled
 from __future__ import annotations
 
 import warnings
+from collections import Counter
 
 import jax
 import jax.numpy as jnp
@@ -195,23 +199,40 @@ def _derived(model, params):
         return model.predict_state(params).derived
 
 
-def _check_consumers(recorder, derived, *, patchy, z):
+def _label_node_read(read, published):
+    """Name the published node set a dust-law argument equals; exactly one must match."""
+    labels = [
+        name
+        for name, nodes in published.items()
+        if read.shape == nodes.shape and np.array_equal(read, nodes)
+    ]
+    assert len(labels) == 1, f"dust law read {read.shape} nodes matching {labels or 'none'}"
+    return labels[0]
+
+
+def _check_consumers(recorder, derived, *, patchy, z, fold):
     nodes = np.asarray(derived["stellar_subband_waves_rest_precomp"])
+    restband = derived.get("stellar_restband_subband_waves_precomp")
+    assert restband is not None, "dust screens: no rest-band node set published"
     igm_published = derived.get("stellar_subband_waves_rest_igm_precomp")
     igm_nodes = None if igm_published is None else np.asarray(igm_published)
+    assert (igm_nodes is not None) == (fold == "exact"), "IGM nodes published off the exact fold"
     shape = nodes.shape
     for key in ("ionizing_mask_nebular", "ionizing_mask_dust"):
         seen = [a for a in recorder.calls[key] if a.shape == shape]
         assert seen, f"{key}: no sub-band-shaped read recorded"
         for a in seen:
             assert np.array_equal(a, nodes), f"{key}: read nodes other than the published ones"
-    law = [a for a in recorder.calls["dust_law"] if a.shape == shape]
-    assert law, "dust screens: no sub-band-shaped law evaluation recorded"
-    for a in law:
-        assert np.array_equal(a, nodes) or (
-            igm_nodes is not None and np.array_equal(a, igm_nodes)
-        ), "dust screens: evaluated at nodes other than the published ones"
-    assert any(np.array_equal(a, nodes) for a in law)
+    # Two_component.py: stellar nodes (law_bc, law_diff), rest-band nodes (law_bc, law_diff),
+    # and under the exact fold the IGM-folded nodes (law_bc, law_diff). Ignore the 1-D grids.
+    published = {"stellar": nodes, "restband": np.asarray(restband)}
+    if igm_nodes is not None:
+        published["igm"] = igm_nodes
+    law = [a for a in recorder.calls["dust_law"] if a.ndim == 3]
+    expected = Counter(
+        {"stellar": 2, "restband": 2} | ({"igm": 2} if igm_nodes is not None else {})
+    )
+    assert Counter(_label_node_read(a, published) for a in law) == expected
     if patchy:
         folds = recorder.calls["igm_runtime_fold"]
         assert folds, "patchy IGM: the runtime node fold was never called"
@@ -248,7 +269,9 @@ def test_fixed_redshift_nodes(monkeypatch, z, convention, variant):
     recorder.patch_runtime()
     derived = _derived(model, {})
     _check_stored_against_published(stored, derived, (slice(None), slice(None)))
-    _check_consumers(recorder, derived, patchy=VARIANTS[variant][0], z=z)
+    _check_consumers(
+        recorder, derived, patchy=VARIANTS[variant][0], z=z, fold=VARIANTS[variant][1]
+    )
 
 
 @pytest.mark.parametrize("variant", list(VARIANTS))
@@ -267,4 +290,6 @@ def test_redshift_table_nodes(monkeypatch, fraction, convention, variant):
     recorder.patch_runtime()
     derived = _derived(model, {"redshift": z})
     _check_stored_against_published(stored, derived, (index, slice(None), slice(None)))
-    _check_consumers(recorder, derived, patchy=VARIANTS[variant][0], z=z)
+    _check_consumers(
+        recorder, derived, patchy=VARIANTS[variant][0], z=z, fold=VARIANTS[variant][1]
+    )

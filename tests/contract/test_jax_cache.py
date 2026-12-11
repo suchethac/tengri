@@ -80,6 +80,14 @@ def test_min_compile_time_secs_applied(tmp_path):
     assert jax.config.jax_persistent_cache_min_compile_time_secs == pytest.approx(12.5)
 
 
+def test_default_threshold_persists_every_kernel():
+    """Short eager kernels must be persisted, or every process recompiles them."""
+    import inspect
+
+    default = inspect.signature(jax_cache.enable_persistent_cache)
+    assert default.parameters["min_compile_time_secs"].default == 0.0
+
+
 def test_cache_size_bytes_empty(tmp_path):
     assert jax_cache.cache_size_bytes(tmp_path) == 0
 

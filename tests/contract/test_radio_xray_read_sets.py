@@ -218,3 +218,23 @@ def test_xray_aird_explicit_log_nh_without_an_agn_is_refused():
                 xray={"type": "xray_aird", "log_nh": Uniform(20.0, 26.0)},
             )
     assert "AGN" in str(exc_info.value)
+
+
+def test_pinned_radio_reads_say_they_are_already_set():
+    """All of bell2003's reads pinned, free-free off: the refusal says they are set, not unread."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with pytest.raises(ParameterError, match="already set explicitly") as exc_info:
+            parse_groups(
+                sfh={"type": "const", "all_params": FREE},
+                redshift=Fixed(0.0),
+                radio={
+                    "sf": {"type": "bell2003", "freefree": False},
+                    "agn": {"type": "none"},
+                    "q_ir": Fixed(2.5),
+                    "alpha_sf": Fixed(0.8),
+                    "all_params": FREE,
+                },
+            )
+    assert "radio_q_ir" in str(exc_info.value)
+    assert "reads none" not in str(exc_info.value)

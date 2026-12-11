@@ -1,0 +1,2 @@
+Changed
+- **The JAX persistent cache stores every compiled kernel (`min_compile_time_secs` default 0.05 to 0).** The eager primitives that `Fitter` construction dispatches one at a time were under the old 0.05 s floor, so no process wrote them and every process recompiled them. A second process now reads them from the cache. The 8 GiB cap is unchanged and still enforced by tengri's trim at import.
