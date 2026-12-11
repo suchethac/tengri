@@ -113,6 +113,7 @@ _TIERED = [
 #: cache whose first argument is the process float dtype name (#2275), checked below.
 _HOST_ONLY_CACHES = {
     ("_nthcomp", "_load_nthcomp_templates_impl"): "NumPy host arrays (np.asarray), by design",
+    ("richards2006_disc", "_richards2006_tables"): "NumPy host arrays; the dtype-level integral is uncached",
     ("_template_grid", "_for_dtype"): "the inner cache of cache_per_float_dtype; keyed on dtype",
     ("blr", "_fe2_spectral_tables"): "NumPy float64 host constants of the FeII path",
     ("disc", "_load_relagn_disc_grid"): "host_array tables; device conversion at the use",
