@@ -70,12 +70,16 @@ def _cue_model(
     neb_extra=None,
     igm=None,
     approx=None,
+    resample="auto",
 ):
     """Cue nebular model at z = 0.05 with an R = 3000 spectrum on 3600-9800 A and grz bands."""
     obs = Observation(
         photometry=Photometry.from_names(["des_g", "des_r", "des_z"]),
         spectroscopy=Spectroscopy(
-            wave_obs=jnp.asarray(_WAVE_OBS), resolution=3000.0, nebular_lines=nebular_lines
+            wave_obs=jnp.asarray(_WAVE_OBS),
+            resolution=3000.0,
+            nebular_lines=nebular_lines,
+            resample=resample,
         ),
     )
     neb = {"type": "cue", "all_params": Fixed(DEFAULT), **(neb_extra or {})}
@@ -222,5 +226,13 @@ def test_publish_line_fraction_refuses_active_dig(ssp):
 def test_spectrum_lut_refuses_line_free_spectrum(ssp):
     from tengri import SpectrumPrecomp
 
+    # Conserving pixels make the table servable (rule 3 of #3500), so the refusal below is
+    # the one that fires, not a decline.
     with pytest.raises(ValueError, match="SpectrumPrecomp"):
-        _cue_model(ssp, nebular_lines=False, publish_line_fraction=True, approx=SpectrumPrecomp())
+        _cue_model(
+            ssp,
+            nebular_lines=False,
+            publish_line_fraction=True,
+            approx=SpectrumPrecomp(),
+            resample="conserving",
+        )

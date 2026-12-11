@@ -61,7 +61,7 @@ def _build_forward_and_data(noise_seed):
     sed_model = SEDModel.build(
         ssp_data=ssp,
         observation=obs,
-        approx=SpectrumPrecomp(),
+        approx=None,
         sfh=builders.sfh.tsnorm(
             all_params=Fixed(DEFAULT), log_total_mass=FREE, peak_lbt_frac=FREE, width_gyr=FREE
         ),
@@ -75,6 +75,10 @@ def _build_forward_and_data(noise_seed):
         met={"logzsol": Uniform(-1.5, 0.3)},
         redshift=Fixed(0.05),
     )
+    # A Fixed sigma_v of 150 km/s keeps the spectrum table servable on point pixels (#3500).
+    spec = sed_model.spec.merge_observation_params(sigma_v_kms=Fixed(150.0))
+    sed_model = SEDModel(spec, ssp, observation=obs, approx=SpectrumPrecomp())
+    assert sed_model._approx.get("spectrum_precomp")
     forward = ForwardModel.build(sed=sed_model)
 
     truth = sed_model.spec.sample(jax.random.PRNGKey(0))
