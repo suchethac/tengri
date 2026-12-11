@@ -76,6 +76,7 @@ def test_float32_finite_and_close_to_x64_at_default(monkeypatch, component, spin
     with jax.enable_x64(False):
         got = _sed(monkeypatch, hd23.load_astrodust_hd23_or_raise(None), component, spinning, 1.0)
     assert np.all(np.isfinite(got))
+    assert np.any(got != 0.0), "identically zero SED"
     assert np.all(got[ref > 0.0] > 0.0), "in-support zeros"
     np.testing.assert_allclose(got, ref, rtol=1e-3, atol=0.0)
 
