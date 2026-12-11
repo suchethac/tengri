@@ -121,7 +121,8 @@ def test_auto_table_is_deferred_at_construction_and_declined_below_break_even(ss
     pred = np.asarray(model.predict_photometry(ref))
     fitter = Fitter(model, pred * 1.1, np.abs(pred) * 0.1, data_type="photometry")
     assert fitter._per_age_deferred
-    assert getattr(fitter.model, "_nebular_grid_table", None) is None
+    # The stored model, not the property: the first read of fitter.model settles the table.
+    assert getattr(fitter._model_store, "_nebular_grid_table", None) is None
     fitter.run("mcmc_nuts", n_warmup=2, n_samples=2)
     assert fitter._per_age_deferred  # still open: a later run with more draws may build it
     assert getattr(fitter.model, "_nebular_grid_table", None) is None
