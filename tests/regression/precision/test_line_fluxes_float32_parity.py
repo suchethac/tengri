@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: BSD-3-Clause
 r"""Float32 parity for the two line-flux operators #1206 repairs (regression pins).
 
-``test_float32_fitting_path_seams.py`` establishes that the two operators run at all
-in pure float32 (``test_the_discrete_line_catalog_operator_survives_float32``,
-``test_the_feature_precomp_line_path_survives_float32``, both flipped from strict
-``xfail`` to plain passing tests by the same change this module pins). This module
-adds the **accuracy** and **float64-regression** bar those tests do not: how close
-float32 tracks float64 on each operator's flux and gradient, and that float64 itself
-has not moved.
+This module owns the Cue ``predict_line_fluxes`` float32 check: that the operator runs at
+all in pure float32 (finite, non-zero, dtype-proven) and tracks float64 in norm
+(``test_predict_line_fluxes_cue_float32_tracks_float64``). The feature-precomp line path
+is pinned in ``test_float32_fitting_path_seams.py``
+(``test_the_feature_precomp_line_path_survives_float32``). This module adds the
+**accuracy** and **float64-regression** bar on each operator's flux and gradient, and
+that float64 itself has not moved.
 
 Two operators, matching the two channel families a line fit can select
 (``loss_functions.py`` dispatches on ``model._has_line_catalog()``):
@@ -338,6 +338,13 @@ def test_predict_line_fluxes_cue_float32_tracks_float64(ssp_bare):
     rel = np.abs(f32 - f64) / np.abs(f64)
     assert np.all(rel <= 3e-3), (
         f"float32 predict_line_fluxes disagrees with float64 by up to {rel.max():.2e} "
+        f"(f32={f32}, f64={f64})"
+    )
+    # The vector bar: the metric a sampler consumes. Componentwise alone can hide one
+    # wrong direction inside a large norm; the norm alone can hide a small component.
+    rel_norm = np.linalg.norm(f32 - f64) / np.linalg.norm(f64)
+    assert rel_norm < 1e-4, (
+        f"float32 predict_line_fluxes disagrees with float64 by {rel_norm:.2e} in norm "
         f"(f32={f32}, f64={f64})"
     )
 
