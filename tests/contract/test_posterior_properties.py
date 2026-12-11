@@ -511,19 +511,47 @@ def test_observables_shape_and_exactness(model, posterior, samples):
 
 
 def test_observables_thins_to_n_draws(posterior, model):
-    got = posterior.observables(n_draws=5, key=jax.random.PRNGKey(1))
+    """Thinning returns the full-draw row at each index that ``resample`` selects for the key.
+
+    ``_draws_for_lift`` thins through ``resample``, which draws
+    ``jax.random.choice(key, n, shape=(n_draws,), replace=True)`` indices into the
+    sample block. The returned rows must be the full-draw rows at those indices.
+    """
+    key = jax.random.PRNGKey(1)
+    got = posterior.observables(n_draws=5, key=key)
     assert got.shape == (5, model.observation.photometry.n_filters)
 
+    stored = np.asarray(posterior.samples["sfh_dpl_log_total_mass"])
+    idx = np.asarray(jax.random.choice(key, stored.shape[0], shape=(5,), replace=True))
+    drawn = np.asarray(posterior.resample(key, n=5)["sfh_dpl_log_total_mass"])
+    np.testing.assert_array_equal(drawn, stored[idx])
+    full = np.asarray(posterior.observables())
+    np.testing.assert_allclose(np.asarray(got), full[idx], rtol=1e-12)
 
-def test_observables_fast_is_opt_in_not_default(posterior):
+
+def test_observables_fast_is_opt_in_not_default(posterior, model, monkeypatch):
     """``approx=True`` must be a *different* code path, or the flag is a lie.
 
     On a model built with no ``approx=``, the lean path and the exact path
     coincide numerically — so this pins the CONTRACT (both run, both finite,
-    same shape) rather than asserting a difference that this model cannot show.
+    same shape, same values) rather than asserting a difference this model cannot
+    show. A spy on ``predict_photometry``, the lean path's kernel, shows which path
+    each call took: the exact default must not reach it, and ``approx=True`` must.
     """
+    calls = []
+    lean_kernel = model.predict_photometry
+
+    def spy(params, **kwargs):
+        # Count only: a traced ``params`` kept in this closure would refuse the JIT cache key.
+        calls.append(1)
+        return lean_kernel(params, **kwargs)
+
+    monkeypatch.setattr(model, "predict_photometry", spy)
     exact = posterior.observables(n_draws=4, key=jax.random.PRNGKey(2))
+    assert not calls, "the exact default reached predict_photometry, the lean path"
+
     fast = posterior.observables(n_draws=4, key=jax.random.PRNGKey(2), approx=True)
+    assert calls, "approx=True never reached predict_photometry, so the lean path was not taken"
 
     assert exact.shape == fast.shape
     assert np.all(np.isfinite(exact)) and np.all(np.isfinite(fast))
@@ -639,41 +667,120 @@ def test_spectra_fast_is_opt_in_and_not_a_dropped_kwarg(spec_posterior):
 # ── the population topology ──────────────────────────────────────
 
 
-def test_population_properties_merge_the_shared_hyperparameters(model, samples):
-    """A per-galaxy block is NOT a complete parameter set in a hierarchical fit.
+#: Eight draws of the shared dust optical depth, inside the declared support [0, 2].
+_SHARED_TAU = jnp.asarray([0.2, 0.5, 0.9, 1.3, 0.1, 1.7, 0.7, 1.1])
 
-    The shared hyperparameters must be merged in, or the properties silently
-    answer a different question. Here the model has no shared params, so the
-    merge is a no-op numerically — what this pins is that the galaxy axis exists,
-    carries the right keys, and equals each galaxy's own posterior.
-    """
+
+@pytest.fixture(scope="module")
+def shared_tau_model(synthetic_ssp_wide, synthetic_tophat_obs):
+    """A model whose prediction reads ``dust_tau_bc``, a parameter a population can share."""
+    return SEDModel.build(
+        ssp_data=synthetic_ssp_wide,
+        observation=synthetic_tophat_obs,
+        sfh={"type": "dpl", "all_params": Fixed(DEFAULT), "log_total_mass": Uniform(9.0, 11.0)},
+        dust_attenuation={
+            "type": "two_component",
+            "law": "calzetti",
+            "tau_bc": Uniform(0.0, 2.0),
+            "all_params": Fixed(DEFAULT),
+        },
+        neb={"type": "none"},
+        redshift=Fixed(DEFAULT),
+    )
+
+
+def _shared_tau_individual():
+    """Per-galaxy blocks that carry only the galaxy's own mass: no ``dust_tau_bc``."""
+    mass = jnp.linspace(9.2, 10.8, _SHARED_TAU.shape[0])
+    return [{"sfh_dpl_log_total_mass": mass + float(g)} for g in range(2)]
+
+
+def _population(model, shared, individual):
     from tengri.inference.hierarchical import PopulationPosterior
-    from tengri.inference.posterior import Posterior
 
-    individual = [{k: v + float(g) for k, v in samples.items()} for g in range(2)]
-    pop = PopulationPosterior(
-        shared_samples={},
+    return PopulationPosterior(
+        shared_samples=shared,
         shared_params={},
         individual_samples=individual,
         method="test",
         _model=model,
     )
 
+
+def _merged_reference(model, individual, shared, prop):
+    """Per galaxy and draw: ``predict_properties`` on the merged dict, one draw at a time."""
+    n_draws = next(iter(individual[0].values())).shape[0]
+    out = np.empty((len(individual), n_draws))
+    for g, own in enumerate(individual):
+        for i in range(n_draws):
+            merged = {k: v[i] for k, v in {**shared, **own}.items()}
+            out[g, i] = float(model.predict_properties(merged, names=(prop,))[prop])
+    return out
+
+
+@pytest.mark.parametrize("arm", ["no_shared", "shared_dust_tau"])
+def test_population_properties_merge_the_shared_hyperparameters(request, arm):
+    """Each galaxy's property is the model evaluated on its own block plus the shared block.
+
+    The shared hyperparameters must be merged in, or the properties silently
+    answer a different question. ``no_shared`` keeps the original arm: a model
+    with no shared parameter, where the merge is a no-op. ``shared_dust_tau``
+    puts ``dust_tau_bc`` only in ``shared_samples`` and reads ``l_dust_absorbed``,
+    which that parameter moves. Every galaxy and draw is compared with
+    ``predict_properties`` on the merged dict at rtol 1e-12.
+    """
+    if arm == "no_shared":
+        model = request.getfixturevalue("model")
+        samples = request.getfixturevalue("samples")
+        individual = [{k: v + float(g) for k, v in samples.items()} for g in range(2)]
+        shared, prop = {}, "stellar_mass"
+    else:
+        model = request.getfixturevalue("shared_tau_model")
+        individual = _shared_tau_individual()
+        shared, prop = {"dust_tau_bc": _SHARED_TAU}, "l_dust_absorbed"
+
+    pop = _population(model, shared, individual)
     assert set(pop.properties.keys()) == set(model.available_properties)
 
-    got = pop.properties["stellar_mass"]
-    assert got.shape == (2, 37)
+    got = np.asarray(pop.properties[prop])
+    n_draws = next(iter(individual[0].values())).shape[0]
+    assert got.shape == (2, n_draws)
+    np.testing.assert_allclose(got, _merged_reference(model, individual, shared, prop), rtol=1e-12)
 
-    for g in range(2):
-        ref = Posterior(
-            samples=individual[g],
-            params={},
-            method="test",
-            wall_time_s=0.0,
-            diagnostics={},
-            _model=model,
-        )
-        np.testing.assert_allclose(got[g], np.asarray(ref.properties["stellar_mass"]), rtol=1e-12)
+    if arm == "no_shared":
+        from tengri.inference.posterior import Posterior
+
+        for g in range(2):
+            ref = Posterior(
+                samples=individual[g],
+                params={},
+                method="test",
+                wall_time_s=0.0,
+                diagnostics={},
+                _model=model,
+            )
+            np.testing.assert_allclose(
+                got[g], np.asarray(ref.properties["stellar_mass"]), rtol=1e-12
+            )
+
+
+def test_shared_dust_tau_moves_the_merged_property(shared_tau_model):
+    """Shifting the shared draws changes the per-galaxy property, so the merge reaches it."""
+    individual = _shared_tau_individual()
+    base = np.asarray(
+        _population(shared_tau_model, {"dust_tau_bc": _SHARED_TAU}, individual).properties[
+            "l_dust_absorbed"
+        ]
+    )
+    shifted = np.asarray(
+        _population(shared_tau_model, {"dust_tau_bc": _SHARED_TAU + 0.5}, individual).properties[
+            "l_dust_absorbed"
+        ]
+    )
+    assert np.all(np.isfinite(base)) and np.all(np.isfinite(shifted))
+    rel = float(np.max(np.abs(shifted - base) / np.abs(base)))
+    # Measured: a relative 7.7e-5 move, far above the 1e-12 comparison tolerance.
+    assert rel > 1e-6, f"shifting the shared dust_tau_bc by +0.5 moved the property by {rel:.3e}"
 
 
 def test_population_without_individual_samples_raises_clearly(model):

@@ -561,6 +561,7 @@ xray={'type': 'simple', 'log_nh': Fixed(21.0)}  # Hydrogen column density, log10
 ```
 
 **Gotchas:**
+- `log_nh`, `alpha_ox` and `delta_alpha_ox` are AGN-side keys: a model with no AGN refuses them, so they are valid only when an `agn` block is present.
 - X-ray emission scales with star-formation rate and optionally AGN accretion rate.
 - Default calibrations assume specific normalization conventions; consult paper for details.
 - X-ray can be free or fixed like any component.

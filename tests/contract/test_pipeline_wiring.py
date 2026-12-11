@@ -63,6 +63,7 @@ import numpy as np
 import pytest
 
 from tengri import FREE, SEDModel, Uniform
+from tengri.config.exceptions import ParameterError
 
 pytestmark = pytest.mark.contract
 
@@ -249,7 +250,6 @@ def _xray_model(ssp, obs):
             "type": "yang20",
             "gamma_hmxb": Uniform(1.5, 2.5),
             "gamma_lmxb": Uniform(1.2, 2.0),
-            "E_cut": Uniform(100.0, 500.0),
         },
     )
 
@@ -407,11 +407,14 @@ def test_parameter_reaches_the_physics(responses, param, family, lo, hi):
     )
 
 
-def test_xray_e_cut_moves_the_corona_spectrum_and_not_the_xrbs(family_models):
+def test_xray_e_cut_moves_the_corona_spectrum_and_not_the_xrbs(
+    family_models, synthetic_tophat_obs
+):
     """``xray_E_cut`` is the AGN corona's cutoff (Yang+2020 Sect. 2.2.2, #2944).
 
-    With a corona it changes the published ``sed_xray``; without one (XRBs only,
-    whose cutoff is the fixed 100 keV) the same sweep changes nothing at all.
+    With a corona it changes the published ``sed_xray``. Without one (XRBs only,
+    whose cutoff is the fixed 100 keV) the grammar refuses ``xray_E_cut`` at build, so
+    the XRB-only model cannot respond to it at all.
     """
     with_corona = family_models["xray_corona"]
     base = with_corona.spec.sample(jax.random.PRNGKey(0))
@@ -422,10 +425,13 @@ def test_xray_e_cut_moves_the_corona_spectrum_and_not_the_xrbs(family_models):
     # Measured 1.4e-2 for 100 -> 500 keV; the bar leaves 10x headroom.
     assert rel_corona > 1e-3, f"corona cutoff moved sed_xray by only {rel_corona:.3e}"
 
-    xrb_only = family_models["xray"]
-    xrb_base = xrb_only.spec.sample(jax.random.PRNGKey(0))
-    rel, where = _response(xrb_only, xrb_base, "xray_E_cut", 100.0, 500.0)
-    assert rel == 0.0, f"XRB-only model responded to the corona cutoff on {where!r}"
+    with pytest.raises(ParameterError, match="read only when an AGN is in the model"):
+        _build(
+            ssp_data=_synthetic_ssp(),
+            observation=synthetic_tophat_obs,
+            sfh={"type": "const", "all_params": FREE},
+            xray={"type": "yang20", "E_cut": Uniform(100.0, 500.0)},
+        )
 
 
 # ── Declaration, which is a different claim ───────────────────────
@@ -525,11 +531,8 @@ def test_radio_include_freefree_plumbing_is_live(synthetic_tophat_obs, family_mo
         radio={
             "sf": {"type": "bell2003", "freefree": False},
             "agn": {"type": "powerlaw"},
+            # freefree is off, so T_e and alpha_ff are not read and are not written here.
             "all_params": FREE,
-            "T_e": Uniform(5000.0, 20000.0),
-            # upper end -0.05, not 0: with q_ir free up to 3.37 and T_e up to 2e4 K, a flat
-            # (alpha_ff = 0) corner would put the Bell-total synchrotron below zero (#2590)
-            "alpha_ff": Uniform(-0.3, -0.05),
         },
     )
 
