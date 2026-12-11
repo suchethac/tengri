@@ -167,6 +167,8 @@ def _build_prediction(
     _threaded_lums = None
     feature_state = None
     if threaded:
+        # ``threaded`` implies both; the assert narrows them for the type checker.
+        assert threaded_impl is not None and jit_inputs is not None
         kernel_args = (
             params,
             jit_inputs["fixed_values"],
@@ -237,6 +239,9 @@ def _build_prediction(
     if needs_line_lums and _threaded_lums is not None:
         prediction["log_line_lums_attenuated"] = _threaded_lums
     elif needs_line_lums:
+        # Not threaded, so ``needs_state`` holds (it includes ``needs_line_lums``) and the
+        # state was computed above.
+        assert feature_state is not None
         derived = feature_state.derived
         prediction["log_line_lums_attenuated"] = derived.get(
             "log_line_lums_attenuated", derived["log_line_lums"]
