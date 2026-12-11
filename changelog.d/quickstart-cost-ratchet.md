@@ -1,0 +1,2 @@
+Changed
+- **The README quickstart's cost is ratcheted in CI.** `tools/check_lint_ratchet.py quickstart` runs the README's own listing up to its `Fitter` and holds four load-independent numbers against `tools/quickstart_cost_baseline.txt`: FLOPs of the fit model's forward, FLOPs of the fit objective's value and gradient, gradients per default `mcmc_hmc` run, and XLA compiles during `Fitter` construction. A rise fails; a fall fails as stale until the baseline is updated.

@@ -1255,6 +1255,11 @@ jobs:
       # locally at ~12 s of pyright wall time on 127 files.
       - run: pip install pyright
       - run: python tools/check_lint_ratchet.py pyright
+      # The README quickstart's cost, ratcheted: FLOPs of its fit-model forward and of its
+      # fit-objective gradient off the compiled program, and gradients per default mcmc_hmc
+      # run, against tools/quickstart_cost_baseline.txt. Needs the default SSP grid fetched
+      # above. The nebular table stopped serving the quickstart in #3483 with every test green.
+      - run: python tools/check_lint_ratchet.py quickstart
       - run: pytest --collect-only -q -m "" tests/ > /dev/null
       - run: pytest tests/components/sps/test_alpha_fe.py tests/components/stellar/test_stellar_skeleton.py -q --no-header
       # The `benchmark` tier: four tests that assert a wall-clock RATIO (fast path
