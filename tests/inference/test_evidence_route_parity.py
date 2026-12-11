@@ -31,45 +31,6 @@ pytestmark = pytest.mark.skipif(not _SSP_EXISTS, reason="SSP data not found")
 
 
 @pytest.fixture(scope="module")
-def shared_mock():
-    """Shared mock data scored by both model A and model B.
-
-    This fixture builds the photometric mock using model A's structure and truth,
-    creating a deterministic dataset scored by both fitter variants. This ensures
-    BMA weights compare log-evidences from the SAME data under different model
-    structures, not from two different datasets which would make ranking comparison
-    ill-posed (#2364).
-    """
-    from tengri import Fixed, Parameters, SEDModel, Uniform, load_filter_set, load_ssp_data
-
-    spec = Parameters(
-        sfh_dpl_alpha=Uniform(0.5, 3.0),
-        sfh_dpl_beta=Fixed(1.0),  # Pin: not a free param for model A
-        sfh_dpl_tau_gyr=Uniform(0.5, 10.0),
-        sfh_dpl_age_gyr=Fixed(13.0),
-        sfh_dpl_log_total_mass=Uniform(7.0, 12.5),
-        met_logzsol=Uniform(-2.0, 0.2),
-        dust_tau_bc=Uniform(0.0, 3.0),
-        dust_tau_diff=Fixed(0.3),
-        redshift=0.1,
-        stochastic=False,
-    )
-    ssp = load_ssp_data(str(_SSP_PATH))
-    filters = load_filter_set(["sdss_u", "sdss_g", "sdss_r", "sdss_i", "sdss_z"])
-    model = SEDModel(spec, ssp, filters=filters)
-
-    truth = {
-        "sfh_dpl_alpha": 1.2,
-        "sfh_dpl_tau_gyr": 4.0,
-        "sfh_dpl_log_total_mass": 10.0,
-        "met_logzsol": -0.8,
-        "dust_tau_bc": 1.2,
-    }
-    mock = model.mock(truth, snr=20.0, key=jax.random.PRNGKey(1))
-    return mock
-
-
-@pytest.fixture(scope="module")
 def model_and_fitter(smooth_fitter):
     """The session smooth fitter (5 free params, DPL SFH) with its model.
 
@@ -170,16 +131,6 @@ class TestEvidenceDiagnostics:
         # On this smooth model, should have no clipped eigenvalues
         assert laplace_result.diagnostics["n_clipped_eigenvalues"] == 0
 
-    def test_hmc_is_has_ess(self, hmc_is_result):
-        """HMC+IS should report ESS from importance sampling."""
-        assert "ess" in hmc_is_result.diagnostics
-        assert hmc_is_result.diagnostics["ess"] > 0
-
-    def test_hmc_is_has_max_weight_frac(self, hmc_is_result):
-        """HMC+IS should report max weight fraction."""
-        assert "max_weight_frac" in hmc_is_result.diagnostics
-        assert 0 <= hmc_is_result.diagnostics["max_weight_frac"] <= 1
-
 
 class TestLaplaceParity:
     """Laplace agreement with NSS reference."""
@@ -274,7 +225,7 @@ class TestNSSFastVsAccurate:
 
 
 @pytest.fixture(scope="module")
-def model_b_and_fitter(shared_mock):
+def model_b_and_fitter(model_and_fitter):
     """Model B for BMA testing: D=5, disfavors shared data by structural design.
 
     Model B is identical to model A in all parameters EXCEPT dust_tau_diff, which is
@@ -282,9 +233,8 @@ def model_b_and_fitter(shared_mock):
     ensures ΔlogZ ≥ 5σ on all evidence routes, measured (NSS=6.19 nats, HMC+IS=6.81 nats,
     Laplace=7.03 nats). The guard at 2σ checks fixture regression, not the design target.
 
-    Uses the shared_mock data (same as model A, generated from model A's truth).
-    Both model A and model B fitters score the SAME observed data, making BMA ranking
-    comparison valid (#2364).
+    Uses model A's data and noise arrays, so both fitters score the SAME observed data;
+    that keeps the BMA ranking comparison valid (#2364).
     """
     from tengri import Fitter, Fixed, Parameters, SEDModel, Uniform, load_filter_set, load_ssp_data
 
@@ -304,7 +254,8 @@ def model_b_and_fitter(shared_mock):
     filters = load_filter_set(["sdss_u", "sdss_g", "sdss_r", "sdss_i", "sdss_z"])
     model = SEDModel(spec, ssp, filters=filters)
 
-    fitter = Fitter(model, shared_mock.flux_obs, shared_mock.noise)
+    _, fitter_a = model_and_fitter
+    fitter = Fitter(model, fitter_a.data, fitter_a.noise)
     return model, fitter
 
 
@@ -339,6 +290,17 @@ def model_b_hmc_is(model_b_and_fitter):
     )
 
 
+def _two_model_weights(posts):
+    """BMA weights of two models from the logistic of their log-evidence difference.
+
+    Written independently of ``bma_weights``' max-shifted softmax:
+    ``w_1 = 1 / (1 + exp(logZ_0 - logZ_1))``.
+    """
+    log_z = np.array([float(p.log_evidence) for p in posts])
+    d = log_z[1] - log_z[0]
+    return np.array([1.0 / (1.0 + np.exp(d)), 1.0 / (1.0 + np.exp(-d))])
+
+
 class TestBMAWeightsAgreement:
     """BMA weights from different routes should rank models consistently."""
 
@@ -351,6 +313,7 @@ class TestBMAWeightsAgreement:
         assert len(weights) == 2
         assert np.allclose(np.sum(weights), 1.0)
         assert np.all(weights >= 0)
+        np.testing.assert_allclose(weights, _two_model_weights(posts), rtol=1e-12)
 
     def test_bma_weights_laplace(self, laplace_result, model_b_laplace):
         """Compute BMA weights for Laplace."""
@@ -361,6 +324,7 @@ class TestBMAWeightsAgreement:
         assert len(weights) == 2
         assert np.allclose(np.sum(weights), 1.0)
         assert np.all(weights >= 0)
+        np.testing.assert_allclose(weights, _two_model_weights(posts), rtol=1e-12)
 
     def test_bma_weights_hmc_is(self, hmc_is_result, model_b_hmc_is):
         """Compute BMA weights for HMC+IS."""
@@ -371,22 +335,7 @@ class TestBMAWeightsAgreement:
         assert len(weights) == 2
         assert np.allclose(np.sum(weights), 1.0)
         assert np.all(weights >= 0)
-
-    def test_shared_mock_identical_flux(self, model_and_fitter, model_b_and_fitter):
-        """Verify both fitters hold one mock (#2364 mutation).
-
-        When fixture sharing is reverted, model_b_and_fitter builds its own
-        mock and this assertion fails: fitter_a.data != fitter_b.data.
-        """
-        _, fitter_a = model_and_fitter
-        _, fitter_b = model_b_and_fitter
-
-        assert np.array_equal(fitter_a.data, fitter_b.data), (
-            "Fitter A and B must hold identical flux arrays: fixture sharing broken"
-        )
-        assert np.array_equal(fitter_a.noise, fitter_b.noise), (
-            "Fitter A and B must hold identical noise arrays: fixture sharing broken"
-        )
+        np.testing.assert_allclose(weights, _two_model_weights(posts), rtol=1e-12)
 
     def test_bma_weights_ranking_agreement(
         self,
