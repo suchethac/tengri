@@ -3323,7 +3323,11 @@ def _agn_in_build(agn_model: object) -> bool:
     """Whether the build carries an AGN, from its ``agn_model`` selection.
 
     ``None`` (no ``agn`` group, or ``agn={'type': 'none'}``) is "no AGN"; anything
-    else names a model. Same test :func:`agn_active_param_set` applies.
+    else names a model. This is not :func:`agn_active_param_set`'s test: that function
+    returns the empty set only for a falsy model, so it does not treat ``"none"`` as no
+    AGN. A composable AGN with every block ``none`` still counts as present, and the
+    X-ray corona does read its parameters there (measured: ``xray simple`` with a bare
+    composable AGN, ``gamma_agn`` moves the SED by 50.5).
     """
     return bool(agn_model) and agn_model != "none"
 
@@ -3343,6 +3347,7 @@ def _radio_xray_wildcard_scopes(
     param_partition: dict[str, str],
     *,
     sfr_mode: str | None,
+    include_freefree: bool | None,
     xray_model: str | None,
     xray_alpha_ox_mode: str,
     agn_present: bool,
@@ -3378,9 +3383,7 @@ def _radio_xray_wildcard_scopes(
     scopes: dict[str, frozenset[str]] = {}
     radio_flat = {name for name, grp in param_partition.items() if grp == "radio"}
     if radio_flat:
-        scopes["radio"] = frozenset(
-            radio_flat & _RADIO_FLAT_PARAMS_BY_MODE.get(sfr_mode, frozenset())
-        )
+        scopes["radio"] = frozenset(radio_flat & _radio_flat_reads(sfr_mode, include_freefree))
     xray_group_params = {name for name, grp in param_partition.items() if grp == "xray"}
     if xray_group_params:
         reads = _xray_reads(xray_model, agn_present=agn_present, alpha_ox_mode=xray_alpha_ox_mode)
@@ -3404,6 +3407,7 @@ def _spec_variant_scopes(
         _radio_xray_wildcard_scopes(
             param_partition,
             sfr_mode=getattr(spec, "radio_sfr_mode", None),
+            include_freefree=getattr(spec, "radio_include_freefree", None),
             xray_model=getattr(spec, "xray_model", None),
             xray_alpha_ox_mode=getattr(spec, "xray_alpha_ox_mode", None) or "delta",
             agn_present=_agn_in_build(getattr(spec, "agn_model", None)),
@@ -3533,6 +3537,7 @@ def _wildcard_scopes(
         _radio_xray_wildcard_scopes(
             param_partition,
             sfr_mode=structural_kwargs.get("radio_sfr_mode"),
+            include_freefree=structural_kwargs.get("radio_include_freefree"),
             xray_model=getattr(structural_params, "xray_model", None)
             or structural_kwargs.get("xray_model"),
             xray_alpha_ox_mode=getattr(structural_params, "xray_alpha_ox_mode", None)
@@ -6012,19 +6017,62 @@ _RADIO_AGN_PARAMS_BY_MODEL: dict[str, frozenset[str]] = {
 _RADIO_AGN_READS_BY_MODEL: dict[str, frozenset[str]] = {
     model: names | {"radio_log_nu_cut"} for model, names in _RADIO_AGN_PARAMS_BY_MODEL.items()
 }
-#: The FLAT ``radio`` group's parameters each star-forming mode reads (``radio_q_ir``,
-#: ``radio_alpha_sf``, ``radio_T_e``, ``radio_alpha_ff``), measured with explicit priors
-#: (``radio_alpha_ff`` is Fixed by default, so only an explicit prior reaches it). Beside
-#: :data:`_RADIO_SF_PARAMS_BY_MODE`, which holds the *nested* ``radio.sf`` names
-#: (FIRRC coefficients) and is a different fact. ``none`` reads none, so it is absent.
-#: ``bell2003_split`` takes its own thermal law from ``q_ir`` and forces the free-free
-#: term off, so ``T_e`` and ``alpha_ff`` are unread there.
-_RADIO_FLAT_PARAMS_BY_MODE: dict[str, frozenset[str]] = {
-    "bell2003": frozenset({"radio_q_ir", "radio_alpha_sf", "radio_T_e", "radio_alpha_ff"}),
+#: The FLAT ``radio`` group's parameters each star-forming mode reads through its own
+#: FIRRC term (``radio_q_ir``, ``radio_alpha_sf``), measured with explicit priors on
+#: HEAD (2026-12-11, $JOB/tmp/fix3750/measure.py). Beside :data:`_RADIO_SF_PARAMS_BY_MODE`,
+#: which holds the *nested* ``radio.sf`` names (FIRRC coefficients) and is a different fact.
+#: ``bell2003_split`` reads ``q_ir`` alone: its thermal law is the split's own.
+#: The free-free pair ``radio_T_e`` / ``radio_alpha_ff`` is not per mode; it is read
+#: whenever the free-free term is on (:func:`_radio_flat_reads`).
+_RADIO_FLAT_SF_PARAMS_BY_MODE: dict[str, frozenset[str]] = {
+    "bell2003": frozenset({"radio_q_ir", "radio_alpha_sf"}),
     "bell2003_split": frozenset({"radio_q_ir"}),
-    "delvecchio2021": frozenset({"radio_T_e", "radio_alpha_ff"}),
-    "mccheyne2022": frozenset({"radio_T_e", "radio_alpha_ff"}),
+    "delvecchio2021": frozenset(),
+    "mccheyne2022": frozenset(),
+    "none": frozenset(),
 }
+#: The free-free pair, read when the free-free term is on (the ``radio_freefree`` term and
+#: the thermal reference of the q-calibrated modes both take them).
+_RADIO_FLAT_FREEFREE_PARAMS: frozenset[str] = frozenset({"radio_T_e", "radio_alpha_ff"})
+
+
+def _radio_flat_reads(
+    sfr_mode: str | None, include_freefree: bool | None = None
+) -> frozenset[str]:
+    """The flat ``radio`` parameters a star-forming mode reads, with the free-free switch set.
+
+    Parameters
+    ----------
+    sfr_mode : str or None
+        The selected star-forming mode (``radio_sfr_mode``); ``None`` reads nothing.
+    include_freefree : bool or None
+        The user's ``sf.freefree`` setting, resolved as the component resolves it:
+        :class:`~tengri.components.radio.component.RadioSEDComponentConfig` maps ``None``
+        to on, except ``bell2003_split``, which forces it off.
+
+    Returns
+    -------
+    frozenset of str
+        Full ``radio_*`` names the mode reads.
+
+    Notes
+    -----
+    Through the grammar ``q_is_total`` equals the resolved ``include_freefree``
+    (``forward/component_factory.py``, the ``q_is_total=`` argument), so the thermal
+    reference and the free-free term switch together. The grammar has no key that sets
+    ``q_is_total`` on its own, so no other cell is reachable from the grammar.
+    """
+    if sfr_mode is None:
+        return frozenset()
+    from tengri.components.radio.component import RadioSEDComponentConfig
+
+    resolved = RadioSEDComponentConfig(
+        sfr_mode=sfr_mode, include_freefree=include_freefree
+    ).include_freefree
+    reads = _RADIO_FLAT_SF_PARAMS_BY_MODE.get(sfr_mode, frozenset())
+    return reads | _RADIO_FLAT_FREEFREE_PARAMS if resolved else reads
+
+
 #: X-ray corona params that only *some* models read. ``XRaySEDComponent`` picks
 #: one of two argument lists on ``config.model``: the ``lopez24`` corona passes
 #: ``alpha_irx`` (the 12um -> L_X ratio) and no ``delta_alpha_ox``; every other
@@ -7347,7 +7395,11 @@ def _laws_reading_hint(group: str, foreign: list[str]) -> str:
         return f" Models that do read the {noun}: {', '.join(models)}." if models else ""
     if group == "radio":
         wanted = _prefixed_names(foreign, "radio_")
-        modes = sorted(m for m, names in _RADIO_FLAT_PARAMS_BY_MODE.items() if wanted & names)
+        modes = sorted(
+            m
+            for m in _RADIO_FLAT_SF_PARAMS_BY_MODE
+            if wanted & _radio_flat_reads(m, include_freefree=True)
+        )
         return f" Star-forming modes that do read the {noun}: {', '.join(modes)}." if modes else ""
     if group == "xray":
         wanted = _prefixed_names(foreign, "xray_")
@@ -7577,9 +7629,16 @@ def _validate_user_keys(
                 # A user-registered subclass declares params the partition has
                 # never seen (#391); those stay accepted for the same reason
                 # they are accepted above.
-                accepted = _name_spellings(accepted_full) | _short_names_for_registered_type(
+                registered = _short_names_for_registered_type(
                     top_val.get("type") if isinstance(top_val.get("type"), str) else None
                 )
+                if top_key in ("radio", "xray"):
+                    # One rule for the radio and X-ray groups (#3750): a registered
+                    # component's declared names that the partition already owns are
+                    # governed by the variant scope, not re-admitted here. Otherwise
+                    # xray_aird's registered log_nh and gamma_agn bypass the scope.
+                    registered = registered - _name_spellings(param_partition)
+                accepted = _name_spellings(accepted_full) | registered
                 _reject_foreign_variant_keys(
                     top_key, top_val, accepted, accepted_full, param_names, structural_params
                 )
