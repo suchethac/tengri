@@ -78,9 +78,10 @@ _ENV_MAX_GB = "TENGRI_JAX_CACHE_MAX_GB"
 #: JAX does not evict unless ``jax_compilation_cache_max_size`` is set, and
 #: nothing used to set it: ``enable_persistent_cache`` accepted the argument but
 #: the auto-enable in ``tengri/__init__.py`` never passed one. Combined with
-#: ``min_compile_time_secs=0`` -- which persists every compiled kernel, per-filter
-#: micro-kernels included -- the cache grew without bound and was measured at
-#: **141 GB** on a 48 GB machine (#1507).
+#: ``min_compile_time_secs=0.05`` -- which deliberately persists every per-filter
+#: micro-kernel -- the cache grew without bound and was measured at **141 GB** on
+#: a 48 GB machine (#1507). The threshold is now 0, which writes more, smaller
+#: entries; the cap and the import-time trim bound the total.
 #:
 #: 8 GiB is comfortably more than a working set of compiled kernels while staying
 #: small next to a laptop disk. Override with ``TENGRI_JAX_CACHE_MAX_GB``; set it
