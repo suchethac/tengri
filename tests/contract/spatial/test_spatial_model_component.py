@@ -16,6 +16,8 @@ pytestmark = pytest.mark.contract
 
 
 class _DummyProfile(SpatialModelComponent):
+    """Test-only spatial profile used by the spatial-model contract tests."""
+
     name = "dummy_profile"
     parameter_prefix = "spatial_"
 
