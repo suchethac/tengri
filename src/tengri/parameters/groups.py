@@ -7398,7 +7398,7 @@ def _laws_reading_hint(group: str, foreign: list[str]) -> str:
         modes = sorted(
             m
             for m in _RADIO_FLAT_SF_PARAMS_BY_MODE
-            if wanted & _radio_flat_reads(m, include_freefree=True)
+            if wanted & _radio_flat_reads(m, include_freefree=None)
         )
         return f" Star-forming modes that do read the {noun}: {', '.join(modes)}." if modes else ""
     if group == "xray":

@@ -932,8 +932,14 @@ class TestEmptyScopeIsRefused:
 
     def test_radio_star_forming_mode_none_refuses_the_flat_wildcard(self):
         with pytest.raises(ParameterError, match="star-forming") as exc_info:
+            # sf none still reads the free-free pair (T_e, alpha_ff) while the term is on,
+            # so the flat wildcard is empty only with the free-free term off (#3750).
             _spec(
-                radio={"sf": {"type": "none"}, "agn": {"type": "powerlaw"}, "all_params": FREE},
+                radio={
+                    "sf": {"type": "none", "freefree": False},
+                    "agn": {"type": "powerlaw"},
+                    "all_params": FREE,
+                },
                 agn=_AGN_FIXTURE,
             )
         assert "'radio'" in str(exc_info.value)
