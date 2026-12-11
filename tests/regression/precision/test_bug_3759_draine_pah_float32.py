@@ -51,7 +51,7 @@ def test_float32_matches_float64(lgU):
     inside = ref > 0
     assert inside.sum() > 100
     assert (f32[inside] > 0).all(), f"{(f32[inside] == 0).sum()} in-support zeros in float32"
-    for centre in BANDS_UM:
-        band = (wave > centre * 1e4 / 1.2) & (wave < centre * 1e4 * 1.2)
+    for center in BANDS_UM:
+        band = (wave > center * 1e4 / 1.2) & (wave < center * 1e4 * 1.2)
         a, b = ref[band].sum(), f32[band].sum()
-        np.testing.assert_allclose(b, a, rtol=1e-4, err_msg=f"{centre} um band")
+        np.testing.assert_allclose(b, a, rtol=1e-4, err_msg=f"{center} um band")
