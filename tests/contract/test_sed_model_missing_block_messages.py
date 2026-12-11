@@ -127,3 +127,20 @@ def test_named_cue_configuration_gives_line_fluxes(ssp):
     assert flux.shape == (1,)
     assert np.isfinite(flux).all()
     assert flux[0] > 0.0
+
+
+class _UserLikelihood:
+    """A user-supplied likelihood: the library hands it the prediction, never a split."""
+
+    name = "user_supplied"
+
+    def log_prob(self, prediction):  # pragma: no cover - construction only
+        return 0.0
+
+
+def test_joint_user_likelihood_owns_data_layout(ssp):
+    """A user likelihood on a joint model is not held to the built-in phot+spec layout."""
+    model = _joint_model(ssp)
+    data = np.ones(len(_BANDS))
+    fitter = Fitter(model, data=data, noise=data, likelihood=_UserLikelihood(), approx=None)
+    assert fitter.data_type == "joint"
