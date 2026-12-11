@@ -156,7 +156,8 @@ def _make_ssp() -> SSPData:
         * (1.0 + 0.15 * (ages_gyr - ages_gyr.mean()))[None, :, None]
         * (1.0 + 0.10 * (lgmet - lgmet.mean()))[:, None, None]
     )
-    flux = jnp.abs(flux) + 1e-12
+    # L/M 3.20e19 -> 1.78 Lsun/Msun at 1 Gyr, solar Z (real grid fsps_prsc_miles_chabrier)
+    flux = (jnp.abs(flux) + 1e-12) * 5.56e-20
     return SSPData(ssp_wave=wave, ssp_flux=flux, ssp_lg_age_gyr=ages_gyr, ssp_lgmet=lgmet)
 
 

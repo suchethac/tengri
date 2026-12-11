@@ -556,7 +556,8 @@ def synthetic_ssp():
     wave = jnp.linspace(3000.0, 10000.0, n_wave)
     ages_gyr = jnp.linspace(-1.0, 1.14, n_age)
     key = jax.random.PRNGKey(123)
-    flux = jnp.abs(jax.random.normal(key, (n_met, n_age, n_wave))) * 1e-3 + 1e-5
+    # L/M 5.36e11 -> 1.78 Lsun/Msun at 1 Gyr, solar Z (real grid fsps_prsc_miles_chabrier)
+    flux = (jnp.abs(jax.random.normal(key, (n_met, n_age, n_wave))) * 1e-3 + 1e-5) * 3.32e-12
     lgmet = jnp.array([-1.5, -0.5, 0.0]) + LOG10_ZSUN
     return SSPData(ssp_wave=wave, ssp_flux=flux, ssp_lg_age_gyr=ages_gyr, ssp_lgmet=lgmet)
 
@@ -592,7 +593,8 @@ def synthetic_ssp_wide():
         * (1.0 + 0.15 * (ages_gyr - ages_gyr.mean()))[None, :, None]
         * (1.0 + 0.10 * (lgmet - lgmet.mean()))[:, None, None]
     )
-    flux = jnp.abs(flux) + 1e-12
+    # L/M 3.20e19 -> 1.78 Lsun/Msun at 1 Gyr, solar Z (real grid fsps_prsc_miles_chabrier)
+    flux = (jnp.abs(flux) + 1e-12) * 5.56e-20
     return SSPData(ssp_wave=wave, ssp_flux=flux, ssp_lg_age_gyr=ages_gyr, ssp_lgmet=lgmet)
 
 
