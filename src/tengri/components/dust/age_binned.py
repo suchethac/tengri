@@ -810,6 +810,14 @@ class AgeBinnedDustComponent(TemplateThreading):
         _sed_neb = state.derived.get("sed_nebular")
         sed_neb = jnp.zeros_like(wave) if _sed_neb is None else jnp.asarray(_sed_neb)
         sed_neb_attenuated = sed_neb * transmission_neb
+        # Build mode (Cue keep_age_axis): the stellar total and the energy balance take the
+        # age sum (one screen for every age); the published sed_nebular keeps the axis.
+        sed_neb_total = jnp.sum(sed_neb, axis=0) if sed_neb.ndim > 1 else sed_neb
+        sed_neb_att_total = (
+            jnp.sum(sed_neb_attenuated, axis=0)
+            if sed_neb_attenuated.ndim > 1
+            else sed_neb_attenuated
+        )
 
         _line_waves = state.derived.get("line_waves")
         _log_line_lums = state.derived.get("log_line_lums")
@@ -831,8 +839,8 @@ class AgeBinnedDustComponent(TemplateThreading):
             non_stellar_pre_dust = jnp.zeros_like(wave)
         else:
             non_stellar_pre_dust = state.sed_intrinsic - sed_intrinsic_stellar
-        non_stellar_other = non_stellar_pre_dust - sed_neb
-        sed_total = non_stellar_other + sed_neb_attenuated + sed_attenuated
+        non_stellar_other = non_stellar_pre_dust - sed_neb_total
+        sed_total = non_stellar_other + sed_neb_att_total + sed_attenuated
 
         # ── 5. Energy balance: integral of (intrinsic - attenuated) dν ───
         # Mirrors two_component's exact-path integral: stellar + nebular
@@ -846,8 +854,8 @@ class AgeBinnedDustComponent(TemplateThreading):
 
         _eb_cutoff = None if self.config.lyc_in_energy_balance else LYMAN_LIMIT_AA
         log_L_absorbed, _ = bolometric_absorbed_log10(
-            sed_intrinsic_stellar_eb + sed_neb,
-            sed_attenuated + sed_neb_attenuated,
+            sed_intrinsic_stellar_eb + sed_neb_total,
+            sed_attenuated + sed_neb_att_total,
             nu,
             wave=wave,
             lyman_cutoff_aa=_eb_cutoff,

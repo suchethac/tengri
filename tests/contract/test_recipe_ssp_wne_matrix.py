@@ -18,14 +18,20 @@ import pytest
 from tengri import Observation, Photometry, SEDModel, recipes
 from tengri.components.nebular.cue import CueWNESSPError
 from tengri.components.stellar.sps.dsps_wrapper import SSPData
-from tengri.config.exceptions import TengriIOError
+from tengri.config.exceptions import IonizingSegmentCoverageError, TengriIOError
 from tengri.observation.filters import load_filter_set
 from tests.contract._nonsplat_ssp import nonsplat_flux
 
 pytestmark = pytest.mark.contract
 
 
-def _make_mock_ssp_data(nebular_flag="unknown"):
+# Wavelength axis for the bare mock: a dense 50-900 A Lyman continuum joined to a coarse
+# 1000-10000 A tail, so each four-segment ionizing bin holds several points (the Cue fit
+# needs two per segment). The default axis is too coarse below 912 A.
+_DENSE_LYC_WAVE = np.concatenate([np.linspace(50.0, 900.0, 30), np.linspace(1000.0, 10000.0, 91)])
+
+
+def _make_mock_ssp_data(nebular_flag="unknown", ssp_wave=None):
     """Create a minimal mock SSPData for testing.
 
     Parameters
@@ -33,15 +39,20 @@ def _make_mock_ssp_data(nebular_flag="unknown"):
     nebular_flag : str
         One of "unknown", "bare", or "included" (wNE). Flags the SSP provenance
         without downloading or building real grids.
+    ssp_wave : ndarray, shape (n_wave,), optional
+        Ascending wavelength axis [Angstrom]. Default: 100 points from 100 to 10000 A.
 
     Returns
     -------
     SSPData
         NamedTuple with synthetic minimal grids and the specified nebular flag.
     """
-    n_met, n_age, n_wave = 5, 10, 100
+    n_met, n_age = 5, 10
+    if ssp_wave is None:
+        ssp_wave = np.linspace(100, 10000, 100)
+    n_wave = ssp_wave.size
     return SSPData(
-        ssp_wave=np.linspace(100, 10000, n_wave),
+        ssp_wave=ssp_wave,
         ssp_flux=nonsplat_flux((n_met, n_age, n_wave)) * 1e-20,  # arbitrary, not zero
         ssp_lg_age_gyr=np.linspace(-1, 1, n_age),
         ssp_lgmet=np.linspace(-2, 0, n_met),
@@ -71,7 +82,7 @@ class TestRecipeSspMatrixWithWNE:
     @pytest.fixture
     def bare_ssp(self):
         """Mock bare-stellar SSP (no nebular emission baked in)."""
-        return _make_mock_ssp_data(nebular_flag="bare")
+        return _make_mock_ssp_data(nebular_flag="bare", ssp_wave=_DENSE_LYC_WAVE)
 
     # Recipes that should build with wNE SSP (no Cue nebular backend)
     _wne_compatible: ClassVar[list[str]] = [
@@ -137,6 +148,21 @@ class TestRecipeSspMatrixWithWNE:
         assert "tengri.download_ssp('fsps_prsc_miles_chabrier')" in error_text, (
             "error must include exact copy-pasteable Python command; got:\n" + error_text
         )
+
+    def test_cue_coarse_lyman_grid_refused_at_build(self, obs):
+        """A coarse Lyman continuum is refused at build with the segments and counts named.
+
+        The default mock axis has 2, 1, 2 and 4 points in the four ionizing segments; the
+        refusal must name them and point at a densely sampled SSP.
+        """
+        coarse = _make_mock_ssp_data(nebular_flag="bare")
+        with pytest.raises(IonizingSegmentCoverageError) as excinfo:
+            SEDModel.build(ssp_data=coarse, observation=obs, **recipes.star_forming_photometry())
+        message = str(excinfo.value)
+        assert "1-228, 228-353, 353-504, 504-912 A" in message
+        assert "[2, 1, 2, 4]" in message
+        assert "fsps_mist_c3k_a_chabrier" in message
+        assert "fsps_prsc_miles_chabrier" in message
 
     def test_cue_recipes_build_on_bare_ssp(self, obs, bare_ssp):
         """Recipes with Cue backend should build on bare-stellar SSP.

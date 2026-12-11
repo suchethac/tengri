@@ -3001,6 +3001,25 @@ def _agn_lbol_probe_key(spec, ssp_data, *, forward_dtype, csp_integration, agn_c
     return content, str(jax.dtypes.canonicalize_dtype(jnp.dtype(forward_dtype)))
 
 
+_AGN_LBOL_PROBE_SUSPENDED = [False]
+
+
+@contextlib.contextmanager
+def agn_lbol_probe_suspended():
+    """Skip the ``agn_log_lbol`` flat-direction probe while a tabulated-SFH twin is built.
+
+    The probe evaluates the model's own SFH at construction, and a ``table`` SFH has no
+    runtime arrays until its caller attaches them. The twin is the caller's model with the
+    SFH swapped, so the caller has already run the same AGN block's probe.
+    """
+    previous = _AGN_LBOL_PROBE_SUSPENDED[0]
+    _AGN_LBOL_PROBE_SUSPENDED[0] = True
+    try:
+        yield
+    finally:
+        _AGN_LBOL_PROBE_SUSPENDED[0] = previous
+
+
 def _agn_lbol_probe_passed(key: tuple) -> bool:
     """Whether this build inherits a passed probe; refreshes the entry's age.
 
@@ -4353,7 +4372,7 @@ class SEDModel:
                 csp_integration=csp_integration,
                 agn_config=self._agn_config,
             )
-            if not _agn_lbol_probe_passed(probe_key):
+            if not _agn_lbol_probe_passed(probe_key) and not _AGN_LBOL_PROBE_SUSPENDED[0]:
                 self._check_agn_lbol_flat_direction(self.spec)
                 _remember_agn_lbol_probe(probe_key)
 
@@ -7214,18 +7233,33 @@ class SEDModel:
                     "z_range=None, or build with WavePrecomp for a tabulated range"
                 )
             approx = self.approx_configs or None
-        return SEDModel(
-            self.spec,
-            self.ssp_data,
-            observation=self.observation,
-            forward_dtype=str(self._forward_dtype),
-            csp_integration=str(self._csp_integration),
-            wave_chunk_size=self._wave_chunk_size,
-            agn_config=self._agn_config,
-            compile=str(self._compile_mode),
-            approx=approx,
-            z_runtime=True,
-        )
+
+        def _build(approx_policy):
+            return SEDModel(
+                self.spec,
+                self.ssp_data,
+                observation=self.observation,
+                forward_dtype=str(self._forward_dtype),
+                csp_integration=str(self._csp_integration),
+                wave_chunk_size=self._wave_chunk_size,
+                agn_config=self._agn_config,
+                compile=str(self._compile_mode),
+                approx=approx_policy,
+                z_runtime=True,
+            )
+
+        try:
+            return _build(approx)
+        except PrecomputeRefusal as refusal:
+            # A FeaturePrecomp table refuses a runtime redshift (a per-age grid reads one
+            # redshift's table at every other): the copy keeps the WavePrecomp table and the
+            # exact nebular path, and records why, as the fitter does for an explicit refusal.
+            if approx is None:
+                raise
+            kept = tuple(cfg for cfg in approx if not isinstance(cfg, FeaturePrecomp))
+            promoted = _build(kept or None)
+            promoted.record_decline("approx", "feature_precomp", str(refusal))
+            return promoted
 
     def with_fixed_redshift(self, redshift):
         """Return a copy of this model built at a different Fixed redshift.
@@ -7918,6 +7952,11 @@ class SEDModel:
         static_sigma_v_kms = self._fixed_sigma_v_kms()
         if static_sigma_v_kms:
             tail = (*tail, ("spec_static_sigma_v_kms", static_sigma_v_kms))
+        # The per-age rank is the build's choice from the bound, keyed here rather than left to
+        # the factor shapes (#3573).
+        grid = getattr(self, "_nebular_grid_table", None)
+        if grid is not None and grid.per_age_rank is not None:
+            tail = (*tail, ("per_age_rank", int(grid.per_age_rank)))
         signature = derive_key(
             self,
             SIGNATURE_POLICY,
@@ -8876,6 +8915,17 @@ class SEDModel:
                 )
         return sigma[indices].astype(np.float64)
 
+    def _lines_served_state_free(self) -> bool:
+        """True when the attached nebular grid tabulates lines, so no forward state is needed.
+
+        The grid holds at least one line wavelength. :meth:`predict_line_fluxes` reads it
+        in place of ``predict_state`` when this holds, and the likelihood builder
+        (``inference/_prediction.py``) applies the same rule to skip the full forward.
+        A photometry-only attachment tabulates no lines and returns False.
+        """
+        grid = getattr(self, "_nebular_grid_table", None)
+        return grid is not None and grid.wavelengths.shape[0] > 0
+
     def predict_line_fluxes(
         self,
         params,
@@ -9050,7 +9100,7 @@ class SEDModel:
         # the requested targets is unaffected: matching against a shorter but
         # non-empty candidate list already reaches the ``tolerance_aa`` guard
         # below, which is the existing, correct refusal for that case.
-        grid_has_lines = grid is not None and grid.wavelengths.shape[0] > 0
+        grid_has_lines = self._lines_served_state_free()
         # Lazily merged the FIRST time either branch below actually needs it.
         # ``params_are_resolved=True`` (a build-time probe's own ``params`` is
         # already the merged dict, including a deliberately overridden Fixed
@@ -9107,6 +9157,19 @@ class SEDModel:
                 log_nion = self._compute_log_nion(params, fixed_values=fixed_values)
                 log_nion = jnp.squeeze(log_nion) if jnp.ndim(log_nion) else log_nion
             log_nion = reconstruction_amplitude_log10(log_nion, full_params)
+            # A per-age table is read through the history-weighted window of each point; its
+            # shares are the stellar ionizing cube's, so the forward is run only to get them.
+            shares = None
+            if grid.per_age_log_line_per_qh is not None:
+                from tengri.components.nebular.nebular_grid_per_age_read import (
+                    per_age_log_shares,
+                )
+
+                if state is not None:
+                    cube, wave_ion = state.derived["lnu_age_ion"], state.derived["ssp_wave_ion"]
+                else:
+                    cube, wave_ion = self._per_age_ionizing_cube(params, fixed_values)
+                shares = per_age_log_shares(cube, wave_ion)
             all_waves = jnp.asarray(grid.wavelengths)
             catalog_np = np.asarray(grid.wavelengths)
             # Both lookups (HII and DIG) go through the log10 form: the
@@ -9119,8 +9182,10 @@ class SEDModel:
             # JAX array here (never a Python literal), so the zero-fraction
             # short-circuit never fires on this path -- both lookups always
             # run, even at the declared ``Fixed(0.0)`` default (#2262).
+            from tengri.components.nebular.nebular_grid_per_age_read import LINES, grid_reader
+
             log_all_lums = mix_dig_grid_reconstruction(
-                reconstruct_nebular_line_log_lums,
+                grid_reader(reconstruct_nebular_line_log_lums, shares, fields=frozenset({LINES})),
                 log_nion,
                 full_params,
                 grid,
@@ -9157,7 +9222,12 @@ class SEDModel:
             # overflow has a way round (#1859); prefer it and never materialize the
             # linear form. See the ``log_all_lums`` note above.
             _log_lums = state.derived.get("log_line_lums")
-            if _log_lums is not None:
+            # Build mode (Cue keep_age_axis): the per-age log keeps the axis in float32
+            # (#3573); the published 1-D log is the age sum and cannot.
+            _log_per_age = state.derived.get("log_line_lums_per_age")
+            if _log_per_age is not None and jnp.ndim(all_lums) == 2:
+                log_all_lums = jnp.asarray(_log_per_age)
+            elif _log_lums is not None and jnp.ndim(all_lums) == 1:
                 log_all_lums = jnp.asarray(_log_lums)
 
         # Dust-redden the lines at their wavelengths. Reads the catalog the dust
@@ -9277,8 +9347,8 @@ class SEDModel:
                         f"Pass tolerance_aa=None to disable, or pick a backend "
                         f"that publishes the missing line(s)."
                     )
-            selected_lums = None if all_lums is None else all_lums[indices]
-            selected_log_lums = None if log_all_lums is None else log_all_lums[indices]
+            selected_lums = None if all_lums is None else all_lums[..., indices]
+            selected_log_lums = None if log_all_lums is None else log_all_lums[..., indices]
             selected_waves = all_waves[indices]
         else:
             selected_lums = all_lums
@@ -9602,6 +9672,44 @@ class SEDModel:
             :meth:`_evaluation_params`. See :meth:`predict_line_fluxes`, the
             only caller (the grid branch's no-state fallback).
         """
+        stellar, sliced = self._stellar_sliced_params(params, fixed_values)
+        return stellar.compute_log_nion(sliced, ssp_data=self.ssp_data)
+
+    def _per_age_ionizing_cube(self, params, fixed_values=None):
+        """Per-age ionizing cube and its wavelength prefix, with no full forward.
+
+        The stellar-only twin of ``predict_state(...).derived["lnu_age_ion"]`` and
+        ``["ssp_wave_ion"]``: the per-age shares of a per-age grid need only this cube, so
+        the nebular, dust and IR chain is not run.
+
+        Parameters
+        ----------
+        params : dict
+            Free-parameter dict (same shape as :meth:`predict_line_fluxes`).
+        fixed_values : dict, optional
+            Evaluation-time fixed values, as in :meth:`_compute_log_nion`.
+
+        Returns
+        -------
+        lnu_age_ion : ndarray, shape (n_age, n_ion)
+            Per-age ionizing L_nu per formed Msun [erg/s/Hz/Msun].
+        ssp_wave_ion : ndarray, shape (n_ion,)
+            Rest-frame wavelength of the ionizing prefix [Angstrom].
+        """
+        stellar, sliced = self._stellar_sliced_params(params, fixed_values)
+        lnu_age_ion, _, wave_ion, _ = stellar.compute_age_ion_cube(sliced, ssp_data=self.ssp_data)
+        return lnu_age_ion, wave_ion
+
+    def _stellar_sliced_params(self, params, fixed_values=None):
+        """The stellar component of the chain and the params it reads, merged and sliced.
+
+        Returns
+        -------
+        stellar : StellarSEDComponent
+            The chain's stellar component.
+        sliced : dict
+            ``params`` with the spec's Fixed values and any evaluation-time values merged in.
+        """
         from tengri.components.stellar.component import StellarSEDComponent
         from tengri.forward.orchestrator import slice_params_for_component
 
@@ -9618,8 +9726,7 @@ class SEDModel:
         # same as every other exact-projector-style consumer this file routes
         # through ``_evaluation_params``.
         full_params = self._evaluation_params(params, fixed_values)
-        sliced = slice_params_for_component(stellar, full_params)
-        return stellar.compute_log_nion(sliced, ssp_data=self.ssp_data)
+        return stellar, slice_params_for_component(stellar, full_params)
 
     def predict_line_ratios(self, params, line_ratio_data, *, state=None, fixed_values=None):
         """Predict emission line ratios for a :class:`LineRatioData` set.
@@ -12377,6 +12484,14 @@ class SEDModel:
                         "log_cont_ztable_per_qh": grid.log_cont_ztable_per_qh,
                         "cont_keep": grid.cont_keep,
                         "cont_lnz": grid.cont_lnz,
+                    }
+                elif grid.per_age_log_line_per_qh is not None:
+                    # Per-age factors: the largest arrays of a table, so they enter as
+                    # arguments too (a baked constant would be recompiled and cached whole).
+                    result["nebular_grid"] = {
+                        "per_age_u": grid.per_age_u,
+                        "per_age_v": grid.per_age_v,
+                        "per_age_log_line_per_qh": grid.per_age_log_line_per_qh,
                     }
                 break
 

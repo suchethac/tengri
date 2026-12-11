@@ -48,10 +48,19 @@ def _write_tiny_ssp(path: Path, **attrs) -> Path:
     return path
 
 
-def _synthetic_ssp(nebular: str) -> SSPData:
+def _synthetic_ssp(nebular: str, *, lyman_sampled: bool = False) -> SSPData:
+    """A 50-point grid; ``lyman_sampled`` samples 100-900 A densely enough for the fit.
+
+    The ionizing-shape fit needs two points in every segment below 912 A, which the
+    default log-spaced-by-eye grid does not give.
+    """
+    if lyman_sampled:
+        wave = np.concatenate([np.linspace(100.0, 900.0, 24), np.linspace(1000.0, 20000.0, 26)])
+    else:
+        wave = np.linspace(100.0, 20000.0, 50)
     return SSPData(
-        ssp_wave=jnp.linspace(100.0, 20000.0, 50),
-        ssp_flux=jnp.full((2, 4, 50), 1e-4),
+        ssp_wave=jnp.asarray(wave),
+        ssp_flux=jnp.full((2, 4, wave.size), 1e-4),
         ssp_lg_age_gyr=jnp.linspace(-3.0, 1.0, 4),
         ssp_lgmet=jnp.array([-2.5, -1.8]),
         nebular=nebular,
@@ -156,7 +165,8 @@ def test_heuristic_stays_bypassable(monkeypatch):
         pytest.skip("cue weights not available")
     from tengri.components.nebular.cue import CueBackend, CueWNESSPError, CueWNESSPWarning
 
-    unflagged = _synthetic_ssp("bare")
+    # Lyman-sampled, so the ionizing-fit coverage check passes and the WNE heuristic trips.
+    unflagged = _synthetic_ssp("bare", lyman_sampled=True)
 
     # The arm must genuinely trip the heuristic, or the bypass below proves
     # nothing: a grid that never triggers the check passes either way.

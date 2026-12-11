@@ -108,6 +108,7 @@ def test_a_tabulated_metallicity_also_gets_a_stand_in_on_the_same_axis():
 
 
 def _build(ssp, obs, *, met_mode, approx):
+    """Cue pinned to composite: the shape-sensitive table the refusal tests exercise."""
     from tengri import DEFAULT, SEDModel
     from tengri.parameters.priors import Fixed, Uniform
 
@@ -121,6 +122,7 @@ def _build(ssp, obs, *, met_mode, approx):
             met=met,
             neb={
                 "type": "cue",
+                "ionizing_combine": "composite",
                 "all_params": Fixed(DEFAULT),
                 "logU": Uniform(-4.0, -1.0),
                 "logZ_gas": Uniform(-1.5, 0.3),

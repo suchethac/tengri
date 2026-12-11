@@ -13,10 +13,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from tengri.components.nebular.ionizing_spectrum import (
-    interpolate_ionizing_params,
-    interpolate_ionizing_seglum,
-)
+from tengri.components.nebular.ionizing_spectrum import interpolate_ionizing_params
 
 pytestmark = pytest.mark.regression_bug
 
@@ -46,16 +43,6 @@ def _params_logqion(log_z, table_i, table_q, log_age):
     return logqion
 
 
-def _seglum_component(log_z, table_s, log_age):
-    return interpolate_ionizing_seglum(
-        table_s, jnp.asarray(LG_MET), jnp.asarray(LOG_AGE), log_z, log_age
-    )[0]
-
-
-def _seglum_inputs():
-    return jnp.asarray(_table(4))
-
-
 def _interior_nodes():
     return LG_MET[1:-1]
 
@@ -67,29 +54,12 @@ def _pair(table_q, k, log_age):
     return (1 - fa) * t[k, ia] + fa * t[k, ia + 1]
 
 
-def _pair_seg(table_s, k, log_age):
-    ia = int(np.clip(np.searchsorted(LOG_AGE, log_age) - 1, 0, LOG_AGE.size - 2))
-    fa = (log_age - LOG_AGE[ia]) / (LOG_AGE[ia + 1] - LOG_AGE[ia])
-    t = np.asarray(table_s)[k, :, 0]
-    return (1 - fa) * t[ia] + fa * t[ia + 1]
-
-
-@pytest.mark.parametrize(
-    "which",
-    [
-        "params",
-        "seglum",
-    ],
-)
-def test_a_derivative_in_log_z_is_continuous_at_nodes(which):
+def test_a_derivative_in_log_z_is_continuous_at_nodes():
     table_i, table_q = _ionspec_inputs()
-    table_s = _seglum_inputs()
     log_age = 7.5
 
     def fun(z):
-        if which == "params":
-            return _params_logqion(z, table_i, table_q, log_age)
-        return _seglum_component(z, table_s, log_age)
+        return _params_logqion(z, table_i, table_q, log_age)
 
     grad = jax.jit(jax.grad(fun))
 
@@ -99,24 +69,19 @@ def test_a_derivative_in_log_z_is_continuous_at_nodes(which):
         # Relative to the slope, with an absolute floor of TOL_SLOPE: the table has a local
         # maximum at node -0.2 where the PCHIP slope is zero, so a relative test is undefined.
         assert abs(left - right) <= TOL_SLOPE * max(1.0, abs(left), abs(right)), (
-            f"{which}: slope jump at node {node}: {left} vs {right}"
+            f"slope jump at node {node}: {left} vs {right}"
         )
 
 
 @pytest.mark.parametrize("log_age", [6.0, 7.5, 9.0])
 def test_b_node_exact_values(log_age):
     table_i, table_q = _ionspec_inputs()
-    table_s = _seglum_inputs()
     for k, node in enumerate(LG_MET):
         ion, logq = interpolate_ionizing_params(
             table_i, table_q, jnp.asarray(LG_MET), jnp.asarray(LOG_AGE), node, log_age
         )
-        seg = interpolate_ionizing_seglum(
-            table_s, jnp.asarray(LG_MET), jnp.asarray(LOG_AGE), node, log_age
-        )
         ref_i = np.asarray(table_i)[k]
         ref_q = np.asarray(table_q)[k]
-        ref_s = np.asarray(table_s)[k]
         ia = int(np.clip(np.searchsorted(LOG_AGE, log_age) - 1, 0, LOG_AGE.size - 2))
         fa = (log_age - LOG_AGE[ia]) / (LOG_AGE[ia + 1] - LOG_AGE[ia])
         np.testing.assert_allclose(
@@ -125,14 +90,10 @@ def test_b_node_exact_values(log_age):
         np.testing.assert_allclose(
             float(logq), (1 - fa) * ref_q[ia] + fa * ref_q[ia + 1], atol=1e-12
         )
-        np.testing.assert_allclose(
-            np.asarray(seg), (1 - fa) * ref_s[ia] + fa * ref_s[ia + 1], atol=1e-12
-        )
 
 
 def test_c_monotone_cell_does_not_overshoot():
     table_i, table_q = _ionspec_inputs()
-    table_s = _seglum_inputs()
     log_age = 7.5
     lo_k, hi_k = 0, 1  # cell [-1.5, -0.8]; values rise from node 0 to node 1
     zs = np.linspace(LG_MET[lo_k], LG_MET[hi_k], 201)
@@ -143,17 +104,10 @@ def test_c_monotone_cell_does_not_overshoot():
     assert q_vals.min() >= q_lo - 1e-10
     assert q_vals.max() <= q_hi + 1e-10
 
-    s_vals = np.array([float(_seglum_component(z, table_s, log_age)) for z in zs])
-    s_lo, s_hi = _pair_seg(table_s, lo_k, log_age), _pair_seg(table_s, hi_k, log_age)
-    assert s_lo < s_hi
-    assert s_vals.min() >= s_lo - 1e-10
-    assert s_vals.max() <= s_hi + 1e-10
-
 
 @pytest.mark.parametrize("node", [-0.8, 0.4])
 def test_d_age_axis_stays_linear_at_a_node(node):
     table_i, table_q = _ionspec_inputs()
-    table_s = _seglum_inputs()
     k = int(np.argmin(np.abs(LG_MET - node)))
     _, logq = interpolate_ionizing_params(
         table_i, table_q, jnp.asarray(LG_MET), jnp.asarray(LOG_AGE), node, 7.4
@@ -161,11 +115,6 @@ def test_d_age_axis_stays_linear_at_a_node(node):
     fa = (7.4 - 7.0) / (8.0 - 7.0)
     expect_q = (1 - fa) * float(table_q[k, 1]) + fa * float(table_q[k, 2])
     assert float(logq) == pytest.approx(expect_q, abs=1e-12)
-    seg = interpolate_ionizing_seglum(
-        table_s, jnp.asarray(LG_MET), jnp.asarray(LOG_AGE), node, 7.4
-    )
-    expect_s = (1 - fa) * np.asarray(table_s)[k, 1] + fa * np.asarray(table_s)[k, 2]
-    np.testing.assert_allclose(np.asarray(seg), expect_s, atol=1e-12)
 
 
 class TestMetallicityReadRule:
@@ -337,25 +286,3 @@ class TestMetallicityReadRule:
         assert np.isfinite(float(q))
         assert float(q) == pytest.approx(float(q_tab[12, node]), rel=1e-12)
         assert np.isfinite(float(jax.grad(read_q)(log_z)))
-
-
-def test_e_seglum_sentinel_node_does_not_drag_the_read():
-    table_s = np.asarray(_seglum_inputs()).copy()
-    bad = table_s.copy()
-    bad[2, 1, :] = -99.0  # no-photon node at age row 1, between real nodes 1 and 3
-    held = table_s.copy()
-    held[2, 1, :] = held[1, 1, :]  # nearest photon node, ties to the lower node
-    for z in (-0.5, -0.1):
-        got = np.asarray(
-            interpolate_ionizing_seglum(
-                jnp.asarray(bad), jnp.asarray(LG_MET), jnp.asarray(LOG_AGE), z, 7.5
-            )
-        )
-        ref = np.asarray(
-            interpolate_ionizing_seglum(
-                jnp.asarray(held), jnp.asarray(LG_MET), jnp.asarray(LOG_AGE), z, 7.5
-            )
-        )
-        assert np.all(np.isfinite(got))
-        assert np.all(got > -99.0)
-        np.testing.assert_allclose(got, ref, rtol=1e-12)

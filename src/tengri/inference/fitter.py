@@ -47,7 +47,7 @@ import logging
 import threading
 import time
 import weakref
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from tengri.inference._backend_registry import DEFAULT_METHOD
@@ -1974,6 +1974,85 @@ def _refuse_uncovered_bands(model, data, noise, presence, data_type=None, redshi
         )
 
 
+#: Per-age table build cost, scaled by the table's cells (nodes x ages) and by its channels and
+#: lines. Two measured points on the 22 x 16 x 16 default grid with 93 ages (5632 x 93 cells):
+#: 6 bands and 138 lines, 374.8 s wall; quickstart ugriz photometry only (5 bands), about 6 s.
+#: Channels per band with K sub-bands: 2 (observed, rest) + 4K (sub-band and product), plus 2 for
+#: the energy balance. The per-channel and per-line costs below reproduce both points.
+_PER_AGE_REF_CELLS = 5632 * 93
+_PER_AGE_S_PER_CELL_CHANNEL = 6.0 / (_PER_AGE_REF_CELLS * 112)
+_PER_AGE_S_PER_CELL_LINE = (374.8 - 134 * 6.0 / 112) / (_PER_AGE_REF_CELLS * 138)
+#: Saving per Cue likelihood evaluation with the table: 11.2 ms exact against 2.7 ms (value and
+#: gradient, line case, 2026-12-11). A conservative floor for the photometry case, where the
+#: measured saving is larger (approx=None 14.7 ms, table path a few ms).
+_PER_AGE_SAVED_S_PER_EVAL = 8.5e-3
+#: Shortcut: mean gradient evaluations per NUTS draw. Verify against the measured tree depth.
+_NUTS_EVALS_PER_DRAW = 8
+#: Shortcut: value-and-gradient evaluations per L-BFGS iteration, including line search.
+_MAP_EVALS_PER_STEP = 2
+
+
+def _is_per_age_cue(model) -> bool:
+    """Whether the model's nebular component is Cue in ``per_age`` mode."""
+    from tengri.components.nebular.nebular_grid_precompute import _nebular_component
+
+    backend = getattr(_nebular_component(model), "backend", None)
+    return getattr(backend, "ionizing_combine", None) == "per_age"
+
+
+def _per_age_build_seconds(model) -> float:
+    """Estimated wall time of the per-age table on this model, from its cells and channels.
+
+    Cells are the default grid's nodes (metallicity nodes x 16 x 16) times the SSP ages. Channels
+    are 2 per band plus 4K per band for K sub-bands, plus 2 for the energy balance; lines are the
+    observation's line fluxes. K is the WavePrecomp sub-band count, 5 when none is set (the
+    calibration grid's value).
+    """
+    # shortcut: the metallicity axis is the shipped default grid's 22 nodes; a prior or an SSP
+    # with another node count is not read here. The 16 x 16 gas axes are the grid default.
+    cells = 22 * 16 * 16 * len(model.ssp_data.ssp_lg_age_gyr)
+    obs = model.observation
+    n_bands = len(obs.photometry.filters) if obs.photometry is not None else 0
+    n_lines = len(obs.line_fluxes.names) if obs.line_fluxes is not None else 0
+    k = next(
+        (getattr(c, "n_subbands", None) for c in model.approx_configs if _is_wave_precomp(c)),
+        None,
+    )
+    k = 5 if k is None else int(k)
+    n_channels = 2 * n_bands * (1 + 2 * k) + 2
+    return cells * (_PER_AGE_S_PER_CELL_CHANNEL * n_channels + _PER_AGE_S_PER_CELL_LINE * n_lines)
+
+
+def _is_wave_precomp(config) -> bool:
+    from tengri.forward.sed_model import WavePrecomp
+
+    return isinstance(config, WavePrecomp)
+
+
+def _per_age_break_even(model) -> float:
+    """Likelihood evaluations at which the table repays its build (build time / saving)."""
+    return _per_age_build_seconds(model) / _PER_AGE_SAVED_S_PER_EVAL
+
+
+def _per_age_evaluations(method: str, kwargs: Mapping) -> int:
+    """Likelihood evaluations a fit makes, from its method and settings.
+
+    MCMC: chains x (warmup + samples) x :data:`_NUTS_EVALS_PER_DRAW`. MAP: restarts x steps x
+    :data:`_MAP_EVALS_PER_STEP`. Laplace, VI and nested sampling count as zero and decline.
+    """
+    if method == "map":
+        return (
+            int(kwargs.get("n_restarts") or 1)
+            * int(kwargs.get("n_steps", 0))
+            * _MAP_EVALS_PER_STEP
+        )
+    if not method.startswith("mcmc"):
+        return 0
+    chains = int(kwargs.get("n_chains") or 1)
+    draws = int(kwargs.get("n_warmup", 0)) + int(kwargs.get("n_samples", 0))
+    return chains * draws * _NUTS_EVALS_PER_DRAW
+
+
 class Fitter:
     """Inference engine for differentiable SED fitting with flexible method dispatch.
 
@@ -2382,7 +2461,7 @@ class Fitter:
         # references this fit model. ``approx=None`` forces the exact
         # wave-grid path; an explicit config (or tuple) overrides. Spec:
         # docs/internal/specs/2026-07-15-fit-precomp-default-design.md.
-        self.model = self._resolve_fit_approx(model, approx)
+        self.model = self._resolve_fit_approx(model, approx, defer_per_age=True)
         # For the #1671 bias advisory in run(): when resolution produced a LUT
         # clone, the caller's un-resolved object is the exact reference. When
         # the caller built the LUT into the model themselves there is no exact
@@ -2553,6 +2632,8 @@ class Fitter:
         self._compilation_lock = threading.Lock()
         self._compilation_thread: threading.Thread | None = None
         self._start_background_compilation()
+        # Construction is done: a deferred table now settles on the first model read.
+        self._per_age_declined = False
 
     def __repr__(self) -> str:
         """One-line summary of how this fitter is configured."""
@@ -2870,6 +2951,12 @@ class Fitter:
         # observation also carries an index or ratio channel must stay off the
         # feature LUT, whatever route asked for it.
         if _has_line_adjacent_channel(model):
+            model.record_decline(
+                "approx",
+                "feature_precomp",
+                "FeaturePrecomp is not added: the observation carries a line-internal channel "
+                "(line ratios or spectral indices), which the LUT cannot serve",
+            )
             return model
         # Nor top up a model the LUT cannot help, but "cannot help" is channel
         # specific, and conflating the two channels is what #1770 was (see
@@ -2885,6 +2972,13 @@ class Fitter:
         # reduction, against a dust-free control that is identical to the digit
         # (251,783 either way) because the top-up has already happened there. (#2377)
         if not _feature_precomp_can_pay(model, serves_line_channel=serves_line_channel):
+            # Recorded, not silent: the fit runs exact because the table cannot pay here.
+            model.record_decline(
+                "approx",
+                "feature_precomp",
+                "FeaturePrecomp cannot pay here: its nebular grid cannot serve the requested "
+                "channel, so the fit runs the exact path",
+            )
             return model
         existing = tuple(getattr(model, "approx_configs", ()))
 
@@ -2909,7 +3003,64 @@ class Fitter:
         )
         return model if topped_up is None else topped_up
 
-    def _resolve_fit_approx(self, model: Any, approx):
+    @property
+    def model(self):
+        """The fit's model. The first read after construction settles a deferred per-age table.
+
+        Construction, ``repr`` and pickling read the stored model without settling. Inside
+        ``run()`` the flag ``_per_age_declined`` is set until the gate decides, so the gate
+        alone decides a run.
+        """
+        if getattr(self, "_per_age_deferred", False) and not getattr(
+            self, "_per_age_declined", False
+        ):
+            self._settle_per_age_table()
+        return self._model_store
+
+    @model.setter
+    def model(self, value) -> None:
+        self._model_store = value
+
+    def _settle_per_age_table(self) -> None:
+        """Attach a deferred per-age table by the ``auto`` policy, unless a run declined it.
+
+        Works on the stored model only, and clears the deferred flag first, so no property read
+        inside this method can re-enter it.
+        """
+        self._per_age_deferred = False
+        source = self._model_store
+        self._model_store = self._resolve_fit_approx(source, "auto")
+        self._pre_approx_model = source if self._model_store is not source else None
+        # The data args carry the template of the model they were built from: rebuild them
+        # from the settled model, so the loss never pairs a stale template with a new table.
+        if self._model_store is not source and hasattr(self, "_data_args"):
+            self._data_args = self._build_data_args(self._model_store)
+
+    def _decide_per_age_table(self, method: str, kwargs: Mapping) -> bool:
+        """Build the deferred per-age table when this fit's evaluations repay it; else decline.
+
+        ``kwargs`` are the run's merged settings (the method's defaults under the caller's), the
+        same mapping the sampler reads, so the count and the run agree on every default.
+        """
+        evals = _per_age_evaluations(method, kwargs)
+        need = _per_age_break_even(self._model_store)
+        if evals >= need:
+            self._per_age_declined = False
+            self._settle_per_age_table()
+            return True
+        self._per_age_declined = True
+        self._model_store.record_decline(
+            "approx",
+            "feature_precomp",
+            f"per-age table not built: this fit makes {evals} likelihood evaluations, "
+            f"below the {need:.0f} break-even (table build "
+            f"{_per_age_build_seconds(self._model_store):.1f} s at "
+            f"{_PER_AGE_SAVED_S_PER_EVAL * 1e3:.1f} ms saved per evaluation); the exact "
+            "path serves it",
+        )
+        return False
+
+    def _resolve_fit_approx(self, model: Any, approx, *, defer_per_age: bool = False):
         """Select the fit-time forward model per the ``approx`` policy.
 
         - ``"auto"`` (default): route the fit through the precompute LUT chosen
@@ -2943,7 +3094,17 @@ class Fitter:
         with_approx = getattr(model, "with_approx", None)
         if not callable(with_approx):
             return model
+        if defer_per_age and approx == "auto" and _is_per_age_cue(model):
+            # The per-age table is built eagerly, so it waits for run(), which knows the
+            # sampler's evaluation count (see _per_age_evaluations). Until then: exact.
+            self._per_age_deferred = True
+            self._per_age_declined = True  # cleared at the end of __init__
+            return model
         if isinstance(approx, str):  # "auto"
+            # A nebular grid the user attached with enable_fast_nebular is an explicit
+            # setting: auto keeps it rather than building and swapping in the default grid.
+            if getattr(model, "_nebular_grid_table", None) is not None:
+                return model
             has = getattr(model, "_has_modern_approx", None)
             if callable(has) and has():
                 # Respect the build-time approx, but do not let it suppress the
@@ -3215,7 +3376,11 @@ class Fitter:
         """
         import os
 
-        if os.environ.get("TENGRI_NO_BACKGROUND_COMPILE") or not self._target_modes:
+        if (
+            os.environ.get("TENGRI_NO_BACKGROUND_COMPILE")
+            or not self._target_modes
+            or getattr(self, "_per_age_deferred", False)
+        ):
             self._compilation_event.set()
             return
 
@@ -4593,6 +4758,10 @@ class Fitter:
 
         >>> result = fitter.run("auto")  # NUTS if D≤20, VI if D>20
         """
+        # A deferred fit's model is read only after the gate below decides it. If run() raises
+        # before the gate, the fit stays exact until the next run (fails safe, never silent).
+        if getattr(self, "_per_age_deferred", False):
+            self._per_age_declined = True
         if key is None:
             key = jax.random.PRNGKey(42)
 
@@ -4732,6 +4901,12 @@ class Fitter:
         except (ImportError, FileNotFoundError, OSError):
             # Config file unavailable or unreadable, skip defaults merge
             pass
+
+        # Per-age auto table (deferred from construction): build it only when this fit makes
+        # enough likelihood evaluations to repay the build; otherwise the exact path serves
+        # the fit and the decline is recorded with its count.
+        if getattr(self, "_per_age_deferred", False):
+            self._decide_per_age_table(method, kwargs)
 
         # Strip any stale vi_flavor kwarg that callers may pass (no longer used)
         kwargs.pop("vi_flavor", None)

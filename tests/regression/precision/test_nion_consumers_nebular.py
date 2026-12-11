@@ -131,7 +131,12 @@ def test_reconstruct_nebular_phot_f64_parity_log_vs_linear():
     pow10(log_nion) * (10.0**log_ppq) at rtol=1e-12.
     """
     m = _wave_model(
-        {"type": "cue", "all_params": Fixed(DEFAULT), "logU": Uniform(-4.0, -1.0)},
+        {
+            "type": "cue",
+            "ionizing_combine": "composite",
+            "all_params": Fixed(DEFAULT),
+            "logU": Uniform(-4.0, -1.0),
+        },
         sfh_wild=Fixed(DEFAULT),
     )
     table = precompute_nebular_grid(m, _line_data().wavelengths, n_grid=14)
@@ -186,7 +191,12 @@ def test_reconstruct_nebular_phot_pure_f32_finiteness():
     - The linear reference pow10(f32 56) * (10**log_ppq) is inf
     """
     m = _wave_model(
-        {"type": "cue", "all_params": Fixed(DEFAULT), "logU": Uniform(-4.0, -1.0)},
+        {
+            "type": "cue",
+            "ionizing_combine": "composite",
+            "all_params": Fixed(DEFAULT),
+            "logU": Uniform(-4.0, -1.0),
+        },
         sfh_wild=Fixed(DEFAULT),
     )
 

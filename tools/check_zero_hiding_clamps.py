@@ -264,7 +264,10 @@ from collections.abc import Sequence
 #: only for an empty filter. Both divisions are written inline so this inventory sees them.
 #: 75 -> 74 with one band projection: emitters that normalized a band integral themselves now
 #: call it, so their clamped divisions are gone.
-EXPECTED_SITES = 72
+#: 74 -> 75 (#3573, Cue box check): ``_warn_if_shape_outside_trained_box`` (``components/nebular/
+#: cue.py``) forms each metallicity row's Q_H share, ``q / np.maximum(q.sum(...), tiny)``. A zero
+#: is legitimate there: a row with no ionizing photons has all-zero shares, so no age is flagged.
+EXPECTED_SITES = 73
 
 SRC = pathlib.Path(__file__).resolve().parent.parent / "src" / "tengri"
 

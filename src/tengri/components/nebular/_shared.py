@@ -232,6 +232,12 @@ def render_nebular_lines(
     :data:`LINE_WINDOW_NODES` cells, or on the whole grid when its 9-sigma span is wider.
     Light beyond the ends of the grid is not rendered.
     """
+    if jnp.ndim(line_luminosities) == 2:  # a leading per-age axis (Cue keep_age_axis)
+        return jax.vmap(
+            lambda lum: render_nebular_lines(
+                line_wavelengths, lum, obs_wavelengths, line_sigma_kms
+            )
+        )(line_luminosities)
     if callable(line_sigma_kms):
         line_sigma_kms, delta_v_kms = line_sigma_kms(line_wavelengths)
         line_wavelengths = line_wavelengths * (1.0 + delta_v_kms / _C_KM_S)
@@ -301,6 +307,12 @@ def interp_continuum_with_freefree_tail(
     - Above the last node: power-law tail with nu ∝ 1/λ giving
       L_ν(λ) = edge_lum × (edge_λ / λ)^α_ν, which for α_ν = -0.1 rises as λ^0.1.
     """
+    if jnp.ndim(cont_lum) == 2:  # a leading per-age axis (Cue keep_age_axis)
+        return jax.vmap(
+            lambda lum: interp_continuum_with_freefree_tail(
+                wave, cont_wave, lum, alpha_nu=alpha_nu
+            )
+        )(cont_lum)
     # Interpolate on the tabulated grid
     inside = jnp.interp(wave, cont_wave, cont_lum, left=0.0, right=0.0)
 
@@ -450,7 +462,7 @@ def apply_lya_escape(
 
     # Scale Lyα only by neb_fesc_lya, after k_factor was already applied
     lya_scale = neb_fesc_lya
-    return line_lum.at[lya_idx].multiply(lya_scale)
+    return line_lum.at[..., lya_idx].multiply(lya_scale)
 
 
 @jax.jit
@@ -1387,7 +1399,7 @@ class NebularBackendDefaults:
         """Extra keywords for the discrete line-catalog call (none by default)."""
         return {}
 
-    def extra_derived(self, common: dict, params) -> dict:
+    def extra_derived(self, common: dict, params, state, *, clamped_share=None) -> dict:
         """Derived keys published beyond ``sed_nebular`` and the line catalog (none by default)."""
         return {}
 

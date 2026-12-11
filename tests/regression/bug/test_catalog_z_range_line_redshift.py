@@ -149,7 +149,8 @@ def _build_model(ssp, obs, z, approx):
     Cue nebular backend (Q_H-linear, required for ``FeaturePrecomp``'s per-Q_H
     grid). ``met_logzsol`` is Fixed (not a grid axis) so ``FeaturePrecomp``'s
     grid stays 2-D (``neb_logU`` x ``neb_logZ_gas``) and small ``n_grid`` builds
-    run in well under a second.
+    run in well under a second. The composite combine is pinned: the per-age grid refuses
+    a runtime redshift (PrecomputeRefusal), and these tests exercise the redshift path.
     """
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -161,6 +162,7 @@ def _build_model(ssp, obs, z, approx):
             met={"logzsol": Fixed(0.0)},
             neb={
                 "type": "cue",
+                "ionizing_combine": "composite",
                 "all_params": Fixed(DEFAULT),
                 "logU": Uniform(-4.0, -1.0),
                 "logZ_gas": Uniform(-1.5, 0.3),

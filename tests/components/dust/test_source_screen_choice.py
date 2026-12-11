@@ -435,7 +435,8 @@ def test_fast_nebular_fallback_honors_nebular_screen():
                     "tau_diff": Uniform(0.1, 3.0),
                     "nebular_screen": nebular_screen,
                 },
-                neb={"type": "cue", "all_params": F(DEFAULT)},
+                # Composite: the per-age grid is approximate (~2e-7), not the 1e-10 identity here.
+                neb={"type": "cue", "ionizing_combine": "composite", "all_params": F(DEFAULT)},
                 redshift=F(0.05),
             )
 
