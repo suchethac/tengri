@@ -133,9 +133,14 @@ def test_traced_program_holds_no_ssp_sized_constant(posteriors, monkeypatch, ent
     else:
         jaxpr = jax.make_jaxpr(lambda b, sh: jax.vmap(fn, in_axes=(0, None))(b, sh))(batch, shared)
     ssp_nbytes = np.asarray(model.ssp_data.ssp_flux).nbytes
-    big = [int(np.asarray(c).nbytes) for c in _all_consts(jaxpr)]
-    big = [n for n in big if n >= ssp_nbytes]
-    assert big == [], f"constants at or above the SSP cube size ({ssp_nbytes} B): {big}"
+    sizes = [int(np.asarray(c).nbytes) for c in _all_consts(jaxpr)]
+    largest = max(sizes, default=0)
+    # The largest constant that remains is reported, so a later regression shows its size.
+    print(f"largest remaining constant ({entry}): {largest} B; SSP cube {ssp_nbytes} B")
+    big = [n for n in sizes if n >= ssp_nbytes]
+    assert big == [], (
+        f"constants at or above the SSP cube size ({ssp_nbytes} B): {big}; largest {largest} B"
+    )
 
 
 def test_property_values_match_direct_model_call(posteriors):
