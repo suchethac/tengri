@@ -104,7 +104,7 @@ class TestHMCISQualityMetrics:
     def test_max_weight_frac_reasonable(self, hmc_is_baseline):
         """No single draw may dominate the weight sum."""
         mwf = hmc_is_baseline.diagnostics["max_weight_frac"]
-        assert mwf <= 0.25, f"max_weight_frac = {mwf:.4f} > 0.25: estimate dominated by one draw"
+        assert mwf <= 0.1, f"max_weight_frac = {mwf:.4f} > 0.1: estimate dominated by one draw"
 
     def test_quality_warning_consistent(self, hmc_is_baseline):
         """Warning flag present exactly when a quality threshold is crossed."""
