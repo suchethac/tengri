@@ -43,7 +43,9 @@ the fit model's ``predict_photometry``, the FLOPs of the value and gradient of t
 objective, both read off the compiled program, and the gradients a default ``mcmc_hmc``
 run takes, ``(n_warmup + n_samples) * n_leapfrog_steps * n_chains`` from the signature of
 ``run_hmc``. The nebular table stopped serving the quickstart in #3483 and the gradient
-went from 32 M to 222 M FLOPs with every test green; a rise here fails. The FLOP counts
+went from 32 M to 222 M FLOPs with every test green; a rise here fails. XLA counts both
+branches of a ``lax.cond``, so each FLOP figure is an upper bound on the work a call
+executes and not a measure of its wall time. The FLOP counts
 are XLA's for one platform and jax version, so the baseline is the Linux CI count and
 is updated from the numbers a CI run prints, never from a macOS run. It needs the
 package and the default SSP grid, so it runs in the ``smoke`` job.
