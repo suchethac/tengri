@@ -1,0 +1,2 @@
+Changed
+- **Contract tests for samplers, loaders and dust emission now check values, not only finiteness (test-only).** `run_ghmc` is tested end to end on a known Gaussian, the dense-metric check covers every applicable sampler arm, the host-only cache check walks the AST for device calls, the dust emission sweep skips only on the untracked PAHspec grid, and the float32 banded and linear-marginal checks compare against float64 at measured tolerances.
