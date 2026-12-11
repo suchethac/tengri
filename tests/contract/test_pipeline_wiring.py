@@ -249,7 +249,6 @@ def _xray_model(ssp, obs):
             "type": "yang20",
             "gamma_hmxb": Uniform(1.5, 2.5),
             "gamma_lmxb": Uniform(1.2, 2.0),
-            "E_cut": Uniform(100.0, 500.0),
         },
     )
 
@@ -525,11 +524,8 @@ def test_radio_include_freefree_plumbing_is_live(synthetic_tophat_obs, family_mo
         radio={
             "sf": {"type": "bell2003", "freefree": False},
             "agn": {"type": "powerlaw"},
+            # freefree is off, so T_e and alpha_ff are not read and are not written here.
             "all_params": FREE,
-            "T_e": Uniform(5000.0, 20000.0),
-            # upper end -0.05, not 0: with q_ir free up to 3.37 and T_e up to 2e4 K, a flat
-            # (alpha_ff = 0) corner would put the Bell-total synchrotron below zero (#2590)
-            "alpha_ff": Uniform(-0.3, -0.05),
         },
     )
 
