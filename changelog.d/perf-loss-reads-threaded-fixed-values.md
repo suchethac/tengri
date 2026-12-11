@@ -1,0 +1,2 @@
+Changed
+- **The fit loss reads its fixed values, redshift included, from the jit argument instead of a closure constant (perf).** `build_loss_fn`, `build_loglikelihood_fn` and `build_loglikelihood_unbounded_fn` use `data_args["_jit_inputs"]["fixed_values"]` when its keys match the fitter's, so the redshift grid is no longer folded into every compiled program; values, gradients and the closure fallback (models without threading, key mismatch) are unchanged.

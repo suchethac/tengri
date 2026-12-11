@@ -188,6 +188,20 @@ def _physical_params(params, data_args, fixed_values, spec):
     return spec.resolve_mirrors(merged)
 
 
+def _traced_fixed_values(data_args, closure_fixed_values):
+    """Fixed values for one trace: the jit-argument copy when it has the same keys.
+
+    A closure dict is a compile-time constant; the threaded copy in
+    ``data_args["_jit_inputs"]`` is a runtime input. Both are built from the same
+    spec and ``params_override``, so equal keys mean equal values. The key check is
+    a trace-time Python test (a traced condition could not pick a dict).
+    """
+    jit_inputs = data_args.get("_jit_inputs")
+    if jit_inputs is None or jit_inputs["fixed_values"].keys() != closure_fixed_values.keys():
+        return closure_fixed_values
+    return jit_inputs["fixed_values"]
+
+
 def _unstandardize_parameters(
     params_unbounded, spec, free_names, fixed_values, stochastic, data_args
 ):
@@ -366,7 +380,12 @@ def build_loss_fn(fitter):
     def loss_fn(params_unbounded, data_args):
         """Compute loss: -log_lik + ½ξᵀξ prior on standardized params [- extra_log_prior]."""
         params = _unstandardize_parameters(
-            params_unbounded, spec, free_names, fixed_values, stochastic, data_args
+            params_unbounded,
+            spec,
+            free_names,
+            _traced_fixed_values(data_args, fixed_values),
+            stochastic,
+            data_args,
         )
         e_lh = neg_log_lik(params, data_args)
 
@@ -585,7 +604,9 @@ def build_loglikelihood_fn(fitter):
 
     def loglikelihood_fn(free_params, data_args):
         """Compute log p(d | params), physical params, no prior."""
-        params = _physical_params(free_params, data_args, fixed_values, spec)
+        params = _physical_params(
+            free_params, data_args, _traced_fixed_values(data_args, fixed_values), spec
+        )
         return -neg_log_lik(params, data_args)
 
     return loglikelihood_fn
@@ -623,7 +644,12 @@ def build_loglikelihood_unbounded_fn(fitter):
     def loglik_unbounded(params_unbounded, data_args):
         """Compute log-likelihood after unstandardizing unbounded parameters to physical space."""
         params = _unstandardize_parameters(
-            params_unbounded, spec, free_names, fixed_values, stochastic, data_args
+            params_unbounded,
+            spec,
+            free_names,
+            _traced_fixed_values(data_args, fixed_values),
+            stochastic,
+            data_args,
         )
         return -neg_log_lik(params, data_args)
 
