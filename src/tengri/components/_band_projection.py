@@ -12,6 +12,7 @@ response, redshift and fallback, because those legitimately differ (#1738).
 from collections.abc import Callable
 
 import jax.numpy as jnp
+import numpy as np
 
 from tengri.utils.band_projection import BandSpec, project_bands
 
@@ -93,7 +94,9 @@ def project_additive_onto_photometry(
         return precomputed_phot
 
     if bands is not None:
-        return project_bands(sed, wave, bands, redshift)
+        # Registered weights only for the model's own grid; a shape check, no value read.
+        weights = bands.fixed_weights(np.shape(wave)[-1])
+        return project_bands(sed, wave, bands, redshift, weights=weights)
 
     if fallback_fn is not None:
         return fallback_fn(filter_eff_waves)

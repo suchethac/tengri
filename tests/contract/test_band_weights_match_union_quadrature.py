@@ -19,7 +19,13 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from tengri.observation.photometry import lnu_filter_integral_batch, union_quadrature_weights
+from tengri.components.lyc import LYMAN_LIMIT_AA
+from tengri.observation.photometry import (
+    _ascending_padded_filter,
+    lnu_filter_integral,
+    lnu_filter_integral_batch,
+    union_quadrature_weights,
+)
 from tengri.utils.band_projection import BandSpec, project_bands
 from tengri.utils.filter_convention import FilterConvention
 from tengri.utils.scale import representable_denominator
@@ -29,7 +35,7 @@ pytestmark = pytest.mark.contract
 N_NODES = 2000
 REDSHIFTS = (0.0, 0.05, 2.0)
 CONVENTIONS = (FilterConvention.BESSELL, FilterConvention.ENERGY)
-RTOL = 1e-12  # worst observed 1.7e-14 (white-noise SEDs, energy); smooth SEDs 8.7e-16
+RTOL = 1e-12
 
 
 def _sed_grid() -> np.ndarray:
@@ -214,3 +220,119 @@ def test_weighted_program_has_no_sort_or_while(convention):
     assert "while" not in weighted
     control = ops(lambda L: project_bands(L, wave_j, spec, z))
     assert "sort" in control
+
+
+def _edge_spec(z: float, convention: FilterConvention) -> BandSpec:
+    """Filters placed around the observed Lyman limit at redshift ``z``, gate on."""
+    edge = LYMAN_LIMIT_AA * (1.0 + z)
+    filters = [
+        np.linspace(edge * 0.97, edge * 1.03, 25),  # straddles the observed edge
+        np.array([edge - 1.0, edge, edge + 1.0]),  # 2 A wide, centered on the edge
+        np.linspace(edge * 0.985, edge * 0.995, 12),  # entirely blueward of the edge
+        np.linspace(edge * 1.005, edge * 1.02, 12),  # entirely redward of the edge
+    ]
+    trans = [_triangle(f) for f in filters]
+    return BandSpec(
+        filters=(filters, trans), convention=convention, n_subbands=None, lyc_gate=True
+    )
+
+
+def _edge_families() -> dict[str, list[np.ndarray]]:
+    """Spectra with a real step at the rest Lyman limit, smooth and white-noise."""
+    wave = _sed_grid()
+    smooth, rough = _spectra()
+    blueward = wave < LYMAN_LIMIT_AA
+    return {
+        "zero_blueward-smooth": [np.where(blueward, 0.0, s) for s in smooth[:2]],
+        "zero_blueward-rough": [np.where(blueward, 0.0, r) for r in rough[:2]],
+        "zero_redward-smooth": [np.where(blueward, s, 0.0) for s in smooth[:2]],
+        "zero_redward-rough": [np.where(blueward, r, 0.0) for r in rough[:2]],
+    }
+
+
+# Worst observed relative difference, edge variant: 4.6e-16 (white-noise SEDs, Bessel);
+# smooth SEDs 2.4e-16 to 4.1e-16 across both conventions.
+@pytest.mark.parametrize("convention", CONVENTIONS, ids=lambda c: c.value)
+def test_edge_weights_match_gated_quadrature(convention):
+    """Edge variant equals lnu_filter_integral(has_lyc_edge=True), per band, at each z.
+
+    The worst relative difference per spectrum family is reported in the assertion and
+    must be within ``RTOL``; bands whose reference is exactly 0 must be exactly 0.
+    """
+    floor = representable_denominator(1e-30)
+    wave = _sed_grid()
+    wave_j = jnp.asarray(wave)
+    worst: dict[str, float] = {}
+    for z in REDSHIFTS:
+        spec = _edge_spec(z, convention)
+        fw, ft = spec.padded()
+        matrix, den = union_quadrature_weights(wave, fw, ft, z, convention, has_lyc_edge=True)
+        bands_ref = []
+        for k in range(spec.n_filters):
+            fw_a, ft_a = _ascending_padded_filter(jnp.asarray(fw[k]), jnp.asarray(ft[k]))
+            bands_ref.append((fw_a, ft_a))
+        for family, spectra in _edge_families().items():
+            for L in spectra:
+                ref = np.array(
+                    [
+                        float(
+                            lnu_filter_integral(
+                                jnp.asarray(L),
+                                wave_j,
+                                fw_a,
+                                ft_a,
+                                z,
+                                convention,
+                                has_lyc_edge=True,
+                            )
+                        )
+                        for fw_a, ft_a in bands_ref
+                    ]
+                )
+                got = (matrix @ L) / np.maximum(den, floor)
+                zero = ref == 0.0
+                assert np.all(got[zero] == 0.0), (z, family, got[zero])
+                nonzero = ~zero
+                rel = np.abs(got[nonzero] - ref[nonzero]) / np.abs(ref[nonzero])
+                if rel.size:
+                    worst[family] = max(worst.get(family, 0.0), float(rel.max()))
+    assert max(worst.values()) <= RTOL, f"worst relative difference by family: {worst}"
+
+
+def test_edge_weights_are_bincount_sparse_around_the_edge():
+    """Each edge row touches only SED nodes bracketing its band, plus the edge's bracket."""
+    z = 0.05
+    spec = _edge_spec(z, FilterConvention.BESSELL)
+    fw, ft = spec.padded()
+    wave = _sed_grid()
+    matrix, _ = union_quadrature_weights(
+        wave, fw, ft, z, FilterConvention.BESSELL, has_lyc_edge=True
+    )
+    wave_obs = wave * (1.0 + z)
+    for k in range(spec.n_filters):
+        valid = fw[k][fw[k] > 0.0]
+        lo, hi = valid.min(), valid.max()
+        first = max(int(np.searchsorted(wave_obs, lo, side="right")) - 1, 0)
+        last = min(int(np.searchsorted(wave_obs, hi, side="left")), wave_obs.size - 1)
+        nonzero = np.flatnonzero(matrix[k])
+        if nonzero.size:
+            assert nonzero.min() >= first and nonzero.max() <= last + 1, (k, first, last)
+
+
+def test_edge_weighted_program_has_no_sort():
+    z = 0.05
+    spec = _edge_spec(z, FilterConvention.BESSELL)
+    fw, ft = spec.padded()
+    wave = _sed_grid()
+    matrix, den = union_quadrature_weights(
+        wave, fw, ft, z, FilterConvention.BESSELL, has_lyc_edge=True
+    )
+    wave_j = jnp.asarray(wave)
+    text = (
+        jax.jit(lambda L: project_bands(L, wave_j, spec, z, weights=(matrix, den)))
+        .lower(jnp.ones(wave.size))
+        .as_text()
+    )
+    ops = set(re.findall(r"stablehlo\.(\w+)", text))
+    assert "sort" not in ops
+    assert "while" not in ops

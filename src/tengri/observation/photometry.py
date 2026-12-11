@@ -18,7 +18,12 @@ import numpy as np
 # kernel here and the build-time preintegration (utils.grid_interp) share one
 # definition without a circular import. Re-exported here for back-compat.
 from tengri._cache_keys import KeyPolicy, content, derive_key
-from tengri.components.lyc import LYMAN_LIMIT_AA, edge_bracket_values, edge_interp
+from tengri.components.lyc import (
+    LYMAN_LIMIT_AA,
+    edge_bracket_values,
+    edge_interp,
+    ionizing_mask,
+)
 from tengri.parameters.resolve import require_redshift
 from tengri.units import fnu_to_ab_mag, lnu_to_fnu
 from tengri.utils.filter_convention import (
@@ -494,31 +499,63 @@ def _ascending_padded_filter_np(fw: np.ndarray, ft: np.ndarray) -> tuple[np.ndar
     return fw_asc, ft_asc
 
 
+def _sed_rows(
+    x: np.ndarray, wave_obs: np.ndarray, edge_obs: float | None
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Two-term linear map of SED node values to each query point (``edge_interp`` rows).
+
+    Returns ``(idx0, c0, idx1, c1)``: the query value is ``c0 * L[idx0] + c1 * L[idx1]``.
+    Linear interpolation with zero outside the SED range; when ``edge_obs`` is given, the
+    bracket cell straddling the edge takes the step value (``edge_interp``), a single node
+    chosen by the query's side of the edge, which depends on the grid and the edge only.
+    """
+    n = wave_obs.size
+    i = np.clip(np.searchsorted(wave_obs, x, side="right") - 1, 0, n - 2)
+    frac = (x - wave_obs[i]) / (wave_obs[i + 1] - wave_obs[i])
+    inside = ((x >= wave_obs[0]) & (x <= wave_obs[-1])).astype(np.float64)
+    idx0, c0 = i, (1.0 - frac) * inside
+    idx1, c1 = i + 1, frac * inside
+    if edge_obs is not None:
+        n_ion = int(np.sum(np.asarray(ionizing_mask(wave_obs, edge_obs)).astype(np.int32)))
+        if 0 < n_ion < n:
+            in_bracket = (x >= wave_obs[n_ion - 1]) & (x <= wave_obs[n_ion])
+            step_idx = np.where(x < edge_obs, n_ion - 1, n_ion)
+            idx0 = np.where(in_bracket, step_idx, idx0)
+            c0 = np.where(in_bracket, 1.0, c0)
+            c1 = np.where(in_bracket, 0.0, c1)
+    return idx0, c0, idx1, c1
+
+
 def union_quadrature_weights(
     wave_rest: np.ndarray,
     fw_padded: np.ndarray,
     ft_padded: np.ndarray,
     redshift: float,
     convention: FilterConvention,
+    *,
+    has_lyc_edge: bool = False,
 ) -> tuple[np.ndarray, np.ndarray]:
     r"""Linear form of :func:`lnu_filter_integral_batch` for a fixed SED grid and redshift.
 
     For a fixed grid the numerator of every band is linear in the SED nodes, so a band
     integral is one matrix-vector product. This builds that matrix by pushing linearity
     through the same steps the JAX path takes: the sorted union grid (duplicates kept), the
-    linear ``jnp.interp`` of the SED with zero extrapolation, the transmission and bandpass
-    weight, the support-masked trapezoid (its node coefficients ``q``), and the padding rule
-    of :func:`_ascending_padded_filter`. Per band :math:`k`,
+    SED interpolation (``jnp.interp``, or :func:`~tengri.components.lyc.edge_interp` with
+    the Lyman edge), the transmission and bandpass weight, the support-masked trapezoid
+    (its node coefficients ``q``), and the padding rule of :func:`_ascending_padded_filter`.
+    With the edge, the grid gains the edge pair carrying the one-sided step values
+    (:func:`~tengri.components.lyc.edge_bracket_values`), ordered by a stable argsort as the
+    JAX path does. Per band :math:`k`,
 
     .. math::
 
         \int L\,T_k w \, d\lambda \;\to\; \sum_j (q\,T_k w)_j\, (A L)_j = (W_k \cdot L),
         \qquad D_k = \sum_j q_j\,T_k w_j,
 
-    with ``A`` the interpolation matrix (two non-zeros per union node). For any ``L`` on
-    ``wave_rest``, ``(weights @ L) / maximum(denominator, tiny)`` equals
-    ``lnu_filter_integral_batch(L, ...)`` for the non-Lyman-edge branch (``has_lyc_edge=False``).
-    The Lyman-edge branch (one inserted step) is not covered.
+    with ``A`` the interpolation matrix (at most two non-zeros per union node). For any
+    ``L`` on ``wave_rest``, ``(weights @ L) / maximum(denominator, tiny)`` equals
+    ``lnu_filter_integral_batch(L, ...)`` (``has_lyc_edge=False``) or
+    ``lnu_filter_integral(L, ..., has_lyc_edge=True)`` per band (``has_lyc_edge=True``).
 
     Parameters
     ----------
@@ -528,9 +565,12 @@ def union_quadrature_weights(
         Zero-padded observed-frame filter wavelengths [Angstrom] and transmission, as
         :meth:`~tengri.utils.band_projection.BandSpec.padded` gives them.
     redshift : float
-        Source redshift; the observed grid is ``wave_rest * (1 + redshift)``.
+        Source redshift; the observed grid is ``wave_rest * (1 + redshift)`` and the edge
+        is ``LYMAN_LIMIT_AA * (1 + redshift)``.
     convention : FilterConvention
         Bandpass weight.
+    has_lyc_edge : bool, keyword-only
+        Build the Lyman-edge variant (one step at the observed Lyman limit).
 
     Returns
     -------
@@ -542,11 +582,14 @@ def union_quadrature_weights(
 
     Notes
     -----
-    **Host-side, NumPy float64.** Built once per fixed grid and redshift; no JIT.
-    Each row is non-zero only on SED nodes that bracket the filter's support.
+    **Host-side, NumPy float64.** Built once per fixed grid and redshift; no JIT. Each row
+    is non-zero only on SED nodes that bracket the filter's support (and, with the edge,
+    the two nodes of the bracket cell at the edge).
     """
     convention = FilterConvention(convention)
-    wave_obs = np.asarray(wave_rest, dtype=np.float64) * (1.0 + float(redshift))
+    z_factor = 1.0 + float(redshift)
+    wave_obs = np.asarray(wave_rest, dtype=np.float64) * z_factor
+    edge_obs = LYMAN_LIMIT_AA * z_factor if has_lyc_edge else None
     fw_all = np.asarray(fw_padded, dtype=np.float64)
     ft_all = np.asarray(ft_padded, dtype=np.float64)
     n_wave = wave_obs.size
@@ -555,24 +598,32 @@ def union_quadrature_weights(
     for k in range(fw_all.shape[0]):
         fw, ft = _ascending_padded_filter_np(fw_all[k], ft_all[k])
         grid = np.sort(np.concatenate([wave_obs, fw]))
-        # jnp.interp's linear weights onto the SED nodes; zero outside the SED range.
-        i = np.clip(np.searchsorted(wave_obs, grid, side="right") - 1, 0, n_wave - 2)
-        frac = (grid - wave_obs[i]) / (wave_obs[i + 1] - wave_obs[i])
-        in_sed = ((grid >= wave_obs[0]) & (grid <= wave_obs[-1])).astype(np.float64)
-        trans = np.interp(grid, fw, ft, left=0.0, right=0.0)
-        w = trans * filter_weight_np(grid, convention)
+        if edge_obs is None:
+            all_x, queries = grid, grid
+        else:
+            # JAX: the edge pair (y_a just below the edge, y_b at it) is appended, then the
+            # whole grid is ordered by a stable argsort.
+            below = np.nextafter(edge_obs, -np.inf)
+            all_x = np.concatenate([grid, [edge_obs, edge_obs]])
+            queries = np.concatenate([grid, [below, edge_obs]])
+        idx0, c0, idx1, c1 = _sed_rows(queries, wave_obs, edge_obs)
+        order = np.argsort(all_x, kind="stable")
+        x_q = all_x[order]
+        idx0, c0, idx1, c1 = idx0[order], c0[order], idx1[order], c1[order]
+        trans = np.interp(x_q, fw, ft, left=0.0, right=0.0)
+        w = trans * filter_weight_np(x_q, convention)
         # Trapezoid coefficients over the union grid: an interval counts when its midpoint
         # lies in the filter support, exactly as _support_trapezoid masks it.
-        mid = 0.5 * (grid[1:] + grid[:-1])
-        half = 0.5 * np.diff(grid) * ((mid >= fw[0]) & (mid <= fw[-1]))
-        q = np.zeros(grid.size)
+        mid = 0.5 * (x_q[1:] + x_q[:-1])
+        half = 0.5 * np.diff(x_q) * ((mid >= fw[0]) & (mid <= fw[-1]))
+        q = np.zeros(x_q.size)
         q[:-1] += half
         q[1:] += half
-        coef = q * w * in_sed
-        weights[k] = np.bincount(i, weights=coef * (1.0 - frac), minlength=n_wave) + np.bincount(
-            i + 1, weights=coef * frac, minlength=n_wave
+        a = q * w
+        weights[k] = np.bincount(idx0, weights=a * c0, minlength=n_wave) + np.bincount(
+            idx1, weights=a * c1, minlength=n_wave
         )
-        denominator[k] = float(np.sum(q * w))
+        denominator[k] = float(np.sum(a))
     return weights, denominator
 
 

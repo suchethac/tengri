@@ -147,6 +147,39 @@ class BandSpec:
             pivots.append(_np_trapezoid(tw * fw_np, fw_np) / max(_np_trapezoid(tw, fw_np), 1e-30))
         return np.array(pivots)
 
+    def register_fixed_weights(self, wave_rest: Any, z: float) -> None:
+        """Build and memoize the quadrature weights for one fixed rest grid and redshift.
+
+        Called at model build, where both are host values. The registration lives on this
+        instance (not in the frozen key), so only the model that registered it sees it.
+
+        Parameters
+        ----------
+        wave_rest : array_like, shape (n_wave,)
+            Rest-frame wavelength grid of the model's SED [Angstrom], host array.
+        z : float
+            The model's fixed redshift.
+        """
+        from tengri.observation.photometry import union_quadrature_weights
+
+        fw_pad, ft_pad = self.padded()
+        wave = np.asarray(wave_rest, dtype=np.float64)
+        # The variant the runtime projection integrates: project_bands never passes
+        # has_lyc_edge, so a gated spec is integrated without the edge step too.
+        pair = union_quadrature_weights(wave, fw_pad, ft_pad, float(z), self.convention)
+        object.__setattr__(self, "_fixed_weights", (wave.shape[-1], pair))
+
+    def fixed_weights(self, n_wave: int) -> tuple[np.ndarray, np.ndarray] | None:
+        """The registered ``(weights, denominator)`` pair, when it applies to this call.
+
+        Returns ``None`` unless a registration exists and the spectrum has the registered
+        number of nodes (a static shape, safe under tracing).
+        """
+        entry = self.__dict__.get("_fixed_weights")
+        if entry is None or entry[0] != n_wave:
+            return None
+        return entry[1]
+
     def replace(self, **changes: Any) -> BandSpec:
         """Return a copy with the named fields changed (the spec is frozen).
 
