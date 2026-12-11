@@ -2988,6 +2988,22 @@ class Fitter:
         )
         return model if topped_up is None else topped_up
 
+    def _settle_per_age_table(self) -> None:
+        """Attach a deferred per-age table by the ``auto`` policy, unless a run declined it.
+
+        Likelihood, gradient, prewarm and cache accessors evaluate ``self.model`` outside
+        ``run()``. They attach the table, as main's auto policy did at construction, rather than
+        silently run the exact path. A run that declined the table keeps it exact, with the
+        decline recorded.
+        """
+        if getattr(self, "_per_age_deferred", False) and not getattr(
+            self, "_per_age_declined", False
+        ):
+            source = self.model
+            self.model = self._resolve_fit_approx(source, "auto")
+            self._pre_approx_model = source if self.model is not source else None
+            self._per_age_deferred = False
+
     def _decide_per_age_table(self, method: str, kwargs: Mapping) -> bool:
         """Build the deferred per-age table when this fit's evaluations repay it; else decline.
 
@@ -2997,11 +3013,10 @@ class Fitter:
         evals = _per_age_evaluations(method, kwargs)
         need = _per_age_break_even(self.model)
         if evals >= need:
-            source = self.model
-            self.model = self._resolve_fit_approx(source, "auto")
-            self._pre_approx_model = source if self.model is not source else None
-            self._per_age_deferred = False
+            self._per_age_declined = False
+            self._settle_per_age_table()
             return True
+        self._per_age_declined = True
         self.model.record_decline(
             "approx",
             "feature_precomp",
@@ -3383,6 +3398,7 @@ class Fitter:
         ONCE per Fitter construction and cached to avoid recomputation
         in tight loops.
         """
+        self._settle_per_age_table()
         model_sig = self.model.compile_signature()
         # Single source of truth with the engine cache: _engine_cache_key
         # carries the observation feature channels (line fluxes / ratios /
@@ -3548,6 +3564,7 @@ class Fitter:
         ``__init__``) has finished.  On an XLA cache hit the wait is
         effectively instant (<1 s).
         """
+        self._settle_per_age_table()
         # Skip the wait if called from the background compilation thread
         # itself (via compile() → _get_or_build_engine) to avoid deadlock.
         if threading.current_thread() is not self._compilation_thread:
@@ -3910,6 +3927,7 @@ class Fitter:
         ``jax.jit`` (``grad(jit(f)) == grad(f)``), and XLA subsumes the nested
         trace, so those already-JIT'd callers see no runtime cost.
         """
+        self._settle_per_age_table()
         from tengri.inference.jit_engine import get_or_build_cached
 
         cache_key = self._engine_cache_key()
@@ -3951,6 +3969,7 @@ class Fitter:
 
     def _get_or_build_loglikelihood_fn(self) -> Callable:
         """Return the cached log-likelihood function, building if needed."""
+        self._settle_per_age_table()
         from tengri.inference.jit_engine import get_or_build_cached
 
         cache_key = self._engine_cache_key()
@@ -3986,6 +4005,7 @@ class Fitter:
         plus :func:`_unstandardize_parameters`, so the compile cost is
         marginal and the cache key would mirror the loss cache anyway.
         """
+        self._settle_per_age_table()
         cache_key = self._engine_cache_key()
         per_model = _model_cache_owner.get_or_compile_model(self.model).setdefault(
             "loglik_unbounded_fn", {}
@@ -4003,6 +4023,7 @@ class Fitter:
         explicit arguments so the compiled XLA program is reusable across
         galaxies with the same model structure.
         """
+        self._settle_per_age_table()
         from tengri.inference.jit_engine import get_or_build_cached
 
         cache_key = self._engine_cache_key()
@@ -4030,6 +4051,7 @@ class Fitter:
         Returns ``logdensity(params_u, data_args) -> scalar``.  Callers
         should partial-apply ``data_args`` for blackjax compatibility.
         """
+        self._settle_per_age_table()
         cache_key = self._engine_cache_key()
         from tengri.inference.jit_engine import get_or_build_cached
 
@@ -4274,6 +4296,7 @@ class Fitter:
         Best-effort: every step is wrapped so a failure here never masks the
         genuine error the real :meth:`run` would raise.
         """
+        self._settle_per_age_table()
 
         import jax as _jax
 
@@ -4336,6 +4359,7 @@ class Fitter:
         -------
         None
         """
+        self._settle_per_age_table()
         import pickle
         from pathlib import Path as _Path
 
@@ -4376,6 +4400,7 @@ class Fitter:
             If the cache's ``spec_fingerprint`` does not match this
             Fitter's model.
         """
+        self._settle_per_age_table()
         import pickle
         from pathlib import Path as _Path
 
