@@ -16,6 +16,7 @@ Pinned here:
      and must agree with the cached model to round-off.
 """
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -31,7 +32,12 @@ pytestmark = pytest.mark.regression_bug
 #: 43,326,484 FLOPs (#2987), with the AGN's reference-wavelength evaluation paid on every
 #: call. The budget is about 2x the measured value, so it tolerates the platform spread
 #: that ``MAX_EMITTER_FLOPS`` above describes, and it sits ~48x below the regression.
-MAX_BASE_AGN_PHOTOMETRY_FLOPS = 900_000
+# Linux jax >= 0.12.1 baseline (owner ruling 2026-12-12, "a, re-baseline"): jax 0.12.1 passes
+# closed-over arrays to the executable as arguments instead of folding them as constants,
+# which raises the counted FLOPs (#3839). Measured on the CI runner (AMD EPYC 9V74, linux
+# x86, PR #3763 run 48782732310, 2026-12-12): 1,178,512. Budget = ~1.5x the largest
+# measurement, rounded up; the jax 0.11 budget is unchanged.
+MAX_BASE_AGN_PHOTOMETRY_FLOPS = 1_800_000 if jax.__version_info__ >= (0, 12, 1) else 900_000
 
 
 def _base_model():
