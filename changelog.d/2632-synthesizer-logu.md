@@ -1,0 +1,2 @@
+Fixed
+- **The Synthesizer reproduction runs Cue at the logU equivalent to Synthesizer's U (#2632).** Synthesizer's log U = -2 at n_H = 100 cm^-3 is volume-averaged and is not Cue's inner-face `neb_logU`; the reproduction now maps it through `cue_logu_from_synthesizer_u` (Cue `neb_logU` = -2.3535 at R = 10^19 cm), and the page builds under the inert-key refusal. Docs only: the nebular model reference states the Cue trained range and the clamp.

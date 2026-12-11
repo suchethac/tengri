@@ -256,6 +256,7 @@ def sample_sfh_prior(
     config = StellarSEDComponentConfig(
         sfh_model=families[0] if len(families) == 1 else families,
         field=_FIELD in family_list,
+        field_model=SFH_REGISTRY[_FIELD].settings["sfh_field_model"],
         n_grid=n_grid,
         sfh_bin_edges_gyr=_bin_edges_for(families, redshift),
     )
