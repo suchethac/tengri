@@ -24,7 +24,9 @@ from __future__ import annotations
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import pytest
+from jax.extend.core import ClosedJaxpr
 
 from tengri import DEFAULT, Fixed, SEDModel
 from tengri.observation import Observation, Photometry
@@ -77,8 +79,37 @@ def _build(ssp, obs, emission_type):
     )
 
 
+def _traced_consts(closed):
+    """Every constant closed over by a traced jaxpr, including nested jit calls.
+
+    Read from the jaxpr, not the lowered text. JAX 0.12.1 lowers a closed-over
+    array as an executable argument, so the printed HLO no longer carries it:
+    measured on the draine_li2014 build, the 0.12.1 text has no constant above
+    288 bytes while the jaxpr still closes over 66.6 MB.
+    """
+    found = list(closed.consts)
+    for eqn in closed.jaxpr.eqns:
+        for value in eqn.params.values():
+            for sub in value if isinstance(value, (list, tuple)) else [value]:
+                if isinstance(sub, ClosedJaxpr):
+                    found += _traced_consts(sub)
+    return found
+
+
+def _large_constant_sizes(fn, params):
+    """Descending byte sizes of the >1 MiB arrays ``fn`` closes over when traced.
+
+    Returns
+    -------
+    list of int
+        Descending. Empty when ``fn`` takes every large array as an argument.
+    """
+    sizes = (int(np.asarray(c).nbytes) for c in _traced_consts(jax.make_jaxpr(fn)(params)))
+    return sorted((s for s in sizes if s >= _LARGE_CONST_BYTES), reverse=True)
+
+
 def _large_constants(model):
-    """Byte sizes of every >1 MiB constant in the lowered photometry HLO.
+    """Byte sizes of every >1 MiB array closed over by the photometry function.
 
     Returns
     -------
@@ -86,31 +117,7 @@ def _large_constants(model):
         Descending. Empty when nothing large is baked in.
     """
     params = dict(model.spec.sample(jax.random.PRNGKey(0)))
-    lowered = jax.jit(model.predict_photometry).lower(params)
-    text = lowered.as_text()
-
-    sizes = []
-    for line in text.splitlines():
-        if "constant(" not in line and "dense<" not in line:
-            continue
-        # Shapes appear as e.g. `tensor<100x50xf64>` / `f64[100,50]`.
-        for token in line.replace("<", " ").replace(">", " ").split():
-            if "x" not in token:
-                continue
-            head, _, dtype = token.rpartition("x")
-            if not dtype.startswith(("f32", "f64", "i32", "i64")):
-                continue
-            try:
-                dims = [int(d) for d in head.split("x")]
-            except ValueError:
-                continue
-            width = 8 if "64" in dtype else 4
-            nbytes = width
-            for d in dims:
-                nbytes *= d
-            if nbytes >= _LARGE_CONST_BYTES:
-                sizes.append(nbytes)
-    return sorted(sizes, reverse=True)
+    return _large_constant_sizes(model.predict_photometry, params)
 
 
 # ── the lookup surfaces still work ──────────────────────────────────────
@@ -202,3 +209,21 @@ def test_dust_ir_templates_are_not_baked_as_large_constants(synthetic_ssp_wide, 
         f"{len(large)} constant(s) >= 1 MiB baked into the photometry HLO; "
         f"largest {large[0] / 1e6:.1f} MB"
     )
+
+
+# ── the detector is not blind (positive and negative controls) ──────────
+
+
+def test_large_constants_reports_a_jitted_closure_over_a_large_array():
+    """A 4 MiB array closed over inside jit must be seen, or the xfail above proves nothing."""
+    big = np.ones(1 << 19)  # 4 MiB of float64
+    sizes = _large_constant_sizes(jax.jit(lambda p: p["a"] * jnp.sum(big)), {"a": 1.0})
+    assert sizes == [big.nbytes]
+
+
+def test_large_constants_ignores_the_same_array_passed_as_an_argument():
+    big = np.ones(1 << 19)
+    sizes = _large_constant_sizes(
+        jax.jit(lambda p: p["a"] * jnp.sum(p["big"])), {"a": 1.0, "big": big}
+    )
+    assert sizes == []
