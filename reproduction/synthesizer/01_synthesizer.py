@@ -1124,7 +1124,7 @@ for _c, _name in [(6563.0, "Hα"), (5007.0, "[O III]"), (4861.0, "Hβ"), (3727.0
 # ### §8b logU × Z × f_esc
 #
 # The Synthesizer test grid's own axes (printed below) are age and
-# metallicity only — no ionisation-parameter axis — so `logU` is swept on
+# metallicity only — no ionization-parameter axis — so `logU` is swept on
 # the tengri side alone (Cue `neb_logU`, one build) against one fixed
 # Synthesizer reference per `(Z, f_esc)` pair; `Z` snaps to the nearest grid
 # metallicity node. `f_esc` scales tengri's Cue nebular budget by
