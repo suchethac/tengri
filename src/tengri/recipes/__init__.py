@@ -205,10 +205,10 @@ def high_z() -> dict:
     The recipe sets no build-time ``approx``. A fit with the default
     ``Fitter(..., approx="auto")`` attaches the ``WavePrecomp`` photometry
     table (5 sub-bands, redshift interpolated); ``Fitter(..., approx=None)``
-    forces the exact wave-grid path. Against the exact path, every detected
-    NIRCam F090W to F444W band agrees to within 9.2e-4 (typically 3e-4) at
-    z = 3.6, 5, 7 and 9.5 and three dust levels, from none to ``tau_bc`` = 1.5,
-    ``tau_diff`` = 0.8.
+    forces the exact wave-grid path. Against the exact path, with the redshift
+    read from that table, every detected NIRCam F090W to F444W band agrees to
+    within 7e-4 (typically 3e-4) at z = 3.6, 5, 7 and 9.5 and three dust levels,
+    from none to ``tau_bc`` = 1.5, ``tau_diff`` = 0.8.
 
     Examples
     --------
@@ -279,9 +279,10 @@ def photoz() -> dict:
     The recipe sets no build-time ``approx``. A fit with the default
     ``Fitter(..., approx="auto")`` attaches the ``WavePrecomp`` photometry
     table (5 sub-bands, redshift interpolated); ``Fitter(..., approx=None)``
-    forces the exact wave-grid path. Against the exact path, the worst bright
-    HST or IRAC band agrees to 6.2e-4 to 3.2e-3 over z = 0.3 to 2.5 and three
-    dust levels, from none to ``tau_bc`` = 3, ``tau_diff`` = 2. The measured
+    forces the exact wave-grid path. Against the exact path, with the redshift
+    read from that table, the worst bright HST or IRAC band differs by 6.2e-4
+    at z = 0.3, 1.9e-3 at z = 1 and 2.4e-3 to 3.2e-3 at z = 2.5, over three
+    dust levels from none to ``tau_bc`` = 3, ``tau_diff`` = 2. The measured
     redshifts stop at z = 10, below the prior's upper bound of 12.
 
     Examples
