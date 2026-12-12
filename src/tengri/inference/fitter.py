@@ -3029,7 +3029,11 @@ class Fitter:
         """
         self._per_age_deferred = False
         source = self._model_store
-        self._model_store = self._resolve_fit_approx(source, "auto")
+        # The source already carries the override (promoted to runtime z in __init__), and
+        # with_approx drops that promotion, so the override is re-applied to the clone (#3834).
+        self._model_store = _model_at_override_redshift(
+            self._resolve_fit_approx(source, "auto"), self._params_override
+        )
         self._pre_approx_model = source if self._model_store is not source else None
         # The data args carry the template of the model they were built from: rebuild them
         # from the settled model, so the loss never pairs a stale template with a new table.
