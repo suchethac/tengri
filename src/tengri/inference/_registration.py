@@ -471,7 +471,7 @@ register_backend(
     tier="primary",
     short_doc=(
         "Laplace approximation around the MAP (cold ~5-9s, warm ~1-2s, ~3 GB); "
-        "widths valid only if pareto_k passes"
+        "point estimate with approximate widths, check pareto_k and importance ESS"
     ),
     legacy_fitter=False,
 )(_ctx_run_laplace)
