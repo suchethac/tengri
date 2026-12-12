@@ -343,7 +343,8 @@ class IGMSEDComponent(TemplateThreading):
                 igm_model=igm_model,
                 use_dla=False,
             )
-            return project_bands(trans, wave, bands, z)
+            # The IGM transmission carries no Lyman-limit step: ordinary quadrature.
+            return project_bands(trans, wave, bands.replace(lyc_gate=False), z)
 
         # One jitted program over the whole z grid: the eager per-z loop paid
         # hundreds of op-by-op dispatches per redshift (#2769).
