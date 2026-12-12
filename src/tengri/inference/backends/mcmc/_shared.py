@@ -2537,13 +2537,22 @@ def _mapped_block(chain_block_fn, mode, devices, n_broadcast, masked):
 
 
 def _block_outputs(
-    chain_block_fn, chain_full_block_fn, states, per_chain_keys, *, mode, devices, block_args
+    chain_block_fn,
+    chain_full_block_fn,
+    states,
+    per_chain_keys,
+    *,
+    mode,
+    devices,
+    block_args,
+    on_first_block=None,
 ):
     """Run the chains block by block; return ``(states, outputs)``, axes ``(n_chains, n_iter)``.
 
     Full blocks run the unmasked mapped program and only a final partial block runs the
     masked one. A partial block's keys are padded by repeating the last key, and only its
-    valid rows are kept.
+    valid rows are kept. ``on_first_block``, when given, is called once with the first
+    block's valid outputs, before the later blocks are dispatched.
     """
     from tengri.inference.backends.mcmc.chain_program import SAMPLE_BLOCK_STEPS
 
@@ -2565,6 +2574,8 @@ def _block_outputs(
         if mode == "pmap":
             out = jax.device_get(out)
         parts.append(jax.tree.map(lambda x, n=stop - start: x[:, :n], out))
+        if start == 0 and on_first_block is not None:
+            on_first_block(parts[0])
     return states, jax.tree.map(lambda *xs: jnp.concatenate(xs, axis=1), *parts)
 
 
@@ -2578,6 +2589,7 @@ def _sample_block_chains(
     mode,
     devices,
     block_args,
+    on_first_block=None,
 ):
     """Block form of the chain loop: return ``(trimmed_outputs, burnin_outputs)``.
 
@@ -2592,6 +2604,7 @@ def _sample_block_chains(
         mode=mode,
         devices=devices,
         block_args=block_args,
+        on_first_block=on_first_block,
     )
     burnin = jax.tree.map(lambda x: x[:, :n_burnin], out)
     return _trim_and_flatten_chains(out, n_burnin), burnin
@@ -2611,6 +2624,7 @@ def _vmap_chains(
     chain_block_fn=None,
     chain_full_block_fn=None,
     block_args=(),
+    on_first_block=None,
 ) -> Any:
     """Run ``n_chains`` independent MCMC chains, in parallel via ``jax.vmap`` or ``jax.pmap``.
 
@@ -2669,6 +2683,9 @@ def _vmap_chains(
         Unmasked form of ``chain_block_fn`` for full-width blocks. Required with it.
     block_args : tuple, default ()
         Arguments broadcast to every chain of ``chain_block_fn`` (data and parameters).
+    on_first_block : callable(outputs), optional
+        Called once with the first block's outputs, before the later blocks run. Only the
+        block form (``chain_block_fn``) has blocks to hand over.
 
     Returns
     -------
@@ -2689,6 +2706,7 @@ def _vmap_chains(
             chain_block_fn=chain_block_fn,
             chain_full_block_fn=chain_full_block_fn,
             block_args=block_args,
+            on_first_block=on_first_block,
         )
 
     init_flat_batch, per_chain_init_keys, per_chain_keys = _chain_inputs(
@@ -2705,6 +2723,7 @@ def _vmap_chains(
             mode="vmap",
             devices=(),
             block_args=block_args,
+            on_first_block=on_first_block,
         )
     out = jax.vmap(chain_scan_fn)(states, per_chain_keys)
     return _trim_and_flatten_chains(out, n_burnin)
@@ -2723,6 +2742,7 @@ def _parallel_chains(
     chain_block_fn=None,
     chain_full_block_fn=None,
     block_args=(),
+    on_first_block=None,
 ):
     """Run ``n_chains`` MCMC chains on separate devices via ``jax.pmap``.
 
@@ -2779,6 +2799,7 @@ def _parallel_chains(
             mode="pmap",
             devices=tuple(devices),
             block_args=block_args,
+            on_first_block=on_first_block,
         )
     out = jax.pmap(chain_scan_fn, devices=devices)(states, per_chain_keys)
     # Gather the draws to the host before they leave. pmap's outputs are

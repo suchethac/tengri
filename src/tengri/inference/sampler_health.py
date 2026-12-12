@@ -34,6 +34,10 @@ RHAT_WARN = 1.1
 #: count marks a run whose draws carry little independent information.
 ESS_FRACTION_WARN = 0.1
 
+#: Share of NUTS draws whose trajectory hit the tree-depth cap above which the run is flagged.
+#: Shared by the early check on the first block of a run and the post-run check.
+TREE_DEPTH_SATURATION_WARN = 0.5
+
 #: Backend key of the tempered SMC sampler, which uses the particle ESS.
 _SMC_BACKEND = "mcmc_smc"
 
@@ -93,6 +97,16 @@ def ess_problem(value: float, name: str, n_draws: int) -> str | None:
     return None
 
 
+def tree_depth_problem(frac_max_depth: float) -> str | None:
+    """Describe NUTS trees saturated at the depth cap, or None when within the threshold."""
+    if frac_max_depth > TREE_DEPTH_SATURATION_WARN:
+        return (
+            f"tree depth at the cap on {frac_max_depth:.0%} of draws (above "
+            f"{TREE_DEPTH_SATURATION_WARN:.0%}; the step size is too small for the posterior)"
+        )
+    return None
+
+
 def smc_ess_problem(diagnostics: dict) -> str | None:
     """Describe the SMC particle-ESS failure, or None when the population is healthy."""
     ancestor = diagnostics.get("min_ancestor_ess")
@@ -132,6 +146,10 @@ def _problems(posterior, backend: str) -> list[str]:
         worst_ess = _worst_ess(columns, n_chains)
         if worst_ess is not None and (problem := ess_problem(*worst_ess)):
             found.append(problem)
+    if diagnostics.get("frac_max_depth") is not None and (
+        problem := tree_depth_problem(float(diagnostics["frac_max_depth"]))
+    ):
+        found.append(problem)
     return found
 
 
