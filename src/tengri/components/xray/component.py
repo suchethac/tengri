@@ -436,6 +436,7 @@ class XRaySEDComponent(TemplateThreading):
                 bands,
                 z_xray,
                 fallback_fn=_emit,
+                at_model_redshift=True,
             )
 
             # The REST band (#1148): ``phot_rest_fnu`` projects at z=0, so its

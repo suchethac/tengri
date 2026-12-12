@@ -1,0 +1,2 @@
+Changed
+- **Band projection at a model's fixed redshift is one matrix product (perf).** A model with a `Fixed` redshift registers its band weights once at build, and the emitter projections at that redshift (dust screens and emission, radio, X-ray) use them, so the compiled program has no union-grid sort (2.5-5 s of XLA compile per program for 12 bands). Results agree with the quadrature to about 1e-12 (a different summation order). Free-redshift, runtime-redshift and `node_transmission` or `select` calls run the quadrature unchanged.

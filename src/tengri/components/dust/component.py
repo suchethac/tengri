@@ -891,7 +891,13 @@ class DustAttenuationSEDComponent(TemplateThreading):
                 sed_neb_reddened = jnp.asarray(_sed_neb) * attenuation
                 derived_overrides["nebular_phot_lnu_attenuated_precomp"] = (
                     project_additive_onto_photometry(
-                        None, sed_neb_reddened, state.wave, filter_eff, bands, z_neb
+                        None,
+                        sed_neb_reddened,
+                        state.wave,
+                        filter_eff,
+                        bands,
+                        z_neb,
+                        at_model_redshift=True,
                     )
                 )
                 _rb_eff = state.derived.get("filter_restband_eff_waves")
