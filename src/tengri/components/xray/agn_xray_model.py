@@ -45,7 +45,7 @@ from typing import Any, ClassVar
 import jax.numpy as jnp
 
 from tengri.components.sed_model_component import SEDModelComponent
-from tengri.components.xray.xray import l_2500_from_bolometric, xray_agn_corona
+from tengri.components.xray.xray import corona_l_2500, xray_agn_corona
 from tengri.protocols.component import (
     ParamDeclaration,
     SEDComponentConfig,
@@ -205,15 +205,12 @@ class AGNXRayCoronaSEDComponent(SEDModelComponent):
         #    resort (only when no disc L_2500 is published).
         # Reading only ``L_2500_30deg`` (SKIRTOR-only) made this ~1.6× too bright
         # for non-SKIRTOR discs, since the BC fallback over-estimates L_2500.
-        L_2500_intrinsic = jnp.asarray(inputs.get("L_2500_intrinsic", 0.0))
-        L_2500_30deg = jnp.asarray(inputs.get("L_2500_30deg", 0.0))
         # Read in log space: the erg/s luminosity (~1e44) is ``inf`` in pure float32.
         log_l_agn_bol = jnp.asarray(inputs.get("log_L_agn_bol", -jnp.inf))
-        L_2500_fallback = l_2500_from_bolometric(log_l_agn_bol)  # erg/s/Hz
-        L_2500 = jnp.where(
-            L_2500_intrinsic > 0.0,
-            L_2500_intrinsic,
-            jnp.where(L_2500_30deg > 0.0, L_2500_30deg, L_2500_fallback),
+        L_2500 = corona_l_2500(
+            inputs.get("L_2500_intrinsic", 0.0),
+            inputs.get("L_2500_30deg", 0.0),
+            log_l_agn_bol,
         )
 
         # alpha_ox is derived from L_2500 via Just+2007 inside the corona;

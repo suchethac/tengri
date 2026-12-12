@@ -152,7 +152,9 @@ CELLS = [
         "X xray_aird, AGN present",
         {"xray": {"type": "xray_aird", "all_params": FREE}, "agn": AGN},
         frozenset(),
-        XRAY_BINARY,
+        # EXPECTED-VALUE CHANGE (#3789), needs owner approval: the corona is wired, so
+        # gamma_agn and log_nh are read with an AGN present.
+        XRAY_BINARY | {"xray_gamma_agn", "xray_log_nh"},
     ),
     (
         "X xray_aird, no AGN",
