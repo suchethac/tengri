@@ -57,7 +57,7 @@ from tengri.components.xray._params import PARAMS as _XRAY_PARAMS
 from tengri.components.xray.xray import (
     COS_INC_REF_30DEG,
     alpha_ox_from_l2500,
-    l_2500_from_bolometric,
+    corona_l_2500,
     lmxb_stellar_age_gyr,
     metallicity_from_history,
     xray_total_log_band_luminosities,
@@ -564,14 +564,10 @@ class XRaySEDComponent(TemplateThreading):
         # 1. L_2500_intrinsic from composable AGN (un-reddened disc shape)
         # 2. L_2500_30deg from SKIRTOR or other torus models
         # 3. L_bol -> L_2500 BC (Hopkins+2007) as last resort
-        L_2500 = jnp.asarray(derived.get("L_2500_intrinsic", 0.0))
-        L_2500_skirtor = jnp.asarray(derived.get("L_2500_30deg", 0.0))
-        # BC_2500 from Hopkins+2007: nu_2500 = 1.199e15 Hz, BC = 5.15
-        L_2500_fallback = l_2500_from_bolometric(log_l_agn_bol)
-        l_2500 = jnp.where(
-            L_2500 > 0.0,
-            L_2500,
-            jnp.where(L_2500_skirtor > 0.0, L_2500_skirtor, L_2500_fallback),
+        l_2500 = corona_l_2500(
+            derived.get("L_2500_intrinsic", 0.0),
+            derived.get("L_2500_30deg", 0.0),
+            log_l_agn_bol,
         )
         # The α_ox relations predict the corona seen at the Yang+2020 30°
         # reference; ``xray_anisotropy`` then tilts it to the model's own AGN
