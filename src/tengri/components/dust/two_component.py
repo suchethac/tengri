@@ -2183,6 +2183,7 @@ class DustSEDComponent(TemplateThreading):
                         filter_eff,
                         bands,
                         z_neb,
+                        at_model_redshift=True,
                     )
                 )
                 # The spectrum inside the band, for the IGM weighting in predict_via_precomp.
@@ -2212,6 +2213,7 @@ class DustSEDComponent(TemplateThreading):
                         filter_eff,
                         bands,
                         z_shock,
+                        at_model_redshift=True,
                     )
                 )
                 # The spectrum inside the band, for the IGM weighting in predict_via_precomp.
@@ -2237,6 +2239,7 @@ class DustSEDComponent(TemplateThreading):
                         filter_eff,
                         bands,
                         z_agn,
+                        at_model_redshift=True,
                     )
                 )
                 # The spectrum inside the band, for the IGM weighting in predict_via_precomp.

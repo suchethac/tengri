@@ -488,6 +488,100 @@ def lnu_filter_integral_batch(
     return jax.vmap(_one)(fw_padded, ft_padded)
 
 
+def _ascending_padded_filter_np(fw: np.ndarray, ft: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """NumPy twin of :func:`_ascending_padded_filter` (same pad rule, float64)."""
+    pos = np.arange(fw.shape[0], dtype=np.float64)
+    edge_wave = np.max(fw)
+    edge_trans = np.max(np.where(fw == edge_wave, ft, 0.0))
+    has_edge = edge_wave > 0.0
+    valid = fw > 0.0
+    fw_asc = np.where(valid, fw, np.where(has_edge, edge_wave, 1.0 + pos))
+    ft_asc = np.where(valid, ft, np.where(has_edge, edge_trans, 0.0))
+    return fw_asc, ft_asc
+
+
+def union_quadrature_weights(
+    wave_rest: np.ndarray,
+    fw_padded: np.ndarray,
+    ft_padded: np.ndarray,
+    redshift: float,
+    convention: FilterConvention,
+) -> tuple[np.ndarray, np.ndarray]:
+    r"""Linear form of :func:`lnu_filter_integral_batch` for a fixed SED grid and redshift.
+
+    For a fixed grid the numerator of every band is linear in the SED nodes, so a band
+    integral is one matrix-vector product. This builds that matrix by pushing linearity
+    through the same steps the JAX path takes: the sorted union grid (duplicates kept), the
+    linear ``jnp.interp`` of the SED with zero extrapolation, the transmission and bandpass
+    weight, the support-masked trapezoid (its node coefficients ``q``), and the padding rule
+    of :func:`_ascending_padded_filter`. Per band :math:`k`,
+
+    .. math::
+
+        \int L\,T_k w \, d\lambda \;\to\; \sum_j (q\,T_k w)_j\, (A L)_j = (W_k \cdot L),
+        \qquad D_k = \sum_j q_j\,T_k w_j,
+
+    with ``A`` the interpolation matrix (two non-zeros per union node). For any ``L`` on
+    ``wave_rest``, ``(weights @ L) / maximum(denominator, tiny)`` equals
+    ``lnu_filter_integral_batch(L, ...)`` for the non-Lyman-edge branch (``has_lyc_edge=False``).
+    The Lyman-edge branch (one inserted step) is not covered.
+
+    Parameters
+    ----------
+    wave_rest : ndarray, shape (n_wave,)
+        Rest-frame wavelength of the SED nodes, ascending [Angstrom].
+    fw_padded, ft_padded : ndarray, shape (n_filters, max_len)
+        Zero-padded observed-frame filter wavelengths [Angstrom] and transmission, as
+        :meth:`~tengri.utils.band_projection.BandSpec.padded` gives them.
+    redshift : float
+        Source redshift; the observed grid is ``wave_rest * (1 + redshift)``.
+    convention : FilterConvention
+        Bandpass weight.
+
+    Returns
+    -------
+    weights : ndarray, shape (n_filters, n_wave)
+        Row ``k`` maps an SED on ``wave_rest`` to the band numerator of filter ``k``.
+    denominator : ndarray, shape (n_filters,)
+        Unfloored normalization ``int T_k w``; the caller applies the same
+        ``maximum(., representable_denominator(1e-30))`` floor the JAX path applies.
+
+    Notes
+    -----
+    **Host-side, NumPy float64.** Built once per fixed grid and redshift; no JIT.
+    Each row is non-zero only on SED nodes that bracket the filter's support.
+    """
+    convention = FilterConvention(convention)
+    wave_obs = np.asarray(wave_rest, dtype=np.float64) * (1.0 + float(redshift))
+    fw_all = np.asarray(fw_padded, dtype=np.float64)
+    ft_all = np.asarray(ft_padded, dtype=np.float64)
+    n_wave = wave_obs.size
+    weights = np.zeros((fw_all.shape[0], n_wave))
+    denominator = np.zeros(fw_all.shape[0])
+    for k in range(fw_all.shape[0]):
+        fw, ft = _ascending_padded_filter_np(fw_all[k], ft_all[k])
+        grid = np.sort(np.concatenate([wave_obs, fw]))
+        # jnp.interp's linear weights onto the SED nodes; zero outside the SED range.
+        i = np.clip(np.searchsorted(wave_obs, grid, side="right") - 1, 0, n_wave - 2)
+        frac = (grid - wave_obs[i]) / (wave_obs[i + 1] - wave_obs[i])
+        in_sed = ((grid >= wave_obs[0]) & (grid <= wave_obs[-1])).astype(np.float64)
+        trans = np.interp(grid, fw, ft, left=0.0, right=0.0)
+        w = trans * filter_weight_np(grid, convention)
+        # Trapezoid coefficients over the union grid: an interval counts when its midpoint
+        # lies in the filter support, exactly as _support_trapezoid masks it.
+        mid = 0.5 * (grid[1:] + grid[:-1])
+        half = 0.5 * np.diff(grid) * ((mid >= fw[0]) & (mid <= fw[-1]))
+        q = np.zeros(grid.size)
+        q[:-1] += half
+        q[1:] += half
+        coef = q * w * in_sed
+        weights[k] = np.bincount(i, weights=coef * (1.0 - frac), minlength=n_wave) + np.bincount(
+            i + 1, weights=coef * frac, minlength=n_wave
+        )
+        denominator[k] = float(np.sum(q * w))
+    return weights, denominator
+
+
 @functools.partial(jax.jit, static_argnames=("convention",))
 def compute_flux_density(
     sed_rest: jnp.ndarray,

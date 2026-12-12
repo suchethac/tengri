@@ -24,6 +24,7 @@ def project_additive_onto_photometry(
     bands: BandSpec | None,
     redshift: jnp.ndarray,
     fallback_fn: Callable[[jnp.ndarray], jnp.ndarray] | None = None,
+    at_model_redshift: bool = False,
 ) -> jnp.ndarray:
     r"""Project an additive emitter's rest-frame SED onto photometric bands.
 
@@ -56,6 +57,9 @@ def project_additive_onto_photometry(
         Maps wavelengths [Angstrom] to specific luminosity [erg/s/Hz]. Lets a
         caller re-evaluate its own emission at the effective wavelengths rather
         than interpolate a precomputed SED. Defaults to interpolating ``sed``.
+    at_model_redshift : bool, optional
+        The caller passes its model's own fixed redshift as ``redshift``; see
+        :func:`~tengri.utils.band_projection.project_bands`. Read by branch 2 only.
 
     Returns
     -------
@@ -93,7 +97,7 @@ def project_additive_onto_photometry(
         return precomputed_phot
 
     if bands is not None:
-        return project_bands(sed, wave, bands, redshift)
+        return project_bands(sed, wave, bands, redshift, at_model_redshift=at_model_redshift)
 
     if fallback_fn is not None:
         return fallback_fn(filter_eff_waves)

@@ -680,7 +680,9 @@ class EmissionComponent(SEDModelComponent):
                         p, "components.dust.emission._component_base._apply_photometry_precomp"
                     )
                 )
-                phot_lnu = project_bands(sed_ir, state.wave, bands, redshift)
+                phot_lnu = project_bands(
+                    sed_ir, state.wave, bands, redshift, at_model_redshift=True
+                )
             else:
                 # Fallback: effective wavelength sample (no padded curves)
                 phot_lnu = jnp.interp(filter_eff_waves, state.wave, sed_ir)
