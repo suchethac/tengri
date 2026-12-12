@@ -25,10 +25,9 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _MAP_INIT_STEPS = 1000
-#: Number of vmap'd ADAM restarts for the MCMC MAP-init seed. The standardized
-#: prior is genuinely uniform, so a single random init can land in a poor basin;
-#: a handful of parallel restarts (keep-best) seeds all chains at a good point so
-#: NUTS/HMC converge in a short warm-up. Kept modest so the seed stays ~1 s.
+#: Restarts the MCMC MAP-init seed escalates to when its single start fails the
+#: stationarity certificate. The standardized prior is genuinely uniform, so one
+#: start can land in a poor basin; keep-best over this many seeds all chains.
 _MAP_INIT_RESTARTS = 8
 
 # Bound the cache so a long session iterating over many fitters does not
@@ -305,9 +304,7 @@ def _maybe_map_init(
     _prewarm_forward(fitter)
     if verbose:
         print(f"  MAP initialization ({n_map_steps} steps)...")
-    map_result = fitter._run_map(
-        key=map_key, n_steps=n_map_steps, n_restarts=_MAP_INIT_RESTARTS, verbose=False
-    )
+    map_result = _sampler_map_start(fitter, map_key, n_map_steps)
     # Cache the physical MAP params so future runs/sessions skip MAP. Stamped
     # with the data it was fit to, so it can never be reused for another target.
     mc["map_params_physical"] = {k: jnp.asarray(v) for k, v in map_result.params.items()}
@@ -316,6 +313,31 @@ def _maybe_map_init(
     if verbose:
         print(f"  MAP init done (loss={map_result.diagnostics['final_loss']:.2f})")
     return init_params, key
+
+
+def _sampler_map_start(fitter: Any, key: Array, n_steps: int):
+    """Run one MAP start; escalate to ``_MAP_INIT_RESTARTS`` starts only if it fails.
+
+    The single start is accepted when its stationarity certificate passes
+    (``map_converged``). A start that fails the certificate, or raises
+    ``NonFiniteGradientError``, reruns through the same ``run_map`` with the restart
+    count, which keeps the best finite start. The escalation is logged at INFO.
+    """
+    from tengri.config.exceptions import NonFiniteGradientError
+
+    try:
+        result = fitter._run_map(key=key, n_steps=n_steps, n_restarts=1, verbose=False)
+    except NonFiniteGradientError as error:
+        reason = f"the single start raised {type(error).__name__}"
+    else:
+        if result.diagnostics.get("map_converged"):
+            return result
+        reason = (
+            "the single start failed its stationarity certificate "
+            f"(Newton decrement {result.diagnostics.get('map_decrement')})"
+        )
+    logger.info("MAP initialization escalated to %d restarts: %s", _MAP_INIT_RESTARTS, reason)
+    return fitter._run_map(key=key, n_steps=n_steps, n_restarts=_MAP_INIT_RESTARTS, verbose=False)
 
 
 def _prewarm_forward(fitter: Any) -> None:
