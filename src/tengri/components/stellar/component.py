@@ -4652,6 +4652,12 @@ class StellarSEDComponent:
         # finite). With L_sun carried on the zero-gradient SSP constant, the only
         # Jacobians autodiff forms are ``total_mass`` (~1e10) and the erg-scaled
         # SSP (~3.8e18), both representable. Identical in float64 (#1206).
+        # Stored native slopes: plain SSP cube only (not AGB-scaled, 4D or scatter).
+        _stored_slopes = (
+            not self.config.lgmet_scatter_declared
+            and ssp_flux_for_csp is ssp.ssp_flux
+            and ssp.ssp_flux_slopes is not None
+        )
         if _csp_cube_is_4d:
             from tengri.components.stellar.sps.dsps_wrapper import collapse_alpha_axis
 
@@ -4666,11 +4672,7 @@ class StellarSEDComponent:
         else:
             # Raw 3-D cube: Hermite read by the stored native slopes. A scaled operand has none.
             csp_table = ssp_flux_for_csp * LSUN_ERG_PER_S
-            if (
-                not self.config.lgmet_scatter_declared
-                and ssp_flux_for_csp is ssp.ssp_flux
-                and ssp.ssp_flux_slopes is not None
-            ):
+            if _stored_slopes:
                 csp_table = (csp_table, ssp.ssp_flux_slopes * LSUN_ERG_PER_S)
             ssp_flux_at_age = jnp.einsum("ma,maw->aw", _mj, _mc(csp_table))
         # Per-age "mass" for downstream per-age operations (dust BC mask).
@@ -4852,8 +4854,11 @@ class StellarSEDComponent:
                     _alpha_fa,
                 )  # shape (n_age, n_ion), per-Msun
             else:
+                _ion_table = ssp_flux_for_csp[:, :, :_n_ion]
+                if _stored_slopes:
+                    _ion_table = (_ion_table, ssp.ssp_flux_slopes[:, :, :_n_ion])
                 _lnu_age_ion = jnp.einsum(
-                    "ma,mai->ai", _mj, _mc(ssp_flux_for_csp[:, :, :_n_ion])
+                    "ma,mai->ai", _mj, _mc(_ion_table)
                 )  # shape (n_age, n_ion), per-Msun
             # Q_H's age+met-marginalized ionizing SED is the age-sum of the
             # per-age slice above (both reduce the SAME joint_weights over the
