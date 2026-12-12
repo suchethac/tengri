@@ -75,7 +75,7 @@ from tengri._cache_keys import baked, frozen_dataclass_key
 from tengri._deprecated import UNSET, resolve_renamed_flag
 from tengri.components.stellar.component import SFHBeyondOldestTemplateWarning
 from tengri.components.stellar.sfh.registry import compute_field_gp, resolve_sfh
-from tengri.components.stellar.sps.dsps_wrapper import csp_age_dt
+from tengri.components.stellar.sps.dsps_wrapper import csp_age_dt, with_flux
 from tengri.config.exceptions import (
     AdvisoryWarning,
     AlphaFeUnconstrainedWarning,
@@ -2511,7 +2511,7 @@ def _fold_igm_exact_into_subbands(
 
     def _slope_ssp(ssp):
         """The SSP grid whose flux is the native PCHIP slopes across Z (#3541)."""
-        return ssp._replace(ssp_flux=native_slope_flux(ssp.ssp_flux, ssp.ssp_lgmet))
+        return with_flux(ssp, native_slope_flux(ssp.ssp_flux, ssp.ssp_lgmet))
 
     def _folded(fold, bare_phi, bare_num):
         """The folded integrals, with the bare ones where the IGM does not reach (#3541)."""

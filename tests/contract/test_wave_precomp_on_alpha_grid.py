@@ -24,7 +24,7 @@ import pytest
 
 import tengri
 from tengri import DEFAULT, SEDModel, Uniform, WavePrecomp
-from tengri.components.stellar.sps.dsps_wrapper import SSPData
+from tengri.components.stellar.sps.dsps_wrapper import SSPData, with_flux
 from tengri.parameters import Fixed
 from tengri.utils.physics_constants import LOG10_ZSUN
 
@@ -173,7 +173,7 @@ def test_lut_on_node_equals_lut_of_the_node_slab(ssp4d, observation):
         redshift=Fixed(0.1),
         approx=WavePrecomp(),
     )
-    slab = ssp4d._replace(ssp_flux=ssp4d.ssp_flux[:, 2], ssp_alpha_fe=None)
+    slab = with_flux(ssp4d, ssp4d.ssp_flux[:, 2], ssp_alpha_fe=None)
     m3 = _model(slab, observation, alpha_spec=None, redshift=Fixed(0.1), approx=WavePrecomp())
     np.testing.assert_allclose(_phot(m4, 0.2), _phot(m3, None), rtol=1e-12, atol=0)
 
@@ -220,7 +220,7 @@ def test_dusty_lut_between_nodes_equals_the_lut_of_the_interpolated_cube(
 
 def test_3d_slab_lut_matches_exact(ssp4d, observation):
     """The alpha-free path is unchanged in kind: the LUT agrees with the exact path on a slab."""
-    slab = ssp4d._replace(ssp_flux=ssp4d.ssp_flux[:, 1], ssp_alpha_fe=None)
+    slab = with_flux(ssp4d, ssp4d.ssp_flux[:, 1], ssp_alpha_fe=None)
     lut_m = _model(slab, observation, alpha_spec=None, redshift=Fixed(0.1), approx=WavePrecomp())
     exact_m = _model(slab, observation, alpha_spec=None, redshift=Fixed(0.1), approx=None)
     worst = _max_rel(_phot(lut_m, None), _phot(exact_m, None))
@@ -315,7 +315,7 @@ def _worst_rel(lut_m, exact_m, alphas, zs):
 
 
 def _slab3d(ssp, index):
-    return ssp._replace(ssp_flux=ssp.ssp_flux[:, index], ssp_alpha_fe=None)
+    return with_flux(ssp, ssp.ssp_flux[:, index], ssp_alpha_fe=None)
 
 
 def test_exact_igm_fixed_z_4d_as_accurate_as_3d(ssp4d_uv, uv_observation):

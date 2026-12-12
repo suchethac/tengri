@@ -18,7 +18,7 @@ import numpy as np
 import pytest
 
 from tengri import DEFAULT, Fixed, Observation, Photometry, SEDModel, Uniform, WavePrecomp
-from tengri.components.stellar.sps.dsps_wrapper import SSPData
+from tengri.components.stellar.sps.dsps_wrapper import SSPData, with_flux
 from tengri.components.stellar.sps.met_pchip import read_met
 from tengri.components.stellar.sps.precompute import precompute_photometry
 from tengri.observation.filters import load_filter_set
@@ -87,7 +87,7 @@ def _exact_node(ssp, z):
     """Per-age sub-band node of the PCHIP-read flux at the off-node Z (the exact path)."""
     log_z_abs = _MET_LOGZSOL_OFF_NODE + LOG10_ZSUN
     flux_at_z = read_met(ssp.ssp_flux, ssp.ssp_lgmet, jnp.asarray(log_z_abs))[None]
-    one_node = ssp._replace(ssp_flux=flux_at_z, ssp_lgmet=jnp.array([log_z_abs]))
+    one_node = with_flux(ssp, flux_at_z, ssp_lgmet=jnp.array([log_z_abs]))
     waves, trans, _ = load_filter_set(PHOT_BANDS)
     return precompute_photometry(
         ssp_data=one_node,

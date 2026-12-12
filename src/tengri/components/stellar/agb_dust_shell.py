@@ -115,7 +115,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from tengri.components.sed_model_component import SEDModelComponent
-from tengri.components.stellar.sps.dsps_wrapper import SSPData
+from tengri.components.stellar.sps.dsps_wrapper import SSPData, with_flux
 from tengri.parameters.priors import Uniform
 from tengri.protocols.component import ParamDeclaration
 
@@ -633,7 +633,7 @@ def bake_agb_dust_shell(ssp_data: SSPData, weight: float) -> SSPData:
     ratio = np.asarray(agb_dust_ratio(resampled, float(weight)))
     cube = np.asarray(ssp_data.ssp_flux)
     new_flux = cube * np.asarray(align_ratio_to_cube(jnp.asarray(ratio), jnp.asarray(cube)))
-    return ssp_data._replace(ssp_flux=jnp.asarray(new_flux, dtype=ssp_data.ssp_flux.dtype))
+    return with_flux(ssp_data, jnp.asarray(new_flux, dtype=ssp_data.ssp_flux.dtype))
 
 
 def prepare_free_agb_dust_shell(ssp_data: SSPData) -> ResampledAGBDustShell:

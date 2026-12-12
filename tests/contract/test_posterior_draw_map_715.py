@@ -23,6 +23,7 @@ from jax._src import test_util as jtu
 
 from tengri import FREE, Fixed, Observation, Photometry, Posterior, SEDModel, Uniform
 from tengri.analysis.diagnostics.spectral import equivalent_width
+from tengri.components.stellar.sps.dsps_wrapper import with_flux
 from tengri.forward.component_factory import state_to_sed_components
 from tengri.inference.posterior import _DRAW_CHUNK
 
@@ -80,7 +81,7 @@ def line_model(synthetic_ssp_wide_physical):
     )
     flux = flux * (1.0 + 2.0 * hbeta[None, None, :] * (1.0 - young)[None, :, None])
     return SEDModel.build(
-        ssp_data=ssp._replace(ssp_flux=jnp.asarray(flux)),
+        ssp_data=with_flux(ssp, jnp.asarray(flux)),
         observation=Observation(photometry=Photometry.from_names(["sdss_g", "sdss_r", "sdss_i"])),
         sfh={"type": "dpl", "all_params": FREE, "log_total_mass": Uniform(8.0, 12.0)},
         neb={"type": "none"},
