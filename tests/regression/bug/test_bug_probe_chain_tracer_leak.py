@@ -25,7 +25,10 @@ _LINES = np.array([4862.68, 5008.24, 6564.61])  # H-beta, [OIII]5007, H-alpha (v
 )
 def test_the_probe_runs_twice_on_a_model_without_a_built_chain():
     from tengri import Fixed, Observation, Photometry, SEDModel, recipes
-    from tengri.components.nebular.nebular_grid_precompute import _log10_line_per_qh
+    from tengri.components.nebular.nebular_grid_precompute import (
+        _line_per_qh_kernel,
+        _log10_line_per_qh,
+    )
     from tengri.components.stellar.sps.dsps_wrapper import load_ssp_data
     from tengri.parameters.resolve import merge_fixed_params
 
@@ -37,8 +40,9 @@ def test_the_probe_runs_twice_on_a_model_without_a_built_chain():
     model._cached_full_state_chain = None
     p = merge_fixed_params(model.spec, dict(model.spec.sample(jax.random.PRNGKey(0))))
 
-    first = _log10_line_per_qh(model, p, _LINES)
-    second = _log10_line_per_qh(model, p, _LINES)
+    kernel = _line_per_qh_kernel(model)
+    first = _log10_line_per_qh(kernel, p, _LINES)
+    second = _log10_line_per_qh(kernel, p, _LINES)
 
     assert np.all(np.isfinite(first)), first
     np.testing.assert_array_equal(second, first)
