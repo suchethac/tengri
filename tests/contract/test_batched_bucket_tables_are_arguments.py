@@ -9,8 +9,8 @@ tests pin the seam:
 
 1. The catalog bucket program holds no constant as large as the SSP flux cube.
 2. The MAP driver's program holds no constant as large as the SSP flux cube.
-3. The jitted batched log-likelihood, lowered with the tables as arguments, holds no
-   copy of a threaded table as a constant and takes the tables as parameters. The
+3. The batched log-likelihood, traced with the tables as arguments, holds no copy of
+   a threaded table as a constant and takes the tables as inputs. The
    closure form of the same program is checked by the same detector as a positive
    control, so a regression that captures the tables as constants fails here.
 4. The float64 jitted log-likelihood with the tables as an argument agrees with the
@@ -23,8 +23,6 @@ constant of the trace.
 
 from __future__ import annotations
 
-import json
-import re
 from collections import Counter
 
 import jax
@@ -34,6 +32,7 @@ import pytest
 
 from tengri.inference import batched_spectro
 from tengri.observation.batched import build_spectro_batches
+from tests.contract._jaxpr_consts import iter_baked_arrays
 from tests.contract.test_batched_spectro_loglik import _MASS, _TRUE_MASS, _mock_catalog, _record
 from tests.contract.test_batched_spectrum_forward import _banded, _free_z_model
 
@@ -45,58 +44,25 @@ pytestmark = pytest.mark.contract
 # (run 41568044832): at most 297 ulp. The tolerance is the next power of two above 297.
 _MAX_ULP = 512
 
-# Constant regex for the f64 constants of a StableHLO module: ``dense<payload> :
-# tensor<dims x f64>`` at the end of the line.
-_F64_CONSTANT = re.compile(r"stablehlo\.constant dense<(.*)> : tensor<([0-9x]*)f64>\s*$")
-_MAIN_SIGNATURE = re.compile(r"func\.func public @main\((.*?)\) ->")
-_F64_TENSOR = re.compile(r"tensor<([0-9x]*)f64>")
 
+def _table_findings(closed, tables: list[np.ndarray]) -> dict[str, list[tuple[int, ...]]]:
+    """Table copies held as constants, and table shapes the program takes no input for.
 
-def _lowered_text(fn, *args) -> str:
-    """StableHLO text of ``jax.jit(fn)`` lowered at ``args``."""
-    return jax.jit(fn).lower(*args).as_text()
-
-
-def _dims(text: str) -> tuple[int, ...]:
-    """Shape from a ``"3x20x"`` dimension string, ``""`` for a scalar."""
-    return tuple(int(d) for d in text.rstrip("x").split("x")) if text.strip("x") else ()
-
-
-def _decode(payload: str, shape: tuple[int, ...]) -> np.ndarray | None:
-    """Values of a dense f64 payload, or None when the printed form is not decodable."""
-    if payload.startswith('"0x'):
-        return np.frombuffer(bytes.fromhex(payload[3:-1]), dtype=np.float64).reshape(shape)
-    try:
-        return np.asarray(json.loads(payload), dtype=np.float64).reshape(shape)
-    except (ValueError, TypeError):
-        return None
-
-
-def _table_findings(text: str, tables: list[np.ndarray]) -> dict[str, list[tuple[int, ...]]]:
-    """Table copies held as constants, and table shapes the parameters do not supply.
-
-    A constant counts as a table copy when its shape equals a table's shape and its
-    values equal that table, or when its shape matches and its payload cannot be
-    decoded (a match on shape alone is then the conservative reading). ``missing``
-    lists table shapes that the ``main`` signature has no f64 parameter for, counted
-    with multiplicity.
+    Read from the traced jaxpr, not the lowered text. JAX 0.12.1 passes a large
+    closed-over array to the executable as an argument and prints neither form, so
+    a text scan cannot tell a baked table from a passed one. A constant counts as a
+    table copy when its shape and values equal a table. ``missing`` lists table
+    shapes that no float64 input of the program has, counted with multiplicity.
     """
-    constants = []
-    for line in text.splitlines():
-        match = _F64_CONSTANT.search(line)
-        if match is None:
-            continue
-        shape = _dims(match.group(2))
-        for table in tables:
-            if table.shape != shape:
-                continue
-            values = _decode(match.group(1), shape)
-            if values is None or np.array_equal(values, table):
-                constants.append(shape)
-    signature = _MAIN_SIGNATURE.search(text)
-    params = [_dims(d) for d in _F64_TENSOR.findall(signature.group(1))] if signature else []
-    needed = Counter(table.shape for table in tables)
-    missing = sorted((needed - Counter(params)).elements())
+    baked = list(iter_baked_arrays(closed))
+    constants = [
+        table.shape
+        for table in tables
+        for arr in baked
+        if arr.shape == table.shape and np.array_equal(arr, table)
+    ]
+    inputs = Counter(tuple(a.shape) for a in closed.in_avals if a.dtype == np.float64)
+    missing = sorted((Counter(table.shape for table in tables) - inputs).elements())
     return {"constants": constants, "missing": missing}
 
 
@@ -113,27 +79,12 @@ def _threaded_tables(tables, ssp) -> list[np.ndarray]:
     return [leaf for leaf in leaves if leaf.shape != wave.shape or not np.array_equal(leaf, wave)]
 
 
-def _all_consts(closed) -> list:
-    """Every constant of ``closed`` and of the jaxprs nested in its equations."""
-    found = list(closed.consts)
-    for eqn in closed.jaxpr.eqns:
-        for value in eqn.params.values():
-            for item in value if isinstance(value, (tuple, list)) else (value,):
-                if hasattr(item, "jaxpr") and hasattr(item, "consts"):
-                    found.extend(_all_consts(item))
-                elif hasattr(item, "eqns"):
-                    found.extend(_all_consts(jax.core.ClosedJaxpr(item, ())))
-    return found
-
-
 def _ssp_nbytes(ssp) -> int:
     return int(np.asarray(ssp.ssp_flux).nbytes)
 
 
 def _big_constants(closed, threshold: int) -> list[int]:
-    return [
-        int(np.asarray(c).nbytes) for c in _all_consts(closed) if np.asarray(c).nbytes >= threshold
-    ]
+    return [int(arr.nbytes) for arr in iter_baked_arrays(closed) if arr.nbytes >= threshold]
 
 
 @pytest.fixture(scope="module")
@@ -220,13 +171,13 @@ def test_map_program_holds_no_table_as_a_constant(synthetic_ssp, template, bucke
     assert big == [], f"constants at or above the SSP cube size ({ssp_nbytes} B): {big}"
 
 
-def test_batched_log_likelihood_lowered_program_takes_tables_as_arguments(
+def test_batched_log_likelihood_traced_program_takes_tables_as_arguments(
     synthetic_ssp, template, bucket
 ):
-    """The lowered batched log-likelihood takes the tables as parameters, not constants.
+    """The traced batched log-likelihood takes the tables as inputs, not constants.
 
-    The argument form is lowered with the tables as its third argument. The closure
-    form, which captures the same tables, is lowered through the same helper and read
+    The argument form is traced with the tables as its third argument. The closure
+    form, which captures the same tables, is traced through the same helper and read
     by the same detector: it must show table copies as constants, which proves the
     detector would catch a regression to closure capture.
     """
@@ -238,12 +189,27 @@ def test_batched_log_likelihood_lowered_program_takes_tables_as_arguments(
         batched_spectro.batched_log_likelihood(template, spec), in_axes=(0, 0, None)
     )
     closure_fn = jax.vmap(batched_spectro.batched_log_likelihood(template, spec, threaded=tables))
-    argument = _table_findings(_lowered_text(argument_fn, params, batch, tables), threaded)
-    closure = _table_findings(_lowered_text(closure_fn, params, batch), threaded)
+    argument = _table_findings(jax.make_jaxpr(argument_fn)(params, batch, tables), threaded)
+    closure = _table_findings(jax.make_jaxpr(closure_fn)(params, batch), threaded)
     assert closure["constants"], "positive control: the closure program shows no table constant"
     assert argument["constants"] == [], f"table copies held as constants: {argument['constants']}"
     missing = argument["missing"]
     assert missing == [], f"table shapes not among the parameters: {missing}"
+
+
+def test_table_findings_sees_a_large_closed_over_table_and_not_an_argument():
+    """A 4 MiB table closed over a traced program is a constant; passed in, it is not.
+
+    4 MiB is well above the size at which JAX 0.12.1 stops printing a closed-over array
+    (measured there: 128 float64 printed, 256 not), so a lowered-text scan is blind to
+    this case on that version. The control reads the jaxpr, so it sees the table on
+    both JAX versions.
+    """
+    big = np.arange(1 << 19, dtype=np.float64) + 0.5
+    closure = _table_findings(jax.make_jaxpr(lambda x: x * jnp.sum(big))(1.0), [big])
+    argument = _table_findings(jax.make_jaxpr(lambda x, t: x * jnp.sum(t))(1.0, big), [big])
+    assert closure == {"constants": [big.shape], "missing": [big.shape]}
+    assert argument == {"constants": [], "missing": []}
 
 
 def test_batched_log_likelihood_jitted_argument_and_closure_agree_within_max_ulp(template, bucket):

@@ -207,6 +207,177 @@ class TestIonizingParamsTable:
 # ── Cue backend ───────────────────────────────────────────────────
 
 
+class TestMetallicityReadRule:
+    """#3560: the metallicity step is native-slope PCHIP, and a sentinel node cannot leak."""
+
+    @staticmethod
+    def _tables(bad_q=None, bad_shape=None):
+        # n_met = 6 so the 4-node PCHIP stencil runs; the metallicity curvature is real.
+        lgmet = jnp.array([-3.0, -2.5, -2.0, -1.5, -1.0, -0.5])
+        log_age = jnp.array([6.0, 7.0, 8.0])
+        z = lgmet[:, None, None]
+        a = jnp.arange(3.0)[None, :, None]
+        k = jnp.arange(1.0, 8.0)[None, None, :]
+        ionspec = (jnp.sin(1.7 * z) + 2.0 + 0.1 * a) * k
+        logqion = 44.0 + (z[:, :, 0] + 3.0) ** 2 + 0.2 * a[:, :, 0]
+        if bad_q is not None:
+            ionspec = ionspec.at[3].set(bad_shape)
+            logqion = logqion.at[3].set(bad_q)
+        return ionspec, logqion, lgmet, log_age
+
+    def test_node_exact_and_between_nodes_differs_from_linear(self):
+        from tengri.components.nebular.ionizing_spectrum import interpolate_ionizing_params
+
+        ionspec, logqion, lgmet, log_age = self._tables()
+        # Age 6.5 is midway between columns 0 and 1, so the age step is an exact average.
+        _, q_node = interpolate_ionizing_params(ionspec, logqion, lgmet, log_age, -2.0, 6.5)
+        assert float(q_node) == pytest.approx(
+            float(0.5 * (logqion[2, 0] + logqion[2, 1])), rel=1e-12
+        )
+
+        _, q_mid = interpolate_ionizing_params(ionspec, logqion, lgmet, log_age, -2.25, 6.5)
+        linear_mid = 0.5 * (
+            0.5 * (logqion[1, 0] + logqion[1, 1]) + 0.5 * (logqion[2, 0] + logqion[2, 1])
+        )
+        assert abs(float(q_mid) - float(linear_mid)) > 1e-6
+
+    @pytest.mark.parametrize("bad_q,bad_shape", [(jnp.nan, jnp.nan), (-99.0, 0.0)])
+    def test_sentinel_in_stencil_reads_held_node(self, bad_q, bad_shape):
+        """Node 3 (stencil end past cell [-2.5, -2.0]) is held to node 2, its nearest photon
+        node (tie to the lower node). The read equals the read of the table with node 3 set
+        to node 2, and is finite with a finite gradient."""
+        from tengri.components.nebular.ionizing_spectrum import interpolate_ionizing_params
+
+        ionspec, logqion, lgmet, log_age = self._tables(bad_q, bad_shape)
+        clean_ion, clean_q, _, _ = self._tables()
+        held_ion = clean_ion.at[3].set(clean_ion[2])
+        held_q = clean_q.at[3].set(clean_q[2])
+
+        def read_q(z):
+            return interpolate_ionizing_params(ionspec, logqion, lgmet, log_age, z, 6.5)[1]
+
+        def read_held(z):
+            return interpolate_ionizing_params(held_ion, held_q, lgmet, log_age, z, 6.5)[1]
+
+        q = read_q(-2.25)
+        assert np.isfinite(float(q))
+        assert float(q) == pytest.approx(float(read_held(-2.25)), rel=1e-12)
+        assert np.isfinite(float(jax.grad(read_q)(-2.25)))
+
+    def test_sentinel_at_lower_bracket_reads_held_node(self):
+        """Node 3 is the lower bracket of cell [3, 4] and node 4 is real: node 3 is held to
+        node 2 (tie, lower). The read must equal the held-table read, finite, finite grad."""
+        from tengri.components.nebular.ionizing_spectrum import interpolate_ionizing_params
+
+        ionspec, logqion, lgmet, log_age = self._tables(-99.0, 0.0)
+        clean_ion, clean_q, _, _ = self._tables()
+        held_ion = clean_ion.at[3].set(clean_ion[2])
+        held_q = clean_q.at[3].set(clean_q[2])
+
+        def read_q(z):
+            return interpolate_ionizing_params(ionspec, logqion, lgmet, log_age, z, 6.5)[1]
+
+        q = read_q(-1.25)
+        held = interpolate_ionizing_params(held_ion, held_q, lgmet, log_age, -1.25, 6.5)[1]
+        assert np.isfinite(float(q))
+        assert float(q) == pytest.approx(float(held), rel=1e-12)
+        assert np.isfinite(float(jax.grad(read_q)(-1.25)))
+
+    def test_real_table_stencil_sentinel_reads_held_table(self, ssp_data_fsps):
+        """Shipped table, met cell 11, age node 72: row 13 is a no-photon node at the stencil
+        end, not a bracket. The read must equal the read of the table with row 13 held to
+        row 12 at that age, finite, with a finite gradient."""
+        import os
+
+        from tengri.components.nebular.cue import CueBackend
+        from tengri.components.nebular.ionizing_spectrum import interpolate_ionizing_params
+
+        if not os.path.exists("data/cue_weights.npz"):
+            pytest.skip("Cue weights not found")
+        backend = CueBackend("data/cue_weights.npz", ssp_data=ssp_data_fsps)
+        lgmet = backend._ssp_lgmet
+        log_age = backend._ssp_log_age_yr
+        q_tab = backend._logqion_table
+        ion_tab = backend._ionspec_table
+        iz, node = 11, 72
+        assert float(q_tab[13, node]) <= -99.0
+        assert float(q_tab[11, node]) > -99.0 and float(q_tab[12, node]) > -99.0
+
+        log_z = 0.5 * (float(lgmet[iz]) + float(lgmet[iz + 1]))
+        log_age_node = float(log_age[node])
+        held_q = q_tab.at[13, node].set(q_tab[12, node])
+        held_ion = ion_tab.at[13, node].set(ion_tab[12, node])
+
+        def read_q(z):
+            return interpolate_ionizing_params(ion_tab, q_tab, lgmet, log_age, z, log_age_node)[1]
+
+        q = read_q(log_z)
+        held = interpolate_ionizing_params(held_ion, held_q, lgmet, log_age, log_z, log_age_node)
+        assert np.isfinite(float(q))
+        assert float(q) == pytest.approx(float(held[1]), rel=1e-12)
+        assert np.isfinite(float(jax.grad(read_q)(log_z)))
+
+    def test_real_table_upper_bracket_sentinel_reads_held_node(self, ssp_data_fsps):
+        """Shipped table, met cell 12, age node 72: node 13 (upper bracket) is no-photon and
+        is held to node 12, so the read is flat at node 12's value (24.88), not -37.06."""
+        import os
+
+        from tengri.components.nebular.cue import CueBackend
+        from tengri.components.nebular.ionizing_spectrum import interpolate_ionizing_params
+
+        if not os.path.exists("data/cue_weights.npz"):
+            pytest.skip("Cue weights not found")
+        backend = CueBackend("data/cue_weights.npz", ssp_data=ssp_data_fsps)
+        lgmet = backend._ssp_lgmet
+        log_age = backend._ssp_log_age_yr
+        q_tab = backend._logqion_table
+        ion_tab = backend._ionspec_table
+        iz, node = 12, 72
+        assert float(q_tab[13, node]) <= -99.0
+
+        log_z = 0.5 * (float(lgmet[iz]) + float(lgmet[iz + 1]))
+
+        def read_q(z):
+            return interpolate_ionizing_params(
+                ion_tab, q_tab, lgmet, log_age, z, float(log_age[node])
+            )[1]
+
+        q = read_q(log_z)
+        assert np.isfinite(float(q))
+        assert float(q) == pytest.approx(float(q_tab[iz, node]), rel=1e-12)
+        assert np.isfinite(float(jax.grad(read_q)(log_z)))
+
+    def test_real_table_lower_bracket_sentinel_reads_held_node(self, ssp_data_fsps):
+        """Shipped table, met cell 13, age node 72: both brackets (13, 14) are no-photon. Both
+        are held to node 12 (the nearest photon node), so the read is node 12's value."""
+        import os
+
+        from tengri.components.nebular.cue import CueBackend
+        from tengri.components.nebular.ionizing_spectrum import interpolate_ionizing_params
+
+        if not os.path.exists("data/cue_weights.npz"):
+            pytest.skip("Cue weights not found")
+        backend = CueBackend("data/cue_weights.npz", ssp_data=ssp_data_fsps)
+        lgmet = backend._ssp_lgmet
+        log_age = backend._ssp_log_age_yr
+        q_tab = backend._logqion_table
+        ion_tab = backend._ionspec_table
+        iz, node = 13, 72
+        assert float(q_tab[iz, node]) <= -99.0 and float(q_tab[iz + 1, node]) <= -99.0
+
+        log_z = 0.5 * (float(lgmet[iz]) + float(lgmet[iz + 1]))
+
+        def read_q(z):
+            return interpolate_ionizing_params(
+                ion_tab, q_tab, lgmet, log_age, z, float(log_age[node])
+            )[1]
+
+        q = read_q(log_z)
+        assert np.isfinite(float(q))
+        assert float(q) == pytest.approx(float(q_tab[12, node]), rel=1e-12)
+        assert np.isfinite(float(jax.grad(read_q)(log_z)))
+
+
 class TestCueBackend:
     """Test the Cue neural net emulator backend."""
 
@@ -622,3 +793,44 @@ class TestCueIonspecDefaultsWarning:
         assert not user_warnings_with_defaults, (
             f"Unexpected warning(s): {user_warnings_with_defaults}"
         )
+
+
+class TestEmptyAgeColumnGuard:
+    """A fully no-photon age column next to a real one is refused (#3573)."""
+
+    @staticmethod
+    def _table(empty_cols: tuple[int, ...]) -> tuple[np.ndarray, np.ndarray]:
+        logq = np.full((3, 6), 47.0)
+        logq[:, list(empty_cols)] = -99.0
+        return logq, np.linspace(6.0, 10.0, 6)
+
+    def test_raises_naming_index_between_real_columns(self):
+        from tengri.components.nebular.ionizing_spectrum import _check_no_empty_age_column
+
+        logq, log_age = self._table(empty_cols=(2,))
+        with pytest.raises(ValueError, match=r"age index 2 \(log10 age 7\.600\)"):
+            _check_no_empty_age_column(logq, log_age)
+
+    @pytest.mark.parametrize("empty_cols", [(5,), (4, 5), (0,), (0, 1)])
+    def test_edge_empty_block_passes(self, empty_cols):
+        """An empty block at the old or young end means no photons beyond that age."""
+        from tengri.components.nebular.ionizing_spectrum import _check_no_empty_age_column
+
+        logq, log_age = self._table(empty_cols=empty_cols)
+        _check_no_empty_age_column(logq, log_age)
+
+    def test_all_columns_real_passes(self):
+        from tengri.components.nebular.ionizing_spectrum import _check_no_empty_age_column
+
+        logq, log_age = self._table(empty_cols=())
+        _check_no_empty_age_column(logq, log_age)
+
+    def test_shipped_table_passes(self, ssp_data_fsps):
+        from tengri.components.nebular import _DEFAULT_CUE_WEIGHTS_PATH
+        from tengri.components.nebular.cue import CueBackend
+        from tengri.components.nebular.ionizing_spectrum import _check_no_empty_age_column
+
+        if not _DEFAULT_CUE_WEIGHTS_PATH.exists():
+            pytest.skip("Cue weights not found")
+        be = CueBackend(str(_DEFAULT_CUE_WEIGHTS_PATH), ssp_data=ssp_data_fsps)
+        _check_no_empty_age_column(np.asarray(be._logqion_table), np.asarray(be._ssp_log_age_yr))

@@ -104,6 +104,26 @@ def lyc_ssp():
     return _make_lyc_ssp()
 
 
+@pytest.fixture(scope="module")
+def fesc1_models(lyc_ssp):
+    """Exact and LUT builds at neb_fesc = 1 on the straddle and clean filters, one pair per z."""
+    pairs = {}
+
+    def get(z: float):
+        if z not in pairs:
+            filters = [
+                _straddle_filter(z, name="straddle"),
+                _clean_filter(5000.0, z, name="clean"),
+            ]
+            pairs[z] = (
+                _build(lyc_ssp, z, None, filters, fesc=1.0),
+                _build(lyc_ssp, z, WavePrecomp(), filters, fesc=1.0),
+            )
+        return pairs[z]
+
+    return get
+
+
 def _straddle_filter(z: float, frac: float = 0.35, n: int = 60, name: str = "straddle"):
     """Top-hat filter whose REST-frame footprint straddles 912 A at ANY z.
 
@@ -226,7 +246,7 @@ def _worst_band(exact, lut, names):
 
 
 @pytest.mark.parametrize("z", [2.0, 3.0])
-def test_case1_worst_band_exact_vs_lut(lyc_ssp, z):
+def test_case1_worst_band_exact_vs_lut(lyc_ssp, fesc1_models, z):
     """Worst band <= the fesc=1 floor after the fix; +915%/+69%-style before it."""
     straddle = _straddle_filter(z, name="straddle")
     clean = _clean_filter(5000.0, z, name="clean")
@@ -244,7 +264,7 @@ def test_case1_worst_band_exact_vs_lut(lyc_ssp, z):
 
     # Ablation assertion: the exact path's own SED must move with fesc, or this
     # config cannot demonstrate the defect at all.
-    model_exact_fesc1 = _build(lyc_ssp, z, None, filters, fesc=1.0)
+    model_exact_fesc1, model_lut_fesc1 = fesc1_models(z)
     params_fesc1 = _params(model_exact_fesc1)
     exact_phot_fesc1 = np.asarray(model_exact_fesc1.predict_photometry(params_fesc1))
     straddle_idx = names.index("straddle")
@@ -255,7 +275,6 @@ def test_case1_worst_band_exact_vs_lut(lyc_ssp, z):
     ), "exact-path straddle-band flux does not move with neb_fesc -- fixture cannot see the defect"
 
     # The floor: exact vs LUT at fesc=1, where the mask is a no-op end to end.
-    model_lut_fesc1 = _build(lyc_ssp, z, WavePrecomp(), filters, fesc=1.0)
     lut_phot_fesc1 = np.asarray(model_lut_fesc1.predict_photometry(params_fesc1))
     floor_name, floor_err, _, _ = _worst_band(exact_phot_fesc1, lut_phot_fesc1, names)
 
@@ -275,12 +294,8 @@ def test_case1_worst_band_exact_vs_lut(lyc_ssp, z):
 # ── Case 2: fesc=1 arm is a bit-level no-op ─────────────────────────────────
 
 
-def test_case2_fesc1_no_op(lyc_ssp):
-    z = 2.0
-    filters = [_straddle_filter(z, name="straddle"), _clean_filter(5000.0, z, name="clean")]
-
-    model_exact = _build(lyc_ssp, z, None, filters, fesc=1.0)
-    model_lut = _build(lyc_ssp, z, WavePrecomp(), filters, fesc=1.0)
+def test_case2_fesc1_no_op(fesc1_models):
+    model_exact, model_lut = fesc1_models(2.0)
     params = _params(model_exact)
 
     exact_phot = np.asarray(model_exact.predict_photometry(params))
@@ -731,7 +746,7 @@ def test_r3a_subband_partition_sums_to_whole_band(lyc_ssp):
     )
 
 
-def test_r3b_fesc1_bit_exact_no_op(lyc_ssp):
+def test_r3b_fesc1_bit_exact_no_op(lyc_ssp, fesc1_models):
     """R3(b): fesc=1 is bit-for-bit identical to a model with no nebular at all.
 
     Not merely close: ``neb_fesc=1.0`` means every stellar LyC photon
@@ -742,7 +757,7 @@ def test_r3b_fesc1_bit_exact_no_op(lyc_ssp):
     """
     z = 2.0
     filters = [_straddle_filter(z, name="straddle"), _clean_filter(5000.0, z, name="clean")]
-    model_fesc1 = _build(lyc_ssp, z, WavePrecomp(), filters, fesc=1.0)
+    model_fesc1 = fesc1_models(z)[1]
     model_noneb = _build(lyc_ssp, z, WavePrecomp(), filters, nebular=False)
     state1 = model_fesc1.predict_state(_params(model_fesc1))
     state0 = model_noneb.predict_state(_params(model_noneb))
@@ -828,7 +843,9 @@ def _spec_build(ssp, z, approx, fesc=0.0, n_pix=40):
     wave_obs = jnp.linspace(LYC_LIMIT * (1.0 + z) * 0.5, LYC_LIMIT * (1.0 + z) * 1.5, n_pix)
     return SEDModel.build(
         ssp_data=ssp,
-        observation=Observation(spectroscopy=Spectroscopy(resample="point", wave_obs=wave_obs)),
+        observation=Observation(
+            spectroscopy=Spectroscopy(resample="conserving", wave_obs=wave_obs)
+        ),
         sfh={
             "type": "delayed",
             "log_total_mass": 10.0,
@@ -861,13 +878,17 @@ def test_spectrumprecomp_exact_per_pixel_lyc_mask(lyc_ssp):
     z = 2.0
     model_exact = _spec_build(lyc_ssp, z, None, fesc=0.0)
     model_lut = _spec_build(lyc_ssp, z, SpectrumPrecomp(), fesc=0.0)
+    assert model_lut._approx.get("spectrum_precomp")
     # Free-only params dict (#2296: no Fixed keys); all params are Fixed for this model
     p = {}
     exact_spec = np.asarray(model_exact.predict_spectrum(p))
     lut_spec = np.asarray(model_lut.predict_spectrum(p))
 
     wave_obs = jnp.linspace(LYC_LIMIT * (1.0 + z) * 0.5, LYC_LIMIT * (1.0 + z) * 1.5, 40)
-    below = np.asarray(wave_obs) / (1.0 + z) < LYC_LIMIT
+    # Flux-conserving pixels: a pixel is below the limit when its whole width is, so the
+    # one pixel that straddles 912 A (its mean holds flux from above) is not counted.
+    upper_edge = np.asarray(wave_obs) + 0.5 * float(wave_obs[1] - wave_obs[0])
+    below = upper_edge / (1.0 + z) < LYC_LIMIT
     assert np.any(below) and np.any(~below), "fixture bug: pixel grid no longer straddles 912 A"
 
     # At fesc=0 every below-912-A pixel is fully absorbed in the exact path;
@@ -879,18 +900,32 @@ def test_spectrumprecomp_exact_per_pixel_lyc_mask(lyc_ssp):
         "SpectrumPrecomp below-912 A pixels are not bit-identical to the exact "
         "path's fully-absorbed zero at fesc=0"
     )
-    nonzero = exact_spec != 0.0
+    # The limit falls on a pixel boundary here, so the pixels on either side touch the edge.
+    # The table and the exact path place the edge differently within them: measured 5.1e-4
+    # relative on the pixel above, and 4.5e-17 (exact) against 0 (table) on the one below.
+    lower_edge = upper_edge - float(wave_obs[1] - wave_obs[0])
+    straddles = ~below & (lower_edge / (1.0 + z) < LYC_LIMIT)
+    assert 1 <= np.count_nonzero(straddles) <= 2
+    edge_dev = np.abs(lut_spec[straddles] - exact_spec[straddles]) / np.max(exact_spec)
+    assert np.max(edge_dev) < 1e-3, f"edge pixels differ by {np.max(edge_dev):.3e} of peak"
+    nonzero = (exact_spec != 0.0) & ~straddles
     rel = np.abs((lut_spec[nonzero] - exact_spec[nonzero]) / exact_spec[nonzero])
     assert np.max(rel) < 1e-6, f"SpectrumPrecomp worst relative error {np.max(rel):.3e} too large"
 
     # fesc=1 floor: same exact-per-pixel mechanism, mask is a no-op.
     model_exact1 = _spec_build(lyc_ssp, z, None, fesc=1.0)
     model_lut1 = _spec_build(lyc_ssp, z, SpectrumPrecomp(), fesc=1.0)
+    assert model_lut1._approx.get("spectrum_precomp")
     # Free-only params dict (#2296: no Fixed keys); all params are Fixed for this model
     p1 = {}
     exact1 = np.asarray(model_exact1.predict_spectrum(p1))
     lut1 = np.asarray(model_lut1.predict_spectrum(p1))
-    nonzero1 = exact1 != 0.0
+    # The stellar Lyman break is a jump inside the same edge pixels; they are bounded
+    # against the peak, like the masked case above.
+    edge_dev1 = np.abs(lut1[straddles] - exact1[straddles]) / np.max(exact1)
+    print(f"NUMBERS #2439 fesc=1 edge pixels, table vs exact: {np.max(edge_dev1):.3e} of peak")
+    assert np.max(edge_dev1) < 1e-3, f"edge pixels differ by {np.max(edge_dev1):.3e} of peak"
+    nonzero1 = (exact1 != 0.0) & ~straddles
     rel1 = np.abs((lut1[nonzero1] - exact1[nonzero1]) / exact1[nonzero1])
     assert np.max(rel1) < 1e-6, f"SpectrumPrecomp fesc=1 floor {np.max(rel1):.3e} too large"
 

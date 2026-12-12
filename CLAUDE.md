@@ -24,7 +24,7 @@ Differentiable SED fitting code in JAX. Models galaxy star formation histories a
 
 # The heavy trees (tests/inference, tests/integration) are auto-marked `slow`
 # in tests/conftest.py and deselected by default: 15% of the tests, but the
-# overwhelming majority of the wall clock (test_user_scenarios alone runs ~11-12 min).
+# overwhelming majority of the wall clock (test_user_scenarios alone runs about 9 min).
 # They run in CI as a schedule/label-gated job.
 .venv/bin/pytest tests/ -q -m slow            # the heavy trees only
 .venv/bin/pytest tests/ -q -m 'not crossval'  # everything (fast + slow)
@@ -53,10 +53,13 @@ export TENGRI_DISABLE_JAX_CACHE=1                     # opt out
 export TENGRI_JAX_CACHE_MAX_GB=8                      # size cap; 0 = unbounded
 ```
 
-**The cache is capped at 8 GiB** (`jax_compilation_cache_max_size`, so JAX
-evicts). Before #1507 nothing passed a cap — `import tengri` left it at JAX's
-`-1` (unlimited) — and combined with `min_compile_time_secs=0.05` below, which
-deliberately persists every per-filter micro-kernel, the directory was measured
+**The cache is held to 8 GiB by tengri, not by JAX** (`import tengri` runs
+`trim_cache`: least-recently-used entries are deleted down to 80 % of the budget,
+non-blocking, skipped if another process is trimming; JAX stays uncapped,
+`jax_compilation_cache_max_size=-1`, because its own eviction lock serialized
+batch writers, #3623). Before #1507 nothing passed a cap — `import tengri` left it at JAX's
+`-1` (unlimited) — and combined with `min_compile_time_secs=0` below, which
+persists every compiled kernel, the directory was measured
 at **141 GB** on a 48 GB machine. `tengri.clear_cache()` now returns the bytes
 it reclaimed.
 
@@ -86,11 +89,11 @@ After upgrading JAX (`pip install -U jax`), wipe stale entries:
 import tengri; tengri.clear_cache()
 ```
 
-Default `min_compile_time_secs=0.05` persists per-filter
-`compute_flux_density` kernels and other ~150–250 ms component
-precompute compiles. Threshold history: 5.0 (≤ 2026-05-04, skipped
-the orchestrator chain), 0.5 (≤ 2026-05-22, missed per-filter
-micro-compiles), 0.05 (current). See
+Default `min_compile_time_secs=0` persists every compiled kernel, including
+the short eager primitives `Fitter` construction dispatches one at a time.
+Threshold history: 5.0 (≤ 2026-05-04, skipped the orchestrator chain), 0.5
+(≤ 2026-05-22, missed per-filter micro-compiles), 0.05 (≤ 2026-12-11, never
+wrote the eager primitives, so every process recompiled them), 0 (current). See
 `docs/performance/compilation.md` for full details.
 
 ## Naming contract (MANDATORY)
@@ -590,7 +593,7 @@ If your environment has a qmd MCP server with a `tengri` collection, search it f
 - `tools/check_notebook_cells.py` — CI guard that no committed notebook holds a code cell with its newlines deleted (`'import osimport sysimport time'`). 73 such cells sat in five notebooks for months: the JSON stays valid, so every notebook-aware tool loads them happily, `check_notebook_renders.py` covers `docs/spine/` only, and ruff never reaches `notebooks/archive_2`. **Flags on length, not on failing to parse** — a collapsed cell whose first line ends in a comment swallows the rest of the cell and parses cleanly, which was 34 of the 73 and the dangerous half (the ones that fail to parse at least announce themselves). Threshold 120 chars, measured: the longest healthy single-line cell in the tree is 90, the shortest damaged one 148. Fix by rebuilding from the jupytext `.py` mirror
 - `tools/check_file_sizes.py` — CI guard ratcheting repository growth. #1817 declined the history rewrite (public since 2026-03-21 with two third-party forks, so renumbering every commit SHA buys clone size and nothing else), which leaves the accumulation rate as the part that compounds. Outside `data/` the ten largest tracked files are all `.ipynb` between 4 and 9 MiB, almost entirely base64 PNG. Existing offenders are listed in `INVENTORY` and may stay but not grow; `data/` gets its own higher limit for the SSP grids. `--list` prints current sizes
 - `tools/check_duplicate_defs.py` — CI guard that no class or module body binds a name twice. Python silently keeps the second `def`, so an edit to the first copy changes nothing. Ruff's F811 misses it when the first binding goes unused in between, as it does for every method; `SEDModel._additive_term_shape_table` sat twice after #2819 and #2824 each added a copy (#1401 was the earlier case). Conditional redefinitions, overloads, property accessors and singledispatch registrations are deliberately not flagged.
-- `tools/check_lint_ratchet.py` — CI guard ratcheting the three lint rules ruff does not yet enforce across the whole codebase: BLE001 (blind `except`), ERA001 (commented-out code, which the style guide bans) and T201 (stray `print`). Counts per rule and file live in `tools/lint_ratchet_baseline.txt`; the baseline only shrinks, so a rise fails and a fall fails as stale until the file is rewritten with `--write-baseline`. `--list` prints current counts. A `# noqa` for these codes is a baseline entry by another name and belongs in the baseline instead. The `pyright` subcommand applies the same shrink-only ratchet, per file, to the error-severity diagnostics pyright reports for `src/tengri/observation/` and `src/tengri/inference/` (basic mode, `[tool.pyright]` in `pyproject.toml`), with counts in `tools/pyright_ratchet_baseline.txt`; it runs in the `smoke` job against the pyright pinned in `.github/ci-constraints.txt`.
+- `tools/check_lint_ratchet.py` — CI guard ratcheting the three lint rules ruff does not yet enforce across the whole codebase: BLE001 (blind `except`), ERA001 (commented-out code, which the style guide bans) and T201 (stray `print`). Counts per rule and file live in `tools/lint_ratchet_baseline.txt`; the baseline only shrinks, so a rise fails and a fall fails as stale until the file is rewritten with `--write-baseline`. `--list` prints current counts. A `# noqa` for these codes is a baseline entry by another name and belongs in the baseline instead. The `pyright` subcommand applies the same shrink-only ratchet, per file, to the error-severity diagnostics pyright reports for `src/tengri/observation/` and `src/tengri/inference/` (basic mode, `[tool.pyright]` in `pyproject.toml`), with counts in `tools/pyright_ratchet_baseline.txt`; it runs in the `smoke` job against the pyright pinned in `.github/ci-constraints.txt`. The `quickstart` subcommand holds the README quickstart's cost under the same rule, in `tools/quickstart_cost_baseline.txt`: FLOPs of the fit model's forward and of the fit objective's value and gradient, read off the compiled program, the gradients a default `mcmc_hmc` run takes, and the XLA compiles during `Fitter` construction (counter in `tests/_compile_count.py`). The baseline is the Linux CI count; update it from the numbers a CI run prints, never from a macOS run.
 - `tools/check_test_tolerances.py` — CI ratchet on loose test tolerances: a call with `rel=` or `rtol=` at 1e-2 or more, per file in `tests/`, counted in `tools/test_tolerance_baseline.txt`. The baseline only shrinks; a tightened test leaves the count, and the file is rewritten with `--write-baseline`. `--list` prints every site
 - `tools/check_untracked_data_gates.py` — CI guard that a test gated on a data file (`find_data`, `find_data_str`, `data_path`, or a `skipif`/`skip` argument naming a `.h5`/`.npz`/… file) does not depend on a file CI lacks: the name must be tracked in git or named in a workflow download step. Otherwise the test skips on every runner silently. Findings are recorded in `tools/untracked_data_gates_baseline.txt`, shrink-only; `--list` prints every gated data file.
 - `tools/check_src_silent_fallback.py` — CI ratchet on broad `except` handlers in `src/tengri` (`except:`, `except Exception`, `except BaseException`) that fall through without re-raising or keeping the exception. The predicates are imported from `check_example_silent_failure.py`. Sites are counted per (file, enclosing function) in `tools/src_silent_fallback_baseline.txt`; the baseline only shrinks, so a new swallowing handler fails, and a fixed one fails as stale until `--write-baseline` rewrites the file. A `# noqa: BLE001` on such a handler is a baseline entry by another name.

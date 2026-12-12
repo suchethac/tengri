@@ -104,8 +104,9 @@ def shock_line_ratios(
 `jnp.searchsorted` nearest-neighbor (log-spaced discrete); abundance + component +
 version → Python string index (static).
 
-**Fallback:** if `data/mappings_templates.h5` missing, falls back to current hardcoded
-Table 5 arrays with `DeprecationWarning`. Same pattern as dust templates.
+**Missing grid (#3626):** if `data/mappings_templates.h5` is missing, loading raises
+`FileNotFoundError` naming `scripts/download_mappings_templates.py`. The hardcoded
+Allen+2008 Table 5 arrays are used only on request, with `shock={'abundance': 'allen2008'}`.
 
 ---
 

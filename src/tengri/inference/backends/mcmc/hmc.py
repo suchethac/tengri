@@ -6,9 +6,12 @@ Extracted from mcmc/common.py. Import via ``tengri.inference.backends.mcmc``.
 
 from __future__ import annotations
 
+import functools
 import logging
 import time
 import warnings
+from collections.abc import Callable
+from typing import Any
 
 import jax
 import jax.numpy as jnp
@@ -35,6 +38,8 @@ from tengri.inference.backends.mcmc.chain_program import (
     HMCConfig,
     adapt_chain,
     divergence_record,
+    sample_block,
+    sample_block_full,
     sample_chain,
 )
 from tengri.inference.preconditioning import prepare_preconditioning
@@ -43,7 +48,7 @@ from tengri.utils.compile_log import compile_timer
 logger = logging.getLogger(__name__)
 
 
-def _resolve_chain_runner(chain_method, n_chains):
+def _resolve_chain_runner(chain_method, n_chains) -> Callable[..., Any]:
     """Pick the multi-chain executor: sequential, vmap, or parallel.
 
     - ``"sequential"``: loop the single-chain scan (peak memory = one chain);
@@ -76,16 +81,49 @@ def _resolve_chain_runner(chain_method, n_chains):
     )
 
 
+@functools.lru_cache(maxsize=32)
+def _hmc_block_fn(log_posterior_2arg, cfg):
+    """Per-chain HMC block ``(state, keys, n_valid, data_args, params)`` for multi-chain runs.
+
+    Memoized on the log-density object (cached per model by ``_get_flat_logdensity``) and
+    the config, as ``_nuts_block_fn`` is, so the mapped program is reused across fits.
+    """
+
+    def _block(state, block_keys, n_valid, data_args, params):
+        state, draws = sample_block(
+            HMC, state, block_keys, n_valid, log_posterior_2arg, data_args, params, cfg
+        )
+        return state, (draws.position, draws.divergent)
+
+    return _block
+
+
+@functools.lru_cache(maxsize=32)
+def _hmc_full_block_fn(log_posterior_2arg, cfg):
+    """Per-chain HMC full-width block ``(state, keys, data_args, params)``, unmasked.
+
+    Memoized like :func:`_hmc_block_fn`; used for every full block of a multi-chain run.
+    """
+
+    def _block(state, block_keys, data_args, params):
+        state, draws = sample_block_full(
+            HMC, state, block_keys, log_posterior_2arg, data_args, params, cfg
+        )
+        return state, (draws.position, draws.divergent)
+
+    return _block
+
+
 def run_hmc(
     context,
     *,
     key,
     init_from=None,
-    n_warmup=300,
+    n_warmup=1000,
     n_burnin=100,
-    n_samples=1000,
+    n_samples=2000,
     n_chains=1,
-    n_leapfrog_steps=10,
+    n_leapfrog_steps=20,
     target_accept_rate=0.85,
     dense_mass_matrix=None,
     chain_method="vmap",
@@ -370,16 +408,26 @@ def run_hmc(
             return draws.position, draws.divergent
 
         chain_runner = _resolve_chain_runner(chain_method, n_chains)
+        chain_kw: dict[str, Any] = dict(
+            init_flat=init_flat,
+            chain_key=chain_key,
+            n_chains=n_chains,
+            n_iter=n_burnin + n_samples,
+            n_burnin=n_burnin,
+        )
         with compile_timer("hmc_chain_scan_vmap", fitter.compile_signature(), method="mcmc_hmc"):
-            positions, divergent = chain_runner(
-                _init,
-                _scan,
-                init_flat=init_flat,
-                chain_key=chain_key,
-                n_chains=n_chains,
-                n_iter=n_burnin + n_samples,
-                n_burnin=n_burnin,
-            )
+            if chain_runner is _sequential_chains:
+                positions, divergent = chain_runner(_init, _scan, **chain_kw)
+            else:
+                # Block form, as NUTS: the mapped block is memoized, so draw counts reuse it.
+                (positions, divergent), _ = chain_runner(
+                    _init,
+                    None,
+                    chain_block_fn=_hmc_block_fn(log_posterior_flat_2arg, hmc_cfg),
+                    chain_full_block_fn=_hmc_full_block_fn(log_posterior_flat_2arg, hmc_cfg),
+                    block_args=(data_args, sample_params),
+                    **chain_kw,
+                )
             jax.block_until_ready(positions)
         _multichain_burnin_done = True
     else:

@@ -26,7 +26,12 @@ from typing import Any
 import jax.numpy as jnp
 import numpy as np
 
-from tengri.components.lyc import ionizing_mask, log10_lyc_luminosity, lyc_shares
+from tengri.components.lyc import (
+    LYMAN_LIMIT_AA,
+    ionizing_mask,
+    log10_lyc_luminosity,
+    lyc_shares,
+)
 from tengri.components.nebular._constants import _LSUN_ERG
 from tengri.components.nebular._models import resolve_nebular_backend
 from tengri.components.nebular._params import (
@@ -639,10 +644,12 @@ class NebularSEDComponent(TemplateThreading):
         call = backend.call_kwargs(state, params, common)
         cont, line_wave, line_lum = backend.split_nebular(call, template_data)
         lsun_erg = getattr(backend, "lsun_erg", _LSUN_ERG)
+        # Build mode (Cue keep_age_axis): the log takes the age sum; the continuum keeps its axis.
+        summed_lum = line_lum.sum(axis=0) if jnp.ndim(line_lum) > 1 else line_lum
         return (
             cont * lsun_erg,
             jnp.asarray(line_wave),
-            log10_magnitude(line_lum) + float(np.log10(lsun_erg)),
+            log10_magnitude(summed_lum) + float(np.log10(lsun_erg)),
         )
 
     def _grid_interp_point(self, grid, params, state, *, neb_logU=None):
@@ -716,10 +723,9 @@ class NebularSEDComponent(TemplateThreading):
         Returns
         -------
         ForwardState
-            New state with ``derived["sed_nebular"]`` and ``derived["sed_shock"]``
-            populated (``sed_shock`` is zeros), except when the grid
-            serves nebular emission with dust channels, where ``derived["sed_shock"]``
-            is absent. ``sed_intrinsic`` is updated to include the active emission
+            New state with ``derived["sed_nebular"]`` populated. ``derived["sed_shock"]``
+            is not published here; it is absent unless ``ShockNebular`` runs.
+            ``sed_intrinsic`` is updated to include the active emission
             for non-BakedIn backends.
         """
         # NOTE: do not publish ``self.config.backend`` (a Python string)
@@ -810,8 +816,7 @@ class NebularSEDComponent(TemplateThreading):
         # what that costs. The conditions compose: every one of them must hold.
         use_grid = (
             self.grid_table is not None
-            and getattr(self.grid_table, "log_phot_per_qh", None) is not None
-            and getattr(self.grid_table, "log_restband_per_qh", None) is not None
+            and self.grid_table.serves_bands
             and not self.must_materialize_sed
         )
 
@@ -833,6 +838,11 @@ class NebularSEDComponent(TemplateThreading):
                 line_wav, line_lum, split_kwargs["ssp_wave"], line_sigma_kms
             )
             total_lsun = cont_lsun + lines_lsun
+            if jnp.ndim(total_lsun) > 1:
+                raise BackendError(
+                    "line fraction with a kept per-age axis: the age sum must come "
+                    "before lines_lsun / total_lsun (stage 2, not built yet)"
+                )
             # CueBackend.lsun_erg: the L_sun the network was trained on, the
             # constant predict_nebular_sed converts with.
             nebular_sed = total_lsun * self.backend.lsun_erg
@@ -899,12 +909,21 @@ class NebularSEDComponent(TemplateThreading):
                 # value is already ``inf`` and its log carries nothing.
                 # ``log10_magnitude`` keeps a dark line (``-inf``) distinct from
                 # a corrupt one (``+inf``), #1527.
-                log_line_lums = log10_magnitude(line_lums) + float(np.log10(lsun_erg))
+                # Build mode (Cue keep_age_axis): the log takes the age sum, so the
+                # per-age linear catalog is the only thing that keeps the axis.
+                per_age = jnp.ndim(line_lums) > 1
+                summed_lums = line_lums.sum(axis=0) if per_age else line_lums
+                log_line_lums = log10_magnitude(summed_lums) + float(np.log10(lsun_erg))
+                # The per-age log keeps the axis in float32 for the per-age table (#3573).
+                log_per_age = (
+                    log10_magnitude(line_lums) + float(np.log10(lsun_erg)) if per_age else None
+                )
                 state = state.with_(
                     derived=state.derived.with_(
                         line_waves=line_waves,
                         line_lums=line_lums * lsun_erg,
                         log_line_lums=log_line_lums,
+                        log_line_lums_per_age=log_per_age,
                     )
                 )
             except Exception as exc:
@@ -924,14 +943,19 @@ class NebularSEDComponent(TemplateThreading):
         # and reddens the published ``sed_nebular`` with the young-limit screen.
 
         # Photoionized path: ``sed_nebular`` carries continuum + lines;
-        # the shock contribution is published as zeros here (``ShockNebular``
-        # writes the real ``sed_shock`` when its component is present).
+        # no ``sed_shock`` is published here: ``ShockNebular`` writes it when its
+        # component is present, and readers treat its absence as zero. A zero
+        # placeholder would be integrated over every filter by the dust component.
         # Filter-integrate the nebular SED and publish
         # ``nebular_phot_lnu_precomp`` for consumption by predict_via_precomp.
-        derived_overrides = dict(sed_nebular=nebular_sed, sed_shock=zeros)
+        derived_overrides = dict(sed_nebular=nebular_sed)
         if line_frac is not None:
             derived_overrides["nebular_line_frac"] = line_frac
-        derived_overrides.update(self.backend.extra_derived(common_kwargs, params))
+        # The grid fixes the ionizing shape at build: its share is the build-time constant.
+        grid_share = getattr(self.grid_table, "cue_clamped_qh_share", None) if use_grid else None
+        derived_overrides.update(
+            self.backend.extra_derived(common_kwargs, params, state, clamped_share=grid_share)
+        )
         grid = self.grid_table
         # ``use_grid``, not a second re-derivation of it: when a downstream
         # consumer forces the exact continuum above, photometry must come from
@@ -947,6 +971,12 @@ class NebularSEDComponent(TemplateThreading):
             # changes. ``nebular_sed`` (the Cue continuum) is now unread by the
             # photometry channel, so XLA prunes the Cue forward from
             # ``predict_photometry``. log10(Q_H) is the stellar-published ``log_nion``.
+            from tengri.components.nebular.nebular_grid_per_age_read import (
+                CHANNELS,
+                grid_at,
+                grid_reader,
+                per_age_log_shares,
+            )
             from tengri.components.nebular.nebular_grid_precompute import (
                 nebular_subband_decomposition,
                 reconstruct_nebular_eb_absorbed_per_qh,
@@ -959,12 +989,31 @@ class NebularSEDComponent(TemplateThreading):
                 reconstruction_escape_factor,
             )
 
+            # Photometry reads only the per-age channel factors, never the line field.
+            channels = frozenset({CHANNELS})
             log_nion = reconstruction_amplitude_log10(state.derived["log_nion"], params)
             interp_point = self._grid_interp_point(
                 grid, params, state, neb_logU=common_kwargs["neb_logU"]
             )
             if grid_arrays is not None:
+                # The template arrays and the grid's axes must come from one table: a mismatch
+                # would read a window of one table's arrays with another table's stencil.
+                if "per_age_u" in grid_arrays and grid is not None:
+                    dims = tuple(grid_arrays["per_age_u"].shape[:-2])
+                    axes = tuple(len(a) for a in grid.axes)
+                    if dims != axes:
+                        raise ValueError(
+                            f"nebular grid template arrays have grid dims {dims} but the "
+                            f"chain's grid_table has axes {axes}: they come from different tables"
+                        )
                 grid = replace(grid, **grid_arrays)
+            # A per-age table is read through the history-weighted window of each point
+            # (``shares`` None for a composite table: its readers run unchanged).
+            shares = None
+            if grid.per_age_log_line_per_qh is not None:
+                shares = per_age_log_shares(
+                    state.derived["lnu_age_ion"], state.derived["ssp_wave_ion"]
+                )
             # DIG mixing (#2222): two lookups against this same table (HII at
             # interp_point["neb_logU"], DIG at neb_logU + neb_dig_delta_logU),
             # mixed by neb_dig_frac -- the grid-path counterpart of the exact
@@ -1006,10 +1055,10 @@ class NebularSEDComponent(TemplateThreading):
                     phi_sub, lam_sub = nebular_subband_decomposition(packed, z, grid)
                     derived_overrides["nebular_phot_lnu_subband_precomp"] = phi_sub
                     derived_overrides["nebular_subband_waves_rest_precomp"] = lam_sub
-                derived_overrides["nebular_phot_lnu_precomp"] = line_bands.sum(axis=0) + cont_band
+                derived_overrides["nebular_phot_lnu_precomp"] = line_bands.sum(axis=-2) + cont_band
             else:
                 derived_overrides["nebular_phot_lnu_precomp"] = mix_dig_grid_reconstruction(
-                    reconstruct_nebular_phot,
+                    grid_reader(reconstruct_nebular_phot, shares, channels),
                     log_nion,
                     interp_point,
                     grid,
@@ -1022,7 +1071,7 @@ class NebularSEDComponent(TemplateThreading):
             # left every rest-frame consumer summing a band with the nebular
             # emission missing: 13/13 spectral indices wrong, worst +1733 %.
             derived_overrides["nebular_restband_lnu_precomp"] = mix_dig_grid_reconstruction(
-                reconstruct_nebular_restband,
+                grid_reader(reconstruct_nebular_restband, shares, channels),
                 log_nion,
                 interp_point,
                 grid,
@@ -1032,10 +1081,6 @@ class NebularSEDComponent(TemplateThreading):
             )
             # Dust-screen channels: published only when the grid serves a dust screen.
             if grid.serves_dust:
-                # A zero ``sed_shock`` placeholder would make the dust component
-                # integrate an all-zero shock SED over every filter on each call;
-                # ``sed_shock`` is absent, as it is when no shock component runs.
-                derived_overrides.pop("sed_shock", None)
                 # Per-subband nebular photometry (observed and rest frames). A split
                 # table published the observed chunks above at the evaluation
                 # redshift; its ``log_phot_subband_per_qh`` channel is the reference
@@ -1043,7 +1088,7 @@ class NebularSEDComponent(TemplateThreading):
                 if not grid.serves_split_bands:
                     derived_overrides["nebular_phot_lnu_subband_precomp"] = (
                         mix_dig_grid_reconstruction(
-                            reconstruct_nebular_phot_subband,
+                            grid_reader(reconstruct_nebular_phot_subband, shares, channels),
                             log_nion,
                             interp_point,
                             grid,
@@ -1053,11 +1098,15 @@ class NebularSEDComponent(TemplateThreading):
                         )
                     )
                     derived_overrides["nebular_subband_waves_rest_precomp"] = (
-                        reconstruct_nebular_subband_waves(interp_point, grid, rest=False)
+                        reconstruct_nebular_subband_waves(
+                            interp_point,
+                            grid_at(grid, interp_point, shares, channels),
+                            rest=False,
+                        )
                     )
                 derived_overrides["nebular_restband_lnu_subband_precomp"] = (
                     mix_dig_grid_reconstruction(
-                        reconstruct_nebular_restband_subband,
+                        grid_reader(reconstruct_nebular_restband_subband, shares, channels),
                         log_nion,
                         interp_point,
                         grid,
@@ -1068,14 +1117,22 @@ class NebularSEDComponent(TemplateThreading):
                 )
                 # Rest-band wavelengths: HII point only, linear per unit Q_H
                 derived_overrides["nebular_restband_subband_waves_precomp"] = (
-                    reconstruct_nebular_subband_waves(interp_point, grid, rest=True)
+                    reconstruct_nebular_subband_waves(
+                        interp_point,
+                        grid_at(grid, interp_point, shares, channels),
+                        rest=True,
+                    )
                 )
                 # Energy balance: linear per unit Q_H, mixed linearly
                 derived_overrides["nebular_eb_absorbed_per_qh_grid_precomp"] = (
                     reconstruction_escape_factor(params)
                     * mix_dig_grid_reconstruction(
-                        lambda log_nion_, point, tbl: reconstruct_nebular_eb_absorbed_per_qh(
-                            point, tbl
+                        grid_reader(
+                            lambda _amplitude, point, tbl: reconstruct_nebular_eb_absorbed_per_qh(
+                                point, tbl
+                            ),
+                            shares,
+                            channels,
                         ),
                         jnp.zeros(()),
                         interp_point,
@@ -1115,7 +1172,7 @@ class NebularSEDComponent(TemplateThreading):
                 derived_overrides["nebular_phot_lnu_precomp"] = bands[0]
                 derived_overrides["nebular_restband_lnu_precomp"] = bands[1]
             else:
-                nebular_phot_lnu_precomp = jnp.asarray(
+                nebular_phot_lnu_precomp = jnp.stack(
                     [
                         lnu_filter_integral(
                             nebular_sed,
@@ -1130,7 +1187,8 @@ class NebularSEDComponent(TemplateThreading):
                             self._state.filter_trans,
                             strict=False,
                         )
-                    ]
+                    ],
+                    axis=-1,
                 )
                 derived_overrides["nebular_phot_lnu_precomp"] = nebular_phot_lnu_precomp
                 # The REST band (#1148). ``phot_rest_fnu`` is the SED reprojected at
@@ -1138,7 +1196,7 @@ class NebularSEDComponent(TemplateThreading):
                 # its own pivot: the SAME integral with redshift=0, not the observed-band
                 # value reused. Reusing it is what made the LUT report a different
                 # physical quantity from the exact path (769 % in des_g at z=0.5).
-                derived_overrides["nebular_restband_lnu_precomp"] = jnp.asarray(
+                derived_overrides["nebular_restband_lnu_precomp"] = jnp.stack(
                     [
                         lnu_filter_integral(
                             nebular_sed,
@@ -1153,12 +1211,13 @@ class NebularSEDComponent(TemplateThreading):
                             self._state.filter_trans,
                             strict=False,
                         )
-                    ]
+                    ],
+                    axis=-1,
                 )
 
-        # Spectrum LUT family (SpectrumPrecomp): point-sample the *un-attenuated*
-        # rest-frame nebular SED at the pixel wavelengths (a pixel is a single
-        # wavelength, so this is exact). ``predict_spectrum_via_precomp`` puts
+        # Spectrum table family (SpectrumPrecomp): the *un-attenuated* rest-frame
+        # nebular SED on the cells of the spectrum lattice, loaded as the exact
+        # projection loads it. ``predict_spectrum_via_precomp`` puts
         # this in the dust-attenuable bucket and reddens it by the young-limit
         # screen (T_bc·T_diff), matching the exact path. Without this family the
         # Cue/CloudyGrid nebular emission was silently dropped from
@@ -1166,7 +1225,9 @@ class NebularSEDComponent(TemplateThreading):
         # vanished). BakedIn nebular is carried by ``stellar_spec_lnu_precomp``.
         spec_eff = state.derived.get("spec_eff_waves")
         if spec_eff is not None:
-            derived_overrides["nebular_spec_lnu_precomp"] = jnp.interp(
+            from tengri.observation.spectrum import lattice_cell_lnu
+
+            derived_overrides["nebular_spec_lnu_precomp"] = lattice_cell_lnu(
                 spec_eff, state.wave, nebular_sed
             )
 
@@ -1296,16 +1357,17 @@ class NebularSEDComponent(TemplateThreading):
                 ionizing_mask(sub_waves), neb_fesc, jnp.ones_like(sub_waves)
             )
 
-        # ── SpectrumPrecomp: identical defect, exact per-pixel fix (#2439,
-        # #2427, item 5). A spectrum pixel IS a single rest-frame wavelength
-        # (unlike a photometric band, which integrates over many), so there
-        # is no partition to make exact here -- the elementwise mask below
-        # already matches the dense path's ``sed_intrinsic`` mask exactly,
-        # pixel for pixel. ``spec_eff`` (rest-frame) is published by
-        # StellarSEDComponent before this component runs.
+        # ── SpectrumPrecomp: the same mask on the cells of the spectrum lattice
+        # (#2439, #2427, item 5). The masked SED is a step at the Lyman edge, so the
+        # cell the edge falls in is weighted by the part of it below the edge, as the
+        # exact projection's cell mean is. ``spec_eff`` holds the rest-frame cell
+        # centers, published by StellarSEDComponent before this component runs.
         stellar_spec = state.derived.get("stellar_spec_lnu_precomp")
         if stellar_spec is not None and spec_eff is not None:
-            spec_lyc_mask = jnp.where(ionizing_mask(spec_eff), neb_fesc, jnp.ones_like(spec_eff))
+            from tengri.observation.spectrum import lattice_cell_fraction_below
+
+            ionizing = lattice_cell_fraction_below(spec_eff, LYMAN_LIMIT_AA)
+            spec_lyc_mask = 1.0 - ionizing * (1.0 - neb_fesc)
             derived_overrides["stellar_spec_lnu_precomp"] = stellar_spec * spec_lyc_mask
 
         # ── Lyman-continuum dust absorption energy (#2539) ────────────────────
@@ -1382,10 +1444,11 @@ class NebularSEDComponent(TemplateThreading):
             # bracket-cell conventions.
             derived_overrides["log_L_lyc"] = log_L_lyc
 
+        # Build mode (Cue keep_age_axis): the stellar total takes the age sum, so it keeps
+        # its (n_wave,) shape; only ``sed_nebular`` above keeps the per-age axis.
+        neb_total = nebular_sed.sum(axis=0) if jnp.ndim(nebular_sed) > 1 else nebular_sed
         return state.with_(
-            sed_intrinsic=(sed_intrinsic + nebular_sed)
-            if sed_intrinsic is not None
-            else nebular_sed,
+            sed_intrinsic=(sed_intrinsic + neb_total) if sed_intrinsic is not None else neb_total,
             derived=state.derived.with_(**derived_overrides),
         )
 

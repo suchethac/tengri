@@ -7,7 +7,8 @@ component closure, so they were baked into the compiled HLO as constants and
 every distinct z compiled from scratch. They are now threaded through the
 ``"stellar"`` namespace of ``_template_data_for_jit()``. The contract pinned here:
 
-* two fixed-z models lower to identical HLO (one compile serves every z);
+* the traced program of a fixed-z model holds no stellar LUT leaf as a constant
+  (checked on the jaxpr, with a positive control that bakes one);
 * the threaded LUT gives bit-identical outputs to the closure path;
 * all redshift dependence flows through the jit arguments (a z=0.3 kernel fed
   z=0.7 arguments reproduces the z=0.7 model).
@@ -27,6 +28,7 @@ from tengri import Parameters, SEDModel, SpectrumPrecomp, WavePrecomp
 from tengri.components.stellar.sps.dsps_wrapper import load_ssp_data
 from tengri.observation import Observation, Photometry, Spectroscopy
 from tengri.parameters.priors import Fixed, Uniform
+from tests.contract._jaxpr_consts import iter_baked_arrays
 
 pytestmark = pytest.mark.contract
 
@@ -68,44 +70,89 @@ def _silent_build(spec, ssp, obs, **kwargs):
         return SEDModel(spec, ssp, observation=obs, **kwargs)
 
 
-def _lowered_text(model, field):
+def _lut_constants(model, field, *, bake=False):
+    """Shapes of the stellar LUT leaves that the traced ``field`` program holds as constants.
+
+    The LUT is threaded as a jit argument, so the traced program closes over none of its
+    leaves. ``bake=True`` closes over them on purpose: the control that shows this check
+    sees a baked LUT. Read from the jaxpr, not the lowered text: JAX 0.12.1 passes a large
+    closed-over array to the executable as an argument and does not print it, so a text
+    comparison across redshifts cannot tell a baked LUT from a threaded one.
+
+    Parameters
+    ----------
+    model : SEDModel
+        Fixed-redshift model built with ``WavePrecomp`` or ``SpectrumPrecomp``.
+    field : str
+        Observable the loss sums, ``"phot_fnu"`` or ``"spec_fnu"``.
+    bake : bool, optional
+        Close the stellar LUT over the traced function instead of passing it in.
+
+    Returns
+    -------
+    list of tuple
+        Shapes of the LUT leaves found among the program's constants. Empty when none is
+        baked. Scalar leaves are not counted: ``iter_baked_arrays`` skips rank 0.
+    """
     jit_fn = model._get_or_build_predict_observables_jit()
     fv = model.spec.get_fixed_values()
-    thr = model._resolve_threaded_data(None, None, None)
+    ssp, tmpl, zt = model._resolve_threaded_data(None, None, None)
     p = model.spec.sample(jax.random.PRNGKey(0))
-    loss = lambda q, fv, s, t, zt: jnp.sum(jnp.abs(getattr(jit_fn(q, fv, s, t, zt), field)))  # noqa: E731
-    return jax.jit(jax.value_and_grad(loss)).lower(p, fv, *thr).as_text()
+    stellar = tmpl["stellar"]
+    rest = {k: v for k, v in tmpl.items() if k != "stellar"}
+
+    def loss(q, fv_, ssp_, rest_, zt_, stellar_):
+        out = jit_fn(q, fv_, ssp_, {**rest_, "stellar": stellar_}, zt_)
+        return jnp.sum(jnp.abs(getattr(out, field)))
+
+    if bake:
+
+        def traced(q, fv_, ssp_, rest_, zt_):
+            return loss(q, fv_, ssp_, rest_, zt_, stellar)
+
+        closed = jax.make_jaxpr(jax.value_and_grad(traced))(p, fv, ssp, rest, zt)
+    else:
+        closed = jax.make_jaxpr(jax.value_and_grad(loss))(p, fv, ssp, rest, zt, stellar)
+    constants = list(iter_baked_arrays(closed))
+    return [
+        leaf.shape
+        for leaf in jax.tree_util.tree_leaves(stellar)
+        for arr in constants
+        if arr.shape == leaf.shape and np.array_equal(arr, np.asarray(leaf))
+    ]
 
 
-def test_fixed_z_photometry_kernels_lower_identically_across_redshift(ssp_wneref, phot_obs):
-    """Two fixed redshifts with WavePrecomp lower to the same HLO text."""
-    text_a = _lowered_text(
-        _silent_build(_spec(0.3), ssp_wneref, phot_obs, approx=WavePrecomp()), "phot_fnu"
-    )
-    text_b = _lowered_text(
-        _silent_build(_spec(0.7), ssp_wneref, phot_obs, approx=WavePrecomp()), "phot_fnu"
-    )
-    assert text_a == text_b, (
-        f"fixed-z photometry kernels differ across z (len {len(text_a)} vs {len(text_b)}); "
-        f"the stellar fixed-z LUT is still baked in as a constant"
-    )
-
-
-def test_fixed_z_spectrum_kernels_lower_identically_across_redshift(ssp_wneref):
-    """Two fixed redshifts with SpectrumPrecomp lower to the same HLO text."""
+def _spectrum_model(ssp, z):
     obs = Observation(
         spectroscopy=Spectroscopy(wave_obs=np.linspace(3800.0, 9000.0, 400), resample="point")
     )
-    text_a = _lowered_text(
-        _silent_build(_spec(0.3), ssp_wneref, obs, approx=SpectrumPrecomp()), "spec_fnu"
-    )
-    text_b = _lowered_text(
-        _silent_build(_spec(0.7), ssp_wneref, obs, approx=SpectrumPrecomp()), "spec_fnu"
-    )
-    assert text_a == text_b, (
-        f"fixed-z spectrum kernels differ across z (len {len(text_a)} vs {len(text_b)}); "
-        f"the stellar fixed-z LUT is still baked in as a constant"
-    )
+    # sigma_v_kms=150 keeps the spectrum table serving these point-sampled pixels (#3500).
+    spec = _spec(z).merge_observation_params(sigma_v_kms=Fixed(150.0))
+    model = _silent_build(spec, ssp, obs, approx=SpectrumPrecomp())
+    assert model._approx.get("spectrum_precomp")
+    return model
+
+
+def test_fixed_z_photometry_lut_is_an_argument_not_a_constant(ssp_wneref, phot_obs):
+    """At two fixed redshifts with WavePrecomp, the traced photometry bakes no LUT leaf."""
+    for z in (0.3, 0.7):
+        model = _silent_build(_spec(z), ssp_wneref, phot_obs, approx=WavePrecomp())
+        baked = _lut_constants(model, "phot_fnu")
+        assert baked == [], f"z={z}: stellar fixed-z LUT baked in as constants: {baked}"
+
+
+def test_fixed_z_spectrum_lut_is_an_argument_not_a_constant(ssp_wneref):
+    """At two fixed redshifts with SpectrumPrecomp, the traced spectrum bakes no LUT leaf."""
+    for z in (0.3, 0.7):
+        baked = _lut_constants(_spectrum_model(ssp_wneref, z), "spec_fnu")
+        assert baked == [], f"z={z}: stellar fixed-z LUT baked in as constants: {baked}"
+
+
+def test_the_lut_constant_check_sees_a_baked_lut(ssp_wneref, phot_obs):
+    """Positive control: a LUT closed over the traced program is found, for both observables."""
+    phot = _silent_build(_spec(0.3), ssp_wneref, phot_obs, approx=WavePrecomp())
+    assert _lut_constants(phot, "phot_fnu", bake=True)
+    assert _lut_constants(_spectrum_model(ssp_wneref, 0.3), "spec_fnu", bake=True)
 
 
 def test_threaded_lut_gives_the_closure_values_bit_for_bit(ssp_wneref, phot_obs):

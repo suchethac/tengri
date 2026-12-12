@@ -16,7 +16,7 @@ src/tengri/inference/_dimension_guard.py	_threshold	1
 src/tengri/inference/_strategy.py	resolve_status	1
 src/tengri/inference/backends/mcmc/_shared.py	_get_blackjax_floor_from_source	2
 src/tengri/inference/catalog_fitter.py	_sample_dict_for_summary	1
-src/tengri/inference/fitter.py	Fitter._auto_prewarm	2
+src/tengri/inference/fitter.py	Fitter._auto_prewarm	1
 src/tengri/inference/fitter.py	Fitter.prewarm	2
 src/tengri/observation/filters/__init__.py	_warn_if_energy_detector	1
 src/tengri/observation/filters/__init__.py	describe	1
@@ -32,4 +32,3 @@ src/tengri/utils/compile_log.py	jax_block_until_ready	1
 src/tengri/utils/compile_log.py	record_compile_event	1
 src/tengri/utils/interpolation.py	_check_axis_contract	1
 src/tengri/utils/interpolation.py	_check_uniform	1
-src/tengri/utils/jax_cache.py	cache_stats	1

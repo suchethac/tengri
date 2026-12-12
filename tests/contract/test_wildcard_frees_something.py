@@ -969,7 +969,11 @@ def test_neb_logZ_gas_frees_under_every_shipped_backend(neb_type):
 
 
 def test_radio_dpl_slopes_free_at_the_martinez_ramirez_table_1_ranges():
-    """``radio={'agn': {'type': 'dpl', 'all_params': FREE}}`` frees both slopes."""
+    """``radio={'agn': {'type': 'dpl', 'all_params': FREE}}`` frees both slopes.
+
+    An AGN must be in the build: with none, the jet term is zero and the wildcard
+    covers nothing, which is refused (#3750).
+    """
     with warnings.catch_warnings():
         # The top-level 'radio' group states no disposition of its own here,
         # which only concerns the SF-side params (radio_alpha_sf, etc.);
@@ -978,6 +982,13 @@ def test_radio_dpl_slopes_free_at_the_martinez_ramirez_table_1_ranges():
         spec = tengri.parse_groups(
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
             radio={"agn": {"type": "dpl", "all_params": FREE}},
+            agn={
+                "type": "composable",
+                "all_params": Fixed(DEFAULT),
+                "log_lbol": Fixed(13.0),
+                "disc": {"type": "multicolor"},
+                "torus": {"type": "skirtor"},
+            },
             redshift=Fixed(0.1),
         )
     assert "radio_alpha_thin" in spec.free_params

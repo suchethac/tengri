@@ -32,7 +32,7 @@ def _cue_model(ssp, obs, approx):
         sfh={"type": "dpl", "all_params": FREE},
         dust_attenuation={"type": "none"},
         redshift=0.05,
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "composite", "all_params": Fixed(DEFAULT)},
         approx=approx,
     )
 

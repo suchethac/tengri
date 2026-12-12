@@ -160,6 +160,44 @@ def representable_denominator(value: float) -> float:
     return max(float(value), float(numpy.sqrt(tiny)))
 
 
+@jax.custom_jvp
+def centroid_ratio(prod, sub, fallback):
+    """Return ``prod / sub`` where ``sub > 0``, else ``fallback``.
+
+    The tangent divides once by ``sub`` and never squares it: JAX's quotient rule forms
+    ``sub**2``, which underflows to zero for a subnormal float32 ``sub`` and turns the
+    cotangent into inf times zero.
+
+    Parameters
+    ----------
+    prod, sub, fallback : array_like
+        Numerator, denominator and the value where ``sub`` is not positive.
+
+    Returns
+    -------
+    ndarray
+        Forward value identical to ``jnp.where(sub > 0, prod / sub, fallback)``.
+
+    Notes
+    -----
+    **JIT/grad-safe**: yes. The tangent is ``(dprod - lam*dsub)/sub`` with ``lam`` the primal
+    ratio, so its transpose is ``lam_bar/sub`` and ``-lam*lam_bar/sub``.
+    """
+    positive = sub > 0
+    return jnp.where(positive, prod / jnp.where(positive, sub, 1.0), fallback)
+
+
+@centroid_ratio.defjvp
+def _centroid_ratio_jvp(primals, tangents):
+    prod, sub, fallback = primals
+    dprod, dsub, dfallback = tangents
+    positive = sub > 0
+    safe = jnp.where(positive, sub, 1.0)
+    lam = jnp.where(positive, prod / safe, fallback)
+    dlam = jnp.where(positive, (dprod - lam * dsub) / safe, dfallback)
+    return lam, dlam
+
+
 def representable_exponent(value: float, *, base: float = 10.0) -> float:
     r"""Lower an exponent bound to the largest ``base**x`` the dtype can hold.
 

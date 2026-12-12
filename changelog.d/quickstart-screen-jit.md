@@ -1,0 +1,2 @@
+Changed
+- **The energy-balance nebular screens build with fewer eager XLA compiles.** The per-node screen transmission of the energy-balance table now runs as one jitted program per channel, and the reference Cue sub-band projection stays on host. The Fitter construction of the README quickstart falls from 218 to 211 compiles on the fixture. The energy-balance weights move by float32 rounding: the reconstructed per-age product differs by 6e-14 relative, the lines and the table ranks are unchanged.

@@ -135,6 +135,13 @@ def _line_flux_setup(ssp, *, dust_attenuation: bool):
     return obs, phot
 
 
+@pytest.fixture(scope="module")
+def dusty_setup(ssp_data_fsps):
+    """The dusty no-IR line-flux observation, shared by every dusty case in this file."""
+    obs, phot = _line_flux_setup(ssp_data_fsps, dust_attenuation=True)
+    return ssp_data_fsps, obs, phot
+
+
 def _fitter(model, phot, **kw):
     """Construct a Fitter, suppressing warnings."""
     with warnings.catch_warnings():
@@ -160,7 +167,15 @@ def _objective_flops(fitter) -> int:
     )
 
 
-def _arm(ssp, obs, phot, policy, *, dust_attenuation: bool, wg00: bool = False):
+def _photometry_flops(fitter) -> int:
+    """Gradient FLOPs of the photometry-only objective (sum of predicted photometry)."""
+    model = fitter.model
+    p0 = model.spec.sample(jax.random.PRNGKey(1))
+    grad = jax.grad(lambda p: jnp.sum(model.predict_photometry(p)))
+    return int(jax.jit(grad).lower(p0).compile().cost_analysis()["flops"])
+
+
+def _arm(ssp, obs, phot, policy, *, dust_attenuation: bool, wg00: bool = False, flops=None):
     """One benchmark arm, set at the surface it is measured on.
 
     The ``approx=`` that governs a FIT is the fit-time one: ``Fitter`` defaults to
@@ -176,18 +191,19 @@ def _arm(ssp, obs, phot, policy, *, dust_attenuation: bool, wg00: bool = False):
     model = _model(ssp, obs, None, dust_attenuation=dust_attenuation, wg00=wg00)
     fitter = _fitter(model, phot, approx=policy)
     state = getattr(fitter.model, "approx", None)
+    measure = _objective_flops if flops is None else flops
     return (
-        _objective_flops(fitter),
+        measure(fitter),
         bool(state is not None and getattr(state, "feature_precomp", False)),
         "line_flux_waves" in fitter._data_args,
     )
 
 
-def test_setup_the_control_is_really_dust_free(ssp_data_fsps):
+def test_setup_the_control_is_really_dust_free(dusty_setup):
     """Guard the guard: if both arms carry dust, every ratio below is meaningless."""
     from tengri.forward.sed_model import _nebular_continuum_consumers
 
-    obs, _ = _line_flux_setup(ssp_data_fsps, dust_attenuation=True)
+    ssp_data_fsps, obs, _ = dusty_setup
     dusty = _model(ssp_data_fsps, obs, None, dust_attenuation=True)
     clean = _model(ssp_data_fsps, obs, None, dust_attenuation=False)
 
@@ -244,7 +260,7 @@ def _feature_attached(model) -> bool:
 @pytest.mark.parametrize(
     "build_approx", [None, WavePrecomp()], ids=["build-None", "build-WavePrecomp"]
 )
-def test_the_top_up_is_refused_on_a_dusty_cue_line_fit(ssp_data_fsps, build_approx):
+def test_the_top_up_is_refused_on_a_dusty_cue_line_fit(dusty_setup, build_approx):
     """``auto`` keeps refusing the top-up on a dusty no-IR Cue line-flux fit (a known gap).
 
     Pinned on both build paths. ``build_approx=None`` followed by ``Fitter`` with the
@@ -255,7 +271,7 @@ def test_the_top_up_is_refused_on_a_dusty_cue_line_fit(ssp_data_fsps, build_appr
     configured, and the dusty grid flag is only set once it is. Closing it is a later PR,
     and this test flips then (#3267).
     """
-    obs, phot = _line_flux_setup(ssp_data_fsps, dust_attenuation=True)
+    ssp_data_fsps, obs, phot = dusty_setup
 
     resolved = _fitter(_model(ssp_data_fsps, obs, build_approx, dust_attenuation=True), phot).model
 
@@ -266,7 +282,7 @@ def test_the_top_up_is_refused_on_a_dusty_cue_line_fit(ssp_data_fsps, build_appr
     )
 
 
-def test_positive_control_the_attached_read_can_be_true(ssp_data_fsps):
+def test_positive_control_the_attached_read_can_be_true(ssp_data_fsps, dusty_setup):
     """The read used above must be able to report True, or the refusal pins prove nothing.
 
     Two cases read through the same ``_feature_attached``: a dust-free Cue line-flux fit
@@ -282,7 +298,7 @@ def test_positive_control_the_attached_read_can_be_true(ssp_data_fsps):
         "line-flux fit, so _feature_attached cannot be trusted to read True"
     )
 
-    obs, _phot = _line_flux_setup(ssp_data_fsps, dust_attenuation=True)
+    _ssp, obs, _phot = dusty_setup
     dusty_pair = _model(
         ssp_data_fsps, obs, (WavePrecomp(), FeaturePrecomp()), dust_attenuation=True
     )
@@ -291,16 +307,16 @@ def test_positive_control_the_attached_read_can_be_true(ssp_data_fsps):
     )
 
 
-def test_the_grid_pays_on_dusty_no_ir_cue_and_equality_holds_where_disarmed(ssp_data_fsps):
+def test_the_grid_pays_on_dusty_no_ir_cue_and_equality_holds_where_disarmed(dusty_setup):
     """The ENGAGEMENT half, measured on the objective (not the photometry alone).
 
-    Dusty no-IR two-component Cue: the explicit pair pays 4.77x in gradient FLOPs (the
-    photometry half, served from the per-Q_H grid since #3267). Control: WG00 with a
-    free shape, where the dust has no stellar LUT and the grid stays disarmed, the two
-    objectives are equal. If the control stops being equal, the grid engages where it
-    should not; if the ratio collapses, the grid stopped serving.
+    Dusty no-IR two-component Cue: the explicit pair pays in gradient FLOPs of the fit
+    objective. Control: WG00 with a free shape, on the photometry-only objective. The
+    control is scoped to photometry because dust disarms only the photometry half of
+    FeaturePrecomp, and WG00 still serves the line channel, so the full objective
+    legitimately differs there.
     """
-    obs, phot = _line_flux_setup(ssp_data_fsps, dust_attenuation=True)
+    ssp_data_fsps, obs, phot = dusty_setup
 
     # Force the grid explicitly and check it measures 1.00x. Both arms are set at
     # the FIT surface, and the resolutions are asserted to differ, so the equality
@@ -327,7 +343,13 @@ def test_the_grid_pays_on_dusty_no_ir_cue_and_equality_holds_where_disarmed(ssp_
     # Control: WG00 (free shape, no stellar LUT) disarms the grid, so the pair and the
     # build-time WavePrecomp must compile to the same objective.
     wg_wave, wg_feat_w, wg_lines_w = _arm(
-        ssp_data_fsps, obs, phot, WavePrecomp(), dust_attenuation=True, wg00=True
+        ssp_data_fsps,
+        obs,
+        phot,
+        WavePrecomp(),
+        dust_attenuation=True,
+        wg00=True,
+        flops=_photometry_flops,
     )
     wg_pair, wg_feat_p, wg_lines_p = _arm(
         ssp_data_fsps,
@@ -336,18 +358,20 @@ def test_the_grid_pays_on_dusty_no_ir_cue_and_equality_holds_where_disarmed(ssp_
         (WavePrecomp(), FeaturePrecomp()),
         dust_attenuation=True,
         wg00=True,
+        flops=_photometry_flops,
     )
     assert wg_lines_w and wg_lines_p, "the line-flux channel never reached the objective"
     assert wg_feat_p and not wg_feat_w, "the WG00 arms did not resolve as two configurations"
     assert wg_pair == wg_wave, (
-        f"on WG00 (grid disarmed) FeaturePrecomp changed the objective's gradient FLOPs: "
-        f"{wg_wave:,} vs {wg_pair:,}. The grid engaged where it cannot serve (#3267)."
+        f"on WG00 (photometry grid disarmed) FeaturePrecomp changed the photometry "
+        f"objective's gradient FLOPs: {wg_wave:,} vs {wg_pair:,}. The photometry half "
+        "engaged where it cannot serve (#3267)."
     )
 
 
-def test_the_batch_surface_refuses_it_too(ssp_data_fsps):
+def test_the_batch_surface_refuses_it_too(dusty_setup):
     """The two surfaces must reach the same verdict on the same model."""
-    obs, _phot = _line_flux_setup(ssp_data_fsps, dust_attenuation=True)
+    ssp_data_fsps, obs, _phot = dusty_setup
     model = _model(ssp_data_fsps, obs, None, dust_attenuation=True)
 
     with warnings.catch_warnings():
@@ -363,19 +387,25 @@ def test_the_batch_surface_refuses_it_too(ssp_data_fsps):
     )
 
 
-def test_no_warning_promises_a_speed_up_that_measures_one_x(ssp_data_fsps):
+def test_no_warning_promises_a_speed_up_that_measures_one_x(dusty_setup):
     """A Cue line-flux fit should not warn about a non-existent LUT remedy.
 
     The warning ``_warn_lines_without_lut`` was added to point out a 21x speedup.
     On a Cue model the line lever does not exist, so the warning would point at a
-    remedy that cannot be applied.
+    remedy that cannot be applied. The Fitter is constructed without any ignore
+    filter, so a constructor-time warning reaches the recorder.
     """
-    obs, phot = _line_flux_setup(ssp_data_fsps, dust_attenuation=True)
-    model = _model(ssp_data_fsps, obs, WavePrecomp(), dust_attenuation=True)
+    ssp, obs, phot = dusty_setup
+    model = _model(ssp, obs, WavePrecomp(), dust_attenuation=True)
 
     with warnings.catch_warnings(record=True) as w:
         warnings.simplefilter("always")
-        _fitter(model, phot)
+        Fitter(
+            model,
+            data=phot,
+            noise=0.05 * np.abs(phot) + 1e-31,
+            data_type="photometry",
+        )
         # Filter to the specific warning about lines without LUT
         lut_warnings = [
             wi

@@ -80,6 +80,14 @@ def test_min_compile_time_secs_applied(tmp_path):
     assert jax.config.jax_persistent_cache_min_compile_time_secs == pytest.approx(12.5)
 
 
+def test_default_threshold_persists_every_kernel():
+    """Short eager kernels must be persisted, or every process recompiles them."""
+    import inspect
+
+    default = inspect.signature(jax_cache.enable_persistent_cache)
+    assert default.parameters["min_compile_time_secs"].default == 0.0
+
+
 def test_cache_size_bytes_empty(tmp_path):
     assert jax_cache.cache_size_bytes(tmp_path) == 0
 
@@ -140,23 +148,33 @@ def test_resolve_dir_falls_back_to_default(monkeypatch, tmp_path):
 # without one, and JAX does not evict by default. These pin the cap on.
 
 
-def test_max_size_bytes_sets_the_jax_cap(tmp_path):
-    jax_cache.enable_persistent_cache(tmp_path, max_size_bytes=3 * 1024**3)
-    assert jax.config.jax_compilation_cache_max_size == 3 * 1024**3
-
-
-def test_default_cap_is_applied_when_not_specified(tmp_path):
-    """The auto-enable path must bound the cache, not leave it unlimited."""
+def _trimmed_to(monkeypatch, tmp_path, **env):
+    """Budget that ``enable_persistent_cache`` hands to ``trim_cache``."""
+    seen = []
+    monkeypatch.setattr(jax_cache, "trim_cache", lambda d, cap: seen.append(cap) or 0)
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
     jax_cache.enable_persistent_cache(tmp_path)
-    cap = jax.config.jax_compilation_cache_max_size
-    assert cap > 0, "persistent cache enabled with no size cap — this is #1507"
-    assert cap == jax_cache.DEFAULT_MAX_CACHE_BYTES
+    return seen
+
+
+def test_max_size_bytes_is_the_trim_budget(monkeypatch, tmp_path):
+    seen = []
+    monkeypatch.setattr(jax_cache, "trim_cache", lambda d, cap: seen.append(cap) or 0)
+    jax_cache.enable_persistent_cache(tmp_path, max_size_bytes=3 * 1024**3)
+    assert seen == [3 * 1024**3]
+
+
+def test_default_budget_is_applied_and_jax_runs_uncapped(monkeypatch, tmp_path):
+    """#1507 budget kept by tengri's trim; #3623: JAX itself must not evict."""
+    assert _trimmed_to(monkeypatch, tmp_path) == [jax_cache.DEFAULT_MAX_CACHE_BYTES]
+    assert jax.config.jax_compilation_cache_max_size == jax_cache.UNBOUNDED_CACHE
 
 
 def test_cap_env_override(monkeypatch, tmp_path):
-    monkeypatch.setenv("TENGRI_JAX_CACHE_MAX_GB", "2.5")
-    jax_cache.enable_persistent_cache(tmp_path)
-    assert jax.config.jax_compilation_cache_max_size == int(2.5 * 1024**3)
+    assert _trimmed_to(monkeypatch, tmp_path, TENGRI_JAX_CACHE_MAX_GB="2.5") == [
+        int(2.5 * 1024**3)
+    ]
 
 
 def test_cap_env_override_zero_means_unbounded(monkeypatch, tmp_path):
@@ -165,16 +183,14 @@ def test_cap_env_override_zero_means_unbounded(monkeypatch, tmp_path):
     Must map to JAX's -1 sentinel, not literal 0: 0 is a zero-BYTE ceiling, which
     would silently switch caching off rather than removing the cap.
     """
-    monkeypatch.setenv("TENGRI_JAX_CACHE_MAX_GB", "0")
-    jax_cache.enable_persistent_cache(tmp_path)
+    assert _trimmed_to(monkeypatch, tmp_path, TENGRI_JAX_CACHE_MAX_GB="0") == []
     assert jax.config.jax_compilation_cache_max_size == jax_cache.UNBOUNDED_CACHE
     assert jax_cache.UNBOUNDED_CACHE == -1
 
 
 def test_cap_env_garbage_falls_back_to_default(monkeypatch, tmp_path):
-    monkeypatch.setenv("TENGRI_JAX_CACHE_MAX_GB", "not-a-number")
-    jax_cache.enable_persistent_cache(tmp_path)
-    assert jax.config.jax_compilation_cache_max_size == jax_cache.DEFAULT_MAX_CACHE_BYTES
+    seen = _trimmed_to(monkeypatch, tmp_path, TENGRI_JAX_CACHE_MAX_GB="not-a-number")
+    assert seen == [jax_cache.DEFAULT_MAX_CACHE_BYTES]
 
 
 def test_enable_does_not_walk_the_cache_when_quiet(tmp_path, monkeypatch):
@@ -186,6 +202,7 @@ def test_enable_does_not_walk_the_cache_when_quiet(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(jax_cache, "cache_size_bytes", lambda *a, **k: calls.append(1) or 0)
     monkeypatch.setattr(jax_cache.logger, "isEnabledFor", lambda level: False)
+    monkeypatch.setattr(jax_cache, "trim_cache", lambda *a, **k: 0)  # trim measures on its own
     jax_cache.enable_persistent_cache(tmp_path)
     assert calls == [], "cache was walked even though the log line is suppressed"
 
@@ -196,22 +213,12 @@ def test_clear_cache_reports_what_it_freed(tmp_path, capsys):
     assert freed >= 4096, "clear_cache should report the bytes it reclaimed"
 
 
-def test_cap_stands_down_without_filelock(monkeypatch, tmp_path):
-    """No filelock means the cap BREAKS the cache, so we must not set one.
-
-    JAX gates jax_compilation_cache_max_size behind filelock and raises
-    "Please install the `filelock` package..." on every cache read when a cap is
-    set without it. Unbounded is bad; broken is worse.
-    """
+def test_trim_skipped_without_filelock(monkeypatch, tmp_path):
+    """No filelock: no trim lock, so the cache is left alone (never broken)."""
     monkeypatch.setattr(jax_cache, "_eviction_supported", lambda: False)
-    jax_cache.enable_persistent_cache(tmp_path)
-    assert jax.config.jax_compilation_cache_max_size == jax_cache.UNBOUNDED_CACHE
-
-
-def test_cap_applies_when_filelock_is_available(monkeypatch, tmp_path):
-    monkeypatch.setattr(jax_cache, "_eviction_supported", lambda: True)
-    jax_cache.enable_persistent_cache(tmp_path)
-    assert jax.config.jax_compilation_cache_max_size == jax_cache.DEFAULT_MAX_CACHE_BYTES
+    (tmp_path / "k-cache").write_bytes(b"x" * 100)
+    assert jax_cache.trim_cache(tmp_path, 10) == 0
+    assert (tmp_path / "k-cache").exists()
 
 
 # -------------------------------------------------- orphaned atime markers (#1661)

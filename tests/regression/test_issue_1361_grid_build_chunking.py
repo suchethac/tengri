@@ -46,7 +46,7 @@ _N_GRID = 2
 _CHUNK = 3
 
 
-def _cue_model(ssp, obs, **extra):
+def _cue_model(ssp, obs, combine=None, **extra):
     """A Cue model whose grid is genuinely 2-D: ``met_logzsol`` x ``neb_logU``.
 
     Two axes matter here. The concatenation this module guards reassembles a flat
@@ -64,9 +64,17 @@ def _cue_model(ssp, obs, **extra):
         dust_attenuation={"type": "none"},
         met={"logzsol": FREE},
         redshift=0.05,
-        neb={"type": "cue", "all_params": Fixed(DEFAULT), "logU": Uniform(-3.5, -1.5)},
+        neb=_neb(combine),
         **extra,
     )
+
+
+def _neb(combine):
+    """The Cue nebular group; ``combine`` pins ``ionizing_combine`` when given."""
+    neb = {"type": "cue", "all_params": Fixed(DEFAULT), "logU": Uniform(-3.5, -1.5)}
+    if combine is not None:
+        neb["ionizing_combine"] = combine
+    return neb
 
 
 def _build_pair(model):
@@ -100,7 +108,10 @@ def phot_pair(ssp_data_fsps, synthetic_tophat_obs):
     tuple branch of ``_in_chunks``, whose concatenation is separate from the
     line-only one.
     """
-    return _build_pair(_cue_model(ssp_data_fsps, synthetic_tophat_obs, approx=WavePrecomp()))
+    model = _cue_model(
+        ssp_data_fsps, synthetic_tophat_obs, combine="composite", approx=WavePrecomp()
+    )
+    return _build_pair(model)
 
 
 class TestChunkingDoesNotChangeTheGrid:

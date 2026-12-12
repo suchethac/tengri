@@ -1615,7 +1615,10 @@ agn_torus_block, agn_attenuation_block : str
             # spanning it (8001 points, 2e-3 in ln lambda per node), integrated log-log:
             # the trapezoid on 4001 nodes sat 3e-6 high on the Kubota disc, the log-log on
             # 8001 nodes 4e-7 off the 400000-node value.
+            # jnp.geomspace misses its endpoints by an ulp on some jax versions; a node outside
+            # the template range would take the zero fill below, so the ends are set exactly.
             _fine = jnp.geomspace(_tie_wave[0], _tie_wave[-1], _TIE_FINE_NODES)
+            _fine = _fine.at[0].set(_tie_wave[0]).at[-1].set(_tie_wave[-1])
             if _split_fn is None:
                 _disc_fine = redden_disc(
                     _fine,
@@ -2388,13 +2391,13 @@ agn_torus_block, agn_attenuation_block : str, optional
     L_2500_intrinsic : float, optional
         When ``return_l2500=True``, the un-reddened intrinsic disc
         monochromatic luminosity at 2500 Å [erg/s/Hz]. NOT scaled by
-        ``agn_lum_ratio`` (maintains the unscaled-intrinsic convention of
-        ``L_agn_bol``). Returned as second element of tuple when enabled.
+        ``agn_lum_ratio`` here; the AGN component applies the ratio before it
+        publishes the anchor (#3622). Returned as second element of tuple when enabled.
     L_4400_intrinsic : float, optional
         When ``return_l2500=True``, the un-reddened intrinsic disc
         monochromatic luminosity at 4400 Å [erg/s/Hz]. NOT scaled by
-        ``agn_lum_ratio`` (maintains the unscaled-intrinsic convention of
-        ``L_agn_bol``). Returned as third element of tuple when enabled.
+        ``agn_lum_ratio`` here; the AGN component applies the ratio before it
+        publishes the anchor (#3622). Returned as third element of tuple when enabled.
     components : dict, optional
         When ``return_components=True``, ``{"disc", "torus", "lines",
         "polar"}`` -> ndarray, each scaled by ``agn_lum_ratio``. Returned as
@@ -2407,10 +2410,9 @@ agn_torus_block, agn_attenuation_block : str, optional
     changes (which trigger a recompile anyway).
 
     The returned ``L_2500_intrinsic`` and ``L_4400_intrinsic`` (when
-    ``return_l2500=True``) are NOT scaled by ``agn_lum_ratio``, matching the
-    normalization convention of ``L_agn_bol``. This allows downstream
-    components (e.g. X-ray, radio) to scale the monochromatic luminosities
-    independently.
+    ``return_l2500=True``) are NOT scaled by ``agn_lum_ratio`` here. The AGN
+    component multiplies them by the ratio before X-ray and radio read them,
+    so one ratio scales every channel (#3622).
     """
     # Recipe validation runs at *construction* time (Parameters.__init__ and
     # Recipe.__post_init__), where selectors and params are concrete Python

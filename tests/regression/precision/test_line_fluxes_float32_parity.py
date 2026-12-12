@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: BSD-3-Clause
 r"""Float32 parity for the two line-flux operators #1206 repairs (regression pins).
 
-``test_float32_fitting_path_seams.py`` establishes that the two operators run at all
-in pure float32 (``test_the_discrete_line_catalog_operator_survives_float32``,
-``test_the_feature_precomp_line_path_survives_float32``, both flipped from strict
-``xfail`` to plain passing tests by the same change this module pins). This module
-adds the **accuracy** and **float64-regression** bar those tests do not: how close
-float32 tracks float64 on each operator's flux and gradient, and that float64 itself
-has not moved.
+This module owns the Cue ``predict_line_fluxes`` float32 check: that the operator runs at
+all in pure float32 (finite, non-zero, dtype-proven) and tracks float64 in norm
+(``test_predict_line_fluxes_cue_float32_tracks_float64``). The feature-precomp line path
+is pinned in ``test_float32_fitting_path_seams.py``
+(``test_the_feature_precomp_line_path_survives_float32``). This module adds the
+**accuracy** and **float64-regression** bar on each operator's flux and gradient, and
+that float64 itself has not moved.
 
 Two operators, matching the two channel families a line fit can select
 (``loss_functions.py`` dispatches on ``model._has_line_catalog()``):
@@ -124,12 +124,15 @@ _DUST_FREE = {
 #: Re-pinned after the Cue float64 move (#3253): float64 Cue no longer rounds its weights
 #: to float32, so every line moves by -8e-8 to -2.9e-7 relative (values before:
 #: 4.895990747024662e-16, 5.986024961156531e-16, 1.7280498511462056e-15, 5.406742570472271e-16).
+# Re-pinned after #3792 (PCHIP metallicity read of the Cue ionizing tables, owner-accepted).
+# Re-captured on the merged tree (#3792 PCHIP metallicity read, #3573 per-age default),
+# Mac jax 0.11.1, twice bit-identical.
 _CUE_F64_REF = np.array(
     [
-        4.895990319599183e-16,
-        5.986023216024387e-16,
-        1.728049709748532e-15,
-        5.406741105192729e-16,
+        4.905705933551089e-16,
+        6.105135698646119e-16,
+        1.7318360789040648e-15,
+        5.454795404867996e-16,
     ]
 )
 
@@ -137,12 +140,14 @@ _CUE_F64_REF = np.array(
 #: stellar age. ``lyc_max_age_yr=1e8`` must reproduce it exactly. Re-pinned after the Cue
 #: float64 move (#3253): -3e-7 to -5e-7 relative (values before: 4.895990718894339e-16,
 #: 5.986027602596631e-16, 1.7280498380004032e-15, 5.406742978989404e-16).
+# Re-captured on the merged tree (#3792 PCHIP metallicity read, #3573 per-age default),
+# Mac jax 0.11.1, twice bit-identical.
 _CUE_F64_REF_100MYR_CUT = np.array(
     [
-        4.895989211624023e-16,
-        5.986024530552999e-16,
-        1.7280493151633745e-15,
-        5.406740404021367e-16,
+        4.905704794902228e-16,
+        6.105135698079278e-16,
+        1.7318356707563099e-15,
+        5.454794755001126e-16,
     ]
 )
 
@@ -338,6 +343,13 @@ def test_predict_line_fluxes_cue_float32_tracks_float64(ssp_bare):
     rel = np.abs(f32 - f64) / np.abs(f64)
     assert np.all(rel <= 3e-3), (
         f"float32 predict_line_fluxes disagrees with float64 by up to {rel.max():.2e} "
+        f"(f32={f32}, f64={f64})"
+    )
+    # The vector bar: the metric a sampler consumes. Componentwise alone can hide one
+    # wrong direction inside a large norm; the norm alone can hide a small component.
+    rel_norm = np.linalg.norm(f32 - f64) / np.linalg.norm(f64)
+    assert rel_norm < 1e-4, (
+        f"float32 predict_line_fluxes disagrees with float64 by {rel_norm:.2e} in norm "
         f"(f32={f32}, f64={f64})"
     )
 

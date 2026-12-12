@@ -21,6 +21,7 @@ source-level guard that no method can silently skip invalidation.
 from __future__ import annotations
 
 import ast
+import functools
 import inspect
 import os
 import re
@@ -144,30 +145,6 @@ class TestCompileSignatureInvariants:
     # ``tests/contract/test_inference_cache_keys.py``, which assert
     # completeness (every Fitter attribute classified) over five
     # representative Fitters instead of counting positions in one tuple.
-
-    def test_different_memory_modes_reuse_same_engine(self, mock_ssp_data, photometry, spec_dpl):
-        """Verify that different memory_mode settings would use the same cached engine.
-
-        This is a white-box test: it checks that the cache key derivation
-        (compile_signature) is consistent even when memory_mode is toggled.
-        The actual engine reuse happens in _get_or_build_engine.
-        """
-        model = SEDModel(spec_dpl, mock_ssp_data, observation=photometry)
-        data = jnp.ones(3)
-        noise = jnp.ones(3) * 0.1
-
-        fitter = Fitter(model, data, noise, data_type="photometry")
-
-        # Cache the signature before setting memory_mode
-        sig_before = fitter.compile_signature()
-
-        # Simulate what run() does: toggle memory_mode
-        fitter._memory_mode = "low"
-
-        # Signature must remain unchanged
-        sig_after = fitter.compile_signature()
-
-        assert sig_before == sig_after, "Toggling memory_mode must not invalidate the engine cache"
 
     def test_identical_ssp_content_produces_equal_signature(self, photometry, spec_dpl):
         """Two SEDModels with separately-constructed identical SSPData have equal signatures.
@@ -595,6 +572,7 @@ class TestSameStructureDifferentData:
 # rather than papering over a non-difference; see each test's docstring.
 
 
+@functools.cache
 def _bare_stellar_ssp():
     from tengri.components.stellar.sps.dsps_wrapper import load_ssp_data
 
@@ -749,13 +727,12 @@ def test_gp_kernel_signature_differs():
     two INDEPENDENTLY built models carry different kernels from
     construction (not a post-hoc attribute mutation on a shared JIT chain).
 
-    Measured: predict_photometry (WavePrecomp path) is bit-identical
-    between the two models (max reldiff 0.0) even with a 5x-scaled kernel --
-    reported verbatim, not asserted as a difference. predict_sfh()['sfr_full']
-    DOES differ (not allclose), proving _gp_kernel is genuinely read at
-    predict time for at least one observable; the photometry non-response
-    is filed as a finding (WavePrecomp's field-modulated age-weight LUT may
-    not route through the per-model field kernel), out of scope here.
+    Both observables must follow the kernel: predict_sfh()['sfr_full'] and
+    predict_photometry, on the WavePrecomp path too. Before #3790 the stellar
+    component drew the photometry's field with a hard-coded drw, so photometry
+    was bit-identical between the two models (max reldiff 0.0) while
+    predict_sfh moved. The regression test for that is
+    tests/regression/bug/test_bug_3790_photometry_honors_sfh_field_model.py.
     """
     from tengri import (
         FREE,
@@ -817,10 +794,9 @@ def test_gp_kernel_signature_differs():
         field_spec.settings.update(original_settings)
         del FIELD_MODEL_REGISTRY["e3_test_scaled_drw"]
 
-    assert max_reldiff == 0.0, (
-        f"expected the diagnosed null result on predict_photometry (0.0); measured "
-        f"{max_reldiff:.3e}. If this is now nonzero, the WavePrecomp field-modulated "
-        "path may have become sensitive to _gp_kernel -- tighten this assertion."
+    assert max_reldiff > 1e-6, (
+        f"predict_photometry must follow gp_kernel (max reldiff {max_reldiff:.3e}); "
+        "zero means the stellar component draws the field with a hard-coded kernel (#3790)."
     )
 
 

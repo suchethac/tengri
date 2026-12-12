@@ -44,8 +44,13 @@ FINE_N = 5000
 # (2f891d207, #2834, 2026-10-12). XLA 0.12 changed the compiled HLO for this graph
 # (+10.4 % on CI linux), with no tengri change, so one number cannot serve both. The margin
 # below is not widened: it still catches a real regression on either version.
+# The "0.12.1" entry is keyed by full version and wins over "0.12": jax 0.12.1 passes
+# closed-over arrays to the executable as arguments rather than folding them as constants,
+# which raises the counted FLOPs (#3839); 2,068,169 measured on the CI runner (AMD EPYC
+# 9V74, linux x86, PR #3763 run 48782732310, 2026-12-12), owner ruling 2026-12-12
+# ("a, re-baseline"). The 1.1 margin applies unchanged.
 # Wall time, warm: about 0.5 ms on main.
-MAIN_FLOPS_N2000_BY_JAX = {"0.11": 8.2402e5, "0.12": 9.0949e5}
+MAIN_FLOPS_N2000_BY_JAX = {"0.11": 8.2402e5, "0.12": 9.0949e5, "0.12.1": 2.068169e6}
 COST_MARGIN = 1.10
 
 
@@ -265,7 +270,9 @@ def test_normalization_cost_not_above_main():
         jnp.asarray(12.0),
     )
     assert flops > 0.0
-    series = ".".join(jax.__version__.split(".")[:2])
+    series = ".".join(jax.__version__.split(".")[:3])
+    if series not in MAIN_FLOPS_N2000_BY_JAX:
+        series = ".".join(jax.__version__.split(".")[:2])
     if series not in MAIN_FLOPS_N2000_BY_JAX:
         pytest.fail(
             f"no compiled-FLOP baseline recorded for jax {jax.__version__} (series {series}); "

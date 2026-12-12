@@ -2347,7 +2347,24 @@ def resample_template(
 
     Exact at the native nodes to floating-point precision, and never overshoots
     the two bracketing node values.
+
+    Precision: the node and query wavelengths and the flux are promoted to the
+    x64 dtype before any log or product, and the result is cast back to the
+    promoted input dtype. A float32 log rounds to about one ulp, which the
+    bracket coordinate amplifies by 1/(node spacing in log). With x64 disabled
+    the promotion is a no-op, so float32-only inputs stay float32 there. A
+    float32 flux below about 1e-38 is read as zero by XLA before this function
+    sees it, so the store itself must be float64 to keep that tail.
+
+    The promotion is a dtype cast only, so JIT, ``grad`` and ``vmap`` are
+    unchanged, and float64 inputs give bit-identical output.
     """
+    out_dtype = jnp.result_type(flux_in, wave_in, wave_out)
+    compute = jax.dtypes.canonicalize_dtype(jnp.float64)
+    wave_in = jnp.asarray(wave_in, dtype=compute)
+    wave_out = jnp.asarray(wave_out, dtype=compute)
+    flux_in = jnp.asarray(flux_in, dtype=compute)
+
     n = wave_in.shape[0]
     lx = jnp.log(wave_in)
     lxq = jnp.log(wave_out)
@@ -2373,7 +2390,8 @@ def resample_template(
         out = linear
 
     out = jnp.where(wave_out < wave_in[0], left, out)
-    return jnp.where(wave_out > wave_in[-1], right, out)
+    out = jnp.where(wave_out > wave_in[-1], right, out)
+    return out.astype(out_dtype)
 
 
 #: ``|u|`` below which :func:`loglog_integral` uses the Taylor series of ``expm1(u) / u``.

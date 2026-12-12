@@ -1,0 +1,3 @@
+Changed
+- Line-flux (off the fast table path), line-ratio and spectral-index predictions evaluate the component chain once per prediction, unless a nebular grid is read on the observables chain. The observables kernel takes a static `with_state` flag that returns the forward state beside the observables, so `_build_prediction` no longer runs a second `predict_state`. Jitted outputs are bit-identical. A nebular grid that the observables chain reads keeps the two passes, because its full-state chain materializes the continuum.
+- The spectrum path skips the instrument-only lattice pass when no component publishes nebular, shock or AGN-line light (the keys are absent from `state.derived`). The predicted spectrum is unchanged.

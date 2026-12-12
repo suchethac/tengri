@@ -438,6 +438,7 @@ dust_emission={'type': 'dale2014', 'eta_balance': Fixed(1.0), 'other_params': Fi
 - `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Exact synonym: `'other_params'` (reads best written last, after explicit per-param entries). Not `'*'` (retired).
 - `'full_catalog'`: `cue` only: bool, default `True` (#2239). Publishes the full ~138-line Cue-trained catalog. Set to `False` to narrow to the legacy 128-line CLOUDY/FSPS-matched subset, kept for cross-code comparisons. No-op on other backends.
 - `'nitrogen'`: `cue` only: `'absolute'` (default) or a relation name (`'nicholls17'`) (#2693). Selects the meaning of `gas_logno`; see the nebular notes below. Raises on other backends.
+- `'ionizing_combine'`: `cue` only: how the stellar ages are grouped into Cue calls, `'per_age'` (default), `'composite'` or `'young_old'`. `'per_age'` runs one Cue call per SSP age bin, each with that age's own ionizing shape and its own share of Q_H, and sums the line luminosities. `'composite'` runs one call on the summed ionizing spectrum, so every counted age shares one shape (faster). `'young_old'` runs two calls, one for ages below 1e7 yr and one for ages at or above it, each with the shape of its group. `'per_age'` and `'composite'` are both served by the fast nebular table: `'per_age'` at a fixed redshift, `'composite'` at any redshift. `'young_old'` uses the exact path. Raises on other backends.
 - `'balmer_series_n_max'`: `cue` only: `50` (default), an integer from 10 to 50, or `None`. Appends the hydrogen Balmer lines H11 to H`n_max` above Cue's last native line (H10) to the full catalog, each at its Case-B emissivity ratio to H-beta (Storey & Hummer 1995) at 10^4 K and 10^2 cm^-3. `None` (or 10) publishes Cue's own lines only. The ratios are fixed at that temperature and density and change by up to 6.7% for H24 and below, and 27% at H50, over 5000-20000 K and 10^2-10^3 cm^-3; each added line carries that change in its model sigma. The legacy 128-line subset (`full_catalog: False`) is never extended. Raises on other backends.
 - `'lyc_max_age_yr'`: `cue` only: `'all'` (default) or the oldest stellar age [yr] whose ionizing photons Cue counts. By default Q_H and the ionizing-spectrum shape come from every age bin of the SSP, so a quiescent galaxy has the Hα luminosity its old (post-AGB) Lyman continuum implies. `1e8` gives the former 100 Myr cut: Q_H, the shape and the nebular lines and continuum are bit-identical to it, and with a finite value `dust_attenuation['lyc_reprocessed_by']` defaults to `'young'`, so the stellar SED below 912 Å keeps the LyC of the ages Cue does not count, as before. `'all'` together with a finite value raises (see `lyc_reprocessed_by`). With a birth-cloud dust type (`two_component`, `age_binned`) the supported pairings are: `lyc_max_age_yr='all'` with `lyc_reprocessed_by='all'` (the default); `lyc_max_age_yr` <= `t_birth_yr` with `'young'`; and `t_birth_yr` < `lyc_max_age_yr` <= `1e8` with `'young'` (one warning about the 10-100 Myr gap). A finite value above `1e8` has no supported pairing and raises, because energy is created under `'young'` (LyC of ages between `t_birth_yr` and the cutoff stays in the SED while Cue re-emits it) and lost under `'all'` (LyC of ages beyond the cutoff is removed and never re-emitted). `single_component` and `wg00` have no young/old split, so this pairing check does not apply to them. Raises on other backends.
 - `'publish_line_fraction'`: `cue` only: bool, default `False`. Publishes `derived['nebular_line_frac']`, the line share of the nebular SED, lines / (continuum + lines), with `sed_nebular` and every observable unchanged. Required by `Spectroscopy(nebular_lines=False)`, which removes Cue's lines from the spectrum only, so the photometry keeps them while the caller fits the spectrum's lines with its own free amplitudes. Raises with DIG active.
@@ -560,6 +561,7 @@ xray={'type': 'simple', 'log_nh': Fixed(21.0)}  # Hydrogen column density, log10
 ```
 
 **Gotchas:**
+- `log_nh`, `alpha_ox` and `delta_alpha_ox` are AGN-side keys: a model with no AGN refuses them, so they are valid only when an `agn` block is present.
 - X-ray emission scales with star-formation rate and optionally AGN accretion rate.
 - Default calibrations assume specific normalization conventions; consult paper for details.
 - X-ray can be free or fixed like any component.
@@ -647,9 +649,19 @@ redshift=0.05                         # Auto-converts to Fixed(0.05)
 
 ### Stellar velocity dispersion: `sigma_v_kms`
 
-`sigma_v_kms` is the stellar velocity dispersion $\sigma_v$ [km/s]. It is added in quadrature to the instrument LSF when a spectrum is predicted. It is not a build group, so `build` rejects `sigma_v` and `sigma_v_kms` as unknown group keys. Set it on the spec that `parse_groups` returns.
+`sigma_v_kms` is the stellar velocity dispersion $\sigma_v$ [km/s]. It is added in quadrature to the instrument LSF when a spectrum is predicted. `SEDModel.build` takes it as the `sigma_v_kms=` keyword, a `Fixed` value or a prior. The short spelling `sigma_v` is refused as an unknown group key. The lower-level route below sets it on the spec that `parse_groups` returns; both routes give the same spec.
 
 - Declared default: `Fixed(0.0)`. Declared free prior: `Uniform(0.0, 2000.0)` [km/s]. Allowed range: [0, 2000] km/s.
+
+```python
+model = SEDModel.build(
+    ssp_data=ssp, observation=obs,
+    sfh={'type': 'dpl', 'all_params': FREE}, redshift=Fixed(0.05),
+    sigma_v_kms=Uniform(0.0, 2000.0),  # free; or sigma_v_kms=Fixed(150.0)
+)
+```
+
+The lower-level form, which `build` wraps:
 
 ```python
 spec = parse_groups(sfh={'type': 'dpl', 'all_params': FREE}, redshift=Fixed(0.05))

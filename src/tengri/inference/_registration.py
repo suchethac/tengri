@@ -28,6 +28,7 @@ See ADR-0010 for the full Protocol contract.
 from __future__ import annotations
 
 import inspect
+from typing import Any
 
 from tengri.inference._backend_registry import register_backend
 from tengri.inference.backends.evidence import run_nss as _ctx_run_nss
@@ -264,7 +265,7 @@ register_backend(
 
 
 #: Leapfrog steps per HMC proposal when the caller names none (``run_hmc`` default).
-_HMC_DEFAULT_LEAPFROG_STEPS = 10
+_HMC_DEFAULT_LEAPFROG_STEPS = 20
 
 
 def _nuts_adaptation_rule(kwargs: dict):
@@ -438,7 +439,9 @@ def _run_nuts_fast(context, *, key, init_from=None, precondition=None, **kw):
             int(kw.get("n_chains", 4)),
             int(kw.get("n_chains", 4)),
         )
-    settings = dict(n_chains=4, n_warmup=150, n_burnin=0, n_samples=300, target_accept_rate=0.8)
+    settings: dict[str, Any] = dict(
+        n_chains=4, n_warmup=150, n_burnin=0, n_samples=300, target_accept_rate=0.8
+    )
     settings.update(kw)
     return _ctx_run_nuts(
         context, key=key, init_from=init_from, precondition=precondition, **settings
@@ -478,11 +481,11 @@ register_backend(
     sampler=SAMPLERS["hmc"],
     tier="primary",
     short_doc=(
-        "Hamiltonian Monte Carlo (cold ~21s, ~5 GB on D=6-7). "
-        "Convergence-validated only with dense_mass_matrix=True, "
-        "n_warmup≥1000, n_leapfrog_steps≥20 on D=6 DPL "
-        "(R-hat 1.008, ESS 411). Default n_warmup=300 / dense=True "
-        "gives R-hat ≫ 1, do not lower the warmup for science."
+        "Hamiltonian Monte Carlo, dense metric up to 12 free parameters. "
+        "Defaults (1000 warmup, 20 leapfrog steps, 2000 draws) were validated "
+        "on the 8-parameter quick start over six seeds (min ESS 572 to 784, "
+        "split R-hat ≤ 1.005). 50 leapfrog steps mix worse on that model. "
+        "Do not lower the warmup for science."
     ),
     requires=("blackjax",),
     legacy_fitter=False,

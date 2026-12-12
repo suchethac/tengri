@@ -1,0 +1,2 @@
+Changed
+- **Cue golden values are re-pinned for the C1 ionizing-table read (#3792).** The Cue line fluxes move by up to 1.7e-3 relative and the native two-component photometry and rest-frame SED by up to 1e-5, from the PCHIP metallicity read of the Cue ionizing tables (owner-accepted). The re-pinned goldens are the line-kinematics pair, the two-component native literals and the float64 line-flux references; the x64-off float32 reference is unchanged.

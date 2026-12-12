@@ -590,6 +590,10 @@ class DerivedState:
     #: float32-safe companion to ``line_lums`` (#1534); ~1e41 erg/s is ``inf``
     #: in pure float32. Same sentinel convention as ``log_L_age``.
     log_line_lums: jnp.ndarray | None = None
+    #: Per-age log10 line luminosities, shape (n_age, n_line), published only in build
+    #: mode (``keep_age_axis``): the per-age table reads the catalog per SSP age, and its
+    #: linear erg/s form is ``inf`` in float32 (#3573). ``None`` everywhere else.
+    log_line_lums_per_age: jnp.ndarray | None = None
     #: ``log_line_lums`` after the dust screen, published by whichever dust
     #: component ran, with the same law/params/clip it applies to the nebular
     #: continuum (#1867). ``None`` when no dust component ran, and
@@ -819,6 +823,8 @@ class DerivedState:
     shock_log_lhalpha: jnp.ndarray | None = None
     # Absolute [N/O] (dex) the Cue backend is fed: gas_logno, or relation + offset (#2693).
     neb_log_no: jnp.ndarray | None = None
+    # Q_H-weighted share of Cue groups whose ionizing shape the trained-box clamp moved (#3573).
+    cue_clamped_qh_share: jnp.ndarray | None = None
     # DIG mass fraction whose query was held at the trained logU edge; 0 when in range (#3683).
     neb_dig_clamped_frac: jnp.ndarray | None = None
     # 1.0 when the HII neb_logU was held at Cue's trained edge, else 0.0 (#3683).

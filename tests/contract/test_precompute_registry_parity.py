@@ -35,9 +35,9 @@ law                   K = 5    K = 10   K = 20   K = 40   band transmission
 ====================  =======  =======  =======  =======  ==================
 
 The percent-level cases are relative errors on bands that have lost 99.7-99.9 % of their
-light. At the typical optical depth, measured across all 22 registered laws, the worst is
-0.2104 % (``wd01_smcbar``, galex_fuv) at the default K = 5 and the median is ~0.04 %;
-the tolerance below is set against that worst case.
+light. At the typical optical depth, measured across all 25 registered laws at the default
+K = 5, the worst is 0.1044 % (``hd23_mwrv31``, galex_fuv) and the best 0.0143 %
+(``prevot_smc``); the two environments agree to four digits.
 
 **IGM** -- every ``IGM_TRANSMISSION_MODELS`` entry with ``igm_fold="exact"``, at z = 7. The
 redshift is chosen, not incidental: ``asada25`` is identical to ``inoue14`` at z <= 3 by
@@ -80,11 +80,12 @@ _ATTENUATION_Z = 0.1
 _TYPICAL_TAU = {"tau_bc": 0.7, "tau_diff": 0.3}
 
 #: Worst-band |LUT / exact - 1| for any attenuation law at the typical optical depth.
-#: The measured worst case over all 22 laws is 0.2104 % (``wd01_smcbar``, galex_fuv,
-#: K = 5), so this is ~2.4x headroom over it -- and well under the +8.4 % that the pre-#1122
-#: effective-wavelength path reached in NUV at z = 1
+#: Measured over all 25 laws, identical in both environments: worst 1.044e-3 (``hd23_mwrv31``,
+#: galex_fuv), best 1.43e-4 (``prevot_smc``). Worst-to-best is 7.3x, under 10x, so one bound
+#: serves every law; 1.5x the worst, rounded up to one significant digit. Well under the +8.4 %
+#: that the pre-#1122 effective-wavelength path reached in NUV at z = 1
 #: (``tests/regression/bug/test_bug_joint_precomp_dust_quadrature.py``).
-_ATTENUATION_TOL = 5e-3
+_ATTENUATION_TOL = 2e-3
 
 #: A law must move its worst-affected band by at least this much, or the parity check
 #: is measuring the stellar LUT. Measured over all 22 laws at the typical optical depth:
@@ -126,9 +127,10 @@ def _has_wave_lut(model):
     return bool(state is not None and getattr(state, "wave_precomp", False))
 
 
-def _parity(ssp, bands, z, groups, lut_approx):
+def _parity(ssp, bands, z, groups, lut_approx, exact_model=None):
     """Return (exact photometry, LUT photometry), asserting the two arms differ."""
-    exact_model = _build(ssp, bands, z, None, **groups)
+    if exact_model is None:
+        exact_model = _build(ssp, bands, z, None, **groups)
     lut_model = _build(ssp, bands, z, lut_approx, **groups)
     assert not _has_wave_lut(exact_model), "the exact arm carries a WavePrecomp LUT"
     assert _has_wave_lut(lut_model), (
@@ -158,6 +160,15 @@ def unattenuated(ssp_data_fsps):
 @pytest.fixture(scope="module")
 def igm_free(ssp_data_fsps):
     return _photometry(_build(ssp_data_fsps, _IGM_BANDS, _IGM_Z, None, igm={"type": "none"}))
+
+
+@pytest.fixture(scope="module")
+def igm_exact_models(ssp_data_fsps):
+    """The exact-path model of each IGM model, built once and shared by both IGM tests."""
+    return {
+        model: _build(ssp_data_fsps, _IGM_BANDS, _IGM_Z, None, igm={"type": model})
+        for model in IGM_MODELS
+    }
 
 
 def test_the_registries_are_populated():
@@ -197,10 +208,17 @@ def test_attenuation_law_lut_matches_exact(ssp_data_fsps, unattenuated, law):
 
 
 @pytest.mark.parametrize("model", IGM_MODELS)
-def test_igm_exact_fold_matches_exact(ssp_data_fsps, igm_free, model):
+def test_igm_exact_fold_matches_exact(ssp_data_fsps, igm_exact_models, igm_free, model):
     """Every IGM model's exact fold agrees with the wavelength-grid integrator."""
     groups = {"igm": {"type": model}}
-    exact, lut = _parity(ssp_data_fsps, _IGM_BANDS, _IGM_Z, groups, WavePrecomp(igm_fold="exact"))
+    exact, lut = _parity(
+        ssp_data_fsps,
+        _IGM_BANDS,
+        _IGM_Z,
+        groups,
+        WavePrecomp(igm_fold="exact"),
+        exact_model=igm_exact_models[model],
+    )
 
     effect, effect_band = _worst(np.abs(exact / igm_free - 1.0), _IGM_BANDS)
     assert effect > _IGM_MIN_EFFECT, (
@@ -216,16 +234,13 @@ def test_igm_exact_fold_matches_exact(ssp_data_fsps, igm_free, model):
     )
 
 
-def test_igm_models_are_distinct(ssp_data_fsps):
+def test_igm_models_are_distinct(igm_exact_models):
     """At the test redshift no two IGM models may give the same photometry.
 
     Otherwise a per-model parity check runs one code path several times under
     different names -- which is exactly what a z = 3 check does for ``asada25``.
     """
-    photometry = {
-        model: _photometry(_build(ssp_data_fsps, _IGM_BANDS, _IGM_Z, None, igm={"type": model}))
-        for model in IGM_MODELS
-    }
+    photometry = {model: _photometry(igm_exact_models[model]) for model in IGM_MODELS}
     identical = [
         (a, b)
         for i, a in enumerate(IGM_MODELS)

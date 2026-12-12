@@ -124,7 +124,7 @@ def test_component_publishes_the_ingested_catalog_unchanged():
         ssp_data=load_ssp_data(str(_SSP)),
         sfh={"type": "delayed", "all_params": Fixed(DEFAULT)},
         dust_attenuation={"type": "none"},
-        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "ionizing_combine": "composite", "all_params": Fixed(DEFAULT)},
         redshift=Fixed(0.05),
     )
     state = model.predict_state({}, fixed_values=model.spec.get_fixed_values())
@@ -189,7 +189,7 @@ def test_blended_pair_lines_are_centered_on_the_vacuum_centers(center):
                 "age_gyr": Fixed(0.3),
             },
             dust_attenuation={"type": "none"},
-            neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+            neb={"type": "cue", "ionizing_combine": "composite", "all_params": Fixed(DEFAULT)},
             redshift=Fixed(0.05),
         )
     assert abs(_halves_ratio(model, center) - 1.0) < 0.05

@@ -45,9 +45,11 @@ Cache hits across:
 
 Eviction
 --------
-JAX does not auto-evict by default. The ``max_size_bytes`` argument enables
-JAX's built-in size cap when supported. Otherwise call :func:`clear_cache`
-periodically (e.g. after ``pip install -U jax``).
+JAX runs uncapped (its own eviction serializes concurrent writers on a file
+lock, #3623). tengri keeps the ``TENGRI_JAX_CACHE_MAX_GB`` budget itself:
+:func:`trim_cache` runs once per import and deletes least-recently-used entries
+down to 80 % of the budget, skipping if another process is already trimming.
+Call :func:`clear_cache` after ``pip install -U jax``.
 """
 
 from __future__ import annotations
@@ -56,6 +58,7 @@ import importlib.util
 import logging
 import os
 import shutil
+import time
 from pathlib import Path
 
 import jax
@@ -77,12 +80,16 @@ _ENV_MAX_GB = "TENGRI_JAX_CACHE_MAX_GB"
 #: the auto-enable in ``tengri/__init__.py`` never passed one. Combined with
 #: ``min_compile_time_secs=0.05`` -- which deliberately persists every per-filter
 #: micro-kernel -- the cache grew without bound and was measured at **141 GB** on
-#: a 48 GB machine (#1507).
+#: a 48 GB machine (#1507). The threshold is now 0, which writes more, smaller
+#: entries; the cap and the import-time trim bound the total.
 #:
 #: 8 GiB is comfortably more than a working set of compiled kernels while staying
 #: small next to a laptop disk. Override with ``TENGRI_JAX_CACHE_MAX_GB``; set it
 #: to ``0`` for the old unbounded behavior.
 DEFAULT_MAX_CACHE_BYTES = 8 * 1024**3
+
+#: Budget last applied by :func:`enable_persistent_cache` (what ``cache_stats`` reports).
+_BUDGET_BYTES = DEFAULT_MAX_CACHE_BYTES
 
 #: JAX's sentinel for "no limit" is -1, not 0. Measured on jax 0.9.1: an unbounded
 #: cache reports ``jax_compilation_cache_max_size == -1``. Passing 0 would mean a
@@ -104,15 +111,17 @@ _ATIME_SUFFIX = "-atime"
 _ATIME_BYTES = 8
 _ATIME_BYTEORDER = "little"
 
+#: Entries touched within this window are never trimmed. JAX's uncapped ``put``
+#: writes the artifact in place (not atomically), so a younger file may still be
+#: mid-write. A reader that loses a trim race only sees a warned cache miss.
+_TRIM_GRACE_SECS = 60
+
 
 def _eviction_supported() -> bool:
-    """True if JAX can actually enforce a cache size cap here.
+    """True if :func:`trim_cache` can take its lock (``filelock`` is installed).
 
-    JAX guards ``jax_compilation_cache_max_size`` behind ``filelock``. Without it
-    the config still accepts the value and then raises on every cache read, so a
-    cap set in that environment silently disables the cache rather than bounding
-    it. Declared as a dependency, but check at runtime: an older or partial
-    install must degrade to "unbounded", never to "broken".
+    Declared as a dependency, but check at runtime: a partial install must
+    degrade to "untrimmed", never to "broken".
     """
     return importlib.util.find_spec("filelock") is not None
 
@@ -174,7 +183,7 @@ def _default_cache_dir() -> Path:
 def enable_persistent_cache(
     cache_dir: str | os.PathLike[str] | None = None,
     *,
-    min_compile_time_secs: float = 0.05,
+    min_compile_time_secs: float = 0.0,
     max_size_bytes: int | None = None,
 ) -> Path:
     """Enable JAX's persistent on-disk compilation cache.
@@ -190,21 +199,19 @@ def enable_persistent_cache(
         :func:`_default_cache_dir` (env var → XDG → ``~/.cache``).
     min_compile_time_secs : float
         Minimum compile time before a cached entry is persisted to disk.
-        Default 0.05 captures the per-filter ``compute_flux_density``
-        micro-kernels (~150–250 ms each) and other orchestrator-component
-        ops that dispatch individually under the eager
-        :meth:`SEDModel.predict_observables` path. Persisting these is
-        what makes a fresh-process ``predict_observables`` go from
-        ~12 s cold to ~1 s warm-disk.
+        Default 0 persists every compiled kernel, including the short eager
+        primitives that ``Fitter`` construction dispatches one at a time.
+        Under 0.05 those were never written, so every process recompiled
+        them; with 0 a later process reads them from the cache.
 
         Threshold history: 5.0 (≤ 2026-05-04, missed orchestrator),
         0.5 (≤ 2026-05-22, missed per-filter micro-compiles),
-        0.05 (current).
+        0.05 (≤ 2026-12-11, missed the eager primitives under Fitter construction),
+        0 (current).
     max_size_bytes : int or None
-        If provided and supported by the installed JAX, sets
-        ``jax_compilation_cache_max_size`` so JAX evicts old entries
-        once the cache exceeds this size. Older JAX versions silently
-        ignore this argument.
+        Size budget [bytes]; if the directory exceeds it, :func:`trim_cache`
+        deletes least-recently-used entries at enable time. Defaults to
+        ``TENGRI_JAX_CACHE_MAX_GB`` (8 GiB).
 
     Returns
     -------
@@ -217,7 +224,7 @@ def enable_persistent_cache(
     When that env var is truthy, this function is a no-op and returns
     the resolved-but-not-applied directory.
     """
-    global _ENABLED_DIR
+    global _ENABLED_DIR, _BUDGET_BYTES
 
     if os.environ.get(_ENV_DISABLE, "").strip():
         logger.debug("TENGRI_DISABLE_JAX_CACHE set; persistent cache not enabled")
@@ -232,44 +239,16 @@ def enable_persistent_cache(
     jax.config.update("jax_compilation_cache_dir", str(target))
     jax.config.update("jax_persistent_cache_min_compile_time_secs", float(min_compile_time_secs))
 
-    cap = _resolve_max_size(max_size_bytes)
-    if cap != UNBOUNDED_CACHE and not _eviction_supported():
-        # JAX needs filelock to enforce a size cap, and raises
-        # "Please install the `filelock` package to set
-        # jax_compilation_cache_max_size" on EVERY cache read when the cap is set
-        # without it -- which does not merely skip eviction, it breaks the cache.
-        # Leaving it unbounded is strictly better than breaking it, so say so and
-        # stand down.
-        logger.warning(
-            "Cannot bound the JAX compilation cache: the `filelock` package is "
-            "not installed, and JAX errors on every cache read if a cap is set "
-            "without it. The cache at %s is UNBOUNDED -- install filelock, or "
-            "run tengri.clear_cache() periodically (it reached 141 GB once, #1507).",
-            target,
-        )
-        cap = UNBOUNDED_CACHE
-
-    try:
-        jax.config.update("jax_compilation_cache_max_size", cap)
-    except (AttributeError, ValueError) as exc:
-        # Older JAX without max_size support. WARNING rather than DEBUG: on such a
-        # version the cache is unbounded and only clear_cache() reclaims it, which
-        # is exactly how #1507 happened.
-        logger.warning(
-            "This JAX ignores jax_compilation_cache_max_size (%s), so the "
-            "persistent cache at %s is UNBOUNDED. Run tengri.clear_cache() "
-            "periodically or set %s=0 to acknowledge.",
-            exc,
-            target,
-            _ENV_MAX_GB,
-        )
+    # JAX runs uncapped (-1): with a cap its LRU eviction takes a file lock and
+    # scans the directory on every write, so batch processes serialize on it and
+    # time out (#3623). tengri keeps the budget itself, once per import.
+    cap = _BUDGET_BYTES = _resolve_max_size(max_size_bytes)
+    jax.config.update("jax_compilation_cache_max_size", UNBOUNDED_CACHE)
 
     if cap != UNBOUNDED_CACHE:
-        # Hand JAX a directory it can actually evict from. Eviction is the only
-        # consumer of the -atime markers -- and the only thing a missing one
-        # breaks -- so an unbounded cache needs no sweep (#1661). Costs one
-        # directory listing; entries are stat'd only if they need repairing.
+        # Hand older JAX/tengri caches a directory with every -atime marker (#1661).
         repair_orphaned_atimes(target)
+        trim_cache(target, cap)
 
     if _ENABLED_DIR is None and logger.isEnabledFor(logging.INFO):
         # Only measured for this log line, and the walk is O(files) stat calls
@@ -292,6 +271,69 @@ def enable_persistent_cache(
 
     _ENABLED_DIR = target
     return target
+
+
+def trim_cache(
+    cache_dir: str | os.PathLike[str], max_bytes: int, *, target_fraction: float = 0.8
+) -> int:
+    """Delete least-recently-used entries until the cache is under its budget.
+
+    Does nothing while the directory is within ``max_bytes``. Otherwise removes
+    whole entries (``KEY-cache`` and its ``KEY-atime``), oldest first, until the
+    directory is at most ``target_fraction * max_bytes``. Entries used in the last
+    minute are kept. Only ``*-cache``/``*-atime`` files directly in ``cache_dir``
+    are touched (symlinks are unlinked, never followed). Recency is the latest
+    mtime/atime of the entry's files; JAX itself only refreshes it when capped.
+
+    The trim lock is tried without waiting: if another process holds it (or
+    ``filelock`` is missing), this call returns 0 and leaves the cache alone,
+    so ``import tengri`` never blocks behind another process (#3623).
+
+    Returns
+    -------
+    int
+        Bytes freed; ``0`` if nothing was trimmed.
+    """
+    target = Path(cache_dir)
+    if not _eviction_supported() or cache_size_bytes(target) <= max_bytes:
+        return 0
+    import filelock
+
+    lock = filelock.FileLock(target / ".tengri-trim.lock", timeout=0)
+    try:
+        lock.acquire()
+    except (filelock.Timeout, OSError):
+        return 0
+    try:
+        total = cache_size_bytes(target)
+        grace_ns = time.time_ns() - _TRIM_GRACE_SECS * 10**9
+        entries = []
+        for entry in os.scandir(target):
+            if entry.is_file() and entry.name.endswith(_CACHE_SUFFIX):
+                key = entry.name[: -len(_CACHE_SUFFIX)]
+                paths = [target / entry.name, target / f"{key}{_ATIME_SUFFIX}"]
+                stats = []
+                for p in paths:
+                    try:
+                        stats.append(p.stat())
+                    except OSError:
+                        continue  # raced with a delete, or no marker
+                if stats:
+                    used = max(max(st.st_mtime_ns, st.st_atime_ns) for st in stats)
+                    if used > grace_ns:
+                        continue  # being written or just read: leave it
+                    entries.append((used, paths, sum(st.st_size for st in stats)))
+        freed = 0
+        for _used, paths, size in sorted(entries, key=lambda e: e[0]):
+            if total - freed <= target_fraction * max_bytes:
+                break
+            for p in paths:
+                p.unlink(missing_ok=True)
+            freed += size
+        logger.info("Trimmed JAX compilation cache at %s: %.1f MB freed", target, freed / 1024**2)
+        return freed
+    finally:
+        lock.release()
 
 
 def orphaned_entries(cache_dir: str | os.PathLike[str] | None = None) -> list[str]:
@@ -378,9 +420,11 @@ def repair_orphaned_atimes(cache_dir: str | os.PathLike[str] | None = None) -> i
     for key in orphaned_entries(target):
         try:
             mtime_ns = os.stat(os.path.join(target, f"{key}{_CACHE_SUFFIX}")).st_mtime_ns
-            (target / f"{key}{_ATIME_SUFFIX}").write_bytes(
-                mtime_ns.to_bytes(_ATIME_BYTES, _ATIME_BYTEORDER)
-            )
+            marker = target / f"{key}{_ATIME_SUFFIX}"
+            marker.write_bytes(mtime_ns.to_bytes(_ATIME_BYTES, _ATIME_BYTEORDER))
+            # The marker's own mtime feeds trim_cache's recency: a "now" stamp would
+            # hide every entry JAX wrote without a marker behind the grace period (#3623).
+            os.utime(marker, ns=(mtime_ns, mtime_ns))
         except OSError:
             # Raced with another process's put or eviction. Both outcomes are
             # benign, and one unrepairable entry must not abandon the rest.
@@ -436,7 +480,7 @@ def cache_stats(cache_dir: str | os.PathLike[str] | None = None) -> dict:
     """Report whether the cache cap binds, and on what.
 
     :func:`cache_size_bytes` answers "how big"; this answers "and is that a
-    problem, and would a smaller ``min_compile_time_secs`` help". The two
+    problem, and would a higher ``min_compile_time_secs`` help". The two
     questions come apart, which is why this exists as its own call.
 
     Parameters
@@ -462,11 +506,11 @@ def cache_stats(cache_dir: str | os.PathLike[str] | None = None) -> dict:
     ``bench/reports/2026-08-31_fast_nuts.md`` Finding 5): 2 200 entries filling
     7.91 GB of an 8 GiB cap, of which **1 506 entries were under 64 KB and held
     about 1.2 % of the bytes** while the **largest 100 held 79.6 %**. The cap is
-    reached by a few dozen compiled samplers, not by the per-filter micro-kernels
-    ``min_compile_time_secs = 0.05`` deliberately persists -- so raising that
-    threshold frees essentially nothing, and ``TENGRI_JAX_CACHE_MAX_GB`` is the
-    knob that does. Reading ``top100_bytes`` against ``max_bytes`` is how a
-    caller tells those two apart for their own workload.
+    reached by a few dozen compiled samplers, not by the many small kernels that
+    ``min_compile_time_secs = 0`` persists -- so raising that threshold frees
+    essentially nothing, and ``TENGRI_JAX_CACHE_MAX_GB`` is the knob that does.
+    Reading ``top100_bytes`` against ``max_bytes`` is how a caller tells those
+    two apart for their own workload.
 
     Examples
     --------
@@ -490,10 +534,7 @@ def cache_stats(cache_dir: str | os.PathLike[str] | None = None) -> dict:
     sizes.sort(reverse=True)
     total = sum(sizes)
     small = [s for s in sizes if s < 65536]
-    try:
-        cap = int(jax.config.jax_compilation_cache_max_size)
-    except Exception:
-        cap = UNBOUNDED_CACHE
+    cap = _BUDGET_BYTES
     return {
         "cache_dir": str(target),
         "n_entries": len(sizes),

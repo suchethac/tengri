@@ -45,6 +45,33 @@ def _assert_is_a_fixed_key_refusal(exc, key, pinned_value):
     assert REMEDY_PHRASE in msg, f"error should state the remedy (got: {msg})"
 
 
+#: ``synthetic_tophat_obs`` carries five photometric bands.
+_N_BANDS = 5
+
+
+def _assert_finite_result(method_name, result):
+    """The entry point returned its documented shape, and every value in it is finite."""
+    if method_name == "predict":
+        values = np.asarray(result.photometry())
+        assert values.shape == (_N_BANDS,), method_name
+    elif method_name == "predict_photometry":
+        values = np.asarray(result)
+        assert values.shape == (_N_BANDS,), method_name
+    elif method_name == "predict_properties":
+        values = np.asarray(result["stellar_mass"])
+        assert values.shape == (), method_name
+    elif method_name == "predict_line_fluxes":
+        values = np.asarray(result)
+        assert values.ndim == 1 and values.size > 0, method_name
+    elif method_name in ("predict_observables", "predict_observables_jit"):
+        values = np.asarray(result.phot_fnu)
+        assert values.shape == (_N_BANDS,), method_name
+    else:  # predict_state: the wavelength grid of the forward pass
+        values = np.asarray(result.wave)
+        assert values.ndim == 1 and values.size > 0, method_name
+    assert np.all(np.isfinite(values)), method_name
+
+
 @pytest.fixture(scope="module")
 def model_with_fixed_redshift(synthetic_ssp_wide, synthetic_tophat_obs):
     """DPL SFH + Cue nebular (a photoionized backend, so predict_line_fluxes
@@ -107,7 +134,7 @@ def test_fixed_key_refused_by_entry_points(
     model = model_with_fixed_redshift
 
     result = _call(model, method_name, free_params_dict)
-    assert result is not None, f"{method_name} with free-only params should succeed"
+    _assert_finite_result(method_name, result)
 
     with pytest.raises(ParameterError) as exc_info:
         _call(model, method_name, params_with_fixed_override)
@@ -184,7 +211,9 @@ def test_catalog_predict_refuses_fixed_keys(
 def test_fixed_key_omitted_works(model_with_fixed_redshift, free_params_dict):
     """Params dict without the Fixed key works fine."""
     model = model_with_fixed_redshift
-    model.predict(free_params_dict)
+    phot = np.asarray(model.predict(free_params_dict).photometry())
+    assert phot.shape == (_N_BANDS,)
+    assert np.all(np.isfinite(phot))
 
 
 def test_spec_sample_returns_only_free_keys(model_with_fixed_redshift):
@@ -455,12 +484,7 @@ def test_predict_state_fixed_values_kwarg_is_internal_only(
     model = model_with_fixed_redshift
 
     result = model.predict_state(free_params_dict)
-    assert result is not None
-
-    with pytest.raises(ParameterError) as exc_info:
-        model.predict_state(params_with_fixed_override)
-
-    _assert_is_a_fixed_key_refusal(exc_info.value, "redshift", 0.05)
+    _assert_finite_result("predict_state", result)
 
     # The escape hatch itself is not refused -- by design, it is the
     # "already resolved, trust me" path the three callers above use. This
@@ -472,7 +496,7 @@ def test_predict_state_fixed_values_kwarg_is_internal_only(
     # Case (a): predict_observables_jit's own shape -- fixed_values threaded
     # in unmodified, params free-only.
     manual = model.predict_state(free_params_dict, fixed_values=model.spec.get_fixed_values())
-    assert manual is not None
+    _assert_finite_result("predict_state", manual)
 
     # Case (c): loss_functions.py's shape -- fixed_values is
     # get_fixed_values() with a params_override merged in (here, a
@@ -481,4 +505,4 @@ def test_predict_state_fixed_values_kwarg_is_internal_only(
     # free-only. This must not raise: neither half is a raw user dict.
     overridden_fixed_values = {**model.spec.get_fixed_values(), "redshift": 0.2}
     via_override = model.predict_state(free_params_dict, fixed_values=overridden_fixed_values)
-    assert via_override is not None
+    _assert_finite_result("predict_state", via_override)

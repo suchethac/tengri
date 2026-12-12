@@ -130,18 +130,62 @@ def _build_prediction(
     # when ``jit_inputs`` was not built, then we fall back to the eager
     # ``model.predict_*`` accessors (which closure-capture the SSP grid, so
     # this path bakes it; acceptable for the non-inference / dummy-model uses).
+    # The one decision: whether the forward state is needed, taken before the kernel runs.
+    # Line fluxes, line ratios, and indices all derive from the SAME forward, so when a
+    # state is needed the kernel returns it with the observables (one chain evaluation).
+    #
+    # But ``predict_state`` *is* the full-grid forward, and that is exactly what
+    # the emission-line precompute (``approx=FeaturePrecomp()``) exists to skip:
+    # the window LUT reconstructs the lines from SED-free SFH weights. Calling
+    # predict_state anyway would leave the LUT wrapped around the cost it was
+    # meant to avoid, a fast path that is a no-op. So when lines are the only
+    # feature channel and the model carries the precompute, the full-grid forward
+    # is not built at all.
+    # NB: reading ``model.approx.feature_precomp`` here instead looks like the
+    # obvious fix for the flag/config disagreement below, and it is a PESSIMIZATION:
+    # it forces ``needs_state=False``, and computing the lines separately costs more
+    # than sharing one ``predict_state`` with the photometry channel. Measured on a
+    # 10-parameter Cue model: 5,021,451 -> 5,859,984 gradient FLOPs (+16.7%).
+    fast_lines = bool(getattr(model, "_fast_line_measurement", False))
+    # A grid that tabulates the lines serves them state-free too (per-age and composite
+    # Cue alike): predict_line_fluxes reads the grid without a forward state.
+    served_state_free = getattr(model, "_lines_served_state_free", None)
+    lines_state_free = fast_lines or bool(callable(served_state_free) and served_state_free())
+    threaded = threaded_impl is not None and jit_inputs is not None and not use_components
+    needs_state = (
+        has_line_ratios
+        or has_indices
+        or (has_line_fluxes and not lines_state_free)
+        or (needs_line_lums and not threaded)
+    )
+    # The kernel returns the state with the observables only where its chain is the full-state
+    # chain. A grid nebular serves photometry from its table on the observables chain alone, so
+    # there the state is a second pass, as before.
+    shares_chain = getattr(model, "_observables_chain_is_full_state", None)
+    single_pass = bool(callable(shares_chain) and shares_chain())
     _obs = None
     _threaded_lums = None
-    if threaded_impl is not None and jit_inputs is not None and not use_components:
-        _obs = threaded_impl(
+    feature_state = None
+    if threaded:
+        # ``threaded`` implies both; the assert narrows them for the type checker.
+        assert threaded_impl is not None and jit_inputs is not None
+        kernel_args = (
             params,
             jit_inputs["fixed_values"],
             jit_inputs["ssp_data"],
             jit_inputs["template_data"],
             jit_inputs.get("ztable_data"),
         )
+        if needs_state and single_pass:
+            _kernel_out, feature_state = threaded_impl(*kernel_args, with_state=True)
+        else:
+            _kernel_out = threaded_impl(*kernel_args)
         if needs_line_lums:
-            _obs, _threaded_lums = _obs
+            _obs, _threaded_lums = _kernel_out
+            if _threaded_lums is None:
+                raise KeyError("the model publishes no log_line_lums for the line prior")
+        else:
+            _obs = _kernel_out
 
     if data_type == "photometry":
         if _obs is not None:
@@ -178,48 +222,26 @@ def _build_prediction(
     if pred_spec is not None:
         prediction["spec_fnu"] = pred_spec
 
-    # Line fluxes, line ratios, and spectral indices all derive from the SAME
-    # orchestrator forward, so ``predict_state`` is computed ONCE when a feature
-    # channel needs it and threaded into each predictor, a joint fit with lines +
-    # ratios + indices runs the full-grid forward once per loss eval, not three
-    # times.
-    #
-    # But ``predict_state`` *is* the full-grid forward, and that is exactly what
-    # the emission-line precompute (``approx=FeaturePrecomp()``) exists to skip:
-    # the window LUT reconstructs the lines from SED-free SFH weights. Calling
-    # predict_state anyway would leave the LUT wrapped around the cost it was
-    # meant to avoid, a fast path that is a no-op. So when lines are the only
-    # feature channel and the model carries the precompute, the full-grid forward
-    # is not built at all.
-    # NB: reading ``model.approx.feature_precomp`` here instead looks like the
-    # obvious fix for the flag/config disagreement below, and it is a PESSIMIZATION:
-    # it forces ``needs_state=False``, and computing the lines separately costs more
-    # than sharing one ``predict_state`` with the photometry channel. Measured on a
-    # 10-parameter Cue model: 5,021,451 -> 5,859,984 gradient FLOPs (+16.7%).
-    fast_lines = bool(getattr(model, "_fast_line_measurement", False))
-    needs_state = (
-        has_line_ratios
-        or has_indices
-        or (has_line_fluxes and not fast_lines)
-        or (needs_line_lums and _threaded_lums is None)
-    )
-    if not needs_state:
-        feature_state = None
-    elif jit_inputs is not None:
-        # Thread the SSP grid + template arrays so the feature forward
-        # (line fluxes / ratios / indices) does not bake them into the outer
-        # inference trace either.
-        feature_state = model.predict_state(
-            params,
-            fixed_values=jit_inputs["fixed_values"],
-            ssp_data=jit_inputs["ssp_data"],
-            template_data=jit_inputs["template_data"],
-        )
-    else:
-        feature_state = model.predict_state(eager_params)
+    # The threaded kernel has already returned ``feature_state`` on the single pass.
+    if needs_state and feature_state is None:
+        if jit_inputs is not None:
+            # Thread the SSP grid + template arrays so the feature forward
+            # (line fluxes / ratios / indices) does not bake them into the outer
+            # inference trace either.
+            feature_state = model.predict_state(
+                params,
+                fixed_values=jit_inputs["fixed_values"],
+                ssp_data=jit_inputs["ssp_data"],
+                template_data=jit_inputs["template_data"],
+            )
+        else:
+            feature_state = model.predict_state(eager_params)
     if needs_line_lums and _threaded_lums is not None:
         prediction["log_line_lums_attenuated"] = _threaded_lums
     elif needs_line_lums:
+        # Not threaded, so ``needs_state`` holds (it includes ``needs_line_lums``) and the
+        # state was computed above.
+        assert feature_state is not None
         derived = feature_state.derived
         prediction["log_line_lums_attenuated"] = derived.get(
             "log_line_lums_attenuated", derived["log_line_lums"]

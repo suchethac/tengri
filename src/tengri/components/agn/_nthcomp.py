@@ -110,8 +110,8 @@ def _get_nu_host() -> np.ndarray:
 
 
 def _is_table_available():
-    """Check if nthcomp templates are loaded and available."""
-    _, _, _, _, _, available = _get_nthcomp_templates()
+    """Check if nthcomp templates are loaded and available (host cache only, no device copies)."""
+    _, _, _, _, _, available = _load_nthcomp_templates_impl()
     return available
 
 

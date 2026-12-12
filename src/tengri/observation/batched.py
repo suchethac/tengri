@@ -63,6 +63,7 @@ from tengri.observation.spectrum import (
     _LSF_MAX_SIGMA_KMS,
     _lsf_pad_pixels,
     _lsf_sigma_bound_kms,
+    lattice_cells_for,
 )
 from tengri.utils.conversions import flambda_to_fnu
 
@@ -329,6 +330,13 @@ class SpectroBatchSpec:
         the bucket on :func:`~tengri.inference.fitter.promote_to_runtime_redshift`
         of this span, so each galaxy's photometry is projected at its own ``obs.z``.
         ``None`` (default) when the template needs no such twin.
+    lattice_cells : int or None
+        Cell count of the ln-lambda lattice the projection applies its kernels on, enough
+        for the widest real pixel range in the bucket. A galaxy's rest-frame range has the
+        same width in ln-lambda at any redshift, so the count does not depend on the
+        redshifts; the lattice origin follows each galaxy's own redshift at run time
+        (:func:`~tengri.observation.spectrum.lattice_window_at`). Set by
+        :func:`build_spectro_batches`; ``None`` on a hand-built spec.
 
     Raises
     ------
@@ -357,6 +365,7 @@ class SpectroBatchSpec:
     n_segments: int = 0
     cov_offsets: tuple[int, ...] = ()
     z_span: tuple[float, float] | None = None
+    lattice_cells: int | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.n_max, int) or self.n_max < 1:
@@ -809,13 +818,13 @@ def padding_exact(policy: TemplatePolicy, spec: SpectroBatchSpec, log_grid: bool
       reaches a padded pixel, so padding is exact when the galaxy broadening
       does not run on the observed grid: ``sigma_v`` fixed at 0, or IGM on (then
       ``sigma_v`` acts on the rest grid before resampling).
-    * Gaussian resolution, flux-conserving: the LSF acts on the rest grid
-      (:func:`~tengri.observation.spectrum.compute_spectrum_conserving_lsf`), so
-      ``sigma_v`` is never on the observed grid. But the rest-frame range the LSF
-      covers is set by the observed grid, and padding widens it. That shifts the
-      sub-pixel ringing tail by 1e-7 to 1.8e-6 of peak, so the path is refused and
-      the batch is exact or the build raises. Point sampling applies the Gaussian
-      LSF to the observed grid, so it is not exact either.
+    * Gaussian resolution, flux-conserving: the kernel is applied on the ln-lambda
+      lattice, whose window is set by the real pixels, and the pixel means are read
+      from it, so padding is exact on a linearly padded grid (measured: 6e-13 to
+      8e-13 of peak).
+    * Gaussian resolution, point sampling: the kernel is applied before the pixels
+      are read, on the ln-lambda lattice or in closed form, so a real pixel does not
+      depend on a padded one and padding is exact (measured: 3e-13 to 1e-12 of peak).
     * Flux-conserving sampling takes the upper edge of the last real pixel from
       its padded neighbor. A linear extension reproduces the edge exactly; a
       geometric one does not, so a log-uniform grid is refused under it.
@@ -833,18 +842,17 @@ def padding_exact(policy: TemplatePolicy, spec: SpectroBatchSpec, log_grid: bool
             )
         return True, ""
     if not spec.conserving:
-        return False, (
-            "a Gaussian LSF on the observed grid with point sampling reads the padded pixels"
-        )
+        # Point sampling applies the kernel before the pixels are read, so a real pixel does
+        # not depend on a padded one (#3500).
+        return True, ""
     if log_grid:
         return False, (
             "the flux-conserving pixel edge of the last real pixel moves when a "
             "log-uniform grid is padded geometrically"
         )
-    return False, (
-        "the flux-conserving Gaussian LSF covers a rest-frame range set by the observed "
-        "grid, so padding widens it and shifts the sub-pixel ringing tail"
-    )
+    # The kernel is applied on the ln-lambda lattice, whose window covers the real pixels
+    # only, before the pixel means are read (#3500).
+    return True, ""
 
 
 def _prepare_segments(g: GalaxySpectrum, n: int, n_max: int) -> tuple[np.ndarray, int]:
@@ -1306,6 +1314,13 @@ def build_spectro_batches(
     out = []
     for spec, members in buckets.items():
         rows = [row for _, row, _, _ in members]
+        spec = replace(
+            spec,
+            lattice_cells=max(
+                lattice_cells_for(np.asarray(row["wave"], dtype=np.float64)[:n_real])
+                for _, row, n_real, _ in members
+            ),
+        )
         if model is not None:
             spec = replace(
                 spec, lsf_pad_pixels=_bucket_lsf_pad(model, spec, rows), z_span=call_span

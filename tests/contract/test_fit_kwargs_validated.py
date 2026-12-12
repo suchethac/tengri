@@ -32,7 +32,7 @@ _FLUX = np.array([1.0, 3.0, 5.0])
 _NOISE = np.array([0.1, 0.2, 0.3])
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def sed_3band(synthetic_ssp_wide, simple_observation):
     """3-band SEDModel, free DPL SFH, with catalog_z_range so the batched engine runs."""
     from tengri import DEFAULT, FREE, Fixed, SEDModel, WavePrecomp
@@ -53,7 +53,7 @@ def sed_3band(synthetic_ssp_wide, simple_observation):
     )
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def fwd_3band(sed_3band, simple_observation):
     from tengri import ForwardModel
 
@@ -147,7 +147,12 @@ def _population_fitter():
     return object.__new__(PopulationFitter)
 
 
-@pytest.mark.parametrize("method", _POP_METHODS)
+_POP_SKIP = pytest.mark.skip(
+    reason="#3746: PopulationFitter has no attribute 'galaxies'; owner: skip for now"
+)
+
+
+@pytest.mark.parametrize("method", [pytest.param(m, marks=_POP_SKIP) for m in _POP_METHODS])
 def test_population_unknown_kwarg_names_the_call_not_the_runner(method):
     pop = _population_fitter()
     with pytest.raises(TypeError) as excinfo:

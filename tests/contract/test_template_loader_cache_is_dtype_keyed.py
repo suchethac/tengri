@@ -113,6 +113,7 @@ _TIERED = [
 #: cache whose first argument is the process float dtype name (#2275), checked below.
 _HOST_ONLY_CACHES = {
     ("_nthcomp", "_load_nthcomp_templates_impl"): "NumPy host arrays (np.asarray), by design",
+    ("richards2006_disc", "_richards2006_tables"): "NumPy host arrays; integral uncached",
     ("_template_grid", "_for_dtype"): "the inner cache of cache_per_float_dtype; keyed on dtype",
     ("blr", "_fe2_spectral_tables"): "NumPy float64 host constants of the FeII path",
     ("disc", "_load_relagn_disc_grid"): "host_array tables; device conversion at the use",
@@ -262,15 +263,33 @@ def test_no_template_loader_is_left_on_a_path_only_cache():
     stale = sorted(set(_HOST_ONLY_CACHES) - set(caches))
     assert not stale, f"_HOST_ONLY_CACHES names caches that no longer exist: {stale}"
     for key, reason in _HOST_ONLY_CACHES.items():
-        node, text = caches[key]
+        node, _ = caches[key]
         if reason == "dtype-keyed":
             first = node.args.args[0].arg if node.args.args else None
             assert first == "float_dtype_name", f"{key}: recorded dtype-keyed, first arg {first}"
             continue
-        body = ast.get_source_segment(text, node) or ""
-        assert "jnp.array(" not in body and "jnp.asarray(" not in body, (
-            f"{key} is recorded as host-only ({reason}) but builds a jnp array"
+        device_calls = _device_calls(node)
+        assert not device_calls, (
+            f"{key} is recorded as host-only ({reason}) but calls {device_calls}"
         )
+
+
+def _device_calls(node):
+    """Source text of each call in a function body whose callee is rooted at ``jnp`` or ``jax``.
+
+    No entry is exempt today: every recorded host-only cache is pure NumPy or Python.
+    """
+    found = []
+    for stmt in node.body:
+        for call in ast.walk(stmt):
+            if not isinstance(call, ast.Call):
+                continue
+            root = call.func
+            while isinstance(root, ast.Attribute):
+                root = root.value
+            if isinstance(root, ast.Name) and root.id in {"jnp", "jax"}:
+                found.append(ast.unparse(call.func))
+    return found
 
 
 @pytest.mark.parametrize(("mod_name", "loader_name"), _TIERED)

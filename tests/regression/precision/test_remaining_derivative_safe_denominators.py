@@ -87,7 +87,7 @@ def _assert_f64_floor_moves_but_stays_safe(literal):
 
 
 def test_age_weights_cic_gradient_finite_for_a_degenerate_sfh():
-    """``stellar/component.py:906`` -- ``_age_weights_cic``, floor ``1e-300``.
+    """``stellar/component.py`` ``_age_weights_cic``, floor ``1e-300``.
 
     All-zero SFR (an empty star-formation window) is a real degenerate SFH,
     not a synthetic corner case: the surrounding comment at the sibling
@@ -120,7 +120,7 @@ def test_age_weights_cic_gradient_finite_for_a_degenerate_sfh():
 
 
 def test_joint_weights_cic_met_table_gradient_finite_for_a_degenerate_sfh():
-    """``stellar/component.py:1140`` -- ``_joint_weights_cic_met_table``, floor ``1e-300``.
+    """``stellar/component.py`` ``_joint_weights_cic_met_table``, floor ``1e-300``.
 
     Same degenerate-SFH mechanism as ``_age_weights_cic`` above, on the
     per-age-metallicity joint (met, age) weight table.
@@ -647,13 +647,16 @@ def test_skirtor_disc_dust_ratio_mechanism():
     """``components/agn/skirtor.py`` (~1190), floor ``1e-30``.
 
     Guarded line (inside an outer ``jnp.where(disk_at_face > 1e-30, num /
-    jnp.maximum(disk_at_face, floor), 0.0)``): the discarded branch used to
-    contribute ``0 * inf`` once the squared pre-#1860 floor overflowed the
-    VJP; with the derivative-safe floor the discarded branch's local
-    gradient is finite, so ``0 * finite == 0`` and no NaN survives the
-    ``where``. Reproduced verbatim including the outer ``where``, since that
-    combination is exactly the "double-where" shape #1860's scope comment
-    warns about.
+    jnp.maximum(disk_at_face, floor), 0.0)``, the "double-where" shape of
+    #1860). The production-shape arm asserts the derivative-safe floor gives a
+    finite gradient through the where (exact value 0.0, since the input sits
+    below the guard and the constant branch is selected).
+
+    The mechanism arm cannot use the where: under jax 0.12.1 the discarded
+    branch's zero cotangent no longer meets a ``0 * inf``, so the naive floor
+    does not NaN the guarded shape there. It uses the selected quotient
+    ``1e-4 / jnp.maximum(d, floor)`` at ``d = 0``: the value-sized floor NaNs
+    it in both versions, and the derivative-sized floor gives the exact 0.0.
     """
     with jax.enable_x64(False):
 
@@ -672,23 +675,27 @@ def test_skirtor_disc_dust_ratio_mechanism():
         # is that the VJP's 1/floor**2 term is representable (no NaN), not its size.
         assert np.isfinite(g), f"non-finite grad: {g}"
 
-        # Neuter check: the pre-#1860 floor (representable_floor, value-safe
-        # only) must still NaN this exact shape, or the test above is vacuous.
+        # The where-guard's discarded branch carries a zero cotangent, and under
+        # jax 0.12.1 the naive floor's 0 * inf term never forms, so the guarded
+        # shape cannot be the mechanism arm. The selected quotient without the
+        # outer where is: a nonzero numerator, a zero denominator, and a
+        # floor-bound constant branch (exact gradient 0.0).
         from tengri.utils.scale import representable_floor
 
-        def masked_ratio_unsafe(disk_at_face):
-            disk_at_i = 1.0
-            return jnp.where(
-                disk_at_face > 1e-30,
-                disk_at_i / jnp.maximum(disk_at_face, representable_floor(1e-30)),
-                0.0,
-            )
+        def bare_ratio(disk_at_face, floor):
+            return 1.0e-4 / jnp.maximum(disk_at_face, floor)
 
-        g_unsafe = jax.grad(masked_ratio_unsafe)(jnp.asarray(0.0, dtype=jnp.float32))
+        disk0 = jnp.asarray(0.0, dtype=jnp.float32)
+        g_unsafe = jax.grad(bare_ratio)(disk0, representable_floor(1e-30))
+        g_safe = jax.grad(bare_ratio)(disk0, representable_denominator(1e-30))
+        # Neuter check: the value-sized floor must NaN this shape in both jax
+        # versions, or the safe arm below is vacuous.
         assert np.isnan(g_unsafe), (
             "value-sized floor no longer NaNs this shape -- the neuter check "
             "can no longer detect the regression it exists for"
         )
+        # Exact: the floor binds, so d/dx max(x, floor) = 0 and the quotient's gradient is 0.
+        assert g_safe == 0.0, f"derivative-sized floor gives {g_safe}, exact is 0.0"
 
     _assert_f64_floor_unchanged(1e-30)
 
@@ -843,21 +850,14 @@ def test_nebular_grid_precompute_inverse_qh_mechanism():
     _assert_f64_floor_unchanged(1e-30)
 
 
-@pytest.mark.parametrize("lineno", [2798, 3521, 3557])
-def test_component_inline_normalization_mechanism(lineno):
-    """``components/stellar/component.py`` inline joint-weight normalizations, floor ``1e-300``.
+def test_component_inline_normalization_mechanism():
+    """The guarded quotient ``x / max(sum, floor)`` stays finite at a zero sum.
 
-    Three more copies of the same ``joint_weights = joint_weights /
-    jnp.maximum(joint_weights.sum(), 1e-300)`` shape already exercised end to
-    end at lines 906 and 1140 above (``_age_weights_cic`` and
-    ``_joint_weights_cic_met_table``), inlined directly in
-    ``SEDModelComponent.apply()``'s DSPS-histogram-kernel and CIC-delta-met
-    branches. Reaching each branch specifically needs a full SSP-backed
-    ``SEDModel`` built with the matching ``sfh={'age_kernel': ...}`` /
-    met-mode choice; the guarded shape itself, including the degenerate-SFH
-    reachability (a real, physical all-zero-weight state -- see the comment
-    at line 2798 in the source, quoted in this module's own docstring), is
-    identical to the two primitives already measured directly.
+    This is the mechanism of the inline joint-weight normalization in
+    ``evaluate_sfh``, which
+    ``test_evaluate_sfh_joint_weight_normalization_keeps_its_floor`` pins in source. The
+    two other joint-weight normalizations in ``components/stellar/component.py`` are
+    tested end to end above.
     """
     with jax.enable_x64(False):
 
@@ -869,9 +869,33 @@ def test_component_inline_normalization_mechanism(lineno):
         # grad-assert: finite-only — the input sits below the floor, so the floor binds
         # and d/dx max(x, floor) is exactly zero by construction; the claim under test
         # is that the VJP's 1/floor**2 term is representable (no NaN), not its size.
-        assert np.isfinite(g), f"non-finite grad at line {lineno}: {g}"
+        assert np.isfinite(g), f"non-finite grad: {g}"
 
     _assert_f64_floor_moves_but_stays_safe(1e-300)
+
+
+def test_evaluate_sfh_joint_weight_normalization_keeps_its_floor():
+    """``evaluate_sfh`` divides the joint SFH weights by a floored sum, in one statement.
+
+    A degenerate SFH (an empty star-formation window) gives all-zero weights, and the
+    floor is what keeps that state finite in the reverse pass (#1860). The site is read
+    from source rather than from a line number, which moves with every edit: the floor
+    must sit in the same statement as the division, and the statement must be unique.
+    Whitespace is squashed so a reformat does not move the check.
+    """
+    from pathlib import Path
+
+    source = Path(__file__).resolve().parents[3] / "src/tengri/components/stellar/component.py"
+    squashed = "".join(source.read_text().split())
+    statement = (
+        "joint_weights=joint_weights/jnp.maximum("
+        "joint_weights.sum(),representable_denominator(1e-300))"
+    )
+    assert squashed.count(statement) == 1, (
+        f"expected exactly one floored joint-weight normalization in {source.name}; "
+        f"found {squashed.count(statement)}. If the site moved or was rewritten, the "
+        f"floor must still be in the same statement as the division"
+    )
 
 
 # ════════════════════════════════════════════════════════════════════════

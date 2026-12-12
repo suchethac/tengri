@@ -83,6 +83,12 @@ from tengri.protocols.component import (
 from tengri.utils.physics_constants import C_AA
 from tengri.utils.scale import log10_magnitude, pow10
 
+
+def _sum_ages(sed):
+    """Sum a per-age leading axis (Cue keep_age_axis, build only); pass others through."""
+    return jnp.sum(sed, axis=0) if jnp.ndim(sed) > 1 else sed
+
+
 __all__ = [
     "DustSEDComponent",
     "DustSEDComponentConfig",
@@ -1590,6 +1596,12 @@ class DustSEDComponent(TemplateThreading):
             tau_neb=_own_tau_neb(self.config.nebular_screen, params),
         )
 
+        # Build mode (Cue keep_age_axis): the stellar total, the energy balance and the band
+        # projections take the age sum (one screen for every age). The published
+        # sed_nebular keeps the per-age axis.
+        sed_neb_total = _sum_ages(sed_neb)
+        sed_neb_att_total = _sum_ages(sed_neb_attenuated)
+
         # ── 2c. Emission-line catalog attenuation (#1867, #2223) ───────────
         # The discrete line catalog gets the SAME screen as the nebular
         # continuum in 2b, evaluated at the line wavelengths: same law, same
@@ -1820,8 +1832,8 @@ class DustSEDComponent(TemplateThreading):
                 )
             else:
                 log_neb, sign_neb = bolometric_absorbed_log10(
-                    sed_neb + sed_shock + sed_agn,
-                    sed_neb_attenuated + sed_shock_attenuated + sed_agn_attenuated,
+                    sed_neb_total + sed_shock + sed_agn,
+                    sed_neb_att_total + sed_shock_attenuated + sed_agn_attenuated,
                     nu,
                     wave=wave,
                     lyman_cutoff_aa=_eb_cutoff,
@@ -1839,8 +1851,8 @@ class DustSEDComponent(TemplateThreading):
             # this integral via ``_eb_cutoff``) the two are identical, so this
             # is bit-identical at the default.
             log_L_absorbed, sign_all = bolometric_absorbed_log10(
-                sed_intrinsic_stellar_eb + sed_neb + sed_shock + sed_agn,
-                sed_attenuated + sed_neb_attenuated + sed_shock_attenuated + sed_agn_attenuated,
+                sed_intrinsic_stellar_eb + sed_neb_total + sed_shock + sed_agn,
+                sed_attenuated + sed_neb_att_total + sed_shock_attenuated + sed_agn_attenuated,
                 nu,
                 wave=wave,
                 lyman_cutoff_aa=_eb_cutoff,
@@ -1987,10 +1999,10 @@ class DustSEDComponent(TemplateThreading):
         # it runs after dust (pre-PR-D2 behavior). Radio/X-ray are unattenuated by
         # stellar dust. Swap the bare nebular, shock, and AGN for their
         # already-computed attenuated forms (§2b, §2d, §2e).
-        non_stellar_other = non_stellar_pre_dust - sed_neb - sed_shock - sed_agn
+        non_stellar_other = non_stellar_pre_dust - sed_neb_total - sed_shock - sed_agn
         sed_total = (
             non_stellar_other
-            + sed_neb_attenuated
+            + sed_neb_att_total
             + sed_shock_attenuated
             + sed_agn_attenuated
             + sed_attenuated
@@ -2166,7 +2178,7 @@ class DustSEDComponent(TemplateThreading):
                 derived_overrides["nebular_phot_lnu_attenuated_precomp"] = (
                     project_additive_onto_photometry(
                         None,  # no band response: a multiplicative screen is not rank-1
-                        sed_neb_attenuated,
+                        sed_neb_att_total,
                         wave,
                         filter_eff,
                         bands,
@@ -2380,7 +2392,7 @@ class DustSEDComponent(TemplateThreading):
                 derived_overrides["nebular_restband_lnu_attenuated_precomp"] = (
                     project_additive_onto_photometry(
                         None,
-                        sed_neb_attenuated,
+                        sed_neb_att_total,
                         wave,
                         rb_eff,
                         bands,
@@ -2406,8 +2418,8 @@ class DustSEDComponent(TemplateThreading):
             # exact screen mixes with (the LUT consumers' contract).
             derived_overrides["dust_young_indicator"] = y_age
 
-        # SpectrumPrecomp: per-pixel BC + diffuse transmission.
-        # T_bc(λ_pix), T_diff(λ_pix) are exact at the pixel: no Taylor slope.
+        # SpectrumPrecomp: BC + diffuse transmission at the centers of the spectrum
+        # lattice cells (15 km/s wide, so one wavelength each and no Taylor slope).
         # The young indicator y(a) is reused to weight the per-age BC layer in
         # ``predict_spectrum_via_precomp``.
         spec_eff = state.derived.get("spec_eff_waves")
@@ -2426,7 +2438,7 @@ class DustSEDComponent(TemplateThreading):
             t_diff_pix = jnp.exp(-tau_diff * law_diff_fn(spec_eff, **diff_kw))
             derived_overrides["dust_spec_bc_transmission_precomp"] = t_bc_pix
             derived_overrides["dust_spec_diff_transmission_precomp"] = t_diff_pix
-            # The nebular emission's screen at the pixels: the same one-place
+            # The nebular emission's screen on the same cells: the same one-place
             # dispatch as the continuum and the lines.
             derived_overrides["dust_spec_neb_transmission_precomp"] = (
                 self.nebular_screen_transmission(params, spec_eff, neb_weights)

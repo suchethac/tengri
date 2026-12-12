@@ -121,6 +121,20 @@ class ConfigError(TengriError, ValueError):
     """
 
 
+class IonizingSegmentCoverageError(ConfigError):
+    """The SSP's Lyman continuum is too coarsely sampled for the ionizing-shape fit.
+
+    Cue's four-segment fit needs at least two wavelength points in each of the segments
+    1-228, 228-353, 353-504 and 504-912 A. A grid with fewer points in one of them cannot
+    give a shape, so the build is refused. Raised at build time, not inside a jitted call.
+
+    Parameters
+    ----------
+    message : str
+        Human-readable reason, naming the segments, the pixel counts and the fix.
+    """
+
+
 class PrecomputeRefusal(ConfigError):
     """A precompute table declines a configuration it cannot serve exactly.
 
@@ -783,12 +797,16 @@ class DefaultFixedParametersWarning(AdvisoryWarning):
 class PrecompBiasWarning(AdvisoryWarning):
     """The precompute LUT's forward bias, amplified by this fit's SNR, is material.
 
-    ``WavePrecomp`` / ``SpectrumPrecomp`` carry a small forward bias (measured
-    0.13-0.26 % on photometry) that is constant in SNR; so no forward-model
-    check can see it, but enters the posterior gradient as ``bias x SNR``:
-    ~5 % wrong at SNR 30, ~50 % at SNR 300, rotated as well as rescaled at the
-    high end (issue #1671). It is a bias, not noise: it does not average out
-    over MCMC draws, it moves the mode, and better data makes it worse. #1688
+    ``WavePrecomp`` / ``SpectrumPrecomp`` carry a small forward bias that is
+    constant in SNR. For ``WavePrecomp`` photometry at the default settings it
+    is 1.5e-4 to 5.4e-4 in the worst optical or near-infrared band, and up to
+    7.5e-3 under heavy attenuation (the measured statement and its domain are
+    in ``docs/known_limitations.md``). No forward-model check sees it, but it
+    enters the posterior gradient as ``bias x SNR``: issue #1671 measured the
+    gradient ~5 % wrong at SNR 30 and ~50 % at SNR 300 on a model whose bias
+    was 0.13-0.26 %, rotated as well as rescaled at the high end. It is a bias,
+    not noise: it does not average out over MCMC draws, it moves the mode, and
+    better data makes it worse. #1688
     measured the spectroscopy sibling as a ~1-sigma posterior shift on a
     50-pixel, 5 %-noise fixture. Since #1641 the LUT is the resolved default
     for every fit, so this is the default gradient, not an opt-in trade.

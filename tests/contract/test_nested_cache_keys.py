@@ -16,6 +16,7 @@ import numpy as np
 import pytest
 
 from tengri._cache_keys import assert_policy_complete
+from tengri.components.nebular.cue import _CUE_BACKEND_CACHE_KEY_POLICY, CueBackend
 from tengri.components.stellar.sps.dsps_wrapper import _SSP_CACHE_KEY_POLICY, SSPData
 from tengri.observation.banded import gaussian_resolution_bands
 from tengri.observation.line_flux_data import _LINE_FLUX_DATA_CACHE_KEY_POLICY, LineFluxData
@@ -38,6 +39,7 @@ from tengri.observation.spectroscopy import _SPECTROSCOPY_CACHE_KEY_POLICY, Spec
 from tengri.parameters import FREE, Fixed, Uniform
 from tengri.parameters.groups import parse_groups
 from tengri.parameters.parameters import _PARAMETERS_CACHE_KEY_POLICY, Parameters
+from tests._old_lyc_ssp import FSPS_PRSC, ssp_with_old_lyc
 
 pytestmark = pytest.mark.contract
 
@@ -232,6 +234,19 @@ class TestLineListPolicy:
         assert isinstance(key, tuple)
 
 
+class TestCueBackendPolicy:
+    """CueBackend cache_key policy coverage (data-gated like the other Cue tests)."""
+
+    @pytest.mark.skipif(
+        not (FSPS_PRSC.is_file() and Path("data/cue_weights.npz").is_file()),
+        reason="needs data/fsps_prsc_miles_chabrier.h5 and data/cue_weights.npz",
+    )
+    def test_policy_complete(self):
+        """All CueBackend attributes are classified."""
+        backend = CueBackend("data/cue_weights.npz", ssp_data=ssp_with_old_lyc())
+        assert_policy_complete([backend], _CUE_BACKEND_CACHE_KEY_POLICY)
+
+
 class TestNoiseModelPolicy:
     """NoiseModel cache_key policy coverage."""
 
@@ -295,7 +310,13 @@ class TestParametersPolicy:
             sfh={"type": "dpl", "all_params": FREE},
             redshift=Fixed(0.1),
         )
-        assert_policy_complete([flat, grammar], _PARAMETERS_CACHE_KEY_POLICY)
+        # cue_ionizing_combine is set only on Cue specs, so a Cue spec joins the union.
+        cue = parse_groups(
+            sfh={"type": "dpl", "all_params": FREE},
+            neb={"type": "cue"},
+            redshift=Fixed(0.1),
+        )
+        assert_policy_complete([flat, grammar, cue], _PARAMETERS_CACHE_KEY_POLICY)
 
     def test_cache_key_generated(self):
         """cache_key() returns a tuple."""

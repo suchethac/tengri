@@ -76,7 +76,13 @@ def _dusty_model(ssp, *, dust):
         sfh={"type": "dpl", "all_params": Fixed(DEFAULT), "log_total_mass": Uniform(8, 12)},
         dust_attenuation=dust,
         dust_emission={"type": "dale2014", "all_params": Fixed(DEFAULT)},
-        neb={"type": "cue", "all_params": Fixed(DEFAULT), "neb_logU": Uniform(-3.5, -2.0)},
+        # the FeaturePrecomp table serves composite Cue only (#3573)
+        neb={
+            "type": "cue",
+            "ionizing_combine": "composite",
+            "all_params": Fixed(DEFAULT),
+            "neb_logU": Uniform(-3.5, -2.0),
+        },
     )
 
 
@@ -300,7 +306,13 @@ def test_the_table_records_the_lyc_choice(built):
             "lyc_in_energy_balance": True,
         },
         dust_emission={"type": "dale2014", "all_params": Fixed(DEFAULT)},
-        neb={"type": "cue", "all_params": Fixed(DEFAULT), "neb_logU": Uniform(-3.5, -2.0)},
+        # the FeaturePrecomp table serves composite Cue only (#3573)
+        neb={
+            "type": "cue",
+            "ionizing_combine": "composite",
+            "all_params": Fixed(DEFAULT),
+            "neb_logU": Uniform(-3.5, -2.0),
+        },
     )
     chain_lyc_true = m_with_lyc_true._build_component_chain()
     eb_lyc_true = m_with_lyc_true._energy_balance_lut(chain_lyc_true)
@@ -334,7 +346,13 @@ def test_attaching_a_table_with_the_other_lyc_choice_is_refused(built):
             "lyc_in_energy_balance": True,
         },
         dust_emission={"type": "dale2014", "all_params": Fixed(DEFAULT)},
-        neb={"type": "cue", "all_params": Fixed(DEFAULT), "neb_logU": Uniform(-3.5, -2.0)},
+        # the FeaturePrecomp table serves composite Cue only (#3573)
+        neb={
+            "type": "cue",
+            "ionizing_combine": "composite",
+            "all_params": Fixed(DEFAULT),
+            "neb_logU": Uniform(-3.5, -2.0),
+        },
     )
     chain_lyc_true = m_with_lyc_true._build_component_chain()
     eb_lyc_true = m_with_lyc_true._energy_balance_lut(chain_lyc_true)
@@ -365,7 +383,13 @@ def test_the_channels_build_in_float32():
             sfh={"type": "dpl", "all_params": Fixed(DEFAULT), "log_total_mass": Uniform(8, 12)},
             dust_attenuation=_TWO,
             dust_emission={"type": "dale2014", "all_params": Fixed(DEFAULT)},
-            neb={"type": "cue", "all_params": Fixed(DEFAULT), "neb_logU": Uniform(-3.5, -2.0)},
+            # the FeaturePrecomp table serves composite Cue only (#3573)
+            neb={
+                "type": "cue",
+                "ionizing_combine": "composite",
+                "all_params": Fixed(DEFAULT),
+                "neb_logU": Uniform(-3.5, -2.0),
+            },
         )
         chain = m._build_component_chain()
         eb = m._energy_balance_lut(chain)

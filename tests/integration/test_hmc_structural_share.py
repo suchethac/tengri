@@ -76,6 +76,7 @@ def test_hmc_structural_reuse_same_model():
         "mcmc_hmc",
         n_warmup=10,
         n_samples=100,
+        n_leapfrog_steps=10,
         dense_mass_matrix=False,
         key=jax.random.PRNGKey(0),
     )
@@ -86,6 +87,7 @@ def test_hmc_structural_reuse_same_model():
         "mcmc_hmc",
         n_warmup=10,
         n_samples=100,
+        n_leapfrog_steps=10,
         dense_mass_matrix=False,
         key=jax.random.PRNGKey(1),
     )
@@ -166,6 +168,7 @@ def test_hmc_structural_reuse_different_data():
         "mcmc_hmc",
         n_warmup=10,
         n_samples=100,
+        n_leapfrog_steps=10,
         dense_mass_matrix=False,
         key=jax.random.PRNGKey(0),
     )
@@ -175,6 +178,7 @@ def test_hmc_structural_reuse_different_data():
         "mcmc_hmc",
         n_warmup=10,
         n_samples=100,
+        n_leapfrog_steps=10,
         dense_mass_matrix=False,
         key=jax.random.PRNGKey(1),
     )

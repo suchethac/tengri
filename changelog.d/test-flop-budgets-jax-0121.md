@@ -1,0 +1,2 @@
+Fixed
+- **FLOP budgets carry a jax 0.12.1 Linux baseline (#3839).** jax 0.12.1 passes closed-over arrays to the executable as arguments instead of folding them as constants, which raises the compiled FLOPs the budget tests count (emitter band response, LUT fit path, base AGN photometry, GRAHSP normalization). Each budget now depends on the installed jax version; the jax 0.11 budgets are unchanged. Owner ruling 2026-12-12.

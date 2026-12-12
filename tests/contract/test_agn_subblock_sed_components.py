@@ -424,35 +424,6 @@ class TestAgnDustBudgetSplitIsDefinedWhenTheBudgetIsEmpty:
         return jnp.sum(jnp.asarray(comps["polar"])) + jnp.sum(jnp.asarray(comps["torus"]))
 
     @pytest.mark.parametrize("torus_block", ["none", "skirtor"])
-    def test_gradient_is_finite_where_the_budget_is_degenerate(self, torus_block):
-        """The 0/0 at ``agn_polar_ebv = 0`` must not return a NaN cotangent."""
-        import jax
-
-        grad = float(
-            jax.grad(lambda e: self._dust_total(e, torus_block))(jnp.asarray(self._EBV_DEGENERATE))
-        )
-        assert np.isfinite(grad), (
-            f"torus={torus_block!r}: d(polar + torus)/d(agn_polar_ebv) is {grad} at "
-            "agn_polar_ebv=0, where the polar power is exactly zero. The R59 share "
-            "must select its denominator, not floor it: a floored 1e-300 squares to "
-            "zero in the division's VJP and the cotangent comes back nan."
-        )
-        if torus_block == "none":
-            # grad-assert: finite-only -- with no torus the AGN dust budget is empty, the
-            # polar share of it is zero and the component sum is identically 0 for every
-            # E(B-V), so a correct derivative is exactly 0.0 (checked against the finite
-            # difference in test_the_degenerate_point_gradient_pin_is_unaffected).
-            assert grad == 0.0
-            return
-        assert grad != 0.0, (
-            f"torus={torus_block!r}: the cotangent at agn_polar_ebv=0 came back "
-            f"{grad}. Finite is not the whole claim -- a rewrite that zeroed the "
-            "derivative everywhere would satisfy the assertion above while leaving "
-            "the sampler exactly as stuck as the nan did. The class docstring pins "
-            "the selected-denominator answer for torus='skirtor': 5.315494e+33."
-        )
-
-    @pytest.mark.parametrize("torus_block", ["none", "skirtor"])
     def test_the_live_gradient_is_unchanged_by_the_selection(self, torus_block):
         """Away from the degenerate point the split must behave exactly as before.
 

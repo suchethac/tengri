@@ -1144,6 +1144,8 @@ def kinematic_membership(observation, rest_wavelengths) -> KinematicMembership:
 
 def _resolve_membership(observation, waves) -> KinematicMembership:
     """Groups of ``waves``, with ambiguous lines marked rather than refused."""
+    # Host values: the match runs in NumPy, not as eager XLA ops on a device array.
+    waves = np.asarray(waves)
     if getattr(observation, "line_treatment", None) is None:
         return KinematicMembership(
             ("",),

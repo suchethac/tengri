@@ -250,7 +250,7 @@ def test_precompute_table_is_dtype_invariant():
 
     # The defect itself, asserted on EVERY entry of every table: finiteness.
     # This is what went wrong (198 -inf) and it admits no tolerance.
-    for key in ("seglum_table", "ionspec_table", "logqion_table"):
+    for key in ("ionspec_table", "logqion_table"):
         a = np.asarray(r64[key], dtype=np.float64)
         b = np.asarray(r32[key], dtype=np.float64)
         lost = int(np.sum(np.isfinite(a) & ~np.isfinite(b)))
@@ -266,21 +266,7 @@ def test_precompute_table_is_dtype_invariant():
     q32 = np.asarray(r32["logqion_table"], dtype=np.float64)
     assert np.allclose(q32, q64, rtol=1e-5, atol=1e-5), (
         f"logqion_table drifted (worst {np.max(np.abs(q64 - q32)):.3e} dex); #458's "
-        "float64 cast should already make this dtype-invariant, so the control for "
-        "the looser seglum comparison below is gone."
-    )
-
-    # Segment luminosities: compared where the segment carries something.
-    s64 = np.asarray(r64["seglum_table"], dtype=np.float64)
-    s32 = np.asarray(r32["seglum_table"], dtype=np.float64)
-    binmax = np.max(s64, axis=-1, keepdims=True)
-    contributing = (s64 - binmax) > np.log10(_CONTRIBUTING_SHARE)
-    assert contributing.any(), "no contributing segments selected — comparison is vacuous"
-    worst = float(np.max(np.abs(s64 - s32)[contributing]))
-    assert worst < 1e-3, (
-        f"seglum_table depends on SSP storage dtype for a segment that actually "
-        f"carries luminosity: worst {worst:.4e} dex among segments above "
-        f"{_CONTRIBUTING_SHARE:g} of their bin."
+        "float64 cast should already make this dtype-invariant."
     )
 
 

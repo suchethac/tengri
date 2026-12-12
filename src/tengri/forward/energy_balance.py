@@ -218,16 +218,17 @@ def _peak_factored_trapezoid(
       whose comment argues that folding a non-finite term into the zero
       sentinel "would report an overflowed term as exactly zero, a fail-open
       on precisely the axis this module exists to close".
-    * :func:`bolometric_absorbed`: the linear form, with no caller in ``src/``
-      keeps clamping to ``0.0``. That clamp is inherited, not chosen: #922's
+    * :func:`bolometric_absorbed`: the linear form, which the per-age build's
+      ``_eb_weights`` calls, keeps clamping to ``0.0``. That clamp is inherited, not chosen: #922's
       table lists it as a property of the retired compositional kernel,
       preserved to avoid changing behavior for a real artifact class (Inf·0
       from extreme-metallicity SSP fluxes, BUG-NSS-02), and it is pinned by
       ``tests/physics/conservation/test_lyc_mask_energy_balance.py::TestFiniteGuard``.
 
     The split is what makes both true at once, and it is only defensible
-    because of the asymmetry: the test that pins the clamp guards the function
-    nothing calls, so tightening the live path costs nothing there. An earlier
+    because of the asymmetry: the test that pins the clamp guards the linear
+    form, which only the per-age weight build calls, and that build refuses
+    non-finite weights, so tightening the clamp changes its failure mode alone. An earlier
     attempt changed the shared flag for both and broke that test, which is what
     surfaced the asymmetry in the first place.
     """
@@ -646,7 +647,7 @@ def bolometric_absorbed(
     )
     # ``_corrupt`` is deliberately discarded here while
     # ``bolometric_absorbed_log10`` acts on it (#1527). This is the linear form:
-    # no caller in ``src/``, and its clamp is pinned by TestFiniteGuard as the
-    # BUG-NSS-02 behavior #922 carried forward. Tightening it would change that
-    # contract for no live benefit, so the two forms differ on purpose.
+    # Called only by the per-age weight build (``_eb_weights``). Its clamp is pinned by
+    # TestFiniteGuard as the BUG-NSS-02 behavior #922 carried forward. Tightening it
+    # would change that contract, so the two forms differ on purpose.
     return jnp.where(ok, signed_norm * peak, 0.0)

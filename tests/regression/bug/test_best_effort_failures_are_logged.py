@@ -89,9 +89,8 @@ class _StubFitter:
 
     _data_args = ()
 
-    def __init__(self, *, grad_raises: bool, predict_raises: bool):
+    def __init__(self, *, grad_raises: bool):
         self._grad_raises = grad_raises
-        self._predict_raises = predict_raises
         self.model = object()
         self.spec = self
 
@@ -103,19 +102,13 @@ class _StubFitter:
     def _initialize_unbounded(self, key):
         return {}
 
-    def sample(self, key):
-        if self._predict_raises:
-            raise RuntimeError("spec sample failed")
-        return {}
-
 
 @pytest.mark.parametrize(
     ("kwargs", "expected"),
     [
-        ({"grad_raises": True, "predict_raises": False}, "gradient prewarm skipped"),
-        ({"grad_raises": False, "predict_raises": True}, "predict-surface prewarm skipped"),
+        ({"grad_raises": True}, "gradient prewarm skipped"),
     ],
-    ids=["gradient", "predict-surface"],
+    ids=["gradient"],
 )
 def test_a_failed_prewarm_step_is_logged_and_never_raises(caplog, kwargs, expected):
     from tengri.inference.fitter import Fitter

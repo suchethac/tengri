@@ -143,6 +143,15 @@ CASES = [
         1.0e8,
     ),
     (
+        "neb.ionizing_combine",
+        dict(
+            sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
+            neb={"type": "cue", "all_params": Fixed(DEFAULT), "ionizing_combine": "per_age"},
+        ),
+        "cue_ionizing_combine",
+        "per_age",
+    ),
+    (
         "shock.norm",
         dict(sfh={"type": "dpl", "all_params": Fixed(DEFAULT)}, shock={"norm": "lhalpha"}),
         "shock_norm",
@@ -387,7 +396,12 @@ def test_roundtrip_table_targets_real_attributes():
     the default forever, so the key would silently never emit — the same
     failure the table exists to prevent, one layer down.
     """
-    spec = parse_groups(sfh={"type": "dpl", "all_params": Fixed(DEFAULT)}, redshift=Fixed(0.1))
+    # A Cue spec: cue_ionizing_combine exists only on Cue specs.
+    spec = parse_groups(
+        sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue"},
+        redshift=Fixed(0.1),
+    )
     unknown = [
         f"{group}.{entry.key} -> {entry.attr}"
         for group, entries in _STRUCTURAL_ROUNDTRIP.items()

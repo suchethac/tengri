@@ -18,6 +18,8 @@ Here the posterior is ``N(0, Sigma)`` on two coordinates with sd (1, 0.25) and c
 
 from __future__ import annotations
 
+import functools
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -50,7 +52,9 @@ def _ld(x, args):
     return -0.5 * x @ jnp.asarray(_PREC) @ x
 
 
+@functools.cache
 def _catalog(sampler, n_chains, metric):
+    """Draws of one catalog engine run, cached per (sampler, n_chains, metric): seeds are fixed."""
     from tengri.inference.backends.mcmc.catalog import (
         build_catalog_mcmc_engine,
         ghmc_ensemble_size,
@@ -76,6 +80,10 @@ def _catalog(sampler, n_chains, metric):
 
 
 def _hierarchical(method, n_chains, metric, monkeypatch, **settings):
+    return _hierarchical_fit(method, n_chains, metric, monkeypatch, **settings)[0]
+
+
+def _hierarchical_fit(method, n_chains, metric, monkeypatch, **settings):
     from tengri.inference import _hierarchical_flat as hf
     from tengri.inference.sampling.target import LatentLayout
 
@@ -121,7 +129,7 @@ def _hierarchical(method, n_chains, metric, monkeypatch, **settings):
     )
     shared = post.shared_samples
     draws = np.stack([np.asarray(shared["psd_sigma"]), np.asarray(shared["psd_tau_myr"])], axis=-1)
-    return draws.reshape(n_chains, -1, 2)[..., ::-1]
+    return draws.reshape(n_chains, -1, 2)[..., ::-1], post.diagnostics
 
 
 def _ess_per_draw(chains):
@@ -156,6 +164,8 @@ def _agrees(chains):
     assert np.all(_split_rhat(chains[..., :1]) < 1.1) if chains.shape[0] > 1 else True
 
 
+_FIXED_LENGTH_HMC = {"hmc_is", "mcmc_hmc"}
+
 #: ESS per draw at which a sampler has little headroom left to gain (antithetic draws exceed
 #: it), so the gain factor is not asked of it.
 _SATURATED = 0.5
@@ -163,8 +173,8 @@ _SATURATED = 0.5
 #: Cells exempt from the gain factor, with the measurement: MEADS's per-fold scale and
 #: partially refreshed momentum put the diagonal and the dense arm of the catalog GHMC at
 #: 0.210 and 0.221 ESS per draw (gain 1.05), so whitening gives it nothing it can use. The
-#: layer still runs: ``test_the_dense_layer_changes_the_catalog_ghmc_draws``. Low-rank HMC learns
-#: a metric of rank 10 on D = 2, which already spans the posterior: both arms sit at 0.225.
+#: layer still runs: the draws differ from the diagonal ones in the catalog arm. Low-rank HMC
+#: learns a metric of rank 10 on D = 2, which already spans the posterior: both arms sit at 0.225.
 _NO_HEADROOM = {("catalog", "ghmc"), ("hierarchical", "mcmc_hmc_lowrank")}
 
 
@@ -180,21 +190,26 @@ def test_dense_metric_pays_for_itself_in_the_catalog_engine(sampler):
     diag = _catalog(sampler, 1, "diag")
     dense = _catalog(sampler, 1, "dense")
     _agrees(dense)
+    # Arms left out: samplers whose kind or metric_mode means the dense layer is not applied
+    # (ensemble, point, nested, variational, invariant); their two runs are not compared.
     if _applies(SAMPLERS[sampler]):
+        assert not np.array_equal(diag, dense), f"{sampler}: dense layer left the draws unchanged"
         ok, gain = _gain_ok("catalog", sampler, diag, dense)
         assert ok, (sampler, gain, _ess_per_draw(diag), _ess_per_draw(dense))
-
-
-def test_the_dense_layer_changes_the_catalog_ghmc_draws():
-    assert not np.array_equal(_catalog("ghmc", 1, "diag"), _catalog("ghmc", 1, "dense"))
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("sampler", _hierarchical_names())
 def test_dense_metric_pays_for_itself_in_the_hierarchical_engine(sampler, monkeypatch):
-    diag = _hierarchical(sampler, 1, "diag", monkeypatch)
-    dense = _hierarchical(sampler, 1, "dense", monkeypatch)
+    diag, diag_info = _hierarchical_fit(sampler, 1, "diag", monkeypatch)
+    dense, dense_info = _hierarchical_fit(sampler, 1, "dense", monkeypatch)
     _agrees(dense)
+    assert not np.array_equal(diag, dense), f"{sampler}: dense layer left the draws unchanged"
+    if sampler in _FIXED_LENGTH_HMC:
+        # Resonant 10-leapfrog ESS is seed-sensitive; the step size shows the metric (#3697).
+        eps_diag, eps_dense = diag_info["step_size"], dense_info["step_size"]
+        assert eps_dense >= 2.0 * eps_diag, (sampler, eps_diag, eps_dense)
+        return
     ok, gain = _gain_ok("hierarchical", sampler, diag, dense)
     assert ok, (sampler, gain, _ess_per_draw(diag), _ess_per_draw(dense))
 
@@ -218,6 +233,9 @@ def test_the_posterior_covariance_survives_the_flat_seam(method, monkeypatch):
     """All three covariance entries, not only the mean: a swapped coordinate order fails."""
     settings = {"smc_n_particles": 2000, "vi_n_steps": 4000, "is_n_draws": 4000}
     chains = _hierarchical(method, 2, "diag", monkeypatch, **settings)
+    if method == "mcmc_nuts_fast":
+        # nuts_fast is dense by preset: no diagonal arm to gain over, only accuracy.
+        _agrees(chains)
     flat = chains.reshape(-1, 2)
     cov = np.cov(flat.T)
     if method == "vi_meanfield":
@@ -228,9 +246,3 @@ def test_the_posterior_covariance_survives_the_flat_seam(method, monkeypatch):
     ess = _ess(chains)
     bar = 4.0 * np.sqrt((np.outer(_SD**2, _SD**2) + _COV**2) / ess.min())
     assert np.all(np.abs(cov - _COV) < bar), (cov, _COV, bar)
-
-
-@pytest.mark.slow
-def test_nuts_fast_samples_the_correlated_posterior_with_its_dense_metric(monkeypatch):
-    """``nuts_fast`` is dense by preset: there is no diagonal arm to gain over, only accuracy."""
-    _agrees(_hierarchical("mcmc_nuts_fast", 1, "diag", monkeypatch))

@@ -1,0 +1,3 @@
+Changed
+- **AGN UV priors form the absolute magnitude in log10 space (#3613).** `prior_agn_fraction` and `prior_low_agn_fraction` take `log10(4 pi d_L^2)` from `log10_four_pi_dl2` instead of a linear `4 pi d_L^2`, which overflows float32 at every astrophysical distance. Float64 results are unchanged to rounding.
+- **One Student-t CDF for the young-fraction prior (#3613).** `young_fraction.py` calls the CDF in `priors.py` instead of its own copy. The copy lost about 2e-9 absolute near x = 0 at df >= 10; the shared form is within 2e-15 on the scipy grid. Infinite truncation bounds still return exactly 0 or 1.

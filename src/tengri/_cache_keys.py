@@ -181,6 +181,53 @@ def array_key(value) -> tuple:
         return ("array", tuple(arr.shape), str(arr.dtype), digest)
 
 
+def _code_digest(code: types.CodeType) -> str:
+    """Process-stable digest of a code object, recursing into nested code.
+
+    ``repr(co_consts)`` embeds the memory address of any nested code object, so
+    constants are digested one by one: primitives by value, nested code
+    recursively, containers elementwise, anything else by type name only.
+    """
+
+    def _const(c) -> str:
+        if isinstance(c, types.CodeType):
+            return _code_digest(c)
+        if isinstance(c, (tuple, frozenset)):
+            items = [_const(x) for x in c]
+            return repr(sorted(items) if isinstance(c, frozenset) else items)
+        if c is None or isinstance(c, (bool, int, float, complex, str, bytes)):
+            return f"{type(c).__name__}:{c!r}"
+        return f"type:{type(c).__qualname__}"
+
+    parts = [
+        code.co_code.hex(),
+        repr(code.co_names),
+        repr(code.co_varnames),
+        repr(code.co_freevars),
+        repr((code.co_argcount, code.co_kwonlyargcount, code.co_flags)),
+        *(_const(c) for c in code.co_consts),
+    ]
+    return stable_digest("\x00".join(parts).encode())
+
+
+def _function_identity(value) -> tuple:
+    """Qualname-independent identity of a function: code digest plus defaults (#3608).
+
+    Two ``<lambda>`` hooks, or a function redefined with a new body, share a
+    qualified name but compute different things. Defaults that cannot be baked
+    fall back to the object id: a cache miss, never a wrong hit.
+    """
+    code = getattr(value, "__code__", None)
+    if code is None:
+        return ()
+    defaults = (getattr(value, "__defaults__", None), getattr(value, "__kwdefaults__", None))
+    try:
+        defaults_key = baked(defaults)
+    except TypeError:
+        defaults_key = ("id", id(value))
+    return (_code_digest(code), defaults_key)
+
+
 def baked(value) -> Hashable:
     """Return a hashable, equality-stable stand-in for a value.
 
@@ -218,9 +265,11 @@ def baked(value) -> Hashable:
     6. Objects with jit_cache_key() → ("jit_cache_key", type_qualname, jit_cache_key())
     7. Dataclass instances → frozen_dataclass_key(value)
     8. functools.partial → ("partial", baked(func), baked(args), baked(keywords))
-    9. Callables with __closure__ → ("callable", "module.qualname", tuple of captured)
-    10. Bound methods (non-class __self__) → ("callable", "module.qualname", instance)
-    11. Plain callables (function, class, builtin) → ("callable", "module.qualname")
+    9. Callables with __closure__ → ("callable", "module.qualname", captured, *identity)
+    10. Bound methods (non-class __self__) → ("callable", "module.qualname", instance, *identity)
+    11. Plain functions → ("callable", "module.qualname", *identity);
+        classes and builtins → ("callable", "module.qualname")
+        (identity = code digest, defaults; see ``_function_identity``)
     12. Array-like (has shape and dtype) → array_key(value) or raises on tracer
     13. Enum members → ("enum", type_qualname, member_name)
     14. Objects with custom __repr__ → ("repr", type_qualname, repr(value))
@@ -282,15 +331,15 @@ def baked(value) -> Hashable:
                 except ValueError:
                     # Empty cell
                     captured.append(("empty_cell",))
-            return ("callable", qualname, tuple(captured))
+            return ("callable", qualname, tuple(captured), *_function_identity(value))
 
         # Check for bound method: __self__ present and not a class
         self_obj = getattr(value, "__self__", None)
         if self_obj is not None and not isinstance(self_obj, type):
-            return ("callable", qualname, baked(self_obj))
+            return ("callable", qualname, baked(self_obj), *_function_identity(value))
 
-        # Plain function, class, or builtin
-        return ("callable", qualname)
+        # Plain function (code digest, #3608), class, or builtin (qualname only)
+        return ("callable", qualname, *_function_identity(value))
 
     # Phase 6: Array-like
     if hasattr(value, "shape") and hasattr(value, "dtype"):

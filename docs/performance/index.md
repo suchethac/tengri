@@ -30,7 +30,7 @@ The forward path is fixed at `SEDModel` construction:
 
 ### Spectroscopy lookup table
 
-`approx=SpectrumPrecomp()` applies the stellar velocity dispersion on the model grid, the IGM, and the instrument kernel on the pixels, as the exact path does. With a fixed redshift and a fixed `sigma_v_kms` the templates are broadened once at build, and a gradient step costs the same as before the dispersion was applied. With a free `sigma_v_kms` the stellar sum is broadened on the full model grid each draw: 20 gradient steps of a $\chi^2$ on the line-rich wNE fixture (2000 pixels, R = 2000, two-component dust) took 2.5 s, against 0.17 s for the exact path, because the per-age family read by two-component dust is broadened row by row (93 ages). With a fixed `sigma_v_kms` and a free redshift the SSP cube is broadened once at build, and 20 gradient steps of the same $\chi^2$ with respect to redshift took 0.29 s, against 4.6 s when the cube was broadened per draw (0.78 s before the dispersion was applied at all). `approx="auto"` selects the table for a spectroscopy or joint fit when it serves the pixels exactly (point-sampled or model-grid-fine pixels, a fixed `sigma_v_kms`, no resolution matrix) and keeps the exact path otherwise, saying so once for a free `sigma_v_kms`; an explicit `SpectrumPrecomp()` with a free `sigma_v_kms` stays on the table and warns once about the cost.
+`approx=SpectrumPrecomp()` holds the SSP templates on the ln-lambda lattice the exact path uses (15 km/s cells) and applies the stellar velocity dispersion, the IGM and the instrument kernel there before the pixels are read. With a fixed `sigma_v_kms` the templates are broadened once at build, for a fixed or a free redshift. With a free `sigma_v_kms` the velocity kernel is applied on the lattice every draw, and once per age row with two-component dust, which is slower than the exact path. `approx="auto"` selects the table for a spectroscopy or joint fit when the table can serve the pixels (no resolution matrix, no point-sampled pixels with a kernel narrower than 20 km/s, a redshift range the table covers), `sigma_v_kms` is fixed, no dust law has a step in the spectrum's rest range and no IGM acts blueward of rest Lyman-alpha; otherwise it keeps the exact path and the precompute report states the reason. The table takes 334 MB for 1,800 pixels on MILES.
 
 ### AGN dense integrators: where precompute does not help
 
@@ -70,8 +70,8 @@ import tengri
 tengri.clear_cache()
 ```
 
-Default `min_compile_time_secs=0.05` persists per-filter kernels and
-component precompute compiles. See
+Default `min_compile_time_secs=0` persists every compiled kernel, including
+the eager primitives of `Fitter` construction. See
 [Compilation: caching and diagnostics](compilation) for full details,
 including how to trace what is recompiling and why.
 
