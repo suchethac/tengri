@@ -9828,7 +9828,16 @@ def _agn_emittable_names(group_name: str, spec: Parameters) -> frozenset[str] | 
         selected = _extract_group_type(f"agn.{sub}", spec)
         if selected is not None:
             selection[sub] = selected
-    return _agn_subblock_declared_params(category, block_type, selection=selection)
+    declared = _agn_subblock_declared_params(category, block_type, selection=selection)
+    # The parser drops agn_torus_frac from the torus scope while fracAGN is active (#2189,
+    # R15). Writing it back would name a value the build refuses as a conflict (#3846).
+    if (
+        category == "torus"
+        and declared
+        and _fracagn_value_is_active(spec.get_distribution("agn_ir_frac"))
+    ):
+        declared = declared - {"agn_torus_frac"}
+    return declared
 
 
 def parameters_to_groups(spec: Parameters) -> dict:
