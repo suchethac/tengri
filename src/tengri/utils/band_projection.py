@@ -247,7 +247,7 @@ def project_bands(
     if node_transmission is not None:
         basis = basis * node_transmission
     return lnu_filter_integral_batch(
-        basis, wave_rest, fw_pad, ft_pad, z, convention=spec.convention
+        basis, wave_rest, fw_pad, ft_pad, z, convention=spec.convention, has_lyc_edge=spec.lyc_gate
     )
 
 
