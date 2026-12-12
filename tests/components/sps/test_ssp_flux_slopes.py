@@ -3,9 +3,12 @@
 
 import jax.numpy as jnp
 import numpy as np
+import pytest
 
 from tengri.components.stellar.sps.dsps_wrapper import with_flux
 from tengri.components.stellar.sps.met_pchip import read_met, read_met_hermite
+
+pytestmark = pytest.mark.regression_bug
 
 
 def test_stored_slopes_match_pchip_read_off_node(ssp_data_wne):
