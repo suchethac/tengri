@@ -24,6 +24,7 @@ def project_additive_onto_photometry(
     bands: BandSpec | None,
     redshift: jnp.ndarray,
     fallback_fn: Callable[[jnp.ndarray], jnp.ndarray] | None = None,
+    lyc_gate: bool = False,
 ) -> jnp.ndarray:
     r"""Project an additive emitter's rest-frame SED onto photometric bands.
 
@@ -56,6 +57,10 @@ def project_additive_onto_photometry(
         Maps wavelengths [Angstrom] to specific luminosity [erg/s/Hz]. Lets a
         caller re-evaluate its own emission at the effective wavelengths rather
         than interpolate a precomputed SED. Defaults to interpolating ``sed``.
+    lyc_gate : bool, optional
+        Whether ``sed`` steps at the Lyman limit (a live nebular continuum). The band
+        spec's own flag is the observation's, shared by every emitter, so each emitter
+        states its own here. Read by branch 2 only. Default False.
 
     Returns
     -------
@@ -93,7 +98,7 @@ def project_additive_onto_photometry(
         return precomputed_phot
 
     if bands is not None:
-        return project_bands(sed, wave, bands, redshift)
+        return project_bands(sed, wave, bands.replace(lyc_gate=lyc_gate), redshift)
 
     if fallback_fn is not None:
         return fallback_fn(filter_eff_waves)

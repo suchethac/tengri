@@ -43,6 +43,7 @@ from tengri.inference.backends.mcmc.chain_program import (
     sample_chain,
 )
 from tengri.inference.preconditioning import prepare_preconditioning
+from tengri.inference.sampler_health import TREE_DEPTH_SATURATION_WARN
 from tengri.utils.compile_log import compile_timer
 
 logger = logging.getLogger(__name__)
@@ -170,6 +171,32 @@ def _warn_if_tree_depth_saturated(stats: dict) -> None:
         frac_max_depth=frac,
         max_num_doublings=cap,
     )
+
+
+def _first_block_saturation_check(step_size: float, n_chains: int, n_samples: int, cap: int):
+    """Return the ``on_first_block`` hook: warn once when the first block saturates the cap.
+
+    The first block is the opening iterations of burn-in, so the warning arrives before the
+    remaining blocks are dispatched instead of after all of them.
+    """
+
+    def _check(block_outputs):
+        frac = _tree_depth_stats(block_outputs[2], cap)["frac_max_depth"]
+        if frac <= TREE_DEPTH_SATURATION_WARN:
+            return
+        warn_measured(
+            f"NUTS trees reached the depth cap (max_num_doublings={cap}) on {frac:.0%} of the "
+            f"first block at adapted step size {step_size:.4g}. Each such iteration costs up to "
+            f"{2**cap - 1} gradients, so the requested {n_chains} chains x {n_samples} draws "
+            f"cost up to {n_chains * n_samples * 2**cap:,} gradients. The usual cause is a "
+            "parameter the data do not constrain. The draws stay valid; the run is only "
+            "expensive. Check the model before the sampler.",
+            NUTSTreeDepthWarning,
+            frac_max_depth=frac,
+            max_num_doublings=cap,
+        )
+
+    return _check
 
 
 def _spec_uses_dense_basis(spec) -> bool:
@@ -973,6 +1000,9 @@ def run_nuts(
                 chain_block_fn=_nuts_block_fn(log_posterior_flat_2arg, sample_cfg),
                 chain_full_block_fn=_nuts_full_block_fn(log_posterior_flat_2arg, sample_cfg),
                 block_args=(data_args, sample_params),
+                on_first_block=_first_block_saturation_check(
+                    float(parameters["step_size"]), n_chains, n_samples, max_num_doublings
+                ),
             )
             jax.block_until_ready(positions)
         # Burn-in gradients are paid in wall time, so count them before the trim drops them.

@@ -1,0 +1,2 @@
+Fixed
+- **AGN models rebuild from their own `to_dict()` (#3846).** `composable_agn` wrote `agn_torus_frac` back as an explicit key next to an active fracAGN, which the build refuses as a conflict, so `SEDModel.build(**model.to_dict())` failed. The emitter now drops that key from the torus block under the same rule the parser applies. The nebular grid's tabulated-twin rebuild no longer fails for the AGN recipes because of it, and its broad `except` now catches only the build's refusal types, so a real bug in the twin build propagates.

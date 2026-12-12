@@ -6110,7 +6110,9 @@ def _radio_flat_reads(
 #: It held while every X-ray type resolved to one component, so ``gamma_agn`` /
 #: ``E_cut`` / ``log_nh`` / the XRB offsets were read by all of them and could
 #: not be pinned by omission. ``xray_aird`` now builds ``XRayAirdSEDComponent``,
-#: which reads the XRB offsets and none of the corona parameters. Measured:
+#: which reads the XRB offsets and, with an AGN present, ``gamma_agn`` / ``log_nh``
+#: (#3789: its corona anchor was unwired, so before that fix none of the corona
+#: parameters could move the SED). Measured before #3789:
 #: under ``xray_aird`` the wildcard freed ``xray_E_cut``, ``xray_gamma_agn`` and
 #: ``xray_log_nh`` while none of the three could move the SED, beside
 #: ``xray_det_hmxb`` / ``xray_det_lmxb`` which could.
@@ -6132,11 +6134,12 @@ _XRAY_DEFAULT_BINARY_PARAMS: frozenset[str] = frozenset(
 )
 #: The X-ray parameters each model reads only WHEN an AGN is in the build, the
 #: corona (AGN) side. ``lopez24`` reads ``alpha_irx`` (the 12 um ratio) instead of
-#: ``alpha_ox``. ``xray_aird`` has no corona. ``xray_a1`` / ``xray_a2`` are the
+#: ``alpha_ox``. ``xray_aird`` reads the corona's photon index and column density, with
+#: the anchor taken from the AGN's intrinsic disc (#3789). ``xray_a1`` / ``xray_a2`` are the
 #: yang20 anisotropy coefficients (#2661).
 _XRAY_AGN_PARAMS_BY_MODEL: dict[str, frozenset[str]] = {
     "lopez24": frozenset({"xray_alpha_irx", "xray_E_cut", "xray_gamma_agn", "xray_log_nh"}),
-    "xray_aird": frozenset(),
+    "xray_aird": frozenset({"xray_gamma_agn", "xray_log_nh"}),
     "agn_xray_corona": frozenset({"xray_gamma_agn", "xray_E_cut", "xray_delta_alpha_ox"}),
 }
 _XRAY_DEFAULT_AGN_PARAMS: frozenset[str] = frozenset(
@@ -9828,7 +9831,16 @@ def _agn_emittable_names(group_name: str, spec: Parameters) -> frozenset[str] | 
         selected = _extract_group_type(f"agn.{sub}", spec)
         if selected is not None:
             selection[sub] = selected
-    return _agn_subblock_declared_params(category, block_type, selection=selection)
+    declared = _agn_subblock_declared_params(category, block_type, selection=selection)
+    # The parser drops agn_torus_frac from the torus scope while fracAGN is active (#2189,
+    # R15). Writing it back would name a value the build refuses as a conflict (#3846).
+    if (
+        category == "torus"
+        and declared
+        and _fracagn_value_is_active(spec.get_distribution("agn_ir_frac"))
+    ):
+        declared = declared - {"agn_torus_frac"}
+    return declared
 
 
 def parameters_to_groups(spec: Parameters) -> dict:

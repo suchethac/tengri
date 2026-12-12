@@ -14,6 +14,7 @@ composition so future "optimizations" don't silently break
 from __future__ import annotations
 
 import jax.numpy as jnp
+import numpy as np
 import pytest
 
 from tengri.observation.photometry import compute_flux_density, lnu_filter_integral
@@ -161,3 +162,39 @@ def test_lnu_filter_integral_batch_matches_singles_under_padding(fiducial):
     assert jnp.allclose(batch, singles, rtol=1e-12), (
         f"padded batch diverges from unpadded singles: {batch} vs {singles}"
     )
+
+
+def test_band_projection_integrates_the_lyman_step_like_the_stellar_route():
+    """A stepped additive emitter in a band straddling observed 912 A matches the step integral.
+
+    The stellar route integrates a live Lyman-continuum step exactly (``has_lyc_edge``); the
+    additive projection must read the same ``lyc_gate`` through ``project_bands``.
+    """
+    from tengri.utils.band_projection import BandSpec, project_bands
+    from tengri.utils.filter_convention import FilterConvention
+
+    z = 3.0
+    wave_rest = np.linspace(100.0, 3000.0, 4000)
+    sed = np.where(wave_rest < 912.0, 0.0, 1.0e27 * (wave_rest / 5000.0) ** -1.0)
+    filter_wave = np.linspace(3500.0, 3800.0, 60)  # observed 912 A * (1+z) = 3648 A inside
+    filter_trans = np.ones_like(filter_wave)
+
+    spec = BandSpec(
+        filters=([filter_wave], [filter_trans]),
+        convention=FilterConvention.BESSELL,
+        n_subbands=None,
+        lyc_gate=True,
+    )
+    additive = np.asarray(project_bands(jnp.asarray(sed), jnp.asarray(wave_rest), spec, z))
+    stellar_route = np.asarray(
+        lnu_filter_integral(
+            jnp.asarray(sed),
+            jnp.asarray(wave_rest),
+            jnp.asarray(filter_wave),
+            jnp.asarray(filter_trans),
+            z,
+            FilterConvention.BESSELL,
+            has_lyc_edge=True,
+        )
+    )
+    np.testing.assert_allclose(additive, stellar_route, rtol=1e-12, atol=0.0)

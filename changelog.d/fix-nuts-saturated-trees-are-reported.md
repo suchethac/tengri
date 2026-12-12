@@ -1,0 +1,2 @@
+Fixed
+- **NUTS reports trees saturated at the depth cap, before and after sampling.** A posterior with an unidentified parameter adapted a step size of 0.0015 and then spent 2,761,580 gradients with 97% of trees at the cap, and nothing said so until the end. The first block now warns once when more than half of its trees hit the cap, and the end-of-run convergence message names the saturation beside R-hat and ESS.
