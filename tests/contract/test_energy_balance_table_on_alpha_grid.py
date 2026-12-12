@@ -21,7 +21,7 @@ import pytest
 
 import tengri
 from tengri import DEFAULT, SEDModel, Uniform, WavePrecomp
-from tengri.components.stellar.sps.dsps_wrapper import SSPData
+from tengri.components.stellar.sps.dsps_wrapper import SSPData, with_flux
 from tengri.parameters import Fixed
 from tengri.utils.physics_constants import LOG10_ZSUN
 
@@ -135,7 +135,7 @@ def _error(lut_obs, exact_obs):
 @pytest.mark.parametrize("dust_name", ["two_component", "single_component"])
 def test_wave_precomp_matches_exact_at_several_alpha(ssp4d, observation, dust_name, redshift):
     dust = DUST[dust_name]
-    slab = ssp4d._replace(ssp_flux=ssp4d.ssp_flux[:, 1], ssp_alpha_fe=None)
+    slab = with_flux(ssp4d, ssp4d.ssp_flux[:, 1], ssp_alpha_fe=None)
     z = 0.2 if not isinstance(redshift, Fixed) else None
 
     slab_lut = _model(
@@ -182,7 +182,7 @@ def test_wave_precomp_on_node_equals_the_node_slab(ssp4d, observation, dust_name
         redshift=Fixed(0.1),
         approx=WavePrecomp(),
     )
-    slab = ssp4d._replace(ssp_flux=ssp4d.ssp_flux[:, 2], ssp_alpha_fe=None)
+    slab = with_flux(ssp4d, ssp4d.ssp_flux[:, 2], ssp_alpha_fe=None)
     m3 = _model(
         slab, observation, dust=dust, alpha_spec=None, redshift=Fixed(0.1), approx=WavePrecomp()
     )

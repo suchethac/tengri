@@ -2171,6 +2171,7 @@ def _field_sfh_closure(sfh_lbt_grid, sfr_history):
     return sfh_fn, sfh_lbt_grid
 
 
+from tengri.components.stellar.sps.dsps_wrapper import with_flux
 from tengri.protocols.component import (
     DerivedKey,
     ForwardState,
@@ -3335,7 +3336,7 @@ class StellarSEDComponent:
                 # The same build on the native PCHIP slopes (#3541): the LUT is then
                 # read by Hermite of (values, slopes) at undeclared scatter.
                 slope_lut = precompute_photometry(
-                    ssp_data=self.ssp_data._replace(ssp_flux=_native_met_slopes(self.ssp_data)),
+                    ssp_data=with_flux(self.ssp_data, _native_met_slopes(self.ssp_data)),
                     **phot_kwargs,
                 )
                 lut = lut._replace(slopes=slope_lut)
@@ -3364,7 +3365,7 @@ class StellarSEDComponent:
                 ztable = precompute_photometry_ztable(ssp_data=self.ssp_data, **ztable_kwargs)
                 # The same z-table build on the native PCHIP slopes (#3541).
                 slope_ztable = precompute_photometry_ztable(
-                    ssp_data=self.ssp_data._replace(ssp_flux=_native_met_slopes(self.ssp_data)),
+                    ssp_data=with_flux(self.ssp_data, _native_met_slopes(self.ssp_data)),
                     **ztable_kwargs,
                 )
                 ztable = ztable._replace(slopes=slope_ztable)
@@ -3394,7 +3395,7 @@ class StellarSEDComponent:
             # metallicity read needs.
             rb_lut = precompute_restband_photometry(ssp_data=self.ssp_data, **rb_kwargs)
             rb_slopes = precompute_restband_photometry(
-                ssp_data=self.ssp_data._replace(ssp_flux=_native_met_slopes(self.ssp_data)),
+                ssp_data=with_flux(self.ssp_data, _native_met_slopes(self.ssp_data)),
                 **rb_kwargs,
             )
             state = _replace_state(

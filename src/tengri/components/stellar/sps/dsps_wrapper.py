@@ -317,6 +317,16 @@ def _sspdata_unflatten(aux, children):
 jax.tree_util.register_pytree_node(SSPData, _sspdata_flatten, _sspdata_unflatten)
 
 
+def with_flux(ssp: SSPData, flux, **changes) -> SSPData:
+    """Return ``ssp`` with ``ssp_flux`` replaced and its stored native slopes cleared.
+
+    The stored slopes belong to the flux they were computed from, so a replaced flux or grid
+    must not keep them: the forward read then falls back to :func:`read_met` on the new flux.
+    Pass ``ssp_flux_slopes`` in ``changes`` to supply new slopes explicitly.
+    """
+    return ssp._replace(**{"ssp_flux_slopes": None, **changes, "ssp_flux": flux})
+
+
 _SSP_CACHE_KEY_POLICY: KeyPolicy = {
     "ssp_wave": content("wavelength grid defines the flux resolution"),
     "ssp_flux": content("flux templates define the stellar populations"),

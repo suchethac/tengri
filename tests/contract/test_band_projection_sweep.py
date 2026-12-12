@@ -34,6 +34,7 @@ from tengri import (
     Uniform,
     WavePrecomp,
 )
+from tengri.components.stellar.sps.dsps_wrapper import with_flux
 from tengri.config.exceptions import (
     ComponentDataNotAvailableWarning,
     CorruptEnergyBalanceWarning,
@@ -119,7 +120,7 @@ STEEP_INDEX = 2.0
 
 
 def _steepen(ssp):
-    return ssp._replace(ssp_flux=ssp.ssp_flux * (5000.0 / ssp.ssp_wave) ** STEEP_INDEX)
+    return with_flux(ssp, ssp.ssp_flux * (5000.0 / ssp.ssp_wave) ** STEEP_INDEX)
 
 
 def _ssp(kind, request, physical=False):
