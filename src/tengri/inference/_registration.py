@@ -469,7 +469,10 @@ register_backend(
     "laplace",
     sampler=SAMPLERS["laplace"],
     tier="primary",
-    short_doc="Laplace approximation around the MAP (cold ~5-9s, warm ~1-2s, ~3 GB)",
+    short_doc=(
+        "Laplace approximation around the MAP (cold ~5-9s, warm ~1-2s, ~3 GB); "
+        "point estimate with approximate widths, check pareto_k and importance ESS"
+    ),
     legacy_fitter=False,
 )(_ctx_run_laplace)
 
