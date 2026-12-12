@@ -4663,7 +4663,15 @@ class StellarSEDComponent:
                 * LSUN_ERG_PER_S
             )
         else:
-            ssp_flux_at_age = jnp.einsum("ma,maw->aw", _mj, _mc(ssp_flux_for_csp * LSUN_ERG_PER_S))
+            # Raw 3-D cube: Hermite read by the stored native slopes. A scaled operand has none.
+            csp_table = ssp_flux_for_csp * LSUN_ERG_PER_S
+            if (
+                not self.config.lgmet_scatter_declared
+                and ssp_flux_for_csp is ssp.ssp_flux
+                and ssp.ssp_flux_slopes is not None
+            ):
+                csp_table = (csp_table, ssp.ssp_flux_slopes * LSUN_ERG_PER_S)
+            ssp_flux_at_age = jnp.einsum("ma,maw->aw", _mj, _mc(csp_table))
         # Per-age "mass" for downstream per-age operations (dust BC mask).
         # This is the marginalized age distribution × total_mass.
         age_weights = _mj.sum(axis=0) * total_mass  # (n_age,) Msun
