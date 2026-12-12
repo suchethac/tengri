@@ -116,7 +116,7 @@ from tengri.utils.physics_constants import (
     C_KM_S as _C_KMS,
     L_SUN as _LSUN_ERG,
 )
-from tengri.utils.scale import representable_denominator, representable_exponent
+from tengri.utils.scale import pow10, representable_denominator, representable_exponent
 
 # Normalization wavelength
 _LAMBDA_NORM = 5500.0  # Angstrom
@@ -699,12 +699,18 @@ def _qsogen_components(
     hot_dust_unscaled = _hot_dust_blackbody(
         wavelength, continuum_unscaled, agn_tbb, agn_bbnorm, cont_at_anchor=anchor
     )
-    integral_nu = analytic_bolometric_nu(
-        _cont_plus_dust, _NORM_WAVE_LO, _NORM_WAVE_HI, _NORM_N_NODES, floor=1e-30
+    # The integral (~1e44 in template units) and L_bol (~4e44 erg/s at log_lbol 11) both
+    # overflow float32 as linear values: integrate in units of the anchor, then take one
+    # log10 offset, so only the net factor is exponentiated.
+    unit_integral = analytic_bolometric_nu(
+        lambda wave: _cont_plus_dust(wave) / anchor,
+        _NORM_WAVE_LO,
+        _NORM_WAVE_HI,
+        _NORM_N_NODES,
+        floor=1e-30,
     )
-
-    l_bol_erg = 10.0**agn_log_lbol * _LSUN_ERG
-    norm_factor = l_bol_erg / integral_nu
+    log10_integral_nu = jnp.log10(anchor) + jnp.log10(unit_integral)
+    norm_factor = pow10(agn_log_lbol + math.log10(_LSUN_ERG) - log10_integral_nu)
 
     continuum = continuum_unscaled * norm_factor
     hot_dust = hot_dust_unscaled * norm_factor
