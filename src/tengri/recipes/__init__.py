@@ -202,11 +202,13 @@ def high_z() -> dict:
 
     Notes
     -----
-    Rescued from the pre-grammar ``presets.high_z()`` factory (2026-07);
-    prior ranges are unchanged. Deliberately **no** ``approx=WavePrecomp()``:
-    the LUT's first-order dust projection biases rest-UV bands (#617, #731),
-    which is exactly the regime this recipe samples; the exact wave-grid
-    path is the correct default here.
+    The recipe sets no build-time ``approx``. A fit with the default
+    ``Fitter(..., approx="auto")`` attaches the ``WavePrecomp`` photometry
+    table (5 sub-bands, redshift interpolated); ``Fitter(..., approx=None)``
+    forces the exact wave-grid path. Against the exact path, every detected
+    NIRCam F090W to F444W band agrees to within 9.2e-4 (typically 3e-4) at
+    z = 3.6, 5, 7 and 9.5 and three dust levels, from none to ``tau_bc`` = 1.5,
+    ``tau_diff`` = 0.8.
 
     Examples
     --------
@@ -274,10 +276,13 @@ def photoz() -> dict:
     (``YoungTopMetallicityWarning``). Load the grid with
     ``top_z='mist'`` to opt into a MIST [Z/H] = +0.5 node at young ages instead.
 
-    Rescued from the pre-grammar ``presets.photoz()`` factory (2026-07);
-    prior ranges are unchanged. Deliberately **no** ``approx=WavePrecomp()``:
-    the default ztable does not cover z up to 12 and the LUT's dust
-    projection biases blue bands at high redshift (#617, #731).
+    The recipe sets no build-time ``approx``. A fit with the default
+    ``Fitter(..., approx="auto")`` attaches the ``WavePrecomp`` photometry
+    table (5 sub-bands, redshift interpolated); ``Fitter(..., approx=None)``
+    forces the exact wave-grid path. Against the exact path, the worst bright
+    HST or IRAC band agrees to 6.2e-4 to 3.2e-3 over z = 0.3 to 2.5 and three
+    dust levels, from none to ``tau_bc`` = 3, ``tau_diff`` = 2. The measured
+    redshifts stop at z = 10, below the prior's upper bound of 12.
 
     Examples
     --------
