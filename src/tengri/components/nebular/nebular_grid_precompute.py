@@ -79,7 +79,7 @@ from tengri.components.nebular.nebular_grid_dust_build import (
     _nebular_subband_channels,
 )
 from tengri.components.stellar.reference_history import reference_history_params
-from tengri.config.exceptions import PrecomputeRefusal
+from tengri.config.exceptions import PrecomputeRefusal, TengriError
 from tengri.observation.eline_marginalization import line_kinematics_at
 from tengri.parameters.resolve import merge_fixed_params
 from tengri.parameters.timing import reference_timing_fracs
@@ -1097,7 +1097,7 @@ def _refuse_ionizing_shape_drift(model, ref_params, *, axes, axis_names, wavelen
     elif _has_free_sfh(model.spec):
         try:
             twin = _tabulated_sfh_twin(model)
-        except Exception as exc:
+        except (TengriError, ValueError, TypeError, NotImplementedError) as exc:
             raise NebularShapeDriftError(
                 f"FeaturePrecomp cannot verify this grid: the shape probe runs on a "
                 f"tabulated twin of the model (sfh={{'type': 'table'}}, same SSP, nebular "
