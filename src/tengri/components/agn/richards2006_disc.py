@@ -24,12 +24,12 @@ import functools
 from importlib.resources import files
 from typing import NamedTuple
 
-import jax
 import jax.numpy as jnp
 import numpy as np
 
 from tengri.components.agn._params import DEFAULT_AGN_LOG_LBOL, DEFAULT_AGN_LUM_RATIO
-from tengri.utils.grid_interp import loglog_integral, resample_template
+from tengri.components.agn._template_grid import native_bolometric_nu_np
+from tengri.utils.grid_interp import resample_template
 from tengri.utils.host_array import device_table, host_array
 from tengri.utils.physics_constants import C_AA as _C_AA_PER_S, L_SUN as _L_SUN_ERG_S
 from tengri.utils.scale import pow10
@@ -75,22 +75,14 @@ def _richards2006_tables() -> _Richards2006Tables:
 
 
 def _richards2006_bol_integral() -> float:
-    """Log-log bolometric integral in the active float dtype, as the import-time value was.
+    """Log-log bolometric integral of the template, as a float64 host value.
 
-    Not cached: the value is dtype-dependent, so each caller takes it in its own precision.
+    Formed in numpy float64 because the integral (about 1.28e46) is above the float32
+    maximum, so a float32 process would overflow it. Same per-segment power-law rule as
+    :func:`~tengri.utils.grid_interp.loglog_integral`, through its numpy twin. Not cached.
     """
     tables = _richards2006_tables()
-    idx_sort = np.argsort(tables.nu_hz)
-    # Log-log over the template's own nodes: the integral of the log-log interpolant the
-    # template is resampled with. A trapezoid over the same nodes is 3.5e-4 high.
-    # Concrete even under jit: only the float result leaves this function.
-    with jax.ensure_compile_time_eval():
-        return float(
-            loglog_integral(
-                jnp.asarray(np.asarray(tables.nu_hz)[idx_sort]),
-                jnp.asarray(np.asarray(tables.lnu)[idx_sort]),
-            )
-        )
+    return float(native_bolometric_nu_np(tables.lnu, tables.wave_aa))
 
 
 def _richards2006_log10_norm_offset() -> float:
