@@ -51,6 +51,10 @@ dependencies = [
     # this is required for that default to work. jax_cache.py still checks at
     # runtime and degrades to unbounded rather than broken if it is absent.
     "filelock>=3.0",
+    # Build-time host loops (per-age nebular table, Cue ionizing fits) run small NumPy
+    # linear algebra thousands of times; multi-threaded BLAS made the notebook-10 table
+    # build ~200x slower on a busy CPU (#3888). utils/blas_threads.py pins one thread.
+    "threadpoolctl>=3.1",
 ]
 
 [project.urls]
