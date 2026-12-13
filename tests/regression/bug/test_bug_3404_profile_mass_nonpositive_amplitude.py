@@ -98,11 +98,8 @@ def test_quad_nodes_bit_identical_inside_window():
             400.0, a_star, _ELL_LO, _ELL_HI, _ELL_REF, quad_nodes=quad_nodes
         )
         old_u, old_w = _original_quad_nodes(400.0, a_star, _ELL_LO, _ELL_HI, _ELL_REF, quad_nodes)
-        # The core window is the last ``quad_nodes`` entries; #3890 prepends a
-        # low-mass tail segment that ends exactly where the core starts.
-        np.testing.assert_array_equal(np.asarray(new_u[-quad_nodes:]), np.asarray(old_u))
-        np.testing.assert_array_equal(np.asarray(new_w[-quad_nodes:]), np.asarray(old_w))
-        assert float(new_u[-quad_nodes - 1]) == float(old_u[0])
+        np.testing.assert_array_equal(np.asarray(new_u), np.asarray(old_u))
+        np.testing.assert_array_equal(np.asarray(new_w), np.asarray(old_w))
 
 
 def test_log_mass_integral_gradient_finite_for_non_positive_amplitude():
