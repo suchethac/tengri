@@ -4909,8 +4909,18 @@ class StellarSEDComponent:
             # Per-Msun form (ssp_flux_at_age, not lnu_age) to keep the SAME
             # "needs log10_mass_scale added" contract as the sliced branch
             # above -- a consumer must not need to know which branch ran.
-            lnu_age_ion_pub = ssp_flux_at_age
-            ssp_wave_ion_pub = wave
+            # The published cube is the ionizing prefix ONLY (lambda below
+            # 2 x the Lyman limit, a prefix of the ascending grid), as in the
+            # sliced branch: publishing the full-wavelength cube here made
+            # every consumer that expects (n_age, n_ion) -- Cue above all --
+            # reject or misread it when no precompute state was built.
+            _n_ion_fb = int(jnp.sum(wave < (2.0 * _HI_LIMIT_AA)))
+            if _n_ion_fb > 0:
+                lnu_age_ion_pub = ssp_flux_at_age[:, :_n_ion_fb]
+                ssp_wave_ion_pub = wave[:_n_ion_fb]
+            else:
+                lnu_age_ion_pub = None
+                ssp_wave_ion_pub = None
         nion = pow10(log_nion)  # linear transition surface; exp(-inf) == 0.0
 
         # ── 11b. Project to pipeline wavelength grid ────────────────

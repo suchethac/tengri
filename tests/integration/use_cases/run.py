@@ -6,8 +6,8 @@ Run from the repository root::
     python -m tests.integration.use_cases.run [--case NAME ...] [--json PATH]
 
 Every row runs in its own child process with an empty JAX compilation cache. The parent reads the
-child's CPU seconds and peak RSS from ``os.wait4``. :func:`check_fit` and
-:func:`check_posterior` are the only places bars are compared.
+child's CPU seconds from ``os.wait4`` and its peak RSS from the child's payload. :func:`check_fit`
+and :func:`check_posterior` are the only places bars are compared.
 """
 
 from __future__ import annotations
@@ -75,6 +75,7 @@ def _child(name: str, seeds: tuple[int, ...], truth_shift: float) -> dict:
     return {
         "jax_version": jax.__version__,
         "tengri_file": tengri.__file__,
+        "peak_rss_gb": _self_peak_rss_gb(),
         **runs[0][1],
         "seeds": [record for record, _ in runs],
     }
@@ -458,6 +459,19 @@ def _peak_rss_gb(ru_maxrss: int) -> float:
     return bytes_used / 1024**3
 
 
+def _self_peak_rss_gb() -> float:
+    """Return this process's peak resident set size in GB."""
+    if sys.platform.startswith("linux"):
+        with open("/proc/self/status") as status:
+            for line in status:
+                if line.startswith("VmHWM:"):
+                    return int(line.split()[1]) * 1024 / 1024**3
+        raise RuntimeError("VmHWM not found in /proc/self/status")
+    import resource
+
+    return _peak_rss_gb(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+
+
 def _commit() -> str | None:
     done = subprocess.run(
         ["git", "rev-parse", "HEAD"], cwd=REPO, capture_output=True, text=True, check=False
@@ -519,7 +533,7 @@ def _record(
         "error": error,
         "wall_seconds": wall,
         "cpu_seconds": usage.ru_utime + usage.ru_stime,
-        "peak_rss_gb": _peak_rss_gb(usage.ru_maxrss),
+        "peak_rss_gb": body.get("peak_rss_gb", _peak_rss_gb(usage.ru_maxrss)),
         "approx_engaged": body.get("approx_engaged", []),
         "approx_declined": body.get("approx_declined", {}),
         "fast_vs_exact": body.get("fast_vs_exact", {}),

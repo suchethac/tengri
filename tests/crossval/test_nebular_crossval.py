@@ -18,6 +18,7 @@ import numpy as np
 import pytest
 
 from tengri.components.stellar.sps.dsps_wrapper import LSUN_ERG_PER_S
+from tests._cue_lnu import cue_population_kwargs
 
 pytestmark = pytest.mark.crossval
 
@@ -324,6 +325,7 @@ class TestBakedInVsCue:
                 ssp_log_ages_yr=ssp_log_ages_yr,
                 log_z=log_z,
                 neb_logU=-3.0,
+                **cue_population_kwargs(ssp_data, weights, log_z),
             )
         )
         baked_neb = _baked_nebular_lnu(ssp_wne, ssp_data, solar_met_idx, young_burst_idx)
@@ -364,6 +366,7 @@ class TestBakedInVsCue:
                 ssp_log_ages_yr=ssp_log_ages_yr,
                 log_z=log_z,
                 neb_logU=-3.0,
+                **cue_population_kwargs(ssp_data, weights, log_z),
             )
         )
         baked_neb = _baked_nebular_lnu(ssp_wne, ssp_data, solar_met_idx, young_burst_idx)
