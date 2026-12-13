@@ -187,4 +187,19 @@ CASES = (
         baseline=Baseline(cpu_seconds=874.3, peak_rss_gb=2.99, map_iters=98),
         posterior_xfail_issue=3719,
     ),
+    UseCase(
+        "agn_composite",
+        "composable_agn",
+        UV_TO_MIR,
+        0.1,
+        posterior_xfail_issue=3719,
+    ),
+    UseCase(
+        "free_redshift",
+        "high_z",
+        JWST_NIRCAM,
+        "free",
+        true_redshift=7.0,
+        posterior_xfail_issue=3719,
+    ),
 )
