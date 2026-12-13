@@ -78,13 +78,16 @@ def ln1pz_grid(z_lo: float, z_hi: float, n_z: int) -> np.ndarray:
     return np.linspace(np.log1p(z_lo), np.log1p(z_hi), int(n_z))
 
 
-def _band_spec(filter_waves, filter_trans, convention):
-    """The :class:`BandSpec` of one filter set under ``convention`` (no sub-bands)."""
+def _band_spec(filter_waves, filter_trans, convention, lyc_gate=False):
+    """The :class:`BandSpec` of one filter set under ``convention`` (no sub-bands).
+
+    ``lyc_gate`` is True for a nebular continuum, which steps at the Lyman limit.
+    """
     return BandSpec(
         filters=(list(filter_waves), list(filter_trans)),
         convention=convention,
         n_subbands=None,
-        lyc_gate=False,
+        lyc_gate=lyc_gate,
     )
 
 
@@ -128,7 +131,7 @@ def continuum_ztable(
     cont_T = np.ascontiguousarray(np.asarray(cont_nodes, dtype=np.float64).T)
     wave = np.asarray(wave, dtype=np.float64)
     zs = np.expm1(np.asarray(lnz_grid, dtype=np.float64))
-    spec = _band_spec(filter_waves, filter_trans, convention)
+    spec = _band_spec(filter_waves, filter_trans, convention, lyc_gate=True)
     out = np.zeros((cont_T.shape[1], zs.size, spec.n_filters))
     for iz, z in enumerate(zs):
         grid = project_bands(cont_T, wave, spec, float(z), grid_dims=(cont_T.shape[1],))

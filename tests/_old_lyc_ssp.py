@@ -16,7 +16,7 @@ from pathlib import Path
 import jax.numpy as jnp
 import numpy as np
 
-from tengri.components.stellar.sps.dsps_wrapper import SSPData, load_ssp_data
+from tengri.components.stellar.sps.dsps_wrapper import SSPData, load_ssp_data, with_flux
 from tengri.utils.blackbody import planck_bnu_wave
 from tengri.utils.physics_constants import C_AA, H_PLANCK, L_SUN
 
@@ -63,4 +63,4 @@ def ssp_with_old_lyc(q_h_per_msun: float = OLD_Q_H_PER_MSUN) -> SSPData:
     block = flux[:, old, :]
     block[..., ion] = scale * shape
     flux[:, old, :] = block
-    return ssp._replace(ssp_flux=jnp.asarray(flux, dtype=ssp.ssp_flux.dtype))
+    return with_flux(ssp, jnp.asarray(flux, dtype=ssp.ssp_flux.dtype))

@@ -39,6 +39,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from tengri._cache_keys import array_key, baked, frozen_dataclass_key, stable_digest
+from tengri.components.stellar.sps.dsps_wrapper import with_flux
 from tengri.components.stellar.sps.ztable_grid import build_edge_aware_z_grid
 from tengri.utils.band_projection import BandSpec, project_bands
 from tengri.utils.cosmology import DEFAULT_COSMO
@@ -973,7 +974,7 @@ def _alpha_plane_ztable(ssp_data, filter_waves, filter_trans, **kwargs) -> Photo
     """
     planes = [
         _compute_photometry_ztable(
-            ssp_data._replace(ssp_flux=ssp_data.ssp_flux[:, k]),
+            with_flux(ssp_data, ssp_data.ssp_flux[:, k]),
             filter_waves,
             filter_trans,
             **kwargs,

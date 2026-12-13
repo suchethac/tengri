@@ -1,0 +1,2 @@
+Changed
+- **The `high_z` and `photoz` recipe docstrings state the table a fit uses and its measured accuracy (#3847).** Both said the `WavePrecomp` photometry table was deliberately not used because of a rest-UV dust bias from the retired first-order projection; a fit with the default `approx="auto"` does attach it. The docstrings now say so and give the measured agreement with the exact path; `docs/known_limitations.md` carries the free-redshift numbers. No behavior changes.

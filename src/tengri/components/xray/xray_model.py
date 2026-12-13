@@ -50,6 +50,7 @@ import jax.numpy as jnp
 
 from tengri.components.sed_model_component import SEDModelComponent
 from tengri.components.xray.xray import (
+    corona_l_2500,
     lmxb_stellar_age_gyr,
     metallicity_from_history,
     xray_total,
@@ -127,6 +128,18 @@ class XRayAirdSEDComponent(SEDModelComponent):
     - Hot gas: Yang+2020, scaling with SFR
     - AGN corona: Just+2007 / Yang+2020 α_OX, scaling with L_2500
 
+    **UV anchor** (#3789): the corona's L_2500 is :func:`corona_l_2500`, the chain the
+    ``simple`` mode uses: the composable AGN's ``L_2500_intrinsic``, else the SKIRTOR
+    ``L_2500_30deg``, else the bolometric BC (Hopkins+2007). Both keys are the
+    un-reddened disc :math:`L_\\nu(2500\\,\\AA)`; the composable AGN evaluates it at
+    30 degrees with the disc's own inclination law, SKIRTOR from its template. These
+    are the same quantity by definition but not the same computation: the composable
+    runner notes a ~27 % offset from SKIRTOR's eta(30 deg) for non-SKIRTOR discs
+    (``components/agn/blocks/runner.py``), a convention difference, not corrected here.
+    The corona term's published relation is Lusso & Risaliti 2016 [3]_ (the module's
+    own References); the module-level attribution to Aird et al. 2017 [4]_ is as given
+    there. Not verified against the papers in this change.
+
     """
 
     def __init__(self) -> None:
@@ -148,7 +161,9 @@ class XRayAirdSEDComponent(SEDModelComponent):
     optional_inputs: ClassVar[dict[str, str]] = {
         "sfr": "Msun/yr",
         "log_mstar": "dex",
+        "L_2500_intrinsic": "erg/s/Hz",
         "L_2500_30deg": "erg/s/Hz",
+        "log_L_agn_bol": "dex",
         "age_weights_surviving": "Msun",
         "age_weights": "Msun",
         "ssp_ages_yr": "yr",
@@ -265,8 +280,10 @@ class XRayAirdSEDComponent(SEDModelComponent):
             - log_mstar [dex], when stellar publishes, reads the value; when
               absent, injected 0.0 (10^0 = 1 Msun, a degenerate case but not
               used in practice since X-ray requires stellar component).
-            - L_2500_30deg [erg/s/Hz], when AGN publishes L_2500, reads it;
-              when absent, injected 0.0 (no AGN → no corona).
+            - L_2500_intrinsic [erg/s/Hz] (composable AGN) then L_2500_30deg
+              [erg/s/Hz] (SKIRTOR), then log_L_agn_bol [dex] for the bolometric
+              fallback; the chain is ``corona_l_2500``. Absent sources are injected
+              0.0 (log_L_agn_bol: -inf), so no AGN gives no corona (#3789).
             - age_weights_surviving [Msun], surviving mass per SSP age bin; the
               weights of the LMXB age. age_weights [Msun], the formed-mass
               fallback. Zero-sum check: if a sum is 0 (absent or truly
@@ -320,8 +337,14 @@ class XRayAirdSEDComponent(SEDModelComponent):
             inputs.get("ssp_ages_yr", 0.0),
         )
 
-        # AGN UV luminosity [erg/s/Hz]: read when AGN publishes, else 0.0
-        l_2500_30deg = jnp.asarray(inputs.get("L_2500_30deg", 0.0))
+        # AGN UV anchor [erg/s/Hz]: the intrinsic -> SKIRTOR -> bolometric chain the simple
+        # mode uses (#3789). The composable AGN publishes only the intrinsic key, so reading
+        # SKIRTOR's alone left the corona at zero for every composable AGN.
+        l_2500_anchor = corona_l_2500(
+            inputs.get("L_2500_intrinsic", 0.0),
+            inputs.get("L_2500_30deg", 0.0),
+            inputs.get("log_L_agn_bol", -jnp.inf),
+        )
 
         # Call xray_total with new signature
         L_xray = xray_total(
@@ -330,7 +353,7 @@ class XRayAirdSEDComponent(SEDModelComponent):
             stellar_mass=stellar_mass,
             metallicity_z=metallicity_z,
             stellar_age_gyr=stellar_age_gyr,
-            l_2500_30deg=l_2500_30deg,
+            l_2500_30deg=l_2500_anchor,
             gamma_hmxb=jnp.asarray(p["gamma_hmxb"]),
             gamma_lmxb=jnp.asarray(p["gamma_lmxb"]),
             gamma_agn=jnp.asarray(p["gamma_agn"]),

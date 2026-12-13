@@ -27,7 +27,7 @@ import pytest
 import tengri
 from tengri import DEFAULT, Fixed, SEDModel, Uniform
 from tengri.components.stellar.sfh.registry import SFH_REGISTRY
-from tengri.components.stellar.sps.dsps_wrapper import interpolate_alpha_only
+from tengri.components.stellar.sps.dsps_wrapper import interpolate_alpha_only, with_flux
 from tengri.cosmology import age_at_z
 
 pytestmark = pytest.mark.conservation
@@ -174,7 +174,7 @@ def ssp4():
     """
     ssp = tengri.load_ssp("mist_c3k_hr_chabrier_noNE")
     flux4 = ssp.ssp_flux[:, None, :, :] * (1.0 + 0.4 * ALPHA_NODES)[None, :, None, None]
-    return ssp._replace(ssp_flux=flux4, ssp_alpha_fe=ALPHA_NODES)
+    return with_flux(ssp, flux4, ssp_alpha_fe=ALPHA_NODES)
 
 
 def _build4(ssp4, obs, kernel, z, sfh, alpha, **kw):

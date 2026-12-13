@@ -31,6 +31,7 @@ from tengri._x64_hold import hold_x64_preference
 from tengri.components.stellar.sps.grid_defects import repair_known_grid_defects
 from tengri.components.stellar.sps.met_pchip import (
     met_weights,
+    pchip_node_slopes,
     read_met,
     read_met_per_age,
 )
@@ -241,6 +242,10 @@ class SSPData(NamedTuple):
     # [alpha/Fe]-dependent surviving-mass table (#2250), shape (n_met, n_alpha, n_age), with
     # ``ssp_mass_remaining`` as its alpha = 0 plane; None on 3-D grids and on 4-D grids without it.
     ssp_mass_remaining_alpha: jnp.ndarray | None = None
+    # Native PCHIP tangents of ``ssp_flux`` along metallicity (#3541), shape of ``ssp_flux``,
+    # stored at load on 3-D grids so the forward read is a Hermite read. None on 4-D grids and
+    # on hand-built SSPData, which read by :func:`read_met`.
+    ssp_flux_slopes: jnp.ndarray | None = None
 
     def cache_key(self) -> tuple:
         """Return a hashable cache key for this SSPData instance.
@@ -270,6 +275,7 @@ def _sspdata_flatten(s):
         s.ssp_alpha_fe,
         s.ssp_resolution_kms,
         s.ssp_mass_remaining_alpha,
+        s.ssp_flux_slopes,
     )
     aux = (
         s.imf,
@@ -297,6 +303,7 @@ def _sspdata_unflatten(aux, children):
         ssp_alpha_fe=children[5],
         ssp_resolution_kms=children[6],
         ssp_mass_remaining_alpha=children[7],
+        ssp_flux_slopes=children[8],
         imf=aux[0],
         source=aux[1],
         nebular=aux[2],
@@ -310,6 +317,16 @@ def _sspdata_unflatten(aux, children):
 jax.tree_util.register_pytree_node(SSPData, _sspdata_flatten, _sspdata_unflatten)
 
 
+def with_flux(ssp: SSPData, flux, **changes) -> SSPData:
+    """Return ``ssp`` with ``ssp_flux`` replaced and its stored native slopes cleared.
+
+    The stored slopes belong to the flux they were computed from, so a replaced flux or grid
+    must not keep them: the forward read then falls back to :func:`read_met` on the new flux.
+    Pass ``ssp_flux_slopes`` in ``changes`` to supply new slopes explicitly.
+    """
+    return ssp._replace(**{"ssp_flux_slopes": None, **changes, "ssp_flux": flux})
+
+
 _SSP_CACHE_KEY_POLICY: KeyPolicy = {
     "ssp_wave": content("wavelength grid defines the flux resolution"),
     "ssp_flux": content("flux templates define the stellar populations"),
@@ -319,6 +336,7 @@ _SSP_CACHE_KEY_POLICY: KeyPolicy = {
     "ssp_alpha_fe": content("alpha enhancement grid defines the stellar templates"),
     "ssp_resolution_kms": content("per-wavelength library resolution affects LSF subtraction"),
     "ssp_mass_remaining_alpha": content("alpha-dependent surviving-mass table defines the mass"),
+    "ssp_flux_slopes": content("native metallicity tangents are a function of ssp_flux"),
     "imf": content("initial mass function affects stellar population synthesis"),
     "source": content("source/library identity affects stellar templates"),
     "nebular": content("nebular inclusion status (wNE vs bare) affects the grid"),
@@ -1040,6 +1058,7 @@ def load_ssp_data(
         if caveat is not None:
             warnings.warn(caveat, UserWarning, stacklevel=2)
 
+        flux_slopes = None if alpha_fe is not None else pchip_node_slopes(ssp_flux, ssp_lgmet)
         return SSPData(
             ssp_wave=ssp_wave,
             ssp_flux=ssp_flux,
@@ -1056,6 +1075,7 @@ def load_ssp_data(
             grid_notes=(caveat,) if caveat is not None else (),
             repaired_cells=repaired_cells,
             ssp_mass_remaining_alpha=mass_remaining_alpha,
+            ssp_flux_slopes=flux_slopes,
         )
 
 

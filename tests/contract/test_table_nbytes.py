@@ -18,7 +18,7 @@ from tengri.components.dust.energy_balance_precompute import (
     build_energy_balance_lut,
     build_energy_balance_lut_with_slopes,
 )
-from tengri.components.stellar.sps.dsps_wrapper import SSPData
+from tengri.components.stellar.sps.dsps_wrapper import SSPData, with_flux
 from tengri.components.stellar.sps.met_pchip import native_slope_flux
 from tengri.components.stellar.sps.precompute import (
     precompute_photometry,
@@ -61,7 +61,7 @@ def _rng_cube(shape):
 
 def _slope_ssp(ssp):
     """The SSP whose flux is the native PCHIP slopes across Z, as the model builds it."""
-    return ssp._replace(ssp_flux=native_slope_flux(ssp.ssp_flux, ssp.ssp_lgmet))
+    return with_flux(ssp, native_slope_flux(ssp.ssp_flux, ssp.ssp_lgmet))
 
 
 def _independent_nbytes(table) -> int:

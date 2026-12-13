@@ -2184,6 +2184,7 @@ class DustSEDComponent(TemplateThreading):
                         bands,
                         z_neb,
                         at_model_redshift=True,
+                        lyc_gate=state.derived.get("lyc_transmission") is not None,
                     )
                 )
                 # The spectrum inside the band, for the IGM weighting in predict_via_precomp.
@@ -2400,6 +2401,7 @@ class DustSEDComponent(TemplateThreading):
                         rb_eff,
                         bands,
                         jnp.zeros_like(z_neb),
+                        lyc_gate=state.derived.get("lyc_transmission") is not None,
                     )
                 )
 

@@ -157,7 +157,7 @@ print(result.summary_table())
 
 Building the model takes a few seconds and the default fit (1000 warmup and
 2000 sampling steps) takes minutes on a laptop CPU; the first run also pays a one-off JAX compile. Swap in `"map"` for a
-point estimate in ~4 s, or `"laplace"` for credible intervals in ~5 s.
+point estimate in ~4 s, or `"laplace"` for a point estimate with approximate widths in ~5 s; use a sampler for credible intervals.
 `"mcmc_nuts"` is the gold standard below D ≈ 6, but on this 8-parameter
 model its warmup pushes the fit past 8 minutes.
 

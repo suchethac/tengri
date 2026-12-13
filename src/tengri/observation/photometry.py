@@ -429,6 +429,7 @@ def lnu_filter_integral_batch(
     ft_padded: jnp.ndarray,
     redshift,
     convention: FilterConvention,
+    has_lyc_edge: bool = False,
 ) -> jnp.ndarray:
     r"""Exact rest-frame filter-weighted L_ν of one SED through many filters.
 
@@ -461,6 +462,9 @@ def lnu_filter_integral_batch(
         Source redshift.
     convention : FilterConvention, optional
         Bandpass weight (``BESSELL`` 1/λ default, matching the SSP Φ-tensor LUT).
+    has_lyc_edge : bool, optional
+        Whether ``sed_rest`` steps at the Lyman limit (a live Lyman-continuum mask), as
+        :func:`lnu_filter_integral` takes it. Default False.
 
     Returns
     -------
@@ -483,7 +487,9 @@ def lnu_filter_integral_batch(
 
     def _one(fw, ft):
         fw_safe, ft_safe = _ascending_padded_filter(fw, ft)
-        return lnu_filter_integral(sed_rest, wave_rest, fw_safe, ft_safe, redshift, convention)
+        return lnu_filter_integral(
+            sed_rest, wave_rest, fw_safe, ft_safe, redshift, convention, has_lyc_edge
+        )
 
     return jax.vmap(_one)(fw_padded, ft_padded)
 

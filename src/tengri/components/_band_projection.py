@@ -25,6 +25,7 @@ def project_additive_onto_photometry(
     redshift: jnp.ndarray,
     fallback_fn: Callable[[jnp.ndarray], jnp.ndarray] | None = None,
     at_model_redshift: bool = False,
+    lyc_gate: bool = False,
 ) -> jnp.ndarray:
     r"""Project an additive emitter's rest-frame SED onto photometric bands.
 
@@ -60,6 +61,10 @@ def project_additive_onto_photometry(
     at_model_redshift : bool, optional
         The caller passes its model's own fixed redshift as ``redshift``; see
         :func:`~tengri.utils.band_projection.project_bands`. Read by branch 2 only.
+    lyc_gate : bool, optional
+        Whether ``sed`` steps at the Lyman limit (a live nebular continuum). The band
+        spec's own flag is the observation's, shared by every emitter, so each emitter
+        states its own here. Read by branch 2 only. Default False.
 
     Returns
     -------
@@ -97,7 +102,13 @@ def project_additive_onto_photometry(
         return precomputed_phot
 
     if bands is not None:
-        return project_bands(sed, wave, bands, redshift, at_model_redshift=at_model_redshift)
+        return project_bands(
+            sed,
+            wave,
+            bands.replace(lyc_gate=lyc_gate),
+            redshift,
+            at_model_redshift=at_model_redshift,
+        )
 
     if fallback_fn is not None:
         return fallback_fn(filter_eff_waves)

@@ -30,6 +30,7 @@ from tengri.components.nebular.ionizing_spectrum import (
     _CLIP_RANGES,
     clamp_ionspec_straight_through,
 )
+from tengri.components.stellar.sps.dsps_wrapper import with_flux
 from tengri.config.exceptions import CueIonizingShapeWarning
 from tests._cue_lnu import cue_population_kwargs
 
@@ -113,7 +114,7 @@ def test_out_of_box_shape_warns_and_is_clamped():
     wave = np.asarray(ssp.ssp_wave)
     flux = np.array(ssp.ssp_flux)
     flux[..., wave < 504.0] *= 1e-40  # segments 1-2 vanish: logLratio3 explodes
-    bad = ssp._replace(ssp_flux=jnp.asarray(flux))
+    bad = with_flux(ssp, jnp.asarray(flux))
     be, caught = _shape_warnings(bad)
     assert len(caught) == 1
     msg = str(caught[0].message)
@@ -147,7 +148,7 @@ def test_warning_is_emitted_once_per_ssp():
     ssp = _ssp()
     flux = np.array(ssp.ssp_flux)
     flux[..., np.asarray(ssp.ssp_wave) < 504.0] *= 1e-39  # distinct fingerprint
-    bad = ssp._replace(ssp_flux=jnp.asarray(flux))
+    bad = with_flux(ssp, jnp.asarray(flux))
     assert len(_shape_warnings(bad)[1]) == 1
     assert len(_shape_warnings(bad)[1]) == 0
 

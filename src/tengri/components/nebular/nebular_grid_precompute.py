@@ -79,7 +79,7 @@ from tengri.components.nebular.nebular_grid_dust_build import (
     _nebular_subband_channels,
 )
 from tengri.components.stellar.reference_history import reference_history_params
-from tengri.config.exceptions import PrecomputeRefusal
+from tengri.config.exceptions import PrecomputeRefusal, TengriError
 from tengri.observation.eline_marginalization import line_kinematics_at
 from tengri.parameters.resolve import merge_fixed_params
 from tengri.parameters.timing import reference_timing_fracs
@@ -920,17 +920,23 @@ def _quenched_reference_history(ref_params):
     return {**ref_params, "sfh_sfr": jnp.asarray(sfr)}
 
 
-def _log10_line_per_qh(model, p, wavelengths):
-    """log10 of the per-Q_H line fluxes at one point (build-time probe, one jitted program).
+def _line_per_qh_kernel(model):
+    """The jitted per-Q_H line probe of ``model``; build once and reuse for every history.
+
+    The model is closed over, not a static argument: a static argument would stay
+    referenced by JAX's jit cache for the life of the process. The memoized chain is built
+    eagerly here, since built inside the trace it would cache tracers.
+    """
+    model._full_state_chain()
+    return jax.jit(functools.partial(_probe_line_per_qh, model))
+
+
+def _log10_line_per_qh(kernel, p, wavelengths):
+    """log10 of the per-Q_H line fluxes at one point, from a :func:`_line_per_qh_kernel`.
 
     Distance and IGM factors are omitted: both histories are evaluated at the same
     wavelengths and redshift, so they cancel in the ratio the probe takes.
     """
-    # The model is closed over, not a static argument: a static argument would stay
-    # referenced by JAX's jit cache for the life of the process.
-    # Build the memoized chain eagerly: built inside the trace, it would cache tracers.
-    model._full_state_chain()
-    kernel = jax.jit(functools.partial(_probe_line_per_qh, model))
     log_nion, flux = kernel(p, wavelengths)
     log_nion = float(log_nion)
     with np.errstate(divide="ignore"):
@@ -1004,8 +1010,9 @@ def probe_ionizing_shape_drift(model, ref_params, *, axes, axis_names, wavelengt
     waves = _probe_wavelengths(wavelengths)
     center = {n: jnp.asarray(float(a[len(a) // 2])) for n, a in zip(axis_names, axes, strict=True)}
     quenched = _quenched_reference_history(ref_params)
-    std = _log10_line_per_qh(model, {**ref_params, **center}, waves)
-    qnc = _log10_line_per_qh(model, {**quenched, **center}, waves)
+    kernel = _line_per_qh_kernel(model)
+    std = _log10_line_per_qh(kernel, {**ref_params, **center}, waves)
+    qnc = _log10_line_per_qh(kernel, {**quenched, **center}, waves)
     lin_std = 10.0**std
     ok = (
         np.isfinite(std)
@@ -1097,7 +1104,7 @@ def _refuse_ionizing_shape_drift(model, ref_params, *, axes, axis_names, wavelen
     elif _has_free_sfh(model.spec):
         try:
             twin = _tabulated_sfh_twin(model)
-        except Exception as exc:
+        except (TengriError, ValueError, TypeError, NotImplementedError) as exc:
             raise NebularShapeDriftError(
                 f"FeaturePrecomp cannot verify this grid: the shape probe runs on a "
                 f"tabulated twin of the model (sfh={{'type': 'table'}}, same SSP, nebular "

@@ -412,7 +412,7 @@ os.environ.setdefault("TENGRI_DATA_NO_ANCESTOR_WALK", "1")
 # When guards stack, the narrowest one owns the error message.
 
 from tengri.components.stellar.sfh.gp_sfh import compute_sqrt_power_drw
-from tengri.components.stellar.sps.dsps_wrapper import SSPData
+from tengri.components.stellar.sps.dsps_wrapper import SSPData, with_flux
 from tengri.utils.grid import grid_spacing, make_log_age_grid
 from tengri.utils.physics_constants import LOG10_ZSUN
 
@@ -502,7 +502,7 @@ def _renormalize_to_physical_peak(ssp, peak=1e-12):
     forward on the raw synthetic flux overflows at masses where a real SSP does not.
     """
     scale = peak / float(jnp.max(ssp.ssp_flux))
-    return ssp._replace(ssp_flux=ssp.ssp_flux * scale)
+    return with_flux(ssp, ssp.ssp_flux * scale)
 
 
 @pytest.fixture(scope="session")

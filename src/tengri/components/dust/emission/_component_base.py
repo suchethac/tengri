@@ -680,8 +680,13 @@ class EmissionComponent(SEDModelComponent):
                         p, "components.dust.emission._component_base._apply_photometry_precomp"
                     )
                 )
+                # Dust IR re-emission has no Lyman-limit step: ordinary quadrature.
                 phot_lnu = project_bands(
-                    sed_ir, state.wave, bands, redshift, at_model_redshift=True
+                    sed_ir,
+                    state.wave,
+                    bands.replace(lyc_gate=False),
+                    redshift,
+                    at_model_redshift=True,
                 )
             else:
                 # Fallback: effective wavelength sample (no padded curves)

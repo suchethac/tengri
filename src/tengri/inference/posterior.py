@@ -42,6 +42,9 @@ _PROPERTY_CHUNK = 64
 # 17.7 GB where this chunked map peaks near 1 GB (#715).
 _DRAW_CHUNK = 16
 
+# A reweighted posterior with fewer effective draws than this is not reported as adequate.
+IMPORTANCE_ESS_FLOOR = 400
+
 
 def _model_tables(model) -> dict:
     """The SSP grid and template tables the fit objective passes as jit arguments.
@@ -1657,6 +1660,12 @@ class Posterior:
             limit = diag.get("pareto_k_threshold")
             if limit is not None and pareto_k > limit:
                 entry += f" (> {limit:.2f}, importance weights unreliable)"
+            diag_parts.append(entry)
+        importance_ess = diag.get("importance_ess")
+        if importance_ess is not None and np.isfinite(importance_ess):
+            entry = f"importance_ess={importance_ess:.0f}"
+            if importance_ess < IMPORTANCE_ESS_FLOOR:
+                entry += f" (< {IMPORTANCE_ESS_FLOOR}, low)"
             diag_parts.append(entry)
         if diag_parts:
             lines.append("")

@@ -889,6 +889,7 @@ class DustAttenuationSEDComponent(TemplateThreading):
                 z_neb = jnp.asarray(require_redshift(params, "components.dust.component.apply"))
                 bands = state.derived.get("phot_band_spec")
                 sed_neb_reddened = jnp.asarray(_sed_neb) * attenuation
+                lyc_gate = state.derived.get("lyc_transmission") is not None
                 derived_overrides["nebular_phot_lnu_attenuated_precomp"] = (
                     project_additive_onto_photometry(
                         None,
@@ -898,6 +899,7 @@ class DustAttenuationSEDComponent(TemplateThreading):
                         bands,
                         z_neb,
                         at_model_redshift=True,
+                        lyc_gate=lyc_gate,
                     )
                 )
                 _rb_eff = state.derived.get("filter_restband_eff_waves")
@@ -910,6 +912,7 @@ class DustAttenuationSEDComponent(TemplateThreading):
                             _rb_eff,
                             bands,
                             jnp.zeros_like(z_neb),
+                            lyc_gate=lyc_gate,
                         )
                     )
 

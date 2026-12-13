@@ -1,0 +1,2 @@
+Changed
+- **The Cue ionizing-cube read reuses the stored native metallicity slopes on the plain SSP.** The per-age ionizing spectrum is now read by the Hermite basis over the SSP's stored PCHIP slopes (as the main read already was since #3865), not by recomputing the slopes from the sliced flux on every evaluation. AGB-modified and [alpha/Fe] 4D cubes keep the PCHIP read. Q_H and the ionizing shape match the previous path to round-off (quickstart, float64: max |dlog10 lnu_age_ion| 7e-15).

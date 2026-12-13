@@ -679,6 +679,42 @@ def l_2500_from_bolometric(log_l_bol: Any) -> jnp.ndarray:
     return _pow10(jnp.asarray(log_l_bol) - _LOG10_BC_NU_2500)
 
 
+def corona_l_2500(l_2500_intrinsic: Any, l_2500_30deg: Any, log_l_agn_bol: Any) -> jnp.ndarray:
+    r"""AGN UV anchor of the X-ray corona: intrinsic disc, else SKIRTOR, else bolometric.
+
+    The one selection both X-ray components use (#3789). Priority: the composable AGN's
+    un-reddened ``L_2500_intrinsic``; then the monolithic SKIRTOR ``L_2500_30deg``; then
+    :func:`l_2500_from_bolometric` on ``log_l_agn_bol``. An absent source reads as zero
+    (the base ``apply`` injects 0.0), and an absent ``log_l_agn_bol`` as ``-inf``, so a
+    model with no AGN gives exactly zero corona.
+
+    Parameters
+    ----------
+    l_2500_intrinsic : array_like, scalar
+        Un-reddened disc :math:`L_\nu(2500\,\AA)` [erg/s/Hz]; 0 when unpublished.
+    l_2500_30deg : array_like, scalar
+        SKIRTOR 30-degree :math:`L_\nu(2500\,\AA)` [erg/s/Hz]; 0 when unpublished.
+    log_l_agn_bol : array_like, scalar
+        AGN bolometric luminosity [dex re erg/s]; ``-inf`` when there is no AGN.
+
+    Returns
+    -------
+    ndarray, scalar
+        Corona UV anchor :math:`L_\nu(2500\,\AA)` [erg/s/Hz].
+
+    Notes
+    -----
+    **JIT/grad/vmap-safe**: yes, pure ``jnp.where`` selection.
+    """
+    intrinsic = jnp.asarray(l_2500_intrinsic)
+    skirtor = jnp.asarray(l_2500_30deg)
+    return jnp.where(
+        intrinsic > 0.0,
+        intrinsic,
+        jnp.where(skirtor > 0.0, skirtor, l_2500_from_bolometric(log_l_agn_bol)),
+    )
+
+
 def metallicity_from_history(log_z_history: Any) -> jnp.ndarray | float:
     """Present-day absolute Z from a published ``log_metallicity_history``.
 

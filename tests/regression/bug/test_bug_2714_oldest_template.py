@@ -23,6 +23,7 @@ import tengri.components.stellar.component as C
 from tengri import DEFAULT, Fixed, Observation, Photometry, SEDModel
 from tengri._data_setup import package_or_env_data_path
 from tengri.components.stellar.component import SFHBeyondOldestTemplateWarning
+from tengri.components.stellar.sps.dsps_wrapper import with_flux
 from tengri.utils.cosmology import age_at_z
 
 pytestmark = pytest.mark.regression_bug
@@ -229,7 +230,7 @@ ALPHA_NODES = jnp.array([-0.2, 0.0, 0.2, 0.4])
 def test_alpha_enhanced_grid_has_the_same_shares(ssp_data_fsps, obs, kernel):
     """The alpha axis is collapsed before the kernels, so the shares are the 3-D ones."""
     flux4 = ssp_data_fsps.ssp_flux[:, None, :, :] * (1.0 + 0.4 * ALPHA_NODES)[None, :, None, None]
-    ssp4 = ssp_data_fsps._replace(ssp_flux=flux4, ssp_alpha_fe=ALPHA_NODES)
+    ssp4 = with_flux(ssp_data_fsps, flux4, ssp_alpha_fe=ALPHA_NODES)
     ref = _clamp_reference(np.asarray(ssp_data_fsps.ssp_lg_age_gyr), WINDOWS["past_oldest"])
     m = SEDModel.build(
         ssp_data=ssp4,

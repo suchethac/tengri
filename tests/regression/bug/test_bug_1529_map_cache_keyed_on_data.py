@@ -46,7 +46,8 @@ class _Model:
 class _MapResult:
     def __init__(self, params):
         self.params = params
-        self.diagnostics = {"final_loss": 0.0}
+        # A single MAP start that passes its certificate: the sampler runs no escalation.
+        self.diagnostics = {"final_loss": 0.0, "map_converged": True}
 
 
 class _StubFitter:

@@ -115,6 +115,26 @@ class TestParetoKInSummary:
         assert "pareto_k" not in post.summary_table()
 
 
+class TestImportanceEssInSummary:
+    def test_high_importance_ess_shown_without_low_flag(self):
+        table = _with_diagnostics(
+            {"pareto_k": 0.5, "pareto_k_threshold": 0.7, "importance_ess": 7000.0}
+        ).summary_table()
+        line = _diagnostics_line(table)
+        assert "importance_ess=7000" in line
+        assert "low" not in line
+
+    def test_low_importance_ess_shown_with_flag(self):
+        table = _with_diagnostics(
+            {"pareto_k": 0.59, "pareto_k_threshold": 0.7, "importance_ess": 2.0}
+        ).summary_table()
+        assert "importance_ess=2 (< 400, low)" in _diagnostics_line(table)
+
+    def test_absent_importance_ess_leaves_line_unchanged(self):
+        table = _with_diagnostics({"pareto_k": 0.5, "pareto_k_threshold": 0.7}).summary_table()
+        assert _diagnostics_line(table) == "  Diagnostics: pareto_k=0.50"
+
+
 class TestMapTableUnchanged:
     def test_map_header(self):
         p = Posterior(
