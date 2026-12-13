@@ -124,8 +124,8 @@ bash scripts/setup_ssp.sh
 import jax
 import tengri
 from tengri import (
-    SEDModel, Fitter, Fixed, ForwardModel,
-    Observation, Photometry, load_ssp_data, recipes,
+    SEDModel, Fitter, Fixed, FREE, ForwardModel,
+    Observation, Photometry, Uniform, WavePrecomp, load_ssp_data, recipes,
 )
 
 # download_ssp() fetches the default grid, mist_c3k_hr_chabrier_wNE, on first run and
@@ -135,21 +135,28 @@ obs = Observation(photometry=Photometry.from_names(
     ["sdss_u", "sdss_g", "sdss_r", "sdss_i", "sdss_z"]
 ))
 
-# The mock is at a known redshift, so fix z. The model then builds a
-# single-redshift table in seconds instead of tabulating the
-# full z in (0.01, 6) grid.
-# Leave z free for real catalogs with unknown redshifts.
-config = recipes.star_forming_photometry()
-config["redshift"] = Fixed(0.05)
-sed = SEDModel.build(ssp_data=ssp, observation=obs, **config)
+# Build a compact photometric model with nebular emission from the SSP grid.
+sed = SEDModel.build(
+    ssp_data=ssp,
+    observation=obs,
+    approx=WavePrecomp(),
+    sfh={"type": "dpl", "all_params": FREE, "age_frac": Fixed(1.0)},
+    dust_attenuation={
+        "type": "single_component",
+        "law": "calzetti",
+        "tau_v": Uniform(0.0, 4.0),
+    },
+    neb={"type": "ssp"},
+    met={"logzsol": Uniform(-2.0, 0.2)},
+    redshift=Fixed(0.05),
+)
 forward = ForwardModel.build(sed=sed, observation=obs)
 
 key = jax.random.PRNGKey(0)
 mock = sed.mock(sed.spec.sample(key), key=key)
 
-# This recipe has 8 free parameters. Past D ~ 6, NUTS spends most of its
-# time in warmup, so use fixed-length HMC. See
-# docs/method_selection.md for the decision table.
+# This hand-built model has 6 free parameters. See
+# docs/method_selection.md for the sampler decision table.
 fitter = Fitter(forward, mock.flux_obs, mock.noise)
 result = fitter.run("mcmc_hmc")
 print(result.summary_table())
@@ -158,11 +165,18 @@ print(result.summary_table())
 Building the model takes a few seconds and the default fit (1000 warmup and
 2000 sampling steps) takes minutes on a laptop CPU; the first run also pays a one-off JAX compile. Swap in `"map"` for a
 point estimate in ~4 s, or `"laplace"` for a point estimate with approximate widths in ~5 s; use a sampler for credible intervals.
-`"mcmc_nuts"` is the gold standard below D ≈ 6, but on this 8-parameter
-model its warmup pushes the fit past 8 minutes.
+`"mcmc_nuts"` is the gold standard below D ≈ 6.
 
 For real data, pass your own `(flux, noise)` to `Fitter`. The full
 walkthrough is in [`notebooks/00_quickstart.py`](notebooks/00_quickstart.py).
+
+For a Cue-emulator model, start from `recipes.star_forming_photometry()` and free its ionization parameter. Cue then predicts nebular emission from the ionizing spectrum, while the recipe also configures two-component dust attenuation and a free redshift.
+
+```python
+config = recipes.star_forming_photometry()
+config["neb"]["logU"] = Uniform(-4.0, -1.0)
+sed = SEDModel.build(ssp_data=ssp, observation=obs, **config)
+```
 
 If you want more control than a recipe gives you, build the model with
 the nested-dict grammar. Import the sentinel it uses first (`FREE` is a
