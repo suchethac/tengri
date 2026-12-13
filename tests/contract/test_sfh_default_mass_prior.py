@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: BSD-3-Clause
 """Every SFH family's default ``log_total_mass`` prior is the one shared range (#3869).
 
 The upper edge was 12.5, written out separately in 21 families; a mock at 12.23 put half
