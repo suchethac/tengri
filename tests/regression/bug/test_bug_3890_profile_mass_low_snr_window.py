@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: BSD-3-Clause
 """#3890: the profiled mass quadrature covers the low-mass tail at moderate S/N.
 
 The window was built in ``ell = log10 M`` by linearizing around ``log10(a_star)``,
