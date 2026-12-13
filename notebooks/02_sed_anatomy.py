@@ -138,14 +138,14 @@ kitchen_sink = dict(
         # dale2014_cigale, not dale2014: this notebook also switches on a radio
         # block, and the plain Dale+2014 template embeds its own star-forming
         # radio synchrotron continuum out to 1.335 GHz. Running both double-counts
-        # the radio continuum (~2x between ~1.34 and ~10 GHz), which #1983 made a
+        # the radio continuum (~2x between ~1.34 and ~10 GHz), which raises a
         # ConfigError. The _cigale variant has that tail stripped, per CIGALE
         # convention — the remedy that error itself prescribes.
     },
     dust_emission={"type": "dale2014_cigale", "all_params": Fixed(DEFAULT), "alpha_dale": 2.2},
     neb={"type": "cue", "all_params": Fixed(DEFAULT)},
     agn={
-        "all_params": Fixed(DEFAULT),  # every AGN block here is deliberately fixed (#1995)
+        "all_params": Fixed(DEFAULT),  # every AGN block here is deliberately fixed
         "disc": {"type": "multicolor", "all_params": Fixed(DEFAULT), "log_lbol": 10.5},
         "torus": {
             "type": "skirtor",
@@ -457,14 +457,14 @@ money_shot = dict(
         # dale2014_cigale, not dale2014: this notebook also switches on a radio
         # block, and the plain Dale+2014 template embeds its own star-forming
         # radio synchrotron continuum out to 1.335 GHz. Running both double-counts
-        # the radio continuum (~2x between ~1.34 and ~10 GHz), which #1983 made a
+        # the radio continuum (~2x between ~1.34 and ~10 GHz), which raises a
         # ConfigError. The _cigale variant has that tail stripped, per CIGALE
         # convention — the remedy that error itself prescribes.
     },
     dust_emission={"type": "dale2014_cigale", "all_params": Fixed(DEFAULT), "alpha_dale": 2.2},
     neb={"type": "cue", "all_params": Fixed(DEFAULT)},
     agn={
-        "all_params": Fixed(DEFAULT),  # every AGN block here is deliberately fixed (#1995)
+        "all_params": Fixed(DEFAULT),  # every AGN block here is deliberately fixed
         "disc": {"type": "multicolor", "all_params": Fixed(DEFAULT), "log_lbol": 10.5},
         "torus": {
             "type": "skirtor",
