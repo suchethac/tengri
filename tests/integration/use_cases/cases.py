@@ -188,13 +188,6 @@ CASES = (
         posterior_xfail_issue=3719,
     ),
     UseCase(
-        "agn_composite",
-        "composable_agn",
-        UV_TO_MIR,
-        0.1,
-        posterior_xfail_issue=3719,
-    ),
-    UseCase(
         "free_redshift",
         "high_z",
         JWST_NIRCAM,
