@@ -6,11 +6,29 @@ Headline numbers (last full run August 2026) and how to reproduce them live unde
 [`bench/scripts/benchmark_*.py`](https://github.com/suchethac/tengri/tree/main/bench/scripts);
 the single entry point is [Health check & dispatcher](#health-check-and-dispatcher).
 
+## Quickstart timings (Linux, December 2026)
+
+These timings use the README quickstart's fit calls on the model it builds: SDSS *ugriz* at fixed z = 0.05, DPL star-formation history, single-screen Calzetti dust, nebular emission from the SSP grid, `approx=WavePrecomp()`, and 6 free parameters, run on an idle AMD Ryzen 9 5900X desktop CPU under Linux with JAX 0.12.1 in 64-bit mode.
+
+| Step | First call | Later calls |
+|---|---:|---:|
+| Build model and fitter | 0.9 s | — |
+| One forward evaluation (jitted) | — | 0.17 ms |
+| `fitter.run("map")` | 0.9 s | 0.12 s |
+| `fitter.run("laplace")` | 5.8 s | 0.27 s |
+| `fitter.run("mcmc_hmc")` (default, 60,000 gradient evaluations) | 14 s | 8.2 s |
+
+"First call" includes JIT compilation. With JAX's on-disk compilation cache empty (a fresh install), the first calls take longer, typically under a minute for the default sampler.
+
+Per gradient evaluation the model costs about 1.2 MFLOP, and one forward evaluation about 0.5 MFLOP (`python tools/check_lint_ratchet.py quickstart` reproduces the counts).
+
 ```{warning}
 Numbers below were measured August 2026 on JAX 0.11 / Apple M-series and may predate recent changes. Re-run the relevant script before citing in papers or PRs. Dates and full results: [`bench/reports/`](https://github.com/suchethac/tengri/tree/main/bench/reports).
 ```
 
-## Headline numbers (Apple M-series CPU, x64, JAX 0.11, last run August 2026)
+The spine quickstart notebook builds the same model and prints its own timings for a multi-start MAP and the four-chain NUTS sampler.
+
+## Forward-model benchmarks (Apple M-series CPU, JAX 0.11, August 2026)
 
 Forward photometric prediction on SDSS *ugriz* at z = 0.1, 5 bands,
 running on a single CPU core (DPL parametric SFH, D=6):
