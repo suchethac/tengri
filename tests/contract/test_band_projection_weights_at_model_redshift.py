@@ -18,6 +18,7 @@ import numpy as np
 import pytest
 
 from tengri import DEFAULT, FREE, Fixed, SEDModel, Uniform, WavePrecomp
+from tengri.components.lyc import LYMAN_LIMIT_AA
 from tengri.utils.band_projection import BandSpec, project_bands
 
 pytestmark = pytest.mark.contract
@@ -25,6 +26,25 @@ pytestmark = pytest.mark.contract
 _SORT = re.compile(r"stablehlo\.sort\b")
 _WAVE = np.geomspace(900.0, 60000.0, 2000)
 _Z = 0.1
+_Z_STEP = 0.5
+
+
+def _step_sed() -> np.ndarray:
+    """SED with a sharp step at the Lyman limit (911.76 A rest)."""
+    return np.where(_WAVE < LYMAN_LIMIT_AA, 0.2, 2.0) * (_WAVE / 5000.0) ** -0.3
+
+
+def _step_spec(lyc_gate: bool) -> BandSpec:
+    """Spec whose first band straddles the observed Lyman edge at _Z_STEP."""
+    centers = np.array([1400.0, 4000.0, 9000.0])
+    filters = [np.linspace(c * 0.7, c * 1.3, 60) for c in centers]
+    trans = [
+        np.clip(1.0 - np.abs(f - c) / (0.3 * c), 0.0, None)
+        for f, c in zip(filters, centers, strict=True)
+    ]
+    return BandSpec(
+        filters=(filters, trans), convention="bessell", n_subbands=None, lyc_gate=lyc_gate
+    )
 
 
 def _build(ssp, obs, redshift):
@@ -162,3 +182,32 @@ def test_model_at_another_fixed_redshift_matches_a_fresh_build(
     np.testing.assert_allclose(
         _photometry(second, theta), _photometry(fresh, theta), rtol=1e-12, atol=0.0
     )
+
+
+@pytest.mark.parametrize("lyc_gate", [False, True])
+def test_at_model_redshift_matches_generic_on_lyc_step(lyc_gate):
+    """Registered weights reproduce the generic gated integral on a Lyman-step SED."""
+    spec = _step_spec(lyc_gate)
+    edge_obs = LYMAN_LIMIT_AA * (1.0 + _Z_STEP)
+    fw = spec.filters[0][0]
+    assert fw[0] < edge_obs < fw[-1], "fixture bug: no band straddles the Lyman edge"
+    spec.register_fixed_weights(_WAVE, _Z_STEP)
+    # Without this, a missing registration falls back to the generic path and passes.
+    assert spec.registered_weights(_WAVE.size) is not None
+    sed, wave = jnp.asarray(_step_sed()), jnp.asarray(_WAVE)
+    fast = np.asarray(project_bands(sed, wave, spec, _Z_STEP, at_model_redshift=True))
+    generic = np.asarray(project_bands(sed, wave, spec, _Z_STEP, at_model_redshift=False))
+    np.testing.assert_allclose(fast, generic, rtol=1e-12, atol=0.0)
+
+
+def test_at_model_redshift_honours_lyc_gate():
+    """Ignoring the gate would give the same straddling-band result for both specs."""
+    ungated = _step_spec(False)
+    ungated.register_fixed_weights(_WAVE, _Z_STEP)
+    gated = ungated.replace(lyc_gate=True)
+    assert gated.registered_weights(_WAVE.size) is not None
+    sed, wave = jnp.asarray(_step_sed()), jnp.asarray(_WAVE)
+    plain = np.asarray(project_bands(sed, wave, ungated, _Z_STEP, at_model_redshift=True))
+    edged = np.asarray(project_bands(sed, wave, gated, _Z_STEP, at_model_redshift=True))
+    rel = np.abs(edged[0] - plain[0]) / np.abs(plain[0])
+    assert rel > 1e-6, f"lyc_gate had no effect on the straddling band (rel diff {rel})"

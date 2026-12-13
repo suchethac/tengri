@@ -131,7 +131,8 @@ class BandSpec:
 
         Call once on the spec a model owns, at the model's own redshift and grid; a spec
         shared by two redshifts would return the first one's weights (see
-        :func:`project_bands`, ``at_model_redshift``).
+        :func:`project_bands`, ``at_model_redshift``). Both Lyman-gate variants are
+        registered, keyed by ``lyc_gate``.
 
         Parameters
         ----------
@@ -142,10 +143,20 @@ class BandSpec:
         """
         from tengri.observation.photometry import union_quadrature_weights
 
-        pair = union_quadrature_weights(
-            np.asarray(wave), *self.padded(), float(z), self.convention
-        )
-        object.__setattr__(self, "_fixed_weights", (np.shape(wave)[-1], pair))
+        # Both Lyman-gate variants, keyed by the gate so the two never mix: a spec derived
+        # by replace(lyc_gate=...) reads its own variant from the same registration.
+        wave_np = np.asarray(wave)
+        fw, ft = self.padded()
+        pairs = {
+            gate: union_quadrature_weights(
+                wave_np, fw, ft, float(z), self.convention, has_lyc_edge=gate
+            )
+            for gate in (False, True)
+        }
+        entries = dict(self.__dict__.get("_fixed_weights") or {})
+        for gate, pair in pairs.items():
+            entries[(np.shape(wave)[-1], gate)] = pair
+        object.__setattr__(self, "_fixed_weights", entries)
 
     def registered_weights(self, n_wave: int) -> tuple[np.ndarray, np.ndarray] | None:
         """The registered ``(weights, denominator)`` pair for a grid of ``n_wave`` nodes.
@@ -160,10 +171,10 @@ class BandSpec:
         tuple of ndarray, or None
             The registered pair, or ``None`` when nothing is registered or the length differs.
         """
-        entry = self.__dict__.get("_fixed_weights")
-        if entry is None or entry[0] != n_wave:
+        entries = self.__dict__.get("_fixed_weights")
+        if not entries:
             return None
-        return entry[1]
+        return entries.get((n_wave, bool(self.lyc_gate)))
 
     def pivot_wavelengths(self) -> np.ndarray:
         r"""Observed-frame effective wavelength of each band, :math:`\int\lambda T w/\int T w`.
@@ -205,7 +216,14 @@ class BandSpec:
             "n_subbands": self.n_subbands,
             "lyc_gate": self.lyc_gate,
         }
-        return BandSpec(**{**fields, **changes})
+        derived = BandSpec(**{**fields, **changes})
+        # The registered pairs are keyed by the gate and depend only on the filters,
+        # convention and grid, so a gate-only derivative keeps its own variant.
+        if "filters" not in changes and "convention" not in changes:
+            entries = self.__dict__.get("_fixed_weights")
+            if entries:
+                object.__setattr__(derived, "_fixed_weights", entries)
+        return derived
 
 
 def project_bands(
