@@ -1539,6 +1539,134 @@ def _log_mass_integral(
     return logsumexp(log_terms)
 
 
+# ── Standardized mass coordinate (MCMC) ─────────────────────────────────────
+#
+# For the MCMC backends the mass is not integrated out and re-drawn afterwards:
+# it is sampled, in a coordinate centred and scaled by the same closed-form
+# quadratic (#3879, owner 2026-12-13). With z the mass prior's standardized
+# latent (``ell = prior.unstandardize(z)``, prior absorbed exactly as for every
+# other parameter, so its term is -z**2/2),
+#
+#     z = z*(theta) + s(theta) * xi,
+#
+# where z* is the conditional best fit and s <= 1 its width, both read off
+# (A_ref, a_star). The map (theta, xi) -> (theta, z) is triangular, so its
+# log-Jacobian is log s(theta) alone; z*'s theta-dependence adds no term.
+# The model, the likelihood and p(ell) are unchanged: only the sampler's
+# coordinates move. Integrating the density over xi gives back exactly the
+# marginal ``_log_mass_integral`` computes (up to the constant sqrt(2 pi)),
+# which ``tests/contract/test_standardized_mass_coordinate.py`` pins.
+
+#: Soft-clip margin of the centre, as a fraction of the prior range: z* stays
+#: strictly inside the support so ``standardize`` is finite.
+_STD_MASS_EDGE_FRAC = 1e-3
+#: Sharpness of the soft clip, per unit fraction of the prior range. A hard
+#: clamp would give z* a zero-gradient plateau exactly where the galaxies whose
+#: mass piles at the prior bound live; this keeps the centre smooth there.
+_STD_MASS_EDGE_SHARPNESS = 200.0
+#: Soft cap on |z*|, keeping the centre off the far tails of the standardized
+#: latent, where d ell / d z underflows for bounded priors (1 - Phi(7) ~ 1e-12,
+#: still resolved in float64 against the prior span).
+_STD_MASS_Z_CAP = 7.0
+#: Bisection halvings bracketing the conditional mode in z (2 * cap / 2**40 ~ 1e-11).
+_STD_MASS_BISECT_STEPS = 40
+#: Newton refinements after the bracket (fixed count: unrolled, differentiable).
+_STD_MASS_NEWTON_STEPS = 2
+
+
+def _soft_clip(f, lo: float, hi: float, beta: float):
+    """Smooth, increasing clip of ``f`` into ``[lo, hi]``; identity well inside."""
+    return lo + (jax.nn.softplus(beta * (f - lo)) - jax.nn.softplus(beta * (f - hi))) / beta
+
+
+def _standardized_mass_center_scale(
+    A_ref, a_star, ell_ref: float, mass_prior: Distribution, ell_lo: float, ell_hi: float
+):
+    """``(z_star, s)``: centre and width of the mass coordinate in the standardized latent.
+
+    The centre is the conditional best fit ``log10(a_star) + ell_ref``, softly
+    clipped into the prior's support (a non-detection, ``a_star <= 0``, sits at
+    the lower edge). The width is the Gauss-Newton curvature of the full
+    log-density in z at the centre, ``s = 1 / sqrt(1 + A_ref (da/dz)^2)``: it
+    is at most 1 and returns to the prior's own scale as the data lose their
+    hold on the mass (``A_ref -> 0``). Both only need to be roughly right for
+    efficiency; exactness comes from the Jacobian, not from them.
+    """
+    span = ell_hi - ell_lo
+    pos = a_star > 0
+    a_safe = jnp.where(pos, a_star, 1.0)
+    # A non-detection's centre is far below the support; the soft clip brings it
+    # to the lower edge continuously, matching a_star -> 0+.
+    log_a = jnp.where(pos, jnp.log10(a_safe), ell_lo - ell_ref - 10.0 * span)
+    frac = (ell_ref + log_a - ell_lo) / span
+    frac = _soft_clip(
+        frac, _STD_MASS_EDGE_FRAC, 1.0 - _STD_MASS_EDGE_FRAC, _STD_MASS_EDGE_SHARPNESS
+    )
+    z = _STD_MASS_Z_CAP * jnp.tanh(mass_prior.standardize(ell_lo + span * frac) / _STD_MASS_Z_CAP)
+
+    def grad_and_curv(z):
+        ell, dell_dz = jax.jvp(mass_prior.unstandardize, (z,), (jnp.ones_like(z),))
+        a = pow10(ell - ell_ref)
+        da_dz = a * jnp.log(10.0) * dell_dz
+        return -A_ref * (a - a_star) * da_dz - z, 1.0 + A_ref * da_dz**2
+
+    # When the best fit lies outside the prior (or is a non-detection), the
+    # conditional mode in z is not the clipped best fit: it sits in the latent's
+    # tail, where ell presses on the bound. Newton from the clipped best fit
+    # overshoots there, so the mode is bracketed first: the derivative g of the
+    # 1-D log-density is positive at -cap and negative at +cap, and bisection on
+    # its sign finds the zero. Bisection's result is piecewise constant in theta,
+    # so Newton steps from it restore a smooth dependence on (A_ref, a_star).
+    # All scalar, no forward evaluation.
+    lo = jnp.full_like(z, -_STD_MASS_Z_CAP)
+    hi = jnp.full_like(z, _STD_MASS_Z_CAP)
+    for _ in range(_STD_MASS_BISECT_STEPS):
+        mid = 0.5 * (lo + hi)
+        up = grad_and_curv(mid)[0] > 0
+        lo = jnp.where(up, mid, lo)
+        hi = jnp.where(up, hi, mid)
+    z = 0.5 * (lo + hi)
+    # Exact Newton on g (its true slope, not Gauss-Newton's), so that d z*/d theta
+    # is the implicit-function derivative of the mode; where the 1-D density is
+    # not concave, fall back to the Gauss-Newton curvature, which is positive.
+    for _ in range(_STD_MASS_NEWTON_STEPS):
+        (g, h_gn), (dg, _) = jax.jvp(grad_and_curv, (z,), (jnp.ones_like(z),))
+        h = jnp.where(-dg > 0, -dg, h_gn)
+        z = jnp.clip(z + g / h, -_STD_MASS_Z_CAP, _STD_MASS_Z_CAP)
+    _, h = grad_and_curv(z)
+    return z, jax.lax.rsqrt(h)
+
+
+def _standardized_mass_ell(
+    A_ref, a_star, ell_ref: float, xi, mass_prior: Distribution, ell_lo: float, ell_hi: float
+):
+    """The log10 mass that the sampler position ``xi`` stands for, given ``(A_ref, a_star)``."""
+    z_star, s = _standardized_mass_center_scale(A_ref, a_star, ell_ref, mass_prior, ell_lo, ell_hi)
+    return mass_prior.unstandardize(z_star + s * xi)
+
+
+def _standardized_mass_log_density(
+    A_ref,
+    a_star,
+    chi2_min,
+    ell_ref: float,
+    xi,
+    mass_prior: Distribution,
+    ell_lo: float,
+    ell_hi: float,
+):
+    """Mass terms of the log posterior in the standardized coordinate.
+
+    ``-chi2/2`` at the mass ``xi`` stands for (exact, from the quadratic: no
+    forward evaluation), plus the mass prior in its standardized latent
+    (``-z^2/2``), plus the log-Jacobian ``log s`` of ``xi -> z``.
+    """
+    z_star, s = _standardized_mass_center_scale(A_ref, a_star, ell_ref, mass_prior, ell_lo, ell_hi)
+    z = z_star + s * xi
+    a = pow10(mass_prior.unstandardize(z) - ell_ref)
+    return -0.5 * chi2_min - 0.5 * A_ref * (a - a_star) ** 2 - 0.5 * z**2 + jnp.log(s)
+
+
 def _profile_mass_state(fitter: Fitter):
     """Bounds and prior that ``configure_profile_mass`` set on ``fitter``.
 
