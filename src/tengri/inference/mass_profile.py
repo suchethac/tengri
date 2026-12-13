@@ -1383,8 +1383,7 @@ def _profile_stats(
 def _quad_nodes(
     A_ref, a_star, ell_lo: float, ell_hi: float, ell_ref: float, quad_nodes: int = _QUAD_NODES
 ):
-    """Trapezoid grid in log10(M) offset from reference: +/- 8 sigma around log10(a*),
-    plus a low-mass tail segment down to ``a* - 8 sigma_a`` (#3890).
+    """Trapezoid grid in log10(M) offset from reference, +/- 8 sigma around log10(a*).
 
     Builds the grid in the dimensionless ``u = ell - ell_ref`` coordinate
     to avoid relative errors in node spacing (subtracting per-node, which
@@ -1459,23 +1458,7 @@ def _quad_nodes(
     u_nodes = jnp.linspace(lo, hi, quad_nodes)
     d_u = (hi - lo) / (quad_nodes - 1)
     weights = jnp.ones(quad_nodes).at[0].set(0.5).at[-1].set(0.5) * d_u
-    # Low-mass tail (#3890). The window above is linearized in ell, but the
-    # likelihood is Gaussian in M: its lower edge sits above a_star - 8 sigma_a,
-    # and at mass S/N 2-3 the masses below it (likelihood ~exp(-(S/N)^2 / 2) down
-    # to the prior edge) carried 4-12 % of the integral and were never drawn. A
-    # second trapezoid covers [max(prior edge, a_star - 8 sigma_a), lo]. It has
-    # zero width at high S/N and for a non-detection (the window already starts
-    # at the prior edge); its weights are then exactly 0, which
-    # ``_log_quadrature_terms`` maps to -inf terms.
-    a_tail = a_star - _QUAD_HALF_WIDTH_SIGMAS / jnp.sqrt(A_ref)
-    tail_pos = a_tail > 0
-    tail_lo = jnp.where(tail_pos, jnp.log10(jnp.where(tail_pos, a_tail, 1.0)), u_lo)
-    tail_lo = jnp.clip(tail_lo, u_lo, lo)
-    n_tail = max(quad_nodes // 2, 8)
-    t_nodes = jnp.linspace(tail_lo, lo, n_tail)
-    d_t = (lo - tail_lo) / (n_tail - 1)
-    t_weights = jnp.ones(n_tail).at[0].set(0.5).at[-1].set(0.5) * d_t
-    return jnp.concatenate([t_nodes, u_nodes]), jnp.concatenate([t_weights, weights])
+    return u_nodes, weights
 
 
 def _log_quadrature_terms(
@@ -1522,22 +1505,9 @@ def _log_quadrature_terms(
     ell_nodes = jnp.clip(u_nodes + ell_ref, ell_lo, ell_hi)
     a_values = pow10(u_nodes)
     log_terms = (
-        -0.5 * A_ref * (a_values - a_star) ** 2
-        + mass_prior.log_prob(ell_nodes)
-        + _log_weights(weights)
+        -0.5 * A_ref * (a_values - a_star) ** 2 + mass_prior.log_prob(ell_nodes) + jnp.log(weights)
     )
     return u_nodes, log_terms
-
-
-def _log_weights(weights):
-    """``log(weights)``, with a zero-width segment's exact-zero weights at -inf.
-
-    The low-mass tail segment of :func:`_quad_nodes` has zero width when it is
-    not needed. A bare ``log`` would be -inf there too, but its gradient would be
-    ``inf * 0 = nan``; the double ``where`` keeps the untaken branch finite.
-    """
-    pos = weights > 0
-    return jnp.where(pos, jnp.log(jnp.where(pos, weights, 1.0)), -jnp.inf)
 
 
 def _log_mass_integral(
@@ -1598,9 +1568,7 @@ def _profile_map_mass(A_ref, a_star, ell_ref, ell_lo: float, ell_hi: float, mass
     _, weights = _quad_nodes(
         A_ref, a_star, ell_lo, ell_hi, ell_ref, quad_nodes=_REINSERT_QUAD_NODES
     )
-    pos = weights > 0
-    score = jnp.where(pos, log_terms - _log_weights(weights), -jnp.inf)
-    best = u_nodes[jnp.argmax(score)] + ell_ref
+    best = u_nodes[jnp.argmax(log_terms - jnp.log(weights))] + ell_ref
     return jnp.clip(best, ell_lo, ell_hi)
 
 
