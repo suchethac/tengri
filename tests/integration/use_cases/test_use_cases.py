@@ -12,7 +12,13 @@ from pathlib import Path
 import pytest
 
 from tests.integration.use_cases.cases import CASES
-from tests.integration.use_cases.run import case_named, check_fit, check_posterior, run_case
+from tests.integration.use_cases.run import (
+    PULL_BAR,
+    case_named,
+    check_fit,
+    check_posterior,
+    run_case,
+)
 
 QUICKSTART = case_named("quickstart_sdss")
 HIGH_Z = case_named("high_z_nircam")
@@ -173,9 +179,12 @@ def test_chi_square_above_bar_is_reported():
 
 
 def test_shifted_truth_is_reported_through_the_same_child():
+    unshifted = run_case(HIGH_Z, truth_shift=0.0, seeds=(0,))
     shifted = run_case(HIGH_Z, truth_shift=1.0, seeds=(0,))
+    assert unshifted["error"] is None
     assert shifted["error"] is None
-    assert any("|pull|" in p for p in check_posterior(shifted, HIGH_Z))
+    assert unshifted["max_abs_pull"]["value"] < PULL_BAR
+    assert shifted["max_abs_pull"]["value"] > PULL_BAR
 
 
 def _sampler_record(**seed_changes) -> dict:
