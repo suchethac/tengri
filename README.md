@@ -162,9 +162,13 @@ result = fitter.run("mcmc_hmc")
 print(result.summary_table())
 ```
 
-Building the model takes a few seconds and the default fit (1000 warmup and
-2000 sampling steps) takes minutes on a laptop CPU; the first run also pays a one-off JAX compile. Swap in `"map"` for a
-point estimate in ~4 s, or `"laplace"` for a point estimate with approximate widths in ~5 s; use a sampler for credible intervals.
+Building the model and the fitter takes about a second. On a desktop CPU the
+default fit (1000 warmup and 2000 sampling steps) finishes in under a minute
+the first time, including a one-off JAX compile, and in about 8 s after that.
+Swap in `"map"` for a point estimate in about 0.1 s after its first call, or
+`"laplace"` for a point estimate with approximate widths in about 0.3 s after
+its first call (about 6 s the first time); use a sampler for credible
+intervals.
 `"mcmc_nuts"` is the gold standard below D ≈ 6.
 
 For real data, pass your own `(flux, noise)` to `Fitter`. The full
