@@ -42,6 +42,7 @@ References
 
 from __future__ import annotations
 
+from tengri.components.stellar.sfh.registry import LOG_TOTAL_MASS_PRIOR_RANGE
 from tengri.config.settings import (
     DustConfig,
     NebularConfig,
@@ -369,7 +370,7 @@ def photoz(redshift: float | None = None) -> tuple[Parameters, SEDModelConfig]:
         sfh_dpl_alpha=Uniform(0.5, 3.0),
         sfh_dpl_beta=Uniform(0.3, 2.0),
         sfh_dpl_tau_gyr=Uniform(0.5, 13.0),
-        sfh_dpl_log_total_mass=Uniform(8.0, 12.5),
+        sfh_dpl_log_total_mass=Uniform(8.0, LOG_TOTAL_MASS_PRIOR_RANGE[1]),
         met_logzsol=Uniform(-1.0, 0.5),
         dust_tau_bc=Uniform(0.0, 3.0),
         dust_tau_diff=Uniform(0.0, 2.0),

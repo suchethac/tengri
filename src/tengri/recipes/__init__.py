@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import tengri.builders as builders
 from tengri._completion import curated_dir
+from tengri.components.stellar.sfh.registry import LOG_TOTAL_MASS_PRIOR_RANGE
 from tengri.forward.sed_model import WavePrecomp
 from tengri.parameters.priors import Fixed, Uniform
 from tengri.parameters.sentinels import DEFAULT, FREE
@@ -297,7 +298,7 @@ def photoz() -> dict:
             "alpha": Uniform(0.5, 3.0),
             "beta": Uniform(0.3, 2.0),
             "tau_gyr": Uniform(0.5, 13.0),
-            "log_total_mass": Uniform(8.0, 12.5),
+            "log_total_mass": Uniform(8.0, LOG_TOTAL_MASS_PRIOR_RANGE[1]),
             "met_logzsol": Uniform(-1.0, 0.5),
             "other_params": Fixed(DEFAULT),
         },
