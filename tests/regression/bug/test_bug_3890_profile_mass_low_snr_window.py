@@ -73,4 +73,13 @@ def test_marginal_gradient_finite(snr):
     g = jax.grad(lambda A, a: mp._log_mass_integral(A, a, LO, HI, PRIOR, ELL_REF), (0, 1))(
         jnp.asarray(A_ref), jnp.asarray(a_star)
     )
-    assert all(np.isfinite(float(x)) for x in g), (snr, g)
+    assert all(np.isfinite(float(x)) for x in g), (
+        snr,
+        g,
+        "a NaN here is the zero-width tail's log(0)",
+    )
+    assert any(float(x) != 0.0 for x in g), (
+        snr,
+        g,
+        "an identically zero gradient would mean the marginal ignores the quadratic",
+    )
