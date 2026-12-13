@@ -970,6 +970,16 @@ def configure_profile_mass(fitter: Fitter, profile_mass: bool | str, params_over
 #: but the name was missing here, so ``resolve_profile_mass_for_method``
 #: refused ``profile_mass=True`` and silently disabled ``"auto"`` before the
 #: profiled likelihood could ever be reached (a rule keyed to a label).
+#: Gradient MCMC backends that sample the profiled mass in the standardized
+#: coordinate (``z = z*(theta) + s(theta) xi``, #3879) instead of integrating it
+#: out and re-drawing it afterwards. Each reads the Fitter's log-density, start
+#: point and ``_to_physical`` through ``backends/mcmc/_shared._get_flat_logdensity``.
+#: MAP, Laplace and nss keep the marginal (nss needs a pure prior transform).
+STANDARDIZED_MASS_BACKENDS = frozenset({"mcmc_nuts", "mcmc_nuts_fast", "mcmc_hmc"})
+
+#: Name of the sampled mass coordinate in the unbounded parameter dict.
+XI_MASS_KEY = "_xi_mass"
+
 PROFILE_MASS_BACKENDS = frozenset(
     {
         "nss",
@@ -1073,8 +1083,18 @@ def resolve_profile_mass_for_method(fitter: Fitter, method: str, requested) -> N
     is the constructor's ``profile_mass`` argument: an explicit ``True`` on an
     unsupported backend is an error, ``"auto"`` steps aside with a logged
     reason, ``False`` was never engaged.
+
+    Also sets the mass coordinate for this run: the gradient MCMC backends in
+    :data:`STANDARDIZED_MASS_BACKENDS` sample the mass in the standardized
+    coordinate (no post-hoc re-draw); every other profiled backend keeps the
+    marginal.
     """
-    if not getattr(fitter, "_profile_mass", False) or method in PROFILE_MASS_BACKENDS:
+    fitter._mass_coordinate = "marginal"
+    if not getattr(fitter, "_profile_mass", False):
+        return
+    if method in PROFILE_MASS_BACKENDS:
+        if method in STANDARDIZED_MASS_BACKENDS:
+            fitter._mass_coordinate = "standardized"
         return
     reason = (
         f"method={method!r} builds its objective from the model rather than the "
@@ -1844,6 +1864,83 @@ def build_profiled_loss_fn(fitter: Fitter):
     return loss_fn
 
 
+def build_standardized_mass_logdensity_fn(fitter: Fitter):
+    """Build ``logdensity(params_unbounded, data_args) -> scalar`` with the mass sampled as xi.
+
+    ``params_unbounded`` carries the other free parameters' standardized latents
+    and :data:`XI_MASS_KEY`. The mass terms come from
+    :func:`_standardized_mass_log_density` (exact, from the quadratic: the same
+    single forward evaluation the profiled loss makes, no quadrature); the
+    rest is :func:`build_profiled_loss_fn`'s prior, unchanged. The posterior it
+    targets is the profiled one with the mass restored: integrating over xi
+    gives back the marginal.
+    """
+    from tengri.inference.loss_functions import (
+        _unstandardize_parameters,
+        standardized_neg_log_prior,
+    )
+
+    spec = fitter.spec
+    free_names = fitter._free_names
+    fixed_values = fitter._fixed_values
+    stochastic = spec.stochastic
+    field_centering = float(getattr(spec, "field_centering", 1.0))
+    from tengri.components.stellar.sfh.young_fraction import young_fraction_prior_for_spec
+
+    young_fraction = young_fraction_prior_for_spec(spec)
+    model = fitter.model
+    mass_name = fitter._profile_mass_name
+    mass_prior = fitter._profile_mass_prior
+    ell_lo, ell_hi = fitter._profile_mass_bounds
+    data_type = fitter.data_type
+    use_components = bool(getattr(fitter, "use_components", False))
+    threaded_impl = _threaded_predict_impl(model, use_components)
+    line_schema = _line_flux_schema(fitter)
+
+    def logdensity(params_unbounded, data_args):
+        """log p(d | theta, xi) + log p(theta) + log p(ell(xi)) + log s(theta)."""
+        params = _unstandardize_parameters(
+            params_unbounded, spec, free_names, fixed_values, stochastic, data_args
+        )
+        A_ref, a_star, chi2_min, ell_ref = _profile_stats(
+            model,
+            mass_name,
+            params,
+            data_args["data"],
+            data_args["noise"],
+            presence=data_args.get("presence"),
+            data_type=data_type,
+            use_components=use_components,
+            jit_inputs=data_args.get("_jit_inputs"),
+            threaded_impl=threaded_impl,
+            line_flux_block=_block_for(
+                line_schema,
+                data_args.get("line_flux_obs"),
+                data_args.get("line_flux_err"),
+            ),
+        )
+        mass_terms = _standardized_mass_log_density(
+            A_ref,
+            a_star,
+            chi2_min,
+            ell_ref,
+            params_unbounded[XI_MASS_KEY],
+            mass_prior,
+            ell_lo,
+            ell_hi,
+        )
+        return mass_terms - standardized_neg_log_prior(
+            params_unbounded,
+            free_names,
+            stochastic=stochastic,
+            centering=field_centering,
+            psd_sigma_dex=(params.get("sfh_field_psd_sigma") if field_centering != 1.0 else None),
+            young_fraction=young_fraction,
+        )
+
+    return logdensity
+
+
 def build_profiled_loglikelihood_unbounded_fn(fitter: Fitter):
     """Build ``loglik(params_unbounded, data_args) -> scalar`` with mass profiled out.
 
@@ -2207,6 +2304,11 @@ def _reinsert_mass_fn(fitter: Fitter):
     use_components = bool(getattr(fitter, "use_components", False))
     chunk_size = _compute_reinsertion_chunk_size(fitter)
     line_schema = _line_flux_schema(fitter)
+    # Under the standardized coordinate the mass was sampled: each draw carries its
+    # xi in place of a PRNG key, and the map to ell is deterministic (no quadrature,
+    # no draw). The engine cache key carries ``_mass_coordinate``, so the two
+    # programs never share a cache slot.
+    standardized = getattr(fitter, "_mass_coordinate", "marginal") == "standardized"
 
     def _reinsert(
         samples_no_mass,
@@ -2253,6 +2355,10 @@ def _reinsert_mass_fn(fitter: Fitter):
                 use_components=use_components,
                 line_flux_block=_block_for(line_schema, line_obs, line_err),
             )
+            if standardized:
+                return _standardized_mass_ell(
+                    A_ref, a_star, ell_ref, key, mass_prior, ell_lo, ell_hi
+                )
             return _sample_log_mass(key, A_ref, a_star, ell_lo, ell_hi, mass_prior, ell_ref)
 
         # Log chunk width and whether chunking engaged at trace time (once per compiled shape,
@@ -2385,10 +2491,17 @@ def reinsert_profiled_mass(
     }
 
     if posterior.samples is not None:
-        samples_no_mass = {k: v for k, v in posterior.samples.items() if k != mass_name}
+        standardized = getattr(fitter, "_mass_coordinate", "marginal") == "standardized"
+        samples_no_mass = {
+            k: v for k, v in posterior.samples.items() if k not in (mass_name, XI_MASS_KEY)
+        }
         n_draws = next(iter(samples_no_mass.values())).shape[0]
-        mass_key = jax.random.fold_in(key, _PROFILE_MASS_SALT)
-        draw_keys = jax.random.split(mass_key, n_draws)
+        if standardized:
+            # The mass was sampled: each draw's own xi fixes its ell (#3879).
+            draw_keys = jnp.asarray(posterior.samples[XI_MASS_KEY])
+        else:
+            mass_key = jax.random.fold_in(key, _PROFILE_MASS_SALT)
+            draw_keys = jax.random.split(mass_key, n_draws)
         with _reinsertion_lock():
             ell_samples = _reinsert_mass_fn(fitter)(
                 samples_no_mass,
@@ -2405,7 +2518,10 @@ def reinsert_profiled_mass(
             # first reads the draws, outside the critical section.
             ell_samples = jax.block_until_ready(ell_samples)
 
-        posterior.samples = {**posterior.samples, mass_name: ell_samples}
+        posterior.samples = {
+            **{k: v for k, v in posterior.samples.items() if k != XI_MASS_KEY},
+            mass_name: ell_samples,
+        }
         posterior.params = {**posterior.params, mass_name: jnp.mean(ell_samples)}
     else:
         phys = assemble_eval_params(

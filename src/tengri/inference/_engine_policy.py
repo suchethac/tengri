@@ -279,6 +279,10 @@ ENGINE_POLICY: KeyPolicy = {
         "D-1 parameters (mass_profile.py); the free-name tuple also moves, but the "
         "flag is the honest input"
     ),
+    "_mass_coordinate": content(
+        "'standardized' samples the mass as xi in z = z*(theta) + s(theta) xi (D parameters, "
+        "#3879); 'marginal' integrates it out (D-1). Different log-density and position shape"
+    ),
     "_profile_mass_resolved": exclude("mirror of _profile_mass kept for diagnostics"),
     "_profile_mass_reason": exclude("diagnostic text explaining the resolved flag"),
     "_profile_mass_requested": exclude(
@@ -405,6 +409,7 @@ FINGERPRINT_POLICY: KeyPolicy = {
     "_user_likelihood": exclude(_STRUCTURE_REASON),
     "_calibration_marginalize": exclude(_STRUCTURE_REASON),
     "_profile_mass": exclude(_STRUCTURE_REASON),
+    "_mass_coordinate": exclude(_STRUCTURE_REASON),
     "_profile_mass_resolved": exclude(_STRUCTURE_REASON),
     "_profile_mass_reason": exclude(_STRUCTURE_REASON),
     "_profile_mass_requested": exclude(_STRUCTURE_REASON),

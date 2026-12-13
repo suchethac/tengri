@@ -4134,15 +4134,26 @@ class Fitter:
         if cache_key in per_model:
             return per_model[cache_key]
 
-        loss_fn = self._get_or_build_loss_fn()
+        if getattr(self, "_mass_coordinate", "marginal") == "standardized":
+            # Profiled mass sampled in the standardized coordinate (#3879): the
+            # MCMC density differs from the (negated) profiled loss MAP uses.
+            from tengri.inference.mass_profile import build_standardized_mass_logdensity_fn
 
-        def _build():
-            @jax.jit
-            def logdensity(params_u, data_args):
-                """Log posterior (negative loss) for MCMC."""
-                return -loss_fn(params_u, data_args)
+            std_logdensity = build_standardized_mass_logdensity_fn(self)
 
-            return logdensity
+            def _build():
+                return jax.jit(std_logdensity)
+
+        else:
+            loss_fn = self._get_or_build_loss_fn()
+
+            def _build():
+                @jax.jit
+                def logdensity(params_u, data_args):
+                    """Log posterior (negative loss) for MCMC."""
+                    return -loss_fn(params_u, data_args)
+
+                return logdensity
 
         logdensity = get_or_build_cached(self, "logdensity", _build)
         per_model[cache_key] = logdensity
@@ -4219,6 +4230,13 @@ class Fitter:
         # spec.get_fixed_values() or posterior.fixed_values for those.
         # This ensures that model.predict(posterior.params) never receives
         # an overridden Fixed key (#2296).
+        from tengri.inference.mass_profile import XI_MASS_KEY
+
+        if XI_MASS_KEY in params_unbounded:
+            # The sampled mass coordinate passes through raw: mapping it to ell needs
+            # the data, and this conversion is cached without it. finalize_profile_mass
+            # maps it, with the data as arguments (#3879).
+            params[XI_MASS_KEY] = params_unbounded[XI_MASS_KEY]
         if self.spec.stochastic and "psd_xi" in params_unbounded:
             # Publish under both names so the returned ``Posterior.params``
             # evaluates to the model that was actually fitted: ``psd_xi`` is the

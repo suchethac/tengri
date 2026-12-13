@@ -2240,6 +2240,12 @@ def _get_flat_logdensity(fitter, init_params):
     (not fitter) so that multiple Fitters with different data share
     the same compiled code.
     """
+    from tengri.inference.mass_profile import XI_MASS_KEY
+
+    if getattr(fitter, "_mass_coordinate", "marginal") == "standardized":
+        # The profiled mass is sampled (#3879); xi = 0 is its conditional mode.
+        dtype = jnp.result_type(*jax.tree_util.tree_leaves(init_params))
+        init_params = {**init_params, XI_MASS_KEY: jnp.zeros((), dtype)}
     cache_key = fitter._engine_cache_key()
     model = fitter.model
     cache = _model_cache_owner.get_or_compile_model(model).setdefault("flat_logdensity", {})
