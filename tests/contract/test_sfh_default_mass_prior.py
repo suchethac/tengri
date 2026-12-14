@@ -7,8 +7,12 @@ its posterior within 2 % of it, sampled or profiled alike. The owner raised it
 cannot silently keep an old edge.
 """
 
+import pytest
+
 from tengri.components.stellar.sfh.registry import LOG_TOTAL_MASS_PRIOR_RANGE, SFH_REGISTRY
 from tengri.parameters.priors import Uniform
+
+pytestmark = pytest.mark.contract
 
 
 def _mass_defaults():
