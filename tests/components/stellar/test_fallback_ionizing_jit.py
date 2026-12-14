@@ -122,6 +122,7 @@ def _tsnorm_params():
     }
 
 
+@pytest.mark.contract
 def test_call_time_ssp_with_truncated_wave_grid_is_refused(synthetic_ssp_wide):
     """A call-time SSP on a different wavelength grid must not reuse the build-time ionizing count.
 
@@ -152,6 +153,7 @@ def test_call_time_ssp_with_truncated_wave_grid_is_refused(synthetic_ssp_wide):
         comp.apply(state, _tsnorm_params(), ssp_data=truncated)
 
 
+@pytest.mark.contract
 def test_call_time_ssp_on_the_build_grid_is_accepted(synthetic_ssp_wide):
     """The same grid passed at call time runs and publishes the ionizing slice."""
     ssp = synthetic_ssp_wide
