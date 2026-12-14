@@ -762,12 +762,11 @@ exclude_patterns = [
     "_notebooks/**",
     # Not part of the published sidebar (content folded into index.md or omitted)
     "changelog.md",
-    # Spine notebooks not currently in the published sidebar (08 emission
-    # lines + 09 parameter sweeps were the "physics deep dives" section,
-    # dropped from the index in the 2026-05 polish pass).
-    "spine/08_emission_lines.ipynb",
+    # Spine notebook not currently in the published sidebar (09 parameter
+    # sweeps, from the "physics deep dives" section dropped in the 2026-05
+    # polish pass).
     "spine/09_parameter_sweeps.ipynb",
-    # ``spine/05_adding_a_model.ipynb`` was listed here. Unlike the two above it
+    # ``spine/05_adding_a_model.ipynb`` was listed here. Unlike the one above it
     # was also absent from ``SPINE_SLUGS`` in
     # ``scripts/sync_spine_notebooks_for_docs.py``, so nothing synced it and
     # ``tools/check_notebook_renders.py`` did not guard it -- a hand-copy of
@@ -777,11 +776,6 @@ exclude_patterns = [
     # alongside its source. The copy is deleted; the source is untouched. To
     # publish this page again, add its slug to ``SPINE_SLUGS`` and re-run the
     # sync -- which is how every other spine notebook gets here.
-    # Fitting-photometry spine notebook hidden from the published sidebar
-    # (2026-06): the quickstart already covers a full photometry fit +
-    # posterior, so this longer treatment is redundant. Inbound prose links
-    # in 04/06/07 now point at the quickstart instead.
-    "spine/05_fitting_photometry.ipynb",
     # The Guides section was hidden from the published sidebar in 2026-06. Two
     # of the original four are published again: ``method_selection.md`` (README
     # points at it) and ``known_limitations.md`` (a runtime warning in

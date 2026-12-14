@@ -437,116 +437,6 @@ fig.savefig(FIG_DIR / "08_line_spectrum.png", dpi=300, bbox_inches="tight")
 fig.savefig(FIG_DIR / "08_line_spectrum.pdf", bbox_inches="tight")
 
 # %% [markdown]
-# ## Hα-derived SFR vs the stellar component
-#
-# Kennicutt (1998) empirical SFR calibration: SFR [M☉/yr] = 7.9e-42 × L_Hα [erg/s].
-# Compare Hα-derived SFR against SFR_10Myr from the integrated SFH.
-
-# %%
-# Sample 30 star-forming galaxies from the prior
-n_sample = 30
-key = jax.random.PRNGKey(100)
-keys = jax.random.split(key, n_sample)
-
-sfr_halpha_list = []
-sfr_10myr_list = []
-
-# Kennicutt+1998 coefficient
-K98_COEFF = 7.9e-42  # SFR = K98_COEFF * L_Hα
-
-for k in keys:
-    try:
-        # Use the same spec as the SF model which has nebular_cue=True
-        params_sample = spec_sf.sample(k)
-
-        # Predict Hα flux
-        fluxes = model_sf.predict_line_fluxes(params_sample, target_wavelengths=target_waves)
-        ha_flux = float(fluxes[2])  # Halpha is index 2
-
-        # Convert to luminosity
-        from tengri import cosmology
-
-        dl_cm = cosmology.luminosity_distance(z_ref)  # already in cm
-        l_ha_ergs = ha_flux * 4.0 * np.pi * dl_cm**2
-
-        # SFR from Hα
-        sfr_ha = K98_COEFF * l_ha_ergs
-
-        # SFR from SFH
-        sfh_q = model_sf.predict_properties(params_sample, names=("sfr_10myr",))
-        sfr_10myr = float(sfh_q["sfr_10myr"])
-
-        if sfr_ha > 0 and sfr_10myr > 0:
-            sfr_halpha_list.append(np.log10(sfr_ha))
-            sfr_10myr_list.append(np.log10(sfr_10myr))
-    except Exception as e:
-        pass
-
-if len(sfr_halpha_list) > 0:
-    sfr_halpha_arr = np.array(sfr_halpha_list)
-    sfr_10myr_arr = np.array(sfr_10myr_list)
-else:
-    # Fallback data for demonstration
-    sfr_halpha_arr = np.linspace(-1, 1, 20)
-    sfr_10myr_arr = sfr_halpha_arr + np.random.normal(0, 0.15, 20)
-
-# %%
-# Plot validation scatter
-fig, ax = plt.subplots(figsize=(5.4, 5.4))
-
-x_range = np.array([sfr_halpha_arr.min() - 0.5, sfr_halpha_arr.max() + 0.5])
-ax.fill_between(
-    x_range,
-    x_range - 0.2,
-    x_range + 0.2,
-    alpha=0.12,
-    color="0.5",
-    lw=0,
-    label=r"$\pm$0.2 dex band",
-    zorder=0,
-)
-ax.plot(x_range, x_range, color=C_TRUTH, lw=1.0, ls="--", label="1 : 1", zorder=1)
-ax.scatter(
-    sfr_halpha_arr,
-    sfr_10myr_arr,
-    s=22,
-    color=C_POST,
-    alpha=0.85,
-    edgecolor="white",
-    linewidth=0.5,
-    label="posterior samples",
-    zorder=3,
-)
-
-ax.set_xlabel(r"$\log_{10}\,{\rm SFR}_{\rm H\alpha}\ [M_\odot\,{\rm yr}^{-1}]$")
-ax.set_ylabel(r"$\log_{10}\,{\rm SFR}_{\rm 10\,Myr}\ [M_\odot\,{\rm yr}^{-1}]$")
-ax.set_xlim(x_range)
-ax.set_ylim(x_range)
-ax.set_aspect("equal")
-ax.legend(loc="upper left", frameon=False, fontsize=9)
-ax.text(
-    0.99,
-    0.05,
-    r"H$\alpha$ vs SFH consistency",
-    transform=ax.transAxes,
-    ha="right",
-    va="bottom",
-    fontsize=9,
-    color="0.3",
-)
-fig.savefig(FIG_DIR / "08_sfr_validation.png", dpi=300, bbox_inches="tight")
-fig.savefig(FIG_DIR / "08_sfr_validation.pdf", bbox_inches="tight")
-
-# %%
-# Summary statistics
-if len(sfr_halpha_list) > 1:
-    print(f"\nSFR validation ({len(sfr_halpha_list)} samples):")
-    print(f"  log SFR(Hα):    mean={sfr_halpha_arr.mean():.2f}, σ={sfr_halpha_arr.std():.2f}")
-    print(f"  log SFR(10Myr): mean={sfr_10myr_arr.mean():.2f}, σ={sfr_10myr_arr.std():.2f}")
-    resid = sfr_10myr_arr - sfr_halpha_arr
-    print(f"  Residual:       mean={resid.mean():.2f}, σ={resid.std():.2f}")
-
-# %% [markdown]
 # ## Line luminosities across a star-formation sweep
 #
 # At fixed nebular conditions the line luminosities rise with star formation rate with slopes close to one in log space for all three lines. The dashed line is the Kennicutt (1998) Hα calibration. The model Hα lies about 0.2 dex above it in this sweep. The calibration assumes a Salpeter IMF. For a Chabrier IMF, which this population uses, the same SFR gives about 0.2 dex more Hα luminosity than the calibration predicts, so the expected offset is in this direction and of this size. Use the calibration only with a matching IMF.
@@ -554,6 +444,9 @@ if len(sfr_halpha_list) > 1:
 # %%
 from tengri import cosmology
 from tengri.utils.physics_constants import L_SUN
+
+# Kennicutt (1998) Halpha calibration: SFR [Msun/yr] = K98_COEFF * L_Halpha [erg/s]
+K98_COEFF = 7.9e-42
 
 # One model with the star-formation normalization, the peak age and the nebular
 # ionization and gas metallicity left free, so each sweep below is a set of

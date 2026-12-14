@@ -121,6 +121,7 @@ and [NOTICE](https://github.com/suchethac/tengri/blob/main/NOTICE).
    spine/02_sed_anatomy
    spine/03_discovering_the_menu
    spine/04_building_models
+   spine/08_emission_lines
    model_grammar_design
 
 .. toctree::
@@ -128,6 +129,7 @@ and [NOTICE](https://github.com/suchethac/tengri/blob/main/NOTICE).
    :maxdepth: 1
    :hidden:
 
+   spine/05_fitting_photometry
    spine/06_fitting_spectroscopy
    spine/07_joint_photo_spec
    spine/10_fastspecfit_joint_fit
