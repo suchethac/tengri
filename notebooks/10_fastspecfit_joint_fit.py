@@ -344,7 +344,7 @@ rmax = max(float(v) for v in posterior.rhat().values())
 n_divergent = posterior.diagnostics.get("n_divergent", 0)
 
 # R-hat cannot see a chain that never moved — it scores ~1.0 on one — so check the
-# draws directly, across every free parameter. Only the free ones: a Fixed
+# draws directly, across every free parameter (#1734). Only the free ones: a Fixed
 # parameter is legitimately constant and appears in `samples` with a single value,
 # so scanning all of `samples` would report a frozen chain on every healthy fit.
 _free = model_fast.spec.free_params
