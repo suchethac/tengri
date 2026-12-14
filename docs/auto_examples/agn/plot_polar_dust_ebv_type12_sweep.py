@@ -66,8 +66,8 @@ AGN = {
         "tau_skirtor": 7.0,
         # A per-param entry overrides the wildcard: a Distribution sets your
         # own prior; FREE frees the parameter with its registry default prior.
-        # #1980: sub-block params nest under their owner — cos_inc is a torus
-        # parameter, polar_ebv an atten one; writing them flat now raises.
+        # Sub-block params nest under their owner: cos_inc is a torus parameter,
+        # polar_ebv an attenuation one. A flat key for either raises an error.
         "cos_inc": tengri.Uniform(0.0, 1.0),
     },
     "nlr": {"type": "none", "all_params": tengri.Fixed(tengri.DEFAULT)},

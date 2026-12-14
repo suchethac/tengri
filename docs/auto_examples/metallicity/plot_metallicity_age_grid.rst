@@ -92,10 +92,10 @@ breaks (young stars are bluer).
                     "tau_bc": 0.0,
                     "tau_diff": 0.0,
                 },
-                # ``met_logzsol`` is overridden below (#2296: a params-dict key
-                # the spec declared Fixed is refused), so it must be free; no
-                # ``met=`` group was declared before, defaulting the whole group
-                # to ``Fixed(DEFAULT)``. Bounds cover the logz_grid.
+                # ``met_logzsol`` is overridden below, so it must be free. A params-dict
+                # key the spec declared Fixed is refused. An undeclared ``met=`` group
+                # defaults the whole group to ``Fixed(DEFAULT)``. Bounds cover the
+                # logz_grid.
                 met={"logzsol": tengri.Uniform(-2.0, 0.5)},
                 redshift=tengri.Fixed(0.0),
             )
@@ -155,6 +155,11 @@ breaks (young stars are bluer).
 
     fig.tight_layout()
     plt.savefig("plot_metallicity_age_grid.png", dpi=150, bbox_inches="tight")
+
+
+.. rst-class:: sphx-glr-timing
+
+   **Total running time of the script:** (0 minutes 6.749 seconds)
 
 
 .. _sphx_glr_download_auto_examples_metallicity_plot_metallicity_age_grid.py:

@@ -55,6 +55,8 @@ References
  .. code-block:: none
 
     Building shared AGN model (polar_ebv and cos_inc FREE)...
+    /tengri/src/tengri/components/stellar/component.py:4631: ZeroSFHWarning: Star formation history forms no stellar mass inside the support [0, age(z)] for this parameter draw: a declared 10**log_total_mass cannot be rescaled onto a history that is identically zero. Bound the offending parameter relation (e.g. for delayed_bq, keep age_bq_gyr at or below age_main_gyr) or the redshift.
+      w = self._csp_weights(b, params, ssp)
     /tengri/examples/agn/plot_polar_dust_ebv_type12_sweep.py:143: UserWarning: This figure includes Axes that are not compatible with tight_layout, so results might be incorrect.
       fig.tight_layout()
     Saved: plot_polar_dust_ebv_type12_sweep.png
@@ -113,8 +115,8 @@ References
             "tau_skirtor": 7.0,
             # A per-param entry overrides the wildcard: a Distribution sets your
             # own prior; FREE frees the parameter with its registry default prior.
-            # #1980: sub-block params nest under their owner — cos_inc is a torus
-            # parameter, polar_ebv an atten one; writing them flat now raises.
+            # Sub-block params nest under their owner: cos_inc is a torus parameter,
+            # polar_ebv an attenuation one. A flat key for either raises an error.
             "cos_inc": tengri.Uniform(0.0, 1.0),
         },
         "nlr": {"type": "none", "all_params": tengri.Fixed(tengri.DEFAULT)},
@@ -194,7 +196,7 @@ References
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 14.020 seconds)
+   **Total running time of the script:** (0 minutes 22.294 seconds)
 
 
 .. _sphx_glr_download_auto_examples_agn_plot_polar_dust_ebv_type12_sweep.py:

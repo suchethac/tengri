@@ -50,8 +50,6 @@ Reference: Conroy+2013.
     To keep them fixed and silence this warning, say so explicitly:
       met={'all_params': Fixed(DEFAULT), ...}
       model_zt = tengri.SEDModel.build(
-    /tengri/src/tengri/forward/sed_model.py:13820: YoungTopMetallicityWarning: met_logzsol reaches Z = 0.1197 (its upper bound, Z = 0.0600, plus 3 x the metallicity-scatter upper bound of 0.1 dex that the scatter kernel spans), above Z = 0.0497, where the metallicity weights start to use the Z = 0.0600 node of this SSP grid (its highest complete node is Z = 0.0400). The Z = 0.0600 node has no stars above ~12 Msun for log10(age/yr) <= 7.15: FSPS ISOCHRONES/PARSEC/isoc_z0.0600.dat: Mini capped at 12.01 Msun for every log age 5.50-7.15 (343 rows at 5.50; isoc_z0.0200.dat reaches 300 Msun); the PARSEC massive-star tracks stop at Z = 0.04 (Chen et al. 2015, MNRAS 452, 1068). The metallicity is therefore held at Z = 0.0400 for log10(age/yr) <= 7.15, and the top node's weight rises linearly with log age to 1 at 7.20; older populations use the top node unchanged. To use a MIST [Z/H] = +0.5 node (FSPS zlegend Z = 0.0449) at young ages instead, load the grid with top_z='mist': tengri.load_ssp(<name>, top_z='mist') or load_ssp_data(<path>, top_z='mist'). That node has MIST isochrones, so between Z = 0.0400 and 0.0449 the young population switches isochrone physics, not only metallicity.
-      return cls(
 
 
 
@@ -108,7 +106,7 @@ Reference: Conroy+2013.
     # lookup clips onto it silently. Simulations reach primordial metallicity at
     # early times as a matter of course, so this clip is the ordinary case — done
     # here explicitly, because from_histories refuses an off-grid history by default
-    # rather than let the clamp happen out of sight (#1677).
+    # rather than let the clamp happen out of sight.
     grid_lo = float(np.min(ssp.ssp_lgmet)) - LOG10_ZSUN
     grid_hi = float(np.max(ssp.ssp_lgmet)) - LOG10_ZSUN
     logzsol_clipped = np.clip(logzsol, grid_lo, grid_hi)
@@ -242,7 +240,7 @@ Reference: Conroy+2013.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 17.123 seconds)
+   **Total running time of the script:** (0 minutes 18.378 seconds)
 
 
 .. _sphx_glr_download_auto_examples_usecases_plot_usecase_simulation_seds.py:

@@ -41,10 +41,18 @@ parameter. A mismatch (>1e-3) indicates a non-differentiable operation.
 
  .. code-block:: none
 
-    /tengri/src/tengri/forward/sed_model.py:10607: WildcardPartialFreeWarning: 'all_params: FREE' freed 2 of 3 parameters in group 'dust_attenuation'. These have no declared prior, only Fixed defaults, so they stay pinned:
+    /tengri/src/tengri/forward/sed_model.py:14763: WildcardPartialFreeWarning: 'all_params: FREE' freed 2 of 3 parameters in group 'dust_attenuation'. These have no declared prior, only Fixed defaults, so they stay pinned:
       dust_f_obscuration
     The fit will run with that physics held constant. Pass explicit priors for the ones you meant to vary, e.g. dust_attenuation={'dust_f_obscuration': Uniform(lo, hi)}, or filter WildcardPartialFreeWarning if this is deliberate.
-      spec = parse_groups(**groups)
+      spec = parse_groups(ssp_data=ssp_data, **groups)
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.787 Gyr old at redshift 0. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.787 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
+    /tengri/examples/advanced/plot_diag_gradient_finite_difference.py:101: RuntimeWarning: divide by zero encountered in log10
+      log_rel_errors = np.array([np.log10(rel_errors[p]) for p in free_param_names])
+    /tengri/.venv/lib/python3.12/site-packages/matplotlib/transforms.py:2496: RuntimeWarning: invalid value encountered in dot
+      return Affine2D(np.dot(self._b.get_affine().get_matrix(),
+    /tengri/.venv/lib/python3.12/site-packages/matplotlib/transforms.py:2496: RuntimeWarning: invalid value encountered in dot
+      return Affine2D(np.dot(self._b.get_affine().get_matrix(),
 
 
 
@@ -72,8 +80,8 @@ parameter. A mismatch (>1e-3) indicates a non-differentiable operation.
 
     # Build model with multiple free parameters (DPL SFH, two-component dust) at a
     # free redshift. Nebular is held fixed: every Cue parameter carries a Fixed
-    # registry default, so the ``FREE`` this line used to request never freed any of
-    # them — the gradient check has always run with nebular pinned, and now says so.
+    # registry default, so a FREE request on a Cue parameter frees none of them.
+    # The gradient check therefore runs with nebular pinned.
     ssp = tengri.load_ssp("fsps_prsc_miles_chabrier")
     obs = tengri.Observation(
         photometry=tengri.Photometry.from_names(["sdss_u", "sdss_g", "sdss_r", "sdss_i"]),
@@ -91,9 +99,9 @@ parameter. A mismatch (>1e-3) indicates a non-differentiable operation.
         dust_emission={"type": "dale2014", "all_params": tengri.Fixed(tengri.DEFAULT)},
         neb={"type": "cue", "all_params": tengri.Fixed(tengri.DEFAULT)},
         # ``met_logzsol`` is perturbed below (line ~60) to build an off-target
-        # ``p_ref``, so it must be free (#2296): a params-dict key the spec
-        # declared Fixed is refused, and an omitted ``met=`` group defaults
-        # every metallicity parameter to ``Fixed(DEFAULT)``. Bounds match the
+        # ``p_ref``, so it must be free. A params-dict key the spec declared Fixed
+        # is refused, and an omitted ``met=`` group defaults every metallicity
+        # parameter to ``Fixed(DEFAULT)``. Bounds match the
         # clip range the perturbation already uses.
         met={"logzsol": tengri.Uniform(-2.0, 0.2)},
         redshift=tengri.FREE,
@@ -161,7 +169,7 @@ parameter. A mismatch (>1e-3) indicates a non-differentiable operation.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 6.561 seconds)
+   **Total running time of the script:** (0 minutes 15.802 seconds)
 
 
 .. _sphx_glr_download_auto_examples_advanced_plot_diag_gradient_finite_difference.py:
