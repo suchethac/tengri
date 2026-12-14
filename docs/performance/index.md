@@ -10,13 +10,15 @@ the single entry point is [Health check & dispatcher](#health-check-and-dispatch
 
 These timings use the README quickstart's fit calls on the model it builds: SDSS *ugriz* at fixed z = 0.05, DPL star-formation history, single-screen Calzetti dust, nebular emission from the SSP grid, `approx=WavePrecomp()`, and 6 free parameters, run on an idle AMD Ryzen 9 5900X desktop CPU under Linux with JAX 0.12.1 in 64-bit mode.
 
-| Step | First call | Later calls |
+| Step | First call | Each further galaxy |
 |---|---:|---:|
 | Build model and fitter | 0.9 s | — |
 | One forward evaluation (jitted) | — | 0.17 ms |
-| `fitter.run("map")` | 0.9 s | 0.12 s |
-| `fitter.run("laplace")` | 5.8 s | 0.27 s |
-| `fitter.run("mcmc_hmc")` (default, 60,000 gradient evaluations) | 14 s | 8.2 s |
+| `fitter.run("map")` | 0.9 s | 0.20 s |
+| `fitter.run("laplace")` | 3.4 s | 0.28 s |
+| `fitter.run("mcmc_hmc")` (default, 60,000 gradient evaluations) | 13 s | 12.3 s |
+
+"Each further galaxy" is the median over five mock galaxies drawn across the prior (dust optical depth 0.1 to 3.8, log stellar mass 7.6 to 12.4); the spread is under 5% for each method.
 
 "First call" includes JIT compilation. With JAX's on-disk compilation cache empty (a fresh install), the first calls take longer, typically under a minute for the default sampler.
 
