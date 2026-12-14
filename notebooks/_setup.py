@@ -62,7 +62,7 @@ FIG_DIR.mkdir(parents=True, exist_ok=True)
 HMC_VALIDATED = dict(
     method="mcmc_hmc",
     n_warmup=1000,
-    n_samples=1200,
+    n_samples=600,
     n_leapfrog_steps=20,
     n_chains=4,
     precondition=True,
