@@ -339,7 +339,10 @@ def test_nuts_raises_on_sampling_collapse_after_healthy_warmup(
 
     def patched_vmap_chains(_init, _scan, **kwargs):
         vmap_chains_called.append((kwargs["n_chains"], kwargs["n_iter"], kwargs["n_burnin"]))
-        positions, divergent_real, *rest = original_vmap_chains(_init, _scan, **kwargs)
+        # Block path: returns (outputs, burnin_outputs), with the per-draw arrays
+        # nested in outputs as (positions, divergent, expansions, n_leapfrog, energy).
+        outputs, burnin_outputs = original_vmap_chains(_init, _scan, **kwargs)
+        positions, divergent_real, *rest = outputs
         # For multi-chain test: kill the first chain (indices 0 to n_samples-1 after
         # burnin is discarded). The reshape logic validates chain-major layout.
         n_samples = kwargs["n_iter"] - kwargs["n_burnin"]
@@ -355,7 +358,7 @@ def test_nuts_raises_on_sampling_collapse_after_healthy_warmup(
             divergent_patched = divergent_patched.at[n_second_start:n_second_end].set(True)
         else:
             divergent_patched = jnp.ones_like(divergent_real, dtype=bool)
-        return positions, divergent_patched, *rest
+        return (positions, divergent_patched, *rest), burnin_outputs
 
     monkeypatch.setattr(nuts_backend, "sample_chain", patched_chain_scan)
     monkeypatch.setattr(nuts_backend, "_vmap_chains", patched_vmap_chains)

@@ -1223,12 +1223,15 @@ class NebularSEDComponent(TemplateThreading):
         # Cue/CloudyGrid nebular emission was silently dropped from
         # ``predict_spectrum`` under ``approx=SpectrumPrecomp()`` (lines
         # vanished). BakedIn nebular is carried by ``stellar_spec_lnu_precomp``.
+        # Build mode (Cue keep_age_axis): the spectrum family and the stellar total take the
+        # age sum, so they keep their (n_wave,) shape; only ``sed_nebular`` keeps the per-age axis.
+        neb_total = nebular_sed.sum(axis=0) if jnp.ndim(nebular_sed) > 1 else nebular_sed
         spec_eff = state.derived.get("spec_eff_waves")
         if spec_eff is not None:
             from tengri.observation.spectrum import lattice_cell_lnu
 
             derived_overrides["nebular_spec_lnu_precomp"] = lattice_cell_lnu(
-                spec_eff, state.wave, nebular_sed
+                spec_eff, state.wave, neb_total
             )
 
         # Issue #301: ``neb_fesc`` is the fraction of LyC photons that
@@ -1444,9 +1447,6 @@ class NebularSEDComponent(TemplateThreading):
             # bracket-cell conventions.
             derived_overrides["log_L_lyc"] = log_L_lyc
 
-        # Build mode (Cue keep_age_axis): the stellar total takes the age sum, so it keeps
-        # its (n_wave,) shape; only ``sed_nebular`` above keeps the per-age axis.
-        neb_total = nebular_sed.sum(axis=0) if jnp.ndim(nebular_sed) > 1 else nebular_sed
         return state.with_(
             sed_intrinsic=(sed_intrinsic + neb_total) if sed_intrinsic is not None else neb_total,
             derived=state.derived.with_(**derived_overrides),

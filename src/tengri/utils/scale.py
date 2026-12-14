@@ -162,7 +162,7 @@ def representable_denominator(value: float) -> float:
 
 @jax.custom_jvp
 def centroid_ratio(prod, sub, fallback):
-    """Return ``prod / sub`` where ``sub > 0``, else ``fallback``.
+    """Return ``prod / sub`` where both are positive, else ``fallback``.
 
     The tangent divides once by ``sub`` and never squares it: JAX's quotient rule forms
     ``sub**2``, which underflows to zero for a subnormal float32 ``sub`` and turns the
@@ -171,19 +171,24 @@ def centroid_ratio(prod, sub, fallback):
     Parameters
     ----------
     prod, sub, fallback : array_like
-        Numerator, denominator and the value where ``sub`` is not positive.
+        Numerator, denominator and the value where either is not positive. A
+        flux-weighted wavelength numerator is positive exactly where its flux
+        is, so a non-positive ``prod`` with positive ``sub`` (reconstruction
+        noise on a chunk carrying no flux, e.g. an X-ray band below the SED
+        grid) has no centroid and takes the fallback, not ``0 / sub = 0``.
 
     Returns
     -------
     ndarray
-        Forward value identical to ``jnp.where(sub > 0, prod / sub, fallback)``.
+        Forward value identical to
+        ``jnp.where((sub > 0) & (prod > 0), prod / sub, fallback)``.
 
     Notes
     -----
     **JIT/grad-safe**: yes. The tangent is ``(dprod - lam*dsub)/sub`` with ``lam`` the primal
     ratio, so its transpose is ``lam_bar/sub`` and ``-lam*lam_bar/sub``.
     """
-    positive = sub > 0
+    positive = (sub > 0) & (prod > 0)
     return jnp.where(positive, prod / jnp.where(positive, sub, 1.0), fallback)
 
 
@@ -191,7 +196,7 @@ def centroid_ratio(prod, sub, fallback):
 def _centroid_ratio_jvp(primals, tangents):
     prod, sub, fallback = primals
     dprod, dsub, dfallback = tangents
-    positive = sub > 0
+    positive = (sub > 0) & (prod > 0)
     safe = jnp.where(positive, sub, 1.0)
     lam = jnp.where(positive, prod / safe, fallback)
     dlam = jnp.where(positive, (dprod - lam * dsub) / safe, dfallback)

@@ -113,7 +113,7 @@ from tengri._cache_keys import KeyPolicy, content, exclude, shape
 
 #: Bump whenever the engine-key derivation changes, or an existing row's
 #: MODE changes. See the module docstring for the full rule.
-ENGINE_VERSION = 2  # 2026-09-12: _profile_mass joined the engine key
+ENGINE_VERSION = 3  # 2026-12-13: _model_store (the model property's backing field) excluded
 
 #: Bump whenever the fingerprint derivation changes, or an existing row's
 #: MODE changes.
@@ -185,6 +185,9 @@ ENGINE_POLICY: KeyPolicy = {
         "(_model_cache_owner.get_or_compile_model(model)), and Fitter.compile_signature() "
         "additionally pairs model.compile_signature() alongside this key -- re-including it "
         "here would need a bespoke hook and add no coverage"
+    ),
+    "_model_store": exclude(
+        "storage backing for the model property; same model structure as model"
     ),
     "_pre_approx_model": exclude(
         "the pre-approx twin, kept only for the #1671 bias advisory in run(); its "
@@ -378,6 +381,7 @@ FINGERPRINT_POLICY: KeyPolicy = {
     "_native_vi_nonlinear_engine": exclude(_MEMO_REASON),
     "_lut_bias_checked": exclude(_MEMO_REASON),
     "model": exclude("structure (kept by the model's own compile_signature(), not either ledger)"),
+    "_model_store": exclude(_STRUCTURE_REASON),
     "_pre_approx_model": exclude(_STRUCTURE_REASON),
     "_data_args": exclude(_STRUCTURE_REASON),
     "_fixed_values": exclude(_STRUCTURE_REASON),
