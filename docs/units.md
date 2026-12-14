@@ -235,7 +235,7 @@ tengri.list_filter_conventions()
 # [2 results — filter_convention]
 ```
 
-Like every other `list_*` verb it returns a `_RegistryTable` (unified across the `list_*` verbs), not a dict. Index it by position or go through its helpers: `.names()` for the bare names, or `.to_dict("name")` if you want the mapping this page used to show.
+Like every other `list_*` verb it returns a `_RegistryTable` (unified across the `list_*` verbs), not a dict. Index it by position or go through its helpers: `.names()` for the bare names, or `.to_dict("name")` for a dict-style mapping.
 
 The convention is chosen once, on the observation (`Photometry(..., convention=...)`).
 Every band integral reads it from one `tengri.utils.band_projection.BandSpec`, which carries the

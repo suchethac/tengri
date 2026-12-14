@@ -36,8 +36,21 @@ km/s — above that the two lines merge into the wing of Hα.
    :class: sphx-glr-single-img
 
 
+.. rst-class:: sphx-glr-script-out
+
+ .. code-block:: none
+
+    /tengri/examples/spectroscopy/plot_velocity_offset_lines.py:75: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.090 Gyr old at redshift 0.05. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.090 Gyr (e.g. MIST) to remove the approximation.
+      model = tengri.SEDModel(param_spec, ssp, observation=obs)
+    /tengri/src/tengri/forward/sed_model.py:4188: UserWarning: 800/800 (100.0%) spectral pixels have instrument resolution narrower than SSP library 'fsps_prsc_miles_chabrier''s own LSF at z=0.05: sigma_inst^2 - sigma_lib^2 is clamped to zero there (no broadening applied) rather than raising, which under-broadens the model in that unresolvable regime (#2518). Use a coarser instrument resolution or a library with finer native resolution at these wavelengths.
+      self._init_instrument(spec, observation)
 
 
+
+
+
+
+|
 
 .. code-block:: Python
 
@@ -76,9 +89,9 @@ km/s — above that the two lines merge into the wing of Hα.
     # nested-dict-grammar key of its own -- unlike redshift/met_logzsol it is
     # reachable through neither a top-level ``SEDModel.build(...)`` kwarg nor any
     # group's wildcard, only through the flat ``Parameters`` escape hatch. It is
-    # swept below (#2296: a params-dict key the spec declared Fixed is refused),
-    # so build the spec via ``parse_groups`` as ``.build()`` would internally,
-    # then free it explicitly with ``merge_observation_params`` before
+    # swept below, so it must be free: a params-dict key the spec declared Fixed
+    # is refused. Build the spec via ``parse_groups`` as ``.build()`` would
+    # internally, then free it explicitly with ``merge_observation_params`` before
     # constructing the model. Declared bounds are capped at the parameter's own
     # physical constraint (sigma_v_kms in [0, 2000] km/s); SIGMA_GRID's 5000 km/s
     # point is a direct value override at predict time, not bounded by the prior.
@@ -147,7 +160,7 @@ km/s — above that the two lines merge into the wing of Hα.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 4.557 seconds)
+   **Total running time of the script:** (0 minutes 6.200 seconds)
 
 
 .. _sphx_glr_download_auto_examples_spectroscopy_plot_velocity_offset_lines.py:

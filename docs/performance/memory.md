@@ -101,7 +101,7 @@ limit was unreachable in exactly the condition it existed to catch.
 Detect with the system-level triggers; sum-RSS is a backstop, and RSS is
 still the right thing to *rank* victims by.
 
-**`SWAP_MAX_GB` used to default to 0 (disabled), and that is why the guard sat quiet through the 2026-08-10 incident.** The reasoning for disabling it was wrong: it claimed macOS never shrinks the swap file. Across that incident swap went 8.47 → 43.23 → 8.47 GB, reclaiming 35 GB within minutes of the pressure clearing. The "chronic 20+ GB baseline" recorded earlier was not a baseline. It was the opening hours of the same thrash.
+**Keep the swap guard enabled.** On macOS, swap can grow and shrink by tens of GB within minutes of memory pressure, so a swap threshold should stay active. A swap reading taken during pressure does not indicate a stable baseline.
 
 The real trap is a swap threshold set *near* the working baseline
 (~8.5 GB here), which fires forever. Keeping it well above baseline, and

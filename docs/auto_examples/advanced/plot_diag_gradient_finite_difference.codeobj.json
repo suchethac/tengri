@@ -1443,7 +1443,7 @@
    "is_explicit": false,
    "module": "builtins",
    "module_short": "builtins",
-   "name": "str"
+   "name": "NoneType"
   }
  ]
 }

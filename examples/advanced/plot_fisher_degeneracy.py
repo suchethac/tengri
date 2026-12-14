@@ -35,11 +35,10 @@ warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
 ssp = tengri.load_ssp()
 
 # No cache_dir: tengri resolves each curve across its own data directories, so
-# an example works from any working directory. This used to guess with a
-# four-deep relative walk ending in a bare "data/filters" -- the literal #1486
-# removed from the library for creating a stray cache beside whatever directory
-# the caller started in. Its first candidate also selected the ten-curve copy
-# that #1857 deleted, in preference to the 249 in data/filters/.
+# an example works from any working directory. The lookup does not guess with a
+# four-deep relative walk ending in a bare "data/filters" path, because that
+# creates a stray cache beside whatever directory the caller started in. It also
+# does not pick a partial copy of the filter set over the full set in data/filters/.
 FILTER_SETS = {
     "SDSS (5)": ["sdss_u", "sdss_g", "sdss_r", "sdss_i", "sdss_z"],
     "+ NIR (8)": [

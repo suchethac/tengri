@@ -66,8 +66,8 @@ fig, ax = plt.subplots(figsize=(6.6, 7.6))
 # Build the SED model ONCE; the diffuse-screen optical depth ``dust_tau_diff``
 # is declared FREE (not Fixed), so the E(B-V) sweep only ever names that one
 # key in a fresh params dict and re-runs the (already-compiled) forward pass.
-# A params dict may not carry a Fixed key at all (#2296) -- including to
-# re-pin it per loop iteration -- so sweeping a parameter this way requires
+# A params dict may not carry a Fixed key at all, including to re-pin it per
+# loop iteration, so sweeping a parameter this way requires
 # building it free. Rebuilding the full stellar+dust model inside the loop
 # would recompile the SSP pipeline on every iteration and accumulate XLA
 # buffers — the gallery-OOM anti-pattern.

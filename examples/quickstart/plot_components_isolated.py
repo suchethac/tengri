@@ -49,7 +49,7 @@ DUST_ON = {
 }
 # dale2014_cigale: the "+ radio" run composes this dust block with the
 # radio component, and plain dale2014 embeds its own SF radio continuum —
-# the pair is refused at build as a double-count (#1970). The stripped
+# the pair is refused at build as a double-count. The stripped
 # template also keeps the "+ dust" curve honest in the radio band: dust
 # alone contributes nothing there.
 DUST_EMISSION = {"type": "dale2014_cigale", "all_params": tengri.Fixed(tengri.DEFAULT)}
