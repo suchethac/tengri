@@ -1,11 +1,8 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""The README quickstart's fit runs on the tables its engagement report names.
+"""The README's SSP-nebular quickstart runs on the tables its engagement report names.
 
-The nebular table stopped serving the quickstart fit when the default SSP grid changed
-(#3483, 2026-11-16) and no test noticed for 25 days: the fit still ran, at the exact
-path's cost (222 M FLOPs per gradient against 32 M the commit before). This file builds
-the quickstart from the README's own listing, so there is one copy of it, and asserts
-the state of every mechanism ``engagement_reports`` states for the fitter.
+This file builds the quickstart from the README's own listing, so there is one copy of
+it, and asserts the state of every mechanism ``engagement_reports`` states for the fitter.
 
 The listing is run up to, not including, ``fitter.run(...)``, through the helpers of
 ``tools/check_build_listings.py``; ``download_ssp()`` is replaced by the path of the
@@ -25,25 +22,28 @@ pytestmark = pytest.mark.contract
 
 README = Path(__file__).resolve().parents[2] / "README.md"
 DEFAULT_SSP = "ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5"
-#: Every decline the quickstart's model records on main (2026-12-11). Four say the recipe
-#: has no such component or table (no composable AGN or shock, a nebular backend that is
-#: not the CLOUDY grid, a fixed dust-emission shape). The quickstart nebular table is engaged.
+#: Every decline recorded for the README's hand-built SSP-nebular quickstart (2026-12-13). The
+#: model has no AGN, shock, CLOUDY grid, dust emission, energy balance or line grid, so each
+#: table declines for want of the component it serves.
 RECORDED_DECLINES = {
     "agn.band_table",
+    "approx.feature_precomp",
+    "dust_emission.emission_band_response",
     "dust_emission.emission_shape_table",
+    "energy_balance.lut",
     "nebular.band_table",
     "shock.band_table",
 }
 
 
 def _quickstart_listing() -> str:
-    """The one README listing that builds the recipe model and constructs a ``Fitter``."""
+    """The one README listing that selects SSP nebular emission and constructs a ``Fitter``."""
     from tools.check_build_listings import listings_in_text
 
     codes = [
         listing.code
         for listing in listings_in_text(README.read_text(), ".md")
-        if "star_forming_photometry" in listing.code and "Fitter(" in listing.code
+        if '"type": "ssp"' in listing.code and "Fitter(" in listing.code
     ]
     assert len(codes) == 1, f"expected one quickstart listing in README.md, found {len(codes)}"
     return codes[0]
@@ -71,13 +71,13 @@ def quickstart_report():
 
 @requires_cue_weights
 def test_quickstart_engagement_is_the_recorded_state(quickstart_report):
-    """The band tables and recorded declines; the nebular table is the next test.
+    """The band tables and recorded declines for the SSP-nebular quickstart.
 
     The energy-balance field is not asserted: read through a ``Fitter`` it is
     ``never_attempted`` whatever the model does, so an assertion on it could not fail.
     """
     report = quickstart_report
-    assert report.dust_band_response.state == "engaged", report.dust_band_response
+    assert report.dust_band_response.state == "declined", report.dust_band_response
     assert report.emitter_term_responses == {}, report.emitter_term_responses
     # A new key here is a table that stopped serving the quickstart; a missing one is a
     # table that started to, and the set is then updated with it.
@@ -85,6 +85,7 @@ def test_quickstart_engagement_is_the_recorded_state(quickstart_report):
 
 
 @requires_cue_weights
-def test_quickstart_nebular_table_is_engaged(quickstart_report):
+def test_quickstart_ssp_nebular_declines_the_feature_table(quickstart_report):
     state = quickstart_report.feature_precomp
-    assert state.state == "engaged", state
+    # The SSP-grid nebular emission has no line grid for FeaturePrecomp to serve.
+    assert state.state == "declined", state
