@@ -6,11 +6,31 @@ Headline numbers (last full run August 2026) and how to reproduce them live unde
 [`bench/scripts/benchmark_*.py`](https://github.com/suchethac/tengri/tree/main/bench/scripts);
 the single entry point is [Health check & dispatcher](#health-check-and-dispatcher).
 
+## Quickstart timings (Linux, December 2026)
+
+These timings use the README quickstart's fit calls on the model it builds: SDSS *ugriz* at fixed z = 0.05, DPL star-formation history, single-screen Calzetti dust, nebular emission from the SSP grid, `approx=WavePrecomp()`, and 6 free parameters, run on an idle AMD Ryzen 9 5900X desktop CPU under Linux with JAX 0.12.1 in 64-bit mode.
+
+| Step | First call | Each further galaxy |
+|---|---:|---:|
+| Build model and fitter | 0.9 s | — |
+| One forward evaluation (jitted) | — | 0.17 ms |
+| `fitter.run("map")` | 0.9 s | 0.20 s |
+| `fitter.run("laplace")` | 3.4 s | 0.28 s |
+| `fitter.run("mcmc_hmc")` (default, 60,000 gradient evaluations) | 13 s | 12.3 s |
+
+"Each further galaxy" is the median over five mock galaxies drawn across the prior (dust optical depth 0.1 to 3.8, log stellar mass 7.6 to 12.4); the spread is under 5% for each method.
+
+"First call" includes JIT compilation. With JAX's on-disk compilation cache empty (a fresh install), the first calls take longer, typically under a minute for the default sampler.
+
+Per gradient evaluation the model costs about 1.2 MFLOP, and one forward evaluation about 0.5 MFLOP (`python tools/check_lint_ratchet.py quickstart` reproduces the counts).
+
 ```{warning}
 Numbers below were measured August 2026 on JAX 0.11 / Apple M-series and may predate recent changes. Re-run the relevant script before citing in papers or PRs. Dates and full results: [`bench/reports/`](https://github.com/suchethac/tengri/tree/main/bench/reports).
 ```
 
-## Headline numbers (Apple M-series CPU, x64, JAX 0.11, last run August 2026)
+The spine quickstart notebook builds the same model and prints its own timings for a multi-start MAP and the four-chain NUTS sampler.
+
+## Forward-model benchmarks (Apple M-series CPU, JAX 0.11, August 2026)
 
 Forward photometric prediction on SDSS *ugriz* at z = 0.1, 5 bands,
 running on a single CPU core (DPL parametric SFH, D=6):
@@ -34,7 +54,7 @@ The forward path is fixed at `SEDModel` construction:
 
 ### AGN dense integrators: where precompute does not help
 
-WavePrecomp delivers no speedup (K&D 3-zone: **1.0×**, SKIRTOR torus: **0.9×**) because these AGN components require dense integration of the full-resolution SED per call. They skip the band-projection fast branch in `components/_band_projection.py` (#1022), so every band integral must be computed by dense quadrature on the full wavelength grid. The precompute LUT lookup cost drowns any savings, so when AGN-dominated models are slow, the precompute does not help. Use exact mode, or trim AGN complexity to composable (disc+torus) or analytic (QSOgen) variants, which do benefit from precompute (2–2.1×).
+WavePrecomp delivers no speedup (K&D 3-zone: **1.0×**, SKIRTOR torus: **0.9×**) because these AGN components require dense integration of the full-resolution SED per call. They skip the band-projection fast branch in `components/_band_projection.py`, so every band integral must be computed by dense quadrature on the full wavelength grid. The precompute LUT lookup cost drowns any savings, so when AGN-dominated models are slow, the precompute does not help. Use exact mode, or trim AGN complexity to composable (disc+torus) or analytic (QSOgen) variants, which do benefit from precompute (2–2.1×).
 
 Inference backends on a 7-parameter mock fit (compile + sample wall):
 
@@ -137,7 +157,7 @@ tracks which scripts are due for a re-run.
   and `notebooks/nvidia_cuda.py`. Nothing needs changing to run on CUDA, and
   float64 results are bit-comparable with the CPU. The GPU is a *width* instrument. On one galaxy, the CPU wins by 33× (forward) and 13× (gradient), and a single MAP fit by 8.8×. The crossover is between 128 and 512 galaxies; at 2048 the GPU leads by 4.3× (forward) to 14.7× (gradient, float32). Because tengri's forward model runs at ~0.12 FLOP/byte, the card waits on memory and dispatch, not arithmetic. Consumer GeForce cards run float64 at 1/64 rate, which puts this GPU below this CPU on dense float64 arithmetic.
 - Apple's own `jax-metal` (0.1.1, 2024-10) is not viable against this JAX version, so CPU is the reference platform here. Set `JAX_PLATFORMS=cpu` explicitly. For the Apple GPU, the community `jax-mps` plugin is the supported path. See `notebooks/apple_mps.py` for the install recipe and measured throughput, and `bench/scripts/benchmark_float32_mps_parity.py` for the float32 accuracy check.
-- **Pure float32** (`JAX_ENABLE_X64=0` before Python starts) is supported end-to-end as of 2026-09 (#1206). The full panchromatic model and the default photometry plus emission-line fit converge to the float64 optimum to ~1e-5 on CPU and CUDA, and to ~4e-5 on Apple GPU via `jax-mps`. This is a *memory* knob, not a clock: 2.02× galaxies per GiB at batch 8192 on the fitting path, 1.25× at 2048, nothing at one galaxy. See `docs/dev/float32-tier-b-boundary.md` for measurements and the acceptance criterion.
+- **Pure float32** (`JAX_ENABLE_X64=0` before Python starts) is supported end-to-end. The full panchromatic model and the default photometry plus emission-line fit converge to the float64 optimum to ~1e-5 on CPU and CUDA, and to ~4e-5 on Apple GPU via `jax-mps`. This is a *memory* knob, not a clock: 2.02× galaxies per GiB at batch 8192 on the fitting path, 1.25× at 2048, nothing at one galaxy. See `docs/dev/float32-tier-b-boundary.md` for measurements and the acceptance criterion.
 - **Memory:** D = 7 smooth fits ~100 MB; D = 137 stochastic ~1.5 GB. NUTS warmup with `dense_mass_matrix=True` peaks 3–6× steady state and can hit 20+ GB on D ≥ 8 with `dense_basis` SFHs. Multi-fit notebooks need `dense_mass_matrix=False`. See [Memory expectations](memory.md).
 
 ## When numbers look wrong

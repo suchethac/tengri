@@ -37,8 +37,8 @@ model = tengri.SEDModel.build(
         "trunc": 3.0,
     },
     # ``dust_tau_bc``/``dust_tau_diff`` are zeroed below to build the
-    # "no dust" comparison SED (#2296: a params-dict key the spec declared
-    # Fixed is refused), so both must be free; bounds comfortably contain
+    # "no dust" comparison SED. A params-dict key the spec declared Fixed is
+    # refused, so both must be free; bounds comfortably contain
     # both the 1.0/0.5 baseline and the 0.0 comparison point.
     dust_attenuation={
         "type": "two_component",
@@ -51,8 +51,8 @@ model = tengri.SEDModel.build(
 )
 
 params = dict(model.spec.sample(jax.random.PRNGKey(0)))
-# dust_tau_bc/dust_tau_diff are now free (see build() above, #2296), so pin
-# them explicitly to the figure's documented baseline (1.0 / 0.5) rather than
+# dust_tau_bc/dust_tau_diff are free (see build() above), so pin them
+# explicitly to the figure's documented baseline (1.0 / 0.5) rather than
 # leaving them at whatever spec.sample() drew.
 params = {**params, "dust_tau_bc": jnp.array(1.0), "dust_tau_diff": jnp.array(0.5)}
 sed_total = np.array(model.predict(params).rest_sed())

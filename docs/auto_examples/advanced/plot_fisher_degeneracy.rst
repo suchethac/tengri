@@ -33,7 +33,7 @@ predictions w.r.t. parameters and C^{-1} is the inverse noise covariance.
 Reference: Fisher Information Matrix in parameter estimation; see
 Conroy 2013 (ARA&A, 51, 393) for SED fitting context.
 
-.. GENERATED FROM PYTHON SOURCE LINES 17-188
+.. GENERATED FROM PYTHON SOURCE LINES 17-187
 
 
 
@@ -69,11 +69,10 @@ Conroy 2013 (ARA&A, 51, 393) for SED fitting context.
     ssp = tengri.load_ssp()
 
     # No cache_dir: tengri resolves each curve across its own data directories, so
-    # an example works from any working directory. This used to guess with a
-    # four-deep relative walk ending in a bare "data/filters" -- the literal #1486
-    # removed from the library for creating a stray cache beside whatever directory
-    # the caller started in. Its first candidate also selected the ten-curve copy
-    # that #1857 deleted, in preference to the 249 in data/filters/.
+    # an example works from any working directory. The lookup does not guess with a
+    # four-deep relative walk ending in a bare "data/filters" path, because that
+    # creates a stray cache beside whatever directory the caller started in. It also
+    # does not pick a partial copy of the filter set over the full set in data/filters/.
     FILTER_SETS = {
         "SDSS (5)": ["sdss_u", "sdss_g", "sdss_r", "sdss_i", "sdss_z"],
         "+ NIR (8)": [
@@ -223,7 +222,7 @@ Conroy 2013 (ARA&A, 51, 393) for SED fitting context.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 26.984 seconds)
+   **Total running time of the script:** (0 minutes 14.120 seconds)
 
 
 .. _sphx_glr_download_auto_examples_advanced_plot_fisher_degeneracy.py:

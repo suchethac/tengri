@@ -1748,7 +1748,7 @@ _LINES_PROPERTIES = {
         doc=(
             "CIV 1549 line luminosity, NaN with a warning on cue's legacy "
             "128-line subset (full_catalog=false), where no catalog line "
-            "falls within tolerance of this wavelength (#2239)"
+            "falls within tolerance of this wavelength"
         ),
         fn=_civ_1549_fn,
     ),

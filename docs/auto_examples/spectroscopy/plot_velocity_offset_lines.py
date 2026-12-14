@@ -42,9 +42,9 @@ obs = tengri.Observation(spectroscopy=spec)
 # nested-dict-grammar key of its own -- unlike redshift/met_logzsol it is
 # reachable through neither a top-level ``SEDModel.build(...)`` kwarg nor any
 # group's wildcard, only through the flat ``Parameters`` escape hatch. It is
-# swept below (#2296: a params-dict key the spec declared Fixed is refused),
-# so build the spec via ``parse_groups`` as ``.build()`` would internally,
-# then free it explicitly with ``merge_observation_params`` before
+# swept below, so it must be free: a params-dict key the spec declared Fixed
+# is refused. Build the spec via ``parse_groups`` as ``.build()`` would
+# internally, then free it explicitly with ``merge_observation_params`` before
 # constructing the model. Declared bounds are capped at the parameter's own
 # physical constraint (sigma_v_kms in [0, 2000] km/s); SIGMA_GRID's 5000 km/s
 # point is a direct value override at predict time, not bounded by the prior.

@@ -75,9 +75,9 @@ of higher-velocity stellar populations.
     # nested-dict-grammar key of its own -- unlike redshift/met_logzsol it is
     # reachable through neither a top-level ``SEDModel.build(...)`` kwarg nor any
     # group's wildcard, only through the flat ``Parameters`` escape hatch. It is
-    # swept below (#2296: a params-dict key the spec declared Fixed is refused),
-    # so build the spec via ``parse_groups`` as ``.build()`` would internally,
-    # then free it explicitly with ``merge_observation_params`` before
+    # swept below, so it must be free: a params-dict key the spec declared Fixed
+    # is refused. Build the spec via ``parse_groups`` as ``.build()`` would
+    # internally, then free it explicitly with ``merge_observation_params`` before
     # constructing the model. Bounds pad the 50-400 km/s sweep.
     spec = tengri.parse_groups(
         sfh={
@@ -135,6 +135,11 @@ of higher-velocity stellar populations.
 
     fig.tight_layout()
     plt.savefig("plot_velocity_dispersion_sweep.png", dpi=150, bbox_inches="tight")
+
+
+.. rst-class:: sphx-glr-timing
+
+   **Total running time of the script:** (0 minutes 3.282 seconds)
 
 
 .. _sphx_glr_download_auto_examples_spectroscopy_plot_velocity_dispersion_sweep.py:

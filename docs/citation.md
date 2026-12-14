@@ -124,7 +124,7 @@ the forward model, and listed oldest first within each group.
 - PARSEC: stellar evolution isochrones. Bressan et al. (2012),
   [arXiv:1208.4498](https://arxiv.org/abs/1208.4498).
 - [python-fsps](https://github.com/dfm/python-fsps): the Python interface
-  used to generate the SSP grids. Foreman-Mackey et al. (2014),
+  generating the SSP grids. Foreman-Mackey et al. (2014),
   [doi:10.5281/zenodo.12157](https://doi.org/10.5281/zenodo.12157).
 - Circumstellar AGB dust-shell SEDs in FSPS (`add_agb_dust_model`).
   Villaume et al. (2015),
