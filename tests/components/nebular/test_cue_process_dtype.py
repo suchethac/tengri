@@ -117,7 +117,8 @@ _CI_JAX = re.search(r"^jax==(\S+)$", _CI_CONSTRAINTS.read_text(), re.MULTILINE).
 #: with #3253, and the digest it replaced was recorded on macOS at jax 0.11.1, so it never held
 #: in CI. An exact digest holds only at one platform and JAX version; the reference bounds above
 #: cover everywhere else. Checked only on Linux at the pinned version; a stale pin fails.
-_CI_LINUX_SPEC_JAX = "0.12.0"
+_CI_LINUX_SPEC_JAX = "0.12.1"
+#: Re-pinned 2026-12-13 on suchetha-fractal (Linux x86-64, jax 0.12.1), owner ruling: Linux only.
 #: Re-pinned 2026-11-15 (#3538) with the reference, both recorded by
 #: ``fixtures/make_cue_x64_off_reference.py`` on CI Linux at jax 0.12.0, main 0d6a253ed. Three
 #: runners on two CPU models (AMD EPYC 9V45 and 7763) printed this digest, and a 10-runner
@@ -126,7 +127,7 @@ _CI_LINUX_SPEC_JAX = "0.12.0"
 #: the previous pin: #3529 (exact velocity line profiles) by 1.68e-5 of peak on 67 of 1500
 #: pixels, and #3528 (monotone PCHIP read of the SSP tables) by 8.2e-5 of peak on every pixel.
 #: Previous digest 9fbf05710951089e9ccb0e862c6de925c04a5fa706d00d8ea76da274246e2289.
-_CI_LINUX_SPEC_SHA256 = "4c64dd19067508546752324c04e939dbc801ffd0d1b8bdc458356f6f0dc37671"
+_CI_LINUX_SPEC_SHA256 = "2aa9a60f5264733117107c1dbd2e21239189289e05824576a909ca0074a54fbe"
 
 
 def _build(ssp, *, neb: str = "cue"):
