@@ -604,7 +604,7 @@ fig.savefig(FIG_DIR / "02_anatomy_moneyshot.png", dpi=300, bbox_inches="tight")
 # %% [markdown]
 # ## Which component dominates where
 #
-# The stacked areas give each component's share of the summed rest-frame L_nu at every wavelength. The filter transmissions above show which bands sample each regime. The attenuated stellar continuum sets the ultraviolet through near-infrared, the dust emission takes over in the far-infrared, and the nebular continuum and lines appear in the optical and near-infrared. The X-ray component dominates below about 0.01 µm, the AGN disc takes over in the extreme ultraviolet, and the AGN adds a bump at 5 to 10 µm. The radio component dominates beyond about 1 cm. The GALEX and SDSS bands sample almost entirely stellar light, while the Herschel bands sample dust emission. The shares are computed from the component sum, which matches the total model L_nu to round-off.
+# The stacked areas give each component's share of the summed rest-frame L_nu at every wavelength. The filter transmissions above show which bands sample each regime. The attenuated stellar continuum sets the ultraviolet through near-infrared, the dust emission takes over in the far-infrared, and the nebular continuum and lines appear in the optical and near-infrared. The X-ray component dominates below about 0.01 μm, the AGN disc takes over in the extreme ultraviolet, and the AGN adds a bump at 5 to 10 μm. The radio component dominates beyond about 1 cm. The GALEX and SDSS bands sample almost entirely stellar light, while the Herschel bands sample dust emission. The shares are computed from the component sum, which matches the total model L_nu to round-off.
 
 # %%
 from tengri.analysis.plotting import plot_filter_curves
@@ -663,7 +663,7 @@ fig.savefig(FIG_DIR / "02_anatomy_fractions.png", dpi=300, bbox_inches="tight")
 # %% [markdown]
 # ## The same galaxy at several redshifts
 #
-# Each curve is one galaxy observed at a different redshift, normalized to its own peak so that the shapes can be compared. The dotted line marks Lyman alpha at each redshift, and the IGM transmission below shows how the Lyman forest removes flux blueward of it. At z = 0.5 the IGM is negligible above about 0.2 um, while at z = 6 nearly all of the flux shortward of about 0.8 µm is absorbed. A band on the blue side of Lyman alpha loses most of its flux, so the filter set determines which redshift range the bluest bands can constrain.
+# Each curve is one galaxy observed at a different redshift, normalized to its own peak so that the shapes can be compared. The dotted line marks Lyman alpha at each redshift, and the IGM transmission below shows how the Lyman forest removes flux blueward of it. At z = 0.5 the IGM is negligible above about 0.2 μm, while at z = 6 nearly all of the flux shortward of about 0.8 μm is absorbed. A band on the blue side of Lyman alpha loses most of its flux, so the filter set determines which redshift range the bluest bands can constrain.
 
 # %%
 Z_SHOW = [0.5, 2.0, 4.0, 6.0]

@@ -549,7 +549,7 @@ if len(sfr_halpha_list) > 1:
 # %% [markdown]
 # ## Line luminosities across a star-formation sweep
 #
-# At fixed nebular conditions the line luminosities rise with star formation rate with slopes close to one in log space for all three lines. The dashed line is the Kennicutt (1998) H-alpha calibration. The model H-alpha lies about 0.2 dex above it in this sweep. The calibration assumes a Salpeter IMF. For a Chabrier IMF, which this population uses, the same SFR gives about 0.2 dex more H-alpha luminosity than the calibration predicts, so the expected offset is in this direction and of this size. Use the calibration only with a matching IMF.
+# At fixed nebular conditions the line luminosities rise with star formation rate with slopes close to one in log space for all three lines. The dashed line is the Kennicutt (1998) Hα calibration. The model Hα lies about 0.2 dex above it in this sweep. The calibration assumes a Salpeter IMF. For a Chabrier IMF, which this population uses, the same SFR gives about 0.2 dex more Hα luminosity than the calibration predicts, so the expected offset is in this direction and of this size. Use the calibration only with a matching IMF.
 
 # %%
 from tengri import cosmology
@@ -635,7 +635,7 @@ fig.savefig(FIG_DIR / "08_line_vs_sfr.png", dpi=300, bbox_inches="tight")
 # %% [markdown]
 # ## Equivalent width against specific SFR and age
 #
-# The H-alpha equivalent width grows with specific SFR and falls as the star formation peak moves into the past. The points are colored by the peak time as a fraction of the cosmic age. The continuum is the median of the total rest-frame L_nu in line-free windows on either side of H-alpha, so it includes the dust-attenuated stellar and nebular continuum, and the line itself is excluded.
+# The Hα equivalent width grows with specific SFR and falls as the star formation peak moves into the past. The points are colored by the peak time as a fraction of the cosmic age. The continuum is the median of the total rest-frame L_nu in line-free windows on either side of Hα, so it includes the dust-attenuated stellar and nebular continuum, and the line itself is excluded.
 
 # %%
 C_ANG = 2.998e18  # speed of light [Angstrom/s]
@@ -677,7 +677,7 @@ fig.savefig(FIG_DIR / "08_ew_halpha.png", dpi=300, bbox_inches="tight")
 # %% [markdown]
 # ## Line ratios across ionization parameter and gas metallicity
 #
-# Each panel is a grid of forward models with the gas-phase ionization parameter and metallicity on the axes, and dust switched off so that the trends are intrinsic to the nebula. [O III]/H-beta rises with the ionization parameter and falls at high gas metallicity. [N II]/H-alpha falls with the ionization parameter and rises with metallicity. Together these two ratios move a galaxy across the BPT plane of the figure above, so that plane reflects the ionization state and metallicity of the gas as well as the source of the ionizing photons.
+# Each panel is a grid of forward models with the gas-phase ionization parameter and metallicity on the axes, and dust switched off so that the trends are intrinsic to the nebula. [O III]/Hβ rises with the ionization parameter and falls at high gas metallicity. [N II]/Hα falls with the ionization parameter and rises with metallicity. Together these two ratios move a galaxy across the BPT plane of the figure above, so that plane reflects the ionization state and metallicity of the gas as well as the source of the ionizing photons.
 
 # %%
 LOGU_GRID = np.linspace(-3.5, -1.0, 6)
