@@ -211,9 +211,9 @@ def run(model, data, label):
     )
 
     # R-hat cannot see a chain that never moved: with zero within- and
-    # between-chain variance it scores ~1.0 and reads as converged. So check
-    # the draws themselves, and raise rather than warn — a dead fit must not
-    # be able to reach the published page.
+    # between-chain variance it scores ~1.0 and reads as converged (#1437,
+    # #1734). So check the draws themselves, and raise rather than warn — a
+    # dead fit must not be able to reach the published page.
     n_draw = HMC_VALIDATED["n_samples"]
     stuck = [
         p
