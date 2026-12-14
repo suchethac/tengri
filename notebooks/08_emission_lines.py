@@ -546,6 +546,168 @@ if len(sfr_halpha_list) > 1:
     resid = sfr_10myr_arr - sfr_halpha_arr
     print(f"  Residual:       mean={resid.mean():.2f}, σ={resid.std():.2f}")
 
+# %% [markdown]
+# ## Line luminosities across a star-formation sweep
+#
+# At fixed nebular conditions the line luminosities rise with star formation rate with slopes close to one in log space for all three lines. The dashed line is the Kennicutt (1998) Hα calibration. The model Hα lies about 0.2 dex above it in this sweep. The calibration assumes a Salpeter IMF. For a Chabrier IMF, which this population uses, the same SFR gives about 0.2 dex more Hα luminosity than the calibration predicts, so the expected offset is in this direction and of this size. Use the calibration only with a matching IMF.
+
+# %%
+from tengri import cosmology
+from tengri.utils.physics_constants import L_SUN
+
+# One model with the star-formation normalization, the peak age and the nebular
+# ionization and gas metallicity left free, so each sweep below is a set of
+# parameter overrides on the same build.
+SWEEP_KW = dict(
+    mean_sfh_type="tsnorm",
+    sfh_tsnorm_log_total_mass=Uniform(9.5, 10.5),
+    sfh_tsnorm_peak_lbt_frac=Uniform(0.02, 0.4),
+    sfh_tsnorm_width_gyr=Fixed(1.0),
+    sfh_tsnorm_skew=Fixed(0.1),
+    sfh_tsnorm_trunc=Fixed(13.8),
+    met_logzsol=Fixed(-0.3),
+    dust_tau_bc=Fixed(0.3),
+    dust_tau_diff=Fixed(0.2),
+    dust_slope=Fixed(-0.7),
+    neb_logU=Uniform(-3.5, -1.0),
+    neb_logZ_gas=Uniform(-1.0, 0.5),
+    nebular_cue=True,
+    redshift=Fixed(z_ref),
+)
+spec_sweep = Parameters(**SWEEP_KW)
+model_sweep = SEDModel(spec_sweep, ssp_data, observation=obs)
+p_sweep = spec_sweep.sample(jax.random.PRNGKey(7))
+
+# Rest-frame vacuum wavelengths [Angstrom]: H-alpha, [OIII] 5007, and the two [OII] doublet lines.
+LINE_TARGETS = np.array([6564.61, 5007.24, 3726.03, 3728.82])
+
+
+def line_luminosities(p):
+    """Return L_Halpha, L_[OIII] 5007 and L_[OII] 3726+3729 [erg/s] for one parameter set.
+
+    The fluxes are the dust-reddened observed values of predict_line_fluxes, converted
+    to luminosity with the luminosity distance at z_ref. The [OII] doublet is summed.
+    """
+    flux = np.asarray(model_sweep.predict_line_fluxes(p, target_wavelengths=LINE_TARGETS))
+    lum = flux * 4.0 * np.pi * float(cosmology.luminosity_distance(z_ref)) ** 2
+    return lum[0], lum[1], lum[2] + lum[3]
+
+
+LOGM_GRID = np.linspace(9.5, 10.5, 6)
+sfr_s, l_ha_s, l_oiii_s, l_oii_s = [], [], [], []
+for logm in LOGM_GRID:
+    p = {**p_sweep, "sfh_tsnorm_log_total_mass": float(logm)}
+    sfr_s.append(float(model_sweep.predict_properties(p, names=("sfr_10myr",))["sfr_10myr"]))
+    lha, loiii, loii = line_luminosities(p)
+    l_ha_s.append(lha)
+    l_oiii_s.append(loiii)
+    l_oii_s.append(loii)
+sfr_s, l_ha_s, l_oiii_s, l_oii_s = map(np.asarray, (sfr_s, l_ha_s, l_oiii_s, l_oii_s))
+
+fig, ax = plt.subplots(figsize=(6.6, 5.2))
+ax.plot(
+    np.log10(sfr_s), np.log10(l_ha_s), "o-", color="#c3372a", lw=1.4, ms=5,
+    label=r"H$\alpha$ 6565",
+)
+ax.plot(
+    np.log10(sfr_s), np.log10(l_oiii_s), "s-", color="#3aa653", lw=1.4, ms=5,
+    label=r"[O III] 5007",
+)
+ax.plot(
+    np.log10(sfr_s), np.log10(l_oii_s), "^-", color="#3a76d9", lw=1.4, ms=5,
+    label=r"[O II] 3727 doublet",
+)
+x_line = np.log10(sfr_s)
+ax.plot(
+    x_line,
+    x_line - np.log10(K98_COEFF),
+    color="0.25",
+    ls="--",
+    lw=1.0,
+    label=r"Kennicutt+98 $L_{\rm H\alpha}=\mathrm{SFR}/7.9\times10^{-42}$",
+)
+ax.set_xlabel(r"$\log_{10}\,{\rm SFR}_{\rm 10\,Myr}\ [M_\odot\,{\rm yr}^{-1}]$")
+ax.set_ylabel(r"$\log_{10}\,L_{\rm line}\ [{\rm erg\,s^{-1}}]$")
+ax.set_title("Line luminosity vs star formation rate")
+ax.legend(frameon=False, fontsize=9, loc="upper left")
+fig.savefig(FIG_DIR / "08_line_vs_sfr.png", dpi=300, bbox_inches="tight")
+
+# %% [markdown]
+# ## Equivalent width against specific SFR and age
+#
+# The Hα equivalent width grows with specific SFR and falls as the star formation peak moves into the past. The points are colored by the peak time as a fraction of the cosmic age. The continuum is the median of the total rest-frame L_nu in line-free windows on either side of Hα, so it includes the dust-attenuated stellar and nebular continuum, and the line itself is excluded.
+
+# %%
+C_ANG = 2.998e18  # speed of light [Angstrom/s]
+LAM_HA = 6564.61  # rest-frame vacuum wavelength [Angstrom]
+AGE_FRAC_GRID = np.array([0.01, 0.025, 0.05, 0.08, 0.15, 0.25, 0.35])  # peak lookback / cosmic age
+
+ssfr, ew_ha, ages = [], [], []
+for frac in AGE_FRAC_GRID:
+    p = {**p_sweep, "sfh_tsnorm_peak_lbt_frac": float(frac), "sfh_tsnorm_log_total_mass": 10.0}
+    props = model_sweep.predict_properties(p, names=("sfr_10myr", "stellar_mass"))
+    pred = model_sweep.predict(p)
+    lha, _, _ = line_luminosities(p)
+    # Continuum at H-alpha, L_nu [erg/s/Hz]: median of line-free side bands. The nebular
+    # continuum grid carries the H-alpha line itself in about one pixel, so interpolating
+    # at the line center would return the line, not the continuum.
+    wr = np.asarray(pred.wave_rest)
+    lnu_rest = np.asarray(pred.rest_sed())
+    side = ((wr > 6400.0) & (wr < 6500.0)) | ((wr > 6620.0) & (wr < 6680.0))
+    l_nu_cont = float(np.median(lnu_rest[side]))
+    # Rest-frame EW [Angstrom] = L_line / L_lambda(continuum), with L_lambda = L_nu c / lambda^2.
+    ew_ha.append(lha * LAM_HA**2 / (C_ANG * l_nu_cont))
+    ssfr.append(float(props["sfr_10myr"]) / float(props["stellar_mass"]))
+    ages.append(float(frac))
+ssfr, ew_ha, ages = map(np.asarray, (ssfr, ew_ha, ages))
+
+fig, ax = plt.subplots(figsize=(6.8, 5.0))
+sc = ax.scatter(
+    np.log10(ssfr), ew_ha, c=ages, cmap="viridis", s=60, edgecolor="white", lw=0.6, zorder=3
+)
+ax.plot(np.log10(ssfr), ew_ha, color="0.6", lw=0.8, zorder=2)
+cb = fig.colorbar(sc, ax=ax)
+cb.set_label(r"peak lookback time / cosmic age  [dimensionless]")
+ax.set_xlabel(r"$\log_{10}\,{\rm sSFR}_{\rm 10\,Myr}\ [{\rm yr}^{-1}]$")
+ax.set_ylabel(r"rest-frame EW(H$\alpha$)  [$\AA$]")
+ax.set_yscale("log")
+ax.set_title("H-alpha equivalent width")
+fig.savefig(FIG_DIR / "08_ew_halpha.png", dpi=300, bbox_inches="tight")
+
+# %% [markdown]
+# ## Line ratios across ionization parameter and gas metallicity
+#
+# Each panel is a grid of forward models with the gas-phase ionization parameter and metallicity on the axes, and dust switched off so that the trends are intrinsic to the nebula. [O III]/Hβ rises with the ionization parameter and falls at high gas metallicity. [N II]/Hα falls with the ionization parameter and rises with metallicity. Together these two ratios move a galaxy across the BPT plane of the figure above, so that plane reflects the ionization state and metallicity of the gas as well as the source of the ionizing photons.
+
+# %%
+LOGU_GRID = np.linspace(-3.5, -1.0, 6)
+LOGZ_GRID = np.linspace(-1.0, 0.5, 4)
+RATIO_TARGETS = np.array([4861.33, 5007.24, 6564.61, 6584.47])  # Hbeta, [OIII], Halpha, [NII]
+ox_ratio = np.full((LOGZ_GRID.size, LOGU_GRID.size), np.nan)
+nii_ratio = np.full_like(ox_ratio, np.nan)
+for iz, logz in enumerate(LOGZ_GRID):
+    for iu, logu in enumerate(LOGU_GRID):
+        p = {**p_sweep, "neb_logU": float(logu), "neb_logZ_gas": float(logz)}
+        fl = np.asarray(
+            model_sweep.predict_line_fluxes(p, target_wavelengths=RATIO_TARGETS, redden=False)
+        )
+        hb, oiii, ha, nii = fl
+        ox_ratio[iz, iu] = np.log10(oiii / hb)
+        nii_ratio[iz, iu] = np.log10(nii / ha)
+
+fig, axes = plt.subplots(1, 2, figsize=(11, 4.4), constrained_layout=True)
+for ax, grid, label, cmap_name in [
+    (axes[0], ox_ratio, r"$\log_{10}([\mathrm{O\,III}]\,5007/{\rm H}\beta)$  [dimensionless]", "magma"),
+    (axes[1], nii_ratio, r"$\log_{10}([\mathrm{N\,II}]\,6584/{\rm H}\alpha)$  [dimensionless]", "viridis"),
+]:
+    mesh = ax.pcolormesh(LOGU_GRID, LOGZ_GRID, grid, shading="nearest", cmap=cmap_name)
+    cb = fig.colorbar(mesh, ax=ax)
+    cb.set_label(label)
+    ax.set_xlabel(r"ionization parameter $\log_{10} U$  [dimensionless]")
+    ax.set_ylabel(r"gas metallicity $\log_{10}(Z_{\rm gas}/Z_\odot)$  [dex]")
+    ax.set_title(label)
+fig.savefig(FIG_DIR / "08_ratios_ionization_metallicity.png", dpi=300, bbox_inches="tight")
+
 # %%
 print("Emission Lines & BPT: Summary")
 print("Cue backend: discrete line fluxes, AGN ionization, metallicity-dependent widths")

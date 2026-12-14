@@ -35,6 +35,7 @@ from _setup import FIG_DIR, quiet
 quiet()
 
 import gc
+import os
 import resource
 import sys
 import time
@@ -42,6 +43,7 @@ import warnings
 
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.ticker import LogLocator, NullFormatter, ScalarFormatter
 
 import jax
 
@@ -59,9 +61,11 @@ from tengri import (
     WavePrecomp,
 )
 from tengri.utils.cosmology import age_at_z
+from tengri.utils.magnitudes import fnu_to_ab_mag
 
 plot.setup_style()
 print(f"JAX backend: {jax.devices()[0].platform}   x64: {jax.config.jax_enable_x64}")
+C_POST = "#3a76d9"
 
 # %% [markdown]
 # ## 1. The model
@@ -245,6 +249,136 @@ axes[2].set(
 fig.colorbar(sc, ax=axes[2], label=r"log M$_\star$")
 fig.tight_layout()
 fig.savefig(FIG_DIR / "12_in_out.png", dpi=140)
+plt.show()
+
+# %% [markdown]
+# ### The population on the main sequence and in color-mass
+#
+# The same simulated population, now read as a galaxy survey would read it. Left: the
+# star-forming main sequence, the relation between stellar mass and the SFR averaged over
+# the last 100 Myr, with the running median. Right: the color-mass diagram, with the
+# observed-frame SDSS $g - r$ color from the photometry above. Both panels are colored by
+# specific SFR. The snapshot here is a random stand-in, so its color distribution carries no
+# mass trend; the figure checks the pipeline. Replace the snapshot with your own histories
+# before reading any trend into it.
+
+# %%
+mass = props["stellar_mass"]
+sfr100 = props["sfr_100myr"]
+ssfr = props["ssfr"]
+log_m = np.log10(mass)
+mag_g = np.asarray(fnu_to_ab_mag(flux[:, BANDS.index("sdss_g")]))
+mag_r = np.asarray(fnu_to_ab_mag(flux[:, BANDS.index("sdss_r")]))
+g_minus_r = mag_g - mag_r
+
+ok_sfr = (sfr100 > 0) & (ssfr > 0) & np.isfinite(log_m)
+ok_col = ok_sfr & np.isfinite(g_minus_r)
+bins = np.arange(8.5, 11.76, 0.25)
+centers = 0.5 * (bins[1:] + bins[:-1])
+
+
+def binned_median(x, y):
+    """Median of y in bins of x (bins from the enclosing cell), NaN where a bin is empty."""
+    idx = np.digitize(x, bins) - 1
+    return np.array(
+        [np.median(y[idx == i]) if np.any(idx == i) else np.nan for i in range(len(centers))]
+    )
+
+
+fig, (a_ms, a_cm) = plt.subplots(1, 2, figsize=(11.6, 4.6))
+sc_ms = a_ms.scatter(
+    log_m[ok_sfr], np.log10(sfr100[ok_sfr]), c=np.log10(ssfr[ok_sfr]), cmap="viridis",
+    s=10, lw=0, alpha=0.85,
+)
+a_ms.plot(centers, binned_median(log_m[ok_sfr], np.log10(sfr100[ok_sfr])), "-", color="0.15",
+          lw=1.6, label="running median")
+a_ms.legend(frameon=False, fontsize=8, loc="lower right")
+a_ms.set(
+    xlabel=r"log $M_\star$  [$M_\odot$]",
+    ylabel=r"log SFR$_{100\,\rm Myr}$  [$M_\odot$/yr]",
+    title="Star-forming main sequence",
+)
+
+sc_cm = a_cm.scatter(
+    log_m[ok_col], g_minus_r[ok_col], c=np.log10(ssfr[ok_col]), cmap="viridis", s=10, lw=0,
+    alpha=0.85,
+)
+a_cm.plot(centers, binned_median(log_m[ok_col], g_minus_r[ok_col]), "-", color="0.15", lw=1.6,
+          label="running median")
+a_cm.legend(frameon=False, fontsize=8, loc="lower right")
+a_cm.set(
+    xlabel=r"log $M_\star$  [$M_\odot$]",
+    ylabel="SDSS $g - r$  [AB mag]",
+    title="Color-mass diagram",
+)
+fig.colorbar(sc_cm, ax=a_cm, label=r"log sSFR  [1/yr]")
+fig.suptitle(f"Simulated population at z = {Z_OBS} (N = {len(mass)})", fontsize=10)
+fig.tight_layout()
+fig.savefig(FIG_DIR / "12_sfms_colormass.png", dpi=300, bbox_inches="tight")
+plt.show()
+
+# %% [markdown]
+# ### Emission-line diagnostics of the population
+#
+# Two standard diagnostic diagrams built from the line fluxes the model returns. Left:
+# [N II]/H$\alpha$ against [O III]/H$\beta$ (BPT), with the Kauffmann et al. (2003) and
+# Kewley et al. (2001) demarcations. Right: [S II]/H$\alpha$ against [O III]/H$\beta$, with
+# the Kewley et al. (2001) line. Points are colored by stellar mass. Only galaxies with all
+# five lines positive are plotted. The baked-in nebular grid fixes the gas-phase metallicity
+# and ionization parameter, so the line ratios barely change across this population and the
+# points fall on one narrow stripe. These panels show that the line fluxes are wired into the
+# diagnostics. They do not describe the population yet; that needs a live nebular backend, or
+# a simulation whose gas properties vary.
+
+# %%
+ha, hb = lines["Halpha"], lines["Hbeta"]
+nii, oiii, sii = lines["NII_6584"], lines["OIII_5007"], lines["SII_6717"]
+good = (ha > 0) & (hb > 0) & (nii > 0) & (oiii > 0) & (sii > 0)
+x_nii = np.log10(nii[good] / ha[good])
+x_sii = np.log10(sii[good] / ha[good])
+y_oiii = np.log10(oiii[good] / hb[good])
+
+
+def demarcation(x, x_split, a, b, c):
+    """y = a / (x - x_split) + b, shown only for x below x_split."""
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.where(x < x_split, a / (x - x_split) + b, np.nan)
+
+
+x_k = np.linspace(-1.6, 0.0, 400)
+x_w = np.linspace(-1.6, 0.9, 400)
+x_s = np.linspace(-1.6, 0.25, 400)
+
+fig, (a_bpt, a_sii) = plt.subplots(1, 2, figsize=(11.6, 4.8))
+sc_b = a_bpt.scatter(x_nii, y_oiii, c=log_m[good], cmap="plasma", s=12, lw=0, alpha=0.85)
+a_bpt.plot(x_k, demarcation(x_k, 0.05, 0.61, 1.3, 0), "-", color="0.15", lw=1.2,
+           label="Kauffmann+03")
+a_bpt.plot(x_w, demarcation(x_w, 0.47, 0.61, 1.19, 0), "--", color="0.15", lw=1.2,
+           label="Kewley+01")
+a_bpt.legend(frameon=False, fontsize=8, loc="lower left")
+a_bpt.set(
+    xlabel=r"log [N II]$\lambda$6584 / H$\alpha$  [dimensionless]",
+    ylabel=r"log [O III]$\lambda$5007 / H$\beta$  [dimensionless]",
+    xlim=(-1.6, 0.9),
+    ylim=(-1.2, 1.6),
+    title="BPT diagram",
+)
+
+a_sii.scatter(x_sii, y_oiii, c=log_m[good], cmap="plasma", s=12, lw=0, alpha=0.85)
+a_sii.plot(x_s, demarcation(x_s, 0.32, 0.72, 1.30, 0), "--", color="0.15", lw=1.2,
+           label="Kewley+01")
+a_sii.legend(frameon=False, fontsize=8, loc="lower left")
+a_sii.set(
+    xlabel=r"log [S II]$\lambda$6717 / H$\alpha$  [dimensionless]",
+    ylabel=r"log [O III]$\lambda$5007 / H$\beta$  [dimensionless]",
+    xlim=(-1.6, 0.6),
+    ylim=(-1.2, 1.6),
+    title="[S II] diagram",
+)
+fig.colorbar(sc_b, ax=a_sii, label=r"log $M_\star$  [$M_\odot$]")
+fig.suptitle(f"Emission-line diagnostics of the simulated population (N = {good.sum()})", fontsize=10)
+fig.tight_layout()
+fig.savefig(FIG_DIR / "12_line_diagnostics.png", dpi=300, bbox_inches="tight")
 plt.show()
 
 # %% [markdown]
@@ -539,38 +673,143 @@ print(f"\n  WavePrecomp is {t_exact / t_baked:.1f}x faster.")
 # ### 5c. Batch width and scaling
 
 # %%
-print(f"{'chunk_size':>11s}{'ms/galaxy':>12s}{'galaxies/s':>13s}")
-for chunk in (32, 64, 128, 256):
-    t = throughput(fwd, n=256, chunk=chunk)
-    print(f"{chunk:11d}{1e3 * t:11.3f}{1 / t:13.0f}")
+SCALE_REPS = 5
+CHUNKS = (16, 32, 64, 128, 256, 512)
+N_POP = (256, 1024, 4096)
+CHUNK_FIXED = 128
 
-print()
-print(f"{'N':>8s}{'wall':>9s}{'ms/galaxy':>12s}{'galaxies/s':>13s}")
-for n in (256, 1024, 4096):
-    s = simulation_snapshot(n, seed=17)
-    c = Catalog.from_histories(
+
+def readable_log(ax):
+    """Label every major tick of a log y axis with a plain number."""
+    ax.yaxis.set_major_locator(LogLocator(base=10, subs=(1.0, 2.0, 5.0)))
+    fmt = ScalarFormatter()
+    fmt.set_scientific(False)
+    ax.yaxis.set_major_formatter(fmt)
+    ax.yaxis.set_minor_formatter(NullFormatter())
+
+
+def machine_label():
+    """CPU model, logical core count and JAX backend, for figure captions."""
+    cpu = "unknown CPU"
+    try:
+        with open("/proc/cpuinfo") as fh:
+            cpu = next((ln.split(":", 1)[1].strip() for ln in fh if ln.startswith("model name")), cpu)
+    except OSError:
+        pass
+    return f"{cpu}, {os.cpu_count()} logical cores, JAX {jax.devices()[0].platform.upper()}"
+
+
+def population_catalog(n, seed):
+    """A simulated population of n galaxies, ready for predict."""
+    s = simulation_snapshot(n, seed=seed)
+    return Catalog.from_histories(
         fwd,
         t_gyr=s["t_gyr"],
         sfr=s["sfr"],
         met=np.maximum(s["met"], Z_FLOOR),
         met_unit="z_mass_fraction",
     )
-    c.predict(chunk_size=128)  # compile
-    runs = []
-    for _ in range(3):  # best-of-3: a shared machine adds noise, never speed
+
+
+def timed_predict(catalog_obj, chunk, n):
+    """First-call seconds (includes the compile), and median warm seconds per galaxy."""
+    t0 = time.perf_counter()
+    catalog_obj.predict(chunk_size=chunk)
+    first = time.perf_counter() - t0
+    warm = []
+    for _ in range(SCALE_REPS):
         t0 = time.perf_counter()
-        c.predict(chunk_size=128)
-        runs.append(time.perf_counter() - t0)
-    dt = min(runs)
-    print(f"{n:8d}{dt:8.2f}s{1e3 * dt / n:11.3f}{n / dt:13.0f}")
+        catalog_obj.predict(chunk_size=chunk)
+        warm.append(time.perf_counter() - t0)
+    return first, float(np.median(warm)) / n
+
+
+scale_cat = population_catalog(512, seed=31)
+chunk_rows = []
+for chunk in CHUNKS:
+    first, per = timed_predict(scale_cat, chunk, 512)
+    chunk_rows.append((chunk, first, per))
+
+pop_rows = []
+for n in N_POP:
+    first, per = timed_predict(population_catalog(n, seed=17), CHUNK_FIXED, n)
+    pop_rows.append((n, first, per))
+
+print(f"{'chunk_size':>11s}{'first call (s)':>16s}{'ms/galaxy':>12s}{'galaxies/s':>13s}")
+for chunk, first, per in chunk_rows:
+    print(f"{chunk:11d}{first:16.2f}{1e3 * per:12.3f}{1 / per:13.0f}")
+print()
+print(f"{'N':>8s}{'first call (s)':>16s}{'ms/galaxy':>12s}{'galaxies/s':>13s}")
+for n, first, per in pop_rows:
+    print(f"{n:8d}{first:16.2f}{1e3 * per:12.3f}{1 / per:13.0f}")
+
+# %%
+chunks = np.array(CHUNKS, dtype=float)
+thr_c = np.array([1 / per for _, _, per in chunk_rows])
+ms_c = 1e3 * np.array([per for _, _, per in chunk_rows])
+sat_idx = int(np.argmax(thr_c >= 0.9 * thr_c.max()))
+sat_chunk = chunks[sat_idx]
+print(
+    f"throughput first reaches 90% of its peak at chunk {int(sat_chunk)} "
+    f"({thr_c[sat_idx]:.0f} galaxies/s; peak {thr_c.max():.0f})"
+)
+pop_n = np.array([n for n, _, _ in pop_rows], dtype=float)
+thr_p = np.array([1 / per for _, _, per in pop_rows])
+
+fig, (a_t, a_m, a_p) = plt.subplots(1, 3, figsize=(13.5, 4.6))
+
+a_t.loglog(chunks, thr_c, "o-", color=C_POST, mec="white", mew=0.9, ms=7, lw=1.6,
+           label="warm median")
+a_t.loglog(chunks, thr_c[0] * chunks / chunks[0], "--", color="0.15", lw=1.0,
+           label=rf"ideal, linear from K={int(chunks[0])}")
+a_t.axvline(sat_chunk, color="0.45", ls=":", lw=1.0,
+            label=rf"90% of peak at K={int(sat_chunk)}")
+a_t.set_xticks(chunks)
+a_t.set_xticklabels([str(int(c)) for c in chunks])
+a_t.minorticks_off()
+a_t.set(xlabel="chunk size  [galaxies per vmap]", ylabel="throughput  [galaxies/s]",
+        title="Throughput vs chunk size")
+a_t.legend(frameon=False, fontsize=8, loc="upper left")
+
+a_m.loglog(chunks, ms_c, "o-", color=C_POST, mec="white", mew=0.9, ms=7, lw=1.6,
+           label="warm median")
+a_m.loglog(chunks, ms_c[0] * chunks[0] / chunks, "--", color="0.15", lw=1.0,
+           label=rf"ideal, $\propto 1/K$ from K={int(chunks[0])}")
+a_m.set_xticks(chunks)
+a_m.set_xticklabels([str(int(c)) for c in chunks])
+a_m.minorticks_off()
+a_m.set(xlabel="chunk size  [galaxies per vmap]", ylabel="time per galaxy  [ms]",
+        title="Time per galaxy vs chunk size")
+a_m.legend(frameon=False, fontsize=8, loc="lower left")
+
+a_p.loglog(pop_n, thr_p, "o-", color=C_POST, mec="white", mew=0.9, ms=7, lw=1.6,
+           label="warm median")
+a_p.loglog(pop_n, np.full_like(pop_n, thr_p[0]), "--", color="0.15", lw=1.0,
+           label=rf"ideal, flat from N={int(pop_n[0])}")
+a_p.set_xticks(pop_n)
+a_p.set_xticklabels([str(int(n)) for n in pop_n])
+a_p.minorticks_off()
+a_p.set(xlabel="population size N  [galaxies]", ylabel="throughput  [galaxies/s]",
+        title=f"Throughput vs population size (chunk {CHUNK_FIXED})")
+a_p.legend(frameon=False, fontsize=8, loc="lower right")
+
+for ax_log in (a_t, a_m, a_p):
+    readable_log(ax_log)
+fig.suptitle(f"Scaling of Catalog.predict ({machine_label()})", fontsize=9)
+fig.tight_layout()
+fig.savefig(FIG_DIR / "12_batch_scaling.png", dpi=300, bbox_inches="tight")
+plt.show()
 
 # %% [markdown]
-# Per-galaxy cost is flat in *N*, so a bigger catalog is just proportionally
-# more wall clock. `chunk_size` trades memory for throughput **linearly**:
-# each vmapped galaxy carries its own SFH and Z(t) through the SSP machinery.
-# Section 4 measured that trade exactly, so size the chunk from your memory
-# budget rather than bisecting until something dies. If a run dies with no
-# Python traceback, memory is the first thing to suspect.
+# The table above gives the measured throughput at each chunk size. The dotted line marks the
+# smallest chunk that reaches 90% of the peak, and the legend gives its value. The ideal linear
+# reference, which assumes throughput grows in proportion to the batch, sits far above the
+# measured curve: past a few tens of galaxies a larger chunk buys little on a CPU, and very
+# large chunks lose throughput. Chunking pays off most on a GPU, or on a CPU with free cores.
+#
+# The right panel holds the chunk at 128 and varies the population size. A fixed cost per call,
+# spread over more galaxies, raises throughput as N grows. Pick the chunk from a short sweep on
+# your own machine, not from the ideal line.
 #
 # Per-galaxy *work* is flat to 0.2 % from *N* = 256 to 8192 (1.301 to 1.303 MFLOP/galaxy).
 #
