@@ -3,12 +3,15 @@
 with traced ssp_data and does not raise ConcretizationTypeError.
 """
 
+import re
+
 import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
 
 from tengri.components.stellar import StellarSEDComponent, StellarSEDComponentConfig
+from tengri.components.stellar.sps.dsps_wrapper import SSPData
 from tengri.forward.orchestrator import ForwardState
 
 _HI_LIMIT_AA = 911.76
@@ -108,3 +111,58 @@ def test_fallback_ionizing_branch_under_jit_with_traced_ssp_data():
         "a non-finite gradient means the traced ionizing slice broke differentiation"
     )
     assert np.any(np.asarray(grad.ssp_flux) != 0), "Gradient should be nonzero"
+
+
+def _tsnorm_params():
+    return {
+        "sfh_tsnorm_log_total_mass": jnp.array(10.0),
+        "sfh_tsnorm_log_age_gyr": jnp.array(0.0),
+        "met_logzsol": jnp.array(0.0),
+        "redshift": jnp.array(0.0),
+    }
+
+
+@pytest.mark.contract
+def test_call_time_ssp_with_truncated_wave_grid_is_refused(synthetic_ssp_wide):
+    """A call-time SSP on a different wavelength grid must not reuse the build-time ionizing count.
+
+    With no precompute state the static ionizing-bin count comes from the grid the component
+    was built with. A call-time ``ssp_data`` whose wavelength grid is shorter would then slice
+    its flux with a count that no longer matches its grid, so ``apply`` refuses it loudly.
+    """
+    ssp = synthetic_ssp_wide
+    n_build = int(ssp.ssp_wave.shape[0])
+    comp = StellarSEDComponent(
+        config=StellarSEDComponentConfig(
+            sfh_model="tsnorm", metallicity_model="delta", age_kernel="cic"
+        ),
+        ssp_data=ssp,
+    )
+    state = ForwardState(wave=jnp.asarray(ssp.ssp_wave))
+    truncated = SSPData(
+        ssp_wave=ssp.ssp_wave[:-100],
+        ssp_flux=ssp.ssp_flux[:, :, :-100],
+        ssp_lg_age_gyr=ssp.ssp_lg_age_gyr,
+        ssp_lgmet=ssp.ssp_lgmet,
+    )
+    expected = (
+        f"ssp_data passed at call time has {n_build - 100} wavelength points but the "
+        f"component was built with {n_build}; pass the same SSP grid"
+    )
+    with pytest.raises(ValueError, match=re.escape(expected)):
+        comp.apply(state, _tsnorm_params(), ssp_data=truncated)
+
+
+@pytest.mark.contract
+def test_call_time_ssp_on_the_build_grid_is_accepted(synthetic_ssp_wide):
+    """The same grid passed at call time runs and publishes the ionizing slice."""
+    ssp = synthetic_ssp_wide
+    comp = StellarSEDComponent(
+        config=StellarSEDComponentConfig(
+            sfh_model="tsnorm", metallicity_model="delta", age_kernel="cic"
+        ),
+        ssp_data=ssp,
+    )
+    state = ForwardState(wave=jnp.asarray(ssp.ssp_wave))
+    out = comp.apply(state, _tsnorm_params(), ssp_data=ssp)
+    assert out.derived["ssp_wave_ion"].shape[0] > 0

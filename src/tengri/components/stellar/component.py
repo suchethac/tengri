@@ -3078,11 +3078,22 @@ class StellarSEDComponent:
 
         return decls
 
-    def _n_ion_bins_static(self) -> int | None:
-        """Static ionizing-bin count from the precompute state or the SSP grid."""
+    def _n_ion_bins_static(self, wave=None) -> int | None:
+        """Static ionizing-bin count from the precompute state or the SSP grid.
+
+        ``wave`` is the call-time wavelength grid. When the count comes from ``self.ssp_data``
+        and ``wave`` is given, its static length must match the build-time grid, so a call-time
+        SSP on another grid is refused rather than sliced with a stale count.
+        """
         if self._state is not None and self._state.n_ion_bins is not None:
             return self._state.n_ion_bins
         if self.ssp_data is not None:
+            n_build = self.ssp_data.ssp_wave.shape[0]
+            if wave is not None and wave.shape[0] != n_build:
+                raise ValueError(
+                    f"ssp_data passed at call time has {wave.shape[0]} wavelength points "
+                    f"but the component was built with {n_build}; pass the same SSP grid"
+                )
             return _static_n_ion_bins(self.ssp_data.ssp_wave)
         return None
 
@@ -4840,7 +4851,7 @@ class StellarSEDComponent:
         # backend (#950). Bit-exact: sed_ion == sed_intrinsic[:n_ion]. Falls
         # back to the full integral when the static bound was not precomputed.
         # Static count from the concrete grid, never the traced ssp_data argument.
-        _n_ion = self._n_ion_bins_static()
+        _n_ion = self._n_ion_bins_static(wave)
         if _n_ion is not None and _n_ion > 0:
             # ONE contraction over the (n_met, n_age, n_ion) cube, not two.
             # Per-age ionizing LUMINOSITY (LyC credit, #2539) -- NOT the Q_H
@@ -4925,17 +4936,10 @@ class StellarSEDComponent:
             # sliced branch: publishing the full-wavelength cube here made
             # every consumer that expects (n_age, n_ion) -- Cue above all --
             # reject or misread it when no precompute state was built.
-            # _n_ion was computed above from the concrete self.ssp_data (if
-            # available) to avoid ConcretizationTypeError when ssp_data is a
-            # traced JIT input. Here we only reach this branch if there is no
-            # concrete SSP grid at all (self.ssp_data is None), so _n_ion is
-            # still None. In that case we cannot publish the ionizing slice.
-            if _n_ion is not None and _n_ion > 0:
-                lnu_age_ion_pub = ssp_flux_at_age[:, :_n_ion]
-                ssp_wave_ion_pub = wave[:_n_ion]
-            else:
-                lnu_age_ion_pub = None
-                ssp_wave_ion_pub = None
+            # This branch runs only when no concrete SSP grid exists (self.ssp_data is
+            # None), so the ionizing slice cannot be published.
+            lnu_age_ion_pub = None
+            ssp_wave_ion_pub = None
         nion = pow10(log_nion)  # linear transition surface; exp(-inf) == 0.0
 
         # ── 11b. Project to pipeline wavelength grid ────────────────
@@ -5219,7 +5223,7 @@ class StellarSEDComponent:
             met_z=_met_z,
         )
         wave = ssp.ssp_wave
-        n_ion = self._n_ion_bins_static()
+        n_ion = self._n_ion_bins_static(wave)
         if n_ion is None:
             # No concrete SSP grid: eager-only fallback to the traced wave.
             n_ion = int(jnp.sum(wave < (2.0 * _HI_LIMIT_AA)))
@@ -5425,7 +5429,7 @@ class StellarSEDComponent:
         # jit input. When there is no precompute state, use the component's
         # concrete SSP grid (baked at construction) to avoid ConcretizationTypeError
         # when ssp_data is a traced JIT input.
-        n_ion = self._n_ion_bins_static()
+        n_ion = self._n_ion_bins_static(wave)
         if n_ion is None:
             # No concrete SSP grid: eager-only fallback to the traced wave.
             n_ion = int(jnp.sum(wave < (2.0 * _HI_LIMIT_AA)))
