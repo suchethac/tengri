@@ -4,9 +4,10 @@
 When agn_norm='cigale_joint' (default), the disc/torus/polar are tied to a single
 agn_power reference via fixed SKIRTOR template ratios. Under this policy, moving
 agn_log_lbol has no effect when agn_ir_frac>0 (the CIGALE coupling is active) AND
-no other blocks (polar, NLR, BLR, FeII) consume agn_log_lbol. This creates a flat
-likelihood direction. Blocks that consume agn_log_lbol (polar, NLR, BLR, FeII)
-keep the direction live even under cigale_joint + skirtor.
+no block's shape depends on agn_log_lbol. This creates a flat likelihood direction.
+The NLR, BLR and FeII blocks do not keep it live: under the tie they are illuminated
+by the tie's accretion power, not by agn_log_lbol (test_agn_tie_accretion_power.py).
+A disc whose shape depends on agn_log_lbol (multicolor) does keep it live.
 """
 
 import warnings
@@ -82,12 +83,12 @@ class TestLBolFlatDirectionRefusal:
             "Guard should report the measured result: SED is identical at bounds"
         )
 
-    def test_nlr_block_active_allows_build(self, synthetic_ssp_wide):
-        """With active NLR block, model builds and lbol moves photometry.
+    def test_multicolor_disc_keeps_lbol_live_beside_an_nlr(self, synthetic_ssp_wide):
+        """With a multicolor disc and an NLR block, model builds and lbol moves photometry.
 
-        The NLR block reads agn_log_lbol, so the direction is live even under
-        cigale_joint + skirtor. Uses a rest-frame top-hat filter covering H-beta
-        and [OIII] at z=0.3 where emission-line photometry is sensitive to lbol.
+        The multicolor disc's shape reads agn_log_lbol, so the direction is live even
+        under cigale_joint + skirtor (the NLR follows the tie's accretion power). Uses a
+        rest-frame top-hat filter covering H-beta and [OIII] at z=0.3.
         """
         from tengri.observation.photometry import FilterCurve
 
@@ -132,7 +133,7 @@ class TestLBolFlatDirectionRefusal:
             warnings.simplefilter("ignore")
             model = SEDModel(spec, synthetic_ssp_wide, filters=filters)
 
-        # NLR block reads agn_log_lbol; photometry should change
+        # The multicolor disc shape reads agn_log_lbol; photometry should change
         params = spec.sample(jax.random.PRNGKey(42))
         params_low = {**params, "agn_log_lbol": 9.0}
         params_high = {**params, "agn_log_lbol": 12.0}
@@ -140,12 +141,12 @@ class TestLBolFlatDirectionRefusal:
         phot_low = model.predict_photometry(params_low)
         phot_high = model.predict_photometry(params_high)
 
-        # NLR reads lbol and should produce different line flux
+        # The disc continuum under the filter moves with lbol
         rel_change = jnp.max(jnp.abs(phot_high - phot_low)) / (
             jnp.max(jnp.abs(phot_high)) + 1e-300
         )
         assert rel_change > 1e-3, (
-            "NLR block active; agn_log_lbol should move photometry by >0.1%. "
+            "Multicolor disc; agn_log_lbol should move photometry by >0.1%. "
             f"Relative change: {rel_change:.6e}\n"
             f"Low (lbol=9.0): {phot_low}\n"
             f"High (lbol=12.0): {phot_high}"
@@ -317,7 +318,7 @@ class TestLBolFlatDirectionRefusal:
             warnings.simplefilter("ignore")
             model = SEDModel(spec, synthetic_ssp_wide, filters=None, observation=None)
 
-        # Model builds successfully; NLR block keeps direction live
+        # Model builds successfully; the multicolor disc keeps the direction live
         params = spec.sample(jax.random.PRNGKey(42))
         sed_result = model._predict_rest_sed(params)
         assert sed_result.sed is not None
@@ -405,7 +406,7 @@ def test_with_approx_clone_inherits_the_probe_verdict(
         agn_model="composable",
         agn_disc_block="multicolor",
         agn_torus_block="skirtor",
-        agn_nlr_block="analytic",  # reads agn_log_lbol: the probe runs and passes
+        agn_nlr_block="analytic",  # the multicolor disc keeps the probe passing
         agn_blr_block="none",
         agn_feii_block="none",
         agn_log_lbol=Uniform(9.0, 12.0),

@@ -167,8 +167,9 @@ _SELF_CONTAINED_TORI: frozenset[str] = frozenset({"none", "qsogen", "grahsp", "g
 _BUDGET_WAVE = np.geomspace(1.0e-3, 1.0e10, 13001)
 #: Key of the ``components`` dict that carries :math:`\log_{10}` of the line-of-sight
 #: isotropic-equivalent bolometric luminosity [erg/s] of the DIRECT emission (the disc block's own
-#: spectrum at the viewing angle, before the torus screen, the polar dust, the tie and the energy
-#: debits): a scalar, not an SED. Until #3076 it was published as ``log_L_agn_los``.
+#: spectrum at the viewing angle at the tied power when active, before screens and energy
+#: debits): a scalar, not an SED; scaled by ``agn_lum_ratio`` in :func:`composable_agn_l_nu`
+#: like every AGN channel (#3622). Until #3076 it was published as ``log_L_agn_los``.
 DIRECT_LOS_LOG_LUMINOSITY_KEY = "log_L_agn_direct_los"
 #: Key of the ledger's emitted line-of-sight sum, the integral of ``sed_agn`` (#3076).
 LOS_LOG_LUMINOSITY_KEY = "log_L_agn_los"
@@ -176,6 +177,11 @@ LOS_LOG_LUMINOSITY_KEY = "log_L_agn_los"
 #: ``[0, 1]`` and, under ``agn_norm='conserving'`` with a line block, bounded by
 #: ``1 - E_lines/E_disc``. A scalar, not an SED; not scaled by ``agn_lum_ratio``.
 TORUS_FRAC_APPLIED_KEY = "agn_torus_frac_applied"
+#: Key of the ``components`` dict that carries ``log10(L_acc / L_bol)`` [dex]: the tie's accretion
+#: power over ``10**agn_log_lbol L_sun`` under ``agn_norm='cigale_joint'`` with a library torus
+#: and ``agn_ir_frac > 0``, 0 elsewhere (see :func:`compose_l_nu`, Notes). A scalar, not an SED;
+#: not scaled by ``agn_lum_ratio``.
+TIE_LOG_LBOL_OFFSET_KEY = "agn_tie_log_lbol_offset"
 _LINE_BUDGET_WAVE = np.geomspace(9.0e2, 3.0e5, 30001)
 
 
@@ -741,6 +747,7 @@ def compose_l_nu(
     strict_keys: bool = True,
     _ledger_row: bool = False,
     _l5100_disc: Array | None = None,
+    _tie_log_offset: Array | None = None,
     **params,
 ) -> Array | tuple[Array, float]:
     r"""Compose AGN-side :math:`L_\nu` from per-stage block implementations.
@@ -841,8 +848,32 @@ agn_torus_block, agn_attenuation_block : str
 
     ``log_L_agn_direct_los`` (``components``) is :math:`\log_{10}` of the line-of-sight
     isotropic-equivalent power of the direct emission, the disc block's own spectrum at the
-    viewing angle before the torus screen, the polar dust, the tie and the energy debits
+    viewing angle at the tied power when active, before screens and energy debits
     [dex re erg/s]; ``log_L_agn_los`` (ledger) is the integral of the emitted SED.
+
+    **Accretion power under the tie.** With ``agn_norm='cigale_joint'``, a library torus
+    (``skirtor``, ``fritz``) and ``agn_ir_frac > 0``, the disc is tied to the dust power and the
+    accretion power is the tie's, not :math:`10^{\rm agn\_log\_lbol} L_\odot`:
+
+    .. math::
+
+        L_{\rm acc} = \left(\bar\eta\,P\,R_0 + L_H\right)
+            \frac{P_{\rm dust}}{P_{\rm dust} + P_{\rm polar}},
+
+    where :math:`P` [erg/s] is the torus power (CIGALE ``agn_power``), :math:`R_0` the library's
+    face-on disc/dust ratio [dimensionless], :math:`\bar\eta` the library disc's mean anisotropy
+    over the hemisphere (7/18 for SKIRTOR, 1 for Fritz), :math:`L_H` [erg/s] the corona of a disc
+    that has one at its tied power, and :math:`P_{\rm dust}`, :math:`P_{\rm polar}` [erg/s] the
+    torus and polar-dust budgets (no polar term without ``polar_dust``). It is the ledger's
+    intrinsic tied disc and CIGALE ``skirtor2016``'s ``agn.accretion_power`` (Boquien et al.
+    2019). For a disc without a corona it equals the sum of the emitted and unemitted disc
+    powers in linear units. For ``kubota_done`` the emitted disc is measured above it
+    (0.035 dex); its disc shape depends on the power the tie solves for, which is left to a
+    separate issue (#3906, review item 5). The NLR, BLR and FeII blocks are illuminated
+    by it: their ``agn_log_lbol`` is offset by :math:`\log_{10}(L_{\rm acc}/L_{\rm bol})` and
+    their ``l5100_disc`` scaled by the same factor. ``log_L_agn_direct_los`` is taken at it, and
+    ``components`` returns the offset [dex] under ``TIE_LOG_LBOL_OFFSET_KEY`` (0 outside the
+    tie). The disc and torus shapes stay at ``agn_log_lbol``; the tie sets their amplitudes.
 
     Raises
     ------
@@ -1147,10 +1178,6 @@ agn_torus_block, agn_attenuation_block : str
     # The tie disc before any reddening: the anchors' unit-area shape is normalized on it (#3407).
     _tie_disc_intrinsic = None
     _tie_incl_native = None
-    # The ledger's unobscured angle-integrated disc under the tie, and the polar-dust share the
-    # tie takes off the disc (set below; only the ledger reads them).
-    _tie_intrinsic = None
-    _ledger_polar_norm = 1.0
     _tie_active = _agn_norm == "cigale_joint" and agn_torus_block in _TIE_TORI
     # The Fritz torus's library anisotropy stays on the untied path; where the tie is on the
     # torus + polar dust carry ``agn_power`` at every inclination, as CIGALE's ``fritz2006``.
@@ -1459,15 +1486,193 @@ agn_torus_block, agn_attenuation_block : str
         # untied (``agn_ir_frac = 0``) it keeps the library's anisotropy, so the budget divides.
         return jnp.where(_agn_fracAGN > 0.0, sightline_power, _angle_integrated)
 
+    # Stage 4's torus block, resolved before the lines: the tie below integrates it.
+    _torus_block_fn = resolve_agn_block("torus", agn_torus_block)
+
+    def torus_fn(*args, **kwargs):
+        """The torus block; a tied Fritz torus has its library anisotropy removed (2026-11-13)."""
+        _out = _torus_block_fn(*args, **kwargs)
+        if _fritz_tied_flat:
+            _out = _out / jnp.power(10.0, _tied_log_anisotropy())
+        return _out
+
+    def _resolved_atten_params(p):
+        """The attenuation block's parameters: the polar cone follows the torus's opening angle.
+
+        The cone takes the selected torus's own angle unless ``agn_polar_oa`` is given (declared
+        default 0 = follow), so its Type-1/2 boundary and cone share read the torus screen's angle.
+        """
+        if agn_attenuation_block != "polar_dust":
+            return p
+        return {
+            **p,
+            "agn_polar_oa": resolve_polar_opening_angle(
+                p.get("agn_polar_oa", DEFAULT_AGN_POLAR_OA),
+                polar_follow_opening_angle(agn_torus_block, p),
+            ),
+            "agn_polar_geometry": "fritz" if agn_torus_block == "fritz" else "skirtor",
+        }
+
+    def _dust_budget():
+        """The angle-integrated torus power the polar-dust split budgets on [erg/s], built once.
+
+        A fixed integral, never the caller's grid: the torus power (exact on its library axis when
+        it has one, else on the budget grid, integrated over frequency like the graybody), divided
+        by the library anisotropy at the sightline (#3100).
+        """
+        if "dust_budget" not in _budget_cache:
+            if _torus_native_wave() is None:
+                _w_budget = _budget_wave()
+                _nu_budget = C_AA_PER_S / _w_budget
+                _power = jnp.abs(
+                    jnp.trapezoid(_torus_on_budget() * _w_budget**2 / C_AA_PER_S, _nu_budget)
+                )
+            else:
+                _power = _torus_power_on_budget()
+            _budget_cache["dust_budget"] = _angle_integrated_torus_budget(_power)
+        return _budget_cache["dust_budget"]
+
+    def _polar_share(dust_budget, polar_power):
+        """The polar dust's share of the AGN dust budget, ``polar / (budget + polar)``.
+
+        Degenerate case: BOTH budgets are zero -- no torus emission and no polar re-emission on
+        this grid (agn_polar_ebv = 0 with a torus block that contributes nothing here) -- so there
+        is no budget to split. Documented value: share 0, i.e. the torus keeps the whole (zero)
+        budget and the split is a no-op.
+
+        The denominator is SELECTED before the divide rather than floored. An outer jnp.where
+        does not protect the reverse pass: both branches are differentiated, and division's VJP
+        carries -num/den**2, so a floored denominator squares to exactly 0.0 in float32 and feeds
+        0 * inf = NaN back into the surviving branch.
+
+        A NaN budget (e.g. agn_polar_ebv itself NaN) also lands in the not-live branch, because
+        NaN > 0.0 is False -- so without a further check the documented "share 0" answer would
+        silently narrow the NaN budget to a finite share, and the torus sub-component would come
+        back clean while the SED and the polar component still carry the NaN. The extra
+        jnp.isnan selection keeps that view honest: it is a boolean select on a
+        non-differentiable predicate (isnan, like the `> 0.0` above, carries no gradient), so it
+        changes only the forward value at a NaN input and leaves the true (finite) zero/zero
+        degenerate case, and its selected-denominator gradient, untouched.
+        """
+        _dust_total = dust_budget + polar_power
+        _dust_total_live = _dust_total > 0.0
+        _dust_total_is_nan = jnp.isnan(_dust_total)
+        return jnp.where(
+            _dust_total_live,
+            polar_power / jnp.where(_dust_total_live, _dust_total, 1.0),
+            jnp.where(_dust_total_is_nan, jnp.nan, 0.0),
+        )
+
+    def _polar_face_on():
+        """The polar dust's re-emission on ``wave`` and absorbed power on the tied face-on disc."""
+        if "polar_face_on" in _budget_cache:
+            return _budget_cache["polar_face_on"]
+        # ``R_faceon = int_disk0/int_dust`` was derived on the SKIRTOR
+        # templates' NATIVE grid, with ``skirtor_disc_dust_ratio``'s own
+        # note that resampling those templates onto a caller grid moves
+        # the integrals ~10%. So the shape it multiplies must be
+        # unit-normalized on that SAME grid, and the absorbed-power
+        # integral taken there too -- which is also what CIGALE does
+        # (``l_ext = g(oa) * trapezoid(AGN1.disk * (1 - ext_fac),
+        # x=AGN1.wl)``, the template grid). ``skirtor_disc_dust_ratio``
+        # hands both out (``faceon_shape_native``, ``wave_native``), so
+        # the pairing cannot drift apart. Unit-normalizing the same shape
+        # on ``wave`` instead made the polar share depend on the caller's
+        # wavelength extent -- 11.0% for the ``skirtor`` disc block
+        # between an 8-1e8 A and a 500-1e8 A grid, neither of which
+        # truncates the SKIRTOR templates at all.
+        _polar_disc_face_on = _disc_shape_faceon * (_agn_power * _disc_R_faceon)
+        # The Fritz disc is isotropic (hemisphere mean 1, ``_TIE_HEMISPHERE_MEAN``), so
+        # its face-on power IS its bolometric power and the cone share is CIGALE
+        # ``fritz2006``'s ``1 - cos(half)`` of it; only the SKIRTOR disc needs the
+        # face-on frame (``g`` referenced to ``int L(theta=0)``, 18/7 off bolometric).
+        _polar_params = {
+            k: v for k, v in _resolved_atten_params(params).items() if k != "agn_polar_reference"
+        }
+        _budget_cache["polar_face_on"] = polar_dust_reemission_lnu(
+            wave,
+            _polar_disc_face_on,
+            l_in_wavelength=_disc_wave_native,
+            agn_polar_reference="bolometric" if agn_torus_block == "fritz" else "face_on",
+            return_absorbed=True,
+            **_polar_params,
+        )
+        return _budget_cache["polar_face_on"]
+
+    # The tie's accretion power (Notes): the line blocks are illuminated by it, not by
+    # ``agn_log_lbol``, which the tie does not set. A ledger row takes the composition's offset.
+    _tie_accretion = None
+    _lines_log_lbol, _lines_l5100, _lines_params = agn_log_lbol_eval, l5100_disc, params
+    if _tie_active:
+        _agn_power = _torus_power_on_budget()
+        # The tied disc before the torus hides any of it, integrated over all directions: the
+        # face-on library power ``agn_power x R_faceon`` times the library disc's hemisphere mean
+        # (7/18 for SKIRTOR's eta(i), 1 for the isotropic Fritz disc).
+        _tie_accretion = _TIE_HEMISPHERE_MEAN[agn_torus_block] * _agn_power * _disc_R_faceon
+        if _split_fn is not None:
+            # The tie fixes the DISC power to what the library was computed for; the corona
+            # is not reprocessed by that library disc, so it keeps the model's own ratio to
+            # the disc in ANGLE-INTEGRATED powers (the corona is isotropic, the disc is not):
+            # ``P_H = (H/D) P_D,tied`` with ``H/D = f/(1-f)`` the closed-form power ratio of
+            # the untied model at the declared M_BH and Eddington ratio and ``P_D,tied`` the
+            # tied disc's 4 pi power, the face-on library power ``agn_power x R_faceon`` times
+            # the library disc's hemisphere mean. The corona then scales by
+            # ``P_D,tied / P_D,model`` with ``P_D,model = (1 - f) L_acc``.
+            # The model's disc and warm zones carry their own dissipation, ``(1 - f - R_unem/L)``
+            # of the accretion power: the K&D disc does not emit what it dissipates beyond
+            # ``R_out`` (#3015).
+            _r_unem_tie = kubota_done_unemitted_fraction(
+                params.get("agn_log_mbh", DEFAULT_AGN_LOG_MBH),
+                agn_log_lbol,
+                params.get("agn_a_spin", DEFAULT_AGN_A_SPIN),
+            )
+            _l_acc_eval = 10.0**agn_log_lbol_eval * L_SUN_ERG
+            _p_disc_model = (1.0 - _corona_fraction - _r_unem_tie) * _l_acc_eval
+            # Where the hot flow fills the disc (``R_hot = R_out``) the model has no disc or warm
+            # zone, ``P_D,model`` is 0 and the ratio of the tied disc power to it has no meaning:
+            # the corona then keeps its own scale (RELQSO, #3015).
+            _has_disc = _p_disc_model > 1e-9 * _l_acc_eval
+            _corona_scale = jnp.where(
+                _has_disc,
+                (_TIE_HEMISPHERE_MEAN[agn_torus_block] * _agn_power * _disc_R_faceon)
+                / jnp.where(_has_disc, _p_disc_model, _l_acc_eval),
+                1.0,
+            )
+            # The corona at its tied power (isotropic) is accretion power too.
+            _tie_accretion = _tie_accretion + _corona_fraction * _l_acc_eval * _corona_scale
+        if agn_attenuation_block == "polar_dust" and (
+            isinstance(_agn_fracAGN, jax.core.Tracer) or float(_agn_fracAGN) > 0.0
+        ):
+            # CIGALE scales the disc by the same ``norm = 1/int(dust + polar)`` as the dust, so the
+            # disc gives up the polar share of the budget (Stage 6).
+            _tie_accretion = _tie_accretion * (
+                1.0 - _polar_share(_dust_budget(), jnp.abs(_polar_face_on()[1]))
+            )
+        if _tie_log_offset is None:
+            _tie_log_offset = jnp.where(
+                _agn_fracAGN > 0.0,
+                jnp.log10(jnp.maximum(_tie_accretion, representable_floor(1e-100)))
+                - (agn_log_lbol_eval + np.log10(L_SUN_ERG)),
+                0.0,
+            )
+        _lines_log_lbol = agn_log_lbol_eval + _tie_log_offset
+        _lines_l5100 = l5100_disc * jnp.power(10.0, _tie_log_offset)
+        if "agn_log_lbol_shape" in params:
+            # The float32 factoring hands the blocks their true luminosity for shape.
+            _lines_params = {
+                **params,
+                "agn_log_lbol_shape": params["agn_log_lbol_shape"] + _tie_log_offset,
+            }
+
     # Stage 2a: narrow-line region.
     nlr_fn = resolve_agn_block("nlr", agn_nlr_block)
     nlr_aniso, nlr_iso = split_lines_result(
         nlr_fn(
             wave,
-            agn_log_lbol=agn_log_lbol_eval,
-            l5100_disc=l5100_disc,
+            agn_log_lbol=_lines_log_lbol,
+            l5100_disc=_lines_l5100,
             templates=_templates_for("nlr", agn_nlr_block),
-            **params,
+            **_lines_params,
         )
     )
     # Stage 2b: broad-line region.
@@ -1475,10 +1680,10 @@ agn_torus_block, agn_attenuation_block : str
     blr_aniso, blr_iso = split_lines_result(
         blr_fn(
             wave,
-            agn_log_lbol=agn_log_lbol_eval,
-            l5100_disc=l5100_disc,
+            agn_log_lbol=_lines_log_lbol,
+            l5100_disc=_lines_l5100,
             templates=_templates_for("blr", agn_blr_block),
-            **params,
+            **_lines_params,
         )
     )
     L_lambda_lines_aniso = nlr_aniso + blr_aniso
@@ -1488,10 +1693,10 @@ agn_torus_block, agn_attenuation_block : str
     feii_fn = resolve_agn_block("feii", agn_feii_block)
     L_lambda_feii = feii_fn(
         wave,
-        agn_log_lbol=agn_log_lbol_eval,
-        l5100_disc=l5100_disc,
+        agn_log_lbol=_lines_log_lbol,
+        l5100_disc=_lines_l5100,
         templates=_templates_for("feii", agn_feii_block),
-        **params,
+        **_lines_params,
     )
 
     # Line-energy debit (#929, the Sigma-f ledger). The NLR/BLR/FeII lines are
@@ -1563,16 +1768,7 @@ agn_torus_block, agn_attenuation_block : str
             L_lambda_disc = L_lambda_disc - _line_fraction * _disc_intrinsic
             _disc_scalar = _disc_scalar - _line_fraction
 
-    # Stage 4: IR torus.
-    _torus_block_fn = resolve_agn_block("torus", agn_torus_block)
-
-    def torus_fn(*args, **kwargs):
-        """The torus block; a tied Fritz torus has its library anisotropy removed (2026-11-13)."""
-        _out = _torus_block_fn(*args, **kwargs)
-        if _fritz_tied_flat:
-            _out = _out / jnp.power(10.0, _tied_log_anisotropy())
-        return _out
-
+    # Stage 4: IR torus (``torus_fn`` is resolved above, where the tie integrates it).
     L_lambda_torus = torus_fn(
         wave,
         agn_log_lbol=agn_log_lbol_eval,
@@ -1606,7 +1802,7 @@ agn_torus_block, agn_attenuation_block : str
         #     is 0.9963 of ``agn_torus_frac x L_bol``, so no closed form is assumed);
         #   * the disc's reweighted bolometric is ``int disc x disk(i)/disk(0)`` over the
         #     library's range, the disc evaluated there on a fixed fine grid.
-        _agn_power = _torus_power_on_budget()
+        # ``_agn_power`` and ``_corona_scale`` were set with the tie's accretion power, above.
         # Apply the wavelength-dependent ``disk(i)/disk(0)`` inclination
         # attenuation to the disc *shape* (CIGALE ``SKIRTOR.disk(i)/AGN1.disk(0)``)
         # so the disc spectrum is inclination-correct, then renormalize the
@@ -1654,38 +1850,11 @@ agn_torus_block, agn_attenuation_block : str
         _disc_int = jnp.maximum(_disc_integral, 1e-30)
         _disc_scaled = _disc_reweighted * (_agn_power * _disc_R) / _disc_int
         if _corona_part is not None:
-            # The tie fixes the DISC power to what the library was computed for; the corona
-            # is not reprocessed by that library disc, so it keeps the model's own ratio to
-            # the disc in ANGLE-INTEGRATED powers (the corona is isotropic, the disc is not):
-            # ``P_H = (H/D) P_D,tied`` with ``H/D = f/(1-f)`` the closed-form power ratio of
-            # the untied model at the declared M_BH and Eddington ratio and ``P_D,tied`` the
-            # tied disc's 4 pi power, the face-on library power ``agn_power x R_faceon`` times
-            # the library disc's hemisphere mean. The corona then scales by
-            # ``P_D,tied / P_D,model`` with ``P_D,model = (1 - f) L_acc``, and on the line of
-            # sight it carries only the torus screen: the library's line of sight (``T = R_n/eta``,
-            # with the X-rays photoelectrically absorbed below its grid), the same transmission
-            # any source behind the torus takes, unity face-on. The analytic screen remains only
-            # for a torus without a disc column.
-            # The model's disc and warm zones carry their own dissipation, ``(1 - f - R_unem/L)``
-            # of the accretion power: the K&D disc does not emit what it dissipates beyond
-            # ``R_out`` (#3015).
-            _r_unem_tie = kubota_done_unemitted_fraction(
-                params.get("agn_log_mbh", DEFAULT_AGN_LOG_MBH),
-                agn_log_lbol,
-                params.get("agn_a_spin", DEFAULT_AGN_A_SPIN),
-            )
-            _l_acc_eval = 10.0**agn_log_lbol_eval * L_SUN_ERG
-            _p_disc_model = (1.0 - _corona_fraction - _r_unem_tie) * _l_acc_eval
-            # Where the hot flow fills the disc (``R_hot = R_out``) the model has no disc or warm
-            # zone, ``P_D,model`` is 0 and the ratio of the tied disc power to it has no meaning:
-            # the corona then keeps its own scale (RELQSO, #3015).
-            _has_disc = _p_disc_model > 1e-9 * _l_acc_eval
-            _corona_scale = jnp.where(
-                _has_disc,
-                (_TIE_HEMISPHERE_MEAN[agn_torus_block] * _agn_power * _disc_R_faceon)
-                / jnp.where(_has_disc, _p_disc_model, _l_acc_eval),
-                1.0,
-            )
+            # The corona at its tied power (``_corona_scale``, above); on the line of sight it
+            # carries only the torus screen: the library's line of sight (``T = R_n/eta``, with
+            # the X-rays photoelectrically absorbed below its grid), the same transmission any
+            # source behind the torus takes, unity face-on. The analytic screen remains only for
+            # a torus without a disc column.
             _corona_sight = _library_sightline()
             if _corona_sight is None:
                 _corona_oa, _corona_tau_v, _ = torus_screen_geometry(agn_torus_block, params)
@@ -1703,16 +1872,6 @@ agn_torus_block, agn_attenuation_block : str
         # Where the tie is inactive (fracAGN = 0) the disc is the debited one.
         _disc_scalar = 1.0 - _torus_frac
         _disc_torus_share = _disc_scalar
-        if return_ledger:
-            # The tied disc before the torus hides any of it, integrated over all directions:
-            # the face-on library power ``agn_power x R_faceon`` times the library disc's
-            # hemisphere mean (7/18 for SKIRTOR's eta(i), 1 for the isotropic Fritz disc), plus
-            # the corona at its tied power (isotropic).
-            _tie_intrinsic = _TIE_HEMISPHERE_MEAN[agn_torus_block] * _agn_power * _disc_R_faceon
-            if _corona_part is not None:
-                _tie_intrinsic = _tie_intrinsic + (
-                    _corona_fraction * (10.0**agn_log_lbol_eval * L_SUN_ERG) * _corona_scale
-                )
 
         # The anchors are those of the disc as normalized in the model. Under the tie the
         # disc's own angular law is replaced by the library's, so the 30 degree reference is
@@ -1853,16 +2012,7 @@ agn_torus_block, agn_attenuation_block : str
     # The polar cone follows the selected torus's own opening angle unless
     # ``agn_polar_oa`` is given (declared default 0 = follow); its Type-1/2
     # boundary and cone share then read the same angle as the torus screen above.
-    _atten_params = params
-    if agn_attenuation_block == "polar_dust":
-        _atten_params = {
-            **params,
-            "agn_polar_oa": resolve_polar_opening_angle(
-                params.get("agn_polar_oa", DEFAULT_AGN_POLAR_OA),
-                polar_follow_opening_angle(agn_torus_block, params),
-            ),
-            "agn_polar_geometry": "fritz" if agn_torus_block == "fritz" else "skirtor",
-        }
+    _atten_params = _resolved_atten_params(params)
     atten_fn = resolve_agn_block("attenuation", agn_attenuation_block)
     factor = atten_fn(wave, **_atten_params)
 
@@ -1939,35 +2089,6 @@ agn_torus_block, agn_attenuation_block : str
                 **_polar_params,
             )
 
-        def _polar_face_on():
-            # ``R_faceon = int_disk0/int_dust`` was derived on the SKIRTOR
-            # templates' NATIVE grid, with ``skirtor_disc_dust_ratio``'s own
-            # note that resampling those templates onto a caller grid moves
-            # the integrals ~10%. So the shape it multiplies must be
-            # unit-normalized on that SAME grid, and the absorbed-power
-            # integral taken there too -- which is also what CIGALE does
-            # (``l_ext = g(oa) * trapezoid(AGN1.disk * (1 - ext_fac),
-            # x=AGN1.wl)``, the template grid). ``skirtor_disc_dust_ratio``
-            # hands both out (``faceon_shape_native``, ``wave_native``), so
-            # the pairing cannot drift apart. Unit-normalizing the same shape
-            # on ``wave`` instead made the polar share depend on the caller's
-            # wavelength extent -- 11.0% for the ``skirtor`` disc block
-            # between an 8-1e8 A and a 500-1e8 A grid, neither of which
-            # truncates the SKIRTOR templates at all.
-            _polar_disc_face_on = _disc_shape_faceon * (_agn_power * _disc_R_faceon)
-            # The Fritz disc is isotropic (hemisphere mean 1, ``_TIE_HEMISPHERE_MEAN``), so
-            # its face-on power IS its bolometric power and the cone share is CIGALE
-            # ``fritz2006``'s ``1 - cos(half)`` of it; only the SKIRTOR disc needs the
-            # face-on frame (``g`` referenced to ``int L(theta=0)``, 18/7 off bolometric).
-            return polar_dust_reemission_lnu(
-                wave,
-                _polar_disc_face_on,
-                l_in_wavelength=_disc_wave_native,
-                agn_polar_reference="bolometric" if agn_torus_block == "fritz" else "face_on",
-                return_absorbed=True,
-                **_polar_params,
-            )
-
         if _disc_R_faceon is None:
             L_nu_reemit, _l_absorbed = _polar_bolometric()
         elif isinstance(_agn_fracAGN, jax.core.Tracer):
@@ -2002,48 +2123,9 @@ agn_torus_block, agn_attenuation_block : str
             # Both budgets are fixed integrals, never the caller's grid: the torus power
             # (exact on its library axis when it has one, else on the budget grid) and
             # the polar power, the absorbed power the graybody is normalized to.
-            if _torus_native_wave() is None:
-                _w_budget = _budget_wave()
-                _nu_budget = C_AA_PER_S / _w_budget
-                _agn_dust_budget = jnp.abs(
-                    jnp.trapezoid(_torus_on_budget() * _w_budget**2 / C_AA_PER_S, _nu_budget)
-                )
-            else:
-                _agn_dust_budget = _torus_power_on_budget()
-            # The split budgets on the angle-integrated torus power, not the sightline (#3100).
-            _agn_dust_budget = _angle_integrated_torus_budget(_agn_dust_budget)
+            _agn_dust_budget = _dust_budget()
             _polar_power = jnp.abs(_l_absorbed)
-            # Degenerate case: BOTH budgets are zero -- no torus emission and
-            # no polar re-emission on this grid (agn_polar_ebv = 0 with a
-            # torus block that contributes nothing here) -- so there is no
-            # budget to split. Documented value: share 0, i.e. the torus
-            # keeps the whole (zero) budget and the split is a no-op.
-            #
-            # The denominator is SELECTED before the divide rather than
-            # floored. An outer jnp.where does not protect the reverse pass:
-            # both branches are differentiated, and division's VJP carries
-            # -num/den**2, so a floored denominator squares to exactly 0.0 in
-            # float32 and feeds 0 * inf = NaN back into the surviving branch.
-            #
-            # A NaN budget (e.g. agn_polar_ebv itself NaN) also lands in the
-            # not-live branch, because NaN > 0.0 is False -- so without a
-            # further check the documented "share 0" answer would silently
-            # narrow the NaN budget to a finite share, and the torus
-            # sub-component would come back clean while the SED and the
-            # polar component still carry the NaN. The extra jnp.isnan
-            # selection keeps that view honest: it is a boolean select on a
-            # non-differentiable predicate (isnan, like the `> 0.0` above,
-            # carries no gradient), so it changes only the forward value at
-            # a NaN input and leaves the true (finite) zero/zero degenerate
-            # case, and its selected-denominator gradient, untouched.
-            _dust_total = _agn_dust_budget + _polar_power
-            _dust_total_live = _dust_total > 0.0
-            _dust_total_is_nan = jnp.isnan(_dust_total)
-            _share = jnp.where(
-                _dust_total_live,
-                _polar_power / jnp.where(_dust_total_live, _dust_total, 1.0),
-                jnp.where(_dust_total_is_nan, jnp.nan, 0.0),
-            )
+            _share = _polar_share(_agn_dust_budget, _polar_power)
             _torus_factor = 1.0 - _share
             # Renormalize the graybody from its own absorbed power to the
             # budget share, so torus + polar integrates to _agn_dust_budget.
@@ -2073,7 +2155,6 @@ agn_torus_block, agn_attenuation_block : str
                     L_lambda_disc * _disc_mask
                 )
                 L_lambda_disc = L_lambda_disc * _disc_polar_norm
-                _ledger_polar_norm = _disc_polar_norm
         else:
             _torus_factor = 1.0
         L_lambda_total = L_lambda_central * factor + L_lambda_torus * _torus_factor
@@ -2143,13 +2224,17 @@ agn_torus_block, agn_attenuation_block : str
 
     # Line-of-sight isotropic-equivalent bolometric luminosity of the direct emission
     # (``log_L_agn_direct_los``): the disc block's own spectrum at the viewing angle, integrated
-    # over the
-    # budget grid, before the torus screen, the polar dust, the tie and the energy debits. It is
-    # the quantity to compare with a catalog L_bol from a bolometric correction;
-    # ``agn_log_lbol`` is the angle-integrated accretion power. Held in log10 (an erg/s scalar
-    # overflows float32) and not scaled by ``agn_lum_ratio``, like ``L_agn_bol``.
+    # over the budget grid before the screens and energy debits. The offset below
+    # restores the tied amplitude. ``composable_agn_l_nu`` then scales it by ``agn_lum_ratio``,
+    # like every AGN channel (#3622).
     if return_components:
-        components_final = {**components_final, TORUS_FRAC_APPLIED_KEY: _torus_frac}
+        components_final = {
+            **components_final,
+            TORUS_FRAC_APPLIED_KEY: _torus_frac,
+            TIE_LOG_LBOL_OFFSET_KEY: (
+                _tie_log_offset if _tie_active else jnp.zeros((), dtype=wave.dtype)
+            ),
+        }
 
     if return_components and not _ledger_row:
         _los_wave = _los_budget_wave(agn_disc_block == "kubota_done", wave.dtype)
@@ -2163,7 +2248,9 @@ agn_torus_block, agn_attenuation_block : str
         _log_direct = jnp.log10(jnp.maximum(_direct_power, representable_floor(1e-100)))
         components_final = {
             **components_final,
-            DIRECT_LOS_LOG_LUMINOSITY_KEY: _log_direct + (_log_scale_offset if _use_ref else 0.0),
+            DIRECT_LOS_LOG_LUMINOSITY_KEY: _log_direct
+            + (_log_scale_offset if _use_ref else 0.0)
+            + (_tie_log_offset if _tie_active else 0.0),
         }
 
     if return_components and return_ledger:
@@ -2179,6 +2266,7 @@ agn_torus_block, agn_attenuation_block : str
                 strict_keys=False,
                 _ledger_row=True,
                 _l5100_disc=l5100_disc,
+                _tie_log_offset=_tie_log_offset,
                 **{**_params_in, "agn_cos_inc": mu},
             )[1]
 
@@ -2242,11 +2330,11 @@ agn_torus_block, agn_attenuation_block : str
                     + np.log10(L_SUN_ERG)
                     + log10_magnitude(_disc_torus_share),
                 )
-        if _tie_intrinsic is not None:
+        if _tie_accretion is not None:
             # Under the active tie the disc is rebuilt from the library: its unemitted share is
-            # the difference from the tie's intrinsic disc.
+            # the difference from the tie's accretion power.
             _offset = _log_scale_offset if _use_ref else 0.0
-            _log_tie_intr = log10_magnitude(_tie_intrinsic * _ledger_polar_norm) + _offset
+            _log_tie_intr = log10_magnitude(_tie_accretion) + _offset
             _log_disc_intr = jnp.where(_agn_fracAGN > 0.0, _log_tie_intr, _log_disc_intr)
             # Active tie: the unemitted share is the tie's intrinsic disc less its emitted disc,
             # the ledger's own difference (the K&D remainder is left out, as ruled). Inactive tie
@@ -2330,13 +2418,18 @@ def _scale_components(components: dict, agn_lum_ratio: Array | float) -> dict:
 
     The ledger's ``log_L_agn_*`` powers are shifted by ``log10(agn_lum_ratio)`` and their
     ``L_agn_*_lsun`` siblings multiplied by it, so they stay the integrals of the scaled SED.
-    ``log_L_agn_direct_los`` (like ``L_agn_bol``) and the ``agn_ledger_closed`` flag are not
-    scaled.
+    ``log_L_agn_direct_los`` is shifted too, since the ratio scales every AGN channel (#3622).
+    The ``agn_ledger_closed`` flag, the applied torus fraction and the tie's ``agn_log_lbol``
+    offset are not scaled.
     """
     log_ratio = log10_magnitude(jnp.asarray(agn_lum_ratio))
     scaled = {}
     for k, v in components.items():
-        if k in (DIRECT_LOS_LOG_LUMINOSITY_KEY, LEDGER_CLOSED_KEY, TORUS_FRAC_APPLIED_KEY):
+        if k in (
+            LEDGER_CLOSED_KEY,
+            TORUS_FRAC_APPLIED_KEY,
+            TIE_LOG_LBOL_OFFSET_KEY,
+        ):
             scaled[k] = v
         elif k.startswith("log_L_agn_"):
             scaled[k] = v + log_ratio
@@ -2390,8 +2483,9 @@ agn_torus_block, agn_attenuation_block : str, optional
     return_components : bool, optional
         When True, additionally return a ``components`` dict (see
         :func:`compose_l_nu`) as the last element of the returned tuple,
-        with every entry scaled by ``agn_lum_ratio`` (matching ``L_nu``).
-        Default: False.
+        with every entry scaled by ``agn_lum_ratio`` (matching ``L_nu``), the scalar
+        ``log_L_agn_direct_los`` included; the torus fraction applied and the tie's
+        ``agn_log_lbol`` offset are not scaled. Default: False.
     torus_below_index : BelowLibraryIndex, optional
         See :func:`compose_l_nu`.
     return_ledger : bool, optional

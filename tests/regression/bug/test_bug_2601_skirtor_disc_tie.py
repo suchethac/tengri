@@ -44,7 +44,7 @@ import numpy as np
 import pytest
 
 from tengri.components.agn import disc_cigale as DC
-from tengri.components.agn.blocks.runner import compose_l_nu
+from tengri.components.agn.blocks.runner import TIE_LOG_LBOL_OFFSET_KEY, compose_l_nu
 from tengri.components.dust.attenuation import smc
 from tengri.utils.grid_interp import interp_nd_pchip
 from tengri.utils.physics_constants import C_AA, L_SUN
@@ -444,13 +444,24 @@ def test_absolute_offset_is_template_interpolation_and_native_grid(i_deg, cigale
 def test_broad_lines_screened_identically_tied_and_untied(i_deg):
     """Broad lines + FeII carry the torus screen on both paths.
 
-    The line SED is identical (to 1e-6) with the disc tied (fracAGN = 0.3) and untied
-    (fracAGN = 0), and relative to face-on it equals the documented screen transmission.
+    Per unit illuminating luminosity the line SED is identical (to 1e-6) with the disc tied
+    (fracAGN = 0.3) and untied (fracAGN = 0), and relative to face-on it equals the documented
+    screen transmission. Under the tie the lines are illuminated by the tie's accretion power,
+    ``10**offset`` times ``agn_log_lbol`` with an offset that depends on the sightline through
+    the library's disc/dust ratio, so each tied SED is divided by its own ``10**offset``.
     """
     overrides = dict(agn_blr_block="analytic", agn_feii_block="boroson_green")
-    tied = _run(i_deg, **overrides)[1]["lines"]
-    untied = _run(i_deg, frac=0.0, **overrides)[1]["lines"]
-    face_on = _run(0, **overrides)[1]["lines"]
+
+    def per_unit_lbol(comps):
+        return comps["lines"] / 10.0 ** comps[TIE_LOG_LBOL_OFFSET_KEY]
+
+    tied_comps = _run(i_deg, **overrides)[1]
+    untied_comps = _run(i_deg, frac=0.0, **overrides)[1]
+    assert tied_comps[TIE_LOG_LBOL_OFFSET_KEY] != 0.0
+    assert untied_comps[TIE_LOG_LBOL_OFFSET_KEY] == 0.0
+    tied = per_unit_lbol(tied_comps)
+    untied = per_unit_lbol(untied_comps)
+    face_on = per_unit_lbol(_run(0, **overrides)[1])
     assert np.max(np.abs(tied - untied)) / np.max(np.abs(untied)) < 1e-6
     wave = np.asarray(_WAVE)
     j = int(np.argmin(np.abs(wave - 5000.0)))

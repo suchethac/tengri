@@ -5512,10 +5512,16 @@ class SEDModel(_ModelRuntime):
             #
             # The trigger is deliberately NOT a list of carve-outs. Measured
             # across the declared Uniform(8, 14) prior with agn_ir_frac=0.3,
-            # only one configuration is inert (rel change 6.4e-15); an active
-            # nlr or blr block, a torus without the disc tie, no torus, and
-            # norm='independent' all measure 2.5e5. The measurement below sees
-            # every one of those without being told about them.
+            # only the tied configurations were inert (rel change 2.6e-14 with
+            # no line block, an NLR or a BLR); a torus
+            # without the disc tie, no torus, and norm='independent' all
+            # measure 2.5e5. The NLR, BLR and FeII blocks are no longer a way
+            # out: under the tie they are illuminated by the tie's accretion
+            # power, not by agn_log_lbol, so they leave the direction as flat as
+            # the shape-invariant disc does. A disc whose SHAPE depends on
+            # agn_log_lbol (multicolor, kubota_done) still moves the SED and
+            # passes. The measurement below sees every one of those without
+            # being told about them.
             torus_is_tied = (
                 self._agn_torus_block in ("skirtor", "fritz") or self._agn_model == "skirtor"
             )

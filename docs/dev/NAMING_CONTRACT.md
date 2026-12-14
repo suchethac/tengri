@@ -535,7 +535,9 @@ an anisotropic template torus is not (#3101).
 
 `log_L_agn_direct_los` (with `L_agn_direct_los_lsun`) is the line-of-sight isotropic-equivalent
 power of the direct emission, the disc block's own spectrum at the viewing angle before the
-torus screen, the polar dust, the tie and the energy debits, not scaled by `agn_lum_ratio`. It
+torus screen, the polar dust and the energy debits. Under the `agn_ir_frac` tie it is taken at
+the tied accretion power (#3906), and it is scaled by `agn_lum_ratio` like every AGN channel
+(#3622). It
 was published as `log_L_agn_los` until #3076: a breaking rename with no alias (§0), since the
 plain name now carries the emitted line-of-sight sum. It stays in the forward state. The X-ray
 and radio components read `log_L_agn_bol` (the accretion power), never either line-of-sight
