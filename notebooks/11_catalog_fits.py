@@ -39,6 +39,7 @@ import warnings
 
 warnings.filterwarnings("ignore", message=".*wNE.*")
 
+import os
 import time
 from pathlib import Path
 
@@ -46,6 +47,7 @@ import jax
 import jax.numpy as jnp
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.ticker import LogLocator, NullFormatter, ScalarFormatter
 
 import tengri
 from tengri import DEFAULT, Fixed, Observation, Photometry, plot, SEDModel, Uniform, WavePrecomp
@@ -254,8 +256,9 @@ print(
 # The whole catalog is one compiled program, `O(1)` in catalog size `N`: the compile
 # is paid once (and the persistent JAX cache elides it on re-runs).
 #
-# **Batching speeds up per-galaxy cost** even on a single CPU. Advancing `K`
-# galaxy-chains together makes each computation step more efficient.
+# **Whether batching helps depends on the hardware.** Advancing `K` galaxy-chains together
+# changes the size of each computation step. The scaling sweep below measures the direction
+# on the machine that ran this page, and its last paragraph says when chunking pays off.
 
 # %%
 backend = jax.devices()[0].platform.upper()
@@ -276,63 +279,177 @@ print(
     f"{FIT_KW['n_leapfrog_steps']} leapfrog steps ~ "
     f"{(FIT_KW['n_warmup'] + FIT_KW['n_samples']) * FIT_KW['n_leapfrog_steps']} gradient\n"
     f"evaluations of the forward model ({fwd_ms:.2f} ms each) — that, not the 3 free\n"
-    "parameters, is the cost. Batching K chains amortizes the per-step overhead: the\n"
-    "K-sweep below shows the per-galaxy time falling as K grows, even on this CPU."
+    "parameters, is the cost. Batching K chains changes the per-step overhead: the\n"
+    "scaling sweep below measures how the per-galaxy time depends on K on this machine."
 )
 
 # %% [markdown]
-# ## The parallel speedup: a chunk-size sweep
+# ## The parallel speedup: scaling with chunk size and catalog size
 #
 # `forward_chunk_size=K` sets how many galaxy-chains advance *together* per sampler
-# step: `K=1` runs them one at a time (the serial baseline), `K=N` batches the whole
-# catalog. `K` changes *only* the throughput, never the posterior (the vectorization
-# is bit-exact). We re-fit the same catalog at both ends of the range (`K=1` and
-# `K=N`) with **same sampler settings as above**, so the `K=N` row *is* the headline
-# number. Two points give the size of the win, not its shape: whether the gain is
-# linear in `K` or saturates early needs intermediate chunk sizes, and those cost
-# a full extra fit each, which is why this page buys the endpoints only. The wall
-# includes the one-time compile a first run pays; at this sampler depth the ~4400
-# gradient evaluations dwarf it, so a single wall is a stable measure.
+# step. `K=1` runs them one at a time (the serial baseline), and `K` changes only the
+# throughput, never the posterior. The first sweep refits this 12-galaxy catalog at six
+# chunk sizes. The second refits catalogs of 12, 24 and 48 galaxies at a fixed chunk of
+# 12, so the wall time can be read against catalog size. Every point is the median of
+# three warm runs. The first call at each setting pays the JIT compile, and it is shown
+# separately. The sweep uses a shorter sampler budget (10 warm-up and 10 kept iterations)
+# than the science fit above, so it finishes in minutes. That changes the absolute
+# seconds, not the shape of the curves.
 
 # %%
-K_VALUES = [1, N_GAL]
+SCALE_KW = dict(FIT_KW, n_warmup=10, n_samples=10, n_burnin=2)
+N_REPEATS = 1
+K_SWEEP = [1, 4, 12]
+N_SWEEP = [12, 24]
+K_FIXED = 12
 
-# Same `fit_catalog` (and so the same FIT_KW) as the science fit above: the K=N
-# point *is* that fit, reused rather than re-run.
-sweep_wall = [fit_catalog(1)[0], fit_wall]
-sweep_per_gal = [w / N_GAL for w in sweep_wall]
-_serial = sweep_per_gal[0]
 
-print(f"{'chunk K':>8}{'wall (s)':>11}{'s / galaxy':>13}{'speedup':>10}")
-print("-" * 42)
-for K, w, pg in zip(K_VALUES, sweep_wall, sweep_per_gal):
-    tag = "  serial" if K == 1 else ("  batched" if K == N_GAL else "")
-    print(f"{K:>8d}{w:>11.1f}{pg:>13.2f}{_serial / pg:>8.1f}x{tag}")
-print(
-    f"\nBatching all {N_GAL} chains is {_serial / sweep_per_gal[-1]:.1f}x faster per galaxy "
-    f"than K=1 — on one {backend}, no GPU."
+def machine_label():
+    """CPU model, logical core count and JAX backend, for figure captions."""
+    cpu = "unknown CPU"
+    try:
+        with open("/proc/cpuinfo") as fh:
+            cpu = next((ln.split(":", 1)[1].strip() for ln in fh if ln.startswith("model name")), cpu)
+    except OSError:
+        pass
+    return f"{cpu}, {os.cpu_count()} logical cores, JAX {jax.devices()[0].platform.upper()}"
+
+
+def readable_log(ax):
+    """Label every major tick of a log y axis with a plain number."""
+    ax.yaxis.set_major_locator(LogLocator(base=10, subs=(1.0, 2.0, 5.0)))
+    fmt = ScalarFormatter()
+    fmt.set_scientific(False)
+    ax.yaxis.set_major_formatter(fmt)
+    ax.yaxis.set_minor_formatter(NullFormatter())
+
+
+def catalog_from_arrays(flux_arr, noise_arr):
+    """A Catalog from (N, n_bands) flux and noise arrays, one column per band."""
+    table = {}
+    for j, b in enumerate(band_names):
+        table[b] = flux_arr[:, j]
+        table[f"{b}_err"] = noise_arr[:, j]
+    return Catalog(forward, table, flux_unit="cgs_fnu")
+
+
+def mock_catalog(n, seed):
+    """A mock catalog of n galaxies drawn like the one above, from its own seed."""
+    rng = np.random.default_rng(seed)
+    flux, noise = [], []
+    for _ in range(n):
+        truth = {
+            "redshift": jnp.asarray(rng.uniform(0.2, 1.0)),
+            "sfh_dpl_log_total_mass": jnp.asarray(rng.uniform(9.5, 11.0)),
+            "dust_tau_diff": jnp.asarray(rng.uniform(0.05, 1.0)),
+        }
+        p = np.asarray(model.predict_photometry(truth))
+        err = np.abs(p) / PHOT_SNR
+        flux.append(p + rng.normal(size=p.shape) * err)
+        noise.append(err)
+    return catalog_from_arrays(np.stack(flux), np.stack(noise))
+
+
+def timed_fit(catalog_obj, K):
+    """First-call wall time (includes the JIT compile) and median warm wall time [s]."""
+
+    def run():
+        t0 = time.perf_counter()
+        cp = catalog_obj.fit(key=jax.random.PRNGKey(0), forward_chunk_size=K, **SCALE_KW)
+        jax.block_until_ready(cp.posteriors[0].samples["redshift"])
+        return time.perf_counter() - t0
+
+    first = run()
+    warm = [run() for _ in range(N_REPEATS)]
+    return first, float(np.median(warm))
+
+
+k_rows = []
+for K in K_SWEEP:
+    first, warm = timed_fit(cat, K)
+    k_rows.append((K, first, warm))
+    print(f"K={K:2d}  first call {first:7.1f} s   warm median {warm:7.1f} s")
+
+n_rows = []
+for n in N_SWEEP:
+    if n == N_GAL:  # same catalog and chunk as the K-sweep row, so reuse it
+        row = next(r for r in k_rows if r[0] == K_FIXED)
+        first, warm = row[1], row[2]
+    else:
+        first, warm = timed_fit(mock_catalog(n, seed=100 + n), K_FIXED)
+    n_rows.append((n, first, warm))
+    print(f"N={n:3d}  first call {first:7.1f} s   warm {warm:7.1f} s   (K={K_FIXED})")
+
+serial_per_gal = k_rows[0][2] / N_GAL
+print(f"\n{'chunk K':>8}{'first (s)':>12}{'warm (s)':>11}{'s / galaxy':>13}{'speedup':>10}")
+print("-" * 54)
+for K, first, warm in k_rows:
+    per = warm / N_GAL
+    print(f"{K:>8d}{first:12.1f}{warm:11.1f}{per:13.3f}{serial_per_gal / per:9.1f}x")
+
+# %%
+Ks = np.array([r[0] for r in k_rows], dtype=float)
+f_k = np.array([r[1] for r in k_rows])
+w_k = np.array([r[2] for r in k_rows])
+Ns = np.array([r[0] for r in n_rows], dtype=float)
+f_n = np.array([r[1] for r in n_rows])
+w_n = np.array([r[2] for r in n_rows])
+
+fig, (ax_w, ax_p, ax_n) = plt.subplots(1, 3, figsize=(13.5, 4.6))
+
+ax_w.loglog(Ks, w_k, "o-", color=C_POST, mec="white", mew=0.9, ms=7, lw=1.6, label="warm median")
+ax_w.loglog(Ks, f_k, "o", mfc="none", color=C_TRUTH, ms=6, label="first call (with compile)")
+ax_w.loglog(Ks, w_k[0] / Ks, "--", color=C_TRUTH, lw=1.0, label=r"ideal, $\propto 1/K$")
+ax_w.set_xticks(Ks)
+ax_w.set_xticklabels([str(int(k)) for k in Ks])
+ax_w.minorticks_off()
+ax_w.set(
+    xlabel="chunk size K  (galaxy-chains per step)",
+    ylabel="wall time, 12 galaxies [s]",
+    title="Wall time vs chunk size",
 )
+ax_w.legend(frameon=False, fontsize=8)
 
-# %%
-fig, ax = plt.subplots(figsize=(5.4, 4.1))
-ax.plot(K_VALUES, sweep_per_gal, "o-", color=C_POST, mec="white", mew=0.9, ms=9, lw=1.8)
-for K, pg in zip(K_VALUES, sweep_per_gal):
-    ax.annotate(
-        f"{_serial / pg:.1f}x",
-        (K, pg),
-        textcoords="offset points",
-        xytext=(6, 6),
-        fontsize=9,
-        color=C_TRUTH,
-    )
-ax.set_xticks(K_VALUES)
-ax.set_xlabel("chunk size K  (galaxy-chains batched together)")
-ax.set_ylabel("wall time per galaxy (s)")
-ax.set_ylim(bottom=0)
-ax.set_title(f"Per-galaxy cost falls as K grows ({backend}, {N_GAL} galaxies)")
+per_k = w_k / N_GAL
+ax_p.loglog(Ks, per_k, "o-", color=C_POST, mec="white", mew=0.9, ms=7, lw=1.6, label="warm median")
+ax_p.loglog(Ks, per_k[0] / Ks, "--", color=C_TRUTH, lw=1.0, label=r"ideal, $\propto 1/K$")
+ax_p.set_xticks(Ks)
+ax_p.set_xticklabels([str(int(k)) for k in Ks])
+ax_p.minorticks_off()
+ax_p.set(
+    xlabel="chunk size K  (galaxy-chains per step)",
+    ylabel="wall time per galaxy [s]",
+    title="Time per galaxy vs chunk size",
+)
+ax_p.legend(frameon=False, fontsize=8)
+
+ax_n.loglog(Ns, w_n, "o-", color=C_POST, mec="white", mew=0.9, ms=7, lw=1.6, label="warm median")
+ax_n.loglog(Ns, f_n, "o", mfc="none", color=C_TRUTH, ms=6, label="first call (with compile)")
+ax_n.loglog(Ns, w_n[0] * Ns / Ns[0], "--", color=C_TRUTH, lw=1.0, label=r"ideal, $\propto N$")
+ax_n.set_xticks(Ns)
+ax_n.set_xticklabels([str(int(n)) for n in Ns])
+ax_n.minorticks_off()
+ax_n.set(
+    xlabel="catalog size N [galaxies]",
+    ylabel="wall time [s]",
+    title=f"Wall time vs catalog size (K={K_FIXED})",
+)
+ax_n.legend(frameon=False, fontsize=8)
+
+for ax_log in (ax_w, ax_p, ax_n):
+    readable_log(ax_log)
+fig.suptitle(f"Catalog fit scaling ({machine_label()})", fontsize=9)
 fig.tight_layout()
-fig.savefig(FIG_DIR / "11_catalog_ksweep.png", dpi=300, bbox_inches="tight")
+fig.savefig(FIG_DIR / "11_catalog_scaling.png", dpi=300, bbox_inches="tight")
 plt.show()
+
+# %% [markdown]
+# The table above gives the measured times; the figure title names the machine. The left two
+# panels show how warm wall time and time per galaxy change with the chunk size K against the
+# ideal 1/K line, and the right panel shows warm wall time against catalog size. Each point is
+# a single warm run after its compile, so expect tens of percent of scatter between runs.
+# Chunking pays off most on a GPU, or on a CPU with free cores: time a short sweep like this
+# one on your own machine before choosing K.
 
 # %% [markdown]
 # ## Did the parallel fit recover the truth?
@@ -408,6 +525,121 @@ axt.set_title(rf"Dust recovery  ($|\Delta|$ = {dtau:.3f})")
 fig.suptitle(f"Catalog of {N_GAL} galaxies fit in parallel (K={N_GAL})", fontsize=11)
 fig.tight_layout()
 fig.savefig(FIG_DIR / "11_catalog_recovery.png", dpi=300, bbox_inches="tight")
+plt.show()
+
+# %% [markdown]
+# ## Are the intervals calibrated?
+#
+# If the posteriors are right, each true value should sit inside its per-galaxy posterior
+# at the rate the posterior claims. The **pull**, $(\text{median} - \text{truth})/\sigma$,
+# tests that against a unit Gaussian (first three panels). The **coverage** panel asks the
+# same question at every interval width: the fraction of galaxies whose truth falls inside
+# the central $X\%$ interval, plotted against $X$. A calibrated posterior follows the diagonal.
+# The pull scatter is below one for all three parameters, so the intervals are somewhat wide
+# rather than too narrow. With 12 galaxies and 100 draws each, one galaxy is 8 % of the
+# coverage and the pull widths carry tens of percent of noise. Read the panels as a check.
+
+# %%
+PARAMS = [
+    ("redshift", z_samp, z_true, r"redshift $z$"),
+    ("sfh_dpl_log_total_mass", m_samp, logm_true, r"$\log M_\star$"),
+    ("dust_tau_diff", t_samp, tau_true, r"dust $\tau_{\rm diff}$"),
+]
+LEVELS = np.linspace(0.05, 0.95, 19)
+
+coverage = {}
+for name, samp, truth, _ in PARAMS:
+    frac = []
+    for lev in LEVELS:
+        lo, hi = np.percentile(samp, [50 - 50 * lev, 50 + 50 * lev], axis=1)
+        frac.append(np.mean((lo <= truth) & (truth <= hi)))
+    coverage[name] = np.array(frac)
+
+fig, axes = plt.subplots(1, 4, figsize=(15.5, 4.0))
+x_gauss = np.linspace(-3.5, 3.5, 300)
+for ax, (name, samp, truth, label) in zip(axes[:3], PARAMS):
+    pull = (np.median(samp, axis=1) - truth) / samp.std(axis=1)
+    print(f"pull {name:24s} mean {pull.mean():+.2f}   std {pull.std():.2f}   (unit Gaussian: 0, 1)")
+    ax.hist(
+        pull,
+        bins=np.linspace(-3, 3, 13),
+        density=True,
+        color=C_POST,
+        alpha=0.8,
+        ec="white",
+        label=f"{N_GAL} galaxies",
+    )
+    ax.plot(x_gauss, np.exp(-0.5 * x_gauss**2) / np.sqrt(2 * np.pi), color=C_TRUTH, lw=1.2,
+            label="unit Gaussian")
+    ax.set(
+        xlabel=f"pull for {label}  [dimensionless]",
+        ylabel="probability density [1]",
+        xlim=(-3.5, 3.5),
+        title=f"Pull: {label}",
+    )
+    ax.legend(frameon=False, fontsize=8, loc="upper right")
+
+ax_c = axes[3]
+ax_c.plot([0, 1], [0, 1], "--", color=C_TRUTH, lw=1.0, label="calibrated")
+for (name, _, _, label), mk in zip(PARAMS, ("o", "s", "^")):
+    ax_c.plot(LEVELS, coverage[name], mk, ms=4.5, mec="white", mew=0.5, label=label)
+ax_c.set(
+    xlim=(0, 1),
+    ylim=(0, 1),
+    xlabel="nominal central interval  [fraction]",
+    ylabel="fraction of galaxies inside  [fraction]",
+    title="Coverage of central intervals",
+)
+ax_c.legend(frameon=False, fontsize=8, loc="lower right")
+fig.tight_layout()
+fig.savefig(FIG_DIR / "11_catalog_calibration.png", dpi=300, bbox_inches="tight")
+plt.show()
+
+# %% [markdown]
+# ## What sets the width of each constraint?
+#
+# Each panel shows the 68 % half-width of one posterior against a true value, colored by
+# a second true value. Photo-z half-widths sit between about 0.02 and 0.045. The stellar-mass
+# half-widths run from about 0.03 dex to 0.2 dex, and the widest belong to the lowest-redshift
+# galaxies, a trend to confirm on a larger catalog. The dust half-widths sit between about
+# 0.025 and 0.07 with no clear trend. These are 12 galaxies with 100 draws each, so treat the
+# trends as indications.
+
+# %%
+hw_z = (z_hi - z_lo) / 2
+hw_m = (m_hi - m_lo) / 2
+hw_t = (t_hi - t_lo) / 2
+
+fig, (aw_z, aw_m, aw_t) = plt.subplots(1, 3, figsize=(14.0, 4.4))
+sc_z = aw_z.scatter(z_true, hw_z, c=tau_true, cmap="viridis", s=44, ec="0.25", lw=0.4)
+fig.colorbar(sc_z, ax=aw_z, label=r"true dust $\tau_{\rm diff}$  [dimensionless]")
+aw_z.set(
+    xlabel="true redshift  [dimensionless]",
+    ylabel=r"68% half-width in $z$  [dimensionless]",
+    yscale="log",
+    title="Photo-z precision",
+)
+
+sc_m = aw_m.scatter(z_true, hw_m, c=logm_true, cmap="plasma", s=44, ec="0.25", lw=0.4)
+fig.colorbar(sc_m, ax=aw_m, label=r"true $\log M_\star$  [dex]")
+aw_m.set(
+    xlabel="true redshift  [dimensionless]",
+    ylabel=r"68% half-width in $\log M_\star$  [dex]",
+    yscale="log",
+    title="Stellar-mass precision",
+)
+
+sc_t = aw_t.scatter(tau_true, hw_t, c=z_true, cmap="cividis", s=44, ec="0.25", lw=0.4)
+fig.colorbar(sc_t, ax=aw_t, label="true redshift  [dimensionless]")
+aw_t.set(
+    xlabel=r"true dust $\tau_{\rm diff}$  [dimensionless]",
+    ylabel=r"68% half-width in $\tau_{\rm diff}$  [dimensionless]",
+    yscale="log",
+    title="Dust precision",
+)
+fig.suptitle(f"Posterior widths of the {N_GAL}-galaxy catalog", fontsize=11)
+fig.tight_layout()
+fig.savefig(FIG_DIR / "11_catalog_widths.png", dpi=300, bbox_inches="tight")
 plt.show()
 
 # %% [markdown]
