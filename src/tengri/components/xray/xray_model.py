@@ -136,8 +136,8 @@ class XRayAirdSEDComponent(SEDModelComponent):
     are the same quantity by definition but not the same computation: the composable
     runner notes a ~27 % offset from SKIRTOR's eta(30 deg) for non-SKIRTOR discs
     (``components/agn/blocks/runner.py``), a convention difference, not corrected here.
-    The corona term's published relation is Lusso & Risaliti 2016 [3]_ (the module's
-    own References); the module-level attribution to Aird et al. 2017 [4]_ is as given
+    The corona term's published relation is Lusso & Risaliti 2016 (the module's
+    own References); the module-level attribution to Aird et al. 2017 is as given
     there. Not verified against the papers in this change.
 
     """
