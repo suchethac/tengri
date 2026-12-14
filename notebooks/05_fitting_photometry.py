@@ -13,11 +13,6 @@
 #     name: python3
 # ---
 
-# %%
-import os
-
-os.environ["TENGRI_HOST_DEVICES"] = "4"  # four CPU devices, one per chain
-
 # %% [markdown]
 # # Fitting photometry
 #
@@ -35,9 +30,11 @@ os.environ["TENGRI_HOST_DEVICES"] = "4"  # four CPU devices, one per chain
 # [`00_quickstart`](00_quickstart.py) ran a minimal fit. This notebook keeps the same machinery — `SEDModel.build` with the `WavePrecomp` lookup table, MCMC sampling — and extends it in the two ways that matter for real work. First, we add free parameters: stellar metallicity and diffuse dust optical depth, opening the classic age–metallicity–dust degeneracy that broadband photometry struggles with. Second, we verify the posterior using per-parameter split-R̂, effective sample size, divergence counts, chain traces, and posterior-predictive χ². These diagnostics let you know whether a credible interval actually means something.
 
 # %%
+from _plot_style import C_DATA, C_POST, C_TRUTH, FIG_W_SINGLE, FIG_W_WIDE, setup_style
 from _setup import FIG_DIR, effective_wavelengths_um, quiet
 
 quiet()
+setup_style()
 
 # Notebook-specific: we pair the wNE SSP with baked-in nebular, as intended.
 import warnings
@@ -45,7 +42,6 @@ import warnings
 warnings.filterwarnings("ignore", message=".*wNE.*")
 
 import time
-from pathlib import Path
 
 import jax
 import jax.numpy as jnp
@@ -63,16 +59,21 @@ from tengri import (
     generate_mock,
     Observation,
     Photometry,
-    plot,
     SEDModel,
     Uniform,
     WavePrecomp,
 )
 from tengri.utils.conversions import lnu_to_fnu
 
-plot.setup_style()
-
-C_POST, C_TRUTH, C_DATA = "#3a76d9", "0.15", "#c3372a"
+# Axis labels for the parameters in the traces, corner and SFH; identical in 05 and 06.
+LABELS = {
+    "sfh_tsnorm_log_total_mass": r"$\log_{10}\,M_\star\ [M_\odot]$",
+    "met_logzsol": r"$\log_{10}(Z_\star/Z_\odot)$",
+    "dust_tau_diff": r"$\tau_{\rm diff}$",
+    "dust_tau_bc": r"$\tau_{\rm bc}$",
+    "sfh_tsnorm_peak_lbt_frac": r"$t_{\rm peak}/t_{\rm age}$",
+    "sfh_tsnorm_width_gyr": r"$\sigma_t\ [{\rm Gyr}]$",
+}
 
 # %% [markdown]
 # ## Stellar library and observation
@@ -132,9 +133,8 @@ print(f"\nFree parameters ({sed_model.spec.n_free}): {', '.join(sed_model.spec.f
 # %% [markdown]
 # ## Mock observation
 #
-# One draw from the prior is the truth (so the truth is always inside the
-# prior — no chance of the broken "truth outside the prior" setup). S/N = 20 is
-# realistic for a survey source.
+# One draw from the prior is the truth, so every truth value lies inside its prior
+# bounds. S/N = 20 is realistic for a survey source.
 
 # %%
 key = jax.random.PRNGKey(7)
@@ -152,70 +152,85 @@ print(f"Mock: {len(flux_obs)} bands, SNR = 20")
 # %% [markdown]
 # ## Fit
 #
-# The no-argument default is tuned for a 15–20 s posterior; this notebook asks for stricter convergence with 300 warmup steps and 600 draws per chain, about 30 s on this machine. The sampler runs four NUTS chains in parallel and marginalizes the stellar mass analytically, so it never has to be drawn.
+# This notebook sets 200 MAP steps, then runs four NUTS chains with 300 warmup steps and
+# 600 draws each. The stellar mass is one of the free parameters and is sampled with the
+# rest.
 
 # %%
 map_result = forward.fit(flux_obs, noise, method="map", key=key_fit, n_steps=200)
 
 t = time.perf_counter()
 posterior = forward.fit(flux_obs, noise, key=key_fit, n_warmup=300, n_samples=600)
-wall_mcmc = time.perf_counter() - t
-print(f"  NUTS fast posterior wall: {wall_mcmc:6.2f} s")
-posterior.summary()
+print(f"NUTS posterior wall time: {time.perf_counter() - t:.1f} s")
 
 # %% [markdown]
-# ## Convergence
+# ## Convergence and recovery
 #
-# Before any science: did the chains converge? Split-R̂ should be < 1.01,
-# effective sample size (ESS) a healthy fraction of the draws, and
-# divergences few. Anything failing here means the credible intervals are not
-# trustworthy. A divergence count of a few percent means the integrator could not follow part of the posterior; read the widths of the worst-R̂ parameters as approximate. It also means the tails are under-explored, so quote medians and 68% intervals and do not lean on the extreme quantiles.
+# Before any science: did the chains converge? Split-R̂ should be below 1.01, and
+# effective sample size (ESS) should be a healthy fraction of the draws. The table gives each free parameter, then each derived quantity, with the truth beside the
+# posterior 16/50/84 percentiles. Derived quantities are computed from every posterior
+# draw. `in 68%` marks whether the truth falls inside the central 68% interval. The
+# divergence count is printed below the table. A divergent transition means the integrator
+# did not follow part of the posterior, so quote medians and 68% intervals, and do not lean
+# on the extreme quantiles of the worst-mixing parameters.
 
 # %%
 rhat = posterior.rhat()
 ess = posterior.effective_sample_size()
-n_div = posterior.diagnostics.get("n_divergent", "n/a")
+n_chains = int(posterior.diagnostics["n_chains"])
+n_div = posterior.diagnostics["n_divergent"]
+n_total = int(posterior.samples[sed_model.spec.free_params[0]].shape[0])
+props_draws = posterior.properties
+truth_props = sed_model.predict(truth).properties
 
-print(f"{'parameter':<28}{'R̂':>8}{'ESS':>9}")
-print("-" * 45)
-for p in rhat:
-    e = ess.get(p)
-    estr = "—" if e is None else f"{float(e):.0f}"
-    print(f"{p:<28}{float(rhat[p]):>8.4f}{estr:>9}")
+DERIVED = (
+    ("log10 M* [Msun]", np.log10(np.asarray(props_draws["stellar_mass"])), np.log10(float(truth_props["stellar_mass"]))),
+    ("log10 SFR100 [Msun/yr]", np.log10(np.asarray(props_draws["sfr_100myr"])), np.log10(float(truth_props["sfr_100myr"]))),
+    ("log10 sSFR [1/yr]", np.log10(np.asarray(props_draws["ssfr"])), np.log10(float(truth_props["ssfr"]))),
+    ("mass-weighted age [Gyr]", np.asarray(props_draws["mass_weighted_age_gyr"]), float(truth_props["mass_weighted_age_gyr"])),
+)
+
+
+def in_68(draws, truth_value):
+    lo, hi = np.percentile(draws, [16, 84])
+    return "yes" if lo <= truth_value <= hi else "no"
+
+
+header = f"{'quantity':<26}{'truth':>12}{'p16':>12}{'p50':>12}{'p84':>12}{'in 68%':>8}{'R-hat':>8}{'ESS':>7}"
+print(header)
+print("-" * len(header))
+for p in sed_model.spec.free_params:
+    samples_p = np.asarray(posterior.samples[p])
+    lo, med, hi = np.percentile(samples_p, [16, 50, 84])
+    tv = float(truth[p])
+    print(
+        f"{p:<26}{tv:>12.4f}{lo:>12.4f}{med:>12.4f}{hi:>12.4f}{in_68(samples_p, tv):>8}"
+        f"{float(rhat[p]):>8.4f}{float(ess[p]):>7.0f}"
+    )
+for name, draws, tv in DERIVED:
+    lo, med, hi = np.percentile(draws, [16, 50, 84])
+    print(f"{name:<26}{tv:>12.4f}{lo:>12.4f}{med:>12.4f}{hi:>12.4f}{in_68(draws, tv):>8}{'—':>8}{'—':>7}")
 rhat_max = max(float(v) for v in rhat.values())
-n_chains = max(int(posterior.diagnostics.get("n_chains", 1)), 1)
-n_total = int(next(iter(posterior.samples.values())).shape[0])
-n_per_chain = n_total // n_chains
 print(
-    f"\nmax split-R̂ = {rhat_max:.4f}   divergences = {n_div}   min ESS = {min(float(v) for v in ess.values()):.0f}   ({n_chains} chains × {n_per_chain} draws = {n_total})"
+    f"\nmax split-R̂ = {rhat_max:.4f}   divergences = {n_div}   ({n_chains} chains × {n_total // n_chains} draws = {n_total})"
 )
 
 # %% [markdown]
-# <!-- docs-voice: criterion -->
-# Chain traces for the three parameters driving the age–metallicity–dust
-# degeneracy. Well-mixed chains overlap and look like white noise; chains
-# that separate or wander indicate poor mixing.
+# ## Chain traces
+#
+# Log stellar mass, stellar metallicity and diffuse dust optical depth, one panel each,
+# with the four chains overlaid and the truth dashed. Chains that overlap and look like
+# white noise are mixed. Chains that sit at different levels disagree.
 
 # %%
-trace_params = [
-    p
-    for p in ("sfh_tsnorm_log_total_mass", "met_logzsol", "dust_tau_diff")
-    if p in posterior.samples
-]
-fig_tr, axes_tr = plt.subplots(
-    len(trace_params), 1, figsize=(8.0, 1.7 * len(trace_params)), sharex=True
-)
-if len(trace_params) == 1:
-    axes_tr = [axes_tr]
-for ax_t, p in zip(axes_tr, trace_params):
-    chains = np.asarray(posterior.samples[p])
-    if chains.ndim == 1:  # flat (n_total,) → reshape to (n_chains, n_draws)
-        chains = chains.reshape(2, -1)
-    for ci in range(chains.shape[0]):
+TRACE_PARAMS = ("sfh_tsnorm_log_total_mass", "met_logzsol", "dust_tau_diff")
+fig_tr, axes_tr = plt.subplots(len(TRACE_PARAMS), 1, figsize=(FIG_W_SINGLE, 1.7 * len(TRACE_PARAMS)), sharex=True)
+for ax_t, p in zip(axes_tr, TRACE_PARAMS):
+    chains = np.asarray(posterior.samples[p]).reshape(n_chains, -1)
+    for ci in range(n_chains):
         ax_t.plot(chains[ci], lw=0.5, alpha=0.7)
-    if p in truth:
-        ax_t.axhline(float(truth[p]), color=C_TRUTH, ls="--", lw=1.2)
-    ax_t.set_ylabel(p.replace("sfh_tsnorm_", "").replace("dust_", ""), fontsize=9)
+    ax_t.axhline(float(truth[p]), color=C_TRUTH, ls="--", lw=1.2)
+    ax_t.set_ylabel(LABELS[p], fontsize=10)
 axes_tr[-1].set_xlabel("draw")
 axes_tr[0].set_title("Chain traces (dashed = truth)", fontsize=11)
 fig_tr.tight_layout()
@@ -223,47 +238,13 @@ fig_tr.savefig(FIG_DIR / "05_traces.png", dpi=200, bbox_inches="tight")
 plt.show()
 
 # %% [markdown]
-# ## Recovery
-#
-# Stellar mass, SFR, sSFR rolled up from the SFH integral, with the input truth
-# alongside the posterior 16/50/84 percentiles.
-
-# %%
-N_DRAWS = 200
-draws = posterior.resample(jax.random.PRNGKey(11), n=N_DRAWS)
-
-
-def draw_dicts(n):
-    for i in range(n):
-        yield {k: float(v[i]) for k, v in draws.items()}
-
-
-DERIVED_KEYS = ("stellar_mass", "sfr_100myr", "sfr_10myr", "ssfr")
-dsamples = {k: [] for k in DERIVED_KEYS}
-for p in draw_dicts(N_DRAWS):
-    pred = sed_model.predict(p)
-    d = pred.properties
-    for k in DERIVED_KEYS:
-        v = d.get(k)
-        dsamples[k].append(float("nan") if v is None else float(v))
-
-pred_truth = sed_model.predict(truth)
-truth_derived = pred_truth.properties
-print(f"{'quantity':<14}{'truth':>14}{'p16':>14}{'p50':>14}{'p84':>14}")
-print("-" * 70)
-for k in DERIVED_KEYS:
-    lo, med, hi = np.percentile(dsamples[k], [16, 50, 84])
-    tv = truth_derived.get(k)
-    tstr = "—" if tv is None else f"{float(tv):.3e}"
-    print(f"{k:<14}{tstr:>14}{lo:>14.3e}{med:>14.3e}{hi:>14.3e}")
-
-# %% [markdown]
 # ## Posterior SED
 #
-# Posterior spectrum (median + 68% band), truth dashed, observed photometry
-# with error bars, residuals below. The residual panel is the
-# posterior-predictive check: a good fit scatters $(d-m)/\sigma$ within ±2 with
-# a reduced χ² near 1.
+# Posterior spectrum (median + 68% band), truth dashed, observed photometry with error bars.
+# The lower panel is the posterior-predictive check: each point is $(d-m)/\sigma$ for one
+# band, where $m$ is the posterior-median model, and the bar is the central 68% spread of
+# the posterior-predictive model in that band, in the same units. A good fit places the
+# points within ±2 with a reduced χ² near 1.
 
 # %%
 WAVE_OBS = np.geomspace(1300.0, 3e5, 1200)  # 0.13–30 μm, GALEX → WISE W4
@@ -279,20 +260,29 @@ def obs_fnu(params):
     return np.asarray(lnu_to_fnu(jnp.asarray(lnu_interp), dl_cm, z_obs))
 
 
-spec_draws = np.stack([obs_fnu(p) for p in draw_dicts(60)])
+N_DRAWS = 200
+draws = posterior.resample(jax.random.PRNGKey(11), n=N_DRAWS)
+
+
+def draw_dict(i):
+    return {k: float(v[i]) for k, v in draws.items()}
+
+
+spec_draws = np.stack([obs_fnu(draw_dict(i)) for i in range(60)])
 spec_lo, spec_med, spec_hi = np.percentile(spec_draws, [16, 50, 84], axis=0)
 spec_truth = obs_fnu(truth)
 
-# Use predict_photometry (the WavePrecomp LUT path the mock was generated with)
-# for the model fluxes, so the posterior photometry is consistent with the fit
-# and the residuals aren't inflated by a mismatched forward path.
-phot_draws = np.stack([np.asarray(sed_model.predict_photometry(p)) for p in draw_dicts(N_DRAWS)])
+# predict_photometry is the WavePrecomp path the mock was generated with, so the model
+# fluxes are consistent with the fit.
+phot_draws = np.stack([np.asarray(sed_model.predict_photometry(draw_dict(i))) for i in range(N_DRAWS)])
 phot_med = np.median(phot_draws, axis=0)
+m_lo, m_hi = np.percentile(phot_draws, [16, 84], axis=0)
+spread_sig = (m_hi - m_lo) / (2.0 * noise)
 
 resid = (flux_obs - phot_med) / noise
 chi2_dof = float(np.sum(resid**2) / len(resid))
 
-fig = plt.figure(figsize=(8.6, 5.4))
+fig = plt.figure(figsize=(FIG_W_SINGLE + 1.4, 5.4))
 gs = fig.add_gridspec(2, 1, height_ratios=[3, 1], hspace=0.04)
 ax, ax_res = fig.add_subplot(gs[0]), fig.add_subplot(gs[1])
 wave_um = WAVE_OBS / 1e4
@@ -333,14 +323,17 @@ plt.setp(ax.get_xticklabels(), visible=False)
 
 ax_res.axhspan(-1, 1, alpha=0.08, color="0.5")
 ax_res.axhline(0, color="0.4", lw=0.8)
-ax_res.bar(
+ax_res.errorbar(
     wave_eff_um,
     resid,
-    width=wave_eff_um * 0.12,
+    yerr=spread_sig,
+    fmt="o",
     color=C_DATA,
-    alpha=0.85,
-    edgecolor="white",
-    linewidth=0.5,
+    ms=4.5,
+    capsize=2,
+    elinewidth=1.2,
+    mec="white",
+    mew=0.5,
 )
 ax_res.set_xscale("log")
 ax_res.set_xlim(wave_um.min(), wave_um.max())
@@ -350,39 +343,85 @@ ax_res.set_ylabel(r"$(d-m)/\sigma$")
 fig.savefig(FIG_DIR / "05_posterior_sed.png", dpi=300, bbox_inches="tight")
 plt.show()
 
+# %%
+def corner_plot(samples, names, truths):
+    """Lower-triangle pair plot of posterior samples: 2D histograms, 1D marginals, truths dashed."""
+    n = len(names)
+    fig, axes = plt.subplots(n, n, figsize=(FIG_W_WIDE * 0.8, FIG_W_WIDE * 0.8))
+    for i in range(n):
+        for j in range(n):
+            ax = axes[i, j]
+            if j > i:
+                ax.set_visible(False)
+                continue
+            xj = np.asarray(samples[names[j]])
+            if i == j:
+                ax.hist(xj, bins=30, color=C_POST, alpha=0.6, density=True)
+                ax.axvline(truths[names[j]], color=C_TRUTH, ls="--", lw=1.2)
+                ax.set_yticks([])
+            else:
+                yi = np.asarray(samples[names[i]])
+                ax.hist2d(xj, yi, bins=30, cmap="Blues")
+                ax.axvline(truths[names[j]], color=C_TRUTH, ls="--", lw=1.0)
+                ax.axhline(truths[names[i]], color=C_TRUTH, ls="--", lw=1.0)
+            ax.tick_params(labelsize=7)
+            if i == n - 1:
+                ax.set_xlabel(LABELS[names[j]], fontsize=9)
+            if j == 0 and i > 0:
+                ax.set_ylabel(LABELS[names[i]], fontsize=9)
+    return fig
+
+
 # %% [markdown]
-# ## Corner — the age–metallicity–dust degeneracy
+# ## Corner: the age–metallicity–dust degeneracy
 #
-# Free parameters plus derived quantities, truth dashed. Read the
-# `met_logzsol`–`dust_tau_diff`–`sfh_tsnorm_*` block: broadband photometry
-# constrains the stellar mass and the broad SED shape tightly, but the SFH
-# *shape* parameters and the metallicity–dust split stay correlated and
-# prior-dominated. That residual degeneracy — not a fitting failure — is
-# exactly what an optical spectrum
-# ([`06_fitting_spectroscopy`](06_fitting_spectroscopy.py)) breaks.
+# The six parameters that matter for the degeneracy: stellar mass, metallicity, both dust
+# optical depths, and the peak time and width of the star-formation history. Truth dashed.
+# The two remaining SFH shape parameters (skew and truncation) are left out of the corner
+# and are in the table above. The sharpest feature is the anticorrelation between the two dust
+# depths, which trade off along a narrow ridge. Stellar mass and metallicity both move with the
+# diffuse dust term. The SFH peak and width stay broad, which is the photometry's limit on
+# the shape of the history.
 
 # %%
-fig_corner = posterior.plot_corner(truths=truth, color=C_POST)
+CORNER_PARAMS = [
+    "sfh_tsnorm_log_total_mass",
+    "met_logzsol",
+    "dust_tau_diff",
+    "dust_tau_bc",
+    "sfh_tsnorm_peak_lbt_frac",
+    "sfh_tsnorm_width_gyr",
+]
+fig_corner = corner_plot(posterior.samples, CORNER_PARAMS, truth)
 fig_corner.savefig(FIG_DIR / "05_corner.png", dpi=200, bbox_inches="tight")
 plt.show()
 
 # %% [markdown]
 # ## Star-formation history
 #
-# The posterior star-formation rate against lookback time: median, 68% and 95% bands from 200 posterior draws, with the true history dashed. The bands widen where the photometry constrains the history least, typically the oldest epochs and the last few hundred megayears. Read the band against the dashed truth to see which part of the history is recovered and which part is left to the prior.
+# The posterior star-formation rate against lookback time: median, 68% and 95% bands from
+# 200 posterior draws, with the true history dashed. The bands are narrowest at lookback
+# zero, where the photometry pins the recent star formation, and widest at intermediate
+# lookback times. The true history leaves the 68% band on its steep rise at older lookback
+# times, which the photometry constrains least. Coverage is counted only over lookback times
+# where the 95% band is non-zero, that is, where the posterior allows star formation at all.
 
 # %%
 truth_free = {k: truth[k] for k in sed_model.spec.free_params}
-sfh_list = [sed_model.predict_sfh(p, grid="native") for p in draw_dicts(N_DRAWS)]
+sfh_list = [sed_model.predict_sfh(draw_dict(i), grid="native") for i in range(N_DRAWS)]
 t_sfh = np.asarray(sfh_list[0]["t_gyr"])
 sfr_post = np.stack([np.asarray(s["sfr_full"]) for s in sfh_list])
 sfr_q = np.percentile(sfr_post, [2.5, 16, 50, 84, 97.5], axis=0)
 sfr_true = np.asarray(sed_model.predict_sfh(truth_free, grid="native")["sfr_full"])
-in68 = np.mean((sfr_true >= sfr_q[1]) & (sfr_true <= sfr_q[3]))
-in95 = np.mean((sfr_true >= sfr_q[0]) & (sfr_true <= sfr_q[4]))
-print(f"true SFH inside the 68% band at {100 * in68:.0f}% of lookback times, 95% band at {100 * in95:.0f}%")
+active = sfr_q[4] > 0.0
+in68 = np.mean(((sfr_true >= sfr_q[1]) & (sfr_true <= sfr_q[3]))[active])
+in95 = np.mean(((sfr_true >= sfr_q[0]) & (sfr_true <= sfr_q[4]))[active])
+print(
+    f"over {active.sum()} active lookback times: true SFH inside the 68% band at {100 * in68:.0f}%, "
+    f"inside the 95% band at {100 * in95:.0f}%"
+)
 
-fig_sfh, ax_s = plt.subplots(figsize=(8.0, 4.6))
+fig_sfh, ax_s = plt.subplots(figsize=(FIG_W_SINGLE, 4.6))
 ax_s.fill_between(t_sfh, sfr_q[0], sfr_q[4], color=C_POST, alpha=0.15, lw=0, label="posterior 95%")
 ax_s.fill_between(t_sfh, sfr_q[1], sfr_q[3], color=C_POST, alpha=0.35, lw=0, label="posterior 68%")
 ax_s.plot(t_sfh, sfr_q[2], color=C_POST, lw=1.6, label="posterior median")
@@ -399,94 +438,35 @@ plt.show()
 # %% [markdown]
 # ## Derived quantities
 #
-# Stellar mass, 100 Myr SFR, specific SFR and mass-weighted age, each as the distribution of the 200 posterior draws (the histograms show the central 96% of them, plus the truth). The dashed line is the truth and the shaded band is the central 68%. A truth outside the band is a calibration signal to check, and the panel titles report whether the truth falls inside the 68% and 95% intervals.
+# Stellar mass, 100 Myr SFR, specific SFR and mass-weighted age, each as the histogram of
+# every posterior draw. The dashed line is the truth, the shaded band the central 68%, and
+# the panel titles report whether the truth falls inside the 68% and 95% intervals.
 
 # %%
-mwa_draws = [float(sed_model.predict(p).properties["mass_weighted_age_gyr"]) for p in draw_dicts(N_DRAWS)]
-derived_draws = {
-    "stellar_mass": np.asarray(dsamples["stellar_mass"]),
-    "sfr_100myr": np.asarray(dsamples["sfr_100myr"]),
-    "ssfr": np.asarray(dsamples["ssfr"]),
-    "mass_weighted_age_gyr": np.asarray(mwa_draws),
-}
-DERIVED_PANELS = (
-    ("stellar_mass", r"$\log_{10}\,M_\star$  [$M_\odot$]", True),
-    ("sfr_100myr", r"$\log_{10}\,\mathrm{SFR}_{100\,\mathrm{Myr}}$  [$M_\odot\,\mathrm{yr}^{-1}$]", True),
-    ("ssfr", r"$\log_{10}\,\mathrm{sSFR}$  [yr$^{-1}$]", True),
-    ("mass_weighted_age_gyr", "mass-weighted age  [Gyr]", False),
-)
-fig_d, axes_d = plt.subplots(2, 2, figsize=(8.6, 6.4))
-print(f"{'quantity':<24}{'truth':>12}{'in 68%':>8}{'in 95%':>8}")
-for i, (ax_d, (name, xlabel, log_scale)) in enumerate(zip(axes_d.ravel(), DERIVED_PANELS)):
-    vals = derived_draws[name]
-    ok = np.isfinite(vals) & (vals > 0) if log_scale else np.isfinite(vals)
-    x = np.log10(vals[ok]) if log_scale else vals[ok]
-    tv = float(truth_derived[name])
-    x_t = np.log10(tv) if log_scale else tv
+fig_d, axes_d = plt.subplots(2, 2, figsize=(FIG_W_SINGLE, 5.6))
+for ax_d, (name, x, x_t) in zip(axes_d.ravel(), DERIVED):
     lo68, med, hi68 = np.percentile(x, [16, 50, 84])
     lo95, hi95 = np.percentile(x, [2.5, 97.5])
-    in68_d, in95_d = lo68 <= x_t <= hi68, lo95 <= x_t <= hi95
-    print(f"{name:<24}{tv:>12.3e}{'yes' if in68_d else 'no':>8}{'yes' if in95_d else 'no':>8}")
-    lo_show, hi_show = np.percentile(x, [2, 98])
-    rng_show = (min(lo_show, x_t), max(hi_show, x_t))
-    x_show = x[(x >= rng_show[0]) & (x <= rng_show[1])]
-    ax_d.hist(x_show, bins=30, range=rng_show, color=C_POST, alpha=0.55, density=True,
-              label="posterior draws")
+    in95_d = "yes" if lo95 <= x_t <= hi95 else "no"
+    rng_show = (min(np.percentile(x, 0.5), x_t), max(np.percentile(x, 99.5), x_t))
+    ax_d.hist(x, bins=15, range=rng_show, color=C_POST, alpha=0.55, density=True)
     ax_d.axvspan(lo68, hi68, color=C_POST, alpha=0.12, lw=0)
-    ax_d.axvline(med, color=C_POST, lw=1.4, label="posterior median")
-    ax_d.axvline(x_t, color=C_TRUTH, ls="--", lw=1.4, label="truth")
-    ax_d.set_xlabel(xlabel)
+    ax_d.axvline(med, color=C_POST, lw=1.4)
+    ax_d.axvline(x_t, color=C_TRUTH, ls="--", lw=1.4)
+    ax_d.set_xlabel(name)
     ax_d.set_yticks([])
-    ax_d.set_title(
-        f"truth in 68%: {'yes' if in68_d else 'no'},  in 95%: {'yes' if in95_d else 'no'}",
-        fontsize=9,
-    )
-    if i == 0:
-        ax_d.legend(frameon=False, fontsize=8, loc="upper left")
+    ax_d.set_title(f"truth in 68%: {in_68(x, x_t)},  in 95%: {in95_d}", fontsize=9)
 fig_d.tight_layout()
 fig_d.savefig(FIG_DIR / "05_derived_recovery.png", dpi=200, bbox_inches="tight")
 plt.show()
 
 # %% [markdown]
-# ## Residuals by band
-#
-# The normalized residual $(d-m)/\sigma$ in each band, bands ordered by effective wavelength. The dot is the observed flux minus the posterior-median model, in units of the photometric error. The vertical bar is the central 68% spread of the posterior-predictive model in that band, in the same units. A dot outside its bar marks a band the model does not reproduce. Several neighboring bands on the same side of zero point to a shape error in the SED, not to noise.
-
-# %%
-band_order = np.argsort(wave_eff_um)
-bands_sorted = [FILTERS[i] for i in band_order]
-m_lo, m_hi = np.percentile(phot_draws, [16, 84], axis=0)
-spread_sig = (m_hi - m_lo) / (2.0 * noise)
-r_sorted = resid[band_order]
-spread_sorted = spread_sig[band_order]
-xb = np.arange(len(band_order))
-ylim_b = max(3.0, float(np.max(np.abs(r_sorted))) + 0.5, float(np.max(spread_sorted)) + 0.5)
-
-fig_b, ax_b = plt.subplots(figsize=(9.0, 4.6))
-ax_b.axhspan(-1, 1, color="0.8", alpha=0.35, lw=0, label=r"$\pm 1\sigma$")
-ax_b.axhline(0, color="0.4", lw=0.8)
-ax_b.vlines(xb, -spread_sorted, spread_sorted, color=C_POST, lw=7, alpha=0.45,
-            label="posterior-predictive spread (68%)")
-ax_b.plot(xb, r_sorted, "o", color=C_DATA, ms=6, mec="white", mew=0.6,
-          label="(data - median model) / $\\sigma$", zorder=5)
-ax_b.set_xticks(xb)
-ax_b.set_xticklabels(bands_sorted, rotation=45, ha="right", fontsize=9)
-ax_b.set_xlabel("photometric band  (ordered by effective wavelength)")
-ax_b.set_ylabel(r"$(d-m)/\sigma$")
-ax_b.set_ylim(-ylim_b, ylim_b)
-ax_b.legend(frameon=False, fontsize=8, loc="upper left", ncol=3)
-ax_b.set_title(
-    rf"Per-band residuals   (max $|(d-m)/\sigma|$ = {np.max(np.abs(r_sorted)):.2f})", fontsize=11
-)
-fig_b.savefig(FIG_DIR / "05_residuals_by_band.png", dpi=200, bbox_inches="tight")
-plt.show()
-
-# %% [markdown]
 # ## Summary
 #
-# Same workflow as the quickstart, two more free parameters, and the part that
-# turns "a fit ran" into "a fit you can publish": split-R̂ and ESS per
-# parameter, a divergence count, chain traces, and a posterior-predictive χ².
-# Where the posterior stays broad — the SFH shape, the metallicity–dust split —
-# that is the physics of broadband photometry, and the diagnostics are what let
-# you tell that apart from a sampler that simply failed.
+# The workflow is the quickstart's with two more free parameters, plus the checks that
+# decide whether a credible interval means anything: split-R̂ and ESS per parameter, the
+# divergence count, chain traces, and a posterior-predictive χ². The posterior stays broad
+# in the SFH shape and in the metallicity–dust split, which is the limit of broadband
+# photometry. The diagnostics tell that apart from a sampler that failed.
+# [`06_fitting_spectroscopy`](06_fitting_spectroscopy.py) breaks part of that degeneracy with
+# an optical spectrum.
