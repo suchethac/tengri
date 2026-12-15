@@ -221,7 +221,7 @@ class DraineLi2014IRSEDComponent(EmissionComponent):
     References
     ----------
     .. [1] Draine, B. T., Aniano, G., Krause, O., et al., 2014,
-       "Dust emission and the cosmic far-infrared background", ApJ, 780, 172.
+       "Andromeda's Dust", ApJ, 780, 172.
        https://doi.org/10.1088/0004-637X/780/2/172
 
     """

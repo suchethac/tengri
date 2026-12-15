@@ -59,10 +59,10 @@ Spelling
 
 Titles are compared with British spellings folded onto American ones. This is
 not sloppiness — it is forced. NAMING_CONTRACT §10 mandates American English in
-all prose, so a docstring quotes QSOgen as *"UV-to-submillimeter"*, while the
-bib preserves the publisher's *"UV-to-submillimetre"*. Reporting that as drift
-would put this guard in a fight with ``tools/check_british_spelling.py`` that
-neither could win.
+all prose, so a docstring quotes Temple et al. (2021) as *"Modeling type 1
+quasar colors"*, while the bib preserves the publisher's *"Modelling type 1
+quasar colours"*. Reporting that as drift would put this guard in a fight with
+``tools/check_british_spelling.py`` that neither could win.
 
 Run ``--baseline`` to print the pin literals for the current tree.
 
@@ -247,7 +247,6 @@ BIB_TITLE_DRIFT = frozenset(
         "10.1086/308197",  # bib: Multiple Scattering in Clumpy Media. II. Galactic Environm
         "10.1086/511055",  # bib: Infrared Emission from Interstellar Dust. IV. The Silicate
         "10.1086/589652",  # bib: The MAPPINGS III Library of Fast Radiative Shock Models
-        "10.1088/0004-637x/780/2/172",  # bib: Andromeda's Dust
         "10.1111/j.1365-2966.2012.21455.x",  # bib: Far-infrared spectral energy distributio
         "10.3847/1538-4357/ab133c",  # bib: How to Measure Galaxy Star Formation Histories.
         "10.3847/1538-4357/acc4c2",  # bib: The Astrodust+PAH Model: A Unified Description o
