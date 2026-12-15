@@ -18,8 +18,8 @@ If you're new to `tengri`, start here instead:
 | `build_*`          | Construct template grids (Silva04 torus, CAT3D, RELAGN, ...)  |
 | `convert_*`        | Convert upstream data products to tengri's HDF5 schema        |
 | `download_*`       | Fetch external data (filter sets, SSPs, dust templates)       |
-| `benchmark_*`      | Performance microbenchmarks (forward model, inference, JIT)   |
-| `bench_*`          | Same — alternate naming                                       |
+| `benchmark_*`      | Performance microbenchmarks (forward model, inference, JIT); none in this directory, see `bench/scripts/` |
+| `bench_*`          | Same — alternate naming; lives in `bench/scripts/`            |
 | `profile_*`        | JAX profiling / memory diagnostics                            |
 | `diagnose_*`       | Targeted diagnostics for specific components or regressions   |
 | `generate_*`       | Generate plots, mock data, or derived outputs                 |
@@ -36,7 +36,7 @@ pip install -e ".[dev]"
 ```
 
 Many scripts also expect data files under `data/` that are **not** shipped with
-the package — see the [SSP grid setup](../README.md#installing-an-ssp-grid)
+the package — see the [SSP grid setup](../README.md#ssp-grids)
 section of the main README, plus per-script docstrings for any extra
 prerequisites.
 

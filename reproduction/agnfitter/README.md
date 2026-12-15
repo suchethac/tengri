@@ -100,7 +100,7 @@ the notebook's own configuration-level comparisons.
 
 ```bash
 JAX_PLATFORMS=cpu PYTHONPATH=$PWD/src:$PWD \
-    .venv/bin/python reproduction/agnfitter/validate_matched_physics.py [--figdir DIR]
+ .venv/bin/python reproduction/agnfitter/validate_matched_physics.py [--figdir DIR]
 ```
 
 ## References

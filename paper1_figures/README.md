@@ -57,11 +57,11 @@ a results file is how a figure and its caption come apart.
 
 | notebook | figures | data |
 |---|---|---|
-| `01_gpu_performance.py` | datacenter and consumer GPU scaling | `sherlock_h100_batch.json`, `consumer_gpu_batch.json` |
-| `02_candels_grid.py` | sample-level summary, per-galaxy panels, published-code overlay | `results/fits/` grid cells, `selected_galaxies_20.json`, `art_sedfitting_z1.csv` |
-| `03_precompute_accuracy.py` | appendix LUT-accuracy envelope, and the speed panel the paper does not print | `fig03_precompute_data.json`, `fig03_bench_forward_2026-08-30.json` |
-| `04_backends.py` | one galaxy through MAP, Laplace, NUTS, HMC and nested slice sampling | `results/backend_sweep_pin/` |
-| `05_mock_joint.py` | the kitchen-sink z=1 mock and its recovery | `mock_joint_truth.npz`, `mock_joint_mcmc_nuts.npz` |
+| `notebooks/01_gpu_performance.py` | datacenter and consumer GPU scaling | `analysis/paper1/results/sherlock_h100_batch.json`, `analysis/paper1/results/consumer_gpu_batch.json` |
+| `notebooks/02_candels_grid.py` | sample-level summary, per-galaxy panels, published-code overlay | `analysis/paper1/results/fits/` grid cells, `analysis/paper1/results/selected_galaxies_20.json`, `analysis/paper1/results/art_sedfitting_z1.csv` |
+| `notebooks/03_precompute_accuracy.py` | appendix LUT-accuracy envelope, and the speed panel the paper does not print | `analysis/paper1/results/fig03_precompute_data.json`, `analysis/paper1/results/fig03_bench_forward_2026-08-30.json` |
+| `notebooks/04_backends.py` | one galaxy through MAP, Laplace, NUTS, HMC and nested slice sampling | `analysis/paper1/results/backend_sweep_pin/` |
+| `notebooks/05_mock_joint.py` | the kitchen-sink z=1 mock and its recovery | `analysis/paper1/results/mock_joint_truth.npz`, `analysis/paper1/results/mock_joint_mcmc_nuts.npz` |
 
 That is every figure the paper prints. `05_mock_joint.py` writes the paper's
 filename only when the posterior clears its gate and a provisional one, under

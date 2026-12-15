@@ -200,7 +200,7 @@ Also cited:
 
 ```bash
 BEAGLE_WORKDIR=~/beagle/BEAGLE-general JAX_PLATFORMS=cpu PYTHONPATH=$PWD/src:$PWD \
-    .venv/bin/python reproduction/beagle/validate_matched_physics.py [--tol 0.02]
+ .venv/bin/python reproduction/beagle/validate_matched_physics.py [--tol 0.02]
 ```
 
 The validator needs the cache and the SSP grid, and it starts no container. For the s3 fiducial it gates
@@ -211,10 +211,3 @@ summarized as an optical-NIR offset without failing. `--strict` gates every band
 matched libraries. The s5 table is printed and does not set the exit status. It exits 2 when a
 prerequisite is missing. The validator reads `data/bc03_pdva_stelib_chabrier.h5`; fetch it with
 `tengri.download_ssp('bc03_pdva_stelib_chabrier')`.
-
-## Status
-
-No component of this comparison has a row in `docs/dev/verification-protocol.md`, so the page assigns no
-`VERIFIED`, `CROSSVAL`, `PARTIAL` or `NOT RUN` status. The record is the printed numbers. A band outside
-`--tol` in the validator's output is a difference to classify, and the validator's exit status reports
-that classification input only; it is not a verdict on either code.

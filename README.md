@@ -25,7 +25,9 @@ inference, and Laplace approximation practical in the 100+ parameter
 spaces of bursty star formation histories and hierarchical population
 fits. The physics and the instrument models are separate, swappable
 pieces, so a new SFH family, dust law, or AGN template does not
-touch the sampling machinery.
+touch the sampling machinery. Nebular emission comes from the SSP grid
+(`ssp`), the Cue emulator (`cue`), CLOUDY grids (`cloudy`), or the
+Gutkin et al. (2016) and Charlot & Bruzual (2019) models (`gutkin16`, `cb19`).
 
 The philosophy and an architecture overview are on the
 [Overview](https://suchethacooray.com/tengri/overview.html) page.
@@ -48,7 +50,7 @@ pip install -e ".[all]"
 
 The `[all]` extra pulls in the optimizer and sampler backends (`optax`, `blackjax`) that the quick start below uses. A bare install can build models and predict but not fit.
 
-**Requirements:** Python ≥ 3.12, JAX ≥ 0.4.20, DSPS 0.4.6–0.4.7 (0.4.8 excluded: its PyPI sdist breaks at install time), NIFTy 8.5+ with the `re` extra.
+**Requirements:** Python ≥ 3.12, JAX ≥ 0.12.1 (≥ 0.4.20 on macOS), DSPS 0.4.6 or 0.4.7, NIFTy 8.5+ with the `re` extra.
 
 **JAX backends:**
 
@@ -56,7 +58,7 @@ The `[all]` extra pulls in the optimizer and sampler backends (`optax`, `blackja
 - **CUDA**: `pip install -e ".[gpu]"`, then follow [JAX's CUDA notes](https://jax.readthedocs.io/en/latest/installation.html#gpu-support).
 - **Apple Silicon**: use the community `jax-mps` plugin (0.11.0 or later) in its own environment; `notebooks/apple_mps.py` shows the setup. It runs in float32 only, so use `JAX_PLATFORMS=cpu` for any fit you need to trust.
 
-**Precision:** float64 by default. Pure float32 (`JAX_ENABLE_X64=0` set before Python starts) converges to the float64 optimum to about 1e-5 on the models tested.
+**Precision:** float64 by default. Pure float32 (`JAX_ENABLE_X64=0` set before Python starts) runs the full model and the default photometry + emission-line fit on CPU, CUDA and Apple GPU, converging to the float64 optimum to about 1e-5.
 
 Check the install with:
 
@@ -124,7 +126,7 @@ result = fitter.run("mcmc_hmc")
 print(result.summary_table())
 ```
 
-See the [performance guide](https://suchethacooray.com/tengri/performance/index.html) for what affects fit time. For real data, pass your own `(flux, noise)` to `Fitter`. The full walkthrough is in [`notebooks/00_quickstart.py`](notebooks/00_quickstart.py).
+See the [performance guide](https://suchethacooray.com/tengri/performance/index.html) for what affects fit time. For real data, pass your own `(flux, noise)` to `Fitter`. Use `"map"` for a quick point estimate and a sampler for credible intervals; [Choosing an inference method](https://suchethacooray.com/tengri/method_selection.html) says which sampler suits your model. The full walkthrough is in [`notebooks/00_quickstart.py`](notebooks/00_quickstart.py).
 
 For a Cue-emulator model, start from `recipes.star_forming_photometry()` and free its ionization parameter. Cue then predicts nebular emission from the ionizing spectrum, while the recipe also configures two-component dust attenuation and a free redshift.
 
@@ -142,6 +144,7 @@ from tengri import DEFAULT, Fixed, FREE, Uniform
 sed = SEDModel.build(
     ssp_data=ssp, observation=obs, redshift=Fixed(0.05),
     sfh={'type': 'dpl', 'all_params': FREE, 'beta': Uniform(1, 3)},
+    met={'logzsol': Uniform(-2.0, 0.2)},
     dust_attenuation={'type': 'two_component', 'law': 'calzetti', 'all_params': Fixed(DEFAULT)},
     neb={'type': 'cue', 'all_params': Fixed(DEFAULT)},
 )
@@ -169,7 +172,6 @@ The notebook spine in [`notebooks/`](https://github.com/suchethac/tengri/tree/ma
 | 03 | `03_discovering_the_menu.py`   | discovery API (`list_*`, `describe`, `search`)              |
 | 04 | `04_building_models.py`        | the nested-dict / recipe grammar                            |
 | 05 | `05_fitting_photometry.py`     | photometric fit, end to end                                 |
-| 05 | `05_adding_a_model.py`         | registering a new physics block                             |
 | 06 | `06_fitting_spectroscopy.py`   | spectroscopy with calibration nuisance parameters           |
 | 07 | `07_joint_photo_spec.py`       | joint photo + spec to break degeneracies                    |
 | 08 | `08_emission_lines.py`         | BPT diagnostics, line ratios, Hα-based SFR                  |
@@ -177,7 +179,6 @@ The notebook spine in [`notebooks/`](https://github.com/suchethac/tengri/tree/ma
 | 10 | `10_fastspecfit_joint_fit.py`  | joint DESI photometry + emission-line fluxes                |
 | 11 | `11_catalog_fits.py`           | a catalog fit in parallel: LSST+Euclid photo-z              |
 | 12 | `12_simulation_populations.py` | simulation SFH + Z(t) → photometry and lines                |
-| 19 | `19_joint_spec_phot.py`        | joint spec-phot with a Sersic fiber aperture                |
 
 ## Discover what's installed
 
@@ -202,7 +203,7 @@ python -m tengri doctor
 
 ## Physics reproduction
 
-tengri reproduces the physics of established panchromatic SED codes, so you can check every assumption and compare models side by side. The comparisons with CIGALE, BAGPIPES, Prospector/FSPS, AGNfitter-RX, ProSpect, GRAHSP, and BEAGLE are in [docs/reproduction/](https://suchethacooray.com/tengri/reproduction/index.html).
+tengri reproduces the physics of established panchromatic SED codes, so you can check every assumption and compare models side by side. The comparisons with CIGALE, BAGPIPES, Prospector/FSPS, AGNfitter-RX, ProSpect, GRAHSP, and BEAGLE are in [docs/reproduction/](https://suchethacooray.com/tengri/reproduction/index.html). Not every component has been fully cross-checked against an external code yet, so check [Known limitations](https://suchethacooray.com/tengri/known_limitations.html) before using a fit for publication-grade results.
 
 ## Citation
 

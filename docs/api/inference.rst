@@ -13,10 +13,9 @@ is :meth:`~tengri.ForwardModel.fit`::
 :class:`~tengri.Fitter` is the engine underneath. ``forward.fit(...)`` is
 exactly ``Fitter(forward, flux, noise).run(...)`` and forwards every extra
 keyword to :meth:`~tengri.Fitter.run`, so the shortcut is not a reduced
-surface. Reach for ``Fitter`` directly only to inspect engine state such as
-``compile_signature()``; holding the object is *not* what buys you compile
-reuse, because the compilation caches are keyed on that signature and shared
-across instances. For many galaxies, use :class:`~tengri.Catalog`.
+surface. Use ``Fitter`` directly only to inspect engine state such as
+``compile_signature()``. Fits with the same signature reuse the compiled code,
+whether or not you keep the ``Fitter`` object. For many galaxies, use :class:`~tengri.Catalog`.
 
 Pass a :class:`~tengri.ForwardModel`, not a bare :class:`~tengri.SEDModel`.
 ``Fitter(sed_model, ...)`` still runs but is deprecated; wrap the SED chain
@@ -88,9 +87,8 @@ the ``population`` slot — the same engine drives it::
     forward = ForwardModel.build(population=pop, observation=obs)
     result = forward.fit(method="vi")
 
-Constructing :class:`~tengri.PopulationFitter` directly is deprecated and will
-be removed in tengri v1.0; the class remains as the routed implementation
-behind the pattern above.
+Use this pattern rather than constructing :class:`~tengri.PopulationFitter`
+directly, which is deprecated.
 
 Population SED model
 ~~~~~~~~~~~~~~~~~~~~

@@ -309,7 +309,7 @@ model = SEDModel.build(
     ssp_data=ssp,
     observation=Observation(
         photometry=Photometry.from_names(["sdss_g", "sdss_r", "sdss_i"])
-    ),
+ ),
     sfh={"type": "dpl", "all_params": FREE},
     dust_attenuation={"type": "two_component", "law": "calzetti", "all_params": FREE},
     redshift=Fixed(0.1),

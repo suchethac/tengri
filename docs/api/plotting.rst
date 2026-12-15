@@ -81,10 +81,6 @@ Diagnostics
 Constants
 ---------
 
-.. Document at the defining module (``styles``) rather than the package
-   re-export: autodoc resolves ``#:`` doc-comments against the module named in
-   the directive, and pointed at the package these rendered Python's builtin
-   ``dict.__doc__`` instead of the palette description.
 
 .. autodata:: tengri.analysis.plotting.styles.COLORS
 

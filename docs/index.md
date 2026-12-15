@@ -24,9 +24,9 @@ originates from; no religious claim or appropriation is intended.*
 
 ## At a glance
 
-One object manages everything: all components (stellar, dust, nebular, AGN, IGM, radio, X-ray) register into a single SED chain. Pure JAX means JIT, `vmap`, and autodiff work from SSP grid to log-likelihood, with one code path serving both grid exploration and Bayesian inference.
+Every component (stellar, dust, nebular, AGN, IGM, radio, X-ray) registers into a single SED chain. Because the forward model is pure JAX, JIT, `vmap`, and autodiff work from the SSP grid to the log-likelihood, and the same model serves grid exploration and Bayesian inference.
 
-Build via recipe: `SEDModel.build(sfh={...}, dust_attenuation={...}, neb={...})`. The `tengri.recipes` module covers standard cases.
+Build a model with `SEDModel.build(sfh={...}, dust_attenuation={...}, neb={...})`, or start from a curated entry in `tengri.recipes`.
 
 ```python
 import jax
@@ -42,8 +42,7 @@ obs = Observation(photometry=Photometry.from_names(
     ["sdss_u", "sdss_g", "sdss_r", "sdss_i", "sdss_z"]
 ))
 
-# Known-z mock: fixing redshift builds a single-z photometry table in
-# seconds (leave the recipe's free z for real catalogs).
+# Known-z mock: fix the redshift here; leave the recipe's free z for real catalogs.
 config  = recipes.star_forming_photometry()
 config["redshift"] = Fixed(0.05)
 sed     = SEDModel.build(ssp_data=ssp, observation=obs, **config)
@@ -73,7 +72,7 @@ Available from the CLI: `python -m tengri summary`.
 
 ## Citation
 
-Component-level citation: every model, SSP grid, and backend carries its own cite.
+Every model, SSP grid, and backend carries its own citation.
 
 ```python
 tengri.print_components_bibtex(result)   # BibTeX for components that ran
