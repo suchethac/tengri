@@ -37,13 +37,9 @@ VANDEN_BERK_TITLE = "Composite Quasar Spectra from the Sloan Digital Sky Survey"
 
 #: Temple, Hewett & Banerji 2021 as ``references.bib`` stores it. MNRAS is a
 #: British journal, so the published title keeps the British spelling.
-QSOGEN_PUBLISHED = (
-    "QSOgen: a model of the UV-to-submillimetre spectral energy distributions of quasars"
-)
+QSOGEN_PUBLISHED = "Modelling type 1 quasar colours in the era of Rubin and Euclid"
 #: The same title as a tengri docstring must write it (NAMING_CONTRACT §10).
-QSOGEN_AMERICAN = (
-    "QSOgen: a model of the UV-to-submillimeter spectral energy distributions of quasars"
-)
+QSOGEN_AMERICAN = "Modeling type 1 quasar colors in the era of Rubin and Euclid"
 
 
 @pytest.fixture(scope="module")
