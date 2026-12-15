@@ -1,6 +1,6 @@
 """
 BPT diagram: star-forming, high-ionization, and shock models
-===========================================================
+============================================================
 
 Emission lines are vacuum throughout: [OIII] = 5008.24 Å, [NII] = 6585.28 Å,
 Hα = 6564.61 Å, Hβ = 4862.68 Å. Overlays Kewley+2001 SF/AGN demarcation and

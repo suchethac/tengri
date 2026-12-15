@@ -19,7 +19,7 @@
 
 
 BPT diagram: star-forming, high-ionization, and shock models
-===========================================================
+============================================================
 
 Emission lines are vacuum throughout: [OIII] = 5008.24 Å, [NII] = 6585.28 Å,
 Hα = 6564.61 Å, Hβ = 4862.68 Å. Overlays Kewley+2001 SF/AGN demarcation and
@@ -408,7 +408,7 @@ Allen et al. 2008, ApJS, 178, 20 (MAPPINGS V shocks).
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 52.580 seconds)
+   **Total running time of the script:** (0 minutes 35.870 seconds)
 
 
 .. _sphx_glr_download_auto_examples_nebular_plot_bpt_diagram_population.py:
