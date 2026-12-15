@@ -174,7 +174,7 @@ gradients = (n_warmup + n_samples) * n_leapfrog_steps
 
 `fit_interim(n_warmup=300, n_samples=1000, n_leapfrog_steps=100)` is 130,000 gradients **per galaxy**. At a free-redshift gradient of a few milliseconds, that is minutes to tens of minutes per galaxy, so an eight-galaxy population fit is hours whether or not anything is wrong. If a fit takes longer than you expect, compute this product first: it usually explains the whole thing, and no amount of profiling will make 130,000 gradients cheap.
 
-**`n_z` is not the speed knob it looks like.** It sets the accuracy of the z interpolation (the default 250 is calibrated for less than 1% error). It no longer buys speed because the interpolation contracts only the five grid nodes the triweight kernel supports, so the per-gradient cost is the same at `n_z=250` as at `n_z=10` byte for byte in the compiled graph. Lower it for build time and memory if you need to, not for gradient throughput.
+**`n_z` is not a speed knob.** It sets the accuracy of the z interpolation (the default 250 is calibrated for less than 1% error). The interpolation contracts only the five grid nodes the triweight kernel supports, so the per-gradient cost is the same at `n_z=250` as at `n_z=10` byte for byte in the compiled graph. Lower it for build time and memory if you need to, not for gradient throughput.
 
 > **A note on reading `cost_analysis`.** Its `bytes accessed` field counts
 > logical operand bytes per operation, not DRAM traffic after fusion. The

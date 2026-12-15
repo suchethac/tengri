@@ -135,8 +135,8 @@ class XRayAirdSEDComponent(SEDModelComponent):
     are the same quantity by definition but not the same computation: the composable
     runner notes a ~27 % offset from SKIRTOR's eta(30 deg) for non-SKIRTOR discs
     (``components/agn/blocks/runner.py``), a convention difference, not corrected here.
-    The corona term's published relation is Lusso & Risaliti 2016 [3]_ (the module's
-    own References). The X-ray binary polynomials are Fragos et al. 2013 [4]_, Eq. 3 (HMXB)
+    The corona term's published relation is Lusso & Risaliti 2016 (the module's
+    own References). The X-ray binary polynomials are Fragos et al. 2013, Eq. 3 (HMXB)
     and Eq. 4 (LMXB).
 
     """

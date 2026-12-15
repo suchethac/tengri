@@ -88,7 +88,6 @@ p = {"tau_v": TAU_V, "eb": 2.5, "gamma": 300.0}
 sed_out, published = mybump.predict(p, flat_sed, wave)
 A_bump = np.asarray(sed_out)
 
-# Sanity print so the gallery card body shows the registration.
 print(
     f"SEDModelComponent registered as '{CalzettiPlusBump.name}' with parameters {sorted(p.keys())}"
 )

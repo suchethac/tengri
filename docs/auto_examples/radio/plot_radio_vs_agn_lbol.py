@@ -51,9 +51,7 @@ DUST = {
     "tau_diff": 0.3,
     "tau_bc": 0.5,
 }
-# dale2014_cigale: this example enables the radio component, and plain
-# dale2014 embeds its own SF radio continuum — the pair is refused at
-# build as a double-count (#1970).
+# dale2014_cigale is used because plain dale2014 already includes a star-formation radio continuum.
 DUST_EMISSION = {"type": "dale2014_cigale", "all_params": tengri.Fixed(tengri.DEFAULT)}
 
 ssp = tengri.load_ssp()
@@ -91,8 +89,8 @@ ax.set(
     xlabel=r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]",
     ylabel=r"$\nu L_\nu$  [erg s$^{-1}$]",
 )
-for nu_ghz, name in [(0.150, "150 MHz"), (1.4, "1.4 GHz"), (10.0, "10 GHz")]:
-    lam = 2.998e10 / (nu_ghz * 1.0e9) * 1.0e10
+for nu_ghz, name in [(1.4, "1.4 GHz"), (10.0, "10 GHz")]:
+    lam = C_AA_PER_S / (nu_ghz * 1.0e9)
     ax.axvline(lam, color="0.65", lw=0.4, ls=":")
     ax.text(
         lam,

@@ -446,22 +446,6 @@
    "name": "dict"
   }
  ],
- "cbar": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.colorbar",
-   "module_short": "matplotlib.colorbar",
-   "name": "Colorbar"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "Colorbar"
-  }
- ],
  "col": [
   {
    "is_class": false,
@@ -478,15 +462,6 @@
    "module": "numpy",
    "module_short": "numpy",
    "name": "float64"
-  }
- ],
- "compute_log_sensitivities": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "function"
   }
  ],
  "fig": [
@@ -657,29 +632,6 @@
    "name": "asarray"
   }
  ],
- "jnp.exp": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "jaxlib._jax",
-   "module_short": "jaxlib._jax",
-   "name": "PjitFunction"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "jaxlib",
-   "module_short": "jaxlib",
-   "name": "PjitFunction"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "jax.numpy",
-   "module_short": "jax.numpy",
-   "name": "exp"
-  }
- ],
  "jnp.log": [
   {
    "is_class": false,
@@ -701,22 +653,6 @@
    "module": "jax.numpy",
    "module_short": "jax.numpy",
    "name": "log"
-  }
- ],
- "key": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "jaxlib._jax",
-   "module_short": "jaxlib._jax",
-   "name": "ArrayImpl"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "jaxlib",
-   "module_short": "jaxlib",
-   "name": "ArrayImpl"
   }
  ],
  "model": [
@@ -836,22 +772,6 @@
    "name": "array"
   }
  ],
- "np.log": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ufunc"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "log"
-  }
- ],
  "np.max": [
   {
    "is_class": false,
@@ -925,6 +845,15 @@
    "name": "list"
   }
  ],
+ "photometry_for_param": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "function"
+  }
+ ],
  "plt.savefig": [
   {
    "is_class": false,
@@ -973,7 +902,7 @@
    "name": "subplots"
   }
  ],
- "sensitivity_matrix": [
+ "sensitivities": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -982,13 +911,22 @@
    "name": "ndarray"
   }
  ],
- "sensitivity_matrix.copy": [
+ "sensitivities.copy": [
   {
    "is_class": false,
    "is_explicit": false,
    "module": "builtins",
    "module_short": "builtins",
    "name": "builtin_function_or_method"
+  }
+ ],
+ "sensitivity_matrix": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "function"
   }
  ],
  "sensitivity_normalized": [

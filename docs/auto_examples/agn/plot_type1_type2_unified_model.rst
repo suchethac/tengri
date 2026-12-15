@@ -47,7 +47,7 @@ References
 .. [2] Antonucci, R. 1993, ARA&A, 31, 473
    "Unified Models for Active Galactic Nuclei and Quasars"
 
-.. GENERATED FROM PYTHON SOURCE LINES 31-235
+.. GENERATED FROM PYTHON SOURCE LINES 31-228
 
 
 
@@ -75,14 +75,6 @@ References
 
     Building Type 1 (face-on, BLR) model...
     Building Type 2 (edge-on, NLR) model...
-    /tengri/examples/agn/plot_type1_type2_unified_model.py:213: UserWarning: Glyph 8594 (\N{RIGHTWARDS ARROW}) missing from font(s) cmr10.
-      fig2.tight_layout()
-    /tengri/examples/agn/plot_type1_type2_unified_model.py:214: UserWarning: Glyph 8594 (\N{RIGHTWARDS ARROW}) missing from font(s) cmr10.
-      plt.savefig("plot_type1_type2_unified_model_transition.png", dpi=150, bbox_inches="tight")
-    /tengri/examples/agn/plot_type1_type2_unified_model.py:231: UserWarning: Glyph 952 (\N{GREEK SMALL LETTER THETA}) missing from font(s) cmr10.
-      fig.tight_layout(rect=[0, 0.08, 1, 1])
-    /tengri/examples/agn/plot_type1_type2_unified_model.py:232: UserWarning: Glyph 8594 (\N{RIGHTWARDS ARROW}) missing from font(s) cmr10.
-      plt.savefig("plot_type1_type2_unified_model.png", dpi=150, bbox_inches="tight")
     Saved: plot_type1_type2_unified_model.png
     Saved: plot_type1_type2_unified_model_transition.png
 
@@ -117,7 +109,6 @@ References
     C_AA_PER_S = 2.998e18
 
     # Load minimal SSP (constant star formation; AGN dominates).
-    # Bare-stellar SSP required by Cue nebular backend (used in some recipes).
     ssp = tengri.load_ssp()
 
     # Shared model components (minimal star formation, no dust).
@@ -148,11 +139,7 @@ References
         **BASE_AGN,
         "nlr": {"type": "none", "all_params": tengri.Fixed(tengri.DEFAULT)},
         "blr": {"type": "analytic", "all_params": tengri.Fixed(tengri.DEFAULT)},
-        # Inclination: cos(theta) = 1 (face-on). Baked in at build time -- like
-        # the transition-figure models below -- rather than overridden via the
-        # params dict at predict time (#2296: a params-dict key the spec
-        # declared Fixed is refused; agn_cos_inc was undeclared here and so
-        # fell to all_params: Fixed(DEFAULT)).
+        # Inclination: cos(theta) = 1 (face-on).
         "cos_inc": 1.0,
     }
     model_type1 = tengri.SEDModel.build(ssp, agn=agn_type1, **COMMON)
@@ -167,8 +154,7 @@ References
         **BASE_AGN,
         "nlr": {"type": "analytic", "all_params": tengri.Fixed(tengri.DEFAULT)},
         "blr": {"type": "none", "all_params": tengri.Fixed(tengri.DEFAULT)},
-        # Inclination: cos(theta) = 0 (edge-on). Baked in at build time -- see
-        # agn_type1 above for why (#2296).
+        # Inclination: cos(theta) = 0 (edge-on).
         "cos_inc": 0.0,
     }
     model_type2 = tengri.SEDModel.build(ssp, agn=agn_type2, **COMMON)
@@ -220,7 +206,6 @@ References
 
     # ============================================================================
     # Additional: Show the smooth transition from Type 1 → Type 2 via 3 angles
-    # (portability from plot_agn_type12.py)
     # ============================================================================
 
     INCLINATIONS = (
@@ -276,7 +261,7 @@ References
         ylabel=r"$\nu L_\nu$  [erg s$^{-1}$]",
         title="Inclination transition: Type 1 → Intermediate → Type 2",
     )
-    ax_trans.legend(frameon=False, fontsize=9, loc="lower center")
+    ax_trans.legend(frameon=False, fontsize=9, loc="lower right")
     fig2.tight_layout()
     plt.savefig("plot_type1_type2_unified_model_transition.png", dpi=150, bbox_inches="tight")
 
@@ -303,7 +288,7 @@ References
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 26.094 seconds)
+   **Total running time of the script:** (0 minutes 8.055 seconds)
 
 
 .. _sphx_glr_download_auto_examples_agn_plot_type1_type2_unified_model.py:

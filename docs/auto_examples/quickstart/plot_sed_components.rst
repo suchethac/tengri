@@ -21,7 +21,7 @@
 Dust attenuation across the SED: intrinsic, attenuated, and absorbed
 ====================================================================
 
-.. GENERATED FROM PYTHON SOURCE LINES 5-90
+.. GENERATED FROM PYTHON SOURCE LINES 5-93
 
 
 
@@ -31,8 +31,19 @@ Dust attenuation across the SED: intrinsic, attenuated, and absorbed
    :class: sphx-glr-single-img
 
 
+.. rst-class:: sphx-glr-script-out
+
+ .. code-block:: none
+
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
 
 
+
+
+
+
+|
 
 .. code-block:: Python
 
@@ -70,10 +81,8 @@ Dust attenuation across the SED: intrinsic, attenuated, and absorbed
             "skew": 0.5,
             "trunc": 3.0,
         },
-        # ``dust_tau_bc``/``dust_tau_diff`` are zeroed below to build the
-        # "no dust" comparison SED (#2296: a params-dict key the spec declared
-        # Fixed is refused), so both must be free; bounds comfortably contain
-        # both the 1.0/0.5 baseline and the 0.0 comparison point.
+        # dust_tau_bc and dust_tau_diff are zeroed below for the no-dust comparison,
+        # so both are declared free.
         dust_attenuation={
             "type": "two_component",
             "law": "calzetti",
@@ -85,8 +94,8 @@ Dust attenuation across the SED: intrinsic, attenuated, and absorbed
     )
 
     params = dict(model.spec.sample(jax.random.PRNGKey(0)))
-    # dust_tau_bc/dust_tau_diff are now free (see build() above, #2296), so pin
-    # them explicitly to the figure's documented baseline (1.0 / 0.5) rather than
+    # dust_tau_bc/dust_tau_diff are free (see build() above), so pin them
+    # explicitly to the figure's documented baseline (1.0 / 0.5) rather than
     # leaving them at whatever spec.sample() drew.
     params = {**params, "dust_tau_bc": jnp.array(1.0), "dust_tau_diff": jnp.array(0.5)}
     sed_total = np.array(model.predict(params).rest_sed())
@@ -96,7 +105,12 @@ Dust attenuation across the SED: intrinsic, attenuated, and absorbed
         ).rest_sed()
     )
 
-    wave_um = np.array(model.ssp_data.ssp_wave) / 1e4
+    wave_aa = np.asarray(model.predict(params).wave_rest)
+    wave_um = wave_aa / 1e4
+    # rest_sed() is L_nu [erg/s/Hz]; the figure shows nu L_nu.
+    nu_hz = 2.998e18 / wave_aa
+    sed_intrinsic = nu_hz * sed_intrinsic
+    sed_total = nu_hz * sed_total
     mask = (wave_um > 0.09) & (wave_um < 3.0)
 
     fig, ax = plt.subplots(figsize=(7.0, 4.2))
@@ -125,7 +139,7 @@ Dust attenuation across the SED: intrinsic, attenuated, and absorbed
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 3.725 seconds)
+   **Total running time of the script:** (0 minutes 2.984 seconds)
 
 
 .. _sphx_glr_download_auto_examples_quickstart_plot_sed_components.py:

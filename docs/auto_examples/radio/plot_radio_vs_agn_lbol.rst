@@ -31,7 +31,7 @@ radio-loud / radio-quiet division emerges from this competition.
 This is the figure that motivates separating SF-driven from
 AGN-driven radio in unresolved sources (Best+2005, Pracy+2016).
 
-.. GENERATED FROM PYTHON SOURCE LINES 15-114
+.. GENERATED FROM PYTHON SOURCE LINES 15-112
 
 
 
@@ -41,8 +41,19 @@ AGN-driven radio in unresolved sources (Best+2005, Pracy+2016).
    :class: sphx-glr-single-img
 
 
+.. rst-class:: sphx-glr-script-out
+
+ .. code-block:: none
+
+    /tengri/src/tengri/parameters/parameters.py:1010: RecipeWarning: Composable AGN: the energy ledger does not close on the accretion power: the 'qsogen' disc is an empirical template on its own scale. The published log_L_agn_* pieces are each this recipe's own emission, and agn_ledger_closed is 0 (NAMING_CONTRACT 4c, 'Composable runner'). Choose agn_norm='conserving' with a disc and torus that are debited from agn_log_lbol for a closed ledger.
+      validate_block_recipe(
 
 
+
+
+
+
+|
 
 .. code-block:: Python
 
@@ -85,9 +96,7 @@ AGN-driven radio in unresolved sources (Best+2005, Pracy+2016).
         "tau_diff": 0.3,
         "tau_bc": 0.5,
     }
-    # dale2014_cigale: this example enables the radio component, and plain
-    # dale2014 embeds its own SF radio continuum — the pair is refused at
-    # build as a double-count (#1970).
+    # dale2014_cigale is used because plain dale2014 already includes a star-formation radio continuum.
     DUST_EMISSION = {"type": "dale2014_cigale", "all_params": tengri.Fixed(tengri.DEFAULT)}
 
     ssp = tengri.load_ssp()
@@ -125,8 +134,8 @@ AGN-driven radio in unresolved sources (Best+2005, Pracy+2016).
         xlabel=r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]",
         ylabel=r"$\nu L_\nu$  [erg s$^{-1}$]",
     )
-    for nu_ghz, name in [(0.150, "150 MHz"), (1.4, "1.4 GHz"), (10.0, "10 GHz")]:
-        lam = 2.998e10 / (nu_ghz * 1.0e9) * 1.0e10
+    for nu_ghz, name in [(1.4, "1.4 GHz"), (10.0, "10 GHz")]:
+        lam = C_AA_PER_S / (nu_ghz * 1.0e9)
         ax.axvline(lam, color="0.65", lw=0.4, ls=":")
         ax.text(
             lam,
@@ -145,6 +154,11 @@ AGN-driven radio in unresolved sources (Best+2005, Pracy+2016).
 
     fig.tight_layout()
     plt.savefig("plot_radio_vs_agn_lbol.png", dpi=150, bbox_inches="tight")
+
+
+.. rst-class:: sphx-glr-timing
+
+   **Total running time of the script:** (0 minutes 5.502 seconds)
 
 
 .. _sphx_glr_download_auto_examples_radio_plot_radio_vs_agn_lbol.py:

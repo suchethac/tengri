@@ -40,7 +40,7 @@ comparison rather than three unrelated realizations.
 
 Reference: Iyer+2024 (arXiv:2208.05938); Caplar & Tacchella 2019.
 
-.. GENERATED FROM PYTHON SOURCE LINES 24-126
+.. GENERATED FROM PYTHON SOURCE LINES 24-124
 
 
 
@@ -50,8 +50,19 @@ Reference: Iyer+2024 (arXiv:2208.05938); Caplar & Tacchella 2019.
    :class: sphx-glr-single-img
 
 
+.. rst-class:: sphx-glr-script-out
+
+ .. code-block:: none
+
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
 
 
+
+
+
+
+|
 
 .. code-block:: Python
 
@@ -116,12 +127,10 @@ Reference: Iyer+2024 (arXiv:2208.05938); Caplar & Tacchella 2019.
 
 
     def sfr_history(model, params):
-        """SFR and its lookback grid, straight off the built model."""
-        derived = model.predict_state(params).derived
-        return (
-            np.asarray(derived["sfh_grid_lbt_yr"]) / 1e9,
-            np.asarray(derived["sfr_history"]),
-        )
+        """Lookback time [Gyr] and SFR [Msun/yr] including the GP-field modulation."""
+        sfh = model.predict_sfh(params, n_linear=512)
+        sfr_key = "sfr_full" if "sfr_full" in sfh else "sfr_mean"
+        return np.asarray(sfh["t_gyr"]), np.asarray(sfh[sfr_key])
 
 
     models = {tau: build(tau) for tau in TAUS_GYR}
@@ -161,7 +170,7 @@ Reference: Iyer+2024 (arXiv:2208.05938); Caplar & Tacchella 2019.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 4.836 seconds)
+   **Total running time of the script:** (0 minutes 2.926 seconds)
 
 
 .. _sphx_glr_download_auto_examples_sfh_plot_stochastic_sfh_tau_sweep.py:

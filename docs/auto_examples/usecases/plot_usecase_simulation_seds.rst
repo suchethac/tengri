@@ -22,13 +22,13 @@ Predicting SEDs for a simulated population: what collapsing Z(t) costs
 ======================================================================
 
 Replacing metallicity history Z(t) with its mass-weighted mean introduces
-10–23% flux errors in *u* and 1–6% in *z*. The SED is a nonlinear
+13–29% flux errors in *u* and 1–6% in *z*. The SED is a nonlinear
 mass-weighted sum of SSP templates; young metal-rich stars (dominant in UV)
 and old metal-poor stars do not average.
 
 Reference: Conroy+2013.
 
-.. GENERATED FROM PYTHON SOURCE LINES 12-188
+.. GENERATED FROM PYTHON SOURCE LINES 12-189
 
 
 
@@ -42,7 +42,9 @@ Reference: Conroy+2013.
 
  .. code-block:: none
 
-    /tengri/examples/usecases/plot_usecase_simulation_seds.py:65: DefaultFixedParametersWarning: Group 'met' states no 'all_params' disposition, so its remaining parameter was fixed at declared defaults:
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
+    /tengri/examples/usecases/plot_usecase_simulation_seds.py:62: DefaultFixedParametersWarning: Group 'met' states no 'all_params' disposition, so its remaining parameter was fixed at declared defaults:
       met_alpha_fe=0
 
     To fit them, pass 'all_params': FREE:
@@ -50,8 +52,6 @@ Reference: Conroy+2013.
     To keep them fixed and silence this warning, say so explicitly:
       met={'all_params': Fixed(DEFAULT), ...}
       model_zt = tengri.SEDModel.build(
-    /tengri/src/tengri/forward/sed_model.py:13820: YoungTopMetallicityWarning: met_logzsol reaches Z = 0.1197 (its upper bound, Z = 0.0600, plus 3 x the metallicity-scatter upper bound of 0.1 dex that the scatter kernel spans), above Z = 0.0497, where the metallicity weights start to use the Z = 0.0600 node of this SSP grid (its highest complete node is Z = 0.0400). The Z = 0.0600 node has no stars above ~12 Msun for log10(age/yr) <= 7.15: FSPS ISOCHRONES/PARSEC/isoc_z0.0600.dat: Mini capped at 12.01 Msun for every log age 5.50-7.15 (343 rows at 5.50; isoc_z0.0200.dat reaches 300 Msun); the PARSEC massive-star tracks stop at Z = 0.04 (Chen et al. 2015, MNRAS 452, 1068). The metallicity is therefore held at Z = 0.0400 for log10(age/yr) <= 7.15, and the top node's weight rises linearly with log age to 1 at 7.20; older populations use the top node unchanged. To use a MIST [Z/H] = +0.5 node (FSPS zlegend Z = 0.0449) at young ages instead, load the grid with top_z='mist': tengri.load_ssp(<name>, top_z='mist') or load_ssp_data(<path>, top_z='mist'). That node has MIST isochrones, so between Z = 0.0400 and 0.0449 the young population switches isochrone physics, not only metallicity.
-      return cls(
 
 
 
@@ -104,11 +104,8 @@ Reference: Conroy+2013.
     cumulative /= cumulative[:, -1:]
     logzsol = -2.6 + 2.7 * cumulative
 
-    # The SSP's grid is a hard limit on what the templates can represent, and the
-    # lookup clips onto it silently. Simulations reach primordial metallicity at
-    # early times as a matter of course, so this clip is the ordinary case — done
-    # here explicitly, because from_histories refuses an off-grid history by default
-    # rather than let the clamp happen out of sight (#1677).
+    # Metallicities below the SSP grid are clipped to its edge. Clip here
+    # explicitly, since from_histories refuses off-grid histories by default.
     grid_lo = float(np.min(ssp.ssp_lgmet)) - LOG10_ZSUN
     grid_hi = float(np.max(ssp.ssp_lgmet)) - LOG10_ZSUN
     logzsol_clipped = np.clip(logzsol, grid_lo, grid_hi)
@@ -193,6 +190,7 @@ Reference: Conroy+2013.
 
     ax = axes[1, 0]
     XLIM_UM = (0.12, 3.0)  # the span the ugriz bands sample at z=0.1, plus context
+    C_AA_PER_S = 2.998e18
     peak = 0.0
     for i, c in enumerate(colors):
         pred = model_zt.predict(
@@ -204,7 +202,7 @@ Reference: Conroy+2013.
             }
         )
         wave = np.asarray(pred.wave_rest)
-        nu_lnu = wave * np.asarray(pred.rest_sed())
+        nu_lnu = (C_AA_PER_S / wave) * np.asarray(pred.rest_sed())  # nu L_nu [erg/s]
         ax.loglog(wave / 1e4, nu_lnu, color=c, lw=1.4)
         inside = (wave / 1e4 >= XLIM_UM[0]) & (wave / 1e4 <= XLIM_UM[1])
         peak = max(peak, float(nu_lnu[inside].max()))
@@ -216,6 +214,9 @@ Reference: Conroy+2013.
         xlim=XLIM_UM,
         ylim=(peak / 1e4, peak * 3.0),
     )
+    ax.set_xticks([0.1, 0.3, 1.0, 3.0])
+    ax.set_xticklabels(["0.1", "0.3", "1", "3"])
+    ax.xaxis.set_minor_locator(plt.NullLocator())
 
     ax = axes[1, 1]
     residual = 100.0 * (flux_mean / flux_zt - 1.0)
@@ -237,12 +238,12 @@ Reference: Conroy+2013.
         label=r"SFH timescale $\tau$ [Gyr]",
     )
 
-    fig.savefig("plot_workflow_simulation_seds.png", dpi=150, bbox_inches="tight")
+    fig.savefig("plot_usecase_simulation_seds.png", dpi=150, bbox_inches="tight")
 
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 17.123 seconds)
+   **Total running time of the script:** (0 minutes 5.050 seconds)
 
 
 .. _sphx_glr_download_auto_examples_usecases_plot_usecase_simulation_seds.py:

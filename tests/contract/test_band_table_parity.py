@@ -5,13 +5,13 @@ For each of six builds (``tests/contract/_band_table_cases.py``) the golden reco
 structure of ``_template_data_for_jit()`` (every leaf's path, dtype, shape and the SHA-256 of its
 raw bytes), the ``compile_signature()`` digest, and the ``predict_photometry`` output at a sampled
 point. The structure is exact everywhere. On the platform that captured the golden (recorded as
-``platform``, ``darwin-arm64``) the leaf digests, the signature digest and the photometry are
+``platform``, ``linux-x86_64``) the leaf digests, the signature digest and the photometry are
 exact. On any other platform the stored leaf arrays and the photometry are compared at a
-tolerance derived from their own magnitude, because XLA on x86-64 compiles the same program with
-last-bit differences; a leaf in dex (a ``log_*`` path, NAMING_CONTRACT §4c) is compared at the
-absolute tolerance in dex that is the same relative tolerance on the linear quantity it encodes,
-because the rounding of a log is absolute. The signature is checked for self-consistency: two
-independent builds on this platform give the same digest.
+tolerance derived from their own magnitude, because XLA compiles the same program with
+last-bit differences across platforms; a leaf in dex (a ``log_*`` path, NAMING_CONTRACT §4c) is
+compared at the absolute tolerance in dex that is the same relative tolerance on the linear
+quantity it encodes, because the rounding of a log is absolute. The signature is checked for
+self-consistency: two independent builds on this platform give the same digest.
 
 The goldens were captured before the seam existed. To recapture, run
 ``tests/contract/_band_table_capture.py:write_golden`` for each case on a tree known to be correct.
@@ -147,13 +147,15 @@ def test_foreign_platform_branch_accepts_last_bit_drift_and_rejects_a_perturbed_
 ):
     """Forces the foreign-platform branch on this machine and checks both directions.
 
-    The stored arm64 values must pass the tolerance check when the platform is taken to be
-    x86-64, and a leaf perturbed by one part in 1e6 in a copy must fail it. The platform is
-    overridden through ``monkeypatch`` on the capture module, and restored afterwards.
+    The stored golden values must pass the tolerance check when the platform is taken to differ
+    from the capturing one, and a leaf perturbed by one part in 1e6 in a copy must fail it. The
+    platform is overridden through ``monkeypatch`` on the capture module, and restored afterwards.
     """
-    monkeypatch.setattr(capture_module, "current_platform", lambda: "linux-x86_64")
     name = "dust_fixed_z"
     golden, golden_arrays = load_golden(name)
+    monkeypatch.setattr(
+        capture_module, "current_platform", lambda: "foreign-" + golden["platform"]
+    )
     record, arrays = capture(cases.CASES[name]())
     assert not _on_golden_platform(golden)
     _check_photometry(golden, golden_arrays, arrays)
@@ -191,8 +193,10 @@ def test_foreign_platform_branch_takes_a_dex_leaf_at_its_absolute_precision(monk
     that drift is injected here on a quarter of the nodes. The record is read only on the
     capturing platform, so the golden stands in for it.
     """
-    monkeypatch.setattr(capture_module, "current_platform", lambda: "linux-x86_64")
     golden, golden_arrays = load_golden("free_z_radio_xray")
+    monkeypatch.setattr(
+        capture_module, "current_platform", lambda: "foreign-" + golden["platform"]
+    )
     assert not _on_golden_platform(golden)
     index = next(
         i for i, x in enumerate(golden["tree"]) if x["path"].endswith("log_window_fraction/tir")

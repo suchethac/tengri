@@ -82,12 +82,10 @@ def build(tau_gyr=None):
 
 
 def sfr_history(model, params):
-    """SFR and its lookback grid, straight off the built model."""
-    derived = model.predict_state(params).derived
-    return (
-        np.asarray(derived["sfh_grid_lbt_yr"]) / 1e9,
-        np.asarray(derived["sfr_history"]),
-    )
+    """Lookback time [Gyr] and SFR [Msun/yr] including the GP-field modulation."""
+    sfh = model.predict_sfh(params, n_linear=512)
+    sfr_key = "sfr_full" if "sfr_full" in sfh else "sfr_mean"
+    return np.asarray(sfh["t_gyr"]), np.asarray(sfh[sfr_key])
 
 
 models = {tau: build(tau) for tau in TAUS_GYR}

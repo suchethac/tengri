@@ -4,9 +4,11 @@ Age-metallicity degeneracy in the stellar continuum
 
 Metal-rich young populations and metal-poor old populations can produce similar
 optical colors — a fundamental degeneracy in galaxy fitting. This 3×4 grid
-shows normalized rest-frame continua at nine points in the age–metallicity plane,
-with each row fixed at one lookback-formation age and each column fixed at one
-metallicity. Dust is zeroed to expose the clean stellar continuum shape.
+shows rest-frame continua, normalized at 5500 Å, at twelve points in the
+age–metallicity plane. Each row is a single burst (20% wide) at one lookback
+formation age, and each column fixed at one metallicity. Dust is zeroed to
+expose the clean stellar continuum shape. The non-nebular library is used, so
+the nebular lines of the young bursts do not appear as spikes.
 
 Physics: older stars redden due to turnoff mass loss; higher metallicity
 increases line blanketing, also reddening. At UV wavelengths the degeneracy
@@ -31,7 +33,7 @@ from tengri.plot import setup_style
 setup_style()
 warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
 
-ssp = tengri.load_ssp()
+ssp = tengri.load_ssp("fsps_prsc_miles_chabrier")
 logz_grid = [-1.0, -0.3, 0.0, 0.3]
 age_gyr_grid = [0.1, 1.0, 5.0]
 age_colors = plt.cm.plasma(np.linspace(0.15, 0.85, len(age_gyr_grid)))
@@ -44,12 +46,11 @@ for i, age_gyr in enumerate(age_gyr_grid):
         model = tengri.SEDModel.build(
             ssp,
             sfh={
-                "type": "dpl",
+                "type": "const",
                 "all_params": tengri.Fixed(tengri.DEFAULT),
-                "alpha": 2.0,
-                "beta": 2.5,
-                "tau_gyr": age_gyr,
                 "log_total_mass": 10.0,
+                "start_gyr": 1.1 * age_gyr,
+                "end_gyr": 0.9 * age_gyr,
             },
             dust_attenuation={
                 "law": "power_law",
@@ -58,10 +59,7 @@ for i, age_gyr in enumerate(age_gyr_grid):
                 "tau_bc": 0.0,
                 "tau_diff": 0.0,
             },
-            # ``met_logzsol`` is overridden below (#2296: a params-dict key
-            # the spec declared Fixed is refused), so it must be free; no
-            # ``met=`` group was declared before, defaulting the whole group
-            # to ``Fixed(DEFAULT)``. Bounds cover the logz_grid.
+            # met_logzsol is overridden below, so it is declared free. Bounds cover the logz_grid.
             met={"logzsol": tengri.Uniform(-2.0, 0.5)},
             redshift=tengri.Fixed(0.0),
         )
@@ -69,7 +67,7 @@ for i, age_gyr in enumerate(age_gyr_grid):
         params["met_logzsol"] = jnp.float64(logz)
 
         pred = model.predict(params)
-        wave = np.asarray(model.wavelengths)
+        wave = np.asarray(pred.wave_rest)
         sed = np.asarray(pred.rest_sed())
 
         # Normalize at 5500 Å
@@ -79,7 +77,7 @@ for i, age_gyr in enumerate(age_gyr_grid):
         wave_um = wave / 1e4
         mask = (wave_um > 0.3) & (wave_um < 2.0) & (sed_norm > 0)
         ax.loglog(wave_um[mask], sed_norm[mask], color=age_colors[i], lw=2.0)
-        ax.set(xlim=(0.3, 2.0), ylim=(0.1, 10.0))
+        ax.set(xlim=(0.3, 2.0), ylim=(3e-2, 3e1))
 
         # Fix x-axis ticks to avoid label collision in loglog plot
         ax.set_xticks([0.3, 0.5, 1.0, 2.0])
@@ -115,7 +113,7 @@ for i, age_gyr in enumerate(age_gyr_grid):
             ax.set_xticklabels([])
 
         if j == 0:
-            ax.set_ylabel(r"$\lambda F_\lambda$ (norm)", fontsize=8)
+            ax.set_ylabel(r"$L_\nu / L_\nu(5500\,\mathrm{\AA})$", fontsize=8)
         else:
             ax.set_yticklabels([])
 

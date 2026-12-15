@@ -7,12 +7,6 @@ how line broadening increases with dynamical heating. The Mg b absorption
 feature (~5170 Å) widens progressively, demonstrating the kinematic signature
 of higher-velocity stellar populations.
 
-.. sphx-glr-precomputed-img:
-
-.. image:: images/sphx_glr_plot_velocity_dispersion_sweep_001.png
-   :alt: plot_velocity_dispersion_sweep
-   :class: sphx-glr-single-img
-
 """
 
 import os
@@ -33,9 +27,18 @@ from tengri.plot import setup_style
 setup_style()
 warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
 
+C_AA_PER_S = 2.998e18
 ssp = tengri.load_ssp()
 
 WAVE_OBS = jnp.linspace(4800.0, 5500.0, 300)
+
+
+def spectrum_flux_lambda(pred, wave_obs):
+    """Observed-frame F_lambda [erg/s/cm^2/A] from the prediction's F_nu spectrum."""
+    f_nu = np.asarray(pred.spectrum(wave_obs))
+    return f_nu * C_AA_PER_S / np.asarray(wave_obs) ** 2
+
+
 REDSHIFT = 0.1
 
 obs = tengri.Observation(
@@ -46,9 +49,9 @@ obs = tengri.Observation(
 # nested-dict-grammar key of its own -- unlike redshift/met_logzsol it is
 # reachable through neither a top-level ``SEDModel.build(...)`` kwarg nor any
 # group's wildcard, only through the flat ``Parameters`` escape hatch. It is
-# swept below (#2296: a params-dict key the spec declared Fixed is refused),
-# so build the spec via ``parse_groups`` as ``.build()`` would internally,
-# then free it explicitly with ``merge_observation_params`` before
+# swept below, so it must be free: a params-dict key the spec declared Fixed
+# is refused. Build the spec via ``parse_groups`` as ``.build()`` would
+# internally, then free it explicitly with ``merge_observation_params`` before
 # constructing the model. Bounds pad the 50-400 km/s sweep.
 spec = tengri.parse_groups(
     sfh={
@@ -83,8 +86,7 @@ fig, ax = plt.subplots(figsize=(7.0, 4.6))
 wave_rest = np.linspace(5050.0, 5300.0, 600)
 for sigma in sigma_v_vals:
     params = {**baseline, "sigma_v_kms": jnp.float64(sigma)}
-    spec_out = model.predict_spectrum(params, wave_obs=wave_rest * (1 + REDSHIFT))
-    flux = np.asarray(spec_out)
+    flux = spectrum_flux_lambda(model.predict(params), wave_rest * (1 + REDSHIFT))
 
     cont_mask = (wave_rest >= 5200.0) & (wave_rest <= 5230.0)
     f_cont = np.median(flux[cont_mask])

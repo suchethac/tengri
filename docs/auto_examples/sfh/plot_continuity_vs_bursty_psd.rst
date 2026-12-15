@@ -28,7 +28,7 @@ log-normal transitions; field produces controlled burstiness governed by σ_fiel
 Twenty samples from each prior, overlaid translucently with median shown in bold.
 Visual width difference reveals each prior's implicit stochastic assumptions.
 
-.. GENERATED FROM PYTHON SOURCE LINES 12-93
+.. GENERATED FROM PYTHON SOURCE LINES 12-101
 
 
 
@@ -42,7 +42,7 @@ Visual width difference reveals each prior's implicit stochastic assumptions.
 
  .. code-block:: none
 
-    /tengri/src/tengri/forward/sed_model.py:8580: WildcardPartialFreeWarning: sfh={'all_params': FREE} no longer frees metallicity parameters when there is no explicit met block. Before this change, met_logzsol (and other met_* params) were freed by the sfh wildcard.
+    /tengri/src/tengri/forward/sed_model.py:14763: WildcardPartialFreeWarning: sfh={'all_params': FREE} no longer frees metallicity parameters when there is no explicit met block. Before this change, met_logzsol (and other met_* params) were freed by the sfh wildcard.
 
     To free metallicity parameters explicitly, pass either:
       met={'all_params': FREE}
@@ -50,7 +50,15 @@ Visual width difference reveals each prior's implicit stochastic assumptions.
       met={'logzsol': Uniform(-2, 0.2)}
 
     Issue #1796
-      spec = parse_groups(**groups)
+      spec = parse_groups(ssp_data=ssp_data, **groups)
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.787 Gyr old at redshift 0. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.787 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.787 Gyr old at redshift 0. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.787 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
+    /tengri/src/tengri/components/stellar/component.py:744: SFHBeyondSSPGridWarning: The tabulated star formation history forms 2% of its stellar mass at lookback ages older than the oldest SSP template (12.59 Gyr). No template represents stars that old, so that mass is assigned to the oldest one: the total is conserved, but those stars carry the colors of a 12.59 Gyr population rather than their true age. Use an SSP grid that spans the galaxy's age, or start the history later, to remove the approximation.
+      _warn_if_history_exceeds_ssp_grid(fine_age_yr, sfr, ssp_ages_yr, tab_lbt_yr)
+    /tengri/src/tengri/components/stellar/component.py:744: SFHBeyondSSPGridWarning: The tabulated star formation history forms 98% of its stellar mass at lookback ages older than the oldest SSP template (12.59 Gyr). No template represents stars that old, so that mass is assigned to the oldest one: the total is conserved, but those stars carry the colors of a 12.59 Gyr population rather than their true age. Use an SSP grid that spans the galaxy's age, or start the history later, to remove the approximation.
+      _warn_if_history_exceeds_ssp_grid(fine_age_yr, sfr, ssp_ages_yr, tab_lbt_yr)
 
 
 
@@ -95,7 +103,8 @@ Visual width difference reveals each prior's implicit stochastic assumptions.
         for i in range(n_samples):
             key = jr.fold_in(key, i)
             sfh = model.predict_sfh(model.spec.sample(key))
-            sfr = np.array(sfh["sfr_mean"])
+            # sfr_full includes the GP-field modulation; sfr_mean is the smooth part only
+            sfr = np.array(sfh["sfr_full"]) if "sfr_full" in sfh else np.array(sfh["sfr_mean"])
             samples.append(sfr)
             if age_gyr is None:
                 age_gyr = np.array(sfh["t_gyr"])
@@ -114,7 +123,7 @@ Visual width difference reveals each prior's implicit stochastic assumptions.
     ]:
         for sfr in sfr_samples:
             ax.plot(age_gyr, np.clip(sfr, 1e-2, 1e1), lw=0.6, alpha=0.25, color=color)
-        ax.plot(age_gyr, sfr_mean, "darkred", lw=2.2, label="Mean SFH", zorder=5)
+        ax.plot(age_gyr, sfr_mean, "darkred", lw=2.2, label="Median SFH", zorder=5)
         ax.set(
             xlabel=r"Lookback Time [Gyr]",
             xscale="log",
@@ -139,9 +148,21 @@ Visual width difference reveals each prior's implicit stochastic assumptions.
         )
         ax.grid(True, alpha=0.3, which="both")
 
-    fig.legend(["Mean SFH"], loc="upper center", bbox_to_anchor=(0.5, 1.02), fontsize=10)
+    fig.legend(
+        [plt.Line2D([], [], color="darkred", lw=2.2)],
+        ["Median SFH (continuity prior)"],
+        loc="upper center",
+        bbox_to_anchor=(0.5, 1.07),
+        ncol=1,
+        fontsize=10,
+    )
     fig.tight_layout()
     plt.savefig("plot_continuity_vs_bursty_psd.png", dpi=150, bbox_inches="tight")
+
+
+.. rst-class:: sphx-glr-timing
+
+   **Total running time of the script:** (0 minutes 7.938 seconds)
 
 
 .. _sphx_glr_download_auto_examples_sfh_plot_continuity_vs_bursty_psd.py:

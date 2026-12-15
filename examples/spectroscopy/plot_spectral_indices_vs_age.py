@@ -117,7 +117,6 @@ fig, axes = plt.subplots(3, 1, figsize=(6.8, 6.6), sharex=True, gridspec_kw={"hs
 ax_d, ax_m, ax_h = axes
 
 ax_d.plot(ages, d4000_arr, color="C0", lw=1.6)
-ax_d.axhspan(1.5, 1.6, color="0.92", alpha=0.7, lw=0)
 ax_d.set_ylabel(r"$D_n(4000)$")
 ax_d.text(
     0.97, 0.92, "Balogh+1999 break", transform=ax_d.transAxes, ha="right", fontsize=8, color="0.4"

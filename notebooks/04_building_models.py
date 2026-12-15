@@ -21,8 +21,6 @@
 # parameters are free. The nested-dict grammar (after BAGPIPES) expresses
 # this one block at a time: a dict per group, with `'type'` for the
 # structural choice and an `'all_params'` wildcard for free or fixed.
-# (`'all_params'` is the only wildcard spelling; the older `'*'` is retired
-# and raises ValueError with an error message naming the replacement.)
 
 # %% [markdown]
 # ## Setup
@@ -32,73 +30,46 @@ import os
 
 os.environ["TF_CPP_MIN_LOG_LEVEL"] = "2"  # suppress XLA/PjRt C++ INFO+WARNING logs
 
-import sys
-
-os.environ.setdefault("TENGRI_NO_BACKGROUND_COMPILE", "1")
-
-try:
-    _nb_dir = os.path.dirname(os.path.abspath(__file__))
-    _repo_root = os.path.abspath(os.path.join(_nb_dir, ".."))
-except NameError:
-    _nb_dir = os.getcwd()
-    _repo_root = os.path.abspath(os.path.join(_nb_dir, ".."))
-
-_src = os.path.join(_repo_root, "src")
-if os.path.isdir(os.path.join(_src, "tengri")):
-    sys.path.insert(0, _src)
-sys.path.insert(0, _repo_root)
-sys.path.insert(0, _nb_dir)
-
+import time
 import warnings
 
-# Keep the rendered tutorial clean: silence framework notices that do not
-# change the science shown here (baked-in nebular, the WavePrecomp blue-band
-# approximation, and
-# recipe/parameter-provenance notices). Genuine deprecations in user-facing
-# calls are fixed in the code, not hidden.
-warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
-warnings.filterwarnings("ignore", message=".*WavePrecomp.*")
-warnings.filterwarnings("ignore", message=".*states no 'all_params' disposition.*")
-warnings.filterwarnings("ignore", message=".*Composable AGN.*")
-warnings.filterwarnings("ignore", message=".*before the Big Bang.*")
-warnings.filterwarnings("ignore", category=RuntimeWarning)
-
-import time
-from pathlib import Path
-
 import jax
-import numpy as np
 import matplotlib.pyplot as plt
+import numpy as np
+from matplotlib.ticker import FormatStrFormatter, NullFormatter
 
 import tengri
-from _setup import FIG_DIR
+from _plot_style import (
+    C_POST,
+    C_TRUTH,
+    FIG_W_SINGLE,
+    FIG_W_WIDE,
+    setup_style,
+)
+from _setup import FIG_DIR, quiet
 from tengri import (
     builders,
+    cosmology,
     DEFAULT,
-    Fixed,
     FREE,
+    Fixed,
     Observation,
-    Parameters,
     parse_groups,
     Photometry,
     recipes,
     SEDModel,
     Uniform,
+    units,
 )
-from tengri import cosmology, plot, units
 
-plot.setup_style()
+setup_style()
+quiet()
+# The bare FSPS grid's oldest template (12.6 Gyr) is younger than the universe at
+# the redshifts used here. The library assigns the older stars to that template and
+# notes it at every build; the same note appears in notebook 03.
+warnings.filterwarnings("ignore", message=".*SSP grid's oldest template.*")
 
-# Quickstart palette + a curated sequential set for the multi-model tours
-# below. The viridis-style palette spans cool→warm so a 5-element legend
-# stays readable when stacked.
-C_POST, C_TRUTH, C_DATA = "#3a76d9", "0.15", "#c3372a"
-PALETTE_SEQ = ["#1f4e79", "#2e7ab0", "#4ba6c8", "#e07a3a", "#a02c2c"]  # cool → warm
-
-# Load SSP grid: bare-stellar FSPS+MILES (required by Cue nebular backend
-# used in the canonical recipes; wNE files cannot be paired with Cue).
-_ssp_name = "fsps_prsc_miles_chabrier.h5"
-ssp = tengri.load_ssp(_ssp_name, download=True)
+ssp = tengri.load_ssp("fsps_prsc_miles_chabrier.h5", download=True)
 
 # Lightweight photometry (pre-downloaded, no SVO API calls)
 # Span optical → IR for meaningful SED comparisons
@@ -117,14 +88,30 @@ filter_names = [
 photometry = Photometry.from_names(filter_names)
 observation = Observation(photometry=photometry)
 
-print(f"Loaded SSP grid: {_ssp_name}")
-print(f"Photometry: {photometry.n_filters} filters spanning UV→IR")
-print(
-    f"  {', '.join([b.replace('galex_', 'GALEX-').replace('sdss_', 'SDSS-').replace('wise_', 'WISE-') for b in filter_names])}"
-)
+REDSHIFT = 0.05
+DUST_FREE = {
+    "type": "two_component",
+    "law": "calzetti",
+    "all_params": FREE,
+    # Stated explicitly: the wildcard leaves this parameter pinned, since it has no prior.
+    "dust_f_obscuration": Fixed(DEFAULT),
+}
+
+
+MET_KEYS = ("logzsol", "alpha_fe")
+
+
+def _with_explicit_met(groups):
+    """Move the metallicity keys that ``to_groups()`` lists under sfh into a met group."""
+    sfh = dict(groups["sfh"])
+    met = {key: sfh.pop(key) for key in MET_KEYS if key in sfh}
+    if not met:
+        return groups
+    return {**groups, "sfh": sfh, "met": met}
+
 
 # %% [markdown]
-# ## Four construction paths (all equivalent)
+# ## Four construction paths
 #
 # The nested-dict API offers four ways to build a model:
 #
@@ -132,36 +119,29 @@ print(
 # 2. **Direct nested dict** (hand-built mapping, JSON-friendly)
 # 3. **Builder factories** (`tengri.builders.sfh.dpl(...)` etc., autocomplete-friendly)
 # 4. **Round-trip** (extract from existing model, tweak, rebuild)
+#
+# Paths 1 to 3 declare the same free parameters. Path 4 changes one of them on purpose: it pins the redshift.
 
 # %%
-# Path 1: Recipe (curated template)
-print("PATH 1: Recipe")
+# Path 1: Recipe (curated template), with the dust screen's obscuration stated
 recipe_dict = recipes.star_forming_photometry()
+recipe_dict["dust_attenuation"] = {
+    **recipe_dict["dust_attenuation"],
+    "dust_f_obscuration": Fixed(DEFAULT),
+}
 model1 = SEDModel.build(ssp_data=ssp, observation=observation, **recipe_dict)
-print(f"  Model: {model1.spec.n_free} free params from recipe")
-print(f"  SFH family: {recipe_dict['sfh']['type']}")
-print()
 
 # Path 2: Nested-dict direct (hand-built nested dict)
-print("PATH 2: Nested-dict direct")
 groups_dict = {
     "sfh": {"type": "dpl", "all_params": FREE},
-    "dust_attenuation": {
-        "type": "two_component",
-        "law": "calzetti",
-        "all_params": FREE,
-    },
+    "dust_attenuation": dict(DUST_FREE),
     "dust_emission": {"type": "dale2014", "all_params": Fixed(DEFAULT)},
+    "met": {"logzsol": FREE},
     "neb": {"type": "cue", "all_params": Fixed(DEFAULT)},
     "redshift": Uniform(0.01, 6.0),
     "igm": {"type": "inoue"},
 }
 model2 = SEDModel.build(ssp_data=ssp, observation=observation, **groups_dict)
-print(f"  Model: {model2.spec.n_free} free params from direct dict")
-print(
-    f"  Free params match recipe: {set(model1.spec.free_params) == set(model2.spec.free_params)}"
-)
-print()
 
 # Path 3: Builder factories (IDE-friendly, return dicts under the hood)
 #
@@ -170,35 +150,38 @@ print()
 # IDE surfaces `alpha`, `beta`, `tau_gyr`, `log_total_mass` directly. A typo
 # (`beat=...`) is rejected immediately with the list of valid names, so
 # you don't have to wait until SEDModel.build() runs.
-print("PATH 3: Builder factories")
 factory_groups = {
     "sfh": builders.sfh.dpl(all_params=FREE, log_total_mass=Uniform(9.0, 11.0)),
-    "dust_attenuation": {
-        "type": "two_component",
-        "law": "calzetti",
-        "all_params": FREE,
-    },
+    "dust_attenuation": dict(DUST_FREE),
     "dust_emission": {"type": "dale2014", "all_params": Fixed(DEFAULT)},
+    "met": {"logzsol": FREE},
     "neb": {"type": "cue", "all_params": Fixed(DEFAULT)},
     "redshift": Uniform(0.01, 6.0),
     "igm": {"type": "inoue"},
 }
 model_factory = SEDModel.build(ssp_data=ssp, observation=observation, **factory_groups)
-print(f"  Model: {model_factory.spec.n_free} free params from factory + dict mix")
-print(f"  builders.sfh.dpl(all_params=FREE) → {builders.sfh.dpl(all_params=FREE)}")
-print(f"  Available SFH variants ({len(builders.sfh.available())} total):")
-print(f"    {', '.join(builders.sfh.available()[:8])}, ...")
-print()
 
 # Path 4: Round-trip (extract → edit → rebuild)
-print("PATH 4: Round-trip")
-groups_from_model = model1.spec.to_groups()
-# Tweak: pin the redshift to a known value (e.g. a spectroscopic z) instead of
-# fitting it, a common real edit that drops one free parameter.
+groups_from_model = _with_explicit_met(model1.spec.to_groups())
+# Pin the redshift to a known value (e.g. a spectroscopic z) instead of fitting it.
 groups_from_model["redshift"] = Fixed(2.0)
-model3 = SEDModel.build(ssp_data=ssp, observation=observation, **groups_from_model)
-print(f"  Model: {model3.spec.n_free} free params after pinning redshift")
-print(f"  Redshift now fixed: {'redshift' not in model3.spec.free_params}")
+model4 = SEDModel.build(ssp_data=ssp, observation=observation, **groups_from_model)
+
+paths = [
+    ("1 recipe", model1),
+    ("2 nested dict", model2),
+    ("3 builder factories", model_factory),
+    ("4 round-trip, z pinned", model4),
+]
+reference_free = set(model1.spec.free_params)
+print(f"{'path':24s} {'free':>5s}  free set vs path 1")
+for label, model in paths:
+    free = set(model.spec.free_params)
+    if free == reference_free:
+        verdict = "identical"
+    else:
+        verdict = f"differs: {sorted(free ^ reference_free)}"
+    print(f"{label:24s} {len(free):5d}  {verdict}")
 
 # %% [markdown]
 # ## Builder factories
@@ -206,32 +189,11 @@ print(f"  Redshift now fixed: {'redshift' not in model3.spec.free_params}")
 # `tengri.builders.*` factories provide autocomplete and early error detection.
 
 # %% [markdown]
-# ### SFH variants (26+ parametrizations)
+# ### SFH variants
 
 # %%
-print("SFH Variants Tour")
-print("─" * 70)
-print(f"Available SFH families: {len(builders.sfh.available())}")
-print(f"  Sampling: {builders.sfh.available()[:5]} ... {builders.sfh.available()[-3:]}")
-print()
-
-# Build a model with tsnorm (instead of dpl from PATH 3)
-groups_sfh_tour = {
-    "sfh": builders.sfh.tsnorm(all_params=FREE, skew=Uniform(-1.0, 1.0)),
-    "dust_attenuation": {
-        "type": "two_component",
-        "law": "calzetti",
-        "all_params": Fixed(DEFAULT),
-    },
-    "neb": {"type": "cue", "all_params": Fixed(DEFAULT)},
-    "redshift": Fixed(0.05),
-}
-spec_sfh_tour = parse_groups(**groups_sfh_tour)
-print(
-    f"tsnorm variant free params: {[p for p in spec_sfh_tour.free_params if p.startswith('sfh_')]}"
-)
-print("TIP: Swapping SFH families is now one-line: builders.sfh.<variant>(...)")
-print()
+print(f"{len(builders.sfh.available())} SFH builders are available.")
+print(f"Sampling: {builders.sfh.available()[:5]} ... {builders.sfh.available()[-3:]}")
 
 # %% [markdown]
 # ### Dust: two-component attenuation + nested emission
@@ -240,92 +202,29 @@ print()
 # passes through: `nebular_screen` (default birth cloud), `shock_screen`
 # (default diffuse), and `agn_screen` (default none).
 
-# %%
-print("Dust Model Tour")
-print("─" * 70)
-
-# Attenuation and IR emission are two peer groups, each with its own factory.
-groups_dust_tour = {
-    "sfh": {"type": "tsnorm", "all_params": Fixed(DEFAULT)},
-    "dust_attenuation": builders.dust.two_component(
-        law="calzetti",
-        all_params=FREE,
-        tau_bc=Uniform(0.0, 2.0),
-    ),
-    "dust_emission": builders.dust.emission.dale2014(all_params=Fixed(DEFAULT)),
-    "neb": {"type": "cue", "all_params": Fixed(DEFAULT)},
-    "redshift": Fixed(0.05),
-}
-spec_dust_tour = parse_groups(**groups_dust_tour)
-print(
-    f"two_component + dale2014: {[p for p in spec_dust_tour.free_params if 'dust' in p][:5]} ..."
-)
-print(f"Summary:\n{spec_dust_tour.summary_str()}")
-print()
-
 # %% [markdown]
-# ### Nebular backends: cue, cloudy, cb19, ssp, none
+# ### Nebular backends
+#
+# `builders.neb.available()` lists the backends. The `cue` backend pairs with the bare-stellar grid used here; a wNE grid pairs with `ssp`.
 
 # %%
-print("Nebular Backend Tour")
-print("─" * 70)
 print(f"Available nebular backends: {builders.neb.available()}")
-print()
-
-# Try cb19 (adds log_nH parameter)
-try:
-    groups_neb_tour = {
-        "sfh": {"type": "tsnorm", "all_params": Fixed(DEFAULT)},
-        "dust_attenuation": {
-            "law": "power_law",
-            "type": "two_component",
-            "all_params": Fixed(DEFAULT),
-        },
-        "neb": builders.neb.cb19(all_params=FREE, log_nH=Uniform(1.0, 4.0)),
-        "redshift": Fixed(0.05),
-    }
-    spec_neb_tour = parse_groups(**groups_neb_tour)
-    neb_params = [p for p in spec_neb_tour.free_params if "neb" in p]
-    print(f"cb19 backend free params: {neb_params}")
-except Exception as e:
-    # Fallback: bare-stellar SSP may not support non-Cue backends
-    print(f"cb19 skipped (bare-stellar SSP limitation): {str(e)[:50]}...")
-    groups_neb_tour = {
-        "sfh": {"type": "tsnorm", "all_params": Fixed(DEFAULT)},
-        "dust_attenuation": {
-            "law": "power_law",
-            "type": "two_component",
-            "all_params": Fixed(DEFAULT),
-        },
-        "neb": builders.neb.cue(all_params=Fixed(DEFAULT)),
-        "redshift": Fixed(0.05),
-    }
-    spec_neb_tour = parse_groups(**groups_neb_tour)
-    neb_params = [p for p in spec_neb_tour.free_params if "neb" in p]
-    print(f"Fallback: Cue backend (always available): {neb_params}")
-print()
 
 # %% [markdown]
 # ### IGM absorption with optional DLA
+#
+# `builders.igm.inoue14(log_n_hi=...)` adds a damped Lyman-α column density as a parameter. Supplying `log_n_hi` sets `dla=True`.
 
 # %%
-print("IGM Models Tour")
-print("─" * 70)
-
-# inoue14 with DLA column density as optional parameter
 igm_dict = builders.igm.inoue14(log_n_hi=Uniform(20.0, 22.0))
 print(f"builders.igm.inoue14(log_n_hi=...): {igm_dict}")
-print("Note: Supplying log_n_hi auto-sets dla=True (Damped Lyman Alpha)")
-print()
 
 # %% [markdown]
 # ### Composable AGN (disc, torus, NLR, FeII, attenuation)
+#
+# The AGN dict is assembled from six factories, one per stage. Swap any sub-block (disc, torus, nlr) to explore AGN physics.
 
 # %%
-print("Composable AGN Tour")
-print("─" * 70)
-
-# Build AGN dict using composable factories (do NOT build full SEDModel here)
 agn_dict = builders.agn.composable(
     all_params=FREE,
     log_lbol=Uniform(9.42, 13.42),
@@ -336,11 +235,6 @@ agn_dict = builders.agn.composable(
     atten=builders.agn.atten.smc_prevot(all_params=Fixed(DEFAULT)),
 )
 print(f"Composable AGN dict keys: {list(agn_dict.keys())}")
-print(f"  agn_dict['type'] = '{agn_dict['type']}'")
-print(f"  agn_dict['disc']['type'] = '{agn_dict['disc']['type']}'")
-print(f"  agn_dict['torus']['type'] = '{agn_dict['torus']['type']}'")
-print("Tip: Swap any sub-block (disc, torus, nlr) to explore AGN physics.")
-print()
 
 # %% [markdown]
 # ## Parameter provenance and summary
@@ -359,13 +253,15 @@ print()
 # nothing free. Stating `{'all_params': Fixed(DEFAULT)}` marks the choice as intentional.
 
 # %%
-# Build a model with mixed provenance
 base_groups = {
     "sfh": {
         "type": "tsnorm",
         "all_params": FREE,
         "skew": Uniform(-1.0, 1.0),
     },  # skew is [user], others are [all_params FREE]
+    "met": {
+        "logzsol": Fixed(-0.1)
+    },  # stated explicitly: the sfh wildcard does not free metallicity
     "dust_attenuation": {
         "type": "two_component",
         "law": "calzetti",
@@ -373,7 +269,7 @@ base_groups = {
         "tau_bc": 0.5,  # Override to explicit value (still fixed)
     },
     "neb": {"type": "cue"},  # No wildcard → all use [default]
-    "redshift": Fixed(0.05),
+    "redshift": Fixed(REDSHIFT),
     "igm": {"type": "none"},
 }
 spec = parse_groups(**base_groups)
@@ -381,14 +277,159 @@ print("Parameter Summary with Provenance Tags:")
 print(spec.summary_str())
 
 # %% [markdown]
-# ## Vary the SFH family
+# ## Variants at a glance
 #
-# Swapping a structural choice is a one-line edit in the nested dict. Each SFH
-# family carries different parameter names, and the parser resolves them
-# automatically.
+# Each family above is one edit to a nested dict. The table builds one model per variant and lists the parameters it frees. The group names match the grammar, so a variant can be copied into a fit as it stands.
+
+
+# %%
+def _variant(**overrides):
+    groups = {
+        "sfh": {"type": "tsnorm", "all_params": Fixed(DEFAULT)},
+        "dust_attenuation": {
+            "type": "two_component",
+            "law": "calzetti",
+            "all_params": Fixed(DEFAULT),
+        },
+        "neb": {"type": "cue", "all_params": Fixed(DEFAULT)},
+        "redshift": Fixed(REDSHIFT),
+    }
+    return parse_groups(**{**groups, **overrides})
+
+
+VARIANTS = [
+    ("sfh", "tsnorm, skew free", _variant(sfh=builders.sfh.tsnorm(all_params=Fixed(DEFAULT), skew=Uniform(-1.0, 1.0)))),
+    ("sfh", "dpl, all free", _variant(sfh=builders.sfh.dpl(all_params=FREE), met={"logzsol": FREE})),
+    ("dust_attenuation", "two_component, tau_bc free", _variant(dust_attenuation=builders.dust.two_component(law="calzetti", all_params=Fixed(DEFAULT), tau_bc=Uniform(0.0, 2.0)))),
+    ("met", "logzsol free", _variant(met={"logzsol": Uniform(-0.5, 0.0)})),
+    ("igm", "inoue14, log_n_hi free", _variant(igm=builders.igm.inoue14(log_n_hi=Uniform(20.0, 22.0)))),
+    ("radio", "bell2003 + powerlaw, q_ir free", _variant(radio={"sf": {"type": "bell2003"}, "agn": {"type": "powerlaw"}, "q_ir": Uniform(2.0, 2.8)})),
+    ("shock", "frac normalization, frac free", _variant(shock={"norm": "frac", "frac": Uniform(0.0, 0.5)})),
+    ("agn", "composable, disc and log_lbol free", _variant(agn=agn_dict)),
+]  # fmt: skip
+
+print(f"{'group':18s} {'variant':36s} {'free':>4s}  first free parameters")
+for group, label, spec_v in VARIANTS:
+    names = spec_v.free_params
+    print(f"{group:18s} {label:36s} {len(names):4d}  {', '.join(names[:3])}")
+
+# %% [markdown]
+# ## Radio emission (SF + AGN)
 #
-# Below we start from a single base dict and change one line at a time to
-# move between SFH families.
+# Radio emission combines star-formation-driven synchrotron (from the FIR–radio
+# correlation) and AGN jets. The grammar uses two peer sub-blocks:
+# `radio={'sf': {'type': ...}, 'agn': {'type': ...}}`, which is the canonical API.
+
+# %%
+groups_radio = {
+    "sfh": {"type": "tsnorm", "all_params": Fixed(DEFAULT)},
+    "dust_attenuation": {"law": "calzetti", "type": "two_component", "all_params": Fixed(DEFAULT)},
+    "neb": {"type": "cue", "all_params": Fixed(DEFAULT)},
+    "radio": {
+        "sf": {"type": "bell2003"},  # FIR-radio correlation (Bell 2003)
+        "agn": {"type": "powerlaw"},  # AGN radio as power-law
+        "q_ir": Uniform(2.0, 2.8),  # Vary FIR-radio correlation
+    },
+    "redshift": Fixed(REDSHIFT),
+}
+spec_radio = parse_groups(**groups_radio)
+print("Radio free params:", [p for p in spec_radio.free_params if p.startswith("radio_")])
+
+# %% [markdown]
+# ## X-ray emission
+#
+# X-ray emission from hot gas, black-hole accretion, and other sources.
+# The `xray` group selects the model type and parametrizes the spectrum. The `yang20`
+# model gives X-rays from the X-ray binary population and the AGN corona, the corona
+# scaled through the α_ox–L_2500 relation (Lusso & Risaliti 2016).
+
+# %%
+groups_xray = {
+    "sfh": {"type": "tsnorm", "all_params": Fixed(DEFAULT)},
+    "dust_attenuation": {"law": "calzetti", "type": "two_component", "all_params": Fixed(DEFAULT)},
+    "neb": {"type": "cue", "all_params": Fixed(DEFAULT)},
+    "xray": {"type": "yang20", "all_params": Fixed(DEFAULT)},
+    "redshift": Fixed(REDSHIFT),
+}
+spec_xray = parse_groups(**groups_xray)
+
+# %% [markdown]
+# ## Shock emission (composable with nebular)
+#
+# Shock-driven line emission (MAPPINGS V models) adds to photoionized nebular
+# emission. The shock bucket defaults to all fixed; to free parameters, use
+# explicit priors (e.g. `shock={'frac': Uniform(0, 1)}`). The `all_params: FREE`
+# wildcard is refused for shock, so that a free parameter always has a prior.
+# Shock light passes the diffuse dust screen by default (`dust_attenuation`'s
+# `shock_screen`). Two normalizations are available: `'frac'` scales the galaxy's
+# Hα, and `'lhalpha'` sets an absolute Hα luminosity.
+
+# %%
+groups_shock_lha = {
+    "sfh": {"type": "tsnorm", "all_params": Fixed(DEFAULT)},
+    "dust_attenuation": {"law": "calzetti", "type": "two_component", "all_params": Fixed(DEFAULT)},
+    "neb": {"type": "cue", "all_params": Fixed(DEFAULT)},
+    "shock": {
+        "norm": "lhalpha",  # Absolute: direct shock Hα luminosity
+        "log_lhalpha": Uniform(38.0, 42.0),  # log10(L_Hα / erg/s)
+    },
+    "redshift": Fixed(REDSHIFT),
+}
+spec_shock_lha = parse_groups(**groups_shock_lha)
+print(
+    "Shock (norm='lhalpha') free params:",
+    [p for p in spec_shock_lha.free_params if p.startswith("shock_")],
+)
+
+# %% [markdown]
+# ## Metallicity group
+#
+# The `met` group selects how metallicity evolves with age. `tengri.list_metallicity_modes()`
+# gives the live menu: per-bin, continuity-aware, chemical evolution, gas regulator, and
+# tabulated Z(t). The scalar `logzsol` used in the table above is the simplest mode, with
+# constant metallicity over lookback time.
+
+# %%
+print(f"{len(tengri.list_metallicity_modes())} metallicity modes in the registry.")
+
+# %% [markdown]
+# ## Round-trip: build, extract, rebuild
+#
+# Build a model, extract its structure via `to_groups()`, rebuild from the extracted
+# groups, and compare the free parameters. The nested-dict grammar is invertible.
+
+# %%
+groups_roundtrip = {
+    "sfh": {"type": "tsnorm", "all_params": FREE, "skew": Uniform(-1.0, 1.0)},
+    "met": {"logzsol": Uniform(-0.5, 0.0)},
+    "dust_attenuation": {
+        "type": "two_component",
+        "law": "calzetti",
+        "all_params": Fixed(DEFAULT),
+        "tau_bc": Fixed(0.5),
+        "tau_diff": Fixed(0.3),
+    },
+    "dust_emission": {"type": "dale2014", "all_params": Fixed(DEFAULT)},
+    "neb": {"type": "cue", "all_params": Fixed(DEFAULT)},
+    "igm": {"type": "inoue"},
+    "redshift": Uniform(0.01, 0.1),
+}
+model_rt = SEDModel.build(ssp_data=ssp, observation=observation, **groups_roundtrip)
+model_rebuilt = SEDModel.build(
+    ssp_data=ssp, observation=observation, **_with_explicit_met(model_rt.spec.to_groups())
+)
+same = set(model_rt.spec.free_params) == set(model_rebuilt.spec.free_params)
+print(
+    f"Built: {model_rt.spec.n_free} free params. Rebuilt from to_groups(): {model_rebuilt.spec.n_free}."
+)
+print(f"Free sets identical: {same}")
+
+# %% [markdown]
+# ## SFH family grid
+#
+# One truth dict per SFH family, all with the same stellar mass. The top panel shows
+# each SFR(t) on a linear lookback axis, the middle panel the observed SED of each,
+# and the bottom panel the ratio of each SED to the `tsnorm` reference.
 
 # %%
 sfh_families = [
@@ -439,725 +480,289 @@ sfh_families = [
         },
     ),
 ]
+REFERENCE_FAMILY = "tsnorm"
+DL_CM = float(cosmology.luminosity_distance(REDSHIFT))
+FAMILY_COLORS = plt.cm.tab10(np.arange(len(sfh_families)))
 
-print("\nSFH Family Comparison")
-print("─" * 70)
 
-# Base groups dict: reused for all SFH families, only type changes
-base_groups_sfh = {
-    "dust_attenuation": {
-        "type": "two_component",
-        "law": "calzetti",
-        "all_params": Fixed(DEFAULT),  # deliberately all-fixed for this demo (#1995)
-        "tau_bc": Fixed(0.5),
-        "tau_diff": Fixed(0.3),
-    },
-    "dust_emission": {"type": "dale2014", "all_params": Fixed(DEFAULT)},
-    "neb": {"type": "cue", "all_params": Fixed(DEFAULT)},
-    "redshift": Fixed(0.05),
-    "igm": {"type": "none"},
-}
-
-for sfh_name, _ in sfh_families:
-    # Swap SFH family: one-line edit
-    groups_variant = base_groups_sfh.copy()
-    groups_variant["sfh"] = {
-        "type": sfh_name,
+def _family_model(family, truth):
+    sfh = {
+        "type": family,
         "all_params": Fixed(DEFAULT),
         "met_logzsol": Fixed(-0.1),
+        **{name: Fixed(value) for name, value in truth.items()},
     }
+    return SEDModel(
+        parse_groups(
+            sfh=sfh,
+            dust_attenuation={
+                "type": "two_component",
+                "law": "calzetti",
+                "all_params": Fixed(DEFAULT),
+                "tau_bc": Fixed(0.5),
+                "tau_diff": Fixed(0.3),
+            },
+            dust_emission={"type": "dale2014", "all_params": Fixed(DEFAULT)},
+            neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+            redshift=Fixed(REDSHIFT),
+            igm={"type": "none"},
+        ),
+        ssp,
+        observation=observation,
+    )
 
-    spec_sfh = parse_groups(**groups_variant)
-    sfh_params = [p for p in spec_sfh.free_params if p.startswith("sfh_")]
-    print(f"{sfh_name:20s}  {len(sfh_params):2d} SFH params (all fixed for this demo)")
 
-print()
-print("[TIP] Use tengri.describe(name) to inspect any SFH family or component in detail.")
-print("Example: tengri.describe('dpl') shows the parametrization and physics.")
-
-# %% [markdown]
-# ## Radio emission (SF + AGN)
-#
-# Radio emission combines star-formation-driven synchrotron (from the FIR–radio
-# correlation) and AGN jets. The grammar uses two peer sub-blocks:
-# `radio={'sf': {'type': ...}, 'agn': {'type': ...}}`, replacing the legacy flat
-# `radio_sfr_mode` and `radio_agn_model` parameters. The nested structure is the
-# canonical API.
-
-# %%
-print("Radio Emission Tour")
-print("─" * 70)
-
-# Composable radio: SF driven by Bell 2003 FIRRC, AGN via power-law
-groups_radio = {
-    "sfh": {"type": "tsnorm", "all_params": Fixed(DEFAULT)},
-    "dust_attenuation": {"law": "calzetti", "type": "two_component", "all_params": Fixed(DEFAULT)},
-    "neb": {"type": "cue", "all_params": Fixed(DEFAULT)},
-    "radio": {
-        "sf": {"type": "bell2003"},  # FIR-radio correlation (Bell 2003)
-        "agn": {"type": "powerlaw"},  # AGN radio as power-law
-        "q_ir": Uniform(2.0, 2.8),  # Vary FIR-radio correlation
-    },
-    "redshift": Fixed(0.05),
-}
-spec_radio = parse_groups(**groups_radio)
-print("Radio composable (SF + AGN):")
-radio_params = [p for p in spec_radio.free_params if p.startswith("radio_")]
-print(f"  Free params: {radio_params}")
-print("  SF: Bell 2003 FIRRC correlation")
-print("  AGN: Power-law radio loudness")
-print()
-
-# %% [markdown]
-# ## X-ray emission
-#
-# X-ray emission from hot gas, black-hole accretion, and other sources.
-# The `xray` group selects the model type and parametrizes the spectrum.
-
-# %%
-print("X-ray Emission Tour")
-print("─" * 70)
-
-# X-ray: yang20 model (X-ray from XRB + AGN corona via alpha_ox)
-groups_xray = {
-    "sfh": {"type": "tsnorm", "all_params": Fixed(DEFAULT)},
-    "dust_attenuation": {"law": "calzetti", "type": "two_component", "all_params": Fixed(DEFAULT)},
-    "neb": {"type": "cue", "all_params": Fixed(DEFAULT)},
-    "xray": {
-        "type": "yang20",  # Yang+2020; AGN corona via alpha_ox–L_2500 (Lusso & Risaliti 2016)
-        "all_params": Fixed(DEFAULT),
-    },
-    "redshift": Fixed(0.05),
-}
-spec_xray = parse_groups(**groups_xray)
-print("X-ray model ('yang20'):")
-xray_params = [p for p in spec_xray.free_params if p.startswith("xray_")]
-print(f"  Free params: {xray_params}")
-print("  Type: 'yang20' (AGN corona + XRB)")
-print("  Connects to SFR (XRB scaling) and AGN luminosity")
-print()
-
-# %% [markdown]
-# ## Shock emission (composable with nebular)
-#
-# Shock-driven line emission (MAPPINGS V models) adds to photoionized nebular
-# emission. The shock bucket defaults to all fixed; to free parameters, use
-# explicit priors (e.g. `shock={'frac': Uniform(0, 1)}`). The `all_params: FREE`
-# wildcard is deliberately refused for shock as a guard against misconfiguration.
-# Shock light passes the diffuse dust screen by default (`dust_attenuation`'s
-# `shock_screen`).
-
-# %%
-print("Shock Emission Tour")
-print("─" * 70)
-
-# Shock with 'frac' (relative) normalization: fraction of the galaxy's Hα
-groups_shock_frac = {
-    "sfh": {"type": "tsnorm", "all_params": Fixed(DEFAULT)},
-    "dust_attenuation": {"law": "calzetti", "type": "two_component", "all_params": Fixed(DEFAULT)},
-    "neb": {"type": "cue", "all_params": Fixed(DEFAULT)},
-    "shock": {
-        "norm": "frac",  # Relative: shock Hα as a fraction of galaxy Hα
-        "frac": Uniform(0.0, 0.5),  # Free parameter, 0–50% of Hα
-    },
-    "redshift": Fixed(0.05),
-}
-spec_shock_frac = parse_groups(**groups_shock_frac)
-print("Shock model (norm='frac'):")
-shock_params = [p for p in spec_shock_frac.free_params if p.startswith("shock_")]
-print(f"  Free params: {shock_params}")
-print("  Normalization: fraction of galaxy Hα")
-
-print()
-
-# Shock with 'lhalpha' (absolute) normalization: absolute Hα luminosity
-groups_shock_lha = {
-    "sfh": {"type": "tsnorm", "all_params": Fixed(DEFAULT)},
-    "dust_attenuation": {"law": "calzetti", "type": "two_component", "all_params": Fixed(DEFAULT)},
-    "neb": {"type": "cue", "all_params": Fixed(DEFAULT)},
-    "shock": {
-        "norm": "lhalpha",  # Absolute: direct shock Hα luminosity
-        "log_lhalpha": Uniform(38.0, 42.0),  # log10(L_Hα / erg/s)
-    },
-    "redshift": Fixed(0.05),
-}
-spec_shock_lha = parse_groups(**groups_shock_lha)
-print("Shock model (norm='lhalpha'):")
-shock_params_lha = [p for p in spec_shock_lha.free_params if p.startswith("shock_")]
-print(f"  Free params: {shock_params_lha}")
-print("  Normalization: absolute Hα luminosity (AGN/outflow shocks)")
-print()
-
-# %% [markdown]
-# ## Metallicity group
-#
-# The `met` group selects how metallicity evolves with age. Available modes
-# include scalar (`table`, `ramp`, and parametric families). For notebook
-# construction (runtime build), we use a tabular mode or the `logzsol` scalar.
-
-# %%
-print("Metallicity Modes Tour")
-print("─" * 70)
-
-# Available metallicity modes (live list)
-from tengri import list_metallicity_modes
-
-met_modes = list_metallicity_modes()
-mode_names = [m["name"] for m in met_modes]
-print(f"Available metallicity modes ({len(mode_names)} total):")
-print(f"  {', '.join(mode_names[:5])}, ...")
-
-print()
-
-# Example 1: scalar metallicity (simplest)
-groups_met_scalar = {
-    "sfh": {"type": "tsnorm", "all_params": Fixed(DEFAULT)},
-    "met": {"logzsol": Uniform(-0.5, 0.3)},  # Vary scalar metallicity
-    "dust_attenuation": {"law": "calzetti", "type": "two_component", "all_params": Fixed(DEFAULT)},
-    "neb": {"type": "cue", "all_params": Fixed(DEFAULT)},
-    "redshift": Fixed(0.05),
-}
-spec_met_scalar = parse_groups(**groups_met_scalar)
-print("Metallicity (scalar logzsol):")
-met_params = [p for p in spec_met_scalar.free_params if p.startswith("met_")]
-print(f"  Free params: {met_params}")
-print("  Mode: constant metallicity over lookback time")
-
-print()
-
-# Example 2: table mode (pre-built or runtime Z(t) histories)
-# For notebook construction, table mode requires external data, so we show
-# the other modes available via list_metallicity_modes() instead.
-print("Other metallicity modes available:")
-modes = list_metallicity_modes()
-all_mode_names = [m["name"] for m in modes]
-other_modes = [m for m in all_mode_names if m not in ["table", "solar"]]
-if other_modes:
-    print(f"  {', '.join(other_modes[:3])}, ...")
-
-print()
-print("[TIP] Use tengri.list_metallicity_modes() for the complete menu.")
-print()
-
-# %% [markdown]
-# ## Round-trip: build, extract, rebuild
-#
-# A complete round-trip test: build a model, extract its structure via
-# `to_groups()`, tweak one parameter, rebuild, and verify the structure matches.
-# This demonstrates the invertibility of the nested-dict grammar.
-
-# %%
-print("Round-trip Verification")
-print("─" * 70)
-
-# Build a complete model with multiple blocks
-groups_roundtrip = {
-    "sfh": {"type": "tsnorm", "all_params": FREE, "skew": Uniform(-1.0, 1.0)},
-    "met": {"logzsol": Uniform(-0.5, 0.3)},
-    "dust_attenuation": {
-        "type": "two_component",
-        "law": "calzetti",
-        "all_params": Fixed(DEFAULT),
-        "tau_bc": Fixed(0.5),
-        "tau_diff": Fixed(0.3),
-    },
-    "dust_emission": {"type": "dale2014", "all_params": Fixed(DEFAULT)},
-    "neb": {"type": "cue", "all_params": Fixed(DEFAULT)},
-    "igm": {"type": "inoue"},  # Enable IGM absorption
-    "redshift": Uniform(0.01, 0.1),
-}
-
-# Build the model
-model_rt = SEDModel.build(ssp_data=ssp, observation=observation, **groups_roundtrip)
-print(f"Built model: {model_rt.spec.n_free} free params")
-print(f"  Free params: {model_rt.spec.free_params}")
-
-# Extract structure back to groups dict
-groups_extracted = model_rt.spec.to_groups()
-
-# Verify the round-trip: rebuild from extracted groups
-model_rebuilt = SEDModel.build(ssp_data=ssp, observation=observation, **groups_extracted)
-print(f"\nRound-trip rebuilt: {model_rebuilt.spec.n_free} free params")
-print(f"  Free params: {model_rebuilt.spec.free_params}")
-
-# Verify: free_params sets must match
-match = set(model_rt.spec.free_params) == set(model_rebuilt.spec.free_params)
-print("\nRound-trip verification:")
-print(f"  Free params match: {match}")
-print(f"  n_free match: {model_rt.spec.n_free == model_rebuilt.spec.n_free}")
-
-if match:
-    print("  ✓ Round-trip successful")
-else:
-    print("  ✗ Round-trip mismatch (see diagnostic output above)")
-
-# %% [markdown]
-# ## SED under different SFH families
-#
-# One truth dict per SFH family, the resulting SED beside it. The recent
-# star-formation signature in the UV is what moves most as the family changes.
-
-# %%
-n_sfh = len(sfh_families)
-fig = plt.figure(figsize=(8.6, 1.9 * n_sfh))
-gs = fig.add_gridspec(n_sfh, 2, hspace=0.10, wspace=0.30, width_ratios=[1, 1.3])
-
-z = 0.05
-dl_cm = float(cosmology.luminosity_distance(z))
-
-# Collect every SED first so we can share the y-axis range across the column.
-sed_rows = []
-for sfh_name, truth_sfh in sfh_families:
-    groups_sfh_fig = {
-        "sfh": {
-            "type": sfh_name,
-            "all_params": Fixed(DEFAULT),
-            "met_logzsol": Fixed(-0.1),
-            **{name: Fixed(value) for name, value in truth_sfh.items()},
-        },
-        "dust_attenuation": {
-            "type": "two_component",
-            "law": "calzetti",
-            "all_params": Fixed(DEFAULT),  # deliberately all-fixed for this figure (#1995)
-            "tau_bc": Fixed(0.5),
-            "tau_diff": Fixed(0.3),
-        },
-        "dust_emission": {"type": "dale2014", "all_params": Fixed(DEFAULT)},
-        "neb": {"type": "cue", "all_params": Fixed(DEFAULT)},
-        "redshift": Fixed(z),
-        "igm": {"type": "none"},
-    }
-    spec = parse_groups(**groups_sfh_fig)
-    model = SEDModel(spec, ssp, observation=observation)
-    sfr_curve = model.predict_sfh({})
+family_rows = {}
+for family, truth in sfh_families:
+    model = _family_model(family, truth)
     pred = model.predict({})
-    wave_obs_um = np.asarray(pred.wave_rest) * (1.0 + z) / 1e4
-    sed_fnu = np.asarray(units.lnu_to_fnu(pred.rest_sed(), dl_cm, z))
-    sed_rows.append(
-        {
-            "name": sfh_name,
-            "t_gyr": np.asarray(sfr_curve["t_gyr"]),
-            "sfr": np.asarray(sfr_curve["sfr_mean"]),
-            "wave_um": wave_obs_um,
-            "fnu": sed_fnu,
-        }
+    sfr_curve = model.predict_sfh({})
+    family_rows[family] = {
+        "lbt_gyr": np.asarray(sfr_curve["t_gyr"]),
+        "sfr": np.asarray(sfr_curve["sfr_mean"]),
+        "wave_um": np.asarray(pred.wave_rest) * (1.0 + REDSHIFT) / 1e4,
+        "fnu": np.asarray(units.lnu_to_fnu(pred.rest_sed(), DL_CM, REDSHIFT)),
+        "mass": float(pred.properties["stellar_mass"]),
+    }
+
+masses = {family: row["mass"] for family, row in family_rows.items()}
+print("Stellar mass per family [Msun]:", {k: f"{v:.3e}" for k, v in masses.items()})
+print(
+    f"Shared stellar mass: {np.median(list(masses.values())):.3e} Msun (identical across families: {np.ptp(list(masses.values())) / np.median(list(masses.values())) < 1e-3})"
+)
+
+# %%
+fig_fam, (ax_sfr, ax_sed, ax_ratio) = plt.subplots(
+    3, 1, figsize=(FIG_W_SINGLE, 8.6), sharex=False, gridspec_kw={"height_ratios": [1.0, 1.2, 0.8]}
+)
+ref = family_rows[REFERENCE_FAMILY]
+wave_mask = (ref["wave_um"] >= 0.1) & (ref["wave_um"] <= 30.0)
+ratio_stack = []
+for (family, _), color in zip(sfh_families, FAMILY_COLORS):
+    row = family_rows[family]
+    ax_sfr.plot(row["lbt_gyr"], row["sfr"], color=color, lw=1.5, label=family)
+    ax_sed.loglog(
+        row["wave_um"][wave_mask], row["fnu"][wave_mask], color=color, lw=1.5, label=family
     )
+    ratio = row["fnu"][wave_mask] / ref["fnu"][wave_mask]
+    ratio_stack.append(ratio)
+    ax_ratio.semilogx(row["wave_um"][wave_mask], ratio, color=color, lw=1.3, label=family)
 
-mask_w = (sed_rows[0]["wave_um"] >= 0.1) & (sed_rows[0]["wave_um"] <= 30)
-all_fnu = np.concatenate([r["fnu"][mask_w] for r in sed_rows])
-all_fnu = all_fnu[all_fnu > 0]
-y_med = np.median(all_fnu)
-y_lo, y_hi = y_med / 1e3, y_med * 30
-
-for row, info in enumerate(sed_rows):
-    color = PALETTE_SEQ[row % len(PALETTE_SEQ)]
-
-    ax_sfr = fig.add_subplot(gs[row, 0])
-    ax_sfr.loglog(info["t_gyr"], np.maximum(info["sfr"], 1e-3), lw=1.6, color=color)
-    ax_sfr.text(
-        0.04,
-        0.88,
-        info["name"],
-        transform=ax_sfr.transAxes,
-        ha="left",
-        va="top",
-        color=color,
-        fontsize=10,
-        weight="bold",
-    )
-    ax_sfr.set_xlim(1e-3, 14)
-    ax_sfr.set_ylim(1e-3, 1e2)
-    ax_sfr.set_ylabel(r"SFR  [$M_\odot$ yr$^{-1}$]", fontsize=9)
-    if row < n_sfh - 1:
-        plt.setp(ax_sfr.get_xticklabels(), visible=False)
-    else:
-        ax_sfr.set_xlabel("lookback time  [Gyr]")
-
-    ax_sed = fig.add_subplot(gs[row, 1])
-    ax_sed.loglog(info["wave_um"][mask_w], info["fnu"][mask_w], lw=1.6, color=color)
-    ax_sed.set_xlim(0.1, 30)
-    ax_sed.set_ylim(y_lo, y_hi)
-    ax_sed.set_ylabel(r"$F_\nu$  [cgs]", fontsize=9)
-    if row < n_sfh - 1:
-        plt.setp(ax_sed.get_xticklabels(), visible=False)
-    else:
-        ax_sed.set_xlabel(r"observed wavelength  [$\mu$m]")
-
-fig.savefig(FIG_DIR / "04_sfh_family_grid.png", dpi=300, bbox_inches="tight")
-fig.savefig(FIG_DIR / "04_sfh_family_grid.pdf", bbox_inches="tight")
+ax_sfr.set_xlim(0.0, 13.8)
+ax_sfr.set_ylim(0.0, None)
+ax_sfr.set_xlabel("lookback time  [Gyr]")
+ax_sfr.set_ylabel(r"SFR  [$M_\odot$ yr$^{-1}$]")
+ax_sfr.legend(frameon=False, fontsize=8)
+ax_sed.set_xlim(0.1, 30.0)
+ax_sed.set_xlabel(r"observed wavelength  [$\mu$m]")
+ax_sed.set_ylabel(r"$F_\nu$  [erg s$^{-1}$ cm$^{-2}$ Hz$^{-1}$]")
+ax_sed.legend(frameon=False, fontsize=8)
+ax_ratio.legend(frameon=False, fontsize=8, loc="upper left", bbox_to_anchor=(1.01, 1.0))
+ax_ratio.axhline(1.0, color=C_TRUTH, lw=0.9, ls="--")
+ax_ratio.set_xlim(0.1, 30.0)
+ratio_lo, ratio_hi = np.min(ratio_stack), np.max(ratio_stack)
+ax_ratio.set_yscale("log")
+ax_ratio.set_ylim(10 ** (np.log10(ratio_lo) - 0.1), 10 ** (np.log10(ratio_hi) + 0.1))
+ax_ratio.yaxis.set_major_formatter(FormatStrFormatter("%g"))
+ax_ratio.yaxis.set_minor_formatter(NullFormatter())
+ax_ratio.set_xlabel(r"observed wavelength  [$\mu$m]")
+ax_ratio.set_ylabel(f"ratio to {REFERENCE_FAMILY}")
+fig_fam.tight_layout()
+fig_fam.savefig(FIG_DIR / "04_sfh_family_grid.png", dpi=300, bbox_inches="tight")
+fig_fam.savefig(FIG_DIR / "04_sfh_family_grid.pdf", bbox_inches="tight")
+plt.show()
 
 # %% [markdown]
 # ## Vary the dust attenuation law
 #
-# SFH fixed at tsnorm, sweep the attenuation law. Both the amount of
-# attenuation and the shape of the curve move the UV-to-optical ratio and the
-# overall tilt. Only the `law` value changes between models. Swapping it
-# re-declares the relevant dust parameters automatically.
-
-# %%
-dust_laws = [
-    "calzetti",
-    "salim",
-    "smc",
-    "kriek_conroy",
-    "cardelli",
-    "noll09",
-]
-
-print("\nDust Law Comparison")
-print("─" * 70)
-
-# Base groups dict: dust law is the only thing that changes
-base_groups_dust = {
-    "sfh": {
-        "type": "tsnorm",
-        "log_total_mass": Fixed(np.log10(1e10)),
-        "peak_lbt_gyr": Fixed(3.0),
-        "width_gyr": Fixed(2.5),
-        "skew": Fixed(0.2),
-        "trunc": Fixed(4.0),
-    },
-    "dust_attenuation": {
-        "law": "power_law",
-        "type": "two_component",
-        "all_params": Fixed(DEFAULT),  # deliberately all-fixed for this demo (#1995)
-        "tau_bc": Fixed(0.5),
-        "tau_diff": Fixed(0.3),
-    },
-    "dust_emission": {"type": "dale2014", "all_params": Fixed(DEFAULT)},
-    "neb": {"type": "cue", "all_params": Fixed(DEFAULT)},
-    "redshift": Fixed(0.05),
-    "igm": {"type": "none"},
-}
-
-for dust_law in dust_laws:
-    # Swap dust law: one-line edit
-    groups_dust_var = base_groups_dust.copy()
-    groups_dust_var["dust_attenuation"] = base_groups_dust["dust_attenuation"].copy()
-    groups_dust_var["dust_attenuation"]["law"] = dust_law
-
-    spec = parse_groups(**groups_dust_var)
-    free_dust = [p for p in spec.free_params if p.startswith("dust_")]
-    print(f"{dust_law:20s}  dust free params: {free_dust}")
+# SFH fixed at tsnorm, sweep the attenuation law. Only the `law` value changes between
+# models. Swapping it re-declares the relevant dust parameters automatically. The figure
+# and table below show what each law does to the spectrum.
 
 # %% [markdown]
-# ## SED under different attenuation laws
+# ### Attenuation laws on the spectrum
 #
-# Dust law choice affects the UV-optical tilt and features like the 2175 Å
-# bump (present in Milky Way + starburst templates, absent in SMC-like laws).
-# Left panel compares SEDs with no dust; right panel shows impact of each
-# dust law on the intrinsic spectrum.
+# The curve each law imposes on the model SED, as A_λ = −2.5 log₁₀(F_λ,attenuated / F_λ,intrinsic), with the same SFH and screen for every law. The left panel covers the optical to near-IR, and the right panel zooms on the 2175 Å bump. At their default parameters, `calzetti` and `salim` give the same curve, so only `calzetti` is drawn.
 
 # %%
-fig = plt.figure(figsize=(8.6, 4.4))
-gs = fig.add_gridspec(1, 2, wspace=0.30)
-
-# LEFT: Intrinsic SED (zero dust) as reference
-ax_ref = fig.add_subplot(gs[0])
-
-# Base groups for no-dust comparison
-groups_nodust = {
-    "sfh": {
-        "type": "tsnorm",
-        "met_logzsol": Fixed(-0.1),
-        "log_total_mass": Fixed(np.log10(1e10)),
-        "peak_lbt_gyr": Fixed(3.0),
-        "width_gyr": Fixed(2.5),
-        "skew": Fixed(0.2),
-        "trunc": Fixed(4.0),
-    },
-    "dust_attenuation": {
-        "type": "two_component",
-        "law": "calzetti",
-        "all_params": Fixed(
-            DEFAULT
-        ),  # dust-free comparison: everything pinned, taus at zero (#1995)
-        "tau_bc": Fixed(0.0),
-        "tau_diff": Fixed(0.0),
-    },
-    "dust_emission": {"type": "dale2014", "all_params": Fixed(DEFAULT)},
-    "neb": {"type": "cue", "all_params": Fixed(DEFAULT)},
-    "redshift": Fixed(z),
-    "igm": {"type": "none"},
+DUST_FIGURE_LAWS = ["calzetti", "kriek_conroy", "cardelli", "smc", "lmc", "power_law"]
+DUST_FIGURE_COLORS = {
+    "calzetti": C_POST,
+    "kriek_conroy": "#2e7ab0",
+    "cardelli": "#d17a22",
+    "smc": "#2a9d8f",
+    "lmc": "#8e44ad",
+    "power_law": "#a02c2c",
 }
-spec_nodust = parse_groups(**groups_nodust)
-model_nodust = SEDModel(spec_nodust, ssp, observation=observation)
 
-pred_nodust = model_nodust.predict({})
-wave_obs_um = np.asarray(pred_nodust.wave_rest) * (1.0 + z) / 1e4
-sed_fnu_nodust = np.asarray(units.lnu_to_fnu(pred_nodust.rest_sed(), dl_cm, z))
 
-# Clip to visible window, which keeps log-autoscale honest
-_mask_ref = (wave_obs_um >= 0.1) & (wave_obs_um <= 30)
-ax_ref.loglog(
-    wave_obs_um[_mask_ref],
-    sed_fnu_nodust[_mask_ref],
-    lw=1.6,
-    color=C_TRUTH,
-    label=r"intrinsic  ($\tau$=0)",
-)
-ax_ref.set_xlabel(r"observed wavelength  [$\mu$m]")
-ax_ref.set_ylabel(r"$F_\nu$  [erg s$^{-1}$ cm$^{-2}$ Hz$^{-1}$]")
-ax_ref.set_xlim(0.1, 30)
-_ymed_ref = np.median(sed_fnu_nodust[_mask_ref & (sed_fnu_nodust > 0)])
-ax_ref.set_ylim(_ymed_ref / 1e3, _ymed_ref * 30)
-ax_ref.legend(loc="lower right", frameon=False, fontsize=9)
-ax_ref.text(
-    0.02,
-    0.96,
-    "no attenuation",
-    transform=ax_ref.transAxes,
-    ha="left",
-    va="top",
-    fontsize=9,
-    color="0.3",
-)
+def _dust_model(dust_attenuation):
+    """Model with a fixed tsnorm SFH and the given attenuation group, continuum only."""
+    return SEDModel(
+        parse_groups(
+            sfh={
+                "type": "tsnorm",
+                "all_params": Fixed(DEFAULT),
+                "met_logzsol": Fixed(-0.1),
+                "log_total_mass": Fixed(np.log10(1e10)),
+                "peak_lbt_gyr": Fixed(3.0),
+                "width_gyr": Fixed(2.5),
+                "skew": Fixed(0.2),
+                "trunc": Fixed(4.0),
+            },
+            dust_attenuation=dust_attenuation,
+            dust_emission={"type": "dale2014", "all_params": Fixed(DEFAULT)},
+            neb={"type": "none"},  # no nebular lines, so the ratio is the continuum alone
+            redshift=Fixed(REDSHIFT),
+            igm={"type": "none"},
+        ),
+        ssp,
+        observation=observation,
+    )
 
-# RIGHT: SEDs with each dust law
-ax_sed = fig.add_subplot(gs[1])
 
-# Reuse base and swap the attenuation law
-for idx, dust_law in enumerate(dust_laws):
-    groups_dustlaw_fig = {
-        "sfh": {
-            "type": "tsnorm",
-            "met_logzsol": Fixed(-0.1),
-            "log_total_mass": Fixed(np.log10(1e10)),
-            "peak_lbt_gyr": Fixed(3.0),
-            "width_gyr": Fixed(2.5),
-            "skew": Fixed(0.2),
-            "trunc": Fixed(4.0),
-        },
-        "dust_attenuation": {
-            "type": "two_component",
-            "law": dust_law,
-            "all_params": Fixed(DEFAULT),  # deliberately all-fixed for this figure (#1995)
-            "tau_bc": Fixed(0.5),
-            "tau_diff": Fixed(0.3),
-        },
-        "dust_emission": {"type": "dale2014", "all_params": Fixed(DEFAULT)},
-        "neb": {"type": "cue", "all_params": Fixed(DEFAULT)},
-        "redshift": Fixed(z),
-        "igm": {"type": "none"},
+def _screen(law, tau_bc, tau_diff):
+    return {
+        "type": "two_component",
+        "law": law,
+        "all_params": Fixed(DEFAULT),
+        "tau_bc": Fixed(tau_bc),
+        "tau_diff": Fixed(tau_diff),
     }
-    spec = parse_groups(**groups_dustlaw_fig)
-    model = SEDModel(spec, ssp, observation=observation)
 
-    pred = model.predict({})
-    wave_obs_um = np.asarray(pred.wave_rest) * (1.0 + z) / 1e4
-    sed_fnu = np.asarray(units.lnu_to_fnu(pred.rest_sed(), dl_cm, z))
 
-    palette = ["#1f4e79", "#2e7ab0", "#4ba6c8", "#7fb87a", "#e07a3a", "#a02c2c", "#5e3a8c"]
-    color = palette[idx % len(palette)]
-    _m = (wave_obs_um >= 0.1) & (wave_obs_um <= 30)
-    ax_sed.loglog(wave_obs_um[_m], sed_fnu[_m], lw=1.5, label=dust_law, color=color)
-    if idx == 0:
-        _ymed_sed = np.median(sed_fnu[_m & (sed_fnu > 0)])
+LAMBDA_V_AA, LAMBDA_BUMP_AA = 5500.0, 2175.0
+intrinsic_pred = _dust_model(_screen("calzetti", 0.0, 0.0)).predict({})
+wave_rest_aa = np.asarray(intrinsic_pred.wave_rest)
+f_intrinsic = np.asarray(intrinsic_pred.rest_sed())
 
-ax_sed.set_xlabel(r"observed wavelength  [$\mu$m]")
-ax_sed.set_ylabel(r"$F_\nu$  [erg s$^{-1}$ cm$^{-2}$ Hz$^{-1}$]")
-ax_sed.set_xlim(0.1, 30)
-ax_sed.set_ylim(_ymed_sed / 1e3, _ymed_sed * 30)
-ax_sed.legend(
-    loc="lower right", frameon=False, fontsize=8, ncol=2, handlelength=1.5, columnspacing=1.0
+attenuation_mag = {}
+for law in DUST_FIGURE_LAWS:
+    pred = _dust_model(_screen(law, 0.5, 0.3)).predict({})
+    if not np.array_equal(np.asarray(pred.wave_rest), wave_rest_aa):
+        raise ValueError(f"wavelength grid of law {law!r} differs from the intrinsic grid")
+    ok = (f_intrinsic > 0) & (np.asarray(pred.rest_sed()) > 0)
+    a_lambda = np.full_like(wave_rest_aa, np.nan)
+    a_lambda[ok] = -2.5 * np.log10(np.asarray(pred.rest_sed())[ok] / f_intrinsic[ok])
+    attenuation_mag[law] = a_lambda
+
+print(f"{'law':14s} {'A(5500 Å)':>10s} {'A(2175 Å)':>10s}  [mag, tau_bc = 0.5, tau_diff = 0.3]")
+for law, a_lambda in attenuation_mag.items():
+    a_v = np.interp(LAMBDA_V_AA, wave_rest_aa, a_lambda)
+    a_bump = np.interp(LAMBDA_BUMP_AA, wave_rest_aa, a_lambda)
+    print(f"{law:14s} {a_v:10.3f} {a_bump:10.3f}")
+
+# %%
+fig_dust, (ax_opt, ax_uv) = plt.subplots(
+    1,
+    2,
+    figsize=(FIG_W_WIDE, 4.2),
+    gridspec_kw={"width_ratios": [1.4, 1.0]},
+    constrained_layout=True,
 )
-ax_sed.text(
-    0.02,
-    0.96,
-    r"after dust  ($\tau_{\rm bc}=0.5,\ \tau_{\rm diff}=0.3$)",
-    transform=ax_sed.transAxes,
-    ha="left",
-    va="top",
-    fontsize=9,
-    color="0.3",
-)
-
-fig.savefig(FIG_DIR / "04_dust_law_grid.png", dpi=300, bbox_inches="tight")
-fig.savefig(FIG_DIR / "04_dust_law_grid.pdf", bbox_inches="tight")
+wave_um = wave_rest_aa / 1e4
+for law in DUST_FIGURE_LAWS:
+    color = DUST_FIGURE_COLORS[law]
+    for ax in (ax_opt, ax_uv):
+        ax.plot(wave_um, attenuation_mag[law], color=color, lw=1.5, label=law)
+ax_opt.set_xscale("log")
+ax_opt.set_xlim(0.09, 2.0)
+ax_opt.set_ylim(0.0, 3.0)
+ax_opt.set_xlabel(r"rest wavelength  [$\mu$m]")
+ax_opt.set_ylabel(r"$A_\lambda$  [mag]")
+ax_opt.legend(frameon=False, fontsize=8, loc="upper right")
+ax_uv.set_xlim(0.15, 0.32)
+ax_uv.set_ylim(0.0, 3.5)
+ax_uv.axvline(LAMBDA_BUMP_AA / 1e4, color="0.3", ls=":", lw=1.0)
+ax_uv.text(LAMBDA_BUMP_AA / 1e4 + 0.002, 3.2, "2175 Å", fontsize=8, color="0.3")
+ax_uv.set_xlabel(r"rest wavelength  [$\mu$m]")
+ax_uv.set_ylabel(r"$A_\lambda$  [mag]")
+fig_dust.savefig(FIG_DIR / "04_dust_law_grid.png", dpi=300, bbox_inches="tight")
+fig_dust.savefig(FIG_DIR / "04_dust_law_grid.pdf", bbox_inches="tight")
+plt.show()
 
 # %% [markdown]
 # ## Vary the dust emission model
 #
-# Three IR templates with different assumptions: empirical energy balance
-# (Dale 2014), semi-analytic grain physics (DL07), and parametric blackbody.
+# Four IR templates with different assumptions: empirical energy balance
+# (Dale 2014), semi-analytic grain physics (Draine & Li 2007), an observed-SED
+# fit (Casey 2012), and a parametric modified blackbody. Each is one line in
+# the `dust_emission` group. Every template below is evaluated with the same SFH and screen.
 
 # %%
-dust_emissions = [
-    "dale2014",
-    "draine_li2007",
-    "casey2012",
-    "modified_blackbody",
-]
-
-print("\nDust Emission Model Comparison")
-print("─" * 70)
-
-# Base groups dict: emission type is the only thing that changes
-base_groups_emission = {
-    "sfh": {
-        "type": "tsnorm",
-        "log_total_mass": Fixed(np.log10(1e10)),
-        "peak_lbt_gyr": Fixed(3.0),
-        "width_gyr": Fixed(2.5),
-        "skew": Fixed(0.2),
-        "trunc": Fixed(4.0),
-    },
-    "dust_attenuation": {
-        "type": "two_component",
-        "law": "calzetti",
-        "all_params": Fixed(DEFAULT),  # deliberately all-fixed for this demo (#1995)
-        "tau_bc": Fixed(0.5),
-        "tau_diff": Fixed(0.3),
-    },
-    "neb": {"type": "cue", "all_params": Fixed(DEFAULT)},
-    "redshift": Fixed(0.05),
-    "igm": {"type": "none"},
+DUST_EMISSIONS = ["dale2014", "draine_li2007", "casey2012", "modified_blackbody"]
+emission_models = {
+    name: SEDModel(
+        parse_groups(
+            sfh={
+                "type": "tsnorm",
+                "all_params": Fixed(DEFAULT),
+                "met_logzsol": Fixed(-0.1),
+                "log_total_mass": Fixed(np.log10(1e10)),
+                "peak_lbt_gyr": Fixed(3.0),
+                "width_gyr": Fixed(2.5),
+                "skew": Fixed(0.2),
+                "trunc": Fixed(4.0),
+            },
+            dust_attenuation=_screen("calzetti", 0.5, 0.3),
+            dust_emission={"type": name, "all_params": Fixed(DEFAULT)},
+            neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+            redshift=Fixed(REDSHIFT),
+            igm={"type": "none"},
+        ),
+        ssp,
+        observation=observation,
+    )
+    for name in DUST_EMISSIONS
 }
 
-for emission in dust_emissions:
-    try:
-        # Swap emission type: one-line edit
-        groups_emission_var = base_groups_emission.copy()
-        groups_emission_var["dust_emission"] = {"type": emission, "all_params": Fixed(DEFAULT)}
-
-        spec = parse_groups(**groups_emission_var)
-        emission_params = [p for p in spec.free_params if p.startswith("dust_")]
-        print(f"{emission:20s}  dust free params: {emission_params}")
-    except Exception as e:
-        print(f"{emission:20s}  SKIPPED ({str(e)[:40]}...)")
-
 # %% [markdown]
-# ## SED under different IR templates
+# ### Energy balance
 #
-# Different IR templates (empirical Dale, semi-analytic DL07, observed Casey,
-# parametric blackbody) produce different mid-to-far IR shapes. The energy
-# balance check (L_IR / L_dust_absorbed ≈ 1) validates energy conservation.
+# With the default `dust_eta_balance = 1`, the re-emitted IR luminosity must equal the
+# luminosity absorbed by dust. The check reads both keys from the forward state.
 
 # %%
-fig = plt.figure(figsize=(8.6, 4.4))
-gs = fig.add_gridspec(1, 2, wspace=0.32, width_ratios=[2, 1])
-
-# LEFT: SED templates
-ax_sed = fig.add_subplot(gs[0])
-
-for idx, emission in enumerate(dust_emissions):
-    groups_emission_fig = {
-        "sfh": {
-            "type": "tsnorm",
-            "met_logzsol": Fixed(-0.1),
-            "log_total_mass": Fixed(np.log10(1e10)),
-            "peak_lbt_gyr": Fixed(3.0),
-            "width_gyr": Fixed(2.5),
-            "skew": Fixed(0.2),
-            "trunc": Fixed(4.0),
-        },
-        "dust_attenuation": {
-            "type": "two_component",
-            "law": "calzetti",
-            "all_params": Fixed(DEFAULT),  # deliberately all-fixed for this figure (#1995)
-            "tau_bc": Fixed(0.5),
-            "tau_diff": Fixed(0.3),
-        },
-        "dust_emission": {"type": emission, "all_params": Fixed(DEFAULT)},
-        "neb": {"type": "cue", "all_params": Fixed(DEFAULT)},
-        "redshift": Fixed(z),
-        "igm": {"type": "none"},
-    }
-    spec = parse_groups(**groups_emission_fig)
-    model = SEDModel(spec, ssp, observation=observation)
-
-    pred = model.predict({})
-    wave_obs_um = np.asarray(pred.wave_rest) * (1.0 + z) / 1e4
-    sed_fnu = np.asarray(units.lnu_to_fnu(pred.rest_sed(), dl_cm, z))
-
-    color = PALETTE_SEQ[idx % len(PALETTE_SEQ)]
-    _m_em = (wave_obs_um >= 0.1) & (wave_obs_um <= 1000)
-    ax_sed.loglog(wave_obs_um[_m_em], sed_fnu[_m_em], lw=1.6, label=emission, color=color)
-    if idx == 0:
-        _ymed_em = np.median(sed_fnu[_m_em & (sed_fnu > 0)])
-
-ax_sed.set_xlabel(r"observed wavelength  [$\mu$m]")
-ax_sed.set_ylabel(r"$F_\nu$  [erg s$^{-1}$ cm$^{-2}$ Hz$^{-1}$]")
-ax_sed.set_xlim(0.1, 1000)
-ax_sed.set_ylim(_ymed_em / 1e4, _ymed_em * 30)
-ax_sed.legend(loc="lower right", frameon=False, fontsize=8, ncol=2)
-ax_sed.text(
-    0.02,
-    0.96,
-    "stellar + dust IR re-emission",
-    transform=ax_sed.transAxes,
-    ha="left",
-    va="top",
-    fontsize=9,
-    color="0.3",
+balance = {}
+for name, model in emission_models.items():
+    derived = model.predict_state({}).derived
+    balance[name] = (float(derived["L_ir"]), float(derived["L_absorbed"]))
+ratios = {name: l_ir / l_abs for name, (l_ir, l_abs) in balance.items()}
+print(
+    "L_ir / L_absorbed: "
+    + ", ".join(f"{name} {ratio:.4f}" for name, ratio in ratios.items())
+    + f"  (largest deviation from 1: {max(abs(r - 1.0) for r in ratios.values()):.1e})"
 )
 
-# RIGHT: Energy balance bar chart
-ax_balance = fig.add_subplot(gs[1])
-
-# Extract derived quantities (L_IR, L_dust_absorbed) from each model
-l_ir_values = []
-for emission in dust_emissions:
-    groups_energy_fig = {
-        "sfh": {
-            "type": "tsnorm",
-            "met_logzsol": Fixed(-0.1),
-            "log_total_mass": Fixed(np.log10(1e10)),
-            "peak_lbt_gyr": Fixed(3.0),
-            "width_gyr": Fixed(2.5),
-            "skew": Fixed(0.2),
-            "trunc": Fixed(4.0),
-        },
-        "dust_attenuation": {
-            "type": "two_component",
-            "law": "calzetti",
-            "all_params": Fixed(DEFAULT),  # deliberately all-fixed for this figure (#1995)
-            "tau_bc": Fixed(0.5),
-            "tau_diff": Fixed(0.3),
-        },
-        "dust_emission": {"type": emission, "all_params": Fixed(DEFAULT)},
-        "neb": {"type": "cue", "all_params": Fixed(DEFAULT)},
-        "redshift": Fixed(z),
-        "igm": {"type": "none"},
-    }
-    spec = parse_groups(**groups_energy_fig)
-    model = SEDModel(spec, ssp, observation=observation)
-    pred = model.predict({})
-    derived = pred.properties
-    l_ir = derived.get("L_ir_rest", 1.0)  # Use fallback 1.0 if not available
-    l_ir_values.append(l_ir)
-
-# Normalize by first value for visibility
-l_ir_norm = np.array(l_ir_values) / l_ir_values[0]
-
-colors = [PALETTE_SEQ[i % len(PALETTE_SEQ)] for i in range(len(dust_emissions))]
-ax_balance.bar(
-    range(len(dust_emissions)),
-    l_ir_norm,
-    color=colors,
-    alpha=0.85,
-    edgecolor="white",
-    linewidth=0.6,
-)
-ax_balance.axhline(y=1.0, color=C_DATA, ls="--", lw=1.0, label="energy balance (=1)", zorder=3)
-ax_balance.set_ylabel(r"$L_{\rm IR}$  (normalized)")
-ax_balance.set_xticks(range(len(dust_emissions)))
-ax_balance.set_xticklabels(dust_emissions, rotation=20, ha="right", fontsize=8)
-ax_balance.set_ylim(0.8, 1.2)
-ax_balance.legend(loc="lower right", frameon=False, fontsize=8)
-ax_balance.text(
-    0.02,
-    0.96,
-    "energy conservation",
-    transform=ax_balance.transAxes,
-    ha="left",
-    va="top",
-    fontsize=9,
-    color="0.3",
-)
-
-fig.savefig(FIG_DIR / "04_dust_emission_grid.png", dpi=300, bbox_inches="tight")
-fig.savefig(FIG_DIR / "04_dust_emission_grid.pdf", bbox_inches="tight")
+# %%
+fig_em, ax_em = plt.subplots(figsize=(FIG_W_SINGLE, 4.4), constrained_layout=True)
+emission_colors = plt.cm.viridis(np.linspace(0.1, 0.85, len(DUST_EMISSIONS)))
+curves_em, ir_curves = {}, {}
+for name in DUST_EMISSIONS:
+    pred = emission_models[name].predict({})
+    wave_um_em = np.asarray(pred.wave_rest) / 1e4
+    nu = 2.99792458e18 / np.asarray(pred.wave_rest)
+    curves_em[name] = (wave_um_em, nu * np.asarray(pred.rest_sed()))
+    state = emission_models[name].predict_state({})
+    nu_state = 2.99792458e18 / np.asarray(state.wave)
+    ir_curves[name] = (
+        np.asarray(state.wave) / 1e4,
+        nu_state * np.asarray(state.derived["sed_dust_ir"]),
+    )
+ir_max = max(np.max(nu_ir[w_ir >= 10.0]) for w_ir, nu_ir in ir_curves.values())
+all_max = max(np.max(nu_l) for _, nu_l in curves_em.values())
+for (name, (w, nu_l)), color in zip(curves_em.items(), emission_colors):
+    w_ir, nu_ir = ir_curves[name]
+    in_ir = w_ir >= 10.0
+    peak_um = w_ir[in_ir][np.argmax(nu_ir[in_ir])]
+    ax_em.loglog(w, nu_l, color=color, lw=1.5, label=f"{name} (IR peak {peak_um:.0f} μm)")
+ax_em.set_xlim(0.1, 1000.0)
+ax_em.set_ylim(ir_max * 1e-3, all_max * 2.0)
+ax_em.set_xlabel(r"rest wavelength  [$\mu$m]")
+ax_em.set_ylabel(r"$\nu L_\nu$  [erg s$^{-1}$]")
+ax_em.legend(frameon=False, fontsize=8, loc="lower left")
+fig_em.savefig(FIG_DIR / "04_dust_emission_grid.png", dpi=300, bbox_inches="tight")
+fig_em.savefig(FIG_DIR / "04_dust_emission_grid.pdf", bbox_inches="tight")
 plt.show()
 
 # %% [markdown]
@@ -1167,72 +772,109 @@ plt.show()
 # directives set the free/fixed status; `summary()` shows the result.
 
 # %%
-print("\nFree vs Fixed Parameter Tracking")
-print("─" * 70)
-
-# Build a reference model to show summary()
 groups_ref = {
-    "sfh": {"type": "tsnorm", "all_params": FREE, "met_logzsol": Fixed(-0.1)},
-    "dust_attenuation": {
-        "type": "two_component",
-        "law": "calzetti",
-        "all_params": FREE,
-    },
+    "sfh": {"type": "tsnorm", "all_params": FREE},
+    "met": {"logzsol": Fixed(-0.1)},
+    "dust_attenuation": dict(DUST_FREE),
     "dust_emission": {"type": "dale2014", "all_params": Fixed(DEFAULT)},
     "redshift": Uniform(0.01, 0.1),
     "igm": {"type": "none"},
 }
 spec_ref = parse_groups(**groups_ref)
-print("\nModel Summary (using Parameters.summary_str()):")
+print("Model Summary (using Parameters.summary_str()):")
 print(spec_ref.summary_str())
 
-# Model 1: free redshift
-groups_free_z = {
-    "sfh": {"type": "tsnorm", "all_params": FREE, "met_logzsol": Fixed(-0.1)},
-    "dust_attenuation": {
-        "type": "two_component",
-        "law": "calzetti",
-        "all_params": FREE,
-    },
-    "dust_emission": {"type": "dale2014", "all_params": Fixed(DEFAULT)},
-    "redshift": Uniform(0.01, 0.1),  # FREE
-    "igm": {"type": "none"},
-}
-spec_free_z = parse_groups(**groups_free_z)
+# %%
+spec_free_z = parse_groups(**{**groups_ref, "redshift": Uniform(0.01, 0.1)})
+spec_fixed_z = parse_groups(**{**groups_ref, "redshift": Fixed(REDSHIFT)})
+print(
+    f"Free redshift : {len(spec_free_z.free_params):2d} free params, 'redshift' free: {'redshift' in spec_free_z.free_params}"
+)
+print(
+    f"Fixed redshift: {len(spec_fixed_z.free_params):2d} free params, 'redshift' free: {'redshift' in spec_fixed_z.free_params}"
+)
 
-# Model 2: fixed redshift
-groups_fixed_z = {
-    "sfh": {"type": "tsnorm", "all_params": FREE, "met_logzsol": Fixed(-0.1)},
-    "dust_attenuation": {
-        "type": "two_component",
-        "law": "calzetti",
-        "all_params": FREE,
-    },
-    "dust_emission": {"type": "dale2014", "all_params": Fixed(DEFAULT)},
-    "redshift": Fixed(0.05),  # FIXED
-    "igm": {"type": "none"},
-}
-spec_fixed_z = parse_groups(**groups_fixed_z)
+# %% [markdown]
+# ## Prior-predictive fan
+#
+# A model's free parameters are the ones its prior covers. The fan below draws thirty
+# parameter sets from the prior with `spec.sample`, and shows what those draws predict.
+# Three groups are free here (SFH, metallicity, dust); the redshift and the emission and nebular blocks are fixed.
+# The shaded band is the 16–84% range of the draws, and the lines are the draws themselves.
 
-print(f"\nFree redshift       : {len(spec_free_z.free_params):2d} free params")
-print(f"  {spec_free_z.free_params}")
-print()
-print(f"Fixed redshift      : {len(spec_fixed_z.free_params):2d} free params")
-print(f"  {spec_fixed_z.free_params}")
-print()
-print("Difference in free_params due to redshift:")
-print(f"  Free z   has 'redshift': {'redshift' in spec_free_z.free_params}")
-print(f"  Fixed z has 'redshift': {'redshift' in spec_fixed_z.free_params}")
+# %%
+FAN_N = 30
+fan_model = SEDModel(
+    parse_groups(
+        sfh={"type": "dpl", "all_params": FREE, "log_total_mass": Uniform(9.5, 10.5)},
+        met={"logzsol": FREE},
+        dust_attenuation=dict(DUST_FREE),
+        dust_emission={"type": "dale2014", "all_params": Fixed(DEFAULT)},
+        neb={"type": "cue", "all_params": Fixed(DEFAULT)},
+        redshift=Fixed(REDSHIFT),
+        igm={"type": "none"},
+    ),
+    ssp,
+    observation=observation,
+)
+print(f"{len(fan_model.spec.free_params)} free parameters: {fan_model.spec.free_params}")
+draws = [fan_model.spec.sample(key) for key in jax.random.split(jax.random.PRNGKey(7), FAN_N)]
+
+sfh_lines, sed_lines = [], []
+for params in draws:
+    curve = fan_model.predict_sfh(params)
+    sfh_lines.append((np.asarray(curve["t_gyr"]), np.asarray(curve["sfr_mean"])))
+    pred = fan_model.predict(params)
+    sed_lines.append(np.asarray(units.lnu_to_fnu(pred.rest_sed(), DL_CM, REDSHIFT)))
+sed_wave_um = np.asarray(pred.wave_rest) * (1.0 + REDSHIFT) / 1e4
+sed_stack = np.vstack(sed_lines)
+sed_lo, sed_hi = np.percentile(sed_stack, [16, 84], axis=0)
+
+fig_fan, (ax_f_sfr, ax_f_sed) = plt.subplots(
+    1, 2, figsize=(FIG_W_WIDE, 4.2), constrained_layout=True
+)
+for t_gyr, sfr in sfh_lines:
+    ax_f_sfr.plot(t_gyr, sfr, color=C_POST, lw=0.8, alpha=0.35)
+ax_f_sfr.set_xlim(0.0, 13.8)
+ax_f_sfr.set_yscale("log")
+peaks = [float(np.max(sfr)) for _, sfr in sfh_lines]
+ax_f_sfr.set_ylim(1e-3 * np.median(peaks), 2.0 * np.max(peaks))
+ax_f_sfr.set_xlabel("lookback time  [Gyr]")
+ax_f_sfr.set_ylabel(r"SFR  [$M_\odot$ yr$^{-1}$]")
+ax_f_sfr.text(
+    0.03, 0.97, f"{FAN_N} prior draws", transform=ax_f_sfr.transAxes, va="top", fontsize=9
+)
+
+mask_fan = (sed_wave_um >= 0.1) & (sed_wave_um <= 30.0)
+ax_f_sed.fill_between(
+    sed_wave_um[mask_fan],
+    sed_lo[mask_fan],
+    sed_hi[mask_fan],
+    color=C_POST,
+    alpha=0.25,
+    lw=0,
+    label="16–84%",
+)
+for line in sed_lines:
+    ax_f_sed.loglog(sed_wave_um[mask_fan], line[mask_fan], color=C_POST, lw=0.7, alpha=0.3)
+ax_f_sed.set_xlim(0.1, 30.0)
+ax_f_sed.set_ylim(
+    float(np.percentile(sed_lo[mask_fan], 2)),
+    10.0 * float(np.max(sed_hi[mask_fan])),
+)
+ax_f_sed.set_xlabel(r"observed wavelength  [$\mu$m]")
+ax_f_sed.set_ylabel(r"$F_\nu$  [erg s$^{-1}$ cm$^{-2}$ Hz$^{-1}$]")
+ax_f_sed.legend(frameon=False, fontsize=8, loc="lower left")
+fig_fan.savefig(FIG_DIR / "04_prior_predictive_fan.png", dpi=300, bbox_inches="tight")
+plt.show()
 
 # %% [markdown]
 # ## Forward-model timing
 #
-# A single prediction against 50 sequential ones. The first call pays the JIT
-# compile, and each subsequent prediction is cheap. A `vmap` over parameters
-# would collapse the 50 into one batched call.
+# The first call compiles the forward model, and later calls reuse the compiled program.
+# The timings below separate the two, and every call is synchronized before the clock stops.
 
 # %%
-# Build a representative model
 groups_perf = {
     "sfh": {
         "type": "tsnorm",
@@ -1246,41 +888,48 @@ groups_perf = {
     "dust_attenuation": {
         "type": "two_component",
         "law": "calzetti",
-        "all_params": Fixed(DEFAULT),  # deliberately all-fixed for this demo (#1995)
+        "all_params": Fixed(DEFAULT),  # deliberately all-fixed for this demo
         "tau_bc": FREE,
         "tau_diff": Fixed(0.3),
     },
     "dust_emission": {"type": "dale2014", "all_params": Fixed(DEFAULT)},
-    "redshift": Fixed(0.05),
+    "redshift": Fixed(REDSHIFT),
     "igm": {"type": "none"},
 }
-spec_perf = parse_groups(**groups_perf)
-model_perf = SEDModel(spec_perf, ssp, observation=observation)
+model_perf = SEDModel(parse_groups(**groups_perf), ssp, observation=observation)
 
-# Base truth dict
-truth_perf = {"dust_tau_bc": 0.5}
 
-# Time: single call
+def _predict(tau_bc):
+    return jax.block_until_ready(model_perf.predict_photometry({"dust_tau_bc": tau_bc}))
+
+
 t0 = time.perf_counter()
-_ = model_perf.predict_photometry(truth_perf)
-t_single = time.perf_counter() - t0
+_predict(0.5)
+t_compile = time.perf_counter() - t0
 
-# Time: 50 sequential calls (with parameter variations)
+for tau in (0.5, 0.51, 0.52):  # warm up the call path before timing
+    _predict(tau)
+warm_times = []
+for tau in np.linspace(0.4, 0.6, 9):
+    t0 = time.perf_counter()
+    _predict(float(tau))
+    warm_times.append(time.perf_counter() - t0)
+t_warm = float(np.median(warm_times))
+
 n_iter = 50
 t0 = time.perf_counter()
 for i in range(n_iter):
-    truth_var = {"dust_tau_bc": 0.5 + 0.01 * np.sin(i / 10.0)}
-    _ = model_perf.predict_photometry(truth_var)
-t_loop = time.perf_counter() - t0
+    _predict(0.5 + 0.01 * np.sin(i / 10.0))
+t_loop = (time.perf_counter() - t0) / n_iter
 
-print("\nForward Model Performance")
-print("─" * 70)
-print(f"Single prediction:            {t_single * 1000:.2f} ms")
-print(f"50 sequential predictions:    {t_loop:.3f} s ({t_loop / n_iter * 1000:.2f} ms per call)")
-print(f"Per-call overhead (amortized):{(t_loop / n_iter - t_single) * 1000:.2f} ms")
-print()
-print("Once compiled, each call is ~10-30 ms: a Python loop is fine for a")
-print("sensitivity study, vmap() when you want the whole batch at once.")
+print("Forward-model timing (CPU)")
+print(f"  first call (includes compile): {t_compile * 1e3:8.1f} ms")
+print(f"  warm call, median of 9:        {t_warm * 1e3:8.2f} ms")
+print(f"  warm call, mean of {n_iter} in a loop: {t_loop * 1e3:8.2f} ms")
+print(f"  compile cost in warm calls:    {t_compile / t_warm:8.0f}x")
+
+# %% [markdown]
+# A `vmap` over parameters evaluates a whole batch of parameter sets in one compiled call, which is the faster route for a sensitivity study or a prior-predictive sweep.
 
 # %% [markdown]
 # ## Where to go next

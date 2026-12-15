@@ -37,7 +37,7 @@ diagnostic responds on which timescale:
 
 The age axis is shared so the responses can be compared.
 
-.. GENERATED FROM PYTHON SOURCE LINES 21-149
+.. GENERATED FROM PYTHON SOURCE LINES 21-148
 
 
 
@@ -51,8 +51,8 @@ The age axis is shared so the responses can be compared.
 
  .. code-block:: none
 
-    /tengri/src/tengri/forward/sed_model.py:13787: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.787 Gyr old at redshift 0. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.787 Gyr (e.g. MIST) to remove the approximation.
-      return cls(
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
 
 
 
@@ -162,7 +162,6 @@ The age axis is shared so the responses can be compared.
     ax_d, ax_m, ax_h = axes
 
     ax_d.plot(ages, d4000_arr, color="C0", lw=1.6)
-    ax_d.axhspan(1.5, 1.6, color="0.92", alpha=0.7, lw=0)
     ax_d.set_ylabel(r"$D_n(4000)$")
     ax_d.text(
         0.97, 0.92, "Balogh+1999 break", transform=ax_d.transAxes, ha="right", fontsize=8, color="0.4"
@@ -195,7 +194,7 @@ The age axis is shared so the responses can be compared.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 4.610 seconds)
+   **Total running time of the script:** (0 minutes 4.189 seconds)
 
 
 .. _sphx_glr_download_auto_examples_spectroscopy_plot_spectral_indices_vs_age.py:

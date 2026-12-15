@@ -30,7 +30,7 @@ attenuation and thermal emission from warm dust.
 
 Reference: Conroy 2013 (stellar), Silva et al. 1998 (dust emission).
 
-.. GENERATED FROM PYTHON SOURCE LINES 14-92
+.. GENERATED FROM PYTHON SOURCE LINES 14-89
 
 
 
@@ -44,10 +44,8 @@ Reference: Conroy 2013 (stellar), Silva et al. 1998 (dust emission).
 
  .. code-block:: none
 
-    /tengri/src/tengri/forward/sed_model.py:12928: YoungTopMetallicityWarning: met_logzsol reaches Z = 0.0896 (its upper bound, Z = 0.0449, plus 3 x the metallicity-scatter upper bound of 0.1 dex that the scatter kernel spans), above Z = 0.0497, where the metallicity weights start to use the Z = 0.0600 node of this SSP grid (its highest complete node is Z = 0.0400). The Z = 0.0600 node has no stars above ~12 Msun for log10(age/yr) <= 7.15: FSPS ISOCHRONES/PARSEC/isoc_z0.0600.dat: Mini capped at 12.01 Msun for every log age 5.50-7.15 (343 rows at 5.50; isoc_z0.0200.dat reaches 300 Msun); the PARSEC massive-star tracks stop at Z = 0.04 (Chen et al. 2015, MNRAS 452, 1068). The metallicity is therefore held at Z = 0.0400 for log10(age/yr) <= 7.15, and the top node's weight rises linearly with log age to 1 at 7.20; older populations use the top node unchanged. To use a MIST [Z/H] = +0.5 node (FSPS zlegend Z = 0.0449) at young ages instead, load the grid with top_z='mist': tengri.load_ssp(<name>, top_z='mist') or load_ssp_data(<path>, top_z='mist'). That node has MIST isochrones, so between Z = 0.0400 and 0.0449 the young population switches isochrone physics, not only metallicity.
-      return cls(
-    /tengri/src/tengri/forward/orchestrator.py:1087: SFHBeforeBigBangWarning: Star formation history forms 43% of its stellar mass before the Big Bang at z=0.20 (cosmic age 11.27 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
-      state = component.apply(
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
 
 
 
@@ -101,10 +99,7 @@ Reference: Conroy 2013 (stellar), Silva et al. 1998 (dust emission).
             "T": 30.0,
             "beta_ir": 1.8,
         },
-        # ``met_logzsol`` is swept below (#2296: a params-dict key the spec
-        # declared Fixed is refused), so it must be free; no ``met=`` group was
-        # declared before, defaulting the whole group to ``Fixed(DEFAULT)``.
-        # Bounds cover the -1.5..0.5 sweep.
+        # met_logzsol is swept below, so it is declared free. Bounds cover the -1.5..0.5 sweep.
         met={"logzsol": tengri.Uniform(-2.0, 0.5)},
         redshift=tengri.Fixed(0.2),
     )
@@ -140,7 +135,7 @@ Reference: Conroy 2013 (stellar), Silva et al. 1998 (dust emission).
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 3.533 seconds)
+   **Total running time of the script:** (0 minutes 2.354 seconds)
 
 
 .. _sphx_glr_download_auto_examples_metallicity_plot_logzsol_panchromatic.py:

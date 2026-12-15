@@ -375,7 +375,7 @@ def _measure_quickstart() -> tuple[str, dict[Key, int]]:
     codes = [
         listing.code
         for listing in listings.listings_in_text((ROOT / "README.md").read_text(), ".md")
-        if "star_forming_photometry" in listing.code and "Fitter(" in listing.code
+        if '"type": "ssp"' in listing.code and "Fitter(" in listing.code
     ]
     if len(codes) != 1:
         raise RuntimeError(f"expected one quickstart listing in README.md, found {len(codes)}")

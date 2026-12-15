@@ -20,18 +20,18 @@
 
 Recipe introspection and SED morphology comparison
 ===================================================
-
 Call ``tengri.list_recipes()`` to see the shipped menu with SSP requirements
 (bare-stellar, wNE, or any) and ``tengri.describe_recipe(name)`` to fetch
-a recipe's docstring. Three models showcase the morphological diversity:
+a recipe's docstring. Three models show the morphological diversity:
 star-forming (DPL+Cue nebular, free z to 6), quiescent at z=0.05 (dexp,
 lower dust ceiling), and AGN-panchromatic (full composite, z to 6).
-All require bare-stellar SSP (Cue backend).
 
-Each SED is normalized to its rest-frame value at 5500 Å to overlay the
-spectral *shapes* and highlight morphological differences across recipe types.
+All three require the bare-stellar SSP (Cue backend). Each SED is divided by its
+value at 5500 Å in the rest frame, so the plot compares spectral shapes. The
+y-axis is logarithmic because the emission-line peaks of the star-forming model
+are far above its continuum.
 
-.. GENERATED FROM PYTHON SOURCE LINES 15-94
+.. GENERATED FROM PYTHON SOURCE LINES 15-66
 
 
 
@@ -50,35 +50,33 @@ spectral *shapes* and highlight morphological differences across recipe types.
     name                     short_doc                                                                ssp_requirement                                                                   data                                                                  
     ───────────────────────  ───────────────────────────────────────────────────────────────────────  ────────────────────────────────────────────────────────────────────────────────  ──────────────────────────────────────────────────────────────────────
     agn_panchromatic         Recipe for AGN-dominated galaxies with multi-wavelength data.            bare-stellar (Cue nebular backend; see star_forming_photometry for details).      ready                                                                 
-    composable_agn           Fully composable AGN — all slots switchable on committed data.           bare-stellar (Cue nebular backend; see star_forming_photometry for details).      ready                                                                 
-    dust_demo                Recipe for forward-only dust attenuation gallery sweeps.                 wNE (with-nebular-emission), i.e. load_ssp("prsc_miles_chabrier_wNE"). Uses t...  ready                                                                 
-    high_z                   Recipe for high-redshift galaxies (z > 3.5, young starburst).            with-nebular-emission (wNE) SSP grids — the ssp nebular backend reads line an...  ready                                                                 
+    composable_agn           Fully composable AGN: all slots switchable on committed data.            bare-stellar (Cue nebular backend; see star_forming_photometry for details).      ready                                                                 
+    dust_demo                Recipe for forward-only dust attenuation gallery sweeps.                 wNE (with-nebular-emission), i.e. the default load_ssp() (mist_c3k_hr_chabrie...  ready                                                                 
+    high_z                   Recipe for high-redshift galaxies (z > 3.5, young starburst).            with-nebular-emission (wNE) SSP grids; the ssp nebular backend reads line and...  ready                                                                 
     mock_recovery_minimal    Recipe for mock data recovery and benchmarking (minimal model).          any. Nebular emission is disabled, so this recipe works with both bare-stella...  ready                                                                 
     photoz                   Recipe for photometric-redshift fits (redshift-unconstrained surveys).   any (nebular emission is off).                                                    ready                                                                 
     quiescent_z0             Recipe for quiescent galaxies at low redshift (z ~ 0.05).                bare-stellar (Cue nebular backend; see star_forming_photometry for details).      ready                                                                 
-    star_forming_photometry  Recipe for star-forming galaxies with broadband photometry (0 < z < 6).  bare-stellar (e.g., fsps_prsc_miles_chabrier.h5, fsps_mist_c3k_a_chabrier.h5)...  ready                                                                 
+    star_forming_photometry  Recipe for star-forming galaxies with broadband photometry (0 < z < 6).  the default grid (load_ssp(), nebular-baked mist_c3k_hr_chabrier_wNE) or any ...  ready                                                                 
     stochastic_sfh_jwst      Recipe for JWST high-redshift galaxies with stochastic SFH.              bare-stellar (Cue nebular backend; see star_forming_photometry for details).      ready                                                                 
     unified_agn              Synthesizer UnifiedAGN reproduction (disc + NLR/BLR grids).              bare-stellar (Cue nebular backend; see star_forming_photometry for details). ...  needs Synthesizer AGN NLR grid (synthesizer-download --agn-test-grids)
-    [10 results — recipe]
+    [10 results: recipe]
       Use:  tengri.describe('agn_panchromatic')  →  recipes.agn_panchromatic() → SEDModel.build(ssp_data=ssp, **recipe)
 
 
-    /tengri/src/tengri/forward/sed_model.py:8666: WildcardPartialFreeWarning: 'all_params: FREE' freed 2 of 3 parameters in group 'dust'. These have no declared prior, only Fixed defaults, so they stay pinned:
+    /tengri/src/tengri/forward/sed_model.py:14763: WildcardPartialFreeWarning: 'all_params: FREE' freed 2 of 3 parameters in group 'dust_attenuation'. These have no declared prior, only Fixed defaults, so they stay pinned:
       dust_f_obscuration
-    The fit will run with that physics held constant. Pass explicit priors for the ones you meant to vary, e.g. dust={'f_obscuration': Uniform(lo, hi)}, or filter WildcardPartialFreeWarning if this is deliberate.
-      spec = parse_groups(**groups)
-    /tengri/src/tengri/forward/orchestrator.py:951: SFHBeforeBigBangWarning: Star formation history forms 5% of its stellar mass before the Big Bang at z=5.18 (cosmic age 1.12 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH — bound the SFH age parameter or the redshift to keep star formation within cosmic time.
-      state = component.apply(state, sliced, ssp_data=ssp_data, template_data=template_data)
-    /tengri/src/tengri/forward/sed_model.py:8666: WildcardPartialFreeWarning: 'all_params: FREE' freed 2 of 3 parameters in group 'sfh'. These have no declared prior, only Fixed defaults, so they stay pinned:
-      sfh_dexp_start_gyr
-    The fit will run with that physics held constant. Pass explicit priors for the ones you meant to vary, e.g. sfh={'dexp_start_gyr': Uniform(lo, hi)}, or filter WildcardPartialFreeWarning if this is deliberate.
-      spec = parse_groups(**groups)
-    /tengri/src/tengri/forward/sed_model.py:8666: WildcardPartialFreeWarning: 'all_params: FREE' freed 2 of 3 parameters in group 'dust'. These have no declared prior, only Fixed defaults, so they stay pinned:
+    The fit will run with that physics held constant. Pass explicit priors for the ones you meant to vary, e.g. dust_attenuation={'dust_f_obscuration': Uniform(lo, hi)}, or filter WildcardPartialFreeWarning if this is deliberate.
+      spec = parse_groups(ssp_data=ssp_data, **groups)
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.643 Gyr old at redshift 0.01. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.643 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.090 Gyr old at redshift 0.05. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.090 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
+    /tengri/src/tengri/forward/sed_model.py:14763: WildcardPartialFreeWarning: 'all_params: FREE' freed 2 of 3 parameters in group 'dust_attenuation'. These have no declared prior, only Fixed defaults, so they stay pinned:
       dust_f_obscuration
-    The fit will run with that physics held constant. Pass explicit priors for the ones you meant to vary, e.g. dust={'f_obscuration': Uniform(lo, hi)}, or filter WildcardPartialFreeWarning if this is deliberate.
-      spec = parse_groups(**groups)
-    /tengri/src/tengri/forward/orchestrator.py:951: SFHBeforeBigBangWarning: Star formation history forms 5% of its stellar mass before the Big Bang at z=5.18 (cosmic age 1.12 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH — bound the SFH age parameter or the redshift to keep star formation within cosmic time.
-      state = component.apply(state, sliced, ssp_data=ssp_data, template_data=template_data)
+    The fit will run with that physics held constant. Pass explicit priors for the ones you meant to vary, e.g. dust_attenuation={'dust_f_obscuration': Uniform(lo, hi)}, or filter WildcardPartialFreeWarning if this is deliberate.
+      spec = parse_groups(ssp_data=ssp_data, **groups)
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.643 Gyr old at redshift 0.01. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.643 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
 
 
 
@@ -106,73 +104,45 @@ spectral *shapes* and highlight morphological differences across recipe types.
 
     C_AA_PER_S = 2.998e18
 
-    # Load bare-stellar SSP (required for Cue nebular backend in all recipes)
+    # Load the bare-stellar SSP
     ssp = tengri.load_ssp("fsps_prsc_miles_chabrier")
 
     # Print the recipe menu to stdout for documentation
     print("\n=== Available Recipes ===")
-    recipe_table = tengri.list_recipes()
-    print(recipe_table)
+    print(tengri.list_recipes())
     print("\n")
 
-    # Define the three recipes to showcase
     RECIPE_CONFIGS = [
-        ("star_forming_photometry", recipes.star_forming_photometry, "#3377cc"),
-        ("quiescent_z0", recipes.quiescent_z0, "#cc3333"),
-        ("agn_panchromatic", recipes.agn_panchromatic, "#9933aa"),
+        ("Star-forming", recipes.star_forming_photometry, "#3377cc"),
+        ("Quiescent, z = 0.05", recipes.quiescent_z0, "#cc3333"),
+        ("AGN, panchromatic", recipes.agn_panchromatic, "#9933aa"),
     ]
 
-    # Compute and plot rest-frame SEDs
     fig, ax_seds = plt.subplots(figsize=(8, 5.5))
-
-    plotted = 0
-    first_failure: Exception | None = None
-
-    for name, recipe_fn, color in RECIPE_CONFIGS:
-        try:
-            model = tengri.SEDModel.build(ssp_data=ssp, **recipe_fn())
-        except Exception as e:
-            if first_failure is None:
-                first_failure = e
-            continue
-
-        p = dict(model.spec.sample(jax.random.PRNGKey(0)))
-        out = model.predict(p)
+    for label, recipe_fn, color in RECIPE_CONFIGS:
+        model = tengri.SEDModel.build(ssp_data=ssp, **recipe_fn())
+        params = dict(model.spec.sample(jax.random.PRNGKey(0)))
+        out = model.predict(params)
         wave = np.asarray(model.wavelengths)
         nu_l_nu = C_AA_PER_S / wave * np.asarray(out.rest_sed())
-
-        # Normalize to the value at 5500 Å rest to show morphology shapes
         i_norm = int(np.argmin(np.abs(wave - 5500.0)))
-        if nu_l_nu[i_norm] > 0:
-            nu_l_nu_norm = nu_l_nu / nu_l_nu[i_norm]
-        else:
-            nu_l_nu_norm = nu_l_nu
-
-        ax_seds.semilogx(wave, nu_l_nu_norm, color=color, lw=1.4, label=name)
-        plotted += 1
-
-    # Error check: ensure at least one recipe built
-    if plotted == 0:
-        raise RuntimeError(
-            f"none of the {len(RECIPE_CONFIGS)} recipes built, so the SED panel is "
-            f"empty. First failure: {type(first_failure).__name__}: {first_failure}"
-        ) from first_failure
+        ax_seds.loglog(wave, nu_l_nu / nu_l_nu[i_norm], color=color, lw=1.4, label=label)
 
     ax_seds.set(
         xlim=(700, 5e6),
+        ylim=(1e-3, 1e3),
         xlabel=r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]",
-        ylabel=r"$\nu L_\nu$ / $\nu L_\nu(5500\,\mathrm{\AA})$ (normalized shape)",
+        ylabel=r"$\nu L_\nu\,/\,\nu L_\nu(5500\,\mathrm{\AA})$",
     )
     ax_seds.legend(frameon=False, fontsize=10, loc="lower left")
     ax_seds.grid(True, alpha=0.2, which="both")
-
     fig.tight_layout()
     plt.savefig("plot_recipe_introspection_tour.png", dpi=150, bbox_inches="tight")
 
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 33.897 seconds)
+   **Total running time of the script:** (0 minutes 3.923 seconds)
 
 
 .. _sphx_glr_download_auto_examples_recipes_plot_recipe_introspection_tour.py:

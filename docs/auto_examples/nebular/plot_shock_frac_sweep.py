@@ -44,7 +44,7 @@ setup_style()
 warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
 warnings.filterwarnings("ignore", message=".*deprecated.*")
 
-# --- Load bare-stellar SSP (required for Cue) ---
+# --- Load bare-stellar SSP ---
 ssp = tengri.load_ssp("fsps_prsc_miles_chabrier")
 
 # --- BPT demarcation lines ---

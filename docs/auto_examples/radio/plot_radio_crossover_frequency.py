@@ -35,12 +35,12 @@ import numpy as np
 
 from tengri.plot import setup_style
 from tengri.radio import compute_radio_components
+from tengri.utils.physics_constants import L_SUN
 
 setup_style()
 warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
 
 C_AA_S = 2.998e18
-L_SUN = 3.828e33
 
 wave = jnp.logspace(7, 11, 400)
 nu_ghz = (C_AA_S / np.asarray(wave)) / 1e9

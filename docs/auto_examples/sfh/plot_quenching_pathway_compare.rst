@@ -22,13 +22,14 @@ Quenching pathways: fast vs slow termination of star formation
 ==============================================================
 
 Compare three star-formation histories representing distinct quenching scenarios:
-(1) Constantly star-forming (no quenching), (2) Slowly quenched exponential decay
-(tau=4 Gyr, peak 6 Gyr ago), and (3) Rapidly quenched post-starburst (truncated
-skew-normal, peak 2 Gyr ago, width 0.3 Gyr). The resulting rest-frame SEDs exhibit
-markedly different colors, equivalent widths (Hα), and spectral slopes, highlighting
-how quenching timescale imprints on observable photometry and spectroscopy.
+(1) Constantly star-forming (no quenching), (2) Slowly quenched delayed exponential
+(tau = 4 Gyr), whose star formation declines over the last few Gyr, and (3) Rapidly
+quenched post-starburst (truncated skew-normal with a sharp drop near 2 Gyr
+lookback). The resulting rest-frame SEDs differ in color, equivalent width (Hα),
+and spectral slope, showing how the quenching timescale imprints on the
+observed photometry and spectroscopy.
 
-.. GENERATED FROM PYTHON SOURCE LINES 12-157
+.. GENERATED FROM PYTHON SOURCE LINES 13-158
 
 
 
@@ -42,12 +43,8 @@ how quenching timescale imprints on observable photometry and spectroscopy.
 
  .. code-block:: none
 
-    /tengri/src/tengri/forward/sed_model.py:13787: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.090 Gyr old at redshift 0.05. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.090 Gyr (e.g. MIST) to remove the approximation.
-      return cls(
-    /tengri/src/tengri/forward/sed_model.py:13787: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.090 Gyr old at redshift 0.05. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.090 Gyr (e.g. MIST) to remove the approximation.
-      return cls(
-    /tengri/src/tengri/forward/sed_model.py:13787: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.090 Gyr old at redshift 0.05. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.090 Gyr (e.g. MIST) to remove the approximation.
-      return cls(
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
 
 
 
@@ -192,8 +189,8 @@ how quenching timescale imprints on observable photometry and spectroscopy.
     # Annotate key diagnostic features
     ax_sed.axvline(6564.61, color="gray", linestyle="--", linewidth=0.8, alpha=0.5)  # H-alpha
     ax_sed.axvline(4000, color="gray", linestyle="--", linewidth=0.8, alpha=0.5)  # D4000 break
-    ax_sed.text(6564.61, 1.2e46, "Hα", fontsize=8, ha="center", color="gray", alpha=0.7)
-    ax_sed.text(4000, 1.2e46, "D4000", fontsize=8, ha="center", color="gray", alpha=0.7)
+    ax_sed.text(6564.61, 2e44, "Hα", fontsize=8, ha="center", color="gray")
+    ax_sed.text(4000, 2e44, "D4000", fontsize=8, ha="center", color="gray")
 
     ax_sed.set_xlim(100, 1e5)
     ax_sed.set_xlabel(r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]")
@@ -207,7 +204,7 @@ how quenching timescale imprints on observable photometry and spectroscopy.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 4.092 seconds)
+   **Total running time of the script:** (0 minutes 2.237 seconds)
 
 
 .. _sphx_glr_download_auto_examples_sfh_plot_quenching_pathway_compare.py:
