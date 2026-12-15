@@ -193,6 +193,10 @@ ALLOWLIST: dict[str, str] = {
         "traced grid -> resample mode resolved on the configured grid (see gap below)"
     ),
     "observation/spectroscopy.py::_is_traced": "predicate: tracer -> True",
+    "observation/spectroscopy.py::static_redshift": (
+        "traced z under resample='auto' -> raises ParameterError naming resample_z_ref; the "
+        "explicit modes do not read the redshift (#3701)"
+    ),
     "observation/spectrum.py::_is_concrete_nonpositive": (
         "tracer -> False: not known to be zero, so the general (non-skipping) path runs"
     ),

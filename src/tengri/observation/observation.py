@@ -1555,6 +1555,7 @@ class Observation:
         sigma_v_kms: float = 0.0,
         cal_coeffs: jnp.ndarray | None = None,
         sigma_lib_curve: tuple[jnp.ndarray, jnp.ndarray] | None = None,
+        resample_z_ref: float | None = None,
     ) -> jnp.ndarray:
         """Project an observed-frame SED onto spectroscopic pixel grid.
 
@@ -1578,11 +1579,21 @@ class Observation:
             ``self.spectroscopy.sigma_lib_kms`` with this per-wavelength
             curve, interpolated onto the observed pixel grid mapped into
             the rest frame. ``None`` (default) keeps the flat scalar.
+        resample_z_ref : float, optional
+            Redshift at which ``resample="auto"`` is decided. Required when ``z``
+            is traced and the mode is ``"auto"``; the rest-frame grid of the
+            decision is then ``sed_result.wavelength / (1 + resample_z_ref)``.
+            Default ``None`` (decide at ``z``).
 
         Returns
         -------
         jnp.ndarray, shape (n_pixels,)
             Spectroscopic flux at each pixel [erg/s/cm^2/Hz].
+
+        Raises
+        ------
+        ParameterError
+            If ``z`` is traced, ``resample="auto"`` and no ``resample_z_ref`` is given.
 
         Notes
         -----
@@ -1609,7 +1620,16 @@ class Observation:
 
         wave_rest = sed_result.wavelength / (1.0 + z)
         wave_obs = self.spectroscopy.wave_obs
-        conserving = self.spectroscopy.resolve_conserving(wave_rest, static_redshift(z))
+        if resample_z_ref is None:
+            conserving = self.spectroscopy.resolve_conserving(
+                wave_rest, static_redshift(z, self.spectroscopy.resample)
+            )
+        else:
+            import numpy as np
+
+            conserving = self.spectroscopy.resolve_conserving(
+                np.asarray(sed_result.wavelength) / (1.0 + resample_z_ref), resample_z_ref
+            )
         sigma_lib_kms = resolve_sigma_lib_kms(
             wave_obs, z, self.spectroscopy.sigma_lib_kms, sigma_lib_curve
         )
@@ -1671,7 +1691,9 @@ class Observation:
         if conserving is None:
             conserving = spectroscopy.resolve_conserving(
                 wave_rest,
-                static_redshift(z) if resample_z_ref is None else resample_z_ref,
+                static_redshift(z, spectroscopy.resample)
+                if resample_z_ref is None
+                else resample_z_ref,
                 wave_obs=wo,
             )
         return wo, {
@@ -1764,7 +1786,8 @@ class Observation:
             Redshift at which ``Spectroscopy.resample="auto"`` compares the
             pixel width with the model grid (#2530): the fixed redshift, or the
             lowest redshift of the prior when redshift is free. ``None`` uses
-            ``z`` when it is a concrete value and 0 when it is traced.
+            ``z``; a traced ``z`` with ``"auto"`` and no reference raises
+            ``ParameterError``.
         conserving : bool, optional
             The pixel-integral decision when it was already made outside a
             ``vmap`` (a traced model grid cannot be inspected). ``None``

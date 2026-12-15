@@ -1190,23 +1190,42 @@ def _is_traced(x) -> bool:
     return isinstance(x, jax.core.Tracer)
 
 
-def static_redshift(z) -> float:
-    """Return ``z`` as a Python float, or 0.0 when it is traced (#2530).
+def static_redshift(z, resample: str = "auto") -> float:
+    """Return ``z`` as a Python float for the resample decision (#2530, #3701).
 
-    The resample decision is made before tracing, so a traced redshift cannot
-    enter it; the lowest redshift (the coarsest rest-frame pixels) is the
-    conservative stand-in.
+    The decision is made before tracing, so a traced redshift cannot enter it.
+    Under ``resample="auto"`` a traced ``z`` raises: deciding at a stand-in
+    redshift would change the mode with no message, so the caller gives the
+    decision a concrete redshift as ``resample_z_ref``. The explicit modes do
+    not read the redshift, and return 0.0 for a traced or non-scalar ``z``.
 
     Parameters
     ----------
     z : float or array_like
         Redshift, concrete or traced.
+    resample : {"auto", "point", "conserving"}, optional
+        The resample mode the redshift is read for. Default ``"auto"``.
 
     Returns
     -------
     float
-        ``float(z)``, or 0.0 for a tracer or a non-scalar.
+        ``float(z)``, or 0.0 for a non-scalar, or for a tracer under an
+        explicit mode.
+
+    Raises
+    ------
+    ParameterError
+        If ``z`` is traced and ``resample`` is ``"auto"``.
     """
+    if resample == "auto" and _is_traced(z):
+        from tengri.config.exceptions import ParameterError
+
+        raise ParameterError(
+            "resample='auto' is decided at a concrete redshift, but the redshift is traced "
+            "and no resample_z_ref was given. Pass resample_z_ref, the redshift at which "
+            "'auto' is decided (SEDModel uses its fixed redshift or the lower end of its "
+            "prior), or set resample='point' or 'conserving'."
+        )
     try:
         return float(z)
     except TypeError:
