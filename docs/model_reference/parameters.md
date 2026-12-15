@@ -79,6 +79,6 @@ Table {ref}`1 <tab-params>` lists all configurable parameters in tengri, groupe
 | *Observation* |  |  |  |  |  |
 | `redshift` | $z$ | Fixed | --- | --- | Redshift |
 | `sigma_v_kms` | $\sigma_v$ | Fixed(0) | $[0, 2000]$ | km s$^{-1}$ | Stellar velocity dispersion |
-| `noise_dof` | $\nu$ | Fixed($\infty$) | $[2, \infty)$ | --- | Student-$t$ degrees of freedom |
+| `noise_dof` | $\nu$ | Fixed(0) | $[0, \infty)$ | --- | Student-$t$ degrees of freedom (0 selects the Gaussian likelihood) |
 
 : Complete parameter reference for tengri. "Prior" indicates the recommended distribution type. Ranges are indicative defaults; users may adjust them via `Parameters`.
