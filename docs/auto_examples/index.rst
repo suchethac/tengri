@@ -1,7 +1,7 @@
 Examples gallery
 ================
 
-120 standalone scripts demonstrating tengri's physics components and end-to-end use cases. Fitting and inference live in the tutorial notebooks (docs "Notebooks" section), not the gallery — every gallery script is a forward-model figure.
+125 standalone scripts demonstrating tengri's physics components and end-to-end use cases. Fitting and inference live in the tutorial notebooks (docs "Notebooks" section), not the gallery — every gallery script is a forward-model figure.
 
 Run a script locally with ``python examples/quickstart/plot_model_summary_walkthrough.py``. Physics examples (dust curves, SFH shapes, AGN spectra) require only core dependencies. Fetch an SSP grid via ``import tengri; tengri.download_ssp()``.
 
@@ -1179,7 +1179,7 @@ Dust emission templates auto-load from ``data/``; analytic fallbacks are not sui
 AGN Models
 ==========
 
-Torus models in `components/agn/torus.py` are toy models; SKIRTOR is the one for science. Disc continua (multicolor, KD18, relagn, qsogen), narrow-/broad-line and FeII emission, polar-dust and Type 1/2 attenuation. Cross-validated against CIGALE and AGNfitter.
+The basic torus models are toy models; SKIRTOR is the one for science. Disc continua (multicolor, KD18, relagn, qsogen), narrow-/broad-line and FeII emission, polar-dust and Type 1/2 attenuation. Cross-validated against CIGALE and AGNfitter.
 
 
 .. raw:: html

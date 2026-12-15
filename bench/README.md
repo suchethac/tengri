@@ -19,25 +19,25 @@ conventions.
 
 | Script | What it measures |
 |---|---|
-| `benchmark_device_matrix.py` | CPU vs GPU, float64 vs float32, across prediction, gradients and inference |
-| `benchmark_forward_model.py` | Forward photometry: exact vs WavePrecomp across all emitters and 3 SFH families |
-| `benchmark_components.py` | Per-component (stellar, dust, nebular, AGN, ...) wall-clock timing |
-| `benchmark_jit_compile.py` | Population-scale JIT compile time vs N galaxies, batching strategies |
-| `benchmark_jit_real_path.py` | Compile time on the production forward-model path |
-| `benchmark_inference_engines.py` | MAP / Laplace / NUTS / VI / NSS at D = 7, 12, 20 |
-| `benchmark_vi_native_vs_nifty.py` | geoVI: pure-JAX `native_vi_nonlinear` vs the NIFTy.re reference path |
-| `benchmark_vi_xlarge.py` | VI scaling on stochastic-SFH problems with D >> 100 |
-| `benchmark_population_native.py` | Hierarchical PopulationFitter: per-iteration cost vs N galaxies |
-| `benchmark_catalog_throughput.py` | Catalog MCMC: galaxies/s vs `forward_chunk_size`, sampler, precision and devices — with R-hat / ESS on every row |
-| `benchmark_adam_vs_lbfgs.py` | MAP optimizers head-to-head |
-| `benchmark_cue.py` | Cue (Li+2025) nebular emulator timing in isolation |
-| `benchmark_loss_timing.py` | Per-call loss / negative-log-posterior timing |
-| `benchmark_joint_indices_e2e.py` | End-to-end timing for joint photometry + spectral indices |
-| `benchmark_precompute_analytic.py` | Analytic precompute lookup vs full-spectrum integration |
-| `benchmark_precompute_quad.py` | Quadrature precompute: accuracy vs grid resolution |
-| `benchmark_ztable_interp.py` | Metallicity-table interpolation kernel timing |
-| `benchmark_dust_laws.py` | Dust-law variants on a common forward-model harness |
-| `bench_pathfinder_warmstart.py` | Pathfinder as a warm-start for NUTS |
+| `scripts/benchmark_device_matrix.py` | CPU vs GPU, float64 vs float32, across prediction, gradients and inference |
+| `scripts/benchmark_forward_model.py` | Forward photometry: exact vs WavePrecomp across all emitters and 3 SFH families |
+| `scripts/benchmark_components.py` | Per-component (stellar, dust, nebular, AGN, ...) wall-clock timing |
+| `scripts/benchmark_jit_compile.py` | Population-scale JIT compile time vs N galaxies, batching strategies |
+| `scripts/benchmark_jit_real_path.py` | Compile time on the production forward-model path |
+| `scripts/benchmark_inference_engines.py` | MAP / Laplace / NUTS / VI / NSS at D = 7, 12, 20 |
+| `scripts/benchmark_vi_native_vs_nifty.py` | geoVI: pure-JAX `native_vi_nonlinear` vs the NIFTy.re reference path |
+| `scripts/benchmark_vi_xlarge.py` | VI scaling on stochastic-SFH problems with D >> 100 |
+| `scripts/benchmark_population_native.py` | Hierarchical PopulationFitter: per-iteration cost vs N galaxies |
+| `scripts/benchmark_catalog_throughput.py` | Catalog MCMC: galaxies/s vs `forward_chunk_size`, sampler, precision and devices — with R-hat / ESS on every row |
+| `scripts/benchmark_adam_vs_lbfgs.py` | MAP optimizers head-to-head |
+| `scripts/benchmark_cue.py` | Cue (Li+2025) nebular emulator timing in isolation |
+| `scripts/benchmark_loss_timing.py` | Per-call loss / negative-log-posterior timing |
+| `scripts/benchmark_joint_indices_e2e.py` | End-to-end timing for joint photometry + spectral indices |
+| `scripts/benchmark_precompute_analytic.py` | Analytic precompute lookup vs full-spectrum integration |
+| `scripts/benchmark_precompute_quad.py` | Quadrature precompute: accuracy vs grid resolution |
+| `scripts/benchmark_ztable_interp.py` | Metallicity-table interpolation kernel timing |
+| `scripts/benchmark_dust_laws.py` | Dust-law variants on a common forward-model harness |
+| `scripts/bench_pathfinder_warmstart.py` | Pathfinder as a warm-start for NUTS |
 
 Run a script directly:
 
@@ -61,9 +61,9 @@ dispatcher won't find them.
 ## Notebook fixtures, and the parity check that keeps them honest
 
 `bench/scripts/benchmark_notebook_sampler.py` holds `NOTEBOOKS`, the **one**
-registry of notebook-shaped model fixtures. `benchmark_quickstart_sampler.py`
-and `diagnose_ghmc_meads.py` import from it; none of them keeps its own copy of
-a model. That is deliberate — see #2096: when the model was spelled out in two
+registry of notebook-shaped model fixtures. `scripts/benchmark_quickstart_sampler.py`
+and `scripts/diagnose_ghmc_meads.py` import from it; none of them keeps its own copy of
+a model. That is deliberate. When the model was spelled out in two
 places, two independent repairs of the same script in two working trees chose
 two different dust laws and produced two contradictory NUTS baselines for one
 notebook and one seed before anyone traced the cause.
@@ -77,7 +77,7 @@ Each fixture declares a `parity=` block saying what it is a copy of:
 | `standalone` | not a copy of anything (the two controls) | requiring it to say `why` |
 
 The `historical` kind is what separates *deliberately* old fixtures — `05pre`
-(nb05 before #1989), `00`/`00pre` (the quickstart before #2044) — from
+(nb05 before its earlier change), `00`/`00pre` (the quickstart before its earlier change) — from
 *accidentally* stale ones. A historical fixture is not exempt: it is defined
 relative to a live sibling, and the chain `00pre → 00 → 00now →
 notebooks/00_quickstart.py` has to terminate at a fixture that mirrors a real
@@ -114,8 +114,8 @@ differ. Then:
   intended and documented.
 
 Adding a fixture without a `parity=` block fails the contract test. That is the
-point: `_build_nb00` never said which quickstart it mirrored, so when #2044
-moved the quickstart on 2026-08-23 there was nothing to contradict, and every
+point: `_build_nb00` never said which quickstart it mirrored, so when the quickstart
+moved on 2026-08-23 there was nothing to contradict, and every
 nb00 row kept the notebook's name while measuring a model it had stopped
 shipping.
 
@@ -126,13 +126,13 @@ Markdown write-ups, one file per benchmark *event*. File names are
 
 | File | Topic | Last run | Status |
 |---|---|---|---|
-| `2026-04-17_native_vs_nifty.md` | First geoVI native-vs-NIFTy comparison | 2026-04-17 | likely stale (forward-model refactor since) |
-| `2026-04-22_pathfinder_vs_window_nuts.md` | Pathfinder warm-start for NUTS | 2026-04-22 | likely stale |
-| `2026-04-24_population_native_vs_nifty.md` | Hierarchical fits, native vs NIFTy | 2026-04-24 | likely stale |
-| `2026-05-06_compile_vs_sampling_breakdown.md` | Compile time vs sample time across backends | 2026-05-06 | recent — probably current |
-| `2026-05-06_forward_model_speedup.md` | Hybrid path: 30-400× over exact (archived) | 2026-05-06 | SUPERSEDED (#2092): see `2026-08-31_forward_model_speedup.md` for current measurements |
-| `2026-08-31_forward_model_speedup.md` | WavePrecomp: 1.5-17× over exact; AGN dense integrators explained | 2026-08-31 | Current |
-| `2026-05-06_notebook_renewal.md` | Spine-notebook compile and run wall-clock survey | 2026-05-06 | recent — but post-dates this round's notebook prose edits, so SFH-fan and 2-D grid timings need a re-run |
+| `reports/2026-04-17_native_vs_nifty.md` | First geoVI native-vs-NIFTy comparison | 2026-04-17 | likely stale (forward-model refactor since) |
+| `reports/2026-04-22_pathfinder_vs_window_nuts.md` | Pathfinder warm-start for NUTS | 2026-04-22 | likely stale |
+| `reports/2026-04-24_population_native_vs_nifty.md` | Hierarchical fits, native vs NIFTy | 2026-04-24 | likely stale |
+| `reports/2026-05-06_compile_vs_sampling_breakdown.md` | Compile time vs sample time across backends | 2026-05-06 | recent — probably current |
+| `reports/2026-05-06_forward_model_speedup.md` | Hybrid path: 30-400× over exact (archived) | 2026-05-06 | SUPERSEDED: see `reports/2026-08-31_forward_model_speedup.md` for current measurements |
+| `reports/2026-08-31_forward_model_speedup.md` | WavePrecomp: 1.5-17× over exact; AGN dense integrators explained | 2026-08-31 | Current |
+| `reports/2026-05-06_notebook_renewal.md` | Spine-notebook compile and run wall-clock survey | 2026-05-06 | recent — but post-dates this round's notebook prose edits, so SFH-fan and 2-D grid timings need a re-run |
 
 Anything older than ~2 weeks should be assumed stale until re-verified;
 forward-model and inference internals move quickly.
