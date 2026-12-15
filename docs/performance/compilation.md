@@ -36,6 +36,26 @@ import tengri
 tengri.enable_persistent_cache("/scratch/jax_cache")
 ```
 
+The cache is held to 8 GiB: on import, tengri deletes the least recently used
+entries once the cache passes that size. Set a different budget, or `0` for no
+limit:
+
+```bash
+export TENGRI_JAX_CACHE_MAX_GB=16
+```
+
+`cache_stats()` shows whether the cap is reached, and whether a few large
+entries or many small ones fill it:
+
+```python
+from tengri.utils.jax_cache import cache_stats
+
+s = cache_stats()
+print(s["fraction_of_cap"])                    # is the cap reached at all
+print(s["top100_bytes"] / s["total_bytes"])    # a few big entries, or many small ones
+print(s["n_entries_under_64kb"], s["bytes_under_64kb"])
+```
+
 ## What invalidates the cache
 
 - **Upgrading JAX or jaxlib.** Clear the cache afterwards: `tengri.clear_cache()`.
@@ -85,6 +105,40 @@ model = SEDModel.build(ssp_data=ssp, observation=obs,
 ## Clearing in-memory caches
 
 Compiled functions are also kept in memory while a process runs. When you loop over many different model configurations, call `tengri.gc()` between iterations to release them.
+
+A fit keeps its compiled inference program for the next fit with the same model
+and method, so a catalog loop compiles once. Two context managers change that:
+
+| Policy | How to select it | Effect |
+|---|---|---|
+| default | nothing to do | keep the program that matches the next fit, drop stale ones |
+| sweep | `tengri.lean()` or `TENGRI_LEAN=1` | drop every kept program |
+| persistent | `tengri.persistent()` or `TENGRI_PERSISTENT=1` | keep every program, matching or not |
+
+A process that is short of memory rather than compile time can also be tuned from
+the environment:
+
+```bash
+export TENGRI_ENGINE_CACHE_MAXSIZE=1   # default 2; compiled programs kept before eviction
+export TENGRI_DISABLE_SHARED_CACHES=1  # keep nothing between fits
+```
+
+Each kept program holds a compiled XLA executable, so `TENGRI_ENGINE_CACHE_MAXSIZE=1`
+trades one extra compile for a smaller resident set. `TENGRI_DISABLE_SHARED_CACHES=1`
+compiles every fit afresh. The disk cache still applies, so a recompile after
+`tengri.gc()` reads the optimized binary from disk instead of compiling from scratch.
+
+## Finding recompilations
+
+To see which functions compile and when, enable the compile log before starting
+Python:
+
+```bash
+export TENGRI_LOG_COMPILES=1
+export TENGRI_COMPILE_LOG_PATH=/path/to/compile.log   # default ~/.cache/tengri_jax_cache/compile.log
+```
+
+The log is off by default and adds no overhead when off.
 
 ## Large shapes
 

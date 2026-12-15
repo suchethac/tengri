@@ -201,7 +201,7 @@ axis for that mass. The default, `"ratios"`, samples the log SFR ratios.
 ## Choosing a sampler
 
 `fit_spectra_catalog_mcmc` takes `sampler="nuts"` (the default), `"hmc"`, `"chees"` or `"ghmc"`.
-Use `"chees"` for catalog-wide posteriors. `"ghmc"` runs MEADS (Hoffman & Sountsov 2022), which adapts the step size and damping during a fixed-length warmup.
+Use `"chees"` for catalog-wide posteriors. `"ghmc"` runs MEADS (Hoffman & Sountsov 2022) with a fixed-length warmup in two phases and returns the per-galaxy `nested_rhat`. The first phase samples in coordinates whitened at each galaxy's MAP with the analytic metric of `precondition=`, and MEADS adapts a diagonal scale per fold, the step size, the damping and the slice translation. At `rewhiten_at` (default 0.5) of the warmup the coordinates are re-estimated from the ensemble (the mean and the Stan-regularized covariance of every chain's positions over the second half of the first phase), and the adaptation continues. Sampling is plain GHMC with the warmup's fold-averaged parameters held fixed.
 
 Each fold needs at least `2 D` chains, where `D` is the number of sampled coordinates. Fewer raises `ConfigError` naming the minimum `n_chains` (`2 D` times `n_folds`). A galaxy whose metric or ensemble covariance cannot be
 factorized returns NaN draws with every transition flagged divergent. At DESI-like signal to noise

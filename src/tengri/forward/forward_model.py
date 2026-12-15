@@ -326,6 +326,14 @@ class ForwardModel:
     @property
     def ssp_data(self):
         """SSP grid of the inner SED."""
+        # A property, not one of the auto-installed method delegations: callers read
+        # ``model.ssp_data`` as an attribute, and a bound method would be threaded in
+        # place of the grid. Load-bearing for JIT data threading:
+        # ``Fitter._build_data_args`` reads it to fill ``data_args["_jit_inputs"]``.
+        # While it was missing, that read failed silently, the SSP grid was
+        # closure-captured into every compiled loss, inlined twice as hex (267.6 MB of
+        # a 274.6 MB program on a 15x93x5994 float64 grid), and XLA compilation was
+        # OOM-killed. Guarded by tests/contract/test_loss_ssp_threading.py.
         return self._single_inner_sed("ssp_data").ssp_data
 
     @property

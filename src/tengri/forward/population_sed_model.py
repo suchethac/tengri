@@ -419,8 +419,12 @@ class PopulationSEDModel:
             params are length-N arrays. ``parameter_axes(params)``
             returns the vmap-axis dict.
         chunk_size : int, default ``GALAXY_CHUNK_SIZE`` (32)
-            Galaxies per chunk. Peak memory scales with this. Must be a
-            positive int; ``None`` and non-int values raise ``ValueError``.
+            Galaxies per compiled chunk. Peak memory scales with this:
+            each galaxy holds one ``(n_age, n_wave)`` per-age cube, about
+            8 MB on the tutorial 02 model, so a chunk of 32 holds about
+            256 MB of cubes where the unchunked population of N = 1000
+            holds about 8 GB. Must be a positive int; ``None`` and
+            non-int values raise ``ValueError``.
 
         Returns
         -------

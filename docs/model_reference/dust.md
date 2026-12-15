@@ -238,7 +238,7 @@ The CMB heats dust grains and also shows against them. The analytic models (`mod
 **Heating.** For models with a single dust temperature, the heated temperature (da Cunha et al. 2013) is $$T_{\rm eff} = \bigl(T_{\rm dust}^{\,n} + T_{\rm CMB}(z)^{\,n} - T_{\rm CMB,0}^{\,n}\bigr)^{1/n},
 
 $$ (eq-cmb-temperature)
- where $n \equiv 4 + \beta_{\rm IR}$, $T_{\rm CMB}(z) = T_{\rm CMB,0}\,(1+z)$, and $T_{\rm CMB,0} = 2.7255$ K (Fixsen 2009). The dust absorbs the CMB as well as starlight, so the emitted total is boosted by $[T_{\rm eff}/T_{\rm dust}]^{n}$ at $z > 0$. For `schreiber2016` and `schreiber2018` the boost uses $\beta = 1.8$, the default emissivity index of the analytic models. A 35 K galaxy at $z = 4$ has a boost of $1.004$; at $z = 6$ it is $1.03$.
+ where $n \equiv 4 + \beta_{\rm IR}$, $T_{\rm CMB}(z) = T_{\rm CMB,0}\,(1+z)$, and $T_{\rm CMB,0} = 2.7255$ K (Fixsen 2009). The dust absorbs the CMB as well as starlight, so the emitted total is boosted by $[T_{\rm eff}/T_{\rm dust}]^{n}$ at $z > 0$. For `schreiber2016` and `schreiber2018` the boost uses $\beta = 1.8$, the default emissivity index of the analytic models. A 35 K galaxy at $z = 4$ has a boost of $1.004$; at $z = 6$ it is $1.03$. Colder dust is boosted far more: without the boost, 20 K dust at $z = 6$ would be under-predicted by up to about 1.8 times.
 
 **Contrast.** All CMB-corrected models multiply the emission by the contrast against the CMB (da Cunha et al. 2013, Eq. 18): $$C_\nu = 1 - \frac{B_\nu\bigl(T_{\rm CMB}(z)\bigr)}{B_\nu\bigl(T_{\rm eff}\bigr)},
 

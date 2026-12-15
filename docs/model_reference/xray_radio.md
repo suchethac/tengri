@@ -104,7 +104,7 @@ At low star-formation rates, cosmic-ray electrons lose energy through inverse Co
 \end{cases}
 
 $$ (eq-synch-suppression)
- where $L_\star$ corresponds to $M_V = -21$ and $L_\nu = L_\nu^{\rm thermal} + n\,L_\nu^{\rm non\text{-}thermal}$. The correction matters for dwarf galaxies with $\mathrm{SFR} \lesssim 0.1\,M_\odot\,{\rm yr}^{-1}$. The `bell2003` mode applies it; the `delvecchio2021` and `mccheyne2022` modes do not, because their $q_{\rm IR}(M_\star, z)$ already carries the mass and luminosity dependence.
+ where $L_\star$ corresponds to $M_V = -21$ and $L_\nu = L_\nu^{\rm thermal} + n\,L_\nu^{\rm non\text{-}thermal}$. The correction matters for dwarf galaxies with $\mathrm{SFR} \lesssim 0.1\,M_\odot\,{\rm yr}^{-1}$. No mode applies it. The `bell2003` $q_{\rm IR}$ is a calibration of the total luminosity, and the `delvecchio2021` and `mccheyne2022` $q_{\rm IR}(M_\star, z)$ already carries the mass and luminosity dependence that $n(L)$ would correct for.
 
 ### Thermal Free-Free Emission
 

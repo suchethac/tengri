@@ -59,7 +59,33 @@ The `Galaxy` class is the user-facing entry point to the catalog API. It builds 
 
 ## Fixed-Redshift Photometry
 
-For fixed-redshift photometry the model is evaluated at the filter effective wavelengths rather than on the full SED grid, which is much faster. Two accuracy notes apply:
+For fixed-redshift photometry the model is evaluated at the filter effective wavelengths rather than on the full SED grid, which is much faster. Not every component is supported on this fused path; a model that includes an unsupported one is evaluated on the exact path. Table {ref}`1 <tab-fused-components>` lists which.
+
+(tab-fused-components)=
+
+| Component                                  |   Fused    | Exact |
+|:-------------------------------------------|:----------:|:-----:|
+| SSP + metallicity + $[\alpha/\mathrm{Fe}]$ |     ✓      |   ✓   |
+| All dust attenuation laws                  |     ✓      |   ✓   |
+| Dust emission (MBB, Dale+2014)             | ✓$^{\rm a}$ |   ✓   |
+| Dust emission (DL07, DL14, Casey+2012)     |    ---     |   ✓   |
+| AGN parametric (`agn_log_lbol`)            | ✓$^{\rm b}$ |   ✓   |
+| SKIRTOR torus                              |    ---     |   ✓   |
+| Nebular (BakedIn)                          | ✓$^{\rm c}$ |   ✓   |
+| Nebular (CLOUDY, Cue)                      |    ---     |   ✓   |
+| IGM (Inoue+2014)                           |     ✓      |   ✓   |
+| Radio / X-ray                              |    ---     |   ✓   |
+| Free-$z$ photometry                        | ✓$^{\rm d}$ |   ✓   |
+| Free-$z$ spectroscopy                      |    ---     |   ✓   |
+
+: Forward model component support by evaluation mode.
+
+$^{\rm a}$ $L_{\rm absorbed}$ approximated from broadband fluxes.\
+$^{\rm b}$ Evaluated at effective wavelengths (${\sim}10$--$20\%$ error in AGN-dominated bands).\
+$^{\rm c}$ Nebular emission is already part of the SSP templates.\
+$^{\rm d}$ Via a precomputed redshift table with bilinear interpolation.
+
+Two accuracy notes apply:
 
 - AGN-dominated bands carry an error of roughly 10 to 20% on this path, because the AGN terms are evaluated at effective wavelengths.
 - Dust emission from the MBB and Dale+2014 templates approximates the absorbed luminosity from broadband fluxes.
