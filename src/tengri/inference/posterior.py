@@ -1351,8 +1351,9 @@ class Posterior:
 
         Notes
         -----
-        The continuum is estimated locally per line from the model-predicted
-        rest-frame SED. The sideband choice therefore must avoid contamination from neighboring
+        The continuum is estimated locally per line from the model-predicted rest-frame SED, *not*
+        from a precomputed continuum-only grid. The sideband choice therefore must avoid
+        contamination from neighboring
         emission lines; defaults are tuned for optical BPT lines.
 
         Examples

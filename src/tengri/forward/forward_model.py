@@ -900,7 +900,8 @@ class ForwardModel:
         Delegates to :attr:`SEDModel.approx`, so the question "is a LUT live?"
         has the same answer whether it is asked of a
         :class:`~tengri.forward.sed_model.SEDModel` or of the
-        :class:`ForwardModel` wrapping it.
+        :class:`ForwardModel` wrapping it. Reaching past this for an inner attribute
+        (``model._approx``) reads a detail the wrapper does not carry and silently reports "exact".
 
         Returns
         -------

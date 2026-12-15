@@ -1613,9 +1613,10 @@ def list_age_kernels(*, status: str | None = None) -> _RegistryTable:
     SSP nodes with log-age cloud-in-cell weights.
 
     ``'dsps'`` is accepted for fits that name it and selects the same
-    integration, to round-off. The zeroth-order DSPS histogram, which assigns each
-    parcel wholly to one SSP node, is not offered because it mis-places structure
-    narrower than the node spacing.
+    integration, to round-off. The zeroth-order DSPS histogram, which assigns each parcel wholly to
+    the SSP node whose log-midpoint bin holds it, is not offered: it places structure narrower than
+    the local node spacing up to half a spacing away (a 30 Myr burst at z = 2.5: 14-19 % in the
+    FUV; a periodic history 26 %).
 
     Both accept every SFH type, a correlated-field draw included.
 
@@ -2006,8 +2007,8 @@ def print_components_bibtex(obj=None) -> None:
 
     Walks :func:`cite_components` to discover the components, then for
     each component looks up the formal BibTeX entry in the bundled
-    citation registry.  Components with a registered free-form citation
-    string but no BibTeX entry are emitted as a ``%`` comment line so the
+    citation registry.  Components with a registered free-form ``citation=`` string but no BibTeX
+    entry in the bundled registry are emitted as a ``%`` comment line so the
     user knows to track down the BibTeX themselves.
 
     Output is paste-ready into a paper's ``.bib`` file.

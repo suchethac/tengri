@@ -21,7 +21,7 @@ SSP grid and age/metallicity sweeps, IMF choice, mass-to-light band comparison, 
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="The Initial Mass Function (IMF) parameterizes the fraction of massive versus low-mass stars born during star formation. Chabrier, Kroupa, and Salpeter IMFs differ most in the high-mass end: Salpeter has more massive stars, producing a higher M/L ratio (more mass per unit light) and harder UV continua. We vary IMF while fixing SFH, age, and metallicity, overlaying rest-frame νL_ν to reveal the IMF signature in the SED continuum shape and M/L.">
+    <div class="sphx-glr-thumbcontainer" tooltip="The Initial Mass Function (IMF) sets the fraction of massive versus low-mass stars born during star formation. Chabrier and Kroupa are nearly identical above 1 solar mass. Salpeter puts more of the mass into low-mass stars, so per unit mass it makes fewer massive stars: less UV light, redder continuum and a higher mass-to-light ratio. We vary the IMF while fixing the SFH, age and metallicity (10^10 solar masses formed), and overlay rest-frame νL_ν to show the IMF signature in the continuum shape.">
 
 .. only:: html
 
@@ -38,7 +38,7 @@ SSP grid and age/metallicity sweeps, IMF choice, mass-to-light band comparison, 
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="The M_★/L_band ratio depends on population age, but the sensitivity varies dramatically by band. At short wavelengths (u, V), M/L is very age-sensitive: young starbursts are bright, so M/L is small; old populations are faint in the UV, so M/L grows rapidly (factor ~100 over 10 Gyr).">
+    <div class="sphx-glr-thumbcontainer" tooltip="The M_★/L_band ratio depends on population age, and the sensitivity varies by band. At short wavelengths (u, g), M/L is very age-sensitive: young starbursts are bright, so M/L is small, and old populations are faint in the blue, so M/L grows rapidly. The near-infrared bands (J, K_s) are less sensitive, because red giants keep the NIR light up at later ages. This is the reason near-infrared mass estimators are favored (Bell &amp; de Jong 2001).">
 
 .. only:: html
 
@@ -55,7 +55,7 @@ SSP grid and age/metallicity sweeps, IMF choice, mass-to-light band comparison, 
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="A single stellar population transitions from UV-dominated (young, hot) to NIR-dominated (old, red) with age. Peak-normalized λF_λ on log-log axes makes the temperature inversion visible across five representative ages at solar metallicity.">
+    <div class="sphx-glr-thumbcontainer" tooltip="A single stellar population transitions from UV-dominated (young, hot) to NIR-dominated (old, red) with age. Peak-normalized νL_ν on log-log axes makes the shift of the light to the red visible across five representative ages at solar metallicity. The non-nebular library is used, so the nebular emission lines of young populations do not appear as spikes.">
 
 .. only:: html
 
@@ -72,7 +72,7 @@ SSP grid and age/metallicity sweeps, IMF choice, mass-to-light band comparison, 
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Per-SSP-library solar metallicity differs: MIST Z☉ = 0.0142, BC03/Padova Z☉ = 0.0190, PARSEC Z☉ = 0.0152, BASTI Z☉ = 0.0200.">
+    <div class="sphx-glr-thumbcontainer" tooltip="The SSP grid is tabulated in age and metallicity. Panels (a) and (b) show the peak-normalized continuum of single populations at fixed metallicity and fixed age. Panel (c) shows the luminosity evolution at three wavelengths, and panel (d) the colors of every metallicity at five ages. The non-nebular library is used, so the nebular lines do not appear as spikes.">
 
 .. only:: html
 
@@ -89,7 +89,7 @@ SSP grid and age/metallicity sweeps, IMF choice, mass-to-light band comparison, 
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Stellar population synthesis templates differ across stellar evolution codes and isochrone libraries, producing measurable offsets in predicted spectra even at fixed age and metallicity. This gallery script loads four representative SSP libraries shipped with tengri (BC03, FSPS MILES, FSPS C3K, BPASS, ProGeny), constructs minimal SEDModel instances at age = 5 Gyr and Z = 0 (solar), and overlays rest-frame SED predictions (νL_ν) on log-log axes to reveal template-dependent uncertainties and continuum shape differences.">
+    <div class="sphx-glr-thumbcontainer" tooltip="Stellar population synthesis templates differ across stellar evolution codes and isochrone libraries, producing measurable offsets in predicted spectra even at fixed age and metallicity. This gallery script loads five representative SSP libraries shipped with tengri (BC03, FSPS MILES, FSPS MIST+C3K, BPASS, ProGeny), takes each library&#x27;s spectrum at age = 5 Gyr and solar metallicity, and overlays the peak-normalized rest-frame νL_ν on log-log axes to show the continuum shape differences between templates.">
 
 .. only:: html
 
@@ -106,7 +106,7 @@ SSP grid and age/metallicity sweeps, IMF choice, mass-to-light band comparison, 
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Metallicity reddens the optical continuum and shifts iron-peak absorption features in the near-IR. We show five metallicity points spanning the SSP grid at fixed age (1 Gyr). Peak-normalized λF_λ makes spectral shape variations visible without large luminosity differences obscuring them.">
+    <div class="sphx-glr-thumbcontainer" tooltip="Metallicity reddens the optical continuum and shifts iron-peak absorption features in the near-IR. We show five metallicity points spanning the SSP grid at fixed age (1 Gyr). Peak-normalized νL_ν makes spectral shape variations visible without large luminosity differences obscuring them. The non-nebular library is used, so the continuum is not overlaid with nebular emission lines.">
 
 .. only:: html
 

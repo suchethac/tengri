@@ -133,7 +133,7 @@ Recipe comparison, introspection tour, and custom filter design.
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Six curated recipes span galaxy populations: star-forming at 0–6 (bare-stellar SSP), quiescent at z ≈ 0.05 (bare-stellar, τ_diff-free to trace dust), AGN panchromatic (bare-stellar, full AGN composite with disc+torus+radio+xray), stochastic JWST high-z with burstiness (bare-stellar, DPL+field at 0.5–12), mock-recovery minimal (any SSP, 4–5 free params for benchmarking), and dust-demo (wNE only — baked nebular emission visualized). All use WavePrecomp() except photoz (ztable does not cover z &gt; 12). Use load_ssp(&quot;*.wNE&quot;) only for dust_demo; others silently under-predict if fed wNE.">
+    <div class="sphx-glr-thumbcontainer" tooltip="What each shipped tengri recipe produces">
 
 .. only:: html
 
@@ -150,7 +150,7 @@ Recipe comparison, introspection tour, and custom filter design.
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Build a FilterCurve from a Gaussian transmission profile and combine it with standard filters. The Photometry object merges them, then SEDModel predicts photometry on all bands at once — custom filters compose naturally with the standard library.">
+    <div class="sphx-glr-thumbcontainer" tooltip="The model SED is shown in the observed frame as flux density, the same quantity as the photometry points.">
 
 .. only:: html
 
@@ -167,7 +167,7 @@ Recipe comparison, introspection tour, and custom filter design.
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Call tengri.list_recipes() to see the shipped menu with SSP requirements (bare-stellar, wNE, or any) and tengri.describe_recipe(name) to fetch a recipe&#x27;s docstring. Three models showcase the morphological diversity: star-forming (DPL+Cue nebular, free z to 6), quiescent at z=0.05 (dexp, lower dust ceiling), and AGN-panchromatic (full composite, z to 6). All require bare-stellar SSP (Cue backend).">
+    <div class="sphx-glr-thumbcontainer" tooltip="All three require the bare-stellar SSP (Cue backend). Each SED is divided by its value at 5500 Å in the rest frame, so the plot compares spectral shapes. The y-axis is logarithmic because the emission-line peaks of the star-forming model are far above its continuum.">
 
 .. only:: html
 
@@ -207,7 +207,7 @@ SSP grid and age/metallicity sweeps, IMF choice, mass-to-light band comparison, 
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="The Initial Mass Function (IMF) parameterizes the fraction of massive versus low-mass stars born during star formation. Chabrier, Kroupa, and Salpeter IMFs differ most in the high-mass end: Salpeter has more massive stars, producing a higher M/L ratio (more mass per unit light) and harder UV continua. We vary IMF while fixing SFH, age, and metallicity, overlaying rest-frame νL_ν to reveal the IMF signature in the SED continuum shape and M/L.">
+    <div class="sphx-glr-thumbcontainer" tooltip="The Initial Mass Function (IMF) sets the fraction of massive versus low-mass stars born during star formation. Chabrier and Kroupa are nearly identical above 1 solar mass. Salpeter puts more of the mass into low-mass stars, so per unit mass it makes fewer massive stars: less UV light, redder continuum and a higher mass-to-light ratio. We vary the IMF while fixing the SFH, age and metallicity (10^10 solar masses formed), and overlay rest-frame νL_ν to show the IMF signature in the continuum shape.">
 
 .. only:: html
 
@@ -224,7 +224,7 @@ SSP grid and age/metallicity sweeps, IMF choice, mass-to-light band comparison, 
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="The M_★/L_band ratio depends on population age, but the sensitivity varies dramatically by band. At short wavelengths (u, V), M/L is very age-sensitive: young starbursts are bright, so M/L is small; old populations are faint in the UV, so M/L grows rapidly (factor ~100 over 10 Gyr).">
+    <div class="sphx-glr-thumbcontainer" tooltip="The M_★/L_band ratio depends on population age, and the sensitivity varies by band. At short wavelengths (u, g), M/L is very age-sensitive: young starbursts are bright, so M/L is small, and old populations are faint in the blue, so M/L grows rapidly. The near-infrared bands (J, K_s) are less sensitive, because red giants keep the NIR light up at later ages. This is the reason near-infrared mass estimators are favored (Bell &amp; de Jong 2001).">
 
 .. only:: html
 
@@ -241,7 +241,7 @@ SSP grid and age/metallicity sweeps, IMF choice, mass-to-light band comparison, 
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="A single stellar population transitions from UV-dominated (young, hot) to NIR-dominated (old, red) with age. Peak-normalized λF_λ on log-log axes makes the temperature inversion visible across five representative ages at solar metallicity.">
+    <div class="sphx-glr-thumbcontainer" tooltip="A single stellar population transitions from UV-dominated (young, hot) to NIR-dominated (old, red) with age. Peak-normalized νL_ν on log-log axes makes the shift of the light to the red visible across five representative ages at solar metallicity. The non-nebular library is used, so the nebular emission lines of young populations do not appear as spikes.">
 
 .. only:: html
 
@@ -258,7 +258,7 @@ SSP grid and age/metallicity sweeps, IMF choice, mass-to-light band comparison, 
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Per-SSP-library solar metallicity differs: MIST Z☉ = 0.0142, BC03/Padova Z☉ = 0.0190, PARSEC Z☉ = 0.0152, BASTI Z☉ = 0.0200.">
+    <div class="sphx-glr-thumbcontainer" tooltip="The SSP grid is tabulated in age and metallicity. Panels (a) and (b) show the peak-normalized continuum of single populations at fixed metallicity and fixed age. Panel (c) shows the luminosity evolution at three wavelengths, and panel (d) the colors of every metallicity at five ages. The non-nebular library is used, so the nebular lines do not appear as spikes.">
 
 .. only:: html
 
@@ -275,7 +275,7 @@ SSP grid and age/metallicity sweeps, IMF choice, mass-to-light band comparison, 
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Stellar population synthesis templates differ across stellar evolution codes and isochrone libraries, producing measurable offsets in predicted spectra even at fixed age and metallicity. This gallery script loads four representative SSP libraries shipped with tengri (BC03, FSPS MILES, FSPS C3K, BPASS, ProGeny), constructs minimal SEDModel instances at age = 5 Gyr and Z = 0 (solar), and overlays rest-frame SED predictions (νL_ν) on log-log axes to reveal template-dependent uncertainties and continuum shape differences.">
+    <div class="sphx-glr-thumbcontainer" tooltip="Stellar population synthesis templates differ across stellar evolution codes and isochrone libraries, producing measurable offsets in predicted spectra even at fixed age and metallicity. This gallery script loads five representative SSP libraries shipped with tengri (BC03, FSPS MILES, FSPS MIST+C3K, BPASS, ProGeny), takes each library&#x27;s spectrum at age = 5 Gyr and solar metallicity, and overlays the peak-normalized rest-frame νL_ν on log-log axes to show the continuum shape differences between templates.">
 
 .. only:: html
 
@@ -292,7 +292,7 @@ SSP grid and age/metallicity sweeps, IMF choice, mass-to-light band comparison, 
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Metallicity reddens the optical continuum and shifts iron-peak absorption features in the near-IR. We show five metallicity points spanning the SSP grid at fixed age (1 Gyr). Peak-normalized λF_λ makes spectral shape variations visible without large luminosity differences obscuring them.">
+    <div class="sphx-glr-thumbcontainer" tooltip="Metallicity reddens the optical continuum and shifts iron-peak absorption features in the near-IR. We show five metallicity points spanning the SSP grid at fixed age (1 Gyr). Peak-normalized νL_ν makes spectral shape variations visible without large luminosity differences obscuring them. The non-nebular library is used, so the continuum is not overlaid with nebular emission lines.">
 
 .. only:: html
 
@@ -366,7 +366,7 @@ Parametric forms (DPL, delayed-exponential, lognormal) and non-parametric (PSD-g
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="A 3×3 grid showing five stochastic-SFH realizations for each combination of amplitude σ (vertical axis) and damping timescale τ (horizontal axis). Larger σ produces more dramatic bursts; longer τ sustains those bursts. Each panel shows the mean smooth SFH (dashed) and colored realizations. Bottom panels show representative SEDs for σ alone (left) and τ alone (right), illustrating how each parameter independently shapes the UV continuum and optical colors.">
+    <div class="sphx-glr-thumbcontainer" tooltip="A 3×3 grid showing five stochastic-SFH realizations for each combination of amplitude σ (vertical axis) and damping timescale τ (horizontal axis). Larger σ produces more dramatic bursts; longer τ sustains those bursts. Each panel shows the mean smooth SFH (dashed) and colored realizations. Bottom panels show the SED for each σ alone (left) and each τ alone (right), with the mean SFH fixed. Each curve is one model, so the spread across curves comes only from the parameter.">
 
 .. only:: html
 
@@ -383,7 +383,7 @@ Parametric forms (DPL, delayed-exponential, lognormal) and non-parametric (PSD-g
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Compare three star-formation histories representing distinct quenching scenarios: (1) Constantly star-forming (no quenching), (2) Slowly quenched exponential decay (tau=4 Gyr, peak 6 Gyr ago), and (3) Rapidly quenched post-starburst (truncated skew-normal, peak 2 Gyr ago, width 0.3 Gyr). The resulting rest-frame SEDs exhibit markedly different colors, equivalent widths (Hα), and spectral slopes, highlighting how quenching timescale imprints on observable photometry and spectroscopy.">
+    <div class="sphx-glr-thumbcontainer" tooltip="Compare three star-formation histories representing distinct quenching scenarios: (1) Constantly star-forming (no quenching), (2) Slowly quenched delayed exponential (tau = 4 Gyr), whose star formation declines over the last few Gyr, and (3) Rapidly quenched post-starburst (truncated skew-normal with a sharp drop near 2 Gyr lookback). The resulting rest-frame SEDs differ in color, equivalent width (Hα), and spectral slope, showing how the quenching timescale imprints on the observed photometry and spectroscopy.">
 
 .. only:: html
 
@@ -451,7 +451,7 @@ Parametric forms (DPL, delayed-exponential, lognormal) and non-parametric (PSD-g
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Generate stochastic star-formation histories using the Fourier-space GP correlated field model, governed by a damped-random-walk power spectrum. Left panel shows mild burstiness (σ=0.3, τ=300 Myr); right shows strong burstiness (σ=1.0, τ=100 Myr). Five realizations appear in each panel, with the smooth mean SFH overlaid.">
+    <div class="sphx-glr-thumbcontainer" tooltip="Generate stochastic star-formation histories using the Fourier-space GP correlated field model, governed by a damped-random-walk power spectrum. Left panel shows mild burstiness (σ=0.3, τ=300 Myr); right shows strong burstiness (σ=1.0, τ=100 Myr). Five realizations appear in each panel, with the smooth mean SFH overlaid. Curves that leave the top of the panel are clipped.">
 
 .. only:: html
 
@@ -525,7 +525,7 @@ Per-SSP-library Z☉ differs: MIST 0.0142, BC03/Padova 0.0190, PARSEC 0.0152, BA
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="The [α/Fe] abundance ratio encodes the chemical enrichment history: rapid enrichment by core-collapse supernovae before Type Ia SNe begin leads to high [α/Fe]. In the SED, enhanced alpha-elements suppress iron absorption lines in the optical (especially around 4000–5000 Å) because the higher abundance of alpha elements shifts the line-blanketing opacity. We sweep [α/Fe] on a quiescent passively evolving galaxy where iron features dominate the continuum absorption.">
+    <div class="sphx-glr-thumbcontainer" tooltip="The [α/Fe] abundance ratio encodes the chemical enrichment history: rapid enrichment by core-collapse supernovae before Type Ia SNe begin leads to high [α/Fe]. Alpha-element enhancement changes the absorption-line strengths in the optical (Thomas et al. 2003, MNRAS, 339, 897).">
 
 .. only:: html
 
@@ -536,7 +536,7 @@ Per-SSP-library Z☉ differs: MIST 0.0142, BC03/Padova 0.0190, PARSEC 0.0152, BA
 
 .. raw:: html
 
-      <div class="sphx-glr-thumbnail-title">Alpha-element enhancement suppresses iron absorption features</div>
+      <div class="sphx-glr-thumbnail-title">Sweeping [α/Fe] through the model: a synthetic-grid plumbing check</div>
     </div>
 
 
@@ -559,7 +559,7 @@ Per-SSP-library Z☉ differs: MIST 0.0142, BC03/Padova 0.0190, PARSEC 0.0152, BA
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Metal-rich young populations and metal-poor old populations can produce similar optical colors — a fundamental degeneracy in galaxy fitting. This 3×4 grid shows normalized rest-frame continua at nine points in the age–metallicity plane, with each row fixed at one lookback-formation age and each column fixed at one metallicity. Dust is zeroed to expose the clean stellar continuum shape.">
+    <div class="sphx-glr-thumbcontainer" tooltip="Metal-rich young populations and metal-poor old populations can produce similar optical colors — a fundamental degeneracy in galaxy fitting. This 3×4 grid shows rest-frame continua, normalized at 5500 Å, at twelve points in the age–metallicity plane. Each row is a single burst (20% wide) at one lookback formation age, and each column fixed at one metallicity. Dust is zeroed to expose the clean stellar continuum shape. The non-nebular library is used, so the nebular lines of the young bursts do not appear as spikes.">
 
 .. only:: html
 
@@ -636,7 +636,7 @@ Gas-phase metallicity is its own knob and does not follow the stellar one. Shock
 
 .. raw:: html
 
-      <div class="sphx-glr-thumbnail-title">BPT diagram: star-forming galaxies, AGN, and shocks</div>
+      <div class="sphx-glr-thumbnail-title">BPT diagram: star-forming, high-ionization, and shock models</div>
     </div>
 
 
@@ -659,7 +659,7 @@ Gas-phase metallicity is its own knob and does not follow the stellar one. Shock
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="We sweep the ionizing-photon escape fraction f_esc from 0 to 1.0 at fixed log U and metallicity, showing both the broadband SED response and a zoomed view of the critical Lyman-continuum (912 A) region. The Lyman edge deepens as ionizing photons escape the ISM unabsorbed, suppressing optical line ratios simultaneously.">
+    <div class="sphx-glr-thumbcontainer" tooltip="We sweep the ionizing-photon escape fraction f_esc from 0 to 1.0 at fixed log U and metallicity. The left panel shows the full rest-frame SED (800–30000 Å); the right panel zooms on the Lyman continuum (800–1350 Å). Raising f_esc lets more ionizing photons escape, so the flux shortward of 912 Å rises. The optical continuum and lines change little across the sweep.">
 
 .. only:: html
 
@@ -676,7 +676,7 @@ Gas-phase metallicity is its own knob and does not follow the stellar one. Shock
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Murphy+2011 SFR-Hα relation requires ionizing photons from stars younger than ~10 Myr. Constant-SFR models at ages 1–300 Myr show the calibration breaks at young (&lt;10 Myr; insufficient ionizing photons) and old (&gt;100 Myr; all stars too old to ionize) populations. We sweep stellar metallicity to show the calibration validity range is weakly sensitive to Z: higher Z reduces ionizing photon production, compressing the valid age window slightly toward older ages.">
+    <div class="sphx-glr-thumbcontainer" tooltip="The Murphy+2011 SFR-Hα relation assumes a population that has been forming stars long enough for its ionizing-photon output to settle. The figure compares the SFR recovered from the Hα luminosity of constant-SFR models (age 1–300 Myr, true SFR 10 M☉/yr) with the true value. Below about 3 Myr the ionizing output is still rising: at 1 Myr the recovered SFR is about 0.4 of the true value, and by 3 Myr it is within 20%. Above about 10 Myr the ratio is flat. The three stellar metallicities give nearly the same ratio, so the validity range is weakly sensitive to Z. The overall offset from unity is a property of the calibration constant against this model and is not removed here.">
 
 .. only:: html
 
@@ -687,13 +687,13 @@ Gas-phase metallicity is its own knob and does not follow the stellar one. Shock
 
 .. raw:: html
 
-      <div class="sphx-glr-thumbnail-title">Hα SFR calibration breaks at young ages, weakly dependent on metallicity</div>
+      <div class="sphx-glr-thumbnail-title">Hα SFR calibration: valid once the population reaches ionization equilibrium</div>
     </div>
 
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Lyα rest-frame wavelength is 1216 Å (vacuum). EW peaks at 3–5 Myr when O-type stars dominate ionization, then decays past 10 Myr. Higher metallicity suppresses ionizing photon production, reducing peak EW.">
+    <div class="sphx-glr-thumbcontainer" tooltip="Lyα rest-frame wavelength is 1216 Å (vacuum). The equivalent width is the Lyα line luminosity divided by the continuum luminosity density at 1216 Å. We build constant-SFR populations of 1–30 Myr with full Lyα escape (fesc_lya = 1) and no Lyman-continuum escape. The width falls slowly with age over this range, and the three gas metallicities differ only slightly.">
 
 .. only:: html
 
@@ -704,13 +704,13 @@ Gas-phase metallicity is its own knob and does not follow the stellar one. Shock
 
 .. raw:: html
 
-      <div class="sphx-glr-thumbnail-title">Lyman-alpha equivalent width peaks at young ages, varies with gas metallicity</div>
+      <div class="sphx-glr-thumbnail-title">Lyman-alpha equivalent width versus population age and gas metallicity</div>
     </div>
 
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Compare four nebular emission backends on identical star-forming spectra:">
+    <div class="sphx-glr-thumbcontainer" tooltip="Compare two nebular emission treatments on the same star-formation history:">
 
 .. only:: html
 
@@ -721,13 +721,13 @@ Gas-phase metallicity is its own knob and does not follow the stellar one. Shock
 
 .. raw:: html
 
-      <div class="sphx-glr-thumbnail-title">Nebular backends: Cue, CloudyGrid, SSP-embedded, and BakedIn</div>
+      <div class="sphx-glr-thumbnail-title">Nebular backends: Cue and the SSP-embedded (BakedIn) lines</div>
     </div>
 
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Hydrogen-ionizing photon production (Q_H, photons/s per solar mass) depends critically on stellar population age. Young starbursts (age ≈ 3–5 Myr) produce ionizing photons at peak rates; by 100 Myr, Q_H drops by ~3 orders of magnitude. We show how this evolution varies across metallicity Z = [-1.0, -0.5, 0.0, +0.3] using FSPS bare-stellar (non-nebular) SSP templates, as ionizing photons are consumed by CLOUDY during wNE SSP generation and would appear suppressed.">
+    <div class="sphx-glr-thumbcontainer" tooltip="Hydrogen-ionizing photon production (Q_H, photons/s per solar mass) depends strongly on stellar population age. For a bare-stellar population Q_H is nearly constant for about 2 Myr and then falls by about three orders of magnitude by 20 Myr. Lower metallicity gives a slightly higher Q_H at late ages. We show how this decline varies across metallicity Z = [-1.0, -0.5, 0.0, +0.3] (log10 Z/Z☉), using bare-stellar SSP templates, which keep the ionizing photons.">
 
 .. only:: html
 
@@ -738,13 +738,13 @@ Gas-phase metallicity is its own knob and does not follow the stellar one. Shock
 
 .. raw:: html
 
-      <div class="sphx-glr-thumbnail-title">Ionizing photon production rate Q_H peaks sharply with stellar age</div>
+      <div class="sphx-glr-thumbnail-title">Ionizing photon rate Q_H falls steeply with stellar age</div>
     </div>
 
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Shock emission (MAPPINGS V models) can mimic AGN on the BPT diagram. We show how shock velocity, gas density, and magnetic field strength affect line ratios and diagnostic positions. Four-panel layout shows velocity and density sequences on BPT, line ratios vs velocity, and magnetic field strength.">
+    <div class="sphx-glr-thumbcontainer" tooltip="MAPPINGS V shocks: velocity, density, and magnetic field effects">
 
 .. only:: html
 
@@ -778,7 +778,7 @@ Gas-phase metallicity is its own knob and does not follow the stellar one. Shock
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Five widely-used optical strong-line metallicity diagnostics evaluated across the Cue logZ_gas prior. Each one carries a different systematic — Pettini &amp; Pagel 2004 O3N2 saturates at high Z, the R23 ratio is double-valued (Pagel+1979), N2 (Marino+2013) is monotonic but small dynamic range, the [O III]/[O II] diagnostic tracks ionization, and [S II]/[O II] is a low-ion proxy.">
+    <div class="sphx-glr-thumbcontainer" tooltip="Five widely-used optical strong-line metallicity diagnostics evaluated across the Cue logZ_gas prior. Each one carries a different systematic. The [O III]/H-beta ratio depends on ionization as well as metallicity and peaks at intermediate Z. The N2 index ([N II]/Hα) is small in dynamic range and turns over at the highest Z in this model. The R23 ratio is double-valued in metallicity (Pagel+1979). The [O III]/[O II] (O32) diagnostic tracks ionization, and [S II]/[O II] is a low-ion proxy.">
 
 .. only:: html
 
@@ -843,7 +843,7 @@ a worse model.
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="The Kriek &amp; Conroy attenuation law has two degrees of freedom: bump strength and UV slope (δ). Varying both reveals how steeper UV slopes suppress the apparent prominence of the 2175 Å bump relative to the surrounding continuum. We show a 2×2 grid: rows sweep bump strength (0–2 at fixed δ), columns sweep δ slope (−1, +0.5 at fixed bump), revealing the synergy — a steep negative slope (blue wing) enhances bump visibility, while shallow positive slopes (flattened UV) bury the bump in the continuum.">
+    <div class="sphx-glr-thumbcontainer" tooltip="The Kriek &amp; Conroy attenuation law has two degrees of freedom: bump strength and UV slope (δ). Varying both reveals how steeper UV slopes suppress the apparent prominence of the 2175 Å bump relative to the surrounding continuum. We show a 4×4 grid: rows sweep the bump strength (0, 1, 2, 3), and columns the δ slope (−1, −0.5, 0, +0.5). The synergy is visible across the grid: a steep negative slope (blue wing) enhances bump visibility, while shallow positive slopes (flattened UV) bury the bump in the continuum. The bump-free row shows the bare δ dependence.">
 
 .. only:: html
 
@@ -894,7 +894,7 @@ a worse model.
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="At fixed UV slope β_UV (the observable astronomers measure), many (R_V, A_V) pairs produce identical colors — this is a classical dust modeling pitfall. Shows β_UV as contours on the (R_V, A_V) grid for Cardelli MW attenuation. Standard reference points (SMC, LMC, Milky Way diffuse, Calzetti starburst) sit on different iso-β_UV contours, illustrating why dust-law assumptions strongly bias inferred properties.">
+    <div class="sphx-glr-thumbcontainer" tooltip="At fixed UV slope β_UV (the observable astronomers measure), many (R_V, A_V) pairs produce identical colors — this is a classical dust modeling pitfall. Shows β_UV as contours on the (R_V, A_V) grid for Cardelli MW attenuation. Standard Cardelli reference points (SMC, LMC, Milky Way diffuse) sit on different iso-β_UV contours, illustrating why dust-law assumptions strongly bias inferred properties. A Calzetti starburst law is not on this grid and is not plotted.">
 
 .. only:: html
 
@@ -911,7 +911,7 @@ a worse model.
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="The Charlot &amp; Fall 2000 two-component dust model conserves energy: every UV photon attenuated by the dust must come back out as IR re-emission. We sweep τ_diff from 0 to 2 mag and on each step plot two quantities — the absorbed UV power L_abs(λ&lt;3000 Å) inferred from the difference of (no-dust) minus (with-dust) attenuated SEDs, and the integrated IR luminosity L_IR(8–1000 μm) from the IR re-emission template (Dale+2014 here).">
+    <div class="sphx-glr-thumbcontainer" tooltip="The Charlot &amp; Fall 2000 two-component dust model conserves energy: every stellar photon absorbed by the dust must come back out as IR re-emission. We sweep τ_diff from 0 to 2 mag and on each step plot two quantities: the absorbed stellar power L_abs, the difference between the no-dust and the attenuated SED integrated over all stellar light (λ &lt; 8 μm, so the far-UV, optical and near-IR), and the integrated IR luminosity L_IR(8–1000 μm) from the IR re-emission template (Dale+2014 here).">
 
 .. only:: html
 
@@ -928,7 +928,7 @@ a worse model.
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="For a foreground dust screen the attenuation curve has a fixed shape — its amplitude scales with tau_V but the UV-to-optical ratio is constant, so a single k(lambda) law captures it. Witt &amp; Gordon (2000) showed this breaks down once dust and stars are mixed: high-``tau_V`` sightlines self-shield, the short-wavelength photons preferentially escape through low-opacity channels, and the effective curve greys (flattens) as tau_V rises. The curve shape is therefore a function of tau_V — which is exactly why tengri ships WG00 as a radiative-transfer table (FSPS dust_type=3), interpolated in tau_V, rather than a fixed-shape law.">
+    <div class="sphx-glr-thumbcontainer" tooltip="For a foreground dust screen the attenuation curve has a fixed shape — its amplitude scales with tau_V but the UV-to-optical ratio is constant, so a single k(lambda) law captures it. Witt &amp; Gordon (2000) showed this breaks down once dust and stars are mixed: high-``tau_V`` sightlines self-shield, the short-wavelength photons preferentially escape through low-opacity channels, and the effective curve greys (flattens) as tau_V rises. The curve shape is therefore a function of tau_V — the WG00 curves are FSPS dust_type=3 tables.">
 
 .. only:: html
 
@@ -985,7 +985,7 @@ Dust emission templates auto-load from ``data/``; analytic fallbacks are not sui
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Casey 2012 Eq. 1 defines a mid-to-far-IR dust SED with temperature T, MIR emissivity index α_mir, FIR emissivity index β, and a pivot wavelength λ_0 where the opacity transitions from the MIR to FIR regime. The top panel sweeps temperature at a fixed 200 μm pivot (the value used in Synthesizer&#x27;s documentation); the bottom panel holds temperature at 35 K and varies the pivot wavelength, showing how it controls the FIR peak location. Both use a constant dust mass and fixed attenuation.">
+    <div class="sphx-glr-thumbcontainer" tooltip="Casey 2012 Eq. 1 defines a mid-to-far-IR dust SED with temperature T, MIR emissivity index α_mir, FIR emissivity index β, and a pivot wavelength λ_0 where the opacity transitions from the MIR to FIR regime. The top panel sweeps temperature at a fixed 200 μm pivot; the bottom panel holds temperature at 35 K and varies the pivot wavelength, showing how it controls the FIR peak location. Both use a constant dust mass and fixed attenuation.">
 
 .. only:: html
 
@@ -1002,7 +1002,7 @@ Dust emission templates auto-load from ``data/``; analytic fallbacks are not sui
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="At high redshift, the Cosmic Microwave Background (CMB) raises the dust temperature, following da Cunha et al. (2013). Tengri applies a CMB contrast factor 1 - B_ν(T_CMB(z)) / B_ν(T_dust(z)) to the emitted spectrum, so the fraction of the absorbed luminosity that is observable against the CMB in the 8–1000 μm rest-frame window falls for cold dust at high redshift. The quantity plotted is that fraction at z = 10 divided by the same fraction at z = 0.05, which isolates the CMB effect from the absolute luminosity of the galaxy. At 25 K the ratio is ~0.35, whereas codes that instead boost the luminosity by (T_z / T_0)^(4 + β) report ~3.9. The dust temperature itself rises from 25 K to ~31.5 K at z = 10. Hot dust (≥ 100 K) is unaffected because its emission sits far above the CMB at every wavelength.">
+    <div class="sphx-glr-thumbcontainer" tooltip="Tengri applies a CMB contrast factor 1 - B_ν(T_CMB(z)) / B_ν(T_dust) to the dust emission (da Cunha et al. 2013), so the fraction of the absorbed luminosity that falls in the 8–1000 μm rest-frame window changes with redshift. The quantity plotted is that fraction at z = 10 divided by the same fraction at z = 0.05, with the dust temperature held fixed at each grid value. This isolates the CMB effect from the absolute luminosity of the galaxy. Only cold dust is affected: the ratio is about 1.4 at 25 K and within 3% of unity at 40 K and above.">
 
 .. only:: html
 
@@ -1013,13 +1013,13 @@ Dust emission templates auto-load from ``data/``; analytic fallbacks are not sui
 
 .. raw:: html
 
-      <div class="sphx-glr-thumbnail-title">CMB heating: dust temperature and infrared luminosity ratio across redshift</div>
+      <div class="sphx-glr-thumbnail-title">CMB heating: the 8–1000 μm fraction of absorbed luminosity at z = 10 versus z = 0.05</div>
     </div>
 
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="A 2-D grid on the Draine &amp; Li 2007 template library: rows step through PAH mass fraction q_PAH (controls mid-IR PAH-feature strength), columns through the minimum radiation field U_min (sets the diffuse dust temperature, i.e. the FIR peak position). The two axes act nearly orthogonally — a surprise for anyone who would lump them together as &quot;PAH knobs.&quot;">
+    <div class="sphx-glr-thumbcontainer" tooltip="A 3 x 3 grid on the Draine &amp; Li 2007 template library: columns step through the PAH mass fraction q_PAH (controls the strength of the mid-IR PAH features), rows through the minimum radiation field U_min (sets the diffuse dust temperature, i.e. the FIR peak position). Each panel is labeled with its (q_PAH, U_min) pair. The two axes act nearly orthogonally: moving along a row changes the PAH features while the FIR peak stays put, and moving down a column shifts the FIR peak with the PAH features unchanged.">
 
 .. only:: html
 
@@ -1070,7 +1070,7 @@ Dust emission templates auto-load from ``data/``; analytic fallbacks are not sui
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Casey 2012 modified blackbody dust SEDs across the canonical fitter&#x27;s two knobs — dust temperature T_dust and emissivity index β. Each curve in the top panel is a fixed β = 1.8 MBB swept in T; the bottom panel fixes T = 30 K and sweeps β. The peak shifts by ~40 μm per 10 K of warming; the sub-mm slope steepens by one power-law index per Δβ = 1.">
+    <div class="sphx-glr-thumbcontainer" tooltip="Casey 2012 modified blackbody dust SEDs across the canonical fitter&#x27;s two knobs: dust temperature T_dust and emissivity index β. Each curve in the top panel is a fixed β = 1.8 MBB swept in T; the bottom panel fixes T = 30 K and sweeps β. Warmer dust moves the FIR peak to shorter wavelengths, and a larger β steepens the sub-mm slope (νL_ν ∝ ν^(3+β) on the Rayleigh-Jeans side).">
 
 .. only:: html
 
@@ -1087,7 +1087,7 @@ Dust emission templates auto-load from ``data/``; analytic fallbacks are not sui
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="The 5–30 μm rest-frame spectrum showcases distinct infrared tracers: dust polycyclic aromatic hydrocarbon (PAH) emission peaks at 6.2, 7.7, 8.6, 11.3, and 12.7 μm in star-forming galaxies, while silicate absorption (9.7 μm Si–O stretch) and AGN heating suppress PAH and introduce continuum growth in AGN-dominated systems. We model three templates: (a) pure starburst (no AGN), (b) pure AGN (no star formation), and (c) composite with AGN fraction = 0.5. the diagnostic power of mid-IR spectroscopy: PAH strength probes star formation rate, while continuum slope and silicate depth reveal AGN heating and dust temperature.">
+    <div class="sphx-glr-thumbcontainer" tooltip="The 5–30 μm rest-frame spectrum showcases distinct infrared tracers: dust polycyclic aromatic hydrocarbon (PAH) emission peaks at 6.2, 7.7, 8.6, 11.3, and 12.7 μm in star-forming galaxies, while silicate absorption (9.7 μm Si–O stretch) and AGN heating suppress PAH and introduce continuum growth in AGN-dominated systems. We model three templates: (a) pure starburst (no AGN), (b) pure AGN (no star formation), and (c) composite with AGN fraction = 0.5. Mid-IR spectroscopy is diagnostic: PAH strength probes star formation rate, while continuum slope and silicate depth reveal AGN heating and dust temperature.">
 
 .. only:: html
 
@@ -1155,7 +1155,7 @@ Dust emission templates auto-load from ``data/``; analytic fallbacks are not sui
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Dust re-radiates absorbed starlight across a broad range of temperatures: colder dust (e.g., diffuse cirrus at ~20 K) peaks in the far-infrared (~250 μm), while warmer dust grains (e.g., starburst regions at ~40 K) peak at shorter wavelengths (~50–100 μm).">
+    <div class="sphx-glr-thumbcontainer" tooltip="Dust re-radiates absorbed starlight across a broad range of temperatures: colder dust peaks at longer wavelengths in the far-infrared, while warmer dust grains peak at shorter wavelengths.">
 
 .. only:: html
 
@@ -1229,7 +1229,7 @@ Torus models in `components/agn/torus.py` are toy models; SKIRTOR is the one for
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Until recently the agn_ parameters were declared with fixed* defaults and no prior range, so the build grammar&#x27;s FREE controls (``agn={&#x27;all_params&#x27;: FREE}``, recipes.agn_panchromatic()) silently resolved every AGN parameter to a constant — a fit would freeze the entire AGN sector with no error. The registry now gives each parameter a physically-motivated Uniform/``LogUniform`` prior (Nenkova+2008, Kubota &amp; Done 2018, Stalevski+2016 grid extents), so FREE actually frees them.">
+    <div class="sphx-glr-thumbcontainer" tooltip="Declaring an AGN parameter FREE gives it a physically motivated Uniform/``LogUniform`` prior (Nenkova+2008, Kubota &amp; Done 2018, Stalevski+2016 grid extents), so the fit samples it.">
 
 .. only:: html
 
@@ -1240,7 +1240,7 @@ Torus models in `components/agn/torus.py` are toy models; SKIRTOR is the one for
 
 .. raw:: html
 
-      <div class="sphx-glr-thumbnail-title">AGN parameters are free-able now — and every one moves the SED</div>
+      <div class="sphx-glr-thumbnail-title">Every AGN parameter moves the SED once it is freed</div>
     </div>
 
 
@@ -1280,7 +1280,7 @@ Torus models in `components/agn/torus.py` are toy models; SKIRTOR is the one for
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="The QSOgen model (Temple+2021) includes empirical UV/optical emission-line forest and broad Balmer continuum. The relative strength of these line features with respect to the continuum obeys the Baldwin effect: luminous quasars show weaker equivalent-width emission lines (the line flux grows sublinearly with continuum). This sweep shows the Baldwin effect in the QSOgen template across six decades of bolometric luminosity (log L_bol = 9 to 13 L_sun), revealing the Ly-alpha + C IV feature cluster around 1000–1600 Å and optical hydrogen Balmer lines (Hα, Hβ).">
+    <div class="sphx-glr-thumbcontainer" tooltip="The QSOgen model (Temple+2021) includes empirical UV/optical emission-line forest and broad Balmer continuum. The relative strength of these line features with respect to the continuum obeys the Baldwin effect: luminous quasars show weaker equivalent-width emission lines (the line flux grows sublinearly with continuum). The left panel shows the full template across three decades of bolometric luminosity (log L_bol = 10 to 13 L_sun). The right panel divides each template by its own continuum at 3000 Å, so the weaker lines at high luminosity are visible directly.">
 
 .. only:: html
 
@@ -1365,7 +1365,7 @@ Torus models in `components/agn/torus.py` are toy models; SKIRTOR is the one for
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Polar dust disc attenuation applies only to Type 1 (face-on) sightlines — the equatorial torus already screens the disc for Type 2. The bi-conical polar dust absorbs disc photons regardless of viewing angle, however, and re-emits them isotropically as a FIR graybody (Casey 2012). So both Type 1 and Type 2 sweeps show the FIR re-emission bump growing with E(B-V); only the UV/optical attenuation is gated by sightline.">
+    <div class="sphx-glr-thumbcontainer" tooltip="Polar dust disc attenuation applies to Type 1 (face-on) sightlines: the polar dust screens the disc, so the UV and optical continuum reddens as E(B-V) rises. For Type 2 (edge-on) sightlines the equatorial torus already blocks the disc, and the SED changes little with E(B-V). The polar dust treatment follows X-CIGALE (Yang et al. 2020, Section 2.2.2).">
 
 .. only:: html
 
@@ -1558,7 +1558,7 @@ Star formation (free-free and synchrotron) and AGN (radio-loud) components. Far-
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="The radio group is two independent choices — a star-forming block tied to the FIR-radio correlation, and an AGN block — so this compares them one at a time on the same galaxy.">
+    <div class="sphx-glr-thumbcontainer" tooltip="The radio group is two independent choices — a star-forming block tied to the FIR-radio correlation, and an AGN block — so this compares them one at a time on the same galaxy (a constant-SFH galaxy with log total mass 10.5 at z = 0.05).">
 
 .. only:: html
 
@@ -1615,7 +1615,7 @@ X-ray binaries (HMXB, LMXB) scaled with SFR and stellar mass. AGN coronae: lumin
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="The CIGALE-faithful corona derives the X-ray normalization from L_2500 via the empirical alpha_OX-L_2500 correlation. tengri ships three published parametrizations:">
+    <div class="sphx-glr-thumbcontainer" tooltip="The X-ray corona normalization is derived from L_2500 via the empirical alpha_OX-L_2500 correlation. tengri ships three published parametrizations:">
 
 .. only:: html
 
@@ -1632,7 +1632,7 @@ X-ray binaries (HMXB, LMXB) scaled with SFR and stellar mass. AGN coronae: lumin
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="The UV-to-X-ray spectral slope alpha_OX (defined as log F_X minus log F_UV divided by log nu_X minus log nu_UV) separates X-ray-loud quasars (alpha_OX around -1.2, strong X-ray relative to the UV continuum) from X-ray-quiet systems (alpha_OX around -1.8, suppressed X-ray). The CIGALE-faithful corona derives alpha_OX from L_2500 via the Just+2007 relation by default; here we sweep delta_alpha_ox to apply offsets from -0.4 to +0.4 around that empirical value, at fixed L_2500 (= L_bol = 1e45 erg/s through the standard Hopkins+2007 bolometric correction). More positive delta brightens the corona; more negative suppresses it.">
+    <div class="sphx-glr-thumbcontainer" tooltip="The UV-to-X-ray spectral slope alpha_OX (defined as log F_X minus log F_UV divided by log nu_X minus log nu_UV) separates X-ray-loud quasars (alpha_OX around -1.2, strong X-ray relative to the UV continuum) from X-ray-quiet systems (alpha_OX around -1.8, suppressed X-ray). The default corona derives alpha_OX from L_2500 via the Just+2007 relation; here we sweep delta_alpha_ox to apply offsets from -0.4 to +0.4 around that empirical value, at fixed L_2500 (= L_bol = 1e45 erg/s through the standard Hopkins+2007 bolometric correction). More positive delta brightens the corona; more negative suppresses it.">
 
 .. only:: html
 
@@ -1649,7 +1649,7 @@ X-ray binaries (HMXB, LMXB) scaled with SFR and stellar mass. AGN coronae: lumin
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="The X-CIGALE X-ray module (Yang et al. 2020) sums four physically distinct emitters: the AGN corona (a cut-off power law normalized through the α_OX–L_2500 relation), low- and high-mass X-ray binaries (LMXB ∝ M⋆, HMXB ∝ SFR; Fragos et al. 2013 metallicity/age scalings), and a hot interstellar-gas term (∝ SFR). This reproduces Yang+2020 Figure 1 for a typical AGN host: L_2–10 keV = 10⁴³ erg s⁻¹, M⋆ = 10¹¹ M⊙, SFR = 10 M⊙ yr⁻¹, T = 1 Gyr, Z = 0.02.">
+    <div class="sphx-glr-thumbcontainer" tooltip="The X-CIGALE X-ray module (Yang et al. 2020) sums four physically distinct emitters: the AGN corona (a cut-off power law normalized through the α_OX–L_2500 relation), low- and high-mass X-ray binaries (LMXB ∝ M⋆, HMXB ∝ SFR; Fragos et al. 2013 metallicity/age scalings), and a hot interstellar-gas term (∝ SFR). It uses the host parameters of Yang+2020 Figure 1 for a typical AGN host: L_2–10 keV = 10⁴³ erg s⁻¹, M⋆ = 10¹¹ M⊙, SFR = 10 M⊙ yr⁻¹, T = 1 Gyr, Z = 0.02.">
 
 .. only:: html
 
@@ -1757,7 +1757,7 @@ Intergalactic-medium absorption: Madau vs Inoue prescriptions, Lyα forest, damp
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Damped Lyman-alpha (DLA) systems imprint strong absorption features blueward of the Lyman-alpha line (1216 Å rest-frame). We sweep column density log(N_H) ∈ {19.0, 19.5, 20.0, 20.3, 20.8} cm^{-2} at fixed redshift z=3, showing how higher column density systems deepen the Lyman forest and suppress flux in the UV-to-optical SED.">
+    <div class="sphx-glr-thumbcontainer" tooltip="Damped Lyman-alpha (DLA) systems imprint strong absorption at the absorber&#x27;s Lyman-alpha line (1216 Å rest-frame, observed at 4864 Å for z = 3). We sweep the column density log(N_H) ∈ {19.0, 19.5, 20.0, 20.3, 20.8} cm^{-2} at fixed redshift z = 3. Higher column densities deepen the trough and broaden its wings.">
 
 .. only:: html
 
@@ -1768,13 +1768,13 @@ Intergalactic-medium absorption: Madau vs Inoue prescriptions, Lyα forest, damp
 
 .. raw:: html
 
-      <div class="sphx-glr-thumbnail-title">DLA column density sculpts the Lyman alpha forest at z=3</div>
+      <div class="sphx-glr-thumbnail-title">DLA column density sculpts the Lyman alpha absorption at z=3</div>
     </div>
 
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Damped Lyman-alpha (DLA) systems imprint deep absorption troughs across the UV-to-optical range, with the strength and profile shape depending sensitively on the absorber&#x27;s redshift. We hold column density at the classic DLA threshold log(N_H) = 20.3 cm⁻² and sweep the absorber redshift over z ∈ {1, 2, 3, 4, 5, 6}, showing how the damping wing pattern shifts to longer observed wavelengths and the Lyman-alpha forest structure evolves. This complements the fixed-z, variable-N_H absorption pattern by isolating the redshift dependence.">
+    <div class="sphx-glr-thumbcontainer" tooltip="Damped Lyman-alpha (DLA) systems imprint deep absorption troughs at their Lyman-alpha line, observed at (1 + z) × 1216 Å. We hold the column density at the classic DLA threshold log(N_H) = 20.3 cm⁻² and sweep the absorber redshift over z ∈ {1, 2, 3, 4, 5, 6}. Each trough moves to longer observed wavelengths with redshift. This complements the fixed-z, variable-N_H pattern by isolating the redshift dependence.">
 
 .. only:: html
 
@@ -1842,7 +1842,7 @@ Intergalactic-medium absorption: Madau vs Inoue prescriptions, Lyα forest, damp
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="A young Lyman-break galaxy SED is built once at rest frame, then redshifted to a sequence of observed-frame epochs (``z = 1, 3, 5, 7``) with the Inoue et al. 2014 IGM transmission stamped on top. The characteristic spectral signatures move with redshift:">
+    <div class="sphx-glr-thumbcontainer" tooltip="A young Lyman-break galaxy SED is built at each of a sequence of redshifts (``z = 1, 3, 5, 7``) with the Inoue et al. 2014 IGM transmission applied on the observed-frame axis. The characteristic spectral signatures move with redshift:">
 
 .. only:: html
 
@@ -1882,7 +1882,7 @@ Broadband filter selection, cosmological dimming, color tracks and redshift evol
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="The 4000 Å break is a sharp discontinuity in the stellar continuum at the boundary between the Balmer and Paschen series, caused by hydrogen Lyman absorption blanketing in the overlying atmosphere. In the rest frame it sits at 4000 Å for all galaxies. In the observer frame, the break shifts to longer wavelengths with increasing redshift: z × 4000 Å. This is why different photometric bands probe the break at different redshifts — the fundamental principle behind photo-z estimation and dust/age degeneracies.">
+    <div class="sphx-glr-thumbcontainer" tooltip="The 4000 Å break is a step in the stellar continuum of an old-to-intermediate population, caused by the accumulation of absorption lines (mainly metals and the Balmer series) in stellar atmospheres. In the rest frame it sits at 4000 Å for all galaxies. In the observed frame it moves to 4000 (1 + z) Å, so different photometric bands probe the break at different redshifts. This is the basic principle behind photo-z estimation and the age/dust degeneracies.">
 
 .. only:: html
 
@@ -1899,7 +1899,7 @@ Broadband filter selection, cosmological dimming, color tracks and redshift evol
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="How does a galaxy&#x27;s location in color–color space evolve with redshift? We compute SDSS g − r and r − z colors for two galaxy populations — a young star-forming and an old quiescent — across z = 0 to 3, with arrows marking the integer redshift stops. This is the reference picture for photometric redshift classifiers and for stellar-template grids.">
+    <div class="sphx-glr-thumbcontainer" tooltip="How does a galaxy&#x27;s location in color–color space evolve with redshift? We compute SDSS g − r and r − z colors for two galaxy populations, a young star-forming and an old quiescent one, across z = 0.05 to 2.5. Markers show z = 0.1, 0.5, 1.0, 1.5 and 2.0 on each track.">
 
 .. only:: html
 
@@ -1950,7 +1950,7 @@ Broadband filter selection, cosmological dimming, color tracks and redshift evol
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Two galaxies with very different star formation histories and dust can collide in color–color space, making photo-z ambiguous. Here, a young dusty star-forming galaxy at z≈0.5 and an old quiescent galaxy at z≈2 follow nearly identical (u-g, g-r) tracks and intersect at a single point. This shows why intermediate-wavelength photometry is essential for robust photo-z classification.">
+    <div class="sphx-glr-thumbcontainer" tooltip="Two galaxies with very different star formation histories and dust can collide in color–color space, making photo-z ambiguous. Here, a young dusty star-forming galaxy and an old quiescent galaxy, both tracked over z = 0.01 to 3.2, cross near (u-g, g-r) = (1.0, 0.5). The star marks the closest approach on the redshift grid. This shows why intermediate-wavelength photometry is essential for robust photo-z classification.">
 
 .. only:: html
 
@@ -1967,7 +1967,7 @@ Broadband filter selection, cosmological dimming, color tracks and redshift evol
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Galaxy color–magnitude diagram showing the distinct red and blue populations. We model two populations — 25 quiescent old galaxies (peak SFH ~8 Gyr) and 25 star-forming galaxies (continuous SFR) — varying stellar mass via log_total_mass. Each sample is placed at z = 0.05, computing u − r color and rest-frame M_r magnitude. The color bimodality and green valley are key signatures of galaxy assembly across cosmic time (Strateva et al. 2001 SDSS, Baldry et al. 2004).">
+    <div class="sphx-glr-thumbcontainer" tooltip="Galaxy color–magnitude diagram showing the distinct red and blue populations. We model two populations, twelve quiescent old galaxies (peak SFH ~8 Gyr) and twelve star-forming galaxies (broad SFH), each placed at z = 0.05. Only the stellar mass varies within a population, so each population has a single u − r color and a spread in absolute M_r set by the mass. The color bimodality and green valley are the key signatures of galaxy assembly across cosmic time (Strateva et al. 2001 SDSS, Baldry et al. 2004).">
 
 .. only:: html
 
@@ -2024,7 +2024,7 @@ Absorption-line indices (D4000, Hδ) from stellar age and metallicity. Spectral 
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Stellar absorption features, especially the Mg b and Fe5270 line strengths, encode both age and metallicity in a classical anti-correlation pattern: at fixed metallicity, both features strengthen with age (population becomes older, cooler); at fixed age, increasing metallicity also strengthens the features (enhanced α-element abundances + stronger metal absorption).">
+    <div class="sphx-glr-thumbcontainer" tooltip="Stellar absorption features, especially the Mg b and Fe5270 line strengths, both grow with age and with metallicity. At fixed metallicity, the features strengthen as the population gets older and cooler. At fixed age, increasing metallicity also strengthens them through stronger metal absorption. Because both quantities push the indices the same way, a single index cannot separate age from metallicity.">
 
 .. only:: html
 
@@ -2035,7 +2035,7 @@ Absorption-line indices (D4000, Hδ) from stellar age and metallicity. Spectral 
 
 .. raw:: html
 
-      <div class="sphx-glr-thumbnail-title">Stellar absorption bandheads: age and metallicity anti-correlation</div>
+      <div class="sphx-glr-thumbnail-title">Stellar absorption bandheads: age and metallicity degeneracy</div>
     </div>
 
 
@@ -2058,7 +2058,7 @@ Absorption-line indices (D4000, Hδ) from stellar age and metallicity. Spectral 
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="High-redshift Lyα emitter at z=6 with young age (~10 Myr), low metallicity (Z~0.1 Z☉), and minimal dust. The observed-frame spectrum (7000–13000 Å) reveals the redshifted Lyα emission line at 8512 Å, the Lyman break at 6384 Å, characteristic IGM blue-wing absorption, and the rest-UV continuum. Demonstrates Lyα radiative transfer and reionization-era observability.">
+    <div class="sphx-glr-thumbcontainer" tooltip="High-redshift Lyα emitter at z=6 with young age (~10 Myr), low metallicity (Z~0.1 Z☉), and minimal dust. The observed-frame spectrum (5500–11000 Å) reveals the redshifted Lyα emission line at 8512 Å, the Lyman break at 6384 Å, characteristic IGM blue-wing absorption, and the rest-UV continuum. The figure shows the IGM-attenuated observed-frame spectrum such an emitter presents.">
 
 .. only:: html
 
@@ -2200,7 +2200,7 @@ Paper-style diagnostics: UVJ, JWST color-color, SFR indicators, age–dust degen
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="The Kauffmann+2003 separation of star-forming and quiescent SDSS galaxies plotted as a sample track: stellar-burst age varied from 30 Myr to 11 Gyr (single-burst SSP), with each model giving a (``D_n(4000)``, sSFR) pair.">
+    <div class="sphx-glr-thumbcontainer" tooltip="The Kauffmann+2003 separation of star-forming and quiescent SDSS galaxies plotted as a sample track. Each model is an exponentially declining star formation history (SFR proportional to exp(-t / tau)) with the e-folding time tau swept from 0.2 to 10 Gyr. Each model gives one (``D_n(4000)``, sSFR) pair.">
 
 .. only:: html
 
@@ -2211,13 +2211,13 @@ Paper-style diagnostics: UVJ, JWST color-color, SFR indicators, age–dust degen
 
 .. raw:: html
 
-      <div class="sphx-glr-thumbnail-title">D_n(4000) – specific SFR: the Kauffmann+2003 sequence</div>
+      <div class="sphx-glr-thumbnail-title">D_n(4000) and specific SFR: the Kauffmann+2003 sequence</div>
     </div>
 
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Steidel+1996 U-dropout box is calibrated for a specific filter set and does not transfer to arbitrary filters: (U − G) &gt; 1.0, (G − R) &lt; 1.5, (U − G) &gt; 1.5(G − R) + 0.3. True z~3 galaxies cluster inside; lower-redshift galaxies fall outside.">
+    <div class="sphx-glr-thumbcontainer" tooltip="Steidel+1996 U-dropout box is calibrated for a specific filter set and does not transfer to arbitrary filters: (U − G) &gt; 1.0, (G − R) &lt; 1.5, (U − G) &gt; 1.5(G − R) + 0.3. In this model set the galaxies at z = 3 and 3.5 fall inside the box (U − G is about 9 at z = 3.5, so those are drawn as arrows at the top). At z = 4 the Lyα forest also absorbs G, so G − R exceeds 1.5 and the galaxies leave the box. The z = 2.5 galaxies sit on its lower edge, and old, red galaxies at z = 0.1 enter it along the diagonal edge: the low-redshift interlopers a color cut has to reject by other means.">
 
 .. only:: html
 
@@ -2319,7 +2319,7 @@ Paper-style diagnostics: UVJ, JWST color-color, SFR indicators, age–dust degen
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Replacing metallicity history Z(t) with its mass-weighted mean introduces 10–23% flux errors in u and 1–6% in z. The SED is a nonlinear mass-weighted sum of SSP templates; young metal-rich stars (dominant in UV) and old metal-poor stars do not average.">
+    <div class="sphx-glr-thumbcontainer" tooltip="Replacing metallicity history Z(t) with its mass-weighted mean introduces 13–29% flux errors in u and 1–6% in z. The SED is a nonlinear mass-weighted sum of SSP templates; young metal-rich stars (dominant in UV) and old metal-poor stars do not average.">
 
 .. only:: html
 
@@ -2427,7 +2427,7 @@ Extension-point demonstration (SEDModelComponent), Fisher degeneracy, and valida
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Internal consistency check: the cumulative SFR integral ∫₀ᵗ SFR(t) dt should equal the stellar mass returned by predict_properties(). This diagnostic varies the DPL SFH parameters and verifies that the two pathways (manual trapz of the trajectory vs library integration) agree to ~0.1%. Discrepancies &gt; 5% trigger a warning and would indicate a bug in either the SFH trajectory or the mass integration kernel.">
+    <div class="sphx-glr-thumbcontainer" tooltip="Consistency check: the cumulative SFR integral ∫₀ᵗ SFR(t) dt should equal the stellar mass returned by predict_properties(). This diagnostic varies the DPL SFH parameters over 24 combinations and plots the relative difference between the two pathways (manual trapz of the trajectory vs library integration) for each one. The points sit at the level of the trapezoid integration error: the relative differences are about 1e-4, far below the 5% flag. Discrepancies &gt; 5% trigger a warning and would point to an error in the SFH trajectory or the mass integration.">
 
 .. only:: html
 
@@ -2444,7 +2444,7 @@ Extension-point demonstration (SEDModelComponent), Fisher degeneracy, and valida
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="The rest-frame SED depends only on intrinsic galaxy properties (SFH, dust, metallicity, nebular, AGN) and is independent of redshift. Redshift only enters via the observation (wavelength shift, distance dimming, IGM attenuation). This diagnostic verifies that Prediction.rest_sed returns bit-identical SEDs across a range of redshifts for identical intrinsic parameters. Age-of-the-Universe constraints at high-z may truncate the SFH legitimately, producing smooth variation; any non-smooth jump signals a coupling bug.">
+    <div class="sphx-glr-thumbcontainer" tooltip="The rest-frame SED depends only on intrinsic galaxy properties (SFH, dust, metallicity, nebular, AGN) and is independent of redshift. Redshift only enters via the observation (wavelength shift, distance dimming, IGM attenuation). This diagnostic verifies that Prediction.rest_sed returns the same SED across a range of redshifts for identical intrinsic parameters.">
 
 .. only:: html
 
@@ -2461,7 +2461,7 @@ Extension-point demonstration (SEDModelComponent), Fisher degeneracy, and valida
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="The WavePrecomp approximation pre-integrates SSP × filter LUTs and interpolates photometry through a redshift table, trading exact calculations for speed. This diagnostic compares exact-wave-grid photometry against WavePrecomp variants at different ztable densities n_z, showing how fractional errors decrease with finer redshift grids.">
+    <div class="sphx-glr-thumbcontainer" tooltip="The WavePrecomp approximation trades exact photometry for speed by interpolating through a redshift table. This diagnostic compares exact-wave-grid photometry against WavePrecomp variants at different ztable densities n_z. The left panel shows the largest fractional error over the test redshifts for each n_z, and the right panel the per-band error for the finest grid.">
 
 .. only:: html
 
@@ -2478,7 +2478,7 @@ Extension-point demonstration (SEDModelComponent), Fisher degeneracy, and valida
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="The Cramér-Rao bound from the Fisher Information Matrix shows that SDSS 5-band photometry alone cannot separately constrain age, dust, and metallicity. Adding NIR or MIR bands breaks the degeneracy by factors of 2–5×, quantifying the information gain from multiwavelength coverage.">
+    <div class="sphx-glr-thumbcontainer" tooltip="The Cramér-Rao bound from the Fisher Information Matrix shows what SDSS 5-band photometry alone can and cannot constrain in metallicity and dust. With 5% photometric errors, adding the 2MASS NIR bands tightens the bound on log(Z/Z⊙) and on τ_diff by about 7–8×. It does not tighten the bound on τ_bc, which stays at about 0.7 (in units of τ_bc) in all three filter sets. Adding the WISE MIR bands changes little further. This quantifies the information gain from multiwavelength coverage, and where it stops.">
 
 .. only:: html
 
@@ -2518,7 +2518,7 @@ Full-stack demonstrations: population forward modeling, gradient diagnostics, en
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Compute logarithmic sensitivities ∂(log F) / ∂(log θ) for each photometric band. Finite-difference methods (∂F/∂θ ≈ [F(θ+δ) − F(θ−δ)] / (2δ)) are slow and fragile; JAX autodiff computes exact sensitivities via one forward and reverse pass per parameter.">
+    <div class="sphx-glr-thumbcontainer" tooltip="Each parameter is differentiated in the units it is stored in. Mass and metallicity are already logarithms, so their sensitivities are per dex. Each column is normalized to its largest magnitude so the sign and the relative size across bands are visible.">
 
 .. only:: html
 
@@ -2535,7 +2535,7 @@ Full-stack demonstrations: population forward modeling, gradient diagnostics, en
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Recipes for common science cases">
+    <div class="sphx-glr-thumbcontainer" tooltip="Five curated recipes, each built on the bare-stellar SSP and evaluated at one draw from its prior. The curves show the rest-frame SED shape of each science case in nu L_nu, each normalized to its peak. Use tengri.list_recipes() for the full menu.">
 
 .. only:: html
 

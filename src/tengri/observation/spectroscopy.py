@@ -195,7 +195,9 @@ class Spectroscopy:
     17-100 % for a prism (R = 100), and 2-33 % in integrated line flux.
 
     **Other codes.** BAGPIPES resamples its model spectrum onto the observed
-    pixels with SpectRes, a flux-conserving bin integral. Prospector
+    pixels with SpectRes, a flux-conserving bin integral; with a resolution curve it first
+    resamples onto a grid oversampled by 4 per resolution FWHM, disperses there, and integrates
+    onto the pixels last. Prospector
     smooths the model on its own grid and then interpolates at the pixel
     wavelengths, a point sample. SpectRes: Carnall (2017), arXiv:1705.05165.
 

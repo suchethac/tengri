@@ -8,7 +8,7 @@ The first call of a JIT-compiled function compiles it, and that is the slowest c
 import tengri  # cache enabled at ~/.cache/tengri_jax_cache
 ```
 
-The cache is enabled on import. To check its size:
+The cache is enabled on import. Every compiled kernel is persisted (`min_compile_time_secs=0`), including the short eager primitives that `Fitter` construction dispatches one at a time, so a later process reads them instead of recompiling. To check its size:
 
 ```python
 import tengri
@@ -35,6 +35,8 @@ Or set the location from a notebook cell, before fitting:
 import tengri
 tengri.enable_persistent_cache("/scratch/jax_cache")
 ```
+
+Calling it again with the same directory is a no-op.
 
 The cache is held to 8 GiB: on import, tengri deletes the least recently used
 entries once the cache passes that size. Set a different budget, or `0` for no
@@ -107,7 +109,8 @@ model = SEDModel.build(ssp_data=ssp, observation=obs,
 Compiled functions are also kept in memory while a process runs. When you loop over many different model configurations, call `tengri.gc()` between iterations to release them.
 
 A fit keeps its compiled inference program for the next fit with the same model
-and method, so a catalog loop compiles once. Two context managers change that:
+and method, so a catalog loop compiles once, and peak memory stays at one inference body, never two.
+Two context managers change that:
 
 | Policy | How to select it | Effect |
 |---|---|---|
@@ -138,8 +141,8 @@ export TENGRI_LOG_COMPILES=1
 export TENGRI_COMPILE_LOG_PATH=/path/to/compile.log   # default ~/.cache/tengri_jax_cache/compile.log
 ```
 
-The log is off by default and adds no overhead when off.
+The log is off by default and adds no overhead when off. Events that complete in under 1.0 s are marked as cache hits (true hits are typically 0.1–0.5 s, cold compiles 5–30 s or more), so on fast hardware a slow load may be marked as a hit. Writes are thread-safe, timestamps are UTC ISO 8601, and the log grows without limit; clean it up as needed.
 
 ## Large shapes
 
-At very large shapes the first compile can take a very long time. For example, geoVI with N ≥ 8192 galaxies in one batch. Split the catalog into smaller batches to keep the compile time down.
+At very large shapes the first compile can take a very long time: MGVI with K = 1 and N ≥ 16384, or geoVI with K = 1 and N ≥ 8192 galaxies in one batch, is where XLA's optimizer goes from about 10 s to unbounded. Split the catalog into smaller batches to keep the compile time down.

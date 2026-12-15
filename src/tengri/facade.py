@@ -336,8 +336,8 @@ class Galaxy:
             quantities published in ``state.derived``.
 
             The two backends agree on the rest-frame SED at
-            ``rtol ≤ 5e-2`` for configurations of stellar + dust + IGM +
-            radio + X-ray components.
+            ``rtol ≤ 5e-2`` for the configurations the stellar migration covers (stellar + dust +
+            IGM + radio + X-ray).
 
         Returns
         -------
@@ -388,8 +388,9 @@ class Galaxy:
            Unlike :meth:`tengri.ForwardModel.fit`, which defaults to
            ``"vi"``, this facade defaults to ``"map"``: a point estimate with
            **no uncertainties**. That difference is deliberate: ``Galaxy`` is
-           the beginner-facing shortcut. If you want a posterior, pass
-           ``method="vi"``.
+           the beginner-facing shortcut, and ``"vi"`` costs ~100 s cold and
+           ~20 GB RSS at D=6-7, which is not a reasonable thing to do by
+           surprise. If you want a posterior, pass ``method="vi"``.
 
         Parameters
         ----------
@@ -398,7 +399,10 @@ class Galaxy:
             ``tengri.list_inference_methods()`` is the live list; "map",
             "vi", "vi_linear", "mcmc_nuts", "mcmc_raytrace", "mcmc_hmc",
             "mcmc_dynamic_hmc", "mcmc_adjusted_mclmc", "mcmc_ess", "nss"
-            among them.
+            among them. ``"mcmc_ghmc"`` and ``"mcmc_mclmc"`` are registered
+            ``tier="broken"``, and ``"vi_native"`` is not a method name: it
+            raises :class:`~tengri.config.exceptions.ParameterError`, which
+            lists every valid method.
         backend : str, optional
             Deprecated alias for ``method``. Passing it emits a
             :class:`DeprecationWarning`.
