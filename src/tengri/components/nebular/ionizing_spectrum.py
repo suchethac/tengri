@@ -29,6 +29,7 @@ table, and interpolate at inference time for rapid gradient evaluation.
 # and lets the JAX persistent cache actually hit on cold-start runs.
 import hashlib as _hashlib
 import os as _os
+import zipfile as _zipfile
 from collections.abc import Mapping
 from pathlib import Path as _Path
 from types import MappingProxyType
@@ -40,6 +41,7 @@ import numpy as np
 from tengri.components.lyc import LYMAN_LIMIT_AA, edge_trapezoid
 from tengri.components.nebular._constants import _C_AA, _H_PLANCK
 from tengri.config.exceptions import ConfigError
+from tengri.utils.atomic_io import atomic_path
 from tengri.utils.host_array import host_array
 from tengri.utils.physics_constants import L_SUN as _LSUN
 
@@ -209,7 +211,7 @@ def _load_ionspec_disk(key: tuple) -> dict | None:
                 "n_met": int(data["n_met"]),
                 "n_age": int(data["n_age"]),
             }
-    except (OSError, ValueError, KeyError):
+    except (OSError, ValueError, KeyError, EOFError, _zipfile.BadZipFile):
         # Corrupted file / permission issue → treat as miss
         return None
 
@@ -218,13 +220,14 @@ def _store_ionspec_disk(key: tuple, result: dict) -> None:
     """Persist an ionspec table to disk. Failures are silently swallowed."""
     try:
         path = _ionspec_disk_cache_dir() / f"{_fingerprint_hash(key)}.npz"
-        np.savez(
-            path,
-            ionspec_table=result["ionspec_table"],
-            logqion_table=result["logqion_table"],
-            n_met=np.asarray(result["n_met"]),
-            n_age=np.asarray(result["n_age"]),
-        )
+        with atomic_path(path) as tmp:
+            np.savez(
+                tmp,
+                ionspec_table=result["ionspec_table"],
+                logqion_table=result["logqion_table"],
+                n_met=np.asarray(result["n_met"]),
+                n_age=np.asarray(result["n_age"]),
+            )
     except OSError:
         pass
 
