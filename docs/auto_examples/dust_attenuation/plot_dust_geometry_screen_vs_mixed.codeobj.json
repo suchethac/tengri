@@ -35,15 +35,6 @@
    "name": "ndarray"
   }
  ],
- "a_eff_ref": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
-  }
- ],
  "a_eff_screen": [
   {
    "is_class": false,
@@ -54,15 +45,6 @@
   }
  ],
  "a_lambda_mixed": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
-  }
- ],
- "a_lambda_ref": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -96,15 +78,6 @@
    "module": "builtins",
    "module_short": "builtins",
    "name": "list"
-  }
- ],
- "a_v_ref": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "float"
   }
  ],
  "a_v_screen": [
@@ -1206,15 +1179,6 @@
    "module": "tengri",
    "module_short": "tengri",
    "name": "Prediction.rest_sed"
-  }
- ],
- "rv": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "float"
   }
  ],
  "sed_intrinsic": [

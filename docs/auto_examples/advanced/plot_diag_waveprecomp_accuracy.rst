@@ -21,15 +21,19 @@
 WavePrecomp photometric accuracy across redshift grids
 ======================================================
 
-The ``WavePrecomp`` approximation pre-integrates SSP × filter LUTs and
-interpolates photometry through a redshift table, trading exact calculations
-for speed. This diagnostic compares exact-wave-grid photometry against
-WavePrecomp variants at different ztable densities ``n_z``, showing how
-fractional errors decrease with finer redshift grids.
+The ``WavePrecomp`` approximation trades exact photometry for speed by
+interpolating through a redshift table. This diagnostic compares exact-wave-grid photometry against
+WavePrecomp variants at different ztable densities ``n_z``. The left panel shows the largest
+fractional error over the test redshifts for each ``n_z``, and the right panel the per-band error
+for the finest grid.
 
-Reference: ADR-0007 (precomputation architecture).
+Open issue: in the measured run the error does not fall monotonically with
+``n_z``. At z = 1 and 2 the errors at ``n_z`` = 100 and 400 are equal to about
+1e-4, and at z = 0.13 the ``n_z`` = 100 error is larger than at ``n_z`` = 50.
+The example reports what it measures and does not claim a convergence trend
+until this is understood.
 
-.. GENERATED FROM PYTHON SOURCE LINES 13-109
+.. GENERATED FROM PYTHON SOURCE LINES 17-113
 
 
 
@@ -39,8 +43,25 @@ Reference: ADR-0007 (precomputation architecture).
    :class: sphx-glr-single-img
 
 
+.. rst-class:: sphx-glr-script-out
+
+ .. code-block:: none
+
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.787 Gyr old at redshift 0. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.787 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.787 Gyr old at redshift 0. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.787 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.787 Gyr old at redshift 0. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.787 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.787 Gyr old at redshift 0. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.787 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
 
 
+
+
+
+
+|
 
 .. code-block:: Python
 
@@ -144,7 +165,7 @@ Reference: ADR-0007 (precomputation architecture).
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 33.566 seconds)
+   **Total running time of the script:** (0 minutes 49.598 seconds)
 
 
 .. _sphx_glr_download_auto_examples_advanced_plot_diag_waveprecomp_accuracy.py:

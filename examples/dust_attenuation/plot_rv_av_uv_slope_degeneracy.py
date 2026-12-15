@@ -5,9 +5,10 @@ Rv and Av degeneracy in UV slope: the Calzetti trap
 At fixed UV slope β_UV (the observable astronomers measure), many
 (R_V, A_V) pairs produce identical colors — this is a classical dust
 modeling pitfall. Shows β_UV as contours on the (R_V, A_V) grid
-for Cardelli MW attenuation. Standard reference points (SMC, LMC,
-Milky Way diffuse, Calzetti starburst) sit on different iso-β_UV contours,
-illustrating why dust-law assumptions strongly bias inferred properties.
+for Cardelli MW attenuation. Standard Cardelli reference points (SMC, LMC,
+Milky Way diffuse) sit on different iso-β_UV contours, illustrating why
+dust-law assumptions strongly bias inferred properties. A Calzetti
+starburst law is not on this grid and is not plotted.
 """
 
 import warnings
@@ -91,7 +92,8 @@ for i, av in enumerate(av_grid):
         p = dict(model.spec.sample(jax.random.PRNGKey(0)))
         out = model.predict(p)
         BETA_GRID[j, i] = _beta_uv(np.asarray(model.wavelengths), np.asarray(out.rest_sed()))
-REFS = [(1.0, 2.8, "SMC"), (1.0, 3.16, "LMC"), (1.0, 3.1, "MW (diffuse)"), (1.0, 4.05, "Calzetti")]
+# (A_V, R_V, label, text offset in R_V): offsets separate the LMC and MW labels
+REFS = [(1.0, 2.8, "SMC", -0.22), (1.0, 3.16, "LMC", 0.22), (1.0, 3.1, "MW (diffuse)", -0.1)]
 
 fig, ax = plt.subplots(figsize=(7.5, 5.0))
 
@@ -114,7 +116,7 @@ cbar = fig.colorbar(cf, ax=ax, pad=0.02)
 cbar.set_label(r"$\beta_{{\rm UV}}$ (Calzetti convention)")
 
 # Mark standard references
-for av, rv, label in REFS:
+for av, rv, label, dy in REFS:
     ax.plot(
         av,
         rv,
@@ -125,7 +127,16 @@ for av, rv, label in REFS:
         markeredgewidth=1.2,
         zorder=5,
     )
-    ax.text(av + 0.08, rv + 0.08, label, fontsize=9, color="black", fontweight="bold", zorder=5)
+    ax.annotate(
+        label,
+        xy=(av, rv),
+        xytext=(av + 0.12, rv + dy),
+        fontsize=9,
+        color="black",
+        fontweight="bold",
+        zorder=5,
+        arrowprops=dict(arrowstyle="-", color="0.3", lw=0.6),
+    )
 
 ax.set(
     xlabel=r"$A_V$ (extinction in V-band) [mag]",

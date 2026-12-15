@@ -83,7 +83,7 @@ References
     warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
 
     # ------------------------------------------------------------------- grid
-    wave = jnp.logspace(np.log10(0.5), np.log10(124.0), 1024)
+    wave = jnp.logspace(np.log10(0.124), np.log10(124.0), 1024)  # 0.1 to 100 keV
     E_keV = 12.398 / np.asarray(wave)
 
     L_BOL = 1e45  # erg/s — luminous local AGN
@@ -129,11 +129,11 @@ References
         )
 
     ax.set_xlim(0.5, 100)
-    ax.set_ylim(1e21, 1e25)
+    ax.set_ylim(3e23, 1e26)
     ax.set_xlabel("Energy [keV]")
     ax.set_ylabel(r"$L_\nu$ [erg s$^{-1}$ Hz$^{-1}$]")
     ax.axvspan(20.0, 50.0, alpha=0.10, color="C3")
-    ax.text(30.0, 1.5e21, "Compton hump", color="C3", fontsize=8, ha="center")
+    ax.text(30.0, 4e23, "Compton hump", color="C3", fontsize=8, ha="center")
     ax.text(
         0.04,
         0.96,
@@ -142,7 +142,7 @@ References
         va="top",
         fontsize=9,
     )
-    ax.legend(fontsize=8, frameon=False, loc="lower right")
+    ax.legend(fontsize=8, frameon=False, loc="lower left")
 
     # (b) Reflection albedo for different R
     ax = axes[1]

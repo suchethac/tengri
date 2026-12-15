@@ -17,6 +17,24 @@
    "name": "ndarray"
   }
  ],
+ "L_abs.max": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "builtin_function_or_method"
+  }
+ ],
+ "L_abs.min": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "builtin_function_or_method"
+  }
+ ],
  "L_ir": [
   {
    "is_class": false,
@@ -26,7 +44,25 @@
    "name": "ndarray"
   }
  ],
- "L_uv_ref": [
+ "L_ir.max": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "builtin_function_or_method"
+  }
+ ],
+ "L_ir.min": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "builtin_function_or_method"
+  }
+ ],
+ "L_stellar_ref": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -453,6 +489,15 @@
    "name": "Artist.tight_layout"
   }
  ],
+ "hi": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "float64"
+  }
+ ],
  "i": [
   {
    "is_class": false,
@@ -485,6 +530,15 @@
    "module": "jax.random",
    "module_short": "jax.random",
    "name": "PRNGKey"
+  }
+ ],
+ "lo": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "float64"
   }
  ],
  "model": [
@@ -604,6 +658,22 @@
    "name": "asarray"
   }
  ],
+ "np.ceil": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ufunc"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ceil"
+  }
+ ],
  "np.empty_like": [
   {
    "is_class": false,
@@ -620,6 +690,22 @@
    "name": "empty_like"
   }
  ],
+ "np.floor": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ufunc"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "floor"
+  }
+ ],
  "np.linspace": [
   {
    "is_class": false,
@@ -634,6 +720,22 @@
    "module": "numpy",
    "module_short": "numpy",
    "name": "linspace"
+  }
+ ],
+ "np.log10": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ufunc"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "log10"
   }
  ],
  "np.trapezoid": [
@@ -769,6 +871,29 @@
    "name": "Prediction.rest_sed"
   }
  ],
+ "out_ref.wave_rest": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri.forward.prediction",
+   "module_short": "tengri.forward.prediction",
+   "name": "Prediction.wave_rest"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri.forward",
+   "module_short": "tengri.forward",
+   "name": "Prediction.wave_rest"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri",
+   "module_short": "tengri",
+   "name": "Prediction.wave_rest"
+  }
+ ],
  "p": [
   {
    "is_class": false,
@@ -888,29 +1013,6 @@
    "name": "Parameters.sample"
   }
  ],
- "ref_model.wavelengths": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri.forward.sed_model",
-   "module_short": "tengri.forward.sed_model",
-   "name": "SEDModel.wavelengths"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri.forward",
-   "module_short": "tengri.forward",
-   "name": "SEDModel.wavelengths"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri",
-   "module_short": "tengri",
-   "name": "SEDModel.wavelengths"
-  }
- ],
  "sc": [
   {
    "is_class": false,
@@ -996,6 +1098,15 @@
    "module": "tengri",
    "module_short": "tengri",
    "name": "SSPData"
+  }
+ ],
+ "stellar_band": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
   }
  ],
  "tau": [
@@ -1141,15 +1252,6 @@
    "module": "tengri",
    "module_short": "tengri",
    "name": "load_ssp"
-  }
- ],
- "uv_band": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
   }
  ],
  "warnings.filterwarnings": [

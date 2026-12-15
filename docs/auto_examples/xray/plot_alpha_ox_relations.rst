@@ -21,7 +21,7 @@
 Three empirical alpha_OX-L_2500 prescriptions diverge at the quasar peak
 ==========================================================================
 
-The CIGALE-faithful corona derives the X-ray normalization from
+The X-ray corona normalization is derived from
 ``L_2500`` via the empirical alpha_OX-L_2500 correlation. tengri ships
 three published parametrizations:
 
@@ -32,8 +32,8 @@ three published parametrizations:
 The three agree at Seyfert luminosities and diverge by tenths of a dex
 at quasar L_2500. The left panel shows the alpha_OX(L_2500) curves; the
 right panel propagates the divergence into the X-ray spectrum at the
-upper end (L_bol = 1e46 erg/s, a luminous quasar), where the three
-predictions for the 2–10 keV luminosity differ by a factor of ~2.
+upper end (L_bol = 1e46 erg/s, a luminous quasar). The right panel prints
+the ratio of each 2–10 keV luminosity to the Just+07 value.
 
 References
 ----------
@@ -42,7 +42,7 @@ References
 - Lusso & Risaliti 2016, ApJ 819, 154.
 - Lusso & Risaliti 2017, A&A 602, A79.
 
-.. GENERATED FROM PYTHON SOURCE LINES 27-108
+.. GENERATED FROM PYTHON SOURCE LINES 27-136
 
 
 
@@ -112,11 +112,29 @@ References
     wavelength = jnp.logspace(np.log10(0.0124), np.log10(124.0), 512)
     wave_keV = 12.398 / np.asarray(wavelength)
 
+
+    def _band_luminosity(l_nu):
+        """2-10 keV luminosity [erg/s] from an L_nu [erg/s/Hz] spectrum on ``wavelength``."""
+        kev = 12.398 / np.asarray(wavelength)
+        nu = 2.998e18 / np.asarray(wavelength)
+        band = (kev >= 2.0) & (kev <= 10.0)
+        order = np.argsort(nu[band])
+        return float(np.trapezoid(np.asarray(l_nu)[band][order], nu[band][order]))
+
+
+    band_lum: dict[str, float] = {}
     for relation, label, color in RELATIONS:
         sed = np.asarray(
             xray_agn_corona(wavelength, l_2500_30deg_erg_hz=L_2500, alpha_ox_relation=relation)
         )
         ax_b.loglog(wave_keV, sed, color=color, lw=1.6, label=label)
+        band_lum[relation] = _band_luminosity(sed)
+
+    # Ratio of the 2-10 keV luminosity to the Just+07 prediction, printed on the panel.
+    ratio_lines = [
+        f"{label}: {band_lum[relation] / band_lum['just2007']:.2f}"
+        for relation, label, _color in RELATIONS[1:]
+    ]
 
     ax_b.axvspan(2.0, 10.0, alpha=0.10, color="C2")
     ax_b.text(4.0, 5.0e21, "hard band\n(2–10 keV)", fontsize=7, color="C2", ha="center")
@@ -127,12 +145,22 @@ References
         ylabel=r"$L_\nu$  [erg s$^{-1}$ Hz$^{-1}$]",
     )
     ax_b.text(
-        0.04,
-        0.95,
+        0.96,
+        0.97,
         rf"$L_{{\rm bol}} = 10^{{{int(np.log10(L_BOL))}}}$ erg/s",
         transform=ax_b.transAxes,
         va="top",
+        ha="right",
         fontsize=9,
+    )
+    ax_b.text(
+        0.96,
+        0.86,
+        "2–10 keV ratio to Just+07\n" + "\n".join(ratio_lines),
+        transform=ax_b.transAxes,
+        va="top",
+        ha="right",
+        fontsize=8,
     )
     ax_b.legend(frameon=False, fontsize=8, loc="lower right")
 

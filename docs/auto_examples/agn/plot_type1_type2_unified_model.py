@@ -50,7 +50,6 @@ warnings.filterwarnings("ignore", message=".*deprecated.*")
 C_AA_PER_S = 2.998e18
 
 # Load minimal SSP (constant star formation; AGN dominates).
-# Bare-stellar SSP required by Cue nebular backend (used in some recipes).
 ssp = tengri.load_ssp()
 
 # Shared model components (minimal star formation, no dust).
@@ -81,10 +80,7 @@ agn_type1 = {
     **BASE_AGN,
     "nlr": {"type": "none", "all_params": tengri.Fixed(tengri.DEFAULT)},
     "blr": {"type": "analytic", "all_params": tengri.Fixed(tengri.DEFAULT)},
-    # Inclination: cos(theta) = 1 (face-on). Baked in at build time, like the
-    # transition-figure models below, because a params-dict key the spec
-    # declared Fixed is refused at predict time. agn_cos_inc is undeclared in
-    # this build, so it takes the group's all_params: Fixed(DEFAULT).
+    # Inclination: cos(theta) = 1 (face-on).
     "cos_inc": 1.0,
 }
 model_type1 = tengri.SEDModel.build(ssp, agn=agn_type1, **COMMON)
@@ -99,8 +95,7 @@ agn_type2 = {
     **BASE_AGN,
     "nlr": {"type": "analytic", "all_params": tengri.Fixed(tengri.DEFAULT)},
     "blr": {"type": "none", "all_params": tengri.Fixed(tengri.DEFAULT)},
-    # Inclination: cos(theta) = 0 (edge-on). Baked in at build time; see
-    # agn_type1 above for why.
+    # Inclination: cos(theta) = 0 (edge-on).
     "cos_inc": 0.0,
 }
 model_type2 = tengri.SEDModel.build(ssp, agn=agn_type2, **COMMON)
@@ -152,7 +147,6 @@ for wl, _lbl in [(6563, r"[N II]"), (6583, r"H$\alpha$"), (5007, r"[O III]")]:
 
 # ============================================================================
 # Additional: Show the smooth transition from Type 1 → Type 2 via 3 angles
-# (portability from plot_agn_type12.py)
 # ============================================================================
 
 INCLINATIONS = (
@@ -208,7 +202,7 @@ ax_trans.set(
     ylabel=r"$\nu L_\nu$  [erg s$^{-1}$]",
     title="Inclination transition: Type 1 → Intermediate → Type 2",
 )
-ax_trans.legend(frameon=False, fontsize=9, loc="lower center")
+ax_trans.legend(frameon=False, fontsize=9, loc="lower right")
 fig2.tight_layout()
 plt.savefig("plot_type1_type2_unified_model_transition.png", dpi=150, bbox_inches="tight")
 

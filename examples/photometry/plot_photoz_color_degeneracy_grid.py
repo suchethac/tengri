@@ -4,8 +4,9 @@ Photo-z degeneracy in color–color space: low-z dusty vs high-z quiescent
 
 Two galaxies with very different star formation histories and dust can
 collide in color–color space, making photo-z ambiguous. Here, a young
-dusty star-forming galaxy at z≈0.5 and an old quiescent galaxy at z≈2
-follow nearly identical (u-g, g-r) tracks and intersect at a single point.
+dusty star-forming galaxy and an old quiescent galaxy, both tracked over
+z = 0.01 to 3.2, cross near (u-g, g-r) = (1.0, 0.5). The
+star marks the closest approach on the redshift grid.
 This shows why intermediate-wavelength photometry is essential for robust
 photo-z classification.
 """
@@ -26,15 +27,19 @@ warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
 obs = tengri.Observation(photometry=tengri.Photometry.from_names(["sdss_u", "sdss_g", "sdss_r"]))
 
 
-def _build_template(peak_lbt, width, tau_diff):
-    """Build a model at a given SFH and dust."""
+def _build_template(peak_lbt_frac, width, tau_diff):
+    """Build a model whose SFH peak is a fraction of the age of the universe at each z.
+
+    The fraction keeps the population physical at every redshift: a fixed lookback
+    time would place star formation before the Big Bang at high z.
+    """
     return tengri.SEDModel.build(
         tengri.load_ssp("fsps_prsc_miles_chabrier"),
         observation=obs,
         sfh={
             "type": "tsnorm",
             "all_params": tengri.Fixed(tengri.DEFAULT),
-            "peak_lbt_gyr": peak_lbt,
+            "peak_lbt_frac": peak_lbt_frac,
             "width_gyr": width,
         },
         dust_attenuation={
@@ -48,8 +53,8 @@ def _build_template(peak_lbt, width, tau_diff):
     )
 
 
-model_dust = _build_template(2.0, 2.0, 0.8)
-model_old = _build_template(10.5, 1.0, 0.05)
+model_dust = _build_template(0.15, 1.0, 0.8)
+model_old = _build_template(0.6, 0.5, 0.05)
 
 
 def _colors(model, params, z_grid):
@@ -71,8 +76,8 @@ ug_dust, gr_dust = _colors(model_dust, p_dust, z_grid)
 ug_old, gr_old = _colors(model_old, p_old, z_grid)
 
 fig, ax = plt.subplots(figsize=(6.5, 5.4))
-ax.plot(ug_dust, gr_dust, color="#d62728", lw=2.0, label="Dusty young (z∼0.5)", zorder=3)
-ax.plot(ug_old, gr_old, color="#1f77b4", lw=2.0, label="Old quiescent (z∼2)", zorder=3)
+ax.plot(ug_dust, gr_dust, color="#d62728", lw=2.0, label="Dusty young", zorder=3)
+ax.plot(ug_old, gr_old, color="#1f77b4", lw=2.0, label="Old quiescent", zorder=3)
 
 for z_m, color in [(0.5, "#d62728"), (2.0, "#1f77b4")]:
     idx = int(np.argmin(np.abs(z_grid - z_m)))
@@ -103,7 +108,7 @@ ax.scatter(
     ec="k",
     lw=1.2,
     zorder=10,
-    label=f"Collision at z≈{z_grid[i_int]:.2f}",
+    label=f"Closest approach at z≈{z_grid[i_int]:.2f}",
 )
 
 ax.set(

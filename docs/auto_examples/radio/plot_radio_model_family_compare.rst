@@ -25,22 +25,17 @@ The radio group is two independent choices — a star-forming block tied to the
 FIR-radio correlation, and an AGN block — so this compares them one at a time
 on the same galaxy (a constant-SFH galaxy with log total mass 10.5 at z = 0.05).
 
-(Left) The four star-forming blocks, with AGN radio off, normalized to
+(Left) The star-forming blocks, with AGN radio off, normalized to
 ``bell2003``. The ``bell2003_split`` curve is the AGNfitter-rX split and is not
-quoted. ``delvecchio2021`` is 0.88, 1.09 and 1.21 times ``bell2003`` at
-150 MHz, 1.4 GHz and 10 GHz. ``mccheyne2022`` is 0.78, 1.17 and 1.48 times it
-at the same frequencies. The two mass- and redshift-dependent calibrations sit
-below the fixed-q one at 150 MHz and above it at 1.4 GHz and 10 GHz. Their
-largest-to-smallest ratio across the three total-q blocks (``bell2003``,
-``delvecchio2021``, ``mccheyne2022``) is 29 % at 150 MHz, 17 % at 1.4 GHz and 49 % at
-10 GHz, so the spread is largest at the high-frequency end.
+quoted. ``delvecchio2021`` and ``mccheyne2022`` depend on mass and redshift, so
+they sit above and below the fixed-q ``bell2003`` curve at different frequencies.
+The script prints their ratios to ``bell2003`` at 150 MHz, 1.4 GHz and 10 GHz.
 
 (Right) The AGN blocks, on a radio-loud AGN (``loudness`` = 2) with ``bell2003``
-star formation. ``dpl`` bends: it is a broken double power law with an
-exponential synchrotron-aging cutoff. ``powerlaw`` keeps one slope. The two
-cross near 5 GHz, where their ratio is 1.00. Below that ``dpl`` is lower (0.16
-at 150 MHz, 0.55 at 1.4 GHz) and above it higher (1.30 at 10 GHz, 1.81 at
-100 GHz). The AGN block therefore changes the spectral shape, not only the
+star formation. ``dpl`` is a broken double power law with an exponential
+synchrotron-aging cutoff. ``powerlaw`` keeps one slope. The two curves cross
+near 5 GHz, and the script prints the crossing frequency and the ratio at
+several frequencies. The AGN block changes the spectral shape, not only the
 normalization.
 ``none`` is star-forming synchrotron alone.
 
@@ -50,7 +45,7 @@ the 2.0 used here is a radio-loud source; its prior runs to 4. Passing 100
 
 Reference: Bell+2003; Delvecchio+2021; McCheyne+2022 (q_IR calibrations).
 
-.. GENERATED FROM PYTHON SOURCE LINES 34-134
+.. GENERATED FROM PYTHON SOURCE LINES 29-159
 
 
 
@@ -64,10 +59,36 @@ Reference: Bell+2003; Delvecchio+2021; McCheyne+2022 (q_IR calibrations).
 
  .. code-block:: none
 
-    /tengri/src/tengri/forward/sed_model.py:12700: UserWarning: radio sf='delvecchio2021': the declared support reaches z down to 0.05 (calibrated from 0.1). The Delvecchio+2021 (Sect. 2) relation is held at the sample edge there and is not extrapolated, so q is constant beyond that edge.
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.090 Gyr old at redshift 0.05. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.090 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.090 Gyr old at redshift 0.05. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.090 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
+    /tengri/src/tengri/forward/sed_model.py:14771: UserWarning: radio sf='delvecchio2021': the declared support reaches z down to 0.05 (calibrated from 0.1). The Delvecchio+2021 (Sect. 2) relation is held at the sample edge there and is not extrapolated, so q is constant beyond that edge.
       _validate_radio_firrc_domain(spec)
-    /tengri/src/tengri/forward/sed_model.py:12700: UserWarning: radio sf='mccheyne2022': the declared support reaches log M* down to 10.24 (calibrated from 10.45). The McCheyne+2022 (Sect. 5.2) relation is held at the sample edge there and is not extrapolated, so q is constant beyond that edge.
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.090 Gyr old at redshift 0.05. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.090 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
+    /tengri/src/tengri/forward/sed_model.py:14771: UserWarning: radio sf='mccheyne2022': the declared support reaches log M* down to 10.24 (calibrated from 10.45). The McCheyne+2022 (Sect. 5.2) relation is held at the sample edge there and is not extrapolated, so q is constant beyond that edge.
       _validate_radio_firrc_domain(spec)
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.090 Gyr old at redshift 0.05. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.090 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
+    /tengri/src/tengri/parameters/parameters.py:1010: RecipeWarning: Composable AGN: the energy ledger does not close on the accretion power: the 'qsogen' disc is an empirical template on its own scale. The published log_L_agn_* pieces are each this recipe's own emission, and agn_ledger_closed is 0 (NAMING_CONTRACT 4c, 'Composable runner'). Choose agn_norm='conserving' with a disc and torus that are debited from agn_log_lbol for a closed ledger.
+      validate_block_recipe(
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.090 Gyr old at redshift 0.05. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.090 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
+    /tengri/src/tengri/parameters/parameters.py:1010: RecipeWarning: Composable AGN: the energy ledger does not close on the accretion power: the 'qsogen' disc is an empirical template on its own scale. The published log_L_agn_* pieces are each this recipe's own emission, and agn_ledger_closed is 0 (NAMING_CONTRACT 4c, 'Composable runner'). Choose agn_norm='conserving' with a disc and torus that are debited from agn_log_lbol for a closed ledger.
+      validate_block_recipe(
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.090 Gyr old at redshift 0.05. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.090 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
+    /tengri/src/tengri/parameters/parameters.py:1010: RecipeWarning: Composable AGN: the energy ledger does not close on the accretion power: the 'qsogen' disc is an empirical template on its own scale. The published log_L_agn_* pieces are each this recipe's own emission, and agn_ledger_closed is 0 (NAMING_CONTRACT 4c, 'Composable runner'). Choose agn_norm='conserving' with a disc and torus that are debited from agn_log_lbol for a closed ledger.
+      validate_block_recipe(
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.090 Gyr old at redshift 0.05. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.090 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
+    Star-forming blocks relative to bell2003 [GHz: 0.15, 1.4, 10]:
+      bell2003_split   0.92  1.00  1.00
+      delvecchio2021   1.00  1.10  1.14
+      mccheyne2022     0.85  1.28  1.60
+    AGN dpl over powerlaw: ratio 1 at 4.96 GHz
+      ratio at 0.15, 1.4, 10, 100 GHz: 0.16  0.55  1.30  1.81
 
 
 
@@ -105,9 +126,7 @@ Reference: Bell+2003; Delvecchio+2021; McCheyne+2022 (q_IR calibrations).
         "tau_diff": 1.0,
         "tau_bc": 1.5,
     }
-    # dale2014_cigale: this example enables the radio component, and plain
-    # dale2014 embeds its own SF radio continuum — the pair is refused at
-    # build as a double-count.
+    # dale2014_cigale is used because plain dale2014 already includes a star-formation radio continuum.
     DUST_EMISSION = {"type": "dale2014_cigale", "all_params": tengri.Fixed(tengri.DEFAULT)}
     AGN = {
         "type": "composable",
@@ -139,6 +158,8 @@ Reference: Bell+2003; Delvecchio+2021; McCheyne+2022 (q_IR calibrations).
 
 
     fig, (ax_sf, ax_agn) = plt.subplots(1, 2, figsize=(11.0, 4.2), sharey=True)
+    sf_curves: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+    agn_curves: dict[str, tuple[np.ndarray, np.ndarray]] = {}
 
     sf_blocks = [r["name"] for r in tengri.list_radio_blocks() if r["category"] == "sf"]
     sf_blocks = [b for b in sf_blocks if b != "none"]
@@ -153,6 +174,7 @@ Reference: Bell+2003; Delvecchio+2021; McCheyne+2022 (q_IR calibrations).
         )
         band = (nu > 0.05) & (nu < 100.0)
         ax_sf.loglog(nu[band], sed[band], color=color, lw=1.4, label=name)
+        sf_curves[name] = (nu, sed)
 
     agn_blocks = [r["name"] for r in tengri.list_radio_blocks() if r["category"] == "agn"]
     for name, color in zip(
@@ -168,6 +190,7 @@ Reference: Bell+2003; Delvecchio+2021; McCheyne+2022 (q_IR calibrations).
         )
         band = (nu > 0.05) & (nu < 100.0)
         ax_agn.loglog(nu[band], sed[band], color=color, lw=1.4, label=name)
+        agn_curves[name] = (nu, sed)
 
     for ax, label in ((ax_sf, "star-forming block"), (ax_agn, "AGN block")):
         ax.axvline(0.15, color="0.8", lw=0.4, ls=":")
@@ -176,13 +199,41 @@ Reference: Bell+2003; Delvecchio+2021; McCheyne+2022 (q_IR calibrations).
         ax.legend(frameon=False, fontsize=8, title=label, title_fontsize=8)
     ax_sf.set_ylabel(r"$L_\nu$ [erg s$^{-1}$ Hz$^{-1}$]")
 
+
+    def value_at(curve, freq_ghz):
+        """Linear-in-log interpolation of L_nu [erg/s/Hz] at ``freq_ghz``."""
+        nu, sed = curve
+        order = np.argsort(nu)
+        return float(np.interp(np.log10(freq_ghz), np.log10(nu[order]), sed[order]))
+
+
+    FREQS = (0.15, 1.4, 10.0)
+    print("Star-forming blocks relative to bell2003 [GHz: 0.15, 1.4, 10]:")
+    for name in ("bell2003_split", "delvecchio2021", "mccheyne2022"):
+        ratios = [value_at(sf_curves[name], f) / value_at(sf_curves["bell2003"], f) for f in FREQS]
+        print(f"  {name:16s} " + "  ".join(f"{r:.2f}" for r in ratios))
+
+    grid = np.logspace(-1.0, 2.0, 300)
+    dpl_over_pl = np.array(
+        [value_at(agn_curves["dpl"], f) / value_at(agn_curves["powerlaw"], f) for f in grid]
+    )
+    crossing = grid[np.argmin(np.abs(np.log10(dpl_over_pl)))]
+    print(f"AGN dpl over powerlaw: ratio 1 at {crossing:.2f} GHz")
+    print(
+        "  ratio at 0.15, 1.4, 10, 100 GHz: "
+        + "  ".join(
+            f"{value_at(agn_curves['dpl'], f) / value_at(agn_curves['powerlaw'], f):.2f}"
+            for f in (0.15, 1.4, 10.0, 100.0)
+        )
+    )
+
     fig.tight_layout()
     fig.savefig("plot_radio_model_family_compare.png", dpi=150, bbox_inches="tight")
 
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 55.323 seconds)
+   **Total running time of the script:** (0 minutes 4.313 seconds)
 
 
 .. _sphx_glr_download_auto_examples_radio_plot_radio_model_family_compare.py:

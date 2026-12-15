@@ -21,26 +21,21 @@
 Photometric color tracks vs redshift
 ========================================
 
-How does a galaxy's location in color–color space evolve with
-redshift? We compute SDSS ``g − r`` and ``r − z`` colors for two
-galaxy populations — a young star-forming and an old quiescent —
-across ``z = 0`` to ``3``, with arrows marking the integer redshift
-stops. This is the reference picture for photometric redshift
-classifiers and for stellar-template grids.
+How does a galaxy's location in color–color space evolve with redshift? We
+compute SDSS ``g − r`` and ``r − z`` colors for two galaxy populations, a
+young star-forming and an old quiescent one, across ``z = 0.05`` to ``2.5``.
+Markers show z = 0.1, 0.5, 1.0, 1.5 and 2.0 on each track.
 
 Useful intuition this figure makes obvious:
 
-- the 4000 Å break sweeps from the *u-g* baseline at ``z = 0``
-  into the *r-z* baseline by ``z ≳ 1.2``
+- for the quiescent track, g − r rises from about 1.0 at z = 0.1 to about 1.75
+  at z = 0.5, as the 4000 Å break crosses the g band
+- the star-forming track does not move monotonically: its color-redshift path
+  loops, so a single color pair can correspond to more than one redshift
+- at z ≲ 0.5 the two populations occupy well-separated regions of this plane,
+  which is what photometric-redshift classifiers exploit
 
-- the star-forming and quiescent tracks separate most at low z,
-  then converge at high z as the break leaves all visible bands
-
-- the visible-band colors alone cannot distinguish a dusty
-  z = 0.5 SF galaxy from an unobscured z = 3 LBG (the LBG dropout
-  degeneracy demonstrated in workflows/plot_workflow_photoz_degeneracy)
-
-.. GENERATED FROM PYTHON SOURCE LINES 25-113
+.. GENERATED FROM PYTHON SOURCE LINES 20-108
 
 
 
@@ -50,8 +45,23 @@ Useful intuition this figure makes obvious:
    :class: sphx-glr-single-img
 
 
+.. rst-class:: sphx-glr-script-out
+
+ .. code-block:: none
+
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
+    /tengri/src/tengri/forward/sed_model.py:14763: FreeRedshiftOnsetCeilingWarning: redshift is free over [0.001, 3.5], spanning cosmic ages 13.77 down to 1.799 Gyr. The following Fixed absolute Gyr onset(s) exceed 1.799 Gyr, the age of the universe at the redshift range's upper end: sfh_tsnorm_peak_lbt_gyr = 9 Gyr. A draw near redshift 3.5 places star formation before the Big Bang; the forward model truncates it and still conserves the requested formed mass (#2521), so the fit runs and reports no error there. Narrow the redshift prior, or give the onset as a fraction of age(z) (the *_frac name), which cannot exceed age(z).
+      spec = parse_groups(ssp_data=ssp_data, **groups)
 
 
+
+
+
+
+|
 
 .. code-block:: Python
 
@@ -143,6 +153,11 @@ Useful intuition this figure makes obvious:
 
     fig.tight_layout()
     plt.savefig("plot_color_tracks_redshift.png", dpi=150, bbox_inches="tight")
+
+
+.. rst-class:: sphx-glr-timing
+
+   **Total running time of the script:** (0 minutes 3.382 seconds)
 
 
 .. _sphx_glr_download_auto_examples_photometry_plot_color_tracks_redshift.py:

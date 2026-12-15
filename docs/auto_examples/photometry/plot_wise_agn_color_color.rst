@@ -39,11 +39,12 @@ This gallery:
    - Fixed SFH shape (DPL) and redshift (z = 0.1)
    - Fixed dust temperature (35 K, cool)
 
-2. Builds ~10 hot-dust-emission models (AGN proxy) with:
+2. Builds ~10 hot-dust models as a proxy for AGN emission. No AGN component is
+   included; these are dust-only modified blackbodies with:
 
-   - Suppressed stellar emission (log_sfr = −2)
-   - Variable dust temperature (60–100 K, hotter than SF)
-   - Variable opacity to mimic AGN-heated torus
+   - Strongly quenched stellar history (tau = 0.05 Gyr)
+   - Dust temperature rising from 60 to 105 K across the sample
+   - Increasing dust opacity
 
 3. Computes observed-frame photometry in WISE W1, W2, W3 at z=0.1
 
@@ -58,7 +59,7 @@ References
 .. [2] Wright, E. L., Eisenhardt, P. R. M., Mainzer, A. K., et al., 2010,
        AJ, 140, 1868. "The Wide-field Infrared Survey Explorer (WISE)"
 
-.. GENERATED FROM PYTHON SOURCE LINES 43-275
+.. GENERATED FROM PYTHON SOURCE LINES 44-267
 
 
 
@@ -68,8 +69,19 @@ References
    :class: sphx-glr-single-img
 
 
+.. rst-class:: sphx-glr-script-out
+
+ .. code-block:: none
+
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
 
 
+
+
+
+
+|
 
 .. code-block:: Python
 
@@ -106,11 +118,10 @@ References
     key_sf = jax.random.PRNGKey(42)
     keys_sf = jax.random.split(key_sf, n_sf)
 
-    # Priors for SF parameters (sampled from physical ranges, not fixed)
+    # Dust opacities drawn uniformly over their ranges (diffuse and birth-cloud)
     np.random.seed(42)
-    tau_diff_samples = np.random.uniform(0.0, 2.0, n_sf)  # Diffuse dust opacity
-    tau_bc_samples = np.random.uniform(0.1, 1.5, n_sf)  # Birth-cloud dust opacity
-    peak_lbt_gyr_samples = np.random.uniform(1.0, 10.0, n_sf)  # Age of peak SFR
+    tau_diff_samples = np.random.uniform(0.0, 2.0, n_sf)
+    tau_bc_samples = np.random.uniform(0.1, 1.5, n_sf)
 
     # Fixed parameters for all SF galaxies
     z_gal = 0.1
@@ -153,7 +164,7 @@ References
             redshift=tengri.Fixed(z_gal),
         )
 
-        # Sample free parameters (just sfh_dpl_peak_lbt_gyr if it's free; here all fixed)
+        # Sample parameters from the spec.
         p = dict(model.spec.sample(keys_sf[i]))
 
         # Predict observed-frame photometry
@@ -161,14 +172,11 @@ References
         # shape: (3,) for W1, W2, W3 in erg/s/cm^2/Hz
 
         # Convert to Vega magnitudes
-        # F_nu_to_vega_mag expects single filter name; call three times
         w1_flux = np.asarray(phot[0])
         w2_flux = np.asarray(phot[1])
         w3_flux = np.asarray(phot[2])
 
         # Vega zeropoint magnitudes (WISE system)
-        # These are standard WISE Vega magnitudes;
-        # flux → mag via F_ν comparison to Vega zeropoints
         vega_f0_w1 = 309.540e-23  # erg/s/cm^2/Hz (WISE W1 Vega zeropoint)
         vega_f0_w2 = 171.787e-23  # erg/s/cm^2/Hz (WISE W2 Vega zeropoint)
         vega_f0_w3 = 31.674e-23  # erg/s/cm^2/Hz (WISE W3 Vega zeropoint)
@@ -194,19 +202,15 @@ References
     key_agn = jax.random.PRNGKey(123)
     keys_agn = jax.random.split(key_agn, n_agn)
 
-    # Priors for AGN bolometric luminosity
-    log_lbol_agn = np.linspace(11.0, 13.0, n_agn)
-
     agn_colors_w1_w2 = []
     agn_colors_w2_w3 = []
 
     for i in range(n_agn):
-        # Build AGN-dominated model: suppressed stellar emission, hot dust (torus-like)
-        # Mimics AGN-heated torus without explicit AGN component
+        # Hot-dust proxy: quenched stellar population and a warm dust component (no AGN)
         sfh_config = {
             "type": "dpl",
             "all_params": tengri.Fixed(tengri.DEFAULT),
-            "log_total_mass": 10.0,  # Very suppressed SFR (~0.01 M_sun/yr; minimal stellar)
+            "log_total_mass": 10.0,
             "alpha": 1.0,
             "beta": 1.0,
             "tau_gyr": 0.05,  # Quickly quenched
@@ -235,7 +239,6 @@ References
             redshift=tengri.Fixed(z_gal),
         )
 
-        # Sample parameters
         p = dict(model.spec.sample(keys_agn[i]))
 
         # Predict observed-frame photometry
@@ -287,13 +290,13 @@ References
         marker="s",
         edgecolors="0.3",
         linewidths=0.8,
-        label=f"AGN (n={n_agn})",
+        label=f"Hot-dust proxy, no AGN (n={n_agn})",
         zorder=3,
     )
 
     # Stern+2012 AGN wedge: W1−W2 > 0.8 (vertical line at x=0.8)
     ax.axvline(x=0.8, color="darkgreen", linestyle="--", lw=2.0, label="Stern+2012 wedge (W1–W2=0.8)")
-    ax.fill_betweenx([-2, 4], 0.8, 3.0, alpha=0.1, color="green", label="AGN region")
+    ax.fill_betweenx([-2, 4], 0.8, 3.0, alpha=0.1, color="green", label="Stern+2012 AGN region")
 
     # Labels and styling
     ax.set_xlabel(r"$W1 - W2$ [mag]", fontsize=12)
@@ -309,7 +312,7 @@ References
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 2.555 seconds)
+   **Total running time of the script:** (0 minutes 3.576 seconds)
 
 
 .. _sphx_glr_download_auto_examples_photometry_plot_wise_agn_color_color.py:

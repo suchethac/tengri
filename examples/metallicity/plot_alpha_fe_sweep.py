@@ -1,15 +1,17 @@
 """
-Alpha-element enhancement suppresses iron absorption features
-=============================================================
+Sweeping [α/Fe] through the model: a synthetic-grid plumbing check
+===================================================================
 
 The [α/Fe] abundance ratio encodes the chemical enrichment history: rapid
 enrichment by core-collapse supernovae before Type Ia SNe begin leads to high
-[α/Fe]. In the SED, enhanced alpha-elements suppress iron absorption lines in
-the optical (especially around 4000–5000 Å) because the higher abundance of
-alpha elements shifts the line-blanketing opacity. We sweep [α/Fe] on a quiescent
-passively evolving galaxy where iron features dominate the continuum absorption.
+[α/Fe]. Alpha-element enhancement changes the absorption-line strengths in the
+optical (Thomas et al. 2003, MNRAS, 339, 897).
 
-Reference: Thomas et al. 2003, MNRAS, 339, 897 (alpha-element effects).
+No [α/Fe]-resolved stellar library ships with tengri, so this example uses a
+SYNTHETIC grid: an invented Mg b-like trough whose depth is set by hand, not by
+any stellar population model. The figure shows that ``met_alpha_fe`` runs through
+the SED model and selects the grid. It makes no claim about the physical size or
+sign of the alpha-element effect.
 """
 
 import os
@@ -32,11 +34,8 @@ from tengri.utils.physics_constants import LOG10_ZSUN
 setup_style()
 warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
 
-# A [alpha/Fe] axis exists only on an alpha-enhanced (4-D) grid, and every
-# shipped 3-D grid refuses a non-zero met_alpha_fe. This synthetic grid stands
-# in for one: a Mg b-like absorption trough that deepens with [alpha/Fe], on the
-# five [alpha/Fe] nodes of the hosted _afe grids. It is for illustration, not a
-# stellar population model.
+# Synthetic [alpha/Fe] grid for illustration: a Mg b-like trough that deepens with [alpha/Fe].
+# It is not a stellar population model.
 ALPHA_NODES = np.array([-0.2, 0.0, 0.2, 0.4, 0.6])
 wave = jnp.linspace(3000.0, 10000.0, 600)
 ages = jnp.linspace(-1.0, 1.14, 40)
@@ -74,10 +73,7 @@ model = tengri.SEDModel.build(
         "tau_bc": 0.0,
         "tau_diff": 0.1,
     },
-    # ``met_alpha_fe`` is swept below, so it must be free. A params-dict key the
-    # spec declared Fixed is refused. An undeclared ``met=`` group defaults the
-    # whole group to ``Fixed(DEFAULT)``.
-    # Bounds exactly cover the sweep and match the grid-supported range.
+    # met_alpha_fe is swept below, so it is declared free. Bounds cover the grid-supported range.
     met={"alpha_fe": tengri.Uniform(-0.2, 0.6)},
     redshift=tengri.Fixed(0.05),
 )
@@ -97,6 +93,7 @@ for met_alpha_fe in met_alpha_fe_values:
     ax.loglog(wave, nu_l_nu, color=cmap(norm(met_alpha_fe)), lw=1.4)
 
 ax.set_xlim(3000, 1e4)
+ax.set_title("synthetic [α/Fe] grid (not a stellar population model)", fontsize=9)
 ax.set_xlabel(r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]")
 ax.set_ylabel(r"$\nu L_\nu$  [erg s$^{-1}$]")
 

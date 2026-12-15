@@ -20,13 +20,15 @@
 
 Register and use a custom photometric filter
 ==============================================
-
 Build a FilterCurve from a Gaussian transmission profile and combine it
 with standard filters. The Photometry object merges them, then SEDModel
-predicts photometry on all bands at once — custom filters compose naturally
+predicts photometry on all bands at once. Custom filters compose naturally
 with the standard library.
 
-.. GENERATED FROM PYTHON SOURCE LINES 10-105
+The model SED is shown in the observed frame as flux density, the same
+quantity as the photometry points.
+
+.. GENERATED FROM PYTHON SOURCE LINES 12-109
 
 
 
@@ -48,6 +50,7 @@ with the standard library.
 
     import warnings
 
+    import jax
     import jax.numpy as jnp
     import matplotlib.pyplot as plt
     import numpy as np
@@ -59,6 +62,7 @@ with the standard library.
     setup_style()
     warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
 
+    REDSHIFT = 0.05
     ssp = tengri.load_ssp()
 
     # Build a synthetic Gaussian filter at 2 μm (20000 Å with 2000 Å FWHM)
@@ -67,7 +71,6 @@ with the standard library.
     sigma = fwhm / (2 * np.sqrt(2 * np.log(2)))
     wave_grid = np.linspace(wave_center - 5 * sigma, wave_center + 5 * sigma, 200)
     trans_curve = np.exp(-0.5 * ((wave_grid - wave_center) / sigma) ** 2)
-
     custom_filter = FilterCurve(
         wave=jnp.array(wave_grid), trans=jnp.array(trans_curve), name="custom_2um"
     )
@@ -100,41 +103,42 @@ with the standard library.
             "tau_diff": 0.2,
             "slope": -0.7,
         },
-        redshift=tengri.Fixed(0.05),
+        redshift=tengri.Fixed(REDSHIFT),
     )
 
-    # Predict SED and photometry
-    params = dict(model.spec.sample(tengri.jax.random.PRNGKey(0)))
-    sed_result = model.predict(params)
-    phot_flux = np.array(model.predict_photometry(params))
+    # Predict photometry (F_nu, erg/s/cm^2/Hz) and the observed-frame model SED
+    params = dict(model.spec.sample(jax.random.PRNGKey(0)))
+    pred = model.predict(params)
+    phot_fnu = np.asarray(pred.photometry())
     phot_wave = np.array([float(jnp.mean(w)) for w in phot.filter_waves])
 
-    # Plot: SED with photometry and filter responses
+    # obs_sed is L_nu on the observed grid. Dimming to F_nu uses (1+z)/(4 pi d_L^2).
+    wave_obs = np.geomspace(2e3, 3e4, 600)
+    d_l_cm = float(tengri.cosmology.luminosity_distance(REDSHIFT))
+    model_fnu = np.asarray(pred.obs_sed(wave_obs)) * (1.0 + REDSHIFT) / (4.0 * np.pi * d_l_cm**2)
+
+    # Flux density in microjansky: 1 μJy = 1e-29 erg/s/cm^2/Hz
+    UJY = 1e29
+
     fig, (ax_sed, ax_filters) = plt.subplots(
         2, 1, figsize=(8.0, 5.5), sharex=False, gridspec_kw={"height_ratios": [2, 1], "hspace": 0.35}
     )
 
-    # Top: SED + photometric points
-    wave_rest = np.asarray(model.wavelengths)
-    sed_rest = np.asarray(sed_result.rest_sed())
-    ax_sed.loglog(wave_rest, sed_rest, color="C0", lw=1.4, label="Model SED (rest-frame)")
-    ax_sed.plot(phot_wave, phot_flux, "o", color="C3", ms=7, label="Photometry", zorder=10)
-    ax_sed.set_ylabel(r"$\nu L_\nu$ [erg s$^{-1}$]")
-    ax_sed.legend(frameon=False, fontsize=8, loc="lower right")
-    ax_sed.set_xlim(1e3, 1e5)
+    ax_sed.loglog(wave_obs, model_fnu * UJY, color="C0", lw=1.4, label="Model (IGM included)")
+    ax_sed.plot(phot_wave, phot_fnu * UJY, "o", color="C3", ms=7, label="Photometry", zorder=10)
+    ax_sed.set_ylabel(r"$F_\nu$ [μJy]")
+    ax_sed.set_xlim(2e3, 3e4)
+    ax_sed.legend(frameon=False, fontsize=8, loc="upper left")
 
-    # Bottom: Filter transmission curves
     colors = plt.cm.viridis(np.linspace(0, 1, len(phot.names)))
     for i, (fname, wave_filt, trans_filt) in enumerate(
         zip(phot.names, phot.filter_waves, phot.filter_trans)
     ):
         ax_filters.plot(wave_filt, trans_filt, color=colors[i], lw=1.4, label=fname)
-
     ax_filters.set_xlabel(r"Observed wavelength [Å]")
     ax_filters.set_ylabel("Transmission")
     ax_filters.legend(frameon=False, ncol=2, fontsize=7)
     ax_filters.set_xlim(2e3, 2.5e4)
-
     plt.savefig("plot_recipe_custom_filter.png", dpi=150, bbox_inches="tight")
 
 

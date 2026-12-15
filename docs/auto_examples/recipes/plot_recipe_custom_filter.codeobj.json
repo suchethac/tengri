@@ -29,6 +29,24 @@
    "name": "FilterCurve"
   }
  ],
+ "REDSHIFT": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
+  }
+ ],
+ "UJY": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
+  }
+ ],
  "all_filters": [
   {
    "is_class": false,
@@ -705,6 +723,15 @@
    "name": "FilterCurve"
   }
  ],
+ "d_l_cm": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
+  }
+ ],
  "fig": [
   {
    "is_class": false,
@@ -746,6 +773,22 @@
    "module": "builtins",
    "module_short": "builtins",
    "name": "int"
+  }
+ ],
+ "jax.random.PRNGKey": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "function"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "jax.random",
+   "module_short": "jax.random",
+   "name": "PRNGKey"
   }
  ],
  "jnp.array": [
@@ -826,29 +869,6 @@
    "name": "SEDModel.predict"
   }
  ],
- "model.predict_photometry": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri.forward.sed_model",
-   "module_short": "tengri.forward.sed_model",
-   "name": "SEDModel.predict_photometry"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri.forward",
-   "module_short": "tengri.forward",
-   "name": "SEDModel.predict_photometry"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri",
-   "module_short": "tengri",
-   "name": "SEDModel.predict_photometry"
-  }
- ],
  "model.spec.sample": [
   {
    "is_class": false,
@@ -872,27 +892,13 @@
    "name": "Parameters.sample"
   }
  ],
- "model.wavelengths": [
+ "model_fnu": [
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "tengri.forward.sed_model",
-   "module_short": "tengri.forward.sed_model",
-   "name": "SEDModel.wavelengths"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri.forward",
-   "module_short": "tengri.forward",
-   "name": "SEDModel.wavelengths"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri",
-   "module_short": "tengri",
-   "name": "SEDModel.wavelengths"
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
   }
  ],
  "np.array": [
@@ -943,6 +949,22 @@
    "name": "exp"
   }
  ],
+ "np.geomspace": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "_ArrayFunctionDispatcher"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "geomspace"
+  }
+ ],
  "np.linspace": [
   {
    "is_class": false,
@@ -973,6 +995,22 @@
    "module": "numpy",
    "module_short": "numpy",
    "name": "log"
+  }
+ ],
+ "np.pi": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "pi"
   }
  ],
  "np.sqrt": [
@@ -1089,7 +1127,7 @@
    "name": "tuple"
   }
  ],
- "phot_flux": [
+ "phot_fnu": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -1162,6 +1200,75 @@
    "name": "subplots"
   }
  ],
+ "pred": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri.forward.prediction",
+   "module_short": "tengri.forward.prediction",
+   "name": "Prediction"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri.forward",
+   "module_short": "tengri.forward",
+   "name": "Prediction"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri",
+   "module_short": "tengri",
+   "name": "Prediction"
+  }
+ ],
+ "pred.obs_sed": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri.forward.prediction",
+   "module_short": "tengri.forward.prediction",
+   "name": "Prediction.obs_sed"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri.forward",
+   "module_short": "tengri.forward",
+   "name": "Prediction.obs_sed"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri",
+   "module_short": "tengri",
+   "name": "Prediction.obs_sed"
+  }
+ ],
+ "pred.photometry": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri.forward.prediction",
+   "module_short": "tengri.forward.prediction",
+   "name": "Prediction.photometry"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri.forward",
+   "module_short": "tengri.forward",
+   "name": "Prediction.photometry"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri",
+   "module_short": "tengri",
+   "name": "Prediction.photometry"
+  }
+ ],
  "sdss_phot": [
   {
    "is_class": false,
@@ -1201,61 +1308,6 @@
    "module": "builtins",
    "module_short": "builtins",
    "name": "tuple"
-  }
- ],
- "sed_rest": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
-  }
- ],
- "sed_result": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri.forward.prediction",
-   "module_short": "tengri.forward.prediction",
-   "name": "Prediction"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri.forward",
-   "module_short": "tengri.forward",
-   "name": "Prediction"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri",
-   "module_short": "tengri",
-   "name": "Prediction"
-  }
- ],
- "sed_result.rest_sed": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri.forward.prediction",
-   "module_short": "tengri.forward.prediction",
-   "name": "Prediction.rest_sed"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri.forward",
-   "module_short": "tengri.forward",
-   "name": "Prediction.rest_sed"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri",
-   "module_short": "tengri",
-   "name": "Prediction.rest_sed"
   }
  ],
  "setup_style": [
@@ -1507,7 +1559,7 @@
    "name": "build"
   }
  ],
- "tengri.jax.random.PRNGKey": [
+ "tengri.cosmology.luminosity_distance": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -1518,9 +1570,9 @@
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "tengri.jax.random",
-   "module_short": "tengri.jax.random",
-   "name": "PRNGKey"
+   "module": "tengri.cosmology",
+   "module_short": "tengri.cosmology",
+   "name": "luminosity_distance"
   }
  ],
  "tengri.load_ssp": [
@@ -1614,7 +1666,7 @@
    "name": "ndarray"
   }
  ],
- "wave_rest": [
+ "wave_obs": [
   {
    "is_class": false,
    "is_explicit": false,

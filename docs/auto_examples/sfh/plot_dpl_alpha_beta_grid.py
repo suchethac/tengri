@@ -34,6 +34,8 @@ ssp = tengri.load_ssp()
 alphas = [0.5, 1.5, 3.0]
 betas = [0.5, 1.5, 3.0]
 
+C_AA_PER_S = 2.998e18
+
 fig, axes = plt.subplots(3, 3, figsize=(12, 10))
 
 baseline = dict(
@@ -73,7 +75,7 @@ for i, beta in enumerate(betas):
 
         out = model.predict(params_eval)
         wave = np.asarray(model.wavelengths)
-        sed = np.asarray(out.rest_sed())
+        sed = C_AA_PER_S / wave * np.asarray(out.rest_sed())  # nu L_nu [erg/s]
 
         # Optical region
         mask = (wave > 4000) & (wave < 8000)
@@ -108,16 +110,16 @@ for i, beta in enumerate(betas):
             bbox=dict(boxstyle="round", facecolor="white", alpha=0.85),
         )
 
+        ax.set_yscale("log")
         ax.set_ylim(y_min * 0.9, y_max * 1.1)
-        ax.set_xlabel(r"Wavelength [$\AA$]", fontsize=9)
-        ax.set_ylabel(r"$L_\nu$ [erg/s/Hz]", fontsize=9)
+        ax.set_xlabel(r"Rest-frame wavelength [$\AA$]", fontsize=9)
+        ax.set_ylabel(r"$\nu L_\nu$ [erg/s]", fontsize=9)
         ax.grid(True, alpha=0.2)
         ax.tick_params(labelsize=8)
 
 fig.tight_layout()
 
 # --- Add bottom panels: α and β 1D sweeps in SED space ---
-C_AA_PER_S = 2.998e18
 
 # Panel α sweep (fixed β)
 model_alpha = tengri.SEDModel.build(

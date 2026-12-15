@@ -27,9 +27,11 @@ from z = 2 to z = 7, the IGM becomes progressively opaque at wavelengths
 shortward of Lyα (the "blue wing"), due to cumulative Lyman-series absorption
 from neutral hydrogen in the intergalactic medium.
 
-a young star-forming galaxy SED with strong Lyα emission,
-redshifted and IGM-attenuated across five epochs. The characteristic signatures
-are:
+A young star-forming galaxy SED, with its nebular Lyα emission from the wNE
+SSP, is attenuated by the IGM at five redshifts. Each curve is the intrinsic
+peak-normalized spectrum multiplied by the IGM transmission, so the Lyα peak
+drops with redshift and the blue wing is seen on a log scale. The
+characteristic signatures are:
 
 - Rest-frame Lyα sits at 1216 Å; in the observer frame it moves to
   (1+z) × 1216 Å
@@ -52,7 +54,7 @@ References:
 - Inoue, A. T., Iwata, I., Deharveng, J. M., et al. 2014, MNRAS, 442, 1805
   (modern IGM prescription used here)
 
-.. GENERATED FROM PYTHON SOURCE LINES 37-180
+.. GENERATED FROM PYTHON SOURCE LINES 39-182
 
 
 
@@ -66,16 +68,8 @@ References:
 
  .. code-block:: none
 
-    /tengri/src/tengri/forward/orchestrator.py:951: SFHBeforeBigBangWarning: Star formation history forms 100% of its stellar mass before the Big Bang at z=2.00 (cosmic age 3.29 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
-      state = component.apply(state, sliced, ssp_data=ssp_data, template_data=template_data)
-    /tengri/src/tengri/forward/orchestrator.py:951: SFHBeforeBigBangWarning: Star formation history forms 100% of its stellar mass before the Big Bang at z=4.00 (cosmic age 1.54 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
-      state = component.apply(state, sliced, ssp_data=ssp_data, template_data=template_data)
-    /tengri/src/tengri/forward/orchestrator.py:951: SFHBeforeBigBangWarning: Star formation history forms 100% of its stellar mass before the Big Bang at z=5.00 (cosmic age 1.18 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
-      state = component.apply(state, sliced, ssp_data=ssp_data, template_data=template_data)
-    /tengri/src/tengri/forward/orchestrator.py:951: SFHBeforeBigBangWarning: Star formation history forms 100% of its stellar mass before the Big Bang at z=6.00 (cosmic age 0.93 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
-      state = component.apply(state, sliced, ssp_data=ssp_data, template_data=template_data)
-    /tengri/src/tengri/forward/orchestrator.py:951: SFHBeforeBigBangWarning: Star formation history forms 100% of its stellar mass before the Big Bang at z=7.00 (cosmic age 0.76 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
-      state = component.apply(state, sliced, ssp_data=ssp_data, template_data=template_data)
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
 
 
 
@@ -112,9 +106,8 @@ References:
     REDSHIFTS = [2.0, 4.0, 5.0, 6.0, 7.0]
     COLORS = plt.cm.viridis(np.linspace(0.1, 0.85, len(REDSHIFTS)))
 
-    # Model configuration: young star-forming galaxy
-    # Uses the stellar continuum from a young SSP to approximate strong Lyα emission
-    # (typical in star-forming galaxies at z > 2)
+    # Model configuration: young star-forming galaxy. The default SSP carries the
+    # nebular Lyα line (wNE library), which is the emission feature shown here.
     SFH = {
         "type": "dpl",
         "all_params": tengri.Fixed(tengri.DEFAULT),
@@ -159,7 +152,7 @@ References:
 
         # Get rest-frame SED
         out = model.predict(params)
-        wave_rest_out = np.asarray(model.wavelengths)
+        wave_rest_out = np.asarray(out.wave_rest)
         sed_rest = np.asarray(out.rest_sed())
 
         # Interpolate to our wavelength grid for cleaner visualization
@@ -175,9 +168,9 @@ References:
         # Note: IGM operates on F_lambda, and attenuation is wavelength-dependent
         sed_attenuated = sed_interp * igm_trans
 
-        # Normalize for visual clarity (allows comparison of profile shapes)
-        i_peak = np.argmax(sed_attenuated)
-        sed_norm = sed_attenuated / sed_attenuated[i_peak]
+        # Normalize to the intrinsic peak at this redshift, so that the IGM
+        # attenuation of the line, and the blue wing, are read off directly.
+        sed_norm = sed_attenuated / np.max(sed_interp)
 
         # Plot rest-frame wavelength vs normalized flux
         ax.plot(
@@ -193,7 +186,7 @@ References:
     ax.axvline(LYMAN_ALPHA_REST, color="red", ls="--", lw=1.5, alpha=0.5, zorder=2)
     ax.text(
         LYMAN_ALPHA_REST + 2,
-        0.95,
+        0.5,
         "Lyα (rest)",
         rotation=0,
         fontsize=9,
@@ -206,7 +199,7 @@ References:
     ax.axvspan(1100, LYMAN_ALPHA_REST, alpha=0.08, color="blue", zorder=1)
     ax.text(
         1150,
-        0.1,
+        3e-3,
         "Blue wing\n(IGM absorption)",
         fontsize=8,
         ha="center",
@@ -220,15 +213,21 @@ References:
     # Formatting
     ax.set(
         xlim=(1100, 1300),
-        ylim=(0, 1.1),
+        yscale="log",
+        ylim=(1e-3, 2.0),
         xlabel=r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]",
-        ylabel=r"Normalized flux (relative to peak)",
+        ylabel=r"$L_\nu$ / peak intrinsic $L_\nu$ (with IGM)",
     )
-    ax.legend(frameon=False, fontsize=9, loc="upper right")
+    ax.legend(frameon=False, fontsize=9, loc="upper left")
     ax.grid(True, alpha=0.3, which="major")
 
     fig.tight_layout()
     plt.savefig("plot_lyman_alpha_igm_attenuation.png", dpi=150, bbox_inches="tight")
+
+
+.. rst-class:: sphx-glr-timing
+
+   **Total running time of the script:** (0 minutes 2.262 seconds)
 
 
 .. _sphx_glr_download_auto_examples_igm_plot_lyman_alpha_igm_attenuation.py:

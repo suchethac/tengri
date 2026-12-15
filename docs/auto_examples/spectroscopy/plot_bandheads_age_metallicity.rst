@@ -18,22 +18,23 @@
 .. _sphx_glr_auto_examples_spectroscopy_plot_bandheads_age_metallicity.py:
 
 
-Stellar absorption bandheads: age and metallicity anti-correlation
-===================================================================
+Stellar absorption bandheads: age and metallicity degeneracy
+============================================================
 
 Stellar absorption features, especially the Mg b and Fe5270 line strengths,
-encode both age and metallicity in a classical anti-correlation pattern:
-at fixed metallicity, both features strengthen with age (population becomes
-older, cooler); at fixed age, increasing metallicity also strengthens the
-features (enhanced α-element abundances + stronger metal absorption).
+both grow with age and with metallicity. At fixed metallicity, the features
+strengthen as the population gets older and cooler. At fixed age, increasing
+metallicity also strengthens them through stronger metal absorption. Because
+both quantities push the indices the same way, a single index cannot separate
+age from metallicity.
 
 This two-panel comparison shows:
 
 - **Left panel**: Mg b and Fe5270 equivalent widths (pseudo-EW in Ångströms)
-  versus single-burst age at solar metallicity (Z/Z☉ = 0.0 dex).
+  versus single-burst age at solar metallicity (log Z/Z☉ = 0.0).
 
 - **Right panel**: same age range but across metallicities
-  (Z/Z☉ = -1.0, -0.5, 0.0, +0.3 dex), illustrating the strength of the
+  (log Z/Z☉ = -1.0, -0.5, 0.0, +0.3), illustrating the strength of the
   age–metallicity degeneracy.
 
 Both indices are computed from high-resolution spectra (R=2000) in the
@@ -52,7 +53,7 @@ References
    and Population Diagnostics," ApJS 94, 687.
    https://doi.org/10.1086/192220
 
-.. GENERATED FROM PYTHON SOURCE LINES 36-294
+.. GENERATED FROM PYTHON SOURCE LINES 37-295
 
 
 
@@ -66,6 +67,8 @@ References
 
  .. code-block:: none
 
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
     /tengri/src/tengri/forward/sed_model.py:4148: SFHBurstAliasingWarning: SFH burst width sfh_tsnorm_width_gyr=0.05 Gyr is narrower than the SSP grid spacing 0.122 Gyr at peak sfh_tsnorm_peak_lbt_gyr=1 Gyr. Predictions will show a non-physical staircase as the burst peak crosses SSP grid boundaries (#299). Widen the burst to at least width_gyr ≳ 0.122 for smooth behavior.
       param_map_deltas.append(self._init_sfh(spec))
     /tengri/src/tengri/forward/sed_model.py:4148: SFHBurstAliasingWarning: SFH burst width sfh_tsnorm_width_gyr=0.05 Gyr is narrower than the SSP grid spacing 0.122 Gyr at peak sfh_tsnorm_peak_lbt_gyr=1 Gyr. Predictions will show a non-physical staircase as the burst peak crosses SSP grid boundaries (#299). Widen the burst to at least width_gyr ≳ 0.122 for smooth behavior.
@@ -334,7 +337,7 @@ References
     ax_age.text(
         0.05,
         0.95,
-        r"$Z/Z_\odot = 0.0$",
+        r"$\log_{10}(Z/Z_\odot) = 0.0$",
         transform=ax_age.transAxes,
         fontsize=10,
         verticalalignment="top",
@@ -378,7 +381,7 @@ References
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 10.710 seconds)
+   **Total running time of the script:** (0 minutes 5.549 seconds)
 
 
 .. _sphx_glr_download_auto_examples_spectroscopy_plot_bandheads_age_metallicity.py:
