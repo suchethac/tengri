@@ -1,29 +1,20 @@
 # Reproducing Prospector's physics with tengri
 
-This folder places Prospector (Johnson, Leja, Conroy & Speagle 2021,
-ApJS 254, 22) next to tengri component by component. Same parameters,
-same units, same SSP grid; one figure per physics block.
+This folder places Prospector (Johnson, Leja, Conroy & Speagle 2021, ApJS 254, 22)
+next to tengri component by component. Same parameters, same units, same SSP grid;
+one figure per physics block.
 
-Prospector's forward model is FSPS (Conroy, Gunn & White 2009), called
-through `python-fsps`, with dust-attenuation curves from `sedpy`. The
-left panel of every figure is that engine, run live; the right panel is
-tengri. Both read the *same* FSPS MIST + MILES Chabrier templates, so a
-§1 residual below floating-point precision is interpolation alone.
+Prospector's forward model is FSPS (Conroy, Gunn & White 2009), called through
+`python-fsps`, with dust-attenuation curves from `sedpy`. The left panel of every
+figure is that engine, run live. The right panel is tengri. Both read the same FSPS
+MIST + MILES Chabrier templates, so a §1 residual below floating-point precision is
+interpolation alone.
 
 ## Files
 
-- **`01_prospector.py`** — the notebook, jupytext percent format.
-- **`_drivers/`** — code-side glue:
-  - `units.py` — FSPS (L⊙/Hz) ↔ tengri (erg/s/Hz). Ships
-    `verify_unit_conversion(rtol=1e-3)`; the notebook trips at Setup if
-    the converter ever drifts.
-  - `prospector_driver.py` — thin wrappers around `fsps.StellarPopulation`
-    (the engine Prospector holds in `CSPSpecBasis.ssp`) and
-    `sedpy.attenuation`, returning SSPs, composite SEDs, SFHs, dust /
-    nebular / AGN / IGM curves in tengri's units.
-  - `data/` — the downloaded SSP grid lands here and is **git-ignored**;
-    nothing in this folder is committed.
-- **`_figs/`** — generated figures.
+- **`01_prospector.py`**: the notebook, jupytext percent format.
+- **`_figs/`**: generated figures.
+- **`_drivers/data/`**: the downloaded SSP grid. It is git-ignored.
 
 ## Prerequisites
 
@@ -36,43 +27,27 @@ codesign --force -s - "$(python -c 'import fsps,glob,os;print(glob.glob(os.path.
 pip install astro-prospector sedpy jupytext jupyter
 ```
 
-Four things, each of which fails silently on its own. The check that they all
-landed is the header the notebook prints:
-`libraries ['mist', 'miles', 'DL07']`, `nwave 5994`, `nz 12`.
+Four settings matter, and each fails silently if wrong. The notebook prints a header
+that confirms them: `libraries ['mist', 'miles', 'DL07']`, `nwave 5994`, `nz 12`.
 
-**The FFLAGS, in full.** The spectral library is fixed when the Fortran is
-compiled, and `src/sps_vars.f90` guards with `#ifndef`, so `-DMILES` *alone*
-leaves `C3K_LR` defined too and you get a binary carrying both. tengri's grid is
-MIST+MILES; against a C3K build §1's SSP residual reads ~1e-1 instead of
-~1e-9 and every later section moves with it, with nothing raised.
-`prospector_driver` now refuses a non-MILES build outright.
+- **FFLAGS.** The spectral library is fixed when the Fortran is compiled, and
+  `src/sps_vars.f90` guards with `#ifndef`. Passing `-DMILES` alone leaves `C3K_LR` defined
+  too, which gives a binary carrying both libraries. Pass all four flags. tengri's grid is
+  MIST + MILES, and the driver refuses a non-MILES build.
+- **python-fsps 0.4.7.** python-fsps bundles its own copy of the FSPS Fortran and uses
+  `SPS_HOME` for data only, so the code and the data must be from the same era. Newer
+  python-fsps releases fail on the older MIST data with a Fortran end-of-file error.
+- **FSPS at `a431c59`.** Later FSPS commits remove a metallicity, so the §1 residual no
+  longer returns to 1e-9.
+- **Codesign, on Apple Silicon.** An unsigned, locally built `_fsps*.so` is killed on import
+  with a code-signature error. The kill looks like an out-of-memory kill, so check the
+  crash report before blaming memory.
 
-**python-fsps 0.4.7, not newer.** It bundles its own copy of the FSPS Fortran
-and uses `SPS_HOME` for *data only*, so the code and the data have to be of one
-era. 0.4.7 was current on the audit date; 0.5.0 against audit-era data dies with
-`Fortran runtime error: End of file` on `ISOCHRONES/MIST/zlegend.dat`.
+Without `SPS_HOME` the notebook stops at Setup with a message. The notebook needs an FSPS
+build with MIST isochrones and the MILES spectral library. `sp.libraries` reports the
+combination your build uses.
 
-**FSPS at `a431c59`.** Commit `05b5e55` ("Remove the now unused, old C3K
-zlegend") landed after the audit and drops a metallicity, so HEAD reports
-`nz 13` and the residual does not return to 1e-9.
-
-**The codesign, on Apple Silicon.** A locally built `_fsps*.so` that is not
-signed is SIGKILLed on import. The crash report says `namespace: CODESIGNING`
-and `EXC_BAD_ACCESS (Code Signature Invalid)`; from the outside it looks exactly
-like the OOM kill you would expect from a 2 GB Fortran build, so check the
-report before blaming memory.
-
-Without `SPS_HOME` the notebook stops at Setup with a message. The
-notebook needs an FSPS compiled with **MIST isochrones + MILES spectral
-library**; `sp.libraries` reports the combination your build uses, and a
-matching build prints `['mist', 'miles', ...]` with 5994 wavelengths over 12
-metallicities. (MILES was python-fsps's default once; it is not any more.)
-
-tengri downloads the matching grid automatically (next section). If your FSPS
-uses a different isochrone or library, swap the catalog name in the "Common
-SSP grid" cell so the two sides use identical inputs.
-
-## The SSP grid (downloaded, not shipped)
+## The SSP grid
 
 The notebook calls
 
@@ -80,12 +55,11 @@ The notebook calls
 tengri.download_ssp("fsps_mist_miles_chabrier", dest="_drivers/data")
 ```
 
-which fetches the ready-made DSPS-shaped HDF5 from the public
-catalog (`tengri.list_known_ssps()` lists the ~20 available
-isochrone × library × IMF combinations). The grid is **bare-stellar**
-(no baked-in nebular emission), which is what the Cue nebular emulator
-in §8 requires. The file is cached under `_drivers/data/` and ignored by
-git — Prospector/FSPS templates are never committed here.
+which fetches the ready-made HDF5 grid from the public catalog. `tengri.list_known_ssps()`
+lists the available isochrone × library × IMF combinations. The grid is bare-stellar, with
+no baked-in nebular emission, which is what the Cue nebular emulator in §8 requires. If your
+FSPS build uses a different isochrone or library, change the catalog name in the "Common SSP
+grid" cell so both sides use identical inputs.
 
 ## Running
 
@@ -96,44 +70,35 @@ PYTHONPATH=$PWD/../..:$PWD/../../src SPS_HOME=/path/to/fsps \
   --ExecutePreprocessor.timeout=1800
 ```
 
-Expected runtime: a few minutes on a CPU. Building the FSPS
-`StellarPopulation` (~30 s, cached for the session) and the first-time
-JAX compilation of the Cue nebular emulator dominate; subsequent runs
-reuse the persistent cache.
+Expected runtime is a few minutes on a CPU. Building the FSPS `StellarPopulation` (about
+30 s) and the first JAX compilation dominate the first run.
 
 ## What the notebook covers
 
-§1 SSPs · §2 delayed-τ SFH · §3 stellar SED · §4 dust attenuation
-curves (Calzetti, Charlot & Fall, Kriek & Conroy) · §5 attenuation
-applied · §6 dust IR + energy balance (Draine & Li 2007) · §7
-panchromatic · §8 nebular (FSPS Byler+2017 vs tengri Cue) · §9 AGN
-(Nenkova 2008 torus) · §12 IGM (Madau 1995).
+§1 SSPs · §2 delayed-τ SFH · §3 stellar SED · §4 dust attenuation curves
+(Calzetti, Charlot & Fall, Kriek & Conroy) · §5 attenuation applied · §6 dust IR and energy
+balance (Draine & Li 2007) · §7 panchromatic · §8 nebular (FSPS Byler et al. 2017 vs tengri's
+Cue emulator) · §9 AGN (Nenkova et al. 2008 torus) · §12 IGM (Madau 1995).
 
-X-ray and radio are skipped — Prospector has no counterpart. The
-section numbering keeps the gap (§10 X-ray, §11 radio) so it lines up
-with the CIGALE master sequence; see `reproduction/cigale/` for those.
-
-Each of the sections above also carries a sweep across the parameter
-combinations FSPS exposes: §2 cont'd (FSPS `sfh` = 1, 4, constant; τ ×
-age), §3b (`logzsol`), §4b (every FSPS `dust_type`, plus slope and
-R_V), §5b (`A_V` and birth-cloud dust), §6b (the DL07 grid), §8b
-(`gas_logu` × `gas_logz`), §9b (`agn_tau`), and §12b (redshift).
+X-ray and radio are skipped because Prospector has no counterpart. The section numbers
+keep the gap (§10 X-ray, §11 radio) so they line up with the CIGALE sequence. Sections
+§2, §3, §4, §5, §6, §8, §9 and §12 each include a sweep over the FSPS parameter
+combinations (SFH forms, `logzsol`, FSPS dust types, DL07 grid, nebular `gas_logu` ×
+`gas_logz`, `agn_tau`, and redshift).
 
 ## What the comparison found
 
-The per-section scalars printed by the notebook (residuals, ratios,
-peak locations) are the quantitative record; the figures in `_figs/`
-are the visual one. In short: the shared SSP grid, the closed-form SFH
-shape, the attenuation curves, the dust-IR energy balance, and the
-Madau IGM reproduce FSPS to floating point or a fraction of a percent.
-The nebular block is the deliberate exception — FSPS's Byler+2017
-Cloudy grid and tengri's Cue emulator use different photoionization
-inputs, so the Hα ratio is reported rather than forced to agree.
+The shared SSP grid, the closed-form SFH shape, the attenuation curves, the dust-IR energy
+balance and the Madau IGM reproduce FSPS to floating-point precision or to a fraction of a
+percent. The nebular block is the exception. FSPS's Byler et al. (2017) Cloudy grid and
+tengri's Cue emulator use different photoionization inputs, so the Hα ratio is reported and
+not forced to agree.
 
-Two *default conventions* differ and are switchable (#961): tengri's
-energy balance excludes the Lyman continuum from dust heating (#922),
-so its 30–1000 μm far-IR sits 0.4 % below FSPS at the star-forming fiducial
-(ratio 0.996). `dust_attenuation={'lyc_in_energy_balance': True}` opts into the FSPS
-convention (0.998; §6 prints both ratios). And tengri defaults the IGM **on** (Inoue+2014)
-where Prospector defaults it off — use `igm={'type': 'none'}` (or
-`'madau'` with FSPS's flag set) when matching band fluxes at z ≳ 1.
+Two default conventions differ, and both can be switched:
+
+- **Lyman continuum in dust heating.** tengri's energy balance excludes the Lyman continuum,
+  so its 30–1000 µm far-IR sits 0.4 % below FSPS at the star-forming fiducial. Set
+  `dust_attenuation={'lyc_in_energy_balance': True}` to follow the FSPS convention.
+- **IGM.** tengri defaults the IGM on (Inoue et al. 2014), where Prospector defaults it off.
+  When matching band fluxes at z ≳ 1, use `igm={'type': 'none'}`, or `'madau'` with FSPS's
+  flag set.

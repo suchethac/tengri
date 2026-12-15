@@ -18,15 +18,15 @@ These timings use the [README quickstart](https://github.com/suchethac/tengri/bl
 
 ## What makes a fit faster
 
-- **Precompute the photometry.** Build with `approx=WavePrecomp()`. Every recipe in `tengri.recipes` does this already. For AGN-dominated models, precompute gives little or no speedup, and the exact path is the same cost.
+- **Precompute the photometry.** Build with `approx=WavePrecomp()`. Every recipe in `tengri.recipes` does this already. For AGN-dominated models, precompute gives little or no speedup, so use the exact path (`approx=None`).
 - **Fix the redshift when the science allows it.** A free redshift makes each gradient about seven times more expensive, and the build takes longer. See [Compilation](compilation.md#build-cost-the-free-redshift-cliff).
 - **Budget the sampler.** The sampler's cost is about `(n_warmup + n_samples) × n_leapfrog_steps` gradients per galaxy. Multiply this out before a catalog run.
 - **Batch many galaxies.** Batching evaluates a whole catalog through one compiled function. [Batched spectroscopy](../batched_spectroscopy.md) describes the batched path for spectra.
-- **Use a GPU for batches only.** On one galaxy the CPU is faster. The crossover is between 128 and 512 galaxies, and at 2048 galaxies a CUDA GPU is about 4 to 15 times faster than the CPU. Consumer GeForce cards are slow at float64. See [Memory expectations](memory.md) for the memory side.
+- **Use a GPU for batches only.** On one galaxy the CPU is faster. The crossover is between 128 and 512 galaxies. At 2048 galaxies a CUDA GPU is about 4 times faster than the CPU for forward evaluation, and up to 15 times faster for float32 gradients. Consumer GeForce cards are slow at float64. See [Memory expectations](memory.md) for the memory side.
 
 ## Inference backends
 
-`vi_nonlinear_fast` is much faster than `vi` (NIFTy.re) on smooth-SFH fits. It is the pure-JAX geoVI path. Check that its posterior agrees with `vi` on your problem before you use it for science, because differences in posterior geometry have been seen on stochastic fits.
+`vi_nonlinear_fast` is much faster than `vi` (NIFTy.re) on smooth-SFH fits. It is a pure-JAX implementation of geoVI. Check that its posterior agrees with `vi` on your problem before you use it for science; on stochastic fits the posterior geometry can differ.
 
 ## Hardware
 

@@ -45,7 +45,7 @@ tengri.enable_persistent_cache("/scratch/jax_cache")
 
 ## Build cost: the free-redshift cliff
 
-Building a free-redshift model with `approx=WavePrecomp()` takes much longer than building a fixed-redshift model, because the IGM transmission has to be folded into the precomputed table:
+Building a free-redshift model with `approx=WavePrecomp()` takes much longer than building a fixed-redshift model:
 
 | Build | Time |
 |---|---|

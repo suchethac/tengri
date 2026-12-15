@@ -1,9 +1,5 @@
 # Model configuration reference
 
-<!-- COUPLING NOTE: tools/check_doc_grammar_keys.py parses this file.
-     Structure is strict: section headings "### Domain: `key`", marker "**Structural keys:**",
-     and bullets "- `'key'` —". Changes to markdown format require updating the guard's parser. -->
-
 This is the reference for the nested-dict grammar used to build a `SEDModel`.
 
 ## I. Universal grammar semantics
@@ -23,7 +19,7 @@ sfh={'type': 'dpl', 'age_kernel': 'cic'}
 
 **2. The wildcard keys `'all_params'` and `'other_params'`**: exact synonyms that set the free/fixed status for every parameter in the group not explicitly overridden. Each accepts `FREE` (defer to the registry's default prior) or `Fixed(DEFAULT)` (pin at the registry default value). Never a concrete `Fixed(v)`, since one literal value cannot apply across every parameter in the group, and never an arbitrary `Distribution`. Giving both spellings in the same dict raises.
 
-Use `'all_params'` when the wildcard is the group's only directive. Use `'other_params'` written **last**, after explicit per-parameter entries, where it reads as "the others." `to_groups()` and the builder factories emit this form:
+Use `'all_params'` when the wildcard is the group's only directive. Use `'other_params'` written **last**, after explicit per-parameter entries, where it reads as "the others." `to_groups()` emits this form:
 
 ```python
 # Sole directive: 'all_params' reads best
@@ -31,7 +27,7 @@ dust_attenuation={'type': 'two_component', 'law': 'calzetti', 'all_params': Fixe
 
 # Mixed: explicit overrides first, 'other_params' last
 dust_attenuation={'type': 'two_component', 'law': 'calzetti', 'tau_bc': 0.5, 'other_params': Fixed(DEFAULT)}
-# NOT (legal, but not the taught style): {..., 'all_params': Fixed(DEFAULT), 'tau_bc': 0.5}
+# Also legal, but write 'other_params' last: {..., 'all_params': Fixed(DEFAULT), 'tau_bc': 0.5}
 ```
 
 **3. Parameter keys**: bare parameter names or full prefixed names that override the wildcard or default. Short names are auto-prefixed by the group context.
@@ -105,7 +101,7 @@ model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={...}, igm={'type': 'i
 model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={...}, igm={'type': 'none'}, redshift=Fixed(0.1))
 ```
 
-An optional group with no `'type'` but with other keys raises `ParameterError` with the required syntax.
+An optional group with no `'type'` but with other keys raises an error with the required syntax.
 
 ### Wildcard rules and no-op detection
 
@@ -173,10 +169,10 @@ model = SEDModel.build(
 #  [alpha/Fe] axis (it is a 3-D grid). Its metallicity nodes are total Z and
 #  carry no alpha-enhanced templates, so met_alpha_fe would not change the SED.
 #  Use an alpha-enhanced 4-D grid (a name containing '_afe'; see
-#  tengri.list_remote_ssps()), or remove met_alpha_fe, or hold it at Fixed(0.0)."
+#  tengri.data.list_remote_ssps()), or remove met_alpha_fe, or hold it at Fixed(0.0)."
 ```
 
-To vary [alpha/Fe], pass an alpha-enhanced 4-D grid (a name containing `_afe`, listed by `tengri.list_remote_ssps()`) as `ssp_data`, then give `met_alpha_fe` an explicit prior. The prior is checked against the grid's [alpha/Fe] nodes: one with no overlap is refused, and one that extends past them is kept with a `GridSupportWarning`, since the lookup clips at the edge nodes. On such a grid the `FREE` refusal above also names the node range, e.g. `For this grid: alpha_fe: Uniform(-0.2, 0.6)`. `Fixed(0.0)`, the declared default, builds on any grid and is what every build uses unless a prior is given.
+To vary [alpha/Fe], pass an alpha-enhanced 4-D grid (a name containing `_afe`, listed by `tengri.data.list_remote_ssps()`) as `ssp_data`, then give `met_alpha_fe` an explicit prior. The prior is checked against the grid's [alpha/Fe] nodes: one with no overlap is refused, and one that extends past them is kept with a `GridSupportWarning`, since the lookup clips at the edge nodes. On such a grid the `FREE` refusal above also names the node range, e.g. `For this grid: alpha_fe: Uniform(-0.2, 0.6)`. `Fixed(0.0)`, the declared default, builds on any grid and is what every build uses unless a prior is given.
 
 `redshift=FREE` frees the redshift over its declared range, `Uniform(0.0, 20.0)`:
 
@@ -192,7 +188,7 @@ An emission-line fit with a free redshift is a local optimization. Aliased redsh
 
 ### Error handling and suggestions
 
-Unknown structural keys trigger a `ParameterError` with the list of valid keys and suggestions via `difflib`:
+Unknown structural keys trigger a `ValueError` with the list of valid keys and suggestions via `difflib`:
 
 ```python
 dust_attenuation={'type': 'two_component', 'law': 'calzetti', 'tau_bc_': 0.5}
@@ -229,10 +225,10 @@ Generated per-domain parameter references are shown above. For per-type paramete
 ### Star-formation history: `sfh`
 
 **Structural keys:**
-- `'type'`: SFH model (`'dpl'`, `'delayed_tau'`, `'lognorm'`, `'field'`, etc.). Menu: `tengri.list_sfh_models()`.
+- `'type'`: SFH model (`'dpl'`, `'delayed'`, `'lnorm'`, `'field'`, etc.). Menu: `tengri.list_sfh_models()`.
 - `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Exact synonym: `'other_params'` (reads best written last, after explicit per-param entries).
 - `'age_kernel'`: `'cic'` (default, cloud-in-cell) or `'dsps'`, which names the same integration.
-- `'bin_edges_gyr'`: Non-parametric bin edges (Gyr). Only for `type='histogram'` or similar.
+- `'bin_edges_gyr'`: Bin edges (Gyr) for the non-parametric types, such as `continuity` and `dirichlet`.
 - `'field_centering'`: Field draw centering ('none' or 'mean'). Only for `type='field'`.
 - `'type': ['delayed', 'recent']` and `['delayed', 'recent_ssfr']` build a current star-formation episode of constant rate over the last `timescale_myr` on top of the smooth `delayed` history, with `log_sfr` (or the specific rate `log_ssfr`) as the episode parameter. `recent_ssfr` is refused at build if its priors reach the sSFR pole. See `docs/model_reference/sfh.md`.
 - `'coordinates'`: For `type='continuity'`, `'ratios'` (default) samples the Student-t log-SFR ratios, and `'young_fraction'` samples the stick-breaking mass fractions from the youngest bin instead. Use `'young_fraction'` when the photometrically constrained young mass is well determined, since the ratio coordinates then give a curved posterior ridge. Both choices describe the same posterior. The young-fraction form needs all six fractions free and fits on the Fitter paths that evaluate the standardized prior; the evidence and hierarchical paths refuse it with a `ConfigError`.
@@ -243,22 +239,22 @@ sfh={'type': 'dpl', 'all_params': FREE, 'beta': Uniform(1, 3), 'age_kernel': 'ci
 ```
 
 **Gotchas:**
-- `'age_kernel': 'dsps'` gives the same weights as `'cic'` to round-off. The DSPS histogram assigns each parcel wholly to one SSP node, which places a 30 Myr burst at z = 2.5 wrongly by 14-19 % in the FUV. Use `'cic'`; `'dsps'` is not a speed option.
-- A field SFH is the linear interpolation of its lookback nodes, integrated with the nodes as knots. Without an explicit `age_kernel` a field SFH uses `'cic'`.
+- `'age_kernel': 'dsps'` assigns each age parcel wholly to one SSP node. For a 30 Myr burst at z = 2.5 this is off by 14 to 19% in the FUV. Use `'cic'`.
+- A field SFH uses `'cic'` unless `age_kernel` is given.
 
 
 ### Metallicity: `met`
 
 **Structural keys:**
-- `'type'`: Metallicity model (`'table'` for per-age SSP indexing, `'ramp'` for a linear Z(t) history, etc.). Menu: `tengri.list_metallicity_modes()`.
+- `'type'`: Metallicity model. `'delta'` (one metallicity, the default), `'bins'`, `'ramp'` (linear Z(t) history), `'two_step'`, etc. Menu: `tengri.list_metallicity_modes()`.
 - `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Exact synonym: `'other_params'` (reads best written last, after explicit per-param entries).
 - `'met_bin_edges_log_yr'`: Lookback-time bin edges [log₁₀ yr] for metallicity-history modes (`'bins'` or `'bins_continuity'`). Default spans 1 Myr to 13.8 Gyr. Accepts an array of strictly increasing edge values (at least 2 edges). Same role as `bin_edges_gyr` in `sfh`.
 - `'alpha_fe_evolving'`: `True` replaces the single `alpha_fe` by a linear ramp in lookback time between `alpha_fe_young` (today) and `alpha_fe_old` (the oldest stars). Needs an SSP grid with an [α/Fe] axis; `alpha_fe` and `alpha_fe_evolving` cannot be given together. Both ends are fixed at 0.0 unless given explicit priors, which follow the same rule as `alpha_fe`. Default `False`.
 
 **Minimal example:**
 ```python
-met={'type': 'table'}  # all_params defaults to Fixed(DEFAULT)
-met={'type': 'ramp', 'logzsol_0': Fixed(-0.3), 'logzsol_1': Free}  # two-knot ramp
+met={'type': 'delta'}  # default: one metallicity, met_logzsol
+met={'type': 'ramp', 'logzsol_0': Fixed(-0.3), 'logzsol_final': Fixed(0.0)}  # linear ramp
 met={'type': 'bins', 'all_params': Fixed(DEFAULT), 'met_bin_edges_log_yr': [6.0, 8.0, 9.5]}  # custom ladder
 met={'alpha_fe_evolving': True, 'alpha_fe_old': Uniform(0.0, 0.6), 'alpha_fe_young': Fixed(0.0)}  # [α/Fe] ramp, 4-D grid
 ```
@@ -266,7 +262,6 @@ met={'alpha_fe_evolving': True, 'alpha_fe_old': Uniform(0.0, 0.6), 'alpha_fe_you
 **Gotchas:**
 - Metallicity is **separate from star formation**. `met=` selects SSP templates; `neb={'logZ_gas': ...}` drives nebular emission independently.
 - Default `met_logzsol = 0.0` (solar). Solar abundances follow Asplund (2009).
-- A tabulated (per-SSP-age) `met=` beside a non-tabulated `sfh` warns but does not raise.
 
 
 ### AGB circumstellar dust shell: `agb_dust`
@@ -284,11 +279,10 @@ agb_dust={'type': 'fsps_shell', 'weight': Fixed(2.0)}  # fixed at a non-default 
 
 **Gotchas:**
 - `'weight'` is the short-form override for `agb_dust_weight`, the dimensionless scale on the Villaume, Conroy & Johnson (2015) circumstellar AGB dust-shell reprocessing. Default `Fixed(1.0)` (the grid as shipped). Free prior `Uniform(0, 3)`.
-- MIST-isochrone SSP libraries only (`fsps_mist_*`). Any other grid raises at build time, naming the supported grids.
-- The shell ratio was measured with Chabrier IMF and MILES library at solar metallicity. Against Kroupa and Salpeter IMFs it differs by at most 0.004 and 0.019 in the ratio, measured at solar metallicity; its dependence on the spectral library is not known.
-- The ratio is interpolated linearly between stored weights, matching direct FSPS to better than 2% over 2-30 um. Below w = 1/1024 the error reaches 4%, so a weight near 0 carries a few-percent error.
-- The gradient in the weight is piecewise linear, with kinks at the stored weights.
-- A **free** weight is applied live in exact photometry, spectra and the ionizing rate. Precompute tables built from the SSP cube (`WavePrecomp`, `SpectrumPrecomp`, the `FeaturePrecomp` window table, and `approx=True` on `predict_spectral_indices` / `measure_line_fluxes`) refuse a free weight, and `approx='auto'` takes the exact path for single, catalog and population fits. The `FeaturePrecomp` Cue grid also accepts it.
+- MIST-isochrone SSP grids only (for example `fsps_mist_c3k_a_chabrier`). A PARSEC or Padova grid raises at build time.
+- The shell ratio was measured with a Chabrier IMF and the MILES library at solar metallicity. With Kroupa or Salpeter IMFs it differs by at most 0.004 and 0.019 in the ratio. Its dependence on the spectral library is not known.
+- The ratio matches direct FSPS to better than 2% over 2 to 30 μm. Below w = 1/1024 the error reaches 4%, so a weight near 0 carries a few-percent error.
+- A **free** weight works on the exact path. The precompute options (`WavePrecomp`, `SpectrumPrecomp`, and the `FeaturePrecomp` window table) refuse it, and `approx='auto'` takes the exact path instead. The `FeaturePrecomp` Cue grid is the exception.
 
 
 ### Dust attenuation: `dust_attenuation`
@@ -299,7 +293,7 @@ agb_dust={'type': 'fsps_shell', 'weight': Fixed(2.0)}  # fixed at a non-default 
   - `'tau_v'` (under `'tauv_mu'`): total V-band optical depth of the two screens (`dust_tau_v`). Default `Fixed(1.0)`; free prior `Uniform(0, 4)`.
   - `'mu'` (under `'tauv_mu'`): fraction of the V-band depth in the diffuse ISM (`dust_mu`), in [0, 1]. Default `Fixed(0.3)`; free prior `Uniform(0, 1)`.
 - `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Exact synonym: `'other_params'` (reads best written last, after explicit per-param entries).
-- `'law'`: Attenuation law: `'calzetti'`, `'ccm89'`, `'mw_rv31'`, `'kext00'`, etc. Menu: `tengri.list_dust_laws()`.
+- `'law'`: Attenuation law: `'calzetti'`, `'cardelli'`, `'fitzpatrick99'`, `'salim'`, etc. Menu: `tengri.list_dust_laws()`.
   - On `'single_component'`: one law for the entire dust.
   - On `'two_component'`: `'law'` applies to both screens. Override per screen with `'law_bc'` and `'law_diff'`.
   - On `'wg00'` (Willis & Graves 2000 screen): use `'dust_curve'`, `'geometry'` and `'structure'` instead of a law name.
@@ -310,9 +304,9 @@ agb_dust={'type': 'fsps_shell', 'weight': Fixed(2.0)}  # fixed at a non-default 
 - `'nebular_screen'`: Which dust screen the nebular continuum, the line catalog and the fast-nebular fallback pass through. On `'two_component'`: `'birth_cloud'` (default: the young-star screen, birth cloud plus diffuse, mixed by where the ionizing photons come from), `'diffuse'` (the old-star screen), `'none'` (`'off'` is a synonym), or `'own'`: one dedicated screen `T_neb(λ) = exp(−tau_neb · k_neb(λ))`, with `k_neb` the `'law_neb'` curve (default `'law_bc'`, normalized to k(5500 Å) = 1) and `tau_neb` the parameter `dust_tau_neb` (Fixed at 1 unless set or freed; `Uniform(0, 4)` when freed). `'own'` is the total nebular attenuation: no cascade through the diffuse screen and no young/old mixture. The absorbed nebular energy joins the dust budget as for the other choices. On `'age_binned'`: `'birth_cloud'` (default, the ionizing-weighted interval mixture) or `'own'` (`law_neb` defaults to the first screen's law, with that screen's shape parameters; an explicit `law_neb` declares its own `<shape>_neb` parameters). `'tau_neb'` (and, on `'age_binned'`, `'law_neb'` and the `<shape>_neb` keys) is refused with any choice but `'own'`, naming `nebular_screen='own'`. `'single_component'` accepts only `'none'`. For CIGALE, `tau_neb = f_att⁻¹ · tau_stars` reproduces its line attenuation.
 - `'shock_screen'`: Which screen the shock SED passes through; same values; default `'diffuse'` (AGN-outflow shocks sit outside the birth clouds).
 - `'agn_screen'`: Screen choice for AGN continuum attenuation: `'birth_cloud'`, `'diffuse'`, or `'none'` (default). Two-component only. Incompatible with `agn_norm='cigale_joint'` (both read the dust budget); use `agn_norm='independent'` or `'conserving'` instead.
-- `'dust_curve'`: WG00 dust curve selector (only for `type='wg00'`).
-- `'geometry'`: WG00 geometry (`'slab'`, `'sphere'`, etc.) (only for `type='wg00'`).
-- `'structure'`: WG00 structure (`'clumpy'`, `'homogeneous'`, etc.) (only for `type='wg00'`).
+- `'dust_curve'`: WG00 dust curve selector, `'mw'` or `'smc'` (only for `type='wg00'`).
+- `'geometry'`: WG00 geometry, `'shell'`, `'cloudy'` or `'dusty'` (only for `type='wg00'`).
+- `'structure'`: WG00 structure, `'clumpy'` or `'homogeneous'` (only for `type='wg00'`).
 - `'slope_bc'`, `'slope_diff'`, `'slope_neb'`: Per-screen slope overrides (two-component only). Accepted only when that screen's law reads a slope.
 - `'bump_strength_bc'`, `'bump_strength_diff'`, `'bump_strength_neb'`: Per-screen bump-strength overrides (two-component only). Accepted only when that screen's law reads a bump strength.
 - `'Rv_bc'`, `'Rv_diff'`, `'Rv_neb'`: Per-screen R_V overrides (two-component only). Accepted only when that screen's law reads R_V.
@@ -324,7 +318,7 @@ agb_dust={'type': 'fsps_shell', 'weight': Fixed(2.0)}  # fixed at a non-default 
 - `'lyc_in_energy_balance'`: Include ionizing luminosity in the dust energy-balance integral (as in FSPS and Prospector). Default false.
   (See also `'diffuse_screen'` under `dust_emission` below: an opt-in single-pass toggle, applied to the escaping re-emitted IR through this group's diffuse screen rather than to the absorbed budget.)
 - `'screens'`: `type='age_binned'` only. A list of `{'law': <law name>, 'window_log_yr': (lo, hi)}` dicts, one per screen; `lo`/`hi` are `log10(age/yr)` edges, either or both `None` for unbounded. N independent screens generalize the birth-cloud/diffuse pair to any N. Windows need not partition the age axis. Optical depths add over every screen whose window contains a star's age. Nested windows (each `(None, hi_i)` with increasing `hi_i`, the last unbounded) cascade, and `tau_i` is the depth screen `i` adds. Windows that tile the age axis give each age a single screen, and `tau_i` is the total depth of that age bin. Per-screen parameters are indexed from zero: `'tau_0'`, `'tau_1'`, ... (full name `dust_tau_i`), plus one `'<lawparam>_i'` for every shape parameter that screen's law declares (e.g. `'slope_0'`, `'Rv_2'`), defaulting to that law's published value. `screens = [{'law': law_bc, 'window_log_yr': (None, log10(t_birth))}, {'law': law_diff, 'window_log_yr': (None, None)}]` reproduces `'two_component'` exactly. Not supported under `approx=WavePrecomp()` or `SpectrumPrecomp()` (raises at construction; `approx="auto"` in a fit takes the exact path). Nebular continuum and the line catalog are attenuated only by screens whose window is unbounded below. A finite lower edge must sit at least five transition widths above the loaded SSP grid's youngest node, or the build raises `ConfigError`.
-- `'age_mixture'`: How the two-component mixture of young and old transmissions is evaluated; the model is the same either way. `'grouped'` (default) forms `T_young·L_young + T_old·L_old`, with `L_young = Σ_a y(a)·L(a)` and `L_old = Σ_a (1 − y(a))·L(a)`. This attenuates two spectra instead of `n_age`, and differs only by floating-point reassociation. `'per_node'` attenuates every SSP age node, `Σ_a L(a)·[y(a)·T_young + (1 − y(a))·T_old]`. Two-component only.
+- `'age_mixture'`: Numerical form of the young/old mixture: `'grouped'` (default) or `'per_node'`. The model is the same either way. Two-component only.
 - `'lyc_escape_geometry'`: Whether the escaping fraction (`neb_fesc`) bypasses the birth-cloud screen through a geometric hole, instead of only skipping nebular reprocessing. `'screened'` (default): the escaping fraction never touches the dust screen, only the nebular budget. `'birth_cloud_holes'`: a covering fraction `neb_fesc` of the young population's light bypasses the birth-cloud screen but still crosses the diffuse ISM. `'clear'`: that fraction sees no dust at all. Applies at every wavelength, because a hole in a birth cloud is geometric, not wavelength-selective. Two-component only. Incompatible with `'lyc_reprocessed_by': 'all'`, which would reduce the young population's escaping light from the same `neb_fesc` and double-count it.
 
 **Per-screen parameters.** Each per-screen key above (`'slope_bc'`, `'bump_strength_bc'`, `'Rv_bc'`, `'delta_bc'`, and their `'_diff'` and `'_neb'` siblings) takes either a plain number or `Fixed(...)` or a prior distribution. A plain number is a build-time override. A distribution declares a free-able parameter named `dust_<stem>_<screen>` (e.g. `dust_slope_bc`, `dust_Rv_neb`). It appears in `spec.free_params` when given a prior, and `Fixed(v)` predicts identically to the plain number `v`. These names are explicit-only: an `all_params: FREE` wildcard does not free them, so name one explicitly to fit it. The flat `Parameters(dust_law_overrides={...})` accepts plain numbers only; a prior there raises `ParameterError` and names the `dust_<stem>_<screen>` spelling. Naming only one half of a `_bc`/`_diff` pair (e.g. `slope_bc` without `slope_diff`) raises. Give both explicitly, or use a group-level wildcard (`'all_params': FREE` or `Fixed(DEFAULT)`) to free or pin them together.
@@ -332,7 +326,7 @@ agb_dust={'type': 'fsps_shell', 'weight': Fixed(2.0)}  # fixed at a non-default 
 **Minimal example:**
 ```python
 # Single component
-dust_attenuation={'type': 'single_component', 'law': 'calzetti', 'tau': 0.5, 'other_params': Fixed(DEFAULT)}
+dust_attenuation={'type': 'single_component', 'law': 'calzetti', 'tau_v': 0.5, 'other_params': Fixed(DEFAULT)}
 
 # Two component (one law)
 dust_attenuation={'type': 'two_component', 'law': 'calzetti', 'tau_bc': 0.4, 'tau_diff': 0.2, 'other_params': Fixed(DEFAULT)}
@@ -344,7 +338,7 @@ dust_attenuation={'type': 'two_component', 'law_bc': 'ccm89', 'law_diff': 'calze
 dust_attenuation={'type': 'two_component', 'parameterization': 'tauv_mu', 'law_bc': 'power_law', 'law_diff': 'chevallard13', 'tau_v': FREE, 'mu': Fixed(0.4), 'other_params': Fixed(DEFAULT)}
 
 # WG00 screen with structural selectors
-dust_attenuation={'type': 'wg00', 'dust_curve': 'mw_rv31', 'geometry': 'slab', 'structure': 'clumpy'}
+dust_attenuation={'type': 'wg00', 'dust_curve': 'mw', 'geometry': 'shell', 'structure': 'clumpy'}
 
 # Age-binned, nested windows: a cascade; young stars see all three screens,
 # and each tau_i is the depth that screen adds
@@ -384,7 +378,7 @@ dust_attenuation={
 ### Dust emission: `dust_emission`
 
 **Structural keys:**
-- `'type'`: Emission model: `'dale2014'`, `'draine2016'`, etc. Menu: `tengri.list_dust_emission_models()`.
+- `'type'`: Emission model: `'dale2014'`, `'draine_li2014'`, etc. Menu: `tengri.list_dust_emission_models()`.
 - `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Exact synonym: `'other_params'` (reads best written last, after explicit per-param entries).
 - `'spinning_dust'`: Include small spinning dust grains (default: set by the model type).
 - `'f_cnm'`: Cold neutral medium fraction (parametrization-dependent).
@@ -407,7 +401,7 @@ dust_emission={'type': 'dale2014', 'eta_balance': Fixed(1.0), 'other_params': Fi
 ### Nebular emission: `neb`
 
 **Structural keys:**
-- `'type'`: Backend: `'cue'` (Cue, default), `'cloudy'` (CLOUDY, slower, higher fidelity), `'cb19'` (Charlot & Bruzual 2019), `'gutkin16'` (Gutkin+2016 NEOGAL H II line tables), `'mappings'` or `'mappings_agn'` (MAPPINGS V stellar and AGN; experimental, refused at build), or `'none'` (off). Menu: `tengri.list_nebular_backends()`.
+- `'type'`: Backend: `'cue'` (Cue, default), `'cloudy'` (CLOUDY, slower, higher fidelity), `'cb19'` (Charlot & Bruzual 2019; not runnable, because its grid is not shipped; see Known limitations), `'gutkin16'` (Gutkin+2016 NEOGAL H II line tables), `'mappings'` or `'mappings_agn'` (MAPPINGS V stellar and AGN; experimental, refused at build), or `'none'` (off). Menu: `tengri.list_nebular_backends()`.
 - `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Exact synonym: `'other_params'` (reads best written last, after explicit per-param entries).
 - `'full_catalog'`: `cue` only: bool, default `True`. Publishes the full Cue-trained catalog of about 138 lines. Set to `False` for the 128-line CLOUDY/FSPS-matched subset. No effect on other backends.
 - `'nitrogen'`: `cue` only: `'absolute'` (default) or a relation name (`'nicholls17'`). Selects the meaning of `gas_logno`; see the nebular notes below. Raises on other backends.
@@ -451,11 +445,10 @@ model = SEDModel.build(
 - Nebular metallicity (`'neb_logZ_gas'`, or `'logZ_gas'` in the `neb` dict) is **independent** of stellar metallicity (`'met='`).
 - Default `neb_logZ_gas = -0.3` (solar). It is not inherited from the stellar metallicity, even when that is tabulated.
 - Nebular emission is **additive** to the stellar continuum. It composites with dust and shock emission when both are present.
-- **Cue's response to `neb_logU`.** `neb_logU` is passed to Cue as its `gas_logu` (the inner-face U at R = 10^19 cm), trained over log U −4 to −1 (Li et al. 2025, arXiv:2405.04598, Table 1); values outside that range are not clipped. Cue is not a fixed-spectrum CLOUDY grid: its ionizing-shape inputs come from the SSP, and the shape sets how far O++ grows with U. For a hard young-starburst shape, [O III]/Hβ rises from 3.4 to 6.1 between log U = −3 and −1.5. For a soft delayed-τ shape it saturates near 0.6–0.7. A flat [O III]/Hβ against `neb_logU` therefore reflects the ionizing shape, not a wiring error. Use `ionspec_*` overrides to probe other shapes.
-- **Cue counts ionizing photons from every stellar age.** An old, quiescent population therefore gets nebular emission from its post-AGB Lyman continuum (Binette et al. 1994), with Hα equivalent widths of order 1 Å. The size of this depends on the SSP library: the FSPS/MIST grids carry about 3e40–1e41 photons/s/M⊙ above 1 Gyr, and the FSPS/Padova grid essentially none. For a star-forming history the change from the 100 Myr cut is below 0.5%. With the Cue default `dust_attenuation['lyc_reprocessed_by']='all'` the stellar SED gives up that Lyman continuum, so the energy balances: on a grid with 5e40 photons/s/M⊙ above 1 Gyr, the nebular light recovers 94% (τ = 0.3 Gyr at 10 Gyr) to 97% (τ = 1 Gyr at 10 Gyr) of the removed energy, and the rest is not re-emitted within the SED grid. Cue's forbidden-line ratios for old ionizing shapes are not validated against CLOUDY. Set `neb={'type': 'cue', 'lyc_max_age_yr': 1e8}` to cut at 100 Myr instead. The `cloudy`, `cb19` and `mappings` backends keep the age range their grids cover.
+- **Cue's response to `neb_logU`.** `neb_logU` is passed to Cue as its `gas_logu` (the inner-face U at R = 10^19 cm), trained over log U −4 to −1 (Li et al. 2025, arXiv:2405.04598, Table 1); values outside that range are not clipped. Cue is not a fixed-spectrum CLOUDY grid: its ionizing-shape inputs come from the SSP, and the shape sets how far O++ grows with U. For a hard young-starburst shape, [O III]/Hβ rises from 3.4 to 6.1 between log U = −3 and −1.5. For a soft delayed-τ shape it saturates near 0.6–0.7. A flat [O III]/Hβ against `neb_logU` therefore reflects the ionizing shape. The `ionspec_*` keys (for example `ionspec_logLratio2`) probe other shapes.
+- **Cue counts ionizing photons from every stellar age.** An old, quiescent population therefore gets nebular emission from its post-AGB Lyman continuum (Binette et al. 1994), with Hα equivalent widths of order 1 Å. How much depends on the SSP library: FSPS/MIST grids carry about 3e40 to 1e41 photons/s/M⊙ above 1 Gyr, and FSPS/Padova essentially none. For a star-forming history the change from the 100 Myr cut is below 0.5%. With the default `dust_attenuation['lyc_reprocessed_by']='all'` the stellar SED gives up that Lyman continuum, so the energy balances. To cut at 100 Myr instead, set `neb={'type': 'cue', 'lyc_max_age_yr': 1e8}`. The `cloudy`, `cb19` and `mappings` backends keep the age range their grids cover. Cue's forbidden-line ratios for old ionizing shapes are not validated against CLOUDY.
 - `'gutkin16'`: an explicit prior on `neb_logU` or `neb_log_nH` wider than the table is refused at build. Use `FREE`, or a prior inside the table, as in the example above.
-- `'gutkin16'`: at Z = 0.040 the `m_up = 300` rows of the table equal the `m_up = 100` rows.
-- Cue's `gas_logno` is the absolute [N/O] by default. `neb={'type': 'cue', 'nitrogen': 'nicholls17'}` makes it the offset from the Nicholls+2017 N/O–O/H relation at `neb_logZ_gas`, the same convention as `neb_dno` in the grid backends. The two agree at the N/[O II] level, with Cue/grid ratios of 0.78–0.99 over `neb_logZ_gas` from −1 to 0. The [N/O] Cue is fed is the `log_no` property in both modes.
+- Cue's `gas_logno` is the absolute [N/O] by default. `neb={'type': 'cue', 'nitrogen': 'nicholls17'}` makes it the offset from the Nicholls+2017 N/O–O/H relation at `neb_logZ_gas`, the same convention as `neb_dno` in the grid backends. The two agree at the N/[O II] level, with Cue/grid ratios of 0.78–0.99 over `neb_logZ_gas` from −1 to 0.
 
 
 ### Shock emission: `shock`
@@ -502,20 +495,21 @@ igm={'type': 'inoue', 'dla': {'type': 'dla_lookback'}}  # With evolving DLA
 ### Radio emission: `radio`
 
 **Structural keys:**
-- `'type'`: Radio model: `'sfonly'` (star-formation only, default), `'agn'` (AGN only), `'sf_agn'` (both), `'none'` (off).
+- `'type'`: Retired. The legacy single-type form is refused; use the `'sf'` and `'agn'` sub-blocks.
+- `'sf'` and `'agn'`: the two radio sub-blocks. `'sf'` takes `'bell2003'`, `'bell2003_split'`, `'delvecchio2021'`, `'mccheyne2022'` or `'none'`. `'agn'` takes `'powerlaw'` or `'none'`. Omit a sub-block to turn it off.
 - `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Exact synonym: `'other_params'` (reads best written last, after explicit per-param entries).
 - `'sf'`: Star-formation radio sub-block: `{'type': ..., 'nu_ref': ..., 'freefree': bool, 'ir_window': 'total' | 'tir' | 'fir'}` to customize. For `bell2003`, `'nu_ref'` sets where the q calibration anchors the synchrotron: `'1.4GHz'` (default, Bell 2003), `'21cm'` (1.42758 GHz, CIGALE convention) or a frequency in Hz. `'freefree'` (`True`/`False`) overrides whether the block carries the Murphy et al. (2011) free-free term. `'ir_window'` selects the infrared band of the dust-emission SED that `L_IR` is integrated over for the q relations: `'tir'` is 8–1000 μm (Bell 2003; Delvecchio et al. 2021; McCheyne et al. 2022), `'fir'` is 42.5–122.5 μm (Helou et al. 1985, nominal IRAS band), and `'total'` is the dust power as published (CIGALE convention). Unset, each model uses its own paper's window: `'tir'` for `bell2003`, `bell2003_split`, `delvecchio2021` and `mccheyne2022`. See the radio model reference.
 - `'agn'`: AGN radio sub-block: `{'type': ...}` to customize.
 
 **Minimal example:**
 ```python
-radio={'type': 'sfonly'}
-radio={'type': 'sf_agn', 'sf': {'type': 'condon'}, 'agn': {'type': 'nandra'}}
+radio={'sf': {'type': 'bell2003'}}  # needs an active dust attenuation
+radio={'sf': {'type': 'bell2003'}, 'agn': {'type': 'powerlaw'}}
 ```
 
 **Gotchas:**
 - Radio parameters are **fixed by default**. `'all_params': FREE` raises unless a model with free parameters is configured.
-- Use explicit priors on individual parameters, e.g., `radio={'q10': Uniform(-0.5, 0.5)}`.
+- A star-formation radio block normalizes to L_IR, so it needs an active `dust_attenuation`.
 
 ### X-ray emission: `xray`
 
@@ -526,7 +520,7 @@ radio={'type': 'sf_agn', 'sf': {'type': 'condon'}, 'agn': {'type': 'nandra'}}
 **Minimal example:**
 ```python
 xray={'type': 'yang20', 'all_params': Fixed(DEFAULT)}
-xray={'type': 'simple', 'log_nh': Fixed(21.0)}  # Hydrogen column density, log10(cm^-2)
+xray={'type': 'simple', 'log_nh': Fixed(21.0)}  # log10(cm^-2); needs an agn block
 ```
 
 **Gotchas:**
@@ -537,19 +531,19 @@ xray={'type': 'simple', 'log_nh': Fixed(21.0)}  # Hydrogen column density, log10
 ### AGN: `agn`
 
 **Structural keys:**
-- `'type'`: AGN mode: `'composable'` (six independent emitters), `'legacy'` (single monolithic AGN), or `'none'` (off).
+- `'type'`: AGN mode: `'composable'` (six independent emitters), a monolithic model name such as `'skirtor_stalevski'` (one self-contained block), or `'none'` (off).
 - `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Exact synonym: `'other_params'` (reads best written last, after explicit per-param entries).
 - `'norm'`: Across-component normalization: `'cigale_joint'` (default, energy conservation across disc, torus and polar dust, referenced to a single AGN power) or `'independent'` (each component on its own scale).
-- `'polar_law'`: Extinction curve of the polar dust: `'smc'` (default, Pei 1992), `'calzetti'`, `'gaskell'` or `'bongiorno'` (the Bongiorno et al. 2012 power law above 100 nm with the Weingartner & Draine 2001 SMC-bar shape below it). Also accepted inside `'atten'`.
-- `'axis_grids'`: User-supplied node grids for the composable AGN band table: a dict mapping each free `agn_*` parameter name to a 1-D increasing array, which must span that parameter's prior. A grid that does not cover the prior is refused at build with a `ValueError`. Parameters without a grid use the default nodes. If the table is off by more than 1e-3 at its cell centers, the build falls back to the exact per-call path.
+- `'polar_law'`: Extinction curve of the polar dust: `'smc'` (default, Pei 1992), `'calzetti'`, `'gaskell'` or `'bongiorno'` (the Bongiorno et al. 2012 power law above 100 nm with the Weingartner & Draine 2001 SMC-bar shape below it).
+- `'axis_grids'`: User-supplied node grids for the composable AGN band table: a dict mapping each free `agn_*` parameter name to a 1-D increasing array, which must span that parameter's prior. A grid that does not cover the prior is refused at build with a `ValueError`. Parameters without a grid use the default nodes.
 - `'ir_frac_window'`: CIGALE's `lambda_fracAGN` window for `agn_ir_frac`, `(lambda_min_um, lambda_max_um)` or the string `'5/20'`. `(0, 0)` (default) makes `agn_ir_frac` the fraction of the total dust luminosity. A window makes it the fraction of the light in `[lambda_min, lambda_max]`. Equal non-zero edges are monochromatic. Needs the composable AGN and an active `agn_ir_frac`.
 - `'disc'`: AGN accretion disk sub-block (with `'type'`, `'all_params'`, parameters).
 - `'torus'`: Infrared-obscured torus sub-block (with `'type'`, `'all_params'`, parameters).
 - `'nlr'`: Narrow-line region sub-block (with `'type'`, `'all_params'`, parameters).
 - `'blr'`: Broad-line region sub-block (with `'type'`, `'all_params'`, parameters).
 - `'feii'`: Iron emission sub-block (with `'type'`, `'all_params'`, parameters).
-- `'atten'`: AGN-specific attenuation sub-block (with `'type'`, `'all_params'`, parameters, and `'law'` for dust law selection).
-- `'lines'`: Alias that expands to `'nlr'` and `'blr'`.
+- `'atten'`: AGN-specific attenuation. Give a `'law'` (for example `'prevot_smc'`) or a `'type'`, not both.
+- `'lines'`: Deprecated combined NLR and BLR block. Use `'nlr'` and `'blr'`.
 
 **Minimal example:**
 ```python
@@ -588,7 +582,7 @@ foreground={'ebmv_mw': 0.05, 'law': 'fitzpatrick99'}
 - Foreground reddening is applied **in addition to** any dust attenuation in the model.
 - The spectrum and the photometry are reddened by the same transmission.
 - In batched spectroscopy, give each `GalaxySpectrum` its own `ebmv_mw`. A template with a nonzero foreground E(B-V) refuses galaxies without one.
-- No free parameters by default. Use `Fixed()` to pin values precisely.
+- No free parameters by default. Give a prior such as `Uniform(...)` to free one.
 
 ### Redshift: `redshift`
 
@@ -608,7 +602,7 @@ redshift=0.05                         # Auto-converts to Fixed(0.05)
 ```
 
 **Gotchas:**
-- **Redshift is required.** Omitting it raises `ParameterError` listing the three allowed forms.
+- **Redshift is required.** Omitting it raises an error listing the three allowed forms.
 - A free redshift (Uniform or Distribution) is **expensive** with precompute (`approx=WavePrecomp(...)`). See the [performance guide](performance/compilation.md).
 - IGM models apply only to observed-frame wavelengths, so the redshift must be known for IGM to have an effect.
 
@@ -645,7 +639,7 @@ These options configure the analytic calibration marginal (`calibration_marginal
 
 - `calibration_segments`: the pixel count of each camera segment (for example `wave_obs_segment_sizes`), or one integer id per pixel, `0 .. n_seg - 1`. The calibration multiplier then carries one free scale per segment, `M = s_seg + sum_j a_j T_j`. Default `None`: the multiplier is `1 + sum_j a_j T_j`.
 - `cal_prior`: `"gaussian"` (default) puts `N(0, sigma^2)` on the tilt and `N(1, sigma^2)` on each segment scale. `"scale_free"` puts a flat prior on the coefficients in data-flux units, so the marginal does not depend on the model's flux scale.
-- `cal_scale_prior`: `(log10_center, sigma_dex)`, a log-normal prior on the mean multiplier `q` over a window. It adds one sampled parameter, `cal_log_q = ln q`. The log-normal keeps `q` positive; a Gaussian in `q` itself at 0.3 dex puts 7 % of its mass at `q < 0`.
+- `cal_scale_prior`: `(log10_center, sigma_dex)`, a log-normal prior on the mean multiplier `q` over a window. It adds one sampled parameter, `cal_log_q = ln q`. The log-normal keeps `q` positive.
 - `cal_scale_window`: `(lo, hi)` [Å] inside the grid over which `q` is averaged. Default: every fitted pixel of the segment that contains the r-band effective wavelength (6231 Å). Needs `cal_scale_prior`.
 
 On the batched path, `GalaxySpectrum(segment_ids=..., cal_scale_prior=...)` gives each galaxy its own layout and prior.
@@ -776,7 +770,7 @@ Each invalid configuration raises with the fix.
 
 ```text
 model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={'type': 'dpl'})
-# ParameterError: redshift is required. Specify one of:
+# ValueError: redshift is required. Specify one of:
 #   - redshift=Fixed(z) for a known redshift
 #   - redshift=Uniform(lo, hi) for a photo-z fit
 #   - redshift=<any Distribution> for other priors
@@ -786,7 +780,7 @@ model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={'type': 'dpl'})
 
 ```text
 model = SEDModel.build(ssp_data=ssp, observation=obs, dust_attenuation={'type': 'two_component', 'all_params': Fixed(DEFAULT)}, redshift=Fixed(0.1))
-# ParameterError: dust_attenuation type 'two_component' requires 'law' or ('law_bc' and 'law_diff').
+# ValueError: dust_attenuation type 'two_component' requires 'law' or ('law_bc' and 'law_diff').
 # See tengri.list_dust_laws() for options.
 ```
 
@@ -794,7 +788,7 @@ model = SEDModel.build(ssp_data=ssp, observation=obs, dust_attenuation={'type': 
 
 ```text
 dust_attenuation={'type': 'two_component', 'law_bc': 'calzetti'}
-# ParameterError: On dust_attenuation type 'two_component', 'law_bc' requires 'law_diff'.
+# ValueError: On dust_attenuation type 'two_component', 'law_bc' requires 'law_diff'.
 # Specify both, or use 'law' for both screens.
 ```
 
@@ -802,7 +796,7 @@ dust_attenuation={'type': 'two_component', 'law_bc': 'calzetti'}
 
 ```text
 sfh={'type': 'dpl', 'beta_': Uniform(1, 3)}
-# ParameterError: Unknown key 'beta_' in sfh group.
+# ValueError: Unknown key 'beta_' in sfh group.
 # Did you mean: beta?
 ```
 
@@ -812,7 +806,7 @@ The model will build, but IGM has no effect:
 
 ```python
 model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={'type': 'dpl'}, igm={'type': 'inoue'}, redshift=Uniform(0, 1))
-# ✓ Builds. IGM model is loaded but applied only when redshift is known (during prediction).
+# Builds. IGM model is loaded but applied only when redshift is known (during prediction).
 ```
 
 ---

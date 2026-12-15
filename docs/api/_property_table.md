@@ -26,7 +26,7 @@
 | `balmer_decrement` | — | lines | nebular | Balmer decrement: Hα/Hβ |
 | `bpt_nii` | dex | lines | nebular | BPT-NII diagnostic: log10([NII]6584 / Hα) |
 | `bpt_sii` | dex | lines | nebular | BPT-SII diagnostic: log10(([SII]6717+6731) / Hα) |
-| `civ_1549` | Lsun | lines | nebular | CIV 1549 line luminosity, NaN with a warning on cue's legacy 128-line subset (full_catalog=false), where no catalog line falls within tolerance of this wavelength |
+| `civ_1549` | Lsun | lines | nebular | CIV 1549 line luminosity, NaN with a warning on cue's 128-line subset (full_catalog=false), where no catalog line falls within tolerance of this wavelength |
 | `dn4000` | — | sed | stellar | D n4000 break diagnostic |
 | `fuv_flux` | erg/s/Hz | sed | stellar | FUV flux (1000–1700 Å) |
 | `fuv_flux_intrinsic` | erg/s/Hz | sed | stellar | Intrinsic FUV flux before dust attenuation |
@@ -59,7 +59,7 @@
 | `log_L_agn_torus` | dex | agn | agn | log10 power [dex re erg/s] of the torus dust as emitted, integrated over all directions (sphere mean over cos i); composable AGN only |
 | `log_L_agn_torus_los` | dex | agn | agn | log10 power [dex re erg/s] of the torus dust as emitted along agn_cos_inc, the integral of that piece of the SED; composable AGN only |
 | `log_L_agn_torus_unemitted` | dex | agn | agn | log10 power [dex re erg/s] carried by the torus dust but removed before it leaves the AGN (torus screen, polar dust, attenuation block, disc reddening), integrated over all directions; composable AGN only |
-| `log_civ_1549` | dex | lines | nebular | log10 of civ 1549 line luminosity, nan with a warning on cue's legacy 128-line subset (full_catalog=false), where no catalog line falls within tolerance of this wavelength [dex re erg/s]; float32-safe form of `civ_1549`. `log_civ_1549 = log10(civ_1549) + log10(L_sun)`. |
+| `log_civ_1549` | dex | lines | nebular | log10 of civ 1549 line luminosity, nan with a warning on cue's 128-line subset (full_catalog=false), where no catalog line falls within tolerance of this wavelength [dex re erg/s]. `log_civ_1549 = log10(civ_1549) + log10(L_sun)`. |
 | `log_halpha` | dex | lines | nebular | log10 of hα line luminosity [dex re erg/s]; float32-safe form of `halpha`. `log_halpha = log10(halpha) + log10(L_sun)`. |
 | `log_hbeta` | dex | lines | nebular | log10 of hβ line luminosity [dex re erg/s]; float32-safe form of `hbeta`. `log_hbeta = log10(hbeta) + log10(L_sun)`. |
 | `log_l_x_agn` | dex | xray | xray | log10 X-ray luminosity from AGN [dex re erg/s]; float32-safe form of `l_x_agn`. -inf when no AGN is present, where the linear form is 0.0 |

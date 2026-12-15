@@ -72,7 +72,7 @@ The 4 slopes $\alpha_1$--$\alpha_4$ and 3 log-integrated-flux ratios $\log(F_2/F
 
 #### Gas parameters.
 
-- $\log U$: ionization parameter at the illuminated face of the cloud, at $R = 10^{19}$ cm. The default is $-3$ and the free prior is $\log U \in [-5, 0]$. Cue was trained on $\log U \in [-4, -1]$; values outside it are held at the range edge by a straight-through clamp, and the derived outputs `neb_logU_clamped` and `neb_dig_clamped_frac` report how often this happened.
+- $\log U$: ionization parameter at the illuminated face of the cloud, at $R = 10^{19}$ cm. The default is $-3$ and the free prior is $\log U \in [-5, 0]$. Cue was trained on $\log U \in [-4, -1]$; values outside it are clamped to the range edge, and the derived outputs `neb_logU_clamped` and `neb_dig_clamped_frac` report how often this happened.
 - $\log n_{\rm H} \in [1, 4]$: hydrogen number density ($\mathrm{cm}^{-3}$).
 - $\log({\rm O/H})/({\rm O/H})_\odot \in [-2.2, +0.5]$: oxygen abundance. All metals except C and N scale with O.
 - $({\rm C/O})/({\rm C/O})_\odot \in [0.1, 5.4]$: carbon-to-oxygen ratio, a *free* parameter.
@@ -196,8 +196,6 @@ Gas-phase and stellar metallicity are independent. `neb={'type': 'cloudy', 'logZ
 Alarie, A., and C. Morisset. 2019. "Extensive Online Shock Model Database." 55 (October): 377--94. <https://doi.org/10.22201/ia.01851101p.2019.55.02.21>.
 
 Allen, Mark G., Brent A. Groves, Michael A. Dopita, Ralph S. Sutherland, and Lisa J. Kewley. 2008. "The MAPPINGS III Library of Fast Radiative Shock Models." 178 (1): 20--55. <https://doi.org/10.1086/589652>.
-
-Alsing, Justin, Hiranya Peiris, Joel Leja, et al. 2020. "SPECULATOR: Emulating Stellar Population Synthesis for Fast and Accurate Galaxy Spectra and Photometry." 249 (1): 5. <https://doi.org/10.3847/1538-4365/ab917f>.
 
 Asplund, Martin, Nicolas Grevesse, A. Jacques Sauval, and Pat Scott. 2009. "The Chemical Composition of the Sun." 47: 481--522. <https://doi.org/10.1146/annurev.astro.46.060407.145222>.
 

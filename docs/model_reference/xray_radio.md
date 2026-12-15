@@ -158,11 +158,11 @@ Each q-based model defaults to the 8--1000 $\mu$m window of its own paper. The `
 - **`'total'`**: the dust power as the dust components publish it (`L_ir`). This is CIGALE's convention.
 - **`'fir'`**: the integral over 42.5--122.5 $\mu$m, the nominal IRAS far-infrared band of Helou et al. (1985).
 
-For the default delayed-$\tau$ galaxy, the 8--1000 $\mu$m band holds 0.944 of the dust power for the DL14 model and 0.958 for Casey (2012). So `'tir'` lowers the radio flux by 0.025 and 0.019 dex relative to `'total'`. An explicit `ir_window` needs a `dust_emission` block. The derived property `q_ir` always reports the ratio of the total dust power to the 1.4 GHz luminosity, whatever window was used.
+For the default delayed-$\tau$ galaxy, the 8--1000 $\mu$m band holds 0.944 of the dust power for the Draine et al. (2014) model and 0.958 for Casey (2012). So `'tir'` lowers the radio flux by 0.025 and 0.019 dex relative to `'total'`. An explicit `ir_window` needs a `dust_emission` block. The derived property `q_ir` always reports the ratio of the total dust power to the 1.4 GHz luminosity, whatever window was used.
 
 ### AGN Radio Jets
 
-For radio-quiet AGN, a power law $L_\nu \propto \nu^{-\alpha_{\rm AGN}}$ ($\alpha_{\rm AGN} = 0.7$) is sufficient. It is normalized through the radio loudness $R = L_\nu(5\,{\rm GHz})/L_\nu(4400\,\text{\AA})$, stored as `radio_loudness` $= \log_{10}R$. $L_\nu(4400\,\text{\AA})$ is the intrinsic accretion-disc luminosity that a composable AGN publishes at its 30° reference inclination. Other AGN models publish no disc luminosity, and the radio block then uses $L_{\rm bol}/(5.15\,\nu_B)$, a bolometric correction of 5.15 at 4400 Å.
+For radio-quiet AGN, a power law $L_\nu \propto \nu^{-\alpha_{\rm AGN}}$ ($\alpha_{\rm AGN} = 0.7$) is sufficient. It is normalized through the radio loudness $R = L_\nu(5\,{\rm GHz})/L_\nu(4400\,\text{\AA})$, stored as `radio_loudness` $= \log_{10}R$. $L_\nu(4400\,\text{\AA})$ is the intrinsic accretion-disc luminosity that a composable AGN publishes at its 30° reference inclination. Other AGN models publish no disc luminosity, and the radio block then uses $L_{\rm bol}/(5.15\,\nu_B)$, a bolometric correction of 5.15 at 4400 Å (Hopkins et al. 2007).
 
 The power law is multiplied by $\exp(-\nu/\nu_{\rm cut})$, with `radio_log_nu_cut` $= \log_{10}(\nu_{\rm cut}/{\rm Hz}) = 13$ by default (the synchrotron-aging cutoff of AGNfitter-rx). Setting `radio_log_nu_cut = 40` removes it. The cutoff lowers the jet by 0.3%, 1% and 3% at 30, 100 and 300 GHz, and by 0.05% at 5 GHz.
 
@@ -181,19 +181,25 @@ Bell, E. F. 2003. "Estimating Star Formation Rates from Infrared and Radio Lumin
 
 Beloborodov, Andrei M. 1999. "Plasma Ejection from Magnetic Flares and the X-Ray Spectrum of Cygnus X-1." 510: L123--26. <https://doi.org/10.1086/311810>.
 
-Bray, J. C., and E. R. Stanway. 2025. "X-BPASS." *arXiv e-Prints*, arXiv:2508.18628. <https://arxiv.org/abs/2508.18628>.
+Casey, Caitlin M. 2012. "Far-infrared Spectral Energy Distribution Fitting for Galaxies Near and Far." *Monthly Notices of the Royal Astronomical Society* 425 (4): 3094--103. <https://doi.org/10.1111/j.1365-2966.2012.21455.x>.
 
 Delvecchio, I., E. Daddi, M. T. Sargent, et al. 2021. "The infrared-radio correlation of star-forming galaxies is strongly $M_{\star}$-dependent but nearly redshift-invariant since $z \sim 4$." 647 (March): A123. <https://doi.org/10.1051/0004-6361/202039647>.
 
+Draine, B. T., G. Aniano, O. Krause, et al. 2014. "Andromeda's Dust." *The Astrophysical Journal* 780: 172. <https://doi.org/10.1088/0004-637X/780/2/172>.
+
 Fragos, T., B. D. Lehmer, S. Naoz, A. Zezas, and A. Basu-Zych. 2013. "Energy Feedback from X-Ray Binaries in the Early Universe." 776: L31. <https://doi.org/10.1088/2041-8205/776/2/L31>.
+
+Helou, G., B. T. Soifer, and M. Rowan-Robinson. 1985. "Thermal Infrared and Nonthermal Radio: Remarkable Correlation in Disks of Galaxies." *The Astrophysical Journal* 298: L7. <https://doi.org/10.1086/184556>.
 
 Gilfanov, M. 2004. "Low-mass X-ray binaries as a stellar mass indicator for the host galaxy." 349: 146--68. <https://doi.org/10.1111/j.1365-2966.2004.07473.x>.
 
 Grimm, H.-J., M. Gilfanov, and R. Sunyaev. 2003. "High-mass X-ray binaries as a star formation rate indicator in distant galaxies." 339: 793--809. <https://doi.org/10.1046/j.1365-8711.2003.06224.x>.
 
+Hopkins, Philip F., Gordon T. Richards, and Lars Hernquist. 2007. "An Observational Determination of the Bolometric Quasar Luminosity Function." *The Astrophysical Journal* 654: 731--53. <https://doi.org/10.1086/509629>.
+
 Just, Darren W., W. N. Brandt, Ohad Shemmer, et al. 2007. "The X-Ray Properties of the Most Luminous Quasars from the Sloan Digital Sky Survey." 665: 1004--22. <https://doi.org/10.1086/519990>.
 
-Martínez-Ramírez, Gabriela C., Gabriela Calistro Rivera, Elisabeta Lusso, and Francesco Shankar. 2024. "AGNFITTER-RX: Modeling the radio-to-X-ray spectral energy distributions of AGNs." *Astronomy & Astrophysics*. <https://doi.org/10.1051/0004-6361/202449329>.
+Martínez-Ramírez, Gabriela C., Gabriela Calistro Rivera, Elisabeta Lusso, and Francesco Shankar. 2024. "AGNFITTER-RX: Modeling the radio-to-X-ray spectral energy distributions of AGNs." *Astronomy & Astrophysics* 688: A46. <https://doi.org/10.1051/0004-6361/202449329>.
 
 McCheyne, I., S. Oliver, M. Sargent, et al. 2022. "The LOFAR Two-metre Sky Survey Deep fields. The mass dependence of the far-infrared radio correlation at 150 MHz using deblended Herschel fluxes." 662 (June): A100. <https://doi.org/10.1051/0004-6361/202141307>.
 

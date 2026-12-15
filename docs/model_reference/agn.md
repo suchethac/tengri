@@ -12,7 +12,7 @@ The central engine is a supermassive black hole (SMBH) of mass $M_{\rm BH}$ accr
 
 1.  **Accretion disc** (UV/optical, $\sim$1000--10000 Å). Gravitational energy is radiated by an optically thick, geometrically thin disc, producing the big blue bump. The physical disc backends (`qsosed`, `relagn`) stratify the disc into an outer Shakura--Sunyaev disc, a warm Comptonizing region that bridges the UV to soft X-rays, and a hot inner corona (Kubota and Done 2018).
 
-2.  **Hot corona** (X-ray, $\sim$0.1--300 keV). A fraction $f_{\rm hard} \approx 0.02$ of the accretion luminosity is dissipated in a hot, optically thin plasma above the inner disc. Inverse Compton scattering of disc seed photons produces a power-law spectrum $L_\nu \propto E^{1-\Gamma} e^{-E/E_{\rm cut}}$ ({ref}`app-xray-module`).
+2.  **Hot corona** (X-ray, $\sim$0.1--300 keV). A fraction $f_{\rm hard} \approx 0.02$ of the accretion luminosity is dissipated in a hot, optically thin plasma above the inner disc. Inverse Compton scattering of disc seed photons produces a power-law spectrum $L_\nu \propto E^{1-\Gamma} e^{-E/E_{\rm cut}}$. The emission is anisotropic ({ref}`app-xray-module`).
 
 3.  **Broad-line region** (BLR; FWHM $\sim$1000--10000 km s$^{-1}$). Dense clouds ($n_{\rm H} \sim 10^{9}$--$10^{11}\,{\rm cm}^{-3}$) at $r \sim 0.01$--$0.1\,$pc are photoionized by the disc. They lie inside the torus and are visible only for Type 1 sightlines ({ref}`app-blr`).
 
@@ -22,7 +22,7 @@ The central engine is a supermassive black hole (SMBH) of mass $M_{\rm BH}$ accr
 
 6.  **Dusty torus** (MIR/FIR, $\sim$1--100 $\mu$m). Dusty clouds at $r \sim 0.1$--$10\,$pc absorb the disc and corona radiation and re-emit it in the infrared. The torus geometry sets the covering fraction and the viewing-angle dependence of the IR SED. Type 1 sightlines see the disc and BLR through the polar opening, and Type 2 sightlines see them obscured by the torus.
 
-7.  **Galaxy X-ray binaries and radio.** Host-galaxy X-ray binaries and star-forming synchrotron emission are independent of AGN activity ({ref}`app-multiwavelength`). Radio jets are an AGN component ({ref}`app-multiwavelength`).
+7.  **Galaxy X-ray binaries and radio.** High-mass X-ray binaries scale with the star-formation rate and low-mass ones with stellar mass. Star-forming synchrotron emission follows the star-formation rate through the far-infrared radio correlation. Both are independent of AGN activity ({ref}`app-multiwavelength`). Radio jets are an AGN component ({ref}`app-multiwavelength`).
 
 The total AGN SED at viewing angle $\theta$ is the sum of the disc, torus, polar dust, BLR, NLR, X-ray and radio terms: $$\begin{aligned}
 
@@ -52,7 +52,7 @@ $$ (eq-agn-mask)
 The `qsosed` and `relagn` disc backends follow the Kubota and Done (2018) three-zone model. The outer disc is a standard Shakura--Sunyaev disc. The warm Comptonizing zone has $kT_e \sim 0.2$ keV and $\tau \sim 10$--20. The hot corona has $kT_e \sim 100$ keV and $\tau \sim 1$. All zones share the Novikov--Thorne emissivity $T(r) = T_{\rm in}\bigl(r/r_{\rm in}\bigr)^{-3/4}\bigl[1 - \sqrt{r_{\rm in}/r}\bigr]^{1/4}$ and the radiative efficiency $\eta = 1 - \sqrt{1 - 2/(3\,r_{\rm ISCO})}$. The corona dissipates $L_{\rm diss} \approx 0.02\,L_{\rm Edd}$. Its hard X-ray photon index follows from the Beloborodov (1999) relation, $$\Gamma_{\rm hot} = \tfrac{7}{3}\left(\frac{L_{\rm diss}}{L_{\rm seed}}\right)^{\!-0.1},
 
 $$ (eq-beloborodov)
- so $\Gamma$ steepens as the corona intercepts more seed photons, which happens as $\dot{m}$ increases. The differentiable reimplementation reproduces the qsosed reference to about 2% in the UV to soft X-ray band; the neglected reprocessing term changes $\Gamma_{\rm hot}$ by at most about 3%. The simpler disc backends have no corona and connect to X-rays through the $\alpha_{\rm ox}$ bridge ({ref}`app-xray-module`).
+ so $\Gamma$ steepens as the corona intercepts more seed photons, which happens as $\dot{m}$ increases. The model reproduces the qsosed reference to about 2% in the UV to soft X-ray band; the neglected reprocessing term changes $\Gamma_{\rm hot}$ by at most about 3%. The simpler disc backends have no corona and connect to X-rays through the $\alpha_{\rm ox}$ bridge ({ref}`app-xray-module`).
 
 `relagn` (Hagen and Done 2023) adds general-relativistic corrections. Its disc is sampled from a precomputed grid in $(\log M_{\rm BH}, \log\dot{m}, a_\star)$ over $a_\star \in [-0.998, +0.998]$, with the inclination entering as a $2\cos i$ projection. Its warm-Comptonization component is interpolated from a precomputed `pyNTHCOMP` grid in $(\Gamma, kT_e, kT_{\rm bb})$.
 
@@ -81,13 +81,13 @@ Under `agn_norm="conserving"`, the emission lines are debited from the disc as t
 
 At sub-Eddington accretion ($\dot{m} \lesssim 0.01$) the inner flow becomes an advection-dominated accretion flow (ADAF), in which most viscously dissipated energy is advected into the black hole (Narayan and Yi 1994; Mahadevan 1997). The ADAF backend has three spectral components.
 
-1.  **Synchrotron** (radio/mm). The emission is self-absorbed, $L_\nu \propto \nu^{2}$, below a self-absorption frequency $\nu_{\rm sa}$, and optically thin, $L_\nu \propto \nu^{1/3}\exp(-\nu/\nu_c)$, above it (Mahadevan 1997). The peak frequency lies in the sub-mm band for typical SMBH masses. The magnetic pressure fraction $\beta$ sets the synchrotron strength.
+1.  **Synchrotron** (radio/mm). The emission is self-absorbed, $L_\nu \propto \nu^{2}$, below a self-absorption frequency $\nu_{\rm sa}$, and optically thin, $L_\nu \propto \nu^{1/3}\exp(-\nu/\nu_c)$, above it (Mahadevan 1997). The peak frequency scales as $\nu_p \propto m^{-1/2}\,\dot{m}^{1/2}\,T_e^{2}\,r_{\min}^{-5/4}$ (Mahadevan 1997), which places it in the sub-mm band for typical SMBH masses. The magnetic pressure fraction $\beta$ sets the synchrotron strength.
 
 2.  **Bremsstrahlung** (X-ray). $L_\nu \propto \exp(-h\nu/kT_e)$, flat below the exponential cutoff. The electron temperature follows from the ion--electron energy balance (Mahadevan 1997), with $T_e \sim 10^{9}$--$10^{10}$ K.
 
 3.  **Inverse Compton** (hard X-ray). $L_\nu \propto \nu^{-\alpha_c}$, with $\alpha_c = -\ln\tau_{\rm es}/\ln A$ and $A = 1 + 4\theta_e + 16\theta_e^2$, where $\theta_e = kT_e/m_e c^2$ (Mahadevan 1997). Comptonization dominates the sub-mm to X-ray band when $\alpha_c < 1$, at high $\dot{m}$.
 
-The outer disc is a standard Shakura--Sunyaev disc truncated at a transition radius $r_{\rm tr}$ (in gravitational radii), a free parameter. Larger $r_{\rm tr}$ gives weaker ADAF emission and stronger outer-disc emission. The ADAF model is for low-luminosity AGN (LINERs, FR I radio galaxies), where the thin disc over-predicts the UV/optical.
+The outer disc is a standard Shakura--Sunyaev disc truncated at a transition radius $r_{\rm tr}$ (in gravitational radii), a free parameter. The ADAF luminosity scales as $L_{\rm ADAF} \sim L_{\rm bol}\,r_{\rm ISCO}/r_{\rm tr}$, so larger $r_{\rm tr}$ gives weaker ADAF emission and stronger outer-disc emission. The ADAF model is for low-luminosity AGN (LINERs, FR I radio galaxies), where the thin disc over-predicts the UV/optical.
 
 (app-qsogen)=
 
@@ -101,7 +101,7 @@ f_\nu = {} & f_\nu^{\rm disc}(\alpha_1, \alpha_2, \lambda_{\rm break})
   + f_\nu^{\rm reddening}(E(B{-}V)),
 \end{aligned}
 
-$$ where $\alpha_1$ (default $-0.349$) and $\alpha_2$ (default $+0.593$) are the blue and red power-law slopes, $\lambda_{\rm break} = 3880$ Å, $T_{\rm bb} = 1240$ K is the hot-dust temperature, $A_{\rm bb} = 3.96$ is the dust normalization at 2 $\mu$m, $\eta_{\rm line}$ scales the emission-line equivalent widths, and $E(B{-}V)$ is SMC-like reddening. It is a single analytic evaluation.
+$$ where $\alpha_1$ (default $-0.349$) and $\alpha_2$ (default $+0.593$) are the blue and red power-law slopes, $\lambda_{\rm break} = 3880$ Å, $T_{\rm bb} = 1240$ K is the hot-dust temperature, $A_{\rm bb} = 3.96$ is the dust normalization at 2 $\mu$m, $\eta_{\rm line}$ scales the emission-line equivalent widths, and $E(B{-}V)$ is SMC-like reddening.
 
 (app-blr)=
 
@@ -212,6 +212,8 @@ Antonucci, Robert. 1993. "Unified models for active galactic nuclei and quasars.
 
 Baldwin, J. A., M. M. Phillips, and R. Terlevich. 1981. "Classification parameters for the emission-line spectra of extragalactic objects." 93 (February): 5--19. <https://doi.org/10.1086/130766>.
 
+Bell, Eric F. 2003. "Estimating Star Formation Rates from Infrared and Radio Luminosities: The Origin of the Radio-Infrared Correlation." 586: 794--813. <https://doi.org/10.1086/367829>.
+
 Beloborodov, Andrei M. 1999. "Plasma Ejection from Magnetic Flares and the X-Ray Spectrum of Cygnus X-1." 510: L123--26. <https://doi.org/10.1086/311810>.
 
 Bongiorno, A., A. Merloni, M. Brusa, et al. 2012. "Accreting Supermassive Black Holes in the COSMOS Field and the Connection to Their Host Galaxies." *Monthly Notices of the Royal Astronomical Society* 427: 3103. <https://doi.org/10.1111/j.1365-2966.2012.22089.x>.
@@ -224,13 +226,15 @@ Delvecchio, I., E. Daddi, M. T. Sargent, et al. 2021. "The infrared-radio correl
 
 Feltre, A., S. Charlot, and J. Gutkin. 2016. "Nuclear activity versus star formation: emission-line diagnostics at ultraviolet and optical wavelengths." 456 (3): 3354--74. <https://doi.org/10.1093/mnras/stv2794>.
 
-Gaskell, C. M., U. Goosmann, R. F. Antonucci, et al. 2004. "The Nuclear Reddening Curve for Active Galactic Nuclei and the Shape of the Infrared to X-Ray Continuum." *The Astrophysical Journal*. <https://doi.org/10.1086/423885>.
+Gaskell, C. M., U. Goosmann, R. F. Antonucci, et al. 2004. "The Nuclear Reddening Curve for Active Galactic Nuclei and the Shape of the Infrared to X-Ray Spectral Energy Distribution." *The Astrophysical Journal* 616: 147--56. <https://doi.org/10.1086/423885>.
 
 Groves, Brent, Michael Dopita, and Ralph Sutherland. 2004. "Dusty, radiation pressure dominated photoionization: The solution to the narrow line region problem." In *The Interplay Among Black Holes, Stars and ISM in Galactic Nuclei*, edited by Thaisa Storchi-Bergmann, Luis C. Ho, and Henrique R. Schmitt, vol. 222. IAU Symposium. <https://doi.org/10.1017/S1743921304002224>.
 
-Hagen, Scott, and Chris Done. 2023. "RELAGN: a relativistic multi-component AGN spectral model." 525: 3455--67. <https://doi.org/10.1093/mnras/stad2499>.
+Hagen, Scott, and Chris Done. 2023. "Estimating Black Hole Spin from AGN SED Fitting: The Impact of General-relativistic Ray Tracing." *Monthly Notices of the Royal Astronomical Society* 525: 3455--67. <https://doi.org/10.1093/mnras/stad2499>.
 
 Hönig, Sebastian F., and Makoto Kishimoto. 2017. "Dusty Winds in Active Galactic Nuclei: Reconciling Observations with Models." 838: L20. <https://doi.org/10.3847/2041-8213/aa6838>.
+
+Just, Darren W., W. N. Brandt, Ohad Shemmer, et al. 2007. "The X-Ray Properties of the Most Luminous Quasars from the Sloan Digital Sky Survey." 665: 1004--22. <https://doi.org/10.1086/519990>.
 
 Kovačević, Jelena, Luka Č. Popović, and Milan S. Dimitrijević. 2010. "Analysis of Optical Fe II Emission in a Sample of Active Galactic Nucleus Spectra." 189: 15--36. <https://doi.org/10.1088/0067-0049/189/1/15>.
 
@@ -240,7 +244,9 @@ Li, Yijia, Joel Leja, Benjamin D. Johnson, Sandro Tacchella, et al. 2025. "Cue: 
 
 Mahadevan, Rohan. 1997. "Scaling Laws for Advection-dominated Flows: Applications to Low-Luminosity Galactic Nuclei." 477: 585--601. <https://doi.org/10.1086/303727>.
 
-Martínez-Ramírez, Gabriela C., Gabriela Calistro Rivera, Elisabeta Lusso, and Francesco Shankar. 2024. "AGNFITTER-RX: Modeling the radio-to-X-ray spectral energy distributions of AGNs." *Astronomy & Astrophysics*. <https://doi.org/10.1051/0004-6361/202449329>.
+Martínez-Ramírez, Gabriela C., Gabriela Calistro Rivera, Elisabeta Lusso, and Francesco Shankar. 2024. "AGNFITTER-RX: Modeling the radio-to-X-ray spectral energy distributions of AGNs." *Astronomy & Astrophysics* 688: A46. <https://doi.org/10.1051/0004-6361/202449329>.
+
+McCheyne, I., S. Oliver, M. Sargent, et al. 2022. "The LOFAR Two-metre Sky Survey Deep Fields. The Mass Dependence of the Far-infrared Radio Correlation at 150 MHz Using Deblended Herschel Fluxes." *Astronomy & Astrophysics* 662: A100. <https://doi.org/10.1051/0004-6361/202141307>.
 
 Murphy, E. J., J. J. Condon, E. Schinnerer, et al. 2011. "Calibrating Extinction-free Star Formation Rate Diagnostics with 33 GHz Free-free Emission in NGC 6946." 737 (2): 67. <https://doi.org/10.1088/0004-637X/737/2/67>.
 
@@ -250,7 +256,7 @@ Pei, Yichuan C. 1992. "Interstellar Dust from the Milky Way to the Magellanic Cl
 
 Stalevski, Marko, Claudio Ricci, Yoshihiro Ueda, Paulina Lira, Jacopo Fritz, and Maarten Baes. 2016. "The dust covering factor in active galactic nuclei." 458: 2288--302. <https://doi.org/10.1093/mnras/stw444>.
 
-Temple, Matthew J., Paul C. Hewett, and Manda Banerji. 2021. "QSOgen: a model of the UV-to-submillimetre spectral energy distributions of quasars." 508: 737--54. <https://doi.org/10.1093/mnras/stab2586>.
+Temple, Matthew J., Paul C. Hewett, and Manda Banerji. 2021. "Modelling Type 1 Quasar Colours in the Era of Rubin and Euclid." 508: 737--54. <https://doi.org/10.1093/mnras/stab2586>.
 
 Tsuzuki, Yuka, Kimiaki Kawara, Yuzuru Yoshii, Shinki Oyabu, Toshihiko Tanabé, and Yoshiki Matsuoka. 2006. "Fe II Emission in 14 Low-Redshift Quasars. I. Observations." 650: 57--79. <https://doi.org/10.1086/506376>.
 

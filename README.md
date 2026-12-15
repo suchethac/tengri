@@ -25,7 +25,8 @@ inference, and Laplace approximation practical in the 100+ parameter
 spaces of bursty star formation histories and hierarchical population
 fits. The physics and the instrument models are separate, swappable
 pieces, so a new SFH family, dust law, or AGN template does not
-touch the sampling machinery.
+touch the sampling machinery. Nebular emission comes from the SSP grid
+(`ssp`), the Cue emulator (`cue`), or CLOUDY grids (`cloudy`).
 
 The philosophy and an architecture overview are on the
 [Overview](https://suchethacooray.com/tengri/overview.html) page.
@@ -48,7 +49,7 @@ pip install -e ".[all]"
 
 The `[all]` extra pulls in the optimizer and sampler backends (`optax`, `blackjax`) that the quick start below uses. A bare install can build models and predict but not fit.
 
-**Requirements:** Python ≥ 3.12, JAX ≥ 0.4.20, DSPS 0.4.6–0.4.7 (0.4.8 excluded: its PyPI sdist breaks at install time), NIFTy 8.5+ with the `re` extra.
+**Requirements:** Python ≥ 3.12, JAX ≥ 0.4.20, DSPS 0.4.6–0.4.7 (0.4.8 is excluded), NIFTy 8.5+ with the `re` extra.
 
 **JAX backends:**
 
@@ -124,7 +125,7 @@ result = fitter.run("mcmc_hmc")
 print(result.summary_table())
 ```
 
-Building the model and the fitter takes about a second. The default HMC fit takes about 13 s on a desktop CPU, including the first JAX compile; see the [performance guide](https://suchethacooray.com/tengri/performance/index.html) for more. For real data, pass your own `(flux, noise)` to `Fitter`. The full walkthrough is in [`notebooks/00_quickstart.py`](notebooks/00_quickstart.py).
+Building the model and the fitter takes about a second. The default HMC fit takes about 13 s on a desktop CPU, including the first JAX compile; see the [performance guide](https://suchethacooray.com/tengri/performance/index.html) for more. For real data, pass your own `(flux, noise)` to `Fitter`. Use `"map"` for a quick point estimate and a sampler for credible intervals; `"mcmc_nuts"` is the usual choice for about six free parameters or fewer. The full walkthrough is in [`notebooks/00_quickstart.py`](notebooks/00_quickstart.py).
 
 For a Cue-emulator model, start from `recipes.star_forming_photometry()` and free its ionization parameter. Cue then predicts nebular emission from the ionizing spectrum, while the recipe also configures two-component dust attenuation and a free redshift.
 
@@ -202,7 +203,7 @@ python -m tengri doctor
 
 ## Physics reproduction
 
-tengri reproduces the physics of established panchromatic SED codes, so you can check every assumption and compare models side by side. The comparisons with CIGALE, BAGPIPES, Prospector/FSPS, AGNfitter-RX, ProSpect, GRAHSP, and BEAGLE are in [docs/reproduction/](https://suchethacooray.com/tengri/reproduction/index.html).
+tengri reproduces the physics of established panchromatic SED codes, so you can check every assumption and compare models side by side. The comparisons with CIGALE, BAGPIPES, Prospector/FSPS, AGNfitter-RX, ProSpect, GRAHSP, and BEAGLE are in [docs/reproduction/](https://suchethacooray.com/tengri/reproduction/index.html). No physics component has completed full external cross-validation yet, so check each component's status in [Known limitations](https://suchethacooray.com/tengri/known_limitations.html) before using a fit for publication-grade results.
 
 ## Citation
 

@@ -56,8 +56,8 @@ Table {ref}`1 <tab-params>` lists all configurable parameters in tengri, groupe
 | `agn_oa_skirtor` | $\theta_{\rm oa}$ | Fixed(40) | $[20, 60]$ | deg | SKIRTOR half-opening angle |
 | `agn_cos_inc` | $\cos i$ | Fixed(0.5) | $[0, 1]$ | --- | Cosine of inclination (the disc scales as $2\cos i$) |
 | *Nebular Emission (CloudyGrid / Cue)* |  |  |  |  |  |
-| `neb_gas_logz` | $\log Z_{\rm gas}$ | Uniform | $[-2, 0.5]$ | --- | Gas metallicity |
-| `neb_gas_logu` | $\log U$ | Uniform | $[-4, -1]$ | --- | Ionization parameter |
+| `neb_logZ_gas` | $\log Z_{\rm gas}$ | Uniform | $[-2, 0.5]$ | --- | Gas metallicity |
+| `neb_logU` | $\log U$ | Uniform | $[-4, -1]$ | --- | Ionization parameter |
 | `neb_dig_frac` | $f_{\rm DIG}$ | Uniform | $[0, 0.6]$ | --- | DIG mixing fraction |
 | *Shock Emission (MAPPINGS V / 3MdBs)* |  |  |  |  |  |
 | `shock_frac` | $f_{\rm shock}$ | Fixed(0) | $[0, 1]$ | --- | Shock fraction of nebular H$\alpha$ |
@@ -86,7 +86,7 @@ Table {ref}`1 <tab-params>` lists all configurable parameters in tengri, groupe
 | `met_eta_outflow` | $\eta_{\rm out}$ | Uniform | $[0, 10]$ | --- | Mass-loading factor |
 | *Observation* |  |  |  |  |  |
 | `redshift` | $z$ | Fixed | --- | --- | Redshift |
-| `velocity_dispersion` | $\sigma_v$ | Fixed | $[50, 400]$ | km s$^{-1}$ | Velocity dispersion |
+| `sigma_v_kms` | $\sigma_v$ | Fixed(0) | $[0, 2000]$ | km s$^{-1}$ | Stellar velocity dispersion |
 | `noise_calibration` | $f_{\rm cal}$ | Uniform | $[0, 0.1]$ | --- | Calibration noise floor |
 | `noise_dof` | $\nu$ | Fixed($\infty$) | $[2, \infty)$ | --- | Student-$t$ degrees of freedom |
 

@@ -43,9 +43,8 @@ Always name the `'type'` of a block you configure, for example `neb={'type': 'cu
 `'all_params': FREE` on a group with no free parameters raises instead of doing nothing:
 
 ```text
-radio={'type': 'sfonly', 'all_params': FREE}
-# ParameterError: 'all_params': FREE has no effect on radio (no free parameters).
-# Use explicit priors instead: radio={'q10': Uniform(...)}
+radio={'sf': {'type': 'none'}, 'agn': {'type': 'none'}, 'all_params': FREE}
+# ParameterError: 'all_params'/'other_params': FREE in group 'radio' covers no parameters.
 ```
 
 `'all_params'` and `'other_params'` are the same wildcard, and you cannot give both in one dict. Write `'other_params'` last, after the explicit entries:
@@ -55,7 +54,7 @@ sfh={'type': 'dpl', 'all_params': FREE}                                         
 sfh={'type': 'dpl', 'alpha': Uniform(0.5, 3.0), 'other_params': Fixed(DEFAULT)}   # mixed, wildcard last
 ```
 
-The wildcard takes only `FREE` (each parameter gets its registered prior) or `Fixed(DEFAULT)` (each parameter gets its registered default). A concrete value such as `'all_params': Fixed(1.5)` raises, because one number cannot apply to parameters with different meanings and scales. A per-parameter entry always overrides the wildcard.
+The wildcard takes only `FREE` (each parameter gets its registered prior) or `Fixed(DEFAULT)` (each parameter gets its registered default). A concrete value such as `'all_params': Fixed(1.5)` raises. A per-parameter entry always overrides the wildcard.
 
 Wildcards stay inside their group. This is not accepted:
 
@@ -79,20 +78,18 @@ dust_emission={'type': 'dale2014', ...}
 
 `dust={'attenuation': ..., 'emission': ...}` is refused. You can have attenuation without emission, or the reverse.
 
-Attenuation requires the law to be named. `dust_attenuation={'type': 'two_component', 'all_params': Fixed(DEFAULT)}` raises, because the curve has to be visible in the configuration. See `tengri.list_dust_laws()` for the options. On a two-component attenuation, give either one `law` for both screens, or both `law_bc` and `law_diff`. Giving only one of them raises.
+Attenuation requires the law to be named. `dust_attenuation={'type': 'two_component', 'all_params': Fixed(DEFAULT)}` raises. See `tengri.list_dust_laws()` for the options. On a two-component attenuation, give either one `law` for both screens, or both `law_bc` and `law_diff`. Giving only one of them raises.
 
 ## Redshift is required
 
 Omitting redshift raises:
 
 ```text
-ParameterError: redshift is required. Specify one of:
+ValueError: redshift is required. Specify one of:
   - redshift=Fixed(z) for a known redshift
   - redshift=Uniform(lo, hi) for a photo-z fit
   - redshift=<any Distribution>
 ```
-
-A silent default would place every galaxy at one distance, so the grammar asks for it.
 
 ## Parameter forms
 
@@ -115,4 +112,3 @@ model = SEDModel.build(ssp_data=ssp, observation=obs, **recipes.star_forming_pho
 
 Passing a nested wildcard across groups is not supported. Write each group in full, or start from a recipe.
 
-For the full syntax, see the [configuration reference](model_configuration.md).

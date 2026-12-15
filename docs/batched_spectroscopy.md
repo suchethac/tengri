@@ -110,7 +110,7 @@ posterior = fit_spectra_catalog_mcmc(template, batches, n_warmup=200, n_samples=
 4. **Fits.** `fit_spectra_map_vmap` runs a MAP optimization for every galaxy in a bucket with one
    Adam scan. `fit_spectra_catalog_mcmc` samples the posterior of every galaxy with the catalog
    engine. Treat MAP as a warm start for the sampler. For a non-parametric star formation history,
-   MAP is not an estimate of the posterior median .
+   MAP is not an estimate of the posterior median.
 
 ## What the template fixes
 
@@ -125,12 +125,12 @@ offsets, and `quantum`. A change to any of these is a new bucket and a new compi
 count is one bucket, and each bucket compiles once. Larger `quantum` means fewer buckets and more
 padding, so more pixels evaluated per galaxy.
 
-For 24 galaxies with fitted pixel counts from 4,159 to 4,751. Padding is the padded pixels minus the fitted pixels, divided by the fitted pixels summed over the 24 galaxies:
+The table uses 24 galaxies with fitted pixel counts from 4,159 to 4,751. Padding is the padded pixels minus the fitted pixels, divided by the fitted pixels summed over the 24 galaxies:
 
 | `quantum` | Buckets | Padded counts (`n_max`) | Padding |
 |---|---|---|---|
 | 256 | 3 | 4,352, 4,608, 4,864 | 3.0% |
-| 4864 | 1 | 4,864 | 9.2% |
+| 4,864 | 1 | 4,864 | 9.2% |
 
 One bucket means `quantum` is at least the span of the pixel counts. Choose the value by how many
 compiles you can afford against how much padding you can accept. The padded pixels carry zero
@@ -144,7 +144,7 @@ out analytically, so no line parameters are sampled. The marginal is exact for a
 amplitude prior and a linear design. Use `"marginalized"` for catalog-wide fits where the line
 amplitudes are nuisance parameters.
 
-**Model-centered line prior.** `Spectroscopy(mode="marginalized", prior_type="model")`
+**Model-centered line prior.** `LineTreatment(mode="marginalized", prior_type="model")`
 replaces the flat prior with a Gaussian on each line amplitude, centered on the model's own
 prediction for that line. The width is `LineTreatment.prior_width_dex`, in dex
 (default 0.3). The parameter `eline_aperture_frac` scales the prior mean by the fraction of the
@@ -155,8 +155,7 @@ when the lines should follow the model's dust and star formation history, so tha
 decrement constrains the attenuation.
 
 **Lines outside a galaxy's grid.** A catalog line that falls outside a galaxy's observed grid at
-its redshift contributes nothing to that galaxy. Its column is removed from the design, so it
-neither adds to the model nor changes the marginal.
+its redshift contributes nothing to that galaxy.
 
 **Balmer series.** `LineList.default_optical()` carries H8 to H14, He I 3889 and [Ne III] 3968
 beside the lower-order lines. With `neb={"type": "cue", "balmer_series_n_max": 50}`, the default,
@@ -165,8 +164,7 @@ Cue's emission appends H11 to H50 at the Case-B ratios of Storey and Hummer (199
 
 **Calibration.** `calibration_marginalize=True` with `cal_n_poly=3` integrates a Chebyshev
 calibration polynomial out of the spectral term, with the prior width `cal_prior_sigma`. The
-joint marginal of calibration and lines is exact, so the two marginals are not applied one after
-the other. The calibration marginal requires `calibration_order=0` in the template, and the
+calibration and the lines are marginalized jointly. The calibration marginal requires `calibration_order=0` in the template, and the
 combination with fitted lines (`mode="fitted"`) is refused. Use `"marginalized"` lines
 with it.
 
@@ -225,11 +223,9 @@ Each limit below names what to do instead.
   build the template without one.
 - **Student-t noise and a calibration floor.** The batched likelihood is Gaussian with no floor,
   and a template with `NoiseModel(student_t_dof=...)` or a nonzero `calibration_floor` is
-  refused. Use the per-galaxy `Fitter`, which takes both with marginalized calibration and
-  marginalized lines: a floor gives an exact marginal, and Student-t noise gives a Laplace
-  approximation at the iteratively reweighted least-squares mode (a pixel covariance makes it
-  one multivariate Student-t).
-- **The Cloudy line prior.** Use `prior_type="flat"` or `"model"`, or `mode="fitted"`
+  refused. Use the per-galaxy `Fitter`, which supports both with marginalized calibration and
+  lines. Its Student-t noise is a Laplace approximation at the mode.
+- **The Cloudy line prior** (`prior_type="cloudy"`). Use `prior_type="flat"` or `"model"`, or `mode="fitted"`
   or `"off"`. Lines in kinematic groups (`LineTreatment.kinematics`) are fitted on the batch as on the
   per-galaxy `Fitter`, each line at its group's width and offset.
 - **Spectral indices.** Use the per-galaxy `Fitter`.

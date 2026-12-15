@@ -17,7 +17,7 @@ The forward model is the core of the library, and inference sits on top of it. P
 | Dust attenuation | Calzetti, Cardelli, Charlot & Fall two-component, Salim, Kriek & Conroy, others |
 | Dust emission | Draine & Li, Dale, THEMIS |
 | Nebular | `ssp` (baked into the SSP grid), `cue` (emulator), `cloudy`, `cb19` |
-| AGN | accretion disc, SKIRTOR torus, BLR/NLR through Cue, optional X-ray and radio |
+| AGN | accretion disc, SKIRTOR torus, BLR and NLR, optional X-ray and radio |
 | IGM | Madau, Inoue |
 | Inference | optimizers from `optax`, samplers from `BlackJAX`, variational inference from `NIFTy.re`, plus hierarchical and population extensions |
 
@@ -34,6 +34,6 @@ See [The forward model](forward_model.md) for the construction API.
 
 ## Why JAX
 
-Automatic differentiation gives the gradient of the log posterior at the cost of one extra forward pass. The gradient stays correct under interpolation and emulators, where finite differences fail.
+Automatic differentiation gives the gradient of the log posterior at about twice the cost of one forward evaluation. The gradient stays correct under interpolation and emulators, where finite differences fail.
 
-JIT compilation makes the forward model fast, and `vmap` vectorizes it across galaxies. The same code runs on CPU, GPU, and TPU.
+JIT compilation makes the forward model fast, and `vmap` vectorizes it across galaxies. The same code runs on CPU and GPU.

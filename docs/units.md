@@ -10,7 +10,7 @@ Every array in tengri is a plain JAX array in a fixed, documented unit. Conversi
 | Spectral flux density `F_ν` | erg s⁻¹ cm⁻² Hz⁻¹ | observed photometry and spectroscopy |
 | Spectral luminosity `L_ν` | erg s⁻¹ Hz⁻¹ | output of every SED component |
 | Bolometric luminosity | erg s⁻¹ (preferred) or `L_sun` | AGN `agn_log_lbol = log10(L_bol/L_sun)` |
-| Time and age | yr internally; Myr or Gyr in the API | SFH age grids, PSD timescales |
+| Time and age | Myr or Gyr, from the parameter name | SFH age grids, PSD timescales |
 | SFR | M☉ yr⁻¹ | SFH outputs, `predict_sfh` |
 | Stellar mass | M☉ | mass normalizations |
 | Metallicity (SSP grid) | `log10(Z)`, absolute | grid axis |
@@ -140,8 +140,8 @@ Use `AB_VEGA_OFFSETS["r"]`, not `AB_VEGA_OFFSETS["sdss_r"]`. A registry id raise
 ## Common gotchas
 
 - **`agn_log_lbol`** is always `log10(L_bol / L_sun)`. The AGN component converts to erg/s internally, so do not multiply by 3.828e33 yourself.
-- **PSD timescale** is `psd_tau_myr` in the API and `psd_tau_yr` internally. The conversion is handled for you.
-- **Metallicity offset.** `met_logzsol` is `log10(Z/Z☉)`. The SSP grid uses `log10(Z)`. The translation adds `LOG10_ZSUN = -1.848`, defined in `tengri.utils.physics_constants`. Use the constant `LOG10_ZSUN` rather than typing the number.
+- **PSD timescale** is `psd_tau_myr`, in Myr. The conversion to years happens inside the model.
+- **Metallicity offset.** `met_logzsol` is `log10(Z/Z☉)`. The SSP grid uses `log10(Z)`. The translation adds `LOG10_ZSUN` (−1.848), available as `tengri.units.LOG10_ZSUN`. Use the constant rather than typing the number.
 - **Emission lines** are vacuum throughout (`H_alpha = 6564.61 Å`, not the air value 6562.8 Å).
 - **SED components return `erg/s/Hz`.** If you implement a component, return that unit.
 - **Photometry** returns one `F_ν` value per filter band, in cgs, as a bandpass average. The weighting is described below.

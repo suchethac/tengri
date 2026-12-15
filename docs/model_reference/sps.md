@@ -111,7 +111,7 @@ The single-wavelength dust approximation, $f_b \approx A(\lambda_{\rm eff,b})\su
 $$ (eq-factorization-error)
  For a $\lambda^{-2}$ SSP with Charlot--Fall dust ($\tau_{\rm BC}=1$, $n=-0.7$), this term reaches $1.1\%$ in SDSS $g$. The sub-band quadrature captures it. At $K=5$, measured against the exact path with the `star_forming_photometry` recipe and the default SSP at a fixed redshift, the worst of SDSS $ugriz$ and 2MASS $JHK_s$ over three prior draws differs by $5.4\times10^{-4}$ at $z=0.01$, $1.5\times10^{-4}$ at $z=0.5$ and $4.1\times10^{-4}$ at $z=2$. Heavy attenuation is the exception: $7.5\times10^{-3}$ in GALEX NUV at $z=0.01$ with `tau_diff` $=4$.
 
-Table {ref}`1 <tab-subband-convergence>` gives the worst-case per-band error against the exact path over $z\le1$ and dust optical depth $\tau\le2$. It was measured on an earlier default SSP grid and has not been repeated on the current one. At $K=5$ the worst rest-UV band is below ${\sim}0.6\%$, where the single-wavelength approximation reads GALEX FUV $+45\%$ high at $z=0.05$ and $+215\%$ at $z=1$.
+Table {ref}`1 <tab-subband-convergence>` gives the worst-case per-band error against the exact path over $z\le1$ and dust optical depth $\tau\le2$. These values come from a previous default SSP grid and were not re-measured on the current one. At $K=5$ the worst rest-UV band is below ${\sim}0.6\%$, where the single-wavelength approximation reads GALEX FUV $+45\%$ high at $z=0.05$ and $+215\%$ at $z=1$.
 
 (tab-subband-convergence)=
 

@@ -23,15 +23,15 @@ The model spectrum at observed pixel wavelengths $\lambda_j$ is $$f(\lambda_j) =
 
 #### Velocity broadening.
 
-Stellar velocity dispersion $\sigma_v$ is applied via FFT convolution in log-wavelength space (equivalent to velocity space, $\Delta v/c = \Delta\ln\lambda$). The kernel is a Gaussian with width $\sigma_{\rm pix} = (\sigma_v/c) / \Delta\ln\lambda$ pixels.
+Stellar velocity dispersion $\sigma_v$ is applied as a Gaussian in log-wavelength space (equivalent to velocity space, $\Delta v/c = \Delta\ln\lambda$). The kernel is a Gaussian with width $\sigma_{\rm pix} = (\sigma_v/c) / \Delta\ln\lambda$ pixels.
 
 #### Line spread function (LSF).
 
-The effective LSF subtracts the SSP library resolution in quadrature: $$\sigma_{\rm eff}(\lambda) = \sqrt{\sigma_{\rm inst}(\lambda)^2 - \sigma_{\rm lib}^2},$$ where $\sigma_{\rm inst} = c/(2.355\, R(\lambda))$ in km s$^{-1}$. For constant $R$ (e.g., a grating), a single FFT convolution suffices. For wavelength-dependent $R$ (e.g., JWST NIRSpec PRISM, $R \approx 30$--$330$), the convolution is evaluated in segments; for $R$ rising from 1000 to 3000 across the spectrum the result is within $1.5\times10^{-3}$ of the peak of a direct convolution.
+The effective LSF subtracts the SSP library resolution in quadrature: $$\sigma_{\rm eff}(\lambda) = \sqrt{\sigma_{\rm inst}(\lambda)^2 - \sigma_{\rm lib}^2},$$ where $\sigma_{\rm inst} = c/(2.355\, R(\lambda))$ in km s$^{-1}$. For wavelength-dependent $R$ (e.g., JWST NIRSpec PRISM, $R \approx 30$--$330$), a segmented convolution is within $1.5\times10^{-3}$ of the peak of a direct convolution for $R$ rising from 1000 to 3000 across the spectrum.
 
 #### Pixel readout and the precomputed table.
 
-Pixels are read at their centers (point-sampled) or as the mean between the pixel edges (flux-conserving). `approx="auto"` uses a precomputed spectral table when the request allows it: $\sigma_v$ is fixed, no dust-law step lies in the spectrum's rest range, and no IGM acts blueward of rest Lyman-alpha. Otherwise the spectrum is computed exactly, and the precompute report states which condition failed. A banded resolution matrix, point-sampled pixels with a kernel narrower than 20 km/s, and a redshift outside the table's range also use the exact path. `approx=SpectrumPrecomp()` requests the table explicitly; with a fixed $\sigma_v$ the templates are broadened once, at build. Where a dust law has a step, the two paths differ only by up to $4.5\times10^{-4}$ of peak (at the 0.63 $\mu$m join of the Calzetti branches, $R = 2000$, $\sigma_v = 150$ km/s).
+Pixels are read at their centers (point-sampled) or as the mean between the pixel edges (flux-conserving). `approx="auto"` uses a precomputed spectral table when the request allows it: $\sigma_v$ is fixed, no dust-law step lies in the spectrum's rest range, and no IGM acts blueward of rest Lyman-alpha. Otherwise the spectrum is computed exactly, and the precompute report states which condition failed. A banded resolution matrix, point-sampled pixels with a kernel narrower than 20 km/s, and a redshift outside the table's range also use the exact path. `approx=SpectrumPrecomp()` requests the table explicitly; Where a dust law has a step, the two paths differ only by up to $4.5\times10^{-4}$ of peak (at the 0.63 $\mu$m join of the Calzetti branches, $R = 2000$, $\sigma_v = 150$ km/s).
 
 #### Chebyshev calibration polynomial.
 

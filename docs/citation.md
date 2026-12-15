@@ -136,9 +136,8 @@ Everything below is registered in
 
 ### Cosmology
 
-- Massive-neutrino energy-density fitting formula (eq. 26), used in
-  `CosmoParams`' radiation-inclusive E(z) so `PLANCK18` matches
-  `astropy.cosmology.Planck18`'s luminosity distance and age(z). Komatsu
+- Massive-neutrino energy-density fitting formula (eq. 26), used in the
+  `PLANCK18` cosmology. Komatsu
   et al. (2011), [arXiv:1001.4538](https://arxiv.org/abs/1001.4538).
 
 ### Initial mass functions
@@ -185,8 +184,7 @@ Everything below is registered in
 - [Cue](https://github.com/yi-jia-li/cue): neural emulator for nebular
   emission lines. Li et al. (2025),
   [arXiv:2405.04598](https://arxiv.org/abs/2405.04598).
-- Galactic H-alpha background implies pervasive diffuse ionized gas (DIG
-  mixing motivation). Reynolds (1984),
+- Galactic H-alpha background implies pervasive diffuse ionized gas. Reynolds (1984),
   [doi:10.1086/162190](https://doi.org/10.1086/162190).
 - [Synthesizer](https://github.com/synthesizer-project/synthesizer): synthetic observables package, source of the Cloudy AGN NLR/BLR grids and much nebular and SSP machinery. Lovell et al. (2025),
   [doi:10.33232/001c.145766](https://doi.org/10.33232/001c.145766); and the
@@ -383,10 +381,9 @@ Everything below is registered in
 
 ### Comparison and reproduction
 
-Tengri implements a superset of the union of the physics these codes
-cover, so the reproduction studies configure the public dict API to mimic
-each of them to the extent the models overlap. They are not ports, and
-residual differences are expected.
+The reproduction studies configure the public dict API to match each of
+these codes over the models they share. They are not ports, and residual
+differences are expected.
 
 - [BAGPIPES](https://github.com/ACCarnall/bagpipes): reference SED fitting
   framework. Carnall et al. (2018),

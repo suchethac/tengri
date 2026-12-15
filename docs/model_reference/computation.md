@@ -40,7 +40,7 @@ Because the data are explicit arguments, `jax.vmap` maps the compiled geoVI opti
 
 ## Catalog Fitting with CatalogFitter
 
-`CatalogFitter` is the user-facing engine for batch fitting. It accepts a list of `Galaxy` objects with different filter sets and noise models, pads them to a common shape, and gives absent bands zero weight in the loss. Its backends are `native_vi_linear` (linearized MGVI-style updates) and `native_vi_nonlinear` (the second-order Cholesky flow used by geoVI; see Appendix {ref}`app-caching`).
+`CatalogFitter` is the user-facing engine for batch fitting. It accepts a list of `Galaxy` objects with different filter sets and noise models, pads them to a common shape, and gives absent bands zero weight in the loss. Its backends are `native_vi_linear` (linearized MGVI-style updates) and `native_vi_nonlinear` (nonlinear geoVI).
 
 Two chunk-size arguments control memory:
 
@@ -53,7 +53,7 @@ The `Galaxy` class is the user-facing entry point to the catalog API. It builds 
 
 #### Native variational backend.
 
-`native_vi_nonlinear` is a pure-JAX implementation of the geoVI nonlinear coordinate transformation. The whole optimizer runs inside one compiled graph, with no Python loop between the model and the inference.
+`native_vi_nonlinear` is a pure-JAX implementation of the geoVI nonlinear coordinate transformation. The whole optimizer runs inside one compiled graph.
 
 (app-fused-kernel)=
 

@@ -133,7 +133,7 @@ Table {ref}`1 <tab-dust-curves>` lists the attenuation curves registered in teng
 | `narayanan_z` | Narayanan+2018 ($z$-dependent) | Yes | $z$ (redshift) |
 | `conroy2010` | Conroy+2010 (CCM89, scaled 2175 Å bump) | Yes | $R_V$, $B$ (bump strength) |
 
-: Attenuation curves available in tengri. Three dust geometry models (`wg00_shell`, `wg00_cloudy`, `wg00_dusty`; Witt and Gordon (2000)) are also available. The registry also includes the grain-model laws `vw07_bc`, `vw07_diff`, `prevot_smc`, `wd01_smcbar`, `wd01_mwrv31`, `d03_mwrv31` and `hd23_mwrv31`, which take the same interface.
+: Attenuation curves available in tengri. Three dust geometry models (`wg00_shell`, `wg00_cloudy`, `wg00_dusty`; Witt and Gordon (2000)) are also available. The registry also includes the grain-model laws `vw07_bc` and `vw07_diff` (the Wild et al. 2007 power laws for the birth-cloud and diffuse-ISM screens), `prevot_smc`, `wd01_smcbar`, `wd01_mwrv31`, `d03_mwrv31` and `hd23_mwrv31`, which take the same interface.
 
 Several curves incorporate the 2175 Å UV bump via a Drude profile: $$D(\lambda; \lambda_0, \gamma_D) = \frac{(\lambda\, \gamma_D)^2}{(\lambda^2 - \lambda_0^2)^2 + (\lambda\, \gamma_D)^2},
 
@@ -160,7 +160,7 @@ The remaining curves, power law (Charlot and Fall 2000), Calzetti (Calzetti et a
 
 ## Dust Emission Models
 
-Dust emission models span parametric (modified blackbody, Casey 2012) and tabulated (Dale et al. 2014, Draine and Li 2007, Draine and Li 2014, Hensley and Draine 2023, Jones et al. 2017, Boquien and Salim 2021) approaches. Every model is normalized by an energy-balance constraint.
+Dust emission models span parametric (modified blackbody, Casey 2012) and tabulated (Dale et al. 2014, Draine and Li 2007, Draine et al. 2014, Hensley and Draine 2023, Jones et al. 2017, Boquien and Salim 2021) approaches. Every model is normalized by an energy-balance constraint.
 
 ### Energy Balance
 
@@ -198,9 +198,9 @@ A 3-parameter model ($U_{\min}$, $\gamma_{\rm PDR}$, $q_{\rm PAH}$) following Dr
 
 (app-draine-li2014)=
 
-### Draine & Li (2014) Update
+### Draine et al. (2014) Update
 
-The Draine and Li (2014) update adds a fourth parameter controlling the high-$U$ dust mass fraction independently of $\gamma_{\rm PDR}$, with revised emissivities from updated laboratory data.
+The Draine et al. (2014) model adds a fourth parameter to the 2007 model: the power-law index $\alpha$ of the starlight-intensity distribution, $dM_{\rm dust}/dU \propto U^{-\alpha}$, which is free from 1 to 3 (DL07 fixes $\alpha = 2$). The grid also extends $q_{\rm PAH}$ to 7.32% and $U_{\min}$ to 50. tengri reads the CIGALE packaging of these templates (Boquien et al. 2019).
 
 (app-astrodust)=
 
@@ -228,7 +228,7 @@ The Boquien and Salim (2021) templates add sSFR as a second axis alongside $L_{\
 
 The template file `data/schreiber2016_templates.h5` is required; the model raises if it is missing. The defaults are $T_{\rm dust} = 35$ K and $f_{\rm PAH} = 0.05$ (other types resolve their own defaults: 30 K for `modified_blackbody`, 25 K for `schreiber2018`; CIGALE's default is 20 K).
 
-**Temperature interpolation.** The templates are interpolated linearly between the 1 K nodes. The model is exact at each node, and its derivative with respect to `dust_T` is piecewise constant, with kinks at integer temperatures.
+**Temperature interpolation.** The templates are interpolated linearly between the 1 K nodes. The model is exact at each node. Its derivative with respect to `dust_T` jumps at each integer temperature.
 
 **CMB heating and contrast.** Opt in with `dust_emission={'type': 'schreiber2016', 'cmb': True}`; see {ref}`app-cmb-heating`. Without the key the redshift is not used, and the sub-millimeter flux of a $z \gtrsim 4$ galaxy is overestimated. The rest-frame CMB contrast is $0.94$, $0.83$ and $0.73$ at rest-frame 250, 500 and 1000 $\mu$m for $T_{\rm dust} = 35$ K at $z = 4$, and $0.79$, $0.64$ and $0.55$ at $z = 6$.
 
@@ -236,7 +236,7 @@ The template file `data/schreiber2016_templates.h5` is required; the model raise
 
 ### CMB Heating and Contrast
 
-The CMB heats dust grains and also shows against them. The analytic models (`modified_blackbody`, `graybody`, `casey2012`) apply both effects whenever $z > 0$. The tabulated models (`schreiber2016`, `schreiber2018`, `draine_li2007`, `draine_li2014`, `dale2014`, `dale2014_cigale`, `themis`, `astrodust`, `dh02_ce01`, `bosa`) apply them only when `dust_emission={'type': ..., 'cmb': True}` is set, which is off by default. A free redshift is differentiated through the CMB correction.
+The CMB heats dust grains and also shows against them. The analytic models (`modified_blackbody`, `graybody`, `casey2012`) apply both effects whenever $z > 0$. The tabulated models (`schreiber2016`, `schreiber2018`, `draine_li2007`, `draine_li2014`, `dale2014`, `dale2014_cigale`, `themis`, `astrodust`, `dh02_ce01`, `bosa`) apply them only when `dust_emission={'type': ..., 'cmb': True}` is set, which is off by default. The redshift enters the CMB correction smoothly, so a free redshift can be fitted.
 
 **Heating.** For models with a single dust temperature, the heated temperature (da Cunha et al. 2013) is $$T_{\rm eff} = \bigl(T_{\rm dust}^{\,n} + T_{\rm CMB}(z)^{\,n} - T_{\rm CMB,0}^{\,n}\bigr)^{1/n},
 
@@ -248,9 +248,11 @@ $$ (eq-cmb-temperature)
 $$ (eq-cmb-contrast)
  evaluated at rest-frame frequency. The contrast removes the part of the boosted emission that is undetectable against the CMB, so the detected power stays near $L_{\rm IR}$. The published `sed_dust_ir` is therefore not normalized to $L_{\rm IR}$ at $z > 0$.
 
-**Radiation-field libraries.** Draine and Li, Dale et al., THEMIS, Astrodust, Dale and Helou/Chary and Elbaz, and BOSA have no single dust temperature, so there is no heating shift for them; only the contrast applies. Their temperature is read from the template as the temperature of a modified blackbody with the same mean frequency over $\lambda \ge 50\,\mu$m, heated by Equation {eq}`eq-cmb-temperature`. This is exact for a single-temperature modified blackbody. For a two-temperature mixture the detected flux is overestimated by about 5--15% at $z = 4$ and 20--100% at $z = 6$ when a 20--25 K cold component carries a large share. At $z \gtrsim 6$, where the cold grains matter, prefer `schreiber2016` or an analytic model.
+**Radiation-field libraries.** Draine and Li, Dale et al., THEMIS, Astrodust, Dale and Helou (2002) with Chary and Elbaz (2001), and BOSA have no single dust temperature, so there is no heating shift for them; only the contrast applies. Their temperature is read from the template as the temperature of a modified blackbody with the same mean frequency over $\lambda \ge 50\,\mu$m, heated by Equation {eq}`eq-cmb-temperature`. This is exact for a single-temperature modified blackbody. For a two-temperature mixture the detected flux is overestimated by about 5--15% at $z = 4$ and 20--100% at $z = 6$ when a 20--25 K cold component carries a large share. At $z \gtrsim 6$, where the cold grains matter, prefer `schreiber2016` or an analytic model.
 
 ## References
+
+Boquien, M., D. Burgarella, Y. Roehlly, et al. 2019. "CIGALE: a python Code Investigating GALaxy Emission." *Astronomy & Astrophysics* 622: A103. <https://doi.org/10.1051/0004-6361/201834156>.
 
 Boquien, Médéric, and Samir Salim. 2021. "New-generation dust emission templates for star-forming galaxies." *Astronomy & Astrophysics* 653: A149. <https://doi.org/10.1051/0004-6361/202140992>.
 
@@ -262,17 +264,23 @@ Casey, Caitlin M. 2012. "Far-infrared spectral energy distribution fitting for g
 
 Charlot, Stéphane, and S. Michael Fall. 2000. "A Simple Model for the Absorption of Starlight by Dust in Galaxies." 539 (2): 718--31. <https://doi.org/10.1086/309250>.
 
+Chary, R., and D. Elbaz. 2001. "Interpreting the Cosmic Infrared Background: Constraints on the Evolution of the Dust-enshrouded Star Formation Rate." 556: 562--81. <https://doi.org/10.1086/321609>.
+
 Chevallard, Jacopo, Stéphane Charlot, Benjamin Wandelt, and Vivienne Wild. 2013. "Insights into the content and spatial distribution of dust from the integrated spectral properties of galaxies." 432: 2061--91. <https://doi.org/10.1093/mnras/stt523>.
 
 Chevance, Mélanie, J. M. Diederik Kruijssen, Alexander P. S. Hygate, et al. 2020. "The lifecycle of molecular clouds in nearby star-forming disc galaxies." 493 (2): 2872--909. <https://doi.org/10.1093/mnras/stz3525>.
 
+Conroy, Charlie, David Schiminovich, and Michael R. Blanton. 2010. "Dust Attenuation in Disk-dominated Galaxies: Evidence for the 2175 Å Dust Feature." 718 (1): 184--98. <https://doi.org/10.1088/0004-637X/718/1/184>.
+
 da Cunha, Elisabete, Brent Groves, Fabian Walter, et al. 2013. "On the Effect of the Cosmic Microwave Background in High-redshift (Sub-)millimeter Observations." 766: 13. <https://doi.org/10.1088/0004-637X/766/1/13>.
+
+Dale, Daniel A., and George Helou. 2002. "The Infrared Spectral Energy Distribution of Normal Star-forming Galaxies: Calibration at Far-infrared and Submillimeter Wavelengths." 576: 159--68. <https://doi.org/10.1086/341632>.
 
 Dale, Daniel A., George Helou, Georgios E. Magdis, Lee Armus, Tanio Dı́az-Santos, and Yong Shi. 2014. "A Two-parameter Model for the Infrared/Submillimeter/Radio Spectral Energy Distributions of Galaxies and Active Galactic Nuclei." 784: 83. <https://doi.org/10.1088/0004-637X/784/1/83>.
 
 Draine, B. T., and Aigen Li. 2007. "Infrared Emission from Interstellar Dust. IV. The Silicate-Graphite-PAH Model in the Post-Spitzer Era." 657 (2): 810--37. <https://doi.org/10.1086/511055>.
 
-Draine, Bruce T., and Aigen Li. 2014. *The Astrophysical Journal* 785: 159.
+Draine, B. T., G. Aniano, O. Krause, et al. 2014. "Andromeda's Dust." *The Astrophysical Journal* 780: 172. <https://doi.org/10.1088/0004-637X/780/2/172>.
 
 Fixsen, D. J. 2009. "The Temperature of the Cosmic Microwave Background." 707 (2): 916--20. <https://doi.org/10.1088/0004-637X/707/2/916>.
 
@@ -292,9 +300,11 @@ Li, Aigen, S. L. Liang, D. A. Kann, D. M. Wei, S. Klose, and Y. J. Wang. 2008. "
 
 Lower, Sidney, Desika Narayanan, Joel Leja, Benjamin D. Johnson, Charlie Conroy, and Romeel Davé. 2022. "How Well Can We Measure Galaxy Dust Attenuation Curves? The Impact of the Assumed Star-dust Geometry Model in Spectral Energy Distribution Fitting." 931 (1): 14. <https://doi.org/10.3847/1538-4357/ac6959>.
 
-Markov, V., S. Gallerani, A. Pallottini, et al. 2023. "Dust attenuation law in JWST galaxies at z ~ 7--8." *Astronomy & Astrophysics*. <https://doi.org/10.1051/0004-6361/202346723>.
+Markov, V., S. Gallerani, A. Pallottini, et al. 2023. "Dust attenuation law in JWST galaxies at z ~ 7--8." *Astronomy & Astrophysics* 679: A12. <https://doi.org/10.1051/0004-6361/202346723>.
 
 Markov, V., S. Gallerani, A. Pallottini, et al. 2025. "Unveiling the trends between dust attenuation and galaxy properties at $z \sim 2$--$12$ with JWST." *Astronomy & Astrophysics* 702: A33. <https://doi.org/10.1051/0004-6361/202555182>.
+
+Noll, S., D. Burgarella, E. Giovannoli, V. Buat, D. Marcillac, and J. C. Muñoz-Mateos. 2009. "Analysis of Galaxy Spectral Energy Distributions from Far-UV to Far-IR with CIGALE: Studying a SINGS Test Sample." *Astronomy & Astrophysics* 507: 1793--1813. <https://doi.org/10.1051/0004-6361/200912497>.
 
 Narayanan, Desika, Romeel Davé, Benjamin D. Johnson, Robert Thompson, Charlie Conroy, and James Geach. 2018. "The IRX-$\beta$ dust attenuation relation in cosmological galaxy formation simulations." 474 (2): 1718--36. <https://doi.org/10.1093/mnras/stx2860>.
 

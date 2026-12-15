@@ -23,7 +23,6 @@ Tengri's forward model is split into two clearly separated layers.
             │  PopulationSEDModel     │  N galaxies, shared params (hierarchical)
             │  SpatialModel           │  single galaxy spatial profile
             │  SpatialSEDModel        │  SED + Spatial (joint)
-            │  PopulationSpatialSED   │  far-future composition of all of the above
             └─────────────────────────┘
                          ▼
 ┌─────────────────────────────────────────────────────────┐
@@ -65,7 +64,7 @@ sed = SEDModel.build(
 forward = ForwardModel.build(sed=sed, observation=obs)
 
 # 3. Hand to inference. `forward.fit` is the canonical entry point.
-posterior = forward.fit(photometry_array, noise_array, method="map")
+posterior = forward.fit(flux_obs, noise, method="map")  # your (flux, noise) arrays
 posterior.summary()
 ```
 
@@ -82,8 +81,7 @@ ForwardModel.build(
 ) -> ForwardModel
 ```
 
-Pick exactly one of `sed=`, `population=`, or `populations=`. Returns
-a frozen dataclass. What you call afterwards is
+Pick exactly one of `sed=`, `population=`, or `populations=`. What you call afterwards is
 `forward.fit(data, noise, method=...)`. To inspect a prediction rather than
 fit one, use `forward.predict(params)`. In a fitting loop, use
 `forward.predict_photometry(params)`, which is the faster call.
@@ -143,13 +141,13 @@ SED-fitting cascade:
 ```
 star formation history (SFH)
         ↓
-simple stellar populations (SSP) — DSPS interpolation
+simple stellar populations (SSP)
         ↓
-nebular and AGN emission  (added)
+nebular and AGN emission
         ↓
-dust attenuation and re-emission  (transforms + adds)
+dust attenuation and re-emission
         ↓
-IGM absorption  (transforms)
+IGM absorption
         ↓
 observed-frame photometry / spectroscopy via filter / LSF convolution
 ```

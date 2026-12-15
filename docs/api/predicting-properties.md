@@ -39,7 +39,7 @@ spectrum = model.predict_spectrum(params, wave_obs)
 lines = model.predict_emission_lines(params)
 ```
 
-These bypass the lazy `Prediction` wrapper and return only what you request, with no caching overhead. They are JIT-compatible and safe to call from inside an inference loop. The lean `predict_photometry` uses the filters the model was built with; to evaluate a different filter set at runtime, use the rich accessor `pred.photometry(filters=[...])` instead (see [Exact vs fast photometry](#exact-vs-fast-photometry)).
+These bypass the lazy `Prediction` wrapper and return only what you request. They are JIT-compatible and safe to call from inside an inference loop. The lean `predict_photometry` uses the filters the model was built with; to evaluate a different filter set at runtime, use the rich accessor `pred.photometry(filters=[...])` instead (see [Exact vs fast photometry](#exact-vs-fast-photometry)).
 
 **When to use:** Likelihood evaluation, fitting, parameter sweeps.
 
@@ -62,7 +62,7 @@ fn = jax.vmap(predict_one_property)
 stellar_mass_batch = fn(params_batch)  # shape (10_000,)
 ```
 
-This path is 100–1000× faster than calling `.predict()` in a loop, with no Python-level overhead.
+Use this path, not a Python loop over `.predict()`, for many parameter sets.
 
 **When to use:** Computing posterior summaries, generating mock catalogs, batch inference diagnostics.
 
@@ -193,7 +193,7 @@ wave = pred.wave_rest           # (n_wave,)  [Angstrom]  — the matching axis
 lnu = pred.rest_sed(np.logspace(3, 5, 500))     # rest-frame Angstrom
 
 # Observed-frame: redshift + IGM attenuation applied
-lnu  = pred.obs_sed()           # (n_wave,)  [erg/s/Hz] — STILL L_nu, not a flux
+lnu  = pred.obs_sed()           # (n_wave,)  [erg/s/Hz] — this is L_nu, not a flux
 wave = pred.wave_obs            # the matching observed-frame axis
 lnu  = pred.obs_sed(np.logspace(3, 5, 500))     # OBSERVED-frame Angstrom
 ```
@@ -277,7 +277,7 @@ spectrum_fast = pred.spectrum(wave_obs=..., approx=True)  # interpolates precomp
 
 ### When to use fast
 
-- **During inference**: Fitting uses the approximation that was baked in at build time. Set it with `approx=` at build (or `model.with_approx(...)`, which returns a clone); read it back with `model.approx`, which reports the LUTs that actually resolved.
+- **During inference**: Fitting uses the approximation that was baked in at build time. Set it with `approx=` at build (or `model.with_approx(...)`, which returns a clone); read it back with `model.approx`, which reports the precomputed tables that were actually used.
 - **Post-fit inspection**: Use `approx=True` to match inference exactly.
 - **Speed-critical analysis**: e.g., generating a mock catalog of 1 million galaxies.
 
@@ -304,7 +304,7 @@ from tengri import FREE, Fixed, SEDModel, Observation, Photometry, WavePrecomp
 # dust_attenuation means no dust, and parameters default to fixed, so free
 # parameters must be declared. approx=WavePrecomp() routes photometry through
 # the band-response table, which is what makes a batch of a thousand draws
-# cheap: the exact wave-grid path would hold a (n_draw, n_age, n_wave) stack.
+# the precomputed path keeps this affordable for many draws.
 model = SEDModel.build(
     ssp_data=ssp,
     observation=Observation(
@@ -339,7 +339,7 @@ mocks = predict_photometry_batch(params_prior)
 
 # Extract and table: one properties pass per draw, both names at once.
 # Properties need a full forward state per draw, so map them sequentially
-# (lax.map); vmap would hold every draw's SED stack in memory at once.
+# (lax.map); it runs the draws one at a time, so memory stays bounded.
 props = jax.lax.map(
     lambda p: model.predict_properties(p, names=("stellar_mass", "sfr_100myr")),
     params_prior,
