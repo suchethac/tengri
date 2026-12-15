@@ -122,7 +122,7 @@ class SSPData(NamedTuple):
         Rest-frame wavelength grid [Angstrom].
     ssp_flux : array, shape (n_met, n_age, n_wave)
         Spectral luminosity density of simple stellar populations (SSPs)
-        per unit stellar mass [erg/s/Hz/Msun].
+        per unit stellar mass [Lsun/Hz/Msun].
         Origin: BC03, BPASS, FSPS, ProGeny, or other DSPS-compatible library.
     ssp_lg_age_gyr : array, shape (n_age,)
         Age grid in log10 space [log10(Gyr)].
