@@ -161,8 +161,6 @@ and [NOTICE](https://github.com/suchethac/tengri/blob/main/NOTICE).
    units
    method_selection
    performance/index
-   performance/memory
-   performance/compilation
    known_limitations
 
 .. toctree::

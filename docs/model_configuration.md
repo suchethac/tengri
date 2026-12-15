@@ -227,7 +227,7 @@ The torus parameter `agn_delta` is a different quantity, and no composable torus
 
 Each physics block follows the universal grammar. This section lists the structural keys and one minimal working example for each.
 
-```{include} _generated/parameter_tables.rst
+```{include} _generated/parameter_tables.md
 ```
 
 Generated per-domain parameter references are shown above. For per-type parameter defaults, units, and descriptions, see [Components Reference](components.md).
