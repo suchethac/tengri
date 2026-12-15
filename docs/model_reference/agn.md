@@ -158,7 +158,7 @@ The standard Kubota and Done (2018) parameterization assumes a non-relativistic 
 
 #### Planned: standalone differentiable Kerr ray-tracing backend.
 
- In the current implementation, KYCONV-style relativistic effects are folded into the `relagn` disc grid above, with inclination treated as a fixed projection rather than a fit parameter.
+ In the current implementation, KYCONV-style relativistic effects are folded into the `relagn` disc grid above, with inclination entering only through the projection factor $2\cos i$ (`agn_cos_inc`).
 
 (app-qsogen)=
 

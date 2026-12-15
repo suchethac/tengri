@@ -2774,7 +2774,7 @@ class Posterior:
         -----
         Reads HDF5 file saved by ``save()``. The fitter back-reference
         is not restored (it is runtime-only), so ``refine()`` and ``validate()``
-        need a posterior from ``model.fit(...)``.
+        need a posterior from ``model.fit(...)`` or ``Fitter.run(...)``.
         Provide ``model`` to enable derived quantity computation.
 
         Examples

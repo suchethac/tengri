@@ -58,7 +58,7 @@ The `[all]` extra pulls in the optimizer and sampler backends (`optax`, `blackja
 - **CUDA**: `pip install -e ".[gpu]"`, then follow [JAX's CUDA notes](https://jax.readthedocs.io/en/latest/installation.html#gpu-support).
 - **Apple Silicon**: use the community `jax-mps` plugin (0.11.0 or later) in its own environment; `notebooks/apple_mps.py` shows the setup. It runs in float32 only, so use `JAX_PLATFORMS=cpu` for any fit you need to trust.
 
-**Precision:** float64 by default. Pure float32 (`JAX_ENABLE_X64=0` set before Python starts) runs the full model and the default photometry + emission-line fit on CPU, CUDA and Apple GPU, converging to the float64 optimum to about 1e-5.
+**Precision:** float64 by default. Pure float32 (`JAX_ENABLE_X64=0` set before Python starts) runs the full model and the default photometry + emission-line fit on CPU, CUDA and Apple GPU, converging to the float64 optimum to about 1e-5 (about 4e-5 on Apple GPU).
 
 Check the install with:
 
