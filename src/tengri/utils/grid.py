@@ -49,16 +49,11 @@ def make_log_age_grid(
 
     Notes
     -----
-    **JIT-compatible**: yes, uses ``jnp.linspace``.
+    **JIT-compatible**: yes.
 
     This grid is the internal representation for age in GP-based SFH models.
     The log-space parametrization provides better resolution at young ages and
     maps naturally to the logarithmic timescales of stellar evolution.
-
-    This is the single definition. ``components.stellar.sfh.gp_sfh`` re-exports
-    it under the same name; the forward model and the inference standardization
-    consume it from opposite sides of that boundary, so a second copy could
-    desync the two without any test failing (#1402).
 
     Examples
     --------

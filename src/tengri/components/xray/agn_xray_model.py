@@ -91,8 +91,7 @@ class AGNXRayCoronaSEDComponent(SEDModelComponent):
 
     The corona is evaluated at the Yang+2020 30° reference inclination
     (anisotropy factor exactly 1): this component has no inclination input,
-    so it stays at the anchor where the alpha_ox relation is defined;
-    same policy as ``XRayAirdSEDComponent`` (#980).
+    so it stays at the anchor where the alpha_ox relation is defined.
     """
 
     def __init__(self) -> None:

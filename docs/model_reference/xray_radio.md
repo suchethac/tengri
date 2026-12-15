@@ -67,7 +67,7 @@ The total XRB luminosity (Grimm et al. 2003; Gilfanov 2004) is: $$L_X^{\rm XRB} 
   \quad [\mathrm{erg\,s^{-1}}],
 
 $$ (eq-xrb)
- with logarithmic offset parameters $\delta_{\rm HMXB}$ and $\delta_{\rm LMXB}$ (in dex) to absorb population-level scatter (Fragos et al. 2013). Future work will replace these empirical scaling relations with self-consistent XRB population synthesis from X-BPASS (Briel et al. 2025), which models accreting compact-object spectra alongside their stellar progenitors.
+ with logarithmic offset parameters $\delta_{\rm HMXB}$ and $\delta_{\rm LMXB}$ (in dex) to absorb population-level scatter (Fragos et al. 2013).
 
 (app-radio-module)=
 
@@ -125,7 +125,7 @@ $$ (eq-synch-suppression)
 ### Thermal Free-Free Emission
 
 Thermal bremsstrahlung (free-free) from HII regions contributes at the $\sim$5--15% level at GHz frequencies and dominates above $\sim$30 GHz, tracing the instantaneous SFR on $\lesssim 10\,$Myr timescales. Following Murphy et al. (2011) (Eq. 11): $$\begin{aligned}
- 
+
 L_\nu^{\rm ff} = {} &
   \frac{1}{4.6\times10^{-28}}
   \left(\frac{T_e}{10^4\,{\rm K}}\right)^{\!0.45} \nonumber \\

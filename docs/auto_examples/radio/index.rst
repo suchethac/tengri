@@ -106,7 +106,7 @@ Star formation (free-free and synchrotron) and AGN (radio-loud) components. Far-
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="The radio group is two independent choices — a star-forming block tied to the FIR-radio correlation, and an AGN block — so this compares them one at a time on the same galaxy.">
+    <div class="sphx-glr-thumbcontainer" tooltip="The radio group is two independent choices — a star-forming block tied to the FIR-radio correlation, and an AGN block — so this compares them one at a time on the same galaxy (a constant-SFH galaxy with log total mass 10.5 at z = 0.05).">
 
 .. only:: html
 

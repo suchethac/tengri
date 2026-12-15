@@ -366,9 +366,8 @@ class WavePrecomp:
     ----------
     n_z : int, default 250
         Number of grid points in the ztable. Higher → finer redshift
-        interpolation, slower precompute. Default 250 holds the ztable's *own*
-        contribution below 1 % across all bands over z ∈ [0, 1.5] with ~37s
-        build overhead (#1134).
+        interpolation. Default 250 holds the ztable's *own* contribution
+        below 1 % across all bands over z ∈ [0, 1.5].
 
         That is a bound on the redshift interpolation alone, **not** on the
         LUT's total error, and the two are not close. Measured on a 12-band
@@ -376,8 +375,7 @@ class WavePrecomp:
         ``n_z`` 250 → 1000 moves the GALEX FUV error at z = 1.5 by nothing at
         all (10.410 % → 10.402 %), while ``n_subbands=32`` cuts the same number
         ~9× (→ 1.150 %). The dominant term is :attr:`band_integration`, because
-        the Lyman break is a step *inside* the bandpass and quadrature converges
-        as 1/K² only on smooth integrands. Reach for ``n_z`` to fix a wobble
+        the Lyman break is a step *inside* the bandpass. Reach for ``n_z`` to fix a wobble
         along the redshift axis; reach for the band-integration knobs to fix a
         band whose SED has an edge in it.
     z_min : float or None, default None
@@ -389,15 +387,10 @@ class WavePrecomp:
         prior with 1 % padding. Ignored when redshift is ``Fixed`` unless
         ``catalog_z_range`` is set.
     catalog_z_range : tuple of float or None, default None
-        Catalog-fit reuse knob (Approach A, 2026-05). When set to
-        ``(z_min, z_max)``, the ztable mechanism is forced on even when
+        When set to ``(z_min, z_max)``, the ztable is used even when
         ``redshift`` is ``Fixed`` in the spec. The Fixed value is then
-        treated as a runtime input to the JIT-compiled forward pass, so
-        a single :class:`SEDModel` instance handles a catalog of
-        per-galaxy ``Fixed(redshift)`` values **with one compile**
-        instead of one compile per row. Compile time amortizes across
-        the catalog; runtime cost per fit is the ztable interpolation
-        (~µs).
+        treated as a runtime input, so a single :class:`SEDModel` instance
+        handles a catalog of per-galaxy ``Fixed(redshift)`` values.
     igm_fold : str, default "auto"
         How to integrate IGM transmission into sub-band photometry.
 
@@ -410,8 +403,7 @@ class WavePrecomp:
 
         ``"exact"``
             Integrate transmission inside the bandpass integral:
-            ∫ S·T_IGM·T_b·w dλ. Slower build (recomputes sub-band integrals
-            per redshift node), cost amortized over inference. Exact when
+            ∫ S·T_IGM·T_b·w dλ. Exact when
             T_IGM(λ, z) is tabulated. Works with both fixed and free redshifts.
             Fails loudly if free parameters (patchy reionization, DLAs) make
             transmission non-tabulated.
@@ -448,28 +440,21 @@ class WavePrecomp:
 
     Notes
     -----
-    This example used to read ``model.fit(row.data, params={"redshift":
-    row.z})`` in a Python loop, a documented invocation that raised
-    ``TypeError`` until #1384 plumbed ``params=`` through ``SEDModel.fit``
-    (it now forwards to the same per-fit override ``ForwardModel.fit``
-    takes, and on a ``catalog_z_range`` model the redshift rides
-    ``data_args`` as a runtime input, #1316). ``Catalog`` remains the
-    taught surface for a table of galaxies with a redshift column: one
-    ingest, one validation, one compiled program.
+    ``Catalog`` is the recommended surface for a table of galaxies with a
+    redshift column.
 
-    **Accuracy has an SNR ceiling, not just a percentage** (#1671). The
+    **Accuracy has an SNR ceiling, not just a percentage.** The
     LUT's forward photometry bias (measured 0.13-0.26 % on a 4-band
     reference model) is constant in SNR (so no forward check can see it)
     but it enters the posterior gradient multiplied by SNR: ~5 % relative
     gradient error at SNR 30, ~50 % at SNR 300 on the same model. It is a
     bias, not noise: it moves the posterior mode, and better data makes it
-    worse. Fits price this automatically, at run time one exact-vs-LUT
-    forward estimates ``max(bias x SNR)`` and a
+    worse. Fits estimate ``max(bias x SNR)`` and a
     :class:`~tengri.config.exceptions.PrecompBiasWarning` fires with the
     number when it is material. For final inference at high SNR, rerun with
     ``approx=None`` (exact path) or compare the two posteriors. The
     spectroscopy analog (:class:`SpectrumPrecomp`) was measured as a
-    ~1-sigma posterior shift on a 50-pixel, 5 %-noise fixture (#1688).
+    ~1-sigma posterior shift on a 50-pixel, 5 %-noise fixture.
     """
 
     n_z: int = 250
@@ -710,10 +695,7 @@ class WavePrecomp:
         Returns
         -------
         tuple
-            ``(type_qualname, ((field_name, baked_value), ...))``. Explicit
-            rather than relying on ``tengri._cache_keys.baked``'s
-            generic frozen-dataclass fallback, so a resolved config always
-            keys the same way regardless of how it is reached.
+            ``(type_qualname, ((field_name, baked_value), ...))``.
         """
         return frozen_dataclass_key(self)
 
@@ -723,25 +705,19 @@ class SpectrumPrecomp:
     r"""Configuration for the spectrum lookup table.
 
     Pass this to :class:`SEDModel` via ``approx=`` to serve the spectrum channel
-    from a table. Each SSP template is stored as cell means of
-    :math:`\lambda L_\nu` on the uniform :math:`\ln\lambda` lattice (15 km/s
-    cells) that the exact spectrum path uses. The lattice is in the rest frame,
-    so one table serves a fixed and a free redshift; its cells span the rest
-    range of the pixels (``Observation.spectroscopy.wave_obs``) over the
-    table's redshift range.
+    from a table. The table is built in the rest frame, so one table serves a
+    fixed and a free redshift; it spans the rest range of the pixels
+    (``Observation.spectroscopy.wave_obs``) over the table's redshift range.
 
-    The table runs the exact path's stages in order on the lattice: (1) the
-    stellar velocity dispersion ``sigma_v_kms``, a Gaussian in
+    The table applies, in order: (1) the stellar velocity dispersion
+    ``sigma_v_kms``, a Gaussian in
     :math:`\ln\lambda`; (2) the IGM transmission; (3) the instrument kernel,
     :math:`\sigma_{\rm eff} = \sqrt{\sigma_{\rm inst}^2\,s^2 -
     \sigma_{\rm lib}^2}` on the stellar bucket (``s`` is ``lsf_scale``) and
     :math:`\sigma_{\rm inst}\,s` on the dust-attenuated nebular bucket. The
     pixels are then read at their centers (point-sampled) or as the mean
-    between the pixel edges (flux-conserving), by the function the exact path
-    ends in. With a fixed ``sigma_v_kms`` the templates are broadened once at
-    build; with a free one the kernel is applied on the lattice every draw, and
-    once per age row with two-component dust, which is slower than the exact
-    path. The model is differentiable in ``sigma_v_kms`` and ``lsf_scale``.
+    between the pixel edges (flux-conserving). The model is differentiable in
+    ``sigma_v_kms`` and ``lsf_scale``.
 
     Approximation: the table applies dust after the velocity kernel and the
     exact path before it. The two differ only where a dust law has a step
@@ -750,8 +726,7 @@ class SpectrumPrecomp:
     holds an IGM transmission edge (1.0e-2 of peak next to 912 and 1216
     Angstrom on a 10 Angstrom grid at z = 3). An explicit ``SpectrumPrecomp()``
     serves such a spectrum and warns with the bound; ``approx="auto"`` keeps
-    it, and a free ``sigma_v_kms``, on the exact path
-    (:meth:`SEDModel._spectrum_lut_serves_exactly`).
+    it, and a free ``sigma_v_kms``, on the exact path.
 
     The table declines, with a warning and the exact path: a banded
     ``resolution_matrix``; point-sampled pixels whose kernel can be narrower
@@ -769,9 +744,8 @@ class SpectrumPrecomp:
 
     Notes
     -----
-    Nebular, AGN and dust emission enter as lattice cell means of their
-    model-grid SED, so emission lines pass through the same kernel and readout
-    as the continuum.
+    Nebular, AGN and dust emission, including emission lines, pass through the
+    same kernel and readout as the continuum.
 
     Examples
     --------
@@ -815,36 +789,15 @@ class FeaturePrecomp:
 
        **The name misleads: this is not a line-channel-only optimization.** For
        the Cue backend the grid replaces the *emulator call itself*, so a fit
-       with **no line channel at all** benefits, often the most, because a
-       photometry-only Cue fit otherwise re-runs Cue on every likelihood
-       evaluation. Measured on a 10-parameter Cue model with free ``neb_logU``
-       / ``neb_logZ_gas``, against an A/A control whose noise floor was 1.23x:
-       a photometry-only fit's compiled MAP step goes 0.645 s to 0.093 s
-       (**7x**) on adding this to :class:`WavePrecomp`. That saving needs a
-       model with **no** ``sed_nebular`` consumer, so dust withdraws it. On a
-       *dusty* Cue model also fitting a line channel, the pair is worth nothing
-       over :class:`WavePrecomp` alone: measured 1.642 s to 1.647 s against a
-       1.00x A/A floor, where the exact wave grid is 3.593 s (notebook
-       ``10_fastspecfit_joint_fit``, compiled MAP step, fit-time ``approx=``
-       varied) — the photometry LUT carries all 2.19x of it. The line channel
-       does not rescue it either: the table-served line path is the
-       measured-line route of a backend whose lines sit in the SSP templates,
-       and on a Cue fit the line channel is only ~8% of the compiled gradient
-       to begin with, so the table has little to remove (see #2377). Earlier
-       readings of "no gain with lines" timed arms that
-       ``fit()`` had already resolved to one configuration; see the trap
-       below. Measure before assuming either way, and quote a ratio only
-       against its own noise floor; see ``docs/dev/api_migration_v0.x.md`` for
-       the grid.
+       with **no line channel at all** benefits, because a photometry-only Cue
+       fit otherwise re-runs Cue on every likelihood evaluation. Measure before assuming either
+       way, and quote a ratio only against its own noise floor.
 
-       That a photometry-only fit was *slower* than the same fit with an extra
-       data channel was a defect, not a property of the method, #1596, fixed:
-       the ``"auto"`` fit policy now attempts this LUT for any photometry-only
-       fit whose backend can tabulate, and #1683 extended that to a model built
-       with ``approx=WavePrecomp()``, which both fit resolvers had returned
-       untouched.
+       The ``"auto"`` fit policy attempts this LUT for any photometry-only fit
+       whose backend can tabulate, including a model built with
+       ``approx=WavePrecomp()``.
 
-       Passing it explicitly still matters for **prediction**. No fit policy
+       Passing it explicitly matters for **prediction**. No fit policy
        reaches ``model.predict_photometry`` / :meth:`SEDModel.predict`, which
        run whatever the build-time ``approx=`` says, so a build-time opt-in is
        what a forward-model benchmark or a mock-generation loop is choosing.
@@ -865,12 +818,10 @@ class FeaturePrecomp:
       \ell(\theta)`, with :math:`\ell` independent of the SFH *shape*. A grid of
       :math:`\ell` over the free ionization axes is built once (one Cue forward
       per node), and each evaluation reduces to :math:`Q_H \times
-      \mathrm{interp}(\text{grid})`. Nothing downstream needs the full-wavelength
-      SED, so XLA prunes the stellar einsum entirely.
+      \mathrm{interp}(\text{grid})`.
     * **Baked-in / wNE.** The lines are *inside* the SSP templates, so they must
       be measured off the spectrum. A per-line window LUT of SSP integrals is
-      built instead, and the measurement contracts it with SED-free SFH weights
-      and the dust screen at the window centers.
+      built instead.
 
     Parameters
     ----------
@@ -893,8 +844,7 @@ class FeaturePrecomp:
         free parameter's prior support. ``ranges['neb_logU']`` is the HII
         support, not necessarily the final axis: whenever DIG mixing could be
         active it is still extended to cover the DIG-shifted query point,
-        never clipped and never bypassed by supplying a range explicitly
-        (#2222 review I2).
+        never clipped and never bypassed by supplying a range explicitly.
 
     Notes
     -----
@@ -923,25 +873,22 @@ class FeaturePrecomp:
     **Accuracy.** Reproduces measured line fluxes to 4.8e-5–1.0e-3 relative
     (max over five prior draws on the wNE grid, #2376); against typical 5 %
     line errors that is ≲0.002 σ. The photometry half's fidelity is measured
-    separately (WavePrecomp, #1671).
+    separately (see :class:`WavePrecomp`).
 
-    **DIG mixing (#2222).** Served from this same table by two lookups --
+    **DIG mixing.** Served from this same table by two lookups --
     HII at ``neb_logU``, DIG at ``neb_logU + neb_dig_delta_logU`` -- mixed by
-    ``neb_dig_frac``:
-    :func:`~tengri.components.nebular.dig.mix_dig_grid_reconstruction`.
+    ``neb_dig_frac``.
     ``neb_logU`` joins the grid axes, and its range extends to cover the
-    shifted query -- even a range given explicitly via ``ranges=`` (review
-    I2) -- whenever ``neb_dig_frac`` is free or fixed non-zero, even when
-    ``neb_logU`` is itself Fixed, UNLESS the extension is degenerate
+    shifted query -- even a range given explicitly via ``ranges=`` --
+    whenever ``neb_dig_frac`` is free or fixed non-zero, even when
+    ``neb_logU`` is itself Fixed, unless the extension is degenerate
     (``neb_logU`` Fixed and ``neb_dig_delta_logU`` Fixed at exactly 0.0: the
-    HII and DIG query points then coincide, DIG mixing is arithmetically the
-    HII term, and no axis is built at all -- review I3). Measured worst-case
+    HII and DIG query points then coincide and no axis is built at all).
+    Measured worst-case
     relative error over 10 seeds against the exact path: 1.17e-3
     (photometry) / 1.41e-3 (lines) at ``neb_dig_frac = 0.3``, versus 1.72e-3 /
     2.04e-3 at ``neb_dig_frac = 0`` on the same fixture -- DIG mixing costs no
-    accuracy relative to the table's own baseline. Before #2222 a build with
-    ``neb_dig_frac`` free or fixed non-zero raised ``ValueError`` here rather
-    than reconstructing it; that refusal is gone.
+    accuracy relative to the table's own baseline.
 
     **JIT-compatible**: the resulting line prediction is JIT- and gradient-safe;
     the one-time build is eager.
@@ -3118,16 +3065,11 @@ class SEDModel:
 
     The forward model maps physical parameters (stellar mass, SFH, metallicity,
     dust, AGN, etc.) to observables: photometry, spectrum, and derived SED
-    quantities. Internally, it decomposes the SED pipeline into independent
-    physics modules (stellar populations, star formation history, dust,
-    nebular, AGN, IGM) that are composed into prediction kernels at
-    initialization time, enabling fast inference and flexibility in model
-    configuration.
+    quantities. The SED pipeline is built from independent physics modules
+    (stellar populations, star formation history, dust, nebular, AGN, IGM).
 
-    The SFH is computed via a registry-driven composed function that handles
-    additive smooth models, burst mixture, and correlated-field (GP) modulation
-    in a single call. Three prediction modes (compositional, hybrid, exact) trade
-    accuracy for speed, with automatic fallback.
+    The SFH handles additive smooth models, burst mixture, and correlated-field
+    (GP) modulation in a single call.
 
     Parameters
     ----------
@@ -3152,16 +3094,13 @@ class SEDModel:
         Unified observation config (photometry + spectroscopy + emission lines).
         Mutually exclusive with ``filters``.
     precompute : bool, optional
-        **Legacy / largely superseded.** Builds the pre-``approx=``-era
-        ``PrecomputedData`` container (fixed-z SSP photometry/spectroscopy grid
-        defaults). This predates (and is NOT) the fast LUT path: the
+        **Legacy.** Builds the ``PrecomputedData`` container (fixed-z SSP
+        photometry/spectroscopy grid defaults). This is NOT the fast LUT path: the
         Zacharegkas+2025 fast-photometry / spectroscopy speedup is selected at
         build time via ``approx=WavePrecomp()`` / ``approx=SpectrumPrecomp()``
-        (see ``approx`` below), which builds its own LUTs through the component
-        chain and does not consume ``PrecomputedData``. ``precompute`` now only
-        supplies a couple of grid fallbacks for the exact path and is scheduled
-        to be folded into ``approx`` (tracked in the precompute-naming cleanup
-        issue). Default True; leave it unless you know you need the legacy
+        (see ``approx`` below), which does not consume ``PrecomputedData``.
+        ``precompute`` only supplies a couple of grid fallbacks for the exact
+        path. Default True; leave it unless you know you need the legacy
         container. Set False to skip building it.
     forward_dtype : str or jnp.dtype, optional
         ``"float64"`` (default) or ``"float32"``. This is float32 SSP tables plus a
@@ -3170,15 +3109,13 @@ class SEDModel:
         ``predict_magnitudes``, ``predict_line_fluxes`` and the observables the
         ``Fitter`` evaluates are returned in float32. The parameters are not cast, so
         with float64 parameters under x64 the chain promotes back to float64 after the
-        tables (a float32 parameter would switch the float32 range gates on inside that
-        float64 chain and overflow the AGN luminosities). The forward state
-        (``predict_state``) and the ``predict(...)`` accessors are not cast. It is part
-        of :meth:`compile_signature`, so the two precisions never share a kernel. For
-        float32 arithmetic throughout, run inside ``jax.enable_x64(False)``.
+        tables. The forward state (``predict_state``) and the ``predict(...)``
+        accessors are not cast. For float32 arithmetic throughout, run inside
+        ``jax.enable_x64(False)``.
 
     approx : dict or bool, optional
         Control which approximations enter the component chain. Default True enables
-        all approximations (fastest). False disables all (forces exact path
+        all approximations. False disables all (forces exact path
         everywhere). A dict enables selective control:
 
         - ``"ztable"``: SSP × filter lookup table indexed on redshift grid (True, default)
@@ -3192,16 +3129,16 @@ class SEDModel:
 
     compile : str, optional
         JIT-wrapping strategy for the forward pass. Default ``"per_component"``
-        wraps each :class:`SEDComponent.apply` independently for faster cold-starts
-        in notebooks; ``"fused"`` compiles the entire ``observation.predict ∘
-        run_components`` chain at once for hot inference loops; ``"auto"`` is a
-        stub that currently resolves to ``"per_component"``.
+        wraps each :class:`SEDComponent.apply` independently, suited to notebooks and
+        interactive work; ``"fused"`` compiles the entire ``observation.predict ∘
+        run_components`` chain at once for hot inference loops; ``"auto"``
+        resolves to ``"per_component"``.
 
         **Legal values:** ``"per_component"`` (default), ``"fused"``, ``"auto"``.
         Invalid values raise ``ValueError``.
 
     csp_integration : str, optional
-        **Deprecated and inert** (#1500); accepted so existing calls keep
+        **Deprecated and inert**; accepted so existing calls keep
         working, and slated for removal in v1.0. Any non-default value raises a
         :class:`DeprecationWarning`. Accepted: ``"trapz"`` (default),
         ``"log_trapz"``, ``"log_interp"``, ``"dsps_native"``,
@@ -3210,22 +3147,13 @@ class SEDModel:
         .. warning::
 
            **No value changes any output.** The stellar component integrates the
-           CSP with the age-weight kernel named by ``sfh={'age_kernel': ...}``
-           (``components/stellar/component.py``), which this argument does not
-           feed, so it never reached the SED under any configuration.
-           ``predict_photometry`` is bit-identical across all five values;
-           measured, not assumed.
+           CSP with the age-weight kernel named by ``sfh={'age_kernel': ...}``,
+           which this argument does not feed. ``predict_photometry`` is identical
+           across all five values.
 
-           It formerly changed ``_predict_sfh_quantities`` alone, which meant the
-           *reported stellar mass came from a different integration than the
-           spectrum it was fitted to*: 0.32% off for ``"log_interp"`` and
-           ``"dsps_native"``, and **NaN** for ``"dsps_met_table"``, a NaN that
-           :class:`~tengri.inference.posterior.Posterior` then vmapped over every
-           sample. Derived quantities are now computed from the SED's own age
-           weights, so every value agrees to machine precision.
-
-           The age-weight kernel that does reach the CSP is
-           ``sfh={'age_kernel': 'cic' | 'dsps'}`` (#964); since #2683 both names
+           Derived quantities are computed from the SED's own age weights, so every value agrees to
+           machine precision. The age-weight kernel that does reach the CSP is
+           ``sfh={'age_kernel': 'cic' | 'dsps'}``; both names
            select the same integration, so it moves no output either.
            ``tengri.list_age_kernels()`` is the live menu.
 
@@ -3251,11 +3179,8 @@ class SEDModel:
     for inference via HMC, VI, and score-based methods.
 
     **Approximation scheme**: All prediction methods route through the
-    single JIT-safe orchestrator :meth:`predict_observables_jit` (the
-    SSP grid is threaded as a JIT runtime input). Historical mode-cascade
-    strategies (compositional / hybrid / exact) collapsed into this one
-    path in 2026-05; the orchestrator itself remains XLA-fused
-    and bit-exact for the configured ``approx=`` policy.
+    single JIT-safe orchestrator :meth:`predict_observables_jit`, which is
+    bit-exact for the configured ``approx=`` policy.
 
     **Physical units** (internal):
 
@@ -4686,9 +4611,9 @@ class SEDModel:
     def wave_obs(self):
         """Configured observed-frame spectroscopy wavelength grid, or ``None``.
 
-        Reports the grid the model predicts spectra on by consulting the configured
-        ``observation.spectroscopy.wave_obs`` (the source of truth, #389/#620).
-        Returns ``None`` only when no spectroscopy grid is configured anywhere.
+        Reports the grid the model predicts spectra on, taken from the configured
+        ``observation.spectroscopy.wave_obs``. Returns ``None`` only when no
+        spectroscopy grid is configured anywhere.
 
         Returns
         -------
@@ -4704,12 +4629,8 @@ class SEDModel:
     def has_fixedz_photometry_precompute(self) -> bool:
         """Whether this is a fixed-z photometry model (vmap-batch / fast-path eligible).
 
-        Replaces the legacy ``model.precomputed.photometry is not None`` proxy
-        (the ``PrecomputedData`` container is being retired, #620). The legacy
-        container's ``photometry`` slot was populated exactly when a fixed
-        redshift and filters were configured, so this reproduces that boolean
-        without the container. The LUT fast path itself is opt-in via
-        ``approx=WavePrecomp()`` and lives in the component chain.
+        True exactly when a fixed redshift and filters are configured. The LUT
+        fast path itself is opt-in via ``approx=WavePrecomp()``.
         """
         return self._z_fixed is not None and self.filter_waves is not None
 
@@ -4717,28 +4638,21 @@ class SEDModel:
     def z_fixed(self):
         """Fixed redshift value if redshift is not a free parameter, else ``None``.
 
-        Public accessor for the internal ``_z_fixed`` attribute. Set at
-        construction from ``spec.get_fixed_values().get('redshift')``.
+        Set at construction from ``spec.get_fixed_values().get('redshift')``.
         """
         return getattr(self, "_z_fixed", None)
 
     @property
     def dl_cm_fixed(self):
-        """Fixed luminosity distance [cm] when redshift is fixed, else ``None``.
-
-        Public accessor for the internal ``_dl_cm_fixed`` attribute. Used
-        by inference to detect a redshift-fixed forward model eligible
-        for the fast precomputed-photometry path.
-        """
+        """Fixed luminosity distance [cm] when redshift is fixed, else ``None``."""
         return getattr(self, "_dl_cm_fixed", None)
 
     @property
     def n_grid(self):
         """PSD-grid resolution for stochastic SFH, else ``0``.
 
-        Public accessor for the internal ``_n_grid`` attribute. Non-zero
-        only when the model uses a stochastic SFH (correlated-field
-        prior on the SFH); used by inference to size the latent grid.
+        Non-zero only when the model uses a stochastic SFH (correlated-field
+        prior on the SFH).
         """
         return getattr(self, "_n_grid", 0)
 
@@ -4746,7 +4660,6 @@ class SEDModel:
     def uses_stochastic_sfh(self) -> bool:
         """``True`` if the SFH is a stochastic correlated-field model.
 
-        Public accessor for the internal ``_uses_stochastic_sfh`` flag.
         Stochastic SFH adds an additional ``psd_xi`` latent of shape
         ``(n_grid,)`` to the free-parameter set.
         """
@@ -4760,8 +4673,7 @@ class SEDModel:
         -------
         type
             A :class:`typing.NamedTuple` subclass whose fields match the
-            configured observation sub-blocks. Synthesized at construction
-            time by :func:`build_observables_class`.
+            configured observation sub-blocks.
 
         Raises
         ------
@@ -5203,7 +5115,7 @@ class SEDModel:
                 return
 
     def filter_coverage_redshifts(self) -> tuple[float, ...]:
-        """Redshifts at which the band-coverage check is made (#2620).
+        """Redshifts at which the band-coverage check is made.
 
         The fixed redshift, or the finite ends of a free redshift prior, together
         with the ends of ``catalog_z_range`` when one is set. Duplicates are
@@ -5229,7 +5141,7 @@ class SEDModel:
         return tuple(dict.fromkeys(zs))
 
     def observed_axis_range(self, z: float) -> tuple[float, float]:
-        """Span of the model's observed-frame wavelength axis at redshift ``z`` (#2620).
+        """Span of the model's observed-frame wavelength axis at redshift ``z``.
 
         Parameters
         ----------
@@ -5245,7 +5157,7 @@ class SEDModel:
         return float(axis.min()), float(axis.max())
 
     def filter_coverage_at(self, z: float) -> np.ndarray | None:
-        """Per-band out-of-axis fraction at redshift ``z`` (#2620).
+        """Per-band out-of-axis fraction at redshift ``z``.
 
         Parameters
         ----------
@@ -7064,11 +6976,9 @@ class SEDModel:
 
         Notes
         -----
-        Reads the same lowered ``_approx`` flags the forward pipeline itself
-        consumes, so it reports what the code *does*, not what was requested:
-        a ``SpectrumPrecomp`` that fell back to the exact path reports
-        ``spectrum_precomp=False``. Deriving it from any other source would
-        make this a third spelling of the question and free it to drift.
+        Reports what the code *does*, not what was requested: a
+        ``SpectrumPrecomp`` that fell back to the exact path reports
+        ``spectrum_precomp=False``.
 
         Not JIT-relevant: Python-side introspection, never traced.
         """
@@ -7097,14 +7007,13 @@ class SEDModel:
 
     @property
     def approx_configs(self) -> tuple:
-        """The **config objects** currently active, in ``approx=`` tuple form.
+        """The **config objects** that are active, in ``approx=`` tuple form.
 
         Companion to :attr:`approx`, which reports *whether* each LUT is live as
         booleans. This returns the configs themselves, so a caller can add one
         family without discarding another's settings, rebuilding from
         ``WavePrecomp()`` because ``approx.wave_precomp`` was ``True`` would
-        silently drop a configured ``catalog_z_range``, which is a behavioral
-        change wearing a speedup's clothes.
+        silently drop a configured ``catalog_z_range``.
 
         Returns
         -------
@@ -7135,9 +7044,7 @@ class SEDModel:
             tuple (at most one of each) such as ``(WavePrecomp(), FeaturePrecomp())``.
         observation : Observation, optional
             Observation for the clone. Defaults to this model's own. Passing a
-            different one rebuilds the LUT against *its* filters, the seam
-            :meth:`ForwardModel.build` uses to make its authoritative
-            observation win (#1367, spec §5).
+            different one rebuilds the LUT against *its* filters.
 
         Returns
         -------
@@ -7150,11 +7057,8 @@ class SEDModel:
 
         Notes
         -----
-        Building the clone only rebuilds the approximation LUT, which the
-        ``tengri_precomp`` cache persists (content-hashed on SSP grid, filters,
-        and z-grid), so repeat clones of the same combination are cheap. The
-        inference layer uses this to fit on the fast LUT path while leaving the
-        user's (exact) model untouched. **JIT-compatible**: build-time only.
+        The inference layer uses this to fit on the fast LUT path while leaving
+        the user's (exact) model untouched. **JIT-compatible**: build-time only.
         """
         if approx is None and observation is None and not self._has_modern_approx():
             return self
@@ -7174,7 +7078,7 @@ class SEDModel:
         )
 
     def with_runtime_redshift(self, z_range=None):
-        """Return a copy that takes redshift as a runtime input (#3505).
+        """Return a copy that takes redshift as a runtime input.
 
         The copy reads ``params["redshift"]`` on every call, so one compiled kernel
         serves any number of redshifts. The spec's Fixed value stays as a placeholder
@@ -7202,8 +7106,8 @@ class SEDModel:
 
         Notes
         -----
-        Costs one model construction. **JIT-compatible** after construction: the
-        returned model takes a traced redshift in ``params`` like any free-z model.
+        **JIT-compatible** after construction: the returned model takes a traced
+        redshift in ``params`` like any free-z model.
         """
         if self._z_runtime or not self.spec.get_distribution("redshift").is_fixed:
             return self
@@ -7265,12 +7169,8 @@ class SEDModel:
     def with_fixed_redshift(self, redshift):
         """Return a copy of this model built at a different Fixed redshift.
 
-        Every build-time table that captures the redshift (the fixed-z stellar
-        photometry LUT, IGM band factors, the nebular grid reference, the
-        dust-IR band response, the energy-balance LUT, the radio/X-ray term
-        responses, the precomputed luminosity distance, the line-catalog
-        snapping) is rebuilt by construction, so the clone is exactly the model
-        a user would have built with ``redshift=Fixed(redshift)``.
+        The clone is exactly the model a user would have built with
+        ``redshift=Fixed(redshift)``.
 
         Parameters
         ----------
@@ -7295,9 +7195,7 @@ class SEDModel:
 
         Notes
         -----
-        Costs one model construction, the same as :meth:`with_approx` (the
-        precompute LUT is re-run; the ``tengri_precomp`` cache persists it per
-        z-grid). **JIT-compatible**: build-time only.
+        **JIT-compatible**: build-time only.
         """
         if self._catalog_z_range is not None:
             raise NotImplementedError(
@@ -7358,7 +7256,7 @@ class SEDModel:
             Default 1000 (sufficient for smooth visualization). Ignored when
             ``grid="native"``.
         grid : {"linear", "native"}, optional
-            ``"linear"`` (default, backward compatible) resamples onto a uniform
+            ``"linear"`` (default) resamples onto a uniform
             lookback-time grid for plotting. ``"native"`` returns the SFH on the
             model's own ``log_age_grid`` nodes, unresampled, use this for any
             QUANTITATIVE work (residuals, coverage, chi2 against a truth).
@@ -7377,7 +7275,7 @@ class SEDModel:
 
         Notes
         -----
-        **JIT/vmap-compatible**: yes (#715). ``jax.jit(jax.vmap(model.predict_sfh))``
+        **JIT/vmap-compatible**: yes. ``jax.jit(jax.vmap(model.predict_sfh))``
         traces for every SFH family, on both grids, with no host conversion; a
         batch of draws is evaluated in one compiled call. Use
         :func:`tengri.vmap_chunked` rather than a bare ``vmap`` over thousands of
@@ -7760,15 +7658,14 @@ class SEDModel:
 
         For batch computation over posterior chains or mock catalogs, use
         :meth:`predict_properties`, the one JIT/vmap-safe surface for
-        derived quantities, with :func:`jax.vmap` instead (up to 1000×
-        faster for large batches).
+        derived quantities, with :func:`jax.vmap` instead.
 
         Parameters
         ----------
         params : dict
             Free parameters only, using public parameter names; a key the
-            spec declared ``Fixed`` is refused with ``ParameterError``
-            (#2296), not merged or silently overridden.
+            spec declared ``Fixed`` is refused with ``ParameterError``,
+            not merged or silently overridden.
 
         Returns
         -------
@@ -7816,7 +7713,7 @@ class SEDModel:
         >>> pred.lines.halpha  # triggers nebular computation
         Array(4.23e-15, dtype=float64)
 
-        **Batch computation (JIT-compatible, faster for large N):**
+        **Batch computation (JIT-compatible):**
 
         >>> import jax
         >>> params_batch = spec.sample(jax.random.PRNGKey(0), n=10000)
@@ -7860,75 +7757,21 @@ class SEDModel:
         return state
 
     def compile_signature(self) -> tuple:
-        """Return a hashable signature identifying JIT-graph shape and structure.
+        """Return a hashable signature identifying the structure and precision of this model.
 
         Two SEDModel instances with the same compile_signature() will produce
         identical XLA compilation graphs (for identical Fitter configurations),
         enabling cross-galaxy engine reuse in PopulationFitter and CatalogFitter.
 
-        The signature captures every JIT-affecting field: SSP array shapes,
-        filter grid dimensions, dust/AGN/nebular model identities, and all
-        configuration flags that determine the control flow during inference.
+        The signature captures every field that affects the compiled graph: SSP array
+        shapes, filter grid dimensions, dust/AGN/nebular model identities, and all
+        configuration flags that determine the control flow during inference. Numerical
+        precision (float64 or float32) is part of it.
 
         Returns
         -------
         tuple
-            Hashable immutable signature: ``(type_qualname, version, entries,
-            tail)`` from ``tengri._cache_keys.derive_key``. Still a plain
-            hashable, equality-comparable tuple, so everything downstream
-            that treats the signature as an opaque cache key
-            (``Fitter._engine_cache_key``, the module-level engine cache) is
-            unaffected by this method's internals.
-
-        Notes
-        -----
-        Memoized on the instance (``self._signature_memo``): after the first
-        call, every later call on the SAME model returns the identical
-        object rather than recomputing the ledger. Only two methods change a
-        model's STRUCTURE after construction --
-        :meth:`_validate_and_freeze_param_map` and
-        :meth:`enable_fast_nebular` -- and both call
-        :meth:`_invalidate_signature` to clear the memo. A source-level
-        guard test walks every other :class:`SEDModel` method that assigns
-        ``self.<attr>`` outside a constructor helper and fails if one
-        touches a non-excluded row without also invalidating
-        (``tests/contract/test_compile_signature_invariants.py``).
-
-        The signature is derived from a policy ledger over every model
-        attribute (``tengri.forward._signature_policy.SIGNATURE_POLICY``),
-        not a hand-written field list. Each attribute is classified as
-        content (hash the value), shape (hash shape+dtype only), or excluded
-        (a memo cache or the runtime state container, both recomputed from
-        already-keyed structure). **An attribute the ledger does not
-        classify is a bug, never a hand-edit here**: add a row to
-        ``_signature_policy.py`` and nothing else changes.
-        ``tengri._cache_keys.assert_policy_complete`` fails the day a
-        new, unclassified attribute appears, which is what closes the class
-        of bug that motivated this rewrite -- #1122 (``n_subbands`` missing
-        from the hand list), #1462 (seven AGN block selectors missing),
-        #2145 (the SSP metallicity GRID VALUES missing), #2237 (the live
-        dust shape-parameter set missing) -- each a field nobody remembered
-        to add, each silently sharing one model's compiled kernel with a
-        structurally different one.
-
-        "Structure" includes **precision**. The structural-kernel cache in
-        :meth:`_get_or_build_predict_observables_jit` returns a closure that
-        captured ``self``, so a signature collision hands one model's compiled
-        kernel (and its wavelength grid) to another. A float64/float32 collision
-        used to reach the components as a float64 ``wave`` under
-        ``jax.enable_x64(False)``, which switched off every dtype-keyed float32
-        path downstream and produced NaN gradients with nothing raised (#1392).
-        Precision is a JAX *session* setting, not a ``vars(self)`` attribute,
-        so it rides the ``tail`` passed to ``derive_key`` (``x64``,
-        ``backend``) rather than a ledger row.
-
-        The spectroscopy projector's structural axes -- resample mode,
-        calibration order, and whether a banded resolution matrix or the
-        Gaussian LSF applies -- are exactly the #1135/#1149/#1166
-        cache-collision class this whole mechanism guards against (two
-        models differing only in one of these must never share a compiled
-        kernel). They are keyed through ``Spectroscopy.cache_key()``,
-        delegated via the ``observation`` row below, not re-derived here.
+            Hashable, equality-comparable signature.
         """
         memo = self._signature_memo
         if memo is not None:
@@ -7995,8 +7838,7 @@ class SEDModel:
 
         Convolves the SED (redshifted and IGM-absorbed) through filter
         transmission curves, returning flux densities in the AB system
-        at the source. Routes through :meth:`predict_observables_jit`,
-        the JIT-safe orchestrator with SSP threading.
+        at the source. Routes through :meth:`predict_observables_jit`.
 
         **Raw forward-pass output.** For interactive use with cached
         derived quantities, see ``model.predict(params).photometry()``.
@@ -8009,7 +7851,7 @@ class SEDModel:
             Free parameters only, using public parameter names (e.g.,
             ``sfh_tsnorm_log_total_mass``, ``met_logzsol``, ``redshift``).
             See :class:`Parameters` for canonical names. A key the spec
-            declared ``Fixed`` is refused with ``ParameterError`` (#2296).
+            declared ``Fixed`` is refused with ``ParameterError``.
         ssp_data : SSPData | None, keyword-only, optional
             SSP grid to thread in as a traced argument. ``None`` (default) uses
             ``self.ssp_data``, which is correct for every ordinary call. Pass it
@@ -8017,7 +7859,7 @@ class SEDModel:
             transform**, see the JIT note below.
         template_data : Any | None, keyword-only, optional
             Template arrays (nebular grids, dust IR LUTs, AGN libraries) to thread
-            in. ``None`` (default) uses :meth:`_template_data_for_jit`. Same
+            in. ``None`` (default) uses the model's own arrays. Same
             rationale as ``ssp_data``.
 
         Returns
@@ -8038,24 +7880,22 @@ class SEDModel:
         **JIT-compatible**: yes. Safe inside :func:`jax.grad` for
         parameter gradients.
 
-        **Threading across a JIT boundary you own (#1753).** This method is
-        already self-JIT'd and structurally cached, and it threads the SSP grid
-        as an argument, so tengri's own compiled programs never bake it. That
+        **Threading across a JIT boundary you own.** This method
+        threads the SSP grid as an argument, so tengri's own compiled programs
+        never bake it. That
         guarantee does **not** survive being wrapped in a caller's transform::
 
             predict = jax.jit(model.predict_photometry)  # grid is BAKED
 
         The inner jit inlines into the outer trace and ``self.ssp_data``, read as
         a concrete array, becomes a ``Constant`` of your computation. On a real
-        SSP that is 66.89 MB inlined, and the persistent-cache entry grows from
-        0.23 MB to 58.82 MB, a factor of 256, the mechanism behind the 141 GB
-        cache in #1507. Pass the grid in to keep it an invar instead::
+        SSP this makes the compiled program very large. Pass the grid in as an
+        argument instead::
 
             predict = jax.jit(lambda ssp, p: model.predict_photometry(p, ssp_data=ssp))
             flux = predict(model.ssp_data, params)
 
-        Only the exact wave-grid path pays: under ``approx=WavePrecomp()`` the
-        cube is dead code and XLA eliminates it before codegen. And if you are
+        Only the exact wave-grid path is affected. And if you are
         not composing this into a larger jitted program, do not wrap it at all;
         the plain call is already compiled and cached.
 
@@ -8063,7 +7903,7 @@ class SEDModel:
         policy. :class:`WavePrecomp` swaps in the SSP×filter LUT, which is
         ~0.4 % accurate for the *stellar* photometry (Zacharegkas+2025 [1]_)
         **but re-applies dust as a first-order Taylor projection across each
-        filter (#617)**. That linear-in-λ model is accurate in the optical/IR,
+        filter**. That linear-in-λ model is accurate in the optical/IR,
         where the attenuation curve is smooth across a band, but biases bands
         sampling the **rest-UV** (steep, extrapolated attenuation), by an
         order of magnitude for far-UV bands at moderate/high redshift. Such
@@ -8159,17 +7999,14 @@ class SEDModel:
 
         wave_chunk_size : int, optional
             If specified, split observed-frame wavelength axis into chunks of
-            this size and evaluate via ``jax.lax.map`` to reduce per-chunk HLO
-            size for XLA compilation. Default None (no chunking, exact behavior).
-            For spectroscopy with R~500 at N≥64 galaxies, typical value is 32–64
-            to avoid XLA compilation wall-clock.
+            this size and evaluate via ``jax.lax.map`` to reduce XLA compile
+            time. Default None (no chunking, exact behavior).
+            For spectroscopy with R~500 at N≥64 galaxies, typical value is 32–64.
         ssp_data, template_data : Any | None, keyword-only, optional
             The JIT-threading channel, see :meth:`predict_photometry` for what it
-            is for and what baking costs (#1753). Honored on the configured-
-            spectroscopy route (the inference hot path, taken when ``wave_obs`` is
-            ``None`` and the model has a spectroscopy channel). An explicit
-            ``wave_obs`` grid routes through ``_predict_obs_sed`` instead, which
-            does not yet carry the channel, that route still closure-captures.
+            is for. Honored on the configured-spectroscopy route (taken when
+            ``wave_obs`` is ``None`` and the model has a spectroscopy channel). An
+            explicit ``wave_obs`` grid does not use the channel.
 
         Returns
         -------
@@ -8204,16 +8041,13 @@ class SEDModel:
 
         **Precomputed wavelength grid**: When the model is built with
         ``Observation(spectroscopy=Spectroscopy(wave_obs=...))`` the SSP is
-        resampled onto that fixed grid at construction, so each forward
-        spectrum is a cached weighted sum (~1 ms warm) and ``wave_obs`` need
+        resampled onto that fixed grid at construction, so ``wave_obs`` need
         not be passed on every call.
 
         **Wavelength-axis chunking**: Set ``wave_chunk_size`` to split the
         observed-frame wavelength axis into ~N/chunk_size chunks and evaluate
-        independently via lax.map. Each chunk's HLO is ~1/K of the full HLO
-        (K = chunk_size / min_chunk_width), reducing XLA compile-time
-        superlinearly. Numerical output is bitwise-identical to unchunked.
-        Typical runtime overhead: +5–20% per galaxy due to map overhead.
+        independently via lax.map, reducing XLA compile time. Numerical output
+        is bitwise-identical to unchunked.
 
         Examples
         --------
@@ -8230,9 +8064,8 @@ class SEDModel:
 
         See Also
         --------
-        predict_photometry : Filter-integrated flux (simpler, faster).
+        predict_photometry : Filter-integrated flux (simpler).
         predict : Lazy access to all SED and SFH quantities.
-        predict_photometry : Filter-integrated flux (simpler, faster).
         """
         self._require_redshift_in_spectrum_table(params)
         # Fast-nebular guard (#950): the fast path is for photometry + line
@@ -8959,7 +8792,7 @@ class SEDModel:
         ----------
         params : dict
             Free parameters only (public names). A key the spec declared
-            ``Fixed`` is refused with ``ParameterError`` (#2296).
+            ``Fixed`` is refused with ``ParameterError``.
         target_wavelengths : array, shape (n_target,), optional
             Rest-frame vacuum wavelengths (Angstrom) of lines to predict.
             Each wavelength is matched to the nearest backend line.
@@ -8968,14 +8801,13 @@ class SEDModel:
             Maximum allowed wavelength delta [Angstrom] between a requested
             target and the matched catalog line. Raises ``ValueError`` on
             any miss, listing the offending targets. Pass ``None`` to disable
-            (recovers legacy nearest-line-no-matter-what behavior).
+            the check.
         redden : bool, default True
             Apply dust attenuation to the lines (HII regions see birth-cloud +
             diffuse dust; Charlot & Fall 2000). ``True`` returns **observed**
             fluxes comparable to a raw catalog; set ``False`` for **intrinsic**
             (un-reddened) fluxes, e.g. when fitting extinction-corrected
-            catalog line fluxes. (Before 2026-07 this was always intrinsic,
-            silently omitting the line reddening; ``redden=True`` is the fix.)
+            catalog line fluxes.
         state : ForwardState, optional
             A pre-computed forward state to read the discrete line catalog
             from (shares one ``predict_state`` across channels, e.g. the
@@ -8984,18 +8816,14 @@ class SEDModel:
             fast per-Q_H grid is attached, which never needs one).
         fixed_values : dict, optional
             Evaluation-time fixed values (e.g., a Fitter's runtime redshift
-            under ``catalog_z_range``), forwarded to :meth:`_evaluation_params`
-            / :meth:`_get_dl_cm` and to any internal ``predict_state`` call.
-            When supplied, these win over the spec's own declared Fixed
-            values during resolution.
+            under ``catalog_z_range``). When supplied, these win over the
+            spec's own declared Fixed values during resolution.
         params_are_resolved : bool, default False
-            Internal escape hatch for a build-time probe whose ``params`` is
-            already a complete dict (free values plus a deliberately
-            overridden Fixed key), not the free-only dict a user supplies.
-            When True, ``params`` is used as the merged parameter dict
-            directly and the ``Fixed``-key refusal (#2296) is skipped
-            entirely, rather than attempted and discarded. Not for
-            user-facing calls: a caller with an ordinary free-only
+            Internal escape hatch for a ``params`` that is already a complete
+            dict (free values plus a deliberately overridden Fixed key), not
+            the free-only dict a user supplies. When True, ``params`` is used
+            as the merged parameter dict directly and the ``Fixed``-key
+            refusal is skipped. Not for user-facing calls: a caller with an ordinary free-only
             ``params`` should leave this False so a genuine Fixed-key
             override is still refused.
 
@@ -9014,7 +8842,7 @@ class SEDModel:
         -----
         **JIT-compatible**: no, delegates to nebular backend.
 
-        **Shock component limitation** (#927): When a model includes both
+        **Shock component limitation**: When a model includes both
         an active shock component and a photoionized backend (Cue/CloudyGrid),
         the shock's discrete line luminosities are **not** published to the
         returned catalog. MAPPINGS V bakes shock lines into the continuum SED
@@ -9421,21 +9249,20 @@ class SEDModel:
     def enable_fast_nebular(self, target_wavelengths, *, n_grid=16, ranges=None):
         r"""Attach a per-Q_H nebular grid so lines + photometry skip the Cue forward.
 
-        Builds the adaptive-axis nebular grid
-        (:func:`~tengri.components.nebular.nebular_grid_precompute.precompute_nebular_grid`)
-        from **this** model, running the Cue forward once per grid point at build
-        time, then attaches it to the nebular component. Afterwards:
+        Builds the adaptive-axis nebular grid from **this** model, running the Cue
+        forward once per grid point at build time, then attaches it to the nebular
+        component. Afterwards:
 
         * :meth:`predict_photometry` reconstructs the nebular broadband
           contribution as :math:`Q_H \times \mathrm{interp}(\text{grid})`, and the
-          Cue forward becomes dead for the photometry channel (XLA prunes it);
+          Cue forward is not run for the photometry channel;
         * :meth:`predict_line_fluxes` reconstructs the emission lines the same way.
 
         Both are **SED-free in** :math:`Q_H` (the stellar-published ``nion``). The
         grid axes are whichever of ``met_logzsol`` / ``neb_logU`` /
         ``neb_logZ_gas`` are FREE, PLUS ``neb_logU`` whenever DIG mixing could
         be active (``neb_dig_frac`` free, or fixed non-zero, with a
-        non-degenerate DIG-shifted image -- #2222), even when ``neb_logU``
+        non-degenerate DIG-shifted image), even when ``neb_logU``
         itself is Fixed; every other fixed ionization param is baked.
 
         Parameters
@@ -9447,18 +9274,14 @@ class SEDModel:
             Grid points per free ionization axis. Denser → tighter interpolation.
             A dict ``{axis_name: n}`` resolves ``met_logzsol`` / ``neb_logU`` /
             ``neb_logZ_gas`` independently; omitted axes take 16 and an
-            unrecognized key raises (#1311). Build cost is the product over free
+            unrecognized key raises. Build cost is the product over free
             axes.
         ranges : dict, optional
             Override ``{param: (lo, hi)}`` grid bounds (defaults to each free
-            param's prior support). ``ranges['neb_logU']`` is treated as the
-            HII support, not the final axis: whenever DIG mixing could be
+            param's prior support). ``ranges['neb_logU']`` is the HII support, not necessarily the
+            final axis: whenever DIG mixing could be
             active it is still extended to cover the DIG-shifted query point
-            (never clipped, never bypassed) -- passing the prior support
-            verbatim here no longer disarms the extension (#2222 review I2;
-            before this fix an explicit range silently clipped the DIG
-            lookup, measured 5.4e-2, above this module's 3e-2 parity
-            ceiling).
+            (never clipped, never bypassed).
 
         Returns
         -------
@@ -9475,37 +9298,19 @@ class SEDModel:
         **Approximation.** Reconstruction is exact at grid nodes and node-exact
         PCHIP between them. Photometry error stays ~1 % on the total (nebular is
         subdominant in broadband). Line-flux accuracy depends strongly on which
-        ionization params are free (#950 convergence study):
+        ionization params are free:
 
         * **Gas axes** (``logU`` + ``neb_logZ_gas``) drive smooth per-Q_H line
           changes and converge with ``n_grid``.
-        * **Free ``met_logzsol``** used to be the pathological case, and is no
-          longer. The old text here (retained in spirit because the reasoning is
-          still worth knowing) said the exact Cue forward was *discontinuous* in
-          metallicity, it took the ionizing-spectrum shape from a single
-          ``argmax``-chosen age bin, so [OIII] stepped ~33 % whenever the dominant
-          bin flipped, and no interpolant crosses a jump: a dense sweep gave [OIII]
-          worst-case ~10-23 % at any ``n_grid``. **#1019 removed that argmax.** The
-          shape is now a luminosity-additive mix over every ionizing age bin
-          (``cue.py``), so the forward is smooth in metallicity and the grid
-          converges. Measured on the shipped bare SSP: 0.42 % between nodes, 0.21 %
-          at a node, identical on linux/x86 and macOS/arm64.
+        * **Free ``met_logzsol``**: the forward is smooth in metallicity (the
+          ionizing-spectrum shape is a luminosity-additive mix over every ionizing
+          age bin), so the grid converges. Measured on the shipped bare SSP: 0.42 %
+          between nodes, 0.21 % at a node, identical on linux/x86 and macOS/arm64.
 
-        .. warning::
-
-           That stale ~10-23 % figure is a **trap**. It happens to bracket both the
-           20.9 % photometry and 14.7 % line-flux drifts reported in #1154, so it
-           offers a ready-made (and wrong) explanation for them. It cost a full
-           debugging session. When a number in a docstring matches your bug
-           suspiciously well, check that the mechanism behind it still exists before
-           you believe it: this one was removed by #1019.
-
-        **Caveat that #1019 introduced.** Making the shape a luminosity-weighted mix
-        also made it depend on the **SFH**, the old ``argmax`` forced
-        ``d(shape)/d(SFH) = 0``, and removing it was the point. But the SFH is *not*
-        a grid axis here (only ``met_logzsol`` / ``logU`` / ``neb_logZ_gas`` are), so
-        ``L = Q_H * l(...)`` assumes a shape-independence the exact forward no longer
-        has. Q_H carries the *number* of ionizing photons, not their *hardness*. In
+        **Caveat.** The ionizing-spectrum shape depends on the **SFH**. But the SFH is
+        *not* a grid axis here (only ``met_logzsol`` / ``logU`` / ``neb_logZ_gas`` are),
+        so ``L = Q_H * l(...)`` assumes a shape-independence the exact forward does not
+        have. Q_H carries the *number* of ionizing photons, not their *hardness*. In
         practice the residual is small (the 0.42 % above is measured across free-SFH
         draws), but it is an approximation, not an identity.
 
@@ -9527,11 +9332,7 @@ class SEDModel:
 
         **Known limitations.**
 
-        * When a dust component takes the nebular emission from the grid (has a
-          stellar energy-balance LUT), its dust-channel fields are published:
-          observed and rest-frame sub-band nebular photometry, flux-weighted
-          wavelength, and dust-absorbed nebular luminosity per unit Q_H. Dust
-          components without a stellar energy-balance LUT (free attenuation-curve
+        * Dust components without a stellar energy-balance LUT (free attenuation-curve
           shape, WG00, or a free redshift with a redshift-reading law) cannot take
           the nebular from the grid; the grid serves line fluxes only while photometry
           takes the exact nebular path.
@@ -9735,8 +9536,7 @@ class SEDModel:
         Computes the model flux ratio ``F(numerator) / F(denominator)`` for
         each requested pair, in the same space (linear or log10) as the data.
         Runs the forward chain **once** and selects both the numerator and
-        denominator lines from the published catalog, so the likelihood
-        loop pays a single chain evaluation per step, not two.
+        denominator lines from the published catalog.
 
         Works identically on the exact and SpectrumPrecomp paths: line
         luminosities are grid-independent and survive the LUT path.
@@ -9851,16 +9651,15 @@ class SEDModel:
             Fitter's ``params_override``). When supplied, these override the
             spec's declared Fixed values. Required to be a complete fixed-value
             dict (one entry per spec's Fixed parameter); absent keys will raise
-            ``KeyError`` during evaluation. Threaded to internal ``merge_fixed_params``
-            calls in both the fast (``approx=True``) and exact paths, ensuring
-            evaluation-time overrides (such as a runtime redshift affecting the
-            cosmic age and SFH truncation) reach all internal computations.
+            ``KeyError`` during evaluation. Applies to both the fast
+            (``approx=True``) and exact paths, so evaluation-time overrides (such
+            as a runtime redshift affecting the cosmic age and SFH truncation)
+            reach all computations.
         approx : bool, default False
-            Route through the FeaturePrecomp window-LUT path
-            (:meth:`_feature_fast_indices`): contract precomputed SSP window
-            integrals with SED-free SFH weights and the model's per-age dust
-            screen, instead of reconstructing the full-grid SED. ~17x faster
-            per evaluation (measured, wNE grid) and bit-exact for the supported
+            Route through the FeaturePrecomp window-LUT path: contract
+            precomputed SSP window integrals with SED-free SFH weights and the
+            model's per-age dust screen, instead of reconstructing the full-grid
+            SED. Bit-exact for the supported
             configuration (a Lick equivalent width is evaluated at the window
             grid points, as the exact path evaluates it), **stellar + two-component (or no) dust +
             baked-in (or no) nebular, delta metallicity, parametric non-field SFH**. Any
@@ -9871,12 +9670,11 @@ class SEDModel:
             SED (they are not window-LUT-expressible).
 
             Named for the build-time ``approx=FeaturePrecomp(...)`` it selects.
-            Spelled ``fast`` until 2026-08.
         fast : bool, optional
             Deprecated spelling of `approx`. Removed in v1.0.
         broaden : bool, default True
             Measure each index on the rest-frame SED broadened by the model's
-            ``sigma_v_kms`` (#3466), so the model index is comparable with an observed
+            ``sigma_v_kms``, so the model index is comparable with an observed
             index measured at its own dispersion. ``broaden=False`` measures the
             unbroadened SED, the :math:`\\sigma = 0` index, for data already corrected
             to :math:`\\sigma = 0`. At ``sigma_v_kms = 0`` the two are identical. The
@@ -9891,9 +9689,8 @@ class SEDModel:
 
         Notes
         -----
-        **JIT-compatible**: yes, both paths are pure ``jnp``. The ``approx`` path
-        builds its window LUT once (cached on the model) from concrete SSP data,
-        so it is safe to call under ``jax.jit``.
+        **JIT-compatible**: yes, both paths are pure ``jnp``, and the ``approx``
+        path is safe to call under ``jax.jit``.
 
         Measures spectral indices (equivalent width or break ratio) from a
         rest-frame spectrum covering all wavelength ranges in ``index_defs``.
@@ -10281,10 +10078,9 @@ class SEDModel:
         physics from a nebular-emission channel) but carries no nebular
         emission whatsoever -- unlike a bare-stellar grid paired with
         ``neb={'type': 'ssp'}`` (or the omitted-``neb=`` default, which makes
-        the same baked-in assumption), which never reaches this method at
-        all: ``BakedInBackend.__init__`` already raises at model-construction
-        time rather than silently returning that same continuum-only number
-        under a nebular-emission-line method's name (#2540).
+        the same baked-in assumption), which raises at model construction
+        rather than silently returning that same continuum-only number
+        under a nebular-emission-line method's name.
 
         Parameters
         ----------
@@ -10295,13 +10091,9 @@ class SEDModel:
             Lines + continuum windows to measure. Defaults to the lines this
             model's ``observation`` declares (``Observation.line_fluxes``), and
             only to :data:`tengri.observation.line_measurement.DESI_LINES` when
-            nothing declares a set. Before #1500 the DESI list was used
-            unconditionally, so a model built with an eight-line
-            :class:`~tengri.observation.LineFluxData` silently returned **five**
-            fluxes, for different lines, in a different order.
+            nothing declares a set.
         approx : bool, default False
-            Route through the window-LUT path
-            (:func:`~tengri.observation.line_measurement.measure_line_fluxes_from_window_lut`):
+            Route through the window-LUT path:
             SED-free SFH weights × precomputed SSP line-window integrals × the
             per-age dust screen, no full-grid SED. Bit-exact with the exact path
             for the supported configuration (stellar + two-component/no dust +
@@ -10312,7 +10104,6 @@ class SEDModel:
             integrals, so use ``approx=False`` for Cue.
 
             Named for the build-time ``approx=FeaturePrecomp(...)`` it selects.
-            Spelled ``fast`` until 2026-08.
         state : ForwardState, optional
             Pre-computed forward state to measure on (exact path only).
         fixed_values : dict, optional
@@ -10333,12 +10124,12 @@ class SEDModel:
             If the configured nebular backend contributes no nebular flux of
             its own (BakedIn, i.e. ``neb={'type': 'ssp'}`` or the model's
             default) and the SSP grid's ``nebular`` metadata is not
-            ``'included'`` (#2540): the measured flux is stellar
+            ``'included'``: the measured flux is stellar
             continuum/absorption only, indistinguishable from
             ``neb={'type': 'none'}``. A ``'bare'``-stamped grid in this mode
-            cannot reach this method at all -- ``BakedInBackend.__init__``
-            already raises ``BakedInNebularBareError`` (a ``ValueError``) at
-            model-construction time. Never warns for an explicit
+            cannot reach this method at all: it raises
+            ``BakedInNebularBareError`` (a ``ValueError``) at
+            model construction. Never warns for an explicit
             ``neb={'type': 'none'}`` (see Notes): nothing about that mode
             asserts the grid carries baked-in emission in the first place.
 
@@ -10715,12 +10506,6 @@ class SEDModel:
             If two active components declare the same property name.
             Each property can be owned by at most one active component.
 
-        Notes
-        -----
-        This property triggers assembly of the property catalog on first
-        access and caches the result in ``_property_catalog`` for subsequent
-        calls. The collision check runs at this point.
-
         Examples
         --------
         >>> model = SEDModel.build(...)
@@ -10757,15 +10542,13 @@ class SEDModel:
         Properties are computed from the same orchestrator :class:`ForwardState`
         that powers all other predictions, so their values are consistent with
         photometry, spectrum, and SED quantities. This method routes through
-        :meth:`predict_state`, enabling JIT/vmap/grad by treating property
-        names as static arguments.
+        :meth:`predict_state`.
 
         Parameters
         ----------
         params : dict
             Free parameters only, using public parameter names. A key the
-            spec declared ``Fixed`` is refused with ``ParameterError``
-            (#2296).
+            spec declared ``Fixed`` is refused with ``ParameterError``.
         names : tuple[str] or list[str], optional
             Property names to compute. If None, computes all available
             properties. Each name must be in :attr:`available_properties`,
@@ -10775,7 +10558,7 @@ class SEDModel:
             these only when wrapping this method in your own ``jax.jit`` /
             ``vmap`` / ``grad``, where closure-captured grids would otherwise
             bake into your compiled program as constants, see
-            :meth:`predict_photometry` for the measured cost (#1753). ``None``
+            :meth:`predict_photometry` for the measured cost. ``None``
             (default) uses the model's own arrays.
 
         Returns
@@ -10808,10 +10591,6 @@ class SEDModel:
         :meth:`predict` and access the ``Prediction.properties`` catalog
         with attribute syntax (e.g., ``pred.stellar_mass``) to share cached
         state across multiple property accesses.
-
-        **Legacy compatibility**: :meth:`predict_sfh_quantities` and
-        :meth:`predict_sed_quantities` remain unchanged and use independent
-        computation paths; agreement is documented per test.
 
         Examples
         --------
@@ -11663,9 +11442,8 @@ class SEDModel:
     def run(self, state, params, *, ssp_data=None, template_data=None):
         """Run the SED forward chain. Pure JAX.
 
-        SED is the head of the per-population orchestration; in the
-        tracer-bullet single-population path, ``state`` is an empty
-        :class:`tengri.protocols.ForwardState` with just the wavelength
+        SED is the head of the per-population orchestration: ``state`` is an
+        empty :class:`tengri.protocols.ForwardState` with just the wavelength
         grid. The method delegates to :meth:`predict_state` for the
         actual physics.
 
@@ -11683,15 +11461,13 @@ class SEDModel:
 
         Notes
         -----
-        Satisfies :class:`tengri.protocols.SubModel`. Threading non-empty
-        upstream state is reserved for a future ``ResolvedSEDModel`` mode
-        that needs SED to read spatial keys; today the contract is
-        "incoming state ignored, output state freshly built."
+        Satisfies :class:`tengri.protocols.SubModel`. The incoming state is
+        ignored and the output state is freshly built.
 
         ``ssp_data``/``template_data`` are the JIT-threading channel, forwarded
         to :meth:`predict_state`; both keyword-only and both defaulting to
-        ``None``, so the ``SubModel`` call shape ``run(state, params)`` is
-        unchanged for every existing caller (#1753).
+        ``None``, so the ``SubModel`` call shape ``run(state, params)`` works
+        unchanged.
         """
         return self.predict_state(params, ssp_data=ssp_data, template_data=template_data)
 
@@ -11753,28 +11529,16 @@ class SEDModel:
         (``self.spec`` + ``self.ssp_data`` + dust / nebular / AGN / radio
         / X-ray / IGM flags) and threads ``params`` through
         :func:`tengri.forward.run_components`. Returns the final
-        :class:`tengri.protocols.ForwardState`, **not** a legacy
-        :class:`Prediction`, callers wanting the legacy shape should
-        keep using :meth:`predict_photometry`/:meth:`predict_spectrum`
-        until the full integration adapter ships.
+        :class:`tengri.protocols.ForwardState`, **not** a :class:`Prediction`;
+        callers wanting the Prediction shape should use
+        :meth:`predict_photometry`/:meth:`predict_spectrum`.
 
-        **Not a public surface, despite what this docstring used to say**
-        (#1736). The prediction contract, ``docs/dev/NAMING_CONTRACT.md``
-        §4b, binding on code, docs, notebooks and examples, names three:
+        **Not a public surface.** The prediction surface is
         :meth:`predict`, :meth:`predict_photometry` and
-        :meth:`predict_properties`. ``predict_state`` is not among them.
-        It is the internal bridge from this model's configuration surface
-        to the orchestrator, called by :meth:`predict_observables_jit` and
-        by ``ForwardModel.predict_observables``; its return type and the
-        keys on it carry no stability guarantee and may change without
-        notice.
-
-        It is **not** on the removal path either; it has production
-        callers and is classified ``UNSANCTIONED`` rather than retired
-        (``tests/contract/test_public_api_surface.py``). Do not describe
-        it with the d-word: ``test_predict_surface_classification.py``
-        derives that label by searching this docstring for the substring,
-        so the wording here *is* the classification.
+        :meth:`predict_properties`. ``predict_state`` is the internal bridge
+        from this model's configuration surface to the orchestrator; its
+        return type and the keys on it carry no stability guarantee and may
+        change without notice.
 
         **If you reached for this to get per-component SEDs, use**
         :attr:`pred.sed.components
@@ -11784,14 +11548,10 @@ class SEDModel:
             comp["sed_intrinsic"]  # stellar, pre-dust  [erg/s/Hz]
             comp["sed_dust_ir"]  # and sed_nebular, sed_agn, sed_total, ...
 
-        That is the supported decomposition, it reuses the prediction's
-        cached forward state (no second forward pass), and it returns a
-        plain dict of named arrays rather than a pipeline object. Reaching
-        through ``predict_state`` instead hands you a
-        :class:`~tengri.protocols.ForwardState`, whose ``derived`` dict
-        CLAUDE.md explicitly documents as internal, so the convenient
-        path out of this method leads directly into an object the
-        conventions tell readers not to touch.
+        That is the supported decomposition. It reuses the prediction's cached
+        forward state (no second forward pass) and returns a plain dict of named
+        arrays. The ``derived`` dict of the :class:`~tengri.protocols.ForwardState`
+        returned here is internal.
 
         Parameters
         ----------
@@ -11801,8 +11561,7 @@ class SEDModel:
             ``igm_*``, ``redshift``).
         fixed_values : Mapping | None, optional
             Fixed parameter values. When provided, overrides
-            ``self.spec.get_fixed_values()``. Used by :meth:`predict_observables_jit`
-            to thread per-galaxy fixed values as JIT runtime inputs.
+            ``self.spec.get_fixed_values()``.
         ssp_data : Any | None, optional
             SSP grid. When provided, passed to components that need it as a
             JIT runtime input instead of using closure capture.
@@ -11815,23 +11574,19 @@ class SEDModel:
             internal template data.
         ztable_data : Any | None, optional
             Precomputed photometric redshift table. When provided, passed to
-            components as JIT runtime inputs instead of closure capture,
-            preventing XLA from materializing the z-table as a constant.
+            components as JIT runtime inputs instead of closure capture.
             Defaults to ``None``, which causes components to use their
             internal z-table.
         observables_only : bool, keyword-only, optional
             Declare that the caller reads only the *projected observables*
             (photometry and spectra off the LUT) and never the SED arrays or
             ``derived`` publications. Components may then take publication
-            shortcuts: the per-Q_H nebular grid zeroes ``sed_nebular`` because
-            skipping the Cue forward is the whole saving (#1596).
+            shortcuts: the per-Q_H nebular grid zeroes ``sed_nebular``.
 
             Default ``False``, so the returned state is complete. Only
-            :meth:`predict_observables_jit` sets it, and that is the point:
-            correctness is what you get by default and the optimization is the
-            thing that has to be asked for. Setting it while reading the SED
-            costs the entire nebular continuum, measured at 97 % of the peak
-            on a dust-free Cue model, in float64 and silently (#1673).
+            :meth:`predict_observables_jit` sets it. Setting it while reading
+            the SED silently loses the entire nebular continuum (97 % of the peak on a dust-free
+            Cue model, in float64).
 
         Returns
         -------
@@ -11850,8 +11605,8 @@ class SEDModel:
         ``self.spec.mean_sfh_type`` is a list (e.g. ``["tsnorm"]``,
         ``["dpl", "field"]``); the first entry is the mean SFH model,
         and ``"field"`` anywhere in the list enables the GP-field
-        branch. Anything else (``burst``, etc.) is currently unmapped
-        and will raise downstream.
+        branch. Anything else (``burst``, etc.) is unmapped and raises
+        downstream.
         """
         from tengri.forward import build_components, run_components
         from tengri.protocols.component import ForwardState
@@ -12014,7 +11769,7 @@ class SEDModel:
            This is the **exact** wave-grid path: it bypasses the WavePrecomp
            LUT even when the model was built with ``approx=WavePrecomp(...)``.
            If you only need photometry, :meth:`predict_photometry` returns the
-           same ``phot_fnu`` through the LUT at roughly **16.5x** the speed.
+           same ``phot_fnu`` through the LUT.
            Reach for this one when you need several channels from one pass, or
            when you specifically want the exact path.
 
@@ -12037,8 +11792,8 @@ class SEDModel:
         :func:`jax.jit` for hot loops, or call
         :meth:`predict_observables_jit` for the pre-cached version.
 
-        Synthesized per-model at :meth:`__init__` from observation
-        contents; missing channels raise ``AttributeError`` on access.
+        The fields follow the observation contents; missing channels raise
+        ``AttributeError`` on access.
         """
         self._require_redshift_in_spectrum_table(params)
         if self.observation is None:
@@ -12098,8 +11853,8 @@ class SEDModel:
         -----
         **JIT-compatible**: yes, this method IS the JIT entry point.
 
-        2026-05-20: ``self.spec.get_fixed_values()`` is now
-        passed as a JIT runtime input rather than closure-captured. Two
+        ``self.spec.get_fixed_values()`` is passed as a JIT runtime input
+        rather than closure-captured. Two
         SEDModels with the same structural config but different per-galaxy
         fixed values (e.g., ``redshift=Fixed(0.1)`` vs ``redshift=Fixed(0.5)``)
         share a :meth:`compile_signature` and reuse the same compiled
@@ -12108,21 +11863,12 @@ class SEDModel:
         For per-galaxy fixed redshifts, build with
         ``approx=WavePrecomp(z_min=catalog_z_min, z_max=catalog_z_max)`` so
         the ztable covers the catalog range; runtime ``params['redshift']``
-        is then a fast interpolation lookup.
+        is then an interpolation lookup.
 
         See Also
         --------
         predict_observables : un-JIT'd version (debug / one-shot).
         compile_signature : structural fingerprint controlling cache reuse.
-
-        2026-05-20: ``self.ssp_data`` is now passed as a JIT
-        runtime input rather than closure-captured. The SSP grid becomes a
-        ``Parameter`` op in the compiled HLO instead of a ``Constant`` op,
-        reducing compile size and time.
-
-        2026-05-21: nebular backend grids and weights are now
-        passed as JIT runtime inputs. Backend grids become ``Parameter`` ops
-        instead of ``Constant`` ops, reducing compile size for Cue and CloudyGrid.
         """
         # A params dict naming a deprecated Gyr timing is converted to its
         # fraction first, so the checks below see the key the spec frees (#2748).
@@ -12354,9 +12100,8 @@ class SEDModel:
 
         Builds and caches the component chain first, so the call is made outside
         any JAX trace: a caller that threads these grids into its own ``jit`` or
-        ``vmap`` must not build the chain inside the trace. Used by the batched
-        spectroscopic stack (#2845) through :class:`ForwardModel`, which delegates
-        this method to its inner SED.
+        ``vmap`` must not build the chain inside the trace. :class:`ForwardModel`
+        delegates this method to its inner SED.
         """
         self._warm_component_chain()
         return self._resolve_threaded_data(None, None, None)
@@ -12386,8 +12131,9 @@ class SEDModel:
         But a caller who writes ``jax.jit(model.predict_photometry)`` inlines that
         inner jit into their trace, and ``self.ssp_data``, read here as a concrete
         array, becomes a ``Constant`` of *their* computation. Passing the grid in
-        makes it an invar of their trace instead. Measured on a real SSP: the
-        persistent-cache entry goes 0.23 MB → 58.82 MB when it bakes (#1753, #1507).
+        makes it an invar of their trace instead. Measured on a real SSP: the grid is 66.89 MB
+        inlined, and the persistent-cache entry goes 0.23 MB → 58.82 MB when it bakes (#1753,
+        #1507).
 
         Parameters
         ----------
@@ -12817,9 +12563,8 @@ class SEDModel:
 
         Serving photometry from the grid zeroes ``sed_nebular``, so it requires
         that nothing read the continuum: no component, and no spectrum projected by
-        the observation (:meth:`_observation_reads_nebular_continuum`). A dust
-        component reads it, unless it can take the nebular from the grid instead
-        (:meth:`_dust_can_take_nebular_from_grid`); then it does not count.
+        the observation. A dust component reads it, unless it can take the nebular
+        from the grid instead; then it does not count.
 
         Returns
         -------
@@ -13422,12 +13167,11 @@ class SEDModel:
         return self.record_decline("lines", "ambiguous_kinematic_group", reason)
 
     def record_decline(self, name: str, slot: str, reason: str) -> Decline:
-        """Record the refusal of a table gate in the one memo, and return the record.
+        """Record the refusal of a table gate, and return the record.
 
-        The band-table providers return a :class:`Decline` that :meth:`_band_table` stores.
-        A gate that is not a provider (the energy-balance LUT, the ``FeaturePrecomp`` top-up
-        of ``approx='auto'``) records its refusal through here, so every outcome is one
-        ``Decline`` in ``_band_tables[name][slot]`` and the engagement report only reads it.
+        A gate that is not a band-table provider (the energy-balance LUT, the
+        ``FeaturePrecomp`` top-up of ``approx='auto'``) records its refusal through
+        here, so every outcome is one :class:`Decline` that the engagement report reads.
 
         Parameters
         ----------
@@ -14385,7 +14129,7 @@ class SEDModel:
         Notes
         -----
         Ellipsis (``...``) placeholders in optional parameters map to
-        defaults from ``defaults.toml``. For example,
+        the package defaults. For example,
         ``dust_attenuation_law=...`` uses the default dust attenuation law.
 
         Examples
@@ -14552,9 +14296,6 @@ class SEDModel:
             - A bare scalar (auto-converts to ``Fixed``, e.g., ``redshift=0.05``)
             - Any other ``Distribution`` (e.g., ``Normal(mu, sigma)``)
 
-            With ``approx=WavePrecomp()``, a free redshift adds ~9 s to the
-            build (for IGM z-table folding); a fixed z adds ~0.4 s. See
-            :doc:`/performance/compilation`.
         filters : list of str, optional
             Filter names; forwarded to ``__init__``.
         observation : Observation, optional
@@ -14583,7 +14324,7 @@ class SEDModel:
 
         - Every group dict must have a ``'type'`` key (except foreground, which
           has no registry).
-        - ``'all_params'`` is the only wildcard. The retired ``'*'`` raises
+        - ``'all_params'`` is the only wildcard. ``'*'`` raises
           ``TypeError``.
         - Parameter names auto-resolve to their full prefixed forms. Short
           forms (``'beta'`` in sfh, ``'tau_bc'`` in dust) are preferred.
@@ -14789,10 +14530,9 @@ class SEDModel:
 
         See Also
         --------
-        SEDModel.to_dict : The introspection-side pair -- a LIVE model's own
+        SEDModel.to_dict : The introspection-side pair: a LIVE model's own
             nested-dict grammar (``self.spec.to_groups()``), not the
-            JSON/YAML-serialized form this method deserializes
-            (``tengri.config.serialize.deserialize_config``). Round-trip a
+            JSON/YAML-serialized form this method deserializes. Round-trip a
             model you already built with
             ``SEDModel.build(ssp_data=ssp, **model.to_dict())``; use
             ``from_dict``/``from_json``/``from_yaml`` for a config that
@@ -14810,10 +14550,7 @@ class SEDModel:
 
         The introspection-side pair to :meth:`from_dict`: a round-trip
         ``SEDModel.build(ssp_data=ssp, observation=obs, **model.to_dict())``
-        reproduces ``model.predict_photometry`` bit-exactly (D9, task-12
-        public-API audit -- ``from_dict`` existed with no such counterpart,
-        so the working round-trip was the less-discoverable
-        ``model.spec.to_groups()`` directly).
+        reproduces ``model.predict_photometry`` bit-exactly.
 
         Returns
         -------
@@ -14821,14 +14558,13 @@ class SEDModel:
             Nested-dict suitable for ``SEDModel.build(ssp_data=ssp, **result)``
             or ``tengri.parse_groups(**result)``. Live ``Distribution``/
             sentinel objects, NOT the JSON/YAML-serialized form ``from_dict``
-            consumes -- see :meth:`from_dict`.
+            consumes, see :meth:`from_dict`.
 
         See Also
         --------
         tengri.parameters.parameters.Parameters.to_groups : What this delegates to.
         SEDModel.from_dict : The serialized-config-side counterpart.
-        SEDModel.config : Equivalent property (kept for back-compat); this
-            method is the discoverable, symmetric-with-``from_dict`` spelling.
+        SEDModel.config : Equivalent property.
         """
         return self.spec.to_groups()
 
@@ -15074,7 +14810,7 @@ class SEDModel:
         method : str
             Inference method. Default ``"vi"``.
         n_workers : int
-            Currently ignored (reserved for multiprocessing). Default 1.
+            Ignored (reserved for multiprocessing). Default 1.
         verbose : bool
             Print per-galaxy progress. Default True.
         output_dir : str or None
@@ -15091,7 +14827,7 @@ class SEDModel:
 
         Notes
         -----
-        Sequential fitting (no parallelization yet). For 1000+ galaxies,
+        Galaxies are fit sequentially. For 1000+ galaxies,
         consider using :meth:`fit` in a loop with a multiprocessing pool.
 
         Examples

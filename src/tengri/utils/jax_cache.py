@@ -560,13 +560,12 @@ def clear_cache(cache_dir: str | os.PathLike[str] | None = None) -> int:
     ----------
     cache_dir : str or PathLike or None
         Directory to clear. Defaults to the currently enabled cache,
-        falling back to :func:`_default_cache_dir`.
+        falling back to the default cache directory.
 
     Returns
     -------
     int
-        Bytes reclaimed. Reported because the cache is otherwise invisible:
-        it reached 141 GB before anyone looked (#1507).
+        Bytes reclaimed.
     """
     target = _resolve_dir(cache_dir)
     if not target.exists():

@@ -21,7 +21,7 @@ Broadband filter selection, cosmological dimming, color tracks and redshift evol
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="The 4000 Å break is a sharp discontinuity in the stellar continuum at the boundary between the Balmer and Paschen series, caused by hydrogen Lyman absorption blanketing in the overlying atmosphere. In the rest frame it sits at 4000 Å for all galaxies. In the observer frame, the break shifts to longer wavelengths with increasing redshift: z × 4000 Å. This is why different photometric bands probe the break at different redshifts — the fundamental principle behind photo-z estimation and dust/age degeneracies.">
+    <div class="sphx-glr-thumbcontainer" tooltip="The 4000 Å break is a step in the stellar continuum of an old-to-intermediate population, caused by the accumulation of absorption lines (mainly metals and the Balmer series) in stellar atmospheres. In the rest frame it sits at 4000 Å for all galaxies. In the observed frame it moves to 4000 (1 + z) Å, so different photometric bands probe the break at different redshifts. This is the basic principle behind photo-z estimation and the age/dust degeneracies.">
 
 .. only:: html
 
@@ -38,7 +38,7 @@ Broadband filter selection, cosmological dimming, color tracks and redshift evol
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="How does a galaxy&#x27;s location in color–color space evolve with redshift? We compute SDSS g − r and r − z colors for two galaxy populations — a young star-forming and an old quiescent — across z = 0 to 3, with arrows marking the integer redshift stops. This is the reference picture for photometric redshift classifiers and for stellar-template grids.">
+    <div class="sphx-glr-thumbcontainer" tooltip="How does a galaxy&#x27;s location in color–color space evolve with redshift? We compute SDSS g − r and r − z colors for two galaxy populations, a young star-forming and an old quiescent one, across z = 0.05 to 2.5. Markers show z = 0.1, 0.5, 1.0, 1.5 and 2.0 on each track.">
 
 .. only:: html
 
@@ -89,7 +89,7 @@ Broadband filter selection, cosmological dimming, color tracks and redshift evol
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Two galaxies with very different star formation histories and dust can collide in color–color space, making photo-z ambiguous. Here, a young dusty star-forming galaxy at z≈0.5 and an old quiescent galaxy at z≈2 follow nearly identical (u-g, g-r) tracks and intersect at a single point. This shows why intermediate-wavelength photometry is essential for robust photo-z classification.">
+    <div class="sphx-glr-thumbcontainer" tooltip="Two galaxies with very different star formation histories and dust can collide in color–color space, making photo-z ambiguous. Here, a young dusty star-forming galaxy and an old quiescent galaxy, both tracked over z = 0.01 to 3.2, cross near (u-g, g-r) = (1.0, 0.5). The star marks the closest approach on the redshift grid. This shows why intermediate-wavelength photometry is essential for robust photo-z classification.">
 
 .. only:: html
 
@@ -106,7 +106,7 @@ Broadband filter selection, cosmological dimming, color tracks and redshift evol
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Galaxy color–magnitude diagram showing the distinct red and blue populations. We model two populations — 25 quiescent old galaxies (peak SFH ~8 Gyr) and 25 star-forming galaxies (continuous SFR) — varying stellar mass via log_total_mass. Each sample is placed at z = 0.05, computing u − r color and rest-frame M_r magnitude. The color bimodality and green valley are key signatures of galaxy assembly across cosmic time (Strateva et al. 2001 SDSS, Baldry et al. 2004).">
+    <div class="sphx-glr-thumbcontainer" tooltip="Galaxy color–magnitude diagram showing the distinct red and blue populations. We model two populations, twelve quiescent old galaxies (peak SFH ~8 Gyr) and twelve star-forming galaxies (broad SFH), each placed at z = 0.05. Only the stellar mass varies within a population, so each population has a single u − r color and a spread in absolute M_r set by the mass. The color bimodality and green valley are the key signatures of galaxy assembly across cosmic time (Strateva et al. 2001 SDSS, Baldry et al. 2004).">
 
 .. only:: html
 

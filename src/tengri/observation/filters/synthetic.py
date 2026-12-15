@@ -616,7 +616,7 @@ def list_synthetic_bands(facility: str | None = None):
     Notes
     -----
     These bands are **rectangular approximations**, not measured detector
-    responses; see this module's docstring. They exist because ALMA, the X-ray
+    responses. They exist because ALMA, the X-ray
     observatories and most (sub)mm cameras publish spectral windows in GHz or
     keV rather than a transmission curve, so there is nothing on the SVO Filter
     Profile Service to cache.

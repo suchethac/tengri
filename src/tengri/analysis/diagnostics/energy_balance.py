@@ -75,9 +75,7 @@ def integrate_lnu_over_band(
     Bands that fall entirely outside the supplied grid return 0; bands
     that partially overlap return only the overlapping portion. The
     integration is performed in :math:`\lambda` space using
-    :math:`\int F_\lambda \, d\lambda = \int (c/\lambda^2)\, L_\nu \, d\lambda`,
-    which avoids the irregular spacing introduced by switching to
-    :math:`\nu = c/\lambda`.
+    :math:`\int F_\lambda \, d\lambda = \int (c/\lambda^2)\, L_\nu \, d\lambda`.
     """
     wave = jnp.asarray(wavelength_aa)
     l_nu = jnp.asarray(l_nu)

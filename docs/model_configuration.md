@@ -227,7 +227,7 @@ The torus parameter `agn_delta` is a different quantity, and no composable torus
 
 Each physics block follows the universal grammar. This section lists the structural keys and one minimal working example for each.
 
-```{include} _generated/parameter_tables.rst
+```{include} _generated/parameter_tables.md
 ```
 
 Generated per-domain parameter references are shown above. For per-type parameter defaults, units, and descriptions, see [Components Reference](components.md).
@@ -601,7 +601,7 @@ agn={'type': 'skirtor_stalevski', 'all_params': Fixed(DEFAULT)}
 **Gotchas:**
 - On `'composable'`, all six sub-blocks are **optional**. Omitting one deactivates it (e.g., no `'disc'` means no direct accretion disk emission).
 - Each sub-block follows the same grammar (type, all_params, parameters) as a top-level group.
-- `'norm': 'cigale_joint'` ties disc/torus/polar normalization to a single AGN-power reference; `'norm': 'independent'` lets each float freely. 
+- `'norm': 'cigale_joint'` ties disc/torus/polar normalization to a single AGN-power reference; `'norm': 'independent'` lets each float freely.
 - AGN sub-block names (`'disc'`, `'torus'`, etc.) are **single**, not plural. `'discs'` raises.
 
 
@@ -706,25 +706,17 @@ model.spec  # the Parameters object
 
 ### Export to YAML / JSON
 
-Round-trip serialization (planned for #75) will support:
+Round-trip serialization:
 
 ```python
-# Export to YAML
+# Export: to_yaml/to_json write the file when given a path and return the text
 model.to_yaml("config.yaml")
 model.to_json("config.json")
 
-# Load from file
-model = SEDModel.from_yaml("config.yaml", ssp_data=ssp, observation=obs)
+# Load: from_yaml takes the YAML text; from_dict takes a config dict
+with open("config.yaml") as f:
+    model = SEDModel.from_yaml(f.read(), ssp_data=ssp, observation=obs)
 model = SEDModel.from_dict(config_dict, ssp_data=ssp, observation=obs)
-```
-
-For now, use:
-
-```python
-import yaml
-config = model.spec.to_groups()
-with open("config.yaml", "w") as f:
-    yaml.dump(config, f)
 ```
 
 ### Round-trip semantics
@@ -894,3 +886,9 @@ model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={'type': 'dpl'}, igm={
 - [Model grammar philosophy](model_grammar_design.md): design decisions behind the grammar
 - [Per-component parameter reference](components.md): every free/default parameter by component
 - [Configuration philosophy](model_grammar_design.md): why the grammar is structured this way
+
+```{toctree}
+:hidden:
+
+model_grammar_design
+```

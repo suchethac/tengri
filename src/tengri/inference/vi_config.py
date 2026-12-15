@@ -48,7 +48,7 @@ class VIConfig:
     n_iterations : int
         Number of KL minimization iterations.
     use_vmap : bool
-        Use ``jax.vmap`` for ``residual_map`` (faster, slightly more memory).
+        Use ``jax.vmap`` for ``residual_map``.
     evi_linear_fraction : float
         Fraction of iterations using ``linear_resample`` before switching to
         ``nonlinear_resample`` in EVI mode.
@@ -83,10 +83,9 @@ class VIConfig:
     ``'vi_linear'`` (NIFTy MGVI) are the working paths.
 
     The pure-JAX ``native_vi_nonlinear`` / ``native_vi_linear`` backends are
-    registered ``tier="broken"`` (#1287), they segfault on DPL/dense_basis
-    photometry mocks, and ``'vi_native'`` was never a registered name at all;
-    it raises ``KeyError``. The "~19x faster" figure once quoted here was
-    withdrawn: it compared MGVI against geoVI, not native against NIFTy.
+    registered ``tier="broken"``; they segfault on DPL/dense_basis photometry mocks.
+    ``"vi_native"`` is not a registered name; it raises
+    :class:`~tengri.config.exceptions.ParameterError`.
 
     Examples
     --------

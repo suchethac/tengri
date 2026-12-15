@@ -78,8 +78,7 @@ class SpatialModel:
 
     Notes
     -----
-    JIT/grad/vmap-compatible: :meth:`run` is pure JAX. The grid is held
-    as a static attribute, not closed over.
+    JIT/grad/vmap-compatible: :meth:`run` is pure JAX.
     """
 
     components: tuple[SpatialComponent, ...]
@@ -146,8 +145,7 @@ class SpatialSEDModel:
     Composes one :class:`tengri.SEDModel` and one :class:`SpatialModel`
     into a single :class:`tengri.protocols.SubModel`. SED runs first
     (head of the chain); spatial runs second so spatial components can
-    optionally read SED-derived keys from ``state.derived``
-    (architecture spec §4.3, SED → Spatial ordering).
+    optionally read SED-derived keys from ``state.derived``.
 
     Parameters
     ----------

@@ -60,7 +60,7 @@ template = SEDModel.build(
         spectroscopy=spectroscopy,
         line_treatment=line_treatment,
         photometry=Photometry.from_names(["sdss_g", "sdss_r", "sdss_i"]),
-    ),
+ ),
     sfh={
         "type": "continuity",
         "all_params": FREE,
@@ -89,7 +89,7 @@ records = [
     GalaxySpectrum(
         wave=w_i, flux=f_i, ivar=iv_i, resolution=bands_i, z=z_i,
         mask=m_i, phot_flux=pf_i, phot_err=pe_i,
-    )
+ )
     for (w_i, f_i, iv_i, bands_i, z_i, m_i, pf_i, pe_i) in catalog
 ]
 batches = build_spectro_batches(records, quantum=256, model=template)
@@ -227,10 +227,6 @@ samples the mass fractions of the continuity SFH from the youngest bin outward, 
 Uniform(0, 1). Use it when the photometry pins the young mass: the posterior then has its own
 axis for that mass. The default, `"ratios"`, samples the log SFR ratios.
 
-**[alpha/Fe] grids.** A 4-D SSP grid with an [alpha/Fe] axis is contracted over metallicity at each
-alpha node before the alpha interpolation, so a sampled `met_alpha_fe` adds no per-draw copy of
-the cube. A free AGB dust-shell weight (`agb_dust_weight`) collapses alpha first and runs the
-rest of the stellar sum on a 3-D cube.
 
 ## Choosing a sampler
 
@@ -256,7 +252,7 @@ full 16-84 percent width, and the nested R-hat is at most 1.01.
 
 ## Measured numbers
 
-The numbers were measured at commit `a608d682f`. This page describes the code at `fb0aa11c0`.
+
 
 The numbers come from 12 mock spectra fit two ways on one machine: the per-galaxy `Fitter` on a
 `Fixed(z)` build of the template, and the batched stack on the free-redshift template. The mocks
@@ -266,7 +262,7 @@ a DPL star formation history with the mass free, `mode="marginalized"`, and
 `calibration_marginalize=True` with `cal_n_poly=3`. The batched path used `quantum=64`, which gives
 two buckets: 4 galaxies at 576 padded pixels and 8 at 640.
 
-The machine is an Apple M4 Pro with 14 cores and 48 GiB of memory, on CPU at float64.
+
 
 **Per-galaxy path.** Times are summed over the galaxies of each pixel count, four each.
 
@@ -285,8 +281,7 @@ The machine is an Apple M4 Pro with 14 cores and 48 GiB of memory, on CPU at flo
 | `fit_spectra_map_vmap`, first call, 300 steps | 22.72 s | 573 |
 | `fit_spectra_map_vmap`, second call, 300 steps | 0.82 s | 2 |
 
-The jit-miss counter counts build-time compiles too. The second call logged 2 cache misses at the
-same step count; their cause was not traced.
+
 
 **Posterior check.** Three galaxies, with `n_warmup=100` and `n_samples=200`. The batched run is
 `fit_spectra_catalog_mcmc` on the free-redshift template. The `Fitter` run is `mcmc_nuts` on the

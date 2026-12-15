@@ -48,7 +48,7 @@ class RadioDPL(SEDModelComponent):
 
     Reads:
 
-      * ``redshift`` (from BARE_NAME_ALLOWLIST), for redshift evolution of q_IR.
+      * ``redshift``, for redshift evolution of q_IR.
 
     Publishes:
 

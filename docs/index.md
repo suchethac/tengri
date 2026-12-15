@@ -9,7 +9,7 @@
 
 Tengri is a panchromatic galaxy SED inference library in JAX. One forward model covers stellar populations, dust, nebular emission, AGN, and IGM, from X-rays to radio. Inference backends plug in as registrations: optimizers from `optax`, samplers from `BlackJAX`, variational inference from `NIFTy.re`. Gradients are exact.
 
-Pre-1.0, developed as a community effort, with the public API still moving in places. The repository will move to the `tengri-project` GitHub organization shortly.
+Pre-1.0: the public API is still moving in places.
 
 ---
 
@@ -69,7 +69,7 @@ tengri.search("torus")      # full-text across the registry
 tengri.doctor()             # install + JAX backend + SSP files
 ```
 
-Available from the CLI: `python -m tengri summary`. Nothing updates by hand: a model registered through `@register_agn_model` shows up in the registries without a documentation edit.
+Available from the CLI: `python -m tengri summary`.
 
 ## Citation
 
@@ -85,15 +85,11 @@ While Paper I is in preparation, cite tengri as:
 > High-Dimensional Bayesian Inference from Galaxy Spectral Energy
 > Distributions*, in prep. (2026).
 
-## How this was built
-
-Built in close collaboration between a human author and AI agents. Components are verified against established codes; the development trail is kept open in the repository.
-
 ## Get involved
 
 Contributors at every level are welcome. If a science case you care about is not yet supported (a new emission mechanism, an observation mode, a sampler from a paper you read last week), that is the conversation we want to have.
 
-Contribute via the issue tracker at [github.com/suchethac/tengri](https://github.com/suchethac/tengri), or write [astro.tengri@gmail.com](mailto:astro.tengri@gmail.com) for anything that does not fit in an issue (collaborations, the org move, joining the project).
+Contribute via the issue tracker at [github.com/suchethac/tengri](https://github.com/suchethac/tengri), or write to [astro.tengri@gmail.com](mailto:astro.tengri@gmail.com) for anything that does not fit in an issue (collaborations, joining the project).
 
 ## License
 
@@ -110,6 +106,7 @@ and [NOTICE](https://github.com/suchethac/tengri/blob/main/NOTICE).
    installation
    spine/00_quickstart
    spine/model_catalog
+   known_limitations
    citation
 
 .. toctree::
@@ -121,21 +118,23 @@ and [NOTICE](https://github.com/suchethac/tengri/blob/main/NOTICE).
    spine/02_sed_anatomy
    spine/03_discovering_the_menu
    spine/04_building_models
+   forward_model
    spine/08_emission_lines
-   model_grammar_design
+   spine/12_simulation_populations
 
 .. toctree::
    :caption: Fitting workflows
    :maxdepth: 1
    :hidden:
 
+   method_selection
    spine/05_fitting_photometry
    spine/06_fitting_spectroscopy
    spine/07_joint_photo_spec
    spine/10_fastspecfit_joint_fit
    spine/11_catalog_fits
    batched_spectroscopy
-   spine/12_simulation_populations
+   performance/index
 
 .. toctree::
    :caption: Example gallery
@@ -157,17 +156,10 @@ and [NOTICE](https://github.com/suchethac/tengri/blob/main/NOTICE).
    :maxdepth: 1
    :hidden:
 
-   api/index
-   forward_model
-   model_configuration
-   components
    model_reference/index
+   model_configuration
    units
-   method_selection
-   performance/index
-   performance/memory
-   performance/compilation
-   known_limitations
+   api/index
 
 .. toctree::
    :caption: Experimental

@@ -51,8 +51,8 @@ def plot_1d_posterior(
         Histogram color. Defaults to the project's primary color.
     prior : bool, optional
         If ``True`` and ``posterior`` exposes a ``.model.spec.distributions``
-        registry for this parameter, sample the prior 10000× and overlay
-        it as a dashed black curve. Default ``False``.
+        registry for this parameter, sample the prior 10000× and overlay it as a dashed black
+        curve. Default ``False``.
     show_summary : bool, optional
         If ``True`` (default), annotate the panel with
         ``median +Δ_upper / -Δ_lower``.

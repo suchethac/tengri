@@ -136,7 +136,7 @@ class SSPData(NamedTuple):
         Used for stellar mass normalization in CSP integral. Depends on IMF
         and isochrone library; None if unavailable.
     ssp_mass_remaining_alpha : array, shape (n_met, n_alpha, n_age), optional
-        Surviving-mass fraction on a 4D grid's [alpha/Fe] axis (#2250); its alpha = 0 plane is
+        Surviving-mass fraction on a 4D grid's [alpha/Fe] axis; its alpha = 0 plane is
         ``ssp_mass_remaining``. ``None`` on 3D grids and on 4D grids without the table.
     mass_remaining_source : str, optional
         Provenance of ``ssp_mass_remaining``: ``"embedded"``,
@@ -144,21 +144,19 @@ class SSPData(NamedTuple):
     ssp_alpha_fe : array, shape (n_alpha,), optional
         [alpha/Fe] grid values, relative to solar. Present only for a 4D
         alpha-enhanced library; ``None`` for every library shipped here.
-        When present, ``ssp_flux`` is (n_met, n_alpha, n_age, n_wave) and
-        the alpha axis is collapsed by :func:`interpolate_alpha_only`
-        before the DSPS kernel sees a 3D grid.
+        When present, ``ssp_flux`` is (n_met, n_alpha, n_age, n_wave).
     nebular : str, optional
         Nebular provenance: ``"included"`` (wNE: nebular continuum and
         lines baked in), ``"bare"``, or ``"unknown"`` (default). Resolved
         by :func:`load_ssp_data` from the ``nebular_included`` HDF5
-        attribute, else the ``wNE`` filename convention (#1014).
+        attribute, else the ``wNE`` filename convention.
 
     Notes
     -----
     **Metallicity convention**: ssp_lgmet is absolute log10(Z), the total
     metallicity, on every grid. To convert user-supplied log10(Z/Z_sun) to grid
     coordinates, add LOG10_ZSUN ≈ −1.848. The loader refuses a file whose
-    ``metallicity_axis`` attribute is on a fixed-[Fe/H] axis (#3411).
+    ``metallicity_axis`` attribute is on a fixed-[Fe/H] axis.
 
     **Alpha enhancement**: a 4D library carrying an [alpha/Fe] axis is
     supported. :func:`has_alpha_grid` detects one and
@@ -258,7 +256,7 @@ class SSPData(NamedTuple):
         Notes
         -----
         All fields are keyed by content since they define the SSP library
-        identity (see _SSP_CACHE_KEY_POLICY).
+        identity.
         """
         return ("SSPData", tuple((name, baked(getattr(self, name))) for name in self._fields))
 
@@ -452,24 +450,24 @@ def load_ssp(
     Parameters
     ----------
     name : str or None, optional
-        Short alias from ``_LOAD_SSP_PRESETS``, a key from
+        Short alias (for example ``"prsc_miles_chabrier_wNE"``), a key from
         ``tengri.list_known_ssps()``, or a literal filename (with or
-        without ``.h5``). ``None`` (default) loads ``tengri._data_setup.DEFAULT_SSP``,
+        without ``.h5``). ``None`` (default) loads the default grid,
         the nebular-baked MIST/C3K HR Chabrier grid, the same one
         ``tengri.download_ssp()`` fetches. A model built on it with a nebular backend
-        other than baked-in is paired with the bare twin (#3465).
+        other than baked-in is paired with the bare twin.
     download : bool, optional
         Fetch the grid from the hosted catalog if it is not found locally.
         Default ``False``, which raises instead; a default-on fetch would
         turn any mistyped grid name into a silent multi-tens-of-megabyte
-        download (#1486). Pass ``True`` in tutorials and gallery scripts,
+        download. Pass ``True`` in tutorials and gallery scripts,
         where a fresh checkout is expected not to have the grid yet.
     mass_remaining : {"table", "dsps_fit"} or None, optional
         Surviving-mass source, forwarded to :func:`load_ssp_data` (see there).
         ``None`` (default) takes ``"table"``, except for a grid that has no shipped
         table and is listed in ``DEFAULT_MASS_REMAINING``: BPASS
-        (``bpss_stars_c3k_a_chabrier``) then loads with ``"dsps_fit"`` and warns
-        (#3428). Pass ``"table"`` to refuse instead.
+        (``bpss_stars_c3k_a_chabrier``) then loads with ``"dsps_fit"`` and warns.
+        Pass ``"table"`` to refuse instead.
     top_z : {"clip", "mist", "raw"}, optional
         Treatment of a top-metallicity node that lacks young massive stars,
         forwarded to :func:`load_ssp_data` (see there). ``"mist"`` is the opt-in
@@ -486,7 +484,7 @@ def load_ssp(
     Raises
     ------
     FileNotFoundError
-        If the grid exists in none of ``tengri._data_setup.data_dirs``
+        If the grid exists in none of the data directories searched
         and either ``download`` is ``False`` or the grid is not one the
         catalog hosts. The message names the directories searched.
     ValueError
@@ -495,12 +493,8 @@ def load_ssp(
 
     Notes
     -----
-    ``download=True`` makes this the single call a script needs, replacing the
-    resolve-test-fetch-load sequence each one used to carry. That sequence
-    began with a working-directory-relative path, so it looked in the wrong
-    place (and therefore re-downloaded) whenever the script ran from
-    anywhere but its own directory (#1486). The resolver here is
-    cwd-independent: it honors ``$TENGRI_DATA_DIR``, walks every ancestor for
+    ``download=True`` makes this the single call a script needs. The resolver
+    is cwd-independent: it honors ``$TENGRI_DATA_DIR``, walks every ancestor for
     ``data/``, and falls back to the package's own source tree.
 
     Examples
@@ -723,10 +717,7 @@ def load_ssp_data(
         working precision (float64 under ``jax_enable_x64``, its default). Pass
         ``jnp.float32`` for a fully 32-bit pipeline: it halves the host-side
         grid (the ``ssp_flux`` cube is the model's largest single array) and
-        is applied regardless of the ``jax_enable_x64`` flag. Safe now that the
-        ~1e42 ``stellar_mass_scale`` and ~1e56 ``nion`` seams are carried in log
-        space (#1206); before that, a float32 grid overflowed them silently,
-        which is why the default still upcasts.
+        is applied regardless of the ``jax_enable_x64`` flag.
     download : bool, optional
         Fetch the grid from the hosted catalog when ``filepath`` does not
         exist and its basename is one the catalog ships. Default ``False``,
@@ -754,8 +745,7 @@ def load_ssp_data(
         metallicity node at FSPS's zlegend value Z = Z_sun 10^[Z/H] = 0.0449
         (Z_sun = 0.0142; Choi et al. 2016); between Z = 0.040 (PARSEC) and 0.0449
         (MIST) the young population then switches isochrone physics, not only
-        metallicity (see :mod:`tengri.components.stellar.sps.top_z_validity` for the
-        measured ratios). It is shipped for the MILES grids. ``"raw"`` keeps the file's node as
+        metallicity. It is shipped for the MILES grids. ``"raw"`` keeps the file's node as
         shipped, for cross-code parity with FSPS only.
     imf : str or None, optional
         The initial mass function the grid was computed under, for example
@@ -799,15 +789,12 @@ def load_ssp_data(
     **JIT-compatible**: yes; only file I/O occurs; returned SSPData is
     immutable and suitable for use in JAX operations.
 
-    **The fetch is opt-in, and the default changed in v0.9.** This function
-    used to fetch whenever the path was absent and the *basename* matched the
-    catalog. Because it matched on the basename alone, a mistyped **directory**
-    was not reported: ``load_ssp_data("/wrong/dir/fsps_prsc_miles_chabrier.h5")``
-    wrote ~67 MB into ``/wrong/dir/`` and returned a grid, so the caller never
-    learned the path was wrong. It also put a third-party host on the critical
-    path of anything that merely named a grid, which reddened CI twice (#1486,
-    #1528). ``download=False`` reports the path instead. This matches
-    :func:`load_ssp`, which has defaulted to ``False`` since #1536.
+    **The fetch is opt-in.** The catalog match is on the *basename* alone, so
+    with ``download=True`` a mistyped **directory** is not reported:
+    ``load_ssp_data("/wrong/dir/fsps_prsc_miles_chabrier.h5", download=True)``
+    writes ~67 MB into ``/wrong/dir/`` and returns a grid, so the caller never
+    learns the path was wrong. ``download=False`` reports the path instead.
+    This matches :func:`load_ssp`.
 
     **Prefer :func:`load_ssp`** when you want resolution rather than a literal
     path: it walks every ancestor for a ``data/`` directory, honors
@@ -829,8 +816,8 @@ def load_ssp_data(
 
     **Precision**: this knob sets the dtype of the *host grid*. Under the default
     x64 config a float32 grid gives correct results: intermediates promote to
-    float64; so it halves grid memory (66.9 MB -> 33.5 MB for a typical SSP)
-    with no change to the answer.
+    float64; so it halves grid memory (66.9 MB -> 33.5 MB for a typical SSP) with no change to the
+    answer.
 
     It does **not**, on its own, buy a correct pure-float32 forward pass.
     Overflow tracks the *compute* precision, not the storage dtype: pairing this
@@ -851,9 +838,7 @@ def load_ssp_data(
     ``nion`` is an ionizing-photon rate. Their log-domain counterparts
     (``log_stellar_mass_scale``, ``log_nion``) stay finite and are the float32-safe
     reads; note that ``log_nion`` is finite in **every** row above, so a test that
-    asserts on it will not notice the linear key going ``inf``. The remaining linear
-    keys are issue #1206 item 3 (a breaking unit change, deliberately deferred); see
-    ``docs/dev/float32-tier-b-boundary.md``.
+    asserts on it will not notice the linear key going ``inf``.
 
     Examples
     --------

@@ -2137,11 +2137,11 @@ class Fitter:
     params_override : dict or None, optional
         The sanctioned way to pin a Fixed parameter at a *different* value for
         this one fit (e.g. a per-galaxy redshift), without rebuilding the
-        model (#1329). Validated at construction: every key must name a
+        model. Validated at construction: every key must name a
         parameter the spec declared ``Fixed`` (a free parameter raises
         ``ValueError``, naming the free parameters instead). This is NOT the
         same channel as a ``params`` dict handed to a predict surface --
-        those refuse a Fixed key outright (#2296) and never accept an
+        those refuse a Fixed key outright and never accept an
         override; ``params_override`` is the one place a Fixed value can be
         re-pinned, and it is checked, not merged silently. Default ``None``
         (use the spec's declared Fixed values unchanged).
@@ -2171,11 +2171,9 @@ class Fitter:
         :class:`~tengri.protocols.ForwardState`). Added to the physical-space
         log-prior built by
         :func:`~tengri.inference.loss_functions.build_logprior_fn` (used by
-        nested sampling / evidence computation, and available to any caller
-        via ``fitter._build_logprior_fn()``). Must be JIT/grad-safe: pure,
+        nested sampling / evidence computation). Must be JIT/grad-safe: pure,
         no Python-level branching on traced values. Default ``None`` (no
-        extra term; the returned log-prior is bit-identical to before this
-        parameter existed). Example, the AGNfitter energy-balance prior::
+        extra term). Example, the AGNfitter energy-balance prior::
 
             def extra(params, state):
                 from tengri.agn.priors import prior_energy_balance
@@ -2194,9 +2192,9 @@ class Fitter:
         error (``sigma_eff = hypot(sigma_obs, f_cal |F_model|, s_line |F_model|)``,
         the ``ln sigma_eff`` term kept). Active only when the backend publishes
         ``published_line_model_sigma`` and it is nonzero for the fitted lines.
-        ``False`` scores against the observation error alone, as before this
-        option existed. Applies to line fluxes only: line ratios and spectral
-        indices are not given a model error, because the per-line errors are
+        ``False`` scores against the observation error alone. Applies to line
+        fluxes only: line ratios and spectral indices are not given a model
+        error, because the per-line errors are
         correlated within a sub-network (for example [O III] 4959/5007 is fixed
         by atomic physics) and upstream publishes no covariance, so quadrature
         propagation would invent errors. Default ``True``.
@@ -2226,19 +2224,17 @@ class Fitter:
     (thread compilation, caching). The *returned* loss function and sampler
     engines are fully JIT-compiled and reusable across galaxies.
 
-    **Background compilation**: Background compilation is now opt-in via the
+    **Background compilation**: Background compilation is opt-in via the
     ``compile_modes`` parameter (default ``None`` = no background thread).
     The first ``run()`` call will compile lazily. Set ``compile_modes="auto"``
     or ``compile_modes=("mcmc_nuts",)`` to spawn a daemon thread and pre-compile
-    specified inference modes before ``run()`` is called (typically <1s if warm,
-    or the full compile time on cold XLA). Set ``TENGRI_NO_BACKGROUND_COMPILE=1``
-    in the environment to disable even when ``compile_modes`` is set (test
-    environments).
+    specified inference modes before ``run()`` is called. Set
+    ``TENGRI_NO_BACKGROUND_COMPILE=1`` in the environment to disable it even when
+    ``compile_modes`` is set.
 
     **Engine caching**: Compiled engines are cached on the Model object so that
     multiple Fitters created with the same Model but different data reuse the
-    same XLA programs. Cache key depends on data_type, dimensionality, free
-    parameter names, and feature flags (emission lines, calibration).
+    same XLA programs.
 
     References
     ----------
@@ -3005,12 +3001,7 @@ class Fitter:
 
     @property
     def model(self):
-        """The fit's model. The first read after construction settles a deferred per-age table.
-
-        Construction, ``repr`` and pickling read the stored model without settling. Inside
-        ``run()`` the flag ``_per_age_declined`` is set until the gate decides, so the gate
-        alone decides a run.
-        """
+        """The fit's model."""
         if getattr(self, "_per_age_deferred", False) and not getattr(
             self, "_per_age_declined", False
         ):
@@ -3424,24 +3415,17 @@ class Fitter:
         even if they reference different SEDModel instances (as long as
         those instances have the same compile_signature).
 
-        The signature does NOT include memory_mode, as it does not change
-        the generated HLO graph, it only affects posterior-chunking
-        behavior in the analysis layer (see _draw_jit_samples and
-        _draw_nonlinear_jit_samples). Toggling memory_mode between
+        The signature does not include ``memory_mode``. Toggling it between
         "fast" and "low" reuses the same cached engine.
 
         Returns
         -------
         tuple
-            Hashable immutable signature suitable for keying into
-            the module-level _SHARED_ENGINE_CACHE.
+            Hashable immutable signature suitable for keying an engine cache.
 
         Notes
         -----
-        Used by _get_or_build_engine to enable cross-galaxy engine reuse
-        in PopulationFitter and CatalogFitter. The signature is computed
-        ONCE per Fitter construction and cached to avoid recomputation
-        in tight loops.
+        Lets PopulationFitter and CatalogFitter reuse one engine across galaxies.
         """
         model_sig = self.model.compile_signature()
         # Single source of truth with the engine cache: _engine_cache_key
@@ -3775,25 +3759,21 @@ class Fitter:
         ----------
         n_iterations : int
             Iteration count for the pre-compilation run.  Changing
-            ``n_iterations`` at run time does NOT trigger recompilation
-            (the iteration count is a dynamic traced value).
+            ``n_iterations`` at run time does NOT trigger recompilation.
         n_samples : int
             Compile for this sample count.  Changing ``n_samples``
-            at run time DOES trigger recompilation (array shapes
-            depend on it).
+            at run time DOES trigger recompilation.
         n_posterior_samples : int
             Compile posterior draw for this many samples.
         modes : tuple of str
             Which VI sample modes to pre-compile. Each mode compiles
-            separately. Default covers MGVI + geoVI update (fastest).
-            Add ``"nonlinear_resample"`` for full geoVI (~56s extra).
+            separately. Default covers MGVI + geoVI update.
+            Add ``"nonlinear_resample"`` for full geoVI.
         mcmc_methods : tuple of str
             MCMC methods to pre-compile. Supported values:
             ``"nuts"``, ``"hmc"``, ``"dynamic_hmc"``, ``"ghmc"``.
-            Each call runs the full warmup + chain scan through JIT so
-            the XLA disk cache is populated before the first user call.
-            After ``fitter.compile(mcmc_methods=["nuts"])``, a fresh
-            kernel restart deserializes in <1s instead of ~23s.
+            The XLA disk cache is populated before the first ``run()`` call,
+            so a fresh kernel restart reuses the compiled program.
         n_warmup : int
             Warmup steps used for the MCMC compilation run.
         n_burnin : int
@@ -3802,10 +3782,8 @@ class Fitter:
             Sample steps used for the MCMC compilation run.
         nss : bool
             Pre-compile the NSS (nested slice sampling) step and init
-            functions.  NSS has a ~10–15s cold compile on the first
-            ``fitter.run("nss")`` call; setting ``nss=True`` moves that cost
-            to compile time.  ``data_args`` is traced so the compiled program
-            is reused across galaxies with the same model configuration.
+            functions.  The compiled program is reused across galaxies with
+            the same model configuration.
         verbose : bool
             Print compilation progress.
 
@@ -3815,29 +3793,25 @@ class Fitter:
 
         Notes
         -----
-        **Compilation mechanics**: Pre-compilation invokes ``jax.jit`` on
-        the forward model's SED prediction and inference engines, storing
-        compiled XLA programs to disk. First ``fitter.run()`` will skip
-        XLA overhead by loading pre-compiled kernels. Typical times:
-        ``"linear_resample"`` + ``"nonlinear_update"`` ~3s; full modes ~60s;
-        NUTS ~23s (once per unique model shape).
+        **Compilation**: Pre-compilation stores the compiled XLA programs to
+        disk. The first ``fitter.run()`` then skips XLA compilation by loading
+        the pre-compiled kernels.
 
-        **MCMC cache key**: The XLA program is keyed on ``logdensity_fn_2arg``
-        identity, ``n_warmup``, ``n_burnin``, ``n_mcmc_samples``, and
-        ``use_dense``.  Use the same values here as in ``fitter.run()`` to
-        guarantee a cache hit.  Changing galaxy data does **not** invalidate
-        the cache (``data_args`` is traced, not static).
+        **MCMC cache**: Use the same ``n_warmup``, ``n_burnin``,
+        ``n_mcmc_samples`` and ``use_dense`` values here as in ``fitter.run()``
+        to guarantee a cache hit.  Changing galaxy data does **not** invalidate
+        the cache.
 
         **JIT-compatible**: yes, internally calls JIT-compiled JAX functions.
 
         Example
         -------
         >>> fitter = Fitter(forward, data, noise)
-        >>> fitter.compile()  # ~3s for default VI modes
-        >>> fitter.compile(mcmc_methods=["nuts"])  # ~23s, then instant restarts
-        >>> fitter.compile(nss=True)  # ~12s, then instant restarts
-        >>> result = fitter.run("mcmc_nuts")  # instant after compile
-        >>> result = fitter.run("nss")  # instant after compile
+        >>> fitter.compile()
+        >>> fitter.compile(mcmc_methods=["nuts"])
+        >>> fitter.compile(nss=True)
+        >>> result = fitter.run("mcmc_nuts")
+        >>> result = fitter.run("nss")
         """
         dummy_pos = self._initialize_unbounded(jax.random.PRNGKey(0))
         if self._jit_sampler is None:
@@ -4242,10 +4216,10 @@ class Fitter:
         adaptation, only the actual sampling work remains.
 
         Concretely: runs the smallest meaningful inference (a few
-        warmup steps + a handful of samples) to (1) compile every
-        JIT'd kernel in the loss / sampler stack against the current
-        data shape, and (2) write step size + mass matrix (or
-        equivalent) into the per-model adaptation cache. The
+        warmup steps + a handful of samples) to (1) compile the
+        kernels against the current data shape, and (2) write step
+        size + mass matrix (or equivalent) into the per-model
+        adaptation cache. The
         persistent XLA cache (``~/.cache/tengri_jax_cache``) also
         captures the compile, so a fresh Python process sees a warm
         XLA cache too.
@@ -4257,8 +4231,7 @@ class Fitter:
             :meth:`run`.
         n_chains : int or None
             If set and greater than 1, also pre-compile the multichain
-            ``jax.vmap`` path for ``n_chains`` so the second multichain
-            call has zero compile latency. Only meaningful for backends
+            path for ``n_chains``. Only meaningful for backends
             that support ``n_chains`` (NUTS / HMC / dHMC / GHMC / MCLMC /
             adjusted MCLMC / raytrace).
         key : jax.random.PRNGKey or None
@@ -4267,20 +4240,14 @@ class Fitter:
             subsequent real fit.
         **kwargs
             Forwarded to the throwaway :meth:`run`, so the pre-warm can be
-            matched to the fit it is warming. **This matters more than it
-            looks.** A pre-warm only removes compile from a later fit if it
-            compiles the *same program*, and for NUTS the program is keyed on
-            the budget: ``adapt_chain`` takes ``n_warmup`` as a static
-            argument (it is the ``lax.scan`` length) and ``sample_chain``
-            traces against a ``chain_keys`` array of length
-            ``n_burnin + n_samples``. So a default pre-warm (``n_samples=10``,
-            ``n_warmup=300``) and a fit at ``n_warmup=600, n_samples=600``
-            compile four modules where the fit alone would compile two.
-            Structural knobs are cheaper to match than budget ones:
-            ``max_num_doublings``, ``dense_mass_matrix`` and ``precondition``
-            change the program without changing how much of it runs, whereas
-            matching ``n_warmup`` / ``n_samples`` means the pre-warm does the
-            fit's own sampling work.
+            matched to the fit it is warming. A pre-warm only removes compile
+            from a later fit if it compiles the *same program*, and for NUTS
+            the program depends on the budget (``n_warmup``, ``n_burnin`` and
+            ``n_samples``). Structural knobs are cheaper to match than budget
+            ones: ``max_num_doublings``, ``dense_mass_matrix`` and
+            ``precondition`` change the program without changing how much of
+            it runs, whereas matching ``n_warmup`` / ``n_samples`` means the
+            pre-warm does the fit's own sampling work.
 
         Returns
         -------
@@ -4297,8 +4264,7 @@ class Fitter:
         -----
         Pre-warming is **soft**: any exception raised during the throwaway
         call is swallowed so the real ``run()`` surfaces the genuine error
-        with a richer traceback. Calling ``prewarm`` redundantly is cheap
-        both caches are short-circuited.
+        with a richer traceback. Calling ``prewarm`` redundantly is cheap.
         """
         import jax as _jax
 
@@ -4392,16 +4358,12 @@ class Fitter:
         Reload in a fresh Python process with :meth:`load_cache` to skip
         sampler warmup on the next :meth:`run` call. Useful when the same
         model+data is fit repeatedly across notebook restarts or batch
-        jobs, warmup window adaptation typically dominates first-call
-        wall time on a warm XLA cache.
+        jobs.
 
-        Stored payload:
-
-        - ``adaptation`` : dict keyed by ``(engine_key, method_key)``, the
-          contents of the model's cache namespace under ``"adaptation"``.
-        - ``spec_fingerprint`` : a content hash of the free-parameter names
-          and prior shape, used by :meth:`load_cache` to refuse to load a
-          cache that was written for a different model.
+        Stored payload: the sampler adaptation, and a ``spec_fingerprint``, a
+        content hash of the free-parameter names and prior shape, used by
+        :meth:`load_cache` to refuse to load a cache that was written for a
+        different model.
 
         Parameters
         ----------
@@ -4539,10 +4501,10 @@ class Fitter:
             - ``"vi"``: geoVI via NIFTy (nonlinear, default for D>20)
             - ``"vi_nonlinear"``: geoVI via NIFTy (alias of ``vi``)
             - ``"vi_linear"``: MGVI via NIFTy (linearized Gaussian)
-            - ``"vi_nonlinear_fast"``: geoVI fast path (~35% faster, no logging)
-            - ``"vi_linear_fast"``: MGVI fast path (~35% faster, no logging)
+            - ``"vi_nonlinear_fast"``: geoVI fast path (no logging)
+            - ``"vi_linear_fast"``: MGVI fast path (no logging)
             - ``"native_vi_nonlinear"``: Native JAX geoVI (**broken**: segfaults
-              on DPL/dense_basis photometry mocks, issue #231)
+              on DPL/dense_basis photometry mocks)
             - ``"native_vi_linear"``: Native JAX MGVI (**broken**: same segfault)
 
             **MCMC Sampling**
@@ -4553,15 +4515,12 @@ class Fitter:
             - ``"mcmc_hmc"``: Standard HMC (fixed trajectory length)
             - ``"mcmc_dynamic_hmc"``: Dynamic HMC (adaptive trajectory)
             - ``"mcmc_chees"``: ChEES-HMC, one trajectory length learned from
-              cross-chain statistics so the chains stay lock-step (experimental;
-              measured in ``bench/reports/2026-08-30_chees_hmc.md``)
+              cross-chain statistics so the chains stay lock-step (experimental)
             - ``"mcmc_smc"``: Tempered Sequential Monte Carlo -- a particle
               population annealed from the exact standardized ``N(0, I)`` prior
-              to the posterior, so it never starts at the MAP (experimental;
-              measured in ``bench/reports/2026-08-31_smc_evaluation.md``)
+              to the posterior, so it never starts at the MAP (experimental)
             - ``"mcmc_ghmc"``: Generalized HMC (**broken**: R-hat ~ 2.5-3.1,
-              ESS ~ 1 on D=6-8 mocks; MEADS adaptation did not fix it, see
-              ``bench/reports/2026-08-30_ghmc_meads_adaptation.md``)
+              ESS ~ 1 on D=6-8 mocks)
             - ``"mcmc_mclmc"``: MCLMC (**broken**: R-hat ~ 1.7, ESS ~ 1)
             - ``"mcmc_adjusted_mclmc"``: MCLMC + Metropolis correction
             - ``"mcmc_ess"``: Elliptical Slice Sampling (gradient-free)
@@ -4594,12 +4553,12 @@ class Fitter:
             wrong answers or crashes in its own registry entry. Default
             ``False``, which raises :class:`~tengri.BackendError` naming the
             specific failure. Intended for benchmarking and backend
-            development, not for science (#1287).
+            development, not for science.
 
         prewarm : bool, optional
             JIT-compile the loss/gradient before the fit loop, populating the
             persistent cache so the fit runs warm. Default ``True``; pass
-            ``False`` for the previous lazy compile-on-first-call behavior. (The
+            ``False`` to compile lazily on first call. (The
             fit-time approximation policy is set with ``approx=`` on the
             :class:`Fitter` constructor / :meth:`ForwardModel.fit`, not here.)
 
@@ -4626,7 +4585,7 @@ class Fitter:
             - ``method`` : str, Method used.
             - ``diagnostics`` : dict, Convergence/quality metrics.
             - ``log_evidence`` : float or None, ln Z [nats] of the exact data density,
-              Gaussian normalization included (NSS and Laplace; #3427).
+              Gaussian normalization included (NSS and Laplace).
             - ``wall_time_s`` : float, Total runtime.
 
             The Posterior also has derived quantity methods:
@@ -4660,11 +4619,9 @@ class Fitter:
 
         - **VI posterior equivalence**: ``"vi"`` (NIFTy geoVI) and ``"vi_native"``
           (pure JAX geoVI) target the same objective but are NOT posterior-equivalent.
-          The native version is ~19× faster but produces different posterior shapes
+          The native version produces different posterior shapes
           on some problems (e.g., PSD timescale can differ by order of magnitude).
-          Validate before swapping methods. See
-          ``bench/reports/2026-04-17_native_vs_nifty.md`` in the repository
-          (outside the docs tree, so it is not a linkable document).
+          Validate before swapping methods.
 
         - **VIConfig.n_samples doubling**: In geoVI, when ``mirror_samples=True``
           (default), ``n_samples=3`` produces 6 effective samples (3 + 3 mirrors).
@@ -4694,17 +4651,13 @@ class Fitter:
         Pass ``key=jax.random.PRNGKey(seed)`` to control randomness across runs.
         ``key=None`` defaults to ``PRNGKey(42)`` for reproducibility.
 
-        **Compile-cache behavior (smart lean, 2026-05):**
+        **Compile-cache behavior:**
 
         ``run`` accepts a ``lean`` kwarg (default inferred from
         ``tengri.lean()`` / ``tengri.persistent()`` context). With
-        ``lean=True`` (the default), the inference-body cache is
-        cleared of *stale* entries, every entry whose
-        ``(compile_signature, method)`` differs from the current call
-        is dropped, but the entry that matches the current call (if it
-        exists from a prior identical run) is kept. Forward-model,
-        log-density, loss, and gradient compiles survive unconditionally.
-        Implications:
+        ``lean=True`` (the default), compiled inference bodies for other
+        models or methods are dropped before the run, while the one that
+        matches the current call is kept. Implications:
 
         - Multi-phase notebooks (MAP → HMC → posterior-predictive)
           peak at one inference scan body in RAM, not several.
@@ -5463,11 +5416,9 @@ class Fitter:
         """Fit a batch of galaxies efficiently.
 
         Creates a Fitter per galaxy, sharing the XLA compilation cache.
-        The first galaxy pays compile cost; subsequent galaxies load
-        from the persistent XLA cache (milliseconds each).
 
-        Works with any inference method, vi (default) gives
-        the best speed. Also usable for hierarchical individual fits.
+        Works with any inference method. Also usable for hierarchical
+        individual fits.
 
         Parameters
         ----------
@@ -5492,13 +5443,12 @@ class Fitter:
         **Parallelization strategy**:
 
         - For ``method="map"`` with precomputed photometry: uses ``jax.vmap``
-          to fit all galaxies in a single JIT call (1-2s total).
+          to fit all galaxies in a single JIT call.
         - For MCMC methods with fixed SFH: uses ``jax.vmap`` + shared adaptation.
         - Otherwise: sequential Fitter per galaxy (load from XLA cache).
 
         **Compilation caching**: All Fitters share the same Model instance,
-        enabling persistent XLA cache. After first galaxy, subsequent fits
-        are 10-100× faster depending on method.
+        enabling persistent XLA cache.
 
         **Native VI tuning**: When ``method`` contains ``"native"`` and
         ``n_seeds`` is not explicitly passed, automatically sets ``n_seeds=5``
@@ -5510,7 +5460,6 @@ class Fitter:
 
         >>> batch = [{"flux_obs": f, "noise": n} for f, n in zip(fluxes, noises)]
         >>> results = fitter.fit_batch(batch, method="vi")
-        >>> # First: ~2s compile. Rest: ~2ms each. Total: ~0.2s per galaxy.
 
         Warm-start from MAP:
 

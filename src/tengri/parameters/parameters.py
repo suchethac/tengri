@@ -323,7 +323,7 @@ class Parameters:
         diffuse ISM screen (``dust_law_diff``) with the stars.
     dust_nebular_screen : str
         Which screen attenuates the nebular continuum, the line catalog, and
-        the fast-nebular fallback grid (#2234).  One of ``"birth_cloud"``
+        the fast-nebular fallback grid.  One of ``"birth_cloud"``
         (default), ``"diffuse"``, ``"none"``/``"off"``.
     dust_shock_screen : str
         Which screen attenuates the MAPPINGS V shock SED.  One of
@@ -397,7 +397,7 @@ class Parameters:
         Metallicity interpolation method.  Default: ``"smooth"``.
 
         - ``"smooth"``: Triweight kernel (same as DSPS, Hearin+2023).
-          8.5x smoother gradients at <1% speed overhead. Recommended.
+          8.5x smoother gradients. Recommended.
         - ``"linear"``: 2-point linear in log(Z) (same as FSPS/Prospector).
 
     lgmet_scatter : float
@@ -479,7 +479,7 @@ class Parameters:
 
     ========================== ================= =======================================
     xray_gamma_agn             Fixed(1.8)        AGN X-ray photon index
-    xray_delta_alpha_ox              Fixed(0.0)        Offset to L_2500-derived alpha_ox [dex]
+    xray_delta_alpha_ox        Fixed(0.0)        Offset to L_2500-derived alpha_ox [dex]
     ========================== ================= =======================================
 
     **Evolving metallicity** (``evolving_metallicity=True``):
@@ -2384,7 +2384,7 @@ class Parameters:
 
     @property
     def n_latent(self) -> int:
-        """Flattened dimensionality of all free parameters (#1408).
+        """Flattened dimensionality of all free parameters.
 
         Sum of each free parameter's flattened size, including vector latents
         (e.g., sfh_field_xi). This is the true sampled dimension for MCMC/VI
@@ -2397,18 +2397,6 @@ class Parameters:
             Flattened size of the free-parameter pytree. Equals n_free for
             scalar-only specs; exceeds n_free when vector latents are present
             (e.g., stochastic SFH fields).
-
-        Notes
-        -----
-        Used by auto-pick methods to choose NUTS vs raytrace (#1408): a field
-        model with few named parameters but hundreds of field latents must
-        route to the high-D sampler, not NUTS (dense mass matrix OOM risk).
-
-        Mirrors the accounting of ``Fitter._initialize_unbounded``; the two
-        must stay in agreement (asserted against the engine's ``d_total`` in
-        ``tests/inference/test_noise_broadcast_fix_1303.py``). ``sample()``
-        is NOT the right source: its tree carries fixed/default parameters
-        too, and the field latent under a non-free name.
         """
         import numpy as np
 
@@ -2493,21 +2481,12 @@ class Parameters:
         free/fixed partitions and distributions, *and* identical structural
         settings: including every group's ``type``.
 
-        The wording here used to stop at "distributions", and that narrowness
-        is why two rounds of structural loss went unnoticed: the guarantee was
-        true as written while ``sfh['age_kernel']`` (#964) and then the whole
-        AGN block and ``neb={'type': 'ssp'}`` (#1777) were silently reverting
-        to their defaults. Keep this sentence and
-        ``parameters_to_groups``'s copy of it in step.
-
         Examples
         --------
         A bare ``'all_params': Fixed(DEFAULT)`` genuinely collapses to the
         sole-directive spelling. (``'all_params': FREE`` on a bare ``sfh``
-        group would NOT collapse this cleanly: its met_* parameters --
-        pinned via a special case when no ``met`` block is given -- carry a
-        wildcard tag that mismatches the rest of the group's, so
-        ``groups["sfh"]`` would list them explicitly instead.)
+        group would not collapse this cleanly: ``groups["sfh"]`` would list its
+        met_* parameters explicitly instead.)
 
         >>> from tengri import parse_groups, Fixed, DEFAULT
         >>> spec = parse_groups(
@@ -2551,8 +2530,6 @@ class Parameters:
         Notes
         -----
         **Immutability**: The original Parameters object is never modified.
-        A new Parameters instance is created via ``copy.copy()``, with internal
-        mutable structures (dicts) replaced with copies.
 
         **Parameter priority**: User-provided parameters (via __init__) take
         absolute precedence. Auto-merged parameters are added only if their
@@ -2636,8 +2613,6 @@ class Parameters:
                 neb_logZ_gas="met_logzsol",  # Gas Z tied to stellar Z
                 ...
             )
-
-        This is more elegant than using Fixed(0) + manual post-hoc copying.
 
         Examples
         --------
@@ -2818,9 +2793,7 @@ class Parameters:
     def merge_observation_params(self, **extra_params: Distribution) -> Parameters:
         """Return a copy augmented with extra observation-level parameters.
 
-        Used by inference to inject emission-line amplitude parameters so they
-        flow through bounds, prior penalty loops, and summary output without
-        requiring special-casing in downstream code.
+        Adds observation-level parameters such as emission-line amplitudes.
 
         Parameters
         ----------
@@ -2887,9 +2860,9 @@ class Parameters:
 
         Notes
         -----
-        The seam a model rebuild uses to answer "the same model at a different
-        constant" without touching the caller's spec (e.g. the ``Fitter``'s
-        ``params_override={"redshift": z}``). **JIT-compatible**: build-time only.
+        Gives the same model at a different constant without touching the caller's spec
+        (e.g. the ``Fitter``'s ``params_override={"redshift": z}``).
+        **JIT-compatible**: build-time only.
         """
         if name not in self._distributions:
             raise ParameterError(f"Unknown parameter {name!r}.")
@@ -2946,7 +2919,7 @@ class Parameters:
         the latent field ξ ~ N(0,I). Fixed parameters are **not** included.
         Mirrors are resolved (target ← source value).
 
-        A params dict carries free parameters only (#2296); fixed parameters
+        A params dict carries free parameters only; fixed parameters
         are read from :meth:`get_fixed_values` or :attr:`Posterior.fixed_values`.
 
         Parameters
@@ -2996,11 +2969,8 @@ class Parameters:
         Without this, two specs sharing a free parameter but differing in
         their free-parameter set (e.g. one adds ``dust_emission`` →
         free ``dust_T``/``dust_beta_ir``) would split the key differently and
-        draw the *shared* parameter to different values; a silent footgun
-        that surfaced in #548 (an eta=0 "energy-balance" inequivalence that
-        was really two galaxies with different sampled ``sfh_dpl_age_gyr``)
-        and #563. crc32 (not the salted built-in ``hash``) keeps the mapping
-        reproducible across processes.
+        draw the *shared* parameter to different values. crc32 (not the salted
+        built-in ``hash``) keeps the mapping reproducible across processes.
         """
         params = {}
         # Only sample free parameters; fixed parameters are omitted.
@@ -3037,8 +3007,7 @@ class Parameters:
 
         Notes
         -----
-        **JIT-compatible**: yes. The function is implemented via
-        :func:`jax.vmap` applied to the single-sample method.
+        **JIT-compatible**: yes.
 
         **Memory**: For n=1000, a 20-parameter model, and n_grid=64 (stochastic),
         the output dict occupies roughly 100 KB.
@@ -3343,10 +3312,7 @@ class Parameters:
 
         Notes
         -----
-        Includes which parameters are fixed/free via a tail entry;
-        prior bounds and values are structural and covered through the
-        Fitter engine's key (#1972). Excludes _distributions and
-        _param_registry as they are computed from parameter names alone.
+        The key changes when the set of fixed or free parameters changes.
         """
         # Fixed/free structure is critical: changing which params are free moves the key
         fixed_names = tuple(sorted(self.fixed_params))

@@ -55,7 +55,7 @@ Torus models in `components/agn/torus.py` are toy models; SKIRTOR is the one for
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Until recently the agn_ parameters were declared with fixed* defaults and no prior range, so the build grammar&#x27;s FREE controls (``agn={&#x27;all_params&#x27;: FREE}``, recipes.agn_panchromatic()) silently resolved every AGN parameter to a constant — a fit would freeze the entire AGN sector with no error. The registry now gives each parameter a physically-motivated Uniform/``LogUniform`` prior (Nenkova+2008, Kubota &amp; Done 2018, Stalevski+2016 grid extents), so FREE actually frees them.">
+    <div class="sphx-glr-thumbcontainer" tooltip="Declaring an AGN parameter FREE gives it a physically motivated Uniform/``LogUniform`` prior (Nenkova+2008, Kubota &amp; Done 2018, Stalevski+2016 grid extents), so the fit samples it.">
 
 .. only:: html
 
@@ -66,7 +66,7 @@ Torus models in `components/agn/torus.py` are toy models; SKIRTOR is the one for
 
 .. raw:: html
 
-      <div class="sphx-glr-thumbnail-title">AGN parameters are free-able now — and every one moves the SED</div>
+      <div class="sphx-glr-thumbnail-title">Every AGN parameter moves the SED once it is freed</div>
     </div>
 
 
@@ -106,7 +106,7 @@ Torus models in `components/agn/torus.py` are toy models; SKIRTOR is the one for
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="The QSOgen model (Temple+2021) includes empirical UV/optical emission-line forest and broad Balmer continuum. The relative strength of these line features with respect to the continuum obeys the Baldwin effect: luminous quasars show weaker equivalent-width emission lines (the line flux grows sublinearly with continuum). This sweep shows the Baldwin effect in the QSOgen template across six decades of bolometric luminosity (log L_bol = 9 to 13 L_sun), revealing the Ly-alpha + C IV feature cluster around 1000–1600 Å and optical hydrogen Balmer lines (Hα, Hβ).">
+    <div class="sphx-glr-thumbcontainer" tooltip="The QSOgen model (Temple+2021) includes empirical UV/optical emission-line forest and broad Balmer continuum. The relative strength of these line features with respect to the continuum obeys the Baldwin effect: luminous quasars show weaker equivalent-width emission lines (the line flux grows sublinearly with continuum). The left panel shows the full template across three decades of bolometric luminosity (log L_bol = 10 to 13 L_sun). The right panel divides each template by its own continuum at 3000 Å, so the weaker lines at high luminosity are visible directly.">
 
 .. only:: html
 
@@ -191,7 +191,7 @@ Torus models in `components/agn/torus.py` are toy models; SKIRTOR is the one for
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Polar dust disc attenuation applies only to Type 1 (face-on) sightlines — the equatorial torus already screens the disc for Type 2. The bi-conical polar dust absorbs disc photons regardless of viewing angle, however, and re-emits them isotropically as a FIR graybody (Casey 2012). So both Type 1 and Type 2 sweeps show the FIR re-emission bump growing with E(B-V); only the UV/optical attenuation is gated by sightline.">
+    <div class="sphx-glr-thumbcontainer" tooltip="Polar dust disc attenuation applies to Type 1 (face-on) sightlines: the polar dust screens the disc, so the UV and optical continuum reddens as E(B-V) rises. For Type 2 (edge-on) sightlines the equatorial torus already blocks the disc, and the SED changes little with E(B-V). The polar dust treatment follows X-CIGALE (Yang et al. 2020, Section 2.2.2).">
 
 .. only:: html
 

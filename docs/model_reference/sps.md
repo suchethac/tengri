@@ -77,12 +77,12 @@ $$ (eq-csp-logtrapz)
 Following Johnson (2021) Appendix B, the SSP spectrum $S_\nu(t)$ is assumed to vary linearly in $u = \log_{10}(t)$ between adjacent grid points. In each interval $[t_j, t_{j+1}]$, two piecewise-linear hat functions define the interpolation: $$\begin{aligned}
 a_j(t) &= \frac{\log_{10} t_{j+1} - \log_{10} t}%
                {\log_{10} t_{j+1} - \log_{10} t_j}, \\
-b_{j+1}(t) &= 1 - a_j(t), 
+b_{j+1}(t) &= 1 - a_j(t),
 \end{aligned}
 
 $$ (eq-hat-a)
  so that $S_\nu(t) \approx a_j(t)\,S_\nu(t_j) + b_{j+1}(t)\,S_\nu(t_{j+1})$. Substituting into Equation {eq}`eq-csp-integral` and collecting terms by SSP index, the CSP flux becomes $F_\nu(\lambda) = \sum_j m_j\,S_\nu(\lambda,t_j)$, where the effective mass weight assigned to SSP $j$ is $$\begin{aligned}
- 
+
 m_j = {} & \int_{t_{j-1}}^{t_j} \mathrm{SFR}(t)\,b_j(t)\,dt \nonumber \\
     & + \int_{t_j}^{t_{j+1}} \mathrm{SFR}(t)\,a_j(t)\,dt.
 \end{aligned}
@@ -239,7 +239,7 @@ $$ (eq-subband-edges)
         \lambda\,F_\nu^{\rm SSP}(Z_i, t_j, \lambda)\,T_b\,w(\lambda)\,d\lambda}
         {\int_{\lambda_{b,k}}^{\lambda_{b,k+1}}
         F_\nu^{\rm SSP}(Z_i, t_j, \lambda)\,T_b\,w(\lambda)\,d\lambda} .
-  
+
 \end{aligned}
 
 $$ (eq-subband-phi)
@@ -285,7 +285,7 @@ $$ (eq-rank1-response)
 
 #### Accuracy.
 
-At the default $K=5$, measured against the exact path with the `star_forming_photometry` recipe and the default SSP at a fixed redshift, the worst of SDSS $ugriz$ and 2MASS $JHK_s$ over three prior draws differs by $5.4\times10^{-4}$ at $z=0.01$, $1.5\times10^{-4}$ at $z=0.5$ and $4.1\times10^{-4}$ at $z=2$; heavy attenuation is the exception ($7.5\times10^{-3}$ in GALEX NUV at $z=0.01$ with `tau_diff` $=4$). Table {ref}`3 <tab-subband-convergence>` was measured on an earlier default SSP grid and has not been repeated on the current one; it lists the worst-case per-band error against the exact wavelength-grid path ({ref}`app-sps-precompute`, the reference is always the exact integral, never a lower-order preintegral) over $z\le1$ and dust optical depth $\tau\le2$. The default $K=5$ holds the worst rest-UV band below ${\sim}0.6\%$, where the single-wavelength scheme reads GALEX FUV $+45\%$ high at $z=0.05$, rising to $+215\%$ at $z=1$ as the attenuation curve steepens and the linear extrapolation diverges. At $K=5$ the runtime cost is slightly *below* that of the Taylor form it replaces, because the moment scheme carries a second tensor and a power with a traced exponent.
+At the default $K=5$, measured against the exact path with the `star_forming_photometry` recipe and the default SSP at a fixed redshift, the worst of SDSS $ugriz$ and 2MASS $JHK_s$ over three prior draws differs by $5.4\times10^{-4}$ at $z=0.01$, $1.5\times10^{-4}$ at $z=0.5$ and $4.1\times10^{-4}$ at $z=2$; heavy attenuation is the exception ($7.5\times10^{-3}$ in GALEX NUV at $z=0.01$ with `tau_diff` $=4$). Table {ref}`3 <tab-subband-convergence>` was measured on an earlier default SSP grid and has not been repeated on the current one; it lists the worst-case per-band error against the exact wavelength-grid path ({ref}`app-sps-precompute`, the reference is always the exact integral, never a lower-order preintegral) over $z\le1$ and dust optical depth $\tau\le2$. The default $K=5$ holds the worst rest-UV band below ${\sim}0.6\%$, where the single-wavelength scheme reads GALEX FUV $+45\%$ high at $z=0.05$, rising to $+215\%$ at $z=1$ as the attenuation curve steepens and the linear extrapolation diverges.
 
 (tab-subband-convergence)=
 
@@ -325,7 +325,7 @@ When the redshift is a free parameter, each table, the photometric sub-band tens
 
 #### Performance.
 
-Table {ref}`4 <tab-precompute-timing>` lists per-call forward-photometry latencies for the sub-band LUT against the exact path, by emitter family, for the SDSS $ugriz$ filter set at $z=0.1$. The stellar continuum, the dominant cost of the exact path, accelerates by ${\sim}400\times$; a panchromatic model combining all emitter families accelerates by ${\sim}30\times$, the residual cost being the components evaluated at full wavelength resolution. What matters for inference is the gradient: `jax.grad` of the photometry through the LUT runs $9$--$19\times$ faster than through the compiled full-wavelength path (largest for the stellar-dominated models, ${\sim}9.6\times$ for the full panchromatic model), a speedup that carries directly into MCMC and VI wall-clock. On the end-to-end headline case, joint GALEX-to-WISE photometry ($11$ bands) plus five DESI emission-line fluxes, a MAP fit completes in $6.4$ s with a $3.4$ ms warm forward evaluation (versus $33$ ms exact), and the compiled kernel is reused across a catalog without recompilation at ${\approx}1000$ galaxies per core-hour. Against a mock generated with the exact model, the sub-band LUT recovers MAP parameters to $0.002$ per parameter at $z=0.05$ while running $13\times$ faster, so the approximation is recovery-unbiased for low-redshift catalogs; the exact path remains available for rest-UV-critical high-redshift work. Precomputing the line channel on top of the photometry compounds the gain: on a local DESI catalog (DECam $grz$ + WISE, ten optical lines, redshift pinned), a Cue model costs $8.96$ s per galaxy at full wavelength resolution, $0.62$ s with the photometry on the LUT, and $0.046$ s with the line channel also precomputed, a $196\times$ reduction at matched final loss, with the cold compile falling from ${\sim}10$ minutes to ${\sim}5$ seconds.
+Table {ref}`4 <tab-precompute-timing>` lists per-call forward-photometry latencies for the sub-band LUT against the exact path, by emitter family, for the SDSS $ugriz$ filter set at $z=0.1$.    Against a mock generated with the exact model, the sub-band LUT recovers MAP parameters to $0.002$ per parameter at $z=0.05$ while running $13\times$ faster, so the approximation is recovery-unbiased for low-redshift catalogs; the exact path remains available for rest-UV-critical high-redshift work.
 
 (tab-precompute-timing)=
 

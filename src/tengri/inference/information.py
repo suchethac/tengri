@@ -118,8 +118,8 @@ class ParameterInformation:
         Curvature is the posterior precision **only at a stationary point**.
         Evaluated part-way through an optimization it is just the local
         second derivative, and the resulting ``n_eff`` is meaningless while
-        looking entirely reasonable, measured at 17.6 against a converged 6.3
-        on the same model and data.
+        looking entirely reasonable, measured at 17.6 against a converged 6.3 on the same model and
+        data.
         """
         if not np.isfinite(self.newton_decrement):
             return True
@@ -173,11 +173,9 @@ class ParameterInformation:
           **with the rest of the model held fixed**, the conditional, not the
           marginal, so it is an upper bound on the block's own information.
 
-        Comparing the two across papers without saying which was used is how
-        "the SFH has 4 modes" and "the fit has 5 modes" turn into an argument.
         For the field the block is ``psd_xi``: components spell the same
         quantity ``sfh_field_xi``, but the *latent* dict, which is what gets
-        raveled, keys it ``psd_xi`` (the #1271 two-spelling seam).
+        raveled, keys it ``psd_xi``.
 
         Examples
         --------
@@ -367,9 +365,8 @@ def parameter_information(target, params=None, *, key=None) -> ParameterInformat
 
     Notes
     -----
-    Not JIT-compatible, and not cheap: one dense Hessian of the log-posterior,
-    which costs :math:`O(D)` gradient evaluations. Call it once on a finished
-    fit, never inside a sampling loop.
+    Not JIT-compatible. It computes one dense Hessian of the log-posterior:
+    call it once on a finished fit, never inside a sampling loop.
 
     The expansion is a Laplace approximation, so the answer describes the
     posterior *near* the given point. For a strongly multimodal posterior it

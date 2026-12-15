@@ -28,7 +28,7 @@ The default mode follows Charlot and Fall (2000): stars are attenuated by two ph
 Birth cloud and diffuse ISM can use different attenuation curves $k_{\rm BC}(\lambda)$ and $k_{\rm ISM}(\lambda)$.
 
 Two evaluation modes are available. The *fast* mode (default) uses a hard age threshold at $t_{\rm birth} = 10$ Myr and exploits a two-CSP decomposition: $$\begin{aligned}
- 
+
 F(\lambda) = {} & f_{\rm obs}\, F_{\rm total}
   + (1 - f_{\rm obs})\, T_{\rm ISM} \nonumber \\
   & \times \bigl[T_{\rm BC}\, F_{\rm young}
@@ -147,7 +147,7 @@ $$ (eq-kriek-conroy)
  Several variants differ in operator ordering: Noll09 applies $(\text{base} + \text{bump}) \times \text{slope}$, whereas Kriek--Conroy and SBL18 apply $\text{base} \times \text{slope} + \text{bump}$; the SBL18 variant (Salim et al. 2018) uses the far-UV Leitherer02 extension. The TEA curve (Haskell et al. 2024) imposes a physically motivated $E_b(\delta) = 2.5\,\exp(3.5\,\delta)\times 10^s$ correlation calibrated on NIHAO-SKIRT radiative transfer, reducing the free parameters to two.
 
 The Li et al. (2008) analytical curve provides a four-parameter family ($c_1$--$c_4$) that reproduces MW, LMC, SMC, and Calzetti-like curves within a single functional form (see also Markov et al. 2023, 2025): $$\begin{aligned}
- 
+
 \frac{A_\lambda}{A_V} = {} &
   \frac{c_1}{(\lambda/0.08)^{c_2} + (0.08/\lambda)^{c_2} + c_3} \nonumber \\
   & + \frac{233\,[1 - c_1/D_0 - c_4/4.60]}{(\lambda/0.046)^2 + (0.046/\lambda)^2 + 90} \nonumber \\

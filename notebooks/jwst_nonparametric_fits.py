@@ -47,15 +47,12 @@ setup_style()
 # Four host devices so the default fit's four NUTS chains run in parallel.
 os.environ["TENGRI_HOST_DEVICES"] = "4"
 
-# Correct notices, correct to ignore here: the wNE library warns that nebular
-# emission is already in the templates and must be paired with the baked-in
-# backend, which is the pairing used below; two_component reports the dust
-# parameters it holds fixed, and holding them fixed is the point.
+# Two notices are expected here: the wNE library reminds you that nebular emission is
+# already in its templates (the baked-in backend is the pairing used below), and the
+# dust builder reports the parameters it holds fixed.
 warnings.filterwarnings("ignore", message=r"(?s).*is a wNE .*")
 warnings.filterwarnings("ignore", message=r"(?s).*run with that physics held constant.*")
-# The notice about dense mass matrices and memory is calibrated to heavier models;
-# on this fit the peak is a few GB, not the 20+ GB it warns of. The message itself
-# is correct and useful as calibrated.
+# The dense-mass-matrix memory notice is written for much larger models than this page fits.
 warnings.filterwarnings("ignore", message=r"(?s).*NUTS warmup with dense_mass_matrix.*")
 
 import jax
@@ -85,16 +82,12 @@ from tengri.cosmology import age_at_z
 # photometry through a precomputed SSP-by-filter table, which is what makes the
 # samplers below affordable.
 #
-# The bin edges are tied to the redshift, which is essential. The
-# `continuity` default is a fixed ladder out to 13.7 Gyr regardless of redshift,
-# while the composite-population kernel excludes star formation older than the
-# universe at the fit redshift. At $z = 1.5$ the two oldest bins sit outside cosmic
-# time, so they take no likelihood and sample their Student-t prior, though the mass
-# normalization counts them. On this model, a flat history declared at $\log M = 10.3$
-# forms 9.80 on the default ladder (half a dex short). Log-spacing the edges to the
-# age of the universe (as Prospector does) returns 10.30. A `SFHBeforeBigBangWarning`
-# still fires because the piecewise SFH holds its oldest bin's rate past the last edge;
-# the shared notebook setup silences it. The normalization is unaffected.
+# The bin edges have to follow the redshift. The default `continuity` ladder extends
+# to 13.7 Gyr whatever the redshift, and the composite-population kernel ignores star
+# formation older than the universe at the fit redshift. At $z = 1.5$ the oldest default
+# bins therefore take no likelihood and sample only their prior, although the mass
+# normalization still counts them. The edges below are log-spaced to the age of the
+# universe, as in Prospector.
 
 # %%
 Z_GAL = 1.5
@@ -143,19 +136,14 @@ model = SEDModel.build(
     observation=Observation(photometry=phot),
     redshift=Fixed(Z_GAL),
     sfh={"type": "continuity", "all_params": FREE, "bin_edges_gyr": BIN_EDGES},
-    # 'all_params': Fixed(DEFAULT) states what the group already does by default. It is
-    # here because the disposition is otherwise unstated, which warns: the two
-    # remaining metallicity parameters are nuisance knobs this page does not
-    # vary, and saying so is what keeps them out of the rendered output.
+    # The two remaining metallicity parameters are not varied on this page.
     met={"logzsol": Uniform(-1.5, 0.3), "all_params": Fixed(DEFAULT)},
     dust_attenuation={
         "type": "two_component",
         "law": "calzetti",
         "all_params": Fixed(DEFAULT),
-        # Diffuse screen only, stated rather than inherited. Leaving tau_bc out
-        # gave it its declared default of 1.0 -- a frozen magnitude of extra
-        # attenuation on every young population, which trades against recent SFR
-        # and so is not a neutral nuisance pin in an SFH-recovery fit.
+        # Diffuse dust screen only. A nonzero tau_bc would add attenuation to every
+        # young population, which trades off against the recent SFR.
         "tau_bc": 0.0,
         "tau_diff": Uniform(0.0, 2.0),
     },
@@ -201,7 +189,7 @@ ax.errorbar(
     fmt="s",
     ms=6,
     color="#3a76d9",
-    label="broad (7)",
+    label=f"broad ({len(BROAD)})",
 )
 ax.errorbar(
     wave_um[sel_m],
@@ -210,7 +198,7 @@ ax.errorbar(
     fmt="o",
     ms=5,
     color="#c2571a",
-    label="medium (12)",
+    label=f"medium ({len(MEDIUM)})",
 )
 ax.plot(wave_um, flux_true, "x", ms=5, color="0.3", label="truth")
 ax.axvline(6564.61e-4 * (1 + Z_GAL), ls=":", color="0.6")
@@ -218,10 +206,12 @@ ax.text(6564.61e-4 * (1 + Z_GAL), ax.get_ylim()[1] * 0.9, r" H$\alpha$", color="
 ax.set(
     xscale="log",
     yscale="log",
-    xlabel="observed wavelength [micron]",
+    xlabel=r"observed wavelength [$\mu$m]",
     ylabel=r"$F_\nu$ [erg s$^{-1}$ cm$^{-2}$ Hz$^{-1}$]",
     title=f"Mock NIRCam photometry, z = {Z_GAL}, S/N {SNR:.0f}",
 )
+ax.set_xticks([1, 2, 3, 4])
+ax.set_xticklabels(["1", "2", "3", "4"])
 ax.legend(frameon=False)
 fig.tight_layout()
 fig.savefig(FIG_DIR / "jwst_nonparametric_mock.png", dpi=110)
@@ -230,14 +220,11 @@ plt.show()
 # %% [markdown]
 # ## Individual mode
 #
-# A MAP fit gives the point estimate. The default fit then runs four NUTS
-# chains (150 warmup and 300 draws each), with the stellar mass integrated out
-# analytically, a diagonal metric, and a target acceptance of 0.9. On these
-# correlated bin ratios the dense metric returns far fewer effective samples.
+# A MAP fit gives the point estimate. The default fit then runs four NUTS chains
+# with a diagonal metric and a target acceptance rate of 0.9.
 #
-# The parameter `tau_bc` is pinned at 0 here because the NIRCam photometry
-# cannot separate it from the diffuse dust screen; it is part of the posterior
-# geometry the sampler must cross.
+# The parameter `tau_bc` is pinned at 0 because NIRCam photometry alone cannot
+# separate it from the diffuse dust screen.
 
 # %%
 forward = ForwardModel.build(sed=model)
@@ -278,12 +265,11 @@ print(
 # all of them. The `forward_chunk_size` is left at its `"auto"` default, which sizes
 # the batch from a memory budget; forcing `K = N` on a model this heavy can exceed available RAM.
 #
-# The catalog runs fixed-length HMC instead of NUTS because a per-step adaptive
-# trajectory length does not vectorize across galaxies. Batched NUTS compiles for
-# many minutes on this model without producing a sample, while fixed-length HMC compiles
-# in seconds. The 150 leapfrog steps cross the correlated ratio posterior. Read the
-# per-galaxy effective sample sizes before trusting any single object. Use the catalog to
-# rank and flag, then refit what matters with the dense-metric posterior above.
+# The catalog runs fixed-length HMC instead of NUTS, because an adaptive trajectory
+# length does not vectorize across galaxies. The 150 leapfrog steps cross the correlated
+# ratio posterior. Read the per-galaxy effective sample sizes before trusting any single
+# object. Use the catalog to rank and flag, then refit what matters with the individual
+# posterior above.
 
 # %%
 N_GAL = 8
@@ -345,7 +331,7 @@ print(
 )
 print(f"log total mass recovery: bias {resid.mean():+.2f} dex, scatter {resid.std():.2f} dex")
 print(f"min ESS per galaxy: {', '.join(f'{e:.0f}' for e in ess_per_gal)}")
-print(f"divergences: {catalog_post.diagnostics.get('n_divergent_total', 'n/a')}")
+print(f"divergences: {catalog_post.diagnostics['n_divergent_total']}")
 
 # %% [markdown]
 # ## What the catalog fits look like
@@ -353,8 +339,8 @@ print(f"divergences: {catalog_post.diagnostics.get('n_divergent_total', 'n/a')}"
 # We show three of the eight (one per SFH shape): the photometry with the posterior
 # model, the recovered history against the input, and the mass posterior. The histories
 # are drawn from the posterior, so the width of the band is the constraint the bands
-# actually place on each age bin. They end at the age of the universe because that is
-# where the composite-population kernel stops counting.
+# actually place on each age bin. They end at the age of the universe at the fit redshift, because the model
+# adds no stars older than that.
 
 # %%
 N_DRAWS = 40
@@ -404,7 +390,7 @@ for row, gal in enumerate(SHOW):
         alpha=0.45,
         label="posterior",
     )
-    ax.set(xscale="log", yscale="log", ylabel=r"$F_\nu$")
+    ax.set(xscale="log", yscale="log", ylabel=r"$F_\nu$ [cgs]")
     ax.set_xticks([1, 2, 3, 4, 5])
     ax.set_xticklabels(["1", "2", "3", "4", "5"])
     ax.set_title(f"galaxy {gal}: {SHAPE_ORDER[gal]}", fontsize=10)
@@ -432,7 +418,7 @@ for row, gal in enumerate(SHOW):
     ax.axvline(logm_true[gal], color="0.1", lw=1.5)
     ax.set(ylabel="samples")
 
-axes[-1, 0].set_xlabel("observed wavelength [micron]")
+axes[-1, 0].set_xlabel(r"observed wavelength [$\mu$m]")
 axes[-1, 1].set_xlabel("lookback time [Gyr]")
 axes[-1, 2].set_xlabel("log total mass (line: truth)")
 fig.tight_layout()
@@ -485,16 +471,14 @@ print(f"{'HMC posterior, single galaxy':<44}{nuts_wall:>8.1f} s")
 print(f"{'catalog HMC, per galaxy':<44}{cat_wall / N_GAL:>8.1f} s")
 
 # %% [markdown]
-# These are rules of thumb from this configuration on a laptop CPU with a warm compile
-# cache. MAP takes a second or two. The single-galaxy posterior (printed above as wall time)
-# runs four NUTS chains and returns the full posterior; the catalog runs HMC on each galaxy
-# in the printed seconds per galaxy.
+# Wall times depend on the machine and on whether the compile cache is warm. The
+# single-galaxy posterior runs four NUTS chains and returns the full posterior. The
+# catalog runs one HMC program over all galaxies, so the per-galaxy time is the figure
+# to compare.
 #
-# A fit far outside those ranges usually indicates a wrong setting. Check three
-# things, in order: that the bin edges reach the age of the universe at the fit
-# redshift and no further, that the model was built with `WavePrecomp`, and that
-# the catalog trajectory is long enough. Also check what the sampler did, not just
-# how long it took. A nonparametric fit that returns in seconds has almost certainly
-# not moved, and one that returns a low divergence count alongside a minimum ESS in
-# the single digits has not moved either. The "Choosing an inference method" page has
-# the sampler decision table.
+# If a fit is far slower than these numbers, check three things, in order: that the bin
+# edges reach the age of the universe at the fit redshift and no further, that the model
+# was built with `WavePrecomp`, and that the catalog trajectory is long enough. Also check
+# what the sampler did, not only how long it took. A fit that returns almost at once has
+# probably not moved, and a minimum ESS in the single digits means the chain has not
+# mixed. The "Choosing an inference method" page has the sampler decision table.

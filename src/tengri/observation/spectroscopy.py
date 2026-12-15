@@ -93,13 +93,13 @@ class Spectroscopy:
         Number of bins for piecewise constant approximation of
         variable-R LSF convolution. Default: 16.
     resample : {"auto", "point", "conserving"}
-        How the model is turned into pixel values (#2530). ``"point"``
+        How the model is turned into pixel values. ``"point"``
         interpolates the model at each pixel center; ``"conserving"`` takes the
         mean of the model over the pixel (the integral between the midpoints
         of neighboring pixel centers, divided by the width); ``"auto"``
         takes the mean where some pixel is wider than the model-grid
         interval it lies in and the point sample otherwise. The decision is
-        made once, before tracing, in the model's rest frame at the fixed
+        made in the model's rest frame at the fixed
         redshift (the lowest redshift of the prior when redshift is free).
         Default: ``"auto"``.
     calibration_order : int
@@ -195,15 +195,11 @@ class Spectroscopy:
     17-100 % for a prism (R = 100), and 2-33 % in integrated line flux.
 
     **Other codes.** BAGPIPES resamples its model spectrum onto the observed
-    pixels with SpectRes, a flux-conserving bin integral
-    (``bagpipes/models/model_galaxy.py``, ``spectres.spectres``); with a
-    resolution curve it first resamples onto a grid oversampled by 4 per
-    resolution FWHM, disperses there, and integrates onto the pixels last.
-    Prospector
+    pixels with SpectRes, a flux-conserving bin integral; with a resolution curve it first
+    resamples onto a grid oversampled by 4 per resolution FWHM, disperses there, and integrates
+    onto the pixels last. Prospector
     smooths the model on its own grid and then interpolates at the pixel
-    wavelengths (``sedpy.smoothing.smoothspec`` with ``outwave``, called from
-    ``prospect/models/sedmodel.py``), a point sample. SpectRes: Carnall (2017),
-    arXiv:1705.05165.
+    wavelengths, a point sample. SpectRes: Carnall (2017), arXiv:1705.05165.
 
     Examples
     --------
@@ -441,7 +437,7 @@ class Spectroscopy:
         return len(self.wave_obs)
 
     def resolve_conserving(self, wave_rest_model, z_ref: float = 0.0, wave_obs=None) -> bool:
-        """Resolve the ``resample`` mode to a flux-conserving flag (#1166, #2530).
+        """Resolve the ``resample`` mode to a flux-conserving flag.
 
         ``"point"`` maps to ``False`` and ``"conserving"`` to ``True``. ``"auto"``
         returns ``True`` when, anywhere in the overlap of the pixels and the
@@ -449,13 +445,11 @@ class Spectroscopy:
         a point sample skips model structure that the pixel integral keeps.
         Where every pixel is at least as fine as the model the two modes agree
         to the interpolation error of the model itself, so the decision is
-        made per pixel, not from a median spacing that a grid with a coarse
-        and a fine region would hide. Every path that turns a model into
-        pixels calls this one function, so they cannot disagree.
+        made per pixel, not from a median spacing.
 
         The decision is evaluated in the model's rest frame: the observed pixels
         are divided by ``1 + z_ref``. It is a pure-Python decision made once
-        before tracing, so the forward branch stays static.
+        before tracing.
 
         Parameters
         ----------
@@ -527,7 +521,7 @@ class Spectroscopy:
 
     @property
     def has_resolution_matrix(self) -> bool:
-        """Whether a banded instrument resolution matrix is configured (#1163).
+        """Whether a banded instrument resolution matrix is configured.
 
         Returns
         -------
@@ -579,9 +573,8 @@ class Spectroscopy:
 
         Notes
         -----
-        Read-only. A dense, non-banded covariance is inverted at construction. A
-        banded covariance is inverted here on each call; the likelihoods use the
-        banded factor and never read it.
+        Read-only. The likelihoods use the banded factor of a banded covariance
+        and never read this inverse.
         """
         if self._cov_inv is not None:
             return self._cov_inv
@@ -697,11 +690,6 @@ class Spectroscopy:
             extracted from ``params["cal_c1"]``, ..., ``params["cal_cN"]``.
             Returns ``None`` when ``calibration_order == 0``.
 
-        Notes
-        -----
-        Keys are constructed with the same f-string shape as
-        :meth:`get_calibration_params` to prevent drift.
-
         """
         if self.calibration_order == 0:
             return None
@@ -719,11 +707,7 @@ class Spectroscopy:
         Notes
         -----
         **JIT-compatible**: yes. The bounds are returned as JAX scalars, never
-        Python floats: ``Spectroscopy`` is a pytree, so ``wave_obs`` is a tracer
-        inside ``predict_observables_jit`` and ``float()`` on it would raise
-        ``ConcretizationTypeError``. They are only ever consumed arithmetically
-        (by :func:`~tengri.observation.calibration.calibration_polynomial`), so
-        tracers are fine.
+        Python floats.
 
         The polynomial is normalized to the *configured instrument* grid, not to
         whatever grid a caller passes, so a given ``cal_cN`` keeps the same

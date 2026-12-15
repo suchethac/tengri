@@ -94,7 +94,7 @@ def gp_from_xi(xi: jnp.ndarray, sqrt_power: jnp.ndarray, n_points: int) -> jnp.n
 
     Notes
     -----
-    **JIT-compatible**: yes, uses ``jnp.fft.rfft`` and ``jnp.fft.irfft``.
+    **JIT-compatible**: yes.
 
     **Gradient-safe**: yes, differentiable w.r.t. sqrt_power.
 
@@ -565,7 +565,7 @@ def generate_gp_fourier(key: jax.Array, sqrt_power: jnp.ndarray, n_points: int) 
 
     Notes
     -----
-    **JIT-compatible**: yes, uses ``jax.random.normal`` and :func:`gp_from_xi`.
+    **JIT-compatible**: yes.
 
     This function is the primary interface for generating mock SFHs with
     stochastic variability. The random draw is always independent; for
@@ -573,7 +573,7 @@ def generate_gp_fourier(key: jax.Array, sqrt_power: jnp.ndarray, n_points: int) 
 
     See Also
     --------
-    gp_from_xi : Deterministic GP mapping (used internally).
+    gp_from_xi : Deterministic GP mapping.
     generate_gp_batch : Generate multiple independent realizations.
 
     Examples
@@ -596,9 +596,9 @@ def generate_gp_fourier(key: jax.Array, sqrt_power: jnp.ndarray, n_points: int) 
 def generate_gp_batch(
     key: jax.Array, sqrt_power: jnp.ndarray, n_points: int, n_realizations: int
 ) -> jnp.ndarray:
-    r"""Batch of independent GP realizations via vectorization.
+    r"""Batch of independent GP realizations.
 
-    Generates multiple independent SFH realizations in parallel using vmap.
+    Generates multiple independent SFH realizations.
 
     Parameters
     ----------
@@ -619,7 +619,7 @@ def generate_gp_batch(
 
     Notes
     -----
-    **JIT-compatible**: yes, uses ``jax.vmap`` over :func:`generate_gp_fourier`.
+    **JIT-compatible**: yes.
 
     Each realization is independent with the specified PSD structure.
     This function is useful for generating mock catalogs or computing
@@ -676,7 +676,7 @@ def compute_sqrt_power_drw(
 
     Notes
     -----
-    **JIT-compatible**: yes, all operations use ``jnp`` primitives.
+    **JIT-compatible**: yes.
 
     The Jacobian correction for the change of variables from cosmic time
     :math:`t` (in years) to log-age :math:`u = \log_{10}(t)` is:

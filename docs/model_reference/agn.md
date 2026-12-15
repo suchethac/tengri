@@ -50,7 +50,7 @@ $$ (eq-agn-zone-decomp)
 #### Total observed AGN SED.
 
 The complete AGN SED at viewing angle $\theta$ is: $$\begin{aligned}
- 
+
 L_\nu^{\rm AGN}(\theta) &= M_{\rm disc}(\theta)\,
   \bigl[L_\nu^{\rm disc,trans} + L_\nu^{\rm disc,esc}\bigr]
   \nonumber \\
@@ -158,7 +158,7 @@ The standard Kubota and Done (2018) parameterization assumes a non-relativistic 
 
 #### Planned: standalone differentiable Kerr ray-tracing backend.
 
-A separate `kyconv` backend that exposes the relativistic transfer function with an explicit inclination axis $i$, allowing $\partial F_\nu / \partial i$ and $\partial F_\nu / \partial a_\star$ to be propagated as posterior parameters of a fit, is planned for a future release. In the current implementation, KYCONV-style relativistic effects are folded into the `relagn` disc grid above, with inclination treated as a fixed projection rather than a fit parameter.
+ In the current implementation, KYCONV-style relativistic effects are folded into the `relagn` disc grid above, with inclination treated as a fixed projection rather than a fit parameter.
 
 (app-qsogen)=
 
@@ -229,7 +229,7 @@ Table {ref}`3 <tab-agn-presets>` lists pre-registered configurations that repro
 
 #### Additional presets.
 
-The backend architecture supports additional preset configurations that reproduce the model choices of X-CIGALE (Yang et al. 2022), BEAGLE-AGN (Vidal-Garcı́a et al. 2024), AGNfitter-rX (Martı́nez-Ramı́rez et al. 2024), and full self-consistent disc--corona--NLR chains with RELAGN (Hagen and Done 2023). These will be documented in future code releases as the corresponding backends reach production quality.
+The backend architecture supports additional preset configurations that reproduce the model choices of X-CIGALE (Yang et al. 2022), BEAGLE-AGN (Vidal-Garcı́a et al. 2024), AGNfitter-rX (Martı́nez-Ramı́rez et al. 2024), and full self-consistent disc--corona--NLR chains with RELAGN (Hagen and Done 2023).
 
 #### Comparison with existing codes.
 

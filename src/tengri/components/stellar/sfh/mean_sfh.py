@@ -731,7 +731,7 @@ def dpl(
     from the Big Bang, i.e. formation at ``T = 0``). The time variable
     handed in is always lookback time; the cosmic-time conversion
     ``T = age - t_lookback`` happens here, the same way
-    :func:`sfhdelayed` does it. Resolves the time-reversal of #514.
+    :func:`sfhdelayed` does it.
 
     Parameters
     ----------
@@ -993,12 +993,6 @@ def exponential(
     -----
     **JIT-compatible**: yes, uses ``jnp`` primitives for exponential and masking.
 
-    Before this, the window was ``[start, inf)`` -- mass sat at lookback
-    ``>= start``, unbounded toward the oldest SSP template age, with zero SFR
-    between ``start`` and the present: the mirror image of this docstring's
-    own "declining exponential from start" and of the verified-correct
-    :func:`declining_exponential` (#2521).
-
     Examples
     --------
     >>> import jax.numpy as jnp
@@ -1024,7 +1018,7 @@ def delayed_exponential(
     tau: float,
     start: float = 0.0,
 ) -> jnp.ndarray:
-    """Delayed exponential SFH: forms stars in ``[0, start]``, peaking cosmic-time tau after formation.
+    """Delayed exponential SFH: forms stars in ``[0, start]``, peaking at cosmic time ``tau``.
 
     ``start`` is the lookback time of SF onset (galaxy formation). In cosmic
     time since formation ``T = start - t_lookback`` (``0 <= T <= start``, the
@@ -1055,11 +1049,6 @@ def delayed_exponential(
     Notes
     -----
     **JIT-compatible**: yes, all operations use ``jnp`` primitives.
-
-    Before this, the window was ``[start, inf)`` -- mass sat at lookback
-    ``>= start``, unbounded toward the oldest SSP template age, with zero SFR
-    between ``start`` and the present (#2521; shares the mechanism
-    :func:`exponential` had).
 
     Examples
     --------
@@ -1174,9 +1163,7 @@ def declining_exponential(
 
     **NOT the same as CIGALE ``sfh_delayed`` / Bagpipes ``delayed``**: those
     peak at cosmic time T = τ, not T = 0. For that shape use
-    :func:`sfhdelayed` (registered as ``"delayed"``). Confusing the two
-    silently produced a wavelength-dependent residual in the CIGALE
-    reproduction audit (#385, #406).
+    :func:`sfhdelayed` (registered as ``"delayed"``).
 
     Rescaled so the integrated mass equals ``10**log_total_mass``.
 
@@ -1408,8 +1395,7 @@ def triweight_burst(
     **JIT-compatible**: yes, all operations use ``jnp`` primitives.
 
     This is a **shape-only** function (unitless, not in Msun/yr). The burst
-    amplitude is set in the composition step (``_mix_burst_mass_fraction`` in
-    ``tengri.components.stellar.sfh.registry``), which normalizes this kernel
+    amplitude is set in the composition step, which normalizes this kernel
     by its own time integral and gives it a fraction
     :math:`f = 10^{\log f_{\rm burst}}` of the mass the smooth members form:
 
@@ -1429,8 +1415,9 @@ def triweight_burst(
 
         K(u) = \frac{35}{96} (1 - u^2)^3, \quad |u| < 1
 
-    where :math:`x` is the normalized time offset from peak, defined as  # noqa: E501
-    :math:`(\log_{10}(t/\mathrm{Myr}) - \log_{10}(t_{\rm peak}/\mathrm{Myr})) / \log_{10}(t_{\rm max}/\mathrm{Myr})`.
+    where :math:`x` is the normalized time offset from peak, defined as
+    :math:`(\log_{10}(t/\mathrm{Myr}) - \log_{10}(t_{\rm peak}/\mathrm{Myr}))
+    / \log_{10}(t_{\rm max}/\mathrm{Myr})`.
 
     The kernel has compact support (finite extent) and is :math:`C^{\infty}` smooth.
     It is superior to Gaussian kernels for burst modeling because it avoids
@@ -1467,7 +1454,7 @@ def delayed_tau(t_lookback: jnp.ndarray, tau: float, norm: float, *, age: float)
 
     A rising-exponential SFH that reaches maximum SFR at cosmic time T = tau
     since galaxy formation, then declines. Used as the bare shape in
-    :func:`sfhdelayed` for the CIGALE/Bagpipes ``delayed`` model (#406).
+    :func:`sfhdelayed` for the CIGALE/Bagpipes ``delayed`` model.
 
     Parameters
     ----------
@@ -1506,8 +1493,7 @@ def delayed_tau(t_lookback: jnp.ndarray, tau: float, norm: float, *, age: float)
     zero for :math:`T \\le 0` (before formation, i.e.
     :math:`t_{\\rm lookback} \\ge \\mathrm{age}`).
 
-    See :func:`sfhdelayed` for the mass-conserving registry-wired version
-    (Resolves the time-reversal of #2524).
+    See :func:`sfhdelayed` for the mass-conserving registry-wired version.
 
     Examples
     --------

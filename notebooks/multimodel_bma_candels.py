@@ -18,9 +18,9 @@
 #
 # > ⚠️ **Experimental.** Uses experimental APIs that may change between releases.
 #
-# SED fits are conditioned on modeling choices (SFH family, stellar library, dust law) that photometry alone cannot constrain. A single fit reports the posterior for one choice, and BMA combines all four configurations by weighting each by its marginal likelihood (evidence). Evidence penalizes model complexity (the Occam factor) and requires nested sampling.
+# SED fits depend on modeling choices (SFH family, stellar library, dust law) that photometry alone cannot constrain. A single fit reports the posterior for one choice. Bayesian model averaging (BMA) instead weights four configurations by their marginal likelihood, the evidence. The evidence penalizes model complexity (the Occam factor), and it has to be estimated with a sampler built for that purpose, such as nested sampling.
 #
-# Four configurations varying SFH family, stellar isochrone, dust law, and ionization:
+# Four configurations vary the SFH family, the stellar isochrone, the dust law and the ionization:
 #
 # | Config | SFH | SSP | Dust law | Nebular |
 # |--------|-----|-----|----------|---------|
@@ -29,7 +29,7 @@
 # | C | Trunc. skew-normal | Padova/MILES | Kriek & Conroy | $\log U=-2$ |
 # | D | Double power-law | BaSTI/MILES | power-law | $\log U=-2$ |
 #
-# All include nebular emission (wNE SSP grids). Dust IR emission is not included: at $z\sim1$ the reddest band is below 5 µm rest-frame, and without far-IR photometry, dust emission does not constrain the fit.
+# All include nebular emission (wNE SSP grids). Dust IR emission is not included: at $z\sim1$ the reddest band is below 5 μm rest-frame, and without far-IR photometry, dust emission does not constrain the fit.
 #
 # $$w_k = \frac{Z_k}{\sum_j Z_j}, \qquad Z_k = \int \mathcal{L}(d\mid\theta, M_k)\,\pi(\theta\mid M_k)\,\mathrm{d}\theta$$
 
@@ -77,7 +77,7 @@ print(f"CANDELS   : {CANDELS_DIR.exists()}")
 # %% [markdown]
 # ## 1. Catalog: CANDELS GOODS-South
 #
-# AB magnitudes in 17 bands (HST/ACS, WFC3, NIR, IRAC); map to tengri filter names.
+# AB magnitudes in the catalog bands (HST/ACS, WFC3, NIR, IRAC), each mapped to a tengri filter name. Bands with no tengri filter are not used, and the number of mapped filters is printed below.
 
 # %%
 # Column mapping: (mag_col_index, err_col_index, tengri_filter_name).
@@ -143,7 +143,7 @@ print(f"Flagged  : {len(flagged_ids)}")
 # %% [markdown]
 # ## 2. Magnitude to flux, galaxy selection
 #
-# Select star-forming galaxies at $z\sim1$ with $\ge10$ detected bands and clean flags.
+# Select galaxies at $z\sim1$ with at least 10 detected bands and clean flags.
 
 # %%
 NON_DETECT = 90.0  # mag > 90 ⇒ non-detection in this catalog
@@ -220,7 +220,7 @@ print(f"4 SSP libraries loaded in {time.time() - t0:.1f}s")
 # %% [markdown]
 # ## 4. Model configurations
 #
-# Each config: nested-dict grammar, `all_params=Fixed(DEFAULT)` except those with explicit `Uniform` priors; `approx=WavePrecomp()` for speed.
+# Each configuration uses the nested-dict model grammar. Parameters without an explicit prior are fixed at their defaults, and the configurations that declare `Uniform` priors state them. All use `approx=WavePrecomp()`.
 
 # %%
 # Shared priors. Configs A and B use the two standard non-parametric SFHs:
@@ -350,20 +350,13 @@ def build_configs(z, obs):
 #
 # We compare three Bayesian evidence estimators:
 #
-# - **NSS** (nested slice sampling): the calibrated reference; `preset="fast"` at n_live=100 (2-3× faster than n_live=250).
-# - **Laplace**: seconds-fast Gaussian approximation. On these 17-band fits, its own validity
-#   diagnostics (Newton decrement, clipped eigenvalues) flag most configs as untrustworthy.
-#   The point of printing them is that failures are visible, not silent.
-# - **HMC+IS**: HMC posterior plus importance-sampled log Z. Tracks NSS closely on smooth
-#   parametric configs (D); on the curved non-parametric SFH posteriors (A, B), a single
-#   Student-t proposal can miss mass and bias log Z low, so the quoted error bar does not
-#   capture that bias. Watch `ess` and `max_weight_frac` and fall back to NSS where they warn.
+# - **NSS** (nested slice sampling): the reference. It uses the `fast` preset with 100 live points.
+# - **Laplace**: a Gaussian approximation. Its validity diagnostics (Newton decrement, clipped eigenvalues) are printed with each fit. Several fits here are flagged by them, which is the reason to print them: a failure should be visible rather than silent.
+# - **HMC+IS**: an HMC posterior with importance-sampled log Z. It tracks NSS on the parametric configuration (D). On the non-parametric SFH posteriors (A and B), a single Student-t proposal can miss posterior mass and bias log Z low, and the quoted error does not include that bias. Watch `ess` and `max_weight_frac`, and where they warn, use NSS.
 #
-# The BMA *weights* are far more robust than the absolute log Z values: when one configuration
-# leads by tens-to-hundreds of nats (typical here), every route recovers the same weights even
-# where its absolute evidence is biased. NSS remains the reference whenever weights are close.
+# The BMA weights are less sensitive to these biases than the absolute log Z values, but not immune to them. Sections 6 and 7 print where the routes agree and where they do not.
 #
-# The notebook runs all three routes × 4 configurations per galaxy on a thread pool (XLA releases the GIL during compute). Seeds are deterministic for reproducibility.
+# For each galaxy the three routes run for all four configurations. Seeds are fixed, so the results repeat.
 
 # %%
 N_POST = 1000  # posterior samples
@@ -487,8 +480,7 @@ print("\nAll fits complete.")
 # %% [markdown]
 # ## 6. Three-route evidence comparison
 #
-# For each galaxy and config, compare logZ and wall-time across the three routes.
-# Evidence precision and consistency validate the BMA setup.
+# For each galaxy and configuration, the three routes give a log evidence and a wall time. The NSS log Z values carry an error estimate; the other routes report what their methods provide.
 
 # %%
 from tengri import bma_weights
@@ -565,7 +557,7 @@ for gal_id, g in galaxies.items():
 # %% [markdown]
 # ## 7. Evidence routes compared
 #
-# Relative logZ per config per route across all galaxies. Routes agreeing within error bars indicate consistent BMA weights; fast routes reproduce NSS ranking at a fraction of the cost.
+# The weights below come from each route's log Z. The routes agree on the leading configuration for some galaxies and disagree for others. The consistency line printed for each galaxy states whether the weights match. The Laplace and HMC+IS routes are cheaper than NSS, but they do not reproduce the NSS weights in every case, so NSS stays the reference.
 
 # %%
 # Compute per-route wall-times (summed over all galaxies).
@@ -1110,13 +1102,15 @@ plot_galaxy(13097)
 show_timings(13097)
 
 # %% [markdown]
-# ## 11. Error floor: systematic + template uncertainty
+# ## 11. Error floor: systematic and template uncertainty
 #
-# Above, the evidence is decisive and BMA collapses to one model. Catalog errors are statistical only (omitting systematics from zero-point, aperture, and filter curves, and template imperfection in SPS models). Adding a fractional error floor in quadrature makes evidences comparable and spreads BMA weight:
+# Above, the evidence is decisive and BMA collapses onto one model. Catalog errors are statistical only: they omit systematics from the zero-point, the aperture and the filter curves, and the template imperfection of the SPS models. Adding a fractional error floor in quadrature makes the evidences comparable and spreads the BMA weight:
 #
 # $$\sigma_\mathrm{eff}^2 = \sigma_\mathrm{cat}^2 + (f_\mathrm{floor}\,f_\nu)^2$$
 #
-# With a 10% floor, the BMA averages configurations to reflect honest model uncertainty.
+# The floor here is 10 percent. Under that floor the HMC+IS evidence was unusable for two galaxies, because one configuration returned a NaN log evidence. For those galaxies the notebook prints a warning and substitutes the NSS weights, so read the NSS column for them.
+#
+# With the 10 percent floor, the weights spread over more than one configuration for these galaxies.
 
 # %%
 ERROR_FLOOR = 0.10  # 10% systematic + template-error floor, added in quadrature
@@ -1162,13 +1156,13 @@ for gal_idx in [int(np.where(ids == g)[0][0]) for g in FLOOR_IDS]:
     print(f"CANDELS {gal_id} (floor {ERROR_FLOOR:.0%}):  BMA weights ({weight_route})  {wstr}")
 
 # %% [markdown]
-# ### CANDELS 18160: 10% error floor (BMA averages four configurations)
+# ### CANDELS 18160: 10% error floor
 
 # %%
 plot_galaxy(18160, source=galaxies_floor, tag="_floor")
 
 # %% [markdown]
-# ### CANDELS 17418: 10% error floor (BMA averages three configurations)
+# ### CANDELS 17418: 10% error floor
 
 # %%
 plot_galaxy(17418, source=galaxies_floor, tag="_floor")
@@ -1176,7 +1170,7 @@ plot_galaxy(17418, source=galaxies_floor, tag="_floor")
 # %% [markdown]
 # ## 12. Summary
 #
-# - BMA weights are rarely uniform; one or two configs dominate the evidence, pulling the average while preserving spread.
-# - Configurations disagree: changing SSP, SFH family, or dust law shifts $M_\star$ by ~0.1–0.3 dex at fixed photometry.
-# - Error floor determines whether averaging matters. Raw catalog errors collapse evidence to one model; ~10% systematic/template floor makes evidences comparable and activates BMA.
-# - Three evidence routes (NSS, Laplace, HMC+IS) show good consistency in logZ and BMA weights, validating the fast-preset approach for catalog-scale BMA.
+# - Without an error floor, the BMA weights concentrate on one configuration for most galaxies here.
+# - With a floor of about 10 percent, two or three configurations carry weight.
+# - The configurations disagree: changing the SSP, the SFH family or the dust law changes the inferred stellar mass.
+# - The three evidence routes do not agree in absolute log Z, and their weights agree only for some galaxies. Use NSS as the reference and treat the Laplace and HMC+IS weights as checks.

@@ -207,8 +207,6 @@ class PriorPredictive:
         SFR on log-age grid [Msun/yr], shape ``(n, n_grid)``.
     params : dict
         Drawn parameter samples, each of shape ``(n,)``.
-    _model : object
-        Back-reference to the parent model.
 
     Notes
     -----

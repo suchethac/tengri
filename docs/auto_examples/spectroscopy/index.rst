@@ -21,7 +21,7 @@ Absorption-line indices (D4000, Hδ) from stellar age and metallicity. Spectral 
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Stellar absorption features, especially the Mg b and Fe5270 line strengths, encode both age and metallicity in a classical anti-correlation pattern: at fixed metallicity, both features strengthen with age (population becomes older, cooler); at fixed age, increasing metallicity also strengthens the features (enhanced α-element abundances + stronger metal absorption).">
+    <div class="sphx-glr-thumbcontainer" tooltip="Stellar absorption features, especially the Mg b and Fe5270 line strengths, both grow with age and with metallicity. At fixed metallicity, the features strengthen as the population gets older and cooler. At fixed age, increasing metallicity also strengthens them through stronger metal absorption. Because both quantities push the indices the same way, a single index cannot separate age from metallicity.">
 
 .. only:: html
 
@@ -32,7 +32,7 @@ Absorption-line indices (D4000, Hδ) from stellar age and metallicity. Spectral 
 
 .. raw:: html
 
-      <div class="sphx-glr-thumbnail-title">Stellar absorption bandheads: age and metallicity anti-correlation</div>
+      <div class="sphx-glr-thumbnail-title">Stellar absorption bandheads: age and metallicity degeneracy</div>
     </div>
 
 
@@ -55,7 +55,7 @@ Absorption-line indices (D4000, Hδ) from stellar age and metallicity. Spectral 
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="High-redshift Lyα emitter at z=6 with young age (~10 Myr), low metallicity (Z~0.1 Z☉), and minimal dust. The observed-frame spectrum (7000–13000 Å) reveals the redshifted Lyα emission line at 8512 Å, the Lyman break at 6384 Å, characteristic IGM blue-wing absorption, and the rest-UV continuum. Demonstrates Lyα radiative transfer and reionization-era observability.">
+    <div class="sphx-glr-thumbcontainer" tooltip="High-redshift Lyα emitter at z=6 with young age (~10 Myr), low metallicity (Z~0.1 Z☉), and minimal dust. The observed-frame spectrum (5500–11000 Å) reveals the redshifted Lyα emission line at 8512 Å, the Lyman break at 6384 Å, characteristic IGM blue-wing absorption, and the rest-UV continuum. The figure shows the IGM-attenuated observed-frame spectrum such an emitter presents.">
 
 .. only:: html
 
