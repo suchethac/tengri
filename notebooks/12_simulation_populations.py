@@ -328,7 +328,7 @@ for name, i, col in zip(ex_labels, EX_IDX, EX_COLORS):
     a_h.plot(snap["t_gyr"], snap["sfr"][i], color=col, lw=1.8, label=label)
     row = {k: v[i] for k, v in ex_cols.items()}
     # The photometry-only model has no spectroscopy channel, so the SED comes from the forward
-    # spectrum directly. Prediction.obs_sed is refused for table histories.
+    # spectrum directly. Prediction.obs_sed() is refused for table histories.
     sed = np.asarray(fwd.predict_spectrum(row, wave_obs=jnp.asarray(WAVE_OBS_AA)))
     bands = np.asarray(fwd.predict_photometry(row))
     a_s.plot(WAVE_OBS_AA / 1e4, sed * UJY, color=col, lw=1.4, label=name)
