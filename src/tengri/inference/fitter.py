@@ -4704,7 +4704,9 @@ class Fitter:
         **Example 3: Warm-start MCMC from MAP**
 
         >>> result_map = fitter.run("map", n_steps=1500)
-        >>> result_mcmc = fitter.run("mcmc_nuts", init_from=result_map, n_warmup=300, n_steps=1000)
+        >>> result_mcmc = fitter.run(
+        ...     "mcmc_nuts", init_from=result_map, n_warmup=300, n_samples=1000
+        ... )
 
         **Example 4: Nested sampling for Bayesian model comparison**
 

@@ -1691,8 +1691,7 @@ class Posterior:
         Notes
         -----
         Normalized so that ACF[0] = 1 and ACF[k] ∈ [-1, 1]. Parameters with
-        zero variance (fixed parameters) return zeros at every lag, ACF[0]
-        included.
+        zero variance return zeros at every lag, ACF[0] included.
 
         Examples
         --------
