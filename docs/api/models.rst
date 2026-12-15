@@ -182,7 +182,7 @@ Torus and disc grid reductions from the AGNfitter-rX libraries, at their native 
    :noindex:
 
 Alternative AGN template-library modules
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Torus and disc template libraries and their ``SEDModelComponent`` adapters.
 They are opt-in alternatives to the default ``AGNSEDComponent`` registry entries
