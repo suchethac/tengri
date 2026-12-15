@@ -1213,9 +1213,9 @@ ALPHA_OX_RELATIONS: tuple[str, ...] = (
 )
 """Available empirical α_OX(L_2500) correlations.
 
-* ``"just2007"``: Just et al. 2007, ApJ 665, 1004 Eq. 3. CIGALE default
-  (yang20.py:227). Derived from optically-bright AGN at low–intermediate
-  luminosity.
+* ``"just2007"``: Steffen et al. 2006 (AJ 131, 2826) relation, as quoted by Just et al.
+  2007, ApJ 665, 1004, Eq. 2. CIGALE default (yang20.py:227). Derived from
+  optically-bright AGN at low–intermediate luminosity.
 * ``"lusso_risaliti_2016"``: Lusso & Risaliti 2016, ApJ 819, 154 Eq. 3.
   Refit on 2685 SDSS+XMM quasars, extends to higher L_2500.
 * ``"lusso_risaliti_2017"``: Lusso & Risaliti 2017, A&A 602, A79 Eq. 2.
@@ -1260,7 +1260,8 @@ def alpha_ox_from_l2500(
     **JIT-compatible**: yes, pure JAX function. The string ``relation``
     argument is a Python-level dispatch (not traced); pass it statically.
 
-    **Just+2007 [1]_ (Eq. 3):** derived from optically-bright AGN; valid for
+    **Steffen+2006, as quoted by Just+2007 [1]_ (Eq. 2):** derived from optically-bright
+    AGN; valid for
     :math:`28 \lesssim \log_{10}(L_{2500}) \lesssim 33`.
 
     .. math::
@@ -1300,7 +1301,8 @@ def alpha_ox_from_l2500(
 
     References
     ----------
-    .. [1] Just, D. W. et al., 2007, ApJ, 665, 1004, Eq. 3.
+    .. [1] Just, D. W. et al., 2007, ApJ, 665, 1004, Eq. 2, quoting Steffen et al. 2006,
+       AJ, 131, 2826.
     .. [2] Lusso, E. & Risaliti, G., 2016, ApJ, 819, 154, Eq. 3.
     .. [3] Lusso, E. & Risaliti, G., 2017, A&A, 602, A79, Eq. 2.
     """
@@ -1649,7 +1651,8 @@ def xray_agn_corona(
 
     **Physical basis** (Yang et al. 2020, MNRAS 491, 740, §2.2.1):
     The α_OX parameter (defined as the SED slope between 2500 Å and 2 keV)
-    is an observationally-calibrated relation from Just et al. (2007):
+    is the observationally-calibrated relation of Steffen et al. (2006), as quoted by
+    Just et al. (2007, Eq. 2):
 
     .. math::
 
@@ -1679,9 +1682,9 @@ def xray_agn_corona(
 
     References
     ----------
-    .. [1] D. W. Just et al., "The X-ray luminosity and morphology
-       dependence of narrow emission-line regions in nearby active galactic
-       nuclei," ApJ, 665, 1004 (2007).
+    .. [1] D. W. Just et al., "The X-ray Properties of the Most-Luminous
+       Quasars from the SDSS," ApJ, 665, 1004 (2007). The relation is the
+       Steffen et al. (2006, AJ, 131, 2826) fit, quoted as Eq. 2.
        https://doi.org/10.1086/519990
     .. [2] G. Yang et al., "X-CIGALE: fitting AGN/galaxy SEDs from X-ray
        to infrared," MNRAS, 491, 740 (2020).
