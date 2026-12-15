@@ -58,7 +58,7 @@ The `[all]` extra pulls in the optimizer and sampler backends (`optax`, `blackja
 - **CUDA**: `pip install -e ".[gpu]"`, then follow [JAX's CUDA notes](https://jax.readthedocs.io/en/latest/installation.html#gpu-support).
 - **Apple Silicon**: use the community `jax-mps` plugin (0.11.0 or later) in its own environment; `notebooks/apple_mps.py` shows the setup. It runs in float32 only, so use `JAX_PLATFORMS=cpu` for any fit you need to trust.
 
-**Precision:** float64 by default. Pure float32 (`JAX_ENABLE_X64=0` set before Python starts) converges to the float64 optimum to about 1e-5 on the models tested.
+**Precision:** float64 by default. Pure float32 (`JAX_ENABLE_X64=0` set before Python starts) runs the full model and the default photometry + emission-line fit on CPU, CUDA and Apple GPU, converging to the float64 optimum to about 1e-5.
 
 Check the install with:
 
@@ -203,7 +203,7 @@ python -m tengri doctor
 
 ## Physics reproduction
 
-tengri reproduces the physics of established panchromatic SED codes, so you can check every assumption and compare models side by side. The comparisons with CIGALE, BAGPIPES, Prospector/FSPS, AGNfitter-RX, ProSpect, GRAHSP, and BEAGLE are in [docs/reproduction/](https://suchethacooray.com/tengri/reproduction/index.html). No physics component has completed full external cross-validation yet, so check each component's status in [Known limitations](https://suchethacooray.com/tengri/known_limitations.html) before using a fit for publication-grade results.
+tengri reproduces the physics of established panchromatic SED codes, so you can check every assumption and compare models side by side. The comparisons with CIGALE, BAGPIPES, Prospector/FSPS, AGNfitter-RX, ProSpect, GRAHSP, and BEAGLE are in [docs/reproduction/](https://suchethacooray.com/tengri/reproduction/index.html). Not every component has been fully cross-checked against an external code yet, so check [Known limitations](https://suchethacooray.com/tengri/known_limitations.html) before using a fit for publication-grade results.
 
 ## Citation
 

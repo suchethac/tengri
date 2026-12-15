@@ -6,7 +6,7 @@ This directory contains Architecture Decision Records (ADRs) for the tengri proj
 
 Each ADR is a separate file named with a four-digit number and a kebab-case title:
 - `0001-adopt-adrs.md`
-- `0002-license-bsd3.md`
+- `0002-use-jax-for-computation.md`
 - etc.
 
 ## Format

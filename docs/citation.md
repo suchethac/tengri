@@ -14,8 +14,8 @@ If tengri appears in a publication, cite the methods paper (in preparation) and 
 }
 ```
 
-Three papers describe tengri. They are in preparation, and their citation keys
-are stable now:
+Three papers are planned, and the citation keys are stable now even though
+the metadata is not:
 
 - **Paper I**: Cooray (2026), framework and mock recovery. Registry key
   `tengri`, BibTeX key `Cooray_2026`.
@@ -25,16 +25,18 @@ are stable now:
 - **Paper III**: Cooray (2026), application to deep JWST surveys.
   Registry key `tengri_paper3`, BibTeX key `Cooray_2026b`.
 
-See [CITATION.bib](https://github.com/suchethac/tengri/blob/main/CITATION.bib)
-for the entries, or call `tengri.paper_citation()`.
+ See
+[CITATION.bib](https://github.com/suchethac/tengri/blob/main/CITATION.bib)
+for the entries as shipped, or call `tengri.paper_citation()`.
 
 ## Acknowledgements
 
-Tengri is built on a long stack of open-source astronomy and Bayesian inference projects. We are grateful to the authors and maintainers of each one.
+Tengri is built on a long stack of open-source astronomy and Bayesian inference projects. We are grateful to the authors and maintainers of each one: their work shapes what tengri can do, and tengri brings it together in one place.
 
 Everything below is registered in
-[`src/tengri/citations/references.bib`](https://github.com/suchethac/tengri/blob/main/src/tengri/citations/references.bib).
-`tengri.cite("dsps")` returns the same record this page quotes. The references are grouped by the role they play in the forward model.
+[`src/tengri/citations/references.bib`](https://github.com/suchethac/tengri/blob/main/src/tengri/citations/references.bib),
+the single source of truth. `tengri.cite("dsps")` returns the same record this page quotes, and a CI guard fails the build when an entry in that file has no acknowledgement here. Papers are grouped by the role they play in
+the forward model, and listed oldest first within each group.
 
 ### Framework and inference
 
@@ -146,8 +148,9 @@ Everything below is registered in
 
 ### Cosmology
 
-- Massive-neutrino energy-density fitting formula (eq. 26), used in the
-  `PLANCK18` cosmology. Komatsu
+- Massive-neutrino energy-density fitting formula (eq. 26), used in
+  `CosmoParams`' radiation-inclusive E(z) so `PLANCK18` matches
+  `astropy.cosmology.Planck18`'s luminosity distance and age(z). Komatsu
   et al. (2011), [arXiv:1001.4538](https://arxiv.org/abs/1001.4538).
 
 ### Initial mass functions
@@ -194,7 +197,8 @@ Everything below is registered in
 - [Cue](https://github.com/yi-jia-li/cue): neural emulator for nebular
   emission lines. Li et al. (2025),
   [arXiv:2405.04598](https://arxiv.org/abs/2405.04598).
-- Galactic H-alpha background implies pervasive diffuse ionized gas. Reynolds (1984),
+- Galactic H-alpha background implies pervasive diffuse ionized gas (DIG
+  mixing motivation). Reynolds (1984),
   [doi:10.1086/162190](https://doi.org/10.1086/162190).
 - [Synthesizer](https://github.com/synthesizer-project/synthesizer): synthetic observables package, source of the Cloudy AGN NLR/BLR grids and much nebular and SSP machinery. Lovell et al. (2025),
   [doi:10.33232/001c.145766](https://doi.org/10.33232/001c.145766); and the
@@ -308,7 +312,7 @@ Everything below is registered in
 - AGNSED: accretion disc with warm and hot Comptonization. Kubota & Done
   (2018), [arXiv:1804.00171](https://arxiv.org/abs/1804.00171).
 - Mid-IR--X-ray luminosity correlation behind the AGNfitter-rX informative
-  AGN priors. Stern (2015),
+  AGN priors (`agn_priors.py`). Stern (2015),
   [arXiv:1506.00162](https://arxiv.org/abs/1506.00162).
 - QSOgen: composite-quasar SED for BLR emission. Temple, Hewett & Banerji
   (2021),
@@ -340,7 +344,9 @@ Everything below is registered in
 - Joint redshift and stellar-mass IR-radio correlation at 150 MHz,
   ``mccheyne2022``. McCheyne et al. (2022),
   [doi:10.1051/0004-6361/202141307](https://doi.org/10.1051/0004-6361/202141307).
-- Total-infrared SFR calibration. Kennicutt (1998),
+- Total-infrared SFR calibration cited for comparison in ``sfr_from_lir``'s
+  docstring (tengri's own default calibration is Murphy et al. 2011).
+  Kennicutt (1998),
   [doi:10.1146/annurev.astro.36.1.189](https://doi.org/10.1146/annurev.astro.36.1.189).
 - Non-thermal (synchrotron) spectral index adopted by
   ``radio_sfr_bell2003_split``. Baan (2006),
@@ -391,9 +397,10 @@ Everything below is registered in
 
 ### Comparison and reproduction
 
-The reproduction studies configure the public dict API to match each of
-these codes over the models they share. They are not ports, and residual
-differences are expected.
+Tengri implements a superset of the union of the physics these codes
+cover, so the reproduction studies configure the public dict API to mimic
+each of them to the extent the models overlap. They are not ports, and
+residual differences are expected.
 
 - [BAGPIPES](https://github.com/ACCarnall/bagpipes): reference SED fitting
   framework. Carnall et al. (2018),
