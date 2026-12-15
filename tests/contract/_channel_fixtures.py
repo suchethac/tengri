@@ -85,7 +85,12 @@ def _parameters(noise: str | None) -> Parameters:
     elif noise == "floor":
         extra = {"noise_frac_cal": Uniform(0.0, 0.3)}
     return Parameters(
-        redshift=0.1, sfh_dpl_alpha=Uniform(0.5, 4.0), sfh_dpl_beta=Uniform(0.3, 3.0), **extra
+        redshift=0.1,
+        sfh_dpl_alpha=Uniform(0.5, 4.0),
+        sfh_dpl_beta=Uniform(0.3, 3.0),
+        # Stated, not the registry default: the golden values sit at this prior's draw.
+        sfh_dpl_log_total_mass=Uniform(7.0, 12.5, default=10.0),
+        **extra,
     )
 
 
