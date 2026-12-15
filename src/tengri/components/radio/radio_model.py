@@ -129,8 +129,7 @@ class RadioPowerLawSEDComponent(SEDModelComponent):
     """SEDComponent for radio synchrotron (power-law) + thermal emission.
 
     Computes radio continuum from star-formation rate (via FIR-radio
-    correlation) and AGN luminosity. Single power-law model (double
-    power-law with aging is a follow-up).
+    correlation) and AGN luminosity. Single power-law model.
 
     Free parameters (7):
 

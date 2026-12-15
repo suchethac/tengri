@@ -23,10 +23,7 @@ setup_style()
 warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
 jax.config.update("jax_enable_x64", True)
 
-# Build model with multiple free parameters (DPL SFH, two-component dust) at a
-# free redshift. Nebular is held fixed: every Cue parameter carries a Fixed
-# registry default, so a FREE request on a Cue parameter frees none of them.
-# The gradient check therefore runs with nebular pinned.
+# Star-forming model (DPL SFH, two-component dust) at a free redshift; nebular emission fixed.
 ssp = tengri.load_ssp("fsps_prsc_miles_chabrier")
 obs = tengri.Observation(
     photometry=tengri.Photometry.from_names(["sdss_u", "sdss_g", "sdss_r", "sdss_i"]),
@@ -43,11 +40,7 @@ model = tengri.SEDModel.build(
     },
     dust_emission={"type": "dale2014", "all_params": tengri.Fixed(tengri.DEFAULT)},
     neb={"type": "cue", "all_params": tengri.Fixed(tengri.DEFAULT)},
-    # ``met_logzsol`` is perturbed below (line ~60) to build an off-target
-    # ``p_ref``, so it must be free. A params-dict key the spec declared Fixed
-    # is refused, and an omitted ``met=`` group defaults every metallicity
-    # parameter to ``Fixed(DEFAULT)``. Bounds match the
-    # clip range the perturbation already uses.
+    # met_logzsol is free so the off-target reference point can perturb it.
     met={"logzsol": tengri.Uniform(-2.0, 0.2)},
     redshift=tengri.FREE,
 )

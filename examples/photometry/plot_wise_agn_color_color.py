@@ -120,7 +120,7 @@ for i in range(n_sf):
         redshift=tengri.Fixed(z_gal),
     )
 
-    # Sample free parameters (just sfh_dpl_peak_lbt_gyr if it's free; here all fixed)
+    # Sample parameters from the spec.
     p = dict(model.spec.sample(keys_sf[i]))
 
     # Predict observed-frame photometry
@@ -128,14 +128,11 @@ for i in range(n_sf):
     # shape: (3,) for W1, W2, W3 in erg/s/cm^2/Hz
 
     # Convert to Vega magnitudes
-    # F_nu_to_vega_mag expects single filter name; call three times
     w1_flux = np.asarray(phot[0])
     w2_flux = np.asarray(phot[1])
     w3_flux = np.asarray(phot[2])
 
     # Vega zeropoint magnitudes (WISE system)
-    # These are standard WISE Vega magnitudes;
-    # flux → mag via F_ν comparison to Vega zeropoints
     vega_f0_w1 = 309.540e-23  # erg/s/cm^2/Hz (WISE W1 Vega zeropoint)
     vega_f0_w2 = 171.787e-23  # erg/s/cm^2/Hz (WISE W2 Vega zeropoint)
     vega_f0_w3 = 31.674e-23  # erg/s/cm^2/Hz (WISE W3 Vega zeropoint)

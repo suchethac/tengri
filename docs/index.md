@@ -9,7 +9,7 @@
 
 Tengri is a panchromatic galaxy SED inference library in JAX. One forward model covers stellar populations, dust, nebular emission, AGN, and IGM, from X-rays to radio. Inference backends plug in as registrations: optimizers from `optax`, samplers from `BlackJAX`, variational inference from `NIFTy.re`. Gradients are exact.
 
-Pre-1.0, developed as a community effort, with the public API still moving in places. The repository will move to the `tengri-project` GitHub organization shortly.
+Pre-1.0: the public API is still moving in places.
 
 ---
 
@@ -69,7 +69,7 @@ tengri.search("torus")      # full-text across the registry
 tengri.doctor()             # install + JAX backend + SSP files
 ```
 
-Available from the CLI: `python -m tengri summary`. Nothing updates by hand: a model registered through `@register_agn_model` shows up in the registries without a documentation edit.
+Available from the CLI: `python -m tengri summary`.
 
 ## Citation
 
@@ -85,15 +85,11 @@ While Paper I is in preparation, cite tengri as:
 > High-Dimensional Bayesian Inference from Galaxy Spectral Energy
 > Distributions*, in prep. (2026).
 
-## How this was built
-
-Built in close collaboration between a human author and AI agents. Components are verified against established codes; the development trail is kept open in the repository.
-
 ## Get involved
 
 Contributors at every level are welcome. If a science case you care about is not yet supported (a new emission mechanism, an observation mode, a sampler from a paper you read last week), that is the conversation we want to have.
 
-Contribute via the issue tracker at [github.com/suchethac/tengri](https://github.com/suchethac/tengri), or write [astro.tengri@gmail.com](mailto:astro.tengri@gmail.com) for anything that does not fit in an issue (collaborations, the org move, joining the project).
+Contribute via the issue tracker at [github.com/suchethac/tengri](https://github.com/suchethac/tengri), or write to [astro.tengri@gmail.com](mailto:astro.tengri@gmail.com) for anything that does not fit in an issue (collaborations, joining the project).
 
 ## License
 

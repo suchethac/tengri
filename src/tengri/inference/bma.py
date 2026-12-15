@@ -54,15 +54,11 @@ def bma_weights(
 
     Notes
     -----
-    The softmax is computed using the log-sum-exp trick with max-shifting
-    for numerical stability:
+    The softmax uses max-shifting for numerical stability:
 
     .. code-block:: python
 
         w_i = exp(log_evidence_i - max(log_evidence)) / sum_j(...)
-
-    This prevents overflow/underflow when evidence values are large or
-    small in absolute magnitude.
 
     Examples
     --------
@@ -165,8 +161,7 @@ def bma_resample(
     Notes
     -----
     **Intersection semantics**: For structurally different models, only
-    parameters present in all chains are pooled. This is the operation
-    the CANDELS notebook requires for model comparison.
+    parameters present in all chains are pooled.
 
     **Sampling procedure**:
 

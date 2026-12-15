@@ -75,8 +75,7 @@ def generate_mock(model, params, key=None, snr=20.0, noise=None):
     noise : array_like, optional
         Observed 1-sigma uncertainties [erg/s/cm²/Hz] to draw each band from
         (CIGALE's ``mock_flag`` (Boquien et al. 2019, A&A 622, A103):
-        ``flux_obs ~ N(flux_true, |observed error|)``, pcigale
-        ``managers/observations.py`` ``generate_mock``). Must have the shape
+        ``flux_obs ~ N(flux_true, |observed error|)``). Must have the shape
         of the predicted photometry: ``(n_bands,)`` for a single parameter set,
         ``(n_batch, n_bands)`` for batched parameters; scalars are refused.
         The absolute value is taken. CIGALE draws its mock from the errors

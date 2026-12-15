@@ -1135,7 +1135,7 @@ def tutorial(name: str | None = None, *, run: bool = False) -> None:
 
     Topics
     ------
-    first_fit            Mock galaxy → posterior in 30 s
+    first_fit            Mock galaxy → posterior
     register_a_model     Add a new AGN/dust/SFH alternative (live)
     register_a_component Protocol-conforming SEDComponent (live)
     swap_inference       Same model, three samplers

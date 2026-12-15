@@ -8,8 +8,7 @@ enters via the observation (wavelength shift, distance dimming, IGM
 attenuation). This diagnostic verifies that :meth:`Prediction.rest_sed` returns
 bit-identical SEDs across a range of redshifts for identical intrinsic
 parameters. Age-of-the-Universe constraints at high-z may truncate the SFH
-legitimately, producing smooth variation; any non-smooth jump signals a
-coupling bug.
+legitimately, producing smooth variation; any non-smooth jump would be an error.
 """
 
 import warnings

@@ -8,10 +8,7 @@ cd tengri
 pip install -e ".[all]"
 ```
 
-This installs the package in editable mode with all optional dependencies
-needed for fitting workflows and reproducible results. For development,
-use `.[dev]` instead. Editable installs are recommended for any work that
-touches the forward model.
+This installs the package in editable mode with the optional dependencies needed for fitting workflows. For development, use `.[dev]` instead.
 
 ## Optional extras
 
@@ -21,10 +18,10 @@ touches the forward model.
 | `[optax]` | optax | MAP optimization |
 | `[grain-dust]` | dust-extinction | Grain-model dust attenuation laws (wd01, d03, hd23) |
 | `[filters]` | astroquery | Downloading filter curves from SVO Filter Profile Service |
-| `[gpu]`  | jax with CUDA wheels | NVIDIA GPU fits |
+| `[gpu]` | jax with CUDA wheels | NVIDIA GPU fits |
 | `[mps]` | jax-mps | Apple Silicon GPU, float32 only, in its own environment (experimental; see the Apple MPS notebook) |
-| `[all]`  | nuts, optax, grain-dust, filters | recommended for new users; does not include GPU backends |
-| `[dev]`  | pytest, ruff, jupytext, and testing backends | development |
+| `[all]` | nuts, optax, grain-dust, filters | recommended for new users; does not include GPU backends |
+| `[dev]` | pytest, ruff, jupytext, and testing backends | development |
 
 ```bash
 pip install -e ".[all]"
@@ -39,23 +36,21 @@ pip install -e ".[all]"
 - Matplotlib ≥ 3.7
 - h5py ≥ 3.0
 - NIFTy ≥ 8.5 with the `re` extra
-- filelock ≥ 3.0 (required for persistent JAX cache)
+- filelock ≥ 3.0
 
 ## JAX backends
 
-**CPU.** Default. No extra setup; reliable across operating systems.
+**CPU.** The default. No extra setup, and it works on all major operating systems.
 
-**CUDA (NVIDIA GPU).** Install with the `[gpu]` extra and then follow
-[JAX's CUDA notes](https://jax.readthedocs.io/en/latest/installation.html#gpu-support)
-to match the driver and CUDA versions on the host.
+**CUDA (NVIDIA GPU).** Install with the `[gpu]` extra, then follow [JAX's CUDA notes](https://jax.readthedocs.io/en/latest/installation.html#gpu-support) to match the driver and CUDA versions on your host.
 
-**Apple Silicon:** Apple's own `jax-metal` (0.1.1, 2024-10) is not viable with this JAX version. The supported path is the community `jax-mps` plugin (MLX-backed, float32 only). See `notebooks/apple_mps.py` for setup and `bench/scripts/benchmark_float32_mps_parity.py` for the float32 accuracy check. Set `JAX_PLATFORMS=cpu` for any fit you intend to trust without it.
+**Apple Silicon.** Use the community `jax-mps` plugin, in its own environment. It runs in float32 only. See `notebooks/apple_mps.py` for setup. Use `JAX_PLATFORMS=cpu` for any fit you need to trust.
 
-On every backend, `import tengri` enables 64-bit precision globally (`jax_enable_x64`), with float64 as the reference. Pure float32 is supported end-to-end: set `JAX_ENABLE_X64=0` before Python starts (not after `import tengri`), and the forward model, emission-line channel, and default photometry plus line fit reproduce the float64 optimum to ~1e-5 on CPU and CUDA, achieving 2x the galaxies per GiB. Quantities that overflow float32 (e.g., `4 pi d_L^2` at ~1e57 cm^2 at any redshift, erg/s luminosities) are carried as log10 offsets internally. This is why linear line and X-ray luminosity properties are in `Lsun` and the ionizing rate is `log_q_h` only. `import tengri` also raises the default matmul precision to `"highest"`, ensuring float32 matmuls never lower to TF32 on Ampere+ GPUs. Details and measurements are in `docs/dev/float32-tier-b-boundary.md`.
+**Precision.** On every backend, `import tengri` enables 64-bit precision (`jax_enable_x64`), which is the reference. Pure float32 is supported end to end: set `JAX_ENABLE_X64=0` before Python starts, not after `import tengri`. The forward model, the emission-line channel, and the default photometry plus line fit then reproduce the float64 optimum to about 1e-5 on CPU and CUDA. The ionizing rate is available only as `log_q_h`. `import tengri` also sets the matmul precision to `"highest"`, so float32 matmuls do not use TF32 on Ampere and later GPUs.
 
 ## SSP grids
 
-Tengri needs a pre-computed Simple Stellar Population grid in DSPS HDF5 format. The default is `mist_c3k_hr_chabrier_wNE`: FSPS with MIST isochrones and the C3K HR library (Chabrier IMF), with nebular emission included. The Padova grids (PARSEC, PADOVA) are still available by name, but they give old populations almost no far-UV, so they are not the default. It is the grid the quickstart notebook uses.
+Tengri needs a pre-computed Simple Stellar Population grid in DSPS HDF5 format. The default is `mist_c3k_hr_chabrier_wNE`: FSPS with MIST isochrones and the C3K HR library (Chabrier IMF), with nebular emission included. The Padova grids (PARSEC, PADOVA) are available by name, but old populations in them have almost no far-UV, so they are not the default. The quickstart notebook uses the default.
 
 ```python
 import tengri
@@ -71,37 +66,28 @@ bash scripts/setup_ssp.sh
 wget https://halos.as.arizona.edu/suchethacooray/ssp-spectra/fsps_prsc_miles_chabrier.h5 -P data/
 ```
 
-The full catalog of pre-formatted grids (BC03, BPASS, FSPS,
-ProGeny) lives at the
-[public mirror](https://halos.as.arizona.edu/suchethacooray/ssp-spectra/).
-Use `tengri.list_known_ssps()` to list the hosted SSP grids.
+The full catalog of pre-formatted grids (BC03, BPASS, FSPS, ProGeny) is at the [public mirror](https://halos.as.arizona.edu/suchethacooray/ssp-spectra/). `tengri.list_known_ssps()` lists the hosted grids.
 
 ## Verify your install
-
-```bash
-pytest tests/components/sps/test_alpha_fe.py \
-       tests/components/stellar/test_stellar_skeleton.py -q --no-header
-```
-
-The same two-file selection runs as the smoke gate on every PR. If it
-passes, `import tengri` and the SSP-loading path are healthy.
 
 ```python
 import tengri
 tengri.doctor()        # install + JAX backend + SSP files
 ```
 
+From the shell: `python -m tengri doctor`.
+
 ## Persistent JAX cache
 
-`import tengri` enables a persistent on-disk JAX compile cache at `~/.cache/tengri_jax_cache`, allowing notebook restarts, slurm tasks, and benchmark worker subprocesses to skip the expensive first compile. After upgrading JAX, wipe stale entries:
+`import tengri` enables an on-disk JAX compile cache at `~/.cache/tengri_jax_cache`, so notebook restarts and cluster jobs skip most of the first compile. After upgrading JAX, clear it:
 
 ```python
 import tengri; tengri.clear_cache()
 ```
 
-A sibling cache at `~/.cache/tengri_precomp` persists the photometry redshift table that free-redshift models precompute at build time, so the first `SEDModel.build` of a given SSP plus filter set pays the cost once, and subsequent builds (in any session) take seconds.
+The photometry redshift table for free-redshift models is cached in `~/.cache/tengri_precomp`, so later `SEDModel.build` calls with the same SSP and filters are fast.
 
-Override the location or disable via env:
+Change the locations, or turn either cache off, with environment variables:
 
 ```bash
 export TENGRI_JAX_CACHE_DIR=/scratch/$USER/jax_cache

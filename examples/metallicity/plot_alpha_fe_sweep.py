@@ -32,11 +32,8 @@ from tengri.utils.physics_constants import LOG10_ZSUN
 setup_style()
 warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
 
-# A [alpha/Fe] axis exists only on an alpha-enhanced (4-D) grid, and every
-# shipped 3-D grid refuses a non-zero met_alpha_fe. This synthetic grid stands
-# in for one: a Mg b-like absorption trough that deepens with [alpha/Fe], on the
-# five [alpha/Fe] nodes of the hosted _afe grids. It is for illustration, not a
-# stellar population model.
+# Synthetic [alpha/Fe] grid for illustration: a Mg b-like trough that deepens with [alpha/Fe].
+# It is not a stellar population model.
 ALPHA_NODES = np.array([-0.2, 0.0, 0.2, 0.4, 0.6])
 wave = jnp.linspace(3000.0, 10000.0, 600)
 ages = jnp.linspace(-1.0, 1.14, 40)
@@ -74,10 +71,7 @@ model = tengri.SEDModel.build(
         "tau_bc": 0.0,
         "tau_diff": 0.1,
     },
-    # ``met_alpha_fe`` is swept below, so it must be free. A params-dict key the
-    # spec declared Fixed is refused. An undeclared ``met=`` group defaults the
-    # whole group to ``Fixed(DEFAULT)``.
-    # Bounds exactly cover the sweep and match the grid-supported range.
+    # met_alpha_fe is swept below, so it is declared free. Bounds cover the grid-supported range.
     met={"alpha_fe": tengri.Uniform(-0.2, 0.6)},
     redshift=tengri.Fixed(0.05),
 )

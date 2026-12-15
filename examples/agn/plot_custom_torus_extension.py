@@ -86,9 +86,7 @@ def demo_graybody_torus(
     return L_nu
 
 
-# Negligible host SFH: total mass ~1e-10 Msun, completely subdominant
-# to the AGN luminosity below. ``log_sfr`` was the legacy kwarg; current
-# ``const`` SFH parametrizes by total mass over [start_gyr, end_gyr].
+# Negligible host: total mass ~1e-10 Msun, far below the AGN luminosity.
 SFH = {"type": "const", "all_params": tengri.Fixed(tengri.DEFAULT), "log_total_mass": -10.0}
 DUST = {
     "law": "power_law",

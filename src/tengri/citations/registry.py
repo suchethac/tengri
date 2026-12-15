@@ -108,7 +108,7 @@ def cite(thing) -> Citation | None:
     Polymorphic on the argument:
 
     * ``cite(key: str)``: look up a single bibliography entry and
-      return the :class:`Citation` (existing behavior).  Raises
+      return the :class:`Citation`.  Raises
       ``KeyError`` if the key isn't registered.
     * ``cite(parameters | sed_model | posterior)``: print the table
       of every component the object is configured to use plus the

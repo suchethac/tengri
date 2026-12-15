@@ -212,8 +212,8 @@ def register_filter(
         Unit of *wave_aa*: ``"AA"`` (``"angstrom"`` is equivalent), ``"nm"``,
         ``"um"`` (``"micron"`` is equivalent), a frequency (``"Hz"``, ``"kHz"``,
         ``"MHz"``, ``"GHz"``) or an energy (``"eV"``, ``"keV"``). Matching is
-        case-insensitive. The array is converted to Angstrom here, once, at the
-        boundary, and reordered so wavelength increases with *trans* kept aligned.
+        case-insensitive. The array is converted to Angstrom and reordered so
+        wavelength increases with *trans* kept aligned.
         ``None`` (default) means no unit was stated, which is read as Angstrom.
         Pass ``"AA"`` explicitly to state Angstrom.
 
@@ -236,7 +236,7 @@ def register_filter(
     UserWarning
         If the unit was Angstrom or not stated and the range lies wholly in
         100-1340 Å, which is most likely nanometers. A stated nm or um unit is never
-        warned, because the unit is no longer in doubt.
+        warned, because the unit is stated.
     UserWarning
         If no unit was stated and the range lies wholly in 0.1-100 Å, which may be
         keV. Pass ``wave_unit="keV"`` if so.
@@ -249,9 +249,7 @@ def register_filter(
     gate: the default behavior keeps user registrations from silently hiding
     critical built-in data.
 
-    **Immutability**: The returned :class:`FilterCurve` is immutable. The
-    wavelength and transmission are stored as JAX arrays; the registry does
-    not hand out mutable references to internal state.
+    **Immutability**: The returned :class:`FilterCurve` is immutable.
 
     Examples
     --------
@@ -411,9 +409,9 @@ def list_registered_filters() -> _RegistryTable:
 
     Returns
     -------
-    _RegistryTable
+    table
         One row per registered filter, with columns ``name``, ``kind``
-        (always ``"user_registered"``), ``facility`` (always ``"User"``,
+        (always ``"user_registered"``), ``facility`` (always ``"User"``),
         and ``svo_id`` (always ``"user_registered"``).
 
     Examples
@@ -508,7 +506,7 @@ def load_filter_from_dsps_transmission_curve(
         Filter name. If ``None``, uses ``"dsps_filter"``. Default: ``None``.
     wave_unit : str, optional
         Unit of ``dsps_curve.wave`` [AA | angstrom | nm | um | micron, case-insensitive].
-        Converted to Angstrom once, here. Default: ``"AA"``.
+        Converted to Angstrom. Default: ``"AA"``.
 
     Returns
     -------
@@ -576,8 +574,7 @@ def load_filter_from_dsps_file(
     """Load a DSPS transmission curve from an HDF5 file.
 
     Opens a DSPS-format filter file and converts it to a :class:`FilterCurve`.
-    Uses lazy import so DSPS is not a hard requirement unless this function
-    is called.
+    DSPS is needed only when this function is called.
 
     Parameters
     ----------

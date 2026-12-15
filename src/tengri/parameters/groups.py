@@ -1184,17 +1184,11 @@ def parse_groups(**kwargs) -> Parameters:
         Model configuration. Keys are group names (sfh, dust_attenuation,
         dust_emission, neb, igm, radio, xray, agn) or top-level settings
         (redshift, apply_igm, n_grid).
-    _allow_empty_wildcard : bool, optional
-        Private. When True, an ``all_params: FREE`` that frees nothing is
-        permitted instead of raising :class:`~tengri.config.exceptions.ParameterError`.
-        Reserved for introspection callers (:func:`~tengri.recipe_parameters`)
-        that read ``all_params`` and do not care whether a parameter is free.
-        Never set this when building a model to fit.
     ssp_data : SSPData, optional
         The SSP the model is built against. When ``neb={'type': 'cloudy'}``
         names no explicit ``grid``, its ``source`` isochrone tag
         (``"mist"``/``"prsc"``/``"pdva"``/``"bpss"``) is preferred when
-        auto-resolving the packaged ``cloudy_grid_<tag>.h5`` (#2426). Passed
+        auto-resolving the packaged ``cloudy_grid_<tag>.h5``. Passed
         automatically by :meth:`~tengri.forward.sed_model.SEDModel.build`.
 
     Returns
@@ -1206,14 +1200,14 @@ def parse_groups(**kwargs) -> Parameters:
     ------
     ValueError
         If an unknown group key, unknown type value, or unknown parameter
-        name is provided. Also raised if both deprecated 'lines' and new
+        name is provided. Also raised if both deprecated 'lines' and
         'nlr'/'blr' sub-blocks are provided under 'agn'.
 
     Notes
     -----
     **JIT-compatible**: no; this is a pure Python translator.
 
-    **AGN blocks**: The new composable AGN grammar supports independent
+    **AGN blocks**: The composable AGN grammar supports independent
     ``nlr`` (narrow-line region) and ``blr`` (broad-line region) sub-blocks
     under the ``agn`` group. The deprecated ``lines`` sub-block is expanded
     to an (nlr, blr) pair with a ``DeprecationWarning``.

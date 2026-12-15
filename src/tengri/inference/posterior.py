@@ -335,9 +335,9 @@ class Posterior:
     ----------
     samples : dict or None
         Posterior samples in physical parameter space (optional, set by inference).
-        Free parameters only (#2296); Fixed values are on :attr:`fixed_values`.
+        Free parameters only; Fixed values are on :attr:`fixed_values`.
     params : dict
-        Best-fit or posterior mean parameters. Free parameters only (#2296);
+        Best-fit or posterior mean parameters. Free parameters only;
         Fixed values are on :attr:`fixed_values`, not merged into this dict.
     method : str
         Inference method name (e.g., ``"vi"``, ``"mcmc_nuts"``, ``"map"``).
@@ -363,7 +363,7 @@ class Posterior:
         Rest-frame vacuum wavelengths [Angstrom].
     _free_names : tuple of str, optional
         Names of the parameters the sampler moved, for a posterior with no
-        ``_model``. Restored by :meth:`load` from the file :meth:`save` wrote.
+        forward model. Restored by :meth:`load` from the file :meth:`save` wrote.
 
     Returns
     -------
@@ -376,13 +376,13 @@ class Posterior:
         Posterior samples in physical parameter space. Each value has shape
         (n_samples, ...). Keys are parameter names (e.g., ``"stellar_mass"``,
         ``"age_gyr"``, ``"psd_xi"``). ``None`` for point estimates (MAP, Laplace,
-        Pathfinder). Free parameters only (#2296): a key the spec declared
+        Pathfinder). Free parameters only: a key the spec declared
         ``Fixed`` never appears here, see :attr:`fixed_values`.
 
     params : dict
         Best-fit (MAP for point estimation) or posterior mean parameters in
         physical space. Same keys as ``samples`` (without ``"psd_xi"`` latent
-        field). Free parameters only (#2296): safe to feed straight back into
+        field). Free parameters only: safe to feed straight back into
         ``model.predict(posterior.params)`` on the SAME model, which fills
         Fixed values in internally.
 
@@ -456,7 +456,7 @@ class Posterior:
 
     **Resampling and refinement**: Use ``resample()`` to draw new samples from
     the posterior, and ``refine()`` to improve results by running additional
-    inference iterations (requires ``_fitter``).
+    inference iterations (requires a fitter, attached by ``Fitter.run()``).
 
     See Also
     --------
@@ -624,26 +624,20 @@ class Posterior:
         """Parameters the sampler moved, or ``None`` when the posterior has no model.
 
         ``samples`` holds every parameter the forward model consumes: the
-        ``Fixed`` ones ride along as constant arrays (``Fitter._to_physical``
-        broadcasts each pinned value across the draws), so a zero-variance
+        ``Fixed`` ones ride along as constant arrays, so a zero-variance
         column is evidence of a dead sampler only when it belongs to a *free*
         parameter. The model's spec is the record of which names were free; a
-        hand-built posterior without ``_model`` cannot tell and gets ``None``
-        (#2087).
+        hand-built posterior without a model cannot tell and gets ``None``.
 
-        ``spec.free_params`` excludes the stochastic-SFH field latent by
-        design: it rides under the sampler's key ``psd_xi`` (republished as
-        ``sfh_field_xi`` by ``Fitter._to_physical``), not as a named
-        distribution (see ``Parameters.n_latent``). A frozen field is exactly
-        as dead as a frozen named parameter, so when the spec is stochastic
-        and ``psd_xi`` is present in ``samples``, it is appended here too.
+        The stochastic-SFH field latent is stored under the key ``psd_xi``
+        rather than as a named parameter. A frozen field is exactly as dead as
+        a frozen named parameter, so when the spec is stochastic and ``psd_xi``
+        is present in ``samples``, it is appended here too.
 
         A posterior loaded from disk has no model, but :meth:`save` writes the
-        names into the file and :meth:`load` restores them into
-        ``_free_names``, so a reloaded real fit judges the same columns the
-        live one did instead of re-creating the #2087 false positive. A file
-        written before that attribute existed carries no names and still
-        loads, with every column checked as before.
+        names into the file and :meth:`load` restores them, so a reloaded fit
+        judges the same columns the live one did. A file written without names
+        still loads, with every column checked.
         """
         if self._model is None:
             return self._free_names
@@ -655,34 +649,22 @@ class Posterior:
 
     @property
     def fixed_values(self) -> dict:
-        """Fixed parameter values actually used by this fit (#2296).
+        """Fixed parameter values actually used by this fit.
 
         Returns a dict of parameter name → pinned value for every parameter
         the spec declared Fixed. Use this for display/diagnostics; ``params``
         and ``samples`` carry free parameters only and are safe to feed back
         into ``model.predict(...)``.
 
-        When this posterior carries a ``_fitter`` back-reference (set by
-        ``model.fit(...)`` / ``fitter.run(...)``), the values come from
-        ``fitter._fixed_values`` -- the spec's declared values merged with
-        any ``Fitter(params_override=...)`` re-pin (#1329), which is the
-        sanctioned way to fit at a *different* Fixed value for one fit.
-        Reading straight off ``self._model.spec`` instead would silently
-        report the spec's original value even when the fit actually ran at
-        the override. Falls back to the spec when there is no fitter
-        (a hand-built ``Posterior``).
+        When the fit was made with ``Fitter(params_override=...)``, the values
+        are the overridden ones, the sanctioned way to fit at a *different*
+        Fixed value for one fit. Otherwise they are the values the spec
+        declared.
 
-        **Under ``profile_mass``** (#2296): ``fitter.spec`` is the WORKING
-        spec, which pins the mass parameter Fixed at an analytic placeholder
-        -- an internal re-pin, not something the user's own model
-        (``self._model.spec``) declared Fixed at all (the mass is free
-        there). ``finalize_profile_mass`` writes the real, analytically
-        profiled mass into ``params``/``samples``, so without filtering, the
-        same parameter would appear in BOTH ``params`` (the real value) and
-        ``fixed_values`` (the stale placeholder) -- and worse, a caller
-        checking ``name in posterior.fixed_values`` to decide "is this
-        Fixed on the user's model" would get the wrong answer. Keep only the
-        names that are actually Fixed on ``self._model.spec``.
+        Under ``profile_mass`` the mass parameter is free on your model, so it
+        never appears here: the profiled mass is in ``params`` and ``samples``.
+        ``name in posterior.fixed_values`` is therefore true exactly for the
+        parameters your model declared Fixed.
 
         Returns
         -------
@@ -1170,29 +1152,23 @@ class Posterior:
 
         Decomposes the model prediction into stellar (attenuated /
         intrinsic) + nebular + shock + dust IR + AGN + radio + X-ray
-        for every posterior sample (or the MAP point estimate) by
-        running the orchestrator pipeline per draw and reading the
-        per-component SED arrays each adapter publishes into
-        ``state.derived``.
+        for every posterior sample (or the MAP point estimate).
 
         Parameters
         ----------
         wavelength : array_like, optional
-            Ignored, kept for backwards compatibility. The orchestrator
-            uses the model's SSP wavelength grid; pass-through to a
-            different grid is no longer supported here. Interpolate the
-            returned arrays externally if a different grid is needed.
+            Ignored. The model's SSP wavelength grid is used; interpolate the
+            returned arrays if a different grid is needed.
 
         Returns
         -------
         dict
-            Keys: ``wavelength`` plus the entries of
-            :attr:`Posterior._COMPONENT_KEYS` (``sed_total``,
+            Keys: ``wavelength``, ``sed_total``,
             ``sed_attenuated``, ``sed_intrinsic``, ``sed_nebular``,
             ``sed_shock``, ``sed_dust_ir``, ``sed_agn``, ``sed_agn_disc``,
             ``sed_agn_torus``, ``sed_agn_lines`` (nlr+blr+feii),
             ``sed_agn_lines_attenuated``, ``sed_agn_polar``, ``sed_radio``,
-            ``sed_xray``). The ``sed_agn_*`` sub-block keys are zeros for a
+            ``sed_xray``. The ``sed_agn_*`` sub-block keys are zeros for a
             non-composable (monolithic) AGN model or no AGN component at all.
             Each component array has shape ``(n_wave,)`` for MAP and
             ``(n_samples, n_wave)`` for sampling.
@@ -1200,21 +1176,13 @@ class Posterior:
         Raises
         ------
         ValueError
-            If no ``_model`` is attached.
+            If no forward model is attached.
 
         Notes
         -----
-        Reads the orchestrator's per-component publications:
-        ``sed_dust_attenuated`` (stellar post-attenuation),
-        ``sed_dust_ir``, ``sed_nebular``, ``sed_shock``, ``sed_agn``,
-        ``sed_radio``, ``sed_xray``, each adapter publishes its own
-        contribution into ``state.derived``. ``sed_total`` is the
-        accumulated ``state.sed_intrinsic`` after the chain runs;
-        ``sed_intrinsic`` (stellar pre-attenuation) is reconstructed
-        from the published ``lnu_age`` cube via ``sum(lnu_age, axis=0)``.
-
-        For Posterior draws the orchestrator pass runs once per sample, compiled
-        in chunks of ``_DRAW_CHUNK`` draws (bounded peak memory).
+        ``sed_attenuated`` is the stellar SED after dust attenuation and
+        ``sed_intrinsic`` the stellar SED before it. ``sed_total`` is the total
+        model SED after all components are applied.
 
         Examples
         --------
@@ -1379,13 +1347,12 @@ class Posterior:
         ------
         ValueError
             If ``eline_fluxes`` / ``eline_wavelengths`` are unavailable, or if
-            no ``_model`` is attached to compute the continuum.
+            no forward model is attached to compute the continuum.
 
         Notes
         -----
         The continuum is estimated locally per line from the model-predicted
-        rest-frame SED, *not* from a precomputed continuum-only grid. The
-        sideband choice therefore must avoid contamination from neighboring
+        rest-frame SED. The sideband choice therefore must avoid contamination from neighboring
         emission lines; defaults are tuned for optical BPT lines.
 
         Examples
@@ -1482,8 +1449,7 @@ class Posterior:
 
         Notes
         -----
-        Costs one dense Hessian of the log-posterior, i.e. :math:`O(D)` gradient
-        evaluations. Not JIT-compatible; call it on a finished fit.
+        Not JIT-compatible; call it on a finished fit.
 
         Examples
         --------
@@ -1553,11 +1519,10 @@ class Posterior:
         print(self.summary_table())
 
     def summary_str(self) -> str:
-        """Return the summary as a string (parity with Parameters.summary_str).
+        """Return the summary as a string.
 
-        Same content as :meth:`summary_table`, alias for naming consistency
-        across the discovery API (``tengri.Parameters.summary_str`` returns
-        the same kind of string).
+        Same content as :meth:`summary_table`. ``tengri.Parameters.summary_str``
+        returns the same kind of string.
         """
         return self.summary_table()
 
@@ -1723,7 +1688,6 @@ class Posterior:
 
         Notes
         -----
-        Uses FFT for O(N log N) efficiency instead of naive O(N * max_lag).
         Normalized so that ACF[0] = 1 and ACF[k] ∈ [-1, 1].
         Parameters with zero variance (fixed parameters) return zero ACF.
 
@@ -1907,7 +1871,7 @@ class Posterior:
         Raises
         ------
         ValueError
-            If no ``_model`` is attached.
+            If no forward model is attached.
 
         Notes
         -----
@@ -2114,12 +2078,10 @@ class Posterior:
     ):
         r"""Photometry for every posterior draw, the arrays an SED plot needs.
 
-        Contract §3, **exact by default**. The default path integrates the model
-        SED through the filters with no approximation, per draw. ``approx=True``
-        opts into the lean build-time path (the ``approx=`` LUT the model was
-        built with, if any), much faster, and an approximation. The keyword
-        carries the same name as the build-time one because it selects exactly
-        that object; it was spelled ``fast`` until 2026-08.
+        **Exact by default**: the default path integrates the model SED through
+        the filters with no approximation, per draw. ``approx=True`` opts into
+        the approximate path the model was built with (its build-time
+        ``approx=``, if any).
 
         Parameters
         ----------
@@ -2130,18 +2092,16 @@ class Posterior:
             was built with.
         n_draws : int, optional
             Thin to this many draws (resampled with replacement) before
-            evaluating. ``None`` uses every draw, which for a large posterior is
-            exactly the memory problem :func:`~tengri.vmap_chunked` exists to
-            bound, so it is chunked either way.
+            evaluating. ``None`` uses every draw. Evaluation is chunked either
+            way.
         approx : bool, default False
-            Route through the lean ``predict_photometry`` (whatever build-time
-            ``approx=`` the model carries) instead of the exact projector.
-            On a model built without one this is a no-op, not an error, the
-            lean surface *is* exact there.
+            Use the approximation the model was built with (its build-time
+            ``approx=``) instead of the exact projector. On a model built
+            without one this is a no-op, not an error: the result is exact.
         key : PRNGKey, optional
             Used only when ``n_draws`` is given. Defaults to ``PRNGKey(0)``.
         chunk_size : int, default 64
-            Draws per compiled kernel.
+            Draws evaluated per chunk.
         fast : bool, optional
             Deprecated spelling of `approx`. Removed in v1.0.
 
@@ -2158,8 +2118,7 @@ class Posterior:
 
         Notes
         -----
-        **JIT-compatible**: no (drives compilation internally). The per-draw
-        kernel it maps *is* jitted.
+        **JIT-compatible**: no.
 
         Examples
         --------
@@ -2224,11 +2183,9 @@ class Posterior:
         r"""Model spectrum for every posterior draw, the other half of an SED plot.
 
         The spectroscopic counterpart of :meth:`observables`, and the posterior
-        lift of :meth:`Prediction.spectrum`. Contract §3, **exact by default**:
-        the spectrum is LSF-convolved and calibrated exactly as the likelihood
-        sees it, so a posterior band and a posterior spectrum answer the same
-        question as the fit did. ``approx=True`` opts into the build-time
-        ``approx=`` path, same word at both ends, because it is the same object.
+        lift of :meth:`Prediction.spectrum`. **Exact by default**: the spectrum
+        is LSF-convolved and calibrated exactly as the likelihood sees it.
+        ``approx=True`` opts into the build-time ``approx=`` path.
 
         Parameters
         ----------
@@ -2239,12 +2196,12 @@ class Posterior:
             Thin to this many draws (resampled with replacement). ``None`` uses
             every draw, chunked either way.
         approx : bool, default False
-            Route through the lean ``predict_spectrum`` (build-time
-            ``SpectrumPrecomp``) instead of the exact projector.
+            Use the build-time ``SpectrumPrecomp`` approximation instead of the
+            exact projector.
         key : PRNGKey, optional
             Used only when ``n_draws`` is given. Defaults to ``PRNGKey(0)``.
         chunk_size : int, default 64
-            Draws per compiled kernel.
+            Draws evaluated per chunk.
         fast : bool, optional
             Deprecated spelling of `approx`. Removed in v1.0.
 
@@ -2265,8 +2222,7 @@ class Posterior:
 
         Notes
         -----
-        **JIT-compatible**: no (drives compilation internally). The per-draw
-        kernel it maps *is* jitted.
+        **JIT-compatible**: no.
 
         Examples
         --------
@@ -2563,7 +2519,7 @@ class Posterior:
 
         Notes
         -----
-        See :func:`tengri.inference.predictive.pointwise_log_likelihood`.
+        See :func:`tengri.inference.pointwise_log_likelihood`.
         """
         from tengri.inference.predictive import pointwise_log_likelihood
 
@@ -2645,7 +2601,7 @@ class Posterior:
         - ``samples``: posterior samples (if available)
         - ``params``: best-fit or MAP parameters
         - ``runtime_values``: this galaxy's runtime values, e.g. its redshift
-          (if any); restored into ``_runtime_values`` by ``load()``
+          (if any); restored by ``load()``
         - ``loss_history``: optimization loss over iterations (if available)
         - ``diagnostics``: method-specific convergence metrics
         - ``eline``: emission line fluxes, covariances, names, wavelengths
@@ -2653,7 +2609,7 @@ class Posterior:
         and root attributes ``method``, ``wall_time_s``, ``log_evidence`` (when
         set) and ``free_names`` (when the posterior knows which parameters were
         free), the last so a reload without ``model=`` still restricts the
-        dead-fit check to them (#2087).
+        dead-fit check to them.
 
         Use ``load()`` to restore the Posterior from disk.
 
@@ -2815,9 +2771,9 @@ class Posterior:
 
         Notes
         -----
-        Reads HDF5 file saved by ``save()``. The ``_fitter`` back-reference
-        is not restored (it is runtime-only). To use ``refine()`` or ``validate()``,
-        set the ``_fitter`` attribute manually or reload using ``model.fit(...)``.
+        Reads HDF5 file saved by ``save()``. The fitter back-reference
+        is not restored (it is runtime-only), so ``refine()`` and ``validate()``
+        need a posterior from ``model.fit(...)``.
         Provide ``model`` to enable derived quantity computation.
 
         Examples
@@ -2975,7 +2931,7 @@ class Posterior:
         1D marginal distributions with KDE overlay and quantile lines.
         Off-diagonal shows 2D histograms with credible region contours at
         68% and 95%. Includes derived quantities (stellar_mass, sfr_100myr,
-        sfr_10myr) if ``_model`` is available. Derived quantities are
+        sfr_10myr) if a forward model is attached. Derived quantities are
         plotted in log10 space.
 
         Examples
@@ -3217,7 +3173,7 @@ class Posterior:
         For MAP results, shows the single best-fit SED.
         For sampling methods, draws n_draws random samples and computes
         percentiles of the SED over those draws.
-        Requires ``_model`` to be available (set by ``model.fit()``).
+        Requires a forward model (attached by ``model.fit()``).
         Uses log-log axes for visibility across wavelength range.
 
         Examples
@@ -3317,7 +3273,7 @@ class Posterior:
         percentile bands.
         X-axis: lookback time [Gyr].
         Y-axis: SFR [Msun/yr].
-        Requires ``_model`` to be available (set by ``model.fit()``).
+        Requires a forward model (attached by ``model.fit()``).
 
         Examples
         --------
@@ -3466,7 +3422,7 @@ class Posterior:
         """Re-run inference from this result using a different method.
 
         Requires that this Posterior was produced by ``model.fit()`` or
-        ``fitter.run()``, both set the ``._fitter`` back-reference.
+        ``fitter.run()``, both attach the fitter to the result.
 
         Parameters
         ----------
@@ -3484,7 +3440,7 @@ class Posterior:
         Raises
         ------
         RuntimeError
-            If ``._fitter`` is not set (Posterior created outside model.fit/fitter.run).
+            If the posterior has no fitter (created outside model.fit/fitter.run).
 
         Notes
         -----
@@ -3531,7 +3487,7 @@ class Posterior:
         Raises
         ------
         RuntimeError
-            If ``._fitter`` is not set.
+            If the posterior has no fitter (created outside model.fit/fitter.run).
 
         Notes
         -----

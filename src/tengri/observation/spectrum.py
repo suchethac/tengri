@@ -965,8 +965,7 @@ def apply_lsf(
 
     Convolves the input spectrum with a Gaussian kernel that combines instrument
     line-spread function (LSF) and stellar velocity dispersion, accounting for
-    the pre-existing broadening in the SSP library. Uses FFT convolution for
-    speed and differentiability.
+    the pre-existing broadening in the SSP library. Uses FFT convolution.
 
     The effective kernel width at each pixel is computed via quadrature subtraction:
 
@@ -984,10 +983,10 @@ def apply_lsf(
     spectrum). This happens when the SSP library resolution is better than the
     instrument's LSF.
 
-    **Implementation**: For constant R (scalar input), uses a single FFT convolution
-    in log-wavelength space (fast, O(N log N)). For variable R (array input),
-    uses a piecewise-constant approximation with ``n_bins`` segments and smooth
-    raised-cosine blending at boundaries (~10–20 FFTs, accurate to ~1%).
+    **Approximation**: For constant R (scalar input), uses a single convolution
+    in log-wavelength space. For variable R (array input), uses a
+    piecewise-constant approximation with ``n_bins`` segments and smooth
+    raised-cosine blending at boundaries, accurate to ~1%.
 
     Parameters
     ----------
@@ -995,14 +994,13 @@ def apply_lsf(
         Input spectral flux at observed wavelengths [erg/s/cm²/Hz or arbitrary units].
     wave_obs : array, shape (n_pix,)
         Observed-frame wavelength grid [Ångstrom]. Any strictly increasing grid
-        is accepted. One not uniform in log-wavelength, a linearly-spaced grid,
-        for instance, is routed through the piecewise path, which carries a
-        per-bin pixel scale, so the requested width is delivered either way
-        (#1791). A log-uniform grid with scalar ``R`` keeps the single-FFT path.
+        is accepted, including one not uniform in log-wavelength (a
+        linearly-spaced grid, for instance); the requested width is delivered
+        either way.
     resolution : array, shape (n_pix,) or float
         Spectral resolution :math:`R(\\lambda) = \\lambda / \\Delta\\lambda`.
 
-        - Scalar: constant resolution across wavelength (fast path)
+        - Scalar: constant resolution across wavelength
         - Array: per-pixel wavelength-dependent resolution (e.g., JWST NIRSpec PRISM)
 
     sigma_lib_kms : float or array, shape (n_pix,), optional
@@ -1018,7 +1016,7 @@ def apply_lsf(
           at 7500 Å. Retrieved from ``SSPData.ssp_resolution_kms`` after load.
     n_bins : int, optional
         Number of piecewise-constant segments for variable-R approximation.
-        Ignored for scalar R. Higher values are more accurate but slower.
+        Ignored for scalar R. Higher values are more accurate.
         Typical: 10–20. Default 16.
     sigma_v_kms : float or ndarray, optional
         Intrinsic galaxy velocity dispersion :math:`\\sigma_v` [km/s] added
@@ -1027,9 +1025,9 @@ def apply_lsf(
         (``resolution``) and from the SSP-library template resolution
         (``sigma_lib_kms``). Default 0.0 (no extra broadening).
     pad_pixels : int or None, optional
-        Static padding [pixels] per side (keyword-only). ``None`` derives it from the
-        bound of :func:`_lsf_sigma_bound_kms`: each component counts as the larger of
-        ``_LSF_MAX_SIGMA_KMS`` (2000 km/s) and its concrete value, and a traced
+        Static padding [pixels] per side (keyword-only). ``None`` derives it from a
+        bound on the kernel width: each component counts as the larger of
+        2000 km/s and its concrete value, and a traced
         component counts as 2000 km/s. For components up to 2000 km/s the padding does
         not depend on tracing. A traced grid pads by ``n - 1``. An explicit value is
         used as given, so it must cover 5 sigma of the kernel to be exact.
@@ -1049,20 +1047,16 @@ def apply_lsf(
     path are differentiable.
 
     **Log-wavelength convolution**: Convolution is performed in log-wavelength
-    space, which correctly represents velocity-space broadening. A grid that is
-    not uniform in ``ln(lambda)`` takes the piecewise path, where each bin uses
-    its own local ``d ln lambda``, ``n_bins`` FFTs instead of one, and nothing is
-    resampled, so flux conservation and the zero-width identity stay exact to
-    machine precision. Before #1791 such a grid was convolved with the pixel scale
-    read from its blue end, under-broadening by ``wave[0]/lambda``, 0.60 at
-    5000 A on a 3000-10000 A grid, and biasing any fitted ``sigma_v_kms`` high by
-    the reciprocal. Measured recovery of a requested 200 km/s on
+    space, which correctly represents velocity-space broadening. On a grid that is
+    not uniform in ``ln(lambda)``, each bin uses its own local ``d ln lambda`` and
+    nothing is resampled, so flux conservation and the zero-width identity stay
+    exact to machine precision. Measured recovery of a requested 200 km/s on
     ``linspace(3000, 10000)``: 0.991 at the default ``n_bins=16``.
 
     **Boundary handling**: the convolution runs on a reflecting (symmetric) margin of
-    :func:`_lsf_pad_pixels` pixels per side (5 sigma of the kernel at the pixel scale
+    pixels per side (5 sigma of the kernel at the pixel scale
     the kernel uses, and at least 256 pixels for sub-pixel kernels), so the kernel
-    does not wrap from one spectrum edge onto the other (#2712, #2832). The sigma is
+    does not wrap from one spectrum edge onto the other. The sigma is
     bounded per component, each at least 2000 km/s, and the bounds are combined in
     quadrature; the library dispersion is not subtracted. Every component at or
     below 2000 km/s gets the same padding whether or not it is traced, so the same
@@ -2672,7 +2666,7 @@ def velocity_broaden(
     """Broaden a spectrum by stellar velocity dispersion.
 
     Convolves with a Gaussian in log-wavelength space (equivalent to
-    velocity space: Δv/c = Δln(λ)). Uses FFT convolution for speed.
+    velocity space: Δv/c = Δln(λ)). Uses FFT convolution.
 
     Parameters
     ----------
@@ -2706,7 +2700,7 @@ def velocity_broaden(
     ``ln(lambda)``.
 
     **On a linear grid the result is wrong by a constant factor**
-    ``wave[0] / lambda_line`` (issue #1742). ``d(ln lambda) = d(lambda)/lambda``
+    ``wave[0] / lambda_line``. ``d(ln lambda) = d(lambda)/lambda``
     varies as ``1/lambda`` there, so a width read off the first pixel pair sets
     the kernel by the *bluest* pixel while the feature sits elsewhere. Measured
     on ``linspace(4500, 5500, 4096)`` with a line at 5000 A: 100 km/s recovered
@@ -2716,15 +2710,10 @@ def velocity_broaden(
     requested width, and a fitted velocity dispersion inherits that smoothly,
     with nothing looking broken.
 
-    This previously passed silently, and the Parameters section said "uniformly
-    spaced", instructing users to do the thing that breaks it. It now raises
-    instead, on the reasoning recorded in :mod:`tengri.forward.approx_policy`:
-    a silently-defaulting read is worse than a loud failure.
-
     A traced ``wave`` cannot be inspected at trace time, so it takes the piecewise
     path of :func:`broaden_velocity_only` instead, which reads the pixel scale per
     pixel and so is correct on any increasing grid. On a log-uniform grid that path
-    equals the single FFT (the piecewise bins share one sigma). Under ``jax.jit``
+    equals the single FFT. Under ``jax.jit``
     with a concrete (closed-over) grid, the usual case for a fixed instrument grid,
     the check still fires.
 

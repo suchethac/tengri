@@ -2,7 +2,7 @@
 Three empirical alpha_OX-L_2500 prescriptions diverge at the quasar peak
 ==========================================================================
 
-The CIGALE-faithful corona derives the X-ray normalization from
+The X-ray corona normalization is derived from
 ``L_2500`` via the empirical alpha_OX-L_2500 correlation. tengri ships
 three published parametrizations:
 

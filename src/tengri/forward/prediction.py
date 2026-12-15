@@ -312,7 +312,7 @@ class EmissionLines(NamedTuple):
     :meth:`SEDModel.predict_emission_lines` and built by
     :func:`tengri.forward.state_to_emission_lines`. It is not the
     :attr:`Prediction.lines` accessor, whose headline fields are in L_sun
-    (:class:`LineProperties`, #1206 section A).
+    (:class:`LineProperties`).
 
     NaN for the headline fields and empty arrays for ``all_*`` when no
     nebular model is active. For doublets ([O II], C IV) the headline
@@ -428,8 +428,6 @@ class EmissionLines(NamedTuple):
 
 class DerivedQuantities(NamedTuple):
     """All derived physical quantities (convenience container).
-
-    Returned by ``model._predict_derived()``.
 
     Attributes
     ----------
@@ -1899,8 +1897,7 @@ class Prediction:
     Created via ``model.predict(params)``. Properties are computed on
     first access and cached. The cache is shared across all property
     groups (``sfh``, ``sed``, ``lines``, ``radio``, ``xray``,
-    ``ionizing``), so related quantities share the expensive
-    intermediates.
+    ``ionizing``).
 
     Parameters
     ----------
@@ -1931,7 +1928,7 @@ class Prediction:
 
     Notes
     -----
-    This class is NOT JIT-compatible due to Python-level caching. For
+    This class is NOT JIT-compatible. For
     batch computations over many parameter sets (MCMC chains, mock
     catalogs), use :meth:`SEDModel.predict_properties`, the one
     JIT/vmap-safe surface for derived quantities, or
@@ -2318,16 +2315,9 @@ class Prediction:
 
         **Exact by default, approximate by choice.** The default integrates the
         full SED, including on a model built with ``approx=WavePrecomp(...)``,
-        where the lean :meth:`~tengri.SEDModel.predict_photometry` would instead
-        read the lookup table. That is deliberate: ``pred.photometry()`` must mean
-        the same thing on every model. The LUT is an approximation carrying real
-        error, so you reach it only by asking for it, with ``approx=True``.
-
-        The keyword is spelled ``approx`` because it selects exactly the object
-        installed at build time by ``SEDModel.build(..., approx=WavePrecomp(...))``
-        one mechanism, one name at both ends. It was called ``fast`` until
-        2026-08, which named the benefit and hid the cost; that spelling still
-        works and emits a ``DeprecationWarning``.
+        so ``pred.photometry()`` means the same thing on every model. The
+        precomputed approximation carries real error, so you reach it only by
+        asking for it, with ``approx=True``.
 
         Parameters
         ----------
@@ -2336,10 +2326,10 @@ class Prediction:
             :class:`~tengri.observation.photometry.FilterCurve` objects.
             If None, uses the filters configured at model build time.
         approx : bool, optional
-            If True, use the build-time WavePrecomp LUT (20–50× faster, and an
-            approximation). Only valid when the model was built with
-            ``approx=WavePrecomp(...)``. If `filters` is also provided, raises
-            ValueError. Default: False (exact path).
+            If True, use the build-time WavePrecomp approximation. Only valid
+            when the model was built with ``approx=WavePrecomp(...)``. If
+            `filters` is also provided, raises ValueError. Default: False
+            (exact path).
         fast : bool, optional
             Deprecated spelling of `approx`. Removed in v1.0.
 
@@ -2364,33 +2354,25 @@ class Prediction:
         **JIT-compatible**: no, Python method with caching. Use in postprocessing,
         not inside :func:`jax.jit`.
 
-        **Default (exact) path**: integrates ``state.sed_intrinsic`` through each
-        filter via :func:`~tengri.observation.photometry.project_photometry`, the
-        same kernel the likelihood uses, on the ``ForwardState`` this Prediction
-        already cached, so it costs the filter integration and not a second
-        forward pass.
+        **Default (exact) path**: integrates the intrinsic SED through each
+        filter with the same projection the likelihood uses.
 
         **Approximate path** (``approx=True``): Uses the precomputed photometric
-        LUT (filter effective wavelengths × SSP grid). Requires
-        ``approx=WavePrecomp(...)`` at model build time. Runtime cost is
-        ~150 μs per forward model (20–50× speedup for typical models).
+        table. Requires ``approx=WavePrecomp(...)`` at model build time.
 
-        **How wrong is it?** Measured against this exact path on a 12-band
+        **How wrong is it?** Measured against the exact path on a 12-band
         tsnorm + two-component-dust model, worst band per redshift: 0.085 % at
         z = 0.05, 1.5 % at z = 1, 10.4 % at z = 1.5, 83 % at z = 3, but the
         large numbers are all GALEX FUV, which by z = 2 is below the Lyman
         break and carries 1e-7 of the g-band flux. On bands carrying flux the
         error is 1e-4 to 1e-2 (sdss_g is 1.38 % at z = 3). The error is set by
-        :class:`~tengri.WavePrecomp`'s ``band_integration``, not by ``n_z``
-        (measured: 250 -> 1000 nodes moves it by nothing). It is a *bias*, so
-        per #1671 it enters the posterior gradient multiplied by SNR.
-        Full numbers: ``bench/reports/2026-08-17_wave_precomp_accuracy.md``.
+        :class:`~tengri.WavePrecomp`'s ``band_integration``, not by ``n_z``.
+        It is a *bias*, so it enters the posterior gradient multiplied by SNR.
 
-        **Runtime filters** (``filters=...``): Constructs a runtime Photometry
-        object from filter names or objects. Cached on ``self._photometry_cache``
-        keyed by filter tuple for zero-cost repeat calls. Issues a one-time
-        UserWarning (exact-path cost). The exact path is always used; a LUT
-        built for one filter set cannot cover filters it was never built for.
+        **Runtime filters** (``filters=...``): Uses the filter names or objects
+        you pass and issues a one-time UserWarning. The exact path is always
+        used, because an approximation built for one filter set cannot cover
+        other filters.
 
         Examples
         --------
@@ -2403,7 +2385,7 @@ class Prediction:
 
         **Approximate path (requires WavePrecomp):**
 
-        >>> phot_lut = pred.photometry(approx=True)  # 20-50x faster, approximate
+        >>> phot_lut = pred.photometry(approx=True)  # approximate
         >>> bool(jnp.allclose(phot, phot_lut, rtol=1e-2))
         True
 
@@ -2524,11 +2506,11 @@ class Prediction:
             Filter names or :class:`~tengri.observation.photometry.FilterCurve`
             objects. If None, uses the filters configured at model build time.
         approx : bool, optional
-            If True, use the build-time WavePrecomp LUT (20–50× faster, and an
-            approximation). Only valid when the model was built with
-            ``approx=WavePrecomp(...)``. If `filters` is also provided, raises
-            ValueError. Default: False (exact path). See :meth:`photometry` for
-            the measured size of the approximation.
+            If True, use the build-time WavePrecomp approximation. Only valid
+            when the model was built with ``approx=WavePrecomp(...)``. If
+            `filters` is also provided, raises ValueError. Default: False
+            (exact path). See :meth:`photometry` for the measured size of the
+            approximation.
         fast : bool, optional
             Deprecated spelling of `approx`. Removed in v1.0.
 
@@ -2600,10 +2582,9 @@ class Prediction:
             Custom observed-frame wavelength grid [Angstrom]. If None, uses
             the grid configured in the spectroscopy setup at model build time.
         approx : bool, optional
-            If True, use the build-time ``SpectrumPrecomp`` LUT. Only valid when
-            the model was built with ``approx=SpectrumPrecomp(...)``.
-            Default False, the exact projector. Named for the object it
-            selects, which is the same word the build takes.
+            If True, use the build-time ``SpectrumPrecomp`` approximation. Only
+            valid when the model was built with ``approx=SpectrumPrecomp(...)``.
+            Default False (exact).
         fast : bool, optional
             Deprecated spelling of `approx`. Removed in v1.0.
 
@@ -2623,11 +2604,10 @@ class Prediction:
 
         Notes
         -----
-        **JIT-compatible**: no, Python accessor delegating to
-        :meth:`SEDModel.predict_spectrum`. Use in postprocessing,
+        **JIT-compatible**: no, Python accessor. Use in postprocessing,
         not inside :func:`jax.jit`.
 
-        **Naming contract**: SED = panchromatic model-grid array
+        **Naming**: SED = panchromatic model-grid array
         (:meth:`rest_sed` / :meth:`obs_sed`); spectrum = instrument-grid,
         LSF-convolved, calibrated observable (:meth:`spectrum`).
 
@@ -2694,8 +2674,8 @@ class Prediction:
     def rest_sed(self):
         r"""Rest-frame panchromatic SED, **call it**: ``pred.rest_sed()``.
 
-        A uniform callable with a default, like :meth:`photometry`,
-        :meth:`magnitudes` and :meth:`spectrum` (contract §4b.3).
+        A callable with a default, like :meth:`photometry`,
+        :meth:`magnitudes` and :meth:`spectrum`.
 
         Parameters
         ----------
@@ -2711,11 +2691,11 @@ class Prediction:
 
         Notes
         -----
-        **JIT-compatible**: no, a postprocessing accessor. Use the lean
-        ``model.predict_photometry`` / ``predict_properties`` shortcuts inside
+        **JIT-compatible**: no, a postprocessing accessor. Use
+        ``model.predict_photometry`` / ``predict_properties`` inside
         :func:`jax.jit`.
 
-        **Naming contract**: SED = panchromatic model-grid array
+        **Naming**: SED = panchromatic model-grid array
         (:meth:`rest_sed` / :meth:`obs_sed`); spectrum = instrument-grid,
         LSF-convolved, calibrated observable (:meth:`spectrum`).
 
@@ -2723,8 +2703,7 @@ class Prediction:
         radio or X-ray components are configured. The axis is
         :attr:`wave_rest`, the SED array does not carry it.
 
-        **Resampling** is ``jnp.interp`` onto ``wave``, bit-exact with the
-        wavelength argument of the deprecated ``model.predict_rest_sed``.
+        **Resampling** is linear interpolation onto ``wave``.
 
         Examples
         --------
@@ -2781,20 +2760,14 @@ class Prediction:
         the wavelength axis and IGM absorption; at z = 3 the two arrays are
         identical everywhere above rest-frame Lyman-alpha.
 
-        The distance is applied at the **projection** step, not here, see
-        ``observation/redshift_kernel.py``. The surfaces that return a genuine
-        flux F_nu [erg/s/cm^2/Hz] are :meth:`photometry`, :meth:`magnitudes`
-        and :meth:`spectrum`. Integrating ``obs_sed()`` as if it were a flux is
-        wrong by ~57 orders of magnitude.
-
-        (This docstring previously claimed the opposite, "Returns F_nu, not
-        L_nu ... accounts for the (1+z)/(4 pi d_L^2) dimming factor". It was
-        false, and the claim had propagated into the naming contract. Measured,
-        not assumed.)
+        The methods that return a genuine flux F_nu [erg/s/cm^2/Hz] are
+        :meth:`photometry`, :meth:`magnitudes` and :meth:`spectrum`.
+        Integrating ``obs_sed()`` as if it were a flux is wrong by ~57 orders
+        of magnitude.
 
         **JIT-compatible**: no, a postprocessing accessor.
 
-        **Naming contract**: SED = panchromatic model-grid array
+        **Naming**: SED = panchromatic model-grid array
         (:meth:`rest_sed` / :meth:`obs_sed`); spectrum = instrument-grid,
         LSF-convolved, calibrated observable (:meth:`spectrum`).
 
@@ -2907,10 +2880,6 @@ class Prediction:
         - If ``redshift`` is a free parameter, it is taken from ``params``.
         - If ``redshift`` is fixed in the spec, the fixed value is used.
         - If ``redshift`` is not found in either place, raises ``KeyError``.
-
-        This design avoids the silent bugs (#1097, #1124, #1127) that arose
-        from using ``params.get("redshift", 0.0)``, which can silently return
-        a default value instead of raising an error when redshift is absent.
 
         Examples
         --------
@@ -3090,7 +3059,7 @@ class Prediction:
 
     @property
     def q_h(self):
-        """Retired, no alias (#1206 §C). Raises ``KeyError`` naming ``log_q_h``.
+        """Raises ``KeyError`` naming ``log_q_h``.
 
         Same as ``pred.ionizing.q_h``.
         """

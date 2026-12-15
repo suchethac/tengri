@@ -607,9 +607,7 @@ class Gaussian(Distribution):
         \\Phi(\\xi)\\,(\\Phi(\\beta) - \\Phi(\\alpha))\\right]
 
     with α = (lo−μ)/σ, β = (hi−μ)/σ; the exact inverse-CDF pushforward
-    (Knollmüller & Enßlin 2019, arXiv:1901.11033, Eqs. 18–25). Clipping
-    would instead censor: point-masses at the bounds and zero gradient
-    outside them.
+    (Knollmüller & Enßlin 2019, arXiv:1901.11033, Eqs. 18–25).
 
     **Normalization**: When lo, hi are finite, the density is normalized over
     [lo, hi] (``log_prob`` includes the −log[Φ(β)−Φ(α)] mass term), not over
@@ -762,8 +760,7 @@ class Gaussian(Distribution):
         Unbounded case is the identity-affine map θ = μ + σξ. With finite
         bounds, uses the truncated-normal inverse CDF
         θ = μ + σ·Φ⁻¹(Φ(α) + Φ(ξ)·(Φ(β) − Φ(α))): a smooth bijection onto
-        (lo, hi), unlike clipping, which piles point-masses at the bounds
-        and zeroes the gradient outside them.
+        (lo, hi).
 
         Parameters
         ----------
@@ -870,8 +867,8 @@ class LogUniform(Distribution):
     spaced in log10 space: log10(x) ~ U(log10(lo), log10(hi)).
 
     **Standardization**: Maps ξ ~ N(0,1) to θ via the Gaussian CDF in log
-    space (the exact inverse-CDF pushforward required by the standardized
-    parameterization; Knollmüller & Enßlin 2019 [1]_, Eqs. 18–25):
+    space (the exact inverse-CDF pushforward; Knollmüller & Enßlin 2019 [1]_,
+    Eqs. 18–25):
 
     .. math::
 
@@ -881,9 +878,7 @@ class LogUniform(Distribution):
     where Φ(ξ) = 0.5 * (1 + erf(ξ / sqrt(2))) is the standard normal CDF.
     This ensures an N(0,1) latent yields a genuine log-uniform prior on
     [lo, hi] (matching ``log_prob`` and ``sample``) not a midpoint-peaked
-    one. (A sigmoid map here would silently substitute a logit-normal
-    prior in log space, biasing weakly-constrained scale parameters toward
-    the geometric midpoint and compressing the tails.)
+    one.
 
     References
     ----------
@@ -993,9 +988,8 @@ class LogUniform(Distribution):
         """ξ ~ N(0,1) → LogUniform(lo, hi) via Gaussian CDF in log space.
 
         Uses the standard normal CDF Φ(ξ) = 0.5 * (1 + erf(ξ / sqrt(2))) so
-        that an N(0,1) latent yields a genuine log-uniform prior; the exact
-        inverse-CDF pushforward θ = F⁻¹(Φ(ξ)) required for the ½ξᵀξ prior
-        term in the standardized information Hamiltonian.
+        that an N(0,1) latent yields a genuine log-uniform prior (the exact
+        inverse-CDF pushforward θ = F⁻¹(Φ(ξ))).
 
         Parameters
         ----------
@@ -1570,24 +1564,13 @@ class StudentT(Distribution):
     **Standardization**: Exact quantile pushforward
     θ = μ + σ·F⁻¹_t,df(Φ(ξ)) (Knollmüller & Enßlin 2019, arXiv:1901.11033,
     Eqs. 18–25). Closed forms for df = 1 (Cauchy: tan(π(p−½))) and df = 2
-    ((2p−1)/√(2p(1−p))); other df use a monotone quantile table built at
-    construction from the exact Student-t CDF (``jnp.interp``, the NIFTy
-    interpolation-operator pattern) as the seed for two Newton iterations
-    on the exact CDF (:func:`_student_t_quantile`), reaching that CDF's own
-    accuracy floor (measured <=1.9e-10 absolute against scipy ``stdtrit``
-    for ``|ξ| <= 4.5``). The gradient is supplied analytically via
-    ``jax.custom_jvp`` (dz/dp = 1/f_t(z), the inverse-function-theorem
-    derivative) rather than by differentiating the Newton loop or the
-    incomplete beta function through which the CDF is computed: the Jacobian
-    a sampler needs, dθ/dξ = σ·φ(ξ)/f_t(z), is therefore exact and finite
-    everywhere, including at ξ=0 where ``betainc``'s own derivative is
-    singular. Finite truncation bounds are applied in CDF space, giving a
-    smooth bijection onto (lo, hi); ``standardize`` inverts through the same
-    exact CDF and the inverse-error-function normal quantile (``erfinv``),
-    matching every other bounded prior family in this module.
+    ((2p−1)/√(2p(1−p))); other df use the exact Student-t CDF, inverted to
+    <=1.9e-10 absolute against scipy ``stdtrit`` for ``|ξ| <= 4.5``. The
+    Jacobian a sampler needs, dθ/dξ = σ·φ(ξ)/f_t(z), is exact and finite
+    everywhere, including at ξ=0. Finite truncation bounds are applied in
+    CDF space, giving a smooth bijection onto (lo, hi).
 
-    Heavy tails are preserved exactly; the previous variance-matched
-    Gaussian approximation silently discarded them, which matters for the
+    Heavy tails are preserved exactly, which matters for the
     Leja et al. (2019) [1]_ continuity-SFH log-SFR-ratio priors
     (StudentT(0, 0.3, df=2)) whose tails control burst flexibility.
 
@@ -1755,8 +1738,8 @@ class StudentT(Distribution):
         θ = μ + σ·F⁻¹_t,df(p) with p = Φ(ξ) mapped through the truncation
         bounds in CDF space. Closed-form quantiles for df ∈ {1, 2}
         (df = 2 is the Leja+2019 / Tacchella+2022 continuity-SFH ratio
-        prior); other df use :func:`_student_t_quantile` (table guess +
-        Newton refinement, exact analytic gradient).
+        prior); other df use the exact Student-t quantile with an analytic
+        gradient.
 
         Parameters
         ----------
@@ -1777,12 +1760,7 @@ class StudentT(Distribution):
         """Physical value → ξ (inverse of the exact quantile pushforward).
 
         ξ = Φ⁻¹((F_t(z; df) − F_t(lo)) / (F_t(hi) − F_t(lo))), where z = (θ−μ)/σ.
-        Φ⁻¹ is evaluated via the inverse error function (``erfinv``), matching
-        every other bounded prior family in this module (Uniform, Gaussian,
-        LogUniform, LogNormal, Laplace all use this identical tail expression
-        for Φ⁻¹, not ``ndtri``). Closed-form CDFs for df ∈ {1, 2}; exact CDF
-        via :func:`_student_t_cdf` (``jax.custom_jvp``, analytic tangent
-        f_t(z)) for other df.
+        Closed-form CDFs for df ∈ {1, 2}; exact Student-t CDF for other df.
 
         Parameters
         ----------
@@ -1880,8 +1858,7 @@ class Laplace(Distribution):
     :math:`\\theta = \\mu - b\\,\\mathrm{sgn}(p-\\tfrac12)\\,
     \\ln(1-2|p-\\tfrac12|)` with :math:`p = \\Phi(\\xi)` mapped through the
     truncation bounds in CDF space (Knollmüller & Enßlin 2019 [1]_,
-    Eqs. 18-25). The quantile is closed-form, so no interpolation table is
-    needed.
+    Eqs. 18-25).
 
     Examples
     --------

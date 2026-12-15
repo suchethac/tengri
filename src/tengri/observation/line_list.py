@@ -362,11 +362,6 @@ class LineList:
         -------
         tuple
             Cache key derived from all catalog fields.
-
-        Notes
-        -----
-        All fields are included by content as they define the catalog structure
-        and amplitude relationships.
         """
         return derive_key(self, _LINE_LIST_CACHE_KEY_POLICY)
 
@@ -461,7 +456,7 @@ class LineList:
 
         Notes
         -----
-        Not JIT-compatible (uses Python sorting and class method).
+        Not JIT-compatible.
 
         Includes UV lines (1200–3000 Å), optical (3700–6800 Å), and
         near-infrared lines (7000–10000 Å). Line properties and doublet
@@ -475,11 +470,9 @@ class LineList:
 
     @classmethod
     def default_13(cls) -> LineList:
-        r"""Backward-compatible 13-line catalog (legacy default).
+        r"""13-line emission-line catalog.
 
-        Uses the same wavelengths as ``DEFAULT_LINE_WAVELENGTHS`` in
-        ``eline_marginalization.py``. Insertion order is preserved for
-        index-based lookups.
+        Insertion order is preserved for index-based lookups.
 
         Returns
         -------
@@ -488,8 +481,7 @@ class LineList:
 
         Notes
         -----
-        Not JIT-compatible (uses Python class method). Kept for
-        backward compatibility with eline_marginalization.py.
+        Not JIT-compatible.
 
         Includes Lyman alpha, Balmer series, key optical lines, and commonly
         detected forbidden lines. Suitable for quick analyses where a compact
@@ -530,7 +522,7 @@ class LineList:
 
         Notes
         -----
-        Not JIT-compatible (uses Python file I/O and h5py).
+        Not JIT-compatible.
 
         Parses CLOUDY species names (e.g., ``"H  1"``, ``"O  3"``) into
         compact codes (``"H1"``, ``"O3"``). Doublet detection requires
@@ -602,7 +594,7 @@ class LineList:
 
         Notes
         -----
-        Not JIT-compatible (uses Python class methods and filtering).
+        Not JIT-compatible.
 
         This is the recommended way to construct a LineList from line names
         for schema declarations::
@@ -685,7 +677,7 @@ class LineList:
 
         Notes
         -----
-        Not JIT-compatible (uses Python control flow and set operations).
+        Not JIT-compatible.
 
         All filtering criteria are combined via AND logic. If all criteria
         filter out all lines, returns an empty LineList.
@@ -966,7 +958,7 @@ class LineList:
 
         Notes
         -----
-        Not JIT-compatible (uses NumPy array mutation and slicing).
+        Not JIT-compatible.
 
         For each doublet constraint with ``flux_secondary = flux_primary / ratio``,
         the corresponding column is removed and the secondary line's row encodes

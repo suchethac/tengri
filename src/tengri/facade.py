@@ -282,10 +282,8 @@ class Galaxy:
     def predict_via_components(self, params):
         """Forward pass via the SEDComponent orchestrator.
 
-        Convenience wrapper around
-        :meth:`tengri.SEDModel.predict_state` that lazy-builds
-        the underlying ``SEDModel`` and threads the params dict through
-        the component chain. Returns a :class:`tengri.protocols.ForwardState`.
+        Convenience wrapper around :meth:`tengri.SEDModel.predict_state`.
+        Returns a :class:`tengri.protocols.ForwardState`.
 
         Use this when you want the orchestrator's published cross-component
         derived quantities (``L_ir``, ``L_agn_bol``, ``log_mstar``,
@@ -320,7 +318,7 @@ class Galaxy:
         """Compute a forward-model prediction for ``params``.
 
         Unified entry point. The ``backend`` argument selects
-        between the legacy tier-dispatch path (returns a
+        between the legacy path (returns a
         :class:`Prediction` lazy view) and the orchestrator path (returns
         a :class:`ForwardState`).
 
@@ -337,11 +335,9 @@ class Galaxy:
             SEDComponent orchestrator with all cross-component
             quantities published in ``state.derived``.
 
-            The default remains ``"legacy"`` until the v1.0 cutover.
             The two backends agree on the rest-frame SED at
-            ``rtol ≤ 5e-2`` for the configurations the stellar migration
-            covers (stellar + dust + IGM + radio + X-ray); see
-            ``docs/dev/archive/phase_ii_2_stellar_migration.md``.
+            ``rtol ≤ 5e-2`` for configurations of stellar + dust + IGM +
+            radio + X-ray components.
 
         Returns
         -------
@@ -392,11 +388,8 @@ class Galaxy:
            Unlike :meth:`tengri.ForwardModel.fit`, which defaults to
            ``"vi"``, this facade defaults to ``"map"``: a point estimate with
            **no uncertainties**. That difference is deliberate: ``Galaxy`` is
-           the beginner-facing shortcut and ``"vi"`` costs ~100 s cold and
-           ~20 GB RSS at D=6-7, which is not a reasonable thing to do by
-           surprise. It is called out here because it used to be silent: five
-           fit surfaces disagreed about the default and nothing said so
-           (#1289). If you want a posterior, pass ``method="vi"``.
+           the beginner-facing shortcut. If you want a posterior, pass
+           ``method="vi"``.
 
         Parameters
         ----------
@@ -406,15 +399,9 @@ class Galaxy:
             "vi", "vi_linear", "mcmc_nuts", "mcmc_raytrace", "mcmc_hmc",
             "mcmc_dynamic_hmc", "mcmc_adjusted_mclmc", "mcmc_ess", "nss"
             among them.
-
-            This docstring used to list ``"vi_native"``, which has never been
-            a registered name and raises ``KeyError``, alongside
-            ``"mcmc_ghmc"`` and ``"mcmc_mclmc"``, now ``tier="broken"``
-            (#1287).
         backend : str, optional
-            Deprecated alias for ``method``. Every other fit surface in the
-            package spells this argument ``method``; ``backend`` here was the
-            odd one out. Passing it emits a :class:`DeprecationWarning`.
+            Deprecated alias for ``method``. Passing it emits a
+            :class:`DeprecationWarning`.
         verbose : bool
             Print progress. Default: True.
         approx : {"auto", None} or precompute config, default "auto"

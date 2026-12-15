@@ -2,12 +2,11 @@
 Mass conservation in SFH: manual integration vs predict_properties
 ======================================================================
 
-Internal consistency check: the cumulative SFR integral ∫₀ᵗ SFR(t) dt should
+Consistency check: the cumulative SFR integral ∫₀ᵗ SFR(t) dt should
 equal the stellar mass returned by ``predict_properties()``. This diagnostic
 varies the DPL SFH parameters and verifies that the two pathways (manual trapz
 of the trajectory vs library integration) agree to ~0.1%. Discrepancies > 5%
-trigger a warning and would indicate a bug in either the SFH trajectory or
-the mass integration kernel.
+trigger a warning and would point to an error in the SFH trajectory or the mass integration.
 
 Reference: Mass conservation identity: M_formed = ∫ SFR(t) dt.
 """

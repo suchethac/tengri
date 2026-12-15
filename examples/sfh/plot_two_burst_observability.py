@@ -14,7 +14,6 @@ Shows three scenarios:
 - Young burst only: starburst 300 Myr ago
 - Both bursts: superposition reveals UV dominance of youth
 
-Uses rest-frame SED modeling with public API only (no hand-rolled photometry).
 """
 
 import os
@@ -33,7 +32,7 @@ from tengri.plot import setup_style
 setup_style()
 warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
 
-# Load SSP data (bare-stellar required for Cue nebular backend)
+# Load the bare-stellar SSP
 ssp = tengri.load_ssp("fsps_prsc_miles_chabrier")
 
 # Redshift for observer-frame calculation
@@ -139,8 +138,7 @@ sfh_young_component = tengri.tsnorm(
 # Combined SFH is sum of two components
 sfh_combined = sfh_ancient_component + sfh_young_component
 
-# Note: tengri does not currently support multi-component tsnorm in the builder.
-# Build as two separate models and sum the SEDs externally after pred.rest_sed().
+# Build two models and sum their rest-frame SEDs.
 model_combined_ancient = tengri.SEDModel.build(
     ssp_data=ssp,
     sfh={

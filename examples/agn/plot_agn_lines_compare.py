@@ -14,8 +14,7 @@ Backbones shown (one per registered implementation that renders from
 the shipped data): NLR ``analytic``/``feltre``, BLR ``grahsp``/
 ``qsogen``, Fe II ``boroson_green``/``qsogen_balmer``. The
 ``synthesizer`` NLR/BLR grids need an external data bundle not shipped
-with the gallery, and the ``cue`` NLR backbone is omitted here (its
-line normalization is under review, see the tracked issue).
+with the gallery, and the ``cue`` NLR backbone is omitted here.
 """
 
 import os

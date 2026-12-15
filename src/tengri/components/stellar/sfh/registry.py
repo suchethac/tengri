@@ -3439,8 +3439,7 @@ def resolve_sfh(
       where :math:`t` is lookback time [yr] and :math:`\mathrm{SFR}` is
       [Msun/yr]. The formed mass is :math:`M` whether or not a burst is
       present, and wherever :math:`B` vanishes the history is exactly
-      :math:`1 - f` times the smooth one. See
-      ``_mix_burst_mass_fraction``.
+      :math:`1 - f` times the smooth one.
     - **Modulator** (field): multiplicative GP modulation. E.g.,
       ``["tsnorm", "field"]`` yields ``SFR = SFR_tsnorm * exp(gp_x - K_0/2)``.
     - **Current episode** (``recent``, ``recent_ssfr``): a constant SFR
@@ -3450,8 +3449,8 @@ def resolve_sfh(
       total is :math:`M_S + \psi\,\Delta t`. ``recent_ssfr`` takes the
       specific SFR and inverts it with :math:`\psi = \psi_S M_S /
       (1 - \psi_S \Delta t)`. At most one episode is allowed, and it needs a
-      smooth member. The GP field does not multiply the episode. See the
-      registry block for the BEAGLE reference (Chevallard & Charlot 2016).
+      smooth member. The GP field does not multiply the episode. Reference: BEAGLE
+      (Chevallard & Charlot 2016).
 
     **Repeated members.** A type may appear more than once:
     ``["norm", "norm"]`` is two Gaussian bursts, ``["const", "norm", "norm"]``
@@ -3698,7 +3697,7 @@ def compute_field_gp(
         GP realization sampled on the log-age grid. The draw defines the SFR at
         these lookback nodes; the history between nodes is the linear
         interpolation of the draw (edge-clamped outside), and both age kernels
-        (``'cic'`` and ``'dsps'``) integrate that one function (#2684).
+        (``'cic'`` and ``'dsps'``) integrate that one function.
     k0_half : float
         Lognormal bias correction K(0)/2 so ``exp(gp_x - k0_half)`` is
         mean-preserving. For ``drw`` this is ``(psd_sigma * ln10)^2 / 2``.
@@ -3709,14 +3708,10 @@ def compute_field_gp(
 
     ``field_model="drw"`` builds a damped random walk stationary in **linear
     (physical) time**: the covariance ``(sigma ln10)^2 exp(-|t_i-t_j|/tau)`` at
-    physical times ``t_i = 10**u_i`` (#865). ``psd_sigma`` is then the modulation
+    physical times ``t_i = 10**u_i``. ``psd_sigma`` is then the modulation
     std in dex and ``psd_tau_yr`` the physical decorrelation timescale. It is
-    realized via the exact OU state-space (innovations) recursion
-    (:func:`~tengri.components.stellar.sfh.gp_sfh.drw_innovations_gp_from_xi`),
-    which for a Markov covariance *is* the Cholesky factor: the same ``xi -> SFH``
-    map as a dense Cholesky, computed in ``O(n)`` instead of ``O(n^3)`` and without
-    the positive-definiteness jitter, so the realized prior is the exact ``K``. The
-    posterior geometry is unchanged by this (#1301 is not addressed by it). Other
+    realized via the exact OU state-space (innovations) recursion, with no
+    positive-definiteness jitter, so the realized prior is the exact ``K``. Other
     PSD models keep the Fourier/log-age construction (:func:`gp_from_xi`).
 
     Examples

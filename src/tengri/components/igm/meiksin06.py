@@ -84,15 +84,10 @@ def igm_transmission_meiksin06(
 
     Notes
     -----
-    **JIT-compatible**: yes -- pure ``jnp`` operations, no Python
-    control flow except the ``z <= 4`` vs ``z > 4`` branch on the
-    Lyman-alpha normalization (kept as a ``jnp.where`` so the function
-    is also vmap/grad safe).
+    **JIT-compatible**: yes, pure ``jnp`` operations; also vmap and grad safe.
 
     **Convention**: ``wave_obs`` is **observed-frame** wavelength,
     matching the rest of tengri's IGM API (Inoue+2014, Madau+1995).
-    The CIGALE implementation takes the same observed-frame
-    wavelength but in nm; we convert internally.
 
     **Physics summary**:
 
@@ -107,26 +102,11 @@ def igm_transmission_meiksin06(
        from optically-thick absorbers, using O'Meara+2013's
        ``lambda^2.75`` cross-section damping.
 
-    **Differences from CIGALE 2025.1** (``pcigale.sed_modules.redshifting
-    .igm_transmission`` [2]_). The forest (Eq. 5) and Lyman-limit-system (Eq. 7)
-    terms are the same closed forms and agree with it to 1.3e-5 in T. The
-    Lyman series differs in two ways, both blueward of Lyβ (redward of it the
-    two agree to 1e-10). The paper does not say which redshift sets Eqs. 2-3;
-    the absorber-redshift reading here follows Table 1, whose ratios are
-    functions of z_n, and reproduces Table 2 (0.003283 against 0.003277 at
-    1730 A, z = 5, where the source-redshift reading gives 0.000909):
-
-    - CIGALE evaluates ``tau_alpha`` for ``n >= 3`` at the source redshift; here
-      it is evaluated at ``z_n``, since Table 1 gives ``tau_n / tau_alpha`` as
-      a function of ``z_n`` and Eqs. 2-3 are mean optical depths of the gas at
-      the absorbing redshift.
-    - CIGALE selects Eq. 2 (``z < 4``) or Eq. 3 (``z > 4``) for Lyα from the
-      source redshift; here the selection is on ``z_n``.
-
-    The first dominates: the maximum ``|ΔT|`` over a 600-point grid on
-    900-9000 Å is 0.044, 0.047 and 0.020 at ``z`` = 3, 5 and 7, and
-    ``T(1730 Å, z = 5)`` is 0.003283 here and 0.000909 for CIGALE; Meiksin's
-    Table 2 gives 0.003277. The second changes T by at most 8.4e-3 (z = 5).
+    **Absorber redshift**: each Lyman-series line is evaluated at its absorber redshift
+    ``z_n``, and the Lyα normalization (Eq. 2 for ``z_n < 4``, Eq. 3 for ``z_n > 4``) is
+    selected on ``z_n``. This reproduces Meiksin's Table 2 (0.003283 against 0.003277 at
+    1730 Å, z = 5). CIGALE 2025.1 [2]_ uses the source redshift for these choices and gives
+    0.000909 at that point.
 
     For wavelengths short of the Lyman limit at z=0 (``z_l < 0``), the
     LLS+forest opacity is damped by ``(z_l + 1)^2.75`` per O'Meara+2013.

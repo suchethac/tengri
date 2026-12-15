@@ -149,16 +149,12 @@ class PopulationSEDModel:
     ----------
     name : str
         The :class:`tengri.protocols.SubModel` identifier,
-        ``"population_sed_model"``. Read-only, the protocol calls it a
-        *stable* identifier, and this constructor has never accepted it.
+        ``"population_sed_model"``. Read-only and not a constructor argument.
 
     Notes
     -----
-    Satisfies the :class:`tengri.protocols.SubModel` Protocol. The
-    forward-time ``.run`` path is a stub today, the batched-vmap
-    implementation lands when ``ForwardModel.predict_observables`` learns the
-    PopulationSEDModel case (issue #211). Inference is routed at the
-    :class:`tengri.Fitter` layer.
+    Satisfies the :class:`tengri.protocols.SubModel` Protocol. Inference is
+    routed at the :class:`tengri.Fitter` layer.
     """
 
     sed: Any
@@ -227,17 +223,14 @@ class PopulationSEDModel:
         Returns a :class:`PopulationSpecView` wrapping the SED
         template's scalar spec. Implements the same implicit Protocol
         :class:`Fitter` consumes (``free_params``, ``get_fixed_values``,
-        ``sample(key)``, ``_distributions``, …), but :meth:`sample`
-        returns per-galaxy free parameters with shape ``(N_galaxies,)``,
-        keeping shared parameters scalar.
-
-        Fitter has zero special-case code for hierarchical fits: it
-        just consumes whatever shapes the spec returns.
+        ``sample(key)``, …), but :meth:`sample` returns per-galaxy free
+        parameters with shape ``(N_galaxies,)``, keeping shared parameters
+        scalar.
 
         Notes
         -----
-        Construction is cheap (no JAX work). Use ``self.sed.spec`` to
-        access the underlying scalar spec when you need it directly.
+        Use ``self.sed.spec`` to access the underlying scalar spec when you
+        need it directly.
         """
         from tengri.parameters._population_view import PopulationSpecView
 
@@ -359,10 +352,7 @@ class PopulationSEDModel:
 
         Notes
         -----
-        Pure JAX. JIT/grad/vmap/pmap-compatible. Forwarding to
-        ``self.sed.run`` is a no-op layer that exists so external
-        callers can compose their own batching without nesting
-        :meth:`run`'s internal vmap.
+        Pure JAX. JIT/grad/vmap/pmap-compatible.
         """
         return self.sed.run(state, params_one)
 
@@ -416,14 +406,8 @@ class PopulationSEDModel:
         has a leading ``N_galaxies`` axis on every array leaf
         (``sed_intrinsic``, ``sed_observed``, ``sed_attenuated``, ...).
 
-        The population is evaluated ``chunk_size`` galaxies at a time: the
-        per-galaxy axis is padded to a whole number of chunks, reshaped to
-        ``(n_chunks, chunk_size)`` and looped with :func:`jax.lax.map`, each
-        chunk a ``vmap`` of :meth:`predict_one`. The padding is trimmed
-        before return.
-
-        See ``docs/internal/plans/2026-05-22-population-sed-batched-forward.md``
-        for the design rationale.
+        The population is evaluated ``chunk_size`` galaxies at a time, each
+        chunk a ``vmap`` of :meth:`predict_one`.
 
         Parameters
         ----------
@@ -435,12 +419,8 @@ class PopulationSEDModel:
             params are length-N arrays. ``parameter_axes(params)``
             returns the vmap-axis dict.
         chunk_size : int, default ``GALAXY_CHUNK_SIZE`` (32)
-            Galaxies per compiled chunk. Peak memory scales with this:
-            each galaxy holds one ``(n_age, n_wave)`` per-age cube, about
-            8 MB on the tutorial 02 model, so a chunk of 32 holds about
-            256 MB of cubes where the unchunked population of N = 1000
-            holds about 8 GB. Must be a positive int; ``None`` and
-            non-int values raise ``ValueError``.
+            Galaxies per chunk. Peak memory scales with this. Must be a
+            positive int; ``None`` and non-int values raise ``ValueError``.
 
         Returns
         -------
@@ -456,15 +436,11 @@ class PopulationSEDModel:
 
         Notes
         -----
-        JIT/grad/vmap-compatible: the chunk loop is one ``lax.map``, so
-        the traced program holds one chunk body whatever N is, and
-        ``run`` may sit inside an outer ``jit``, ``grad`` or ``vmap``
-        with no unrolling. The template's ``run`` must be traceable (the
-        same requirement as the unchunked ``vmap``).
+        JIT/grad/vmap-compatible: ``run`` may sit inside an outer ``jit``,
+        ``grad`` or ``vmap``. The template's ``run`` must be traceable.
 
-        Chunking is not bit-neutral: XLA compiles a different kernel for
-        each chunk shape, so changing ``chunk_size`` can move the last
-        bit (about 1 ULP). Pin ``chunk_size`` when bit-for-bit
+        Chunking is not bit-neutral: changing ``chunk_size`` can move the
+        last bit (about 1 ULP). Pin ``chunk_size`` when bit-for-bit
         reproducibility matters.
 
         Notes (composability)

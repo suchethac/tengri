@@ -958,9 +958,7 @@ def load_alma_band(band: int, name: str | None = None) -> FilterCurve:
     at the observed frequency. For a source at redshift *z*, Band N probes
     rest-frame wavelength λ_rest = λ_obs / (1 + z).
 
-    **Backward compatibility**: This function delegates to the synthetic
-    band registry and is kept here for API stability. New code can use
-    :func:`load_filter` with ``"alma_band{N}"`` directly.
+    You can also call :func:`load_filter` with ``"alma_band{N}"`` directly.
 
     """
     # Delegate to the implementation in synthetic.py

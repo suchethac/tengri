@@ -14,29 +14,17 @@ If tengri appears in a publication, cite the methods paper (in preparation) and 
 }
 ```
 
-Three papers are planned, and the citation keys are stable now even though
-the metadata is not:
-
-- **Paper I**: Cooray (2026), framework and mock recovery. Registry key
-  `tengri`, BibTeX key `Cooray_2026`.
-- **Paper II**: Cooray (2026), stochastic SFHs with IFT correlated-field
-  priors and hierarchical population inference through geoVI. Registry key
-  `tengri_paper2`, BibTeX key `Cooray_2026a`.
-- **Paper III**: Cooray (2026), application to deep JWST surveys.
-  Registry key `tengri_paper3`, BibTeX key `Cooray_2026b`.
-
-DOIs, volumes, and ADS bibcodes are backfilled on acceptance. See
-[CITATION.bib](https://github.com/suchethac/tengri/blob/main/CITATION.bib)
-for the entries as shipped, or call `tengri.paper_citation()`.
+The bibliographic entry for the methods paper is on this page. See
+[CITATION.bib](https://github.com/suchethac/tengri/blob/main/CITATION.bib),
+or call `tengri.paper_citation()`.
 
 ## Acknowledgements
 
-Tengri is built on a long stack of open-source astronomy and Bayesian inference projects. We are grateful to the authors and maintainers of each one: their work shapes what tengri can do, and tengri brings it together in one place.
+Tengri is built on a long stack of open-source astronomy and Bayesian inference projects. We are grateful to the authors and maintainers of each one.
 
 Everything below is registered in
-[`src/tengri/citations/references.bib`](https://github.com/suchethac/tengri/blob/main/src/tengri/citations/references.bib),
-the single source of truth. `tengri.cite("dsps")` returns the same record this page quotes, and a CI guard fails the build when an entry in that file has no acknowledgement here. Papers are grouped by the role they play in
-the forward model, and listed oldest first within each group.
+[`src/tengri/citations/references.bib`](https://github.com/suchethac/tengri/blob/main/src/tengri/citations/references.bib).
+`tengri.cite("dsps")` returns the same record this page quotes. The references are grouped by the role they play in the forward model.
 
 ### Framework and inference
 
@@ -312,7 +300,7 @@ the forward model, and listed oldest first within each group.
 - AGNSED: accretion disc with warm and hot Comptonization. Kubota & Done
   (2018), [arXiv:1804.00171](https://arxiv.org/abs/1804.00171).
 - Mid-IR--X-ray luminosity correlation behind the AGNfitter-rX informative
-  AGN priors (`agn_priors.py`). Stern (2015),
+  AGN priors. Stern (2015),
   [arXiv:1506.00162](https://arxiv.org/abs/1506.00162).
 - QSOgen: composite-quasar SED for BLR emission. Temple, Hewett & Banerji
   (2021),
@@ -344,9 +332,7 @@ the forward model, and listed oldest first within each group.
 - Joint redshift and stellar-mass IR-radio correlation at 150 MHz,
   ``mccheyne2022``. McCheyne et al. (2022),
   [doi:10.1051/0004-6361/202141307](https://doi.org/10.1051/0004-6361/202141307).
-- Total-infrared SFR calibration cited for comparison in ``sfr_from_lir``'s
-  docstring (tengri's own default calibration is Murphy et al. 2011).
-  Kennicutt (1998),
+- Total-infrared SFR calibration. Kennicutt (1998),
   [doi:10.1146/annurev.astro.36.1.189](https://doi.org/10.1146/annurev.astro.36.1.189).
 - Non-thermal (synchrotron) spectral index adopted by
   ``radio_sfr_bell2003_split``. Baan (2006),
@@ -361,7 +347,7 @@ the forward model, and listed oldest first within each group.
 
 ### IGM and the Galactic foreground
 
-- IGM attenuation, retained as the legacy law. Madau (1995),
+- IGM attenuation (Madau law). Madau (1995),
   [doi:10.1086/175332](https://doi.org/10.1086/175332).
 - IGM transmission as implemented by CIGALE. Meiksin (2006),
   [arXiv:astro-ph/0512435](https://arxiv.org/abs/astro-ph/0512435).
