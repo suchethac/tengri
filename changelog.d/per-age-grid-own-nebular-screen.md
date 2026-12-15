@@ -1,0 +1,2 @@
+Fixed
+- **Per-age Cue fits with `nebular_screen='own'` heat the dust with the nebular light again.** The per-age nebular table computed its absorbed energy with `dust_tau_neb` set to zero, so under the fitter's default `approx="auto"` the dust emission missed the nebular share: far-infrared photometry came out 8-19 % low on the tested model (Herschel PACS 100 um). The table now uses the build's `dust_tau_neb`. Other nebular screens and the composite table were not affected.
