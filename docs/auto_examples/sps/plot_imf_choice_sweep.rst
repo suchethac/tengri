@@ -21,14 +21,15 @@
 Initial Mass Function choice and stellar mass-to-light ratio
 ============================================================
 
-The Initial Mass Function (IMF) parameterizes the fraction of massive versus
-low-mass stars born during star formation. Chabrier, Kroupa, and Salpeter IMFs
-differ most in the high-mass end: Salpeter has more massive stars, producing
-a higher M/L ratio (more mass per unit light) and harder UV continua. We vary
-IMF while fixing SFH, age, and metallicity, overlaying rest-frame νL_ν to
-reveal the IMF signature in the SED continuum shape and M/L.
+The Initial Mass Function (IMF) sets the fraction of massive versus low-mass
+stars born during star formation. Chabrier and Kroupa are nearly identical
+above 1 solar mass. Salpeter puts more of the mass into low-mass stars, so
+per unit mass it makes fewer massive stars: less UV light, redder continuum
+and a higher mass-to-light ratio. We vary the IMF while fixing the SFH, age
+and metallicity (10^10 solar masses formed), and overlay rest-frame νL_ν to
+show the IMF signature in the continuum shape.
 
-.. GENERATED FROM PYTHON SOURCE LINES 12-79
+.. GENERATED FROM PYTHON SOURCE LINES 13-83
 
 
 
@@ -42,12 +43,18 @@ reveal the IMF signature in the SED continuum shape and M/L.
 
  .. code-block:: none
 
-    /tengri/src/tengri/forward/sed_model.py:1716: SFHBurstAliasingWarning: SFH burst width sfh_tsnorm_width_gyr=0.2 Gyr is narrower than the SSP grid spacing 0.386 Gyr at peak sfh_tsnorm_peak_lbt_gyr=3 Gyr. Predictions will show a non-physical staircase as the burst peak crosses SSP grid boundaries (#299). Widen the burst to at least width_gyr ≳ 0.386 for smooth behavior.
+    /tengri/src/tengri/forward/sed_model.py:4148: SFHBurstAliasingWarning: SFH burst width sfh_tsnorm_width_gyr=0.2 Gyr is narrower than the SSP grid spacing 0.386 Gyr at peak sfh_tsnorm_peak_lbt_gyr=3 Gyr. Predictions will show a non-physical staircase as the burst peak crosses SSP grid boundaries (#299). Widen the burst to at least width_gyr ≳ 0.386 for smooth behavior.
       param_map_deltas.append(self._init_sfh(spec))
-    /tengri/src/tengri/forward/sed_model.py:1716: SFHBurstAliasingWarning: SFH burst width sfh_tsnorm_width_gyr=0.2 Gyr is narrower than the SSP grid spacing 0.386 Gyr at peak sfh_tsnorm_peak_lbt_gyr=3 Gyr. Predictions will show a non-physical staircase as the burst peak crosses SSP grid boundaries (#299). Widen the burst to at least width_gyr ≳ 0.386 for smooth behavior.
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.643 Gyr old at redshift 0.01. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.643 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
+    /tengri/src/tengri/forward/sed_model.py:4148: SFHBurstAliasingWarning: SFH burst width sfh_tsnorm_width_gyr=0.2 Gyr is narrower than the SSP grid spacing 0.386 Gyr at peak sfh_tsnorm_peak_lbt_gyr=3 Gyr. Predictions will show a non-physical staircase as the burst peak crosses SSP grid boundaries (#299). Widen the burst to at least width_gyr ≳ 0.386 for smooth behavior.
       param_map_deltas.append(self._init_sfh(spec))
-    /tengri/src/tengri/forward/sed_model.py:1716: SFHBurstAliasingWarning: SFH burst width sfh_tsnorm_width_gyr=0.2 Gyr is narrower than the SSP grid spacing 0.386 Gyr at peak sfh_tsnorm_peak_lbt_gyr=3 Gyr. Predictions will show a non-physical staircase as the burst peak crosses SSP grid boundaries (#299). Widen the burst to at least width_gyr ≳ 0.386 for smooth behavior.
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.643 Gyr old at redshift 0.01. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.643 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
+    /tengri/src/tengri/forward/sed_model.py:4148: SFHBurstAliasingWarning: SFH burst width sfh_tsnorm_width_gyr=0.2 Gyr is narrower than the SSP grid spacing 0.386 Gyr at peak sfh_tsnorm_peak_lbt_gyr=3 Gyr. Predictions will show a non-physical staircase as the burst peak crosses SSP grid boundaries (#299). Widen the burst to at least width_gyr ≳ 0.386 for smooth behavior.
       param_map_deltas.append(self._init_sfh(spec))
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.643 Gyr old at redshift 0.01. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.643 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
 
 
 
@@ -87,6 +94,7 @@ reveal the IMF signature in the SED continuum shape and M/L.
     colors = cmap(np.linspace(0.15, 0.85, len(IMFS)))
 
     fig, ax = plt.subplots(figsize=(6.5, 4.2))
+    curves = []
 
     for (ssp_name, imf_label), color in zip(IMFS, colors):
         ssp = tengri.load_ssp(ssp_name)
@@ -112,12 +120,14 @@ reveal the IMF signature in the SED continuum shape and M/L.
         )
         params = dict(model.spec.sample(jax.random.PRNGKey(0)))
         out = model.predict(params)
-        wave = np.asarray(model.wavelengths)
+        wave = np.asarray(out.wave_rest)
         nu_l_nu = C_AA_S / wave * np.asarray(out.rest_sed())
+        curves.append(nu_l_nu)
         ax.loglog(wave, nu_l_nu, color=color, lw=1.4, label=imf_label)
 
     ax.set_xlim(1000, 3e4)
-    ax.set_ylim(1e40, 1e43)
+    top = max(np.max(c) for c in curves)
+    ax.set_ylim(top * 1e-4, top * 3.0)
     ax.set_xlabel(r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]")
     ax.set_ylabel(r"$\nu L_\nu$ [erg s$^{-1}$]")
 
@@ -129,7 +139,7 @@ reveal the IMF signature in the SED continuum shape and M/L.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 3.139 seconds)
+   **Total running time of the script:** (0 minutes 6.160 seconds)
 
 
 .. _sphx_glr_download_auto_examples_sps_plot_imf_choice_sweep.py:

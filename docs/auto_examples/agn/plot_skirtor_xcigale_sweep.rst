@@ -38,9 +38,7 @@ The panels sweep the two most consequential axes:
   optically-thick equatorial dust (Type-2-like, deep silicate absorption);
   face-on sight lines look down the polar funnel (Type-1-like).
 
-The full-grid SKIRTOR peaks near 40 μm, redward of the ~25 μm
-AGNfitter-averaged ``skirtor_agnfitter`` library (see
-``plot_skirtor_agnfitter_sweep.py``). The torus contribution is isolated by
+The torus contribution is isolated by
 subtracting the disc-only SED.
 
 References
@@ -52,7 +50,7 @@ References
 .. [3] M. Boquien et al., "CIGALE: a python Code Investigating GALaxy Emission,"
    A&A 622, A103 (2019). arXiv:1811.03094.
 
-.. GENERATED FROM PYTHON SOURCE LINES 36-150
+.. GENERATED FROM PYTHON SOURCE LINES 34-148
 
 
 
@@ -62,8 +60,19 @@ References
    :class: sphx-glr-single-img
 
 
+.. rst-class:: sphx-glr-script-out
+
+ .. code-block:: none
+
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
 
 
+
+
+
+
+|
 
 .. code-block:: Python
 
@@ -185,7 +194,7 @@ References
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 8.713 seconds)
+   **Total running time of the script:** (0 minutes 13.633 seconds)
 
 
 .. _sphx_glr_download_auto_examples_agn_plot_skirtor_xcigale_sweep.py:

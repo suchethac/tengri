@@ -710,6 +710,15 @@
    "name": "list"
   }
  ],
+ "d_l_cm": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
  "fig": [
   {
    "is_class": false,
@@ -870,6 +879,15 @@
    "name": "PRNGKey"
   }
  ],
+ "l_nu_k_corrected": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
  "label": [
   {
    "is_class": false,
@@ -950,6 +968,22 @@
    "name": "Parameters.sample"
   }
  ],
+ "np.array": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "builtin_function_or_method"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "array"
+  }
+ ],
  "np.asarray": [
   {
    "is_class": false,
@@ -1012,6 +1046,22 @@
    "module": "numpy",
    "module_short": "numpy",
    "name": "linspace"
+  }
+ ],
+ "np.pi": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "pi"
   }
  ],
  "obs": [
@@ -1302,6 +1352,22 @@
    "module": "tengri.SEDModel",
    "module_short": "tengri.SEDModel",
    "name": "build"
+  }
+ ],
+ "tengri.cosmology.luminosity_distance": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "function"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri.cosmology",
+   "module_short": "tengri.cosmology",
+   "name": "luminosity_distance"
   }
  ],
  "tengri.load_ssp": [

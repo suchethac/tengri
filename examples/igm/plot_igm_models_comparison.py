@@ -28,8 +28,8 @@ References:
   .. [2] Meiksin, A. 2006, MNRAS, 365, 807 — smooth forest continuum with LLS damping
   .. [3] Inoue, A. K., Shimizu, I., Iwata, I., & Tanaka, M. 2014, MNRAS,
          442, 1805 — modern IGM prescription (Lyman-series + continuum)
-  .. [4] Asada, R., Ouchi, M., & collaborators 2025 — CGM damping wing
-         absorption at z > 5 (extension to Inoue+2014)
+  .. [4] Asada, Y., et al. 2025, ApJL, 983, L2 — empirical transmission curve
+         with a neutral-hydrogen damping wing (extension to Inoue+2014)
 """
 
 import os

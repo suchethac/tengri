@@ -54,10 +54,7 @@ model = tengri.SEDModel.build(
         "T": 30.0,
         "beta_ir": 1.8,
     },
-    # ``met_logzsol`` is swept below, so it must be free. A params-dict key the
-    # spec declared Fixed is refused. An undeclared ``met=`` group defaults the
-    # whole group to ``Fixed(DEFAULT)``.
-    # Bounds cover the -1.5..0.5 sweep.
+    # met_logzsol is swept below, so it is declared free. Bounds cover the -1.5..0.5 sweep.
     met={"logzsol": tengri.Uniform(-2.0, 0.5)},
     redshift=tengri.Fixed(0.2),
 )

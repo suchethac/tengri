@@ -97,39 +97,31 @@ for i_mbh, log_mbh in enumerate(log_mbh_values):
         wave = np.asarray(model.wavelengths)
         c_aa_s = 2.998e18
         nu_l_nu = c_aa_s / wave * np.asarray(out.rest_sed())
-        all_nu_l_nu.append(nu_l_nu)
+        in_view = (wave >= 10.0) & (wave <= 1.0e5) & (nu_l_nu > 0)
+        all_nu_l_nu.append(nu_l_nu[in_view])
 
         color = cmap_mbh(norm_mbh(log_mbh))
         ax.loglog(wave, nu_l_nu, color=color, lw=1.5)
 
-        # Labels
+        # Row and column labels; axis labels only on the outer panels.
         if i_mbh == 0:
             ax.set_ylabel(
-                rf"$\log L_\mathrm{{Edd}}$ = {log_ledd:.2f}"
+                rf"$\log(L_\mathrm{{bol}}/L_\mathrm{{Edd}}) = {log_ledd:.2f}$"
                 + "\n"
                 + r"$\nu L_\nu$ [erg s$^{-1}$]",
                 fontsize=9,
             )
-        else:
-            ax.set_ylabel(r"$\nu L_\nu$ [erg s$^{-1}$]", fontsize=9)
-
-        if i_ledd == 2:
-            ax.set_xlabel(
-                rf"$\log M_\mathrm{{BH}}$ = {log_mbh:.1f}\n" + r"$\lambda$ [$\mathrm{\AA}$]",
-                fontsize=9,
-            )
-        else:
+        if i_ledd == 0:
+            ax.set_title(rf"$\log M_\mathrm{{BH}} = {log_mbh:.1f}$", fontsize=9)
+        if i_ledd == len(log_ledd_values) - 1:
             ax.set_xlabel(r"$\lambda$ [$\mathrm{\AA}$]", fontsize=9)
-
         ax.set_xlim(10, 1e5)
         ax.grid(True, which="major", alpha=0.2)
 
 # Set y-limits based on data range with small margin
 ymax = max([np.max(arr) for arr in all_nu_l_nu])
 ymin = min([np.min(arr) for arr in all_nu_l_nu])
-ylim_max = ymax * 2.0  # ~0.3 dex headroom
-ylim_min = ymin / 3.0  # ~0.5 dex margin below minimum
-axes[0, 0].set_ylim(ylim_min, ylim_max)
+axes[0, 0].set_ylim(10.0 ** np.floor(np.log10(ymin)), 10.0 ** np.ceil(np.log10(ymax)))
 
 fig.suptitle(
     "Kubota & Done 2018 disc: Accretion state grid",

@@ -1,4 +1,13 @@
 {
+ "C_AA_PER_S": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
+  }
+ ],
  "R": [
   {
    "is_class": false,
@@ -677,27 +686,27 @@
    "name": "SEDModel"
   }
  ],
- "model_r.predict_spectrum": [
+ "model_r.predict": [
   {
    "is_class": false,
    "is_explicit": false,
    "module": "tengri.forward.sed_model",
    "module_short": "tengri.forward.sed_model",
-   "name": "SEDModel.predict_spectrum"
+   "name": "SEDModel.predict"
   },
   {
    "is_class": false,
    "is_explicit": false,
    "module": "tengri.forward",
    "module_short": "tengri.forward",
-   "name": "SEDModel.predict_spectrum"
+   "name": "SEDModel.predict"
   },
   {
    "is_class": false,
    "is_explicit": false,
    "module": "tengri",
    "module_short": "tengri",
-   "name": "SEDModel.predict_spectrum"
+   "name": "SEDModel.predict"
   }
  ],
  "mpl.colors.Normalize": [
@@ -1058,6 +1067,15 @@
    "module": "tengri",
    "module_short": "tengri",
    "name": "Spectroscopy"
+  }
+ ],
+ "spectrum_flux_lambda": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "function"
   }
  ],
  "ssp": [

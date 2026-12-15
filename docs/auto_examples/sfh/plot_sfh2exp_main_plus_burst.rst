@@ -36,13 +36,24 @@ necessarily draws mass away from the old population.
 
 
 .. image-sg:: /auto_examples/sfh/images/sphx_glr_plot_sfh2exp_main_plus_burst_001.png
-   :alt: sfh2exp: a recent burst (fixed total mass) blues the rest-UV
+   :alt: A recent burst at fixed total mass raises the rest-UV
    :srcset: /auto_examples/sfh/images/sphx_glr_plot_sfh2exp_main_plus_burst_001.png
    :class: sphx-glr-single-img
 
 
+.. rst-class:: sphx-glr-script-out
+
+ .. code-block:: none
+
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
 
 
+
+
+
+
+|
 
 .. code-block:: Python
 
@@ -113,9 +124,9 @@ necessarily draws mass away from the old population.
         ylim=(1e42, 5e45),
         xlabel=r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]",
         ylabel=r"$\nu L_\nu$  [erg s$^{-1}$]",
-        title="sfh2exp: a recent burst (fixed total mass) blues the rest-UV",
+        title="A recent burst at fixed total mass raises the rest-UV",
     )
-    ax.legend(frameon=False, fontsize=9, loc="lower center", title="burst mass fraction")
+    ax.legend(frameon=False, fontsize=9, loc="lower left", title="burst mass fraction")
 
     fig.tight_layout()
     plt.savefig("plot_sfh2exp_main_plus_burst.png", dpi=150, bbox_inches="tight")

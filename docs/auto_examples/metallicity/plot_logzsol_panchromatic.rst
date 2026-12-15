@@ -30,7 +30,7 @@ attenuation and thermal emission from warm dust.
 
 Reference: Conroy 2013 (stellar), Silva et al. 1998 (dust emission).
 
-.. GENERATED FROM PYTHON SOURCE LINES 14-92
+.. GENERATED FROM PYTHON SOURCE LINES 14-89
 
 
 
@@ -40,8 +40,19 @@ Reference: Conroy 2013 (stellar), Silva et al. 1998 (dust emission).
    :class: sphx-glr-single-img
 
 
+.. rst-class:: sphx-glr-script-out
+
+ .. code-block:: none
+
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
 
 
+
+
+
+
+|
 
 .. code-block:: Python
 
@@ -88,10 +99,7 @@ Reference: Conroy 2013 (stellar), Silva et al. 1998 (dust emission).
             "T": 30.0,
             "beta_ir": 1.8,
         },
-        # ``met_logzsol`` is swept below, so it must be free. A params-dict key the
-        # spec declared Fixed is refused. An undeclared ``met=`` group defaults the
-        # whole group to ``Fixed(DEFAULT)``.
-        # Bounds cover the -1.5..0.5 sweep.
+        # met_logzsol is swept below, so it is declared free. Bounds cover the -1.5..0.5 sweep.
         met={"logzsol": tengri.Uniform(-2.0, 0.5)},
         redshift=tengri.Fixed(0.2),
     )
@@ -127,7 +135,7 @@ Reference: Conroy 2013 (stellar), Silva et al. 1998 (dust emission).
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 4.930 seconds)
+   **Total running time of the script:** (0 minutes 2.354 seconds)
 
 
 .. _sphx_glr_download_auto_examples_metallicity_plot_logzsol_panchromatic.py:

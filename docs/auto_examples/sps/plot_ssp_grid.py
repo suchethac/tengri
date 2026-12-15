@@ -2,8 +2,11 @@
 SSP Grid: Age and Metallicity Evolution
 =======================================
 
-Per-SSP-library solar metallicity differs: MIST Z☉ = 0.0142, BC03/Padova
-Z☉ = 0.0190, PARSEC Z☉ = 0.0152, BASTI Z☉ = 0.0200.
+The SSP grid is tabulated in age and metallicity. Panels (a) and (b) show the
+peak-normalized continuum of single populations at fixed metallicity and fixed
+age. Panel (c) shows the luminosity evolution at three wavelengths, and panel
+(d) the colors of every metallicity at five ages. The non-nebular library is
+used, so the nebular lines do not appear as spikes.
 """
 
 import os
@@ -18,13 +21,14 @@ import numpy as np
 
 import tengri
 from tengri.plot import setup_style
+from tengri.utils.physics_constants import LOG10_ZSUN
 
 setup_style()
 warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
 
-LOG10_ZSUN = -1.848
+C_AA_PER_S = 2.998e18
 
-ssp = tengri.load_ssp()
+ssp = tengri.load_ssp("fsps_prsc_miles_chabrier")
 age_gyr = 10 ** np.array(ssp.ssp_lg_age_gyr)
 log_z_abs = np.array(ssp.ssp_lgmet)
 log_z = log_z_abs - LOG10_ZSUN  # log10(Z / Z_sun)
@@ -40,13 +44,13 @@ wave_um = wave / 1e4
 ax = axes[0, 0]
 for t_target, label, c in [(0.01, "10 Myr", "C0"), (1.0, "1 Gyr", "C1"), (10.0, "10 Gyr", "C2")]:
     i = np.argmin(np.abs(age_gyr - t_target))
-    lfl = wave * flux[z_solar, i]
-    safe = np.where(lfl > 0, lfl, np.nan)
+    nu_lnu = C_AA_PER_S / wave * flux[z_solar, i]
+    safe = np.where(nu_lnu > 0, nu_lnu, np.nan)
     ax.loglog(wave_um, safe / np.nanmax(safe), lw=1.4, color=c, label=f"Age = {label}")
 ax.set_xlim(0.01, 10)
 ax.set_ylim(1e-3, 2)
 ax.set_xlabel(r"Rest-frame wavelength [$\mu$m]")
-ax.set_ylabel(r"$\lambda F_\lambda$ (peak-normalized)")
+ax.set_ylabel(r"$\nu L_\nu$ (peak-normalized)")
 ax.text(
     0.05,
     0.95,
@@ -63,8 +67,8 @@ ax = axes[0, 1]
 age_mid = np.argmin(np.abs(age_gyr - 1.0))
 for logz_target, c in [(-1.5, "C3"), (-0.5, "C4"), (0.3, "C5")]:
     i = np.argmin(np.abs(log_z - logz_target))
-    lfl = wave * flux[i, age_mid]
-    safe = np.where(lfl > 0, lfl, np.nan)
+    nu_lnu = C_AA_PER_S / wave * flux[i, age_mid]
+    safe = np.where(nu_lnu > 0, nu_lnu, np.nan)
     ax.loglog(
         wave_um,
         safe / np.nanmax(safe),
@@ -75,7 +79,7 @@ for logz_target, c in [(-1.5, "C3"), (-0.5, "C4"), (0.3, "C5")]:
 ax.set_xlim(0.01, 10)
 ax.set_ylim(1e-3, 2)
 ax.set_xlabel(r"Rest-frame wavelength [$\mu$m]")
-ax.set_ylabel(r"$\lambda F_\lambda$ (peak-normalized)")
+ax.set_ylabel(r"$\nu L_\nu$ (peak-normalized)")
 ax.text(
     0.05,
     0.95,
@@ -97,13 +101,13 @@ for label, wl, c in [
     j = np.argmin(np.abs(wave - wl))
     ax.loglog(age_gyr, flux[z_solar, :, j], lw=1.4, marker="o", markersize=4, color=c, label=label)
 ax.set_xlim(1e-3, 20)
-ax.set_ylim(1e-22, 1e-16)
+ax.set_ylim(1e-19, 1e-12)
 ax.set_xlabel("Age [Gyr]")
-ax.set_ylabel(r"Monochromatic flux [erg s$^{-1}$ Hz$^{-1}$ M$_\odot^{-1}$]")
+ax.set_ylabel(r"$L_\nu$ [L$_\odot$ Hz$^{-1}$ M$_\odot^{-1}$]")
 ax.text(
     0.05,
     0.95,
-    r"(c) Flux evolution (Z = Z$_\odot$)",
+    r"(c) Luminosity evolution (Z = Z$_\odot$)",
     transform=ax.transAxes,
     fontsize=9,
     verticalalignment="top",

@@ -21,18 +21,16 @@
 DLA damping wing evolves with absorber redshift at fixed column density
 =======================================================================
 
-Damped Lyman-alpha (DLA) systems imprint deep absorption troughs
-across the UV-to-optical range, with the strength and profile shape
-depending sensitively on the absorber's redshift. We hold column density
-at the classic DLA threshold log(N_H) = 20.3 cm⁻² and sweep the
-absorber redshift over z ∈ {1, 2, 3, 4, 5, 6}, showing how the damping
-wing pattern shifts to longer observed wavelengths and the Lyman-alpha
-forest structure evolves. This complements the fixed-z, variable-N_H
-absorption pattern by isolating the redshift dependence.
+Damped Lyman-alpha (DLA) systems imprint deep absorption troughs at their
+Lyman-alpha line, observed at (1 + z) × 1216 Å. We hold the column density at
+the classic DLA threshold log(N_H) = 20.3 cm⁻² and sweep the absorber redshift
+over z ∈ {1, 2, 3, 4, 5, 6}. Each trough moves to longer observed wavelengths
+with redshift. This complements the fixed-z, variable-N_H pattern by isolating
+the redshift dependence.
 
 Reference: Wolfe et al. 2005, ARA&A, 43, 861 (DLA review and cross-sections).
 
-.. GENERATED FROM PYTHON SOURCE LINES 16-65
+.. GENERATED FROM PYTHON SOURCE LINES 14-62
 
 
 
@@ -73,20 +71,19 @@ Reference: Wolfe et al. 2005, ARA&A, 43, 861 (DLA review and cross-sections).
     norm = mpl.colors.Normalize(vmin=z_dla_values.min(), vmax=z_dla_values.max())
     cmap = plt.get_cmap("viridis")
 
-    # Observed-frame wavelength grid: UV to optical
-    wavelength_obs = jnp.logspace(np.log10(500), np.log10(8000), 1024)
+    # Observed-frame grid covering the Lyman-alpha line of every absorber (2432–8512 Å);
+    # fine enough to resolve the narrow damping core.
+    lya_obs = 1216.0 * (1.0 + z_dla_values)
+    wavelength_obs = jnp.linspace(2100.0, 8850.0, 8000)
 
     fig, ax = plt.subplots(figsize=(6.5, 4.2))
-    for z_dla in z_dla_values:
-        tau_dla = dla_transmission_obs(wavelength_obs, z_dla=z_dla, log_n_hi=log_nh)
-        transmission = jnp.exp(-tau_dla)
+    for z_dla, lya in zip(z_dla_values, lya_obs):
+        # dla_transmission_obs returns the transmission exp(-tau) directly.
+        transmission = dla_transmission_obs(wavelength_obs, z_dla=z_dla, log_n_hi=log_nh)
         ax.plot(np.array(wavelength_obs), np.array(transmission), color=cmap(norm(z_dla)), lw=1.4)
+        ax.axvline(lya, color=cmap(norm(z_dla)), lw=0.6, ls=":", alpha=0.7)
 
-    # Zoom to show the Lyman-alpha damping-wing evolution across redshift
-    # At z=1, Lya is at 2432 Å; at z=6, Lya is at 8512 Å
-    # Zoom to focus on the damping trough march, with ±300 Å padding on each end
     ax.set_xlim(2100, 8850)
-    ax.set_xscale("log")
     ax.set_ylim(-0.02, 1.05)
     ax.set_xlabel(r"Observed wavelength [$\mathrm{\AA}$]")
     ax.set_ylabel("DLA transmission")

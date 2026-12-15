@@ -29,7 +29,7 @@ lines added at the source), then dust (UV attenuated, reprocessed
 into the FIR), then AGN (disc + torus + NLR), then radio, then X-ray.
 The color at each wavelength tells you which block matters most.
 
-.. GENERATED FROM PYTHON SOURCE LINES 13-143
+.. GENERATED FROM PYTHON SOURCE LINES 13-142
 
 
 
@@ -102,11 +102,8 @@ The color at each wavelength tells you which block matters most.
         "tau_diff": 0.4,
         "tau_bc": 0.6,
     }
-    # dale2014_cigale: the "+ radio" run composes this dust block with the
-    # radio component, and plain dale2014 embeds its own SF radio continuum —
-    # the pair is refused at build as a double-count. The stripped
-    # template also keeps the "+ dust" curve honest in the radio band: dust
-    # alone contributes nothing there.
+    # The CIGALE variant of Dale 2014 is used because plain dale2014 already
+    # includes a star-formation radio continuum.
     DUST_EMISSION = {"type": "dale2014_cigale", "all_params": tengri.Fixed(tengri.DEFAULT)}
     DUST_OFF = {
         "law": "power_law",
@@ -180,7 +177,9 @@ The color at each wavelength tells you which block matters most.
     fig, ax = plt.subplots(figsize=(8.0, 5.0))
     for label, color, blocks in RUNS:
         wave, nuL = _nuLnu(**blocks)
-        ax.loglog(wave, nuL, color=color, lw=1.4, label=label)
+        # The X-ray run differs from the dust run only below about 100 Angstrom, so
+        # it is dashed to keep the run beneath it visible.
+        ax.loglog(wave, nuL, color=color, lw=1.4, ls="--" if "X-ray" in label else "-", label=label)
 
     for x, name in [(1000, "UV"), (5500, "optical"), (1e5, "MIR"), (1e8, "radio")]:
         ax.text(x, 4e44, name, fontsize=7, color="0.5", ha="center", alpha=0.7)
@@ -191,7 +190,7 @@ The color at each wavelength tells you which block matters most.
         xlabel=r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]",
         ylabel=r"$\nu L_\nu$  [erg s$^{-1}$]",
     )
-    ax.legend(frameon=False, fontsize=8, loc="lower center", ncol=2)
+    ax.legend(frameon=False, fontsize=8, loc="upper right")
 
     fig.tight_layout()
     plt.savefig("plot_components_isolated.png", dpi=150, bbox_inches="tight")
@@ -199,7 +198,7 @@ The color at each wavelength tells you which block matters most.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (1 minutes 20.812 seconds)
+   **Total running time of the script:** (0 minutes 9.321 seconds)
 
 
 .. _sphx_glr_download_auto_examples_quickstart_plot_components_isolated.py:

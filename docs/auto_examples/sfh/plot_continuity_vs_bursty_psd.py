@@ -43,7 +43,8 @@ def sample_sfh(model, n_samples=20):
     for i in range(n_samples):
         key = jr.fold_in(key, i)
         sfh = model.predict_sfh(model.spec.sample(key))
-        sfr = np.array(sfh["sfr_mean"])
+        # sfr_full includes the GP-field modulation; sfr_mean is the smooth part only
+        sfr = np.array(sfh["sfr_full"]) if "sfr_full" in sfh else np.array(sfh["sfr_mean"])
         samples.append(sfr)
         if age_gyr is None:
             age_gyr = np.array(sfh["t_gyr"])
@@ -62,7 +63,7 @@ for ax, sfr_samples, color, label in [
 ]:
     for sfr in sfr_samples:
         ax.plot(age_gyr, np.clip(sfr, 1e-2, 1e1), lw=0.6, alpha=0.25, color=color)
-    ax.plot(age_gyr, sfr_mean, "darkred", lw=2.2, label="Mean SFH", zorder=5)
+    ax.plot(age_gyr, sfr_mean, "darkred", lw=2.2, label="Median SFH", zorder=5)
     ax.set(
         xlabel=r"Lookback Time [Gyr]",
         xscale="log",
@@ -87,6 +88,13 @@ for ax, sfr_samples, color, label in [
     )
     ax.grid(True, alpha=0.3, which="both")
 
-fig.legend(["Mean SFH"], loc="upper center", bbox_to_anchor=(0.5, 1.02), fontsize=10)
+fig.legend(
+    [plt.Line2D([], [], color="darkred", lw=2.2)],
+    ["Median SFH (continuity prior)"],
+    loc="upper center",
+    bbox_to_anchor=(0.5, 1.07),
+    ncol=1,
+    fontsize=10,
+)
 fig.tight_layout()
 plt.savefig("plot_continuity_vs_bursty_psd.png", dpi=150, bbox_inches="tight")

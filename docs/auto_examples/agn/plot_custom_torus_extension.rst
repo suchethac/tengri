@@ -33,10 +33,10 @@ and plotted in νL_ν space.
 
 References
 ----------
-.. [1] Stalevski, M., Fritz, J., Baes, M., & Lutz, D. 2012, MNRAS, 420,
-   3576 — SKIRTOR library and inclination effects.
+.. [1] M. Stalevski et al., "The dust covering factor in active galactic
+   nuclei," MNRAS 458, 2288 (2016). arXiv:1602.06954.
 
-.. GENERATED FROM PYTHON SOURCE LINES 20-147
+.. GENERATED FROM PYTHON SOURCE LINES 20-148
 
 
 
@@ -46,8 +46,21 @@ References
    :class: sphx-glr-single-img
 
 
+.. rst-class:: sphx-glr-script-out
+
+ .. code-block:: none
+
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
+    /tengri/src/tengri/components/stellar/component.py:4652: SFHBeforeBigBangWarning: Star formation history forms 3% of its stellar mass before the Big Bang at z=0.00 (cosmic age 13.79 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
+      w = self._csp_weights(b, params, ssp)
 
 
+
+
+
+
+|
 
 .. code-block:: Python
 
@@ -104,25 +117,26 @@ References
         Returns
         -------
         ndarray, shape (n_wave,)
-            Torus flux L_nu [erg/s/Hz].
+            Torus flux L_nu [erg/s/Hz], normalized so that its integral over frequency
+        equals ``agn_torus_frac`` times the bolometric luminosity.
         """
         h = 6.626e-27
         k_B = 1.381e-16
         c_cgs = 2.998e10
 
+        def planck(nu):
+            return (2 * h * nu**3 / c_cgs**2) / (jnp.exp(h * nu / (k_B * agn_T_torus)) - 1.0)
+
         nu = c_cgs / (wavelength * 1.0e-8)
-        B_nu = (2 * h * nu**3 / c_cgs**2) / (jnp.exp(h * nu / (k_B * agn_T_torus)) - 1.0)
-
+        # Normalize the graybody so that its integral over frequency is the torus
+        # share of the bolometric luminosity.
+        nu_grid = jnp.logspace(9.0, 16.0, 4096)
+        band_integral = jnp.trapezoid(planck(nu_grid), nu_grid)
         L_bol_erg = 10.0**agn_log_lbol * LSUN_ERG
-        nu_ref = c_cgs / 1.0e-4
-        B_ref = (2 * h * nu_ref**3 / c_cgs**2) / (jnp.exp(h * nu_ref / (k_B * agn_T_torus)) - 1.0)
-        L_nu = (B_nu / B_ref) * (L_bol_erg / 1.0e10) * agn_torus_frac
-        return L_nu
+        return planck(nu) / band_integral * (agn_torus_frac * L_bol_erg)
 
 
-    # Negligible host SFH: total mass ~1e-10 Msun, completely subdominant
-    # to the AGN luminosity below. ``log_sfr`` was the legacy kwarg; current
-    # ``const`` SFH parametrizes by total mass over [start_gyr, end_gyr].
+    # Negligible host: total mass ~1e-10 Msun, far below the AGN luminosity.
     SFH = {"type": "const", "all_params": tengri.Fixed(tengri.DEFAULT), "log_total_mass": -10.0}
     DUST = {
         "law": "power_law",
@@ -178,6 +192,11 @@ References
     ax.legend(frameon=False, fontsize=9, loc="lower center")
     fig.tight_layout()
     plt.savefig("plot_custom_torus_extension.png", dpi=150, bbox_inches="tight")
+
+
+.. rst-class:: sphx-glr-timing
+
+   **Total running time of the script:** (0 minutes 2.042 seconds)
 
 
 .. _sphx_glr_download_auto_examples_agn_plot_custom_torus_extension.py:

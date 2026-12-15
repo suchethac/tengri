@@ -47,10 +47,10 @@ References:
   .. [2] Meiksin, A. 2006, MNRAS, 365, 807 — smooth forest continuum with LLS damping
   .. [3] Inoue, A. K., Shimizu, I., Iwata, I., & Tanaka, M. 2014, MNRAS,
          442, 1805 — modern IGM prescription (Lyman-series + continuum)
-  .. [4] Asada, R., Ouchi, M., & collaborators 2025 — CGM damping wing
-         absorption at z > 5 (experimental extension to Inoue+2014)
+  .. [4] Asada, Y., et al. 2025, ApJL, 983, L2 — empirical transmission curve
+         with a neutral-hydrogen damping wing (extension to Inoue+2014)
 
-.. GENERATED FROM PYTHON SOURCE LINES 34-219
+.. GENERATED FROM PYTHON SOURCE LINES 34-221
 
 
 
@@ -60,8 +60,19 @@ References:
    :class: sphx-glr-single-img
 
 
+.. rst-class:: sphx-glr-script-out
+
+ .. code-block:: none
+
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
 
 
+
+
+
+
+|
 
 .. code-block:: Python
 
@@ -136,7 +147,7 @@ References:
 
     # Intrinsic (no IGM) SED
     out_intrinsic = model.predict(params)
-    wave_rest_out = np.asarray(model.wavelengths)
+    wave_rest_out = np.asarray(out_intrinsic.wave_rest)
     sed_intrinsic_full = np.asarray(out_intrinsic.rest_sed())
 
     # Interpolate to diagnostic wavelength grid
@@ -166,7 +177,8 @@ References:
 
     # ── Apply IGM attenuation and normalize ─────────────────────────────
 
-    # Apply transmission to intrinsic SED (scaling in observed frame)
+    # Normalize to the intrinsic peak (the Lyman-alpha line). The IGM then reads off
+    # directly as the fraction of each model's flux that survives.
     sed_intrinsic_norm = sed_intrinsic / np.max(sed_intrinsic)
     sed_madau = sed_intrinsic_norm * transmission_madau
     sed_meiksin = sed_intrinsic_norm * transmission_meiksin
@@ -227,7 +239,7 @@ References:
     ax.axvline(LYMAN_ALPHA_REST, color="red", ls="--", lw=1.5, alpha=0.5, zorder=1)
     ax.text(
         LYMAN_ALPHA_REST + 3,
-        0.85,
+        0.3,
         r"Ly$\alpha$ (rest)",
         rotation=0,
         fontsize=9,
@@ -241,15 +253,21 @@ References:
     # Formatting
     ax.set(
         xlim=(WAVE_REST_MIN, WAVE_REST_MAX),
-        ylim=(0, 1.1),
+        yscale="log",
+        ylim=(1e-4, 2.0),
         xlabel=r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]",
-        ylabel=r"Normalized transmission-attenuated SED",
+        ylabel=r"$L_\nu$ / peak intrinsic $L_\nu$ (with IGM)",
     )
-    ax.legend(frameon=False, fontsize=10, loc="upper right")
+    ax.legend(frameon=False, fontsize=10, loc="upper left")
     ax.grid(True, alpha=0.3, which="major")
 
     fig.tight_layout()
     plt.savefig("plot_igm_models_comparison.png", dpi=150, bbox_inches="tight")
+
+
+.. rst-class:: sphx-glr-timing
+
+   **Total running time of the script:** (0 minutes 3.059 seconds)
 
 
 .. _sphx_glr_download_auto_examples_igm_plot_igm_models_comparison.py:

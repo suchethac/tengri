@@ -1,4 +1,20 @@
 {
+ "PC_CM": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri.utils.physics_constants",
+   "module_short": "tengri.utils.physics_constants",
+   "name": "PC_CM"
+  }
+ ],
  "POPULATIONS": [
   {
    "is_class": false,
@@ -415,6 +431,31 @@
    "name": "str"
   }
  ],
+ "d_l_pc": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "jaxlib._jax",
+   "module_short": "jaxlib._jax",
+   "name": "ArrayImpl"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "jaxlib",
+   "module_short": "jaxlib",
+   "name": "ArrayImpl"
+  }
+ ],
+ "d_log_m": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "float64"
+  }
+ ],
  "fig": [
   {
    "is_class": false,
@@ -509,40 +550,13 @@
    "name": "PRNGKey"
   }
  ],
- "log_sfr": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "float64"
-  }
- ],
- "log_sfr_grid": [
+ "log_mass_offsets": [
   {
    "is_class": false,
    "is_explicit": false,
    "module": "numpy",
    "module_short": "numpy",
    "name": "ndarray"
-  }
- ],
- "m_r": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "float64"
-  }
- ],
- "m_r_abs": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "float64"
   }
  ],
  "m_r_mags": [
@@ -554,7 +568,7 @@
    "name": "ndarray"
   }
  ],
- "m_u": [
+ "m_r_ref": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -742,15 +756,6 @@
    "module": "os",
    "module_short": "os",
    "name": "environ"
-  }
- ],
- "params": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "dict"
   }
  ],
  "peak": [
@@ -1029,6 +1034,22 @@
    "module": "tengri.SEDModel",
    "module_short": "tengri.SEDModel",
    "name": "build"
+  }
+ ],
+ "tengri.cosmology.luminosity_distance": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "function"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri.cosmology",
+   "module_short": "tengri.cosmology",
+   "name": "luminosity_distance"
   }
  ],
  "tengri.load_ssp": [

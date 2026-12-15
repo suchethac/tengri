@@ -372,27 +372,27 @@
    "name": "SEDModel"
   }
  ],
- "model.predict": [
+ "model.predict_state": [
   {
    "is_class": false,
    "is_explicit": false,
    "module": "tengri.forward.sed_model",
    "module_short": "tengri.forward.sed_model",
-   "name": "SEDModel.predict"
+   "name": "SEDModel.predict_state"
   },
   {
    "is_class": false,
    "is_explicit": false,
    "module": "tengri.forward",
    "module_short": "tengri.forward",
-   "name": "SEDModel.predict"
+   "name": "SEDModel.predict_state"
   },
   {
    "is_class": false,
    "is_explicit": false,
    "module": "tengri",
    "module_short": "tengri",
-   "name": "SEDModel.predict"
+   "name": "SEDModel.predict_state"
   }
  ],
  "model.spec.sample": [
@@ -416,29 +416,6 @@
    "module": "tengri",
    "module_short": "tengri",
    "name": "Parameters.sample"
-  }
- ],
- "model.wavelengths": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri.forward.sed_model",
-   "module_short": "tengri.forward.sed_model",
-   "name": "SEDModel.wavelengths"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri.forward",
-   "module_short": "tengri.forward",
-   "name": "SEDModel.wavelengths"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri",
-   "module_short": "tengri",
-   "name": "SEDModel.wavelengths"
   }
  ],
  "np.asarray": [
@@ -496,52 +473,6 @@
    "module": "os",
    "module_short": "os",
    "name": "environ"
-  }
- ],
- "out": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri.forward.prediction",
-   "module_short": "tengri.forward.prediction",
-   "name": "Prediction"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri.forward",
-   "module_short": "tengri.forward",
-   "name": "Prediction"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri",
-   "module_short": "tengri",
-   "name": "Prediction"
-  }
- ],
- "out.rest_sed": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri.forward.prediction",
-   "module_short": "tengri.forward.prediction",
-   "name": "Prediction.rest_sed"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri.forward",
-   "module_short": "tengri.forward",
-   "name": "Prediction.rest_sed"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri",
-   "module_short": "tengri",
-   "name": "Prediction.rest_sed"
   }
  ],
  "p0": [
@@ -659,6 +590,68 @@
    "module": "tengri",
    "module_short": "tengri",
    "name": "SSPData"
+  }
+ ],
+ "state": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri.protocols.component",
+   "module_short": "tengri",
+   "name": "ForwardState"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri.protocols",
+   "module_short": "tengri",
+   "name": "ForwardState"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri",
+   "module_short": "tengri",
+   "name": "ForwardState"
+  }
+ ],
+ "state.derived": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri.protocols.derived_state",
+   "module_short": "tengri",
+   "name": "DerivedState"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri.protocols",
+   "module_short": "tengri",
+   "name": "DerivedState"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri",
+   "module_short": "tengri",
+   "name": "DerivedState"
+  }
+ ],
+ "state.wave": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "jaxlib._jax",
+   "module_short": "jaxlib._jax",
+   "name": "ArrayImpl"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "jaxlib",
+   "module_short": "jaxlib",
+   "name": "ArrayImpl"
   }
  ],
  "tengri.DEFAULT": [

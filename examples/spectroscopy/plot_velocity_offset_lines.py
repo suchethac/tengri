@@ -48,16 +48,9 @@ ssp = tengri.load_ssp("fsps_prsc_miles_chabrier")
 spec = tengri.Spectroscopy(wave_obs=WAVE_OBS, resolution=3000.0)
 obs = tengri.Observation(spectroscopy=spec)
 
-# ``sigma_v_kms`` is a "shared" parameter (parameters/_shared.py) with no
-# nested-dict-grammar key of its own -- unlike redshift/met_logzsol it is
-# reachable through neither a top-level ``SEDModel.build(...)`` kwarg nor any
-# group's wildcard, only through the flat ``Parameters`` escape hatch. It is
-# swept below, so it must be free: a params-dict key the spec declared Fixed
-# is refused. Build the spec via ``parse_groups`` as ``.build()`` would
-# internally, then free it explicitly with ``merge_observation_params`` before
-# constructing the model. Declared bounds are capped at the parameter's own
-# physical constraint (sigma_v_kms in [0, 2000] km/s); SIGMA_GRID's 5000 km/s
-# point is a direct value override at predict time, not bounded by the prior.
+# The emission-line width is ``eline_sigma_kms``; ``sigma_v_kms`` is the stellar
+# velocity dispersion and does not touch the lines. It is swept below, so free it.
+# SIGMA_GRID's 5000 km/s point is a value set at predict time, beyond the prior.
 param_spec = tengri.parse_groups(
     sfh={
         "type": "const",
@@ -80,23 +73,26 @@ param_spec = tengri.parse_groups(
         "fesc": tengri.Fixed(0.0),
     },
     redshift=tengri.Fixed(Z),
-).merge_observation_params(sigma_v_kms=tengri.Uniform(0.0, 2000.0))
+).merge_observation_params(eline_sigma_kms=tengri.Uniform(10.0, 2000.0))
 model = tengri.SEDModel(param_spec, ssp, observation=obs)
 
 baseline = dict(model.spec.sample(jax.random.PRNGKey(0)))
 
-# ─── Sweep emission-line sigma_v ──────────────────────────────────
+# ─── Sweep the emission-line dispersion ─────────────────────────────
 norm = mpl.colors.Normalize(vmin=SIGMA_GRID.min(), vmax=SIGMA_GRID.max())
 cmap = plt.get_cmap("viridis")
 
+# Only the line width changes, so every curve shares one stellar continuum. Take
+# its level at 6600-6650 Å from the narrowest model, where the lines are clear of it.
+narrow = spectrum_flux_lambda(
+    model.predict({**baseline, "eline_sigma_kms": jnp.float64(SIGMA_GRID.min())}), WAVE_OBS
+)
+f_cont = np.median(narrow[(WAVE_REST >= 6600) & (WAVE_REST <= 6650)])
+
 fig, ax = plt.subplots(figsize=(7.0, 4.6))
 for sigma in SIGMA_GRID:
-    params = {**baseline, "sigma_v_kms": jnp.float64(sigma)}
+    params = {**baseline, "eline_sigma_kms": jnp.float64(sigma)}
     flux = spectrum_flux_lambda(model.predict(params), WAVE_OBS)
-
-    # Continuum normalization at 6600 Å
-    cont_mask = (WAVE_REST >= 6600) & (WAVE_REST <= 6650)
-    f_cont = np.median(flux[cont_mask])
     ax.plot(WAVE_REST, flux / f_cont, color=cmap(norm(sigma)), lw=1.2)
 
 # Mark emission lines
@@ -113,7 +109,7 @@ ax.set(
     ylabel=r"$F_\lambda\,/\,F_{\rm cont}$ (normalized at 6600-6650 Å)",
 )
 cb = fig.colorbar(plt.cm.ScalarMappable(norm=norm, cmap=cmap), ax=ax, pad=0.01)
-cb.set_label(r"$\sigma_v$  [km s$^{-1}$]")
+cb.set_label(r"Line dispersion $\sigma$  [km s$^{-1}$]")
 
 fig.tight_layout()
 plt.savefig("plot_velocity_offset_lines.png", dpi=150, bbox_inches="tight")

@@ -18,26 +18,27 @@
 .. _sphx_glr_auto_examples_nebular_plot_nebular_backends.py:
 
 
-Nebular backends: Cue, CloudyGrid, SSP-embedded, and BakedIn
-============================================================
+Nebular backends: Cue and the SSP-embedded (BakedIn) lines
+==========================================================
 
-Compare four nebular emission backends on identical star-forming spectra:
+Compare two nebular emission treatments on the same star-formation history:
 
-1. **Cue** — neural emulator (Li, Leja & Speagle 2023) over CLOUDY parameter space
-2. **CloudyGrid** — traditional CLOUDY photoionization grid (if available)
-3. **SSP-embedded** — nebular lines baked into SSP templates (BakedIn / Byler)
-4. **BakedIn** — wNE SSP with emission in continuum (compare line shapes with Cue)
+1. **Cue**: neural emulator (Li, Leja & Speagle 2023) over the CLOUDY parameter
+   space, applied to a bare-stellar SSP. It samples the ionization parameter
+   (log U) independently of the stellar population.
+2. **BakedIn**: nebular lines already embedded in the wNE SSP templates (Byler
+   et al. 2017). Its line strengths follow the SSP metallicity grid.
 
-Shows [OIII] 5007 + H-beta and Hα regions. BakedIn and Cue have
-different ionization flexibility — BakedIn pulls lines from SSP metallicity
-grid, Cue samples ionization parameter (log U) independently.
+Both show the [O III] 5007 + Hβ and Hα regions. The BakedIn spectrum is
+on its own wavelength grid and is scaled to the Cue peak in each panel, so the
+comparison is of line shape and relative strength, not absolute luminosity.
 
 References:
 
 - Li, Leja & Speagle 2023, ApJ, 956, 23 (Cue neural emulator)
 - Byler et al. 2017, ApJ, 840, 44 (BakedIn SSP-embedded lines)
 
-.. GENERATED FROM PYTHON SOURCE LINES 22-142
+.. GENERATED FROM PYTHON SOURCE LINES 22-143
 
 
 
@@ -47,8 +48,21 @@ References:
    :class: sphx-glr-single-img
 
 
+.. rst-class:: sphx-glr-script-out
+
+ .. code-block:: none
+
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.787 Gyr old at redshift 0. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.787 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
 
 
+
+
+
+
+|
 
 .. code-block:: Python
 
@@ -156,7 +170,7 @@ References:
                 "C3--",
                 lw=1.5,
                 alpha=0.7,
-                label="BakedIn (SSP-embedded)",
+                label="BakedIn (scaled to Cue peak)",
             )
 
         if lam_hbeta is not None:
@@ -164,14 +178,20 @@ References:
             ax.text(lam_hbeta + 5, ax.get_ylim()[1] * 0.9, r"H$\beta$", fontsize=9, color="C1")
         ax.axvline(lam_main, ls=":", color="C2", lw=0.8, alpha=0.6)
         label_main = r"[O III]" if lam_main == 5007 else r"H$\alpha$"
-        ax.text(lam_main + 5, ax.get_ylim()[1] * 0.8, label_main, fontsize=9, color="C2")
+        ax.text(lam_main + 5, ax.get_ylim()[1] * 0.62, label_main, fontsize=9, color="C2")
 
         ax.set_xlabel(r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]", fontsize=11)
         ax.set_ylabel(r"$L_\nu$ [erg/s/Hz]", fontsize=11)
-        ax.legend(frameon=False, fontsize=10, loc="upper right")
+        ax.set_ylim(0, ax.get_ylim()[1] * 1.25)
+        ax.legend(frameon=False, fontsize=9, loc="upper left")
 
     fig.tight_layout()
     plt.savefig("plot_nebular_backends.png", dpi=150, bbox_inches="tight")
+
+
+.. rst-class:: sphx-glr-timing
+
+   **Total running time of the script:** (0 minutes 2.246 seconds)
 
 
 .. _sphx_glr_download_auto_examples_nebular_plot_nebular_backends.py:
