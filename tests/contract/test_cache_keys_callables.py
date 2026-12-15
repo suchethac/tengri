@@ -18,10 +18,25 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from tengri._cache_keys import baked
+from tengri._cache_keys import _code_digest, baked
 from tests.contract._nonsplat_ssp import nonsplat_flux
 
 pytestmark = pytest.mark.contract
+
+
+def _digest(fn):
+    return _code_digest(fn.__code__)
+
+
+def _function(source):
+    """Compile ``source`` and return its function ``f``.
+
+    Variants share every qualified name: before Python 3.11 a nested function's qualname is a
+    constant of its parent, so differently named parents would differ for an unrelated reason.
+    """
+    namespace = {}
+    exec(source, namespace)
+    return namespace["f"]
 
 
 class TestClosureKeying:
@@ -406,3 +421,83 @@ class TestEngineLevel:
         sig2 = model2.compile_signature()
 
         assert sig1 == sig2
+
+
+class TestDocstringIgnoredInDigest:
+    """A function's own docstring is not behavior; every other constant is."""
+
+    def test_same_body_different_docstring_is_equal(self):
+        def f(x):
+            """First wording."""
+            return x + 1
+
+        def g(x):
+            """Second wording."""
+            return x + 1
+
+        assert _digest(f) == _digest(g)
+
+    @pytest.mark.skipif(
+        sys.version_info >= (3, 14),
+        reason="3.14 has no docstring slot in an undocumented function: constant positions differ",
+    )
+    def test_docstring_versus_none_is_equal(self):
+        def with_doc(x):
+            """Documented."""
+            return x + 1
+
+        def without_doc(x):
+            return x + 1
+
+        assert _digest(with_doc) == _digest(without_doc)
+
+    def test_nested_def_docstring_is_ignored(self):
+        template = '''
+def f(x):
+    def inner(y):
+        """WORDING"""
+        return y + 1
+
+    return inner(x)
+'''
+        a = _function(template.replace("WORDING", "Inner, first wording."))
+        b = _function(template.replace("WORDING", "Inner, second wording."))
+
+        assert _digest(a) == _digest(b)
+
+    def test_body_string_constant_differs(self):
+        def f(x):
+            """Same docstring."""
+            return x + "a"
+
+        def g(x):
+            """Same docstring."""
+            return x + "b"
+
+        assert _digest(f) != _digest(g)
+
+    def test_returned_string_without_docstring_differs(self):
+        def f():
+            return "a"
+
+        def g():
+            return "b"
+
+        assert _digest(f) != _digest(g)
+
+    def test_generator_expression_leading_string_constant_differs(self):
+        template = "def f(ys):\n    return (y + 'LETTER' for y in ys)"
+        a = _function(template.replace("LETTER", "a"))
+        b = _function(template.replace("LETTER", "b"))
+
+        assert _digest(a) != _digest(b)
+
+    def test_lambda_string_constant_differs(self):
+        assert _digest(lambda: "a") != _digest(lambda: "b")
+
+    def test_class_body_qualname_constant_differs(self):
+        def class_body(name):
+            outer = _function(f"def f():\n    class {name}:\n        x = 1\n    return {name}")
+            return next(c for c in outer.__code__.co_consts if hasattr(c, "co_code"))
+
+        assert _code_digest(class_body("A")) != _code_digest(class_body("B"))
