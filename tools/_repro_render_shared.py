@@ -33,6 +33,7 @@ round-tripping through the ``jupytext`` package, is what keeps that job cheap.
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import re
 from pathlib import Path
 
@@ -136,6 +137,29 @@ _HOME_PATH = re.compile(r"(?:/Users|/home)/[A-Za-z0-9][A-Za-z0-9_.-]*/")
 #: the main checkout's.
 _WORKTREE_ROOT = re.compile(r"(?:/Users|/home)/[^\s\"']+?/\.claude/worktrees/[^/\s\"']+/")
 
+#: A checkout path left after the home rewrite, directly before the package's
+#: ``src/tengri/``: ``~/<clone>/src/tengri/...``. Stripping it makes a render
+#: that was already scrubbed to ``~/`` repo-relative too, so re-scrubbing an
+#: existing render cleans it without re-executing it.
+_HOME_CHECKOUT_SRC = re.compile(r"~/(?:[^/\s\"']+/)+?(?=src/tengri/)")
+
+
+def _imported_tengri_checkout() -> Path | None:
+    """Root of the checkout the executing ``tengri`` is imported from, if it is a src layout.
+
+    A notebook can run from one checkout while its kernel imports ``tengri`` from
+    another (an editable install of a second clone). Warnings then name that
+    other checkout's absolute path, which the ``REPO_ROOT`` rewrite does not
+    match. Found without importing the package, so this module stays cheap.
+    """
+    spec = importlib.util.find_spec("tengri")
+    if spec is None or spec.origin is None:
+        return None
+    origin = Path(spec.origin).resolve()
+    if origin.parent.name == "tengri" and origin.parent.parent.name == "src":
+        return origin.parent.parent.parent
+    return None
+
 
 def _notebook_cells(nb) -> list:
     """The cell list of a notebook, however it was loaded.
@@ -151,7 +175,12 @@ def _notebook_cells(nb) -> list:
     return nb.cells or []
 
 
-def strip_local_paths(nb, *, root: Path | str = REPO_ROOT) -> int:
+def strip_local_paths(
+    nb,
+    *,
+    root: Path | str = REPO_ROOT,
+    imported_root: Path | str | None = None,
+) -> int:
     """Rewrite machine-specific absolute paths in cell outputs. Returns the count.
 
     Executing a notebook bakes the *absolute* source path into every warning and
@@ -168,11 +197,14 @@ def strip_local_paths(nb, *, root: Path | str = REPO_ROOT) -> int:
 
     Rewrites, in order:
 
-    1. this checkout's root, and any ``.claude/worktrees/<name>/`` root, to
-       repo-relative -- so a render is byte-identical whether it was produced from
-       the main checkout or a worktree;
+    1. this checkout's root, the root of the checkout ``tengri`` is imported
+       from, and any ``.claude/worktrees/<name>/`` root, to repo-relative -- so a
+       render is byte-identical whether it was produced from the main checkout, a
+       worktree, or a clone whose kernel imports another checkout's ``src/``;
     2. any surviving home directory to ``~/``, which keeps the text readable
-       without naming a user.
+       without naming a user;
+    3. a ``~/<checkout>/`` prefix directly before ``src/tengri/`` to nothing, so
+       an already-scrubbed render re-scrubs to repo-relative.
 
     Parameters
     ----------
@@ -184,6 +216,9 @@ def strip_local_paths(nb, *, root: Path | str = REPO_ROOT) -> int:
     root : Path or str, optional
         The checkout whose absolute prefix is made relative. Defaults to
         :data:`REPO_ROOT`.
+    imported_root : Path or str, optional
+        A second checkout made relative the same way. Defaults to the checkout
+        the executing ``tengri`` is imported from, when that is a src layout.
 
     Returns
     -------
@@ -193,14 +228,20 @@ def strip_local_paths(nb, *, root: Path | str = REPO_ROOT) -> int:
         already-scrubbed notebook reports 0 and changes nothing.
     """
     prefix = f"{root}/"
+    if imported_root is None:
+        imported_root = _imported_tengri_checkout()
+    imported_prefix = f"{imported_root}/" if imported_root is not None else None
     n = 0
 
     def _clean(text: str) -> str:
         nonlocal n
         before = text
         text = text.replace(prefix, "")
+        if imported_prefix is not None:
+            text = text.replace(imported_prefix, "")
         text = _WORKTREE_ROOT.sub("", text)
         text = _HOME_PATH.sub("~/", text)
+        text = _HOME_CHECKOUT_SRC.sub("", text)
         if text != before:
             n += 1
         return text
