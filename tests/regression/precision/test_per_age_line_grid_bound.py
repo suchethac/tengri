@@ -11,7 +11,11 @@ above 1e-3 of the peak are judged: below it the table's additive floor dominates
 factorization.
 
 The test refuses to pass vacuously: each grid model must report that it serves its lines
-(``_lines_served_state_free``) and must differ from the exact model at some point.
+(``_lines_served_state_free``), and at every point whose ``neb_logU`` is off a grid node the
+grid line fluxes must differ from the exact ones by more than roundoff (max difference over
+max exact flux above 1e-10). A point on a node is exempt: interpolation at a node returns
+the stored exact value, so the two arms agree bit for bit or to roundoff there. The node
+values are read from the built table, and each model must check at least one off-node point.
 
 Measured maximum relative error over the sweep, judged lines only (bound 7.7e-3, not
 loosened): ``per_age`` 1.97e-4 and ``composite`` 2.46e-4, both at the constant history
@@ -64,6 +68,8 @@ _HISTORIES = {
 _LINE_BOUND = 7.7e-3
 #: Lines below this fraction of the peak are not judged (the table's additive floor).
 _PEAK_FRACTION = 1e-3
+#: Smallest max|grid - exact| / max(exact) that counts as more than roundoff off a node.
+_VACUITY_FLOOR = 1e-10
 
 
 def _require():
@@ -141,6 +147,12 @@ def _node_params(grid, logu: float, frac: float = 0.0) -> dict:
     return params
 
 
+def _logu_nodes(grid) -> np.ndarray:
+    """The ``neb_logU`` node values of the built nebular grid table."""
+    table = grid._nebular_grid_table
+    return np.asarray(table.axes[table.axis_names.index("neb_logU")], dtype=float)
+
+
 def _lines(model, params):
     return np.asarray(model.predict_line_fluxes(params, target_wavelengths=_WL))
 
@@ -153,16 +165,23 @@ def test_grid_line_fluxes_within_bound_of_exact(ssp, combine):
         exact = _model(ssp, history, combine, WavePrecomp(n_subbands=_K))
         assert grid._nebular_grid_table is not None, "no grid attached: the bound tests nothing"
         assert grid._lines_served_state_free(), "grid does not serve lines: vacuous comparison"
+        nodes = _logu_nodes(grid)
+        n_off_node = 0
         for frac, logu in itertools.product(_FRACS, _LOGU):
             params = _node_params(grid, logu, frac)
             lines_exact = _lines(exact, params)
             lines_grid = _lines(grid, params)
-            assert np.max(np.abs(lines_grid - lines_exact)) > 0.0, (
-                f"grid arm identical to exact at {name}, logU={logu}, frac={frac}: vacuous"
-            )
+            if not np.any(np.isclose(logu, nodes)):
+                n_off_node += 1
+                diff = np.max(np.abs(lines_grid - lines_exact)) / np.max(lines_exact)
+                assert diff > _VACUITY_FLOOR, (
+                    f"grid arm equals exact to roundoff at off-node {name}, logU={logu}, "
+                    f"frac={frac} (relative difference {diff:.3e}): vacuous"
+                )
             judged = lines_exact > _PEAK_FRACTION * np.max(lines_exact)
             rel = np.abs(lines_grid[judged] - lines_exact[judged]) / np.abs(lines_exact[judged])
             point_max = float(np.max(rel))
             if point_max > worst[0]:
                 worst = (point_max, (name, logu, frac))
+        assert n_off_node > 0, f"no off-node point: the guard checks nothing for {name}"
     assert worst[0] < _LINE_BOUND, (combine, worst)
