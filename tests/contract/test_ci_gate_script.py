@@ -138,7 +138,7 @@ def _shards(result: dict[str, str]) -> list[str]:
     return json.loads(result["expected"])
 
 
-CHEAP = ["physics", "regression-c"]
+CHEAP = ["physics", "physics-4d", "regression-c"]
 DOCS = [
     "contract",
     "contract-b",
@@ -171,6 +171,7 @@ EVERY = [
     "regression-c",
     "regression-d",
     "physics",
+    "physics-4d",
 ]
 
 
