@@ -63,17 +63,18 @@ aimed at photometric *fitting* and pull in observation/filter setup
 that the dust demos don't need. `dust_demo` is the minimal forward-only
 model suitable for sweep demos.
 
-### 3. `tengri.dust.list_laws()`
+### 3. `tengri.list_dust_laws()` (formerly `tengri.dust.list_laws()`, removed 2026-12)
 
 ```python
-def list_laws() -> dict[str, Callable]:
-    """Return all attenuation laws keyed by display label.
-
-    Each value is a one-arg callable ``fn(wave_aa) -> k(wave)`` evaluated
-    at τ_V = 1.0 with the law's canonical parameters baked in. For finer
-    control, use ``resolve_dust_law(name)`` directly.
-    """
+def list_dust_laws() -> Table  # its ``fn`` column holds the callable
 ```
+
+The ``fn`` column holds each law's one-arg callable ``fn(wave_aa) -> k(wave)``
+at τ_V = 1.0 with the law's canonical parameters baked in; ``fn`` is hidden from
+the rendered table. The headline subset of ``list_laws`` was not kept: evaluate
+the Charlot & Fall (slope=-0.7) and Cardelli+1989 (MW, Rv=3.1) cases through the
+``fn`` column of ``list_dust_laws()``. For finer control, use
+``resolve_dust_law(name)`` directly.
 
 Replaces the hand-rolled 6-tuple `[(name, kwargs, label), ...]` list at
 the top of `plot_attenuation_law_compare.py`. Self-describing API per
@@ -97,13 +98,13 @@ Every rewritten script collapses to one of these.
 import jax.numpy as jnp
 import matplotlib.pyplot as plt
 from tengri.analysis.plotting import setup_style
-from tengri.dust import list_laws  # or resolve_dust_law for single-param sweep
+from tengri import list_dust_laws  # or resolve_dust_law for single-param sweep
 
 setup_style()
 wave = jnp.linspace(1000.0, 10000.0, 2000)
 
 fig, ax = plt.subplots(figsize=(10, 6))
-for label, fn in list_laws().items():
+for label, fn in list_dust_laws().to_dict("fn").items():
     ax.plot(wave / 1e4, fn(wave), label=label, lw=2.0)
 # ... domain-specific annotations ...
 ax.set(xlabel=..., ylabel=..., xlim=..., ylim=...)
@@ -146,7 +147,7 @@ plt.show()
 
 | Script | Current | Target | Template | Notes |
 |---|---:|---:|---|---|
-| plot_attenuation_law_compare | 72 | 25 | A | uses `list_laws()` |
+| plot_attenuation_law_compare | 72 | 25 | A | uses `list_laws()` (now `list_dust_laws()`) |
 | plot_dust_curves | 65 | 25 | A | |
 | plot_uv_bump_sweep | 61 | 25 | A | kriek_conroy bump param sweep |
 | plot_dust_geometry_sweep | 64 | 30 | B | |
@@ -188,7 +189,7 @@ plt.show()
 
 - `src/tengri/__init__.py` — re-export `load_ssp`.
 - `src/tengri/components/stellar/sps/dsps_wrapper.py` — define `load_ssp`.
-- `src/tengri/dust/__init__.py` — define `list_laws`.
+- `src/tengri/dust/__init__.py` — define `list_laws` (removed 2026-12; see `list_dust_laws`).
 - `src/tengri/recipes/__init__.py` — define `dust_demo`.
 - `examples/dust_attenuation/plot_*.py` — 8 rewrites.
 

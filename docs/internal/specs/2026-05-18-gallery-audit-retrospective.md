@@ -65,7 +65,7 @@ hand-rolled boilerplate in dozens of scripts:
 3. **`tengri.recipes.dust_demo()`** — typical SF-galaxy recipe with
    every parameter `FIXED`. Drop into `SEDModel.from_groups(**recipe)`
    and override knobs via `recipe["sfh"].update(...)` when needed.
-4. **`tengri.dust.list_laws()`** — returns a `{label: callable}` dict
+4. **`tengri.dust.list_laws()`** (removed 2026-12; now `tengri.list_dust_laws()`, whose `fn` column holds the callables) — returns a `{label: callable}` dict
    of the six headline attenuation laws (Calzetti, Charlot & Fall,
    Cardelli MW, SMC, Kriek & Conroy, Salim+2018) at their canonical
    kwargs. Drives `plot_attenuation_law_compare` and `plot_dust_curves`
