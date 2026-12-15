@@ -1,4 +1,13 @@
 {
+ "C_AA_PER_S": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
+  }
+ ],
  "LOG10_ZSUN": [
   {
    "is_class": false,
@@ -502,15 +511,6 @@
    "name": "str"
   }
  ],
- "lfl": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
-  }
- ],
  "log_z": [
   {
    "is_class": false,
@@ -639,6 +639,15 @@
    "module": "numpy",
    "module_short": "numpy",
    "name": "where"
+  }
+ ],
+ "nu_lnu": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
   }
  ],
  "os.environ": [

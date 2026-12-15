@@ -36,7 +36,7 @@ the dust normalization both differ from that idealization.
 Reference: Calzetti et al. 2000, ApJ, 533, 682 (Balmer decrement and dust
 attenuation law).
 
-.. GENERATED FROM PYTHON SOURCE LINES 20-161
+.. GENERATED FROM PYTHON SOURCE LINES 20-155
 
 
 
@@ -70,17 +70,19 @@ attenuation law).
     import warnings
 
     import jax
+    import jax.numpy as jnp
     import matplotlib.pyplot as plt
     import numpy as np
 
     import tengri
+    from tengri.dust import calzetti
     from tengri.plot import setup_style
 
     setup_style()
     warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
     warnings.filterwarnings("ignore", message=".*deprecated.*")
 
-    # Load bare-stellar SSP (required for Cue)
+    # Load the bare-stellar SSP
     ssp = tengri.load_ssp("fsps_prsc_miles_chabrier")
 
     # Build model with tau_diff as the only free parameter
@@ -99,8 +101,6 @@ attenuation law).
             "law": "power_law",
             "type": "two_component",
             "all_params": tengri.Fixed(tengri.DEFAULT),
-            # Pinned directly at 0.1. The sweep loop below does not re-assert it: a
-            # params-dict key the spec declared Fixed is refused, even at its own value.
             "tau_bc": tengri.Fixed(0.1),  # Birth cloud dust fixed
             "tau_diff": tengri.Uniform(0.0, 2.0),  # Sweep diffuse dust
             "slope": tengri.Fixed(-0.7),
@@ -125,8 +125,7 @@ attenuation law).
     baseline_params = dict(model.spec.sample(jax.random.PRNGKey(0)))
 
     for tau_diff in tau_diff_values:
-        # Only vary dust optical depth; dust_tau_bc is Fixed(0.1) in the build
-        # above, so it is omitted here.
+        # Vary only the diffuse dust optical depth.
         params = {**baseline_params, "dust_tau_diff": np.float64(tau_diff)}
         lines = model.predict(params).lines
 
@@ -158,20 +157,15 @@ attenuation law).
         lw=2.0,
         ms=5,
         color="C0",
-        label="tengri H-alpha / H-beta",
+        label=r"tengri H$\alpha$ / H$\beta$",
     )
 
-    # Overlay Calzetti+2000 expectation: intrinsic ratio modified by dust
-    # Calzetti attenuation at Hα (6563 Å) and Hβ (4861 Å)
-    # A_λ / A_V = 1.0 at 5500 Å (reference); use effective Calzetti curve
+    # Reference: the Calzetti+2000 screen law applied to the intrinsic Case B ratio.
+    # calzetti() returns k(λ) = A_λ / A_V (normalized at 5500 Å) at the vacuum Balmer wavelengths.
     intrinsic_ratio = 2.85  # Case B at solar metallicity
-    # Calzetti curve: A_λ / A_V increases shortward of 5500 Å
-    # Approximate for Balmer lines: Hβ is shorter → more attenuated
-    # Empirically: Hβ attenuation ~ 1.3 × A_V, Hα ~ 0.97 × A_V (rough)
-    calzetti_av_grid = np.linspace(0, 2.0, 100)
-    calzetti_ha_atten = 0.97 * calzetti_av_grid
-    calzetti_hb_atten = 1.3 * calzetti_av_grid
-    calzetti_ratio = intrinsic_ratio * 10 ** (0.4 * (calzetti_hb_atten - calzetti_ha_atten))
+    k_ha, k_hb = (float(k) for k in calzetti(jnp.array([6564.61, 4862.68])))
+    calzetti_av_grid = np.linspace(0, float(np.nanmax(av_values)), 100)
+    calzetti_ratio = intrinsic_ratio * 10 ** (0.4 * (k_hb - k_ha) * calzetti_av_grid)
 
     ax.plot(
         calzetti_av_grid,
@@ -183,8 +177,8 @@ attenuation law).
     )
 
     ax.set_xlabel(r"Dust Attenuation $A_V$ [mag]", fontsize=12)
-    ax.set_ylabel(r"H-alpha / H-beta", fontsize=12)
-    ax.set_ylim([2.5, 5.0])
+    ax.set_ylabel(r"H$\alpha$ / H$\beta$", fontsize=12)
+    ax.set_ylim([2.5, 6.0])
     ax.legend(frameon=False, loc="upper left", fontsize=10)
     ax.grid(True, alpha=0.3)
 
@@ -207,7 +201,7 @@ attenuation law).
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 21.917 seconds)
+   **Total running time of the script:** (0 minutes 15.587 seconds)
 
 
 .. _sphx_glr_download_auto_examples_usecases_plot_usecase_balmer_decrement_av.py:

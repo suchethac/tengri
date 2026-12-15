@@ -36,7 +36,7 @@ References
 .. [3] Balogh, M. L., Morris, S. L., Yee, H. K. C., et al. 1999,
        ApJ, 527, 54 (D_n(4000) break strength)
 
-.. GENERATED FROM PYTHON SOURCE LINES 20-263
+.. GENERATED FROM PYTHON SOURCE LINES 20-253
 
 
 
@@ -443,8 +443,8 @@ References
         Returns
         -------
         float
-            Hδ_A equivalent width [Angstrom]. Negative for absorption
-            (post-starburst), positive for emission (HII).
+            Hδ_A equivalent width [Angstrom]. Positive for absorption
+            (post-starburst), negative for emission (HII).
         """
         # Define window (Worthey & Ottaviani 1997)
         line = (wave >= 4080) & (wave <= 4120)
@@ -519,15 +519,10 @@ References
                     "tau_bc": 0.0,
                     "tau_diff": 0.0,
                 }
-                # ``neb_logZ_gas`` is overridden below (undeclared -> falls to
-                # the neb group's ``all_params: Fixed(DEFAULT)``) and
-                # ``met_logzsol`` is overridden below (no ``met=`` group ->
-                # defaults to ``Fixed(DEFAULT)``). A params-dict key the spec declared
-                # Fixed is refused, so both must be free. Bounds are this SSP grid's full
-                # metallicity extent [-2.152, 0.626] log10(Z/Zsun). Values outside it
-                # clip silently to the edge node. With LOG10_ZSUN = -1.8477 below, every
-                # ``z_sun - LOG10_ZSUN`` value assigned for this file's metallicities
-                # (-0.5, 0.0, 0.3) lands above 0.626 and clips to the same edge node.
+                # ``neb_logZ_gas`` and ``met_logzsol`` are overridden below, so both
+                # must be free. A params-dict key the spec declared Fixed is refused.
+                # Bounds are this SSP grid's full metallicity extent, [-2.152, 0.626]
+                # in log10(Z/Zsun). Values outside it clip silently to the edge node.
                 neb = {
                     "type": "cue",
                     "all_params": tengri.Fixed(tengri.DEFAULT),
@@ -546,10 +541,9 @@ References
                 # Sample baseline parameters
                 baseline = dict(model.spec.sample(jax.random.PRNGKey(idx)))
 
-                # Override metallicity (convert from absolute to relative log10(Z/Zsun))
-                LOG10_ZSUN = -1.8477  # Asplund 2009
-                baseline["neb_logZ_gas"] = z_sun - LOG10_ZSUN
-                baseline["met_logzsol"] = z_sun - LOG10_ZSUN
+                # Both metallicity parameters are log10(Z/Zsun), so set them directly
+                baseline["neb_logZ_gas"] = z_sun
+                baseline["met_logzsol"] = z_sun
 
                 # Predict spectrum at R~2000 resolution (~150 km/s at 4000 Å)
                 # Use a narrow rest-frame window covering D4000 and Hδ_A
@@ -576,7 +570,7 @@ References
     colors = ["C0", "C1", "C2"]
     labels_shape = ["Instantaneous", "Extended", "Rising"]
     markers = ["o", "s", "^"]
-    labels_met = [r"$\log_{10}(Z/Z_\odot) = -0.85$", r"$0.85$", r"$1.15$"]
+    labels_met = [r"$\log_{10}(Z/Z_\odot) = -0.5$", r"$0.0$", r"$+0.3$"]
 
     # Plot each combination
     for shape_i in range(len(sfh_shapes)):
@@ -598,10 +592,6 @@ References
     ax.text(1.65, -1.5, "Quiescent", fontsize=9, color="0.5", ha="center")
     ax.text(1.35, 3.0, "Starburst", fontsize=9, color="0.5", ha="center")
 
-    # Mark the Kauffmann+2003 dividing line approximately
-    d4000_div = np.linspace(1.3, 1.8, 50)
-    hdelta_div = 8.0 - 4.5 * d4000_div  # Approximate linear divider
-    ax.plot(d4000_div, hdelta_div, "k--", alpha=0.3, lw=1.2, label="Kauffmann+2003 divider")
 
     ax.set_xlabel(r"$D_n(4000)$ break strength", fontsize=11)
     ax.set_ylabel(r"H$\delta_A$ equivalent width  [$\mathrm{\AA}$]", fontsize=11)
@@ -615,7 +605,7 @@ References
     legend_patches = [
         Patch(facecolor=colors[i], label=labels_shape[i]) for i in range(len(sfh_shapes))
     ]
-    ax.legend(handles=legend_patches, loc="upper left", fontsize=9, title="SFH shape")
+    ax.legend(handles=legend_patches, loc="upper right", fontsize=9, title="SFH shape")
 
     # Add marker legend for metallicity as text annotations
     fig.text(
@@ -631,7 +621,7 @@ References
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 57.045 seconds)
+   **Total running time of the script:** (0 minutes 32.571 seconds)
 
 
 .. _sphx_glr_download_auto_examples_spectroscopy_plot_d4000_hdelta_diagram.py:

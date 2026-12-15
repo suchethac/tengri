@@ -21,15 +21,11 @@
 Polar dust E(B-V) reddens Type 1 & 2 AGN differently
 =====================================================
 
-Polar dust *disc attenuation* applies only to Type 1 (face-on) sightlines —
-the equatorial torus already screens the disc for Type 2. The bi-conical
-polar dust *absorbs* disc photons regardless of viewing angle, however, and
-*re-emits* them isotropically as a FIR graybody (Casey 2012). So both Type 1
-and Type 2 sweeps show the FIR re-emission bump growing with E(B-V); only
-the UV/optical attenuation is gated by sightline.
-
-This reproduces the X-CIGALE polar dust figure (Stalevski et al. 2016;
-Yang et al. 2020, Section 2.2.2).
+Polar dust disc attenuation applies to Type 1 (face-on) sightlines: the
+polar dust screens the disc, so the UV and optical continuum reddens as
+E(B-V) rises. For Type 2 (edge-on) sightlines the equatorial torus already
+blocks the disc, and the SED changes little with E(B-V).
+The polar dust treatment follows X-CIGALE (Yang et al. 2020, Section 2.2.2).
 
 References
 ----------
@@ -40,7 +36,7 @@ References
    MNRAS, 491, 740 (2020). arXiv:1909.09632.
    https://doi.org/10.1093/mnras/stz3001
 
-.. GENERATED FROM PYTHON SOURCE LINES 24-146
+.. GENERATED FROM PYTHON SOURCE LINES 20-157
 
 
 
@@ -54,11 +50,11 @@ References
 
  .. code-block:: none
 
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
     Building shared AGN model (polar_ebv and cos_inc FREE)...
-    /tengri/src/tengri/components/stellar/component.py:4631: ZeroSFHWarning: Star formation history forms no stellar mass inside the support [0, age(z)] for this parameter draw: a declared 10**log_total_mass cannot be rescaled onto a history that is identically zero. Bound the offending parameter relation (e.g. for delayed_bq, keep age_bq_gyr at or below age_main_gyr) or the redshift.
+    /tengri/src/tengri/components/stellar/component.py:4652: ZeroSFHWarning: Star formation history forms no stellar mass inside the support [0, age(z)] for this parameter draw: a declared 10**log_total_mass cannot be rescaled onto a history that is identically zero. Bound the offending parameter relation (e.g. for delayed_bq, keep age_bq_gyr at or below age_main_gyr) or the redshift.
       w = self._csp_weights(b, params, ssp)
-    /tengri/examples/agn/plot_polar_dust_ebv_type12_sweep.py:143: UserWarning: This figure includes Axes that are not compatible with tight_layout, so results might be incorrect.
-      fig.tight_layout()
     Saved: plot_polar_dust_ebv_type12_sweep.png
 
 
@@ -140,8 +136,22 @@ References
     norm = mpl.colors.Normalize(vmin=ebv_values.min(), vmax=ebv_values.max())
     cmap = plt.get_cmap("viridis")
 
+    # Shared vertical range: the top of the data, six decades down. The model grid
+    # contains zeros far from the bands, which would otherwise stretch the axis.
+    _top_probe = [
+        (C_AA_PER_S / np.asarray(model.wavelengths))
+        * np.asarray(
+            model.predict(
+                {**params_base, "agn_polar_ebv": jnp.float64(0.0), "agn_cos_inc": jnp.float64(ci)}
+            ).rest_sed()
+        )
+        for ci in (1.0, 0.0)
+    ]
+    Y_HIGH = 3.0 * max(np.max(a) for a in _top_probe)
+    Y_LOW = Y_HIGH * 1.0e-6
+
     # Create side-by-side comparison
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.0, 4.5), sharey=True, gridspec_kw={"hspace": 0.0})
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.0, 4.5), sharey=True, constrained_layout=True)
 
     # Type 1 sweep (cos_inc = 1.0, polar dust attenuates observed disc)
     for ebv in ebv_values:
@@ -158,6 +168,7 @@ References
         ax1.loglog(wave_t1, nu_lnu_t1, color=cmap(norm(ebv)), lw=1.4)
 
     ax1.set_xlim(100, 1e6)
+    ax1.set_ylim(Y_LOW, Y_HIGH)
     ax1.set_xlabel(r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]", fontsize=11)
     ax1.set_ylabel(r"$\nu L_\nu$  [erg s$^{-1}$]", fontsize=11)
     ax1.set_title("Type 1 (face-on, cos θ = 1.0)", fontsize=12, fontweight="bold")
@@ -179,6 +190,7 @@ References
         ax2.loglog(wave_t2, nu_lnu_t2, color=cmap(norm(ebv)), lw=1.4)
 
     ax2.set_xlim(100, 1e6)
+    ax2.set_ylim(Y_LOW, Y_HIGH)
     ax2.set_xlabel(r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]", fontsize=11)
     ax2.set_title("Type 2 (edge-on, cos θ = 0.0)", fontsize=12, fontweight="bold")
     ax2.grid(True, alpha=0.2, which="both")
@@ -189,14 +201,13 @@ References
     )
     cbar.set_label(r"$E(B-V)$ [mag]", fontsize=11)
 
-    fig.tight_layout()
     plt.savefig("plot_polar_dust_ebv_type12_sweep.png", dpi=150, bbox_inches="tight")
     print("Saved: plot_polar_dust_ebv_type12_sweep.png")
 
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 22.294 seconds)
+   **Total running time of the script:** (0 minutes 14.470 seconds)
 
 
 .. _sphx_glr_download_auto_examples_agn_plot_polar_dust_ebv_type12_sweep.py:

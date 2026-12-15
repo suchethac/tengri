@@ -781,15 +781,6 @@
    "name": "ArrayImpl"
   }
  ],
- "log_lbol_agn": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
-  }
- ],
  "log_total_mass_sf": [
   {
    "is_class": false,
@@ -945,22 +936,6 @@
    "name": "asarray"
   }
  ],
- "np.linspace": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "_ArrayFunctionDispatcher"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "linspace"
-  }
- ],
  "np.log10": [
   {
    "is_class": false,
@@ -981,8 +956,8 @@
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "_cython_3_2_9",
-   "module_short": "_cython_3_2_9",
+   "module": "_cython_3_3_1",
+   "module_short": "_cython_3_3_1",
    "name": "cython_function_or_method"
   },
   {
@@ -1055,15 +1030,6 @@
    "module": "builtins",
    "module_short": "builtins",
    "name": "dict"
-  }
- ],
- "peak_lbt_gyr_samples": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
   }
  ],
  "phot": [

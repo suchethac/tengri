@@ -33,10 +33,9 @@ Backbones shown (one per registered implementation that renders from
 the shipped data): NLR ``analytic``/``feltre``, BLR ``grahsp``/
 ``qsogen``, Fe II ``boroson_green``/``qsogen_balmer``. The
 ``synthesizer`` NLR/BLR grids need an external data bundle not shipped
-with the gallery, and the ``cue`` NLR backbone is omitted here (its
-line normalization is under review, see the tracked issue).
+with the gallery, and the ``cue`` NLR backbone is omitted here.
 
-.. GENERATED FROM PYTHON SOURCE LINES 20-106
+.. GENERATED FROM PYTHON SOURCE LINES 19-105
 
 
 
@@ -46,8 +45,19 @@ line normalization is under review, see the tracked issue).
    :class: sphx-glr-single-img
 
 
+.. rst-class:: sphx-glr-script-out
+
+ .. code-block:: none
+
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
 
 
+
+
+
+
+|
 
 .. code-block:: Python
 
@@ -90,7 +100,7 @@ line normalization is under review, see the tracked issue).
     }
 
     ssp = tengri.load_ssp()
-    fig, ax = plt.subplots(figsize=(7.4, 4.6))
+    fig, ax = plt.subplots(figsize=(9.5, 4.6))
 
     for (region, kind, label), color in zip(LINE_BACKBONES, COLORS):
         model = tengri.SEDModel.build(
@@ -133,7 +143,7 @@ line normalization is under review, see the tracked issue).
         ax.axvline(lam, color="0.85", lw=0.4, alpha=0.5)
         ax.text(lam, 4e46, name, fontsize=7, color="0.5", ha="center", va="bottom", rotation=90)
 
-    ax.legend(frameon=False, fontsize=8, loc="lower right")
+    ax.legend(frameon=False, fontsize=8, loc="upper left", bbox_to_anchor=(1.01, 1.0))
 
     fig.tight_layout()
     plt.savefig("plot_agn_lines_compare.png", dpi=150, bbox_inches="tight")
@@ -141,7 +151,7 @@ line normalization is under review, see the tracked issue).
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 11.242 seconds)
+   **Total running time of the script:** (0 minutes 10.680 seconds)
 
 
 .. _sphx_glr_download_auto_examples_agn_plot_agn_lines_compare.py:

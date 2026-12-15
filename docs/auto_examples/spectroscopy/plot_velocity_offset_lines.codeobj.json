@@ -1,4 +1,13 @@
 {
+ "C_AA_PER_S": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
+  }
+ ],
  "SIGMA_GRID": [
   {
    "is_class": false,
@@ -372,15 +381,6 @@
    "name": "ListedColormap"
   }
  ],
- "cont_mask": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
-  }
- ],
  "f_cont": [
   {
    "is_class": false,
@@ -581,27 +581,27 @@
    "name": "SEDModel"
   }
  ],
- "model.predict_spectrum": [
+ "model.predict": [
   {
    "is_class": false,
    "is_explicit": false,
    "module": "tengri.forward.sed_model",
    "module_short": "tengri.forward.sed_model",
-   "name": "SEDModel.predict_spectrum"
+   "name": "SEDModel.predict"
   },
   {
    "is_class": false,
    "is_explicit": false,
    "module": "tengri.forward",
    "module_short": "tengri.forward",
-   "name": "SEDModel.predict_spectrum"
+   "name": "SEDModel.predict"
   },
   {
    "is_class": false,
    "is_explicit": false,
    "module": "tengri",
    "module_short": "tengri",
-   "name": "SEDModel.predict_spectrum"
+   "name": "SEDModel.predict"
   }
  ],
  "model.spec.sample": [
@@ -669,6 +669,15 @@
    "module": "matplotlib.colors",
    "module_short": "matplotlib.colors",
    "name": "Normalize"
+  }
+ ],
+ "narrow": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
   }
  ],
  "norm": [
@@ -939,20 +948,13 @@
    "name": "Spectroscopy"
   }
  ],
- "spec_out": [
+ "spectrum_flux_lambda": [
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "jaxlib._jax",
-   "module_short": "jaxlib._jax",
-   "name": "ArrayImpl"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "jaxlib",
-   "module_short": "jaxlib",
-   "name": "ArrayImpl"
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "function"
   }
  ],
  "ssp": [

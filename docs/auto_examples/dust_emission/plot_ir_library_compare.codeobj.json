@@ -42,6 +42,13 @@
    "module": "builtins",
    "module_short": "builtins",
    "name": "float"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri.utils.physics_constants",
+   "module_short": "tengri.utils.physics_constants",
+   "name": "L_SUN"
   }
  ],
  "MODELS": [
@@ -60,15 +67,6 @@
    "module": "builtins",
    "module_short": "builtins",
    "name": "dict"
-  }
- ],
- "_maybe": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "function"
   }
  ],
  "ax_fixed": [
@@ -948,15 +946,6 @@
    "name": "Artist.tight_layout"
   }
  ],
- "first_failure": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "NoneType"
-  }
- ],
  "ir": [
   {
    "is_class": false,
@@ -964,15 +953,6 @@
    "module": "numpy",
    "module_short": "numpy",
    "name": "ndarray"
-  }
- ],
- "ir.sum": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "builtin_function_or_method"
   }
  ],
  "jax.random.PRNGKey": [
@@ -1023,15 +1003,6 @@
    "module": "builtins",
    "module_short": "builtins",
    "name": "str"
-  }
- ],
- "lam": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "float"
   }
  ],
  "lam_um": [
@@ -1144,29 +1115,6 @@
    "module": "tengri",
    "module_short": "tengri",
    "name": "Parameters.sample"
-  }
- ],
- "model.wavelengths": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri.forward.sed_model",
-   "module_short": "tengri.forward.sed_model",
-   "name": "SEDModel.wavelengths"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri.forward",
-   "module_short": "tengri.forward",
-   "name": "SEDModel.wavelengths"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri",
-   "module_short": "tengri",
-   "name": "SEDModel.wavelengths"
   }
  ],
  "modified_blackbody": [
@@ -1388,6 +1336,29 @@
    "name": "Prediction.rest_sed"
   }
  ],
+ "out.wave_rest": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri.forward.prediction",
+   "module_short": "tengri.forward.prediction",
+   "name": "Prediction.wave_rest"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri.forward",
+   "module_short": "tengri.forward",
+   "name": "Prediction.wave_rest"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri",
+   "module_short": "tengri",
+   "name": "Prediction.wave_rest"
+  }
+ ],
  "p": [
   {
    "is_class": false,
@@ -1404,15 +1375,6 @@
    "module": "numpy",
    "module_short": "numpy",
    "name": "float64"
-  }
- ],
- "plotted": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "int"
   }
  ],
  "plt.cm.viridis": [
@@ -1468,6 +1430,15 @@
    "module": "matplotlib.pyplot",
    "module_short": "matplotlib.pyplot",
    "name": "savefig"
+  }
+ ],
+ "sed": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
   }
  ],
  "setup_style": [

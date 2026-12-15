@@ -6,10 +6,10 @@ The QSOgen model (Temple+2021) includes empirical UV/optical emission-line
 forest and broad Balmer continuum. The relative strength of these line
 features with respect to the continuum obeys the **Baldwin effect**:
 luminous quasars show weaker equivalent-width emission lines (the line
-flux grows sublinearly with continuum). This sweep shows the Baldwin
-effect in the QSOgen template across six decades of bolometric luminosity
-(log L_bol = 9 to 13 L_sun), revealing the Ly-alpha + C IV feature cluster
-around 1000–1600 Å and optical hydrogen Balmer lines (Hα, Hβ).
+flux grows sublinearly with continuum). The left panel shows the full
+template across three decades of bolometric luminosity (log L_bol = 10 to
+13 L_sun). The right panel divides each template by its own continuum at
+3000 Å, so the weaker lines at high luminosity are visible directly.
 
 References
 ----------
@@ -52,7 +52,7 @@ log_lbol_values = np.array([10.0, 11.0, 12.0, 13.0])
 norm = mpl.colors.Normalize(vmin=log_lbol_values.min(), vmax=log_lbol_values.max())
 cmap = plt.get_cmap("viridis")
 
-fig, ax = plt.subplots(figsize=(6.5, 4.2))
+curves = []
 for lbol in log_lbol_values:
     model = tengri.SEDModel.build(
         ssp,
@@ -71,22 +71,32 @@ for lbol in log_lbol_values:
     params = dict(model.spec.sample(jax.random.PRNGKey(0)))
     out = model.predict(params)
     wave = np.asarray(model.wavelengths)
-    nu_lnu = (C_AA_PER_S / wave) * np.asarray(out.rest_sed())
-    ax.loglog(wave, nu_lnu, color=cmap(norm(lbol)), lw=1.4)
+    curves.append((lbol, wave, (C_AA_PER_S / wave) * np.asarray(out.rest_sed())))
 
-cbar = fig.colorbar(
-    mpl.cm.ScalarMappable(norm=norm, cmap=cmap),
-    ax=ax,
-    pad=0.01,
-    label=r"$\log L_{\rm bol}$ [$L_\odot$]",
-)
+fig, (ax, ax_norm) = plt.subplots(1, 2, figsize=(11.5, 4.4), constrained_layout=True)
+y_top = max(np.max(nu_lnu[wave > 150.0]) for _, wave, nu_lnu in curves)
+for lbol, wave, nu_lnu in curves:
+    color = cmap(norm(lbol))
+    ax.loglog(wave, nu_lnu, color=color, lw=1.4)
+    continuum = np.interp(3000.0, wave, nu_lnu)
+    in_band = (wave > 1000.0) & (wave < 7000.0)
+    ax_norm.plot(wave[in_band], nu_lnu[in_band] / continuum, color=color, lw=1.2)
 
 ax.set(
-    xlim=(100, 1e6),
+    xlim=(150, 1e6),
+    ylim=(y_top * 1.0e-6, y_top * 3.0),
     xlabel=r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]",
     ylabel=r"$\nu L_\nu$  [erg s$^{-1}$]",
 )
-ax.grid(True, which="minor", alpha=0.2, linestyle=":")
-
-fig.tight_layout()
+ax_norm.set(
+    xlim=(1000, 7000),
+    xlabel=r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]",
+    ylabel=r"$\nu L_\nu$ / $\nu L_\nu$(3000 $\mathrm{\AA}$)",
+)
+cbar = fig.colorbar(
+    mpl.cm.ScalarMappable(norm=norm, cmap=cmap),
+    ax=[ax, ax_norm],
+    pad=0.01,
+    label=r"$\log L_{\rm bol}$ [$L_\odot$]",
+)
 plt.savefig("plot_agn_qsogen_emline_sweep.png", dpi=150, bbox_inches="tight")

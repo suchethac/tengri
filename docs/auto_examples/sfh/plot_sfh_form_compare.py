@@ -10,7 +10,7 @@ not the normalization.
 
 Forms shown:
 
-- ``const``, ``exp``, ``dexp``, ``tau``           — single-parameter classics
+- ``const``, ``exp``, ``dexp``, ``declining_exp``: single-parameter classics
 - ``lnorm``, ``snorm``, ``tsnorm``                — peaked smooth families
 - ``dpl``: Carnall+2018 double power-law
 - ``delayed_bq``: Ciesla+ delayed + late burst/quench
@@ -42,7 +42,7 @@ FORMS = [
     ("const", "constant SFR"),
     ("exp", "exponential rise"),
     ("dexp", "delayed exponential"),
-    ("exp", "declining exponential (τ)"),
+    ("declining_exp", "declining exponential (τ)"),
     ("lnorm", "log-normal"),
     ("snorm", "skew-normal"),
     ("tsnorm", "truncated skew-normal"),

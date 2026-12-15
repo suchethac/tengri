@@ -29,18 +29,43 @@ in the sub-mm — this shape is also used in CIGALE. A pure blackbody is
 obtained by setting β = 0 in the modified blackbody form. Both models
 assume a constant dust mass and fixed attenuation, varying only temperature.
 
-.. GENERATED FROM PYTHON SOURCE LINES 13-124
+.. GENERATED FROM PYTHON SOURCE LINES 13-127
 
 
 
 .. image-sg:: /auto_examples/dust_emission/images/sphx_glr_plot_graybody_opacity_temperature_001.png
-   :alt: plot graybody opacity temperature
+   :alt: Optically thin: modified blackbody, $\beta = 2$, General opacity: graybody, $\beta = 2$, $\lambda_0 = 100\,\mu$m
    :srcset: /auto_examples/dust_emission/images/sphx_glr_plot_graybody_opacity_temperature_001.png
    :class: sphx-glr-single-img
 
 
+.. rst-class:: sphx-glr-script-out
+
+ .. code-block:: none
+
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
 
 
+
+
+
+
+|
 
 .. code-block:: Python
 
@@ -110,7 +135,7 @@ assume a constant dust mass and fixed attenuation, varying only temperature.
     T_grid = np.array([25.0, 50.0, 100.0, 200.0])
 
     fig, (ax_thin, ax_thick) = plt.subplots(
-        2, 1, figsize=(7.2, 6.4), sharex=True, gridspec_kw={"hspace": 0.06}
+        2, 1, figsize=(7.2, 6.4), sharex=True, gridspec_kw={"hspace": 0.2}
     )
 
     norm_T = mpl.colors.Normalize(vmin=T_grid.min(), vmax=T_grid.max())
@@ -141,6 +166,9 @@ assume a constant dust mass and fixed attenuation, varying only temperature.
         wave_um, shape = _get_dust_ir_normalized(model)
         ax_thick.loglog(wave_um, shape, color=cmap(norm_T(T)), lw=1.4)
 
+    ax_thin.set_title(r"Optically thin: modified blackbody, $\beta = 2$", fontsize=10)
+    ax_thick.set_title(r"General opacity: graybody, $\beta = 2$, $\lambda_0 = 100\,\mu$m", fontsize=10)
+
     # Set axis labels and limits
     for ax in (ax_thin, ax_thick):
         # Frame from 1 um to 1 cm with appropriate y-range for dimensionless shape curves
@@ -155,6 +183,11 @@ assume a constant dust mass and fixed attenuation, varying only temperature.
     cbar.set_label(r"$T_{\rm dust}$  [K]")
 
     plt.savefig("plot_graybody_opacity_temperature.png", dpi=150, bbox_inches="tight")
+
+
+.. rst-class:: sphx-glr-timing
+
+   **Total running time of the script:** (0 minutes 6.411 seconds)
 
 
 .. _sphx_glr_download_auto_examples_dust_emission_plot_graybody_opacity_temperature.py:
