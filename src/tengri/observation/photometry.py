@@ -531,8 +531,8 @@ def compute_flux_density(
         Luminosity distance [cm]. Typically from :func:`luminosity_distance`.
     convention : FilterConvention, optional
         Bandpass weight. ``BESSELL`` (default) is photon-counting
-        (:math:`w=1/\\lambda`, matching DSPS/FSPS/sedpy); ``ENERGY`` is the
-        flat-in-frequency mean (:math:`w=1/\\lambda^2`, matching CIGALE).
+        (:math:`w=1/\lambda`, matching DSPS/FSPS/sedpy); ``ENERGY`` is the
+        flat-in-frequency mean (:math:`w=1/\lambda^2`, matching CIGALE).
 
     Returns
     -------
@@ -551,18 +551,18 @@ def compute_flux_density(
 
     .. math::
 
-        f_\\nu^{\\rm obs} = \\frac{1+z}{4\\pi d_L^2} \\;
-        \\frac{\\int L_\\nu(\\lambda_\\mathrm{rest}) T(\\lambda_\\mathrm{obs})
-               \\, d\\lambda_\\mathrm{obs} / \\lambda_\\mathrm{obs}}
-             {\\int T(\\lambda_\\mathrm{obs})
-              \\, d\\lambda_\\mathrm{obs} / \\lambda_\\mathrm{obs}}
+        f_\nu^{\rm obs} = \frac{1+z}{4\pi d_L^2} \;
+        \frac{\int L_\nu(\lambda_\mathrm{rest}) T(\lambda_\mathrm{obs})
+               \, d\lambda_\mathrm{obs} / \lambda_\mathrm{obs}}
+             {\int T(\lambda_\mathrm{obs})
+              \, d\lambda_\mathrm{obs} / \lambda_\mathrm{obs}}
 
-    where :math:`L_\\nu` is the rest-frame SED [erg/s/Hz],
-    :math:`T(\\lambda_\\mathrm{obs})` is the filter transmission,
+    where :math:`L_\nu` is the rest-frame SED [erg/s/Hz],
+    :math:`T(\lambda_\mathrm{obs})` is the filter transmission,
     :math:`z` is redshift, and :math:`d_L` is luminosity distance. The
-    :math:`1/\\lambda` weight is the photon-counting AB convention of FSPS
+    :math:`1/\lambda` weight is the photon-counting AB convention of FSPS
     (``getmags.f90``; Fukugita+1996 Eq. 7) and DSPS (Hearin+2023; Hogg+2002
-    Eq. 5). ``ENERGY`` replaces :math:`1/\\lambda` with :math:`1/\\lambda^2`
+    Eq. 5). ``ENERGY`` replaces :math:`1/\lambda` with :math:`1/\lambda^2`
     (CIGALE; Boquien+2019). See :class:`FilterConvention`.
 
     **Quadrature (#960)**: the integral runs on the sorted union of the SED
@@ -572,7 +572,7 @@ def compute_flux_density(
     tables vs MILES line structure) and when a narrow filter falls on a
     coarse region of the SED grid.
 
-    **Edge handling**: :math:`L_\\nu = 0` outside the SED wavelength domain
+    **Edge handling**: :math:`L_\nu = 0` outside the SED wavelength domain
     (set via ``left=0.0, right=0.0``).
 
     See Also

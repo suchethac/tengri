@@ -869,9 +869,9 @@ def igm_transmission_madau(
     Computes line-of-sight Lyman-series absorption from three additive
     components: Lyman-series line absorption (eq. 14), Lyman-continuum
     absorption (eq. 16), and metal-line blanketing (eq. 15).
-    This is the simpler of the two IGM models available in tengri; the
-    default is :func:`igm_transmission` (Inoue+2014) which includes 39 lines
-    and DLA contributions.
+    It is one of four IGM models in tengri (``'inoue14'``, ``'madau'``,
+    ``'meiksin06'``, ``'asada25'``); the default is :func:`igm_transmission`
+    (Inoue+2014), which includes 39 lines and DLA contributions.
 
     Parameters
     ----------
