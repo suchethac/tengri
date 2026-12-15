@@ -14,8 +14,8 @@ and plotted in νL_ν space.
 
 References
 ----------
-.. [1] Stalevski, M., Fritz, J., Baes, M., & Lutz, D. 2012, MNRAS, 420,
-   3576 — SKIRTOR library and inclination effects.
+.. [1] M. Stalevski et al., "The dust covering factor in active galactic
+   nuclei," MNRAS 458, 2288 (2016). arXiv:1602.06954.
 """
 
 import os
@@ -70,20 +70,23 @@ def demo_graybody_torus(
     Returns
     -------
     ndarray, shape (n_wave,)
-        Torus flux L_nu [erg/s/Hz].
+        Torus flux L_nu [erg/s/Hz], normalized so that its integral over frequency
+    equals ``agn_torus_frac`` times the bolometric luminosity.
     """
     h = 6.626e-27
     k_B = 1.381e-16
     c_cgs = 2.998e10
 
-    nu = c_cgs / (wavelength * 1.0e-8)
-    B_nu = (2 * h * nu**3 / c_cgs**2) / (jnp.exp(h * nu / (k_B * agn_T_torus)) - 1.0)
+    def planck(nu):
+        return (2 * h * nu**3 / c_cgs**2) / (jnp.exp(h * nu / (k_B * agn_T_torus)) - 1.0)
 
+    nu = c_cgs / (wavelength * 1.0e-8)
+    # Normalize the graybody so that its integral over frequency is the torus
+    # share of the bolometric luminosity.
+    nu_grid = jnp.logspace(9.0, 16.0, 4096)
+    band_integral = jnp.trapezoid(planck(nu_grid), nu_grid)
     L_bol_erg = 10.0**agn_log_lbol * LSUN_ERG
-    nu_ref = c_cgs / 1.0e-4
-    B_ref = (2 * h * nu_ref**3 / c_cgs**2) / (jnp.exp(h * nu_ref / (k_B * agn_T_torus)) - 1.0)
-    L_nu = (B_nu / B_ref) * (L_bol_erg / 1.0e10) * agn_torus_frac
-    return L_nu
+    return planck(nu) / band_integral * (agn_torus_frac * L_bol_erg)
 
 
 # Negligible host: total mass ~1e-10 Msun, far below the AGN luminosity.

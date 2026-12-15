@@ -4,8 +4,15 @@ WavePrecomp photometric accuracy across redshift grids
 
 The ``WavePrecomp`` approximation trades exact photometry for speed by
 interpolating through a redshift table. This diagnostic compares exact-wave-grid photometry against
-WavePrecomp variants at different ztable densities ``n_z``, showing how
-fractional errors decrease with finer redshift grids.
+WavePrecomp variants at different ztable densities ``n_z``. The left panel shows the largest
+fractional error over the test redshifts for each ``n_z``, and the right panel the per-band error
+for the finest grid.
+
+Open issue: in the measured run the error does not fall monotonically with
+``n_z``. At z = 1 and 2 the errors at ``n_z`` = 100 and 400 are equal to about
+1e-4, and at z = 0.13 the ``n_z`` = 100 error is larger than at ``n_z`` = 50.
+The example reports what it measures and does not claim a convergence trend
+until this is understood.
 """
 
 import warnings

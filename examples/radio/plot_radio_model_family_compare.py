@@ -6,22 +6,17 @@ The radio group is two independent choices — a star-forming block tied to the
 FIR-radio correlation, and an AGN block — so this compares them one at a time
 on the same galaxy (a constant-SFH galaxy with log total mass 10.5 at z = 0.05).
 
-(Left) The four star-forming blocks, with AGN radio off, normalized to
+(Left) The star-forming blocks, with AGN radio off, normalized to
 ``bell2003``. The ``bell2003_split`` curve is the AGNfitter-rX split and is not
-quoted. ``delvecchio2021`` is 0.88, 1.09 and 1.21 times ``bell2003`` at
-150 MHz, 1.4 GHz and 10 GHz. ``mccheyne2022`` is 0.78, 1.17 and 1.48 times it
-at the same frequencies. The two mass- and redshift-dependent calibrations sit
-below the fixed-q one at 150 MHz and above it at 1.4 GHz and 10 GHz. Their
-largest-to-smallest ratio across the three total-q blocks (``bell2003``,
-``delvecchio2021``, ``mccheyne2022``) is 29 % at 150 MHz, 17 % at 1.4 GHz and 49 % at
-10 GHz, so the spread is largest at the high-frequency end.
+quoted. ``delvecchio2021`` and ``mccheyne2022`` depend on mass and redshift, so
+they sit above and below the fixed-q ``bell2003`` curve at different frequencies.
+The script prints their ratios to ``bell2003`` at 150 MHz, 1.4 GHz and 10 GHz.
 
 (Right) The AGN blocks, on a radio-loud AGN (``loudness`` = 2) with ``bell2003``
-star formation. ``dpl`` bends: it is a broken double power law with an
-exponential synchrotron-aging cutoff. ``powerlaw`` keeps one slope. The two
-cross near 5 GHz, where their ratio is 1.00. Below that ``dpl`` is lower (0.16
-at 150 MHz, 0.55 at 1.4 GHz) and above it higher (1.30 at 10 GHz, 1.81 at
-100 GHz). The AGN block therefore changes the spectral shape, not only the
+star formation. ``dpl`` is a broken double power law with an exponential
+synchrotron-aging cutoff. ``powerlaw`` keeps one slope. The two curves cross
+near 5 GHz, and the script prints the crossing frequency and the ratio at
+several frequencies. The AGN block changes the spectral shape, not only the
 normalization.
 ``none`` is star-forming synchrotron alone.
 
@@ -90,6 +85,8 @@ def spectrum(radio, *, with_agn):
 
 
 fig, (ax_sf, ax_agn) = plt.subplots(1, 2, figsize=(11.0, 4.2), sharey=True)
+sf_curves: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+agn_curves: dict[str, tuple[np.ndarray, np.ndarray]] = {}
 
 sf_blocks = [r["name"] for r in tengri.list_radio_blocks() if r["category"] == "sf"]
 sf_blocks = [b for b in sf_blocks if b != "none"]
@@ -104,6 +101,7 @@ for name, color in zip(sf_blocks, plt.get_cmap("viridis")(np.linspace(0.1, 0.85,
     )
     band = (nu > 0.05) & (nu < 100.0)
     ax_sf.loglog(nu[band], sed[band], color=color, lw=1.4, label=name)
+    sf_curves[name] = (nu, sed)
 
 agn_blocks = [r["name"] for r in tengri.list_radio_blocks() if r["category"] == "agn"]
 for name, color in zip(
@@ -119,6 +117,7 @@ for name, color in zip(
     )
     band = (nu > 0.05) & (nu < 100.0)
     ax_agn.loglog(nu[band], sed[band], color=color, lw=1.4, label=name)
+    agn_curves[name] = (nu, sed)
 
 for ax, label in ((ax_sf, "star-forming block"), (ax_agn, "AGN block")):
     ax.axvline(0.15, color="0.8", lw=0.4, ls=":")
@@ -126,6 +125,34 @@ for ax, label in ((ax_sf, "star-forming block"), (ax_agn, "AGN block")):
     ax.set_xlabel(r"Rest-frame frequency $\nu$ [GHz]")
     ax.legend(frameon=False, fontsize=8, title=label, title_fontsize=8)
 ax_sf.set_ylabel(r"$L_\nu$ [erg s$^{-1}$ Hz$^{-1}$]")
+
+
+def value_at(curve, freq_ghz):
+    """Linear-in-log interpolation of L_nu [erg/s/Hz] at ``freq_ghz``."""
+    nu, sed = curve
+    order = np.argsort(nu)
+    return float(np.interp(np.log10(freq_ghz), np.log10(nu[order]), sed[order]))
+
+
+FREQS = (0.15, 1.4, 10.0)
+print("Star-forming blocks relative to bell2003 [GHz: 0.15, 1.4, 10]:")
+for name in ("bell2003_split", "delvecchio2021", "mccheyne2022"):
+    ratios = [value_at(sf_curves[name], f) / value_at(sf_curves["bell2003"], f) for f in FREQS]
+    print(f"  {name:16s} " + "  ".join(f"{r:.2f}" for r in ratios))
+
+grid = np.logspace(-1.0, 2.0, 300)
+dpl_over_pl = np.array(
+    [value_at(agn_curves["dpl"], f) / value_at(agn_curves["powerlaw"], f) for f in grid]
+)
+crossing = grid[np.argmin(np.abs(np.log10(dpl_over_pl)))]
+print(f"AGN dpl over powerlaw: ratio 1 at {crossing:.2f} GHz")
+print(
+    "  ratio at 0.15, 1.4, 10, 100 GHz: "
+    + "  ".join(
+        f"{value_at(agn_curves['dpl'], f) / value_at(agn_curves['powerlaw'], f):.2f}"
+        for f in (0.15, 1.4, 10.0, 100.0)
+    )
+)
 
 fig.tight_layout()
 fig.savefig("plot_radio_model_family_compare.png", dpi=150, bbox_inches="tight")

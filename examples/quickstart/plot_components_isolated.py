@@ -122,7 +122,9 @@ RUNS = [
 fig, ax = plt.subplots(figsize=(8.0, 5.0))
 for label, color, blocks in RUNS:
     wave, nuL = _nuLnu(**blocks)
-    ax.loglog(wave, nuL, color=color, lw=1.4, label=label)
+    # The X-ray run differs from the dust run only below about 100 Angstrom, so
+    # it is dashed to keep the run beneath it visible.
+    ax.loglog(wave, nuL, color=color, lw=1.4, ls="--" if "X-ray" in label else "-", label=label)
 
 for x, name in [(1000, "UV"), (5500, "optical"), (1e5, "MIR"), (1e8, "radio")]:
     ax.text(x, 4e44, name, fontsize=7, color="0.5", ha="center", alpha=0.7)
@@ -133,7 +135,7 @@ ax.set(
     xlabel=r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]",
     ylabel=r"$\nu L_\nu$  [erg s$^{-1}$]",
 )
-ax.legend(frameon=False, fontsize=8, loc="lower center", ncol=2)
+ax.legend(frameon=False, fontsize=8, loc="upper right")
 
 fig.tight_layout()
 plt.savefig("plot_components_isolated.png", dpi=150, bbox_inches="tight")

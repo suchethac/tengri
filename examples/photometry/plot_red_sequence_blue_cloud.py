@@ -3,11 +3,11 @@ Red Sequence vs Blue Cloud Bimodality
 ======================================
 
 Galaxy color–magnitude diagram showing the distinct red and blue populations.
-We model two populations — 25 quiescent old galaxies (peak SFH ~8 Gyr) and 25
-star-forming galaxies (continuous SFR) — varying stellar mass via
-``log_total_mass``. Each sample is placed at ``z = 0.05``, computing
-``u − r`` color and rest-frame ``M_r`` magnitude. The color bimodality and
-green valley are key signatures of galaxy assembly across cosmic time (Strateva
+We model two populations, twelve quiescent old galaxies (peak SFH ~8 Gyr) and
+twelve star-forming galaxies (broad SFH), each placed at ``z = 0.05``. Only the
+stellar mass varies within a population, so each population has a single
+``u − r`` color and a spread in absolute ``M_r`` set by the mass. The color bimodality and
+green valley are the key signatures of galaxy assembly across cosmic time (Strateva
 et al. 2001 SDSS, Baldry et al. 2004).
 
 Physical insight made obvious:
@@ -35,6 +35,7 @@ import numpy as np
 
 import tengri
 from tengri.plot import setup_style
+from tengri.utils.physics_constants import PC_CM
 
 setup_style()
 warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
@@ -82,7 +83,7 @@ def build_model(peak_lbt, width, tau_diff, tau_bc):
             "all_params": tengri.Fixed(tengri.DEFAULT),
             "peak_lbt_gyr": peak_lbt,
             "width_gyr": width,
-            "log_total_mass": 10.0,  # stellar mass knob
+            "log_total_mass": 10.0,  # reference mass; other masses are scaled below
             "skew": 0.0,
             "trunc": 13.0,
         },
@@ -114,31 +115,23 @@ for pop_label, peak, width, tau_diff, tau_bc, color, n_samples in POPULATIONS:
     # Get baseline parameters with all defaults
     baseline = dict(model.spec.sample(jax.random.PRNGKey(0)))
 
-    # Sample stellar masses uniformly across the free parameter space
-    log_sfr_grid = np.linspace(-0.5, 2.0, n_samples)
+    # Stellar mass offsets from the 1e10 Msun reference, log10 units.
+    log_mass_offsets = np.linspace(-0.5, 2.0, n_samples)
     u_r_colors = np.empty(n_samples)
     m_r_mags = np.empty(n_samples)
 
-    for i, log_sfr in enumerate(log_sfr_grid):
-        params = dict(baseline)
+    # The photometry is linear in mass, so a change of log10 M by d shifts the
+    # absolute magnitude by -2.5 d and leaves the color unchanged.
+    flux = _flux(model, baseline)
+    d_l_pc = tengri.cosmology.luminosity_distance(z_fixed) / PC_CM
+    # Absolute AB magnitude at the reference mass: F_nu rescaled to 10 pc, with the
+    # (1 + z) of the flux density undone.
+    m_r_ref = -2.5 * np.log10(flux[1] * d_l_pc**2 / (1.0 + z_fixed) / 100.0) - 48.6
+    u_r = -2.5 * np.log10(flux[0] / flux[1])
 
-        # Compute photometry: [u, r]
-        flux = _flux(model, params)
-
-        # AB magnitude: m = -2.5 * log10(f) + const; using relative magnitudes
-        # m_r: magnitude in r band (reference)
-        m_u = -2.5 * np.log10(flux[0])
-        m_r = -2.5 * np.log10(flux[1])
-        # Color: u - r
-        u_r = m_u - m_r
-
-        # Absolute magnitude (rest-frame, no K-correction applied)
-        # For simplicity, assume all galaxies have similar distance modulus;
-        # rank by luminosity via log_total_mass
-        m_r_abs = m_r - 2.5 * log_sfr
-
+    for i, d_log_m in enumerate(log_mass_offsets):
         u_r_colors[i] = u_r
-        m_r_mags[i] = m_r_abs
+        m_r_mags[i] = m_r_ref - 2.5 * d_log_m
 
     # Plot population
     ax.scatter(

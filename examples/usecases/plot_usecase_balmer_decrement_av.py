@@ -25,10 +25,12 @@ os.environ["TF_CPP_MIN_LOG_LEVEL"] = "2"  # suppress XLA/PjRt C++ INFO+WARNING l
 import warnings
 
 import jax
+import jax.numpy as jnp
 import matplotlib.pyplot as plt
 import numpy as np
 
 import tengri
+from tengri.dust import calzetti
 from tengri.plot import setup_style
 
 setup_style()
@@ -110,20 +112,15 @@ ax.plot(
     lw=2.0,
     ms=5,
     color="C0",
-    label="tengri H-alpha / H-beta",
+    label=r"tengri H$\alpha$ / H$\beta$",
 )
 
-# Overlay Calzetti+2000 expectation: intrinsic ratio modified by dust
-# Calzetti attenuation at Hα (6563 Å) and Hβ (4861 Å)
-# A_λ / A_V = 1.0 at 5500 Å (reference); use effective Calzetti curve
+# Reference: the Calzetti+2000 screen law applied to the intrinsic Case B ratio.
+# calzetti() returns k(λ) = A_λ / A_V (normalized at 5500 Å) at the vacuum Balmer wavelengths.
 intrinsic_ratio = 2.85  # Case B at solar metallicity
-# Calzetti curve: A_λ / A_V increases shortward of 5500 Å
-# Approximate for Balmer lines: Hβ is shorter → more attenuated
-# Empirically: Hβ attenuation ~ 1.3 × A_V, Hα ~ 0.97 × A_V (rough)
-calzetti_av_grid = np.linspace(0, 2.0, 100)
-calzetti_ha_atten = 0.97 * calzetti_av_grid
-calzetti_hb_atten = 1.3 * calzetti_av_grid
-calzetti_ratio = intrinsic_ratio * 10 ** (0.4 * (calzetti_hb_atten - calzetti_ha_atten))
+k_ha, k_hb = (float(k) for k in calzetti(jnp.array([6564.61, 4862.68])))
+calzetti_av_grid = np.linspace(0, float(np.nanmax(av_values)), 100)
+calzetti_ratio = intrinsic_ratio * 10 ** (0.4 * (k_hb - k_ha) * calzetti_av_grid)
 
 ax.plot(
     calzetti_av_grid,
@@ -135,8 +132,8 @@ ax.plot(
 )
 
 ax.set_xlabel(r"Dust Attenuation $A_V$ [mag]", fontsize=12)
-ax.set_ylabel(r"H-alpha / H-beta", fontsize=12)
-ax.set_ylim([2.5, 5.0])
+ax.set_ylabel(r"H$\alpha$ / H$\beta$", fontsize=12)
+ax.set_ylim([2.5, 6.0])
 ax.legend(frameon=False, loc="upper left", fontsize=10)
 ax.grid(True, alpha=0.3)
 

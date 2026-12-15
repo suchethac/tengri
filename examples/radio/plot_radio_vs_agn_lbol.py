@@ -89,8 +89,8 @@ ax.set(
     xlabel=r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]",
     ylabel=r"$\nu L_\nu$  [erg s$^{-1}$]",
 )
-for nu_ghz, name in [(0.150, "150 MHz"), (1.4, "1.4 GHz"), (10.0, "10 GHz")]:
-    lam = 2.998e10 / (nu_ghz * 1.0e9) * 1.0e10
+for nu_ghz, name in [(1.4, "1.4 GHz"), (10.0, "10 GHz")]:
+    lam = C_AA_PER_S / (nu_ghz * 1.0e9)
     ax.axvline(lam, color="0.65", lw=0.4, ls=":")
     ax.text(
         lam,

@@ -60,7 +60,12 @@ sed_intrinsic = np.array(
     ).rest_sed()
 )
 
-wave_um = np.array(model.ssp_data.ssp_wave) / 1e4
+wave_aa = np.asarray(model.predict(params).wave_rest)
+wave_um = wave_aa / 1e4
+# rest_sed() is L_nu [erg/s/Hz]; the figure shows nu L_nu.
+nu_hz = 2.998e18 / wave_aa
+sed_intrinsic = nu_hz * sed_intrinsic
+sed_total = nu_hz * sed_total
 mask = (wave_um > 0.09) & (wave_um < 3.0)
 
 fig, ax = plt.subplots(figsize=(7.0, 4.2))

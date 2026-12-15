@@ -1,15 +1,17 @@
 """
-Alpha-element enhancement suppresses iron absorption features
-=============================================================
+Sweeping [α/Fe] through the model: a synthetic-grid plumbing check
+===================================================================
 
 The [α/Fe] abundance ratio encodes the chemical enrichment history: rapid
 enrichment by core-collapse supernovae before Type Ia SNe begin leads to high
-[α/Fe]. In the SED, enhanced alpha-elements suppress iron absorption lines in
-the optical (especially around 4000–5000 Å) because the higher abundance of
-alpha elements shifts the line-blanketing opacity. We sweep [α/Fe] on a quiescent
-passively evolving galaxy where iron features dominate the continuum absorption.
+[α/Fe]. Alpha-element enhancement changes the absorption-line strengths in the
+optical (Thomas et al. 2003, MNRAS, 339, 897).
 
-Reference: Thomas et al. 2003, MNRAS, 339, 897 (alpha-element effects).
+No [α/Fe]-resolved stellar library ships with tengri, so this example uses a
+SYNTHETIC grid: an invented Mg b-like trough whose depth is set by hand, not by
+any stellar population model. The figure shows that ``met_alpha_fe`` runs through
+the SED model and selects the grid. It makes no claim about the physical size or
+sign of the alpha-element effect.
 """
 
 import os
@@ -91,6 +93,7 @@ for met_alpha_fe in met_alpha_fe_values:
     ax.loglog(wave, nu_l_nu, color=cmap(norm(met_alpha_fe)), lw=1.4)
 
 ax.set_xlim(3000, 1e4)
+ax.set_title("synthetic [α/Fe] grid (not a stellar population model)", fontsize=9)
 ax.set_xlabel(r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]")
 ax.set_ylabel(r"$\nu L_\nu$  [erg s$^{-1}$]")
 

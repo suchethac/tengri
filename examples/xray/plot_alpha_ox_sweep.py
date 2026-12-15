@@ -62,9 +62,9 @@ for delta, alpha_eff in zip(delta_values, alpha_ox_effective):
 
 ax.set(
     xlim=(0.1, 1000.0),
-    ylim=(1.0e20, 1.0e27),
+    ylim=(1.0e20, 1.0e28),
     xlabel="Energy [keV]",
-    ylabel=r"$\nu L_\nu$  [erg s$^{-1}$]",
+    ylabel=r"$L_\nu$  [erg s$^{-1}$ Hz$^{-1}$]",
 )
 cbar = fig.colorbar(plt.cm.ScalarMappable(norm=norm, cmap=cmap), ax=ax, pad=0.01)
 cbar.set_label(r"effective $\alpha_{\rm OX}$  (Just+07 baseline $+\delta$)")

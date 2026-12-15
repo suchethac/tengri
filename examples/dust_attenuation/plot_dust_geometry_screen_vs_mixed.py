@@ -7,13 +7,15 @@ Dust geometry determines how dust affects starlight. A **screen**
 distributed with stars) is more gentle:
 ``transmission = (1 - exp(-τ_λ)) / τ_λ``.
 
-both geometries applied to the *same intrinsic SED*
-at the *same V-band optical depth* (τ_V = 0.5, 1.0, 2.0). Despite
-identical τ_V, the resulting SEDs are qualitatively different — mixed
-geometry produces less attenuation in the UV, creating a shallower
-effective attenuation curve. The two-panel figure shows (left) the
-reddened SEDs and (right) the implied effective attenuation curve
-A_λ/A_V.
+Both geometries are applied to the *same intrinsic SED* at the *same
+V-band optical depth* (τ_V = 0.5, 1.0, 2.0). Mixed geometry always leaves
+more light in the UV than a screen does. The effective curve A_λ/A_V is
+steeper than the screen curve at low τ_V and flatter at high τ_V, so the
+shape of the attenuation law depends on the geometry and on τ_V. The
+two-panel figure shows (left) the reddened SEDs and (right) the implied
+effective attenuation curve A_λ/A_V. The dust law k(λ) is normalized to
+k(V) = 1, so τ_λ = k(λ) τ_V. The SSP is the non-nebular library, so the
+nebular emission lines do not appear as spikes.
 
 References
 ----------
@@ -59,7 +61,7 @@ SFH = {
     "log_total_mass": 10.0,
 }
 
-ssp = tengri.load_ssp()
+ssp = tengri.load_ssp("fsps_prsc_miles_chabrier")
 intrinsic_model = tengri.SEDModel.build(
     ssp,
     sfh=SFH,
@@ -78,7 +80,7 @@ sed_intrinsic = np.asarray(pred_intrinsic.rest_sed())
 wave = np.asarray(intrinsic_model.wavelengths)
 nu = C_AA_PER_S / wave
 
-# Compute Calzetti k_lambda curve and normalize
+# Calzetti k(λ), normalized to k(V) = 1
 k_lambda = np.asarray(calzetti(jnp.array(wave)))
 
 # Compute tau_lambda(tau_V) for Calzetti: A_V = k_V * tau_V / R_V
@@ -155,13 +157,6 @@ for tau_v, color_s, color_m in zip(tau_v_values, colors_screen, colors_mixed):
     ax_attn.semilogx(
         wave, a_eff_mixed, color=color_m, lw=1.3, label=f"mixed τ_V={tau_v:.1f}", ls="--"
     )
-
-# Calzetti reference curve
-rv = 4.05
-a_v_ref = 1.086  # = -2.5 * log10(exp(-1))
-a_lambda_ref = -2.5 * np.log10(np.exp(-k_lambda) + 1e-10)
-a_eff_ref = a_lambda_ref / a_v_ref
-ax_attn.semilogx(wave, a_eff_ref, color="0.2", lw=1.5, label="Calzetti (τ=1)", alpha=0.5)
 
 ax_attn.set(
     xlim=(900, 3e4),

@@ -45,15 +45,19 @@ model = tengri.SEDModel.build(
     redshift=tengri.FREE,
 )
 
-# Generate synthetic observed photometry
+# Generate synthetic observed photometry. The redshift is pinned to a value at which
+# the SDSS bands see stars: a prior draw can land beyond z ~ 10, where the Universe is
+# too young for the SFH and every band is zero, so the chi-squared and its gradient vanish.
 key = jax.random.PRNGKey(42)
-p_true = dict(model.spec.sample(key))
+p_true = {**model.spec.sample(key), "redshift": 0.1}
 photometry_true = model.predict_photometry(p_true)
+if not np.all(np.asarray(photometry_true) > 0):
+    raise RuntimeError("synthetic photometry is zero in some band: the test would be vacuous")
 noise = jnp.ones_like(photometry_true) * 0.05 * photometry_true
 photometry_obs = photometry_true + jax.random.normal(key, photometry_true.shape) * noise
 
 # Use off-target parameters to create non-vanishing gradients
-p_ref = dict(model.spec.sample(jax.random.PRNGKey(99)))
+p_ref = {**model.spec.sample(jax.random.PRNGKey(99)), "redshift": 0.15}
 p_ref["sfh_dpl_log_total_mass"] += 2.0
 p_ref["dust_tau_bc"] = jnp.clip(p_ref["dust_tau_bc"] + 1.5, 0, 2.0)
 p_ref["met_logzsol"] = jnp.clip(p_ref["met_logzsol"] - 1.0, -2.0, 0.2)
@@ -62,13 +66,17 @@ p_ref["met_logzsol"] = jnp.clip(p_ref["met_logzsol"] - 1.0, -2.0, 0.2)
 # Objective: reduced chi-squared
 def objective(params_dict):
     model_phot = model.predict_photometry(params_dict)
-    residual = (model_phot - photometry_obs) / (noise + 1e-12)
+    # Photometry is a flux density of order 1e-27, so the residual is scaled by the
+    # noise directly (no absolute offset, which would swamp the noise at this scale).
+    residual = (model_phot - photometry_obs) / noise
     return jnp.sum(residual**2) / len(residual)
 
 
 # Compute autodiff gradients
 grad_autodiff = jax.grad(objective)(p_ref)
 free_param_names = sorted(model.spec.free_params)
+if not any(abs(float(grad_autodiff[k])) > 0 for k in free_param_names):
+    raise RuntimeError("all autodiff gradients are zero: the check cannot fail")
 
 # Central finite-difference: eps ~ 1e-3 for float64 (avoids round-off)
 eps = 1e-3
@@ -84,7 +92,7 @@ rel_errors = {}
 worst_param, worst_error = None, 0.0
 for param_name in free_param_names:
     g_auto, g_fd = float(grad_autodiff[param_name]), grad_fd_dict[param_name]
-    rel_err = abs(g_auto - g_fd) / (abs(g_fd) + 1e-12)
+    rel_err = abs(g_auto - g_fd) / max(abs(g_fd), abs(g_auto), 1e-300)
     rel_errors[param_name] = rel_err
     if rel_err > worst_error:
         worst_error, worst_param = rel_err, param_name

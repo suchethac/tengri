@@ -2,20 +2,18 @@
 Stellar mass-to-light ratios across bands: age sensitivity
 ===========================================================
 
-The ``M_★/L_band`` ratio depends on population age, but the sensitivity
-varies dramatically by band. At short wavelengths (u, V), ``M/L`` is
-very age-sensitive: young starbursts are bright, so M/L is small;
-old populations are faint in the UV, so M/L grows rapidly (factor
-~100 over 10 Gyr).
+The ``M_★/L_band`` ratio depends on population age, and the sensitivity
+varies by band. At short wavelengths (u, g), ``M/L`` is very age-sensitive:
+young starbursts are bright, so M/L is small, and old populations are faint
+in the blue, so M/L grows rapidly. The near-infrared bands (J, K_s) are
+less sensitive, because red giants keep the NIR light up at later ages.
+This is the reason near-infrared mass estimators are favored
+(Bell & de Jong 2001).
 
-Near infrared bands (J, K) are insensitive to age: red giants
-contribute equally at all times past ~100 Myr, stabilizing the light
-and hence M/L. This motivates near-infrared mass estimators
-(Bell & de Jong 2001) — a factor ~4 K-band improvement over optical.
-
-This script sweeps stellar population age (0.1–11 Gyr) in 4 bands
-using integration of the recovered SFH and photometric predictions,
-reproducing Fig. 4 of Conroy 2013's review.
+This script sweeps the population age (0.1–10 Gyr) in 4 bands. The
+mass is the integral of the star formation history, the same for every
+band, and the light comes from the band-integrated photometry. The
+printed ratios give the change in M/L over the sweep for each band.
 
 References
 ----------
@@ -92,11 +90,8 @@ model = tengri.SEDModel.build(
 )
 baseline = dict(model.spec.sample(jax.random.PRNGKey(0)))
 
-# Logarithmic age sweep from 0.1 to 0.9 Gyr. Past ~1 Gyr the narrow
-# burst window clips against the universe age, degrading the SFH
-# recovery. Within this regime, the physics is clean: u/g show rapid
-# M/L growth (age-sensitive), while J/K are flat (age-insensitive).
-ages = np.logspace(-1, -0.05, 12)  # 0.1 to ~0.89 Gyr
+# Logarithmic age sweep from 0.1 to 10 Gyr, with a narrow burst at each age.
+ages = np.logspace(-1, 1, 12)
 ml = np.empty((len(BANDS), ages.size))
 AGE_Z = float(tengri.cosmology.age_at_z(0.01))  # Gyr
 
@@ -105,18 +100,16 @@ for j, age in enumerate(ages):
     sfh = model.predict_sfh(p)
     # Integrate SFH to get total stellar mass (M_sun).
     m_star = float(np.trapezoid(np.asarray(sfh["sfr_mean"]), np.asarray(sfh["t_gyr"]) * 1e9))
-    # Compute photometric flux (AB, in Jy by convention).
+    # Band flux density F_nu [erg/s/cm^2/Hz] from the photometric prediction.
     flux = np.asarray(model.predict_photometry(p))
-    # Convert flux to luminosity: F_nu [Jy] -> L_nu [L_sun]
-    # L_nu = F_nu * 4*pi*d_L^2 / (1 Jy in erg/s/cm^2/Hz)
-    # Using 1 Jy = 1e-23 erg/s/cm^2/Hz and L_nu [erg/s/Hz] = L_sun * L_SUN_ERG_S / (4*pi*Hz_width)
-    # we invert to get the band-integrated luminosity.
+    # Band luminosity nu*L_nu = 4*pi*d_L^2 * nu * F_nu, in units of L_sun.
     L_band = flux * 4 * np.pi * D_L_CM**2 * nu_eff / L_SUN_ERG_S
     ml[:, j] = m_star / np.maximum(L_band, 1e-12)
 
-# Plot M/L vs age in log-log space.
-# Key observation: K band M/L is nearly flat (stable ~0.5 solar),
-# while u band M/L varies by ~100 (0.01 to 1.0 solar) over 10 Gyr.
+print("M/L change from 0.1 to 10 Gyr (factor):")
+for (band, _), m_l in zip(BANDS, ml):
+    print(f"  {band}: {m_l[-1] / m_l[0]:.0f}")
+
 fig, ax = plt.subplots(figsize=(7.2, 4.6))
 for (_, label), color, m_l in zip(BANDS, COLORS, ml):
     ax.loglog(ages, m_l, color=color, lw=1.8, marker="o", markersize=4.5, label=label)
@@ -125,9 +118,9 @@ ax.set(
     xlabel=r"Population age [Gyr]",
     ylabel=r"$M_\star / L$ [$M_\odot / L_\odot$]",
     xlim=(0.08, 12),
-    ylim=(0.006, 3.0),
+    ylim=(5e-2, 1e2),
 )
-ax.legend(frameon=False, fontsize=9, loc="upper left")
+ax.legend(frameon=False, fontsize=9, loc="upper left", title="band")
 ax.grid(True, which="both", alpha=0.25, linestyle="--", linewidth=0.5)
 
 fig.tight_layout()

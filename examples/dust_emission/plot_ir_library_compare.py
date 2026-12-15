@@ -49,6 +49,7 @@ from tengri.dust import (
     modified_blackbody,
 )
 from tengri.plot import setup_style
+from tengri.utils.physics_constants import L_SUN
 
 setup_style()
 warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
@@ -74,18 +75,10 @@ ssp = tengri.load_ssp()
 fig = plt.figure(figsize=(7.2, 9.0))
 ax_fixed = fig.add_subplot(211)
 
-L_SUN = 3.828e33
 L_ABS = 1e10 * L_SUN
 
 wave_aa = jnp.logspace(np.log10(1e4), np.log10(1e7), 2000)
 wave_um = np.asarray(wave_aa) * 1e-4
-
-
-def _maybe(fn, *args, **kwargs):
-    try:
-        return fn(*args, **kwargs)
-    except FileNotFoundError:
-        return None
 
 
 MODELS = [
@@ -103,21 +96,19 @@ MODELS = [
     (
         "Draine & Li 2007",
         "C4",
-        _maybe(draine_li2007, wave_aa, L_ABS, dust_umin=1.0, dust_gamma_dl=0.01, dust_qpah=2.5),
+        draine_li2007(wave_aa, L_ABS, dust_umin=1.0, dust_gamma_dl=0.01, dust_qpah=2.5),
     ),
     (
         "Draine+2014",
         "C5",
-        _maybe(draine_li2014, wave_aa, L_ABS, dust_umin=1.0, dust_gamma_dl=0.01, dust_qpah=2.5),
+        draine_li2014(wave_aa, L_ABS, dust_umin=1.0, dust_gamma_dl=0.01, dust_qpah=2.5),
     ),
-    ("Dale+2014", "C6", _maybe(dale2014, wave_aa, L_ABS, dust_alpha_dale=2.0)),
+    ("Dale+2014", "C6", dale2014(wave_aa, L_ABS, dust_alpha_dale=2.0)),
 ]
 
 nu = C_AA_PER_S / np.asarray(wave_aa)
 
 for label, color, lnu in MODELS:
-    if lnu is None:
-        continue
     nu_l_nu = nu * np.asarray(lnu)
     peak = np.nanmax(nu_l_nu)
     mask = nu_l_nu > 1e-3 * peak
@@ -146,62 +137,42 @@ for lam_um, name in [(8, "PAH"), (24, "MIPS 24"), (100, "FIR peak"), (850, "subm
 # --- Bottom panel: L_IR-normalized SEDModel comparison ---
 ax_lir = fig.add_subplot(212)
 
-plotted = 0
-first_failure: Exception | None = None
-
 for (lib, label), color in zip(LIBS, COLORS):
-    try:
-        model = tengri.SEDModel.build(
-            ssp,
-            sfh=SFH,
-            dust_attenuation={
-                "law": "power_law",
-                "type": "two_component",
-                "all_params": tengri.Fixed(tengri.DEFAULT),
-                "tau_diff": 1.0,
-                "tau_bc": 1.5,
-            },
-            dust_emission={"type": lib, "all_params": tengri.Fixed(tengri.DEFAULT)},
-            redshift=tengri.Fixed(0.05),
-        )
-    except Exception as e:
-        if first_failure is None:
-            first_failure = e
-        continue
+    model = tengri.SEDModel.build(
+        ssp,
+        sfh=SFH,
+        dust_attenuation={
+            "law": "power_law",
+            "type": "two_component",
+            "all_params": tengri.Fixed(tengri.DEFAULT),
+            "tau_diff": 1.0,
+            "tau_bc": 1.5,
+        },
+        dust_emission={"type": lib, "all_params": tengri.Fixed(tengri.DEFAULT)},
+        redshift=tengri.Fixed(0.05),
+    )
     p = dict(model.spec.sample(jax.random.PRNGKey(0)))
     out = model.predict(p)
-    wave = np.asarray(model.wavelengths)
-    nu_l_nu = C_AA_PER_S / wave * np.asarray(out.rest_sed())
+    wave = np.asarray(out.wave_rest)
+    sed = np.asarray(out.rest_sed())
+    nu_l_nu = C_AA_PER_S / wave * sed
     # Normalize on integrated L_IR(8-1000 μm).
     ir = (wave > 8e4) & (wave < 1e7)
-    if ir.sum() < 5:
-        continue
     nu_ir = C_AA_PER_S / wave[ir]
     order = np.argsort(nu_ir)
-    l_ir = np.trapezoid(np.asarray(out.rest_sed())[ir][order], nu_ir[order])
-    if l_ir > 0:
-        nu_l_nu = nu_l_nu / l_ir
-    ax_lir.loglog(wave, nu_l_nu, color=color, lw=1.4, label=label)
-    plotted += 1
-
-if plotted == 0:
-    raise RuntimeError(
-        f"none of the {len(LIBS)} IR libraries produced a curve, so the "
-        f"L_IR-normalized panel is empty. First build failure: "
-        f"{type(first_failure).__name__}: {first_failure}"
-    ) from first_failure
+    l_ir = np.trapezoid(sed[ir][order], nu_ir[order])
+    ax_lir.loglog(wave * 1e-4, nu_l_nu / l_ir, color=color, lw=1.4, label=label)
 
 ax_lir.set(
-    xlim=(1e4, 1e7),
+    xlim=(1, 1e3),
     ylim=(1e-4, 3.0),
-    xlabel=r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]",
-    ylabel=r"$\nu L_\nu\,/\,L_{\rm IR}$  [Hz$^{-1}$]",
+    xlabel=r"Rest-frame wavelength $\lambda$ [$\mu$m]",
+    ylabel=r"$\nu L_\nu\,/\,L_{\rm IR}$",
 )
 
 for um, name in [(8, "8 μm"), (24, "MIPS 24"), (70, "FIR 70"), (160, "FIR 160")]:
-    lam = um * 1.0e4
-    ax_lir.axvline(lam, color="0.85", lw=0.4, alpha=0.6)
-    ax_lir.text(lam, 2.2, name, fontsize=7, color="0.5", ha="center", va="bottom")
+    ax_lir.axvline(um, color="0.85", lw=0.4, alpha=0.6)
+    ax_lir.text(um, 2.2, name, fontsize=7, color="0.5", ha="center", va="bottom")
 
 ax_lir.legend(frameon=False, fontsize=8, loc="lower left")
 

@@ -109,9 +109,9 @@ for ax, (param, values, label) in zip(axes, SWEEPS):
         xlabel=r"Rest-frame wavelength [$\mu$m]",
         title=label,
     )
-    ax.legend(loc="lower center", fontsize=8, frameon=False, ncol=2)
+    ax.legend(loc="upper right", fontsize=8, frameon=False, ncol=2)
 
 axes[0].set_ylabel(r"$\nu L_\nu$  [erg s$^{-1}$]")
-fig.suptitle("Each freed AGN parameter visibly reshapes the SED (no silent no-ops)")
+fig.suptitle("Rest-frame AGN SED as each of three freed parameters is varied")
 fig.tight_layout()
 plt.savefig("plot_agn_free_param_sensitivity.png", dpi=150, bbox_inches="tight")

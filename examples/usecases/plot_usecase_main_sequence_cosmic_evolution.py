@@ -130,7 +130,6 @@ def whitaker2014_z2(log_m_star: np.ndarray) -> np.ndarray:
 # Generate mock galaxy samples via SEDModel.predict_sfh
 # ==============================================================================
 
-# Load the bare-stellar SSP
 from pathlib import Path
 
 from tengri import Fixed
@@ -142,57 +141,52 @@ repo_root = next(
 )
 ssp = tengri.load_ssp_data(str(repo_root / "data" / "fsps_prsc_miles_chabrier.h5"))
 
-# Build a star-forming model with a flexible SFH
-# Use dpl (double-power-law) SFH with free log_total_mass (normalization)
-model = tengri.SEDModel.build(
-    ssp,
-    sfh={"type": "dpl", "all_params": tengri.Fixed(tengri.DEFAULT), "log_total_mass": tengri.FREE},
-    dust_attenuation={
-        "law": "power_law",
-        "type": "two_component",
-        "all_params": tengri.Fixed(tengri.DEFAULT),
-        "tau_diff": 0.0,
-        "tau_bc": 0.0,
-    },
-    neb={"type": "cue", "all_params": tengri.Fixed(tengri.DEFAULT)},
-    redshift=Fixed(0.1),
-)
 
-# Sample baseline parameters (all fixed except log_total_mass)
-baseline = dict(model.spec.sample(jax.random.PRNGKey(0)))
+def build_star_forming_model(z):
+    """Build a star-forming dpl model at redshift z with the stellar mass free."""
+    return tengri.SEDModel.build(
+        ssp,
+        sfh={
+            "type": "dpl",
+            "all_params": Fixed(tengri.DEFAULT),
+            "log_total_mass": tengri.FREE,
+        },
+        dust_attenuation={
+            "law": "power_law",
+            "type": "two_component",
+            "all_params": Fixed(tengri.DEFAULT),
+            "tau_diff": 0.0,
+            "tau_bc": 0.0,
+        },
+        neb={"type": "cue", "all_params": Fixed(tengri.DEFAULT)},
+        redshift=Fixed(z),
+    )
 
-# Generate 30 mock galaxies with varied log_total_mass (recovery + evolution)
-n_galaxies = 30
-log_total_mass_vals = np.linspace(-0.5, 2.0, n_galaxies)
 
-# For left panel (z=0 recovery) add coloring by dust optical depth
-tau_diff_vals = np.linspace(0.0, 0.5, n_galaxies)
+def sample_main_sequence(model, log_masses):
+    """Return (log M*, log SFR) for the model SFH at each input log10 stellar mass [Msun]."""
+    baseline = dict(model.spec.sample(jax.random.PRNGKey(0)))
+    log_m_stars = []
+    log_sfr_nows = []
+    for log_total_mass in log_masses:
+        sfh = model.predict_sfh(
+            {**baseline, "sfh_dpl_log_total_mass": jnp.float64(log_total_mass)}
+        )
+        t = np.asarray(sfh["t_gyr"])
+        sfr = np.asarray(sfh["sfr_mean"])
+        log_m_stars.append(np.log10(_stellar_mass_from_sfh(t, sfr)))
+        log_sfr_nows.append(np.log10(_current_sfr_from_sfh(sfr)))
+    return np.asarray(log_m_stars), np.asarray(log_sfr_nows)
 
-m_stars = []
-sfr_nows = []
 
-for log_total_mass in log_total_mass_vals:
-    p = {
-        **baseline,
-        "sfh_dpl_log_total_mass": jnp.float64(log_total_mass),
-    }
+# Stellar masses from 1e9 to 1e11 Msun, the range the main-sequence relations are quoted over.
+LOG_MASS_GRID = np.linspace(9.0, 11.0, 30)
+log_m_z01, log_sfr_z01 = sample_main_sequence(build_star_forming_model(0.05), LOG_MASS_GRID)
+log_m_z2, log_sfr_z2 = sample_main_sequence(build_star_forming_model(2.0), LOG_MASS_GRID)
 
-    # Predict SFH: returns dict with "t_gyr" and "sfr_mean"
-    sfh = model.predict_sfh(p)
-    t = np.asarray(sfh["t_gyr"])
-    sfr = np.asarray(sfh["sfr_mean"])
-
-    # Integrate SFR to stellar mass
-    m_star = _stellar_mass_from_sfh(t, sfr)
-    m_stars.append(m_star)
-
-    # Extract current SFR (rest-frame; independent of z)
-    sfr_now = _current_sfr_from_sfh(sfr)
-    sfr_nows.append(sfr_now)
-
-# Convert to log space, clipping small/negative values
-log_m_stars = np.log10(np.maximum(m_stars, 1e-30))
-log_sfr_nows = np.log10(np.maximum(sfr_nows, 1e-30))
+# Offset of the same population at fixed stellar mass, and the literature offset it is compared to.
+shift_model = float(np.mean(log_sfr_z2 - log_sfr_z01))
+shift_lit = float(whitaker2014_z2(10.0) - speagle2014_z0(10.0))
 
 fig, axes = plt.subplots(1, 2, figsize=(13.0, 5.0))
 
@@ -201,24 +195,19 @@ fig, axes = plt.subplots(1, 2, figsize=(13.0, 5.0))
 # ==============================================================================
 
 ax_left = axes[0]
-
-# Scatter plot colored by dust
-sc_left = ax_left.scatter(
-    log_m_stars,
-    log_sfr_nows,
-    c=tau_diff_vals,
-    cmap="viridis",
-    s=100,
-    lw=0.8,
-    edgecolor="white",
+ax_left.scatter(
+    log_m_z01,
+    log_sfr_z01,
+    c="C0",
+    s=60,
+    lw=0.6,
+    edgecolor="0.2",
     alpha=0.85,
-    vmin=0.0,
-    vmax=0.5,
+    label="Mock galaxies (z = 0.05)",
 )
 
-# Overplot Speagle+2014 sequence
-m_seq = np.linspace(9.0, 11.8, 100)
-sfr_seq = np.array([speagle2014_z0(m) for m in m_seq])
+m_seq = np.linspace(9.0, 11.2, 100)
+sfr_seq = speagle2014_z0(m_seq)
 ax_left.plot(m_seq, sfr_seq, "r-", lw=2.0, label="Speagle+2014", zorder=5)
 
 ax_left.set(
@@ -229,30 +218,24 @@ ax_left.set(
 )
 ax_left.grid(True, alpha=0.3, linestyle=":")
 ax_left.legend(loc="upper left", fontsize=9)
-ax_left.set_title("z = 0.05 (Recovery)", fontsize=11, fontweight="bold")
-
-cb_left = fig.colorbar(sc_left, ax=ax_left, pad=0.02)
-cb_left.set_label(r"$\tau_\mathrm{diff}$", fontsize=9)
+ax_left.set_title("z = 0.05: Speagle+2014 comparison", fontsize=11, fontweight="bold")
 
 # ==============================================================================
-# RIGHT PANEL: z~0→2 evolution (cosmic evolution)
+# RIGHT PANEL: z=2 with the same star formation histories
 # ==============================================================================
 
 ax_right = axes[1]
-
-# Sample at z=2 for cosmic evolution perspective
 ax_right.scatter(
-    log_m_stars,
-    log_sfr_nows,
+    log_m_z2,
+    log_sfr_z2,
     c="C0",
-    s=48,
-    alpha=0.6,
-    label="Same population at z=2",
-    edgecolor="0.3",
-    lw=0.5,
+    s=60,
+    lw=0.6,
+    edgecolor="0.2",
+    alpha=0.85,
+    label="Same histories at z = 2",
 )
 
-# Literature relation at z=2
 m_lit = np.linspace(8.5, 11.5, 100)
 sfr_lit_z2 = whitaker2014_z2(m_lit)
 ax_right.plot(m_lit, sfr_lit_z2, "k--", lw=1.5, label="Whitaker+2014 (z~2)", zorder=5)
@@ -265,15 +248,15 @@ ax_right.set(
 )
 ax_right.grid(True, alpha=0.3, linestyle=":")
 ax_right.legend(loc="upper left", fontsize=9)
-ax_right.set_title("z = 2.0 (Cosmic Evolution)", fontsize=11, fontweight="bold")
+ax_right.set_title("z = 2.0: same histories", fontsize=11, fontweight="bold")
 
-# Add annotation pointing out the upward shift
 fig.text(
     0.5,
     0.02,
     (
-        r"Main sequence shift from z=0 → z=2: $\approx 0.7$ dex in SFR at fixed $M_*$"
-        r" (peak epoch of star formation)"
+        rf"Offset at fixed $M_*$ between z = 2 and z = 0.05 for these histories: "
+        rf"{shift_model:.2f} dex; literature offset (Whitaker+2014 vs Speagle+2014 at "
+        rf"$10^{{10}}\,M_\odot$): {shift_lit:.2f} dex"
     ),
     ha="center",
     fontsize=10,

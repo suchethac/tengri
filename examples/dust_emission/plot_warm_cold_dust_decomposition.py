@@ -3,18 +3,19 @@ Dust IR SED: Warm and cold dust decomposition
 ==============================================
 
 Dust re-radiates absorbed starlight across a broad range of temperatures:
-colder dust (e.g., diffuse cirrus at ~20 K) peaks in the far-infrared
-(~250 μm), while warmer dust grains (e.g., starburst regions at ~40 K)
-peak at shorter wavelengths (~50–100 μm).
+colder dust peaks at longer wavelengths in the far-infrared, while warmer dust
+grains peak at shorter wavelengths.
 
 the **U_min** parameter of the Draine & Li
 (2007) dust emission model controls the balance between warm and cold
 grain populations. By varying ``dust_umin`` while holding ``dust_qpah``
 fixed, we show the dust temperature decomposition:
 
-- **U_min = 0.5** → Colder dust population dominates (peak ~250 μm, T ≈ 20 K)
-- **U_min = 2.0** → Intermediate regime (peak ~100 μm, T ≈ 35 K)
-- **U_min = 8.0** → Warmer dust grains dominate (peak ~50 μm, T ≈ 50+ K)
+- **U_min = 0.5** → Colder dust population dominates (νL_ν peak near 140 μm)
+- **U_min = 2.0** → Intermediate regime (peak near 105 μm)
+- **U_min = 8.0** → Warmer dust grains dominate (peak near 80 μm)
+
+The peak wavelengths are printed in the legend from the computed spectra.
 
 The radiation field intensity (U_min) directly sets the hardness of the
 incident stellar radiation and thus the equilibrium temperature of dust
@@ -113,7 +114,7 @@ def _build_model(u_min: float) -> tuple:
     return model, params
 
 
-def _compute_νlν(wavelength, l_nu):
+def _nu_l_nu(wavelength, l_nu):
     """
     Convert rest-frame L_ν to νL_ν for plotting.
 
@@ -160,31 +161,27 @@ wavelength_peaks = {}
 for regime_name, params_dict in regimes.items():
     # Build model and predict
     model, params = _build_model(u_min=params_dict["u_min"])
-    prediction = model.predict(params)
-
-    # Extract and convert to νL_ν
-    wave_aa = np.asarray(model.wavelengths)
-    l_nu = np.asarray(prediction.rest_sed())
-    nu_l_nu = _compute_νlν(wave_aa, l_nu)
+    # Dust emission alone: the stellar and nebular continuum are not part of this figure.
+    state = model.predict_state(params)
+    wave_aa = np.asarray(state.wave)
+    nu_l_nu = _nu_l_nu(wave_aa, np.asarray(state.derived["sed_dust_ir"]))
 
     # Convert to microns for diagnostic lines
     wave_um = wave_aa / 1e4
 
-    # Plot
+    # Peak of nu L_nu over the FIR-to-mid-IR range
+    idx_peak = np.argmax(nu_l_nu[wave_um > 8])
+    peak_wave_um = wave_um[wave_um > 8][idx_peak]
+    wavelength_peaks[regime_name] = (peak_wave_um, nu_l_nu[wave_um > 8][idx_peak])
+
     ax.loglog(
         wave_um,
         nu_l_nu,
         color=colors[regime_name],
         lw=2.0,
-        label=regime_name,
+        label=f"{regime_name}: peak {peak_wave_um:.0f} μm",
         zorder=3,
     )
-
-    # Track peak for text placement
-    idx_peak = np.argmax(nu_l_nu[wave_um > 8])
-    peak_wave_um = wave_um[wave_um > 8][idx_peak]
-    peak_nu_l_nu = nu_l_nu[wave_um > 8][idx_peak]
-    wavelength_peaks[regime_name] = (peak_wave_um, peak_nu_l_nu)
 
 # ============================================================================
 # Diagnostic wavelength lines
@@ -192,19 +189,19 @@ for regime_name, params_dict in regimes.items():
 
 # PAH complex (8 μm)
 ax.axvline(8.0, color="0.80", lw=1.0, alpha=0.5, linestyle=":", zorder=1)
-ax.text(8.0, 1.5e42, "8 μm\n(PAH)", fontsize=8, color="0.5", ha="center", va="bottom")
+ax.text(8.0, 4.6e44, "8 μm\n(PAH)", fontsize=8, color="0.5", ha="center", va="top")
 
 # Mid-infrared (25 μm)
 ax.axvline(25.0, color="0.80", lw=1.0, alpha=0.5, linestyle=":", zorder=1)
-ax.text(25.0, 1.5e42, "25 μm\n(mid-IR)", fontsize=8, color="0.5", ha="center", va="bottom")
+ax.text(25.0, 4.6e44, "25 μm\n(mid-IR)", fontsize=8, color="0.5", ha="center", va="top")
 
 # Far-infrared anchor (100 μm)
 ax.axvline(100.0, color="0.80", lw=1.0, alpha=0.5, linestyle=":", zorder=1)
-ax.text(100.0, 1.5e42, "100 μm\n(FIR peak)", fontsize=8, color="0.5", ha="center", va="bottom")
+ax.text(100.0, 4.6e44, "100 μm\n(FIR peak)", fontsize=8, color="0.5", ha="center", va="top")
 
 # Submillimeter (850 μm)
 ax.axvline(850.0, color="0.80", lw=1.0, alpha=0.5, linestyle=":", zorder=1)
-ax.text(850.0, 1.5e42, "850 μm\n(submm)", fontsize=8, color="0.5", ha="center", va="bottom")
+ax.text(850.0, 4.6e44, "850 μm\n(submm)", fontsize=8, color="0.5", ha="center", va="top")
 
 # ============================================================================
 # Axes and labels
@@ -217,7 +214,7 @@ ax.set(
     ylabel=r"$\nu L_\nu$  [erg s$^{-1}$]",
 )
 
-ax.legend(frameon=False, fontsize=10, loc="upper right", title="Draine & Li (2007)")
+ax.legend(frameon=False, fontsize=9, loc="lower left", title="Draine & Li (2007)")
 
 # Add grid for readability
 ax.grid(True, which="both", alpha=0.15, linestyle="-", linewidth=0.5)

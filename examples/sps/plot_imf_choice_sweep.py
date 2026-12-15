@@ -2,12 +2,13 @@
 Initial Mass Function choice and stellar mass-to-light ratio
 ============================================================
 
-The Initial Mass Function (IMF) parameterizes the fraction of massive versus
-low-mass stars born during star formation. Chabrier, Kroupa, and Salpeter IMFs
-differ most in the high-mass end: Salpeter has more massive stars, producing
-a higher M/L ratio (more mass per unit light) and harder UV continua. We vary
-IMF while fixing SFH, age, and metallicity, overlaying rest-frame νL_ν to
-reveal the IMF signature in the SED continuum shape and M/L.
+The Initial Mass Function (IMF) sets the fraction of massive versus low-mass
+stars born during star formation. Chabrier and Kroupa are nearly identical
+above 1 solar mass. Salpeter puts more of the mass into low-mass stars, so
+per unit mass it makes fewer massive stars: less UV light, redder continuum
+and a higher mass-to-light ratio. We vary the IMF while fixing the SFH, age
+and metallicity (10^10 solar masses formed), and overlay rest-frame νL_ν to
+show the IMF signature in the continuum shape.
 """
 
 import os
@@ -38,6 +39,7 @@ cmap = plt.get_cmap("viridis")
 colors = cmap(np.linspace(0.15, 0.85, len(IMFS)))
 
 fig, ax = plt.subplots(figsize=(6.5, 4.2))
+curves = []
 
 for (ssp_name, imf_label), color in zip(IMFS, colors):
     ssp = tengri.load_ssp(ssp_name)
@@ -63,12 +65,14 @@ for (ssp_name, imf_label), color in zip(IMFS, colors):
     )
     params = dict(model.spec.sample(jax.random.PRNGKey(0)))
     out = model.predict(params)
-    wave = np.asarray(model.wavelengths)
+    wave = np.asarray(out.wave_rest)
     nu_l_nu = C_AA_S / wave * np.asarray(out.rest_sed())
+    curves.append(nu_l_nu)
     ax.loglog(wave, nu_l_nu, color=color, lw=1.4, label=imf_label)
 
 ax.set_xlim(1000, 3e4)
-ax.set_ylim(1e40, 1e43)
+top = max(np.max(c) for c in curves)
+ax.set_ylim(top * 1e-4, top * 3.0)
 ax.set_xlabel(r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]")
 ax.set_ylabel(r"$\nu L_\nu$ [erg s$^{-1}$]")
 

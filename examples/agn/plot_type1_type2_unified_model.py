@@ -202,7 +202,7 @@ ax_trans.set(
     ylabel=r"$\nu L_\nu$  [erg s$^{-1}$]",
     title="Inclination transition: Type 1 → Intermediate → Type 2",
 )
-ax_trans.legend(frameon=False, fontsize=9, loc="lower center")
+ax_trans.legend(frameon=False, fontsize=9, loc="lower right")
 fig2.tight_layout()
 plt.savefig("plot_type1_type2_unified_model_transition.png", dpi=150, bbox_inches="tight")
 

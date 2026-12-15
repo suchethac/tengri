@@ -19,9 +19,7 @@ The panels sweep the two most consequential axes:
   optically-thick equatorial dust (Type-2-like, deep silicate absorption);
   face-on sight lines look down the polar funnel (Type-1-like).
 
-The full-grid SKIRTOR peaks near 40 μm, redward of the ~25 μm
-AGNfitter-averaged ``skirtor_agnfitter`` library (see
-``plot_skirtor_agnfitter_sweep.py``). The torus contribution is isolated by
+The torus contribution is isolated by
 subtracting the disc-only SED.
 
 References

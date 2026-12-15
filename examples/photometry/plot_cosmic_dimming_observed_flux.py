@@ -1,4 +1,4 @@
-"""
+r"""
 Cosmic dimming and K-correction with redshift
 ==============================================
 
@@ -7,8 +7,9 @@ redshift? We track a star-forming galaxy (log M* = 10.5, SFR = 10 M☉/yr) acros
 z = 0.1 to 6 in three optical/infrared bands (SDSS r, JWST J, JWST H), visualizing
 the three physical effects:
 
-1. **Inverse-luminosity-distance squared** ($(1+z)^{-2}$ geometric dilution) — the
-   dominant effect, present in all bands equally.
+1. **Inverse-square luminosity-distance dilution** ($F_\nu \propto 1/d_L^2$, with an
+   extra $1/(1+z)$ in the flux density), the dominant effect, present in all bands
+   equally.
 2. **K-correction** (filter wavelength → rest frame due to redshift) — bands sample
    different parts of the SED as redshift increases, causing differential dimming.
 3. **IGM absorption** (Lyman blanketing, Lyman forest) — erases UV flux above z ≳ 3.
@@ -16,18 +17,11 @@ the three physical effects:
 The figure shows this via two panels:
 
 - **Top**: Observed F_ν in each band vs redshift, revealing raw flux evolution.
-- **Bottom**: Flux normalized to z = 0.1, isolating K-correction and IGM effects
-  from the geometric term.
+- **Bottom**: the K-corrected luminosity density
+  :math:`L_\nu = 4\pi d_L^2 F_\nu / (1+z)`, normalized to z = 0.1. The
+  distance term is removed, so what remains is the K-correction and IGM effects.
 
-Reference: Tolman (1930) and Whitford (1958) on the meaning of cosmological
-surface brightness; Sandage (1988) on K-corrections as pedagogical tools.
-
-.. sphx-glr-precomputed-img:
-
-.. image:: images/sphx_glr_plot_cosmic_dimming_observed_flux_001.png
-   :alt: plot_cosmic_dimming_observed_flux
-   :class: sphx-glr-single-img
-
+The K-correction convention is :math:`L_\nu = 4\pi d_L^2 F_\nu / (1+z)`.
 """
 
 import os
@@ -95,7 +89,7 @@ model = tengri.SEDModel.build(
 baseline_params = dict(model.spec.sample(jax.random.PRNGKey(0)))
 
 
-# Redshift grid: z = 0.1 to 6.0 in 30 steps (log-spaced for visibility at high z)
+# Redshift grid: z = 0.1 to 6.0 in 30 evenly spaced steps
 z_grid = np.linspace(0.1, 6.0, 30)
 
 # Storage for flux measurements (one row per redshift, one column per band)
@@ -135,8 +129,10 @@ for i, z in enumerate(z_grid):
     flux = np.asarray(z_model.predict_photometry(params))
     flux_observed[i, :] = flux
 
-# Normalize to z = 0.1 for the bottom panel
-flux_observed_normalized = flux_observed / flux_observed[0, :]
+# K-corrected luminosity density L_nu = 4 pi d_L^2 F_nu / (1 + z), normalized to z = 0.1.
+d_l_cm = np.array([tengri.cosmology.luminosity_distance(float(z)) for z in z_grid])
+l_nu_k_corrected = flux_observed * (4.0 * np.pi * d_l_cm**2 / (1.0 + z_grid))[:, None]
+flux_observed_normalized = l_nu_k_corrected / l_nu_k_corrected[0, :]
 
 # Create figure with two subplots: raw flux and normalized
 fig, (ax_flux, ax_norm) = plt.subplots(2, 1, figsize=(8, 7))
@@ -161,8 +157,8 @@ for j, (color, label) in enumerate(zip(colors, labels)):
     )
 
 ax_norm.set_xlabel("Redshift z")
-ax_norm.set_ylabel(r"$F_\nu(z) / F_\nu(z=0.1)$")
-ax_norm.legend(frameon=False, loc="upper left", fontsize=10)
+ax_norm.set_ylabel(r"$L_\nu(z) / L_\nu(z=0.1)$  (K-corrected)")
+ax_norm.legend(frameon=False, loc="upper right", fontsize=10)
 ax_norm.grid(True, alpha=0.3, which="both")
 ax_norm.axhline(y=1.0, color="gray", linestyle="--", alpha=0.5)
 

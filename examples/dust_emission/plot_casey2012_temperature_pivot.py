@@ -116,9 +116,11 @@ ax_pivot.set_xlabel(r"Rest-frame wavelength $\lambda$ [$\mu$m]")
 
 # Separate colorbars for each panel
 cb_temp = fig.colorbar(plt.cm.ScalarMappable(norm=norm_T, cmap=cmap), ax=ax_temp, pad=0.01)
-cb_temp.set_label(r"$T_{\rm dust}$  [K]   ($\lambda_0$ = 200 μm fixed)")
+cb_temp.set_label(r"$T_{\rm dust}$ [K]")
+ax_temp.text(0.03, 0.06, r"$\lambda_0 = 200\,\mu$m fixed", transform=ax_temp.transAxes, fontsize=9)
 
 cb_pivot = fig.colorbar(plt.cm.ScalarMappable(norm=norm_lam, cmap=cmap), ax=ax_pivot, pad=0.01)
-cb_pivot.set_label(r"Pivot $\lambda_0$ [μm]   ($T$ = 35 K fixed)")
+cb_pivot.set_label(r"Pivot $\lambda_0$ [$\mu$m]")
+ax_pivot.text(0.03, 0.06, r"$T = 35$ K fixed", transform=ax_pivot.transAxes, fontsize=9)
 
 plt.savefig("plot_casey2012_temperature_pivot.png", dpi=150, bbox_inches="tight")

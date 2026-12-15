@@ -54,6 +54,7 @@ cmap = plt.get_cmap("RdBu_r")
 
 
 def nu_Lnu(lnu):
+    """Return nu L_nu (arbitrary normalization) from L_nu on the wave_aa grid."""
     return np.asarray(lnu) * (C_NM_HZ / (np.asarray(wave_aa) * 0.1))
 
 
@@ -140,7 +141,9 @@ ax.set_yscale("log")
 ax.set_xlim(0.1, 1000.0)
 ax.set_ylim(1e-3, 1e2)
 ax.set_xlabel(r"Wavelength [$\mu$m]")
-ax.set_ylabel(r"$\lambda F_\lambda$ [arb.]")
+ax.set_ylabel(r"$\nu L_\nu$ (normalized)")
+
+ax.legend(frameon=False, fontsize=9, loc="upper right")
 
 secax = ax.secondary_xaxis(
     "top", functions=(lambda x: C_NM_HZ / 1e3 / x, lambda nu: C_NM_HZ / 1e3 / nu)

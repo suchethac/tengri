@@ -29,8 +29,18 @@ warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
 
 # ─── Setup ───────────────────────────────────────────────────────────
 SIGMA_GRID = np.array([50.0, 200.0, 500.0, 1500.0, 5000.0])
-Z = 0.05  # Avoid predict_spectrum NaN at z=0
+Z = 0.05  # Avoid NaN in the spectrum at z=0
 WAVE_OBS = jnp.linspace(6450.0 * (1 + Z), 6700.0 * (1 + Z), 800)
+
+C_AA_PER_S = 2.998e18
+
+
+def spectrum_flux_lambda(pred, wave_obs):
+    """Observed-frame F_lambda [erg/s/cm^2/A] from the prediction's F_nu spectrum."""
+    f_nu = np.asarray(pred.spectrum(wave_obs))
+    return f_nu * C_AA_PER_S / np.asarray(wave_obs) ** 2
+
+
 WAVE_REST = np.asarray(WAVE_OBS) / (1 + Z)
 
 # Load SSP and build model with Cue nebular component (bare-stellar SSP)
@@ -50,11 +60,10 @@ obs = tengri.Observation(spectroscopy=spec)
 # point is a direct value override at predict time, not bounded by the prior.
 param_spec = tengri.parse_groups(
     sfh={
-        "type": "dpl",
+        "type": "const",
         "all_params": tengri.Fixed(tengri.DEFAULT),
-        "alpha": 3.0,
-        "beta": 0.3,
-        "tau_gyr": 0.03,
+        "start_gyr": 0.1,  # star formation over the last 100 Myr
+        "end_gyr": 0.0,
         "log_total_mass": 8.48,
     },
     dust_attenuation={
@@ -83,8 +92,7 @@ cmap = plt.get_cmap("viridis")
 fig, ax = plt.subplots(figsize=(7.0, 4.6))
 for sigma in SIGMA_GRID:
     params = {**baseline, "sigma_v_kms": jnp.float64(sigma)}
-    spec_out = model.predict_spectrum(params, wave_obs=WAVE_OBS)
-    flux = np.asarray(spec_out)
+    flux = spectrum_flux_lambda(model.predict(params), WAVE_OBS)
 
     # Continuum normalization at 6600 Å
     cont_mask = (WAVE_REST >= 6600) & (WAVE_REST <= 6650)

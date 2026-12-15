@@ -3,7 +3,7 @@ Predicting SEDs for a simulated population: what collapsing Z(t) costs
 ======================================================================
 
 Replacing metallicity history Z(t) with its mass-weighted mean introduces
-10–23% flux errors in *u* and 1–6% in *z*. The SED is a nonlinear
+13–29% flux errors in *u* and 1–6% in *z*. The SED is a nonlinear
 mass-weighted sum of SSP templates; young metal-rich stars (dominant in UV)
 and old metal-poor stars do not average.
 
@@ -137,6 +137,7 @@ ax.set(xlabel="Cosmic time [Gyr]", ylabel=r"$\log_{10}(Z/Z_\odot)$")
 
 ax = axes[1, 0]
 XLIM_UM = (0.12, 3.0)  # the span the ugriz bands sample at z=0.1, plus context
+C_AA_PER_S = 2.998e18
 peak = 0.0
 for i, c in enumerate(colors):
     pred = model_zt.predict(
@@ -148,7 +149,7 @@ for i, c in enumerate(colors):
         }
     )
     wave = np.asarray(pred.wave_rest)
-    nu_lnu = wave * np.asarray(pred.rest_sed())
+    nu_lnu = (C_AA_PER_S / wave) * np.asarray(pred.rest_sed())  # nu L_nu [erg/s]
     ax.loglog(wave / 1e4, nu_lnu, color=c, lw=1.4)
     inside = (wave / 1e4 >= XLIM_UM[0]) & (wave / 1e4 <= XLIM_UM[1])
     peak = max(peak, float(nu_lnu[inside].max()))
@@ -160,6 +161,9 @@ ax.set(
     xlim=XLIM_UM,
     ylim=(peak / 1e4, peak * 3.0),
 )
+ax.set_xticks([0.1, 0.3, 1.0, 3.0])
+ax.set_xticklabels(["0.1", "0.3", "1", "3"])
+ax.xaxis.set_minor_locator(plt.NullLocator())
 
 ax = axes[1, 1]
 residual = 100.0 * (flux_mean / flux_zt - 1.0)
@@ -181,4 +185,4 @@ cbar = fig.colorbar(
     label=r"SFH timescale $\tau$ [Gyr]",
 )
 
-fig.savefig("plot_workflow_simulation_seds.png", dpi=150, bbox_inches="tight")
+fig.savefig("plot_usecase_simulation_seds.png", dpi=150, bbox_inches="tight")

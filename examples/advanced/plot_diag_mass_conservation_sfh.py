@@ -4,9 +4,12 @@ Mass conservation in SFH: manual integration vs predict_properties
 
 Consistency check: the cumulative SFR integral ∫₀ᵗ SFR(t) dt should
 equal the stellar mass returned by ``predict_properties()``. This diagnostic
-varies the DPL SFH parameters and verifies that the two pathways (manual trapz
-of the trajectory vs library integration) agree to ~0.1%. Discrepancies > 5%
-trigger a warning and would point to an error in the SFH trajectory or the mass integration.
+varies the DPL SFH parameters over 24 combinations and plots the relative
+difference between the two pathways (manual trapz of the trajectory vs library
+integration) for each one. The points sit at the level of the trapezoid
+integration error: the relative differences are about 1e-4, far below the 5%
+flag. Discrepancies > 5% trigger a warning and would point to an error in the SFH
+trajectory or the mass integration.
 
 Reference: Mass conservation identity: M_formed = ∫ SFR(t) dt.
 """
@@ -105,31 +108,33 @@ if large_errors.any():
             f"manual={m_manual[i]:.3e}, lib={m_lib[i]:.3e}, rel_err={rel_error[i]:.3%}"
         )
 
-# Plot
+# Plot: relative error of each combination, sorted by mass, against the 5% flag
+order = np.argsort(log_total_mass_colors, kind="stable")
 fig, ax = plt.subplots(figsize=(6.5, 4.2))
 cmap = plt.get_cmap("viridis")
 norm = plt.Normalize(vmin=log_total_mass_colors.min(), vmax=log_total_mass_colors.max())
-colors = cmap(norm(log_total_mass_colors))
+colors = cmap(norm(log_total_mass_colors[order]))
 
-ax.scatter(m_lib, m_manual, c=colors, s=50, alpha=0.7, edgecolors="k", lw=0.5)
-
-# 1:1 reference line
-lim_min = min(m_lib.min(), m_manual.min())
-lim_max = max(m_lib.max(), m_manual.max())
-ax.plot([lim_min, lim_max], [lim_min, lim_max], "k--", lw=1, alpha=0.5, label="1:1")
-
+ax.scatter(
+    np.arange(rel_error.size),
+    np.maximum(rel_error[order], 1e-16),
+    c=colors,
+    s=40,
+    edgecolors="k",
+    lw=0.4,
+)
+ax.axhline(0.05, color="red", ls="--", lw=1, label="5% flag")
+ax.set_yscale("log")
+ax.set_xlabel("Parameter combination (sorted by log stellar mass)")
+ax.set_ylabel(r"$|M_{\rm manual} - M_{\rm lib}| / M_{\rm lib}$")
 cbar = fig.colorbar(
     plt.cm.ScalarMappable(norm=norm, cmap=cmap),
     ax=ax,
     pad=0.01,
     label=r"$\log_{10}(M_{\rm formed} / M_\odot)$",
 )
-ax.set_xlabel(r"$M_{\rm formed}$ (library) [M$_\odot$]")
-ax.set_ylabel(r"$M_{\rm formed}$ (manual trapz) [M$_\odot$]")
-ax.set_xscale("log")
-ax.set_yscale("log")
-ax.grid(True, alpha=0.3)
-ax.legend(loc="upper left", frameon=False, fontsize=9)
+ax.grid(True, alpha=0.3, which="both")
+ax.legend(loc="upper right", frameon=False, fontsize=9)
 
-plt.tight_layout()
+fig.tight_layout()
 plt.savefig("plot_diag_mass_conservation_sfh.png", dpi=150, bbox_inches="tight")

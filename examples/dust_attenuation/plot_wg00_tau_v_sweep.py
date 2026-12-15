@@ -28,6 +28,7 @@ Tables as distributed by FSPS (Conroy & Gunn 2010, ``dust_type=3``).
 
 import jax.numpy as jnp
 import matplotlib.pyplot as plt
+import matplotlib.ticker as mticker
 import numpy as np
 
 from tengri.dust import wg00_attenuation
@@ -62,6 +63,9 @@ ax1.set(
     ylim=(0, 3.0),
 )
 ax1.legend(frameon=False, fontsize=9, title="optical depth")
+ax1.set_xticks([0.1, 0.2, 0.5, 1.0, 2.0, 3.0])
+ax1.xaxis.set_major_formatter(mticker.FormatStrFormatter("%g"))
+ax1.xaxis.set_minor_formatter(mticker.NullFormatter())
 
 # --- Right: far-UV/V graying vs tau_V for the three geometries --------------
 taus = np.linspace(0.25, 10.0, 40)

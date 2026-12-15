@@ -141,9 +141,28 @@ ax_excess.axvspan(4400, 4700, color="red", alpha=0.1, lw=0)
 ax_excess.set_xlabel(r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]")
 ax_excess.set_ylabel(r"$\nu\,\Delta L_\nu$ over Fe II $=0$  [erg s$^{-1}$]")
 ax_excess.set_title("Fe II excess", fontsize=10)
-ax_excess.annotate("UV\nFe II", (2600, 0), color="red", fontsize=8, ha="center", weight="bold")
-ax_excess.annotate(
-    "optical\nFe II", (4550, 0), color="red", fontsize=8, ha="center", weight="bold"
+ax_excess.axhline(0.0, color="0.6", lw=0.6)
+ax_excess.text(
+    2600,
+    0.03,
+    "UV Fe II",
+    transform=ax_excess.get_xaxis_transform(),
+    color="red",
+    fontsize=8,
+    ha="center",
+    va="bottom",
+    weight="bold",
+)
+ax_excess.text(
+    4550,
+    0.03,
+    "optical Fe II",
+    transform=ax_excess.get_xaxis_transform(),
+    color="red",
+    fontsize=8,
+    ha="center",
+    va="bottom",
+    weight="bold",
 )
 ax_excess.legend(title="Fe II strength", frameon=False, fontsize=8, loc="upper right")
 
