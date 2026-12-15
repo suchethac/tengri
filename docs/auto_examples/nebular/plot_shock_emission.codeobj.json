@@ -1,23 +1,14 @@
 {
- "_failures": [
+ "_bpt_point": [
   {
    "is_class": false,
    "is_explicit": false,
    "module": "builtins",
    "module_short": "builtins",
-   "name": "list"
+   "name": "function"
   }
  ],
- "_failures.append": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "builtin_function_or_method"
-  }
- ],
- "_guard": [
+ "_style_bpt": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -692,15 +683,6 @@
    "name": "ndarray"
   }
  ],
- "drawn": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "int"
-  }
- ],
  "fig": [
   {
    "is_class": false,
@@ -786,33 +768,6 @@
    "module": "builtins",
    "module_short": "builtins",
    "name": "builtin_function_or_method"
-  }
- ],
- "line_ratios": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "dict"
-  }
- ],
- "log_nii_ha": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "float64"
-  }
- ],
- "log_oiii_hb": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "float64"
   }
  ],
  "np.linspace": [
@@ -1064,6 +1019,15 @@
    "name": "filterwarnings"
   }
  ],
+ "x": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "float64"
+  }
+ ],
  "x_bpt": [
   {
    "is_class": false,
@@ -1073,7 +1037,16 @@
    "name": "ndarray"
   }
  ],
- "y_bpt_agn": [
+ "y": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "float64"
+  }
+ ],
+ "y_bpt_kauff": [
   {
    "is_class": false,
    "is_explicit": false,

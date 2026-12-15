@@ -57,10 +57,8 @@ References:
 
  .. code-block:: none
 
-    /tengri/src/tengri/forward/sed_model.py:13787: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.787 Gyr old at redshift 0. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.787 Gyr (e.g. MIST) to remove the approximation.
-      return cls(
-    /tengri/src/tengri/forward/sed_model.py:13787: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.643 Gyr old at redshift 0.01. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.643 Gyr (e.g. MIST) to remove the approximation.
-      return cls(
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
 
 
 
@@ -262,7 +260,7 @@ References:
     )
     ax_left.set_yscale("log")
     ax_left.set_xlim(-2.6, 0.7)
-    ax_left.set_ylim(1e-2, 2e2)
+    ax_left.set_ylim(1e-2, 10 ** (np.ceil(np.log10(irx_arr.max())) + 0.3))
     ax_left.set_xlabel(r"UV continuum slope $\beta$", fontsize=10)
     ax_left.set_ylabel(r"$\mathrm{IRX} \equiv L_{\rm IR}\,/\,L_{\rm FUV}$", fontsize=10)
     ax_left.legend(frameon=False, fontsize=9, loc="lower right")
@@ -301,7 +299,7 @@ References:
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 32.085 seconds)
+   **Total running time of the script:** (0 minutes 20.048 seconds)
 
 
 .. _sphx_glr_download_auto_examples_usecases_plot_usecase_uv_slope_beta.py:

@@ -4,10 +4,11 @@ Strong-line gas-phase metallicity diagnostics
 
 Five widely-used optical strong-line metallicity diagnostics
 evaluated across the Cue ``logZ_gas`` prior. Each one carries a
-different systematic — Pettini & Pagel 2004 O3N2 saturates at high
-Z, the R23 ratio is double-valued (Pagel+1979), N2 (Marino+2013) is monotonic
-but small dynamic range, the [O III]/[O II] diagnostic tracks ionization,
-and [S II]/[O II] is a low-ion proxy.
+different systematic. The [O III]/H-beta ratio depends on ionization as well as
+metallicity and peaks at intermediate Z. The N2 index ([N II]/Hα) is small
+in dynamic range and turns over at the highest Z in this model. The R23 ratio is
+double-valued in metallicity (Pagel+1979). The [O III]/[O II] (O32) diagnostic
+tracks ionization, and [S II]/[O II] is a low-ion proxy.
 
 This is the diagnostic family every observer chooses between when
 converting line ratios to a 12 + log(O/H) on a sample. The plot spans
@@ -86,7 +87,7 @@ for i, z in enumerate(z_grid):
 twelve_oh = 8.69 + z_grid
 
 fig, axes = plt.subplots(
-    2, 3, figsize=(12.5, 6.0), sharex=True, gridspec_kw={"hspace": 0.15, "wspace": 0.30}
+    2, 3, figsize=(12.5, 6.0), sharex=True, gridspec_kw={"hspace": 0.15, "wspace": 0.42}
 )
 ax_o3hb, ax_n2, ax_o32, ax_n2o2, ax_r23, ax_sii_oii = axes.ravel()
 
@@ -97,7 +98,7 @@ ax_o3hb.text(
     0.05, 0.93, "Kewley & Dopita 2002", transform=ax_o3hb.transAxes, fontsize=8, color="0.4"
 )
 
-# [N II] 6584 / H-alpha: N-abundance (Pettini & Pagel 2004)
+# [N II] 6584 / H-alpha: N2 index (Pettini & Pagel 2004)
 ax_n2.plot(twelve_oh, np.log10(n2_ha), color="C3", lw=1.6)
 ax_n2.set_ylabel(r"$\log\,[\mathrm{N\,II}]\,6584 / \mathrm{H}\alpha$")
 ax_n2.text(
@@ -109,22 +110,23 @@ ax_o32.plot(twelve_oh, np.log10(o3_o2), color="C2", lw=1.6)
 ax_o32.set_ylabel(r"$\log\,O_{32}$ ($[\mathrm{O\,III}]/[\mathrm{O\,II}]$)")
 ax_o32.set_xlabel(r"$12 + \log(\mathrm{O/H})$")
 
-# [N II] / [O II]: low-metallicity diagnostic
+# [S II] / [O II]: low-ion proxy (floored to avoid log of zero)
 ax_n2o2.plot(twelve_oh, np.log10(np.maximum(sii / oii, 1e-3)), color="C1", lw=1.6)
 ax_n2o2.set_ylabel(r"$\log\,[\mathrm{S\,II}]/[\mathrm{O\,II}]$")
 ax_n2o2.set_xlabel(r"$12 + \log(\mathrm{O/H})$")
-ax_n2o2.text(0.05, 0.93, "low-ion proxy", transform=ax_n2o2.transAxes, fontsize=8, color="0.4")
+ax_n2o2.text(
+    0.05, 0.93, "[S II]/[O II] low-ion proxy", transform=ax_n2o2.transAxes, fontsize=8, color="0.4"
+)
 
 # R23 = ([O II] + [O III]) / H-beta: double-valued diagnostic (Pagel+1979)
 ax_r23.plot(twelve_oh, np.log10(r23), color="C4", lw=1.6)
-ax_r23.set_ylabel(r"$\log\,R_{23}$ ([$\mathrm{O\,II}$]+[$\mathrm{O\,III}$])/H$\beta$)")
+ax_r23.set_ylabel(r"$\log\,R_{23}$")
 ax_r23.set_xlabel(r"$12 + \log(\mathrm{O/H})$")
 ax_r23.text(0.05, 0.93, "Pagel et al. 1979", transform=ax_r23.transAxes, fontsize=8, color="0.4")
 
-# Hide the 6th panel
-ax_sii_oii.axis("off")
-
-for ax in axes[1, :]:
-    ax.set_xlabel(r"$12 + \log(\mathrm{O/H})$")
+# Five panels: the unused sixth slot is removed rather than left blank
+fig.delaxes(ax_sii_oii)
+# With the panel below it gone, the O32 panel needs its own x tick labels.
+ax_o32.tick_params(labelbottom=True)
 
 plt.savefig("plot_strong_line_metallicity_diagnostics.png", dpi=150, bbox_inches="tight")

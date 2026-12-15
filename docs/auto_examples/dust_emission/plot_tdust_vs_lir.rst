@@ -34,7 +34,7 @@ law, and ``L_IR`` by integrating L_ν over 8–1000 μm.
 
 Reference: Draine & Li 2007, ApJ 657, 810 (Eq. 23, U distribution).
 
-.. GENERATED FROM PYTHON SOURCE LINES 18-82
+.. GENERATED FROM PYTHON SOURCE LINES 18-83
 
 
 
@@ -58,13 +58,14 @@ Reference: Draine & Li 2007, ApJ 657, 810 (Eq. 23, U distribution).
 
     from tengri.dust import draine_li2007
     from tengri.plot import setup_style
+    from tengri.utils.physics_constants import L_SUN
 
     setup_style()
     warnings.filterwarnings("ignore")
 
     C_AA_S = 2.998e18  # Å/s
-    L_SUN = 3.828e33  # erg/s
-    WIEN_UM_K = 2898.0  # Wien's constant in μm·K
+    # Wien's law for the peak of nu*B_nu: lambda_peak * T = 3670 um K (x = 3.92 in h nu / k T).
+    WIEN_NU_UM_K = 3670.0
 
     wave_aa = jnp.logspace(4, 7, 1500)  # 1 - 1000 μm
     wave_um = np.asarray(wave_aa) * 1e-4
@@ -80,9 +81,9 @@ Reference: Draine & Li 2007, ApJ 657, 810 (Eq. 23, U distribution).
             draine_li2007(wave_aa, u * L_ABS_0, dust_umin=u, dust_gamma_dl=0.01, dust_qpah=2.5)
         )
         seds.append(L_nu)
-        # νL_ν peak → Wien T
+        # νL_ν peak -> peak temperature via Wien's law for nu*B_nu
         ipk = int(np.argmax(nu * L_nu))
-        T_peak.append(WIEN_UM_K / wave_um[ipk])
+        T_peak.append(WIEN_NU_UM_K / wave_um[ipk])
         # L_IR = ∫L_ν dν over 8-1000 μm (integrate over frequency, decreasing in λ)
         mask = (wave_um >= 8.0) & (wave_um <= 1000.0)
         order = np.argsort(nu[mask])

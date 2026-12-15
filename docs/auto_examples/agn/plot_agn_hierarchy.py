@@ -71,9 +71,12 @@ TIERS = [
     ),
 ]
 colors = plt.cm.viridis(np.linspace(0.05, 0.9, len(TIERS)))
+# The disc+torus and disc+torus+lines tiers share the same infrared bump, so the
+# torus tier is dashed to keep both visible where they overlap.
+linestyles = ["-", "--", "-", "-"]
 
 fig, ax = plt.subplots(figsize=(7.5, 4.8))
-for (label, blocks), color in zip(TIERS, colors):
+for (label, blocks), color, ls in zip(TIERS, colors, linestyles):
     agn = {
         "all_params": tengri.Fixed(tengri.DEFAULT),
         "log_lbol": LOG_LBOL,
@@ -87,7 +90,7 @@ for (label, blocks), color in zip(TIERS, colors):
     out = model.predict(p)
     wave = np.asarray(model.wavelengths)
     nu_l_nu = C_AA_PER_S / wave * np.asarray(out.rest_sed())
-    ax.loglog(wave, nu_l_nu, color=color, lw=1.5, label=label)
+    ax.loglog(wave, nu_l_nu, color=color, lw=1.5, ls=ls, label=label)
 
 ax.set(
     xlim=(100, 5.0e5),

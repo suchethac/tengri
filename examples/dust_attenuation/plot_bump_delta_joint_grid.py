@@ -5,10 +5,11 @@
 The Kriek & Conroy attenuation law has two degrees of freedom: bump strength
 and UV slope (δ). Varying both reveals how steeper UV slopes suppress the
 apparent prominence of the 2175 Å bump relative to the surrounding continuum.
-We show a 2×2 grid: rows sweep bump strength (0–2 at fixed δ), columns sweep
-δ slope (−1, +0.5 at fixed bump), revealing the synergy — a steep negative
-slope (blue wing) enhances bump visibility, while shallow positive slopes
-(flattened UV) bury the bump in the continuum.
+We show a 4×4 grid: rows sweep the bump strength (0, 1, 2, 3), and columns
+the δ slope (−1, −0.5, 0, +0.5). The synergy is visible across the grid: a steep
+negative slope (blue wing) enhances bump visibility, while shallow positive
+slopes (flattened UV) bury the bump in the continuum. The bump-free row shows
+the bare δ dependence.
 
 The attenuation curve k(λ) is plotted directly, zoomed on the bump region
 (1500–3500 Å), to isolate the wavelength-dependent opacity shape.

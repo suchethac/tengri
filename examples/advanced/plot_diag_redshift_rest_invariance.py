@@ -6,10 +6,13 @@ The rest-frame SED depends only on intrinsic galaxy properties (SFH, dust,
 metallicity, nebular, AGN) and is independent of redshift. Redshift only
 enters via the observation (wavelength shift, distance dimming, IGM
 attenuation). This diagnostic verifies that :meth:`Prediction.rest_sed` returns
-bit-identical SEDs across a range of redshifts for identical intrinsic
-parameters. Age-of-the-Universe constraints at high-z may truncate the SFH
-legitimately, producing smooth variation; any non-smooth jump signals a
-coupling bug.
+the same SED across a range of redshifts for identical intrinsic parameters.
+
+The SFH must be defined in lookback time for this to hold. A delayed or
+power-law SFH defined in cosmic time is truncated by the age of the Universe at
+each redshift, so its rest-frame SED changes with z by design (it is not a
+test failure). The SFH here is a burst at a fixed lookback time, and the metric
+is the largest difference from the z = 0 SED, relative to that SED's peak.
 """
 
 import warnings
@@ -32,11 +35,13 @@ model = tengri.SEDModel.build(
     ssp,
     observation=obs,
     sfh={
-        "type": "dpl",
+        "type": "tsnorm",
         "all_params": tengri.Fixed(tengri.DEFAULT),
-        "alpha": 2.0,
-        "beta": 1.5,
-        "tau_gyr": 5.0,
+        "peak_lbt_gyr": 0.5,
+        "width_gyr": 0.2,
+        "log_total_mass": 10.0,
+        "skew": 0.0,
+        "trunc": 13.0,
     },
     dust_attenuation={
         "law": "power_law",
@@ -56,21 +61,13 @@ baseline = model.spec.sample(key)
 z_vals = np.array([0.0, 0.5, 1.0, 2.0, 3.0, 5.0])
 
 # Compute rest-frame SEDs, varying only redshift
+sed_0 = np.asarray(model.predict({**baseline, "redshift": 0.0}).rest_sed())
+peak_0 = np.max(np.abs(sed_0))
 max_rel_diffs = []
-for z in z_vals:
-    params_z = {**baseline, "redshift": float(z)}
-    sed_z = model.predict(params_z)
-
-    # Compare to z=0 baseline
-    if z == 0.0:
-        sed_0 = sed_z.rest_sed()
-    else:
-        # Max relative difference (exclude zeros)
-        with np.errstate(divide="ignore", invalid="ignore"):
-            rel_diff = np.abs(sed_z.rest_sed() - sed_0) / np.abs(sed_0)
-            rel_diff = rel_diff[np.isfinite(rel_diff)]
-            max_rel_diff = np.max(rel_diff) if len(rel_diff) > 0 else 0.0
-            max_rel_diffs.append(max_rel_diff)
+for z in z_vals[1:]:
+    sed_z = np.asarray(model.predict({**baseline, "redshift": float(z)}).rest_sed())
+    # Largest deviation from the z = 0 SED, as a fraction of its peak
+    max_rel_diffs.append(np.max(np.abs(sed_z - sed_0)) / peak_0)
 
 max_rel_diffs = np.array(max_rel_diffs)
 
@@ -78,7 +75,7 @@ max_rel_diffs = np.array(max_rel_diffs)
 fig, ax = plt.subplots(figsize=(6, 4.2))
 ax.semilogy(
     z_vals[1:],
-    max_rel_diffs,
+    np.maximum(max_rel_diffs, 1e-16),
     marker="o",
     markersize=8,
     lw=1.5,
@@ -90,7 +87,7 @@ ax.axhline(
     1e-3, color="gray", linestyle="--", lw=1, alpha=0.5, label=r"$10^{-3}$ (warning threshold)"
 )
 ax.set_xlabel(r"Redshift $z$")
-ax.set_ylabel(r"Max relative difference vs $z=0$ SED")
+ax.set_ylabel(r"$\max|\Delta L_\nu| / \max L_\nu$ vs $z=0$")
 ax.legend(frameon=False, fontsize=9)
 ax.grid(True, alpha=0.3, which="both")
 

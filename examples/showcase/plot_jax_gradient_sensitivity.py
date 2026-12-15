@@ -1,11 +1,16 @@
 """
 Automatic differentiation: parameter sensitivities via jax.grad
 ===============================================================
+Compute the sensitivity d(log F) / d(theta) of each photometric band to each
+parameter, using exact derivatives from JAX autodiff. A finite-difference
+estimate needs one extra model evaluation per step size and is fragile at
+small steps, while jax.grad gives the derivative in one reverse pass per
+parameter.
 
-Compute logarithmic sensitivities ∂(log F) / ∂(log θ) for each photometric
-band. Finite-difference methods (∂F/∂θ ≈ [F(θ+δ) − F(θ−δ)] / (2δ)) are slow
-and fragile; JAX autodiff computes exact sensitivities via one forward and
-reverse pass per parameter.
+Each parameter is differentiated in the units it is stored in. Mass and
+metallicity are already logarithms, so their sensitivities are per dex. Each
+column is normalized to its largest magnitude so the sign and the relative
+size across bands are visible.
 
 References: Bradbury+2018 (JAX); Hearin+2023 (DSPS).
 """
@@ -51,12 +56,9 @@ model = tengri.SEDModel.build(
     redshift=tengri.Fixed(0.0),
 )
 
-# Sample a baseline set of parameters
-key = jax.random.PRNGKey(42)
-baseline_params = dict(model.spec.sample(key))
+baseline_params = dict(model.spec.sample(jax.random.PRNGKey(42)))
 
-# Four parameters of interest: log_total_mass, metallicity, dust tau, age
-# We'll compute ∂(log F_ν) / ∂(log θ) for each band and parameter
+# Four parameters of interest, with labels in the units they are stored in
 param_names = [
     "sfh_dpl_log_total_mass",
     "met_logzsol",
@@ -64,105 +66,60 @@ param_names = [
     "sfh_dpl_tau_gyr",
 ]
 param_labels = [
-    r"$\log_{10}({\rm SFR}_{\rm peak})$ [M$_\odot$/yr]",
-    r"$\log_{10}(Z/Z_\odot)$",
-    r"$\tau_{\rm diff}$ [optical depth]",
-    r"$\tau_{\rm age}$ [Gyr]",
+    r"$\log_{10}(M_\star / M_\odot)$ [dex]",
+    r"$\log_{10}(Z/Z_\odot)$ [dex]",
+    r"$\tau_{\rm diff}$",
+    r"$\tau_{\rm DPL}$ [Gyr]",
 ]
-
 band_names = ["sdss_u", "sdss_g", "sdss_r", "sdss_i", "sdss_z"]
 
 
-# Function to compute log-log sensitivity: ∂(log F) / ∂(log θ)
-def compute_log_sensitivities(params):
-    """
-    Compute logarithmic elasticity for each (band, parameter) pair.
-    Uses jax.grad to differentiate log(photometric flux) w.r.t. log(parameter).
+def photometry_for_param(param_key, param_value):
+    """Band fluxes with one parameter replaced by a (traceable) value."""
+    test_params = {**baseline_params, param_key: param_value}
+    return jnp.asarray(model.predict_photometry(test_params))
 
-    Returns:
-      sensitivity_matrix : ndarray, shape (n_bands, n_params)
-        Normalized sensitivities (dimensionless elasticity)
-    """
-    sensitivities = []
 
+def sensitivity_matrix(params):
+    """Return d(log F_band) / d(theta) as an array of shape (n_bands, n_params).
+
+    Each entry is the gradient of the log band flux with respect to the stored
+    parameter value, so a column reads as change per unit of that parameter.
+    """
+    columns = []
     for param_key in param_names:
-        param_val = baseline_params[param_key]
-
-        # Convert params dict to a JAX-compatible form for autodiff
-        # Create a function that accepts a single parameter value and returns flux
-        def flux_array_for_param(param_value, param_key=param_key):
-            """Predict photometric flux for a given parameter value (scalar JAX array)."""
-            test_params = dict(baseline_params)
-            # Ensure the parameter is stored as a JAX array
-            test_params[param_key] = jnp.asarray(param_value)
-            # predict_photometry returns a JAX array directly
-            fluxes = model.predict_photometry(test_params)
-            return jnp.asarray(fluxes)
-
-        # Compute gradient of each band's log-flux w.r.t. log parameter
-        # Ensure the parameter value is positive before taking log
-        param_val_float = float(param_val)
-        if param_val_float <= 0:
-            # Skip negative or zero parameters (e.g., logzsol can be negative)
-            # Use absolute value and adjust sign
-            log_param_baseline = np.log(np.abs(param_val_float) + 1e-6)
-        else:
-            log_param_baseline = np.log(param_val_float)
-
-        # For each band, the sensitivity is the gradient of log F w.r.t. log θ
-        band_sensitivities = []
+        value = jnp.asarray(float(params[param_key]))
+        column = []
         for band_idx in range(len(band_names)):
 
-            def log_flux_band(log_param, band_idx=band_idx):
-                """Log-flux of a single band as function of log parameter."""
-                param = jnp.exp(log_param)
-                fluxes = flux_array_for_param(param)
-                return jnp.log(fluxes[band_idx])
+            def log_flux_band(x, band_idx=band_idx, param_key=param_key):
+                """Log flux of one band as a function of the stored parameter value."""
+                return jnp.log(photometry_for_param(param_key, x)[band_idx])
 
-            grad_fn = jax.grad(log_flux_band)
-            sens = float(grad_fn(jnp.asarray(log_param_baseline)))
-            band_sensitivities.append(sens)
-
-        sensitivities.append(band_sensitivities)
-
-    return np.array(sensitivities).T  # shape (n_bands, n_params)
+            column.append(float(jax.grad(log_flux_band)(value)))
+        columns.append(column)
+    return np.array(columns).T
 
 
-# Compute sensitivities
-sensitivity_matrix = compute_log_sensitivities(baseline_params)
+sensitivities = sensitivity_matrix(baseline_params)
 
 # Normalize each column to [-1, 1] for visibility
-sensitivity_normalized = sensitivity_matrix.copy()
+sensitivity_normalized = sensitivities.copy()
 for col in range(sensitivity_normalized.shape[1]):
     col_max = np.max(np.abs(sensitivity_normalized[:, col]))
     if col_max > 0:
         sensitivity_normalized[:, col] /= col_max
 
-# Plot heatmap
 fig, ax = plt.subplots(figsize=(6.5, 4.0))
-
-im = ax.imshow(
-    sensitivity_normalized,
-    aspect="auto",
-    cmap="RdBu_r",
-    vmin=-1.0,
-    vmax=1.0,
-)
-
-# Tick labels
+im = ax.imshow(sensitivity_normalized, aspect="auto", cmap="RdBu_r", vmin=-1.0, vmax=1.0)
 ax.set_xticks(np.arange(len(param_labels)))
 ax.set_yticks(np.arange(len(band_names)))
 ax.set_xticklabels(param_labels, fontsize=9)
 ax.set_yticklabels(band_names, fontsize=9)
-
-# Rotate x labels for readability
 plt.setp(ax.get_xticklabels(), rotation=45, ha="right")
-
-# Add colorbar
-cbar = fig.colorbar(im, ax=ax, label=r"$\partial \log F / \partial \log \theta$ (normalized)")
-
-# Title and labels
-ax.set_ylabel("Photometric Band", fontsize=10)
-
+fig.colorbar(
+    im, ax=ax, label=r"$\partial \log F / \partial \theta$ (each column scaled to $\pm 1$)"
+)
+ax.set_ylabel("Photometric band", fontsize=10)
 fig.tight_layout()
 plt.savefig("plot_jax_gradient_sensitivity.png", dpi=150, bbox_inches="tight")

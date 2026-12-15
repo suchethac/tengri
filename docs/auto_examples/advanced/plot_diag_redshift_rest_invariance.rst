@@ -25,12 +25,15 @@ The rest-frame SED depends only on intrinsic galaxy properties (SFH, dust,
 metallicity, nebular, AGN) and is independent of redshift. Redshift only
 enters via the observation (wavelength shift, distance dimming, IGM
 attenuation). This diagnostic verifies that :meth:`Prediction.rest_sed` returns
-bit-identical SEDs across a range of redshifts for identical intrinsic
-parameters. Age-of-the-Universe constraints at high-z may truncate the SFH
-legitimately, producing smooth variation; any non-smooth jump signals a
-coupling bug.
+the same SED across a range of redshifts for identical intrinsic parameters.
 
-.. GENERATED FROM PYTHON SOURCE LINES 14-99
+The SFH must be defined in lookback time for this to hold. A delayed or
+power-law SFH defined in cosmic time is truncated by the age of the Universe at
+each redshift, so its rest-frame SED changes with z by design (it is not a
+test failure). The SFH here is a burst at a fixed lookback time, and the metric
+is the largest difference from the z = 0 SED, relative to that SED's peak.
+
+.. GENERATED FROM PYTHON SOURCE LINES 17-96
 
 
 
@@ -44,16 +47,8 @@ coupling bug.
 
  .. code-block:: none
 
-    /tengri/src/tengri/forward/orchestrator.py:951: SFHBeforeBigBangWarning: Star formation history forms 41% of its stellar mass before the Big Bang at z=0.50 (cosmic age 8.61 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
-      state = component.apply(state, sliced, ssp_data=ssp_data, template_data=template_data)
-    /tengri/src/tengri/forward/orchestrator.py:951: SFHBeforeBigBangWarning: Star formation history forms 68% of its stellar mass before the Big Bang at z=1.00 (cosmic age 5.87 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
-      state = component.apply(state, sliced, ssp_data=ssp_data, template_data=template_data)
-    /tengri/src/tengri/forward/orchestrator.py:951: SFHBeforeBigBangWarning: Star formation history forms 86% of its stellar mass before the Big Bang at z=2.00 (cosmic age 3.29 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
-      state = component.apply(state, sliced, ssp_data=ssp_data, template_data=template_data)
-    /tengri/src/tengri/forward/orchestrator.py:951: SFHBeforeBigBangWarning: Star formation history forms 92% of its stellar mass before the Big Bang at z=3.00 (cosmic age 2.15 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
-      state = component.apply(state, sliced, ssp_data=ssp_data, template_data=template_data)
-    /tengri/src/tengri/forward/orchestrator.py:951: SFHBeforeBigBangWarning: Star formation history forms 96% of its stellar mass before the Big Bang at z=5.00 (cosmic age 1.18 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
-      state = component.apply(state, sliced, ssp_data=ssp_data, template_data=template_data)
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.787 Gyr old at redshift 0. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.787 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
 
 
 
@@ -85,11 +80,13 @@ coupling bug.
         ssp,
         observation=obs,
         sfh={
-            "type": "dpl",
+            "type": "tsnorm",
             "all_params": tengri.Fixed(tengri.DEFAULT),
-            "alpha": 2.0,
-            "beta": 1.5,
-            "tau_gyr": 5.0,
+            "peak_lbt_gyr": 0.5,
+            "width_gyr": 0.2,
+            "log_total_mass": 10.0,
+            "skew": 0.0,
+            "trunc": 13.0,
         },
         dust_attenuation={
             "law": "power_law",
@@ -109,21 +106,13 @@ coupling bug.
     z_vals = np.array([0.0, 0.5, 1.0, 2.0, 3.0, 5.0])
 
     # Compute rest-frame SEDs, varying only redshift
+    sed_0 = np.asarray(model.predict({**baseline, "redshift": 0.0}).rest_sed())
+    peak_0 = np.max(np.abs(sed_0))
     max_rel_diffs = []
-    for z in z_vals:
-        params_z = {**baseline, "redshift": float(z)}
-        sed_z = model.predict(params_z)
-
-        # Compare to z=0 baseline
-        if z == 0.0:
-            sed_0 = sed_z.rest_sed()
-        else:
-            # Max relative difference (exclude zeros)
-            with np.errstate(divide="ignore", invalid="ignore"):
-                rel_diff = np.abs(sed_z.rest_sed() - sed_0) / np.abs(sed_0)
-                rel_diff = rel_diff[np.isfinite(rel_diff)]
-                max_rel_diff = np.max(rel_diff) if len(rel_diff) > 0 else 0.0
-                max_rel_diffs.append(max_rel_diff)
+    for z in z_vals[1:]:
+        sed_z = np.asarray(model.predict({**baseline, "redshift": float(z)}).rest_sed())
+        # Largest deviation from the z = 0 SED, as a fraction of its peak
+        max_rel_diffs.append(np.max(np.abs(sed_z - sed_0)) / peak_0)
 
     max_rel_diffs = np.array(max_rel_diffs)
 
@@ -131,7 +120,7 @@ coupling bug.
     fig, ax = plt.subplots(figsize=(6, 4.2))
     ax.semilogy(
         z_vals[1:],
-        max_rel_diffs,
+        np.maximum(max_rel_diffs, 1e-16),
         marker="o",
         markersize=8,
         lw=1.5,
@@ -143,12 +132,17 @@ coupling bug.
         1e-3, color="gray", linestyle="--", lw=1, alpha=0.5, label=r"$10^{-3}$ (warning threshold)"
     )
     ax.set_xlabel(r"Redshift $z$")
-    ax.set_ylabel(r"Max relative difference vs $z=0$ SED")
+    ax.set_ylabel(r"$\max|\Delta L_\nu| / \max L_\nu$ vs $z=0$")
     ax.legend(frameon=False, fontsize=9)
     ax.grid(True, alpha=0.3, which="both")
 
     fig.tight_layout()
     plt.savefig("plot_diag_redshift_rest_invariance.png", dpi=150, bbox_inches="tight")
+
+
+.. rst-class:: sphx-glr-timing
+
+   **Total running time of the script:** (0 minutes 6.341 seconds)
 
 
 .. _sphx_glr_download_auto_examples_advanced_plot_diag_redshift_rest_invariance.py:

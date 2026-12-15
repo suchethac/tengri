@@ -2,33 +2,31 @@
 Balmer break (4000 Å) position in observed-frame filters vs redshift
 ====================================================================
 
-The 4000 Å break is a sharp discontinuity in the stellar continuum at the
-boundary between the Balmer and Paschen series, caused by hydrogen Lyman
-absorption blanketing in the overlying atmosphere. In the rest frame it
-sits at 4000 Å for all galaxies. In the observer frame, the break shifts
-to longer wavelengths with increasing redshift: z × 4000 Å. This is why
-different photometric bands probe the break at different redshifts — the
-fundamental principle behind photo-z estimation and dust/age degeneracies.
+The 4000 Å break is a step in the stellar continuum of an old-to-intermediate
+population, caused by the accumulation of absorption lines (mainly metals and
+the Balmer series) in stellar atmospheres. In the rest frame it sits at
+4000 Å for all galaxies. In the observed frame it moves to 4000 (1 + z) Å, so
+different photometric bands probe the break at different redshifts. This is
+the basic principle behind photo-z estimation and the age/dust degeneracies.
 
-a single 2-Gyr-old stellar population appears across
-redshift z = 0.5, 1.0, 2.0, 3.0, 4.0 in the observed frame. The top panel
-displays the full nu*F_nu spectrum with HST and JWST filter responses
-overlaid. The bottom panel zooms to the 4000 Å break region, showing exactly
-where the break lands in each filter set.
+A single stellar population, whose star formation peaked 0.8 Gyr before the
+observed epoch, is shown at z = 0.5, 1.0, 2.0, 3.0 and 4.0. Its star formation
+must stay after the Big Bang, which limits the peak and width at z = 4, where
+only 1.5 Gyr of cosmic time remain. Each spectrum is normalized to its
+rest-frame 6000 Å continuum. The top panel shows the full spectrum with the
+HST and JWST filter responses behind it. The bottom panel zooms to the break
+region and marks where it lands in each filter set.
 
-Key intuitions this figure makes obvious:
+Where the break lands (observed frame, 4000 (1 + z) Å):
 
-- At z = 0.5, the break lands in HST/WFC3 F105W–F160W (1.0–1.6 μm)
-- At z = 1.0, the break has moved into JWST/NIRCam F150W–F200W (1.5–2.0 μm)
-- At z = 2.0, the break is now in JWST/NIRCam F277W–F356W (2.8–3.6 μm)
-- At higher z, the break escapes the NIR and enters mid-IR (MIRI)
-- A dusty low-z galaxy and a dust-free high-z galaxy can have nearly
-  identical colors because the dust absorption and the age/dust
-  degeneracy at high-z both suppress the blue continuum
+- z = 0.5: 6000 Å, between the optical filters and HST/WFC3 F105W
+- z = 1.0: 8000 Å, at the red edge of the optical bands
+- z = 2.0: 12000 Å, inside HST/WFC3 F105W
+- z = 3.0: 16000 Å, inside HST/WFC3 F160W and JWST/NIRCam F150W
+- z = 4.0: 20000 Å, inside JWST/NIRCam F200W
 
-Reference: For dust absorption modeling and SED fundamentals, see Calzetti
-et al. 2000 (PASP, 112, 1145) and the Bruzual & Charlot 2003 (MNRAS, 344,
-1000) SSP synthesis code.
+Reference: Calzetti et al. 2000 (PASP, 112, 1145) for dust attenuation, and
+Bruzual & Charlot 2003 (MNRAS, 344, 1000) for the SSP synthesis.
 """
 
 import os
@@ -68,6 +66,7 @@ FILTER_NAMES = [
 ]
 
 waves_raw, trans_raw, curves = load_filter_set(FILTER_NAMES)
+REST_NORM_AA = 6000.0  # rest-frame wavelength each spectrum is normalized to
 
 # Build model: 2-Gyr-old stellar population, no dust
 ssp = tengri.load_ssp()
@@ -77,8 +76,8 @@ model = tengri.SEDModel.build(
     sfh={
         "type": "tsnorm",
         "all_params": tengri.Fixed(tengri.DEFAULT),
-        "peak_lbt_gyr": 2.0,
-        "width_gyr": 0.5,
+        "peak_lbt_gyr": 0.8,
+        "width_gyr": 0.25,
         "log_total_mass": 10.0,
         "skew": 0.0,
         "trunc": 13.0,
@@ -96,24 +95,14 @@ model = tengri.SEDModel.build(
 # Sample parameters once
 p_base = dict(model.spec.sample(jax.random.PRNGKey(0)))
 
-# Generate observed-frame SEDs at each redshift
-# Use a fine rest-frame wavelength grid and transform to observer frame
-wave_rest = np.logspace(2.8, 4.2, 1024)  # 631 Å to 15800 Å rest-frame
-
+# Observed-frame nu L_nu at each redshift, normalized to the rest-frame 6000 Å continuum.
 seds_obs = {}
 for z in REDSHIFTS:
-    params = {**p_base, "redshift": float(z)}
-    out = model.predict(params)
-    wave_rest_out = np.asarray(model.wavelengths)
-    sed_rest = np.asarray(out.rest_sed())
-
-    # Transform to observer frame
-    wave_obs = wave_rest_out * (1.0 + z)
-    nu_obs = C_AA_PER_S / wave_obs
-    nu_f_nu = nu_obs * sed_rest
-
-    # Store for plotting
-    seds_obs[z] = (wave_obs, nu_f_nu)
+    pred = model.predict({**p_base, "redshift": float(z)})
+    wave_obs = np.asarray(pred.wave_obs)
+    nu_l_nu = C_AA_PER_S / wave_obs * np.asarray(pred.obs_sed())
+    i_norm = np.argmin(np.abs(wave_obs - REST_NORM_AA * (1.0 + z)))
+    seds_obs[z] = (wave_obs, nu_l_nu / nu_l_nu[i_norm])
 
 # Create two-panel figure
 fig, (ax_top, ax_bot) = plt.subplots(
@@ -125,14 +114,10 @@ fig, (ax_top, ax_bot) = plt.subplots(
 # ============================================================================
 
 for z, color in zip(REDSHIFTS, COLORS):
-    wave_obs, nu_f_nu = seds_obs[z]
-
-    # Normalize to rest-frame 4000 Å break location for visual clarity
+    wave_obs, nu_l_nu_norm = seds_obs[z]
     break_obs_wave = BALMER_BREAK_REST * (1.0 + z)
-    i_break = np.argmin(np.abs(wave_obs - break_obs_wave))
-    nu_f_nu_norm = nu_f_nu / nu_f_nu[i_break]
 
-    ax_top.loglog(wave_obs, nu_f_nu_norm, color=color, lw=2.0, label=f"$z = {z}$", zorder=4)
+    ax_top.loglog(wave_obs, nu_l_nu_norm, color=color, lw=2.0, label=f"$z = {z}$", zorder=4)
 
     # Plot the break location as a vertical dashed line
     ax_top.axvline(break_obs_wave, color=color, ls="--", alpha=0.4, lw=1.2, zorder=2)
@@ -144,10 +129,10 @@ for curve in curves:
     ax_top.fill_between(wave, 0, trans, alpha=0.06, color="gray", zorder=1)
 
 ax_top.set(
-    xlim=(8000, 5e4),
+    xlim=(5000, 5e4),
     ylim=(1e-3, 10),
     xlabel=r"Observed wavelength [$\mathrm{\AA}$]",
-    ylabel=r"$\nu L_\nu / (\nu L_\nu \text{ at break})$",
+    ylabel=r"$\nu L_\nu$ / ($\nu L_\nu$ at 6000 Å rest)",
 )
 ax_top.legend(frameon=False, fontsize=9, loc="lower right", ncol=2)
 ax_top.grid(True, alpha=0.2, which="both")
@@ -157,15 +142,10 @@ ax_top.grid(True, alpha=0.2, which="both")
 # ============================================================================
 
 for z, color in zip(REDSHIFTS, COLORS):
-    wave_obs, nu_f_nu = seds_obs[z]
-
-    # Normalize same way as top panel
+    wave_obs, nu_l_nu_norm = seds_obs[z]
     break_obs_wave = BALMER_BREAK_REST * (1.0 + z)
-    i_break = np.argmin(np.abs(wave_obs - break_obs_wave))
-    nu_f_nu_norm = nu_f_nu / nu_f_nu[i_break]
 
-    # Plot on linear scale, zoomed to the break
-    ax_bot.plot(wave_obs, nu_f_nu_norm, color=color, lw=2.0, zorder=4)
+    ax_bot.plot(wave_obs, nu_l_nu_norm, color=color, lw=2.0, zorder=4)
 
     # Vertical dashed line at the 4000 Å break
     ax_bot.axvline(break_obs_wave, color=color, ls="--", alpha=0.4, lw=1.2, zorder=2)
@@ -178,7 +158,8 @@ for curve, col in zip(curves, colors_filter):
     trans = np.asarray(curve.trans)
     # Normalize transmission to peak height for visibility
     trans_norm = trans / (np.max(trans) + 1e-10)
-    label = curve.name.replace("hst_", "HST/").replace("jwst_", "JWST/")
+    instrument, band = curve.name.split("_", 1)
+    label = f"{instrument.upper()} {band.upper()}"
     if label not in labels_shown:
         ax_bot.fill_between(wave, 0, trans_norm, alpha=0.15, color=col, label=label, zorder=1)
         labels_shown.add(label)
@@ -186,13 +167,13 @@ for curve, col in zip(curves, colors_filter):
         ax_bot.fill_between(wave, 0, trans_norm, alpha=0.15, color=col, zorder=1)
 
 ax_bot.set(
-    xlim=(8000, 5e4),
-    ylim=(0, 1.1),
+    xlim=(5000, 2.5e4),
+    ylim=(0, 1.75),
     xlabel=r"Observed wavelength [$\mathrm{\AA}$]",
     ylabel=r"Normalized flux + filter response",
 )
 ax_bot.set_xscale("log")
-ax_bot.legend(frameon=False, fontsize=8, loc="upper left", ncol=2)
+ax_bot.legend(frameon=False, fontsize=7, loc="upper left", ncol=4)
 ax_bot.grid(True, alpha=0.2, which="major")
 
 fig.tight_layout()

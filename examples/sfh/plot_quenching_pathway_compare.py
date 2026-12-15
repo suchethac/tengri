@@ -3,11 +3,12 @@ Quenching pathways: fast vs slow termination of star formation
 ==============================================================
 
 Compare three star-formation histories representing distinct quenching scenarios:
-(1) Constantly star-forming (no quenching), (2) Slowly quenched exponential decay
-(tau=4 Gyr, peak 6 Gyr ago), and (3) Rapidly quenched post-starburst (truncated
-skew-normal, peak 2 Gyr ago, width 0.3 Gyr). The resulting rest-frame SEDs exhibit
-markedly different colors, equivalent widths (Hα), and spectral slopes, highlighting
-how quenching timescale imprints on observable photometry and spectroscopy.
+(1) Constantly star-forming (no quenching), (2) Slowly quenched delayed exponential
+(tau = 4 Gyr), whose star formation declines over the last few Gyr, and (3) Rapidly
+quenched post-starburst (truncated skew-normal with a sharp drop near 2 Gyr
+lookback). The resulting rest-frame SEDs differ in color, equivalent width (Hα),
+and spectral slope, showing how the quenching timescale imprints on the
+observed photometry and spectroscopy.
 """
 
 import os
@@ -143,8 +144,8 @@ for scenario in scenarios:
 # Annotate key diagnostic features
 ax_sed.axvline(6564.61, color="gray", linestyle="--", linewidth=0.8, alpha=0.5)  # H-alpha
 ax_sed.axvline(4000, color="gray", linestyle="--", linewidth=0.8, alpha=0.5)  # D4000 break
-ax_sed.text(6564.61, 1.2e46, "Hα", fontsize=8, ha="center", color="gray", alpha=0.7)
-ax_sed.text(4000, 1.2e46, "D4000", fontsize=8, ha="center", color="gray", alpha=0.7)
+ax_sed.text(6564.61, 2e44, "Hα", fontsize=8, ha="center", color="gray")
+ax_sed.text(4000, 2e44, "D4000", fontsize=8, ha="center", color="gray")
 
 ax_sed.set_xlim(100, 1e5)
 ax_sed.set_xlabel(r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]")

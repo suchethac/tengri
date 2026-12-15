@@ -33,7 +33,7 @@ Reference: Kubota & Done 2018, MNRAS, 480, 1247 (multicolor disc);
 Stalevski et al. 2016, MNRAS, 458, 2288 (SKIRTOR);
 Temple, Hewett & Banerji 2021, MNRAS, 508, 737 (QSOgen).
 
-.. GENERATED FROM PYTHON SOURCE LINES 17-101
+.. GENERATED FROM PYTHON SOURCE LINES 17-104
 
 
 
@@ -43,8 +43,29 @@ Temple, Hewett & Banerji 2021, MNRAS, 508, 737 (QSOgen).
    :class: sphx-glr-single-img
 
 
+.. rst-class:: sphx-glr-script-out
+
+ .. code-block:: none
+
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
+    /tengri/src/tengri/components/stellar/component.py:4652: SFHBeforeBigBangWarning: Star formation history forms 3% of its stellar mass before the Big Bang at z=0.00 (cosmic age 13.79 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
+      w = self._csp_weights(b, params, ssp)
+    /tengri/src/tengri/components/stellar/component.py:4652: SFHBeforeBigBangWarning: Star formation history forms 3% of its stellar mass before the Big Bang at z=0.00 (cosmic age 13.79 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
+      w = self._csp_weights(b, params, ssp)
+    /tengri/src/tengri/components/stellar/component.py:4652: SFHBeforeBigBangWarning: Star formation history forms 3% of its stellar mass before the Big Bang at z=0.00 (cosmic age 13.79 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
+      w = self._csp_weights(b, params, ssp)
+    /tengri/src/tengri/parameters/parameters.py:1010: RecipeWarning: Composable AGN: the energy ledger does not close on the accretion power: the 'qsogen' disc is an empirical template on its own scale. The published log_L_agn_* pieces are each this recipe's own emission, and agn_ledger_closed is 0 (NAMING_CONTRACT 4c, 'Composable runner'). Choose agn_norm='conserving' with a disc and torus that are debited from agn_log_lbol for a closed ledger.
+      validate_block_recipe(
+    /tengri/src/tengri/components/stellar/component.py:4652: SFHBeforeBigBangWarning: Star formation history forms 3% of its stellar mass before the Big Bang at z=0.00 (cosmic age 13.79 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
+      w = self._csp_weights(b, params, ssp)
 
 
+
+
+
+
+|
 
 .. code-block:: Python
 
@@ -105,9 +126,12 @@ Temple, Hewett & Banerji 2021, MNRAS, 508, 737 (QSOgen).
         ),
     ]
     colors = plt.cm.viridis(np.linspace(0.05, 0.9, len(TIERS)))
+    # The disc+torus and disc+torus+lines tiers share the same infrared bump, so the
+    # torus tier is dashed to keep both visible where they overlap.
+    linestyles = ["-", "--", "-", "-"]
 
     fig, ax = plt.subplots(figsize=(7.5, 4.8))
-    for (label, blocks), color in zip(TIERS, colors):
+    for (label, blocks), color, ls in zip(TIERS, colors, linestyles):
         agn = {
             "all_params": tengri.Fixed(tengri.DEFAULT),
             "log_lbol": LOG_LBOL,
@@ -121,7 +145,7 @@ Temple, Hewett & Banerji 2021, MNRAS, 508, 737 (QSOgen).
         out = model.predict(p)
         wave = np.asarray(model.wavelengths)
         nu_l_nu = C_AA_PER_S / wave * np.asarray(out.rest_sed())
-        ax.loglog(wave, nu_l_nu, color=color, lw=1.5, label=label)
+        ax.loglog(wave, nu_l_nu, color=color, lw=1.5, ls=ls, label=label)
 
     ax.set(
         xlim=(100, 5.0e5),
@@ -136,7 +160,7 @@ Temple, Hewett & Banerji 2021, MNRAS, 508, 737 (QSOgen).
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 5.494 seconds)
+   **Total running time of the script:** (0 minutes 8.682 seconds)
 
 
 .. _sphx_glr_download_auto_examples_agn_plot_agn_hierarchy.py:

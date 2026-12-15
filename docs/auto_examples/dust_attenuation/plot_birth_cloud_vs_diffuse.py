@@ -7,13 +7,16 @@ birth-cloud component (``τ_bc``) that only the youngest stellar ages see, and
 a diffuse-ISM component (``τ_diff``) that attenuates all stellar light. The two
 are degenerate for an old population but separate cleanly for a young one.
 
+All populations here are constant-SFR bursts of known age, built with the
+non-nebular SSP library so that the nebular emission lines do not hide the
+continuum attenuation.
+
 Panels:
 
-- Top-left: τ_bc sweep at fixed τ_diff = 0.2 (young burst; far-UV suppressed)
-- Top-right: τ_diff sweep at fixed τ_bc = 0.5 (young burst; full SED suppressed)
-- Bottom: age-dependent attenuation showing how single-age stellar populations
-  (1 Myr to 1 Gyr) respond to the same dust parameters — young stars feel both
-  components; older stars are unaffected by τ_bc.
+- Left: τ_bc sweep at fixed τ_diff = 0.2 (10 Myr burst; far-UV suppressed)
+- Middle: τ_diff sweep at fixed τ_bc = 0.5 (10 Myr burst; full SED suppressed)
+- Right: single-age bursts at 1 Myr to 1 Gyr with τ_bc = 1.0 and τ_diff = 0.3.
+  Young stars feel both components; older stars are unaffected by τ_bc.
 
 Reference: Charlot & Fall 2000, ApJ, 539, 718.
 """
@@ -36,22 +39,25 @@ setup_style()
 warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
 
 C_AA_PER_S = 2.998e18
+BURST_YR = 0.01  # Gyr: 10 Myr constant-SFR burst in the sweeps
 
-ssp = tengri.load_ssp()
-SFH = {
-    "type": "dpl",
-    "all_params": tengri.Fixed(tengri.DEFAULT),
-    "tau_gyr": 0.3,
-    "log_total_mass": 10.0,
-    "alpha": 4.0,
-    "beta": 2.0,
-}
+ssp = tengri.load_ssp("fsps_prsc_miles_chabrier")
 
 
-def _model(tau_diff, tau_bc):
+def _burst(start_gyr, end_gyr):
+    return {
+        "type": "const",
+        "all_params": tengri.Fixed(tengri.DEFAULT),
+        "log_total_mass": 10.0,
+        "start_gyr": start_gyr,
+        "end_gyr": end_gyr,
+    }
+
+
+def _model(sfh, tau_diff, tau_bc):
     return tengri.SEDModel.build(
         ssp,
-        sfh=SFH,
+        sfh=sfh,
         dust_attenuation={
             "law": "power_law",
             "type": "two_component",
@@ -64,138 +70,95 @@ def _model(tau_diff, tau_bc):
     )
 
 
-fig, (ax_bc, ax_diff) = plt.subplots(
-    1, 2, figsize=(11.5, 4.4), sharey=True, gridspec_kw={"wspace": 0.05}
-)
+def _nu_lnu(model):
+    """Return (wave [Angstrom], nu L_nu [erg/s]) of the model at its own parameters."""
+    p = dict(model.spec.sample(jax.random.PRNGKey(0)))
+    out = model.predict(p)
+    wave = np.asarray(out.wave_rest)
+    return wave, C_AA_PER_S / wave * np.asarray(out.rest_sed())
 
+
+def _limits(curves, span_dex=4.0):
+    """Log y-limits: the peak of the curves down to ``span_dex`` decades below it."""
+    top = max(np.max(c) for c in curves)
+    return top * 10 ** (-span_dex), top * 3.0
+
+
+burst = _burst(BURST_YR, 0.0)
 tau_bc_vals = np.linspace(0.0, 2.0, 7)
 tau_diff_vals = np.linspace(0.0, 1.5, 7)
 norm_bc = mpl.colors.Normalize(vmin=tau_bc_vals.min(), vmax=tau_bc_vals.max())
 norm_diff = mpl.colors.Normalize(vmin=tau_diff_vals.min(), vmax=tau_diff_vals.max())
 
-for tau in tau_bc_vals:
-    model = _model(tau_diff=0.2, tau_bc=float(tau))
-    p = dict(model.spec.sample(jax.random.PRNGKey(0)))
-    out = model.predict(p)
-    wave = np.asarray(model.wavelengths)
-    ax_bc.loglog(
-        wave,
-        C_AA_PER_S / wave * np.asarray(out.rest_sed()),
-        color=plt.cm.viridis(norm_bc(tau)),
-        lw=1.4,
-    )
+sweep_bc = [(_nu_lnu(_model(burst, 0.2, float(t))), t) for t in tau_bc_vals]
+sweep_diff = [(_nu_lnu(_model(burst, float(t), 0.5)), t) for t in tau_diff_vals]
 
-for tau in tau_diff_vals:
-    model = _model(tau_diff=float(tau), tau_bc=0.5)
-    p = dict(model.spec.sample(jax.random.PRNGKey(0)))
-    out = model.predict(p)
-    wave = np.asarray(model.wavelengths)
-    ax_diff.loglog(
-        wave,
-        C_AA_PER_S / wave * np.asarray(out.rest_sed()),
-        color=plt.cm.viridis(norm_diff(tau)),
-        lw=1.4,
-    )
+fig, (ax_bc, ax_diff) = plt.subplots(
+    1, 2, figsize=(11.5, 4.4), sharey=True, gridspec_kw={"wspace": 0.05}
+)
+for (wave, nu_lnu), tau in sweep_bc:
+    ax_bc.loglog(wave, nu_lnu, color=plt.cm.viridis(norm_bc(tau)), lw=1.4)
+for (wave, nu_lnu), tau in sweep_diff:
+    ax_diff.loglog(wave, nu_lnu, color=plt.cm.viridis(norm_diff(tau)), lw=1.4)
 
+ylim = _limits([c for (_, c), _ in sweep_bc + sweep_diff])
 for ax in (ax_bc, ax_diff):
     ax.set(
-        xlim=(800, 3e4),
-        ylim=(1e41, 5e44),
+        xlim=(900, 3e4),
+        ylim=ylim,
         xlabel=r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]",
     )
 
 ax_bc.set_ylabel(r"$\nu L_\nu$  [erg s$^{-1}$]")
-ax_bc.text(
-    0.05,
-    0.93,
-    r"sweep $\tau_{\rm bc}$, fixed $\tau_{\rm diff}=0.2$",
-    transform=ax_bc.transAxes,
-    fontsize=9,
-    color="0.15",
-    bbox=dict(boxstyle="round,pad=0.25", fc="white", ec="0.7", lw=0.5),
-)
-ax_diff.text(
-    0.05,
-    0.93,
-    r"sweep $\tau_{\rm diff}$, fixed $\tau_{\rm bc}=0.5$",
-    transform=ax_diff.transAxes,
-    fontsize=9,
-    color="0.15",
-    bbox=dict(boxstyle="round,pad=0.25", fc="white", ec="0.7", lw=0.5),
-)
+for ax, text in (
+    (ax_bc, r"sweep $\tau_{\rm bc}$, fixed $\tau_{\rm diff}=0.2$"),
+    (ax_diff, r"sweep $\tau_{\rm diff}$, fixed $\tau_{\rm bc}=0.5$"),
+):
+    ax.text(
+        0.05,
+        0.93,
+        text,
+        transform=ax.transAxes,
+        fontsize=9,
+        color="0.15",
+        bbox=dict(boxstyle="round,pad=0.25", fc="white", ec="0.7", lw=0.5),
+    )
 
 cb_bc = fig.colorbar(plt.cm.ScalarMappable(norm=norm_bc, cmap="viridis"), ax=ax_bc, pad=0.01)
 cb_bc.set_label(r"$\tau_{\rm bc}$  [mag]")
 cb_diff = fig.colorbar(plt.cm.ScalarMappable(norm=norm_diff, cmap="viridis"), ax=ax_diff, pad=0.01)
 cb_diff.set_label(r"$\tau_{\rm diff}$  [mag]")
 
-# --- Add bottom panel: age-dependent attenuation ---
-# (from plot_birth_cloud_vs_diffuse_age.py)
-import matplotlib.pyplot as plt
-
+# --- Right panel: single-age bursts ---
 TAU_BC = 1.0
 TAU_DIFF = 0.3
+AGES_GYR = [0.001, 0.01, 0.1, 1.0]
+AGE_LABELS = ["1 Myr", "10 Myr", "100 Myr", "1 Gyr"]
+colors_age = plt.cm.cool(np.linspace(0.2, 0.9, len(AGES_GYR)))
 
-ages_myr = np.array([1.0, 10.0, 100.0, 1000.0])
-peak_lbt_values = np.array([6.0, 7.0, 8.0, 9.0])
+fig_age, ax_age = plt.subplots(figsize=(6.5, 4.2))
+age_curves = []
+for age, label, color in zip(AGES_GYR, AGE_LABELS, colors_age):
+    # A burst 20% wide centered on the stated age, so the population is effectively single-aged.
+    model = _model(_burst(1.1 * age, 0.9 * age), TAU_DIFF, TAU_BC)
+    wave, nu_lnu = _nu_lnu(model)
+    age_curves.append(nu_lnu)
+    ax_age.loglog(wave, nu_lnu, color=color, lw=2.0, label=label)
 
-colors_age = plt.cm.cool(np.linspace(0.2, 0.9, len(ages_myr)))
-
-fig_age = plt.figure(figsize=(6.5, 4.2))
-ax_age = fig_age.add_subplot(111)
-
-for i, (age_myr, peak_lbt_gyr) in enumerate(zip(ages_myr, peak_lbt_values)):
-    model = tengri.SEDModel.build(
-        ssp,
-        sfh={
-            "type": "tsnorm",
-            "all_params": tengri.Fixed(tengri.DEFAULT),
-            "peak_lbt_gyr": float(peak_lbt_gyr),
-            "width_gyr": 0.1,
-            "log_total_mass": 10.0,
-        },
-        dust_attenuation={
-            "law": "power_law",
-            "type": "two_component",
-            "all_params": tengri.Fixed(tengri.DEFAULT),
-            "tau_bc": TAU_BC,
-            "tau_diff": TAU_DIFF,
-            "slope": -0.7,
-        },
-        redshift=tengri.Fixed(0.0),
-    )
-
-    p = dict(model.spec.sample(jax.random.PRNGKey(0)))
-    out = model.predict(p)
-
-    wave = np.asarray(model.wavelengths)
-    nu_lnu = C_AA_PER_S / wave * np.asarray(out.rest_sed())
-
-    label = f"{age_myr:.0f} Myr" if age_myr < 100 else f"{age_myr / 1e3:.1f} Gyr"
-    ax_age.loglog(wave, nu_lnu, color=colors_age[i], lw=2.0, label=label)
-
-ax_age.set_xlim(1000, 30000)
-ax_age.set_xlabel(r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]")
-ax_age.set_ylabel(r"$\nu L_\nu$  [erg s$^{-1}$]")
-
-ax_age.legend(fontsize=9, frameon=True, loc="upper right")
-
-textstr = (
-    r"Charlot \& Fall 2000: "
-    + f"$\\tau_{{\\rm bc}}={TAU_BC:.1f}$, "
-    + f"$\\tau_{{\\rm diff}}={TAU_DIFF:.1f}$"
+ax_age.set(
+    xlim=(900, 3e4),
+    ylim=_limits(age_curves),
+    xlabel=r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]",
+    ylabel=r"$\nu L_\nu$  [erg s$^{-1}$]",
 )
+ax_age.legend(fontsize=9, frameon=True, loc="lower right", title="burst age")
 ax_age.text(
     0.05,
     0.95,
-    textstr,
+    rf"Charlot & Fall 2000: $\tau_{{\rm bc}}={TAU_BC:.1f}$, $\tau_{{\rm diff}}={TAU_DIFF:.1f}$",
     transform=ax_age.transAxes,
     fontsize=9,
     verticalalignment="top",
     bbox=dict(boxstyle="round,pad=0.5", fc="white", ec="0.7", lw=0.5),
 )
-
 fig_age.tight_layout()
-fig_age.savefig("plot_birth_cloud_vs_diffuse_age_panel.png", dpi=150, bbox_inches="tight")
-
-plt.savefig("plot_birth_cloud_vs_diffuse.png", dpi=150, bbox_inches="tight")

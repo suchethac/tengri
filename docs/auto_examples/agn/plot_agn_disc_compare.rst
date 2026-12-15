@@ -31,12 +31,12 @@ inefficient ADAF, empirical composite vs first-principles continuum.
 
 Swap any one into a full model with ``agn={'disc': {'type': <name>}}``.
 
-.. GENERATED FROM PYTHON SOURCE LINES 15-103
+.. GENERATED FROM PYTHON SOURCE LINES 15-109
 
 
 
 .. image-sg:: /auto_examples/agn/images/sphx_glr_plot_agn_disc_compare_001.png
-   :alt: plot agn disc compare
+   :alt: Accretion-disc continuum at $\log L_\mathrm{bol} = 12.5$ [$L_\odot$], multicolor thin disc (Shakura–Sunyaev), Kubota & Done 2018 (3-zone), RELAGN (relativistic Kerr), QSOGEN (Temple+2021), Richards+2006 SDSS composite, Slone & Netzer 2012, Schartmann 2005 (X-CIGALE), Schartmann 2005 + SKIRTOR atten., SKIRTOR empirical (Stalevski+2016), GRAHSP bending power-law, power-law + UV cutoff, ADAF (Mahadevan 1997), ADAF–thin blend (X-CIGALE)
    :srcset: /auto_examples/agn/images/sphx_glr_plot_agn_disc_compare_001.png
    :class: sphx-glr-single-img
 
@@ -45,9 +45,17 @@ Swap any one into a full model with ``agn={'disc': {'type': <name>}}``.
 
  .. code-block:: none
 
-    /tengri/src/tengri/parameters/parameters.py:701: RecipeWarning: Composable AGN: agn_log_mbh with the 'slone_netzer' disc block: the fixed value 7 lies outside the grid extent [7.4, 9.8], so it is clipped onto the nearest edge node. The SED there is bit-identical to the edge node and the gradient is exactly zero, so a fit cannot move it. Narrow agn_log_mbh to [7.4, 9.8], or select a disc block with no template grid.
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
+    /tengri/src/tengri/parameters/parameters.py:1010: RecipeWarning: Composable AGN: the energy ledger does not close on the accretion power: the 'qsogen' disc is an empirical template on its own scale. The published log_L_agn_* pieces are each this recipe's own emission, and agn_ledger_closed is 0 (NAMING_CONTRACT 4c, 'Composable runner'). Choose agn_norm='conserving' with a disc and torus that are debited from agn_log_lbol for a closed ledger.
       validate_block_recipe(
-    /tengri/src/tengri/parameters/parameters.py:701: RecipeWarning: Composable AGN: agn_log_ledd with the 'slone_netzer' disc block: the fixed value -1 lies outside the grid extent [-4, -1.95861], so it is clipped onto the nearest edge node. The SED there is bit-identical to the edge node and the gradient is exactly zero, so a fit cannot move it. Narrow agn_log_ledd to [-4, -1.95861], or select a disc block with no template grid.
+    /tengri/src/tengri/parameters/parameters.py:1010: RecipeWarning: Composable AGN: agn_log_mbh with the 'slone_netzer' disc block: the fixed value 7 lies outside the grid extent [7.4, 9.8], so it is clipped onto the nearest edge node. The SED there is bit-identical to the edge node and the gradient is exactly zero, so a fit cannot move it. Narrow agn_log_mbh to [7.4, 9.8], or select a disc block with no template grid.
+      validate_block_recipe(
+    /tengri/src/tengri/parameters/parameters.py:1010: RecipeWarning: Composable AGN: agn_log_ledd with the 'slone_netzer' disc block: the fixed value -1 lies outside the grid extent [-4, -1.95861], so it is clipped onto the nearest edge node. The SED there is bit-identical to the edge node and the gradient is exactly zero, so a fit cannot move it. Narrow agn_log_ledd to [-4, -1.95861], or select a disc block with no template grid.
+      validate_block_recipe(
+    /tengri/src/tengri/parameters/parameters.py:1010: RecipeWarning: Composable AGN: the energy ledger does not close on the accretion power: the 'schartmann2005_skirtor_atten' disc removes light inside the block that no published piece carries. The published log_L_agn_* pieces are each this recipe's own emission, and agn_ledger_closed is 0 (NAMING_CONTRACT 4c, 'Composable runner'). Choose agn_norm='conserving' with a disc and torus that are debited from agn_log_lbol for a closed ledger.
+      validate_block_recipe(
+    /tengri/src/tengri/parameters/parameters.py:1010: RecipeWarning: Composable AGN: the energy ledger does not close on the accretion power: the 'grahsp_sbpl' disc is normalized by its l5100, not by agn_log_lbol. The published log_L_agn_* pieces are each this recipe's own emission, and agn_ledger_closed is 0 (NAMING_CONTRACT 4c, 'Composable runner'). Choose agn_norm='conserving' with a disc and torus that are debited from agn_log_lbol for a closed ledger.
       validate_block_recipe(
 
 
@@ -96,6 +104,7 @@ Swap any one into a full model with ``agn={'disc': {'type': <name>}}``.
     COLORS = plt.cm.tab20(np.linspace(0, 1, 20))[: len(DISC_MODELS)]
 
     C_AA_PER_S = 2.998e18
+    LOG_LBOL = 12.5
     SFH = {"type": "const", "all_params": tengri.Fixed(tengri.DEFAULT), "log_total_mass": -10.0}
     DUST = {
         "law": "power_law",
@@ -105,16 +114,14 @@ Swap any one into a full model with ``agn={'disc': {'type': <name>}}``.
         "tau_bc": 0.0,
     }
 
-    # `powerlaw` is a bare phenomenological disc that tengri deprecates for science
-    # fits (use multicolor or kubota_done for that). It is on this panel to show
-    # what a power-law gives up against a physically derived disc. The
-    # DeprecationWarning is expected here only.
+    # powerlaw is a phenomenological disc, shown for comparison only.
+    # Use multicolor or kubota_done for fits.
     warnings.filterwarnings("ignore", message=".*powerlaw_disc is deprecated.*")
 
     ssp = tengri.load_ssp()
-    fig, ax = plt.subplots(figsize=(7.2, 4.6))
 
-    for (disc, label), color in zip(DISC_MODELS, COLORS):
+    curves = {}
+    for disc, _label in DISC_MODELS:
         model = tengri.SEDModel.build(
             ssp,
             sfh=SFH,
@@ -122,7 +129,7 @@ Swap any one into a full model with ``agn={'disc': {'type': <name>}}``.
             agn={
                 "disc": {"type": disc, "all_params": tengri.Fixed(tengri.DEFAULT)},
                 "all_params": tengri.Fixed(tengri.DEFAULT),
-                "log_lbol": 12.5,
+                "log_lbol": LOG_LBOL,
                 "lum_ratio": 1.0,
             },
             redshift=tengri.Fixed(0.05),
@@ -130,28 +137,35 @@ Swap any one into a full model with ``agn={'disc': {'type': <name>}}``.
         p = dict(model.spec.sample(jax.random.PRNGKey(0)))
         out = model.predict(p)
         wave = np.asarray(model.wavelengths)
-        nu_l_nu = C_AA_PER_S / wave * np.asarray(out.rest_sed())
-        ax.loglog(wave, nu_l_nu, color=color, lw=1.4, label=label)
+        curves[disc] = (wave, C_AA_PER_S / wave * np.asarray(out.rest_sed()))
 
-    ax.set(
-        xlim=(20, 3e5),
-        ylim=(1e41, 5e47),
-        xlabel=r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]",
-        ylabel=r"$\nu L_\nu$  [erg s$^{-1}$]",
-    )
-    ax.axvspan(1, 100, color="0.93", alpha=0.6, lw=0)
-    ax.text(30, 2e47, "X-ray", color="0.4", fontsize=8, va="top")
-    ax.text(2000, 2e47, "UV/optical BBB", color="0.4", fontsize=8, va="top")
-    ax.text(2e5, 2e47, "NIR cutoff", color="0.4", fontsize=8, va="top", ha="right")
-    ax.legend(frameon=False, fontsize=7, loc="lower center", ncol=2)
+    # Small multiples: each panel highlights one backbone; the others stay gray so
+    # the shape of every curve can be read on its own.
+    N_COLS = 4
+    n_rows = -(-len(DISC_MODELS) // N_COLS)
+    fig, axes = plt.subplots(n_rows, N_COLS, figsize=(11.5, 2.7 * n_rows), sharex=True, sharey=True)
+    for idx, ((disc, label), color) in enumerate(zip(DISC_MODELS, COLORS)):
+        ax = axes.flat[idx]
+        for other, (wave, nu_l_nu) in curves.items():
+            if other != disc:
+                ax.loglog(wave, nu_l_nu, color="0.85", lw=0.8)
+        wave, nu_l_nu = curves[disc]
+        ax.loglog(wave, nu_l_nu, color=color, lw=1.8)
+        ax.set_title(label, fontsize=7.5)
+        ax.set(xlim=(20, 3e5), ylim=(1e41, 5e47))
+    for ax in axes.flat[len(DISC_MODELS) :]:
+        ax.set_visible(False)
 
+    fig.supxlabel(r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]")
+    fig.supylabel(r"$\nu L_\nu$  [erg s$^{-1}$]")
+    fig.suptitle(rf"Accretion-disc continuum at $\log L_\mathrm{{bol}} = {LOG_LBOL}$ [$L_\odot$]")
     fig.tight_layout()
     plt.savefig("plot_agn_disc_compare.png", dpi=150, bbox_inches="tight")
 
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 6.373 seconds)
+   **Total running time of the script:** (0 minutes 16.951 seconds)
 
 
 .. _sphx_glr_download_auto_examples_agn_plot_agn_disc_compare.py:

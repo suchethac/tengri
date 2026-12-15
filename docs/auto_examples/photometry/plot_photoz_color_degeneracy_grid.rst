@@ -23,12 +23,13 @@ Photo-z degeneracy in color–color space: low-z dusty vs high-z quiescent
 
 Two galaxies with very different star formation histories and dust can
 collide in color–color space, making photo-z ambiguous. Here, a young
-dusty star-forming galaxy at z≈0.5 and an old quiescent galaxy at z≈2
-follow nearly identical (u-g, g-r) tracks and intersect at a single point.
+dusty star-forming galaxy and an old quiescent galaxy, both tracked over
+z = 0.01 to 3.2, cross near (u-g, g-r) = (1.0, 0.5). The
+star marks the closest approach on the redshift grid.
 This shows why intermediate-wavelength photometry is essential for robust
 photo-z classification.
 
-.. GENERATED FROM PYTHON SOURCE LINES 12-120
+.. GENERATED FROM PYTHON SOURCE LINES 13-125
 
 
 
@@ -42,8 +43,10 @@ photo-z classification.
 
  .. code-block:: none
 
-    /tengri/src/tengri/forward/sed_model.py:1716: SFHBurstAliasingWarning: SFH burst width sfh_tsnorm_width_gyr=1 Gyr is narrower than the SSP grid spacing 1.37 Gyr at peak sfh_tsnorm_peak_lbt_gyr=10.5 Gyr. Predictions will show a non-physical staircase as the burst peak crosses SSP grid boundaries (#299). Widen the burst to at least width_gyr ≳ 1.37 for smooth behavior.
-      param_map_deltas.append(self._init_sfh(spec))
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.643 Gyr old at redshift 0.01. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.643 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.643 Gyr old at redshift 0.01. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.643 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
 
 
 
@@ -71,15 +74,19 @@ photo-z classification.
     obs = tengri.Observation(photometry=tengri.Photometry.from_names(["sdss_u", "sdss_g", "sdss_r"]))
 
 
-    def _build_template(peak_lbt, width, tau_diff):
-        """Build a model at a given SFH and dust."""
+    def _build_template(peak_lbt_frac, width, tau_diff):
+        """Build a model whose SFH peak is a fraction of the age of the universe at each z.
+
+        The fraction keeps the population physical at every redshift: a fixed lookback
+        time would place star formation before the Big Bang at high z.
+        """
         return tengri.SEDModel.build(
             tengri.load_ssp("fsps_prsc_miles_chabrier"),
             observation=obs,
             sfh={
                 "type": "tsnorm",
                 "all_params": tengri.Fixed(tengri.DEFAULT),
-                "peak_lbt_gyr": peak_lbt,
+                "peak_lbt_frac": peak_lbt_frac,
                 "width_gyr": width,
             },
             dust_attenuation={
@@ -93,8 +100,8 @@ photo-z classification.
         )
 
 
-    model_dust = _build_template(2.0, 2.0, 0.8)
-    model_old = _build_template(10.5, 1.0, 0.05)
+    model_dust = _build_template(0.15, 1.0, 0.8)
+    model_old = _build_template(0.6, 0.5, 0.05)
 
 
     def _colors(model, params, z_grid):
@@ -116,8 +123,8 @@ photo-z classification.
     ug_old, gr_old = _colors(model_old, p_old, z_grid)
 
     fig, ax = plt.subplots(figsize=(6.5, 5.4))
-    ax.plot(ug_dust, gr_dust, color="#d62728", lw=2.0, label="Dusty young (z∼0.5)", zorder=3)
-    ax.plot(ug_old, gr_old, color="#1f77b4", lw=2.0, label="Old quiescent (z∼2)", zorder=3)
+    ax.plot(ug_dust, gr_dust, color="#d62728", lw=2.0, label="Dusty young", zorder=3)
+    ax.plot(ug_old, gr_old, color="#1f77b4", lw=2.0, label="Old quiescent", zorder=3)
 
     for z_m, color in [(0.5, "#d62728"), (2.0, "#1f77b4")]:
         idx = int(np.argmin(np.abs(z_grid - z_m)))
@@ -148,7 +155,7 @@ photo-z classification.
         ec="k",
         lw=1.2,
         zorder=10,
-        label=f"Collision at z≈{z_grid[i_int]:.2f}",
+        label=f"Closest approach at z≈{z_grid[i_int]:.2f}",
     )
 
     ax.set(
@@ -166,7 +173,7 @@ photo-z classification.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 2.450 seconds)
+   **Total running time of the script:** (0 minutes 2.774 seconds)
 
 
 .. _sphx_glr_download_auto_examples_photometry_plot_photoz_color_degeneracy_grid.py:

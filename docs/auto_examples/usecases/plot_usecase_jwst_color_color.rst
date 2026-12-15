@@ -21,7 +21,7 @@
 JWST NIRCam color-color diagnostics for high-z galaxy classification
 ====================================================================
 
-.. GENERATED FROM PYTHON SOURCE LINES 5-192
+.. GENERATED FROM PYTHON SOURCE LINES 5-186
 
 
 
@@ -31,8 +31,19 @@ JWST NIRCam color-color diagnostics for high-z galaxy classification
    :class: sphx-glr-single-img
 
 
+.. rst-class:: sphx-glr-script-out
+
+ .. code-block:: none
+
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
 
 
+
+
+
+
+|
 
 .. code-block:: Python
 
@@ -68,27 +79,21 @@ JWST NIRCam color-color diagnostics for high-z galaxy classification
         return tengri.Uniform(max(lo_gyr / age, _PEAK_FRAC_LO), min(hi_gyr / age, _PEAK_FRAC_HI))
 
 
-    # Build JWST filter observation.
-    #
-    # There is deliberately no fallback. A failed filter load is not caught, and
-    # ``obs = None`` is never set. ``SEDModel.build`` accepts ``obs = None``, so a
-    # filter-name change would otherwise build three models with no photometry and
-    # produce a JWST color-color diagram
-    # with no JWST filters in it. These three bands are not incidental to the
-    # example; they *are* the example, so failing to load them is fatal by
-    # construction.
+    # Build the JWST filter observation. The three bands are the example,
+    # so a failed load stops the run.
     obs = tengri.Observation(
         photometry=tengri.Photometry.from_names(["jwst_f150w", "jwst_f277w", "jwst_f444w"])
     )
 
     # Generate three galaxy classes
     key = jax.random.PRNGKey(123)
+    rng = np.random.default_rng(123)  # draws the redshifts and class-specific priors
     colors_all = {"sf": [], "passive": [], "dusty": []}
     z_all = {"sf": [], "passive": [], "dusty": []}
 
     # Star-forming (z=1-7, young, extended SFH)
     for _i in range(50):
-        z = np.random.uniform(1.0, 7.0)
+        z = rng.uniform(1.0, 7.0)
         model = tengri.SEDModel.build(
             ssp,
             observation=obs,
@@ -122,7 +127,7 @@ JWST NIRCam color-color diagnostics for high-z galaxy classification
 
     # Passive (z=1-3, old, narrow SFH)
     for _i in range(50):
-        z = np.random.uniform(1.0, 3.0)
+        z = rng.uniform(1.0, 3.0)
         model = tengri.SEDModel.build(
             ssp,
             observation=obs,
@@ -158,9 +163,9 @@ JWST NIRCam color-color diagnostics for high-z galaxy classification
             colors_all["passive"].append((color1, color2))
             z_all["passive"].append(z)
 
-    # Dusty/AGN (z=2-4, high dust, high SFR)
+    # Dusty (z=2-4, high dust, high SFR)
     for _i in range(50):
-        z = np.random.uniform(2.0, 4.0)
+        z = rng.uniform(2.0, 4.0)
         model = tengri.SEDModel.build(
             ssp,
             observation=obs,
@@ -199,7 +204,7 @@ JWST NIRCam color-color diagnostics for high-z galaxy classification
     for key_name, marker, color, label in [
         ("sf", "o", "#1f77b4", "Star-forming"),
         ("passive", "s", "#d62728", "Passive"),
-        ("dusty", "^", "#ff7f0e", "Dusty/AGN"),
+        ("dusty", "^", "#ff7f0e", "Dusty"),
     ]:
         if colors_all[key_name]:
             colors_arr = np.array(colors_all[key_name])
@@ -218,8 +223,8 @@ JWST NIRCam color-color diagnostics for high-z galaxy classification
     ax.set_xlabel(r"F150W - F277W [mag]")
     ax.set_ylabel(r"F277W - F444W [mag]")
     ax.legend(frameon=False, loc="upper left")
-    ax.set_xlim([-0.5, 3.0])
-    ax.set_ylim([-0.5, 2.0])
+    ax.set_xlim([-0.5, 2.5])
+    ax.set_ylim([-0.5, 1.0])
 
     fig.tight_layout()
     plt.savefig("plot_usecase_jwst_color_color.png", dpi=150, bbox_inches="tight")
@@ -227,7 +232,7 @@ JWST NIRCam color-color diagnostics for high-z galaxy classification
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (1 minutes 31.722 seconds)
+   **Total running time of the script:** (0 minutes 51.073 seconds)
 
 
 .. _sphx_glr_download_auto_examples_usecases_plot_usecase_jwst_color_color.py:

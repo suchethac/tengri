@@ -44,15 +44,6 @@
    "name": "float"
   }
  ],
- "RESOLUTION": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "float"
-  }
- ],
  "SFH_REGISTRY": [
   {
    "is_class": false,
@@ -646,38 +637,6 @@
    "name": "PRNGKey"
   }
  ],
- "jax.vmap": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "function"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "jax",
-   "module_short": "jax",
-   "name": "vmap"
-  }
- ],
- "jnp.array": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "function"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "jax.numpy",
-   "module_short": "jax.numpy",
-   "name": "array"
-  }
- ],
  "jnp.float64": [
   {
    "is_class": true,
@@ -740,27 +699,27 @@
    "name": "SEDModel"
   }
  ],
- "model.predict_spectrum": [
+ "model.predict": [
   {
    "is_class": false,
    "is_explicit": false,
    "module": "tengri.forward.sed_model",
    "module_short": "tengri.forward.sed_model",
-   "name": "SEDModel.predict_spectrum"
+   "name": "SEDModel.predict"
   },
   {
    "is_class": false,
    "is_explicit": false,
    "module": "tengri.forward",
    "module_short": "tengri.forward",
-   "name": "SEDModel.predict_spectrum"
+   "name": "SEDModel.predict"
   },
   {
    "is_class": false,
    "is_explicit": false,
    "module": "tengri",
    "module_short": "tengri",
-   "name": "SEDModel.predict_spectrum"
+   "name": "SEDModel.predict"
   }
  ],
  "model.spec.sample": [
@@ -834,27 +793,20 @@
    "name": "median"
   }
  ],
- "obs": [
+ "np.stack": [
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "tengri.observation.observation",
-   "module_short": "tengri",
-   "name": "Observation"
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "_ArrayFunctionDispatcher"
   },
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "tengri.observation",
-   "module_short": "tengri",
-   "name": "Observation"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri",
-   "module_short": "tengri",
-   "name": "Observation"
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "stack"
   }
  ],
  "os.environ": [
@@ -905,15 +857,6 @@
    "name": "subplots"
   }
  ],
- "predict_batch": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "function"
-  }
- ],
  "predict_single_spectrum": [
   {
    "is_class": false,
@@ -927,39 +870,18 @@
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "jaxlib._jax",
-   "module_short": "jaxlib._jax",
-   "name": "ArrayImpl"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "jaxlib",
-   "module_short": "jaxlib",
-   "name": "ArrayImpl"
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
   }
  ],
  "seds_batch.shape": [
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "jaxlib._jax",
-   "module_short": "jaxlib._jax",
-   "name": "ArrayImpl.shape"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "jaxlib",
-   "module_short": "jaxlib",
-   "name": "ArrayImpl.shape"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "jax",
-   "module_short": "jax",
-   "name": "Array.shape"
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "tuple"
   }
  ],
  "setup_style": [
@@ -976,29 +898,6 @@
    "module": "tengri.plot",
    "module_short": "tengri",
    "name": "setup_style"
-  }
- ],
- "spec_config": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri.observation.spectroscopy",
-   "module_short": "tengri",
-   "name": "Spectroscopy"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri.observation",
-   "module_short": "tengri",
-   "name": "Spectroscopy"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri",
-   "module_short": "tengri",
-   "name": "Spectroscopy"
   }
  ],
  "ssp": [
@@ -1119,36 +1018,6 @@
    "name": "Fixed"
   }
  ],
- "tengri.Observation": [
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "tengri.observation.observation",
-   "module_short": "tengri",
-   "name": "Observation"
-  },
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "tengri.observation",
-   "module_short": "tengri",
-   "name": "Observation"
-  },
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "tengri",
-   "module_short": "tengri",
-   "name": "Observation"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri",
-   "module_short": "tengri",
-   "name": "Observation"
-  }
- ],
  "tengri.SEDModel.build": [
   {
    "is_class": true,
@@ -1177,36 +1046,6 @@
    "module": "tengri.SEDModel",
    "module_short": "tengri.SEDModel",
    "name": "build"
-  }
- ],
- "tengri.Spectroscopy": [
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "tengri.observation.spectroscopy",
-   "module_short": "tengri",
-   "name": "Spectroscopy"
-  },
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "tengri.observation",
-   "module_short": "tengri",
-   "name": "Spectroscopy"
-  },
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "tengri",
-   "module_short": "tengri",
-   "name": "Spectroscopy"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri",
-   "module_short": "tengri",
-   "name": "Spectroscopy"
   }
  ],
  "tengri.Uniform": [

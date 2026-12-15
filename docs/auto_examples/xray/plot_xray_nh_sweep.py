@@ -76,13 +76,13 @@ for log_nh in log_nh_vals:
     )
 
 ax.set_xlim(0.2, 100)
-ax.set_ylim(1e21, 5e25)
+ax.set_ylim(1e21, 6e25)
 ax.set_xlabel("Energy [keV]")
 ax.set_ylabel(r"$L_\nu$ [erg s$^{-1}$ Hz$^{-1}$]")
 ax.axvspan(0.5, 2.0, alpha=0.10, color="C0")
 ax.axvspan(2.0, 10.0, alpha=0.10, color="C2")
-ax.text(0.7, 1.5e21, "soft\n(0.5–2 keV)", fontsize=7, color="C0", ha="center")
-ax.text(4.0, 1.5e21, "hard\n(2–10 keV)", fontsize=7, color="C2", ha="center")
+ax.text(0.7, 4.5e25, "soft\n(0.5–2 keV)", fontsize=7, color="C0", ha="center")
+ax.text(4.0, 4.5e25, "hard\n(2–10 keV)", fontsize=7, color="C2", ha="center")
 ax.text(
     0.04,
     0.96,
@@ -91,7 +91,7 @@ ax.text(
     va="top",
     fontsize=9,
 )
-ax.legend(fontsize=8, frameon=False, loc="lower right")
+ax.legend(fontsize=8, frameon=False, loc="lower left")
 
 # Panel b: 2–10 keV vs 0.5–2 keV band ratios as a function of N_H
 ax = axes[1]

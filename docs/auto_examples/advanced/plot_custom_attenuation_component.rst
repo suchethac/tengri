@@ -35,7 +35,7 @@ alongside the bare Calzetti and the Cardelli+1989 MW shape. The bump
 is parametrized by amplitude :math:`E_b` and FWHM :math:`\gamma`;
 setting :math:`E_b=0` recovers Calzetti exactly.
 
-.. GENERATED FROM PYTHON SOURCE LINES 19-111
+.. GENERATED FROM PYTHON SOURCE LINES 19-110
 
 
 
@@ -133,7 +133,6 @@ setting :math:`E_b=0` recovers Calzetti exactly.
     sed_out, published = mybump.predict(p, flat_sed, wave)
     A_bump = np.asarray(sed_out)
 
-    # Sanity print so the gallery card body shows the registration.
     print(
         f"SEDModelComponent registered as '{CalzettiPlusBump.name}' with parameters {sorted(p.keys())}"
     )

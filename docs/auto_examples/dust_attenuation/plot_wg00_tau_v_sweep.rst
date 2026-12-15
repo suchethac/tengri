@@ -27,9 +27,7 @@ single ``k(lambda)`` law captures it. Witt & Gordon (2000) showed this breaks
 down once dust and stars are *mixed*: high-``tau_V`` sightlines self-shield, the
 short-wavelength photons preferentially escape through low-opacity channels, and
 the effective curve **greys** (flattens) as ``tau_V`` rises. The curve shape is
-therefore a function of ``tau_V`` — which is exactly why tengri ships WG00 as a
-radiative-transfer table (FSPS ``dust_type=3``), interpolated in ``tau_V``,
-rather than a fixed-shape law.
+therefore a function of ``tau_V`` — the WG00 curves are FSPS ``dust_type=3`` tables.
 
 The left panel overlays the V-normalized curves ``A(lambda) / A_V`` for the
 homogeneous *cloudy* (mixed) geometry at five optical depths: the UV bump and
@@ -46,7 +44,7 @@ Witt, A. N. & Gordon, K. D. 2000, ApJ, 528, 799
 ("Multiple Scattering in Clumpy Media. II. Galactic Environments").
 Tables as distributed by FSPS (Conroy & Gunn 2010, ``dust_type=3``).
 
-.. GENERATED FROM PYTHON SOURCE LINES 30-93
+.. GENERATED FROM PYTHON SOURCE LINES 28-95
 
 
 
@@ -64,6 +62,7 @@ Tables as distributed by FSPS (Conroy & Gunn 2010, ``dust_type=3``).
 
     import jax.numpy as jnp
     import matplotlib.pyplot as plt
+    import matplotlib.ticker as mticker
     import numpy as np
 
     from tengri.dust import wg00_attenuation
@@ -98,6 +97,9 @@ Tables as distributed by FSPS (Conroy & Gunn 2010, ``dust_type=3``).
         ylim=(0, 3.0),
     )
     ax1.legend(frameon=False, fontsize=9, title="optical depth")
+    ax1.set_xticks([0.1, 0.2, 0.5, 1.0, 2.0, 3.0])
+    ax1.xaxis.set_major_formatter(mticker.FormatStrFormatter("%g"))
+    ax1.xaxis.set_minor_formatter(mticker.NullFormatter())
 
     # --- Right: far-UV/V graying vs tau_V for the three geometries --------------
     taus = np.linspace(0.25, 10.0, 40)
@@ -124,6 +126,11 @@ Tables as distributed by FSPS (Conroy & Gunn 2010, ``dust_type=3``).
 
     plt.tight_layout()
     plt.savefig("plot_wg00_tau_v_sweep.png", dpi=150, bbox_inches="tight")
+
+
+.. rst-class:: sphx-glr-timing
+
+   **Total running time of the script:** (0 minutes 2.740 seconds)
 
 
 .. _sphx_glr_download_auto_examples_dust_attenuation_plot_wg00_tau_v_sweep.py:
