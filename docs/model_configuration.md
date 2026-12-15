@@ -886,3 +886,9 @@ model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={'type': 'dpl'}, igm={
 - [Model grammar philosophy](model_grammar_design.md): design decisions behind the grammar
 - [Per-component parameter reference](components.md): every free/default parameter by component
 - [Configuration philosophy](model_grammar_design.md): why the grammar is structured this way
+
+```{toctree}
+:hidden:
+
+model_grammar_design
+```

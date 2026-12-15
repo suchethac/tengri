@@ -14,3 +14,9 @@ Every physics module tengri ships, its sub-physics, and each implemented model, 
 <script src="../_static/vendor/d3-7.9.0.min.js"></script>
 <script src="../_static/model_wheel/wheel.js"></script>
 ```
+
+```{toctree}
+:hidden:
+
+/components
+```
