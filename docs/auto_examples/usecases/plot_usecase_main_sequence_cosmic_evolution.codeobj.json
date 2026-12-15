@@ -50,6 +50,15 @@
    "name": "Fixed"
   }
  ],
+ "LOG_MASS_GRID": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
  "Path.cwd": [
   {
    "is_class": true,
@@ -842,45 +851,13 @@
    "name": "ndarray"
   }
  ],
- "baseline": [
+ "build_star_forming_model": [
   {
    "is_class": false,
    "is_explicit": false,
    "module": "builtins",
    "module_short": "builtins",
-   "name": "dict"
-  }
- ],
- "cb_left": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.colorbar",
-   "module_short": "matplotlib.colorbar",
-   "name": "Colorbar"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "Colorbar"
-  }
- ],
- "cb_left.set_label": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.colorbar",
-   "module_short": "matplotlib.colorbar",
-   "name": "Colorbar.set_label"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "Colorbar.set_label"
+   "name": "function"
   }
  ],
  "fig": [
@@ -897,50 +874,6 @@
    "module": "matplotlib",
    "module_short": "matplotlib",
    "name": "Figure"
-  }
- ],
- "fig.colorbar": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.figure",
-   "module_short": "matplotlib.figure",
-   "name": "Figure.colorbar"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "Figure.colorbar"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.figure",
-   "module_short": "matplotlib.figure",
-   "name": "FigureBase.colorbar"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "FigureBase.colorbar"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.artist",
-   "module_short": "matplotlib.artist",
-   "name": "Artist.colorbar"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "Artist.colorbar"
   }
  ],
  "fig.text": [
@@ -1070,7 +1003,7 @@
    "name": "float64"
   }
  ],
- "log_m_stars": [
+ "log_m_z01": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -1079,7 +1012,7 @@
    "name": "ndarray"
   }
  ],
- "log_sfr_nows": [
+ "log_m_z2": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -1088,16 +1021,16 @@
    "name": "ndarray"
   }
  ],
- "log_total_mass": [
+ "log_sfr_z01": [
   {
    "is_class": false,
    "is_explicit": false,
    "module": "numpy",
    "module_short": "numpy",
-   "name": "float64"
+   "name": "ndarray"
   }
  ],
- "log_total_mass_vals": [
+ "log_sfr_z2": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -1122,127 +1055,6 @@
    "module": "numpy",
    "module_short": "numpy",
    "name": "ndarray"
-  }
- ],
- "m_star": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "float"
-  }
- ],
- "m_stars": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "list"
-  }
- ],
- "m_stars.append": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "builtin_function_or_method"
-  }
- ],
- "model": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri.forward.sed_model",
-   "module_short": "tengri.forward.sed_model",
-   "name": "SEDModel"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri.forward",
-   "module_short": "tengri.forward",
-   "name": "SEDModel"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri",
-   "module_short": "tengri",
-   "name": "SEDModel"
-  }
- ],
- "model.predict_sfh": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri.forward.sed_model",
-   "module_short": "tengri.forward.sed_model",
-   "name": "SEDModel.predict_sfh"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri.forward",
-   "module_short": "tengri.forward",
-   "name": "SEDModel.predict_sfh"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri",
-   "module_short": "tengri",
-   "name": "SEDModel.predict_sfh"
-  }
- ],
- "model.spec.sample": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri.parameters.parameters",
-   "module_short": "tengri.parameters.parameters",
-   "name": "Parameters.sample"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri.parameters",
-   "module_short": "tengri.parameters",
-   "name": "Parameters.sample"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri",
-   "module_short": "tengri",
-   "name": "Parameters.sample"
-  }
- ],
- "n_galaxies": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "int"
-  }
- ],
- "np.array": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "builtin_function_or_method"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "array"
   }
  ],
  "np.asarray": [
@@ -1293,20 +1105,20 @@
    "name": "log10"
   }
  ],
- "np.maximum": [
+ "np.mean": [
   {
    "is_class": false,
    "is_explicit": false,
    "module": "numpy",
    "module_short": "numpy",
-   "name": "ufunc"
+   "name": "_ArrayFunctionDispatcher"
   },
   {
    "is_class": false,
    "is_explicit": false,
    "module": "numpy",
    "module_short": "numpy",
-   "name": "maximum"
+   "name": "mean"
   }
  ],
  "np.ndarray": [
@@ -1357,15 +1169,6 @@
    "name": "environ"
   }
  ],
- "p": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "dict"
-  }
- ],
  "plt.savefig": [
   {
    "is_class": false,
@@ -1407,20 +1210,13 @@
    "name": "PosixPath"
   }
  ],
- "sc_left": [
+ "sample_main_sequence": [
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "matplotlib.collections",
-   "module_short": "matplotlib.collections",
-   "name": "PathCollection"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "PathCollection"
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "function"
   }
  ],
  "setup_style": [
@@ -1439,24 +1235,6 @@
    "name": "setup_style"
   }
  ],
- "sfh": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "dict"
-  }
- ],
- "sfr": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
-  }
- ],
  "sfr_lit_z2": [
   {
    "is_class": false,
@@ -1466,7 +1244,16 @@
    "name": "ndarray"
   }
  ],
- "sfr_now": [
+ "sfr_seq": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
+ "shift_lit": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -1475,31 +1262,13 @@
    "name": "float"
   }
  ],
- "sfr_nows": [
+ "shift_model": [
   {
    "is_class": false,
    "is_explicit": false,
    "module": "builtins",
    "module_short": "builtins",
-   "name": "list"
-  }
- ],
- "sfr_nows.append": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "builtin_function_or_method"
-  }
- ],
- "sfr_seq": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
+   "name": "float"
   }
  ],
  "speagle2014_z0": [
@@ -1546,24 +1315,6 @@
    "module": "tengri",
    "module_short": "tengri",
    "name": "SSPData"
-  }
- ],
- "t": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
-  }
- ],
- "tau_diff_vals": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
   }
  ],
  "tengri.DEFAULT": [
@@ -1624,57 +1375,6 @@
    "module": "tengri",
    "module_short": "tengri",
    "name": "FREE"
-  }
- ],
- "tengri.Fixed": [
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "tengri.parameters.priors",
-   "module_short": "tengri",
-   "name": "Fixed"
-  },
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "tengri.parameters",
-   "module_short": "tengri",
-   "name": "Fixed"
-  },
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "tengri",
-   "module_short": "tengri",
-   "name": "Fixed"
-  },
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "tengri.parameters.priors",
-   "module_short": "tengri.parameters.priors",
-   "name": "Distribution"
-  },
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "tengri.parameters",
-   "module_short": "tengri.parameters",
-   "name": "Distribution"
-  },
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "tengri",
-   "module_short": "tengri",
-   "name": "Distribution"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri",
-   "module_short": "tengri",
-   "name": "Fixed"
   }
  ],
  "tengri.SEDModel.build": [

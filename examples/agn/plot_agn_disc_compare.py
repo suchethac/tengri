@@ -49,6 +49,7 @@ DISC_MODELS = [
 COLORS = plt.cm.tab20(np.linspace(0, 1, 20))[: len(DISC_MODELS)]
 
 C_AA_PER_S = 2.998e18
+LOG_LBOL = 12.5
 SFH = {"type": "const", "all_params": tengri.Fixed(tengri.DEFAULT), "log_total_mass": -10.0}
 DUST = {
     "law": "power_law",
@@ -58,16 +59,14 @@ DUST = {
     "tau_bc": 0.0,
 }
 
-# `powerlaw` is a bare phenomenological disc that tengri deprecates for science
-# fits (use multicolor or kubota_done for that). It is on this panel to show
-# what a power-law gives up against a physically derived disc. The
-# DeprecationWarning is expected here only.
+# powerlaw is a phenomenological disc, shown for comparison only.
+# Use multicolor or kubota_done for fits.
 warnings.filterwarnings("ignore", message=".*powerlaw_disc is deprecated.*")
 
 ssp = tengri.load_ssp()
-fig, ax = plt.subplots(figsize=(7.2, 4.6))
 
-for (disc, label), color in zip(DISC_MODELS, COLORS):
+curves = {}
+for disc, _label in DISC_MODELS:
     model = tengri.SEDModel.build(
         ssp,
         sfh=SFH,
@@ -75,7 +74,7 @@ for (disc, label), color in zip(DISC_MODELS, COLORS):
         agn={
             "disc": {"type": disc, "all_params": tengri.Fixed(tengri.DEFAULT)},
             "all_params": tengri.Fixed(tengri.DEFAULT),
-            "log_lbol": 12.5,
+            "log_lbol": LOG_LBOL,
             "lum_ratio": 1.0,
         },
         redshift=tengri.Fixed(0.05),
@@ -83,20 +82,27 @@ for (disc, label), color in zip(DISC_MODELS, COLORS):
     p = dict(model.spec.sample(jax.random.PRNGKey(0)))
     out = model.predict(p)
     wave = np.asarray(model.wavelengths)
-    nu_l_nu = C_AA_PER_S / wave * np.asarray(out.rest_sed())
-    ax.loglog(wave, nu_l_nu, color=color, lw=1.4, label=label)
+    curves[disc] = (wave, C_AA_PER_S / wave * np.asarray(out.rest_sed()))
 
-ax.set(
-    xlim=(20, 3e5),
-    ylim=(1e41, 5e47),
-    xlabel=r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]",
-    ylabel=r"$\nu L_\nu$  [erg s$^{-1}$]",
-)
-ax.axvspan(1, 100, color="0.93", alpha=0.6, lw=0)
-ax.text(30, 2e47, "X-ray", color="0.4", fontsize=8, va="top")
-ax.text(2000, 2e47, "UV/optical BBB", color="0.4", fontsize=8, va="top")
-ax.text(2e5, 2e47, "NIR cutoff", color="0.4", fontsize=8, va="top", ha="right")
-ax.legend(frameon=False, fontsize=7, loc="lower center", ncol=2)
+# Small multiples: each panel highlights one backbone; the others stay gray so
+# the shape of every curve can be read on its own.
+N_COLS = 4
+n_rows = -(-len(DISC_MODELS) // N_COLS)
+fig, axes = plt.subplots(n_rows, N_COLS, figsize=(11.5, 2.7 * n_rows), sharex=True, sharey=True)
+for idx, ((disc, label), color) in enumerate(zip(DISC_MODELS, COLORS)):
+    ax = axes.flat[idx]
+    for other, (wave, nu_l_nu) in curves.items():
+        if other != disc:
+            ax.loglog(wave, nu_l_nu, color="0.85", lw=0.8)
+    wave, nu_l_nu = curves[disc]
+    ax.loglog(wave, nu_l_nu, color=color, lw=1.8)
+    ax.set_title(label, fontsize=7.5)
+    ax.set(xlim=(20, 3e5), ylim=(1e41, 5e47))
+for ax in axes.flat[len(DISC_MODELS) :]:
+    ax.set_visible(False)
 
+fig.supxlabel(r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]")
+fig.supylabel(r"$\nu L_\nu$  [erg s$^{-1}$]")
+fig.suptitle(rf"Accretion-disc continuum at $\log L_\mathrm{{bol}} = {LOG_LBOL}$ [$L_\odot$]")
 fig.tight_layout()
 plt.savefig("plot_agn_disc_compare.png", dpi=150, bbox_inches="tight")

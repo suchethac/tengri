@@ -15,9 +15,8 @@ Filters displayed:
   - **LSST**: g, r, i, z, y (optical survey filters)
   - **Spitzer IRAC**: 3.6, 4.5, 5.8, 8.0 μm (legacy warm IR)
 
-The SED uses a starburst history (τ = 100 Myr) with two-component dust and
-sfr-scaled nebular emission, rendered in the observer frame at z=1 with complete
-IGM attenuation.
+The SED is a 100-Myr starburst with two-component dust and nebular emission,
+shown in the observed frame at z = 1 with IGM absorption applied.
 """
 
 import os
@@ -32,7 +31,6 @@ import numpy as np
 
 import tengri
 from tengri import load_filter
-from tengri.igm import igm_transmission
 from tengri.plot import setup_style
 
 setup_style()
@@ -77,19 +75,11 @@ model = tengri.SEDModel.build(
     redshift=tengri.Fixed(z),
 )
 
-# Sample parameters and compute rest-frame SED
+# Observed-frame L_nu [erg/s/Hz] with IGM absorption applied
 p = dict(model.spec.sample(jax.random.PRNGKey(42)))
-out_rest = model.predict(p)
-wave_rest = np.asarray(model.wavelengths)
-sed_rest = np.asarray(out_rest.rest_sed())
-
-# Apply IGM attenuation and shift to observer frame
-igm_trans = igm_transmission(wave_rest * (1 + z), z)
-sed_igm = sed_rest * igm_trans
-wave_obs = wave_rest * (1 + z)
-
-# Convert to nu*L_nu for display (erg/s)
-nu_l_nu = C_AA_PER_S / wave_obs * sed_igm
+pred = model.predict(p)
+wave_obs = np.asarray(pred.wave_obs)
+nu_l_nu = C_AA_PER_S / wave_obs * np.asarray(pred.obs_sed())
 
 # Define filter groups with colors
 FILTERS_BY_GROUP = [
@@ -117,44 +107,28 @@ fig, (ax_sed, ax_filt) = plt.subplots(
 vis = (wave_obs >= 3e3) & (wave_obs <= 2.5e5)  # 0.3–25 μm in Angstrom
 ax_sed.loglog(wave_obs[vis], nu_l_nu[vis], color="0.15", lw=1.5, label="SED (z=1, IGM)")
 ax_sed.set_ylabel(r"$\nu L_\nu$  [erg s$^{-1}$]", fontsize=11)
-ax_sed.set_ylim(1e40, 1e45)
+ax_sed.set_ylim(
+    10.0 ** np.floor(np.log10(nu_l_nu[vis].min())),
+    10.0 ** np.ceil(np.log10(nu_l_nu[vis].max())),
+)
 ax_sed.legend(frameon=False, loc="upper right", fontsize=10)
 ax_sed.grid(True, alpha=0.2, which="both")
 
 # Overlay filter transmission curves
-loaded = 0
-first_failure: Exception | None = None
-
 for label, filter_names, color in FILTERS_BY_GROUP:
     for fname in filter_names:
-        try:
-            f = load_filter(fname)
-            ax_filt.fill_between(
-                np.asarray(f.wave),
-                0,
-                np.asarray(f.trans),
-                color=color,
-                alpha=0.35,
-                lw=0,
-            )
-            loaded += 1
-        except Exception as e:
-            if first_failure is None:
-                first_failure = e
-            continue
+        f = load_filter(fname)
+        ax_filt.fill_between(
+            np.asarray(f.wave),
+            0,
+            np.asarray(f.trans),
+            color=color,
+            alpha=0.35,
+            lw=0,
+        )
 
     # Legend handle: one opaque rectangle per group
     ax_filt.fill_between([], [], color=color, alpha=0.6, label=label, edgecolor="none")
-
-# The legend handles above are `fill_between([], [], ...)` -- collections with
-# no data. Every filter failing therefore leaves a panel that still has artists
-# and a complete legend, so only a count of real loads detects it.
-if loaded == 0:
-    raise RuntimeError(
-        "no filter transmission curve could be loaded, so the throughput panel "
-        f"is empty behind a full legend. First failure: "
-        f"{type(first_failure).__name__}: {first_failure}"
-    ) from first_failure
 
 ax_filt.set_ylim(0, 0.8)
 ax_filt.set_xlabel(r"Observed wavelength $\lambda$ [$\mathrm{\AA}$]", fontsize=11)

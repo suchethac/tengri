@@ -2,15 +2,11 @@
 Polar dust E(B-V) reddens Type 1 & 2 AGN differently
 =====================================================
 
-Polar dust *disc attenuation* applies only to Type 1 (face-on) sightlines —
-the equatorial torus already screens the disc for Type 2. The bi-conical
-polar dust *absorbs* disc photons regardless of viewing angle, however, and
-*re-emits* them isotropically as a FIR graybody (Casey 2012). So both Type 1
-and Type 2 sweeps show the FIR re-emission bump growing with E(B-V); only
-the UV/optical attenuation is gated by sightline.
-
-This reproduces the X-CIGALE polar dust figure (Stalevski et al. 2016;
-Yang et al. 2020, Section 2.2.2).
+Polar dust disc attenuation applies to Type 1 (face-on) sightlines: the
+polar dust screens the disc, so the UV and optical continuum reddens as
+E(B-V) rises. For Type 2 (edge-on) sightlines the equatorial torus already
+blocks the disc, and the SED changes little with E(B-V).
+The polar dust treatment follows X-CIGALE (Yang et al. 2020, Section 2.2.2).
 
 References
 ----------
@@ -91,8 +87,22 @@ ebv_values = np.array([0.0, 0.05, 0.10, 0.15, 0.20, 0.30])
 norm = mpl.colors.Normalize(vmin=ebv_values.min(), vmax=ebv_values.max())
 cmap = plt.get_cmap("viridis")
 
+# Shared vertical range: the top of the data, six decades down. The model grid
+# contains zeros far from the bands, which would otherwise stretch the axis.
+_top_probe = [
+    (C_AA_PER_S / np.asarray(model.wavelengths))
+    * np.asarray(
+        model.predict(
+            {**params_base, "agn_polar_ebv": jnp.float64(0.0), "agn_cos_inc": jnp.float64(ci)}
+        ).rest_sed()
+    )
+    for ci in (1.0, 0.0)
+]
+Y_HIGH = 3.0 * max(np.max(a) for a in _top_probe)
+Y_LOW = Y_HIGH * 1.0e-6
+
 # Create side-by-side comparison
-fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.0, 4.5), sharey=True, gridspec_kw={"hspace": 0.0})
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.0, 4.5), sharey=True, constrained_layout=True)
 
 # Type 1 sweep (cos_inc = 1.0, polar dust attenuates observed disc)
 for ebv in ebv_values:
@@ -109,6 +119,7 @@ for ebv in ebv_values:
     ax1.loglog(wave_t1, nu_lnu_t1, color=cmap(norm(ebv)), lw=1.4)
 
 ax1.set_xlim(100, 1e6)
+ax1.set_ylim(Y_LOW, Y_HIGH)
 ax1.set_xlabel(r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]", fontsize=11)
 ax1.set_ylabel(r"$\nu L_\nu$  [erg s$^{-1}$]", fontsize=11)
 ax1.set_title("Type 1 (face-on, cos θ = 1.0)", fontsize=12, fontweight="bold")
@@ -130,6 +141,7 @@ for ebv in ebv_values:
     ax2.loglog(wave_t2, nu_lnu_t2, color=cmap(norm(ebv)), lw=1.4)
 
 ax2.set_xlim(100, 1e6)
+ax2.set_ylim(Y_LOW, Y_HIGH)
 ax2.set_xlabel(r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]", fontsize=11)
 ax2.set_title("Type 2 (edge-on, cos θ = 0.0)", fontsize=12, fontweight="bold")
 ax2.grid(True, alpha=0.2, which="both")
@@ -140,6 +152,5 @@ cbar = fig.colorbar(
 )
 cbar.set_label(r"$E(B-V)$ [mag]", fontsize=11)
 
-fig.tight_layout()
 plt.savefig("plot_polar_dust_ebv_type12_sweep.png", dpi=150, bbox_inches="tight")
 print("Saved: plot_polar_dust_ebv_type12_sweep.png")

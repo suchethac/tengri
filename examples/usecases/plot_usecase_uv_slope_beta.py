@@ -216,7 +216,7 @@ sc = ax_left.scatter(
 )
 ax_left.set_yscale("log")
 ax_left.set_xlim(-2.6, 0.7)
-ax_left.set_ylim(1e-2, 2e2)
+ax_left.set_ylim(1e-2, 10 ** (np.ceil(np.log10(irx_arr.max())) + 0.3))
 ax_left.set_xlabel(r"UV continuum slope $\beta$", fontsize=10)
 ax_left.set_ylabel(r"$\mathrm{IRX} \equiv L_{\rm IR}\,/\,L_{\rm FUV}$", fontsize=10)
 ax_left.legend(frameon=False, fontsize=9, loc="lower right")

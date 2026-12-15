@@ -1,19 +1,14 @@
 r"""
-CMB heating: dust temperature and infrared luminosity ratio across redshift
-===========================================================================
+CMB heating: the 8–1000 μm fraction of absorbed luminosity at z = 10 versus z = 0.05
+=====================================================================================
 
-At high redshift, the Cosmic Microwave Background (CMB) raises the dust
-temperature, following da Cunha et al. (2013). Tengri applies a CMB
-contrast factor ``1 - B_ν(T_CMB(z)) / B_ν(T_dust(z))`` to the emitted
-spectrum, so the fraction of the absorbed luminosity that is observable
-against the CMB in the 8–1000 μm rest-frame window falls for cold dust at
-high redshift. The quantity plotted is that fraction at z = 10 divided by the
-same fraction at z = 0.05, which isolates the CMB effect from the absolute
-luminosity of the galaxy. At 25 K the ratio is ~0.35, whereas codes that
-instead boost the luminosity by ``(T_z / T_0)^(4 + β)`` report ~3.9. The dust
-temperature itself rises from 25 K to ~31.5 K at z = 10. Hot dust (≥ 100 K)
-is unaffected because its emission sits far above the CMB at every
-wavelength.
+Tengri applies a CMB contrast factor ``1 - B_ν(T_CMB(z)) / B_ν(T_dust)`` to the
+dust emission (da Cunha et al. 2013), so the fraction of the absorbed luminosity
+that falls in the 8–1000 μm rest-frame window changes with redshift. The quantity
+plotted is that fraction at z = 10 divided by the same fraction at z = 0.05, with
+the dust temperature held fixed at each grid value. This isolates the CMB effect
+from the absolute luminosity of the galaxy. Only cold dust is affected: the ratio
+is about 1.4 at 25 K and within 3% of unity at 40 K and above.
 """
 
 import os
@@ -127,7 +122,7 @@ ax.axhline(1.0, color="k", linestyle="--", lw=1.0, alpha=0.5, label="No CMB effe
 ax.set(
     xlabel=r"Dust temperature at $z = 0.05$ [K]",
     ylabel=r"$(L_{8-1000}/L_{\rm abs})_{z=10} \;/\; (L_{8-1000}/L_{\rm abs})_{z=0.05}$",
-    ylim=(0.2, 1.2),
+    ylim=(0.8, 1.6),
 )
 
 ax.legend(frameon=False, fontsize=9)

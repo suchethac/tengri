@@ -154,7 +154,7 @@ for i, tau_v in enumerate(tau_v_values):
 
     # Integrated IR luminosity (8–1000 μm)
     # Convert to wavelength in Angstrom for boolean indexing
-    mask_ir = (wave >= 8e3) & (wave <= 1e6)
+    mask_ir = (wave >= 8e4) & (wave <= 1e7)  # 8-1000 um in Angstrom
     if np.any(mask_ir):
         wave_ir = wave[mask_ir]
         sed_ir = sed[mask_ir]

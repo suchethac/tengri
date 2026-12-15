@@ -599,15 +599,6 @@
    "name": "ArrayImpl"
   }
  ],
- "first_failure": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "NoneType"
-  }
- ],
  "fisher_params": [
   {
    "is_class": false,
@@ -809,22 +800,6 @@
    "name": "inv"
   }
  ],
- "jnp.linalg.pinv": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "function"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "jax.numpy.linalg",
-   "module_short": "jax.numpy.linalg",
-   "name": "pinv"
-  }
- ],
  "jnp.newaxis": [
   {
    "is_class": false,
@@ -935,6 +910,38 @@
    "name": "ArrayImpl"
   }
  ],
+ "np.all": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "_ArrayFunctionDispatcher"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "all"
+  }
+ ],
+ "np.any": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "_ArrayFunctionDispatcher"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "any"
+  }
+ ],
  "np.arange": [
   {
    "is_class": false,
@@ -951,7 +958,7 @@
    "name": "arange"
   }
  ],
- "np.array": [
+ "np.asarray": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -964,7 +971,7 @@
    "is_explicit": false,
    "module": "numpy",
    "module_short": "numpy",
-   "name": "array"
+   "name": "asarray"
   }
  ],
  "np.diag": [
@@ -999,80 +1006,20 @@
    "name": "isfinite"
   }
  ],
- "np.linalg.LinAlgError": [
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "numpy.linalg",
-   "module_short": "numpy.linalg",
-   "name": "LinAlgError"
-  },
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "LinAlgError"
-  },
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "ValueError"
-  },
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "Exception"
-  },
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "BaseException"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy.linalg",
-   "module_short": "numpy.linalg",
-   "name": "LinAlgError"
-  }
- ],
- "np.maximum": [
+ "np.round": [
   {
    "is_class": false,
    "is_explicit": false,
    "module": "numpy",
    "module_short": "numpy",
-   "name": "ufunc"
+   "name": "_ArrayFunctionDispatcher"
   },
   {
    "is_class": false,
    "is_explicit": false,
    "module": "numpy",
    "module_short": "numpy",
-   "name": "maximum"
-  }
- ],
- "np.minimum": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ufunc"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "minimum"
+   "name": "round"
   }
  ],
  "np.sqrt": [
@@ -1089,22 +1036,6 @@
    "module": "numpy",
    "module_short": "numpy",
    "name": "sqrt"
-  }
- ],
- "np.where": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "_ArrayFunctionDispatcher"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "where"
   }
  ],
  "obs": [

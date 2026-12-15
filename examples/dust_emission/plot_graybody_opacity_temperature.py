@@ -76,7 +76,7 @@ def _get_dust_ir_normalized(model):
 T_grid = np.array([25.0, 50.0, 100.0, 200.0])
 
 fig, (ax_thin, ax_thick) = plt.subplots(
-    2, 1, figsize=(7.2, 6.4), sharex=True, gridspec_kw={"hspace": 0.06}
+    2, 1, figsize=(7.2, 6.4), sharex=True, gridspec_kw={"hspace": 0.2}
 )
 
 norm_T = mpl.colors.Normalize(vmin=T_grid.min(), vmax=T_grid.max())
@@ -106,6 +106,9 @@ for T in T_grid:
     model = _build_model(dust_emission_thick)
     wave_um, shape = _get_dust_ir_normalized(model)
     ax_thick.loglog(wave_um, shape, color=cmap(norm_T(T)), lw=1.4)
+
+ax_thin.set_title(r"Optically thin: modified blackbody, $\beta = 2$", fontsize=10)
+ax_thick.set_title(r"General opacity: graybody, $\beta = 2$, $\lambda_0 = 100\,\mu$m", fontsize=10)
 
 # Set axis labels and limits
 for ax in (ax_thin, ax_thick):

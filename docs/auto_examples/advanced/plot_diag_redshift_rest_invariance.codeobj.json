@@ -480,15 +480,6 @@
    "name": "ArrayImpl"
   }
  ],
- "max_rel_diff": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "float64"
-  }
- ],
  "max_rel_diffs": [
   {
    "is_class": false,
@@ -608,36 +599,20 @@
    "name": "array"
   }
  ],
- "np.errstate": [
+ "np.asarray": [
   {
-   "is_class": true,
+   "is_class": false,
    "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "errstate"
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "builtin_function_or_method"
   },
   {
    "is_class": false,
    "is_explicit": false,
    "module": "numpy",
    "module_short": "numpy",
-   "name": "errstate"
-  }
- ],
- "np.isfinite": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ufunc"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "isfinite"
+   "name": "asarray"
   }
  ],
  "np.max": [
@@ -654,6 +629,22 @@
    "module": "numpy",
    "module_short": "numpy",
    "name": "max"
+  }
+ ],
+ "np.maximum": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ufunc"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "maximum"
   }
  ],
  "obs": [
@@ -679,13 +670,13 @@
    "name": "Observation"
   }
  ],
- "params_z": [
+ "peak_0": [
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "dict"
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "float64"
   }
  ],
  "plt.savefig": [
@@ -720,7 +711,7 @@
    "name": "subplots"
   }
  ],
- "rel_diff": [
+ "sed_0": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -729,66 +720,13 @@
    "name": "ndarray"
   }
  ],
- "sed_0": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "jaxlib._jax",
-   "module_short": "jaxlib._jax",
-   "name": "ArrayImpl"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "jaxlib",
-   "module_short": "jaxlib",
-   "name": "ArrayImpl"
-  }
- ],
  "sed_z": [
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "tengri.forward.prediction",
-   "module_short": "tengri.forward.prediction",
-   "name": "Prediction"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri.forward",
-   "module_short": "tengri.forward",
-   "name": "Prediction"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri",
-   "module_short": "tengri",
-   "name": "Prediction"
-  }
- ],
- "sed_z.rest_sed": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri.forward.prediction",
-   "module_short": "tengri.forward.prediction",
-   "name": "Prediction.rest_sed"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri.forward",
-   "module_short": "tengri.forward",
-   "name": "Prediction.rest_sed"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri",
-   "module_short": "tengri",
-   "name": "Prediction.rest_sed"
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
   }
  ],
  "setup_style": [

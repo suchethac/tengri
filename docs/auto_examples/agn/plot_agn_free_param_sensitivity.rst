@@ -18,16 +18,12 @@
 .. _sphx_glr_auto_examples_agn_plot_agn_free_param_sensitivity.py:
 
 
-AGN parameters are free-able now — and every one moves the SED
-==============================================================
+Every AGN parameter moves the SED once it is freed
+==================================================
 
-Until recently the ``agn_*`` parameters were declared with *fixed* defaults and
-no prior range, so the build grammar's ``FREE`` controls
-(``agn={'all_params': FREE}``, ``recipes.agn_panchromatic()``) silently resolved every
-AGN parameter to a constant — a fit would freeze the entire AGN sector with no
-error. The registry now gives each parameter a physically-motivated
+Declaring an AGN parameter ``FREE`` gives it a physically motivated
 ``Uniform``/``LogUniform`` prior (Nenkova+2008, Kubota & Done 2018,
-Stalevski+2016 grid extents), so ``FREE`` actually frees them.
+Stalevski+2016 grid extents), so the fit samples it.
 
 A group-level ``agn={'all_params': FREE}`` is **block-scoped**: it frees only the
 parameters the active disc / torus / lines blocks actually consume, not the
@@ -37,13 +33,12 @@ dimensions for parameters belonging to inactive blocks.
 This example builds one composable AGN (multicolor disc + Nenkova clumpy torus
 + NLR lines), prints the now-non-empty free-parameter set, and sweeps three of
 those parameters across their priors. Each panel shows the parameter visibly
-reshaping the SED — the visual form of the "no silent no-ops" contract checked
-by ``tests/contract/test_agn_block_consumes.py``.
+reshaping the SED.
 
 References: Nenkova et al. 2008 (CLUMPY torus); Kubota & Done 2018 (multicolor
 disc); Feltre et al. 2016 (NLR grid).
 
-.. GENERATED FROM PYTHON SOURCE LINES 27-68
+.. GENERATED FROM PYTHON SOURCE LINES 22-58
 
 .. code-block:: Python
 
@@ -74,11 +69,6 @@ disc); Feltre et al. 2016 (NLR grid).
         "tau_diff": 0.0,
         "tau_bc": 0.0,
     }
-    # Bare type selectors: no per-block ``'all_params'``, so the *top-level* AGN
-    # wildcard governs every block's parameters. (A sub-block's own ``'all_params'``
-    # would override
-    # the top-level one for that block — a useful nuance, but it would hide the
-    # point here.)
     BLOCKS = {
         "disc": {"type": "multicolor"},
         "torus": {"type": "nenkova"},
@@ -92,15 +82,22 @@ disc); Feltre et al. 2016 (NLR grid).
 
 
 
+.. rst-class:: sphx-glr-script-out
+
+ .. code-block:: none
+
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 69-71
 
-The headline: ``'all_params': FREE`` now frees the AGN parameters the active
-blocks consume. Before the registry fix this set was empty.
+.. GENERATED FROM PYTHON SOURCE LINES 59-61
 
-.. GENERATED FROM PYTHON SOURCE LINES 71-78
+The headline: ``'all_params': FREE`` frees the AGN parameters the active
+blocks consume.
+
+.. GENERATED FROM PYTHON SOURCE LINES 61-68
 
 .. code-block:: Python
 
@@ -124,13 +121,13 @@ blocks consume. Before the registry fix this set was empty.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 79-82
+.. GENERATED FROM PYTHON SOURCE LINES 69-72
 
 Sweep three consumed parameters across their priors. We build the model once
 with the AGN sector held fixed at its defaults, then override one parameter at
 a time in the prediction dict — a clean, deterministic parameter sweep.
 
-.. GENERATED FROM PYTHON SOURCE LINES 82-128
+.. GENERATED FROM PYTHON SOURCE LINES 72-118
 
 .. code-block:: Python
 
@@ -174,20 +171,27 @@ a time in the prediction dict — a clean, deterministic parameter sweep.
             xlabel=r"Rest-frame wavelength [$\mu$m]",
             title=label,
         )
-        ax.legend(loc="lower center", fontsize=8, frameon=False, ncol=2)
+        ax.legend(loc="upper right", fontsize=8, frameon=False, ncol=2)
 
     axes[0].set_ylabel(r"$\nu L_\nu$  [erg s$^{-1}$]")
-    fig.suptitle("Each freed AGN parameter visibly reshapes the SED (no silent no-ops)")
+    fig.suptitle("Rest-frame AGN SED as each of three freed parameters is varied")
     fig.tight_layout()
     plt.savefig("plot_agn_free_param_sensitivity.png", dpi=150, bbox_inches="tight")
 
 
 
 .. image-sg:: /auto_examples/agn/images/sphx_glr_plot_agn_free_param_sensitivity_001.png
-   :alt: Each freed AGN parameter visibly reshapes the SED (no silent no-ops), $\log_{10}(M_{\rm BH}/M_\odot)$, Torus viewing angle $\theta$ [deg], Nenkova torus $\tau_{9.7}$
+   :alt: Rest-frame AGN SED as each of three freed parameters is varied, $\log_{10}(M_{\rm BH}/M_\odot)$, Torus viewing angle $\theta$ [deg], Nenkova torus $\tau_{9.7}$
    :srcset: /auto_examples/agn/images/sphx_glr_plot_agn_free_param_sensitivity_001.png
    :class: sphx-glr-single-img
 
+
+.. rst-class:: sphx-glr-script-out
+
+ .. code-block:: none
+
+    /tengri/src/tengri/components/stellar/component.py:4652: SFHBeforeBigBangWarning: Star formation history forms 3% of its stellar mass before the Big Bang at z=0.00 (cosmic age 13.79 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
+      w = self._csp_weights(b, params, ssp)
 
 
 
@@ -195,7 +199,7 @@ a time in the prediction dict — a clean, deterministic parameter sweep.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 5.091 seconds)
+   **Total running time of the script:** (0 minutes 10.466 seconds)
 
 
 .. _sphx_glr_download_auto_examples_agn_plot_agn_free_param_sensitivity.py:

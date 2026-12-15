@@ -1,4 +1,13 @@
 {
+ "C_AA_PER_S": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
+  }
+ ],
  "LOG10_ZSUN": [
   {
    "is_class": false,
@@ -6,6 +15,13 @@
    "module": "builtins",
    "module_short": "builtins",
    "name": "float"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri.utils.physics_constants",
+   "module_short": "tengri.utils.physics_constants",
+   "name": "LOG10_ZSUN"
   }
  ],
  "age_gyr": [
@@ -795,15 +811,6 @@
    "name": "str"
   }
  ],
- "lfl": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
-  }
- ],
  "log_z": [
   {
    "is_class": false,
@@ -845,6 +852,27 @@
    "module": "matplotlib",
    "module_short": "matplotlib",
    "name": "Normalize"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "matplotlib.colors",
+   "module_short": "matplotlib.colors",
+   "name": "Norm"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Norm"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "abc",
+   "module_short": "abc",
+   "name": "ABC"
   },
   {
    "is_class": false,
@@ -989,6 +1017,15 @@
    "module": "numpy",
    "module_short": "numpy",
    "name": "where"
+  }
+ ],
+ "nu_lnu": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
   }
  ],
  "opt": [

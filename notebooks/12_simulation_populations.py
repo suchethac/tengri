@@ -17,25 +17,25 @@
 # # Forward modeling galaxy populations
 #
 # ## What you will do
-# Compute broadband photometry and emission-line fluxes for thousands of galaxies from a simulation. Each galaxy's star-formation and metallicity history are given as arrays (not fitted parameters), and you will generate observables fast enough for large populations.
+# Compute broadband photometry and emission-line fluxes for a simulated galaxy population from star-formation and metallicity histories. Each galaxy's histories are given as arrays (not fitted parameters), and you will generate observables for the whole population in one vectorized pass.
 #
 # ## What you need
 # An SSP grid with baked-in nebular emission (wNE), simulated or tabular star-formation and metallicity histories for N galaxies, and a filter set, without priors or fitting.
 #
 # ## What you will have
-# Photometry and emission-line fluxes for the entire population, derived physical properties (stellar mass, SFR), and a clear picture of how much speed vectorization buys you.
+# Photometry and emission-line fluxes for the population, derived physical properties (stellar mass, SFR), the main sequence and color-mass diagram of the mock, and a measured account of how batch width, the nebular backend, the wavelength lookup table and precision change the cost.
 #
 # ---
 #
-# A simulation provides star-formation and metallicity histories as arrays for each galaxy, not fitted parameters. The goal is broadband photometry and emission-line fluxes for all of them, as fast as possible. There is no fitting: the tables are the model. The working code occupies the first three sections; the final two sections benchmark speed across different approximation choices. Vectorization transforms the computation from one-galaxy-at-a-time to population-at-a-time, measured in seconds for millions of galaxies on a GPU.
+# A simulation provides star-formation and metallicity histories as arrays for each galaxy, not fitted parameters. The goal is broadband photometry and emission-line fluxes for all of them, as fast as the hardware allows. There is no fitting: the tables are the model. The working code occupies the first three sections; section 4 shows how to vectorize the call yourself, and section 5 measures the four choices that set the speed. Every throughput figure below is measured on the machine that ran this page. A GPU or a larger machine will give different numbers, and this page does not measure one.
 
 # %%
-from _setup import FIG_DIR, quiet
+from _plot_style import C_DATA, C_POST, C_TRUTH, FIG_W_SINGLE, FIG_W_WIDE, machine_label, readable_log
+from _setup import FIG_DIR, effective_wavelengths_um, quiet
 
 quiet()
 
 import gc
-import os
 import resource
 import sys
 import time
@@ -43,9 +43,9 @@ import warnings
 
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.ticker import LogLocator, NullFormatter, ScalarFormatter
 
 import jax
+import jax.numpy as jnp
 
 import tengri
 from tengri import (
@@ -60,17 +60,20 @@ from tengri import (
     SEDModel,
     WavePrecomp,
 )
-from tengri.utils.cosmology import age_at_z
+from tengri.utils.cosmology import age_at_z, luminosity_distance
 from tengri.utils.magnitudes import fnu_to_ab_mag
+from tengri.utils.physics_constants import LOG10_ZSUN
 
 plot.setup_style()
 print(f"JAX backend: {jax.devices()[0].platform}   x64: {jax.config.jax_enable_x64}")
-C_POST = "#3a76d9"
 
 # %% [markdown]
 # ## 1. The model
 #
-# Four choices set the speed. Section 5 measures the cost of each choice.
+# Four choices set the speed, and section 5 measures each one: the nebular backend (baked
+# into the templates, or a live photoionization model), the wavelength treatment (the
+# `WavePrecomp` lookup table or the exact wavelength grid), the batch width (how many galaxies
+# go through one vectorized call), and the precision (float64 or float32).
 
 # %%
 Z_OBS = 0.1  # snapshot redshift
@@ -78,12 +81,12 @@ T_OBS = float(age_at_z(Z_OBS))  # age of the universe there [Gyr]
 
 # wNE = "with nebular emission": lines and nebular continuum are baked into the
 # SSP templates. This is the fast configuration AND the one that gives you
-# emission lines (see section 3).
+# emission lines from a fixed gas state.
 ssp = tengri.load_ssp("prsc_miles_chabrier_wNE", download=True)
 
 BANDS = [f"sdss_{b}" for b in "ugriz"] + [f"lsst_{b}" for b in "ugrizy"]
 phot = Photometry.from_names(BANDS)
-
+LAM_EFF_UM = np.asarray(effective_wavelengths_um(phot))
 
 PRECOMP = WavePrecomp()  # the SSP x filter lookup table; see section 5b
 
@@ -124,21 +127,29 @@ print(f"{phot.n_filters} bands   free parameters: {fwd.spec.free_params}")
 # the shapes, the units, and `met_unit=`: declare it, because `Z = 2e-4` is a
 # legal value both as a mass fraction and as log10(Z/Z☉), and reading one as
 # the other is a silent factor of ~70.
+#
+# The stand-in below has physical structure so that the population has a trend to show. More
+# massive galaxies form earlier and their star formation declines on a shorter timescale. The
+# metallicity follows a mass-metallicity relation, and the gas-phase metallicity uses the same
+# relation, so that the emission-line ratios vary across the population.
 
 # %%
 N_T = 96
+Z_SUN_MASS_FRAC = 10**LOG10_ZSUN  # solar metal mass fraction, the model's log10(Z/Zsun) reference
+SSFR_FLOOR = 1e-13  # [1/yr]; quenched galaxies are drawn at this floor in log sSFR
 
 
 def simulation_snapshot(n_galaxies, seed=11):
     """Stand-in for your snapshot reader: t [Gyr], SFR [Msun/yr], Z (mass fraction).
 
-    A spread of masses, formation times and decay timescales, with metallicity
-    rising as gas turns into stars. The shape of this mock is not the point.
+    Mass sets the formation time, the decay timescale and the metallicity. Massive galaxies
+    form earlier, decline faster and are more metal-rich, with scatter in each relation.
     """
     rng = np.random.default_rng(seed)
     log_mass = rng.uniform(8.5, 11.5, n_galaxies)
-    t_form = rng.uniform(0.3, 4.0, n_galaxies)
-    tau = 10 ** rng.uniform(-0.3, 0.95, n_galaxies)
+    x = (log_mass - 8.5) / 3.0  # 0 at the low-mass edge, 1 at the high-mass edge
+    t_form = np.clip(3.5 - 1.5 * x + rng.normal(0.0, 0.4, n_galaxies), 0.3, 4.0)
+    tau = 10 ** (1.3 - 1.1 * x + rng.normal(0.0, 0.15, n_galaxies))  # [Gyr]
 
     t_gyr = np.linspace(0.05, T_OBS, N_T)
     since = np.clip(t_gyr[None, :] - t_form[:, None], 0.0, None)
@@ -147,8 +158,24 @@ def simulation_snapshot(n_galaxies, seed=11):
     sfr *= (10**log_mass / (sfr * dt_yr[None, :]).sum(axis=1))[:, None]
 
     formed_fraction = np.cumsum(sfr * dt_yr[None, :], axis=1) / (10**log_mass)[:, None]
-    met = 0.02 * np.log(1.0 / (1.0 - 0.7 * formed_fraction))
+    log_z_final = np.clip(0.35 * (log_mass - 10.5) + rng.normal(0.0, 0.1, n_galaxies), -1.2, 0.3)
+    z_final = Z_SUN_MASS_FRAC * 10**log_z_final
+    met = z_final[:, None] * np.sqrt(np.clip(formed_fraction, 1e-6, 1.0))
     return dict(t_gyr=t_gyr, sfr=sfr, met=met, log_mass=log_mass)
+
+
+def history_columns(sfr_t, met_t, t_gyr):
+    """Table columns for the vectorized forward pass, one row per galaxy.
+
+    The keys are the model's own history parameters. Metallicity enters as log10(Z/Z_sun),
+    the convention the table parameter uses.
+    """
+    n = sfr_t.shape[0]
+    return {
+        "sfh_t_gyr": np.tile(t_gyr, (n, 1)),
+        "sfh_sfr": sfr_t,
+        "met_history": np.log10(met_t) - LOG10_ZSUN,
+    }
 
 
 snap = simulation_snapshot(500)
@@ -202,17 +229,28 @@ print(
 )
 
 # %% [markdown]
-# The mass round-trips to a few thousandths of a dex: two different quadratures
+# The mass round-trips to the precision printed above: two different quadratures
 # of the same table, not a disagreement about what the table says.
 #
-# <!-- docs-voice: criterion -->
-# The sanity check worth doing on any mock: emission lines must track the recent
-# star formation that powers them.
+# The sanity check worth doing on any mock: emission lines should follow the recent
+# star formation that powers them. The right panel shows the H$\alpha$ flux from the baked-in
+# grid against the 100 Myr SFR, with the Kennicutt (1998) calibration drawn as a dashed line.
+# The calibration assumes a Salpeter IMF, while the mock uses Chabrier, and the observed line
+# also carries dust attenuation. This page does not separate those two effects, so the points
+# are compared with the line as a guide, not as a calibration test.
 
 # %%
-fig, axes = plt.subplots(1, 3, figsize=(13, 3.6))
+SFR_PER_HA_LUM = 7.9e-42  # Kennicutt (1998): SFR [Msun/yr] = 7.9e-42 L(Halpha) [erg/s]
+d_l_cm = float(luminosity_distance(Z_OBS))
+sfr_axis = np.geomspace(
+    props["sfr_100myr"][props["sfr_100myr"] > 0].min(), props["sfr_100myr"].max(), 100
+)
+ha_kennicutt = sfr_axis / SFR_PER_HA_LUM / (4 * np.pi * d_l_cm**2)  # flux [erg/s/cm^2]
 
-axes[0].plot(snap["t_gyr"], snap["sfr"][np.argsort(snap["log_mass"])[::25]].T, lw=1)
+fig, axes = plt.subplots(1, 3, figsize=(FIG_W_WIDE, 3.8))
+
+_order = np.argsort(snap["log_mass"])[::25]
+axes[0].plot(snap["t_gyr"], snap["sfr"][_order].T, lw=1)
 axes[0].set(
     xlabel="cosmic time [Gyr]",
     ylabel=r"SFR [M$_\odot$/yr]",
@@ -221,8 +259,8 @@ axes[0].set(
     title="input: SFH",
 )
 
-axes[1].plot(snap["t_gyr"], met[np.argsort(snap["log_mass"])[::25]].T, lw=1)
-axes[1].axhline(0.0142, color="0.3", ls=":", lw=1)
+axes[1].plot(snap["t_gyr"], met[_order].T, lw=1)
+axes[1].axhline(Z_SUN_MASS_FRAC, color="0.3", ls=":", lw=1)
 axes[1].set(
     xlabel="cosmic time [Gyr]",
     ylabel="$Z$ (mass fraction)",
@@ -237,149 +275,216 @@ sc = axes[2].scatter(
     alpha=0.7,
     lw=0,
     c=snap["log_mass"],
-    cmap="viridis",
+    cmap="plasma",
 )
+axes[2].plot(sfr_axis, ha_kennicutt, color=C_TRUTH, lw=1.2, ls="--",
+             label="Kennicutt (1998)")
 axes[2].set(
     xscale="log",
     yscale="log",
+    xlim=(sfr_axis[0], sfr_axis[-1]),
     xlabel=r"SFR$_{100\,\rm Myr}$ [M$_\odot$/yr]",
     ylabel=r"H$\alpha$ flux [erg/s/cm$^2$]",
     title=r"output: H$\alpha$ tracks SFR",
 )
-fig.colorbar(sc, ax=axes[2], label=r"log M$_\star$")
+axes[2].legend(frameon=False, fontsize=8, loc="upper left")
+fig.colorbar(sc, ax=axes[2], label=r"log M$_\star$ [M$_\odot$]")
 fig.tight_layout()
 fig.savefig(FIG_DIR / "12_in_out.png", dpi=140)
 plt.show()
 
 # %% [markdown]
+# ### From histories to observables, for three galaxies
+#
+# Three galaxies picked from the population at the 90th, 50th and 5th percentiles of specific SFR.
+# The legend gives each one's log sSFR and its present-to-peak SFR ratio. The left panel shows the
+# input SFH. The right panel shows the predicted observed-frame SED from
+# the same histories, with the band fluxes that `predict_photometry` returns for the same
+# galaxy.
+
+# %%
+log_ssfr_floored = np.log10(np.maximum(props["ssfr"], SSFR_FLOOR))
+n_floored = int(np.sum(props["ssfr"] < SSFR_FLOOR))
+order_ssfr = np.argsort(log_ssfr_floored)
+n_pop = len(order_ssfr)
+# three galaxies at the 90th, 50th and 5th percentiles of sSFR, ordered high, middle, low
+EX_IDX = [int(order_ssfr[int(q * n_pop)]) for q in (0.90, 0.50, 0.05)]
+sfr_peak = snap["sfr"].max(axis=1)
+sfr_now = snap["sfr"][:, -1]
+EX_COLORS = ("#9467bd", "#ff7f0e", "#2ca02c")  # neutral qualitative trio, same in both panels
+ex_cols = history_columns(snap["sfr"], met, snap["t_gyr"])
+
+
+WAVE_OBS_AA = np.geomspace(3000.0, 11000.0, 300)
+UJY = 1e29  # erg/s/cm^2/Hz -> μJy
+
+fig, (a_h, a_s) = plt.subplots(1, 2, figsize=(FIG_W_WIDE, 4.4))
+ex_labels = ("high sSFR", "middle sSFR", "low sSFR")
+for name, i, col in zip(ex_labels, EX_IDX, EX_COLORS):
+    label = (
+        f"{name}: log sSFR = {log_ssfr_floored[i]:.1f}, "
+        f"SFR now / peak = {sfr_now[i] / sfr_peak[i]:.2f}"
+    )
+    a_h.plot(snap["t_gyr"], snap["sfr"][i], color=col, lw=1.8, label=label)
+    row = {k: v[i] for k, v in ex_cols.items()}
+    # The photometry-only model has no spectroscopy channel, so the SED comes from the forward
+    # spectrum directly. Prediction.obs_sed is refused for table histories.
+    sed = np.asarray(fwd.predict_spectrum(row, wave_obs=jnp.asarray(WAVE_OBS_AA)))
+    bands = np.asarray(fwd.predict_photometry(row))
+    a_s.plot(WAVE_OBS_AA / 1e4, sed * UJY, color=col, lw=1.4, label=name)
+    a_s.plot(LAM_EFF_UM, bands * UJY, "o", ms=5, mec="white", mew=0.5, color=col)
+a_h.set(
+    xlabel="cosmic time [Gyr]",
+    ylabel=r"SFR [M$_\odot$/yr]",
+    yscale="log",
+    title="input: SFH",
+)
+a_s.set(
+    xscale="log",
+    yscale="log",
+    xlabel=r"observed wavelength [$\mu$m]",
+    ylabel=r"$F_\nu$ [$\mu$Jy]",
+    title=f"output: SED at z = {Z_OBS}; dots are band fluxes",
+)
+readable_log(a_s)
+readable_log(a_s, axis="x")
+handles, labels = a_h.get_legend_handles_labels()
+fig.legend(handles, labels, frameon=False, fontsize=8.5, ncol=3, loc="lower center",
+           bbox_to_anchor=(0.5, -0.01))
+fig.tight_layout(rect=(0, 0.08, 1, 1))
+fig.savefig(FIG_DIR / "12_histories_to_observables.png", dpi=300, bbox_inches="tight")
+plt.show()
+
+# %% [markdown]
 # ### The population on the main sequence and in color-mass
 #
-# The same simulated population, now read as a galaxy survey would read it. Left: the
+# The same simulated population, read as a galaxy survey would read it. Left: the
 # star-forming main sequence, the relation between stellar mass and the SFR averaged over
-# the last 100 Myr, with the running median. Right: the color-mass diagram, with the
-# observed-frame SDSS $g - r$ color from the photometry above. Both panels are colored by
-# specific SFR. The snapshot here is a random stand-in, so its color distribution carries no
-# mass trend; the figure checks the pipeline. Replace the snapshot with your own histories
-# before reading any trend into it.
+# the last 100 Myr. The dashed line is the main-sequence relation of Speagle, Steinhardt, Capak
+# & Silverman (2014, ApJS 214, 15; arXiv:1405.2041), evaluated at the age of the universe at
+# this redshift. Right: the color-mass diagram, with
+# the observed-frame SDSS $g - r$ color from the photometry above. Shaded bands are the 16 to
+# 84 percent range in each stellar-mass bin, and the line is the median. Points are colored by
+# log sSFR, floored at the value printed above.
 
 # %%
 mass = props["stellar_mass"]
 sfr100 = props["sfr_100myr"]
-ssfr = props["ssfr"]
 log_m = np.log10(mass)
 mag_g = np.asarray(fnu_to_ab_mag(flux[:, BANDS.index("sdss_g")]))
 mag_r = np.asarray(fnu_to_ab_mag(flux[:, BANDS.index("sdss_r")]))
 g_minus_r = mag_g - mag_r
 
-ok_sfr = (sfr100 > 0) & (ssfr > 0) & np.isfinite(log_m)
+ok_sfr = (sfr100 > 0) & np.isfinite(log_m)
 ok_col = ok_sfr & np.isfinite(g_minus_r)
 bins = np.arange(8.5, 11.76, 0.25)
 centers = 0.5 * (bins[1:] + bins[:-1])
 
 
-def binned_median(x, y):
-    """Median of y in bins of x (bins from the enclosing cell), NaN where a bin is empty."""
+def binned_percentiles(x, y, min_count=5):
+    """16/50/84 percentiles of y in bins of x; NaN where a bin holds fewer than min_count."""
     idx = np.digitize(x, bins) - 1
-    return np.array(
-        [np.median(y[idx == i]) if np.any(idx == i) else np.nan for i in range(len(centers))]
-    )
+    out = np.full((3, len(centers)), np.nan)
+    for i in range(len(centers)):
+        sel = idx == i
+        if sel.sum() >= min_count:
+            out[:, i] = np.percentile(y[sel], [16, 50, 84])
+    return out
 
 
-fig, (a_ms, a_cm) = plt.subplots(1, 2, figsize=(11.6, 4.6))
+ms_x = np.linspace(bins[0], bins[-1], 60)
+ms_speagle = (0.84 - 0.026 * T_OBS) * ms_x - (6.51 - 0.11 * T_OBS)  # log SFR [Msun/yr]
+
+fig, (a_ms, a_cm) = plt.subplots(1, 2, figsize=(FIG_W_WIDE, 4.6))
 sc_ms = a_ms.scatter(
-    log_m[ok_sfr], np.log10(sfr100[ok_sfr]), c=np.log10(ssfr[ok_sfr]), cmap="viridis",
+    log_m[ok_sfr], np.log10(sfr100[ok_sfr]), c=log_ssfr_floored[ok_sfr], cmap="viridis",
     s=10, lw=0, alpha=0.85,
 )
-a_ms.plot(centers, binned_median(log_m[ok_sfr], np.log10(sfr100[ok_sfr])), "-", color="0.15",
-          lw=1.6, label="running median")
+ms_band = binned_percentiles(log_m[ok_sfr], np.log10(sfr100[ok_sfr]))
+a_ms.fill_between(centers, ms_band[0], ms_band[2], color=C_POST, alpha=0.25, lw=0,
+                  label="16-84% in mass bins")
+a_ms.plot(centers, ms_band[1], "-", color=C_POST, lw=1.6, label="median")
+a_ms.plot(ms_x, ms_speagle, "--", color=C_TRUTH, lw=1.2, label="Speagle+14 main sequence")
 a_ms.legend(frameon=False, fontsize=8, loc="lower right")
 a_ms.set(
-    xlabel=r"log $M_\star$  [$M_\odot$]",
-    ylabel=r"log SFR$_{100\,\rm Myr}$  [$M_\odot$/yr]",
+    xlabel=r"log $M_\star$ [M$_\odot$]",
+    ylabel=r"log SFR$_{100\,\rm Myr}$ [M$_\odot$/yr]",
     title="Star-forming main sequence",
 )
 
 sc_cm = a_cm.scatter(
-    log_m[ok_col], g_minus_r[ok_col], c=np.log10(ssfr[ok_col]), cmap="viridis", s=10, lw=0,
+    log_m[ok_col], g_minus_r[ok_col], c=log_ssfr_floored[ok_col], cmap="viridis", s=10, lw=0,
     alpha=0.85,
 )
-a_cm.plot(centers, binned_median(log_m[ok_col], g_minus_r[ok_col]), "-", color="0.15", lw=1.6,
-          label="running median")
+cm_band = binned_percentiles(log_m[ok_col], g_minus_r[ok_col])
+a_cm.fill_between(centers, cm_band[0], cm_band[2], color=C_POST, alpha=0.25, lw=0,
+                  label="16-84% in mass bins")
+a_cm.plot(centers, cm_band[1], "-", color=C_POST, lw=1.6, label="median")
 a_cm.legend(frameon=False, fontsize=8, loc="lower right")
 a_cm.set(
-    xlabel=r"log $M_\star$  [$M_\odot$]",
-    ylabel="SDSS $g - r$  [AB mag]",
+    xlabel=r"log $M_\star$ [M$_\odot$]",
+    ylabel="SDSS $g - r$ [AB mag]",
     title="Color-mass diagram",
 )
-fig.colorbar(sc_cm, ax=a_cm, label=r"log sSFR  [1/yr]")
+fig.colorbar(sc_cm, ax=a_cm, label=r"log sSFR [yr$^{-1}$]")
+fig.colorbar(sc_ms, ax=a_ms, label=r"log sSFR [yr$^{-1}$]")
 fig.suptitle(f"Simulated population at z = {Z_OBS} (N = {len(mass)})", fontsize=10)
 fig.tight_layout()
 fig.savefig(FIG_DIR / "12_sfms_colormass.png", dpi=300, bbox_inches="tight")
 plt.show()
 
+red = ok_col & (log_ssfr_floored <= -11.0)
+print(
+    f"quenched (log sSFR <= -11): {int(red.sum())} galaxies, median g - r = "
+    f"{np.median(g_minus_r[red]):.2f}"
+)
+
+
+def old_population_gr(dust_attenuation):
+    """Observed-frame g - r of a population that formed until 3 Gyr and stopped, solar metallicity."""
+    model_old = ForwardModel.build(
+        sed=SEDModel.build(
+            ssp_data=ssp,
+            observation=Observation(photometry=phot),
+            redshift=Fixed(Z_OBS),
+            sfh={"type": "table"},
+            met={"type": "table", "all_params": Fixed(DEFAULT)},
+            dust_attenuation=dust_attenuation,
+            neb={"type": "ssp", "all_params": Fixed(DEFAULT)},
+            approx=PRECOMP,
+        )
+    )
+    t_test = np.linspace(0.05, T_OBS, N_T)
+    row = {
+        "sfh_t_gyr": t_test,
+        "sfh_sfr": np.where(t_test < 3.0, 1.0, 1e-4),
+        "met_history": np.zeros(N_T),  # log10(Z/Z_sun) = 0
+    }
+    p_test = np.asarray(model_old.predict_photometry(row))
+    g_mag = fnu_to_ab_mag(p_test[BANDS.index("sdss_g")])
+    r_mag = fnu_to_ab_mag(p_test[BANDS.index("sdss_r")])
+    return float(g_mag - r_mag)
+
+
+DUST_DEFAULT = {"type": "two_component", "law": "calzetti", "all_params": Fixed(DEFAULT)}
+DUST_FREE = {
+    "type": "two_component",
+    "law": "calzetti",
+    "all_params": Fixed(DEFAULT),
+    "tau_diff": Fixed(0.0),
+    "tau_bc": Fixed(0.0),
+}
+print(f"old quenched test population, g - r: dust-free {old_population_gr(DUST_FREE):.2f}, "
+      f"default dust {old_population_gr(DUST_DEFAULT):.2f}")
+
 # %% [markdown]
-# ### Emission-line diagnostics of the population
-#
-# Two standard diagnostic diagrams built from the line fluxes the model returns. Left:
-# [N II]/H$\alpha$ against [O III]/H$\beta$ (BPT), with the Kauffmann et al. (2003) and
-# Kewley et al. (2001) demarcations. Right: [S II]/H$\alpha$ against [O III]/H$\beta$, with
-# the Kewley et al. (2001) line. Points are colored by stellar mass. Only galaxies with all
-# five lines positive are plotted. The baked-in nebular grid fixes the gas-phase metallicity
-# and ionization parameter, so the line ratios barely change across this population and the
-# points fall on one narrow stripe. These panels show that the line fluxes are wired into the
-# diagnostics. They do not describe the population yet; that needs a live nebular backend, or
-# a simulation whose gas properties vary.
-
-# %%
-ha, hb = lines["Halpha"], lines["Hbeta"]
-nii, oiii, sii = lines["NII_6584"], lines["OIII_5007"], lines["SII_6717"]
-good = (ha > 0) & (hb > 0) & (nii > 0) & (oiii > 0) & (sii > 0)
-x_nii = np.log10(nii[good] / ha[good])
-x_sii = np.log10(sii[good] / ha[good])
-y_oiii = np.log10(oiii[good] / hb[good])
-
-
-def demarcation(x, x_split, a, b, c):
-    """y = a / (x - x_split) + b, shown only for x below x_split."""
-    with np.errstate(divide="ignore", invalid="ignore"):
-        return np.where(x < x_split, a / (x - x_split) + b, np.nan)
-
-
-x_k = np.linspace(-1.6, 0.0, 400)
-x_w = np.linspace(-1.6, 0.9, 400)
-x_s = np.linspace(-1.6, 0.25, 400)
-
-fig, (a_bpt, a_sii) = plt.subplots(1, 2, figsize=(11.6, 4.8))
-sc_b = a_bpt.scatter(x_nii, y_oiii, c=log_m[good], cmap="plasma", s=12, lw=0, alpha=0.85)
-a_bpt.plot(x_k, demarcation(x_k, 0.05, 0.61, 1.3, 0), "-", color="0.15", lw=1.2,
-           label="Kauffmann+03")
-a_bpt.plot(x_w, demarcation(x_w, 0.47, 0.61, 1.19, 0), "--", color="0.15", lw=1.2,
-           label="Kewley+01")
-a_bpt.legend(frameon=False, fontsize=8, loc="lower left")
-a_bpt.set(
-    xlabel=r"log [N II]$\lambda$6584 / H$\alpha$  [dimensionless]",
-    ylabel=r"log [O III]$\lambda$5007 / H$\beta$  [dimensionless]",
-    xlim=(-1.6, 0.9),
-    ylim=(-1.2, 1.6),
-    title="BPT diagram",
-)
-
-a_sii.scatter(x_sii, y_oiii, c=log_m[good], cmap="plasma", s=12, lw=0, alpha=0.85)
-a_sii.plot(x_s, demarcation(x_s, 0.32, 0.72, 1.30, 0), "--", color="0.15", lw=1.2,
-           label="Kewley+01")
-a_sii.legend(frameon=False, fontsize=8, loc="lower left")
-a_sii.set(
-    xlabel=r"log [S II]$\lambda$6717 / H$\alpha$  [dimensionless]",
-    ylabel=r"log [O III]$\lambda$5007 / H$\beta$  [dimensionless]",
-    xlim=(-1.6, 0.6),
-    ylim=(-1.2, 1.6),
-    title="[S II] diagram",
-)
-fig.colorbar(sc_b, ax=a_sii, label=r"log $M_\star$  [$M_\odot$]")
-fig.suptitle(f"Emission-line diagnostics of the simulated population (N = {good.sum()})", fontsize=10)
-fig.tight_layout()
-fig.savefig(FIG_DIR / "12_line_diagnostics.png", dpi=300, bbox_inches="tight")
-plt.show()
+# The color-mass median rises with stellar mass, as the age and metallicity trends of the mock
+# require. The quenched galaxies (the lowest-sSFR tail printed above) form the red end of the
+# diagram. The old-population test forms stars until 3 Gyr and stops, at solar metallicity, and
+# its g - r is printed with and without the default dust. A typical SDSS red sequence at this
+# redshift sits near 0.75 to 0.8 mag. The dust-free test is already close to the quenched median,
+# so the offset comes from the stellar-population colors of this SSP grid rather than from the dust
+# prescription. This page does not recalibrate the grid against a red-sequence sample.
 
 # %% [markdown]
 # ## 4. Vectorizing it yourself
@@ -395,10 +500,11 @@ plt.show()
 #  "dust_tau_diff": (N,)}      # a per-galaxy scalar
 # ```
 #
-# Here are the columns `Catalog` builds:
+# The history keys are the model's own table parameters. They are built below from the same
+# snapshot, and the cell checks that the hand-built dict reproduces `Catalog.predict`.
 
 # %%
-columns = {k: np.asarray(v) for k, v in cat._history_columns.items()}
+columns = history_columns(snap["sfr"], met, snap["t_gyr"])
 for k, v in columns.items():
     print(f"   {k:16s} {v.shape}")
 
@@ -444,6 +550,11 @@ t0 = time.perf_counter()
 cat_k.predict(chunk_size=K)
 t_cat = (time.perf_counter() - t0) / K
 
+hand = np.asarray(f_jitvmap(batch))
+from_catalog = np.asarray(cat_k.predict(chunk_size=K))
+assert np.allclose(hand, from_catalog, rtol=1e-6, atol=0.0), "hand-built columns disagree"
+print("hand-built columns reproduce Catalog.predict (rtol 1e-6)")
+
 print(f"{'':34s}{'first call':>12s}{'ms/galaxy':>11s}{'galaxies/s':>13s}")
 for label, first, t in (
     ("(a) jit, one galaxy", first_one, t_one),
@@ -485,62 +596,34 @@ def peak_rss_gb():
     return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * _RSS_SCALE / 1024**3
 
 
-MAX_WIDTH = 1024  # deliberately modest: this notebook must not OOM its reader
-wide = simulation_snapshot(MAX_WIDTH, seed=23)
-wide_cols = {
-    "sfh_t_gyr": np.tile(wide["t_gyr"], (MAX_WIDTH, 1)),
-    "sfh_sfr": wide["sfr"],
-    "met_history": np.log10(np.maximum(wide["met"], Z_FLOOR)) + 1.848,
-}
+def scratch_mb_per_galaxy(fn, cols, k=64):
+    """Scratch memory one vmapped galaxy costs [MB], from the compiled executable.
 
-print(f"baseline peak RSS {peak_rss_gb():.2f} GB")
-print(f"{'width':>7s}{'peak GB':>10s}{'marginal MB/galaxy':>21s}{'ms/galaxy':>11s}")
-
-marginals, prev_w, prev_rss = [], 0, peak_rss_gb()
-for width in (64, 256, MAX_WIDTH):
-    sub = {k: v[:width] for k, v in wide_cols.items()}
-    jax.block_until_ready(f_jitvmap(sub))
-    t0 = time.perf_counter()
-    jax.block_until_ready(f_jitvmap(sub))
-    dt = time.perf_counter() - t0
-    now = peak_rss_gb()
-    marginal = 1024 * (now - prev_rss) / (width - prev_w)
-    if marginal > 0:
-        marginals.append(marginal)
-    print(f"{width:7d}{now:10.2f}{marginal:21.2f}{1e3 * dt / width:11.3f}")
-    prev_w, prev_rss = width, now
-
-
-# Peak RSS is a high-water mark, so a width that fits inside memory the process
-# has already claimed reports no growth at all, and on a loaded machine every
-# width can, which leaves nothing to take a slope from. Ask the compiled program
-# instead: XLA reports the scratch it will allocate, exactly, and that number
-# does not move when the machine is busy.
-def scratch_mb_per_galaxy(fn, columns, k=64):
-    """Scratch memory one vmapped galaxy costs [MB], from the executable."""
-    batch = {key: v[:k] for key, v in columns.items()}
-    exe = fn.lower(batch).compile()
+    XLA reports the scratch it will allocate, exactly. Peak RSS is a high-water mark: a width
+    that fits inside memory the process has already claimed shows no growth, so it cannot
+    give a per-galaxy slope on a loaded machine.
+    """
+    batch_k = {key: v[:k] for key, v in cols.items()}
+    exe = fn.lower(batch_k).compile()
     return exe.memory_analysis().temp_size_in_bytes / k / 1024**2
 
 
-mb_per_galaxy = scratch_mb_per_galaxy(f_jitvmap, wide_cols)
-print(f"\n  -> {mb_per_galaxy:.3f} MB/galaxy   (memory_analysis, exact)")
-if marginals:
-    print(f"     RSS-derived estimate, for comparison: {marginals[-1]:.2f} MB/galaxy")
-else:
-    print("     RSS showed no growth at any width — it all fit under memory the")
-    print("     process had already claimed. That is why the exact number wins.")
+def tile_columns(cols, n):
+    """The columns repeated to n rows. Only the shapes matter for a compile-time count."""
+    return {k: np.take(v, np.arange(n) % len(v), axis=0) for k, v in cols.items()}
+
+
+mb_per_galaxy = scratch_mb_per_galaxy(f_jitvmap, columns)
+print(f"baseline peak RSS {peak_rss_gb():.2f} GB")
+print(f"  -> {mb_per_galaxy:.3f} MB/galaxy   (memory_analysis, exact)")
 for budget in (2, 8, 32):
     print(
         f"     {budget:2d} GB of headroom  ->  batch up to ~{int(1024 * budget / mb_per_galaxy):,}"
     )
 
 # %% [markdown]
-# On this configuration a galaxy costs well under a megabyte, so a few GB holds
-# **tens of thousands** of them in a single `vmap` (for most catalogs you never
-# need to chunk at all. That is not a property of `vmap`; it is a property of
-# the *fast configuration*. Section 5 shows the same measurement on the heavy
-# one, where a galaxy costs about ten times more and the ceiling drops with it.
+# The printed ceilings are the scratch memory per galaxy turned into a batch width. Section 5
+# measures the live nebular backend, which needs far more memory per galaxy.
 #
 # **What running out looks like.** Nothing useful. The OS `SIGKILL`s the process,
 # so you get no Python traceback, no `MemoryError`, no stack (just a dead
@@ -603,7 +686,7 @@ def build_cloudy():
 
 
 BENCH_N = 128  # keep the heavy configurations small enough to be safe
-CLOUDY_N = 32  # the live backend needs ~0.2 GB per galaxy; 32 fit a laptop
+CLOUDY_N = 32  # the live backend's footprint per galaxy is large; keep the batch small
 
 t_baked = throughput(fwd, n=BENCH_N)
 
@@ -614,36 +697,25 @@ before_cloudy = peak_rss_gb()
 cloudy_model = build_cloudy()
 t_cloudy = throughput(cloudy_model, n=CLOUDY_N, gas=True)
 cloudy_mb_per_galaxy = 1024 * (peak_rss_gb() - before_cloudy) / CLOUDY_N
-del cloudy_model
-gc.collect()
 
 print(
     f"  neb='ssp'    (baked into the SSP) {1e3 * t_baked:7.3f} ms/gal {1 / t_baked:9.0f} gal/s"
-    f"   {mb_per_galaxy:6.2f} MB/gal"
+    f"   {mb_per_galaxy:6.2f} MB/gal (exact)"
 )
 print(
     f"  neb='cloudy' (live photoionization){1e3 * t_cloudy:6.3f} ms/gal {1 / t_cloudy:9.0f} gal/s"
-    f"   {cloudy_mb_per_galaxy:6.2f} MB/gal"
+    f"   {cloudy_mb_per_galaxy:6.2f} MB/gal (peak-RSS growth, approximate)"
 )
 print(
-    f"\n  baked-in is {t_cloudy / t_baked:.0f}x faster and "
-    f"{cloudy_mb_per_galaxy / mb_per_galaxy:.0f}x lighter."
+    f"\n  baked-in is {t_cloudy / t_baked:.0f}x faster; the live backend's footprint is "
+    f"{cloudy_mb_per_galaxy / mb_per_galaxy:.0f}x larger per galaxy."
 )
 
+# %%
+del cloudy_model
+gc.collect()
+
 # %% [markdown]
-# Make this choice first, and note it is a physics choice, not a tuning knob.
-# Baked-in fixes the gas-phase metallicity and ionization parameter when the
-# grid was built; a live backend makes them per-galaxy inputs and adds
-# intrinsic line luminosities. If measured line fluxes and broadband colors
-# are what you need, baked-in is both the right answer and the fast one.
-#
-# The memory column is the part people get caught by. The same choice that
-# costs you hundreds of times in speed costs you about as much in
-# *footprint*, which moves the batch ceiling by the same factor: a batch
-# width that is comfortable on the baked-in path is an OOM kill on the live
-# one. Budget the live path's chunk as its MB/gal above times the chunk
-# size; a run that exceeds free memory is killed with no traceback (exit -9).
-#
 # ### 5b. `WavePrecomp`
 #
 # The exact path integrates the SSP x filter product on the full wavelength
@@ -663,12 +735,9 @@ print(
 print(f"\n  WavePrecomp is {t_exact / t_baked:.1f}x faster.")
 
 # %% [markdown]
-# Note how the two levers interact. On the baked-in configuration `WavePrecomp`
-# is worth a large factor, because the SSP x filter integral is then most of the
-# remaining work. Put a live nebular emulator back in and the same `WavePrecomp`
-# is worth only about 2x (not because it got worse, but because the emulator
-# now dominates). **Optimize the biggest term first**, and re-measure after each
-# change rather than assuming the factors multiply.
+# Optimize the biggest term first, and re-measure after each change rather than assuming the
+# factors multiply. The nebular backend in 5a and the lookup table here are both measured on
+# the baked-in configuration.
 #
 # ### 5c. Batch width and scaling
 
@@ -677,26 +746,6 @@ SCALE_REPS = 5
 CHUNKS = (16, 32, 64, 128, 256, 512)
 N_POP = (256, 1024, 4096)
 CHUNK_FIXED = 128
-
-
-def readable_log(ax):
-    """Label every major tick of a log y axis with a plain number."""
-    ax.yaxis.set_major_locator(LogLocator(base=10, subs=(1.0, 2.0, 5.0)))
-    fmt = ScalarFormatter()
-    fmt.set_scientific(False)
-    ax.yaxis.set_major_formatter(fmt)
-    ax.yaxis.set_minor_formatter(NullFormatter())
-
-
-def machine_label():
-    """CPU model, logical core count and JAX backend, for figure captions."""
-    cpu = "unknown CPU"
-    try:
-        with open("/proc/cpuinfo") as fh:
-            cpu = next((ln.split(":", 1)[1].strip() for ln in fh if ln.startswith("model name")), cpu)
-    except OSError:
-        pass
-    return f"{cpu}, {os.cpu_count()} logical cores, JAX {jax.devices()[0].platform.upper()}"
 
 
 def population_catalog(n, seed):
@@ -712,7 +761,7 @@ def population_catalog(n, seed):
 
 
 def timed_predict(catalog_obj, chunk, n):
-    """First-call seconds (includes the compile), and median warm seconds per galaxy."""
+    """First-call seconds (compile included when the shape is new), median warm seconds per galaxy."""
     t0 = time.perf_counter()
     catalog_obj.predict(chunk_size=chunk)
     first = time.perf_counter() - t0
@@ -742,11 +791,11 @@ print()
 print(f"{'N':>8s}{'first call (s)':>16s}{'ms/galaxy':>12s}{'galaxies/s':>13s}")
 for n, first, per in pop_rows:
     print(f"{n:8d}{first:16.2f}{1e3 * per:12.3f}{1 / per:13.0f}")
+print("\nfirst call includes the compile when its batch shape is new; it is not a steady-state time.")
 
 # %%
 chunks = np.array(CHUNKS, dtype=float)
 thr_c = np.array([1 / per for _, _, per in chunk_rows])
-ms_c = 1e3 * np.array([per for _, _, per in chunk_rows])
 sat_idx = int(np.argmax(thr_c >= 0.9 * thr_c.max()))
 sat_chunk = chunks[sat_idx]
 print(
@@ -756,63 +805,85 @@ print(
 pop_n = np.array([n for n, _, _ in pop_rows], dtype=float)
 thr_p = np.array([1 / per for _, _, per in pop_rows])
 
-fig, (a_t, a_m, a_p) = plt.subplots(1, 3, figsize=(13.5, 4.6))
+fig, (a_t, a_p) = plt.subplots(1, 2, figsize=(FIG_W_WIDE, 4.4))
 
 a_t.loglog(chunks, thr_c, "o-", color=C_POST, mec="white", mew=0.9, ms=7, lw=1.6,
            label="warm median")
-a_t.loglog(chunks, thr_c[0] * chunks / chunks[0], "--", color="0.15", lw=1.0,
+a_t.loglog(chunks, thr_c[0] * chunks / chunks[0], "--", color=C_TRUTH, lw=1.0,
            label=rf"ideal, linear from K={int(chunks[0])}")
 a_t.axvline(sat_chunk, color="0.45", ls=":", lw=1.0,
             label=rf"90% of peak at K={int(sat_chunk)}")
 a_t.set_xticks(chunks)
 a_t.set_xticklabels([str(int(c)) for c in chunks])
 a_t.minorticks_off()
+a_t.set_ylim(thr_c.min() / 1.6, thr_c.max() * 1.6)  # the ideal line is clipped, not allowed to flatten the data
 a_t.set(xlabel="chunk size  [galaxies per vmap]", ylabel="throughput  [galaxies/s]",
         title="Throughput vs chunk size")
-a_t.legend(frameon=False, fontsize=8, loc="upper left")
+a_t.legend(frameon=False, fontsize=8, loc="upper right")
+readable_log(a_t)
 
-a_m.loglog(chunks, ms_c, "o-", color=C_POST, mec="white", mew=0.9, ms=7, lw=1.6,
-           label="warm median")
-a_m.loglog(chunks, ms_c[0] * chunks[0] / chunks, "--", color="0.15", lw=1.0,
-           label=rf"ideal, $\propto 1/K$ from K={int(chunks[0])}")
-a_m.set_xticks(chunks)
-a_m.set_xticklabels([str(int(c)) for c in chunks])
-a_m.minorticks_off()
-a_m.set(xlabel="chunk size  [galaxies per vmap]", ylabel="time per galaxy  [ms]",
-        title="Time per galaxy vs chunk size")
-a_m.legend(frameon=False, fontsize=8, loc="lower left")
-
-a_p.loglog(pop_n, thr_p, "o-", color=C_POST, mec="white", mew=0.9, ms=7, lw=1.6,
-           label="warm median")
-a_p.loglog(pop_n, np.full_like(pop_n, thr_p[0]), "--", color="0.15", lw=1.0,
-           label=rf"ideal, flat from N={int(pop_n[0])}")
+a_p.plot(pop_n, thr_p, "o-", color=C_POST, mec="white", mew=0.9, ms=7, lw=1.6,
+         label="warm median")
+a_p.axhline(thr_p[0], color=C_TRUTH, ls="--", lw=1.0, label=rf"flat from N={int(pop_n[0])}")
 a_p.set_xticks(pop_n)
 a_p.set_xticklabels([str(int(n)) for n in pop_n])
-a_p.minorticks_off()
+a_p.set_xlim(0, pop_n[-1] * 1.08)
+a_p.set_ylim(0, thr_p.max() * 1.3)
 a_p.set(xlabel="population size N  [galaxies]", ylabel="throughput  [galaxies/s]",
         title=f"Throughput vs population size (chunk {CHUNK_FIXED})")
 a_p.legend(frameon=False, fontsize=8, loc="lower right")
 
-for ax_log in (a_t, a_m, a_p):
-    readable_log(ax_log)
 fig.suptitle(f"Scaling of Catalog.predict ({machine_label()})", fontsize=9)
 fig.tight_layout()
 fig.savefig(FIG_DIR / "12_batch_scaling.png", dpi=300, bbox_inches="tight")
 plt.show()
 
 # %% [markdown]
-# The table above gives the measured throughput at each chunk size. The dotted line marks the
-# smallest chunk that reaches 90% of the peak, and the legend gives its value. The ideal linear
-# reference, which assumes throughput grows in proportion to the batch, sits far above the
-# measured curve: past a few tens of galaxies a larger chunk buys little on a CPU, and very
-# large chunks lose throughput. Chunking pays off most on a GPU, or on a CPU with free cores.
-#
-# The right panel holds the chunk at 128 and varies the population size. A fixed cost per call,
-# spread over more galaxies, raises throughput as N grows. Pick the chunk from a short sweep on
-# your own machine, not from the ideal line.
-#
-# Per-galaxy *work* is flat to 0.2 % from *N* = 256 to 8192 (1.301 to 1.303 MFLOP/galaxy).
-#
+# The table above gives the measured throughput at each chunk size, and the dotted line marks
+# the smallest chunk that reaches 90 percent of the peak. The dashed linear reference assumes
+# throughput grows in proportion to the batch. On this CPU the measured curve stays far below it:
+# throughput rises only modestly with the chunk size, and the largest chunks fall back. The right
+# panel holds the chunk fixed and varies the population size; on this CPU throughput does not
+# rise with N. Pick the chunk from a short sweep on your own hardware, not from the reference line.
+
+# %% [markdown]
+# The per-galaxy work does not depend on the batch width. The cell below compiles the batched
+# program at four widths, one of them never run, and reads the floating-point operation count
+# from XLA's compiled program. XLA counts each `while` body once, so this is a compile-time count
+# of the work per galaxy, not a timed measurement, and the large widths are compiled but not run.
+
+
+# %%
+def program_cost(fn, arg):
+    """FLOPs, bytes moved, and loop/fusion structure of the compiled program.
+
+    Deterministic, unlike wall clock: it does not depend on what else the
+    machine happens to be running.
+    """
+    exe = fn.lower(arg).compile()
+    c = exe.cost_analysis()
+    if isinstance(c, list):
+        c = c[0]
+    hlo = exe.as_text()
+    return {
+        "flops": c["flops"],
+        "bytes": c["bytes accessed"],
+        "while": hlo.count(" while("),
+        "fusion": hlo.count("fusion("),
+    }
+
+
+flop_rows = []
+for n_rows in (256, 1024, 4096, 8192):
+    cost = program_cost(f_jitvmap, tile_columns(columns, n_rows))
+    flop_rows.append((n_rows, cost["flops"] / n_rows / 1e6))
+print(f"{'batch width':>12s}{'MFLOP / galaxy':>17s}")
+for n_rows, mflop in flop_rows:
+    print(f"{n_rows:12d}{mflop:17.4f}")
+per_gal = np.array([m for _, m in flop_rows])
+print(f"\nspread across widths: {100 * (per_gal.max() - per_gal.min()) / per_gal.min():.2f} %")
+
+# %% [markdown]
 # ### 5d. `float32`
 #
 # The last lever is precision, and it is the one whose payoff is most often
@@ -837,30 +908,10 @@ plt.show()
 # Rebuilding then emits a `UserWarning` per table: *"Explicitly requested dtype
 # float64 ... will be truncated to float32"*. That is JAX reporting the thing you
 # just asked for, not a problem; the cell silences it so the output stays
-# readable, and checks the resulting dtype instead of trusting it.
+# readable, and checks the resulting dtype instead of trusting it. The last cell of this
+# section restores float64, so the notebook's final cells run at the default precision.
 
 # %%
-
-
-def program_cost(fn, arg):
-    """FLOPs, bytes moved, and loop/fusion structure of the compiled program.
-
-    Deterministic, unlike wall clock: it does not depend on what else the
-    machine happens to be running.
-    """
-    exe = fn.lower(arg).compile()
-    c = exe.cost_analysis()
-    if isinstance(c, list):
-        c = c[0]
-    hlo = exe.as_text()
-    return {
-        "flops": c["flops"],
-        "bytes": c["bytes accessed"],
-        "while": hlo.count(" while("),
-        "fusion": hlo.count("fusion("),
-    }
-
-
 f64_fn = jax.jit(jax.vmap(fwd.predict_photometry))
 ref64 = np.asarray(f64_fn(batch))
 c64 = program_cost(f64_fn, batch)
@@ -900,22 +951,19 @@ print(f"\n  agreement with float64: median {np.median(dmag):.0e} mag, worst {dma
 # loops, same number of fusion regions: the compiled program has the same
 # shape, it is just narrower. float32 is not buying you arithmetic here.
 #
-# **The bytes halve.** About 1.8x fewer bytes moved, and roughly 1.9x less
-# scratch memory. This workload is bandwidth-bound rather than FLOP-bound, so
-# bytes are the currency that matters: the dependable win is the
-# **batch ceiling** from section 4, not the clock. Close to twice the width
-# fits in the same RAM.
+# **The bytes drop.** The bytes moved and the scratch memory both fall by the factors in the
+# table. This workload is bandwidth-bound rather than FLOP-bound, so bytes are the currency
+# that matters: the dependable win is the **batch ceiling** from section 4, not the clock.
 #
 # **Whether that becomes speed depends on your machine.**
 #
-# Two traps, both measured rather than imagined:
+# Two traps:
 #
-# **Underflow at high redshift.** Agreement holds at ~1e-5 mag from z = 0.01 to
-# z = 3. At z = 6 the Lyman-break dropout bands are tiny (float64
-# returns 1e-49 to 1e-41 there), and float32 has no such numbers, so they come
-# back as exactly `0.0` (measured: 128 of 352 fluxes). Those bands are dark
-# either way, but `0.0` turns a color or a log into `-inf`. Above z ~ 4, stay in
-# float64 or mask the dropouts deliberately.
+# **Underflow at high redshift.** Agreement is close across the sampled redshifts. At high
+# redshift the Lyman-break dropout bands are very faint, and float64 represents their fluxes
+# far below the float32 range. float32 has no such numbers, so they come back as exactly `0.0`.
+# Those bands are dark either way, but `0.0` turns a color or a log into `-inf`. Above z ~ 4,
+# stay in float64 or mask the dropouts deliberately.
 #
 # float32's smallest subnormal is 1.4e-45, so any constant below that *is* zero
 # there, and a zero that multiplies is not a rounding error, it is a wrong
@@ -938,7 +986,12 @@ print(f"\n  agreement with float64: median {np.median(dmag):.0e} mag, worst {dma
 # than assuming the result carries over. Inference is a separate question again:
 # gradients, mass matrices and log-likelihood *differences* have their own
 # conditioning, and nothing here measures any of it.
-#
+
+# %%
+jax.config.update("jax_enable_x64", True)  # back to the default precision for the cells below
+print(f"x64 restored: {jax.config.jax_enable_x64}")
+
+# %% [markdown]
 # ## The whole thing
 #
 # ```python

@@ -25,17 +25,17 @@ The QSOgen model (Temple+2021) includes empirical UV/optical emission-line
 forest and broad Balmer continuum. The relative strength of these line
 features with respect to the continuum obeys the **Baldwin effect**:
 luminous quasars show weaker equivalent-width emission lines (the line
-flux grows sublinearly with continuum). This sweep shows the Baldwin
-effect in the QSOgen template across six decades of bolometric luminosity
-(log L_bol = 9 to 13 L_sun), revealing the Ly-alpha + C IV feature cluster
-around 1000–1600 Å and optical hydrogen Balmer lines (Hα, Hβ).
+flux grows sublinearly with continuum). The left panel shows the full
+template across three decades of bolometric luminosity (log L_bol = 10 to
+13 L_sun). The right panel divides each template by its own continuum at
+3000 Å, so the weaker lines at high luminosity are visible directly.
 
 References
 ----------
 .. [1] Temple, M. J., Hewett, P. C., & Banerji, M. 2021, MNRAS, 508, 737
    — QSOgen empirical template with Baldwin effect parametrization.
 
-.. GENERATED FROM PYTHON SOURCE LINES 19-93
+.. GENERATED FROM PYTHON SOURCE LINES 19-103
 
 
 
@@ -45,8 +45,35 @@ References
    :class: sphx-glr-single-img
 
 
+.. rst-class:: sphx-glr-script-out
+
+ .. code-block:: none
+
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
+    /tengri/src/tengri/parameters/parameters.py:1010: RecipeWarning: Composable AGN: the energy ledger does not close on the accretion power: the 'qsogen' disc is an empirical template on its own scale. The published log_L_agn_* pieces are each this recipe's own emission, and agn_ledger_closed is 0 (NAMING_CONTRACT 4c, 'Composable runner'). Choose agn_norm='conserving' with a disc and torus that are debited from agn_log_lbol for a closed ledger.
+      validate_block_recipe(
+    /tengri/src/tengri/components/stellar/component.py:4652: SFHBeforeBigBangWarning: Star formation history forms 3% of its stellar mass before the Big Bang at z=0.00 (cosmic age 13.79 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
+      w = self._csp_weights(b, params, ssp)
+    /tengri/src/tengri/parameters/parameters.py:1010: RecipeWarning: Composable AGN: the energy ledger does not close on the accretion power: the 'qsogen' disc is an empirical template on its own scale. The published log_L_agn_* pieces are each this recipe's own emission, and agn_ledger_closed is 0 (NAMING_CONTRACT 4c, 'Composable runner'). Choose agn_norm='conserving' with a disc and torus that are debited from agn_log_lbol for a closed ledger.
+      validate_block_recipe(
+    /tengri/src/tengri/components/stellar/component.py:4652: SFHBeforeBigBangWarning: Star formation history forms 3% of its stellar mass before the Big Bang at z=0.00 (cosmic age 13.79 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
+      w = self._csp_weights(b, params, ssp)
+    /tengri/src/tengri/parameters/parameters.py:1010: RecipeWarning: Composable AGN: the energy ledger does not close on the accretion power: the 'qsogen' disc is an empirical template on its own scale. The published log_L_agn_* pieces are each this recipe's own emission, and agn_ledger_closed is 0 (NAMING_CONTRACT 4c, 'Composable runner'). Choose agn_norm='conserving' with a disc and torus that are debited from agn_log_lbol for a closed ledger.
+      validate_block_recipe(
+    /tengri/src/tengri/components/stellar/component.py:4652: SFHBeforeBigBangWarning: Star formation history forms 3% of its stellar mass before the Big Bang at z=0.00 (cosmic age 13.79 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
+      w = self._csp_weights(b, params, ssp)
+    /tengri/src/tengri/parameters/parameters.py:1010: RecipeWarning: Composable AGN: the energy ledger does not close on the accretion power: the 'qsogen' disc is an empirical template on its own scale. The published log_L_agn_* pieces are each this recipe's own emission, and agn_ledger_closed is 0 (NAMING_CONTRACT 4c, 'Composable runner'). Choose agn_norm='conserving' with a disc and torus that are debited from agn_log_lbol for a closed ledger.
+      validate_block_recipe(
+    /tengri/src/tengri/components/stellar/component.py:4652: SFHBeforeBigBangWarning: Star formation history forms 3% of its stellar mass before the Big Bang at z=0.00 (cosmic age 13.79 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
+      w = self._csp_weights(b, params, ssp)
 
 
+
+
+
+
+|
 
 .. code-block:: Python
 
@@ -86,7 +113,7 @@ References
     norm = mpl.colors.Normalize(vmin=log_lbol_values.min(), vmax=log_lbol_values.max())
     cmap = plt.get_cmap("viridis")
 
-    fig, ax = plt.subplots(figsize=(6.5, 4.2))
+    curves = []
     for lbol in log_lbol_values:
         model = tengri.SEDModel.build(
             ssp,
@@ -105,25 +132,40 @@ References
         params = dict(model.spec.sample(jax.random.PRNGKey(0)))
         out = model.predict(params)
         wave = np.asarray(model.wavelengths)
-        nu_lnu = (C_AA_PER_S / wave) * np.asarray(out.rest_sed())
-        ax.loglog(wave, nu_lnu, color=cmap(norm(lbol)), lw=1.4)
+        curves.append((lbol, wave, (C_AA_PER_S / wave) * np.asarray(out.rest_sed())))
 
-    cbar = fig.colorbar(
-        mpl.cm.ScalarMappable(norm=norm, cmap=cmap),
-        ax=ax,
-        pad=0.01,
-        label=r"$\log L_{\rm bol}$ [$L_\odot$]",
-    )
+    fig, (ax, ax_norm) = plt.subplots(1, 2, figsize=(11.5, 4.4), constrained_layout=True)
+    y_top = max(np.max(nu_lnu[wave > 150.0]) for _, wave, nu_lnu in curves)
+    for lbol, wave, nu_lnu in curves:
+        color = cmap(norm(lbol))
+        ax.loglog(wave, nu_lnu, color=color, lw=1.4)
+        continuum = np.interp(3000.0, wave, nu_lnu)
+        in_band = (wave > 1000.0) & (wave < 7000.0)
+        ax_norm.plot(wave[in_band], nu_lnu[in_band] / continuum, color=color, lw=1.2)
 
     ax.set(
-        xlim=(100, 1e6),
+        xlim=(150, 1e6),
+        ylim=(y_top * 1.0e-6, y_top * 3.0),
         xlabel=r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]",
         ylabel=r"$\nu L_\nu$  [erg s$^{-1}$]",
     )
-    ax.grid(True, which="minor", alpha=0.2, linestyle=":")
-
-    fig.tight_layout()
+    ax_norm.set(
+        xlim=(1000, 7000),
+        xlabel=r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]",
+        ylabel=r"$\nu L_\nu$ / $\nu L_\nu$(3000 $\mathrm{\AA}$)",
+    )
+    cbar = fig.colorbar(
+        mpl.cm.ScalarMappable(norm=norm, cmap=cmap),
+        ax=[ax, ax_norm],
+        pad=0.01,
+        label=r"$\log L_{\rm bol}$ [$L_\odot$]",
+    )
     plt.savefig("plot_agn_qsogen_emline_sweep.png", dpi=150, bbox_inches="tight")
+
+
+.. rst-class:: sphx-glr-timing
+
+   **Total running time of the script:** (0 minutes 2.279 seconds)
 
 
 .. _sphx_glr_download_auto_examples_agn_plot_agn_qsogen_emline_sweep.py:

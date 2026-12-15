@@ -26,7 +26,7 @@ AGN accretion disk reaches thousands of km/s. The [NII] doublet is separated
 by 35.4 Å (6549.86 and 6585.28 Å vacuum), which corresponds to σ_v ≈ 1600
 km/s — above that the two lines merge into the wing of Hα.
 
-.. GENERATED FROM PYTHON SOURCE LINES 10-112
+.. GENERATED FROM PYTHON SOURCE LINES 10-116
 
 
 
@@ -40,7 +40,7 @@ km/s — above that the two lines merge into the wing of Hα.
 
  .. code-block:: none
 
-    /tengri/examples/spectroscopy/plot_velocity_offset_lines.py:75: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.090 Gyr old at redshift 0.05. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.090 Gyr (e.g. MIST) to remove the approximation.
+    /tengri/examples/spectroscopy/plot_velocity_offset_lines.py:77: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.090 Gyr old at redshift 0.05. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.090 Gyr (e.g. MIST) to remove the approximation.
       model = tengri.SEDModel(param_spec, ssp, observation=obs)
     /tengri/src/tengri/forward/sed_model.py:4188: UserWarning: 800/800 (100.0%) spectral pixels have instrument resolution narrower than SSP library 'fsps_prsc_miles_chabrier''s own LSF at z=0.05: sigma_inst^2 - sigma_lib^2 is clamped to zero there (no broadening applied) rather than raising, which under-broadens the model in that unresolvable regime (#2518). Use a coarser instrument resolution or a library with finer native resolution at these wavelengths.
       self._init_instrument(spec, observation)
@@ -76,8 +76,18 @@ km/s — above that the two lines merge into the wing of Hα.
 
     # ─── Setup ───────────────────────────────────────────────────────────
     SIGMA_GRID = np.array([50.0, 200.0, 500.0, 1500.0, 5000.0])
-    Z = 0.05  # Avoid predict_spectrum NaN at z=0
+    Z = 0.05  # Avoid NaN in the spectrum at z=0
     WAVE_OBS = jnp.linspace(6450.0 * (1 + Z), 6700.0 * (1 + Z), 800)
+
+    C_AA_PER_S = 2.998e18
+
+
+    def spectrum_flux_lambda(pred, wave_obs):
+        """Observed-frame F_lambda [erg/s/cm^2/A] from the prediction's F_nu spectrum."""
+        f_nu = np.asarray(pred.spectrum(wave_obs))
+        return f_nu * C_AA_PER_S / np.asarray(wave_obs) ** 2
+
+
     WAVE_REST = np.asarray(WAVE_OBS) / (1 + Z)
 
     # Load SSP and build model with Cue nebular component (bare-stellar SSP)
@@ -85,23 +95,15 @@ km/s — above that the two lines merge into the wing of Hα.
     spec = tengri.Spectroscopy(wave_obs=WAVE_OBS, resolution=3000.0)
     obs = tengri.Observation(spectroscopy=spec)
 
-    # ``sigma_v_kms`` is a "shared" parameter (parameters/_shared.py) with no
-    # nested-dict-grammar key of its own -- unlike redshift/met_logzsol it is
-    # reachable through neither a top-level ``SEDModel.build(...)`` kwarg nor any
-    # group's wildcard, only through the flat ``Parameters`` escape hatch. It is
-    # swept below, so it must be free: a params-dict key the spec declared Fixed
-    # is refused. Build the spec via ``parse_groups`` as ``.build()`` would
-    # internally, then free it explicitly with ``merge_observation_params`` before
-    # constructing the model. Declared bounds are capped at the parameter's own
-    # physical constraint (sigma_v_kms in [0, 2000] km/s); SIGMA_GRID's 5000 km/s
-    # point is a direct value override at predict time, not bounded by the prior.
+    # The emission-line width is ``eline_sigma_kms``; ``sigma_v_kms`` is the stellar
+    # velocity dispersion and does not touch the lines. It is swept below, so free it.
+    # SIGMA_GRID's 5000 km/s point is a value set at predict time, beyond the prior.
     param_spec = tengri.parse_groups(
         sfh={
-            "type": "dpl",
+            "type": "const",
             "all_params": tengri.Fixed(tengri.DEFAULT),
-            "alpha": 3.0,
-            "beta": 0.3,
-            "tau_gyr": 0.03,
+            "start_gyr": 0.1,  # star formation over the last 100 Myr
+            "end_gyr": 0.0,
             "log_total_mass": 8.48,
         },
         dust_attenuation={
@@ -118,24 +120,26 @@ km/s — above that the two lines merge into the wing of Hα.
             "fesc": tengri.Fixed(0.0),
         },
         redshift=tengri.Fixed(Z),
-    ).merge_observation_params(sigma_v_kms=tengri.Uniform(0.0, 2000.0))
+    ).merge_observation_params(eline_sigma_kms=tengri.Uniform(10.0, 2000.0))
     model = tengri.SEDModel(param_spec, ssp, observation=obs)
 
     baseline = dict(model.spec.sample(jax.random.PRNGKey(0)))
 
-    # ─── Sweep emission-line sigma_v ──────────────────────────────────
+    # ─── Sweep the emission-line dispersion ─────────────────────────────
     norm = mpl.colors.Normalize(vmin=SIGMA_GRID.min(), vmax=SIGMA_GRID.max())
     cmap = plt.get_cmap("viridis")
 
+    # Only the line width changes, so every curve shares one stellar continuum. Take
+    # its level at 6600-6650 Å from the narrowest model, where the lines are clear of it.
+    narrow = spectrum_flux_lambda(
+        model.predict({**baseline, "eline_sigma_kms": jnp.float64(SIGMA_GRID.min())}), WAVE_OBS
+    )
+    f_cont = np.median(narrow[(WAVE_REST >= 6600) & (WAVE_REST <= 6650)])
+
     fig, ax = plt.subplots(figsize=(7.0, 4.6))
     for sigma in SIGMA_GRID:
-        params = {**baseline, "sigma_v_kms": jnp.float64(sigma)}
-        spec_out = model.predict_spectrum(params, wave_obs=WAVE_OBS)
-        flux = np.asarray(spec_out)
-
-        # Continuum normalization at 6600 Å
-        cont_mask = (WAVE_REST >= 6600) & (WAVE_REST <= 6650)
-        f_cont = np.median(flux[cont_mask])
+        params = {**baseline, "eline_sigma_kms": jnp.float64(sigma)}
+        flux = spectrum_flux_lambda(model.predict(params), WAVE_OBS)
         ax.plot(WAVE_REST, flux / f_cont, color=cmap(norm(sigma)), lw=1.2)
 
     # Mark emission lines
@@ -152,7 +156,7 @@ km/s — above that the two lines merge into the wing of Hα.
         ylabel=r"$F_\lambda\,/\,F_{\rm cont}$ (normalized at 6600-6650 Å)",
     )
     cb = fig.colorbar(plt.cm.ScalarMappable(norm=norm, cmap=cmap), ax=ax, pad=0.01)
-    cb.set_label(r"$\sigma_v$  [km s$^{-1}$]")
+    cb.set_label(r"Line dispersion $\sigma$  [km s$^{-1}$]")
 
     fig.tight_layout()
     plt.savefig("plot_velocity_offset_lines.png", dpi=150, bbox_inches="tight")
@@ -160,7 +164,7 @@ km/s — above that the two lines merge into the wing of Hα.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 6.200 seconds)
+   **Total running time of the script:** (0 minutes 7.610 seconds)
 
 
 .. _sphx_glr_download_auto_examples_spectroscopy_plot_velocity_offset_lines.py:

@@ -27,7 +27,7 @@ distinct lines (high R). Varying R from 100 to 10000 reveals the transition
 from kinematically degenerate at R~100 (SDSS/DESI-like) to fully resolved
 at R~5000 (JWST-like).
 
-.. GENERATED FROM PYTHON SOURCE LINES 11-115
+.. GENERATED FROM PYTHON SOURCE LINES 11-122
 
 
 
@@ -37,8 +37,37 @@ at R~5000 (JWST-like).
    :class: sphx-glr-single-img
 
 
+.. rst-class:: sphx-glr-script-out
+
+ .. code-block:: none
+
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.090 Gyr old at redshift 0.05. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.090 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.090 Gyr old at redshift 0.05. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.090 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.090 Gyr old at redshift 0.05. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.090 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.090 Gyr old at redshift 0.05. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.090 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.090 Gyr old at redshift 0.05. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.090 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
+    /tengri/src/tengri/forward/sed_model.py:4188: UserWarning: 600/600 (100.0%) spectral pixels have instrument resolution narrower than SSP library 'fsps_prsc_miles_chabrier''s own LSF at z=0.05: sigma_inst^2 - sigma_lib^2 is clamped to zero there (no broadening applied) rather than raising, which under-broadens the model in that unresolvable regime (#2518). Use a coarser instrument resolution or a library with finer native resolution at these wavelengths.
+      self._init_instrument(spec, observation)
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.090 Gyr old at redshift 0.05. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.090 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
+    /tengri/src/tengri/forward/sed_model.py:4188: UserWarning: 600/600 (100.0%) spectral pixels have instrument resolution narrower than SSP library 'fsps_prsc_miles_chabrier''s own LSF at z=0.05: sigma_inst^2 - sigma_lib^2 is clamped to zero there (no broadening applied) rather than raising, which under-broadens the model in that unresolvable regime (#2518). Use a coarser instrument resolution or a library with finer native resolution at these wavelengths.
+      self._init_instrument(spec, observation)
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.090 Gyr old at redshift 0.05. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.090 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
+    /tengri/src/tengri/forward/sed_model.py:4188: UserWarning: 600/600 (100.0%) spectral pixels have instrument resolution narrower than SSP library 'fsps_prsc_miles_chabrier''s own LSF at z=0.05: sigma_inst^2 - sigma_lib^2 is clamped to zero there (no broadening applied) rather than raising, which under-broadens the model in that unresolvable regime (#2518). Use a coarser instrument resolution or a library with finer native resolution at these wavelengths.
+      self._init_instrument(spec, observation)
 
 
+
+
+
+
+|
 
 .. code-block:: Python
 
@@ -63,6 +92,15 @@ at R~5000 (JWST-like).
 
     ssp = tengri.load_ssp("fsps_prsc_miles_chabrier")
 
+    C_AA_PER_S = 2.998e18
+
+
+    def spectrum_flux_lambda(pred, wave_obs):
+        """Observed-frame F_lambda [erg/s/cm^2/A] from the prediction's F_nu spectrum."""
+        f_nu = np.asarray(pred.spectrum(wave_obs))
+        return f_nu * C_AA_PER_S / np.asarray(wave_obs) ** 2
+
+
     REDSHIFT = 0.05
 
     spec = tengri.Spectroscopy(
@@ -74,12 +112,11 @@ at R~5000 (JWST-like).
         ssp,
         observation=obs,
         sfh={
-            "type": "dpl",
+            "type": "const",
             "all_params": tengri.Fixed(tengri.DEFAULT),
-            "tau_gyr": 0.05,
             "log_total_mass": 10.0,
-            "alpha": 2.5,
-            "beta": 1.8,
+            "start_gyr": 0.1,  # star formation over the last 100 Myr
+            "end_gyr": 0.0,
         },
         dust_attenuation={
             "law": "power_law",
@@ -109,12 +146,11 @@ at R~5000 (JWST-like).
             ssp,
             observation=obs_r,
             sfh={
-                "type": "dpl",
+                "type": "const",
                 "all_params": tengri.Fixed(tengri.DEFAULT),
-                "tau_gyr": 0.05,
                 "log_total_mass": 10.0,
-                "alpha": 2.5,
-                "beta": 1.8,
+                "start_gyr": 0.1,  # star formation over the last 100 Myr
+                "end_gyr": 0.0,
             },
             dust_attenuation={
                 "law": "power_law",
@@ -127,7 +163,7 @@ at R~5000 (JWST-like).
             redshift=tengri.Fixed(REDSHIFT),
         )
 
-        flux = np.asarray(model_r.predict_spectrum(baseline, wave_obs=wave_rest * (1 + REDSHIFT)))
+        flux = spectrum_flux_lambda(model_r.predict(baseline), wave_rest * (1 + REDSHIFT))
         cont_mask = (wave_rest >= 6400.0) & (wave_rest <= 6450.0)
         f_cont = np.median(flux[cont_mask])
         ax.plot(wave_rest, flux / f_cont, color=cmap(norm(R)), lw=1.4, label=f"R = {R:.0f}")
@@ -137,7 +173,7 @@ at R~5000 (JWST-like).
     ax.axvline(6583.46, color="0.5", lw=0.5, ls=":", alpha=0.7)
 
     ax.set_xlim(6480.0, 6620.0)
-    ax.set_ylim(0.85, 1.18)
+    ax.set_ylim(0.85, 3.0)
     ax.set_xlabel(r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]")
     ax.set_ylabel(r"Normalized $F_\lambda$")
 
@@ -150,7 +186,7 @@ at R~5000 (JWST-like).
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 4.608 seconds)
+   **Total running time of the script:** (0 minutes 7.273 seconds)
 
 
 .. _sphx_glr_download_auto_examples_spectroscopy_plot_resolution_sweep.py:

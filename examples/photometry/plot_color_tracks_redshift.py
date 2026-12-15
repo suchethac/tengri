@@ -2,24 +2,19 @@
 Photometric color tracks vs redshift
 ========================================
 
-How does a galaxy's location in color–color space evolve with
-redshift? We compute SDSS ``g − r`` and ``r − z`` colors for two
-galaxy populations — a young star-forming and an old quiescent —
-across ``z = 0`` to ``3``, with arrows marking the integer redshift
-stops. This is the reference picture for photometric redshift
-classifiers and for stellar-template grids.
+How does a galaxy's location in color–color space evolve with redshift? We
+compute SDSS ``g − r`` and ``r − z`` colors for two galaxy populations, a
+young star-forming and an old quiescent one, across ``z = 0.05`` to ``2.5``.
+Markers show z = 0.1, 0.5, 1.0, 1.5 and 2.0 on each track.
 
 Useful intuition this figure makes obvious:
 
-- the 4000 Å break sweeps from the *u-g* baseline at ``z = 0``
-  into the *r-z* baseline by ``z ≳ 1.2``
-
-- the star-forming and quiescent tracks separate most at low z,
-  then converge at high z as the break leaves all visible bands
-
-- the visible-band colors alone cannot distinguish a dusty
-  z = 0.5 SF galaxy from an unobscured z = 3 LBG (the LBG dropout
-  degeneracy demonstrated in workflows/plot_workflow_photoz_degeneracy)
+- for the quiescent track, g − r rises from about 1.0 at z = 0.1 to about 1.75
+  at z = 0.5, as the 4000 Å break crosses the g band
+- the star-forming track does not move monotonically: its color-redshift path
+  loops, so a single color pair can correspond to more than one redshift
+- at z ≲ 0.5 the two populations occupy well-separated regions of this plane,
+  which is what photometric-redshift classifiers exploit
 
 """
 

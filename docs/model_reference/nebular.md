@@ -126,10 +126,7 @@ $$ (eq-oh-offset-cb19)
 
 ## DIG Mixing
 
-The `DIG` option mixes HII-region emission at ionization parameter $\log U_{\rm HII}$ with diffuse ionized gas at lower ionization $\log U_{\rm DIG} = \log U_{\rm HII} + \Delta\log U$ (default $\Delta\log U = -1$ dex): $$L_{\rm neb} = (1 - f_{\rm DIG})\, L(\log U_{\rm HII}) + f_{\rm DIG}\, L(\log U_{\rm DIG}),
-
-$$
-where $f_{\rm DIG} \in [0, 1]$ is the DIG fraction. In local galaxies, 30--60% of H$\alpha$ emission comes from diffuse gas outside HII regions (Haffner et al. 2009). Ignoring it biases ionization-parameter estimates and line-ratio diagnostics.
+The `DIG` option mixes HII-region emission at ionization parameter $\log U_{\rm HII}$ with diffuse ionized gas at lower ionization $\log U_{\rm DIG} = \log U_{\rm HII} + \Delta\log U$ (default $\Delta\log U = -1$ dex): $$L_{\rm neb} = (1 - f_{\rm DIG})\, L(\log U_{\rm HII}) + f_{\rm DIG}\, L(\log U_{\rm DIG}),$$ where $f_{\rm DIG} \in [0, 1]$ is the DIG fraction. In local galaxies, 30--60% of H$\alpha$ emission comes from diffuse gas outside HII regions (Haffner et al. 2009). Ignoring it biases ionization-parameter estimates and line-ratio diagnostics.
 
 (app-shock-details)=
 

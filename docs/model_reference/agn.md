@@ -51,7 +51,7 @@ $$ (eq-agn-mask)
 
 The `qsosed` and `relagn` disc backends follow the Kubota and Done (2018) three-zone model. The outer disc is a standard Shakura--Sunyaev disc. The warm Comptonizing zone has $kT_e \sim 0.2$ keV and $\tau \sim 10$--20. The hot corona has $kT_e \sim 100$ keV and $\tau \sim 1$. All zones share the Novikov--Thorne emissivity $T(r) = T_{\rm in}\bigl(r/r_{\rm in}\bigr)^{-3/4}\bigl[1 - \sqrt{r_{\rm in}/r}\bigr]^{1/4}$ and the radiative efficiency $\eta = 1 - \sqrt{1 - 2/(3\,r_{\rm ISCO})}$. The corona dissipates $L_{\rm diss} \approx 0.02\,L_{\rm Edd}$. Its hard X-ray photon index follows from the Beloborodov (1999) relation, $$\Gamma_{\rm hot} = \tfrac{7}{3}\left(\frac{L_{\rm diss}}{L_{\rm seed}}\right)^{\!-0.1},
 
-$$ (eq-beloborodov)
+$$ (eq-beloborodov-text)
  so $\Gamma$ steepens as the corona intercepts more seed photons, which happens as $\dot{m}$ increases. The model reproduces the qsosed reference to about 2% in the UV to soft X-ray band; the neglected reprocessing term changes $\Gamma_{\rm hot}$ by at most about 3%. The simpler disc backends have no corona and connect to X-rays through the $\alpha_{\rm ox}$ bridge ({ref}`app-xray-module`).
 
 `relagn` (Hagen and Done 2023) adds general-relativistic corrections. Its disc is sampled from a precomputed grid in $(\log M_{\rm BH}, \log\dot{m}, a_\star)$ over $a_\star \in [-0.998, +0.998]$, with the inclination entering as a $2\cos i$ projection. Its warm-Comptonization component is interpolated from a precomputed `pyNTHCOMP` grid in $(\Gamma, kT_e, kT_{\rm bb})$.
@@ -99,17 +99,13 @@ f_\nu = {} & f_\nu^{\rm disc}(\alpha_1, \alpha_2, \lambda_{\rm break})
   + f_\nu^{\rm dust}(T_{\rm bb}, A_{\rm bb}) \nonumber \\
   & + f_\nu^{\rm lines}(\eta_{\rm line})
   + f_\nu^{\rm reddening}(E(B{-}V)),
-\end{aligned}
-
-$$ where $\alpha_1$ (default $-0.349$) and $\alpha_2$ (default $+0.593$) are the blue and red power-law slopes, $\lambda_{\rm break} = 3880$ Å, $T_{\rm bb} = 1240$ K is the hot-dust temperature, $A_{\rm bb} = 3.96$ is the dust normalization at 2 $\mu$m, $\eta_{\rm line}$ scales the emission-line equivalent widths, and $E(B{-}V)$ is SMC-like reddening.
+\end{aligned}$$ where $\alpha_1$ (default $-0.349$) and $\alpha_2$ (default $+0.593$) are the blue and red power-law slopes, $\lambda_{\rm break} = 3880$ Å, $T_{\rm bb} = 1240$ K is the hot-dust temperature, $A_{\rm bb} = 3.96$ is the dust normalization at 2 $\mu$m, $\eta_{\rm line}$ scales the emission-line equivalent widths, and $E(B{-}V)$ is SMC-like reddening.
 
 (app-blr)=
 
 ## Broad-Line Region
 
-The BLR produces broad permitted lines with FWHM $\sim 1000$--$10000$ km s$^{-1}$. The model has broad Gaussian profiles at nine permitted lines (Ly$\alpha$, N V $\lambda 1240$, Si IV+O IV] $\lambda 1400$, C IV $\lambda 1549$, C III] $\lambda 1909$, Mg II $\lambda 2800$, H$\gamma$, H$\beta$, H$\alpha$). Their relative strengths are calibrated on the SDSS composite quasar spectrum (Vanden Berk et al. 2001). The total line luminosity is $$L_{\rm BLR} = \eta_{\rm BLR}\, f_{\rm cov}^{\rm BLR}\, L_{\rm disc},
-
-$$ with covering fraction $f_{\rm cov}^{\rm BLR} \sim 0.1$ and $\eta_{\rm BLR} \approx 0.08$, the fraction of intercepted continuum re-emitted as broad lines.
+The BLR produces broad permitted lines with FWHM $\sim 1000$--$10000$ km s$^{-1}$. The model has broad Gaussian profiles at nine permitted lines (Ly$\alpha$, N V $\lambda 1240$, Si IV+O IV] $\lambda 1400$, C IV $\lambda 1549$, C III] $\lambda 1909$, Mg II $\lambda 2800$, H$\gamma$, H$\beta$, H$\alpha$). Their relative strengths are calibrated on the SDSS composite quasar spectrum (Vanden Berk et al. 2001). The total line luminosity is $$L_{\rm BLR} = \eta_{\rm BLR}\, f_{\rm cov}^{\rm BLR}\, L_{\rm disc},$$ with covering fraction $f_{\rm cov}^{\rm BLR} \sim 0.1$ and $\eta_{\rm BLR} \approx 0.08$, the fraction of intercepted continuum re-emitted as broad lines.
 
 An optional Fe II pseudo-continuum adds broad features at 2200--3000 Å and 4400--5400 Å, built from Gaussians at the principal Fe II multiplet wavelengths (Tsuzuki et al. 2006; Kovačević et al. 2010). Its strength is set by the Fe II/H$\beta$ ratio (Boroson and Green 1992).
 

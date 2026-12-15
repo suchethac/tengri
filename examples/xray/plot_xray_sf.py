@@ -54,7 +54,7 @@ for sfr in sfr_values:
     ax.loglog(wave_keV, l_xrb, color=cmap(sfr_norm(sfr)), lw=1.3)
 ax.set(
     xlim=(0.1, 100.0),
-    ylim=(1.0e20, 1.0e32),
+    ylim=(1.0e21, 1.0e26),
     xlabel="Energy [keV]",
     ylabel=r"$L_\nu$  [erg s$^{-1}$ Hz$^{-1}$]",
 )

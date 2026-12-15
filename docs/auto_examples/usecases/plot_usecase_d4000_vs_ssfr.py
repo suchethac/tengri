@@ -1,33 +1,26 @@
 """
-D_n(4000) – specific SFR: the Kauffmann+2003 sequence
+D_n(4000) and specific SFR: the Kauffmann+2003 sequence
 =======================================================
 
 The Kauffmann+2003 separation of star-forming and quiescent SDSS
-galaxies plotted as a sample track: stellar-burst age varied from
-30 Myr to 11 Gyr (single-burst SSP), with each model giving a
+galaxies plotted as a sample track. Each model is an exponentially
+declining star formation history (SFR proportional to exp(-t / tau)) with
+the e-folding time tau swept from 0.2 to 10 Gyr. Each model gives one
 (``D_n(4000)``, ``sSFR``) pair.
 
-Young bursts have ``D_n(4000) ≲ 1.2`` and ``log sSFR ≳ −9`` (active
-star formation, weak break). Old populations climb to
-``D_n(4000) ≈ 1.9`` and ``log sSFR ≲ −12`` (quenched, deep break).
-The Kauffmann+2003 green-valley cut at ``D_n(4000) ≈ 1.5`` is the
-horizontal divider.
+Short timescales quench early: the population is old, has a deep 4000 Å
+break, and a low specific SFR. Long timescales keep forming stars: the break
+is weak and the specific SFR is high. The Kauffmann+2003 green-valley cut at
+``D_n(4000) ≈ 1.5`` is the shaded band.
 """
 
 import os
-
-from tengri.components.stellar.sfh.registry import SFH_REGISTRY
-
-_PEAK_FRAC_LO, _PEAK_FRAC_HI = (
-    SFH_REGISTRY["tsnorm"].params["sfh_tsnorm_peak_lbt_frac"].default.bounds
-)
 
 os.environ["TF_CPP_MIN_LOG_LEVEL"] = "2"  # suppress XLA/PjRt C++ INFO+WARNING logs
 
 import warnings
 
 import jax
-import jax.numpy as jnp
 import matplotlib.pyplot as plt
 import numpy as np
 
@@ -36,8 +29,6 @@ from tengri.plot import setup_style
 
 setup_style()
 warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
-
-C_AA_PER_S = 2.998e18
 
 
 def _d4000(wave, l_nu):
@@ -50,13 +41,10 @@ ssp = tengri.load_ssp()
 model = tengri.SEDModel.build(
     ssp,
     sfh={
-        "type": "tsnorm",
+        "type": "dexp",
         "all_params": tengri.Fixed(tengri.DEFAULT),
-        "peak_lbt_frac": tengri.Uniform(_PEAK_FRAC_LO, _PEAK_FRAC_HI),
-        "width_gyr": 0.05,
+        "tau_gyr": tengri.Uniform(0.2, 10.0),
         "log_total_mass": 10.0,
-        "skew": 0.0,
-        "trunc": 13.0,
     },
     dust_attenuation={
         "law": "power_law",
@@ -68,31 +56,28 @@ model = tengri.SEDModel.build(
     redshift=tengri.Fixed(0.05),
 )
 baseline = dict(model.spec.sample(jax.random.PRNGKey(0)))
-AGE_Z = float(tengri.cosmology.age_at_z(0.05))  # Gyr
 
-ages = np.geomspace(0.03, 11.0, 28)
-d4000 = np.empty_like(ages)
-ssfr = np.empty_like(ages)
+tau_grid = np.geomspace(0.2, 10.0, 24)
+d4000 = np.empty_like(tau_grid)
+ssfr = np.empty_like(tau_grid)
 
-for i, age in enumerate(ages):
-    p = {**baseline, "sfh_tsnorm_peak_lbt_frac": jnp.float64(age / AGE_Z)}
+for i, tau in enumerate(tau_grid):
+    p = {**baseline, "sfh_dexp_tau_gyr": float(tau)}
     out = model.predict(p)
-    wave = np.asarray(model.wavelengths)
-    l_nu = np.asarray(out.rest_sed())
-    d4000[i] = _d4000(wave, l_nu)
+    d4000[i] = _d4000(np.asarray(out.wave_rest), np.asarray(out.rest_sed()))
     sfh = model.predict_sfh(p)
     t = np.asarray(sfh["t_gyr"])
     sfr = np.asarray(sfh["sfr_mean"])
     m_star = float(np.trapezoid(sfr, t * 1e9))
-    # current sSFR: SFR at t=0 / M_star
-    sfr_now = float(sfr[0]) if sfr[0] > 0 else 1e-15
-    ssfr[i] = sfr_now / max(m_star, 1e-30)
+    # Current sSFR: SFR at t = 0 over the integrated stellar mass [yr^-1].
+    ssfr[i] = float(sfr[0]) / m_star
 
+log_ssfr = np.log10(ssfr)
 fig, ax = plt.subplots(figsize=(6.4, 5.0))
 sc = ax.scatter(
     d4000,
-    np.log10(np.maximum(ssfr, 1e-15)),
-    c=ages,
+    log_ssfr,
+    c=tau_grid,
     cmap="viridis",
     s=44,
     lw=0.4,
@@ -101,16 +86,19 @@ sc = ax.scatter(
 )
 
 ax.axvspan(1.5, 1.6, color="0.92", alpha=0.6, lw=0)
-ax.text(1.62, -8.5, "Kauffmann+2003\ngreen-valley cut", fontsize=8, color="0.4")
+ax.text(1.62, log_ssfr.max() - 0.3, "Kauffmann+2003\ngreen-valley cut", fontsize=8, color="0.4")
 
 ax.set(
     xlabel=r"$D_n(4000)$",
     ylabel=r"$\log\,\mathrm{sSFR}$  [yr$^{-1}$]",
-    xlim=(0.95, 2.05),
-    ylim=(-13.5, -8.0),
+    xlim=(d4000.min() - 0.05, d4000.max() + 0.05),
+    ylim=(log_ssfr.min() - 0.3, log_ssfr.max() + 0.3),
 )
 cb = fig.colorbar(sc, ax=ax, pad=0.01)
-cb.set_label("Stellar burst age [Gyr]")
+cb.set_label(r"e-folding time $\tau$ [Gyr]")
+cb.set_ticks([0.2, 0.5, 1.0, 2.0, 5.0, 10.0])
+cb.set_ticklabels(["0.2", "0.5", "1", "2", "5", "10"])
+cb.ax.yaxis.set_minor_locator(plt.NullLocator())
 
 fig.tight_layout()
 plt.savefig("plot_usecase_d4000_vs_ssfr.png", dpi=150, bbox_inches="tight")

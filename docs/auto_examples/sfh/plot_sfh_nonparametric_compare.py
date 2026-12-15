@@ -15,7 +15,7 @@ Three forms overlaid at their default priors:
 - ``dense_basis``: Iyer+2019 GP-regularized cumulative SFH
 
 All three are drawn 24 times from their priors and shown as light
-trajectories; the parametric ``dpl`` is overlaid as a thick black
+trajectories; the parametric ``dpl`` is overlaid as a dashed black
 reference. The dispersion of each family is the visual prior — wide
 clouds mean the form is permissive, narrow clouds mean the form is
 restrictive.
