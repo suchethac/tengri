@@ -14,9 +14,19 @@ If tengri appears in a publication, cite the methods paper (in preparation) and 
 }
 ```
 
-The bibliographic entry for the methods paper is on this page. See
-[CITATION.bib](https://github.com/suchethac/tengri/blob/main/CITATION.bib),
-or call `tengri.paper_citation()`.
+Three papers describe tengri. They are in preparation, and their citation keys
+are stable now:
+
+- **Paper I**: Cooray (2026), framework and mock recovery. Registry key
+  `tengri`, BibTeX key `Cooray_2026`.
+- **Paper II**: Cooray (2026), stochastic SFHs with IFT correlated-field
+  priors and hierarchical population inference through geoVI. Registry key
+  `tengri_paper2`, BibTeX key `Cooray_2026a`.
+- **Paper III**: Cooray (2026), application to deep JWST surveys.
+  Registry key `tengri_paper3`, BibTeX key `Cooray_2026b`.
+
+See [CITATION.bib](https://github.com/suchethac/tengri/blob/main/CITATION.bib)
+for the entries, or call `tengri.paper_citation()`.
 
 ## Acknowledgements
 
