@@ -66,8 +66,8 @@ for met in met_logzsol:
             redshift=tengri.Fixed(0.0),
         )
         params = dict(model.spec.sample(jax.random.PRNGKey(0)))
-        # pred.lines.halpha is Lsun (#1206, breaking, no alias); the Murphy+2011
-        # calibration above is erg/s, so convert before applying it.
+        # pred.lines.halpha is in Lsun; the Murphy+2011 calibration above is in
+        # erg/s, so convert before applying it.
         l_halpha_erg_s = float(model.predict(params).lines.halpha) * L_SUN
         sfr_inferred.append(murphy_const * l_halpha_erg_s)
         ages_valid.append(age_myr)

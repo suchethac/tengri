@@ -35,7 +35,7 @@ for each a-C(:H) grain composition (``qhac``), from the CIGALE THEMIS database
 template exactly (``scripts/build_themis_alpha_axis.py``). This sweeps alpha at
 fixed grain composition and radiation-field minimum.
 
-.. GENERATED FROM PYTHON SOURCE LINES 19-88
+.. GENERATED FROM PYTHON SOURCE LINES 19-87
 
 
 
@@ -85,10 +85,9 @@ fixed grain composition and radiation-field minimum.
             "type": "themis",
             "all_params": tengri.Fixed(tengri.DEFAULT),
             "dust_gamma_dl": 0.1,
-            # ``dust_alpha`` is swept below (#2296: a params-dict key the spec
-            # declared Fixed is refused), so it must be free; [1.0, 3.0] is the
-            # full physical/grid extent (narrower bounds clip silently), and
-            # exactly covers the sweep.
+            # ``dust_alpha`` is swept below, so it must be free: a params-dict key the
+            # spec declared Fixed is refused. [1.0, 3.0] is the full physical/grid
+            # extent (narrower bounds clip silently), and exactly covers the sweep.
             "alpha": tengri.Uniform(1.0, 3.0),
         },
         redshift=tengri.Fixed(0.05),
@@ -123,7 +122,7 @@ fixed grain composition and radiation-field minimum.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 8.018 seconds)
+   **Total running time of the script:** (0 minutes 6.495 seconds)
 
 
 .. _sphx_glr_download_auto_examples_dust_emission_plot_themis_alpha_sweep.py:

@@ -367,6 +367,121 @@ fig_corner.savefig(FIG_DIR / "05_corner.png", dpi=200, bbox_inches="tight")
 plt.show()
 
 # %% [markdown]
+# ## Star-formation history
+#
+# The posterior star-formation rate against lookback time: median, 68% and 95% bands from 200 posterior draws, with the true history dashed. The bands widen where the photometry constrains the history least, typically the oldest epochs and the last few hundred megayears. Read the band against the dashed truth to see which part of the history is recovered and which part is left to the prior.
+
+# %%
+truth_free = {k: truth[k] for k in sed_model.spec.free_params}
+sfh_list = [sed_model.predict_sfh(p, grid="native") for p in draw_dicts(N_DRAWS)]
+t_sfh = np.asarray(sfh_list[0]["t_gyr"])
+sfr_post = np.stack([np.asarray(s["sfr_full"]) for s in sfh_list])
+sfr_q = np.percentile(sfr_post, [2.5, 16, 50, 84, 97.5], axis=0)
+sfr_true = np.asarray(sed_model.predict_sfh(truth_free, grid="native")["sfr_full"])
+in68 = np.mean((sfr_true >= sfr_q[1]) & (sfr_true <= sfr_q[3]))
+in95 = np.mean((sfr_true >= sfr_q[0]) & (sfr_true <= sfr_q[4]))
+print(f"true SFH inside the 68% band at {100 * in68:.0f}% of lookback times, 95% band at {100 * in95:.0f}%")
+
+fig_sfh, ax_s = plt.subplots(figsize=(8.0, 4.6))
+ax_s.fill_between(t_sfh, sfr_q[0], sfr_q[4], color=C_POST, alpha=0.15, lw=0, label="posterior 95%")
+ax_s.fill_between(t_sfh, sfr_q[1], sfr_q[3], color=C_POST, alpha=0.35, lw=0, label="posterior 68%")
+ax_s.plot(t_sfh, sfr_q[2], color=C_POST, lw=1.6, label="posterior median")
+ax_s.plot(t_sfh, sfr_true, color=C_TRUTH, lw=1.3, ls="--", label="truth")
+ax_s.set_xlim(t_sfh.max(), 0.0)
+ax_s.set_ylim(0.0, 1.1 * float(sfr_q[4].max()))
+ax_s.set_xlabel(r"lookback time  [Gyr]")
+ax_s.set_ylabel(r"SFR  [$M_\odot\,\mathrm{yr}^{-1}$]")
+ax_s.legend(frameon=False, fontsize=9, loc="upper left")
+ax_s.set_title("Posterior star-formation history", fontsize=11)
+fig_sfh.savefig(FIG_DIR / "05_sfh_posterior.png", dpi=200, bbox_inches="tight")
+plt.show()
+
+# %% [markdown]
+# ## Derived quantities
+#
+# Stellar mass, 100 Myr SFR, specific SFR and mass-weighted age, each as the distribution of the 200 posterior draws (the histograms show the central 96% of them, plus the truth). The dashed line is the truth and the shaded band is the central 68%. A truth outside the band is a calibration signal to check, and the panel titles report whether the truth falls inside the 68% and 95% intervals.
+
+# %%
+mwa_draws = [float(sed_model.predict(p).properties["mass_weighted_age_gyr"]) for p in draw_dicts(N_DRAWS)]
+derived_draws = {
+    "stellar_mass": np.asarray(dsamples["stellar_mass"]),
+    "sfr_100myr": np.asarray(dsamples["sfr_100myr"]),
+    "ssfr": np.asarray(dsamples["ssfr"]),
+    "mass_weighted_age_gyr": np.asarray(mwa_draws),
+}
+DERIVED_PANELS = (
+    ("stellar_mass", r"$\log_{10}\,M_\star$  [$M_\odot$]", True),
+    ("sfr_100myr", r"$\log_{10}\,\mathrm{SFR}_{100\,\mathrm{Myr}}$  [$M_\odot\,\mathrm{yr}^{-1}$]", True),
+    ("ssfr", r"$\log_{10}\,\mathrm{sSFR}$  [yr$^{-1}$]", True),
+    ("mass_weighted_age_gyr", "mass-weighted age  [Gyr]", False),
+)
+fig_d, axes_d = plt.subplots(2, 2, figsize=(8.6, 6.4))
+print(f"{'quantity':<24}{'truth':>12}{'in 68%':>8}{'in 95%':>8}")
+for i, (ax_d, (name, xlabel, log_scale)) in enumerate(zip(axes_d.ravel(), DERIVED_PANELS)):
+    vals = derived_draws[name]
+    ok = np.isfinite(vals) & (vals > 0) if log_scale else np.isfinite(vals)
+    x = np.log10(vals[ok]) if log_scale else vals[ok]
+    tv = float(truth_derived[name])
+    x_t = np.log10(tv) if log_scale else tv
+    lo68, med, hi68 = np.percentile(x, [16, 50, 84])
+    lo95, hi95 = np.percentile(x, [2.5, 97.5])
+    in68_d, in95_d = lo68 <= x_t <= hi68, lo95 <= x_t <= hi95
+    print(f"{name:<24}{tv:>12.3e}{'yes' if in68_d else 'no':>8}{'yes' if in95_d else 'no':>8}")
+    lo_show, hi_show = np.percentile(x, [2, 98])
+    rng_show = (min(lo_show, x_t), max(hi_show, x_t))
+    x_show = x[(x >= rng_show[0]) & (x <= rng_show[1])]
+    ax_d.hist(x_show, bins=30, range=rng_show, color=C_POST, alpha=0.55, density=True,
+              label="posterior draws")
+    ax_d.axvspan(lo68, hi68, color=C_POST, alpha=0.12, lw=0)
+    ax_d.axvline(med, color=C_POST, lw=1.4, label="posterior median")
+    ax_d.axvline(x_t, color=C_TRUTH, ls="--", lw=1.4, label="truth")
+    ax_d.set_xlabel(xlabel)
+    ax_d.set_yticks([])
+    ax_d.set_title(
+        f"truth in 68%: {'yes' if in68_d else 'no'},  in 95%: {'yes' if in95_d else 'no'}",
+        fontsize=9,
+    )
+    if i == 0:
+        ax_d.legend(frameon=False, fontsize=8, loc="upper left")
+fig_d.tight_layout()
+fig_d.savefig(FIG_DIR / "05_derived_recovery.png", dpi=200, bbox_inches="tight")
+plt.show()
+
+# %% [markdown]
+# ## Residuals by band
+#
+# The normalized residual $(d-m)/\sigma$ in each band, bands ordered by effective wavelength. The dot is the observed flux minus the posterior-median model, in units of the photometric error. The vertical bar is the central 68% spread of the posterior-predictive model in that band, in the same units. A dot outside its bar marks a band the model does not reproduce. Several neighboring bands on the same side of zero point to a shape error in the SED, not to noise.
+
+# %%
+band_order = np.argsort(wave_eff_um)
+bands_sorted = [FILTERS[i] for i in band_order]
+m_lo, m_hi = np.percentile(phot_draws, [16, 84], axis=0)
+spread_sig = (m_hi - m_lo) / (2.0 * noise)
+r_sorted = resid[band_order]
+spread_sorted = spread_sig[band_order]
+xb = np.arange(len(band_order))
+ylim_b = max(3.0, float(np.max(np.abs(r_sorted))) + 0.5, float(np.max(spread_sorted)) + 0.5)
+
+fig_b, ax_b = plt.subplots(figsize=(9.0, 4.6))
+ax_b.axhspan(-1, 1, color="0.8", alpha=0.35, lw=0, label=r"$\pm 1\sigma$")
+ax_b.axhline(0, color="0.4", lw=0.8)
+ax_b.vlines(xb, -spread_sorted, spread_sorted, color=C_POST, lw=7, alpha=0.45,
+            label="posterior-predictive spread (68%)")
+ax_b.plot(xb, r_sorted, "o", color=C_DATA, ms=6, mec="white", mew=0.6,
+          label="(data - median model) / $\\sigma$", zorder=5)
+ax_b.set_xticks(xb)
+ax_b.set_xticklabels(bands_sorted, rotation=45, ha="right", fontsize=9)
+ax_b.set_xlabel("photometric band  (ordered by effective wavelength)")
+ax_b.set_ylabel(r"$(d-m)/\sigma$")
+ax_b.set_ylim(-ylim_b, ylim_b)
+ax_b.legend(frameon=False, fontsize=8, loc="upper left", ncol=3)
+ax_b.set_title(
+    rf"Per-band residuals   (max $|(d-m)/\sigma|$ = {np.max(np.abs(r_sorted)):.2f})", fontsize=11
+)
+fig_b.savefig(FIG_DIR / "05_residuals_by_band.png", dpi=200, bbox_inches="tight")
+plt.show()
+
+# %% [markdown]
 # ## Summary
 #
 # Same workflow as the quickstart, two more free parameters, and the part that

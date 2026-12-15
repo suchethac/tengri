@@ -2,9 +2,9 @@
  "params": {
   "sfh_dpl_log_total_mass": 8.444870947551594
  },
- "platform": "darwin-arm64",
- "repin_note": "#3630 keys forward_dtype (float32 compiles a different kernel)  Re-captured 2026-12-09 on the merge of #3606 with main 9c4aa97b0, twice, bit-identical: the compile signature moved for two reasons, the forward_dtype entry of the key (#3630, already in main's digest) and the line_treatment field of Observation (#3606: the observation's cache key now holds the LineTreatment, default mode off); with the line_treatment entry excluded the digest equals main's golden. No leaf, array, parameter or engagement summary moved (array_equal against main's golden).  Re-captured 2026-12-11: plain callables in the compile signature carry a digest of their code (#3608); signature only, no array or photometry moved.",
- "signature_sha256": "e9979b9adc6df34b83a20988b6c02730d3448850bdc3424b6516014912351081",
+ "platform": "linux-x86_64",
+ "repin_note": "#3630 keys forward_dtype (float32 compiles a different kernel)  Re-captured 2026-12-09 on the merge of #3606 with main 9c4aa97b0, twice, bit-identical: the compile signature moved for two reasons, the forward_dtype entry of the key (#3630, already in main's digest) and the line_treatment field of Observation (#3606: the observation's cache key now holds the LineTreatment, default mode off); with the line_treatment entry excluded the digest equals main's golden. No leaf, array, parameter or engagement summary moved (array_equal against main's golden).  Re-captured 2026-12-11: plain callables in the compile signature carry a digest of their code (#3608); signature only, no array or photometry moved.  Re-captured 2026-12-13 on Linux (linux-x86_64, jax 0.12.1 from .github/ci-constraints.txt, suchetha-fractal) at main b2efe24bf, by the owner's ruling (\"Just do Linux. No more Mac for now.\"): the capturing platform moved from darwin-arm64, so every digest and the compile signature are the Linux ones; tree paths, dtypes, shapes, the engagement summary and the sampled parameters are unchanged (compared against the darwin golden).",
+ "signature_sha256": "f7417c186acf7c2038c313ab26863f023bd84bc20ca99297055f32cf12dc4e07",
  "summary": "Precompute Engagement Summary\n===========================\n\n\u2022 Energy-balance LUT: DECLINED\n  Reason: no dust attenuation component in the chain\n\u2022 Dust band response: DECLINED\n  Reason: no dust emission component configured\n\n\u2022 Observed facts:\n  components: stellar, nebular\n  dust_emission_configured: False\n  free_params: sfh_dpl_log_total_mass\n  igm_fold: declared=auto, resolved=None\n  redshift_fixed: 0.1\n  wave_precomp_enabled: True\n  ztable_enabled: False",
  "tree": [
   {
@@ -20,7 +20,7 @@
    "dtype": "float64",
    "kind": "array",
    "path": "/nebular/1",
-   "sha256": "d3e9253606015a6b243656c57f89f2e2cd15c42a3bd2deb6778ff74808afb0bb",
+   "sha256": "2026893a49c03e00328e6be5efa86caed6c17f74bdaf9a1e9a46b7d016af8a7d",
    "shape": [
     5,
     6,
@@ -107,7 +107,7 @@
    "dtype": "float64",
    "kind": "array",
    "path": "/stellar/ssp_phot_lut/ssp_phot",
-   "sha256": "f2e29e63d97e4ad18d64bcff50b53dd46d67be58b6d09271d0afb85d87347713",
+   "sha256": "f71b54e4237dc27279c0d481d307b41681234397e0c76d52bb6ff63e9d5e2c19",
    "shape": [
     3,
     25,
@@ -145,7 +145,7 @@
    "dtype": "float64",
    "kind": "array",
    "path": "/stellar/ssp_phot_lut/ssp_subband_phot",
-   "sha256": "eeec8152746088d571ce7d7297d7d04cd70c82ce8b9226bdd9c69488a849e7d1",
+   "sha256": "62dbfb0ca5f036ab6b34e1f202aa3b042b18df26203329adc6d49984a3519814",
    "shape": [
     3,
     25,
@@ -157,7 +157,7 @@
    "dtype": "float64",
    "kind": "array",
    "path": "/stellar/ssp_phot_lut/ssp_subband_waves_rest",
-   "sha256": "842e8c8f410ed5c434a84c827771d8d19201447e4fe0c6391424eda1769cae87",
+   "sha256": "31016a12f7a72a6ea6bed119aabe77c5e974f7e24ecff976c8ef8944e57d55ea",
    "shape": [
     3,
     25,
@@ -180,7 +180,7 @@
    "dtype": "float64",
    "kind": "array",
    "path": "/stellar/ssp_phot_lut/ssp_phot_nolyc",
-   "sha256": "f2e29e63d97e4ad18d64bcff50b53dd46d67be58b6d09271d0afb85d87347713",
+   "sha256": "f71b54e4237dc27279c0d481d307b41681234397e0c76d52bb6ff63e9d5e2c19",
    "shape": [
     3,
     25,
@@ -191,7 +191,7 @@
    "dtype": "float64",
    "kind": "array",
    "path": "/stellar/ssp_phot_lut/slopes/ssp_phot",
-   "sha256": "82e50efb25a62a6024c1e6845effa49f500ced85bb27d2b505298e43b68974d5",
+   "sha256": "92a4448c6212a3586334c659883681122c9fe9b6609c882e8aa67135fec8a385",
    "shape": [
     3,
     25,
@@ -229,7 +229,7 @@
    "dtype": "float64",
    "kind": "array",
    "path": "/stellar/ssp_phot_lut/slopes/ssp_subband_phot",
-   "sha256": "708260d34f8a725a3f93e7cad301eb5b31617bdbe772595f4f89fa1d51d9a6d1",
+   "sha256": "51660c7c47b0555ee519c020d30fbf7396099273919fd7b7d8e7d340147fa049",
    "shape": [
     3,
     25,
@@ -241,7 +241,7 @@
    "dtype": "float64",
    "kind": "array",
    "path": "/stellar/ssp_phot_lut/slopes/ssp_subband_waves_rest",
-   "sha256": "3dcdf3cbcbbdeea0055d8a50542812dfc82ebe34239b5d2a91c659fd30a0a39d",
+   "sha256": "f02e2a391094c14f65d788c03f92418bbb8e6066f3b99cec157ccd20c847b02b",
    "shape": [
     3,
     25,
@@ -264,7 +264,7 @@
    "dtype": "float64",
    "kind": "array",
    "path": "/stellar/ssp_phot_lut/slopes/ssp_phot_nolyc",
-   "sha256": "82e50efb25a62a6024c1e6845effa49f500ced85bb27d2b505298e43b68974d5",
+   "sha256": "92a4448c6212a3586334c659883681122c9fe9b6609c882e8aa67135fec8a385",
    "shape": [
     3,
     25,
@@ -320,7 +320,7 @@
    "dtype": "float64",
    "kind": "array",
    "path": "/nebular_band_table/5",
-   "sha256": "654062caaa7eb142b558d2ec16fd1c0eef6ceee9f0e419a5cf9d0b95a594f0a7",
+   "sha256": "cad5f325f011778bf4961ca5a6105484ecddfab9451c216f846dce5c33de2baf",
    "shape": [
     2,
     12,
@@ -333,7 +333,7 @@
    "dtype": "float64",
    "kind": "array",
    "path": "/nebular_band_table/6",
-   "sha256": "31176de553ae1d1cc7761576585db7827b14aec273bdba332619a14ecc643893",
+   "sha256": "7ce04720f4ff6786eef71f0706cbe6d50d9b03b3bbbea539095fb064ca2617c9",
    "shape": [
     12,
     5,
@@ -345,7 +345,7 @@
    "dtype": "float64",
    "kind": "array",
    "path": "/nebular_band_table/7",
-   "sha256": "c0baa62e8165e2487a015decbc01f5e8f8620f2efb78d4d313b0867348664091",
+   "sha256": "afc4410bc716110d62a691a2beda307c185c34f7a9a0873bf87cdebca105157c",
    "shape": [
     6,
     2,

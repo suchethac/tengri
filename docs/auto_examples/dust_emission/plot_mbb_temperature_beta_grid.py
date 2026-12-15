@@ -44,8 +44,8 @@ def _build(t_dust=None, beta=None):
         "tau_diff": 0.5,
         "tau_bc": 1.0,
     }
-    # ``dust_T``/``dust_beta_ir`` are overridden per grid point below (#2296:
-    # a params-dict key the spec declared Fixed is refused), so both must be
+    # ``dust_T``/``dust_beta_ir`` are overridden per grid point below. A
+    # params-dict key the spec declared Fixed is refused, so both must be
     # free; bounds pad the T_grid (20-60 K) / beta_grid (1.0-2.5) sweeps.
     dust_emission = {
         "type": "modified_blackbody",

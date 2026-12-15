@@ -55,7 +55,7 @@ logzsol = -2.6 + 2.7 * cumulative
 # lookup clips onto it silently. Simulations reach primordial metallicity at
 # early times as a matter of course, so this clip is the ordinary case — done
 # here explicitly, because from_histories refuses an off-grid history by default
-# rather than let the clamp happen out of sight (#1677).
+# rather than let the clamp happen out of sight.
 grid_lo = float(np.min(ssp.ssp_lgmet)) - LOG10_ZSUN
 grid_hi = float(np.max(ssp.ssp_lgmet)) - LOG10_ZSUN
 logzsol_clipped = np.clip(logzsol, grid_lo, grid_hi)

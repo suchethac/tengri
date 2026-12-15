@@ -448,7 +448,7 @@ base_groups_sfh = {
     "dust_attenuation": {
         "type": "two_component",
         "law": "calzetti",
-        "all_params": Fixed(DEFAULT),  # deliberately all-fixed for this demo (#1995)
+        "all_params": Fixed(DEFAULT),  # deliberately all-fixed for this demo
         "tau_bc": Fixed(0.5),
         "tau_diff": Fixed(0.3),
     },
@@ -718,7 +718,7 @@ for sfh_name, truth_sfh in sfh_families:
         "dust_attenuation": {
             "type": "two_component",
             "law": "calzetti",
-            "all_params": Fixed(DEFAULT),  # deliberately all-fixed for this figure (#1995)
+            "all_params": Fixed(DEFAULT),  # deliberately all-fixed for this figure
             "tau_bc": Fixed(0.5),
             "tau_diff": Fixed(0.3),
         },
@@ -820,7 +820,7 @@ base_groups_dust = {
     "dust_attenuation": {
         "law": "power_law",
         "type": "two_component",
-        "all_params": Fixed(DEFAULT),  # deliberately all-fixed for this demo (#1995)
+        "all_params": Fixed(DEFAULT),  # deliberately all-fixed for this demo
         "tau_bc": Fixed(0.5),
         "tau_diff": Fixed(0.3),
     },
@@ -871,7 +871,7 @@ groups_nodust = {
         "law": "calzetti",
         "all_params": Fixed(
             DEFAULT
-        ),  # dust-free comparison: everything pinned, taus at zero (#1995)
+        ),  # dust-free comparison: everything pinned, taus at zero
         "tau_bc": Fixed(0.0),
         "tau_diff": Fixed(0.0),
     },
@@ -931,7 +931,7 @@ for idx, dust_law in enumerate(dust_laws):
         "dust_attenuation": {
             "type": "two_component",
             "law": dust_law,
-            "all_params": Fixed(DEFAULT),  # deliberately all-fixed for this figure (#1995)
+            "all_params": Fixed(DEFAULT),  # deliberately all-fixed for this figure
             "tau_bc": Fixed(0.5),
             "tau_diff": Fixed(0.3),
         },
@@ -1005,7 +1005,7 @@ base_groups_emission = {
     "dust_attenuation": {
         "type": "two_component",
         "law": "calzetti",
-        "all_params": Fixed(DEFAULT),  # deliberately all-fixed for this demo (#1995)
+        "all_params": Fixed(DEFAULT),  # deliberately all-fixed for this demo
         "tau_bc": Fixed(0.5),
         "tau_diff": Fixed(0.3),
     },
@@ -1054,7 +1054,7 @@ for idx, emission in enumerate(dust_emissions):
         "dust_attenuation": {
             "type": "two_component",
             "law": "calzetti",
-            "all_params": Fixed(DEFAULT),  # deliberately all-fixed for this figure (#1995)
+            "all_params": Fixed(DEFAULT),  # deliberately all-fixed for this figure
             "tau_bc": Fixed(0.5),
             "tau_diff": Fixed(0.3),
         },
@@ -1111,7 +1111,7 @@ for emission in dust_emissions:
         "dust_attenuation": {
             "type": "two_component",
             "law": "calzetti",
-            "all_params": Fixed(DEFAULT),  # deliberately all-fixed for this figure (#1995)
+            "all_params": Fixed(DEFAULT),  # deliberately all-fixed for this figure
             "tau_bc": Fixed(0.5),
             "tau_diff": Fixed(0.3),
         },
@@ -1246,7 +1246,7 @@ groups_perf = {
     "dust_attenuation": {
         "type": "two_component",
         "law": "calzetti",
-        "all_params": Fixed(DEFAULT),  # deliberately all-fixed for this demo (#1995)
+        "all_params": Fixed(DEFAULT),  # deliberately all-fixed for this demo
         "tau_bc": FREE,
         "tau_diff": Fixed(0.3),
     },

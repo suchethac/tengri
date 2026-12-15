@@ -792,7 +792,7 @@ jobs:
             {"shard":"regression-b3","contract_part":"","paths":"","bug_half":"3","nproc":1,"timeout":120,"cache_gb":"1.1","scopes":["all"]},
             {"shard":"regression-c","contract_part":"","paths":"tests/regression/paper tests/regression/agn","bug_half":"","nproc":1,"timeout":50,"cache_gb":"0.05","scopes":["cheap","cheap-docs","all"]},
             {"shard":"regression-d","contract_part":"","paths":"tests/regression --ignore=tests/regression/synthesizer_parity --ignore=tests/regression/precision --ignore=tests/regression/bug --ignore=tests/regression/agn --ignore=tests/regression/paper","bug_half":"","nproc":1,"timeout":50,"cache_gb":"0.65","scopes":["docs","cheap-docs","all"]},
-            {"shard":"physics","contract_part":"","paths":"tests/physics","bug_half":"","nproc":2,"timeout":50,"cache_gb":"0.28","scopes":["cheap","cheap-docs","all"]}
+            {"shard":"physics","contract_part":"","paths":"tests/physics","bug_half":"","nproc":2,"timeout":120,"cache_gb":"0.28","scopes":["cheap","cheap-docs","all"]}
           ]
           JSON
           )
@@ -1385,6 +1385,9 @@ jobs:
       #     50 except components 70 (re-measured 2026-11-05: run 42071436204 was cut at 50 min at
       #     99 % with no failure; run 42036817533 took 50.5 min). The per-test `--timeout=600` below
       #     still catches a real hang, so a budget bounds total wall clock only.
+      #     physics 120 (owner, 2026-12-14: on every PR that day the shard was cut at its old
+      #     50 with no failed step and no log, ~64 min job wall clock, e.g. #3882, #3883, #3892;
+      #     re-measure from its first completed run).
       #     Re-measure from a completed run's job durations before changing one.
       matrix: ${{ fromJSON(needs.gallery-changes.outputs.shards) }}
     steps:

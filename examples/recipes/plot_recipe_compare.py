@@ -72,9 +72,9 @@ for name, recipe_fn, color in RECIPE_FNS:
     plotted += 1
 
 # Without this, a build break in every recipe renders an empty axes and the
-# gallery runner reports the example as passing -- the exact hole the runner
-# exists to close (#1145). Swallowing per-recipe is fine; swallowing all of
-# them means the figure shows nothing it claims to compare.
+# gallery runner reports the example as passing. Swallowing a failure in one
+# recipe is fine; swallowing failures in all of them means the figure shows
+# nothing it claims to compare.
 if plotted == 0:
     raise RuntimeError(
         f"none of the {len(RECIPE_FNS)} recipes built, so this comparison is "

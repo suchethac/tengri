@@ -139,12 +139,71 @@ fig.tight_layout()
 fig.savefig(FIG_DIR / "03_sfh_variants.png", dpi=300, bbox_inches="tight")
 
 # %% [markdown]
+# ### Shapes of the parametric SFH families
+#
+# Each analytic SFH family at its default parameters, normalized to its own peak SFR and drawn against lookback time on a common axis. The panels show what each family can express before any parameter is varied: rising, falling, peaked, bursty or periodic histories. The non-parametric families (continuity, Dirichlet, dense basis, GP field, post-starburst flexible bins, and tabulated) are not drawn: their shape is set by the bins or data supplied, not by a default. The `burst` and `recent` episodes are also left out, because each one is added on top of a smooth history and has no shape of its own. The `periodic` panel is spiky because its events are drawn on the model's own time grid; the spikes mark where that grid samples the periodic bursts.
+
+# %%
+SFH_FAMILIES = [
+    "dpl", "dexp", "exp", "const", "const_exp", "trunc_exp", "delayed",
+    "delayed_bq", "dpl_lookback", "lnorm", "norm", "snorm", "tsnorm",
+    "snorm_burst", "tsnorm_burst", "psb", "sfh2exp", "buat08", "periodic",
+]  # fmt: skip
+fig_sfh, axes = plt.subplots(4, 5, figsize=(12.0, 8.0), sharex=True, sharey=True)
+for ax, family in zip(axes.flat, SFH_FAMILIES):
+    m = _build_sfh(getattr(builders.sfh, family))
+    p = m.spec.sample(jax.random.PRNGKey(0))
+    s = m.predict_state(p)
+    lbt_gyr = np.asarray(s.derived["sfh_grid_lbt_yr"]) / 1e9
+    sfr = np.asarray(s.derived["sfr_history"])
+    ax.plot(lbt_gyr, sfr / sfr.max(), color="#3a76d9", lw=1.3)
+    ax.set_title(family, fontsize=9)
+    ax.tick_params(labelsize=8)
+axes.flat[-1].axis("off")
+axes[0, 0].set_xlim(13.8, 0.0)
+axes[0, 0].set_ylim(0.0, 1.05)
+fig_sfh.supxlabel("lookback time  [Gyr]")
+fig_sfh.supylabel(r"SFR / peak SFR  [dimensionless]")
+fig_sfh.tight_layout()
+fig_sfh.savefig(FIG_DIR / "03_sfh_shapes.png", dpi=300, bbox_inches="tight")
+plt.show()
+
+# %% [markdown]
 # ## Dust laws and IR templates
 #
 # Attenuation laws (Calzetti, Cardelli with MW/LMC/SMC options, Prevot SMC, Li 2008, Witt & Gordon 2000, and Conroy/Charlot–Fall variants) and infrared re-emission templates (Dale 2014, Draine–Li, THEMIS, Astrodust, BOSA, Casey 2012, and modified blackbody) all live under `tengri.components.dust`.
 
 # %%
 tengri.list_dust_laws()
+
+# %% [markdown]
+# ### Attenuation curves on one axis
+#
+# Every attenuation law in the menu, normalized to A_λ/A_V = 1 at V (5500 Å) and drawn against inverse wavelength. The laws differ most in the far-UV rise, the strength of the 2175 Å bump and the shape of the near-IR tail. The FUV (1528 Å) and V wavelengths are marked. Laws that take extra arguments (dust slope, R_V, optical depth, redshift) are drawn at their default values.
+
+# %%
+from tengri.dust import list_laws
+
+WAVE_AA = np.geomspace(1000.0, 10000.0, 400)
+V_AA, FUV_AA = 5500.0, 1528.0
+attenuation_laws = list_laws(headline=False).to_dict("fn")  # every registered law
+fig_atten, ax = plt.subplots(figsize=(9.2, 5.6), constrained_layout=True)
+colors = plt.get_cmap("turbo")(np.linspace(0.02, 0.98, len(attenuation_laws)))
+for color, (name, law) in zip(colors, attenuation_laws.items()):
+    k_wave = np.asarray(law(WAVE_AA))
+    k_v = float(np.asarray(law(np.array([V_AA])))[0])
+    ax.plot(1e4 / WAVE_AA, k_wave / k_v, color=color, lw=1.2, label=name)
+for wave_aa, text in ((FUV_AA, "FUV 1528 Å"), (V_AA, "V 5500 Å")):
+    ax.axvline(1e4 / wave_aa, color="0.4", ls=":", lw=1.0)
+    ax.text(1e4 / wave_aa, 11.0, f" {text}", rotation=90, va="top", fontsize=9, color="0.3")
+ax.set_yscale("log")
+ax.set_ylim(0.2, 12.0)
+ax.set_xlim(1.0, 10.0)
+ax.set_xlabel(r"inverse wavelength  [$\mu\mathrm{m}^{-1}$]")
+ax.set_ylabel(r"$A_\lambda / A_V$  [dimensionless]")
+ax.legend(fontsize=7.5, ncol=2, frameon=False, loc="upper left", bbox_to_anchor=(1.01, 1.0))
+fig_atten.savefig(FIG_DIR / "03_attenuation_curves.png", dpi=300, bbox_inches="tight")
+plt.show()
 
 # %%
 tengri.list_dust_emission_models()

@@ -36,7 +36,7 @@ the dust normalization both differ from that idealization.
 Reference: Calzetti et al. 2000, ApJ, 533, 682 (Balmer decrement and dust
 attenuation law).
 
-.. GENERATED FROM PYTHON SOURCE LINES 20-163
+.. GENERATED FROM PYTHON SOURCE LINES 20-161
 
 
 
@@ -46,8 +46,19 @@ attenuation law).
    :class: sphx-glr-single-img
 
 
+.. rst-class:: sphx-glr-script-out
+
+ .. code-block:: none
+
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.090 Gyr old at redshift 0.05. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.090 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
 
 
+
+
+
+
+|
 
 .. code-block:: Python
 
@@ -88,10 +99,8 @@ attenuation law).
             "law": "power_law",
             "type": "two_component",
             "all_params": tengri.Fixed(tengri.DEFAULT),
-            # Pinned directly at 0.1 (matches the constant value the sweep loop
-            # below used to re-assert every iteration; that per-iteration
-            # override is now redundant and dropped -- #2296 refuses a
-            # params-dict key the spec declared Fixed, even at its own value).
+            # Pinned directly at 0.1. The sweep loop below does not re-assert it: a
+            # params-dict key the spec declared Fixed is refused, even at its own value.
             "tau_bc": tengri.Fixed(0.1),  # Birth cloud dust fixed
             "tau_diff": tengri.Uniform(0.0, 2.0),  # Sweep diffuse dust
             "slope": tengri.Fixed(-0.7),
@@ -117,7 +126,7 @@ attenuation law).
 
     for tau_diff in tau_diff_values:
         # Only vary dust optical depth; dust_tau_bc is Fixed(0.1) in the build
-        # above, so it is correctly omitted here rather than re-asserted (#2296).
+        # above, so it is omitted here.
         params = {**baseline_params, "dust_tau_diff": np.float64(tau_diff)}
         lines = model.predict(params).lines
 
@@ -194,6 +203,11 @@ attenuation law).
 
     fig.tight_layout()
     plt.savefig("plot_usecase_balmer_decrement_av.png", dpi=150, bbox_inches="tight")
+
+
+.. rst-class:: sphx-glr-timing
+
+   **Total running time of the script:** (0 minutes 21.917 seconds)
 
 
 .. _sphx_glr_download_auto_examples_usecases_plot_usecase_balmer_decrement_av.py:

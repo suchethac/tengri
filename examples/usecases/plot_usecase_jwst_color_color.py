@@ -36,9 +36,10 @@ def _peak_frac(lo_gyr, hi_gyr, z):
 
 # Build JWST filter observation.
 #
-# There is deliberately no fallback. This used to catch and set ``obs = None``,
-# which ``SEDModel.build`` accepts -- so a filter-name change would have built
-# three models with no photometry and produced a JWST color-color diagram
+# There is deliberately no fallback. A failed filter load is not caught, and
+# ``obs = None`` is never set. ``SEDModel.build`` accepts ``obs = None``, so a
+# filter-name change would otherwise build three models with no photometry and
+# produce a JWST color-color diagram
 # with no JWST filters in it. These three bands are not incidental to the
 # example; they *are* the example, so failing to load them is fatal by
 # construction.

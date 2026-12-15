@@ -138,14 +138,14 @@ kitchen_sink = dict(
         # dale2014_cigale, not dale2014: this notebook also switches on a radio
         # block, and the plain Dale+2014 template embeds its own star-forming
         # radio synchrotron continuum out to 1.335 GHz. Running both double-counts
-        # the radio continuum (~2x between ~1.34 and ~10 GHz), which #1983 made a
+        # the radio continuum (~2x between ~1.34 and ~10 GHz), which raises a
         # ConfigError. The _cigale variant has that tail stripped, per CIGALE
         # convention — the remedy that error itself prescribes.
     },
     dust_emission={"type": "dale2014_cigale", "all_params": Fixed(DEFAULT), "alpha_dale": 2.2},
     neb={"type": "cue", "all_params": Fixed(DEFAULT)},
     agn={
-        "all_params": Fixed(DEFAULT),  # every AGN block here is deliberately fixed (#1995)
+        "all_params": Fixed(DEFAULT),  # every AGN block here is deliberately fixed
         "disc": {"type": "multicolor", "all_params": Fixed(DEFAULT), "log_lbol": 10.5},
         "torus": {
             "type": "skirtor",
@@ -457,14 +457,14 @@ money_shot = dict(
         # dale2014_cigale, not dale2014: this notebook also switches on a radio
         # block, and the plain Dale+2014 template embeds its own star-forming
         # radio synchrotron continuum out to 1.335 GHz. Running both double-counts
-        # the radio continuum (~2x between ~1.34 and ~10 GHz), which #1983 made a
+        # the radio continuum (~2x between ~1.34 and ~10 GHz), which raises a
         # ConfigError. The _cigale variant has that tail stripped, per CIGALE
         # convention — the remedy that error itself prescribes.
     },
     dust_emission={"type": "dale2014_cigale", "all_params": Fixed(DEFAULT), "alpha_dale": 2.2},
     neb={"type": "cue", "all_params": Fixed(DEFAULT)},
     agn={
-        "all_params": Fixed(DEFAULT),  # every AGN block here is deliberately fixed (#1995)
+        "all_params": Fixed(DEFAULT),  # every AGN block here is deliberately fixed
         "disc": {"type": "multicolor", "all_params": Fixed(DEFAULT), "log_lbol": 10.5},
         "torus": {
             "type": "skirtor",
@@ -600,6 +600,107 @@ ax.set_title(
 ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.14), ncol=4, frameon=False, fontsize=9)
 fig.tight_layout()
 fig.savefig(FIG_DIR / "02_anatomy_moneyshot.png", dpi=300, bbox_inches="tight")
+
+# %% [markdown]
+# ## Which component dominates where
+#
+# The stacked areas give each component's share of the summed rest-frame L_nu at every wavelength. The filter transmissions above show which bands sample each regime. The attenuated stellar continuum sets the ultraviolet through near-infrared, the dust emission takes over in the far-infrared, and the nebular continuum and lines appear in the optical and near-infrared. The X-ray component dominates below about 0.01 μm, the AGN disc takes over in the extreme ultraviolet, and the AGN adds a bump at 5 to 10 μm. The radio component dominates beyond about 1 cm. The GALEX and SDSS bands sample almost entirely stellar light, while the Herschel bands sample dust emission. The shares are computed from the component sum, which matches the total model L_nu to round-off.
+
+# %%
+from tengri.analysis.plotting import plot_filter_curves
+from tengri.components.igm.igm import igm_transmission
+
+pred_ms = ms_model.predict(ms_model.spec.sample(jax.random.PRNGKey(0)))
+comp = pred_ms.sed.components
+wave_um_ms = np.asarray(comp["wavelength"]) / 1e4
+
+STACK = [
+    ("sed_attenuated", "Stellar continuum (attenuated)", "#3a6ea5"),
+    ("sed_nebular", "Nebular (continuum + lines)", "#19b3c4"),
+    ("sed_dust_ir", "Dust emission", "#e8920c"),
+    ("sed_agn", "AGN", "#d94f4f"),
+    ("sed_radio", "Radio", "#3aa653"),
+    ("sed_xray", "X-ray", "#8a5fbf"),
+]
+parts = np.clip(np.stack([np.asarray(comp[key]) for key, _, _ in STACK]), 0.0, None)
+denom = parts.sum(axis=0)
+frac = parts / np.maximum(denom, 1e-300)
+# Only where the summed components carry a meaningful share of the peak.
+keep = denom > 1e-8 * denom.max()
+
+FILTERS_FRAC = ["galex_fuv", "sdss_r", "ukidss_k", "irac_58", "wise_w4", "herschel_250"]
+fig, (ax_f, ax) = plt.subplots(
+    2, 1, figsize=(10.5, 7.6), sharex=True, gridspec_kw=dict(height_ratios=[1, 2.6], hspace=0.06)
+)
+plot_filter_curves(FILTERS_FRAC, ax=ax_f, normalize=True, label_filters=True)
+# plot_filter_curves works in Angstrom; move its artists onto the micrometer axis below.
+for artist in ax_f.get_lines():
+    artist.set_xdata(np.asarray(artist.get_xdata()) / 1e4)
+ax_f.set_xscale("log")
+ax_f.set_xlabel("")
+ax_f.set_ylabel("transmission [norm.]")
+ax_f.set_title("Filter transmission")
+ax.stackplot(
+    wave_um_ms[keep],
+    frac[:, keep],
+    colors=[c for _, _, c in STACK],
+    labels=[lab for _, lab, _ in STACK],
+    alpha=0.85,
+    lw=0,
+)
+ax.set_xscale("log")
+ax.set_xlim(wave_um_ms[keep].min(), wave_um_ms[keep].max())
+ax.set_ylim(0, 1)
+ax.set_xlabel(r"rest-frame wavelength $\lambda$  [$\mu$m]")
+ax.set_ylabel("fraction of summed $L_\\nu$  [dimensionless]")
+ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.13), ncol=3, frameon=False, fontsize=9)
+print(
+    "max |sum(components) - total| / total:",
+    float(np.max(np.abs(denom - np.asarray(comp["sed_total"])) / np.maximum(np.asarray(comp["sed_total"]), 1e-300))),
+)
+fig.savefig(FIG_DIR / "02_anatomy_fractions.png", dpi=300, bbox_inches="tight")
+
+# %% [markdown]
+# ## The same galaxy at several redshifts
+#
+# Each curve is one galaxy observed at a different redshift, normalized to its own peak so that the shapes can be compared. The dotted line marks Lyman alpha at each redshift, and the IGM transmission below shows how the Lyman forest removes flux blueward of it. At z = 0.5 the IGM is negligible above about 0.2 μm, while at z = 6 nearly all of the flux shortward of about 0.8 μm is absorbed. A band on the blue side of Lyman alpha loses most of its flux, so the filter set determines which redshift range the bluest bands can constrain.
+
+# %%
+Z_SHOW = [0.5, 2.0, 4.0, 6.0]
+fig, (ax, ax_t) = plt.subplots(
+    2, 1, figsize=(9.5, 7.2), sharex=True, gridspec_kw=dict(height_ratios=[2.2, 1], hspace=0.07)
+)
+cmap = plt.colormaps["magma"]
+for z, col in zip(Z_SHOW, cmap(np.linspace(0.15, 0.75, len(Z_SHOW)))):
+    cfg = deepcopy(base)
+    cfg["redshift"] = Fixed(z)
+    cfg["igm"] = {"type": "inoue"}
+    m = SEDModel.build(ssp_data=ssp, observation=obs, **cfg)
+    pred = m.predict(m.spec.sample(jax.random.PRNGKey(0)))
+    w_obs = np.asarray(pred.wave_obs)  # observed-frame wavelength [Angstrom]
+    nu_lnu_obs = nu_lnu(w_obs, np.asarray(pred.obs_sed()))  # erg/s
+    trans = np.asarray(igm_transmission(w_obs, z))
+    ok = nu_lnu_obs > 1e-12 * nu_lnu_obs.max()
+    ax.plot(
+        w_obs[ok] / 1e4,
+        nu_lnu_obs[ok] / nu_lnu_obs[ok].max(),
+        color=col,
+        lw=1.3,
+        label=rf"$z={z:g}$",
+    )
+    ax_t.plot(w_obs / 1e4, trans, color=col, lw=1.3)
+    ax.axvline(1216.0 * (1.0 + z) / 1e4, color=col, ls=":", lw=0.8)
+ax.set_xscale("log")
+ax.set_yscale("log")
+ax.set_ylim(10**-4.5, 1.5)
+ax.set_ylabel(r"$\nu L_\nu$  [peak = 1]")
+ax.set_title("Observed-frame SED of one galaxy (dotted: Ly$\\alpha$ at each $z$)")
+ax.legend(frameon=False, fontsize=9, loc="lower right")
+ax_t.set_ylim(0, 1.05)
+ax_t.set_ylabel("IGM transmission")
+ax_t.set_xlabel(r"observed wavelength $\lambda_{\rm obs}$  [$\mu$m]")
+ax_t.set_xlim(0.1, 10.0)
+fig.savefig(FIG_DIR / "02_anatomy_redshift.png", dpi=300, bbox_inches="tight")
 
 # %% [markdown]
 # The next notebook, [`03_discovering_the_menu.py`](03_discovering_the_menu.py), shows how to discover every available component variant from inside Python.
