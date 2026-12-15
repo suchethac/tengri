@@ -17,10 +17,6 @@ Table {ref}`1 <tab-params>` lists all configurable parameters in tengri, groupe
 | `sfh_field_psd_sigma` | $\sigma_{\rm PS}$ | Uniform | $[0.01, 2.0]$ | dex | PSD amplitude |
 | `sfh_field_psd_tau_myr` | $\tau_{\rm PS}$ | Uniform | $[1, 1000]$ | Myr | PSD timescale |
 | `sfh_field_xi_*` | $\xi_n$ | Fixed(0) | $[-4, 4]$ | --- | Latent field (128--256 dims) |
-| *Burst component (optional)* |  |  |  |  |  |
-| `sfh_burst_frac` | $f_b$ | Uniform | $[0, 0.5]$ | --- | Burst mass fraction |
-| `sfh_burst_age_myr` | $t_b$ | Uniform | $[1, 100]$ | Myr | Burst age |
-| `sfh_burst_width_dex` | $\Delta_b$ | Uniform | $[0.1, 1.0]$ | dex | Burst width in log-age |
 | *Metallicity* |  |  |  |  |  |
 | `met_logzsol` | $\log(Z/Z_\odot)$ | Gaussian | $[-2.0, 0.2]$ | dex | Log solar metallicity |
 | *Alpha-Element Enhancement (acts only on a grid with an [α/Fe] axis)* |  |  |  |  |  |
@@ -78,16 +74,11 @@ Table {ref}`1 <tab-params>` lists all configurable parameters in tengri, groupe
 | `dust_T_cold` | $T_C$ | Uniform | $[15, 25]$ | K | Cold ISM temperature (MAGPHYS) |
 | `dust_qhac` | $q_{\rm hac}$ | Uniform | $[0, 0.4]$ | --- | Small a-C(:H) fraction (THEMIS) |
 | `dust_log_ssfr` | $\log\,\mathrm{sSFR}$ | Fixed | --- | $\log\,{\rm yr}^{-1}$ | sSFR for BOSA templates |
-| *IGM (optional extensions)* |  |  |  |  |  |
-| `igm_x_hi` | $\bar{x}_{\rm HI}$ | Uniform | $[0, 1]$ | --- | Neutral fraction (patchy) |
-| `igm_r_bubble` | $R_b$ | Uniform | $[0.1, 50]$ | pMpc | Ionized bubble radius |
 | *Chemical Evolution (optional)* |  |  |  |  |  |
 | `met_logzsol_final` | $\log(Z_f/Z_\odot)$ | Gaussian | $[-2, 0.5]$ | dex | Present-day gas metallicity |
-| `met_eta_outflow` | $\eta_{\rm out}$ | Uniform | $[0, 10]$ | --- | Mass-loading factor |
 | *Observation* |  |  |  |  |  |
 | `redshift` | $z$ | Fixed | --- | --- | Redshift |
 | `sigma_v_kms` | $\sigma_v$ | Fixed(0) | $[0, 2000]$ | km s$^{-1}$ | Stellar velocity dispersion |
-| `noise_calibration` | $f_{\rm cal}$ | Uniform | $[0, 0.1]$ | --- | Calibration noise floor |
 | `noise_dof` | $\nu$ | Fixed($\infty$) | $[2, \infty)$ | --- | Student-$t$ degrees of freedom |
 
 : Complete parameter reference for tengri. "Prior" indicates the recommended distribution type. Ranges are indicative defaults; users may adjust them via `Parameters`.

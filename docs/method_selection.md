@@ -23,7 +23,6 @@ The table below is a decision aid. When it disagrees with `list_inference_method
 | High-D (D ≳ 20), e.g. stochastic-field SFH | `mcmc_raytrace` or `vi` | Ray tracing is ensemble sampling with one gradient per step. `vi` (NIFTy geoVI) captures non-Gaussian geometry but is memory-heavy, about 20 GB at D = 6 to 7. |
 | Model comparison, calibrated reference | `nss` with `preset="fast"` | Nested sampling. Calibrated evidence with uncertainty about √(H/n_live). Use it to cross-validate models within a family. |
 | Model comparison, fast approximation | `laplace` | Point estimate plus curvature. Valid when `newton_decrement` is at or below `stationarity_tol` and no eigenvalues were clipped. Cross-check per model family. |
-| Model comparison, recommended workhorse | `hmc_is` | HMC posterior chain with importance-sampled evidence. Posterior samples and log Z in one run. Check `diagnostics["ess"]`: about 100 or more gives σ_logZ ≲ 0.1 nats, and values below about 50 are not trustworthy. |
 
 ## Tiers
 
