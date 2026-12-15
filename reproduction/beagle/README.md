@@ -126,20 +126,22 @@ tengri reads those.
 
 ## Citing
 
-Section 2.2 of the BEAGLE Terms of Use asks for the citations below. Entries 1 and 2 apply to
-every result on this page. The others apply when the page shows a result that depends on the
-named physics.
+Section 2.2 of the BEAGLE Terms of Use asks for the citations below. Entries 1 and 2 apply to every
+result on this page. The others apply when the page shows a result that depends on the named physics.
 
 1. Chevallard J., Charlot S., 2016, MNRAS 462, 1415, doi:10.1093/mnras/stw1756, arXiv:1603.03037.
+   Cite for every BEAGLE result.
 2. Bruzual G., Charlot S., 2003, MNRAS 344, 1000, doi:10.1046/j.1365-8711.2003.06897.x; the June 2016
-   update (Charlot & Bruzual, in preparation) as distributed with BEAGLE.
+   update (Charlot & Bruzual, in preparation) as distributed with BEAGLE. Cite for every BEAGLE result.
 3. Gutkin J., Charlot S., Bruzual G., 2016, MNRAS 462, 1757, doi:10.1093/mnras/stw1716,
-   arXiv:1607.06086. Cite when nebular emission from the gutkin16 models is shown.
+   arXiv:1607.06086. Cite when nebular emission from the gutkin16 models is shown (§8, §15).
 4. Calzetti D., Kinney A. L., Storchi-Bergmann T., 1994, ApJ 429, 582, doi:10.1086/174346; Calzetti D. et al.,
-   2000, ApJ 533, 682, doi:10.1086/308692. Cite each when its curve is shown.
-5. Charlot S., Fall S. M., 2000, ApJ 539, 718, doi:10.1086/309250. Cite when BEAGLE's CF00 attenuation is shown.
-6. Chevallard J., Charlot S., Wandelt B., Wild V., 2013, MNRAS 432, 2061, doi:10.1093/mnras/stt523.
-   Cite when BEAGLE's CCWW13 attenuation is shown, together with entry 5.
+   2000, ApJ 533, 682, doi:10.1086/308692. Cite Calzetti et al. (1994) when BEAGLE's `Calzetti` curve is
+   shown, and Calzetti et al. (2000) when tengri's `calzetti` curve is shown (§4, §5).
+5. Charlot S., Fall S. M., 2000, ApJ 539, 718, doi:10.1086/309250. Cite when BEAGLE's CF00 attenuation is
+   shown (§4, §5, §15).
+6. Chevallard J., Charlot S., Wandelt B., Wild V., 2013, MNRAS 432, 2061, doi:10.1093/mnras/stt523. Cite
+   when BEAGLE's CCWW13 attenuation is shown, together with entry 5 (§4).
 
 Also cited:
 
@@ -152,3 +154,19 @@ Also cited:
 13. Planck Collaboration, 2016, A&A 594, A13, doi:10.1051/0004-6361/201525830.
 14. Ferland G. J. et al., 2017, RMxAA 53, 385, arXiv:1705.10877.
 15. Osterbrock D. E., Ferland G. J., 2006, Astrophysics of Gaseous Nebulae and Active Galactic Nuclei, 2nd ed.
+
+## Validator
+
+```bash
+BEAGLE_WORKDIR=~/beagle/BEAGLE-general JAX_PLATFORMS=cpu PYTHONPATH=$PWD/src:$PWD \
+    .venv/bin/python reproduction/beagle/validate_matched_physics.py [--tol 0.02]
+```
+
+The validator needs the cache and the SSP grid, and it starts no container. For the s3 fiducial it gates
+the bands whose rest-frame pivot, the observed pivot divided by 1 + z, lies below 3500 Å: those bands
+share theoretical atmospheres, so an offset there is a physics difference. It exits 1 when one of them
+deviates by more than `--tol` (default 0.02). Redward bands are printed with a library-bracket class and
+summarized as an optical-NIR offset without failing. `--strict` gates every band at `--tol`, for runs with
+matched libraries. The s5 table is printed and does not set the exit status. It exits 2 when a
+prerequisite is missing. The validator reads `data/bc03_pdva_stelib_chabrier.h5`; fetch it with
+`tengri.download_ssp('bc03_pdva_stelib_chabrier')`.
