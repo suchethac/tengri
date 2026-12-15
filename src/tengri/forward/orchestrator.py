@@ -434,9 +434,9 @@ def validate_pipeline(components: Iterable[SEDComponent]) -> None:
 
     The five checks
     ---------------
-    1. **Duplicate output.** Two components publish the same key, unless
-       they are alternate implementations of the same role (e.g.
-       one-component vs two-component dust).
+    1. **Duplicate output.** Two components publish the same key, unless they
+       are listed in :data:`_ALTERNATE_PUBLISHERS` as alternate implementations
+       of the same role (e.g. one-component vs two-component dust).
     2. **Missing producer.** A key declared in :meth:`inputs` has no
        upstream :meth:`outputs`. The error message includes a
        ``Did you mean: ...`` suggestion when a published key is within edit

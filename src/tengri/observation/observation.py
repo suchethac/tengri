@@ -1741,8 +1741,8 @@ class Observation:
             Free multiplicative scale on the instrument resolution
             :math:`\sigma_{\rm inst}(\lambda)`, applied before the
             quadrature combination in :func:`~tengri.observation.spectrum.apply_lsf`
-            for both the stellar and instrument-only kernels. ``1.0`` (the default)
-            reproduces the un-scaled kernel. Not applied on the
+            for both the stellar and instrument-only kernels. ``1.0`` (the default) reproduces the
+            un-scaled kernel bit-for-bit. Not applied on the
             banded ``resolution_matrix`` path.
         resample_z_ref : float, optional
             Redshift at which ``Spectroscopy.resample="auto"`` compares the
@@ -2003,7 +2003,12 @@ class Observation:
           bucket that dominates the broadband.
         - **Lyman continuum, under a photoionized nebular backend** (``cue``,
           ``cloudy_grid``, ``cb19``, ``mappings``): the whole-band result is exact, and
-          the sub-band terms follow the exact path's own rule for each consumer. A real-grid
+          the sub-band terms follow the exact path's own rule for each consumer. With
+          ``fesc=1`` the result is bit-for-bit identical to no nebular component, and the
+          corrected sub-band sum matches the corrected whole band to ~1e-9 relative. On a
+          synthetic dusty fixture at K=5 the worst-band error is 0.16-0.18 % against the
+          K-node dust-quadrature floor of ~0.29 %; both converge together as K rises
+          (0.02 % and 0.008 % at K=16 and 32). A real-grid
           residual remains: the exact path cuts the Lyman continuum at the SSP wavelength
           node just below 912 Å, while this path cuts at the physical 912 Å edge.
           Measured, independent of K: z=2 GALEX NUV ~10 %, z=3 SDSS u ~5 %. The
@@ -2026,9 +2031,12 @@ class Observation:
           all, because ``two_component`` never reads ``sed_shock`` and adds the
           non-nebular remainder unattenuated. Measured on an FSPS SSP through SDSS
           *gri*: **4.5 %** at :math:`\tau_{\rm bc}`\ =1/z=0.05, **7.4 %** at
-          :math:`\tau`\ =2/z=0.05, **37.7 %** at :math:`\tau`\ =2/z=1.
-          A quadrature cannot close a disagreement about *whether*
-          a screen applies.
+          :math:`\tau`\ =2/z=0.05, **37.7 %** at :math:`\tau`\ =2/z=1, and in the
+          exact path the shock's contribution over its intrinsic value is
+          1.66e-55 whatever :math:`\tau` is, the bare cosmology factor. A
+          quadrature cannot close a factor-of-40 disagreement about *whether* a
+          screen applies. Which path is right is a physics question, so the gap
+          is bounded and stated rather than silently resolved.
         - **IGM**: ``igm_phot_factor`` band-averages :math:`T` alone,
           forming :math:`\langle S\rangle\langle T\rangle` where the flux needs
           :math:`\langle S\,T\rangle`. Across GALEX FUV at :math:`z\approx0.8`

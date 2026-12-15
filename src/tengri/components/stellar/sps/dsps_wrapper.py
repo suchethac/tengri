@@ -816,7 +816,8 @@ def load_ssp_data(
 
     **Precision**: this knob sets the dtype of the *host grid*. Under the default
     x64 config a float32 grid gives correct results: intermediates promote to
-    float64; so it halves grid memory with no change to the answer.
+    float64; so it halves grid memory (66.9 MB -> 33.5 MB for a typical SSP) with no change to the
+    answer.
 
     It does **not**, on its own, buy a correct pure-float32 forward pass.
     Overflow tracks the *compute* precision, not the storage dtype: pairing this

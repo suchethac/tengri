@@ -106,6 +106,7 @@ and [NOTICE](https://github.com/suchethac/tengri/blob/main/NOTICE).
    installation
    spine/00_quickstart
    spine/model_catalog
+   known_limitations
    citation
 
 .. toctree::
@@ -117,21 +118,23 @@ and [NOTICE](https://github.com/suchethac/tengri/blob/main/NOTICE).
    spine/02_sed_anatomy
    spine/03_discovering_the_menu
    spine/04_building_models
+   forward_model
    spine/08_emission_lines
-   model_grammar_design
+   spine/12_simulation_populations
 
 .. toctree::
    :caption: Fitting workflows
    :maxdepth: 1
    :hidden:
 
+   method_selection
    spine/05_fitting_photometry
    spine/06_fitting_spectroscopy
    spine/07_joint_photo_spec
    spine/10_fastspecfit_joint_fit
    spine/11_catalog_fits
    batched_spectroscopy
-   spine/12_simulation_populations
+   performance/index
 
 .. toctree::
    :caption: Example gallery
@@ -153,17 +156,10 @@ and [NOTICE](https://github.com/suchethac/tengri/blob/main/NOTICE).
    :maxdepth: 1
    :hidden:
 
-   api/index
-   forward_model
-   model_configuration
-   components
    model_reference/index
+   model_configuration
    units
-   method_selection
-   performance/index
-   performance/memory
-   performance/compilation
-   known_limitations
+   api/index
 
 .. toctree::
    :caption: Experimental

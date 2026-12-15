@@ -69,8 +69,9 @@ class DerivedState:
     Registered with :func:`jax.tree_util.register_dataclass` so the
     bundle can ride through ``jax.lax.scan`` / ``jax.tree_map`` along
     with the rest of :class:`ForwardState`. Every field is a *data*
-    field: JAX traces each one. ``None`` defaults are static at trace
-    time.
+    field: JAX traces each one. ``None`` defaults are static at trace time; switching which fields
+    are populated invalidates the JIT cache, which is acceptable because a given
+    :class:`tengri.SEDModel` pins its component list at construction.
     """
 
     # Stellar: formed/surviving mass + SFR variants

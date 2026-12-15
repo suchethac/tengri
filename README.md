@@ -124,7 +124,7 @@ result = fitter.run("mcmc_hmc")
 print(result.summary_table())
 ```
 
-Building the model and the fitter takes about a second. The default HMC fit takes about 13 s on a desktop CPU, including the first JAX compile; see the [performance guide](https://suchethacooray.com/tengri/performance/index.html) for more. For real data, pass your own `(flux, noise)` to `Fitter`. The full walkthrough is in [`notebooks/00_quickstart.py`](notebooks/00_quickstart.py).
+See the [performance guide](https://suchethacooray.com/tengri/performance/index.html) for what affects fit time. For real data, pass your own `(flux, noise)` to `Fitter`. The full walkthrough is in [`notebooks/00_quickstart.py`](notebooks/00_quickstart.py).
 
 For a Cue-emulator model, start from `recipes.star_forming_photometry()` and free its ionization parameter. Cue then predicts nebular emission from the ionizing spectrum, while the recipe also configures two-component dust attenuation and a free redshift.
 

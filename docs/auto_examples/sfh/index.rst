@@ -55,7 +55,7 @@ Parametric forms (DPL, delayed-exponential, lognormal) and non-parametric (PSD-g
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="A 3×3 grid showing five stochastic-SFH realizations for each combination of amplitude σ (vertical axis) and damping timescale τ (horizontal axis). Larger σ produces more dramatic bursts; longer τ sustains those bursts. Each panel shows the mean smooth SFH (dashed) and colored realizations. Bottom panels show representative SEDs for σ alone (left) and τ alone (right), illustrating how each parameter independently shapes the UV continuum and optical colors.">
+    <div class="sphx-glr-thumbcontainer" tooltip="A 3×3 grid showing five stochastic-SFH realizations for each combination of amplitude σ (vertical axis) and damping timescale τ (horizontal axis). Larger σ produces more dramatic bursts; longer τ sustains those bursts. Each panel shows the mean smooth SFH (dashed) and colored realizations. Bottom panels show the SED for each σ alone (left) and each τ alone (right), with the mean SFH fixed. Each curve is one model, so the spread across curves comes only from the parameter.">
 
 .. only:: html
 
@@ -72,7 +72,7 @@ Parametric forms (DPL, delayed-exponential, lognormal) and non-parametric (PSD-g
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Compare three star-formation histories representing distinct quenching scenarios: (1) Constantly star-forming (no quenching), (2) Slowly quenched exponential decay (tau=4 Gyr, peak 6 Gyr ago), and (3) Rapidly quenched post-starburst (truncated skew-normal, peak 2 Gyr ago, width 0.3 Gyr). The resulting rest-frame SEDs exhibit markedly different colors, equivalent widths (Hα), and spectral slopes, highlighting how quenching timescale imprints on observable photometry and spectroscopy.">
+    <div class="sphx-glr-thumbcontainer" tooltip="Compare three star-formation histories representing distinct quenching scenarios: (1) Constantly star-forming (no quenching), (2) Slowly quenched delayed exponential (tau = 4 Gyr), whose star formation declines over the last few Gyr, and (3) Rapidly quenched post-starburst (truncated skew-normal with a sharp drop near 2 Gyr lookback). The resulting rest-frame SEDs differ in color, equivalent width (Hα), and spectral slope, showing how the quenching timescale imprints on the observed photometry and spectroscopy.">
 
 .. only:: html
 
@@ -140,7 +140,7 @@ Parametric forms (DPL, delayed-exponential, lognormal) and non-parametric (PSD-g
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Generate stochastic star-formation histories using the Fourier-space GP correlated field model, governed by a damped-random-walk power spectrum. Left panel shows mild burstiness (σ=0.3, τ=300 Myr); right shows strong burstiness (σ=1.0, τ=100 Myr). Five realizations appear in each panel, with the smooth mean SFH overlaid.">
+    <div class="sphx-glr-thumbcontainer" tooltip="Generate stochastic star-formation histories using the Fourier-space GP correlated field model, governed by a damped-random-walk power spectrum. Left panel shows mild burstiness (σ=0.3, τ=300 Myr); right shows strong burstiness (σ=1.0, τ=100 Myr). Five realizations appear in each panel, with the smooth mean SFH overlaid. Curves that leave the top of the panel are clipped.">
 
 .. only:: html
 

@@ -1,47 +1,126 @@
 # Known limitations
 
-Tengri is research code (v0.1.0). The forward model and inference pipeline work, but several capabilities are partial. This page lists the caveats you are most likely to encounter, with what to do about each.
+Tengri is research code under active development (v0.1.0). The forward model and inference pipeline work and are covered by 2000+ tests, but several capabilities are partial. This page collects the caveats you are most likely to encounter.
 
 ## Verification status
 
-No physics component has completed full external cross-validation against FSPS, Prospector, or CIGALE. The [reproduction studies](reproduction/index.md) compare specific components against established codes. Do not treat fitted parameters as publication-grade until every component you use has been cross-validated.
+No physics component has completed full external cross-validation against FSPS, Prospector, or CIGALE. The reproduction notebooks under `docs/reproduction/` compare specific components against established codes, but the formal verification protocol (`docs/dev/verification-protocol.md`) lists every major block as still in progress. Do not treat fitted parameters as publication-grade until your component has been cross-validated.
 
 ## Approximations
 
-Both precompute paths trade a small, quantified error for a large speedup. Each integrates everything that does not depend on a free parameter once at build time, and reduces each likelihood call to a small contraction.
+Both precompute paths trade a bounded, quantified error for a large speedup. Each does the same thing: integrate everything that does not depend on a free parameter once at build time, then reduce each likelihood call to a small contraction.
 
-- **`WavePrecomp` accelerates the photometry channel.** Against the exact path, the photometry error is below about 1e-3 of the brightest band's flux for the recipes and redshifts tested. It is larger under heavy dust: with two-component Calzetti dust at `tau_diff` = 4 the error reaches 7.5e-3 in GALEX NUV at z = 0.01, and in NUV at z = 2 it reaches 0.185 for a band 20 mag below its dust-free flux. Bands far below the brightest band (about 1e-8 of it or less) can show relative errors of 1e-2 or more. Other recipes and bands are not covered by these numbers, and nothing is measured above z = 10. Use `approx=None` to check a result in these cases.
-- **`WavePrecomp(n_subbands=0)` biases rest-UV bands.** It extrapolates the dust screen linearly from each filter's effective wavelength. That is accurate for smooth optical and IR attenuation, but at z ≈ 2 with τ ≈ 0.5 it runs SDSS *u/g* 5–10% high and GALEX FUV more than 10× high. A build-time `UserWarning` flags such configurations. Do not use it for new results.
-- **`SpectrumPrecomp` is used for spectroscopy only where it agrees with the exact path.** `approx="auto"` takes the spectrum table for a spectroscopy fit when the table can serve the pixels, `sigma_v_kms` is Fixed, no dust law has a step inside the spectrum's rest range (for Calzetti, at 0.63 µm), and no IGM acts blueward of rest Lyman-alpha. Otherwise the fit stays on the exact path, and the precompute report says why. The table cannot serve a banded resolution matrix, point-sampled pixels whose kernel can be narrower than 20 km/s, a runtime redshift with no declared range, or a redshift prior wider than the table was built for. Set `z_min` and `z_max` to cover the prior. `approx=None` always stays exact.
-- **An explicit `SpectrumPrecomp()` warns at a dust-law step or an IGM edge.** The error is 4.5e-4 of peak at the Calzetti join (R = 2000, σ_v = 150 km/s), and 1.0e-2 of peak next to 912 and 1216 Å on a 10 Å model grid at z = 3.
-- **With a free `sigma_v_kms` the spectrum table is slower than the exact path.** Fix `sigma_v_kms` to keep the fast path.
-- **`SpectrumPrecomp` accuracy and size.** Against the exact path (MILES, R = 2000, σ_v = 150 km/s) it agrees to 1e-6 to 1e-4 of peak. The table takes 334 MB for 1,800 pixels on MILES. It covers stellar, dust IR, radio, X-ray, AGN, and non-baked nebular emission. BakedIn nebular emission is carried by the stellar table.
-- **Joint photometry and spectroscopy is supported under precompute.** `approx="auto"` applies the spectrum table under the same conditions as for a spectroscopy fit. For separate per-channel settings, pass `approx=(WavePrecomp(n_z=200), SpectrumPrecomp())`. A free `sigma_v_kms` keeps the spectrum channel on the exact path.
+```{figure} _static/figures/precompute_schematic.png
+:alt: An SSP grid under the GALEX and ugriz bandpasses, one band split into five equal-mass sub-bands, per-age-bin quadrature nodes, the stored tensor, the SFH age weights, and the composite-stellar-population sum.
+:width: 100%
+
+What `approx=WavePrecomp()` does to a real SSP grid, and where the star
+formation history enters. **(a)** The grid holds one spectrum per age bin;
+five are drawn, under the GALEX and ugriz bandpasses. SDSS *u* is followed
+through the rest of the figure. **(b)** That band is cut into $K = 5$
+sub-bands of *equal filter mass* — the five shaded areas are equal, so they
+run narrow where the filter is most transmissive and wide out in the wings.
+The partition depends on the filter alone. **(c)** Every age bin is then
+integrated **separately** against that partition, and each gets its own $K$
+nodes $\lambda^\star_{jk}$ (the tick rows): a node is that age bin's own
+flux-weighted centroid within its sub-band, so it moves as the spectrum
+ages. **(d)** What is stored is therefore a tensor, not a vector — $K$
+numbers for every age bin, every metallicity and every band,
+$\Phi_{ijbk}$. None of it depends on a free parameter, so it is all built
+once. **(e)** At fit time the star formation history is integrated onto
+that *same* age grid by the cloud-in-cell kernel, giving one mass weight
+$w_j$ per age bin. **(f)** The composite-stellar-population flux is then
+the double sum $f_b = \sum_j w_j \sum_k \Phi_{jk} A(\lambda^\star_{jk})$ —
+over all 93 age bins and their 5 sub-bands, with the dust screen evaluated
+only at the nodes. No wavelength grid is touched at any point in the
+likelihood, and for this band the result lands within a few thousandths of
+a percent of the exact integral. Generated by
+`scripts/render_precompute_schematic.py`.
+```
+
+The reason a factorization like this needs care: the photometry integral wants $\langle F_\nu A \rangle_b$ (the SSP spectrum times the dust screen, averaged over the bandpass). Precomputing the two separately would give $\langle F_\nu \rangle_b \langle A \rangle_b$, and the difference between them is exactly the in-band covariance $\mathrm{Cov}_b(F_\nu, A)$. That covariance is the entire error term, and the sub-band quadrature buys it back. Additive emitters (dust IR, AGN, radio, X-ray) need none of this: each is a sum of rank-one terms, so it factors through the filter exactly and carries no quadrature error.
+
+```{figure} _static/figures/precompute_subband_error.png
+:alt: The GALEX FUV bandpass split into five equal-mass sub-bands with one quadrature node each, and the resulting convergence with K.
+:width: 100%
+
+Where the residual error lives. **(a)** The real GALEX FUV bandpass split
+into $K = 5$ sub-bands of equal filter mass — the five shaded regions have
+equal area under $T_b w$. Each carries one node $\lambda^\star$, the
+template's own flux-weighted centroid there, so the screen is evaluated at
+five points and held constant across each sub-band; the shaded gap between
+the true screen and that step function is the whole of the approximation.
+Because each node is a first moment, the first moment of the in-band
+residual vanishes identically — a first-order correction on top of the
+sub-band rule would add exactly zero. Edges and nodes are drawn from the
+shipped `subband_quadrature` partition. Panel (a) is a mild configuration
+($z = 0$, $\tau_\mathrm{diff} = 0.7$) where the $K = 0$ Taylor extrapolation
+still nearly coincides with the true screen; it diverges as redshift and
+optical depth grow, which is what the $K = 0$ points in **(b)** quantify.
+**(b)** Worst-band error against the exact path over $z \le 1$ and
+$\tau \le 2$. Generated by `scripts/render_precompute_schematic.py`.
+```
+
+- **`WavePrecomp` accelerates the photometry channel.** It precomputes the SSP × filter integrals, with free redshift via interpolation. Each filter is split into `n_subbands` sub-bands of equal filter mass (default 5), and the multiplicative screens (dust attenuation and IGM transmission) are **evaluated** at each sub-band's quadrature node (the template's own flux-weighted centroid there). Measured against the exact path with the default table (5 sub-bands), the `star_forming_photometry` recipe and the default SSP, at a fixed redshift, the worst of SDSS *ugriz* and 2MASS *JHK*s over three prior draws differs by 5.4e-4 at z = 0.01 (*r*), 1.5e-4 at z = 0.5 (*z*) and 4.1e-4 at z = 2 (*u*). With 10 sub-bands at z = 0.5 seven of the eight bands improve three to four times, and the eighth, *z*, moves to 2.1e-4. Heavy attenuation is the exception: with two-component Calzetti dust at `tau_diff` = 4 the error is 2.5e-3 in DES *g*, 3.3e-3 in DES *r* and 7.5e-3 in GALEX NUV at z = 0.01, and 0.185 in NUV at z = 2, where the band is 20 mag below its dust-free flux. Other recipes and other bands are not covered by these numbers. Tables read at a runtime redshift are measured only for the `high_z` and `photoz` band sets below. Those two recipes were measured against the exact path with the redshift read from the fit-time table (5 sub-bands). For `high_z` (NIRCam F090W to F444W at z = 3.6, 5, 7 and 9.5, three dust levels from none to `tau_bc` = 1.5, `tau_diff` = 0.8) every detected band agrees within 7e-4, typically 3e-4; the dropout band F090W at z = 9.5, at 1e-12 to 5e-14 of the brightest band's flux, reaches 9.2e-4 (1.7e-3 with heavy dust). For `photoz` (HST F435W, F606W, F814W, F160W and IRAC 3.6 µm at z = 0.3, 1, 2.5, 6 and 10, three dust levels from none to `tau_bc` = 3, `tau_diff` = 2) the worst bright band differs by 6.2e-4 at z = 0.3, 1.9e-3 at z = 1 (F160W) and 2.4e-3 to 3.2e-3 at z = 2.5 (F160W). The 2.4e-3 at z = 1 is F435W under heavy dust, a faint band at 0.65% of the brightest band's flux; at z = 6 the faint bands, at 1e-5 to 1e-2 of the brightest band, differ by 3.1e-3 to 4.8e-3. No cell's absolute error exceeds 1.9e-3 of the brightest band's flux. Relative differences of 1e-2 or more occur only in dropout bands whose exact flux is 1e-8 or less of the brightest band (1e-2 at z = 6; 1.4 for F814W at z = 10). Nothing is measured above z = 10. Emission that the quadrature cannot reach (nebular lines, AGN, dust IR) is still projected at the filter's effective wavelength.
+- **`WavePrecomp(n_subbands=0)` restores the old first-order Taylor projection**, which extrapolates the screen from each filter's effective wavelength instead of evaluating it. That linear-in-λ model is accurate for smooth attenuation curves (optical/IR) but biases rest-UV bands where the curve is steep: at z ≈ 2 with τ ≈ 0.5, SDSS *u/g* run 5–10% high and GALEX FUV greater than 10× high. A build-time `UserWarning` flags such configurations. It is retained only for reproducing results from earlier versions.
+- **`SpectrumPrecomp` is the default for spectroscopy fits only where it agrees with the exact path.** `approx="auto"` takes the spectrum table for a spectroscopy fit when four things hold: the table can serve the pixels, `sigma_v_kms` is Fixed, no dust law has a step inside the spectrum's rest range (the Calzetti branches join at 0.63 micron), and no IGM acts on pixels blueward of rest Lyman-alpha. Otherwise the fit stays on the exact path and the precompute report states the reason. The table cannot serve a banded resolution matrix, point-sampled pixels whose kernel can be narrower than 20 km/s, a runtime redshift with no declared range, or a redshift prior wider than the range the table was built for (set `z_min` and `z_max` to cover the prior); these fall back to the exact path with a warning, also under an explicit `SpectrumPrecomp()`. `approx=None` always stays exact. An explicit `SpectrumPrecomp()` serves a spectrum with a dust-law step or an IGM edge and warns with the size of the difference (4.5e-4 of peak at the Calzetti join at R = 2000 and $\sigma_v$ = 150 km/s; 1.0e-2 of peak next to 912 and 1216 Angstrom on a 10 Angstrom model grid at z = 3). With a free `sigma_v_kms` the table applies the velocity kernel on its lattice every draw, which is slower than the exact path.
+- **`SpectrumPrecomp` accelerates the spectroscopy channel.** It stores each SSP template as cell means of $\lambda L_\nu$ on the uniform ln-lambda lattice (15 km/s cells) that the exact path uses, and ends in the exact path's kernel and pixel readout, so one table serves point-sampled pixels, flux-conserving pixels and a free redshift. Measured against the exact path (MILES, R = 2000, $\sigma_v$ = 150 km/s) it agrees to 1e-6 to 1e-4 of peak, and to 4.5e-4 at the 0.63 micron join of the Calzetti branches, where the table applies dust after the velocity kernel and the exact path before it. The table takes 334 MB for 1,800 pixels on MILES. **Component coverage:** stellar, dust IR, radio, X-ray, AGN, and non-baked nebular (Cue/CloudyGrid) are included in the spectrum LUT. Nebular emission is reddened by the young-limit screen, matching the exact path. BakedIn nebular is carried by the stellar LUT.
+- **Joint photometry + spectroscopy is supported under precompute.** Either precompute opt-in builds both LUT families, and `approx="auto"` puts the spectrum channel on the spectrum LUT under the same conditions as a spectroscopy fit; the forward pass projects both channels in one fused, cached JIT kernel. For independent per-channel tuning, pass `approx=(WavePrecomp(n_z=200), SpectrumPrecomp())`. Velocity dispersion and the instrument LSF are applied by the spectrum LUT; with a free `sigma_v_kms` the velocity kernel is applied on the lattice every draw, which is slower than the exact path, so a joint fit with `approx=WavePrecomp()` keeps a free-`sigma_v_kms` spectrum channel on the exact path and says so once. Under `approx="auto"` the photometry channel takes `WavePrecomp` and the spectrum channel stays exact when any of those conditions fails.
 
 ## Inference backends
 
-Each backend is tagged `primary` or `experimental`. Experimental backends carry explicit `[POOR MIXING]` or `[UNSTABLE]` flags in `tengri.list_inference_methods()`. Use `primary` backends for science. See [Choosing an inference method](method_selection.md).
+Each backend is tagged `primary` or `experimental`. Experimental backends
+carry explicit `[POOR MIXING]` or `[UNSTABLE]` flags (e.g. `mcmc_ghmc`,
+`mcmc_mclmc`, `pathfinder`, `native_vi_*`). Use `primary` backends for science.
+See [Choosing an inference method](method_selection).
 
 ## Memory
 
-NUTS and VI warmup can use far more memory than the forward model. On `dense_basis` with D ≈ 8 and `dense_mass_matrix=True`, the peak exceeds 20 GB. Rules:
+NUTS/VI warmup peaks far above the resident forward model (20+ GB on `dense_basis` D≈8 with `dense_mass_matrix=True`). Rules:
 
-- Run **one** NUTS or VI fit per Python process.
+- Run **one** NUTS/VI fit per Python process.
 - On D ≥ 8, use `dense_mass_matrix=False` or `mcmc_hmc`.
 - `WavePrecomp` keeps photometry fits in the few-GB range.
 
+Full detail: `docs/dev/notebook_orchestration_oom.md`.
+
 ## Physics caveats
 
-- **The `cb19` nebular backend cannot run.** `data/cb19_templates.h5` is not in the repository, so a build that reads it raises `FileNotFoundError`. Use `cloudy` or `cue`. `tengri.list_nebular_backends()` still lists `cb19` with status `production`, so do not infer availability from that status.
-- **BPASS surviving mass is not metallicity-dependent.** A BPASS build refuses the default mass-remaining source. Pass `mass_remaining="dsps_fit"`, which uses DSPS's metallicity-independent fit and does not track the metallicity dependence of the surviving mass.
-- **One filter convention per `Photometry`.** Every band in a `Photometry` uses one convention: `"bessell"` (photon-counting, the default) or `"energy"` (CIGALE's energy-type bands such as 2MASS, MIPS, PACS, and SPIRE). The two differ by 5 to 40 mmag, depending on band and SED slope. Set the convention to match each detector. Expect about 0.5 to 4% error on bolometer bands if they are measured under the photon-counting convention.
-- **The analytic torus models are not for science.** Use `agn_model="skirtor"` (Stalevski et al. 2016).
-- **Dust IR emission templates must be loaded from `data/`.** Analytic fallbacks are not suitable for science.
-- **DL07-family dust emission is very slow in nested sampling when `dust_umin` is free.** The compiled graph becomes very large, and the fit can run about 150 times slower. Either fix `dust_umin` rather than fitting it, or use a fixed-redshift model with `approx=WavePrecomp()`.
-- **Nebular backends need matching SSP grids.** `Cue` and `CloudyGrid` require bare-stellar SSP grids. `BakedIn` cannot vary `neb_logU` or `neb_fesc`. Four of the six `tengri.recipes` need bare-stellar grids.
-- **Metallicity conventions.** The SSP grid uses `log10(Z)` in absolute units. The user-facing `neb_logZ_gas` is `log10(Z/Z_sun)`.
-- **Super-solar metallicity above Z = 0.04 in the PARSEC grids is held at Z = 0.04 for young stars.** The PARSEC massive-star tracks stop at Z = 0.04 (Chen et al. 2015), so the Z = 0.06 node has no stars above about 12 M☉ at log(age/yr) ≤ 7.15. Used as shipped, that node is about 800–2700 times low in ionizing photons at those ages. tengri therefore uses the Z = 0.04 population for a metallicity above Z = 0.04 at log age ≤ 7.15. Older populations are unchanged. A model warns at build time when its metallicity prior can reach the Z = 0.06 node. The default `Uniform(-2, 0.2)` prior does not. To use the MIST [Z/H] = +0.5 node at young ages instead, load the grid with `tengri.load_ssp(name, top_z="mist")`. `top_z="raw"` keeps the file as shipped, for cross-code comparison with FSPS only. MIST grids are complete at their top node and are not affected.
-- **`top_z="mist"` mixes isochrone sets.** Between Z = 0.040 (PARSEC) and 0.0449 (MIST), the young part of the metallicity axis changes isochrone physics as well as metallicity. A gradient in `met_logzsol` of about 0.45–0.50 at young ages reflects that switch, not a real metallicity effect. The default `top_z="clip"` has no such switch.
+- **The `cb19` nebular grid is not shipped.** `data/cb19_templates.h5` is not in the repository, and `scripts/download_cb19_templates.py` cannot rebuild it because the 3MdB databases hold no `CB_19` reference (see `docs/internal/advanced/cb19_grid.md`). A build that reads the grid raises `FileNotFoundError`. Use `cloudy` or `cue` until the grid is restored. `tengri.list_nebular_backends()` still lists `cb19` with status `production`, so do not infer availability from that status.
+- **BPASS surviving mass is not metallicity-dependent.** No surviving-mass table exists for the BPASS grids (`src/tengri/data/ssp_mass_remaining/PROVENANCE.md`). A BPASS build refuses the default source. Pass `mass_remaining="dsps_fit"` to use DSPS's metallicity-independent fit, which does not track the metallicity dependence of the surviving mass.
+- **One filter convention per `Photometry`.** Every band in a `Photometry` object uses one convention: `"bessell"` (photon-counting, the default) or `"energy"` (CIGALE's energy-type bands such as 2MASS, MIPS, PACS and SPIRE). The two conventions differ by 5 to 40 mmag (about 0.5 to 4 %) depending on band and SED slope. Set the convention to match each detector, and expect that error on bolometer bands if they are measured under the photon-counting convention.
+- **AGN torus:** `agn/torus.py` toy models are not for science. Use
+  `agn_model="skirtor"` (Stalevski et al. 2016).
+- **Dust IR emission templates** must be loaded from `data/`; analytic
+  fallbacks are not suitable for science.
+- **Dust emission JIT scaling:** DL07-family dust-emission models (DL07, DL14, and tabulated variants) build very large JIT graphs when `dust_umin` is left free in the sampler. The compiled graph can exceed 2 GB, causing slowdowns (~150× slower) in nested sampling backends. Workarounds: (1) fix `dust_umin` rather than fitting it, or (2) use fixed-redshift models where the precomputation (`approx=WavePrecomp()`) amortizes the graph across many calls. Technical details are tracked in the repository's engineering notes ([docs/dev/known_bugs.md on GitHub](https://github.com/suchethac/tengri/blob/main/docs/dev/known_bugs.md)).
+- **Nebular backends:** `Cue` and `CloudyGrid` require bare-stellar SSP grids; `BakedIn` cannot vary `neb_logU` / `neb_fesc`. Four of six `tengri.recipes` need bare-stellar grids.
+- **Metallicity** is `log10(Z)` absolute on the SSP grid; user-facing `neb_logZ_gas` is `log10(Z/Z_sun)`.
+- **Super-solar metallicity above Z = 0.04 in the PARSEC grids is held at Z = 0.04 for young stars.**
+  The Z = 0.06 node of every PARSEC-based grid (`fsps_prsc_*`, `ssp_prsc_*`) has no stars above
+  about 12 Msun for log10(age/yr) <= 7.15, because the PARSEC massive-star tracks stop at Z = 0.04
+  (Chen et al. 2015). Used as shipped, it is about 800-2700 times low in ionizing photons
+  (Q_H(Z = 0.06) / Q_H(Z = 0.04) = 3.7e-4, 4.1e-4 and 1.3e-3 at log age 5.5, 6.0 and 6.5) and about
+  16 times low at 1500 A. The loader therefore refuses that part of the node: for log age <= 7.15
+  a metallicity above Z = 0.04 gives the Z = 0.04 population, and the Z = 0.06 node returns
+  linearly in log age over the next 0.05 dex (one grid step: weight 0 at 7.15, 1 from 7.20), so
+  there is no step in age. Older populations are unchanged. A model warns at build time when its
+  metallicity weights can reach the Z = 0.06 node, that is when the `met_logzsol` prior's upper
+  bound plus 3 sigma of the metallicity scatter's upper bound exceeds the lower edge of that
+  node's metallicity bin (`log10(Z/Z_sun)` = 0.544, Z = 0.0497, on the PARSEC grids; 0.572 with
+  `top_z="mist"`). Below the edge the node's weight is exactly zero, so the default
+  `Uniform(-2, 0.2)` prior with a scatter of 0.1 dex does not warn. To use a MIST [Z/H] = +0.5
+  node (FSPS's zlegend value Z = Z_sun 10^[Z/H] = 0.0449 with Z_sun = 0.0142; MILES, same IMF and
+  ages) at young ages instead, load the grid with `tengri.load_ssp(name, top_z="mist")`; the node
+  is inserted at that metallicity and the model never extrapolates above it at young ages.
+  `top_z="raw"` keeps the file as shipped (cross-code comparison with FSPS only). MIST grids are
+  complete at their top node and are not affected.
+- **`top_z="mist"` mixes isochrone sets.** Between Z = 0.040 (PARSEC) and 0.0449 (MIST) the young
+  part of the metallicity axis switches isochrone physics, not just metallicity. MIST node / PARSEC
+  Z = 0.04 node, measured on `fsps_prsc_miles_chabrier` at log age 6.0 / 6.5 / 7.0: Q_H
+  0.909 / 1.72 / 0.434, L_nu(1500 A) 0.908 / 0.773 / 0.783, V band (mean L_nu over 5000-5900 A)
+  0.775 / 0.749 / 0.911. A gradient in `met_logzsol` over about 0.45-0.50 at young ages reflects
+  that switch. The default `top_z="clip"` has no such switch.
 
 ## Reporting
 

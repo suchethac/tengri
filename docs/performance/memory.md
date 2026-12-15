@@ -39,7 +39,7 @@ The spine notebooks do this. Copy the pattern for any model that runs out of mem
 
 ## Persistent compile cache
 
-tengri caches compiled code at `~/.cache/tengri_jax_cache`. If the directory is still empty after a notebook run, check that it is writable, and check `TENGRI_JAX_CACHE_DIR` if you set it. After upgrading JAX, clear the cache:
+tengri caches compiled code at `~/.cache/tengri_jax_cache`. Nothing is skipped by compile time (`min_compile_time_secs=0`), so an empty directory after a notebook run means the cache is disabled or unwritable: check that it is writable, and check `TENGRI_JAX_CACHE_DIR` if you set it. After upgrading JAX, clear the cache:
 
 ```python
 import tengri
@@ -47,6 +47,15 @@ tengri.clear_cache()
 ```
 
 See [Compilation](compilation.md) for details.
+
+## Guards for small machines
+
+Two optional scripts in `scripts/` protect a machine with less than 32 GB while you run many notebooks or tests:
+
+- `scripts/python_oom_guard.sh` sends SIGKILL to any **single** python process whose RSS exceeds `LIMIT_GB` (default 10).
+- `scripts/python_total_oom_guard.sh` watches the **machine-wide total** RSS of all python processes and sheds the most memory-hungry ones first. It catches what the per-process guard cannot: many individually modest workers (pytest-xdist, parallel sessions, orphaned kernels) that together sum past physical RAM.
+
+NUTS on a model with template dust emission can briefly cross 10 GB during compile.
 
 ## When to file a bug
 

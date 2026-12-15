@@ -38,7 +38,7 @@ Dust emission templates auto-load from ``data/``; analytic fallbacks are not sui
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Casey 2012 Eq. 1 defines a mid-to-far-IR dust SED with temperature T, MIR emissivity index α_mir, FIR emissivity index β, and a pivot wavelength λ_0 where the opacity transitions from the MIR to FIR regime. The top panel sweeps temperature at a fixed 200 μm pivot (the value used in Synthesizer&#x27;s documentation); the bottom panel holds temperature at 35 K and varies the pivot wavelength, showing how it controls the FIR peak location. Both use a constant dust mass and fixed attenuation.">
+    <div class="sphx-glr-thumbcontainer" tooltip="Casey 2012 Eq. 1 defines a mid-to-far-IR dust SED with temperature T, MIR emissivity index α_mir, FIR emissivity index β, and a pivot wavelength λ_0 where the opacity transitions from the MIR to FIR regime. The top panel sweeps temperature at a fixed 200 μm pivot; the bottom panel holds temperature at 35 K and varies the pivot wavelength, showing how it controls the FIR peak location. Both use a constant dust mass and fixed attenuation.">
 
 .. only:: html
 
@@ -55,7 +55,7 @@ Dust emission templates auto-load from ``data/``; analytic fallbacks are not sui
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="At high redshift, the Cosmic Microwave Background (CMB) raises the dust temperature, following da Cunha et al. (2013). Tengri applies a CMB contrast factor 1 - B_ν(T_CMB(z)) / B_ν(T_dust(z)) to the emitted spectrum, so the fraction of the absorbed luminosity that is observable against the CMB in the 8–1000 μm rest-frame window falls for cold dust at high redshift. The quantity plotted is that fraction at z = 10 divided by the same fraction at z = 0.05, which isolates the CMB effect from the absolute luminosity of the galaxy. At 25 K the ratio is ~0.35, whereas codes that instead boost the luminosity by (T_z / T_0)^(4 + β) report ~3.9. The dust temperature itself rises from 25 K to ~31.5 K at z = 10. Hot dust (≥ 100 K) is unaffected because its emission sits far above the CMB at every wavelength.">
+    <div class="sphx-glr-thumbcontainer" tooltip="Tengri applies a CMB contrast factor 1 - B_ν(T_CMB(z)) / B_ν(T_dust) to the dust emission (da Cunha et al. 2013), so the fraction of the absorbed luminosity that falls in the 8–1000 μm rest-frame window changes with redshift. The quantity plotted is that fraction at z = 10 divided by the same fraction at z = 0.05, with the dust temperature held fixed at each grid value. This isolates the CMB effect from the absolute luminosity of the galaxy. Only cold dust is affected: the ratio is about 1.4 at 25 K and within 3% of unity at 40 K and above.">
 
 .. only:: html
 
@@ -66,13 +66,13 @@ Dust emission templates auto-load from ``data/``; analytic fallbacks are not sui
 
 .. raw:: html
 
-      <div class="sphx-glr-thumbnail-title">CMB heating: dust temperature and infrared luminosity ratio across redshift</div>
+      <div class="sphx-glr-thumbnail-title">CMB heating: the 8–1000 μm fraction of absorbed luminosity at z = 10 versus z = 0.05</div>
     </div>
 
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="A 2-D grid on the Draine &amp; Li 2007 template library: rows step through PAH mass fraction q_PAH (controls mid-IR PAH-feature strength), columns through the minimum radiation field U_min (sets the diffuse dust temperature, i.e. the FIR peak position). The two axes act nearly orthogonally — a surprise for anyone who would lump them together as &quot;PAH knobs.&quot;">
+    <div class="sphx-glr-thumbcontainer" tooltip="A 3 x 3 grid on the Draine &amp; Li 2007 template library: columns step through the PAH mass fraction q_PAH (controls the strength of the mid-IR PAH features), rows through the minimum radiation field U_min (sets the diffuse dust temperature, i.e. the FIR peak position). Each panel is labeled with its (q_PAH, U_min) pair. The two axes act nearly orthogonally: moving along a row changes the PAH features while the FIR peak stays put, and moving down a column shifts the FIR peak with the PAH features unchanged.">
 
 .. only:: html
 
@@ -123,7 +123,7 @@ Dust emission templates auto-load from ``data/``; analytic fallbacks are not sui
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Casey 2012 modified blackbody dust SEDs across the canonical fitter&#x27;s two knobs — dust temperature T_dust and emissivity index β. Each curve in the top panel is a fixed β = 1.8 MBB swept in T; the bottom panel fixes T = 30 K and sweeps β. The peak shifts by ~40 μm per 10 K of warming; the sub-mm slope steepens by one power-law index per Δβ = 1.">
+    <div class="sphx-glr-thumbcontainer" tooltip="Casey 2012 modified blackbody dust SEDs across the canonical fitter&#x27;s two knobs: dust temperature T_dust and emissivity index β. Each curve in the top panel is a fixed β = 1.8 MBB swept in T; the bottom panel fixes T = 30 K and sweeps β. Warmer dust moves the FIR peak to shorter wavelengths, and a larger β steepens the sub-mm slope (νL_ν ∝ ν^(3+β) on the Rayleigh-Jeans side).">
 
 .. only:: html
 
@@ -140,7 +140,7 @@ Dust emission templates auto-load from ``data/``; analytic fallbacks are not sui
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="The 5–30 μm rest-frame spectrum showcases distinct infrared tracers: dust polycyclic aromatic hydrocarbon (PAH) emission peaks at 6.2, 7.7, 8.6, 11.3, and 12.7 μm in star-forming galaxies, while silicate absorption (9.7 μm Si–O stretch) and AGN heating suppress PAH and introduce continuum growth in AGN-dominated systems. We model three templates: (a) pure starburst (no AGN), (b) pure AGN (no star formation), and (c) composite with AGN fraction = 0.5. the diagnostic power of mid-IR spectroscopy: PAH strength probes star formation rate, while continuum slope and silicate depth reveal AGN heating and dust temperature.">
+    <div class="sphx-glr-thumbcontainer" tooltip="The 5–30 μm rest-frame spectrum showcases distinct infrared tracers: dust polycyclic aromatic hydrocarbon (PAH) emission peaks at 6.2, 7.7, 8.6, 11.3, and 12.7 μm in star-forming galaxies, while silicate absorption (9.7 μm Si–O stretch) and AGN heating suppress PAH and introduce continuum growth in AGN-dominated systems. We model three templates: (a) pure starburst (no AGN), (b) pure AGN (no star formation), and (c) composite with AGN fraction = 0.5. Mid-IR spectroscopy is diagnostic: PAH strength probes star formation rate, while continuum slope and silicate depth reveal AGN heating and dust temperature.">
 
 .. only:: html
 
@@ -208,7 +208,7 @@ Dust emission templates auto-load from ``data/``; analytic fallbacks are not sui
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Dust re-radiates absorbed starlight across a broad range of temperatures: colder dust (e.g., diffuse cirrus at ~20 K) peaks in the far-infrared (~250 μm), while warmer dust grains (e.g., starburst regions at ~40 K) peak at shorter wavelengths (~50–100 μm).">
+    <div class="sphx-glr-thumbcontainer" tooltip="Dust re-radiates absorbed starlight across a broad range of temperatures: colder dust peaks at longer wavelengths in the far-infrared, while warmer dust grains peak at shorter wavelengths.">
 
 .. only:: html
 

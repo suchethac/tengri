@@ -21,7 +21,7 @@ Intergalactic-medium absorption: Madau vs Inoue prescriptions, Lyα forest, damp
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Damped Lyman-alpha (DLA) systems imprint strong absorption features blueward of the Lyman-alpha line (1216 Å rest-frame). We sweep column density log(N_H) ∈ {19.0, 19.5, 20.0, 20.3, 20.8} cm^{-2} at fixed redshift z=3, showing how higher column density systems deepen the Lyman forest and suppress flux in the UV-to-optical SED.">
+    <div class="sphx-glr-thumbcontainer" tooltip="Damped Lyman-alpha (DLA) systems imprint strong absorption at the absorber&#x27;s Lyman-alpha line (1216 Å rest-frame, observed at 4864 Å for z = 3). We sweep the column density log(N_H) ∈ {19.0, 19.5, 20.0, 20.3, 20.8} cm^{-2} at fixed redshift z = 3. Higher column densities deepen the trough and broaden its wings.">
 
 .. only:: html
 
@@ -32,13 +32,13 @@ Intergalactic-medium absorption: Madau vs Inoue prescriptions, Lyα forest, damp
 
 .. raw:: html
 
-      <div class="sphx-glr-thumbnail-title">DLA column density sculpts the Lyman alpha forest at z=3</div>
+      <div class="sphx-glr-thumbnail-title">DLA column density sculpts the Lyman alpha absorption at z=3</div>
     </div>
 
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Damped Lyman-alpha (DLA) systems imprint deep absorption troughs across the UV-to-optical range, with the strength and profile shape depending sensitively on the absorber&#x27;s redshift. We hold column density at the classic DLA threshold log(N_H) = 20.3 cm⁻² and sweep the absorber redshift over z ∈ {1, 2, 3, 4, 5, 6}, showing how the damping wing pattern shifts to longer observed wavelengths and the Lyman-alpha forest structure evolves. This complements the fixed-z, variable-N_H absorption pattern by isolating the redshift dependence.">
+    <div class="sphx-glr-thumbcontainer" tooltip="Damped Lyman-alpha (DLA) systems imprint deep absorption troughs at their Lyman-alpha line, observed at (1 + z) × 1216 Å. We hold the column density at the classic DLA threshold log(N_H) = 20.3 cm⁻² and sweep the absorber redshift over z ∈ {1, 2, 3, 4, 5, 6}. Each trough moves to longer observed wavelengths with redshift. This complements the fixed-z, variable-N_H pattern by isolating the redshift dependence.">
 
 .. only:: html
 
@@ -106,7 +106,7 @@ Intergalactic-medium absorption: Madau vs Inoue prescriptions, Lyα forest, damp
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="A young Lyman-break galaxy SED is built once at rest frame, then redshifted to a sequence of observed-frame epochs (``z = 1, 3, 5, 7``) with the Inoue et al. 2014 IGM transmission stamped on top. The characteristic spectral signatures move with redshift:">
+    <div class="sphx-glr-thumbcontainer" tooltip="A young Lyman-break galaxy SED is built at each of a sequence of redshifts (``z = 1, 3, 5, 7``) with the Inoue et al. 2014 IGM transmission applied on the observed-frame axis. The characteristic spectral signatures move with redshift:">
 
 .. only:: html
 

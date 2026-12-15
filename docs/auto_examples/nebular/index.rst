@@ -41,7 +41,7 @@ Gas-phase metallicity is its own knob and does not follow the stellar one. Shock
 
 .. raw:: html
 
-      <div class="sphx-glr-thumbnail-title">BPT diagram: star-forming galaxies, AGN, and shocks</div>
+      <div class="sphx-glr-thumbnail-title">BPT diagram: star-forming, high-ionization, and shock models</div>
     </div>
 
 
@@ -64,7 +64,7 @@ Gas-phase metallicity is its own knob and does not follow the stellar one. Shock
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="We sweep the ionizing-photon escape fraction f_esc from 0 to 1.0 at fixed log U and metallicity, showing both the broadband SED response and a zoomed view of the critical Lyman-continuum (912 A) region. The Lyman edge deepens as ionizing photons escape the ISM unabsorbed, suppressing optical line ratios simultaneously.">
+    <div class="sphx-glr-thumbcontainer" tooltip="We sweep the ionizing-photon escape fraction f_esc from 0 to 1.0 at fixed log U and metallicity. The left panel shows the full rest-frame SED (800–30000 Å); the right panel zooms on the Lyman continuum (800–1350 Å). Raising f_esc lets more ionizing photons escape, so the flux shortward of 912 Å rises. The optical continuum and lines change little across the sweep.">
 
 .. only:: html
 
@@ -81,7 +81,7 @@ Gas-phase metallicity is its own knob and does not follow the stellar one. Shock
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Murphy+2011 SFR-Hα relation requires ionizing photons from stars younger than ~10 Myr. Constant-SFR models at ages 1–300 Myr show the calibration breaks at young (&lt;10 Myr; insufficient ionizing photons) and old (&gt;100 Myr; all stars too old to ionize) populations. We sweep stellar metallicity to show the calibration validity range is weakly sensitive to Z: higher Z reduces ionizing photon production, compressing the valid age window slightly toward older ages.">
+    <div class="sphx-glr-thumbcontainer" tooltip="The Murphy+2011 SFR-Hα relation assumes a population that has been forming stars long enough for its ionizing-photon output to settle. The figure compares the SFR recovered from the Hα luminosity of constant-SFR models (age 1–300 Myr, true SFR 10 M☉/yr) with the true value. Below about 3 Myr the ionizing output is still rising: at 1 Myr the recovered SFR is about 0.4 of the true value, and by 3 Myr it is within 20%. Above about 10 Myr the ratio is flat. The three stellar metallicities give nearly the same ratio, so the validity range is weakly sensitive to Z. The overall offset from unity is a property of the calibration constant against this model and is not removed here.">
 
 .. only:: html
 
@@ -92,13 +92,13 @@ Gas-phase metallicity is its own knob and does not follow the stellar one. Shock
 
 .. raw:: html
 
-      <div class="sphx-glr-thumbnail-title">Hα SFR calibration breaks at young ages, weakly dependent on metallicity</div>
+      <div class="sphx-glr-thumbnail-title">Hα SFR calibration: valid once the population reaches ionization equilibrium</div>
     </div>
 
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Lyα rest-frame wavelength is 1216 Å (vacuum). EW peaks at 3–5 Myr when O-type stars dominate ionization, then decays past 10 Myr. Higher metallicity suppresses ionizing photon production, reducing peak EW.">
+    <div class="sphx-glr-thumbcontainer" tooltip="Lyα rest-frame wavelength is 1216 Å (vacuum). The equivalent width is the Lyα line luminosity divided by the continuum luminosity density at 1216 Å. We build constant-SFR populations of 1–30 Myr with full Lyα escape (fesc_lya = 1) and no Lyman-continuum escape. The width falls slowly with age over this range, and the three gas metallicities differ only slightly.">
 
 .. only:: html
 
@@ -109,13 +109,13 @@ Gas-phase metallicity is its own knob and does not follow the stellar one. Shock
 
 .. raw:: html
 
-      <div class="sphx-glr-thumbnail-title">Lyman-alpha equivalent width peaks at young ages, varies with gas metallicity</div>
+      <div class="sphx-glr-thumbnail-title">Lyman-alpha equivalent width versus population age and gas metallicity</div>
     </div>
 
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Compare four nebular emission backends on identical star-forming spectra:">
+    <div class="sphx-glr-thumbcontainer" tooltip="Compare two nebular emission treatments on the same star-formation history:">
 
 .. only:: html
 
@@ -126,13 +126,13 @@ Gas-phase metallicity is its own knob and does not follow the stellar one. Shock
 
 .. raw:: html
 
-      <div class="sphx-glr-thumbnail-title">Nebular backends: Cue, CloudyGrid, SSP-embedded, and BakedIn</div>
+      <div class="sphx-glr-thumbnail-title">Nebular backends: Cue and the SSP-embedded (BakedIn) lines</div>
     </div>
 
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Hydrogen-ionizing photon production (Q_H, photons/s per solar mass) depends critically on stellar population age. Young starbursts (age ≈ 3–5 Myr) produce ionizing photons at peak rates; by 100 Myr, Q_H drops by ~3 orders of magnitude. We show how this evolution varies across metallicity Z = [-1.0, -0.5, 0.0, +0.3] using FSPS bare-stellar (non-nebular) SSP templates, as ionizing photons are consumed by CLOUDY during wNE SSP generation and would appear suppressed.">
+    <div class="sphx-glr-thumbcontainer" tooltip="Hydrogen-ionizing photon production (Q_H, photons/s per solar mass) depends strongly on stellar population age. For a bare-stellar population Q_H is nearly constant for about 2 Myr and then falls by about three orders of magnitude by 20 Myr. Lower metallicity gives a slightly higher Q_H at late ages. We show how this decline varies across metallicity Z = [-1.0, -0.5, 0.0, +0.3] (log10 Z/Z☉), using bare-stellar SSP templates, which keep the ionizing photons.">
 
 .. only:: html
 
@@ -143,13 +143,13 @@ Gas-phase metallicity is its own knob and does not follow the stellar one. Shock
 
 .. raw:: html
 
-      <div class="sphx-glr-thumbnail-title">Ionizing photon production rate Q_H peaks sharply with stellar age</div>
+      <div class="sphx-glr-thumbnail-title">Ionizing photon rate Q_H falls steeply with stellar age</div>
     </div>
 
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Shock emission (MAPPINGS V models) can mimic AGN on the BPT diagram. We show how shock velocity, gas density, and magnetic field strength affect line ratios and diagnostic positions. Four-panel layout shows velocity and density sequences on BPT, line ratios vs velocity, and magnetic field strength.">
+    <div class="sphx-glr-thumbcontainer" tooltip="MAPPINGS V shocks: velocity, density, and magnetic field effects">
 
 .. only:: html
 
@@ -183,7 +183,7 @@ Gas-phase metallicity is its own knob and does not follow the stellar one. Shock
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Five widely-used optical strong-line metallicity diagnostics evaluated across the Cue logZ_gas prior. Each one carries a different systematic — Pettini &amp; Pagel 2004 O3N2 saturates at high Z, the R23 ratio is double-valued (Pagel+1979), N2 (Marino+2013) is monotonic but small dynamic range, the [O III]/[O II] diagnostic tracks ionization, and [S II]/[O II] is a low-ion proxy.">
+    <div class="sphx-glr-thumbcontainer" tooltip="Five widely-used optical strong-line metallicity diagnostics evaluated across the Cue logZ_gas prior. Each one carries a different systematic. The [O III]/H-beta ratio depends on ionization as well as metallicity and peaks at intermediate Z. The N2 index ([N II]/Hα) is small in dynamic range and turns over at the highest Z in this model. The R23 ratio is double-valued in metallicity (Pagel+1979). The [O III]/[O II] (O32) diagnostic tracks ionization, and [S II]/[O II] is a low-ion proxy.">
 
 .. only:: html
 

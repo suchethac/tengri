@@ -148,7 +148,8 @@ def _build_grid_corona(
     _NU_2500 = 1.199e15  # Hz
     _BC_2500 = 5.15
     L_2500_REF = _LBOL_REF / (_BC_2500 * _NU_2500)  # erg/s/Hz
-    alpha_ox_prior = -0.137 * np.log10(L_2500_REF) + 2.638  # Just+2007 at L_2500_REF
+    # Steffen+2006 relation (quoted by Just+2007, Eq. 2) at L_2500_REF.
+    alpha_ox_prior = -0.137 * np.log10(L_2500_REF) + 2.638
     # Interpret the grid axis as delta_alpha_ox (offset to the prior)
     delta_alpha_ox_axis = alpha_ox_grid - alpha_ox_prior
     templates = np.empty((gamma_grid.size, alpha_ox_grid.size, _WAVE_REST.size), dtype=np.float64)
