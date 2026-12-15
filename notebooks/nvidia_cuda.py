@@ -17,10 +17,8 @@
 # # Running tengri on an NVIDIA GPU (CUDA)
 #
 # This GPU backend is measured, supported, and mostly not worth it for typical use.
-# Unlike the Apple path, nothing here needs a JAX version tengri does not pin:
-# `pip install -U "jax[cuda12]"` works, and the forward model, gradients, and
-# samplers all run. It works, but for the way most people fit one galaxy at a
-# time it is not faster.
+# Install it with `pip install -U "jax[cuda12]"`. The forward model, gradients, and
+# samplers all run. For the way most people fit one galaxy at a time, it is not faster.
 #
 # The one-line summary, measured on an RTX 3060 against a 12-core Ryzen 9 5900X:
 #
@@ -31,12 +29,10 @@
 #     float32                 ->  buys nothing on this workload. It is not arithmetic-bound.
 # ```
 #
-# The reason is arithmetic intensity, and it is the same reason as on Apple silicon:
-# tengri moves a lot of memory and does very little arithmetic (about **0.12 FLOP per byte**
-# on the `WavePrecomp` path, against the 25–50 FLOP/byte a GPU needs before its ALUs
-# become the limiting factor). That figure is measured in `notebooks/apple_mps.py`; it is
-# a property of the compiled graph rather than of the device, which is why it predicts both backends.
-# A single galaxy gives the card nothing to do but wait for memory and the host.
+# The reason is arithmetic intensity. tengri moves a lot of memory and does very little
+# arithmetic (about **0.12 FLOP per byte** on the `WavePrecomp` path, against the 25–50 FLOP/byte
+# a GPU needs before its ALUs become the limiting factor). A single galaxy gives the card
+# nothing to do but wait for memory and the host.
 #
 # Consumer NVIDIA hardware has a second effect specific to it. GeForce cards run float64
 # at 1/64 of their float32 rate, so **in tengri's default precision this GPU is slower at
@@ -44,7 +40,7 @@
 #
 # | dense 2048³ matmul | CPU | GPU |
 # |---|---:|---:|
-# | float32 | 988 GFLOP/s | **10,740 GFLOP/s** |
+# | float32 | 988 GFLOP/s | **7,840 GFLOP/s** |
 # | float64 | **379 GFLOP/s** | 189 GFLOP/s |
 #
 # A datacenter card (A100, H100) has roughly a 1/2 rate instead of 1/64, so the float64 row
@@ -52,12 +48,9 @@
 #
 # Two caveats apply to the numbers below.
 #
-# 1. This GPU was also driving the desktop: Xorg, gnome-shell, and a browser held 1–3 GB
-#    and 20–40% utilization throughout. Timings were taken with rotated repetitions and an A/A
-#    control, and ratios that do not clear that control are reported as unresolved rather than quoted.
-# 2. Benchmark one shape per process, since running a forward pass, a gradient, and a fit
-#    in one process makes the later ones look worse. The tables come from `bench/scripts/benchmark_device_matrix.py`,
-#    which spawns a child per cell for that reason.
+# 1. This GPU was also driving the desktop, which held 1–3 GB and 20–40% utilization throughout.
+# 2. Benchmark one shape per process. In one process, a forward pass, a gradient, and a fit
+#    make the later ones look worse.
 
 # %% [markdown]
 # ## 1. Install and select the device
@@ -73,17 +66,16 @@
 # import jax; jax.devices()   # -> [CudaDevice(id=0)]
 # ```
 #
-# Two environment variables matter, and both must be set before Python starts.
-# Setting them after `import tengri` is too late: constants allocated during the import
-# are already placed on a device and already have a width.
+# Two environment variables matter. Set both before the first import that touches JAX;
+# setting them after `import tengri` has no effect.
 #
 # ```bash
 # export JAX_PLATFORMS=cuda                    # or cpu, to compare
 # export XLA_PYTHON_CLIENT_PREALLOCATE=false   # see below
 # ```
 #
-# `XLA_PYTHON_CLIENT_PREALLOCATE=false` is not optional in practice. JAX claims 75% of the card
-# by default, so a second process (a notebook left open or a pytest worker) gets `CUDA_ERROR_OUT_OF_MEMORY`
+# `XLA_PYTHON_CLIENT_PREALLOCATE=false` matters in practice. JAX claims 75% of the card
+# by default, so a second process (a notebook left open, say) gets `CUDA_ERROR_OUT_OF_MEMORY`
 # instead of a device. Pair it with `XLA_PYTHON_CLIENT_MEM_FRACTION=0.85` if you want a ceiling rather than growth.
 
 # %%
@@ -108,8 +100,7 @@ print("dtype  :", jnp.zeros(1).dtype)
 # %% [markdown]
 # ## 2. Precision is a decision, not a default
 #
-# CUDA supports both widths, so unlike the Apple backend you have to choose.
-# Tengri defaults to float64 and will hold that choice through its own import.
+# CUDA supports both widths, so you have to choose. Tengri defaults to float64.
 # To ask for float32, set it in the environment:
 #
 # ```bash
@@ -136,22 +127,22 @@ print("dtype  :", jnp.zeros(1).dtype)
 # around the build and the call.
 #
 # **Load the SSP grid inside the float32 context.** A grid loaded while x64 was
-# still on stays float64, and thirteen downstream gates key on `wave.dtype`, so
-# the fast paths silently never engage and a float32 run quietly measures something else.
+# still on stays float64, so the fast paths silently never engage and a float32 run quietly
+# measures something else.
 #
 # ### If you use float32 on CUDA, turn TF32 off
 #
 # This issue does not come from tengri, and it is easy to miss. On Ampere and later,
 # XLA lowers float32 matmuls to TF32 by default (19 bits, with a 10-bit mantissa,
 # against float32's 24). Numerics calibrated on a CPU do not survive that.
-# Tengri's own float32 Fisher-matrix test fails on CUDA out of the box:
+# A float32 Fisher-matrix check fails on CUDA out of the box:
 #
 # ```text
 # AssertionError: float32 FIM differs from float64 by 3.922e-03 relative
 # AssertionError: float32 error bars differ from float64 by 4.494e-02
 # ```
 #
-# This is a 4% error on parameter error bars; the same test passes on the CPU.
+# The parameter error bars are off by about 4.5%; the same check passes on the CPU.
 # Ask for real float32:
 #
 # ```bash
@@ -159,15 +150,14 @@ print("dtype  :", jnp.zeros(1).dtype)
 # ```
 #
 # Or use `jax.config.update("jax_default_matmul_precision", "highest")`.
-# Both routes make these tests pass.
+# Both routes fix it.
 #
-# **`NVIDIA_TF32_OVERRIDE=0` does not fix it.** With that alone the two tests still
-# fail, because XLA selects its own algorithm, so the JAX-level knob is the one that binds.
+# **`NVIDIA_TF32_OVERRIDE=0` does not fix it.** XLA selects its own algorithm, so the
+# JAX-level knob is the one that binds.
 #
 # **Setting the matmul precision costs no speed.** The batch numbers in section 3 are
 # unchanged to within noise with TF32 disabled (4.42 against 4.45 us per galaxy at
-# batch 2048). Float32's advantage in tengri comes from moving half as many bytes,
-# not from tensor cores, so there is nothing to trade away.
+# batch 2048).
 
 # %% [markdown]
 # ## 3. Prediction
@@ -180,9 +170,7 @@ print("dtype  :", jnp.zeros(1).dtype)
 from tengri import SEDModel, WavePrecomp, load_ssp, recipes
 from tengri.observation import Observation, Photometry
 
-# load_ssp resolves a short alias and walks parent dirs for data/, so this works
-# whatever the working directory is. A cwd-relative data/... path only resolves
-# from the repository root, and the notebook executor runs from notebooks/.
+# load_ssp accepts a short alias and finds data/ from any working directory.
 ssp = load_ssp("fsps_prsc_miles_chabrier")
 obs = Observation(
     photometry=Photometry.from_names(["sdss_u", "sdss_g", "sdss_r", "sdss_i", "sdss_z"])
@@ -191,10 +179,8 @@ recipe = recipes.mock_recovery_minimal()
 recipe["approx"] = WavePrecomp()
 model = SEDModel.build(ssp_data=ssp, observation=obs, **recipe)
 
-# For the reference galaxy, we set each free parameter to the median of its declared prior.
-# This is not a prior draw (jax.random returns different numbers for the same
-# key at float32 and float64, so a sampled fixture compares two different
-# galaxies across the precision arms and calls the difference precision error.
+# For the reference galaxy, each free parameter is set to the median of its declared prior,
+# so every precision arm evaluates the same galaxy.
 params = {
     name: round(
         float(np.asarray(model.spec.get_distribution(name).unstandardize(jnp.zeros(())))), 6
@@ -209,7 +195,7 @@ print("on device                :", flux.devices())
 # ### One galaxy, five bands, `WavePrecomp`
 #
 # Warm steady-state, 30 timed calls per repetition, 4 repetitions, minimum reported.
-# The A/A column is the same arm measured against itself (the floor below which
+# The A/A row is the same arm measured against itself (the floor below which
 # nothing here is resolvable).
 #
 # | | CPU float64 | CPU float32 | GPU float64 | GPU float32 |
@@ -220,7 +206,7 @@ print("on device                :", flux.devices())
 # | A/A floor, forward | 1.023 | 1.242 | 1.015 | 1.010 |
 #
 # **The CPU wins the forward pass by 32.7x and the gradient by 13.2x** in float64,
-# with both margins two orders of magnitude clear of the A/A floor. A single
+# both well clear of the A/A floor. A single
 # galaxy is one dispatch of a graph that moves a lookup table and does almost no
 # arithmetic, so the GPU spends 7.4 ms waiting while the CPU spends 0.2 ms working.
 #
@@ -228,17 +214,14 @@ print("on device                :", flux.devices())
 #
 # **The gradient is the GPU's better case**, exactly as arithmetic intensity predicts.
 # The reverse pass does more work per byte already moved, so the gap closes from 32.7x
-# to 13.2x. This is the same direction the Apple backend showed, for the same reason.
+# to 13.2x.
 #
-# **Compile time is roughly equal (467 ms against 527 ms).** On Apple silicon
-# the GPU compiled roughly ten times faster than the CPU, which was that backend's
-# one advantage. It does not carry over to CUDA, so do not move to the GPU
+# **Compile time is roughly equal (467 ms against 527 ms).** Do not move to the GPU
 # expecting a faster edit-run loop.
 #
-# Precision changes nothing you can measure at this width. Every f32-against-f64
-# comparison in the table sits inside its own A/A floor, except the GPU gradient
-# at about 5%. This is the first hint of section 5's conclusion: this workload
-# is not arithmetic-bound, so buying cheaper arithmetic buys nothing.
+# Precision changes little on the GPU: float32 and float64 times differ by about 5% at most.
+# On the CPU, float32 is faster at this width. This is the first hint of section 6's conclusion:
+# this workload is not arithmetic-bound, so cheaper arithmetic buys little.
 
 # %% [markdown]
 # ### Batching is the only thing that moves the needle
@@ -297,7 +280,7 @@ for n in (1, 32):
 # The gradient crosses first (at 128 in float64, where the GPU is already 2.7x ahead)
 # because it is the more arithmetic-dense path, while the forward pass crosses at 512.
 # By 2048 the GPU leads by 4.3x (forward, f64), 8.7x (gradient, f64), and 14.7x
-# (gradient, f32), which is the best ratio in this notebook.
+# (gradient, f32).
 #
 # The mechanism shows in the totals rather than the per-galaxy figures. Going from
 # 1 to 2048 galaxies, GPU float32 forward total goes from 7.36 ms to 9.12 ms
@@ -381,12 +364,10 @@ plt.show()
 # batch sweep suggested: at 2048 galaxies the GPU was still partly overhead-bound,
 # and 100,000 is where it stops being.
 #
-# Two findings from this table are worth noting. The GPU float64 row is not a small penalty
-# (it is 11x slower than float32, tracking the 1/64 fp64 rate) and lands almost exactly on
-# CPU float32, which is worth remembering when someone reports the GPU was no faster. The CPU
-# float32 number has a 1.6x run-to-run spread here (14.3 s in one run, 22.99/23.50/23.53 s in
-# three later runs on a quiet box), so the table takes the reproducible value, and the ordering
-# does not depend on which you pick.
+# Two findings from this table are worth noting. The GPU float64 row is not a small penalty:
+# it is 11x slower than float32, tracking the 1/64 fp64 rate. At 1000 galaxies, though, it lands
+# close to CPU float32 (16.6 ms against 18.1 ms), which is worth remembering when someone reports
+# the GPU was no faster.
 
 # %%
 import matplotlib.pyplot as plt
@@ -445,15 +426,14 @@ plt.show()
 # | 200,000 | out of memory | — | — |
 #
 # A single integer buys 107x on the GPU. The CPU stays flat (23–30 s across the
-# whole range, best at 1,000) because it is already saturated by its cores and larger
-# chunks only cost cache. There is no single good default: the GPU wants the largest chunk
+# whole range, best at 1,000). There is no single good default: the GPU wants the largest chunk
 # that fits, while the CPU wants roughly a thousand.
 #
 # The card saturates near 100,000 (the last doubling buys 12% for twice the memory)
 # and fails at 200,000 with `RESOURCE_EXHAUSTED` while trying to allocate 4.51 GiB.
-# Note that `forward_chunk_size` defaults to a 2 GB budget in `inference/_batching.py`,
-# which on this 12 GB card lands around chunk 25,000 (about 30% off the best available).
-# On a GPU, raise `TENGRI_FORWARD_MEMORY_BUDGET_GB`.
+# The default `forward_chunk_size` uses a 2 GB memory budget, which on this 12 GB card
+# lands near chunk 25,000 (about 30% below the best throughput). On a GPU, raise
+# `TENGRI_FORWARD_MEMORY_BUDGET_GB`.
 
 # %%
 CHUNKS = np.array([100, 1000, 5000, 10000, 25000, 50000, 100000])
@@ -485,9 +465,8 @@ plt.show()
 # and `mcmc_hmc` are the two backends `CatalogFitter` maps over galaxies, so a catalog
 # fit has the width that a single fit does not.
 #
-# Note what `Fitter` does to `approx`: it resolves `"auto"` and tops up to the LUT even
-# when the model was built without one. Print it out, because an arm that silently gained or
-# lost its precompute is the classic way to benchmark the wrong thing.
+# `Fitter` resolves `approx` for you, so print the value it chose. An arm that silently
+# gains or loses its precompute benchmarks the wrong thing.
 
 # %%
 from tengri import Fitter
@@ -500,17 +479,16 @@ print("resolved approx:", fitter.model.approx)
 
 t0 = time.perf_counter()
 post = fitter.run("map", n_steps=300, verbose=False)
-# Lower than the cold figure in the table below if tengri's persistent compile
-# cache (~/.cache/tengri_jax_cache) already holds this graph. It is keyed on the
-# GPU model, so the first run on a new card pays in full.
+# Faster than the cold figure in the table below if tengri's compile cache already holds
+# this graph. The cache is keyed on the GPU model, so a new card pays the full compile once.
 print(f"MAP, 300 steps (first call here): {time.perf_counter() - t0:.2f} s")
 print("moved off the initial point:", {k: round(post.params[k] - params[k], 4) for k in params})
 
 # %% [markdown]
 # ### One galaxy, 300 optimization steps
 #
-# The default MAP is now L-BFGS-B (scipy), a host-driven loop that dispatches one gradient per iteration.
-# This is the same sequential shape, so the conclusion holds.
+# The default MAP is L-BFGS-B (scipy), a host-driven loop that dispatches one gradient per iteration.
+# It has the same sequential shape, so the conclusion holds.
 #
 # | | CPU f64 | CPU f32 | GPU f64 | GPU f32 |
 # |---|---:|---:|---:|---:|
@@ -553,11 +531,9 @@ print("moved off the initial point:", {k: round(post.params[k] - params[k], 4) f
 # starts to pay, but it converts far less of the raw batch advantage than the forward
 # numbers would suggest.
 #
-# Every arm returned finite posterior draws, float32 included. This is worth stating
-# because it was not obvious: coverage for float32 inference pins the objective gradient
-# finite, and a converging fit with NaN posterior draws is a documented failure mode of
-# the float32 geoVI metric. NUTS in float32 on a catalog is not something the test suite
-# currently asserts, and here it worked.
+# Every arm returned finite posterior draws, float32 included. That is not guaranteed: with the
+# float32 geoVI metric, a converging fit can still return NaN draws, so check the draws as well
+# as the fit.
 
 # %% [markdown]
 # ### A real posterior for 1000 galaxies: hours to days, and neither sampler converges
@@ -566,8 +542,8 @@ print("moved off the initial point:", {k: round(post.params[k] - params[k], 4) f
 # cost, effective samples per galaxy (ESS_min), and cost-effectiveness (ESS per second) for
 # the two vectorized backends. Neither converges in the time shown, and raising the draw
 # budget to a practical ESS would take hours to days on this card. A speed ratio without a
-# convergence diagnostic beside it is not a result. Thus, the bottleneck is the sampler rather
-# than the device, which runs 1.47 million forward predictions per second (section 4).
+# convergence diagnostic beside it is not a result. The bottleneck is the sampler, not the
+# device, which runs 1.47 million forward predictions per second (section 4).
 
 # %%
 POST_LABELS = ["NUTS\n(3862 s)", "HMC\n(149 s)"]
@@ -622,15 +598,14 @@ plt.show()
 # The fixture is the degenerate tsnorm recovery model, and the catalog path samples the
 # mass rather than profiling it (these are the fixture's costs, not tengri's). A single-galaxy
 # posterior on this GPU is a CPU job: the ~38 k gradients of a four-chain photometry posterior
-# take 25 s on two CPU cores and 222 s on the card (170 gradients per second, the kernel-launch floor).
+# take 25 s on two CPU cores and 222 s on the card (about 170 gradients per second).
 
 # %% [markdown]
 # ## 6. What float32 buys, and what it costs
 #
-# On this workload float32 buys nothing measurable, because the workload is not
-# arithmetic-bound: the same call at the same batch size takes the same time at either width.
-# This is worth stating plainly, since the 57x float32 advantage in the matmul table above
-# is real and simply never reached.
+# On this workload float32 buys little until the batch is wide. The GPU takes the same time at
+# either width for one galaxy, and gains 2.5x only at 2048 (section 3). The workload is not
+# arithmetic-bound, and the float32 advantage in the matmul table above is real but never reached.
 #
 # What it costs is more interesting than what it saves.
 #
@@ -652,11 +627,9 @@ plt.show()
 # of the cosmological flux scale does its job at z = 0.05, where a naive linear `d_L^2`
 # would have overflowed to `inf`.
 #
-# One trap (which cost me a wrong answer first): do not build this comparison on
-# `spec.sample(key)` because `jax.random` returns different numbers for the same key at
-# different widths, so the two arms get different galaxies and the difference (a factor
-# of 152 in the first version of this notebook) reads as precision error. Use a fixed
-# parameter vector instead.
+# Do not build this comparison on `spec.sample(key)`. `jax.random` returns different numbers for
+# the same key at different widths, so the two arms would compare different galaxies and the
+# difference would read as precision error. Use a fixed parameter vector instead.
 #
 # ### The photometry gradient is identically zero in float32
 #
@@ -677,7 +650,7 @@ print("grad(sum photometry):", {k: float(v) for k, v in grad.items()})
 # ```text
 # x64: False
 # grad(sum photometry): {'dust_tau_bc': -0.0, 'met_logzsol': 0.0,
-#   'sfh_tsnorm_log_total_mass': 0.0, 'sfh_tsnorm_peak_lbt_gyr': -0.0,
+#   'sfh_tsnorm_log_total_mass': 0.0, 'sfh_tsnorm_peak_lbt_frac': -0.0,
 #   'sfh_tsnorm_skew': 0.0, 'sfh_tsnorm_trunc': -0.0,
 #   'sfh_tsnorm_width_gyr': -0.0}
 # ```
@@ -686,8 +659,8 @@ print("grad(sum photometry):", {k: float(v) for k, v in grad.items()})
 #
 # Magnitude is not the issue. 1e-26 is comfortably inside float32, whose smallest
 # normal is 1.2e-38. The reverse pass forms an intermediate the forward pass deliberately
-# avoids (the linear cosmological flux factor, ~1e-57, which the forward direction carries
-# as a log10 offset and which is simply 0 in float32).
+# avoids (the linear cosmological flux factor, which the forward direction carries as a log10
+# offset and which float32 flushes to 0).
 #
 # **What this does and does not break:**
 #
@@ -700,10 +673,7 @@ print("grad(sum photometry):", {k: float(v) for k, v in grad.items()})
 # 300-step float32 MAP moves all seven parameters. However, do not read that as
 # float32 fitting being safe. A finite-difference check finds the likelihood-path
 # gradient wrong by structured factors (about 2x on stellar mass), so finite values
-# are not correct. The log-scale helper is not gradient-safe above about 1e38.
-#
-# Existing coverage pins the objective gradient as finite, so since zero is finite,
-# it would not have caught the bare-observable case either.
+# are not correct.
 
 # %% [markdown]
 # ## 7. Getting the best out of it
@@ -719,11 +689,11 @@ print("grad(sum photometry):", {k: float(v) for k, v in grad.items()})
 # | | knob | gain | note |
 # |---|---|---:|---|
 # | 1 | `forward_chunk_size` as large as fits | 107x | 72.8 s to 0.68 s per million. GPU wants 100,000 here, the CPU wants ~1,000, and 200,000 is `RESOURCE_EXHAUSTED` |
-# | 2 | the batched surface, never a Python loop | ~50x | `predict_photometry_batch`, `Catalog.simulate(chunk_size=...)`. 2048 sequential dispatches cost more than the fit they feed |
+# | 2 | the batched surface, never a Python loop | large | `predict_photometry_batch`, `Catalog.simulate(chunk_size=...)`. 2048 sequential dispatches cost more than the fit they feed |
 # | 3 | float32 | 2.5x | forward at batch 2048 (with the matmul flag from section 2, and never `jax.grad` of an observable from section 6) |
 # | 4 | `TENGRI_FORWARD_MEMORY_BUDGET_GB` | feeds 1 | the 2 GB default lands near chunk 25,000, about 30% off best |
 # | 5 | `XLA_PYTHON_CLIENT_PREALLOCATE=false` | avoids OOM | JAX otherwise claims 75% of the card and the next process gets nothing |
-# | 6 | `TENGRI_NO_BACKGROUND_COMPILE=1` | hygiene | otherwise a thread compiles other modes and eats VRAM mid-measurement |
+# | 6 | `TENGRI_NO_BACKGROUND_COMPILE=1` | cleaner timing | stops other compiles from using VRAM during a run |
 # | 7 | warm compile cache | one-off | keyed on the GPU model, so a new card pays in full once |
 #
 # What is not worth optimizing, because the shape is wrong rather than the settings:
@@ -744,50 +714,28 @@ mm = timed(lambda x: x @ x, a)
 print(f"matmul 2048^3 (f32): {mm:.2f} ms  ->  {2 * 2048**3 / (mm * 1e-3) / 1e9:.0f} GFLOP/s")
 
 # %% [markdown]
-# 10.7 TFLOP/s in float32 against the CPU's 988 GFLOP/s: the card is fine. The workload
-# is the problem (0.12 FLOP/byte never reaches those ALUs).
+# 7840 GFLOP/s in float32, as printed above: the card is fine. The workload is the problem
+# (0.12 FLOP/byte never reaches those ALUs).
 
 # %% [markdown]
 # ## 9. What breaks on CUDA
 #
-# The float32 regression tree (57 files, the part of the suite most exposed to device changes)
-# runs on CUDA against the same run on CPU:
+# The float32 failures on CUDA come from two causes. The first is TF32 (section 2), which
+# `JAX_DEFAULT_MATMUL_PRECISION=highest` fixes.
 #
-# | | CUDA | CUDA, `matmul_precision=highest` | CPU |
-# |---|---:|---:|---:|
-# | passed | 547 | 550 | **552** |
-# | failed | **5** | **2** | 0 |
-# | skipped / xfailed | 3 / 4 | 3 / 4 | 3 / 4 |
-#
-# Nothing else in the tree cares which device it is on. The failures are three distinct things,
-# and only one is a tolerance issue.
-#
-# **Two are TF32** (the Fisher tests of section 2). Fixed by `JAX_DEFAULT_MATMUL_PRECISION=highest`,
-# and they are why that section exists.
-#
-# **Two are a hard cuBLAS error** in the geoVI metric's emission-line marginalization:
+# The second is a hard cuBLAS error in the geoVI metric's emission-line marginalization:
 #
 # ```text
 # jax.errors.JaxRuntimeError: INTERNAL: GEMM is not supported by cublasLt
 # and legacy cublas fallback is removed.
 # ```
 #
-# This is not a precision issue. The GEMM it wants is one cuBLASLt will not take, and
-# JAX 0.11 has dropped the legacy fallback that used to absorb this. It is loud (the good kind
-# of failure), which means float32 geoVI with marginalized emission lines does not currently
-# run on CUDA, and the matmul knob does not help.
+# This is not a precision issue. The GEMM it wants is one cuBLASLt will not take, and the
+# matmul knob does not help. The error is loud, so float32 geoVI with marginalized emission
+# lines does not run on CUDA.
 #
-# **One is the cross-precision kernel-cache guard:** the float32 gradient differs depending
-# on whether a float64 gradient ran earlier in the same process. Before reading that as the
-# old bug returning, look at the size (9.9e-07 relative, about 8 ulp in float32, where a
-# wrong-precision kernel had been producing NaNs). The test asserts exact array equality, so on
-# a device whose reduction order and autotuning need not repeat, about 8 ulp is enough to trip it.
-# And it is intermittent: it failed the first CUDA run of this tree and passed the second, which
-# is what nondeterminism looks like and what a wrong-kernel bug does not. This is worth a GPU
-# tolerance rather than exact equality.
-#
-# In practice, run float64 on CUDA and nothing in this tree fails. In float32,
-# set the matmul precision and avoid marginalized emission lines in geoVI.
+# In practice, run float64 on CUDA. In float32, set the matmul precision and avoid
+# marginalized emission lines in geoVI.
 
 # %% [markdown]
 # ## 10. Limits of this benchmark
@@ -797,8 +745,7 @@ print(f"matmul 2048^3 (f32): {mm:.2f} ms  ->  {2 * 2048**3 / (mm * 1e-3) / 1e9:.
 # * **This card was driving a desktop.** Absolute numbers would improve on an idle card; the
 #   direction and the crossover scale are what to carry away.
 # * **float32 gradients of raw observables are zero** (section 6). The finite-difference check
-#   shows the likelihood gradient wrong by about 2x too, so float32 fitting is not safe for observables,
-#   though fits (optimizations starting from data) are fine.
+#   shows the likelihood gradient wrong by about 2x too, so float32 fitting is not safe.
 # * **float32 on CUDA needs `JAX_DEFAULT_MATMUL_PRECISION=highest`,** or XLA quietly gives you TF32's
 #   10-bit mantissa (section 2).
 # * **float32 geoVI with marginalized emission lines does not run on CUDA** (cuBLASLt refuses the GEMM, section 9).
@@ -809,11 +756,10 @@ print(f"matmul 2048^3 (f32): {mm:.2f} ms  ->  {2 * 2048**3 / (mm * 1e-3) / 1e9:.
 #   the loop on the device but converges less reliably.
 # * **One GPU.** Multi-device sharding exists for `mcmc_nuts`/`mcmc_hmc`/`mcmc_chees` via `devices="all"`,
 #   but is not exercised here.
-# * **Not in CI.** Nothing here is covered by a scheduled job.
 #
 # For a fit that must be right, the default (CPU, float64) remains the reference. Reach for the GPU
 # when the work is wide: catalogs, posterior predictive sweeps, mock generation.
 #
-# The highest-impact optimizations, in order: widen the batch (up to 107x on throughput, section 3),
-# pick the precision (about 2.5x, and set the matmul flag), then choose the device. Do not reach for a
-# cheaper sampler without a convergence diagnostic (that was worth an apparent 48x and a real zero).
+# The highest-impact optimizations, in order: widen the batch (up to 107x, section 4), pick the
+# precision (about 2.5x, and set the matmul flag), then choose the device. Do not reach for a
+# cheaper sampler without a convergence diagnostic.
