@@ -192,6 +192,11 @@ ALLOWLIST: dict[str, str] = {
     "observation/spectroscopy.py::Spectroscopy.resolve_conserving": (
         "traced grid -> resample mode resolved on the configured grid (see gap below)"
     ),
+    "inference/backends/mcmc/chain_program.py::_is_traced": "predicate: tracer -> True",
+    "inference/backends/mcmc/chain_program.py::sample_chain": (
+        "traced or empty keys -> one scan of length n_iter (_sample_scan), the general path; "
+        "concrete keys -> fixed-width blocks of the same steps (#3853)"
+    ),
     "observation/spectroscopy.py::_is_traced": "predicate: tracer -> True",
     "observation/spectrum.py::_is_concrete_nonpositive": (
         "tracer -> False: not known to be zero, so the general (non-skipping) path runs"
