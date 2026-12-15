@@ -118,6 +118,7 @@ from tengri.parameters.translate import (
     check_unknown_params,
     get_internal_params,
 )
+from tengri.utils.atomic_io import atomic_path
 from tengri.utils.band_projection import BandSpec
 from tengri.utils.batching import GALAXY_CHUNK_SIZE
 from tengri.utils.grid import (
@@ -14906,7 +14907,7 @@ class SEDModel:
         serialized = serialize_config(config_dict)
         yaml_str = yaml.dump(serialized, default_flow_style=False, sort_keys=False)
         if path is not None:
-            with open(path, "w") as f:
+            with atomic_path(path) as tmp, open(tmp, "w") as f:
                 f.write(yaml_str)
             return ""
         return yaml_str
@@ -14921,7 +14922,7 @@ class SEDModel:
         serialized = serialize_config(config_dict)
         json_str = json.dumps(serialized, indent=2)
         if path is not None:
-            with open(path, "w") as f:
+            with atomic_path(path) as tmp, open(tmp, "w") as f:
                 f.write(json_str)
             return ""
         return json_str
