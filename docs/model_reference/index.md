@@ -1,4 +1,4 @@
-# Model Reference
+# Model reference
 
 This catalog documents the physical model components of tengri, a differentiable modular framework for Bayesian galaxy spectral energy distribution (SED) fitting. It gives the exact formulation, parameters and priors of each physics block.
 

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""X-ray emission model (Aird et al. 2017 + Lusso & Risaliti 2016)
+"""X-ray emission model (Fragos et al. 2013 + Lusso & Risaliti 2016)
 SEDModelComponent.
 
 Implements the X-ray emission model (SFR-X-ray scaling + AGN X-ray) on the
@@ -23,8 +23,8 @@ Notes
 -----
 **JIT-compatible**: yes.
 
-**Models**: Fragos et al. (2013) metallicity and age scalings for X-ray
-binaries (benchmarked against Lehmer et al. 2010, 2016) + Lusso &
+**Models**: Fragos et al. (2013) metallicity (Eq. 3, HMXB) and age (Eq. 4, LMXB)
+scalings for X-ray binaries (benchmarked against Lehmer et al. 2010, 2016) + Lusso &
 Risaliti (2016) for AGN X-ray corona. Both are analytic scalings with
 no grid dependence.
 
@@ -36,8 +36,7 @@ References
 .. [1] Lehmer et al. 2010, ApJ, 724, 559
 .. [2] Lehmer et al. 2016, ApJ, 825, 7
 .. [3] Lusso & Risaliti 2016, ApJ, 819, 154
-.. [4] Aird et al. 2017, MNRAS, 465, 3390
-.. [5] Fragos et al. 2013, ApJ, 776, L31
+.. [4] Fragos et al. 2013, ApJL, 776, L31
 """
 
 from __future__ import annotations
@@ -135,8 +134,8 @@ class XRayAirdSEDComponent(SEDModelComponent):
     runner notes a ~27 % offset from SKIRTOR's eta(30 deg) for non-SKIRTOR discs,
     a convention difference that is not corrected.
     The corona term's published relation is Lusso & Risaliti 2016 (the module's
-    own References); the module-level attribution to Aird et al. 2017 is as given
-    there. Neither attribution has been verified against the papers.
+    own References). The X-ray binary polynomials are Fragos et al. 2013, Eq. 3 (HMXB)
+    and Eq. 4 (LMXB).
 
     """
 

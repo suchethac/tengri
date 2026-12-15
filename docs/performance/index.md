@@ -43,3 +43,10 @@ The first call of a given function compiles it. Later calls reuse the compiled c
 ## Memory
 
 A smooth photometric fit needs about 100 MB at steady state. Sampler warmup can need several GB, and some configurations need more. See [Memory expectations](memory.md).
+
+```{toctree}
+:hidden:
+
+memory
+compilation
+```

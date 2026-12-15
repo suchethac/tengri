@@ -227,7 +227,7 @@ The torus parameter `agn_delta` is a different quantity, and no composable torus
 
 Each physics block follows the universal grammar. This section lists the structural keys and one minimal working example for each.
 
-```{include} _generated/parameter_tables.rst
+```{include} _generated/parameter_tables.md
 ```
 
 Generated per-domain parameter references are shown above. For per-type parameter defaults, units, and descriptions, see [Components Reference](components.md).
@@ -886,3 +886,9 @@ model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={'type': 'dpl'}, igm={
 - [Model grammar philosophy](model_grammar_design.md): design decisions behind the grammar
 - [Per-component parameter reference](components.md): every free/default parameter by component
 - [Configuration philosophy](model_grammar_design.md): why the grammar is structured this way
+
+```{toctree}
+:hidden:
+
+model_grammar_design
+```

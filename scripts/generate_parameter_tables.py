@@ -20,7 +20,7 @@ python scripts/generate_parameter_tables.py
 
 Output
 ------
-docs/_generated/parameter_tables.rst
+docs/_generated/parameter_tables.md
     RST file with all per-domain parameter tables, ready for inclusion
     in the reference documentation via ``.. include::``.
 """
@@ -53,8 +53,11 @@ def structural_key_reference() -> str:
         "all_params": (
             "Wildcard: set all parameters to FREE or FIXED. Only user-facing wildcard (not '*')."
         ),
+        "other_params": "Exact synonym of 'all_params'; reads best written last.",
         # SFH
-        "age_kernel": "Integration method: 'cic' (default, cloud-in-cell) or 'dsps' (histogram).",
+        "age_kernel": (
+            "Age integration: 'cic' (default) or 'dsps'; both names select the same integration."
+        ),
         "bin_edges_gyr": "Non-parametric bin edges (Gyr). Only for type='histogram'.",
         "field_centering": "Field draw centering. Only for type='field'.",
         # Met (none beyond type/all_params)
@@ -125,8 +128,9 @@ def structural_key_reference() -> str:
     # Top-level groups only (no '.' in the name)
     top_groups = sorted([g for g in _GROUP_STRUCTURAL_KEYS if "." not in g])
 
-    sections.append("Structural keys by domain")
-    sections.append("=" * len("Structural keys by domain"))
+    # MyST, included under the page's "## II." section: these headings must nest
+    # below it (### and ####), or each one becomes a top-level sidebar entry.
+    sections.append("### Structural keys by domain")
     sections.append("")
 
     for group in top_groups:
@@ -148,52 +152,33 @@ def structural_key_reference() -> str:
 
         if display_keys:
             sections.append("")
-            sections.append(group)
-            sections.append("-" * len(group))
+            sections.append(f"#### `{group}`")
             sections.append("")
+            seen = set()
             for key_name, key_doc in display_keys:
-                sections.append(f"- ``'{key_name}'`` — {key_doc}")
+                if key_name in seen:
+                    continue
+                seen.add(key_name)
+                sections.append(f"- `'{key_name}'` — {key_doc}")
 
     return "\n".join(sections)
 
 
 def _write_parameter_tables(output_dir: pathlib.Path) -> None:
-    """Write parameter tables to docs/_generated/parameter_tables.rst."""
+    """Write parameter tables to docs/_generated/parameter_tables.md."""
     output_dir.mkdir(parents=True, exist_ok=True)
 
     # For now, generate a placeholder that will be expanded later if needed
     # The structural keys are the main reference; per-parameter details live in
     # the component docstrings (and can be auto-extracted via Sphinx autodoc).
-    content = f"""Parameter reference
-====================
-
-This page documents the configurable structure of the model grammar.
-For per-component parameter details (defaults, units, descriptions),
-see :doc:`components` or call ``tengri.describe(component_name)``.
+    content = f"""The structural keys of every top-level group follow. For per-component
+parameter details (defaults, units, descriptions), see {{doc}}`components`
+or call `tengri.describe(component_name)`.
 
 {structural_key_reference()}
-
-Round-trip serialization
-========================
-
-A model's configuration can be inspected and edited via serialization:
-
-.. code-block:: python
-
-    model = SEDModel.build(...)
-    config = model.spec.to_groups()  # dict with all groups and parameters
-    model.spec.summary()             # print with provenance tags
-
-For per-parameter documentation, see the component reference or:
-
-.. code-block:: python
-
-    import tengri
-    tengri.describe("cue")     # nebular backend "Cue"
-    tengri.describe("calzetti")  # dust law "Calzetti 2000"
 """
 
-    output_file = output_dir / "parameter_tables.rst"
+    output_file = output_dir / "parameter_tables.md"
     output_file.write_text(content, encoding="utf-8")
     print(f"Wrote {output_file}")
 
