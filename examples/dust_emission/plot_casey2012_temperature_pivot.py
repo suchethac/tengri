@@ -5,7 +5,8 @@ Casey 2012 dust model: temperature and pivot wavelength effects
 Casey 2012 Eq. 1 defines a mid-to-far-IR dust SED with temperature T,
 MIR emissivity index α_mir, FIR emissivity index β, and a pivot wavelength
 λ_0 where the opacity transitions from the MIR to FIR regime. The top
-panel sweeps temperature at a fixed 200 μm pivot; the bottom panel holds temperature at 35 K
+panel sweeps temperature at a fixed 200 μm pivot (the value used in
+Synthesizer's documentation); the bottom panel holds temperature at 35 K
 and varies the pivot wavelength, showing how it controls the FIR peak
 location. Both use a constant dust mass and fixed attenuation.
 """

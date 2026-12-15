@@ -146,6 +146,9 @@ for label, filter_names, color in FILTERS_BY_GROUP:
     # Legend handle: one opaque rectangle per group
     ax_filt.fill_between([], [], color=color, alpha=0.6, label=label, edgecolor="none")
 
+# The legend handles above are `fill_between([], [], ...)` -- collections with
+# no data. Every filter failing therefore leaves a panel that still has artists
+# and a complete legend, so only a count of real loads detects it.
 if loaded == 0:
     raise RuntimeError(
         "no filter transmission curve could be loaded, so the throughput panel "

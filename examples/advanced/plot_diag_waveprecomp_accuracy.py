@@ -2,10 +2,13 @@
 WavePrecomp photometric accuracy across redshift grids
 ======================================================
 
-The ``WavePrecomp`` approximation trades exact photometry for speed by
-interpolating through a redshift table. This diagnostic compares exact-wave-grid photometry against
+The ``WavePrecomp`` approximation pre-integrates SSP × filter LUTs and
+interpolates photometry through a redshift table, trading exact calculations
+for speed. This diagnostic compares exact-wave-grid photometry against
 WavePrecomp variants at different ztable densities ``n_z``, showing how
 fractional errors decrease with finer redshift grids.
+
+Reference: ADR-0007 (precomputation architecture).
 """
 
 import warnings

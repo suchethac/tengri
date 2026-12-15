@@ -51,8 +51,11 @@ cumulative = np.cumsum(sfr, axis=1)
 cumulative /= cumulative[:, -1:]
 logzsol = -2.6 + 2.7 * cumulative
 
-# Metallicities below the SSP grid are clipped to its edge. Clip here
-# explicitly, since from_histories refuses off-grid histories by default.
+# The SSP's grid is a hard limit on what the templates can represent, and the
+# lookup clips onto it silently. Simulations reach primordial metallicity at
+# early times as a matter of course, so this clip is the ordinary case — done
+# here explicitly, because from_histories refuses an off-grid history by default
+# rather than let the clamp happen out of sight.
 grid_lo = float(np.min(ssp.ssp_lgmet)) - LOG10_ZSUN
 grid_hi = float(np.max(ssp.ssp_lgmet)) - LOG10_ZSUN
 logzsol_clipped = np.clip(logzsol, grid_lo, grid_hi)

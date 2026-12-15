@@ -72,7 +72,12 @@ model = tengri.SEDModel.build(
             "all_params": tengri.Fixed(tengri.DEFAULT),
         },
         "blr": {"type": "analytic", "all_params": tengri.Fixed(tengri.DEFAULT), "agn_blr_cf": 0.1},
-        # agn_fe2_strength is swept below, so it is declared free. Bounds pad the 0-1.5 sweep.
+        # ``agn_fe2_strength`` is owned by the ``feii`` sub-block, not
+        # ``blr`` (see parameters/agn_ownership.py), and is undeclared
+        # anywhere else in this build -- an undeclared feii block falls
+        # through to ``Fixed(DEFAULT)``. It is swept below, so it must be free:
+        # a params-dict key the spec declared Fixed is refused. Bounds pad the
+        # 0-1.5 sweep.
         "feii": {
             "type": "boroson_green",
             "all_params": tengri.Fixed(tengri.DEFAULT),

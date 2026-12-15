@@ -61,8 +61,10 @@ DUST = {
 ssp = tengri.load_ssp()
 fig, ax = plt.subplots(figsize=(7.2, 4.6))
 
-# simple and two_temperature are phenomenological graybodies, shown for comparison.
-# Use SKIRTOR or Silva+04 for fits.
+# `simple` and `two_temperature` are phenomenological graybodies, and tengri
+# deprecates them for science fits (use SKIRTOR or Silva+04 for that). They are
+# on this panel to show what a graybody gives up against a real radiative-transfer
+# torus. The DeprecationWarning is expected here only.
 warnings.filterwarnings("ignore", message=".*is a toy AGN torus model.*")
 
 for (torus, label), color in zip(TORI, COLORS):

@@ -1,10 +1,14 @@
 """
-Every AGN parameter moves the SED once it is freed
-==================================================
+AGN parameters are free-able now — and every one moves the SED
+==============================================================
 
-Declaring an AGN parameter ``FREE`` gives it a physically motivated
+Until recently the ``agn_*`` parameters were declared with *fixed* defaults and
+no prior range, so the build grammar's ``FREE`` controls
+(``agn={'all_params': FREE}``, ``recipes.agn_panchromatic()``) silently resolved every
+AGN parameter to a constant — a fit would freeze the entire AGN sector with no
+error. The registry now gives each parameter a physically-motivated
 ``Uniform``/``LogUniform`` prior (Nenkova+2008, Kubota & Done 2018,
-Stalevski+2016 grid extents), so the fit samples it.
+Stalevski+2016 grid extents), so ``FREE`` actually frees them.
 
 A group-level ``agn={'all_params': FREE}`` is **block-scoped**: it frees only the
 parameters the active disc / torus / lines blocks actually consume, not the
@@ -14,7 +18,8 @@ dimensions for parameters belonging to inactive blocks.
 This example builds one composable AGN (multicolor disc + Nenkova clumpy torus
 + NLR lines), prints the now-non-empty free-parameter set, and sweeps three of
 those parameters across their priors. Each panel shows the parameter visibly
-reshaping the SED.
+reshaping the SED — the visual form of the "no silent no-ops" contract checked
+by ``tests/contract/test_agn_block_consumes.py``.
 
 References: Nenkova et al. 2008 (CLUMPY torus); Kubota & Done 2018 (multicolor
 disc); Feltre et al. 2016 (NLR grid).
@@ -46,6 +51,11 @@ DUST = {
     "tau_diff": 0.0,
     "tau_bc": 0.0,
 }
+# Bare type selectors: no per-block ``'all_params'``, so the *top-level* AGN
+# wildcard governs every block's parameters. (A sub-block's own ``'all_params'``
+# would override
+# the top-level one for that block — a useful nuance, but it would hide the
+# point here.)
 BLOCKS = {
     "disc": {"type": "multicolor"},
     "torus": {"type": "nenkova"},
@@ -56,8 +66,8 @@ BLOCKS = {
 ssp = tengri.load_ssp()
 
 # %%
-# The headline: ``'all_params': FREE`` frees the AGN parameters the active
-# blocks consume.
+# The headline: ``'all_params': FREE`` now frees the AGN parameters the active
+# blocks consume. Before the registry fix this set was empty.
 agn_free = {"all_params": tengri.FREE, "log_lbol": 12.0, "lum_ratio": 1.0, **BLOCKS}
 model_free = tengri.SEDModel.build(
     ssp, sfh=SFH, dust_attenuation=DUST, agn=agn_free, redshift=tengri.Fixed(0.0)

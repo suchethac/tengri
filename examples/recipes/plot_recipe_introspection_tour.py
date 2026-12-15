@@ -29,7 +29,7 @@ warnings.filterwarnings("ignore", message=".*wNE.*")
 
 C_AA_PER_S = 2.998e18
 
-# Load the bare-stellar SSP
+# Load bare-stellar SSP (required for Cue nebular backend in all recipes)
 ssp = tengri.load_ssp("fsps_prsc_miles_chabrier")
 
 # Print the recipe menu to stdout for documentation

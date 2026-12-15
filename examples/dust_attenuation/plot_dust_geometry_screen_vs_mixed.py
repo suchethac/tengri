@@ -82,6 +82,7 @@ nu = C_AA_PER_S / wave
 k_lambda = np.asarray(calzetti(jnp.array(wave)))
 
 # Compute tau_lambda(tau_V) for Calzetti: A_V = k_V * tau_V / R_V
+# Calzetti has R_V = 4.05, but k_normalized already accounts for normalization
 tau_v_values = [0.5, 1.0, 2.0]
 colors_screen = plt.cm.Blues(np.linspace(0.4, 0.95, len(tau_v_values)))
 colors_mixed = plt.cm.Oranges(np.linspace(0.4, 0.95, len(tau_v_values)))

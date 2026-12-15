@@ -33,7 +33,7 @@ setup_style()
 warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
 warnings.filterwarnings("ignore", message=".*deprecated.*")
 
-# --- Load bare-stellar SSP ---
+# --- Load bare-stellar SSP (required for Cue) ---
 ssp = tengri.load_ssp("fsps_prsc_miles_chabrier")
 
 # --- Grid for BPT demarcation lines ---
@@ -103,7 +103,8 @@ sf_log_nii_ha = np.array(sf_log_nii_ha)
 sf_log_oiii_hb = np.array(sf_log_oiii_hb)
 
 # --- Generate AGN-like models via high ionization + low metallicity ---
-# AGN loci are simulated with extreme ionization parameters (high logU) and low metallicity.
+# Since AGN composite is still under development, simulate AGN loci by using
+# extreme ionization parameters (high logU) and low metallicity
 agn_configs = [
     {"name": "High logU (-1.8)", "logu": -1.8, "logz": 0.0},
     {"name": "High logU + low Z", "logu": -1.8, "logz": -1.0},

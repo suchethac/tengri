@@ -58,7 +58,10 @@ for i, age_gyr in enumerate(age_gyr_grid):
                 "tau_bc": 0.0,
                 "tau_diff": 0.0,
             },
-            # met_logzsol is overridden below, so it is declared free. Bounds cover the logz_grid.
+            # ``met_logzsol`` is overridden below, so it must be free. A params-dict
+            # key the spec declared Fixed is refused. An undeclared ``met=`` group
+            # defaults the whole group to ``Fixed(DEFAULT)``. Bounds cover the
+            # logz_grid.
             met={"logzsol": tengri.Uniform(-2.0, 0.5)},
             redshift=tengri.Fixed(0.0),
         )

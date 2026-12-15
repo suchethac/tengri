@@ -59,6 +59,8 @@ for name, recipe_fn, color in RECIPE_FNS:
     try:
         model = tengri.SEDModel.build(ssp_data=SSPS[name], **recipe_fn())
     except Exception as e:
+        # A recipe that needs an SSP flavor this box does not have is a real
+        # skip. Every recipe failing is not — see the guard below.
         if first_failure is None:
             first_failure = e
         continue
@@ -69,6 +71,10 @@ for name, recipe_fn, color in RECIPE_FNS:
     ax.loglog(wave, nu_l_nu, color=color, lw=1.4, label=name)
     plotted += 1
 
+# Without this, a build break in every recipe renders an empty axes and the
+# gallery runner reports the example as passing. Swallowing a failure in one
+# recipe is fine; swallowing failures in all of them means the figure shows
+# nothing it claims to compare.
 if plotted == 0:
     raise RuntimeError(
         f"none of the {len(RECIPE_FNS)} recipes built, so this comparison is "

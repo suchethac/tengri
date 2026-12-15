@@ -44,7 +44,9 @@ def _build(t_dust=None, beta=None):
         "tau_diff": 0.5,
         "tau_bc": 1.0,
     }
-    # dust_T and dust_beta_ir are swept below, so both are declared free; bounds pad the grids.
+    # ``dust_T``/``dust_beta_ir`` are overridden per grid point below. A
+    # params-dict key the spec declared Fixed is refused, so both must be
+    # free; bounds pad the T_grid (20-60 K) / beta_grid (1.0-2.5) sweeps.
     dust_emission = {
         "type": "modified_blackbody",
         "all_params": tengri.Fixed(tengri.DEFAULT),
@@ -74,6 +76,8 @@ mbb_keys = sorted(
     if k.startswith("dust_")
     and ("temp" in k.lower() or "beta" in k.lower() or "t_dust" in k.lower())
 )
+# Will print to log so the reader can re-discover the actual MBB knob names
+# if the API ever drifts; not part of the figure.
 
 T_grid = np.linspace(20.0, 60.0, 7)
 beta_grid = np.linspace(1.0, 2.5, 6)

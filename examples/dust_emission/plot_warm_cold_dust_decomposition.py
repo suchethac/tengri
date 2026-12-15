@@ -56,7 +56,7 @@ warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
 # Physical constant: c in AA/s
 C_AA_PER_S = 2.998e18
 
-# Load the default bare-stellar SSP
+# Load default bare-stellar SSP (required for Cue nebular backend)
 ssp = tengri.load_ssp()
 
 

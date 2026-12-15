@@ -10,7 +10,7 @@ recovery of the z~0 MS from mock SEDModel photometry; the right panel reveals
 MS evolution to high-z.
 
 **Left panel (z=0):** 30 mock galaxies with varied stellar mass, demonstrating
-recovery of the Speagle+2014 z~0 MS from photometry. Colored by dust optical
+recovery of the Speagle+2014 z~0 MS from fotometry. Colored by dust optical
 depth (τ_diff) to show diversity in dust properties at fixed M*. Validates
 tengri's ability to reconstruct fundamental galaxy scaling relations.
 
@@ -130,7 +130,8 @@ def whitaker2014_z2(log_m_star: np.ndarray) -> np.ndarray:
 # Generate mock galaxy samples via SEDModel.predict_sfh
 # ==============================================================================
 
-# Load the bare-stellar SSP
+# Load bare-stellar SSP (required for Cue nebular backend)
+# Use explicit path to avoid loading wNE by default
 from pathlib import Path
 
 from tengri import Fixed
@@ -197,7 +198,7 @@ log_sfr_nows = np.log10(np.maximum(sfr_nows, 1e-30))
 fig, axes = plt.subplots(1, 2, figsize=(13.0, 5.0))
 
 # ==============================================================================
-# LEFT PANEL: z=0 recovery
+# LEFT PANEL: z=0 recovery (from plot_usecase_main_sequence_recovery)
 # ==============================================================================
 
 ax_left = axes[0]

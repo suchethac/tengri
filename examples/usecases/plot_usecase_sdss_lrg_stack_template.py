@@ -57,7 +57,8 @@ WAVE_REST_NPIX = 2400  # Dense sampling for stacking
 
 # Age range: red sequence Uniform(6, 11) Gyr (Thomas+2005)
 AGE_GYR_MIN = 6.0
-# Ages are a fraction of the age of the universe at this redshift, capping them below 11 Gyr.
+# The timing is sampled as a fraction of the age of the universe at REDSHIFT, and the
+# fraction is bounded by the registry. At REDSHIFT the upper bound caps the age below 11 Gyr.
 AGE_Z = float(tengri.cosmology.age_at_z(REDSHIFT))  # Gyr
 AGE_GYR_MAX = min(11.0, _PEAK_FRAC_HI * AGE_Z)
 

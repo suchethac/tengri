@@ -53,6 +53,11 @@ from tengri.plot import setup_style
 
 setup_style()
 
+# The shipped SSP bakes its nebular emission in at a fixed logU, which this
+# example neither varies nor discusses. Its siblings filter the same warning;
+# left unfiltered it is captured verbatim into the rendered page, absolute
+# source path and all, which is what tools/check_no_local_paths.py exists to
+# stop from reaching the public docs.
 warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
 
 
@@ -63,6 +68,9 @@ ssp = tengri.load_ssp()
 # SDSS r: rest-frame optical, samples Balmer continuum at low z
 # 2MASS J, H: rest-frame near-IR, sample stellar continuum longward of 1 µm
 #
+# No cache_dir: tengri resolves each curve across its own data directories, so
+# an example works from any working directory. See plot_fisher_degeneracy.py
+# for why the four-deep relative walk this replaces was a hazard.
 filter_names = ["sdss_r", "2mass_j", "2mass_h"]
 obs = tengri.Observation(photometry=tengri.Photometry.from_names(filter_names))
 
@@ -104,7 +112,7 @@ flux_observed_normalized = np.empty_like(flux_observed)
 
 # For each redshift, update the model and compute photometry
 for i, z in enumerate(z_grid):
-    # Build the model at this redshift.
+    # Build a new model instance with this redshift (only way to vary z post-build)
     z_model = tengri.SEDModel.build(
         ssp,
         observation=obs,
@@ -128,7 +136,11 @@ for i, z in enumerate(z_grid):
         redshift=tengri.Fixed(float(z)),
     )
 
-    # The redshift is fixed in the build, so it is not passed here.
+    # ``z_model`` is already built with ``redshift=Fixed(float(z))`` above,
+    # so its own params dict must OMIT "redshift". A params-dict key the spec
+    # declared Fixed is refused, even at the value it is already pinned to.
+    # Passing it here is redundant: z_model resolves its own Fixed redshift
+    # internally.
     params = dict(baseline_params)
 
     # Predict observed-frame photometric flux [erg/s/cm^2/Hz]

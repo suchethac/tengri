@@ -8,7 +8,7 @@ is the point of the figure rather than a defect in it:
 
 - ``simple``, ``yang20``, ``xray_aird`` and ``agn_xray_corona`` all normalize
   the corona through alpha_ox(L_2500) and land on top of each other to the last
-  digit. ``yang20`` is an alias of ``simple``.
+  digit. ``yang20`` is documented as a CIGALE-parity alias of ``simple``.
 - ``lopez24`` ties the corona to the nuclear 12 μm luminosity via alpha_IRX
   instead, which is the appropriate normalization for obscured or IR-selected
   AGN, and sits ~13% lower here.
@@ -22,6 +22,8 @@ their parameters. Measured at 2 keV: 2.61e43 erg/s for all four, 2.27e43 for
 Read the wavelength axis backwards from the usual: 124 A is 0.1 keV and 1.24 A
 is 10 keV, so harder X-rays are to the left.
 
+The list comes from the registry, so a newly registered model joins this figure
+rather than quietly missing it.
 
 Reference: Yang+2020 (alpha_ox corona); Lopez+2024, Asmus+2015 (alpha_IRX).
 """
@@ -77,7 +79,10 @@ for name, color in zip(models, colors):
         xray={"type": name, "all_params": tengri.Fixed(tengri.DEFAULT)},
         redshift=tengri.Fixed(0.05),
     )
-    # Nothing is free, so every model sees the same host.
+    # Nothing is free, so the draw is the declared values and the host is
+    # identical for every model. Asserted rather than assumed: a model that
+    # later declares a free parameter would silently turn this into a
+    # comparison of different galaxies.
     assert not model.spec.free_params, f"{name} left {model.spec.free_params} free"
     pred = model.predict(model.spec.sample(jax.random.PRNGKey(0)))
     wave = np.asarray(pred.wave_rest)

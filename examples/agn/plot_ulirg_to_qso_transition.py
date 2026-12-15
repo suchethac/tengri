@@ -96,7 +96,9 @@ def build_ulirg_qso_model(tau_v, agn_lum_ratio):
     log_sfr = 1.5 - 2.0 * agn_lum_ratio
     log_total_mass = log_sfr + 10.14
 
-    # Attenuation: tau_V splits ~80% birth cloud, ~20% diffuse.
+    # Dust emission is computed from tau_v (via two-component reddening).
+    # tau_diff and tau_bc scale with tau_v; here we use a simple proportionality.
+    # tau_V = tau_bc + tau_diff (approximation), splitting ~80% birth cloud, ~20% diffuse.
     tau_bc = 0.8 * tau_v
     tau_diff = 0.2 * tau_v
 

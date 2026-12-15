@@ -23,7 +23,7 @@ warnings.filterwarnings("ignore", message=".*wNE.*")
 
 C_AA_PER_S = 2.998e18
 
-# Load the bare-stellar SSP
+# Load bare-stellar SSP (required by Cue nebular backend in 4 of 5 recipes)
 BARE = tengri.load_ssp("fsps_prsc_miles_chabrier")
 
 # Recipe configurations with display colors
@@ -45,6 +45,8 @@ for name, recipe_fn, color in RECIPES:
         # Build model from recipe
         model = tengri.SEDModel.build(ssp_data=BARE, **recipe_fn())
     except Exception as e:
+        # One recipe needing an SSP flavor BARE does not carry is a real skip;
+        # all of them failing is a broken build path — see the guard below.
         if first_failure is None:
             first_failure = e
         continue
