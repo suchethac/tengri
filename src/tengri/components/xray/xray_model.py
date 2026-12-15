@@ -136,7 +136,7 @@ class XRayAirdSEDComponent(SEDModelComponent):
     a convention difference that is not corrected.
     The corona term's published relation is Lusso & Risaliti 2016 (the module's
     own References); the module-level attribution to Aird et al. 2017 is as given
-    there.
+    there. Neither attribution has been verified against the papers.
 
     """
 

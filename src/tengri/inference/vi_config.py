@@ -83,8 +83,9 @@ class VIConfig:
     ``'vi_linear'`` (NIFTy MGVI) are the working paths.
 
     The pure-JAX ``native_vi_nonlinear`` / ``native_vi_linear`` backends are
-    registered ``tier="broken"``; they segfault on DPL/dense_basis
-    photometry mocks.
+    registered ``tier="broken"``; they segfault on DPL/dense_basis photometry mocks.
+    ``"vi_native"`` is not a registered name; it raises
+    :class:`~tengri.config.exceptions.ParameterError`.
 
     Examples
     --------

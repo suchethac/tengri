@@ -55,7 +55,7 @@ Paper-style diagnostics: UVJ, JWST color-color, SFR indicators, age–dust degen
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="The Kauffmann+2003 separation of star-forming and quiescent SDSS galaxies plotted as a sample track: stellar-burst age varied from 30 Myr to 11 Gyr (single-burst SSP), with each model giving a (``D_n(4000)``, sSFR) pair.">
+    <div class="sphx-glr-thumbcontainer" tooltip="The Kauffmann+2003 separation of star-forming and quiescent SDSS galaxies plotted as a sample track. Each model is an exponentially declining star formation history (SFR proportional to exp(-t / tau)) with the e-folding time tau swept from 0.2 to 10 Gyr. Each model gives one (``D_n(4000)``, sSFR) pair.">
 
 .. only:: html
 
@@ -66,13 +66,13 @@ Paper-style diagnostics: UVJ, JWST color-color, SFR indicators, age–dust degen
 
 .. raw:: html
 
-      <div class="sphx-glr-thumbnail-title">D_n(4000) – specific SFR: the Kauffmann+2003 sequence</div>
+      <div class="sphx-glr-thumbnail-title">D_n(4000) and specific SFR: the Kauffmann+2003 sequence</div>
     </div>
 
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Steidel+1996 U-dropout box is calibrated for a specific filter set and does not transfer to arbitrary filters: (U − G) &gt; 1.0, (G − R) &lt; 1.5, (U − G) &gt; 1.5(G − R) + 0.3. True z~3 galaxies cluster inside; lower-redshift galaxies fall outside.">
+    <div class="sphx-glr-thumbcontainer" tooltip="Steidel+1996 U-dropout box is calibrated for a specific filter set and does not transfer to arbitrary filters: (U − G) &gt; 1.0, (G − R) &lt; 1.5, (U − G) &gt; 1.5(G − R) + 0.3. In this model set the galaxies at z = 3 and 3.5 fall inside the box (U − G is about 9 at z = 3.5, so those are drawn as arrows at the top). At z = 4 the Lyα forest also absorbs G, so G − R exceeds 1.5 and the galaxies leave the box. The z = 2.5 galaxies sit on its lower edge, and old, red galaxies at z = 0.1 enter it along the diagonal edge: the low-redshift interlopers a color cut has to reject by other means.">
 
 .. only:: html
 
@@ -174,7 +174,7 @@ Paper-style diagnostics: UVJ, JWST color-color, SFR indicators, age–dust degen
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Replacing metallicity history Z(t) with its mass-weighted mean introduces 10–23% flux errors in u and 1–6% in z. The SED is a nonlinear mass-weighted sum of SSP templates; young metal-rich stars (dominant in UV) and old metal-poor stars do not average.">
+    <div class="sphx-glr-thumbcontainer" tooltip="Replacing metallicity history Z(t) with its mass-weighted mean introduces 13–29% flux errors in u and 1–6% in z. The SED is a nonlinear mass-weighted sum of SSP templates; young metal-rich stars (dominant in UV) and old metal-poor stars do not average.">
 
 .. only:: html
 

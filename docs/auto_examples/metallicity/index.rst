@@ -21,7 +21,7 @@ Per-SSP-library Z☉ differs: MIST 0.0142, BC03/Padova 0.0190, PARSEC 0.0152, BA
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="The [α/Fe] abundance ratio encodes the chemical enrichment history: rapid enrichment by core-collapse supernovae before Type Ia SNe begin leads to high [α/Fe]. In the SED, enhanced alpha-elements suppress iron absorption lines in the optical (especially around 4000–5000 Å) because the higher abundance of alpha elements shifts the line-blanketing opacity. We sweep [α/Fe] on a quiescent passively evolving galaxy where iron features dominate the continuum absorption.">
+    <div class="sphx-glr-thumbcontainer" tooltip="The [α/Fe] abundance ratio encodes the chemical enrichment history: rapid enrichment by core-collapse supernovae before Type Ia SNe begin leads to high [α/Fe]. Alpha-element enhancement changes the absorption-line strengths in the optical (Thomas et al. 2003, MNRAS, 339, 897).">
 
 .. only:: html
 
@@ -32,7 +32,7 @@ Per-SSP-library Z☉ differs: MIST 0.0142, BC03/Padova 0.0190, PARSEC 0.0152, BA
 
 .. raw:: html
 
-      <div class="sphx-glr-thumbnail-title">Alpha-element enhancement suppresses iron absorption features</div>
+      <div class="sphx-glr-thumbnail-title">Sweeping [α/Fe] through the model: a synthetic-grid plumbing check</div>
     </div>
 
 
@@ -55,7 +55,7 @@ Per-SSP-library Z☉ differs: MIST 0.0142, BC03/Padova 0.0190, PARSEC 0.0152, BA
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Metal-rich young populations and metal-poor old populations can produce similar optical colors — a fundamental degeneracy in galaxy fitting. This 3×4 grid shows normalized rest-frame continua at nine points in the age–metallicity plane, with each row fixed at one lookback-formation age and each column fixed at one metallicity. Dust is zeroed to expose the clean stellar continuum shape.">
+    <div class="sphx-glr-thumbcontainer" tooltip="Metal-rich young populations and metal-poor old populations can produce similar optical colors — a fundamental degeneracy in galaxy fitting. This 3×4 grid shows rest-frame continua, normalized at 5500 Å, at twelve points in the age–metallicity plane. Each row is a single burst (20% wide) at one lookback formation age, and each column fixed at one metallicity. Dust is zeroed to expose the clean stellar continuum shape. The non-nebular library is used, so the nebular lines of the young bursts do not appear as spikes.">
 
 .. only:: html
 

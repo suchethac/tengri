@@ -789,8 +789,8 @@ class FeaturePrecomp:
        **The name misleads: this is not a line-channel-only optimization.** For
        the Cue backend the grid replaces the *emulator call itself*, so a fit
        with **no line channel at all** benefits, because a photometry-only Cue
-       fit otherwise re-runs Cue on every likelihood evaluation. Measure before
-       assuming a gain, and quote a ratio only against its own noise floor.
+       fit otherwise re-runs Cue on every likelihood evaluation. Measure before assuming either
+       way, and quote a ratio only against its own noise floor.
 
        The ``"auto"`` fit policy attempts this LUT for any photometry-only fit
        whose backend can tabulate, including a model built with
@@ -870,7 +870,7 @@ class FeaturePrecomp:
     smooth additive offset does not cancel.
 
     **Accuracy.** Reproduces measured line fluxes to 4.8e-5–1.0e-3 relative
-    (max over five prior draws on the wNE grid); against typical 5 %
+    (max over five prior draws on the wNE grid, #2376); against typical 5 %
     line errors that is ≲0.002 σ. The photometry half's fidelity is measured
     separately (see :class:`WavePrecomp`).
 
@@ -3150,7 +3150,8 @@ class SEDModel:
            which this argument does not feed. ``predict_photometry`` is identical
            across all five values.
 
-           The age-weight kernel that does reach the CSP is
+           Derived quantities are computed from the SED's own age weights, so every value agrees to
+           machine precision. The age-weight kernel that does reach the CSP is
            ``sfh={'age_kernel': 'cic' | 'dsps'}``; both names
            select the same integration, so it moves no output either.
            ``tengri.list_age_kernels()`` is the live menu.
@@ -7857,7 +7858,7 @@ class SEDModel:
             transform**, see the JIT note below.
         template_data : Any | None, keyword-only, optional
             Template arrays (nebular grids, dust IR LUTs, AGN libraries) to thread
-            in. ``None`` (default) uses the model's own template arrays. Same
+            in. ``None`` (default) uses the model's own arrays. Same
             rationale as ``ssp_data``.
 
         Returns
@@ -9276,8 +9277,8 @@ class SEDModel:
             axes.
         ranges : dict, optional
             Override ``{param: (lo, hi)}`` grid bounds (defaults to each free
-            param's prior support). ``ranges['neb_logU']`` is treated as the
-            HII support, not the final axis: whenever DIG mixing could be
+            param's prior support). ``ranges['neb_logU']`` is the HII support, not necessarily the
+            final axis: whenever DIG mixing could be
             active it is still extended to cover the DIG-shifted query point
             (never clipped, never bypassed).
 
@@ -11583,8 +11584,8 @@ class SEDModel:
 
             Default ``False``, so the returned state is complete. Only
             :meth:`predict_observables_jit` sets it. Setting it while reading
-            the SED silently loses the entire nebular continuum (97 % of the
-            peak on a dust-free Cue model).
+            the SED silently loses the entire nebular continuum (97 % of the peak on a dust-free
+            Cue model, in float64).
 
         Returns
         -------
@@ -12129,8 +12130,9 @@ class SEDModel:
         But a caller who writes ``jax.jit(model.predict_photometry)`` inlines that
         inner jit into their trace, and ``self.ssp_data``, read here as a concrete
         array, becomes a ``Constant`` of *their* computation. Passing the grid in
-        makes it an invar of their trace instead. Measured on a real SSP: the
-        persistent-cache entry goes 0.23 MB → 58.82 MB when it bakes (#1753, #1507).
+        makes it an invar of their trace instead. Measured on a real SSP: the grid is 66.89 MB
+        inlined, and the persistent-cache entry goes 0.23 MB → 58.82 MB when it bakes (#1753,
+        #1507).
 
         Parameters
         ----------

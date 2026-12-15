@@ -18,22 +18,23 @@ These timings use the [README quickstart](https://github.com/suchethac/tengri/bl
 
 ## What makes a fit faster
 
-- **Precompute the photometry.** Build with `approx=WavePrecomp()`. Every recipe in `tengri.recipes` does this already. For AGN-dominated models, precompute gives little or no speedup, so use the exact path (`approx=None`).
+- **Precompute the photometry.** Build with `approx=WavePrecomp()`. Every recipe in `tengri.recipes` does this already. **Exact** (`approx=None`, the construction default) does a full-wavelength SED plus filter integration. Every fit surface (`Fitter`, `PopulationFitter`, `CatalogFitter`) resolves `approx="auto"` to the lookup table at fit time; pass `approx=None` to a fitter to force the exact path. For AGN-dominated models with the K&D 3-zone disc or a SKIRTOR torus, precompute gives little or no speedup; use exact mode, or the composable (disc+torus) or analytic (QSOgen) variants, which do benefit from precompute (2–2.1×).
+- **The spectroscopy table** (`approx=SpectrumPrecomp()`) applies the stellar velocity dispersion, the IGM and the instrument kernel on the same 15 km/s ln-lambda lattice as the exact path. With a free `sigma_v_kms` the velocity kernel is applied on the lattice every draw, and once per age row with two-component dust, which is slower than the exact path. The table takes 334 MB for 1,800 pixels on MILES.
 - **Fix the redshift when the science allows it.** A free redshift makes each gradient about seven times more expensive, and the build takes longer. See [Compilation](compilation.md#build-cost-the-free-redshift-cliff).
 - **Budget the sampler.** The sampler's cost is about `(n_warmup + n_samples) × n_leapfrog_steps` gradients per galaxy. Multiply this out before a catalog run.
 - **Batch many galaxies.** Batching evaluates a whole catalog through one compiled function. [Batched spectroscopy](../batched_spectroscopy.md) describes the batched path for spectra.
-- **Use a GPU for batches only.** On one galaxy the CPU is faster. The crossover is between 128 and 512 galaxies. At 2048 galaxies a CUDA GPU is about 4 times faster than the CPU for forward evaluation, and up to 15 times faster for float32 gradients. Consumer GeForce cards are slow at float64. See [Memory expectations](memory.md) for the memory side.
+- **Use a GPU for batches.** On one galaxy the CPU is faster. The crossover is between 128 and 512 galaxies; at 2048 galaxies the GPU leads by 4.3× (forward) to 14.7× (gradient, float32). Consumer GeForce cards are slow at float64. See [Memory expectations](memory.md) for the memory side.
 
 ## Inference backends
 
-`vi_nonlinear_fast` is much faster than `vi` (NIFTy.re) on smooth-SFH fits. It is a pure-JAX implementation of geoVI. Check that its posterior agrees with `vi` on your problem before you use it for science; on stochastic fits the posterior geometry can differ.
+`vi_nonlinear_fast` is much faster than `vi` (NIFTy.re) on smooth-SFH fits. It is the pure-JAX geoVI path. Check that its posterior agrees with `vi` on your problem before you use it for science, because differences in posterior geometry have been seen on stochastic fits.
 
 ## Hardware
 
 - **CPU** is the reference platform. Set `JAX_PLATFORMS=cpu` to make sure a fit runs on it.
-- **CUDA GPUs** need no changes to the code. float64 results match the CPU closely.
+- **CUDA GPUs** need no changes to the code, and float64 results are bit-comparable with the CPU.
 - **Apple GPUs** are reached through the community `jax-mps` plugin, in float32 only. See `notebooks/apple_mps.py` for setup.
-- **Float32** (`JAX_ENABLE_X64=0`, set before Python starts) is supported end to end. It converges to the float64 optimum to about 1e-5 on CPU and CUDA. Its main benefit is memory: about twice as many galaxies fit per GiB at a large batch size. It is not faster.
+- **Float32** (`JAX_ENABLE_X64=0`, set before Python starts) is supported end to end. The full panchromatic model and the default photometry plus emission-line fit converge to the float64 optimum to about 1e-5 on CPU and CUDA, and to about 4e-5 on Apple GPU via `jax-mps`. Its main benefit is memory: about twice as many galaxies fit per GiB at a large batch size. It is not faster.
 
 ## Compile cache
 

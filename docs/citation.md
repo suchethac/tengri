@@ -355,7 +355,7 @@ Everything below is registered in
 
 ### IGM and the Galactic foreground
 
-- IGM attenuation (Madau law). Madau (1995),
+- IGM attenuation, retained as the legacy law. Madau (1995),
   [doi:10.1086/175332](https://doi.org/10.1086/175332).
 - IGM transmission as implemented by CIGALE. Meiksin (2006),
   [arXiv:astro-ph/0512435](https://arxiv.org/abs/astro-ph/0512435).

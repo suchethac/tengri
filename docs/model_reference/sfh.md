@@ -24,7 +24,7 @@ tengri provides a registry of parametric mean SFH models $\bar{\dot{M}}_{\star}(
 |  |  |  |  |  |
 | *Non-parametric models* |  |  |  |  |
 | `dense_basis` | 5 | Iyer and Gawiser (2017; Iyer et al. 2019) | GP on cumulative mass quantiles | **Default**; $M_\star$ direct |
-| `dense_basis_pure` | 4 | Iyer and Gawiser (2017) | As above, no $\dot{M}_{\star,\rm inst}$ constraint | Selected automatically for field composition |
+| `dense_basis_pure` | 4 | Iyer and Gawiser (2017) | As above, no $\dot{M}_{\star,\rm inst}$ constraint | Auto for field composition |
 | `continuity` | 7 | Leja et al. (2019) | Piecewise-constant, Student-$t$ smoothness | $\log M_\star$ + 6 ratios |
 | `dirichlet` | 7 | Leja et al. (2017) | Piecewise-constant, Dirichlet prior | $\log M_\star$ + 6 stick-break |
 | `burst` | 2 | Zacharegkas et al. (2025) | Triweight in $\log t_{\rm age}$ (Eq. {eq}`eq-triweight-burst`) | Amplitude set by $f_b$ |
@@ -35,9 +35,9 @@ tengri provides a registry of parametric mean SFH models $\bar{\dot{M}}_{\star}(
 
 **Onset, age and peak-time parameters are fractions of the age of the universe.** Every lookback-time parameter that marks a star-formation onset, an age or a peak time has a `*_frac` twin: `sfh_dpl_age_frac`, `sfh_exp_start_frac`, `sfh_const_start_frac`, `sfh_tsnorm_peak_lbt_frac` and so on, 23 in all. The absolute time is $t = f \, t_{\rm univ}(z)$, with $t_{\rm univ}(z)$ the age of the universe at the galaxy's redshift, so a free fraction cannot place star formation before the Big Bang at any redshift. The default and the free prior are the Gyr values divided by the age of the universe at $z = 0$, with values at or above it mapping to exactly 1.
 
-`all_params: FREE` frees the fractions. The absolute-time names (e.g. `sfh_dpl_age_gyr=Fixed(5.0)`) also accept an absolute value, which stays an absolute time. At a fixed redshift it must not exceed the age of the universe there. At a free redshift it is reported when it exceeds the age of the universe at the upper end of the range. A free prior on an absolute-time name is refused: give the fraction instead, with its bounds divided by the age of the universe at $z = 0$.
+`all_params: FREE` frees the fractions. An absolute Gyr value on the old name (`sfh_dpl_age_gyr=Fixed(5.0)`) is still accepted and stays an absolute time; at a fixed redshift it must not exceed the age of the universe there, and at a free redshift it is reported when it exceeds the age of the universe at the upper end of the range. A free prior on an old name is refused: give the fraction instead, with its bounds divided by the age of the universe at $z = 0$.
 
-The registry also includes burst-modulated variants (`snorm_burst`, `tsnorm_burst`), a flexible-prior non-parametric mode (`continuity_flex`), delayed-quenching and periodic SFHs (`delayed_bq`, `periodic`), the Buat et al. (2008) declining template (`buat08`), post-starburst (`psb` / `psb_wild2020`) and constant-then-exponential (`const_exp`) forms, and a `field` entry that wraps any mean SFH with a Gaussian-process correlated field.
+Beyond the models listed above, tengri's SFH registry also exposes ProSpect-style burst-modulated variants (`snorm_burst`, `tsnorm_burst`), a flexible-prior non-parametric mode (`continuity_flex`), delayed-quenching and periodic SFHs (`delayed_bq`, `periodic`), the Buat et al. (2008) declining template (`buat08`), post-starburst (`psb` / `psb_wild2020`) and constant-then-exponential (`const_exp`) parametrizations, and a GP-modulator entry (`field`) that wraps any mean SFH with a Gaussian process-based correlated field model. All of these share the same registration interface; each is documented in the code under `src/tengri/components/sfh/`.
 
 The `tsnorm`, `snorm`, and `norm` models share a common skewed Gaussian kernel (Robotham et al. 2020; Bellstedt and Robotham 2024): $$K(t) = \exp\!\left[-\frac{Y^2}{2}\right], \;\;
 Y = X\,\exp\!\bigl[\gamma\,\mathrm{arcsinh}(X)\bigr], \;\;
@@ -62,11 +62,11 @@ where $S(t)$ is the smooth history and $M_S$ its formed mass, which the splice k
 $$\psi = \frac{\psi_{\rm S}\,M_S}{1-\psi_{\rm S}\,\Delta t},
 $$ (eq-recent-ssfr)
 
-with a pole at $\psi_{\rm S}\Delta t = 1$. The joint constraint is $\psi_{\rm S}\Delta t < 1$ over the prior box: the build refuses a prior box whose upper bounds reach it (`ParameterError`).
+with a pole at $\psi_{\rm S}\Delta t = 1$. The joint constraint is $\psi_{\rm S}\Delta t < 1$ over the prior box: the build refuses a box whose upper bounds reach it (`ParameterError`, naming both knobs and the arithmetic). The registry bound on $\log_{10}\psi_{\rm S}$ alone does not protect the 100 Myr end of the duration prior.
 
-**Mass bookkeeping.** The smooth `log_total_mass` excludes the episode mass; the derived formed `stellar_mass` includes it. `sfr_10myr` and `sfr_100myr` are window-averaged rates. `stellar_mass_surviving` excludes mass that has since been lost.
+**Mass bookkeeping.** BEAGLE's `mass` includes the episode. Tengri's smooth `log_total_mass` is therefore BEAGLE's $M-\psi\,\Delta t$, and BEAGLE's `mass` equals tengri's derived formed `stellar_mass`. The published `sfr_10myr` and `sfr_100myr` are the window-averaged rates, and `stellar_mass_surviving` excludes the mass that has since been lost.
 
-Build the episode beside a smooth member: `sfh={'type': ['delayed', 'recent'], ...}`. On its own, a current episode has no history to splice over and is refused.
+Build the episode beside a smooth member: `sfh={'type': ['delayed', 'recent'], ...}`. On its own, a current episode has no history to splice over and is refused. Cross-code: BAGPIPES `burst` is set by a mass, CIGALE `sfhdelayedbq` by a rate ratio, and Prospector has no equivalent.
 
 ## Burst Component
 
@@ -79,13 +79,13 @@ $$ (eq-triweight-burst)
 
 ## Nonparametric SFH Models
 
-Two nonparametric SFH priors are available for compatibility with other codes. Both describe the SFH as piecewise-constant in $N = 7$ lookback-time bins (default edges built from the source redshift as described below; at $z = 0$: 0, 30, 100 Myr, then 0.33, 1.11, 3.72, 12.41 and 13.79 Gyr), but differ in how the free parameters are defined and what priors they imply.
+Two nonparametric SFH models are available for compatibility with existing codes and for comparison tests. Both describe the SFH as piecewise-constant in $N = 7$ lookback-time bins (default edges built from the source redshift as described below; at $z = 0$: 0, 30, 100 Myr, then 0.33, 1.11, 3.72, 12.41 and 13.79 Gyr), but differ in how the free parameters are defined and what priors they imply.
 
-**The default bin ladder is built from the source redshift.** When no `bin_edges_gyr` is given, `continuity`, `dirichlet`, `bursty_continuity` and `prospector_beta` build their ladder with `tengri.make_agebins_from_zred` (the scheme of Wang et al. 2024). For a build redshift $z \le 3$ the two youngest edges are fixed at 30 and 100 Myr, and the interior edges are log-spaced up to 90% of $t_{\rm age}(z)$. For $z > 3$ all edges are log-spaced. The oldest edge is $t_{\rm age}$ at the build redshift, so no default bin lies beyond cosmic time. For a fixed redshift the ladder is built once at that value. For a free `redshift` it is built once, at the age of the universe at the upper bound of the redshift prior. A build-time warning (`NonparametricBinEdgesAtRedshiftCeilingWarning`) names the cosmic time that a lower-redshift draw then cannot reach. An explicit `sfh={'bin_edges_gyr': ...}` is used unchanged.
+**The default bin ladder is built from the source redshift.** When no explicit `bin_edges_gyr` is given, `continuity`, `dirichlet`, `bursty_continuity`, and `prospector_beta` all build their ladder with `tengri.make_agebins_from_zred` (the Prospector-beta scheme, Wang et al. 2024): for a build redshift $z \le 3$ the two youngest edges stay fixed at 30 and 100 Myr, and the remaining interior edges are log-spaced up to 90% of $t_{\rm age}(z)$. For $z > 3$ the universe is too young to hold a 100 Myr bin and still resolve the rest of cosmic time, so none of the youngest edges are fixed: the edges are log-spaced against a grid anchored at 13.47 Myr up to 90% of $t_{\rm age}(z)$ (Prospector-beta's own $a_{\rm min} = 7.1295$ in log10 yr), which the youngest edge itself skips past, matching that scheme's own construction exactly. Either way the oldest edge is $t_{\rm age}(z)$ at the build's own redshift, so no default bin can lie beyond cosmic time. For a fixed redshift the ladder is built once, exactly at that value. For a free `redshift` the edges cannot be re-built per posterior draw (`make_agebins_from_zred` is a NumPy, non-traceable function), so they are built once, at $t_{\rm age}$ of the redshift prior's upper bound -- the youngest universe the prior admits -- and a build-time advisory (`NonparametricBinEdgesAtRedshiftCeilingWarning`) names the cosmic time a lower-redshift draw then cannot reach. Pass an explicit `sfh={'bin_edges_gyr': ...}` to use a different ladder; an explicit ladder is never modified.
 
 #### Continuity prior.
 
-Following Leja et al. (2019), the free parameters are the $\log_{10}$ SFR ratios between adjacent bins, $r_j = \log_{10}(\mathrm{SFR}_j / \mathrm{SFR}_{j+1})$ for $j = 1, \ldots, N-1$. A Student-$t$ smoothness prior penalizes sharp inter-bin jumps: $$r_j \sim \mathrm{Student}\text{-}t(\nu = 2,\; \mu = 0,\; \sigma = 0.3\;\mathrm{dex}),$$ where $\nu = 2$ provides heavy tails that permit occasional sharp transitions (e.g., quenching) while penalizing them relative to a Gaussian prior. The absolute SFR scale is set by the total formed stellar mass $M_{\star,\rm formed}$, which serves as an additional free parameter. The oldest bin is the reference ($\log \mathrm{SFR}_N = 0$), and each younger bin accumulates the sum of ratios: $\log \mathrm{SFR}_j = \sum_{k=j}^{N-1} r_k$. This is the continuity prior of Prospector (Leja et al. 2019).
+Following Leja et al. (2019), the free parameters are the $\log_{10}$ SFR ratios between adjacent bins, $r_j = \log_{10}(\mathrm{SFR}_j / \mathrm{SFR}_{j+1})$ for $j = 1, \ldots, N-1$. A Student-$t$ smoothness prior penalizes sharp inter-bin jumps: $$r_j \sim \mathrm{Student}\text{-}t(\nu = 2,\; \mu = 0,\; \sigma = 0.3\;\mathrm{dex}),$$ where $\nu = 2$ provides heavy tails that permit occasional sharp transitions (e.g., quenching) while penalizing them relative to a Gaussian prior. The absolute SFR scale is set by the total formed stellar mass $M_{\star,\rm formed}$, which serves as an additional free parameter. The oldest bin is the reference ($\log \mathrm{SFR}_N = 0$), and each younger bin accumulates the sum of ratios: $\log \mathrm{SFR}_j = \sum_{k=j}^{N-1} r_k$. This is the default SFH model in Prospector(Johnson 2021).
 
 #### Dirichlet prior.
 
@@ -109,6 +109,7 @@ Iyer, Kartheik G., Eric Gawiser, Sandra M. Faber, et al. 2019. "Nonparametric St
 
 Iyer, Kartheik, and Eric Gawiser. 2017. "Reconstruction of Galaxy Star Formation Histories through SED Fitting:The Dense Basis Approach." 838 (2): 127. <https://doi.org/10.3847/1538-4357/aa63f0>.
 
+Johnson, Benjamin D. 2021. *bd-j/sedpy: sedpy v0.2.0*. Version v0.2.0. Zenodo. <https://doi.org/10.5281/zenodo.4582723>.
 
 Leja, Joel, Adam C. Carnall, Benjamin D. Johnson, Charlie Conroy, and Joshua S. Speagle. 2019. "How to Measure Galaxy Star Formation Histories. II. Nonparametric Models." 876 (1): 3. <https://doi.org/10.3847/1538-4357/ab133c>.
 

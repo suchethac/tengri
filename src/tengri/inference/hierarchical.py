@@ -513,8 +513,9 @@ class PopulationFitter:
     approx : "auto" or None or precompute config, optional
         Fit-time precompute policy, mirroring :class:`Fitter`. ``"auto"``
         (default) routes every factory-built photometry model through the
-        ``WavePrecomp`` LUT. A spectrum channel takes the spectrum LUT only
-        where that LUT serves the pixels exactly. ``None`` forces the exact
+        ``WavePrecomp`` LUT. A joint fit's photometry takes the same LUT; a spectrum channel takes
+        the spectrum LUT only where that LUT serves the pixels exactly and is exact otherwise.
+        ``None`` forces the exact
         wave-grid path; an explicit config is used verbatim. A factory whose
         models already carry the LUT is respected untouched.
 

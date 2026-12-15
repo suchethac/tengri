@@ -55,7 +55,7 @@ Extension-point demonstration (SEDModelComponent), Fisher degeneracy, and valida
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Internal consistency check: the cumulative SFR integral ∫₀ᵗ SFR(t) dt should equal the stellar mass returned by predict_properties(). This diagnostic varies the DPL SFH parameters and verifies that the two pathways (manual trapz of the trajectory vs library integration) agree to ~0.1%. Discrepancies &gt; 5% trigger a warning and would indicate a bug in either the SFH trajectory or the mass integration kernel.">
+    <div class="sphx-glr-thumbcontainer" tooltip="Consistency check: the cumulative SFR integral ∫₀ᵗ SFR(t) dt should equal the stellar mass returned by predict_properties(). This diagnostic varies the DPL SFH parameters over 24 combinations and plots the relative difference between the two pathways (manual trapz of the trajectory vs library integration) for each one. The points sit at the level of the trapezoid integration error: the relative differences are about 1e-4, far below the 5% flag. Discrepancies &gt; 5% trigger a warning and would point to an error in the SFH trajectory or the mass integration.">
 
 .. only:: html
 
@@ -72,7 +72,7 @@ Extension-point demonstration (SEDModelComponent), Fisher degeneracy, and valida
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="The rest-frame SED depends only on intrinsic galaxy properties (SFH, dust, metallicity, nebular, AGN) and is independent of redshift. Redshift only enters via the observation (wavelength shift, distance dimming, IGM attenuation). This diagnostic verifies that Prediction.rest_sed returns bit-identical SEDs across a range of redshifts for identical intrinsic parameters. Age-of-the-Universe constraints at high-z may truncate the SFH legitimately, producing smooth variation; any non-smooth jump signals a coupling bug.">
+    <div class="sphx-glr-thumbcontainer" tooltip="The rest-frame SED depends only on intrinsic galaxy properties (SFH, dust, metallicity, nebular, AGN) and is independent of redshift. Redshift only enters via the observation (wavelength shift, distance dimming, IGM attenuation). This diagnostic verifies that Prediction.rest_sed returns the same SED across a range of redshifts for identical intrinsic parameters.">
 
 .. only:: html
 
@@ -89,7 +89,7 @@ Extension-point demonstration (SEDModelComponent), Fisher degeneracy, and valida
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="The WavePrecomp approximation pre-integrates SSP × filter LUTs and interpolates photometry through a redshift table, trading exact calculations for speed. This diagnostic compares exact-wave-grid photometry against WavePrecomp variants at different ztable densities n_z, showing how fractional errors decrease with finer redshift grids.">
+    <div class="sphx-glr-thumbcontainer" tooltip="The WavePrecomp approximation trades exact photometry for speed by interpolating through a redshift table. This diagnostic compares exact-wave-grid photometry against WavePrecomp variants at different ztable densities n_z. The left panel shows the largest fractional error over the test redshifts for each n_z, and the right panel the per-band error for the finest grid.">
 
 .. only:: html
 
@@ -106,7 +106,7 @@ Extension-point demonstration (SEDModelComponent), Fisher degeneracy, and valida
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="The Cramér-Rao bound from the Fisher Information Matrix shows that SDSS 5-band photometry alone cannot separately constrain age, dust, and metallicity. Adding NIR or MIR bands breaks the degeneracy by factors of 2–5×, quantifying the information gain from multiwavelength coverage.">
+    <div class="sphx-glr-thumbcontainer" tooltip="The Cramér-Rao bound from the Fisher Information Matrix shows what SDSS 5-band photometry alone can and cannot constrain in metallicity and dust. With 5% photometric errors, adding the 2MASS NIR bands tightens the bound on log(Z/Z⊙) and on τ_diff by about 7–8×. It does not tighten the bound on τ_bc, which stays at about 0.7 (in units of τ_bc) in all three filter sets. Adding the WISE MIR bands changes little further. This quantifies the information gain from multiwavelength coverage, and where it stops.">
 
 .. only:: html
 
