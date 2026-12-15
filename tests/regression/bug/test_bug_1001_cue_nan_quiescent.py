@@ -113,5 +113,7 @@ class TestQuiescentCueParamsFinite:
             log_z=-1.79,
             **cue_population_kwargs(ssp_data_bc03, weights, -1.79),
         )
-        vals = np.array([float(params[k]) for k in sorted(params)])
+        vals = np.concatenate(
+            [np.ravel(np.asarray(params[k], dtype=float)) for k in sorted(params)]
+        )
         assert np.all(np.isfinite(vals)), f"non-finite Cue params: {params}"
