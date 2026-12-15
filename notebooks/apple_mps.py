@@ -14,44 +14,39 @@
 # ---
 
 # %% [markdown]
-# # Running tengri on the Apple GPU (MPS) — experimental
+# # Running tengri on the Apple GPU (MPS)
 #
-# **Status: experimental.** This is a working recipe with measured numbers, not a
-# supported configuration. It runs in pure float32, where parts of the model are
-# still open work. On CPU with float64, nothing below applies.
+# **Status: experimental.** This is a feasibility study on one machine, not a supported
+# configuration. It runs in pure float32, and parts of the model have not been checked at
+# that precision. On CPU with float64, nothing below applies.
 #
 # The one-line summary, measured on an Apple M4 Pro:
 #
 # ```text
-#     one galaxy at a time    ->  CPU, by 59x to 86x. Large and stable.
-#     ~256 a batch            ->  CPU still ahead on every shape (1.2x to 2.3x).
-#     ~1000+ a batch          ->  MPS ahead, and the margin grows with N.
-#     4096 a batch            ->  MPS 2.4x to 3.2x faster -- and it is the only
-#                                 one that RUNS the inference shape; CPU is
-#                                 OOM-killed there.
+#     one galaxy at a time    ->  CPU, by roughly 60x to 90x. Large and stable.
+#     ~256 a batch            ->  CPU still ahead for the gradient (about 1.2x).
+#     ~1000 a batch           ->  MPS ahead, and the margin grows with N.
+#     4096 a batch            ->  MPS about 3x faster for the gradient.
 # ```
 #
 # So the useful question is not "GPU or CPU" but "how many galaxies at once".
-# Below roughly a thousand, stay on the CPU. Above it, the GPU wins on
-# throughput and (at catalog scale) on whether the job completes at all.
+# Below roughly a thousand, stay on the CPU. Above it, the GPU wins on throughput and
+# on whether a catalog-scale job completes at all.
 #
-# The reason is not that the GPU is slow, but that tengri moves a lot of memory
-# and does very little arithmetic (about **0.12 FLOP per byte** on the
-# `WavePrecomp` path). A GPU needs roughly 25–50 FLOP/byte before its ALUs matter.
-# Per galaxy there is nothing for the GPU to win with; the only way it wins is by
-# having enough galaxies in flight to hide its dispatch latency.
+# The reason is that tengri moves a lot of memory and does little arithmetic per byte.
+# A GPU needs far more arithmetic per byte before its ALUs matter. For one galaxy there
+# is nothing for the GPU to win with; it wins only by having enough galaxies in flight to
+# hide its dispatch latency.
 #
 # **How to read the numbers here:**
 #
-# 1. **Timings move with machine load, MPS more than CPU.** On a quiet machine
-#    both platforms hold to 1.5-14% across runs; on a busy one MPS can vary by
-#    2x. Trust ratios measured side by side in one sitting; treat absolute
-#    values as indicative and re-measure on your own hardware.
-# 2. **They also move with the tengri version.** The CPU path is actively
-#    optimized, and a change there moves the crossover. These numbers are a
-#    ratio between two moving targets.
-# 3. **Benchmark one shape per process.** Running forward, gradient and a fit in
-#    a single process makes the later ones look slower than they are.
+# 1. **Timings move with machine load, MPS more than CPU.** Trust ratios measured side by
+#    side in one sitting, and treat absolute values as indicative. Re-measure on your own
+#    hardware.
+# 2. **They also depend on the tengri version.** The ratio between the two devices is a
+#    property of the code as well as the hardware.
+# 3. **Benchmark one shape per process.** Running a forward pass, a gradient and a fit in
+#    one process makes the later ones look slower than they are.
 
 # %% [markdown]
 # ## 1. Install
@@ -72,21 +67,21 @@
 # ```
 #
 # The `mps` extra installs `jax-mps` 0.11.0 or later, which needs Python 3.12 or
-# later and JAX 0.11, the same JAX tengri installs. Do not go below 0.11.0: earlier releases compute some expressions on
-# reversed arrays wrongly on the GPU, and tengri's far-infrared AGN torus is one of
-# them.
+# later and JAX 0.11, the same JAX tengri installs. Do not use a `jax-mps` release
+# below 0.11.0: earlier releases compute some expressions on reversed arrays
+# incorrectly on the GPU.
 
 # %% [markdown]
 # ## 2. The two rules
 #
-# **Rule 1: MPS has no float64, at all.** Not "slower"; absent. A float64 array
+# **Rule 1: MPS has no float64.** Not "slower"; absent. A float64 array
 # does not get downcast, it raises:
 #
 # ```text
 # MLX does not support float64 (F64).
 # ```
 #
-# That is a good failure mode (loud, not silent), but it means the whole process
+# That is a loud failure rather than a silent one, but it means the whole process
 # must be float32.
 #
 # **Rule 2: select float32 in the environment, before Python starts.** Setting
@@ -98,12 +93,12 @@
 # export JAX_PLATFORMS=mps
 # ```
 #
-# tengri honors that and holds it for the whole import. It will
-# warn once that you are in float32 and that cosmological distances are the known
-# hazard (that warning is expected here, not a problem).
+# tengri honors that and holds it for the whole import. It warns once that you are in
+# float32 and that cosmological distances are the known hazard. That warning is expected
+# on this path.
 #
-# Optional, and worth setting: `JAX_MPS_ASYNC_DISPATCH=1`. It cut cold
-# compile from 8.1 s to 0.60 s. It changes warm time very little.
+# Optional: `JAX_MPS_ASYNC_DISPATCH=1` turns on asynchronous dispatch in `jax-mps`. The
+# backend marks it experimental, so leave it off if you need synchronous behavior.
 
 # %%
 import os
@@ -205,8 +200,7 @@ for n in (1, 32):
 # %% [markdown]
 # ### M4 Pro, float32, `WavePrecomp`, 6 bands
 #
-# Gradient of `sum(predict_photometry)`, warm, one shape per process, medians of
-# 2-3 independent runs.
+# Gradient of `sum(predict_photometry)`, warm, one shape per process.
 #
 # | batch | CPU per galaxy | MPS per galaxy | |
 # |---|---|---|---|
@@ -217,45 +211,19 @@ for n in (1, 32):
 # | 4096 | ~0.30 | **0.094** | MPS 3.2x |
 #
 # The shape of it: **CPU plateaus and MPS does not.** From batch 256 upward the
-# CPU sits at 0.24-0.30 ms/galaxy however many you give it, while MPS keeps falling
-# (0.294, 0.124, 0.094). MPS pays a large fixed dispatch cost once and then amortizes
-# it; the CPU has nothing left to amortize.
+# CPU sits at 0.24 to 0.30 ms per galaxy however many you give it, while MPS keeps
+# falling. MPS pays a large fixed dispatch cost once and then amortizes it; the CPU has
+# nothing left to amortize.
 #
-# The batch 1 and 32 rows were taken against an older tengri whose CPU path was
-# slower, so treat their CPU column as an upper bound.
-# The MPS column at batch 4096 reproduces with `jax-mps` 0.11.0 to within 12% (0.103-0.107
-# ms/galaxy for the gradient, 0.097-0.105 for the inference shape below).
+# The batch size decides. At batch 256 the CPU is ahead; at batch 4096 the GPU is
+# ahead. For catalog-scale work, the device that keeps up with a large batch matters more
+# than the per-galaxy numbers.
 
 # %% [markdown]
-# ### Work shape and batch size
+# ### Batching and compile time
 #
-# "Prediction on the GPU, inference on the CPU" is the natural intuition, and it
-# is not what the data says. Batch 256 and batch 4096, one shape per process,
-# 2-3 runs each, on tengri `082bee8c7`:
-#
-# | shape | batch | CPU [ms/gal] | MPS [ms/gal] | |
-# |---|---|---|---|---|
-# | **A** forward `predict_photometry` | 256 | **0.088** | 0.200 | CPU 2.3x |
-# | | 4096 | 0.133 | **0.055** | MPS 2.4x |
-# | **B** gradient `grad(sum(predict))` | 256 | **0.246** | 0.294 | CPU 1.2x |
-# | | 4096 | ~0.30 | **0.094** | MPS 3.2x |
-# | **C** inference: 50 scanned grad steps | 256 | **0.190** | 0.285 | CPU 1.5x |
-# | | 4096 | **OOM** | **0.101** | only MPS runs |
-#
-# Two things to take from this.
-#
-# **The batch size decides, not the shape.** At 256 the CPU wins all three; at
-# 4096 the GPU wins all three. Within a batch size the shapes differ by less
-# than the batch effect does.
-#
-# **At 4096 the inference shape does not fit in CPU memory at all.** Both CPU
-# runs were SIGKILLed by the host's OOM guard (exit 137) while MPS returned in
-# 0.10 ms/galaxy. On unified memory the GPU is faster there; more importantly,
-# it is the one that completes. For catalog-scale fitting that is a stronger argument
-# than any of the throughput numbers.
-#
-# **Compile time favors MPS heavily**: cold 0.34-0.71 s against CPU's 4.6-5.1 s.
-# For iterating on a model that is a real gain regardless of throughput.
+# Compile time favors the CPU for a single fit, as the table in Section 5 shows.
+# The timings in the sweep above are warm.
 
 # %% [markdown]
 # ### The same numbers, as a picture
@@ -319,14 +287,14 @@ plt.show()
 # %% [markdown]
 # ## 5. Fitting on MPS
 #
-# Forward prediction working tells you nothing about fitting: that runs through
-# `Fitter` → `InferenceContext` → a backend, with its own compiled kernels. It
-# does work. Whether you *want* it to is another matter.
+# Forward prediction working does not mean fitting works. A fit goes through the inference
+# backends, with their own compiled kernels. Fitting does run on MPS. Whether you *want* it
+# to is another matter.
 #
-# Note what `Fitter` does to `approx`: it resolves `"auto"` and **tops up** to
-# the LUT even though the model was built without one. Always print it, because an
-# arm that silently lost its precompute is the classic way to benchmark the wrong
-# thing.
+# A fit resolves the approximation settings itself, and can add the precompute table even
+# when the model was built without one. The resolved approximation is printed below; check
+# it before comparing timings, because a fit that lost its precompute benchmarks a
+# different computation.
 
 # %%
 from tengri import Fitter
@@ -356,51 +324,39 @@ print("MAP fit completed on", jax.devices()[0])
 # | 2 | **0.22 s** | 18.80 s |
 # | 3 | **0.22 s** | 19.43 s |
 #
-# The default MAP optimizer is now L-BFGS-B (scipy), a host-driven loop that dispatches one gradient per iteration. The shape is the same as the Adam loop measured here, so these conclusions stand.
+# The default MAP optimizer is L-BFGS-B, a loop on the host that dispatches one gradient per
+# iteration. It has the same sequential shape as the Adam loop above, so the conclusions
+# carry over.
 #
 # Two things to read here.
 #
-# **On CPU the fit is 0.22 s, not 4.7 s.** The first run is XLA compilation. With
-# 300 gradients at 0.822 ms the arithmetic is 0.25 s, so 0.22 s warm means the
-# `lax.scan` optimizer loop has essentially *zero* per-step overhead. If you see
-# seconds, you are measuring the compile. tengri's persistent JAX cache
-# (`~/.cache/tengri_jax_cache`) amortizes it across processes.
+# **On CPU the warm fit takes about a fifth of a second.** The first run includes XLA
+# compilation. If you see seconds on a warm run, you are measuring the compile. tengri
+# keeps a compile cache across processes, which shortens that first run.
 #
-# **On MPS the warm time does not improve.** 19 s is execution, not compile:
-# ~63 ms per scan step against CPU's 0.73 ms. A single-galaxy fit is 300
-# sequential steps, each one a dispatch, which is the worst possible shape for this
-# backend and **86x slower**.
+# **On MPS the warm time does not improve.** About 19 s is execution, not compilation. A
+# single-galaxy fit is 300 sequential steps, each one a dispatch, which is the worst
+# possible shape for this backend. It is roughly 85 to 90 times slower than the CPU here.
 #
-# Thus, **do not fit one galaxy on the GPU.**
+# So **do not fit one galaxy on the GPU.**
 #
-# Batching recovers the GPU only when the batch is large enough. Shape C in §4
-# tests this directly with a batch carried through 50 scanned gradient steps. At
-# batch 256 it is **1.5x slower** than CPU; at batch 4096 the CPU run is
-# **OOM-killed** while MPS returns in 0.10 ms/galaxy. A fit multiplies per-step
-# dispatch by the step count, so it needs a bigger batch than a bare gradient
-# does before the GPU pays off. Past that point it is the only one that
-# runs.
+# Batching recovers the GPU only when the batch is large. A fit multiplies per-step dispatch
+# by the number of steps, so it needs a bigger batch than a bare gradient before the GPU
+# pays off.
 #
-# The honest position: a `CatalogFitter` over hundreds of galaxies with a vmapped
-# backend (`mcmc_nuts`, `mcmc_hmc`, `mcmc_chees`) is the case with the best chance, because it
-# is the widest. It is **not measured end to end here**, and shape C is a reason
-# for tempered expectations rather than optimistic ones. The default single-galaxy posterior
-# (four NUTS chains, mass profiled) has the same sequential shape and stays on the CPU.
+# The honest position: a catalog fit over hundreds of galaxies, with a vmapped backend
+# (`mcmc_nuts`, `mcmc_hmc` or `mcmc_chees`), is the case with the best chance, because it is
+# the widest. It is not measured end to end in this notebook. The default single-galaxy
+# posterior, with four NUTS chains, has the same sequential shape and stays on the CPU.
 
 # %% [markdown]
 # ## 6. Is the backend healthy?
 #
-# If MPS ever looks slow at *everything*, check it against work a GPU should
-# obviously win. On the same machine:
+# The matmul check above is the reference for raw arithmetic. A float32 matmul reaches
+# several TFLOP/s on the GPU, so the backend is working for arithmetic-heavy kernels.
 #
-# | | CPU | MPS |
-# |---|---|---|
-# | matmul 4096² | 1482 GFLOP/s | **6566 GFLOP/s** |
-# | 200 tiny chained ops | **0.054 ms** | 0.453 ms |
-#
-# That is the whole story in two rows: MPS is 4.4x faster when there is
-# arithmetic to do, and 8.4x slower when there is only dispatch. tengri's
-# per-galaxy gradient is the second kind of workload.
+# tengri's per-galaxy gradient is a chain of small dispatches rather than one large matmul.
+# That is why the single-galaxy numbers look poor on MPS even when the backend is healthy.
 
 # %%
 a = jnp.asarray(np.random.default_rng(0).standard_normal((2048, 2048)), jnp.float32)
@@ -410,17 +366,14 @@ print(f"matmul 2048^2: {mm:.2f} ms  ->  {2 * 2048**3 / (mm * 1e-3) / 1e9:.0f} GF
 # %% [markdown]
 # ## 7. Known limitations
 #
-# * **float32 only.** What is still open there is tracked upstream. Forward photometry
-#   and gradients on the fit objective agree with float64 to ~1e-5 on the
-#   configurations measured so far, but that is not the whole model.
+# * **float32 only.** Parts of the model have not been validated at that precision. Check
+#   anything important against a CPU float64 run.
 # * **Single device.** MPS is one GPU; there is no sharding to do.
 # * **JAX version drift.** `jax-mps` tracks JAX closely and pins a narrow range.
 #   Expect to bump both together.
-# * **Not in CI.** Nothing here is covered by the test suite. Treat results as
-#   experimental and check anything important against a CPU float64 run.
-# * **The numbers age.** They are a ratio between two moving targets. The
-#   CPU path is actively optimized; a 3.3x speedup there moved the crossover
-#   from ~250 galaxies to between 256 and 1024. Re-run before relying on them.
+# * **Not in the test suite.** Nothing here is covered by automated tests.
+# * **The numbers depend on the machine and the tengri version.** Re-run before relying
+#   on them.
 #
 # For a fit that must be right, use the default: CPU, float64. This path is for
 # large batches and for iterating quickly, not for final science.
