@@ -26,12 +26,6 @@ warnings.filterwarnings("ignore", message=".*deprecated.*")
 
 fig, axes = plt.subplots(2, 2, figsize=(11, 9))
 
-# A single (v, n, B) corner falling outside the MAPPINGS V grid raises, and
-# skipping it is correct. Every point of a sweep failing is not: each BPT panel
-# below also draws a reference boundary curve *outside* its try block, so the
-# axes still holds 100 points and no figure-level "is this blank?" check can
-# tell an empty sweep from a full one. Only the loop knows. Each panel counts
-# what it drew and calls _guard.
 _failures: list[Exception] = []
 
 
@@ -130,8 +124,6 @@ for v_shock in v_shock_dense:
     except Exception as e:
         _failures.append(e)
 
-# This panel plots nothing at all when the sweep is empty (the `if ratios:`
-# below is False for every series), so it fails silent rather than blank.
 _guard(len(line_flux_dict["[OIII]/Hβ"]), len(v_shock_dense), "line-ratio vs velocity")
 
 for label, ratios in line_flux_dict.items():

@@ -13,7 +13,7 @@ tengri ships the FSPS/DustEM THEMIS templates at the default ``alpha = 2.0``
 and tabulates the ``U^-alpha`` component for ``alpha`` from 1.0 to 3.0 separately
 for each a-C(:H) grain composition (``qhac``), from the CIGALE THEMIS database
 (Jones et al. 2017; Draine & Li 2007, Eq. 23); ``alpha = 2.0`` is the FSPS
-template exactly (``scripts/build_themis_alpha_axis.py``). This sweeps alpha at
+template. This sweeps alpha at
 fixed grain composition and radiation-field minimum.
 """
 
@@ -51,9 +51,7 @@ model = tengri.SEDModel.build(
         "type": "themis",
         "all_params": tengri.Fixed(tengri.DEFAULT),
         "dust_gamma_dl": 0.1,
-        # ``dust_alpha`` is swept below, so it must be free: a params-dict key the
-        # spec declared Fixed is refused. [1.0, 3.0] is the full physical/grid
-        # extent (narrower bounds clip silently), and exactly covers the sweep.
+        # dust_alpha is swept below, so it is declared free. [1.0, 3.0] is the full grid extent.
         "alpha": tengri.Uniform(1.0, 3.0),
     },
     redshift=tengri.Fixed(0.05),

@@ -58,10 +58,8 @@ DUST = {
     "tau_bc": 0.0,
 }
 
-# `powerlaw` is a bare phenomenological disc that tengri deprecates for science
-# fits (use multicolor or kubota_done for that). It is on this panel to show
-# what a power-law gives up against a physically derived disc. The
-# DeprecationWarning is expected here only.
+# powerlaw is a phenomenological disc, shown for comparison only.
+# Use multicolor or kubota_done for fits.
 warnings.filterwarnings("ignore", message=".*powerlaw_disc is deprecated.*")
 
 ssp = tengri.load_ssp()

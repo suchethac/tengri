@@ -36,9 +36,6 @@ warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
 C_NM_HZ = 2.99792458e17
 R_V = 4.05  # Calzetti: A_V = R_V * E(B-V); tau_V = A_V / 1.086
 
-# Resolve the committed Haro 11 NED SED next to this script. sphinx-gallery
-# executes the example without a ``__file__`` in scope, so fall back to the
-# repo-anchored path via the installed tengri package (editable layout).
 if "__file__" in dir():
     _data_dir = Path(__file__).resolve().parent / "data"
 else:
@@ -46,8 +43,7 @@ else:
     _data_dir = _repo / "examples" / "dust_attenuation" / "data"
 HARO11 = _data_dir / "haro11_ned_sed.txt"
 
-# No-arg load_ssp() auto-discovers the bundled PARSEC/MILES/Chabrier wNE grid
-# regardless of the working directory (sphinx-gallery executes from elsewhere).
+# load_ssp() with no argument loads the bundled PARSEC/MILES/Chabrier wNE grid.
 ssp = tengri.load_ssp()
 wave_aa = jnp.logspace(np.log10(800.0), np.log10(1.0e7), 3000)  # 0.08 - 1000 um
 wave_um = np.asarray(wave_aa) / 1e4
@@ -63,14 +59,8 @@ def nu_Lnu(lnu):
 
 fig, ax = plt.subplots(figsize=(6.6, 7.6))
 
-# Build the SED model ONCE; the diffuse-screen optical depth ``dust_tau_diff``
-# is declared FREE (not Fixed), so the E(B-V) sweep only ever names that one
-# key in a fresh params dict and re-runs the (already-compiled) forward pass.
-# A params dict may not carry a Fixed key at all, including to re-pin it per
-# loop iteration, so sweeping a parameter this way requires
-# building it free. Rebuilding the full stellar+dust model inside the loop
-# would recompile the SSP pipeline on every iteration and accumulate XLA
-# buffers — the gallery-OOM anti-pattern.
+# Build the model once. dust_tau_diff is declared FREE so the E(B-V) sweep
+# can set it at predict time.
 model = SEDModel.build(
     ssp_data=ssp,
     sfh={

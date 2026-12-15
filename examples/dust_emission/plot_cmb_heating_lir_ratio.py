@@ -9,8 +9,7 @@ spectrum, so the fraction of the absorbed luminosity that is observable
 against the CMB in the 8–1000 μm rest-frame window falls for cold dust at
 high redshift. The quantity plotted is that fraction at z = 10 divided by the
 same fraction at z = 0.05, which isolates the CMB effect from the absolute
-luminosity of the galaxy. At 25 K the ratio is ~0.35, whereas codes that
-instead boost the luminosity by ``(T_z / T_0)^(4 + β)`` report ~3.9. The dust
+luminosity of the galaxy. At 25 K the ratio is ~0.35. The dust
 temperature itself rises from 25 K to ~31.5 K at z = 10. Hot dust (≥ 100 K)
 is unaffected because its emission sits far above the CMB at every
 wavelength.

@@ -8,9 +8,7 @@ single ``k(lambda)`` law captures it. Witt & Gordon (2000) showed this breaks
 down once dust and stars are *mixed*: high-``tau_V`` sightlines self-shield, the
 short-wavelength photons preferentially escape through low-opacity channels, and
 the effective curve **greys** (flattens) as ``tau_V`` rises. The curve shape is
-therefore a function of ``tau_V`` — which is exactly why tengri ships WG00 as a
-radiative-transfer table (FSPS ``dust_type=3``), interpolated in ``tau_V``,
-rather than a fixed-shape law.
+therefore a function of ``tau_V`` — the WG00 curves are FSPS ``dust_type=3`` tables.
 
 The left panel overlays the V-normalized curves ``A(lambda) / A_V`` for the
 homogeneous *cloudy* (mixed) geometry at five optical depths: the UV bump and

@@ -58,9 +58,7 @@ DUST = {
     "tau_diff": 1.0,
     "tau_bc": 1.5,
 }
-# dale2014_cigale: this example enables the radio component, and plain
-# dale2014 embeds its own SF radio continuum — the pair is refused at
-# build as a double-count.
+# dale2014_cigale is used because plain dale2014 already includes a star-formation radio continuum.
 DUST_EMISSION = {"type": "dale2014_cigale", "all_params": tengri.Fixed(tengri.DEFAULT)}
 AGN = {
     "type": "composable",

@@ -6,8 +6,7 @@ Hydrogen-ionizing photon production (Q_H, photons/s per solar mass) depends
 critically on stellar population age. Young starbursts (age ≈ 3–5 Myr) produce
 ionizing photons at peak rates; by 100 Myr, Q_H drops by ~3 orders of magnitude.
 We show how this evolution varies across metallicity Z = [-1.0, -0.5, 0.0, +0.3]
-using FSPS bare-stellar (non-nebular) SSP templates, as ionizing photons are
-consumed by CLOUDY during wNE SSP generation and would appear suppressed.
+using bare-stellar (non-nebular) SSP templates, which keep the ionizing photons.
 
 The calculation integrates the ionizing flux (λ < 912 Å) weighted by photon energy
 across the hydrogen-ionizing frequency domain. The result is normalized by the

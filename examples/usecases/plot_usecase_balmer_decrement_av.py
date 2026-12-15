@@ -35,7 +35,7 @@ setup_style()
 warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
 warnings.filterwarnings("ignore", message=".*deprecated.*")
 
-# Load bare-stellar SSP (required for Cue)
+# Load the bare-stellar SSP
 ssp = tengri.load_ssp("fsps_prsc_miles_chabrier")
 
 # Build model with tau_diff as the only free parameter
@@ -54,8 +54,6 @@ model = tengri.SEDModel.build(
         "law": "power_law",
         "type": "two_component",
         "all_params": tengri.Fixed(tengri.DEFAULT),
-        # Pinned directly at 0.1. The sweep loop below does not re-assert it: a
-        # params-dict key the spec declared Fixed is refused, even at its own value.
         "tau_bc": tengri.Fixed(0.1),  # Birth cloud dust fixed
         "tau_diff": tengri.Uniform(0.0, 2.0),  # Sweep diffuse dust
         "slope": tengri.Fixed(-0.7),
@@ -80,8 +78,7 @@ ha_hb_ratio = []
 baseline_params = dict(model.spec.sample(jax.random.PRNGKey(0)))
 
 for tau_diff in tau_diff_values:
-    # Only vary dust optical depth; dust_tau_bc is Fixed(0.1) in the build
-    # above, so it is omitted here.
+    # Vary only the diffuse dust optical depth.
     params = {**baseline_params, "dust_tau_diff": np.float64(tau_diff)}
     lines = model.predict(params).lines
 

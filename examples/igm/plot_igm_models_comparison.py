@@ -29,7 +29,7 @@ References:
   .. [3] Inoue, A. K., Shimizu, I., Iwata, I., & Tanaka, M. 2014, MNRAS,
          442, 1805 — modern IGM prescription (Lyman-series + continuum)
   .. [4] Asada, R., Ouchi, M., & collaborators 2025 — CGM damping wing
-         absorption at z > 5 (experimental extension to Inoue+2014)
+         absorption at z > 5 (extension to Inoue+2014)
 """
 
 import os

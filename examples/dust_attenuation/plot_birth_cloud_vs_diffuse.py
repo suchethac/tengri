@@ -130,7 +130,6 @@ cb_diff = fig.colorbar(plt.cm.ScalarMappable(norm=norm_diff, cmap="viridis"), ax
 cb_diff.set_label(r"$\tau_{\rm diff}$  [mag]")
 
 # --- Add bottom panel: age-dependent attenuation ---
-# (from plot_birth_cloud_vs_diffuse_age.py)
 import matplotlib.pyplot as plt
 
 TAU_BC = 1.0

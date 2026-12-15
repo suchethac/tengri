@@ -57,8 +57,7 @@ model_a = SEDModel.build(
         "type": "dexp",
         "all_params": tengri.Fixed(tengri.DEFAULT),
         "tau_gyr": 0.3,
-        # Tuned below by _bisect_log_total_mass over [lo, hi] = [-1, 3].
-        # A params-dict key the spec declared Fixed is refused.
+        # Tuned below to the target r-band magnitude.
         "log_total_mass": tengri.Uniform(-1.0, 3.0),
     },
     dust_attenuation={
@@ -69,9 +68,7 @@ model_a = SEDModel.build(
         "tau_diff": 0.8,
     },
     neb={"type": "cue", "all_params": tengri.Fixed(tengri.DEFAULT)},
-    # ``met_logzsol`` is overridden below to -0.1, which differs from the registry
-    # default Fixed(DEFAULT) = 0.0. A params-dict key the spec declared Fixed is
-    # refused, so the key is declared free in the build below.
+    # met_logzsol is overridden below to -0.1, so it is declared free.
     met={"logzsol": tengri.Uniform(-2.0, 0.2)},
     redshift=tengri.Fixed(0.5),
     igm={"type": "inoue"},
@@ -79,8 +76,6 @@ model_a = SEDModel.build(
 
 baseline_a = dict(model_a.spec.sample(jax.random.PRNGKey(0)))
 baseline_a["met_logzsol"] = -0.1
-# dust_tau_diff=0.8 is already this build's Fixed value (see tau_diff above),
-# so no override is set for it.
 
 # Scenario B: Old + clean + mid-z
 # Use a very declining SFH with long timescale (old light-weighted age)
@@ -92,8 +87,7 @@ model_b = SEDModel.build(
         "type": "dexp",
         "all_params": tengri.Fixed(tengri.DEFAULT),
         "tau_gyr": 8.0,
-        # Tuned below by _bisect_log_total_mass over [lo, hi] = [-1, 3].
-        # A params-dict key the spec declared Fixed is refused.
+        # Tuned below to the target r-band magnitude.
         "log_total_mass": tengri.Uniform(-1.0, 3.0),
     },
     dust_attenuation={
@@ -104,9 +98,7 @@ model_b = SEDModel.build(
         "tau_diff": 0.05,
     },
     neb={"type": "cue", "all_params": tengri.Fixed(tengri.DEFAULT)},
-    # ``met_logzsol`` is overridden below to -0.1, which differs from the registry
-    # default Fixed(DEFAULT) = 0.0. A params-dict key the spec declared Fixed is
-    # refused, so the key is declared free in the build below.
+    # met_logzsol is overridden below to -0.1, so it is declared free.
     met={"logzsol": tengri.Uniform(-2.0, 0.2)},
     redshift=tengri.Fixed(1.0),
     igm={"type": "inoue"},
@@ -114,8 +106,6 @@ model_b = SEDModel.build(
 
 baseline_b = dict(model_b.spec.sample(jax.random.PRNGKey(1)))
 baseline_b["met_logzsol"] = -0.1
-# dust_tau_diff=0.05 is already this build's Fixed value (see tau_diff
-# above), so no override is set for it.
 
 # Scenario C: Post-starburst + dust + high-z
 # Use log-normal peak with intermediate age at peak
@@ -128,8 +118,7 @@ model_c = SEDModel.build(
         "all_params": tengri.Fixed(tengri.DEFAULT),
         "peak_gyr": 1.0,
         "width_gyr": 0.5,
-        # Tuned below by _bisect_log_total_mass over [lo, hi] = [-1, 3].
-        # A params-dict key the spec declared Fixed is refused.
+        # Tuned below to the target r-band magnitude.
         "log_total_mass": tengri.Uniform(-1.0, 3.0),
     },
     dust_attenuation={
@@ -140,9 +129,7 @@ model_c = SEDModel.build(
         "tau_diff": 0.3,
     },
     neb={"type": "cue", "all_params": tengri.Fixed(tengri.DEFAULT)},
-    # ``met_logzsol`` is overridden below to -0.1, which differs from the registry
-    # default Fixed(DEFAULT) = 0.0. A params-dict key the spec declared Fixed is
-    # refused, so the key is declared free in the build below.
+    # met_logzsol is overridden below to -0.1, so it is declared free.
     met={"logzsol": tengri.Uniform(-2.0, 0.2)},
     redshift=tengri.Fixed(1.5),
     igm={"type": "inoue"},
@@ -150,8 +137,6 @@ model_c = SEDModel.build(
 
 baseline_c = dict(model_c.spec.sample(jax.random.PRNGKey(2)))
 baseline_c["met_logzsol"] = -0.1
-# dust_tau_diff=0.3 is already this build's Fixed value (see tau_diff above),
-# so no override is set for it.
 
 
 # Bisection helper to find log_total_mass that produces target r-band magnitude

@@ -120,7 +120,6 @@ for pop_label, peak, width, tau_diff, tau_bc, color, n_samples in POPULATIONS:
     m_r_mags = np.empty(n_samples)
 
     for i, log_sfr in enumerate(log_sfr_grid):
-        # Every parameter is Fixed in build_model, including log_total_mass = 10.0
         params = dict(baseline)
 
         # Compute photometry: [u, r]

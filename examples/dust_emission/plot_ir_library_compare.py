@@ -70,7 +70,7 @@ SFH = {"type": "const", "all_params": tengri.Fixed(tengri.DEFAULT), "log_total_m
 
 ssp = tengri.load_ssp()
 
-# --- Top panel: fixed L_abs comparison (from plot_dust_emission_models.py) ---
+# --- Top panel: fixed L_abs comparison ---
 fig = plt.figure(figsize=(7.2, 9.0))
 ax_fixed = fig.add_subplot(211)
 
@@ -184,9 +184,6 @@ for (lib, label), color in zip(LIBS, COLORS):
     ax_lir.loglog(wave, nu_l_nu, color=color, lw=1.4, label=label)
     plotted += 1
 
-# Two exits skip a library here: the build raising, and the `ir.sum() < 5`
-# wavelength-coverage test. One guard covers both — what matters downstream is
-# that the panel has curves, not which exit emptied it.
 if plotted == 0:
     raise RuntimeError(
         f"none of the {len(LIBS)} IR libraries produced a curve, so the "

@@ -47,11 +47,8 @@ DUST_ON = {
     "tau_diff": 0.4,
     "tau_bc": 0.6,
 }
-# dale2014_cigale: the "+ radio" run composes this dust block with the
-# radio component, and plain dale2014 embeds its own SF radio continuum —
-# the pair is refused at build as a double-count. The stripped
-# template also keeps the "+ dust" curve honest in the radio band: dust
-# alone contributes nothing there.
+# The CIGALE variant of Dale 2014 is used because plain dale2014 already
+# includes a star-formation radio continuum.
 DUST_EMISSION = {"type": "dale2014_cigale", "all_params": tengri.Fixed(tengri.DEFAULT)}
 DUST_OFF = {
     "law": "power_law",

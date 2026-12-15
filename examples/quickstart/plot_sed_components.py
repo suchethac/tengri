@@ -36,10 +36,8 @@ model = tengri.SEDModel.build(
         "skew": 0.5,
         "trunc": 3.0,
     },
-    # ``dust_tau_bc``/``dust_tau_diff`` are zeroed below to build the
-    # "no dust" comparison SED. A params-dict key the spec declared Fixed is
-    # refused, so both must be free; bounds comfortably contain
-    # both the 1.0/0.5 baseline and the 0.0 comparison point.
+    # dust_tau_bc and dust_tau_diff are zeroed below for the no-dust comparison,
+    # so both are declared free.
     dust_attenuation={
         "type": "two_component",
         "law": "calzetti",
