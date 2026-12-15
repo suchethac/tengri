@@ -1,10 +1,15 @@
 """
-Lyman-alpha equivalent width peaks at young ages, varies with gas metallicity
-==============================================================================
+Lyman-alpha equivalent width versus population age and gas metallicity
+========================================================================
 
-Lyα rest-frame wavelength is 1216 Å (vacuum). EW peaks at 3–5 Myr when O-type
-stars dominate ionization, then decays past 10 Myr. Higher metallicity
-suppresses ionizing photon production, reducing peak EW.
+Lyα rest-frame wavelength is 1216 Å (vacuum). The equivalent width is the Lyα
+line luminosity divided by the continuum luminosity density at 1216 Å. We build
+constant-SFR populations of 1–30 Myr with full Lyα escape (fesc_lya = 1) and no
+Lyman-continuum escape. The width falls slowly with age over this range, and the
+three gas metallicities differ only slightly.
+
+The equivalent width here is a model output. Check it against the observed or
+simulated Lyα EW that matches your sample before using it for inference.
 
 References
 ----------
@@ -25,6 +30,7 @@ import numpy as np
 
 import tengri
 from tengri.plot import setup_style
+from tengri.utils.physics_constants import L_SUN
 
 setup_style()
 warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
@@ -83,7 +89,8 @@ for met in met_logzsol:
         lines = model.predict(params).lines
         sed_result = model.predict(params)
 
-        lya_lum = float(lines.lya)
+        # pred.lines is in L_sun; the continuum below is in erg/s/Angstrom, so convert first.
+        lya_lum = float(lines.lya) * L_SUN
         wave = np.asarray(model.wavelengths)
         sed = np.asarray(sed_result.rest_sed())
 

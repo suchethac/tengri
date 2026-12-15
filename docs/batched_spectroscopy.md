@@ -313,8 +313,7 @@ package and the grid, so the build itself added about 11 MB.
 
 The build size on a real grid is the figure to plan memory with. On the real grid of the 24-galaxy run,
 the free-redshift template built at a peak of 632 MB and one `Fixed(z)` build at 754 MB. That model has
-no dust emission and no IGM term. The larger build peak of models with those terms is tracked in
-[#3153](https://github.com/suchethac/tengri/issues/3153).
+no dust emission and no IGM term. Models with those terms have a larger build peak.
 
 **Larger set.** A measurement on 24 galaxies at 4,159 to 4,751 fitted pixels, on the same machine, gave a first batched MAP call of 45 s including compile and 127 s
 for 300 steps (5.3 s per galaxy). A per-galaxy `Fitter` NUTS run on one galaxy with a dense mass matrix

@@ -44,6 +44,15 @@
    "name": "dict"
   }
  ],
+ "LYMAN_LIMIT_REST": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
+  }
+ ],
  "REDSHIFTS": [
   {
    "is_class": false,
@@ -141,6 +150,64 @@
    "module": "matplotlib",
    "module_short": "matplotlib",
    "name": "Artist.axvline"
+  }
+ ],
+ "ax.get_xaxis_transform": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes._axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.get_xaxis_transform"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.get_xaxis_transform"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Axes.get_xaxis_transform"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes._base",
+   "module_short": "matplotlib.axes._base",
+   "name": "_AxesBase.get_xaxis_transform"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "_AxesBase.get_xaxis_transform"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "_AxesBase.get_xaxis_transform"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.artist",
+   "module_short": "matplotlib.artist",
+   "name": "Artist.get_xaxis_transform"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Artist.get_xaxis_transform"
   }
  ],
  "ax.legend": [
@@ -375,6 +442,22 @@
    "name": "Artist.text"
   }
  ],
+ "ax.transAxes": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.transforms",
+   "module_short": "matplotlib.transforms",
+   "name": "BboxTransformTo"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "BboxTransformTo"
+  }
+ ],
  "color": [
   {
    "is_class": false,
@@ -382,6 +465,24 @@
    "module": "numpy",
    "module_short": "numpy",
    "name": "ndarray"
+  }
+ ],
+ "curves": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "list"
+  }
+ ],
+ "curves.append": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "builtin_function_or_method"
   }
  ],
  "fig": [
@@ -538,29 +639,6 @@
    "name": "Parameters.sample"
   }
  ],
- "model.wavelengths": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri.forward.sed_model",
-   "module_short": "tengri.forward.sed_model",
-   "name": "SEDModel.wavelengths"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri.forward",
-   "module_short": "tengri.forward",
-   "name": "SEDModel.wavelengths"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri",
-   "module_short": "tengri",
-   "name": "SEDModel.wavelengths"
-  }
- ],
  "name": [
   {
    "is_class": false,
@@ -586,6 +664,22 @@
    "name": "asarray"
   }
  ],
+ "np.geomspace": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "_ArrayFunctionDispatcher"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "geomspace"
+  }
+ ],
  "np.linspace": [
   {
    "is_class": false,
@@ -602,16 +696,23 @@
    "name": "linspace"
   }
  ],
- "nu": [
+ "np.max": [
   {
    "is_class": false,
    "is_explicit": false,
    "module": "numpy",
    "module_short": "numpy",
-   "name": "ndarray"
+   "name": "_ArrayFunctionDispatcher"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "max"
   }
  ],
- "nu_f_nu": [
+ "nu_lnu": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -659,27 +760,27 @@
    "name": "Prediction"
   }
  ],
- "out.rest_sed": [
+ "out.obs_sed": [
   {
    "is_class": false,
    "is_explicit": false,
    "module": "tengri.forward.prediction",
    "module_short": "tengri.forward.prediction",
-   "name": "Prediction.rest_sed"
+   "name": "Prediction.obs_sed"
   },
   {
    "is_class": false,
    "is_explicit": false,
    "module": "tengri.forward",
    "module_short": "tengri.forward",
-   "name": "Prediction.rest_sed"
+   "name": "Prediction.obs_sed"
   },
   {
    "is_class": false,
    "is_explicit": false,
    "module": "tengri",
    "module_short": "tengri",
-   "name": "Prediction.rest_sed"
+   "name": "Prediction.obs_sed"
   }
  ],
  "p": [
@@ -889,6 +990,15 @@
    "name": "load_ssp"
   }
  ],
+ "top": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "float64"
+  }
+ ],
  "warnings.filterwarnings": [
   {
    "is_class": false,
@@ -906,15 +1016,6 @@
   }
  ],
  "wave_obs": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
-  }
- ],
- "wave_rest": [
   {
    "is_class": false,
    "is_explicit": false,

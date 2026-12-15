@@ -301,6 +301,29 @@ def test_centroid_ratio_derivative_matches_the_quotient_rule_in_float64():
     np.testing.assert_allclose(got, ref, rtol=1e-12)
 
 
+def test_centroid_ratio_dead_xray_chunk_uses_fallback_not_zero():
+    """An X-ray chunk with no nebular flux keeps a positive node wavelength.
+
+    The X-ray bands sit below the nebular SED grid, so their exact sub-band
+    flux and wavelength moment are both zero; the per-age reconstruction can
+    leave positive noise in the flux with the moment at zero. The node must
+    fall back to the band centroid, not ``0 / noise = 0`` Angstrom (which the
+    dust screen then evaluates at lambda=0). The live chunk is untouched.
+    """
+    import jax.numpy as jnp
+
+    from tengri.utils.scale import centroid_ratio
+
+    # Live optical chunk, then the dead xray_soft / xray_hard chunks (rest-frame
+    # fallback centroids 12.19 A and 2.80 A).
+    prod = jnp.array([5.5e3 * 1.0e-13, 0.0, 0.0])
+    sub = jnp.array([1.0e-13, 4.0e-20, 3.0e-20])
+    fallback = jnp.array([5500.0, 12.19, 2.80])
+    nodes = np.asarray(centroid_ratio(prod, sub, fallback))
+    assert np.all(np.isfinite(nodes)) and np.all(nodes > 0.0)
+    np.testing.assert_allclose(nodes, [5500.0, 12.19, 2.80])
+
+
 def test_subnormal_subband_gives_a_finite_float32_gradient_matching_float64():
     """A float32 sub-band whose square underflows keeps a finite gradient and its value."""
     import jax

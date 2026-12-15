@@ -44,6 +44,7 @@ from tengri.components.nebular.nebular_grid_precompute import (
 )
 from tengri.config.exceptions import PrecomputeRefusal, TengriError
 from tengri.forward.energy_balance import bolometric_absorbed
+from tengri.utils.blas_threads import single_thread_blas
 from tengri.utils.physics_constants import C_AA
 from tengri.utils.scale import apply_log10_scale
 
@@ -695,6 +696,12 @@ def _chunk_factors(setup: PerAgeSetup, out: dict, rank_cap: int) -> tuple:
     (node, rank, group))``; the labels are :func:`bound_labels`. Nothing per-age at full
     wavelength resolution leaves the chunk.
     """
+    with single_thread_blas():
+        return _chunk_factors_serial(setup, out, rank_cap)
+
+
+def _chunk_factors_serial(setup: PerAgeSetup, out: dict, rank_cap: int) -> tuple:
+    """:func:`_chunk_factors`'s body, run under single-threaded BLAS (#3888)."""
     lg, us, vs, errs, cols = [], [], [], [], []
     ranks = range(PER_AGE_RANK, rank_cap + 1)
     for i in range(out["share"].shape[0]):

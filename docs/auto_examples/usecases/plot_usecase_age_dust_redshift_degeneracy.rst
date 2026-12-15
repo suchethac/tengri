@@ -43,31 +43,18 @@ References:
 - Papovich et al. 2001, AJ, 122, 1
 - Poggianti & Barbaro 1997, A&A, 325, 1025
 
-.. GENERATED FROM PYTHON SOURCE LINES 28-349
+.. GENERATED FROM PYTHON SOURCE LINES 28-343
 
 
 
 .. image-sg:: /auto_examples/usecases/images/sphx_glr_plot_usecase_age_dust_redshift_degeneracy_001.png
-   :alt: Observed-frame SDSS photometry: three scenarios overlap within degeneracy
+   :alt: Observed-frame SDSS photometry: three scenarios matched at r = 20 mag
    :srcset: /auto_examples/usecases/images/sphx_glr_plot_usecase_age_dust_redshift_degeneracy_001.png
    :class: sphx-glr-single-img
 
 
-.. rst-class:: sphx-glr-script-out
-
- .. code-block:: none
-
-    /tengri/src/tengri/forward/orchestrator.py:966: SFHBeforeBigBangWarning: Star formation history forms 63% of its stellar mass before the Big Bang at z=1.00 (cosmic age 5.87 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
-      state = component.apply(
-    /tengri/src/tengri/forward/orchestrator.py:966: SFHBeforeBigBangWarning: Star formation history forms 89% of its stellar mass before the Big Bang at z=1.50 (cosmic age 4.28 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
-      state = component.apply(
 
 
-
-
-
-
-|
 
 .. code-block:: Python
 
@@ -92,6 +79,9 @@ References:
 
     # Reference magnitude (r-band) to which all three models will be tuned
     m_r_target = 20.0
+    # Search range for log10(M_total / Msun). A galaxy at z = 0.5-1.5 with r = 20 needs
+    # log_total_mass near 11-12; a narrower range cannot reach the target.
+    MASS_LO, MASS_HI = 6.0, 14.0
 
     # Scenario A: Young + dusty + low-z
     # Use a declining exponential SFH peaking early (young light-weighted age)
@@ -103,9 +93,8 @@ References:
             "type": "dexp",
             "all_params": tengri.Fixed(tengri.DEFAULT),
             "tau_gyr": 0.3,
-            # Tuned below by _bisect_log_total_mass over [lo, hi] = [-1, 3]
-            # (#2296: a params-dict key the spec declared Fixed is refused).
-            "log_total_mass": tengri.Uniform(-1.0, 3.0),
+            # Tuned below to the target r-band magnitude.
+            "log_total_mass": tengri.Uniform(MASS_LO, MASS_HI),
         },
         dust_attenuation={
             "type": "two_component",
@@ -115,9 +104,7 @@ References:
             "tau_diff": 0.8,
         },
         neb={"type": "cue", "all_params": tengri.Fixed(tengri.DEFAULT)},
-        # ``met_logzsol`` is overridden below to -0.1 (no ``met=`` group ->
-        # defaults to Fixed(DEFAULT) = 0.0, so this is a real change, not a
-        # no-op) (#2296: a params-dict key the spec declared Fixed is refused).
+        # met_logzsol is overridden below to -0.1, so it is declared free.
         met={"logzsol": tengri.Uniform(-2.0, 0.2)},
         redshift=tengri.Fixed(0.5),
         igm={"type": "inoue"},
@@ -125,8 +112,6 @@ References:
 
     baseline_a = dict(model_a.spec.sample(jax.random.PRNGKey(0)))
     baseline_a["met_logzsol"] = -0.1
-    # dust_tau_diff=0.8 is already this build's Fixed value (see tau_diff above)
-    # -- the override was a no-op; dropped rather than freed (#2296).
 
     # Scenario B: Old + clean + mid-z
     # Use a very declining SFH with long timescale (old light-weighted age)
@@ -138,9 +123,8 @@ References:
             "type": "dexp",
             "all_params": tengri.Fixed(tengri.DEFAULT),
             "tau_gyr": 8.0,
-            # Tuned below by _bisect_log_total_mass over [lo, hi] = [-1, 3]
-            # (#2296: a params-dict key the spec declared Fixed is refused).
-            "log_total_mass": tengri.Uniform(-1.0, 3.0),
+            # Tuned below to the target r-band magnitude.
+            "log_total_mass": tengri.Uniform(MASS_LO, MASS_HI),
         },
         dust_attenuation={
             "type": "two_component",
@@ -150,9 +134,7 @@ References:
             "tau_diff": 0.05,
         },
         neb={"type": "cue", "all_params": tengri.Fixed(tengri.DEFAULT)},
-        # ``met_logzsol`` is overridden below to -0.1 (no ``met=`` group ->
-        # defaults to Fixed(DEFAULT) = 0.0, so this is a real change, not a
-        # no-op) (#2296: a params-dict key the spec declared Fixed is refused).
+        # met_logzsol is overridden below to -0.1, so it is declared free.
         met={"logzsol": tengri.Uniform(-2.0, 0.2)},
         redshift=tengri.Fixed(1.0),
         igm={"type": "inoue"},
@@ -160,8 +142,6 @@ References:
 
     baseline_b = dict(model_b.spec.sample(jax.random.PRNGKey(1)))
     baseline_b["met_logzsol"] = -0.1
-    # dust_tau_diff=0.05 is already this build's Fixed value (see tau_diff
-    # above) -- the override was a no-op; dropped rather than freed (#2296).
 
     # Scenario C: Post-starburst + dust + high-z
     # Use log-normal peak with intermediate age at peak
@@ -174,9 +154,8 @@ References:
             "all_params": tengri.Fixed(tengri.DEFAULT),
             "peak_gyr": 1.0,
             "width_gyr": 0.5,
-            # Tuned below by _bisect_log_total_mass over [lo, hi] = [-1, 3]
-            # (#2296: a params-dict key the spec declared Fixed is refused).
-            "log_total_mass": tengri.Uniform(-1.0, 3.0),
+            # Tuned below to the target r-band magnitude.
+            "log_total_mass": tengri.Uniform(MASS_LO, MASS_HI),
         },
         dust_attenuation={
             "type": "two_component",
@@ -186,9 +165,7 @@ References:
             "tau_diff": 0.3,
         },
         neb={"type": "cue", "all_params": tengri.Fixed(tengri.DEFAULT)},
-        # ``met_logzsol`` is overridden below to -0.1 (no ``met=`` group ->
-        # defaults to Fixed(DEFAULT) = 0.0, so this is a real change, not a
-        # no-op) (#2296: a params-dict key the spec declared Fixed is refused).
+        # met_logzsol is overridden below to -0.1, so it is declared free.
         met={"logzsol": tengri.Uniform(-2.0, 0.2)},
         redshift=tengri.Fixed(1.5),
         igm={"type": "inoue"},
@@ -196,12 +173,10 @@ References:
 
     baseline_c = dict(model_c.spec.sample(jax.random.PRNGKey(2)))
     baseline_c["met_logzsol"] = -0.1
-    # dust_tau_diff=0.3 is already this build's Fixed value (see tau_diff above)
-    # -- the override was a no-op; dropped rather than freed (#2296).
 
 
     # Bisection helper to find log_total_mass that produces target r-band magnitude
-    def _bisect_log_total_mass(model, sfh_param_name, baseline, m_r_target, lo=-1.0, hi=3.0):
+    def _bisect_log_total_mass(model, sfh_param_name, baseline, m_r_target, lo=MASS_LO, hi=MASS_HI):
         """Binary search for log_total_mass that produces m_r = m_r_target.
 
         Raises
@@ -217,7 +192,7 @@ References:
         """
         evaluated = 0
         first_failure: Exception | None = None
-        for _iteration in range(30):
+        for _iteration in range(40):
             mid = 0.5 * (lo + hi)
             params = {**baseline, sfh_param_name: mid}
             try:
@@ -245,7 +220,10 @@ References:
                 f"returned normalization would be meaningless. First failure: "
                 f"{type(first_failure).__name__}: {first_failure}"
             ) from first_failure
-        return 0.5 * (lo + hi)
+        raise RuntimeError(
+            f"bisection for {sfh_param_name} did not reach r = {m_r_target} inside "
+            f"[{lo}, {hi}]; the bracket does not contain the target."
+        )
 
 
     # Tune each scenario to match target r-band magnitude
@@ -285,9 +263,9 @@ References:
     sed_b = model_b.predict(params_b)
     sed_c = model_c.predict(params_c)
 
-    wave_a = np.asarray(model_a.wavelengths)
-    wave_b = np.asarray(model_b.wavelengths)
-    wave_c = np.asarray(model_c.wavelengths)
+    wave_a = np.asarray(sed_a.wave_rest)
+    wave_b = np.asarray(sed_b.wave_rest)
+    wave_c = np.asarray(sed_c.wave_rest)
 
     sed_a_lnu = np.asarray(sed_a.rest_sed())
     sed_b_lnu = np.asarray(sed_b.rest_sed())
@@ -305,7 +283,7 @@ References:
         mag_a,
         s=100,
         marker="o",
-        label="A: 200 Myr + tau=2.0 + z=0.5",
+        label=r"A: 200 Myr, $\tau_{\rm BC}$ = 2.0, z = 0.5",
         color="tab:blue",
         alpha=0.8,
         edgecolors="black",
@@ -316,7 +294,7 @@ References:
         mag_b,
         s=100,
         marker="s",
-        label="B: 5 Gyr + tau=0.1 + z=1.0",
+        label=r"B: 5 Gyr, $\tau_{\rm BC}$ = 0.1, z = 1.0",
         color="tab:orange",
         alpha=0.8,
         edgecolors="black",
@@ -327,7 +305,7 @@ References:
         mag_c,
         s=100,
         marker="^",
-        label="C: 1 Gyr + tau=0.7 + z=1.5",
+        label=r"C: 1 Gyr, $\tau_{\rm BC}$ = 0.7, z = 1.5",
         color="tab:green",
         alpha=0.8,
         edgecolors="black",
@@ -340,10 +318,10 @@ References:
     ax_phot.invert_yaxis()
     ax_phot.legend(loc="upper left", frameon=False, fontsize=10)
     ax_phot.grid(True, alpha=0.3, linestyle=":")
-    y_spread = np.max(mag_a) - np.min(mag_c)
-    ax_phot.set_ylim(np.max(mag_a) + 0.5, np.min(mag_c) - 0.5)
+    all_mags = np.concatenate([mag_a, mag_b, mag_c])
+    ax_phot.set_ylim(np.max(all_mags) + 0.5, np.min(all_mags) - 0.5)
     ax_phot.set_title(
-        "Observed-frame SDSS photometry: three scenarios overlap within degeneracy",
+        "Observed-frame SDSS photometry: three scenarios matched at r = 20 mag",
         fontsize=12,
         weight="bold",
     )
@@ -386,9 +364,12 @@ References:
 
     ax_sed.set_xlabel(r"Rest-frame wavelength [Angstrom]", fontsize=11)
     ax_sed.set_ylabel(r"$L_\nu$ [erg s$^{-1}$ Hz$^{-1}$]", fontsize=11)
-    ax_sed.legend(loc="upper right", frameon=False, fontsize=10)
+    ax_sed.legend(loc="lower right", frameon=False, fontsize=10)
     ax_sed.grid(True, alpha=0.3, linestyle=":", which="both")
     ax_sed.set_xlim(wave_rest_min, wave_rest_max)
+    ax_sed.set_xticks([2000, 3000, 4000, 5000, 6000, 7000, 8000])
+    ax_sed.set_xticklabels(["2000", "3000", "4000", "5000", "6000", "7000", "8000"])
+    ax_sed.xaxis.set_minor_locator(plt.NullLocator())
 
     plt.tight_layout()
     plt.savefig("plot_usecase_age_dust_redshift_degeneracy.png", dpi=150, bbox_inches="tight")
@@ -396,7 +377,7 @@ References:
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 4.273 seconds)
+   **Total running time of the script:** (0 minutes 7.665 seconds)
 
 
 .. _sphx_glr_download_auto_examples_usecases_plot_usecase_age_dust_redshift_degeneracy.py:

@@ -29,7 +29,7 @@ not the normalization.
 
 Forms shown:
 
-- ``const``, ``exp``, ``dexp``, ``tau``           — single-parameter classics
+- ``const``, ``exp``, ``dexp``, ``declining_exp``: single-parameter classics
 - ``lnorm``, ``snorm``, ``tsnorm``                — peaked smooth families
 - ``dpl``: Carnall+2018 double power-law
 - ``delayed_bq``: Ciesla+ delayed + late burst/quench
@@ -50,8 +50,21 @@ when the data resolve > 5 SFR-bins.
    :class: sphx-glr-single-img
 
 
+.. rst-class:: sphx-glr-script-out
+
+ .. code-block:: none
+
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
+    /tengri/src/tengri/components/stellar/component.py:4652: SFHBeforeBigBangWarning: Star formation history forms 3% of its stellar mass before the Big Bang at z=0.00 (cosmic age 13.79 Gyr). That mass is truncated, so the prediction does not reflect the requested SFH: bound the SFH age parameter or the redshift to keep star formation within cosmic time.
+      w = self._csp_weights(b, params, ssp)
 
 
+
+
+
+
+|
 
 .. code-block:: Python
 
@@ -76,7 +89,7 @@ when the data resolve > 5 SFR-bins.
         ("const", "constant SFR"),
         ("exp", "exponential rise"),
         ("dexp", "delayed exponential"),
-        ("exp", "declining exponential (τ)"),
+        ("declining_exp", "declining exponential (τ)"),
         ("lnorm", "log-normal"),
         ("snorm", "skew-normal"),
         ("tsnorm", "truncated skew-normal"),
@@ -119,6 +132,11 @@ when the data resolve > 5 SFR-bins.
 
     fig.tight_layout()
     plt.savefig("plot_sfh_form_compare.png", dpi=150, bbox_inches="tight")
+
+
+.. rst-class:: sphx-glr-timing
+
+   **Total running time of the script:** (0 minutes 2.456 seconds)
 
 
 .. _sphx_glr_download_auto_examples_sfh_plot_sfh_form_compare.py:

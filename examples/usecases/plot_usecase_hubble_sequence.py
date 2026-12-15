@@ -79,7 +79,7 @@ baseline = dict(model.spec.sample(jax.random.PRNGKey(0)))
 
 C_AA_PER_S = 2.998e18
 fig, ax = plt.subplots(figsize=(7.2, 4.8))
-for label, peak, width, tau, color in ATLAS:
+for label, peak, width, tau, color in ATLAS[::-1]:
     params = {
         **baseline,
         "sfh_tsnorm_peak_lbt_frac": jnp.float64(peak / AGE_Z0),
@@ -93,17 +93,21 @@ for label, peak, width, tau, color in ATLAS:
     # Normalize each spectrum to its 5500 Å value so the chromatic
     # ordering — not the absolute luminosity — reads cleanly.
     norm = nu_l_nu[np.argmin(np.abs(wave - 5500.0))]
+    # Drawn in reverse order so the elliptical, the reddest curve, sits on top.
     ax.loglog(wave, nu_l_nu / norm, color=color, lw=1.6, label=label)
 
 ax.axvline(4000, color="0.5", lw=0.6, ls=":")
-ax.text(4000, 0.025, "4000 Å break", color="0.4", fontsize=8, rotation=90, va="bottom", ha="right")
+ax.text(3850, 2e-3, "4000 Å break", color="0.4", fontsize=8, rotation=90, va="bottom", ha="right")
 ax.axvline(1216, color="0.5", lw=0.6, ls=":")
-ax.text(1216, 0.025, r"Ly$\alpha$", color="0.4", fontsize=8, rotation=90, va="bottom", ha="right")
+ax.text(1150, 3.0, r"Ly$\alpha$", color="0.4", fontsize=8, rotation=90, va="center", ha="right")
 ax.set_xlim(900, 5e4)
-ax.set_ylim(2e-2, 30.0)
+ax.set_ylim(1e-3, 30.0)
 ax.set_xlabel(r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]")
 ax.set_ylabel(r"$\nu L_\nu\,/\,\nu L_\nu\,(5500\,\mathrm{\AA})$")
 ax.legend(frameon=False, fontsize=9, loc="upper right")
+ax.set_xticks([1e3, 3e3, 1e4, 3e4])
+ax.set_xticklabels(["1000", "3000", "10000", "30000"])
+ax.xaxis.set_minor_locator(plt.NullLocator())
 
 fig.tight_layout()
 plt.savefig("plot_usecase_hubble_sequence.png", dpi=150, bbox_inches="tight")

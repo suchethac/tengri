@@ -5,11 +5,20 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
 from tests.integration.use_cases.cases import CASES
-from tests.integration.use_cases.run import case_named, check_fit, check_posterior, run_case
+from tests.integration.use_cases.run import (
+    PULL_BAR,
+    case_named,
+    check_fit,
+    check_posterior,
+    run_case,
+)
 
 QUICKSTART = case_named("quickstart_sdss")
 HIGH_Z = case_named("high_z_nircam")
@@ -78,6 +87,23 @@ def test_budget_ceiling_floor_and_rss_are_reported():
         "peak RSS" in p
         for p in check_fit({**record, "peak_rss_gb": 10 * base.peak_rss_gb}, QUICKSTART)
     )
+
+
+def test_child_self_peak_rss_ignores_parent_highwater():
+    # On Linux wait4 ru_maxrss inherits the parent's high-water RSS, so the child must
+    # report its own peak; a ~1 GB parent must not leak into the child's figure.
+    buf = bytearray(1 << 30)
+    for i in range(0, len(buf), 4096):
+        buf[i] = 1
+    repo = Path(__file__).resolve().parents[3]
+    code = (
+        "from tests.integration.use_cases.run import _self_peak_rss_gb; print(_self_peak_rss_gb())"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", code], cwd=repo, capture_output=True, text=True, check=True
+    )
+    assert buf[0] == 1
+    assert float(done.stdout.strip().splitlines()[-1]) < 0.5
 
 
 def test_pareto_above_threshold_is_reported_and_pulls_not_judged():
@@ -153,9 +179,12 @@ def test_chi_square_above_bar_is_reported():
 
 
 def test_shifted_truth_is_reported_through_the_same_child():
+    unshifted = run_case(HIGH_Z, truth_shift=0.0, seeds=(0,))
     shifted = run_case(HIGH_Z, truth_shift=1.0, seeds=(0,))
+    assert unshifted["error"] is None
     assert shifted["error"] is None
-    assert any("|pull|" in p for p in check_posterior(shifted, HIGH_Z))
+    assert unshifted["max_abs_pull"]["value"] < PULL_BAR
+    assert shifted["max_abs_pull"]["value"] > PULL_BAR
 
 
 def _sampler_record(**seed_changes) -> dict:

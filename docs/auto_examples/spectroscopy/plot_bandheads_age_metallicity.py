@@ -1,20 +1,21 @@
 """
-Stellar absorption bandheads: age and metallicity anti-correlation
-===================================================================
+Stellar absorption bandheads: age and metallicity degeneracy
+============================================================
 
 Stellar absorption features, especially the Mg b and Fe5270 line strengths,
-encode both age and metallicity in a classical anti-correlation pattern:
-at fixed metallicity, both features strengthen with age (population becomes
-older, cooler); at fixed age, increasing metallicity also strengthens the
-features (enhanced α-element abundances + stronger metal absorption).
+both grow with age and with metallicity. At fixed metallicity, the features
+strengthen as the population gets older and cooler. At fixed age, increasing
+metallicity also strengthens them through stronger metal absorption. Because
+both quantities push the indices the same way, a single index cannot separate
+age from metallicity.
 
 This two-panel comparison shows:
 
 - **Left panel**: Mg b and Fe5270 equivalent widths (pseudo-EW in Ångströms)
-  versus single-burst age at solar metallicity (Z/Z☉ = 0.0 dex).
+  versus single-burst age at solar metallicity (log Z/Z☉ = 0.0).
 
 - **Right panel**: same age range but across metallicities
-  (Z/Z☉ = -1.0, -0.5, 0.0, +0.3 dex), illustrating the strength of the
+  (log Z/Z☉ = -1.0, -0.5, 0.0, +0.3), illustrating the strength of the
   age–metallicity degeneracy.
 
 Both indices are computed from high-resolution spectra (R=2000) in the
@@ -216,10 +217,9 @@ for j, age in enumerate(ages_multimet):
                 "tau_diff": 0.0,
                 "tau_bc": 0.0,
             },
-            # ``met_logzsol`` is overridden below (#2296: a params-dict key
-            # the spec declared Fixed is refused), so it must be free; no
-            # ``met=`` group was declared before, defaulting the whole group
-            # to ``Fixed(DEFAULT)``. Bounds cover met_dex.
+            # ``met_logzsol`` is overridden below, so it must be free. A params-dict
+            # key the spec declared Fixed is refused. An undeclared ``met=`` group
+            # defaults the whole group to ``Fixed(DEFAULT)``. Bounds cover met_dex.
             met={"logzsol": tengri.Uniform(-2.0, 0.5)},
             redshift=Fixed(REDSHIFT),
             observation=obs,
@@ -252,7 +252,7 @@ ax_age.set_ylabel(r"Pseudo-equivalent width  [$\mathrm{\AA}$]")
 ax_age.text(
     0.05,
     0.95,
-    r"$Z/Z_\odot = 0.0$",
+    r"$\log_{10}(Z/Z_\odot) = 0.0$",
     transform=ax_age.transAxes,
     fontsize=10,
     verticalalignment="top",

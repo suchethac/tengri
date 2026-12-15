@@ -29,6 +29,15 @@ warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
 
 ssp = tengri.load_ssp("fsps_prsc_miles_chabrier")
 
+C_AA_PER_S = 2.998e18
+
+
+def spectrum_flux_lambda(pred, wave_obs):
+    """Observed-frame F_lambda [erg/s/cm^2/A] from the prediction's F_nu spectrum."""
+    f_nu = np.asarray(pred.spectrum(wave_obs))
+    return f_nu * C_AA_PER_S / np.asarray(wave_obs) ** 2
+
+
 REDSHIFT = 0.05
 
 spec = tengri.Spectroscopy(
@@ -40,12 +49,11 @@ model = tengri.SEDModel.build(
     ssp,
     observation=obs,
     sfh={
-        "type": "dpl",
+        "type": "const",
         "all_params": tengri.Fixed(tengri.DEFAULT),
-        "tau_gyr": 0.05,
         "log_total_mass": 10.0,
-        "alpha": 2.5,
-        "beta": 1.8,
+        "start_gyr": 0.1,  # star formation over the last 100 Myr
+        "end_gyr": 0.0,
     },
     dust_attenuation={
         "law": "power_law",
@@ -75,12 +83,11 @@ for R in resolution_vals:
         ssp,
         observation=obs_r,
         sfh={
-            "type": "dpl",
+            "type": "const",
             "all_params": tengri.Fixed(tengri.DEFAULT),
-            "tau_gyr": 0.05,
             "log_total_mass": 10.0,
-            "alpha": 2.5,
-            "beta": 1.8,
+            "start_gyr": 0.1,  # star formation over the last 100 Myr
+            "end_gyr": 0.0,
         },
         dust_attenuation={
             "law": "power_law",
@@ -93,7 +100,7 @@ for R in resolution_vals:
         redshift=tengri.Fixed(REDSHIFT),
     )
 
-    flux = np.asarray(model_r.predict_spectrum(baseline, wave_obs=wave_rest * (1 + REDSHIFT)))
+    flux = spectrum_flux_lambda(model_r.predict(baseline), wave_rest * (1 + REDSHIFT))
     cont_mask = (wave_rest >= 6400.0) & (wave_rest <= 6450.0)
     f_cont = np.median(flux[cont_mask])
     ax.plot(wave_rest, flux / f_cont, color=cmap(norm(R)), lw=1.4, label=f"R = {R:.0f}")
@@ -103,7 +110,7 @@ ax.axvline(6562.80, color="0.5", lw=0.5, ls=":", alpha=0.7)
 ax.axvline(6583.46, color="0.5", lw=0.5, ls=":", alpha=0.7)
 
 ax.set_xlim(6480.0, 6620.0)
-ax.set_ylim(0.85, 1.18)
+ax.set_ylim(0.85, 3.0)
 ax.set_xlabel(r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]")
 ax.set_ylabel(r"Normalized $F_\lambda$")
 

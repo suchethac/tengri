@@ -40,18 +40,29 @@ References
    variability," MNRAS, 480, 1247 (2018). doi:10.1093/mnras/sty1890.
    arXiv:1804.00171. bibcode:2018MNRAS.480.1247K.
 
-.. GENERATED FROM PYTHON SOURCE LINES 24-141
+.. GENERATED FROM PYTHON SOURCE LINES 24-133
 
 
 
 .. image-sg:: /auto_examples/agn/images/sphx_glr_plot_kd18_disc_sweep_001.png
-   :alt: Kubota & Done 2018 disc: Accretion state grid
+   :alt: Kubota & Done 2018 disc: Accretion state grid, $\log M_\mathrm{BH} = 6.0$, $\log M_\mathrm{BH} = 7.5$, $\log M_\mathrm{BH} = 9.0$
    :srcset: /auto_examples/agn/images/sphx_glr_plot_kd18_disc_sweep_001.png
    :class: sphx-glr-single-img
 
 
+.. rst-class:: sphx-glr-script-out
+
+ .. code-block:: none
+
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
 
 
+
+
+
+
+|
 
 .. code-block:: Python
 
@@ -131,39 +142,31 @@ References
             wave = np.asarray(model.wavelengths)
             c_aa_s = 2.998e18
             nu_l_nu = c_aa_s / wave * np.asarray(out.rest_sed())
-            all_nu_l_nu.append(nu_l_nu)
+            in_view = (wave >= 10.0) & (wave <= 1.0e5) & (nu_l_nu > 0)
+            all_nu_l_nu.append(nu_l_nu[in_view])
 
             color = cmap_mbh(norm_mbh(log_mbh))
             ax.loglog(wave, nu_l_nu, color=color, lw=1.5)
 
-            # Labels
+            # Row and column labels; axis labels only on the outer panels.
             if i_mbh == 0:
                 ax.set_ylabel(
-                    rf"$\log L_\mathrm{{Edd}}$ = {log_ledd:.2f}"
+                    rf"$\log(L_\mathrm{{bol}}/L_\mathrm{{Edd}}) = {log_ledd:.2f}$"
                     + "\n"
                     + r"$\nu L_\nu$ [erg s$^{-1}$]",
                     fontsize=9,
                 )
-            else:
-                ax.set_ylabel(r"$\nu L_\nu$ [erg s$^{-1}$]", fontsize=9)
-
-            if i_ledd == 2:
-                ax.set_xlabel(
-                    rf"$\log M_\mathrm{{BH}}$ = {log_mbh:.1f}\n" + r"$\lambda$ [$\mathrm{\AA}$]",
-                    fontsize=9,
-                )
-            else:
+            if i_ledd == 0:
+                ax.set_title(rf"$\log M_\mathrm{{BH}} = {log_mbh:.1f}$", fontsize=9)
+            if i_ledd == len(log_ledd_values) - 1:
                 ax.set_xlabel(r"$\lambda$ [$\mathrm{\AA}$]", fontsize=9)
-
             ax.set_xlim(10, 1e5)
             ax.grid(True, which="major", alpha=0.2)
 
     # Set y-limits based on data range with small margin
     ymax = max([np.max(arr) for arr in all_nu_l_nu])
     ymin = min([np.min(arr) for arr in all_nu_l_nu])
-    ylim_max = ymax * 2.0  # ~0.3 dex headroom
-    ylim_min = ymin / 3.0  # ~0.5 dex margin below minimum
-    axes[0, 0].set_ylim(ylim_min, ylim_max)
+    axes[0, 0].set_ylim(10.0 ** np.floor(np.log10(ymin)), 10.0 ** np.ceil(np.log10(ymax)))
 
     fig.suptitle(
         "Kubota & Done 2018 disc: Accretion state grid",
@@ -176,7 +179,7 @@ References
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 26.242 seconds)
+   **Total running time of the script:** (0 minutes 13.000 seconds)
 
 
 .. _sphx_glr_download_auto_examples_agn_plot_kd18_disc_sweep.py:

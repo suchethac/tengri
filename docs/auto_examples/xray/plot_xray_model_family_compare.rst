@@ -27,26 +27,23 @@ is the point of the figure rather than a defect in it:
 
 - ``simple``, ``yang20``, ``xray_aird`` and ``agn_xray_corona`` all normalize
   the corona through alpha_ox(L_2500) and land on top of each other to the last
-  digit. ``yang20`` is documented as a CIGALE-parity alias of ``simple``.
+  digit. ``yang20`` is an alias of ``simple``.
 - ``lopez24`` ties the corona to the nuclear 12 μm luminosity via alpha_IRX
   instead, which is the appropriate normalization for obscured or IR-selected
-  AGN, and sits ~13% lower here.
+  AGN; its 2 keV value differs from the others (see the legend).
 - ``none`` is the control: the same galaxy with X-rays off.
 
 So the name to choose is a choice of *normalization*, not of five different
 SEDs — and picking among the four aliases changes nothing until you change
-their parameters. Measured at 2 keV: 2.61e43 erg/s for all four, 2.27e43 for
-``lopez24``.
+their parameters. The legend gives ``nu L_nu`` at 2 keV for each model.
 
 Read the wavelength axis backwards from the usual: 124 A is 0.1 keV and 1.24 A
 is 10 keV, so harder X-rays are to the left.
 
-The list comes from the registry, so a newly registered model joins this figure
-rather than quietly missing it.
 
 Reference: Yang+2020 (alpha_ox corona); Lopez+2024, Asmus+2015 (alpha_IRX).
 
-.. GENERATED FROM PYTHON SOURCE LINES 30-118
+.. GENERATED FROM PYTHON SOURCE LINES 27-126
 
 
 
@@ -56,8 +53,41 @@ Reference: Yang+2020 (alpha_ox corona); Lopez+2024, Asmus+2015 (alpha_IRX).
    :class: sphx-glr-single-img
 
 
+.. rst-class:: sphx-glr-script-out
+
+ .. code-block:: none
+
+    /tengri/src/tengri/parameters/parameters.py:1010: RecipeWarning: Composable AGN: the energy ledger does not close on the accretion power: the 'qsogen' disc is an empirical template on its own scale. The published log_L_agn_* pieces are each this recipe's own emission, and agn_ledger_closed is 0 (NAMING_CONTRACT 4c, 'Composable runner'). Choose agn_norm='conserving' with a disc and torus that are debited from agn_log_lbol for a closed ledger.
+      validate_block_recipe(
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.090 Gyr old at redshift 0.05. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.090 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
+    /tengri/src/tengri/parameters/parameters.py:1010: RecipeWarning: Composable AGN: the energy ledger does not close on the accretion power: the 'qsogen' disc is an empirical template on its own scale. The published log_L_agn_* pieces are each this recipe's own emission, and agn_ledger_closed is 0 (NAMING_CONTRACT 4c, 'Composable runner'). Choose agn_norm='conserving' with a disc and torus that are debited from agn_log_lbol for a closed ledger.
+      validate_block_recipe(
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.090 Gyr old at redshift 0.05. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.090 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
+    /tengri/src/tengri/parameters/parameters.py:1010: RecipeWarning: Composable AGN: the energy ledger does not close on the accretion power: the 'qsogen' disc is an empirical template on its own scale. The published log_L_agn_* pieces are each this recipe's own emission, and agn_ledger_closed is 0 (NAMING_CONTRACT 4c, 'Composable runner'). Choose agn_norm='conserving' with a disc and torus that are debited from agn_log_lbol for a closed ledger.
+      validate_block_recipe(
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.090 Gyr old at redshift 0.05. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.090 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
+    /tengri/src/tengri/parameters/parameters.py:1010: RecipeWarning: Composable AGN: the energy ledger does not close on the accretion power: the 'qsogen' disc is an empirical template on its own scale. The published log_L_agn_* pieces are each this recipe's own emission, and agn_ledger_closed is 0 (NAMING_CONTRACT 4c, 'Composable runner'). Choose agn_norm='conserving' with a disc and torus that are debited from agn_log_lbol for a closed ledger.
+      validate_block_recipe(
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.090 Gyr old at redshift 0.05. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.090 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
+    /tengri/src/tengri/parameters/parameters.py:1010: RecipeWarning: Composable AGN: the energy ledger does not close on the accretion power: the 'qsogen' disc is an empirical template on its own scale. The published log_L_agn_* pieces are each this recipe's own emission, and agn_ledger_closed is 0 (NAMING_CONTRACT 4c, 'Composable runner'). Choose agn_norm='conserving' with a disc and torus that are debited from agn_log_lbol for a closed ledger.
+      validate_block_recipe(
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.090 Gyr old at redshift 0.05. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.090 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
+    /tengri/src/tengri/parameters/parameters.py:1010: RecipeWarning: Composable AGN: the energy ledger does not close on the accretion power: the 'qsogen' disc is an empirical template on its own scale. The published log_L_agn_* pieces are each this recipe's own emission, and agn_ledger_closed is 0 (NAMING_CONTRACT 4c, 'Composable runner'). Choose agn_norm='conserving' with a disc and torus that are debited from agn_log_lbol for a closed ledger.
+      validate_block_recipe(
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.090 Gyr old at redshift 0.05. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.090 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
 
 
+
+
+
+
+|
 
 .. code-block:: Python
 
@@ -113,17 +143,22 @@ Reference: Yang+2020 (alpha_ox corona); Lopez+2024, Asmus+2015 (alpha_IRX).
             xray={"type": name, "all_params": tengri.Fixed(tengri.DEFAULT)},
             redshift=tengri.Fixed(0.05),
         )
-        # Nothing is free, so the draw is the declared values and the host is
-        # identical for every model. Asserted rather than assumed: a model that
-        # later declares a free parameter would silently turn this into a
-        # comparison of different galaxies.
+        # Nothing is free, so every model sees the same host.
         assert not model.spec.free_params, f"{name} left {model.spec.free_params} free"
         pred = model.predict(model.spec.sample(jax.random.PRNGKey(0)))
         wave = np.asarray(pred.wave_rest)
         nu_l_nu = (C_AA / wave) * np.asarray(pred.rest_sed())
 
         band = wave < 200.0
-        ax.loglog(wave[band], nu_l_nu[band], color=color, lw=1.4, label=name)
+        order = np.argsort(wave)
+        nu_l_nu_2kev = np.interp(np.log10(KEV_TO_AA / 2.0), np.log10(wave[order]), nu_l_nu[order])
+        ax.loglog(
+            wave[band],
+            nu_l_nu[band],
+            color=color,
+            lw=1.4,
+            label=f"{name} ({nu_l_nu_2kev:.2e})",
+        )
 
     for kev in (0.5, 2.0, 10.0):
         lam = KEV_TO_AA / kev
@@ -145,7 +180,13 @@ Reference: Yang+2020 (alpha_ox corona); Lopez+2024, Asmus+2015 (alpha_IRX).
         xlabel=r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]",
         ylabel=r"$\nu L_\nu$ [erg s$^{-1}$]",
     )
-    ax.legend(frameon=False, fontsize=8, loc="lower right")
+    ax.legend(
+        frameon=False,
+        fontsize=8,
+        loc="lower right",
+        title=r"$\nu L_\nu$ at 2 keV [erg s$^{-1}$]",
+        title_fontsize=8,
+    )
 
     fig.tight_layout()
     fig.savefig("plot_xray_model_family_compare.png", dpi=150, bbox_inches="tight")
@@ -153,7 +194,7 @@ Reference: Yang+2020 (alpha_ox corona); Lopez+2024, Asmus+2015 (alpha_IRX).
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 7.958 seconds)
+   **Total running time of the script:** (0 minutes 14.973 seconds)
 
 
 .. _sphx_glr_download_auto_examples_xray_plot_xray_model_family_compare.py:

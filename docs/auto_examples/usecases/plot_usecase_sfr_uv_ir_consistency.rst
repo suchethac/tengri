@@ -59,8 +59,8 @@ References
 
  .. code-block:: none
 
-    /tengri/examples/usecases/plot_usecase_sfr_uv_ir_consistency.py:127: DefaultFixedParametersWarning: Group 'dust_attenuation' states no 'all_params' disposition, so its remaining 5 parameters were fixed at declared defaults:
-      dust_Rv=3.1, dust_bump_strength=0, dust_delta=0, dust_f_obscuration=0, dust_slope=-0.7
+    /tengri/examples/usecases/plot_usecase_sfr_uv_ir_consistency.py:127: DefaultFixedParametersWarning: Group 'dust_attenuation' states no 'all_params' disposition, so its remaining 12 parameters were fixed at declared defaults:
+      dust_Rv=3.1, dust_bump_gamma=0.035, dust_bump_strength=0, dust_bump_x0=0.2175, dust_c1=14.4, dust_c2=6.52, dust_c3=2.04, dust_c4=0.0519, ... and 4 more
 
     To fit them, pass 'all_params': FREE:
       dust_attenuation={'all_params': FREE, ...}
@@ -68,15 +68,17 @@ References
       dust_attenuation={'all_params': Fixed(DEFAULT), ...}
       model = SEDModel.build(ssp_data=ssp, observation=None, **model_dict)
     /tengri/examples/usecases/plot_usecase_sfr_uv_ir_consistency.py:127: DefaultFixedParametersWarning: Group 'sfh' states no 'all_params' disposition, so its remaining parameter was fixed at declared defaults:
-      sfh_dpl_age_gyr=13.81
+      sfh_dpl_age_frac=1
 
     To fit them, pass 'all_params': FREE:
       sfh={'all_params': FREE, ...}
     To keep them fixed and silence this warning, say so explicitly:
       sfh={'all_params': Fixed(DEFAULT), ...}
       model = SEDModel.build(ssp_data=ssp, observation=None, **model_dict)
-    /tengri/examples/usecases/plot_usecase_sfr_uv_ir_consistency.py:127: DefaultFixedParametersWarning: Group 'dust_attenuation' states no 'all_params' disposition, so its remaining 5 parameters were fixed at declared defaults:
-      dust_Rv=3.1, dust_bump_strength=0, dust_delta=0, dust_f_obscuration=0, dust_slope=-0.7
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.643 Gyr old at redshift 0.01. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.643 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
+    /tengri/examples/usecases/plot_usecase_sfr_uv_ir_consistency.py:127: DefaultFixedParametersWarning: Group 'dust_attenuation' states no 'all_params' disposition, so its remaining 12 parameters were fixed at declared defaults:
+      dust_Rv=3.1, dust_bump_gamma=0.035, dust_bump_strength=0, dust_bump_x0=0.2175, dust_c1=14.4, dust_c2=6.52, dust_c3=2.04, dust_c4=0.0519, ... and 4 more
 
     To fit them, pass 'all_params': FREE:
       dust_attenuation={'all_params': FREE, ...}
@@ -84,15 +86,17 @@ References
       dust_attenuation={'all_params': Fixed(DEFAULT), ...}
       model = SEDModel.build(ssp_data=ssp, observation=None, **model_dict)
     /tengri/examples/usecases/plot_usecase_sfr_uv_ir_consistency.py:127: DefaultFixedParametersWarning: Group 'sfh' states no 'all_params' disposition, so its remaining parameter was fixed at declared defaults:
-      sfh_dpl_age_gyr=13.81
+      sfh_dpl_age_frac=1
 
     To fit them, pass 'all_params': FREE:
       sfh={'all_params': FREE, ...}
     To keep them fixed and silence this warning, say so explicitly:
       sfh={'all_params': Fixed(DEFAULT), ...}
       model = SEDModel.build(ssp_data=ssp, observation=None, **model_dict)
-    /tengri/examples/usecases/plot_usecase_sfr_uv_ir_consistency.py:127: DefaultFixedParametersWarning: Group 'dust_attenuation' states no 'all_params' disposition, so its remaining 5 parameters were fixed at declared defaults:
-      dust_Rv=3.1, dust_bump_strength=0, dust_delta=0, dust_f_obscuration=0, dust_slope=-0.7
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.643 Gyr old at redshift 0.01. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.643 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
+    /tengri/examples/usecases/plot_usecase_sfr_uv_ir_consistency.py:127: DefaultFixedParametersWarning: Group 'dust_attenuation' states no 'all_params' disposition, so its remaining 12 parameters were fixed at declared defaults:
+      dust_Rv=3.1, dust_bump_gamma=0.035, dust_bump_strength=0, dust_bump_x0=0.2175, dust_c1=14.4, dust_c2=6.52, dust_c3=2.04, dust_c4=0.0519, ... and 4 more
 
     To fit them, pass 'all_params': FREE:
       dust_attenuation={'all_params': FREE, ...}
@@ -100,15 +104,17 @@ References
       dust_attenuation={'all_params': Fixed(DEFAULT), ...}
       model = SEDModel.build(ssp_data=ssp, observation=None, **model_dict)
     /tengri/examples/usecases/plot_usecase_sfr_uv_ir_consistency.py:127: DefaultFixedParametersWarning: Group 'sfh' states no 'all_params' disposition, so its remaining parameter was fixed at declared defaults:
-      sfh_dpl_age_gyr=13.81
+      sfh_dpl_age_frac=1
 
     To fit them, pass 'all_params': FREE:
       sfh={'all_params': FREE, ...}
     To keep them fixed and silence this warning, say so explicitly:
       sfh={'all_params': Fixed(DEFAULT), ...}
       model = SEDModel.build(ssp_data=ssp, observation=None, **model_dict)
-    /tengri/examples/usecases/plot_usecase_sfr_uv_ir_consistency.py:127: DefaultFixedParametersWarning: Group 'dust_attenuation' states no 'all_params' disposition, so its remaining 5 parameters were fixed at declared defaults:
-      dust_Rv=3.1, dust_bump_strength=0, dust_delta=0, dust_f_obscuration=0, dust_slope=-0.7
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.643 Gyr old at redshift 0.01. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.643 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
+    /tengri/examples/usecases/plot_usecase_sfr_uv_ir_consistency.py:127: DefaultFixedParametersWarning: Group 'dust_attenuation' states no 'all_params' disposition, so its remaining 12 parameters were fixed at declared defaults:
+      dust_Rv=3.1, dust_bump_gamma=0.035, dust_bump_strength=0, dust_bump_x0=0.2175, dust_c1=14.4, dust_c2=6.52, dust_c3=2.04, dust_c4=0.0519, ... and 4 more
 
     To fit them, pass 'all_params': FREE:
       dust_attenuation={'all_params': FREE, ...}
@@ -116,15 +122,17 @@ References
       dust_attenuation={'all_params': Fixed(DEFAULT), ...}
       model = SEDModel.build(ssp_data=ssp, observation=None, **model_dict)
     /tengri/examples/usecases/plot_usecase_sfr_uv_ir_consistency.py:127: DefaultFixedParametersWarning: Group 'sfh' states no 'all_params' disposition, so its remaining parameter was fixed at declared defaults:
-      sfh_dpl_age_gyr=13.81
+      sfh_dpl_age_frac=1
 
     To fit them, pass 'all_params': FREE:
       sfh={'all_params': FREE, ...}
     To keep them fixed and silence this warning, say so explicitly:
       sfh={'all_params': Fixed(DEFAULT), ...}
       model = SEDModel.build(ssp_data=ssp, observation=None, **model_dict)
-    /tengri/examples/usecases/plot_usecase_sfr_uv_ir_consistency.py:127: DefaultFixedParametersWarning: Group 'dust_attenuation' states no 'all_params' disposition, so its remaining 5 parameters were fixed at declared defaults:
-      dust_Rv=3.1, dust_bump_strength=0, dust_delta=0, dust_f_obscuration=0, dust_slope=-0.7
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.643 Gyr old at redshift 0.01. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.643 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
+    /tengri/examples/usecases/plot_usecase_sfr_uv_ir_consistency.py:127: DefaultFixedParametersWarning: Group 'dust_attenuation' states no 'all_params' disposition, so its remaining 12 parameters were fixed at declared defaults:
+      dust_Rv=3.1, dust_bump_gamma=0.035, dust_bump_strength=0, dust_bump_x0=0.2175, dust_c1=14.4, dust_c2=6.52, dust_c3=2.04, dust_c4=0.0519, ... and 4 more
 
     To fit them, pass 'all_params': FREE:
       dust_attenuation={'all_params': FREE, ...}
@@ -132,15 +140,17 @@ References
       dust_attenuation={'all_params': Fixed(DEFAULT), ...}
       model = SEDModel.build(ssp_data=ssp, observation=None, **model_dict)
     /tengri/examples/usecases/plot_usecase_sfr_uv_ir_consistency.py:127: DefaultFixedParametersWarning: Group 'sfh' states no 'all_params' disposition, so its remaining parameter was fixed at declared defaults:
-      sfh_dpl_age_gyr=13.81
+      sfh_dpl_age_frac=1
 
     To fit them, pass 'all_params': FREE:
       sfh={'all_params': FREE, ...}
     To keep them fixed and silence this warning, say so explicitly:
       sfh={'all_params': Fixed(DEFAULT), ...}
       model = SEDModel.build(ssp_data=ssp, observation=None, **model_dict)
-    /tengri/examples/usecases/plot_usecase_sfr_uv_ir_consistency.py:127: DefaultFixedParametersWarning: Group 'dust_attenuation' states no 'all_params' disposition, so its remaining 5 parameters were fixed at declared defaults:
-      dust_Rv=3.1, dust_bump_strength=0, dust_delta=0, dust_f_obscuration=0, dust_slope=-0.7
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.643 Gyr old at redshift 0.01. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.643 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
+    /tengri/examples/usecases/plot_usecase_sfr_uv_ir_consistency.py:127: DefaultFixedParametersWarning: Group 'dust_attenuation' states no 'all_params' disposition, so its remaining 12 parameters were fixed at declared defaults:
+      dust_Rv=3.1, dust_bump_gamma=0.035, dust_bump_strength=0, dust_bump_x0=0.2175, dust_c1=14.4, dust_c2=6.52, dust_c3=2.04, dust_c4=0.0519, ... and 4 more
 
     To fit them, pass 'all_params': FREE:
       dust_attenuation={'all_params': FREE, ...}
@@ -148,15 +158,17 @@ References
       dust_attenuation={'all_params': Fixed(DEFAULT), ...}
       model = SEDModel.build(ssp_data=ssp, observation=None, **model_dict)
     /tengri/examples/usecases/plot_usecase_sfr_uv_ir_consistency.py:127: DefaultFixedParametersWarning: Group 'sfh' states no 'all_params' disposition, so its remaining parameter was fixed at declared defaults:
-      sfh_dpl_age_gyr=13.81
+      sfh_dpl_age_frac=1
 
     To fit them, pass 'all_params': FREE:
       sfh={'all_params': FREE, ...}
     To keep them fixed and silence this warning, say so explicitly:
       sfh={'all_params': Fixed(DEFAULT), ...}
       model = SEDModel.build(ssp_data=ssp, observation=None, **model_dict)
-    /tengri/examples/usecases/plot_usecase_sfr_uv_ir_consistency.py:127: DefaultFixedParametersWarning: Group 'dust_attenuation' states no 'all_params' disposition, so its remaining 5 parameters were fixed at declared defaults:
-      dust_Rv=3.1, dust_bump_strength=0, dust_delta=0, dust_f_obscuration=0, dust_slope=-0.7
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.643 Gyr old at redshift 0.01. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.643 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
+    /tengri/examples/usecases/plot_usecase_sfr_uv_ir_consistency.py:127: DefaultFixedParametersWarning: Group 'dust_attenuation' states no 'all_params' disposition, so its remaining 12 parameters were fixed at declared defaults:
+      dust_Rv=3.1, dust_bump_gamma=0.035, dust_bump_strength=0, dust_bump_x0=0.2175, dust_c1=14.4, dust_c2=6.52, dust_c3=2.04, dust_c4=0.0519, ... and 4 more
 
     To fit them, pass 'all_params': FREE:
       dust_attenuation={'all_params': FREE, ...}
@@ -164,15 +176,17 @@ References
       dust_attenuation={'all_params': Fixed(DEFAULT), ...}
       model = SEDModel.build(ssp_data=ssp, observation=None, **model_dict)
     /tengri/examples/usecases/plot_usecase_sfr_uv_ir_consistency.py:127: DefaultFixedParametersWarning: Group 'sfh' states no 'all_params' disposition, so its remaining parameter was fixed at declared defaults:
-      sfh_dpl_age_gyr=13.81
+      sfh_dpl_age_frac=1
 
     To fit them, pass 'all_params': FREE:
       sfh={'all_params': FREE, ...}
     To keep them fixed and silence this warning, say so explicitly:
       sfh={'all_params': Fixed(DEFAULT), ...}
       model = SEDModel.build(ssp_data=ssp, observation=None, **model_dict)
-    /tengri/examples/usecases/plot_usecase_sfr_uv_ir_consistency.py:127: DefaultFixedParametersWarning: Group 'dust_attenuation' states no 'all_params' disposition, so its remaining 5 parameters were fixed at declared defaults:
-      dust_Rv=3.1, dust_bump_strength=0, dust_delta=0, dust_f_obscuration=0, dust_slope=-0.7
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.643 Gyr old at redshift 0.01. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.643 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
+    /tengri/examples/usecases/plot_usecase_sfr_uv_ir_consistency.py:127: DefaultFixedParametersWarning: Group 'dust_attenuation' states no 'all_params' disposition, so its remaining 12 parameters were fixed at declared defaults:
+      dust_Rv=3.1, dust_bump_gamma=0.035, dust_bump_strength=0, dust_bump_x0=0.2175, dust_c1=14.4, dust_c2=6.52, dust_c3=2.04, dust_c4=0.0519, ... and 4 more
 
     To fit them, pass 'all_params': FREE:
       dust_attenuation={'all_params': FREE, ...}
@@ -180,15 +194,17 @@ References
       dust_attenuation={'all_params': Fixed(DEFAULT), ...}
       model = SEDModel.build(ssp_data=ssp, observation=None, **model_dict)
     /tengri/examples/usecases/plot_usecase_sfr_uv_ir_consistency.py:127: DefaultFixedParametersWarning: Group 'sfh' states no 'all_params' disposition, so its remaining parameter was fixed at declared defaults:
-      sfh_dpl_age_gyr=13.81
+      sfh_dpl_age_frac=1
 
     To fit them, pass 'all_params': FREE:
       sfh={'all_params': FREE, ...}
     To keep them fixed and silence this warning, say so explicitly:
       sfh={'all_params': Fixed(DEFAULT), ...}
       model = SEDModel.build(ssp_data=ssp, observation=None, **model_dict)
-    /tengri/examples/usecases/plot_usecase_sfr_uv_ir_consistency.py:127: DefaultFixedParametersWarning: Group 'dust_attenuation' states no 'all_params' disposition, so its remaining 5 parameters were fixed at declared defaults:
-      dust_Rv=3.1, dust_bump_strength=0, dust_delta=0, dust_f_obscuration=0, dust_slope=-0.7
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.643 Gyr old at redshift 0.01. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.643 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
+    /tengri/examples/usecases/plot_usecase_sfr_uv_ir_consistency.py:127: DefaultFixedParametersWarning: Group 'dust_attenuation' states no 'all_params' disposition, so its remaining 12 parameters were fixed at declared defaults:
+      dust_Rv=3.1, dust_bump_gamma=0.035, dust_bump_strength=0, dust_bump_x0=0.2175, dust_c1=14.4, dust_c2=6.52, dust_c3=2.04, dust_c4=0.0519, ... and 4 more
 
     To fit them, pass 'all_params': FREE:
       dust_attenuation={'all_params': FREE, ...}
@@ -196,15 +212,17 @@ References
       dust_attenuation={'all_params': Fixed(DEFAULT), ...}
       model = SEDModel.build(ssp_data=ssp, observation=None, **model_dict)
     /tengri/examples/usecases/plot_usecase_sfr_uv_ir_consistency.py:127: DefaultFixedParametersWarning: Group 'sfh' states no 'all_params' disposition, so its remaining parameter was fixed at declared defaults:
-      sfh_dpl_age_gyr=13.81
+      sfh_dpl_age_frac=1
 
     To fit them, pass 'all_params': FREE:
       sfh={'all_params': FREE, ...}
     To keep them fixed and silence this warning, say so explicitly:
       sfh={'all_params': Fixed(DEFAULT), ...}
       model = SEDModel.build(ssp_data=ssp, observation=None, **model_dict)
-    /tengri/examples/usecases/plot_usecase_sfr_uv_ir_consistency.py:127: DefaultFixedParametersWarning: Group 'dust_attenuation' states no 'all_params' disposition, so its remaining 5 parameters were fixed at declared defaults:
-      dust_Rv=3.1, dust_bump_strength=0, dust_delta=0, dust_f_obscuration=0, dust_slope=-0.7
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.643 Gyr old at redshift 0.01. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.643 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
+    /tengri/examples/usecases/plot_usecase_sfr_uv_ir_consistency.py:127: DefaultFixedParametersWarning: Group 'dust_attenuation' states no 'all_params' disposition, so its remaining 12 parameters were fixed at declared defaults:
+      dust_Rv=3.1, dust_bump_gamma=0.035, dust_bump_strength=0, dust_bump_x0=0.2175, dust_c1=14.4, dust_c2=6.52, dust_c3=2.04, dust_c4=0.0519, ... and 4 more
 
     To fit them, pass 'all_params': FREE:
       dust_attenuation={'all_params': FREE, ...}
@@ -212,15 +230,17 @@ References
       dust_attenuation={'all_params': Fixed(DEFAULT), ...}
       model = SEDModel.build(ssp_data=ssp, observation=None, **model_dict)
     /tengri/examples/usecases/plot_usecase_sfr_uv_ir_consistency.py:127: DefaultFixedParametersWarning: Group 'sfh' states no 'all_params' disposition, so its remaining parameter was fixed at declared defaults:
-      sfh_dpl_age_gyr=13.81
+      sfh_dpl_age_frac=1
 
     To fit them, pass 'all_params': FREE:
       sfh={'all_params': FREE, ...}
     To keep them fixed and silence this warning, say so explicitly:
       sfh={'all_params': Fixed(DEFAULT), ...}
       model = SEDModel.build(ssp_data=ssp, observation=None, **model_dict)
-    /tengri/examples/usecases/plot_usecase_sfr_uv_ir_consistency.py:127: DefaultFixedParametersWarning: Group 'dust_attenuation' states no 'all_params' disposition, so its remaining 5 parameters were fixed at declared defaults:
-      dust_Rv=3.1, dust_bump_strength=0, dust_delta=0, dust_f_obscuration=0, dust_slope=-0.7
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.643 Gyr old at redshift 0.01. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.643 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
+    /tengri/examples/usecases/plot_usecase_sfr_uv_ir_consistency.py:127: DefaultFixedParametersWarning: Group 'dust_attenuation' states no 'all_params' disposition, so its remaining 12 parameters were fixed at declared defaults:
+      dust_Rv=3.1, dust_bump_gamma=0.035, dust_bump_strength=0, dust_bump_x0=0.2175, dust_c1=14.4, dust_c2=6.52, dust_c3=2.04, dust_c4=0.0519, ... and 4 more
 
     To fit them, pass 'all_params': FREE:
       dust_attenuation={'all_params': FREE, ...}
@@ -228,15 +248,17 @@ References
       dust_attenuation={'all_params': Fixed(DEFAULT), ...}
       model = SEDModel.build(ssp_data=ssp, observation=None, **model_dict)
     /tengri/examples/usecases/plot_usecase_sfr_uv_ir_consistency.py:127: DefaultFixedParametersWarning: Group 'sfh' states no 'all_params' disposition, so its remaining parameter was fixed at declared defaults:
-      sfh_dpl_age_gyr=13.81
+      sfh_dpl_age_frac=1
 
     To fit them, pass 'all_params': FREE:
       sfh={'all_params': FREE, ...}
     To keep them fixed and silence this warning, say so explicitly:
       sfh={'all_params': Fixed(DEFAULT), ...}
       model = SEDModel.build(ssp_data=ssp, observation=None, **model_dict)
-    /tengri/examples/usecases/plot_usecase_sfr_uv_ir_consistency.py:127: DefaultFixedParametersWarning: Group 'dust_attenuation' states no 'all_params' disposition, so its remaining 5 parameters were fixed at declared defaults:
-      dust_Rv=3.1, dust_bump_strength=0, dust_delta=0, dust_f_obscuration=0, dust_slope=-0.7
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.643 Gyr old at redshift 0.01. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.643 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
+    /tengri/examples/usecases/plot_usecase_sfr_uv_ir_consistency.py:127: DefaultFixedParametersWarning: Group 'dust_attenuation' states no 'all_params' disposition, so its remaining 12 parameters were fixed at declared defaults:
+      dust_Rv=3.1, dust_bump_gamma=0.035, dust_bump_strength=0, dust_bump_x0=0.2175, dust_c1=14.4, dust_c2=6.52, dust_c3=2.04, dust_c4=0.0519, ... and 4 more
 
     To fit them, pass 'all_params': FREE:
       dust_attenuation={'all_params': FREE, ...}
@@ -244,13 +266,15 @@ References
       dust_attenuation={'all_params': Fixed(DEFAULT), ...}
       model = SEDModel.build(ssp_data=ssp, observation=None, **model_dict)
     /tengri/examples/usecases/plot_usecase_sfr_uv_ir_consistency.py:127: DefaultFixedParametersWarning: Group 'sfh' states no 'all_params' disposition, so its remaining parameter was fixed at declared defaults:
-      sfh_dpl_age_gyr=13.81
+      sfh_dpl_age_frac=1
 
     To fit them, pass 'all_params': FREE:
       sfh={'all_params': FREE, ...}
     To keep them fixed and silence this warning, say so explicitly:
       sfh={'all_params': Fixed(DEFAULT), ...}
       model = SEDModel.build(ssp_data=ssp, observation=None, **model_dict)
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.643 Gyr old at redshift 0.01. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.643 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
 
 
 
@@ -388,7 +412,7 @@ References
 
         # Integrated IR luminosity (8–1000 μm)
         # Convert to wavelength in Angstrom for boolean indexing
-        mask_ir = (wave >= 8e3) & (wave <= 1e6)
+        mask_ir = (wave >= 8e4) & (wave <= 1e7)  # 8-1000 um in Angstrom
         if np.any(mask_ir):
             wave_ir = wave[mask_ir]
             sed_ir = sed[mask_ir]
@@ -465,7 +489,7 @@ References
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 2.856 seconds)
+   **Total running time of the script:** (0 minutes 9.274 seconds)
 
 
 .. _sphx_glr_download_auto_examples_usecases_plot_usecase_sfr_uv_ir_consistency.py:

@@ -27,15 +27,15 @@ dust polycyclic aromatic hydrocarbon (PAH) emission peaks at 6.2, 7.7, 8.6,
 (9.7 μm Si–O stretch) and AGN heating suppress PAH and introduce continuum
 growth in AGN-dominated systems. We model three templates: (a) pure starburst
 (no AGN), (b) pure AGN (no star formation), and (c) composite with
-AGN fraction = 0.5. the diagnostic power of mid-IR
-spectroscopy: PAH strength probes star formation rate, while continuum
+AGN fraction = 0.5. Mid-IR spectroscopy is diagnostic: PAH strength probes
+star formation rate, while continuum
 slope and silicate depth reveal AGN heating and dust temperature.
 
 References:
   Smith et al. 2007, ApJ, 656, 770 (PAH feature identification).
   Hao et al. 2007, ApJL, 655, L77 (silicate absorption in AGN).
 
-.. GENERATED FROM PYTHON SOURCE LINES 19-275
+.. GENERATED FROM PYTHON SOURCE LINES 19-217
 
 
 
@@ -49,7 +49,13 @@ References:
 
  .. code-block:: none
 
-    /tengri/src/tengri/parameters/parameters.py:701: RecipeWarning: Composable AGN: every block selector is 'none', the AGN SED will be identically zero. Pick at least a disc block to produce non-trivial output.
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
+    /tengri/src/tengri/parameters/parameters.py:1010: RecipeWarning: Composable AGN: every block selector is 'none', the AGN SED will be identically zero. Pick at least a disc block to produce non-trivial output.
+      validate_block_recipe(
+    /tengri/src/tengri/parameters/parameters.py:1010: RecipeWarning: Composable AGN: the energy ledger does not close on the accretion power: the 'grahsp_sbpl' disc is normalized by its l5100, not by agn_log_lbol. The published log_L_agn_* pieces are each this recipe's own emission, and agn_ledger_closed is 0 (NAMING_CONTRACT 4c, 'Composable runner'). Choose agn_norm='conserving' with a disc and torus that are debited from agn_log_lbol for a closed ledger.
+      validate_block_recipe(
+    /tengri/src/tengri/parameters/parameters.py:1010: RecipeWarning: Composable AGN: the energy ledger does not close on the accretion power: the 'grahsp_sbpl' disc is normalized by its l5100, not by agn_log_lbol. The published log_L_agn_* pieces are each this recipe's own emission, and agn_ledger_closed is 0 (NAMING_CONTRACT 4c, 'Composable runner'). Choose agn_norm='conserving' with a disc and torus that are debited from agn_log_lbol for a closed ledger.
       validate_block_recipe(
 
 
@@ -214,106 +220,48 @@ References:
     # =============================================================================
     fig, ax = plt.subplots(figsize=(7.5, 5.0))
 
-    # Rest-frame wavelength range: focus on mid-IR
-    wave_min, wave_max = 5e3, 3e4  # 5–30 μm in Angstroms
+    WAVE_MIN_UM, WAVE_MAX_UM = 5.0, 30.0
 
-    # Star-forming
-    mask_sf = (wave_sf >= wave_min) & (wave_sf <= wave_max) & (nu_l_nu_sf > 0)
-    ax.loglog(
-        wave_sf[mask_sf],
-        nu_l_nu_sf[mask_sf],
-        color="C2",
-        lw=2.0,
-        label="Star-forming (no AGN)",
-        zorder=3,
-    )
-
-    # Pure AGN
-    mask_agn = (wave_agn >= wave_min) & (wave_agn <= wave_max) & (nu_l_nu_agn > 0)
-    ax.loglog(
-        wave_agn[mask_agn],
-        nu_l_nu_agn[mask_agn],
-        color="C3",
-        lw=2.0,
-        label="Pure AGN (no SF)",
-        zorder=2,
-    )
-
-    # Composite
-    mask_composite = (
-        (wave_composite >= wave_min) & (wave_composite <= wave_max) & (nu_l_nu_composite > 0)
-    )
-    ax.loglog(
-        wave_composite[mask_composite],
-        nu_l_nu_composite[mask_composite],
-        color="C1",
-        lw=2.0,
-        label="Composite (AGN frac = 0.5)",
-        zorder=1,
-    )
-
-    # Mark PAH features (Smith et al. 2007)
-    pah_features = [
-        (6.2, "6.2 μm"),
-        (7.7, "7.7 μm"),
-        (8.6, "8.6 μm"),
-        (11.3, "11.3 μm"),
-        (12.7, "12.7 μm"),
+    spectra = [
+        (wave_sf, nu_l_nu_sf, "C2", 2.0, "Star-forming (no AGN)", 3),
+        (wave_agn, nu_l_nu_agn, "C3", 2.0, "Pure AGN (no SF)", 2),
+        (wave_composite, nu_l_nu_composite, "C1", 2.0, "Composite (AGN fraction 0.5)", 1),
     ]
+    window_values = []
+    for wave_aa, nu_l_nu, color, lw, label, z in spectra:
+        wave_um = wave_aa * 1e-4
+        mask = (wave_um >= WAVE_MIN_UM) & (wave_um <= WAVE_MAX_UM) & (nu_l_nu > 0)
+        window_values.append(nu_l_nu[mask])
+        ax.loglog(wave_um[mask], nu_l_nu[mask], color=color, lw=lw, label=label, zorder=z)
 
-    for pah_um, _label in pah_features:
-        pah_aa = pah_um * 1e4
-        ax.axvline(pah_aa, color="0.5", lw=0.6, ls=":", alpha=0.4)
+    # PAH emission features (Smith et al. 2007) and the silicate band (Hao et al. 2007).
+    for pah_um, label in [(6.2, "6.2"), (7.7, "7.7"), (8.6, "8.6"), (11.3, "11.3"), (12.7, "12.7")]:
+        ax.axvline(pah_um, color="0.5", lw=0.6, ls=":", alpha=0.4)
+        ax.text(
+            pah_um,
+            0.97,
+            label,
+            fontsize=7,
+            color="0.4",
+            ha="center",
+            va="top",
+            transform=ax.get_xaxis_transform(),
+        )
+    ax.axvline(9.7, color="0.4", lw=0.8, ls="--", alpha=0.5, label="Silicate 9.7 μm absorption")
 
-    # Mark silicate absorption (9.7 μm, Hao et al. 2007)
-    silicate_aa = 9.7e4
-    ax.axvline(
-        silicate_aa,
-        color="0.4",
-        lw=0.8,
-        ls="--",
-        alpha=0.5,
-        label="Silicate 9.7 μm absorption",
-    )
-
-    # Annotations for PAH peaks (visible in SF spectrum)
-    ax.text(
-        6.2e4,
-        4e44,
-        "6.2",
-        fontsize=7,
-        color="0.5",
-        ha="center",
-        alpha=0.6,
-    )
-    ax.text(
-        7.7e4,
-        4e44,
-        "7.7",
-        fontsize=7,
-        color="0.5",
-        ha="center",
-        alpha=0.6,
-    )
-    ax.text(
-        11.3e4,
-        3.5e44,
-        "11.3",
-        fontsize=7,
-        color="0.5",
-        ha="center",
-        alpha=0.6,
-    )
-
-    # Styling
+    y_lo = 10.0 ** np.floor(np.log10(min(float(np.min(v)) for v in window_values)))
+    y_hi = 10.0 ** np.ceil(np.log10(max(float(np.max(v)) for v in window_values)))
     ax.set(
-        xlim=(5e3, 3e4),
-        ylim=(1e44, 1e46),
-        xlabel=r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]",
+        xlim=(WAVE_MIN_UM, WAVE_MAX_UM),
+        ylim=(y_lo, y_hi),
+        xlabel=r"Rest-frame wavelength $\lambda$ [$\mu$m]",
         ylabel=r"$\nu L_\nu$ [erg s$^{-1}$]",
     )
+    ax.set_xticks([5, 10, 20, 30])
+    ax.set_xticklabels(["5", "10", "20", "30"])
+    ax.xaxis.set_minor_locator(plt.NullLocator())
 
-    ax.legend(frameon=False, fontsize=9, loc="upper left")
+    ax.legend(frameon=False, fontsize=9, loc="upper right")
 
     fig.tight_layout()
     plt.savefig("plot_mid_ir_pah_features.png", dpi=150, bbox_inches="tight")
@@ -321,7 +269,7 @@ References:
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 8.570 seconds)
+   **Total running time of the script:** (0 minutes 13.697 seconds)
 
 
 .. _sphx_glr_download_auto_examples_dust_emission_plot_mid_ir_pah_features.py:

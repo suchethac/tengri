@@ -113,7 +113,7 @@ from tengri._cache_keys import KeyPolicy, content, exclude, shape
 
 #: Bump whenever the engine-key derivation changes, or an existing row's
 #: MODE changes. See the module docstring for the full rule.
-ENGINE_VERSION = 2  # 2026-09-12: _profile_mass joined the engine key
+ENGINE_VERSION = 4  # 2026-12-14: _per_age_declined (run-time per-age gate flag) excluded
 
 #: Bump whenever the fingerprint derivation changes, or an existing row's
 #: MODE changes.
@@ -133,6 +133,10 @@ ENGINE_POLICY: KeyPolicy = {
     "_jit_sampler": exclude("memo: the already-built engine, not an input to building one"),
     "_lut_bias_checked": exclude(
         "a one-shot advisory flag (#1671); reports on the LUT bias, does not change it"
+    ),
+    "_per_age_declined": exclude(
+        "a run-time per-age gate flag, not structure: the table it gates is keyed by the "
+        "model's own compile_signature(), so the flag itself is not an engine input"
     ),
     # ── Lazy post-construction memo caches (absent until first exercised;
     # a representative Fitter that never ran a MAP/MCMC/native-VI batch path
@@ -179,12 +183,11 @@ ENGINE_POLICY: KeyPolicy = {
         "first run(), so this is a scheduling knob, not a structural one"
     ),
     # ── The model itself: structure lives elsewhere (see module docstring) ──
-    "model": exclude(
-        "SEDModel has no cache_key() for baked() to delegate to; every cache keyed "
-        "by _engine_cache_key() is already namespaced per model object "
-        "(_model_cache_owner.get_or_compile_model(model)), and Fitter.compile_signature() "
-        "additionally pairs model.compile_signature() alongside this key -- re-including it "
-        "here would need a bespoke hook and add no coverage"
+    "_model_store": exclude(
+        "storage backing for the model property, which is not an instance attribute. Its "
+        "structure is the model's own: SEDModel has no cache_key() for baked() to delegate "
+        "to, so the engine key is namespaced per model object (_model_cache_owner) and "
+        "Fitter.compile_signature() pairs model.compile_signature() alongside this key"
     ),
     "_pre_approx_model": exclude(
         "the pre-approx twin, kept only for the #1671 bias advisory in run(); its "
@@ -377,7 +380,11 @@ FINGERPRINT_POLICY: KeyPolicy = {
     "_map_multistart_kernel_cache": exclude(_MEMO_REASON),
     "_native_vi_nonlinear_engine": exclude(_MEMO_REASON),
     "_lut_bias_checked": exclude(_MEMO_REASON),
-    "model": exclude("structure (kept by the model's own compile_signature(), not either ledger)"),
+    "_per_age_declined": exclude(
+        "a run-time per-age gate flag, not data: it decides which model table is built, "
+        "and that table is keyed by the model's own compile_signature()"
+    ),
+    "_model_store": exclude(_STRUCTURE_REASON),
     "_pre_approx_model": exclude(_STRUCTURE_REASON),
     "_data_args": exclude(_STRUCTURE_REASON),
     "_fixed_values": exclude(_STRUCTURE_REASON),

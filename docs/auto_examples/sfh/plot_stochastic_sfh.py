@@ -6,7 +6,7 @@ Generate stochastic star-formation histories using the Fourier-space GP
 correlated field model, governed by a damped-random-walk power spectrum.
 Left panel shows mild burstiness (σ=0.3, τ=300 Myr); right shows strong
 burstiness (σ=1.0, τ=100 Myr). Five realizations appear in each panel,
-with the smooth mean SFH overlaid.
+with the smooth mean SFH overlaid. Curves that leave the top of the panel are clipped.
 """
 
 import os
@@ -57,9 +57,10 @@ for ax, cfg in zip(axes, configs):
         sfr = mean_sfr * jnp.exp(gp - variance / 2.0)
         ax.plot(t_gyr, np.array(sfr), lw=0.8, alpha=0.7)
 
+    ax.set_title(cfg["title"], fontsize=11)
     ax.set_xlabel("Lookback time [Gyr]")
     ax.set_xlim(0, 14)
-    ax.set_ylim(0, None)
+    ax.set_ylim(0, 4.0)
 
 axes[0].set_ylabel("SFR [M$_\\odot$/yr]")
 axes[0].legend(fontsize=10, frameon=False)

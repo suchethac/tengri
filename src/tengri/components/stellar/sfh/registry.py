@@ -110,6 +110,19 @@ _AGE_UNIV_GYR_EXACT = float(age_at_z0_host())
 #: Lower bound of the delayed_bq main age [Gyr]; defined with its family below.
 _DELAYED_BQ_AGE_MAIN_FLOOR_GYR = 0.5
 
+#: Default prior bounds on every SFH family's ``log_total_mass`` [log10 Msun]. The upper
+#: edge was 12.5 until 2026-12-14 (owner: "Raise mass prior"): a mock drawn at 12.23 put
+#: half its posterior within 2 % of that edge, sampled or profiled alike (#3869). 13.0
+#: covers the most massive galaxies and keeps the bounded support mass profiling needs.
+LOG_TOTAL_MASS_PRIOR_RANGE = (7.0, 13.0)
+
+
+def _log_total_mass_prior() -> Uniform:
+    """A fresh default ``log_total_mass`` prior (one definition for every SFH family)."""
+    lo, hi = LOG_TOTAL_MASS_PRIOR_RANGE
+    return Uniform(lo, hi, default=10.0)
+
+
 #: Ceiling of the ``tlast_gyr`` prior [Gyr] (Suess+2022 Table 3), and therefore
 #: the floor of the ``tflex_gyr`` prior on both post-starburst entries: the two
 #: priors must not overlap or their joint support contains ladders whose
@@ -393,7 +406,7 @@ _tsnorm_spec = SFHModelSpec(
             "log10 total stellar mass formed [Msun]",
             _always_true,
             "",
-            Uniform(7.0, 12.5, default=10.0),
+            _log_total_mass_prior(),
         ),
         "sfh_tsnorm_peak_lbt_gyr": ParamDef(
             "Peak lookback time (Gyr)",
@@ -448,7 +461,7 @@ _snorm_spec = SFHModelSpec(
             "log10 total stellar mass formed [Msun]",
             _always_true,
             "",
-            Uniform(7.0, 12.5, default=10.0),
+            _log_total_mass_prior(),
         ),
         "sfh_snorm_peak_lbt_gyr": ParamDef(
             "Peak lookback time (Gyr)",
@@ -495,7 +508,7 @@ _snorm_burst_spec = SFHModelSpec(
             "log10 total stellar mass formed [Msun]",
             _always_true,
             "",
-            Uniform(7.0, 12.5, default=10.0),
+            _log_total_mass_prior(),
         ),
         "sfh_snorm_burst_peak_lbt_gyr": ParamDef(
             "Peak lookback time (Gyr)",
@@ -592,7 +605,7 @@ _tsnorm_burst_spec = SFHModelSpec(
             "log10 total stellar mass formed [Msun]",
             _always_true,
             "",
-            Uniform(7.0, 12.5, default=10.0),
+            _log_total_mass_prior(),
         ),
         "sfh_tsnorm_burst_peak_lbt_gyr": ParamDef(
             "Peak lookback time (Gyr)",
@@ -678,7 +691,7 @@ _norm_spec = SFHModelSpec(
             "log10 total stellar mass formed [Msun]",
             _always_true,
             "",
-            Uniform(7.0, 12.5, default=10.0),
+            _log_total_mass_prior(),
         ),
         "sfh_norm_peak_lbt_gyr": ParamDef(
             "Peak lookback time (Gyr)",
@@ -720,7 +733,7 @@ _lnorm_spec = SFHModelSpec(
             "log10 total stellar mass formed [Msun]",
             _always_true,
             "",
-            Uniform(7.0, 12.5, default=10.0),
+            _log_total_mass_prior(),
         ),
         "sfh_lnorm_peak_gyr": ParamDef(
             "Peak in cosmic time since formation (Gyr)",
@@ -811,7 +824,7 @@ _register(
                 _always_true,
                 "",
                 # Typical galaxy: M_⋆ ~ 10^10 M_⊙.
-                Uniform(7.0, 12.5, default=10.0),
+                _log_total_mass_prior(),
             ),
         },
         settings={},
@@ -891,7 +904,7 @@ _register(
                 "log10 total stellar mass formed [Msun]",
                 _always_true,
                 "",
-                Uniform(7.0, 12.5, default=10.0),
+                _log_total_mass_prior(),
             ),
         },
         settings={},
@@ -924,7 +937,7 @@ _register(
                 "log10 total stellar mass formed [Msun]",
                 _always_true,
                 "",
-                Uniform(7.0, 12.5, default=10.0),
+                _log_total_mass_prior(),
             ),
             "sfh_const_start_gyr": ParamDef(
                 "Lookback to SF onset (Gyr): when did SF start?",
@@ -999,7 +1012,7 @@ _register(
                 "log10 total stellar mass formed [Msun]",
                 _always_true,
                 "",
-                Uniform(7.0, 12.5, default=10.0),
+                _log_total_mass_prior(),
             ),
             "sfh_exp_tau_gyr": ParamDef(
                 "e-folding timescale (Gyr)",
@@ -1069,7 +1082,7 @@ _register(
                 "log10 total stellar mass formed [Msun]",
                 _always_true,
                 "",
-                Uniform(7.0, 12.5, default=10.0),
+                _log_total_mass_prior(),
             ),
             "sfh_dexp_tau_gyr": ParamDef(
                 "Timescale (Gyr)",
@@ -1135,7 +1148,7 @@ _register(
                 "log10 total stellar mass formed [Msun]",
                 _always_true,
                 "",
-                Uniform(7.0, 12.5, default=10.0),
+                _log_total_mass_prior(),
             ),
             "sfh_declining_exp_tau_gyr": ParamDef(
                 "e-folding decline timescale (Gyr): larger τ declines slower",
@@ -1187,7 +1200,7 @@ _register(
                 "log10 total stellar mass formed [Msun]",
                 _always_true,
                 "",
-                Uniform(7.0, 12.5, default=10.0),
+                _log_total_mass_prior(),
             ),
             "sfh_trunc_exp_tau_gyr": ParamDef(
                 "e-folding timescale (Gyr); positive declines in cosmic time "
@@ -1252,7 +1265,7 @@ _register(
                 "log10 total stellar mass formed [Msun]",
                 _always_true,
                 "",
-                Uniform(7.0, 12.5, default=10.0),
+                _log_total_mass_prior(),
             ),
             "sfh_delayed_tau_gyr": ParamDef(
                 "Timescale (Gyr): cosmic-time location of SFR peak",
@@ -1297,7 +1310,7 @@ _register(
                 "log10 total stellar mass formed [Msun] (constant + decline phases)",
                 _always_true,
                 "",
-                Uniform(7.0, 12.5, default=10.0),
+                _log_total_mass_prior(),
             ),
             "sfh_cexp_tau_gyr": ParamDef(
                 "Post-quench e-folding timescale (Gyr)",
@@ -1350,7 +1363,7 @@ _register(
                 "log10 total stellar mass formed [Msun]",
                 _always_true,
                 "",
-                Uniform(7.0, 12.5, default=10.0),
+                _log_total_mass_prior(),
             ),
             "sfh_sfh2exp_tau_main_gyr": ParamDef(
                 "e-folding timescale of main population (Gyr)",
@@ -1426,7 +1439,7 @@ _register(
                 "log10 total stellar mass formed [Msun]",
                 _always_true,
                 "",
-                Uniform(7.0, 12.5, default=10.0),
+                _log_total_mass_prior(),
             ),
             "sfh_delayed_bq_tau_main_gyr": ParamDef(
                 "e-folding timescale of main component (Gyr)",
@@ -1487,7 +1500,7 @@ _register(
                 "log10 total stellar mass formed [Msun]",
                 _always_true,
                 "",
-                Uniform(7.0, 12.5, default=10.0),
+                _log_total_mass_prior(),
             ),
             "sfh_periodic_delta_bursts_gyr": ParamDef(
                 "Spacing between burst onsets (Gyr)",
@@ -1552,7 +1565,7 @@ _register(
                 "log10 total stellar mass formed [Msun]",
                 _always_true,
                 "",
-                Uniform(7.0, 12.5, default=10.0),
+                _log_total_mass_prior(),
             ),
             "sfh_buat08_velocity_km_s": ParamDef(
                 "Rotational velocity (km/s), range [40, 360]",
@@ -1590,7 +1603,7 @@ _register(
                 "log10 total stellar mass formed [Msun]",
                 _always_true,
                 "",
-                Uniform(7.0, 12.5, default=10.0),
+                _log_total_mass_prior(),
             ),
             "sfh_psb_age_gyr": ParamDef(
                 "Galaxy age / lookback to formation (Gyr)",
@@ -1665,7 +1678,7 @@ _register(
                 "log10 total stellar mass formed in window [Msun]",
                 _always_true,
                 "",
-                Uniform(7.0, 12.5, default=10.0),
+                _log_total_mass_prior(),
             ),
             "sfh_top_hat_t_start_gyr": ParamDef(
                 "Older lookback boundary / SF onset (Gyr)",

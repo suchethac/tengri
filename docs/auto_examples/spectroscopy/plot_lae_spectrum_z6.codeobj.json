@@ -942,20 +942,31 @@
    "name": "Artist.set_ylabel"
   }
  ],
+ "d_l_cm": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
+  }
+ ],
  "f_lam_obs": [
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "jaxlib._jax",
-   "module_short": "jaxlib._jax",
-   "name": "ArrayImpl"
-  },
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
+ "f_nu_obs": [
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "jaxlib",
-   "module_short": "jaxlib",
-   "name": "ArrayImpl"
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
   }
  ],
  "fig": [
@@ -972,38 +983,6 @@
    "module": "matplotlib",
    "module_short": "matplotlib",
    "name": "Figure"
-  }
- ],
- "igm_trans": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "jaxlib._jax",
-   "module_short": "jaxlib._jax",
-   "name": "ArrayImpl"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "jaxlib",
-   "module_short": "jaxlib",
-   "name": "ArrayImpl"
-  }
- ],
- "igm_transmission": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "function"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri.igm",
-   "module_short": "tengri",
-   "name": "igm_transmission"
   }
  ],
  "jax.random.PRNGKey": [
@@ -1118,29 +1097,6 @@
    "name": "Parameters.sample"
   }
  ],
- "model.wavelengths": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri.forward.sed_model",
-   "module_short": "tengri.forward.sed_model",
-   "name": "SEDModel.wavelengths"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri.forward",
-   "module_short": "tengri.forward",
-   "name": "SEDModel.wavelengths"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "tengri",
-   "module_short": "tengri",
-   "name": "SEDModel.wavelengths"
-  }
- ],
  "np.asarray": [
   {
    "is_class": false,
@@ -1155,22 +1111,6 @@
    "module": "numpy",
    "module_short": "numpy",
    "name": "asarray"
-  }
- ],
- "np.interp": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "_ArrayFunctionDispatcher"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "interp"
   }
  ],
  "np.linspace": [
@@ -1189,6 +1129,22 @@
    "name": "linspace"
   }
  ],
+ "np.pi": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "pi"
+  }
+ ],
  "os.environ": [
   {
    "is_class": false,
@@ -1205,7 +1161,7 @@
    "name": "environ"
   }
  ],
- "out_rest": [
+ "out": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -1228,27 +1184,27 @@
    "name": "Prediction"
   }
  ],
- "out_rest.rest_sed": [
+ "out.obs_sed": [
   {
    "is_class": false,
    "is_explicit": false,
    "module": "tengri.forward.prediction",
    "module_short": "tengri.forward.prediction",
-   "name": "Prediction.rest_sed"
+   "name": "Prediction.obs_sed"
   },
   {
    "is_class": false,
    "is_explicit": false,
    "module": "tengri.forward",
    "module_short": "tengri.forward",
-   "name": "Prediction.rest_sed"
+   "name": "Prediction.obs_sed"
   },
   {
    "is_class": false,
    "is_explicit": false,
    "module": "tengri",
    "module_short": "tengri",
-   "name": "Prediction.rest_sed"
+   "name": "Prediction.obs_sed"
   }
  ],
  "p": [
@@ -1299,40 +1255,6 @@
    "module": "builtins",
    "module_short": "builtins",
    "name": "float"
-  }
- ],
- "sed_obs": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "jaxlib._jax",
-   "module_short": "jaxlib._jax",
-   "name": "ArrayImpl"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "jaxlib",
-   "module_short": "jaxlib",
-   "name": "ArrayImpl"
-  }
- ],
- "sed_obs_no_igm": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
-  }
- ],
- "sed_rest": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
   }
  ],
  "setup_style": [
@@ -1499,6 +1421,22 @@
    "name": "build"
   }
  ],
+ "tengri.cosmology.luminosity_distance": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "function"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri.cosmology",
+   "module_short": "tengri.cosmology",
+   "name": "luminosity_distance"
+  }
+ ],
  "tengri.load_ssp": [
   {
    "is_class": false,
@@ -1532,24 +1470,6 @@
   }
  ],
  "wave_obs_aa": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
-  }
- ],
- "wave_rest": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "ndarray"
-  }
- ],
- "wave_rest_from_obs": [
   {
    "is_class": false,
    "is_explicit": false,

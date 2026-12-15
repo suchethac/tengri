@@ -42,6 +42,13 @@
    "module": "builtins",
    "module_short": "builtins",
    "name": "float"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "tengri.utils.physics_constants",
+   "module_short": "tengri.utils.physics_constants",
+   "name": "L_SUN"
   }
  ],
  "L_nu": [
@@ -71,7 +78,7 @@
    "name": "ndarray"
   }
  ],
- "WIEN_UM_K": [
+ "WIEN_NU_UM_K": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -778,6 +785,27 @@
    "module": "matplotlib",
    "module_short": "matplotlib",
    "name": "Normalize"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "matplotlib.colors",
+   "module_short": "matplotlib.colors",
+   "name": "Norm"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Norm"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "abc",
+   "module_short": "abc",
+   "name": "ABC"
   },
   {
    "is_class": false,

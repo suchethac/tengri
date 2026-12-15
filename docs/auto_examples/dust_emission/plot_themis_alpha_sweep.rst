@@ -32,10 +32,10 @@ tengri ships the FSPS/DustEM THEMIS templates at the default ``alpha = 2.0``
 and tabulates the ``U^-alpha`` component for ``alpha`` from 1.0 to 3.0 separately
 for each a-C(:H) grain composition (``qhac``), from the CIGALE THEMIS database
 (Jones et al. 2017; Draine & Li 2007, Eq. 23); ``alpha = 2.0`` is the FSPS
-template exactly (``scripts/build_themis_alpha_axis.py``). This sweeps alpha at
+template. This sweeps alpha at
 fixed grain composition and radiation-field minimum.
 
-.. GENERATED FROM PYTHON SOURCE LINES 19-88
+.. GENERATED FROM PYTHON SOURCE LINES 19-86
 
 
 
@@ -85,10 +85,7 @@ fixed grain composition and radiation-field minimum.
             "type": "themis",
             "all_params": tengri.Fixed(tengri.DEFAULT),
             "dust_gamma_dl": 0.1,
-            # ``dust_alpha`` is swept below (#2296: a params-dict key the spec
-            # declared Fixed is refused), so it must be free; [1.0, 3.0] is the
-            # full physical/grid extent (narrower bounds clip silently), and
-            # exactly covers the sweep.
+            # dust_alpha is swept below, so it is declared free. [1.0, 3.0] is the full grid extent.
             "alpha": tengri.Uniform(1.0, 3.0),
         },
         redshift=tengri.Fixed(0.05),
@@ -101,9 +98,10 @@ fixed grain composition and radiation-field minimum.
     fig, ax = plt.subplots(figsize=(7.2, 4.6))
 
     for a, c in zip(alpha_values, colors):
-        out = model.predict({**p0, "dust_alpha": jnp.float64(a)})
-        wave = np.asarray(model.wavelengths)
-        nu_l_nu = C_AA_PER_S / wave * np.asarray(out.rest_sed())
+        # Dust emission alone: the stellar continuum is not part of the THEMIS template.
+        state = model.predict_state({**p0, "dust_alpha": jnp.float64(a)})
+        wave = np.asarray(state.wave)
+        nu_l_nu = C_AA_PER_S / wave * np.asarray(state.derived["sed_dust_ir"])
         lw = 2.6 if a == 2.0 else 1.8
         ax.loglog(
             wave, nu_l_nu, color=c, lw=lw, label=rf"$\alpha={a:.1f}$" + (" (FSPS)" if a == 2.0 else "")
@@ -123,7 +121,7 @@ fixed grain composition and radiation-field minimum.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 8.018 seconds)
+   **Total running time of the script:** (0 minutes 2.899 seconds)
 
 
 .. _sphx_glr_download_auto_examples_dust_emission_plot_themis_alpha_sweep.py:

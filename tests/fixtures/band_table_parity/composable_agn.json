@@ -2,16 +2,16 @@
  "params": {
   "agn_log_lbol": 12.45911003379033
  },
- "platform": "darwin-arm64",
- "repin_note": "Re-captured 2026-11-16 on main 45e59ac86 + #3560 (native-slope table reads, #3541), twice, bit-identical. Against 45e59ac86's golden, matched by leaf path: 6 new native-slope sibling leaves; 0 existing leaves moved, max rel 0 (none); photometry max rel 0; compile signature unchanged.  Re-captured 2026-12-08: the compile signature moved because neb_eline_sigma_kms left the parameter registry and the default eline_sigma_kms is now Fixed(100.0) with prior Uniform(0, 2000); no existing leaf value and no photometry moved (array_equal against the previous golden).  Re-captured 2026-12-09: #3630 keys forward_dtype (float32 compiles a different kernel); signature only, no array or photometry moved.  Re-captured 2026-12-09 on the merge of #3606 with main 9c4aa97b0, twice, bit-identical: the compile signature moved for two reasons, the forward_dtype entry of the key (#3630, already in main's digest) and the line_treatment field of Observation (#3606: the observation's cache key now holds the LineTreatment, default mode off); with the line_treatment entry excluded the digest equals main's golden. No leaf, array, parameter or engagement summary moved (array_equal against main's golden).  Re-captured 2026-12-11: plain callables in the compile signature carry a digest of their code (#3608); signature only, no array or photometry moved.",
- "signature_sha256": "eeba4413325184846a518800da310bf3760bf2caec240986cc007a572a5849a6",
+ "platform": "linux-x86_64",
+ "repin_note": "Re-captured 2026-11-16 on main 45e59ac86 + #3560 (native-slope table reads, #3541), twice, bit-identical. Against 45e59ac86's golden, matched by leaf path: 6 new native-slope sibling leaves; 0 existing leaves moved, max rel 0 (none); photometry max rel 0; compile signature unchanged.  Re-captured 2026-12-08: the compile signature moved because neb_eline_sigma_kms left the parameter registry and the default eline_sigma_kms is now Fixed(100.0) with prior Uniform(0, 2000); no existing leaf value and no photometry moved (array_equal against the previous golden).  Re-captured 2026-12-09: #3630 keys forward_dtype (float32 compiles a different kernel); signature only, no array or photometry moved.  Re-captured 2026-12-09 on the merge of #3606 with main 9c4aa97b0, twice, bit-identical: the compile signature moved for two reasons, the forward_dtype entry of the key (#3630, already in main's digest) and the line_treatment field of Observation (#3606: the observation's cache key now holds the LineTreatment, default mode off); with the line_treatment entry excluded the digest equals main's golden. No leaf, array, parameter or engagement summary moved (array_equal against main's golden).  Re-captured 2026-12-11: plain callables in the compile signature carry a digest of their code (#3608); signature only, no array or photometry moved.  Re-captured 2026-12-13 on Linux (linux-x86_64, jax 0.12.1 from .github/ci-constraints.txt, suchetha-fractal) at main b2efe24bf, by the owner's ruling (\"Just do Linux. No more Mac for now.\"): the capturing platform moved from darwin-arm64, so every digest and the compile signature are the Linux ones; tree paths, dtypes, shapes, the engagement summary and the sampled parameters are unchanged (compared against the darwin golden).",
+ "signature_sha256": "8cc26be273a82c400244e3c7a48a8dd67581fd4fd1deaa87dc915c1dcc12ec7e",
  "summary": "Precompute Engagement Summary\n===========================\n\n\u2022 Energy-balance LUT: DECLINED\n  Reason: no consumer of L_ir (dust emission, radio) and no nebular grid dust channel\n\u2022 Dust band response: DECLINED\n  Reason: no dust emission component configured\n\n\u2022 Emitter term responses:\n  - agn: ENGAGED\n\n\u2022 Observed facts:\n  components: stellar, nebular, dust, agn\n  dust_emission_configured: False\n  free_params: agn_log_lbol\n  igm_fold: declared=auto, resolved=None\n  redshift_fixed: 0.1\n  wave_precomp_enabled: True\n  ztable_enabled: False",
  "tree": [
   {
    "dtype": "float64",
    "kind": "array",
    "path": "/stellar/ssp_phot_lut/ssp_phot",
-   "sha256": "12d30946c6e9ae6a6dd10c9c89349d30bdc8bf4601ead9083fe4b95a852bc76a",
+   "sha256": "442f0f7ac41b3d1fadb23b0d35ce0e0ee7901120313b33f67d31257360f24a08",
    "shape": [
     3,
     25,
@@ -49,7 +49,7 @@
    "dtype": "float64",
    "kind": "array",
    "path": "/stellar/ssp_phot_lut/ssp_subband_phot",
-   "sha256": "ad120f4f516410347d219146ad1b1cb2fefedc41006fa820cf5befed90126ec3",
+   "sha256": "7d352e4a48ad7ddcd09ec81ff0e112d0b257a9ef567f032be07fb3566bb31c63",
    "shape": [
     3,
     25,
@@ -61,7 +61,7 @@
    "dtype": "float64",
    "kind": "array",
    "path": "/stellar/ssp_phot_lut/ssp_subband_waves_rest",
-   "sha256": "fbabea2055c452b6088c0f883fb2deb66fe4340903c69446d2ce0d114bc10e19",
+   "sha256": "997212cf9d80b81ad81f542fd72753ef696c4d3775d8add25e292f0632f849ee",
    "shape": [
     3,
     25,
@@ -73,7 +73,7 @@
    "dtype": "float64",
    "kind": "array",
    "path": "/stellar/ssp_phot_lut/slopes/ssp_phot",
-   "sha256": "fdd384d9aedec17758fee895dce8b5d4273c203aa471ddcba26f58ea087f76e1",
+   "sha256": "5a0fa4b7fd5e7cc0ee4c8c63d3a844bbb584bd094a095a04fdc4a187df5cfe4e",
    "shape": [
     3,
     25,
@@ -111,7 +111,7 @@
    "dtype": "float64",
    "kind": "array",
    "path": "/stellar/ssp_phot_lut/slopes/ssp_subband_phot",
-   "sha256": "0f690d4d337d0c8f2e245d38cfb635d3c2d54b8ce1e33b31510eaca456918fed",
+   "sha256": "2ebac12215b01cd9b2959ac11fe023597efbfed06acd8d700b678ddc306867b6",
    "shape": [
     3,
     25,
@@ -123,7 +123,7 @@
    "dtype": "float64",
    "kind": "array",
    "path": "/stellar/ssp_phot_lut/slopes/ssp_subband_waves_rest",
-   "sha256": "df920c83f9758ea05364f75a17856cfeba9ad4a2a1ab1ac09ad15e0b384ab407",
+   "sha256": "88429353cd7e629492967bbdd7bebbf6515ff3ce52a35020dd3c6853288499c0",
    "shape": [
     3,
     25,
@@ -144,7 +144,7 @@
    "dtype": "float64",
    "kind": "array",
    "path": "/agn/term_band_response/R",
-   "sha256": "ee03b353981e0bc7a87f81ebc95d2e20adc0ec1da09f62b90aa67f72d7fc9831",
+   "sha256": "fb54c684cb370fdb88c3c2f78d4fec1fe0842a1a41e3bb7d842275755094a190",
    "shape": [
     1,
     4,
@@ -174,7 +174,7 @@
    "dtype": "float64",
    "kind": "array",
    "path": "/agn/term_band_response/S_diag",
-   "sha256": "358030e7c702dfe0aa8e2baad479e4510b160cfa2797c1642a1f68d083740142",
+   "sha256": "de9402971d9c53c7fc7621bded90fa5d9b127df80e290f1ee39e75f8e2fe6a65",
    "shape": [
     1,
     4,

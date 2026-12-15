@@ -26,9 +26,7 @@ how line broadening increases with dynamical heating. The Mg b absorption
 feature (~5170 Å) widens progressively, demonstrating the kinematic signature
 of higher-velocity stellar populations.
 
-.. sphx-glr-precomputed-img:
-
-.. GENERATED FROM PYTHON SOURCE LINES 17-109
+.. GENERATED FROM PYTHON SOURCE LINES 11-111
 
 
 
@@ -38,8 +36,19 @@ of higher-velocity stellar populations.
    :class: sphx-glr-single-img
 
 
+.. rst-class:: sphx-glr-script-out
+
+ .. code-block:: none
+
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
 
 
+
+
+
+
+|
 
 .. code-block:: Python
 
@@ -62,9 +71,18 @@ of higher-velocity stellar populations.
     setup_style()
     warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
 
+    C_AA_PER_S = 2.998e18
     ssp = tengri.load_ssp()
 
     WAVE_OBS = jnp.linspace(4800.0, 5500.0, 300)
+
+
+    def spectrum_flux_lambda(pred, wave_obs):
+        """Observed-frame F_lambda [erg/s/cm^2/A] from the prediction's F_nu spectrum."""
+        f_nu = np.asarray(pred.spectrum(wave_obs))
+        return f_nu * C_AA_PER_S / np.asarray(wave_obs) ** 2
+
+
     REDSHIFT = 0.1
 
     obs = tengri.Observation(
@@ -75,9 +93,9 @@ of higher-velocity stellar populations.
     # nested-dict-grammar key of its own -- unlike redshift/met_logzsol it is
     # reachable through neither a top-level ``SEDModel.build(...)`` kwarg nor any
     # group's wildcard, only through the flat ``Parameters`` escape hatch. It is
-    # swept below (#2296: a params-dict key the spec declared Fixed is refused),
-    # so build the spec via ``parse_groups`` as ``.build()`` would internally,
-    # then free it explicitly with ``merge_observation_params`` before
+    # swept below, so it must be free: a params-dict key the spec declared Fixed
+    # is refused. Build the spec via ``parse_groups`` as ``.build()`` would
+    # internally, then free it explicitly with ``merge_observation_params`` before
     # constructing the model. Bounds pad the 50-400 km/s sweep.
     spec = tengri.parse_groups(
         sfh={
@@ -112,8 +130,7 @@ of higher-velocity stellar populations.
     wave_rest = np.linspace(5050.0, 5300.0, 600)
     for sigma in sigma_v_vals:
         params = {**baseline, "sigma_v_kms": jnp.float64(sigma)}
-        spec_out = model.predict_spectrum(params, wave_obs=wave_rest * (1 + REDSHIFT))
-        flux = np.asarray(spec_out)
+        flux = spectrum_flux_lambda(model.predict(params), wave_rest * (1 + REDSHIFT))
 
         cont_mask = (wave_rest >= 5200.0) & (wave_rest <= 5230.0)
         f_cont = np.median(flux[cont_mask])
@@ -135,6 +152,11 @@ of higher-velocity stellar populations.
 
     fig.tight_layout()
     plt.savefig("plot_velocity_dispersion_sweep.png", dpi=150, bbox_inches="tight")
+
+
+.. rst-class:: sphx-glr-timing
+
+   **Total running time of the script:** (0 minutes 2.775 seconds)
 
 
 .. _sphx_glr_download_auto_examples_spectroscopy_plot_velocity_dispersion_sweep.py:

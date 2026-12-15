@@ -3,17 +3,19 @@ UV-IR energy balance: absorbed = re-emitted
 =============================================
 
 The Charlot & Fall 2000 two-component dust model conserves energy:
-every UV photon attenuated by the dust must come back out as IR
+every stellar photon absorbed by the dust must come back out as IR
 re-emission. We sweep ``τ_diff`` from 0 to 2 mag and on each step
-plot two quantities — the **absorbed UV power** ``L_abs(λ<3000 Å)``
-inferred from the difference of (no-dust) minus (with-dust) attenuated
-SEDs, and the **integrated IR luminosity** ``L_IR(8–1000 μm)`` from
-the IR re-emission template (Dale+2014 here).
+plot two quantities: the **absorbed stellar power** ``L_abs``, the
+difference between the no-dust and the attenuated SED integrated over
+all stellar light (λ < 8 μm, so the far-UV, optical and near-IR), and
+the **integrated IR luminosity** ``L_IR(8–1000 μm)`` from the IR
+re-emission template (Dale+2014 here).
 
-The two should be equal up to a small offset from the energy in the
-optical/NIR window that the model treats separately. Deviations from
-the diagonal indicate either model approximations or numerical
-integration error.
+The two agree to a few per cent on the diagonal. Only the UV part of the
+absorbed power would not close the budget, because the optical and
+near-IR light absorbed at large τ_diff is a large share of the energy.
+Deviations from the diagonal indicate either model approximations or
+numerical integration error.
 """
 
 import os
@@ -62,10 +64,10 @@ def _build(tau_diff):
 ref_model = _build(0.0)
 p_ref = dict(ref_model.spec.sample(jax.random.PRNGKey(0)))
 out_ref = ref_model.predict(p_ref)
-wave = np.asarray(ref_model.wavelengths)
+wave = np.asarray(out_ref.wave_rest)
 nu = C_AA_PER_S / wave
 sed_ref = np.asarray(out_ref.rest_sed())
-uv_band = (wave > 912) & (wave < 3000)
+stellar_band = wave < 8e4  # all stellar light; dust emission is negligible below 8 μm
 ir_band = (wave > 8e4) & (wave < 1e7)
 
 
@@ -75,7 +77,7 @@ def _power_in_band(sed, band):
     return float(np.trapezoid(sed[band][order], nu_b[order]))
 
 
-L_uv_ref = _power_in_band(sed_ref, uv_band)
+L_stellar_ref = _power_in_band(sed_ref, stellar_band)
 
 tau_grid = np.linspace(0.0, 2.0, 9)
 L_abs, L_ir = np.empty_like(tau_grid), np.empty_like(tau_grid)
@@ -85,19 +87,22 @@ for i, tau in enumerate(tau_grid):
     p = dict(model.spec.sample(jax.random.PRNGKey(0)))
     out = model.predict(p)
     sed = np.asarray(out.rest_sed())
-    L_abs[i] = L_uv_ref - _power_in_band(sed, uv_band)
+    L_abs[i] = L_stellar_ref - _power_in_band(sed, stellar_band)
     L_ir[i] = _power_in_band(sed, ir_band)
 
+# Axis limits from the data: the diagonal runs from the lower to the upper limit.
+lo = 10 ** np.floor(np.log10(min(L_abs.min(), L_ir.min())))
+hi = 10 ** np.ceil(np.log10(max(L_abs.max(), L_ir.max())))
 fig, ax = plt.subplots(figsize=(6.0, 5.0))
-diag = np.array([1e42, 1e46])
-ax.plot(diag, diag, color="0.55", lw=0.7, ls="--", label=r"$L_{\rm IR} = L_{\rm abs}^{\rm UV}$")
+diag = np.array([lo, hi])
+ax.plot(diag, diag, color="0.55", lw=0.7, ls="--", label=r"$L_{\rm IR} = L_{\rm abs}$")
 sc = ax.scatter(L_abs, L_ir, c=tau_grid, cmap="viridis", s=44, lw=0.4, edgecolor="0.2", zorder=4)
 ax.set(
     xscale="log",
     yscale="log",
-    xlim=(1e42, 1e46),
-    ylim=(1e42, 1e46),
-    xlabel=r"$L_{\rm abs}^{\rm UV(912-3000\,\AA)}$  [erg s$^{-1}$]",
+    xlim=(lo, hi),
+    ylim=(lo, hi),
+    xlabel=r"$L_{\rm abs}^{\rm stellar}$  [erg s$^{-1}$]",
     ylabel=r"$L_{\rm IR}^{(8-1000\,\mu\mathrm{m})}$  [erg s$^{-1}$]",
 )
 ax.legend(frameon=False, fontsize=9, loc="upper left")

@@ -40,6 +40,7 @@ import numpy as np
 from tengri.components.lyc import LYMAN_LIMIT_AA, edge_trapezoid
 from tengri.components.nebular._constants import _C_AA, _H_PLANCK
 from tengri.config.exceptions import ConfigError
+from tengri.utils.blas_threads import single_thread_blas
 from tengri.utils.host_array import host_array
 from tengri.utils.physics_constants import L_SUN as _LSUN
 
@@ -227,36 +228,6 @@ def _store_ionspec_disk(key: tuple, result: dict) -> None:
         )
     except OSError:
         pass
-
-
-class _single_thread_blas:
-    """Context manager forcing single-threaded BLAS / OpenMP.
-
-    The piecewise-power-law fits in :func:`precompute_ionizing_params_table`
-    run reductions that multi-threaded BLAS / OpenMP may order differently
-    from run to run (thread scheduling perturbs the last ULPs of the
-    solution), and those bits then bake into the JAX trace as
-    constants: so different processes produce different HLO modules. Pinning
-    BLAS / OpenMP to one thread for the duration of the fit loop gives
-    bit-identical coefficients across processes and is also slightly faster
-    on small (~10×80) SSP grids where the per-call overhead dominates.
-
-    Falls back to a no-op if ``threadpoolctl`` is unavailable.
-    """
-
-    def __enter__(self):
-        try:
-            from threadpoolctl import threadpool_limits
-
-            self._ctx = threadpool_limits(limits=1)
-        except ImportError:
-            self._ctx = None
-        return self
-
-    def __exit__(self, *exc):
-        if self._ctx is not None:
-            self._ctx.__exit__(*exc)
-        return False
 
 
 # Ionization edges (Angstrom): from cue/constants.py
@@ -1001,7 +972,7 @@ def precompute_ionizing_params_table(
     # reduction is empty only when the axis has no point at or below the Lyman limit; the
     # backend refuses such a grid by name before it gets here (#3417).
     ionizing_mask = wave_np <= HI_LIMIT
-    with _single_thread_blas():
+    with single_thread_blas():
         for im in range(n_met):
             for ia in range(n_age):
                 if not fit_mask[im, ia]:
