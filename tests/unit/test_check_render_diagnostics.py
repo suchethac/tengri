@@ -195,6 +195,53 @@ def test_honest_rhat_passes(tmp_path):
     assert len(failures) == 0
 
 
+def test_unconverged_short_chain_rhat_passes(tmp_path):
+    """A worst R-hat of 2.55 over a short-chain catalog is unconverged, not frozen: passes."""
+    nb = _make_notebook(
+        [
+            _code_cell(
+                "print(conv)",
+                [
+                    _text_output(
+                        "CatalogConvergence(42 converged / 214 unconverged; max R-hat 2.5517)\n"
+                    )
+                ],
+            ),
+        ]
+    )
+    path = tmp_path / "test.ipynb"
+    path.write_text(json.dumps(nb), encoding="utf-8")
+
+    failures, _warnings = check_notebook(path)
+    assert failures == []
+
+
+def test_catalog_rhat_above_catalog_limit_fails(tmp_path):
+    """A catalog maximum above RHAT_CATALOG_MAX fails, so that limit is not unbounded."""
+    nb = _make_notebook(
+        [
+            _code_cell(
+                "print(conv)", [_text_output("CatalogConvergence(0 converged; max R-hat 10.5)\n")]
+            )
+        ]
+    )
+    path = tmp_path / "test.ipynb"
+    path.write_text(json.dumps(nb), encoding="utf-8")
+
+    failures, _warnings = check_notebook(path)
+    assert len(failures) == 1
+
+
+def test_single_fit_rhat_above_two_still_fails(tmp_path):
+    """Outside a catalog line the limit stays 2.0: a single fit printing R-hat 5 fails."""
+    nb = _make_notebook([_code_cell("print(diag)", [_text_output("max R-hat 5.0\n")])])
+    path = tmp_path / "test.ipynb"
+    path.write_text(json.dumps(nb), encoding="utf-8")
+
+    failures, _warnings = check_notebook(path)
+    assert len(failures) == 1
+
+
 def test_nan_in_table_fails(tmp_path):
     """NaN in a parameter summary table row fails."""
     nb = _make_notebook(
@@ -434,7 +481,7 @@ def test_removing_ledger_entry_fails_the_run(tmp_path):
 def test_weakening_rhat_threshold_breaks_synthetic_test(tmp_path):
     """Mutation check: changing R-hat threshold must affect detections."""
     # This test ensures the threshold is actually used
-    # Create a notebook with R-hat = 1e14 (above current 2.0 threshold)
+    # Create a notebook with R-hat = 1e14 (above the RHAT_CATASTROPHIC threshold)
     nb_content = json.dumps(
         _make_notebook(
             [
@@ -446,13 +493,13 @@ def test_weakening_rhat_threshold_breaks_synthetic_test(tmp_path):
         )
     )
 
-    # First, verify it fails with the normal guard (threshold 2.0)
+    # First, verify it fails with the normal guard (threshold RHAT_CATASTROPHIC)
     proc_normal = _run_guard(_make_repo(tmp_path, {"notebooks/test.ipynb": nb_content}))
     assert proc_normal.returncode == 1, proc_normal.stdout
 
     # Now create a modified guard with weakened threshold (>1e20)
     script = (REPO_ROOT / "tools" / "check_render_diagnostics.py").read_text(encoding="utf-8")
-    script = script.replace("value > 2.0", "value > 1e20")
+    script = script.replace("RHAT_CATASTROPHIC = 2.0", "RHAT_CATASTROPHIC = 1e20")
 
     root = tmp_path / "repo2"
     root.mkdir()
