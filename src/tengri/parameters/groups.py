@@ -9927,15 +9927,8 @@ def parameters_to_groups(spec: Parameters) -> dict:
     True
     """
     result = {}
-    # Emit a ``met`` block on the round-trip only when ``met_mode`` is
-    # non-default. Otherwise keep met_* under ``sfh`` for back-compat with the
-    # legacy fixtures that pre-#311 expected.
-    #
-    # The block emitted is ``met`` (#1720), which is the only spelling now:
-    # ``met={'type': ...}``, the parallel of ``sfh={'type': ...}``.
-    use_met_block = getattr(spec, "met_mode", "delta") != "delta" or bool(
-        getattr(spec, "alpha_fe_evolving", False)
-    )
+    # ``met`` is the only group that owns metallicity parameters, including
+    # when the mode is the default delta mode.
     # A monolithic AGN model and the six sub-block selectors are mutually
     # exclusive surfaces: ``_translate_agn`` raises when a non-composable
     # ``agn['type']`` appears next to sub-block keys. So the moment the type is
@@ -9945,7 +9938,7 @@ def parameters_to_groups(spec: Parameters) -> dict:
     partition = _partition_by_group(
         spec.all_params,
         spec.dust_emission is not None,
-        met_group="met" if use_met_block else "sfh",
+        met_group="met",
         agn_flat=agn_flat,
     )
     # A ``parse_groups``-built spec carries ``_group_provenance``; a flat
@@ -10296,6 +10289,8 @@ def _extract_group_type(group_name: str, spec: Parameters) -> str | list[str] | 
         return spec.radio_sfr_mode if getattr(spec, "radio", False) else None
     elif group_name == "radio.agn":
         return spec.radio_agn_model if getattr(spec, "radio", False) else None
+    elif group_name == "met":
+        return getattr(spec, "met_mode", "delta")
     elif group_name == "xray":
         return spec.xray_model if hasattr(spec, "xray_model") else None
     elif group_name == "agn":

@@ -15,12 +15,16 @@ A notebook cell output fails the guard if it contains:
    some parameter(s) have only one unique draw out of hundreds of samples (#1999).
    The fit is unusable.
 
-2. **Catastrophic R-hat values**: Printed R-hat values in the range (2.0, ∞) or
-   non-finite (NaN/Inf) indicate divergent or frozen sampling. The threshold is
-   deliberately high (2.0, not 1.01) to catch only the frozen regime (~1e13–1e14
-   on collapsed fits). Post-#2110, divergent-dead fails at execution time; frozen-dead
-   still renders (tracked as #2112 for per-chain spread detection). Honest comparison
-   arm in nb06 prints R-hat 1.271 which passes. Patterns matched:
+2. **Catastrophic R-hat values**: Printed R-hat values above ``RHAT_CATASTROPHIC``
+   (2.0) or non-finite (NaN/Inf) indicate divergent or frozen sampling. The threshold
+   is deliberately high (2.0, not 1.01) to catch only the frozen regime (~1e13–1e14
+   on collapsed fits). A ``CatalogConvergence(...)`` line prints the *worst* R-hat over
+   a whole catalog, which short timing chains leave near 2.5 over 256 galaxies while
+   honest and unconverged; on those lines the limit is ``RHAT_CATALOG_MAX`` (3.0),
+   still far below the frozen regime (owner ruling 2026-12-16). Post-#2110,
+   divergent-dead fails at execution time; frozen-dead still renders (tracked as #2112
+   for per-chain spread detection). Honest comparison arm in nb06 prints R-hat 1.271
+   which passes. Patterns matched:
    - ``max R̂ = <float>``
    - ``R̂ = <float>`` (also matches ``max split-R̂ = <float>``, measured in quickstart cell 11)
    - ``max R-hat <float>``
@@ -75,6 +79,12 @@ from collections.abc import Sequence
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+
+#: A printed R-hat above this is the frozen regime (~1e13 on collapsed fits), not an
+#: unconverged chain; see the module docstring.
+RHAT_CATASTROPHIC = 2.0
+#: The same limit for the worst R-hat over a catalog (a ``CatalogConvergence(`` line).
+RHAT_CATALOG_MAX = 3.0
 
 # Known bad notebooks cited to specific issues. Ledger entries are bug reports;
 # removing the entry implies fixing the issue. Entries whose files no longer exist
@@ -152,7 +162,7 @@ def _check_dead_fit_warning(text: str) -> bool:
 
 
 def _check_catastrophic_rhat(text: str) -> bool:
-    """Check for R-hat values in catastrophic regime (>2.0 or non-finite).
+    """Check for R-hat values in the catastrophic regime (above the line's limit or non-finite).
 
     Patterns:
     - max R̂ = <float>
@@ -168,16 +178,17 @@ def _check_catastrophic_rhat(text: str) -> bool:
         r"R-hat\s+([\d\.\-eE\+]+)",
     ]
 
-    for pattern in patterns:
-        matches = re.finditer(pattern, text)
-        for match in matches:
-            try:
-                value = float(match.group(1))
-                # Non-finite or > 2.0 is catastrophic
-                if not (-float("inf") < value < float("inf")) or value > 2.0:
+    for line in text.splitlines():
+        limit = RHAT_CATALOG_MAX if "CatalogConvergence(" in line else RHAT_CATASTROPHIC
+        for pattern in patterns:
+            for match in re.finditer(pattern, line):
+                try:
+                    value = float(match.group(1))
+                except (ValueError, IndexError):
+                    continue
+                # Non-finite or above the frozen-regime threshold is catastrophic
+                if not (-float("inf") < value < float("inf")) or value > limit:
                     return True
-            except (ValueError, IndexError):
-                pass
     return False
 
 
@@ -271,7 +282,10 @@ def check_notebook(path: Path) -> tuple[list[str], list[str]]:
 
             # Check for catastrophic R-hat
             if _check_catastrophic_rhat(text):
-                failures.append(f"cell {cell_idx}: R-hat value > 2.0 or non-finite")
+                failures.append(
+                    f"cell {cell_idx}: R-hat value above {RHAT_CATASTROPHIC} "
+                    f"({RHAT_CATALOG_MAX} for a catalog maximum) or non-finite"
+                )
 
             # Check for NaN in tables
             if _check_nan_in_table(text):

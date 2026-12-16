@@ -14,6 +14,7 @@ was already known to be small. The contract pinned here:
 from __future__ import annotations
 
 import jax.numpy as jnp
+import numpy as np
 import pytest
 
 from tengri import Fixed
@@ -21,7 +22,7 @@ from tengri.inference.backends import map_dispatch
 from tengri.inference.fitter import Fitter
 from tests.contract.test_batched_map_lbfgs import _dpl_template
 from tests.contract.test_batched_spectro_loglik import _mock_catalog
-from tests.contract.test_batched_spectrum_forward import _banded
+from tests.contract.test_batched_spectrum_forward import _banded, _template
 
 pytestmark = pytest.mark.contract
 
@@ -42,6 +43,37 @@ def _fitter(template, g):
         approx=None,
         profile_mass=False,
     )
+
+
+@pytest.fixture
+def converging_fit(synthetic_ssp, galaxy, monkeypatch):
+    """Run a mass-only Fitter and check that the real SciPy stop passes the gate."""
+    import scipy.optimize as so
+
+    _, g = galaxy
+    model = _template(synthetic_ssp, g["wave"], _banded(g["wave"]), redshift=Fixed(g["z"]))
+    # Moderate S/N keeps objective round-off below the decrease needed to reach gtol.
+    fitter = _fitter(model, {**g, "sigma": 100 * g["sigma"]})
+    minimize = so.minimize
+    stops = []
+
+    def record(*args, **kwargs):
+        result = minimize(*args, **kwargs)
+        stops.append(result)
+        return result
+
+    monkeypatch.setattr(so, "minimize", record)
+
+    def run():
+        gtol = 1e-3
+        post = fitter.run("map", tol=gtol)
+        stop = stops[0]
+        assert stop.success, f"Gate fixture did not converge in SciPy: {stop.message}"
+        max_grad = np.max(np.abs(stop.jac))
+        assert max_grad < gtol, f"Gate fixture stopped at max |grad|={max_grad}, gtol={gtol}"
+        return fitter, post, stop
+
+    return run
 
 
 @pytest.fixture
@@ -75,9 +107,8 @@ def _patch_scipy_result(monkeypatch, *, success=None, shift=None):
     monkeypatch.setattr(so, "minimize", wrapped)
 
 
-def test_converged_fit_does_not_call_the_certificate(galaxy, certify_calls):
-    template, g = galaxy
-    post = _fitter(template, g).run("map", tol=1e-3)
+def test_converged_fit_does_not_call_the_certificate(converging_fit, certify_calls):
+    _, post, _ = converging_fit()
     assert post.diagnostics["map_converged"] is True
     assert post.diagnostics["map_decrement"] is None
     assert certify_calls == []

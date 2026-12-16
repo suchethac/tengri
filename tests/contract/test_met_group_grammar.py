@@ -178,9 +178,11 @@ def test_the_round_trip_emits_met_and_survives_reparsing():
     assert _parse(**groups).met_mode == "ramp"
 
 
-def test_a_default_metallicity_emits_no_met_block():
-    """Never force ``met={}`` onto a round trip that did not ask for it."""
-    assert "met" not in _parse(sfh={"type": "dpl"}).to_groups()
+def test_default_metallicity_parameters_emit_their_typed_group():
+    """Metallicity parameters always return under a typed ``met`` group."""
+    groups = _parse(sfh={"type": "dpl"}).to_groups()
+    assert groups["met"]["type"] == "delta"
+    assert "logzsol" in groups["met"]
 
 
 def test_the_menu_teaches_the_met_form():

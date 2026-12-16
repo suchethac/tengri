@@ -211,7 +211,7 @@ def test_xray_total_sums_three_components() -> None:
     from tengri.components.xray.xray import xray_agn_corona
 
     wave = jnp.logspace(np.log10(0.1), np.log10(124.0), 2000)
-    L_2500 = 1e44 / (5.15 * 1.199e15)  # Hopkins+2007 BC_2500 → erg/s/Hz
+    L_2500 = 1e44 / (5.15 * 1.199e15)  # Shen+2008 BC (3000 A value) at 2500 A → erg/s/Hz
 
     # Match xray_total's internal kwargs exactly: xray_xrb at its own default
     # cutoff, and xray_hotgas(..., gamma=1.0, E_cut=1.0).

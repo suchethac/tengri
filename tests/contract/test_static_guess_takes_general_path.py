@@ -144,8 +144,8 @@ ALLOWLIST: dict[str, str] = {
         "because the observed axis shifts as (1+z), so both ends bound the whole range."
     ),
     "forward/sed_model.py::SEDModel.predict_line_fluxes": (
-        "traced min_deltas skips only the eager line-matching loud check; the structural match "
-        "is static and the eager call on the same model runs the check"
+        "traced target wavelengths, or a traced catalog with no static copy, skip only the "
+        "line-distance check; with a static catalog the check also runs under jit (#3642)"
     ),
     "forward/sed_model.py::redshift_is_runtime": "unknown distribution -> runtime (#2858)",
     "forward/sed_model.py::_redshift_ends": (
@@ -189,6 +189,10 @@ ALLOWLIST: dict[str, str] = {
         "gated to an exactly-zero correction); only a concrete non-positive sigma_v keeps the "
         "unbroadened projection (#3436)"
     ),
+    "observation/observation.py::Observation._resolve_observed_grid_conserving": (
+        "traced model grid under resample='auto' with only a reference redshift -> raises "
+        "ParameterError naming conserving=; the explicit modes do not read the grid (#3701)"
+    ),
     "observation/spectroscopy.py::Spectroscopy.resolve_conserving": (
         "traced grid -> resample mode resolved on the configured grid (see gap below)"
     ),
@@ -198,6 +202,10 @@ ALLOWLIST: dict[str, str] = {
         "concrete keys -> fixed-width blocks of the same steps (#3853)"
     ),
     "observation/spectroscopy.py::_is_traced": "predicate: tracer -> True",
+    "observation/spectroscopy.py::static_redshift": (
+        "traced z under resample='auto' -> raises ParameterError naming resample_z_ref; the "
+        "explicit modes do not read the redshift (#3701)"
+    ),
     "observation/spectrum.py::_is_concrete_nonpositive": (
         "tracer -> False: not known to be zero, so the general (non-skipping) path runs"
     ),

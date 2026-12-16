@@ -33,7 +33,7 @@ gracefully defaults to zero AGN contribution.
 References
 ----------
 .. [1] Lusso & Risaliti 2016, ApJ, 819, 154
-.. [2] Hopkins et al. 2007, ApJ, 654, 731
+.. [2] Shen et al. 2008, ApJ, 680, 169 (the 3000 A bolometric correction, 5.15, applied at 2500 A)
 """
 
 from __future__ import annotations
@@ -86,7 +86,7 @@ class AGNXRayCoronaSEDComponent(SEDModelComponent):
     **JIT-compatible**: yes.
     **Optional inputs**: anchors the α_ox corona to L_2500 via the chain
     ``L_2500_intrinsic`` (actual disc L_ν(2500 Å), any disc) → ``L_2500_30deg``
-    (SKIRTOR) → ``L_agn_bol`` with a Hopkins+2007 BC fallback. Returns zero
+    (SKIRTOR) → ``L_agn_bol`` with a Shen+2008 BC fallback. Returns zero
     X-ray if no AGN luminosity is published.
 
     The corona is evaluated at the Yang+2020 30° reference inclination
@@ -200,7 +200,7 @@ class AGNXRayCoronaSEDComponent(SEDModelComponent):
         #    L_ν(2500 Å), published for *every* disc type (qsogen, richards2006,
         #    …), so the α_ox corona is anchored to the real disc luminosity.
         # 2. ``L_2500_30deg``; SKIRTOR's 30° reference value.
-        # 3. ``log_L_agn_bol`` → L_2500 via the Hopkins+2007 BC_2500 as a last
+        # 3. ``log_L_agn_bol`` → L_2500 via the Shen+2008 BC_2500 (3000 A value) as a last
         #    resort (only when no disc L_2500 is published).
         # Reading only ``L_2500_30deg`` (SKIRTOR-only) made this ~1.6× too bright
         # for non-SKIRTOR discs, since the BC fallback over-estimates L_2500.
