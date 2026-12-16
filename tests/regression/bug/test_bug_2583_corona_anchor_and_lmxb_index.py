@@ -135,7 +135,7 @@ class TestCoronaAnchorAtReferenceEnergy:
         )
         # Recompute L_2keV the same way as the function
         _NU_2500 = 1.199e15
-        _BC_2500 = 5.15
+        _BC_2500 = 5.15  # Shen+2008 3000 A value, applied at 2500 A
         l_2500 = l_agn_bol / (_BC_2500 * _NU_2500)
         alpha_ox = -1.4
         l_2kev = l_2500 * 10.0 ** (alpha_ox / 0.3838)
