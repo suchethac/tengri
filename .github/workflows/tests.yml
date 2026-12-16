@@ -1242,7 +1242,7 @@ jobs:
       # Every test module in EVERY tier must still import. `check_test_paths_covered`
       # proves a tree is named by some job; it cannot see whether the files in it
       # collect. Those are independent failures, and the second one is invisible
-      # in the tiers the gate deselects: `-m 'not crossval and not slow'` never
+      # in the tiers the gate deselects: `-m 'not crossval and not slow and not vi'` never
       # imports them, so a crossval class that died of an ImportError sat green
       # for months and took the [N II] doublet check down with it (#1728/#1752).
       # `-m ''` clears the deselection, so this walks crossval, slow and benchmark
@@ -1283,7 +1283,7 @@ jobs:
       # deterministic and runs in the ordinary parallel sweep. Prefer that shape
       # for any new guard here: measure compiled cost, not wall clock, whenever
       # the question is "does this path do less work".
-      - run: pytest tests/ -q --no-header -m 'benchmark and not slow and not crossval and not population_fit' -n 0
+      - run: pytest tests/ -q --no-header -m 'benchmark and not slow and not crossval and not population_fit and not vi' -n 0
 
   test:
     # One job per shard the scope owes, named `test (<shard>)`. The matrix is
@@ -2178,7 +2178,7 @@ jobs:
           restore-keys: |
             tengri-jax-${{ matrix.suite }}-${{ matrix.part && format('{0}', matrix.part) || 'all' }}-${{ hashFiles('pyproject.toml') }}-
             tengri-jax-${{ matrix.suite }}-${{ matrix.part && format('{0}', matrix.part) || 'all' }}-
-      # `-m 'not crossval'` overrides the default addopts selector, which
+      # `-m 'not crossval and not vi'` overrides the default addopts selector, which
       # deselects the `slow` marker that conftest auto-applies to exactly these
       # two trees — without it this job would collect everything and run nothing.
       # `-n 0` keeps the tier serial: the default addopts now request `-n auto`,
@@ -2191,18 +2191,18 @@ jobs:
       #
       # The `matrix.paths` entry covers @pytest.mark.slow tests living outside
       # tests/inference and tests/integration: those five trees are not auto-marked
-      # slow by path, so `-m slow` (not `-m 'not crossval'`) selects only the
+      # slow by path, so `-m 'slow and not vi'` (not `-m 'not crossval and not vi'`) selects only the
       # individually-decorated tests.
       #
       # Run under python -X faulthandler so seg faults print stack traces instead
       # of silent kills at interpreter teardown (the 139 exit code from slow leg 2).
       - run: |
           if [ -n "${{ matrix.of }}" ]; then
-            python -X faulthandler -m pytest $(python tools/ci_split_paths.py --root tests/inference --part ${{ matrix.part }} --of ${{ matrix.of }} --join --durations tools/ci_inference_durations.json) -v --ignore=tests/crossval -m 'not crossval and not population_fit and not weekly' -n 0 --timeout=600 --timeout-method=signal --durations=30
+            python -X faulthandler -m pytest $(python tools/ci_split_paths.py --root tests/inference --part ${{ matrix.part }} --of ${{ matrix.of }} --join --durations tools/ci_inference_durations.json) -v --ignore=tests/crossval -m 'not crossval and not population_fit and not vi and not weekly' -n 0 --timeout=600 --timeout-method=signal --durations=30
           elif [ -n "${{ matrix.paths }}" ]; then
-            python -X faulthandler -m pytest ${{ matrix.paths }} -q -m 'slow and not population_fit and not weekly' -n 0 ${{ matrix.ignore }}
+            python -X faulthandler -m pytest ${{ matrix.paths }} -q -m 'slow and not population_fit and not vi and not weekly' -n 0 ${{ matrix.ignore }}
           else
-            python -X faulthandler -m pytest tests/${{ matrix.suite }} -q --ignore=tests/crossval -m 'not crossval and not population_fit and not weekly' -n 0 --durations=30
+            python -X faulthandler -m pytest tests/${{ matrix.suite }} -q --ignore=tests/crossval -m 'not crossval and not population_fit and not vi and not weekly' -n 0 --durations=30
           fi
         timeout-minutes: ${{ matrix.timeout }}
       # Marker-scoped, not tree-scoped: `slow` outside tests/inference and
@@ -2223,7 +2223,7 @@ jobs:
       # only to avoid redundant execution. The condition keeps working if the
       # split is ever removed.
       - if: ${{ !cancelled() && matrix.suite == 'inference' && (matrix.part == null || matrix.part == 1) }}
-        run: python -X faulthandler -m pytest tests/contract -q -m 'slow and not crossval and not population_fit and not weekly' -n 0 --durations=30
+        run: python -X faulthandler -m pytest tests/contract -q -m 'slow and not crossval and not population_fit and not vi and not weekly' -n 0 --durations=30
         timeout-minutes: 30
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: always() && steps.jax_cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
@@ -2234,7 +2234,7 @@ jobs:
   # Cross-validation against FSPS / CIGALE / bagpipes / AGNfitter / Synthesizer.
   #
   # This tree was in NO job at all — every suite above passes
-  # `--ignore=tests/crossval` or `-m 'not crossval'` — and it rotted accordingly:
+  # `--ignore=tests/crossval` or `-m 'not crossval and not vi'` — and it rotted accordingly:
   # measured on 2026-08-13 at 217 failures and 19 errors out of ~1,210, almost
   # all of it tests that had stopped importing their own subjects after
   # renames. Nothing was ever red, because nothing ever ran (#1728).
@@ -2351,7 +2351,7 @@ jobs:
           status=0
           while IFS= read -r f; do
             b=$(basename "$f" .py)
-            pytest "$f" -q --no-header -m 'crossval and not oom' -n 0 -rfE \
+            pytest "$f" -q --no-header -m 'crossval and not oom and not vi' -n 0 -rfE \
               --junit-xml="crossval-results/${b}.xml" || rc=$?
             rc=${rc:-0}
             # 0 = green, 5 = nothing selected in this file (all deselected):
@@ -2377,7 +2377,7 @@ jobs:
           # killed file) or a glob edit that drops files fails here — the loop
           # cannot silently shrink coverage. (Job failure on red tests comes
           # from the pytest exit codes in the loop; this guards coverage only.)
-          expected=$(pytest tests/crossval --collect-only -q -m 'crossval and not oom' | grep -c '::')
+          expected=$(pytest tests/crossval --collect-only -q -m 'crossval and not oom and not vi' | grep -c '::')
           ran=0
           nfiles=$(ls -1 tests/crossval/test_*.py | wc -l)
           nxml=$(ls -1 crossval-results/*.xml 2>/dev/null | wc -l)

@@ -40,6 +40,7 @@ pytestmark = [
     # ~11 minutes on a 7 GB VM. The NIFTy/JIT CG-inversion fixtures are
     # intrinsically dense. Run manually on a large-memory machine (#1728).
     pytest.mark.oom,
+    pytest.mark.vi,
 ]
 
 jft = pytest.importorskip("nifty8.re", reason="nifty8.re not installed")

@@ -16,7 +16,7 @@ from jax.flatten_util import ravel_pytree
 
 from tengri.inference.backends.vi.native import _physical_draws
 
-pytestmark = pytest.mark.contract
+pytestmark = [pytest.mark.contract, pytest.mark.vi]
 
 
 class _StubFitter:

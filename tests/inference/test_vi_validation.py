@@ -11,7 +11,7 @@ import warnings
 
 import pytest
 
-pytestmark = pytest.mark.contract
+pytestmark = [pytest.mark.contract, pytest.mark.vi]
 
 
 def test_n_samples_zero_raises() -> None:

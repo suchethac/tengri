@@ -40,7 +40,9 @@ function. CI enforces this via `tools/check_test_markers.py`.
 | `contract` | Public-API surface check, deprecation alias still resolves, kernel registry round-trip. One file per surface, **not** per symbol. | The surface being protected. |
 
 The existing markers `slow` and `benchmark` remain unchanged and are
-orthogonal to the taxonomy above.
+orthogonal to the taxonomy above. The `vi` marker identifies tests that fit or
+sample with variational inference; it is excluded from every automated run until
+after publication (owner, 2026-12-16), and is run by hand with `-m vi`.
 
 ## Anti-patterns — REJECT AT REVIEW
 
