@@ -2979,14 +2979,17 @@ def _warn_silently_fixed_parameters(
         subject = "parameter" if n_params == 1 else f"{n_params} parameters"
         verb = "was" if n_params == 1 else "were"
 
+        # Repeat the user's own type so the advice can be copied as written: a dict
+        # without 'type' is refused for neb, dust_emission, xray and agb_dust.
+        type_part = f"'type': {group_dict['type']!r}, " if "type" in group_dict else ""
         message = (
             f"Group {group!r} states no 'all_params' disposition, so its remaining "
             f"{subject} {verb} fixed at declared defaults:\n"
             f"  {', '.join(formatted_params)}\n\n"
             f"To fit them, pass 'all_params': FREE:\n"
-            f"  {group}={{'all_params': FREE, ...}}\n"
+            f"  {group}={{{type_part}'all_params': FREE, ...}}\n"
             f"To keep them fixed and silence this warning, say so explicitly:\n"
-            f"  {group}={{'all_params': Fixed(DEFAULT), ...}}"
+            f"  {group}={{{type_part}'all_params': Fixed(DEFAULT), ...}}"
         )
 
         warnings.warn(

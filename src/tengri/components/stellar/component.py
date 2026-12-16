@@ -3287,7 +3287,7 @@ class StellarSEDComponent:
                 "once, before any parameter value is known. Use the exact path "
                 "(approx=None, the default) instead -- approx='auto' already "
                 "resolves to it for this model. Fix agb_dust_weight (e.g. "
-                "agb_dust={'weight': Fixed(1.0)}) to use a precompute LUT."
+                "agb_dust={'type': 'fsps_shell', 'weight': Fixed(1.0)}) to use a precompute LUT."
             )
 
         # Static ionizing-bin count from the concrete build-time SSP grid, so
