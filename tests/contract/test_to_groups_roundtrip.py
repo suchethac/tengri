@@ -249,10 +249,8 @@ class TestToGroupsWildcardCollapse:
     def test_to_groups_omits_wildcard_expanded_params(self):
         """When 'all_params': FREE was used, those params should NOT appear explicitly (#1796).
 
-        However, met_* params are implicitly Fixed (no met block), creating a mix of
-        wildcard_free and wildcard_fixed provenances that prevents full wildcard
-        collapsing. This is the correct behavior: the roundtrip shows that met_*
-        are Fixed while sfh_* are Free.
+        Metallicities have their own group, so the SFH wildcard can collapse
+        independently while the metallicity group's fixed parameters are explicit.
         """
         original = parse_groups(
             sfh={"type": "dpl", "all_params": FREE},
@@ -261,18 +259,12 @@ class TestToGroupsWildcardCollapse:
         result = original.to_groups()
 
         sfh_dict = result["sfh"]
-        # When there's no met block, met_* params are implicitly Fixed. This creates
-        # a mix of wildcard provenances (sfh_* are wildcard_free, met_* are
-        # wildcard_fixed), so the roundtrip can't collapse into a single wildcard.
-        # The explicit listing correctly shows met_* as Fixed.
+        met_dict = result["met"]
         assert "type" in sfh_dict
-        # 'all_params' is NOT present because of the mixed wildcard types
-        assert "all_params" not in sfh_dict
-        # met_* params are listed explicitly showing they're Fixed
-        assert "logzsol" in sfh_dict  # met_logzsol → short form 'logzsol'
-        assert sfh_dict["logzsol"].is_fixed
-        # sfh_* params are also listed explicitly (no wildcard collapse possible)
-        assert "alpha" in sfh_dict  # sfh_dpl_alpha → short form 'alpha'
+        assert sfh_dict["all_params"] is FREE
+        assert "alpha" not in sfh_dict
+        assert met_dict["type"] == "delta"
+        assert met_dict["all_params"].is_fixed
 
     def test_to_groups_preserves_user_overrides(self):
         """Explicit per-param overrides are preserved in the output dict."""
@@ -302,10 +294,7 @@ class TestToGroupsWildcardCollapse:
         result = original.to_groups()
 
         sfh_dict = result["sfh"]
-        # DPL params should be explicit
-        # met_logzsol and met_alpha_fe stay in the sfh group when
-        # met_mode == "delta" (default) — only specs that opt into a
-        # non-delta chemical-evolution mode (#311) emit a stellar block.
+        # DPL and metallicity parameters are emitted under their owning groups.
         # The formation anchor (#514) is held as a fraction of age(z) (#2748):
         # the spec carries ``age_frac`` alone, and its absolute ``age_gyr`` twin
         # is only present when the user names it.
@@ -313,9 +302,11 @@ class TestToGroupsWildcardCollapse:
         # ``logzsol_scatter`` is withheld while undeclared: an emitted default
         # would be read back as a declared scatter and change the metallicity
         # read, so the round-trip would not reproduce the original model.
-        met_keys = {"logzsol", "alpha_fe"}
-        expected_keys = {"type"} | dpl_keys | met_keys
+        expected_keys = {"type"} | dpl_keys
         assert set(sfh_dict.keys()) == expected_keys
+        met_dict = result["met"]
+        assert met_dict["type"] == "delta"
+        assert {"logzsol", "alpha_fe"} <= set(met_dict)
 
     def test_declared_scatter_still_round_trips(self):
         """A scatter the user declares is emitted, so the reparse keeps the declaration."""
@@ -323,8 +314,8 @@ class TestToGroupsWildcardCollapse:
             sfh={"type": "dpl", "logzsol_scatter": Fixed(0.2)},
             redshift=Fixed(0.1),
         )
-        sfh_dict = original.to_groups()["sfh"]
-        assert "logzsol_scatter" in sfh_dict
+        met_dict = original.to_groups()["met"]
+        assert "logzsol_scatter" in met_dict
 
 
 class TestToGroupsFlatBuilt:

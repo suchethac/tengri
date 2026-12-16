@@ -1547,7 +1547,10 @@ class Observation:
             fluxes.append(f)
         return jnp.array(fluxes)
 
-    def _resolve_observed_grid_conserving(self, wavelength, wave_rest, z, resample_z_ref) -> bool:
+    @staticmethod
+    def _resolve_observed_grid_conserving(
+        spectroscopy: Spectroscopy, wavelength, wave_rest, z, resample_z_ref
+    ) -> bool:
         """Decide ``resample`` for :meth:`observe_spectrum` from a concrete reference (#3701).
 
         With ``resample_z_ref`` the rest grid of the decision is ``wavelength / (1 +
@@ -1555,7 +1558,6 @@ class Observation:
         grid to read and raises under ``"auto"``. Without it the decision is made
         at ``z``, which :func:`static_redshift` refuses to read when traced.
         """
-        spectroscopy = self.spectroscopy
         if resample_z_ref is None:
             return spectroscopy.resolve_conserving(
                 wave_rest, static_redshift(z, spectroscopy.resample)
@@ -1652,7 +1654,7 @@ class Observation:
         wave_obs = self.spectroscopy.wave_obs
         if conserving is None:
             conserving = self._resolve_observed_grid_conserving(
-                sed_result.wavelength, wave_rest, z, resample_z_ref
+                self.spectroscopy, sed_result.wavelength, wave_rest, z, resample_z_ref
             )
         sigma_lib_kms = resolve_sigma_lib_kms(
             wave_obs, z, self.spectroscopy.sigma_lib_kms, sigma_lib_curve
@@ -1707,6 +1709,8 @@ class Observation:
         from tengri.observation.spectrum import resolve_sigma_lib_kms
 
         spectroscopy = self.spectroscopy
+        if spectroscopy is None:
+            raise ValueError("No spectroscopy configured in this Observation.")
         wo = wave_obs if wave_obs is not None else spectroscopy.wave_obs
         sigma_lib_flat = (
             lsf_sigma_lib_kms if lsf_sigma_lib_kms is not None else spectroscopy.sigma_lib_kms

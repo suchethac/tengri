@@ -8759,7 +8759,13 @@ class SEDModel:
         in place of ``predict_state`` when this holds, and the likelihood builder
         (``inference/_prediction.py``) applies the same rule to skip the full forward.
         A photometry-only attachment tabulates no lines and returns False.
+
+        A model with a shock returns False too: the grid tabulates the photoionized
+        lines only, and the shock's lines enter the catalog the forward publishes
+        (#3924), so reading the grid alone would drop them.
         """
+        if getattr(self, "_uses_shock", False):
+            return False
         grid = getattr(self, "_nebular_grid_table", None)
         return grid is not None and grid.wavelengths.shape[0] > 0
 
@@ -8845,15 +8851,9 @@ class SEDModel:
         -----
         **JIT-compatible**: no, delegates to nebular backend.
 
-        **Shock component limitation**: When a model includes both
-        an active shock component and a photoionized backend (Cue/CloudyGrid),
-        the shock's discrete line luminosities are **not** published to the
-        returned catalog. MAPPINGS V bakes shock lines into the continuum SED
-        only (``sed_shock``), which is invisible to this catalog-reading surface.
-        The shock will constrain only through continuum (broadband/spectrum), with
-        zero gradient from line-flux channels. Use :meth:`measure_line_fluxes`
-        (pipeline-style flux extraction from the spectrum) to measure shock lines
-        self-consistently with the stellar continuum.
+        **Shock lines**: a model with a shock component (``shock={...}``) adds the
+        MAPPINGS V shock lines to the catalog, behind the dust component's
+        ``shock_screen``, so shock parameters reach line fluxes and their gradients.
 
         Observed flux is calculated from luminosity via:
 
@@ -8870,31 +8870,6 @@ class SEDModel:
                 "No nebular backend with line prediction configured. Cannot compute line fluxes. "
                 "Build with neb={'type': 'cue', 'all_params': Fixed(DEFAULT)} to get them."
             )
-
-        # Warn if shock component is active with photoionized backend (#927): shock
-        # lines are baked into the continuum SED, not published to the discrete
-        # catalog that predict_line_fluxes reads, so shock parameters get zero
-        # gradient from line-flux fitting.
-        if self._uses_shock:
-            from tengri.components.nebular.cloudy_grid import CloudyGridBackend
-            from tengri.components.nebular.cue import CueBackend
-
-            is_photoionized = isinstance(backend, CueBackend | CloudyGridBackend)
-            if is_photoionized:
-                from tengri.config.exceptions import ShockPhotoionizedMixedWarning
-
-                warnings.warn(
-                    "Shock component present with photoionized nebular backend "
-                    "(Cue/CloudyGrid). Shock's discrete line emission is **not** "
-                    "included in predict_line_fluxes output; shock lines are baked "
-                    "into the continuum SED (sed_shock) only. Shock parameters "
-                    "(shock_frac, shock_log_lhalpha, etc.) will have zero gradient "
-                    "from line-flux fitting. "
-                    "Remedy: use measure_line_fluxes() (pipeline-style extraction), "
-                    "fit shock through continuum only, or use BakedIn backend.",
-                    ShockPhotoionizedMixedWarning,
-                    stacklevel=2,
-                )
 
         # Read the discrete line catalog published by
         # NebularSEDComponent. The orchestrator's nebular adapter calls
@@ -9144,41 +9119,34 @@ class SEDModel:
                 all_waves = jnp.asarray(state.derived["line_waves"])
 
         if target_wavelengths is not None:
-            target_wavelengths = jnp.asarray(target_wavelengths)
-            deltas = jnp.abs(all_waves[None, :] - target_wavelengths[:, None])
-            indices = jnp.argmin(deltas, axis=1)
-            min_deltas = deltas[jnp.arange(target_wavelengths.shape[0]), indices]
-            # Tolerance check: if a target has no nearby line in the catalog,
-            # argmin silently returns whatever is closest. Catch that here so
-            # callers don't accidentally read wrong-line fluxes (e.g. asking
-            # for vacuum 5008.24 when the catalog is in air at 5006.84 is
-            # within 1.4 Aa and OK; asking for a missing 6300 [OI] line could
-            # match Halpha 264 Aa away). ``tolerance_aa=None`` disables.
-            # The guard needs concrete values; under a jitted loss
-            # (NUTS/HMC) ``min_deltas`` is a Tracer, so skip it there;
-            # line matching is structural (static catalog × static
-            # targets), and any eager call on the same model (mock
-            # generation, prediction, the first Fitter setup) runs the
-            # loud check for the identical matching.
-            if tolerance_aa is not None and not isinstance(min_deltas, jax.core.Tracer):
-                import numpy as _np
-
-                bad = _np.asarray(min_deltas) > float(tolerance_aa)
-                if bad.any():
-                    tw = _np.asarray(target_wavelengths)
-                    mw = _np.asarray(all_waves[indices])
-                    md = _np.asarray(min_deltas)
+            # Checked on the static catalog when there is one, so a miss raises under jit too.
+            candidates = all_waves if catalog_np is None else catalog_np
+            traced = any(
+                isinstance(x, jax.core.Tracer)
+                for x in jax.tree.leaves((target_wavelengths, candidates))
+            )
+            if tolerance_aa is not None and not traced:
+                targets_np, waves_np = np.asarray(target_wavelengths), np.asarray(candidates)
+                offsets = np.abs(waves_np[None, :] - targets_np[:, None])
+                nearest = np.argmin(offsets, axis=1)
+                offset = offsets.min(axis=1)
+                bad = np.flatnonzero(offset > float(tolerance_aa))
+                if bad.size:
                     misses = "\n".join(
-                        f"  target={tw[i]:.3f} Aa  closest={mw[i]:.3f} Aa  delta={md[i]:.3f} Aa"
-                        for i in _np.where(bad)[0]
+                        f"  target={targets_np[i]:.3f} Aa  closest={waves_np[nearest[i]]:.3f} Aa  "
+                        f"delta={offset[i]:.3f} Aa"
+                        for i in bad
                     )
                     raise ValueError(
-                        f"predict_line_fluxes: {int(bad.sum())} target line(s) "
+                        f"predict_line_fluxes: {bad.size} target line(s) "
                         f"have no match within tolerance_aa={tolerance_aa} Aa.\n"
                         f"{misses}\n"
                         f"Pass tolerance_aa=None to disable, or pick a backend "
                         f"that publishes the missing line(s)."
                     )
+            target_wavelengths = jnp.asarray(target_wavelengths)
+            deltas = jnp.abs(all_waves[None, :] - target_wavelengths[:, None])
+            indices = jnp.argmin(deltas, axis=1)
             selected_lums = None if all_lums is None else all_lums[..., indices]
             selected_log_lums = None if log_all_lums is None else log_all_lums[..., indices]
             selected_waves = all_waves[indices]
@@ -9571,56 +9539,20 @@ class SEDModel:
         **JIT-compatible**: no, delegates to the nebular backend via
         :meth:`predict_state`.
         """
-        # Diagnose the fast-nebular case FIRST (#1665). The grid path skips the
-        # discrete line-catalog publish, so a Cue model would otherwise fall
-        # through to the backend message below and be told to "use Cue" -- advice
-        # the user has already taken, naming a cause that is not theirs.
-        from tengri.utils.scale import pow10
-
-        if state is None:
-            state = self.predict_state(params, fixed_values=fixed_values)
-        if "line_waves" not in state.derived or "log_line_lums" not in state.derived:
-            raise ValueError(
-                "Configured nebular backend did not publish a discrete line "
-                "catalog ('line_waves'/'log_line_lums'). Use Cue or CloudyGrid; "
-                "BakedIn bakes lines into the SSP and cannot report ratios."
-            )
-        all_waves = jnp.asarray(state.derived["line_waves"])
-        # Dust-reddened catalog when a dust component published one (#1867).
-        # This surface used to read the INTRINSIC catalog while the data it is
-        # fitted against (observed Balmer decrements, BPT positions) are
-        # reddened, so a line-ratio fit compared two different things. The
-        # comment here said "same fix as predict_line_fluxes"; that method's
-        # unit hygiene was copied across and its reddening was not.
-        #
-        # Reading the published key rather than calling
-        # ``_attenuate_line_catalog`` keeps this on the same screen as the
-        # ``balmer_decrement`` / ``bpt_nii`` properties, which is the agreement
-        # #1867 exists to establish.
-        #
-        # Reads the log10 catalog throughout (#1206): a strong optical line is
-        # ~1e40 erg/s, ``inf`` in float32, and a ratio of two such ``inf``
-        # values is ``nan`` even though the ratio itself is O(1) -- the same
-        # class of overflow ``predict_line_fluxes`` had.
-        _log_atten = state.derived.get("log_line_lums_attenuated")
-        log_all_lums = jnp.asarray(
-            _log_atten if _log_atten is not None else state.derived["log_line_lums"]
+        targets = np.concatenate(
+            [
+                np.asarray(line_ratio_data.numerator_waves),
+                np.asarray(line_ratio_data.denominator_waves),
+            ]
         )
-        dl_cm = self._get_dl_cm(params, fixed_values=fixed_values)
-        # ``line_lums`` are erg/s (DerivedKey contract), same fix as
-        # ``predict_line_fluxes``. The scale cancels in every ratio, so
-        # this is unit hygiene, not a behavior change.
-        log10_scale = -log10_four_pi_dl2(dl_cm)
-
-        def _match(targets):
-            targets = jnp.asarray(targets)
-            deltas = jnp.abs(all_waves[None, :] - targets[:, None])
-            idx = jnp.argmin(deltas, axis=1)
-            return pow10(log_all_lums[idx] + log10_scale)
-
-        num_flux = _match(line_ratio_data.numerator_waves)
-        den_flux = _match(line_ratio_data.denominator_waves)
-        return line_ratio_data.model_ratio(num_flux, den_flux)
+        fluxes = self.predict_line_fluxes(
+            params,
+            target_wavelengths=targets,
+            state=state,
+            fixed_values=fixed_values,
+        )
+        n_ratios = line_ratio_data.n_ratios
+        return line_ratio_data.model_ratio(fluxes[:n_ratios], fluxes[n_ratios:])
 
     def predict_spectral_indices(
         self,
@@ -9800,7 +9732,8 @@ class SEDModel:
             "corrects is parameter-dependent, but the table is built once, before any "
             "parameter value is known. Use the exact path instead (approx=None, the "
             "default; approx='auto' already resolves to it for this model), or fix the "
-            "weight (agb_dust={'weight': Fixed(1.0)}) to use a precompute table."
+            "weight (agb_dust={'type': 'fsps_shell', 'weight': Fixed(1.0)}) to use a "
+            "precompute table."
         )
 
     def _index_window_precomp(self, index_defs):

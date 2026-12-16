@@ -332,6 +332,9 @@ _CANONICAL_UNITS: dict[str, str] = {
     # luminosities are ~1e40-1e43 erg/s and the linear array is already ``inf``
     # in float32 (#1534/#1837).
     "log_line_lums_attenuated": "dex",
+    # The shock and photoionized parts of ``log_line_lums`` (#3924).
+    "log_shock_line_lums": "dex",
+    "log_line_lums_nebular": "dex",
     # Nebular, photometry LUT (only non-BakedIn backends
     # publish, when ``approx=WavePrecomp()`` is set).
     "nebular_phot_lnu_precomp": "erg/s/Hz",

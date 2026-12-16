@@ -954,6 +954,10 @@ class ForwardModel:
         """The wrapped SED's recorded refusal of one slot, or ``None``."""
         return self._inner_sed_for_delegation().band_table_decline(name, slot)
 
+    def _resample_z_ref(self) -> float:
+        """Redshift at which the wrapped SED decides ``resample="auto"`` (#3701)."""
+        return self._inner_sed_for_delegation()._resample_z_ref()
+
     def _has_modern_approx(self) -> bool:
         """Whether the wrapped SED carries a build-time ``approx=`` LUT."""
         inner = self._inner_sed_for_delegation()
@@ -1107,7 +1111,7 @@ class ForwardModel:
             new_inner,
             sub.galaxies,
             shared=sub.shared,
-            priors=sub.priors,
+            priors=sub.priors or None,
             data_type=sub.data_type,
         )
         return dataclasses.replace(pop, sed=new_sub)

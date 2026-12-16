@@ -152,6 +152,18 @@ def test_posterior_spectra_auto_decides_at_the_model_reference(synthetic_ssp, re
     )
 
 
+def test_posterior_spectra_of_a_forward_model_equal_the_wrapped_sed(synthetic_ssp):
+    """A posterior fitted through ``ForwardModel`` decides at the wrapped SED's reference."""
+    from tengri import ForwardModel, Uniform
+
+    wave_obs = jnp.arange(5000.0, 7000.0, 20.0)
+    model = _spectra_model(synthetic_ssp, Uniform(0.2, 0.4), wave_obs)
+    forward = ForwardModel.build(sed=model, observation=model.observation)
+    wrapped = np.asarray(_posterior(forward).spectra())
+    assert np.all(np.isfinite(wrapped)) and wrapped.max() > 0.0
+    np.testing.assert_allclose(wrapped, np.asarray(_posterior(model).spectra()), rtol=1e-12)
+
+
 def _traced_grid_observation():
     return Observation(
         spectroscopy=Spectroscopy(wave_obs=jnp.arange(5000.0, 6000.0, 20.0), resample="auto")

@@ -30,6 +30,43 @@ _MAP_INIT_STEPS = 1000
 #: start can land in a poor basin; keep-best over this many seeds all chains.
 _MAP_INIT_RESTARTS = 8
 
+_NIFTY_DRAW_METHODS = ("jit", "blackjax", "nifty", "linear")
+#: ``posterior_method`` values each VI runner serves. ``"linear"`` is the older spelling of
+#: ``"nifty"`` on the full NIFTy path; ``"nonlinear"`` is a geoVI-curved draw, which only the
+#: fast NIFTy runner and the native runner implement.
+POSTERIOR_METHODS = {
+    "run_nifty_vi": _NIFTY_DRAW_METHODS,
+    "run_nifty_fast_vi": ("jit", "nonlinear", "blackjax", "nifty"),
+    "run_native_vi": ("jit", "nonlinear", "blackjax"),
+    "Fitter._draw_posterior_samples": _NIFTY_DRAW_METHODS,
+}
+
+
+def check_posterior_method(posterior_method: Any, runner: str) -> None:
+    """Refuse a ``posterior_method`` the runner does not serve.
+
+    Parameters
+    ----------
+    posterior_method : Any
+        The value the caller passed.
+    runner : str
+        Key of :data:`POSTERIOR_METHODS`: the runner or dispatcher about to draw.
+
+    Raises
+    ------
+    ParameterError
+        If ``posterior_method`` is not one of the runner's values; the message lists them.
+    """
+    valid = POSTERIOR_METHODS[runner]
+    if posterior_method not in valid:
+        from tengri.config.exceptions import ParameterError
+
+        raise ParameterError(
+            f"posterior_method={posterior_method!r} is not valid for {runner}. "
+            f"Valid values: {list(valid)}."
+        )
+
+
 # Bound the cache so a long session iterating over many fitters does not
 # accumulate compiled vmaps unboundedly. LRU-evict on insert.
 _VMAP_TO_PHYSICAL_CACHE: OrderedDict = OrderedDict()
