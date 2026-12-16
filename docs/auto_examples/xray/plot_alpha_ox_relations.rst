@@ -40,7 +40,7 @@ References
 - Just et al. 2007, ApJ 665, 1004.
 - Lusso & Risaliti 2016, ApJ 819, 154.
 
-.. GENERATED FROM PYTHON SOURCE LINES 27-136
+.. GENERATED FROM PYTHON SOURCE LINES 25-133
 
 
 
@@ -163,6 +163,11 @@ References
 
     fig.tight_layout()
     plt.savefig("plot_alpha_ox_relations.png", dpi=150, bbox_inches="tight")
+
+
+.. rst-class:: sphx-glr-timing
+
+   **Total running time of the script:** (0 minutes 2.829 seconds)
 
 
 .. _sphx_glr_download_auto_examples_xray_plot_alpha_ox_relations.py:
