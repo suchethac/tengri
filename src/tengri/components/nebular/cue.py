@@ -2675,6 +2675,8 @@ class CueBackend(NebularBackendDefaults):
         neb_fdust_frac: float = DEFAULT_NEB_FDUST_FRAC,
         line_sigma_kms: float = 0.0,
         template_data: Any | None = None,
+        *,
+        _fixed_line_cells=None,
         **neb_params,
     ) -> jnp.ndarray:
         """Predict total nebular emission on an arbitrary wavelength grid.
@@ -2765,7 +2767,9 @@ class CueBackend(NebularBackendDefaults):
 
         # Add emission lines via the shared renderer: Gaussians of the
         # lines' velocity widths integrated over the grid cells (a width of 0 is a delta).
-        neb_sed = cont_lsun + render_nebular_lines(line_wav, line_lum, ssp_wave, line_sigma_kms)
+        neb_sed = cont_lsun + render_nebular_lines(
+            line_wav, line_lum, ssp_wave, line_sigma_kms, _fixed_cells=_fixed_line_cells
+        )
 
         # Convert from internal Lsun/Hz to erg/s/Hz
         return neb_sed * _LSUN_ERG

@@ -202,14 +202,9 @@ _FAST_NEBULAR_UNSAFE_PROPERTIES = frozenset(
 def _nebular_continuum_consumers(chain):
     """Components that read ``sed_nebular``, excluding the nebular component itself.
 
-    **The single expression that decides whether the fast nebular grid may serve
-    photometry.** Serving photometry from the per-Q_H grid requires zeroing
-    ``sed_nebular``, so it is available only when nothing downstream reads the
-    continuum. A dust component that takes the nebular from the grid does not
-    count as a continuum consumer and is excluded before this; one that cannot
-    (no stellar energy-balance LUT: a free attenuation-curve shape, WG00, a free
-    redshift with a redshift-reading law) sets ``must_materialize_sed`` and the
-    grid serves line fluxes only.
+    The band grid can serve if there are no full SED consumers. With a stellar
+    energy-balance LUT, the dust can take the bands from the grid even if it
+    reads the exact nebular SED for heating.
 
     Extracted so that the code which *acts* on it
     (:meth:`SEDModel.enable_fast_nebular`) and the code which *advises about it*
@@ -9378,36 +9373,35 @@ class SEDModel(_ModelRuntime):
         )
         eb_lut = self._energy_balance_lut(chain0)
         with_dust = dust is not None and eb_lut is not None
+        exact_nebular_energy_balance = (
+            with_dust and getattr(self._nebular_backend, "ionizing_combine", None) == "composite"
+        )
+        tabulate_heating = with_dust and not exact_nebular_energy_balance
         table = precompute_nebular_grid(
             self,
             target_wavelengths,
             n_grid=n_grid,
             ranges=ranges,
-            dust_component=dust if with_dust else None,
-            eb_tau_grids=(eb_lut.tau_bc_grid, eb_lut.tau_diff_grid) if with_dust else None,
+            dust_component=dust if tabulate_heating else None,
+            eb_tau_grids=(eb_lut.tau_bc_grid, eb_lut.tau_diff_grid) if tabulate_heating else None,
             n_subbands=self._approx.get("n_subbands"),
         )
+        if exact_nebular_energy_balance and table.serves_dust_bands:
+            from tengri.components.nebular._shared import _fixed_line_cells
+
+            table = dataclasses.replace(
+                table,
+                _heating_line_cells=_fixed_line_cells(
+                    self._rest_wavelength,
+                    table.sed_line_waves,
+                    table.line_sigma_kms,
+                    table.line_delta_v_kms,
+                ),
+            )
         self._nebular_grid_table = table
-        # Swap the grid-carrying nebular component into the pristine chain (exact,
-        # no grid) so ``apply`` takes the fast branch. compile_signature() now
-        # differs (the _nebular_grid_table row, invalidated below), so the next
-        # predict_* builds a fresh kernel over this chain, no stale reuse.
-        chain = chain0
-        # Whether the grid may also serve the photometry channel. It may only
-        # when nothing downstream reads the continuum, because serving
-        # photometry from the grid requires zeroing ``sed_nebular``, and the
-        # dust energy balance reads it to size the absorbed budget. Asked of
-        # the chain rather than assumed, so registering a new consumer is a
-        # one-line ``inputs()`` declaration and nothing here goes stale.
-        #
-        # The census sees the component contract, and only that. A reader that
-        # takes ``sed_nebular`` off ``state.derived`` without declaring an
-        # input is invisible to it, ``state_to_sed_components`` does exactly
-        # that, so ``sed_components()`` on a dust-free Cue model still reports
-        # a zero nebular continuum (#1673).
-        # Dust that takes the nebular from the grid is flagged inside the helper
-        # before the census, so it does not count as a consumer.
-        self._cached_component_chain = self._chain_with_nebular_grid(chain, table)
+        self._cached_component_chain = self._chain_with_nebular_grid(
+            chain0, table, exact_nebular_energy_balance=exact_nebular_energy_balance
+        )
         # _nebular_grid_table is structural (#2163): a fast-nebular model is a
         # different compiled graph. Invalidate the memoized signature so the
         # next compile_signature() call sees it.
@@ -12486,9 +12480,8 @@ class SEDModel(_ModelRuntime):
 
         Holds exactly when the stellar energy-balance LUT exists for ``chain``:
         two-component or single-screen dust, ``WavePrecomp`` on, shape-fixed
-        attenuation, and IR emission or an ``L_ir`` consumer. The grid's
-        absorbed-energy channel is tabulated on that LUT's optical-depth grids,
-        so the two exist together.
+        attenuation, with an IR consumer or grid-served dust bands. Tabulated
+        nebular heating, when used, shares that LUT's optical-depth nodes.
         """
         return self._energy_balance_lut(chain) is not None
 
@@ -12509,10 +12502,9 @@ class SEDModel(_ModelRuntime):
     def nebular_grid_can_serve_photometry(self) -> bool:
         """Whether the per-Q_H nebular grid can serve this model's photometry.
 
-        Serving photometry from the grid zeroes ``sed_nebular``, so it requires
-        that nothing read the continuum: no component, and no spectrum projected by
-        the observation. A dust component reads it, unless it can take the nebular
-        from the grid instead; then it does not count.
+        A spectrum or another full SED consumer disallows grid photometry. With
+        a stellar energy-balance LUT, dust can take the nebular bands from the
+        grid even when it reads the exact nebular SED for heating.
 
         Returns
         -------
@@ -12541,22 +12533,8 @@ class SEDModel(_ModelRuntime):
         ]
         return not remaining
 
-    def _chain_with_nebular_grid(self, chain, table):
-        """``chain`` with the nebular grid attached and the dust flagged to read it.
-
-        The dust component is flagged (``nebular_from_grid``) and its tau grids are set
-        BEFORE the continuum census, but only when no other component consumes the
-        continuum, so the census sees a dust component that does not read ``sed_nebular``
-        and ``must_materialize_sed`` follows from it. Both happen here so the flag and
-        the census cannot drift between call sites.
-
-        A projected spectrum reads the continuum too
-        (:meth:`_observation_reads_nebular_continuum`), so it materializes the nebular
-        SED and leaves the dust unflagged, like any other consumer.
-
-        The grid's band photometry follows the evaluation redshift (fixed, free or
-        runtime), so no redshift condition applies.
-        """
+    def _chain_with_nebular_grid(self, chain, table, *, exact_nebular_energy_balance=False):
+        """Attach the grid without replacing the bands of full SED consumers."""
         from tengri.components.dust.component import DustAttenuationSEDComponent
         from tengri.components.dust.two_component import DustSEDComponent
         from tengri.components.nebular.component import NebularSEDComponent
@@ -12565,61 +12543,79 @@ class SEDModel(_ModelRuntime):
         dust_types = (DustSEDComponent, DustAttenuationSEDComponent)
         chain = list(chain)
         spectrum_reads = self._observation_reads_nebular_continuum()
+        grid_serves_dust = (
+            table.serves_dust_bands if exact_nebular_energy_balance else table.serves_dust
+        )
+        hybrid = False
         if (
             not spectrum_reads
-            and table.serves_dust
+            and grid_serves_dust
             and self._dust_can_take_nebular_from_grid(chain)
         ):
-            eb_lut = self._energy_balance_lut(chain)
-            dust_c = next((c for c in chain if isinstance(c, dust_types)), None)
-            for name_table, name_lut, grid_lut in (
-                ("eb_tau_a_grid", "tau_bc_grid", eb_lut.tau_bc_grid),
-                ("eb_tau_b_grid", "tau_diff_grid", eb_lut.tau_diff_grid),
-            ):
-                grid_tab = getattr(table, name_table)
-                if grid_tab is None or not jnp.array_equal(grid_tab, grid_lut):
+            tau_grids = None
+            if not exact_nebular_energy_balance:
+                eb_lut = self._energy_balance_lut(chain)
+                dust_c = next((c for c in chain if isinstance(c, dust_types)), None)
+                for name_table, name_lut, grid_lut in (
+                    ("eb_tau_a_grid", "tau_bc_grid", eb_lut.tau_bc_grid),
+                    ("eb_tau_b_grid", "tau_diff_grid", eb_lut.tau_diff_grid),
+                ):
+                    grid_tab = getattr(table, name_table)
+                    if grid_tab is None or not jnp.array_equal(grid_tab, grid_lut):
+                        raise RuntimeError(
+                            f"Nebular grid {name_table} does not match the stellar "
+                            f"energy-balance LUT {name_lut}: shapes "
+                            f"{None if grid_tab is None else jnp.shape(grid_tab)} vs "
+                            f"{jnp.shape(grid_lut)}."
+                        )
+                if bool(table.lyc_in_energy_balance) != (_lyc_cutoff_for(dust_c) is None):
+                    table_lyc = bool(table.lyc_in_energy_balance)
+                    dust_lyc = _lyc_cutoff_for(dust_c) is None
                     raise RuntimeError(
-                        f"Nebular grid {name_table} does not match the stellar "
-                        f"energy-balance LUT {name_lut}: shapes "
-                        f"{None if grid_tab is None else jnp.shape(grid_tab)} vs "
-                        f"{jnp.shape(grid_lut)}."
+                        f"nebular grid table was built with lyc_in_energy_balance={table_lyc} "
+                        f"but the dust component has lyc_in_energy_balance={dust_lyc}; "
+                        f"rebuild the table with enable_fast_nebular()"
                     )
-            if bool(table.lyc_in_energy_balance) != (_lyc_cutoff_for(dust_c) is None):
-                table_lyc = bool(table.lyc_in_energy_balance)
-                dust_lyc = _lyc_cutoff_for(dust_c) is None
-                raise RuntimeError(
-                    f"nebular grid table was built with lyc_in_energy_balance={table_lyc} "
-                    f"but the dust component has lyc_in_energy_balance={dust_lyc}; "
-                    f"rebuild the table with enable_fast_nebular()"
+                tau_grids = (
+                    tuple(float(x) for x in np.asarray(table.eb_tau_a_grid)),
+                    tuple(float(x) for x in np.asarray(table.eb_tau_b_grid)),
                 )
-            # Build flagged chain with both fields set
             flagged = [
                 dataclasses.replace(
                     c,
                     nebular_from_grid=True,
-                    nebular_eb_tau_grids=(
-                        tuple(float(x) for x in np.asarray(table.eb_tau_a_grid)),
-                        tuple(float(x) for x in np.asarray(table.eb_tau_b_grid)),
-                    ),
+                    nebular_eb_tau_grids=tau_grids,
+                    exact_nebular_energy_balance=exact_nebular_energy_balance,
                 )
                 if isinstance(c, dust_types)
                 else c
                 for c in chain
             ]
-            # Check if any other component consumes the continuum
-            sed_consumers = _nebular_continuum_consumers(flagged)
-            # If another component consumes continuum, nebular will materialize it
-            # and not publish grid keys, so use unflagged chain instead
+            sed_consumers = [
+                c
+                for c in _nebular_continuum_consumers(flagged)
+                if not (exact_nebular_energy_balance and isinstance(c, dust_types))
+            ]
             if sed_consumers:
-                chain = list(chain)
                 sed_consumers = _nebular_continuum_consumers(chain)
             else:
                 chain = flagged
+                hybrid = exact_nebular_energy_balance
         else:
             sed_consumers = _nebular_continuum_consumers(chain)
+        if hybrid:
+            self.record_decline(
+                "nebular",
+                "energy_balance",
+                "exact for composite Cue: heating follows the evaluated ionizing spectrum, "
+                "not the build-time spectrum (a constant-SFR stand-in for tabulated histories)",
+            )
         return [
             dataclasses.replace(
-                c, grid_table=table, must_materialize_sed=bool(sed_consumers) or spectrum_reads
+                c,
+                grid_table=table,
+                must_materialize_sed=bool(sed_consumers) or spectrum_reads,
+                exact_nebular_energy_balance=hybrid,
             )
             if isinstance(c, NebularSEDComponent)
             else c
@@ -12632,10 +12628,9 @@ class SEDModel(_ModelRuntime):
         The grid is built by ``approx=FeaturePrecomp()`` on a Q_H-linear backend
         (:meth:`_resolve_feature_precomp`). It serves the dust's nebular only when no
         other component reads the continuum, no spectrum is projected, and no free
-        nebular parameter is baked at its build value: the same conditions
-        :meth:`nebular_grid_can_serve_photometry` applies, read here before the LUT
-        exists, so the LUT is built exactly when the grid will use it. Without
-        ``FeaturePrecomp`` this is False, and the exact absorbed integral is kept.
+        nebular parameter is baked at its build value. This check runs before the
+        stellar LUT exists so it can be built for the grid's dust bands even without
+        an IR consumer.
 
         Parameters
         ----------
@@ -12645,7 +12640,7 @@ class SEDModel(_ModelRuntime):
         Returns
         -------
         bool
-            True when the dust should read the grid's absorbed-energy channel.
+            True when the grid can serve the dust bands.
         """
         from tengri.components.dust.component import DustAttenuationSEDComponent
         from tengri.components.dust.two_component import DustSEDComponent
@@ -12758,10 +12753,7 @@ class SEDModel(_ModelRuntime):
         # contract (ADR-0009) who consumes L_ir rather than hardcoding a list, so a
         # future L_ir consumer inherits the LUT instead of silently forfeiting it.
         needs_l_ir = has_dust_emission or _chain_consumes(chain, "L_ir")
-        # Without an IR consumer the LUT is still the grid's dust channel: the
-        # per-Q_H grid's absorbed-energy channel and its optical-depth axes are
-        # tabulated on it (:meth:`_nebular_grid_will_serve_dust`). Built only then,
-        # so a model without the grid keeps its exact absorbed integral.
+        # Grid-served dust bands also use the stellar LUT, even without an IR consumer.
         needs_l_ir = needs_l_ir or self._nebular_grid_will_serve_dust(chain)
         # The verdict is recorded where it is made (#3505 X1); the engagement report reads it.
         if dust is None:
