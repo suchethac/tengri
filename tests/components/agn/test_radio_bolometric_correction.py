@@ -97,7 +97,8 @@ def test_float32_log_path_jit_grad_finite(fn):
 
     val, grad = jax.jit(jax.value_and_grad(total))(jnp.float32(46.0))
     assert np.isfinite(float(val)) and float(val) > 0.0
-    assert np.isfinite(float(grad))
+    assert np.isfinite(float(grad)), "the float32 log path produced a non-finite gradient"
+    assert float(grad) != 0.0, "the fallback flux does not respond to log_L_agn_bol"
 
 
 @pytest.mark.parametrize("fn", [radio_agn, radio_agn_dpl])
@@ -116,6 +117,7 @@ def test_disc_anchor_branch_is_finite_in_grad(fn):
         return jnp.sum(out)
 
     grad = jax.jit(jax.grad(total))(jnp.float32(46.0))
+    # grad-assert: finite-only — with l_bband > 0 the fallback is dead, so d/dlog_L is 0
     assert np.isfinite(float(grad))
 
 
@@ -130,4 +132,5 @@ def test_agn_off_linear_is_zero_with_finite_grad(fn):
     val = float(total(jnp.float64(0.0)))
     grad = float(jax.grad(total)(jnp.float64(0.0)))
     assert val == 0.0
+    # grad-assert: finite-only — the AGN is off at L_bol = 0, so the gradient is 0 there
     assert np.isfinite(grad)
