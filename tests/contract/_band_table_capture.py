@@ -21,6 +21,8 @@ from pathlib import Path
 
 import numpy as np
 
+from tests._cpu import cpu_model
+
 FIXTURE_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "band_table_parity"
 
 
@@ -93,6 +95,7 @@ def capture(model) -> tuple[dict, dict]:
             tree.append({"path": path, "kind": "scalar", "repr": repr(leaf)})
     record = {
         "platform": current_platform(),
+        "cpu": cpu_model(),
         "summary": precompute_engagement_report(model).summary_text(),
         "signature_sha256": signature_sha256(model),
         "tree": tree,

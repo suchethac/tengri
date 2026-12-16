@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import hashlib
 import re
-import sys
 import warnings
 from pathlib import Path
 
@@ -106,6 +105,8 @@ _X64_OFF_REFERENCE = (
     Path(__file__).resolve().parents[2] / "regression" / "precision" / "fixtures"
     / "cue_x64_off_reference.npz"
 )  # fmt: skip
+from tests._cpu import CUE_REFERENCE_CPU, cpu_model
+
 _X64_OFF_SPEC_PEAK_RTOL = 5e-5
 _X64_OFF_GRAD_PEAK_RTOL = 3.7e-3
 _X64_OFF_NLL_RTOL = 1.4e-4
@@ -320,10 +321,10 @@ def test_x64_off_cue_matches_float32_reference():
     assert spec_rel <= _X64_OFF_SPEC_PEAK_RTOL, f"spectrum peak-relative {spec_rel:.3e}"
     assert grad_rel <= _X64_OFF_GRAD_PEAK_RTOL, f"gradient peak-relative {grad_rel:.3e}"
     assert nll_rel <= _X64_OFF_NLL_RTOL, f"NLL relative {nll_rel:.3e}"
-    if sys.platform != "linux" or jax.__version__ != _CI_JAX:
+    if cpu_model() != CUE_REFERENCE_CPU or jax.__version__ != _CI_JAX:
         return
-    # Exact check at the CI platform and JAX version only. A pin bump fails here (the digest
-    # below is for _CI_LINUX_SPEC_JAX), so a stale digest cannot pass silently.
+    # Exact check on the capturing CPU (#3632) at the CI JAX version only. A pin bump fails here
+    # (the digest below is for _CI_LINUX_SPEC_JAX), so a stale digest cannot pass silently.
     assert _CI_JAX == _CI_LINUX_SPEC_JAX, (
         f"CI pins jax {_CI_JAX} but the Linux spectrum digest was recorded at "
         f"{_CI_LINUX_SPEC_JAX}: re-record it from CI"
