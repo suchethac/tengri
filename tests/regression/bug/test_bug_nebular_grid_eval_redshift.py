@@ -884,14 +884,16 @@ class TestDustyFreeRedshift:
         fast = self._dusty(models, (WavePrecomp(), FeaturePrecomp(n_grid=4)))
         exact = self._dusty(models, WavePrecomp())
         comp = _grid_component(fast)
-        assert comp.grid_table.serves_dust and comp.grid_table.redshift_is_tabulated
+        assert comp.grid_table.serves_dust_bands and comp.grid_table.redshift_is_tabulated
+        assert comp.exact_nebular_energy_balance  # composite heating is exact (#3673)
         assert not comp.must_materialize_sed
         assert any(getattr(c, "nebular_from_grid", False) for c in fast._cached_component_chain)
         p = _point(exact, redshift=z, neb_logU=-2.7, dust_tau_bc=1.0, dust_tau_diff=1.0)
         state = fast.predict_state(
             p, fixed_values=fast.spec.get_fixed_values(), observables_only=True
         )
-        assert float(jnp.max(jnp.abs(state.derived["sed_nebular"]))) == 0.0
+        # The exact heating integrates this SED; ``rel`` below fails if the bands count it again.
+        assert float(jnp.max(jnp.abs(state.derived["sed_nebular"]))) > 0.0
         n_lines = comp.grid_table.sed_line_waves.shape[0]
         assert state.derived["nebular_phot_lnu_subband_precomp"].shape[-1] > n_lines
         rel = _rel(_phot(fast, p), _phot(exact, p))
