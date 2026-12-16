@@ -130,38 +130,67 @@ def test_auto_table_is_deferred_at_construction_and_declined_below_break_even(ss
     assert any("below the" in r and "break-even" in r for r in reasons), reasons
 
 
-def test_plain_map_run_builds_the_ugriz_table(ssp):
-    """fitter.run("map") with no settings: the quickstart's call builds the photometry table."""
+@pytest.fixture(scope="module")
+def ugriz_fit_input(ssp):
+    """Share the approximation cache key, not the fitters or their gate state."""
     model = _per_age_model(ssp, _UGRIZ)
     ref = dict(model.spec.sample(jax.random.PRNGKey(0)))
     pred = np.asarray(model.predict_photometry(ref))
-    fitter = Fitter(model, pred * 1.1, np.abs(pred) * 0.1, data_type="photometry")
+    return model, pred * 1.1, np.abs(pred) * 0.1
+
+
+@pytest.fixture
+def ugriz_fitter(ugriz_fit_input, monkeypatch):
+    """Pay for a small real table once; its node values are not the gate's oracle."""
+    from tengri.components.nebular import nebular_grid_precompute
+
+    build_grid = nebular_grid_precompute.precompute_nebular_grid
+
+    def small_grid(*args, **kwargs):
+        return build_grid(*args, **{**kwargs, "n_grid": 2})
+
+    monkeypatch.setattr(nebular_grid_precompute, "precompute_nebular_grid", small_grid)
+    fitter = Fitter(*ugriz_fit_input, data_type="photometry")
+    assert fitter._per_age_deferred
+    assert getattr(fitter._model_store, "_nebular_grid_table", None) is None
+    return fitter
+
+
+def test_plain_map_run_builds_the_ugriz_table(ugriz_fitter, monkeypatch):
+    """fitter.run("map") with no settings: the quickstart's call builds the photometry table."""
+    fitter = ugriz_fitter
+    decide = fitter._decide_per_age_table
+    decisions = []
+
+    def record_decision(method, kwargs):
+        paid = decide(method, kwargs)
+        table = getattr(fitter._model_store, "_nebular_grid_table", None)
+        decisions.append((method, paid, table is not None))
+        return paid
+
+    monkeypatch.setattr(fitter, "_decide_per_age_table", record_decision)
     fitter.run("map")
+    assert decisions == [("map", True, True)]
     assert not fitter._per_age_deferred
     assert getattr(fitter.model, "_nebular_grid_table", None) is not None
 
 
-def test_plain_mcmc_defaults_are_the_sampler_defaults_and_build_the_photometry_table(ssp):
+def test_plain_mcmc_defaults_are_the_sampler_defaults_and_build_the_photometry_table(ugriz_fitter):
     """The gate's MCMC count reads the merged defaults the sampler reads, with one chain."""
     from tengri.parameters.defaults import get_inference_defaults
 
-    model = _per_age_model(ssp, _UGRIZ)
-    ref = dict(model.spec.sample(jax.random.PRNGKey(0)))
-    pred = np.asarray(model.predict_photometry(ref))
-    fitter = Fitter(model, pred * 1.1, np.abs(pred) * 0.1, data_type="photometry")
+    fitter = ugriz_fitter
     merged = {**get_inference_defaults("mcmc_nuts")}
     assert merged["n_warmup"] == 500 and merged["n_samples"] == 1000
     assert fitter_module._per_age_evaluations("mcmc_nuts", merged) == 1 * 1500 * 8
     assert fitter._decide_per_age_table("mcmc_nuts", merged)
+    assert not fitter._per_age_deferred
     assert getattr(fitter.model, "_nebular_grid_table", None) is not None
 
 
-def test_first_model_read_before_run_settles_the_deferred_table(ssp):
+def test_first_model_read_before_run_settles_the_deferred_table(ugriz_fitter):
     """A deferred fitter's first model read attaches the table; no re-entry, no RecursionError."""
-    model = _per_age_model(ssp, _UGRIZ)
-    ref = dict(model.spec.sample(jax.random.PRNGKey(0)))
-    pred = np.asarray(model.predict_photometry(ref))
-    fitter = Fitter(model, pred * 1.1, np.abs(pred) * 0.1, data_type="photometry")
+    fitter = ugriz_fitter
     assert fitter._per_age_deferred
     assert getattr(fitter.model, "_nebular_grid_table", None) is not None
     assert not fitter._per_age_deferred
