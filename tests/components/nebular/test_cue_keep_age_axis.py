@@ -63,6 +63,7 @@ _QUANTITIES = (
     "split_line_lum",
     "sed",
 )
+from tests._cpu import CUE_REFERENCE_CPU, cpu_model
 
 pytestmark = [
     pytest.mark.contract,
@@ -128,12 +129,16 @@ def _outputs(mode: str, hist: str, keep: bool = False) -> dict[str, np.ndarray]:
 @pytest.mark.parametrize("mode", ["per_age", "composite"])
 @pytest.mark.parametrize("hist", ["const", "burst"])
 def test_default_path_bit_identical_to_head(mode, hist):
+    """Byte-equal on the CPU that captured the fixture; 1e-12 on any other (#3632)."""
     fx = _fixture()
     out = _outputs(mode, hist, keep=False)
     assert set(out) == set(_QUANTITIES)
     for q in _QUANTITIES:
         key = f"{mode}_{hist}_{q}"
-        assert np.array_equal(out[q], fx[key]), key
+        if cpu_model() == CUE_REFERENCE_CPU:
+            assert np.array_equal(out[q], fx[key]), key
+        else:
+            np.testing.assert_allclose(out[q], fx[key], rtol=1e-12, atol=0, err_msg=key)
 
 
 @pytest.mark.parametrize("hist", ["const", "burst"])
