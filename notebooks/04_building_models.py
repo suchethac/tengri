@@ -358,11 +358,12 @@ spec_xray = parse_groups(**groups_xray)
 #
 # Shock-driven line emission (MAPPINGS V models) adds to photoionized nebular
 # emission. The shock bucket defaults to all fixed; to free parameters, use
-# explicit priors (e.g. `shock={'frac': Uniform(0, 1)}`). The `all_params: FREE`
+# explicit priors (e.g. `shock={'frac': Uniform(0, 0.9)}`). The `all_params: FREE`
 # wildcard is refused for shock, so that a free parameter always has a prior.
 # Shock light passes the diffuse dust screen by default (`dust_attenuation`'s
-# `shock_screen`). Two normalizations are available: `'frac'` scales the galaxy's
-# Hα, and `'lhalpha'` sets an absolute Hα luminosity.
+# `shock_screen`). Two normalizations are available: `'frac'` makes `shock_frac`
+# the shock's share of the galaxy's total Hβ, and `'lhalpha'` sets an absolute Hα
+# luminosity.
 
 # %%
 groups_shock_lha = {

@@ -491,13 +491,13 @@ model = SEDModel.build(
 **Structural keys:**
 - `'type'`: Shock backend: `'mappings'` (MAPPINGS V, default) or `'none'` (off).
 - `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Exact synonym: `'other_params'` (reads best written last, after explicit per-param entries). Not `'*'` (retired).
-- `'norm'`: Normalization: `'frac'` (scales the galaxy Hα), `'lhalpha'` (absolute Hα luminosity, decoupled from SFR), or `'component'` (explicit component label).
+- `'norm'`: Normalization: `'frac'` (`shock_frac` is the shock's share of the total Hβ, in [0, 1); the photoionized Hβ is the case-B value of the stellar ionizing photons), `'lhalpha'` (absolute Hα luminosity, decoupled from SFR), or `'component'` (explicit component label).
 - `'abundance'`: Abundance mode: `'solar'`, `'lmc'`, etc.
 - `'component'`: Component label for compartmentalization (advanced).
 
 **Minimal example:**
 ```python
-shock={'type': 'mappings', 'norm': 'frac', 'frac': Uniform(0, 1)}
+shock={'type': 'mappings', 'norm': 'frac', 'frac': Uniform(0, 0.9)}
 shock={'type': 'mappings', 'norm': 'lhalpha', 'lhalpha': 10**42}  # erg/s
 ```
 

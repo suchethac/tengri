@@ -113,15 +113,17 @@ def test_shock_changes_lut_photometry(ssp_data_wne, synthetic_tophat_obs, wave_p
     """The regression that the #1375 patch would have shipped: a silent no-op.
 
     Before the fix this difference was exactly 0.0000% — the published LUT was
-    ``frac * 1e-30``. The exact path moves by ~1.8% on the same model, so the
-    threshold here is deliberately far below that: this test is about "did the
+    ``frac * 1e-30``. The shock is a share of the case-B Hβ of the stars'
+    ionizing photons (#3975), and this synthetic SSP is weak below 912 Å
+    (log Q_H = 49.75 for 1e10 Msun), so the exact path moves by 6.8e-5 on this
+    model (measured). The threshold sits below that: this test is about "did the
     contribution survive at all", not about its size.
     """
     on = _photometry(_build(ssp_data_wne, synthetic_tophat_obs, shock=True, approx=wave_precomp))
     off = _photometry(_build(ssp_data_wne, synthetic_tophat_obs, shock=False, approx=wave_precomp))
 
     frac_diff = np.max(np.abs(on - off) / np.abs(off))
-    assert frac_diff > 1e-4, (
+    assert frac_diff > 1e-5, (
         f"shock changed LUT photometry by {frac_diff:.3e} — it is being dropped. "
         "This is the exact-no-op failure mode of #1375."
     )
@@ -168,9 +170,12 @@ def test_restband_is_a_separate_integral(ssp_data_wne, synthetic_tophat_obs, wav
 
 
 def test_exact_path_still_sees_shock(ssp_data_wne, synthetic_tophat_obs):
-    """The fix must not disturb ``approx=None``, which was always correct."""
+    """The fix must not disturb ``approx=None``, which was always correct.
+
+    Measured 6.8e-5 on this model (see :func:`test_shock_changes_lut_photometry`).
+    """
     on = _photometry(_build(ssp_data_wne, synthetic_tophat_obs, shock=True, approx=None))
     off = _photometry(_build(ssp_data_wne, synthetic_tophat_obs, shock=False, approx=None))
 
     frac_diff = np.max(np.abs(on - off) / np.abs(off))
-    assert frac_diff > 1e-4, f"shock does not affect the exact path either ({frac_diff:.3e})"
+    assert frac_diff > 1e-5, f"shock does not affect the exact path either ({frac_diff:.3e})"

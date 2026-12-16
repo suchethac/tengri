@@ -116,7 +116,7 @@ class TestShockAttenuationEquivalence:
             approx=WavePrecomp(),  # Enables WavePrecomp for photometry
         )
 
-        params = {"shock_frac": 1.0}  # Set shock_frac to 1.0 for the "with shock" case
+        params = {"shock_frac": 0.5}  # shock on: an equal Hbeta share
 
         # Compute deltas: with shock minus without shock
         # Exact path

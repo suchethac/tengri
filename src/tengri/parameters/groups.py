@@ -3554,7 +3554,7 @@ def _wildcard_scopes(
     )
 
     # ── shock: the selected normalization ──
-    # ``norm='frac'`` scales the galaxy Halpha via ``shock_frac``; ``'lhalpha'``
+    # ``norm='frac'`` sets the shock's share of the total Hbeta (``shock_frac``); ``'lhalpha'``
     # sets an absolute ``shock_log_lhalpha``. Each reads one and ignores the
     # other, so an unscoped wildcard always frees one inert luminosity scale.
     shock_group_params = {name for name, grp in param_partition.items() if grp == "shock"}

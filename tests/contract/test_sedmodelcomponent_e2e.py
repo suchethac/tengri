@@ -362,7 +362,7 @@ def test_shock_total_luminosity_exceeds_halpha_anchor():
         "log_density": jnp.asarray(0.0),
         "b_over_sqrt_n": jnp.asarray(1.0),
     }
-    _, published = comp.predict(p, sed_in, wave)
+    _, published = comp.predict(p, sed_in, wave, log_nion=jnp.asarray(53.0))
     nu = C_AA / wave
     L_shock = float(jnp.abs(jnp.trapezoid(published["sed_shock"], nu)))
     l_halpha = 10.0**40.0

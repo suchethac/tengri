@@ -58,7 +58,7 @@ def test_shock_frac_moves_line_fluxes_monotonically(model):
                 {"shock_frac": f}, target_wavelengths=[HBETA, OIII, HALPHA, NII]
             )
         )
-        for f in (0.0, 0.5, 1.0)
+        for f in (0.0, 0.5, 0.9)
     ]
     ha = [f[2] for f in flux]
     assert ha[0] < ha[1] < ha[2], f"Hα must grow with shock_frac: {ha}"

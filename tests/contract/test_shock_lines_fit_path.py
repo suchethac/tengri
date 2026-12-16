@@ -37,7 +37,7 @@ def _build(obs):
                 "all_params": Fixed(DEFAULT),
             },
             neb={"type": "cue", "all_params": Fixed(DEFAULT)},
-            shock={"type": "mappings", "frac": Uniform(0.0, 1.0), "all_params": Fixed(DEFAULT)},
+            shock={"type": "mappings", "frac": Uniform(0.0, 0.9), "all_params": Fixed(DEFAULT)},
             redshift=Fixed(0.1),
         )
 

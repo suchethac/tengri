@@ -43,7 +43,7 @@ model = SEDModel.build(
                       'tau_bc': 0.5, 'other_params': Fixed(DEFAULT)},
     dust_emission={'type': 'dale2014', 'all_params': Fixed(DEFAULT)},
     neb={'type': 'cue', 'all_params': Fixed(DEFAULT)},
-    shock={'norm': 'frac', 'frac': Uniform(0, 1)},   # composes with neb
+    shock={'norm': 'frac', 'frac': Uniform(0, 0.9)},   # composes with neb
     redshift=Fixed(0.05),
 )
 
@@ -67,7 +67,7 @@ groups = model.spec.to_groups()   # round-trip back to the grammar for editing
     frees only part of a group warns about the remainder; one that frees
     nothing at all (e.g. `igm={'type': 'inoue14'}` declares no parameters)
     warns that it had no effect — use explicit priors
-    (`shock={'frac': Uniform(0, 1)}`) when you mean specific parameters.
+    (`shock={'frac': Uniform(0, 0.9)}`) when you mean specific parameters.
   - **Per-parameter short-forms** — a bare parameter name inside the group
     resolves to the full prefixed name (`'beta'` in the `sfh` group →
     `sfh_dpl_beta`; `'frac'` in `shock` → `shock_frac`). The full prefixed

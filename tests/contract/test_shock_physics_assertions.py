@@ -113,7 +113,7 @@ class TestShockAttenuationPhysics:
             approx=WavePrecomp(),
         )
 
-        params = {"shock_frac": 1.0}
+        params = {"shock_frac": 0.5}
         state = model.predict_state(params)
 
         shock_intrinsic = state.derived.get("shock_phot_lnu_precomp")
@@ -206,7 +206,7 @@ class TestShockAttenuationPhysics:
             redshift=Fixed(0.05),
         )
 
-        params = {"shock_frac": 1.0}
+        params = {"shock_frac": 0.5}
         params_no_shock = {"shock_frac": 0.0}
 
         # Measure shock deltas
@@ -264,7 +264,7 @@ class TestShockAttenuationPhysics:
         Test: doctored state (missing attenuated form) raises KeyError with #1434.
         """
         model = _build_shock_dust_model()
-        params = {"shock_frac": 1.0}
+        params = {"shock_frac": 0.5}
 
         # Get the real state with all keys intact
         state = model.predict_state(params)
@@ -379,7 +379,7 @@ class TestShockAttenuationPhysics:
             approx=WavePrecomp(),
         )
 
-        params = {"shock_frac": 1.0}
+        params = {"shock_frac": 0.5}
         params_no_shock = {"shock_frac": 0.0}
 
         # Compute deltas

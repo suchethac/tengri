@@ -504,3 +504,42 @@ single module for the step-at-the-edge model of the ionizing continuum and
 its Q_H integral; see that module's docstring). Every consumer of the
 Lyman limit imports from one of these two names, never a local literal.
 """
+
+CASE_B_ALPHA_B_T4: float = 2.585e-13
+"""Case-B total hydrogen recombination coefficient at T = 1e4 K, n_e = 100 cm^-3
+[cm^3/s].
+
+Storey & Hummer (1995) [SH95]_, read through pyNeb 1.1.32 (``h_i_rec_SH95``).
+The nebular continuum normalization and the case-B Hβ yield below share it.
+
+.. [SH95] Storey, P. J. & Hummer, D. G. 1995, "Recombination line intensities for
+   hydrogenic ions - IV. Total recombination coefficients and machine-readable tables
+   for Z = 1 to 8", MNRAS 272, 41. doi:10.1093/mnras/272.1.41
+"""
+
+CASE_B_HBETA_EMISSIVITY_T4: float = 1.235e-25
+"""Case-B Hβ emissivity :math:`4\\pi j_{\\mathrm{H}\\beta}/(n_e n_p)` at T = 1e4 K,
+n_e = 100 cm^-3 [erg cm^3/s].
+
+Storey & Hummer (1995) [SH95]_ via pyNeb 1.1.32
+(``RecAtom('H', 1).getEmissivity(1e4, 100, wave=4861)``). The same table gives
+Hα/Hβ = 2.863.
+"""
+
+LOG10_CASE_B_HBETA_PER_IONIZING_PHOTON: float = math.log10(
+    CASE_B_HBETA_EMISSIVITY_T4 / CASE_B_ALPHA_B_T4
+)
+"""log10 of the case-B Hβ energy per hydrogen-ionizing photon [dex, erg].
+
+In ionization equilibrium every ionizing photon makes one case-B recombination, so
+
+.. math::
+
+    L_{\\mathrm{H}\\beta} = \\frac{4\\pi j_{\\mathrm{H}\\beta}/(n_e n_p)}{\\alpha_B}\\, Q_H
+                         = 4.778\\times10^{-13}\\,\\mathrm{erg}\\; Q_H ,
+
+with :math:`Q_H` the ionizing photon rate [photons/s] and no escape. Approximation:
+case B at T = 1e4 K and n_e = 100 cm^-3 (Osterbrock & Ferland 2006, §4.2); Cue's
+own Hβ agrees with it to 0.6-1.7 % at zero escape over logU -3.5 to -1.5 and
+log(Z/Zsun) -1 to 0 (measured for #3975).
+"""

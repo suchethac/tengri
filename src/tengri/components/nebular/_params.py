@@ -473,11 +473,11 @@ SHOCK_PARAMS: tuple[ParamDeclaration, ...] = (
     ParamDeclaration(
         "shock_frac",
         Fixed(0.0),
-        "Fraction of nebular Halpha replaced by shock emission [0, 1] "
-        "(used when shock norm='frac')",
-        lambda lo, hi: lo >= 0 and hi <= 1,
-        "must be in [0, 1]",
-        free_prior=Uniform(0.0, 1.0, "Shock fraction of Halpha", default=0.0),
+        "Shock share of the total Hbeta, Hb_shock / (Hb_shock + case-B Hb of the "
+        "stellar ionizing photons), in [0, 1) (used when shock norm='frac')",
+        lambda lo, hi: lo >= 0 and hi < 1,
+        "must be in [0, 1): a share of 1 is an infinite shock",
+        free_prior=Uniform(0.0, 0.95, "Shock share of the total Hbeta", default=0.0),
     ),
     ParamDeclaration(
         "shock_log_lhalpha",

@@ -248,8 +248,9 @@ def test_float32_shock_spectrum_on_real_ssp_matches_float64():
 def test_float32_shock_component_frac_matches_float64():
     """``ShockNebular`` ``norm="frac"`` at a 1e10 Msun peak: finite and matches float64.
 
-    The SED peaks at ~1e31 erg/s/Hz, so its bolometric integral (~1e46 erg/s) and
-    the shock anchor (~1e41 erg/s) are both past float32's ceiling in linear form.
+    The SED peaks at ~1e31 erg/s/Hz and Q_H = 1e54 photons/s: the case-B Hβ the
+    anchor is a share of (~5e41 erg/s) and the shock Hα (~1e42 erg/s) are past
+    float32's ceiling in linear form.
     """
     from tengri.components.nebular.shock_model import ShockNebular
 
@@ -264,7 +265,10 @@ def test_float32_shock_component_frac_matches_float64():
         "b_over_sqrt_n": 1.0,
     }
     _, pub64 = comp.predict(
-        {k: jnp.asarray(v) for k, v in params.items()}, jnp.asarray(sed), jnp.asarray(wave)
+        {k: jnp.asarray(v) for k, v in params.items()},
+        jnp.asarray(sed),
+        jnp.asarray(wave),
+        log_nion=jnp.asarray(54.0),
     )
     reference = np.asarray(pub64["sed_shock"])
     assert np.all(np.isfinite(reference))
@@ -275,6 +279,7 @@ def test_float32_shock_component_frac_matches_float64():
             {k: jnp.asarray(v, dtype=jnp.float32) for k, v in params.items()},
             jnp.asarray(sed, dtype=jnp.float32),
             jnp.asarray(wave, dtype=jnp.float32),
+            log_nion=jnp.asarray(54.0, dtype=jnp.float32),
         )
         out32 = np.asarray(pub32["sed_shock"])
 
