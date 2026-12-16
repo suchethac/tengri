@@ -1312,6 +1312,10 @@ jobs:
     # Sizes from warm working sets (the shard table's `cache_gb`); see CHANGELOG.md.
     env:
       TENGRI_JAX_CACHE_MAX_GB: ${{ matrix.cache_gb }}
+      # Bit-exact goldens were captured on an AVX2 machine; runner CPUs differ, and AVX-512
+      # or another BLAS kernel changes last digits. Pin both to the capture's (#3632).
+      XLA_FLAGS: --xla_cpu_max_isa=AVX2
+      OPENBLAS_CORETYPE: Haswell
     # Sharded across runners, one tree per shard. The suite had grown to 22-24 min
     # against a 25 min cap — it was about to start failing on timeout rather than on
     # any test. More workers per runner is NOT the lever (that is exactly what OOM-
