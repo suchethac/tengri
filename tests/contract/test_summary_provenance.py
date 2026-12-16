@@ -113,13 +113,7 @@ class TestProvenanceAttribution:
                 )
 
     def test_pinned_tag_still_round_trips_as_a_wildcard(self):
-        """``to_groups()`` must hand back ``all_params: FREE``, not overrides (#1796).
-
-        With no met block, met_* params are implicitly Fixed, creating mixed
-        wildcard types (sfh_* FREE + met_* Fixed) that prevent wildcard collapse.
-        The round trip shows all params explicitly, correctly representing the
-        mixed wildcard provenances.
-        """
+        """The SFH wildcard and its provenance survive the metallicity split (#1796, #3911)."""
         import warnings
 
         with warnings.catch_warnings():
@@ -127,13 +121,19 @@ class TestProvenanceAttribution:
             spec = parse_groups(sfh={"type": "dpl", "all_params": FREE}, redshift=Fixed(0.1))
 
         groups = spec.to_groups()
-        # When there's no met block, met_* params are implicitly Fixed.
-        # This creates mixed provenances (sfh_* FREE, met_* Fixed), preventing
-        # wildcard collapse. So 'all_params' is not present.
-        assert groups["sfh"].get("all_params") is None
-        # But sfh_* params are shown explicitly with their correct provenances
-        assert "alpha" in groups["sfh"]  # sfh_dpl_alpha
-        assert "logzsol" in groups["sfh"]  # met_logzsol (implicitly Fixed)
+        assert groups["sfh"]["all_params"] is FREE
+        assert "logzsol" not in groups["sfh"]
+        assert groups["met"]["all_params"] == Fixed(DEFAULT)
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            rebuilt = parse_groups(**groups)
+        assert rebuilt.free_params == spec.free_params
+        assert all(
+            rebuilt.get_distribution(name) == spec.get_distribution(name)
+            for name in spec.all_params
+        )
+        assert rebuilt._group_provenance == spec._group_provenance
 
     def test_flat_construction_has_no_provenance(self):
         """Specs built via the flat-kwarg form have no _group_provenance attribute."""
