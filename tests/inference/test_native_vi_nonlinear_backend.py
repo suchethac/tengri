@@ -5,7 +5,7 @@ The engine tests are parked while the backend is tier="broken"."""
 
 import pytest
 
-pytestmark = pytest.mark.contract
+pytestmark = [pytest.mark.contract, pytest.mark.vi]
 
 # native_vi_* is tier="broken"; re-enable when the backend is validated.
 # The imports the tests below need:
