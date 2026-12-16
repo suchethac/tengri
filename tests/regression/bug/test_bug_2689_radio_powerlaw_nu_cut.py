@@ -80,11 +80,18 @@ def _node(nu, ghz):
     return int(np.argmin(np.abs(nu - ghz * 1e9)))
 
 
+def _bc_b_hopkins(l_bol):
+    """Hopkins+2007 B-band bolometric correction L_bol / L_B (float64)."""
+    x = float(l_bol) / (1e10 * 3.9e33)
+    return 6.25 * x**-0.37 + 9.00 * x**-0.012
+
+
 def _l5ghz(state, radio_loudness):
     """The jet's 5 GHz luminosity from the published AGN luminosities."""
     l_b = float(state.derived["L_4400_intrinsic"])
     if not l_b > 0.0:
-        l_b = float(state.derived["L_agn_bol"]) / (5.15 * 6.818e14)
+        l_bol = float(state.derived["L_agn_bol"])
+        l_b = l_bol / (_bc_b_hopkins(l_bol) * C_AA / 4400.0)
     return l_b * 10.0**radio_loudness
 
 

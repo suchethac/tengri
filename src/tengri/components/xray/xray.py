@@ -641,7 +641,8 @@ def _band_wavelengths_and_frequencies(E_lo: float, E_hi: float, n_grid: int = 20
     return lam, _C_AA / lam
 
 
-#: Hopkins+2007 bolometric correction to 2500 A and the frequency of 2500 A [Hz].
+#: Bolometric correction at 3000 A from Shen et al. (2008) [1]_, applied at 2500 A as an
+#: approximation: no paper gives a 2500 A value. Used with the frequency of 2500 A [Hz].
 _BC_2500 = 5.15
 _NU_2500_HZ = 1.199e15
 _LOG10_BC_NU_2500 = float(np.log10(_BC_2500 * _NU_2500_HZ))
@@ -652,7 +653,8 @@ def l_2500_from_bolometric(log_l_bol: Any) -> jnp.ndarray:
 
     The last-resort anchor of the AGN corona when no disc :math:`L_{2500}` is published:
     :math:`L_{2500} = L_{\rm bol} / (\mathrm{BC}_{2500}\,\nu_{2500})` with
-    :math:`\mathrm{BC}_{2500} = 5.15` (Hopkins et al. 2007 [1]_) and
+    :math:`\mathrm{BC}_{2500} = 5.15` (Shen et al. 2008 [1]_, the 3000 A value, applied at
+    2500 A as an approximation) and
     :math:`\nu_{2500} = 1.199\times10^{15}` Hz. Formed as
     ``pow10(log_l_bol - log10(BC * nu))``, so the ~1e44 erg/s bolometric luminosity is never
     written (it is ``inf`` in float32); the result, ~1e28 erg/s/Hz, is representable.
@@ -673,8 +675,10 @@ def l_2500_from_bolometric(log_l_bol: Any) -> jnp.ndarray:
 
     References
     ----------
-    .. [1] P. F. Hopkins, G. T. Richards and L. Hernquist, "An Observational Determination of
-       the Bolometric Quasar Luminosity Function," ApJ, 654, 731 (2007). arXiv:astro-ph/0605678.
+    .. [1] Y. Shen, J. E. Greene, M. A. Strauss, G. T. Richards and D. P. Schneider,
+       "Biases in Virial Black Hole Masses: An SDSS Perspective," ApJ, 680, 169 (2008).
+       arXiv:0709.3098. The 5.15 is the 3000 A bolometric correction of the Richards et al.
+       (2006) composite SED.
     """
     return _pow10(jnp.asarray(log_l_bol) - _LOG10_BC_NU_2500)
 
@@ -1723,7 +1727,7 @@ def _xray_agn_corona_bolometric(
     Use :func:`xray_agn_corona_from_disc` (which takes ``L_2500_30deg``
     directly) instead; that is the X-CIGALE-faithful path (Yang+2020
     yang20.py:227). This function converts from ``L_bol`` via the
-    Hopkins+2007 bolometric correction (BC_2500 ≈ 5.15), which is
+    Shen+2008 bolometric correction (BC_2500 ≈ 5.15, the 3000 A value applied at 2500 A), which is
     ambiguous and inconsistent with the disc UV model.
 
     The N_H absorption + scattered-flux machinery from PR #325 is
@@ -1776,7 +1780,7 @@ def _xray_agn_corona_bolometric(
 
     # Monochromatic luminosity density at 2500 A in erg/s/Hz.
     # L_bol = BC_2500 * nu_2500 * L_nu(2500) => L_nu = L_bol / (BC * nu)
-    # BC_2500 ~ 5.15 (Hopkins+2007), nu_2500 = c / 2500 A = 1.199e15 Hz
+    # BC_2500 ~ 5.15 (Shen+2008 at 3000 A, applied at 2500 A), nu_2500 = c / 2500 A = 1.199e15 Hz
     L_2500 = L_agn_bol / (_BC_2500 * _NU_2500_HZ)  # erg/s/Hz
 
     # alpha_ox = 0.3838 * log10(L_2keV / L_2500A)
