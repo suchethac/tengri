@@ -691,7 +691,8 @@ def compute_sqrt_power_drw(
 
     The reference time scales out in the power spectrum but affects the
     mapping between physical and log-age frequencies. A typical choice is
-    the midpoint of the age range (e.g., 100 Myr ~ 8 Gyr cosmic age).
+    the midpoint of the log-age grid: the default grid spans log10(age/yr) = 6.0
+    to 10.14, whose midpoint is close to the default ``log_age_ref = 8.0`` (100 Myr).
 
     Examples
     --------

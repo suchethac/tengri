@@ -623,11 +623,12 @@ class Posterior:
     def free_names(self) -> tuple[str, ...] | None:
         """Parameters the sampler moved, or ``None`` when the posterior has no model.
 
-        ``samples`` holds every parameter the forward model consumes: the
-        ``Fixed`` ones ride along as constant arrays, so a zero-variance
-        column is evidence of a dead sampler only when it belongs to a *free*
-        parameter. The model's spec is the record of which names were free; a
-        hand-built posterior without a model cannot tell and gets ``None``.
+        A fit's ``samples`` hold only the free parameters (``Fixed`` values
+        are on :attr:`fixed_values`), but a hand-built or loaded posterior may
+        carry other columns, and a zero-variance column is evidence of a dead
+        sampler only when it belongs to a *free* parameter. The model's spec
+        is the record of which names were free; a hand-built posterior without
+        a model cannot tell and gets ``None``.
 
         The stochastic-SFH field latent is stored under the key ``psd_xi``
         rather than as a named parameter. A frozen field is exactly as dead as
@@ -1685,12 +1686,12 @@ class Posterior:
         dict
             Keys: parameter names.
             Values: ndarray of autocorrelation from lag 0 to max_lag.
-            ACF[0] = 1.0 by definition.
+            ACF[0] = 1.0 for every parameter that varies.
 
         Notes
         -----
-        Normalized so that ACF[0] = 1 and ACF[k] ∈ [-1, 1].
-        Parameters with zero variance (fixed parameters) return zero ACF.
+        Normalized so that ACF[0] = 1 and ACF[k] ∈ [-1, 1]. Parameters with
+        zero variance return zeros at every lag, ACF[0] included.
 
         Examples
         --------
@@ -2023,7 +2024,7 @@ class Posterior:
         return result
 
     def diagnostics_summary(self) -> str:
-        """Print a diagnostics summary with ESS and credible intervals.
+        """Return a diagnostics summary with ESS and credible intervals.
 
         Returns
         -------
@@ -2774,7 +2775,7 @@ class Posterior:
         -----
         Reads HDF5 file saved by ``save()``. The fitter back-reference
         is not restored (it is runtime-only), so ``refine()`` and ``validate()``
-        need a posterior from ``model.fit(...)``.
+        need a posterior from ``model.fit(...)`` or ``Fitter.run(...)``.
         Provide ``model`` to enable derived quantity computation.
 
         Examples

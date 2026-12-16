@@ -753,6 +753,7 @@ class TestContinuumTable:
                     g.trans,
                     z,
                     convention=FilterConvention.BESSELL,
+                    has_lyc_edge=True,  # the table integrates the Lyman step exactly (#3870)
                 )
             )
             assert tab[i, 0] == pytest.approx(exact, rel=1e-9, abs=1e-300)

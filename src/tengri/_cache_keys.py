@@ -26,6 +26,7 @@ import enum
 import fnmatch
 import functools
 import hashlib
+import sys
 import types
 import weakref
 from collections.abc import Hashable, Mapping
@@ -199,13 +200,22 @@ def _code_digest(code: types.CodeType) -> str:
             return f"{type(c).__name__}:{c!r}"
         return f"type:{type(c).__qualname__}"
 
+    consts, flags = code.co_consts, code.co_flags
+    # Blank a def's own docstring (not behavior); genexprs and class bodies have no docstring slot.
+    if sys.version_info >= (3, 14):
+        has_doc, flags = flags & 0x4000000, flags & ~0x4000000
+    else:
+        has_doc = flags & 0x1 and not code.co_name.startswith("<")
+    if has_doc and consts and isinstance(consts[0], str):
+        consts = (None, *consts[1:])
+
     parts = [
         code.co_code.hex(),
         repr(code.co_names),
         repr(code.co_varnames),
         repr(code.co_freevars),
-        repr((code.co_argcount, code.co_kwonlyargcount, code.co_flags)),
-        *(_const(c) for c in code.co_consts),
+        repr((code.co_argcount, code.co_kwonlyargcount, flags)),
+        *(_const(c) for c in consts),
     ]
     return stable_digest("\x00".join(parts).encode())
 

@@ -848,9 +848,11 @@ class FeaturePrecomp:
 
     Notes
     -----
-    **Explicit opt-in, by design.** This is a lossy approximation, so it never
-    activates on its own, a model acquires it only because the user asked for
-    it. An observation that merely *contains* lines does not switch it on.
+    **Explicit opt-in at build time.** This is a lossy approximation, so a
+    *built model* acquires it only because the user asked for it. An
+    observation that merely *contains* lines does not switch it on. A *fit*
+    under the default ``approx="auto"`` is different: it may attach it, as
+    described above.
 
     **Accuracy (Cue).** Reconstruction is exact at grid nodes and node-exact
     between them. Balmer lines are recombination lines (:math:`\propto Q_H`) and
@@ -11861,9 +11863,10 @@ class SEDModel:
         function, per-galaxy values flow through at call time.
 
         For per-galaxy fixed redshifts, build with
-        ``approx=WavePrecomp(z_min=catalog_z_min, z_max=catalog_z_max)`` so
-        the ztable covers the catalog range; runtime ``params['redshift']``
-        is then an interpolation lookup.
+        ``approx=WavePrecomp(catalog_z_range=(catalog_z_min, catalog_z_max))``
+        so the ztable covers the catalog range; runtime ``params['redshift']``
+        is then an interpolation lookup. ``z_min``/``z_max`` alone are ignored
+        when redshift is ``Fixed``.
 
         See Also
         --------
@@ -13992,7 +13995,7 @@ class SEDModel:
         ----------
         params_batch : dict of arrays
             Each value has shape (N, ...) with leading batch dimension.
-        chunk_size : int, keyword-only, default 32
+        chunk_size : int, keyword-only, default ``GALAXY_CHUNK_SIZE`` (32)
             Galaxies per compiled chunk [galaxies]. Peak memory scales with the
             chunk, about ``n_age * n_wave * 8`` bytes per galaxy [bytes].
 

@@ -4565,13 +4565,20 @@ class Fitter:
         **kwargs
             Method-specific keyword arguments passed to the underlying backend:
 
-            - **VI methods**: ``n_samples``, ``n_kl_iter``, ``tol_kl``, ``sample_mode``,
-              ``verbose``, ``mirror_samples``.
-            - **MCMC methods**: ``n_steps``, ``n_warmup``, ``thin``, ``step_size``,
-              ``mass_matrix``, ``adapt_step_size``, ``verbose``.
-            - **MAP/Laplace**: ``n_steps``, ``step_size``, ``lr``, ``verbose``.
-            - **Pathfinder**: ``n_steps``, ``n_init``, ``step_size``, ``verbose``.
-            - **NSS**: ``n_live``, ``n_batch``, ``slice_width``, ``verbose``.
+            - **VI (NIFTy)**: ``n_iterations``, ``n_samples``, ``n_posterior_samples``,
+              ``sample_mode``, ``vi_config``, ``verbose``.
+            - **MCMC** (``mcmc_nuts``, ``mcmc_hmc``, ...): ``n_warmup``, ``n_burnin``,
+              ``n_samples``, ``n_chains``, ``target_accept_rate``,
+              ``dense_mass_matrix``, ``verbose``; ``mcmc_hmc`` also takes
+              ``n_leapfrog_steps``.
+            - **mcmc_raytrace**: ``n_steps``, ``n_burnin``, ``n_chains``,
+              ``n_leapfrog_steps``, ``step_size``, ``verbose``.
+            - **MAP**: ``n_steps``, ``learning_rate``, ``optimizer``, ``n_restarts``,
+              ``verbose``.
+            - **Laplace**: ``n_map_steps``, ``verbose``.
+            - **Pathfinder**: ``precondition``, ``verbose``.
+            - **NSS**: ``preset``, ``n_live``, ``num_inner_steps``,
+              ``n_posterior_samples``, ``verbose``.
 
             See backend docstrings for full option documentation.
 
@@ -4616,12 +4623,6 @@ class Fitter:
           comparing competing physical models (e.g., different dust laws).
 
         **Important gotchas:**
-
-        - **VI posterior equivalence**: ``"vi"`` (NIFTy geoVI) and ``"vi_native"``
-          (pure JAX geoVI) target the same objective but are NOT posterior-equivalent.
-          The native version produces different posterior shapes
-          on some problems (e.g., PSD timescale can differ by order of magnitude).
-          Validate before swapping methods.
 
         - **VIConfig.n_samples doubling**: In geoVI, when ``mirror_samples=True``
           (default), ``n_samples=3`` produces 6 effective samples (3 + 3 mirrors).
@@ -4696,14 +4697,16 @@ class Fitter:
 
         **Example 2: Exact posterior with NUTS (small-D)**
 
-        >>> result = fitter.run("mcmc_nuts", n_warmup=500, n_steps=2000)
+        >>> result = fitter.run("mcmc_nuts", n_warmup=500, n_samples=2000)
         >>> samples = result.samples["stellar_mass"]
         >>> print(f"M_star = {jnp.median(samples):.2e} Msun")
 
         **Example 3: Warm-start MCMC from MAP**
 
         >>> result_map = fitter.run("map", n_steps=1500)
-        >>> result_mcmc = fitter.run("mcmc_nuts", init_from=result_map, n_warmup=300, n_steps=1000)
+        >>> result_mcmc = fitter.run(
+        ...     "mcmc_nuts", init_from=result_map, n_warmup=300, n_samples=1000
+        ... )
 
         **Example 4: Nested sampling for Bayesian model comparison**
 
@@ -5061,12 +5064,10 @@ class Fitter:
 
         # Available methods
         lines.append("")
-        lines.append(
-            "  Methods:     vi, vi_linear, vi_nonlinear_fast, vi_linear_fast, "
-            "vi_native, vi_native_linear, mcmc, mcmc_raytrace, mcmc_nuts, "
-            "mcmc_hmc, mcmc_dynamic_hmc, mcmc_chees, mcmc_ghmc, mcmc_mclmc, "
-            "mcmc_adjusted_mclmc, mcmc_ess, map, laplace, pathfinder, nss, auto"
-        )
+        from tengri.inference._backend_registry import _BACKENDS
+
+        runnable = sorted(n for n, e in _BACKENDS.items() if e.tier != "broken")
+        lines.append("  Methods:     " + ", ".join([*runnable, "auto"]))
 
         lines.append(sep)
         return "\n".join(lines)

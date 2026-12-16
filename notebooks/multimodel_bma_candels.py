@@ -731,7 +731,7 @@ def collect_predictions(g, route):
 
     The continuous SED is the observed-frame model spectrum: ``predict_spectrum``
     evaluated on each SSP's native (line-resolved) grid, which returns observed
-    :math:`f_\\nu = L_\\nu (1+z) / (4\\pi d_L^2)` directly (suchethac/tengri#707),
+    :math:`f_\\nu = L_\\nu (1+z) / (4\\pi d_L^2)` directly,
     then binned onto the common ``WAVE_SPEC`` grid so the four configs can be
     pooled for the BMA predictive. Binning the native grid (rather than
     point-sampling on the coarse plot grid) keeps narrow nebular lines as modest,

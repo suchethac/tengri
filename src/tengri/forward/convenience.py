@@ -234,7 +234,7 @@ def predict_photometry_batch(
         own arrays, which is correct for every ordinary call. Pass them only
         when wrapping this helper in your own JAX transform, so the grid enters
         as an argument instead of being frozen into your compiled program.
-    chunk_size : int, keyword-only, default 32
+    chunk_size : int, keyword-only, default ``GALAXY_CHUNK_SIZE`` (32)
         Galaxies per compiled chunk [galaxies]. Peak memory scales with the chunk:
         each galaxy holds one ``(n_age, n_wave)`` per-age cube, about
         ``n_age * n_wave * 8`` bytes [bytes]. Larger is faster and hungrier.
@@ -281,7 +281,7 @@ def predict_spectrum_batch(
         Each value has shape (N, ...) with leading batch dimension.
     ssp_data, template_data : Any | None, keyword-only, optional
         The JIT-threading channel, see :func:`predict_photometry_batch` (#1793).
-    chunk_size : int, keyword-only, default 32
+    chunk_size : int, keyword-only, default ``GALAXY_CHUNK_SIZE`` (32)
         Galaxies per compiled chunk, see :func:`predict_photometry_batch`.
 
     Returns
