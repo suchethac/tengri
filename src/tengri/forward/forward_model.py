@@ -1111,7 +1111,7 @@ class ForwardModel:
             new_inner,
             sub.galaxies,
             shared=sub.shared,
-            priors=sub.priors,
+            priors=sub.priors or None,
             data_type=sub.data_type,
         )
         return dataclasses.replace(pop, sed=new_sub)
