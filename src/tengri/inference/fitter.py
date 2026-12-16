@@ -456,8 +456,7 @@ def split_fitter_kwargs(kwargs):
 # (``_params_override``, data, noise) lives on the Fitter.
 #
 # Keyed weakly on the source model, so the entry dies with the user's model and
-# clones are not pinned. Mirrors ``_model_cache``'s WeakKeyDictionary, which
-# already establishes that models are hashable and weak-referenceable.
+# clones are not pinned. This memo requires hashable, weak-referenceable models.
 def _inner_sed(model):
     """The SEDModel under a ForwardModel wrapper, or ``model`` itself when unwrapped."""
     resolve = getattr(model, "_inner_sed_for_delegation", None)
@@ -1705,7 +1704,6 @@ def _approx_decline_slot(resolved) -> str:
 # constructs a fresh bound method on every attribute access, so
 # ``jax.jit(model.predict_photometry)`` is a different function each time and
 # recompiles. Holding the wrapper keeps the identity stable across fits.
-_PREDICT_JIT_CACHE: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 
 
 def _memoized_predict_jit(model, name: str):
@@ -1714,7 +1712,7 @@ def _memoized_predict_jit(model, name: str):
     Parameters
     ----------
     model : SEDModel or ForwardModel
-        Fit model; the weak cache key.
+        Fit model that owns the wrapper.
     name : str
         Attribute name of the accessor to wrap, e.g. ``"predict_photometry"``.
 
@@ -1723,16 +1721,8 @@ def _memoized_predict_jit(model, name: str):
     callable
         The jitted accessor, the same object on every call for a given
         ``(model, name)``, so JAX reuses its compiled executable.
-
-    Notes
-    -----
-    A model that is unhashable or not weak-referenceable falls back to a fresh
-    ``jax.jit`` each call, which is the previous behavior rather than an error.
     """
-    try:
-        bucket = _PREDICT_JIT_CACHE.setdefault(model, {})
-    except TypeError:
-        return jax.jit(getattr(model, name))
+    bucket = _model_cache_owner.get_or_compile_model(model).setdefault("predict_jit", {})
     fn = bucket.get(name)
     if fn is None:
         fn = jax.jit(getattr(model, name))

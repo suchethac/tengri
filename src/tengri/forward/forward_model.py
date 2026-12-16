@@ -24,6 +24,7 @@ from typing import Any
 import jax.numpy as jnp
 import numpy as np
 
+from tengri.forward._model_runtime import _ModelRuntime
 from tengri.forward.population import Population
 from tengri.inference._backend_registry import DEFAULT_METHOD
 from tengri.observation.noise import DETECTED as _DETECTED
@@ -99,7 +100,7 @@ def _resolve_sed_approx(sed, approx, observation):
 
 
 @dataclass(frozen=True)
-class ForwardModel:
+class ForwardModel(_ModelRuntime):
     """The outer shell of the forward model, and the surface inference consumes.
 
     Holds one or more populations plus an observation, and exposes
