@@ -1,22 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""Per-model runtime cache using a WeakKeyDictionary.
-
-Replaces the pattern of monkey-patching private dicts onto SEDModel at runtime
-(model._jit_engine_cache = {}, model._loss_fn_cache = {}, etc.).
-
-Keyed on the SEDModel object identity. When a rebuild (``with_approx``,
-``with_runtime_redshift``) later returns a new SEDModel, the new instance
-gets a fresh cache and the JIT functions recompile on first use, an
-acceptable cost since the cached artefacts can always be regenerated.
-
-Structural kernel cache: two SEDModel instances with identical compile_signature()
-share their prediction-kernel JIT compiles via
-``ModelCacheOwner.get_structural_kernel()``.
-
-All state lives on ``ModelCacheOwner`` instances; the module-level
-``_default_owner`` singleton backs the deprecated free functions below and
-the internal callers in ``fitter.py`` / ``jit_engine.py`` / ``backends/``.
-"""
+"""Model-owned runtime programs and bounded, shared structural kernels."""
 
 from __future__ import annotations
 
@@ -28,28 +11,84 @@ from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Any
 
+_MODEL_CACHE_LOCK = threading.Lock()
+
+
+class _ModelNamespaces:
+    """Hold one namespace per cache owner, without extending the owner's lifetime."""
+
+    def __init__(self):
+        self.by_owner: weakref.WeakKeyDictionary[_ModelCacheIndex, dict] = (
+            weakref.WeakKeyDictionary()
+        )
+
+
+class _ModelCacheIndex:
+    """Track model-owned namespaces weakly so an explicit clear can find them."""
+
+    def __init__(self):
+        self._live: weakref.WeakSet[_ModelNamespaces] = weakref.WeakSet()
+
+    def __getitem__(self, model):
+        return object.__getattribute__(model, "_inference_caches").by_owner[self]
+
+    def __contains__(self, model):
+        try:
+            self[model]
+        except (AttributeError, KeyError):
+            return False
+        return True
+
+    def __len__(self):
+        return len(self._live)
+
+    def get_or_create(self, model):
+        try:
+            namespaces = object.__getattribute__(model, "_inference_caches")
+        except AttributeError:
+            namespaces = _ModelNamespaces()
+            try:
+                object.__setattr__(model, "_inference_caches", namespaces)
+            except AttributeError:
+                # A foreign slotted object without a runtime slot can still run uncached.
+                return {}
+        self._live.add(namespaces)
+        return namespaces.by_owner.setdefault(self, {})
+
+    def discard(self, model):
+        try:
+            namespaces = object.__getattribute__(model, "_inference_caches")
+        except AttributeError:
+            return
+        namespaces.by_owner.pop(self, None)
+        self._live.discard(namespaces)
+
+    def clear(self):
+        for namespaces in self._live:
+            namespaces.by_owner.pop(self, None)
+        self._live.clear()
+
 
 @dataclass(frozen=True)
 class ModelCacheOwner:
     """Explicit owner of per-model and structural kernel cache state.
 
-    Manages a per-SEDModel WeakKeyDictionary cache and a bounded LRU cache
-    for prediction kernels shared across models with identical compile signatures.
-    Mirrors the design of CompileCache in jit_engine.py.
+    Indexes model-owned namespaces without retaining their contents. The model
+    owns the namespace because its programs can close over it. A separate
+    bounded LRU shares prediction kernels across models with matching signatures.
 
     Parameters
     ----------
     max_kernel_entries : int, optional
         Maximum number of structural kernel cache entries to hold before
         evicting oldest. Default 4; tune via TENGRI_STRUCTURAL_CACHE_MAXSIZE.
-    _model_caches : weakref.WeakKeyDictionary
-        Per-model runtime namespaces keyed on SEDModel object identity.
-        Do not access directly; use get_or_compile_model().
+    _model_caches : _ModelCacheIndex
+        Weak index of the runtime namespaces held by the models.
     _kernel_cache : OrderedDict
         Structural kernel cache for JIT functions keyed on compile signature.
         Do not access directly; use get_structural_kernel().
     _lock : threading.Lock
-        Thread safety for concurrent access.
+        Protects the shared structural kernel cache.
 
     Attributes
     ----------
@@ -59,7 +98,7 @@ class ModelCacheOwner:
     max_kernel_entries: int = field(
         default_factory=lambda: int(os.environ.get("TENGRI_STRUCTURAL_CACHE_MAXSIZE", "4"))
     )
-    _model_caches: weakref.WeakKeyDictionary = field(default_factory=weakref.WeakKeyDictionary)
+    _model_caches: _ModelCacheIndex = field(default_factory=_ModelCacheIndex)
     _kernel_cache: OrderedDict[Any, Any] = field(default_factory=OrderedDict)
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
@@ -79,12 +118,8 @@ class ModelCacheOwner:
         dict
             The mutable namespace dict for this model.
         """
-        with self._lock:
-            try:
-                return self._model_caches[model]
-            except KeyError:
-                self._model_caches[model] = {}
-                return self._model_caches[model]
+        with _MODEL_CACHE_LOCK:
+            return self._model_caches.get_or_create(model)
 
     def get_structural_kernel(self, signature: tuple, build_fn=None) -> dict:
         """Get or create the shared kernel namespace for this signature.
@@ -129,7 +164,7 @@ class ModelCacheOwner:
 
     def clear(self) -> None:
         """Clear all cached entries (both model and kernel caches)."""
-        with self._lock:
+        with _MODEL_CACHE_LOCK, self._lock:
             self._model_caches.clear()
             self._kernel_cache.clear()
 
@@ -169,8 +204,8 @@ def clear_model_cache(model: Any) -> None:
         DeprecationWarning,
         stacklevel=2,
     )
-    with _default_owner._lock:
-        _default_owner._model_caches.pop(model, None)
+    with _MODEL_CACHE_LOCK:
+        _default_owner._model_caches.discard(model)
 
 
 def get_structural_kernel_cache(signature: tuple) -> dict:

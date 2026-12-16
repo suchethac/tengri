@@ -88,6 +88,7 @@ from tengri.config.exceptions import (
 )
 from tengri.config.settings import CUE_FULL_CATALOG_DEFAULT
 from tengri.cosmology import age_at_z, luminosity_distance
+from tengri.forward._model_runtime import _ModelRuntime
 from tengri.forward.approx_policy import BAND_PROJECTION_KEYS, ApproxPolicy
 from tengri.forward.precompute.band_table import (
     BandTable,
@@ -3057,7 +3058,7 @@ def feature_lut_serves_line_channel(model) -> bool:
     return not (callable(has_catalog) and has_catalog())
 
 
-class SEDModel:
+class SEDModel(_ModelRuntime):
     """Differentiable SED forward model with modular physics and clean API.
 
     The forward model maps physical parameters (stellar mass, SFH, metallicity,
@@ -9332,9 +9333,17 @@ class SEDModel:
                 f"{type(self._nebular_backend).__name__ if self._nebular_backend else 'none'}."
             )
 
-        from tengri.components.nebular.nebular_grid_precompute import _refuse_freed_optional_axes
+        from tengri.components.nebular.nebular_grid_precompute import (
+            _is_per_age_cue,
+            _refuse_freed_optional_axes,
+        )
 
         _refuse_freed_optional_axes(self.spec)
+        if _is_per_age_cue(self):
+            from tengri.components.nebular.nebular_grid_per_age import refuse_unsupported_per_age
+
+            # Before the component chain, whose build a refusal would waste.
+            refuse_unsupported_per_age(self)
 
         target_wavelengths = jnp.asarray(target_wavelengths)
         # Snap each target within 0.5 A of a true backend catalog line to
