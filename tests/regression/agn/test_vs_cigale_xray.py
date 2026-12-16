@@ -229,9 +229,9 @@ def test_xray_anisotropy_ratio_face_edge():
 
 @pytest.mark.regression_paper
 def test_alpha_ox_relations_agree_at_canonical_l2500():
-    """All three α_OX correlations should agree to within ~0.05 at L_2500 ~ 1e30.
+    """Both α_OX correlations should agree to within ~0.05 at L_2500 ~ 1e30.
 
-    Just+2007, Lusso–Risaliti 2016, and Lusso–Risaliti 2017 are calibrated on
+    Just+2007 and the Lusso–Risaliti 2016 γ-β fit are calibrated on
     different samples but cross at the median quasar luminosity
     L_2500 ≈ 1e30 erg/s/Hz. Tighter than 0.05 dex in α_OX corresponds to
     < 0.13 dex in L_2keV (factor ~1.35).
@@ -239,33 +239,26 @@ def test_alpha_ox_relations_agree_at_canonical_l2500():
     l_2500 = 1e30
     a_j = float(alpha_ox_from_l2500(l_2500, relation="just2007"))
     a_lr16 = float(alpha_ox_from_l2500(l_2500, relation="lusso_risaliti_2016"))
-    a_lr17 = float(alpha_ox_from_l2500(l_2500, relation="lusso_risaliti_2017"))
 
     # Just+2007: -0.137 * 30 + 2.638 = -1.472
-    # LR16:      -0.137 * 30 + 2.594 = -1.516
-    # LR17:      -0.159 * 30 + 3.32  = -1.450
+    # LR16:      0.3838 * ((0.642 - 1) * 30 + 6.965) = -0.1374004 * 30 + 2.673167 = -1.4488
     np.testing.assert_allclose(a_j, -1.472, atol=1e-3)
-    np.testing.assert_allclose(a_lr16, -1.516, atol=1e-3)
-    np.testing.assert_allclose(a_lr17, -1.450, atol=1e-3)
+    np.testing.assert_allclose(a_lr16, -1.4488, atol=1e-3)
 
-    # Cross-check: all three within 0.07 of each other at canonical L_2500
-    spread = max(a_j, a_lr16, a_lr17) - min(a_j, a_lr16, a_lr17)
-    assert spread < 0.07, f"α_OX spread {spread:.3f} larger than expected"
+    spread = abs(a_j - a_lr16)
+    assert spread < 0.05, f"α_OX spread {spread:.3f} larger than expected"
 
 
 @pytest.mark.regression_paper
 def test_alpha_ox_relations_diverge_at_high_luminosity():
-    """At high L_2500 = 1e32, LR16/LR17 should give different α_OX than Just+07."""
+    """At high L_2500 = 1e32 the LR16 and Just+07 α_OX differ by the coefficient gap."""
     l_2500 = 1e32
     a_j = float(alpha_ox_from_l2500(l_2500, relation="just2007"))
     a_lr16 = float(alpha_ox_from_l2500(l_2500, relation="lusso_risaliti_2016"))
-    a_lr17 = float(alpha_ox_from_l2500(l_2500, relation="lusso_risaliti_2017"))
 
-    # LR17 has a different slope (-0.159 vs -0.137), so the gap grows with L
-    # At L_2500 = 1e32: Just gives -1.746, LR17 gives -1.768 (close)
-    # but at L_2500 = 1e29: Just gives -1.335, LR17 gives -1.291 (diverging)
-    # Verify the LR16 vs Just gap is exactly the intercept difference (constant slope).
-    assert abs((a_j - a_lr16) - (2.638 - 2.594)) < 1e-6
+    # Just: -0.137 * 32 + 2.638 = -1.746; LR16: -0.1374004 * 32 + 2.673167 = -1.7236
+    expected_gap = (-0.137 * 32.0 + 2.638) - (0.3838 * ((0.642 - 1.0) * 32.0 + 6.965))
+    assert abs((a_j - a_lr16) - expected_gap) < 1e-6
 
 
 @pytest.mark.regression_paper
