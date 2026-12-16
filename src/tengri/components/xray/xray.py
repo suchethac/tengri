@@ -1721,6 +1721,7 @@ def _xray_agn_corona_bolometric(
     alpha_ox: float = -1.4,
     log_nh: float = 20.0,
     scattered_frac: float = 0.01,
+    log_L_agn_bol: float | None = None,
 ) -> jnp.ndarray:
     r"""**DEPRECATED**: AGN corona from bolometric luminosity (with N_H absorption).
 
@@ -1781,7 +1782,10 @@ def _xray_agn_corona_bolometric(
     # Monochromatic luminosity density at 2500 A in erg/s/Hz.
     # L_bol = BC_2500 * nu_2500 * L_nu(2500) => L_nu = L_bol / (BC * nu)
     # BC_2500 ~ 5.15 (Shen+2008 at 3000 A, applied at 2500 A), nu_2500 = c / 2500 A = 1.199e15 Hz
-    L_2500 = L_agn_bol / (_BC_2500 * _NU_2500_HZ)  # erg/s/Hz
+    if log_L_agn_bol is None:
+        L_2500 = L_agn_bol / (_BC_2500 * _NU_2500_HZ)
+    else:
+        L_2500 = _pow10(log_L_agn_bol - jnp.log10(_BC_2500 * _NU_2500_HZ))
 
     # alpha_ox = 0.3838 * log10(L_2keV / L_2500A)
     # => L_2keV = L_2500 * 10^(alpha_ox / 0.3838)
