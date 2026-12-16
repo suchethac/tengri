@@ -136,3 +136,22 @@ def test_explicit_none_shock_leaves_the_catalog_photoionized():
     )
     d = m.predict_state({}).derived
     assert d.get("log_shock_line_lums") is None
+
+
+@pytest.mark.regression_bug
+def test_float32_shock_lines_match_float64():
+    """The float32 path (reference-scale anchor) gives the float64 attenuated lines."""
+    targets = [HBETA, OIII, HALPHA, NII]
+
+    def attenuated():
+        d = _model().predict_state({"shock_frac": jnp.asarray(0.5)}).derived
+        waves = np.asarray(d["line_waves"], dtype=float)
+        idx = [int(np.argmin(np.abs(waves - t))) for t in targets]
+        return np.asarray(d["log_line_lums_attenuated"], dtype=float)[idx]
+
+    ref = attenuated()
+    with jax.enable_x64(False):
+        f32 = attenuated()
+    assert np.all(np.isfinite(f32))
+    # Measured 4.4e-6 dex.
+    np.testing.assert_allclose(f32, ref, atol=1e-4)
