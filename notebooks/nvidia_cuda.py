@@ -318,7 +318,6 @@ def task_catalog(model, params, args):
         "ess_min_per_galaxy": ess_min,
         "all_draws_finite": finite,
         "convergence": repr(cp.convergence()),
-        "n_converged": int(cp.convergence().n_converged),
     }
 
 
@@ -929,8 +928,7 @@ display(Markdown(md_table(["galaxies", "CPU f32 [s]", "GPU f32 [s]", "faster"], 
 for label in ("CPU float64", "GPU float64"):
     print(f"{label} at 16 galaxies: {CATALOG[(label, 16)]['wall_s']:.1f} s")
 for key, res in CATALOG.items():
-    print(key, "all draws finite:", res["all_draws_finite"], "|",
-          f"{res['n_converged']} of {key[1]} galaxies converged")
+    print(key, "all draws finite:", res["all_draws_finite"], "|", res["convergence"])
 
 # %% [markdown]
 # ### A posterior for 8 galaxies: NUTS against HMC
