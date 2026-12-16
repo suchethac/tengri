@@ -26,8 +26,8 @@ Differentiable SED fitting code in JAX. Models galaxy star formation histories a
 # in tests/conftest.py and deselected by default: 15% of the tests, but the
 # overwhelming majority of the wall clock (test_user_scenarios alone runs about 9 min).
 # They run in CI as a schedule/label-gated job.
-.venv/bin/pytest tests/ -q -m slow            # the heavy trees only
-.venv/bin/pytest tests/ -q -m 'not crossval'  # everything (fast + slow)
+.venv/bin/pytest tests/ -q -m 'slow and not vi'            # the heavy trees, excluding VI
+.venv/bin/pytest tests/ -q -m 'not crossval and not vi'  # everything (fast + slow), excluding VI
 
 # Benchmarks (run after changes to forward model or inference)
 JAX_PLATFORMS=cpu .venv/bin/python bench/scripts/benchmark_forward_model.py
@@ -36,9 +36,16 @@ JAX_PLATFORMS=cpu .venv/bin/python scripts/test_vi_memory_hybrid.py
 # Notebook sync (jupytext percent-format)
 cd notebooks && jupytext --sync *.py
 
-# Cross-validation (NOT run by default)
-.venv/bin/pytest -m crossval tests/crossval/
+# Cross-validation (NOT run by default; VI remains excluded)
+.venv/bin/pytest -m 'crossval and not vi' tests/crossval/
+
+# Variational inference (manual only until after publication)
+.venv/bin/pytest tests/ -q -m vi
 ```
+
+The `vi` marker means a test fits or samples with variational inference. It is
+excluded from every automated run until after publication (owner, 2026-12-16);
+run it by hand with `-m vi`.
 
 ## JAX persistent compilation cache
 

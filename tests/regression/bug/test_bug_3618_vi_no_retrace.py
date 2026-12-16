@@ -21,7 +21,7 @@ from tengri.inference.backends.vi.gaussian import fit_gaussian_vi
 
 from .test_bug_2667_2668_vi_censoring_and_likelihood_cache import _build_model
 
-pytestmark = pytest.mark.regression_bug
+pytestmark = [pytest.mark.regression_bug, pytest.mark.vi]
 
 _KEY = jax.random.PRNGKey(3)
 _FIT = dict(n_steps=15, n_samples=8)

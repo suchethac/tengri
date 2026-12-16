@@ -9,7 +9,7 @@ from jax.flatten_util import ravel_pytree
 
 from tengri.inference.backends.vi.native import build_native_vi_linear_engine
 
-pytestmark = pytest.mark.contract
+pytestmark = [pytest.mark.contract, pytest.mark.vi]
 
 
 def _make_linear_problem(n_data=8, n_params=3, seed=0):

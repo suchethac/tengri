@@ -37,7 +37,7 @@ from tengri.components.stellar.sfh.registry import _AGE_UNIV_GYR
 from tengri.inference._backend_registry import get_backend
 from tengri.parameters.priors import Uniform
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.vi]
 
 
 def _tier(method):
