@@ -138,3 +138,29 @@ def test_frac_prior_excludes_one():
 
     decl = next(d for d in SHOCK_PARAMS if d.name == "shock_frac")
     assert decl.free_prior.hi < 1.0
+
+
+@pytest.mark.gradient
+def test_no_ionizing_photons_gives_no_shock_and_a_finite_gradient():
+    """log_nion = -inf (a grid with no bins below 912 Å): zero shock, finite gradient."""
+    from tengri.components.nebular.shock_model import ShockNebular
+
+    comp = ShockNebular()
+    wave = jnp.linspace(3000.0, 9000.0, 256)
+    sed_in = jnp.full_like(wave, 1e28)
+
+    def total(frac):
+        p = {
+            "frac": frac,
+            "log_lhalpha": jnp.asarray(41.0),
+            "velocity": jnp.asarray(300.0),
+            "log_density": jnp.asarray(0.0),
+            "b_over_sqrt_n": jnp.asarray(1.0),
+        }
+        _, pub = comp.predict(p, sed_in, wave, log_nion=jnp.asarray(-jnp.inf))
+        return jnp.sum(pub["sed_shock"])
+
+    assert float(total(jnp.float64(0.3))) == 0.0
+    g = jax.grad(total)(jnp.float64(0.3))
+    # grad-assert: finite-only — with no ionizing photons the shock is identically 0, so is d/dfrac
+    assert np.isfinite(float(g)), g
