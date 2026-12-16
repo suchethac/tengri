@@ -24,7 +24,7 @@ import jax.numpy as jnp
 
 from tengri.inference._censoring import detected_chi2_dof, refuse_unsupported_censoring
 from tengri.inference._model_cache import _default_owner as _model_cache_owner
-from tengri.inference._sample_utils import _mean_params
+from tengri.inference._sample_utils import _mean_params, check_posterior_method
 from tengri.inference.likelihoods.gaussian import diag_noise_operators
 
 
@@ -62,11 +62,20 @@ def run_nifty_fast_vi(
         Advanced configuration. If None, uses defaults.
     posterior_method : str
         ``"jit"`` (default), fast JIT CG sampling.
+        ``"nonlinear"``, geoVI-curved JIT draws.
         ``"blackjax"``, independent NUTS sampling.
+        ``"nifty"``, NIFTy ``draw_linear_residual`` (slow).
     verbose : bool
         Print progress.
+
+    Raises
+    ------
+    ParameterError
+        If ``posterior_method`` is not one of the values above.
     """
     import time
+
+    check_posterior_method(posterior_method, "run_nifty_fast_vi")
 
     from tengri.inference.context import InferenceContext
     from tengri.inference.posterior import Posterior
@@ -162,21 +171,14 @@ def run_nifty_fast_vi(
                 all_sample_dicts,
                 verbose=verbose,
             )
-        elif posterior_method == "blackjax":
-            all_sample_dicts = fitter._draw_blackjax_samples(
+        else:
+            all_sample_dicts = fitter._draw_posterior_samples(
                 likelihood,
                 converged_dict,
                 draw_key,
                 n_posterior_samples,
                 all_sample_dicts,
-                verbose=verbose,
-            )
-        else:
-            all_sample_dicts = fitter._draw_jit_samples(
-                converged_dict,
-                draw_key,
-                n_posterior_samples,
-                all_sample_dicts,
+                method=posterior_method,
                 verbose=verbose,
             )
 
@@ -443,12 +445,20 @@ def run_nifty_vi(
         Advanced configuration for NIFTy optimize_kl.
         If None, uses Philipp Frank's recommended defaults.
     posterior_method : str
-        "linear" (default), draw_linear_residual, consistent with geoVI.
-        "blackjax", BlackJAX NUTS, independent MCMC samples.
+        ``"jit"`` (default), JIT-compiled CG draws.
+        ``"nifty"``, draw_linear_residual, consistent with geoVI (``"linear"`` is an alias).
+        ``"blackjax"``, BlackJAX NUTS, independent MCMC samples.
     verbose : bool
         Print progress.
+
+    Raises
+    ------
+    ParameterError
+        If ``posterior_method`` is not one of the values above.
     """
     import time
+
+    check_posterior_method(posterior_method, "run_nifty_vi")
 
     try:
         import nifty8.re as jft
