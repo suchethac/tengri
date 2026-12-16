@@ -663,7 +663,9 @@ def fd_grad(f, x: float, eps: float = 1e-4) -> float:
 
 #: Trees whose tests are sampler-driven end-to-end fits. They are auto-marked
 #: `slow` so the default run is the PR-gating fast tier; CI runs them as a
-#: separate schedule/label-gated job.
+#: separate schedule/label-gated job. VI fits/samples are independently marked
+#: `vi` at their test or module and excluded from every automated run; run by
+#: hand with `-m vi` until after publication (owner, 2026-12-16).
 _SLOW_TREES = ("inference", "integration")
 
 

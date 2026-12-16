@@ -208,6 +208,7 @@ _ENERGY_CASES = [
 ]
 
 
+@pytest.mark.vi
 @pytest.mark.parametrize("family", sorted(_FAMILIES))
 @pytest.mark.parametrize("mass", [10.5, 10.9])
 @pytest.mark.parametrize(("mask_value", "scale"), _ENERGY_CASES)
@@ -229,6 +230,7 @@ def test_vi_energy_equals_the_closed_form(ssp, truth, family, mass, mask_value, 
     assert got == pytest.approx(want, rel=1e-10)
 
 
+@pytest.mark.vi
 @pytest.mark.parametrize("family", sorted(_FAMILIES))
 def test_without_a_mask_the_energy_is_half_chi_squared(ssp, truth, family):
     """No ``data_mask``: the energy is the detection ``0.5 chi^2`` of main, unchanged.
@@ -248,6 +250,7 @@ def test_without_a_mask_the_energy_is_half_chi_squared(ssp, truth, family):
 # ── gradient of a violated limit ─────────────────────────────────────────────
 
 
+@pytest.mark.vi
 @pytest.mark.parametrize("family", sorted(_FAMILIES))
 def test_gradient_of_a_limit_violated_by_thirty_sigma(ssp, truth, family):
     """A lower limit 30 sigma above the model has a finite, nonzero, correct gradient.
@@ -304,6 +307,7 @@ def map_means(ssp, truth):
 
 
 @pytest.mark.slow
+@pytest.mark.vi
 @pytest.mark.parametrize("method", sorted(_MAIN_DETECTION_MEAN))
 def test_vi_with_a_satisfied_limit_matches_map_and_not_the_detection_fit(
     ssp, truth, map_means, method
@@ -323,6 +327,7 @@ def test_vi_with_a_satisfied_limit_matches_map_and_not_the_detection_fit(
 
 
 @pytest.mark.slow
+@pytest.mark.vi
 @pytest.mark.parametrize("method", sorted(_MAIN_DETECTION_MEAN))
 def test_vi_without_a_mask_is_unchanged_from_main(ssp, truth, method):
     """No ``data_mask``: the posterior mean is the value main returns.
@@ -339,6 +344,7 @@ def test_vi_without_a_mask_is_unchanged_from_main(ssp, truth, method):
 # ── refusal where the engine cannot score a limit ────────────────────────────
 
 
+@pytest.mark.vi
 @pytest.mark.parametrize("method", sorted(VI_METHODS_HONORING_DATA_MASK))
 @pytest.mark.parametrize("limit", [1, -1])
 def test_a_free_noise_model_with_a_limit_is_refused_by_name(ssp, truth, method, limit):
@@ -349,6 +355,7 @@ def test_a_free_noise_model_with_a_limit_is_refused_by_name(ssp, truth, method, 
     assert "vi_fullrank" in str(exc.value)
 
 
+@pytest.mark.vi
 def test_a_free_noise_model_with_an_all_detected_mask_is_not_refused(ssp, truth):
     """An all-zero ``data_mask`` flags no limit, so nothing is dropped and nothing is refused."""
     fitter = _fitter(ssp, truth, scale=1.0, mask_value=0, free_noise=True)
@@ -367,6 +374,7 @@ def _likelihood_energy(fitter, z):
     return float(_nifty_energy(fitter, _free_noise_primals)(z))
 
 
+@pytest.mark.vi
 @pytest.mark.parametrize("free_noise", [False, True], ids=["fixed_noise", "free_noise"])
 def test_two_fitters_on_one_model_each_score_their_own_data(ssp, truth, free_noise):
     """A second ``Fitter`` on one model object scores its own data, not the first's.

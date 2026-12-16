@@ -1758,7 +1758,7 @@ def unified_nlr_blr(
     >>> bool(jnp.all(sed >= 0))
     True
     """
-    l_bol_erg = 10.0**agn_log_lbol * _LSUN_ERG
+    log10_l_bol_erg = agn_log_lbol + jnp.log10(_LSUN_ERG)
 
     # Derive torus covering factor from opening angle for consistency:
     # covering_factor ~ cos(theta_torus). If agn_torus_frac is at default
@@ -1818,7 +1818,7 @@ def unified_nlr_blr(
     # --- NLR emission (isotropic, always visible) ---
     # NLR is illuminated by the disc bolometric luminosity.
     # Pluggable: use nlr_fn if provided, else the built-in analytic template.
-    log10_l_disc_bol_erg = jnp.log10((1.0 - agn_torus_frac) * l_bol_erg)
+    log10_l_disc_bol_erg = log10_l_bol_erg + jnp.log10(1.0 - agn_torus_frac)
     _nlr_fn = nlr_fn if nlr_fn is not None else compute_nlr_sed
     l_nlr = _nlr_fn(
         wavelength,
@@ -1833,9 +1833,7 @@ def unified_nlr_blr(
     _blr_fn = blr_fn if blr_fn is not None else compute_blr_sed
     l_blr_raw = _blr_fn(
         wavelength,
-        log10_l_disc_bol_erg=jnp.log10(
-            l_bol_erg
-        ),  # Full intrinsic L_bol; BLR is interior to torus
+        log10_l_disc_bol_erg=log10_l_bol_erg,  # BLR is interior to torus
         covering_fraction=agn_blr_cf,
         fwhm_kms=agn_blr_fwhm,
         **_kwargs,
@@ -1852,7 +1850,8 @@ def unified_nlr_blr(
     if include_xray:
         l_xray_contrib = _xray_agn_corona_legacy(
             wavelength,
-            L_agn_bol=l_bol_erg,
+            L_agn_bol=0.0,
+            log_L_agn_bol=log10_l_bol_erg,
             gamma=xray_gamma_agn,
             E_cut=xray_E_cut,
             alpha_ox=-1.4 + xray_alpha_ox,
@@ -1864,7 +1863,8 @@ def unified_nlr_blr(
         l_radio_contrib = radio_total(
             wavelength,
             L_ir=0.0,  # No IR contribution to radio for AGN-only model
-            L_agn_bol=l_bol_erg,
+            L_agn_bol=0.0,
+            log_L_agn_bol=log10_l_bol_erg,
             q_ir=radio_q_ir,
             alpha_sf=radio_alpha_sf,
             radio_loudness=radio_loudness,

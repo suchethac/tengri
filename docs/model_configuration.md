@@ -272,7 +272,7 @@ met={'alpha_fe_evolving': True, 'alpha_fe_old': Uniform(0.0, 0.6), 'alpha_fe_you
 ```
 
 **Gotchas:**
-- Metallicity is **separate from star formation**. `met=` selects SSP templates; `neb={'logZ_gas': ...}` drives nebular emission independently.
+- Metallicity is **separate from star formation**. `met=` selects SSP templates; `neb={'type': ..., 'logZ_gas': ...}` drives nebular emission independently.
 - Default `met_logzsol = 0.0` (solar). The SSP grid uses absolute `log10(Z)` internally, with a Zsun offset (Asplund 2009).
 - A tabulated (per-SSP-age) `met=` beside a non-tabulated `sfh` warns but does not raise.
 

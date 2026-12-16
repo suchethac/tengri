@@ -218,7 +218,7 @@ def _warn_gas_left_at_default(fwd, hist, params):
         f"not follow the stars, so nebular emission here is computed for gas "
         f"that never enriched with the population that ionizes it. Pass "
         f"met_gas= (the same units as met=) to tie them together, or set "
-        f"neb={{'logZ_gas': ...}} deliberately to keep them apart (#1677).",
+        f"neb={{'type': ..., 'logZ_gas': ...}} deliberately to keep them apart (#1677).",
         GasStellarMetallicityWarning,
         gas_logzsol=gas,
         stellar_present_day_min=float(present_day.min()),

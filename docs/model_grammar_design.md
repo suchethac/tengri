@@ -80,7 +80,7 @@ dust_emission={'type': 'dale2014', ...}
 
 Attenuation requires the law to be named. `dust_attenuation={'type': 'two_component', 'all_params': Fixed(DEFAULT)}` raises. See `tengri.list_dust_laws()` for the options. On a two-component attenuation, give either one `law` for both screens, or both `law_bc` and `law_diff`. Giving only one of them raises.
 
-Physics is switched on by presence, not by flags: omit a group's dict and it is off. There is no `apply_neb=True` flag; nebular emission is switched on only by the `neb=` dict. A group given without `'type'` falls back to a default that differs by group: igm uses `'inoue14'` and dust_attenuation uses `'two_component'`, but a type-less `neb` dict stays off. Name the `'type'` to avoid surprises.
+Physics is switched on by presence, not by flags: omit a group's dict and it is off. There is no `apply_neb=True` flag; nebular emission is switched on only by the `neb=` dict. A group given without `'type'` either falls back to a stated default (igm uses `'inoue14'`, dust_attenuation `'two_component'`, shock `'mappings'`) or raises: `neb`, `dust_emission`, `xray` and `agb_dust` have no default and refuse a dict without `'type'`. Use `{'type': 'none'}` to turn one off explicitly.
 
 ## Redshift is required
 

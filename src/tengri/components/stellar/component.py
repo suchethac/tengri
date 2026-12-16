@@ -712,13 +712,18 @@ def _cic_integrand(ssp_ages_yr, sfh_fn, sfh_kwargs, sfh_spec_fn, tab_lbt_yr, t_o
     # binned SFHs are represented sharply. A tabulated SFH's own nodes ARE its
     # exact knots. Parametric families have no bin edges (None).
     edges_yr = tab_lbt_yr if tab_lbt_yr is not None else _sfh_bin_edges_yr(sfh_spec_fn, sfh_kwargs)
-    _age0_yr = fine_age_yr[0]
-    _epsilon_yr = jnp.maximum(_age0_yr * 1e-6, 1e-3)
-    if edges_yr is not None:
+    if tab_lbt_yr is not None:
         # Table nodes younger than the youngest SSP age keep their place: clamped up to
         # it, a history that lies wholly below it formed no mass (#3661).
-        knots_lo_yr = ssp_ages_yr[0] if tab_lbt_yr is None else _epsilon_yr
-        fine_age_yr = _inject_edge_knots(fine_age_yr, edges_yr, knots_lo_yr, hi_yr)
+        _age0_yr = fine_age_yr[0]
+        _epsilon_yr = jnp.maximum(_age0_yr * 1e-6, 1e-3)
+        fine_age_yr = _inject_edge_knots(fine_age_yr, edges_yr, _epsilon_yr, hi_yr)
+    else:
+        if edges_yr is not None:
+            fine_age_yr = _inject_edge_knots(fine_age_yr, edges_yr, ssp_ages_yr[0], hi_yr)
+        # Read after the edges: a bin edge at the youngest SSP age moves the first node.
+        _age0_yr = fine_age_yr[0]
+        _epsilon_yr = jnp.maximum(_age0_yr * 1e-6, 1e-3)
     # #2635: the [0, age0] sliver (``age0 = ssp_ages_yr[0]``, this grid's own
     # minimum per :func:`_refine_sfh_table_ages`) is never sampled by the grid
     # above; :func:`_cic_parcels`'s own lookback-0 prepend holds the grid's
@@ -3288,7 +3293,7 @@ class StellarSEDComponent:
                 "once, before any parameter value is known. Use the exact path "
                 "(approx=None, the default) instead -- approx='auto' already "
                 "resolves to it for this model. Fix agb_dust_weight (e.g. "
-                "agb_dust={'weight': Fixed(1.0)}) to use a precompute LUT."
+                "agb_dust={'type': 'fsps_shell', 'weight': Fixed(1.0)}) to use a precompute LUT."
             )
 
         # Static ionizing-bin count from the concrete build-time SSP grid, so

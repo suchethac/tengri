@@ -8754,7 +8754,13 @@ class SEDModel:
         in place of ``predict_state`` when this holds, and the likelihood builder
         (``inference/_prediction.py``) applies the same rule to skip the full forward.
         A photometry-only attachment tabulates no lines and returns False.
+
+        A model with a shock returns False too: the grid tabulates the photoionized
+        lines only, and the shock's lines enter the catalog the forward publishes
+        (#3924), so reading the grid alone would drop them.
         """
+        if getattr(self, "_uses_shock", False):
+            return False
         grid = getattr(self, "_nebular_grid_table", None)
         return grid is not None and grid.wavelengths.shape[0] > 0
 
@@ -8840,15 +8846,9 @@ class SEDModel:
         -----
         **JIT-compatible**: no, delegates to nebular backend.
 
-        **Shock component limitation**: When a model includes both
-        an active shock component and a photoionized backend (Cue/CloudyGrid),
-        the shock's discrete line luminosities are **not** published to the
-        returned catalog. MAPPINGS V bakes shock lines into the continuum SED
-        only (``sed_shock``), which is invisible to this catalog-reading surface.
-        The shock will constrain only through continuum (broadband/spectrum), with
-        zero gradient from line-flux channels. Use :meth:`measure_line_fluxes`
-        (pipeline-style flux extraction from the spectrum) to measure shock lines
-        self-consistently with the stellar continuum.
+        **Shock lines**: a model with a shock component (``shock={...}``) adds the
+        MAPPINGS V shock lines to the catalog, behind the dust component's
+        ``shock_screen``, so shock parameters reach line fluxes and their gradients.
 
         Observed flux is calculated from luminosity via:
 
@@ -8865,31 +8865,6 @@ class SEDModel:
                 "No nebular backend with line prediction configured. Cannot compute line fluxes. "
                 "Build with neb={'type': 'cue', 'all_params': Fixed(DEFAULT)} to get them."
             )
-
-        # Warn if shock component is active with photoionized backend (#927): shock
-        # lines are baked into the continuum SED, not published to the discrete
-        # catalog that predict_line_fluxes reads, so shock parameters get zero
-        # gradient from line-flux fitting.
-        if self._uses_shock:
-            from tengri.components.nebular.cloudy_grid import CloudyGridBackend
-            from tengri.components.nebular.cue import CueBackend
-
-            is_photoionized = isinstance(backend, CueBackend | CloudyGridBackend)
-            if is_photoionized:
-                from tengri.config.exceptions import ShockPhotoionizedMixedWarning
-
-                warnings.warn(
-                    "Shock component present with photoionized nebular backend "
-                    "(Cue/CloudyGrid). Shock's discrete line emission is **not** "
-                    "included in predict_line_fluxes output; shock lines are baked "
-                    "into the continuum SED (sed_shock) only. Shock parameters "
-                    "(shock_frac, shock_log_lhalpha, etc.) will have zero gradient "
-                    "from line-flux fitting. "
-                    "Remedy: use measure_line_fluxes() (pipeline-style extraction), "
-                    "fit shock through continuum only, or use BakedIn backend.",
-                    ShockPhotoionizedMixedWarning,
-                    stacklevel=2,
-                )
 
         # Read the discrete line catalog published by
         # NebularSEDComponent. The orchestrator's nebular adapter calls
@@ -9751,7 +9726,8 @@ class SEDModel:
             "corrects is parameter-dependent, but the table is built once, before any "
             "parameter value is known. Use the exact path instead (approx=None, the "
             "default; approx='auto' already resolves to it for this model), or fix the "
-            "weight (agb_dust={'weight': Fixed(1.0)}) to use a precompute table."
+            "weight (agb_dust={'type': 'fsps_shell', 'weight': Fixed(1.0)}) to use a "
+            "precompute table."
         )
 
     def _index_window_precomp(self, index_defs):

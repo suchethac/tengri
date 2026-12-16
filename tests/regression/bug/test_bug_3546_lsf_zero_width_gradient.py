@@ -70,11 +70,13 @@ def test_fixture_has_clamped_and_unclamped_pixels():
 
 def test_redshift_gradient_is_finite_and_matches_finite_difference():
     grad = float(jax.grad(_loss, argnums=0)(_Z, 0.0))
-    step = 1e-4
+    # The loss is ~330 and its slope ~7e-5, so float64 round-off in the central difference is
+    # ~5e-6 relative at step 1e-4, above the tolerance, and ~2e-7 at this step.
+    step = 3e-3
     reference = float((_loss(_Z + step, 0.0) - _loss(_Z - step, 0.0)) / (2.0 * step))
     assert np.isfinite(grad), "NaN here is the sqrt of a zero kernel variance (#3546)"
     assert grad != 0.0, "the library width moves with redshift, so the spectrum must too"
-    # Measured: grad and the finite difference agree to 9e-9 relative at step 1e-4.
+    # Measured on Linux, jax 0.12.1: 1.7e-7 relative at this step, 3.8e-6 at step 1e-4.
     np.testing.assert_allclose(grad, reference, rtol=1e-6)
 
 

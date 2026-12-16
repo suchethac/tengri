@@ -12,7 +12,7 @@ data.  They verify the engines' public contracts:
 import chex
 import pytest
 
-pytestmark = pytest.mark.contract
+pytestmark = [pytest.mark.contract, pytest.mark.vi]
 
 import jax
 import jax.numpy as jnp
