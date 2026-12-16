@@ -8,6 +8,8 @@ behaviors — hit on identical inputs, miss on changed inputs, and full
 bypass via TENGRI_DISABLE_PRECOMP_CACHE.
 """
 
+import errno
+
 import numpy as np
 import pytest
 
@@ -117,3 +119,48 @@ def test_disable_env_bypasses_cache(
 
     assert len(counting_compute) == 2, "disabled cache must recompute every call"
     assert list(tmp_path.glob("ztable_*.npz")) == []
+
+
+def _failing_savez(exc):
+    def savez(target, **_arrays):
+        if hasattr(target, "write"):
+            target.write(b"partial table bytes")
+        else:
+            with open(target, "wb") as fh:
+                fh.write(b"partial table bytes")
+        raise exc
+
+    return savez
+
+
+def test_full_disk_on_store_leaves_no_temp_file_and_is_a_miss(
+    synthetic_ssp_wide, tophat_filters, tmp_path, monkeypatch, counting_compute
+):
+    monkeypatch.setenv("TENGRI_PRECOMP_CACHE_DIR", str(tmp_path))
+    monkeypatch.delenv("TENGRI_DISABLE_PRECOMP_CACHE", raising=False)
+    fw, ft = tophat_filters
+    build = dict(n_z=7, z_max=2.0, convention=FilterConvention.BESSELL)
+
+    with monkeypatch.context() as m:
+        m.setattr(np, "savez", _failing_savez(OSError(errno.ENOSPC, "No space left on device")))
+        pc.precompute_photometry_ztable(synthetic_ssp_wide, fw, ft, **build)
+    assert list(tmp_path.iterdir()) == []
+
+    pc.precompute_photometry_ztable(synthetic_ssp_wide, fw, ft, **build)
+    assert len(counting_compute) == 2, "a failed store must read back as a miss"
+    assert len(list(tmp_path.glob("ztable_*.npz"))) == 1
+
+
+def test_interrupted_store_leaves_no_temp_file(
+    synthetic_ssp_wide, tophat_filters, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("TENGRI_PRECOMP_CACHE_DIR", str(tmp_path))
+    monkeypatch.delenv("TENGRI_DISABLE_PRECOMP_CACHE", raising=False)
+    fw, ft = tophat_filters
+
+    monkeypatch.setattr(np, "savez", _failing_savez(KeyboardInterrupt()))
+    with pytest.raises(KeyboardInterrupt):
+        pc.precompute_photometry_ztable(
+            synthetic_ssp_wide, fw, ft, n_z=7, z_max=2.0, convention=FilterConvention.BESSELL
+        )
+    assert list(tmp_path.iterdir()) == []

@@ -33,6 +33,7 @@ from typing import Any
 import jax.numpy as jnp
 
 from tengri.protocols.component import ForwardState
+from tengri.protocols.observation import accepted_predict_kwargs
 
 __all__ = ["JointObservation"]
 
@@ -64,16 +65,24 @@ class JointObservation:
         self,
         state: ForwardState,
         params: Mapping[str, jnp.ndarray],
+        **predict_kwargs: Any,
     ) -> Mapping[str, jnp.ndarray]:
+        """Merged predictions of the children.
+
+        ``predict_kwargs`` (the resampling decision, ``resample_z_ref`` or
+        ``conserving``) go to each child whose ``predict`` takes them.
+        """
         out: dict[str, jnp.ndarray] = {}
         for child in self.children:
-            out.update(child.predict(state, params))
+            kwargs = accepted_predict_kwargs(child.predict, predict_kwargs)
+            out.update(child.predict(state, params, **kwargs))
         return out
 
     def predict_summed(
         self,
         per_pop_states: Mapping[str, ForwardState],
         per_pop_params: Mapping[str, Mapping[str, jnp.ndarray]],
+        **predict_kwargs: Any,
     ) -> Mapping[str, jnp.ndarray]:
         """Sum each child observation's prediction across populations.
 
@@ -95,6 +104,9 @@ class JointObservation:
             saw, useful when child observations read
             population-specific parameters (e.g. per-population
             redshifts).
+        **predict_kwargs
+            The resampling decision, handed to each child that takes it as in
+            :meth:`predict`.
 
         Returns
         -------
@@ -104,8 +116,9 @@ class JointObservation:
         """
         summed: dict[str, jnp.ndarray] = {}
         for child in self.children:
+            kwargs = accepted_predict_kwargs(child.predict, predict_kwargs)
             per_pop_pred = {
-                name: child.predict(state, per_pop_params[name])
+                name: child.predict(state, per_pop_params[name], **kwargs)
                 for name, state in per_pop_states.items()
             }
             all_keys: set[str] = set()

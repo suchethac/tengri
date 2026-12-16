@@ -14,6 +14,7 @@ implementations until the orchestrator path is the primary surface.
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Mapping
 from typing import Any, Protocol, runtime_checkable
 
@@ -22,6 +23,34 @@ import jax.numpy as jnp
 from tengri.protocols.component import ForwardState
 
 __all__ = ["ObservationModel"]
+
+
+def accepted_predict_kwargs(predict, kwargs: Mapping[str, Any]) -> dict[str, Any]:
+    """The entries of ``kwargs`` that ``predict`` takes (#3701).
+
+    The protocol's ``predict(state, params)`` has no keywords; the spectroscopy
+    observation also takes the resampling decision (``resample_z_ref`` or
+    ``conserving``). A caller holding that decision hands it on through this, so a
+    photometry-only observation, which has no spectrum to resample, is called
+    unchanged.
+
+    Parameters
+    ----------
+    predict : callable
+        An observation's ``predict`` method.
+    kwargs : mapping
+        Keywords the caller would like to pass.
+
+    Returns
+    -------
+    dict
+        ``kwargs`` restricted to the names ``predict`` accepts (all of them when it
+        takes ``**kwargs``).
+    """
+    parameters = inspect.signature(predict).parameters
+    if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in parameters.values()):
+        return dict(kwargs)
+    return {k: v for k, v in kwargs.items() if k in parameters}
 
 
 @runtime_checkable
