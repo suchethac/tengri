@@ -11186,7 +11186,9 @@ class SEDModel:
         state = self.predict_state(params)
         # Refuse any Fixed key in params (#2296)
         full = merge_fixed_params(self.spec, params, self._runtime_keys)
-        return self.observation.predict(state, full)["phot_fnu"]
+        return self.observation.predict(state, full, resample_z_ref=self._resample_z_ref())[
+            "phot_fnu"
+        ]
 
     def _spectrum_via_state(self, params, wave_obs=None):
         """Spectrum through the orchestrator path (internal).

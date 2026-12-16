@@ -781,7 +781,7 @@ def test_mutation_spectrum_from_sfh_igm_before_kinematics_would_fail(synthetic_s
     mutated_text = original_text.replace(
         "    # Compute observed spectrum (pre-IGM: stellar kinematics act on the\n"
         "    # galaxy's own light, which the IGM has not yet absorbed).\n"
-        "    z_static = static_redshift(redshift)\n"
+        "    z_static = static_redshift(redshift, resample)\n"
         "    conserving = resolve_resample_mode(resample, wave_obs, wave, z_static)\n"
         "    resampler = compute_spectrum_conserving if conserving else compute_spectrum\n"
         "    if conserving and sigma_v > 0:\n"
