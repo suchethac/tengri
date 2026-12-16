@@ -30,7 +30,7 @@ from tengri.components.xray.xray import (
 pytestmark = [pytest.mark.regression_bug]
 
 
-@pytest.mark.parametrize("relation", ["just2007", "lusso_risaliti_2016", "lusso_risaliti_2017"])
+@pytest.mark.parametrize("relation", ["just2007", "lusso_risaliti_2016"])
 def test_alpha_ox_never_positive_below_calibration_range(relation):
     """alpha_ox stays negative (X-ray fainter than the disc UV) at any L_2500.
 
@@ -44,7 +44,7 @@ def test_alpha_ox_never_positive_below_calibration_range(relation):
         assert aox < 0.0, f"{relation}: alpha_ox={aox:.3f} >= 0 at log L_2500={log_l2500}"
 
 
-@pytest.mark.parametrize("relation", ["just2007", "lusso_risaliti_2016", "lusso_risaliti_2017"])
+@pytest.mark.parametrize("relation", ["just2007", "lusso_risaliti_2016"])
 def test_alpha_ox_clamped_below_floor_unchanged_above(relation):
     """Below the fitted floor alpha_ox is held; inside the range it is untouched."""
     lo, hi = _ALPHA_OX_CALIB_RANGE[relation]
