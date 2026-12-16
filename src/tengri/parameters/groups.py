@@ -5529,6 +5529,11 @@ def _translate_dust_emission(dust_emis_dict: dict, result: dict) -> None:
                 )
         result["dust_ir_cmb"] = cmb
 
+    # Last, so the cmb refusal above keeps its specific message; diffuse_screen=True
+    # without a type is refused after translation, with its own message.
+    if dust_emis_dict.get("diffuse_screen") is not True:
+        _require_type("dust_emission", dust_emis_dict, _valid_dust_emission_types())
+
 
 # Backend *implementations* are named after their physics (BakedInBackend,
 # CloudyGridBackend) and the internal NebularConfig.backend enum spells two of
@@ -5544,8 +5549,26 @@ _NEBULAR_TYPE_HINTS = {
 }
 
 
+def _require_type(group: str, group_dict: dict, valid: Iterable[str]) -> None:
+    """Raise when a group dict that would otherwise build switched off has no ``'type'``.
+
+    ``neb``, ``agb_dust``, ``xray`` and ``dust_emission`` have no physics-on default: a
+    type-less dict used to resolve to ``'none'``, so a block the user wrote built with
+    that physics silently off (#3919). Name the type, or ``'none'`` to turn it off.
+    """
+    if "type" in group_dict:
+        return
+    options = ", ".join(repr(v) for v in sorted(set(valid) - {"none"}))
+    raise ParameterError(
+        f"{group} dict provided but 'type' is missing, so the {group} block would build "
+        f"with that physics off. Set {group}={{'type': ...}} to one of {options}, or "
+        f"{group}={{'type': 'none'}} to turn it off explicitly."
+    )
+
+
 def _translate_neb(neb_dict: dict, result: dict) -> None:
     """Translate neb group to nebular settings."""
+    _require_type("neb", neb_dict, _valid_nebular_types())
     neb_type = _normalize_off_switch(neb_dict.get("type", "none"))
 
     # Validate type
@@ -6298,6 +6321,7 @@ def _translate_agb_dust(agb_dust_dict: dict, result: dict) -> None:
     Mirrors :func:`_translate_xray`: a single active type (``'fsps_shell'``)
     plus the universal ``'none'`` off-switch, no structural sub-keys.
     """
+    _require_type("agb_dust", agb_dust_dict, ("fsps_shell", "none"))
     agb_dust_type = _normalize_off_switch(agb_dust_dict.get("type", "none"))
 
     valid_agb_dust = ("fsps_shell", "none")
@@ -6336,6 +6360,7 @@ def _xray_alpha_ox_mode(xray_dict: dict) -> str:
 
 def _translate_xray(xray_dict: dict, result: dict) -> None:
     """Translate xray group to xray=True/False."""
+    _require_type("xray", xray_dict, _valid_xray_types())
     xray_type = _normalize_off_switch(xray_dict.get("type", "none"))
 
     # Validate type
