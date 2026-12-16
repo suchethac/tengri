@@ -17,6 +17,7 @@ from tengri import (
     WavePrecomp,
 )
 from tengri.components.stellar.reference_history import reference_history_params
+from tengri.components.stellar.sps.dsps_wrapper import with_flux
 from tengri.forward.precompute_report import precompute_engagement_report
 
 pytestmark = pytest.mark.regression_bug
@@ -34,7 +35,7 @@ def age_dependent_ssp(synthetic_ssp_wide_physical):
     exponent = 1.4387769e8 / temperature
     shape = (900.0 / wave) ** 3 * jnp.expm1(exponent / 900.0) / jnp.expm1(exponent / wave)
     ionizing_flux = shape * jnp.where(young, 400.0, 1.0)
-    return ssp._replace(ssp_flux=ssp.ssp_flux * jnp.where(wave < 912.0, ionizing_flux, 1.0))
+    return with_flux(ssp, ssp.ssp_flux * jnp.where(wave < 912.0, ionizing_flux, 1.0))
 
 
 @pytest.mark.parametrize("screen", ["single_component", "two_component"])
