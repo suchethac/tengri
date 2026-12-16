@@ -221,7 +221,7 @@ def test_catalog_rhat_above_catalog_limit_fails(tmp_path):
     nb = _make_notebook(
         [
             _code_cell(
-                "print(conv)", [_text_output("CatalogConvergence(0 converged; max R-hat 10.5)\n")]
+                "print(conv)", [_text_output("CatalogConvergence(0 converged; max R-hat 4.0)\n")]
             )
         ]
     )

@@ -20,7 +20,7 @@ A notebook cell output fails the guard if it contains:
    is deliberately high (2.0, not 1.01) to catch only the frozen regime (~1e13–1e14
    on collapsed fits). A ``CatalogConvergence(...)`` line prints the *worst* R-hat over
    a whole catalog, which short timing chains leave near 2.5 over 256 galaxies while
-   honest and unconverged; on those lines the limit is ``RHAT_CATALOG_MAX`` (10.0),
+   honest and unconverged; on those lines the limit is ``RHAT_CATALOG_MAX`` (3.0),
    still far below the frozen regime (owner ruling 2026-12-16). Post-#2110,
    divergent-dead fails at execution time; frozen-dead still renders (tracked as #2112
    for per-chain spread detection). Honest comparison arm in nb06 prints R-hat 1.271
@@ -84,7 +84,7 @@ ROOT = Path(__file__).resolve().parents[1]
 #: unconverged chain; see the module docstring.
 RHAT_CATASTROPHIC = 2.0
 #: The same limit for the worst R-hat over a catalog (a ``CatalogConvergence(`` line).
-RHAT_CATALOG_MAX = 10.0
+RHAT_CATALOG_MAX = 3.0
 
 # Known bad notebooks cited to specific issues. Ledger entries are bug reports;
 # removing the entry implies fixing the issue. Entries whose files no longer exist
