@@ -218,7 +218,7 @@ def _warn_gas_left_at_default(fwd, hist, params):
         f"not follow the stars, so nebular emission here is computed for gas "
         f"that never enriched with the population that ionizes it. Pass "
         f"met_gas= (the same units as met=) to tie them together, or set "
-        f"neb={{'logZ_gas': ...}} deliberately to keep them apart (#1677).",
+        f"neb={{'type': ..., 'logZ_gas': ...}} deliberately to keep them apart (#1677).",
         GasStellarMetallicityWarning,
         gas_logzsol=gas,
         stellar_present_day_min=float(present_day.min()),
@@ -958,13 +958,14 @@ class Catalog:
         if lines:
             line_defs = self._resolve_line_defs(tuple(lines))
 
-            def _measure(params):
-                return self.fwd.measure_line_fluxes(params, line_defs, approx=True)
+            approx_lines = not self.fwd._has_line_catalog()
 
-            # approx=True's window-LUT path merges Fixed values in internally
-            # (SEDModel.measure_line_fluxes, #2296) before it reaches
-            # compute_joint_weights -- so this call site hands it the SAME
-            # free-only columns as every other consumer.
+            def _measure(params):
+                return self.fwd.measure_line_fluxes(params, line_defs, approx=approx_lines)
+
+            # The window LUT excludes additive backends: their line catalog is
+            # evaluated by the exact spectrum path. Both paths accept these
+            # free-only columns and merge Fixed values internally (#2296).
             # The tag carries the line set: a different set is a different
             # program, and reusing one cache entry across them would be wrong.
             measured = self._map_chunks(

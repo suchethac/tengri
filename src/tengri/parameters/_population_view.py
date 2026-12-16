@@ -4,9 +4,8 @@
 A thin view that the :class:`PopulationSEDModel` returns from its
 ``.spec`` property. It duck-types ``Parameters`` so the standard
 :class:`Fitter` machinery doesn't need to know it's looking at a
-hierarchical fit: the **only** observable difference vs the template
-spec is that :meth:`sample` returns per-galaxy params with shape
-``(N,)`` (or ``(N, n_grid)`` for stochastic-SFH ``psd_xi``).
+hierarchical fit. It applies shared prior overrides and returns per-galaxy
+samples with shape ``(N,)`` (or ``(N, n_grid)`` for stochastic-SFH fields).
 
 See the implementation plan
 ``docs/internal/plans/2026-05-22-population-sed-batched-forward.md``
@@ -15,13 +14,13 @@ for design rationale (Task 2).
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from collections.abc import Mapping
 
 import jax
 import jax.numpy as jnp
 
-if TYPE_CHECKING:
-    from tengri.parameters.parameters import Parameters
+from tengri.parameters.parameters import Parameters, _stable_param_seed
+from tengri.parameters.priors import Uniform
 
 __all__ = ["PopulationSpecView"]
 
@@ -52,6 +51,8 @@ class PopulationSpecView:
         Names of parameters tied across the population. Samples of
         these stay scalar; samples of every other free parameter get
         a leading ``(N,)`` axis.
+    priors : mapping of str to (lo, hi), optional
+        Validated bounds overriding the template's shared free priors.
 
     Notes
     -----
@@ -71,12 +72,14 @@ class PopulationSpecView:
         template: Parameters,
         n_galaxies: int,
         shared: tuple[str, ...],
+        priors: Mapping[str, tuple[float, float]] | None = None,
     ) -> None:
         if n_galaxies < 1:
             raise ValueError(f"PopulationSpecView needs n_galaxies >= 1; got {n_galaxies}")
         self._template = template
         self._n_galaxies = n_galaxies
         self._shared = frozenset(shared)
+        self._prior_overrides = {name: Uniform(*bounds) for name, bounds in (priors or {}).items()}
 
     # ── Pass-throughs to the template ──────────────────────────────────
 
@@ -128,8 +131,10 @@ class PopulationSpecView:
 
     @property
     def _distributions(self):
-        """Underlying Distribution dict: Fitter sometimes reaches here."""
-        return self._template._distributions
+        """Distributions with any shared prior overrides applied."""
+        if not self._prior_overrides:
+            return self._template._distributions
+        return {**self._template._distributions, **self._prior_overrides}
 
     @property
     def n_grid(self) -> int:
@@ -149,6 +154,8 @@ class PopulationSpecView:
         return getattr(self._template, "_n_grid", None)
 
     def get_distribution(self, name: str):
+        if name in self._prior_overrides:
+            return self._prior_overrides[name]
         return self._template.get_distribution(name)
 
     def get_fixed_values(self) -> dict[str, float]:
@@ -228,8 +235,7 @@ class PopulationSpecView:
 
         Implementation: ``jax.vmap(template.sample)`` over a split key
         produces ``(N, ...)`` for every name. Then overwrite shared
-        parameter values with a single (scalar) draw from the same
-        underlying distribution so they tie across the population.
+        parameter values with one draw from each effective shared prior.
         """
         key_per_galaxy, key_shared = jax.random.split(key, 2)
         per_galaxy_keys = jax.random.split(key_per_galaxy, self._n_galaxies)
@@ -239,8 +245,16 @@ class PopulationSpecView:
         single = self._template.sample(key_shared)
         for name in self._shared:
             if name in batched and name in single:
-                batched[name] = single[name]
-        return batched
+                if name in self._prior_overrides:
+                    subkey = jax.random.fold_in(key_shared, _stable_param_seed(name))
+                    batched[name] = self._prior_overrides[name].sample(subkey)
+                else:
+                    batched[name] = single[name]
+        return self.resolve_mirrors(batched) if self._prior_overrides else batched
+
+    def sample_batch(self, key: jax.Array, n: int) -> dict[str, jnp.ndarray]:
+        """Draw ``n`` independent population samples with a leading draw axis."""
+        return jax.vmap(self.sample)(jax.random.split(key, n))
 
     # ── Identity helpers used by various callers ───────────────────────
 

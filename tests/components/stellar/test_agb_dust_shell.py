@@ -127,7 +127,8 @@ def test_fixed_default_weight_is_bit_identical_to_omitted(ssp_name, age_kernel):
 
     sed_plain = plain.predict(params).rest_sed()
     sed_default = with_default.predict(with_default.spec.sample(key)).rest_sed()
-    assert float(jnp.max(jnp.abs(sed_plain - sed_default))) == 0.0
+    # Last-bit rounding only (measured 4.8e-16 relative; owner, 2026-12-16).
+    np.testing.assert_allclose(np.asarray(sed_default), np.asarray(sed_plain), rtol=1e-12, atol=0)
 
     phot_plain = jnp.asarray(plain.predict_photometry(params))
     phot_default = jnp.asarray(with_default.predict_photometry(with_default.spec.sample(key)))

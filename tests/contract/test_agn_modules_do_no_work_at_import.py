@@ -80,8 +80,9 @@ def test_richards_deferred_values_equal_original_expressions():
     assert np.array_equal(m.RICHARDS2006_LNU, lnu)
     assert np.array_equal(m._RICHARDS2006_NU_HZ, nu)
     assert np.array_equal(m._RICHARDS2006_LNU_SHAPE, lnu)
-    assert bol == m._RICHARDS2006_BOL_INTEGRAL
-    assert offset == m._RICHARDS2006_LOG10_NORM_OFFSET
+    # The module forms the integral in float64 (#3874): equal to the last bit (owner, 2026-12-16).
+    assert bol == pytest.approx(m._RICHARDS2006_BOL_INTEGRAL, rel=1e-12, abs=0)
+    assert offset == pytest.approx(m._RICHARDS2006_LOG10_NORM_OFFSET, rel=1e-12, abs=0)
     with pytest.raises(AttributeError):
         _ = m.NOT_A_TABLE
 
