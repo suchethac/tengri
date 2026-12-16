@@ -207,7 +207,6 @@ UNCURATED_DOIS = frozenset(
         "10.1146/annurev.astro.41.011802.094840",  # attenuation.py
         "10.1146/annurev.astro.46.060407.145222",  # physics_constants.py
         "10.1214/088342307000000014",  # gp_sfh.py
-        "10.22201/ia.01851101p.2019.55.02.14",  # mappings_shock_precompute.py +1
         "10.22201/ia.01851101p.2019.55.02.21",  # shock_model.py
         "10.3390/e23070853",  # native.py +1
         "10.3847/1538-3881/acb212",  # desi.py +1
@@ -246,7 +245,6 @@ BIB_TITLE_DRIFT = frozenset(
         "10.1051/0004-6361/200912497",  # bib: Analysis of galaxy spectral energy distributi
         "10.1086/308197",  # bib: Multiple Scattering in Clumpy Media. II. Galactic Environm
         "10.1086/511055",  # bib: Infrared Emission from Interstellar Dust. IV. The Silicate
-        "10.1086/589652",  # bib: The MAPPINGS III Library of Fast Radiative Shock Models
         "10.1111/j.1365-2966.2012.21455.x",  # bib: Far-infrared spectral energy distributio
         "10.3847/1538-4357/ab133c",  # bib: How to Measure Galaxy Star Formation Histories.
         "10.3847/1538-4357/acc4c2",  # bib: The Astrodust+PAH Model: A Unified Description o
