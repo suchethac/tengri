@@ -2,7 +2,7 @@
 """MAPPINGS III + V shock emission line model.
 
 Loads Allen+2008 (ApJS 178 20) MAPPINGS III and Alarie & Morisset 2019
-(3MdBs, RMxAA 55 279) MAPPINGS V grids from ``data/mappings_templates.h5``
+(3MdBs, RMxAA 55 377) MAPPINGS V grids from ``data/mappings_templates.h5``
 and interpolates line ratios across the full 4-D grid:
 
     (v_shock, B/√n or B, log_density, abundance)
@@ -29,7 +29,7 @@ References
 
 - Allen et al. 2008, ApJS, 178, 20         (MAPPINGS III)
 - Sutherland & Dopita 2017, ApJS, 229, 34  (MAPPINGS V)
-- Alarie & Morisset 2019, RMxAA, 55, 279  (3MdBs / Zenodo 14140949)
+- Alarie & Morisset 2019, RMxAA, 55, 377  (3MdBs online shock model database)
 
 """
 
@@ -583,14 +583,15 @@ def shock_line_ratios(
 
     References
     ----------
-    .. [1] D. A. Allen et al., "The Distance and Metallicity of the Galaxy M33,"
-       ApJS, 178, 20 (2008). https://doi.org/10.1086/589652
-    .. [2] R. J. R. Sutherland and M. A. Dopita, "Spectral Synthesis Modeling
-       of AGN Heating in Starburst and Post-Starburst Galaxies," ApJS, 229, 34
-       (2017). https://doi.org/10.3847/1538-4365/aa6541
-    .. [3] D. Alarie and C. Morisset, "Synthetic Narrow-Line Emission from a
-       Large Grid of CLOUDY Models," Rev. Mex. Astron. Astrofis., 55, 279
-       (2019). https://doi.org/10.22201/ia.01851101p.2019.55.02.14
+    .. [1] M. G. Allen, B. A. Groves, M. A. Dopita, R. S. Sutherland and L. J. Kewley,
+       "The MAPPINGS III Library of Fast Radiative Shock Models," ApJS, 178, 20 (2008).
+       https://doi.org/10.1086/589652
+    .. [2] R. S. Sutherland and M. A. Dopita, "Effects of Preionization in Radiative
+       Shocks. I. Self-consistent Models," ApJS, 229, 34 (2017).
+       https://doi.org/10.3847/1538-4365/aa6541
+    .. [3] A. Alarie and C. Morisset, "Extensive Online Shock Model Database,"
+       Rev. Mex. Astron. Astrofis., 55, 377 (2019).
+       https://doi.org/10.22201/ia.01851101p.2019.55.02.21
 
     Notes
     -----
