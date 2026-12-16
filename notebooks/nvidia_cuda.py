@@ -205,7 +205,7 @@ def task_single(model, params, _args):
     sweep = {}
     for n in BATCH_SIZES:
         batch = {k: jnp.broadcast_to(jnp.asarray(v), (n,)) for k, v in params.items()}
-        fb = jax.jit(model.predict_photometry_batch)
+        fb = jax.jit(jax.vmap(model.predict_photometry))
         gb = jax.jit(jax.vmap(jax.grad(grad_sum(model))))
         jax.block_until_ready(fb(batch))
         jax.block_until_ready(gb(batch))
@@ -221,7 +221,7 @@ def task_single(model, params, _args):
 def task_batch(model, params, args):
     n = int(args["n"])
     batch = {k: jnp.broadcast_to(jnp.asarray(v), (n,)) for k, v in params.items()}
-    fb = jax.jit(model.predict_photometry_batch)
+    fb = jax.jit(jax.vmap(model.predict_photometry))
     jax.block_until_ready(fb(batch))
     return {"n": n, "fwd_total_ms": bench(fb, batch, 10, 3) * 1e3}
 
@@ -237,7 +237,7 @@ def task_fisher(model, params, _args):
 
 def survey_row(model, params, n, c):
     batch_c = {k: jnp.broadcast_to(jnp.asarray(v), (c,)) for k, v in params.items()}
-    chunk_sum = jax.jit(lambda b: jnp.sum(model.predict_photometry_batch(b)))
+    chunk_sum = jax.jit(lambda b: jnp.sum(jax.vmap(model.predict_photometry)(b)))
     row = {"n": n, "chunk": c}
     try:
         jax.block_until_ready(chunk_sum(batch_c))
@@ -623,8 +623,9 @@ display(Markdown(md_table(["one galaxy"] + LABELS, rows)))
 # %% [markdown]
 # ### Batching is the only thing that moves the needle
 #
-# `predict_photometry_batch` is a `jax.vmap` over the same call. It is the one shape where the card
-# has enough independent work to justify the overhead. The sweep below is the same call at each
+# The batched forward is `jax.jit(jax.vmap(model.predict_photometry))`: one compiled kernel over the
+# whole batch, the work `predict_photometry_batch` does chunk by chunk. It is the one shape where the
+# card has enough independent work to justify the overhead. The sweep below is the same call at each
 # batch size, one column per arm, from the same processes as the table above.
 #
 # A crossover is reported only where the GPU is ahead by more than the A/A floor of the table above. The
@@ -663,7 +664,7 @@ def first_win(cpu, gpu):
     return None
 
 
-for kind, title in (("fwd", "Forward, `predict_photometry_batch`"), ("grad", "Gradient")):
+for kind, title in (("fwd", "Forward, `vmap(predict_photometry)`"), ("grad", "Gradient")):
     rows = []
     for i, n in enumerate(BATCH_SIZES_LIST):
         vals = [SWEEP[kind][label][i] for label in LABELS]
@@ -930,9 +931,9 @@ for key, res in CATALOG.items():
     print(key, "all draws finite:", res["all_draws_finite"], "|", res["convergence"])
 
 # %% [markdown]
-# ### A posterior for 8 galaxies: neither sampler converges in 100 draws
+# ### A posterior for 8 galaxies: NUTS against HMC
 #
-# This page runs 8 galaxies in GPU float32 with 300 warmup and 100 draws, for NUTS and for HMC. A catalog
+# This page runs 8 galaxies in GPU float32 with 1000 warmup and 200 draws, for NUTS and for HMC. A catalog
 # of 1000 galaxies is not run here. The figure shows wall clock, the effective sample size of the worst
 # parameter for the median galaxy, and effective samples per second (that effective sample size divided
 # by the same run's wall clock). A speed ratio without a convergence diagnostic beside it is not a result,
@@ -940,7 +941,7 @@ for key, res in CATALOG.items():
 
 # %%
 POST_N = 8
-POST_ARGS = dict(n_warmup=300, n_burnin=0, n_samples=100)
+POST_ARGS = dict(n_warmup=1000, n_burnin=0, n_samples=200)
 POST = {
     method: run_arm("catalog", "cuda", False,
                     {"n_gal": POST_N, "method": method, **POST_ARGS})
