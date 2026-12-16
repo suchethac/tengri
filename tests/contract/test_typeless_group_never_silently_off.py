@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: BSD-3-Clause
 """A group dict given without ``'type'`` never builds with that physics silently off (#3919).
 
 ``neb``, ``agb_dust``, ``xray`` and ``dust_emission`` used to resolve a type-less dict
