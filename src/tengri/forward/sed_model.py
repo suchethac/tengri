@@ -9338,9 +9338,17 @@ class SEDModel(_ModelRuntime):
                 f"{type(self._nebular_backend).__name__ if self._nebular_backend else 'none'}."
             )
 
-        from tengri.components.nebular.nebular_grid_precompute import _refuse_freed_optional_axes
+        from tengri.components.nebular.nebular_grid_precompute import (
+            _is_per_age_cue,
+            _refuse_freed_optional_axes,
+        )
 
         _refuse_freed_optional_axes(self.spec)
+        if _is_per_age_cue(self):
+            from tengri.components.nebular.nebular_grid_per_age import refuse_unsupported_per_age
+
+            # Before the component chain, whose build a refusal would waste.
+            refuse_unsupported_per_age(self)
 
         target_wavelengths = jnp.asarray(target_wavelengths)
         # Snap each target within 0.5 A of a true backend catalog line to
