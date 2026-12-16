@@ -47,6 +47,7 @@ import jax.numpy as jnp
 from tengri.observation.fiber_aperture import aperture_fraction, arcsec_to_kpc
 from tengri.parameters.resolve import require_redshift
 from tengri.protocols.component import ForwardState
+from tengri.protocols.observation import accepted_predict_kwargs
 
 __all__ = ["FiberSpectroscopyObservation"]
 
@@ -100,9 +101,15 @@ class FiberSpectroscopyObservation:
         self,
         state: ForwardState,
         params: Mapping[str, jnp.ndarray],
+        **predict_kwargs: Any,
     ) -> Mapping[str, jnp.ndarray]:
-        """Predicted observables with the spectrum aperture-corrected."""
-        pred = dict(self.observation.predict(state, params))
+        """Predicted observables with the spectrum aperture-corrected.
+
+        ``predict_kwargs`` (the resampling decision, ``resample_z_ref`` or
+        ``conserving``) go to the wrapped observation when its ``predict`` takes them.
+        """
+        kwargs = accepted_predict_kwargs(self.observation.predict, predict_kwargs)
+        pred = dict(self.observation.predict(state, params, **kwargs))
         if "spec_fnu" not in pred:
             return pred
         if "spatial_profile_2d" not in state.derived:

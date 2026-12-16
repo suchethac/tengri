@@ -189,6 +189,10 @@ ALLOWLIST: dict[str, str] = {
         "gated to an exactly-zero correction); only a concrete non-positive sigma_v keeps the "
         "unbroadened projection (#3436)"
     ),
+    "observation/observation.py::Observation._resolve_observed_grid_conserving": (
+        "traced model grid under resample='auto' with only a reference redshift -> raises "
+        "ParameterError naming conserving=; the explicit modes do not read the grid (#3701)"
+    ),
     "observation/spectroscopy.py::Spectroscopy.resolve_conserving": (
         "traced grid -> resample mode resolved on the configured grid (see gap below)"
     ),

@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import dataclasses
 
+import jax
 import jax.numpy as jnp
+import numpy as np
 
 from tengri._cache_keys import KeyPolicy, content, derive_key
 from tengri.observation.line_flux_data import LineFluxData
@@ -1547,6 +1549,35 @@ class Observation:
             fluxes.append(f)
         return jnp.array(fluxes)
 
+    def _resolve_observed_grid_conserving(self, wavelength, wave_rest, z, resample_z_ref) -> bool:
+        """Decide ``resample`` for :meth:`observe_spectrum` from a concrete reference (#3701).
+
+        With ``resample_z_ref`` the rest grid of the decision is ``wavelength / (1 +
+        resample_z_ref)``, so a ``wavelength`` that follows a traced ``z`` has no
+        grid to read and raises under ``"auto"``. Without it the decision is made
+        at ``z``, which :func:`static_redshift` refuses to read when traced.
+        """
+        spectroscopy = self.spectroscopy
+        if resample_z_ref is None:
+            return spectroscopy.resolve_conserving(
+                wave_rest, static_redshift(z, spectroscopy.resample)
+            )
+        if spectroscopy.resample == "auto" and isinstance(wavelength, jax.core.Tracer):
+            from tengri.config.exceptions import ParameterError
+
+            raise ParameterError(
+                "resample='auto' needs the concrete model grid at resample_z_ref, but "
+                "sed_result.wavelength is traced (it follows a traced redshift). Decide "
+                "outside the transform and pass conserving=, or set resample='point' or "
+                "'conserving'."
+            )
+        grid = (
+            wave_rest
+            if spectroscopy.resample != "auto"
+            else np.asarray(wavelength) / (1.0 + resample_z_ref)
+        )
+        return spectroscopy.resolve_conserving(grid, resample_z_ref)
+
     def observe_spectrum(
         self,
         sed_result,
@@ -1556,6 +1587,7 @@ class Observation:
         cal_coeffs: jnp.ndarray | None = None,
         sigma_lib_curve: tuple[jnp.ndarray, jnp.ndarray] | None = None,
         resample_z_ref: float | None = None,
+        conserving: bool | None = None,
     ) -> jnp.ndarray:
         """Project an observed-frame SED onto spectroscopic pixel grid.
 
@@ -1580,10 +1612,15 @@ class Observation:
             curve, interpolated onto the observed pixel grid mapped into
             the rest frame. ``None`` (default) keeps the flat scalar.
         resample_z_ref : float, optional
-            Redshift at which ``resample="auto"`` is decided. Required when ``z``
+            Redshift at which ``resample="auto"`` is decided. Needed when ``z``
             is traced and the mode is ``"auto"``; the rest-frame grid of the
-            decision is then ``sed_result.wavelength / (1 + resample_z_ref)``.
-            Default ``None`` (decide at ``z``).
+            decision is then ``sed_result.wavelength / (1 + resample_z_ref)``,
+            which must be concrete. Default ``None`` (decide at ``z``).
+        conserving : bool, optional
+            The flux-conserving decision, made outside the transform (as in
+            :meth:`predict`). It replaces the decision from ``resample_z_ref`` and
+            ``z``, and is the way to decide when ``sed_result.wavelength`` follows a
+            traced ``z``. Default ``None`` (decide here).
 
         Returns
         -------
@@ -1593,7 +1630,9 @@ class Observation:
         Raises
         ------
         ParameterError
-            If ``z`` is traced, ``resample="auto"`` and no ``resample_z_ref`` is given.
+            If ``resample="auto"`` is to be decided here and there is no concrete
+            reference: ``z`` is traced and ``resample_z_ref`` is not given, or
+            ``sed_result.wavelength`` is traced and ``conserving`` is not given.
 
         Notes
         -----
@@ -1620,15 +1659,9 @@ class Observation:
 
         wave_rest = sed_result.wavelength / (1.0 + z)
         wave_obs = self.spectroscopy.wave_obs
-        if resample_z_ref is None:
-            conserving = self.spectroscopy.resolve_conserving(
-                wave_rest, static_redshift(z, self.spectroscopy.resample)
-            )
-        else:
-            import numpy as np
-
-            conserving = self.spectroscopy.resolve_conserving(
-                np.asarray(sed_result.wavelength) / (1.0 + resample_z_ref), resample_z_ref
+        if conserving is None:
+            conserving = self._resolve_observed_grid_conserving(
+                sed_result.wavelength, wave_rest, z, resample_z_ref
             )
         sigma_lib_kms = resolve_sigma_lib_kms(
             wave_obs, z, self.spectroscopy.sigma_lib_kms, sigma_lib_curve
