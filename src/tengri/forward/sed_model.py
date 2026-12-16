@@ -9409,6 +9409,18 @@ class SEDModel:
             eb_tau_grids=(eb_lut.tau_bc_grid, eb_lut.tau_diff_grid) if tabulate_heating else None,
             n_subbands=self._approx.get("n_subbands"),
         )
+        if exact_nebular_energy_balance and table.serves_dust_bands:
+            from tengri.components.nebular._shared import _fixed_line_cells
+
+            table = dataclasses.replace(
+                table,
+                _heating_line_cells=_fixed_line_cells(
+                    self._rest_wavelength,
+                    table.sed_line_waves,
+                    table.line_sigma_kms,
+                    table.line_delta_v_kms,
+                ),
+            )
         self._nebular_grid_table = table
         self._cached_component_chain = self._chain_with_nebular_grid(
             chain0, table, exact_nebular_energy_balance=exact_nebular_energy_balance

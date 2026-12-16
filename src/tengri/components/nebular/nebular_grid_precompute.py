@@ -59,7 +59,7 @@ from tengri.components.nebular._params import (
     DEFAULT_NEB_FESC,
     PARAMS as _NEB_PARAM_DECLARATIONS,
 )
-from tengri.components.nebular._shared import render_nebular_lines
+from tengri.components.nebular._shared import _FixedLineCells, render_nebular_lines
 from tengri.components.nebular.component import NebularSEDComponent
 from tengri.components.nebular.ionizing_spectrum import straight_through_clip
 from tengri.components.nebular.line_precompute import _log10_four_pi_dl2
@@ -492,6 +492,7 @@ class NebularGridTable:
     #: Trained ``(lo, hi)`` range of ``neb_logU`` the DIG query is held inside, from the
     #: backend's ``trained_log_u`` (#3683); ``None`` when the backend declares none.
     trained_log_u: tuple | None = None
+    _heating_line_cells: _FixedLineCells | None = None
 
     def _per_age_has(self, *names: str) -> bool:
         """Whether a per-age table stores every named channel group (its column layout)."""

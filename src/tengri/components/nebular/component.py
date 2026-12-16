@@ -793,6 +793,8 @@ class NebularSEDComponent(TemplateThreading):
 
         need_sed = not use_grid or self.exact_nebular_energy_balance
         call = self.backend.call_kwargs(state, params, common_kwargs) if need_sed else None
+        if use_grid and self.exact_nebular_energy_balance:
+            call["_fixed_line_cells"] = self.grid_table._heating_line_cells
         line_frac = None
         if not need_sed:
             nebular_sed = zeros
@@ -802,11 +804,12 @@ class NebularSEDComponent(TemplateThreading):
             # share can be published for the spectrum-only line removal.
             split_kwargs = dict(call)
             line_sigma_kms = split_kwargs.pop("line_sigma_kms", 0.0)
+            cells = split_kwargs.pop("_fixed_line_cells", None)
             cont_lsun, line_wav, line_lum = self.backend.predict_nebular_split(
                 **split_kwargs, template_data=template_data
             )
             lines_lsun = render_nebular_lines(
-                line_wav, line_lum, split_kwargs["ssp_wave"], line_sigma_kms
+                line_wav, line_lum, split_kwargs["ssp_wave"], line_sigma_kms, _fixed_cells=cells
             )
             total_lsun = cont_lsun + lines_lsun
             if jnp.ndim(total_lsun) > 1:

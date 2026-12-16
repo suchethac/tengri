@@ -329,17 +329,17 @@ def views(request, ssp):
 
 
 def test_the_grid_serves_the_dust(views):
-    """Verify grid engagement and dust component configuration."""
+    """The grid serves the screened bands; composite heating is exact for the history (#3673)."""
     case_name, _m_wave, m_fast, _m_exact, _m_lines, _m_no_neb, _points = views
 
-    assert m_fast._nebular_grid_table.serves_dust, f"{case_name}: grid does not serve dust"
+    assert m_fast._nebular_grid_table.serves_dust_bands, f"{case_name}: no screened bands"
 
     dust_component = next(
         c for c in m_fast._cached_component_chain if hasattr(c, "nebular_from_grid")
     )
     assert dust_component.nebular_from_grid, f"{case_name}: dust not flagged nebular_from_grid"
-    assert dust_component.nebular_eb_tau_grids is not None, (
-        f"{case_name}: dust missing nebular_eb_tau_grids"
+    assert dust_component.nebular_eb_tau_grids is None, (
+        f"{case_name}: dust reads the constant-SFR heating table"
     )
 
     nebular_component = next(
@@ -349,7 +349,9 @@ def test_the_grid_serves_the_dust(views):
         f"{case_name}: nebular must_materialize_sed not False"
     )
 
-    print(f"{case_name}: grid serves dust, dust flagged, nebular unflagged")
+    assert nebular_component.exact_nebular_energy_balance is True, (
+        f"{case_name}: nebular heating is not exact"
+    )
 
 
 def test_the_young_point_is_a_real_test(views):
