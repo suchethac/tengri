@@ -107,14 +107,15 @@ def compress_per_age(matrix, qc, rank: int) -> tuple[np.ndarray, np.ndarray]:
     -----
     **JIT-compatible**: no; build-time numpy precompute. The scale is the share-weighted
     mean of ``|matrix|`` per channel, so a channel's error is measured against its own
-    magnitude; a zero column takes scale 1.
+    magnitude; a channel the shares do not reach takes its peak over ages, and an all-zero
+    channel takes scale 0, so it is stored as exact zero, not as SVD round-off.
     """
     m = np.asarray(matrix, dtype=np.float64)
     q = np.asarray(qc, dtype=np.float64)
     q = q / np.sum(q)
     scale = q @ np.abs(m)
-    scale = np.where(scale == 0, 1.0, scale)
-    u, s, vt = np.linalg.svd(m / scale, full_matrices=False)
+    scale = np.where(scale == 0, np.max(np.abs(m), axis=0), scale)
+    u, s, vt = np.linalg.svd(m / np.where(scale == 0, 1.0, scale), full_matrices=False)
     r = min(rank, s.size)
     uf = np.zeros((m.shape[0], rank), dtype=np.float32)
     vf = np.zeros((rank, m.shape[1]), dtype=np.float32)
