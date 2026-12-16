@@ -774,6 +774,36 @@ def _describe_shapes(n_age, n_line, n_ch) -> str:
     )
 
 
+def refuse_unsupported_per_age(model) -> None:
+    """Refuse a model the per-age table cannot serve, from its settings alone.
+
+    Runtime redshift (free, catalog, or promoted with ``with_runtime_redshift``) would reuse
+    a table built at one redshift at every other, so it declines like a free one.
+
+    Raises
+    ------
+    PrecomputeRefusal
+        On a free parameter the table would hold at its build value, or a runtime redshift.
+    """
+    from tengri.components.nebular.nebular_grid_precompute import grid_baked_free_params
+    from tengri.forward.sed_model import redshift_is_runtime
+
+    baked = grid_baked_free_params(model.spec)
+    if baked:
+        raise PrecomputeRefusal(
+            "per-age grid: free "
+            f"{', '.join(baked)} would be held at its build value by the table; the fit "
+            "stays on the exact path."
+        )
+    if redshift_is_runtime(
+        model.spec.get_distribution("redshift"), model._catalog_z_range, model._z_runtime
+    ):
+        raise PrecomputeRefusal(
+            "per-age grid: free redshift not supported yet (runtime redshift too); the fit "
+            "stays on the exact path."
+        )
+
+
 def build_per_age_table(
     model,
     *,
@@ -802,18 +832,9 @@ def build_per_age_table(
         On a free redshift, a stored size above :data:`PER_AGE_MAX_BYTES`, or a bound
         departure above :data:`PER_AGE_BOUND` at any node.
     """
-    from tengri.components.nebular.nebular_grid_precompute import (
-        NebularGridTable,
-        grid_baked_free_params,
-    )
+    from tengri.components.nebular.nebular_grid_precompute import NebularGridTable
 
-    baked = grid_baked_free_params(model.spec)
-    if baked:
-        raise PrecomputeRefusal(
-            "per-age grid: free "
-            f"{', '.join(baked)} would be held at its build value by the table; the fit "
-            "stays on the exact path."
-        )
+    refuse_unsupported_per_age(model)
     setup = make_per_age_setup(
         model,
         ref_params=ref_params,
@@ -835,18 +856,6 @@ def build_per_age_table(
     )
     n_ch = layout[-1][2] if layout else 0
     stored = _stored_bytes(n_nodes, n_age, n_line, n_ch, PER_AGE_RANK)
-    # Runtime redshift (free, catalog, or promoted with ``with_runtime_redshift``) reuses a
-    # table built at one redshift at every other, so it declines like a free one.
-    from tengri.forward.sed_model import redshift_is_runtime
-
-    z_runtime = redshift_is_runtime(
-        model.spec.get_distribution("redshift"), model._catalog_z_range, model._z_runtime
-    )
-    if z_runtime:
-        raise PrecomputeRefusal(
-            "per-age grid: free redshift not supported yet (runtime redshift too); "
-            f"{stored} bytes estimate ({_describe_shapes(n_age, n_line, n_ch)})."
-        )
     if stored > PER_AGE_MAX_BYTES:
         raise PrecomputeRefusal(
             f"per-age grid: {stored} bytes stored over {n_nodes} nodes exceeds the "

@@ -195,11 +195,27 @@ def test_young_old_declines_with_a_recorded_reason():
     assert reason is not None and "young_old" in reason
 
 
-def test_free_redshift_declines_with_the_bytes_in_the_reason():
+def test_free_redshift_declines_before_the_chain_is_built(monkeypatch):
+    """The refusal reads the model's settings; it must not pay for the component chain first."""
     _require()
     model = _cue_model(load_ssp_data(_BARE), redshift=Uniform(0.05, 0.3))
+    from tengri.components.nebular import nebular_grid_per_age
+    from tengri.config.exceptions import PrecomputeRefusal
+
+    setups = []
+    monkeypatch.setattr(
+        nebular_grid_per_age, "make_per_age_setup", lambda *a, **k: setups.append(1)
+    )
+    chains = []
+    build_chain = type(model)._build_component_chain
+    monkeypatch.setattr(
+        type(model), "_build_component_chain", lambda m: chains.append(1) or build_chain(m)
+    )
+    with pytest.raises(PrecomputeRefusal, match="free redshift"):
+        model.enable_fast_nebular([6564.6])
+    assert chains == [] and setups == []
     reason = _recorded_top_up(model)
-    assert reason is not None and "free redshift" in reason and "bytes" in reason
+    assert reason is not None and "free redshift" in reason
 
 
 def test_engaged_per_age_grid_records_its_bytes(pairs):
