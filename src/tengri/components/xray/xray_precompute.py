@@ -146,7 +146,7 @@ def _build_grid_corona(
     # values (not absolute), so the grid lookup directly uses xray_delta_alpha_ox
     # as the axis coordinate. Internally, we compute the prior to apply.
     _NU_2500 = 1.199e15  # Hz
-    _BC_2500 = 5.15
+    _BC_2500 = 5.15  # Shen+2008 3000 A value, applied at 2500 A (approximation)
     L_2500_REF = _LBOL_REF / (_BC_2500 * _NU_2500)  # erg/s/Hz
     # Steffen+2006 relation (quoted by Just+2007, Eq. 2) at L_2500_REF.
     alpha_ox_prior = -0.137 * np.log10(L_2500_REF) + 2.638

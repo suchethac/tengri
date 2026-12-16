@@ -361,6 +361,9 @@ the forward model, and listed oldest first within each group.
   (2013), [arXiv:1306.1405](https://arxiv.org/abs/1306.1405).
 - X-ray AGN corona, the X-CIGALE alpha-ox relation. Yang et al. (2020),
   [doi:10.1093/mnras/stz3001](https://doi.org/10.1093/mnras/stz3001).
+- X-ray AGN bolometric correction (5.15 at 3000 A, applied at 2500 A as an approximation)
+  from the Richards et al. (2006) composite SED. Shen et al. (2008),
+  [arXiv:0709.3098](https://arxiv.org/abs/0709.3098).
 
 ### IGM and the Galactic foreground
 

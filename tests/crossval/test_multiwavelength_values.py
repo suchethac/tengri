@@ -338,7 +338,7 @@ class TestXrayAbsoluteValues:
         from tengri.components.xray import alpha_ox_from_l2500, xray_agn_corona
 
         L_bol = 1e45  # erg/s (bright quasar)
-        BC_2500 = 5.15
+        BC_2500 = 5.15  # Shen+2008 3000 A value, applied at 2500 A
         nu_2500 = 1.199e15
         L_2500 = L_bol / (BC_2500 * nu_2500)
 

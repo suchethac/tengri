@@ -1089,6 +1089,61 @@ def _dispatch_sfr(
         )
 
 
+# Hopkins, Richards & Hernquist (2007, ApJ 654, 731; arXiv astro-ph/0605678) Eq. (bolcorr):
+# L_bol / L_B = c1 (L_bol / 1e10 L_sun)^k1 + c2 (L_bol / 1e10 L_sun)^k2, with
+# (c1, k1, c2, k2) = (6.25, -0.37, 9.00, -0.012) for the B band. Their L_sun = 3.9e33 erg/s
+# (tengri's own L_sun is not used here). The paper states this double power law approximates
+# its tabulated corrections; it is applied without a luminosity clamp, so extrapolation
+# beyond the paper's luminosity range is not flagged.
+_HOPKINS07_BC_B_COEFFS: tuple[float, float, float, float] = (6.25, -0.37, 9.00, -0.012)
+_HOPKINS07_LREF_ERG_S: float = 1e10 * 3.9e33
+_LOG10_HOPKINS07_LREF: float = math.log10(_HOPKINS07_LREF_ERG_S)
+_NU_B_HZ: float = _C_AA / 4400.0  # B-band frequency [Hz], c / 4400 A
+_LN10: float = math.log(10.0)
+
+
+def _b_band_fallback_l_nu(
+    L_agn_bol: jnp.ndarray | float,
+    log_L_agn_bol: jnp.ndarray | float | None,
+) -> jnp.ndarray:
+    """Return L_nu(4400 A) [erg/s/Hz] from L_bol via the Hopkins+2007 B-band correction.
+
+    Parameters
+    ----------
+    L_agn_bol : array_like or float [erg/s]
+        AGN bolometric luminosity. Used only when ``log_L_agn_bol`` is None.
+    log_L_agn_bol : array_like, float or None [dex re erg/s]
+        log10 of the bolometric luminosity; the float32-safe path (#1206).
+
+    Returns
+    -------
+    ndarray [erg/s/Hz]
+        ``L_bol / (BC_B(L_bol) * nu_B)``, zero where ``L_bol`` is zero.
+
+    Notes
+    -----
+    **JIT-compatible**: yes. The log path forms ``BC_B`` as a log-sum-exp of the two power
+    terms, so no linear luminosity is materialized. The linear path replaces ``L = 0`` by a
+    safe value before the power law (``BC_B`` diverges there because ``k1 < 0``), so the
+    gradient stays finite.
+    """
+    c1, k1, c2, k2 = _HOPKINS07_BC_B_COEFFS
+    if log_L_agn_bol is None:
+        L_bol = jnp.asarray(L_agn_bol)
+        positive = L_bol > 0.0
+        x = jnp.where(positive, L_bol, _HOPKINS07_LREF_ERG_S) / _HOPKINS07_LREF_ERG_S
+        bc_b = c1 * x**k1 + c2 * x**k2
+        return jnp.where(positive, L_bol / (bc_b * _NU_B_HZ), 0.0)
+    log_L = jnp.asarray(log_L_agn_bol)
+    lx = log_L - _LOG10_HOPKINS07_LREF
+    # log10(BC_B) = log10(c1 x^k1 + c2 x^k2), evaluated as a log-sum-exp.
+    log_bc_b = (
+        jnp.logaddexp((math.log10(c1) + k1 * lx) * _LN10, (math.log10(c2) + k2 * lx) * _LN10)
+        / _LN10
+    )
+    return _pow10(log_L - log_bc_b - math.log10(_NU_B_HZ))
+
+
 def radio_agn(
     wavelength: jnp.ndarray,
     L_agn_bol: float,
@@ -1149,22 +1204,10 @@ def radio_agn(
     """
     nu = _C_AA / wavelength
 
-    # Monochromatic luminosity density at B-band (4400 A) in erg/s/Hz.
-    # When l_bband is provided (disc-derived), use it directly; else derive from
-    # L_bol via bolometric correction. L_bol = BC_B * nu_B * L_nu(4400) =>
-    # L_nu = L_bol / (BC_B * nu_B). BC_B ~ 5.15 (Hopkins+2007, Table 1),
-    # nu_B = c / 4400 A = 6.818e14 Hz.
-    _NU_B = 6.818e14  # Hz
-    _BC_B = 5.15  # Hopkins+2007 bolometric correction at 4400 A
-    # float32-safe (#1206): form the bolometric-correction fallback from
-    # log10(L_agn_bol) when supplied so the ~1e46 linear L_agn_bol never
-    # materializes. This also matters when ``l_bband > 0`` selects the other
-    # branch: ``jnp.where`` still evaluates both, and a linear ``inf`` in the
-    # dead branch turns the reverse pass into ``0 * inf = nan``.
-    if log_L_agn_bol is None:
-        L_B_fallback = L_agn_bol / (_BC_B * _NU_B)
-    else:
-        L_B_fallback = _pow10(log_L_agn_bol - math.log10(_BC_B * _NU_B))
+    # Monochromatic luminosity density at B-band (4400 A) in erg/s/Hz. When l_bband is
+    # provided (disc-derived), use it directly; else derive it from L_bol via the B-band
+    # bolometric correction (see _b_band_fallback_l_nu).
+    L_B_fallback = _b_band_fallback_l_nu(L_agn_bol, log_L_agn_bol)
     L_B = jnp.where(l_bband > 0.0, l_bband, L_B_fallback)  # erg/s/Hz
 
     # L_5GHz from radio-loudness definition
@@ -1245,17 +1288,9 @@ def radio_agn_dpl(
     """
     nu = _C_AA / wavelength  # Hz
 
-    # B-band luminosity density (same as radio_agn). When l_bband is provided
-    # (disc-derived), use it directly; else derive from L_bol bolometric correction.
-    _NU_B = 6.818e14  # Hz
-    _BC_B = 5.15  # Hopkins+2007
-    # float32-safe (#1206): see radio_agn; form the fallback from
-    # log10(L_agn_bol) so the ~1e46 linear L_agn_bol never materializes, and so
-    # the dead ``jnp.where`` branch is finite (avoiding 0 * inf = nan in grad).
-    if log_L_agn_bol is None:
-        L_B_fallback = L_agn_bol / (_BC_B * _NU_B)
-    else:
-        L_B_fallback = _pow10(log_L_agn_bol - math.log10(_BC_B * _NU_B))
+    # B-band luminosity density (same as radio_agn): disc-derived when l_bband > 0,
+    # else the Hopkins+2007 B-band bolometric-correction fallback.
+    L_B_fallback = _b_band_fallback_l_nu(L_agn_bol, log_L_agn_bol)
     L_B = jnp.where(l_bband > 0.0, l_bband, L_B_fallback)  # erg/s/Hz
 
     # L_5GHz from radio-loudness definition
