@@ -2789,8 +2789,8 @@ class Prediction:
         Examples
         --------
         >>> pred = model.predict(params)
-        >>> fnu = pred.obs_sed()  # the model's own grid
-        >>> fnu = pred.obs_sed(np.logspace(3, 5, 500))  # your grid
+        >>> lnu = pred.obs_sed()  # the model's own grid
+        >>> lnu = pred.obs_sed(np.logspace(3, 5, 500))  # your grid
         >>> plt.loglog(pred.wave_obs, pred.obs_sed())
 
         See Also

@@ -2149,7 +2149,8 @@ def list_filters(survey: str | None = None) -> _RegistryTable:
 
     out = []
     for fname in sorted(os.listdir(filter_dir)):
-        if not fname.endswith(".dat"):
+        # A leading dot is a temporary file a killed ``atomic_path`` writer left behind.
+        if not fname.endswith(".dat") or fname.startswith("."):
             continue
         stem = fname[:-4]
         parts = stem.split("_", 2)

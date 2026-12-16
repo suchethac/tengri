@@ -30,6 +30,7 @@ Usage:
     flux = fast_photometry_ztable(weights, ztable, z, dust_params)
 """
 
+import contextlib
 import dataclasses
 import math
 from typing import NamedTuple
@@ -41,6 +42,7 @@ import numpy as np
 from tengri._cache_keys import array_key, baked, frozen_dataclass_key, stable_digest
 from tengri.components.stellar.sps.dsps_wrapper import with_flux
 from tengri.components.stellar.sps.ztable_grid import build_edge_aware_z_grid
+from tengri.utils.atomic_io import atomic_path
 from tengri.utils.band_projection import BandSpec, project_bands
 from tengri.utils.cosmology import DEFAULT_COSMO
 from tengri.utils.filter_convention import FilterConvention
@@ -917,9 +919,6 @@ def precompute_photometry_ztable(
     )
 
     if cache_path is not None:
-        import os
-        import tempfile
-
         cache_dir.mkdir(parents=True, exist_ok=True)
         payload = {
             "ssp_phot_table": np.asarray(table.ssp_phot_table),
@@ -938,16 +937,8 @@ def precompute_photometry_ztable(
             payload["ssp_phot_lyc_table"] = np.asarray(table.ssp_phot_lyc_table)
             payload["ssp_phot_nolyc_table"] = np.asarray(table.ssp_phot_nolyc_table)
         # Atomic publish: concurrent builds of the same key race benignly.
-        fd, tmp = tempfile.mkstemp(dir=cache_dir, suffix=".npz.tmp")
-        try:
-            with os.fdopen(fd, "wb") as f:
-                np.savez(f, **payload)
-            os.replace(tmp, cache_path)
-        except OSError:
-            import contextlib
-
-            with contextlib.suppress(OSError):
-                os.unlink(tmp)
+        with contextlib.suppress(OSError), atomic_path(cache_path) as tmp:
+            np.savez(tmp, **payload)
 
     return table
 

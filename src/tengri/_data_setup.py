@@ -16,6 +16,8 @@ import warnings
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
+from tengri.utils.atomic_io import atomic_path
+
 if TYPE_CHECKING:
     from tengri.registry import _RegistryTable
 
@@ -924,6 +926,55 @@ def _resolve_ssp_filename(name: str) -> str:
     )
 
 
+def _fetch_file(
+    url: str,
+    filepath: Path,
+    *,
+    exists_label: str,
+    done_label: str,
+    force: bool,
+    progress: bool = True,
+    sha256: str | None = None,
+) -> Path:
+    """Download ``url`` to ``filepath`` through :func:`~tengri.utils.atomic_io.atomic_path`.
+
+    The bytes go to a temporary file named for the process and thread, so
+    parallel fetches of one file never truncate each other. The file appears
+    at ``filepath`` only after the download and the optional SHA-256 check
+    succeed; any failure, ``KeyboardInterrupt`` included, removes the
+    temporary file. An ``OSError`` that is not a network error, such as a
+    full disk, propagates with its own message.
+
+    Raises
+    ------
+    RuntimeError
+        If the HTTP download fails or the SHA-256 differs from ``sha256``.
+    """
+    from tengri._display import _display
+
+    if filepath.exists() and filepath.stat().st_size > 0 and not force:
+        _display(f"{exists_label} already exists at {_display_path(filepath)}; skipping download.")
+        return filepath
+
+    try:
+        with atomic_path(filepath) as tmp:
+            _download_file(url, Path(tmp), progress=progress)
+            if sha256 is not None:
+                # A wrong or truncated grid would load and predict without error, so the
+                # hash gates the rename: a mismatch leaves nothing behind.
+                actual = _sha256_file(Path(tmp))
+                if actual != sha256:
+                    raise RuntimeError(
+                        f"SHA-256 mismatch for {url}: expected {sha256}, got {actual}. "
+                        f"The download was discarded; retry, or check the host's SHA256SUMS."
+                    )
+    except (urllib.error.HTTPError, urllib.error.URLError) as e:
+        raise RuntimeError(f"Failed to download {url}: {e}") from e
+
+    _display(f"Downloaded {done_label} to {_display_path(filepath)}")
+    return filepath
+
+
 def download_ssp(
     name: str = DEFAULT_SSP,
     dest: str | os.PathLike | None = None,
@@ -979,50 +1030,16 @@ def download_ssp(
     filename = entry.filename if entry is not None else _resolve_ssp_filename(name)
     filepath = dest / filename
 
-    # Skip if already exists and force=False
-    if filepath.exists() and filepath.stat().st_size > 0 and not force:
-        from tengri._display import _display
-
-        _display(f"SSP file already exists at {_display_path(filepath)}; skipping download.")
-        return filepath
-
-    # Download with progress
     url = (entry.base_url if entry is not None else SSP_BASE_URL) + filename
-    partial_filepath = filepath.with_suffix(filepath.suffix + ".partial")
-
-    try:
-        _download_file(url, partial_filepath, progress=progress)
-    except (urllib.error.HTTPError, urllib.error.URLError) as e:
-        # Clean up partial file on error
-        if partial_filepath.exists():
-            partial_filepath.unlink()
-        raise RuntimeError(f"Failed to download {url}: {e}") from e
-    except BaseException:
-        # Clean up the partial file on ANY other interruption -- BaseException so
-        # KeyboardInterrupt/SystemExit are covered too -- then re-raise. A surviving
-        # .partial shadows complete caches in other directories (#1546).
-        if partial_filepath.exists():
-            partial_filepath.unlink()
-        raise
-
-    if entry is not None and entry.sha256 is not None:
-        # A wrong or truncated grid would load and predict without error, so the
-        # hash gates the rename: a mismatch leaves nothing behind.
-        actual = _sha256_file(partial_filepath)
-        if actual != entry.sha256:
-            partial_filepath.unlink()
-            raise RuntimeError(
-                f"SHA-256 mismatch for {url}: expected {entry.sha256}, got {actual}. "
-                f"The download was discarded; retry, or check the host's SHA256SUMS."
-            )
-
-    # Atomic rename
-    partial_filepath.replace(filepath)
-
-    from tengri._display import _display
-
-    _display(f"Downloaded SSP to {_display_path(filepath)}")
-    return filepath
+    return _fetch_file(
+        url,
+        filepath,
+        exists_label="SSP file",
+        done_label="SSP",
+        force=force,
+        progress=progress,
+        sha256=entry.sha256 if entry is not None else None,
+    )
 
 
 # Pre-converted component templates (HDF5) live alongside the SSP catalog on
@@ -1070,31 +1087,13 @@ def download_template(
     dest = Path(dest)
     dest.mkdir(parents=True, exist_ok=True)
 
-    filepath = dest / filename
-    if filepath.exists() and filepath.stat().st_size > 0 and not force:
-        from tengri._display import _display
-
-        _display(f"Template already exists at {_display_path(filepath)}; skipping download.")
-        return filepath
-
-    url = TEMPLATE_BASE_URL + filename
-    partial_filepath = filepath.with_suffix(filepath.suffix + ".partial")
-    try:
-        _download_file(url, partial_filepath)
-    except (urllib.error.HTTPError, urllib.error.URLError) as e:
-        if partial_filepath.exists():
-            partial_filepath.unlink()
-        raise RuntimeError(f"Failed to download {url}: {e}") from e
-    except KeyboardInterrupt:
-        if partial_filepath.exists():
-            partial_filepath.unlink()
-        raise
-
-    partial_filepath.replace(filepath)
-    from tengri._display import _display
-
-    _display(f"Downloaded template to {_display_path(filepath)}")
-    return filepath
+    return _fetch_file(
+        TEMPLATE_BASE_URL + filename,
+        dest / filename,
+        exists_label="Template",
+        done_label="template",
+        force=force,
+    )
 
 
 def require_remote_url(url: str) -> str:
@@ -1142,7 +1141,7 @@ def _download_file(url: str, dest: Path, chunk_size: int = 8192, progress: bool 
     url : str
         URL to download from.
     dest : Path
-        Destination file path (should end with .partial for atomic write).
+        Destination file path (callers pass the temporary path from ``atomic_path``).
     chunk_size : int, optional
         Size of each download chunk in bytes. Default 8192.
     progress : bool, optional
