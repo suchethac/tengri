@@ -71,6 +71,7 @@ import jax
 import jax.numpy as jnp
 
 from tengri.config.exceptions import ParameterError
+from tengri.forward._model_runtime import _ModelRuntime
 from tengri.protocols.component import ForwardState, ParamDeclaration
 from tengri.utils.batching import GALAXY_CHUNK_SIZE, _check_chunk_size
 
@@ -120,7 +121,7 @@ def _validate_homogeneous_galaxies(galaxies: Sequence[Mapping[str, Any]]) -> Non
 
 
 @dataclass(frozen=True)
-class PopulationSEDModel:
+class PopulationSEDModel(_ModelRuntime):
     """SubModel for a hierarchical galaxy population with shared parameters.
 
     Parameters
@@ -219,16 +220,11 @@ class PopulationSEDModel:
         """Identity-based hash.
 
         Frozen-dataclass auto-generated ``__hash__`` would hash the
-        field tuple, but ``galaxies`` is a tuple of ``Mapping``s
-        whose contents are JAX arrays / dicts, unhashable. The cache
-        machinery (:class:`weakref.WeakKeyDictionary` in
-        ``tengri.inference._model_cache``) uses object identity
-        anyway, so identity-hash is functionally equivalent and
-        sidesteps the unhashable-field problem.
+        field tuple, but ``galaxies`` contains unhashable arrays and
+        mappings. Identity hashing avoids hashing those fields.
 
-        Equality semantics retained: two PopulationSEDModel instances
-        with identical contents are still ``__eq__``, but they hash
-        differently. This matches the spirit of weak-keyed caches.
+        Equality semantics are unchanged: two PopulationSEDModel instances
+        with identical contents can compare equal but hash differently.
         """
         return id(self)
 

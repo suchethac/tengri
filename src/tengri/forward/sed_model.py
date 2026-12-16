@@ -88,6 +88,7 @@ from tengri.config.exceptions import (
 )
 from tengri.config.settings import CUE_FULL_CATALOG_DEFAULT
 from tengri.cosmology import age_at_z, luminosity_distance
+from tengri.forward._model_runtime import _ModelRuntime
 from tengri.forward.approx_policy import BAND_PROJECTION_KEYS, ApproxPolicy
 from tengri.forward.precompute.band_table import (
     BandTable,
@@ -3062,7 +3063,7 @@ def feature_lut_serves_line_channel(model) -> bool:
     return not (callable(has_catalog) and has_catalog())
 
 
-class SEDModel:
+class SEDModel(_ModelRuntime):
     """Differentiable SED forward model with modular physics and clean API.
 
     The forward model maps physical parameters (stellar mass, SFH, metallicity,
