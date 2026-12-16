@@ -687,28 +687,12 @@ def _certify_map_point(flat_loss, x, *, scipy_success, n_steps, gtol, data=None)
         return x, nlp, grad_norm, None, True, 1, None
     stat = stationarity(flat_loss, x, data)
     attempts = 1
-    if scipy_success and stat.stationary:
+    if stat.stationary:
         return x, stat.nlp, stat.grad_norm, stat.decrement, True, attempts, None
     dtype = jnp.asarray(x).dtype
     if not _bar_reachable(dtype):
-        # The continuation rounds could only replay round-off here, so scipy's stop is the
-        # answer. A genuinely stationary point is converged whatever scipy reported; a
-        # non-finite Hessian keeps its own reason.
-        if not stat.hessian_finite:
-            reason = "hessian_not_finite"
-        elif stat.stationary:
-            reason = None
-        else:
-            reason = "precision_limit"
-        return (
-            x,
-            stat.nlp,
-            stat.grad_norm,
-            stat.decrement,
-            stat.stationary,
-            attempts,
-            reason,
-        )
+        reason = "precision_limit" if stat.hessian_finite else "hessian_not_finite"
+        return x, stat.nlp, stat.grad_norm, stat.decrement, False, attempts, reason
     best_x, best = x, stat
     for _ in range(_MAP_CONTINUATION_ROUNDS):
         if not best.hessian_finite:

@@ -7590,11 +7590,12 @@ class SEDModel(_ModelRuntime):
         # passes its own merged self._params, so the IGM/DLA reads below get
         # real Fixed values via plain .get() rather than silently defaulting).
         # _predict_rest_sed self-merges via predict_state internally and
-        # refuses a Fixed key of its own (#2296), so it gets the free-only
-        # subset regardless of what shape ``params`` arrived in.
-        _free_names = set(self.spec.free_params)
+        # refuses a Fixed key of its own (#2296), so it gets every key except
+        # the declared Fixed ones; runtime arrays (sfh_t_gyr, sfh_sfr,
+        # met_history) and runtime keys travel with the free values (#3912).
+        _fixed = set(self.spec.fixed_params) - set(self._runtime_keys)
         rest_result = self._predict_rest_sed(
-            {k: v for k, v in params.items() if k in _free_names}, wave=wave
+            {k: v for k, v in params.items() if k not in _fixed}, wave=wave
         )
         z = self._get_redshift(params)
         wave_obs = rest_result.wavelength * (1.0 + z)
@@ -11187,7 +11188,9 @@ class SEDModel(_ModelRuntime):
         state = self.predict_state(params)
         # Refuse any Fixed key in params (#2296)
         full = merge_fixed_params(self.spec, params, self._runtime_keys)
-        return self.observation.predict(state, full)["phot_fnu"]
+        return self.observation.predict(state, full, resample_z_ref=self._resample_z_ref())[
+            "phot_fnu"
+        ]
 
     def _spectrum_via_state(self, params, wave_obs=None):
         """Spectrum through the orchestrator path (internal).

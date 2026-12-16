@@ -2279,11 +2279,16 @@ class Posterior:
             # merged in for the exact projector; predict_state refuses a Fixed
             # key of its own (#2296), so it gets the free-only subset instead.
             fixed_names = set(model.spec.fixed_params)
+            # ``redshift`` is traced inside the per-draw kernel, so ``"auto"`` is
+            # decided here, at the model's reference redshift (#3701).
+            resample_z_ref = model._resample_z_ref()
 
             def fn(p, sh):
                 free_p = {k: v for k, v in p.items() if k not in fixed_names}
                 state = model.predict_state(self._with_runtime(free_p), **sh)
-                out = model.observation.predict(state, p, wave_obs=wave_obs)
+                out = model.observation.predict(
+                    state, p, wave_obs=wave_obs, resample_z_ref=resample_z_ref
+                )
                 return out["spec_fnu"]
 
         return vmap_chunked(fn, chunk_size=chunk_size, shared=_model_tables(model))(draws)
