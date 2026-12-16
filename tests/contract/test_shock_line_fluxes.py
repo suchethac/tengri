@@ -81,7 +81,7 @@ def test_catalog_shock_halpha_equals_the_sed_shock_line(model):
     integral = -np.trapezoid(np.asarray(d["sed_shock"])[win], nu)
     assert catalog > 0.0
     # Measured 0.12 %: the 0.85 Å pipeline grid samples the Gaussian line.
-    np.testing.assert_allclose(integral, catalog, rtol=1e-2)
+    np.testing.assert_allclose(integral, catalog, rtol=5e-3)
 
 
 @pytest.mark.regression_bug

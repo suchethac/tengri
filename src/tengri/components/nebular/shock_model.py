@@ -255,7 +255,7 @@ class ShockNebular(SEDModelComponent):
         """Add the shock line luminosities to the published nebular line catalog.
 
         Each catalog line takes the MAPPINGS V shock line that is its mutual
-        nearest neighbour in wavelength, within ``_CATALOG_MATCH_TOL_AA``. Shock
+        nearest neighbor in wavelength, within ``_CATALOG_MATCH_TOL_AA``. Shock
         lines with no catalog counterpart stay in the SED (``sed_shock``) only: the
         catalog's line list is the nebular backend's.
 
