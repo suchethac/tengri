@@ -829,6 +829,24 @@ class AgeBinnedDustComponent(TemplateThreading):
             log_line_lums_attenuated = jnp.asarray(_log_line_lums) + log10_magnitude(
                 transmission_lines
             )
+            # Shock light passes this component unattenuated (see the class
+            # docstring), so its lines do too: only the photoionized part takes the
+            # nebular screen (#3924).
+            _log_shock = state.derived.get("log_shock_line_lums")
+            _log_neb_only = state.derived.get("log_line_lums_nebular")
+            if _log_shock is not None and _log_neb_only is not None:
+                _log_shock = jnp.asarray(_log_shock)
+                _has_shock = jnp.isfinite(_log_shock)
+                _neb_part = jnp.asarray(_log_neb_only) + log10_magnitude(transmission_lines)
+                _ln10 = jnp.log(10.0)
+                log_line_lums_attenuated = jnp.where(
+                    _has_shock,
+                    jnp.logaddexp(
+                        _neb_part * _ln10, jnp.where(_has_shock, _log_shock, 0.0) * _ln10
+                    )
+                    / _ln10,
+                    log_line_lums_attenuated,
+                )
 
         # ── 4. Combine stellar + nebular SEDs ────────────────────────────
         # Preserve any non-stellar contribution already added to

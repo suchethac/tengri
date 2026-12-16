@@ -25,6 +25,7 @@ import jax.numpy as jnp
 
 from tengri.inference._censoring import data_energy
 from tengri.inference._model_cache import _default_owner as _model_cache_owner
+from tengri.inference._prediction import assemble_eval_params
 from tengri.inference.likelihoods.gaussian import whiten
 
 __all__ = [
@@ -591,7 +592,9 @@ def _build_signal_response(fitter):
         # see test_baked_closure_ingredients_are_keyed.py) rather than
         # closing over the outer ``free_names`` directly, which would bake a
         # second, unaccounted copy of spec-dependent state into this closure.
-        free_params = {k: v for k, v in params.items() if k in model.spec.free_params}
+        free_params = assemble_eval_params(
+            model, {k: v for k, v in params.items() if k in model.spec.free_params}, params
+        )
         if data_type == "photometry":
             if use_components:
                 return model._photometry_via_state(free_params)
@@ -768,7 +771,9 @@ def build_jit_engine(fitter, pos_dict):
             # analytic placeholder, so it would drop a mass the model's own
             # (user-facing) spec still declares free -- check_missing_free_
             # params then raises inside predict_photometry/predict_spectrum.
-            free_params = {k: v for k, v in params.items() if k in model.spec.free_params}
+            free_params = assemble_eval_params(
+                model, {k: v for k, v in params.items() if k in model.spec.free_params}, params
+            )
             if data_type == "photometry":
                 if use_components:
                     predicted = model._photometry_via_state(free_params)

@@ -43,7 +43,6 @@ from tengri.components.agn._params import (
     DEFAULT_AGN_TORUS_FRAC,
 )
 from tengri.components.agn._phys import (
-    L_SUN as _L_SUN,
     planck_lnu as _planck_lnu,
     wavelength_to_nu as _wavelength_to_nu,
 )
@@ -394,8 +393,7 @@ def create_nenkova_from_grid(grid_path: str) -> Callable:
         # result must not depend on the caller's wavelength sampling or range.
         integral_safe = native_bolometric_nu(template, wave_grid)
         sed = resample_template(wavelength, wave_grid, template, left=0.0, right=0.0)
-        l_scale = 10.0**agn_log_lbol * _L_SUN * agn_torus_frac
-        return l_scale * sed / integral_safe
+        return scale_by_torus_power(sed, integral_safe, agn_log_lbol, agn_torus_frac)
 
     return nenkova_grid
 

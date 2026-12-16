@@ -451,7 +451,7 @@ def spectrum_from_sfh(
 
     # Compute observed spectrum (pre-IGM: stellar kinematics act on the
     # galaxy's own light, which the IGM has not yet absorbed).
-    z_static = static_redshift(redshift)
+    z_static = static_redshift(redshift, resample)
     conserving = resolve_resample_mode(resample, wave_obs, wave, z_static)
     resampler = compute_spectrum_conserving if conserving else compute_spectrum
     if conserving and sigma_v > 0:

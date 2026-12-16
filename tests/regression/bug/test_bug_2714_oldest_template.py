@@ -41,7 +41,12 @@ SHARE_TOL = {
     ("dsps", "inside_grid"): 1e-4,
 }
 #: constant-SFR windows (lookback Gyr): one ending past the oldest node, one inside.
-WINDOWS = {"past_oldest": (13.5, 0.001), "inside_grid": (12.0, 0.5)}
+WINDOWS = {
+    "past_oldest": (13.5, 0.001),
+    "inside_grid": (12.0, 0.5),
+    # Starts after the Big Bang at z = 0.2 too (age 11.275 Gyr; #2748, #3705).
+    "valid_at_z02": (11.0, 0.5),
+}
 #: Photometry of the PARSEC z = 0 constant history after / before the fix, same
 #: units (measured with main's source and data): FUV x0.9325, r x0.9499.
 # Re-pinned 2026-11-15 after #3434 (in #3462): the undeclared metallicity read moves the FUV
@@ -203,7 +208,7 @@ def test_warning_is_silent_without_a_gap(ssp_data_fsps, ssp_data_mist, obs, grid
     ssp = ssp_data_fsps if grid == "fsps" else ssp_data_mist
     with warnings.catch_warnings(record=True) as rec:
         warnings.simplefilter("always")
-        _const_model(ssp, obs, "cic", WINDOWS["inside_grid"], z=z)
+        _const_model(ssp, obs, "cic", WINDOWS["valid_at_z02"], z=z)
     assert bool(_warn_classes(rec)) is fires
 
 

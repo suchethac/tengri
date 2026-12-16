@@ -73,7 +73,11 @@ from tengri.config.exceptions import (
 )
 from tengri.inference._engine_policy import ENGINE_POLICY, ENGINE_VERSION
 from tengri.inference._model_cache import _default_owner as _model_cache_owner
-from tengri.inference._sample_utils import _mean_params, _vmap_samples_to_physical
+from tengri.inference._sample_utils import (
+    _mean_params,
+    _vmap_samples_to_physical,
+    check_posterior_method,
+)
 from tengri.inference.data_term import (
     DataTermContext,
     DataTermOptions,
@@ -5119,12 +5123,19 @@ class Fitter:
         method : str
             "jit" (default), JIT-compiled CG solve, ~0.2ms/sample.
             "blackjax", BlackJAX NUTS (independent MCMC, not geoVI).
-            "nifty", NIFTy draw_linear_residual (slow, ~540ms/sample).
+            "nifty", NIFTy draw_linear_residual (slow, ~540ms/sample);
+            "linear" is an alias.
         posterior_chunk_size : int, optional
             If set, process CG draws in chunks of this size, peak memory
             becomes O(chunk · D) instead of O(n_samples · D). JIT cache
             hits across chunks, so wall-time overhead is negligible.
+
+        Raises
+        ------
+        ParameterError
+            If ``method`` is not one of the values above.
         """
+        check_posterior_method(method, "Fitter._draw_posterior_samples")
         if method == "jit":
             return self._draw_jit_samples(
                 pos_dict,
@@ -5389,27 +5400,17 @@ class Fitter:
         converged_pos = jft.Vector(pos_dict)
         draw_keys = jax.random.split(key, n_samples)
         for sub_key in draw_keys:
-            try:
-                residual, _ = jft.draw_linear_residual(
-                    likelihood,
-                    converged_pos,
-                    sub_key,
-                    cg_kwargs={"absdelta": 1e-4, "maxiter": 30},
-                )
-                sample_tree = residual.tree if hasattr(residual, "tree") else dict(residual)
-                pos_tree = (
-                    converged_pos.tree if hasattr(converged_pos, "tree") else dict(converged_pos)
-                )
-                combined = {k: pos_tree[k] + sample_tree[k] for k in pos_tree}
-                existing_samples.append(combined)
-            except (TypeError, ValueError, AttributeError, KeyError, RuntimeError):
-                # TypeError: NIFTy API mismatch or dict() conversion failed
-                # ValueError: invalid cg_kwargs configuration
-                # AttributeError: missing .tree attribute
-                # KeyError: position/sample tree key mismatch
-                # RuntimeError: linear solver failed to converge
-                # Stop generating warmup samples and return what we have
-                break
+            residual, _ = jft.draw_linear_residual(
+                likelihood,
+                converged_pos,
+                sub_key,
+                cg_kwargs={"absdelta": 1e-4, "maxiter": 30},
+            )
+            sample_tree = residual.tree if hasattr(residual, "tree") else dict(residual)
+            pos_tree = (
+                converged_pos.tree if hasattr(converged_pos, "tree") else dict(converged_pos)
+            )
+            existing_samples.append({k: pos_tree[k] + sample_tree[k] for k in pos_tree})
 
         return existing_samples
 

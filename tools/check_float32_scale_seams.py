@@ -192,8 +192,6 @@ _HANDLED: dict[str, tuple[str, tuple[str, ...]]] = {
             "tengri.components.agn.skirtor:_skirtor_grid_sed",
             "tengri.components.agn.skirtor:create_skirtor_components_from_grid.skirtor_components",
             "tengri.components.agn.skirtor:create_skirtor_raw_total_from_grid.fn",
-            "tengri.components.agn.torus:create_nenkova_from_grid.nenkova_grid",
-            "tengri.components.agn.unified:unified_nlr_blr",
         ),
     ),
 }
@@ -285,9 +283,13 @@ def _constant_table(tree: ast.AST, module_name: str) -> dict[str, float]:
                 for target in node.targets:
                     if isinstance(target, ast.Name):
                         table[target.id] = node.value.value
-        elif isinstance(node, ast.AnnAssign) and isinstance(node.value, ast.Constant):
-            if isinstance(node.target, ast.Name) and isinstance(node.value.value, float):
-                table[node.target.id] = node.value.value
+        elif (
+            isinstance(node, ast.AnnAssign)
+            and isinstance(node.target, ast.Name)
+            and isinstance(node.value, ast.Constant)
+            and isinstance(node.value.value, float)
+        ):
+            table[node.target.id] = node.value.value
     try:
         module = importlib.import_module(module_name)
     except Exception:
