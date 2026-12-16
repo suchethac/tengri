@@ -102,6 +102,8 @@ class PrecomputeEngagementReport(NamedTuple):
 
         # Spectrum table: a refusal, or a table that serves with a known difference
         recorded = dict(self.declines)
+        if "nebular.energy_balance" in recorded:
+            lines.append(f"\n• Nebular energy balance: {recorded['nebular.energy_balance']}")
         if "stellar.spectrum_table" in recorded:
             lines.append("\n• Spectrum table: DECLINED")
             lines.append(f"  Reason: {recorded['stellar.spectrum_table']}")
