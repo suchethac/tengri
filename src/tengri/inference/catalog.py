@@ -958,13 +958,14 @@ class Catalog:
         if lines:
             line_defs = self._resolve_line_defs(tuple(lines))
 
-            def _measure(params):
-                return self.fwd.measure_line_fluxes(params, line_defs, approx=True)
+            approx_lines = not self.fwd._has_line_catalog()
 
-            # approx=True's window-LUT path merges Fixed values in internally
-            # (SEDModel.measure_line_fluxes, #2296) before it reaches
-            # compute_joint_weights -- so this call site hands it the SAME
-            # free-only columns as every other consumer.
+            def _measure(params):
+                return self.fwd.measure_line_fluxes(params, line_defs, approx=approx_lines)
+
+            # The window LUT excludes additive backends: their line catalog is
+            # evaluated by the exact spectrum path. Both paths accept these
+            # free-only columns and merge Fixed values internally (#2296).
             # The tag carries the line set: a different set is a different
             # program, and reusing one cache entry across them would be wrong.
             measured = self._map_chunks(
