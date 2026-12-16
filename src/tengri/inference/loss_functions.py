@@ -218,6 +218,7 @@ def _unstandardize_parameters(
 from tengri.inference._prediction import (  # noqa: F401 (re-exported for callers)
     _build_prediction,
     _resolve_measured_line_defs,
+    assemble_eval_params,
 )
 from tengri.inference.data_term import (
     DataTermOptions,
@@ -403,9 +404,9 @@ def build_loss_fn(fitter):
             # uses, see test_loss_ssp_threading.py); only paid when this hook
             # is actually set.
             # predict_state handles merging Fixed values internally (#2296).
-            # Only pass free parameters.
+            # Pass the free parameters and the runtime keys (#3912).
             free_params_dict = {k: v for k, v in params.items() if k in free_names}
-            state = model.predict_state(free_params_dict)
+            state = model.predict_state(assemble_eval_params(model, free_params_dict, params))
             loss = loss - extra_log_prior(params, state)
         return loss
 
@@ -521,8 +522,8 @@ def build_logprior_fn(fitter):
     def logprior_fn(free_params):
         """Per-parameter log prior plus the user's ``extra_log_prior`` term."""
         # predict_state handles merging Fixed values internally (#2296).
-        # Only pass free parameters.
-        state = model.predict_state(free_params)
+        # Pass the free parameters and the runtime keys (#3912).
+        state = model.predict_state(assemble_eval_params(model, free_params, fixed_values))
         # For the extra_log_prior callback, construct the full params dict
         # (mirrors are resolved internally by predict_state)
         params = dict(free_params)

@@ -6,7 +6,7 @@ compiled program (about 8 s cold) from the value-and-gradient program the optimi
 passes the callback the objective at its iterate (``intermediate_result.fun``), so the history
 is read from that value. The contract pinned here:
 
-* ``fitter.run("map")`` never calls the value-only loss function;
+* the MAP callback never calls the value-only loss function;
 * the loss history has one entry per iteration plus the start, and equals the value-only
   program at the same iterates to ``LOSS_RTOL``;
 * the reported point and diagnostics are unchanged.
@@ -39,14 +39,15 @@ LOSS_RTOL = 1e-11
 
 
 @pytest.fixture
-def value_calls(monkeypatch):
-    """Count calls to the value-only loss that ``run("map")`` hands to ``_run_map_scipy``."""
+def value_calls(monkeypatch, scipy_run):
+    """Count value-only loss calls from the SciPy callback, not the certificate."""
     real_run = map_dispatch._run_map_scipy
     probe = SimpleNamespace(calls=[], counted=None)
 
     def counted(loss):
         def wrapped(params, data):
-            probe.calls.append(1)
+            if scipy_run.in_callback:
+                probe.calls.append(1)
             return loss(params, data)
 
         return wrapped
@@ -66,16 +67,26 @@ def scipy_run(monkeypatch):
     import scipy.optimize as so
 
     real = so.minimize
-    run = SimpleNamespace(x0=None, iterates=[], result=None)
+    run = SimpleNamespace(in_callback=False, forward_callback=True)
+
+    def invoke(callback, *args):
+        run.in_callback = True
+        try:
+            return callback(*args)
+        finally:
+            run.in_callback = False
+
+    run.invoke = invoke
 
     def wrapped(fun, x0, *args, **kwargs):
         run.x0 = np.array(x0, dtype=np.float64)
-        callback = kwargs.get("callback")
+        run.iterates = []
+        callback = kwargs["callback"]
 
         def recording(intermediate_result):
             run.iterates.append(np.array(intermediate_result.x, dtype=np.float64))
-            if callback is not None:
-                return callback(intermediate_result)
+            if run.forward_callback:
+                return invoke(callback, intermediate_result)
             return None
 
         kwargs["callback"] = recording
@@ -92,20 +103,23 @@ def _unravel(fitter):
     return context, ravel_pytree(template)[1]
 
 
-def test_map_run_never_calls_the_value_only_loss(galaxy, value_calls):
+def test_map_callback_never_calls_the_value_only_loss(galaxy, value_calls, scipy_run):
     template, g = galaxy
     post = _fitter(template, g).run("map", tol=1e-3)
+    assert scipy_run.iterates, "SciPy did not invoke the MAP callback"
     assert post.diagnostics["map_converged"] is True
     assert value_calls.calls == []
 
 
-def test_value_only_counter_counts_a_direct_call(galaxy, value_calls):
+def test_value_only_counter_counts_a_direct_call(galaxy, value_calls, scipy_run):
     """The counter must be able to fail: one direct call on the counted loss is seen."""
     template, g = galaxy
     context = InferenceContext.from_target(_fitter(template, g))
     params = context.initial_params(jax.random.PRNGKey(0), init_from=None)
     counted_loss = value_calls.counted(context.neg_log_posterior_fn)
     counted_loss(params, context.data_args)
+    assert value_calls.calls == []
+    scipy_run.invoke(counted_loss, params, context.data_args)
     assert value_calls.calls == [1]
 
 
@@ -124,11 +138,10 @@ def test_loss_history_matches_value_only_program_at_each_iterate(galaxy, scipy_r
     history = np.asarray(post.loss_history, dtype=np.float64)
     assert history.shape == (int(scipy_run.result.nit) + 1,)
     rel = np.max(np.abs(history - expected) / np.abs(expected))
-    print(f"measured max relative loss-history difference: {rel:.3e}")
     assert rel <= LOSS_RTOL
 
 
-def test_reported_point_and_diagnostics_are_unchanged(galaxy, scipy_run):
+def test_reported_point_and_diagnostics_are_unchanged(galaxy, scipy_run, value_calls):
     template, g = galaxy
     fitter = _fitter(template, g)
     post = fitter.run("map", tol=1e-3)
@@ -140,3 +153,9 @@ def test_reported_point_and_diagnostics_are_unchanged(galaxy, scipy_run):
     assert diag["final_loss"] == pytest.approx(float(loss), rel=1e-12)
     grad_norm = float(jnp.linalg.norm(ravel_pytree(grad)[0]))
     assert diag["grad_norm"] == pytest.approx(grad_norm, rel=1e-12)
+
+    scipy_run.forward_callback = False
+    reference = fitter.run("map", tol=1e-3)
+    jax.tree.map(np.testing.assert_array_equal, post.params, reference.params)
+    assert diag == reference.diagnostics
+    assert value_calls.calls == []

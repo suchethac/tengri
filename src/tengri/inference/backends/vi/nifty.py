@@ -24,6 +24,7 @@ import jax.numpy as jnp
 
 from tengri.inference._censoring import detected_chi2_dof, refuse_unsupported_censoring
 from tengri.inference._model_cache import _default_owner as _model_cache_owner
+from tengri.inference._prediction import assemble_eval_params
 from tengri.inference._sample_utils import _mean_params
 from tengri.inference.likelihoods.gaussian import diag_noise_operators
 
@@ -302,7 +303,9 @@ def _get_or_build_nifty_physics(fitter):
             # The public predict_* surfaces refuse a key the spec pins as Fixed
             # (#2296), so hand them the free names only; ``params`` keeps the
             # fixed values for ``resolve_mirrors`` and the ``noise_frac_cal`` read.
-            free_params = {k: v for k, v in params.items() if k in model.spec.free_params}
+            free_params = assemble_eval_params(
+                model, {k: v for k, v in params.items() if k in model.spec.free_params}, params
+            )
             return _predict(free_params), params.get("noise_frac_cal", 0.0)
 
         physics = jax.jit(physics)

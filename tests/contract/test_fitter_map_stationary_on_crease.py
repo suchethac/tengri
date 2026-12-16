@@ -20,11 +20,17 @@ from tengri.inference.context import InferenceContext
 from tengri.inference.fitter import Fitter
 from tengri.inference.map_stationarity import MAP_DECREMENT_BAR, stationarity
 from tengri.observation.batched import build_spectro_batches
+from tests.contract import test_map_certificate_gate as gate
 from tests.contract.test_batched_map_lbfgs import _dpl_template
 from tests.contract.test_batched_spectro_loglik import _mock_catalog, _record
 from tests.contract.test_batched_spectrum_forward import _banded
 
 pytestmark = pytest.mark.contract
+
+certify_calls = gate.certify_calls
+converging_fit = gate.converging_fit
+# The shared fixture resolves its dependencies in the requesting module.
+galaxy = gate.galaxy
 
 _CREASE_GALAXY = 2
 #: Agreement with the batched optimum in nats of the negative log-posterior.
@@ -77,7 +83,9 @@ def test_fitter_map_is_stationary_on_the_crease_galaxy(synthetic_ssp, mock, batc
     assert isinstance(post.diagnostics["map_message"], str)
 
 
-def test_converging_galaxy_skips_the_hessian_certificate(synthetic_ssp, mock, monkeypatch):
+def test_converging_galaxy_skips_the_hessian_certificate(
+    converging_fit, certify_calls, monkeypatch
+):
     """A galaxy scipy converges on is accepted from its gradient alone (no Hessian)."""
     from tengri.inference.backends import map_dispatch
 
@@ -89,18 +97,9 @@ def test_converging_galaxy_skips_the_hessian_certificate(synthetic_ssp, mock, mo
         return real(loss, x, data)
 
     monkeypatch.setattr(map_dispatch, "stationarity", counted)
-    g = mock[0]
-    fixed = _dpl_template(synthetic_ssp, g["wave"], _banded(g["wave"]), redshift=Fixed(g["z"]))
-    fitter = Fitter(
-        fixed,
-        data=jnp.asarray(g["flux"]),
-        noise=jnp.asarray(g["sigma"]),
-        data_type="spectroscopy",
-        approx=None,
-        profile_mass=False,
-    )
-    post = fitter.run("map", tol=1e-3)
+    _, post, _ = converging_fit()
     assert calls == []
+    assert certify_calls == []
     assert post.diagnostics["map_converged"] is True
     assert post.diagnostics["map_decrement"] is None
     assert post.diagnostics["map_attempts"] == 1
