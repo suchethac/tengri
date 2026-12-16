@@ -1213,26 +1213,33 @@ def xray_xrb(
 ALPHA_OX_RELATIONS: tuple[str, ...] = (
     "just2007",
     "lusso_risaliti_2016",
-    "lusso_risaliti_2017",
 )
 """Available empirical α_OX(L_2500) correlations.
 
 * ``"just2007"``: Steffen et al. 2006 (AJ 131, 2826) relation, as quoted by Just et al.
   2007, ApJ 665, 1004, Eq. 2. CIGALE default (yang20.py:227). Derived from
   optically-bright AGN at low–intermediate luminosity.
-* ``"lusso_risaliti_2016"``: Lusso & Risaliti 2016, ApJ 819, 154 Eq. 3.
-  Refit on 2685 SDSS+XMM quasars, extends to higher L_2500.
-* ``"lusso_risaliti_2017"``: Lusso & Risaliti 2017, A&A 602, A79 Eq. 2.
-  High-z quasar sample, used by AGNfitter-rx.
+* ``"lusso_risaliti_2016"``: derived from the L_2keV-L_2500 fit of Lusso & Risaliti
+  2016, ApJ 819, 154 (743 quasars with E(B-V) <= 0.1, S/N > 5 and
+  1.9 <= Gamma_X <= 2.8); the paper prints the gamma-beta fit, not an alpha_ox relation.
 """
+
+# alpha_ox = log10(L_2keV / L_2500) / log10(nu_2keV / nu_2500) = 0.3838 log10(L_2keV / L_2500)
+_ALPHA_OX_FACTOR = 0.3838
+# Lusso & Risaliti 2016, ApJ 819, 154, table of the gamma-beta fits, sample with
+# E(B-V) <= 0.1, S/N > 5, 1.9 <= Gamma_X <= 2.8 (743 quasars):
+# log10 L_2keV = _LR16_GAMMA log10 L_2500 + _LR16_BETA.
+_LR16_GAMMA = 0.642
+_LR16_BETA = 6.965
+_LR16_SLOPE = _ALPHA_OX_FACTOR * (_LR16_GAMMA - 1.0)
+_LR16_INTERCEPT = _ALPHA_OX_FACTOR * _LR16_BETA
 
 _ALPHA_OX_CALIB_RANGE: dict[str, tuple[float, float]] = {
     # Fitted log10(L_2500 / erg s^-1 Hz^-1) range for each α_OX correlation.
     # α_OX is clamped to these bounds (#861) so the anti-correlation is never
     # extrapolated into the unphysical regime where α_OX > 0 (L_2keV > L_2500).
     "just2007": (28.0, 33.0),  # Just+2007 optically-bright AGN
-    "lusso_risaliti_2016": (27.0, 32.0),  # 2685 SDSS+XMM quasars
-    "lusso_risaliti_2017": (27.0, 32.0),  # high-z quasar sample
+    "lusso_risaliti_2016": (27.0, 32.0),  # 743-quasar sample of the gamma-beta fit
 }
 """Calibration ranges of the α_OX(L_2500) relations, log10(erg/s/Hz) (#861)."""
 
@@ -1247,10 +1254,9 @@ def alpha_ox_from_l2500(
     ----------
     l_2500_erg_hz : float
         Monochromatic luminosity density at rest-frame 2500 A. [erg/s/Hz]
-    relation : {"just2007", "lusso_risaliti_2016", "lusso_risaliti_2017"}
+    relation : {"just2007", "lusso_risaliti_2016"}
         Which empirical α_OX(L_2500) correlation to use. Default
-        ``"just2007"`` matches X-CIGALE (yang20.py:227). The Lusso–Risaliti
-        variants are used by AGNfitter-rx.
+        ``"just2007"`` matches X-CIGALE (yang20.py:227).
 
     Returns
     -------
@@ -1272,24 +1278,26 @@ def alpha_ox_from_l2500(
 
         \alpha_{\mathrm{ox}} = -0.137 \, \log_{10}(L_{2500}) + 2.638
 
-    **Lusso–Risaliti 2016 [2]_ (Eq. 3):** refit on 2685 SDSS+XMM quasars,
-    extends usefully to high L_2500.
+    **Lusso–Risaliti 2016 [2]_:** derived from the paper's own fit of the
+    L_2keV-L_2500 relation for the sample with E(B-V) <= 0.1, S/N > 5 and
+    1.9 <= :math:`\Gamma_X` <= 2.8 (743 quasars),
+    :math:`\log_{10} L_{2\,\mathrm{keV}} = \gamma \log_{10} L_{2500} + \beta` with
+    :math:`\gamma = 0.642` and :math:`\beta = 6.965`. The paper prints this
+    :math:`\gamma`-:math:`\beta` fit and no :math:`\alpha_{\mathrm{ox}}` relation.
+    With :math:`\alpha_{\mathrm{ox}} = 0.3838 \log_{10}(L_{2\,\mathrm{keV}}/L_{2500})`:
 
     .. math::
 
-        \alpha_{\mathrm{ox}} = -0.137 \, \log_{10}(L_{2500}) + 2.594
-
-    **Lusso–Risaliti 2017 [3]_ (Eq. 2):** high-z quasar sample, used by
-    AGNfitter-rx.
-
-    .. math::
-
-        \alpha_{\mathrm{ox}} = -0.159 \, \log_{10}(L_{2500}) + 3.32
+        \alpha_{\mathrm{ox}} = 0.3838\,(\gamma - 1)\,\log_{10}(L_{2500})
+            + 0.3838\,\beta
+            = -0.1374 \, \log_{10}(L_{2500}) + 2.6732
 
     More luminous AGN are X-ray weaker (steeper, more negative
-    :math:`\alpha_{\mathrm{ox}}`). All three correlations agree to within
-    ~0.05 at the median quasar L_2500 ≈ 10^30 erg/s/Hz and diverge by up
-    to ~0.15 at the extremes.
+    :math:`\alpha_{\mathrm{ox}}`). The two correlations differ by 0.023 in
+    :math:`\alpha_{\mathrm{ox}}` at :math:`L_{2500} = 10^{30}` erg/s/Hz.
+
+    ``"lusso_risaliti_2017"`` was removed (#3877): its coefficients have no
+    published source, and passing it raises :class:`ValueError`.
 
     **Calibration-range clamp (#861).** The relations are anti-correlations, so
     :math:`\alpha_{\mathrm{ox}}` rises without bound as :math:`L_{2500}` falls
@@ -1307,17 +1315,20 @@ def alpha_ox_from_l2500(
     ----------
     .. [1] Just, D. W. et al., 2007, ApJ, 665, 1004, Eq. 2, quoting Steffen et al. 2006,
        AJ, 131, 2826.
-    .. [2] Lusso, E. & Risaliti, G., 2016, ApJ, 819, 154, Eq. 3.
-    .. [3] Lusso, E. & Risaliti, G., 2017, A&A, 602, A79, Eq. 2.
+    .. [2] Lusso, E. & Risaliti, G., 2016, ApJ, 819, 154, table of the
+       :math:`\gamma`-:math:`\beta` fits.
     """
     lo, hi = _ALPHA_OX_CALIB_RANGE.get(relation, (28.0, 33.0))
     log_l = jnp.clip(jnp.log10(l_2500_erg_hz), lo, hi)
     if relation == "just2007":
         return -0.137 * log_l + 2.638
     if relation == "lusso_risaliti_2016":
-        return -0.137 * log_l + 2.594
+        return _LR16_SLOPE * log_l + _LR16_INTERCEPT
     if relation == "lusso_risaliti_2017":
-        return -0.159 * log_l + 3.32
+        raise ValueError(
+            "alpha_ox relation 'lusso_risaliti_2017' was removed because its coefficients "
+            f"have no published source (#3877). Choose from {ALPHA_OX_RELATIONS}."
+        )
     raise ValueError(f"Unknown alpha_ox relation {relation!r}. Choose from {ALPHA_OX_RELATIONS}.")
 
 
@@ -1509,7 +1520,7 @@ def xray_agn_corona_from_disc(
     """Self-consistent AGN corona emission derived from disc UV luminosity.
 
     Computes alpha_ox from L_2500 via an empirical correlation (Just+2007
-    by default; Lusso–Risaliti 2016/2017 selectable), derives L_2keV, builds
+    by default; Lusso–Risaliti 2016 selectable), derives L_2keV, builds
     the X-ray power-law spectrum, and optionally applies viewing-angle
     anisotropy (Yang+2022).
 
@@ -1885,7 +1896,7 @@ def xray_total_terms(
         Default: 20.0. Range: 20.0–26.0.
     alpha_ox_relation : str
         Empirical α_OX relation. Default: "just2007". Options: "just2007",
-        "lusso_risaliti_2016", "lusso_risaliti_2017".
+        "lusso_risaliti_2016".
     pexrav_R : float
         Cold-disc Compton reflection covering fraction. Default: 0.0 (disabled).
         [dimensionless]
@@ -2034,7 +2045,7 @@ def xray_total(
         Default: 20.0. Range: 20.0–26.0.
     alpha_ox_relation : str
         Empirical α_OX relation. Default: "just2007". Options: "just2007",
-        "lusso_risaliti_2016", "lusso_risaliti_2017".
+        "lusso_risaliti_2016".
     pexrav_R : float
         Cold-disc Compton reflection covering fraction. Default: 0.0 (disabled).
         [dimensionless]

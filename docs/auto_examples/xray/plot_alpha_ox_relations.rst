@@ -18,20 +18,19 @@
 .. _sphx_glr_auto_examples_xray_plot_alpha_ox_relations.py:
 
 
-Three empirical alpha_OX-L_2500 prescriptions diverge at the quasar peak
+Two empirical alpha_OX-L_2500 prescriptions at the quasar peak
 ==========================================================================
 
 The X-ray corona normalization is derived from
 ``L_2500`` via the empirical alpha_OX-L_2500 correlation. tengri ships
-three published parametrizations:
+two parametrizations:
 
-- ``just2007`` (Just et al. 2007 Eq. 3, the X-CIGALE default)
-- ``lusso_risaliti_2016`` (refit on 2685 SDSS+XMM quasars)
-- ``lusso_risaliti_2017`` (steeper slope, high-z sample, used by AGNfitter-rx)
+- ``just2007`` (Steffen et al. 2006, as quoted by Just et al. 2007 Eq. 2; the X-CIGALE default)
+- ``lusso_risaliti_2016`` (derived from the gamma-beta fit of 743 quasars in Lusso & Risaliti 2016)
 
-The three agree at Seyfert luminosities and diverge by tenths of a dex
-at quasar L_2500. The left panel shows the alpha_OX(L_2500) curves; the
-right panel propagates the divergence into the X-ray spectrum at the
+The two differ by 0.02 to 0.03 in alpha_OX over the plotted range of
+L_2500. The left panel shows the alpha_OX(L_2500) curves; the
+right panel propagates the difference into the X-ray spectrum at the
 upper end (L_bol = 1e46 erg/s, a luminous quasar). The right panel prints
 the ratio of each 2–10 keV luminosity to the Just+07 value.
 
@@ -40,7 +39,6 @@ References
 
 - Just et al. 2007, ApJ 665, 1004.
 - Lusso & Risaliti 2016, ApJ 819, 154.
-- Lusso & Risaliti 2017, A&A 602, A79.
 
 .. GENERATED FROM PYTHON SOURCE LINES 27-136
 
@@ -77,10 +75,9 @@ References
     RELATIONS = [
         ("just2007", "Just+07 (X-CIGALE default)", "C0"),
         ("lusso_risaliti_2016", "Lusso & Risaliti 2016", "C2"),
-        ("lusso_risaliti_2017", "Lusso & Risaliti 2017", "C3"),
     ]
 
-    # Hopkins+2007 BC=5.15 at 2500 A
+    # BC = 5.15: the Shen et al. 2008 3000 A bolometric correction, applied at 2500 A
     _BC_NU = 5.15 * 1.199e15
 
     # Left panel: alpha_OX(L_2500) curves
