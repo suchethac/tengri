@@ -24,7 +24,11 @@ from tengri.components.nebular._constants import (
     NEBULAR_FREEFREE_TAIL_ALPHA_NU,
 )
 from tengri.utils.gaussian_segments import gaussian_cell_fractions
-from tengri.utils.physics_constants import C_KM_S as _C_KM_S, K_BOLTZ as _K_BOLTZ
+from tengri.utils.physics_constants import (
+    C_KM_S as _C_KM_S,
+    CASE_B_ALPHA_B_T4,
+    K_BOLTZ as _K_BOLTZ,
+)
 from tengri.utils.scale import apply_log10_scale, pow10, representable_denominator
 from tengri.utils.ssp_anchor import ZERO_AGE_ANCHOR_FLOOR_LG_AGE_YR
 
@@ -952,7 +956,7 @@ def neb_logzsol_to_mappings_zeta(logzsol: jnp.ndarray) -> jnp.ndarray:
 # Case B recombination coefficient at T=10^4 K [cm³/s]
 # Storey & Hummer (1995) via pyNeb: alpha_B(1e4 K, ne=100) = 2.585e-13
 # Power-law slope: T^{-0.847} (SH95 fit over 5e3–3e4 K, via pyNeb getTotRecombination)
-_ALPHA_B_T4: float = 2.585e-13
+_ALPHA_B_T4: float = CASE_B_ALPHA_B_T4
 _ALPHA_B_SLOPE: float = -0.847
 
 # Lyman-α vacuum wavelength [Å]

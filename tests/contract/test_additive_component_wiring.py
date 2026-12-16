@@ -110,7 +110,7 @@ def test_shock_frac_is_wired(synthetic_ssp_wide, synthetic_tophat_obs):
     model = SEDModel.build(
         ssp_data=synthetic_ssp_wide,
         observation=synthetic_tophat_obs,
-        shock={"type": "mappings", "frac": Uniform(0.0, 1.0)},
+        shock={"type": "mappings", "frac": Uniform(0.0, 0.9)},
         **_base_kwargs(),
     )
     assert "shock_frac" in model.spec.free_params

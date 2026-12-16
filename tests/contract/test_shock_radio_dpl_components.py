@@ -39,7 +39,7 @@ class TestShockNebular:
     @pytest.mark.unit
     def test_predict_frac_adds_shock(self):
         wave = jnp.linspace(3000.0, 9000.0, 256)
-        sed_in = jnp.full_like(wave, 1e28)  # nonzero L_bol so frac normalizes
+        sed_in = jnp.full_like(wave, 1e28)
         comp = ShockNebular()  # default norm="frac"
         p = {
             "frac": jnp.asarray(0.8),
@@ -48,7 +48,7 @@ class TestShockNebular:
             "log_density": jnp.asarray(0.0),
             "b_over_sqrt_n": jnp.asarray(1.0),
         }
-        sed_out, published = comp.predict(p, sed_in, wave)
+        sed_out, published = comp.predict(p, sed_in, wave, log_nion=jnp.asarray(53.0))
         assert sed_out.shape == sed_in.shape
         assert "sed_shock" in published
         assert bool(jnp.any(published["sed_shock"] > 0))
@@ -67,8 +67,8 @@ class TestShockNebular:
             "log_density": jnp.asarray(0.0),
             "b_over_sqrt_n": jnp.asarray(1.0),
         }
-        _, pub_a = comp.predict(p, jnp.full_like(wave, 1e28), wave)
-        _, pub_b = comp.predict(p, jnp.full_like(wave, 1e30), wave)
+        _, pub_a = comp.predict(p, jnp.full_like(wave, 1e28), wave, log_nion=jnp.asarray(53.0))
+        _, pub_b = comp.predict(p, jnp.full_like(wave, 1e30), wave, log_nion=jnp.asarray(53.0))
         # absolute normalization ignores sed_in entirely
         assert bool(jnp.allclose(pub_a["sed_shock"], pub_b["sed_shock"]))
         assert bool(jnp.any(pub_a["sed_shock"] > 0))
