@@ -101,7 +101,8 @@ def _build(ssp_data, sf_type: str):
                 "sf": {"type": sf_type},
                 "agn": {"type": "none"},
                 "radio_q_ir": Fixed(_Q_IR),
-                "radio_alpha_sf": Fixed(_ALPHA_SF),
+                # bell2003_split reads only q_ir; naming alpha_sf there raises (#3750).
+                **({} if sf_type == "bell2003_split" else {"radio_alpha_sf": Fixed(_ALPHA_SF)}),
                 "all_params": Fixed(DEFAULT),
             },
             redshift=Fixed(0.0),

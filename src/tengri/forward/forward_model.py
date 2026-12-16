@@ -30,6 +30,7 @@ from tengri.observation.noise import DETECTED as _DETECTED
 from tengri.parameters.resolve import merge_fixed_params
 from tengri.protocols.component import ForwardState
 from tengri.protocols.derived_state import DerivedState
+from tengri.protocols.observation import accepted_predict_kwargs
 
 __all__ = ["ForwardModel"]
 
@@ -882,13 +883,19 @@ class ForwardModel:
             (only_pop,) = self.populations
             return _predict_observation(self.observation, only_pop.sed, only_state, only_params)
 
+        reference = _resample_reference(pop.sed for pop in self.populations)
         if hasattr(self.observation, "predict_summed"):
-            return self.observation.predict_summed(per_pop_states, per_pop_params_full)
+            return self.observation.predict_summed(
+                per_pop_states,
+                per_pop_params_full,
+                **accepted_predict_kwargs(self.observation.predict_summed, reference),
+            )
 
         # Fallback: synthesize predict_summed by summing per-population
         # observation.predict outputs in linear flux, key-by-key.
+        kwargs = accepted_predict_kwargs(self.observation.predict, reference)
         per_pop_pred = {
-            name: self.observation.predict(state, per_pop_params_full[name])
+            name: self.observation.predict(state, per_pop_params_full[name], **kwargs)
             for name, state in per_pop_states.items()
         }
         return _linear_flux_sum(per_pop_pred)
@@ -946,6 +953,10 @@ class ForwardModel:
     def band_table_decline(self, name: str, slot: str):
         """The wrapped SED's recorded refusal of one slot, or ``None``."""
         return self._inner_sed_for_delegation().band_table_decline(name, slot)
+
+    def _resample_z_ref(self) -> float:
+        """Redshift at which the wrapped SED decides ``resample="auto"`` (#3701)."""
+        return self._inner_sed_for_delegation()._resample_z_ref()
 
     def _has_modern_approx(self) -> bool:
         """Whether the wrapped SED carries a build-time ``approx=`` LUT."""
@@ -1100,7 +1111,7 @@ class ForwardModel:
             new_inner,
             sub.galaxies,
             shared=sub.shared,
-            priors=sub.priors,
+            priors=sub.priors or None,
             data_type=sub.data_type,
         )
         return dataclasses.replace(pop, sed=new_sub)
@@ -1448,6 +1459,27 @@ class ForwardModel:
         return sliced
 
 
+def _resample_reference(sub_models: Iterable[Any]) -> dict[str, float]:
+    """The redshift at which ``resample="auto"`` is decided for these sub-models (#3701).
+
+    Each :class:`SEDModel` gives its fixed redshift, or the lower end of its
+    redshift prior (:meth:`SEDModel._resample_z_ref`). Several populations share
+    one observation, so the lowest reference (the coarsest rest-frame pixels)
+    decides for all of them.
+
+    Returns
+    -------
+    dict
+        ``{"resample_z_ref": z}``, or ``{}`` when no sub-model has a reference.
+    """
+    refs = [
+        sed._resample_z_ref()
+        for sed in (getattr(m, "sed", m) for m in sub_models)
+        if hasattr(sed, "_resample_z_ref")
+    ]
+    return {"resample_z_ref": min(refs)} if refs else {}
+
+
 def _predict_observation(
     observation: Any,
     sub_model: Any,
@@ -1482,24 +1514,38 @@ def _predict_observation(
     """
     import jax
 
+    reference = _resample_reference([sub_model])
     batched_axes = getattr(sub_model, "batched_axes", {}) or {}
     if not batched_axes:
-        return observation.predict(state, params)
+        return observation.predict(
+            state, params, **accepted_predict_kwargs(observation.predict, reference)
+        )
 
     # The pixel-integral decision needs the concrete model grid, which is a
-    # tracer inside the vmap below: make it here, once (#2530).
+    # tracer inside the vmap below: make it here, once (#2530), at the
+    # sub-model's reference redshift (#3701).
     conserving = None
     if getattr(observation, "can_do_spectroscopy", False):
-        sed = getattr(sub_model, "sed", sub_model)
-        z_ref = sed._resample_z_ref() if hasattr(sed, "_resample_z_ref") else 0.0
+        spectroscopy = observation.spectroscopy
+        if "resample_z_ref" not in reference and spectroscopy.resample == "auto":
+            from tengri.config.exceptions import ParameterError
+
+            raise ParameterError(
+                "resample='auto' is decided at a reference redshift, but the sub-model "
+                f"{type(sub_model).__name__} has no _resample_z_ref. Give it one, or set "
+                "resample='point' or 'conserving'."
+            )
         wave = np.asarray(state.wave)
-        conserving = observation.spectroscopy.resolve_conserving(
-            wave.reshape(-1, wave.shape[-1])[0], z_ref
+        conserving = spectroscopy.resolve_conserving(
+            wave.reshape(-1, wave.shape[-1])[0], reference.get("resample_z_ref", 0.0)
         )
 
     # Vmap once per batched axis. ``params`` axes are inferred from
     # the SubModel's parameter_axes when available; otherwise broadcast.
-    predict_fn = functools.partial(observation.predict, conserving=conserving)
+    predict_fn = functools.partial(
+        observation.predict,
+        **accepted_predict_kwargs(observation.predict, {"conserving": conserving}),
+    )
     if hasattr(sub_model, "parameter_axes"):
         params_axes = sub_model.parameter_axes(params)
     else:

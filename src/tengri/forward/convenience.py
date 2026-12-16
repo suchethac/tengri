@@ -7,6 +7,7 @@ Each function takes (model, ...) where model is an SEDModel instance.
 
 from __future__ import annotations
 
+import warnings
 from typing import TYPE_CHECKING
 
 import jax
@@ -346,16 +347,7 @@ def prior_predictive(
     # Photometry draws (if filters present)
     flux_batch = None
     if model.filter_waves is not None:
-        try:
-            flux_batch = vmap_chunked(model.predict_photometry, chunk_size=chunk_size)(
-                params_batch
-            )
-        except (TypeError, ValueError, RuntimeError, AttributeError):
-            # TypeError: predict_photometry isn't vmappable
-            # ValueError: params_batch structure incompatible with vmap
-            # RuntimeError: JAX compilation error
-            # AttributeError: predict_photometry doesn't behave as expected
-            flux_batch = None
+        flux_batch = vmap_chunked(model.predict_photometry, chunk_size=chunk_size)(params_batch)
 
     return PriorPredictive(
         flux=flux_batch,
@@ -902,7 +894,12 @@ def catalog_summary(
                 d = r.derived
                 derived_keys = [k for k in sorted(d.keys()) if np.asarray(d[k]).ndim <= 1]
                 break
-            except (RuntimeError, AttributeError):
+            except (RuntimeError, AttributeError) as exc:
+                warnings.warn(
+                    f"catalog_summary: failed to compute derived values for galaxy {i}: {exc}",
+                    RuntimeWarning,
+                    stacklevel=2,
+                )
                 break
 
         if derived_keys:
@@ -915,7 +912,12 @@ def catalog_summary(
                     continue
                 try:
                     d = r.derived
-                except (RuntimeError, AttributeError):
+                except (RuntimeError, AttributeError) as exc:
+                    warnings.warn(
+                        f"catalog_summary: failed to compute derived values for galaxy {i}: {exc}",
+                        RuntimeWarning,
+                        stacklevel=2,
+                    )
                     continue
                 for dk in derived_keys:
                     if dk not in d:
