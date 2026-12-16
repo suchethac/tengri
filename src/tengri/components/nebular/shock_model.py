@@ -52,6 +52,13 @@ from tengri.protocols.component import SEDComponentConfig
 from tengri.utils.physics_constants import C_AA
 from tengri.utils.scale import apply_log10_scale, pow10 as _pow10
 
+#: Largest wavelength separation [Å] at which a MAPPINGS V shock line is added to a
+#: nebular catalog line. Both are vacuum; the MAPPINGS wavelengths come from rounded
+#: labels and sit a few tenths of an Å from the catalog's, well inside this, while the
+#: closest doublet in the catalog ([O II] 3727/3730) is 2.8 Å apart.
+_CATALOG_MATCH_TOL_AA = 1.0
+_LN10 = float(np.log(10.0))
+
 _SHOCK_LHA_LOG_REF: float = SHOCK_LHA_LOG_REF
 
 __all__ = ["ShockNebular", "ShockNebularConfig"]
@@ -222,6 +229,100 @@ class ShockNebular(SEDModelComponent):
             band = apply_log10_scale(band, _SHOCK_LHA_LOG_REF)
         return {"shock_phot_lnu_precomp": band[0], "shock_restband_lnu_precomp": band[1]}
 
+    def _log_line_lums(self, p, sed_in, wave, templates):
+        """Shock line wavelengths [Å, vacuum] and log10 luminosities [dex, erg/s].
+
+        Same anchor and line ratios as :meth:`predict`. A line with zero
+        luminosity is ``-inf``; the log never sees a zero, so its gradient is finite.
+        """
+        l_shock_halpha, _f32 = self._halpha_anchor(p, sed_in, wave)
+        waves, lums = _shock_line_arrays(
+            p["velocity"],
+            l_shock_halpha,
+            shock_log_density=p["log_density"],
+            shock_b_over_sqrt_n=p["b_over_sqrt_n"],
+            shock_abundance=self.config.abundance,
+            shock_component=self.config.component,
+            templates=templates,
+        )
+        lit = lums > 0.0
+        log_lums = jnp.where(lit, jnp.log10(jnp.where(lit, lums, 1.0)), -jnp.inf)
+        if _f32:
+            log_lums = log_lums + SHOCK_LHA_LOG_REF
+        return jnp.asarray(waves), log_lums
+
+    def _add_catalog_lines(self, state_in, state_out, params, template_data):
+        """Add the shock line luminosities to the published nebular line catalog.
+
+        Each catalog line takes the MAPPINGS V shock line that is its mutual
+        nearest neighbour in wavelength, within ``_CATALOG_MATCH_TOL_AA``. Shock
+        lines with no catalog counterpart stay in the SED (``sed_shock``) only: the
+        catalog's line list is the nebular backend's.
+
+        Publishes ``log_shock_line_lums`` (the shock part, aligned with
+        ``line_waves``) and ``log_line_lums_nebular`` (the photoionized part), and
+        replaces ``log_line_lums`` / ``line_lums`` by their sum. Dust components that
+        redden the shock through its own screen read the two parts separately.
+        Without a published catalog (a backend with no discrete lines, or the
+        nebular grid path) nothing is added.
+
+        Parameters
+        ----------
+        state_in, state_out : ForwardState
+            The state before and after the shock SED was added. The anchor reads
+            ``state_in``, as :meth:`predict` does.
+        params : mapping
+            Full parameter dict.
+        template_data : dict or None
+            Threaded templates (see :meth:`threaded_templates`).
+
+        Returns
+        -------
+        ForwardState
+            ``state_out`` with the catalog keys updated.
+        """
+        derived = state_out.derived
+        cat_waves = derived.get("line_waves")
+        log_neb = derived.get("log_line_lums")
+        if cat_waves is None or log_neb is None:
+            return state_out
+        p = self.slice_params(params)
+        sed_in = (
+            state_in.sed_intrinsic
+            if state_in.sed_intrinsic is not None
+            else jnp.zeros_like(state_in.wave)
+        )
+        shock_waves, log_shock_lines = self._log_line_lums(
+            p, sed_in, state_in.wave, self.threaded_templates(template_data)
+        )
+        cat_waves = jnp.asarray(cat_waves)
+        log_neb = jnp.asarray(log_neb)
+        dist = jnp.abs(cat_waves[:, None] - shock_waves[None, :])
+        nearest_shock = jnp.argmin(dist, axis=1)
+        nearest_cat = jnp.argmin(dist, axis=0)
+        mutual = nearest_cat[nearest_shock] == jnp.arange(cat_waves.shape[0])
+        close = jnp.min(dist, axis=1) <= _CATALOG_MATCH_TOL_AA
+        log_shock = log_shock_lines[nearest_shock]
+        has_shock = mutual & close & jnp.isfinite(log_shock)
+        log_shock = jnp.where(has_shock, log_shock, -jnp.inf)
+        safe_shock = jnp.where(has_shock, log_shock, 0.0)
+        total = jnp.where(
+            has_shock,
+            jnp.logaddexp(log_neb * _LN10, safe_shock * _LN10) / _LN10,
+            log_neb,
+        )
+        updates = {
+            "log_shock_line_lums": log_shock,
+            "log_line_lums_nebular": log_neb,
+            "log_line_lums": total,
+        }
+        line_lums = derived.get("line_lums")
+        if line_lums is not None and jnp.ndim(line_lums) == 1:
+            updates["line_lums"] = jnp.asarray(line_lums) + jnp.where(
+                has_shock, _pow10(safe_shock), 0.0
+            )
+        return state_out.with_(derived=state_out.derived.with_(**updates))
+
     def _halpha_anchor(self, p: dict[str, Any], sed_in: jnp.ndarray, wave: jnp.ndarray):
         """Shock H-alpha luminosity anchor, and whether the float32 path is active.
 
@@ -348,6 +449,28 @@ class ShockNebular(SEDModelComponent):
         return sed_in + shock_sed, {"sed_shock": shock_sed}
 
     def apply(
+        self,
+        state: Any,
+        params: Any,
+        ssp_data: Any | None = None,
+        template_data: Any | None = None,
+        ztable_data: Any | None = None,
+    ) -> Any:
+        """Add shock emission to the SED and its lines to the nebular line catalog.
+
+        :meth:`_apply_sed` adds the shock SED (and, under WavePrecomp, its band
+        table). :meth:`_add_catalog_lines` then adds the shock line luminosities
+        to the discrete line catalog the nebular component published, so every
+        line surface (``pred.lines``, ``predict_line_fluxes``, line-flux fits)
+        sees the shock as the SED does (#3924). Both read the SED as it was
+        before the shock was added, the anchor :meth:`predict` uses.
+        """
+        out = self._apply_sed(
+            state, params, ssp_data=ssp_data, template_data=template_data, ztable_data=ztable_data
+        )
+        return self._add_catalog_lines(state, out, params, template_data)
+
+    def _apply_sed(
         self,
         state: Any,
         params: Any,
