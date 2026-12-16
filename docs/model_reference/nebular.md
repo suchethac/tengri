@@ -17,7 +17,7 @@ Line luminosities assume Case B recombination at $T_e = 10^4$ K, with $\alpha_B 
 
 The escape parameter `neb_fesc` multiplies the line and continuum amplitudes by one common factor, $k = (1 - f_{\rm esc} - f_{\rm dust})\,/\,[1 + 0.597\,(f_{\rm esc} + f_{\rm dust})]$, where $f_{\rm dust}$ is `neb_fdust_frac` $\times\,(1 - f_{\rm esc})$. Because the factor is shared, `neb_fesc` leaves line ratios unchanged. A Balmer decrement that is not Case B, as expected for density-bounded gas, therefore cannot be produced by `neb_fesc`; the data's decrement is absorbed by dust reddening. If you suspect density-bounded gas, treat `dust_tau_bc` as covariant with the nebular escape parameters when you interpret the fit.
 
-The stellar metallicity `met` and the gas-phase metallicity `neb={'logZ_gas': ...}` are independent. `met` selects the stellar templates; `logZ_gas` alone sets the metallicity of the emitting gas, so set both when they differ.
+The stellar metallicity `met` and the gas-phase metallicity `neb={'type': ..., 'logZ_gas': ...}` are independent. `met` selects the stellar templates; `logZ_gas` alone sets the metallicity of the emitting gas, so set both when they differ.
 
 ## BakedIn Backend
 

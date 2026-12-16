@@ -32,7 +32,7 @@ PARAMS: tuple[ParamDeclaration, ...] = (
         " CIGALE convention). 0 (default) = pure empirical alpha_ox(L_2500);"
         " negative hardens the X-ray corona, positive softens it. The soft form"
         " of CIGALE's max_dev_alpha_ox is the Gaussian prior"
-        " xray={'delta_alpha_ox': Gaussian(0.0, max_dev)} (sigma = max_dev).",
+        " xray={'type': 'yang20', 'delta_alpha_ox': Gaussian(0.0, max_dev)} (sigma = max_dev).",
         # AGNfitter-rX (Martinez-Ramirez et al. 2024) fits Δα_ox over ±0.4;
         # the intrinsic scatter of α_ox about the L_2500 relation is σ =
         # 0.146 dex (31 < log L < 32) and 0.131 dex (32 < log L < 33) (Just

@@ -417,9 +417,8 @@ def build_logprior_fn(fitter):
     """Build log-prior function in physical parameter space.
 
     Evaluates the joint prior density over all free parameters in their
-    physical (original) space. Automatically dispatches to vectorized
-    computation for all-Uniform priors (major speedup) or general loop
-    for mixed-type priors.
+    physical (original) space. Vectorizes across scalar Uniform priors
+    and sums each parameter's log densities otherwise.
 
     Parameters
     ----------
@@ -484,10 +483,11 @@ def build_logprior_fn(fitter):
             "prior would be dropped. Use coordinates='ratios' on this path."
         )
 
-    # Check if all distributions are Uniform
-    all_uniform = all(isinstance(spec.get_distribution(name), Uniform) for name in free_names)
-
-    if all_uniform and len(free_names) > 0:
+    distributions = {name: spec.get_distribution(name) for name in free_names}
+    shape = getattr(spec, "param_init_shape", lambda _: ())
+    if free_names and all(
+        isinstance(dist, Uniform) and not shape(name) for name, dist in distributions.items()
+    ):
         # Vectorized uniform prior for significant speedup
         # Extract bounds once at build time
         lower_bounds = jnp.array([fitter._bounds[name][0] for name in free_names])
@@ -504,13 +504,12 @@ def build_logprior_fn(fitter):
             return jnp.where(in_bounds, -log_widths_sum, -jnp.inf)
 
     else:
-        # General case: loop over distributions (mixed Uniform/Gaussian/etc)
+
         def base_logprior_fn(free_params):
-            """Sum log probabilities from each distribution (Uniform, Gaussian, etc)."""
+            """Sum log densities over parameters and any per-galaxy axes."""
             lp = 0.0
-            for name in free_names:
-                dist = spec.get_distribution(name)
-                lp = lp + dist.log_prob(free_params[name])
+            for name, dist in distributions.items():
+                lp = lp + jnp.sum(dist.log_prob(free_params[name]))
             return lp
 
     if extra_log_prior is None:
