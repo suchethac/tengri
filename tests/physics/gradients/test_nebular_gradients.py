@@ -308,19 +308,21 @@ def test_logu_ordering(cloudy_linear_backend, neb_inputs):
     excites more O++ relative to recombination, raising the ratio. Probed at
     the grid extremes for maximum contrast.
 
-    Line order in CLOUDY_LINE_NAMES: Hbeta at index 4 (4862.68 A), [OIII]5007
-    at index 6 (5008.24 A) -- vacuum wavelengths.
+    Lines are picked by vacuum wavelength: Hbeta 4862.68 A, [OIII] 5008.24 A.
     """
     _ssp_wave, ssp_weights, ssp_log_ages = neb_inputs
 
     def ratio(neb_logU):
-        _names, lum = cloudy_linear_backend.predict_nebular_line_luminosities(
+        waves, lum = cloudy_linear_backend.predict_nebular_line_luminosities(
             ssp_weights=ssp_weights,
             ssp_log_ages_yr=ssp_log_ages,
             log_z=-1.848,
             neb_logU=neb_logU,
         )
-        return float(lum[6]) / float(lum[4])
+        i_hb, i_oiii = (int(np.argmin(np.abs(np.asarray(waves) - w))) for w in (4862.68, 5008.24))
+        assert abs(float(waves[i_hb]) - 4862.68) < 1.0
+        assert abs(float(waves[i_oiii]) - 5008.24) < 1.0
+        return float(lum[i_oiii]) / float(lum[i_hb])
 
     ratio_low, ratio_high = ratio(-4.0), ratio(-1.0)
 

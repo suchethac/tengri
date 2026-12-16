@@ -21,7 +21,7 @@ Recipe comparison, introspection tour, and custom filter design.
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Six curated recipes span galaxy populations: star-forming at 0–6 (bare-stellar SSP), quiescent at z ≈ 0.05 (bare-stellar, τ_diff-free to trace dust), AGN panchromatic (bare-stellar, full AGN composite with disc+torus+radio+xray), stochastic JWST high-z with burstiness (bare-stellar, DPL+field at 0.5–12), mock-recovery minimal (any SSP, 4–5 free params for benchmarking), and dust-demo (wNE only — baked nebular emission visualized). All use WavePrecomp() except photoz (ztable does not cover z &gt; 12). Use load_ssp(&quot;*.wNE&quot;) only for dust_demo; others silently under-predict if fed wNE.">
+    <div class="sphx-glr-thumbcontainer" tooltip="What each shipped tengri recipe produces">
 
 .. only:: html
 
@@ -38,7 +38,7 @@ Recipe comparison, introspection tour, and custom filter design.
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Build a FilterCurve from a Gaussian transmission profile and combine it with standard filters. The Photometry object merges them, then SEDModel predicts photometry on all bands at once — custom filters compose naturally with the standard library.">
+    <div class="sphx-glr-thumbcontainer" tooltip="The model SED is shown in the observed frame as flux density, the same quantity as the photometry points.">
 
 .. only:: html
 
@@ -55,7 +55,7 @@ Recipe comparison, introspection tour, and custom filter design.
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Call tengri.list_recipes() to see the shipped menu with SSP requirements (bare-stellar, wNE, or any) and tengri.describe_recipe(name) to fetch a recipe&#x27;s docstring. Three models showcase the morphological diversity: star-forming (DPL+Cue nebular, free z to 6), quiescent at z=0.05 (dexp, lower dust ceiling), and AGN-panchromatic (full composite, z to 6). All require bare-stellar SSP (Cue backend).">
+    <div class="sphx-glr-thumbcontainer" tooltip="All three require the bare-stellar SSP (Cue backend). Each SED is divided by its value at 5500 Å in the rest frame, so the plot compares spectral shapes. The y-axis is logarithmic because the emission-line peaks of the star-forming model are far above its continuum.">
 
 .. only:: html
 

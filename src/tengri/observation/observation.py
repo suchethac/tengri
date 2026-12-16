@@ -1066,10 +1066,8 @@ class Observation:
     Notes
     -----
     A frozen, immutable dataclass that serves as a declarative container
-    for all observation metadata. Never enters JAX-traced code; used solely
-    for configuration dispatch to precomputation and inference steps.
-    Inspired by Synthesizer's Instrument pattern, adapted for tengri's
-    differentiable context.
+    for all observation metadata. Inspired by Synthesizer's Instrument
+    pattern, adapted for tengri's differentiable context.
 
     Examples
     --------
@@ -1606,8 +1604,8 @@ class Observation:
             If ``None`` (default), no calibration is applied.
         sigma_lib_curve : tuple[ndarray, ndarray] or None, optional
             ``(ssp_wave_rest, ssp_resolution_kms)`` [Angstrom], [km/s] from
-            the loaded SSP grid's :attr:`~tengri.SSPData.ssp_resolution_kms`
-            (#2518). When given, overrides
+            the loaded SSP grid's :attr:`~tengri.SSPData.ssp_resolution_kms`.
+            When given, overrides
             ``self.spectroscopy.sigma_lib_kms`` with this per-wavelength
             curve, interpolated onto the observed pixel grid mapped into
             the rest frame. ``None`` (default) keeps the flat scalar.
@@ -1644,13 +1642,6 @@ class Observation:
         if a resolution profile is specified. Applies flux-calibration
         polynomial if ``cal_coeffs`` is provided. Returns data ready for
         likelihood evaluation against observed spectra.
-
-        Takes ``sed_result`` as one pre-combined array with no per-component
-        breakdown, so it applies a single kernel to whatever total SED it is
-        given; the stellar/instrument-only split of
-        :func:`project_spectrum_kernel_split` needs a :class:`ForwardState`
-        (``state.derived["sed_nebular"]``/``["sed_shock"]``) and does not
-        apply here.
         """
         if self.spectroscopy is None:
             raise ValueError("No spectroscopy configured in this Observation.")
@@ -1701,9 +1692,8 @@ class Observation:
     ):
         """Return ``(wave_obs, kwargs)``: the instrument settings :meth:`predict` projects with.
 
-        The one place the spectrum's resolution, library dispersion, bin count, resampling
-        mode, calibration and banded operator are resolved, so the model's spectrum and the
-        columns of its fitted lines (``build_eline_design_matrix``) cannot differ.
+        Resolves the spectrum's resolution, library dispersion, bin count, resampling mode,
+        calibration and banded operator.
 
         Returns
         -------
@@ -1767,10 +1757,7 @@ class Observation:
     ) -> dict[str, jnp.ndarray]:
         r"""Project an orchestrator :class:`ForwardState` into observable channels.
 
-        Unified projection seam matching the :class:`ObservationModel`
-        Protocol in :mod:`tengri.protocols.observation`. Part of the
-        forward-projection unification
-        (``docs/dev/archive/photometry_path_unification.md``).
+        Matches the :class:`ObservationModel` Protocol in :mod:`tengri.protocols.observation`.
 
         Parameters
         ----------
@@ -1796,8 +1783,8 @@ class Observation:
             ``lsf_sigma_lib_curve`` is given.
         lsf_sigma_lib_curve : tuple[ndarray, ndarray] or None, optional
             ``(ssp_wave_rest, ssp_resolution_kms)`` [Angstrom], [km/s] from
-            the loaded SSP grid's :attr:`~tengri.SSPData.ssp_resolution_kms`
-            (#2518). When given, takes priority over ``lsf_sigma_lib_kms``
+            the loaded SSP grid's :attr:`~tengri.SSPData.ssp_resolution_kms`.
+            When given, takes priority over ``lsf_sigma_lib_kms``
             / ``self.spectroscopy.sigma_lib_kms``: the per-wavelength curve
             is interpolated onto the observed pixel grid mapped into the
             rest frame and used in place of the flat scalar. ``None``
@@ -1807,32 +1794,28 @@ class Observation:
             ``self.spectroscopy.lsf_n_bins``.
         lsf_scale : float, default 1.0
             Free multiplicative scale on the instrument resolution
-            :math:`\sigma_{\rm inst}(\lambda)` (#2526), applied before the
+            :math:`\sigma_{\rm inst}(\lambda)`, applied before the
             quadrature combination in :func:`~tengri.observation.spectrum.apply_lsf`
-            for both the stellar and instrument-only kernels of the #2519
-            split below. ``1.0`` (the parameter's ``Fixed`` default,
-            declared as ``lsf_scale`` in ``tengri.parameters._shared``)
-            reproduces the un-scaled kernel bit-for-bit. Not applied on the
-            banded ``resolution_matrix`` path (see the Notes on that
-            branch below).
+            for both the stellar and instrument-only kernels. ``1.0`` (the default) reproduces the
+            un-scaled kernel bit-for-bit. Not applied on the
+            banded ``resolution_matrix`` path.
         resample_z_ref : float, optional
             Redshift at which ``Spectroscopy.resample="auto"`` compares the
-            pixel width with the model grid (#2530): the fixed redshift, or the
+            pixel width with the model grid: the fixed redshift, or the
             lowest redshift of the prior when redshift is free. ``None`` uses
             ``z``; a traced ``z`` with ``"auto"`` and no reference raises
             ``ParameterError``.
         conserving : bool, optional
             The pixel-integral decision when it was already made outside a
-            ``vmap`` (a traced model grid cannot be inspected). ``None``
-            resolves it here from ``state.wave``.
+            ``vmap``. ``None`` resolves it here from ``state.wave``.
         observables_type : type or None
             If provided, a :class:`typing.NamedTuple` class produced by
-            :func:`build_observables_class`. When ``None``, returns a dict
-            (backward-compat). When provided, populates and returns an instance
+            :func:`build_observables_class`. When ``None``, returns a dict.
+            When provided, populates and returns an instance
             of this class.
         window_z : float or None, optional
             Concrete redshift for the rest-grid sigma_v window (see
-            :func:`project_spectrum_kernel_split`, #2832). It must equal the
+            :func:`project_spectrum_kernel_split`). It must equal the
             redshift of ``state``; ``None`` keeps the full-grid pass.
 
         Returns
@@ -1856,9 +1839,7 @@ class Observation:
         :meth:`observe_photometry` and :meth:`observe_spectrum`.
 
         Joint observations (``is_joint``) return both keys from a single
-        forward pass. ``loss_functions._build_prediction`` still makes
-        two separate calls for joint fits; collapsing that branch onto
-        this single call is an open consolidation.
+        forward pass.
 
         When ``observables_type`` is provided and the observation has
         ``line_fluxes`` or ``spectral_indices`` configured, raises
@@ -2066,130 +2047,62 @@ class Observation:
 
         Notes
         -----
-        **JIT-compatible**: yes, pure JAX arithmetic on the LUT entries.
+        **JIT-compatible**: yes.
 
-        **This is a second implementation of :meth:`predict`, not a spelling of
-        it.** The two are kept in sync by hand, deliberately: the speedup exists
-        because this path reaches its answer without ever referencing the dense
-        SED, which lets XLA dead-code-eliminate the full-resolution chain
-        (#1109). Collapsing the two would delete the optimization. The standing
-        goal is therefore not to merge them but to shrink and *bound* the
-        divergence channel by channel, and to keep the remaining approximations
-        named with their measured size, which is what follows.
+        **Accuracy, where this path differs from** :meth:`predict`:
 
-        **Accuracy ledger, where this path differs from** :meth:`predict`:
-
-        - **Stellar continuum**: K-point sub-band quadrature (#1122). The
-          screen is *evaluated* at each node rather than sampled once, and
-          converges as :math:`1/K^2`. K=5 (default): ≲0.6 % worst case in GALEX
+        - **Stellar continuum**: K-point sub-band quadrature, converging as
+          :math:`1/K^2`. K=5 (default): ≲0.6 % worst case in GALEX
           FUV; 3.2e-05 to 7.8e-04 on an FSPS/SDSS *griz* reference model over
           :math:`\tau_{\rm diff} \le 2`, :math:`z \le 1`. **This is the floor
           for the whole path**, no other channel can do better than the
           bucket that dominates the broadband.
-        - **Lyman continuum, under a photoionized nebular backend** (#2439,
-          #2427): *exact* for the whole-band bucket, and now *matched to each
-          consumer's own dense-path rule* for the sub-band buckets (fix
-          round, 2026-09; R1-R5 below). The whole-band
-          ``stellar_phot_lnu_precomp`` is corrected by
-          ``NebularSEDComponent.apply`` with an exact algebraic split of the
-          SSP × filter integral at the physical 912 Å edge
-          (``stellar_phot_lnu_precomp_lyc`` and its per-age twin
-          ``stellar_phot_lnu_per_age_precomp_lyc``, R3d, built alongside the
-          whole-band tensor in ``preintegrate_grid`` / the ztable twin,
-          clamped at zero against catastrophic cancellation in a fully-LyC
-          band), mirroring the dense path's ``sed_intrinsic`` mask
-          (``components/nebular/component.py``). Before the original fix,
-          any band whose observed passband sampled rest λ < 912 Å carried the
-          *full, unabsorbed* stellar Lyman continuum regardless of
-          ``neb_fesc``: measured +915 % (z=2 GALEX NUV) and +69 % (z=3 SDSS
-          u) on the issue's own model, K-invariant (the bug was never a
-          quadrature question).
-
-          The K-node sub-band tensors (``stellar_phot_lnu_per_age_subband_precomp``
-          and its IGM-folded twin, read below as ``sub_per_age`` /
-          ``sub_per_age_igm``) are themselves left RAW: R1 forces an extra
-          quadrature edge exactly at the physical 912 Å (observed-frame)
-          boundary whenever a live nebular mask is present
-          (``lyc_gate``, a build-time-only performance/cache-size gate —
-          the correction below always applies when nebular is present,
-          gate or not; live means a PHOTOIONIZED backend, ``cue``/
-          ``cloudy_grid``/``cb19``/``mappings`` — ``backend="baked_in"``
-          (``neb={'type': 'none'}``) puts a ``NebularSEDComponent`` in the
-          chain but returns from ``apply`` before ever reaching the
-          ``neb_fesc`` masking block, so it does not count), so no chunk can straddle
-          the break. R2: each consumer multiplies the raw chunks by the SAME shared factor,
-          ``stellar_subband_lyc_factor_precomp`` — published flat by
-          ``NebularSEDComponent`` (``where(node<912, fesc, 1)``, the only
-          rule available where there is no birth-cloud concept, e.g. the
-          dust-free mean-IGM branch), then OVERWRITTEN by
-          :class:`~tengri.components.dust.two_component.DustSEDComponent`
-          with its own y(age)-graded ``1-y(a)(1-fesc)`` rule (or the flat
-          rule under ``lyc_reprocessed_by='all'``) when a dusty model runs it —
-          same key, so whichever component is later in the chain wins, and
-          there is exactly one factor per model, never a double-count. R3
-          conservation invariants (tested explicitly, not just implied):
-          (a) the raw partition sums to the raw whole band; (b) fesc=1 is
-          bit-for-bit identical to no nebular component at all; (c) the
-          corrected sub-band sum matches the corrected whole band to ~1e-9
-          relative; (d) the per-age LyC split sums over age to its
-          whole-band twin. R4: every tolerance here and in the regression
-          test is a measured floor times a stated factor, never sized to an
-          observed residual. Measured (2026-09, synthetic fixture, K=5):
-          dusty worst-band error 0.16-0.18 % against a K=5 fesc=1 floor of
-          ~0.29 % (the pre-existing K-node dust-quadrature floor, unrelated
-          to this fix); both converge together as K rises (0.02 %/0.008 % at
-          K=16/32).
-
-          R5: a real-grid residual remains after this fix (measured, real
-          ``fsps_prsc_miles_chabrier.h5`` + Cue, this fix round's own SFH:
-          z=2 GALEX NUV ~10 %, z=3 SDSS u ~5 %, K-invariant) — this is the
-          EXACT PATH's own SSP-grid-node quantization of the 912 Å edge (the
-          dense mask cuts at whichever SSP wavelength node sits just below
-          912 Å, not at 912 Å itself, while this LUT's split is exact at the
-          TRUE physical edge), filed as #2447 and NOT fixed this round. The
-          magnitude is SFH- and filter-dependent; re-measure, do not quote.
-          See ``tests/regression/bug/test_bug_2439_precomp_lyc_mask.py``.
-        - **Nebular, under** ``dust_attenuation={'type': 'two_component'}``: *exact* since
-          #1738. That component publishes the reddened continuum integrated
+        - **Lyman continuum, under a photoionized nebular backend** (``cue``,
+          ``cloudy_grid``, ``cb19``, ``mappings``): the whole-band result is exact, and
+          the sub-band terms follow the exact path's own rule for each consumer. With
+          ``fesc=1`` the result is bit-for-bit identical to no nebular component, and the
+          corrected sub-band sum matches the corrected whole band to ~1e-9 relative. On a
+          synthetic dusty fixture at K=5 the worst-band error is 0.16-0.18 % against the
+          K-node dust-quadrature floor of ~0.29 %; both converge together as K rises
+          (0.02 % and 0.008 % at K=16 and 32). A real-grid
+          residual remains: the exact path cuts the Lyman continuum at the SSP wavelength
+          node just below 912 Å, while this path cuts at the physical 912 Å edge.
+          Measured, independent of K: z=2 GALEX NUV ~10 %, z=3 SDSS u ~5 %. The
+          magnitude depends on the SFH and the filter; re-measure, do not quote.
+        - **Nebular, under** ``dust_attenuation={'type': 'two_component'}``: *exact*.
+          That component publishes the reddened continuum integrated
           through each band (``nebular_phot_lnu_attenuated_precomp``), so there
           is no band-averaging error left to quote: ≤3.5e-06 against the exact
-          path on a fixture built to maximize it. Previously screened at
-          :math:`\lambda_{\rm eff}`, which inflated the total gap by up to 26x
-          over the stellar floor while carrying only 0.8-3.5 % of the band flux.
+          path on a fixture built to maximize it.
         - **Nebular, under** ``dust_attenuation={'type': 'single_component'}``:
           :class:`DustAttenuationSEDComponent` publishes the reddened continuum
           integrated through each band exactly as the two-component component
           does, and this path prefers it over the screen at
           :math:`\lambda_{\rm eff}`. Measured on an FSPS SSP through SDSS *gri*
-          against the exact path: 2.7e-04, 6.1e-04 and 5.7e-04 over the three
-          ``(tau_v, z)`` cases of ``tests/contract/test_precomp_channel_drift.py``,
-          at the stellar-only floor of ~6.3e-04.
+          against the exact path: 2.7e-04, 6.1e-04 and 5.7e-04 over three
+          ``(tau_v, z)`` cases, at the stellar-only floor of ~6.3e-04.
         - **Shock**: the worst remaining channel by two orders of magnitude, and
-          **not** a band-averaging error despite what this docstring said for a
-          long time. This path multiplies shock by ``a_diff·a_bc``; the exact
-          path applies *no* stellar dust screen to it at all, because
-          ``two_component`` never reads ``sed_shock`` and adds the non-nebular
-          remainder unattenuated. Measured on an FSPS SSP through SDSS *gri*:
-          **4.5 %** at :math:`\tau_{\rm bc}`\ =1/z=0.05, **7.4 %** at
-          :math:`\tau`\ =2/z=0.05, **37.7 %** at :math:`\tau`\ =2/z=1, and in
-          the exact path shock's contribution over its intrinsic value is
-          1.66e-55 whatever :math:`\tau` is, i.e. the bare cosmology factor.
-          A quadrature cannot close a factor-of-40 disagreement about *whether*
-          a screen applies. Which path is right is a physics question, so the
-          gap is bounded (``tests/contract/test_precomp_channel_drift.py``)
-          rather than silently resolved.
+          **not** a band-averaging error. This path multiplies shock by
+          ``a_diff·a_bc``; the exact path applies *no* stellar dust screen to it at
+          all, because ``two_component`` never reads ``sed_shock`` and adds the
+          non-nebular remainder unattenuated. Measured on an FSPS SSP through SDSS
+          *gri*: **4.5 %** at :math:`\tau_{\rm bc}`\ =1/z=0.05, **7.4 %** at
+          :math:`\tau`\ =2/z=0.05, **37.7 %** at :math:`\tau`\ =2/z=1, and in the
+          exact path the shock's contribution over its intrinsic value is
+          1.66e-55 whatever :math:`\tau` is, the bare cosmology factor. A
+          quadrature cannot close a factor-of-40 disagreement about *whether* a
+          screen applies. Which path is right is a physics question, so the gap
+          is bounded and stated rather than silently resolved.
         - **IGM**: ``igm_phot_factor`` band-averages :math:`T` alone,
           forming :math:`\langle S\rangle\langle T\rangle` where the flux needs
           :math:`\langle S\,T\rangle`. Across GALEX FUV at :math:`z\approx0.8`
           the transmission runs ~1 to ~0 *inside* the band and that covariance
-          term reaches **−9.5 %**. Folded into the sub-band weights (#1135)
+          term reaches **−9.5 %**. Folded into the sub-band weights
           wherever a mean-IGM model is precomputable; patchy reionization and
           DLAs read free parameters, so those configs keep the live path.
-        - **Additive emitters** (dust IR, radio, X-ray, AGN), exact via the
-          rank-1/rank-K band response where the emitter factorizes, else a dense
-          band integral, else a single :math:`\lambda_{\rm eff}` sample; see
-          ``tengri.components._band_projection.project_additive_onto_photometry``
-          for which branch a given component takes.
+        - **Additive emitters** (dust IR, radio, X-ray, AGN), exact where the
+          emitter factorizes over the band response, else a dense band integral,
+          else a single :math:`\lambda_{\rm eff}` sample.
 
         Re-measure rather than quoting these: every figure above is a property
         of an SSP grid, a filter set and a K, none of which are fixed by this
@@ -2198,8 +2111,8 @@ class Observation:
         See Also
         --------
         predict : The default projection path that integrates
-            ``sed_intrinsic`` through filters. Stays the canonical
-            reference; the exact path remains the default (``approx=None``).
+            ``sed_intrinsic`` through filters. The exact path remains the
+            default (``approx=None``).
         """
         from tengri.cosmology import luminosity_distance
 
@@ -2771,16 +2684,12 @@ class Observation:
     ):
         r"""Project spectrum observables via the spectrum table.
 
-        Opt-in fast path for ``approx=SpectrumPrecomp()``. The components publish their
-        ``*_spec_lnu_precomp`` families on the cells of the ln-lambda lattice the exact
-        projection uses (``spec_eff_waves`` holds the cell centers). This sums them,
-        applies the dust transmissions cell by cell, and then runs the exact path's last
-        stages on the lattice in the same order: the stellar velocity dispersion is
-        already in the stellar family, the IGM transmission multiplies next as its cell
-        mean, and the instrument kernel and the pixel readout are
-        :func:`~tengri.observation.spectrum.lattice_pixel_read`, the function the exact
-        path ends in. The stellar group takes the instrument kernel with the library
-        width removed, the nebular family the instrument alone.
+        Opt-in fast path for ``approx=SpectrumPrecomp()``. Sums the ``*_spec_lnu_precomp``
+        families the components publish, applies the dust transmissions, then applies the
+        IGM transmission, the instrument kernel and the pixel readout in the same order as
+        the exact path. The stellar velocity dispersion is already in the stellar family.
+        The stellar group takes the instrument kernel with the library width removed, the
+        nebular family the instrument alone.
 
         Parameters
         ----------
@@ -2796,7 +2705,7 @@ class Observation:
         sigma_lib_kms : float or ndarray, shape (n_pix,), default 0.0
             SSP library resolution [km/s] subtracted from the stellar group.
         lsf_scale : float or traced scalar, default 1.0
-            Multiplicative scale on the instrument width (#2526).
+            Multiplicative scale on the instrument width.
         conserving : bool, default False
             Pixel means between the pixel edges instead of the value at the pixel
             centers. Static.
@@ -2823,8 +2732,7 @@ class Observation:
 
         Notes
         -----
-        **JIT-compatible**: yes. The lattice origin is read from ``spec_eff_waves``, so a
-        threaded table brings its own lattice.
+        **JIT-compatible**: yes.
 
         Approximations against the exact path, which attenuates on the model grid before
         the lattice load: the dust transmission is read at the cell centers (cells are

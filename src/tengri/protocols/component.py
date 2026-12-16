@@ -59,12 +59,9 @@ __all__ = [
 class ComponentIOError(ValueError):
     """Raised when one component's declared inputs/outputs disagree with the chain.
 
-    Checked once at :class:`tengri.SEDModel` construction by
-    :func:`tengri.forward.orchestrator.validate_pipeline`, before any
-    JIT compile. The error message always names the offending component
-    class and the offending derived key, with a "Did you mean: ..." hint
-    when a missing producer looks like a typo. See
-    :func:`validate_pipeline` for the full list of checks.
+    Checked once at :class:`tengri.SEDModel` construction. The error message
+    always names the offending component class and the offending derived key,
+    with a "Did you mean: ..." hint when a missing producer looks like a typo.
     """
 
 
@@ -274,13 +271,9 @@ class DerivedKey(NamedTuple):
     """One cross-component datum published into :attr:`ForwardState.derived`.
 
     Returned in a tuple from :meth:`SEDComponent.outputs` and
-    :meth:`SEDComponent.inputs`. Consumed once at pipeline construction
-    by :func:`tengri.forward.orchestrator.validate_pipeline` to ensure
-    every required key has an upstream producer with matching units, and
-    (when needed) to derive a topological ordering over components.
-
-    Mirrors :class:`ParamDeclaration` line-for-line so future readers see
-    the same shape on both sides of the cross-component contract.
+    :meth:`SEDComponent.inputs`. Checked once at pipeline construction to
+    ensure every required key has an upstream producer with matching units,
+    and (when needed) to derive a topological ordering over components.
 
     Fields
     ------
@@ -290,14 +283,11 @@ class DerivedKey(NamedTuple):
     units : str
         Free-form units tag, e.g. ``"erg/s"``, ``"Msun/yr"``, ``"dex"``,
         ``"erg/s/Hz"``, ``"yr"``, ``"photons/s"``. The validator compares
-        publisher and consumer units strings for equality; the
-        ``_CANONICAL_UNITS`` table in
-        :mod:`tengri.forward.orchestrator` pins the expected string for
-        every well-known key. Use ``""`` for unitless quantities (e.g.
+        publisher and consumer units strings for equality.
+        Use ``""`` for unitless quantities (e.g.
         transmission factors, mass weights, attenuation factors).
     description : str
-        One-line human-readable description shown in error messages and
-        by future introspection helpers. Optional.
+        One-line human-readable description shown in error messages. Optional.
 
     Notes
     -----
@@ -306,11 +296,7 @@ class DerivedKey(NamedTuple):
     will not convert ``"Lsun"`` to ``"erg/s"`` for the consumer. Each
     component is responsible for converting at its own boundary.
 
-    The strings are deliberately *not* :mod:`astropy.units` quantities;
-    that path is JIT-incompatible and would cost a 5–100× performance
-    hit on the hot pipeline. Stringly-typed-with-a-canonical-table is
-    enough to catch the realistic failure modes (`L_SUN` vs `L_SUN_CUE`
-    confusion, ``"Lsun"`` vs ``"erg/s"`` cross-talk).
+    The strings are deliberately *not* :mod:`astropy.units` quantities.
     """
 
     name: str

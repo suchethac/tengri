@@ -187,8 +187,8 @@ def _stationarity_residual(log_flux, layout):
         s_k = tuple(v[k] for v in stats)
         d1 = jax.grad(_profile)(slopes[k], s_k)
         d2 = jax.grad(jax.grad(_profile))(slopes[k], s_k)
-        out.append(float(jnp.abs(d1) / jnp.maximum(jnp.abs(d2), 1e-300)))
-    return np.array(out)
+        out.append(jnp.abs(d1) / jnp.maximum(jnp.abs(d2), 1e-300))
+    return jnp.stack(out)
 
 
 def test_newton_reaches_the_stationary_point_on_every_ssp_row_and_composites(ion_grid):
@@ -202,13 +202,12 @@ def test_newton_reaches_the_stationary_point_on_every_ssp_row_and_composites(ion
     for m in range(flux.shape[0]):
         for cut in (6.5, 7.0, 7.5, 8.0, 11.0):
             spectra.append(flux[m, log_age <= cut].sum(axis=0))
+    residual = jax.jit(lambda log_flux: _stationarity_residual(log_flux, layout))
     worst = 0.0
     for spec in spectra:
         if not np.any(spec > 0):
             continue
-        worst = max(
-            worst, float(np.max(_stationarity_residual(jnp.asarray(_log10(spec)), layout)))
-        )
+        worst = max(worst, float(np.max(residual(jnp.asarray(_log10(spec))))))
     assert worst < 1e-8, worst
 
 

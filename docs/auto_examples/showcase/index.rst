@@ -21,7 +21,7 @@ Full-stack demonstrations: population forward modeling, gradient diagnostics, en
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Compute logarithmic sensitivities ∂(log F) / ∂(log θ) for each photometric band. Finite-difference methods (∂F/∂θ ≈ [F(θ+δ) − F(θ−δ)] / (2δ)) are slow and fragile; JAX autodiff computes exact sensitivities via one forward and reverse pass per parameter.">
+    <div class="sphx-glr-thumbcontainer" tooltip="Each parameter is differentiated in the units it is stored in. Mass and metallicity are already logarithms, so their sensitivities are per dex. Each column is normalized to its largest magnitude so the sign and the relative size across bands are visible.">
 
 .. only:: html
 
@@ -38,7 +38,7 @@ Full-stack demonstrations: population forward modeling, gradient diagnostics, en
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="Recipes for common science cases">
+    <div class="sphx-glr-thumbcontainer" tooltip="Five curated recipes, each built on the bare-stellar SSP and evaluated at one draw from its prior. The curves show the rest-frame SED shape of each science case in nu L_nu, each normalized to its peak. Use tengri.list_recipes() for the full menu.">
 
 .. only:: html
 

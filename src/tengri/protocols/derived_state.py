@@ -40,9 +40,9 @@ _MISSING = object()  # sentinel for .get(name) without default; match dict.get
 class DerivedState:
     r"""Typed container for cross-component derived data.
 
-    Fields mirror ``tengri.forward.orchestrator._CANONICAL_UNITS``
-    one-for-one; every canonical derived key has a field with the same
-    name. ``None`` means "not populated by any upstream component".
+    Fields mirror the canonical derived keys one-for-one; every canonical
+    derived key has a field with the same name. ``None`` means "not populated
+    by any upstream component".
 
     Mutation via :meth:`with_` (the same pattern
     :class:`tengri.protocols.ForwardState` uses); never assign in place
@@ -69,10 +69,9 @@ class DerivedState:
     Registered with :func:`jax.tree_util.register_dataclass` so the
     bundle can ride through ``jax.lax.scan`` / ``jax.tree_map`` along
     with the rest of :class:`ForwardState`. Every field is a *data*
-    field: JAX traces each one. ``None`` defaults are static at trace
-    time; switching which fields are populated invalidates the JIT
-    cache, which is acceptable because a given :class:`tengri.SEDModel`
-    pins its component list at construction and never reshuffles.
+    field: JAX traces each one. ``None`` defaults are static at trace time; switching which fields
+    are populated invalidates the JIT cache, which is acceptable because a given
+    :class:`tengri.SEDModel` pins its component list at construction.
     """
 
     # Stellar: formed/surviving mass + SFR variants
@@ -854,15 +853,14 @@ class DerivedState:
 
     @classmethod
     def field_names(cls) -> tuple[str, ...]:
-        """Tuple of every typed-field name (excludes ``_extras``)."""
+        """Tuple of every typed-field name."""
         return tuple(f.name for f in fields(cls) if f.name != "_extras")
 
     def with_(self, **overrides: Any) -> DerivedState:
         """Return a copy with selected fields replaced.
 
-        Unknown keys raise :class:`TypeError` (the dataclass-frozen
-        default) with a Levenshtein-2 ``Did you mean: ...`` hint if
-        the typo is close to a known field.
+        Unknown keys raise :class:`TypeError` with a ``Did you mean: ...``
+        hint if the typo is within edit distance 2 of a known field.
         """
         from dataclasses import replace
 
@@ -910,7 +908,7 @@ class DerivedState:
         return name in self._extras
 
     def keys(self) -> list[str]:
-        """Names of fields with non-None values + any keys in _extras."""
+        """Names of fields with non-None values, plus any extra keys."""
         live = [n for n in self.field_names() if getattr(self, n) is not None]
         live.extend(self._extras.keys())
         return live
@@ -947,14 +945,11 @@ class DerivedState:
         """Build a bundle from a plain dict.
 
         Strict by default: when ``allow_extras=False``, keys outside
-        the typed set raise :class:`TypeError` with a Levenshtein-2
-        "Did you mean: ..." hint. Production write paths
-        (:meth:`ForwardState.__post_init__`, :meth:`ForwardState.with_`)
-        rely on this strictness to catch typos at trace time.
+        the typed set raise :class:`TypeError` with a ``Did you mean: ...``
+        hint (edit distance 2).
 
-        Pass ``allow_extras=True`` to spill unknown keys into
-        ``_extras`` (still readable via mapping syntax). Used by the
-        legacy-compat tests; not used by production code.
+        Pass ``allow_extras=True`` to keep unknown keys as extras (still
+        readable via mapping syntax).
         """
         known = set(cls.field_names())
         typed = {k: v for k, v in d.items() if k in known}
@@ -979,8 +974,8 @@ class DerivedState:
     def to_dict(self) -> dict[str, Any]:
         """Return a plain dict; the inverse of :meth:`from_dict`.
 
-        Non-None typed fields are included; ``_extras`` is merged in.
-        Useful for serialization, debugging, and gradual migration.
+        Non-None typed fields are included; extras are merged in.
+        Useful for serialization and debugging.
         """
         out: dict[str, Any] = {
             n: getattr(self, n) for n in self.field_names() if getattr(self, n) is not None

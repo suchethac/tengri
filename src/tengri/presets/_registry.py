@@ -106,17 +106,13 @@ def list_presets() -> _RegistryTable:
 
     Returns
     -------
-    _RegistryTable
+    table
         One row per preset, with columns ``name``, ``short_doc``,
         ``citations`` and ``status``.
 
     Notes
     -----
-    Returned ``dict[str, dict]`` before #1574; every discovery verb
-    returns a table (#1285). ``.names()`` replaces ``list(presets)``, and
-    ``{row["name"]: row for row in list_presets()}`` reproduces the old
-    name-to-metadata mapping. For one preset, prefer
-    :func:`describe_preset`.
+    For one preset, prefer :func:`describe_preset`.
 
     Examples
     --------

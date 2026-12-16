@@ -117,7 +117,7 @@ class LineTreatment:
         Returns
         -------
         LineTreatment
-            The line treatment that :meth:`Spectroscopy.desi_like` used to bundle.
+            The DESI-like line treatment.
         """
         from tengri.observation.line_list import LineList
 

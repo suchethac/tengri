@@ -869,9 +869,9 @@ def igm_transmission_madau(
     Computes line-of-sight Lyman-series absorption from three additive
     components: Lyman-series line absorption (eq. 14), Lyman-continuum
     absorption (eq. 16), and metal-line blanketing (eq. 15).
-    This is the simpler of the two IGM models available in tengri; the
-    default is :func:`igm_transmission` (Inoue+2014) which includes 39 lines
-    and DLA contributions.
+    It is one of four IGM models in tengri (``'inoue14'``, ``'madau'``,
+    ``'meiksin06'``, ``'asada25'``); the default is :func:`igm_transmission`
+    (Inoue+2014), which includes 39 lines and DLA contributions.
 
     Parameters
     ----------
@@ -890,8 +890,7 @@ def igm_transmission_madau(
 
     Notes
     -----
-    **JIT-compatible**: yes, pure ``jnp`` operations with ``jax.lax.scan``
-    for the line summation.
+    **JIT-compatible**: yes, pure ``jnp`` operations.
 
     **Total opacity**: The optical depth is the sum of three terms:
 
@@ -923,10 +922,10 @@ def igm_transmission_madau(
     IGM convention). The Madau+1995 model takes observed-frame wavelengths
     directly.
 
-    Based on Prospector ``add_igm`` (Johnson+2021 [2]_), but now includes the
-    metal-line blanketing term (eq. 15) for the full Madau+1995 model.
-    The Inoue+2014 model (:func:`igm_transmission`) supersedes this for science
-    use; Madau+1995 is provided for comparison and backward compatibility.
+    Based on Prospector ``add_igm`` (Johnson+2021 [2]_), with the metal-line
+    blanketing term (eq. 15) of the full Madau+1995 model.
+    The Inoue+2014 model (:func:`igm_transmission`) is recommended for science
+    use; Madau+1995 is provided for comparison.
 
     References
     ----------

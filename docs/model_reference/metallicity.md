@@ -38,13 +38,13 @@ Beyond the fixed and linearly ramped metallicity modes ({ref}`app-sps-metallicit
 
 (app-alpha-details)=
 
-# Alpha-Element Enhancement
+## Alpha-Element Enhancement
 
 Real galaxies do not have solar-scaled abundance patterns. Alpha elements (O, Mg, Si, Ca, Ti) are produced primarily by core-collapse supernovae on short timescales (${\sim}3$--$30$ Myr), while iron-peak elements are produced predominantly by Type Ia supernovae whose delay-time distribution extends to Gyr timescales. Stars formed before significant Ia enrichment therefore exhibit elevated $[\alpha/\mathrm{Fe}]$ ratios of $+0.3$ to $+0.5$ dex (Thomas et al. 2003; Conroy et al. 2014). This $\alpha$-enhancement is ubiquitous in massive ellipticals, the Milky Way thick disc, and high-redshift quiescent galaxies at $z > 2$ (Beverage et al. 2024). Ignoring $\alpha$-enhancement biases stellar population parameters: at fixed total metallicity, an $\alpha$-enhanced population has weaker Fe lines and stronger Mg/Ca/Ti features, which can be misinterpreted as an age or metallicity shift when only solar-scaled templates are available.
 
 (app-sps-alpha)=
 
-## The 4D SSP Grid
+### The 4D SSP Grid
 
 A four-dimensional SSP grid with axes $(\log Z_{\rm total},\, [\alpha/\mathrm{Fe}],\, t_{\rm age},\, \lambda)$ gives $\alpha$-enhanced stellar population synthesis. `met_alpha_fe` acts only on a grid that has an $[\alpha/\mathrm{Fe}]$ axis. The alpha-enhanced grids that tengri hosts (sMILES, BPASS v2.3, and the $\alpha$-MC library of Park et al. 2025, all named with `_afe` in `tengri.list_remote_ssps()`) have one, at $[\alpha/\mathrm{Fe}] = \{-0.2, 0.0, +0.2, +0.4, +0.6\}$ dex. A 3D grid has none, so `met_alpha_fe` is refused at build on it, whatever its metallicity mode. On such a grid the interpolation is bilinear in $(\log Z, [\alpha/\mathrm{Fe}])$, four multiplications per wavelength pixel, and differentiable with respect to both $\log Z_{\rm total}$ and $[\alpha/\mathrm{Fe}]$.
 
@@ -60,7 +60,7 @@ Every grid holds its metallicity nodes at a fixed total metallicity. `ssp_lgmet`
 
 (app-sps-alpha-evolving)=
 
-## Time-Evolving $[\alpha/\mathrm{Fe}]$
+### Time-Evolving $[\alpha/\mathrm{Fe}]$
 
 In the simplest mode, a single $[\alpha/\mathrm{Fe}]$ is applied uniformly to all stellar populations. However, tengri also supports a time-evolving $[\alpha/\mathrm{Fe}](t)$ that captures the physical expectation from chemical evolution: old populations formed from $\alpha$-enriched gas, while young populations formed from gas with approximately solar abundance ratios. We parameterize this as a linear ramp in lookback time: $$[\alpha/\mathrm{Fe}](t_{\rm lb}) = [\alpha/\mathrm{Fe}]_{\rm young}
 + \bigl([\alpha/\mathrm{Fe}]_{\rm old}

@@ -2,7 +2,7 @@
 
 Auto-generated from docstrings. Everything documented here is importable directly from `tengri`.
 
-Inference runs through a {class}`~tengri.ForwardModel`, which wraps the SED physics chain and the observation into the one surface every backend consumes (ADR-0012).
+Inference runs through a {class}`~tengri.ForwardModel`, which wraps the SED physics chain and the observation into the one surface every backend consumes.
 
 ```python
 import tengri
@@ -18,7 +18,7 @@ result = forward.fit(flux, noise, method="mcmc_nuts")
 print(result.summary_table())
 ```
 
-`forward.fit(...)` is the canonical entry point. It is exactly equivalent to `Fitter(forward, flux, noise).run("mcmc_nuts")`, which remains available as the low-level engine; you rarely need it, since the compilation caches are shared across fitter instances rather than held on one. For many galaxies, use `Catalog`. Start with {doc}`core`, which covers `ForwardModel` and the `SEDModel` you build to feed it.
+`forward.fit(...)` is the canonical entry point. It is exactly equivalent to `Fitter(forward, flux, noise).run("mcmc_nuts")`, which is the low-level engine; you rarely need it. For many galaxies, use `Catalog`. Start with {doc}`core`, which covers `ForwardModel` and the `SEDModel` you build to feed it.
 
 ```{toctree}
 :maxdepth: 1

@@ -172,24 +172,20 @@ class InferenceError(TengriError, RuntimeError):
 
 
 class DeadFitError(InferenceError):
-    """MCMC fit divergence detected; sampling halted (#2088, #2093).
+    """MCMC fit divergence detected; sampling halted.
 
     Raised at two points in the MCMC pipeline:
 
-    1. **Pre-hoc (warmup-time, #2088)**: The final window of warmup ends with
+    1. **Pre-hoc (warmup-time)**: The final window of warmup ends with
        essentially every transition divergent (``DEAD_WARMUP_DIVERGENCE_FRAC``
-       threshold, 0.9). A 4-chain NUTS fit whose every one of 2400 transitions
-       diverged spent 227 s in warmup and another 237 s sampling before
-       :class:`DeadFitWarning` could name the failure. The warmup's own
-       divergence record already held the verdict, so window-adaptation backends
-       (NUTS, HMC, dynamic HMC) now read the final window of that record and
-       refuse to sample. The adaptation is not cached, so the next call re-tunes.
+       threshold, 0.9). Window-adaptation backends (NUTS, HMC, dynamic HMC) read
+       the final window of the warmup divergence record and refuse to sample.
+       The adaptation is not cached, so the next call re-tunes.
 
-    2. **Post-hoc (sampling-time, #2093)**: Sampling completed but every
+    2. **Post-hoc (sampling-time)**: Sampling completed but every
        kept draw diverged (``DEAD_SAMPLING_DIVERGENCE_FRAC`` threshold, 0.9).
        A fit that survived warmup but sampled a frozen posterior is logged
-       explicitly instead of silently: the cost was paid, but the result is
-       uninformative.
+       explicitly instead of silently: the result is uninformative.
 
     Raises rather than warns: there is nothing to return. A sampler that
     rejects every proposal produces a frozen posterior, and the measured cause

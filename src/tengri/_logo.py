@@ -165,7 +165,7 @@ def print_logo(size: str = "default", *, compact: bool | None = None) -> None:
         textured variant. "compact" prints plain text ("tengri") because
         rendering the logo any smaller would misrepresent the mark.
     compact : bool or None
-        Deprecated alias for ``size="compact"``. Kept for backward compatibility.
+        Deprecated alias for ``size="compact"``.
 
     Notes
     -----

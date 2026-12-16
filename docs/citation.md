@@ -25,7 +25,7 @@ the metadata is not:
 - **Paper III**: Cooray (2026), application to deep JWST surveys.
   Registry key `tengri_paper3`, BibTeX key `Cooray_2026b`.
 
-DOIs, volumes, and ADS bibcodes are backfilled on acceptance. See
+ See
 [CITATION.bib](https://github.com/suchethac/tengri/blob/main/CITATION.bib)
 for the entries as shipped, or call `tengri.paper_citation()`.
 
@@ -170,6 +170,9 @@ the forward model, and listed oldest first within each group.
   [doi:10.3847/1538-4357/aa5ffe](https://doi.org/10.3847/1538-4357/aa5ffe).
 - Non-parametric SFH priors: Dirichlet, continuity, and bursty continuity.
   Leja et al. (2019), [arXiv:1811.03637](https://arxiv.org/abs/1811.03637).
+- Redshift-dependent nonparametric SFH bin edges (the Prospector-beta scheme,
+  `make_agebins_from_zred`). Wang et al. (2024),
+  [doi:10.3847/1538-4365/ad0846](https://doi.org/10.3847/1538-4365/ad0846).
 - Stochastic SFH power-spectral-density model for main-sequence scatter.
   Caplar & Tacchella (2019),
   [arXiv:1901.07556](https://arxiv.org/abs/1901.07556).

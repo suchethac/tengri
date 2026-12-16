@@ -22,7 +22,7 @@ The three primary JAX transformations eliminate the bottlenecks above: automatic
 
 #### Automatic differentiation (`jax.grad`).
 
-Reverse-mode automatic differentiation computes the full gradient $\nabla_{\!\boldsymbol{\theta}} f$ at a cost of ${\sim}2\times$ the forward pass, regardless of $D$. For the tengri stochastic SFH model ($D = 135$), this yields the gradient in $63\,\mu$s. These exact gradients unlock NUTS, the Ray Tracing Sampler, and geoVI, none of which are possible with black-box forward models.
+Reverse-mode automatic differentiation computes the full gradient $\nabla_{\!\boldsymbol{\theta}} f$ at a cost of ${\sim}2\times$ the forward pass, regardless of $D$.  These exact gradients unlock NUTS, the Ray Tracing Sampler, and geoVI, none of which are possible with black-box forward models.
 
 #### Just-in-time compilation (`jax.jit`).
 
@@ -34,7 +34,7 @@ JAX traces the full computation graph and passes it to the XLA compiler (Google 
 
 - *Dead code elimination:* disabled model components add zero overhead to the compiled program.
 
-Compilation costs $10$--$60$ s but is cached to a persistent on-disk store; subsequent invocations load in $< 100$ ms. The compiled forward model evaluates in $140\,\mu$s (parametric SFH, $D = 8$) to $356\,\mu$s (stochastic SFH, $D = 135$), a ${\sim}3000\times$ improvement over interpreted codes.
+Compilation costs $10$--$60$ s but is cached to a persistent on-disk store; subsequent invocations load in $< 100$ ms.
 
 #### Automatic vectorization (`jax.vmap`).
 
@@ -56,7 +56,7 @@ Compiled programs are written to disk and survive across Python sessions. The ca
 
 #### Result.
 
-For a stochastic SFH model with $D = 135$ and $200$-pixel spectroscopy at $\mathrm{SNR} = 30$: the first galaxy costs ${\sim}27$ s (compilation $+$ inference); subsequent galaxies cost ${\sim}10$ s (inference only, ${\sim}5.5\times$ speedup). A batch of 10 galaxies completes in ${\sim}110$ s total (${\sim}11$ s amortized per galaxy).
+
 
 (app-vmap-batch)=
 
@@ -104,7 +104,7 @@ The observation wrapper is a thin, separately compiled function: for spectroscop
 
 ## Fused Kernel Architecture
 
-For fixed-redshift photometry, the forward model is further accelerated by a *fused kernel* that evaluates all physics at filter effective wavelengths (${\sim}5$--$10$ numbers) rather than the full SED resolution (${\sim}5000$ wavelength points). The fused kernel captures SSP grids, dust law functions, and precomputed constants in a JIT closure at model initialization; per-galaxy parameters (SFR weights, dust optical depths, metallicity) are passed as runtime arguments. This eliminates intermediate array allocations and yields ${\sim}10$--$50\times$ speedup over the exact path.
+For fixed-redshift photometry, the forward model is further accelerated by a *fused kernel* that evaluates all physics at filter effective wavelengths (${\sim}5$--$10$ numbers) rather than the full SED resolution (${\sim}5000$ wavelength points).  This eliminates intermediate array allocations and yields ${\sim}10$--$50\times$ speedup over the exact path.
 
 Each physics component (dust attenuation, dust emission, AGN, IGM) is included or excluded via Python `if` statements at trace time, so disabled components add zero overhead to the compiled program. Table {ref}`1 <tab-fused-components>` summarizes which model components support the fused kernel path.
 
@@ -133,41 +133,6 @@ $^{\rm b}$ Evaluated at effective wavelengths (${\sim}10$--$20\%$ error in AGN-d
 $^{\rm c}$ No-op: nebular emission is already baked into the SSP templates.\
 $^{\rm d}$ Via precomputed redshift table with bilinear interpolation.
 
-(app-timing)=
-
-## Performance Summary
-
-Table {ref}`2 <tab-timing>` summarizes wall-clock performance on a single CPU core (Apple M-series), fitting spectroscopy with $200$ pixels at $\mathrm{SNR} = 30$.
-
-(tab-timing)=
-
-| Operation | Parametric ($D\!=\!8$) | Stochastic ($D\!=\!135$) |
-|:---|:--:|:--:|
-| Forward model $f(\boldsymbol{\theta})$ | $140\,\mu$s | $356\,\mu$s |
-| Gradient $\nabla f$ (autodiff) | $56\,\mu$s | $63\,\mu$s |
-| *Inference methods* |  |  |
-| geoVI(single galaxy, NIFTy) | $5$ s | $5$ s |
-| Native geoVI(1st call, compile) | $27$ s | $27$ s |
-| Native geoVI(cached) | $5$ s | $10$ s |
-| MAP (Adam, 500 steps) | $0.2$ s | $0.2$ s |
-| NUTS (500$+$500) | $40$ s | $11$ s$^{\rm b}$ |
-| Ray Tracing (2000 samples) | --- | $6$ s$^{\rm c}$ |
-| Laplace (at MAP) | $2$ s | $2$ s |
-| Pathfinder (30 L-BFGS steps) | $3$ s | --- |
-| Elliptical Slice (500 samples) | --- | $20$ s |
-| NSS (500 live, model comparison) | $60$ s | --- |
-| *Batch fitting (native geoVI)* |  |  |
-| Batch 10 galaxies | --- | $110$ s |
-| Amortized/galaxy ($\geq\!10$) | --- | $11$ s |
-
-: Wall-clock timing for SED fitting (CPU).
-
-$^{\rm b}$ NUTS at $D = 135$ produces divergent transitions; included for reference only.\
-$^{\rm c}$ Spectroscopy requires smaller step sizes than photometry ($\delta \approx 0.005$ vs $0.05$); mixing is slow for SFH shape parameters ($\tau_{\rm int} \sim 10^3$--$10^4$). RT excels for photometric fitting where the likelihood surface is broader.
-
-For comparison, fitting the stochastic $D = 135$ model with Prospector's dynesty nested sampler (Speagle 2020) would require ${\sim}10^5$ likelihood evaluations at ${\sim}1$ ms each (${\sim}100$ s for a parametric model; convergence at $D = 135$ is uncertain). tengri achieves $10$ s per galaxy after compilation, a ${\sim}10\times$ speedup for parametric models and access to a parameter regime ($D > 100$) that is simply inaccessible to black-box samplers. The combination of exact gradients, compiled forward models, and metric-aware variational inference is what makes this possible.
-
-## References
 
 Foreman-Mackey, Daniel, David W. Hogg, Dustin Lang, and Jonathan Goodman. 2013. "emcee: The MCMC Hammer." 125: 306. <https://doi.org/10.1086/670067>.
 

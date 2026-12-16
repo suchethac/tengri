@@ -269,9 +269,7 @@ def data_path(filename: str) -> Path:
 
     Searches :func:`data_dirs`: ``$TENGRI_DATA_DIR`` first if set, then each
     ancestor of the working directory with a ``data/`` subdirectory, then
-    ``~/tengri/data``. The ancestor walk matters because sphinx-gallery
-    ``chdir``s into each script's directory before exec, so a hand-coded
-    ``"data/foo.h5"`` would otherwise resolve under ``examples/<section>/``.
+    ``~/tengri/data``.
 
     Parameters
     ----------
@@ -766,12 +764,10 @@ def list_known_ssps():
         One row per SSP: ``{"name": ..., "kind": "ssp", "filename": ...}``.
         Renders as a table in a notebook.
 
-        This used to return ``dict[str, str]``, one of only two ``list_*``
-        that did (#1285). Use ``.to_dict("filename")`` for the old mapping,
-        or ``.names()`` for just the identifiers. Membership tests
-        (``"name" in ...``) still work, because a row's ``name`` is what
-        ``.names()`` reports: but ``in`` on the table itself checks rows,
-        so prefer ``in ....names()``.
+        Use ``.to_dict("filename")`` for a name-to-filename mapping, or
+        ``.names()`` for just the identifiers. Test membership with
+        ``"name" in ....names()``, since ``in`` on the table itself checks
+        rows.
 
     Examples
     --------
@@ -789,7 +785,7 @@ def list_known_ssps():
 
 
 def list_available_ssps() -> "_RegistryTable":
-    """Structured view of the SSP catalog grouped by family and IMF (#307).
+    """Structured view of the SSP catalog grouped by family and IMF.
 
     Returns
     -------

@@ -1,6 +1,6 @@
 # Component reference
 
-Every model registered in tengri, as the package itself reports it. The tables below are generated from the live registries at build time, so they cannot drift from what `SEDModel.build` will accept.
+Every model registered in tengri, as the package itself reports it. The tables below list the models that `SEDModel.build` accepts.
 
 Read the **status** column before choosing a model:
 

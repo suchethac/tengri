@@ -158,12 +158,9 @@ every raw-array boundary.
 
 State the unit whenever the file is not already in Angstrom. A range wholly
 below 0.01 Angstrom or above 1e9 Angstrom is refused with ``ValueError``, since
-it cannot be a bandpass in Angstrom. A curve given in nanometers is a valid
-array of numbers describing the extreme UV, so it cannot always be detected:
-registration warns when a curve lies wholly inside the 100-1340 Angstrom gap
-where the ISM is opaque and no bandpass exists. That backstop cannot see micron
-input at all, since a 0.3-1.0 Angstrom curve is a real NuSTAR band, and cannot
-catch a nanometer set running past 1340 nm without also firing on GALEX FUV.
+it cannot be a bandpass in Angstrom. Units cannot always be detected from the values, so a curve given in nanometers
+can pass without a warning. Registration does warn when a curve lies wholly inside
+the 100-1340 Angstrom gap, where the ISM is opaque and no bandpass exists.
 
 The ``$TENGRI_FILTER_DIR`` route has nowhere to record a unit, so files placed
 there must already be in Angstrom.

@@ -23,7 +23,7 @@ on:
   # comes back.
   pull_request:
     # Pull requests run a CHEAP tier by default: lint, security, smoke and the
-    # `physics` and `regression-c` shards, plus the four docs-scope shards
+    # `physics`, `physics-4d` and `regression-c` shards, plus the four docs-scope shards
     # when the diff touches docs/, notebooks/, reproduction/ or a top-level
     # *.md. The label `full-tests` runs the whole suite instead, and so does a
     # diff that touches the CI machinery itself (see `gallery-changes`).
@@ -143,7 +143,7 @@ env:
 # CI tiers, by event (`gallery-changes` computes the scope; `ci-ok` checks it):
 #
 #   pull_request   cheap by default: lint, security, smoke, `physics`,
-#                  `regression-c`, plus `contract`, `components`, `regression-a1`,
+#                  `physics-4d`, `regression-c`, plus `contract`, `components`, `regression-a1`,
 #                  `regression-a2`, `regression-a3`, `regression-d` when the diff touches docs/, notebooks/,
 #                  reproduction/ or a top-level *.md (scope cheap / cheap-docs).
 #                  A docs-only diff runs just those six (scope docs). The label
@@ -231,7 +231,7 @@ jobs:
               echo "## Pull request CI tier"
               echo
               echo "An unlabeled pull request runs the cheap tier: lint, security, smoke,"
-              echo "\`physics\`, \`regression-c\`, plus the docs-scope shards when the diff"
+              echo "\`physics\`, \`physics-4d\`, \`regression-c\`, plus the docs-scope shards when the diff"
               echo "touches docs, notebooks, reproduction or a top-level markdown file. A"
               echo "pull request labeled \`full-tests\`, or one that touches the CI machinery,"
               echo "runs every shard. A draft runs the gates only. The \`gallery-changes\` job"
@@ -692,7 +692,7 @@ jobs:
   #          tests/ is NOT docs (src/tengri/data/agn_fe2/PROVENANCE.md is read
   #          by tests/regression/agn/test_feii_template_units.py), which is why
   #          only a TOP-LEVEL *.md counts.
-  #   cheap  `physics` and `regression-c` only: a pull request without the
+  #   cheap  `physics`, `physics-4d` and `regression-c` only: a pull request without the
   #          `full-tests` label whose diff touches no documentation tree.
   #   cheap-docs  the cheap shards plus the four `docs` shards: a pull request
   #          without the label whose diff touches code AND documentation.
@@ -792,7 +792,8 @@ jobs:
             {"shard":"regression-b3","contract_part":"","paths":"","bug_half":"3","nproc":1,"timeout":120,"cache_gb":"1.1","scopes":["all"]},
             {"shard":"regression-c","contract_part":"","paths":"tests/regression/paper tests/regression/agn","bug_half":"","nproc":1,"timeout":50,"cache_gb":"0.05","scopes":["cheap","cheap-docs","all"]},
             {"shard":"regression-d","contract_part":"","paths":"tests/regression --ignore=tests/regression/synthesizer_parity --ignore=tests/regression/precision --ignore=tests/regression/bug --ignore=tests/regression/agn --ignore=tests/regression/paper","bug_half":"","nproc":1,"timeout":50,"cache_gb":"0.65","scopes":["docs","cheap-docs","all"]},
-            {"shard":"physics","contract_part":"","paths":"tests/physics","bug_half":"","nproc":2,"timeout":120,"cache_gb":"0.28","scopes":["cheap","cheap-docs","all"]}
+            {"shard":"physics","contract_part":"","paths":"tests/physics --ignore=tests/physics/conservation/test_4d_lut_alpha_read_order.py","bug_half":"","nproc":2,"timeout":120,"cache_gb":"0.28","scopes":["cheap","cheap-docs","all"]},
+            {"shard":"physics-4d","contract_part":"","paths":"tests/physics/conservation/test_4d_lut_alpha_read_order.py","bug_half":"","nproc":1,"timeout":50,"cache_gb":"0.28","scopes":["cheap","cheap-docs","all"]}
           ]
           JSON
           )
@@ -1385,9 +1386,10 @@ jobs:
       #     50 except components 70 (re-measured 2026-11-05: run 42071436204 was cut at 50 min at
       #     99 % with no failure; run 42036817533 took 50.5 min). The per-test `--timeout=600` below
       #     still catches a real hang, so a budget bounds total wall clock only.
-      #     physics 120 (owner, 2026-12-14: on every PR that day the shard was cut at its old
-      #     50 with no failed step and no log, ~64 min job wall clock, e.g. #3882, #3883, #3892;
-      #     re-measure from its first completed run).
+      #     physics 120: the shard died at 20-64 min because the runner ran out of memory,
+      #     not time (#3927). tests/conftest.py now drops compiled programs between files, and
+      #     test_4d_lut_alpha_read_order.py, which needs 9.4 GB alone, has its own shard,
+      #     physics-4d.
       #     Re-measure from a completed run's job durations before changing one.
       matrix: ${{ fromJSON(needs.gallery-changes.outputs.shards) }}
     steps:

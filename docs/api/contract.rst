@@ -10,8 +10,7 @@ producers. The orchestrator validates this contract once at
 catching renames, units drift, missing publishers, duplicate
 publishers, and out-of-order dependencies.
 
-See ``docs/dev/component_architecture.md`` for a tutorial; this page is
-the API reference for the types involved.
+This page is the API reference for the types involved.
 
 Derived-data types
 ------------------
@@ -26,9 +25,6 @@ DerivedKey
 DerivedState
 ~~~~~~~~~~~~
 
-.. Was ``tengri.DerivedBundle``, which is deprecated (removal in v1.0) and
-   emits a DeprecationWarning on access. Documenting the shim taught the name
-   we are trying to retire.
 
 .. autoclass:: tengri.protocols.DerivedState
    :members:
@@ -37,7 +33,6 @@ DerivedState
 ComponentIOError
 ~~~~~~~~~~~~~~~~
 
-.. Was ``tengri.PipelineContractError`` — same deprecation as above.
 
 .. autoexception:: tengri.protocols.ComponentIOError
    :members:
@@ -75,7 +70,7 @@ Extending the pipeline
 
 Subclassing :class:`~tengri.SEDModelComponent` is the recommended way to add
 a physics block: it registers the component for ``SEDModel.build`` dispatch
-and discovers its parameters in one step (ADR-0011). ``register_component``
+and discovers its parameters in one step. ``register_component``
 is the narrower seam for a class that cannot take that base — it wires up
 parameter discovery only.
 
@@ -87,14 +82,3 @@ turning the group dicts accepted by :meth:`tengri.SEDModel.build` into a
 group dicts resolves to without building a model.
 
 .. autofunction:: tengri.parse_groups
-
-Related ADRs
-------------
-
-- :file:`docs/adr/0006-topological-component-ordering.md` — derived
-  ordering from declared dependencies.
-- :file:`docs/adr/0007-typed-derived-bundle.md` — replacing the
-  free-form ``Mapping[str, Any]`` with a typed container.
-- :file:`docs/adr/0009-typed-pipeline-contract.md` — the typed
-  ``publishes`` / ``requires`` / ``requires_optional`` decision
-  (originally authored as ADR-0004; renumbered).

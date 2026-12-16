@@ -183,7 +183,10 @@ def test_the_dust_free_fixture_really_does_take_the_shortcut(ssp_data_fsps, obs)
     neb = _nebular(model._cached_component_chain)
     assert neb, "no nebular component in the chain — fixture no longer tests anything"
     table = neb[0].grid_table
-    assert table is not None and getattr(table, "log_phot_per_qh", None) is not None, (
+    assert table is not None
+    # A per-age table (the Cue default) holds its bands as the ``band_obs`` channel.
+    per_age_bands = any(name == "band_obs" for name, *_ in table.per_age_columns or ())
+    assert table.log_phot_per_qh is not None or per_age_bands, (
         "the per-Q_H grid carries no photometry table, so apply() never takes the "
         "shortcut branch and the equality test above cannot detect its absence"
     )

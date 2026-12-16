@@ -124,7 +124,7 @@ ALLOWED_SCOPES = {
 
 #: The shards of the cheap tier: what a pull request without ``full-tests`` and
 #: without documentation in its diff runs.
-CHEAP_SHARDS = frozenset({"physics", "regression-c"})
+CHEAP_SHARDS = frozenset({"physics", "physics-4d", "regression-c"})
 
 #: The shards whose tests read docs/, notebooks/, reproduction/ or top-level
 #: ``*.md``, and so run when the diff touches those trees.

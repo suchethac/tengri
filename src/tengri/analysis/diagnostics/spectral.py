@@ -83,9 +83,7 @@ def uv_slope_beta(wavelength_aa: jnp.ndarray, l_nu: jnp.ndarray) -> float:
     The slope is one ordinary least-squares fit of log F_λ against log λ over the
     pixels with ``lo <= λ <= hi`` in any window. The window bounds are hard, as in
     Eq. 3: they are constants, so the hard masks carry no derivative with respect
-    to the model, and the fit is linear in log F. The abscissa and ordinate are
-    centered on their window means before the sums of squares are formed, so
-    the fit is stable in float32 (log λ ≈ 7.4 with a spread of 0.5).
+    to the model, and the fit is linear in log F. The fit is stable in float32.
 
     References
     ----------

@@ -61,10 +61,9 @@ class NoiseModel:
     **Immutable container**: A frozen dataclass. Fields are read-only by
     convention.
 
-    A frozen dataclass encapsulating noise model configuration. Replaces
-    the older pattern of manually creating ``noise_frac_cal`` and ``noise_dof``
-    parameters. Primarily used to register observation-level hyperparameters
-    with the inference engine.
+    A frozen dataclass encapsulating noise model configuration. Primarily
+    used to register observation-level hyperparameters with the inference
+    engine.
 
     Examples
     --------
@@ -165,10 +164,9 @@ class NoiseModel:
 
         Notes
         -----
-        Called by ``Observation.get_all_params()`` to register noise model
-        hyperparameters with the inference engine. Parameters are only included
-        if they are non-trivial (calibration floor > 0 or Student-t dof is not None).
-        Array calibration floors are fixed and not added as free parameters.
+        Parameters are only included if they are non-trivial (calibration
+        floor > 0 or Student-t dof is not None). Array calibration floors are
+        fixed and not added as free parameters.
 
         """
         params: dict[str, object] = {}

@@ -757,7 +757,7 @@ def list_agn_models(*, status: str | None = None) -> _RegistryTable:
 
     Returns
     -------
-    _RegistryTable
+    list of dict
         List of metadata dicts. Prints as a table in a notebook.
     """
     from tengri.components.agn.unified import AGN_MODELS
@@ -846,7 +846,7 @@ def list_agn_blocks(*, category: str | None = None, status: str | None = None) -
 
     Returns
     -------
-    _RegistryTable
+    list of dict
         List of metadata dicts. Prints as a table in a notebook.
 
     Examples
@@ -984,15 +984,7 @@ def list_dust_models(*, status: str | None = None) -> _RegistryTable:
     **emission** template a third
     (:func:`list_dust_emission_models`, via ``dust_emission={'type': ...}``).
 
-    The other two axes had menus; this one did not, so the structural
-    names; including ``two_component``, the type the recipes themselves
-    build with, were absent from every discovery surface: no ``list_*``
-    named them, ``describe('two_component')`` raised ``KeyError`` and
-    ``search('two_component')`` returned nothing.
-
-    Names are derived from ``tengri.parameters.groups._VALID_DUST_TYPES``,
-    the same set ``SEDModel.build`` validates against, so this menu cannot
-    advertise a type the builder rejects (nor omit one it accepts).
+    Names are the set ``SEDModel.build`` accepts.
     """
     from tengri.parameters.groups import _VALID_DUST_TYPES
 
@@ -1170,19 +1162,7 @@ def list_dust_emission_models(*, status: str | None = None) -> _RegistryTable:
     dust (DL07, DL14, Dale+2014, THEMIS, MBB, …). For UV/optical
     **attenuation** laws, see :func:`list_dust_laws`.
 
-    Calls the ``SEDModel.build`` grammar validator itself
-    (``tengri.parameters.groups._valid_dust_emission_types``) rather than
-    re-deriving what it derives. The ``DUST_EMISSION_MODELS`` loader cache is
-    **not** consulted; it is load-only (closes #495).
-
-    The call matters. This menu used to re-implement the validator's
-    derivation (``_REGISTRY`` components publishing ``sed_dust_ir``, union the
-    alias map) under a docstring promising the two "can never drift". They
-    drifted anyway: the validator also unions ``_LAZY_DUST_EMISSION_TYPES``,
-    which is declared inside ``groups.py`` and is therefore invisible from
-    here, so ``dh02_ce01`` was builder-accepted and named by no menu. A copy of
-    a derivation is a second source of truth no matter how faithful it is on
-    the day it is written.
+    Names are the set ``SEDModel.build`` accepts.
     """
     # Import triggers component registration into _REGISTRY + the alias map.
     import tengri.components.dust.emission  # noqa: F401
@@ -1210,13 +1190,9 @@ def list_dust_emission_models(*, status: str | None = None) -> _RegistryTable:
 def list_sfh_models(*, status: str | None = None) -> _RegistryTable:
     """List all registered star formation history models.
 
-    SFH types that are registered but not yet wired into the DSPS forward
-    path (:data:`~tengri.components.stellar.sfh.registry.UNVALIDATED_SFH_TYPES`)
-    are reported with ``status='unvalidated'`` rather than the registry's
-    default ``'production'``: ``SEDModel.build(sfh={'type': ...})`` rejects
-    them, so advertising them as production would send a fresh user into a
-    build-time ``ValueError``. Filter to the buildable set with
-    ``list_sfh_models(status='production')``.
+    SFH types that ``SEDModel.build(sfh={'type': ...})`` rejects are reported with
+    ``status='unvalidated'`` rather than ``'production'``. Filter to the buildable
+    set with ``list_sfh_models(status='production')``.
     """
     from tengri.components.stellar.sfh.registry import (
         SFH_REGISTRY,
@@ -1261,11 +1237,8 @@ def list_sfh_models(*, status: str | None = None) -> _RegistryTable:
 def list_nebular_backends(*, status: str | None = None) -> _RegistryTable:
     """List all registered nebular emission backends.
 
-    Reads :data:`tengri.components.nebular.NEBULAR_MODELS` so the
-    listing stays in lock-step with what the grammar-layer validator
-    will actually accept (#331). The names match the keys consumed by
-    ``SEDModel.build(..., neb={'type': ...})``: ``'none'`` /
-    ``'ssp'`` / ``'cue'`` / ``'cloudy'`` / ``'cb19'``.
+    The names match the keys consumed by ``SEDModel.build(..., neb={'type': ...})``:
+    ``'none'`` / ``'ssp'`` / ``'cue'`` / ``'cloudy'`` / ``'cb19'``.
     """
     from tengri.components.nebular import NEBULAR_MODELS
 
@@ -1297,13 +1270,8 @@ def list_xray_models(*, status: str | None = None) -> _RegistryTable:
     and optional thermal hot-gas emission. The ``'none'`` entry disables
     the whole block.
 
-    Names come from the grammar validator itself
-    (``tengri.parameters.groups._valid_xray_types``), which accepts the
-    union of :data:`XRAY_MODELS` and the ``SEDModelComponent`` X-ray variants
-    in ``_REGISTRY``. Reading only ``XRAY_MODELS`` (as this menu did) hid
-    ``xray_aird`` and ``agn_xray_corona`` from every discovery surface from the
-    moment #1323 made them builder-reachable, while the validator's own
-    docstring asserted the menu and builder "cannot drift".
+    Names are the set ``SEDModel.build`` accepts, including ``xray_aird`` and
+    ``agn_xray_corona``.
 
     See also: :func:`list_radio_models`, :func:`list_igm_models`,
     :mod:`tengri.builders.xray`.
@@ -1330,13 +1298,10 @@ def list_radio_models(*, status: str | None = None) -> _RegistryTable:
     power-law via the radio-loudness parameter. ``'none'`` disables
     the block.
 
-    Names come from the grammar validator itself
-    (``tengri.parameters.groups._valid_radio_types``), which accepts the
-    union of :data:`RADIO_MODELS` and the ``SEDModelComponent`` radio variants
-    in ``_REGISTRY``, so ``radio_powerlaw`` and ``radio_dpl`` are listed here
-    rather than being builder-only. The legacy ``radio={'type': ...}`` form is
-    retired (PR6); use ``radio={'sf'/'agn': ...}`` instead. This menu lists the
-    retired names for reference; the composable form is the only accepted surface.
+    ``radio_powerlaw`` and ``radio_dpl`` are listed here. The legacy
+    ``radio={'type': ...}`` form is retired; use ``radio={'sf'/'agn': ...}``
+    instead. This menu lists the retired names for reference; the composable form
+    is the only accepted surface.
 
     See also: :func:`list_xray_models`, :func:`list_igm_models`,
     :mod:`tengri.builders.radio`.
@@ -1417,9 +1382,9 @@ def list_radio_blocks(*, category: str | None = None, status: str | None = None)
     run the other alone.
 
     This is a different axis from :func:`list_radio_models`, which lists the
-    **retired** ``radio={'type': ...}`` key. That key predates the SF/AGN split
-    and is no longer accepted; use the composable ``radio={'sf': {...}, 'agn': {...}}``
-    form instead. The two forms cannot be combined.
+    **retired** ``radio={'type': ...}`` key. That key is not accepted; use the
+    composable ``radio={'sf': {...}, 'agn': {...}}`` form instead. The two forms
+    cannot be combined.
 
     Parameters
     ----------
@@ -1431,7 +1396,7 @@ def list_radio_blocks(*, category: str | None = None, status: str | None = None)
 
     Returns
     -------
-    _RegistryTable
+    list of dict
         List of metadata dicts. Prints as a table in a notebook.
 
     Examples
@@ -1496,7 +1461,7 @@ def list_shock_models(*, status: str | None = None) -> _RegistryTable:
 
     Returns
     -------
-    _RegistryTable
+    list of dict
         List of metadata dicts. Prints as a table in a notebook.
 
     Examples
@@ -1562,12 +1527,7 @@ def list_metallicity_modes(*, status: str | None = None) -> _RegistryTable:
     axis: it decides whether a fit carries one metallicity, an evolving one, or
     a per-bin vector, and which ``met_*`` parameters exist as a result.
 
-    Names derive from :data:`MET_REGISTRY`, the dict
-    ``parameters.groups._translate_stellar`` validates against, so this menu
-    cannot advertise a mode the builder rejects or omit one it accepts. Until
-    this menu existed the axis had **no** discovery surface at all: nine of its
-    ten values resolved to nothing, and ``describe('table')`` answered with the
-    unrelated *SFH* table model.
+    Names are the modes ``SEDModel.build`` accepts.
 
     Parameters
     ----------
@@ -1577,7 +1537,7 @@ def list_metallicity_modes(*, status: str | None = None) -> _RegistryTable:
 
     Returns
     -------
-    _RegistryTable
+    list of dict
         List of metadata dicts. Prints as a table in a notebook.
 
     Examples
@@ -1650,21 +1610,15 @@ def list_age_kernels(*, status: str | None = None) -> _RegistryTable:
 
     The kernel decides how the star-formation history is integrated onto the SSP
     age grid. ``'cic'`` splits each ``SFR(t)*dt`` parcel between its bracketing
-    SSP nodes with log-age cloud-in-cell weights on a dense integrand (the SFH's
-    own bin edges, and a field's lookback nodes, are exact knots).
+    SSP nodes with log-age cloud-in-cell weights.
 
     ``'dsps'`` is accepted for fits that name it and selects the same
-    integration, to round-off (#2683). DSPS's own histogram assigns each parcel
-    wholly to the SSP node whose log-midpoint bin holds it; that places
-    structure narrower than the local node spacing up to half a spacing away
-    (a 30 Myr burst at z = 2.5: 14-19 % in the FUV; a periodic history 26 %) and
-    a table of fixed rows cannot see an onset or step edge between them (a zero
-    ``psb_flex`` ``tflex`` gradient). First-order sharing of the exact integrand
-    is the exact answer to both, so the histogram's zeroth-order definition is
-    not offered.
+    integration, to round-off. The zeroth-order DSPS histogram, which assigns each parcel wholly to
+    the SSP node whose log-midpoint bin holds it, is not offered: it places structure narrower than
+    the local node spacing up to half a spacing away (a 30 Myr burst at z = 2.5: 14-19 % in the
+    FUV; a periodic history 26 %).
 
-    Both accept every SFH type, a correlated-field draw included (the linear
-    interpolation of its own lookback nodes, #2684).
+    Both accept every SFH type, a correlated-field draw included.
 
     Parameters
     ----------
@@ -1673,7 +1627,7 @@ def list_age_kernels(*, status: str | None = None) -> _RegistryTable:
 
     Returns
     -------
-    _RegistryTable
+    list of dict
         One row per kernel: ``name``, ``status``, ``short_doc``.
 
     See also: :func:`list_sfh_models`, :mod:`tengri.builders.sfh`.
@@ -1824,15 +1778,9 @@ _SURVEY_ALIASES: dict[str, tuple[str, str]] = {
 def cite_components(obj=None) -> _RegistryTable:
     """Citations for every physics component a Parameters / SEDModel / Posterior uses.
 
-    This is the "live" citation walk: read straight from the registry
-    metadata you (or contributors) populated via the
-    ``citation=`` kwarg on ``@register_agn_model`` /
-    ``@register_dust_law`` / SFH ``_register`` / etc.
-
-    Goes beyond :func:`tengri.collect_citations` (which uses a static
-    BibTeX-key association table): every per-alternative citation is
-    pulled live, so a contributor adding a new model with a fresh
-    ``citation="Author+Year"`` immediately appears here.
+    Reads the citation attached to each registered alternative. Unlike
+    :func:`tengri.collect_citations` (which uses a static BibTeX-key association
+    table), every per-alternative citation is read live from the registry.
 
     Parameters
     ----------
@@ -1843,7 +1791,7 @@ def cite_components(obj=None) -> _RegistryTable:
 
     Returns
     -------
-    _RegistryTable
+    list of dict
         One row per component used.  Columns: ``component`` (where in
         the SED model), ``name`` (the registered alternative chosen),
         ``citation`` (the live string from the registry), ``kind``.
@@ -2059,9 +2007,8 @@ def print_components_bibtex(obj=None) -> None:
 
     Walks :func:`cite_components` to discover the components, then for
     each component looks up the formal BibTeX entry in the bundled
-    citation registry (``tengri.citations.references.bib``).  Components
-    with a registered free-form ``citation=`` string but no BibTeX entry
-    in the bundled registry are emitted as a ``%`` comment line so the
+    citation registry.  Components with a registered free-form ``citation=`` string but no BibTeX
+    entry in the bundled registry are emitted as a ``%`` comment line so the
     user knows to track down the BibTeX themselves.
 
     Output is paste-ready into a paper's ``.bib`` file.
@@ -2137,11 +2084,9 @@ def print_components_bibtex(obj=None) -> None:
 def list_filters(survey: str | None = None) -> _RegistryTable:
     """List every filter curve bundled with tengri.
 
-    Most filter files live in ``data/filters/`` (relative to the install root)
-    and follow the SVO naming convention ``Telescope_Instrument_Band.dat``.
-    Measured curves that SVO does not serve ship inside the package instead
-    (``7dt_*``, from :mod:`tengri.observation.filters.bundled`) and are listed
-    alongside them, since both load by name the same way.
+    Filter files follow the SVO naming convention ``Telescope_Instrument_Band.dat``.
+    Measured curves that SVO does not serve (``7dt_*``) ship inside the package and
+    are listed alongside them, since both load by name the same way.
 
     Parameters
     ----------
@@ -2156,7 +2101,7 @@ def list_filters(survey: str | None = None) -> _RegistryTable:
 
     Returns
     -------
-    _RegistryTable
+    list of dict
         One row per filter, with columns ``name`` (file stem),
         ``survey``, ``instrument``, ``band``, and ``alias``; the short
         spelling the loaders also accept (``"sdss_r"`` for
@@ -2166,13 +2111,7 @@ def list_filters(survey: str | None = None) -> _RegistryTable:
     See Also
     --------
     tengri.observation.filters.list_filter_aliases : the same curves keyed
-        by short alias. Both names were once ``list_filters`` (#1574).
-
-    Notes
-    -----
-    Counts and groupings are computed from the live filesystem on each
-    call; no hardcoding. Add a ``Survey_Instrument_Band.dat`` file to
-    ``data/filters/`` and it appears here automatically.
+        by short alias.
 
     Examples
     --------
@@ -2274,14 +2213,11 @@ def _first_doc_line(obj: object) -> str:
 def list_components() -> _RegistryTable:
     """List every SEDModelComponent class the build dispatches to.
 
-    The build reaches each component through ``_REGISTRY`` (single dispatch),
-    except stellar, which ``component_factory`` imports directly (the one
-    permanent exception). Both are read here, so a component that declares
-    itself with ``name = ...`` appears without any edit to this module.
+    The stellar component is included.
 
     Returns
     -------
-    _RegistryTable
+    list of dict
         One row per component: ``name``, ``kind``, ``status``, ``citation``,
         ``family`` (the ``tengri.components`` subpackage: ``stellar``, ``dust``,
         ``agn``, ...), ``module``, ``short_doc``, ``use``.
@@ -2307,7 +2243,7 @@ def list_imfs() -> _RegistryTable:
     ----------
     Returns
     -------
-    _RegistryTable
+    list of dict
         One row per IMF: ``name``, ``kind``, ``status``, ``citation``,
         ``short_doc``, ``use``.
     """
@@ -2324,7 +2260,7 @@ def list_foreground_laws() -> _RegistryTable:
     ----------
     Returns
     -------
-    _RegistryTable
+    list of dict
         One row per law: ``name``, ``kind``, ``status``, ``citation``,
         ``short_doc``, ``use``.
     """
@@ -2341,7 +2277,7 @@ def list_spatial_models() -> _RegistryTable:
     ----------
     Returns
     -------
-    _RegistryTable
+    list of dict
         One row per model: ``name``, ``kind``, ``status``, ``citation``,
         ``short_doc``, ``use``.
     """
@@ -2355,9 +2291,9 @@ def list_approx_configs(*, status: str | None = None) -> _RegistryTable:
     """List the components with a precompute (``approx=``) adapter.
 
     Each row is a component whose photometry or line response can be served
-    from a precomputed table. ``short_doc`` is the first line of the adapter
-    module's docstring. An adapter whose module raises ``ImportError`` on import is
-    listed with ``status='broken'`` and the import error as its summary, not dropped.
+    from a precomputed table. A component whose adapter raises ``ImportError`` on
+    import is listed with ``status='broken'`` and the import error as its summary,
+    not dropped.
 
     Parameters
     ----------
@@ -2366,7 +2302,7 @@ def list_approx_configs(*, status: str | None = None) -> _RegistryTable:
 
     Returns
     -------
-    _RegistryTable
+    list of dict
         One row per component: ``name``, ``kind``, ``status``, ``citation``,
         ``module``, ``short_doc``.
     """
@@ -2433,8 +2369,8 @@ def list_inference_methods(
     tier : str, optional
         Filter by ``"primary"`` (recommended for new users),
         ``"experimental"``, or ``"broken"``. Backends registered as
-        ``"broken"``; those whose own ``short_doc`` reports wrong answers or
-        crashes: are **excluded from the default listing** (#1287); pass
+        ``"broken"`` (those whose own ``short_doc`` reports wrong answers or
+        crashes) are **excluded from the default listing**; pass
         ``tier="broken"`` to see them.
     target : Fitter | InferenceContext, optional
         If supplied, each entry's ``status`` column reflects whether the
@@ -2444,10 +2380,9 @@ def list_inference_methods(
 
     Returns
     -------
-    _RegistryTable
+    list of dict
         Rows: ``{name, kind, tier, short_doc, requires, status, use}``.
-        ``status`` is one of ``"ok"`` / ``"missing_dep"`` / ``"incompatible"``
-        (see ``tengri.inference._strategy.BackendStatus``).
+        ``status`` is one of ``"ok"`` / ``"missing_dep"`` / ``"incompatible"``.
     """
     from tengri.inference._backend_registry import all_backends
 
@@ -2630,7 +2565,7 @@ def describe(name: str) -> _DescribeRecord:
 
     Returns
     -------
-    _DescribeRecord
+    dict
         Metadata dict; prints as a labeled block.
 
     Raises
@@ -2719,14 +2654,13 @@ def list_recipes() -> _RegistryTable:
     """List every callable in :mod:`tengri.recipes`.
 
     Each entry carries the recipe name, the first sentence of its docstring,
-    and the SSP-requirement tag (parsed from the ``**SSP requirement:**``
-    line in the docstring, when present). Use :func:`describe_recipe` for the
+    and the SSP-requirement tag, when present. Use :func:`describe_recipe` for the
     full per-recipe block (component selectors, parameter freedoms,
     suggested redshift, etc.).
 
     Returns
     -------
-    _RegistryTable
+    list of dict
         Rows: ``{name, short_doc, ssp_requirement, kind="recipe"}``.
 
     Examples
@@ -2876,7 +2810,7 @@ def describe_recipe(name: str) -> _DescribeRecord:
 
     Returns
     -------
-    _DescribeRecord
+    dict
         Dict-like with ``name``, ``docstring``, ``ssp_requirement``,
         ``returns`` (the actual nested-dict the recipe builds), and a
         ready-to-paste ``use`` example.
@@ -2946,9 +2880,9 @@ def describe_agn_block(
     Since block names may not be globally unique (e.g., "grahsp" appears in
     disc, nlr, blr, torus, attenuation categories), this function returns:
 
-    - A single `_DescribeRecord` if ``category`` is specified or the name
+    - A single record if ``category`` is specified or the name
       is unambiguous.
-    - A list of `_DescribeRecord` (one per matching category) if the name is
+    - A list of records (one per matching category) if the name is
       ambiguous and ``category=None``.
 
     Parameters
@@ -2962,7 +2896,7 @@ def describe_agn_block(
 
     Returns
     -------
-    _DescribeRecord or list[_DescribeRecord]
+    dict or list of dict
         Single record if unambiguous, list of records if ambiguous.
 
     Raises
@@ -3032,16 +2966,12 @@ def describe_inference_method(name: str) -> _DescribeRecord:
     """Return the descriptor row for one inference backend (MAP / VI / NUTS / NSS / …).
 
     Resolves any name the fitter dispatches: every tier, including
-    ``"broken"``, which :func:`list_inference_methods` hides by default
-    (#1287); and every registered alias.
+    ``"broken"``, which :func:`list_inference_methods` hides by default;
+    and every registered alias.
 
     ``list`` and ``describe`` answer different questions. ``list`` asks
     "what should I pick?", so it curates. ``describe`` asks "what is this
-    name?", so it must not: a name the fitter accepts is never "unknown".
-    Deriving this lookup from the curated listing reported six dispatchable
-    names as unknown (#1560); the five broken backends, plus
-    ``"vi_nonlinear"``, a ``tier="primary"`` alias named in ``fit()``'s own
-    docstring. A confidently wrong answer is worse than a warning (#1446).
+    name?", so it does not: a name the fitter accepts is never "unknown".
 
     Parameters
     ----------
@@ -3050,7 +2980,7 @@ def describe_inference_method(name: str) -> _DescribeRecord:
 
     Returns
     -------
-    _DescribeRecord
+    dict
         Fields: ``{name, kind, tier, short_doc, requires, status, use}``,
         plus ``alias_of`` when ``name`` is an alias. Check ``tier`` before
         acting on the result; ``"broken"`` backends resolve here but are
@@ -3133,10 +3063,7 @@ def suggest_parameters(
         'law_bc' and 'law_diff' for two_component.
     dust_law_bc, dust_law_diff : str, optional
         Default None. Mirror ``Parameters()``'s own ``dust_law_bc``/
-        ``dust_law_diff`` flat kwargs and are resolved through the same
-        ``tengri.parameters._dust_laws.resolve_dust_screen_laws`` rule, so
-        this cheatsheet cannot describe a configuration ``Parameters()``
-        itself would refuse.
+        ``dust_law_diff`` flat kwargs.
     dust_emission : str, optional
         IR emission template family from
         ``tengri.list_dust_emission_models()``.
@@ -3151,7 +3078,7 @@ def suggest_parameters(
 
     Returns
     -------
-    _RegistryTable
+    list of dict
         One row per parameter with columns ``name``, ``default``,
         ``description``.  Prints as a column-aligned table in the REPL,
         as an HTML table in Jupyter.
@@ -3245,7 +3172,7 @@ def search(query: str) -> _RegistryTable:
 
     Returns
     -------
-    _RegistryTable
+    list of dict
         Matching entries from every menu, with a ``kind`` column so
         you can tell them apart. Prints as a table in the REPL.
 
@@ -3350,22 +3277,11 @@ def list_all() -> dict[str, _RegistryTable]:
     dict
         One key per menu, named after its lister without the ``list_`` prefix
         (``list_dust_laws`` -> ``dust_laws``). Each value is a
-        `_RegistryTable` (list[dict]) that prints as a table.
+        list of dict that prints as a table.
 
     Notes
     -----
-    The keys are derived from the same census :func:`describe` and
-    :func:`search` sweep, not listed here. :func:`_menu_listers` names this
-    function as one of the three that "all walk this one tuple"; it was the
-    one that never walked it, returning a hand-written dict of nine literals
-    while 25 menus existed. So it showed 9 of 25, and its own ``Returns``
-    section named only six of the nine it did return, while
-    ``tengri.__init__`` tells readers it "enumerates every registry live".
-
-    Deriving the keys preserves all nine that were there: every one is its
-    lister's name minus the prefix: and adds the sixteen that were missing,
-    so this widens the result without renaming anything: 9 -> 25 categories,
-    921 rows.
+    The keys are the menus :func:`describe` and :func:`search` sweep.
     """
     return {fn.__name__.removeprefix("list_"): fn() for fn in _every_menu_lister()}
 
@@ -3385,7 +3301,7 @@ def list_properties(*, group: str | None = None) -> _RegistryTable:
 
     Returns
     -------
-    _RegistryTable
+    list of dict
         Table with columns: name, group, units, component, description.
         Each row is one registered property.
 
@@ -3439,7 +3355,7 @@ def describe_property(name: str) -> _DescribeRecord:
 
     Returns
     -------
-    _DescribeRecord
+    dict
         Labeled record with name, units, group, component, and description.
 
     Raises
@@ -3602,8 +3518,7 @@ def help(topic: str | None = None) -> None:
 
     Notes
     -----
-    Counts are read live from the registries: adding a new model or
-    inference backend updates the cheatsheet immediately, no edit needed.
+    Counts are read live from the registries.
 
     This shadows :func:`builtins.help` only when accessed as ``tengri.help``;
     the global ``help()`` builtin is unaffected.

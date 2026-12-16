@@ -299,6 +299,8 @@ def make_per_age_setup(
             f"per-age grid: the tabulated twin of the model cannot be built ({exc})."
         ) from exc
     base = _twin_probe_params(twin, ref_params)
+    # The energy-balance screens keep the build depths: the tau grid does not set dust_tau_neb.
+    screen_params = dict(base)
     for name in _DUST_TAU_NAMES:
         if name in base:
             base[name] = jnp.zeros(())
@@ -348,7 +350,7 @@ def make_per_age_setup(
         dust_component=dust_component,
         eb_tau_grids=eb_tau_grids,
         n_subbands=n_subbands,
-        eb_weights=_eb_weights(dust_component, base, wave_rest, eb_tau_grids)
+        eb_weights=_eb_weights(dust_component, screen_params, wave_rest, eb_tau_grids)
         if dust_component is not None and eb_tau_grids is not None
         else None,
         has_bands=has_bands,

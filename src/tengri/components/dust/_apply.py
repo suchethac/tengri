@@ -453,7 +453,7 @@ def two_component_dust(
     lyman_cutoff_aa: float = 0.0,
     **law_params,
 ) -> jnp.ndarray:
-    r"""Two-component dust transmission of Charlot & Fall (2000), a mixture of two stellar populations.
+    r"""Two-component dust transmission of Charlot & Fall (2000) for two stellar populations.
 
     Separates dust into a birth-cloud screen (stars younger than the cloud's
     lifetime) and a diffuse-ISM screen (all stars), with independent optical
@@ -482,19 +482,19 @@ def two_component_dust(
     younger_fraction : array_like, shape (n_ages,)
         Per-node formed-mass fraction younger than the birth-cloud lifetime
         [dimensionless, in [0, 1]]: the stellar component publishes it for the
-        attenuator's boundary (see
-        :mod:`tengri.components.stellar.age_boundary`).
+        attenuator's boundary.
     tau_v1 : float
         Birth-cloud V-band optical depth (at 5500 Å). [dimensionless]
     tau_v2 : float
         Diffuse ISM V-band optical depth. [dimensionless]
     law_bc : str, optional
-        Attenuation curve name for birth cloud. Default: "power_law". Resolved from ``DUST_LAWS`` registry.
+        Attenuation curve name for birth cloud. Default: "power_law". Resolved from the
+        ``DUST_LAWS`` registry.
     law_diff : str, optional
         Attenuation curve name for diffuse ISM. Default: "power_law".
     f_obscuration : float, optional
-        Fraction of unattenuated sightlines in clumpy geometry (Lower 2022). [dimensionless, in [0, 1]]
-        Default: 0.0 (uniform screen).
+        Fraction of unattenuated sightlines in clumpy geometry (Lower 2022).
+        [dimensionless, in [0, 1]] Default: 0.0 (uniform screen).
     bc_params : dict, optional
         Per-component overrides for the **birth-cloud** law (e.g.
         ``{"dust_slope": -1.0}``). Merged on top of ``**law_params``, so any key
@@ -531,9 +531,7 @@ def two_component_dust(
     birth-cloud/diffuse split is a split of the *stellar populations* by age;
     the nodes of a discrete SSP grid carry the fraction of each population,
     rather than a single age.  ``y(a)`` in ``{0, 1}`` (a node wholly inside one
-    population) reduces to that population's own transmission.  The one
-    implementation of the mixture is
-    ``_age_mixture``, shared with ``age_binned``.
+    population) reduces to that population's own transmission.
 
     References
     ----------

@@ -34,7 +34,7 @@ pip install -e ".[all]"
 
 - Python ≥ 3.12
 - JAX ≥ 0.4.20 and jaxlib ≥ 0.4.20
-- DSPS 0.4.6–0.4.7 (0.4.8 excluded: its PyPI sdist breaks at install time)
+- DSPS 0.4.6–0.4.7 (0.4.8 is excluded)
 - NumPy ≥ 1.24
 - Matplotlib ≥ 3.7
 - h5py ≥ 3.0
@@ -51,7 +51,7 @@ to match the driver and CUDA versions on the host.
 
 **Apple Silicon:** Apple's own `jax-metal` (0.1.1, 2024-10) is not viable with this JAX version. The supported path is the community `jax-mps` plugin (MLX-backed, float32 only). See `notebooks/apple_mps.py` for setup and `bench/scripts/benchmark_float32_mps_parity.py` for the float32 accuracy check. Set `JAX_PLATFORMS=cpu` for any fit you intend to trust without it.
 
-On every backend, `import tengri` enables 64-bit precision globally (`jax_enable_x64`), with float64 as the reference. Pure float32 is supported end-to-end: set `JAX_ENABLE_X64=0` before Python starts (not after `import tengri`), and the forward model, emission-line channel, and default photometry plus line fit reproduce the float64 optimum to ~1e-5 on CPU and CUDA, achieving 2x the galaxies per GiB. Quantities that overflow float32 (e.g., `4 pi d_L^2` at ~1e57 cm^2 at any redshift, erg/s luminosities) are carried as log10 offsets internally. This is why linear line and X-ray luminosity properties are in `Lsun` and the ionizing rate is `log_q_h` only. `import tengri` also raises the default matmul precision to `"highest"`, ensuring float32 matmuls never lower to TF32 on Ampere+ GPUs. Details and measurements are in `docs/dev/float32-tier-b-boundary.md`.
+On every backend, `import tengri` enables 64-bit precision globally (`jax_enable_x64`), with float64 as the reference. Pure float32 is supported end-to-end: set `JAX_ENABLE_X64=0` before Python starts (not after `import tengri`), and the forward model, emission-line channel, and default photometry plus line fit reproduce the float64 optimum to ~1e-5 on CPU and CUDA, achieving 2x the galaxies per GiB. Quantities that overflow float32 (e.g., `4 pi d_L^2` at ~1e57 cm^2 at any redshift, erg/s luminosities) are carried as log10 offsets internally. This is why linear line and X-ray luminosity properties are in `Lsun` and the ionizing rate is `log_q_h` only. `import tengri` also raises the default matmul precision to `"highest"`, ensuring float32 matmuls never lower to TF32 on Ampere+ GPUs.
 
 ## SSP grids
 

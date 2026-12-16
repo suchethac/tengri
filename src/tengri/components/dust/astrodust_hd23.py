@@ -255,8 +255,7 @@ def load_astrodust_hd23(template_path: str | None = None) -> AstrodustHD23Templa
     Public entry point for the bundled Astrodust+PAH templates: emission
     (:math:`L_\nu` per H for total / astrodust / PAH / spinning-dust
     components), extinction / scattering / polarization per H, and the
-    fiducial grain ``size_distribution``. Use it instead of opening
-    ``data/astrodust_templates.h5`` by hand.
+    fiducial grain ``size_distribution``.
 
     Parameters
     ----------

@@ -75,11 +75,7 @@ posterior.summary()
 
 The SED chain ("the physics") and the surface that inference consumes
 ("the prediction dict") have always been two different responsibilities.
-Before the split, `SEDModel` carried one method per channel combination:
-`predict_photometry`, `predict_spectrum`, `predict_joint` and others. Each
-encoded "which channels exist" in the method *name*. Inference backends
-therefore had to know whether they were fitting photometry, spectroscopy, or
-both, and pick the right method. (`predict_joint` is gone; the others remain.)
+   (`predict_joint` is gone; the others remain.)
 
 After the split:
 

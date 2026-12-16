@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""X-ray emission model (Aird et al. 2017 + Lusso & Risaliti 2016)
+"""X-ray emission model (Fragos et al. 2013 + Lusso & Risaliti 2016)
 SEDModelComponent.
 
 Implements the X-ray emission model (SFR-X-ray scaling + AGN X-ray) on the
@@ -23,8 +23,8 @@ Notes
 -----
 **JIT-compatible**: yes.
 
-**Models**: Fragos et al. (2013) metallicity and age scalings for X-ray
-binaries (benchmarked against Lehmer et al. 2010, 2016) + Lusso &
+**Models**: Fragos et al. (2013) metallicity (Eq. 3, HMXB) and age (Eq. 4, LMXB)
+scalings for X-ray binaries (benchmarked against Lehmer et al. 2010, 2016) + Lusso &
 Risaliti (2016) for AGN X-ray corona. Both are analytic scalings with
 no grid dependence.
 
@@ -36,8 +36,7 @@ References
 .. [1] Lehmer et al. 2010, ApJ, 724, 559
 .. [2] Lehmer et al. 2016, ApJ, 825, 7
 .. [3] Lusso & Risaliti 2016, ApJ, 819, 154
-.. [4] Aird et al. 2017, MNRAS, 465, 3390
-.. [5] Fragos et al. 2013, ApJ, 776, L31
+.. [4] Fragos et al. 2013, ApJL, 776, L31
 """
 
 from __future__ import annotations
@@ -111,11 +110,9 @@ class XRayAirdSEDComponent(SEDModelComponent):
     -----
     **JIT-compatible**: yes.
 
-    **Optional inputs** (#1846, #1755, #1706 fixed): declares six cross-component
+    **Optional inputs**: declares six cross-component
     keys (sfr, log_mstar, L_2500_30deg, age_weights, ssp_ages_yr, log_metallicity_history).
-    The base ``apply()`` injects 0.0 when absent; ``predict`` distinguishes these
-    injected fallbacks via zero-sum checks (age_weights) and direct presence logic
-    (sfr, log_mstar, L_2500_30deg). Reads X with sensible defaults: SFR from stellar
+    Reads X with sensible defaults: SFR from stellar
     (→ 1.0 Msun/yr), stellar mass from stellar (→ 10 Msun), AGN UV from AGN
     (→ 0.0, no corona), mass-weighted age from stellar (→ 1.0 Gyr), and metallicity
     from stellar (→ Z_sun). Matches yang20's pattern
@@ -128,17 +125,17 @@ class XRayAirdSEDComponent(SEDModelComponent):
     - Hot gas: Yang+2020, scaling with SFR
     - AGN corona: Just+2007 / Yang+2020 α_OX, scaling with L_2500
 
-    **UV anchor** (#3789): the corona's L_2500 is :func:`corona_l_2500`, the chain the
+    **UV anchor**: the corona's L_2500 is :func:`corona_l_2500`, the chain the
     ``simple`` mode uses: the composable AGN's ``L_2500_intrinsic``, else the SKIRTOR
     ``L_2500_30deg``, else the bolometric BC (Hopkins+2007). Both keys are the
     un-reddened disc :math:`L_\\nu(2500\\,\\AA)`; the composable AGN evaluates it at
     30 degrees with the disc's own inclination law, SKIRTOR from its template. These
     are the same quantity by definition but not the same computation: the composable
-    runner notes a ~27 % offset from SKIRTOR's eta(30 deg) for non-SKIRTOR discs
-    (``components/agn/blocks/runner.py``), a convention difference, not corrected here.
+    runner notes a ~27 % offset from SKIRTOR's eta(30 deg) for non-SKIRTOR discs,
+    a convention difference that is not corrected.
     The corona term's published relation is Lusso & Risaliti 2016 (the module's
-    own References); the module-level attribution to Aird et al. 2017 is as given
-    there. Not verified against the papers in this change.
+    own References). The X-ray binary polynomials are Fragos et al. 2013, Eq. 3 (HMXB)
+    and Eq. 4 (LMXB).
 
     """
 
@@ -283,7 +280,7 @@ class XRayAirdSEDComponent(SEDModelComponent):
             - L_2500_intrinsic [erg/s/Hz] (composable AGN) then L_2500_30deg
               [erg/s/Hz] (SKIRTOR), then log_L_agn_bol [dex] for the bolometric
               fallback; the chain is ``corona_l_2500``. Absent sources are injected
-              0.0 (log_L_agn_bol: -inf), so no AGN gives no corona (#3789).
+              0.0 (log_L_agn_bol: -inf), so no AGN gives no corona.
             - age_weights_surviving [Msun], surviving mass per SSP age bin; the
               weights of the LMXB age. age_weights [Msun], the formed-mass
               fallback. Zero-sum check: if a sum is 0 (absent or truly
@@ -291,8 +288,7 @@ class XRayAirdSEDComponent(SEDModelComponent):
             - ssp_ages_yr [yr]; SSP age grid; paired with age_weights.
             - log_metallicity_history [dex, absolute log10(Z)]: stellar's SFH-
               indexed metallicity history. Present-day bin (index 0) drives the
-              Fragos+2013 HMXB quartic; if absent, metallicity_from_history()
-              returns Z_SUN (0.0142).
+              Fragos+2013 HMXB quartic; if absent, Z_SUN (0.0142) is used.
 
         Returns
         -------
@@ -303,14 +299,11 @@ class XRayAirdSEDComponent(SEDModelComponent):
 
         Notes
         -----
-        Implements the "declared-input" cross-component read pattern (ADR-0009):
-        every key read here is declared in optional_inputs() so the validator can
-        check units and the base apply() can wire them. Absent publishers are
-        signaled by injected 0.0 from the base class; for most inputs (sfr,
-        log_mstar, L_2500_30deg) this produces physically defensible zero-
+        Absent publishers are signaled by injected 0.0 from the base class; for
+        most inputs (sfr, log_mstar, L_2500_30deg) this produces a zero-
         contribution SED. For the mass-weighted age, a zero-sum check
         (sum(age_weights) == 0) distinguishes "not published" from "truly zero-
-        weighted" and enables the 1.0 Gyr fallback. Fixes #1846, #1755, #1706.
+        weighted" and enables the 1.0 Gyr fallback.
         """
         # SFR [Msun/yr]: read when stellar publishes, else use physical default 1.0
         sfr = jnp.asarray(inputs.get("sfr", 1.0))

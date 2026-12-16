@@ -41,27 +41,17 @@
 # %%
 import warnings
 
-# _setup must be imported BEFORE jax: it sets TF_CPP_MIN_LOG_LEVEL, which XLA only
-# reads at import. Import jax first and every cell below carries a wall of
-# "PjRt-IFRT does not track XLA executable versions" into the rendered page.
-#
-# FIG_DIR arrives anchored on _setup's own location, so figures land in
-# notebooks/_figs wherever this was started from. The SSP goes through
-# tengri.load_ssp for the same reason: a working-directory-relative grid path
-# misses silently and falls through to a 67 MB download.
+# _setup silences the XLA log, which only takes effect if it is imported before jax.
 from _plot_style import setup_style
 from _setup import FIG_DIR, effective_wavelengths_um, quiet
 
 quiet()
 setup_style()
 
-# Two notices that are correct, and correct to ignore *here*:
-#   - a wNE library warns that nebular emission is already in the templates and must
-#     be paired with the baked-in backend, which is exactly the pairing used below;
-#   - two_component(all_params=FREE) frees the two Calzetti optical depths and reports
-#     that Rv, delta, the bump strength and the obscured fraction stay fixed. They
-#     belong to other attenuation laws, and holding them constant is the point: this
-#     notebook varies the star-formation history, not the dust law.
+# Two notices are expected here: the wNE library reminds you that nebular emission is
+# already in its templates (the baked-in backend is the pairing used below), and the
+# dust builder reports the Calzetti parameters it holds fixed. This notebook varies the
+# star-formation history, not the dust law, so those parameters stay fixed on purpose.
 warnings.filterwarnings("ignore", message=r"(?s).*is a wNE .*")
 warnings.filterwarnings("ignore", message=r"(?s).*run with that physics held constant.*")
 
@@ -182,10 +172,8 @@ def build(observation, n_grid=N_GRID, approx=FAST_PATH):
     )
 
 
-# Every model here rides the `WavePrecomp` SSP x filter table (the `build` default
-# above). The lookup table cuts one forward pass from 6.66 ms to 0.10 ms. The
-# posterior below gains only about 1.5× because most of its cost is the field prior
-# and the dense metric. The table takes about a second to build.
+# Every model here uses the `WavePrecomp` SSP-by-filter table (the `build` default),
+# which keeps each forward pass cheap enough for the fits below.
 model = {k: build(v) for k, v in OBSERVATION.items()}
 spec = model["B"].spec
 print(
@@ -225,10 +213,8 @@ _now = int(np.argmin(np.asarray(_sfh["t_gyr"])))  # present = smallest lookback 
 truth["sfh_dpl_log_total_mass"] = jnp.array(
     11.0 + np.log10(20.0 / float(np.asarray(_sfh["sfr_mean"])[_now]))
 )
-# Score on the model's OWN log-age nodes, not the default linear resampling: the
-# linear grid steps by age_max / n_linear = 13.8 Myr, so only 2 of its samples fall
-# below 15 Myr while 5 of the 16 log-age nodes do. Scoring on the linear grid
-# weights every megayear equally and lets 15-500 Myr swamp the young bins.
+# Score on the model's own log-age nodes. A uniform time grid would weight every
+# megayear equally and let the 15 to 500 Myr range dominate the young bins.
 nodes = model["B"].predict_sfh(truth, grid="native")
 t_node = np.asarray(nodes["t_gyr"])
 sfr_true = np.asarray(nodes["sfr_full"])
@@ -257,9 +243,7 @@ mock = model["A"].mock(
 )
 flux_phot, err_phot = np.asarray(mock.flux_obs), np.asarray(mock.noise)
 
-# measure_line_fluxes needs its line_defs passed explicitly. Left out, it falls
-# back to a built-in DESI set of five lines -- not the eight this Observation
-# declares -- and the returned array would silently describe different lines.
+# Pass line_defs so the measured lines are the eight declared in the observation.
 lf_true = np.asarray(model["B"].measure_line_fluxes(truth, line_defs))
 assert lf_true[LINE_NAMES.index("Halpha")] > 0, "Halpha not in emission for this truth"
 err_line = np.abs(lf_true) / LINE_SNR
@@ -391,7 +375,7 @@ plt.show()
 # %% [markdown]
 # ## 3. Fit all three
 #
-# MAP fits to find the mode of each posterior. A full posterior (Section 5) covers the middle case.
+# MAP fits find the mode of each posterior. A full posterior (Section 5) covers case B.
 
 # %%
 fits, timings = {}, {}
@@ -418,7 +402,9 @@ for key in "ABC":
 # Two scores per fit:
 #
 # - **RMS error in dex** (per age window): recovery accuracy of the SFH shape.
-# - **Old mass fraction**: the fraction of stellar mass formed > 1 Gyr ago. Use mass, not per-node SFR, because below 1 Gyr the rising history has near-zero rate where per-node error ratios diverge.
+# - **Old mass fraction**: the fraction of stellar mass formed > 1 Gyr ago. Use integrated mass rather than per-node SFR, which the data constrain poorly at old ages.
+#
+# The MAP fit for case C stopped at its iteration limit before reaching a stationary point (the optimizer warning in Section 3), so treat its curve as provisional. At R = 2000 about half of the spectral pixels are narrower than the library's own line-spread function, so the model is not broadened there (the instrument warning in Section 1). Stellar mass older than the oldest SSP template (the warning in Section 4) is assigned to that template.
 
 
 # %%
@@ -448,7 +434,9 @@ def old_mass_fraction(sfr):
     t, s = t_node[order], np.asarray(sfr)[order]
     total = np.trapezoid(s, t)
     old = t > MID_GYR
-    return float(np.trapezoid(s[old], t[old]) / total) if total > 0 else np.nan
+    if total <= 0:
+        raise ValueError("the star-formation history has no positive total mass")
+    return float(np.trapezoid(s[old], t[old]) / total)
 
 
 sfr_map = {k: sfr_at_nodes(k) for k in "ABC"}
@@ -543,7 +531,7 @@ for i, (name, off) in enumerate(
     )
 ax_dex.set_xticks(x)
 ax_dex.set_xticklabels(["A\nfilters", "B\n+ lines", "C\n+ spectrum"])
-ax_dex.set_ylabel("SFH error [dex, RMS on log-age nodes]")
+ax_dex.set_ylabel("RMS SFR error [dex]")
 ax_dex.set_title("Shape: where each observable helps", fontsize=10.5)
 ax_dex.legend(fontsize=8.5)
 ax_dex.grid(axis="y", alpha=0.3, lw=0.4)
@@ -565,20 +553,17 @@ plt.show()
 # %% [markdown]
 # ## 5. Full posterior inference
 #
-# The MAP comparison shows where the mode lands and how wide the posterior is.
-# With 15 measured numbers (7 fluxes, 8 lines) and the model dimension in Section 1,
-# the width matters. We run a Hamiltonian Monte Carlo posterior on case **B**.
+# A MAP fit gives only the mode. With 15 measured numbers (7 fluxes, 8 lines) and
+# 25 parameters in total (Section 1), the posterior width is the quantity to check.
+# We run a Hamiltonian Monte Carlo (HMC) posterior on case **B**.
 #
-# The emission-line channel keeps the stellar mass inside the sampler and the
-# model has 25 free parameters, so a fixed-length HMC trajectory with a dense
-# metric keeps the cost predictable. The posterior is wide and strongly correlated;
-# the non-centered field rotates with $\tau$, so the curvature is position-dependent.
-# This is a single chain, and its split R-hat printed below stays above the 1.01
-# convergence bar: read the bands as the shape of the recovered history, not as
-# calibrated credible intervals.
+# The posterior is wide and strongly correlated. This is a single chain, and the split
+# R-hat printed below is above the 1.01 convergence bar for at least one parameter.
+# Read the bands as the shape of the recovered history, not as calibrated credible
+# intervals.
 
 # %%
-# Trajectory length sets the cost; this demonstration budget runs in tens of minutes.
+# The trajectory length sets the cost of each HMC step.
 t0 = time.perf_counter()
 posterior = ForwardModel.build(sed=model["B"], observation=OBSERVATION["B"]).fit(
     *DATA["B"],
@@ -609,6 +594,7 @@ ax = plot_sfh(
 )
 ax.set_title("Case B posterior — 7 filters + 8 emission lines")
 ax.set_xlabel("lookback time [Gyr]")
+ax.set_ylabel(r"SFR [$M_\odot\,\mathrm{yr}^{-1}$]")
 ax.figure.savefig(FIG_DIR / "sfh_posterior_lines.png", dpi=150, bbox_inches="tight")
 plt.show()
 
@@ -628,58 +614,16 @@ plt.show()
 # %% [markdown]
 # ## What to take away
 #
-# **1. Emission lines are the biggest single win, and extra filters are not.**
-# Adding 8 optical lines to the *same* 7 filters is what fixes the recent history:
-# a factor of twelve below 15 Myr for the galaxy above (0.68 → 0.06 dex), and 0.37 →
-# 0.10 dex as a median over three independent realizations. Widening the *filter*
-# set instead, to
-# a COSMOS-like 20 bands with medium bands included, leaves that number essentially
-# unchanged. Broadband photometry integrates over the young light; the lines measure
-# it. For an SDSS-like sample the spectrum is the whole game and extra filters add
-# almost nothing.
+# **1. Emission lines recover the recent history.** Photometry alone leaves the last 15 Myr poorly measured, the largest error in the table of Section 4. Adding the eight optical lines to the same seven filters brings that error down to a small fraction of its photometry-only value. Broadband photometry integrates over the young light; the lines measure it directly. In this window the spectrum is less precise than the lines (Section 4), so for this galaxy the lines are the efficient choice.
 #
-# **2. The old mass budget comes from the continuum and the lines.** In the galaxy
-# above the fraction of mass formed more than 1 Gyr ago is 0.68 from photometry
-# alone, 0.77 with lines and 0.85 with the spectrum, against a truth of 0.80: the
-# photometry underestimates it by 0.12, and lines and spectrum land within about
-# 0.05 of the truth on either side. The three-realization study gives the same
-# ordering (truth 0.798; 0.758 photometry, 0.780 with lines, 0.804 with a spectrum),
-# where the spectrum comes closest. The 4000 Å break and Balmer absorption carry
-# that information beyond what a list of line fluxes holds.
+# **2. The old mass budget comes from the continuum and the lines.** Photometry alone underestimates the fraction of mass formed more than 1 Gyr ago. Lines and spectrum both move it toward the injected value, and in this galaxy the lines land closer than the spectrum. The 4000 Å break and Balmer absorption carry that information beyond a list of line fluxes. The spectrum case carries the caveats listed in Section 4.
 #
-# **3. Below 15 Myr, lines and a spectrum are equivalent; one galaxy cannot
-# rank them.** That equivalence is expected: the lines *are* the part of the
-# spectrum carrying recent-SFH information, and over three realizations both give
-# 0.10 dex. In the single galaxy above they score 0.06 and 0.10 dex, both far
-# ahead of photometry alone (0.68 dex). The intermediate window (15 Myr – 1 Gyr) is
-# noisier still: 0.39 dex from photometry, 0.26 with lines and 0.34 with the
-# spectrum, a gap that one realization cannot separate, while the
-# three-realization medians put lines and spectrum within 0.01 dex of each other and
-# both ahead of photometry alone. Read the direction of these effects, not the
-# ordering of one realization.
+# **3. Between 15 Myr and 1 Gyr all three fits are poor.** For the lines and the spectrum the error in this window is larger than in the recent window, and the gain over photometry alone is modest. Read that window as a limit on what one galaxy can tell you, not as a ranking.
 #
-# **4. Report integrals, not per-node rates.** The old population's *mass* is well
-# measured even where its per-node *SFR* is not constrained at all, which is why
-# the mass-fraction panel is meaningful while a per-node comparison beyond 1 Gyr is
-# not. Quote physically defined integrals (SFR averaged over 0–10 and 0–100 Myr,
-# $M_\star$, mass-weighted age) rather than the star-formation rate in an
-# individual age bin.
+# **4. Report integrated quantities, not per-node rates.** The old population's mass is well measured even where its per-node SFR is not constrained, which is why the mass-fraction panel is meaningful and a per-node comparison beyond 1 Gyr is not. Quote physically defined integrals, such as the SFR averaged over the last 10 and 100 Myr, the stellar mass, or the mass-weighted age, rather than the rate in one age bin.
 #
-# **5. More age bins do not mean more resolution.** `n_grid` sets how *smooth* the
-# field is, not how much the data can say: quadrupling it from 16 to 64 leaves the
-# recovered information flat while tripling the dimension a sampler has to explore.
-# This page uses `n_grid=16`, which keeps the dimension (25 here) small enough
-# that HMC still behaves.
+# **5. More age bins do not add information.** `n_grid` sets how smooth the field is, not how much the data can say. This page uses `n_grid=16`, which keeps the parameter count small enough for HMC to mix.
 #
 # ### Scope of this demonstration
 #
-# One galaxy, one burstiness ($\sigma = 0.4$ dex), one redshift, and a pessimistic
-# line signal-to-noise of 10. The population-level versions of these
-# experiments (paired photometry-versus-lines contrasts, the burstiness ladder,
-# and the `n_grid` sweep) live in `scripts/field_sfh_recovery_study.py`, which is
-# where the multi-realization numbers quoted above come from:
-#
-# ```bash
-# python scripts/field_sfh_recovery_study.py --stage paired
-# python scripts/field_sfh_recovery_study.py --stage spectrum --n-seeds 15
-# ```
+# One galaxy, one burstiness level, one redshift, and a pessimistic line signal-to-noise of 10. The numbers come from one noise realization. The spread between realizations is not estimated here, so read the direction of each effect rather than the exact values.
