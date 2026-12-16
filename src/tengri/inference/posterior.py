@@ -20,6 +20,7 @@ import logging
 import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from typing import Any
 
 __all__ = ["Posterior"]
 
@@ -2243,7 +2244,7 @@ class Posterior:
         if self._model is None:
             raise RuntimeError("No model reference, cannot compute spectra")
 
-        model = self._model
+        model: Any = self._model
         if model.observation.spectroscopy is None:
             raise RuntimeError(
                 "No spectroscopy is configured on the model, so there is no LSF to "

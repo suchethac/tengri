@@ -118,11 +118,9 @@ def test_registry_entry_roundtrips_with_no_inert_key(ssp, obs, category, block_t
     _assert_no_inert_key(groups)
 
 
-# The rebuild of these two recipes is refused: the emitted dict sets agn_torus_frac and
-# agn_ir_frac (fracAGN) explicitly, and the grammar refuses both together. A pre-existing
-# round-trip defect in the torus/fracAGN emission, not in the sub-block keys. Parked here
-# with a check that it still fails, so a fix shows up as a failing assert, not a silent pass.
-_TORUS_FRAC_CONFLICT = {"composable_agn", "unified_agn"}
+# The unified recipe still emits the incompatible torus/fracAGN pair. The composable
+# recipe's emitter now removes the inert torus fraction and must round-trip successfully.
+_TORUS_FRAC_CONFLICT = {"unified_agn"}
 
 
 @pytest.mark.parametrize("recipe", ["composable_agn", "agn_panchromatic", "unified_agn"])
@@ -142,4 +140,35 @@ def test_agn_recipe_roundtrips_with_no_inert_key(ssp, recipe):
     rebuilt = SEDModel.build(ssp_data=ssp, **groups)
     assert sorted(rebuilt.spec.free_params) == sorted(model.spec.free_params)
     assert rebuilt.spec.get_fixed_values() == model.spec.get_fixed_values()
+    assert all(
+        rebuilt.spec.get_distribution(name) == model.spec.get_distribution(name)
+        for name in model.spec.all_params
+    )
+    assert tuple(
+        getattr(rebuilt, name)
+        for name in (
+            "_agn_model",
+            "_agn_disc_block",
+            "_agn_nlr_block",
+            "_agn_blr_block",
+            "_agn_feii_block",
+            "_agn_torus_block",
+            "_agn_attenuation_block",
+            "_agn_norm",
+            "_agn_polar_law",
+        )
+    ) == tuple(
+        getattr(model, name)
+        for name in (
+            "_agn_model",
+            "_agn_disc_block",
+            "_agn_nlr_block",
+            "_agn_blr_block",
+            "_agn_feii_block",
+            "_agn_torus_block",
+            "_agn_attenuation_block",
+            "_agn_norm",
+            "_agn_polar_law",
+        )
+    )
     _assert_no_inert_key(groups)

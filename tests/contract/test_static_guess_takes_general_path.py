@@ -144,8 +144,8 @@ ALLOWLIST: dict[str, str] = {
         "because the observed axis shifts as (1+z), so both ends bound the whole range."
     ),
     "forward/sed_model.py::SEDModel.predict_line_fluxes": (
-        "traced min_deltas skips only the eager line-matching loud check; the structural match "
-        "is static and the eager call on the same model runs the check"
+        "traced target wavelengths, or a traced catalog with no static copy, skip only the "
+        "line-distance check; with a static catalog the check also runs under jit (#3642)"
     ),
     "forward/sed_model.py::redshift_is_runtime": "unknown distribution -> runtime (#2858)",
     "forward/sed_model.py::_redshift_ends": (
