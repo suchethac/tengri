@@ -548,6 +548,13 @@ def _carry_approx_declines(model, resolved):
     return resolved
 
 
+def _copy_precompute_refusal(refusal: PrecomputeRefusal) -> PrecomputeRefusal:
+    # Keep subclass diagnostics without retaining traceback frames or chained exceptions.
+    detached = BaseException.__new__(type(refusal), *refusal.args)
+    detached.__dict__.update(vars(refusal))
+    return detached
+
+
 def _memoized_approx_clone(model, cfg):
     """``model.with_approx(cfg)``, returning one shared clone per distinct config.
 
@@ -587,14 +594,15 @@ def _memoized_approx_clone(model, cfg):
     key = _approx_clone_key(cfg)
     if key not in bucket:
         try:
-            bucket[key] = model.with_approx(cfg)
+            clone = model.with_approx(cfg)
         except PrecomputeRefusal as refusal:
-            bucket[key] = refusal
+            bucket[key] = _copy_precompute_refusal(refusal)
             raise
+        bucket[key] = None if clone is model else clone
     stored = bucket[key]
     if isinstance(stored, PrecomputeRefusal):
-        raise stored.with_traceback(None)
-    return stored
+        raise _copy_precompute_refusal(stored)
+    return model if stored is None else stored
 
 
 def _approx_clone_key(cfg) -> tuple[str, str]:
@@ -1222,13 +1230,12 @@ def _lut_forward_bias(exact_model, lut_model, data_type, *, redshift=None):
         For "joint", array is concatenated as [bias_phot, bias_spec].
     """
     cache = getattr(lut_model, "_lut_forward_bias_cache", None)
-    if (
-        redshift is None
-        and cache is not None
-        and cache[0] is exact_model
-        and cache[2] == data_type
-    ):
-        return cache[1]
+    if redshift is None and cache is not None and cache[2] == data_type:
+        owner = cache[0]
+        if isinstance(owner, weakref.ReferenceType):
+            owner = owner()
+        if owner is exact_model:
+            return cache[1]
     params = _central_params(exact_model.spec)
     if redshift is not None:
         params["redshift"] = redshift
@@ -1251,8 +1258,11 @@ def _lut_forward_bias(exact_model, lut_model, data_type, *, redshift=None):
     bias = np.abs(m_lut - m_exact) / np.maximum(np.abs(m_exact), np.finfo(float).tiny)
     # A frozen model just recomputes; the advisory still works.
     if redshift is None:
+        owner = exact_model
+        with contextlib.suppress(TypeError):
+            owner = weakref.ref(exact_model)
         with contextlib.suppress(AttributeError):
-            lut_model._lut_forward_bias_cache = (exact_model, bias, data_type)
+            lut_model._lut_forward_bias_cache = (owner, bias, data_type)
     return bias
 
 
