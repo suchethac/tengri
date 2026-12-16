@@ -35,7 +35,7 @@ Understanding model structure through parameter provenance tags
 
  .. code-block:: none
 
-    /tengri/src/tengri/forward/sed_model.py:14763: WildcardPartialFreeWarning: sfh={'all_params': FREE} no longer frees metallicity parameters when there is no explicit met block. Before this change, met_logzsol (and other met_* params) were freed by the sfh wildcard.
+    /tengri/src/tengri/forward/sed_model.py:14509: WildcardPartialFreeWarning: sfh={'all_params': FREE} no longer frees metallicity parameters when there is no explicit met block. Before this change, met_logzsol (and other met_* params) were freed by the sfh wildcard.
 
     To free metallicity parameters explicitly, pass either:
       met={'all_params': FREE}
@@ -48,11 +48,11 @@ Understanding model structure through parameter provenance tags
       neb_dig_delta_logU=-1, neb_dig_frac=0, neb_fdust_frac=0, neb_fesc=0, neb_fesc_lya=1, neb_logU=-3, neb_logZ_gas=-0.3
 
     To fit them, pass 'all_params': FREE:
-      neb={'all_params': FREE, ...}
+      neb={'type': 'cue', 'all_params': FREE, ...}
     To keep them fixed and silence this warning, say so explicitly:
-      neb={'all_params': Fixed(DEFAULT), ...}
+      neb={'type': 'cue', 'all_params': Fixed(DEFAULT), ...}
       model = tengri.SEDModel.build(
-    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.090 Gyr old at redshift 0.05. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.090 Gyr (e.g. MIST) to remove the approximation.
+    /tengri/src/tengri/forward/sed_model.py:14521: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.090 Gyr old at redshift 0.05. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.090 Gyr (e.g. MIST) to remove the approximation.
       return cls(
 
 
@@ -166,7 +166,7 @@ Understanding model structure through parameter provenance tags
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 5.709 seconds)
+   **Total running time of the script:** (0 minutes 8.788 seconds)
 
 
 .. _sphx_glr_download_auto_examples_quickstart_plot_model_summary_walkthrough.py:

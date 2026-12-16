@@ -9757,7 +9757,8 @@ class SEDModel:
             "corrects is parameter-dependent, but the table is built once, before any "
             "parameter value is known. Use the exact path instead (approx=None, the "
             "default; approx='auto' already resolves to it for this model), or fix the "
-            "weight (agb_dust={'weight': Fixed(1.0)}) to use a precompute table."
+            "weight (agb_dust={'type': 'fsps_shell', 'weight': Fixed(1.0)}) to use a "
+            "precompute table."
         )
 
     def _index_window_precomp(self, index_defs):

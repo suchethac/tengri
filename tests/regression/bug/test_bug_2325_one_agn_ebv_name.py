@@ -85,8 +85,8 @@ def test_agn_ebv_survives_smc_prevot_block(synthetic_ssp_wide, synthetic_tophat_
         redshift=Fixed(0.0),
         sfh={"all_params": Fixed(DEFAULT)},
         dust_attenuation={"type": "none"},
-        dust_emission={"all_params": Fixed(DEFAULT)},
-        neb={"all_params": Fixed(DEFAULT)},
+        dust_emission={"type": "none"},
+        neb={"type": "none"},
         agn={
             "type": "composable",
             "atten": {
@@ -115,8 +115,8 @@ def test_agn_ebv_survives_qsogen_block(synthetic_ssp_wide, synthetic_tophat_obs)
         redshift=Fixed(0.0),
         sfh={"all_params": Fixed(DEFAULT)},
         dust_attenuation={"type": "none"},
-        dust_emission={"all_params": Fixed(DEFAULT)},
-        neb={"all_params": Fixed(DEFAULT)},
+        dust_emission={"type": "none"},
+        neb={"type": "none"},
         agn={
             "type": "composable",
             "atten": {
