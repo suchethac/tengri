@@ -76,6 +76,7 @@ DUST_LAW_CITATIONS: dict[str, list[str]] = {
     "power_law": [],
     "kriek_conroy": ["kriek_conroy2013"],
     "smc": ["gordon2003_smc"],
+    "gordon23": ["gordon2023_g23"],
     "cardelli": ["cardelli1989"],
     "mw": ["cardelli1989"],
     "salim": ["salim2018"],  # Salim+2018 modified-Calzetti (ADS-verified)
