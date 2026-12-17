@@ -9,7 +9,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from tengri.components.molecular import (
+from tengri.components.molecular.h2_levels import (
     H2_RATE_SETS,
     h2_departure_coefficients,
     load_h2_levels,
