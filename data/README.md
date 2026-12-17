@@ -75,7 +75,7 @@ its own isochrones internally.
 
 | File | Scientific source | Build path | Usage |
 | --- | --- | --- | --- |
-| `h2_levels.h5` | Non-LTE departure coefficients of H2 v = 0, J = 0-15 on log T = 2.0-3.6 and log n(H2) = 2-8, for H2 (ortho-to-para 3) and He (0.2 per H2) colliders. Input atomic data: Flower & Roueff 1998, 1999; Flower et al. 1998; Wolniewicz et al. 1998; Dabrowski 1984 | `scripts/build_h2_level_table.py` solves the level equations from the rate files that UCLCHEM distributes (commit ec9f78b) | Derived here; the input rates are paper-published data (BASECOL) and UCLCHEM is MIT. Cite the five papers |
+| `h2_levels.h5` | Non-LTE departure coefficients of H2 v = 0, J = 0-15 on log T = 2.0-3.6 and log n(H2) = 2-8, for H2 (ortho-to-para 3) and He (0.2 per H2) colliders. Two sets of H2-H2 rates: `wan2018` (default; Wan et al. 2018) and `flower_roueff1998` (Flower & Roueff 1998, 1999). Other input data: Flower et al. 1998; Wolniewicz et al. 1998; Dabrowski 1984 | `scripts/build_h2_level_table.py` solves the level equations from the rate files that UCLCHEM (commit ec9f78b) and Cloudy (public copy `hanyk/cloudy`, commit 22d7a8a) distribute | Derived here; the input rates are paper-published data. UCLCHEM is MIT, Cloudy has a zlib-style license. Cite the papers of the rate set used |
 
 ## GRAHSP AGN reference inputs
 
