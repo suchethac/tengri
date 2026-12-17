@@ -28,6 +28,7 @@ edit:
 | Gutkin+2016 H II line tables (`neb={'type': 'gutkin16'}`) | `components/nebular/gutkin16.py` (`Gutkin16Backend`); grid `data/gutkin16_grid.h5`, built by `scripts/build_gutkin16_grid.py` from `data/neogal/`; tests `tests/components/nebular/test_gutkin16_backend.py`, `tests/components/nebular/test_gutkin16_grid_regen.py`, `tests/contract/test_gutkin16_grammar.py` |
 | AGN disc / torus / NLR / BLR | `components/agn/` |
 | IGM transmission | `components/igm/` |
+| H2 rotational level populations (non-LTE) | `components/molecular/h2_levels.py`; data `src/tengri/data/h2_levels/` (`PROVENANCE.md`), built by `scripts/build_h2_level_data.py`; tests `tests/components/molecular/test_h2_levels.py` |
 | Radio synchrotron + free-free + jets | `components/radio/` |
 | X-ray (XRBs + AGN corona) | `components/xray/` |
 

@@ -78,8 +78,6 @@ data/*.h5
 # Gutkin+2016 NEOGAL star-forming nebular grid (~1.4 MB), repackaged by
 # scripts/build_gutkin16_grid.py (#983).
 !data/gutkin16_grid.h5
-# h2_levels.h5 (~300 KB): regenerate with python scripts/build_h2_level_table.py (#3999)
-!data/h2_levels.h5
 # CANDELS GOODS-S workshop photometry (~0.6 MB), repackaged from Pacifici+2023 by
 # scripts/build_beagle_workshop_catalog.py. No BEAGLE output is in it.
 !data/beagle_workshop_catalog.h5
@@ -344,3 +342,4 @@ analysis/paper1/results/fits/.reinsert.lock
 
 # Package-data MIST top-metallicity nodes (opt-in top_z='mist'; 3.4 MiB each, shipped in the wheel)
 !src/tengri/data/ssp_top_z/*.h5
+!src/tengri/data/h2_levels/*.h5
