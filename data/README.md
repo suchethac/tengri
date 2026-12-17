@@ -71,6 +71,12 @@ its own isochrones internally.
 | `gutkin16_grid.h5` | Gutkin et al. 2016 star-forming nebular grid as line-to-ionizing-photon ratios (14 Z × 7 log U × 3 ξ_d × 2 n_H × 9 C/O × 2 m_up), vacuum wavelengths, Case B anchor, BC03 Q_H diagnostic; built by `scripts/build_gutkin16_grid.py` | `neogal/nebular_emission_Z*.txt` (NEOGAL distribution at www.iap.fr/neogal) | Repackaged; cite Gutkin+ 2016 (MNRAS 462, 1757). The Case B anchor follows Osterbrock & Ferland 2006 |
 | `cloudy_raw/emlines_info.dat` | Cloudy default emission-line database | upstream Cloudy 17+ | Cloudy is open source (GPL-compatible); the line list is reference data, cite Ferland+ 2017 |
 
+## Molecular gas
+
+| File | Scientific source | Build path | Usage |
+| --- | --- | --- | --- |
+| `h2_levels.h5` | Non-LTE departure coefficients of H2 v = 0, J = 0-15 on log T = 2.0-3.6 and log n(H2) = 2-8, for H2 (ortho-to-para 3) and He (0.2 per H2) colliders. Input atomic data: Flower & Roueff 1998, 1999; Flower et al. 1998; Wolniewicz et al. 1998; Dabrowski 1984 | `scripts/build_h2_level_table.py` solves the level equations from the rate files that UCLCHEM distributes (commit ec9f78b) | Derived here; the input rates are paper-published data (BASECOL) and UCLCHEM is MIT. Cite the five papers |
+
 ## GRAHSP AGN reference inputs
 
 | File | Scientific source | License |
