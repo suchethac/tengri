@@ -380,6 +380,13 @@ class DerivedState:
     #: ``U_min [(1 - gamma) + gamma R]`` (CIGALE ``dust.umean``). Published by
     #: ``draine_li2007`` and ``draine_li2014``.
     dust_umean: jnp.ndarray | None = None
+    # Molecular (H2) rotational line emission
+    sed_molecular: jnp.ndarray | None = None
+    log_line_lums_molecular: jnp.ndarray | None = None
+    log_line_lums_molecular_attenuated: jnp.ndarray | None = None
+    log_warm_h2_mass: jnp.ndarray | None = None
+    h2_opr: jnp.ndarray | None = None
+    L_H2: jnp.ndarray | None = None
     # Dust attenuation per filter. A(λ_eff) and its
     # wavelength derivative A'(λ_eff) at each filter pivot, used
     # to apply Taylor-expansion attenuation in

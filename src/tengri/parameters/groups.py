@@ -1492,6 +1492,15 @@ def parse_groups(**kwargs) -> Parameters:
             subkey = "sf" if group == "radio.sf" else "agn"
             sub = radio_top.get(subkey, {})
             group_dict = sub if isinstance(sub, dict) else {}
+        elif group == "molecular.h2":
+            # Molecular H2 sub-block: descend into molecular={'h2': {...}}
+            molecular_top = kwargs.get("molecular")
+            molecular_top = molecular_top if isinstance(molecular_top, dict) else {}
+            sub = molecular_top.get("h2", {})
+            group_dict = sub if isinstance(sub, dict) else {}
+            # Every H2 parameter is free unless the sub-block says otherwise (owner, ADR-0025).
+            if "*" not in group_dict:
+                group_dict = {"*": FREE, **group_dict}
         else:
             group_dict = kwargs.get(group, {})
 
@@ -3566,6 +3575,16 @@ def _wildcard_scopes(
         )
         scopes["shock"] = frozenset(shock_group_params - {unused})
 
+    # ── molecular: the selected H2 type ──
+    # Only 'powerlaw' is implemented; 'none' disables.
+    molecular_h2_params = {name for name, grp in param_partition.items() if grp == "molecular.h2"}
+    mol_h2_active = structural_kwargs.get("molecular_h2", False)
+    if molecular_h2_params and mol_h2_active:
+        scopes["molecular.h2"] = frozenset(molecular_h2_params)
+    elif molecular_h2_params:
+        # H2 disabled: empty scope
+        scopes["molecular.h2"] = frozenset()
+
     # Note: sfh scoping is handled differently in parse_groups();
     # met_* parameters in sfh (when no met block) skip the group dict to avoid
     # forcing them through wildcard scoping (see line ~850 for the check).
@@ -3726,6 +3745,8 @@ def _translate_structural(groups: dict) -> dict:
             _translate_foreground(group_dict, result)
         elif group_name == "agn":
             _translate_agn(group_dict, result)
+        elif group_name == "molecular":
+            _translate_molecular(group_dict, result)
 
     # Top-level settings win over group-derived ones; sentinels (FREE,
     # Fixed(DEFAULT), and bare DEFAULT) are resolved (or, for bare DEFAULT,
@@ -5731,6 +5752,98 @@ def _translate_shock(shock_dict: dict, result: dict) -> None:
     result["shock_component"] = shock_dict.get("component", "combined")
 
 
+def _translate_molecular(molecular_dict: dict, result: dict) -> None:
+    """Translate the top-level ``molecular`` group with composable sub-blocks.
+
+    Each tracer is a sub-block with its own ``type``:
+
+    .. code-block:: python
+
+        molecular = {"h2": {"type": "powerlaw", "all_params": FREE}}
+
+    H2 parameters use the prefix ``mol_h2_``. Structural keys in the ``h2``
+    sub-block:
+
+    - ``t_low``, ``t_eq``, ``t_high``: temperature limits [K]
+    - ``geometry``: ``'screen'`` or ``'mixed'`` (silicate screen geometry)
+    - ``h2_rates``: ``'wan2018'`` or ``'flower_roueff1998'``
+
+    ``molecular={'h2': {'type': 'none'}}`` or omitting the group disables it.
+    A flat ``molecular={'type': ...}`` raises with the sub-block form.
+    """
+    # Check for flat form (retired/unsupported)
+    if "type" in molecular_dict:
+        raise ValueError(
+            "molecular: the flat 'type' form is not supported. Use the sub-block form: "
+            "molecular={'h2': {'type': 'powerlaw', ...}} "
+            "or molecular={'h2': {'type': 'none'}} to disable."
+        )
+
+    h2_dict = molecular_dict.get("h2")
+    if h2_dict is None:
+        if molecular_dict:
+            raise ValueError(
+                f"molecular: no tracer sub-block (got keys {sorted(molecular_dict)}). "
+                "Use molecular={'h2': {'type': 'powerlaw', ...}}, or leave the group out."
+            )
+        result["molecular_h2"] = False
+        return
+
+    if not isinstance(h2_dict, dict):
+        raise TypeError(f"molecular['h2'] must be a dict, got {type(h2_dict).__name__}.")
+
+    h2_type = _normalize_off_switch(h2_dict.get("type", "powerlaw"))
+
+    # Validate H2 type
+    valid_h2_types = _H2_TYPES
+    if h2_type not in valid_h2_types:
+        raise _unknown_name_error(
+            "H2 type",
+            h2_type,
+            valid_h2_types,
+            keyword="type",
+            extra=f" Available: {', '.join(valid_h2_types)}.",
+        )
+
+    if h2_type == "none":
+        result["molecular_h2"] = False
+        return
+
+    result["molecular_h2"] = True
+
+    # Structural keys from the h2 sub-block
+    from tengri.components.molecular.h2_levels import H2_RATE_SETS
+    from tengri.components.molecular.silicate import GEOMETRIES
+
+    geometry = h2_dict.get("geometry", "screen")
+    if geometry not in GEOMETRIES:
+        raise _unknown_name_error(
+            "H2 silicate geometry",
+            geometry,
+            GEOMETRIES,
+            keyword="geometry",
+            extra=f" Available: {', '.join(GEOMETRIES)}.",
+        )
+    rates = h2_dict.get("h2_rates", H2_RATE_SETS[0])
+    if rates not in H2_RATE_SETS:
+        raise _unknown_name_error(
+            "H2-H2 rate set",
+            rates,
+            H2_RATE_SETS,
+            keyword="h2_rates",
+            extra=f" Available: {', '.join(H2_RATE_SETS)}.",
+        )
+    result["h2_t_low"] = h2_dict.get("t_low", 100.0)
+    result["h2_t_eq"] = h2_dict.get("t_eq", 1000.0)
+    result["h2_t_high"] = h2_dict.get("t_high", 2000.0)
+    result["h2_geometry"] = geometry
+    result["h2_rates"] = rates
+
+
+#: Selectable H2 model types: the one model, and the off switch.
+_H2_TYPES = ("powerlaw", "none")
+
+
 def _translate_igm(igm_dict: dict, result: dict) -> None:
     """Translate igm group to igm_model and related settings.
 
@@ -6525,6 +6638,11 @@ _GROUP_STRUCTURAL_KEYS: dict[str, frozenset[str]] = {
     # AGB circumstellar dust-shell weighting (#2534): a one-parameter group,
     # no structural sub-keys beyond the universal 'type'/'*'/'all_params'.
     "agb_dust": frozenset({"type", "*", "all_params"}),
+    # Molecular gas emission (H2, CO, etc.) -- sub-blocks with their own 'type'.
+    "molecular": frozenset({"type", "*", "all_params", "h2"}),
+    "molecular.h2": frozenset(
+        {"type", "*", "all_params", "t_low", "t_eq", "t_high", "geometry", "h2_rates"}
+    ),
     "igm": frozenset({"type", "*", "all_params", "patchy", "dla"}),
     "igm.dla": frozenset({"type", "*", "all_params"}),
     "radio": frozenset({"type", "*", "all_params", "sf", "agn"}),
@@ -6804,6 +6922,13 @@ _STRUCTURAL_ROUNDTRIP: dict[str, tuple[_Structural, ...]] = {
         _Structural("ir_frac_window", "agn_ir_frac_window", (0.0, 0.0)),
     ),
     "radio.agn": (_Structural("loudness_ref", "radio_agn_loudness_ref", "4400"),),
+    "molecular.h2": (
+        _Structural("t_low", "h2_t_low", 100.0),
+        _Structural("t_eq", "h2_t_eq", 1000.0),
+        _Structural("t_high", "h2_t_high", 2000.0),
+        _Structural("geometry", "h2_geometry", "screen"),
+        _Structural("h2_rates", "h2_rates", "wan2018"),
+    ),
     "radio.sf": (
         _Structural("freefree", "radio_include_freefree", None),
         _Structural("ir_window", "radio_ir_window", None),
@@ -7558,6 +7683,7 @@ def _validate_user_keys(
         "xray",
         "agn",
         "foreground",
+        "molecular",
     }
 
     # Build the AGN cross-level acceptance set (shared params land in any sub-block).
@@ -7842,6 +7968,16 @@ def _validate_user_keys(
                             structural_params,
                         )
                 _check_dict_keys(sub_group, sub, sub_allowed | sub_params, param_partition)
+        elif top_key == "molecular":
+            sub = top_val.get("h2")
+            if isinstance(sub, dict):
+                _check_dict_keys(
+                    "molecular.h2",
+                    sub,
+                    _GROUP_STRUCTURAL_KEYS["molecular.h2"]
+                    | _short_names_for_group("molecular.h2", param_partition),
+                    param_partition,
+                )
 
 
 #: Both spellings of the retired covering-fraction key (R17): the short sub-block
@@ -9273,6 +9409,8 @@ def _partition_by_group(
             partition[name] = "shock"
         elif name.startswith("agb_dust_"):
             partition[name] = "agb_dust"
+        elif name.startswith("mol_h2_"):
+            partition[name] = "molecular.h2"
         elif dust_emission_active and name in _DUST_EMISSION_PARAM_NAMES:
             partition[name] = "dust_emission"
         elif name.startswith("dust_"):
@@ -9793,6 +9931,8 @@ def _extract_short_name(full_param_name: str, group_dict: dict) -> str:
         return full_param_name[4:]
     elif full_param_name.startswith("shock_"):
         return full_param_name[6:]
+    elif full_param_name.startswith("mol_h2_"):
+        return full_param_name[7:]
     elif full_param_name.startswith("agb_dust_"):
         return full_param_name[9:]
     elif full_param_name.startswith("ionspec_"):
@@ -10317,6 +10457,8 @@ def _extract_group_type(group_name: str, spec: Parameters) -> str | list[str] | 
         return spec.radio_sfr_mode if getattr(spec, "radio", False) else None
     elif group_name == "radio.agn":
         return spec.radio_agn_model if getattr(spec, "radio", False) else None
+    elif group_name == "molecular.h2":
+        return "powerlaw" if getattr(spec, "molecular_h2", False) else None
     elif group_name == "met":
         return getattr(spec, "met_mode", "delta")
     elif group_name == "xray":

@@ -236,6 +236,7 @@ SIGNATURE_POLICY: KeyPolicy = {
     "_shock_norm": content("shock normalization mode changes the emitted SED"),
     "_shock_abundance": content("shock abundance set changes the emitted SED"),
     "_shock_component": content("shock component selector changes the emitted SED"),
+    "_uses_molecular": content("whether the molecular H2 component is attached"),
     # ── Instrument / spectroscopy-adjacent scalars ─────────────────────
     "_sigma_lib_kms": content("SSP library velocity dispersion affects LSF deconvolution"),
     "_lsf_resolution": content("spectral resolution affects LSF convolution"),
