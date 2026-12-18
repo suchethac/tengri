@@ -149,7 +149,7 @@ def test_a_floor_on_a_banded_covariance_stays_banded_and_equals_the_dense_route(
 
 _COST_SNIPPET = textwrap.dedent(
     """
-    import json, resource, sys, time
+    import json, sys, time
     import jax, jax.numpy as jnp, numpy as np
     from tengri.inference.likelihoods.terms import floored_noise
     route, n, half = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
@@ -175,9 +175,13 @@ _COST_SNIPPET = textwrap.dedent(
     for _ in range(3):
         run(model, data).block_until_ready()
     seconds = (time.perf_counter() - start) / 3
-    rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    rss = rss / 2**20 if sys.platform == "darwin" else rss / 2**10
-    print(json.dumps({"seconds": seconds, "rss_mib": rss}))
+    stats = run.lower(model, data).compile().memory_analysis()
+    xla_mib = (
+        stats.temp_size_in_bytes
+        + stats.output_size_in_bytes
+        + stats.argument_size_in_bytes
+    ) / 2**20
+    print(json.dumps({"seconds": seconds, "xla_mib": xla_mib}))
     """
 )
 
@@ -194,13 +198,15 @@ def _cost(route, n, half=10):
 
 
 def test_the_banded_floor_uses_less_memory_than_the_dense_route_at_large_n():
-    """Records time per jitted evaluation and peak RSS; asserts memory at n = 4000 only."""
+    """Records time per jitted evaluation and XLA compiled-program memory
+    (temporaries + arguments + outputs, in MiB) of the floored_noise banded
+    versus dense routes; asserts the banded route uses less memory at n = 4000 only."""
     table = {}
     for n in (1000, 4000):
         for route in ("banded", "dense"):
             table[(route, n)] = _cost(route, n)
             print(
                 f"COST route={route} n={n} {table[(route, n)]['seconds']:.4f} s/eval "
-                f"{table[(route, n)]['rss_mib']:.0f} MiB"
+                f"{table[(route, n)]['xla_mib']:.0f} MiB"
             )
-    assert table[("banded", 4000)]["rss_mib"] < table[("dense", 4000)]["rss_mib"]
+    assert table[("banded", 4000)]["xla_mib"] < table[("dense", 4000)]["xla_mib"]
