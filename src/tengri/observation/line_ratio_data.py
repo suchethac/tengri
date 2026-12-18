@@ -35,9 +35,10 @@ import dataclasses
 import jax.numpy as jnp
 
 from tengri._cache_keys import KeyPolicy, content, derive_key, shape
-from tengri.observation.line_list import _CATALOG_LINES
-
-_NAME_TO_WAVELENGTH: dict[str, float] = {t[0]: t[1] for t in _CATALOG_LINES}
+from tengri.observation.line_list import (
+    _NAME_TO_WAVELENGTH,  # noqa: F401, the name tests import
+    _line_wavelength,
+)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -202,7 +203,7 @@ class LineRatioData:
     ) -> LineRatioData:
         """Construct from ``{(num_name, den_name): (ratio, error)}``.
 
-        Line names are looked up in the standard optical catalog for their
+        Line names are looked up in the optical and infrared catalogs for their
         rest-frame vacuum wavelengths.
 
         Parameters
@@ -217,22 +218,19 @@ class LineRatioData:
         Raises
         ------
         ValueError
-            If any line name is not found in the standard catalog.
+            If any line name is not found in the catalogs. The message suggests the closest name.
         """
         numerators, denominators = [], []
         ratios, errors = [], []
         num_waves, den_waves = [], []
         for (num, den), (ratio, error) in ratio_data.items():
-            for name in (num, den):
-                if name not in _NAME_TO_WAVELENGTH:
-                    available = sorted(_NAME_TO_WAVELENGTH.keys())
-                    raise ValueError(f"Unknown line name {name!r}. Available: {available}")
+            num_wave, den_wave = _line_wavelength(num), _line_wavelength(den)
             numerators.append(num)
             denominators.append(den)
             ratios.append(ratio)
             errors.append(error)
-            num_waves.append(_NAME_TO_WAVELENGTH[num])
-            den_waves.append(_NAME_TO_WAVELENGTH[den])
+            num_waves.append(num_wave)
+            den_waves.append(den_wave)
         return cls(
             numerators=tuple(numerators),
             denominators=tuple(denominators),

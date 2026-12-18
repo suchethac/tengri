@@ -402,6 +402,8 @@ the forward model, and listed oldest first within each group.
 - D4000 and Lick indices, and the BPT star-forming/AGN selection. Kauffmann
   et al. (2003),
   [arXiv:astro-ph/0205070](https://arxiv.org/abs/astro-ph/0205070).
+- Line luminosity in K km/s pc^2, used to read CO measurements. Solomon & Vanden Bout (2005),
+  [doi:10.1146/annurev.astro.43.051804.102221](https://doi.org/10.1146/annurev.astro.43.051804.102221).
 
 ### Comparison and reproduction
 

@@ -1146,6 +1146,15 @@ _SERVED_PREFIX = "served, not exact: "
 #: Rest wavelength of Lyman-alpha [Angstrom]; the IGM transmission is unity redward of it.
 _LYMAN_ALPHA_AA = 1215.67
 
+#: Relative line-match tolerance: 30 km/s, which stays under 5 Angstrom for every wavelength
+#: below 5 um, so optical matching is set by ``tolerance_aa`` alone.
+_LINE_MATCH_REL_TOL = 1.0e-4
+
+
+def _line_match_tolerance(targets_aa, tolerance_aa: float) -> np.ndarray:
+    """Per-target match tolerance [Angstrom]: ``max(tolerance_aa, 1e-4 * wavelength)``."""
+    return np.maximum(float(tolerance_aa), _LINE_MATCH_REL_TOL * np.asarray(targets_aa, float))
+
 
 def _redshift_ends(spec, catalog_z_range=None) -> list[float]:
     """The redshifts a model can take, as the ends of their range (#3487, #3436).
@@ -8670,7 +8679,8 @@ class SEDModel(_ModelRuntime):
             Rest-frame vacuum wavelengths of the observed lines [Angstrom].
         tolerance_aa : float, optional
             Maximum allowed distance from a target to its matched catalog line
-            [Angstrom]. ``None`` disables the check. Default 5.0, as in
+            [Angstrom], raised to ``1e-4 * wavelength`` (30 km/s) for a target
+            redward of 5 um. ``None`` disables the check. Default 5.0, as in
             :meth:`predict_line_fluxes`.
 
         Returns
@@ -8735,11 +8745,12 @@ class SEDModel(_ModelRuntime):
         indices = np.argmin(deltas, axis=1)
         min_deltas = deltas[np.arange(targets.shape[0]), indices]
         if tolerance_aa is not None:
-            bad = min_deltas > float(tolerance_aa)
+            tol = _line_match_tolerance(targets, tolerance_aa)
+            bad = min_deltas > tol
             if bad.any():
                 misses = "\n".join(
                     f"  target={targets[i]:.3f} Aa  closest={catalog_waves[indices[i]]:.3f} Aa"
-                    f"  delta={min_deltas[i]:.3f} Aa"
+                    f"  delta={min_deltas[i]:.3f} Aa  tol={tol[i]:.3f} Aa"
                     for i in np.where(bad)[0]
                 )
                 raise ValueError(
@@ -8804,7 +8815,8 @@ class SEDModel(_ModelRuntime):
             If None, returns all lines from the nebular backend.
         tolerance_aa : float or None, default 5.0
             Maximum allowed wavelength delta [Angstrom] between a requested
-            target and the matched catalog line. Raises ``ValueError`` on
+            target and the matched catalog line, raised to ``1e-4 * wavelength``
+            (30 km/s) for a target redward of 5 um. Raises ``ValueError`` on
             any miss, listing the offending targets. Pass ``None`` to disable
             the check.
         redden : bool, default True
@@ -9126,11 +9138,12 @@ class SEDModel(_ModelRuntime):
                 offsets = np.abs(waves_np[None, :] - targets_np[:, None])
                 nearest = np.argmin(offsets, axis=1)
                 offset = offsets.min(axis=1)
-                bad = np.flatnonzero(offset > float(tolerance_aa))
+                tol = _line_match_tolerance(targets_np, tolerance_aa)
+                bad = np.flatnonzero(offset > tol)
                 if bad.size:
                     misses = "\n".join(
                         f"  target={targets_np[i]:.3f} Aa  closest={waves_np[nearest[i]]:.3f} Aa  "
-                        f"delta={offset[i]:.3f} Aa"
+                        f"delta={offset[i]:.3f} Aa  tol={tol[i]:.3f} Aa"
                         for i in bad
                     )
                     raise ValueError(
