@@ -149,8 +149,8 @@ def test_independent_warning_names_the_omitted_blocks():
     assert "l5100" not in message
 
 
-def test_lines_over_the_whole_budget_leave_a_finite_disc_and_gradient():
-    """A bolometric line share above 1 leaves the disc exactly no power, with a finite gradient.
+def test_lines_over_the_whole_budget_leave_a_zero_disc_and_gradient():
+    """A bolometric line share above 1 leaves the disc no power and a zero gradient.
 
     The budget clamps the disc scale at 0; ``log10_magnitude(0) = -inf`` and its ``pow10``
     give an exact zero disc, not a NaN (#3733).
@@ -172,4 +172,5 @@ def test_lines_over_the_whole_budget_leave_a_finite_disc_and_gradient():
     ratio = disc_power(5.0)
     grad = jax.grad(disc_power)(5.0)
     assert float(ratio) == 0.0
-    assert np.isfinite(float(grad))
+    # Exactly zero: a clamped disc has no slope; a NaN or a leak through the clamp fails this.
+    assert float(grad) == 0.0
