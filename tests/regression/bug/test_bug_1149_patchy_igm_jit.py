@@ -288,14 +288,22 @@ def test_patchy_lut_at_zero_neutral_fraction_equals_mean_igm_lut(ssp, igm_type, 
     )
 
 
+@pytest.mark.parametrize("n_subbands", [5, 10, 15, 20, 30])
 @pytest.mark.parametrize("x_HI", [0.5, 1.0])
-def test_patchy_lut_matches_exact_in_lyalpha_bands(ssp, x_HI):
+def test_patchy_lut_matches_exact_in_lyalpha_bands(ssp, x_HI, n_subbands):
     """The exact fold of the mean plus the runtime parametric factor must keep
     jwst_f090w (Ly-alpha inside the band) and jwst_f115w within 1.5% of exact
-    (measured worst 1.01%, jwst_f090w at x_HI=1)."""
+    at every sub-band count. The factor is read at the centroid of the light the
+    mean IGM lets through; read at the bare sub-band node it fell blueward of the
+    cut at n_subbands 15 and 20 and lost 52% and 37% of jwst_f090w (#4051)."""
     model_exact = _build(ssp, z=7.0, approx=None, bands=ALL_BANDS, patchy=True, x_HI=x_HI)
     model_lut = _build(
-        ssp, z=7.0, approx=WavePrecomp(igm_fold="auto"), bands=ALL_BANDS, patchy=True, x_HI=x_HI
+        ssp,
+        z=7.0,
+        approx=WavePrecomp(igm_fold="auto", n_subbands=n_subbands),
+        bands=ALL_BANDS,
+        patchy=True,
+        x_HI=x_HI,
     )
     p = dict(model_exact.spec.sample(KEY))
     exact = np.asarray(model_exact.predict_photometry(p), dtype=float)

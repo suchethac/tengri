@@ -776,7 +776,12 @@ class IGMSEDComponent(TemplateThreading):
             return derived  # exact path publishes no sub-band tensors
         wave_obs = node_waves.reshape(-1) * (1.0 + z)
         if folded is not None:
-            factor = igm_parametric_factor(wave_obs, z, **_igm_kwargs(self, params))
+            # The folded tensor holds the light the mean IGM lets through, so the factor
+            # belongs at that light's centroid: where Ly-alpha cuts a sub-band the bare
+            # node can sit blueward of the cut and zero light that lies redward (#4051).
+            igm_nodes = derived.get("stellar_subband_waves_rest_igm_precomp", node_waves)
+            fold_obs = igm_nodes.reshape(-1) * (1.0 + z)
+            factor = igm_parametric_factor(fold_obs, z, **_igm_kwargs(self, params))
             return derived.with_(
                 stellar_phot_lnu_per_age_subband_igm_precomp=folded
                 * factor.reshape(node_waves.shape)
