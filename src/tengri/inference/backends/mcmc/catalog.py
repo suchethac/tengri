@@ -28,7 +28,7 @@ conflated
 1. **Per-galaxy adaptation inside the vmap** — what this module does, for all
    three samplers it carries. Each lane adapts to its own posterior.
 2. **One adaptation on the first galaxy, reused for all** —
-   ``Fitter._fit_batch_vmap_mcmc``. Cheaper, and *wrong for a catalog*: every
+   the removed ``Fitter.fit_batch``. Cheaper, and *wrong for a catalog*: every
    galaxy's step size would then be a function of whichever galaxy happened to
    be first, so its posterior would depend on batch composition.
 3. **Adaptation across a chain ensemble** — ChEES (and MEADS). This is a third

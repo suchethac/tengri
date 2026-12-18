@@ -982,8 +982,9 @@ print(posterior.summary_table())
 ### Example 5: Batch fitting
 
 ```python
+import jax
 from tengri import (
-    SEDModel, Parameters, Fitter, Observation, Photometry,
+    SEDModel, Parameters, Catalog, ForwardModel, Observation, Photometry,
     Uniform, Fixed, load_ssp_data,
 )
 
@@ -1006,8 +1007,12 @@ spec = Parameters(
 model = SEDModel(spec, ssp, observation=obs)
 
 # catalog_flux, catalog_noise: shape (n_galaxies, 5)
-fitter = Fitter(model, catalog_flux, catalog_noise)
-results = fitter.fit_batch(catalog_flux, catalog_noise)
+bands = ["sdss_u", "sdss_g", "sdss_r", "sdss_i", "sdss_z"]
+table = {b: catalog_flux[:, i] for i, b in enumerate(bands)}
+table |= {f"{b}_err": catalog_noise[:, i] for i, b in enumerate(bands)}
+
+cat = Catalog(ForwardModel.build(sed=model), table, flux_unit="cgs_fnu")
+results = cat.fit(key=jax.random.PRNGKey(0))  # CatalogPosterior: index or iterate per galaxy
 ```
 
 ### Example 6: Custom ground-based R=5000 spectrograph

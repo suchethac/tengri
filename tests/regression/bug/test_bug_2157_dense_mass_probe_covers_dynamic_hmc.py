@@ -1,11 +1,9 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""#2157: dense-mass step-size stability probe covers dynamic-HMC and fit_batch.
+"""#2157: dense-mass step-size stability probe covers dynamic-HMC.
 
 The post-adaptation stability probe (``_stabilize_dense_mass_step``) was
 initially wired into only the NUTS and HMC single-galaxy fresh-adaptation
-branches. These tests pin the two seams this fix adds: ``run_dynamic_hmc``
-and ``Fitter._fit_batch_vmap_mcmc`` (the shared window adaptation reached
-through ``fit_batch``).
+branches. These tests pin the seam this fix adds to ``run_dynamic_hmc``.
 
 Wiring notes the first draft got wrong, kept here so they stay wrong-proof:
 
@@ -13,13 +11,8 @@ Wiring notes the first draft got wrong, kept here so they stay wrong-proof:
   patched into the ``dynamic_hmc`` NAMESPACE — patching ``_shared`` leaves the
   already-imported name untouched and the recorder never fires (which is why
   the draft could only assert ``posterior is not None``).
-- ``fitter.py`` imports the probe INSIDE ``_fit_batch_vmap_mcmc``, so there
-  patching ``_shared`` is exactly right.
-- Both positive tests assert the recorder actually FIRED with the seam's own
+- The positive test asserts the recorder actually FIRED with the seam's own
   sampler name; a wiring test that passes with the recorder silent is theater.
-- The vmap seam is only reached through ``fit_batch`` with an MCMC method,
-  >=2 same-shape galaxies and a fixed-z photometry precompute; the recorder
-  assertion doubles as proof the batch actually took the vmap route.
 
 Taxonomy: regression_bug
 """
@@ -148,87 +141,6 @@ class TestDenseProbeWiringDynamicHMC:
         call_log = self._run(monkeypatch, dense=True)
         assert call_log == [{"sampler_name": "Dynamic HMC"}], (
             f"the dynamic-HMC seam must call the probe exactly once, got {call_log}"
-        )
-
-    def test_probe_silent_with_diagonal_mass(self, monkeypatch):
-        call_log = self._run(monkeypatch, dense=False)
-        assert call_log == [], f"diagonal mass must skip the probe, got {call_log}"
-
-
-class TestDenseProbeWiringFitBatchGHMC:
-    """GHMC is excluded from the batch probe even under a dense mass.
-
-    ``_stabilize_dense_mass_step`` drives an HMC/NUTS-shaped kernel; the GHMC
-    kernel takes an extra positional (delta), so probing it raises TypeError
-    mid-fit. The contract is a deliberate skip: the fit completes and the
-    probe never fires.
-    """
-
-    def test_probe_skipped_for_ghmc_dense(self, monkeypatch):
-        from tengri.inference.backends.mcmc import _shared
-        from tengri.inference.fitter import Fitter
-
-        model = _build_small_model()
-        flux, noise = _mock_flux_noise(model)
-
-        call_log = []
-        monkeypatch.setattr(_shared, "_stabilize_dense_mass_step", _make_recorder(call_log))
-
-        fitter = Fitter(model, data=jnp.asarray(flux), noise=jnp.asarray(noise))
-        batch = [
-            {"flux_obs": jnp.asarray(flux), "noise": jnp.asarray(noise)},
-            {"flux_obs": jnp.asarray(flux) * 1.1, "noise": jnp.asarray(noise)},
-        ]
-        posteriors = fitter.fit_batch(
-            batch,
-            method="mcmc_ghmc",
-            key=jax.random.PRNGKey(1),
-            verbose=False,
-            dense_mass_matrix=True,
-            **_FIT_KW,
-        )
-        assert len(posteriors) == 2
-        assert call_log == [], (
-            f"GHMC must not be probed (kernel signature mismatch), got {call_log}"
-        )
-
-
-class TestDenseProbeWiringFitBatch:
-    """The probe runs in fit_batch's shared vmap adaptation iff the mass is dense."""
-
-    def _run(self, monkeypatch, dense):
-        from tengri.inference.backends.mcmc import _shared
-        from tengri.inference.fitter import Fitter
-
-        model = _build_small_model()
-        flux, noise = _mock_flux_noise(model)
-
-        call_log = []
-        # _fit_batch_vmap_mcmc imports the probe inside the method, so the
-        # _shared attribute is resolved at call time — patching it there works.
-        monkeypatch.setattr(_shared, "_stabilize_dense_mass_step", _make_recorder(call_log))
-
-        fitter = Fitter(model, data=jnp.asarray(flux), noise=jnp.asarray(noise))
-        batch = [
-            {"flux_obs": jnp.asarray(flux), "noise": jnp.asarray(noise)},
-            {"flux_obs": jnp.asarray(flux) * 1.1, "noise": jnp.asarray(noise)},
-        ]
-        posteriors = fitter.fit_batch(
-            batch,
-            method="mcmc_hmc",
-            key=jax.random.PRNGKey(1),
-            verbose=False,
-            dense_mass_matrix=dense,
-            **_FIT_KW,
-        )
-        assert len(posteriors) == 2
-        return call_log
-
-    def test_probe_fires_with_dense_mass(self, monkeypatch):
-        call_log = self._run(monkeypatch, dense=True)
-        assert call_log == [{"sampler_name": "MCMC-HMC"}], (
-            "the fit_batch vmap seam must call the probe exactly once (shared "
-            f"adaptation, not per galaxy), got {call_log}"
         )
 
     def test_probe_silent_with_diagonal_mass(self, monkeypatch):
