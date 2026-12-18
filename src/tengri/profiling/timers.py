@@ -19,7 +19,8 @@ Synthesizer, in JAX.
 
 Examples
 --------
->>> from tengri.profiling import tic, toc, timers
+>>> from tengri.profiling import tic, toc
+>>> from tengri.profiling.timers import timers
 >>> tic("dust_attenuation")
 >>> result = two_component_dust(...)
 >>> toc("dust_attenuation", result)
@@ -237,7 +238,7 @@ class OperationTimers:
 
     Examples
     --------
-    >>> from tengri.profiling import timers
+    >>> from tengri.profiling.timers import timers
     >>> timers.reset()
     >>> # ... run some profiled code ...
     >>> for name, data in timers.items():
