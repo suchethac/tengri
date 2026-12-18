@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+import tests._data_skip
 from tests.integration.use_cases.cases import CASES
 from tests.integration.use_cases.run import (
     PULL_BAR,
@@ -31,9 +32,9 @@ def _record(name: str) -> dict:
 
 def _param(case, kind: str):
     issue = getattr(case, f"{kind}_xfail_issue")
-    if issue is None:
-        return pytest.param(case, id=f"{case.name}-{kind}")
-    marks = pytest.mark.xfail(strict=True, raises=AssertionError, reason=f"#{issue}")
+    marks = [getattr(tests._data_skip, name) for name in case.data_marks]
+    if issue is not None:
+        marks.append(pytest.mark.xfail(strict=True, raises=AssertionError, reason=f"#{issue}"))
     return pytest.param(case, id=f"{case.name}-{kind}", marks=marks)
 
 

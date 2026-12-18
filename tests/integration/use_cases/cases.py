@@ -75,6 +75,7 @@ class UseCase:
     ssp: str | None = None
     truth: dict[str, float] | None = None
     max_edge_fraction: float | None = None
+    data_marks: tuple[str, ...] = ()  # names of tests._data_skip marks this row needs
 
 
 CASES = (
@@ -159,6 +160,7 @@ CASES = (
         extra=("balmer_ratio",),
         baseline=Baseline(cpu_seconds=878.6, peak_rss_gb=7.93, map_iters=56),
         posterior_xfail_issue=3719,
+        data_marks=("requires_cloudy_grid",),
     ),
     UseCase(
         "metallicity_history",
