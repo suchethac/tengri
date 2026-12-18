@@ -1,6 +1,6 @@
 # ADR-0025: Molecular and PDR gas is its own component group
 
-**Status**: Proposed
+**Status**: Accepted (owner, 2026-12-18: "as recommended all")
 **Date**: 2026-12-18
 **Related**: #3996 (this ADR), #3994 (tracking), #3995, #3997, #4000, #4001, ADR-0006 (component ordering), ADR-0018 §8a (radio sub-blocks), ADR-0024 (nebular backends)
 
@@ -18,7 +18,7 @@ dust continuum would count that energy twice.
 1. **Own group.** A top-level group `molecular`, with parameter prefix `mol_`. Names accepted by the
    owner, 2026-12-17.
 
-2. **Sub-blocks from the first release.** Each tracer is a sub-block with its own `type`:
+2. **Sub-blocks from the first release** (owner, 2026-12-18). Each tracer is a sub-block with its own `type`:
 
    ```python
    molecular={'h2': {'type': 'powerlaw', 'all_params': FREE}}
@@ -41,7 +41,8 @@ dust continuum would count that energy twice.
    only, because shock light is added before dust.
 
 4. **Own extinction.** The lines pass through the component's own screen (#4001). The stellar dust
-   screen never touches them.
+   screen never touches them. The silicate optical depth at 9.7 um is a free parameter by default, with
+   an optional tie to the dust component through A(9.7) = 0.0841 A(V) (owner, 2026-12-18).
 
 5. **Lines only.** No molecular or PDR model adds a dust continuum.
 
@@ -90,7 +91,7 @@ line ratios give its size:
 | the same, warm dust | [C II] 158 + [O I] 63 | 0.22% + 0.07% |
 
 So the error is typically 0.3 to 0.6%, and about 1% at the high end. Part of the [C II] comes from ionized
-gas, so for that line these are upper limits. The error is accepted and documented. `L_ir` is not
+gas, so for that line these are upper limits. The error is accepted and documented (owner, 2026-12-18). `L_ir` is not
 corrected, because the correction would tie the dust luminosity to an uncertain line model.
 
 ## Alternatives considered
