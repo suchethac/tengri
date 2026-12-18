@@ -36,7 +36,6 @@ from tengri.utils.physics_constants import (
     H_PLANCK as _H_PLANCK,
     KEV_TO_ERG as _KEV_TO_ERG,
     KEV_TO_HZ as _KEV_TO_HZ,
-    L_SUN as _L_SUN,
     Z_SUN as _Z_SUN,
 )
 from tengri.utils.scale import (
@@ -2109,63 +2108,6 @@ def xray_total(
 
 
 # ── Lopez+2024 IRX-based X-ray (for low-luminosity AGN) ─────────
-
-
-def xray_bolometric_correction_duras(l_bol_erg: float) -> float:
-    r"""X-ray bolometric correction k_X (Duras et al. 2020, Eq. 2).
-
-    Returns the bolometric correction k_X = L_bol / L_X(2-10 keV) of the
-    general (type 1 + type 2) relation, Eq. 2 of Duras et al. (2020).
-
-    Parameters
-    ----------
-    l_bol_erg : float
-        AGN bolometric luminosity. [erg/s]
-
-    Returns
-    -------
-    float
-        Bolometric correction factor k_X = L_bol / L_X. [dimensionless]
-
-    Notes
-    -----
-    **JIT-compatible**: yes, uses ``jnp`` primitives. Differentiable in float32:
-    the power is applied to the clamped argument, so the unselected branch is
-    never a NaN.
-
-    The fit, Eq. 2 of Duras et al. (2020) with the "General" row of their Table 1,
-    is written in the solar-luminosity log:
-
-    .. math::
-
-        k_X(L_{\rm bol}) = a \left[1 + \left(
-            \frac{\log_{10}(L_{\rm bol}/L_\odot)}{b}\right)^c\right]
-
-    with a = 10.96 +/- 0.06, b = 11.93 +/- 0.01, c = 17.79 +/- 0.10 and an
-    intrinsic spread of 0.27 dex. Here L_bol is in erg/s and L_odot = 3.828e33 erg/s
-    (``utils.physics_constants.L_SUN``).
-
-    **Approximation (clamp).** The argument is clamped at
-    log10(L_bol/L_odot) = 7.5, the lower edge of the calibrated range. The paper
-    reports a constant correction for 7.5 < log10(L_bol/L_odot) < 11, so the
-    clamp is the paper's own plateau extended flat below 7.5. Without it the base
-    is negative for L_bol < L_odot and the power c = 17.79 is undefined. Validity:
-    the fit is calibrated over 7.5 <~ log10(L_bol/L_odot) <~ 14 (the paper's sample;
-    it rises by about an order of magnitude toward log10 ~ 14.5). Below 7.5 the
-    clamp value is an extrapolation, not a measurement; above the sample the fit
-    is an extrapolation of Eq. 2.
-
-    References
-    ----------
-    .. [1] K. Duras et al., "Universal bolometric corrections for active
-       galactic nuclei over seven luminosity decades," A&A, 636, A73 (2020).
-       arXiv:2001.09984. https://doi.org/10.1051/0004-6361/201936817
-    """
-    a, b, c = 10.96, 11.93, 17.79
-    log_lsun_min = 7.5
-    log_l_lsun = jnp.log10(jnp.maximum(l_bol_erg, representable_floor(1e-100)) / _L_SUN)
-    log_l_clamped = jnp.maximum(log_l_lsun, log_lsun_min)
-    return a * (1.0 + (log_l_clamped / b) ** c)
 
 
 def xray_agn_corona_lopez24(
