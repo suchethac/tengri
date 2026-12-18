@@ -100,6 +100,8 @@ from reproduction.agnfitter._drivers.helpers import (
     val_at,
 )
 
+from tengri.components.agn.blocks.runner import RecipeWarning
+
 import tengri
 from tengri import DEFAULT, Fixed, SEDModel, builders, load_ssp_data
 
@@ -111,6 +113,13 @@ except NameError:
 
 warnings.filterwarnings("ignore")
 warnings.filterwarnings("default", module=r"tengri(\.|$)")
+# AGNfitter keeps each AGN piece on its own luminosity scale: the energy-balance check
+# does not apply to this comparison, so its message is silenced.
+warnings.filterwarnings(
+    "ignore",
+    message="Composable AGN: the energy ledger does not close",
+    category=RecipeWarning,
+)
 tengri.plot.setup_style()
 
 # ``_figs/`` and the data sit next to this file (the working directory when run from a kernel).
