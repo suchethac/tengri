@@ -157,7 +157,9 @@ CASES = (
         0.1,
         overrides={"neb": {"type": "cloudy", "logZ_gas": FREE, "logU": FREE}},
         extra=("balmer_ratio",),
-        baseline=Baseline(cpu_seconds=878.6, peak_rss_gb=7.93, map_iters=56),
+        # CPU re-measured on the corrected CLOUDY grid (#3368): 2860 s on a GitHub runner, the
+        # slow tier of scheduled run 50275736275; RSS and iterations stay within their old bars.
+        baseline=Baseline(cpu_seconds=2860.0, peak_rss_gb=7.93, map_iters=56),
         posterior_xfail_issue=3719,
     ),
     UseCase(
