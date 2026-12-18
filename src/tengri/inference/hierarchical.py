@@ -839,8 +839,6 @@ class PopulationFitter:
         from tengri.inference._backend_registry import refuse_if_broken
 
         refuse_if_broken(method, allow_unvalidated=allow_unvalidated)
-        if method not in flat_method_map():
-            self._refuse_flat_only_channels(method)
 
         # 6 canonical VI methods for PopulationFitter (no CFM in this table):
         #   vi_nonlinear / vi_nonlinear_fast → _run_geovi (standard NIFTy optimize_kl)
@@ -860,6 +858,13 @@ class PopulationFitter:
             "native_vi_nonlinear": ("native_vi_nonlinear", None),
             "mcmc_raytrace": ("raytrace", None),
         }
+
+        # Kwargs first: an unknown name is the caller's error and must be reported as
+        # such, before anything reads instance state (#3702).
+        if method in _method_map:
+            self._refuse_unknown_kwargs(method, _method_map[method][0], kwargs)
+        if method not in flat_method_map():
+            self._refuse_flat_only_channels(method)
 
         if method not in _method_map:
             if method == "evi_nifty":
@@ -882,7 +887,6 @@ class PopulationFitter:
             raise ValueError(self._unknown_method_message(method, _method_map))
 
         cfm_method, sample_mode = _method_map[method]
-        self._refuse_unknown_kwargs(method, cfm_method, kwargs)
         if cfm_method == "geovi":
             extra = {"sample_mode": sample_mode} if sample_mode is not None else {}
             return self._run_geovi(key=key, **extra, **kwargs)
