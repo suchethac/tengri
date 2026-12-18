@@ -208,6 +208,23 @@ the forward model, and listed oldest first within each group.
   software paper, Roper et al. (2026),
   [doi:10.21105/joss.09436](https://doi.org/10.21105/joss.09436).
 
+### Molecular hydrogen
+
+- H2-H2 collision rates. Wan et al. (2018),
+  [doi:10.3847/1538-4357/aaccf8](https://doi.org/10.3847/1538-4357/aaccf8); or
+  Flower & Roueff (1998),
+  [doi:10.1088/0953-4075/31/13/012](https://doi.org/10.1088/0953-4075/31/13/012), and
+  Flower & Roueff (1999),
+  [doi:10.1088/0953-4075/32/14/310](https://doi.org/10.1088/0953-4075/32/14/310).
+- H2-He collision rates. Flower et al. (1998),
+  [doi:10.1088/0953-4075/31/5/017](https://doi.org/10.1088/0953-4075/31/5/017).
+- H2-H collision rates. Lique (2015),
+  [doi:10.1093/mnras/stv1683](https://doi.org/10.1093/mnras/stv1683).
+- H2 level energies. Dabrowski (1984),
+  [doi:10.1139/p84-210](https://doi.org/10.1139/p84-210).
+- H2 Einstein A values. Wolniewicz et al. (1998),
+  [doi:10.1086/313091](https://doi.org/10.1086/313091).
+
 ### Dust attenuation
 
 - Milky-Way extinction curve (CCM). Cardelli et al. (1989),

@@ -2147,6 +2147,31 @@ jobs:
         with:
           path: data/ssp_mist_c3k_hr_chabrier_noNE.h5
           key: ssp-mist_c3k_hr_noNE-v1
+      # The MIST CLOUDY grid the `nebular_lines` use case reads (#4013). It is not hosted:
+      # it is built from FSPS's own tables at the v4.0 release, the first whose line
+      # tables carry the correct metallicity and age labels (fsps#84, tengri#3368).
+      # Same cache policy as the SSP grids above.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cloudy_cache
+        with:
+          path: data/cloudy_grid_mist.h5
+          key: cloudy-grid-mist-fsps-v4.0-v1
+      - name: Build the MIST CLOUDY grid from FSPS v4.0 (cache miss only)
+        id: cloudy_build
+        if: steps.cloudy_cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/fsps_nebular"
+          for ext in lines cont; do
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/fsps_nebular/ZAU_ND_mist.$ext" \
+              "https://raw.githubusercontent.com/cconroy20/fsps/05b5e550ddd7ffb1e71102b75cfbfdf057c211fd/nebular/ZAU_ND_mist.$ext"
+          done
+          python scripts/convert_fsps_cloudy_grid.py --input-dir "$RUNNER_TEMP/fsps_nebular" \
+            --output-dir data --isoc mist
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.cloudy_build.outcome == 'success' && github.ref == 'refs/heads/main'
+        with:
+          path: data/cloudy_grid_mist.h5
+          key: cloudy-grid-mist-fsps-v4.0-v1
       # Persist the JAX/XLA compilation cache across slow-tier runs.
       # `import tengri` auto-enables the on-disk cache
       # (~/.cache/tengri_jax_cache), but ephemeral runners start cold, so
