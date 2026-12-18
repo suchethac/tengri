@@ -1490,7 +1490,7 @@ from tengri.xray import alpha_ox_from_l2500
 l2500 = np.geomspace(1e28, 1e32, 200)
 aox_ref = np.array([A.alpha_ox(float(x)) for x in l2500])
 fig, (ax, axr) = plt.subplots(2, 1, figsize=(8, 5.5), sharex=True, gridspec_kw={"height_ratios": [3, 1]})
-for rel, c in [("just2007", "C1"), ("lusso_risaliti_2016", "C2"), ("lusso_risaliti_2017", "C3")]:
+for rel, c in [("just2007", "C1"), ("lusso_risaliti_2016", "C2")]:
     aox = np.array([float(alpha_ox_from_l2500(x, relation=rel)) for x in l2500])
     ax.plot(np.log10(l2500), aox, c, lw=1.6, label=f"tengri  {rel}")
     if rel == "just2007":
