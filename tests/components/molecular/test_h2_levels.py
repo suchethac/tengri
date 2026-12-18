@@ -111,6 +111,59 @@ def test_bad_input_is_refused():
             load_h2_levels([500.0, temperature])
 
 
+@pytest.mark.contract
+@pytest.mark.parametrize("temperature", [-100.0, 0.0, float("nan"), float("inf")])
+def test_non_physical_temperature_is_refused(temperature):
+    """A temperature that is not finite and positive raises, instead of NaN level data."""
+    with pytest.raises(ConfigError, match="finite and positive"):
+        load_h2_levels([500.0, temperature])
+
+
+def _level_file_copy(tmp_path, monkeypatch, edit):
+    """Point the loader at a copy of the level file after ``edit(h5_file)``."""
+    import shutil
+
+    from tengri.components.molecular import h2_levels as module
+
+    source = files("tengri.data.h2_levels") / "h2_levels.h5"
+    target = tmp_path / "h2_levels.h5"
+    shutil.copyfile(str(source), target)
+    with h5py.File(target, "r+") as f:
+        edit(f)
+    monkeypatch.setattr(module, "files", lambda package: tmp_path)
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize("bad", [float("nan"), -1e-12])
+def test_a_non_finite_or_negative_rate_is_refused(tmp_path, monkeypatch, bad):
+    def edit(f):
+        k = f["k_H"][()]
+        k[3, 5, 3] = bad  # J = 5 -> 3 at grid node 3
+        f["k_H"][...] = k
+
+    _level_file_copy(tmp_path, monkeypatch, edit)
+    with pytest.raises(ConfigError, match="k_H"):
+        load_h2_levels([500.0])
+
+
+@pytest.mark.contract
+def test_a_rate_zero_at_any_grid_node_is_closed_at_every_temperature(tmp_path, monkeypatch):
+    """A transition missing from one grid node is not splined through zero."""
+    shipped = load_h2_levels([500.0, 1500.0])
+    k_h = np.asarray(shipped.k_h)
+    ladder, upper, lower = 1, 2, 1  # ortho ladder: J = 5 is level 2, J = 3 is level 1
+    assert np.all(k_h[ladder, :, upper, lower] > 0.0)
+
+    def edit(f):
+        k = f["k_H"][()]
+        k[len(k) // 2, 5, 3] = 0.0  # zero at a middle node only, not at node 0
+        f["k_H"][...] = k
+
+    _level_file_copy(tmp_path, monkeypatch, edit)
+    edited = load_h2_levels([500.0, 1500.0])
+    assert np.all(np.asarray(edited.k_h)[ladder, :, upper, lower] == 0.0)
+
+
 @pytest.mark.limit
 @pytest.mark.parametrize("rates", H2_RATE_SETS)
 def test_lte_at_high_density(rates):
