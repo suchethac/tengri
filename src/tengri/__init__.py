@@ -267,15 +267,40 @@ def gc() -> None:
 
 from tengri.utils.jax_cache import (
     cache_size_bytes,
-    clear_cache,
+    clear_cache as _jax_clear_cache,
     enable_persistent_cache,
     is_cache_enabled,
 )
+from tengri.utils.precomp_cache import clear_precomp_cache, enable_precomp_cache
 
 try:
     enable_persistent_cache()
 except Exception as _cache_err:  # never break import
     _logging.getLogger(__name__).warning("Failed to enable persistent JAX cache: %s", _cache_err)
+
+try:
+    enable_precomp_cache()
+except (OSError, ValueError) as _precomp_err:  # an unwritable dir or a bad cap: warn
+    _logging.getLogger(__name__).warning("Failed to trim precompute cache: %s", _precomp_err)
+
+
+def clear_cache() -> int:
+    """Remove all entries from both persistent caches.
+
+    The JAX compiled-kernel cache (``~/.cache/tengri_jax_cache``) and the
+    precompute cache (``~/.cache/tengri_precomp``). The directories themselves
+    are preserved (the caches stay enabled). Use after ``pip install -U jax``
+    to evict stale-key artifacts, or periodically for general housekeeping.
+
+    Returns
+    -------
+    int
+        Total bytes reclaimed across both caches.
+    """
+    freed = _jax_clear_cache()
+    freed += clear_precomp_cache()
+    return freed
+
 
 # Test/dev escape hatch: disable JIT globally so each test pays trace-only cost
 # instead of full compile cost. Useful when running large pytest suites where
@@ -695,8 +720,9 @@ from tengri.registry import (
 # Cache / JIT machinery (gc, lean, persistent, clear_shared_caches,
 # cache_size_bytes, enable_persistent_cache, is_cache_enabled) is
 # intentionally NOT advertised. The one entry point at the top level is
-# ``tengri.clear_cache()``; the rest live in ``tengri.utils.jax_cache``
-# and ``tengri.inference.jit_engine`` for callers who need them.
+# ``tengri.clear_cache()``; the rest live in ``tengri.utils.jax_cache``,
+# ``tengri.utils.precomp_cache`` and ``tengri.inference.jit_engine`` for
+# callers who need them.
 # RUF022 (alphabetical __all__) is disabled on purpose: the list is grouped into
 # the tiers documented in the module docstring, and sorting it would destroy the
 # map. tests/contract/test_public_api_tiers.py enforces that the tiers partition

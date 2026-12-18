@@ -1,0 +1,2 @@
+Fixed
+- **The precompute cache (`~/.cache/tengri_precomp`) now has a size cap mirroring the JAX compile cache.** `import tengri` trims it once, non-blocking and LRU down to 80 % of `TENGRI_PRECOMP_CACHE_MAX_GB` (default 8 GiB, matching `TENGRI_JAX_CACHE_MAX_GB`); `0` is unbounded. The trim skips when another process holds the non-blocking trim lock, and `tengri.clear_cache()` clears both caches and reports the bytes reclaimed from each. Configure the location with `TENGRI_PRECOMP_CACHE_DIR` and disable with `TENGRI_DISABLE_PRECOMP_CACHE` as before. (#3485)

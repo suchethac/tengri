@@ -169,10 +169,9 @@ def cache_dir() -> Path | None:
     the photometry z-table, so one pair of knobs governs both halves of the
     build-time precompute.
     """
-    if os.environ.get("TENGRI_DISABLE_PRECOMP_CACHE"):
-        return None
-    custom = os.environ.get("TENGRI_PRECOMP_CACHE_DIR")
-    return Path(custom) if custom else Path.home() / ".cache" / "tengri_precomp"
+    from tengri.utils.precomp_cache import cache_dir as _shared_cache_dir
+
+    return _shared_cache_dir()
 
 
 def cache_key(waves_rest, z_grid, igm_model, *, igm_patchy=False, use_dla=False) -> str:

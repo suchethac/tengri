@@ -761,13 +761,9 @@ def _ztable_cache_dir():
     ``TENGRI_PRECOMP_CACHE_DIR`` overrides the location
     (default ``~/.cache/tengri_precomp``).
     """
-    import os
-    from pathlib import Path
+    from tengri.utils.precomp_cache import cache_dir as _shared_cache_dir
 
-    if os.environ.get("TENGRI_DISABLE_PRECOMP_CACHE"):
-        return None
-    custom = os.environ.get("TENGRI_PRECOMP_CACHE_DIR")
-    return Path(custom) if custom else Path.home() / ".cache" / "tengri_precomp"
+    return _shared_cache_dir()
 
 
 def _ztable_cache_key(ssp_data, bands, z_grid, apply_igm, taylor_correction) -> str:
