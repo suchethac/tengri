@@ -76,7 +76,8 @@ def load_h2_levels(temperature, rates: str = "wan2018") -> H2Levels:
     ParameterError
         If ``rates`` is not in :data:`H2_RATE_SETS`.
     ConfigError
-        If a temperature is outside the range of the rates.
+        If a temperature is not finite and positive, or is outside the range of the
+        rates, or if the level file holds a non-finite or negative rate.
 
     Notes
     -----
@@ -114,7 +115,12 @@ def load_h2_levels(temperature, rates: str = "wan2018") -> H2Levels:
         raise ParameterError(
             f"Unknown H2-H2 rate set {rates!r}. Available: {', '.join(H2_RATE_SETS)}."
         )
-    log_t = np.log10(np.atleast_1d(np.asarray(temperature, dtype=float)))
+    temperature = np.atleast_1d(np.asarray(temperature, dtype=float))
+    if not np.all(np.isfinite(temperature) & (temperature > 0.0)):
+        raise ConfigError(
+            f"H2 level temperatures must be finite and positive [K]; got {temperature.tolist()}."
+        )
+    log_t = np.log10(temperature)
     with as_file(files(_PACKAGE) / "h2_levels.h5") as path, h5py.File(path) as f:
         grid = f["log_T"][()]
         names = ("E_K", "g", "A", f"k_H2/{rates}", "k_He", "k_H")
@@ -125,15 +131,22 @@ def load_h2_levels(temperature, rates: str = "wan2018") -> H2Levels:
             f"the collision rates cover {10 ** grid[0]:.0f} to {10 ** grid[-1]:.0f} K."
         )
 
-    def at_temperature(k):
+    def at_temperature(name, k):
         ladder = k[:, _LADDERS[:, :, None], _LADDERS[:, None, :]]  # (n_grid, 2, 8, 8)
+        if not np.all(np.isfinite(ladder) & (ladder >= 0.0)):
+            raise ConfigError(f"The H2 level file holds a non-finite or negative rate in {name}.")
+        # A transition is open only if its rate is positive at every grid node; the
+        # spline in log k cannot pass through zero.
+        present = (ladder > 0).all(axis=0)
         log_k = np.log(np.where(ladder > 0, ladder, 1.0))
         values = np.exp(CubicSpline(grid, log_k)(log_t))
-        return jnp.asarray(np.where(ladder[0] > 0, values, 0.0).swapaxes(0, 1))
+        return jnp.asarray(np.where(present, values, 0.0).swapaxes(0, 1))
 
     ln_lte = np.log(weight[_LADDERS])[:, None] - energy[_LADDERS][:, None] / 10 ** log_t[:, None]
     return H2Levels(
-        jnp.asarray(ln_lte), jnp.asarray(decay[_LADDERS]), *(at_temperature(k) for k in tables)
+        jnp.asarray(ln_lte),
+        jnp.asarray(decay[_LADDERS]),
+        *(at_temperature(name, k) for name, k in zip(names[3:], tables, strict=True)),
     )
 
 
