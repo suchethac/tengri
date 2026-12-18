@@ -140,7 +140,7 @@ def _build_grid_corona(
 ) -> PreintegratedGrid:
     gamma_grid = np.asarray(gamma_grid, dtype=np.float64)
     alpha_ox_grid = np.asarray(alpha_ox_grid, dtype=np.float64)
-    # Convert reference L_bol → L_2500_30deg via Hopkins+2007 BC_2500.
+    # Convert reference L_bol → L_2500_30deg via BC_2500 = 5.15 (Shen+2008 3000 Å, at 2500 Å).
     # The runtime parameter xray_delta_alpha_ox is a delta offset to the Just+2007
     # empirical prior at this L_2500. The grid axis is now indexed by delta
     # values (not absolute), so the grid lookup directly uses xray_delta_alpha_ox
