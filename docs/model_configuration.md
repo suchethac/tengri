@@ -512,20 +512,20 @@ shock={'type': 'mappings', 'norm': 'lhalpha', 'lhalpha': 10**42}  # erg/s
 **Structural keys:**
 - `'type'`: IGM model: `'inoue'` (Inoue+2014, default), `'madau'` (Madau+1995), `'meiksin06'` (Meiksin 2006), `'none'` (off).
 - `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Exact synonym: `'other_params'` (reads best written last, after explicit per-param entries). Not `'*'` (retired).
-- `'patchy'`: Picket-fence vs smooth IGM: bool, model-dependent default.
+- `'patchy'`: Patchy reionization: bool, default `False`. Adds the damping wing and Gunn-Peterson absorption of a partly neutral IGM outside an ionized bubble on top of the Inoue+2014 mean IGM, with parameters `x_HI` (volume-averaged neutral fraction) and `bubble_mpc` (bubble radius [proper Mpc]). At `x_HI = 0` it equals the mean IGM.
 - `'dla'`: Damped Lyman alpha: omit for no DLA, or provide `{'type': ...}` for DLA models (e.g., `{'type': 'dla_lookback'}` to evolve DLA properties with redshift).
 
 **Minimal example:**
 ```python
 igm={'type': 'inoue'}  # Smooth IGM
-igm={'type': 'inoue', 'patchy': True}  # Picket-fence
+igm={'type': 'inoue', 'patchy': True, 'x_HI': Uniform(0, 1)}  # Patchy reionization
 igm={'type': 'inoue', 'dla': {'type': 'dla_lookback'}}  # With evolving DLA
 ```
 
 **Gotchas:**
 - IGM is applied **only to observed-frame wavelengths** (after redshifting). It affects photometry and spectroscopy, not rest-frame predictions.
 - IGM models are applied to **observer-frame** wavelengths, so redshift must be specified for IGM to have an effect.
-- `'patchy'` has minimal effect on Inoue (mostly Rayleigh scattering); larger on Madau.
+- `'patchy'` matters only where the IGM is partly neutral (reionization, z above about 5.5); it builds on Inoue+2014 whatever `'type'` names.
 
 
 ### Radio emission: `radio`

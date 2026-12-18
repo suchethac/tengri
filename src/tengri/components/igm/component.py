@@ -39,7 +39,11 @@ from tengri.components.igm._params import (
     DEFAULT_IGM_X_HI,
     PARAMS as _IGM_PARAMS,
 )
-from tengri.components.igm.igm import igm_absorption
+from tengri.components.igm.igm import (
+    igm_absorption,
+    igm_mean_transmission,
+    igm_parametric_factor,
+)
 from tengri.components.template_threading import TemplateThreading
 from tengri.protocols.component import (
     DerivedKey,
@@ -282,9 +286,11 @@ class IGMSEDComponent(TemplateThreading):
         **JIT-compatible**: build-time only; call outside any trace.
 
         **Not precomputable** when ``igm_patchy`` or ``use_dla`` is set: both
-        read free parameters (``igm_x_HI``, ``dla_log_n_hi``, …), so
-        :math:`T` is no longer a function of redshift alone. Those configs
-        keep the exact full-grid path.
+        read free parameters (``igm_x_HI``, ``dla_log_n_hi``, …), so the full
+        :math:`T` is no longer a function of redshift alone. Those configs still
+        get the build-time fold of the mean transmission at the sub-band nodes
+        (:meth:`subband_node_transmission`); the parametric factor is multiplied
+        in per call by :meth:`_fold_transmission_into_subbands`.
         """
         import numpy as np
 
@@ -458,7 +464,7 @@ class IGMSEDComponent(TemplateThreading):
         Notes
         -----
         **JIT-compatible**: build-time only. Patchy reionization and DLAs read
-        free parameters, so the factor is not a function of redshift alone;
+        free parameters, so the full factor is not a function of redshift alone;
         those keep the full-grid curve, averaged over the cells per draw.
         """
         import numpy as np
@@ -550,24 +556,24 @@ class IGMSEDComponent(TemplateThreading):
         Returns
         -------
         ndarray or None
-            :math:`T` at each node, dimensionless, same shape as
-            ``subband_waves_rest``. ``None`` when the transmission is not a
-            function of :math:`(\lambda, z)` alone and so cannot be tabulated.
+            The mean-IGM transmission :math:`T_{\rm mean}` at each node,
+            dimensionless, same shape as ``subband_waves_rest``. ``None`` when the
+            nodes or the redshifts are missing or their shapes disagree.
 
         Notes
         -----
         **JIT-compatible**: build-time only; call outside any trace.
 
-        **Not precomputable** when ``igm_patchy`` or ``use_dla`` is set: both read
-        free parameters (``igm_x_HI``, ``igm_bubble_mpc``, ``dla_log_n_hi``, …),
-        so :math:`T` moves with the sampler and freezing it here would silently
-        pin a live transmission. Those configs return ``None`` and keep the exact
-        full-grid path: the gate fails **safe**.
+        Only the part of :math:`T` that is a function of :math:`(\lambda, z)`
+        alone is tabulated (:func:`~tengri.components.igm.igm.igm_mean_transmission`).
+        Patchy reionization and DLAs read free parameters (``igm_x_HI``,
+        ``igm_bubble_mpc``, ``dla_log_n_hi``, …); their factor
+        (:func:`~tengri.components.igm.igm.igm_parametric_factor`) is multiplied
+        in at every call by :meth:`_fold_transmission_into_subbands`, so a live
+        transmission is never frozen here.
         """
         import numpy as np
 
-        if self.config.igm_patchy or self.config.use_dla:
-            return None
         if subband_waves_rest is None or z_grid is None:
             return None
 
@@ -577,12 +583,11 @@ class IGMSEDComponent(TemplateThreading):
         if zs.shape[0] == 1 and waves.ndim == 4:
             # Fixed redshift: one constant, no z axis.
             z = float(zs[0])
-            trans = igm_absorption(
+            trans = igm_mean_transmission(
                 jnp.asarray(waves.reshape(-1) * (1.0 + z)),
                 z,
-                igm_patchy=False,
+                igm_patchy=self.config.igm_patchy,
                 igm_model=self.config.igm_model,
-                use_dla=False,
             )
             return jnp.asarray(trans).reshape(waves.shape)
 
@@ -614,16 +619,16 @@ class IGMSEDComponent(TemplateThreading):
             return jnp.asarray(cached)
 
         igm_model = self.config.igm_model
+        igm_patchy = self.config.igm_patchy
 
         def _node_row(nodes, z):
             # Per-redshift slice of the z-table: `nodes` is one (n_met, n_age,
             # n_filters, n_subbands) block, `z` its redshift.
-            trans = igm_absorption(
+            trans = igm_mean_transmission(
                 nodes.reshape(-1) * (1.0 + z),
                 z,
-                igm_patchy=False,
+                igm_patchy=igm_patchy,
                 igm_model=igm_model,
-                use_dla=False,
             )
             return trans.reshape(nodes.shape)
 
@@ -730,49 +735,56 @@ class IGMSEDComponent(TemplateThreading):
         return state.with_(sed_observed=state.sed_observed * T, derived=derived)
 
     def _fold_transmission_into_subbands(self, derived, params, z):
-        r"""Fold :math:`T` at the photometry sub-band nodes at runtime (#1149).
+        r"""Fold the parameter-dependent IGM factor at the photometry sub-band nodes (#1149).
 
         The WavePrecomp photometry path integrates the stellar continuum as a
         K-point sub-band quadrature (#1122) and consumes
         ``stellar_phot_lnu_per_age_subband_igm_precomp``: the same tensor with
-        :math:`T` folded in at each node; so the projection captures
+        :math:`T` folded in at each node, so the projection captures
         :math:`\langle S T \rangle` rather than :math:`\langle S \rangle
-        \langle T \rangle`. For a mean-IGM model that tensor is a build-time
-        constant (``tengri.forward.sed_model._fold_igm_into_subbands``,
-        #1135). Patchy reionization and DLAs read free parameters, so it is not,
-        and the tensor is absent: leaving the projector to band-average
-        :math:`\langle T \rangle` over the whole flux. Across a Lyman-break band
-        at :math:`z = 7` that covariance gap reached +281 %.
+        \langle T \rangle`. The mean-IGM part of :math:`T` is folded at build
+        time on the metallicity axis, before the SSP grid is contracted
+        (``tengri.forward.sed_model._fold_igm_into_subbands``), which is exact.
 
-        Here :math:`T` is evaluated at the published nodes on **every call** and
-        folded onto the stellar sub-band tensor, so the parametric IGM gets the
-        same quadrature the mean IGM does. The nodes and the sub-band flux are
-        small ``(n_age, n_filter, n_subbands)`` tensors, so this does not pin the
-        dense SED grid the way the ``igm_transmission`` fallback does.
+        Patchy reionization and DLAs multiply that mean part by a factor that
+        reads free parameters (:func:`~tengri.components.igm.igm.igm_parametric_factor`).
+        Here that factor is evaluated at the published, metallicity-contracted
+        nodes on **every call** and multiplied into the folded tensor. The
+        factor is smooth across a band (a damping wing, a Gunn-Peterson step at
+        Lyman-alpha, a Voigt absorber), so the contracted node carries it well;
+        the jagged Lyman-forest transmission stays on the exact pre-contraction
+        fold. At ``igm_x_HI = 0`` with no DLA the factor is exactly 1 and the
+        photometry equals the mean IGM's.
 
-        No-op unless the mean-IGM fold is *absent* (``igm_patchy`` / ``use_dla``)
-        and the stellar sub-band tensors were published (WavePrecomp): the exact
-        path and every mean-IGM model are untouched.
+        When no build-time fold exists (the stellar state published sub-band
+        tensors without one), the whole :math:`T` is folded at the contracted
+        nodes instead.
+
+        No-op for a mean-IGM model with its build-time fold, and on the exact
+        path, which publishes no sub-band tensors.
 
         Notes
         -----
-        The node is metallicity-*contracted* (the flux-weighted centroid across
-        the SSP metallicity grid), so folding here carries the ~1 % met-node
-        residual #1135 avoids by folding before the contraction: negligible next
-        to the +281 % it removes.
-
         **JIT-compatible**: yes, pure array ops on published derived tensors.
         """
-        if derived.get("stellar_phot_lnu_per_age_subband_igm_precomp") is not None:
-            return derived  # mean-IGM build-time fold already present (#1135)
-        sub_per_age = derived.get("stellar_phot_lnu_per_age_subband_precomp")
+        parametric = self.config.igm_patchy or self.config.use_dla
+        folded = derived.get("stellar_phot_lnu_per_age_subband_igm_precomp")
+        if folded is not None and not parametric:
+            return derived  # the build-time fold is the whole transmission
         node_waves = derived.get("stellar_subband_waves_rest_precomp")
-        if sub_per_age is None or node_waves is None:
+        if node_waves is None:
             return derived  # exact path publishes no sub-band tensors
-
-        t_nodes = igm_absorption_for_component(
-            self, params, node_waves.reshape(-1) * (1.0 + z), z
-        ).reshape(node_waves.shape)
+        wave_obs = node_waves.reshape(-1) * (1.0 + z)
+        if folded is not None:
+            factor = igm_parametric_factor(wave_obs, z, **_igm_kwargs(self, params))
+            return derived.with_(
+                stellar_phot_lnu_per_age_subband_igm_precomp=folded
+                * factor.reshape(node_waves.shape)
+            )
+        sub_per_age = derived.get("stellar_phot_lnu_per_age_subband_precomp")
+        if sub_per_age is None:
+            return derived
+        t_nodes = igm_absorption_for_component(self, params, wave_obs, z).reshape(node_waves.shape)
         return derived.with_(stellar_phot_lnu_per_age_subband_igm_precomp=sub_per_age * t_nodes)
 
 
@@ -814,20 +826,22 @@ def igm_absorption_for_component(
     -----
     **JIT-compatible**: yes -- identical contract to :func:`igm_absorption`.
     """
-    dla_z = params.get("dla_z", DEFAULT_DLA_Z)
-    return igm_absorption(
-        wave_obs,
-        z,
-        igm_x_HI=params.get("igm_x_HI", DEFAULT_IGM_X_HI),
-        igm_bubble_mpc=params.get("igm_bubble_mpc", DEFAULT_IGM_BUBBLE_MPC),
-        igm_patchy=component.config.igm_patchy,
-        igm_model=component.config.igm_model,
-        use_dla=component.config.use_dla,
-        dla_z=dla_z,
-        dla_log_n_hi=params.get("dla_log_n_hi", DEFAULT_DLA_LOG_N_HI),
-        dla_temp=params.get("dla_temp", DEFAULT_DLA_TEMP),
-        dla_b_turb=params.get("dla_b_turb", DEFAULT_DLA_B_TURB),
-    )
+    return igm_absorption(wave_obs, z, **_igm_kwargs(component, params))
+
+
+def _igm_kwargs(component: IGMSEDComponent, params: Mapping[str, jnp.ndarray]) -> dict:
+    """The structural flags and absorber parameters :func:`igm_absorption` takes."""
+    return {
+        "igm_x_HI": params.get("igm_x_HI", DEFAULT_IGM_X_HI),
+        "igm_bubble_mpc": params.get("igm_bubble_mpc", DEFAULT_IGM_BUBBLE_MPC),
+        "igm_patchy": component.config.igm_patchy,
+        "igm_model": component.config.igm_model,
+        "use_dla": component.config.use_dla,
+        "dla_z": params.get("dla_z", DEFAULT_DLA_Z),
+        "dla_log_n_hi": params.get("dla_log_n_hi", DEFAULT_DLA_LOG_N_HI),
+        "dla_temp": params.get("dla_temp", DEFAULT_DLA_TEMP),
+        "dla_b_turb": params.get("dla_b_turb", DEFAULT_DLA_B_TURB),
+    }
 
 
 # Register in the unified component dispatch table so build_components resolves

@@ -63,6 +63,8 @@ WING_BAND = "jwst_f115w"
 #: was first hit; at z=7 they sit deep in the Lyman forest.
 REPRO_BANDS = ["galex_fuv", "des_g"]
 BANDS = [*REPRO_BANDS, WING_BAND]
+LYA_BAND = "jwst_f090w"
+ALL_BANDS = [*BANDS, LYA_BAND]
 
 
 @pytest.fixture(scope="module")
@@ -70,18 +72,28 @@ def ssp():
     return tengri.load_ssp()
 
 
-def _build(ssp, *, z, approx, bands=BANDS, patchy=True, x_HI=None):
+def _build(
+    ssp,
+    *,
+    z,
+    approx,
+    bands=BANDS,
+    patchy=True,
+    x_HI=None,
+    igm_type="inoue14",
+    redshift_spec=None,
+):
     """A star-forming galaxy behind the patchy-reionization IGM.
 
     ``x_HI`` given as a ``Distribution`` frees the neutral fraction; given as a
     float pins it; ``patchy=False`` selects the plain mean Inoue+2014 IGM.
     """
     if patchy:
-        igm = {"type": "inoue14", "patchy": True}
+        igm = {"type": igm_type, "patchy": True}
         if x_HI is not None:
             igm["x_HI"] = x_HI if hasattr(x_HI, "sample") else Fixed(float(x_HI))
     else:
-        igm = {"type": "inoue14"}
+        igm = {"type": igm_type}
     return SEDModel.build(
         ssp_data=ssp,
         observation=Observation(photometry=Photometry.from_names(bands)),
@@ -92,9 +104,26 @@ def _build(ssp, *, z, approx, bands=BANDS, patchy=True, x_HI=None):
             "all_params": Fixed(DEFAULT),
             "tau_diff": 0.3,
         },
-        redshift=Fixed(z),
+        redshift=Fixed(z) if redshift_spec is None else redshift_spec,
         approx=approx,
         igm=igm,
+    )
+
+
+def _dla_build(ssp, *, z, approx, log_n_hi):
+    return SEDModel.build(
+        ssp_data=ssp,
+        observation=Observation(photometry=Photometry.from_names(BANDS)),
+        sfh={"type": "dpl", "all_params": FREE},
+        dust_attenuation={
+            "law": "power_law",
+            "type": "two_component",
+            "all_params": Fixed(DEFAULT),
+            "tau_diff": 0.3,
+        },
+        redshift=Fixed(z),
+        approx=approx,
+        igm={"type": "inoue14", "dla": {"log_n_hi": Fixed(log_n_hi)}},
     )
 
 
@@ -228,3 +257,80 @@ def test_neutral_fraction_suppresses_the_damping_wing_band(ssp, approx):
         f"neutral IGM did not suppress {WING_BAND} on approx={approx!r}: "
         f"x_HI=0.8 -> {f_neutral:.3e}, mean IGM -> {f_mean:.3e}"
     )
+
+
+# ── 6. build-time mean fold + runtime parametric factor: LUT against exact ─────
+
+
+@pytest.mark.parametrize("igm_type", ["inoue14", "madau"])
+@pytest.mark.parametrize("free_z", [False, True], ids=["fixed-z", "free-z"])
+def test_patchy_lut_at_zero_neutral_fraction_equals_mean_igm_lut(ssp, igm_type, free_z):
+    """At x_HI = 0 the patchy factor is exactly 1, so the LUT must match the
+    mean Inoue+2014 LUT bit-for-bit on every band, fixed and free redshift.
+
+    Patchy reionization is layered on the Inoue+2014 mean even when igm_type is
+    madau, so the mean comparator is always inoue14.
+    """
+    approx = WavePrecomp(n_z=8, igm_fold="auto") if free_z else WavePrecomp(igm_fold="auto")
+    redshift_spec = Uniform(6.5, 7.5) if free_z else None
+    common = dict(z=7.0, approx=approx, bands=ALL_BANDS, redshift_spec=redshift_spec)
+    m_patchy = _build(ssp, **common, patchy=True, x_HI=0.0, igm_type=igm_type)
+    m_mean = _build(ssp, **common, patchy=False, igm_type="inoue14")
+    p = dict(m_mean.spec.sample(KEY))
+    if free_z:
+        p["redshift"] = 7.0
+    np.testing.assert_allclose(
+        np.asarray(m_patchy.predict_photometry(p)),
+        np.asarray(m_mean.predict_photometry(p)),
+        rtol=1e-12,
+        atol=0.0,
+        err_msg=f"patchy {igm_type} LUT at x_HI=0 must equal the mean inoue14 LUT",
+    )
+
+
+@pytest.mark.parametrize("x_HI", [0.5, 1.0])
+def test_patchy_lut_matches_exact_in_lyalpha_bands(ssp, x_HI):
+    """The exact fold of the mean plus the runtime parametric factor must keep
+    jwst_f090w (Ly-alpha inside the band) and jwst_f115w within 1.5% of exact
+    (measured worst 1.01%, jwst_f090w at x_HI=1)."""
+    model_exact = _build(ssp, z=7.0, approx=None, bands=ALL_BANDS, patchy=True, x_HI=x_HI)
+    model_lut = _build(
+        ssp, z=7.0, approx=WavePrecomp(igm_fold="auto"), bands=ALL_BANDS, patchy=True, x_HI=x_HI
+    )
+    p = dict(model_exact.spec.sample(KEY))
+    exact = np.asarray(model_exact.predict_photometry(p), dtype=float)
+    lut = np.asarray(model_lut.predict_photometry(p), dtype=float)
+    for band in (LYA_BAND, WING_BAND):
+        i = ALL_BANDS.index(band)
+        assert np.isfinite(exact[i]) and exact[i] > 0.0
+        rel = abs(lut[i] / exact[i] - 1.0)
+        assert rel < 1.5e-2, (
+            f"patchy x_HI={x_HI} LUT is {rel:.3e} from exact in {band} "
+            f"(lut={lut[i]:.6e}, exact={exact[i]:.6e})"
+        )
+
+
+def test_dla_lut_matches_exact_within_the_mean_igm_lut_error(ssp):
+    """A DLA folds its Inoue+2014 mean at build time and its Voigt factor per
+    call; its LUT error must not exceed the mean-IGM LUT error by more than 1%."""
+    z = 7.0
+    log_n_hi = 21.0
+    mean_exact = _build(ssp, z=z, approx=None, bands=BANDS, patchy=False)
+    mean_lut = _build(ssp, z=z, approx=WavePrecomp(igm_fold="auto"), bands=BANDS, patchy=False)
+    dla_exact = _dla_build(ssp, z=z, approx=None, log_n_hi=log_n_hi)
+    dla_lut = _dla_build(ssp, z=z, approx=WavePrecomp(igm_fold="auto"), log_n_hi=log_n_hi)
+    p = dict(mean_exact.spec.sample(KEY))
+
+    def _phot(model):
+        return np.asarray(model.predict_photometry(p), dtype=float)
+
+    ex_mean, lu_mean = _phot(mean_exact), _phot(mean_lut)
+    ex_dla, lu_dla = _phot(dla_exact), _phot(dla_lut)
+    assert np.all(np.isfinite(ex_dla)) and np.all(ex_dla > 0.0)
+    mean_err = np.abs(lu_mean / ex_mean - 1.0)
+    dla_err = np.abs(lu_dla / ex_dla - 1.0)
+    for i, band in enumerate(BANDS):
+        assert dla_err[i] <= mean_err[i] + 1e-2, (
+            f"{band} at log_n_hi={log_n_hi}: DLA LUT error {dla_err[i]:.3e} exceeds "
+            f"mean-IGM LUT error {mean_err[i]:.3e} + 1e-2"
+        )
