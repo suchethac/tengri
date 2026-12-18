@@ -323,15 +323,18 @@ def _posterior_draws(fitter, rng, n_draws=400):
     The prior is flat, so the posterior is the marginal likelihood the fitter evaluates.
     """
     log_lik = build_loglikelihood_fn(fitter)
+
+    def evaluate_grid(grid):
+        evaluate = jax.jit(
+            jax.vmap(lambda mass: log_lik({"sfh_dpl_log_total_mass": mass}, fitter._data_args))
+        )
+        return np.asarray(evaluate(jnp.asarray(grid)))
+
     coarse = np.linspace(8.0, 12.0, 401)
-    values = np.array(
-        [float(log_lik({"sfh_dpl_log_total_mass": m}, fitter._data_args)) for m in coarse]
-    )
+    values = evaluate_grid(coarse)
     center = coarse[int(np.argmax(values))]
     grid = np.linspace(center - 0.02, center + 0.02, 801)
-    values = np.array(
-        [float(log_lik({"sfh_dpl_log_total_mass": m}, fitter._data_args)) for m in grid]
-    )
+    values = evaluate_grid(grid)
     weights = np.exp(values - values.max())
     assert weights[0] < 1e-6 and weights[-1] < 1e-6, "posterior is wider than the grid"
     cdf = np.cumsum(weights) / np.sum(weights)
