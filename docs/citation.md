@@ -224,6 +224,10 @@ the forward model, and listed oldest first within each group.
   [doi:10.1139/p84-210](https://doi.org/10.1139/p84-210).
 - H2 Einstein A values. Wolniewicz et al. (1998),
   [doi:10.1086/313091](https://doi.org/10.1086/313091).
+- H2 rotational line model. Togi & Smith (2016),
+  [doi:10.3847/0004-637x/830/1/18](https://doi.org/10.3847/0004-637x/830/1/18).
+- H2 rotational line observations. Neufeld et al. (2009),
+  [doi:10.1088/0004-637x/706/1/170](https://doi.org/10.1088/0004-637x/706/1/170).
 
 ### Dust attenuation
 
