@@ -2482,11 +2482,16 @@ def _chain_inputs(init_flat, chain_key, n_chains, n_iter, jitter_scale):
     """Split ``chain_key`` into the jittered starts, the init keys and the per-chain step keys.
 
     Both the vmap and pmap routes call this, so they draw the same keys in the same order.
+    ``jitter_scale`` may be an isotropic scalar, a per-coordinate vector, or a lower triangular
+    factor of the jitter covariance (applied as ``z @ factor.T``, as ``chains.jittered_starts``
+    does for a factor).
     """
     keys = jax.random.split(chain_key, n_chains + 2)
     new_chain_key, jitter_key, init_key_seed = keys[0], keys[1], keys[2]
     per_chain_init_keys = jax.random.split(init_key_seed, n_chains)
-    jitter = jitter_scale * jax.random.normal(jitter_key, shape=(n_chains, init_flat.shape[0]))
+    z = jax.random.normal(jitter_key, shape=(n_chains, init_flat.shape[0]))
+    scale = jnp.asarray(jitter_scale)
+    jitter = z @ scale.T if scale.ndim == 2 else scale * z
     per_chain_keys = jax.random.split(new_chain_key, n_chains * n_iter)
     return (
         init_flat[None, :] + jitter,
@@ -2667,8 +2672,9 @@ def _vmap_chains(
         Iterations per chain (caller passes ``n_burnin + n_samples``).
     n_burnin : int
         Per-chain burn-in to discard before flatten.
-    jitter_scale : float, default 1e-3
-        Gaussian jitter scale applied to ``init_flat`` for each chain.
+    jitter_scale : float or ndarray, shape (D,), default 1e-3
+        Gaussian jitter scale applied to ``init_flat`` for each chain, isotropic or
+        per-coordinate (the shared start policy, ``chains.start_scale``).
     chain_parallel : {"auto", "vmap", "pmap"}, default "vmap"
         Executor choice, resolved via :func:`_resolve_chain_parallel`.
         ``"pmap"`` raises ``ValueError`` when fewer than ``n_chains`` JAX
@@ -2853,7 +2859,9 @@ def _sequential_chains(
     keys = jax.random.split(chain_key, n_chains + 2)
     new_chain_key, jitter_key, init_key_seed = keys[0], keys[1], keys[2]
     per_chain_init_keys = jax.random.split(init_key_seed, n_chains)
-    jitter = jitter_scale * jax.random.normal(jitter_key, shape=(n_chains, init_flat.shape[0]))
+    z = jax.random.normal(jitter_key, shape=(n_chains, init_flat.shape[0]))
+    scale = jnp.asarray(jitter_scale)
+    jitter = z @ scale.T if scale.ndim == 2 else scale * z
     init_flat_batch = init_flat[None, :] + jitter
     per_chain_keys = jax.random.split(new_chain_key, n_chains * n_iter)
     per_chain_keys = per_chain_keys.reshape(n_chains, n_iter, 2)
