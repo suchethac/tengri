@@ -228,6 +228,8 @@ the forward model, and listed oldest first within each group.
   [doi:10.1086/316293](https://doi.org/10.1086/316293).
 - SMC, LMC, and MW extinction curves. Gordon et al. (2003),
   [arXiv:astro-ph/0305257](https://arxiv.org/abs/astro-ph/0305257).
+- Milky Way extinction curve from the far ultraviolet to the mid-infrared, tengri's `gordon23` law (R(V) = 3.1). Gordon et al. (2023),
+  [doi:10.3847/1538-4357/accb59](https://doi.org/10.3847/1538-4357/accb59).
 - Four-coefficient analytical extinction curve, tengri's `li08` law. Li et
   al. (2008), [arXiv:0808.4115](https://arxiv.org/abs/0808.4115).
 - Modified Calzetti with variable UV slope and bump, the CIGALE form. Noll

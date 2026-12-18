@@ -126,6 +126,7 @@ Table {ref}`1 <tab-dust-curves>` lists the attenuation curves registered in ten
 | `salim_sbl18` | Salim+2018 (modified Calzetti+L02) | Yes | $\delta$, $E_b$ |
 | `smc` | Pei 1992 | No | None |
 | `gordon03_smcbar` | Gordon et al. 2003 | No | None |
+| `gordon23` | Gordon et al. 2023 ($R_V = 3.1$) | Yes | None |
 | `lmc` | Pei 1992 | Weak | None |
 | `cardelli` | Cardelli+1989 | Yes | $R_V$ |
 | `li08` | Li et al. (2008) | Yes | $c_1$, $c_2$, $c_3$, $c_4$ |
