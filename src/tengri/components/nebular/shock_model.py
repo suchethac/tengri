@@ -48,14 +48,17 @@ from tengri.components.nebular.shock import (
     shock_line_ratios,
 )
 from tengri.components.sed_model_component import SEDModelComponent
+from tengri.forward.line_catalog import line_match_tolerance
 from tengri.protocols.component import SEDComponentConfig
 from tengri.utils.physics_constants import LOG10_CASE_B_HBETA_PER_IONIZING_PHOTON
 from tengri.utils.scale import apply_log10_scale, pow10 as _pow10
 
-#: Largest wavelength separation [Å] at which a MAPPINGS V shock line is added to a
-#: nebular catalog line. Both are vacuum; the MAPPINGS wavelengths come from rounded
-#: labels and sit a few tenths of an Å from the catalog's, well inside this, while the
-#: closest doublet in the catalog ([O II] 3727/3730) is 2.8 Å apart.
+#: Floor on the wavelength separation [Å] at which a shock line is added to a nebular
+#: catalog line; the actual match window is ``max(this, 1e-4 * catalog
+#: wavelength)``, the same 30 km/s relative rule every line match uses (#3998). Both are
+#: vacuum; the MAPPINGS wavelengths come from rounded labels and sit a few tenths of an Å
+#: from the catalog's, well inside this, while the closest doublet in the catalog
+#: ([O II] 3727/3730) is 2.8 Å apart.
 _CATALOG_MATCH_TOL_AA = 1.0
 _LN10 = float(np.log(10.0))
 
@@ -280,7 +283,8 @@ class ShockNebular(SEDModelComponent):
         """Add the shock line luminosities to the published nebular line catalog.
 
         Each shock line is added to its nearest catalog line, within
-        ``_CATALOG_MATCH_TOL_AA``; shock lines that share a catalog line are summed
+        ``line_match_tolerance(catalog wavelength, _CATALOG_MATCH_TOL_AA)``; shock
+        lines that share a catalog line are summed
         (the Flury grid lists pairs closer than 1 Å, such as H I 3889 and He I 3889).
         Shock lines with no catalog counterpart stay in the SED (``sed_shock``) only: the
         catalog's line list is the nebular backend's.
@@ -326,9 +330,12 @@ class ShockNebular(SEDModelComponent):
         dist = jnp.abs(cat_waves[:, None] - shock_waves[None, :])
         # Each shock line goes to its nearest catalog line, within the tolerance, and
         # counts once. Shock lines that share a catalog line add in linear luminosity
-        # at the float32-safe reference scale.
-        take = (jnp.argmin(dist, axis=0)[None, :] == jnp.arange(cat_waves.shape[0])[:, None]) & (
-            jnp.min(dist, axis=0) <= _CATALOG_MATCH_TOL_AA
+        # at the float32-safe reference scale. The window widens with the catalog
+        # wavelength (30 km/s), so infrared lines match the way every other line does.
+        nearest = jnp.argmin(dist, axis=0)
+        tol = line_match_tolerance(cat_waves, _CATALOG_MATCH_TOL_AA)[nearest]
+        take = (nearest[None, :] == jnp.arange(cat_waves.shape[0])[:, None]) & (
+            jnp.min(dist, axis=0) <= tol[None, :]
         )
         take = take & jnp.isfinite(log_shock_lines)[None, :]
         n_taken = jnp.sum(take, axis=1)

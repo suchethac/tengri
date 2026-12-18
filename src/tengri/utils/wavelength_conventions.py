@@ -152,10 +152,12 @@ SOURCES: tuple[WavelengthSource, ...] = (
         "in the Flury+2025 MAPPINGS V line list (Zenodo 24088993), whose columns the "
         "builder keeps in the file's line_names; labels below 2000 A are vacuum as published; "
         "infrared labels (suffix um, > 1e4 A) are stored in Angstrom as hundredths of the "
-        "micron label (O3_8836um is 883600) and are left alone by the loader. Each optical "
-        "label within 0.5 A of the air wavelength of a line of observation/line_list.py takes "
-        "that line's vacuum wavelength; the O2_7319/7320/7330/7331 labels name single "
-        "components and keep the plain conversion",
+        "micron label (O3_8836um is 883600) and are replaced by the generated vacuum table "
+        "(components/nebular/_flury_infrared_wavelengths.py) for every line it resolved; the "
+        "unresolved labels keep the rounded value. Each optical label within 0.5 A of the "
+        "air wavelength of a line of observation/line_list.py takes that line's vacuum "
+        "wavelength; the O2_7319/7320/7330/7331 labels name single components and keep the "
+        "plain conversion",
         "tengri.components.nebular.shock._load_flury2025_shock_grid",
     ),
     WavelengthSource(

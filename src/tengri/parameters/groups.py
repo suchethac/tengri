@@ -5704,6 +5704,15 @@ def _translate_neb(neb_dict: dict, result: dict) -> None:
             result["nebular_mappings_agn_grid_path"] = str(neb_dict["grid"])
 
 
+def _is_inert_logz_default(value) -> bool:
+    """Whether ``value`` is the declared ``shock_logZ_gas`` default (or the DEFAULT token)."""
+    from tengri.components.nebular._params import DEFAULT_SHOCK_LOGZ_GAS
+
+    if value is DEFAULT or _is_default_fixed(value):
+        return True
+    return isinstance(value, Fixed) and float(value.value) == DEFAULT_SHOCK_LOGZ_GAS
+
+
 def _translate_shock(shock_dict: dict, result: dict) -> None:
     """Translate the top-level ``shock`` group to shock settings (#851).
 
@@ -5749,6 +5758,15 @@ def _translate_shock(shock_dict: dict, result: dict) -> None:
             "shock type 'flury2025' has a metallicity axis, not abundance sets: "
             f"drop abundance={shock_dict['abundance']!r} and set the gas metallicity "
             "with shock_logZ_gas (log10(Z/Zsun))."
+        )
+    # ``to_groups`` writes every shock parameter, so the declared default round-trips;
+    # any other value would be inert without the Flury metallicity axis.
+    logz = shock_dict.get("logZ_gas")
+    if shock_type != "flury2025" and logz is not None and not _is_inert_logz_default(logz):
+        raise ValueError(
+            f"shock type {shock_type!r} has no metallicity axis, so logZ_gas would be "
+            "inert: select shock={'type': 'flury2025', ...} to set the gas metallicity, "
+            "or use 'abundance' for the MAPPINGS abundance sets."
         )
     result["shock_model"] = shock_type
     result["shock_abundance"] = shock_dict.get("abundance", "solar")

@@ -135,6 +135,16 @@ def test_abundance_with_flury2025_raises():
         _parse(type="flury2025", abundance="solar")
 
 
+@pytest.mark.parametrize("shock_type", [None, "mappings"])
+def test_logZ_gas_without_flury2025_raises(shock_type):
+    """MAPPINGS has no metallicity axis, so a logZ_gas there would be inert."""
+    from tengri import Fixed
+
+    kwargs = {"logZ_gas": Fixed(-0.5)} | ({} if shock_type is None else {"type": shock_type})
+    with pytest.raises(ValueError, match="no metallicity axis"):
+        _parse(**kwargs)
+
+
 def test_flury2025_group_round_trips():
     """``to_groups`` returns the library and ``parse_groups`` rebuilds the same spec."""
     from tengri import Fixed, parse_groups

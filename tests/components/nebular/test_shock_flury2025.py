@@ -98,6 +98,34 @@ def test_line_wavelengths_follow_the_label_convention(grid):
     assert waves["O3_8836um"] == 883600.0
 
 
+def test_infrared_labels_take_the_generated_vacuum_wavelengths(grid):
+    """Every um line carries the generated vacuum value, the rest the rounded label."""
+    from tengri.components.nebular._flury_infrared_wavelengths import (
+        FLURY_INFRARED_UNRESOLVED,
+        FLURY_INFRARED_VACUUM_AA,
+    )
+
+    waves = dict(zip(grid["line_names"], np.asarray(grid["line_wavelengths_aa"]), strict=True))
+    um = [n for n in grid["line_names"] if n.endswith("um")]
+    assert len(um) == len(FLURY_INFRARED_VACUUM_AA) + len(FLURY_INFRARED_UNRESOLVED)
+    for name in um:
+        if name in FLURY_INFRARED_VACUUM_AA:
+            assert waves[name] == pytest.approx(FLURY_INFRARED_VACUUM_AA[name], abs=0.01)
+        else:
+            assert name in FLURY_INFRARED_UNRESOLVED
+            assert waves[name] == float(name.split("_")[-1][:-2]) * 100.0
+
+
+def test_paschen_alpha_is_the_rydberg_wavelength(grid):
+    """Pa-alpha (4 -> 3) sits at the hydrogen Rydberg value to 0.01 A."""
+    from scipy.constants import Rydberg, m_e, m_p
+
+    r_h = Rydberg / (1.0 + m_e / m_p)
+    expected = 1.0 / (r_h * (1.0 / 9.0 - 1.0 / 16.0)) * 1.0e10
+    waves = dict(zip(grid["line_names"], np.asarray(grid["line_wavelengths_aa"]), strict=True))
+    assert waves["H1r_0187um"] == pytest.approx(expected, abs=0.01)
+
+
 def test_missing_file_names_the_build_script(monkeypatch, tmp_path):
     """A missing grid raises ``FileNotFoundError`` that names the build script."""
     monkeypatch.setattr("tengri._data_setup.find_data", lambda name: None)
@@ -450,6 +478,37 @@ def test_catalog_sums_shock_lines_that_share_a_catalog_line(grid):
     o3 = names.index("O3_5007A")
     assert shock_part[1] == pytest.approx(log_lums[o3], abs=1e-12)
     assert np.isfinite(np.asarray(out.derived["log_line_lums"])).all()
+
+
+def test_infrared_lines_match_the_widened_catalog_window(grid):
+    """Infrared lines 1.5 A off the catalog still land: the window is 30 km/s of the wavelength.
+
+    1.5 A is past the 1 A floor, so a fixed-tolerance match drops both lines; the
+    relative window (1.88 A at Pa-alpha, 12.8 A at [Ne II] 12.81 um) keeps them.
+    """
+    from scipy.constants import Rydberg, m_e, m_p
+
+    r_h = Rydberg / (1.0 + m_e / m_p)
+    pa_alpha = 1.0 / (r_h * (1.0 / 9.0 - 1.0 / 16.0)) * 1.0e10
+    names = list(grid["line_names"])
+    waves = np.asarray(grid["line_wavelengths_aa"], dtype=float)
+    i_ne = names.index("Ne2_1281um")
+    i_pa = names.index("H1r_0187um")
+    assert abs(waves[i_ne] - 128135.36) < 0.1
+    assert abs(waves[i_pa] - pa_alpha) < 0.01
+    component = _flury_component()
+    params = {
+        "shock_velocity": 230.0,
+        "shock_log_density": 2.5,
+        "shock_b_over_sqrt_n": 0.3,
+        "shock_logZ_gas": -0.4,
+        "shock_log_lhalpha": 41.0,
+        "shock_frac": 0.0,
+    }
+    state = _catalog_state([waves[i_ne] + 1.5, waves[i_pa] + 1.5], [30.0, 30.0])
+    out = component._add_catalog_lines(state, state, params, None)
+    shock_part = np.asarray(out.derived["log_shock_line_lums"])
+    assert np.all(np.isfinite(shock_part))
 
 
 def test_catalog_sum_has_finite_nonzero_gradient(grid):
