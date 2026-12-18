@@ -126,27 +126,29 @@ def _eviction_supported() -> bool:
     return importlib.util.find_spec("filelock") is not None
 
 
-def _resolve_max_size(explicit: int | None) -> int:
+def _resolve_max_size(
+    explicit: int | None, env: str = _ENV_MAX_GB, default: int = DEFAULT_MAX_CACHE_BYTES
+) -> int:
     """Cache ceiling in bytes: explicit argument, else env, else the default.
 
-    ``TENGRI_JAX_CACHE_MAX_GB=0`` maps to :data:`UNBOUNDED_CACHE`, restoring the
-    pre-#1507 behavior for anyone who wants it.
+    ``<env>=0`` maps to :data:`UNBOUNDED_CACHE`, restoring the pre-#1507
+    behavior for anyone who wants it.
     """
     if explicit is not None:
         return int(explicit)
-    raw = os.environ.get(_ENV_MAX_GB, "").strip()
+    raw = os.environ.get(env, "").strip()
     if not raw:
-        return DEFAULT_MAX_CACHE_BYTES
+        return default
     try:
         gb = float(raw)
     except ValueError:
         logger.warning(
             "%s=%r is not a number; using the default %.1f GiB cap",
-            _ENV_MAX_GB,
+            env,
             raw,
-            DEFAULT_MAX_CACHE_BYTES / 1024**3,
+            default / 1024**3,
         )
-        return DEFAULT_MAX_CACHE_BYTES
+        return default
     if gb <= 0:
         return UNBOUNDED_CACHE
     return int(gb * 1024**3)
@@ -242,7 +244,7 @@ def enable_persistent_cache(
     # JAX runs uncapped (-1): with a cap its LRU eviction takes a file lock and
     # scans the directory on every write, so batch processes serialize on it and
     # time out (#3623). tengri keeps the budget itself, once per import.
-    cap = _BUDGET_BYTES = _resolve_max_size(max_size_bytes)
+    cap = _BUDGET_BYTES = _resolve_max_size(max_size_bytes, _ENV_MAX_GB, DEFAULT_MAX_CACHE_BYTES)
     jax.config.update("jax_compilation_cache_max_size", UNBOUNDED_CACHE)
 
     if cap != UNBOUNDED_CACHE:
@@ -273,6 +275,75 @@ def enable_persistent_cache(
     return target
 
 
+def _cache_entries(target: Path) -> list:
+    """Entries of the JAX compilation cache: ``KEY-cache`` pairs.
+
+    Each entry is ``(used_ns, paths, size)`` for one ``*-cache`` file and its
+    ``KEY-atime`` companion. Entries used inside the grace window are dropped;
+    entries racing a delete contribute no stats.
+    """
+    grace_ns = time.time_ns() - _TRIM_GRACE_SECS * 10**9
+    entries = []
+    for entry in os.scandir(target):
+        if entry.is_file() and entry.name.endswith(_CACHE_SUFFIX):
+            key = entry.name[: -len(_CACHE_SUFFIX)]
+            paths = [target / entry.name, target / f"{key}{_ATIME_SUFFIX}"]
+            stats = []
+            for p in paths:
+                try:
+                    stats.append(p.stat())
+                except OSError:
+                    continue  # raced with a delete, or no marker
+            if stats:
+                used = max(max(st.st_mtime_ns, st.st_atime_ns) for st in stats)
+                if used > grace_ns:
+                    continue  # being written or just read: leave it
+                entries.append((used, paths, sum(st.st_size for st in stats)))
+    return entries
+
+
+def _trim_entries(
+    target: Path,
+    max_bytes: int,
+    entries,
+    target_fraction: float,
+    label: str,
+) -> int:
+    """Delete whole entries until the cache is under ``target_fraction * max_bytes``.
+
+    Shared core of :func:`trim_cache` and the precompute-cache trim. ``entries``
+    is a zero-argument callable returning the filtered entries -- called inside
+    the lock, so a racing writer sees a fresh scan. The lock is tried without
+    waiting: if another process holds it, this call returns 0 and leaves the
+    cache alone, so ``import tengri`` never blocks behind another process (#3623).
+
+    Returns
+    -------
+    int
+        Bytes freed; ``0`` if nothing was trimmed.
+    """
+    import filelock
+
+    lock = filelock.FileLock(target / ".tengri-trim.lock", timeout=0)
+    try:
+        lock.acquire()
+    except (filelock.Timeout, OSError):
+        return 0
+    try:
+        total = cache_size_bytes(target)
+        freed = 0
+        for _used, paths, size in sorted(entries(), key=lambda e: e[0]):
+            if total - freed <= target_fraction * max_bytes:
+                break
+            for p in paths:
+                p.unlink(missing_ok=True)
+            freed += size
+        logger.info("Trimmed %s at %s: %.1f MB freed", label, target, freed / 1024**2)
+        return freed
+    finally:
+        lock.release()
+
+
 def trim_cache(
     cache_dir: str | os.PathLike[str], max_bytes: int, *, target_fraction: float = 0.8
 ) -> int:
@@ -297,43 +368,13 @@ def trim_cache(
     target = Path(cache_dir)
     if not _eviction_supported() or cache_size_bytes(target) <= max_bytes:
         return 0
-    import filelock
-
-    lock = filelock.FileLock(target / ".tengri-trim.lock", timeout=0)
-    try:
-        lock.acquire()
-    except (filelock.Timeout, OSError):
-        return 0
-    try:
-        total = cache_size_bytes(target)
-        grace_ns = time.time_ns() - _TRIM_GRACE_SECS * 10**9
-        entries = []
-        for entry in os.scandir(target):
-            if entry.is_file() and entry.name.endswith(_CACHE_SUFFIX):
-                key = entry.name[: -len(_CACHE_SUFFIX)]
-                paths = [target / entry.name, target / f"{key}{_ATIME_SUFFIX}"]
-                stats = []
-                for p in paths:
-                    try:
-                        stats.append(p.stat())
-                    except OSError:
-                        continue  # raced with a delete, or no marker
-                if stats:
-                    used = max(max(st.st_mtime_ns, st.st_atime_ns) for st in stats)
-                    if used > grace_ns:
-                        continue  # being written or just read: leave it
-                    entries.append((used, paths, sum(st.st_size for st in stats)))
-        freed = 0
-        for _used, paths, size in sorted(entries, key=lambda e: e[0]):
-            if total - freed <= target_fraction * max_bytes:
-                break
-            for p in paths:
-                p.unlink(missing_ok=True)
-            freed += size
-        logger.info("Trimmed JAX compilation cache at %s: %.1f MB freed", target, freed / 1024**2)
-        return freed
-    finally:
-        lock.release()
+    return _trim_entries(
+        target,
+        max_bytes,
+        lambda: _cache_entries(target),
+        target_fraction,
+        "JAX compilation cache",
+    )
 
 
 def orphaned_entries(cache_dir: str | os.PathLike[str] | None = None) -> list[str]:
