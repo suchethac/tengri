@@ -1653,7 +1653,9 @@ def _sample_log_mass(
         A_ref, a_star, ell_lo, ell_hi, mass_prior, ell_ref, quad_nodes=_REINSERT_QUAD_NODES
     )
     probs = jax.nn.softmax(log_terms)
-    cdf = jnp.cumsum(probs)
+    # Not jnp.cumsum: inside the vmapped catalog reinsertion (8 galaxies x 200 draws) XLA's
+    # GPU compiler fails with 'Scan cumsum is tiled with size 1 along its scan dimension'.
+    cdf = jax.lax.associative_scan(jnp.add, probs)
     u = jax.random.uniform(key)
     u_sample = jnp.interp(u, cdf / cdf[-1], u_nodes)
     return u_sample + ell_ref
