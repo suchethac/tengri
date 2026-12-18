@@ -3696,8 +3696,18 @@ def _translate_structural(groups: dict) -> dict:
                 f"{group_name}={{'all_params': Fixed(DEFAULT)}}?"
             )
 
-        if not isinstance(group_dict, dict):
+        if group_dict is None:
+            # None is the meaningful "absent" spelling for a group; keep it.
             continue
+        if not isinstance(group_dict, dict):
+            hint = (
+                f"{group_name}={{'type': {group_dict!r}}}"
+                if isinstance(group_dict, str)
+                else f"{group_name}={{'type': ...}} (tengri.list_components() lists the menus)"
+            )
+            raise ParameterError(
+                f"{group_name}={group_dict!r} is not a group dict; write {hint}"
+            )
 
         if group_name == "sfh":
             _translate_sfh(group_dict, result)
