@@ -32,6 +32,8 @@ import jax.numpy as jnp
 import numpy as np
 
 from tengri._cache_keys import KeyPolicy, content, derive_key
+from tengri.utils.physics_constants import C_AA
+from tengri.utils.strings import closest
 
 # ── Doublet ratio constants (primary / secondary) ─────────────────
 # key: (primary_name, secondary_name), value: flux ratio primary/secondary
@@ -137,6 +139,82 @@ _CATALOG_LINES: list[tuple[str, float, str, bool, bool, bool, str]] = [
     ("SIII_9069", 9071.10, "S3", False, False, False, "siii_9069"),
     ("SIII_9532", 9533.23, "S3", False, False, False, "siii_9532"),
 ]
+
+# ── Infrared lines (rest-frame vacuum wavelengths in Angstrom)
+# Same tuple layout as _CATALOG_LINES. The wavelength is derived from the published
+# source: H2 is tabulated in um, CO and the fine-structure lines as frequencies, and
+# lambda = c / nu with the exact c. NIST ASD prints [N II] 205 and 122 um as 2053000 and
+# 1218000 A (180 and 240 km/s off the LAMDA frequencies) and [O I] 63 um as 631852 A
+# (7 km/s off), so it is not used for these lines.
+
+#: H2 pure-rotational S(J) lines [um]: Roueff et al. 2019, A&A 630, A58, Table 2.
+_H2_UM: dict[str, float] = {
+    "H2_S0": 28.218843793,
+    "H2_S1": 17.034845756,
+    "H2_S2": 12.278611991,
+    "H2_S3": 9.664910918,
+    "H2_S4": 8.025041036,
+    "H2_S5": 6.909508549,
+    "H2_S6": 6.108563840,
+    "H2_S7": 5.511183259,
+}
+
+#: Rest frequencies [GHz] with species code and plot group. CO: CDMS entry 28503. Atoms:
+#: Leiden LAMDA files catom, oatom, c+, n+ and o++.
+_FREQ_GHZ: dict[str, tuple[float, str, str]] = {
+    "CO_1_0": (115.2712018, "CO", "co_ladder"),
+    "CO_2_1": (230.5380000, "CO", "co_ladder"),
+    "CO_3_2": (345.7959899, "CO", "co_ladder"),
+    "CO_4_3": (461.0407682, "CO", "co_ladder"),
+    "CO_5_4": (576.2679305, "CO", "co_ladder"),
+    "CO_6_5": (691.4730763, "CO", "co_ladder"),
+    "CO_7_6": (806.6518060, "CO", "co_ladder"),
+    "CO_8_7": (921.7997000, "CO", "co_ladder"),
+    "CO_9_8": (1036.9123930, "CO", "co_ladder"),
+    "CO_10_9": (1151.9854520, "CO", "co_ladder"),
+    "CO_11_10": (1267.0144860, "CO", "co_ladder"),
+    "CO_12_11": (1381.9951050, "CO", "co_ladder"),
+    "CO_13_12": (1496.9229090, "CO", "co_ladder"),
+    "CI_609": (492.160651, "C1", "fir_fine_structure"),
+    "CI_370": (809.34197, "C1", "fir_fine_structure"),
+    "CII_158": (1900.5369, "C2", "fir_fine_structure"),
+    "OI_145": (2060.06909, "O1", "fir_fine_structure"),
+    "OI_63": (4744.77749, "O1", "fir_fine_structure"),
+    "NII_205": (1461.1338, "N2", "fir_fine_structure"),
+    "NII_122": (2459.374, "N2", "fir_fine_structure"),
+    "OIII_88": (3393.01, "O3", "fir_fine_structure"),
+    "OIII_52": (5785.88, "O3", "fir_fine_structure"),
+}
+
+_IR_LINES: list[tuple[str, float, str, bool, bool, bool, str]] = [
+    *(
+        (name, um * 1.0e4, "H2", False, False, False, "h2_rotational")
+        for name, um in _H2_UM.items()
+    ),
+    *(
+        (name, C_AA / (ghz * 1.0e9), species, False, False, False, group)
+        for name, (ghz, species, group) in _FREQ_GHZ.items()
+    ),
+]
+
+#: Rest-frame vacuum wavelength [Angstrom] of every named line, optical and infrared.
+#: The one lookup behind ``LineFluxData``, ``LineRatioData`` and ``LineList.from_names``.
+_NAME_TO_WAVELENGTH: dict[str, float] = {t[0]: t[1] for t in (*_CATALOG_LINES, *_IR_LINES)}
+
+
+def _line_wavelength(name: str) -> float:
+    """Rest-frame vacuum wavelength [Angstrom] of a named line; ``ValueError`` if unknown."""
+    try:
+        return _NAME_TO_WAVELENGTH[name]
+    except KeyError:
+        close = closest(name, _NAME_TO_WAVELENGTH)
+        hint = (
+            f"Did you mean {close!r}?"
+            if close is not None
+            else f"Available: {sorted(_NAME_TO_WAVELENGTH)}"
+        )
+        raise ValueError(f"Unknown line name {name!r}. {hint}") from None
+
 
 #: Rows of the resolved ultraviolet view (``LineList.default_uv``), the components of
 #: N V, Si IV, N IV], C IV, O III], N III], Si III] and C III] with the single lines
@@ -574,13 +652,14 @@ class LineList:
     def from_names(cls, names: Sequence[str]) -> LineList:
         r"""Construct a LineList from a list of line names.
 
-        Uses the default optical catalog and selects only the requested
-        line names. Raises ``ValueError`` if any name is unknown.
+        Selects the requested names from the optical and infrared catalogs.
+        Raises ``ValueError`` if any name is unknown.
 
         Parameters
         ----------
         names : sequence of str
-            Line identifiers to select (e.g., ``["Halpha", "OIII_5007"]``).
+            Line identifiers to select (e.g., ``["Halpha", "OIII_5007"]``). The
+            infrared names are listed in :meth:`default_infrared`.
 
         Returns
         -------
@@ -590,7 +669,8 @@ class LineList:
         Raises
         ------
         ValueError
-            If any name in ``names`` is not found in the default optical catalog.
+            If any name in ``names`` is not a catalog line. The message suggests the
+            closest name.
 
         Notes
         -----
@@ -609,8 +689,36 @@ class LineList:
             assert ll.n_lines == 4
 
         """
-        lines = sorted(_CATALOG_LINES, key=lambda t: t[1])
+        for name in names:
+            _line_wavelength(name)
+        lines = sorted((*_CATALOG_LINES, *_IR_LINES), key=lambda t: t[1])
         return cls._from_line_tuples(lines).select(names=names)
+
+    @classmethod
+    def default_infrared(cls) -> LineList:
+        """Rest-frame infrared and submillimeter catalog: H2, CO and fine-structure lines.
+
+        Returns
+        -------
+        LineList
+            Thirty lines sorted by wavelength [Angstrom], 5.5 um to 2.6 mm.
+
+        Notes
+        -----
+        Wavelengths are vacuum, derived as c / nu from the published frequency (CO,
+        fine-structure lines) or taken from the published wavelength (H2). Names:
+
+        - H2 pure rotational, Roueff et al. 2019: ``H2_S0`` to ``H2_S7``.
+        - CO ladder (CDMS), ``CO_<upper>_<lower>``: ``CO_1_0`` to ``CO_13_12``.
+        - Fine-structure lines (Leiden LAMDA): ``CI_609``, ``CI_370``, ``CII_158``,
+          ``OI_145``, ``OI_63``, ``NII_205``, ``NII_122``, ``OIII_88``, ``OIII_52``,
+          each named by its rest wavelength in um.
+
+        ``LineFluxData.from_dict``, ``LineRatioData.from_dict`` and :meth:`from_names`
+        accept these names. For fluxes quoted in Jy km/s or luminosities in K km/s pc^2,
+        use :meth:`LineFluxData.from_jy_km_s` and :meth:`LineFluxData.from_k_km_s_pc2`.
+        """
+        return cls._from_line_tuples(sorted(_IR_LINES, key=lambda t: t[1]))
 
     @classmethod
     def default_uv(cls) -> LineList:
