@@ -3831,6 +3831,12 @@ class SEDModel(_ModelRuntime):
         _validate_ir_frac_window_has_fraction(spec)
         _validate_nebular_lines_in_spectrum(spec, observation)
         self.observation = observation
+        from tengri.forward.properties import observation_line_wavelengths, pdr_lines_in
+
+        # ``build`` warns once for these lines; a clone or a fit on this model stays silent.
+        self._pdr_lines_declared = frozenset(
+            pdr_lines_in(observation_line_wavelengths(observation))
+        )
         self.spec = spec
         # Refuse a splat SSP before anything is built on it (#3350).
         check_ssp_flux_not_splat(ssp_data.ssp_flux)
@@ -9164,6 +9170,13 @@ class SEDModel(_ModelRuntime):
             selected_log_lums = log_all_lums
             selected_waves = all_waves
 
+        # Table builders pass resolved parameters and lines the observation declares were
+        # announced at build, so only an explicit query reaches the warning.
+        if target_wavelengths is not None and not params_are_resolved:
+            from tengri.forward.properties import warn_if_lines_lack_pdr
+
+            warn_if_lines_lack_pdr(self, target_wavelengths, self._pdr_lines_declared)
+
         dl_cm = self._get_dl_cm(params, fixed_values=fixed_values)
         # ``line_lums`` are published in erg/s (DerivedKey contract in
         # NebularSEDComponent), no L_sun conversion here. Multiplying by
@@ -14467,13 +14480,17 @@ class SEDModel(_ModelRuntime):
         _validate_dale2014_requires_no_sf_radio(spec)
         _warn_agn_dust_double_count(spec)
         _warn_dead_gradient_params(spec)
-        return cls(
+        model = cls(
             spec,
             ssp_data,
             filters=filters,
             observation=observation,
             **model_kwargs,
         )
+        from tengri.forward.properties import observation_line_wavelengths, warn_if_lines_lack_pdr
+
+        warn_if_lines_lack_pdr(model, observation_line_wavelengths(model.observation))
+        return model
 
     @classmethod
     def from_dict(

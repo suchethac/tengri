@@ -250,6 +250,18 @@ _RESOLVED_UV: frozenset[str] = frozenset(
 #: ``_RESOLVED_UV``. The default view's C III] row is the 1908.73 A component itself.
 _BLENDED_UV: frozenset[str] = frozenset({"NV_1240", "SiIV_1396", "CIV_1549"})
 
+#: Far-infrared fine-structure lines that photodissociation regions (PDRs) emit as well as
+#: ionized gas, with vacuum wavelengths [Angstrom]. The first five are from measured rest
+#: frequencies (Leiden LAMDA atomic files); [Si II] 35 um is from NIST ASD.
+PDR_SENSITIVE_LINES: dict[str, float] = {
+    "CII_158": 1577409.30,
+    "OI_63": 631836.71,
+    "OI_145": 1455254.55,
+    "CI_370": 3704150.64,
+    "CI_609": 6091353.67,
+    "SiII_35": 348140.0,
+}
+
 
 def blend_span(name: str) -> tuple[float, float] | None:
     """Wavelength span [Angstrom] of the resolved components of a blended catalog row.
