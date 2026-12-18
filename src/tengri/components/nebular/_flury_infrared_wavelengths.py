@@ -48,7 +48,7 @@ The shock loader replaces each resolved label's wavelength with this value;
 unresolved labels keep the rounded label value from the file.
 """
 
-__all__ = ["FLURY_INFRARED_VACUUM_AA", "FLURY_INFRARED_UNRESOLVED"]
+__all__ = ["FLURY_INFRARED_UNRESOLVED", "FLURY_INFRARED_VACUUM_AA"]
 
 FLURY_INFRARED_VACUUM_AA: dict[str, float] = {
     "He2r_0101um": 10126.577547114803,
@@ -94,17 +94,17 @@ FLURY_INFRARED_VACUUM_AA: dict[str, float] = {
     "H1r_0590um": 59082.264569992054,
     "H1r_0750um": 75025.0978666566,
     "H1r_1237um": 123719.27196280388,
-    }
+}
 
 FLURY_INFRARED_UNRESOLVED: tuple[str, ...] = (
-    'Si4_0196um',
-    'Si7_0248um',
-    'Mg7_0303um',
-    'Fe8_0545um',
-    'O4_2589um',
-    'Fe1_3420um',
-    'O1_6310um',
-    'O1_14560um',
-    'C2_15774um',
-    'H1r_0373um',
+    "Si4_0196um",
+    "Si7_0248um",
+    "Mg7_0303um",
+    "Fe8_0545um",
+    "O4_2589um",
+    "Fe1_3420um",
+    "O1_6310um",
+    "O1_14560um",
+    "C2_15774um",
+    "H1r_0373um",
 )

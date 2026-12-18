@@ -338,12 +338,10 @@ def main() -> None:
     unresolved_block = "\n".join(f"#   - {n}" for n in unresolved) or "#   - none"
 
     lines = [f'    "{n}": {resolved[n]!r},' for n in um_labels if n in resolved]
-    dict_block = (
-        "FLURY_INFRARED_VACUUM_AA: dict[str, float] = {\n" + "\n".join(lines) + "\n    }\n"
-    )
+    dict_block = "FLURY_INFRARED_VACUUM_AA: dict[str, float] = {\n" + "\n".join(lines) + "\n}\n"
     unresolved_tuple = (
         "FLURY_INFRARED_UNRESOLVED: tuple[str, ...] = (\n"
-        + "\n".join(f"    {n!r}," for n in unresolved)
+        + "\n".join(f'    "{n}",' for n in unresolved)
         + "\n)\n"
     )
 
@@ -389,7 +387,7 @@ def main() -> None:
         "unresolved labels keep the rounded label value from the file.\n"
         '"""\n'
         "\n"
-        '__all__ = ["FLURY_INFRARED_VACUUM_AA", "FLURY_INFRARED_UNRESOLVED"]\n'
+        '__all__ = ["FLURY_INFRARED_UNRESOLVED", "FLURY_INFRARED_VACUUM_AA"]\n'
         "\n"
     )
 
