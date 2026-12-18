@@ -102,9 +102,9 @@ PARAMS: tuple[ParamDeclaration, ...] = (
         # The interval is the intersection of every shipped backend's measured
         # support in public log10(Z/Zsun) units: Cue's training design
         # back-solved from the NN normalization constants gives [-2.20, 0.50];
-        # the four shipped CloudyGrid files' lines axes are [-1.30, 0.30] with
-        # continuum axes [-1.98, 0.20] (mist/pdva/prsc) and [-1.30, 0.30]
-        # (bpass), so worst-case [-1.30, 0.20] -- the binding constraint;
+        # the shipped CloudyGrid files span [-1.98, 0.20] (mist/pdva/prsc) and
+        # [-1.30, 0.30] (bpass), lines and continuum alike (#3368), so worst-case
+        # [-1.30, 0.20] -- the binding constraint;
         # CB19's log_OH axis maps to [-1.99, 0.49]. Deliberately conservative:
         # Cue and CB19 have real headroom a single static prior forfeits, and
         # ``free_prior`` is strictly one static Distribution per name (a
