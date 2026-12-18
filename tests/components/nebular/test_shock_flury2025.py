@@ -91,11 +91,17 @@ def test_loaded_grid_has_the_mappings_keys_and_linear_b_axis(grid, h5):
 
 
 def test_line_wavelengths_follow_the_label_convention(grid):
-    """Optical labels are vacuum Angstrom at load; the 88.36 micron label stays 883600."""
+    """Optical labels are vacuum Angstrom at load; [O III] 88 um takes the generated value.
+
+    The label 88.36 um is rounded; the generated vacuum value sits inside its 100 A quantum.
+    """
+    from tengri.components.nebular._flury_infrared_wavelengths import FLURY_INFRARED_VACUUM_AA
+
     waves = dict(zip(grid["line_names"], np.asarray(grid["line_wavelengths_aa"]), strict=True))
     assert waves["O3_5007A"] == pytest.approx(5008.24, abs=0.02)
     assert waves["HA_6563A"] == pytest.approx(6564.61, abs=0.02)
-    assert waves["O3_8836um"] == 883600.0
+    assert waves["O3_8836um"] == pytest.approx(FLURY_INFRARED_VACUUM_AA["O3_8836um"], abs=0.1)
+    assert abs(waves["O3_8836um"] - 883600.0) < 100.0
 
 
 def test_infrared_labels_take_the_generated_vacuum_wavelengths(grid):

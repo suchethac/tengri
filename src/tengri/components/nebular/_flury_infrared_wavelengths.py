@@ -9,30 +9,31 @@ to hundredths of a micron (the stored value is the label in Angstrom), so
 every infrared line sat up to ~100 A off. This module maps each resolved
 label to its exact vacuum wavelength [Angstrom].
 
-Generated: 2026-12-18
+Generated: 2026-12-19
 Generator: scripts/flury_infrared_wavelengths.py
 pyneb version: 1.1.32 (default atomic data, its AtomData/RecAtom files)
 Rydberg formula (H1r_*, He2r_*): 1/lambda = R Z^2 (1/n_lo^2 - 1/n_up^2),
   R_H = R_inf / (1 + m_e/m_p), R_He = R_inf / (1 + m_e/m_He-4),
   R_inf = 10973731.57 m^-1, m_e/m_p = 0.0005446170215,
   m_e/m_He-4 = 0.0001370933555  (scipy.constants / CODATA; vacuum wavelengths)
-  n_lo <= 8, n_up <= 30; the match must be unique else the generator raises.
+  n_lo <= 8, n_up <= 30; several matches: the lowest upper level (case B strongest).
 He1r_*: pyneb RecAtom('He', 1) recombination labels (air), converted below.
 Metal labels: pyneb Atom(elem, ion).lineList gives AIR wavelengths above
-  2000 A, converted to vacuum with tengri.utils.air_vacuum.air_to_vac
-  (Morton 2000 IAU standard, fixed-point solution of
-  lambda_vac = n(lambda_vac) lambda_air, tenuous-air extrapolation beyond
-  2.5 micron).
+  2000 A (far-infrared fine-structure lines included), converted to vacuum
+  with tengri.utils.air_vacuum.air_to_vac (Morton 2000 IAU standard,
+  fixed-point solution of lambda_vac = n(lambda_vac) lambda_air,
+  tenuous-air extrapolation beyond 2.5 micron).
 Label tolerance: a transition is a candidate when
-  |lambda_vac - label * 100 A| < 100 A;
-  several candidates are broken by the largest pyneb emissivity at
-  Te = 10000 K, ne = 100 cm^-3, and the runner-up is recorded by
-  the generator (not stored here).
+  |lambda_vac - label * 100 A| < 100 A (the label quantum), at every
+  wavelength. Not widened in the far infrared: the 4-digit labels there are
+  NIST vacuum values, better than pyneb's ~1e-3 level energies (C2_15774um
+  would be -116 km/s, O4_2589um +271 km/s), so those keep their label.
+  Several metal candidates: largest pyneb emissivity at Te = 10000 K,
+  ne = 100 cm^-3.
 Offset km/s = (lambda_vac - label*100 A) / (label*100 A) * c, c = 299792.46 km/s.
 
 Unresolved labels (no pyneb atom, no candidate within the tolerance, or a
-non-unique Rydberg match; never typed from memory):
-#   - He2r_0101um
+never typed from memory):
 #   - Si4_0196um
 #   - Si7_0248um
 #   - Mg7_0303um
@@ -40,13 +41,9 @@ non-unique Rydberg match; never typed from memory):
 #   - O4_2589um
 #   - Fe1_3420um
 #   - O1_6310um
-#   - O3_8836um
-#   - O1_14554um
 #   - O1_14560um
 #   - C2_15774um
-#   - H1r_0262um
 #   - H1r_0373um
-#   - H1r_0750um
 The shock loader replaces each resolved label's wavelength with this value;
 unresolved labels keep the rounded label value from the file.
 """
@@ -54,6 +51,7 @@ unresolved labels keep the rounded label value from the file.
 __all__ = ["FLURY_INFRARED_VACUUM_AA", "FLURY_INFRARED_UNRESOLVED"]
 
 FLURY_INFRARED_VACUUM_AA: dict[str, float] = {
+    "He2r_0101um": 10126.577547114803,
     "He1r_0108um": 10832.966765453626,
     "Fe2_0126um": 12570.197238135146,
     "Fe2_0129um": 12946.193078500788,
@@ -83,19 +81,22 @@ FLURY_INFRARED_VACUUM_AA: dict[str, float] = {
     "Fe2_2599um": 259883.67299892817,
     "Si2_3481um": 348140.61706191796,
     "Fe2_3535um": 353486.8534386781,
+    "O3_8836um": 883563.155647427,
+    "O1_14554um": 1455348.5683450291,
     "H1r_0109um": 10941.160105554085,
     "H1r_0128um": 12821.671998696194,
     "H1r_0187um": 18756.27446666415,
     "H1r_0216um": 21661.286673622224,
+    "H1r_0262um": 26258.784253329803,
     "H1r_0405um": 40522.81520575587,
     "H1r_0465um": 46537.920587860244,
     "H1r_0745um": 74598.8189015051,
     "H1r_0590um": 59082.264569992054,
+    "H1r_0750um": 75025.0978666566,
     "H1r_1237um": 123719.27196280388,
     }
 
 FLURY_INFRARED_UNRESOLVED: tuple[str, ...] = (
-    'He2r_0101um',
     'Si4_0196um',
     'Si7_0248um',
     'Mg7_0303um',
@@ -103,11 +104,7 @@ FLURY_INFRARED_UNRESOLVED: tuple[str, ...] = (
     'O4_2589um',
     'Fe1_3420um',
     'O1_6310um',
-    'O3_8836um',
-    'O1_14554um',
     'O1_14560um',
     'C2_15774um',
-    'H1r_0262um',
     'H1r_0373um',
-    'H1r_0750um',
 )

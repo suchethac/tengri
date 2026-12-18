@@ -21,15 +21,17 @@ transition:
   only needs pyneb, scipy and h5py.
 
 Tolerance: a candidate is a transition with
-``|lambda_vac - label*100 A| < max(100 A, 1e-3 * label*100 A)``. Below 10 um
-that is 100 A, which covers the hundredths-of-a-micron rounding of the label.
-From 10 um up the tolerance is relative (1e-3), because the far-infrared
-labels are rounded further than the 100 A window allows (for example
-``O1_6310um``, O I 63 um). If several candidates match, the one with the
-largest pyneb emissivity at Te=1e4 K, ne=100 cm^-3 wins and the runner-up is
-recorded. A Rydberg label with more than one match, a label with no atom in
-pyneb, and a label with no candidate all stay unresolved, and the printed
-table gives the reason.
+``|lambda_vac - label*100 A| < 100 A``, the label quantum (a label may be rounded or
+truncated to hundredths of a micron), at every wavelength. It is not widened in the
+far infrared: there the 4-digit labels are already NIST vacuum values (C2_15774um is
+157.74 um), while pyneb's level energies are good to ~1e-3 only, so a wider window
+admits pyneb values worse than the label (C2_15774um -116 km/s, O4_2589um +271 km/s,
+O1_14560um -134 km/s; the last is a different line from O1_14554um, its fluxes differ).
+Such labels stay unresolved and the loader keeps the label. Several metal candidates
+are broken by the largest pyneb emissivity at Te=1e4 K, ne=100 cm^-3; several Rydberg
+candidates by the lowest upper level (the strongest in case B). The runner-up is
+recorded. A label with no atom in pyneb or no candidate stays unresolved, and the
+printed table gives the reason.
 
 Run with the pyneb environment::
 
@@ -50,26 +52,20 @@ from pathlib import Path
 
 import h5py
 import numpy as np
-from scipy import constants
-
 import pyneb as pn
+from scipy import constants
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 GRID = REPO_ROOT / "data" / "flury2025_shock_grids.h5"
-OUT = (
-    REPO_ROOT
-    / "src"
-    / "tengri"
-    / "components"
-    / "nebular"
-    / "_flury_infrared_wavelengths.py"
-)
+OUT = REPO_ROOT / "src" / "tengri" / "components" / "nebular" / "_flury_infrared_wavelengths.py"
 VENV_PYTHON = REPO_ROOT / ".venv" / "bin" / "python"
 
 #: Absolute label tolerance [A] below 10 um; from 10 um up the relative
 #: tolerance below applies instead.
 TOLERANCE_AA = 100.0
-TOLERANCE_REL_FIR = 1.0e-3
+#: Margin of the air-scale prescreen only (air->vacuum adds up to ~2.7e-4); the
+#: vacuum check that decides a candidate uses TOLERANCE_AA.
+AIR_PRESCREEN_REL = 1.0e-3
 C_KMS = 299792.458
 TE_EMISSIVITY_K = 1.0e4
 NE_EMISSIVITY_CM3 = 100.0
@@ -125,7 +121,7 @@ def _label_aa(label: str) -> float:
 
 def _tolerance_aa(label_aa: float) -> float:
     """Half-width [A] of the candidate window for a label at ``label_aa``."""
-    return max(TOLERANCE_AA, TOLERANCE_REL_FIR * label_aa)
+    return TOLERANCE_AA
 
 
 def _offset_kms(vac_aa: float, label_aa: float) -> float:
@@ -137,20 +133,22 @@ def _hydrogenic_transitions(r: float, z: int):
     out = []
     for n_lo in range(1, 9):
         for n_up in range(n_lo + 1, 31):
-            inv_lam = z * z * r * (1.0 / n_lo ** 2 - 1.0 / n_up ** 2)  # m^-1
+            inv_lam = z * z * r * (1.0 / n_lo**2 - 1.0 / n_up**2)  # m^-1
             out.append((n_up, n_lo, 1.0 / inv_lam * 1.0e10))
     return out
 
 
 def _rydberg_match(waves, label_aa: float):
-    """Unique transition within tolerance of the label; else raise."""
+    """Transition within tolerance of the label: the lowest upper level if several.
+
+    Returns ``(match, others)``; ``match`` is None when nothing is inside the window.
+    """
     tol = _tolerance_aa(label_aa)
     matches = [(n_up, n_lo, lam) for (n_up, n_lo, lam) in waves if abs(lam - label_aa) < tol]
-    if len(matches) == 0:
-        return None
-    if len(matches) > 1:
-        raise ValueError(f"label at {label_aa:.2f} A matches {len(matches)} transitions: {matches}")
-    return matches[0]
+    if not matches:
+        return None, []
+    matches.sort(key=lambda m: m[0])
+    return matches[0], matches[1:]
 
 
 def _roman(ion: int) -> str:
@@ -161,7 +159,7 @@ def _load_atom(elem: str, ion: int):
     """pyneb Atom(elem, ion), or (None, reason) when pyneb has no usable data."""
     try:
         atom = pn.Atom(elem, ion)
-    except Exception as exc:  # noqa: BLE001 - pyneb raises for missing ions
+    except Exception as exc:
         return None, f"pyneb has no {elem} {_roman(ion)} atom ({exc})"
     if not bool(atom.is_valid):
         return None, f"pyneb {elem} {_roman(ion)} atom not valid"
@@ -176,18 +174,22 @@ def _air_to_vac_tengri(air_aa: np.ndarray) -> np.ndarray:
     """
     if air_aa.size == 0:
         return np.zeros(0)
+    values = ",".join(repr(float(a)) for a in np.atleast_1d(air_aa))
     code = (
         "import json, sys\n"
         "import numpy as np\n"
         "from tengri.utils.air_vacuum import air_to_vac\n"
-        "print(json.dumps(air_to_vac(np.asarray([%s], dtype=np.float64)).tolist()))"
-        % ",".join(repr(float(a)) for a in np.atleast_1d(air_aa))
+        f"print(json.dumps(air_to_vac(np.asarray([{values}], dtype=np.float64)).tolist()))"
     )
     proc = subprocess.run(
         [str(VENV_PYTHON), "-c", code],
         capture_output=True,
         text=True,
-        env={"PYTHONPATH": str(REPO_ROOT / "src"), "PATH": "/usr/bin:/bin", "JAX_PLATFORMS": "cpu"},
+        env={
+            "PYTHONPATH": str(REPO_ROOT / "src"),
+            "PATH": "/usr/bin:/bin",
+            "JAX_PLATFORMS": "cpu",
+        },
     )
     if proc.returncode != 0:
         raise RuntimeError(f"tengri air->vac step failed:\n{proc.stderr}")
@@ -209,6 +211,7 @@ def main() -> None:
     # Entries: (label, label_aa, tol, air candidates [A], kind, atom or None).
     pending: list[tuple] = []
     atoms: dict[str, tuple] = {}  # prefix -> (atom or None, reason)
+    emissivity: dict[str, np.ndarray] = {}  # prefix -> pyneb emissivity matrix, for tie-breaks
 
     for label in um_labels:
         label_aa = _label_aa(label)
@@ -217,23 +220,26 @@ def main() -> None:
 
         if prefix in ("H1r", "He2r"):
             waves = hydro_H if prefix == "H1r" else hydro_HeII
-            try:
-                match = _rydberg_match(waves, label_aa)
-            except ValueError as exc:
-                # A non-unique Rydberg match means the label does not identify a
-                # single transition: never type it from memory, list it instead.
-                result[label] = (None, "", "", f"non-unique Rydberg match ({exc})")
-                continue
+            match, others = _rydberg_match(waves, label_aa)
             if match is None:
                 result[label] = (None, "", "", f"no Rydberg transition within {tol:.1f} A")
                 continue
             n_up, n_lo, vac = match
             name = "H" if prefix == "H1r" else "He II"
-            result[label] = (vac, f"{name} {n_up}->{n_lo}", "none (unique)", None)
+            runner = (
+                "; ".join(f"{u}->{lo} {lam:.2f} A" for u, lo, lam in others)
+                if others
+                else "none (unique)"
+            )
+            result[label] = (vac, f"{name} {n_up}->{n_lo}", runner, None)
 
         elif prefix == "He1r":
             air = np.array(
-                [float(lab) for lab in he1.labels if abs(float(lab) - label_aa) < tol + TOLERANCE_REL_FIR * label_aa]
+                [
+                    float(lab)
+                    for lab in he1.labels
+                    if abs(float(lab) - label_aa) < tol + AIR_PRESCREEN_REL * label_aa
+                ]
             )
             if air.size == 0:
                 result[label] = (None, "", "", f"no He I recombination line within {tol:.1f} A")
@@ -252,7 +258,7 @@ def main() -> None:
                 continue
             lines = np.asarray(atom.lineList, dtype=np.float64)
             # Prescreen on the air scale with a margin; the vacuum check follows.
-            window = tol + TOLERANCE_REL_FIR * label_aa
+            window = tol + AIR_PRESCREEN_REL * label_aa
             air = lines[(lines > 0.0) & (np.abs(lines - label_aa) < window)]
             if air.size == 0:
                 elem, ion = _ATOM[prefix]
@@ -273,6 +279,7 @@ def main() -> None:
                 result[label] = (None, "", "", f"no line within {tol:.1f} A (vacuum)")
                 continue
             cands = [(float(a), float(v)) for a, v, k in zip(air, vac_all, keep) if k]
+            prefix = label.split("_")[0]
             if kind == "He1r":
                 if len(cands) > 1:
                     result[label] = (None, "", "", f"several He I lines within tolerance: {cands}")
@@ -280,14 +287,26 @@ def main() -> None:
                 air_w, vac = cands[0]
                 result[label] = (vac, f"He I rec {air_w:.1f} air -> vac", "none (unique)", None)
                 continue
+            # Emissivity is only needed to break a tie. One call with no level
+            # arguments returns the whole (level_i, level_j) matrix from a single
+            # population solve (about 3.5 s for Fe II); a per-line call would
+            # repeat that solve for every candidate.
             scored = []
             for air_w, vac in cands:
                 lev_i, lev_j = [int(x) for x in atom.getTransition(air_w)]
-                emi = float(atom.getEmissivity(TE_EMISSIVITY_K, NE_EMISSIVITY_CM3, lev_i, lev_j))
+                if len(cands) > 1:
+                    if prefix not in emissivity:
+                        emissivity[prefix] = np.asarray(
+                            atom.getEmissivity(TE_EMISSIVITY_K, NE_EMISSIVITY_CM3)
+                        )
+                    emi = float(emissivity[prefix][lev_i - 1, lev_j - 1])
+                else:
+                    emi = float("nan")
                 scored.append((emi, vac, lev_i, lev_j))
-            scored.sort(key=lambda c: c[0], reverse=True)
+            if len(scored) > 1:
+                scored.sort(key=lambda c: c[0], reverse=True)
             emi, vac, lev_i, lev_j = scored[0]
-            elem, ion = _ATOM[label.split("_")[0]]
+            elem, ion = _ATOM[prefix]
             runner = "none (unique)"
             if len(scored) > 1:
                 runner = f"{scored[1][1]:.4f} A (emi {scored[1][0]:.3e})"
@@ -305,7 +324,9 @@ def main() -> None:
 
     n_um = len(um_labels)
     if len(resolved) + len(unresolved) != n_um:
-        raise RuntimeError(f"{len(resolved)} resolved + {len(unresolved)} unresolved != {n_um} um labels")
+        raise RuntimeError(
+            f"{len(resolved)} resolved + {len(unresolved)} unresolved != {n_um} um labels"
+        )
     if set(resolved) & set(unresolved):
         raise RuntimeError("a label is in both the resolved dict and the unresolved list")
     for label, vac in resolved.items():
@@ -316,8 +337,10 @@ def main() -> None:
     # ---- write the committed module -------------------------------------
     unresolved_block = "\n".join(f"#   - {n}" for n in unresolved) or "#   - none"
 
-    lines = ["    \"%s\": %r," % (n, resolved[n]) for n in um_labels if n in resolved]
-    dict_block = "FLURY_INFRARED_VACUUM_AA: dict[str, float] = {\n" + "\n".join(lines) + "\n    }\n"
+    lines = [f'    "{n}": {resolved[n]!r},' for n in um_labels if n in resolved]
+    dict_block = (
+        "FLURY_INFRARED_VACUUM_AA: dict[str, float] = {\n" + "\n".join(lines) + "\n    }\n"
+    )
     unresolved_tuple = (
         "FLURY_INFRARED_UNRESOLVED: tuple[str, ...] = (\n"
         + "\n".join(f"    {n!r}," for n in unresolved)
@@ -343,7 +366,7 @@ def main() -> None:
         "  R_H = R_inf / (1 + m_e/m_p), R_He = R_inf / (1 + m_e/m_He-4),\n"
         "  R_inf = {rinf:.10g} m^-1, m_e/m_p = {me_over_mp:.10g},\n"
         "  m_e/m_He-4 = {me_over_he4:.10g}  (scipy.constants / CODATA; vacuum wavelengths)\n"
-        "  n_lo <= 8, n_up <= 30; the match must be unique else the generator lists the label.\n"
+        "  n_lo <= 8, n_up <= 30; several matches: the lowest upper level (case B strongest).\n"
         "He1r_*: pyneb RecAtom('He', 1) recombination labels (air), converted below.\n"
         "Metal labels: pyneb Atom(elem, ion).lineList gives AIR wavelengths above\n"
         "  2000 A (far-infrared fine-structure lines included), converted to vacuum\n"
@@ -351,43 +374,49 @@ def main() -> None:
         "  fixed-point solution of lambda_vac = n(lambda_vac) lambda_air,\n"
         "  tenuous-air extrapolation beyond 2.5 micron).\n"
         "Label tolerance: a transition is a candidate when\n"
-        "  |lambda_vac - label * 100 A| < max({tol:.0f} A, {rel:g} * label * 100 A).\n"
-        "  Below 10 micron this is {tol:.0f} A. From 10 micron up it is the relative\n"
-        "  {rel:g} instead: the far-infrared labels are rounded further than the\n"
-        "  {tol:.0f} A window allows (for example O1_6310um, O I 63 micron, at\n"
-        "  631000 A against pyneb 631679 A). Several candidates are broken by the\n"
-        "  largest pyneb emissivity at Te = {te:.0f} K, ne = {ne:.0f} cm^-3.\n"
+        "  |lambda_vac - label * 100 A| < {tol:.0f} A (the label quantum), at every\n"
+        "  wavelength. Not widened in the far infrared: the 4-digit labels there are\n"
+        "  NIST vacuum values, better than pyneb's ~1e-3 level energies (C2_15774um\n"
+        "  would be -116 km/s, O4_2589um +271 km/s), so those keep their label.\n"
+        "  Several metal candidates: largest pyneb emissivity at Te = {te:.0f} K,\n"
+        "  ne = {ne:.0f} cm^-3.\n"
         "Offset km/s = (lambda_vac - label*100 A) / (label*100 A) * c, c = {c:.2f} km/s.\n"
         "\n"
         "Unresolved labels (no pyneb atom, no candidate within the tolerance, or a\n"
-        "non-unique match; never typed from memory):\n"
+        "never typed from memory):\n"
         "{unresolved}\n"
         "The shock loader replaces each resolved label's wavelength with this value;\n"
         "unresolved labels keep the rounded label value from the file.\n"
         '"""\n'
         "\n"
-        "__all__ = [\"FLURY_INFRARED_VACUUM_AA\", \"FLURY_INFRARED_UNRESOLVED\"]\n"
+        '__all__ = ["FLURY_INFRARED_VACUUM_AA", "FLURY_INFRARED_UNRESOLVED"]\n'
         "\n"
     )
 
-    text = header.format(
-        date=date.today().isoformat(),
-        pyneb=pn.__version__,
-        rinf=R_INF,
-        me_over_mp=float(constants.electron_mass / constants.proton_mass),
-        me_over_he4=float(
-            constants.electron_mass / constants.physical_constants["alpha particle mass"][0]
-        ),
-        tol=TOLERANCE_AA,
-        rel=TOLERANCE_REL_FIR,
-        te=TE_EMISSIVITY_K,
-        ne=NE_EMISSIVITY_CM3,
-        c=C_KMS,
-        unresolved=unresolved_block,
-    ) + dict_block + "\n" + unresolved_tuple
+    text = (
+        header.format(
+            date=date.today().isoformat(),
+            pyneb=pn.__version__,
+            rinf=R_INF,
+            me_over_mp=float(constants.electron_mass / constants.proton_mass),
+            me_over_he4=float(
+                constants.electron_mass / constants.physical_constants["alpha particle mass"][0]
+            ),
+            tol=TOLERANCE_AA,
+            te=TE_EMISSIVITY_K,
+            ne=NE_EMISSIVITY_CM3,
+            c=C_KMS,
+            unresolved=unresolved_block,
+        )
+        + dict_block
+        + "\n"
+        + unresolved_tuple
+    )
 
     OUT.write_text(text)
-    print(f"wrote {OUT} ({len(resolved)} resolved, {len(unresolved)} unresolved, {n_um} um labels)")
+    print(
+        f"wrote {OUT} ({len(resolved)} resolved, {len(unresolved)} unresolved, {n_um} um labels)"
+    )
     print()
     print(f"{'label':<14} {'transition':<40} {'vacuum A':>12} {'offset km/s':>12}   runner-up")
     print("-" * 120)
