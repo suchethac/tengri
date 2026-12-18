@@ -79,9 +79,11 @@ Lines triggers SFH first. Luminosity-weighted quantities in
 from typing import NamedTuple
 
 import jax.numpy as jnp
+import numpy as np
 
 from tengri._deprecated import UNSET, resolve_renamed_flag
 from tengri._mapping import ReadOnlyPropertyMapping
+from tengri.forward.line_catalog import join_line_catalog, line_contributors
 
 
 class _SEDCallable:
@@ -1425,8 +1427,9 @@ class LineProperties(_CachedBase):
         Returns
         -------
         jnp.ndarray, shape (n_lines,)
-            Wavelengths published by the active nebular backend. Empty array
-            when the backend does not expose a discrete catalog (BakedIn, Shock).
+            Wavelengths published by the active nebular backend, followed by the
+            lines of each line contributor. Empty array when neither exists
+            (BakedIn, Shock).
 
         Notes
         -----
@@ -1444,8 +1447,9 @@ class LineProperties(_CachedBase):
         -------
         jnp.ndarray, shape (n_lines,)
             Line luminosities in the same dust regime as the headline fields
-            (attenuated by the active dust model when present). Empty array
-            when the backend does not expose a discrete catalog.
+            (attenuated by the active dust model when present); a line
+            contributor's lines carry its own screen. Empty array
+            when neither the backend nor a contributor exposes a discrete catalog.
 
         Notes
         -----
@@ -2189,12 +2193,38 @@ class Prediction:
         if "L_agn_bol" in derived:
             self._cache["agn_bol_erg"] = jnp.asarray(derived["L_agn_bol"])
 
+    def _append_line_contributors(self):
+        """Append the line contributors' lines [erg/s] to the cached catalog.
+
+        Each contributor's lines follow the nebular ones and carry the contributor's own
+        screen (:mod:`tengri.forward.line_catalog`).
+        """
+        owners = line_contributors(self._model)
+        if not owners:
+            return
+        from tengri.utils.scale import pow10
+
+        waves, log_lums = join_line_catalog(
+            owners,
+            np.zeros(0),
+            jnp.zeros(0),
+            self._params,
+            self._cache["_state"],
+            log_domain=True,
+            targets=None,
+            tolerance_aa=None,
+            redden=True,
+        )
+        self._cache["line_waves"] = jnp.concatenate([self._cache["line_waves"], waves])
+        self._cache["line_lums"] = jnp.concatenate([self._cache["line_lums"], pow10(log_lums)])
+
     def _ensure_lines(self):
-        """Compute and cache nebular emission line luminosities.
+        """Compute and cache emission line luminosities.
 
         Reads the discrete catalog published by
         :class:`~tengri.components.nebular.component.NebularSEDComponent`
-        (``state.derived["line_waves"]`` / ``["line_lums"]``). Matches
+        (``state.derived["line_waves"]`` / ``["line_lums"]``), then appends the lines of
+        every line contributor. Matches
         legacy-path luminosities within numerical tolerance for both
         Cue and CloudyGrid backends.
 
@@ -2218,6 +2248,7 @@ class Prediction:
             # silence, now warn too. Warning here as well fired it twice.
             self._cache["line_waves"] = jnp.array([])
             self._cache["line_lums"] = jnp.array([])
+            self._append_line_contributors()
             self._cache["q_h_total"] = jnp.array(jnp.nan)
             self._cache["log_q_h_total"] = jnp.array(jnp.nan)
             return
@@ -2255,6 +2286,7 @@ class Prediction:
         else:
             self._cache["line_waves"] = jnp.array([])
             self._cache["line_lums"] = jnp.array([])
+        self._append_line_contributors()
 
         # Q_H: compute from backend's precomputed table if available.
         # Uses the orchestrator-published ``age_weights`` (Msun/bin) +

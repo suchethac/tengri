@@ -116,6 +116,10 @@ ALLOWLIST: dict[str, str] = {
         "never forms a splat model constant, so the jit(vmap) XLA miscompile it guards against "
         "is not reached by it"
     ),
+    "forward/line_catalog.py::join_line_catalog": (
+        "traced targets -> matched in JAX like concrete ones; a target with no match is "
+        "-inf (zero flux) instead of the host-side ValueError (#3997)"
+    ),
     "forward/sed_model.py::SEDModel.__init__": (
         "catalog or free redshift -> z-table enabled in both branches (#2858)"
     ),

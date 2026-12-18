@@ -424,6 +424,7 @@ def _core_row(setup: PerAgeSetup, row) -> dict:
         redden=False,
         state=state,
         params_are_resolved=True,
+        contributors=False,
     )
     cube = jnp.asarray(state.derived["lnu_age_ion"])
     weights = jnp.asarray(state.derived["age_weights"])

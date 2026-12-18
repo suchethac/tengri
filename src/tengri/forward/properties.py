@@ -405,7 +405,10 @@ def _published_line_wavelengths_static(model, backend):
         ``assert_allclose(rtol=1e-12, atol=0.0)`` over both the default and
         the legacy-subset cue catalog, see the #2239 regression test). ``None``
         when no static source is known for this backend (skip, rather than
-        guess).
+        guess). The nebular backend's lines only: a line contributor's lines are
+        joined at :func:`tengri.forward.line_catalog.join_line_catalog`, and every
+        caller of this function (the nebular grid's target snap, the kinematic-group
+        check, the headline-line warning) asks about the nebular catalog.
 
     Notes
     -----
