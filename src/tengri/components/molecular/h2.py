@@ -16,6 +16,7 @@ from importlib.resources import as_file, files
 from typing import NamedTuple
 
 import h5py
+import jax
 import jax.numpy as jnp
 import numpy as np
 from jax.scipy.special import logsumexp
@@ -28,7 +29,14 @@ from tengri.components.molecular.h2_levels import (
 from tengri.config.exceptions import ConfigError
 from tengri.utils.physics_constants import C_CGS, H_PLANCK, M_ELECTRON, M_PROTON, M_SUN
 
-__all__ = ["H2Static", "build_static", "h2_log_lums", "load_line_data"]
+__all__ = [
+    "LINE_INDICES",
+    "H2Static",
+    "build_static",
+    "h2_log_lums",
+    "h2_mean_opr",
+    "load_line_data",
+]
 
 
 #: Default temperature limits [K].
@@ -43,7 +51,7 @@ _K_DEFAULT = 12
 _RATES_DEFAULT = "wan2018"
 
 #: S(0) to S(7) correspond to J = 2 to 9.
-_LINE_INDICES = slice(2, 10)  # levels 2..9
+LINE_INDICES = slice(2, 10)  # levels 2..9
 
 
 class H2Static(NamedTuple):
@@ -141,8 +149,8 @@ def build_static(
     ln_t = np.concatenate(ln_t)
     ln_w = np.concatenate(ln_w)
 
-    a = einstein_a[_LINE_INDICES]
-    wv = wave_um[_LINE_INDICES]
+    a = einstein_a[LINE_INDICES]
+    wv = wave_um[LINE_INDICES]
 
     # m_H2 = 2 * (m_p + m_e) ≈ 2 * m_H
     m_h2 = 2.0 * (M_PROTON + M_ELECTRON)
@@ -234,3 +242,41 @@ def h2_log_lums(
     # para indices 1..4, ortho indices 1..4 (since J=0 is index 0)
     lines = jnp.stack([para[1:5], ortho[1:5]], axis=1).ravel()
     return log_mass + s.log_per_msun + lines
+
+
+def h2_mean_opr(slope: float, opr_frac: float, s: H2Static) -> jnp.ndarray:
+    r"""Ortho-to-para ratio of the warm gas, averaged over its temperature distribution.
+
+    Parameters
+    ----------
+    slope : float
+        Power-law index n of dN/dT proportional to T^-n.
+    opr_frac : float
+        OPR fraction relative to equilibrium, applied below t_eq.
+    s : H2Static
+        Static data from :func:`build_static`.
+
+    Returns
+    -------
+    jnp.ndarray
+        Mean ortho-to-para ratio [dimensionless] of the gas below t_eq.
+
+    Notes
+    -----
+    **JIT-compatible**: yes. **Gradient-safe**: yes.
+
+    .. math::
+
+        \mathrm{OPR} = \xi \,
+        \frac{\sum_{T_i < T_{\rm eq}} w_i \, Z_{\rm o}(T_i) / Z_{\rm p}(T_i)}
+        {\sum_{T_i < T_{\rm eq}} w_i}, \qquad w_i \propto q_i \, T_i^{\,1-n},
+
+    where :math:`\xi` is ``opr_frac``, :math:`q_i` the quadrature weight in ln T, and
+    :math:`Z_{\rm o}`, :math:`Z_{\rm p}` the partition sums of the ortho and para ladders
+    over the J <= 15 levels of the level file. The ratio :math:`Z_{\rm o}/Z_{\rm p}` is the
+    equilibrium ortho-to-para ratio.
+    """
+    ln_z = logsumexp(s.levels.ln_lte, axis=-1)  # (2, n_t): para, ortho
+    equilibrium = jnp.exp(ln_z[1] - ln_z[0])
+    ln_f = jnp.where(s.warm, s.lnw + (1.0 - slope) * s.lnT, -jnp.inf)
+    return opr_frac * jnp.sum(jax.nn.softmax(ln_f) * equilibrium)

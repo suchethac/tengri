@@ -375,6 +375,13 @@ _CANONICAL_UNITS: dict[str, str] = {
     "line_contrib_phot_lnu_precomp": "erg/s/Hz",
     "line_contrib_restband_lnu_precomp": "erg/s/Hz",
     "line_contrib_spec_lnu_precomp": "erg/s/Hz",
+    # Molecular (H2) rotational line emission.
+    "sed_molecular": "erg/s/Hz",
+    "log_line_lums_molecular": "dex",
+    "log_line_lums_molecular_attenuated": "dex",
+    "log_warm_h2_mass": "dex",
+    "h2_opr": "dimensionless",
+    "L_H2": "dex",
     # Spectrum LUT (published when approx=SpectrumPrecomp() is set).
     # Per-pixel rest-frame Lν at spectrum pixel centers.
     "spec_eff_waves": "Angstrom",

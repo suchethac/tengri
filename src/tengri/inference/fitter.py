@@ -1579,10 +1579,13 @@ def _resolve_batch_fit_approx(model, approx, data_type):
 
         if _has_free_agb_dust_weight(model):
             return model
-        # age_binned (#2528): no WavePrecomp/SpectrumPrecomp LUT, mirroring
+        # age_binned (#2528) and molecular have no WavePrecomp/SpectrumPrecomp LUT, mirroring
         # Fitter._auto_approx_config's same-named guard -- "auto" stays exact
         # rather than attempting a clone that raises at construction.
-        if getattr(getattr(model, "spec", None), "dust_model", None) == "age_binned":
+        spec = getattr(model, "spec", None)
+        if getattr(spec, "dust_model", None) == "age_binned" or getattr(
+            spec, "molecular_h2", False
+        ):
             return model
 
         state = getattr(model, "approx", None)
@@ -2859,11 +2862,14 @@ class Fitter:
             WavePrecomp,
         )
 
-        # age_binned (#2528) has no WavePrecomp/SpectrumPrecomp LUT (a build
+        # age_binned (#2528) and molecular have no WavePrecomp/SpectrumPrecomp LUT (a build
         # with either explicit raises at construction, see SEDModel.__init__);
         # "auto" must still resolve to a model that fits, so it stays exact
         # here rather than attempting a clone that would raise.
-        if getattr(getattr(model, "spec", None), "dust_model", None) == "age_binned":
+        spec = getattr(model, "spec", None)
+        if getattr(spec, "dust_model", None) == "age_binned" or getattr(
+            spec, "molecular_h2", False
+        ):
             return None
         # AGB dust-shell (#2534): "auto" resolves to the exact path for a
         # model with a free agb_dust_weight (see _has_free_agb_dust_weight).
