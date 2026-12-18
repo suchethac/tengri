@@ -251,14 +251,13 @@ _RESOLVED_UV: frozenset[str] = frozenset(
 _BLENDED_UV: frozenset[str] = frozenset({"NV_1240", "SiIV_1396", "CIV_1549"})
 
 #: Far-infrared fine-structure lines that photodissociation regions (PDRs) emit as well as
-#: ionized gas, with vacuum wavelengths [Angstrom]. The first five are from measured rest
-#: frequencies (Leiden LAMDA atomic files); [Si II] 35 um is from NIST ASD.
+#: ionized gas, with vacuum wavelengths [Angstrom]. The first five are read from the shared
+#: name lookup; [Si II] 35 um is not in it and comes from NIST ASD.
 PDR_SENSITIVE_LINES: dict[str, float] = {
-    "CII_158": 1577409.30,
-    "OI_63": 631836.71,
-    "OI_145": 1455254.55,
-    "CI_370": 3704150.64,
-    "CI_609": 6091353.67,
+    **{
+        name: _NAME_TO_WAVELENGTH[name]
+        for name in ("CII_158", "OI_63", "OI_145", "CI_370", "CI_609")
+    },
     "SiII_35": 348140.0,
 }
 
