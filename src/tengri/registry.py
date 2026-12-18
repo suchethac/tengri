@@ -746,8 +746,13 @@ def _resolve_category(value: str | None, accepted, *, listing: str) -> str | Non
 # ──────────────────────────────────────────────────────────────────
 
 
-def list_agn_models(*, status: str | None = None) -> _RegistryTable:
+def list_agn_models(*args: object, status: str | None = None) -> _RegistryTable:
     """List all registered AGN SED models.
+
+    This menu is the monolithic models only; the composable blocks live on
+    :func:`list_agn_blocks`. There is no category axis here, so a positional
+    argument is a mistake, not a filter: it raises ``TypeError`` pointing at
+    :func:`list_agn_blocks` and the valid categories.
 
     Parameters
     ----------
@@ -760,6 +765,15 @@ def list_agn_models(*, status: str | None = None) -> _RegistryTable:
     list of dict
         List of metadata dicts. Prints as a table in a notebook.
     """
+    if args:
+        from tengri.components.agn.blocks._protocol import AGN_BLOCKS
+
+        accepted = sorted(AGN_BLOCKS)
+        raise TypeError(
+            "list_agn_models() takes no positional argument: it has no category "
+            f"axis. The composable blocks are listed with "
+            f"list_agn_blocks(category=...); valid categories: {accepted}."
+        )
     from tengri.components.agn.unified import AGN_MODELS
 
     out = [_entry_to_dict(n, e, kind="agn_model") for n, e in AGN_MODELS.items()]
@@ -821,7 +835,7 @@ def _monolithic_agn_model_rows() -> list[dict]:
     return rows
 
 
-def list_agn_blocks(*, category: str | None = None, status: str | None = None) -> _RegistryTable:
+def list_agn_blocks(category: str | None = None, *, status: str | None = None) -> _RegistryTable:
     """List all registered composable AGN block implementations.
 
     Blocks are the fine-grained components of AGN SEDs: disc, nlr, blr,
@@ -853,6 +867,7 @@ def list_agn_blocks(*, category: str | None = None, status: str | None = None) -
     --------
     >>> import tengri
     >>> tengri.list_agn_blocks(category="disc")
+    >>> tengri.list_agn_blocks("torus")
     >>> tengri.list_agn_blocks(status="production")
     """
     from tengri.components.agn.blocks._protocol import AGN_BLOCK_META, AGN_BLOCKS
@@ -1373,7 +1388,7 @@ _RADIO_BLOCK_METADATA: dict[tuple[str, str], dict[str, str]] = {
 }
 
 
-def list_radio_blocks(*, category: str | None = None, status: str | None = None) -> _RegistryTable:
+def list_radio_blocks(category: str | None = None, *, status: str | None = None) -> _RegistryTable:
     """List the composable radio sub-block variants: ``sf`` and ``agn``.
 
     Radio is selected along two independent axes: the star-forming
@@ -1403,6 +1418,7 @@ def list_radio_blocks(*, category: str | None = None, status: str | None = None)
     --------
     >>> import tengri
     >>> tengri.list_radio_blocks(category="sf")
+    >>> tengri.list_radio_blocks("agn")
     >>> tengri.list_radio_blocks()
     """
     from tengri.components.radio.component import AGN_RADIO_MODELS, SF_RADIO_MODELS
