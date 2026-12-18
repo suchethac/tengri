@@ -1164,10 +1164,12 @@ def build_model_from_config(
     nebular = _defs["nebular"] if nebular is _UNSET else nebular
     agn = _defs["agn"] if agn is _UNSET else agn
     redshift = _defs["redshift"] if redshift is _UNSET else redshift
+    from tengri.components.agn._params import PARAMS as _AGN_PARAMS
     from tengri.components.stellar.sps.dsps_wrapper import SSPData, load_ssp_data
     from tengri.observation.observation import Observation
     from tengri.parameters.parameters import Parameters
     from tengri.parameters.priors import Uniform
+    from tengri.protocols.component import declared_prior
 
     # --- Load SSP data ---
     if isinstance(ssp, str):
@@ -1193,7 +1195,7 @@ def build_model_from_config(
     # compositional) because L_bol is specified directly, avoiding
     # the circular dependency L_AGN = f × (L_stellar + L_AGN).
     if agn is not None and "agn_lum_ratio" not in expanded and "agn_log_lbol" not in expanded:
-        expanded["agn_log_lbol"] = Uniform(8.0, 12.0)
+        expanded["agn_log_lbol"] = declared_prior(_AGN_PARAMS, "agn_log_lbol")
 
     # --- Build Parameters ---
     sfh_tokens = [t.strip() for t in sfh.replace("+", " ").split()]
