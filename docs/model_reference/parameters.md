@@ -56,7 +56,7 @@ Table {ref}`1 <tab-params>` lists all configurable parameters in tengri, groupe
 | `neb_logU` | $\log U$ | Uniform | $[-4, -1]$ | --- | Ionization parameter |
 | `neb_dig_frac` | $f_{\rm DIG}$ | Uniform | $[0, 0.6]$ | --- | DIG mixing fraction |
 | *Shock Emission (MAPPINGS V / 3MdBs)* |  |  |  |  |  |
-| `shock_frac` | $f_{\rm shock}$ | Fixed(0) | $[0, 1]$ | --- | Shock fraction of nebular H$\alpha$ |
+| `shock_frac` | $f_{\rm shock}$ | Fixed(0) | $[0, 1)$ | --- | Shock share of the total H$\beta$ |
 | `shock_velocity` | $v_s$ | Fixed(300) | $[100, 1000]$ | km s$^{-1}$ | Shock velocity |
 | `shock_log_density` | $\log n$ | Fixed(0) | $[-2, 3]$ | cm$^{-3}$ | Log pre-shock density (snapped) |
 | `shock_b_over_sqrt_n` | $B$ | Fixed(1) | --- | $\mu$G | Magnetic field strength (snapped) |
@@ -79,6 +79,6 @@ Table {ref}`1 <tab-params>` lists all configurable parameters in tengri, groupe
 | *Observation* |  |  |  |  |  |
 | `redshift` | $z$ | Fixed | --- | --- | Redshift |
 | `sigma_v_kms` | $\sigma_v$ | Fixed(0) | $[0, 2000]$ | km s$^{-1}$ | Stellar velocity dispersion |
-| `noise_dof` | $\nu$ | Fixed($\infty$) | $[2, \infty)$ | --- | Student-$t$ degrees of freedom |
+| `noise_dof` | $\nu$ | Fixed(0) | $[0, \infty)$ | --- | Student-$t$ degrees of freedom (0 selects the Gaussian likelihood) |
 
 : Complete parameter reference for tengri. "Prior" indicates the recommended distribution type. Ranges are indicative defaults; users may adjust them via `Parameters`.

@@ -158,7 +158,7 @@ The standard Kubota and Done (2018) parameterization assumes a non-relativistic 
 
 #### Planned: standalone differentiable Kerr ray-tracing backend.
 
- In the current implementation, KYCONV-style relativistic effects are folded into the `relagn` disc grid above, with inclination treated as a fixed projection rather than a fit parameter.
+ In the current implementation, KYCONV-style relativistic effects are folded into the `relagn` disc grid above, with inclination entering only through the projection factor $2\cos i$ (`agn_cos_inc`).
 
 (app-qsogen)=
 
@@ -394,7 +394,7 @@ Pei, Yichuan C. 1992. "Interstellar Dust from the Milky Way to the Magellanic Cl
 
 Stalevski, Marko, Claudio Ricci, Yoshihiro Ueda, Paulina Lira, Jacopo Fritz, and Maarten Baes. 2016. "The dust covering factor in active galactic nuclei." 458: 2288--302. <https://doi.org/10.1093/mnras/stw444>.
 
-Temple, Matthew J., Paul C. Hewett, and Manda Banerji. 2021. "QSOgen: a model of the UV-to-submillimetre spectral energy distributions of quasars." 508: 737--54. <https://doi.org/10.1093/mnras/stab2586>.
+Temple, Matthew J., Paul C. Hewett, and Manda Banerji. 2021. "Modelling type 1 quasar colours in the era of Rubin and Euclid." 508: 737--54. <https://doi.org/10.1093/mnras/stab2586>.
 
 Tsuzuki, Yuka, Kimiaki Kawara, Yuzuru Yoshii, Shinki Oyabu, Toshihiko Tanabé, and Yoshiki Matsuoka. 2006. "Fe II Emission in 14 Low-Redshift Quasars. I. Observations." 650: 57--79. <https://doi.org/10.1086/506376>.
 

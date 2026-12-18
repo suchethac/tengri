@@ -302,7 +302,7 @@ class Parameters:
         Default: ``["dpl", "field"]``.
     n_grid : int
         Grid size for stochastic SFH (latent dimensions).
-        Default: 64.
+        Default: 256.
     stochastic : bool
         **DEPRECATED**. Use mean_sfh_type with/without 'field' instead.
 
@@ -3009,8 +3009,9 @@ class Parameters:
         -----
         **JIT-compatible**: yes.
 
-        **Memory**: For n=1000, a 20-parameter model, and n_grid=64 (stochastic),
-        the output dict occupies roughly 100 KB.
+        **Memory**: n=1000 draws of a 20-parameter stochastic model with the
+        default n_grid=256 hold 1000 x (20 + 256) values, about 2.2 MB in
+        float64.
 
         Examples
         --------

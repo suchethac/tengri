@@ -111,9 +111,9 @@ jobs:
           restore-keys: |
             tengri-jax-slow-weekly-${{ hashFiles('pyproject.toml') }}-
             tengri-jax-slow-weekly-
-      # `-m weekly` replaces the default addopts selector, so the `slow` deselection
+      # `-m 'weekly and not vi'` replaces the default addopts selector, so the `slow` deselection
       # does not apply; `-n 0` keeps it serial (NUTS peaks at several GB).
-      - run: python -X faulthandler -m pytest tests/inference/test_profile_mass.py -v -m weekly -n 0 --timeout=9000 --timeout-method=signal --durations=30
+      - run: python -X faulthandler -m pytest tests/inference/test_profile_mass.py -v -m 'weekly and not vi' -n 0 --timeout=9000 --timeout-method=signal --durations=30
         timeout-minutes: 155
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: always() && steps.jax_cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')

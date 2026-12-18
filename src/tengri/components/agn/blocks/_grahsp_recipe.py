@@ -190,17 +190,24 @@ def _log_l5100(agn_log_lbol, total):
     )
 
 
-def grahsp_selection_closes(nlr_block: str, blr_block: str, feii_block: str) -> bool:
-    """True when at least one line stage is selected and every selected stage is GRAHSP.
+def grahsp_unbudgeted_lines(nlr_block: str, blr_block: str, feii_block: str):
+    """Selected line stages outside the native GRAHSP normalization."""
+    return tuple(
+        (stage, block)
+        for stage, block, native in (
+            ("nlr", nlr_block, {"grahsp"}),
+            ("blr", blr_block, {"grahsp"}),
+            ("feii", feii_block, GRAHSP_FEII_BLOCKS),
+        )
+        if block != "none" and block not in native
+    )
 
-    Those selections are the ones :func:`grahsp_recipe_log_l5100` normalizes: a stage set to
-    any other block (``analytic``, ``boroson_green``, ...) is outside the sum and not closed.
-    """
-    chosen = {"nlr": nlr_block, "blr": blr_block, "feii": feii_block}
-    if all(block == "none" for block in chosen.values()):
-        return False
-    accepted = {"nlr": {"grahsp"}, "blr": {"grahsp"}, "feii": GRAHSP_FEII_BLOCKS}
-    return all(block == "none" or block in accepted[stage] for stage, block in chosen.items())
+
+def grahsp_selection_closes(nlr_block: str, blr_block: str, feii_block: str) -> bool:
+    """True when at least one line stage is selected and every selected stage is GRAHSP."""
+    return any(block != "none" for block in (nlr_block, blr_block, feii_block)) and not (
+        grahsp_unbudgeted_lines(nlr_block, blr_block, feii_block)
+    )
 
 
 def grahsp_recipe_log_l5100(

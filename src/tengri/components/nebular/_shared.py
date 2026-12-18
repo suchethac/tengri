@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math as _math
 from collections.abc import Callable
+from typing import NamedTuple
 
 import jax
 import jax.numpy as jnp
@@ -23,7 +24,11 @@ from tengri.components.nebular._constants import (
     NEBULAR_FREEFREE_TAIL_ALPHA_NU,
 )
 from tengri.utils.gaussian_segments import gaussian_cell_fractions
-from tengri.utils.physics_constants import C_KM_S as _C_KM_S, K_BOLTZ as _K_BOLTZ
+from tengri.utils.physics_constants import (
+    C_KM_S as _C_KM_S,
+    CASE_B_ALPHA_B_T4,
+    K_BOLTZ as _K_BOLTZ,
+)
 from tengri.utils.scale import apply_log10_scale, pow10, representable_denominator
 from tengri.utils.ssp_anchor import ZERO_AGE_ANCHOR_FLOOR_LG_AGE_YR
 
@@ -91,37 +96,76 @@ def _cell_edges(obs_wavelengths: jnp.ndarray) -> jnp.ndarray:
     return jnp.concatenate([obs_wavelengths[:1], inner, obs_wavelengths[-1:]])
 
 
-def _render_cells(idx, valid, centers, luminosities, width, edges, cell_nu):
-    """Spectral luminosity density of Gaussian lines over the cells ``idx`` (one per line)."""
+def _line_cell_fractions(idx, valid, centers, width, edges, cell_nu):
+    """Gaussian fractions and frequency widths on the selected cells."""
     fractions = gaussian_cell_fractions(
         edges[idx], edges[idx + 1], centers[:, None], width[:, None]
     )
     nu_w = cell_nu[idx]
-    usable = valid & (nu_w > 0.0)
+    return fractions, nu_w, valid & (nu_w > 0.0)
+
+
+def _render_cells(idx, valid, centers, luminosities, width, edges, cell_nu):
+    """Spectral luminosity density of Gaussian lines over the cells ``idx`` (one per line)."""
+    fractions, nu_w, usable = _line_cell_fractions(idx, valid, centers, width, edges, cell_nu)
     density = jnp.where(
         usable, fractions * luminosities[:, None] / jnp.where(usable, nu_w, 1.0), 0.0
     )
     return jnp.zeros_like(cell_nu).at[idx].add(density)
 
 
-def _render_window(centers, luminosities, width, edges, cell_nu):
-    """Each line on its own window of :data:`LINE_WINDOW_NODES` cells."""
-    n_wave = cell_nu.shape[0]
+def _line_cell_indices(centers, width, edges, n_wave, *, window):
+    """Indices and in-grid mask for the same windowed or dense Gaussian profile."""
+    if not window:
+        idx = jnp.broadcast_to(jnp.arange(n_wave), (centers.shape[0], n_wave))
+        return idx, jnp.ones(idx.shape, bool)
     half = _LINE_WINDOW_SIGMAS * width * centers
     below = jnp.searchsorted(edges, centers - half) - 1
     first = jnp.where(below < 0, 0, jnp.minimum(below, n_wave - 1))
     raw = first[:, None] + jnp.arange(LINE_WINDOW_NODES)[None, :]
-    return _render_cells(
-        jnp.minimum(raw, n_wave - 1), raw < n_wave, centers, luminosities, width, edges, cell_nu
-    )
+    return jnp.minimum(raw, n_wave - 1), raw < n_wave
+
+
+def _render_window(centers, luminosities, width, edges, cell_nu):
+    """Each line on its own window of :data:`LINE_WINDOW_NODES` cells."""
+    idx, valid = _line_cell_indices(centers, width, edges, cell_nu.size, window=True)
+    return _render_cells(idx, valid, centers, luminosities, width, edges, cell_nu)
 
 
 def _render_dense(centers, luminosities, width, edges, cell_nu):
     """Each line on every cell of the grid."""
-    n_wave = cell_nu.shape[0]
-    idx = jnp.broadcast_to(jnp.arange(n_wave), (centers.shape[0], n_wave))
-    return _render_cells(
-        idx, jnp.ones(idx.shape, bool), centers, luminosities, width, edges, cell_nu
+    idx, valid = _line_cell_indices(centers, width, edges, cell_nu.size, window=False)
+    return _render_cells(idx, valid, centers, luminosities, width, edges, cell_nu)
+
+
+def _line_windows_fit(centers, width, edges):
+    """Whether every line's Gaussian is covered by the fixed-size window."""
+    half = _LINE_WINDOW_SIGMAS * width * centers
+    first = jnp.searchsorted(edges, centers - half)
+    last = jnp.searchsorted(edges, centers + half)
+    return jnp.max(last - first) + 1 <= LINE_WINDOW_NODES
+
+
+class _FixedLineCells(NamedTuple):
+    """Nonzero Gaussian cells for fixed kinematics, in line-major order."""
+
+    line_index: jnp.ndarray
+    wave_index: jnp.ndarray
+    fraction: jnp.ndarray
+    frequency_width: jnp.ndarray
+
+
+def _fixed_line_cells(wave, rest_waves, sigma_kms, delta_v_kms):
+    """Build the sparse geometry of the exact renderer for fixed line kinematics."""
+    centers = jnp.asarray(rest_waves) * (1.0 + delta_v_kms / _C_KM_S)
+    width = jnp.broadcast_to(jnp.asarray(sigma_kms), centers.shape) / _C_KM_S
+    edges, cell_nu = _cell_edges(wave), _nu_quadrature_weights(wave)
+    window = wave.size > LINE_WINDOW_NODES and bool(_line_windows_fit(centers, width, edges))
+    idx, valid = _line_cell_indices(centers, width, edges, wave.size, window=window)
+    fractions, nu_w, usable = _line_cell_fractions(idx, valid, centers, width, edges, cell_nu)
+    line, cell = np.nonzero(np.asarray(usable & (fractions != 0.0)))
+    return _FixedLineCells(
+        jnp.asarray(line), idx[line, cell], fractions[line, cell], nu_w[line, cell]
     )
 
 
@@ -183,6 +227,8 @@ def render_nebular_lines(
     line_luminosities: jnp.ndarray,
     obs_wavelengths: jnp.ndarray,
     line_sigma_kms: float | jnp.ndarray | Callable = 0.0,
+    *,
+    _fixed_cells: _FixedLineCells | None = None,
 ) -> jnp.ndarray:
     r"""Render nebular emission lines as Gaussians integrated over the cells of the grid.
 
@@ -235,9 +281,13 @@ def render_nebular_lines(
     if jnp.ndim(line_luminosities) == 2:  # a leading per-age axis (Cue keep_age_axis)
         return jax.vmap(
             lambda lum: render_nebular_lines(
-                line_wavelengths, lum, obs_wavelengths, line_sigma_kms
+                line_wavelengths, lum, obs_wavelengths, line_sigma_kms, _fixed_cells=_fixed_cells
             )
         )(line_luminosities)
+    if _fixed_cells is not None:
+        line, idx, fraction, dnu = _fixed_cells
+        density = fraction * line_luminosities[line] / dnu
+        return jnp.zeros_like(obs_wavelengths).at[idx].add(density)
     if callable(line_sigma_kms):
         line_sigma_kms, delta_v_kms = line_sigma_kms(line_wavelengths)
         line_wavelengths = line_wavelengths * (1.0 + delta_v_kms / _C_KM_S)
@@ -250,10 +300,7 @@ def render_nebular_lines(
     n_wave = obs_wavelengths.shape[0]
     if n_wave <= LINE_WINDOW_NODES:
         return _render_dense(*args)
-    half = _LINE_WINDOW_SIGMAS * width * centers
-    first = jnp.searchsorted(edges, centers - half)
-    last = jnp.searchsorted(edges, centers + half)
-    fits = jnp.max(last - first) + 1 <= LINE_WINDOW_NODES
+    fits = _line_windows_fit(centers, width, edges)
     # Each branch is checkpointed so the backward pass of the cond keeps only its inputs.
     return jax.lax.cond(fits, jax.checkpoint(_render_window), jax.checkpoint(_render_dense), *args)
 
@@ -909,7 +956,7 @@ def neb_logzsol_to_mappings_zeta(logzsol: jnp.ndarray) -> jnp.ndarray:
 # Case B recombination coefficient at T=10^4 K [cm³/s]
 # Storey & Hummer (1995) via pyNeb: alpha_B(1e4 K, ne=100) = 2.585e-13
 # Power-law slope: T^{-0.847} (SH95 fit over 5e3–3e4 K, via pyNeb getTotRecombination)
-_ALPHA_B_T4: float = 2.585e-13
+_ALPHA_B_T4: float = CASE_B_ALPHA_B_T4
 _ALPHA_B_SLOPE: float = -0.847
 
 # Lyman-α vacuum wavelength [Å]

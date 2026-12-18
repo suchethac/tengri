@@ -54,6 +54,7 @@ __all__ = [
     "missing_property_message",
     "register_properties",
     "warn_if_lines_are_unavailable",
+    "warn_if_lines_lack_pdr",
 ]
 
 # Module-level registry: name → list[PropertyEntry]
@@ -405,7 +406,10 @@ def _published_line_wavelengths_static(model, backend):
         ``assert_allclose(rtol=1e-12, atol=0.0)`` over both the default and
         the legacy-subset cue catalog, see the #2239 regression test). ``None``
         when no static source is known for this backend (skip, rather than
-        guess).
+        guess). The nebular backend's lines only: a line contributor's lines are
+        joined at :func:`tengri.forward.line_catalog.join_line_catalog`, and every
+        caller of this function (the nebular grid's target snap, the kinematic-group
+        check, the headline-line warning) asks about the nebular catalog.
 
     Notes
     -----
@@ -606,3 +610,112 @@ def warn_if_lines_are_unavailable(model, names) -> None:
         )
         return
     _warn_if_headline_line_uncovered(model, backend, requested)
+
+
+#: Relative wavelength window that matches a target to a PDR line. Catalog values sit up to
+#: 306 km/s (1.02e-3) from the laboratory ones.
+_PDR_MATCH_RTOL = 1.5e-3
+
+
+def pdr_lines_in(wavelengths) -> list[str]:
+    """Names of the PDR-sensitive lines among ``wavelengths``.
+
+    Parameters
+    ----------
+    wavelengths : array-like or None
+        Rest-frame vacuum wavelengths [Angstrom]. ``None`` or a traced array gives ``[]``.
+
+    Returns
+    -------
+    list of str
+        Keys of :data:`~tengri.observation.line_list.PDR_SENSITIVE_LINES` that have a target
+        within a relative offset of 1.5e-3.
+    """
+    import jax
+    import numpy as np
+
+    from tengri.observation.line_list import PDR_SENSITIVE_LINES
+
+    if wavelengths is None or any(
+        isinstance(x, jax.core.Tracer) for x in jax.tree.leaves(wavelengths)
+    ):
+        return []
+    waves = np.asarray(wavelengths, dtype=float).ravel()
+    return [
+        name
+        for name, wave in PDR_SENSITIVE_LINES.items()
+        if np.any(np.abs(waves / wave - 1.0) < _PDR_MATCH_RTOL)
+    ]
+
+
+def observation_line_wavelengths(observation):
+    """Rest-frame wavelengths [Angstrom] of every line an ``Observation`` fits.
+
+    Parameters
+    ----------
+    observation : Observation or None
+        The observation. Only ``lines``, ``line_fluxes`` and ``line_ratios`` are read.
+
+    Returns
+    -------
+    ndarray, shape (n,)
+        The ``LineList`` and ``LineFluxData`` wavelengths, then the ratio numerator and denominator
+        wavelengths; empty when the observation declares no lines.
+    """
+    import numpy as np
+
+    parts = []
+    for channel in ("lines", "line_fluxes"):
+        declared = getattr(observation, channel, None)
+        if declared is not None:
+            parts.append(np.asarray(declared.wavelengths, dtype=float))
+    line_ratios = getattr(observation, "line_ratios", None)
+    if line_ratios is not None:
+        parts.append(np.asarray(line_ratios.numerator_waves, dtype=float))
+        parts.append(np.asarray(line_ratios.denominator_waves, dtype=float))
+    return np.concatenate(parts) if parts else np.empty(0)
+
+
+def warn_if_lines_lack_pdr(model, wavelengths, announced=frozenset()) -> None:
+    """Warn when a requested line is also emitted by PDRs, which the model omits.
+
+    Parameters
+    ----------
+    model : SEDModel
+        The model whose nebular backend is inspected.
+    wavelengths : array-like or None
+        Rest-frame vacuum wavelengths [Angstrom] of the requested lines.
+    announced : collection of str, optional
+        Line names already warned about at build; these stay silent.
+
+    Notes
+    -----
+    Every backend that publishes per-line luminosities models ionized gas only, so
+    [C II] 158 um, [O I] 63 and 145 um, [C I] 370 and 609 um and [Si II] 35 um come back
+    as a lower limit on the observed flux (:class:`~tengri.config.exceptions.PDRLineWarning`).
+    Nothing is returned and no value changes.
+
+    Returns without a warning when ``wavelengths`` is ``None`` or traced, when the model
+    has no line-publishing backend, or when the model sets ``_has_pdr_lines`` (a backend
+    that does model PDR emission). Reads no traced value, so it is safe under ``jax.jit``.
+    """
+    import warnings
+
+    from tengri.config.exceptions import PDRLineWarning
+
+    backend = getattr(model, "_nebular_backend", None)
+    if backend is None or not hasattr(backend, "predict_nebular_line_luminosities"):
+        return
+    if getattr(model, "_has_pdr_lines", False):
+        return
+    names = [name for name in pdr_lines_in(wavelengths) if name not in announced]
+    if not names:
+        return
+    warnings.warn(
+        f"{', '.join(names)}: the {type(backend).__name__} nebular backend models ionized "
+        f"gas only, so the predicted value omits photodissociation-region emission and is a "
+        f"lower limit on the observed flux. Compare it with data only as a lower limit, or "
+        f"drop the line from the fit.",
+        PDRLineWarning,
+        stacklevel=3,
+    )

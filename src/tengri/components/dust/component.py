@@ -177,11 +177,17 @@ class DustAttenuationSEDComponent(TemplateThreading):
     #: Optical-depth nodes ``(tau_a, tau_b)`` of the grid's energy-balance channel,
     #: as tuples of floats; set with ``nebular_from_grid``.
     nebular_eb_tau_grids: tuple | None = None
+    exact_nebular_energy_balance: bool = False
 
     def materialized(self) -> DustAttenuationSEDComponent:
         """Return a copy with nebular_from_grid reset to False for full-state exact path."""
         return (
-            replace(self, nebular_from_grid=False, nebular_eb_tau_grids=None)
+            replace(
+                self,
+                nebular_from_grid=False,
+                nebular_eb_tau_grids=None,
+                exact_nebular_energy_balance=False,
+            )
             if self.nebular_from_grid
             else self
         )
@@ -315,6 +321,11 @@ class DustAttenuationSEDComponent(TemplateThreading):
                 "default.",
             ),
         )
+        sed_nebular = DerivedKey(
+            "sed_nebular",
+            "erg/s/Hz",
+            "Nebular continuum folded into sed_intrinsic before the screen",
+        )
         if self.nebular_from_grid:
             return (
                 DerivedKey(
@@ -338,7 +349,9 @@ class DustAttenuationSEDComponent(TemplateThreading):
                     "Angstrom",
                     "Rest-frame twin of the chunk wavelengths",
                 ),
-                DerivedKey(
+                sed_nebular
+                if self.exact_nebular_energy_balance
+                else DerivedKey(
                     "nebular_eb_absorbed_per_qh_grid_precomp",
                     "erg/s per (photon/s)",
                     "Absorbed nebular luminosity per unit Q_H on the energy-balance tau "
@@ -358,11 +371,7 @@ class DustAttenuationSEDComponent(TemplateThreading):
             )
         else:
             return (
-                DerivedKey(
-                    "sed_nebular",
-                    "erg/s/Hz",
-                    "Nebular continuum folded into sed_intrinsic before the screen",
-                ),
+                sed_nebular,
                 DerivedKey(
                     "nebular_phot_lnu_precomp",
                     "erg/s/Hz",
@@ -666,7 +675,7 @@ class DustAttenuationSEDComponent(TemplateThreading):
             # BakedIn publishes ``sed_nebular`` as zeros, so this costs a
             # zero-valued integral there and changes nothing.
             _sed_neb = state.derived.get("sed_nebular")
-            if self.nebular_from_grid:
+            if self.nebular_from_grid and not self.exact_nebular_energy_balance:
                 log_neb, sign_neb = self._nebular_grid_absorbed(
                     state, jnp.asarray(0.0), jnp.asarray(params["dust_tau_v"])
                 )
@@ -698,7 +707,7 @@ class DustAttenuationSEDComponent(TemplateThreading):
                 wave=state.wave,
                 lyman_cutoff_aa=_eb_cutoff,
             )
-            if self.nebular_from_grid:
+            if self.nebular_from_grid and not self.exact_nebular_energy_balance:
                 # ``sed_nebular`` is all zeros here; its absorbed share comes from the grid.
                 from tengri.utils.scale import log10_add
 
@@ -851,9 +860,7 @@ class DustAttenuationSEDComponent(TemplateThreading):
                         -tau_v * curve(igm_waves)
                     )
 
-            # The nebular continuum is not materialized when the per-Q_H grid
-            # serves it: its band integral is the K-point sum over sub-band
-            # chunks, screened at each chunk's rest wavelength.
+            # The grid's band integral is the sum over screened sub-band chunks.
             _neb_phot = state.derived.get("nebular_phot_lnu_precomp")
             _sed_neb = state.derived.get("sed_nebular")
             if self.nebular_from_grid:
@@ -937,6 +944,10 @@ class DustAttenuationSEDComponent(TemplateThreading):
         if spec_eff is not None:
             k_pix = curve(spec_eff)
             derived_overrides["dust_spec_transmission_precomp"] = jnp.exp(-tau_v * k_pix)
+
+        if self.exact_nebular_energy_balance:
+            # The IGM must weight only the screened chunks, not also the heating SED.
+            derived_overrides["sed_nebular"] = jnp.zeros_like(state.wave)
 
         return state.with_(
             sed_intrinsic=attenuated,

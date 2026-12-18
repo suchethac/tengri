@@ -28,9 +28,21 @@ import dataclasses
 import jax.numpy as jnp
 
 from tengri._cache_keys import KeyPolicy, content, derive_key, shape
-from tengri.observation.line_list import _CATALOG_LINES
+from tengri.observation.line_list import (
+    _NAME_TO_WAVELENGTH,  # noqa: F401, the name tests import
+    _line_wavelength,
+)
+from tengri.utils.cosmology import luminosity_distance_mpc as _default_luminosity_distance_mpc
+from tengri.utils.physics_constants import C_AA, C_KM_S
 
-_NAME_TO_WAVELENGTH: dict[str, float] = {t[0]: t[1] for t in _CATALOG_LINES}
+
+def _scaled_entries(line_data: dict[str, tuple], factor_of) -> dict[str, tuple]:
+    """Multiply each entry's value and error by ``factor_of(rest wavelength [Angstrom])``."""
+    scaled = {}
+    for name, (value, error, *limit) in line_data.items():
+        factor = factor_of(_line_wavelength(name))
+        scaled[name] = (value * factor, error * factor, *limit)
+    return scaled
 
 
 @dataclasses.dataclass(frozen=True)
@@ -300,8 +312,9 @@ class LineFluxData:
     ) -> LineFluxData:
         """Construct from a dict of ``{name: (flux, error[, limit])}``.
 
-        Line names are looked up in the standard optical catalog
-        to determine rest-frame wavelengths.
+        Line names are looked up in the optical and infrared catalogs
+        (:meth:`LineList.default_infrared` lists the infrared names) to determine
+        rest-frame wavelengths.
 
         Parameters
         ----------
@@ -321,14 +334,13 @@ class LineFluxData:
         Raises
         ------
         ValueError
-            If any line name is not found in the standard catalog, or a
-            limit marker is not ``"upper"`` / ``"lower"``.
+            If any line name is not found in the catalogs (the message suggests the
+            closest name), or a limit marker is not ``"upper"`` / ``"lower"``.
 
         Notes
         -----
-        Wavelengths are looked up from the default optical emission line catalog
-        (vacuum wavelengths). Unknown line names raise a descriptive error with
-        the list of available names.
+        Wavelengths are looked up from the optical and infrared emission line
+        catalogs (vacuum wavelengths).
 
         """
         names = []
@@ -339,9 +351,7 @@ class LineFluxData:
         lower = []
 
         for name, entry in line_data.items():
-            if name not in _NAME_TO_WAVELENGTH:
-                available = sorted(_NAME_TO_WAVELENGTH.keys())
-                raise ValueError(f"Unknown line name {name!r}. Available: {available}")
+            wavelength = _line_wavelength(name)
             flux, error, *limit = entry
             if limit and limit[0] not in ("upper", "lower"):
                 raise ValueError(
@@ -350,7 +360,7 @@ class LineFluxData:
             names.append(name)
             fluxes.append(flux)
             errors.append(error)
-            wavelengths.append(_NAME_TO_WAVELENGTH[name])
+            wavelengths.append(wavelength)
             upper.append(bool(limit and limit[0] == "upper"))
             lower.append(bool(limit and limit[0] == "lower"))
 
@@ -362,6 +372,117 @@ class LineFluxData:
             is_upper_limit=jnp.array(upper) if any(upper) else None,
             is_lower_limit=jnp.array(lower) if any(lower) else None,
         )
+
+    @classmethod
+    def from_jy_km_s(cls, line_data: dict[str, tuple], redshift: float) -> LineFluxData:
+        r"""Construct from line fluxes in Jy km/s, as ``{name: (S dv, error[, limit])}``.
+
+        Parameters
+        ----------
+        line_data : dict[str, tuple]
+            Same layout as :meth:`from_dict`, with the flux and error in
+            [Jy km/s] instead of [erg/s/cm^2].
+        redshift : float
+            Redshift of the source [dimensionless]; sets the observed frequency
+            of every line.
+
+        Returns
+        -------
+        LineFluxData
+            Line fluxes in [erg/s/cm^2].
+
+        Raises
+        ------
+        ValueError
+            As :meth:`from_dict`.
+
+        Notes
+        -----
+        Not JIT-compatible. The conversion is done in float64 on the host, so a flux
+        near 1e-18 erg/s/cm^2 enters the arrays as :meth:`from_dict` would store it.
+
+        .. math::
+
+            F = 10^{-23}\, (S\,\Delta v)\, \frac{\nu_\mathrm{obs}}{c}
+
+        with :math:`S\,\Delta v` [Jy km/s], :math:`\nu_\mathrm{obs} = \nu_\mathrm{rest}/(1+z)`
+        [Hz] and :math:`c` [km/s]. :math:`\nu_\mathrm{rest} = c/\lambda` from the
+        catalog wavelength.
+        """
+        return cls.from_dict(
+            _scaled_entries(
+                line_data, lambda wave: 1.0e-23 * C_AA / (wave * (1.0 + redshift)) / C_KM_S
+            )
+        )
+
+    @classmethod
+    def from_k_km_s_pc2(
+        cls,
+        line_data: dict[str, tuple],
+        redshift: float,
+        luminosity_distance_mpc: float | None = None,
+    ) -> LineFluxData:
+        r"""Construct from line luminosities in K km/s pc^2, as ``{name: (L', error[, limit])}``.
+
+        Parameters
+        ----------
+        line_data : dict[str, tuple]
+            Same layout as :meth:`from_dict`, with the luminosity and error in
+            [K km/s pc^2] instead of [erg/s/cm^2].
+        redshift : float
+            Redshift of the source [dimensionless].
+        luminosity_distance_mpc : float, optional
+            Luminosity distance [Mpc]. Default: the distance of
+            :func:`tengri.utils.cosmology.luminosity_distance_mpc` at ``redshift``,
+            its default cosmology. Pass it explicitly when the model uses another.
+
+        Returns
+        -------
+        LineFluxData
+            Line fluxes in [erg/s/cm^2].
+
+        Raises
+        ------
+        ValueError
+            If the luminosity distance is not positive (at ``redshift=0`` the default
+            distance is zero), or as :meth:`from_dict`.
+
+        Notes
+        -----
+        Not JIT-compatible. Inverts the line luminosity definition of Solomon & Vanden
+        Bout (2005) [1]_ to :math:`S\,\Delta v`, then converts as :meth:`from_jy_km_s`:
+
+        .. math::
+
+            L' = 3.25\times10^{7}\, (S\,\Delta v)\, \nu_\mathrm{obs}^{-2}\, D_L^2\, (1+z)^{-3}
+
+        with :math:`L'` [K km/s pc^2], :math:`S\,\Delta v` [Jy km/s],
+        :math:`\nu_\mathrm{obs}` [GHz] and :math:`D_L` [Mpc].
+
+        References
+        ----------
+        .. [1] Solomon, P. M., Vanden Bout, P. A., 2005, "Molecular Gas at High
+               Redshift", Annual Review of Astronomy and Astrophysics 43, 677.
+               doi:10.1146/annurev.astro.43.051804.102221
+        """
+        if luminosity_distance_mpc is None:
+            luminosity_distance_mpc = float(_default_luminosity_distance_mpc(redshift))
+        if not luminosity_distance_mpc > 0.0:
+            raise ValueError(
+                f"luminosity_distance_mpc must be positive [Mpc], got {luminosity_distance_mpc}; "
+                "pass it explicitly (it is zero at redshift 0)."
+            )
+
+        def factor(wave: float) -> float:
+            nu_obs_hz = C_AA / (wave * (1.0 + redshift))
+            s_dv_per_lprime = (
+                (nu_obs_hz / 1.0e9) ** 2
+                * (1.0 + redshift) ** 3
+                / (3.25e7 * luminosity_distance_mpc**2)
+            )
+            return s_dv_per_lprime * 1.0e-23 * nu_obs_hz / C_KM_S
+
+        return cls.from_dict(_scaled_entries(line_data, factor))
 
     def summary(self) -> str:
         """Return a one-line summary.

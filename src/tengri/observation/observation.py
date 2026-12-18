@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import dataclasses
 
+import jax
 import jax.numpy as jnp
+import numpy as np
 
 from tengri._cache_keys import KeyPolicy, content, derive_key
 from tengri.observation.line_flux_data import LineFluxData
@@ -146,7 +148,12 @@ def _restband_lnu(state) -> jnp.ndarray:
 
 
 #: The ``state.derived`` keys that make up the instrument-only group.
-_INSTRUMENT_ONLY_KEYS = ("sed_nebular", "sed_shock", "sed_agn_lines_attenuated")
+_INSTRUMENT_ONLY_KEYS = (
+    "sed_nebular",
+    "sed_shock",
+    "sed_agn_lines_attenuated",
+    "sed_line_contrib",
+)
 
 
 def _has_instrument_only_group(state) -> bool:
@@ -162,14 +169,14 @@ def _has_instrument_only_group(state) -> bool:
 def _instrument_only_rest_sed(state) -> jnp.ndarray:
     """Rest-frame light that receives the instrument kernel alone (#2519, #2565).
 
-    ``sed_nebular + sed_shock + sed_agn_lines_attenuated``, each zeros when its
-    component is absent. The one definition both kernel splits read, so the
+    ``sed_nebular + sed_shock + sed_agn_lines_attenuated + sed_line_contrib``, each zeros
+    when its component is absent. The one definition both kernel splits read, so the
     two cannot disagree on the group.
 
     Parameters
     ----------
     state : ForwardState
-        Orchestrator output; reads the three ``state.derived`` keys above.
+        Orchestrator output; reads the ``state.derived`` keys above.
 
     Returns
     -------
@@ -1545,6 +1552,37 @@ class Observation:
             fluxes.append(f)
         return jnp.array(fluxes)
 
+    @staticmethod
+    def _resolve_observed_grid_conserving(
+        spectroscopy: Spectroscopy, wavelength, wave_rest, z, resample_z_ref
+    ) -> bool:
+        """Decide ``resample`` for :meth:`observe_spectrum` from a concrete reference (#3701).
+
+        With ``resample_z_ref`` the rest grid of the decision is ``wavelength / (1 +
+        resample_z_ref)``, so a ``wavelength`` that follows a traced ``z`` has no
+        grid to read and raises under ``"auto"``. Without it the decision is made
+        at ``z``, which :func:`static_redshift` refuses to read when traced.
+        """
+        if resample_z_ref is None:
+            return spectroscopy.resolve_conserving(
+                wave_rest, static_redshift(z, spectroscopy.resample)
+            )
+        if spectroscopy.resample == "auto" and isinstance(wavelength, jax.core.Tracer):
+            from tengri.config.exceptions import ParameterError
+
+            raise ParameterError(
+                "resample='auto' needs the concrete model grid at resample_z_ref, but "
+                "sed_result.wavelength is traced (it follows a traced redshift). Decide "
+                "outside the transform and pass conserving=, or set resample='point' or "
+                "'conserving'."
+            )
+        grid = (
+            wave_rest
+            if spectroscopy.resample != "auto"
+            else np.asarray(wavelength) / (1.0 + resample_z_ref)
+        )
+        return spectroscopy.resolve_conserving(grid, resample_z_ref)
+
     def observe_spectrum(
         self,
         sed_result,
@@ -1553,6 +1591,8 @@ class Observation:
         sigma_v_kms: float = 0.0,
         cal_coeffs: jnp.ndarray | None = None,
         sigma_lib_curve: tuple[jnp.ndarray, jnp.ndarray] | None = None,
+        resample_z_ref: float | None = None,
+        conserving: bool | None = None,
     ) -> jnp.ndarray:
         """Project an observed-frame SED onto spectroscopic pixel grid.
 
@@ -1576,11 +1616,28 @@ class Observation:
             ``self.spectroscopy.sigma_lib_kms`` with this per-wavelength
             curve, interpolated onto the observed pixel grid mapped into
             the rest frame. ``None`` (default) keeps the flat scalar.
+        resample_z_ref : float, optional
+            Redshift at which ``resample="auto"`` is decided. Needed when ``z``
+            is traced and the mode is ``"auto"``; the rest-frame grid of the
+            decision is then ``sed_result.wavelength / (1 + resample_z_ref)``,
+            which must be concrete. Default ``None`` (decide at ``z``).
+        conserving : bool, optional
+            The flux-conserving decision, made outside the transform (as in
+            :meth:`predict`). It replaces the decision from ``resample_z_ref`` and
+            ``z``, and is the way to decide when ``sed_result.wavelength`` follows a
+            traced ``z``. Default ``None`` (decide here).
 
         Returns
         -------
         jnp.ndarray, shape (n_pixels,)
             Spectroscopic flux at each pixel [erg/s/cm^2/Hz].
+
+        Raises
+        ------
+        ParameterError
+            If ``resample="auto"`` is to be decided here and there is no concrete
+            reference: ``z`` is traced and ``resample_z_ref`` is not given, or
+            ``sed_result.wavelength`` is traced and ``conserving`` is not given.
 
         Notes
         -----
@@ -1600,7 +1657,10 @@ class Observation:
 
         wave_rest = sed_result.wavelength / (1.0 + z)
         wave_obs = self.spectroscopy.wave_obs
-        conserving = self.spectroscopy.resolve_conserving(wave_rest, static_redshift(z))
+        if conserving is None:
+            conserving = self._resolve_observed_grid_conserving(
+                self.spectroscopy, sed_result.wavelength, wave_rest, z, resample_z_ref
+            )
         sigma_lib_kms = resolve_sigma_lib_kms(
             wave_obs, z, self.spectroscopy.sigma_lib_kms, sigma_lib_curve
         )
@@ -1654,6 +1714,8 @@ class Observation:
         from tengri.observation.spectrum import resolve_sigma_lib_kms
 
         spectroscopy = self.spectroscopy
+        if spectroscopy is None:
+            raise ValueError("No spectroscopy configured in this Observation.")
         wo = wave_obs if wave_obs is not None else spectroscopy.wave_obs
         sigma_lib_flat = (
             lsf_sigma_lib_kms if lsf_sigma_lib_kms is not None else spectroscopy.sigma_lib_kms
@@ -1661,7 +1723,9 @@ class Observation:
         if conserving is None:
             conserving = spectroscopy.resolve_conserving(
                 wave_rest,
-                static_redshift(z) if resample_z_ref is None else resample_z_ref,
+                static_redshift(z, spectroscopy.resample)
+                if resample_z_ref is None
+                else resample_z_ref,
                 wave_obs=wo,
             )
         return wo, {
@@ -1748,7 +1812,8 @@ class Observation:
             Redshift at which ``Spectroscopy.resample="auto"`` compares the
             pixel width with the model grid: the fixed redshift, or the
             lowest redshift of the prior when redshift is free. ``None`` uses
-            ``z`` when it is a concrete value and 0 when it is traced.
+            ``z``; a traced ``z`` with ``"auto"`` and no reference raises
+            ``ParameterError``.
         conserving : bool, optional
             The pixel-integral decision when it was already made outside a
             ``vmap``. ``None`` resolves it here from ``state.wave``.
@@ -2744,6 +2809,12 @@ class Observation:
             nebular_dust = nebular_phi * t_single
         # else: no dust LUT published, leave total_spec_lnu unattenuated.
 
+        # A line contributor's light has its own screen (inside its table) and takes the
+        # instrument kernel alone, like the nebular emission.
+        contrib_phi = state.derived.get("line_contrib_spec_lnu_precomp")
+        if contrib_phi is not None:
+            nebular_dust = nebular_dust + contrib_phi
+
         z = jnp.asarray(
             require_redshift(params, "observation.observation.predict_spectrum_via_precomp")
         )
@@ -2816,7 +2887,10 @@ class Observation:
                 sigma_lib_kms=sigma_lib_kms,
                 box_sigma_kms=box_sigma_kms,
             )
-            if state.derived.get("nebular_spec_lnu_precomp") is not None:
+            if (
+                state.derived.get("nebular_spec_lnu_precomp") is not None
+                or contrib_phi is not None
+            ):
                 pixel_lnu = pixel_lnu + _at_pixels(nebular_dust, resolution=resolution)
         spec_fnu = lnu_to_fnu(pixel_lnu, dl_cm, z)
 

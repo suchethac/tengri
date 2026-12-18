@@ -563,7 +563,7 @@ class XRaySEDComponent(TemplateThreading):
         # Compute l_2500_30deg with fallback chain:
         # 1. L_2500_intrinsic from composable AGN (un-reddened disc shape)
         # 2. L_2500_30deg from SKIRTOR or other torus models
-        # 3. L_bol -> L_2500 BC (Hopkins+2007) as last resort
+        # 3. L_bol -> L_2500 via BC = 5.15 (Shen+2008, 3000 A value) as last resort
         l_2500 = corona_l_2500(
             derived.get("L_2500_intrinsic", 0.0),
             derived.get("L_2500_30deg", 0.0),

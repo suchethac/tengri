@@ -272,6 +272,22 @@ def _log10_zsun(f: h5py.File, filepath: str) -> float:
     return _LOG10_ZSUN
 
 
+def _refuse_mislabeled_line_axes(f: h5py.File, filepath: str) -> None:
+    """Raise if the line table's axes differ from the continuum's (FSPS label bug, #3368)."""
+    for axis in ("log_met", "log_age_yr", "log_U"):
+        lines = np.asarray(f[f"lines/axes/{axis}"][:])
+        cont = np.asarray(f[f"continuum/axes/{axis}"][:])
+        if lines.shape != cont.shape or not np.allclose(lines, cont):
+            raise ValueError(
+                f"{filepath}: the emission-line table's {axis} axis differs from the "
+                f"continuum's ({lines.round(3).tolist()} against {cont.round(3).tolist()}). "
+                "Lines and continuum come from one CLOUDY run; this is the FSPS line-table "
+                "label bug (fsps#84), which puts every line at the wrong metallicity and age "
+                "(#3368). Rebuild the grid from FSPS nebular tables at commit 4adeca33 or later: "
+                "python scripts/convert_fsps_cloudy_grid.py --isoc <isoc> [--dust WD]."
+            )
+
+
 def load_cloudy_grid(filepath: str) -> CloudyGridData:
     """Load a tengri-format CLOUDY grid HDF5 file.
 
@@ -312,6 +328,7 @@ def load_cloudy_grid(filepath: str) -> CloudyGridData:
         line_lum_log = np.log10(line_lum_raw + _LOG_FLOOR)
         cont_lum_log = np.log10(cont_lum_raw + _LOG_FLOOR)
 
+        _refuse_mislabeled_line_axes(f, filepath)
         # Convert metallicity from log10(Z/Zsun) → absolute log10(Z)
         log10_zsun = _log10_zsun(f, filepath)
         line_log_met_abs = np.array(f["lines/axes/log_met"][:]) + log10_zsun
@@ -355,8 +372,8 @@ _compute_log_qh_grid = jax.vmap(
 #: against each grid's node hull (owner ruling 2026-10-11):
 #:
 #: * log Z_gas: prior [-1.30, 0.20] log10(Z/Zsun) sits inside every shipped
-#:   hull (lines [-1.30, 0.30]; continuum [-1.98, 0.20] or [-1.30, 0.30]),
-#:   so no extrapolation.
+#:   hull ([-1.98, 0.20] for MIST, PARSEC and Padova, [-1.30, 0.30] for BPASS;
+#:   lines and continuum share their axes, #3368), so no extrapolation.
 #: * log age: no declared prior. The ages are the SSP bins, and the young
 #:   bins past the grid top (log age 7.30) clip as they always have.
 #: * log U: prior [-5, 0] reaches two node spacings past the hull [-4, -1].

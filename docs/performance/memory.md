@@ -35,7 +35,7 @@ os.environ.setdefault("TENGRI_NO_BACKGROUND_COMPILE", "1")
 import tengri
 ```
 
-The spine notebooks do this. Copy the pattern for any model that runs out of memory.
+The emission-line notebook (08) does this. Copy the pattern for any model that runs out of memory.
 
 ## Persistent compile cache
 

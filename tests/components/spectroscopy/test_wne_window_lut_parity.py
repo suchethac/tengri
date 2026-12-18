@@ -48,6 +48,7 @@ from tengri.observation.spectral_indices import (
     precompute_index_windows,
 )
 from tengri.parameters.resolve import merge_fixed_params
+from tengri.profiling import compiled_flops
 
 pytestmark = pytest.mark.contract
 
@@ -417,12 +418,7 @@ def test_fast_path_is_faster_than_full_grid(real_ssp_only):
     fa = float(np.asarray(fast(p))[0])
     assert abs(ex - fa) / max(abs(ex), 1e-9) < 4e-4, f"fast {fa} vs exact {ex}"
 
-    def compiled_flops(fn):
-        cost = fn.lower(p).compile().cost_analysis()
-        cost = cost[0] if isinstance(cost, (list, tuple)) else cost
-        return float(cost["flops"])
-
-    f_exact, f_fast = compiled_flops(exact), compiled_flops(fast)
+    f_exact, f_fast = float(compiled_flops(exact, p)), float(compiled_flops(fast, p))
     assert f_exact > 0 and f_fast > 0, f"cost_analysis gave no FLOPs: {f_exact}, {f_fast}"
     assert f_fast < f_exact / 3.0, (
         f"fast path not >=3x cheaper: exact {f_exact:.3g} vs fast {f_fast:.3g} FLOPs "

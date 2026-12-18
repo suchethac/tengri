@@ -171,15 +171,21 @@ def convert(
     print(f"Reading continuum: {cont_file}")
     cont_grid = read_fsps_grid(cont_file)
 
-    # Note: lines and continuum may have DIFFERENT axis grids
-    # (different CLOUDY runs with different metallicity/age sampling)
+    # Lines and continuum come from one CLOUDY run, so their axes are the same. FSPS
+    # tables before 4adeca33 (2026-08-06) label the MIST, PARSEC and Padova line
+    # tables with the wrong metallicity and age (fsps#84, tengri#3368).
     axes_match = (
         np.allclose(lines_grid["logZ"], cont_grid["logZ"])
         and np.allclose(lines_grid["age_yr"], cont_grid["age_yr"])
         and np.allclose(lines_grid["logU"], cont_grid["logU"])
     )
     if not axes_match:
-        print("  Note: lines and continuum have different grid axes (stored independently)")
+        print(
+            f"Error: {lines_file} and {cont_file} label their grids differently. These are\n"
+            "FSPS nebular tables from before the line-axis fix (fsps#84); take ZAU_*.lines\n"
+            "and ZAU_*.cont from FSPS commit 4adeca33 or later (tengri#3368)."
+        )
+        sys.exit(1)
 
     # Read line names if available
     line_names = []
@@ -279,8 +285,7 @@ def convert(
         f.attrs["n_wave_cont"] = len(cont_grid["wavelength"])
         f.attrs["description"] = (
             "CLOUDY photoionization grids for nebular emission, "
-            "converted from FSPS ASCII format to tengri HDF5. "
-            "Lines and continuum may have different grid axes."
+            "converted from FSPS ASCII format to tengri HDF5."
         )
 
     # Print summary

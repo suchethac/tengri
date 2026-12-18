@@ -4,10 +4,10 @@
 For each of six builds (``tests/contract/_band_table_cases.py``) the golden records the
 structure of ``_template_data_for_jit()`` (every leaf's path, dtype, shape and the SHA-256 of its
 raw bytes), the ``compile_signature()`` digest, and the ``predict_photometry`` output at a sampled
-point. The structure is exact everywhere. On the platform that captured the golden (recorded as
-``platform``, ``linux-x86_64``) the leaf digests, the signature digest and the photometry are
-exact. On any other platform the stored leaf arrays and the photometry are compared at a
-tolerance derived from their own magnitude, because XLA compiles the same program with
+point. The structure is exact everywhere. On the platform and CPU model that captured the golden
+(recorded as ``platform`` and ``cpu``) the leaf digests, the signature digest and the photometry
+are exact. On any other platform or CPU (#3632) the stored leaf arrays and the photometry are
+compared at a tolerance derived from their own magnitude, because XLA compiles one program with
 last-bit differences across platforms; a leaf in dex (a ``log_*`` path, NAMING_CONTRACT §4c) is
 compared at the absolute tolerance in dex that is the same relative tolerance on the linear
 quantity it encodes, because the rounding of a log is absolute. The signature is checked for
@@ -46,8 +46,11 @@ def _structure(entry: dict) -> dict:
 
 
 def _on_golden_platform(golden: dict) -> bool:
-    """True when this process runs on the platform that captured ``golden``."""
-    return golden["platform"] == capture_module.current_platform()
+    """True when this process runs on the platform and CPU model that captured ``golden``."""
+    return (
+        golden["platform"] == capture_module.current_platform()
+        and golden["cpu"] == capture_module.cpu_model()
+    )
 
 
 def _in_dex(path: str) -> bool:
@@ -133,7 +136,10 @@ def test_photometry_is_unchanged(parity):
 def test_sampled_point_is_unchanged(parity):
     """The sampled parameters that feed the photometry match the golden."""
     golden, _, record, _, _ = parity
-    assert record["params"] == golden["params"]
+    if _on_golden_platform(golden):
+        assert record["params"] == golden["params"]
+    else:
+        chex.assert_trees_all_close(record["params"], golden["params"], rtol=_RTOL, atol=0.0)
 
 
 def test_engagement_summary_is_unchanged(parity):
@@ -178,6 +184,7 @@ def test_golden_stores_every_array_leaf():
     for name in cases.CASES:
         golden, golden_arrays = load_golden(name)
         assert isinstance(golden["platform"], str), name
+        assert isinstance(golden["cpu"], str), name
         for index, entry in enumerate(golden["tree"]):
             if entry["kind"] == "array":
                 assert leaf_key(index) in golden_arrays, (name, entry["path"])

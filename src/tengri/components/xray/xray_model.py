@@ -127,12 +127,13 @@ class XRayAirdSEDComponent(SEDModelComponent):
 
     **UV anchor**: the corona's L_2500 is :func:`corona_l_2500`, the chain the
     ``simple`` mode uses: the composable AGN's ``L_2500_intrinsic``, else the SKIRTOR
-    ``L_2500_30deg``, else the bolometric BC (Hopkins+2007). Both keys are the
-    un-reddened disc :math:`L_\\nu(2500\\,\\AA)`; the composable AGN evaluates it at
-    30 degrees with the disc's own inclination law, SKIRTOR from its template. These
-    are the same quantity by definition but not the same computation: the composable
-    runner notes a ~27 % offset from SKIRTOR's eta(30 deg) for non-SKIRTOR discs,
-    a convention difference that is not corrected.
+    ``L_2500_30deg``, else the bolometric correction BC = 5.15 (Shen et al. 2008,
+    the 3000 A value applied at 2500 A). Both keys are the un-reddened disc
+    :math:`L_\\nu(2500\\,\\AA)`; the composable AGN evaluates it at 30 degrees with
+    the disc's own inclination law, SKIRTOR from its template. These are the same
+    quantity by definition but not the same computation: the composable runner notes
+    a ~27 % offset from SKIRTOR's eta(30 deg) for non-SKIRTOR discs, a convention
+    difference that is not corrected.
     The corona term's published relation is Lusso & Risaliti 2016 (the module's
     own References). The X-ray binary polynomials are Fragos et al. 2013, Eq. 3 (HMXB)
     and Eq. 4 (LMXB).

@@ -2979,14 +2979,17 @@ def _warn_silently_fixed_parameters(
         subject = "parameter" if n_params == 1 else f"{n_params} parameters"
         verb = "was" if n_params == 1 else "were"
 
+        # Repeat the user's own type so the advice can be copied as written: a dict
+        # without 'type' is refused for neb, dust_emission, xray and agb_dust.
+        type_part = f"'type': {group_dict['type']!r}, " if "type" in group_dict else ""
         message = (
             f"Group {group!r} states no 'all_params' disposition, so its remaining "
             f"{subject} {verb} fixed at declared defaults:\n"
             f"  {', '.join(formatted_params)}\n\n"
             f"To fit them, pass 'all_params': FREE:\n"
-            f"  {group}={{'all_params': FREE, ...}}\n"
+            f"  {group}={{{type_part}'all_params': FREE, ...}}\n"
             f"To keep them fixed and silence this warning, say so explicitly:\n"
-            f"  {group}={{'all_params': Fixed(DEFAULT), ...}}"
+            f"  {group}={{{type_part}'all_params': Fixed(DEFAULT), ...}}"
         )
 
         warnings.warn(
@@ -3551,7 +3554,7 @@ def _wildcard_scopes(
     )
 
     # ── shock: the selected normalization ──
-    # ``norm='frac'`` scales the galaxy Halpha via ``shock_frac``; ``'lhalpha'``
+    # ``norm='frac'`` sets the shock's share of the total Hbeta (``shock_frac``); ``'lhalpha'``
     # sets an absolute ``shock_log_lhalpha``. Each reads one and ignores the
     # other, so an unscoped wildcard always frees one inert luminosity scale.
     shock_group_params = {name for name, grp in param_partition.items() if grp == "shock"}
@@ -5529,6 +5532,11 @@ def _translate_dust_emission(dust_emis_dict: dict, result: dict) -> None:
                 )
         result["dust_ir_cmb"] = cmb
 
+    # Last, so the cmb refusal above keeps its specific message; diffuse_screen=True
+    # without a type is refused after translation, with its own message.
+    if dust_emis_dict.get("diffuse_screen") is not True:
+        _require_type("dust_emission", dust_emis_dict, _valid_dust_emission_types())
+
 
 # Backend *implementations* are named after their physics (BakedInBackend,
 # CloudyGridBackend) and the internal NebularConfig.backend enum spells two of
@@ -5544,8 +5552,26 @@ _NEBULAR_TYPE_HINTS = {
 }
 
 
+def _require_type(group: str, group_dict: dict, valid: Iterable[str]) -> None:
+    """Raise when a group dict that would otherwise build switched off has no ``'type'``.
+
+    ``neb``, ``agb_dust``, ``xray`` and ``dust_emission`` have no physics-on default: a
+    type-less dict used to resolve to ``'none'``, so a block the user wrote built with
+    that physics silently off (#3919). Name the type, or ``'none'`` to turn it off.
+    """
+    if "type" in group_dict:
+        return
+    options = ", ".join(repr(v) for v in sorted(set(valid) - {"none"}))
+    raise ParameterError(
+        f"{group} dict provided but 'type' is missing, so the {group} block would build "
+        f"with that physics off. Set {group}={{'type': ...}} to one of {options}, or "
+        f"{group}={{'type': 'none'}} to turn it off explicitly."
+    )
+
+
 def _translate_neb(neb_dict: dict, result: dict) -> None:
     """Translate neb group to nebular settings."""
+    _require_type("neb", neb_dict, _valid_nebular_types())
     neb_type = _normalize_off_switch(neb_dict.get("type", "none"))
 
     # Validate type
@@ -6298,6 +6324,7 @@ def _translate_agb_dust(agb_dust_dict: dict, result: dict) -> None:
     Mirrors :func:`_translate_xray`: a single active type (``'fsps_shell'``)
     plus the universal ``'none'`` off-switch, no structural sub-keys.
     """
+    _require_type("agb_dust", agb_dust_dict, ("fsps_shell", "none"))
     agb_dust_type = _normalize_off_switch(agb_dust_dict.get("type", "none"))
 
     valid_agb_dust = ("fsps_shell", "none")
@@ -6336,6 +6363,7 @@ def _xray_alpha_ox_mode(xray_dict: dict) -> str:
 
 def _translate_xray(xray_dict: dict, result: dict) -> None:
     """Translate xray group to xray=True/False."""
+    _require_type("xray", xray_dict, _valid_xray_types())
     xray_type = _normalize_off_switch(xray_dict.get("type", "none"))
 
     # Validate type
@@ -9927,15 +9955,8 @@ def parameters_to_groups(spec: Parameters) -> dict:
     True
     """
     result = {}
-    # Emit a ``met`` block on the round-trip only when ``met_mode`` is
-    # non-default. Otherwise keep met_* under ``sfh`` for back-compat with the
-    # legacy fixtures that pre-#311 expected.
-    #
-    # The block emitted is ``met`` (#1720), which is the only spelling now:
-    # ``met={'type': ...}``, the parallel of ``sfh={'type': ...}``.
-    use_met_block = getattr(spec, "met_mode", "delta") != "delta" or bool(
-        getattr(spec, "alpha_fe_evolving", False)
-    )
+    # ``met`` is the only group that owns metallicity parameters, including
+    # when the mode is the default delta mode.
     # A monolithic AGN model and the six sub-block selectors are mutually
     # exclusive surfaces: ``_translate_agn`` raises when a non-composable
     # ``agn['type']`` appears next to sub-block keys. So the moment the type is
@@ -9945,7 +9966,7 @@ def parameters_to_groups(spec: Parameters) -> dict:
     partition = _partition_by_group(
         spec.all_params,
         spec.dust_emission is not None,
-        met_group="met" if use_met_block else "sfh",
+        met_group="met",
         agn_flat=agn_flat,
     )
     # A ``parse_groups``-built spec carries ``_group_provenance``; a flat
@@ -10296,6 +10317,8 @@ def _extract_group_type(group_name: str, spec: Parameters) -> str | list[str] | 
         return spec.radio_sfr_mode if getattr(spec, "radio", False) else None
     elif group_name == "radio.agn":
         return spec.radio_agn_model if getattr(spec, "radio", False) else None
+    elif group_name == "met":
+        return getattr(spec, "met_mode", "delta")
     elif group_name == "xray":
         return spec.xray_model if hasattr(spec, "xray_model") else None
     elif group_name == "agn":

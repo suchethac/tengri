@@ -73,7 +73,11 @@ from tengri.config.exceptions import (
 )
 from tengri.inference._engine_policy import ENGINE_POLICY, ENGINE_VERSION
 from tengri.inference._model_cache import _default_owner as _model_cache_owner
-from tengri.inference._sample_utils import _mean_params, _vmap_samples_to_physical
+from tengri.inference._sample_utils import (
+    _mean_params,
+    _vmap_samples_to_physical,
+    check_posterior_method,
+)
 from tengri.inference.data_term import (
     DataTermContext,
     DataTermOptions,
@@ -107,6 +111,16 @@ from tengri.utils.atomic_io import atomic_path
 # fast path (see run()).
 #: Backends with no sampler of the shared driver that still evaluate the model thousands of times.
 _NATIVE_MANY_EVAL = frozenset({"native_vi_linear", "native_vi_nonlinear"})
+
+#: Fixed values the model reads from its spec when it is built, so a runtime override is
+#: ignored. Each maps to the static decision the build derived from the value: ``None``
+#: (the value itself is baked) or a predicate whose result must not change.
+_SPEC_STATIC_FORWARD_PARAMS = {
+    "sigma_v_kms": None,
+    "agb_dust_weight": None,
+    "neb_fesc": lambda v: abs(float(v) - 1.0) > 1e-12,
+    "neb_fdust_frac": lambda v: float(v) != 0.0,
+}
 
 
 def _many_eval_samplers() -> frozenset[str]:
@@ -456,8 +470,7 @@ def split_fitter_kwargs(kwargs):
 # (``_params_override``, data, noise) lives on the Fitter.
 #
 # Keyed weakly on the source model, so the entry dies with the user's model and
-# clones are not pinned. Mirrors ``_model_cache``'s WeakKeyDictionary, which
-# already establishes that models are hashable and weak-referenceable.
+# clones are not pinned. This memo requires hashable, weak-referenceable models.
 def _inner_sed(model):
     """The SEDModel under a ForwardModel wrapper, or ``model`` itself when unwrapped."""
     resolve = getattr(model, "_inner_sed_for_delegation", None)
@@ -548,6 +561,13 @@ def _carry_approx_declines(model, resolved):
     return resolved
 
 
+def _copy_precompute_refusal(refusal: PrecomputeRefusal) -> PrecomputeRefusal:
+    # Keep subclass diagnostics without retaining traceback frames or chained exceptions.
+    detached = BaseException.__new__(type(refusal), *refusal.args)
+    detached.__dict__.update(vars(refusal))
+    return detached
+
+
 def _memoized_approx_clone(model, cfg):
     """``model.with_approx(cfg)``, returning one shared clone per distinct config.
 
@@ -587,14 +607,15 @@ def _memoized_approx_clone(model, cfg):
     key = _approx_clone_key(cfg)
     if key not in bucket:
         try:
-            bucket[key] = model.with_approx(cfg)
+            clone = model.with_approx(cfg)
         except PrecomputeRefusal as refusal:
-            bucket[key] = refusal
+            bucket[key] = _copy_precompute_refusal(refusal)
             raise
+        bucket[key] = None if clone is model else clone
     stored = bucket[key]
     if isinstance(stored, PrecomputeRefusal):
-        raise stored.with_traceback(None)
-    return stored
+        raise _copy_precompute_refusal(stored)
+    return model if stored is None else stored
 
 
 def _approx_clone_key(cfg) -> tuple[str, str]:
@@ -1222,13 +1243,12 @@ def _lut_forward_bias(exact_model, lut_model, data_type, *, redshift=None):
         For "joint", array is concatenated as [bias_phot, bias_spec].
     """
     cache = getattr(lut_model, "_lut_forward_bias_cache", None)
-    if (
-        redshift is None
-        and cache is not None
-        and cache[0] is exact_model
-        and cache[2] == data_type
-    ):
-        return cache[1]
+    if redshift is None and cache is not None and cache[2] == data_type:
+        owner = cache[0]
+        if isinstance(owner, weakref.ReferenceType):
+            owner = owner()
+        if owner is exact_model:
+            return cache[1]
     params = _central_params(exact_model.spec)
     if redshift is not None:
         params["redshift"] = redshift
@@ -1251,8 +1271,11 @@ def _lut_forward_bias(exact_model, lut_model, data_type, *, redshift=None):
     bias = np.abs(m_lut - m_exact) / np.maximum(np.abs(m_exact), np.finfo(float).tiny)
     # A frozen model just recomputes; the advisory still works.
     if redshift is None:
+        owner = exact_model
+        with contextlib.suppress(TypeError):
+            owner = weakref.ref(exact_model)
         with contextlib.suppress(AttributeError):
-            lut_model._lut_forward_bias_cache = (exact_model, bias, data_type)
+            lut_model._lut_forward_bias_cache = (owner, bias, data_type)
     return bias
 
 
@@ -1695,7 +1718,6 @@ def _approx_decline_slot(resolved) -> str:
 # constructs a fresh bound method on every attribute access, so
 # ``jax.jit(model.predict_photometry)`` is a different function each time and
 # recompiles. Holding the wrapper keeps the identity stable across fits.
-_PREDICT_JIT_CACHE: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 
 
 def _memoized_predict_jit(model, name: str):
@@ -1704,7 +1726,7 @@ def _memoized_predict_jit(model, name: str):
     Parameters
     ----------
     model : SEDModel or ForwardModel
-        Fit model; the weak cache key.
+        Fit model that owns the wrapper.
     name : str
         Attribute name of the accessor to wrap, e.g. ``"predict_photometry"``.
 
@@ -1713,16 +1735,8 @@ def _memoized_predict_jit(model, name: str):
     callable
         The jitted accessor, the same object on every call for a given
         ``(model, name)``, so JAX reuses its compiled executable.
-
-    Notes
-    -----
-    A model that is unhashable or not weak-referenceable falls back to a fresh
-    ``jax.jit`` each call, which is the previous behavior rather than an error.
     """
-    try:
-        bucket = _PREDICT_JIT_CACHE.setdefault(model, {})
-    except TypeError:
-        return jax.jit(getattr(model, name))
+    bucket = _model_cache_owner.get_or_compile_model(model).setdefault("predict_jit", {})
     fn = bucket.get(name)
     if fn is None:
         fn = jax.jit(getattr(model, name))
@@ -2538,6 +2552,16 @@ class Fitter:
                     raise ValueError(
                         f"Parameter {key!r} is not a valid parameter name. "
                         f"Valid parameters: {all_params}"
+                    )
+                static = _SPEC_STATIC_FORWARD_PARAMS.get(key, False)
+                if static is None or (
+                    static
+                    and static(self._params_override[key]) != static(self._fixed_values[key])
+                ):
+                    raise ValueError(
+                        f"params_override cannot change {key!r}: the forward model reads this "
+                        f"Fixed parameter from its spec at construction; rebuild the model with "
+                        f"{key}={self._params_override[key]!r}."
                     )
                 # Check if the built likelihood can read this parameter.
                 # Noise parameters are only wired into the likelihood when
@@ -4565,13 +4589,20 @@ class Fitter:
         **kwargs
             Method-specific keyword arguments passed to the underlying backend:
 
-            - **VI methods**: ``n_samples``, ``n_kl_iter``, ``tol_kl``, ``sample_mode``,
-              ``verbose``, ``mirror_samples``.
-            - **MCMC methods**: ``n_steps``, ``n_warmup``, ``thin``, ``step_size``,
-              ``mass_matrix``, ``adapt_step_size``, ``verbose``.
-            - **MAP/Laplace**: ``n_steps``, ``step_size``, ``lr``, ``verbose``.
-            - **Pathfinder**: ``n_steps``, ``n_init``, ``step_size``, ``verbose``.
-            - **NSS**: ``n_live``, ``n_batch``, ``slice_width``, ``verbose``.
+            - **VI (NIFTy)**: ``n_iterations``, ``n_samples``, ``n_posterior_samples``,
+              ``sample_mode``, ``vi_config``, ``verbose``.
+            - **MCMC** (``mcmc_nuts``, ``mcmc_hmc``, ...): ``n_warmup``, ``n_burnin``,
+              ``n_samples``, ``n_chains``, ``target_accept_rate``,
+              ``dense_mass_matrix``, ``verbose``; ``mcmc_hmc`` also takes
+              ``n_leapfrog_steps``.
+            - **mcmc_raytrace**: ``n_steps``, ``n_burnin``, ``n_chains``,
+              ``n_leapfrog_steps``, ``step_size``, ``verbose``.
+            - **MAP**: ``n_steps``, ``learning_rate``, ``optimizer``, ``n_restarts``,
+              ``verbose``.
+            - **Laplace**: ``n_map_steps``, ``verbose``.
+            - **Pathfinder**: ``precondition``, ``verbose``.
+            - **NSS**: ``preset``, ``n_live``, ``num_inner_steps``,
+              ``n_posterior_samples``, ``verbose``.
 
             See backend docstrings for full option documentation.
 
@@ -4616,12 +4647,6 @@ class Fitter:
           comparing competing physical models (e.g., different dust laws).
 
         **Important gotchas:**
-
-        - **VI posterior equivalence**: ``"vi"`` (NIFTy geoVI) and ``"vi_native"``
-          (pure JAX geoVI) target the same objective but are NOT posterior-equivalent.
-          The native version produces different posterior shapes
-          on some problems (e.g., PSD timescale can differ by order of magnitude).
-          Validate before swapping methods.
 
         - **VIConfig.n_samples doubling**: In geoVI, when ``mirror_samples=True``
           (default), ``n_samples=3`` produces 6 effective samples (3 + 3 mirrors).
@@ -4696,14 +4721,16 @@ class Fitter:
 
         **Example 2: Exact posterior with NUTS (small-D)**
 
-        >>> result = fitter.run("mcmc_nuts", n_warmup=500, n_steps=2000)
+        >>> result = fitter.run("mcmc_nuts", n_warmup=500, n_samples=2000)
         >>> samples = result.samples["stellar_mass"]
         >>> print(f"M_star = {jnp.median(samples):.2e} Msun")
 
         **Example 3: Warm-start MCMC from MAP**
 
         >>> result_map = fitter.run("map", n_steps=1500)
-        >>> result_mcmc = fitter.run("mcmc_nuts", init_from=result_map, n_warmup=300, n_steps=1000)
+        >>> result_mcmc = fitter.run(
+        ...     "mcmc_nuts", init_from=result_map, n_warmup=300, n_samples=1000
+        ... )
 
         **Example 4: Nested sampling for Bayesian model comparison**
 
@@ -5061,12 +5088,10 @@ class Fitter:
 
         # Available methods
         lines.append("")
-        lines.append(
-            "  Methods:     vi, vi_linear, vi_nonlinear_fast, vi_linear_fast, "
-            "vi_native, vi_native_linear, mcmc, mcmc_raytrace, mcmc_nuts, "
-            "mcmc_hmc, mcmc_dynamic_hmc, mcmc_chees, mcmc_ghmc, mcmc_mclmc, "
-            "mcmc_adjusted_mclmc, mcmc_ess, map, laplace, pathfinder, nss, auto"
-        )
+        from tengri.inference._backend_registry import _BACKENDS
+
+        runnable = sorted(n for n, e in _BACKENDS.items() if e.tier != "broken")
+        lines.append("  Methods:     " + ", ".join([*runnable, "auto"]))
 
         lines.append(sep)
         return "\n".join(lines)
@@ -5108,12 +5133,19 @@ class Fitter:
         method : str
             "jit" (default), JIT-compiled CG solve, ~0.2ms/sample.
             "blackjax", BlackJAX NUTS (independent MCMC, not geoVI).
-            "nifty", NIFTy draw_linear_residual (slow, ~540ms/sample).
+            "nifty", NIFTy draw_linear_residual (slow, ~540ms/sample);
+            "linear" is an alias.
         posterior_chunk_size : int, optional
             If set, process CG draws in chunks of this size, peak memory
             becomes O(chunk · D) instead of O(n_samples · D). JIT cache
             hits across chunks, so wall-time overhead is negligible.
+
+        Raises
+        ------
+        ParameterError
+            If ``method`` is not one of the values above.
         """
+        check_posterior_method(method, "Fitter._draw_posterior_samples")
         if method == "jit":
             return self._draw_jit_samples(
                 pos_dict,
@@ -5378,27 +5410,17 @@ class Fitter:
         converged_pos = jft.Vector(pos_dict)
         draw_keys = jax.random.split(key, n_samples)
         for sub_key in draw_keys:
-            try:
-                residual, _ = jft.draw_linear_residual(
-                    likelihood,
-                    converged_pos,
-                    sub_key,
-                    cg_kwargs={"absdelta": 1e-4, "maxiter": 30},
-                )
-                sample_tree = residual.tree if hasattr(residual, "tree") else dict(residual)
-                pos_tree = (
-                    converged_pos.tree if hasattr(converged_pos, "tree") else dict(converged_pos)
-                )
-                combined = {k: pos_tree[k] + sample_tree[k] for k in pos_tree}
-                existing_samples.append(combined)
-            except (TypeError, ValueError, AttributeError, KeyError, RuntimeError):
-                # TypeError: NIFTy API mismatch or dict() conversion failed
-                # ValueError: invalid cg_kwargs configuration
-                # AttributeError: missing .tree attribute
-                # KeyError: position/sample tree key mismatch
-                # RuntimeError: linear solver failed to converge
-                # Stop generating warmup samples and return what we have
-                break
+            residual, _ = jft.draw_linear_residual(
+                likelihood,
+                converged_pos,
+                sub_key,
+                cg_kwargs={"absdelta": 1e-4, "maxiter": 30},
+            )
+            sample_tree = residual.tree if hasattr(residual, "tree") else dict(residual)
+            pos_tree = (
+                converged_pos.tree if hasattr(converged_pos, "tree") else dict(converged_pos)
+            )
+            existing_samples.append({k: pos_tree[k] + sample_tree[k] for k in pos_tree})
 
         return existing_samples
 

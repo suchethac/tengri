@@ -99,9 +99,9 @@ ALLOWLIST: dict[str, str] = {
         "catalog -> catalog floor; Fixed -> its value; free -> prior floor (no fixed value used "
         "for a runtime z)"
     ),
-    "components/nebular/nebular_grid_per_age.py::build_per_age_table": (
+    "components/nebular/nebular_grid_per_age.py::refuse_unsupported_per_age": (
         "a runtime redshift (free, catalog, or promoted) raises PrecomputeRefusal, so the fit "
-        "stays on the exact path; a fixed redshift builds the per-age table at its own z"
+        "stays on the exact path; a fixed redshift passes, and the table is built at its own z"
     ),
     "components/stellar/component.py::StellarSEDComponent._spectrum_lut_families": (
         "a traced draw dispersion only skips the equality check against the table's build-time "
@@ -115,6 +115,14 @@ ALLOWLIST: dict[str, str] = {
         "on host ssp_flux); the traced cube takes the ordinary general forward path, which "
         "never forms a splat model constant, so the jit(vmap) XLA miscompile it guards against "
         "is not reached by it"
+    ),
+    "forward/line_catalog.py::join_line_catalog": (
+        "traced targets -> matched in JAX like concrete ones; a target with no match is "
+        "-inf (zero flux) instead of the host-side ValueError (#3997)"
+    ),
+    "forward/properties.py::pdr_lines_in": (
+        "traced wavelengths -> no names, so no PDRLineWarning; the build-time call on the "
+        "Observation's concrete lines covers fits (#3995)"
     ),
     "forward/sed_model.py::SEDModel.__init__": (
         "catalog or free redshift -> z-table enabled in both branches (#2858)"
@@ -144,8 +152,8 @@ ALLOWLIST: dict[str, str] = {
         "because the observed axis shifts as (1+z), so both ends bound the whole range."
     ),
     "forward/sed_model.py::SEDModel.predict_line_fluxes": (
-        "traced min_deltas skips only the eager line-matching loud check; the structural match "
-        "is static and the eager call on the same model runs the check"
+        "traced target wavelengths, or a traced catalog with no static copy, skip only the "
+        "line-distance check; with a static catalog the check also runs under jit (#3642)"
     ),
     "forward/sed_model.py::redshift_is_runtime": "unknown distribution -> runtime (#2858)",
     "forward/sed_model.py::_redshift_ends": (
@@ -189,6 +197,10 @@ ALLOWLIST: dict[str, str] = {
         "gated to an exactly-zero correction); only a concrete non-positive sigma_v keeps the "
         "unbroadened projection (#3436)"
     ),
+    "observation/observation.py::Observation._resolve_observed_grid_conserving": (
+        "traced model grid under resample='auto' with only a reference redshift -> raises "
+        "ParameterError naming conserving=; the explicit modes do not read the grid (#3701)"
+    ),
     "observation/spectroscopy.py::Spectroscopy.resolve_conserving": (
         "traced grid -> resample mode resolved on the configured grid (see gap below)"
     ),
@@ -198,6 +210,10 @@ ALLOWLIST: dict[str, str] = {
         "concrete keys -> fixed-width blocks of the same steps (#3853)"
     ),
     "observation/spectroscopy.py::_is_traced": "predicate: tracer -> True",
+    "observation/spectroscopy.py::static_redshift": (
+        "traced z under resample='auto' -> raises ParameterError naming resample_z_ref; the "
+        "explicit modes do not read the redshift (#3701)"
+    ),
     "observation/spectrum.py::_is_concrete_nonpositive": (
         "tracer -> False: not known to be zero, so the general (non-skipping) path runs"
     ),

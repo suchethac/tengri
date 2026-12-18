@@ -108,7 +108,7 @@ def test_tag_matching_resolves_from_filename_alone(tmp_path, monkeypatch):
     on ``Path.stem`` alone, so an empty placeholder proves the matching
     logic exactly as well as a real multi-MB grid would.
     """
-    monkeypatch.setenv("TENGRI_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr("tengri._data_setup.data_dirs", lambda: [tmp_path])
     _write_placeholder_grids(tmp_path, "cloudy_grid_mist.h5", "cloudy_grid_prsc.h5")
 
     with warnings.catch_warnings(record=True) as caught:
@@ -126,7 +126,7 @@ def test_single_mismatched_grid_warns_naming_both(tmp_path, monkeypatch):
     Filename-only placeholder, like the tag-matching test above -- never
     skips regardless of whether this machine ships the real grids.
     """
-    monkeypatch.setenv("TENGRI_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr("tengri._data_setup.data_dirs", lambda: [tmp_path])
     _write_placeholder_grids(tmp_path, "cloudy_grid_mist.h5")
 
     with warnings.catch_warnings(record=True) as caught:
@@ -145,7 +145,7 @@ def test_several_mismatched_grids_refuses_naming_them(tmp_path, monkeypatch):
 
     Filename-only placeholders -- never skips.
     """
-    monkeypatch.setenv("TENGRI_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr("tengri._data_setup.data_dirs", lambda: [tmp_path])
     _write_placeholder_grids(tmp_path, "cloudy_grid_mist.h5", "cloudy_grid_pdva.h5")
 
     with pytest.raises(ValueError) as excinfo:

@@ -5,5 +5,5 @@
 # CI run prints.
 quickstart	fitter_compiles	24
 quickstart	forward_flops	511716
-quickstart	gradient_flops	1226324
+quickstart	gradient_flops	1228734
 quickstart	hmc_default_gradients	60000

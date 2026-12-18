@@ -79,6 +79,7 @@ from tengri.components.agn.blocks._grahsp_recipe import (
     grahsp_disc_share,
     grahsp_recipe_log_l5100,
     grahsp_selection_closes,
+    grahsp_unbudgeted_lines,
 )
 from tengri.components.agn.blocks._grid_support import (
     block_grid_support,
@@ -127,6 +128,7 @@ from tengri.components.agn.fritz import (
     fritz_disc_dust_wave,
     fritz_psy_from_cos_inc,
 )
+from tengri.components.agn.grahsp.bolometric import BBB_BOL_CUT_NM
 from tengri.components.agn.polar_dust import resolve_polar_opening_angle, type1_weight
 from tengri.components.agn.reddening import redden_disc
 from tengri.components.agn.skirtor import (
@@ -309,7 +311,7 @@ _DOWNSTREAM_NEEDS_L5100: dict[str, frozenset[str]] = {
     # Every listed entry goes to exactly zero without a disc; ``analytic`` is
     # the one that does not move at all.
     "nlr": frozenset({"grahsp"}),
-    "blr": frozenset({"analytic", "grahsp"}),
+    "blr": frozenset({"analytic", "grahsp", "synthesizer"}),
     "feii": frozenset({"grahsp", "grahsp_veroncetty", "boroson_green"}),
     "torus": frozenset({"grahsp", "grahsp_mn12"}),
 }
@@ -575,6 +577,11 @@ agn_torus_block, agn_attenuation_block : str
     reason = non_conserving_reason(
         agn_disc_block=selectors["disc"], agn_torus_block=selectors["torus"], agn_norm=agn_norm
     )
+    if agn_norm == "independent" and selectors["disc"] in GRAHSP_DISC_BLOCKS:
+        omitted = grahsp_unbudgeted_lines(selectors["nlr"], selectors["blr"], selectors["feii"])
+        if omitted:
+            labels = ", ".join(f"{stage}={block!r}" for stage, block in omitted)
+            reason = f"agn_norm='independent' adds {labels} outside the GRAHSP recipe budget"
     if reason is not None:
         _emit(
             f"Composable AGN: the energy ledger does not close on the accretion power: "
@@ -910,18 +917,50 @@ agn_torus_block, agn_attenuation_block : str
 
     disc_templates = _templates_for("disc", agn_disc_block)
 
-    # GRAHSP BBB recipe (owner ruling 16): one explicit l5100 for the whole accretion-powered
-    # side, so the disc and the GRAHSP lines, FeII and Balmer continuum share one scale, as
-    # upstream's activatebol does. ``agn_log_lbol`` is the TRUE value here; the disc block
-    # applies the float32 reference shift to the explicit value itself.
+    _agn_norm = params.get("agn_norm", "cigale_joint")
+    line_selection = (agn_nlr_block, agn_blr_block, agn_feii_block)
+    line_blocks = tuple(zip(("nlr", "blr", "feii"), line_selection, strict=True))
+    mixed_lines = (
+        grahsp_unbudgeted_lines(*line_selection)
+        if _agn_norm == "conserving"
+        and agn_disc_block in GRAHSP_DISC_BLOCKS
+        and params.get("agn_grahsp_log_l5100") is None
+        and (agn_torus_block == "none" or agn_torus_block not in _SELF_CONTAINED_TORI)
+        else ()
+    )
+
+    def _line_power(stage, block, l5100, budget_wave=None):
+        """Power [erg/s] of one unobscured line block on the given budget domain."""
+        templates = _templates_for(stage, block)
+        closed = LINE_ENERGY_BLOCKS.get((stage, block))
+        if budget_wave is None and closed is not None:
+            return closed(
+                agn_log_lbol_eval, l5100, **_closed_templates(closed, templates), **params
+            )
+        if budget_wave is None:
+            budget_wave = jnp.asarray(_LINE_BUDGET_WAVE, dtype=wave.dtype)
+        spectrum = resolve_agn_block(stage, block)(
+            budget_wave,
+            agn_log_lbol=agn_log_lbol_eval,
+            l5100_disc=l5100,
+            templates=templates,
+            **params,
+        )
+        if stage != "feii":
+            spectrum = sum(split_lines_result(spectrum))
+        return jnp.trapezoid(spectrum, budget_wave)
+
+    # Start a mixed budget from the disc-only anchor so we can measure each selected
+    # line block at that anchor with its own parameters and templates.
+    nlr_norm, blr_norm, feii_norm = ("none", "none", "none") if mixed_lines else line_selection
     if params.get("agn_grahsp_log_l5100") is None:
         _recipe_log_l5100 = grahsp_recipe_log_l5100(
             agn_log_lbol,
             params,
             disc_block=agn_disc_block,
-            nlr_block=agn_nlr_block,
-            blr_block=agn_blr_block,
-            feii_block=agn_feii_block,
+            nlr_block=nlr_norm,
+            blr_block=blr_norm,
+            feii_block=feii_norm,
             templates=disc_templates,
         )
         if _recipe_log_l5100 is not None:
@@ -939,6 +978,49 @@ agn_torus_block, agn_attenuation_block : str
 
         def disc_fn(wavelength, **kwargs):
             return _disc_raw(wavelength, disc_state=_disc_state, **kwargs)
+
+    _wave_5100 = jnp.asarray([5100.0], dtype=wave.dtype)
+
+    def _disc_l5100():
+        """Downstream line anchor [erg/s] at the reference inclination, before debits."""
+        return (
+            redden_disc(
+                _wave_5100,
+                disc_fn(
+                    _wave_5100,
+                    agn_log_lbol=agn_log_lbol_eval,
+                    templates=disc_templates,
+                    **{**params, "agn_cos_inc": COS_INC_ISOTROPIC_REFERENCE},
+                ),
+                jnp.asarray(params.get("agn_ebv_disc", DEFAULT_AGN_EBV_DISC)),
+            )[0]
+            * 5100.0
+        )
+
+    if mixed_lines:
+        # Keep line-resolving spacing into the far IR, where Cue still has narrow lines.
+        cut = 10.0 * BBB_BOL_CUT_NM
+        bbb_wave = jnp.geomspace(cut, float(_BUDGET_WAVE[-1]), 150_001, dtype=wave.dtype)
+        bbb_wave = bbb_wave.at[0].set(cut)
+        l5100 = _disc_l5100()
+        budget = 10.0**agn_log_lbol_eval * L_SUN_ERG
+        fixed = tied = 0.0
+        for stage, block in line_blocks:
+            if block == "none":
+                continue
+            grid = bbb_wave if (stage, block) in mixed_lines else None
+            share = _line_power(stage, block, l5100, grid) / budget
+            if block in _DOWNSTREAM_NEEDS_L5100[stage]:
+                tied = tied + share
+            else:
+                fixed = fixed + share
+        # Reserve power for bolometric-anchored lines. The disc (unit share at this
+        # anchor) and every l5100-anchored line share the remainder at one scale.
+        scale = jnp.maximum(1.0 - fixed, 0.0) / (1.0 + tied)
+        params = {
+            **params,
+            "agn_grahsp_log_l5100": params["agn_grahsp_log_l5100"] + log10_magnitude(scale),
+        }
 
     L_lambda_disc = disc_fn(
         wave,
@@ -1054,7 +1136,6 @@ agn_torus_block, agn_attenuation_block : str
     # (Phase 2), so flipping it here would silently change the CIGALE §9 parity;
     # "independent" keeps the legacy per-component scaling. Static string
     # (JIT-safe Python branch).
-    _agn_norm = params.get("agn_norm", "cigale_joint")
     # agn_torus_frac clipped to [0, 1] once and reused by both the conserving
     # disc debit and the cigale_joint SKIRTOR R-tie fallback, so the default
     # (0.5) can never drift between the sites that debit the disc.
@@ -1181,24 +1262,9 @@ agn_torus_block, agn_attenuation_block : str
     # the disc is read at the reference inclination where a ``2 cos i`` disc radiates its
     # angle-integrated power (``cos i = 0.5``): taking the line-of-sight value would carry
     # the disc's own ``2 cos i`` into them, a second inclination factor on isotropic emission.
-    _wave_5100 = jnp.asarray([5100.0], dtype=wave.dtype)
     # A ledger row takes the composition's own value: it does not depend on the sightline or on
     # the wavelength grid.
-    l5100_disc = (
-        _l5100_disc
-        if _l5100_disc is not None
-        else redden_disc(
-            _wave_5100,
-            disc_fn(
-                _wave_5100,
-                agn_log_lbol=agn_log_lbol_eval,
-                templates=disc_templates,
-                **{**params, "agn_cos_inc": COS_INC_ISOTROPIC_REFERENCE},
-            ),
-            jnp.asarray(params.get("agn_ebv_disc", DEFAULT_AGN_EBV_DISC)),
-        )[0]
-        * 5100.0
-    )
+    l5100_disc = _l5100_disc if _l5100_disc is not None else _disc_l5100()
 
     # ── Energy ledger (energy-conserving policies) ───────────────────────
     # The disc carries the intrinsic L_bol; the torus reprocesses a fraction of
@@ -1243,8 +1309,8 @@ agn_torus_block, agn_attenuation_block : str
     # already at its share ``s`` of L_bol above the cut, with the lines at ``1 - s``. ``s`` is
     # the share of the stages that are selected, from the same sum the normalization used.
     # With no line stage selected the disc keeps the plain ``(1 - t)`` debit (s = 1).
-    _grahsp_recipe_closes = agn_disc_block in GRAHSP_DISC_BLOCKS and grahsp_selection_closes(
-        agn_nlr_block, agn_blr_block, agn_feii_block
+    _grahsp_recipe_closes = bool(mixed_lines) or (
+        agn_disc_block in GRAHSP_DISC_BLOCKS and grahsp_selection_closes(*line_selection)
     )
     if _conserve_via_debit and _grahsp_recipe_closes:
         # Debit the torus from the disc's share: disc = (s - t) L, so the scalar on the
@@ -1253,9 +1319,9 @@ agn_torus_block, agn_attenuation_block : str
         _disc_share = jnp.maximum(
             grahsp_disc_share(
                 agn_disc_block,
-                agn_nlr_block,
-                agn_blr_block,
-                agn_feii_block,
+                nlr_norm,
+                blr_norm,
+                feii_norm,
                 agn_log_lbol_eval,
                 params,
                 disc_templates,
@@ -1437,68 +1503,15 @@ agn_torus_block, agn_attenuation_block : str
     # dimming. Scoped to "conserving": cigale_joint follows CIGALE (nebular added
     # separately, allocation-conserving) and independent keeps each component on
     # its own luminosity scale. Excludes only the self-normalized bundled
-    # templates (grahsp/qsogen carry disc+torus+lines in one template) and a GRAHSP
-    # disc with its GRAHSP lines, whose recipe normalization already removed the
-    # lines (``_grahsp_recipe_closes``); NOT ``torus="none"``, whose disc and lines
+    # templates (grahsp/qsogen carry disc+torus+lines in one template) and GRAHSP
+    # recipes whose normalization already budgets the selected lines
+    # (``_grahsp_recipe_closes``); NOT ``torus="none"``, whose disc and lines
     # are still real ledger emission.
     # E_disc guards a zero/near-zero disc (e.g. agn_disc_block="none") so the
     # ratio never blows up.
     # With no line block selected the debit is exactly zero, so the disc energy is not
     # measured at all.
-    _has_lines = any(b != "none" for b in (agn_nlr_block, agn_blr_block, agn_feii_block))
-
-    def _line_energy(in_trace_grid: bool = False):
-        """Bolometric power of the NLR + BLR + FeII before any obscuration [erg/s], built once.
-
-        From the blocks' closed forms when they register one (``LINE_ENERGY_BLOCKS``:
-        unit-integral Gaussians, so the power is set by the normalization); only a block
-        without one is evaluated, on the fixed line grid and never on the caller's. The ledger
-        asks for it built in the trace from the grid's end points (``in_trace_grid``) when the
-        debit has not already evaluated it, so no 30 001-node literal enters the graph.
-        """
-        _key = "lines_in_trace" if in_trace_grid else "lines"
-        if _key not in _budget_cache:
-            _e_lines = 0.0
-            for _kind, _name, _fn, _tuple in (
-                ("nlr", agn_nlr_block, nlr_fn, True),
-                ("blr", agn_blr_block, blr_fn, True),
-                ("feii", agn_feii_block, feii_fn, False),
-            ):
-                if _name == "none":
-                    continue
-                _closed = LINE_ENERGY_BLOCKS.get((_kind, _name))
-                if _closed is not None:
-                    _e_lines = _e_lines + _closed(
-                        agn_log_lbol_eval,
-                        l5100_disc,
-                        **_closed_templates(_closed, _templates_for(_kind, _name)),
-                        **params,
-                    )
-                    continue
-                _w_lines = (
-                    jnp.exp(
-                        jnp.linspace(
-                            np.log(_LINE_BUDGET_WAVE[0]),
-                            np.log(_LINE_BUDGET_WAVE[-1]),
-                            _LINE_BUDGET_WAVE.size,
-                            dtype=wave.dtype,
-                        )
-                    )
-                    if in_trace_grid
-                    else jnp.asarray(_LINE_BUDGET_WAVE, dtype=wave.dtype)
-                )
-                _on_grid = _fn(
-                    _w_lines,
-                    agn_log_lbol=agn_log_lbol_eval,
-                    l5100_disc=l5100_disc,
-                    templates=_templates_for(_kind, _name),
-                    **params,
-                )
-                if _tuple:
-                    _on_grid = sum(split_lines_result(_on_grid))
-                _e_lines = _e_lines + jnp.trapezoid(_on_grid, _w_lines)
-            _budget_cache[_key] = _e_lines
-        return _budget_cache[_key]
+    _has_lines = any(b != "none" for b in line_selection)
 
     if (
         _agn_norm == "conserving"
@@ -1508,7 +1521,14 @@ agn_torus_block, agn_attenuation_block : str
     ):
         # The disc energy is measured on the fixed budget grid. The debit is a ratio of
         # bolometric integrals and must not move with where the caller's grid starts.
-        _e_lines = _line_energy()
+        _e_lines = sum(
+            (
+                _line_power(stage, block, l5100_disc)
+                for stage, block in line_blocks
+                if block != "none"
+            ),
+            0.0,
+        )
         # The disc's bolometric power is the accretion power for a disc that registers it in
         # closed form (``DISC_POWER_BLOCKS``); any other disc is integrated on the fixed
         # budget grid.

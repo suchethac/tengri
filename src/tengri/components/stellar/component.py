@@ -712,8 +712,18 @@ def _cic_integrand(ssp_ages_yr, sfh_fn, sfh_kwargs, sfh_spec_fn, tab_lbt_yr, t_o
     # binned SFHs are represented sharply. A tabulated SFH's own nodes ARE its
     # exact knots. Parametric families have no bin edges (None).
     edges_yr = tab_lbt_yr if tab_lbt_yr is not None else _sfh_bin_edges_yr(sfh_spec_fn, sfh_kwargs)
-    if edges_yr is not None:
-        fine_age_yr = _inject_edge_knots(fine_age_yr, edges_yr, ssp_ages_yr[0], hi_yr)
+    if tab_lbt_yr is not None:
+        # Table nodes younger than the youngest SSP age keep their place: clamped up to
+        # it, a history that lies wholly below it formed no mass (#3661).
+        _age0_yr = fine_age_yr[0]
+        _epsilon_yr = jnp.maximum(_age0_yr * 1e-6, 1e-3)
+        fine_age_yr = _inject_edge_knots(fine_age_yr, edges_yr, _epsilon_yr, hi_yr)
+    else:
+        if edges_yr is not None:
+            fine_age_yr = _inject_edge_knots(fine_age_yr, edges_yr, ssp_ages_yr[0], hi_yr)
+        # Read after the edges: a bin edge at the youngest SSP age moves the first node.
+        _age0_yr = fine_age_yr[0]
+        _epsilon_yr = jnp.maximum(_age0_yr * 1e-6, 1e-3)
     # #2635: the [0, age0] sliver (``age0 = ssp_ages_yr[0]``, this grid's own
     # minimum per :func:`_refine_sfh_table_ages`) is never sampled by the grid
     # above; :func:`_cic_parcels`'s own lookback-0 prepend holds the grid's
@@ -728,18 +738,14 @@ def _cic_integrand(ssp_ages_yr, sfh_fn, sfh_kwargs, sfh_spec_fn, tab_lbt_yr, t_o
     # the sliver were the entire declared history (wildly wrong). Extending
     # the grid keeps the renormalization over the family's one true domain
     # while giving :func:`_cic_parcels`'s trapezoid real samples to integrate
-    # in the sliver instead of a single held-constant point. Parametric and
-    # non-parametric families only: a tabulated history already gets an
-    # exact representation near lookback 0 from its own injected knots
-    # (``edges_yr`` above, #765).
-    if tab_lbt_yr is None:
-        _age0_yr = fine_age_yr[0]
-        _epsilon_yr = jnp.maximum(_age0_yr * 1e-6, 1e-3)
-        _sliver_ages_yr = (
-            10.0
-            ** jnp.linspace(jnp.log10(_epsilon_yr), jnp.log10(_age0_yr), _SLIVER_N_SAMPLES)[:-1]
-        )
-        fine_age_yr = jnp.concatenate([_sliver_ages_yr, fine_age_yr])
+    # in the sliver instead of a single held-constant point. A table's knots can
+    # lie inside the sliver, so only that path sorts.
+    _sliver_ages_yr = (
+        10.0 ** jnp.linspace(jnp.log10(_epsilon_yr), jnp.log10(_age0_yr), _SLIVER_N_SAMPLES)[:-1]
+    )
+    fine_age_yr = jnp.concatenate([_sliver_ages_yr, fine_age_yr])
+    if tab_lbt_yr is not None:
+        fine_age_yr = jnp.sort(fine_age_yr)
     sfr = sfh_fn(fine_age_yr, **sfh_kwargs)
     _warn_if_history_exceeds_ssp_grid(fine_age_yr, sfr, ssp_ages_yr, tab_lbt_yr)
     return fine_age_yr, sfr
@@ -3287,7 +3293,7 @@ class StellarSEDComponent:
                 "once, before any parameter value is known. Use the exact path "
                 "(approx=None, the default) instead -- approx='auto' already "
                 "resolves to it for this model. Fix agb_dust_weight (e.g. "
-                "agb_dust={'weight': Fixed(1.0)}) to use a precompute LUT."
+                "agb_dust={'type': 'fsps_shell', 'weight': Fixed(1.0)}) to use a precompute LUT."
             )
 
         # Static ionizing-bin count from the concrete build-time SSP grid, so

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -22,8 +23,11 @@ def atomic_path(path: str | os.PathLike[str]) -> Iterator[str]:
     The temporary file shares the directory (and so the filesystem) of
     ``path`` and keeps its suffix, so writers that infer the format from the
     extension, such as h5py or ``numpy.savez``, behave as they would on the
-    final path. On a clean exit the temporary file replaces ``path``; on an
-    exception it is removed and the exception propagates.
+    final path. The name carries the process id and the thread id, so
+    concurrent writers of one path, in separate processes or in separate
+    threads, never share a temporary file. On a clean exit the temporary file
+    replaces ``path``; on an exception it is removed and the exception
+    propagates.
 
     Parameters
     ----------
@@ -36,7 +40,7 @@ def atomic_path(path: str | os.PathLike[str]) -> Iterator[str]:
         Temporary path to write to.
     """
     final = Path(path)
-    tmp = final.with_name(f".{final.name}.tmp-{os.getpid()}{final.suffix}")
+    tmp = final.with_name(f".{final.name}.tmp-{os.getpid()}-{threading.get_ident()}{final.suffix}")
     try:
         yield str(tmp)
         os.replace(tmp, final)

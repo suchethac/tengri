@@ -16,10 +16,10 @@ from __future__ import annotations
 
 import contextlib
 import functools
-import logging
 import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from typing import Any
 
 __all__ = ["Posterior"]
 
@@ -30,8 +30,6 @@ import numpy as np
 from tengri._deprecated import UNSET, resolve_renamed_flag
 from tengri._mapping import ReadOnlyPropertyMapping
 from tengri.utils.atomic_io import atomic_path
-
-logger = logging.getLogger(__name__)
 
 # Draws per compiled kernel when lifting properties over a posterior. Peak
 # memory scales with this, not with n_samples.
@@ -623,11 +621,12 @@ class Posterior:
     def free_names(self) -> tuple[str, ...] | None:
         """Parameters the sampler moved, or ``None`` when the posterior has no model.
 
-        ``samples`` holds every parameter the forward model consumes: the
-        ``Fixed`` ones ride along as constant arrays, so a zero-variance
-        column is evidence of a dead sampler only when it belongs to a *free*
-        parameter. The model's spec is the record of which names were free; a
-        hand-built posterior without a model cannot tell and gets ``None``.
+        A fit's ``samples`` hold only the free parameters (``Fixed`` values
+        are on :attr:`fixed_values`), but a hand-built or loaded posterior may
+        carry other columns, and a zero-variance column is evidence of a dead
+        sampler only when it belongs to a *free* parameter. The model's spec
+        is the record of which names were free; a hand-built posterior without
+        a model cannot tell and gets ``None``.
 
         The stochastic-SFH field latent is stored under the key ``psd_xi``
         rather than as a named parameter. A frozen field is exactly as dead as
@@ -1685,12 +1684,12 @@ class Posterior:
         dict
             Keys: parameter names.
             Values: ndarray of autocorrelation from lag 0 to max_lag.
-            ACF[0] = 1.0 by definition.
+            ACF[0] = 1.0 for every parameter that varies.
 
         Notes
         -----
-        Normalized so that ACF[0] = 1 and ACF[k] ∈ [-1, 1].
-        Parameters with zero variance (fixed parameters) return zero ACF.
+        Normalized so that ACF[0] = 1 and ACF[k] ∈ [-1, 1]. Parameters with
+        zero variance return zeros at every lag, ACF[0] included.
 
         Examples
         --------
@@ -2023,7 +2022,7 @@ class Posterior:
         return result
 
     def diagnostics_summary(self) -> str:
-        """Print a diagnostics summary with ESS and credible intervals.
+        """Return a diagnostics summary with ESS and credible intervals.
 
         Returns
         -------
@@ -2242,7 +2241,7 @@ class Posterior:
         if self._model is None:
             raise RuntimeError("No model reference, cannot compute spectra")
 
-        model = self._model
+        model: Any = self._model
         if model.observation.spectroscopy is None:
             raise RuntimeError(
                 "No spectroscopy is configured on the model, so there is no LSF to "
@@ -2278,11 +2277,16 @@ class Posterior:
             # merged in for the exact projector; predict_state refuses a Fixed
             # key of its own (#2296), so it gets the free-only subset instead.
             fixed_names = set(model.spec.fixed_params)
+            # ``redshift`` is traced inside the per-draw kernel, so ``"auto"`` is
+            # decided here, at the model's reference redshift (#3701).
+            resample_z_ref = model._resample_z_ref()
 
             def fn(p, sh):
                 free_p = {k: v for k, v in p.items() if k not in fixed_names}
                 state = model.predict_state(self._with_runtime(free_p), **sh)
-                out = model.observation.predict(state, p, wave_obs=wave_obs)
+                out = model.observation.predict(
+                    state, p, wave_obs=wave_obs, resample_z_ref=resample_z_ref
+                )
                 return out["spec_fnu"]
 
         return vmap_chunked(fn, chunk_size=chunk_size, shared=_model_tables(model))(draws)
@@ -2774,7 +2778,7 @@ class Posterior:
         -----
         Reads HDF5 file saved by ``save()``. The fitter back-reference
         is not restored (it is runtime-only), so ``refine()`` and ``validate()``
-        need a posterior from ``model.fit(...)``.
+        need a posterior from ``model.fit(...)`` or ``Fitter.run(...)``.
         Provide ``model`` to enable derived quantity computation.
 
         Examples
@@ -2908,8 +2912,9 @@ class Posterior:
         Parameters
         ----------
         params : list of str, optional
-            Parameter names to include. Defaults to all scalar physical params.
-            Automatically excludes ``psd_xi`` (latent field) and constant parameters.
+            Names to include. Defaults to all scalar varying physical parameters,
+            excluding ``psd_xi`` (latent field), plus available derived properties.
+            Explicit names may include posterior properties such as ``stellar_mass``.
         truths : dict, optional
             True values to mark with dashed lines. Keys should match parameter names.
         figsize : tuple, optional
@@ -2931,9 +2936,10 @@ class Posterior:
         Creates an N×N triangle plot (lower triangle only). Diagonal shows
         1D marginal distributions with KDE overlay and quantile lines.
         Off-diagonal shows 2D histograms with credible region contours at
-        68% and 95%. Includes derived quantities (stellar_mass, sfr_100myr,
-        sfr_10myr) if a forward model is attached. Derived quantities are
-        plotted in log10 space.
+        68% and 95%. When ``params`` is omitted, includes available derived
+        quantities (``stellar_mass``, ``sfr_100myr``, ``sfr_10myr``) if a forward
+        model is attached. Explicit ``params`` are plotted exactly as given.
+        Derived quantities are plotted in log10 space.
 
         Examples
         --------
@@ -2946,8 +2952,9 @@ class Posterior:
         if self.samples is None:
             raise ValueError("Corner plot requires posterior samples (not MAP)")
 
+        explicit_params = params is not None
         if params is None:
-            # Exclude psd_xi (high-dimensional) and fixed params (constant values)
+            # Exclude psd_xi (high-dimensional) and fixed params (constant values).
             params = []
             for k in sorted(self.samples.keys()):
                 if k == "psd_xi":
@@ -2955,37 +2962,50 @@ class Posterior:
                 arr = self.samples[k]
                 if arr.ndim != 1:
                     continue
-                # Skip if all values are identical (fixed parameter)
                 if float(jnp.std(arr)) < 1e-10:
                     continue
                 params.append(k)
 
-        # Add derived quantities if model is available
         derived = {}
         derived_truths = {}
         if self._model is not None:
-            try:
-                # The property catalog, not the deprecated `derived`, same keys,
-                # and reading it here would otherwise fire a DeprecationWarning at
-                # every corner plot (contract §7: migrate internal callers with the
-                # deprecation, never after it).
-                cat = self.properties
-                for k in ["stellar_mass", "sfr_100myr", "sfr_10myr"]:
-                    if k in cat:
-                        derived[k] = np.array(cat[k])
-            except (AttributeError, TypeError, ValueError, KeyError, RuntimeError) as exc:
-                logger.debug("derived quantity computation failed: %s", exc)
-            # Compute truth derived quantities for truth lines
-            if truths is not None:
+            cat = self.properties
+            derived_names = (
+                [name for name in params if name not in self.samples]
+                if explicit_params
+                else [name for name in ("stellar_mass", "sfr_100myr", "sfr_10myr") if name in cat]
+            )
+            for name in derived_names:
+                try:
+                    derived[name] = np.array(cat[name])
+                except (AttributeError, TypeError, ValueError, KeyError, RuntimeError) as exc:
+                    raise RuntimeError(
+                        f"Could not compute requested posterior property {name!r}: {exc}"
+                    ) from exc
+
+            if truths is not None and derived_names:
                 try:
                     d_true = self._model._predict_derived(truths)
-                    for k in derived:
-                        if k in d_true:
-                            derived_truths[k] = float(d_true[k])
-                except (AttributeError, TypeError, ValueError) as exc:
-                    logger.debug("derived truth computation failed: %s", exc)
+                except (AttributeError, TypeError, ValueError, KeyError, RuntimeError) as exc:
+                    warnings.warn(
+                        f"Could not compute truth values for derived properties "
+                        f"{derived_names}: {exc}",
+                        UserWarning,
+                        stacklevel=2,
+                    )
+                else:
+                    for name in derived_names:
+                        if name in d_true:
+                            derived_truths[name] = float(d_true[name])
+                        else:
+                            warnings.warn(
+                                f"Truth computation did not return derived property {name!r}.",
+                                UserWarning,
+                                stacklevel=2,
+                            )
 
-        n = len(params) + len(derived)
+        all_names = list(params) if explicit_params else list(params) + list(derived)
+        n = len(all_names)
         if fig is None or axes is None:
             if figsize is None:
                 figsize = (min(2.0 * n, 14), min(2.0 * n, 14))
@@ -2996,10 +3016,12 @@ class Posterior:
         if isinstance(axes, list):
             axes = np.array(axes).reshape(n, n)
 
-        all_names = list(params) + list(derived.keys())
         all_data = {}
         for name in params:
-            all_data[name] = np.array(self.samples[name])
+            if name in self.samples:
+                all_data[name] = np.array(self.samples[name])
+            else:
+                all_data[name] = derived[name]
         all_data.update(derived)
 
         # Labels

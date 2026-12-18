@@ -17,7 +17,7 @@ Line luminosities assume Case B recombination at $T_e = 10^4$ K, with $\alpha_B 
 
 The escape parameter `neb_fesc` multiplies the line and continuum amplitudes by one common factor, $k = (1 - f_{\rm esc} - f_{\rm dust})\,/\,[1 + 0.597\,(f_{\rm esc} + f_{\rm dust})]$, where $f_{\rm dust}$ is `neb_fdust_frac` $\times\,(1 - f_{\rm esc})$. Because the factor is shared, `neb_fesc` leaves line ratios unchanged. A Balmer decrement that is not Case B, as expected for density-bounded gas, therefore cannot be produced by `neb_fesc`; the data's decrement is absorbed by dust reddening. If you suspect density-bounded gas, treat `dust_tau_bc` as covariant with the nebular escape parameters when you interpret the fit.
 
-The stellar metallicity `met` and the gas-phase metallicity `neb={'logZ_gas': ...}` are independent. `met` selects the stellar templates; `logZ_gas` alone sets the metallicity of the emitting gas, so set both when they differ.
+The stellar metallicity `met` and the gas-phase metallicity `neb={'type': ..., 'logZ_gas': ...}` are independent. `met` selects the stellar templates; `logZ_gas` alone sets the metallicity of the emitting gas, so set both when they differ.
 
 ## BakedIn Backend
 
@@ -149,7 +149,7 @@ The `DIG` backend mixes HII-region emission at ionization parameter $\log U_{\rm
 
 The `Shock` backend adds emission lines from radiative shocks using the MAPPINGS V 3MdBs grid (Sutherland and Dopita 2017; Alarie and Morisset 2019). Shock emission is relevant for galaxies with AGN-driven outflows, post-starburst superwinds, and mergers, where fast shocks ($v_s \gtrsim 150$ km s$^{-1}$) produce extreme optical line ratios above the maximum-starburst demarcation on BPT diagrams (Kewley et al. 2001; Kewley et al. 2019).
 
-The 3MdBs grid spans $v_s \in [100, 1000]$ km s$^{-1}$, eight magnetic field strengths, five abundance patterns, and six pre-shock densities (Allen et al. 2008; Alarie and Morisset 2019). Shock velocity is interpolated continuously (differentiable); discrete parameters are snapped to the nearest grid point. The absolute scale is set by the shock fraction of total H$\alpha$; all other line luminosities follow from the MAPPINGS V ratios.
+The 3MdBs grid spans $v_s \in [100, 1000]$ km s$^{-1}$, eight magnetic field strengths, five abundance patterns, and six pre-shock densities (Allen et al. 2008; Alarie and Morisset 2019). Shock velocity is interpolated continuously (differentiable); discrete parameters are snapped to the nearest grid point. Under `norm='frac'` the absolute scale is set by the shock's share of the total H$\beta$, $f = L_{\rm H\beta}^{\rm shock}/(L_{\rm H\beta}^{\rm shock} + \epsilon_{\rm H\beta} Q_H)$, where $Q_H$ is the ionizing photon rate of the stellar population and $\epsilon_{\rm H\beta} = 4.778\times10^{-13}$ erg is the case-B H$\beta$ energy per ionizing photon at $T = 10^4$ K and $n_e = 100$ cm$^{-3}$ (Storey and Hummer 1995). This photoionized H$\beta$ assumes no Lyman-continuum escape: with `neb_fesc` above zero the backend's own H$\beta$ is lower, and $f$ remains a share of the escape-free value. All other line luminosities follow from the MAPPINGS V ratios.
 
 Shock emission is attenuated by whichever of the two-component dust screens the `dust_attenuation` group's `shock_screen` selector names, mirroring the equivalent choice for the nebular continuum and line catalog (`nebular_screen`). The selector accepts three values:
 
@@ -166,7 +166,7 @@ Table {ref}`1 <tab-shock-params>` lists the registered parameters.
 
 | Parameter | Default | Range | Description |
 |:---|:---|:---|:---|
-| `shock_frac` | 0.0 | $[0, 1]$ | Fraction of total H$\alpha$ from shocks |
+| `shock_frac` | 0.0 | $[0, 1)$ | Shock share of the total H$\beta$ (photoionized part: case-B H$\beta$ of the stellar ionizing photons) |
 | `shock_velocity` | 300 km s$^{-1}$ | \[100, 1000\] km s$^{-1}$ | Shock velocity |
 | `shock_log_density` | 0.0 | $[-2, 3]$ | $\log_{10}(n/\mathrm{cm}^{-3})$ |
 | `shock_b_over_sqrt_n` | 1.0 | grid values | $B/\sqrt{n}$ ($\mu$G cm$^{3/2}$) |
@@ -261,6 +261,8 @@ Li, Yongda, Joel Leja, Benjamin D. Johnson, and Sandro Tacchella. 2025. "Cue: A 
 Nicholls, David C., Ralph S. Sutherland, Michael A. Dopita, Lisa J. Kewley, and Brent A. Groves. 2017. "Abundance scaling in stars, nebulae and galaxies." 466: 4403--22. <https://doi.org/10.1093/mnras/stw3235>.
 
 Osterbrock, Donald E., and Gary J. Ferland. 2006. *Astrophysics of gaseous nebulae and active galactic nuclei*. 2nd ed. University Science Books.
+
+Storey, P. J., and D. G. Hummer. 1995. "Recombination line intensities for hydrogenic ions - IV. Total recombination coefficients and machine-readable tables for Z = 1 to 8." 272: 41--48. <https://doi.org/10.1093/mnras/272.1.41>.
 
 Sutherland, Ralph S., and Michael A. Dopita. 2017. "Effects of Preionization in Radiative Shocks. I. Self-consistent Models." 229 (2): 34. <https://doi.org/10.3847/1538-4365/aa6541>.
 

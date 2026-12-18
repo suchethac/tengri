@@ -36,10 +36,10 @@ import numpy as np
 import pytest
 
 import tengri
-from tengri.components.nebular.shock import compute_shock_sed, factored_l_bol
+from tengri.components.nebular.shock import compute_shock_sed, shock_line_ratios
 from tengri.components.nebular.shock_model import ShockNebular, ShockNebularConfig
 from tengri.parameters.parameters import Parameters
-from tengri.utils.physics_constants import C_AA
+from tengri.utils.physics_constants import C_AA, LOG10_CASE_B_HBETA_PER_IONIZING_PHOTON
 
 pytestmark = [pytest.mark.contract, pytest.mark.regression_bug]
 
@@ -49,19 +49,22 @@ pytestmark = [pytest.mark.contract, pytest.mark.regression_bug]
 # ─────────────────────────────────────────────────────────────────────
 
 
-def test_frac_path_matches_shock_template_at_frac_anchor_bit_exact():
-    """``norm="frac"`` scales the shock template to ``frac * max(1e-3 L_bol, 1e-30)``.
+def test_frac_path_matches_shock_template_at_the_hbeta_share_anchor():
+    """``norm="frac"`` scales the shock template so the shock is ``frac`` of the total Hβ.
 
-    The reference assembles that anchor from the bolometric helper and calls
-    ``compute_shock_sed`` directly, with the same ``L(H-alpha) ~ 1e-3 L_bol``
-    proxy, so the component's anchor is checked against an independent
-    assembly of the same formula.
+    The reference assembles the anchor independently: the shock Hβ is
+    ``frac / (1 - frac)`` times the case-B Hβ of ``Q_H`` (``4.778e-13 erg`` per
+    ionizing photon), and the shock Hα is that times the MAPPINGS V Hα/Hβ at the
+    shock's parameters.
     """
     wave = np.geomspace(1.0e3, 1.0e7, 4000)
     sed_in = np.geomspace(1.0e28, 1.0e20, 4000)
-
-    hat_l_bol, exponent = factored_l_bol(jnp.asarray(sed_in), C_AA / jnp.asarray(wave))
-    l_halpha = jnp.asarray(0.7) * jnp.maximum(jnp.ldexp(hat_l_bol, exponent) * 1e-3, 1e-30)
+    log_nion = 53.2
+    ratios = shock_line_ratios(
+        350.0, shock_log_density=0.5, shock_b_over_sqrt_n=1.0, shock_abundance="solar"
+    )
+    hbeta_case_b = 10.0 ** (log_nion + LOG10_CASE_B_HBETA_PER_IONIZING_PHOTON)
+    l_halpha = 0.7 / 0.3 * hbeta_case_b * float(ratios["HA_6563A"]) / float(ratios["Hb_4861A"])
     reference = np.asarray(
         compute_shock_sed(
             jnp.asarray(wave),
@@ -85,49 +88,51 @@ def test_frac_path_matches_shock_template_at_frac_anchor_bit_exact():
         # unless it is told otherwise.
         "eline_sigma_kms": jnp.asarray(0.0),
     }
-    sed_out, published = comp.predict(p, jnp.asarray(sed_in), jnp.asarray(wave))
+    sed_out, published = comp.predict(
+        p, jnp.asarray(sed_in), jnp.asarray(wave), log_nion=jnp.asarray(log_nion)
+    )
     mine = np.asarray(published["sed_shock"])
 
-    assert np.array_equal(mine, reference)
+    # Same formula, assembled with 10** against the component's exp(x ln 10): round-off.
+    np.testing.assert_allclose(mine, reference, rtol=1e-12, atol=0.0)
     assert np.allclose(np.asarray(sed_out), sed_in + mine)
 
 
-def test_absolute_knob_is_independent_of_sed_in():
-    """``norm="lhalpha"`` sets the Hα anchor absolutely, ignoring ``sed_in``."""
-    wave = np.geomspace(1.0e3, 1.0e7, 2000)
+_P = {
+    "log_lhalpha": jnp.asarray(41.5),
+    "velocity": jnp.asarray(300.0),
+    "log_density": jnp.asarray(0.0),
+    "b_over_sqrt_n": jnp.asarray(1.0),
+}
+
+
+def test_absolute_knob_is_independent_of_sed_in_and_q_h():
+    """``norm="lhalpha"`` sets the Hα anchor absolutely, ignoring ``sed_in`` and ``log_nion``."""
+    wave = jnp.asarray(np.geomspace(1.0e3, 1.0e7, 2000))
     comp = ShockNebular()
     comp.config = ShockNebularConfig(norm="lhalpha")
-    p = {
-        "frac": jnp.asarray(0.0),
-        "log_lhalpha": jnp.asarray(41.5),
-        "velocity": jnp.asarray(300.0),
-        "log_density": jnp.asarray(0.0),
-        "b_over_sqrt_n": jnp.asarray(1.0),
-    }
-    _, pub_lo = comp.predict(p, jnp.full(wave.shape, 1.0e28), jnp.asarray(wave))
-    _, pub_hi = comp.predict(p, jnp.full(wave.shape, 1.0e30), jnp.asarray(wave))
+    p = {**_P, "frac": jnp.asarray(0.0)}
+    _, pub_lo = comp.predict(p, jnp.full(wave.shape, 1.0e28), wave, log_nion=jnp.asarray(52.0))
+    _, pub_hi = comp.predict(p, jnp.full(wave.shape, 1.0e30), wave, log_nion=jnp.asarray(55.0))
     assert np.allclose(np.asarray(pub_lo["sed_shock"]), np.asarray(pub_hi["sed_shock"]))
     assert bool(np.any(np.asarray(pub_lo["sed_shock"]) > 0))
 
 
-def test_frac_knob_scales_with_galaxy_luminosity():
-    """``norm="frac"`` ties the shock anchor to the galaxy L_bol (``sed_in``)."""
-    wave = np.geomspace(1.0e3, 1.0e7, 2000)
+def test_frac_knob_follows_q_h_not_the_galaxy_continuum():
+    """``norm="frac"`` is linear in Q_H and blind to the accumulated SED (#3975)."""
+    wave = jnp.asarray(np.geomspace(1.0e3, 1.0e7, 2000))
     comp = ShockNebular()  # norm="frac"
-    p = {
-        "frac": jnp.asarray(0.5),
-        "log_lhalpha": jnp.asarray(41.0),
-        "velocity": jnp.asarray(300.0),
-        "log_density": jnp.asarray(0.0),
-        "b_over_sqrt_n": jnp.asarray(1.0),
-    }
-    _, pub_lo = comp.predict(p, jnp.full(wave.shape, 1.0e28), jnp.asarray(wave))
-    _, pub_hi = comp.predict(p, jnp.full(wave.shape, 1.0e30), jnp.asarray(wave))
-    lo = float(np.nanmax(np.asarray(pub_lo["sed_shock"])))
-    hi = float(np.nanmax(np.asarray(pub_hi["sed_shock"])))
-    # 100× brighter galaxy → 100× brighter shock (linear in L_bol).
-    assert hi > lo
-    assert np.isclose(hi / lo, 100.0, rtol=1e-3)
+    p = {**_P, "frac": jnp.asarray(0.5)}
+
+    def peak(sed_level, log_nion):
+        _, pub = comp.predict(
+            p, jnp.full(wave.shape, sed_level), wave, log_nion=jnp.asarray(log_nion)
+        )
+        return float(np.nanmax(np.asarray(pub["sed_shock"])))
+
+    # 100x the ionizing photons -> 100x the shock; 100x the continuum -> no change.
+    np.testing.assert_allclose(peak(1.0e28, 55.0) / peak(1.0e28, 53.0), 100.0, rtol=1e-9)
+    np.testing.assert_allclose(peak(1.0e30, 53.0), peak(1.0e28, 53.0), rtol=1e-12)
 
 
 # ─────────────────────────────────────────────────────────────────────
@@ -169,7 +174,7 @@ def test_grammar_explicit_priors_free_shock_params(synthetic_ssp_wide, synthetic
         shock={
             "norm": "frac",
             "all_params": tengri.Fixed(tengri.DEFAULT),
-            "frac": tengri.Uniform(0.0, 1.0),
+            "frac": tengri.Uniform(0.0, 0.9),
             "velocity": tengri.Uniform(150.0, 800.0),
         },
     )
@@ -267,7 +272,7 @@ def test_shock_composes_in_component_chain(synthetic_ssp_wide, synthetic_tophat_
             # FREE (#2296): the test's whole point is comparing two explicit
             # values (0.0 vs 0.8) of this one parameter at call time, which a
             # Fixed declaration now refuses regardless of which value is named.
-            "frac": tengri.Uniform(0.0, 1.0),
+            "frac": tengri.Uniform(0.0, 0.9),
             "velocity": tengri.Fixed(400.0),
         },
     )
@@ -290,7 +295,7 @@ def test_shock_and_photoionized_are_independent(synthetic_ssp_wide, synthetic_to
             "all_params": tengri.Fixed(tengri.DEFAULT),
             # FREE (#2296): compared at two explicit values below, so a Fixed
             # declaration would refuse the override that gives this test teeth.
-            "frac": tengri.Uniform(0.0, 1.0),
+            "frac": tengri.Uniform(0.0, 0.9),
             "velocity": tengri.Fixed(400.0),
         },
     )

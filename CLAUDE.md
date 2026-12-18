@@ -26,8 +26,8 @@ Differentiable SED fitting code in JAX. Models galaxy star formation histories a
 # in tests/conftest.py and deselected by default: 15% of the tests, but the
 # overwhelming majority of the wall clock (test_user_scenarios alone runs about 9 min).
 # They run in CI as a schedule/label-gated job.
-.venv/bin/pytest tests/ -q -m slow            # the heavy trees only
-.venv/bin/pytest tests/ -q -m 'not crossval'  # everything (fast + slow)
+.venv/bin/pytest tests/ -q -m 'slow and not vi'            # the heavy trees, excluding VI
+.venv/bin/pytest tests/ -q -m 'not crossval and not vi'  # everything (fast + slow), excluding VI
 
 # Benchmarks (run after changes to forward model or inference)
 JAX_PLATFORMS=cpu .venv/bin/python bench/scripts/benchmark_forward_model.py
@@ -36,9 +36,16 @@ JAX_PLATFORMS=cpu .venv/bin/python scripts/test_vi_memory_hybrid.py
 # Notebook sync (jupytext percent-format)
 cd notebooks && jupytext --sync *.py
 
-# Cross-validation (NOT run by default)
-.venv/bin/pytest -m crossval tests/crossval/
+# Cross-validation (NOT run by default; VI remains excluded)
+.venv/bin/pytest -m 'crossval and not vi' tests/crossval/
+
+# Variational inference (manual only until after publication)
+.venv/bin/pytest tests/ -q -m vi
 ```
+
+The `vi` marker means a test fits or samples with variational inference. It is
+excluded from every automated run until after publication (owner, 2026-12-16);
+run it by hand with `-m vi`.
 
 ## JAX persistent compilation cache
 
@@ -242,12 +249,13 @@ model = SEDModel.build(
   shock emission as a **separate additive** component that composes with any
   photoionized `neb` backend (both on at once). `shock={'norm': 'frac' |
   'lhalpha', 'abundance': ..., 'component': ..., 'frac'/'log_lhalpha'/
-  'velocity'/...: prior}`. `'frac'` (default) scales the galaxy Hα (the `ShockNebular`
-  frac branch in `components/nebular/shock_model.py` is the one implementation); `'lhalpha'` sets an absolute
+  'velocity'/...: prior}`. `'frac'` (default) makes `shock_frac` the shock's share of the total Hβ,
+  in [0, 1), against the case-B Hβ of the stellar `log_nion` (no escape; #3975; the
+  `ShockNebular` frac branch in `components/nebular/shock_model.py` is the one implementation); `'lhalpha'` sets an absolute
   `shock_log_lhalpha` (decoupled from the SFR — for AGN NLR/outflow shocks).
   `shock={'type':'none'}` disables. `'all_params':FREE` frees only the params
   with declared priors and warns about the Fixed-only rest; explicit priors
-  (`shock={'frac': Uniform(0, 1)}`) are the precise spelling. Canonical component: `ShockNebular` (`_REGISTRY['shock']`).
+  (`shock={'frac': Uniform(0, 0.9)}`) are the precise spelling. Canonical component: `ShockNebular` (`_REGISTRY['shock']`).
   `'mappings'` is the shock group's default `type` and selects `ShockNebular`;
   the older standalone `mappings` component is gone, not merely superseded.
 - AGN cross-block normalisation policy: `agn={'type': 'composable', ...,

@@ -266,6 +266,10 @@ SIGNATURE_POLICY: KeyPolicy = {
     # x64 tail passed to derive_key(), not through any instance attribute.
     # ── The memo, and true no-ops ──────────────────────────────────────
     "_signature_memo": exclude("the memo itself: compile_signature() reads/writes this"),
+    "_pdr_lines_declared": exclude(
+        "names of the PDR lines already warned about at build (#3995); changes only which "
+        "advisory warning fires, never a compiled output"
+    ),
     "_draw_kernels": exclude(
         "owner-cached plot kernels (draw_maps.map_draws), keyed BY compile_signature(); "
         "keying the signature on them would be circular"

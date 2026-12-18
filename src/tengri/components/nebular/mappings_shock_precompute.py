@@ -13,14 +13,15 @@ curves via a precomputed ``(n_lines, n_filt)`` weight matrix.
 
 References
 ----------
-.. [1] D. A. Allen et al., "The Distance and Metallicity of the Galaxy M33,"
-       ApJS, 178, 20 (2008). https://doi.org/10.1086/589652
-.. [2] R. J. R. Sutherland and M. A. Dopita, "Spectral Synthesis Modeling
-       of AGN Heating in Starburst and Post-Starburst Galaxies," ApJS, 229,
-       34 (2017). https://doi.org/10.3847/1538-4365/aa6541
-.. [3] D. Alarie and C. Morisset, "Synthetic Narrow-Line Emission from a
-       Large Grid of CLOUDY Models," Rev. Mex. Astron. Astrofis., 55, 279
-       (2019). https://doi.org/10.22201/ia.01851101p.2019.55.02.14
+.. [1] M. G. Allen, B. A. Groves, M. A. Dopita, R. S. Sutherland and L. J. Kewley,
+       "The MAPPINGS III Library of Fast Radiative Shock Models," ApJS, 178, 20 (2008).
+       https://doi.org/10.1086/589652
+.. [2] R. S. Sutherland and M. A. Dopita, "Effects of Preionization in Radiative
+       Shocks. I. Self-consistent Models," ApJS, 229, 34 (2017).
+       https://doi.org/10.3847/1538-4365/aa6541
+.. [3] A. Alarie and C. Morisset, "Extensive Online Shock Model Database,"
+       Rev. Mex. Astron. Astrofis., 55, 377 (2019).
+       https://doi.org/10.22201/ia.01851101p.2019.55.02.21
 
 """
 
@@ -101,11 +102,10 @@ def precompute(
 
     References
     ----------
-    .. [1] D. A. Allen et al., "The Distance and Metallicity of the Galaxy M33,"
-           ApJS, 178, 20 (2008).
-    .. [3] D. Alarie and C. Morisset, "Synthetic Narrow-Line Emission from a
-           Large Grid of CLOUDY Models," Rev. Mex. Astron. Astrofis., 55, 279
-           (2019).
+    .. [1] M. G. Allen, B. A. Groves, M. A. Dopita, R. S. Sutherland and L. J. Kewley,
+           "The MAPPINGS III Library of Fast Radiative Shock Models," ApJS, 178, 20 (2008).
+    .. [3] A. Alarie and C. Morisset, "Extensive Online Shock Model Database,"
+           Rev. Mex. Astron. Astrofis., 55, 377 (2019).
 
     Notes
     -----

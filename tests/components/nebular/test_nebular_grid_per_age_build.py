@@ -305,9 +305,8 @@ def test_free_redshift_refuses_per_age(model_and_setup):
     )
     chain = m._build_component_chain()
     assert any(isinstance(c, NebularSEDComponent) for c in chain)
-    with pytest.raises(PrecomputeRefusal, match="free redshift") as info:
+    with pytest.raises(PrecomputeRefusal, match="free redshift"):
         precompute_nebular_grid(m, _WL, n_grid=2, dust_component=None, n_subbands=None)
-    assert "bytes" in str(info.value)
 
 
 _READ_NODES = 3

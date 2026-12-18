@@ -23,7 +23,7 @@ on:
   # comes back.
   pull_request:
     # Pull requests run a CHEAP tier by default: lint, security, smoke and the
-    # `physics` and `regression-c` shards, plus the four docs-scope shards
+    # `physics`, `physics-4d` and `regression-c` shards, plus the four docs-scope shards
     # when the diff touches docs/, notebooks/, reproduction/ or a top-level
     # *.md. The label `full-tests` runs the whole suite instead, and so does a
     # diff that touches the CI machinery itself (see `gallery-changes`).
@@ -143,7 +143,7 @@ env:
 # CI tiers, by event (`gallery-changes` computes the scope; `ci-ok` checks it):
 #
 #   pull_request   cheap by default: lint, security, smoke, `physics`,
-#                  `regression-c`, plus `contract`, `components`, `regression-a1`,
+#                  `physics-4d`, `regression-c`, plus `contract`, `components`, `regression-a1`,
 #                  `regression-a2`, `regression-a3`, `regression-d` when the diff touches docs/, notebooks/,
 #                  reproduction/ or a top-level *.md (scope cheap / cheap-docs).
 #                  A docs-only diff runs just those six (scope docs). The label
@@ -231,7 +231,7 @@ jobs:
               echo "## Pull request CI tier"
               echo
               echo "An unlabeled pull request runs the cheap tier: lint, security, smoke,"
-              echo "\`physics\`, \`regression-c\`, plus the docs-scope shards when the diff"
+              echo "\`physics\`, \`physics-4d\`, \`regression-c\`, plus the docs-scope shards when the diff"
               echo "touches docs, notebooks, reproduction or a top-level markdown file. A"
               echo "pull request labeled \`full-tests\`, or one that touches the CI machinery,"
               echo "runs every shard. A draft runs the gates only. The \`gallery-changes\` job"
@@ -692,7 +692,7 @@ jobs:
   #          tests/ is NOT docs (src/tengri/data/agn_fe2/PROVENANCE.md is read
   #          by tests/regression/agn/test_feii_template_units.py), which is why
   #          only a TOP-LEVEL *.md counts.
-  #   cheap  `physics` and `regression-c` only: a pull request without the
+  #   cheap  `physics`, `physics-4d` and `regression-c` only: a pull request without the
   #          `full-tests` label whose diff touches no documentation tree.
   #   cheap-docs  the cheap shards plus the four `docs` shards: a pull request
   #          without the label whose diff touches code AND documentation.
@@ -792,7 +792,8 @@ jobs:
             {"shard":"regression-b3","contract_part":"","paths":"","bug_half":"3","nproc":1,"timeout":120,"cache_gb":"1.1","scopes":["all"]},
             {"shard":"regression-c","contract_part":"","paths":"tests/regression/paper tests/regression/agn","bug_half":"","nproc":1,"timeout":50,"cache_gb":"0.05","scopes":["cheap","cheap-docs","all"]},
             {"shard":"regression-d","contract_part":"","paths":"tests/regression --ignore=tests/regression/synthesizer_parity --ignore=tests/regression/precision --ignore=tests/regression/bug --ignore=tests/regression/agn --ignore=tests/regression/paper","bug_half":"","nproc":1,"timeout":50,"cache_gb":"0.65","scopes":["docs","cheap-docs","all"]},
-            {"shard":"physics","contract_part":"","paths":"tests/physics","bug_half":"","nproc":2,"timeout":120,"cache_gb":"0.28","scopes":["cheap","cheap-docs","all"]}
+            {"shard":"physics","contract_part":"","paths":"tests/physics --ignore=tests/physics/conservation/test_4d_lut_alpha_read_order.py","bug_half":"","nproc":2,"timeout":120,"cache_gb":"0.28","scopes":["cheap","cheap-docs","all"]},
+            {"shard":"physics-4d","contract_part":"","paths":"tests/physics/conservation/test_4d_lut_alpha_read_order.py","bug_half":"","nproc":1,"timeout":50,"cache_gb":"0.28","scopes":["cheap","cheap-docs","all"]}
           ]
           JSON
           )
@@ -1241,7 +1242,7 @@ jobs:
       # Every test module in EVERY tier must still import. `check_test_paths_covered`
       # proves a tree is named by some job; it cannot see whether the files in it
       # collect. Those are independent failures, and the second one is invisible
-      # in the tiers the gate deselects: `-m 'not crossval and not slow'` never
+      # in the tiers the gate deselects: `-m 'not crossval and not slow and not vi'` never
       # imports them, so a crossval class that died of an ImportError sat green
       # for months and took the [N II] doublet check down with it (#1728/#1752).
       # `-m ''` clears the deselection, so this walks crossval, slow and benchmark
@@ -1282,7 +1283,7 @@ jobs:
       # deterministic and runs in the ordinary parallel sweep. Prefer that shape
       # for any new guard here: measure compiled cost, not wall clock, whenever
       # the question is "does this path do less work".
-      - run: pytest tests/ -q --no-header -m 'benchmark and not slow and not crossval and not population_fit' -n 0
+      - run: pytest tests/ -q --no-header -m 'benchmark and not slow and not crossval and not population_fit and not vi' -n 0
 
   test:
     # One job per shard the scope owes, named `test (<shard>)`. The matrix is
@@ -1385,9 +1386,10 @@ jobs:
       #     50 except components 70 (re-measured 2026-11-05: run 42071436204 was cut at 50 min at
       #     99 % with no failure; run 42036817533 took 50.5 min). The per-test `--timeout=600` below
       #     still catches a real hang, so a budget bounds total wall clock only.
-      #     physics 120 (owner, 2026-12-14: on every PR that day the shard was cut at its old
-      #     50 with no failed step and no log, ~64 min job wall clock, e.g. #3882, #3883, #3892;
-      #     re-measure from its first completed run).
+      #     physics 120: the shard died at 20-64 min because the runner ran out of memory,
+      #     not time (#3927). tests/conftest.py now drops compiled programs between files, and
+      #     test_4d_lut_alpha_read_order.py, which needs 9.4 GB alone, has its own shard,
+      #     physics-4d.
       #     Re-measure from a completed run's job durations before changing one.
       matrix: ${{ fromJSON(needs.gallery-changes.outputs.shards) }}
     steps:
@@ -2145,6 +2147,31 @@ jobs:
         with:
           path: data/ssp_mist_c3k_hr_chabrier_noNE.h5
           key: ssp-mist_c3k_hr_noNE-v1
+      # The MIST CLOUDY grid the `nebular_lines` use case reads (#4013). It is not hosted:
+      # it is built from FSPS's own tables at the v4.0 release, the first whose line
+      # tables carry the correct metallicity and age labels (fsps#84, tengri#3368).
+      # Same cache policy as the SSP grids above.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cloudy_cache
+        with:
+          path: data/cloudy_grid_mist.h5
+          key: cloudy-grid-mist-fsps-v4.0-v1
+      - name: Build the MIST CLOUDY grid from FSPS v4.0 (cache miss only)
+        id: cloudy_build
+        if: steps.cloudy_cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/fsps_nebular"
+          for ext in lines cont; do
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/fsps_nebular/ZAU_ND_mist.$ext" \
+              "https://raw.githubusercontent.com/cconroy20/fsps/05b5e550ddd7ffb1e71102b75cfbfdf057c211fd/nebular/ZAU_ND_mist.$ext"
+          done
+          python scripts/convert_fsps_cloudy_grid.py --input-dir "$RUNNER_TEMP/fsps_nebular" \
+            --output-dir data --isoc mist
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.cloudy_build.outcome == 'success' && github.ref == 'refs/heads/main'
+        with:
+          path: data/cloudy_grid_mist.h5
+          key: cloudy-grid-mist-fsps-v4.0-v1
       # Persist the JAX/XLA compilation cache across slow-tier runs.
       # `import tengri` auto-enables the on-disk cache
       # (~/.cache/tengri_jax_cache), but ephemeral runners start cold, so
@@ -2176,7 +2203,7 @@ jobs:
           restore-keys: |
             tengri-jax-${{ matrix.suite }}-${{ matrix.part && format('{0}', matrix.part) || 'all' }}-${{ hashFiles('pyproject.toml') }}-
             tengri-jax-${{ matrix.suite }}-${{ matrix.part && format('{0}', matrix.part) || 'all' }}-
-      # `-m 'not crossval'` overrides the default addopts selector, which
+      # `-m 'not crossval and not vi'` overrides the default addopts selector, which
       # deselects the `slow` marker that conftest auto-applies to exactly these
       # two trees — without it this job would collect everything and run nothing.
       # `-n 0` keeps the tier serial: the default addopts now request `-n auto`,
@@ -2189,18 +2216,18 @@ jobs:
       #
       # The `matrix.paths` entry covers @pytest.mark.slow tests living outside
       # tests/inference and tests/integration: those five trees are not auto-marked
-      # slow by path, so `-m slow` (not `-m 'not crossval'`) selects only the
+      # slow by path, so `-m 'slow and not vi'` (not `-m 'not crossval and not vi'`) selects only the
       # individually-decorated tests.
       #
       # Run under python -X faulthandler so seg faults print stack traces instead
       # of silent kills at interpreter teardown (the 139 exit code from slow leg 2).
       - run: |
           if [ -n "${{ matrix.of }}" ]; then
-            python -X faulthandler -m pytest $(python tools/ci_split_paths.py --root tests/inference --part ${{ matrix.part }} --of ${{ matrix.of }} --join --durations tools/ci_inference_durations.json) -v --ignore=tests/crossval -m 'not crossval and not population_fit and not weekly' -n 0 --timeout=600 --timeout-method=signal --durations=30
+            python -X faulthandler -m pytest $(python tools/ci_split_paths.py --root tests/inference --part ${{ matrix.part }} --of ${{ matrix.of }} --join --durations tools/ci_inference_durations.json) -v --ignore=tests/crossval -m 'not crossval and not population_fit and not vi and not weekly' -n 0 --timeout=600 --timeout-method=signal --durations=30
           elif [ -n "${{ matrix.paths }}" ]; then
-            python -X faulthandler -m pytest ${{ matrix.paths }} -q -m 'slow and not population_fit and not weekly' -n 0 ${{ matrix.ignore }}
+            python -X faulthandler -m pytest ${{ matrix.paths }} -q -m 'slow and not population_fit and not vi and not weekly' -n 0 ${{ matrix.ignore }}
           else
-            python -X faulthandler -m pytest tests/${{ matrix.suite }} -q --ignore=tests/crossval -m 'not crossval and not population_fit and not weekly' -n 0 --durations=30
+            python -X faulthandler -m pytest tests/${{ matrix.suite }} -q --ignore=tests/crossval -m 'not crossval and not population_fit and not vi and not weekly' -n 0 --durations=30
           fi
         timeout-minutes: ${{ matrix.timeout }}
       # Marker-scoped, not tree-scoped: `slow` outside tests/inference and
@@ -2221,7 +2248,7 @@ jobs:
       # only to avoid redundant execution. The condition keeps working if the
       # split is ever removed.
       - if: ${{ !cancelled() && matrix.suite == 'inference' && (matrix.part == null || matrix.part == 1) }}
-        run: python -X faulthandler -m pytest tests/contract -q -m 'slow and not crossval and not population_fit and not weekly' -n 0 --durations=30
+        run: python -X faulthandler -m pytest tests/contract -q -m 'slow and not crossval and not population_fit and not vi and not weekly' -n 0 --durations=30
         timeout-minutes: 30
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: always() && steps.jax_cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
@@ -2232,7 +2259,7 @@ jobs:
   # Cross-validation against FSPS / CIGALE / bagpipes / AGNfitter / Synthesizer.
   #
   # This tree was in NO job at all — every suite above passes
-  # `--ignore=tests/crossval` or `-m 'not crossval'` — and it rotted accordingly:
+  # `--ignore=tests/crossval` or `-m 'not crossval and not vi'` — and it rotted accordingly:
   # measured on 2026-08-13 at 217 failures and 19 errors out of ~1,210, almost
   # all of it tests that had stopped importing their own subjects after
   # renames. Nothing was ever red, because nothing ever ran (#1728).
@@ -2349,7 +2376,7 @@ jobs:
           status=0
           while IFS= read -r f; do
             b=$(basename "$f" .py)
-            pytest "$f" -q --no-header -m 'crossval and not oom' -n 0 -rfE \
+            pytest "$f" -q --no-header -m 'crossval and not oom and not vi' -n 0 -rfE \
               --junit-xml="crossval-results/${b}.xml" || rc=$?
             rc=${rc:-0}
             # 0 = green, 5 = nothing selected in this file (all deselected):
@@ -2375,7 +2402,7 @@ jobs:
           # killed file) or a glob edit that drops files fails here — the loop
           # cannot silently shrink coverage. (Job failure on red tests comes
           # from the pytest exit codes in the loop; this guards coverage only.)
-          expected=$(pytest tests/crossval --collect-only -q -m 'crossval and not oom' | grep -c '::')
+          expected=$(pytest tests/crossval --collect-only -q -m 'crossval and not oom and not vi' | grep -c '::')
           ran=0
           nfiles=$(ls -1 tests/crossval/test_*.py | wc -l)
           nxml=$(ls -1 crossval-results/*.xml 2>/dev/null | wc -l)

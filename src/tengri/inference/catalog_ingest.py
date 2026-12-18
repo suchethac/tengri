@@ -130,9 +130,9 @@ def ingest_catalog(
         of the band axis. A list rather than a name-keyed dict because its
         two siblings ``line_cols`` / ``line_err_cols`` bind positionally.
     missing : {"error", "mask"}, default "error"
-        Policy for NaN flux values and for a present band whose final error is
-        not positive. "error" raises with guidance on `missing="mask"`; "mask"
-        sets presence to False for that cell.
+        Policy for NaN flux values and for a present band or line whose final
+        error is not positive. "error" raises with guidance on `missing="mask"`;
+        "mask" marks that cell absent.
 
     default_relative_error : float, optional
         CIGALE's ``defaulterror`` (Boquien et al. 2019, A&A 622, A103). When given,
@@ -524,6 +524,19 @@ def ingest_catalog(
                     f"uncertainty is not an absent line."
                 )
         line_flux_err = _zero_non_finite(line_flux_err)
+
+        # Match the photometric final-array rule: every present line needs positive error.
+        bad = line_presence & ~(line_flux_err > 0.0)
+        if bad.any():
+            if missing == "error":
+                i, j = np.where(bad)
+                raise ValueError(
+                    f"Non-positive error with finite flux at row(s) {i.tolist()}, "
+                    f"line(s) {j.tolist()}. The error must be positive; missing='mask' "
+                    f"treats such a line as absent."
+                )
+            line_flux_obs = np.where(bad, 0.0, line_flux_obs)
+            line_flux_err = np.where(bad, 0.0, line_flux_err)
 
     return CatalogArrays(
         flux=flux,

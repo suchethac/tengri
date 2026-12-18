@@ -605,6 +605,15 @@ class DerivedState:
     #: nothing read. A typed field is greppable and checkable; an untyped extra
     #: would reproduce the failure mode.
     log_line_lums_attenuated: jnp.ndarray | None = None
+    #: Shock (MAPPINGS V) part of ``log_line_lums``, aligned with ``line_waves``:
+    #: log10 [dex, erg/s], ``-inf`` on catalog lines with no shock counterpart.
+    #: Published by ``ShockNebular`` (#3924), which also adds it into
+    #: ``log_line_lums``. A dust component that reddens shock and photoionized
+    #: light through different screens reads it with ``log_line_lums_nebular``.
+    log_shock_line_lums: jnp.ndarray | None = None
+    #: Photoionized part of ``log_line_lums`` [dex, erg/s] when a shock is present
+    #: (``log_line_lums`` is then the sum of this and ``log_shock_line_lums``).
+    log_line_lums_nebular: jnp.ndarray | None = None
     # Stellar Lyman-continuum survival fraction where(λ<LYMAN_LIMIT_AA, neb_fesc, 1),
     # published by photoionized backends so two-component dust can honor the
     # fesc absorption on the per-age lnu_age path (#824).
@@ -734,6 +743,16 @@ class DerivedState:
     sed_nebular_attenuated_precomp: jnp.ndarray | None = None
     sed_shock_attenuated_precomp: jnp.ndarray | None = None
     sed_agn_attenuated_precomp: jnp.ndarray | None = None
+
+    # Line contributors (components that own emission lines, #3997): one shared domain,
+    # summed over the contributors in the chain. ``sed_line_contrib`` is the rest-frame
+    # line SED after each contributor's own screen [erg/s/Hz]; the instrument alone
+    # broadens it. The band tables are intrinsic to the contributor and unscreened by the
+    # stellar dust: observed band, rest band and spectrum pixels, rest-frame L_nu [erg/s/Hz].
+    sed_line_contrib: jnp.ndarray | None = None
+    line_contrib_phot_lnu_precomp: jnp.ndarray | None = None
+    line_contrib_restband_lnu_precomp: jnp.ndarray | None = None
+    line_contrib_spec_lnu_precomp: jnp.ndarray | None = None
 
     # Spectrum LUT (published only when approx=SpectrumPrecomp()
     # is set). Per-pixel rest-frame Lν contributions from each component

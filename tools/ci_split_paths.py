@@ -27,7 +27,7 @@ TENGRI_DISABLE_JAX_CACHE=1:
 
     python -m pytest tests/regression/bug -q -p no:cacheprovider -n 4 \\
         --dist=loadfile -o addopts="--tb=short --strict-markers \\
-        -m 'not crossval and not slow and not benchmark and not population_fit'" \\
+        -m 'not crossval and not slow and not benchmark and not population_fit and not vi'" \\
         --durations=0 --durations-min=0 --ignore=tests/crossval \\
         --ignore=tests/regression/paper/test_draine2021_pah_loader.py \\
         --ignore=tests/regression/synthesizer_parity/test_nebular_continuum.py \\
@@ -38,7 +38,7 @@ with sorted keys (a per-file sum of the three phases).
 
 The ledger for tests/inference is tools/ci_inference_durations.json, the
 wall-clock seconds of each file run alone under the slow-tier selection
-(-m 'not crossval and not population_fit' -n 0, one process per file, JAX_PLATFORMS=cpu)
+(-m 'not crossval and not population_fit and not vi' -n 0, one process per file, JAX_PLATFORMS=cpu)
 on a Mac under heavy load (load average 400 to 600), so the values are
 relative weights, not runner times. Two entries are not plain wall times:
 test_profile_mass.py is the 489 s its 27 other tests take (its joint NUTS test runs in

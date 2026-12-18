@@ -47,10 +47,10 @@ def psd_drw(omega: jnp.ndarray, psd_sigma: float, psd_tau_yr: float) -> jnp.ndar
 
     .. math::
 
-        P(\\omega) = \\sigma_{\rm PS}^2 \\,\tau_{\rm PS} / (1 + (\tau_{\rm PS} \\omega)^2)
+        P(\omega) = \sigma_{\rm PS}^2 \,\tau_{\rm PS} / (1 + (\tau_{\rm PS} \omega)^2)
 
-    where :math:`\\sigma_{\rm PS}` is the PSD amplitude [dimensionless],
-    :math:`\tau_{\rm PS}` is the damping timescale [yr], and :math:`\\omega`
+    where :math:`\sigma_{\rm PS}` is the PSD amplitude [dimensionless],
+    :math:`\tau_{\rm PS}` is the damping timescale [yr], and :math:`\omega`
     is the angular frequency [rad/yr].
 
     This is the primary PSD model used in tengri for stochastic SFH modeling.

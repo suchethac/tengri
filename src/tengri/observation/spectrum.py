@@ -971,14 +971,14 @@ def apply_lsf(
 
     .. math::
 
-        \\sigma_\\mathrm{eff}(\\lambda) =
-            \\sqrt{\\sigma_\\mathrm{inst}(\\lambda)^2 - \\sigma_\\mathrm{lib}^2}
+        \sigma_\mathrm{eff}(\lambda) =
+            \sqrt{\sigma_\mathrm{inst}(\lambda)^2 - \sigma_\mathrm{lib}^2}
 
-    where :math:`\\sigma_\\mathrm{inst}(\\lambda) = c / (2.3548 \\times R(\\lambda))`
+    where :math:`\sigma_\mathrm{inst}(\lambda) = c / (2.3548 \times R(\lambda))`
     is the instrument's velocity dispersion [km/s] from spectral resolution
-    :math:`R(\\lambda) = \\lambda / \\Delta\\lambda`.
+    :math:`R(\lambda) = \lambda / \Delta\lambda`.
 
-    **Special case**: If :math:`\\sigma_\\mathrm{inst} < \\sigma_\\mathrm{lib}` at
+    **Special case**: If :math:`\sigma_\mathrm{inst} < \sigma_\mathrm{lib}` at
     some wavelengths, no broadening is applied (cannot sharpen an already-broadened
     spectrum). This happens when the SSP library resolution is better than the
     instrument's LSF.
@@ -998,7 +998,7 @@ def apply_lsf(
         linearly-spaced grid, for instance); the requested width is delivered
         either way.
     resolution : array, shape (n_pix,) or float
-        Spectral resolution :math:`R(\\lambda) = \\lambda / \\Delta\\lambda`.
+        Spectral resolution :math:`R(\lambda) = \lambda / \Delta\lambda`.
 
         - Scalar: constant resolution across wavelength
         - Array: per-pixel wavelength-dependent resolution (e.g., JWST NIRSpec PRISM)
@@ -1019,8 +1019,8 @@ def apply_lsf(
         Ignored for scalar R. Higher values are more accurate.
         Typical: 10–20. Default 16.
     sigma_v_kms : float or ndarray, optional
-        Intrinsic galaxy velocity dispersion :math:`\\sigma_v` [km/s] added
-        in quadrature to :math:`\\sigma_{\\rm eff}`. This is the broadening
+        Intrinsic galaxy velocity dispersion :math:`\sigma_v` [km/s] added
+        in quadrature to :math:`\sigma_{\rm eff}`. This is the broadening
         from stellar dynamics, distinct from instrument LSF
         (``resolution``) and from the SSP-library template resolution
         (``sigma_lib_kms``). Default 0.0 (no extra broadening).
