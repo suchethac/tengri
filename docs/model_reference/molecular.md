@@ -4,6 +4,8 @@ Molecular gas emission in the mid-infrared is dominated by the pure rotational t
 
 tengri implements a single H₂ component (`molecular={'h2': {'type': 'powerlaw'}}`) that computes the intrinsic line luminosities for the pure rotational transitions S(0) through S(7) under a power-law temperature distribution, and applies its own silicate dust extinction screen. It runs on the exact path only: a model with the `molecular` group refuses `WavePrecomp`, `SpectrumPrecomp` and `FeaturePrecomp`, and a `Fitter` with `approx='auto'` takes the exact path for it.
 
+**Status: new, partly validated.** Checked so far: the line luminosities match an LTE reference table to 1e-3; 12 quadrature nodes per temperature segment agree with 48 to 1e-3 dex; gradients are finite and match finite differences in float32 and float64; the lines reach the line list, line ratios and the spectrum; the stellar dust screen leaves them untouched. Not yet checked: the level populations against an independent code, a fit to published galaxy line fluxes, and recovery of known parameters from mock data. Treat fitted H₂ masses and temperature slopes as provisional until those checks are in.
+
 ## H₂ Power-Law Model
 
 The model assumes a power-law distribution of gas mass with temperature:
