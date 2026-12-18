@@ -219,6 +219,8 @@ def run(self, method="geovi", *, key=None, **kwargs):
     ...
 ```
 
+(The `evi_nifty` branch and `_run_geovi_cfm` were removed in 2026-12: unreachable since 2026-04.)
+
 **Fix needed:** Either call `resolve_method()` or rename to canonical names with deprecation warnings.
 
 ⚠️ **Problem 2:** Convenience module has method translation map

@@ -640,7 +640,6 @@ class PopulationFitter:
           ``tengri.inference._backend_registry.DEFAULT_METHOD`` that every
           other fit surface unified on (#1289). The message left out the single
           most correct answer.
-        * It omitted ``"evi_nifty"``, which the branch directly above accepts.
         * It advertised ``native_vi_linear`` and ``native_vi_nonlinear``, both
           ``tier="broken"``, and ``refuse_if_broken`` three lines earlier had
           already refused them. The message recommended what its own caller
@@ -679,9 +678,7 @@ class PopulationFitter:
         from tengri.inference._backend_registry import lookup_backend
 
         default = inspect.signature(cls.run).parameters["method"].default
-        reachable = set(method_map) | set(flat_method_map()) | {"evi_nifty"}
-        # A name absent from the registry (evi_nifty) is dispatched anyway, so
-        # keep it, the same fail-open that refuse_if_broken applies.
+        reachable = set(method_map) | set(flat_method_map())
         supported = sorted(
             m for m in reachable if (entry := lookup_backend(m)) is None or entry.tier != "broken"
         )
@@ -708,8 +705,6 @@ class PopulationFitter:
             - ``"vi_nonlinear"``: geoVI; same runner as fast.
             - ``"vi_linear_fast"``: MGVI via NIFTy ``optimize_kl``.
             - ``"vi_linear"``: MGVI; same runner as fast.
-            - ``"evi_nifty"``: expansion-point VI.
-
             **Pure-JAX (lax.while_loop, no NIFTy), tier="broken"**
 
             - ``"native_vi_linear"``: MGVI inside ``lax.while_loop``.
@@ -847,7 +842,7 @@ class PopulationFitter:
         #   native_vi_nonlinear              → _run_native_vi_nonlinear (pure-JAX geoVI)
         # vi_nonlinear_fast / vi_linear_fast use the same runner as their non-fast counterparts
         # because CFM is a different model (different parameter space) and must not be used as
-        # a speed variant.  _run_geovi_cfm stays as a private method callable via "evi_nifty".
+        # a speed variant.
         _method_map = {
             "vi": ("geovi", None),
             "vi_nonlinear": ("geovi", None),
@@ -867,8 +862,6 @@ class PopulationFitter:
             self._refuse_flat_only_channels(method)
 
         if method not in _method_map:
-            if method == "evi_nifty":
-                return self._run_geovi_cfm(key=key, sample_mode="evi", **kwargs)
             # Everything the flat seam can drive. The hierarchical posterior is
             # already a flat unconstrained vector with an iid N(0,1) prior (see
             # _hierarchical_flat), so a sampler being "hierarchical" is a
@@ -902,7 +895,7 @@ class PopulationFitter:
     def _refuse_flat_only_channels(self, method: str) -> None:
         """Refuse per-galaxy channels the non-flat engines would drop silently (#3640).
 
-        The VI, native-VI, ray-trace and evi_nifty paths read only ``flux_obs`` and
+        The VI, native-VI and ray-trace paths read only ``flux_obs`` and
         ``noise``, as the batched native-VI engine does, so a channel that engine does not
         thread would vanish from the objective. The table is ``GALAXY_CHANNELS``, the one
         CatalogFitter refuses from.
@@ -1747,327 +1740,6 @@ class PopulationFitter:
                 "n_seeds": n_seeds,
                 "best_hamiltonian": float(best_loss),
                 "D_total": d_total,
-            },
-        )
-
-    def _run_geovi_cfm(
-        self,
-        *,
-        key,
-        n_iterations=10,
-        n_samples=3,
-        n_posterior_samples=60,
-        sample_mode="nonlinear_resample",
-        vi_config=None,
-        memory_mode="low",
-        posterior_chunk_size=None,
-        verbose=True,
-    ):
-        """Hierarchical geoVI using NIFTy's CorrelatedFieldMaker.
-
-        This is the proper NIFTy approach: the PSD hyperparameters
-        (fluctuation amplitude ≈ σ_PSD, spectral slope ≈ τ_PSD) are
-        learned jointly inside the generative model, not as external
-        flat parameters.
-
-        Each galaxy gets its own ξ_i (white noise) but shares the
-        PSD shape defined by the CorrelatedFieldMaker hyperparameters.
-        """
-        try:
-            import nifty8.re as jft
-        except ImportError:
-            raise ImportError("nifty8.re required: pip install nifty8[re]") from None
-
-        from tengri.inference.vi_config import VIConfig, evi_sample_mode
-
-        cfg = vi_config or VIConfig()
-
-        n_gal = self.n_galaxies
-        spec = self._spec
-        n_grid = spec.n_grid
-        free_names = self._free_names
-
-        bounds = {}
-        for name in free_names:
-            dist = spec.get_distribution(name)
-            bounds[name] = dist.bounds
-
-        # Pre-build model
-        model = self.model_factory(psd_sigma=1.0, psd_tau_myr=50.0)
-        data_type = self.data_type
-
-        def _predict_cfm(params):
-            """Predict data from parameters (CorrelatedFieldMaker variant)."""
-            # predict_photometry/predict_spectrum self-merge the model's
-            # own Fixed values internally and refuse a params key the spec
-            # declared Fixed (#2296). The two population-shared PSD names
-            # are free on model.spec (varied per step by writing them into
-            # this dict); when the SFH is a GP field, params also carries
-            # sfh_field_xi, a runtime latent array that is neither free nor
-            # Fixed on the spec. A positive filter on model.spec.free_params
-            # silently dropped that key -- predict_photometry/predict_spectrum
-            # neither refuse nor require it, so the loss was silent: zero
-            # gradient on every per-galaxy latent and both PSD hyperparameters
-            # (#2296 fix-round 3). Pass params through unfiltered.
-            if data_type == "photometry":
-                return model.predict_photometry(params)
-            return model.predict_spectrum(params)
-
-        if verbose:
-            print(f"Hierarchical geoVI (CorrelatedFieldMaker): {n_gal} galaxies, n_grid={n_grid}")
-            if model.has_fixedz_photometry_precompute:
-                print("  Photometry precomputation: ACTIVE")
-
-        t0 = time.time()
-
-        # ── Build shared correlated field maker ───────────────
-        # The CFM creates the generative model for the GP field.
-        # PSD hyperparameters (fluctuations, slope) are SHARED across
-        # all galaxies; this is the hierarchical coupling.
-        cfm = jft.CorrelatedFieldMaker("psd_")
-        cfm.set_amplitude_total_offset(offset_mean=0.0, offset_std=(1e-3, 1e-4))
-
-        # Log-age grid spacing
-        log_age_range = 10.14 - 6.0  # log10(yr)
-        distance = log_age_range / n_grid
-
-        # Fluctuations ~ σ_PSD: lognormal prior centered on 1.0
-        # loglogavgslope ~ spectral index: DRW has slope -2 in log-log
-        cfm.add_fluctuations(
-            shape=(n_grid,),
-            distances=(distance,),
-            fluctuations=(1.0, 0.8),  # σ_PSD prior: lognormal(1.0, 0.8)
-            loglogavgslope=(-2.0, 1.0),  # slope prior: N(-2, 1), DRW = -2
-            flexibility=(0.3, 0.2),  # small non-parametric correction
-            asperity=None,
-            prefix="shared_",
-        )
-        corr_field_template = cfm.finalize()
-
-        # ── Build NIFTy domain ────────────────────────────────
-        # Batched-leaf layout (see _run_geovi for rationale): one (n_gal,...)
-        # array per per-galaxy param instead of N separate scalar leaves.
-        # Collapses the NIFTy pytree from O(n_gal·n_free) leaves to O(n_free).
-        domain = {}
-
-        # Shared PSD hyperparameters (from CFM)
-        for k, v in corr_field_template.domain.items():
-            if k != "psd_xi":  # xi is per-galaxy
-                domain[k] = v
-
-        # Per-galaxy: batched xi + batched physical params
-        domain["gal_xi"] = jft.ShapeWithDtype((n_gal, n_grid))
-        for name in free_names:
-            domain[f"gal_{name}"] = jft.ShapeWithDtype((n_gal,))
-
-        # Precompute data
-        all_data = []
-        all_noise = []
-        for gal in self.galaxies:
-            all_data.append(jnp.asarray(gal["flux_obs"]))
-            all_noise.append(jnp.asarray(gal["noise"]))
-
-        data_concat = jnp.concatenate(all_data)
-        noise_concat = jnp.concatenate(all_noise)
-
-        # ── Build signal response ─────────────────────────────
-        def signal_response(primals):
-            """Compute predicted data from NIFTy primals tree."""
-            # Reconstruct the shared CFM primals (PSD hyperparams)
-            cfm_primals = {}
-            for k in corr_field_template.domain:
-                if k != "psd_xi":
-                    cfm_primals[k] = primals[k]
-
-            # Batched per-galaxy primals are already (n_gal, ...), no stacking.
-            gal_xi = primals["gal_xi"]
-            gal_ub = {name: primals[f"gal_{name}"] for name in free_names}
-
-            # Single-galaxy forward (vmapped over galaxy axis)
-            def forward_one(ub_scalars, xi):
-                """Evaluate forward model for one galaxy."""
-                # Generate the correlated field for this galaxy
-                cfm_primals_i = dict(cfm_primals)
-                cfm_primals_i["psd_xi"] = xi
-                gp_field = corr_field_template(cfm_primals_i)
-
-                # Build per-galaxy physical params
-                params = {}
-                for name in free_names:
-                    lo, hi = bounds[name]
-                    params[name] = to_bounded(ub_scalars[name], lo, hi)
-
-                # CFM already applies sqrt(P) * xi, so pass the full
-                # correlated field as the GP realization
-                params["sfh_field_xi"] = gp_field
-                params["sfh_field_psd_sigma"] = 1.0
-                params["sfh_field_psd_tau_myr"] = 50.0
-                params = spec.resolve_mirrors(params)
-                return _predict_cfm(params)
-
-            # lax.map keeps compiled graph O(1) in N_gal, see _run_vi_native_linear.
-            fwd = jax.checkpoint(forward_one) if memory_mode == "low" else forward_one
-            predictions = jax.lax.map(lambda args: fwd(args[0], args[1]), (gal_ub, gal_xi))
-            return predictions.reshape(-1)
-
-        signal_response_jit = jax.jit(signal_response)
-        nifty_model = jft.Model(signal_response_jit, domain=domain)
-        # Operators, not arrays, see likelihoods.gaussian.diag_noise_operators (#1206).
-        _cov_inv, _std_inv = diag_noise_operators(noise_concat)
-        likelihood = jft.Gaussian(
-            data_concat, noise_cov_inv=_cov_inv, noise_std_inv=_std_inv
-        ).amend(nifty_model)
-
-        # ── Initialize ────────────────────────────────────────
-        init = {}
-        # Shared PSD: start at prior means
-        init_pos_template = jft.random_like(key, corr_field_template.domain)
-        for k, v in init_pos_template.items():
-            if k != "psd_xi":
-                init[k] = jnp.zeros_like(v)  # start at prior mean
-
-        # Per-galaxy: vectorized MAP initialization via lax.map(batch_size=1).
-        # One JIT compile, then stream through all N galaxies, replaces the
-        # prior O(N) Python dispatch loop. Stack into batched arrays to match
-        # the batched-leaf domain layout.
-        from tengri import Fitter
-        from tengri.inference.backends.map_dispatch import build_vectorized_map_solver
-
-        keys = jax.random.split(key, n_gal + 1)
-
-        if verbose:
-            print("  Initializing per-galaxy params via vectorized MAP...")
-
-        _template_gal = self.galaxies[0]
-        _template_fitter = Fitter(
-            model,
-            _template_gal["flux_obs"],
-            _template_gal["noise"],
-            data_type=self.data_type,
-        )
-        map_solve_one = build_vectorized_map_solver(
-            _template_fitter,
-            n_steps=80,
-            learning_rate=0.05,
-        )
-
-        all_flux_init = jnp.stack([jnp.asarray(g["flux_obs"]) for g in self.galaxies])
-        all_noise_init = jnp.stack([jnp.asarray(g["noise"]) for g in self.galaxies])
-        gal_keys = keys[:n_gal]
-
-        all_init_unbounded = jax.lax.map(
-            lambda args: map_solve_one(args[0], args[1], args[2]),
-            (all_flux_init, all_noise_init, gal_keys),
-            batch_size=1,
-        )
-        jax.block_until_ready(
-            all_init_unbounded.get("psd_xi", next(iter(all_init_unbounded.values())))
-        )
-
-        for name in free_names:
-            init[f"gal_{name}"] = all_init_unbounded.get(name, jnp.zeros(n_gal))
-        init["gal_xi"] = all_init_unbounded.get(
-            "psd_xi",
-            jnp.zeros((n_gal, n_grid)),
-        )
-
-        init_pos = jft.Vector(init)
-
-        if verbose:
-            n_total = sum(np.prod(v.shape) if hasattr(v, "shape") else 1 for v in init.values())
-            print(f"  Total parameters: {n_total}")
-
-        # ── Run optimize_kl ───────────────────────────────────
-        import logging
-
-        logging.getLogger("nifty8").setLevel(logging.ERROR)
-
-        if verbose:
-            print(
-                f"  Running optimize_kl ({n_iterations} iterations, {n_samples} samples/iter)..."
-            )
-
-        # Resolve sample_mode
-        if sample_mode == "evi":
-            resolved_mode = evi_sample_mode(n_iterations, cfg.evi_linear_fraction)
-        else:
-            resolved_mode = sample_mode
-
-        key_opt = keys[-1]
-        samples, _state = _quiet_optimize_kl(
-            jft,
-            likelihood,
-            init_pos,
-            n_total_iterations=n_iterations,
-            n_samples=n_samples,
-            key=key_opt,
-            sample_mode=resolved_mode,
-            residual_map=jax.vmap if cfg.use_vmap else "lmap",
-            draw_linear_kwargs=cfg.draw_linear_kwargs,
-            nonlinearly_update_kwargs=cfg.nonlinearly_update_kwargs,
-            kl_kwargs=cfg.kl_kwargs,
-            odir=None,
-        )
-
-        # ── Draw posterior samples ────────────────────────────
-        if verbose:
-            print(f"  Drawing {n_posterior_samples} posterior samples...")
-
-        converged_pos = samples.pos
-        key_draw = jax.random.fold_in(key, 999)
-
-        all_sample_dicts = []
-        for s in list(samples):
-            sd = s.tree if hasattr(s, "tree") else dict(s)
-            all_sample_dicts.append(sd)
-
-        draws, draw_failure = _collect_linear_draws(
-            jft, likelihood, converged_pos, key_draw, n_posterior_samples
-        )
-        all_sample_dicts.extend(draws)
-        _warn_short_draws(
-            requested=n_posterior_samples, collected=len(draws), failure=draw_failure
-        )
-
-        wall_time = time.time() - t0
-        n_post = len(all_sample_dicts)
-
-        # ── Extract shared PSD posteriors ─────────────────────
-        # The CFM encodes fluctuations amplitude and spectral slope.
-        # Extract them from the samples.
-        shared_samples = {
-            "psd_fluctuations": jnp.array(
-                [float(d.get("psd_shared_fluctuations", jnp.nan)) for d in all_sample_dicts]
-            ),
-            "psd_loglogavgslope": jnp.array(
-                [float(d.get("psd_shared_loglogavgslope", jnp.nan)) for d in all_sample_dicts]
-            ),
-        }
-
-        # Also compute effective σ_PSD and τ_PSD from the CFM params
-        # fluctuations ≈ exp(psd_shared_fluctuations) ≈ σ_PSD
-        # loglogavgslope ≈ spectral slope (DRW = -2)
-        shared_samples["psd_sigma_eff"] = jnp.exp(shared_samples["psd_fluctuations"])
-
-        shared_params = {k: float(jnp.mean(v)) for k, v in shared_samples.items()}
-
-        if verbose:
-            print(f"  Hierarchical geoVI (CFM) complete in {wall_time:.1f}s, {n_post} samples")
-            print(
-                f"  fluctuations = {shared_params.get('psd_fluctuations', '?'):.2f}, "
-                f"slope = {shared_params.get('psd_loglogavgslope', '?'):.2f}"
-            )
-
-        return PopulationPosterior(
-            shared_samples=shared_samples,
-            shared_params=shared_params,
-            method="Hierarchical geoVI (CorrelatedFieldMaker)",
-            wall_time_s=wall_time,
-            diagnostics={
-                "n_galaxies": n_gal,
-                "n_iterations": n_iterations,
-                "n_samples": n_post,
-                "cfm_domain_keys": list(corr_field_template.domain.keys()),
             },
         )
 

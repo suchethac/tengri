@@ -14,8 +14,6 @@ lines below it. Three defects at once:
 * It omitted ``"vi"`` — a live ``_method_map`` key and the canonical
   ``DEFAULT_METHOD`` every other fit surface unified on (#1289). The message
   left out the most correct answer available.
-* It omitted ``"evi_nifty"``, which the branch directly above the raise
-  accepts.
 
 Pinned as two invariants rather than as the specific names, so a newly
 demoted backend or a new ``_method_map`` entry cannot reintroduce either
@@ -31,6 +29,7 @@ import re
 
 import pytest
 
+from tengri.config.exceptions import ParameterError
 from tengri.inference._backend_registry import lookup_backend
 from tengri.inference.hierarchical import PopulationFitter
 
@@ -50,8 +49,9 @@ METHOD_MAP = {
     "mcmc_raytrace": ("raytrace", None),
 }
 
-#: Dispatched by ``run`` without a registry entry, so it fails open.
-EXTRA_DISPATCHABLE = {"evi_nifty"}
+#: Nothing is dispatched by ``run`` outside the registry any more; the
+#: unreachable ``evi_nifty`` runner was removed.
+EXTRA_DISPATCHABLE = set()
 
 
 def _message() -> str:
@@ -102,8 +102,7 @@ def test_everything_advertised_is_actually_runnable() -> None:
 def test_everything_runnable_is_advertised() -> None:
     """Invariant 2: no dispatchable, non-broken method may be left out.
 
-    This is the half that hid ``vi`` — the canonical DEFAULT_METHOD — and
-    ``evi_nifty`` for months.
+    This is the half that hid ``vi`` — the canonical DEFAULT_METHOD — for months.
     """
     runnable = {
         m
@@ -121,7 +120,15 @@ def test_the_two_regressing_names_are_gone_and_the_two_omissions_are_back() -> N
     assert "native_vi_linear" not in advertised
     assert "native_vi_nonlinear" not in advertised
     assert "vi" in advertised
-    assert "evi_nifty" in advertised
+    assert "evi_nifty" not in advertised
+
+
+def test_evi_nifty_is_unknown_and_raises() -> None:
+    """``evi_nifty`` raised "Unknown method" since 2026-04, and its unreachable
+    runner is deleted, so the name must still be refused."""
+    fitter = object.__new__(PopulationFitter)
+    with pytest.raises(ParameterError):
+        fitter.run(method="evi_nifty")
 
 
 def test_the_default_marker_is_read_from_the_signature() -> None:
@@ -142,8 +149,8 @@ def test_the_docstring_documents_every_dispatchable_method() -> None:
     This is the complementary half of the error message's rule, not the same
     one. The message *recommends*, so it lists only what runs. The docstring
     *documents*, so it must name everything dispatchable and label the broken
-    entries — omitting them is how ``vi`` and ``evi_nifty`` went undocumented
-    while remaining perfectly usable.
+    entries — omitting them is how ``vi`` went undocumented while remaining
+    perfectly usable.
     """
     doc = PopulationFitter.run.__doc__
     dispatchable = set(METHOD_MAP) | EXTRA_DISPATCHABLE
