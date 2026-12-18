@@ -116,6 +116,10 @@ ALLOWLIST: dict[str, str] = {
         "never forms a splat model constant, so the jit(vmap) XLA miscompile it guards against "
         "is not reached by it"
     ),
+    "forward/line_catalog.py::join_line_catalog": (
+        "traced targets -> matched in JAX like concrete ones; a target with no match is "
+        "-inf (zero flux) instead of the host-side ValueError (#3997)"
+    ),
     "forward/properties.py::pdr_lines_in": (
         "traced wavelengths -> no names, so no PDRLineWarning; the build-time call on the "
         "Observation's concrete lines covers fits (#3995)"

@@ -370,6 +370,11 @@ _CANONICAL_UNITS: dict[str, str] = {
     "nebular_phot_lnu_subband_screened_precomp": "erg/s/Hz",
     "sed_shock_attenuated_precomp": "erg/s/Hz",
     "sed_agn_attenuated_precomp": "erg/s/Hz",
+    # Line contributors (#3997): the shared domain, summed over the contributors.
+    "sed_line_contrib": "erg/s/Hz",
+    "line_contrib_phot_lnu_precomp": "erg/s/Hz",
+    "line_contrib_restband_lnu_precomp": "erg/s/Hz",
+    "line_contrib_spec_lnu_precomp": "erg/s/Hz",
     # Spectrum LUT (published when approx=SpectrumPrecomp() is set).
     # Per-pixel rest-frame Lν at spectrum pixel centers.
     "spec_eff_waves": "Angstrom",

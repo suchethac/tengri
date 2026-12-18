@@ -224,7 +224,11 @@ def precompute_line_per_qh(
         # resolved rather than let the Fixed-key refusal (#2296) fire and
         # catch it.
         flux = model.predict_line_fluxes(
-            p, target_wavelengths=wavelengths, redden=False, params_are_resolved=True
+            p,
+            target_wavelengths=wavelengths,
+            redden=False,
+            params_are_resolved=True,
+            contributors=False,
         )
         # Q_H is ~1e53 photons/s, so the LINEAR ``nion`` is ``inf`` in float32 and
         # a division by it silently flushes to 0 rather than raising (#1206). Take
