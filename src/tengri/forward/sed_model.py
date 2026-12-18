@@ -11441,6 +11441,11 @@ class SEDModel(_ModelRuntime):
             sii_6731=_at("sii_6731"),
             all_waves=lines.all_waves,
             all_lums=atten_lums,
+            all_log_lums=(
+                jnp.asarray(state.derived["log_line_lums_attenuated"])
+                if "log_line_lums_attenuated" in state.derived
+                else jnp.log10(jnp.asarray(atten_lums))
+            ),
         )
 
     def declared_parameters(self):
