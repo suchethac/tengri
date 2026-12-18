@@ -93,7 +93,7 @@ This matches the internal computation in ``components/agn/_phys.py``
   ``agn_log_lbol = log10(L_bol_erg) - log10(L_SUN_erg)``,
   i.e. subtract :math:`\\approx 33.58` from synthesizer's value.
 
-Default ``agn_log_lbol=11.0`` in the function signatures of this module
+Default ``agn_log_lbol=10.0`` in the function signatures of this module
 corresponds to a bolometric luminosity of ~10^44 erg/s,
 a typical bright Seyfert nucleus. This is a physically reasonable default for AGN
 fitting; always set this parameter explicitly in production to match your target.
@@ -974,7 +974,7 @@ def skirtor_agn(
     wavelength : array_like, shape (n_wave,)
         Rest-frame wavelength [Angstrom].
     agn_log_lbol : float, optional
-        log10 of bolometric luminosity [Lsun]. Default 11.0.
+        log10 of bolometric luminosity [Lsun]. Default 10.0.
     agn_lum_ratio : float, optional
         AGN luminosity fraction [dimensionless]. Default 0.1.
     agn_tau_skirtor : float, optional
@@ -1057,7 +1057,7 @@ def skirtor_stalevski_agn(
     wavelength : array_like, shape (n_wave,)
         Rest-frame wavelength [Angstrom].
     agn_log_lbol : float, optional
-        log10 of bolometric luminosity [Lsun]. Default 11.0.
+        log10 of bolometric luminosity [Lsun]. Default 10.0.
     agn_lum_ratio : float, optional
         AGN luminosity fraction (host scaling) [dimensionless]. Default 0.1.
     agn_tau_skirtor : float, optional
@@ -1120,7 +1120,7 @@ def silva04_agn(
     wavelength : array_like, shape (n_wave,)
         Rest-frame wavelength. [Å]
     agn_log_lbol : float, optional
-        ``log10(L_bol / L_sun)``. Default 11.0.
+        ``log10(L_bol / L_sun)``. Default 10.0.
     agn_lum_ratio : float, optional
         Overall AGN luminosity fraction applied on top of the
         disc-plus-torus sum. Default 0.1.
@@ -1177,7 +1177,7 @@ def cat3d_wind_agn(
     wavelength : array_like, shape (n_wave,)
         Rest-frame wavelength. [Å]
     agn_log_lbol : float, optional
-        ``log10(L_bol / L_sun)``. Default 11.0.
+        ``log10(L_bol / L_sun)``. Default 10.0.
     agn_lum_ratio : float, optional
         Overall AGN luminosity fraction applied on top of the
         disc-plus-torus sum. Default 0.1.
@@ -1612,9 +1612,7 @@ def unified_nlr_blr(
         Convert from synthesizer's ``bolometric_luminosity`` [erg/s] via
         ``agn_log_lbol = log10(L_bol_erg) - log10(L_SUN_erg)``,
         i.e. subtract :math:`\\approx 33.58`. Typical bright Seyfert: 10.5;
-        bright quasar: 12.5. The default ``44.0`` is a legacy test fixture
-        that is **not a physical AGN luminosity**: set this parameter
-        explicitly. See module-level "Convention" note. Default 11.0.
+        bright quasar: 12.5. Required. See module-level "Convention" note.
     agn_cos_inc : float
         Cosine of inclination angle (0 = edge-on/Type 2,
         1 = face-on/Type 1). Synthesizer uses inclination in degrees;
