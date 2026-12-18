@@ -95,7 +95,7 @@ class TestFlatEquivalence:
             ssp_data=ssp,
             sfh={
                 "type": "dpl",
-                "log_total_mass": Uniform(-1.0, 2.0),
+                "log_total_mass": Uniform(7.0, 12.5),
                 "alpha": Uniform(0.5, 3.0),
                 "beta": Uniform(0.3, 2.0),
                 "tau_gyr": Uniform(0.5, 10.0),
@@ -111,10 +111,9 @@ class TestFlatEquivalence:
         )
         flat_spec = Parameters(
             mean_sfh_type="dpl",
-            # Free by default in the flat form (it carries a registry prior), but never
-            # varied here. Pin it at the registry default -- the value the forward model
-            # silently substituted before #1015 made the omission a loud error (#1021).
-            sfh_dpl_age_gyr=Fixed(13.81),
+            # The grouped form's default timing: a formation start at the age of the
+            # universe at the source redshift (#3703).
+            sfh_dpl_age_frac=Fixed(1.0),
             sfh_dpl_log_total_mass=Uniform(7.0, 12.5),
             sfh_dpl_alpha=Uniform(0.5, 3.0),
             sfh_dpl_beta=Uniform(0.3, 2.0),
