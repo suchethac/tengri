@@ -3705,9 +3705,7 @@ def _translate_structural(groups: dict) -> dict:
                 if isinstance(group_dict, str)
                 else f"{group_name}={{'type': ...}} (tengri.list_components() lists the menus)"
             )
-            raise ParameterError(
-                f"{group_name}={group_dict!r} is not a group dict; write {hint}"
-            )
+            raise ParameterError(f"{group_name}={group_dict!r} is not a group dict; write {hint}")
 
         if group_name == "sfh":
             _translate_sfh(group_dict, result)

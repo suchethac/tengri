@@ -618,9 +618,7 @@ class TestRecipesDoNotWarnAboutThemselves:
         "name",
         sorted(name for name in recipes.__all__ if name != "unified_agn"),
     )
-    def test_no_self_warning(
-        self, name, default_wne_ssp, ssp_data_bc03, synthetic_tophat_obs
-    ):
+    def test_no_self_warning(self, name, default_wne_ssp, ssp_data_bc03, synthetic_tophat_obs):
         ssp = ssp_data_bc03 if name in _CUE_RECIPES else default_wne_ssp
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
