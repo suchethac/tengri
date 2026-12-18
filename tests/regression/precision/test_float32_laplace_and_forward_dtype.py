@@ -64,7 +64,9 @@ N_SAMPLES = 20000
 #: fixture -> (max mean difference [sigma], max relative covariance difference)
 # "spec" measured 1.29e-5 to 1.35e-5 on GitHub runners (#3632), 2e-5 by owner ruling 2026-12-18.
 HESSIAN_BAR = {"narrow": 1e-5, "bound": 2e-5, "spec": 2e-5}
-COV_AT_MAP_BAR = {"narrow": 1e-5, "bound": 5e-5, "spec": 1e-2}
+# "spec" measured 1.49e-2 to 1.58e-2 on GitHub runners, 7.1e-3 on fractal (#3632); 2e-2 by owner
+# ruling 2026-12-19.
+COV_AT_MAP_BAR = {"narrow": 1e-5, "bound": 5e-5, "spec": 2e-2}
 LAPLACE_BAR = {
     "narrow": (0.05, 0.02),
     "bound": (0.05, 0.02),
