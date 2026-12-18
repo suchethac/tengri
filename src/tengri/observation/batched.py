@@ -58,7 +58,7 @@ import numpy as np
 from tengri.observation.banded import BandedMatrix, banded_cholesky
 from tengri.observation.calibration_segments import check_cal_scale_prior, segment_ids
 from tengri.observation.eline_marginalization import line_on_grid
-from tengri.observation.spectroscopy import resolve_resample_mode
+from tengri.observation.spectroscopy import _validate_resolution, resolve_resample_mode
 from tengri.observation.spectrum import (
     _LSF_MAX_SIGMA_KMS,
     _lsf_pad_pixels,
@@ -663,8 +663,7 @@ def _prepare_resolution(g: GalaxySpectrum, n: int, n_max: int):
         offsets = tuple(int(o) for o in np.asarray(g.resolution.offsets).ravel())
         return offsets, pad_banded(g.resolution, n, n_max), np.zeros((0,))
     r = np.broadcast_to(np.asarray(g.resolution, dtype=np.float64), (n,))
-    if not np.all(np.isfinite(r)) or np.any(r <= 0.0):
-        raise ValueError("spectral resolution R must be finite and positive")
+    _validate_resolution(r)
     r_pp = np.concatenate([r, np.full(n_max - n, r[-1])])
     return None, np.zeros((0, n_max)), r_pp
 

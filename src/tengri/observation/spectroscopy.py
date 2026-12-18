@@ -43,6 +43,13 @@ from tengri.utils.wave_unit import (
 )
 
 
+def _validate_resolution(resolution) -> None:
+    """Reject a spectral resolution R that is not finite and positive."""
+    r = np.asarray(resolution, dtype=np.float64)
+    if not np.all(np.isfinite(r)) or np.any(r <= 0.0):
+        raise ValueError("spectral resolution R must be finite and positive")
+
+
 def _x1d_flux_to_cgs(values: np.ndarray, unit: str | None, wave_aa: np.ndarray) -> np.ndarray:
     """Convert one x1d flux column from its TUNIT to erg/s/cm2/Hz (#3544).
 
@@ -292,6 +299,8 @@ class Spectroscopy:
                     f"resolution array length {res_arr.shape[0]} does not match "
                     f"wave_obs length {len(self.wave_obs)}"
                 )
+        if self.resolution is not None:
+            _validate_resolution(self.resolution)
 
         self._set_up_covariance(len(self.wave_obs))
 
