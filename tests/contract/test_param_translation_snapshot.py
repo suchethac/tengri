@@ -17,6 +17,7 @@ outputs and compile signatures do not depend on it.
 from __future__ import annotations
 
 import jax
+import numpy as np
 import pytest
 
 from tengri import FREE, Fixed
@@ -26,6 +27,7 @@ from tengri.parameters.groups import parse_groups
 from tengri.parameters.registry import registry
 from tengri.parameters.translate import _build_param_map
 from tengri.utils.physics_constants import LOG10_ZSUN
+from tests._cpu import CUE_REFERENCE_CPU, cpu_model
 
 pytestmark = pytest.mark.contract
 
@@ -594,11 +596,11 @@ _SEEDED_DRAW_NAMES = {
     ],
 }
 
-# Values of the seeded draws above (#3296). The refactor that derived the translation table from
-# the declarations (#3393, #3395) left all 43 draws bit-identical (measured at 268eb8c2c^ against
-# d70803e28). Two later, deliberate changes moved them: #3604 removed neb_eline_sigma_kms,
-# and #3897 raised the DPL log_total_mass prior cap to 13.0. A change here is a change of
-# the prior; say which one in the PR.
+# Values of the seeded draws above (#3296), captured on CUE_REFERENCE_CPU (fractal). The
+# refactor that derived the translation table from the declarations (#3393, #3395) left all 43
+# draws bit-identical (measured at 268eb8c2c^ against d70803e28). Two later, deliberate changes
+# moved them: #3604 removed neb_eline_sigma_kms, and #3897 raised the DPL log_total_mass prior
+# cap to 13.0. A change here is a change of the prior; say which one in the PR.
 _SEEDED_DRAW_VALUES = {
     "a_dpl_calzetti": {
         "dust_tau_bc": 2.0500806464881807,
@@ -675,9 +677,15 @@ def test_seeded_draw_names_and_order_are_pinned(case):
 
 @pytest.mark.parametrize("case", list(_SEEDED_DRAW_VALUES))
 def test_seeded_draw_values_are_pinned(case):
-    assert {
-        k: float(v) for k, v in _spec(case).sample(jax.random.PRNGKey(0)).items()
-    } == _SEEDED_DRAW_VALUES[case]
+    """Byte-equal on the CPU that captured the values; 1e-12 on any other (#3989)."""
+    draws = {k: float(v) for k, v in _spec(case).sample(jax.random.PRNGKey(0)).items()}
+    expected = _SEEDED_DRAW_VALUES[case]
+    assert set(draws) == set(expected)
+    if cpu_model() == CUE_REFERENCE_CPU:
+        assert draws == expected
+    else:
+        for name, value in expected.items():
+            np.testing.assert_allclose(draws[name], value, rtol=1e-12, atol=0, err_msg=name)
 
 
 _NON_SFH_LITERAL = {
