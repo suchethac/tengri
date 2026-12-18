@@ -1598,11 +1598,16 @@ def state_to_emission_lines(state: Any):
     empty = jnp.asarray([], dtype=jnp.float64)
     if "line_waves" not in derived or "line_lums" not in derived:
         # No discrete catalog published. Return all-NaN + empty all_*.
-        kw = {k: nan_scalar for k in EmissionLines._fields if k not in ("all_waves", "all_lums")}
-        return EmissionLines(all_waves=empty, all_lums=empty, **kw)
+        kw = {
+            k: nan_scalar
+            for k in EmissionLines._fields
+            if k not in ("all_waves", "all_lums", "all_log_lums")
+        }
+        return EmissionLines(all_waves=empty, all_lums=empty, all_log_lums=empty, **kw)
 
     line_waves = jnp.asarray(derived["line_waves"])
     line_lums = jnp.asarray(derived["line_lums"])
+    log_lums = jnp.asarray(derived.get("log_line_lums", jnp.array([])))
 
     return EmissionLines(
         lya=extract_line_luminosity(line_waves, line_lums, KEY_LINES["lya"]),
@@ -1618,4 +1623,5 @@ def state_to_emission_lines(state: Any):
         sii_6731=extract_line_luminosity(line_waves, line_lums, KEY_LINES["sii_6731"]),
         all_waves=line_waves,
         all_lums=line_lums,
+        all_log_lums=log_lums,
     )
