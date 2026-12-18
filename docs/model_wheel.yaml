@@ -492,7 +492,7 @@ modules:
     - label: SMC bar (Gordon+03)
       src:
       - list_dust_laws:gordon03_smcbar
-    - label: Milky Way R(V) = 3.1 (Gordon+23)
+    - label: Gordon+23 (MW)
       src:
       - list_dust_laws:gordon23
   - id: grain_models
