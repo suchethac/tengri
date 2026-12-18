@@ -112,6 +112,16 @@ from tengri.utils.atomic_io import atomic_path
 #: Backends with no sampler of the shared driver that still evaluate the model thousands of times.
 _NATIVE_MANY_EVAL = frozenset({"native_vi_linear", "native_vi_nonlinear"})
 
+#: Fixed values the model reads from its spec when it is built, so a runtime override is
+#: ignored. Each maps to the static decision the build derived from the value: ``None``
+#: (the value itself is baked) or a predicate whose result must not change.
+_SPEC_STATIC_FORWARD_PARAMS = {
+    "sigma_v_kms": None,
+    "agb_dust_weight": None,
+    "neb_fesc": lambda v: abs(float(v) - 1.0) > 1e-12,
+    "neb_fdust_frac": lambda v: float(v) != 0.0,
+}
+
 
 def _many_eval_samplers() -> frozenset[str]:
     """Return the methods whose fit is thousands of forward evaluations.
@@ -2542,6 +2552,16 @@ class Fitter:
                     raise ValueError(
                         f"Parameter {key!r} is not a valid parameter name. "
                         f"Valid parameters: {all_params}"
+                    )
+                static = _SPEC_STATIC_FORWARD_PARAMS.get(key, False)
+                if static is None or (
+                    static
+                    and static(self._params_override[key]) != static(self._fixed_values[key])
+                ):
+                    raise ValueError(
+                        f"params_override cannot change {key!r}: the forward model reads this "
+                        f"Fixed parameter from its spec at construction; rebuild the model with "
+                        f"{key}={self._params_override[key]!r}."
                     )
                 # Check if the built likelihood can read this parameter.
                 # Noise parameters are only wired into the likelihood when
