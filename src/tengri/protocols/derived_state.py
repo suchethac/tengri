@@ -744,6 +744,16 @@ class DerivedState:
     sed_shock_attenuated_precomp: jnp.ndarray | None = None
     sed_agn_attenuated_precomp: jnp.ndarray | None = None
 
+    # Line contributors (components that own emission lines, #3997): one shared domain,
+    # summed over the contributors in the chain. ``sed_line_contrib`` is the rest-frame
+    # line SED after each contributor's own screen [erg/s/Hz]; the instrument alone
+    # broadens it. The band tables are intrinsic to the contributor and unscreened by the
+    # stellar dust: observed band, rest band and spectrum pixels, rest-frame L_nu [erg/s/Hz].
+    sed_line_contrib: jnp.ndarray | None = None
+    line_contrib_phot_lnu_precomp: jnp.ndarray | None = None
+    line_contrib_restband_lnu_precomp: jnp.ndarray | None = None
+    line_contrib_spec_lnu_precomp: jnp.ndarray | None = None
+
     # Spectrum LUT (published only when approx=SpectrumPrecomp()
     # is set). Per-pixel rest-frame Lν contributions from each component
     # at spectrum pixel centers (effective wavelengths).

@@ -964,6 +964,7 @@ def _probe_line_per_qh(model, p, wavelengths):
         redden=False,
         state=state,
         params_are_resolved=True,
+        contributors=False,
     )
     return _log_nion_of_state(state), flux
 
@@ -1919,6 +1920,7 @@ def precompute_nebular_grid(
             redden=False,
             state=state,
             params_are_resolved=True,
+            contributors=False,
         )
         # The un-divided luminosity is ~1e40 against a float32 max of 3.4e38, so
         # recovering it from the flux and *then* dividing by Q_H was ``inf * 0``.

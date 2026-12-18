@@ -90,6 +90,14 @@ from tengri.config.settings import CUE_FULL_CATALOG_DEFAULT
 from tengri.cosmology import age_at_z, luminosity_distance
 from tengri.forward._model_runtime import _ModelRuntime
 from tengri.forward.approx_policy import BAND_PROJECTION_KEYS, ApproxPolicy
+from tengri.forward.line_catalog import (
+    DEFAULT_TOLERANCE_AA,
+    contributor_only,
+    join_line_catalog,
+    line_contributors,
+    line_match_tolerance,
+    needs_state,
+)
 from tengri.forward.precompute.band_table import (
     BandTable,
     BandTableContext,
@@ -1145,15 +1153,6 @@ _SERVED_PREFIX = "served, not exact: "
 
 #: Rest wavelength of Lyman-alpha [Angstrom]; the IGM transmission is unity redward of it.
 _LYMAN_ALPHA_AA = 1215.67
-
-#: Relative line-match tolerance: 30 km/s, which stays under 5 Angstrom for every wavelength
-#: below 5 um, so optical matching is set by ``tolerance_aa`` alone.
-_LINE_MATCH_REL_TOL = 1.0e-4
-
-
-def _line_match_tolerance(targets_aa, tolerance_aa: float) -> np.ndarray:
-    """Per-target match tolerance [Angstrom]: ``max(tolerance_aa, 1e-4 * wavelength)``."""
-    return np.maximum(float(tolerance_aa), _LINE_MATCH_REL_TOL * np.asarray(targets_aa, float))
 
 
 def _redshift_ends(spec, catalog_z_range=None) -> list[float]:
@@ -4376,6 +4375,8 @@ class SEDModel(_ModelRuntime):
         lines = jnp.asarray(lines)
 
         if cue_like:
+            # A line only a contributor owns is not on the per-Q_H grid: it joins at the call.
+            lines = lines[~jnp.asarray(contributor_only(self, lines))]
             self.enable_fast_nebular(lines, n_grid=cfg.n_grid, ranges=cfg.ranges)
             return
 
@@ -8694,7 +8695,8 @@ class SEDModel(_ModelRuntime):
         ndarray, shape (n_lines,)
             Fractional 1-sigma model error per target [dimensionless]. Zero where
             the backend publishes no error, so the likelihood reduces to the
-            observation-only error.
+            observation-only error, and for a target only a line contributor owns
+            (no emulator produced it).
 
         Raises
         ------
@@ -8750,9 +8752,17 @@ class SEDModel(_ModelRuntime):
         deltas = np.abs(catalog_waves[None, :] - targets[:, None])
         indices = np.argmin(deltas, axis=1)
         min_deltas = deltas[np.arange(targets.shape[0]), indices]
+        owned = np.zeros(targets.shape[0], dtype=bool)
+        if (
+            min_deltas
+            > line_match_tolerance(
+                targets, DEFAULT_TOLERANCE_AA if tolerance_aa is None else tolerance_aa
+            )
+        ).any():
+            owned = contributor_only(self, targets, tolerance_aa)
         if tolerance_aa is not None:
-            tol = _line_match_tolerance(targets, tolerance_aa)
-            bad = min_deltas > tol
+            tol = line_match_tolerance(targets, tolerance_aa)
+            bad = (min_deltas > tol) & ~owned
             if bad.any():
                 misses = "\n".join(
                     f"  target={targets[i]:.3f} Aa  closest={catalog_waves[indices[i]]:.3f} Aa"
@@ -8763,7 +8773,7 @@ class SEDModel(_ModelRuntime):
                     f"line_model_sigma_frac: {int(bad.sum())} target line(s) have no match "
                     f"within tolerance_aa={tolerance_aa} Aa.\n{misses}"
                 )
-        return sigma[indices].astype(np.float64)
+        return np.where(owned, 0.0, sigma[indices]).astype(np.float64)
 
     def _lines_served_state_free(self) -> bool:
         """True when the attached nebular grid tabulates lines, so no forward state is needed.
@@ -8775,12 +8785,15 @@ class SEDModel(_ModelRuntime):
 
         A model with a shock returns False too: the grid tabulates the photoionized
         lines only, and the shock's lines enter the catalog the forward publishes
-        (#3924), so reading the grid alone would drop them.
+        (#3924), so reading the grid alone would drop them. So does a model with a line
+        contributor that reads the forward state (#3997).
         """
         if getattr(self, "_uses_shock", False):
             return False
         grid = getattr(self, "_nebular_grid_table", None)
-        return grid is not None and grid.wavelengths.shape[0] > 0
+        if grid is None or grid.wavelengths.shape[0] == 0:
+            return False
+        return not needs_state(line_contributors(self))
 
     def predict_line_fluxes(
         self,
@@ -8792,6 +8805,7 @@ class SEDModel(_ModelRuntime):
         state=None,
         fixed_values=None,
         params_are_resolved=False,
+        contributors=True,
     ):
         """Predict observed emission line fluxes (dust-reddened by default).
 
@@ -8849,6 +8863,12 @@ class SEDModel(_ModelRuntime):
             refusal is skipped. Not for user-facing calls: a caller with an ordinary free-only
             ``params`` should leave this False so a genuine Fixed-key
             override is still refused.
+        contributors : bool, default True
+            Join the lines of the chain's line contributors (components that own
+            emission lines, :mod:`tengri.forward.line_catalog`) to the nebular
+            catalog. ``False`` returns the nebular backend's lines alone: a table of
+            line luminosity per ionizing photon is built this way, because a contributor's
+            lines do not scale with Q_H.
 
         Returns
         -------
@@ -8858,8 +8878,10 @@ class SEDModel(_ModelRuntime):
         Raises
         ------
         ValueError
-            If no nebular backend is configured. Line fluxes need a line-capable
-            nebular setting, for example ``neb={'type': 'cue', 'all_params': Fixed(DEFAULT)}``.
+            If neither a nebular backend with lines nor a line contributor is configured
+            (a line-capable nebular setting is, for example
+            ``neb={'type': 'cue', 'all_params': Fixed(DEFAULT)}``), or if a target matches
+            no line of the nebular catalog or of any contributor.
 
         Notes
         -----
@@ -8868,6 +8890,12 @@ class SEDModel(_ModelRuntime):
         **Shock lines**: a model with a shock component (``shock={...}``) adds the
         MAPPINGS V shock lines to the catalog, behind the dust component's
         ``shock_screen``, so shock parameters reach line fluxes and their gradients.
+
+        **Line contributors**: each target is matched within the nebular catalog and
+        within every contributor separately, and the matches add in log10 space, so two
+        lines at one wavelength sum. A contributor's lines take its own screen, never the
+        nebular dust screen. With ``target_wavelengths=None`` the nebular lines are
+        followed by each contributor's lines.
 
         Observed flux is calculated from luminosity via:
 
@@ -8879,7 +8907,9 @@ class SEDModel(_ModelRuntime):
         the luminosity distance [cm].
         """
         backend = self._nebular_backend
-        if backend is None or not hasattr(backend, "predict_nebular_line_luminosities"):
+        has_nebular = backend is not None and hasattr(backend, "predict_nebular_line_luminosities")
+        line_owners = line_contributors(self) if contributors else ()
+        if not has_nebular and not line_owners:
             raise ValueError(
                 "No nebular backend with line prediction configured. Cannot compute line fluxes. "
                 "Build with neb={'type': 'cue', 'all_params': Fixed(DEFAULT)} to get them."
@@ -8929,7 +8959,13 @@ class SEDModel(_ModelRuntime):
         # rather than attempting the refusing merge and discarding the
         # ``ParameterError`` it raises (#2296).
         full_params = params if params_are_resolved else None
-        if grid_has_lines:
+        if not has_nebular:
+            # Line contributors only: the nebular catalog is empty, and a contributor that
+            # reads the forward state gets it here.
+            all_waves, log_all_lums, catalog_np = jnp.zeros(0), jnp.zeros(0), np.zeros(0)
+            if state is None and needs_state(line_owners):
+                state = self.predict_state(params, fixed_values=fixed_values)
+        elif grid_has_lines:
             # FAST path (#950): reconstruct intrinsic line luminosities from the
             # per-Q_H grid, no Cue forward. Q_H is the stellar-published ``nion``
             # (from the passed state when available, else the SED-free
@@ -9078,7 +9114,7 @@ class SEDModel(_ModelRuntime):
         # no attenuated catalog, no dust component, or a backend with no
         # discrete lines. The FAST line-LUT path (#1477) runs stateless by design
         # and takes the fallback screen.
-        if redden:
+        if redden and has_nebular:
             _log_atten = (
                 state.derived.get("log_line_lums_attenuated") if state is not None else None
             )
@@ -9132,6 +9168,28 @@ class SEDModel(_ModelRuntime):
                 log_all_lums = jnp.asarray(_log_atten)
                 all_waves = jnp.asarray(state.derived["line_waves"])
 
+        if line_owners:
+            # Each contributor's lines take its own screen, so they join after the nebular
+            # one. Matched per catalog, then added in log10: the target match below sees the
+            # joined result.
+            if full_params is None:
+                full_params = self._evaluation_params(params, fixed_values)
+            all_waves, log_all_lums = join_line_catalog(
+                line_owners,
+                np.asarray(all_waves if catalog_np is None else catalog_np),
+                log_all_lums if log_all_lums is not None else all_lums,
+                full_params,
+                state,
+                log_domain=log_all_lums is not None,
+                targets=target_wavelengths,
+                tolerance_aa=tolerance_aa,
+                redden=redden,
+            )
+            all_lums = None
+            catalog_np = None if isinstance(all_waves, jax.core.Tracer) else np.asarray(all_waves)
+            if target_wavelengths is not None:
+                target_wavelengths = all_waves
+
         if target_wavelengths is not None:
             # Checked on the static catalog when there is one, so a miss raises under jit too.
             candidates = all_waves if catalog_np is None else catalog_np
@@ -9144,7 +9202,7 @@ class SEDModel(_ModelRuntime):
                 offsets = np.abs(waves_np[None, :] - targets_np[:, None])
                 nearest = np.argmin(offsets, axis=1)
                 offset = offsets.min(axis=1)
-                tol = _line_match_tolerance(targets_np, tolerance_aa)
+                tol = line_match_tolerance(targets_np, tolerance_aa)
                 bad = np.flatnonzero(offset > tol)
                 if bad.size:
                     misses = "\n".join(

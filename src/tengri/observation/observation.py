@@ -148,7 +148,12 @@ def _restband_lnu(state) -> jnp.ndarray:
 
 
 #: The ``state.derived`` keys that make up the instrument-only group.
-_INSTRUMENT_ONLY_KEYS = ("sed_nebular", "sed_shock", "sed_agn_lines_attenuated")
+_INSTRUMENT_ONLY_KEYS = (
+    "sed_nebular",
+    "sed_shock",
+    "sed_agn_lines_attenuated",
+    "sed_line_contrib",
+)
 
 
 def _has_instrument_only_group(state) -> bool:
@@ -164,14 +169,14 @@ def _has_instrument_only_group(state) -> bool:
 def _instrument_only_rest_sed(state) -> jnp.ndarray:
     """Rest-frame light that receives the instrument kernel alone (#2519, #2565).
 
-    ``sed_nebular + sed_shock + sed_agn_lines_attenuated``, each zeros when its
-    component is absent. The one definition both kernel splits read, so the
+    ``sed_nebular + sed_shock + sed_agn_lines_attenuated + sed_line_contrib``, each zeros
+    when its component is absent. The one definition both kernel splits read, so the
     two cannot disagree on the group.
 
     Parameters
     ----------
     state : ForwardState
-        Orchestrator output; reads the three ``state.derived`` keys above.
+        Orchestrator output; reads the ``state.derived`` keys above.
 
     Returns
     -------
@@ -2804,6 +2809,12 @@ class Observation:
             nebular_dust = nebular_phi * t_single
         # else: no dust LUT published, leave total_spec_lnu unattenuated.
 
+        # A line contributor's light has its own screen (inside its table) and takes the
+        # instrument kernel alone, like the nebular emission.
+        contrib_phi = state.derived.get("line_contrib_spec_lnu_precomp")
+        if contrib_phi is not None:
+            nebular_dust = nebular_dust + contrib_phi
+
         z = jnp.asarray(
             require_redshift(params, "observation.observation.predict_spectrum_via_precomp")
         )
@@ -2876,7 +2887,10 @@ class Observation:
                 sigma_lib_kms=sigma_lib_kms,
                 box_sigma_kms=box_sigma_kms,
             )
-            if state.derived.get("nebular_spec_lnu_precomp") is not None:
+            if (
+                state.derived.get("nebular_spec_lnu_precomp") is not None
+                or contrib_phi is not None
+            ):
                 pixel_lnu = pixel_lnu + _at_pixels(nebular_dust, resolution=resolution)
         spec_fnu = lnu_to_fnu(pixel_lnu, dl_cm, z)
 
