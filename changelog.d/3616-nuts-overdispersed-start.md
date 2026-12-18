@@ -1,0 +1,2 @@
+Breaking
+- **Fitter NUTS chains start overdispersed by the shared start policy (#3616).** The multi-chain path of `Fitter.run("mcmc_nuts")` (the default method) jittered its chains by a 1e-3 decorrelation constant, while every sampler on the shared driver starts by `start_scale(inv_mass, PRIOR_SCALE)` (two adapted posterior widths, capped at the prior scale). `run_nuts` now uses that policy, so a second mode a few widths away inside the prior can show up in the cross-chain R-hat. Draws for a fixed `key` change for every multi-chain NUTS fit, including default fits.

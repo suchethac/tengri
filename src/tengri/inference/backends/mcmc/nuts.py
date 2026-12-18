@@ -44,6 +44,7 @@ from tengri.inference.backends.mcmc.chain_program import (
 )
 from tengri.inference.preconditioning import prepare_preconditioning
 from tengri.inference.sampler_health import TREE_DEPTH_SATURATION_WARN
+from tengri.inference.sampling.chains import PRIOR_SCALE, start_scale
 from tengri.utils.compile_log import compile_timer
 
 logger = logging.getLogger(__name__)
@@ -987,6 +988,11 @@ def run_nuts(
         def _init(p):
             return blackjax.mcmc.nuts.init(p, ld_1arg)
 
+        # The shared multi-chain start policy (#3616): OVERDISPERSION adapted
+        # posterior widths plus the prior-scale cap, not the 1e-3 decorrelation
+        # default, so a second mode inside the prior is not invisible to the
+        # cross-chain R-hat.
+        chain_jitter = start_scale(parameters["inverse_mass_matrix"], PRIOR_SCALE)
         with compile_timer("nuts_chain_scan_vmap", fitter.compile_signature(), method="mcmc_nuts"):
             (positions, divergent, expansions, n_leapfrog, energy), burnin_outputs = _vmap_chains(
                 _init,
@@ -996,6 +1002,7 @@ def run_nuts(
                 n_chains=n_chains,
                 n_iter=n_burnin + n_samples,
                 n_burnin=n_burnin,
+                jitter_scale=chain_jitter,
                 chain_parallel=chain_parallel_effective,
                 chain_block_fn=_nuts_block_fn(log_posterior_flat_2arg, sample_cfg),
                 chain_full_block_fn=_nuts_full_block_fn(log_posterior_flat_2arg, sample_cfg),
