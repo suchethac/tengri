@@ -46,9 +46,9 @@ pytestmark = [pytest.mark.contract, pytest.mark.regression_bug]
 )
 def test_describe_finds_xray_radio_igm(lister):
     """Every name a menu advertises must be resolvable by describe()."""
-    for name in lister().names():
-        rec = tengri.describe(name)  # must not raise KeyError
-        assert rec["name"] == name
+    for row in lister():
+        rec = tengri.describe(row["name"], group=row["kind"])  # must not raise KeyError
+        assert rec["name"] == row["name"]
 
 
 def test_every_listed_model_is_describable():
@@ -104,29 +104,23 @@ def test_search_concept_aliases_reach_the_right_menu():
 
 def test_describe_discloses_ambiguous_names():
     """A name registered in more than one menu/category (skirtor = disc+torus,
-    simple = torus+xray, cue = nlr+nebular) must disclose the other locations
-    rather than silently returning only the first match."""
+    simple = torus+xray, cue = nlr+nebular) must return all matches, each labelled.
+    """
     for name in ("skirtor", "simple", "cue"):
-        rec = dict(tengri.describe(name))
-        assert "also_registered_as" in rec, f"describe({name!r}) hid its ambiguity"
-        assert name in rec["also_registered_as"]
+        recs = tengri.describe(name)
+        assert isinstance(recs, list) and len(recs) > 1, (
+            f"describe({name!r}) should return multiple records"
+        )
+        for r in recs:
+            assert "group" in r, f"record for {name!r} missing group"
 
 
 def test_ambiguity_disclosure_fires_exactly_when_a_name_is_shared():
-    """Derived both directions, so it cannot rot as menus are added.
-
-    This replaced a literal ``assert "also_registered_as" not in describe("dpl")``.
-    That assertion encoded a *bug* as the expectation: ``dpl`` looked
-    unambiguous only because the radio AGN variants lived in no menu, and
-    registering them (#1276) correctly flipped it. Counting the menus that
-    claim each name means the next such name is covered without an edit.
-    """
+    """Derived both directions, so it cannot rot as menus are added."""
     from collections import Counter
 
     from tengri.registry import _every_menu_lister
 
-    # The same sources describe() itself consults: every discovered menu, so a
-    # new family (#3505) is counted here exactly when describe() counts it.
     sources = _every_menu_lister()
     counts: Counter[str] = Counter(name for fn in sources for name in fn().names())
     assert counts, "no names at all — this guard would pass vacuously"
@@ -137,31 +131,29 @@ def test_ambiguity_disclosure_fires_exactly_when_a_name_is_shared():
     assert shared and unique, f"need both cases to test; got {len(shared)}/{len(unique)}"
 
     for name in shared:
-        rec = dict(tengri.describe(name))
-        assert "also_registered_as" in rec, f"describe({name!r}) hid its ambiguity"
-        assert name in rec["also_registered_as"]
+        recs = tengri.describe(name)
+        assert isinstance(recs, list) and len(recs) > 1, (
+            f"describe({name!r}) should return multiple records"
+        )
+        for r in recs:
+            assert "group" in r, f"record for {name!r} missing group"
 
     for name in unique:
-        rec = dict(tengri.describe(name))
-        assert "also_registered_as" not in rec, (
-            f"describe({name!r}) claims ambiguity but the name is in one menu only"
-        )
+        rec = tengri.describe(name)
+        assert not isinstance(rec, list), f"describe({name!r}) should return a single record"
 
 
 def test_ambiguity_disclosure_advice_is_executable():
     """The note must hand back a build call, not the name of a lookup helper.
 
-    It used to say "Use the category-specific list (e.g. describe_agn_block
-    (name, category=...))" for *every* ambiguity. That was true only while AGN
-    blocks were the sole categorized menu: once radio gained sf/agn categories,
-    following it for ``dpl`` raised ``KeyError: Unknown AGN block 'dpl' in
-    category 'agn'. Known names: []`` — advice that fails the one user it
-    exists to help (the #1275 class).
+    With the new describe returning all matches, each record includes its
+    ``use`` field. This test ensures the build call is present.
     """
-    rec = dict(tengri.describe("dpl"))
-    note = rec["also_registered_as"]
-    assert "radio={'agn': {'type': 'dpl'}}" in note, note
-    assert "describe_agn_block" not in note, note
+    recs = tengri.describe("dpl")
+    # Find a record that contains the expected ``use`` snippet
+    assert any("radio={'agn': {'type': 'dpl'}" in r.get("use", "") for r in recs), (
+        "expected use call not found"
+    )
 
 
 # ── tab-completion (dir) surfaces the recommended-workflow essentials ────────
@@ -338,7 +330,11 @@ def test_structural_dust_types_are_discoverable(dust_type):
     homes = [ln.__name__ for ln in _menu_listers() if dust_type in set(ln().names())]
     assert homes, f"{dust_type!r} is accepted by the builder but named by no list_* menu"
 
-    assert dict(tengri.describe(dust_type))["name"] == dust_type
+    rec = tengri.describe(dust_type)
+    if isinstance(rec, list):
+        assert any(r["name"] == dust_type for r in rec), f"describe did not include {dust_type!r}"
+    else:
+        assert rec["name"] == dust_type
     assert dust_type in set(tengri.search(dust_type).names())
 
 
@@ -383,7 +379,11 @@ def test_radio_subblock_values_are_discoverable(category, value):
     assert homes, f"radio {category} {value!r} is accepted by the builder but named by no menu"
     assert "list_radio_blocks" in homes
 
-    assert dict(tengri.describe(value))["name"] == value
+    rec = tengri.describe(value)
+    if isinstance(rec, list):
+        assert any(r["name"] == value for r in rec), f"describe did not include {value!r}"
+    else:
+        assert rec["name"] == value
     assert value in set(tengri.search(value).names())
 
 
@@ -403,7 +403,13 @@ def test_shock_types_are_discoverable(shock_type):
     assert homes, f"shock {shock_type!r} is accepted by the builder but named by no list_* menu"
     assert "list_shock_models" in homes
 
-    assert dict(tengri.describe(shock_type))["name"] == shock_type
+    rec = tengri.describe(shock_type)
+    if isinstance(rec, list):
+        assert any(r["name"] == shock_type for r in rec), (
+            f"describe did not include {shock_type!r}"
+        )
+    else:
+        assert rec["name"] == shock_type
     assert shock_type in set(tengri.search(shock_type).names())
 
 

@@ -39,7 +39,7 @@ from _plot_style import (
 from _setup import FIG_DIR, quiet
 from tengri import builders, citations, DEFAULT, Fixed, Observation, Photometry, recipes, SEDModel
 from tengri.components.stellar.sfh.mean_sfh import periodic
-from tengri.dust import list_laws
+from tengri import list_dust_laws
 
 setup_style()
 quiet()
@@ -254,7 +254,7 @@ print(f"Builders expose {len(sfh_names)} of them.")
 # %%
 WAVE_AA = np.geomspace(1000.0, 10000.0, 400)
 V_AA = 5500.0
-laws = list_laws(headline=False).to_dict("fn")
+laws = list_dust_laws().to_dict("fn")
 curves = {
     name: np.asarray(law(WAVE_AA)) / float(np.asarray(law(np.array([V_AA])))[0])
     for name, law in laws.items()
