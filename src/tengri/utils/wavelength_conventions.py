@@ -145,6 +145,20 @@ SOURCES: tuple[WavelengthSource, ...] = (
         "tengri.components.nebular.mappings_photo._load_agn_grid",
     ),
     WavelengthSource(
+        "flury25_shock_mappings5",
+        "data/flury2025_shock_grids.h5",
+        "air",
+        "optical integer labels (H1r_6563A, O3_5007A, ...) round the air wavelengths, as "
+        "in the Flury+2025 MAPPINGS V line list (Zenodo 24088993), whose columns the "
+        "builder keeps in the file's line_names; labels below 2000 A are vacuum as published; "
+        "infrared labels (suffix um, > 1e4 A) are stored in Angstrom as hundredths of the "
+        "micron label (O3_8836um is 883600) and are left alone by the loader. Each optical "
+        "label within 0.5 A of the air wavelength of a line of observation/line_list.py takes "
+        "that line's vacuum wavelength; the O2_7319/7320/7330/7331 labels name single "
+        "components and keep the plain conversion",
+        "tengri.components.nebular.shock._load_flury2025_shock_grid",
+    ),
+    WavelengthSource(
         "cb19_templates",
         "data/cb19_templates.h5",
         "mixed",

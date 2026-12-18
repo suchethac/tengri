@@ -38,10 +38,11 @@ from typing import Any, ClassVar
 import jax.numpy as jnp
 import numpy as np
 
+from tengri.components.nebular._params import DEFAULT_SHOCK_LOGZ_GAS
 from tengri.components.nebular._shared import line_kinematics_for
 from tengri.components.nebular.shock import (
     SHOCK_LHA_LOG_REF,
-    _grids_for,
+    _shock_grid,
     _shock_line_arrays,
     compute_shock_sed,
     shock_line_ratios,
@@ -90,12 +91,17 @@ class ShockNebularConfig(SEDComponentConfig):
         Emission component: ``"shock"`` (post-shock only) | ``"precursor"``
         (pre-shock photoionization) | ``"combined"`` (sum). Default
         ``"combined"``.
+    model : str
+        Shock library: ``"mappings"`` (MAPPINGS V, 3MdBs) | ``"flury2025"``
+        (Flury et al. 2025, which ignores ``abundance`` and reads
+        ``shock_logZ_gas``). Default ``"mappings"``.
     """
 
     name: str = "shock"
     norm: str = "frac"
     abundance: str = "solar"
     component: str = "combined"
+    model: str = "mappings"
 
 
 class ShockNebular(SEDModelComponent):
@@ -176,7 +182,7 @@ class ShockNebular(SEDModelComponent):
     accepts_threaded_templates: ClassVar[bool] = True
 
     def load(self, wave: jnp.ndarray | None = None) -> Any | None:
-        """Load the MAPPINGS V ratio cubes at build time.
+        """Load the ratio cubes of the configured shock library at build time.
 
         Parameters
         ----------
@@ -193,7 +199,7 @@ class ShockNebular(SEDModelComponent):
         Raises
         ------
         FileNotFoundError
-            If ``data/mappings_templates.h5`` is absent (#3626).
+            If the shock grid file is absent (#3626).
 
         Notes
         -----
@@ -201,7 +207,13 @@ class ShockNebular(SEDModelComponent):
         """
         from tengri.components.nebular.shock import load_shock_template_grid
 
-        return load_shock_template_grid(self.config.abundance)
+        return load_shock_template_grid(self.config.abundance, shock_model=self.config.model)
+
+    def _logZ_gas(self, p):
+        """Gas metallicity log10(Z/Zsun) the library is read at; only ``flury2025`` uses it."""
+        if self.config.model != "flury2025":
+            return DEFAULT_SHOCK_LOGZ_GAS
+        return p.get("logZ_gas", DEFAULT_SHOCK_LOGZ_GAS)
 
     def slice_params(self, params):
         """The ``shock_`` parameters without their prefix, plus the line-kinematic ones whole."""
@@ -210,8 +222,8 @@ class ShockNebular(SEDModelComponent):
 
     def _line_kinematics(self, p):
         """Per-line width and offset: the observation's groups matched on the MAPPINGS V lines."""
-        grids = _grids_for(self.config.abundance)
-        catalog = None if grids is None else np.asarray(grids["mappings5"]["line_wavelengths_aa"])
+        g = _shock_grid(self.config.model, self.config.abundance)
+        catalog = None if g is None else np.asarray(g["line_wavelengths_aa"])
         return line_kinematics_for(p, self.observation, catalog)
 
     def _band_table_bands(self, p, sed_in, log_nion, coeff, templates):
@@ -232,6 +244,8 @@ class ShockNebular(SEDModelComponent):
             shock_abundance=self.config.abundance,
             shock_component=self.config.component,
             templates=templates,
+            shock_model=self.config.model,
+            shock_logZ_gas=self._logZ_gas(p),
         )
         band = jnp.einsum("i,icf->cf", lums, jnp.asarray(coeff))
         if _f32:
@@ -253,6 +267,8 @@ class ShockNebular(SEDModelComponent):
             shock_abundance=self.config.abundance,
             shock_component=self.config.component,
             templates=templates,
+            shock_model=self.config.model,
+            shock_logZ_gas=self._logZ_gas(p),
         )
         lit = lums > 0.0
         log_lums = jnp.where(lit, jnp.log10(jnp.where(lit, lums, 1.0)), -jnp.inf)
@@ -263,9 +279,10 @@ class ShockNebular(SEDModelComponent):
     def _add_catalog_lines(self, state_in, state_out, params, template_data):
         """Add the shock line luminosities to the published nebular line catalog.
 
-        Each catalog line takes the MAPPINGS V shock line that is its mutual
-        nearest neighbor in wavelength, within ``_CATALOG_MATCH_TOL_AA``. Shock
-        lines with no catalog counterpart stay in the SED (``sed_shock``) only: the
+        Each shock line is added to its nearest catalog line, within
+        ``_CATALOG_MATCH_TOL_AA``; shock lines that share a catalog line are summed
+        (the Flury grid lists pairs closer than 1 Å, such as H I 3889 and He I 3889).
+        Shock lines with no catalog counterpart stay in the SED (``sed_shock``) only: the
         catalog's line list is the nebular backend's.
 
         Publishes ``log_shock_line_lums`` (the shock part, aligned with
@@ -307,12 +324,23 @@ class ShockNebular(SEDModelComponent):
         cat_waves = jnp.asarray(cat_waves)
         log_neb = jnp.asarray(log_neb)
         dist = jnp.abs(cat_waves[:, None] - shock_waves[None, :])
-        nearest_shock = jnp.argmin(dist, axis=1)
-        nearest_cat = jnp.argmin(dist, axis=0)
-        mutual = nearest_cat[nearest_shock] == jnp.arange(cat_waves.shape[0])
-        close = jnp.min(dist, axis=1) <= _CATALOG_MATCH_TOL_AA
-        log_shock = log_shock_lines[nearest_shock]
-        has_shock = mutual & close & jnp.isfinite(log_shock)
+        # Each shock line goes to its nearest catalog line, within the tolerance, and
+        # counts once. Shock lines that share a catalog line add in linear luminosity
+        # at the float32-safe reference scale.
+        take = (jnp.argmin(dist, axis=0)[None, :] == jnp.arange(cat_waves.shape[0])[:, None]) & (
+            jnp.min(dist, axis=0) <= _CATALOG_MATCH_TOL_AA
+        )
+        take = take & jnp.isfinite(log_shock_lines)[None, :]
+        n_taken = jnp.sum(take, axis=1)
+        has_shock = n_taken > 0
+        masked = jnp.where(take, log_shock_lines[None, :], -jnp.inf)
+        weight = jnp.where(
+            take, _pow10(jnp.where(take, log_shock_lines[None, :], 0.0) - _SHOCK_LHA_LOG_REF), 0.0
+        )
+        summed = jnp.sum(weight, axis=1)
+        log_sum = jnp.log10(jnp.where(summed > 0.0, summed, 1.0)) + _SHOCK_LHA_LOG_REF
+        # One line is passed through unchanged, so a one-to-one match is exact.
+        log_shock = jnp.where(n_taken > 1, log_sum, jnp.max(masked, axis=1))
         log_shock = jnp.where(has_shock, log_shock, -jnp.inf)
         safe_shock = jnp.where(has_shock, log_shock, 0.0)
         total = jnp.where(
@@ -387,6 +415,8 @@ class ShockNebular(SEDModelComponent):
                 shock_abundance=self.config.abundance,
                 shock_component=self.config.component,
                 templates=templates,
+                shock_model=self.config.model,
+                shock_logZ_gas=self._logZ_gas(p),
             )
             log_ha_per_hb = _safe_log10(ratios["HA_6563A"]) - _safe_log10(ratios["Hb_4861A"])
             log_scale = (
@@ -487,6 +517,8 @@ class ShockNebular(SEDModelComponent):
             shock_component=self.config.component,
             line_sigma_kms=self._line_kinematics(p),
             templates=templates,
+            shock_model=self.config.model,
+            shock_logZ_gas=self._logZ_gas(p),
         )
         if _f32:
             shock_sed = apply_log10_scale(shock_sed, _SHOCK_LHA_LOG_REF)
