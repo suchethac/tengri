@@ -27,7 +27,13 @@ def _all_menus() -> list[tuple[str, list[dict]]]:
     Returns (menu_name, rows) tuples for all list_* functions except list_all.
     """
     menus = []
-    listers = [n for n in sorted(dir(tengri)) if n.startswith("list_") and n != "list_all"]
+    from tengri.registry import _NETWORKED_LISTERS
+
+    listers = [
+        n
+        for n in sorted(dir(tengri))
+        if n.startswith("list_") and n != "list_all" and n not in _NETWORKED_LISTERS
+    ]
     for lister_name in listers:
         menu_rows = getattr(tengri, lister_name)()
         menus.append((lister_name, menu_rows))

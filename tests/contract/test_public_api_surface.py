@@ -178,6 +178,7 @@ ALLOWED_TOP_LEVEL: frozenset[str] = frozenset(
         "list_instruments",
         "list_presets",
         "list_registered_filters",
+        "list_remote_ssps",
         "list_spatial_models",
         "list_synthetic_bands",
         "load_alma_band",

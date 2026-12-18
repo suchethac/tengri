@@ -50,7 +50,7 @@ class _RegistryTable(list):
         "short_doc",
         "use",
     )
-    # ``fn`` holds a live callable (list_laws): its str() is an address,
+    # ``fn`` holds a live callable (list_dust_laws): its str() is an address,
     # so it is carried in the row but never rendered.
     _ALWAYS_HIDDEN = ("module", "requires", "params", "fn")  # surfaced via describe()
 
@@ -350,6 +350,24 @@ class _DescribeRecord(dict):
         )
         rows = "".join(_row_tpl.format(k=k, v=_fmt(v)) for k, v in self.items())
         return f"<table>{rows}</table>"
+
+
+class _DescribeResults(list):
+    """A collection of describe records that prints all of them."""
+
+    def __repr__(self) -> str:
+        if not self:
+            return "(empty)"
+        return "\n---\n".join(repr(r) for r in self)
+
+    def __getitem__(self, key):
+        if isinstance(key, str):
+            groups = ", ".join(sorted({str(r.get("kind")) for r in self}))
+            raise KeyError(
+                f"{self[0].get('name')!r} is registered in {len(self)} places ({groups}); "
+                f"index one record first, or pass describe(..., group=...) to pick one."
+            )
+        return super().__getitem__(key)
 
 
 # ──────────────────────────────────────────────────────────────────
@@ -1028,10 +1046,15 @@ def list_dust_laws(*, status: str | None = None) -> _RegistryTable:
     For dust **emission** templates (DL07, Dale, MBB, …), see
     :func:`list_dust_emission_models`. For how the dust is *arranged*
     (one screen vs birth-cloud + diffuse), see :func:`list_dust_models`.
+
+    The ``fn`` column holds each registered law callable (hidden from the
+    rendered table), so ``.to_dict("fn")`` maps every name to its callable.
     """
     from tengri.components.dust.attenuation import DUST_LAWS
 
-    out = [_entry_to_dict(n, e, kind="dust_attenuation") for n, e in DUST_LAWS.items()]
+    out = [
+        {**_entry_to_dict(n, e, kind="dust_attenuation"), "fn": e} for n, e in DUST_LAWS.items()
+    ]
     out = _filter_menu(out, "status", status, listing="list_dust_laws")
     return _RegistryTable(sorted(out, key=lambda m: m["name"]))
 
@@ -2461,6 +2484,10 @@ _EXTRA_MENU_LISTER_NAMES = (
 )
 
 
+#: Public ``list_*`` functions that make network requests; never swept as menus.
+_NETWORKED_LISTERS = frozenset({"list_remote_ssps"})
+
+
 @functools.cache
 def _every_menu_lister() -> tuple:
     """Every ``list_*`` menu a name can be looked up in, derived not listed.
@@ -2534,6 +2561,11 @@ def _every_menu_lister() -> tuple:
         # a name only if some swept menu advertises it.
         if attr == "list_all":
             continue
+        # A lister that reaches the network is not a menu: describe/search/list_all
+        # would make an HTTP request per lookup and fail offline. list_remote_ssps
+        # fetches the remote catalog; list_known_ssps serves the same names offline.
+        if attr in _NETWORKED_LISTERS:
+            continue
         fn = getattr(tengri, attr, None)
         if not callable(fn):
             continue
@@ -2572,96 +2604,105 @@ def _menu_name_aliases() -> dict[str, tuple[str, callable]]:
     return out
 
 
-def describe(name: str) -> _DescribeRecord:
+#: Build-group name -> the registry ``kind`` values ``describe(name, group=)`` selects.
+_DESCRIBE_GROUP_KINDS = {
+    "neb": ("nebular_backend",),
+    "agn": ("agn_block", "agn_model"),
+    "dust_attenuation": ("dust_attenuation",),
+    "dust_emission": ("dust_emission",),
+    "sfh": ("sfh_model",),
+    "radio": ("radio_block", "radio_model"),
+    "xray": ("xray_model",),
+    "igm": ("igm_model",),
+    "shock": ("shock_model",),
+    "met": ("metallicity_mode",),
+}
+
+
+def describe(name: str, *, group: str | None = None) -> _DescribeRecord | _DescribeResults:
     """Universal lookup across every menu.
 
     Parameters
     ----------
     name : str
         Name of a model, method, or component.
+    group : str, optional
+        If provided, restrict matches to this group/category. Accepted values
+        are the short vocab (``neb``, ``agn``) or the raw ``kind`` strings.
 
     Returns
     -------
-    dict
-        Metadata dict; prints as a labeled block.
+    _DescribeRecord or _DescribeResults
+        If a single match is found, returns a record; if multiple matches are
+        found (or ``group`` is ``None`` and multiple exist), returns a collection
+        that prints each block labelled with its group.
 
     Raises
     ------
     KeyError
-        If the name is not registered anywhere.
+        If the name is not registered anywhere, or the group is unknown.
     """
     # Core classes: ForwardModel, SEDModel, Parameters, Fitter, Posterior, Observation.
     if name in _CORE_CLASSES:
         return _DescribeRecord(_CORE_CLASSES[name])
 
     matches = [entry for fn in _every_menu_lister() for entry in fn() if entry["name"] == name]
-    if matches:
-        record = dict(matches[0])
-        # Some names are registered in more than one menu or AGN category;
-        # e.g. 'skirtor' is both a disc and a torus, 'simple' is both a torus
-        # block and an X-ray model, 'cue' is both an NLR block and a nebular
-        # backend. Returning the first match silently would describe the wrong
-        # component; disclose every place the name lives so the user can pick.
-        if len(matches) > 1:
+    if not matches:
+        # Fallbacks unchanged
+        from tengri.inference._backend_registry import lookup_backend
 
-            def _where(entry: dict) -> str:
-                category = entry.get("category")
-                kind = entry.get("kind", "?")
-                return f"{kind} ({category})" if category else kind
+        if lookup_backend(name) is not None:
+            return describe_inference_method(name)
+        try:
+            from tengri.observation import filters as _filters_module
 
-            # Quote each alternative's own ``use:`` line rather than naming a
-            # lookup helper. The message used to recommend
-            # ``describe_agn_block(name, category=...)`` for every ambiguity,
-            # which was true only while AGN blocks were the sole categorized
-            # menu: once radio gained sf/agn categories the advice raised
-            # ("Unknown AGN block 'dpl' ... Known names: []") for exactly the
-            # user it was written to help. Each row already carries an exact,
-            # copy-pasteable build call, so quote that and it cannot go stale.
-            def _how(entry: dict) -> str:
-                use = entry.get("use", "")
-                return use or f"see {_where(entry)}"
+            filter_desc = _filters_module.describe(name)
+            return _DescribeRecord({"name": name, "kind": "filter", "description": filter_desc})
+        except (KeyError, ValueError, AttributeError):
+            pass
+        try:
+            from tengri.presets import param_presets as _presets_module
 
-            others = "; ".join(_how(m) for m in matches[1:])
-            record["also_registered_as"] = (
-                f"'{name}' is registered in {len(matches)} places "
-                f"[{'; '.join(_where(m) for m in matches)}]: showing the first "
-                f"({_how(matches[0])}). The others: {others}."
+            preset_desc = _presets_module.describe(name)
+            return _DescribeRecord({"name": name, "kind": "preset", "description": preset_desc})
+        except (ValueError, AttributeError):
+            pass
+        raise KeyError(
+            f"Unknown name '{name}'.  Try tengri.summary() for a menu of every "
+            "core class, AGN model, dust law, SFH variant, nebular backend, "
+            "component, filter, preset, or inference method that exists."
+        )
+
+    # Optional group filtering. A build group names one or more registry kinds:
+    # ``agn`` covers both composable blocks (``agn_block``) and monolithic
+    # models (``agn_model``); everything else is one kind. Raw kind strings
+    # are accepted unchanged (``group`` not in the vocab is used as-is).
+    if group is not None:
+        if group in _DESCRIBE_GROUP_KINDS:
+            # A build-group name means that group: ``'agn'`` selects the AGN blocks and
+            # models, not the radio block whose category is also spelled ``agn``.
+            targets = _DESCRIBE_GROUP_KINDS[group]
+            filtered = [m for m in matches if m.get("kind") in targets]
+        else:
+            filtered = [m for m in matches if group in (m.get("kind"), m.get("category"))]
+        if not filtered:
+            valid = {m.get("kind") for m in matches if m.get("kind")}
+            valid.update({m.get("category") for m in matches if m.get("category")})
+            raise KeyError(
+                f"Group '{group}' not found for name '{name}'. Valid groups: {sorted(valid)}"
             )
-        return _DescribeRecord(record)
+        matches = filtered
 
-    # The sweep above walks the *curated* menus, so it cannot see a name the
-    # menu hides by design: a ``tier="broken"`` backend, or an alias that
-    # rows under its canonical name. Both are still dispatchable, and this
-    # generic entry point must answer for them exactly as
-    # :func:`describe_inference_method` does (#1560).
-    from tengri.inference._backend_registry import lookup_backend
-
-    if lookup_backend(name) is not None:
-        return describe_inference_method(name)
-
-    # Check for filter names (#1611)
-    try:
-        from tengri.observation import filters as _filters_module
-
-        filter_desc = _filters_module.describe(name)
-        return _DescribeRecord({"name": name, "kind": "filter", "description": filter_desc})
-    except (KeyError, ValueError, AttributeError):
-        pass
-
-    # Check for preset names (#1611)
-    try:
-        from tengri.presets import param_presets as _presets_module
-
-        preset_desc = _presets_module.describe(name)
-        return _DescribeRecord({"name": name, "kind": "preset", "description": preset_desc})
-    except (ValueError, AttributeError):
-        pass
-
-    raise KeyError(
-        f"Unknown name '{name}'.  Try tengri.summary() for a menu of every "
-        "core class, AGN model, dust law, SFH variant, nebular backend, "
-        "component, filter, preset, or inference method that exists."
-    )
+    if len(matches) == 1:
+        return _DescribeRecord(matches[0])
+    # Multiple matches: return collection with group label
+    records = []
+    for m in matches:
+        rec = _DescribeRecord(m)
+        # Add a simple group label for display
+        rec["group"] = m.get("category") or m.get("kind")
+        records.append(rec)
+    return _DescribeResults(records)
 
 
 # ── Recipe discovery (#310 proposal 2) ─────────────────────────────────────
