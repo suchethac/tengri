@@ -25,6 +25,8 @@
 # agn_torus_frac = 0 (no torus) and is never logged. runner.py's maximum(1 - E_lines/E_disc, 0.0)
 # is the same covering-factor bound under a line block: the torus share cannot be negative; its
 # maximum(1 - t - E_lines/E_disc, 0.0) keeps the disc share non-negative when the lines outshine it.
+# The mixed GRAHSP budget's maximum(1 - fixed, 0.0) (#3733) is the disc's share of what the
+# bolometric-anchored lines leave; its log10_magnitude is -inf at 0, so the disc is exactly zero.
 src/tengri/analysis/diagnostics/lines.py | jnp.clip with floor 0.0 < 1e-20 -> 2
 src/tengri/analysis/diagnostics/spectral.py | jnp.maximum with floor 1e-40 < 1e-20 -> 4
 src/tengri/components/_z_response.py | jnp.clip with floor 0.0 < 1e-20 -> 1
@@ -35,7 +37,7 @@ src/tengri/components/agn/adaf.py | jnp.clip with floor 0.0 < 1e-20 -> 2
 src/tengri/components/agn/adaf.py | jnp.clip with floor 1e-300 < 1e-20 -> 1
 src/tengri/components/agn/blocks/masking.py | jnp.clip with floor 0.0 < 1e-20 -> 2
 src/tengri/components/agn/blocks/runner.py | jnp.clip with floor 0.0 < 1e-20 -> 1
-src/tengri/components/agn/blocks/runner.py | jnp.maximum with floor 0.0 < 1e-20 -> 2
+src/tengri/components/agn/blocks/runner.py | jnp.maximum with floor 0.0 < 1e-20 -> 3
 src/tengri/components/agn/blocks/runner.py | jnp.maximum with floor 1e-30 < 1e-20 -> 2
 src/tengri/components/agn/blocks/torus_screen.py | jnp.clip with floor 0.0 < 1e-20 -> 1
 src/tengri/components/agn/blocks/torus_screen.py | jnp.maximum with floor 0.0 < 1e-20 -> 1
