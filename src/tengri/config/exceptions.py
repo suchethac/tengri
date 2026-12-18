@@ -601,6 +601,19 @@ class CueIonizingShapeWarning(AdvisoryWarning):
     """
 
 
+class PDRLineWarning(AdvisoryWarning):
+    """A requested line is also emitted by photodissociation regions (PDRs), which the model omits.
+
+    Every nebular backend that publishes per-line luminosities models ionized gas
+    (H II regions) only. Fine-structure lines such as [C II] 158 um, [O I] 63 um and
+    145 um, [C I] 370 um and 609 um, and [Si II] 35 um also come from neutral gas
+    behind the ionization front, so the predicted value is a lower limit on the
+    observed flux. The line wavelengths are listed in
+    ``tengri.observation.line_list.PDR_SENSITIVE_LINES``. A backend that models
+    PDR emission sets ``_has_pdr_lines = True`` and does not warn.
+    """
+
+
 class MetallicityAxisAssumedWarning(AdvisoryWarning):
     """A 4-D SSP grid states no ``metallicity_axis``, so tengri assumes total Z.
 

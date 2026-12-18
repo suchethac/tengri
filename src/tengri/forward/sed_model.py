@@ -1146,6 +1146,15 @@ _SERVED_PREFIX = "served, not exact: "
 #: Rest wavelength of Lyman-alpha [Angstrom]; the IGM transmission is unity redward of it.
 _LYMAN_ALPHA_AA = 1215.67
 
+#: Relative line-match tolerance: 30 km/s, which stays under 5 Angstrom for every wavelength
+#: below 5 um, so optical matching is set by ``tolerance_aa`` alone.
+_LINE_MATCH_REL_TOL = 1.0e-4
+
+
+def _line_match_tolerance(targets_aa, tolerance_aa: float) -> np.ndarray:
+    """Per-target match tolerance [Angstrom]: ``max(tolerance_aa, 1e-4 * wavelength)``."""
+    return np.maximum(float(tolerance_aa), _LINE_MATCH_REL_TOL * np.asarray(targets_aa, float))
+
 
 def _redshift_ends(spec, catalog_z_range=None) -> list[float]:
     """The redshifts a model can take, as the ends of their range (#3487, #3436).
@@ -3822,6 +3831,12 @@ class SEDModel(_ModelRuntime):
         _validate_ir_frac_window_has_fraction(spec)
         _validate_nebular_lines_in_spectrum(spec, observation)
         self.observation = observation
+        from tengri.forward.properties import observation_line_wavelengths, pdr_lines_in
+
+        # ``build`` warns once for these lines; a clone or a fit on this model stays silent.
+        self._pdr_lines_declared = frozenset(
+            pdr_lines_in(observation_line_wavelengths(observation))
+        )
         self.spec = spec
         # Refuse a splat SSP before anything is built on it (#3350).
         check_ssp_flux_not_splat(ssp_data.ssp_flux)
@@ -8670,7 +8685,8 @@ class SEDModel(_ModelRuntime):
             Rest-frame vacuum wavelengths of the observed lines [Angstrom].
         tolerance_aa : float, optional
             Maximum allowed distance from a target to its matched catalog line
-            [Angstrom]. ``None`` disables the check. Default 5.0, as in
+            [Angstrom], raised to ``1e-4 * wavelength`` (30 km/s) for a target
+            redward of 5 um. ``None`` disables the check. Default 5.0, as in
             :meth:`predict_line_fluxes`.
 
         Returns
@@ -8735,11 +8751,12 @@ class SEDModel(_ModelRuntime):
         indices = np.argmin(deltas, axis=1)
         min_deltas = deltas[np.arange(targets.shape[0]), indices]
         if tolerance_aa is not None:
-            bad = min_deltas > float(tolerance_aa)
+            tol = _line_match_tolerance(targets, tolerance_aa)
+            bad = min_deltas > tol
             if bad.any():
                 misses = "\n".join(
                     f"  target={targets[i]:.3f} Aa  closest={catalog_waves[indices[i]]:.3f} Aa"
-                    f"  delta={min_deltas[i]:.3f} Aa"
+                    f"  delta={min_deltas[i]:.3f} Aa  tol={tol[i]:.3f} Aa"
                     for i in np.where(bad)[0]
                 )
                 raise ValueError(
@@ -8804,7 +8821,8 @@ class SEDModel(_ModelRuntime):
             If None, returns all lines from the nebular backend.
         tolerance_aa : float or None, default 5.0
             Maximum allowed wavelength delta [Angstrom] between a requested
-            target and the matched catalog line. Raises ``ValueError`` on
+            target and the matched catalog line, raised to ``1e-4 * wavelength``
+            (30 km/s) for a target redward of 5 um. Raises ``ValueError`` on
             any miss, listing the offending targets. Pass ``None`` to disable
             the check.
         redden : bool, default True
@@ -9126,11 +9144,12 @@ class SEDModel(_ModelRuntime):
                 offsets = np.abs(waves_np[None, :] - targets_np[:, None])
                 nearest = np.argmin(offsets, axis=1)
                 offset = offsets.min(axis=1)
-                bad = np.flatnonzero(offset > float(tolerance_aa))
+                tol = _line_match_tolerance(targets_np, tolerance_aa)
+                bad = np.flatnonzero(offset > tol)
                 if bad.size:
                     misses = "\n".join(
                         f"  target={targets_np[i]:.3f} Aa  closest={waves_np[nearest[i]]:.3f} Aa  "
-                        f"delta={offset[i]:.3f} Aa"
+                        f"delta={offset[i]:.3f} Aa  tol={tol[i]:.3f} Aa"
                         for i in bad
                     )
                     raise ValueError(
@@ -9150,6 +9169,13 @@ class SEDModel(_ModelRuntime):
             selected_lums = all_lums
             selected_log_lums = log_all_lums
             selected_waves = all_waves
+
+        # Table builders pass resolved parameters and lines the observation declares were
+        # announced at build, so only an explicit query reaches the warning.
+        if target_wavelengths is not None and not params_are_resolved:
+            from tengri.forward.properties import warn_if_lines_lack_pdr
+
+            warn_if_lines_lack_pdr(self, target_wavelengths, self._pdr_lines_declared)
 
         dl_cm = self._get_dl_cm(params, fixed_values=fixed_values)
         # ``line_lums`` are published in erg/s (DerivedKey contract in
@@ -14454,13 +14480,17 @@ class SEDModel(_ModelRuntime):
         _validate_dale2014_requires_no_sf_radio(spec)
         _warn_agn_dust_double_count(spec)
         _warn_dead_gradient_params(spec)
-        return cls(
+        model = cls(
             spec,
             ssp_data,
             filters=filters,
             observation=observation,
             **model_kwargs,
         )
+        from tengri.forward.properties import observation_line_wavelengths, warn_if_lines_lack_pdr
+
+        warn_if_lines_lack_pdr(model, observation_line_wavelengths(model.observation))
+        return model
 
     @classmethod
     def from_dict(

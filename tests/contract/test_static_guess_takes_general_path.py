@@ -116,6 +116,10 @@ ALLOWLIST: dict[str, str] = {
         "never forms a splat model constant, so the jit(vmap) XLA miscompile it guards against "
         "is not reached by it"
     ),
+    "forward/properties.py::pdr_lines_in": (
+        "traced wavelengths -> no names, so no PDRLineWarning; the build-time call on the "
+        "Observation's concrete lines covers fits (#3995)"
+    ),
     "forward/sed_model.py::SEDModel.__init__": (
         "catalog or free redshift -> z-table enabled in both branches (#2858)"
     ),

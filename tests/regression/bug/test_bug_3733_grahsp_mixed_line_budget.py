@@ -147,3 +147,30 @@ def test_independent_warning_names_the_omitted_blocks():
     for label in ("nlr='analytic'", "blr='analytic'", "feii='boroson_green'"):
         assert label in message
     assert "l5100" not in message
+
+
+def test_lines_over_the_whole_budget_leave_a_zero_disc_and_gradient():
+    """A bolometric line share above 1 leaves the disc no power and a zero gradient.
+
+    The budget clamps the disc scale at 0; ``log10_magnitude(0) = -inf`` and its ``pow10``
+    give an exact zero disc, not a NaN (#3733).
+    """
+    recipe = _recipe("grahsp_sbpl", "none", nlr="analytic", blr="none", feii="none")
+
+    def disc_power(efficiency):
+        _, pieces = composable_agn_l_nu(
+            jnp.asarray(_WAVE),
+            _LOG_LBOL,
+            **recipe,
+            agn_norm="conserving",
+            agn_nlr_cf=1.0,
+            agn_nlr_line_efficiency=efficiency,
+            return_components=True,
+        )
+        return jnp.sum(pieces["disc"]) / jnp.sum(pieces["lines"])
+
+    ratio = disc_power(5.0)
+    grad = jax.grad(disc_power)(5.0)
+    assert float(ratio) == 0.0
+    # Exactly zero: a clamped disc has no slope; a NaN or a leak through the clamp fails this.
+    assert float(grad) == 0.0

@@ -40,7 +40,7 @@ def test_every_ratio_line_name_matches_or_names_missing_wavelength(line_name, cu
     wavelength = _NAME_TO_WAVELENGTH[line_name]
     catalog = np.asarray(state.derived["line_waves"])
     distance = float(np.min(np.abs(catalog - wavelength)))
-    if distance <= 5.0:
+    if distance <= max(5.0, 1.0e-4 * wavelength):
         model.predict_line_fluxes(params, target_wavelengths=np.asarray([wavelength]), state=state)
     else:
         with pytest.raises(ValueError, match=rf"{wavelength:.3f} Aa"):

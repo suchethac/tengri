@@ -1,0 +1,2 @@
+Fixed
+- **`Fitter(params_override=...)` refuses a Fixed value the model built in (#3619).** `sigma_v_kms` and `agb_dust_weight` overrides were echoed in the result while the fit ran at the model's value; they now raise and name the rebuild. `neb_fesc` and `neb_fdust_frac` overrides are refused only when they change a switch the model was built with (an escape fraction of exactly 1, a dust fraction of exactly 0).

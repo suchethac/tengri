@@ -36,16 +36,16 @@ def _outlier_cells(ssp) -> list[tuple[float, float]]:
     lgmet = np.asarray(ssp.ssp_lgmet)
     age_yr = 10.0 ** np.asarray(ssp.ssp_lg_age_gyr) * 1e9
     j = int(np.argmin(np.abs(wave - REF_WAVE_AA)))
-    f6 = flux[:, :, j]
+    f6 = np.take(flux, j, axis=-1)
     flagged = []
     for k in range(1, f6.shape[0] - 1):
-        for i in range(1, f6.shape[1] - 1):
+        for i in range(1, f6.shape[-1] - 1):
             if age_yr[i] < MIN_AGE_YR:
                 continue
-            cell = f6[k, i]
-            vs_met = cell / np.sqrt(f6[k - 1, i] * f6[k + 1, i])
-            vs_age = cell / np.sqrt(f6[k, i - 1] * f6[k, i + 1])
-            if abs(vs_met - 1.0) > MAX_DEV and abs(vs_age - 1.0) > MAX_DEV:
+            cell = f6[k, ..., i]
+            vs_met = cell / np.sqrt(f6[k - 1, ..., i] * f6[k + 1, ..., i])
+            vs_age = cell / np.sqrt(f6[k, ..., i - 1] * f6[k, ..., i + 1])
+            if np.any((np.abs(vs_met - 1.0) > MAX_DEV) & (np.abs(vs_age - 1.0) > MAX_DEV)):
                 flagged.append((float(lgmet[k]), float(ssp.ssp_lg_age_gyr[i])))
     return flagged
 
