@@ -43,7 +43,7 @@ The following keys of the `h2` sub-block set the temperature range and the scree
 | `t_eq` | 1000 K | OPR break temperature |
 | `t_high` | 2000 K | Upper temperature limit |
 | `geometry` | `screen` | Silicate geometry: `screen` or `mixed` |
-| `h2_rates` | `wan2018` | Collision rate set: `wan2018` or `flower_roueff1998` |
+| `rates` | `wan2018` | Collision rate set: `wan2018` or `flower_roueff1998` |
 
 ### Silicate Extinction
 

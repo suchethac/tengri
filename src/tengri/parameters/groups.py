@@ -5766,7 +5766,7 @@ def _translate_molecular(molecular_dict: dict, result: dict) -> None:
 
     - ``t_low``, ``t_eq``, ``t_high``: temperature limits [K]
     - ``geometry``: ``'screen'`` or ``'mixed'`` (silicate screen geometry)
-    - ``h2_rates``: ``'wan2018'`` or ``'flower_roueff1998'``
+    - ``rates``: ``'wan2018'`` or ``'flower_roueff1998'`` (H2-H2 collision rates)
 
     ``molecular={'h2': {'type': 'none'}}`` or omitting the group disables it.
     A flat ``molecular={'type': ...}`` raises with the sub-block form.
@@ -5824,13 +5824,13 @@ def _translate_molecular(molecular_dict: dict, result: dict) -> None:
             keyword="geometry",
             extra=f" Available: {', '.join(GEOMETRIES)}.",
         )
-    rates = h2_dict.get("h2_rates", H2_RATE_SETS[0])
+    rates = h2_dict.get("rates", H2_RATE_SETS[0])
     if rates not in H2_RATE_SETS:
         raise _unknown_name_error(
             "H2-H2 rate set",
             rates,
             H2_RATE_SETS,
-            keyword="h2_rates",
+            keyword="rates",
             extra=f" Available: {', '.join(H2_RATE_SETS)}.",
         )
     result["h2_t_low"] = h2_dict.get("t_low", 100.0)
@@ -6641,7 +6641,7 @@ _GROUP_STRUCTURAL_KEYS: dict[str, frozenset[str]] = {
     # Molecular gas emission (H2, CO, etc.) -- sub-blocks with their own 'type'.
     "molecular": frozenset({"type", "*", "all_params", "h2"}),
     "molecular.h2": frozenset(
-        {"type", "*", "all_params", "t_low", "t_eq", "t_high", "geometry", "h2_rates"}
+        {"type", "*", "all_params", "t_low", "t_eq", "t_high", "geometry", "rates"}
     ),
     "igm": frozenset({"type", "*", "all_params", "patchy", "dla"}),
     "igm.dla": frozenset({"type", "*", "all_params"}),
@@ -6927,7 +6927,7 @@ _STRUCTURAL_ROUNDTRIP: dict[str, tuple[_Structural, ...]] = {
         _Structural("t_eq", "h2_t_eq", 1000.0),
         _Structural("t_high", "h2_t_high", 2000.0),
         _Structural("geometry", "h2_geometry", "screen"),
-        _Structural("h2_rates", "h2_rates", "wan2018"),
+        _Structural("rates", "h2_rates", "wan2018"),
     ),
     "radio.sf": (
         _Structural("freefree", "radio_include_freefree", None),

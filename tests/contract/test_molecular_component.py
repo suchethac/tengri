@@ -159,7 +159,7 @@ class TestGrammar:
         ("block", "valid"),
         [
             ({"type": "bogus"}, ("powerlaw", "none")),
-            ({"type": "powerlaw", "h2_rates": "bogus"}, ("wan2018", "flower_roueff1998")),
+            ({"type": "powerlaw", "rates": "bogus"}, ("wan2018", "flower_roueff1998")),
             ({"type": "powerlaw", "geometry": "bogus"}, ("screen", "mixed")),
         ],
     )
@@ -189,7 +189,7 @@ class TestGrammar:
             "t_eq": 900.0,
             "t_high": 1800.0,
             "geometry": "mixed",
-            "h2_rates": "flower_roueff1998",
+            "rates": "flower_roueff1998",
             "tau_si": Uniform(0.0, 3.0),
         }
         spec = parse_groups(redshift=Fixed(Z), molecular={"h2": block})
@@ -331,7 +331,8 @@ class TestLineWidth:
         explicit = self._peak({"eline_sigma_kms": 100.0, "eline_delta_v_kms": 0.0})
         wide = self._peak({"eline_sigma_kms": 300.0})
         np.testing.assert_allclose(default, explicit, rtol=1e-12)
-        np.testing.assert_allclose(wide, default / 3.0, rtol=1e-2)
+        # Measured 4.6e-6: the 0.5 A grid resolves a 57 A sigma well.
+        np.testing.assert_allclose(wide, default / 3.0, rtol=1e-4)
 
 
 def _equilibrium_opr(temperature):
