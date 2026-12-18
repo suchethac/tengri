@@ -153,7 +153,7 @@ result = fitter.run("geovi_nuts", ...)    # geoVI optimization + NUTS posterior 
 result = fitter.run("mgvi_nuts", ...)     # MGVI optimization + NUTS posterior draws
 
 # --- Batch fitting ---
-results = fitter.fit_batch(galaxies)      # Default method: mcmc_nuts_fast
+results = fitter.fit_batch(galaxies)      # Default method: mcmc_nuts
 ```
 
 ### Architecture

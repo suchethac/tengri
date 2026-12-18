@@ -48,7 +48,7 @@ tengri provides five families of inference methods to explore this posterior:
 | **Variational (nonlinear)** | `vi` | `vi_nonlinear_fast` (no logging); `native_geovi`, `geovi`, `fast_geovi`, `native_evi`, `evi`, `nifty_geovi` removed | Non-Gaussian VI | Most problems |
 | **Hybrid** | `vi` → `.refine("mcmc_nuts")` | `geovi_nuts`, `mgvi_nuts` removed | VI optimization + MCMC samples | Best of both worlds |
 | **MCMC (high-D)** | `mcmc_raytrace` | `raytrace` removed | Exact posterior | Validation, high-D |
-| **MCMC (low-D)** | `mcmc_nuts` | `mcmc_nuts_fast` (photometry recipe); `nuts` removed | Exact posterior | Gold standard, D ≤ 30 |
+| **MCMC (low-D)** | `mcmc_nuts` | `mcmc_nuts` (photometry recipe); `nuts` removed | Exact posterior | Gold standard, D ≤ 30 |
 
 NIFTy is the computational library implementing geoVI; the `vi` method uses its fast path by default.
 
@@ -56,7 +56,7 @@ NIFTy is the computational library implementing geoVI; the `vi` method uses its 
 
 | Problem | D | Recommended | Fallback |
 |---------|--:|-------------|----------|
-| Photometry, parametric SFH (the default) | 7-12 | `mcmc_nuts_fast` (4 chains x 150 + 300, mass profiled, dense metric; 15-20 s on 8 cores) | `mcmc_nuts` |
+| Photometry, parametric SFH (the default) | 7-12 | `mcmc_nuts` (4 chains x 150 + 300, mass profiled, dense metric; 15-20 s on 8 cores) | `mcmc_nuts` |
 | Smooth SFH, few bands | ~7 | `vi` (15 iter) | `mcmc_raytrace` |
 | Stochastic SFH, photometry | ~137 | `vi` (15 iter) | `vi_linear` (20 iter) |
 | Stochastic SFH, spectrum | ~200 | `vi_linear` (20 iter) | `vi` (25 iter) |
@@ -75,7 +75,7 @@ from tengri import SEDModel, Parameters, Fitter
 model = SEDModel(spec, ssp)
 fitter = Fitter(model, data, noise)
 
-# Simple: the default is mcmc_nuts_fast -- four NUTS chains, 150 warmup steps,
+# Simple: the default is mcmc_nuts -- four NUTS chains, 150 warmup steps,
 # no separate burn-in, 300 draws, on the mass-profiled posterior with a dense
 # metric (bench/reports/2026-09-11_profile_mass_20s.md). Export
 # TENGRI_HOST_DEVICES=4 before importing tengri to pmap the chains.
@@ -86,7 +86,7 @@ result = fitter.run("vi", n_iterations=15)     # geoVI, the previous default
 result_map = fitter.run("map", n_steps=1500)
 result = fitter.run("vi", init_from=result_map)
 
-# Batch fitting (default method: mcmc_nuts_fast, one galaxy at a time)
+# Batch fitting (default method: mcmc_nuts, one galaxy at a time)
 results = fitter.fit_batch(galaxies)
 
 # Access results
@@ -634,7 +634,7 @@ off between diagnostic richness and raw speed.
 | `run_nifty_fast_vi` | `vi_nonlinear_fast` (nonlinear), `vi_linear_fast` (linear) | `fast_geovi`, `fast_mgvi`, `vi_nifty_fast`, `vi_nifty_fast_linear` |
 | `run_native_vi` | `native_vi_nonlinear`, `native_vi_linear` | `native_geovi`, `native_mgvi`, `native_evi` |
 | `run_map` | `map` | — |
-| `run_nuts` | `mcmc_nuts`, `mcmc_nuts_fast` | `nuts` |
+| `run_nuts` | `mcmc_nuts`, `mcmc_nuts` | `nuts` |
 | `run_raytrace` | `mcmc_raytrace` | `raytrace` |
 | `run_nss` | `nss` | `evidence` |
 
@@ -1821,7 +1821,7 @@ Additionally, at `Fitter.run()` (lines 467–483 of
 
 - the inference method is one of `PROFILE_MASS_BACKENDS` (backends that build their objective
   from the `Fitter`'s loss and thus can see the profiled marginal): `map`, `laplace`,
-  `mcmc`, `mcmc_nuts`, `mcmc_nuts_fast`, `mcmc_hmc`, `mcmc_dynamic_hmc`, `mcmc_ghmc`,
+  `mcmc`, `mcmc_nuts`, `mcmc_nuts`, `mcmc_hmc`, `mcmc_dynamic_hmc`, `mcmc_ghmc`,
   `mcmc_chees`, `mcmc_mclmc`, `mcmc_adjusted_mclmc`, `mcmc_barker`, `mcmc_mala`,
   `mcmc_hmc_lowrank`, `mcmc_smc`, `hmc_is`, `nss`, `mcmc_raytrace`, `mcmc_ess`,
   `pathfinder`, `vi_fullrank`, `vi_meanfield`. Under `profile_mass=True`, an unsupported

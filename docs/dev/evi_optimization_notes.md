@@ -196,7 +196,7 @@ posteriors.
 | Ray Tracing | `fitter.run("raytrace")` | Custom JAX | ~60s |
 | NUTS | `fitter.run("nuts")` | BlackJAX | ~120s |
 
-Batch fitting: `fitter.fit_batch(galaxies)` — default method is `mcmc_nuts_fast`; pass `method="native_geovi"` for geoVI.
+Batch fitting: `fitter.fit_batch(galaxies)` — default method is `mcmc_nuts`; pass `method="native_geovi"` for geoVI.
 
 ### Posterior Sampling Methods
 

@@ -14755,7 +14755,7 @@ class SEDModel(_ModelRuntime):
         noise : array, optional
             1-sigma uncertainties matching ``data``.
         method : str
-            Inference method. Default ``"mcmc_nuts_fast"`` (four NUTS chains).
+            Inference method. Default ``"mcmc_nuts"`` (four NUTS chains).
             Any canonical name accepted by ``Fitter.run()`` works here:
             ``"vi"``, ``"vi_linear"``, ``"mcmc"``, ``"mcmc_raytrace"``,
             ``"mcmc_nuts"``, ``"map"``, ``"laplace"``, ``"auto"``, etc.
