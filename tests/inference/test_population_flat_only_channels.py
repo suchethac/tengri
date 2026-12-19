@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Non-flat PopulationFitter methods refuse galaxies carrying channels they would drop (#3640).
 
-The VI, native-VI and ray-trace paths read only flux and noise. A galaxy with a
+The VI, native-VI, ray-trace and evi_nifty paths read only flux and noise. A galaxy with a
 presence mask, a data_mask flag, a redshift or an emission-line channel must be refused by
 name, pointing at the flat sampler seam, never fitted as if the channel were absent.
 """

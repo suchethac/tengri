@@ -49,8 +49,8 @@ METHOD_MAP = {
     "mcmc_raytrace": ("raytrace", None),
 }
 
-#: Nothing is dispatched by ``run`` outside the registry any more; the
-#: unreachable ``evi_nifty`` runner was removed.
+#: Nothing outside the registry is reachable: ``run`` refuses ``evi_nifty`` in
+#: ``resolve_method`` before its branch (#4058), so it is not advertised.
 EXTRA_DISPATCHABLE = set()
 
 
@@ -124,8 +124,8 @@ def test_the_two_regressing_names_are_gone_and_the_two_omissions_are_back() -> N
 
 
 def test_evi_nifty_is_unknown_and_raises() -> None:
-    """``evi_nifty`` raised "Unknown method" since 2026-04, and its unreachable
-    runner is deleted, so the name must still be refused."""
+    """``evi_nifty`` is refused by ``resolve_method`` before dispatch (#4058), so the
+    method list must not advertise it."""
     fitter = object.__new__(PopulationFitter)
     with pytest.raises(ParameterError):
         fitter.run(method="evi_nifty")
