@@ -183,7 +183,11 @@ def below_library_index(wavelength, torus_block: str) -> BelowLibraryIndex | Non
         # eagerly, ``wabs_cross_section``'s branches dispatched ~25 XLA compiles per
         # build, each below the persistent cache's floor.
         energy = HC_KEV_ANGSTROM / np.asarray(wavelength, dtype=np.float64)[idx]
-        sigma[idx] = np.asarray(jax.jit(wabs_cross_section)(jnp.asarray(energy)))
+        # ensure_compile_time_eval: when predict() re-enters the chain under the
+        # catalog's vmap, jit would return a tracer here (#U5); the table is concrete.
+        with jax.ensure_compile_time_eval():
+            sigma_idx = jax.jit(wabs_cross_section)(jnp.asarray(energy))
+        sigma[idx] = np.asarray(sigma_idx)
     return BelowLibraryIndex(below=below, sigma=sigma, n_wave=n_wave)
 
 
