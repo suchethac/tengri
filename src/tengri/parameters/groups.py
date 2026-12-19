@@ -314,6 +314,13 @@ def _eline_group_free_prior(param_name: str) -> Distribution | None:
     return None
 
 
+def _torus_has_opening_angle(structural_params) -> bool:
+    """Whether the build's selected torus takes ``agn_oa_deg`` (its table entry exists)."""
+    from tengri.parameters.opening_angle import OPENING_ANGLE
+
+    return getattr(structural_params, "agn_torus_block", "none") in OPENING_ANGLE
+
+
 def _default_fixed_value(param_name: str, registry_default: Distribution) -> float:
     """Pick the fixed value used when wildcard-Fixed(DEFAULT) collapses a free param.
 
@@ -1598,7 +1605,14 @@ def parse_groups(**kwargs) -> Parameters:
         # via its registry-default branch, so applying it here pins them fixed
         # unless explicitly/wildcard-freed. (Non-AGN params keep Fixed scalar
         # registry defaults, so the original ``group_dict`` guard is correct.)
-        if group_dict or group == "_toplevel" or is_agn:
+        if param_name == "agn_oa_deg" and not _torus_has_opening_angle(structural_params):
+            # Only a torus with an opening angle carries agn_oa_deg; the default and
+            # wildcard fill of the others is dropped, an explicit value is refused.
+            if tag.startswith("user_"):
+                from tengri.parameters.opening_angle import no_opening_angle_message
+
+                raise ValueError(no_opening_angle_message(structural_params.agn_torus_block))
+        elif group_dict or group == "_toplevel" or is_agn:
             resolved_kwargs[param_name] = final_dist
             provenance[param_name] = tag
 
@@ -6981,9 +6995,21 @@ def _short_names_for_registered_type(type_name: str | None) -> set[str]:
         out.add(f"{prefix}{short}")
     # A retired viewing-angle spelling is never accepted, even when a registered class
     # declares it (the standalone torus's own cos_inc): it must reach the retired check.
-    return out - _RETIRED_VIEWING_ANGLE_SPELLINGS
+    return out - _RETIRED_VIEWING_ANGLE_SPELLINGS - _RETIRED_OPENING_SPELLINGS
 
 
+_RETIRED_OPENING_SPELLINGS: frozenset[str] = frozenset(
+    {
+        "agn_oa_skirtor",
+        "oa_skirtor",
+        "agn_oa_nenkova",
+        "oa_nenkova",
+        "agn_fritz_oa",
+        "fritz_oa",
+        "agn_theta_torus",
+        "theta_torus",
+    }
+)
 _RETIRED_VIEWING_ANGLE_SPELLINGS: frozenset[str] = frozenset(
     {"cos_inc", "agn_cos_inc", "agn_incl_skirtor", "incl_skirtor", "agn_fritz_psy", "fritz_psy"}
 )
@@ -8110,6 +8136,32 @@ _AGN_INC_RETIRED_CONVERSION: dict[str, str] = {
 }
 
 
+def _agn_oa_retired_error(group: str, key: str) -> ParameterError:
+    """The one message every retired opening-angle spelling gets, wherever written.
+
+    Parameters
+    ----------
+    group : str
+        The group the key was found in (``'agn'``, ``'agn.torus'``, ...).
+    key : str
+        The spelling the caller wrote.
+
+    Returns
+    -------
+    ParameterError
+        Naming ``agn_oa_deg``, the short key ``oa_deg`` to write, and the conversion.
+    """
+    from tengri.parameters.opening_angle import RETIRED_OPENING_ANGLE
+
+    return ParameterError(
+        f"{key!r} (found in group {group!r}) is retired: the torus opening angle is "
+        f"'agn_oa_deg' (degrees from the equatorial plane, the SKIRTOR/CIGALE oa), one name "
+        f"for every torus with its own default. Write it as 'oa_deg' in the agn or torus "
+        f"group, with {RETIRED_OPENING_ANGLE[key]}:\n"
+        "  agn={'type': 'composable', ..., 'torus': {'type': 'skirtor', 'oa_deg': Fixed(40.0)}}"
+    )
+
+
 def _agn_inc_retired_error(group: str, key: str) -> ParameterError:
     """The one message every retired viewing-angle spelling gets, wherever written.
 
@@ -8308,6 +8360,8 @@ def _check_dict_keys(
             key == "psy" and str(group).endswith("torus")
         ):
             raise _agn_inc_retired_error(group, str(key))
+        if key in _RETIRED_OPENING_SPELLINGS:
+            raise _agn_oa_retired_error(group, str(key))
         # #2436 (owner ruling): the retired absolute neb_fdust is intercepted
         # before the generic resolver reaches it -- it was always written
         # under the 'neb' group, so no cross-group form is needed here.

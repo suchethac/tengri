@@ -713,7 +713,7 @@ def unified_agn() -> dict:
     SKIRTOR simple torus, and narrow + broad line region photoionization grids
     from the Cloudy+AGNfitter framework. The runner applies the Type-1/2
     visibility mask to the anisotropic central engine (disc + BLR), driven by
-    ``agn_cos_inc`` / ``agn_theta_torus``, while the isotropic NLR stays
+    ``agn_inc_deg`` / ``agn_oa_deg``, while the isotropic NLR stays
     unmasked.
 
     **SSP requirement:** bare-stellar (Cue nebular backend; see

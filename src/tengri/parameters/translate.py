@@ -699,6 +699,19 @@ _RETIRED_PARAM_HINTS: dict[str, str] = {
     )
 }
 
+#: The retired opening-angle spellings (one public ``agn_oa_deg``, per-torus default).
+from tengri.parameters.opening_angle import RETIRED_OPENING_ANGLE as _RETIRED_OA
+
+_RETIRED_PARAM_HINTS.update(
+    {
+        name: (
+            f"retired: the torus opening angle is 'agn_oa_deg' (degrees from the equatorial "
+            f"plane), one name for every torus with its own default; {conversion}."
+        )
+        for name, conversion in _RETIRED_OA.items()
+    }
+)
+
 
 def _unknown_param_msg(unrecognized, param_map):
     """Build the ``UnknownParameterError`` message with did-you-mean hints."""

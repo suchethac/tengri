@@ -18,6 +18,7 @@ from tengri.components.agn.polar_dust import (
     polar_dust_extinction,
     resolve_polar_opening_angle,
 )
+from tengri.parameters.opening_angle import OPENING_ANGLE
 from tengri.protocols.component import declared_default
 
 #: Declared defaults for the polar-dust re-emission knobs (ADR-0011:
@@ -27,7 +28,7 @@ _DEFAULT_AGN_POLAR_BETA = declared_default(_AGN_PARAMS, "agn_polar_beta")
 _DEFAULT_AGN_POLAR_OA = declared_default(_AGN_PARAMS, "agn_polar_oa")
 #: The torus angle a stand-alone call follows when ``agn_polar_oa`` is the
 #: "follow the torus" sentinel and no torus block resolved it first.
-_DEFAULT_AGN_OA_SKIRTOR = declared_default(_AGN_PARAMS, "agn_oa_skirtor")
+_DEFAULT_AGN_OA_SKIRTOR = OPENING_ANGLE["skirtor"].default
 
 __all__ = [
     "polar_dust_attenuation_block",

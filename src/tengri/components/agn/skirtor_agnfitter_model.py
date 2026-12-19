@@ -45,6 +45,7 @@ from tengri.components.agn._torus_inclination import (
 )
 from tengri.components.agn.skirtor_agnfitter import create_skirtor_agnfitter_from_grid
 from tengri.components.sed_model_component import SEDModelComponent
+from tengri.parameters.opening_angle import OPENING_ANGLE
 from tengri.parameters.priors import Uniform
 from tengri.protocols.component import SEDComponentConfig, SEDComponentState, declared_prior
 
@@ -57,7 +58,7 @@ __all__ = ["SKIRTORAgnfitterTorus"]
 #: way ``CAT3DTorus``/``Silva04Torus`` did before Task 1 -- these three were
 #: numerically equal to the canonical declaration but were still an
 #: unprotected literal restatement (Task 1 fix round 1, finding 1).
-_OA_SKIRTOR_PRIOR = declared_prior(_AGN_PARAMS, "agn_oa_skirtor")
+_OA_SKIRTOR_PRIOR = OPENING_ANGLE["skirtor"]  # the SKIRTOR library range 10-80 deg
 _COS_INC_PRIOR = cos_inc_prior(_AGN_PARAMS)
 _TV_SKIRTOR_PRIOR = declared_prior(_AGN_PARAMS, "agn_tv_skirtor")
 #: ``log_lbol``/``torus_frac`` restated stale literals (default 11.0 vs the

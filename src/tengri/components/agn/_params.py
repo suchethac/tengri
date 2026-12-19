@@ -45,6 +45,7 @@ from __future__ import annotations
 
 import math
 
+from tengri.parameters.opening_angle import HIDDEN_MASK_THETA_DEFAULT, OPENING_ANGLE
 from tengri.parameters.priors import Fixed, IsotropicInclination, Uniform
 from tengri.protocols.component import ParamDeclaration, declared_default, declared_prior
 
@@ -215,11 +216,15 @@ PARAMS: tuple[ParamDeclaration, ...] = (
     # degrees. The prior declared [20, 60] here for a long time; no vendored
     # SKIRTOR grid ever did (second audit, Task 1 addendum).
     ParamDeclaration(
-        "agn_oa_skirtor",
-        Uniform(10.0, 80.0, default=40.0),
-        "SKIRTOR torus half-opening angle [degrees] (10-80)",
-        lambda lo, hi: lo > 0,
-        "must be > 0",
+        "agn_oa_deg",
+        # Half-opening angle of the torus from the equatorial plane [deg] (SKIRTOR/CIGALE oa).
+        # One public name for every torus; its default is per block (the table in
+        # _opening_angle.py), so the declared default here is the SKIRTOR value.
+        Uniform(0.0, 90.0, default=40.0),
+        "Torus half-opening angle [deg] from the equatorial plane; one name for every torus, "
+        "default per torus (SKIRTOR 40, NK08 40, Fritz 30, gray Type-1/2 30)",
+        lambda lo, hi: lo >= 0 and hi <= 90,
+        "must be in [0, 90] deg",
         units="deg",
     ),
     ParamDeclaration(
@@ -295,15 +300,6 @@ PARAMS: tuple[ParamDeclaration, ...] = (
     # optical-depth axes need their own declarations here. Defaults match
     # nenkova_agnfitter_2p_torus_block / nenkova_agnfitter_3p_torus_block.
     ParamDeclaration(
-        "agn_oa_nenkova",
-        Uniform(15.0, 70.0, default=40.0),
-        "NK0_mean_2p/3p (AGNfitter-rX) CLUMPY torus half-opening angle [degrees] "
-        "(grid 15-70; default = grid node 40.0)",
-        lambda lo, hi: lo >= 15.0 and hi <= 70.0,
-        "must be within the NK0_mean_2p/3p grid extent [15, 70]",
-        units="deg",
-    ),
-    ParamDeclaration(
         "agn_tv_nenkova",
         Uniform(10.0, 300.0, default=60.0),
         "NK0_mean_3p (AGNfitter-rX) CLUMPY torus equatorial optical depth "
@@ -330,19 +326,6 @@ PARAMS: tuple[ParamDeclaration, ...] = (
         "(grid 0.15 to 0.75, AGNfitter rows 0-209 set; default = grid node 0.45)",
         lambda lo, hi: lo >= 0.15 and hi <= 0.75,
         "must be within the CAT3D-Wind low-fwd grid extent [0.15, 0.75]",
-    ),
-    ParamDeclaration(
-        "agn_theta_torus",
-        # Torus half-opening angle. Sets the Type-1/2 critical inclination
-        # inc_crit = 90 - theta_torus for the composable gray visibility mask
-        # (matches the monolithic unified_nlr_blr geometry). Default 30 deg with
-        # the default cos_inc (i=30) gives inc_crit=60 > i -> mask ~ 1, so
-        # default-inclination models are unchanged.
-        Uniform(0.0, 90.0, default=30.0),
-        "AGN torus half-opening angle [deg]; sets the Type-1/2 critical inclination",
-        lambda lo, hi: lo >= 0 and hi <= 90,
-        "must be in [0, 90]",
-        units="deg",
     ),
     # Fritz et al. (2006) smooth-dust torus (CIGALE ``fritz2006``). Defaults
     # match the fritz_torus_block; allowed values are the SimpleDatabase grid
@@ -387,18 +370,6 @@ PARAMS: tuple[ParamDeclaration, ...] = (
         "must be >= 0",
         # gamma_axis: 4 nodes, [0, 6].
         free_prior=Uniform(0.0, 6.0, "Fritz2006 polar density gradient", default=4.0),
-    ),
-    ParamDeclaration(
-        "agn_fritz_oa",
-        Fixed(60.0),
-        "Fritz2006 half-angle of the dust-free polar cone [degrees] (grid: 20, 40, 60; "
-        "full torus opening angle = 180 - 2 x half; type 1 when inclination < half)",
-        lambda lo, hi: lo >= 20.0 and hi <= 60.0,
-        "must be within the Fritz2006 grid extent [20, 60] (half-angles 20, 40, 60)",
-        units="deg",
-        # opening_angle_axis: 3 nodes, [20, 60]. Note the default sits on the
-        # grid's upper edge, so this range opens the parameter downward only.
-        free_prior=Uniform(20.0, 60.0, "Fritz2006 half-opening angle", units="deg", default=60.0),
     ),
     # BH spin + two-temperature torus (kubota_done_full, multicolor_agn)
     ParamDeclaration(
@@ -1022,11 +993,11 @@ def cos_inc_prior(params=None):
 
 #: Default torus half-opening angle [deg] for the generic Type-1/2 mask, read off
 #: the declaration rather than repeated in the AGN blocks (ADR-0011).
-DEFAULT_AGN_THETA_TORUS = declared_default(PARAMS, "agn_theta_torus")
+DEFAULT_AGN_THETA_TORUS = HIDDEN_MASK_THETA_DEFAULT
 
 #: Default SKIRTOR and AGNfitter-CLUMPY torus half-opening angles [deg].
-DEFAULT_AGN_OA_SKIRTOR = declared_default(PARAMS, "agn_oa_skirtor")
-DEFAULT_AGN_OA_NENKOVA = declared_default(PARAMS, "agn_oa_nenkova")
+DEFAULT_AGN_OA_SKIRTOR = OPENING_ANGLE["skirtor"].default
+DEFAULT_AGN_OA_NENKOVA = OPENING_ANGLE["nenkova_agnfitter_2p"].default
 
 #: Default SKIRTOR 9.7 um optical depth.
 DEFAULT_AGN_TAU_SKIRTOR = declared_default(PARAMS, "agn_tau_skirtor")
@@ -1067,7 +1038,7 @@ DEFAULT_AGN_EBV_DISC = declared_default(PARAMS, "agn_ebv_disc")
 DEFAULT_AGN_FE2_STRENGTH = declared_default(PARAMS, "agn_fe2_strength")
 DEFAULT_AGN_FRITZ_BETA = declared_default(PARAMS, "agn_fritz_beta")
 DEFAULT_AGN_FRITZ_GAMMA = declared_default(PARAMS, "agn_fritz_gamma")
-DEFAULT_AGN_FRITZ_OA = declared_default(PARAMS, "agn_fritz_oa")
+DEFAULT_AGN_FRITZ_OA = OPENING_ANGLE["fritz"].to_internal(OPENING_ANGLE["fritz"].default)
 DEFAULT_AGN_FRITZ_R_RATIO = declared_default(PARAMS, "agn_fritz_r_ratio")
 DEFAULT_AGN_FRITZ_TAU = declared_default(PARAMS, "agn_fritz_tau")
 DEFAULT_AGN_FWD_CAT3D = declared_default(PARAMS, "agn_fwd_cat3d")

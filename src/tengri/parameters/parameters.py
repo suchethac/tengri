@@ -212,6 +212,19 @@ _CUE_LYC_SUPPORTED: str = (
 )
 
 
+def _torus_default(name, registry_default, torus):
+    """The registry distribution of ``name``, narrowed to the selected torus's own range.
+
+    ``agn_oa_deg`` is one public name with a per-torus library range and default (the table
+    in ``parameters/opening_angle.py``); every other name is returned unchanged.
+    """
+    from tengri.parameters.opening_angle import PUBLIC_OPENING_ANGLE, opening_prior
+
+    if name != PUBLIC_OPENING_ANGLE or not isinstance(torus, str):
+        return registry_default
+    return opening_prior(torus, registry_default)
+
+
 class Parameters:
     """Parameter specification defining all model parameters and their priors.
 
@@ -462,7 +475,7 @@ class Parameters:
     agn_tau_skirtor            Fixed(7.0)        SKIRTOR 9.7 um optical depth
     agn_p_skirtor              Fixed(1.0)        SKIRTOR radial density gradient
     agn_q_skirtor              Fixed(1.0)        SKIRTOR polar density gradient
-    agn_oa_skirtor             Fixed(40)         SKIRTOR opening angle (degrees)
+    agn_oa_deg                 Uniform(0, 90)    Torus half-opening angle [deg] (per-torus default)
     agn_inc_deg                Fixed(30.0)       Viewing angle [deg] (0=face-on, 90=edge-on)
     ========================== ================= =======================================
 
@@ -934,8 +947,14 @@ class Parameters:
                 self._distributions[name] = resolve_shorthand(resolved_kwargs[name])
                 user_names.add(name)
             else:
-                self._distributions[name] = self._defaults[name]
+                self._distributions[name] = _torus_default(
+                    name, self._defaults[name], self.agn_torus_block
+                )
         self._user_provided = frozenset(user_names)
+        if "agn_oa_deg" in user_names:
+            from tengri.parameters.opening_angle import check_opening_prior
+
+            check_opening_prior(self.agn_torus_block, self._distributions["agn_oa_deg"])
         # Timescale bounds are checked once, here, on the declared bounds (#2162).
         check_timescales(self._distributions)
 

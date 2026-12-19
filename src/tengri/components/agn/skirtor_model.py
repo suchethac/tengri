@@ -44,6 +44,7 @@ from tengri.components.agn.disc_cigale import (
     skirtor_disk_limits,
 )
 from tengri.components.sed_model_component import SEDModelComponent
+from tengri.parameters.opening_angle import OPENING_ANGLE
 from tengri.parameters.priors import Uniform
 from tengri.protocols.component import SEDComponentConfig, SEDComponentState, declared_prior
 from tengri.utils.physics_constants import C_AA
@@ -66,7 +67,7 @@ __all__ = ["SKIRTORTorus"]
 #: ten of the twelve -- so ALL twelve are now derived, with none left as a
 #: literal a future reviewer would have to notice by hand.
 _LOG_LBOL_PRIOR = declared_prior(_AGN_PARAMS, "agn_log_lbol")
-_OA_SKIRTOR_PRIOR = declared_prior(_AGN_PARAMS, "agn_oa_skirtor")
+_OA_SKIRTOR_PRIOR = OPENING_ANGLE["skirtor"]  # the SKIRTOR library range 10-80 deg
 _TAU_SKIRTOR_PRIOR = declared_prior(_AGN_PARAMS, "agn_tau_skirtor")
 _P_SKIRTOR_PRIOR = declared_prior(_AGN_PARAMS, "agn_p_skirtor")
 _Q_SKIRTOR_PRIOR = declared_prior(_AGN_PARAMS, "agn_q_skirtor")

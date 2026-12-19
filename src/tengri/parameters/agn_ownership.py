@@ -52,6 +52,7 @@ _AGN_PARTITION = {
     "agn_lum_ratio": "agn",
     "agn_log_lbol": "agn",
     "agn_inc_deg": "agn",
+    "agn_oa_deg": "agn.torus",
     # Disc physics (Task 16, item 1 addendum -- Task 5 review): these eleven
     # names were misclassified "agn" (shared) even though every one is read
     # ONLY by disc block functions (adaf/disc_precompute/disc.py, kd18_*,
@@ -90,7 +91,6 @@ _AGN_PARTITION = {
     "agn_tau_skirtor": "agn.torus",
     "agn_p_skirtor": "agn.torus",
     "agn_q_skirtor": "agn.torus",
-    "agn_oa_skirtor": "agn.torus",
     "agn_radius_ratio": "agn.torus",
     # SKIRTOR_mean_3p (AGNfitter-rX averaged) torus; its sightline is the
     # shared agn_cos_inc (#3085)
@@ -104,7 +104,6 @@ _AGN_PARTITION = {
     "agn_fwd_cat3d_lowfwd": "agn.torus",
     # NK0_mean_2p / NK0_mean_3p (AGNfitter-rX) torus axes not shared with the
     # NK0_mean_1p / SKIRTOR_mean_3p declarations above
-    "agn_oa_nenkova": "agn.torus",
     "agn_tv_nenkova": "agn.torus",
     # Silva+04 obscured-torus column density
     "agn_log_nh_silva": "agn.torus",
@@ -114,7 +113,6 @@ _AGN_PARTITION = {
     "agn_fritz_tau": "agn.torus",
     "agn_fritz_beta": "agn.torus",
     "agn_fritz_gamma": "agn.torus",
-    "agn_fritz_oa": "agn.torus",
     # Narrow-line region
     "agn_nlr_cf": "agn.nlr",
     # R50 (#2214): "agn_alpha_ion" sat here, a second name for the Feltre NLR
@@ -200,7 +198,6 @@ _AGN_PARTITION = {
     # Torus. agn_theta_torus is the gray Type-1/2 visibility mask's opening
     # angle, read at the runner's torus stage for every physical-decomposition
     # torus; agn_delta backs SKIRTORTorus's own ``delta`` class attribute.
-    "agn_theta_torus": "agn.torus",
     "agn_delta": "agn.torus",
     # Narrow-line region: the analytic block's efficiency plus the six
     # photoionization-grid axes, all read in blocks/nlr.py.

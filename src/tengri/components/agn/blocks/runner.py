@@ -137,6 +137,7 @@ from tengri.components.agn.skirtor import (
     skirtor_disc_dust_wave,
 )
 from tengri.config.exceptions import AdvisoryWarning
+from tengri.parameters.opening_angle import internal_opening
 from tengri.utils.grid_interp import loglog_integral, resample_template
 from tengri.utils.scale import (
     log10_add,
@@ -861,6 +862,8 @@ agn_torus_block, agn_attenuation_block : str
     # One inclination for every block (#2605): a retired SKIRTOR-AGNfitter angle becomes
     # agn_cos_inc here, before the disc mask and the torus read it (#3085).
     params = resolve_retired_incl_skirtor(params, caller="compose_l_nu()")
+    # The one public opening angle becomes the selected torus's own internal name (per block).
+    params = internal_opening(params, agn_torus_block)
     if strict_keys:
         refuse_unread_keys(_selectors, params)
     # The model's own parameters, before the runner adds its internal hand-offs; the ledger
@@ -1837,7 +1840,9 @@ agn_torus_block, agn_attenuation_block : str
                 )
     elif agn_torus_block not in _SELF_CONTAINED_TORI:
         # The generic tori read the same Type-1/2 weight, one width in cos i, as the dusty-
-        # screen tori and the polar mask: Type 1 iff i < 90 - agn_theta_torus.
+        # screen tori and the polar mask: Type 1 iff i < 90 - agn_theta_torus. For
+        # skirtor_agnfitter{,_1p,_2p} and nenkova_agnfitter_{2p,3p} this angle stays an
+        # internal mask default (HIDDEN_MASK_THETA_DEFAULT) that no public name reaches.
         _lines_mask = type1_weight(
             params.get("agn_cos_inc", DEFAULT_AGN_COS_INC),
             params.get("agn_theta_torus", DEFAULT_AGN_THETA_TORUS),

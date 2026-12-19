@@ -1,0 +1,220 @@
+# SPDX-License-Identifier: BSD-3-Clause
+"""The one public opening angle ``agn_oa_deg`` and the internal name each torus reads.
+
+``agn_oa_deg`` is the half-opening angle of the torus from the equatorial plane [deg]
+(the SKIRTOR / CIGALE ``oa`` convention). Each torus block keeps its own internal name
+(``agn_oa_skirtor``, ``agn_oa_nenkova``, ``agn_fritz_oa``, ``agn_theta_torus``), so the
+kernels and libraries are unchanged. :data:`OPENING_ANGLE` is the one table that says,
+per torus, which internal name it is, how the public angle converts to it, the torus's
+own default and the library range. The runner, the default fill of the spec and the
+retired-spelling errors all read it.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import NamedTuple
+
+#: The public opening-angle parameter (owner ruling 2026-12-19, option (c)).
+PUBLIC_OPENING_ANGLE = "agn_oa_deg"
+
+#: The generic gray Type-1/2 mask default [deg] for tori that read no opening axis of
+#: their own. Used as the internal mask angle of the SKIRTOR-AGNfitter and NK08 tori too
+#: (``agn_theta_torus``), which keep it hidden: no public spelling sets it.
+HIDDEN_MASK_THETA_DEFAULT = 30.0
+
+
+def _identity(oa):
+    """The internal angle equals the public half-opening angle."""
+    return oa
+
+
+def _fritz_polar_half_angle(oa):
+    """Fritz tabulates the half-angle from the pole: ``theta_c = 90 - oa``."""
+    return 90.0 - oa
+
+
+class OpeningAngle(NamedTuple):
+    """How one torus block reads the public opening angle.
+
+    Attributes
+    ----------
+    internal : str
+        The internal parameter the torus block reads.
+    to_internal : callable
+        ``oa_deg -> internal value``; traced values stay traced.
+    default : float
+        The torus block's own default, so the default build equals main's [deg].
+    lo, hi : float
+        The library range of the public angle [deg].
+    """
+
+    internal: str
+    to_internal: Callable
+    default: float
+    lo: float
+    hi: float
+
+
+_SKIRTOR_OA = OpeningAngle("agn_oa_skirtor", _identity, 40.0, 10.0, 80.0)
+_NENKOVA_OA = OpeningAngle("agn_oa_nenkova", _identity, 40.0, 15.0, 70.0)
+_GRAY_OA = OpeningAngle("agn_theta_torus", _identity, 30.0, 0.0, 90.0)
+
+#: Torus block -> how it reads ``agn_oa_deg``. A torus absent here has no opening axis.
+OPENING_ANGLE: dict[str, OpeningAngle] = {
+    "skirtor": _SKIRTOR_OA,
+    "skirtor_agnfitter": _SKIRTOR_OA,
+    "skirtor_agnfitter_2p": _SKIRTOR_OA,
+    "nenkova_agnfitter_2p": _NENKOVA_OA,
+    "nenkova_agnfitter_3p": _NENKOVA_OA,
+    "fritz": OpeningAngle("agn_fritz_oa", _fritz_polar_half_angle, 30.0, 30.0, 70.0),
+    "cat3d_wind": _GRAY_OA,
+    "cat3d_wind_lowfwd": _GRAY_OA,
+    "simple": _GRAY_OA,
+    "two_temperature": _GRAY_OA,
+}
+
+#: Retired public spellings -> the conversion the error names. Retired in every group.
+RETIRED_OPENING_ANGLE: dict[str, str] = {
+    "agn_oa_skirtor": "agn_oa_deg = agn_oa_skirtor (the same degrees; SKIRTOR family)",
+    "oa_skirtor": "agn_oa_deg = oa_skirtor (the same degrees; SKIRTOR family)",
+    "agn_oa_nenkova": "agn_oa_deg = agn_oa_nenkova (the same degrees; NK08 AGNfitter tori)",
+    "oa_nenkova": "agn_oa_deg = oa_nenkova (the same degrees; NK08 AGNfitter tori)",
+    "agn_fritz_oa": "agn_oa_deg = 90 - agn_fritz_oa (Fritz tabulates from the pole)",
+    "fritz_oa": "agn_oa_deg = 90 - fritz_oa (Fritz tabulates from the pole)",
+    "agn_theta_torus": "agn_oa_deg = agn_theta_torus (the same degrees; gray Type-1/2 tori)",
+    "theta_torus": "agn_oa_deg = theta_torus (the same degrees; gray Type-1/2 tori)",
+}
+
+
+def opening_default(torus: str | None) -> float | None:
+    """The torus's own default ``agn_oa_deg`` [deg], or None when it has no opening axis.
+
+    Parameters
+    ----------
+    torus : str or None
+        The selected torus block.
+
+    Returns
+    -------
+    float or None
+        The per-block default; None for a torus without an opening axis.
+    """
+    spec = OPENING_ANGLE.get(torus)
+    return None if spec is None else spec.default
+
+
+def internal_opening(params: dict, torus: str | None) -> dict:
+    """``params`` with the selected torus's internal opening name set from ``agn_oa_deg``.
+
+    A missing ``agn_oa_deg`` takes the torus's own default, so a kernel called without
+    the public key reads the same value as the default build. Returns a new dict.
+
+    Parameters
+    ----------
+    params : dict
+        Parameters keyed by public name.
+    torus : str or None
+        The selected torus block.
+
+    Returns
+    -------
+    dict
+        ``params`` plus the torus's internal opening name; unchanged for a torus with
+        no opening axis.
+    """
+    spec = OPENING_ANGLE.get(torus)
+    if spec is None:
+        # The build pins agn_oa_deg for a torus without an axis (opening_prior), and an
+        # explicit value for one is refused at build (Parameters), so nothing to convert.
+        return params
+    if PUBLIC_OPENING_ANGLE not in params and spec.internal in params:
+        # A caller below the seam that already holds the internal value keeps it.
+        return params
+    oa = params.get(PUBLIC_OPENING_ANGLE, spec.default)
+    return {**params, spec.internal: spec.to_internal(oa)}
+
+
+def tori_with_opening_angle() -> tuple[str, ...]:
+    """The torus blocks that take ``agn_oa_deg``, sorted by name.
+
+    Returns
+    -------
+    tuple of str
+        The keys of :data:`OPENING_ANGLE`.
+    """
+    return tuple(sorted(OPENING_ANGLE))
+
+
+def no_opening_angle_message(torus) -> str:
+    """The error text for ``agn_oa_deg`` given to a torus without an opening angle."""
+    return (
+        f"'agn_oa_deg' (the torus opening angle) is not defined for torus {torus!r}: that "
+        f"torus has no opening angle. Tori that take one: "
+        f"{', '.join(tori_with_opening_angle())}. Remove 'oa_deg' from this torus."
+    )
+
+
+def opening_prior(torus, registry_default):
+    """The effective ``agn_oa_deg`` distribution of a torus that has an opening angle.
+
+    The declared registry prior (``Uniform(0, 90)``) is narrowed to the torus's library
+    range and given its own default, so a free fit samples the library range.
+
+    Parameters
+    ----------
+    torus : str
+        The selected torus block.
+    registry_default : Distribution
+        The declared ``agn_oa_deg`` distribution.
+
+    Returns
+    -------
+    Distribution
+        ``Uniform(lo, hi, default=...)`` from the table, or ``Fixed`` at the declared default
+        when the torus has no opening angle.
+    """
+    from tengri.parameters.priors import Fixed, Uniform
+
+    spec = OPENING_ANGLE.get(torus)
+    if spec is None:
+        # Inert for this torus: pinned, so no free fit or wildcard sees it.
+        return Fixed(float(registry_default.default))
+    return Uniform(
+        spec.lo,
+        spec.hi,
+        registry_default.description,
+        units=registry_default.units,
+        default=spec.default,
+    )
+
+
+def check_opening_prior(torus, dist) -> None:
+    """Refuse a user ``agn_oa_deg`` that the selected torus cannot take.
+
+    Parameters
+    ----------
+    torus : str
+        The selected torus block.
+    dist : Distribution
+        The distribution the user gave for ``agn_oa_deg`` (a value or a prior).
+
+    Raises
+    ------
+    ValueError
+        If the torus has no opening angle, or a value or the support of a prior lies outside
+        the torus's library range.
+    """
+    spec = OPENING_ANGLE.get(torus)
+    if spec is None:
+        raise ValueError(no_opening_angle_message(torus))
+    if dist.is_fixed:
+        lo = hi = float(dist.value)
+    else:
+        lo, hi = (float(b) for b in dist.bounds)
+    if lo < spec.lo or hi > spec.hi:
+        what = "Fixed value" if dist.is_fixed else "prior support"
+        raise ValueError(
+            f"'agn_oa_deg' {what} [{lo:g}, {hi:g}] deg lies outside the library range "
+            f"[{spec.lo:g}, {spec.hi:g}] deg of torus {torus!r}."
+        )

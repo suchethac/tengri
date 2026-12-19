@@ -169,6 +169,13 @@ def main() -> int:
     """
     tree = _parse_params_module()
     declared = _extract_declared_bounds(tree)
+    # The internal opening-angle names are no longer declared in PARAMS: their library bounds
+    # come from the one table, in the internal coordinate (Fritz: 90 - oa).
+    from tengri.parameters.opening_angle import OPENING_ANGLE
+
+    for spec in OPENING_ANGLE.values():
+        ends = sorted((spec.to_internal(spec.lo), spec.to_internal(spec.hi)))
+        declared.setdefault(spec.internal, (float(ends[0]), float(ends[1])))
     sources = _extract_grid_extent_sources(tree)
 
     rows: list[tuple[str, str, str, str, str]] = []

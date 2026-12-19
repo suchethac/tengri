@@ -46,6 +46,7 @@ rationale -- also stale (measured, this checkout).
 from __future__ import annotations
 
 from tengri.components.agn._params import PARAMS
+from tengri.parameters.opening_angle import OPENING_ANGLE, PUBLIC_OPENING_ANGLE
 
 #: All declared AGN parameter names (the full superset).
 ALL_AGN_PARAMS: frozenset[str] = frozenset(pd.name for pd in PARAMS)
@@ -494,6 +495,15 @@ __all__ = [
     "agn_active_param_set",
     "monolithic_agn_declared_params",
 ]
+
+
+# The one public opening angle is what a torus with an opening axis consumes (its internal
+# name is written by the runner from it, _opening_angle.py). Added to the block sets here so a
+# group-level FREE frees it for those tori only.
+for _torus in list(OPENING_ANGLE):
+    _key = ("torus", _torus)
+    if _key in AGN_BLOCK_CONSUMES:
+        AGN_BLOCK_CONSUMES[_key] = AGN_BLOCK_CONSUMES[_key] | {PUBLIC_OPENING_ANGLE}
 
 
 def agn_active_param_set(structural_kwargs: dict) -> frozenset[str]:

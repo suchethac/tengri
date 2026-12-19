@@ -74,7 +74,8 @@ agn_fixed = {
     "log_lbol": 12.0,
     "lum_ratio": 1.0,
     "disc": {"type": "multicolor", "log_mbh": tengri.FREE},
-    "torus": {"type": "nenkova", "tau": tengri.FREE, "theta_torus": tengri.FREE},
+    "torus": {"type": "nenkova", "tau": tengri.FREE},
+    "inc_deg": tengri.FREE,
     "nlr": {"type": "analytic"},
     "blr": {"type": "none"},
 }
@@ -85,7 +86,7 @@ base = dict(model.spec.sample(jax.random.PRNGKey(0)))
 
 SWEEPS = [
     ("agn_log_mbh", np.linspace(6.5, 9.5, 5), r"$\log_{10}(M_{\rm BH}/M_\odot)$"),
-    ("agn_theta_torus", np.linspace(20.0, 80.0, 5), r"Torus opening angle $\theta$ [deg]"),
+    ("agn_inc_deg", np.linspace(10.0, 80.0, 5), r"Viewing angle $i$ [deg]"),
     ("agn_tau", np.linspace(10.0, 140.0, 5), r"Nenkova torus $\tau_{9.7}$"),
 ]
 
