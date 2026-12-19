@@ -103,6 +103,8 @@ def test_departure_coefficients_match_neufeld2026() -> None:
     worst, where = 0.0, None
     for ln in log_n:
         b_tengri = _tengri_b(int(ln))
+        # A NaN never compares greater than ``worst``: check it explicitly.
+        assert np.all(np.isfinite(b_tengri)), f"non-finite tengri b_J at log n = {ln}"
         for s, iso in enumerate(_ISOMERS):
             for a, lt in enumerate(log_t):
                 rows = levels[(iso, lt, int(ln))]
@@ -138,6 +140,9 @@ def test_power_law_line_luminosities_match_neufeld2026() -> None:
                 f_grid.append(g[k] * 10.0 ** logpop[k] if usable else 0.0)
             ratio = np.trapezoid(weight * np.array(f_tengri), log_t) / np.trapezoid(
                 weight * np.array(f_grid), log_t
+            )
+            assert np.isfinite(ratio) and ratio > 0.0, (
+                f"S({j_up - 2}) at log n = {ln}: ratio {ratio}"
             )
             dex = abs(float(np.log10(ratio)))
             if dex > worst:
