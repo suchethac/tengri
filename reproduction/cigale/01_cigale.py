@@ -105,7 +105,7 @@ if _CIGALE_DALE_PATH.is_file():
 warnings.filterwarnings("ignore")
 warnings.filterwarnings("default", module=r"tengri(\.|$)")
 tengri.plot.setup_style()
-plt.rcParams["figure.dpi"] = 120  # 22 inline figures, 4 MiB cap; ×1.44 scaling
+plt.rcParams["figure.dpi"] = 110  # 26 inline figures, 4 MiB cap
 
 # Unit-sanity guard: every panel below claims percent-level agreement,
 # which rests on the CIGALE-W/nm → tengri-erg/s/Hz converter in
