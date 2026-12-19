@@ -102,7 +102,7 @@ from tengri.components.dust.laws._registry import (
     resolve_dust_law as resolve_dust_law,
     select_law_kwargs as select_law_kwargs,
 )
-from tengri.config.exceptions import TengriError
+from tengri.config.exceptions import RemovedNameError
 from tengri.utils.host_array import device_table, host_array
 from tengri.utils.physics_constants import V_BAND_ANGSTROM
 
@@ -113,9 +113,7 @@ _REMOVED_NAMES = frozenset({"list_laws"})
 
 def __getattr__(name: str):
     if name in _REMOVED_NAMES:
-        # A TengriError rather than an AttributeError: ``from ... import list_laws``
-        # would otherwise report only "cannot import name", losing the replacement.
-        raise TengriError(
+        raise RemovedNameError(
             f"tengri.components.dust.attenuation.{name} was removed in tengri #3547. Use "
             "tengri.list_dust_laws() instead: its 'fn' column holds each law's callable, "
             "so tengri.list_dust_laws().to_dict('fn') is the mapping list_laws() returned."

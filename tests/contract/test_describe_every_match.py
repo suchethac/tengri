@@ -75,7 +75,13 @@ def test_removed_dust_list_laws_raises_naming_list_dust_laws():
         tengri.dust.list_laws  # noqa: B018 — attribute access must raise
     with pytest.raises(tengri.TengriError, match="list_dust_laws"):
         tengri.dust.list_laws()
-    with pytest.raises(tengri.TengriError, match="list_dust_laws"):
+    with pytest.raises(AttributeError, match="list_dust_laws"):
+        tengri.components.dust.attenuation.list_laws  # noqa: B018
+    # Absent to introspection: hasattr and getattr-with-default must not raise.
+    assert not hasattr(tengri.dust, "list_laws")
+    assert getattr(tengri.components.dust.attenuation, "list_laws", None) is None
+    # Python turns a module __getattr__ AttributeError into its generic ImportError.
+    with pytest.raises(ImportError):
         from tengri.components.dust.attenuation import list_laws  # noqa: F401
 
 

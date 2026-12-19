@@ -148,7 +148,7 @@ from tengri.components.dust.wg00_model import (
     WG00AttenuationSEDComponent as WG00AttenuationSEDComponent,
     WG00AttenuationSEDComponentConfig as WG00AttenuationSEDComponentConfig,
 )
-from tengri.config.exceptions import TengriError
+from tengri.config.exceptions import RemovedNameError, TengriError
 
 # ──────────────────────────────────────────────────────────────────
 # Curated tab-completion surface for `tengri.dust.<TAB>`.
@@ -250,10 +250,7 @@ _REMOVED_NAMES: dict[str, str] = {
 
 def __getattr__(name: str):
     if name in _REMOVED_NAMES:
-        # A TengriError, not an AttributeError: a module __getattr__ raising
-        # AttributeError has its message replaced by the generic ImportError on
-        # ``from tengri.dust import list_laws``, and the migration path is the message.
-        raise TengriError(
+        raise RemovedNameError(
             f"tengri.dust.{name} was removed in tengri #3547. {_REMOVED_NAMES[name]}"
         )
     if name in _REMOVED_DUST_EMISSION_NAMES:
