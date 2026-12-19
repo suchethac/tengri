@@ -438,6 +438,7 @@ from tengri.config.exceptions import (
     TengriError,
     TengriIOError,
 )
+from tengri.data import list_remote_ssps
 from tengri.facade import Galaxy, doctor
 from tengri.observation.spectral_indices import (
     STANDARD_COMPOSITE_INDICES,
@@ -801,6 +802,7 @@ __all__ = [  # noqa: RUF022
     "download_ssp",
     "list_available_ssps",
     "list_known_ssps",
+    "list_remote_ssps",
     "load_ssp_data",
     "data_path",
     # Components & physics
@@ -1016,6 +1018,7 @@ _CURATED_DIR = (
     "download_ssp",
     "list_known_ssps",
     "list_available_ssps",
+    "list_remote_ssps",
     "SSPData",
     "Parameters",
     "parse_groups",
@@ -1201,3 +1204,34 @@ def _reassert_x64_preference() -> None:
 # through to the real jax.config.update, then restore the flag (#1880, #1840).
 _remove_x64_guard()
 _reassert_x64_preference()
+
+
+def _check_host_devices_honored() -> None:
+    """Raise when ``TENGRI_HOST_DEVICES`` was requested but the backend was already up.
+
+    The device count is fixed when JAX initializes its backend. A JAX operation, or
+    ``import blackjax``, before ``import tengri`` starts the backend before the
+    ``--xla_force_host_platform_device_count`` flag set above can take effect, and the
+    request would otherwise be dropped silently: multi-chain sampling then runs every
+    chain on one device. Nothing is checked when no host devices were requested, and the
+    check never initializes the backend itself.
+    """
+    requested = _os.environ.get("TENGRI_HOST_DEVICES")
+    if not requested:
+        return
+    from jax._src import xla_bridge as _xb
+
+    if not getattr(_xb, "backends_are_initialized", lambda: False)():
+        return  # the flag set at the top of this module takes effect at backend start
+    n_cpu = len(jax.devices("cpu"))
+    if n_cpu < int(requested):
+        raise TengriError(
+            f"TENGRI_HOST_DEVICES={requested} was requested, but JAX's backend was already "
+            f"initialized with {n_cpu} CPU device(s) when tengri was imported, so the request "
+            "cannot take effect. Import tengri before blackjax or any JAX operation, or set "
+            f"XLA_FLAGS=--xla_force_host_platform_device_count={int(requested)} in the "
+            "environment before Python starts."
+        )
+
+
+_check_host_devices_honored()

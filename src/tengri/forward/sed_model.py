@@ -408,18 +408,15 @@ class WavePrecomp:
         ``"exact"``
             Integrate transmission inside the bandpass integral:
             ∫ S·T_IGM·T_b·w dλ. Exact when
-            T_IGM(λ, z) is tabulated. Works with both fixed and free redshifts.
-            Fails loudly if free parameters (patchy reionization, DLAs) make
-            transmission non-tabulated.
+            T_IGM(λ, z) is tabulated. Works with both fixed and free redshifts
+            and for every IGM configuration: the mean transmission is folded
+            exactly, and for patchy reionization or a DLA the parameter-dependent
+            factor is multiplied in per call.
 
         ``"auto"`` (default)
             ``"exact"`` wherever it can be built, ``"node"`` everywhere else.
-            The exact fold refuses a transmission carrying free parameters
-            (patchy reionization, DLAs), but supports free redshift. ``"auto"``
-            asks for the exact fold and takes the node fold where it is
-            unavailable, without raising. An explicit ``"exact"`` still raises
-            in those cases: a mode named by the caller is never silently
-            downgraded.
+            Falls back to the node fold when there are no SSP templates or no
+            filters, without raising.
 
         ``"auto"`` resolves at build time; the fold actually built is reported
         under ``precompute_engagement_report(model).observed_facts["igm_fold"]``
@@ -2413,7 +2410,8 @@ def _fold_igm_exact_into_subbands(
     Parameters
     ----------
     igm_comp : IGMSEDComponent
-        Supplies the transmission and the fixed-function gate.
+        Supplies the transmission configuration; the mean-IGM model comes from
+        :func:`~tengri.components.igm.igm.igm_mean_model`.
     stellar_state : StellarSEDComponentState
         Carrying either the fixed-z photometry LUT or the free-z z-table.
     ssp_data : SSPData
@@ -2436,6 +2434,10 @@ def _fold_igm_exact_into_subbands(
     **Build-time only**; the runtime contraction is untouched in shape and
     cost. The build pays in proportion to the number of redshift nodes.
 
+    Only the mean transmission is folded here; patchy reionization and DLAs
+    multiply their parameter-dependent factor in per call through
+    ``IGMSEDComponent._fold_transmission_into_subbands``.
+
     :math:`T_{\rm IGM}` is a function of OBSERVED-frame wavelength. The SSP grid
     is rest-frame, so the conversion happens exactly once, at the single call
     below. Applying it twice is not caught by any shape or dtype check and
@@ -2448,13 +2450,11 @@ def _fold_igm_exact_into_subbands(
     if stellar_state is None or ssp_data is None or bands is None or bands.n_filters == 0:
         return stellar_state
 
-    blocker = _exact_fold_blocker(igm_comp, stellar_state)
-    if blocker is not None:
-        raise blocker
-
     from tengri.components.igm import exact_fold
+    from tengri.components.igm.igm import igm_mean_model
 
-    igm_model = getattr(getattr(igm_comp, "config", None), "igm_model", None)
+    cfg = getattr(igm_comp, "config", None)
+    igm_model = igm_mean_model(getattr(cfg, "igm_patchy", False), getattr(cfg, "igm_model", None))
 
     def _spec_of(tensor):
         # The partition the tensor was built with: its chunk count fixes K.
@@ -2530,66 +2530,20 @@ def _fold_igm_exact_into_subbands(
     return stellar_state
 
 
-def _exact_fold_blocker(igm_comp, stellar_state):
-    """Why the exact IGM fold cannot be built here, or ``None`` when it can.
-
-    One reading of the exact fold's preconditions, consulted by both the
-    refusal in :func:`_fold_igm_exact_into_subbands` and the ``"auto"``
-    resolution in :func:`_resolve_igm_fold`. The two ask the same question for
-    opposite purposes -- whether to raise, and whether to fall back -- and a
-    second copy of the list would drift. A drifted copy is not a cosmetic
-    problem: it leaves ``"auto"`` raising for a configuration it promised to
-    serve, at run time, for whoever happens to build that configuration.
-
-    Returns the exception *instance* rather than a flag, so each refusal's type
-    and wording stay beside the condition that produces them.
-
-    Parameters
-    ----------
-    igm_comp : IGMSEDComponent
-        Supplies the transmission configuration.
-    stellar_state : StellarSEDComponentState
-        Carrying either the fixed-z photometry LUT or the free-z z-table.
-
-    Returns
-    -------
-    Exception or None
-        The refusal to raise, or ``None`` when the exact fold can be built.
-
-    Notes
-    -----
-    **Build-time only.** Reads configuration, never parameter values.
-    """
-    cfg = getattr(igm_comp, "config", None)
-    if getattr(cfg, "igm_patchy", False) or getattr(cfg, "use_dla", False):
-        return ValueError(
-            "igm_fold='exact' needs a transmission that is a fixed function of "
-            "(wavelength, redshift), so it can be folded in at build time. "
-            "Patchy reionization and discrete DLAs read free parameters and "
-            "change every call. Use igm_fold='node' (the default) for those, "
-            "or igm_fold='auto' to take that fall-back automatically."
-        )
-
-    return None
-
-
 def _resolve_igm_fold(
     igm_fold, igm_comp, stellar_state, ssp_data=None, bands=None, on_decline=None
 ) -> str:
     """Resolve ``"auto"`` to the fold that can actually be built here.
 
-    ``"exact"`` cannot be the default: it raises for a transmission carrying
-    free parameters (patchy reionization, DLAs), so flipping the default would
-    break those fits rather than speed them up. ``"auto"`` is the mode that can
-    be proposed as one -- it asks for the exact fold and takes the node fold
-    wherever the exact fold is unavailable.
+    ``"auto"`` asks for the exact fold and takes the node fold where no
+    build-time table can be produced (no templates or no filters). Anything but
+    ``"auto"`` passes through unchanged.
 
     Parameters
     ----------
     igm_fold : str
         The declared mode: ``"node"``, ``"exact"`` or ``"auto"``. Anything but
-        ``"auto"`` is returned unchanged, so an explicit ``"exact"`` still
-        raises where it cannot be served -- silently downgrading a mode the
+        ``"auto"`` is returned unchanged -- silently downgrading a mode the
         caller asked for by name is what this whole seam exists to avoid.
     igm_comp : IGMSEDComponent
         Supplies the transmission configuration.
@@ -2610,12 +2564,10 @@ def _resolve_igm_fold(
 
     Notes
     -----
-    **Build-time only.** Two distinct reasons send ``"auto"`` to the node fold
-    and both matter. The first is a refusal, shared with the exact fold through
-    :func:`_exact_fold_blocker`. The second is that the exact fold is a no-op
-    without templates or filters, while the node fold is not -- resolving to
-    ``"exact"`` there would skip a fold the node path would have applied, which
-    no exception would announce.
+    **Build-time only.** The exact fold is a no-op without templates or
+    filters, while the node fold is not -- resolving to ``"exact"`` there would
+    skip a fold the node path would have applied, which no exception would
+    announce.
     """
     if igm_fold != "auto":
         return igm_fold
@@ -2628,11 +2580,6 @@ def _resolve_igm_fold(
             )
         return "node"
 
-    blocker = _exact_fold_blocker(igm_comp, stellar_state)
-    if blocker is not None:
-        if on_decline is not None:
-            on_decline(f"auto fell back to the node fold: {blocker}")
-        return "node"
     return "exact"
 
 
@@ -2656,10 +2603,11 @@ def _fold_igm_into_subbands(
         \langle T \rangle` when transmission varies inside a band.
 
     **Exact fold** (``igm_fold="exact"``):
-        Integrates transmission inside the bandpass integral,
-        :math:`\int S \cdot T_{\text{IGM}} \cdot T_b \cdot w \, d\lambda`. Slower
-        at build time (recomputes sub-band integrals per redshift node), but exact
-        when transmission is a function of wavelength and redshift alone.
+        Integrates the mean transmission inside the bandpass integral,
+        :math:`\int S \cdot T_{\text{IGM,mean}} \cdot T_b \cdot w \, d\lambda`.
+        Slower at build time (recomputes sub-band integrals per redshift node),
+        and exact for the part of the transmission that is a function of
+        wavelength and redshift alone.
 
     The fold happens on the **metallicity axis**, before the SSP grid is
     contracted. The node published at runtime is a met-weighted average whose
@@ -2698,9 +2646,10 @@ def _fold_igm_into_subbands(
     **JIT-compatible**: build-time only.
 
     Returns the state untouched when the sub-band quadrature is off
-    (``WavePrecomp(n_subbands=0)``) or when the transmission is not a function of
-    wavelength and redshift alone (patchy reionization, DLAs). Those keep the
-    live per-call evaluation, so the gate fails safe.
+    (``WavePrecomp(n_subbands=0)``). For patchy reionization and DLAs the node
+    fold tabulates only the mean-IGM part of the transmission, which is a
+    function of wavelength and redshift alone; their parameter-dependent factor
+    is multiplied in per call by ``IGMSEDComponent._fold_transmission_into_subbands``.
     """
     from dataclasses import replace as _replace
 
@@ -2729,15 +2678,13 @@ def _fold_igm_into_subbands(
 
     # Default: node fold (fast, exact for smooth transmission)
     patchy_reason = (
-        "patchy reionization or a DLA makes the transmission a free function, so no "
-        "mean-IGM sub-band table is folded at build time; the node fold runs live per call"
+        "the IGM transmission could not be tabulated at the sub-band nodes (nodes or "
+        "redshifts missing, or their shapes disagree); the node fold runs live per call"
     )
     lut = getattr(stellar_state, "ssp_phot_lut", None)
     if lut is not None and lut.ssp_subband_phot is not None:
         trans = igm_comp.subband_node_transmission(lut.ssp_subband_waves_rest, [lut.redshift])
         if trans is None:
-            # Patchy / DLA: nothing to fold at build time; the node fold runs
-            # live on the sub-band nodes at every call (#1149).
             note(patchy_reason)
             return _replace(stellar_state, igm_fold_resolved=igm_fold)
         # The node is flux-free, so the folded table is linear in F and its native-slope
@@ -2759,8 +2706,6 @@ def _fold_igm_into_subbands(
     if ztable is not None and ztable.ssp_subband_phot_table is not None:
         trans = igm_comp.subband_node_transmission(ztable.subband_waves_rest_table, ztable.z_grid)
         if trans is None:
-            # Patchy / DLA: nothing to fold at build time; the node fold runs
-            # live on the sub-band nodes at every call (#1149).
             note(patchy_reason)
             return _replace(stellar_state, igm_fold_resolved=igm_fold)
         new_ztable = ztable._replace(
@@ -5998,6 +5943,7 @@ class SEDModel(_ModelRuntime):
         # Composable-shock config (#851): normalization mode + categorical
         # MAPPINGS knobs, threaded to the ShockNebular component config.
         self._shock_norm = getattr(spec, "shock_norm", "frac")
+        self._shock_model = getattr(spec, "shock_model", "mappings")
         self._shock_abundance = getattr(spec, "shock_abundance", "solar")
         self._shock_component = getattr(spec, "shock_component", "combined")
 
@@ -6047,14 +5993,26 @@ class SEDModel(_ModelRuntime):
 
         from tengri.components.nebular.shock import population_envelope
 
-        envelope = population_envelope(self._shock_abundance, self._shock_component)
+        envelope = population_envelope(
+            self._shock_abundance, self._shock_component, shock_model=self._shock_model
+        )
         if envelope is None:
             return  # abundance="allen2008": the hardcoded table has no sparsity to guard
         dens_lo, dens_hi, b_lo, b_hi = envelope
 
-        where = (
-            f"shock_abundance={self._shock_abundance!r}, shock_component={self._shock_component!r}"
-        )
+        if self._shock_model == "flury2025":
+            lib = "Flury+2025"
+            dead = "a spectrum clipped onto the grid edge"
+            where = f"shock_model='flury2025', shock_component={self._shock_component!r}"
+            alt = "narrow it to the grid"
+        else:
+            lib = "MAPPINGS V"
+            dead = "an exactly-zero shock spectrum (#2065)"
+            where = (
+                f"shock_abundance={self._shock_abundance!r}, "
+                f"shock_component={self._shock_component!r}"
+            )
+            alt = "pick a different shock_abundance"
         distributions = getattr(spec, "_distributions", {})
         for name, (lo, hi) in (
             ("shock_log_density", (dens_lo, dens_hi)),
@@ -6078,10 +6036,10 @@ class SEDModel(_ModelRuntime):
                 if not (lo <= val <= hi):
                     raise ParameterError(
                         f"{name}={val:.4g} lands outside the populated "
-                        f"MAPPINGS V range [{lo:.4g}, {hi:.4g}] for {where}: "
-                        "this build predicts an exactly-zero shock spectrum "
-                        "with no error (#2065). Set it within the populated "
-                        "range, or pick a different shock_abundance."
+                        f"{lib} range [{lo:.4g}, {hi:.4g}] for {where}: "
+                        f"this build predicts {dead} "
+                        f"with no error. Set it within the populated "
+                        f"range, or {alt}."
                     )
                 continue
 
@@ -6096,11 +6054,10 @@ class SEDModel(_ModelRuntime):
                 if not (p_lo <= lo <= p_hi):
                     raise ParameterError(
                         f"{name}'s free prior [{p_lo:.4g}, {p_hi:.4g}] does "
-                        f"not contain the single populated MAPPINGS V value "
-                        f"({lo:.4g}) for {where}: every draw predicts an "
-                        "exactly-zero shock spectrum (#2065). Include that "
-                        "value in the prior, or pick a different "
-                        "shock_abundance."
+                        f"not contain the single populated {lib} value "
+                        f"({lo:.4g}) for {where}: every draw predicts "
+                        f"{dead}. Include that "
+                        f"value in the prior, or {alt}."
                     )
                 # Only one exact value in a continuous prior works: almost
                 # all of its mass is dead, but not raise-worthy (the point
@@ -6113,19 +6070,18 @@ class SEDModel(_ModelRuntime):
                 if overlap <= 0.0:
                     raise ParameterError(
                         f"{name}'s free prior [{p_lo:.4g}, {p_hi:.4g}] lies "
-                        f"entirely outside the populated MAPPINGS V range "
+                        f"entirely outside the populated {lib} range "
                         f"[{lo:.4g}, {hi:.4g}] for {where}: every draw predicts "
-                        "an exactly-zero shock spectrum (#2065). Narrow the "
-                        "prior to overlap the populated range, or pick a "
-                        "different shock_abundance."
+                        f"{dead}. Narrow the "
+                        f"prior to overlap the populated range, or {alt}."
                     )
                 dead_frac = 1.0 - overlap / width
             if dead_frac > 1e-9:
                 warn_measured(
                     f"{name}'s free prior [{p_lo:.4g}, {p_hi:.4g}] extends "
-                    f"{dead_frac:.0%} outside the populated MAPPINGS V range "
+                    f"{dead_frac:.0%} outside the populated {lib} range "
                     f"[{lo:.4g}, {hi:.4g}] for {where}. Draws in the dead "
-                    "region predict an exactly-zero shock spectrum (#2065); "
+                    f"region predict {dead}; "
                     "the fit is usable but the sampler wastes that fraction "
                     "of its prior mass.",
                     dead_fraction=dead_frac,
@@ -6526,14 +6482,14 @@ class SEDModel(_ModelRuntime):
         lazy path is precisely what raises ``UnexpectedTracerError`` later, far
         from this cause.
         """
-        # MAPPINGS shock emission grids (nebular/shock.py:_load_mappings_grids)
+        # Shock emission grids (nebular/shock.py:_shock_grid)
         if self._uses_shock:
             try:
-                from tengri.components.nebular.shock import _grids_for
+                from tengri.components.nebular.shock import _shock_grid
 
-                _grids_for(self._shock_abundance)
+                _shock_grid(self._shock_model, self._shock_abundance)
             except (OSError, ImportError) as exc:
-                _warn_grid_warm_failed("MAPPINGS shock emission", exc)
+                _warn_grid_warm_failed("shock emission", exc)
 
         # CAT3D-Wind AGN torus grids (agn/cat3d_wind.py:_load_cat3d_default)
         if self._agn_model == "cat3d_wind":
@@ -13676,6 +13632,7 @@ class SEDModel(_ModelRuntime):
             use_dla=bool(getattr(self, "_uses_dla", False)),
             use_shock=bool(getattr(self, "_uses_shock", False)),
             shock_norm=getattr(self, "_shock_norm", "frac"),
+            shock_model=getattr(self, "_shock_model", "mappings"),
             shock_abundance=getattr(self, "_shock_abundance", "solar"),
             shock_component=getattr(self, "_shock_component", "combined"),
         )
@@ -14758,7 +14715,7 @@ class SEDModel(_ModelRuntime):
         noise : array, optional
             1-sigma uncertainties matching ``data``.
         method : str
-            Inference method. Default ``"mcmc_nuts_fast"`` (four NUTS chains).
+            Inference method. Default ``"mcmc_nuts"`` (four NUTS chains).
             Any canonical name accepted by ``Fitter.run()`` works here:
             ``"vi"``, ``"vi_linear"``, ``"mcmc"``, ``"mcmc_raytrace"``,
             ``"mcmc_nuts"``, ``"map"``, ``"laplace"``, ``"auto"``, etc.
