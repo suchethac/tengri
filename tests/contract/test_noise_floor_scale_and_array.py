@@ -14,7 +14,7 @@ import pytest
 from tengri import Parameters, Uniform
 from tengri.config.exceptions import ParameterError
 from tengri.inference import channels
-from tengri.inference.likelihood import _floor_kwargs
+from tengri.inference.likelihood import FloorQuery, _floor_kwargs
 from tengri.inference.likelihoods.protocol import CensoredLikelihood, StudentTLikelihood
 from tengri.observation.noise_model import NoiseModel
 
@@ -112,7 +112,7 @@ def test_wrong_length_array_raises_naming_n_bands():
     noise = NoiseModel(calibration_floor=jnp.asarray([0.02, 0.10]))
     with pytest.raises(ParameterError, match="n_bands=3"):
         noise.validate_array_length(3)
-    ctx = SimpleNamespace(
+    ctx = FloorQuery(
         model=SimpleNamespace(observation=SimpleNamespace(noise=noise)),
         spec=Parameters(),
         has_spectroscopy=False,
@@ -131,7 +131,7 @@ def test_wrong_length_array_raises_naming_n_bands():
 def test_array_refused_with_free_floor_parameter():
     """Q3: a per-band array cannot be combined with a free noise_frac_cal parameter."""
     noise = NoiseModel(calibration_floor=jnp.asarray(F))
-    ctx = SimpleNamespace(
+    ctx = FloorQuery(
         model=SimpleNamespace(observation=SimpleNamespace(noise=noise)),
         spec=Parameters(noise_frac_cal=Uniform(0.01, 0.2)),
         has_spectroscopy=False,
