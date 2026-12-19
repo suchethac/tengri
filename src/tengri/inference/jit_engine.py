@@ -27,6 +27,7 @@ from tengri.inference._censoring import data_energy
 from tengri.inference._model_cache import _default_owner as _model_cache_owner
 from tengri.inference._prediction import assemble_eval_params
 from tengri.inference.likelihoods.gaussian import whiten
+from tengri.observation.noise_model import refuse_unwired_floor
 
 __all__ = [
     "CompileCache",
@@ -715,6 +716,7 @@ def build_jit_engine(fitter, pos_dict):
         Compiled functions: run_evi, run_evi_geovi, nifty_model,
         draw_samples, draw_nonlinear_samples, flatten, unflatten, etc.
     """
+    refuse_unwired_floor(fitter.model, "the legacy jit engine (build_jit_engine)")
     from tengri.observation.noise import (
         compute_std_inv,
         get_noise_dof,

@@ -148,36 +148,31 @@ UNCURATED_DOIS = frozenset(
         "10.1051/0004-6361/200913298",  # xray_precompute.py
         "10.1051/0004-6361/201322803",  # attenuation.py
         "10.1051/0004-6361/201323152",  # _shared.py
-        "10.1051/0004-6361/201628997",  # themis.py
         "10.1051/0004-6361/201731036",  # mean_sfh.py
         "10.1051/0004-6361/202450510",  # disc.py +2
         "10.1051/0004-6361:20042363",  # disc.py +1
-        "10.1051/0004-6361:20078829",  # mean_sfh.py
-        "10.1086/130714",  # _recombination_coeffs.py
+        "10.1051/0004-6361:20078263",  # mean_sfh.py (corrected DOI of a pinned wrong one)
+        "10.1086/130718",  # _recombination_coeffs.py (corrected DOI of a pinned wrong one)
         "10.1086/151796",  # disc.py +1
         "10.1086/161102",  # xray.py
         "10.1086/162480",  # _polar_smc_opacity.py
-        "10.1086/162686",  # attenuation.py
+        "10.1086/162681",  # attenuation.py (corrected DOI of a pinned wrong one)
         "10.1086/171637",  # attenuation.py
-        "10.1086/174330",  # spectral.py
-        "10.1086/174348",  # attenuation.py
+        "10.1086/174346",  # spectral.py +1 (corrected DOI of a pinned wrong one)
         "10.1086/307523",  # properties.py
         "10.1086/308056",  # spectral.py
         "10.1086/311810",  # disc.py
         "10.1086/318651",  # attenuation.py
-        "10.1086/320357",  # blr_precompute.py
+        "10.1086/320357",  # blr.py (corrected DOI of a pinned wrong one)
         "10.1086/323147",  # _polar_smc_opacity.py
-        "10.1086/320360",  # blr.py
         "10.1086/342486",  # attenuation.py +1
         "10.1086/423885",  # polar_dust.py
-        "10.1086/506270",  # blr.py
+        "10.1086/506376",  # blr.py (corrected DOI of a pinned wrong one)
         "10.1086/509629",  # radio_precompute.py
-        "10.1086/510378",  # drude_profiles.py +4
         "10.1086/519990",  # xray.py
         "10.1086/651008",  # desi.py +1
         "10.1088/0004-637x/708/1/58",  # attenuation.py
         "10.1088/0004-637x/737/2/67",  # unified.py +2
-        "10.1088/0004-637x/745/2/181",  # xray.py
         "10.1088/0004-637x/770/1/57",  # mean_sfh.py
         "10.1088/0067-0049/189/1/15",  # blr.py
         "10.1088/0067-0049/206/1/4",  # _phys.py +1
@@ -188,8 +183,7 @@ UNCURATED_DOIS = frozenset(
         "10.1093/mnras/283.1.193",  # _nthcomp.py
         "10.1093/mnras/staa1838",  # registry.py
         "10.1093/mnras/stac818",  # dig.py
-        "10.1093/mnras/stad1859",  # cb19_precompute.py
-        "10.1093/mnras/stad3891",  # cloudy_cb19.py
+        "10.1093/mnras/stad2447",  # cloudy_cb19.py (corrected DOI of a pinned wrong one)
         "10.1093/mnras/stt2056",  # nlr.py +1
         "10.1093/mnras/stv1950",  # xray.py
         "10.1093/mnras/stv2794",  # nlr_cloudy.py +2
@@ -200,6 +194,7 @@ UNCURATED_DOIS = frozenset(
         "10.1111/j.1365-2966.2008.13535.x",  # _closures.py
         "10.1111/j.1365-2966.2011.18906.x",  # _recombination_coeffs.py
         "10.1111/j.1365-2966.2011.19779.x",  # disc.py
+        "10.1111/j.1365-2966.2011.19862.x",  # xray.py (corrected DOI of a pinned wrong one)
         "10.1111/j.1365-2966.2012.21699.x",  # slone_netzer.py
         "10.1137/0717021",  # dense_basis.py +2
         "10.1146/annurev-astro-081811-125610",  # sfr_window.py
@@ -211,13 +206,10 @@ UNCURATED_DOIS = frozenset(
         "10.3847/1538-3881/acb212",  # desi.py +1
         "10.3847/1538-4357/833/1/98",  # agn_priors.py
         "10.3847/1538-4357/aab0a7",  # sed_model.py
-        "10.3847/1538-4357/aad235",  # attenuation.py
         "10.3847/1538-4357/aae8e0",  # psd_models.py
-        "10.3847/1538-4357/aaf563",  # dense_basis.py
+        "10.3847/1538-4357/ab1bda",  # nonparametric.py (corrected DOI of a pinned wrong one)
         "10.3847/1538-4357/ab2052",  # dense_basis.py
-        "10.3847/1538-4357/ac062c",  # nonparametric.py
-        "10.3847/1538-4357/ac1aa7",  # _closures.py
-        "10.3847/1538-4357/ac3aca",  # nonparametric.py
+        "10.3847/1538-4357/ac449b",  # nonparametric.py (corrected DOI of a pinned wrong one)
         "10.3847/1538-4357/ac4971",  # xray.py +1
         "10.3847/1538-4357/ac6959",  # _apply.py
         "10.3847/1538-4365/aa6541",  # mappings_photo.py +3

@@ -302,9 +302,10 @@ XRAY_CITATIONS: dict[str, list[str]] = {
 #: IR-radio SFR calibration (Bell 2003). Triggered whenever radio is active.
 RADIO_CITATIONS: list[str] = ["condon1992", "bell2003"]
 
-#: Shock model name → citation keys. MAPPINGS V shock/precursor grids.
+#: Shock model name → citation keys. MAPPINGS shock/precursor grids (3MdBs, Flury+2025).
 SHOCK_CITATIONS: dict[str, list[str]] = {
     "mappings": ["mappings"],
+    "flury2025": ["flury2025"],
     None: [],
 }
 

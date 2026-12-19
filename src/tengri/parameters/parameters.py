@@ -749,10 +749,12 @@ class Parameters:
         self.shock = kwargs.pop("shock", False)
         # Composable MAPPINGS V shock config (#851). ``shock_norm`` selects the
         # relative (``"frac"``) vs absolute (``"lhalpha"``) Halpha
-        # normalization; ``shock_abundance`` / ``shock_component`` are the
-        # categorical MAPPINGS knobs. These are static structural settings
-        # (like ``radio_sfr_mode`` / ``xray_model``), not traced free params.
+        # normalization; ``shock_model`` / ``shock_abundance`` /
+        # ``shock_component`` are the categorical MAPPINGS knobs. These are static
+        # structural settings (like ``radio_sfr_mode`` / ``xray_model``), not traced
+        # free params.
         self.shock_norm = kwargs.pop("shock_norm", "frac")
+        self.shock_model = kwargs.pop("shock_model", "mappings")
         self.shock_abundance = kwargs.pop("shock_abundance", "solar")
         self.shock_component = kwargs.pop("shock_component", "combined")
 
@@ -2038,6 +2040,9 @@ class Parameters:
         # clipped onto the stored grid, so a prior past it warns here.
         if getattr(self, "dust_model", None) == "wg00":
             selected.append(("dust.attenuation", "wg00"))
+        # The shock library's velocity, density, B and metallicity axes are clipped too.
+        if getattr(self, "shock", False):
+            selected.append(("shock", self.shock_model))
         return selected
 
     def _provenance_label(
@@ -3492,6 +3497,7 @@ _PARAMETERS_CACHE_KEY_POLICY: KeyPolicy = {
     "radio_agn_loudness_ref": content("AGN loudness anchor changes the emitted radio SED"),
     "radio_sfr_mode": content("radio SFR mode determines parameters"),
     "shock": content("shock component flag determines parameters"),
+    "shock_model": content("shock grid library determines parameters"),
     "shock_abundance": content("shock abundance setting determines parameters"),
     "shock_component": content("shock component type determines parameters"),
     "shock_norm": content("shock normalization determines parameters"),

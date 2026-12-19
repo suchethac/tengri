@@ -54,6 +54,7 @@ from tengri.forward.precompute.templates import (
     collapse_fixed_axes,
     precompute_template_photometry,
 )
+from tengri.parameters.translate import add_internal_fn_params
 from tengri.utils.filter_convention import FilterConvention
 from tengri.utils.grid_interp import (
     library_lookup,
@@ -191,7 +192,9 @@ def _evaluate_recipe_on_grid(
         call = dict(base_call)
         for name, grid, idx in zip(axis_names, grids, multi_idx, strict=True):
             call[name] = float(grid[idx])
-        spectra[flat_idx] = np.asarray(_one_point(**call))
+        # The blocks read internal names: a public axis such as agn_inc_deg reaches them as
+        # agn_cos_inc only through the same translation the forward chain applies.
+        spectra[flat_idx] = np.asarray(_one_point(**add_internal_fn_params(call)))
 
     return spectra.reshape(*grid_shape, wave_rest.size)
 

@@ -139,19 +139,9 @@ ENGINE_POLICY: KeyPolicy = {
         "model's own compile_signature(), so the flag itself is not an engine input"
     ),
     # ── Lazy post-construction memo caches (absent until first exercised;
-    # a representative Fitter that never ran a MAP/MCMC/native-VI batch path
-    # never materializes these -- see _memo_batch_kernel and vi/native.py) ──
-    "_batch_map_kernel_cache": exclude(
-        "memo: compiled jax.jit(jax.vmap(...)) batch-MAP kernel, keyed internally "
-        "by its own tuple (see _memo_batch_map_kernel); not an engine-key input"
-    ),
-    "_batch_mcmc_kernel_cache": exclude(
-        "memo: compiled jax.jit(jax.vmap(...)) batch-MCMC kernel, keyed internally; "
-        "not an engine-key input"
-    ),
-    "_batch_adapt_kernel_cache": exclude(
-        "memo: compiled batched-adaptation kernel, keyed internally; not an engine-key input"
-    ),
+    # a representative Fitter that never ran a posterior draw, MAP multistart or
+    # native-VI path never materializes these -- see _memo_batch_kernel and
+    # vi/native.py) ──
     "_blackjax_draw_kernel_cache": exclude(
         "memo: compiled posterior-draw kernel, keyed internally; not an engine-key input"
     ),
@@ -373,9 +363,6 @@ FINGERPRINT_POLICY: KeyPolicy = {
     "_compilation_thread": exclude(_MEMO_REASON),
     "_compilation_error": exclude(_MEMO_REASON),
     "_jit_sampler": exclude(_MEMO_REASON),
-    "_batch_map_kernel_cache": exclude(_MEMO_REASON),
-    "_batch_mcmc_kernel_cache": exclude(_MEMO_REASON),
-    "_batch_adapt_kernel_cache": exclude(_MEMO_REASON),
     "_blackjax_draw_kernel_cache": exclude(_MEMO_REASON),
     "_map_multistart_kernel_cache": exclude(_MEMO_REASON),
     "_native_vi_nonlinear_engine": exclude(_MEMO_REASON),

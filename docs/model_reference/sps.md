@@ -268,7 +268,7 @@ $$ (eq-igm-fold)
   + \operatorname{Cov}_b\!\bigl(F_\nu,\,T_{\rm IGM}\bigr),
 
 $$ (eq-igm-covariance)
- and that covariance reaches ${\approx}-9.5\%$ in GALEX FUV at $z\approx0.8$, where $T_{\rm IGM}$ runs from ${\sim}1$ to ${\sim}0$ across the band. The fold is applied on the metallicity axis *before* the CSP contraction: the node $\lambda^{\star}_{ijbk}$ depends on the template and hence on $Z_i$, shifting by up to ${\sim}68\%$ of a sub-band width across the SSP grid (and $T_{\rm IGM}$ there by up to $1.3\%$ in GALEX FUV), so evaluating $T_{\rm IGM}$ at a single metallicity-averaged node would miss this dependence. Absorption models that read free parameters (patchy reionization, discrete DLAs; Appendix {ref}`app-igm-details`) are not fixed functions of $(\lambda, z)$ and are kept on the live per-call evaluation.
+ and that covariance reaches ${\approx}-9.5\%$ in GALEX FUV at $z\approx0.8$, where $T_{\rm IGM}$ runs from ${\sim}1$ to ${\sim}0$ across the band. The fold is applied on the metallicity axis *before* the CSP contraction: the node $\lambda^{\star}_{ijbk}$ depends on the template and hence on $Z_i$, shifting by up to ${\sim}68\%$ of a sub-band width across the SSP grid (and $T_{\rm IGM}$ there by up to $1.3\%$ in GALEX FUV), so evaluating $T_{\rm IGM}$ at a single metallicity-averaged node would miss this dependence. Absorption models that read free parameters (patchy reionization, discrete DLAs; Appendix {ref}`app-igm-details`) are not fixed functions of $(\lambda, z)$; only their mean transmission is folded this way, and their parameter-dependent factor is multiplied in at the nodes per call.
 
 #### Additive components.
 
