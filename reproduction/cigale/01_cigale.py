@@ -4628,7 +4628,7 @@ for _i_deg, _col in zip((0, 30, 60, 80), ("C0", "C2", "C3", "C4")):
     _l25_i = _cigale_l2500(sed_i)
     _mu = float(np.cos(np.radians(_i_deg)))
     st_i = _tengri_xray(
-        _AGN_LOG_LBOL_XRAY + float(np.log10(_l25_i / _l2500_c)), _mu
+        _AGN_LOG_LBOL_XRAY + float(np.log10(_l25_i / _l2500_c)), float(_i_deg)
     ).predict_state({})
     w_ti = np.asarray(st_i.wave)
     L_ti = np.asarray(st_i.derived["sed_xray"])
