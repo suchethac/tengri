@@ -41,6 +41,8 @@ Internal plumbing:
 
 """
 
+import warnings
+
 # Convenience re-exports for `from tengri.dust import ...`
 # Dust block in the SEDComponent pipeline: combines UV–optical attenuation
 # with IR re-emission via per-template emission components (``type='astrodust'``,
@@ -237,25 +239,28 @@ _REMOVED_DUST_EMISSION_NAMES = frozenset(
 )
 
 
-#: Names removed from this package, mapped to the replacement to use instead.
-#: ``list_laws`` was the six-law headline subset; ``tengri.list_dust_laws`` is
-#: the one dust-law lister and its ``fn`` column holds the same callables.
-_REMOVED_NAMES: dict[str, str] = {
-    "list_laws": (
-        "Use tengri.list_dust_laws() instead: its 'fn' column holds each law's callable,"
-        " so tengri.list_dust_laws().to_dict('fn') is the mapping list_laws() returned."
-    ),
-}
+def list_laws(headline: bool = False):
+    """Deprecated: use :func:`tengri.list_dust_laws`.
+
+    Removed with the reproduction re-renders (#3547 D15).
+    """
+    if headline:
+        raise TengriError(
+            "tengri.dust.list_laws was removed in tengri #3547. "
+            "Use tengri.list_dust_laws() instead: its 'fn' column holds each law's callable,"
+            " so tengri.list_dust_laws().to_dict('fn') is the mapping list_laws() returned."
+        )
+    warnings.warn(
+        "tengri.dust.list_laws is deprecated; use tengri.list_dust_laws()",
+        DeprecationWarning,
+        stacklevel=2,
+    )
+    from tengri.registry import list_dust_laws
+
+    return list_dust_laws()
 
 
 def __getattr__(name: str):
-    if name in _REMOVED_NAMES:
-        # A TengriError, not an AttributeError: a module __getattr__ raising
-        # AttributeError has its message replaced by the generic ImportError on
-        # ``from tengri.dust import list_laws``, and the migration path is the message.
-        raise TengriError(
-            f"tengri.dust.{name} was removed in tengri #3547. {_REMOVED_NAMES[name]}"
-        )
     if name in _REMOVED_DUST_EMISSION_NAMES:
         raise AttributeError(
             f"{name!r} was removed in tengri #871. Dust IR emission is now authored "

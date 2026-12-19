@@ -69,12 +69,15 @@ def test_describe_single_match_returns_plain_record():
 
 
 def test_removed_dust_list_laws_raises_naming_list_dust_laws():
-    """``tengri.dust.list_laws`` and the attenuation re-export are gone;
-    access raises TengriError naming tengri.list_dust_laws()."""
+    """``tengri.dust.list_laws`` is a temporary deprecated bridge to
+    ``tengri.list_dust_laws``: calling it warns and returns the same rows,
+    and ``headline=True`` still raises; the attenuation-module re-export is
+    gone and raises."""
+    with pytest.warns(DeprecationWarning, match="tengri.dust.list_laws is deprecated"):
+        rows = tengri.dust.list_laws()
+    assert rows.to_dict("fn") == tengri.list_dust_laws().to_dict("fn")
     with pytest.raises(tengri.TengriError, match="list_dust_laws"):
-        tengri.dust.list_laws  # noqa: B018 — attribute access must raise
-    with pytest.raises(tengri.TengriError, match="list_dust_laws"):
-        tengri.dust.list_laws()
+        tengri.dust.list_laws(headline=True)
     with pytest.raises(tengri.TengriError, match="list_dust_laws"):
         from tengri.components.dust.attenuation import list_laws  # noqa: F401
 
