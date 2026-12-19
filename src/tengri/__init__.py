@@ -1203,7 +1203,7 @@ _remove_x64_guard()
 _reassert_x64_preference()
 
 
-def _check_host_devices_honoured() -> None:
+def _check_host_devices_honored() -> None:
     """Raise when ``TENGRI_HOST_DEVICES`` was requested but the backend was already up.
 
     The device count is fixed when JAX initializes its backend. A JAX operation, or
@@ -1231,4 +1231,4 @@ def _check_host_devices_honoured() -> None:
         )
 
 
-_check_host_devices_honoured()
+_check_host_devices_honored()

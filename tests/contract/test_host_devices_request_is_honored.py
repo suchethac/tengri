@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-"""TENGRI_HOST_DEVICES is honoured, or refused loudly; never dropped silently.
+"""TENGRI_HOST_DEVICES is honored, or refused loudly; never dropped silently.
 
 The device count is fixed when JAX initializes its backend. ``import blackjax`` (or any
 JAX operation) before ``import tengri`` starts it, and the request used to be ignored
@@ -26,7 +26,7 @@ def _run(code: str, host_devices: str | None) -> subprocess.CompletedProcess:
     )
 
 
-def test_request_is_honoured_when_tengri_comes_first():
+def test_request_is_honored_when_tengri_comes_first():
     out = _run("import tengri, jax; print(jax.device_count())", "4")
     assert out.returncode == 0, out.stderr[-2000:]
     assert out.stdout.strip().splitlines()[-1] == "4"
