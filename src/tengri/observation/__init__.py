@@ -43,7 +43,7 @@ from tengri.observation.line_list import LineList
 from tengri.observation.line_mask import build_line_mask
 from tengri.observation.line_ratio_data import LineRatioData
 from tengri.observation.line_treatment import LineTreatment
-from tengri.observation.noise import DETECTED, LOWER_LIMIT, UPPER_LIMIT, apply_zp_floor
+from tengri.observation.noise import DETECTED, LOWER_LIMIT, UPPER_LIMIT
 from tengri.observation.noise_model import NoiseModel
 from tengri.observation.observation import Observation
 from tengri.observation.photometry_config import Photometry
@@ -94,7 +94,6 @@ __all__ = [
     "apply_aperture_correction",
     "apply_lsf",
     "apply_wavelength_mask",
-    "apply_zp_floor",
     "blend_emission_lines",
     "build_eline_design_matrix",
     "build_line_mask",
@@ -110,3 +109,14 @@ __all__ = [
     "resolve_sigma_lib_kms",
     "velocity_broaden",
 ]
+
+
+def __getattr__(name: str):
+    if name == "apply_zp_floor":
+        raise AttributeError(
+            f"{name!r} was removed. The observed-flux calibration floor is one "
+            "declaration on the model's Observation: NoiseModel(calibration_floor=f, "
+            "scale='observed') passed as Observation(noise=NoiseModel(calibration_floor=f, "
+            "scale='observed')) when the model is built."
+        )
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -303,4 +303,4 @@ across pages; one S/N definition per cut.
 **What she can take from upstream today:** redshift-set continuity edges and per-galaxy edges on the batched stack,
 truncated `StudentT(lo=-3, hi=3)` with a smooth standardized bijection (may remove the wall), grouped dust and
 `transition_width_dex`, `lyc_max_age_yr=1e8`, the DESI reader / R-matrix / library deconvolution, sky and line masks,
-`apply_zp_floor`, `vmap_chunked`, the frozen-chain health check, and the batched template.
+a per-band observed-flux floor (`NoiseModel(calibration_floor=f, scale='observed')`), `vmap_chunked`, the frozen-chain health check, and the batched template.
