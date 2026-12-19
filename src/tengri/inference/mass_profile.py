@@ -977,7 +977,6 @@ PROFILE_MASS_BACKENDS = frozenset(
         "laplace",
         "mcmc",
         "mcmc_nuts",
-        "mcmc_nuts_fast",
         "mcmc_hmc",
         "mcmc_dynamic_hmc",
         "mcmc_ghmc",
