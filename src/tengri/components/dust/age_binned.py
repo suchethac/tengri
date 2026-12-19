@@ -254,6 +254,7 @@ class AgeBinnedDustComponentConfig(SEDComponentConfig):
     """
 
     screens: tuple[ScreenSpec, ...] = ()
+    shock_screen: str = "diffuse"
     transition_width_dex: float = 0.0
     name: str = "dust"
     nebular_screen: str = "mixture"
@@ -264,6 +265,11 @@ class AgeBinnedDustComponentConfig(SEDComponentConfig):
     fdust_credit_active: bool = True
 
     def __post_init__(self) -> None:
+        if self.shock_screen not in ("diffuse", "birth_cloud", "none"):
+            raise ValueError(
+                "AgeBinnedDustComponentConfig.shock_screen must be one of "
+                "'diffuse', 'birth_cloud', or 'none'."
+            )
         if self.nebular_screen not in AGE_BINNED_NEBULAR_SCREENS:
             raise ValueError(
                 f"AgeBinnedDustComponentConfig.nebular_screen={self.nebular_screen!r} must be "
@@ -382,9 +388,11 @@ class AgeBinnedDustComponent(TemplateThreading):
     edge are this component's birth-cloud screens: a hole geometry lets a
     covering fraction of the youngest light bypass them.
 
-    **Scope** (narrower than ``two_component``): no per-source screen choice
-    (``shock_screen``/``agn_screen``; ``nebular_screen`` takes only the default
-    mixture or ``'own'``) -- shock and AGN light pass through unattenuated; no
+    **Scope** (narrower than ``two_component``): ``shock_screen`` selects the
+    age-binned transmission at the oldest SSP age (``'diffuse'``, default), the
+    youngest SSP age (``'birth_cloud'``), or unity (``'none'``); shock continuum,
+    lines, and absorbed power use that choice. AGN light remains unattenuated;
+    ``nebular_screen`` takes only the default mixture or ``'own'``. No
     clumpy-geometry ``dust_f_obscuration`` floor; no Lyman-limit clip; no
     decoupled nebular law except through the dedicated ``nebular_screen='own'``
     screen (``law_neb`` is refused otherwise).
@@ -464,14 +472,17 @@ class AgeBinnedDustComponent(TemplateThreading):
         )
 
     def optional_inputs(self) -> tuple[DerivedKey, ...]:
-        """Optional cross-component reads: nebular continuum, line catalog, LyC keys.
+        """Optional cross-component reads: nebular, shock, line catalog, and LyC keys.
 
-        Unlike :class:`~tengri.components.dust.two_component.DustSEDComponent`
-        this component does not declare ``sed_shock``/``sed_agn`` as inputs
-        (out of scope, see the class docstring): shock and AGN light pass
-        through unattenuated by this component.
+        Shock continuum and lines are attenuated by ``shock_screen``; AGN
+        light remains outside this component's scope.
         """
         return (
+            DerivedKey(
+                "sed_shock",
+                "erg/s/Hz",
+                "Shock continuum attenuated by the configured age endpoint screen",
+            ),
             DerivedKey(
                 "sed_nebular",
                 "erg/s/Hz",
@@ -760,6 +771,16 @@ class AgeBinnedDustComponent(TemplateThreading):
         tau_int, tau_k = self._interval_tau(params, wave)
         t_int = interval_transmission(tau_int, 0.0)  # (n_interval, n_wave)
         sed_intrinsic_stellar = jnp.sum(lnu_age, axis=0)
+        transmission_age = mix_intervals(fractions, t_int)
+        if self.config.shock_screen == "none":
+            transmission_shock = jnp.ones_like(wave)
+        elif self.config.shock_screen == "birth_cloud":
+            transmission_shock = transmission_age[0]
+        else:
+            transmission_shock = transmission_age[-1]
+        _sed_shock = state.derived.get("sed_shock")
+        sed_shock = jnp.zeros_like(wave) if _sed_shock is None else jnp.asarray(_sed_shock)
+        sed_shock_attenuated = sed_shock * transmission_shock
 
         # ── 2. Lyman-continuum reprocessing + stellar attenuation ────────
         _lyc_t = state.derived.get("lyc_transmission")
@@ -829,36 +850,32 @@ class AgeBinnedDustComponent(TemplateThreading):
             log_line_lums_attenuated = jnp.asarray(_log_line_lums) + log10_magnitude(
                 transmission_lines
             )
-            # Shock light passes this component unattenuated (see the class
-            # docstring), so its lines do too: only the photoionized part takes the
-            # nebular screen (#3924).
             _log_shock = state.derived.get("log_shock_line_lums")
             _log_neb_only = state.derived.get("log_line_lums_nebular")
             if _log_shock is not None and _log_neb_only is not None:
                 _log_shock = jnp.asarray(_log_shock)
-                _has_shock = jnp.isfinite(_log_shock)
-                _neb_part = jnp.asarray(_log_neb_only) + log10_magnitude(transmission_lines)
-                _ln10 = jnp.log(10.0)
+                has_shock = jnp.isfinite(_log_shock)
+                shock_lines = self._shock_transmission(params, jnp.asarray(_line_waves), fractions)
+                neb_part = jnp.asarray(_log_neb_only) + log10_magnitude(transmission_lines)
+                shock_part = jnp.where(has_shock, _log_shock, 0.0) + log10_magnitude(shock_lines)
+                ln10 = jnp.log(10.0)
                 log_line_lums_attenuated = jnp.where(
-                    _has_shock,
-                    jnp.logaddexp(
-                        _neb_part * _ln10, jnp.where(_has_shock, _log_shock, 0.0) * _ln10
-                    )
-                    / _ln10,
+                    has_shock,
+                    jnp.logaddexp(neb_part * ln10, shock_part * ln10) / ln10,
                     log_line_lums_attenuated,
                 )
 
         # ── 4. Combine stellar + nebular SEDs ────────────────────────────
         # Preserve any non-stellar contribution already added to
-        # ``sed_intrinsic`` upstream (radio/X-ray/shock/AGN run unattenuated
-        # by this component, matching two_component's "none" screen choice;
-        # see the class docstring's Scope note).
+        # ``sed_intrinsic`` upstream (radio/X-ray/AGN run unattenuated by this
+        # component, matching two_component's "none" screen choice; the shock
+        # is swapped for its ``shock_screen``-attenuated form below).
         if state.sed_intrinsic is None:
             non_stellar_pre_dust = jnp.zeros_like(wave)
         else:
             non_stellar_pre_dust = state.sed_intrinsic - sed_intrinsic_stellar
-        non_stellar_other = non_stellar_pre_dust - sed_neb_total
-        sed_total = non_stellar_other + sed_neb_att_total + sed_attenuated
+        non_stellar_other = non_stellar_pre_dust - sed_neb_total - sed_shock
+        sed_total = non_stellar_other + sed_neb_att_total + sed_shock_attenuated + sed_attenuated
 
         # ── 5. Energy balance: integral of (intrinsic - attenuated) dν ───
         # Mirrors two_component's exact-path integral: stellar + nebular
@@ -872,8 +889,8 @@ class AgeBinnedDustComponent(TemplateThreading):
 
         _eb_cutoff = None if self.config.lyc_in_energy_balance else LYMAN_LIMIT_AA
         log_L_absorbed, _ = bolometric_absorbed_log10(
-            sed_intrinsic_stellar_eb + sed_neb_total,
-            sed_attenuated + sed_neb_att_total,
+            sed_intrinsic_stellar_eb + sed_neb_total + sed_shock,
+            sed_attenuated + sed_neb_att_total + sed_shock_attenuated,
             nu,
             wave=wave,
             lyman_cutoff_aa=_eb_cutoff,
@@ -920,6 +937,14 @@ class AgeBinnedDustComponent(TemplateThreading):
             sed_intrinsic=sed_total,
             derived=state.derived.with_(**derived_overrides),
         )
+
+    def _shock_transmission(self, params, wavelength, fractions):
+        """Transmission for shock emission at the configured age endpoint."""
+        if self.config.shock_screen == "none":
+            return jnp.ones_like(jnp.asarray(wavelength))
+        tau_int, _ = self._interval_tau(params, wavelength)
+        rows = mix_intervals(fractions, interval_transmission(tau_int, 0.0))
+        return rows[0] if self.config.shock_screen == "birth_cloud" else rows[-1]
 
     def _nebular_transmission(
         self,
