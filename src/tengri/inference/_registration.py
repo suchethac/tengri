@@ -295,8 +295,14 @@ def _runner_default(entry, name: str):
     """Return the default of ``name`` on the runner ``entry`` registers.
 
     ``compile()`` must warm the policy the run it precompiles for would adapt, so the
-    statics are read from the runner's signature rather than restated here.
+    statics are read the way ``Fitter.run`` resolves them: the method's
+    ``defaults.toml`` section first, then the runner's signature, never restated here.
     """
+    from tengri.parameters.defaults import get_inference_defaults
+
+    toml = get_inference_defaults(entry.name)
+    if name in toml:
+        return toml[name]
     return inspect.signature(entry.runner).parameters[name].default
 
 
