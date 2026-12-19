@@ -473,10 +473,10 @@ def repair_orphaned_atimes(cache_dir: str | os.PathLike[str] | None = None) -> i
         repaired += 1
 
     if repaired:
-        logger.warning(
-            "Repaired %d orphaned entr%s in the JAX compilation cache at %s. "
-            "Cache writes were failing until now; reads were unaffected, so the "
-            "cache served hits while quietly refusing to grow (#1661).",
+        logger.info(
+            "Repaired %d JAX compilation-cache entr%s at %s that had no "
+            "access-time marker (left by a concurrent write or eviction, or by "
+            "a failed write); the size cap now tracks them (#1661).",
             repaired,
             "y" if repaired == 1 else "ies",
             target,

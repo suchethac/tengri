@@ -471,7 +471,7 @@ def dense_basis(
        arXiv:1702.04371. https://doi.org/10.3847/1538-4357/aa63f0
     .. [2] K. Iyer et al., "Nonparametric Star Formation History Reconstruction with
        Gaussian Processes. I. Counting Major Episodes of Star Formation," ApJ, 879,
-       116 (2019). arXiv:1901.02877. https://doi.org/10.3847/1538-4357/aaf563
+       116 (2019). arXiv:1901.02877. https://doi.org/10.3847/1538-4357/ab2052
     """
     # --- Validate and collect tx fractions ---
     n_param = len(tx_kwargs)
@@ -608,7 +608,7 @@ def dense_basis_pure(
 
     A lightweight variant of :func:`dense_basis` optimized for use as the
     mean component in a composed model with a GP field modulator
-    (``sfh=["dense_basis", "field"]``). Eliminates the GP kernel overhead
+    (``sfh={'type': ['dense_basis', 'field']}``). Eliminates the GP kernel overhead
     and observation-epoch SFR constraints, using fast PCHIP monotone interpolation
     instead.
 
@@ -658,7 +658,7 @@ def dense_basis_pure(
        arXiv:1702.04371. https://doi.org/10.3847/1538-4357/aa63f0
     .. [2] K. Iyer et al., "Nonparametric Star Formation History Reconstruction with
        Gaussian Processes. I. Counting Major Episodes of Star Formation," ApJ, 879,
-       116 (2019). arXiv:1901.02877. https://doi.org/10.3847/1538-4357/aaf563
+       116 (2019). arXiv:1901.02877. https://doi.org/10.3847/1538-4357/ab2052
     .. [3] F. N. Fritsch and R. E. Carlson, "Monotone Piecewise Cubic Interpolation,"
        SIAM J. Numer. Anal., 17, 238 (1980).
        https://doi.org/10.1137/0717021

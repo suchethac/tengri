@@ -29,7 +29,7 @@ class Likelihood(Protocol):
 
     - ``GaussianLikelihood``: independent Gaussian errors
       (chi-squared + log-normalization).
-    - ``StudentTLikelihood``: heavy-tailed alternative for outlier
+    - ``NoiseModel(student_t_dof=nu)``: heavy-tailed alternative for outlier
       tolerance.
     - ``GPLikelihood``: Gaussian-process correlated noise on
       spectroscopy.
