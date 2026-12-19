@@ -221,7 +221,7 @@ look up resolution curves:
 Variable resolution R ~ 30--330 across 0.6--5.3 microns (Jakobsen et al. 2022):
 
 ```python
-spec_config = Spectroscopy.nirspec_prism(
+spec_config = Spectroscopy(instrument="jwst_nirspec_prism", wave_obs=
     wave_obs,                    # observed wavelength grid (Angstrom)
     calibration_order=3,         # optional: Chebyshev calibration
     eline_marginalize=True,      # optional: emission line marginalization
@@ -234,7 +234,7 @@ spec_config = Spectroscopy.nirspec_prism(
 Roughly constant R ~ 1000:
 
 ```python
-spec_config = Spectroscopy.nirspec_g140m(wave_obs)
+spec_config = Spectroscopy(instrument="jwst_nirspec_g140m", wave_obs=wave_obs)
 # resolution = 1000.0 (scalar)
 ```
 
@@ -243,7 +243,7 @@ spec_config = Spectroscopy.nirspec_g140m(wave_obs)
 For any instrument with approximately constant spectral resolution:
 
 ```python
-spec_config = Spectroscopy.constant_r(wave_obs, R=3000)
+spec_config = Spectroscopy(wave_obs=wave_obs, resolution=3000)
 ```
 
 ### Custom resolution
@@ -428,7 +428,7 @@ Typical orders: 2--5 for PRISM data, 1--3 for grating spectroscopy.
 `cal_cN`, each with a `Gaussian(0, 0.1)` prior:
 
 ```python
-spec_config = Spectroscopy.nirspec_prism(
+spec_config = Spectroscopy(instrument="jwst_nirspec_prism", wave_obs=
     wave_obs,
     calibration_order=3,
 )
@@ -494,7 +494,7 @@ import jax.numpy as jnp
 
 custom_lines = jnp.array([4861.33, 5006.84, 6562.80])  # H-beta, [OIII], H-alpha
 
-spec_config = Spectroscopy.nirspec_prism(
+spec_config = Spectroscopy(instrument="jwst_nirspec_prism", wave_obs=
     wave_obs,
     eline_marginalize=True,
     eline_wavelengths=custom_lines,
@@ -578,7 +578,7 @@ obs = Observation(
         "jwst_f090w", "jwst_f150w", "jwst_f200w",
         "jwst_f277w", "jwst_f356w", "jwst_f444w",
     ]),
-    spectroscopy=Spectroscopy.nirspec_prism(
+    spectroscopy=Spectroscopy(instrument="jwst_nirspec_prism", wave_obs=
         wave_obs,
         calibration_order=3,
     ),
@@ -647,7 +647,7 @@ are automatically merged into `Parameters`.
 
 ```python
 obs = Observation(
-    spectroscopy=Spectroscopy.nirspec_prism(wave_obs, calibration_order=3),
+    spectroscopy=Spectroscopy(instrument="jwst_nirspec_prism", wave_obs=wave_obs, calibration_order=3),
     noise=NoiseModel(calibration_floor=Uniform(0.01, 0.15)),
 )
 
@@ -712,7 +712,7 @@ Every observation has a `.summary()` method following the same convention as
 ```python
 obs = Observation(
     photometry=Photometry.from_names(["jwst_f200w", "jwst_f356w", "jwst_f444w"]),
-    spectroscopy=Spectroscopy.nirspec_prism(wave_obs, calibration_order=3),
+    spectroscopy=Spectroscopy(instrument="jwst_nirspec_prism", wave_obs=wave_obs, calibration_order=3),
     noise=NoiseModel(calibration_floor=Uniform(0.01, 0.15)),
 )
 
@@ -791,7 +791,7 @@ fitter = Fitter(model, spec_flux, spec_noise, data_type="spectroscopy")
 
 # NEW -- observation declares everything, auto-merge handles params
 obs = Observation(
-    spectroscopy=Spectroscopy.nirspec_prism(wave_obs, calibration_order=2),
+    spectroscopy=Spectroscopy(instrument="jwst_nirspec_prism", wave_obs=wave_obs, calibration_order=2),
     noise=NoiseModel(calibration_floor=Uniform(0.01, 0.15)),
 )
 model = SEDModel(spec, ssp, observation=obs)  # auto-precomputes, auto-merges
@@ -863,7 +863,7 @@ from tengri import (
 ssp = load_ssp_data("data/ssp_fsps_v3.2.h5")
 
 obs = Observation(
-    spectroscopy=Spectroscopy.nirspec_prism(
+    spectroscopy=Spectroscopy(instrument="jwst_nirspec_prism", wave_obs=
         wave_obs,                    # observed wavelength grid (Angstrom)
         calibration_order=3,         # 3rd-order Chebyshev calibration
         eline_marginalize=True,      # marginalize emission line amplitudes
@@ -909,7 +909,7 @@ obs = Observation(
         "jwst_f090w", "jwst_f150w", "jwst_f200w",
         "jwst_f277w", "jwst_f356w", "jwst_f444w",
     ]),
-    spectroscopy=Spectroscopy.nirspec_prism(
+    spectroscopy=Spectroscopy(instrument="jwst_nirspec_prism", wave_obs=
         wave_obs,
         calibration_order=3,
     ),
@@ -1029,9 +1029,9 @@ ssp = load_ssp_data("data/ssp_fsps_v3.2.h5")
 # Custom high-resolution spectrograph
 wave_obs = jnp.linspace(3800, 7000, 5000)  # optical range, Angstrom
 obs = Observation(
-    spectroscopy=Spectroscopy.constant_r(
-        wave_obs,
-        R=5000,
+    spectroscopy=Spectroscopy(
+        wave_obs=wave_obs,
+        resolution=5000,
         sigma_lib_kms=70.0,      # MILES library resolution
         calibration_order=5,      # 5th-order calibration for ground-based data
         eline_marginalize=True,
@@ -1159,9 +1159,9 @@ Frozen dataclass. Declares the spectroscopic instrument.
 
 | Method                                    | Description                                    |
 |------------------------------------------|------------------------------------------------|
-| `Spectroscopy.nirspec_prism(wave_obs, **kw)` | JWST NIRSpec PRISM (variable R ~ 30--330)  |
-| `Spectroscopy.nirspec_g140m(wave_obs, **kw)` | JWST NIRSpec G140M (R ~ 1000)              |
-| `Spectroscopy.constant_r(wave_obs, R, **kw)` | Constant-R spectrograph                     |
+| `Spectroscopy(instrument="jwst_nirspec_prism", wave_obs=wave_obs, **kw)` | JWST NIRSpec PRISM (variable R ~ 30--330)  |
+| `Spectroscopy(instrument="jwst_nirspec_g140m", wave_obs=wave_obs, **kw)` | JWST NIRSpec G140M (R ~ 1000)              |
+| `Spectroscopy(wave_obs, resolution=R)`       | Constant-R spectrograph                        |
 
 All factory methods accept `sigma_lib_kms`, `calibration_order`,
 `eline_marginalize`, and additional `**kwargs` passed through to the constructor.
