@@ -2073,6 +2073,172 @@ def _is_default_fixed(x: object) -> bool:
     return isinstance(x, Fixed) and x._value is DEFAULT
 
 
+class IsotropicInclination(Distribution):
+    r"""Isotropic viewing angle: :math:`p(i) \propto \sin i` on ``[lo, hi]`` [deg].
+
+    The prior on an inclination ``i`` measured from the polar axis (0 = face-on,
+    90 = edge-on) when every viewing direction is equally likely, i.e. uniform in
+    :math:`\cos i`. A free ``agn_inc_deg`` under this prior gives the same posterior
+    as a free :math:`\cos i` under ``Uniform`` on the matching interval.
+
+    Parameters
+    ----------
+    lo : float, optional
+        Lower bound [deg], in ``[0, 90)``. Default 0.
+    hi : float, optional
+        Upper bound [deg], in ``(lo, 90]``. Default 90.
+    description : str, optional
+        Free-text description.
+    units : str, optional
+        Units label. Default ``"deg"``.
+    default : float, optional
+        Fixed-fallback value [deg].
+
+    Raises
+    ------
+    ValueError
+        If not ``0 <= lo < hi <= 90``.
+
+    Notes
+    -----
+    **JIT-compatible**: yes, ``jnp`` primitives only.
+
+    With :math:`c_{lo} = \cos(lo)`, :math:`c_{hi} = \cos(hi)` the density in degrees is
+
+    .. math::
+        p(i) = \frac{\pi}{180} \frac{\sin i}{c_{lo} - c_{hi}}, \qquad lo \le i \le hi,
+
+    the CDF is :math:`F(i) = (c_{lo} - \cos i) / (c_{lo} - c_{hi})`, and the standardized
+    map takes :math:`u = \Phi(\xi)` to
+
+    .. math::
+        i = 2 \arcsin\sqrt{w / 2}, \qquad w = (1 - c_{lo}) + u\,(c_{lo} - c_{hi}),
+
+    which is :math:`\arccos(c_{lo} - u (c_{lo} - c_{hi}))` written in the half-angle form,
+    finite in value and slope as ``i`` approaches the face-on bound.
+    """
+
+    _NATURAL_SUPPORT: tuple[float, float] = (0.0, 90.0)
+
+    def __init__(
+        self,
+        lo: float = 0.0,
+        hi: float = 90.0,
+        description: str = "",
+        *,
+        units: str = "deg",
+        default: float | None = None,
+    ):
+        if not (0.0 <= lo < hi <= 90.0):
+            raise ValueError(f"IsotropicInclination requires 0 <= lo < hi <= 90, got {lo}, {hi}")
+        self._lo = float(lo)
+        self._hi = float(hi)
+        self._c_lo = float(np.cos(np.radians(self._lo)))
+        self._c_hi = float(np.cos(np.radians(self._hi)))
+        self.description = description
+        self.units = units
+        self._register_default(default)
+
+    @property
+    def bounds(self) -> tuple[float, float]:
+        """Lower and upper bounds ``(lo, hi)`` [deg].
+
+        Returns
+        -------
+        tuple[float, float]
+            Bounds in degrees.
+        """
+        return (self._lo, self._hi)
+
+    def _from_u(self, u: jnp.ndarray) -> jnp.ndarray:
+        w = (1.0 - self._c_lo) + u * (self._c_lo - self._c_hi)
+        return jnp.degrees(2.0 * jnp.arcsin(jnp.sqrt(jnp.clip(w, 0.0, 2.0) / 2.0)))
+
+    def sample(self, key: jax.Array) -> jnp.ndarray:
+        """Draw one inclination [deg].
+
+        Parameters
+        ----------
+        key : jax.Array
+            JAX PRNG key.
+
+        Returns
+        -------
+        ndarray
+            One draw in ``[lo, hi]`` [deg].
+        """
+        return self._from_u(jax.random.uniform(key))
+
+    def log_prob(self, x: jnp.ndarray) -> jnp.ndarray:
+        """Log density [1/deg] at ``x`` [deg]; ``-inf`` outside ``[lo, hi]``.
+
+        Parameters
+        ----------
+        x : float or array_like
+            Inclination [deg].
+
+        Returns
+        -------
+        ndarray
+            Log density.
+        """
+        x = jnp.asarray(x)
+        in_bounds = (x >= self._lo) & (x <= self._hi)
+        safe = jnp.where(in_bounds, x, 0.5 * (self._lo + self._hi))
+        lp = (
+            jnp.log(jnp.sin(jnp.radians(safe)))
+            + jnp.log(jnp.pi / 180.0)
+            - jnp.log(self._c_lo - self._c_hi)
+        )
+        return jnp.where(in_bounds, lp, -jnp.inf)
+
+    def unstandardize(self, xi: jnp.ndarray) -> jnp.ndarray:
+        """Map :math:`\\xi \\sim N(0, 1)` to the isotropic inclination [deg].
+
+        Parameters
+        ----------
+        xi : float or array_like
+            Standardized latent value.
+
+        Returns
+        -------
+        ndarray
+            Inclination in ``[lo, hi]`` [deg].
+        """
+        u = 0.5 * (1.0 + jax.scipy.special.erf(xi / jnp.sqrt(2.0)))
+        return self._from_u(u)
+
+    def standardize(self, theta: jnp.ndarray) -> jnp.ndarray:
+        """Inverse of :meth:`unstandardize`.
+
+        Parameters
+        ----------
+        theta : float or array_like
+            Inclination [deg].
+
+        Returns
+        -------
+        ndarray
+            Standardized latent value.
+        """
+        u = (self._c_lo - jnp.cos(jnp.radians(theta))) / (self._c_lo - self._c_hi)
+        u = jnp.clip(u, 1e-7, 1.0 - 1e-7)
+        return jnp.sqrt(2.0) * jax.scipy.special.erfinv(2.0 * u - 1.0)
+
+    def __repr__(self) -> str:
+        return f"IsotropicInclination({self._lo}, {self._hi})"
+
+    def __eq__(self, other) -> bool:
+        return (
+            isinstance(other, IsotropicInclination)
+            and self._lo == other._lo
+            and self._hi == other._hi
+        )
+
+    def __hash__(self) -> int:
+        return hash((IsotropicInclination, self._lo, self._hi))
+
+
 class Fixed(Distribution):
     """Fixed (non-free) parameter with a constant value.
 
