@@ -33,39 +33,6 @@ agn = ""
 redshift = 0.1
 
 
-[sfh]
-# Lookback-time grid resolution for the orchestrator-published
-# ``derived["sfr_history"]`` and ``derived["sfh_grid_lbt_yr"]``, and
-# the GP latent grid when ``sfh`` includes ``"field"``. 256 gives
-# visually smooth parametric SFHs and adequate GP resolution; bumped
-# 2026-05-28 from 64 to remove the angular look near galaxy formation
-# seen in reproduction/cigale §2.
-n_grid = 256
-
-# Replace met_logzsol with a two-endpoint metallicity ramp
-evolving_metallicity = false
-
-# Enable [α/Fe] evolution with lookback time
-alpha_fe_evolving = false
-
-# Derive Z(t) from SFH via gas-regulator model
-chem_evol = false
-
-# Metallicity interpolation: "smooth" (triweight) | "linear" (FSPS-compatible)
-met_interp = "smooth"
-
-# Triweight kernel bandwidth in dex (met_interp = "smooth")
-lgmet_scatter = 0.1
-
-
-
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Inference defaults
-# Parameters used by Fitter.run() when not explicitly passed by the caller.
-# ─────────────────────────────────────────────────────────────────────────────
-
 [inference]
 # Default method for the module-level fit_model() when its method argument is
 # omitted. Fitter.run(), ForwardModel.fit() and SEDModel.fit() default to
