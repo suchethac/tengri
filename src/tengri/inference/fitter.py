@@ -5388,6 +5388,7 @@ class Fitter:
 
                 return _ld
 
+            memo_key = None
         else:
             _logdensity_2arg = self._get_or_build_logdensity_fn()
 
@@ -5399,7 +5400,16 @@ class Fitter:
 
                 return _ld
 
-        _run_draw = _build_draw(_ld_from)
+            memo_key = (
+                "blackjax_draw",
+                self.compile_signature(),
+                int(n_samples),
+                int(n_warmup),
+            )
+
+        _run_draw = self._memo_batch_kernel(
+            "_blackjax_draw_kernel_cache", memo_key, lambda: _build_draw(_ld_from)
+        )
         sample_positions = _run_draw(warmup_key, sample_key, pos_dict, self._data_args)
 
         if verbose:
