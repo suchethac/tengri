@@ -48,8 +48,8 @@ class ThemisIRSEDComponent(EmissionComponent):
     References
     ----------
     .. [1] Jones, A. P., Ysard, N., Köhler, M., et al., 2017,
-       "The THEMIS model: A review", A&A, 602, A46.
-       https://doi.org/10.1051/0004-6361/201628997
+       "The global dust modelling framework THEMIS", A&A, 602, A46.
+       https://doi.org/10.1051/0004-6361/201630225
 
     """
 

@@ -35,8 +35,17 @@ DSPS HDF5 — so the §1 residual is interpolation alone. For the AGN line regio
 
 ## Prerequisites
 
+The stored page was rendered with cosmos-synthesizer 1.3.3 code and its 1.2.0 grid files.
+
+Synthesizer switched its default luminosity unit to L☉ after release 1.2.0 (its `units_changelog.yml`). The drivers in `_drivers/` are written for 1.3.3 and convert explicitly. Under 1.2.0, UnifiedAGN returns every AGN component (disc, NLR, BLR, torus) in L☉/Hz while labeling it erg/s/Hz, so each AGN spectrum comes out 1/3.828e33 too small; stellar spectra are unaffected. Pin `cosmos-synthesizer==1.3.3`.
+
+Three calls in `_drivers/synthesizer_driver.py` follow the 1.3.3 API:
+- `calculate_Q_from_U` takes the hydrogen density with units (`n_h * cm**-3`) and returns a `unyt` quantity in 1/s.
+- `DraineLi07` takes `grid_name` and `grid_dir` instead of a loaded `Grid`.
+- The analytic dust emitters (Blackbody, Greybody, Casey12) integrate to 1 L☉; the driver divides by L☉ so each shape integrates to 1 erg/s per unit L_bol.
+
 ```bash
-pip install cosmos-synthesizer jupytext jupyter
+pip install 'cosmos-synthesizer==1.3.3' jupytext jupyter
 ```
 
 Then download Synthesizer's **test** grids (the notebook runs on these — no

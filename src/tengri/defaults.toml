@@ -69,7 +69,7 @@ lgmet_scatter = 0.1
 [inference]
 # Default method for the module-level fit_model() when its method argument is
 # omitted. Fitter.run(), ForwardModel.fit() and SEDModel.fit() default to
-# DEFAULT_METHOD = "mcmc_nuts_fast" (tengri.inference._backend_registry), not to
+# DEFAULT_METHOD = "mcmc_nuts" (tengri.inference._backend_registry), not to
 # this value.
 #
 # Run `tengri.list_inference_methods()` for the live list — it is generated
@@ -112,12 +112,7 @@ refresh_rate = 0.0        # Partial momentum refresh rate (0 = pure ray tracing)
 
 
 [inference.mcmc_nuts]
-n_warmup  = 500    # HMC warmup (dual-averaging step-size adaptation)
-n_samples = 1000   # Posterior samples after warmup
-
-[inference.mcmc_nuts_fast]
-# The 20 s photometry recipe (bench/reports/2026-09-11_profile_mass_20s.md):
-# the warmup is the burn-in, four chains give the split R-hat its teeth.
+# The 20 s photometry recipe; warmup is burn-in, four chains give split R-hat its teeth.
 n_chains           = 4
 n_warmup           = 150
 n_burnin           = 0
