@@ -484,7 +484,7 @@ def test_sfr_history_integral_equals_formed_mass_composite_field(synthetic_ssp_w
         formed_mass = 10.0 ** float(st.derived["log_mstar_formed"])
 
         # The first cell back to lookback 0 is formed mass too (#3228).
-    trapz_support = np.trapezoid(sfr_history, lbt_yr) + sfr_history[0] * lbt_yr[0]
+        trapz_support = np.trapezoid(sfr_history, lbt_yr) + sfr_history[0] * lbt_yr[0]
 
         np.testing.assert_allclose(
             trapz_support,
