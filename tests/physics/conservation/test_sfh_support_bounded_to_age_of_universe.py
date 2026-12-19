@@ -410,8 +410,8 @@ def test_sfr_history_integral_equals_formed_mass(family, z, mult, age_kernel, sy
     #2640 regression case) regimes, on both age kernels.
 
     The published history ends at ``age(z)`` and carries one factor, so its
-    PLAIN trapezoid over the published grid equals the formed mass to float64
-    precision.
+    trapezoid over the published grid, plus its first cell held flat back to
+    lookback 0 (#3228), equals the formed mass to float64 precision.
     """
     age_gyr = float(age_at_z(z))
     onset_name = ONSET_PARAMS_BY_FAMILY[family]
@@ -425,7 +425,8 @@ def test_sfr_history_integral_equals_formed_mass(family, z, mult, age_kernel, sy
     sfr_history = np.asarray(st.derived["sfr_history"])
     formed_mass = 10.0 ** float(st.derived["log_mstar_formed"])
 
-    trapz_support = np.trapezoid(sfr_history, lbt_yr)
+    # The first cell back to lookback 0 is formed mass too (#3228).
+    trapz_support = np.trapezoid(sfr_history, lbt_yr) + sfr_history[0] * lbt_yr[0]
 
     np.testing.assert_allclose(
         trapz_support,
@@ -482,7 +483,8 @@ def test_sfr_history_integral_equals_formed_mass_composite_field(synthetic_ssp_w
         sfr_history = np.asarray(st.derived["sfr_history"])
         formed_mass = 10.0 ** float(st.derived["log_mstar_formed"])
 
-        trapz_support = np.trapezoid(sfr_history, lbt_yr)
+        # The first cell back to lookback 0 is formed mass too (#3228).
+    trapz_support = np.trapezoid(sfr_history, lbt_yr) + sfr_history[0] * lbt_yr[0]
 
         np.testing.assert_allclose(
             trapz_support,

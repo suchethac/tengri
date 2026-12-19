@@ -1133,14 +1133,44 @@ def collapse_to_support(sfr, lbt_grid_yr, t_obs_gyr):
     return jnp.where(inside, t, age_yr), jnp.where(inside, sfr, s_age)
 
 
+def support_mass(sfr_pub, t_pub):
+    r"""Mass formed on ``[0, age(z)]`` by a published history [Msun].
+
+    The trapezoid over the published grid plus the first cell held flat back to
+    lookback 0: the grid starts at its first node (1 Myr on the default grid), and
+    the mass formed since then is real (#3228).
+
+    .. math::
+
+        M = \int_{t_0}^{t_{\rm end}} \mathrm{SFR}\,dt + \mathrm{SFR}(t_0)\,t_0
+
+    with :math:`t_0` the first lookback node [yr] and SFR in [Msun/yr].
+
+    Parameters
+    ----------
+    sfr_pub : array_like, shape (n_grid,)
+        SFR on the published grid [Msun/yr].
+    t_pub : array_like, shape (n_grid,)
+        Published lookback grid, non-decreasing [yr].
+
+    Returns
+    -------
+    jnp.ndarray
+        Formed mass [Msun].
+    """
+    sfr_pub = jnp.asarray(sfr_pub)
+    t_pub = jnp.asarray(t_pub)
+    return jnp.trapezoid(sfr_pub, t_pub) + sfr_pub[0] * t_pub[0]
+
+
 def history_rescale_factor(sfr, lbt_grid_yr, t_obs_gyr, target_mass):
     """The one uniform factor that makes the published history carry ``target_mass``.
 
-    Measured by the plain trapezoid on the :func:`collapse_to_support` grid;
+    Measured by :func:`support_mass` on the :func:`collapse_to_support` grid;
     ``1`` when that integral is zero.
     """
     t_pub, s_pub = collapse_to_support(sfr, lbt_grid_yr, t_obs_gyr)
-    mass = jnp.trapezoid(s_pub, t_pub)
+    mass = support_mass(s_pub, t_pub)
     ok = mass > representable_denominator(1e-30)
     return jnp.where(ok, target_mass / jnp.where(ok, mass, 1.0), 1.0)
 
@@ -1167,7 +1197,7 @@ def bounded_rescaled_history(sfr, lbt_grid_yr, t_obs_gyr, target_mass):
     Returns
     -------
     t_pub, sfr_pub : ndarray, shape (n_grid,)
-        ``trapezoid(sfr_pub, t_pub) == target_mass`` to round-off, no node and
+        ``support_mass(sfr_pub, t_pub) == target_mass`` to round-off, no node and
         no trapezoid area beyond ``age(z)``.
 
     Notes
@@ -1195,7 +1225,7 @@ def _pin_table_mass(total_mass, params, sfh_fn, tab_lbt_yr, t_obs_gyr):
         target = 10.0 ** jnp.asarray(params["sfh_table_log_total_mass"])
     else:
         t_pub, s_pub = collapse_to_support(sfh_fn(tab_lbt_yr), tab_lbt_yr, t_obs_gyr)
-        target = jnp.trapezoid(s_pub, t_pub)
+        target = support_mass(s_pub, t_pub)
     return jnp.where(total_mass > representable_denominator(1e-30), target, total_mass)
 
 
