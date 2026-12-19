@@ -2675,7 +2675,7 @@ class Fitter:
         - simple diagonal Gaussian → ``PhotometryLikelihood`` /
           ``SpectroscopyLikelihood``
         - joint phot+spec → ``CompositeLikelihood``
-        - Student-t (variable noise) → ``StudentTLikelihood``
+        - Student-t (variable noise) → ``NoiseModel(student_t_dof=nu)``
         - censored data → ``CensoredLikelihood``
         - spec covariance → ``MultivariateGaussianLikelihood``
         - calibration marginalization → ``CalibrationMarginalizedLikelihood``

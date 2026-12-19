@@ -52,7 +52,7 @@ def build_base_likelihood(context: InferenceContext):
     - simple diagonal Gaussian → ``PhotometryLikelihood`` /
       ``SpectroscopyLikelihood``
     - joint phot+spec → ``CompositeLikelihood``
-    - Student-t (variable noise) → ``StudentTLikelihood``
+    - Student-t (variable noise) → ``NoiseModel(student_t_dof=nu)``
     - censored data → ``CensoredLikelihood``
     - spec covariance → ``MultivariateGaussianLikelihood``
     - calibration marginalization → ``CalibrationMarginalizedLikelihood``
@@ -84,8 +84,8 @@ def build_base_likelihood(context: InferenceContext):
         ELineMarginalizedLikelihood,
         ModelELineMarginalizedLikelihood,
         MultivariateGaussianLikelihood,
-        StudentTLikelihood,
     )
+    from tengri.inference.likelihoods.protocol import StudentTLikelihood
     from tengri.inference.photometry_likelihood import PhotometryLikelihood
     from tengri.inference.spectroscopy_likelihood import SpectroscopyLikelihood
     from tengri.observation.noise import (
@@ -585,7 +585,7 @@ def build_likelihood_extras(context: InferenceContext):
 
 def _phot_block(context, n_phot, floor_param, marginal_dof):
     """The photometric block of a joint marginal: Gaussian, or floored and heavy-tailed."""
-    from tengri.inference.likelihoods import StudentTLikelihood
+    from tengri.inference.likelihoods.protocol import StudentTLikelihood
     from tengri.inference.photometry_likelihood import PhotometryLikelihood
 
     if floor_param is None:
@@ -642,7 +642,8 @@ def _covariance_kw(context):
 def _student_t_covariance(context, dof):
     """Variable noise on a spectrum with a pixel covariance; ``None`` when it has none."""
     from tengri.inference.composite_likelihood import CompositeLikelihood
-    from tengri.inference.likelihoods import MultivariateGaussianLikelihood, StudentTLikelihood
+    from tengri.inference.likelihoods import MultivariateGaussianLikelihood
+    from tengri.inference.likelihoods.protocol import StudentTLikelihood
 
     kw = _covariance_kw(context)
     if not kw:
@@ -680,7 +681,8 @@ def _student_t_fitted_lines(context, dof):
     """Heavy-tailed noise with explicit line amplitudes: one block carries the lines."""
     from tengri.inference.channels import line_channel
     from tengri.inference.composite_likelihood import CompositeLikelihood
-    from tengri.inference.likelihoods import ELineFittedLikelihood, StudentTLikelihood
+    from tengri.inference.likelihoods import ELineFittedLikelihood
+    from tengri.inference.likelihoods.protocol import StudentTLikelihood
 
     builder = _make_eline_design_builder(context)
     if builder is None:

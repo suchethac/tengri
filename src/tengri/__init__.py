@@ -524,7 +524,6 @@ from tengri.observation.filters import (
 )
 from tengri.observation.noise import (
     PoissonNoiseLikelihood,
-    StudentTLikelihood,
     compute_effective_noise,
     compute_std_inv,
     exp_squared_kernel,
@@ -1130,7 +1129,12 @@ _LAZY_PLOTTING = frozenset(
 )
 
 
+_REMOVED_STUDENT_T_NAMES = frozenset({"StudentTLikelihood"})
+
+
 def __getattr__(name: str) -> object:
+    if name in _REMOVED_STUDENT_T_NAMES:
+        raise AttributeError(f"{name!r} was removed. Use NoiseModel(student_t_dof=nu) instead.")
     if name == "plot":
         import tengri.plot as _plot
 
