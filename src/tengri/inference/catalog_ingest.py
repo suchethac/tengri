@@ -50,7 +50,8 @@ def observed_relative_error_removed_message(surface: str) -> TypeError:
         f"passed as Observation(noise=NoiseModel(calibration_floor=f, "
         f"scale='observed')) when the model is built. It folds "
         f"sigma_eff = hypot(err, f * |obs|) into the detected bands inside the "
-        f"likelihood, which leaves the posterior unchanged."
+        f"likelihood, which leaves the posterior unchanged, except that a detected "
+        f"band with zero error is now refused at ingestion instead of floored."
     )
 
 

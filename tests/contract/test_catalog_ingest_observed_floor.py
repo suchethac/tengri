@@ -71,3 +71,19 @@ def test_default_ingest_leaves_the_errors_unchanged():
     ca = ingest_catalog(_table(), photometry=_phot(), flux_unit="mJy")
     np.testing.assert_allclose(ca.noise[0, 0], 0.4e-26, rtol=1e-12)
     np.testing.assert_allclose(ca.noise[0, 2], 0.6e-26, rtol=1e-12)
+
+
+def test_detected_band_with_zero_error_is_refused_not_floored():
+    """The ingest floor used to lift a zero error on a detected band; now ingestion refuses it.
+
+    The likelihood-side floor cannot repair a zero measurement error at ingestion, so the
+    band is refused under ``missing="error"`` and marked absent under ``missing="mask"``.
+    """
+    from tengri.inference.catalog_ingest import ingest_catalog
+
+    table = _table()
+    table["sdss_r_err"] = np.array([0.0])
+    with pytest.raises(ValueError, match="Non-positive error with finite flux"):
+        ingest_catalog(table, photometry=_phot(), flux_unit="mJy")
+    masked = ingest_catalog(table, photometry=_phot(), flux_unit="mJy", missing="mask")
+    assert not bool(np.asarray(masked.presence)[0, 1])
