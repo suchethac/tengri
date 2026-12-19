@@ -155,8 +155,8 @@ def validate_precompute_module(component_name: str, module: ModuleType) -> None:
 
     This validation is **not comprehensive** (does not guarantee JIT compatibility
     or correct lookup signature); it only checks that the precompute result
-    has basic shape metadata. Finer errors surface during inference when
-    ``build_lookup`` attempts to read the result.
+    has basic shape metadata. Finer errors surface during inference when a
+    module's table/lookup builder reads the result.
 
     Parameters
     ----------
@@ -168,8 +168,8 @@ def validate_precompute_module(component_name: str, module: ModuleType) -> None:
     Raises
     ------
     AttributeError
-        If the module lacks required Protocol methods (``precompute``,
-        ``build_lookup``).
+        If the module lacks the required Protocol attribute (``AXIS_PARAMS``;
+        the only member since #3648).
     RuntimeError
         If validation of a sample precompute result fails (missing ``shape``,
         ``data``, or component-specific expected attributes).
@@ -182,12 +182,9 @@ def validate_precompute_module(component_name: str, module: ModuleType) -> None:
     """
     from tengri.forward.precompute.protocol import PrecomputeModule
 
-    # Check Protocol surface
+    # Check Protocol surface: AXIS_PARAMS is the only required member (#3648).
     if not isinstance(module, PrecomputeModule):
-        missing = []
-        for attr in ("AXIS_PARAMS", "precompute", "build_lookup"):
-            if not hasattr(module, attr):
-                missing.append(attr)
+        missing = [] if hasattr(module, "AXIS_PARAMS") else ["AXIS_PARAMS"]
         raise AttributeError(
             f"Precompute module for {component_name!r} missing required "
             f"Protocol attributes: {missing}. Module: {module}"
