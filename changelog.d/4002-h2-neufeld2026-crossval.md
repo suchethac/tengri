@@ -1,0 +1,2 @@
+Added
+- **Cross-check of the H2 level populations against Neufeld (2026) (#4002).** A subset of the published non-LTE grid (14 temperatures from 100 to 2000 K, 7 H2 densities from 1e2 to 1e8 cm^-3, H2 colliders and Flower & Roueff rates on both sides) is compared with tengri's departure coefficients: median 0.07 %, 95th percentile 4.6 %, at most 11.8 % where b_J > 0.1. Integrated over a T^-4.5 power law, S(0) to S(7) agree within 0.057 dex.

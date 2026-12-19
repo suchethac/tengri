@@ -51,6 +51,8 @@ from tengri.inference.likelihoods.terms import (
     correlated_noise_term,
     correlated_term,
     floor_value,
+    resolve_floor,
+    scored_floor_and_noise,
     student_t_term,
 )
 from tengri.utils.scale import diag_gaussian_log_normalization
@@ -312,6 +314,8 @@ class StudentTLikelihood:
     obs_key: str | None = None
     err_key: str | None = None
     data_slice: tuple[int, int] | None = None
+    f_cal_array: jnp.ndarray | None = None
+    floor_scale: str = "model"
 
     def log_prob(
         self,
@@ -322,15 +326,12 @@ class StudentTLikelihood:
         # When ``f_cal_param`` is set, the calibration uncertainty is a
         # free parameter the inference engine fits, read it from the
         # params dict each call. Otherwise fall back to the static
-        # ``f_cal`` constant.
-        f_cal = floor_value(params, self.f_cal_param, self.f_cal)
-        return student_t_term(
-            prediction[self.channel],
-            resolve_channel_data(self.obs, self.obs_key, self.data_slice, data_args),
-            resolve_channel_data(self.err, self.err_key, self.data_slice, data_args),
-            f_cal,
-            self.dof,
-        )
+        # ``f_cal`` constant; a per-band array (``f_cal_array``) wins.
+        f_cal = resolve_floor(params, self.f_cal_param, self.f_cal, per_band=self.f_cal_array)
+        obs = resolve_channel_data(self.obs, self.obs_key, self.data_slice, data_args)
+        err = resolve_channel_data(self.err, self.err_key, self.data_slice, data_args)
+        err, f_cal = scored_floor_and_noise(obs, err, f_cal, self.floor_scale)
+        return student_t_term(prediction[self.channel], obs, err, f_cal, self.dof)
 
     def declared_parameters(self):
         return []
@@ -366,6 +367,8 @@ _STUDENT_T_LIKELIHOOD_CACHE_KEY_POLICY: KeyPolicy = {
     "dof": content("degrees of freedom changes the likelihood's tail weight"),
     "f_cal": content("fractional calibration uncertainty is baked into the likelihood"),
     "f_cal_param": content("routing to a free f_cal parameter changes the graph"),
+    "f_cal_array": content("per-band calibration floor is baked into the likelihood"),
+    "floor_scale": content("model or observed flux changes the floored uncertainty"),
     "channel": content("which prediction-dict key to read determines the graph"),
     "name": content("diagnostic identifier, cheap and harmless to key"),
     "obs_key": content("data_args routing key changes which traced input is read"),
@@ -426,6 +429,8 @@ class CensoredLikelihood:
     data_slice: tuple[int, int] | None = None
     model_sigma_frac: jnp.ndarray | float | None = None
     model_sigma_frac_key: str | None = None
+    f_cal_array: jnp.ndarray | None = None
+    floor_scale: str = "model"
 
     def log_prob(
         self,
@@ -433,12 +438,16 @@ class CensoredLikelihood:
         params: Mapping[str, jnp.ndarray] | None = None,
         data_args: Mapping[str, jnp.ndarray] | None = None,
     ) -> jnp.ndarray:
-        f_cal = floor_value(params, self.f_cal_param, self.f_cal)
+        f_cal = resolve_floor(params, self.f_cal_param, self.f_cal, per_band=self.f_cal_array)
+        obs = resolve_channel_data(self.obs, self.obs_key, self.data_slice, data_args)
+        err = resolve_channel_data(self.err, self.err_key, self.data_slice, data_args)
+        mask = resolve_channel_data(self.mask, self.mask_key, self.data_slice, data_args)
+        err, f_cal = scored_floor_and_noise(obs, err, f_cal, self.floor_scale, detected=mask == 0)
         return censored_term(
             prediction[self.channel],
-            resolve_channel_data(self.obs, self.obs_key, self.data_slice, data_args),
-            resolve_channel_data(self.err, self.err_key, self.data_slice, data_args),
-            resolve_channel_data(self.mask, self.mask_key, self.data_slice, data_args),
+            obs,
+            err,
+            mask,
             f_cal,
             self.dof,
             resolve_channel_data(
@@ -477,6 +486,8 @@ _CENSORED_LIKELIHOOD_CACHE_KEY_POLICY: KeyPolicy = {
     "mask": shape("per-galaxy censoring flags; PRESENCE (not values) selects this class"),
     "f_cal": content("fractional calibration uncertainty is baked into the likelihood"),
     "f_cal_param": content("routing to a free f_cal parameter changes the graph"),
+    "f_cal_array": content("per-band calibration floor is baked into the likelihood"),
+    "floor_scale": content("model or observed flux changes the floored uncertainty"),
     "dof": content("Student-t vs Gaussian for detected points changes the likelihood"),
     "channel": content("which prediction-dict key to read determines the graph"),
     "name": content("diagnostic identifier, cheap and harmless to key"),

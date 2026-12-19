@@ -2099,7 +2099,7 @@ def buat08(
     .. [1] V. Buat et al., "Star formation history of galaxies from z = 0 to
        z = 0.7. A backward approach to the evolution of star-forming galaxies,"
        A&A, 483, 107 (2008). arXiv:0803.0414.
-       https://doi.org/10.1051/0004-6361:20078829
+       https://doi.org/10.1051/0004-6361:20078263
     .. [2] M. Boquien et al., "CIGALE: a python Code Investigating GALaxy
        Emission," A&A, 622, A103 (2019). arXiv:1811.03094.
        https://doi.org/10.1051/0004-6361/201834156

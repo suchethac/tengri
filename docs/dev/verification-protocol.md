@@ -134,6 +134,7 @@ Test paths are checked by `tools/check_verification_protocol_paths.py` — see
 | Component | Primary Reference | Upstream Code | Test File | Status |
 |---|---|---|---|---|
 | `h2_powerlaw` rotational lines, LTE | Togi & Smith 2016 (arXiv:1607.08036) | none — tengri's own kernel | `tests/crossval/test_h2_togi_smith2016.py` | CROSSVAL (3 tests — one galaxy, slope and warm mass) |
+| `h2_powerlaw` non-LTE level populations, H2 colliders | Neufeld 2026 (arXiv:2607.03816) | Neufeld's grid (Zenodo 10.5281/zenodo.20663618) | `tests/crossval/test_h2_neufeld2026.py` | CROSSVAL (b_J within 12 % where b_J > 0.1; S(0)-S(7) within 0.06 dex) |
 
 ### Nebular and shocks
 
