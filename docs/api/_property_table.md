@@ -1,8 +1,8 @@
 | Name | Units | Group | Component | Description |
 |------|-------|-------|-----------|-------------|
 | `L_agn_adaf_accretion_lsun` | Lsun | agn | agn | log_L_agn_adaf_accretion in solar luminosities; composable with the 'adaf' disc only |
-| `L_agn_bol` | erg/s | agn | agn | AGN accretion power 10**agn_log_lbol L_sun |
-| `L_agn_bol_lsun` | Lsun | agn | agn | 10**agn_log_lbol, the accretion power in solar luminosities |
+| `L_agn_bol` | erg/s | agn | agn | AGN accretion power 10**agn_log_lbol L_sun (the tie's under the agn_ir_frac tie) |
+| `L_agn_bol_lsun` | Lsun | agn | agn | 10**agn_log_lbol, the accretion power in solar luminosities (the tie's under the agn_ir_frac tie) |
 | `L_agn_direct_los_lsun` | Lsun | agn | agn | log_L_agn_direct_los in solar luminosities; composable only |
 | `L_agn_disc_los_lsun` | Lsun | agn | agn | log_L_agn_disc_los in solar luminosities |
 | `L_agn_disc_lsun` | Lsun | agn | agn | log_L_agn_disc in solar luminosities |
@@ -45,7 +45,7 @@
 | `l_x_xrb` | Lsun | xray | xray | X-ray luminosity from X-ray binaries. `l_x_xrb = 10**(log_l_x_xrb - log10(L_sun))` |
 | `log_L_agn_adaf_accretion` | dex | agn | agn | log10 of the ADAF accretion power eta_eff Mdot c^2 [dex re erg/s], eta_eff = 0.1; composable with the 'adaf' disc only |
 | `log_L_agn_bol` | dex | agn | agn | log10(L_agn_bol / (erg/s)), float32-safe |
-| `log_L_agn_direct_los` | dex | agn | agn | log10 of the line-of-sight isotropic-equivalent direct AGN luminosity [dex re erg/s]; composable only |
+| `log_L_agn_direct_los` | dex | agn | agn | log10 of the line-of-sight isotropic-equivalent direct AGN luminosity times agn_lum_ratio [dex re erg/s]; composable only |
 | `log_L_agn_disc` | dex | agn | agn | log10 power [dex re erg/s] of the disc (with its corona) as emitted, integrated over all directions (sphere mean over cos i); composable AGN only |
 | `log_L_agn_disc_los` | dex | agn | agn | log10 power [dex re erg/s] of the disc (with its corona) as emitted along agn_cos_inc, the integral of that piece of the SED; composable AGN only |
 | `log_L_agn_disc_unemitted` | dex | agn | agn | log10 power [dex re erg/s] carried by the disc (with its corona) but removed before it leaves the AGN (torus screen, polar dust, attenuation block, disc reddening), integrated over all directions; composable AGN only |

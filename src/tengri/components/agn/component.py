@@ -18,6 +18,10 @@ Cross-component publications
   :math:`\\mathtt{agn\\_lum\\_ratio}\\,10^{\\mathtt{agn\\_log\\_lbol}} L_\\odot`, integrated
   over all directions (the same at every inclination). ``log_L_agn_bol`` and the 2500 and
   4400 A anchors ``L_2500_intrinsic`` and ``L_4400_intrinsic`` carry the same ratio (#3622).
+  Under the ``agn_ir_frac`` tie (``agn_norm='cigale_joint'`` with a SKIRTOR or Fritz torus)
+  the tie's accretion power takes the place of ``10**agn_log_lbol L_sun``: the tied disc (and
+  corona) over all directions (CIGALE ``agn.accretion_power``), which the tie sets and
+  ``agn_log_lbol`` does not.
   Consumed by
   :class:`tengri.components.xray.component.XRaySEDComponent` and
   :class:`tengri.components.radio.component.RadioSEDComponent` via their
@@ -26,9 +30,10 @@ Cross-component publications
   :math:`\\log_{10}` of the line-of-sight isotropic-equivalent bolometric luminosity
   of the AGN's direct emission, :math:`\\int L_\\nu(i)\\,d\\nu` with
   :math:`L_\\nu(i) = 2\\cos i\\,D_\\nu + H_\\nu` (disc and warm zones scale with
-  :math:`\\cos i`, the corona does not), before the torus screen and the polar dust.
-  Compare this key, not ``L_agn_bol``, with a catalog :math:`L_{\\rm bol}` from a
-  bolometric correction. Until #3076 it was ``log_L_agn_los``.
+  :math:`\\cos i`, the corona does not), before the torus screen and the polar dust,
+  times ``agn_lum_ratio`` like every AGN channel (#3622). Compare this key, not
+  ``L_agn_bol``, with a catalog :math:`L_{\\rm bol}` from a bolometric correction. Until
+  #3076 it was ``log_L_agn_los``.
 - The composable energy ledger (#3076, NAMING_CONTRACT 4c "Composable runner"), computed
   on request as properties (``pred.properties[...]``, ``model.predict_properties``), not
   in the forward pass: ``log_L_agn_los`` (the integral of the emitted ``sed_agn``), the
@@ -112,6 +117,7 @@ from tengri.components.agn.blocks._ledger import ledger_property_specs
 from tengri.components.agn.blocks._protocol import collect_block_templates
 from tengri.components.agn.blocks.runner import (
     DIRECT_LOS_LOG_LUMINOSITY_KEY,
+    TIE_LOG_LBOL_OFFSET_KEY,
     TORUS_FRAC_APPLIED_KEY,
     composable_agn_l_nu,
 )
@@ -496,7 +502,8 @@ class AGNSEDComponent(TemplateThreading):
                 "L_agn_bol",
                 "erg/s",
                 "AGN accretion power 10**agn_log_lbol L_sun, integrated over all directions "
-                "(independent of the inclination)",
+                "(independent of the inclination); under the agn_ir_frac tie, the tie's "
+                "accretion power (CIGALE agn.accretion_power)",
             ),
             DerivedKey(
                 "log_L_agn_bol",
@@ -509,8 +516,8 @@ class AGNSEDComponent(TemplateThreading):
                 "dex",
                 "log10 of the line-of-sight isotropic-equivalent bolometric luminosity "
                 "[dex re erg/s] of the AGN direct emission, int L_nu(i) dnu with "
-                "L_nu(i) = 2 cos i D_nu + H_nu, before the torus screen and the polar dust; "
-                "composable model only. Compare with a catalog L_bol",
+                "L_nu(i) = 2 cos i D_nu + H_nu, before the torus screen and the polar dust, "
+                "times agn_lum_ratio; composable model only. Compare with a catalog L_bol",
             ),
             DerivedKey(
                 "agn_torus_frac_effective",
@@ -552,7 +559,8 @@ class AGNSEDComponent(TemplateThreading):
             DerivedKey(
                 "L_agn_bol_lsun",
                 "Lsun",
-                "10**agn_log_lbol, the AGN accretion power in solar luminosities",
+                "10**agn_log_lbol, the AGN accretion power in solar luminosities (the tie's "
+                "accretion power under the agn_ir_frac tie)",
             ),
             DerivedKey(
                 "L_agn_direct_los_lsun",
@@ -1135,15 +1143,10 @@ class AGNSEDComponent(TemplateThreading):
         # The covering factor fracAGN asked for, inside [0, 1]; the runner may bound it further.
         _torus_frac_requested = agn_torus_frac_effective
         agn_kwargs = {**agn_kwargs, "agn_torus_frac": agn_torus_frac_effective}
-        # Published byproduct only [erg/s]; ~1e46 and ``inf`` in float32.
-        # stop_gradient so that inf cannot poison the reverse pass via 0*inf;
-        # consumers needing it linearly run in float64.
         # ``agn_lum_ratio`` scales the published power and the anchors the X-ray and radio
         # components read, like the SED (#3622); the log keeps float32 in range and ratio 0
         # gives exactly zero power (-inf in the log).
         _lum_ratio = jnp.asarray(params.get("agn_lum_ratio", DEFAULT_AGN_LUM_RATIO))
-        _log_agn_power = agn_log_lbol + log10_magnitude(_lum_ratio)
-        L_agn_bol = _jax.lax.stop_gradient(_pow10(_log_agn_power + _LOG10_L_SUN))
 
         # Call AGN function. For composable models, request L_2500_intrinsic
         # and L_4400_intrinsic. For monolithic models, both default to 0.0
@@ -1221,6 +1224,21 @@ class AGNSEDComponent(TemplateThreading):
             # A monolithic model has no sub-blocks: nu L_nu comes from the whole
             # SED, measured on the reference-scale spectrum with the true scale
             # added in log space.
+
+        # Under the ``agn_ir_frac`` tie the accretion power is the tie's, not ``agn_log_lbol``:
+        # the runner reports the log offset between them (0 outside the tie; the term and band
+        # paths decline the tie, so they never need it).
+        if agn_components is not None:
+            _log_tie_offset = agn_components[TIE_LOG_LBOL_OFFSET_KEY]
+        elif self.config.model in monolithic_models_with_line_components():
+            _log_tie_offset = line_components.get(TIE_LOG_LBOL_OFFSET_KEY, 0.0)
+        else:
+            _log_tie_offset = 0.0
+        _log_agn_power = agn_log_lbol + _log_tie_offset + log10_magnitude(_lum_ratio)
+        # Published byproduct only [erg/s]; ~1e46 and ``inf`` in float32.
+        # stop_gradient so that inf cannot poison the reverse pass via 0*inf;
+        # consumers needing it linearly run in float64.
+        L_agn_bol = _jax.lax.stop_gradient(_pow10(_log_agn_power + _LOG10_L_SUN))
 
         # The rank-1 band response, when the build made one: its evaluation at the reference
         # wavelengths also yields the 6 and 12 um diagnostics (see ``_term_band_photometry``).
@@ -1616,17 +1634,22 @@ def _published_scalar(key: str):
 #: Declared AGN outputs that were published but not in the catalog (#3144): key -> (units, doc,
 #: available). The ledger keys are registered on request above and are not listed here.
 _PUBLISHED_OUTPUT_PROPERTIES = {
-    "L_agn_bol": ("erg/s", "AGN accretion power 10**agn_log_lbol L_sun", None),
+    "L_agn_bol": (
+        "erg/s",
+        "AGN accretion power 10**agn_log_lbol L_sun (the tie's under the agn_ir_frac tie)",
+        None,
+    ),
     "log_L_agn_bol": ("dex", "log10(L_agn_bol / (erg/s)), float32-safe", None),
     "L_agn_bol_lsun": (
         "Lsun",
-        "10**agn_log_lbol, the accretion power in solar luminosities",
+        "10**agn_log_lbol, the accretion power in solar luminosities (the tie's under the "
+        "agn_ir_frac tie)",
         None,
     ),
     "log_L_agn_direct_los": (
         "dex",
-        "log10 of the line-of-sight isotropic-equivalent direct AGN luminosity [dex re erg/s]; "
-        "composable only",
+        "log10 of the line-of-sight isotropic-equivalent direct AGN luminosity times "
+        "agn_lum_ratio [dex re erg/s]; composable only",
         _is_composable,
     ),
     "L_agn_direct_los_lsun": (
