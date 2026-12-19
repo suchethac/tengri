@@ -33,14 +33,9 @@ from tengri import (
     load_ssp_data,
 )
 from tengri.components.nebular.dig import mix_dig_grid_reconstruction
-from tengri.components.nebular.line_precompute import _log10_four_pi_dl2
 from tengri.components.nebular.nebular_grid_per_age import PER_AGE_BOUND
-from tengri.components.nebular.nebular_grid_per_age_read import (
-    LINES,
-    grid_reader,
-    per_age_log_shares,
-)
 from tengri.components.nebular.nebular_grid_precompute import (
+    _log10_four_pi_dl2,
     precompute_nebular_grid,
     reconstruct_nebular_line_log_lums,
     reconstruct_nebular_line_lums,
@@ -440,12 +435,9 @@ def test_snapped_met_axis_beats_uniform_on_a_dense_sweep():
     for met in np.linspace(lo + 0.05, hi - 0.05, 121):  # strictly inside
         p = {**base, "met_logzsol": jnp.asarray(float(met))}
         exact = np.asarray(m.predict_line_fluxes(p, target_wavelengths=_LW, redden=False))[o3]
-        state = m.predict_state(p)
-        nion = jnp.sum(state.derived["nion"])
-        shares = per_age_log_shares(state.derived["lnu_age_ion"], state.derived["ssp_wave_ion"])
-        reader = grid_reader(reconstruct_nebular_line_lums, shares, fields=frozenset({LINES}))
+        nion = _nion(m, p)
         for tag, table in (("snapped", snapped), ("uniform", uniform)):
-            got = np.asarray(reader(nion, p, table))[o3]
+            got = np.asarray(reconstruct_nebular_line_lums(nion, p, table))[o3]
             # luminosity -> observed flux; the ~1e57 divisor stays an exponent (#1859)
             # redshift is Fixed(Z) on `m` (#2296): free-only `p` never carries
             # it, so use the module constant directly.
