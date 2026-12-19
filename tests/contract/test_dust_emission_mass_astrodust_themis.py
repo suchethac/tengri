@@ -131,16 +131,72 @@ def test_stored_mass_scale_matches_the_template_file(synthetic_ssp_wide):
     assert abs(log_p0_code - log_p0_file) < 1e-3
 
 
-def test_themis_raises_the_named_error(synthetic_ssp_wide):
-    # THEMIS carries no mass scale: asking for log_dust_mass raises ConfigError
-    # and names the models that have one.
-    model = _build(synthetic_ssp_wide, {"type": "themis"})
-    assert "log_dust_mass" in model.available_properties
-    with pytest.raises(ConfigError, match="astrodust"):
+def _themis(ssp, md_over_mh: str | None = None, eta: float = 1.0, qhac: float = 0.17):
+    emission = {"type": "themis", **_BASE_EMISSION, "qhac": Fixed(qhac), "eta_balance": Fixed(eta)}
+    if md_over_mh is not None:
+        emission["md_over_mh"] = md_over_mh
+    return _build(ssp, emission)
+
+
+def _mass(model) -> float:
+    return float(model.predict_properties({}, names=("log_dust_mass",))["log_dust_mass"])
+
+
+def test_themis_mass_is_the_file_power_per_h_over_the_jones2017_ratio(synthetic_ssp_wide):
+    # log M = log L - log P0(qhac) - log <U>, P0 = P_H / (M_d/M_H m_H), with P_H read
+    # from the template file here and interpolated linearly in qhac (CIGALE units:
+    # the file's axis x 2.2/100), M_d/M_H = 7.4e-3 (Jones et al. 2017 Table 1).
+    import h5py
+
+    from tengri._data_setup import find_data_str
+
+    with h5py.File(find_data_str("themis_templates.h5"), "r") as f:
+        qhac_axis = f["qhac_grid"][()] * 2.2 / 100.0
+        power_per_h = f["power_per_h_u1"][()]
+    for qhac in (0.17, 0.25):  # a node-free value and the default
+        model = _themis(synthetic_ssp_wide, qhac=qhac)
+        derived = model.predict_state({}).derived
+        p0 = np.interp(qhac, qhac_axis, power_per_h) / (7.4e-3 * M_PROTON) * M_SUN
+        want = float(derived["log_L_ir"]) - np.log10(p0) - np.log10(float(derived["dust_umean"]))
+        assert _mass(model) == pytest.approx(want, abs=1e-10)
+
+
+def test_themis_md_over_mh_moves_only_the_mass(synthetic_ssp_wide):
+    default = _themis(synthetic_ssp_wide)
+    jones = _themis(synthetic_ssp_wide, "jones2017")
+    hd23 = _themis(synthetic_ssp_wide, "hensley_draine2023")
+    sed = np.asarray(jones.predict({}).rest_sed())
+    assert np.array_equal(sed, np.asarray(hd23.predict({}).rest_sed()))
+    assert np.array_equal(sed, np.asarray(default.predict({}).rest_sed()))
+    assert _mass(default) == _mass(jones)
+    # M_d = N_H m_H (M_d/M_H), and the luminosity fixes N_H: the smaller ratio gives
+    # the smaller mass.
+    assert _mass(hd23) - _mass(jones) == pytest.approx(np.log10(6.6e-3 / 7.4e-3), abs=1e-12)
+
+
+def test_themis_doubling_l_ir_adds_log10_2(synthetic_ssp_wide):
+    mass1 = _mass(_themis(synthetic_ssp_wide, eta=1.0))
+    mass2 = _mass(_themis(synthetic_ssp_wide, eta=2.0))
+    assert mass2 - mass1 == pytest.approx(np.log10(2.0), abs=1e-12)
+
+
+def test_themis_md_over_mh_round_trips_and_refuses_bad_values(synthetic_ssp_wide):
+    model = _themis(synthetic_ssp_wide, "hensley_draine2023")
+    assert model.spec.to_groups()["dust_emission"]["md_over_mh"] == "hensley_draine2023"
+    with pytest.raises((ValueError, ConfigError), match="hensley_draine2023"):
+        _themis(synthetic_ssp_wide, "draine2007")
+    with pytest.raises((ValueError, ConfigError), match=r"(?i)themis"):
+        _build(
+            synthetic_ssp_wide, {"type": "astrodust", **_BASE_EMISSION, "md_over_mh": "jones2017"}
+        )
+
+
+def test_a_model_without_a_mass_scale_raises_the_named_error(synthetic_ssp_wide):
+    # Dale 2014 has no mass scale: asking for log_dust_mass raises and names the
+    # models that publish one; THEMIS is now among them.
+    model = _build(synthetic_ssp_wide, {"type": "dale2014", **_BASE_EMISSION})
+    with pytest.raises(ConfigError, match="themis"):
         model.predict_properties({}, names=("log_dust_mass",))
-    pred = model.predict({})
-    with pytest.raises(ConfigError, match="astrodust"):
-        _ = pred.properties["log_dust_mass"]
 
 
 def test_mass_uses_linear_luminosity_when_log_input_is_absent():

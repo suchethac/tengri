@@ -5383,6 +5383,7 @@ class SEDModel(_ModelRuntime):
         self._dust_ir_diffuse_screen = bool(getattr(spec, "dust_ir_diffuse_screen", False))
         # Opt-in CMB heating / contrast of a tabulated IR model (#2766).
         self._dust_ir_cmb = bool(getattr(spec, "dust_ir_cmb", False))
+        self._dust_ir_md_over_mh = str(getattr(spec, "dust_ir_md_over_mh", "jones2017"))
 
         # Dust law resolution. Skip for dust_model='off' or 'wg00' (wg00 has no
         # attenuation law; 'off' means no dust at all). Both store placeholder
@@ -13647,6 +13648,7 @@ class SEDModel(_ModelRuntime):
             dust_parameterization=getattr(self, "_dust_parameterization", "tau_bc_diff"),
             dust_ir_diffuse_screen=getattr(self, "_dust_ir_diffuse_screen", False),
             dust_ir_cmb=getattr(self, "_dust_ir_cmb", False),
+            dust_ir_md_over_mh=getattr(self, "_dust_ir_md_over_mh", "jones2017"),
             dust_log_l_ir_requested=self._requested_dust_log_L_ir(),
             dust_fdust_credit_active=self._fdust_credit_active(),
             dust_emission_model=getattr(self, "_dust_emission_model", None),
