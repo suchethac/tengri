@@ -2152,7 +2152,7 @@ class IsotropicInclination(Distribution):
 
     def _from_u(self, u: jnp.ndarray) -> jnp.ndarray:
         w = (1.0 - self._c_lo) + u * (self._c_lo - self._c_hi)
-        return jnp.degrees(2.0 * jnp.arcsin(jnp.sqrt(jnp.clip(w, 0.0, 2.0) / 2.0)))
+        return jnp.degrees(2.0 * jnp.arcsin(jnp.sqrt(jnp.clip(w, 1e-20, 2.0) / 2.0)))
 
     def sample(self, key: jax.Array) -> jnp.ndarray:
         """Draw one inclination [deg].
