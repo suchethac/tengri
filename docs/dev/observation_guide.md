@@ -29,8 +29,9 @@ concatenation, and noise/calibration parameters had to be hand-wired into
 
 - Capability queries (`can_do_photometry`, `can_do_spectroscopy`) replace
   string-based `data_type` dispatch.
-- Instrument factories (`nirspec_prism`, `nirspec_g140m`, `constant_r`)
-  encode instrument knowledge.
+- `Spectroscopy(instrument=...)` (`'nirspec_prism'`, `'nirspec_g140m'`, ...)
+  encodes instrument knowledge, and `tengri.io.read_spectrum` reads a spectrum
+  file with it.
 - Observation-driven parameters (calibration coefficients, noise floor) are
   auto-merged into `Parameters` by `SEDModel`.
 - Spectroscopy precomputation is automatic only where it is exact: `approx="auto"` takes `SpectrumPrecomp()` for point-sampled (or model-grid-resolved) pixels with a fixed `sigma_v_kms` and no banded resolution matrix, and stays exact otherwise (#1688, #2958). `approx=SpectrumPrecomp()` still forces it.

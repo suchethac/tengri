@@ -51,10 +51,10 @@ Every public entry that takes a raw wavelength array takes one keyword,
 raises `ValueError` listing the accepted names. The entries are
 `register_filter`, `register_filter_from_file`,
 `load_filter_from_dsps_transmission_curve`, `load_filter_from_dsps_file`,
-`Spectroscopy(...)` and `tengri.io.read_spectrum(...)`. The instrument factories
-were removed in D5: a spectrograph is `Spectroscopy(instrument=...)`, and a file is
-read with `read_spectrum(path, instrument=...)`, which returns F_nu in Angstrom
-(vacuum) and takes each flux unit from the column's TUNIT or BUNIT.
+`Spectroscopy(...)` and `tengri.io.read_spectrum(...)`. A spectrograph is
+`Spectroscopy(instrument=...)`, and a file is read with
+`read_spectrum(path, instrument=...)`, which returns F_nu on a vacuum wavelength
+axis in Å and takes each flux unit from the column's TUNIT or BUNIT.
 
 The array is converted to Å once, at ingestion. Everything downstream,
 and everything stored, is in Å. Stating `wave_unit="nm"` and passing
