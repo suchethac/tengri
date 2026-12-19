@@ -107,8 +107,9 @@ def test_published_histories_are_bounded_rescaled_and_agree(synthetic_ssp_wide, 
     assert not over.any()
     assert np.all(np.diff(lbt) >= 0.0)
 
-    # The PLAIN trapezoid is the formed mass to round-off.
-    np.testing.assert_allclose(np.trapezoid(sfr, lbt), formed, rtol=1e-8)
+    # The trapezoid plus the first cell back to lookback 0 (#3228) is the formed mass
+    # to round-off.
+    np.testing.assert_allclose(np.trapezoid(sfr, lbt) + sfr[0] * lbt[0], formed, rtol=1e-8)
 
     # predict_sfh (native grid) is the same history, and its mean is bounded
     # and rescaled to the same mass.

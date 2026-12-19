@@ -100,7 +100,7 @@ def test_mass_formed_inside_age_at_z(family, z, synthetic_ssp_wide):
     # drop that half-cell and read 5e-4 of the mass as missing.
     tengri_age_yr = assert_grid_ends_at_age_of_universe(lbt_yr, sfr, z)
     assert abs(tengri_age_yr / age_yr - 1.0) < 1e-6
-    mass_all = float(np.trapezoid(sfr, lbt_yr))
+    mass_all = float(np.trapezoid(sfr, lbt_yr) + sfr[0] * lbt_yr[0])  # first cell, #3228
     assert mass_all == pytest.approx(formed, rel=1e-9), (
         f"{family} z={z}: integral over [0, age(z)] {mass_all:.6e} vs formed {formed:.6e}"
     )
