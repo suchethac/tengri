@@ -3123,7 +3123,7 @@ print(
 # CIGALE's defaults (`oa = 40°`, τ_9.7 = 7, p = q = 1, i = 30°,
 # `agn_polar_ebv = 0.03`, T = 100 K, β = 1.6).
 #
-# **Inclination and polar cone.** `agn_cos_inc` is the one inclination of every
+# **Inclination and polar cone.** `agn_inc_deg` is the one inclination of every
 # torus (cos 30° here). The polar cone shares the opening angle of the selected
 # torus (`agn_oa_skirtor`), so the cone's share of the disc follows the torus
 # geometry.
@@ -3854,8 +3854,8 @@ print(
 #
 # Fritz 2006: (τ, opening angle, ψ) ∈ {(1, 60°, 0.001°), (1, 100°, 40.1°),
 # (6, 60°, 89.99°)}, with r_ratio=60, β=−0.5, γ=4, a Schartmann disc,
-# fracAGN=0.3 and EBV=0.03. `agn_cos_inc` is the one inclination: the library's
-# viewing elevation is ψ = 90° − i, so the cell passes `agn_cos_inc = sin ψ`.
+# fracAGN=0.3 and EBV=0.03. `agn_inc_deg` is the one inclination: the library's
+# viewing elevation is ψ = 90° − i, so the cell passes `agn_inc_deg = 90° − ψ`.
 # CIGALE's opening angle is the full angle and maps to tengri's half-angle via
 # `agn_fritz_oa = (180 − opening_angle) / 2`. Under `cigale_joint` the Fritz torus
 # carries the same `agn_ir_frac` tie as SKIRTOR. Its tied disc is the library's isotropic
@@ -3938,7 +3938,7 @@ m_skirtor_sweep = SEDModel.build(
             "type": "skirtor",
             "tau_skirtor": Uniform(3.0, 11.0, default=7.0),
             "oa_skirtor": Uniform(10.0, 80.0, default=40.0),
-            "cos_inc": Uniform(0.0, 1.0, default=float(np.cos(np.deg2rad(30.0)))),
+            "inc_deg": Uniform(0.0, 90.0, default=30.0),
             "all_params": Fixed(DEFAULT),
         },
         "atten": _POLAR_DUST_BLOCK,
@@ -3970,7 +3970,7 @@ for _tau, _oa, _i in _skirtor_grid:
             **p_sk_sweep,
             "agn_tau_skirtor": jnp.float64(_tau),
             "agn_oa_skirtor": jnp.float64(_oa),
-            "agn_cos_inc": jnp.float64(np.cos(np.deg2rad(_i))),
+            "agn_inc_deg": jnp.float64(_i),
         }
     )
     _w_t_9e = np.asarray(_pred_9e.sed.components["wavelength"])
@@ -4044,7 +4044,7 @@ m_fritz_sweep = SEDModel.build(
             "type": "fritz",
             "fritz_tau": Uniform(0.1, 10.0, default=1.0),
             "fritz_oa": Uniform(20.0, 60.0, default=60.0),
-            "agn_cos_inc": Uniform(0.0, 1.0, default=0.7071),
+            "inc_deg": Uniform(0.0, 90.0, default=45.0),
             "fritz_r_ratio": Fixed(60.0),
             "fritz_beta": Fixed(-0.5),
             "fritz_gamma": Fixed(4.0),
@@ -4072,8 +4072,8 @@ for _tau, _oa, _psy in _fritz_grid:
             **p_fritz_sweep,
             "agn_fritz_tau": jnp.float64(_tau),
             "agn_fritz_oa": jnp.float64(_oa_half),
-            # One inclination: the library elevation psi = 90 deg - i, cos i = sin psi.
-            "agn_cos_inc": jnp.float64(np.sin(np.radians(_psy))),
+            # One inclination: the library elevation is psi = 90 deg - i.
+            "agn_inc_deg": jnp.float64(90.0 - _psy),
         }
     )
     _w_t_9f = np.asarray(_pred_9f.sed.components["wavelength"])
@@ -4238,7 +4238,7 @@ for _name, _sed_e, _torus in (
 # **AGN-only shape.** The AGN-only SED is each code's AGN minus the same host without it. For
 # tengri it is the SKIRTOR template's disc plus torus
 # (`create_skirtor_components_from_grid`, the library `torus.skirtor` reads) at `agn_log_lbol`
-# and `agn_cos_inc = cos 30°`, with no host, so no host quantity enters. The
+# and `agn_inc_deg = 30`, with no host, so no host quantity enters. The
 # shape is the mean $L_\nu$ over 1.0–1.2 μm divided by the mean over 5400–5600 Å, and the
 # bolometric ratio compares the AGN-only $\int L_\nu\,d\nu$. pcigale reddens the type-1
 # disc by $E(B-V) = 0.03$ and re-emits that energy as polar dust, which this tengri model
@@ -4410,7 +4410,7 @@ save_fig("cigale_09_skirtor_agn_only.png")
 # the two coronas against photon energy, with the tengri/CIGALE ratio below.
 # Three conventions are matched: α_ox is derived from L_2500 (Just et al. 2007,
 # `L_2keV = L_2500 · 10^(α_ox/0.3838)`) on both sides at log₁₀ L_2500 = 29.47;
-# inclination follows Yang+2020 at i = 30° (`agn_cos_inc`); and N_H is pinned to
+# inclination follows Yang+2020 at i = 30° (`agn_inc_deg`); and N_H is pinned to
 # zero on both sides. The disc power is set through `agn_log_lbol` (the
 # angle-integrated accretion power), solved so that both codes' intrinsic L_2500
 # agree to the printed digits. At `log N_H = 0` tengri's Ricci et al. (2017)
@@ -4498,7 +4498,7 @@ def _cigale_l2500(sed):
     return float(sed.info["agn.intrin_Lnu_2500A_30deg"]) * 1e7
 
 
-def _tengri_xray(log_lbol, cos_inc):
+def _tengri_xray(log_lbol, inc_deg):
     return SEDModel.build(
         ssp_data=ssp,
         met=MET_FIDUCIAL,
@@ -4532,7 +4532,7 @@ def _tengri_xray(log_lbol, cos_inc):
             # No ``agn_ir_frac`` here: this section solves for the disc power
             # directly, so ``agn_log_lbol`` is the knob that acts.
             "agn_log_lbol": Fixed(log_lbol),
-            "agn_cos_inc": Fixed(cos_inc),
+            "agn_inc_deg": Fixed(inc_deg),
             "all_params": Fixed(DEFAULT),
         },
         xray={"type": "yang20", "log_nh": Fixed(0.0), "all_params": Fixed(DEFAULT)},
@@ -4541,7 +4541,6 @@ def _tengri_xray(log_lbol, cos_inc):
     )
 
 
-_COS30 = float(np.cos(np.radians(30.0)))
 
 # Solve both codes onto log10 L_2500 = 29.47 from one trial run each —
 # the disc scales linearly with sfr_A (CIGALE, via fracAGN) and with
@@ -4552,11 +4551,11 @@ sed_x = _cigale_xray(_SFR_A_XRAY, 30)
 w_x, L_x = _cigale_corona(sed_x)
 _l2500_c = _cigale_l2500(sed_x)
 
-_trial_t = _tengri_xray(11.5, _COS30).predict_state({})
+_trial_t = _tengri_xray(11.5, 30.0).predict_state({})
 _AGN_LOG_LBOL_XRAY = 11.5 + float(
     np.log10(_l2500_c / float(np.asarray(_trial_t.derived["L_2500_intrinsic"])))
 )
-state_x = _tengri_xray(_AGN_LOG_LBOL_XRAY, _COS30).predict_state({})
+state_x = _tengri_xray(_AGN_LOG_LBOL_XRAY, 30.0).predict_state({})
 _l2500_t = float(np.asarray(state_x.derived["L_2500_intrinsic"]))
 print(
     f"§10 matched disc L_2500: CIGALE log10={np.log10(_l2500_c):.4f}  "
@@ -4741,7 +4740,7 @@ def _build_tengri_lopez24(alpha_irx, with_agn):
             "torus": {"type": "skirtor", "all_params": Fixed(DEFAULT)},
             "atten": {"type": "none"},
             "agn_ir_frac": Fixed(0.3),
-            "agn_cos_inc": Fixed(_COS30),
+            "agn_inc_deg": Fixed(30.0),
             "all_params": Fixed(DEFAULT),
         }
         if with_agn

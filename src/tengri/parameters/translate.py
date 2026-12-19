@@ -56,6 +56,7 @@ Function Prefixes:
 from __future__ import annotations
 
 import functools
+import math
 import warnings
 
 from tengri.parameters._aliases import (
@@ -65,6 +66,47 @@ from tengri.parameters._aliases import (
 from tengri.parameters._builders import _resolve_lazy_bucket
 from tengri.parameters.timing import alias_gyr_timings, gyr_supplies_fraction
 from tengri.utils.physics_constants import LOG10_ZSUN
+
+
+def _cos_of_deg(deg):
+    """Internal ``agn_cos_inc`` from the public viewing angle [deg]; traced values stay traced."""
+    if isinstance(deg, (int, float)):
+        return math.cos(math.radians(deg))
+    import jax.numpy as jnp
+
+    return jnp.cos(jnp.deg2rad(deg))
+
+
+#: Public names whose internal value is a function of the public value, not the affine
+#: ``value * scale + offset``: ``public -> (internal name, function)``. The viewing angle
+#: is converted once here, to ``cos i``.
+_PUBLIC_TO_INTERNAL_FN = {"agn_inc_deg": ("agn_cos_inc", _cos_of_deg)}
+
+
+def derived_internal_names(names):
+    """The internal names that callable-translated public ``names`` become at the seam."""
+    return frozenset(_PUBLIC_TO_INTERNAL_FN[n][0] for n in names if n in _PUBLIC_TO_INTERNAL_FN)
+
+
+def _to_internal(pub_name, value, scale, offset):
+    """The internal value of one public value: the declared callable, else affine."""
+    entry = _PUBLIC_TO_INTERNAL_FN.get(pub_name)
+    return entry[1](value) if entry is not None else value * scale + offset
+
+
+def add_internal_fn_params(params):
+    """``params`` plus the internal name of each callable-translated public name it holds.
+
+    The component chain reads internal names (``agn_cos_inc``) from the merged public
+    dict, which does not go through :func:`get_internal_params`; this adds them there.
+    """
+    extra = {
+        internal: fn(params[pub])
+        for pub, (internal, fn) in _PUBLIC_TO_INTERNAL_FN.items()
+        if pub in params
+    }
+    return {**params, **extra} if extra else params
+
 
 # ── Constants ─────────────────────────────────────────────────────
 
@@ -524,7 +566,7 @@ def get_internal_params(params, param_map, spec, has_field, *, strict_unknown_pa
                 if is_sfh:
                     internal[pub_name] = value
             else:
-                translated = value * scale + offset
+                translated = _to_internal(pub_name, value, scale, offset)
                 internal[int_name] = translated
                 if is_sfh:
                     internal[pub_name] = translated
@@ -537,7 +579,7 @@ def get_internal_params(params, param_map, spec, has_field, *, strict_unknown_pa
                     if is_sfh:
                         internal[pub_name] = alias_val
                 else:
-                    translated = alias_val * scale + offset
+                    translated = _to_internal(pub_name, alias_val, scale, offset)
                     internal[int_name] = translated
                     if is_sfh:
                         internal[pub_name] = translated
@@ -574,7 +616,7 @@ def get_internal_params(params, param_map, spec, has_field, *, strict_unknown_pa
                         if is_sfh:
                             internal[pub_name] = resolved
                     else:
-                        translated = fixed_val * scale + offset
+                        translated = _to_internal(pub_name, fixed_val, scale, offset)
                         internal[int_name] = translated
                         if is_sfh:
                             internal[pub_name] = translated
@@ -642,12 +684,19 @@ def _unknown_param_keys(params, param_map):
 #: live model, so it reaches :func:`_unknown_param_msg`, where a did-you-mean guess would
 #: name an unrelated parameter.
 _RETIRED_PARAM_HINTS: dict[str, str] = {
-    "agn_incl_skirtor": (
-        "retired (#3085): the AGN has one inclination, 'agn_cos_inc' "
-        "= cos(radians(agn_incl_skirtor)), which the SKIRTOR-AGNfitter tori, the disc "
-        "screen and the X-ray corona all read. Build the model with agn={..., 'cos_inc': "
-        "...} and pass 'agn_cos_inc' if it is free."
-    ),
+    name: (
+        f"retired: the viewing angle is 'agn_inc_deg' (degrees from the polar axis, "
+        f"0 = face-on, 90 = edge-on), converted once to the internal cos i. Write "
+        f"'inc_deg' in the agn group; {conversion}."
+    )
+    for name, conversion in (
+        ("agn_cos_inc", "agn_inc_deg = degrees(arccos(agn_cos_inc))"),
+        ("cos_inc", "agn_inc_deg = degrees(arccos(cos_inc))"),
+        ("agn_incl_skirtor", "agn_inc_deg = agn_incl_skirtor"),
+        ("incl_skirtor", "agn_inc_deg = incl_skirtor"),
+        ("agn_fritz_psy", "agn_inc_deg = 90 - agn_fritz_psy"),
+        ("fritz_psy", "agn_inc_deg = 90 - fritz_psy"),
+    )
 }
 
 

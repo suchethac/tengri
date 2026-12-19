@@ -351,16 +351,14 @@ def _h5_axis_support(
 
 
 def _nenkova_agnfitter_support() -> dict[str, tuple[float, float]]:
-    """Nenkova AGNfitter torus: ``agn_cos_inc`` over the stored inclination axis.
+    """Nenkova AGNfitter torus: ``agn_inc_deg`` over the stored inclination axis.
 
-    The stored axis is 10..90 deg, so ``cos i`` reaches only 0.98481 at its top
-    (a physical 10 deg gap to the prior's ``cos i = 1``).
+    The stored axis is 10..90 deg, the viewing angle itself (no cosine to take).
     """
     return _h5_axis_support(
         "nenkova_agnfitter_torus_grid.h5",
         "nenkova_agnfitter/incl_axis",
-        "agn_cos_inc",
-        transform=lambda incl: np.cos(np.radians(incl)),
+        "agn_inc_deg",
     )
 
 

@@ -212,7 +212,9 @@ def merge_fixed_params(spec, params, runtime_keys=()):
     # does not show that it was sampled. Routing here keeps the Gyr value of an
     # unsampled timing and keeps a sampled fraction for the component to convert
     # (#2748).
-    return route_timing_fracs(spec.resolve_mirrors(merged), params)
+    from tengri.parameters.translate import add_internal_fn_params
+
+    return add_internal_fn_params(route_timing_fracs(spec.resolve_mirrors(merged), params))
 
 
 def resolve_fixed_params(model, params):

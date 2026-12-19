@@ -1176,9 +1176,9 @@ for ebv, c in [(0.1, "C2"), (0.3, "C1"), (0.5, "C3")]:
 # %%
 torus_pairs = [
     ("S04", "S04", lambda: B.torus("silva04", log_nh_silva=23.0), "silva04 (log N_H = 23)", dict(log_nh=23.0)),
-    ("NK08", "NK08", lambda: B.torus("nenkova_agnfitter", cos_inc=0.8660254), "nenkova_agnfitter (incl 30°)", dict(incl=30.0)),
-    ("SKIRTOR", "SKIRTOR", lambda: B.torus("skirtor", cos_inc=0.8660254, oa_skirtor=40.0, tau_skirtor=7.0), "skirtor (oa 40°, incl 30°, τ 7)", dict(oa=40.0, incl=30.0, tau=7.0)),
-    ("CAT3D", "CAT3D-Wind", lambda: B.torus("cat3d_wind", cos_inc=1.0, a_cat3d=-2.0, fwd_cat3d=1.75), "cat3d_wind (incl 0°, a −2, f_wd 1.75)", dict(incl=0.0, a=-2.0, fwd=1.75)),
+    ("NK08", "NK08", lambda: B.torus("nenkova_agnfitter", inc_deg=30.0), "nenkova_agnfitter (incl 30°)", dict(incl=30.0)),
+    ("SKIRTOR", "SKIRTOR", lambda: B.torus("skirtor", inc_deg=30.0, oa_skirtor=40.0, tau_skirtor=7.0), "skirtor (oa 40°, incl 30°, τ 7)", dict(oa=40.0, incl=30.0, tau=7.0)),
+    ("CAT3D", "CAT3D-Wind", lambda: B.torus("cat3d_wind", inc_deg=0.0, a_cat3d=-2.0, fwd_cat3d=1.75), "cat3d_wind (incl 0°, a −2, f_wd 1.75)", dict(incl=0.0, a=-2.0, fwd=1.75)),
 ]
 fig, axes = plt.subplots(2, 2, figsize=(12, 8), sharex=True, sharey=True)
 _TORUS_SAMPLING = {}
@@ -1280,11 +1280,11 @@ for _name in ("NK08_2P", "NK08_3P", "SKIRTOR_MEAN1P", "SKIRTOR_MEAN2P", "CAT3D_L
     print(f"    {_name:16s} axes={_sizes}  upstream rows = product = {int(np.prod(list(_sizes.values())))}")
 
 _reduction_pairs = [
-    ("NK08_2P", lambda incl, oa: B.torus("nenkova_agnfitter_2p", agn_cos_inc=np.cos(np.deg2rad(incl)), agn_oa_nenkova=oa), dict(incl=30.0, oa=40.0)),
-    ("NK08_3P", lambda incl, oa, tau: B.torus("nenkova_agnfitter_3p", agn_cos_inc=np.cos(np.deg2rad(incl)), agn_oa_nenkova=oa, agn_tv_nenkova=tau), dict(incl=30.0, oa=40.0, tau=60.0)),
-    ("SKIRTOR_MEAN1P", lambda incl: B.torus("skirtor_agnfitter_1p", agn_cos_inc=np.cos(np.deg2rad(incl))), dict(incl=30.0)),
-    ("SKIRTOR_MEAN2P", lambda oa, incl: B.torus("skirtor_agnfitter_2p", agn_oa_skirtor=oa, agn_cos_inc=np.cos(np.deg2rad(incl))), dict(oa=40.0, incl=30.0)),
-    ("CAT3D_LOWFWD", lambda incl, a, fwd: B.torus("cat3d_wind_lowfwd", agn_cos_inc=np.cos(np.deg2rad(incl)), agn_a_cat3d_lowfwd=a, agn_fwd_cat3d_lowfwd=fwd), dict(incl=0.0, a=-2.0, fwd=0.3)),
+    ("NK08_2P", lambda incl, oa: B.torus("nenkova_agnfitter_2p", inc_deg=incl, agn_oa_nenkova=oa), dict(incl=30.0, oa=40.0)),
+    ("NK08_3P", lambda incl, oa, tau: B.torus("nenkova_agnfitter_3p", inc_deg=incl, agn_oa_nenkova=oa, agn_tv_nenkova=tau), dict(incl=30.0, oa=40.0, tau=60.0)),
+    ("SKIRTOR_MEAN1P", lambda incl: B.torus("skirtor_agnfitter_1p", inc_deg=incl), dict(incl=30.0)),
+    ("SKIRTOR_MEAN2P", lambda oa, incl: B.torus("skirtor_agnfitter_2p", agn_oa_skirtor=oa, inc_deg=incl), dict(oa=40.0, incl=30.0)),
+    ("CAT3D_LOWFWD", lambda incl, a, fwd: B.torus("cat3d_wind_lowfwd", inc_deg=incl, agn_a_cat3d_lowfwd=a, agn_fwd_cat3d_lowfwd=fwd), dict(incl=0.0, a=-2.0, fwd=0.3)),
 ]
 _reduction_rows, _reduction_curves = [], {}
 for name, fn, kw in _reduction_pairs:
@@ -1325,7 +1325,7 @@ for f in s04_fracs:
 for f in nk08_fracs:
     incl = float(nk08_axis[int(round(f * (len(nk08_axis) - 1)))])
     w_a, L_a = A.torus_template("NK08", incl=incl)
-    w_t, L_t = B.torus("nenkova_agnfitter", cos_inc=float(np.cos(np.deg2rad(incl))))
+    w_t, L_t = B.torus("nenkova_agnfitter", inc_deg=incl)
     label = f"NK08 incl={incl:g}°"
     a_n, t_n = norm_peak(L_a), norm_peak(L_t)
     assert_comparable(a_n, t_n, name=f"§3 {label}")
@@ -1343,14 +1343,14 @@ for oi, ii, ti in sk_triples:
     incl = float(sk_axes["incl"][ii])
     tau = float(sk_axes["tau"][ti])
     w_a, L_a = A.torus_template("SKIRTOR", oa=oa, incl=incl, tau=tau)
-    w_t, L_t = B.torus("skirtor_agnfitter", oa_skirtor=oa, cos_inc=float(np.cos(np.deg2rad(incl))), tv_skirtor=tau)
+    w_t, L_t = B.torus("skirtor_agnfitter", oa_skirtor=oa, inc_deg=incl, tv_skirtor=tau)
     label = f"SKIRTOR ({oi},{ii},{ti})"
     a_n, t_n = norm_peak(L_a), norm_peak(L_t)
     assert_comparable(a_n, t_n, name=f"§3 {label}")
     cases_9c5.append((label, w_a, a_n, w_t, t_n))
     if (oi, ii, ti) == (3, 3, 2):
         w_ref, L_ref, w_af, L_af = w_a, a_n, w_t, t_n  # fiducial node
-w_xc, L_xc_raw = B.torus("skirtor", cos_inc=float(np.cos(np.deg2rad(30.0))), oa_skirtor=40.0, tau_skirtor=7.0)
+w_xc, L_xc_raw = B.torus("skirtor", inc_deg=30.0, oa_skirtor=40.0, tau_skirtor=7.0)
 L_xc = norm_peak(L_xc_raw)
 assert_comparable(L_ref, L_xc, name="§3 SKIRTOR full grid @ fiducial")
 cases_9c5.append(("SKIRTOR full grid @ fiducial", w_ref, L_ref, w_xc, L_xc))
@@ -1367,10 +1367,9 @@ _u = A.cat3d_union_axes()
 
 def tengri_cat3d_union(incl, a, fwd, sub):
     """tengri CAT3D block for one union node; ``sub`` names the reference sub-library it belongs to."""
-    cos_inc = float(np.cos(np.deg2rad(incl)))
     if sub == "CAT3D_LOWFWD":
-        return B.torus("cat3d_wind_lowfwd", agn_cos_inc=cos_inc, agn_a_cat3d_lowfwd=a, agn_fwd_cat3d_lowfwd=fwd)
-    return B.torus("cat3d_wind", cos_inc=cos_inc, a_cat3d=a, fwd_cat3d=fwd)
+        return B.torus("cat3d_wind_lowfwd", inc_deg=incl, agn_a_cat3d_lowfwd=a, agn_fwd_cat3d_lowfwd=fwd)
+    return B.torus("cat3d_wind", inc_deg=incl, a_cat3d=a, fwd_cat3d=fwd)
 
 
 _fwd_grid = np.geomspace(1e4, 1e6, 300)
@@ -1396,7 +1395,7 @@ for (ii, ai, fi), c in zip(c3_triples, ["C5", "C6", "C7", "C8"]):
     a_cat3d = float(c3_axes["a"][ai])
     fwd = float(c3_axes["fwd"][fi])
     w_a, L_a = A.torus_template("CAT3D", incl=incl, a=a_cat3d, fwd=fwd)
-    w_t, L_t = B.torus("cat3d_wind", cos_inc=float(np.cos(np.deg2rad(incl))), a_cat3d=a_cat3d, fwd_cat3d=fwd)
+    w_t, L_t = B.torus("cat3d_wind", inc_deg=incl, a_cat3d=a_cat3d, fwd_cat3d=fwd)
     label = f"({ii},{ai},{fi})"
     assert_comparable(norm_peak(L_a), norm_peak(L_t), name=f"§3 {label}")
     a_on = np.interp(np.log10(_fwd_grid), np.log10(w_a), norm_peak(L_a))
@@ -1464,10 +1463,10 @@ print(
 _bol_sets = [
     ("NK08", A.torus_axes("NK08")["incl"],
      lambda i: A.torus_bolometric("NK08", incl=i),
-     lambda i: B.torus("nenkova_agnfitter", cos_inc=float(np.cos(np.deg2rad(i))))),
+     lambda i: B.torus("nenkova_agnfitter", inc_deg=i)),
     ("CAT3D", A.torus_axes("CAT3D")["incl"],
      lambda i: A.torus_bolometric("CAT3D", incl=i, a=-2.0, fwd=1.75),
-     lambda i: B.torus("cat3d_wind", cos_inc=float(np.cos(np.deg2rad(i))), a_cat3d=-2.0, fwd_cat3d=1.75)),
+     lambda i: B.torus("cat3d_wind", inc_deg=i, a_cat3d=-2.0, fwd_cat3d=1.75)),
 ]
 print("§3  torus power relative to the lowest-inclination node")
 print("    | library  | incl [deg] | upstream template integral | tengri torus power |")
@@ -1636,7 +1635,7 @@ for _nh, _st in _xray_stats.items():
 # absorbing column lowers the 0.2–0.5 keV median ratio to 0.776 and leaves 0.5–100 keV at 1.0091; the
 # default face-on anisotropy multiplies the corona by 1.072 (§6). Both are tengri choices, not
 # discrepancies. Set `xray_log_nh` to 0 in the build for the unabsorbed corona; in a composable build
-# the anisotropy follows `agn_cos_inc` (shared with the torus; 1 at 30°), and `apply_anisotropy=False`
+# the anisotropy follows `agn_inc_deg` (shared with the torus; 1 at 30°), and `apply_anisotropy=False`
 # exists only on the function used for this comparison. §6 gives the disc-to-corona join, where the
 # codes differ by construction.
 
@@ -1847,7 +1846,7 @@ _m_anchor = SEDModel.build(
         "disc": {"type": "qsogen", "agn_ebv_disc": Fixed(0.0), "all_params": Fixed(DEFAULT)},
         "nlr": {"type": "none"}, "blr": {"type": "qsogen", "all_params": Fixed(DEFAULT)},
         "feii": {"type": "qsogen_balmer", "all_params": Fixed(DEFAULT)},
-        "torus": {"type": "cat3d_wind", "cos_inc": Fixed(1.0), "a_cat3d": Fixed(-2.0),
+        "torus": {"type": "cat3d_wind", "inc_deg": Fixed(0.0), "a_cat3d": Fixed(-2.0),
                   "fwd_cat3d": Fixed(1.75), "all_params": Fixed(DEFAULT)},
         "atten": {"type": "none"}, "agn_log_lbol": Fixed(11.0),
         "all_params": Fixed(DEFAULT), "norm": "independent",
@@ -1898,7 +1897,7 @@ _CONVENTIONS = [
      "corona follows the disc continuum L(2500), upstream's amplitude is set from disc + lines",
      "expect this offset in a capstone-style comparison"),
     ("Corona anisotropy at face-on (the Yang+22 factor)", f"x{_aniso_faceon:.3f}",
-     "`agn_cos_inc` sets it (shared with the torus); 30 deg gives 1", "no upstream analog"),
+     "`agn_inc_deg` sets it (shared with the torus); 30 deg gives 1", "no upstream analog"),
     ("Torus amplitude: CAT3D template integral across inclination",
      f"x{_cat_up_lo:.2f} - x{_cat_up_hi:.2f} upstream; x{_cat_te_lo:.2f} - x{_cat_te_hi:.2f} tengri",
      "same power at every node", "convert TO with the tabulated ratio (section 3)"),
@@ -1943,7 +1942,7 @@ def winning_model(radio):
     """The paper's winning AGN combination on the fiducial host, one ``SEDModel.build``.
 
     The corona is unabsorbed (``xray_log_nh`` = 0), as section 4 advises for a comparison with
-    AGNfitter-rX; its anisotropy follows ``agn_cos_inc``.
+    AGNfitter-rX; its anisotropy follows ``agn_inc_deg``.
     """
     return SEDModel.build(
         ssp_data=ssp, sfh=SFH_FIDUCIAL, met=MET_BC03_SOLAR,
@@ -1956,7 +1955,7 @@ def winning_model(radio):
             "disc": {"type": "qsogen", "agn_ebv_disc": Fixed(0.0), "all_params": Fixed(DEFAULT)},
             "nlr": {"type": "none"}, "blr": {"type": "qsogen", "all_params": Fixed(DEFAULT)},
             "feii": {"type": "qsogen_balmer", "all_params": Fixed(DEFAULT)},
-            "torus": {"type": "cat3d_wind", "cos_inc": Fixed(1.0), "a_cat3d": Fixed(-2.0),
+            "torus": {"type": "cat3d_wind", "inc_deg": Fixed(0.0), "a_cat3d": Fixed(-2.0),
                       "fwd_cat3d": Fixed(1.75), "all_params": Fixed(DEFAULT)},
             "atten": {"type": "none"},
             "agn_log_lbol": Fixed(_LOG_LBOL_CAP),
@@ -1999,14 +1998,14 @@ _MAP = [
     ("BB (disc amplitude)", ["agn_log_lbol"],
      "agn_log_lbol = 11 + log10[L_nu,AF(2500 A) / L_nu,tengri(2500 A; agn_log_lbol = 11)] "
      f"(L_2500 scales as the luminosity to the power {_dlog_l2500:.3f}); section 9 sets BB the other way round"),
-    ("TO (torus amplitude), inclination, a, f_wd", ["agn_torus_frac", "agn_cos_inc", "agn_a_cat3d", "agn_fwd_cat3d"],
+    ("TO (torus amplitude), inclination, a, f_wd", ["agn_torus_frac", "agn_inc_deg", "agn_a_cat3d", "agn_fwd_cat3d"],
      "agn_torus_frac = P_TO / (10^agn_log_lbol L_sun) with P_TO = 10^TO x (integral of the unit template T_TO at the "
      "fitted inclination, nu in Hz), so the inclination dependence of the template integral enters through P_TO "
-     f"(CAT3D: x{_cat_up_lo:.2f} to x{_cat_up_hi:.2f} over inclination, section 3); agn_cos_inc = cos(incl_AF [deg]) "
+     f"(CAT3D: x{_cat_up_lo:.2f} to x{_cat_up_hi:.2f} over inclination, section 3); agn_inc_deg = incl_AF [deg] "
      "(tengri takes a cosine, upstream degrees); agn_a_cat3d, agn_fwd_cat3d direct. "
      f"Measured on this model: torus power / (10^lbol L_sun) = {_frac_meas:.4f}"),
     ("scatter on alpha_ox, Gamma, N_H", ["xray_delta_alpha_ox", "xray_gamma_agn", "xray_log_nh"],
-     "direct, with xray_log_nh = 0 for the unabsorbed upstream corona. The corona anisotropy follows agn_cos_inc "
+     "direct, with xray_log_nh = 0 for the unabsorbed upstream corona. The corona anisotropy follows agn_inc_deg "
      f"(shared with the torus; x{_aniso_faceon:.3f} face-on, 1 at 30 deg)"),
     ("RAD (DPL jet): alpha1, alpha2, nu_t, nu_cut",
      ["radio_alpha_thin", "radio_alpha_thick", "radio_log_nu_t", "radio_log_nu_cut", "radio_loudness"],
@@ -2062,7 +2061,7 @@ m13 = SEDModel.build(
         "disc": {"type": "qsogen", "agn_ebv_disc": Fixed(0.0), "all_params": Fixed(DEFAULT)},
         "nlr": {"type": "none"}, "blr": {"type": "qsogen", "all_params": Fixed(DEFAULT)},
         "feii": {"type": "qsogen_balmer", "all_params": Fixed(DEFAULT)},
-        "torus": {"type": "cat3d_wind", "cos_inc": Fixed(1.0), "a_cat3d": Fixed(-2.0),
+        "torus": {"type": "cat3d_wind", "inc_deg": Fixed(0.0), "a_cat3d": Fixed(-2.0),
                   "fwd_cat3d": Fixed(1.75), "all_params": Fixed(DEFAULT)},
         "atten": {"type": "none"},
         "agn_log_lbol": Fixed(11.5),
@@ -2169,7 +2168,7 @@ m13_obs = SEDModel.build(
         "disc": {"type": "qsogen", "agn_ebv_disc": Fixed(0.0), "all_params": Fixed(DEFAULT)},
         "nlr": {"type": "none"}, "blr": {"type": "qsogen", "all_params": Fixed(DEFAULT)},
         "feii": {"type": "qsogen_balmer", "all_params": Fixed(DEFAULT)},
-        "torus": {"type": "cat3d_wind", "cos_inc": Fixed(1.0), "a_cat3d": Fixed(-2.0),
+        "torus": {"type": "cat3d_wind", "inc_deg": Fixed(0.0), "a_cat3d": Fixed(-2.0),
                   "fwd_cat3d": Fixed(1.75), "all_params": Fixed(DEFAULT)},
         "atten": {"type": "none"},
         "agn_log_lbol": tengri.Uniform(9.0, 13.0),
@@ -2545,7 +2544,7 @@ print("    | quantity                                                           
 print(f"    | L_nu(2500 A): disc continuum / disc + lines (tengri)                       | {_l2500_disc_cap / _L2500_te:6.3f} |")
 print(f"    | bare corona (anisotropy and N_H off) at the same L_nu(2500 A) as upstream  | {_r_bare:6.3f} |")
 print(f"    | x corona anchored on the disc continuum / on disc + lines                  | {_r_anchor:6.3f} |")
-print(f"    | x face-on anisotropy factor (agn_cos_inc = 1)                              | {_r_aniso:6.3f} |")
+print(f"    | x face-on anisotropy factor (agn_inc_deg = 0)                              | {_r_aniso:6.3f} |")
 print(f"    | = predicted ratio                                                          | {_r_bare * _r_anchor * _r_aniso:6.3f} |")
 print(f"    | measured ratio, tengri sed_xray / AGNfitter-rX                             | {_ratio_2kev:6.3f} |")
 _cor_nh = lambda nh: np.asarray(

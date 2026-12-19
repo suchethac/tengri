@@ -97,7 +97,6 @@ True
 from __future__ import annotations
 
 import difflib
-import math
 import warnings
 from collections.abc import Callable, Iterable, Mapping
 from functools import cache, lru_cache
@@ -1965,7 +1964,6 @@ def _narrow_free_priors_to_grid(
     """
     from tengri.components.grid_support import support_shift
     from tengri.config.exceptions import ParameterError
-    from tengri.parameters.priors import Uniform
 
     labels: dict[str, str] = {}
     cue_nitrogen = getattr(structural, "cue_nitrogen", "absolute")
@@ -6981,7 +6979,14 @@ def _short_names_for_registered_type(type_name: str | None) -> set[str]:
     for short in priors:
         out.add(short)
         out.add(f"{prefix}{short}")
-    return out
+    # A retired viewing-angle spelling is never accepted, even when a registered class
+    # declares it (the standalone torus's own cos_inc): it must reach the retired check.
+    return out - _RETIRED_VIEWING_ANGLE_SPELLINGS
+
+
+_RETIRED_VIEWING_ANGLE_SPELLINGS: frozenset[str] = frozenset(
+    {"cos_inc", "agn_cos_inc", "agn_incl_skirtor", "incl_skirtor", "agn_fritz_psy", "fritz_psy"}
+)
 
 
 #: Threshold for switching from listing parameter short names to pointing at
@@ -8086,73 +8091,27 @@ def _agn_atten_ebv_retired_error(group: str, key: str) -> ValueError:
     )
 
 
-#: The retired Fritz viewing-elevation parameter (owner ruling, #2605): the model
-#: has one inclination for every torus, ``agn_cos_inc``, and the Fritz library's
-#: elevation above the equatorial plane is derived from it. A second,
-#: independent angle left a Fritz model type 2 by its library axis and type 1 by
-#: its disc screen at once.
+#: The viewing angle is ``agn_inc_deg`` (owner ruling 2026-12-19): degrees from the pole,
+#: 0 = face-on, 90 = edge-on, converted once to the internal ``cos i``. Every earlier
+#: spelling of an inclination is retired and raises, naming ``agn_inc_deg`` and the
+#: conversion from the old value.
+_AGN_COS_INC_KEYS: frozenset[str] = frozenset({"agn_cos_inc", "cos_inc"})
 _AGN_FRITZ_PSY_KEYS: frozenset[str] = frozenset({"agn_fritz_psy", "fritz_psy"})
-
-
-def _agn_fritz_psy_retired_error(group: str, key: str) -> ValueError:
-    """The one message the retired ``agn_fritz_psy`` gets, wherever written.
-
-    Parameters
-    ----------
-    group : str
-        The group the key was found in (``'agn'``, ``'agn.torus'``, ...).
-    key : str
-        The spelling the caller wrote.
-
-    Returns
-    -------
-    ValueError
-        Naming the replacement parameter and the mapping.
-    """
-    return ValueError(
-        f"{key!r} (found in group {group!r}) is retired (#2605): the model has one "
-        f"inclination for every torus, 'agn_cos_inc' (cos i, i from the polar axis), and "
-        f"the Fritz library's viewing elevation above the equatorial plane is derived "
-        f"from it, psy = 90 deg - i (cos i = sin psy). The sightline is type 1 when "
-        f"i < agn_fritz_oa (the half-angle of the dust-free polar cone; full opening "
-        f"angle = 180 - 2 x agn_fritz_oa). Translate psy to an inclination:\n"
-        f"  agn={{'type': 'composable', ..., 'agn_cos_inc': Fixed(sin(psy))}}  "
-        f"# e.g. psy = 60 deg -> agn_cos_inc = 0.866"
-    )
-
-
-#: The retired SKIRTOR-AGNfitter inclination (owner ruling #2605, #3085): the
-#: ``skirtor_agnfitter{,_1p,_2p}`` tori were keyed by their own angle in degrees
-#: while the disc screen read ``agn_cos_inc``, so a model saw its torus and its
-#: disc along two sightlines. The library's inclination is derived from the one
-#: inclination, i = arccos(agn_cos_inc).
 _AGN_INCL_SKIRTOR_KEYS: frozenset[str] = frozenset({"agn_incl_skirtor", "incl_skirtor"})
 
-
-def _incl_skirtor_translation(value) -> str:
-    """The closing ``agn_cos_inc`` entry for a retired ``agn_incl_skirtor`` value, when known."""
-
-    def _cos(deg) -> float:
-        return round(math.cos(math.radians(float(deg))), 6)
-
-    if value is FREE:
-        return "'cos_inc': FREE}  # frees the one inclination, for the disc and torus alike"
-    if _is_default_fixed(value):
-        return "'cos_inc': Fixed(DEFAULT)}"
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return f"'cos_inc': Fixed({_cos(value)!r})}}"
-    if isinstance(value, Fixed) and isinstance(value.value, (int, float)):
-        return f"'cos_inc': Fixed({_cos(value.value)!r})}}"
-    if isinstance(value, Uniform):
-        return (
-            f"'cos_inc': Uniform({_cos(value.hi)!r}, {_cos(value.lo)!r})}}  "
-            f"# the same sightlines; a Uniform in cos i is not uniform in degrees"
-        )
-    return "'cos_inc': Fixed(cos(radians(incl)))}"
+#: The conversion from each retired spelling to ``agn_inc_deg``, in the words of the error.
+_AGN_INC_RETIRED_CONVERSION: dict[str, str] = {
+    "agn_cos_inc": "agn_inc_deg = degrees(arccos(agn_cos_inc)), e.g. cos i = 0.866 -> 30",
+    "cos_inc": "agn_inc_deg = degrees(arccos(cos_inc)), e.g. cos i = 0.866 -> 30",
+    "agn_incl_skirtor": "agn_inc_deg = agn_incl_skirtor (the same degrees, the same sightline)",
+    "incl_skirtor": "agn_inc_deg = incl_skirtor (the same degrees, the same sightline)",
+    "agn_fritz_psy": "agn_inc_deg = 90 - agn_fritz_psy (psy is the elevation above the plane)",
+    "fritz_psy": "agn_inc_deg = 90 - fritz_psy (psy is the elevation above the plane)",
+}
 
 
-def _agn_incl_skirtor_retired_error(group: str, key: str, value) -> ValueError:
-    """The one message the retired ``agn_incl_skirtor`` gets, wherever written.
+def _agn_inc_retired_error(group: str, key: str) -> ParameterError:
+    """The one message every retired viewing-angle spelling gets, wherever written.
 
     Parameters
     ----------
@@ -8160,22 +8119,18 @@ def _agn_incl_skirtor_retired_error(group: str, key: str, value) -> ValueError:
         The group the key was found in (``'agn'``, ``'agn.torus'``, ...).
     key : str
         The spelling the caller wrote.
-    value : object
-        What the caller wrote for it; a number, ``Fixed`` or ``Uniform`` is translated.
 
     Returns
     -------
-    ValueError
-        Naming the replacement parameter, the mapping and the translated entry.
+    ParameterError
+        Naming ``agn_inc_deg``, the short key ``inc_deg`` to write, and the conversion.
     """
-    return ValueError(
-        f"{key!r} (found in group {group!r}) is retired (#3085): the AGN has one "
-        f"inclination, 'agn_cos_inc' (cos i, i from the polar axis), read by the torus, the "
-        f"disc screen and the X-ray corona alike (#2605). The SKIRTOR-AGNfitter tori "
-        f"(skirtor_agnfitter, skirtor_agnfitter_1p, skirtor_agnfitter_2p) key their 0-90 deg "
-        f"inclination axis at i = arccos(agn_cos_inc). Give the inclination at the top of the "
-        f"agn group (a torus-level 'all_params': FREE does not free it):\n"
-        f"  agn={{'type': 'composable', ..., {_incl_skirtor_translation(value)}"
+    return ParameterError(
+        f"{key!r} (found in group {group!r}) is retired: the viewing angle is 'agn_inc_deg' "
+        f"(degrees from the polar axis, 0 = face-on, 90 = edge-on), declared isotropic and "
+        f"converted once to the internal cos i. Write it as 'inc_deg' in the agn group, "
+        f"with {_AGN_INC_RETIRED_CONVERSION[key]}:\n"
+        f"  agn={{'type': 'composable', ..., 'inc_deg': Fixed(30.0)}}"
     )
 
 
@@ -8348,13 +8303,11 @@ def _check_dict_keys(
         if key in _RETIRED_AGN_ATTEN_EBV:
             raise _agn_atten_ebv_retired_error(group, str(key))
         # #2605 (owner ruling): the retired Fritz viewing elevation is
-        # intercepted in every group; the one inclination is agn_cos_inc.
-        if key in _AGN_FRITZ_PSY_KEYS or (key == "psy" and str(group).endswith("torus")):
-            raise _agn_fritz_psy_retired_error(group, str(key))
-        # #3085 (owner ruling #2605): the retired SKIRTOR-AGNfitter angle,
-        # likewise intercepted in every group.
-        if key in _AGN_INCL_SKIRTOR_KEYS:
-            raise _agn_incl_skirtor_retired_error(group, str(key), user_dict[key])
+        # Every retired viewing-angle spelling raises, naming agn_inc_deg.
+        if key in _AGN_COS_INC_KEYS | _AGN_FRITZ_PSY_KEYS | _AGN_INCL_SKIRTOR_KEYS or (
+            key == "psy" and str(group).endswith("torus")
+        ):
+            raise _agn_inc_retired_error(group, str(key))
         # #2436 (owner ruling): the retired absolute neb_fdust is intercepted
         # before the generic resolver reaches it -- it was always written
         # under the 'neb' group, so no cross-group form is needed here.

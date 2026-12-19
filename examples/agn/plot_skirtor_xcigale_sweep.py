@@ -65,8 +65,10 @@ DUST = {
 # SKIRTOR grid (CIGALE subset): tau 3-11, oa 10-80, cos i in (0, 1].
 TAU_VALUES = np.linspace(3.0, 11.0, 7)
 COS_INC_VALUES = np.linspace(0.1, 0.95, 7)
+INC_DEG_VALUES = np.degrees(np.arccos(COS_INC_VALUES))  # the viewing angle, agn_inc_deg
 OA_REF = 40.0
 COS_INC_REF = 0.85
+INC_DEG_REF = float(np.degrees(np.arccos(COS_INC_REF)))
 TAU_REF = 7.0
 
 BASE_AGN = {
@@ -77,10 +79,12 @@ BASE_AGN = {
 }
 
 
-def _build_sed(torus: dict | None) -> tuple[np.ndarray, np.ndarray]:
+def _build_sed(torus: dict | None, inc_deg: float | None = None) -> tuple[np.ndarray, np.ndarray]:
     agn = dict(BASE_AGN)
     if torus is not None:
         agn["torus"] = torus
+    if inc_deg is not None:
+        agn["inc_deg"] = inc_deg
     model = tengri.SEDModel.build(
         ssp, sfh=SFH, dust_attenuation=DUST, agn=agn, redshift=tengri.Fixed(0.05)
     )
@@ -92,16 +96,16 @@ def _build_sed(torus: dict | None) -> tuple[np.ndarray, np.ndarray]:
 WAVE, DISC_ONLY = _build_sed(None)
 
 
-def torus_sed(oa: float, cos_inc: float, tau: float) -> tuple[np.ndarray, np.ndarray]:
+def torus_sed(oa: float, inc_deg: float, tau: float) -> tuple[np.ndarray, np.ndarray]:
     """Return (wavelength [AA], nu*L_nu [erg/s]) for the SKIRTOR torus alone."""
     wave, total = _build_sed(
         {
             "type": "skirtor",
             "all_params": tengri.Fixed(tengri.DEFAULT),
             "oa_skirtor": oa,
-            "cos_inc": cos_inc,
             "tau_skirtor": tau,
-        }
+        },
+        inc_deg=inc_deg,
     )
     disc = np.interp(wave, WAVE, DISC_ONLY)
     return wave, C_AA / wave * np.clip(total - disc, 0.0, None)
@@ -114,20 +118,20 @@ ax = axes[0]
 norm_t = mpl.colors.Normalize(vmin=TAU_VALUES.min(), vmax=TAU_VALUES.max())
 cmap_t = plt.get_cmap("viridis")
 for tau in TAU_VALUES:
-    wave, nu_l_nu = torus_sed(OA_REF, COS_INC_REF, tau)
+    wave, nu_l_nu = torus_sed(OA_REF, INC_DEG_REF, tau)
     ax.loglog(wave, nu_l_nu, color=cmap_t(norm_t(tau)), lw=1.6)
-ax.set_title(rf"Optical-depth sweep  ($\cos i = {COS_INC_REF}$)", fontsize=10)
+ax.set_title(rf"Optical-depth sweep  ($i = {INC_DEG_REF:.1f}\degree$)", fontsize=10)
 ax.set_ylabel(r"$\nu L_\nu$  [erg s$^{-1}$]")
 sm_t = mpl.cm.ScalarMappable(norm=norm_t, cmap=cmap_t)
 fig.colorbar(sm_t, ax=ax, pad=0.01).set_label(r"equatorial optical depth  $\tau$", fontsize=9)
 
 # ── Panel 2: inclination sweep ──────────────────────────────────────────
 ax = axes[1]
-norm_i = mpl.colors.Normalize(vmin=COS_INC_VALUES.min(), vmax=COS_INC_VALUES.max())
+norm_i = mpl.colors.Normalize(vmin=INC_DEG_VALUES.min(), vmax=INC_DEG_VALUES.max())
 cmap_i = plt.get_cmap("cividis")
-for cos_inc in COS_INC_VALUES:
-    wave, nu_l_nu = torus_sed(OA_REF, cos_inc, TAU_REF)
-    ax.loglog(wave, nu_l_nu, color=cmap_i(norm_i(cos_inc)), lw=1.6)
+for inc_deg in INC_DEG_VALUES:
+    wave, nu_l_nu = torus_sed(OA_REF, inc_deg, TAU_REF)
+    ax.loglog(wave, nu_l_nu, color=cmap_i(norm_i(inc_deg)), lw=1.6)
 ax.set_title(rf"Inclination sweep  ($\tau = {TAU_REF:.0f}$)", fontsize=10)
 sm_i = mpl.cm.ScalarMappable(norm=norm_i, cmap=cmap_i)
 fig.colorbar(sm_i, ax=ax, pad=0.01).set_label(r"$\cos i$  (1 = face-on)", fontsize=9)

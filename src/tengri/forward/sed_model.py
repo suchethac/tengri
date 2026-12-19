@@ -11737,8 +11737,11 @@ class SEDModel(_ModelRuntime):
             # raw user dict, so there is nothing here for
             # ``refuse_fixed_overrides`` to have caught or to re-check.
             from tengri.parameters.timing import route_timing_fracs
+            from tengri.parameters.translate import add_internal_fn_params
 
-            full_params = route_timing_fracs({**fixed_values, **params}, params)
+            full_params = add_internal_fn_params(
+                route_timing_fracs({**fixed_values, **params}, params)
+            )
 
         if self._spectrum_lut_active():
             # The stellar component broadens its spectrum family on the model grid with

@@ -25,7 +25,7 @@ from typing import Any, ClassVar
 
 import jax.numpy as jnp
 
-from tengri.components.agn._params import PARAMS as _AGN_PARAMS
+from tengri.components.agn._params import PARAMS as _AGN_PARAMS, cos_inc_prior
 from tengri.components.agn._publication import (
     log10_emitted_bolometric,
     publication_wave,
@@ -58,7 +58,7 @@ _LOG_LBOL_PRIOR = declared_prior(_AGN_PARAMS, "agn_log_lbol")
 _LOG_MBH_PRIOR = declared_prior(_AGN_PARAMS, "agn_log_mbh")
 _LOG_LEDD_PRIOR = declared_prior(_AGN_PARAMS, "agn_log_ledd")
 _A_SPIN_PRIOR = declared_prior(_AGN_PARAMS, "agn_a_spin")
-_COS_INC_PRIOR = declared_prior(_AGN_PARAMS, "agn_cos_inc")
+_COS_INC_PRIOR = cos_inc_prior(_AGN_PARAMS)
 _F_HARD_PRIOR = declared_prior(_AGN_PARAMS, "agn_f_hard")
 _GAMMA_WARM_PRIOR = declared_prior(_AGN_PARAMS, "agn_gamma_warm")
 _KT_WARM_PRIOR = declared_prior(_AGN_PARAMS, "agn_kt_warm")

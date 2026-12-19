@@ -40,7 +40,7 @@ RUNNER_READ_KEYS: frozenset[str] = frozenset(
     {
         "agn_norm",
         "agn_lum_ratio",
-        "agn_cos_inc",
+        "agn_inc_deg",
         "agn_torus_frac",
         "agn_ir_frac",
         "agn_ebv_disc",
@@ -157,7 +157,11 @@ def refuse_unread_keys(selectors: Mapping[str, str], params: Mapping) -> None:
     -----
     **JIT-compatible**: composition-time only (string keys).
     """
-    reads = recipe_read_keys(selectors)
+    from tengri.parameters.translate import derived_internal_names
+
+    declared = recipe_read_keys(selectors)
+    # A public seam name (agn_inc_deg) reaches the blocks as its internal key (agn_cos_inc).
+    reads = declared | derived_internal_names(declared)
     unread = sorted(k for k in params if k not in reads and k not in PASS_THROUGH_KEYS)
     if not unread:
         return

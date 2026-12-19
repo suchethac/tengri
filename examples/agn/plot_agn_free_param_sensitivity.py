@@ -85,7 +85,7 @@ base = dict(model.spec.sample(jax.random.PRNGKey(0)))
 
 SWEEPS = [
     ("agn_log_mbh", np.linspace(6.5, 9.5, 5), r"$\log_{10}(M_{\rm BH}/M_\odot)$"),
-    ("agn_theta_torus", np.linspace(20.0, 80.0, 5), r"Torus viewing angle $\theta$ [deg]"),
+    ("agn_theta_torus", np.linspace(20.0, 80.0, 5), r"Torus opening angle $\theta$ [deg]"),
     ("agn_tau", np.linspace(10.0, 140.0, 5), r"Nenkova torus $\tau_{9.7}$"),
 ]
 

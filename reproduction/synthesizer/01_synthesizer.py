@@ -1330,7 +1330,6 @@ print(
 # never a raw internal adapter — the same path a fit uses. ``_agn_grammar`` builds
 # a composable AGN at the fiducial geometry and returns sed_agn (rest-frame L_nu).
 os.environ.setdefault("TENGRI_SYNTHESIZER_AGN_GRID_DIR", _SYN_GRID_DIR)
-BH_COS_INC = float(np.cos(np.radians(BH_INC)))
 # Match Synthesizer's geometric torus coupling: it reprocesses a fraction
 # ``torus_fraction = θ_torus / 90°`` of L_bol (0.33 at θ_torus = 30°). tengri keeps
 # ``agn_torus_frac`` free (default 0.5 over-weights the torus ~1.5x here); pinning
@@ -1372,7 +1371,7 @@ def _torus_keys(torus_type):
     return keys
 
 
-def _agn_grammar(disc="kubota_done", torus="simple", nlr="none", blr="none", cos_inc=BH_COS_INC):
+def _agn_grammar(disc="kubota_done", torus="simple", nlr="none", blr="none", inc_deg=BH_INC):
     """Build a composable AGN via the public API; return (wave, L_nu of sed_agn)."""
     m = SEDModel.build(
         ssp_data=ssp,
@@ -1403,7 +1402,7 @@ def _agn_grammar(disc="kubota_done", torus="simple", nlr="none", blr="none", cos
             "nlr": {"type": nlr},
             "blr": {"type": blr},
             "agn_log_lbol": Fixed(agn_log_lbol),
-            "agn_cos_inc": Fixed(cos_inc),
+            "agn_inc_deg": Fixed(inc_deg),
             "all_params": Fixed(DEFAULT),
         },
         neb=NEB_FIDUCIAL, redshift=Fixed(0.0),
@@ -1836,18 +1835,18 @@ _m_vis = SEDModel.build(
         "disc": {"type": "kubota_done"},
         "torus": {"type": "simple", "agn_theta_torus": Fixed(THETA_TORUS)},
         "agn_log_lbol": Fixed(agn_log_lbol),
-        "agn_cos_inc": Uniform(0.0, 1.0),
+        "agn_inc_deg": Uniform(0.0, 90.0),
         "all_params": Fixed(DEFAULT),
     },
     neb=NEB_FIDUCIAL, redshift=Fixed(0.0),
 )
-_w_vis = np.asarray(_m_vis.predict_state({"agn_cos_inc": 0.5}).wave)
+_w_vis = np.asarray(_m_vis.predict_state({"agn_inc_deg": 60.0}).wave)
 _i5000 = int(np.argmin(np.abs(_w_vis - 5000.0)))
 tengri_vis = np.array(
     [
         float(
             np.asarray(
-                _m_vis.predict_state({"agn_cos_inc": float(np.cos(np.radians(i)))}).derived[
+                _m_vis.predict_state({"agn_inc_deg": float(i)}).derived[
                     "sed_agn"
                 ]
             )[_i5000]
@@ -1934,7 +1933,7 @@ def _unified_phot(approx):
             "nlr": {"type": "synthesizer_spectra"},
             "blr": {"type": "synthesizer_spectra"},
             "agn_log_lbol": Fixed(agn_log_lbol),
-            "agn_cos_inc": Fixed(BH_COS_INC),
+            "agn_inc_deg": Fixed(BH_INC),
             "all_params": Fixed(DEFAULT),
         },
         neb=NEB_FIDUCIAL, redshift=Fixed(0.05),
@@ -2110,7 +2109,7 @@ m_nlr_i = SEDModel.build(
         "nlr": {"type": "synthesizer_spectra", "agn_nlr_cf": Uniform(0.0, 1.0)},
         "blr": {"type": "none"},
         "agn_log_lbol": Fixed(agn_log_lbol),
-        "agn_cos_inc": Fixed(BH_COS_INC),
+        "agn_inc_deg": Fixed(BH_INC),
         "all_params": Fixed(DEFAULT),
     },
     neb=NEB_FIDUCIAL,

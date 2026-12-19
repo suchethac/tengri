@@ -80,7 +80,7 @@ AGN_BLOCK_CONSUMES: dict[tuple[str, str], frozenset[str]] = {
     ("disc", "kubota_done"): frozenset(
         {
             "agn_a_spin",
-            "agn_cos_inc",
+            "agn_inc_deg",
             "agn_f_hard",
             "agn_gamma_hard",
             "agn_gamma_warm",
@@ -101,13 +101,13 @@ AGN_BLOCK_CONSUMES: dict[tuple[str, str], frozenset[str]] = {
     # cutoff pinned.
     ("disc", "powerlaw"): frozenset({"agn_alpha", "agn_T_max"}),
     ("disc", "qsogen"): frozenset(),
-    ("disc", "relagn"): frozenset({"agn_log_mbh", "agn_log_mdot", "agn_astar", "agn_cos_inc"}),
+    ("disc", "relagn"): frozenset({"agn_log_mbh", "agn_log_mdot", "agn_astar", "agn_inc_deg"}),
     ("disc", "richards2006"): frozenset(),
     ("disc", "schartmann2005"): frozenset({"agn_cigale_disk_delta"}),
     ("disc", "schartmann2005_skirtor_atten"): frozenset(
         {
             "agn_cigale_disk_delta",
-            "agn_cos_inc",
+            "agn_inc_deg",
             "agn_oa_skirtor",
             "agn_p_skirtor",
             "agn_q_skirtor",
@@ -161,14 +161,14 @@ AGN_BLOCK_CONSUMES: dict[tuple[str, str], frozenset[str]] = {
     # for them (empirically ~7e-3 and ~8e-3 on a multicolor+<torus>+nlr_blr
     # config) and must be freeable under agn={'*': FREE}.
     ("torus", "nenkova"): frozenset(
-        {"agn_ir_frac", "agn_tau", "agn_torus_frac", "agn_cos_inc", "agn_theta_torus"}
+        {"agn_ir_frac", "agn_tau", "agn_torus_frac", "agn_inc_deg", "agn_theta_torus"}
     ),
     # Task 16 (item 3): agn_torus_frac was missing -- nenkova_agnfitter_torus_
     # block's own signature has always read it (its own covering fraction,
     # like every other composable torus block); this entry previously listed
     # only the generic gray Type-1/2 mask reads (agn_cos_inc/agn_theta_torus).
     ("torus", "nenkova_agnfitter"): frozenset(
-        {"agn_cos_inc", "agn_theta_torus", "agn_torus_frac"}
+        {"agn_inc_deg", "agn_theta_torus", "agn_torus_frac"}
     ),
     # CAT3D-Wind (Hönig & Kishimoto 2017): neither in TORUS_SCREEN_PARAMS
     # (torus_screen.py) nor _SELF_CONTAINED_TORI (runner.py), so both receive
@@ -182,11 +182,11 @@ AGN_BLOCK_CONSUMES: dict[tuple[str, str], frozenset[str]] = {
     # fell back to the full ~96-name superset (89 of them foreign to the
     # block). See test_cat3d_wind_family_top_level_wildcard_frees_exact_consumed_set.
     ("torus", "cat3d_wind"): frozenset(
-        {"agn_cos_inc", "agn_theta_torus", "agn_a_cat3d", "agn_fwd_cat3d", "agn_torus_frac"}
+        {"agn_inc_deg", "agn_theta_torus", "agn_a_cat3d", "agn_fwd_cat3d", "agn_torus_frac"}
     ),
     ("torus", "cat3d_wind_lowfwd"): frozenset(
         {
-            "agn_cos_inc",
+            "agn_inc_deg",
             "agn_theta_torus",
             "agn_a_cat3d_lowfwd",
             "agn_fwd_cat3d_lowfwd",
@@ -194,11 +194,11 @@ AGN_BLOCK_CONSUMES: dict[tuple[str, str], frozenset[str]] = {
         }
     ),
     ("torus", "nenkova_agnfitter_2p"): frozenset(
-        {"agn_cos_inc", "agn_theta_torus", "agn_oa_nenkova", "agn_torus_frac"}
+        {"agn_inc_deg", "agn_theta_torus", "agn_oa_nenkova", "agn_torus_frac"}
     ),
     ("torus", "nenkova_agnfitter_3p"): frozenset(
         {
-            "agn_cos_inc",
+            "agn_inc_deg",
             "agn_theta_torus",
             "agn_oa_nenkova",
             "agn_tv_nenkova",
@@ -216,10 +216,10 @@ AGN_BLOCK_CONSUMES: dict[tuple[str, str], frozenset[str]] = {
     # item 1): it used to fall back to raw signature introspection, which
     # DID find them.
     ("torus", "silva04"): frozenset(
-        {"agn_cos_inc", "agn_theta_torus", "agn_log_nh_silva", "agn_torus_frac"}
+        {"agn_inc_deg", "agn_theta_torus", "agn_log_nh_silva", "agn_torus_frac"}
     ),
     ("torus", "simple"): frozenset(
-        {"agn_T_torus", "agn_ir_frac", "agn_torus_frac", "agn_cos_inc", "agn_theta_torus"}
+        {"agn_T_torus", "agn_ir_frac", "agn_torus_frac", "agn_inc_deg", "agn_theta_torus"}
     ),
     ("torus", "fritz"): frozenset(
         {
@@ -228,13 +228,13 @@ AGN_BLOCK_CONSUMES: dict[tuple[str, str], frozenset[str]] = {
             "agn_fritz_beta",
             "agn_fritz_gamma",
             "agn_fritz_oa",
-            "agn_cos_inc",
+            "agn_inc_deg",
             "agn_torus_frac",
         }
     ),
     ("torus", "skirtor"): frozenset(
         {
-            "agn_cos_inc",
+            "agn_inc_deg",
             "agn_ir_frac",
             "agn_oa_skirtor",
             "agn_p_skirtor",
@@ -266,17 +266,17 @@ AGN_BLOCK_CONSUMES: dict[tuple[str, str], frozenset[str]] = {
     ("torus", "skirtor_agnfitter"): frozenset(
         {
             "agn_oa_skirtor",
-            "agn_cos_inc",
+            "agn_inc_deg",
             "agn_tv_skirtor",
             "agn_torus_frac",
             "agn_theta_torus",
         }
     ),
     ("torus", "skirtor_agnfitter_1p"): frozenset(
-        {"agn_cos_inc", "agn_torus_frac", "agn_theta_torus"}
+        {"agn_inc_deg", "agn_torus_frac", "agn_theta_torus"}
     ),
     ("torus", "skirtor_agnfitter_2p"): frozenset(
-        {"agn_oa_skirtor", "agn_cos_inc", "agn_torus_frac", "agn_theta_torus"}
+        {"agn_oa_skirtor", "agn_inc_deg", "agn_torus_frac", "agn_theta_torus"}
     ),
     ("torus", "two_temperature"): frozenset(
         {
@@ -285,7 +285,7 @@ AGN_BLOCK_CONSUMES: dict[tuple[str, str], frozenset[str]] = {
             "agn_ir_frac",
             "agn_frac_hot",
             "agn_torus_frac",
-            "agn_cos_inc",
+            "agn_inc_deg",
             "agn_theta_torus",
         }
     ),
@@ -380,7 +380,7 @@ AGN_BLOCK_CONSUMES: dict[tuple[str, str], frozenset[str]] = {
     ("attenuation", "grahsp_biatten"): frozenset({"agn_grahsp_ebv", "agn_grahsp_ebv_agn"}),
     ("attenuation", "polar_dust"): frozenset(
         {
-            "agn_cos_inc",
+            "agn_inc_deg",
             "agn_polar_beta",
             "agn_polar_ebv",
             "agn_polar_oa",
@@ -424,7 +424,7 @@ AGN_MODEL_CONSUMES: dict[str, frozenset[str]] = {
     "kubota_done_full": frozenset(
         {
             "agn_a_spin",
-            "agn_cos_inc",
+            "agn_inc_deg",
             "agn_f_hard",
             "agn_ir_frac",
             "agn_gamma_hard",
@@ -447,12 +447,12 @@ AGN_MODEL_CONSUMES: dict[str, frozenset[str]] = {
         }
     ),
     "qsogen": frozenset(),
-    "relagn": frozenset({"agn_cos_inc", "agn_ir_frac", "agn_log_mbh", "agn_torus_frac"}),
+    "relagn": frozenset({"agn_inc_deg", "agn_ir_frac", "agn_log_mbh", "agn_torus_frac"}),
     "richards2006": frozenset(),
     "silva04": frozenset({"agn_ir_frac", "agn_torus_frac"}),
     "skirtor": frozenset(
         {
-            "agn_cos_inc",
+            "agn_inc_deg",
             "agn_ir_frac",
             "agn_oa_skirtor",
             "agn_p_skirtor",
@@ -465,7 +465,7 @@ AGN_MODEL_CONSUMES: dict[str, frozenset[str]] = {
         {
             "agn_a_spin",
             "agn_blr_cf",
-            "agn_cos_inc",
+            "agn_inc_deg",
             "agn_fe2_strength",
             "agn_ir_frac",
             "agn_log_ledd",

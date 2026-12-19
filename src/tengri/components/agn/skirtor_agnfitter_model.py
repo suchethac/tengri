@@ -33,7 +33,7 @@ from typing import Any, ClassVar
 
 import jax.numpy as jnp
 
-from tengri.components.agn._params import PARAMS as _AGN_PARAMS
+from tengri.components.agn._params import PARAMS as _AGN_PARAMS, cos_inc_prior
 from tengri.components.agn._publication import (
     template_sed_and_log_power,
     with_lsun_outputs,
@@ -58,7 +58,7 @@ __all__ = ["SKIRTORAgnfitterTorus"]
 #: numerically equal to the canonical declaration but were still an
 #: unprotected literal restatement (Task 1 fix round 1, finding 1).
 _OA_SKIRTOR_PRIOR = declared_prior(_AGN_PARAMS, "agn_oa_skirtor")
-_COS_INC_PRIOR = declared_prior(_AGN_PARAMS, "agn_cos_inc")
+_COS_INC_PRIOR = cos_inc_prior(_AGN_PARAMS)
 _TV_SKIRTOR_PRIOR = declared_prior(_AGN_PARAMS, "agn_tv_skirtor")
 #: ``log_lbol``/``torus_frac`` restated stale literals (default 11.0 vs the
 #: canonical 10.0) -- found by ``tools/check_param_restatements.py``

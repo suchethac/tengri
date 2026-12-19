@@ -127,11 +127,10 @@ def free_incl_position(incl_axis: int, collapsed: Mapping[int, float]) -> int | 
 
 
 #: Grid-axis coordinate of the parameter governing each SKIRTOR-AGNfitter axis that is not
-#: tabulated in that parameter: the inclination axis is in degrees, governed by
-#: ``agn_cos_inc``. Passed to ``collapse_fixed_axes`` so a Fixed ``agn_cos_inc`` collapses
-#: at its degree coordinate.
+#: tabulated in that parameter: the inclination axis is in degrees, the viewing angle
+#: ``agn_inc_deg`` itself, so a Fixed value collapses at its own coordinate (identity).
 AXIS_TRANSFORMS: dict[str, Callable[[float], float]] = {
-    "agn_cos_inc": lambda cos_inc: float(skirtor_incl_from_cos_inc(cos_inc)),
+    "agn_inc_deg": float,
 }
 
 

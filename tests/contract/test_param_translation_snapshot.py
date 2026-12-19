@@ -110,7 +110,7 @@ _DPL_TWO_COMPONENT_MAP = {
     "agn_q_skirtor": ("agn_q_skirtor", 1.0, 0.0),
     "agn_oa_skirtor": ("agn_oa_skirtor", 1.0, 0.0),
     "agn_radius_ratio": ("agn_radius_ratio", 1.0, 0.0),
-    "agn_cos_inc": ("agn_cos_inc", 1.0, 0.0),
+    "agn_inc_deg": ("agn_cos_inc", 1.0, 0.0),
     "agn_a_cat3d": ("agn_a_cat3d", 1.0, 0.0),
     "agn_fwd_cat3d": ("agn_fwd_cat3d", 1.0, 0.0),
     "agn_log_nh_silva": ("agn_log_nh_silva", 1.0, 0.0),
@@ -350,7 +350,7 @@ _CONTINUITY_TWO_COMPONENT_MAP = {
     "agn_q_skirtor": ("agn_q_skirtor", 1.0, 0.0),
     "agn_oa_skirtor": ("agn_oa_skirtor", 1.0, 0.0),
     "agn_radius_ratio": ("agn_radius_ratio", 1.0, 0.0),
-    "agn_cos_inc": ("agn_cos_inc", 1.0, 0.0),
+    "agn_inc_deg": ("agn_cos_inc", 1.0, 0.0),
     "agn_a_cat3d": ("agn_a_cat3d", 1.0, 0.0),
     "agn_fwd_cat3d": ("agn_fwd_cat3d", 1.0, 0.0),
     "agn_log_nh_silva": ("agn_log_nh_silva", 1.0, 0.0),
@@ -704,6 +704,9 @@ _NON_SFH_LITERAL = {
     "sigma_v_kms": ("sigma_v_kms", 1.0, 0.0),
     "lsf_scale": ("lsf_scale", 1.0, 0.0),
     "neb_logZ_gas": ("neb_logZ_gas", 1.0, LOG10_ZSUN),
+    # The viewing angle declares its internal cosine; the triple is a placeholder, the
+    # conversion is the callable in translate._PUBLIC_TO_INTERNAL_FN (D16-a).
+    "agn_inc_deg": ("agn_cos_inc", 1.0, 0.0),
 }
 
 _EVOLVING_ALPHA_LITERAL = {
