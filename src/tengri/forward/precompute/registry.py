@@ -51,15 +51,10 @@ _REGISTRY: dict[str, str] = {
     "xray_xrb": "tengri.components.xray.xray_precompute",
     "xray_corona": "tengri.components.xray.xray_precompute",
     "xray_corona_lopez24": "tengri.components.xray.xray_precompute",
-    # CB19 (3MdB_17) photoionization grid
-    "cb19": "tengri.components.nebular.cb19_precompute",
     # MAPPINGS V photoionization (stellar and AGN) grids evaluate at runtime only.
     # Issue #2078: both backends have defective adapters that fail under JIT.
     # Composable AGN recipe (disc, torus, lines, attenuation), tabulated over its free axes
     "composable_agn": "tengri.components.agn.blocks.composable_precompute",
-    # AGN BLR / NLR Gaussian-line composers (filter-projection precompute only)
-    "blr": "tengri.components.agn.blr_precompute",
-    "nlr_gaussian": "tengri.components.agn.nlr_gaussian_precompute",
 }
 
 #: Maps a component that owns band tables to the adapter module that builds them. The contract

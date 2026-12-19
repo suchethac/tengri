@@ -165,7 +165,6 @@ UNCURATED_DOIS = frozenset(
         "10.1086/308056",  # spectral.py
         "10.1086/311810",  # disc.py
         "10.1086/318651",  # attenuation.py
-        "10.1086/320357",  # blr_precompute.py
         "10.1086/323147",  # _polar_smc_opacity.py
         "10.1086/320360",  # blr.py
         "10.1086/342486",  # attenuation.py +1
@@ -188,7 +187,6 @@ UNCURATED_DOIS = frozenset(
         "10.1093/mnras/283.1.193",  # _nthcomp.py
         "10.1093/mnras/staa1838",  # registry.py
         "10.1093/mnras/stac818",  # dig.py
-        "10.1093/mnras/stad1859",  # cb19_precompute.py
         "10.1093/mnras/stad3891",  # cloudy_cb19.py
         "10.1093/mnras/stt2056",  # nlr.py +1
         "10.1093/mnras/stv1950",  # xray.py
