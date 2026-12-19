@@ -193,8 +193,7 @@ References
 .. [1] S. Charlot and S. M. Fall, "A Simple Model for the Absorption of Starlight by
    Dust in Galaxies," ApJ, 539, 718 (2000).
    https://doi.org/10.1086/309250
-.. [2] B. D. Johnson et al., "Prospector: Stellar Population Inference from Spectra
-   and SEDs," ApJS, 254, 22 (2021). arXiv:2012.01426.
+.. [2] B. D. Johnson et al., "Stellar Population Inference with Prospector," ApJS, 254, 22 (2021). arXiv:2012.01426.
    https://doi.org/10.3847/1538-4365/abef67
 ```
 

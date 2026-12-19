@@ -2239,7 +2239,7 @@ def wg00_shell(
     References
     ----------
     .. [1] A. N. Witt and K. D. Gordon, "Multiple Scattering in Clumpy Media.
-       I. Point Source Embedded in a Clumpy Medium," ApJ, 528, 799 (2000).
+       II. Galactic Environments," ApJ, 528, 799 (2000).
        https://doi.org/10.1086/308197
     """
     reject_unread_law_kwargs(law_params, (law,), "wg00_shell")
@@ -2404,7 +2404,7 @@ def wg00_dusty(
        https://doi.org/10.1093/mnras/264.1.161
 
     .. [3] A. N. Witt and K. D. Gordon, "Multiple Scattering in Clumpy Media.
-       I. Point Source Embedded in a Clumpy Medium," ApJ, 528, 799 (2000).
+       II. Galactic Environments," ApJ, 528, 799 (2000).
        https://doi.org/10.1086/308197
     """
     reject_unread_law_kwargs(law_params, (law,), "wg00_dusty")
@@ -2808,7 +2808,8 @@ def hd23_mwrv31(wavelength: jnp.ndarray) -> jnp.ndarray:
     References
     ----------
     .. [1] B. S. Hensley & B. T. Draine, "The Astrodust+PAH Model: A Unified
-       Description of the Dust of the Diffuse Milky Way," ApJ, 948, 55 (2023).
+       Description of the Extinction, Emission, and Polarization from Dust in the
+       Diffuse Interstellar Medium," ApJ, 948, 55 (2023).
        arXiv:2208.12365. https://doi.org/10.3847/1538-4357/acc4c2
     .. [2] C. C. Lovell et al. 2025, Open J. Astrophys. 8,
        "Synthesizer: a Software Package for Synthetic Astronomical Observables,"

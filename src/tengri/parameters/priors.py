@@ -1600,7 +1600,8 @@ class StudentT(Distribution):
     References
     ----------
     .. [1] Leja, J., et al. 2019, ApJ, 876, 3, "How to Measure Galaxy Star
-       Formation Histories. II.", arXiv:1811.03637, doi:10.3847/1538-4357/ab133c
+       Formation Histories. II. Nonparametric Models", arXiv:1811.03637,
+       doi:10.3847/1538-4357/ab133c
 
     Examples
     --------

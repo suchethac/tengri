@@ -334,8 +334,8 @@ def massmap_lin_metallicity(
     ----------
     .. [1] Bellstedt, S., Forbes, D. A., Robotham, A. S. G., et al.
            2020, MNRAS 498, 5581.
-           "Galaxy And Mass Assembly (GAMA): the stellar mass content
-           of galaxy groups."
+           "Galaxy And Mass Assembly (GAMA): a forensic SED reconstruction
+           of the cosmic star formation history and metallicity evolution by galaxy type."
     """
     # Input convention: ssp_ages_yr and sfr_on_ssp are in ascending lookback order
     # (youngest/present-day first, oldest last).
@@ -451,8 +451,8 @@ def massmap_box_metallicity(
     ----------
     .. [1] Bellstedt, S., Forbes, D. A., Robotham, A. S. G., et al.
            2020, MNRAS 498, 5581.
-           "Galaxy And Mass Assembly (GAMA): the stellar mass content
-           of galaxy groups."
+           "Galaxy And Mass Assembly (GAMA): a forensic SED reconstruction
+           of the cosmic star formation history and metallicity evolution by galaxy type."
     .. [2] Robotham, A. S. G., & Obreschkow, D.
            2015, PASA 32, e033.
            "ProSpect: Bayesian SED fitting with application to galaxy

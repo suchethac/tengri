@@ -1559,8 +1559,8 @@ def csp_age_dt(ssp_ages_yr: jnp.ndarray, method: str = "trapz") -> jnp.ndarray:
 
     References
     ----------
-    .. [1] C. Johnson et al., "Prospector: Bayesian Stellar Population
-       Inference with Separable Star Formation Histories," ApJS, 254, 22
+    .. [1] B. D. Johnson et al., "Stellar Population Inference with
+       Prospector," ApJS, 254, 22
        (2021). https://doi.org/10.3847/1538-4365/abef67
 
     """
