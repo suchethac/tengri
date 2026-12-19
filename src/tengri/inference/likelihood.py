@@ -36,7 +36,9 @@ Never enable both simultaneously; raises
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from tengri.inference.context import InferenceContext
@@ -94,7 +96,7 @@ def build_base_likelihood(context: InferenceContext):
         uses_student_t,
     )
 
-    floor = _floor_kwargs(context)
+    floor = _floor_kwargs(FloorQuery.from_context(context))
 
     # ── Censored mask (photometry): wraps full data with CensoredLikelihood
     if context.data_mask is not None and context.data_type == "photometry":
@@ -760,7 +762,43 @@ def _calibration_segment_kwargs(context: InferenceContext, wavelength) -> dict:
     }
 
 
-def _floor_kwargs(context: InferenceContext) -> dict:
+@dataclass(frozen=True)
+class FloorQuery:
+    """What :func:`_floor_kwargs` reads to decide the floor a data term can score.
+
+    Built from an :class:`InferenceContext` (:meth:`from_context`) on the likelihood path,
+    and from the data-term options on the censored path, which has no context.
+    """
+
+    model: Any
+    spec: Any
+    data: Any
+    data_type: str
+    data_mask: Any
+    data_args: Mapping[str, Any]
+    has_spectroscopy: bool
+    calibration_marginalize: bool
+    eline_marginalize: bool
+    eline_fitted: bool
+
+    @classmethod
+    def from_context(cls, context: InferenceContext) -> FloorQuery:
+        """The query an inference context poses."""
+        return cls(
+            model=context.model,
+            spec=context.spec,
+            data=context.data,
+            data_type=context.data_type,
+            data_mask=context.data_mask,
+            data_args=context.data_args,
+            has_spectroscopy=context.has_spectroscopy,
+            calibration_marginalize=context.calibration_marginalize,
+            eline_marginalize=context.eline_marginalize,
+            eline_fitted=context.eline_fitted,
+        )
+
+
+def _floor_kwargs(context: FloorQuery) -> dict:
     """The per-band floor and scale the photometry adapters take, refusing what they cannot score.
 
     Returns ``{}`` for the default scalar, model-scaled floor, which keeps the scalar path as
@@ -805,7 +843,9 @@ def _floor_kwargs(context: InferenceContext) -> dict:
         return {"floor_scale": noise.scale}
     if context.data_type == "spectroscopy":
         raise ParameterError("a per-band calibration_floor array needs photometric bands")
-    n_bands = _n_phot_split(context) if context.data_type == "joint" else len(context.data)
+    n_bands = (
+        _n_phot_of_model(context.model) if context.data_type == "joint" else len(context.data)
+    )
     noise.validate_array_length(n_bands)
     return {"f_cal_array": array, "floor_scale": noise.scale}
 
@@ -816,7 +856,15 @@ def _n_phot_split(context: InferenceContext) -> int:
     Raises ``ValueError`` if ``model.observation.n_data_phot`` is missing,
     joint data cannot be split without it.
     """
-    obs = getattr(context.model, "observation", None)
+    return _n_phot_of_model(context.model)
+
+
+def _n_phot_of_model(model) -> int:
+    """Number of photometric data points of ``model``'s joint observation.
+
+    See :func:`_n_phot_split`.
+    """
+    obs = getattr(model, "observation", None)
     n_phot = getattr(obs, "n_data_phot", None)
     if n_phot is None:
         raise ValueError(

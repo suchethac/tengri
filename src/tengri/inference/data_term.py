@@ -845,7 +845,7 @@ def build_data_term(
     )
 
 
-def _noise_of(likelihood, options, data_args, noise_dof, *, model=None, spec=None):
+def _noise_of(likelihood, options, data_args, noise_dof, *, model, spec=None):
     """The noise model and column builders a term scores under, or ``(None, None)``.
 
     A shipped likelihood cohort is read as a :class:`NoiseSpec`. With no likelihood the
@@ -863,24 +863,22 @@ def _noise_of(likelihood, options, data_args, noise_dof, *, model=None, spec=Non
         # (``observation_noise(model)``) instead of silently scoring a model-scaled scalar
         # floor. Reuse that helper rather than re-implementing it; it raises
         # ``ParameterError`` for a floor the censored term cannot score.
-        from types import SimpleNamespace
+        from tengri.inference.likelihood import FloorQuery, _floor_kwargs
 
-        from tengri.inference.likelihood import _floor_kwargs
-
-        context = SimpleNamespace(
-            model=model,
-            spec=spec,
-            data=data_args.get("data"),
-            noise=data_args.get("noise"),
-            data_type=options.data_type,
-            data_mask=data_args.get("data_mask"),
-            data_args=data_args,
-            has_spectroscopy=options.data_type in ("spectroscopy", "joint"),
-            calibration_marginalize=options.calibration_marginalize,
-            eline_marginalize=options.eline_marginalize,
-            eline_fitted=False,
+        floor = _floor_kwargs(
+            FloorQuery(
+                model=model,
+                spec=spec,
+                data=data_args.get("data"),
+                data_type=options.data_type,
+                data_mask=data_args.get("data_mask"),
+                data_args=data_args,
+                has_spectroscopy=options.data_type in ("spectroscopy", "joint"),
+                calibration_marginalize=options.calibration_marginalize,
+                eline_marginalize=options.eline_marginalize,
+                eline_fitted=False,
+            )
         )
-        floor = _floor_kwargs(context)
         spec = NoiseSpec(
             data_type=options.data_type,
             dof=noise_dof,
