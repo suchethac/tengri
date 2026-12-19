@@ -38,9 +38,9 @@ from tengri.inference.likelihoods import (
     ELineMarginalizedLikelihood,
     GaussianLikelihood,
     MultivariateGaussianLikelihood,
-    StudentTLikelihood,
     diag_gaussian_log_prob,
 )
+from tengri.inference.likelihoods.protocol import StudentTLikelihood
 from tengri.observation.calibration import marginalize_calibration
 from tengri.observation.eline_marginalization import marginalize_emission_lines
 from tengri.observation.noise import (

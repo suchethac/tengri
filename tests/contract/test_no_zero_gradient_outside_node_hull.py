@@ -315,7 +315,6 @@ CENSUS: dict[str, str] = {
         "fitted-ok (jnp.clip upstream; velocity/density inside hull)",
     ),
     "components/nebular/shock.py": "fitted-ok (jnp.clip upstream; velocity/density inside hull)",
-    "components/nebular/cb19_precompute.py": "unknown (cb19 grid absent in worktree)",
     "components/nebular/cloudy_cb19.py": "fitted-ok",
     "components/nebular/cloudy_grid.py": (
         "fitted-ok (GRID_SUPPORT registered for neb/cloudy; PCHIP read clamps to the hull edge "

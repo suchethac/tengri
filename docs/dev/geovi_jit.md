@@ -132,7 +132,7 @@ All functions operate on flat arrays (not pytree dicts) for XLA efficiency.
 ### User API
 
 ```python
-from tengri import Fitter
+from tengri import Catalog, Fitter
 
 # --- Native JIT (default, fully XLA-compiled) ---
 result = fitter.run("native_geovi", ...)   # JIT geoVI with resample+update, nonlinear draws
@@ -153,7 +153,7 @@ result = fitter.run("geovi_nuts", ...)    # geoVI optimization + NUTS posterior 
 result = fitter.run("mgvi_nuts", ...)     # MGVI optimization + NUTS posterior draws
 
 # --- Batch fitting ---
-results = fitter.fit_batch(galaxies)      # Default method: mcmc_nuts_fast
+results = Catalog(fwd, table, flux_unit="cgs_fnu").fit(key=key)   # Engine default: mcmc_nuts
 ```
 
 ### Architecture

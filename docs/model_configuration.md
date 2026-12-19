@@ -96,13 +96,13 @@ To activate an optional group, provide its dict with a `'type'`:
 
 ```python
 # IGM is OFF (not provided)
-model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={...}, redshift=Fixed(0.1))
+model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={'type': 'dpl'}, redshift=Fixed(0.1))
 
 # IGM is ON (type given)
-model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={...}, igm={'type': 'inoue'}, redshift=Fixed(0.1))
+model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={'type': 'dpl'}, igm={'type': 'inoue'}, redshift=Fixed(0.1))
 
 # Explicit OFF (same as omitting it)
-model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={...}, igm={'type': 'none'}, redshift=Fixed(0.1))
+model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={'type': 'dpl'}, igm={'type': 'none'}, redshift=Fixed(0.1))
 ```
 
 An optional group with no `'type'` but with other keys raises `ParameterError` with the required syntax.
@@ -188,11 +188,11 @@ To vary [alpha/Fe], pass an alpha-enhanced 4-D grid (a name containing `_afe`, l
 `redshift` is the worked example of the opposite outcome: a parameter **with** a declared default free prior. It declares `free_prior=Uniform(0.0, 20.0)`, an interval chosen to span and exceed every shipped recipe's redshift prior (photoz `Uniform(0.01, 6.0)`, high_z `Uniform(3.5, 10.0)`, stochastic/JWST `Uniform(0.01, 12.0)`), so `redshift=FREE` frees it over that range rather than raising:
 
 ```python
-model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={...}, redshift=FREE)
+model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={'type': 'dpl'}, redshift=FREE)
 # Builds. model.spec.get_distribution('redshift') == Uniform(0.0, 20.0)
 
 # Narrow it with an explicit prior for a survey-specific photo-z fit
-model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={...}, redshift=Uniform(0.01, 6.0))
+model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={'type': 'dpl'}, redshift=Uniform(0.01, 6.0))
 ```
 
 An emission-line fit with a free redshift is a local optimization. Aliased redshifts, where a line is matched to a different transition at another redshift, are real minima, and the optimizer settles in whichever basin it starts from. Do not rely on a free-redshift line fit to find the right solution unaided. Either fix the redshift when it is known, or seed the fit near the true value: pass `init_from=` a `Posterior` whose redshift sits at a photometric or catalog estimate, for example a photometric-only fit, so the emission-line fit starts in the correct basin.
@@ -469,7 +469,7 @@ neb={'type': 'cloudy', 'grid': {'logz': [-2, -1, 0], 'logU': [-3, -2, -1]}}
 
 ```python
 model = SEDModel.build(
-    ssp_data=ssp, observation=obs, sfh={...}, redshift=Fixed(0.1),
+    ssp_data=ssp, observation=obs, sfh={'type': 'dpl'}, redshift=Fixed(0.1),
     neb={'type': 'gutkin16', 'mup': 300, 'logU': Uniform(-4.0, -1.0), 'other_params': Fixed(DEFAULT)},
 )
 ```
@@ -512,20 +512,20 @@ shock={'type': 'mappings', 'norm': 'lhalpha', 'lhalpha': 10**42}  # erg/s
 **Structural keys:**
 - `'type'`: IGM model: `'inoue'` (Inoue+2014, default), `'madau'` (Madau+1995), `'meiksin06'` (Meiksin 2006), `'none'` (off).
 - `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Exact synonym: `'other_params'` (reads best written last, after explicit per-param entries). Not `'*'` (retired).
-- `'patchy'`: Picket-fence vs smooth IGM: bool, model-dependent default.
+- `'patchy'`: Patchy reionization: bool, default `False`. Adds the damping wing and Gunn-Peterson absorption of a partly neutral IGM outside an ionized bubble on top of the Inoue+2014 mean IGM, with parameters `x_HI` (volume-averaged neutral fraction) and `bubble_mpc` (bubble radius [proper Mpc]). At `x_HI = 0` it equals the mean IGM.
 - `'dla'`: Damped Lyman alpha: omit for no DLA, or provide `{'type': ...}` for DLA models (e.g., `{'type': 'dla_lookback'}` to evolve DLA properties with redshift).
 
 **Minimal example:**
 ```python
 igm={'type': 'inoue'}  # Smooth IGM
-igm={'type': 'inoue', 'patchy': True}  # Picket-fence
+igm={'type': 'inoue', 'patchy': True, 'x_HI': Uniform(0, 1)}  # Patchy reionization
 igm={'type': 'inoue', 'dla': {'type': 'dla_lookback'}}  # With evolving DLA
 ```
 
 **Gotchas:**
 - IGM is applied **only to observed-frame wavelengths** (after redshifting). It affects photometry and spectroscopy, not rest-frame predictions.
 - IGM models are applied to **observer-frame** wavelengths, so redshift must be specified for IGM to have an effect.
-- `'patchy'` has minimal effect on Inoue (mostly Rayleigh scattering); larger on Madau.
+- `'patchy'` matters only where the IGM is partly neutral (reionization, z above about 5.5); it builds on Inoue+2014 whatever `'type'` names.
 
 
 ### Radio emission: `radio`

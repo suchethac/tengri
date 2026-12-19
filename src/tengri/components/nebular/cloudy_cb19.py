@@ -411,8 +411,7 @@ def load_cb19_grid(
     both HbFrac nodes (#2213): the loader no longer snaps HbFrac to a single
     slice at load time, so a caller that wants a fixed HbFrac collapses it
     itself (:meth:`CB19Backend.predict_nebular_line_luminosities` interpolates
-    it at runtime; :meth:`CB19Backend.preintegrate_for_photometry` and
-    :func:`tengri.components.nebular.cb19_precompute.precompute` collapse it
+    it at runtime; :meth:`CB19Backend.preintegrate_for_photometry` collapses it
     to a caller-supplied value).
 
     Line ratios are converted from linear (L_line/L_Hβ) to log10 space.

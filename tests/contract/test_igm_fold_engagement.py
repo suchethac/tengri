@@ -50,9 +50,9 @@ def test_auto_engages_the_exact_fold_and_records_no_decline(ssp_data_wne, observ
     assert model.band_table_decline("igm", "fold") is None
 
 
-def test_auto_declines_the_exact_fold_with_a_recorded_reason(ssp_data_wne, observation):
-    """Patchy reionization has no build-time table: auto resolves to node and says why."""
+def test_auto_folds_the_patchy_mean_exactly_and_records_no_decline(ssp_data_wne, observation):
+    """Patchy reionization: the mean IGM part is folded exactly at build time (its
+    parameter-dependent factor is applied per call), so nothing is declined (#3704)."""
     model = _igm_model(ssp_data_wne, observation, {"type": "inoue", "patchy": True})
-    assert _stellar_fold(model) == "node"
-    decline = model.band_table_decline("igm", "fold")
-    assert decline is not None and "patchy" in decline.reason
+    assert _stellar_fold(model) == "exact"
+    assert model.band_table_decline("igm", "fold") is None

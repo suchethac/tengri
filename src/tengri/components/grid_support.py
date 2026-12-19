@@ -374,6 +374,33 @@ def _wg00_support() -> dict[str, tuple[float, float]]:
     return _h5_axis_support("wg00_attenuation_grid.h5", "wg00/tau_v_axis", "dust_tau_v")
 
 
+def _flury2025_shock_support() -> dict[str, tuple[float, float]]:
+    """Flury+2025 shock grid: velocity, density, metallicity and B axes of the stored cube.
+
+    ``shock_logZ_gas`` is ``log10`` of the stored ``Z/Zsun`` axis and
+    ``shock_b_over_sqrt_n`` (the absolute field in uG) is ``10**`` of the stored
+    ``log_b_uG`` axis, the units the kernel queries in.
+    """
+    out: dict[str, tuple[float, float]] = {}
+    for dataset, pname, transform in (
+        ("velocities_kms", "shock_velocity", None),
+        ("log_density_cm3", "shock_log_density", None),
+        ("z_zsun_axis", "shock_logZ_gas", np.log10),
+        ("log_b_uG", "shock_b_over_sqrt_n", lambda axis: 10.0**axis),
+    ):
+        out.update(_h5_axis_support("flury2025_shock_grids.h5", dataset, pname, transform))
+    return out
+
+
+def _mappings_shock_support() -> dict[str, tuple[float, float]]:
+    """MAPPINGS V shock grid: the velocity axis, 100-1000 km/s.
+
+    The declared ``shock_velocity`` bound is 50 km/s, the start of the Flury grid,
+    so this entry is what refuses 50-99 km/s for ``'mappings'``.
+    """
+    return _h5_axis_support("mappings_templates.h5", "mappings5/velocities_kms", "shock_velocity")
+
+
 GRID_SUPPORT: dict[tuple[str, str], GridSupportFn] = {
     ("agn.torus", "nenkova_agnfitter"): _nenkova_agnfitter_support,
     ("agn.disc", "relagn"): _relagn_support,
@@ -388,6 +415,8 @@ GRID_SUPPORT: dict[tuple[str, str], GridSupportFn] = {
     ("neb", "mappings"): _mappings_stellar_grid_support,
     ("neb", "mappings_agn"): _mappings_agn_grid_support,
     ("neb", "cue"): _cue_grid_support,
+    ("shock", "flury2025"): _flury2025_shock_support,
+    ("shock", "mappings"): _mappings_shock_support,
     **{
         ("dust.emission", _name): _dust_emission_support(_name)
         # Every selectable spelling, aliases included: the menu exposes
@@ -434,6 +463,13 @@ GRID_SUPPORT: dict[tuple[str, str], GridSupportFn] = {
 # see EXTRAPOLATING_SUPPORT, which ("neb", "cue") is the sole member of, and
 # which describe_clipping/_warn_on_grid_overhang consult to word the warning
 # for extrapolation rather than clipping.
+#
+# Shock libraries: ("shock", "flury2025") registers the velocity, density,
+# metallicity and B axes of data/flury2025_shock_grids.h5, which the kernel clips
+# its queries onto. ("shock", "mappings") registers only the velocity axis of
+# mappings_templates.h5, because the declared shock_velocity bound (50 km/s) is
+# set by the Flury grid and the MAPPINGS grid starts at 100 km/s; its density and
+# B axes are sparse and answered by SEDModel._validate_shock_coverage (#2065).
 #
 # The grid support accessor returns empty dict {} if the grid file
 # is not found, so model construction does not fail when grids are unavailable.

@@ -236,7 +236,7 @@ def _check_blackjax_floor():
 def _pmap_hint_applies() -> bool:
     """Decide whether the pmap hint should be emitted on this platform.
 
-    The TENGRI_HOST_DEVICES hint is counterproductive on CPU: vmap on a single
+    The device hint is counterproductive on CPU: vmap on a single
     device that owns all cores beats pmapping across starved logical devices.
     Same seed, same chain, same box: 418.3 s (vmap) vs 451.5 s (pmap) for a
     600-iteration warmup (issue #2361). Hint only on platforms where pmap is
@@ -245,7 +245,7 @@ def _pmap_hint_applies() -> bool:
     Returns
     -------
     bool
-        True if TENGRI_HOST_DEVICES hint should be emitted; False on CPU.
+        True on an accelerator platform (the hint names its device count); False on CPU.
     """
     return jax.devices()[0].platform != "cpu"
 
@@ -2455,14 +2455,15 @@ def _resolve_chain_parallel(chain_parallel: str, n_chains: int) -> bool:
     if chain_parallel == "pmap":
         if n_dev < n_chains:
             if _pmap_hint_applies():
-                # GPU/TPU platform: suggest TENGRI_HOST_DEVICES
+                # GPU/TPU platform: chains map over accelerator devices, never CPU ones
                 error_msg = (
-                    f"chain_parallel='pmap' needs at least n_chains={n_chains} JAX "
-                    f"devices, found {n_dev}. Set the TENGRI_HOST_DEVICES environment "
-                    f"variable to {n_chains} (or more) before the first `import jax` "
-                    "-- tengri reads it at import time and appends "
-                    "--xla_force_host_platform_device_count to XLA_FLAGS for you -- "
-                    "or pass chain_parallel='vmap' / 'auto'."
+                    f"chain_parallel='pmap' needs at least n_chains={n_chains} "
+                    f"{jax.devices()[0].platform.upper()} devices, found {n_dev}. "
+                    "TENGRI_HOST_DEVICES adds CPU devices only, which pmap does not use "
+                    "while the default backend is an accelerator; to pmap the chains "
+                    "over CPU cores set JAX_PLATFORMS=cpu and TENGRI_HOST_DEVICES="
+                    f"{n_chains} before importing tengri, or pass "
+                    "chain_parallel='vmap' / 'auto'."
                 )
             else:
                 # CPU platform: vmap is faster
