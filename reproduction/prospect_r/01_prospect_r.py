@@ -52,7 +52,8 @@ from reproduction.prospect_r._drivers import prospect_driver as P, units as U
 
 import tengri
 from tengri import DEFAULT, Fixed, SEDModel, Uniform, load_ssp_data
-from tengri.utils.physics_constants import C_CGS, LOG10_ZSUN
+from tengri.utils.cosmology import age_at_z0_host
+from tengri.utils.physics_constants import C_CGS, L_SUN, LOG10_ZSUN
 
 # Force the inline backend so figures embed on (re-)render regardless of the
 # ambient MPLBACKEND. A non-inline backend (e.g. Agg) drops the save_fig()
@@ -324,7 +325,8 @@ for tau in (1.0, 3.0):
                 "type": "delayed",
                 "log_total_mass": Uniform(7.0, 12.5, default=10.0),
                 "tau_gyr": Uniform(0.1, 10.0, default=2.0),
-                "age_gyr": Uniform(0.5, 20.0, default=5.0),
+                # The free age is a fraction of the age of the universe at z = 0.
+                "age_frac": Uniform(0.5 / age_at_z0_host(), 1.0, default=5.0 / age_at_z0_host()),
                 "all_params": Fixed(DEFAULT),
             },
             dust_attenuation={
@@ -343,7 +345,7 @@ for tau in (1.0, 3.0):
             {
                 "sfh_delayed_log_total_mass": 0.0,
                 "sfh_delayed_tau_gyr": tau,
-                "sfh_delayed_age_gyr": age_gyr,
+                "sfh_delayed_age_frac": age_gyr / age_at_z0_host(),
             }
         )
         lbt0 = np.asarray(s_unity.derived["sfh_grid_lbt_yr"])
@@ -356,7 +358,7 @@ for tau in (1.0, 3.0):
         {
             "sfh_delayed_log_total_mass": float(np.log10(mass_p_recent / mass_t_recent)),
             "sfh_delayed_tau_gyr": tau,
-            "sfh_delayed_age_gyr": age_gyr,
+            "sfh_delayed_age_frac": age_gyr / age_at_z0_host(),
         }
     )
     lbt, sfr_t = np.asarray(s.derived["sfh_grid_lbt_yr"]), np.asarray(s.derived["sfr_history"])
@@ -701,9 +703,9 @@ V.print_filter_table(_rows3, ref_name="ProSpect", title="§3 stellar SED, UV-to-
 # **Verification Status:** CROSSVAL: Attenuation law library
 
 # %%
-from tengri.dust import list_laws
+from tengri import list_dust_laws
 
-_tengri_laws = list_laws(headline=False).to_dict("fn")
+_tengri_laws = list_dust_laws().to_dict("fn")
 wave_law = np.logspace(np.log10(1000.0), np.log10(30000.0), 2000)
 
 
@@ -821,9 +823,9 @@ _assert_comparable(L_p5, L_t_atten, name="§5 dust applied")
 # bandpasses: all six combinations differ, with birth-cloud depth dominating the residual over screen depth.
 
 # %%
-from tengri.dust import list_laws
+from tengri import list_dust_laws
 
-_laws2 = list_laws(headline=False).to_dict("fn")
+_laws2 = list_dust_laws().to_dict("fn")
 _wave_law2 = np.logspace(np.log10(1000.0), np.log10(30000.0), 2000)
 
 
@@ -1194,7 +1196,8 @@ V.print_window_table(
 # this gives a soft `q ≈ 1.4e7` cm/s that suppresses metal lines: [O III]/Hα ≈ 0.014 (roughly 50 times below Cloudy).
 # ProSpect receives the matching `q = U·c ≈ 3e8` cm/s for Cue's `logU = -2` and then returns [O III]/Hα ≈ 0.21; the
 # residual versus Cue's 0.72 is a genuine Levesque-2010 versus Cloudy-22.00 difference, not an ionization mismatch.
-# Balmer lines remain q-insensitive.
+# Balmer lines remain q-insensitive. Cue clamps the ionizing shape on BC03's sparse Lyman-continuum sampling, so
+# §8's line ratios carry that caveat.
 
 # %% [markdown]
 # **Verification Status:** CROSSVAL: Cloudy grid / Cue vs FSPS baked-in
@@ -1377,15 +1380,15 @@ save_fig("prospect_r_08cont_nebular_params.png")
 # ProSpect models AGN with Fritz et al. (2006) and SKIRTOR (Stalevski et al. 2012, 2016). ProSpect's
 # `SKIRTOR_interp` is compared against tengri's SKIRTOR at matched bolometric luminosity, pinned to ProSpect's
 # defaults (inclination 30°, opening angle 40°, optical depth 1, p=q=1) with the full bolometric routed to the
-# template (`agn_frac_agn=1`), and the two agree to approximately 2%.
+# template (`agn_frac_agn=1`). The line-of-sight luminosities agree to 2% (tengri 1.02× ProSpect's lum).
 #
 # The panels show `νL_ν`, where the thermal bump is a true maximum. (In `L_ν`, a torus rises into the far-IR simply
 # because `L_ν = νL_ν · λ/c`, which is easy to misread.) Both the torus (peak 9.3 μm with 10 μm silicate) and the disc
-# shortward of approximately 1 μm track ProSpect: the disc reads approximately 0.9 times ProSpect at 2000 Å. This uses
+# shortward of approximately 1 μm track ProSpect: at 2000 Å the disc reads 1.07 times ProSpect. This uses
 # the **`skirtor_stalevski`** model, the published Stalevski (2016) radiative-transfer SED with no analytic-disc
 # substitution, reading the full-coverage SKIRTOR grid on the full `ta,p,q,oa,R,i` axes (fixing v3's two shortcuts:
 # R fixed at 20, total reconstructed as disk+dust). Three SKIRTOR models are swappable (`tengri.list_agn_models()`):
-# `skirtor_stalevski` (raw, ~0.9×), composable `disc.skirtor`+`torus.skirtor` (CIGALE's analytic disc plus
+# `skirtor_stalevski` (raw, 1.07× at 2000 Å), composable `disc.skirtor`+`torus.skirtor` (CIGALE's analytic disc plus
 # `norm=1/∫dust`), and deprecated monolithic `agn={'type':'skirtor'}` (power-law disc, ~0.28×). The residual to 1.0×
 # is a parameter-convention mismatch (ProSpect's `ct`/`rm` versus SKIRTOR's `oa`/`R`), not the disc/total treatment.
 # Tengri deprecates `skirtor_stalevski` as a public model name (it has no composable disc+torus recipe equivalent), and
@@ -1406,59 +1409,77 @@ print(
 # Pin tengri's SKIRTOR to ProSpect's `SKIRTOR_interp` defaults so the two read the
 # *same* point in the Stalevski (2016) library: inclination an=30° (cos_inc=0.866 —
 # a Type-1 sightline that looks into the polar cone and sees the disc), opening angle
-# ct=40°, optical depth ta=1, and p=q=1. The monolithic SKIRTOR model normalizes the
-# template to `agn_log_lbol` itself, matching ProSpect's ``lum`` normalization.
-m_agn = SEDModel.build(
-    ssp_data=ssp,
-    met={"logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
-    sfh={
-        "type": "snorm",
-        "peak_lbt_gyr": Fixed(SNORM_FIDUCIAL["mpeak"]),
-        "width_gyr": Fixed(SNORM_FIDUCIAL["mperiod"]),
-        "skew": Fixed(SNORM_FIDUCIAL["mskew"]),
-        "log_total_mass": Fixed(LOG_MASS_FIDUCIAL),
-        "all_params": Fixed(DEFAULT),
-    },
-    dust_attenuation={
-        "law": "power_law",
-        "type": "two_component",
-        "tau_bc": Fixed(0.0),
-        "tau_diff": Fixed(0.0),
-        "all_params": Fixed(DEFAULT),
-    },
-    # Raw-Stalevski SKIRTOR model. ProSpect's `SKIRTOR_interp` reads the
-    # SKIRTOR template directly — the disc + torus as Stalevski's radiative
-    # transfer computed them. tengri's `skirtor_stalevski` model does the same:
-    # it reads the published RT total from the faithful full-coverage grid
-    # (`scripts/build_skirtor_raw_grid.py`), no analytic-disc substitution, so it
-    # matches ProSpect to ~0.9× at the 2000 Å disc and 9.3 µm at the torus
-    # peak. (The monolithic `agn={'type':'skirtor'}` pairs the torus with a
-    # *power-law* disc → 0.28×; the composable `disc.skirtor` uses CIGALE's
-    # analytic disc + `norm=1/∫dust` → ~0.86×, the right choice for reproducing
-    # CIGALE rather than the raw template. All three are swappable — see
-    # `tengri.list_agn_models()`.)
-    agn={
-        "type": "skirtor_stalevski",
-        "agn_log_lbol": Fixed(_agn_log_lbol),
-        "agn_cos_inc": Fixed(float(np.cos(np.radians(30.0)))),  # ProSpect an=30°
-        "agn_oa_skirtor": Fixed(40.0),  # ProSpect ct=40°
-        "agn_tau_skirtor": Fixed(1.0),  # ProSpect ta=1
-        "agn_p_skirtor": Fixed(1.0),  # ProSpect p=1
-        "agn_q_skirtor": Fixed(1.0),  # ProSpect q=1
-        "all_params": Fixed(DEFAULT),
-    },
-    neb=NEB_FIDUCIAL, redshift=Fixed(0.0),
-)
+# ct=40°, optical depth ta=1, and p=q=1. `agn_log_lbol` is the 4π accretion power, while ProSpect's ``lum``
+# fixes the line-of-sight integral, so `agn_log_lbol` is set below by the LOS/4π factor measured from tengri.
+def _agn_model(log_lbol: float) -> SEDModel:
+    return SEDModel.build(
+        ssp_data=ssp,
+        met={"logzsol": Fixed(MET_LOGZSOL), "all_params": Fixed(DEFAULT)},
+        sfh={
+            "type": "snorm",
+            "peak_lbt_gyr": Fixed(SNORM_FIDUCIAL["mpeak"]),
+            "width_gyr": Fixed(SNORM_FIDUCIAL["mperiod"]),
+            "skew": Fixed(SNORM_FIDUCIAL["mskew"]),
+            "log_total_mass": Fixed(LOG_MASS_FIDUCIAL),
+            "all_params": Fixed(DEFAULT),
+        },
+        dust_attenuation={
+            "law": "power_law",
+            "type": "two_component",
+            "tau_bc": Fixed(0.0),
+            "tau_diff": Fixed(0.0),
+            "all_params": Fixed(DEFAULT),
+        },
+        # Raw-Stalevski SKIRTOR model. ProSpect's `SKIRTOR_interp` reads the
+        # SKIRTOR template directly — the disc + torus as Stalevski's radiative
+        # transfer computed them. tengri's `skirtor_stalevski` model does the same:
+        # it reads the published RT total from the faithful full-coverage grid
+        # (`scripts/build_skirtor_raw_grid.py`), no analytic-disc substitution, so it
+        # matches ProSpect to 1.07× at the 2000 Å disc and 9.3 µm at the torus
+        # peak. (The monolithic `agn={'type':'skirtor'}` pairs the torus with a
+        # *power-law* disc → 0.28×; the composable `disc.skirtor` uses CIGALE's
+        # analytic disc + `norm=1/∫dust` → ~0.86×, the right choice for reproducing
+        # CIGALE rather than the raw template. All three are swappable — see
+        # `tengri.list_agn_models()`.)
+        agn={
+            "type": "skirtor_stalevski",
+            "agn_log_lbol": Fixed(log_lbol),
+            "agn_cos_inc": Fixed(float(np.cos(np.radians(30.0)))),  # ProSpect an=30°
+            "agn_oa_skirtor": Fixed(40.0),  # ProSpect ct=40°
+            "agn_tau_skirtor": Fixed(1.0),  # ProSpect ta=1
+            "agn_p_skirtor": Fixed(1.0),  # ProSpect p=1
+            "agn_q_skirtor": Fixed(1.0),  # ProSpect q=1
+            "all_params": Fixed(DEFAULT),
+        },
+        neb=NEB_FIDUCIAL, redshift=Fixed(0.0),
+    )
+
+# The SED is linear in 10**agn_log_lbol, so one probe build fixes the line-of-sight factor.
+# agn_log_lbol is the 4 pi accretion power (L_agn_bol); the LOS value is the frequency integral
+# of sed_agn along the sightline. Their ratio is the same at every normalization.
+_s_probe = _agn_model(_agn_log_lbol).predict_state({})
+_nu_probe = U.C_ANGSTROM_PER_S / np.asarray(_s_probe.wave)[::-1]
+_los_probe = float(np.trapezoid(np.asarray(_s_probe.derived["sed_agn"])[::-1], _nu_probe))
+AGN_LOS_OVER_BOL = _los_probe / float(_s_probe.derived["L_agn_bol"])
+# Set agn_log_lbol so tengri's LOS luminosity equals ProSpect's lum (AGN_LUM_ERG).
+_agn_log_lbol_tengri = float(np.log10(AGN_LUM_ERG / U.L_SUN_ERG_PER_S) - np.log10(AGN_LOS_OVER_BOL))
+m_agn = _agn_model(_agn_log_lbol_tengri)
 s_agn = m_agn.predict_state({})
 w_t9 = np.asarray(s_agn.wave)
 L_t9 = np.asarray(s_agn.derived["sed_agn"])
 
-# Confirm both sides carry the same AGN bolometric (sanity on the normalization).
+# Compare the line-of-sight luminosity (ProSpect's lum normalization) and tengri's 4 pi L_agn_bol.
 _nu_p9 = U.C_ANGSTROM_PER_S / w_p9[::-1]
 _nu_t9 = U.C_ANGSTROM_PER_S / w_t9[::-1]
 _lbol_p9 = float(np.trapezoid(L_p9[::-1], _nu_p9))
 _lbol_t9 = float(np.trapezoid(L_t9[::-1], _nu_t9))
-print(f"§9 AGN bolometric: ProSpect {_lbol_p9:.2e} erg/s, tengri {_lbol_t9:.2e} erg/s")
+_l4pi_t9 = float(s_agn.derived["L_agn_bol"])
+print(f"§9 ProSpect LOS luminosity (lum) {_lbol_p9:.2e} erg/s")
+print(f"§9 tengri LOS luminosity         {_lbol_t9:.2e} erg/s ({_lbol_t9 / _lbol_p9:.3f}× ProSpect)")
+print(
+    f"§9 tengri 4π L_agn_bol           {_l4pi_t9:.2e} erg/s; LOS/4π factor {AGN_LOS_OVER_BOL:.3f}; "
+    f"agn_log_lbol {_agn_log_lbol_tengri:.3f}"
+)
 
 # Disc continuum at a rest-UV anchor — where the two SKIRTOR reductions diverge.
 _uv9 = 2000.0
@@ -1661,9 +1682,11 @@ V.print_window_table(
 # ## §11 Radio continuum
 #
 # ProSpect models radio continuum tied to the SFR via `addradio_SF` (free-free plus synchrotron). Tengri's
-# `bell2003_split` radio block matches that pair: the Bell (2003) total SFR-radio luminosity L(1.4 GHz) split into
+# `bell2003_split` radio block has the same two-term form: the Bell (2003) total SFR-radio luminosity L(1.4 GHz) split into
 # a non-thermal synchrotron component (S_ν ∝ ν^−0.75, Baan & Klockner 2006) and a thermal free-free component
-# (S_ν ∝ ν^−0.10, Dale & Helou 2002; Condon 1992). The comparison is slope and normalization at matched SFR.
+# (S_ν ∝ ν^−0.10, Dale & Helou 2002; Condon 1992). With Cue nebular emission on, the block's own free-free term is
+# switched off and tengri's free-free is Cue's nebular continuum. The comparison is slope and normalization at matched
+# SFR; the 1.4 GHz decomposition into synchrotron and free-free is printed in §11 cont'd.
 # (ProSpect has no X-ray component.)
 
 # %% [markdown]
@@ -1705,8 +1728,8 @@ m_radio = SEDModel.build(
     # star-forming radio synchrotron continuum to 1.335 GHz, which double-counts
     # against the active radio.sf block below (#1970); the CIGALE variant has that
     # tail stripped and composes correctly with a separate radio component.
-    # ProSpect's own Dale templates carry no radio tail, since ProSpect adds
-    # radio continuum as a separate step via `addradio_SF`.
+    # ProSpect's Dale templates do carry a radio tail; `addradio_SF` reads its
+    # 1.4 GHz luminosity and replaces it with a 9:1 synchrotron:free-free mix.
     dust_emission={
         "type": "dale2014_cigale",
         "alpha_dale": Fixed(3.0),
@@ -1752,8 +1775,15 @@ if np.any(_rad) and L_p11[_rad].max() > 0:
 # The FIR-radio correlation normalization `q_IR` (2.3, 2.64, 2.9; Bell 2003's own value is 2.64) is crossed with
 # the synchrotron spectral index `α_SF` (0.7, 0.8). The `q_IR` parameter is tengri-only: ProSpect's `addradio_SF`
 # calibrates its own fixed FIR-radio ratio internally and exposes no equivalent. Thus only `α_SF` (ProSpect's
-# `sy_power_SF`) moves both sides. ProSpect's default `waveout` grid also has an edge artifact right at 1.4 GHz, worked around here with a finer, wider grid passed through `extra`. Tengri sits near unity at `q_IR = 2.64` and moves
-# away on either side, exactly as the normalization knob should.
+# `sy_power_SF`) moves both sides. ProSpect's default `waveout` grid also has an edge artifact right at 1.4 GHz, worked around here with a finer, wider grid passed through `extra`. ProSpect's curve is the same in every row, so the spread is
+# tengri's. ProSpect has no q: its `radiocont` (`R/radiocont.R`) reads the Dale template's own 1.4 GHz luminosity and
+# replaces it with a 9:1 synchrotron:free-free mix of the same total (`ff_frac = 0.1`), so ProSpect's 1.4 GHz total comes
+# from the template's radio tail. Tengri scales with `q_IR` in the Helou et al. (1985) form,
+# L(1.4 GHz) = L_TIR / (3.75e12 Hz · 10^q_IR), on Bell's (2003) 8–1000 μm TIR window by default. Its synchrotron is
+# that total less the Murphy et al. (2011) free-free share, and its free-free is Cue's nebular continuum, which does not
+# depend on `q_IR`. The table after the sweep compares each share at 1.4 GHz. ProSpect's template total corresponds to
+# q_TIR,eff = 2.55 on tengri's TIR luminosity, so tengri's synchrotron runs above ProSpect's below that value and below
+# it above; the free-free ratio is the same in every row.
 
 # %%
 import rpy2.robjects as _ro
@@ -1788,6 +1818,8 @@ m_radio_sweep = SEDModel.build(
     redshift=Fixed(0.0),
 )
 _waveout_ext = _ro.FloatVector(np.arange(2.0, 9.8, 0.005))  # avoids a ~1.4 GHz edge artifact
+_decomp = []
+_q_eff = []
 
 for _q_ir in (2.3, 2.64, 2.9):
     for _alpha in (0.7, 0.8):
@@ -1809,6 +1841,24 @@ for _q_ir in (2.3, 2.64, 2.9):
         V.print_radio_table(
             _rows, ref_name="ProSpect", title=f"§11 cont'd — q_IR={_q_ir:g}, α_SF={_alpha:g}"
         )
+        # 1.4 GHz decomposition. ProSpect's split is fixed at ff_frac = 0.1; tengri's
+        # synchrotron is the radio block's output, the rest is Cue's nebular free-free.
+        _lam14 = U.C_ANGSTROM_PER_S / 1.4e9
+        _T_p = float(np.interp(_lam14, _w_p, _L_p))
+        _sy_t = float(np.interp(_lam14, _w_t, np.asarray(_s.derived["sed_radio"])))
+        _ff_t = float(np.interp(_lam14, _w_t, _L_t)) - _sy_t
+        _decomp.append((_q_ir, _alpha, _sy_t / (0.9 * _T_p), _ff_t / (0.1 * _T_p), (_sy_t + _ff_t) / _T_p))
+        _L_tir_erg = float(np.asarray(_s.derived["radio_L_ir_input"])) * L_SUN
+        _q_eff.append(np.log10(_L_tir_erg / (3.75e12 * _T_p)))
+
+print("§11 cont'd 1.4 GHz decomposition (tengri / ProSpect share; ProSpect split 9:1 synch:ff)")
+print("  q_IR  α_SF   synch   free-free   total")
+for _q_ir, _alpha, _r_sy, _r_ff, _r_tot in _decomp:
+    print(f"  {_q_ir:4.2f}  {_alpha:4.1f}   {_r_sy:5.3f}   {_r_ff:9.3f}   {_r_tot:5.3f}")
+print(
+    "§11 cont'd q_TIR,eff of ProSpect's template 1.4 GHz total (tengri L_TIR, 8–1000 μm): "
+    f"{np.mean(_q_eff):.3f} (spread over the six rows {np.ptp(_q_eff):.1e})"
+)
 
 
 # %% [markdown]
@@ -1898,7 +1948,7 @@ plt.show()
 # | Nebular | §8 cont'd | 6 (logU×Z_gas) | line-ratio dependent | Hα, Hβ, [O III], [O II] |
 # | AGN SKIRTOR | §9 cont'd | 6 (ct,an,ta) | 1.02–1.49× median | peak-norm, 1–100 μm |
 # | AGN Fritz | §9 cont'd | 3 (ct,an,ta,al,be) | 0.28–0.35× median | peak-norm, 1–100 μm |
-# | Radio | §11 cont'd | 6 (q_IR×α_SF) | 0.57–1.94× (band ratios) | VLA/ALMA bands |
+# | Radio | §11 cont'd | 6 (q_IR×α_SF) | 0.415–1.745× (band ratios) | VLA/ALMA bands |
 # | IGM | §12 cont'd | 4 (z) | ~1.00× median | T(λ), 850–1216 Å |
 #
 # ProSpect's defining feature is metallicity history tied to cumulative stellar mass formed (§2b), which is

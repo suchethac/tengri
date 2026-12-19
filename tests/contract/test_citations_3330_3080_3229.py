@@ -46,13 +46,10 @@ def test_no_src_file_cites_conroy_white_gunn_for_conroy2010() -> None:
 
 
 def test_no_src_file_labels_smc_gordon2003() -> None:
-    """#3229: the smc headline label is "SMC (Pei 1992)", not "SMC (Gordon+2003)"."""
+    """#3229: no source labels the Pei smc law "SMC (Gordon+2003)" (the headline-label table
+    left with list_laws in D15; test_sm_registry_citation_names_pei checks the live citation)."""
     for path, text in _src_texts().items():
         assert "SMC (Gordon+2003)" not in text, f"{path} still labels the smc law Gordon+2003"
-    registry = (SRC / "tengri" / "components" / "dust" / "laws" / "_registry.py").read_text(
-        encoding="utf-8"
-    )
-    assert "SMC (Pei 1992)" in registry
 
 
 def test_conroy2010_registry_citation_contains_volume_718() -> None:

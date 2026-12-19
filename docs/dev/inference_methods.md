@@ -1898,7 +1898,7 @@ independent and embarrassingly parallel.
 
 ### `chain_parallel`
 
-`run_nuts` and `run_dynamic_hmc` accept `chain_parallel: {"auto", "vmap", "pmap"}`
+`run_nuts` and `run_dynamic_hmc` accept `chain_parallel: {"auto", "vmap", "pmap", "sequential"}`
 (default `"auto"`); `mcmc_hmc`'s existing `chain_method="parallel"` already covers
 the same ground via the same underlying `_parallel_chains` (`jax.pmap`) executor.
 
@@ -1907,13 +1907,19 @@ the same ground via the same underlying `_parallel_chains` (`jax.pmap`) executor
   `ValueError` (naming `TENGRI_HOST_DEVICES`) if fewer than `n_chains` JAX devices
   are visible.
 - `"auto"`: `"pmap"` when at least `n_chains` devices of the platform in use are
-  visible and `n_chains > 1`, else `"vmap"`.
+  visible and `n_chains > 1`; otherwise `"sequential"` on a CPU default backend and
+  `"vmap"` on an accelerator.
+- `"sequential"`: runs one chain at a time with `jax.lax.map` over the chain axis
+  (`_sequential_map` in `_shared.py`). The single-chain program is compiled once and
+  reused for every chain, so peak memory stays at one chain's worth. Its outputs
+  have the same layout as `"vmap"`, and it is the CPU fallback when `"pmap"` lacks
+  devices.
 
 Warmup is always single-chain and is unaffected by this choice. Per-chain
 adaptation (each chain tuning its own step size / mass matrix) was measured worse
 -- per-chain metrics inflate split-R-hat -- and is deliberately not offered; only
 the sampling phase's chain dispatch is parallelized this way. The resolved choice
-(`"vmap"` or `"pmap"`, or `"n/a (n_chains=1)"` for a single chain) is recorded in
+(`"vmap"`, `"pmap"` or `"sequential"`, or `"n/a (n_chains=1)"` for a single chain) is recorded in
 `posterior.diagnostics["chain_parallel"]`.
 
 ### Getting extra CPU devices: `TENGRI_HOST_DEVICES`
@@ -1929,8 +1935,11 @@ variable at the top of `tengri/__init__.py` and appends the XLA flag for you if
 wins). If the backend is already up when tengri is imported, the request cannot take
 effect, and `import tengri` raises `TengriError` naming the fix (import tengri before
 blackjax or any JAX operation, or set `XLA_FLAGS` before Python starts) instead of
-running every chain on one device. Without a request nothing is checked, so a
-notebook that touched JAX before `import tengri` is unaffected:
+running every chain on one device. With **no** request, tengri asks for
+`min(4, cores)` host devices, and `TENGRI_HOST_DEVICES=1` opts out. The default
+never raises: if the backend is already up, the request is dropped and one log line
+says why, and multi-chain sampling falls back to `"sequential"` on CPU. A notebook
+that touched JAX before `import tengri` therefore still imports cleanly:
 
 ```bash
 TENGRI_HOST_DEVICES=4 python -c "import tengri, jax; print(jax.devices())"
@@ -1950,6 +1959,17 @@ other JAX-related env vars).
 On `ctl-dpl` (D=8, 4 chains) with 4 forced host CPU devices
 (`TENGRI_HOST_DEVICES=4`): the sampling phase drops from 19.5 s to 3.5 s versus
 `chain_parallel="vmap"` on one device; the (always single-chain) warmup phase is
-unchanged. `"pmap"` and `"vmap"` sample the same posterior on the same key --
-`chain_parallel` changes *where* the chains run, not the target distribution or
-per-chain RNG stream.
+unchanged.
+
+NUTS A/B, default budget, 4 chains, warm, measured 2026-12-19, in ms per
+chain-gradient:
+
+| Problem    | `"pmap"` (4 devices) | `"sequential"` | `"vmap"` |
+|------------|----------------------|----------------|----------|
+| quickstart | 0.084                | 0.31           | 0.50     |
+| uv_to_mir  | 3.02                 | 2.91           | 4.2      |
+
+Vmap is the slowest on CPU because each vmapped step waits for the deepest tree in
+the batch. `"pmap"`, `"sequential"` and `"vmap"` draw the same per-chain samples on
+the same key, up to float reduction order: `chain_parallel` changes *where* and *how*
+the chains run, not the target distribution or per-chain RNG stream.

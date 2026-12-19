@@ -91,21 +91,35 @@ from tengri.components.dust._params import (
     TEA_DELTA_DEFAULT,
 )
 from tengri.components.dust.laws._registry import (
-    _HEADLINE_LAWS as _HEADLINE_LAWS,
     DUST_LAWS as DUST_LAWS,
     DustLawRegistryEntry as DustLawRegistryEntry,
     _calzetti_kprime_unnormalized as _calzetti_kprime_unnormalized,
     _calzetti_l02_kprime as _calzetti_l02_kprime,
     _drude_profile as _drude_profile,
     law_kwarg_names as law_kwarg_names,
-    list_laws as list_laws,
     register_dust_law as register_dust_law,
     reject_unread_law_kwargs as reject_unread_law_kwargs,
     resolve_dust_law as resolve_dust_law,
     select_law_kwargs as select_law_kwargs,
 )
+from tengri.config.exceptions import RemovedNameError
 from tengri.utils.host_array import device_table, host_array
 from tengri.utils.physics_constants import V_BAND_ANGSTROM
+
+#: ``list_laws`` was the headline dust-law lister; :func:`tengri.list_dust_laws`
+#: is the one lister for this catalog and its ``fn`` column holds the callables.
+_REMOVED_NAMES = frozenset({"list_laws"})
+
+
+def __getattr__(name: str):
+    if name in _REMOVED_NAMES:
+        raise RemovedNameError(
+            f"tengri.components.dust.attenuation.{name} was removed in tengri #3547. Use "
+            "tengri.list_dust_laws() instead: its 'fn' column holds each law's callable, "
+            "so tengri.list_dust_laws().to_dict('fn') is the mapping list_laws() returned."
+        )
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 # ── Attenuation curves ────────────────────────────────────────────
 
