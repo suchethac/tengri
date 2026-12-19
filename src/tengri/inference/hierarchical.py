@@ -705,7 +705,6 @@ class PopulationFitter:
             - ``"vi_nonlinear"``: geoVI; same runner as fast.
             - ``"vi_linear_fast"``: MGVI via NIFTy ``optimize_kl``.
             - ``"vi_linear"``: MGVI; same runner as fast.
-            - ``"evi_nifty"``: expansion-point VI.
 
             **Pure-JAX (lax.while_loop, no NIFTy), tier="broken"**
 
@@ -844,7 +843,7 @@ class PopulationFitter:
         #   native_vi_nonlinear              → _run_native_vi_nonlinear (pure-JAX geoVI)
         # vi_nonlinear_fast / vi_linear_fast use the same runner as their non-fast counterparts
         # because CFM is a different model (different parameter space) and must not be used as
-        # a speed variant.  _run_geovi_cfm stays as a private method callable via "evi_nifty".
+        # a speed variant.  _run_geovi_cfm stays; its "evi_nifty" branch is unreachable (#4058).
         _method_map = {
             "vi": ("geovi", None),
             "vi_nonlinear": ("geovi", None),

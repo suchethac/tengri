@@ -127,8 +127,9 @@ def test_evi_nifty_is_unknown_and_raises() -> None:
     """``evi_nifty`` is refused by ``resolve_method`` before dispatch (#4058), so the
     method list must not advertise it."""
     fitter = object.__new__(PopulationFitter)
-    with pytest.raises(ParameterError):
+    with pytest.raises(ParameterError) as excinfo:
         fitter.run(method="evi_nifty")
+    assert "evi_nifty" not in str(excinfo.value).split("Valid names:", 1)[1]
 
 
 def test_the_default_marker_is_read_from_the_signature() -> None:
