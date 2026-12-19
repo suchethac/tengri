@@ -608,7 +608,7 @@ def dense_basis_pure(
 
     A lightweight variant of :func:`dense_basis` optimized for use as the
     mean component in a composed model with a GP field modulator
-    (``sfh=["dense_basis", "field"]``). Eliminates the GP kernel overhead
+    (``sfh={'type': ['dense_basis', 'field']}``). Eliminates the GP kernel overhead
     and observation-epoch SFR constraints, using fast PCHIP monotone interpolation
     instead.
 
