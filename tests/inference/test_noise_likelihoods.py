@@ -2,7 +2,7 @@
 """Tests for Poisson and Student-t photon-counting likelihoods.
 
 Tests JIT compatibility, gradient flow, and physical correctness of
-PoissonNoiseLikelihood and StudentTLikelihood.
+PoissonNoiseLikelihood and Student-t densities.
 """
 
 import chex
@@ -14,9 +14,18 @@ import jax
 import jax.numpy as jnp
 import numpy.testing as npt
 
-from tengri.observation.noise import PoissonNoiseLikelihood, StudentTLikelihood
+from tengri.observation.noise import PoissonNoiseLikelihood, student_t_log_density
 from tests._grad_parity import assert_grad_matches_fd
 from tests._jit_parity import assert_jit_matches_eager
+
+
+def student_t_lp(obs, pred, sigma, dof):
+    """Helper to match the deleted StudentTLikelihood.log_prob API."""
+    sigma_safe = jnp.maximum(sigma, 1e-8)
+    return jax.vmap(lambda d, m, e: student_t_log_density(d[None], e[None], m[None], dof))(
+        obs, pred, sigma_safe
+    )
+
 
 # ── PoissonNoiseLikelihood ────────────────────────────────────────
 
@@ -138,28 +147,26 @@ class TestPoissonNoiseLikelihood:
         npt.assert_allclose(lp1, lp2, rtol=1e-10)
 
 
-# ── StudentTLikelihood ─────────────────────────────────────────────
+# ── Student-t ─────────────────────────────────────────────────────
 
 
-class TestStudentTLikelihood:
+class TestStudentT:
     """Tests for Student-t heavy-tailed likelihood."""
 
     def test_finite_for_typical_values(self):
         """Log-prob is finite for typical AB-mag flux values."""
-        lh = StudentTLikelihood(dof=4.0)
         observed = jnp.array([0.5, 1.0, 2.0])  # Typical SED flux range
         predicted = jnp.array([0.5, 1.0, 2.0])
         sigma = jnp.array([0.1, 0.2, 0.3])
-        lp = lh.log_prob(observed, predicted, sigma)
+        lp = student_t_lp(observed, predicted, sigma, dof=4.0)
         chex.assert_tree_all_finite(lp)
 
     def test_zero_residual_is_maximum(self):
         """Log-prob at residual=0 is greater than at nonzero residual."""
-        lh = StudentTLikelihood(dof=4.0)
         sigma = jnp.array([1.0])
 
-        lp_at_zero = lh.log_prob(jnp.array([0.0]), jnp.array([0.0]), sigma)[0]
-        lp_at_one = lh.log_prob(jnp.array([1.0]), jnp.array([0.0]), sigma)[0]
+        lp_at_zero = student_t_lp(jnp.array([0.0]), jnp.array([0.0]), sigma, dof=4.0)[0]
+        lp_at_one = student_t_lp(jnp.array([1.0]), jnp.array([0.0]), sigma, dof=4.0)[0]
         assert float(lp_at_zero) > float(lp_at_one)
 
     def test_gaussian_limit_dof_infinity(self):
@@ -168,9 +175,7 @@ class TestStudentTLikelihood:
         pred = jnp.array([0.0])
         sigma = jnp.array([1.0])
 
-        lh_high_dof = StudentTLikelihood(dof=1e4)  # Very high dof
-
-        lp_high = lh_high_dof.log_prob(obs, pred, sigma)[0]
+        lp_high = student_t_lp(obs, pred, sigma, dof=1e4)[0]
         # Gaussian log-density at z=1, sigma=1: -0.5*log(2*pi) - 0.5
         npt.assert_allclose(lp_high, -0.5 * jnp.log(2 * jnp.pi) - 0.5, rtol=0, atol=1e-3)
 
@@ -180,11 +185,8 @@ class TestStudentTLikelihood:
         pred = jnp.array([0.0])
         sigma = jnp.array([1.0])
 
-        lh_student = StudentTLikelihood(dof=2.0)  # Heavy tails
-        lh_gaussian = StudentTLikelihood(dof=1e6)  # Gaussian limit
-
-        lp_student = lh_student.log_prob(obs, pred, sigma)[0]
-        lp_gaussian = lh_gaussian.log_prob(obs, pred, sigma)[0]
+        lp_student = student_t_lp(obs, pred, sigma, dof=2.0)[0]
+        lp_gaussian = student_t_lp(obs, pred, sigma, dof=1e6)[0]
 
         # 5-sigma outlier: Student-t much more forgiving than Gaussian
         assert float(lp_student) > float(lp_gaussian)
@@ -195,31 +197,29 @@ class TestStudentTLikelihood:
         pred = jnp.array([0.0])
         sigma = jnp.array([1.0])
 
-        lh_low_dof = StudentTLikelihood(dof=2.0)
-        lh_high_dof = StudentTLikelihood(dof=20.0)
-
-        lp_low = lh_low_dof.log_prob(obs, pred, sigma)[0]
-        lp_high = lh_high_dof.log_prob(obs, pred, sigma)[0]
+        lp_low = student_t_lp(obs, pred, sigma, dof=2.0)[0]
+        lp_high = student_t_lp(obs, pred, sigma, dof=20.0)[0]
 
         # Lower dof (heavier tails) more tolerant of outliers
         assert float(lp_low) > float(lp_high)
 
     def test_sigma_clamped_safely(self):
         """sigma=0 clamped internally; no NaN or inf."""
-        lh = StudentTLikelihood(dof=4.0)
         observed = jnp.array([1.0])
         predicted = jnp.array([0.0])
         sigma = jnp.array([0.0])  # Edge case
-        lp = lh.log_prob(observed, predicted, sigma)
+        lp = student_t_lp(observed, predicted, sigma, dof=4.0)
         chex.assert_tree_all_finite(lp)
 
     def test_jit_compatible(self):
         """Function compiles under jax.jit."""
-        lh = StudentTLikelihood(dof=4.0)
         observed = jnp.array([1.0, 5.0, 10.0])
         predicted = jnp.array([0.0, 2.0, 5.0])
         sigma = jnp.array([1.0, 1.0, 2.0])
-        lp = assert_jit_matches_eager(lh.log_prob, observed, predicted, sigma)
+        # student_t_lp is a function, not a class method, so we pass it directly.
+        lp = assert_jit_matches_eager(
+            lambda o, p, s: student_t_lp(o, p, s, dof=4.0), observed, predicted, sigma
+        )
         chex.assert_shape(lp, (3,))
         chex.assert_tree_all_finite(lp)
 
@@ -227,13 +227,11 @@ class TestStudentTLikelihood:
         """Gradient flows through obs, pred, and sigma."""
 
         def loss_pred(pred):
-            lh = StudentTLikelihood(dof=4.0)
-            lp = lh.log_prob(jnp.array([1.0]), pred, jnp.array([1.0]))
+            lp = student_t_lp(jnp.array([1.0]), pred, jnp.array([1.0]), dof=4.0)
             return -jnp.sum(lp)
 
         def loss_sigma(sigma):
-            lh = StudentTLikelihood(dof=4.0)
-            lp = lh.log_prob(jnp.array([1.0]), jnp.array([0.0]), sigma)
+            lp = student_t_lp(jnp.array([1.0]), jnp.array([0.0]), sigma, dof=4.0)
             return -jnp.sum(lp)
 
         grad_pred = jax.grad(loss_pred)(jnp.array([0.0]))
@@ -252,8 +250,6 @@ class TestStudentTLikelihood:
         # CROSSES zero at this sigma (measured -0.506 at s=0.8, +0.333 at s=1.5).
         assert jnp.isfinite(grad_sigma[0])
 
-        # "flows through sigma" is the claim this test's name makes, so state it
-        # where it is actually testable: one step off the MLE, finite AND non-zero.
         grad_sigma_off = jax.grad(loss_sigma)(jnp.array([1.5]))
         assert jnp.isfinite(grad_sigma_off[0]), (
             "non-finite d(NLL)/d(sigma) at sigma=1.5, one step off the MLE"
@@ -267,10 +263,9 @@ class TestStudentTLikelihood:
     def test_symmetry_residual(self):
         """log_prob depends on |obs - pred|, so (obs, pred) ↔ (pred, obs) up
         to sign shouldn't differ."""
-        lh = StudentTLikelihood(dof=4.0)
         sigma = jnp.array([1.0])
-        lp1 = lh.log_prob(jnp.array([1.5]), jnp.array([0.5]), sigma)
-        lp2 = lh.log_prob(jnp.array([0.5]), jnp.array([1.5]), sigma)
+        lp1 = student_t_lp(jnp.array([1.5]), jnp.array([0.5]), sigma, dof=4.0)
+        lp2 = student_t_lp(jnp.array([0.5]), jnp.array([1.5]), sigma, dof=4.0)
         # Both have residual magnitude 1.0, so same log_prob
         npt.assert_allclose(lp1, lp2, rtol=1e-10)
 
@@ -303,11 +298,8 @@ class TestLikelihoodIntegration:
         predicted = jnp.array([1.0, 1.0, 1.0, 1.0, 1.0])
         sigma = jnp.array([0.1, 0.1, 0.1, 0.1, 0.1])
 
-        lh_gaussian = StudentTLikelihood(dof=1e6)
-        lh_student = StudentTLikelihood(dof=3.0)
-
-        lp_gaussian = lh_gaussian.log_prob(observed, predicted, sigma)
-        lp_student = lh_student.log_prob(observed, predicted, sigma)
+        lp_gaussian = student_t_lp(observed, predicted, sigma, dof=1e6)
+        lp_student = student_t_lp(observed, predicted, sigma, dof=3.0)
 
         # Outlier (index 4) penalizes Gaussian much more
         assert float(lp_gaussian[4]) < float(lp_student[4])
