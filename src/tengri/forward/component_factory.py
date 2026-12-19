@@ -387,6 +387,7 @@ def build_components(
     # (``"lhalpha"``) Halpha normalization; the categorical knobs are static.
     use_shock: bool = False,
     shock_norm: str = "frac",
+    shock_model: str = "mappings",
     shock_abundance: str = "solar",
     shock_component: str = "combined",
     # AGN
@@ -825,6 +826,7 @@ def build_components(
         shock_component_obj.observation = observation
         shock_component_obj.config = ShockNebularConfig(
             norm=shock_norm,
+            model=shock_model,
             abundance=shock_abundance,
             component=shock_component,
         )

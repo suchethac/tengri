@@ -26,6 +26,7 @@ __all__ = [
     "LABEL_AIR_MAX_AA",
     "catalog_air_to_vacuum",
     "cloudy_labels_to_vacuum",
+    "cue_lab_wavelength_correction",
     "rounded_labels_to_vacuum",
 ]
 
@@ -175,3 +176,55 @@ def rounded_labels_to_vacuum(
     in_window = vac != raw
     hit = in_window & (dist[np.arange(raw.size), nearest] <= half_width_aa)
     return np.where(hit, centers[nearest], vac)
+
+
+#: Cue far-infrared fine-structure lines whose ingested (air-to-vacuum
+#: converted) wavelengths are off from the laboratory values, keyed by their
+#: name in ``tengri.observation.line_list._NAME_TO_WAVELENGTH``.
+#: The laboratory values come from Leiden LAMDA frequencies (c/nu). Cue's [N II] 122 and
+#: 205 um carry the rounded NIST ASD values, 235 km/s off.
+_CUE_LAB_LINES: tuple[str, ...] = (
+    "CII_158",
+    "CI_609",
+    "CI_370",
+    "OI_145",
+    "OI_63",
+    "NII_122",
+    "NII_205",
+)
+
+#: Maximum relative offset for matching a Cue far-IR line to its
+#: laboratory value.
+_CUE_LAB_MATCH_REL: float = 1.5e-3
+
+
+def cue_lab_wavelength_correction(wav: np.ndarray) -> np.ndarray:
+    """Correct Cue far-IR line wavelengths to laboratory values.
+
+    Matches each Cue far-infrared fine-structure line in :data:`_CUE_LAB_LINES` to its
+    laboratory wavelength within :data:`_CUE_LAB_MATCH_REL` relative and
+    replaces the Cue value with the laboratory value. Every other
+    wavelength is returned unchanged. Applied once, at load, after the
+    Cloudy air-to-vacuum conversion.
+
+    Parameters
+    ----------
+    wav : ndarray, shape (n_lines,)
+        Rest-frame vacuum wavelengths [Angstrom] as ingested from the Cue
+        weights file (Cloudy air labels already converted to vacuum).
+
+    Returns
+    -------
+    ndarray, shape (n_lines,)
+        Wavelengths with the listed far-IR lines corrected to laboratory
+        values; all other wavelengths unchanged.
+    """
+    from tengri.observation.line_list import _NAME_TO_WAVELENGTH
+
+    corrected = np.array(wav, dtype=np.float64, copy=True)
+    for name in _CUE_LAB_LINES:
+        lab = _NAME_TO_WAVELENGTH[name]
+        idx = int(np.argmin(np.abs(corrected - lab)))
+        if abs(corrected[idx] - lab) / lab <= _CUE_LAB_MATCH_REL:
+            corrected[idx] = lab
+    return corrected
