@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import subprocess
 import sys
@@ -187,3 +188,27 @@ def test_repaired_marker_carries_the_artifacts_mtime(tmp_path):
         cache, marker = tmp_path / f"k{i:03d}-cache", tmp_path / f"k{i:03d}-atime"
         stamp = int.from_bytes(marker.read_bytes(), "little")
         assert stamp == cache.stat().st_mtime_ns == marker.stat().st_mtime_ns
+
+
+def test_repair_reports_at_info_not_above(tmp_path, caplog):
+    """Orphans are routine under shared caches: the repair is an INFO, never a warning."""
+    _fill_uncapped(tmp_path, 3)
+    with caplog.at_level(logging.INFO, logger="tengri.utils.jax_cache"):
+        assert jax_cache.repair_orphaned_atimes(tmp_path) == 3
+    assert [r for r in caplog.records if r.levelno >= logging.WARNING] == []
+    infos = [r for r in caplog.records if r.levelno == logging.INFO]
+    assert len(infos) == 1
+    assert "Repaired 3" in infos[0].getMessage()
+
+
+def test_import_tengri_prints_nothing_about_a_repair(monkeypatch, tmp_path):
+    """A shared-cache orphan must not reach a notebook's stderr at import (#1661)."""
+    _fill_uncapped(tmp_path, 1)
+    proc = subprocess.run(
+        [sys.executable, "-c", "import tengri"],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "TENGRI_JAX_CACHE_DIR": str(tmp_path)},
+    )
+    assert "Repaired" not in proc.stdout
+    assert "Repaired" not in proc.stderr

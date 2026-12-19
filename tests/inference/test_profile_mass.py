@@ -716,7 +716,8 @@ def test_profiling_steps_aside_for_backends_that_build_their_own_objective():
         resolve_profile_mass_for_method,
     )
 
-    assert "mcmc_nuts_fast" in PROFILE_MASS_BACKENDS
+    assert "mcmc_nuts" in PROFILE_MASS_BACKENDS
+    assert "mcmc_nuts_fast" not in PROFILE_MASS_BACKENDS
     assert "vi" not in PROFILE_MASS_BACKENDS
     # NSS scores live points with ``Fitter._get_or_build_loglikelihood_fn()``,
     # the seam ``build_profiled_loglikelihood_fn`` was written for; it was

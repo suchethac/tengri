@@ -145,7 +145,7 @@ def _catalog_names():
 
 
 def _hierarchical_names():
-    skip = {"pathfinder", "mcmc_ess", "mcmc_nuts_fast"}
+    skip = {"pathfinder", "mcmc_ess"}
     return sorted(
         m
         for m in method_map()
@@ -215,7 +215,7 @@ def test_dense_metric_pays_for_itself_in_the_hierarchical_engine(sampler, monkey
 
 
 _NINE = (
-    "mcmc_nuts_fast",
+    "mcmc_nuts",
     "mcmc_chees",
     "mcmc_smc",
     "hmc_is",
@@ -232,9 +232,15 @@ _NINE = (
 def test_the_posterior_covariance_survives_the_flat_seam(method, monkeypatch):
     """All three covariance entries, not only the mean: a swapped coordinate order fails."""
     settings = {"smc_n_particles": 2000, "vi_n_steps": 4000, "is_n_draws": 4000}
-    chains = _hierarchical(method, 2, "diag", monkeypatch, **settings)
-    if method == "mcmc_nuts_fast":
-        # nuts_fast is dense by preset: no diagonal arm to gain over, only accuracy.
+    chains = _hierarchical(
+        method,
+        2,
+        "diag",
+        monkeypatch,
+        dense_mass_matrix=method == "mcmc_nuts",
+        **settings,
+    )
+    if method == "mcmc_nuts":
         _agrees(chains)
     flat = chains.reshape(-1, 2)
     cov = np.cov(flat.T)
