@@ -3707,11 +3707,18 @@ def _translate_structural(groups: dict) -> dict:
             # None is the meaningful "absent" spelling for a group; keep it.
             continue
         if not isinstance(group_dict, dict):
-            hint = (
-                f"{group_name}={{'type': {group_dict!r}}}"
-                if isinstance(group_dict, str)
-                else f"{group_name}={{'type': ...}} (tengri.list_components() lists the menus)"
-            )
+            if group_name == "sfh" and isinstance(group_dict, (list, tuple)):
+                # A list of SFH members is one composition: one dict with a type list,
+                # or the stochastic field as a sub-block of the mean SFH.
+                hint = (
+                    "one dict: sfh={'type': ['const', 'field'], ...} for a composition, "
+                    "or sfh={'type': 'const', ..., 'field': {'psd_sigma': ..., ...}} "
+                    "for a mean SFH with the stochastic field"
+                )
+            elif isinstance(group_dict, str):
+                hint = f"{group_name}={{'type': {group_dict!r}}}"
+            else:
+                hint = f"{group_name}={{'type': ...}} (tengri.list_components() lists the menus)"
             raise ParameterError(f"{group_name}={group_dict!r} is not a group dict; write {hint}")
 
         if group_name == "sfh":

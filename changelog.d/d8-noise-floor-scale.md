@@ -1,0 +1,2 @@
+Fixed
+- **A per-band `NoiseModel.calibration_floor` array is scored (#3645 item 3).** An array was validated and then silently dropped, so the fit ran as if no floor was set; any fit that passes an array now gets different numbers. A wrong-length array raises `ParameterError` naming `n_bands`. The legacy jit and VI engines and the marginalized, fitted-line and pixel-covariance terms refuse an array by name.

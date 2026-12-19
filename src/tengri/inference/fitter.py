@@ -214,7 +214,6 @@ _CANONICAL_METHODS = {
     "mcmc",  # auto: NUTS (D≤20) or Ray Tracing (D>20)
     "mcmc_raytrace",
     "mcmc_nuts",
-    "mcmc_nuts_fast",  # the 20 s photometry recipe; the default method
     "mcmc_hmc",
     "mcmc_dynamic_hmc",
     "mcmc_chees",
@@ -342,6 +341,11 @@ def resolve_method(method: str, emit_warning: bool = True) -> str:
             "the default from defaults.toml."
         )
 
+    if method in ("mcmc_nuts_fast", "nuts_fast"):
+        raise ParameterError(
+            f"Method '{method}' has been retired. Use 'mcmc_nuts'; select "
+            "dense_mass_matrix=True for the dense metric."
+        )
     if method in _CANONICAL_METHODS:
         return method
 
@@ -2253,7 +2257,7 @@ class Fitter:
 
     Examples
     --------
-    Fit a single galaxy with the default method, ``"mcmc_nuts_fast"``. The fitter takes a
+    Fit a single galaxy with the default method, ``"mcmc_nuts"``. The fitter takes a
     :class:`~tengri.ForwardModel`, so wrap the SED chain first:
 
     >>> from tengri import Fitter, ForwardModel, SEDModel  # doctest: +SKIP
@@ -2670,7 +2674,7 @@ class Fitter:
         - simple diagonal Gaussian → ``PhotometryLikelihood`` /
           ``SpectroscopyLikelihood``
         - joint phot+spec → ``CompositeLikelihood``
-        - Student-t (variable noise) → ``StudentTLikelihood``
+        - Student-t (variable noise) → ``NoiseModel(student_t_dof=nu)``
         - censored data → ``CensoredLikelihood``
         - spec covariance → ``MultivariateGaussianLikelihood``
         - calibration marginalization → ``CalibrationMarginalizedLikelihood``
@@ -4541,7 +4545,7 @@ class Fitter:
         Parameters
         ----------
         method : str, optional
-            Inference method (case-sensitive). Default ``"mcmc_nuts_fast"``.
+            Inference method (case-sensitive). Default ``"mcmc_nuts"``.
 
             **Variational Inference (VI)**
 
@@ -4658,7 +4662,7 @@ class Fitter:
         -----
         **Method selection strategy:**
 
-        - **Default** (``"mcmc_nuts_fast"``): four NUTS chains on the mass-profiled
+        - **Default** (``"mcmc_nuts"``): four NUTS chains on the mass-profiled
           posterior; the fast photometry recipe for single galaxies.
         - **Variational** (``"vi"``): geoVI is recommended for high-dimensional problems
           (D>50) and population fitting. Captures non-Gaussian posterior geometry.

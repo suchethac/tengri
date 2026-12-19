@@ -19,8 +19,8 @@ Columns: log10(wavelength), F_lambda [erg/s/cm²/Å] (only the shape is used; sc
 Velocity dispersion: 103.6 km/s
 
 **Underlying References**:
-- Vestergaard, M., & Wilkes, B. J. 2001, ApJS, 134, 1 (https://doi.org/10.1086/320360)
-- Tsuzuki, Y., et al. 2006, ApJ, 650, 57 (https://doi.org/10.1086/506270)
+- Vestergaard, M., & Wilkes, B. J. 2001, ApJS, 134, 1 (https://doi.org/10.1086/320357)
+- Tsuzuki, Y., et al. 2006, ApJ, 650, 57 (https://doi.org/10.1086/506376)
 
 ### Optical Fe II (3500–7500 Å)
 
@@ -35,7 +35,7 @@ Based on Boroson & Green 1992 optical Fe template.
 Columns: log10(wavelength), F_lambda [erg/s/cm²/Å] (only the shape is used; scale set by R_Fe x L(Hbeta))
 
 **Underlying Reference**:
-- Boroson, T. A., & Green, R. F. 1992, ApJS, 80, 109 (https://doi.org/10.1086/191679)
+- Boroson, T. A., & Green, R. F. 1992, ApJS, 80, 109 (https://doi.org/10.1086/191661)
 
 ## License & Attribution
 

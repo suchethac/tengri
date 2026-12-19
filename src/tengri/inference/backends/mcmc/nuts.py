@@ -611,23 +611,27 @@ def run_nuts(
 
         Pass ``True`` or ``False`` explicitly to override. Explicit
         ``True`` at D >= 8 emits a memory warning but is honored.
-    chain_parallel : {"auto", "vmap", "pmap"}, default "auto"
+    chain_parallel : {"auto", "vmap", "pmap", "sequential"}, default "auto"
         How ``n_chains > 1`` chains are dispatched (single-chain fits ignore
         this). ``"vmap"`` SIMD-batches the chains into one device's kernel
         (this sampler's original behavior). ``"pmap"`` runs one chain per
         JAX device via ``jax.pmap``, and raises ``ValueError`` if fewer than
-        ``n_chains`` devices are visible -- set the ``TENGRI_HOST_DEVICES``
-        environment variable (read by ``tengri`` before the first
-        ``import jax``) to get extra CPU devices without knowing the
-        underlying ``XLA_FLAGS`` spelling. ``"auto"`` (default) picks
-        ``"pmap"`` when at least ``n_chains`` devices of the platform in use
-        are visible, else ``"vmap"``.
+        ``n_chains`` devices are visible -- ``tengri`` requests
+        ``min(4, cores)`` CPU devices at import unless ``TENGRI_HOST_DEVICES``
+        says otherwise. ``"sequential"`` runs the chains one at a time with
+        ``jax.lax.map`` over one compiled single-chain program, keeping peak
+        memory at one chain's worth. ``"auto"`` (default) picks ``"pmap"`` when
+        at least ``n_chains`` devices are visible, else ``"sequential"`` on a
+        CPU default backend and ``"vmap"`` on an accelerator.
 
-        Measured on ``ctl-dpl`` (D=8, 4 chains) with
-        ``TENGRI_HOST_DEVICES=4``: the sampling phase drops 19.5s -> 3.5s;
-        warmup (always single-chain) is unaffected. Per-chain adaptation was
-        measured worse (inflated R-hat from per-chain metrics) and is not
-        offered here -- only the sampling phase is parallelized this way.
+        Measured 2026-12-19 (NUTS default budget, 4 chains, warm, per
+        chain-gradient): quickstart pmap 0.084 ms, sequential 0.31, vmap 0.50;
+        uv_to_mir pmap 3.02, sequential 2.91, vmap 4.2. Vmap is the slowest on
+        CPU because each vmapped step waits for the deepest tree in the batch.
+        All three layouts draw the same per-chain samples, up to float
+        reduction order. Per-chain adaptation was measured worse (inflated
+        R-hat from per-chain metrics) and is not offered here -- only the
+        sampling phase is parallelized this way.
         The resolved choice is recorded in ``posterior.diagnostics["chain_parallel"]``.
     pathfinder_warmstart : bool, default False
         Use ``blackjax.pathfinder_adaptation`` (L-BFGS mode-finding +
@@ -981,8 +985,7 @@ def run_nuts(
         # unsatisfiable explicit "pmap" raises before the chain scan compiles,
         # and so the choice actually taken is available for the diagnostics
         # dict below.
-        use_pmap = _resolve_chain_parallel(chain_parallel, n_chains)
-        chain_parallel_effective = "pmap" if use_pmap else "vmap"
+        chain_parallel_effective = _resolve_chain_parallel(chain_parallel, n_chains)
 
         def _init(p):
             return blackjax.mcmc.nuts.init(p, ld_1arg)

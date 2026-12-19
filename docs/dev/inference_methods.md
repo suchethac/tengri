@@ -48,7 +48,7 @@ tengri provides five families of inference methods to explore this posterior:
 | **Variational (nonlinear)** | `vi` | `vi_nonlinear_fast` (no logging); `native_geovi`, `geovi`, `fast_geovi`, `native_evi`, `evi`, `nifty_geovi` removed | Non-Gaussian VI | Most problems |
 | **Hybrid** | `vi` → `.refine("mcmc_nuts")` | `geovi_nuts`, `mgvi_nuts` removed | VI optimization + MCMC samples | Best of both worlds |
 | **MCMC (high-D)** | `mcmc_raytrace` | `raytrace` removed | Exact posterior | Validation, high-D |
-| **MCMC (low-D)** | `mcmc_nuts` | `mcmc_nuts_fast` (photometry recipe); `nuts` removed | Exact posterior | Gold standard, D ≤ 30 |
+| **MCMC (low-D)** | `mcmc_nuts` | `mcmc_nuts` (photometry recipe); `nuts` removed | Exact posterior | Gold standard, D ≤ 30 |
 
 NIFTy is the computational library implementing geoVI; the `vi` method uses its fast path by default.
 
@@ -56,7 +56,7 @@ NIFTy is the computational library implementing geoVI; the `vi` method uses its 
 
 | Problem | D | Recommended | Fallback |
 |---------|--:|-------------|----------|
-| Photometry, parametric SFH (the default) | 7-12 | `mcmc_nuts_fast` (4 chains x 150 + 300, mass profiled, dense metric; 15-20 s on 8 cores) | `mcmc_nuts` |
+| Photometry, parametric SFH (the default) | 7-12 | `mcmc_nuts` (4 chains x 150 + 300, mass profiled, dense metric; 15-20 s on 8 cores) | `mcmc_nuts` |
 | Smooth SFH, few bands | ~7 | `vi` (15 iter) | `mcmc_raytrace` |
 | Stochastic SFH, photometry | ~137 | `vi` (15 iter) | `vi_linear` (20 iter) |
 | Stochastic SFH, spectrum | ~200 | `vi_linear` (20 iter) | `vi` (25 iter) |
@@ -75,7 +75,7 @@ from tengri import SEDModel, Parameters, Fitter, Catalog
 model = SEDModel(spec, ssp)
 fitter = Fitter(model, data, noise)
 
-# Simple: the default is mcmc_nuts_fast -- four NUTS chains, 150 warmup steps,
+# Simple: the default is mcmc_nuts -- four NUTS chains, 150 warmup steps,
 # no separate burn-in, 300 draws, on the mass-profiled posterior with a dense
 # metric (bench/reports/2026-09-11_profile_mass_20s.md). Export
 # TENGRI_HOST_DEVICES=4 before importing tengri to pmap the chains.
@@ -634,7 +634,7 @@ off between diagnostic richness and raw speed.
 | `run_nifty_fast_vi` | `vi_nonlinear_fast` (nonlinear), `vi_linear_fast` (linear) | `fast_geovi`, `fast_mgvi`, `vi_nifty_fast`, `vi_nifty_fast_linear` |
 | `run_native_vi` | `native_vi_nonlinear`, `native_vi_linear` | `native_geovi`, `native_mgvi`, `native_evi` |
 | `run_map` | `map` | — |
-| `run_nuts` | `mcmc_nuts`, `mcmc_nuts_fast` | `nuts` |
+| `run_nuts` | `mcmc_nuts`, `mcmc_nuts` | `nuts` |
 | `run_raytrace` | `mcmc_raytrace` | `raytrace` |
 | `run_nss` | `nss` | `evidence` |
 
@@ -1821,7 +1821,7 @@ Additionally, at `Fitter.run()` (lines 467–483 of
 
 - the inference method is one of `PROFILE_MASS_BACKENDS` (backends that build their objective
   from the `Fitter`'s loss and thus can see the profiled marginal): `map`, `laplace`,
-  `mcmc`, `mcmc_nuts`, `mcmc_nuts_fast`, `mcmc_hmc`, `mcmc_dynamic_hmc`, `mcmc_ghmc`,
+  `mcmc`, `mcmc_nuts`, `mcmc_nuts`, `mcmc_hmc`, `mcmc_dynamic_hmc`, `mcmc_ghmc`,
   `mcmc_chees`, `mcmc_mclmc`, `mcmc_adjusted_mclmc`, `mcmc_barker`, `mcmc_mala`,
   `mcmc_hmc_lowrank`, `mcmc_smc`, `hmc_is`, `nss`, `mcmc_raytrace`, `mcmc_ess`,
   `pathfinder`, `vi_fullrank`, `vi_meanfield`. Under `profile_mass=True`, an unsupported
@@ -1898,7 +1898,7 @@ independent and embarrassingly parallel.
 
 ### `chain_parallel`
 
-`run_nuts` and `run_dynamic_hmc` accept `chain_parallel: {"auto", "vmap", "pmap"}`
+`run_nuts` and `run_dynamic_hmc` accept `chain_parallel: {"auto", "vmap", "pmap", "sequential"}`
 (default `"auto"`); `mcmc_hmc`'s existing `chain_method="parallel"` already covers
 the same ground via the same underlying `_parallel_chains` (`jax.pmap`) executor.
 
@@ -1907,13 +1907,19 @@ the same ground via the same underlying `_parallel_chains` (`jax.pmap`) executor
   `ValueError` (naming `TENGRI_HOST_DEVICES`) if fewer than `n_chains` JAX devices
   are visible.
 - `"auto"`: `"pmap"` when at least `n_chains` devices of the platform in use are
-  visible and `n_chains > 1`, else `"vmap"`.
+  visible and `n_chains > 1`; otherwise `"sequential"` on a CPU default backend and
+  `"vmap"` on an accelerator.
+- `"sequential"`: runs one chain at a time with `jax.lax.map` over the chain axis
+  (`_sequential_map` in `_shared.py`). The single-chain program is compiled once and
+  reused for every chain, so peak memory stays at one chain's worth. Its outputs
+  have the same layout as `"vmap"`, and it is the CPU fallback when `"pmap"` lacks
+  devices.
 
 Warmup is always single-chain and is unaffected by this choice. Per-chain
 adaptation (each chain tuning its own step size / mass matrix) was measured worse
 -- per-chain metrics inflate split-R-hat -- and is deliberately not offered; only
 the sampling phase's chain dispatch is parallelized this way. The resolved choice
-(`"vmap"` or `"pmap"`, or `"n/a (n_chains=1)"` for a single chain) is recorded in
+(`"vmap"`, `"pmap"` or `"sequential"`, or `"n/a (n_chains=1)"` for a single chain) is recorded in
 `posterior.diagnostics["chain_parallel"]`.
 
 ### Getting extra CPU devices: `TENGRI_HOST_DEVICES`
@@ -1929,8 +1935,11 @@ variable at the top of `tengri/__init__.py` and appends the XLA flag for you if
 wins). If the backend is already up when tengri is imported, the request cannot take
 effect, and `import tengri` raises `TengriError` naming the fix (import tengri before
 blackjax or any JAX operation, or set `XLA_FLAGS` before Python starts) instead of
-running every chain on one device. Without a request nothing is checked, so a
-notebook that touched JAX before `import tengri` is unaffected:
+running every chain on one device. With **no** request, tengri asks for
+`min(4, cores)` host devices, and `TENGRI_HOST_DEVICES=1` opts out. The default
+never raises: if the backend is already up, the request is dropped and one log line
+says why, and multi-chain sampling falls back to `"sequential"` on CPU. A notebook
+that touched JAX before `import tengri` therefore still imports cleanly:
 
 ```bash
 TENGRI_HOST_DEVICES=4 python -c "import tengri, jax; print(jax.devices())"
@@ -1950,6 +1959,17 @@ other JAX-related env vars).
 On `ctl-dpl` (D=8, 4 chains) with 4 forced host CPU devices
 (`TENGRI_HOST_DEVICES=4`): the sampling phase drops from 19.5 s to 3.5 s versus
 `chain_parallel="vmap"` on one device; the (always single-chain) warmup phase is
-unchanged. `"pmap"` and `"vmap"` sample the same posterior on the same key --
-`chain_parallel` changes *where* the chains run, not the target distribution or
-per-chain RNG stream.
+unchanged.
+
+NUTS A/B, default budget, 4 chains, warm, measured 2026-12-19, in ms per
+chain-gradient:
+
+| Problem    | `"pmap"` (4 devices) | `"sequential"` | `"vmap"` |
+|------------|----------------------|----------------|----------|
+| quickstart | 0.084                | 0.31           | 0.50     |
+| uv_to_mir  | 3.02                 | 2.91           | 4.2      |
+
+Vmap is the slowest on CPU because each vmapped step waits for the deepest tree in
+the batch. `"pmap"`, `"sequential"` and `"vmap"` draw the same per-chain samples on
+the same key, up to float reduction order: `chain_parallel` changes *where* and *how*
+the chains run, not the target distribution or per-chain RNG stream.

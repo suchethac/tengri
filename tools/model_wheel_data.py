@@ -35,8 +35,12 @@ def registry_rows() -> dict[str, dict]:
     """Every registry row keyed as ``lister:name`` or ``lister:category/name``."""
     import tengri
 
+    from tengri.registry import _NETWORKED_LISTERS
+
     rows: dict[str, dict] = {}
-    listers = (n for n in dir(tengri) if n.startswith("list_") and n not in _SKIP_LISTERS)
+    # Networked listers (the remote SSP catalog) are not menus; describe() skips them too.
+    skip = set(_SKIP_LISTERS) | _NETWORKED_LISTERS
+    listers = (n for n in dir(tengri) if n.startswith("list_") and n not in skip)
     for lister in listers:
         for row in getattr(tengri, lister)():
             if not isinstance(row, dict) or "name" not in row:
