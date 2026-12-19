@@ -659,6 +659,7 @@ def build_components(
             atten_type = "age_binned"
             atten_config = AgeBinnedDustComponentConfig(
                 screens=tuple(dust_screens),
+                shock_screen=dust_shock_screen,
                 nebular_screen=age_binned_nebular_mode(dust_nebular_screen),
                 law_neb=dust_law_neb if dust_nebular_screen == "own" else None,
                 transition_width_dex=dust_transition_width_dex,
