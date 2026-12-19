@@ -11,11 +11,35 @@ References
 """
 
 import importlib
+import sys
 
 import numpy as np
 from pcigale.sed import SED
 
 from . import units as U
+
+
+def _restore_default_tracebacks() -> None:
+    """Undo the ``rich`` traceback hook that importing pcigale installs.
+
+    ``pcigale.utils.console`` calls ``rich.traceback.install()`` at import. In a Jupyter
+    kernel that replaces IPython's ``showtraceback``, so a failing cell sends an error
+    reply with no traceback and an executed notebook reports the cell without its
+    exception. Dropping the instance overrides restores IPython's own methods.
+    """
+    sys.excepthook = sys.__excepthook__
+    try:
+        from IPython import get_ipython
+    except ImportError:
+        return
+    ip = get_ipython()
+    if ip is None:
+        return
+    for name in ("_showtraceback", "showtraceback", "showsyntaxerror"):
+        ip.__dict__.pop(name, None)
+
+
+_restore_default_tracebacks()
 
 # Module name → class name mapping for pcigale.sed_modules.*
 # (CamelCase conversion is attempted first; this map overrides)
