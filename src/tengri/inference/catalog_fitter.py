@@ -1840,9 +1840,9 @@ class _CatalogFitterOriginal:
         Adaptation convention, and why it is per galaxy
         ----------------------------------------------
         Every sampler on this path adapts **per galaxy, inside the vmap**. The
-        alternative in this codebase is ``Fitter._fit_batch_vmap_mcmc``, which
-        runs one adaptation on the first galaxy and reuses it for the rest; that
-        is rejected here because it makes each galaxy's step size a function of
+        rejected alternative (the removed ``Fitter.fit_batch``) ran one adaptation
+        on the first galaxy and reused it for the rest; that is rejected
+        because it makes each galaxy's step size a function of
         whichever galaxy happened to be first, so a galaxy's posterior would
         depend on batch composition. Independence across galaxies is the whole
         contract of a catalog fit and it is not tradeable for warmup cost.

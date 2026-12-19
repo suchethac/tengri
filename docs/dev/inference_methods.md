@@ -61,7 +61,7 @@ NIFTy is the computational library implementing geoVI; the `vi` method uses its 
 | Stochastic SFH, photometry | ~137 | `vi` (15 iter) | `vi_linear` (20 iter) |
 | Stochastic SFH, spectrum | ~200 | `vi_linear` (20 iter) | `vi` (25 iter) |
 | Hierarchical, 10 galaxies | ~1,400 | `vi_linear` (25 iter) | `vi` |
-| Catalog, 100+ galaxies | ~7/gal | `vi` via `fit_batch` | `vi_linear` |
+| Catalog, 100+ galaxies | ~7/gal | `vi` via `Catalog(...).fit()` | `vi_linear` |
 | Validation (low-D) | <20 | `mcmc_nuts` | `mcmc_raytrace` |
 | Validation (high-D) | >20 | `mcmc_raytrace` | `vi` + `.refine("mcmc_nuts")` |
 
@@ -70,7 +70,7 @@ NIFTy is the computational library implementing geoVI; the `vi` method uses its 
 All methods are accessed through `Fitter.run()`:
 
 ```python
-from tengri import SEDModel, Parameters, Fitter
+from tengri import SEDModel, Parameters, Fitter, Catalog
 
 model = SEDModel(spec, ssp)
 fitter = Fitter(model, data, noise)
@@ -86,8 +86,8 @@ result = fitter.run("vi", n_iterations=15)     # geoVI, the previous default
 result_map = fitter.run("map", n_steps=1500)
 result = fitter.run("vi", init_from=result_map)
 
-# Batch fitting (default method: mcmc_nuts_fast, one galaxy at a time)
-results = fitter.fit_batch(galaxies)
+# Batch fitting (CatalogFitter.run() default method: mcmc_nuts, one galaxy at a time)
+results = Catalog(fwd, table, flux_unit="cgs_fnu").fit(key=key)
 
 # Access results
 print(result.params)            # posterior mean (physical space)
@@ -638,7 +638,7 @@ off between diagnostic richness and raw speed.
 | `run_raytrace` | `mcmc_raytrace` | `raytrace` |
 | `run_nss` | `nss` | `evidence` |
 
-**Removed names**: `fit_catalog` → `fit_batch`.
+**Removed names**: `fit_catalog`, `Fitter.fit_batch` → `Catalog(...).fit()`.
 Hybrid `geovi_nuts`/`mgvi_nuts` replaced by chaining: `result.refine("mcmc_nuts")`.
 
 ### 6.1 vi (Default)
@@ -659,7 +659,7 @@ iteration 0 and every 5th iteration, nonlinear_update between (via `jax.lax.cond
 captures non-Gaussian shapes that linear CG samples miss.
 
 **Speed**: ~0.03s/galaxy AFTER one-time ~56s compilation. Best for all use cases,
-especially catalog fitting via `fitter.fit_batch(galaxies)`.
+especially catalog fitting via `Catalog(fwd, table, flux_unit="cgs_fnu").fit(key=key)`.
 
 **Key differences from NIFTy backends**:
 - CG solver uses energy-based convergence with periodic reset (every 20 iterations),
@@ -1015,8 +1015,8 @@ run-path adaptation rule (`BackendEntry.adaptation_for(kwargs)`), and a compile 
 `fitter.compile()`. Each compile plan reads its runner's own dense-mass default, so
 `compile()` warms the same dense or diagonal program that `run()` executes.
 
-`fitter.compile()`, the batched vmap path (`_fit_batch_vmap_mcmc`) and the catalog lanes
-resolve their program through the registry rather than by family name. The hierarchical flat
+`fitter.compile()` and every catalog lane (`CatalogFitter.run()`) resolve their program
+through the registry rather than by family name. The hierarchical flat
 seam runs every chain family of `sampling/families.py` through `run_chain`.
 
 **Compile exception (GHMC).** `compile()` warms GHMC with the window pairing that the
@@ -1551,7 +1551,7 @@ Need accuracy, D < 20?          --> fitter.run("mcmc_nuts")
 Need accuracy, D > 20?          --> fitter.run("mcmc_raytrace")
 Need speed + accuracy?          --> fitter.run("vi")   (nonlinear draws)
 Need exact samples + speed?     --> fitter.run("vi").refine("mcmc_nuts")
-Catalog of 100+ galaxies?       --> fitter.compile(); fitter.fit_batch(galaxies)
+Catalog of 100+ galaxies?       --> Catalog(fwd, table, flux_unit="cgs_fnu").fit(key=key)
 Hierarchical (shared PSD)?      --> hfitter.run("vi")
 NIFTy-exact math needed?        --> fitter.run("vi")          (NIFTy tight loop)
 Debugging NIFTy behavior?       --> fitter.run("vi")    (full logging)

@@ -169,13 +169,11 @@ def fitter_after_a_map_multistart_run() -> Fitter:
     MAP-then-sample workflow
     (``tests/regression/test_sampler_seed_reproducibility.py::
     test_explicit_map_seeds_the_sampler_instead_of_a_second_map``).
-    ``_batch_map_kernel_cache`` / ``_batch_mcmc_kernel_cache`` /
-    ``_blackjax_draw_kernel_cache`` / ``_batch_adapt_kernel_cache``
-    (fit_batch's vmapped kernels) and ``_native_vi_nonlinear_engine``
+    ``_blackjax_draw_kernel_cache`` (the blackjax posterior draw, pinned in
+    ``test_blackjax_draw_kernel_memo.py``) and ``_native_vi_nonlinear_engine``
     (vi/native.py) are the same class of lazy memo, found by source review
-    rather than by exercising them here: fit_batch needs a batched
-    ForwardModel/CatalogFitter and native VI is ``tier=broken`` (CLAUDE.md),
-    neither a good fit for a fast contract test.
+    rather than by exercising them here: native VI is ``tier=broken``
+    (CLAUDE.md), and the draw kernel has its own test.
     """
     ssp_data = resolve_ssp_data("bare-stellar")
     obs = Observation(photometry=Photometry.from_names(["sdss_g", "sdss_r", "sdss_i", "sdss_z"]))
@@ -236,16 +234,13 @@ def representative_fitters() -> list[Fitter]:
 #: -- the sibling that IS exercised, by representative F -- found the real
 #: bug (#2163 E.5): before it was classified, it defaulted to ``content``
 #: and broke ``_data_fingerprint`` reproducibility across a MAP-then-sample
-#: workflow. These five are excluded in ENGINE_POLICY/FINGERPRINT_POLICY for
+#: workflow. These two are excluded in ENGINE_POLICY/FINGERPRINT_POLICY for
 #: the identical reason (found by source review, see _engine_policy.py's
 #: comments), so ``assert_policy_complete``'s "stale" check -- which looks
 #: for a policy row with nothing backing it -- is told to allow them rather
 #: than either skipping the check or paying for a batched/native-VI fixture.
 _LAZY_MEMO_ATTRS_NOT_EXERCISED_HERE = frozenset(
     {
-        "_batch_map_kernel_cache",
-        "_batch_mcmc_kernel_cache",
-        "_batch_adapt_kernel_cache",
         "_blackjax_draw_kernel_cache",
         "_native_vi_nonlinear_engine",
     }
