@@ -12,10 +12,19 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from tengri.io import GENERIC, SDSS, read_spectrum
 from tengri.preprocessing.zeropoints import ZeropointEntry, apply_zeropoints
 from tests._desi_fixture import write_desi_coadd
 
 pytestmark = pytest.mark.contract
+
+C_ANGSTROM_PER_S = 2.99792458e18
+
+
+def _fnu(flux_lambda, wave_aa):
+    """F_nu [erg/s/cm^2/Hz] of an F_lambda [erg/s/cm^2/A] array."""
+    return np.asarray(flux_lambda) * np.asarray(wave_aa) ** 2 / C_ANGSTROM_PER_S
+
 
 SDSS_UNIT = "1E-17 erg/(s cm2 Angstrom)"
 SDSS_LOGLAM = np.log10(np.array([4000.0, 5000.0, 6000.0]))
@@ -80,61 +89,60 @@ class TestSdssFluxUnits:
 
     def test_declared_tunit_scales_flux_and_err(self, tmp_path):
         pytest.importorskip("astropy")
-        from tengri.io.sdss import read_sdss
+        rec = read_spectrum(str(_write_sdss(tmp_path / "spec.fits", SDSS_UNIT)), SDSS)
+        wave = np.array([4000.0, 5000.0, 6000.0])
 
-        spec = read_sdss(str(_write_sdss(tmp_path / "spec.fits", SDSS_UNIT)))
-
-        np.testing.assert_allclose(spec.flux, SDSS_FLUX * 1e-17, rtol=1e-12)
-        np.testing.assert_allclose(spec.flux_err, (1.0 / np.sqrt(SDSS_IVAR)) * 1e-17, rtol=1e-12)
+        np.testing.assert_allclose(rec.flux, _fnu(SDSS_FLUX * 1e-17, wave), rtol=1e-12)
+        np.testing.assert_allclose(
+            rec.sigma, _fnu((1.0 / np.sqrt(SDSS_IVAR)) * 1e-17, wave), rtol=1e-12
+        )
 
     def test_absent_unit_still_applies_sdss_scale(self, tmp_path):
         pytest.importorskip("astropy")
-        from tengri.io.sdss import read_sdss
+        rec = read_spectrum(str(_write_sdss(tmp_path / "spec.fits", None)), SDSS)
+        wave = np.array([4000.0, 5000.0, 6000.0])
 
-        spec = read_sdss(str(_write_sdss(tmp_path / "spec.fits", None)))
-
-        np.testing.assert_allclose(spec.flux, SDSS_FLUX * 1e-17, rtol=1e-12)
-        np.testing.assert_allclose(spec.flux_err, (1.0 / np.sqrt(SDSS_IVAR)) * 1e-17, rtol=1e-12)
+        np.testing.assert_allclose(rec.flux, _fnu(SDSS_FLUX * 1e-17, wave), rtol=1e-12)
+        np.testing.assert_allclose(
+            rec.sigma, _fnu((1.0 / np.sqrt(SDSS_IVAR)) * 1e-17, wave), rtol=1e-12
+        )
 
 
 class TestGenericFitsUnits:
-    """read_generic_fits_spectrum applies the FLUX column's declared TUNIT."""
+    """The generic definition applies the FLUX column's declared TUNIT, and only that."""
 
     def test_declared_tunit_is_applied(self, tmp_path):
         pytest.importorskip("astropy")
-        from tengri.io.fits_reader import read_generic_fits_spectrum
+        rec = read_spectrum(str(_write_generic(tmp_path / "s.fits", SDSS_UNIT)), GENERIC)
+        wave = np.array([4000.0, 5000.0, 6000.0])
 
-        spec = read_generic_fits_spectrum(str(_write_generic(tmp_path / "s.fits", SDSS_UNIT)))
-
-        np.testing.assert_allclose(spec.flux, SDSS_FLUX * 1e-17, rtol=1e-12)
-        np.testing.assert_allclose(spec.flux_err, [0.5e-17, 0.25e-17, 0.125e-17], rtol=1e-12)
+        np.testing.assert_allclose(rec.flux, _fnu(SDSS_FLUX * 1e-17, wave), rtol=1e-12)
+        np.testing.assert_allclose(
+            rec.sigma, _fnu([0.5e-17, 0.25e-17, 0.125e-17], wave), rtol=1e-12
+        )
 
     def test_declared_non_flux_unit_is_refused(self, tmp_path):
         pytest.importorskip("astropy")
-        from tengri.io.fits_reader import read_generic_fits_spectrum
-
         path = _write_generic(tmp_path / "s.fits", "ct/s")
         with pytest.raises(ValueError, match="Cannot convert flux units"):
-            read_generic_fits_spectrum(str(path))
+            read_spectrum(str(path), GENERIC)
 
-    def test_absent_tunit_passes_through(self, tmp_path):
+    def test_absent_tunit_is_refused(self, tmp_path):
+        """No TUNIT and no fallback: the reader refuses rather than pass a unit-less flux."""
         pytest.importorskip("astropy")
-        from tengri.io.fits_reader import read_generic_fits_spectrum
-
-        spec = read_generic_fits_spectrum(str(_write_generic(tmp_path / "s.fits", None)))
-
-        np.testing.assert_allclose(spec.flux, SDSS_FLUX, rtol=1e-12)
+        path = _write_generic(tmp_path / "s.fits", None)
+        with pytest.raises(ValueError, match="declares no unit"):
+            read_spectrum(str(path), GENERIC)
 
 
 class TestDesiUnchanged:
-    """The shared unit parser must leave the DESI BUNIT path as it was."""
+    """The DESI BUNIT path scales flux exactly as before (now as F_nu)."""
 
     def test_desi_bunit_still_scales_flux(self, tmp_path):
         pytest.importorskip("astropy")
-        from tengri.io import read_desi
-
         path = tmp_path / "coadd.fits"
         built = write_desi_coadd(path)
-        _, flux, _, _ = read_desi(str(path), row=0)
+        rec = read_spectrum(str(path), "desi", row=0)
 
-        np.testing.assert_allclose(flux, built["raw_flux"][0] * 1e-17, rtol=1e-12, atol=0.0)
+        expected = _fnu(built["raw_flux"][0] * 1e-17, rec.wave)
+        np.testing.assert_allclose(rec.flux, expected, rtol=1e-12, atol=0.0)
