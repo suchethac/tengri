@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 """Contract test for ``tengri.describe`` multi-match semantics (D19).
 
-``describe('cue')`` renders every match, each block labelled with its group,
+``describe('cue')`` renders every match, each block labeled with its group,
 and never errors on an ambiguous name. ``group=`` narrows to one group; an
 unknown name or group raises ``KeyError``. A single match still returns the
 plain record as before.
@@ -15,9 +15,9 @@ from tengri.registry import _DescribeRecord, _DescribeResults
 pytestmark = pytest.mark.contract
 
 
-def test_describe_cue_lists_every_match_labelled_by_group():
+def test_describe_cue_lists_every_match_labeled_by_group():
     """``cue`` is registered as both an AGN block (NLR) and a nebular backend;
-    describe with no group shows both, each self-labelled."""
+    describe with no group shows both, each self-labeled."""
     result = tengri.describe("cue")
     assert isinstance(result, _DescribeResults), f"got {type(result).__name__}"
     rendered = repr(result)

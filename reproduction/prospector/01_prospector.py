@@ -1089,7 +1089,9 @@ fig.tight_layout()
 # have no free shape parameter in this comparison and appear as single points.
 # `dust_type=1/3/5/6` curves come from `-2.5 log10(L(A_V{=}1)/L(A_V{=}0))` on a
 # 1 Gyr SSP (WG00 ignores `dust2`, so its own `wgp1/wgp2` grid index sets the
-# curve directly); `dust_type=0/4` use the closed-form laws directly.
+# curve directly); `dust_type=0/4` use the closed-form laws directly. At τ_V = 0.25
+# the tengri WG00 curve and FSPS dust_type = 3 agree to 0.03 %. Both read the same
+# tabulated Witt & Gordon (2000) grid, so this confirms the lookup and not the physics.
 
 # %%
 _wave4b = np.logspace(np.log10(1000.0), np.log10(25000.0), 1500)
@@ -1260,8 +1262,8 @@ fig.tight_layout()
 # %% [markdown]
 # ### §5b A_V and birth cloud
 #
-# The UV-to-NIR band medians sit about 3 % below FSPS at every A_V (0.968,
-# 0.967 and 0.963 at A_V = 0.3, 1 and 3) while the unattenuated continuum of §3
+# The UV-to-NIR band medians sit about 3 % below FSPS at every A_V (0.970,
+# 0.969 and 0.965 at A_V = 0.3, 1 and 3) while the unattenuated continuum of §3
 # is at unity, so the deficit sits in the attenuation step itself; its cause is
 # not established here and it stays an open question.
 #
@@ -1385,11 +1387,12 @@ save_fig("prospector_05b_dust_av_bc.png")
 # (stated in `dust/dustem` headers). Tengri carries the original, and the grids
 # agree to within 1.2% everywhere else. Bands on rest-frame 3–3.6 μm
 # (WISE W1 at low z) inherit that choice. And FIR amplitude differs by construction:
-# FSPS re-emits all absorbed luminosity (measured `L_IR/L_abs = 0.9996`),
+# FSPS re-emits all absorbed luminosity,
 # including LyC. Tengri's canonical balance excludes λ < 912 Å (those photons
 # re-emerge as nebular, the CIGALE convention). At this fiducial the 30–1000 μm
-# median ratio is 0.996 canonical and 0.998 with the opt-in flag (both printed
-# below). Opt-in `dust_attenuation={'lyc_in_energy_balance': True}` closes the residual.
+# median ratio is 0.998 with the canonical balance and 0.998 with the opt-in flag (both
+# printed below), so here the convention moves the far-IR amplitude by less than 0.1 %.
+# Opt into the FSPS convention with `dust_attenuation={'lyc_in_energy_balance': True}`.
 
 # %% [markdown]
 # **Verification Status:** CROSSVAL — Dust IR emission physics (MBB, Casey12, CMB)
@@ -1476,9 +1479,8 @@ _peak_p = _p_fir[np.argmax(_L_fir)]
 print(f"§6 FSPS far-IR peak at {_peak_p / 1e4:.0f} μm")
 
 # FIR amplitude vs FSPS — quantifies the LyC energy-balance convention
-# The default (LyC-masked) sits 0.4 % low at this fiducial (ratio
-# 0.996); the opt-in `lyc_in_energy_balance` FSPS-parity mode re-emits the full
-# absorbed luminosity like FSPS and closes the remaining 0.2 %.
+# Both conventions print 0.998 at this fiducial; the flag is FSPS's convention,
+# re-emitting the LyC share too.
 _fir_win = (w_p_ir > 3e5) & (w_p_ir < 1e7)  # 30–1000 μm
 _t_on_p_ir = U.regrid(np.asarray(s_ir.wave), sed_full_t, w_p_ir)
 _fir_ratio = float(np.median(_t_on_p_ir[_fir_win] / L_p_ir[_fir_win]))
@@ -1965,12 +1967,12 @@ print(f"§9 torus mid-IR peak: FSPS {_peak_p_agn / 1e4:.1f} μm, tengri {_peak_t
 # reprocesses the absorbed luminosity over the full sphere, so its 0.5 default
 # would halve the tengri arm at every node.
 #
-# The peak wavelength agrees to the printed digit from `agn_tau = 30` upward.
-# What remains is a trend with optical depth rather than a normalization
-# offset: tengri is 1.32× at `agn_tau = 5`, crosses unity near 30–80, and falls
-# to 0.95× at 150. An optically thin clumpy torus distributes its emission over
-# fewer, hotter sightlines, and the two codes integrate that geometry
-# differently. The disagreement is in the shape, not in the energy budget.
+# At agn_tau = 5, 10, 30, 80 and 150 the tengri Nenkova torus and FSPS's torus
+# have the same spectral shape from 3.1 μm into the far-IR. The broadband ratio
+# is 0.98–0.99 in all 13 bands, and the mid-IR peak wavelengths agree to 0.1 μm.
+# Both read the same Nenkova et al. (2008) clumpy-torus table, so this confirms
+# the lookup; the remaining 1–2 % normalization offset, which falls slightly with
+# optical depth, is not explained.
 
 # %%
 _m_agn_grid = SEDModel.build(
@@ -2163,7 +2165,7 @@ resid[mask] = L_t_on_ext[mask] / L_ext[mask] - 1.0
 # *stellar continuum* matches FSPS to ~1%. The emission **lines are not in
 # this band**: they are sparse points the 16–84 percentile rejects as
 # outliers, and the residual panel shows them spiking to ±50–100 % — the
-# Cue-vs-Byler+2017 line-strength difference (§8: Hα 0.98×, [O III] 0.89×,
+# Cue-vs-Byler+2017 line-strength difference (§8: Hα 0.98×, [O III] 0.94×,
 # Hβ 1.04×) plus line center/width mismatches. So the tight spread is a
 # clean continuum match, not evidence that the lines agree. Below 912 Å both
 # codes absorb the stellar Lyman continuum at `neb_fesc = 0` (the gas
@@ -2229,11 +2231,11 @@ plt.show()
 # |---|---|---|---|---|
 # | SFH families | §2 cont'd | 8 | 0.3 % of peak | SFR(t), 2–95 % of age (sfh=4 τ=0.3, age=1) |
 # | logzsol | §3b | 4 | 1.035× | UV-to-NIR bands (logzsol = −1) |
-# | Dust types | §4b | 11 | 1.21× (WG00) | A(λ)/A_V, 1216–10000 Å |
+# | Dust types | §4b | 11 | 1.00× (WG00, same table as FSPS) | A(λ)/A_V, 1216–10000 Å |
 # | A_V + birth cloud | §5b | 5 | 0.90× (A_V = 3, Calzetti); birth cloud up to 1.10× | UV-to-NIR bands |
 # | DL07 grid | §6b | 4 | 0.84× | broadband, 3.4–863 μm |
 # | gas_logU × gas_logZ | §8b | 9 | 0.45× ([O III]/Hβ) | line ratios to Hβ |
-# | agn_tau | §9b | 5 | 1.32×→0.95× with optical depth | mid/far-IR bands |
+# | agn_tau | §9b | 5 | 0.98–0.99× at every optical depth; peak within 0.1 μm | mid/far-IR bands |
 # | IGM z sweep | §12b | 4 | 1.000× (max 0.0 % of unit T) | T(λ), 850–1210 Å |
 #
 # At matched parameters, FSPS-via-Prospector and tengri agree wherever they
@@ -2248,7 +2250,7 @@ plt.show()
 #
 # 1. **Far-IR amplitude**: tengri's canonical energy balance excludes the
 #    Lyman continuum from dust heating, while FSPS re-emits all of it.
-#    At this fiducial the 30–1000 μm difference is 0.4 % (ratio 0.996, §6), and 0.2 % with the opt-in flag. Opt into
+#    At this fiducial the 30–1000 μm ratio is 0.998 in both conventions (§6). Opt into
 #    the FSPS convention with `dust_attenuation={'lyc_in_energy_balance': True}` (§6).
 # 2. **IGM**: `SEDModel.build` defaults the IGM **on** (Inoue+2014).
 #    Prospector defaults `add_igm_absorption=False`. At z = 1 this alone

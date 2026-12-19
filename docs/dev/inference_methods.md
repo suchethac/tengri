@@ -48,7 +48,7 @@ tengri provides five families of inference methods to explore this posterior:
 | **Variational (nonlinear)** | `vi` | `vi_nonlinear_fast` (no logging); `native_geovi`, `geovi`, `fast_geovi`, `native_evi`, `evi`, `nifty_geovi` removed | Non-Gaussian VI | Most problems |
 | **Hybrid** | `vi` → `.refine("mcmc_nuts")` | `geovi_nuts`, `mgvi_nuts` removed | VI optimization + MCMC samples | Best of both worlds |
 | **MCMC (high-D)** | `mcmc_raytrace` | `raytrace` removed | Exact posterior | Validation, high-D |
-| **MCMC (low-D)** | `mcmc_nuts` | `mcmc_nuts_fast` (photometry recipe); `nuts` removed | Exact posterior | Gold standard, D ≤ 30 |
+| **MCMC (low-D)** | `mcmc_nuts` | `mcmc_nuts` (photometry recipe); `nuts` removed | Exact posterior | Gold standard, D ≤ 30 |
 
 NIFTy is the computational library implementing geoVI; the `vi` method uses its fast path by default.
 
@@ -56,12 +56,12 @@ NIFTy is the computational library implementing geoVI; the `vi` method uses its 
 
 | Problem | D | Recommended | Fallback |
 |---------|--:|-------------|----------|
-| Photometry, parametric SFH (the default) | 7-12 | `mcmc_nuts_fast` (4 chains x 150 + 300, mass profiled, dense metric; 15-20 s on 8 cores) | `mcmc_nuts` |
+| Photometry, parametric SFH (the default) | 7-12 | `mcmc_nuts` (4 chains x 150 + 300, mass profiled, dense metric; 15-20 s on 8 cores) | `mcmc_nuts` |
 | Smooth SFH, few bands | ~7 | `vi` (15 iter) | `mcmc_raytrace` |
 | Stochastic SFH, photometry | ~137 | `vi` (15 iter) | `vi_linear` (20 iter) |
 | Stochastic SFH, spectrum | ~200 | `vi_linear` (20 iter) | `vi` (25 iter) |
 | Hierarchical, 10 galaxies | ~1,400 | `vi_linear` (25 iter) | `vi` |
-| Catalog, 100+ galaxies | ~7/gal | `vi` via `fit_batch` | `vi_linear` |
+| Catalog, 100+ galaxies | ~7/gal | `vi` via `Catalog(...).fit()` | `vi_linear` |
 | Validation (low-D) | <20 | `mcmc_nuts` | `mcmc_raytrace` |
 | Validation (high-D) | >20 | `mcmc_raytrace` | `vi` + `.refine("mcmc_nuts")` |
 
@@ -70,12 +70,12 @@ NIFTy is the computational library implementing geoVI; the `vi` method uses its 
 All methods are accessed through `Fitter.run()`:
 
 ```python
-from tengri import SEDModel, Parameters, Fitter
+from tengri import SEDModel, Parameters, Fitter, Catalog
 
 model = SEDModel(spec, ssp)
 fitter = Fitter(model, data, noise)
 
-# Simple: the default is mcmc_nuts_fast -- four NUTS chains, 150 warmup steps,
+# Simple: the default is mcmc_nuts -- four NUTS chains, 150 warmup steps,
 # no separate burn-in, 300 draws, on the mass-profiled posterior with a dense
 # metric (bench/reports/2026-09-11_profile_mass_20s.md). Export
 # TENGRI_HOST_DEVICES=4 before importing tengri to pmap the chains.
@@ -86,8 +86,8 @@ result = fitter.run("vi", n_iterations=15)     # geoVI, the previous default
 result_map = fitter.run("map", n_steps=1500)
 result = fitter.run("vi", init_from=result_map)
 
-# Batch fitting (default method: mcmc_nuts_fast, one galaxy at a time)
-results = fitter.fit_batch(galaxies)
+# Batch fitting (CatalogFitter.run() default method: mcmc_nuts, one galaxy at a time)
+results = Catalog(fwd, table, flux_unit="cgs_fnu").fit(key=key)
 
 # Access results
 print(result.params)            # posterior mean (physical space)
@@ -634,11 +634,11 @@ off between diagnostic richness and raw speed.
 | `run_nifty_fast_vi` | `vi_nonlinear_fast` (nonlinear), `vi_linear_fast` (linear) | `fast_geovi`, `fast_mgvi`, `vi_nifty_fast`, `vi_nifty_fast_linear` |
 | `run_native_vi` | `native_vi_nonlinear`, `native_vi_linear` | `native_geovi`, `native_mgvi`, `native_evi` |
 | `run_map` | `map` | — |
-| `run_nuts` | `mcmc_nuts`, `mcmc_nuts_fast` | `nuts` |
+| `run_nuts` | `mcmc_nuts`, `mcmc_nuts` | `nuts` |
 | `run_raytrace` | `mcmc_raytrace` | `raytrace` |
 | `run_nss` | `nss` | `evidence` |
 
-**Removed names**: `fit_catalog` → `fit_batch`.
+**Removed names**: `fit_catalog`, `Fitter.fit_batch` → `Catalog(...).fit()`.
 Hybrid `geovi_nuts`/`mgvi_nuts` replaced by chaining: `result.refine("mcmc_nuts")`.
 
 ### 6.1 vi (Default)
@@ -659,7 +659,7 @@ iteration 0 and every 5th iteration, nonlinear_update between (via `jax.lax.cond
 captures non-Gaussian shapes that linear CG samples miss.
 
 **Speed**: ~0.03s/galaxy AFTER one-time ~56s compilation. Best for all use cases,
-especially catalog fitting via `fitter.fit_batch(galaxies)`.
+especially catalog fitting via `Catalog(fwd, table, flux_unit="cgs_fnu").fit(key=key)`.
 
 **Key differences from NIFTy backends**:
 - CG solver uses energy-based convergence with periodic reset (every 20 iterations),
@@ -1015,8 +1015,8 @@ run-path adaptation rule (`BackendEntry.adaptation_for(kwargs)`), and a compile 
 `fitter.compile()`. Each compile plan reads its runner's own dense-mass default, so
 `compile()` warms the same dense or diagonal program that `run()` executes.
 
-`fitter.compile()`, the batched vmap path (`_fit_batch_vmap_mcmc`) and the catalog lanes
-resolve their program through the registry rather than by family name. The hierarchical flat
+`fitter.compile()` and every catalog lane (`CatalogFitter.run()`) resolve their program
+through the registry rather than by family name. The hierarchical flat
 seam runs every chain family of `sampling/families.py` through `run_chain`.
 
 **Compile exception (GHMC).** `compile()` warms GHMC with the window pairing that the
@@ -1551,7 +1551,7 @@ Need accuracy, D < 20?          --> fitter.run("mcmc_nuts")
 Need accuracy, D > 20?          --> fitter.run("mcmc_raytrace")
 Need speed + accuracy?          --> fitter.run("vi")   (nonlinear draws)
 Need exact samples + speed?     --> fitter.run("vi").refine("mcmc_nuts")
-Catalog of 100+ galaxies?       --> fitter.compile(); fitter.fit_batch(galaxies)
+Catalog of 100+ galaxies?       --> Catalog(fwd, table, flux_unit="cgs_fnu").fit(key=key)
 Hierarchical (shared PSD)?      --> hfitter.run("vi")
 NIFTy-exact math needed?        --> fitter.run("vi")          (NIFTy tight loop)
 Debugging NIFTy behavior?       --> fitter.run("vi")    (full logging)
@@ -1821,7 +1821,7 @@ Additionally, at `Fitter.run()` (lines 467–483 of
 
 - the inference method is one of `PROFILE_MASS_BACKENDS` (backends that build their objective
   from the `Fitter`'s loss and thus can see the profiled marginal): `map`, `laplace`,
-  `mcmc`, `mcmc_nuts`, `mcmc_nuts_fast`, `mcmc_hmc`, `mcmc_dynamic_hmc`, `mcmc_ghmc`,
+  `mcmc`, `mcmc_nuts`, `mcmc_nuts`, `mcmc_hmc`, `mcmc_dynamic_hmc`, `mcmc_ghmc`,
   `mcmc_chees`, `mcmc_mclmc`, `mcmc_adjusted_mclmc`, `mcmc_barker`, `mcmc_mala`,
   `mcmc_hmc_lowrank`, `mcmc_smc`, `hmc_is`, `nss`, `mcmc_raytrace`, `mcmc_ess`,
   `pathfinder`, `vi_fullrank`, `vi_meanfield`. Under `profile_mass=True`, an unsupported
@@ -1920,17 +1920,27 @@ the sampling phase's chain dispatch is parallelized this way. The resolved choic
 
 JAX exposes exactly one CPU "device" by default; `jax.pmap` across chains needs
 `n_chains` of them, which normally requires setting
-`XLA_FLAGS=--xla_force_host_platform_device_count=N` **before the first `import
-jax`** (device count is fixed at backend initialization and cannot change
-afterwards). `import tengri` reads the `TENGRI_HOST_DEVICES=<n>` environment
-variable at the top of `tengri/__init__.py` -- before its own `import jax` -- and
-appends the XLA flag for you if `XLA_FLAGS` does not already request a host device
-count (an explicit `XLA_FLAGS` wins):
+`XLA_FLAGS=--xla_force_host_platform_device_count=N` **before JAX initializes its
+backend** (the device count is fixed then and cannot change afterwards). A plain
+`import jax` does not initialize it; the first JAX operation does, and so does
+`import blackjax`. `import tengri` reads the `TENGRI_HOST_DEVICES=<n>` environment
+variable at the top of `tengri/__init__.py` and appends the XLA flag for you if
+`XLA_FLAGS` does not already request a host device count (an explicit `XLA_FLAGS`
+wins). If the backend is already up when tengri is imported, the request cannot take
+effect, and `import tengri` raises `TengriError` naming the fix (import tengri before
+blackjax or any JAX operation, or set `XLA_FLAGS` before Python starts) instead of
+running every chain on one device. Without a request nothing is checked, so a
+notebook that touched JAX before `import tengri` is unaffected:
 
 ```bash
 TENGRI_HOST_DEVICES=4 python -c "import tengri, jax; print(jax.devices())"
 # [CpuDevice(id=0), CpuDevice(id=1), CpuDevice(id=2), CpuDevice(id=3)]
 ```
+
+**On a GPU** the default backend is the accelerator, so multi-chain sampling maps
+over GPU devices: with one GPU, `chain_parallel="auto"` vmaps the chains on it, and
+`TENGRI_HOST_DEVICES` (CPU devices) does not change that. To pmap chains over CPU
+cores on a machine with a GPU, set `JAX_PLATFORMS=cpu` as well.
 
 See also the JAX section of `CLAUDE.md` (next to `TENGRI_JAX_CACHE_DIR` and the
 other JAX-related env vars).

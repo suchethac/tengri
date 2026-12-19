@@ -1136,30 +1136,138 @@ def igm_absorption(
     traced free parameters: they must never gate a Python branch. At
     ``igm_x_HI = 0`` the patchy path reduces bit-for-bit to the mean-IGM model.
     """
-    if igm_model in ("none", None):
+    return igm_mean_transmission(
+        wave_obs, z, igm_patchy=igm_patchy, igm_model=igm_model
+    ) * igm_parametric_factor(
+        wave_obs,
+        z,
+        igm_x_HI=igm_x_HI,
+        igm_bubble_mpc=igm_bubble_mpc,
+        igm_patchy=igm_patchy,
+        igm_model=igm_model,
+        use_dla=use_dla,
+        dla_z=dla_z,
+        dla_log_n_hi=dla_log_n_hi,
+        dla_temp=dla_temp,
+        dla_b_turb=dla_b_turb,
+    )
+
+
+def igm_mean_model(igm_patchy: bool, igm_model: str | None) -> str | None:
+    r"""The mean-IGM model :func:`igm_mean_transmission` evaluates.
+
+    Patchy reionization is layered on the Inoue+2014 mean IGM whatever
+    ``igm_model`` names, unless the mean IGM is disabled (``"none"``). One
+    definition shared by :func:`igm_mean_transmission` and the build-time exact
+    fold, so the two cannot drift.
+    """
+    if igm_patchy and igm_model not in ("none", None):
+        return "inoue14"
+    return igm_model
+
+
+def igm_mean_transmission(
+    wave_obs: jnp.ndarray,
+    z: float,
+    *,
+    igm_patchy: bool = False,
+    igm_model: str = "inoue",
+) -> jnp.ndarray:
+    r"""The part of :func:`igm_absorption` that depends on wavelength and redshift alone.
+
+    This factor reads no free parameter, so the photometry LUT folds it into the
+    sub-band quadrature at build time, before the metallicity contraction, for
+    every IGM configuration; :func:`igm_parametric_factor` carries the rest.
+
+    Parameters
+    ----------
+    wave_obs : ndarray, shape (n_wave,)
+        Observed-frame wavelength [Angstrom].
+    z : float
+        Source redshift [dimensionless].
+    igm_patchy : bool, optional
+        Patchy reionization is built on the Inoue+2014 mean IGM, whatever
+        ``igm_model`` names.
+    igm_model : str, optional
+        Registry key or alias of the mean-IGM model; ``"none"`` gives unit
+        transmission.
+
+    Returns
+    -------
+    ndarray, shape (n_wave,)
+        Transmission fraction [dimensionless, 0-1].
+
+    Notes
+    -----
+    **JIT-compatible**: yes.
+    """
+    mean_model = igm_mean_model(igm_patchy, igm_model)
+    if mean_model in ("none", None):
         # Mean IGM disabled (e.g. DLA-only, or a low-z fit with only a
         # foreground absorber): start from unit transmission.
-        transmission = jnp.ones_like(wave_obs)
-    elif igm_patchy:
-        # ``igm_patchy`` is a static structural flag, so this branch resolves at
-        # trace time. ``igm_x_HI`` is a (possibly free) param and therefore a
-        # tracer under jit: it must NOT gate the branch. Guarding on it with
-        # ``and igm_x_HI > 0.0`` raised TracerBoolConversionError on every path
-        # (#1149). The guard was also redundant: the damping-wing optical depth
-        # scales linearly with ``x_HI``, so ``igm_transmission_patchy`` reduces
-        # bit-for-bit to the mean model at ``x_HI = 0`` (``exp(-0) = 1``).
-        transmission = igm_transmission_patchy(wave_obs, z, x_HI=igm_x_HI, R_bubble=igm_bubble_mpc)
-    else:
-        transmission = resolve_igm_model(igm_model)(wave_obs, z)
+        return jnp.ones_like(wave_obs)
+    return resolve_igm_model(mean_model)(wave_obs, z)
+
+
+def igm_parametric_factor(
+    wave_obs: jnp.ndarray,
+    z: float,
+    *,
+    igm_x_HI: float = DEFAULT_IGM_X_HI,
+    igm_bubble_mpc: float = DEFAULT_IGM_BUBBLE_MPC,
+    igm_patchy: bool = False,
+    igm_model: str = "inoue",
+    use_dla: bool = False,
+    dla_z: float = DEFAULT_DLA_Z,
+    dla_log_n_hi: float = DEFAULT_DLA_LOG_N_HI,
+    dla_temp: float = DEFAULT_DLA_TEMP,
+    dla_b_turb: float = DEFAULT_DLA_B_TURB,
+) -> jnp.ndarray:
+    r"""The parameter-dependent factor of :func:`igm_absorption`.
+
+    .. math::
+
+        F(\lambda) = e^{-\tau_{\rm DW}(\lambda;\, x_{\rm HI}, R_b)}\;
+                      T_{\rm DLA}(\lambda;\, z_{\rm DLA}, N_{\rm HI}, T, b)
+
+    where :math:`\tau_{\rm DW}` is the patchy-reionization damping wing and
+    Gunn-Peterson term (:func:`igm_transmission_patchy`) and :math:`T_{\rm DLA}`
+    the damped Lyman-alpha absorber; each factor is 1 when its flag is off.
+    :func:`igm_absorption` is :func:`igm_mean_transmission` times this factor.
+
+    Parameters
+    ----------
+    wave_obs : ndarray, shape (n_wave,)
+        Observed-frame wavelength [Angstrom].
+    z : float
+        Source redshift [dimensionless].
+    igm_x_HI, igm_bubble_mpc, igm_patchy, igm_model, use_dla, dla_z, dla_log_n_hi, dla_temp, dla_b_turb
+        As in :func:`igm_absorption`. The damping wing applies only on a mean
+        IGM (``igm_model`` not ``"none"``).
+
+    Returns
+    -------
+    ndarray, shape (n_wave,)
+        Transmission factor [dimensionless, 0-1].
+
+    Notes
+    -----
+    **JIT-compatible**: yes. ``igm_patchy`` and ``use_dla`` are static flags; the
+    absorber knobs may be traced and never gate a Python branch.
+    """
+    factor = jnp.ones_like(wave_obs)
+    if igm_patchy and igm_model not in ("none", None):
+        # Scales linearly with x_HI, so the factor is exactly 1 at x_HI = 0.
+        factor = jnp.exp(-_damping_wing_tau(wave_obs, z, igm_x_HI, igm_bubble_mpc))
     if use_dla:
         from tengri.components.igm.dla import dla_transmission_obs
 
         z_dla = jnp.where(dla_z > 0.0, dla_z, z)
-        transmission = transmission * dla_transmission_obs(
+        factor = factor * dla_transmission_obs(
             wave_obs,
             z_dla=z_dla,
             log_n_hi=dla_log_n_hi,
             temp=dla_temp,
             b_turb_kms=dla_b_turb,
         )
-    return transmission
+    return factor

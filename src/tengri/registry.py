@@ -1482,6 +1482,13 @@ _SHOCK_MODEL_METADATA: dict[str, dict[str, str]] = {
         "citation": "Allen+2008 (ApJS 178, 20); Sutherland & Dopita 2017 (ApJS 229, 34)",
         "short_doc": "MAPPINGS shock + precursor emission, additive to any neb backend",
     },
+    "flury2025": {
+        "citation": "Flury et al. 2025 (MNRAS 543, 3367)",
+        "short_doc": (
+            "MAPPINGS V shock + precursor grid with a gas-metallicity axis "
+            "(50-1000 km/s), additive to any neb backend"
+        ),
+    },
 }
 
 
@@ -2001,12 +2008,10 @@ def cite_components(obj=None) -> _RegistryTable:
                     lambda c=category: list_radio_blocks(category=c),
                 )
 
-    # Shock: the spec records only the on/off gate plus physics parameters,
-    # with no ``shock_model`` attribute, so an enabled gate implies the single
-    # selectable entry. A contract test fails loudly if a second shock model is
-    # ever registered and that inference stops holding.
+    # Shock: an enabled gate plus the spec's ``shock_model`` (``mappings`` or
+    # ``flury2025``) names the selected entry.
     if getattr(spec, "shock", False):
-        _add("shock", "mappings", list_shock_models)
+        _add("shock", getattr(spec, "shock_model", "mappings"), list_shock_models)
 
     # IGM: applied by default, so most fits genuinely ran Inoue+2014 (or the
     # chosen alternative) and have never cited it.
@@ -2635,7 +2640,7 @@ def describe(name: str, *, group: str | None = None) -> _DescribeRecord | _Descr
     _DescribeRecord or _DescribeResults
         If a single match is found, returns a record; if multiple matches are
         found (or ``group`` is ``None`` and multiple exist), returns a collection
-        that prints each block labelled with its group.
+        that prints each block labeled with its group.
 
     Raises
     ------

@@ -104,7 +104,7 @@ def test_search_concept_aliases_reach_the_right_menu():
 
 def test_describe_discloses_ambiguous_names():
     """A name registered in more than one menu/category (skirtor = disc+torus,
-    simple = torus+xray, cue = nlr+nebular) must return all matches, each labelled.
+    simple = torus+xray, cue = nlr+nebular) must return all matches, each labeled.
     """
     for name in ("skirtor", "simple", "cue"):
         recs = tengri.describe(name)

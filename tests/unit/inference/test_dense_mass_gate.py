@@ -115,7 +115,8 @@ def test_no_dense_capable_seam_re_spells_the_cap():
         root / "backends" / "mcmc" / "hmc.py",
         root / "backends" / "mcmc" / "dynamic_hmc.py",
         root / "catalog_fitter.py",
-        root / "fitter.py",
+        # fitter.py lost its one dense-mass decision with Fitter.fit_batch (#3641); it only
+        # forwards a dense_mass_matrix kwarg now, so it is not a seam that resolves the cap.
     ]
     respelled = re.compile(r"use_dense\s*=.*n_dim\s*<=\s*30")
     for path in seams:

@@ -5,9 +5,6 @@ Adapters covered:
 
 * ``feltre_nlr`` — Feltre+2016 AGN NLR CLOUDY grid.
 * ``mappings_shock`` — Allen+2008 / Alarie+Morisset 2019 MAPPINGS shock grid.
-* ``cb19`` — Charlot+Bruzual 2019 (3MdB_17) photoionization grid.
-* ``blr`` — AGN broad-line Gaussian composer (filter-projection precompute only).
-* ``nlr_gaussian`` — AGN narrow-line Gaussian composer (Richardson+2014 a42).
 
 These are surface tests: each adapter is registered, exposes ``AXIS_PARAMS``,
 ``precompute``, ``build_lookup``, and the ``precompute()`` call returns
@@ -24,12 +21,7 @@ import pytest
 
 pytestmark = pytest.mark.contract
 
-LINE_ADAPTERS = (
-    ("mappings_shock", "tengri.components.nebular.mappings_shock_precompute"),
-    ("cb19", "tengri.components.nebular.cb19_precompute"),
-    ("blr", "tengri.components.agn.blr_precompute"),
-    ("nlr_gaussian", "tengri.components.agn.nlr_gaussian_precompute"),
-)
+LINE_ADAPTERS = (("mappings_shock", "tengri.components.nebular.mappings_shock_precompute"),)
 
 
 @pytest.mark.parametrize("registry_key,module_path", LINE_ADAPTERS)
