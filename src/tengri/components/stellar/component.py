@@ -2734,7 +2734,8 @@ class _CompositePopulation(NamedTuple):
 
 # Free-z table fields, shaped (n_z, n_met, n_alpha, n_age, ...): the alpha axis is at 2.
 #: Log the spectrum table's size at build above this many megabytes.
-_SPECTRUM_TABLE_LOG_MB = 300.0
+#: The accepted MILES case builds a 334 MB table and must not warn (owner R32, 2026-12-19).
+_SPECTRUM_TABLE_LOG_MB = 400.0
 
 
 def _alpha_fe_at_ages(params, ssp, *, evolving: bool, t_universe_gyr):
