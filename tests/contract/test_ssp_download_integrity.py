@@ -91,9 +91,11 @@ def test_short_read_is_refused_and_leaves_nothing(tmp_path, monkeypatch):
 
 
 def test_size_other_than_pinned_is_refused_and_leaves_nothing(tmp_path, monkeypatch):
-    _serve(monkeypatch, BODY, length=len(BODY))
+    """Both pinned, as for every real grid: a file one byte short fails size before hash."""
+    short = BODY[:-1]
+    _serve(monkeypatch, short, length=len(short))
     with pytest.raises(RuntimeError, match="Size mismatch"):
-        _fetch(tmp_path, nbytes=len(BODY) + 1)
+        _fetch(tmp_path, sha256=hashlib.sha256(BODY).hexdigest(), nbytes=len(BODY))
     assert list(tmp_path.iterdir()) == []
 
 
@@ -112,7 +114,7 @@ def test_pinned_bytes_are_accepted(tmp_path, monkeypatch):
 
 
 def test_unknown_length_is_not_zero(tmp_path, monkeypatch):
-    """No Content-Length anywhere: the transfer completes and the digest still gates it."""
+    """No Content-Length anywhere and nothing pinned: a length of 0 would refuse the body."""
     _serve(monkeypatch, BODY, length=None, head_fails=True)
-    path = _fetch(tmp_path, sha256=hashlib.sha256(BODY).hexdigest(), nbytes=len(BODY))
+    path = _fetch(tmp_path)
     assert path.read_bytes() == BODY

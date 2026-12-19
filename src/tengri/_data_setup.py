@@ -983,6 +983,12 @@ def _fetch_file(
     try:
         with atomic_path(filepath) as tmp:
             _download_file(url, Path(tmp), progress=progress)
+            received = Path(tmp).stat().st_size
+            if nbytes is not None and received != nbytes:
+                raise RuntimeError(
+                    f"Size mismatch for {url}: expected {nbytes} bytes, received {received}. "
+                    f"The download was discarded; retry, or check the host's SHA256SUMS."
+                )
             if sha256 is not None:
                 # A wrong or truncated grid would load and predict without error, so the
                 # hash gates the rename: a mismatch leaves nothing behind.
@@ -992,12 +998,6 @@ def _fetch_file(
                         f"SHA-256 mismatch for {url}: expected {sha256}, got {actual}. "
                         f"The download was discarded; retry, or check the host's SHA256SUMS."
                     )
-            received = Path(tmp).stat().st_size
-            if nbytes is not None and received != nbytes:
-                raise RuntimeError(
-                    f"Size mismatch for {url}: expected {nbytes} bytes, received {received}. "
-                    f"The download was discarded; retry, or check the host's SHA256SUMS."
-                )
     except (urllib.error.HTTPError, urllib.error.URLError) as e:
         raise RuntimeError(f"Failed to download {url}: {e}") from e
 
@@ -1203,8 +1203,9 @@ def _download_file(url: str, dest: Path, chunk_size: int = 8192, progress: bool 
         with urllib.request.urlopen(head_request, timeout=10) as response:  # nosec B310
             length = response.headers.get("Content-Length")
             total_size = int(length) if length is not None else None
-    except Exception:
-        # The size is unknown, not zero: the length check below is then skipped.
+    except (OSError, ValueError, TypeError):
+        # A failed HEAD (OSError, URLError and HTTPError included) or a malformed length: the
+        # size is unknown, not zero, and the short-read check uses the GET's length if any.
         total_size = None
 
     # Download with progress

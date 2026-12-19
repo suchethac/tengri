@@ -255,7 +255,8 @@ def test_hosted_download_with_wrong_bytes_is_refused_and_leaves_nothing(tmp_path
         return WrongBytes()
 
     monkeypatch.setattr("urllib.request.urlopen", mock_urlopen)
-    with pytest.raises(RuntimeError, match="SHA-256 mismatch"):
+    # The fake body is 12 bytes, so the pinned size refuses it before the digest is computed.
+    with pytest.raises(RuntimeError, match="Size mismatch"):
         download_ssp(DEFAULT_SSP, dest=tmp_path, force=True, progress=False)
     # The downloader sends a HEAD (a Request) and then the GET; the GET names the hosted URL.
     assert seen[-1] == _KNOWN_SSPS[DEFAULT_SSP].base_url + DEFAULT_FILENAME
