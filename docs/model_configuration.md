@@ -96,13 +96,13 @@ To activate an optional group, provide its dict with a `'type'`:
 
 ```python
 # IGM is OFF (not provided)
-model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={...}, redshift=Fixed(0.1))
+model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={'type': 'dpl'}, redshift=Fixed(0.1))
 
 # IGM is ON (type given)
-model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={...}, igm={'type': 'inoue'}, redshift=Fixed(0.1))
+model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={'type': 'dpl'}, igm={'type': 'inoue'}, redshift=Fixed(0.1))
 
 # Explicit OFF (same as omitting it)
-model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={...}, igm={'type': 'none'}, redshift=Fixed(0.1))
+model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={'type': 'dpl'}, igm={'type': 'none'}, redshift=Fixed(0.1))
 ```
 
 An optional group with no `'type'` but with other keys raises `ParameterError` with the required syntax.
@@ -188,11 +188,11 @@ To vary [alpha/Fe], pass an alpha-enhanced 4-D grid (a name containing `_afe`, l
 `redshift` is the worked example of the opposite outcome: a parameter **with** a declared default free prior. It declares `free_prior=Uniform(0.0, 20.0)`, an interval chosen to span and exceed every shipped recipe's redshift prior (photoz `Uniform(0.01, 6.0)`, high_z `Uniform(3.5, 10.0)`, stochastic/JWST `Uniform(0.01, 12.0)`), so `redshift=FREE` frees it over that range rather than raising:
 
 ```python
-model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={...}, redshift=FREE)
+model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={'type': 'dpl'}, redshift=FREE)
 # Builds. model.spec.get_distribution('redshift') == Uniform(0.0, 20.0)
 
 # Narrow it with an explicit prior for a survey-specific photo-z fit
-model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={...}, redshift=Uniform(0.01, 6.0))
+model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={'type': 'dpl'}, redshift=Uniform(0.01, 6.0))
 ```
 
 An emission-line fit with a free redshift is a local optimization. Aliased redshifts, where a line is matched to a different transition at another redshift, are real minima, and the optimizer settles in whichever basin it starts from. Do not rely on a free-redshift line fit to find the right solution unaided. Either fix the redshift when it is known, or seed the fit near the true value: pass `init_from=` a `Posterior` whose redshift sits at a photometric or catalog estimate, for example a photometric-only fit, so the emission-line fit starts in the correct basin.
@@ -469,7 +469,7 @@ neb={'type': 'cloudy', 'grid': {'logz': [-2, -1, 0], 'logU': [-3, -2, -1]}}
 
 ```python
 model = SEDModel.build(
-    ssp_data=ssp, observation=obs, sfh={...}, redshift=Fixed(0.1),
+    ssp_data=ssp, observation=obs, sfh={'type': 'dpl'}, redshift=Fixed(0.1),
     neb={'type': 'gutkin16', 'mup': 300, 'logU': Uniform(-4.0, -1.0), 'other_params': Fixed(DEFAULT)},
 )
 ```
