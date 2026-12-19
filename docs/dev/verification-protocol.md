@@ -129,6 +129,12 @@ Test paths are checked by `tools/check_verification_protocol_paths.py` — see
 | Schreiber 2018 IR library | Schreiber et al. 2018 | AGNfitter-rX grid | `tests/crossval/test_schreiber2018_vs_agnfitter.py` | NOT RUN — `importorskip` |
 | MAGPHYS-family IR templates | da Cunha et al. 2008 | none | test file removed in #1955 (was a stub: magphys_dc08 never implemented) | NOT RUN — model not implemented |
 
+### Molecular gas
+
+| Component | Primary Reference | Upstream Code | Test File | Status |
+|---|---|---|---|---|
+| `h2_powerlaw` rotational lines, LTE | Togi & Smith 2016 (arXiv:1607.08036) | none — tengri's own kernel | `tests/crossval/test_h2_togi_smith2016.py` | CROSSVAL (3 tests — one galaxy, slope and warm mass) |
+
 ### Nebular and shocks
 
 | Component | Primary Reference | Upstream Code | Test File | Status |

@@ -24,8 +24,8 @@ Silva04 ``silva04_wind_torus_grid.h5``    ``silva04_torus_grid.h5``
 CB19    ``cb19_grid.h5``                  ``cb19_templates.h5``
 ======= ================================= ==========================
 
-``cb19_templates.h5`` is confirmed by ``cb19_precompute.precompute``'s own
-docstring, which documents ``filepath`` as defaulting to it.
+``cb19_templates.h5`` is confirmed by ``load_cb19_grid``'s own docstring,
+which documents ``filepath`` as defaulting to it.
 
 The Silva04 test then failed, with ``silva04_phot() missing 1 required
 positional argument: 'agn_torus_frac'``. That is not a defect in the adapter:
@@ -88,7 +88,7 @@ from __future__ import annotations
 import importlib
 import inspect
 import pkgutil
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import jax
 import jax.numpy as jnp
@@ -96,7 +96,6 @@ import numpy as np
 import pytest
 
 from tengri.utils.filter_convention import FilterConvention
-from tests._data_skip import requires_cb19
 
 pytestmark = pytest.mark.contract
 
@@ -294,145 +293,6 @@ def test_axis_collapse_matches_full_lookup(
     )
 
 
-@requires_cb19
-def test_cb19_collapse_axis0(filter_set_radio, usable_cb19_grid_path):
-    """CB19's 6-axis grid collapses on log_OH_total.
-
-    CB19 now has 6 axes (log_OH, log_age, log_U, log_nH, log_CO, dNO).
-    HbFrac is a discrete load-time choice, not an interpolation axis.
-    Pinning log_OH_total to a fixed value leaves 5 free axes.
-
-    Kept out of the table because it takes ``filepath``, not ``grid_path``, and
-    declares no ``model``.
-    """
-    from tengri.components.nebular import cb19_precompute as adapter
-
-    waves, trans = filter_set_radio
-    full = adapter.precompute(
-        waves,
-        trans,
-        0.5,
-        parameters=None,
-        filepath=str(usable_cb19_grid_path),
-        convention=FilterConvention.BESSELL,
-    )
-    assert len(full["axes"]) == 6, f"CB19 should have 6 axes, got {len(full['axes'])}"
-
-    # Verify grid shape consistency: grid_axes matches axes
-    assert full["grid_axes"] == full["axes"], "grid_axes should match axes before collapse"
-
-    # Get full lookup and verify it returns non-zero values
-    full_lookup_dict = adapter.build_lookup(full)
-    full_lookup = full_lookup_dict["predict_lines"]
-    axes = [np.asarray(a) for a in full["axes"]]
-    assert len(axes) == 6, f"Expected 6 axes, got {len(axes)}"
-    midpoints = [float(a[len(a) // 2]) for a in axes]
-
-    # Collapse by fixing the first axis (log_OH_total)
-    coll = adapter.precompute(
-        waves,
-        trans,
-        0.5,
-        parameters=_mock_params({adapter.AXIS_PARAMS[0]: midpoints[0]}),
-        filepath=str(usable_cb19_grid_path),
-        convention=FilterConvention.BESSELL,
-    )
-    coll_lookup_dict = adapter.build_lookup(coll)
-    coll_lookup = coll_lookup_dict["predict_lines"]
-    assert len(coll["axes"]) == 5, (
-        f"expected 5 axes after collapsing axis 0, got {len(coll['axes'])}"
-    )
-
-    # Verify the collapsed lookup returns the same values at the fixed point
-    scale = jnp.float64(1.0)
-    full_result = _call_lookup(full_lookup, scale, midpoints)
-    coll_result = _call_lookup(coll_lookup, scale, midpoints[1:])
-
-    assert np.any(full_result != 0.0), "CB19 full lookup is all zeros; comparison would be vacuous"
-    # Wavelengths are bit-exact (first row). Line luminosities (second row) differ
-    # by JIT recompilation:
-    # Collapsed and full lookup functions JAX-compile separately, producing
-    # slightly different floating-point roundoff due to different operation
-    # sequences. Measured max relative error ~1.14e-08.
-    np.testing.assert_allclose(coll_result, full_result, rtol=1.14e-07, atol=0.0)
-
-
-@requires_cb19
-def test_cb19_hbfrac_parameter(filter_set_radio, tmp_path):
-    """CB19 precompute accepts hbfrac and selects a slice from the loaded grid.
-
-    Since #2213, ``load_cb19_grid`` no longer accepts an ``hbfrac`` kwarg: it
-    always loads both HbFrac nodes, and this adapter -- which still treats
-    HbFrac as a discrete, load-time-style choice rather than an interpolation
-    axis -- selects the nearest node itself, from ``grid.hbfrac_grid``, right
-    after loading. Verify (1) the loader is called with no ``hbfrac`` kwarg and
-    (2) ``hbfrac=0.0`` vs ``hbfrac=1.0`` select genuinely different slices.
-
-    Deliberately writes its own synthetic grid rather than taking
-    ``usable_cb19_grid_path``: that fixture prefers the packaged file whenever
-    it is not *globally* degenerate, and the packaged ``data/cb19_templates.h5``
-    is exactly that case -- non-degenerate overall (log_OH/log_age/log_U carry
-    real variation) but, measured directly, bit-identical between its two
-    HbFrac nodes (as are its log_nH/log_CO/dNO axes; #2198 tracks the pending
-    3MdB erratum). A value-difference assertion against that file would be
-    false on correctly-wired code, exactly the routing-fix trap this test
-    exists to avoid: a monkeypatch-only check that never compares values would
-    pass unchanged whether or not the selected slice is the requested one.
-    """
-    from tengri.components.nebular import cb19_precompute as adapter
-    from tests._cb19_grid import write_synthetic_cb19_grid
-
-    grid_path = write_synthetic_cb19_grid(tmp_path / "cb19_templates.h5")
-    waves, trans = filter_set_radio
-
-    # Monkeypatch load_cb19_grid to record how it is called.
-    with patch(
-        "tengri.components.nebular.cb19_precompute.load_cb19_grid", wraps=adapter.load_cb19_grid
-    ) as mock_loader:
-        result_hb0 = adapter.precompute(
-            waves,
-            trans,
-            0.5,
-            parameters=None,
-            filepath=str(grid_path),
-            hbfrac=0.0,
-            convention=FilterConvention.BESSELL,
-        )
-
-        # The loader itself no longer takes hbfrac -- it always loads both nodes.
-        mock_loader.assert_called()
-        call_kwargs = mock_loader.call_args.kwargs
-        assert "hbfrac" not in call_kwargs, (
-            "load_cb19_grid should no longer receive an hbfrac kwarg (#2213); "
-            "the adapter collapses the retained axis itself"
-        )
-
-    result_hb1 = adapter.precompute(
-        waves,
-        trans,
-        0.5,
-        parameters=None,
-        filepath=str(grid_path),
-        hbfrac=1.0,
-        convention=FilterConvention.BESSELL,
-    )
-
-    # Verify the results are valid
-    assert "log_line_ratios" in result_hb0, "Precompute should return log_line_ratios"
-    assert len(result_hb0["axes"]) == 6, "CB19 should have 6 axes after fix"
-
-    # The two requested slices must be genuinely different values, not just a
-    # different code path that happens to compute the same numbers.
-    diff = np.abs(
-        np.asarray(result_hb0["log_line_ratios"]) - np.asarray(result_hb1["log_line_ratios"])
-    )
-    assert np.max(diff) > 0.0, (
-        "hbfrac=0.0 and hbfrac=1.0 selected bit-identical slices from a grid "
-        "that carries genuine HbFrac variation -- the nearest-node selection "
-        "did not route correctly"
-    )
-
-
 # ── Which adapters this file actually covers ──────────────────────
 
 #: Adapters that declare a collapsible axis and have no test here. An entry is
@@ -447,7 +307,6 @@ _UNCOVERED: dict[str, str] = {
     # at a node) no longer applies. Their Fixed-axis lookups are checked against the
     # runtime itself, off-node on every free axis, in the test named below.
     "cloudy_precompute": "3 axes; needs the untracked CLOUDY MIST grid",
-    "mappings_photo_precompute": "4 axes; no collapse test written",
     "mappings_shock_precompute": "3 axes; no collapse test written",
     "dust_emission_precompute": "8 models with axes; no collapse test written",
 }
@@ -486,7 +345,7 @@ def test_every_adapter_with_axes_is_listed():
     test. A new adapter must now land in ``_CASES`` or ``_UNCOVERED``.
     """
     live = _adapters_declaring_axes()
-    covered = {module for _id, _pkg, module, *_rest in _CASES} | {"cb19_precompute"}
+    covered = {module for _id, _pkg, module, *_rest in _CASES}
 
     missing = live - covered - set(_UNCOVERED)
     assert not missing, (

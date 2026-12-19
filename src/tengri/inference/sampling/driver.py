@@ -126,7 +126,7 @@ class Sampler:
         (a pilot, then the final run) the layers make.
     engine : str or None
         The chain family the vmapped catalog engine runs for this sampler when it is a preset of
-        another (``nuts_fast`` is ``nuts`` with a dense metric); ``None`` is the sampler itself.
+        another (``nuts`` is ``nuts`` with a dense metric); ``None`` is the sampler itself.
     dense_default : bool
         True when the sampler's preset asks for a dense metric unless the caller says otherwise.
     not_vmappable : str or None
