@@ -151,6 +151,8 @@ The `Shock` backend adds emission lines from radiative shocks using the MAPPINGS
 
 The 3MdBs grid spans $v_s \in [100, 1000]$ km s$^{-1}$, eight magnetic field strengths, five abundance patterns, and six pre-shock densities (Allen et al. 2008; Alarie and Morisset 2019). Shock velocity is interpolated continuously (differentiable); discrete parameters are snapped to the nearest grid point. Under `norm='frac'` the absolute scale is set by the shock's share of the total H$\beta$, $f = L_{\rm H\beta}^{\rm shock}/(L_{\rm H\beta}^{\rm shock} + \epsilon_{\rm H\beta} Q_H)$, where $Q_H$ is the ionizing photon rate of the stellar population and $\epsilon_{\rm H\beta} = 4.778\times10^{-13}$ erg is the case-B H$\beta$ energy per ionizing photon at $T = 10^4$ K and $n_e = 100$ cm$^{-3}$ (Storey and Hummer 1995). This photoionized H$\beta$ assumes no Lyman-continuum escape: with `neb_fesc` above zero the backend's own H$\beta$ is lower, and $f$ remains a share of the escape-free value. All other line luminosities follow from the MAPPINGS V ratios.
 
+`shock={'type': 'flury2025'}` selects the MAPPINGS V v5.2.1 shock and precursor grid of Flury et al. (2025) instead. It spans eight gas metallicities $Z/Z_\odot \in [0.05, 2]$ (`shock_logZ_gas` $= \log_{10}(Z/Z_\odot) \in [-1.30, 0.30]$), nine shock velocities $v_s \in [50, 1000]$ km s$^{-1}$, six pre-shock densities $\log_{10}(n/\mathrm{cm}^{-3}) \in [0, 5]$ and four magnetic fields $B \in \{10^{-4}, 0.1, 1, 10\}$ $\mu$G, with 218 emission lines for each of the shock, precursor and combined components. The grid is complete, so every parameter is interpolated continuously and differentiably, and a `Fixed` value outside an axis is refused at build time. `shock_b_over_sqrt_n` is the absolute field $B$ in $\mu$G for both libraries. The Flury grid has a metallicity axis in place of abundance sets, so `abundance` is refused with `type='flury2025'`, and `shock_logZ_gas` is read only by this library. The normalization (`norm`), the `component` choice and the dust screen work as for the 3MdBs grid.
+
 Shock emission is attenuated by whichever of the two-component dust screens the `dust_attenuation` group's `shock_screen` selector names, mirroring the equivalent choice for the nebular continuum and line catalog (`nebular_screen`). The selector accepts three values:
 
 - `"diffuse"` (**default**): the diffuse-ISM screen only,
@@ -167,9 +169,10 @@ Table {ref}`1 <tab-shock-params>` lists the registered parameters.
 | Parameter | Default | Range | Description |
 |:---|:---|:---|:---|
 | `shock_frac` | 0.0 | $[0, 1)$ | Shock share of the total H$\beta$ (photoionized part: case-B H$\beta$ of the stellar ionizing photons) |
-| `shock_velocity` | 300 km s$^{-1}$ | \[100, 1000\] km s$^{-1}$ | Shock velocity |
-| `shock_log_density` | 0.0 | $[-2, 3]$ | $\log_{10}(n/\mathrm{cm}^{-3})$ |
-| `shock_b_over_sqrt_n` | 1.0 | grid values | $B/\sqrt{n}$ ($\mu$G cm$^{3/2}$) |
+| `shock_velocity` | 300 km s$^{-1}$ | \[50, 1000\] km s$^{-1}$ (\[100, 1000\] for `mappings`) | Shock velocity |
+| `shock_log_density` | 0.0 | $[-2, 3]$ ($[0, 5]$ for `flury2025`) | $\log_{10}(n/\mathrm{cm}^{-3})$ |
+| `shock_b_over_sqrt_n` | 1.0 | grid values | Magnetic field $B$ ($\mu$G) |
+| `shock_logZ_gas` | 0.0 | $[-1.30, 0.30]$ | $\log_{10}(Z/Z_\odot)$; `flury2025` only |
 | `shock_abundance` | `solar` | 5 choices | Pre-shock abundance pattern |
 | `shock_component` | `combined` | 3 choices | `shock`, `precursor`, or `combined` |
 
@@ -245,6 +248,8 @@ Baldwin, J. A., M. M. Phillips, and R. Terlevich. 1981. "Classification paramete
 Byler, Nell, Julianne J. Dalcanton, Charlie Conroy, and Benjamin D. Johnson. 2017. "Nebular Continuum and Line Emission in Stellar Population Synthesis Models." 840 (1): 44. <https://doi.org/10.3847/1538-4357/aa6c66>.
 
 Feltre, A., S. Charlot, and J. Gutkin. 2016. "Nuclear activity versus star formation: emission-line diagnostics at ultraviolet and optical wavelengths." 456 (3): 3354--74. <https://doi.org/10.1093/mnras/stv2794>.
+
+Flury, Sophia R., Karla Z. Arellano-Córdova, Edward C. Moran, and Alaina Einsig. 2025. "New ionization models and the shocking nitrogen excess at $z > 5$." *Monthly Notices of the Royal Astronomical Society* 543 (4): 3367--81. <https://doi.org/10.1093/mnras/staf1615>. Grids repackaged from Zenodo record 24088993 (CC-BY-4.0).
 
 Flury, Sophia R. et al. 2024. "MAPPINGS V photoionization grids for stellar and AGN-ionized nebular emission."
 

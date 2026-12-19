@@ -5998,6 +5998,7 @@ class SEDModel(_ModelRuntime):
         # Composable-shock config (#851): normalization mode + categorical
         # MAPPINGS knobs, threaded to the ShockNebular component config.
         self._shock_norm = getattr(spec, "shock_norm", "frac")
+        self._shock_model = getattr(spec, "shock_model", "mappings")
         self._shock_abundance = getattr(spec, "shock_abundance", "solar")
         self._shock_component = getattr(spec, "shock_component", "combined")
 
@@ -6047,14 +6048,26 @@ class SEDModel(_ModelRuntime):
 
         from tengri.components.nebular.shock import population_envelope
 
-        envelope = population_envelope(self._shock_abundance, self._shock_component)
+        envelope = population_envelope(
+            self._shock_abundance, self._shock_component, shock_model=self._shock_model
+        )
         if envelope is None:
             return  # abundance="allen2008": the hardcoded table has no sparsity to guard
         dens_lo, dens_hi, b_lo, b_hi = envelope
 
-        where = (
-            f"shock_abundance={self._shock_abundance!r}, shock_component={self._shock_component!r}"
-        )
+        if self._shock_model == "flury2025":
+            lib = "Flury+2025"
+            dead = "a spectrum clipped onto the grid edge"
+            where = f"shock_model='flury2025', shock_component={self._shock_component!r}"
+            alt = "narrow it to the grid"
+        else:
+            lib = "MAPPINGS V"
+            dead = "an exactly-zero shock spectrum (#2065)"
+            where = (
+                f"shock_abundance={self._shock_abundance!r}, "
+                f"shock_component={self._shock_component!r}"
+            )
+            alt = "pick a different shock_abundance"
         distributions = getattr(spec, "_distributions", {})
         for name, (lo, hi) in (
             ("shock_log_density", (dens_lo, dens_hi)),
@@ -6078,10 +6091,10 @@ class SEDModel(_ModelRuntime):
                 if not (lo <= val <= hi):
                     raise ParameterError(
                         f"{name}={val:.4g} lands outside the populated "
-                        f"MAPPINGS V range [{lo:.4g}, {hi:.4g}] for {where}: "
-                        "this build predicts an exactly-zero shock spectrum "
-                        "with no error (#2065). Set it within the populated "
-                        "range, or pick a different shock_abundance."
+                        f"{lib} range [{lo:.4g}, {hi:.4g}] for {where}: "
+                        f"this build predicts {dead} "
+                        f"with no error. Set it within the populated "
+                        f"range, or {alt}."
                     )
                 continue
 
@@ -6096,11 +6109,10 @@ class SEDModel(_ModelRuntime):
                 if not (p_lo <= lo <= p_hi):
                     raise ParameterError(
                         f"{name}'s free prior [{p_lo:.4g}, {p_hi:.4g}] does "
-                        f"not contain the single populated MAPPINGS V value "
-                        f"({lo:.4g}) for {where}: every draw predicts an "
-                        "exactly-zero shock spectrum (#2065). Include that "
-                        "value in the prior, or pick a different "
-                        "shock_abundance."
+                        f"not contain the single populated {lib} value "
+                        f"({lo:.4g}) for {where}: every draw predicts "
+                        f"{dead}. Include that "
+                        f"value in the prior, or {alt}."
                     )
                 # Only one exact value in a continuous prior works: almost
                 # all of its mass is dead, but not raise-worthy (the point
@@ -6113,19 +6125,18 @@ class SEDModel(_ModelRuntime):
                 if overlap <= 0.0:
                     raise ParameterError(
                         f"{name}'s free prior [{p_lo:.4g}, {p_hi:.4g}] lies "
-                        f"entirely outside the populated MAPPINGS V range "
+                        f"entirely outside the populated {lib} range "
                         f"[{lo:.4g}, {hi:.4g}] for {where}: every draw predicts "
-                        "an exactly-zero shock spectrum (#2065). Narrow the "
-                        "prior to overlap the populated range, or pick a "
-                        "different shock_abundance."
+                        f"{dead}. Narrow the "
+                        f"prior to overlap the populated range, or {alt}."
                     )
                 dead_frac = 1.0 - overlap / width
             if dead_frac > 1e-9:
                 warn_measured(
                     f"{name}'s free prior [{p_lo:.4g}, {p_hi:.4g}] extends "
-                    f"{dead_frac:.0%} outside the populated MAPPINGS V range "
+                    f"{dead_frac:.0%} outside the populated {lib} range "
                     f"[{lo:.4g}, {hi:.4g}] for {where}. Draws in the dead "
-                    "region predict an exactly-zero shock spectrum (#2065); "
+                    f"region predict {dead}; "
                     "the fit is usable but the sampler wastes that fraction "
                     "of its prior mass.",
                     dead_fraction=dead_frac,
@@ -6526,14 +6537,14 @@ class SEDModel(_ModelRuntime):
         lazy path is precisely what raises ``UnexpectedTracerError`` later, far
         from this cause.
         """
-        # MAPPINGS shock emission grids (nebular/shock.py:_load_mappings_grids)
+        # Shock emission grids (nebular/shock.py:_shock_grid)
         if self._uses_shock:
             try:
-                from tengri.components.nebular.shock import _grids_for
+                from tengri.components.nebular.shock import _shock_grid
 
-                _grids_for(self._shock_abundance)
+                _shock_grid(self._shock_model, self._shock_abundance)
             except (OSError, ImportError) as exc:
-                _warn_grid_warm_failed("MAPPINGS shock emission", exc)
+                _warn_grid_warm_failed("shock emission", exc)
 
         # CAT3D-Wind AGN torus grids (agn/cat3d_wind.py:_load_cat3d_default)
         if self._agn_model == "cat3d_wind":
@@ -13673,6 +13684,7 @@ class SEDModel(_ModelRuntime):
             use_dla=bool(getattr(self, "_uses_dla", False)),
             use_shock=bool(getattr(self, "_uses_shock", False)),
             shock_norm=getattr(self, "_shock_norm", "frac"),
+            shock_model=getattr(self, "_shock_model", "mappings"),
             shock_abundance=getattr(self, "_shock_abundance", "solar"),
             shock_component=getattr(self, "_shock_component", "combined"),
         )
