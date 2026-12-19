@@ -98,8 +98,10 @@ def star_forming_photometry() -> dict:
     return dict(
         sfh=builders.sfh.dpl(all_params=FREE),
         dust_attenuation=builders.dust.two_component(
-            all_params=FREE,
+            tau_bc=FREE,
+            tau_diff=FREE,
             law="calzetti",
+            other_params=Fixed(DEFAULT),
         ),
         dust_emission=builders.dust.emission.dale2014(all_params=Fixed(DEFAULT)),
         met={"logzsol": FREE},
@@ -369,8 +371,10 @@ def agn_panchromatic() -> dict:
     return dict(
         sfh=builders.sfh.dpl(all_params=FREE),
         dust_attenuation=builders.dust.two_component(
-            all_params=FREE,
+            tau_bc=FREE,
+            tau_diff=FREE,
             law="calzetti",
+            other_params=Fixed(DEFAULT),
         ),
         # ``all_params=Fixed(DEFAULT)``: the Dale+2014 knobs are a
         # template-family choice, not something a wildcard should open by
@@ -475,8 +479,10 @@ def composable_agn() -> dict:
     return dict(
         sfh=builders.sfh.dpl(all_params=FREE),
         dust_attenuation=builders.dust.two_component(
-            all_params=FREE,
+            tau_bc=FREE,
+            tau_diff=FREE,
             law="calzetti",
+            other_params=Fixed(DEFAULT),
         ),
         # ``all_params=Fixed(DEFAULT)``: the Dale+2014 knobs are a
         # template-family choice, not something a wildcard should open by
@@ -565,8 +571,10 @@ def stochastic_sfh_jwst() -> dict:
     return dict(
         sfh={"type": ["dpl", "field"], "all_params": FREE},
         dust_attenuation=builders.dust.two_component(
-            all_params=FREE,
+            tau_bc=FREE,
+            tau_diff=FREE,
             law="calzetti",
+            other_params=Fixed(DEFAULT),
         ),
         dust_emission=builders.dust.emission.dale2014(all_params=Fixed(DEFAULT)),
         met={"logzsol": FREE},
@@ -691,6 +699,9 @@ def dust_demo() -> dict:
             tau_diff=0.3,
             other_params=Fixed(DEFAULT),
         ),
+        # Explicit: the wNE default grid bakes nebular emission in (BakedIn),
+        # so state the backend instead of relying on the silent default.
+        neb={"type": "ssp"},
         redshift=Fixed(0.1),
     )
 

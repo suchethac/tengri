@@ -2230,26 +2230,13 @@ jobs:
             python -X faulthandler -m pytest tests/${{ matrix.suite }} -q --ignore=tests/crossval -m 'not crossval and not population_fit and not vi and not weekly' -n 0 --durations=30
           fi
         timeout-minutes: ${{ matrix.timeout }}
-      # Marker-scoped, not tree-scoped: `slow` outside tests/inference and
-      # tests/integration ran in NO job. The default addopts deselect the
-      # marker, and the step above collects two trees by path, so a `slow`
-      # test anywhere else was green nowhere -- which is where Task 16 put 130
-      # measured AGN-liveness cases (the exhaustive owned-and-live and R22
-      # polar sweeps), including every (category, type) pair the PR-tier
-      # subset drops. Runs once, on the `inference` leg only, since the marker
-      # expression is the same whichever suite the matrix is on.
-      # `!cancelled()`, not `always()`: `always()` runs this step even when the
-      # job was cancelled, so a cancelled run still spends 30 minutes here and
-      # reports its own outcome. `!cancelled()` keeps the run-on-failure
-      # behavior that matters (the step above going red must not skip this
-      # tier) while letting a cancellation actually cancel.
-      # The slow contract sweep rides on the inference suite; since this PR
-      # splits inference into three matrix legs (part: 1/2/3), run it on leg 1
-      # only to avoid redundant execution. The condition keeps working if the
-      # split is ever removed.
-      - if: ${{ !cancelled() && matrix.suite == 'inference' && (matrix.part == null || matrix.part == 1) }}
-        run: python -X faulthandler -m pytest tests/contract -q -m 'slow and not crossval and not population_fit and not vi and not weekly' -n 0 --durations=30
-        timeout-minutes: 30
+      # The slow contract tests are NOT run here. They run in the
+      # `components-unit-regression-contract-physics` entry (paths include
+      # tests/contract, `-m slow`), except test_agn_wildcard_measured_liveness.py,
+      # which has its own `agn-wildcard-liveness` entry. A step here once ran the
+      # same tests a second time on inference leg 1 under a 30-minute limit and
+      # timed out on every scheduled run (2026-12-18: 62% at 30 min); it was a
+      # duplicate, so it was removed rather than given more time.
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: always() && steps.jax_cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         with:

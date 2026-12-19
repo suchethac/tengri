@@ -189,6 +189,9 @@ the forward model, and listed oldest first within each group.
 
 - MAPPINGS III: radiative shock and nebular models. Allen et al. (2008),
   [arXiv:0805.0204](https://arxiv.org/abs/0805.0204).
+- MAPPINGS V radiative shock and precursor grids with a gas-metallicity axis
+  (`shock={'type': 'flury2025'}`). Flury et al. (2025),
+  [arXiv:2412.06763](https://arxiv.org/abs/2412.06763).
 - [CLOUDY](https://gitlab.nublado.org/cloudy/cloudy): the photoionization
   code behind the nebular grids. Ferland et al. (2017),
   [arXiv:1705.10877](https://arxiv.org/abs/1705.10877).

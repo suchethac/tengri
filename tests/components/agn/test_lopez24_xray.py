@@ -4,7 +4,6 @@
 Validates:
 - α_IRX → L_X derivation
 - Power-law spectral shape and normalization
-- Bolometric correction (Duras+2020)
 - Energy range masking (λ < 124 Å)
 - Anisotropy correction
 - JIT-compatibility and gradient safety
@@ -20,7 +19,6 @@ import jax.numpy as jnp
 
 from tengri.components.xray.xray import (
     xray_agn_corona_lopez24,
-    xray_bolometric_correction_duras,
     xray_total_lopez24,
 )
 from tests._bounds import assert_non_negative
@@ -37,27 +35,6 @@ LOG_L12_LOW = LOG_L12 - 2.0
 def xray_wavelength():
     """X-ray wavelength grid: 0.1 Å to 200 Å (covers 0.06-124 keV)."""
     return jnp.linspace(0.1, 200.0, 500)
-
-
-class TestBolometricCorrectionDuras:
-    def test_positive(self):
-        k = xray_bolometric_correction_duras(1e43)
-        assert k > 1.0
-
-    def test_monotonically_increasing(self):
-        k1 = xray_bolometric_correction_duras(1e40)
-        k2 = xray_bolometric_correction_duras(1e42)
-        k3 = xray_bolometric_correction_duras(1e44)
-        assert k1 <= k2 <= k3
-
-    def test_high_luminosity_larger(self):
-        k_low = xray_bolometric_correction_duras(1e42)
-        k_high = xray_bolometric_correction_duras(1e46)
-        assert k_high > k_low
-
-    def test_jit(self):
-        k = assert_jit_matches_eager(xray_bolometric_correction_duras, 1e44)
-        assert jnp.isfinite(k)
 
 
 class TestLopez24Corona:

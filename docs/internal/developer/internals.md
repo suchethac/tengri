@@ -170,7 +170,7 @@ Three approaches are available:
 2. **`vi_linear`**: Same but faster per iteration for very large N.
 3. **`mcmc_raytrace`**: Flat vector with MAP initialization per galaxy for small N.
 
-Batch fitting: `fitter.fit_batch(galaxies)` — default method is `vi`.
+Many galaxies: `tengri.Catalog(...).fit(...)` (the one catalog engine, `CatalogFitter`); `Fitter.fit_batch` was removed (#3641).
 
 ## Convergence diagnostics
 

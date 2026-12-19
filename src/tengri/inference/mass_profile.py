@@ -2234,10 +2234,10 @@ def reinsert_profiled_mass(
 
     Shared body for :func:`finalize_profile_mass` (single-galaxy: passes
     ``fitter.data``/``fitter.noise``, the Fitter's own observation) and the
-    ``Fitter._fit_batch_vmap_map`` / ``_fit_batch_vmap_mcmc`` batch paths
-    (one call per galaxy, with *that* galaxy's own ``data``/``noise`` --
-    ``fitter.data`` is whichever galaxy the batch ``Fitter`` happens to have
-    been constructed with, not the one being finalized here, so the caller
+    ``CatalogFitter`` batch path (one call per galaxy, with *that* galaxy's
+    own ``data``/``noise`` -- ``fitter.data`` is whichever galaxy the batch
+    ``Fitter`` happens to have been constructed with, not the one being
+    finalized here, so the caller
     must supply the right observation explicitly rather than let this
     function default to ``fitter.data``/``fitter.noise``).
 
@@ -2365,8 +2365,7 @@ def finalize_profile_mass(fitter: Fitter, posterior: Posterior, *, key) -> Poste
     using this Fitter's own ``data``/``noise``/``presence``/line channel --
     the single-galaxy case, where "this fitter's observation" and "the
     observation the profiled objective was scored against" are the same
-    thing. The batch vmap paths (``Fitter._fit_batch_vmap_map`` /
-    ``_fit_batch_vmap_mcmc``) call :func:`reinsert_profiled_mass` directly,
+    thing. The batched ``CatalogFitter`` path calls :func:`reinsert_profiled_mass` directly,
     once per galaxy, with that galaxy's own observation instead.
 
     Parameters

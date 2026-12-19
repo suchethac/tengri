@@ -437,6 +437,36 @@ def test_radio_block_categories_are_kept_apart():
         assert f"'{row['category']}'" in row["use"], row["use"]
 
 
+# ── category is positional-or-keyword on the categorized block menus ────────
+
+
+def test_agn_blocks_category_positional_and_keyword_agree():
+    """``category`` is positional-or-keyword on both block menus: the two
+    spellings give the same table (torus for AGN, sf for radio)."""
+    assert [r["name"] for r in tengri.list_agn_blocks("torus")] == [
+        r["name"] for r in tengri.list_agn_blocks(category="torus")
+    ]
+    assert [r["name"] for r in tengri.list_radio_blocks("sf")] == [
+        r["name"] for r in tengri.list_radio_blocks(category="sf")
+    ]
+
+
+def test_list_agn_models_refuses_a_positional_category():
+    """``list_agn_models`` has no category axis: a positional argument raises
+    ``TypeError`` (the same exception class as the old arity error) naming
+    ``list_agn_blocks(category=...)`` and the valid categories read from the
+    same source ``list_agn_blocks`` uses (``AGN_BLOCKS``), not hard-coded."""
+    from tengri.components.agn.blocks._protocol import AGN_BLOCKS
+
+    accepted = sorted(AGN_BLOCKS)
+    with pytest.raises(TypeError) as excinfo:
+        tengri.list_agn_models("torus")
+    message = str(excinfo.value)
+    assert "list_agn_blocks(category=" in message, message
+    assert "torus" in message, message
+    assert all(cat in message for cat in accepted), message
+
+
 # ── the invariant itself: every axis, not just the ones already fixed ───────
 
 

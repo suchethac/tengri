@@ -386,16 +386,8 @@ def refuse_if_broken(method: str, *, allow_unvalidated: bool = False) -> None:
     forget. This is the name-keyed form so the lookup is not the caller's job.
 
     Unknown names return silently: name validation belongs to
-    ``resolve_method``, and a hierarchical method can legitimately have no
-    registry entry, ``evi_nifty`` is dispatched by
-    :func:`~tengri.inference.hierarchical.PopulationFitter` but registered
-    nowhere. Raising here would turn a missing registration into a broken
-    user call.
-
-    (This paragraph long cited ``vi_nonlinear`` as the unregistered example.
-    It is registered (a ``tier="primary"`` alias of ``vi``) so the
-    justification named a case that never reaches this branch; ``evi_nifty``
-    is the one that does.)
+    ``resolve_method``. Raising here would turn a missing registration into a
+    broken user call.
 
     Parameters
     ----------

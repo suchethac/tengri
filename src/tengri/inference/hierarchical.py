@@ -640,7 +640,6 @@ class PopulationFitter:
           ``tengri.inference._backend_registry.DEFAULT_METHOD`` that every
           other fit surface unified on (#1289). The message left out the single
           most correct answer.
-        * It omitted ``"evi_nifty"``, which the branch directly above accepts.
         * It advertised ``native_vi_linear`` and ``native_vi_nonlinear``, both
           ``tier="broken"``, and ``refuse_if_broken`` three lines earlier had
           already refused them. The message recommended what its own caller
@@ -679,9 +678,7 @@ class PopulationFitter:
         from tengri.inference._backend_registry import lookup_backend
 
         default = inspect.signature(cls.run).parameters["method"].default
-        reachable = set(method_map) | set(flat_method_map()) | {"evi_nifty"}
-        # A name absent from the registry (evi_nifty) is dispatched anyway, so
-        # keep it, the same fail-open that refuse_if_broken applies.
+        reachable = set(method_map) | set(flat_method_map())
         supported = sorted(
             m for m in reachable if (entry := lookup_backend(m)) is None or entry.tier != "broken"
         )
@@ -708,7 +705,6 @@ class PopulationFitter:
             - ``"vi_nonlinear"``: geoVI; same runner as fast.
             - ``"vi_linear_fast"``: MGVI via NIFTy ``optimize_kl``.
             - ``"vi_linear"``: MGVI; same runner as fast.
-            - ``"evi_nifty"``: expansion-point VI.
 
             **Pure-JAX (lax.while_loop, no NIFTy), tier="broken"**
 
@@ -839,8 +835,6 @@ class PopulationFitter:
         from tengri.inference._backend_registry import refuse_if_broken
 
         refuse_if_broken(method, allow_unvalidated=allow_unvalidated)
-        if method not in flat_method_map():
-            self._refuse_flat_only_channels(method)
 
         # 6 canonical VI methods for PopulationFitter (no CFM in this table):
         #   vi_nonlinear / vi_nonlinear_fast → _run_geovi (standard NIFTy optimize_kl)
@@ -849,7 +843,7 @@ class PopulationFitter:
         #   native_vi_nonlinear              → _run_native_vi_nonlinear (pure-JAX geoVI)
         # vi_nonlinear_fast / vi_linear_fast use the same runner as their non-fast counterparts
         # because CFM is a different model (different parameter space) and must not be used as
-        # a speed variant.  _run_geovi_cfm stays as a private method callable via "evi_nifty".
+        # a speed variant.  _run_geovi_cfm stays; its "evi_nifty" branch is unreachable (#4058).
         _method_map = {
             "vi": ("geovi", None),
             "vi_nonlinear": ("geovi", None),
@@ -861,7 +855,15 @@ class PopulationFitter:
             "mcmc_raytrace": ("raytrace", None),
         }
 
+        # Kwargs first: an unknown name is the caller's error and must be reported as
+        # such, before anything reads instance state (#3702).
+        if method in _method_map:
+            self._refuse_unknown_kwargs(method, _method_map[method][0], kwargs)
+        if method not in flat_method_map():
+            self._refuse_flat_only_channels(method)
+
         if method not in _method_map:
+            # Unreachable since 60418bd7f (2026-04-10): resolve_method refuses the name (#4058).
             if method == "evi_nifty":
                 return self._run_geovi_cfm(key=key, sample_mode="evi", **kwargs)
             # Everything the flat seam can drive. The hierarchical posterior is
@@ -882,7 +884,6 @@ class PopulationFitter:
             raise ValueError(self._unknown_method_message(method, _method_map))
 
         cfm_method, sample_mode = _method_map[method]
-        self._refuse_unknown_kwargs(method, cfm_method, kwargs)
         if cfm_method == "geovi":
             extra = {"sample_mode": sample_mode} if sample_mode is not None else {}
             return self._run_geovi(key=key, **extra, **kwargs)

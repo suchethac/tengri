@@ -355,6 +355,7 @@ _DEFAULT_CONSTANT_DECLARATIONS = {
     "DEFAULT_NEB_LOGU": ("PARAMS", "neb_logU"),
     "DEFAULT_SHOCK_B_OVER_SQRT_N": ("SHOCK_PARAMS", "shock_b_over_sqrt_n"),
     "DEFAULT_SHOCK_LOG_DENSITY": ("SHOCK_PARAMS", "shock_log_density"),
+    "DEFAULT_SHOCK_LOGZ_GAS": ("SHOCK_PARAMS", "shock_logZ_gas"),
 }
 
 

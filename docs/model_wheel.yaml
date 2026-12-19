@@ -401,6 +401,10 @@ modules:
       src:
       - list_shock_models:mappings
       short: MAPPINGS shocks
+    - label: Flury+2025 MAPPINGS V shock + precursor
+      src:
+      - list_shock_models:flury2025
+      short: Flury+25 shocks
 - id: dust_attenuation
   label: Dust attenuation
   short: Attenuation

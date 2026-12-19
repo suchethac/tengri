@@ -47,8 +47,8 @@ What they would have done:
 And the wiring those six were named for does not exist: ``mappings`` is not a
 registered nebular type at all (#2070). ``neb={'type': 'mappings'}`` raises
 with the menu, and ``tengri``'s own listing advertises five backends without
-it, while ``mappings_photo.py`` and a four-axis ``mappings_photo_precompute.py``
-sit there complete and unreachable.
+it, while ``mappings_photo.py`` sits there complete and unreachable; its
+precompute adapter ``mappings_photo_precompute.py`` was removed (#2324).
 
 The SSP fixture is the tracked one now
 --------------------------------------
