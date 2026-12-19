@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import hashlib
 import re
-import sys
 import warnings
 from pathlib import Path
 
@@ -106,6 +105,8 @@ _X64_OFF_REFERENCE = (
     Path(__file__).resolve().parents[2] / "regression" / "precision" / "fixtures"
     / "cue_x64_off_reference.npz"
 )  # fmt: skip
+from tests._cpu import CUE_REFERENCE_CPU, cpu_model
+
 _X64_OFF_SPEC_PEAK_RTOL = 5e-5
 _X64_OFF_GRAD_PEAK_RTOL = 3.7e-3
 _X64_OFF_NLL_RTOL = 1.4e-4
@@ -117,7 +118,8 @@ _CI_JAX = re.search(r"^jax==(\S+)$", _CI_CONSTRAINTS.read_text(), re.MULTILINE).
 #: with #3253, and the digest it replaced was recorded on macOS at jax 0.11.1, so it never held
 #: in CI. An exact digest holds only at one platform and JAX version; the reference bounds above
 #: cover everywhere else. Checked only on Linux at the pinned version; a stale pin fails.
-_CI_LINUX_SPEC_JAX = "0.12.0"
+_CI_LINUX_SPEC_JAX = "0.12.1"
+#: Re-pinned 2026-12-13 on suchetha-fractal (Linux x86-64, jax 0.12.1), owner ruling: Linux only.
 #: Re-pinned 2026-11-15 (#3538) with the reference, both recorded by
 #: ``fixtures/make_cue_x64_off_reference.py`` on CI Linux at jax 0.12.0, main 0d6a253ed. Three
 #: runners on two CPU models (AMD EPYC 9V45 and 7763) printed this digest, and a 10-runner
@@ -126,7 +128,7 @@ _CI_LINUX_SPEC_JAX = "0.12.0"
 #: the previous pin: #3529 (exact velocity line profiles) by 1.68e-5 of peak on 67 of 1500
 #: pixels, and #3528 (monotone PCHIP read of the SSP tables) by 8.2e-5 of peak on every pixel.
 #: Previous digest 9fbf05710951089e9ccb0e862c6de925c04a5fa706d00d8ea76da274246e2289.
-_CI_LINUX_SPEC_SHA256 = "4c64dd19067508546752324c04e939dbc801ffd0d1b8bdc458356f6f0dc37671"
+_CI_LINUX_SPEC_SHA256 = "2aa9a60f5264733117107c1dbd2e21239189289e05824576a909ca0074a54fbe"
 
 
 def _build(ssp, *, neb: str = "cue"):
@@ -319,10 +321,10 @@ def test_x64_off_cue_matches_float32_reference():
     assert spec_rel <= _X64_OFF_SPEC_PEAK_RTOL, f"spectrum peak-relative {spec_rel:.3e}"
     assert grad_rel <= _X64_OFF_GRAD_PEAK_RTOL, f"gradient peak-relative {grad_rel:.3e}"
     assert nll_rel <= _X64_OFF_NLL_RTOL, f"NLL relative {nll_rel:.3e}"
-    if sys.platform != "linux" or jax.__version__ != _CI_JAX:
+    if cpu_model() != CUE_REFERENCE_CPU or jax.__version__ != _CI_JAX:
         return
-    # Exact check at the CI platform and JAX version only. A pin bump fails here (the digest
-    # below is for _CI_LINUX_SPEC_JAX), so a stale digest cannot pass silently.
+    # Exact check on the capturing CPU (#3632) at the CI JAX version only. A pin bump fails here
+    # (the digest below is for _CI_LINUX_SPEC_JAX), so a stale digest cannot pass silently.
     assert _CI_JAX == _CI_LINUX_SPEC_JAX, (
         f"CI pins jax {_CI_JAX} but the Linux spectrum digest was recorded at "
         f"{_CI_LINUX_SPEC_JAX}: re-record it from CI"

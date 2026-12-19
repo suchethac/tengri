@@ -1,0 +1,2 @@
+Fixed
+- **A CLOUDY grid with FSPS's mislabeled line axes is refused (#3368).** FSPS nebular tables before fsps#84 labeled the MIST, PARSEC and Padova emission-line tables up to 0.68 dex too metal-rich and 0.30 dex too old, so the `cloudy` backend returned every line at the wrong gas metallicity and age. `load_cloudy_grid` now raises when a grid's line and continuum axes differ, and `scripts/convert_fsps_cloudy_grid.py` stops on such tables; rebuild the grid from FSPS commit 4adeca33 or later.

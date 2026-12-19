@@ -140,15 +140,16 @@ def _build_grid_corona(
 ) -> PreintegratedGrid:
     gamma_grid = np.asarray(gamma_grid, dtype=np.float64)
     alpha_ox_grid = np.asarray(alpha_ox_grid, dtype=np.float64)
-    # Convert reference L_bol → L_2500_30deg via Hopkins+2007 BC_2500.
+    # Convert reference L_bol → L_2500_30deg via BC_2500 = 5.15 (Shen+2008 3000 Å, at 2500 Å).
     # The runtime parameter xray_delta_alpha_ox is a delta offset to the Just+2007
     # empirical prior at this L_2500. The grid axis is now indexed by delta
     # values (not absolute), so the grid lookup directly uses xray_delta_alpha_ox
     # as the axis coordinate. Internally, we compute the prior to apply.
     _NU_2500 = 1.199e15  # Hz
-    _BC_2500 = 5.15
+    _BC_2500 = 5.15  # Shen+2008 3000 A value, applied at 2500 A (approximation)
     L_2500_REF = _LBOL_REF / (_BC_2500 * _NU_2500)  # erg/s/Hz
-    alpha_ox_prior = -0.137 * np.log10(L_2500_REF) + 2.638  # Just+2007 at L_2500_REF
+    # Steffen+2006 relation (quoted by Just+2007, Eq. 2) at L_2500_REF.
+    alpha_ox_prior = -0.137 * np.log10(L_2500_REF) + 2.638
     # Interpret the grid axis as delta_alpha_ox (offset to the prior)
     delta_alpha_ox_axis = alpha_ox_grid - alpha_ox_prior
     templates = np.empty((gamma_grid.size, alpha_ox_grid.size, _WAVE_REST.size), dtype=np.float64)

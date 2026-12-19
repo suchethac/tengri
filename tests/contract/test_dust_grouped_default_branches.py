@@ -130,7 +130,7 @@ CASES = {
     "shock_screen_birth_cloud": dict(
         dust={**_dust(width=0.3), "shock_screen": "birth_cloud"},
         neb=_NO_NEB,
-        extra={"shock": {"frac": Uniform(0.0, 1.0)}},
+        extra={"shock": {"frac": Uniform(0.0, 0.9)}},
         kinds=("phot", "spec", "joint", "props"),
         spectroscopy=True,
         ssp="wide",

@@ -757,6 +757,8 @@ NOTEBOOKS = {
                 "free_params",
                 "neb.type",
                 "sfh.age_frac",
+                "sfh.all_params",
+                "sfh.other_params",
                 "sfh.type",
                 "ssp.file",
                 "ssp.nebular",
@@ -766,6 +768,9 @@ NOTEBOOKS = {
                 "The pre-#2044 quickstart. Eleven spec keys differ from today's "
                 "because #2044 replaced the SFH family, the dust component, the "
                 "nebular treatment, the SSP grid and the dimension in one commit. "
+                "The sfh wildcard keys also differ because #3911 moved metallicity "
+                "ownership from sfh to met; the historical SFH wildcard and current "
+                "SFH wildcard therefore expand differently. "
                 "A twelfth, ssp.shape, differs since #3465 moved the quickstart to "
                 "the MIST c3k_hr nebular grid (13 Z x 107 ages x 10992 pixels). "
                 "Kept because 2026-08-17_quickstart_nuts_vs_hmc.md and the two "
@@ -841,7 +846,7 @@ NOTEBOOKS = {
                 "dust_attenuation.law",
                 "dust_attenuation.law_bc",
                 "dust_attenuation.law_diff",
-                "sfh.logzsol",
+                "met.logzsol",
             ),
             why=(
                 "The pre-#1989 dust spelling of the pre-#2044 quickstart, on "

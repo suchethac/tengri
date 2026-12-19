@@ -59,7 +59,7 @@ from tengri.components.nebular._params import (
     DEFAULT_NEB_FESC,
     PARAMS as _NEB_PARAM_DECLARATIONS,
 )
-from tengri.components.nebular._shared import render_nebular_lines
+from tengri.components.nebular._shared import _FixedLineCells, render_nebular_lines
 from tengri.components.nebular.component import NebularSEDComponent
 from tengri.components.nebular.ionizing_spectrum import straight_through_clip
 from tengri.components.nebular.line_precompute import _log10_four_pi_dl2
@@ -492,6 +492,7 @@ class NebularGridTable:
     #: Trained ``(lo, hi)`` range of ``neb_logU`` the DIG query is held inside, from the
     #: backend's ``trained_log_u`` (#3683); ``None`` when the backend declares none.
     trained_log_u: tuple | None = None
+    _heating_line_cells: _FixedLineCells | None = None
 
     def _per_age_has(self, *names: str) -> bool:
         """Whether a per-age table stores every named channel group (its column layout)."""
@@ -510,13 +511,11 @@ class NebularGridTable:
         return self.log_phot_per_qh is not None and self.log_restband_per_qh is not None
 
     @property
-    def serves_dust(self) -> bool:
-        """True iff all seven dust-channel arrays (and, when the band photometry is
-        split by redshift, the continuum chunk channels) are not None."""
+    def serves_dust_bands(self) -> bool:
+        """Whether the grid carries the observed and rest-frame dust sub-bands."""
         if self.per_age_columns is not None:
             return (
-                self._per_age_has("sub_obs", "sub_rest", "prod_obs", "prod_rest", "eb")
-                and self.eb_tau_a_grid is not None
+                self._per_age_has("sub_obs", "sub_rest", "prod_obs", "prod_rest")
                 and self.per_age_subband_fallback_obs is not None
             )
         if self.serves_split_bands and self.cont_subband_frac is None:
@@ -528,10 +527,23 @@ class NebularGridTable:
                 "phot_subband_waves_rest",
                 "log_restband_subband_per_qh",
                 "restband_subband_waves_rest",
-                "eb_absorbed_per_qh",
-                "eb_tau_a_grid",
-                "eb_tau_b_grid",
             )
+        )
+
+    @property
+    def serves_dust(self) -> bool:
+        """Whether the grid carries both dust sub-bands and absorbed energy."""
+        if self.per_age_columns is not None:
+            return (
+                self.serves_dust_bands
+                and self._per_age_has("eb")
+                and self.eb_tau_a_grid is not None
+            )
+        return (
+            self.serves_dust_bands
+            and self.eb_absorbed_per_qh is not None
+            and self.eb_tau_a_grid is not None
+            and self.eb_tau_b_grid is not None
         )
 
 
@@ -952,6 +964,7 @@ def _probe_line_per_qh(model, p, wavelengths):
         redden=False,
         state=state,
         params_are_resolved=True,
+        contributors=False,
     )
     return _log_nion_of_state(state), flux
 
@@ -1907,6 +1920,7 @@ def precompute_nebular_grid(
             redden=False,
             state=state,
             params_are_resolved=True,
+            contributors=False,
         )
         # The un-divided luminosity is ~1e40 against a float32 max of 3.4e38, so
         # recovering it from the flux and *then* dividing by Q_H was ``inf * 0``.
@@ -2339,6 +2353,13 @@ def reconstruct_nebular_line_lums(nion, params, table) -> jnp.ndarray:
     return pow10(reconstruct_nebular_line_log_lums(jnp.log10(jnp.asarray(nion)), params, table))
 
 
+def _refuse_raw_per_age(table):
+    if table.per_age_columns is not None:
+        raise ValueError(
+            "NebularGridTable is a per-age grid; use grid_reader with per_age_log_shares."
+        )
+
+
 def reconstruct_nebular_line_log_lums(log_nion, params, table) -> jnp.ndarray:
     r"""log10 intrinsic line luminosities from the grid — the float32-safe form.
 
@@ -2380,6 +2401,7 @@ def reconstruct_nebular_line_log_lums(log_nion, params, table) -> jnp.ndarray:
     **JIT-compatible / gradient-safe**: yes, node-exact PCHIP interpolation plus
     a scalar add.
     """
+    _refuse_raw_per_age(table)
     if not table.axis_names:
         log_lpq = table.log_line_per_qh
     else:
@@ -2467,6 +2489,7 @@ def reconstruct_nebular_phot(
     followed the evaluation redshift) serves ``log_phot_per_qh`` as it always did:
     correct at the redshift it was built at.
     """
+    _refuse_raw_per_age(table)
     if not table.serves_split_bands:
         if packed:
             raise ValueError("NebularGridTable has no split (lines + continuum) band channels.")
@@ -2643,6 +2666,7 @@ def _reconstruct_band_channel(log_nion, params, table, field, label) -> jnp.ndar
     -----
     **JIT-compatible / gradient-safe**: yes, node-exact PCHIP + log-domain add.
     """
+    _refuse_raw_per_age(table)
     log_channel = getattr(table, field, None)
     if log_channel is None:
         raise ValueError(
@@ -2779,6 +2803,7 @@ def _reconstruct_band_channel_subband(log_nion, params, table, field, label) -> 
     -----
     **JIT-compatible / gradient-safe**: yes, node-exact PCHIP + log-domain add.
     """
+    _refuse_raw_per_age(table)
     log_channel = getattr(table, field, None)
     if log_channel is None:
         raise ValueError(
@@ -2814,6 +2839,7 @@ def reconstruct_nebular_subband_waves(params, table, *, rest: bool) -> jnp.ndarr
     -----
     **JIT-compatible / gradient-safe**: yes, linear interpolation.
     """
+    _refuse_raw_per_age(table)
     field = "restband_subband_waves_rest" if rest else "phot_subband_waves_rest"
     waves = getattr(table, field, None)
     if waves is None:
@@ -2852,6 +2878,7 @@ def reconstruct_nebular_eb_absorbed_per_qh(params, table) -> jnp.ndarray:
     -----
     **JIT-compatible / gradient-safe**: yes, node-exact interpolation.
     """
+    _refuse_raw_per_age(table)
     eb_arr = getattr(table, "eb_absorbed_per_qh", None)
     if eb_arr is None:
         raise ValueError(

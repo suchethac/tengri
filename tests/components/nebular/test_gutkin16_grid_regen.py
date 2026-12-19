@@ -244,7 +244,11 @@ def test_qh_anchor_within_0p03_dex_of_pinned_values(tracked):
 
 
 def test_tracked_h5_matches_rebuild(tracked, tmp_path):
-    """Rebuilding from the tracked inputs reproduces every dataset exactly."""
+    """Rebuilding from the tracked inputs reproduces every dataset, floats to 1e-12.
+
+    The float datasets hold log10 values, so the bound is absolute in dex. A rebuild on another
+    platform rounds the last bit differently (7.1e-15 measured between macOS and Linux).
+    """
     if not _SSP_FILE.exists():
         pytest.skip(f"BC03 diagnostic SSP absent: {_SSP_FILE}")
     builder = _load_builder()
@@ -256,6 +260,8 @@ def test_tracked_h5_matches_rebuild(tracked, tmp_path):
         tracked_names = set(tracked_fh["gutkin16"].keys())
         assert rebuilt_names == tracked_names
         for name in sorted(tracked_names):
-            assert np.array_equal(
-                rebuilt["gutkin16"][name][()], tracked_fh["gutkin16"][name][()]
-            ), name
+            got, want = rebuilt["gutkin16"][name][()], tracked_fh["gutkin16"][name][()]
+            if np.issubdtype(want.dtype, np.floating):
+                np.testing.assert_allclose(got, want, rtol=0, atol=1e-12, err_msg=name)
+            else:
+                assert np.array_equal(got, want), name

@@ -1243,17 +1243,19 @@ class TestDPLRadioCrossval:
         wavelength = jnp.array([wav_5ghz])
         l_nu = radio_agn_dpl(
             wavelength,
-            L_agn_bol=1e12,
+            L_agn_bol=1e45,
             radio_loudness=2.0,
             alpha1=-0.75,
             alpha2=-0.1,
             log_nu_t=10.0,
         )
-        # L_5GHz from the radio_loudness definition
-        _LSUN = 3.828e33
-        _NU_B = 6.818e14
-        _BC_B = 5.15
-        L_B = 1e12 * _LSUN / (_BC_B * _NU_B) / _LSUN
+        # L_5GHz from the radio_loudness definition. The B-band fallback is the Hopkins+2007
+        # Eq. (bolcorr) correction for L_band = L_B (L_sun = 3.9e33 erg/s): BC_B(1e45 erg/s).
+        _NU_B = 2.99792458e18 / 4400.0
+        _HOPKINS_LREF = 1e10 * 3.9e33
+        x = 1e45 / _HOPKINS_LREF
+        _BC_B = 6.25 * x**-0.37 + 9.00 * x**-0.012
+        L_B = 1e45 / (_BC_B * _NU_B)
         L_5GHz_expected = L_B * 10.0**2.0
 
         np.testing.assert_allclose(

@@ -278,11 +278,10 @@ def compute_mass_remaining_fraction(
 
     Notes
     -----
-    **JIT-compatible**: yes, uses ``jax.vmap`` for vectorized age integration.
+    **JIT-compatible**: yes.
     **Gradient-safe**: yes.
 
-    This function numerically integrates the IMF in logarithmic mass space
-    and uses Newton's method to compute the MS turnoff mass at each age.
+    The IMF is integrated numerically in logarithmic mass space.
     See module docstring for limitations vs. FSPS mass-remaining tables.
     """
     if imf not in _IMF_REGISTRY:

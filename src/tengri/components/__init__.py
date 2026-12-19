@@ -42,11 +42,10 @@ _BUILTINS_LOADED: bool = False
 def register_component(cls: type) -> type:
     """Register an SEDComponent class for parameter auto-discovery.
 
-    Decorate a contributor's :class:`SEDComponent`-conforming class to
+    Decorate a :class:`SEDComponent`-conforming class to
     have its :meth:`declared_parameters` consulted at param-map-build
     time, so any new free parameters become available to
-    :class:`tengri.Parameters` without editing
-    ``tengri.parameters.translate``.
+    :class:`tengri.Parameters`.
 
     Parameters
     ----------
@@ -68,7 +67,7 @@ def register_component(cls: type) -> type:
     is the parameter-discovery seam only. Subclassing
     :class:`tengri.SEDModelComponent` registers a component for
     ``SEDModel.build`` dispatch as well and is the recommended path for
-    new physics blocks (ADR-0011); reach for this decorator when a class
+    new physics blocks; reach for this decorator when a class
     cannot take that base.
 
     Examples

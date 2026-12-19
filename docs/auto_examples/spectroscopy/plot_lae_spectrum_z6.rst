@@ -22,12 +22,12 @@ Lyman-alpha emitter spectrum at z=6: IGM absorption and Lyα escape
 ==================================================================
 
 High-redshift Lyα emitter at z=6 with young age (~10 Myr), low metallicity
-(Z~0.1 Z☉), and minimal dust. The observed-frame spectrum (7000–13000 Å)
+(Z~0.1 Z☉), and minimal dust. The observed-frame spectrum (5500–11000 Å)
 reveals the redshifted Lyα emission line at 8512 Å, the Lyman break at
 6384 Å, characteristic IGM blue-wing absorption, and the rest-UV continuum.
-Demonstrates Lyα radiative transfer and reionization-era observability.
+The figure shows the IGM-attenuated observed-frame spectrum such an emitter presents.
 
-.. GENERATED FROM PYTHON SOURCE LINES 11-161
+.. GENERATED FROM PYTHON SOURCE LINES 11-154
 
 
 
@@ -54,7 +54,6 @@ Demonstrates Lyα radiative transfer and reionization-era observability.
     import numpy as np
 
     import tengri
-    from tengri.igm import igm_transmission
     from tengri.plot import setup_style
 
     setup_style()
@@ -113,24 +112,17 @@ Demonstrates Lyα radiative transfer and reionization-era observability.
     z = 6.0
     rest_to_obs = 1.0 + z
 
-    # Observed-frame grid: 7000–13000 Å (covers redshifted Lyα and continuum)
-    wave_obs_aa = np.linspace(7000.0, 13000.0, 3000)
+    # Observed-frame grid: 5500–11000 Å (covers the Lyman break at 6384 Å and redshifted Lyα)
+    wave_obs_aa = np.linspace(5500.0, 11000.0, 3000)
 
-    # Predict rest-frame SED
-    out_rest = model.predict(p)
-    wave_rest = np.asarray(model.wavelengths)
-    sed_rest = np.asarray(out_rest.rest_sed())
+    # obs_sed is L_nu on the observed grid, with the IGM already applied. The
+    # cosmological dimming (1+z)/(4 pi d_L^2) turns it into a flux density.
+    out = model.predict(p)
+    d_l_cm = float(tengri.cosmology.luminosity_distance(z))
+    f_nu_obs = np.asarray(out.obs_sed(wave_obs_aa)) * rest_to_obs / (4.0 * np.pi * d_l_cm**2)
 
-    # Map observed wavelengths back to rest-frame for interpolation
-    wave_rest_from_obs = wave_obs_aa / rest_to_obs
-    sed_obs_no_igm = np.interp(wave_rest_from_obs, wave_rest, sed_rest, left=0, right=0)
-
-    # Apply IGM transmission in observed frame
-    igm_trans = igm_transmission(wave_obs_aa, z_source=z)
-    sed_obs = sed_obs_no_igm * igm_trans
-
-    # Convert to f_λ (erg/s/cm^2/Å) for flux display
-    f_lam_obs = sed_obs * C_AA_PER_S / (wave_obs_aa**2)
+    # Convert to f_lambda [erg/s/cm^2/Å] for display
+    f_lam_obs = f_nu_obs * C_AA_PER_S / (wave_obs_aa**2)
 
     # ============================================================================
     # Key Features for Annotation
@@ -145,7 +137,7 @@ Demonstrates Lyα radiative transfer and reionization-era observability.
         2, 1, figsize=(9.5, 6.5), gridspec_kw={"height_ratios": [2, 1.5], "hspace": 0.35}
     )
 
-    # ---- Panel 1: Full spectrum (7000–13000 Å) ----
+    # ---- Panel 1: Full spectrum (5500–11000 Å) ----
     ax_full.plot(
         wave_obs_aa, f_lam_obs, color="C0", lw=1.3, label="Observed spectrum (IGM attenuated)"
     )
@@ -166,11 +158,11 @@ Demonstrates Lyα radiative transfer and reionization-era observability.
     )
 
     # Shade IGM blue-wing absorption region (wavelengths blueward of Lyα)
-    ax_full.axvspan(7000, lya_obs_aa, alpha=0.06, color="blue", zorder=1)
+    ax_full.axvspan(5500, lya_obs_aa, alpha=0.06, color="blue", zorder=1)
 
     # Formatting
     ax_full.set_ylabel(r"$F_\lambda$ [erg s$^{-1}$ cm$^{-2}$ Å$^{-1}$]")
-    ax_full.set_xlim(7000, 13000)
+    ax_full.set_xlim(5500, 11000)
     ax_full.legend(frameon=False, fontsize=9, loc="upper left")
     ax_full.grid(True, alpha=0.3, which="major", axis="y")
 
@@ -181,9 +173,10 @@ Demonstrates Lyα radiative transfer and reionization-era observability.
     ax_lya.plot(wave_obs_aa[mask_lya], f_lam_obs[mask_lya], color="C0", lw=1.5)
     ax_lya.axvline(lya_obs_aa, color="C2", lw=1.2, linestyle="-", alpha=0.8)
 
-    # Asymmetric Lyα profile due to IGM: absorption on blue side, emission on red side
-    ax_lya.axvspan(zoom_lo, lya_obs_aa, alpha=0.06, color="blue", label="IGM absorption")
-    ax_lya.axvspan(lya_obs_aa, zoom_hi, alpha=0.04, color="green", label="Red wing (escapes)")
+    # The model wavelength grid is about 70 Å wide near Lyα, so the line is drawn as a
+    # step here and its intrinsic profile is not resolved.
+    ax_lya.axvspan(zoom_lo, lya_obs_aa, alpha=0.06, color="blue", label="Blueward of Lyα")
+    ax_lya.axvspan(lya_obs_aa, zoom_hi, alpha=0.04, color="green", label="Redward of Lyα")
 
     ax_lya.set_xlabel(r"Observed wavelength [$\mathrm{\AA}$]")
     ax_lya.set_ylabel(r"$F_\lambda$ [erg s$^{-1}$ cm$^{-2}$ Å$^{-1}$]")
@@ -192,11 +185,6 @@ Demonstrates Lyα radiative transfer and reionization-era observability.
     ax_lya.grid(True, alpha=0.3, which="major", axis="y")
 
     plt.savefig("plot_lae_spectrum_z6.png", dpi=150, bbox_inches="tight")
-
-
-.. rst-class:: sphx-glr-timing
-
-   **Total running time of the script:** (0 minutes 5.486 seconds)
 
 
 .. _sphx_glr_download_auto_examples_spectroscopy_plot_lae_spectrum_z6.py:

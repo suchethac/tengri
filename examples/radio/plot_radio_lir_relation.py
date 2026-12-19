@@ -23,6 +23,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from tengri.plot import setup_style
+from tengri.utils.physics_constants import L_SUN
 
 setup_style()
 warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
@@ -32,7 +33,7 @@ from tengri.radio import radio_star_forming
 wave = jnp.logspace(7, 11, 600)  # Angstrom: 1 mm = 1e7 Å, 10 m = 1e11 Å
 
 log_L_ir = np.array([10.0, 11.0, 12.0, 13.0])
-L_ir_values = 10.0**log_L_ir
+L_ir_values = 10.0**log_L_ir * L_SUN  # radio_star_forming takes L_ir in erg/s
 norm = mpl.colors.Normalize(vmin=log_L_ir.min(), vmax=log_L_ir.max())
 cmap = plt.get_cmap("viridis")
 
@@ -49,8 +50,7 @@ for L_ir, log_lir in zip(L_ir_values, log_L_ir):
 
 ax.set_xlabel(r"Frequency $\nu$ [GHz]")
 ax.set_ylabel(r"$L_\nu$ [erg s$^{-1}$ Hz$^{-1}$]")
-ax.invert_xaxis()
-ax.set_xlim(200, 0.1)
+ax.set_xlim(0.1, 200)
 # Tighten y-limits based on data range
 ymax = max([np.max(arr) for arr in all_lnu])
 ymin = min([np.min(arr) for arr in all_lnu])

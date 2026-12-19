@@ -40,7 +40,7 @@ the FIR dust-emission bump shrinks while the UV continuum brightens.
 
 - Veilleux et al. (2009) ARA&A 47, 63: ULIRG/QSO transition review
 
-.. GENERATED FROM PYTHON SOURCE LINES 25-180
+.. GENERATED FROM PYTHON SOURCE LINES 25-197
 
 
 
@@ -129,9 +129,7 @@ the FIR dust-emission bump shrinks while the UV continuum brightens.
         log_sfr = 1.5 - 2.0 * agn_lum_ratio
         log_total_mass = log_sfr + 10.14
 
-        # Dust emission is computed from tau_v (via two-component reddening).
-        # tau_diff and tau_bc scale with tau_v; here we use a simple proportionality.
-        # tau_V = tau_bc + tau_diff (approximation), splitting ~80% birth cloud, ~20% diffuse.
+        # Attenuation: tau_V splits ~80% birth cloud, ~20% diffuse.
         tau_bc = 0.8 * tau_v
         tau_diff = 0.2 * tau_v
 
@@ -195,17 +193,36 @@ the FIR dust-emission bump shrinks while the UV continuum brightens.
     for i, (sed, color) in enumerate(zip(seds, colors)):
         ax.loglog(sed["wave"], sed["nu_l_nu"], color=color, lw=2.0, label=stages[i])
 
-    # Annotation: dust-dominated regime (FIR) vs. continuum-dominated regime (UV)
-    ax.axvline(100.0, color="gray", linestyle=":", alpha=0.4, linewidth=1.0)
-    ax.axvline(1e4, color="gray", linestyle=":", alpha=0.4, linewidth=1.0)
-    ax.text(50, 1e41, "UV", fontsize=9, color="gray", ha="right")
-    ax.text(5e3, 1e41, "FIR", fontsize=9, color="gray", ha="center")
+    # The optical/UV continuum sits left of 1 micron and the dust re-emission
+    # (FIR) peak sits right of 10 microns; the boundary between them is marked.
+    ax.axvline(1.0e4, color="gray", linestyle=":", alpha=0.4, linewidth=1.0)
+    ax.text(
+        2.0e3,
+        0.97,
+        "UV / optical",
+        fontsize=9,
+        color="gray",
+        ha="center",
+        va="top",
+        transform=ax.get_xaxis_transform(),
+    )
+    ax.text(
+        3.0e5,
+        0.97,
+        "dust re-emission (FIR)",
+        fontsize=9,
+        color="gray",
+        ha="center",
+        va="top",
+        transform=ax.get_xaxis_transform(),
+    )
 
+    y_all = np.concatenate([s["nu_l_nu"][s["nu_l_nu"] > 0] for s in seds])
     ax.set_xlim(100, 1e6)
-    ax.set_ylim(1e38, 1e45)
+    ax.set_ylim(10.0 ** np.floor(np.log10(y_all.min())), 10.0 ** np.ceil(np.log10(y_all.max())))
     ax.set_xlabel(r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]", fontsize=11)
     ax.set_ylabel(r"$\nu L_\nu$ [erg s$^{-1}$]", fontsize=11)
-    ax.legend(loc="upper left", fontsize=9, framealpha=0.95)
+    ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1.0), fontsize=9, frameon=False)
     ax.grid(True, which="both", alpha=0.2, linestyle="-", linewidth=0.5)
 
     fig.tight_layout()
@@ -214,7 +231,7 @@ the FIR dust-emission bump shrinks while the UV continuum brightens.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 3.073 seconds)
+   **Total running time of the script:** (0 minutes 4.614 seconds)
 
 
 .. _sphx_glr_download_auto_examples_agn_plot_ulirg_to_qso_transition.py:

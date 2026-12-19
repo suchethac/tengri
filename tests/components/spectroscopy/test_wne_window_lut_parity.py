@@ -48,6 +48,7 @@ from tengri.observation.spectral_indices import (
     precompute_index_windows,
 )
 from tengri.parameters.resolve import merge_fixed_params
+from tengri.profiling import compiled_flops
 
 pytestmark = pytest.mark.contract
 
@@ -368,19 +369,19 @@ def test_compute_nion_matches_predict_state():
 
 @pytest.mark.benchmark
 def test_fast_path_is_faster_than_full_grid(real_ssp_only):
-    """The window-LUT fast path must be materially faster than the full-grid path.
+    """The window-LUT fast path must cost materially less than the full-grid path.
 
     Guards the *reason the fast path exists*: reconstructing the ~6000-wave SED
     and measuring on it (``predict_rest_sed`` + ``measure_index_jax``) versus the
-    SED-free weight extract + window-LUT contraction. Measured ~17x end-to-end on
-    CPU; we assert a conservative >=3x so the bound is robust across machines but
-    still fails loudly if the fast path regresses to full-grid cost (e.g. an
-    accidental full-SED reconstruction creeping back in). Data-gated -> never runs
-    in CI, so the timing assertion cannot flake there.
+    SED-free weight extract + window-LUT contraction. Cost is the FLOP count of
+    each compiled program (XLA ``cost_analysis``), which is the same on every
+    machine; wall-clock time is not, and a >=3x wall-clock bound measured 2.5-2.8x
+    on loaded CI runners while passing elsewhere. Measured 2.44e7 vs 1.25e6 FLOPs
+    (19.5x). Both programs hold the same two ``while`` loops (4 and 7 trips),
+    whose bodies ``cost_analysis`` counts once, so the undercount is shared and the
+    ratio reflects the work outside them; a full-SED reconstruction creeping back
+    into the fast path adds ~2e7 FLOPs there and fails the >=3x bound.
     """
-    import statistics
-    import time
-
     m, ssp = _dust_model()
     stellar = _stellar_of(m)
     pc = precompute_index_windows(ssp.ssp_wave, ssp.ssp_flux, [_HALPHA_EW])
@@ -417,20 +418,11 @@ def test_fast_path_is_faster_than_full_grid(real_ssp_only):
     fa = float(np.asarray(fast(p))[0])
     assert abs(ex - fa) / max(abs(ex), 1e-9) < 4e-4, f"fast {fa} vs exact {ex}"
 
-    def med(fn, n=40, warmup=3):
-        for _ in range(warmup):
-            jax.block_until_ready(fn(p))
-        ts = []
-        for _ in range(n):
-            t0 = time.perf_counter()
-            jax.block_until_ready(fn(p))
-            ts.append(time.perf_counter() - t0)
-        return statistics.median(ts)
-
-    t_exact, t_fast = med(exact), med(fast)
-    assert t_fast < t_exact / 3.0, (
-        f"fast path not >=3x faster: exact {t_exact * 1e6:.0f} us vs "
-        f"fast {t_fast * 1e6:.0f} us ({t_exact / t_fast:.1f}x)"
+    f_exact, f_fast = float(compiled_flops(exact, p)), float(compiled_flops(fast, p))
+    assert f_exact > 0 and f_fast > 0, f"cost_analysis gave no FLOPs: {f_exact}, {f_fast}"
+    assert f_fast < f_exact / 3.0, (
+        f"fast path not >=3x cheaper: exact {f_exact:.3g} vs fast {f_fast:.3g} FLOPs "
+        f"({f_exact / f_fast:.1f}x)"
     )
 
 

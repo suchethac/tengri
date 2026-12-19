@@ -7,6 +7,7 @@ Each function takes (model, ...) where model is an SEDModel instance.
 
 from __future__ import annotations
 
+import warnings
 from typing import TYPE_CHECKING
 
 import jax
@@ -234,7 +235,7 @@ def predict_photometry_batch(
         own arrays, which is correct for every ordinary call. Pass them only
         when wrapping this helper in your own JAX transform, so the grid enters
         as an argument instead of being frozen into your compiled program.
-    chunk_size : int, keyword-only, default 32
+    chunk_size : int, keyword-only, default ``GALAXY_CHUNK_SIZE`` (32)
         Galaxies per compiled chunk [galaxies]. Peak memory scales with the chunk:
         each galaxy holds one ``(n_age, n_wave)`` per-age cube, about
         ``n_age * n_wave * 8`` bytes [bytes]. Larger is faster and hungrier.
@@ -281,7 +282,7 @@ def predict_spectrum_batch(
         Each value has shape (N, ...) with leading batch dimension.
     ssp_data, template_data : Any | None, keyword-only, optional
         The JIT-threading channel, see :func:`predict_photometry_batch` (#1793).
-    chunk_size : int, keyword-only, default 32
+    chunk_size : int, keyword-only, default ``GALAXY_CHUNK_SIZE`` (32)
         Galaxies per compiled chunk, see :func:`predict_photometry_batch`.
 
     Returns
@@ -346,16 +347,7 @@ def prior_predictive(
     # Photometry draws (if filters present)
     flux_batch = None
     if model.filter_waves is not None:
-        try:
-            flux_batch = vmap_chunked(model.predict_photometry, chunk_size=chunk_size)(
-                params_batch
-            )
-        except (TypeError, ValueError, RuntimeError, AttributeError):
-            # TypeError: predict_photometry isn't vmappable
-            # ValueError: params_batch structure incompatible with vmap
-            # RuntimeError: JAX compilation error
-            # AttributeError: predict_photometry doesn't behave as expected
-            flux_batch = None
+        flux_batch = vmap_chunked(model.predict_photometry, chunk_size=chunk_size)(params_batch)
 
     return PriorPredictive(
         flux=flux_batch,
@@ -595,7 +587,7 @@ def fit_batch(
     redshift_col : str, optional
         Column name for per-row redshift. If None, uses model redshift.
     method : str, optional
-        Inference method (e.g. "vi", "mcmc"). Default ``"mcmc_nuts_fast"``.
+        Inference method (e.g. "vi", "mcmc"). Default ``"mcmc_nuts"``.
     n_workers : int, optional
         Reserved for future multiprocessing. Default 1.
     verbose : bool, optional
@@ -902,7 +894,12 @@ def catalog_summary(
                 d = r.derived
                 derived_keys = [k for k in sorted(d.keys()) if np.asarray(d[k]).ndim <= 1]
                 break
-            except (RuntimeError, AttributeError):
+            except (RuntimeError, AttributeError) as exc:
+                warnings.warn(
+                    f"catalog_summary: failed to compute derived values for galaxy {i}: {exc}",
+                    RuntimeWarning,
+                    stacklevel=2,
+                )
                 break
 
         if derived_keys:
@@ -915,7 +912,12 @@ def catalog_summary(
                     continue
                 try:
                     d = r.derived
-                except (RuntimeError, AttributeError):
+                except (RuntimeError, AttributeError) as exc:
+                    warnings.warn(
+                        f"catalog_summary: failed to compute derived values for galaxy {i}: {exc}",
+                        RuntimeWarning,
+                        stacklevel=2,
+                    )
                     continue
                 for dk in derived_keys:
                     if dk not in d:
@@ -962,7 +964,7 @@ def fit_population(
         Each element is either (flux, noise) tuple or dict with
         ``"flux_obs"`` [erg/s/cm²/Hz] and ``"noise"`` [erg/s/cm²/Hz] keys.
     method : str, optional
-        Hierarchical inference method (e.g. "vi", "mcmc"). Default ``"mcmc_nuts_fast"``.
+        Hierarchical inference method (e.g. "vi", "mcmc"). Default ``"mcmc_nuts"``.
     population_prior : dict, optional
         Hyperpriors on shared PSD parameters (e.g. ``psd_sigma``, ``psd_tau_myr``).
     **kwargs
@@ -1162,10 +1164,12 @@ def build_model_from_config(
     nebular = _defs["nebular"] if nebular is _UNSET else nebular
     agn = _defs["agn"] if agn is _UNSET else agn
     redshift = _defs["redshift"] if redshift is _UNSET else redshift
+    from tengri.components.agn._params import PARAMS as _AGN_PARAMS
     from tengri.components.stellar.sps.dsps_wrapper import SSPData, load_ssp_data
     from tengri.observation.observation import Observation
     from tengri.parameters.parameters import Parameters
     from tengri.parameters.priors import Uniform
+    from tengri.protocols.component import declared_prior
 
     # --- Load SSP data ---
     if isinstance(ssp, str):
@@ -1191,7 +1195,7 @@ def build_model_from_config(
     # compositional) because L_bol is specified directly, avoiding
     # the circular dependency L_AGN = f × (L_stellar + L_AGN).
     if agn is not None and "agn_lum_ratio" not in expanded and "agn_log_lbol" not in expanded:
-        expanded["agn_log_lbol"] = Uniform(8.0, 12.0)
+        expanded["agn_log_lbol"] = declared_prior(_AGN_PARAMS, "agn_log_lbol")
 
     # --- Build Parameters ---
     sfh_tokens = [t.strip() for t in sfh.replace("+", " ").split()]

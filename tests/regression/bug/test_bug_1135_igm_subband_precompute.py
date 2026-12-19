@@ -19,12 +19,14 @@ machinery under test and is structurally blind to errors they have in common.
 """
 
 import jax
+import jax.numpy as jnp
 import numpy as np
 import pytest
 
 import tengri
 from tengri import DEFAULT, FREE, Fixed, Observation, Photometry, SEDModel, Uniform, WavePrecomp
 from tengri.components.igm.component import IGMSEDComponent, IGMSEDComponentConfig
+from tengri.profiling import compiled_flops
 
 pytestmark = pytest.mark.regression_bug
 
@@ -73,11 +75,7 @@ def _err_vs_exact(ssp, approx, **kw):
 
 
 def _flops(model, p):
-    f = jax.jit(lambda q: model.predict_photometry(q))
-    analysis = f.lower(p).compile().cost_analysis()
-    if isinstance(analysis, list):
-        analysis = analysis[0]
-    return int(analysis["flops"])
+    return int(compiled_flops(lambda q: model.predict_photometry(q), p))
 
 
 @pytest.fixture(scope="module")
@@ -253,17 +251,40 @@ def test_the_fold_tracks_metallicity(ssp):
 @pytest.mark.parametrize("cfg", [{"igm_patchy": True}, {"use_dla": True}])
 def test_free_parameter_configs_are_not_frozen(cfg):
     """Patchy reionization and DLAs read free parameters (``igm_x_HI``,
-    ``dla_log_n_hi``, …), so T is not a function of (lambda, z) alone. Tabulating it
-    at build time would silently pin a transmission the sampler is still moving —
-    the BOSA failure mode from #1107, where an emitter whose shape tracked its own
-    luminosity sailed through a response built at a single value and returned fluxes
-    13% wrong.
+    ``dla_log_n_hi``, …), so their full T is not a function of (lambda, z) alone.
+    Tabulating it at build time would silently pin a transmission the sampler is
+    still moving (the BOSA failure mode of #1107: fluxes 13% wrong).
 
-    The gate must refuse rather than freeze.
+    So only the mean part is tabulated (#3704): the build-time node table equals
+    the mean transmission, which reads no free parameter, and the parameter-dependent
+    factor is applied per call. The table must NOT carry the parametric factor.
     """
+    from tengri.components.igm.igm import igm_absorption, igm_mean_transmission
+
     comp = IGMSEDComponent(config=IGMSEDComponentConfig(**cfg))
     nodes = np.linspace(1000.0, 5000.0, 2 * 3 * 4 * 5).reshape(2, 3, 4, 5)
-    assert comp.subband_node_transmission(nodes, [1.0]) is None
+    z = 7.0
+    table = np.asarray(comp.subband_node_transmission(nodes, [z]))
+    flat = jnp.asarray(nodes.reshape(-1) * (1.0 + z))
+    mean = np.asarray(
+        igm_mean_transmission(
+            flat, z, igm_patchy=comp.config.igm_patchy, igm_model=comp.config.igm_model
+        )
+    ).reshape(nodes.shape)
+    np.testing.assert_array_equal(table, mean)
+    # A transmission with the factor switched on differs from the table: nothing frozen.
+    knob = {"igm_x_HI": 1.0} if cfg.get("igm_patchy") else {"dla_log_n_hi": 21.5}
+    full = np.asarray(
+        igm_absorption(
+            flat,
+            z,
+            igm_patchy=comp.config.igm_patchy,
+            igm_model=comp.config.igm_model,
+            use_dla=comp.config.use_dla,
+            **knob,
+        )
+    ).reshape(nodes.shape)
+    assert not np.allclose(full, table)
 
 
 def test_shape_disagreement_refuses_rather_than_broadcasts():

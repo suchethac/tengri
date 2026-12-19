@@ -131,21 +131,18 @@ def vmap_chunked(fn, chunk_size: int = 16, *, shared=None):
 
     Equivalent to ``jax.vmap(fn)`` in its result, but evaluates the batch
     ``chunk_size`` draws at a time so peak memory scales with the chunk rather
-    than with the batch. Each chunk runs as one compiled ``jit(vmap(fn))``
-    kernel.
+    than with the batch.
 
     If ``fn`` cannot be jitted (some nebular backends are not traceable) the
     call degrades to an **eager per-draw loop** rather than raising, and warns
-    once so the ~7x slowdown is never silent. The jittability probe runs **once**
-    per returned callable, not once per draw.
+    once so the slowdown is never silent.
 
-    No state is kept between calls: each call to :func:`vmap_chunked` compiles its
-    own kernel. To reuse a compiled program across calls, hold on to the returned
-    callable (an owner caches it, keyed on its compile signature), not the function.
+    Each call to :func:`vmap_chunked` compiles its own kernel. To reuse a compiled
+    program across calls, hold on to the returned callable, not the function.
 
     Only genuine *tracing* failures count as "not jittable". A typo'd key, a shape
     mismatch, or any other real bug propagates rather than being quietly
-    reclassified and routed around (#1128).
+    reclassified and routed around.
 
     Parameters
     ----------
@@ -159,8 +156,7 @@ def vmap_chunked(fn, chunk_size: int = 16, *, shared=None):
         :data:`GALAXY_CHUNK_SIZE` instead.
     shared : pytree, optional
         Arguments shared by every item (grids, templates, a wavelength grid). They
-        are broadcast to every item and passed into the compiled chunk as
-        arguments, not closed over, so they are not frozen as constants.
+        are broadcast to every item.
 
     Returns
     -------
@@ -191,12 +187,8 @@ def vmap_chunked(fn, chunk_size: int = 16, *, shared=None):
     it drives compilation internally and does Python-level slicing. Use it
     around a jittable ``fn``, not inside another ``jit``.
 
-    The ragged final chunk (when ``n`` is not a multiple of ``chunk_size``)
-    triggers one extra, cheap compile for its distinct shape.
-
-    **Not bit-neutral.** XLA compiles a different kernel per batch shape, so
-    changing ``chunk_size`` can move the last bit (~1 ULP). Pin it if you need
-    bit-for-bit reproducibility.
+    **Not bit-neutral.** Changing ``chunk_size`` can move the last bit (~1 ULP).
+    Pin it if you need bit-for-bit reproducibility.
 
     Examples
     --------

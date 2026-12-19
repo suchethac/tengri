@@ -13,6 +13,8 @@ Covers uncovered branches in:
 import pytest
 
 from tengri.observation.line_list import (
+    _NAME_TO_WAVELENGTH,
+    PDR_SENSITIVE_LINES,
     DoubletConstraint,
     LineList,
     _detect_doublets_by_proximity,
@@ -288,3 +290,35 @@ class TestSelectSpeciesAndEmpty:
         assert len(sub.doublets) == 1
         dc = sub.doublets[0]
         assert abs(dc.ratio - 2.98) < 0.01
+
+
+class TestPDRSensitiveLines:
+    """PDR_SENSITIVE_LINES reads the five LAMDA lines from the shared name lookup."""
+
+    # The five lines whose wavelengths come from Leiden LAMDA atomic files.
+    LAMDA_LINES = ("CII_158", "OI_63", "OI_145", "CI_370", "CI_609")
+
+    def test_five_lines_equal_lookup_exactly(self):
+        """Each of the five LAMDA lines matches _NAME_TO_WAVELENGTH exactly."""
+        for name in self.LAMDA_LINES:
+            assert name in _NAME_TO_WAVELENGTH, f"{name} missing from lookup"
+            assert name in PDR_SENSITIVE_LINES, f"{name} missing from PDR table"
+            assert PDR_SENSITIVE_LINES[name] == _NAME_TO_WAVELENGTH[name], (
+                f"{name}: PDR value {PDR_SENSITIVE_LINES[name]!r} != lookup "
+                f"{_NAME_TO_WAVELENGTH[name]!r}"
+            )
+
+    def test_si_ii_35_kept_at_nist_value(self):
+        """[Si II] 35 um is not in the lookup; its NIST ASD value is kept."""
+        assert "SiII_35" in PDR_SENSITIVE_LINES
+        assert "SiII_35" not in _NAME_TO_WAVELENGTH
+        # NIST ASD value: 348140.0 A (35 um)
+        assert PDR_SENSITIVE_LINES["SiII_35"] == 348140.0
+
+    def test_table_keys_and_order_unchanged(self):
+        """PDR_SENSITIVE_LINES has exactly six entries in the declared order."""
+        expected_keys = [*self.LAMDA_LINES, "SiII_35"]
+        actual_keys = list(PDR_SENSITIVE_LINES.keys())
+        assert actual_keys == expected_keys, (
+            f"Keys or order changed: expected {expected_keys}, got {actual_keys}"
+        )

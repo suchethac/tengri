@@ -73,7 +73,7 @@ from tengri.config.exceptions import (
 )
 from tengri.inference._engine_policy import ENGINE_POLICY, ENGINE_VERSION
 from tengri.inference._model_cache import _default_owner as _model_cache_owner
-from tengri.inference._sample_utils import _mean_params, _vmap_samples_to_physical
+from tengri.inference._sample_utils import check_posterior_method
 from tengri.inference.data_term import (
     DataTermContext,
     DataTermOptions,
@@ -83,7 +83,6 @@ from tengri.inference.data_term import (
     without_lines,
 )
 from tengri.inference.jit_engine import build_jit_engine
-from tengri.inference.likelihoods.gaussian import inv_noise_std
 from tengri.inference.loss_functions import (
     build_loglikelihood_fn,
     build_loglikelihood_unbounded_fn,
@@ -107,6 +106,16 @@ from tengri.utils.atomic_io import atomic_path
 # fast path (see run()).
 #: Backends with no sampler of the shared driver that still evaluate the model thousands of times.
 _NATIVE_MANY_EVAL = frozenset({"native_vi_linear", "native_vi_nonlinear"})
+
+#: Fixed values the model reads from its spec when it is built, so a runtime override is
+#: ignored. Each maps to the static decision the build derived from the value: ``None``
+#: (the value itself is baked) or a predicate whose result must not change.
+_SPEC_STATIC_FORWARD_PARAMS = {
+    "sigma_v_kms": None,
+    "agb_dust_weight": None,
+    "neb_fesc": lambda v: abs(float(v) - 1.0) > 1e-12,
+    "neb_fdust_frac": lambda v: float(v) != 0.0,
+}
 
 
 def _many_eval_samplers() -> frozenset[str]:
@@ -205,7 +214,6 @@ _CANONICAL_METHODS = {
     "mcmc",  # auto: NUTS (D≤20) or Ray Tracing (D>20)
     "mcmc_raytrace",
     "mcmc_nuts",
-    "mcmc_nuts_fast",  # the 20 s photometry recipe; the default method
     "mcmc_hmc",
     "mcmc_dynamic_hmc",
     "mcmc_chees",
@@ -333,6 +341,11 @@ def resolve_method(method: str, emit_warning: bool = True) -> str:
             "the default from defaults.toml."
         )
 
+    if method in ("mcmc_nuts_fast", "nuts_fast"):
+        raise ParameterError(
+            f"Method '{method}' has been retired. Use 'mcmc_nuts'; select "
+            "dense_mass_matrix=True for the dense metric."
+        )
     if method in _CANONICAL_METHODS:
         return method
 
@@ -456,8 +469,7 @@ def split_fitter_kwargs(kwargs):
 # (``_params_override``, data, noise) lives on the Fitter.
 #
 # Keyed weakly on the source model, so the entry dies with the user's model and
-# clones are not pinned. Mirrors ``_model_cache``'s WeakKeyDictionary, which
-# already establishes that models are hashable and weak-referenceable.
+# clones are not pinned. This memo requires hashable, weak-referenceable models.
 def _inner_sed(model):
     """The SEDModel under a ForwardModel wrapper, or ``model`` itself when unwrapped."""
     resolve = getattr(model, "_inner_sed_for_delegation", None)
@@ -548,6 +560,13 @@ def _carry_approx_declines(model, resolved):
     return resolved
 
 
+def _copy_precompute_refusal(refusal: PrecomputeRefusal) -> PrecomputeRefusal:
+    # Keep subclass diagnostics without retaining traceback frames or chained exceptions.
+    detached = BaseException.__new__(type(refusal), *refusal.args)
+    detached.__dict__.update(vars(refusal))
+    return detached
+
+
 def _memoized_approx_clone(model, cfg):
     """``model.with_approx(cfg)``, returning one shared clone per distinct config.
 
@@ -587,14 +606,15 @@ def _memoized_approx_clone(model, cfg):
     key = _approx_clone_key(cfg)
     if key not in bucket:
         try:
-            bucket[key] = model.with_approx(cfg)
+            clone = model.with_approx(cfg)
         except PrecomputeRefusal as refusal:
-            bucket[key] = refusal
+            bucket[key] = _copy_precompute_refusal(refusal)
             raise
+        bucket[key] = None if clone is model else clone
     stored = bucket[key]
     if isinstance(stored, PrecomputeRefusal):
-        raise stored.with_traceback(None)
-    return stored
+        raise _copy_precompute_refusal(stored)
+    return model if stored is None else stored
 
 
 def _approx_clone_key(cfg) -> tuple[str, str]:
@@ -1222,13 +1242,12 @@ def _lut_forward_bias(exact_model, lut_model, data_type, *, redshift=None):
         For "joint", array is concatenated as [bias_phot, bias_spec].
     """
     cache = getattr(lut_model, "_lut_forward_bias_cache", None)
-    if (
-        redshift is None
-        and cache is not None
-        and cache[0] is exact_model
-        and cache[2] == data_type
-    ):
-        return cache[1]
+    if redshift is None and cache is not None and cache[2] == data_type:
+        owner = cache[0]
+        if isinstance(owner, weakref.ReferenceType):
+            owner = owner()
+        if owner is exact_model:
+            return cache[1]
     params = _central_params(exact_model.spec)
     if redshift is not None:
         params["redshift"] = redshift
@@ -1251,8 +1270,11 @@ def _lut_forward_bias(exact_model, lut_model, data_type, *, redshift=None):
     bias = np.abs(m_lut - m_exact) / np.maximum(np.abs(m_exact), np.finfo(float).tiny)
     # A frozen model just recomputes; the advisory still works.
     if redshift is None:
+        owner = exact_model
+        with contextlib.suppress(TypeError):
+            owner = weakref.ref(exact_model)
         with contextlib.suppress(AttributeError):
-            lut_model._lut_forward_bias_cache = (exact_model, bias, data_type)
+            lut_model._lut_forward_bias_cache = (owner, bias, data_type)
     return bias
 
 
@@ -1695,7 +1717,6 @@ def _approx_decline_slot(resolved) -> str:
 # constructs a fresh bound method on every attribute access, so
 # ``jax.jit(model.predict_photometry)`` is a different function each time and
 # recompiles. Holding the wrapper keeps the identity stable across fits.
-_PREDICT_JIT_CACHE: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 
 
 def _memoized_predict_jit(model, name: str):
@@ -1704,7 +1725,7 @@ def _memoized_predict_jit(model, name: str):
     Parameters
     ----------
     model : SEDModel or ForwardModel
-        Fit model; the weak cache key.
+        Fit model that owns the wrapper.
     name : str
         Attribute name of the accessor to wrap, e.g. ``"predict_photometry"``.
 
@@ -1713,16 +1734,8 @@ def _memoized_predict_jit(model, name: str):
     callable
         The jitted accessor, the same object on every call for a given
         ``(model, name)``, so JAX reuses its compiled executable.
-
-    Notes
-    -----
-    A model that is unhashable or not weak-referenceable falls back to a fresh
-    ``jax.jit`` each call, which is the previous behavior rather than an error.
     """
-    try:
-        bucket = _PREDICT_JIT_CACHE.setdefault(model, {})
-    except TypeError:
-        return jax.jit(getattr(model, name))
+    bucket = _model_cache_owner.get_or_compile_model(model).setdefault("predict_jit", {})
     fn = bucket.get(name)
     if fn is None:
         fn = jax.jit(getattr(model, name))
@@ -2137,11 +2150,11 @@ class Fitter:
     params_override : dict or None, optional
         The sanctioned way to pin a Fixed parameter at a *different* value for
         this one fit (e.g. a per-galaxy redshift), without rebuilding the
-        model (#1329). Validated at construction: every key must name a
+        model. Validated at construction: every key must name a
         parameter the spec declared ``Fixed`` (a free parameter raises
         ``ValueError``, naming the free parameters instead). This is NOT the
         same channel as a ``params`` dict handed to a predict surface --
-        those refuse a Fixed key outright (#2296) and never accept an
+        those refuse a Fixed key outright and never accept an
         override; ``params_override`` is the one place a Fixed value can be
         re-pinned, and it is checked, not merged silently. Default ``None``
         (use the spec's declared Fixed values unchanged).
@@ -2171,11 +2184,9 @@ class Fitter:
         :class:`~tengri.protocols.ForwardState`). Added to the physical-space
         log-prior built by
         :func:`~tengri.inference.loss_functions.build_logprior_fn` (used by
-        nested sampling / evidence computation, and available to any caller
-        via ``fitter._build_logprior_fn()``). Must be JIT/grad-safe: pure,
+        nested sampling / evidence computation). Must be JIT/grad-safe: pure,
         no Python-level branching on traced values. Default ``None`` (no
-        extra term; the returned log-prior is bit-identical to before this
-        parameter existed). Example, the AGNfitter energy-balance prior::
+        extra term). Example, the AGNfitter energy-balance prior::
 
             def extra(params, state):
                 from tengri.agn.priors import prior_energy_balance
@@ -2194,9 +2205,9 @@ class Fitter:
         error (``sigma_eff = hypot(sigma_obs, f_cal |F_model|, s_line |F_model|)``,
         the ``ln sigma_eff`` term kept). Active only when the backend publishes
         ``published_line_model_sigma`` and it is nonzero for the fitted lines.
-        ``False`` scores against the observation error alone, as before this
-        option existed. Applies to line fluxes only: line ratios and spectral
-        indices are not given a model error, because the per-line errors are
+        ``False`` scores against the observation error alone. Applies to line
+        fluxes only: line ratios and spectral indices are not given a model
+        error, because the per-line errors are
         correlated within a sub-network (for example [O III] 4959/5007 is fixed
         by atomic physics) and upstream publishes no covariance, so quadrature
         propagation would invent errors. Default ``True``.
@@ -2226,19 +2237,17 @@ class Fitter:
     (thread compilation, caching). The *returned* loss function and sampler
     engines are fully JIT-compiled and reusable across galaxies.
 
-    **Background compilation**: Background compilation is now opt-in via the
+    **Background compilation**: Background compilation is opt-in via the
     ``compile_modes`` parameter (default ``None`` = no background thread).
     The first ``run()`` call will compile lazily. Set ``compile_modes="auto"``
     or ``compile_modes=("mcmc_nuts",)`` to spawn a daemon thread and pre-compile
-    specified inference modes before ``run()`` is called (typically <1s if warm,
-    or the full compile time on cold XLA). Set ``TENGRI_NO_BACKGROUND_COMPILE=1``
-    in the environment to disable even when ``compile_modes`` is set (test
-    environments).
+    specified inference modes before ``run()`` is called. Set
+    ``TENGRI_NO_BACKGROUND_COMPILE=1`` in the environment to disable it even when
+    ``compile_modes`` is set.
 
     **Engine caching**: Compiled engines are cached on the Model object so that
     multiple Fitters created with the same Model but different data reuse the
-    same XLA programs. Cache key depends on data_type, dimensionality, free
-    parameter names, and feature flags (emission lines, calibration).
+    same XLA programs.
 
     References
     ----------
@@ -2248,7 +2257,7 @@ class Fitter:
 
     Examples
     --------
-    Fit a single galaxy with the default method, ``"mcmc_nuts_fast"``. The fitter takes a
+    Fit a single galaxy with the default method, ``"mcmc_nuts"``. The fitter takes a
     :class:`~tengri.ForwardModel`, so wrap the SED chain first:
 
     >>> from tengri import Fitter, ForwardModel, SEDModel  # doctest: +SKIP
@@ -2542,6 +2551,16 @@ class Fitter:
                     raise ValueError(
                         f"Parameter {key!r} is not a valid parameter name. "
                         f"Valid parameters: {all_params}"
+                    )
+                static = _SPEC_STATIC_FORWARD_PARAMS.get(key, False)
+                if static is None or (
+                    static
+                    and static(self._params_override[key]) != static(self._fixed_values[key])
+                ):
+                    raise ValueError(
+                        f"params_override cannot change {key!r}: the forward model reads this "
+                        f"Fixed parameter from its spec at construction; rebuild the model with "
+                        f"{key}={self._params_override[key]!r}."
                     )
                 # Check if the built likelihood can read this parameter.
                 # Noise parameters are only wired into the likelihood when
@@ -3005,12 +3024,7 @@ class Fitter:
 
     @property
     def model(self):
-        """The fit's model. The first read after construction settles a deferred per-age table.
-
-        Construction, ``repr`` and pickling read the stored model without settling. Inside
-        ``run()`` the flag ``_per_age_declined`` is set until the gate decides, so the gate
-        alone decides a run.
-        """
+        """The fit's model."""
         if getattr(self, "_per_age_deferred", False) and not getattr(
             self, "_per_age_declined", False
         ):
@@ -3415,6 +3429,34 @@ class Fitter:
         self._compilation_thread = thread
         thread.start()
 
+    #: Bound on each memoized compiled-kernel cache (LRU), so varying-config workloads
+    #: cannot grow retention without limit.
+    _BATCH_KERNEL_CACHE_MAX = 16
+
+    def _memo_batch_kernel(self, cache_attr, key, builder):
+        """Instance-scoped LRU memo for a compiled kernel (MAP multistart).
+
+        Returns ``builder()`` uncached when ``key`` is ``None``; otherwise caches
+        the built wrapper in ``self.__dict__[cache_attr]`` keyed by ``key`` so
+        ``jax.jit`` can reuse the compiled executable across calls. The cache is
+        bounded at :attr:`_BATCH_KERNEL_CACHE_MAX` (LRU eviction).
+        """
+        if key is None:
+            return builder()
+        cache = self.__dict__.setdefault(cache_attr, {})
+        fn = cache.get(key)
+        if fn is None:
+            fn = builder()
+            cache[key] = fn
+            if len(cache) > self._BATCH_KERNEL_CACHE_MAX:
+                # dicts preserve insertion order, drop the oldest (least recent).
+                cache.pop(next(iter(cache)))
+        else:
+            # LRU touch: reinsert so a hit becomes the most-recently-used entry.
+            del cache[key]
+            cache[key] = fn
+        return fn
+
     def compile_signature(self) -> tuple:
         """Return a hashable signature for cross-galaxy engine reuse.
 
@@ -3424,24 +3466,17 @@ class Fitter:
         even if they reference different SEDModel instances (as long as
         those instances have the same compile_signature).
 
-        The signature does NOT include memory_mode, as it does not change
-        the generated HLO graph, it only affects posterior-chunking
-        behavior in the analysis layer (see _draw_jit_samples and
-        _draw_nonlinear_jit_samples). Toggling memory_mode between
+        The signature does not include ``memory_mode``. Toggling it between
         "fast" and "low" reuses the same cached engine.
 
         Returns
         -------
         tuple
-            Hashable immutable signature suitable for keying into
-            the module-level _SHARED_ENGINE_CACHE.
+            Hashable immutable signature suitable for keying an engine cache.
 
         Notes
         -----
-        Used by _get_or_build_engine to enable cross-galaxy engine reuse
-        in PopulationFitter and CatalogFitter. The signature is computed
-        ONCE per Fitter construction and cached to avoid recomputation
-        in tight loops.
+        Lets PopulationFitter and CatalogFitter reuse one engine across galaxies.
         """
         model_sig = self.model.compile_signature()
         # Single source of truth with the engine cache: _engine_cache_key
@@ -3775,25 +3810,21 @@ class Fitter:
         ----------
         n_iterations : int
             Iteration count for the pre-compilation run.  Changing
-            ``n_iterations`` at run time does NOT trigger recompilation
-            (the iteration count is a dynamic traced value).
+            ``n_iterations`` at run time does NOT trigger recompilation.
         n_samples : int
             Compile for this sample count.  Changing ``n_samples``
-            at run time DOES trigger recompilation (array shapes
-            depend on it).
+            at run time DOES trigger recompilation.
         n_posterior_samples : int
             Compile posterior draw for this many samples.
         modes : tuple of str
             Which VI sample modes to pre-compile. Each mode compiles
-            separately. Default covers MGVI + geoVI update (fastest).
-            Add ``"nonlinear_resample"`` for full geoVI (~56s extra).
+            separately. Default covers MGVI + geoVI update.
+            Add ``"nonlinear_resample"`` for full geoVI.
         mcmc_methods : tuple of str
             MCMC methods to pre-compile. Supported values:
             ``"nuts"``, ``"hmc"``, ``"dynamic_hmc"``, ``"ghmc"``.
-            Each call runs the full warmup + chain scan through JIT so
-            the XLA disk cache is populated before the first user call.
-            After ``fitter.compile(mcmc_methods=["nuts"])``, a fresh
-            kernel restart deserializes in <1s instead of ~23s.
+            The XLA disk cache is populated before the first ``run()`` call,
+            so a fresh kernel restart reuses the compiled program.
         n_warmup : int
             Warmup steps used for the MCMC compilation run.
         n_burnin : int
@@ -3802,10 +3833,8 @@ class Fitter:
             Sample steps used for the MCMC compilation run.
         nss : bool
             Pre-compile the NSS (nested slice sampling) step and init
-            functions.  NSS has a ~10–15s cold compile on the first
-            ``fitter.run("nss")`` call; setting ``nss=True`` moves that cost
-            to compile time.  ``data_args`` is traced so the compiled program
-            is reused across galaxies with the same model configuration.
+            functions.  The compiled program is reused across galaxies with
+            the same model configuration.
         verbose : bool
             Print compilation progress.
 
@@ -3815,29 +3844,25 @@ class Fitter:
 
         Notes
         -----
-        **Compilation mechanics**: Pre-compilation invokes ``jax.jit`` on
-        the forward model's SED prediction and inference engines, storing
-        compiled XLA programs to disk. First ``fitter.run()`` will skip
-        XLA overhead by loading pre-compiled kernels. Typical times:
-        ``"linear_resample"`` + ``"nonlinear_update"`` ~3s; full modes ~60s;
-        NUTS ~23s (once per unique model shape).
+        **Compilation**: Pre-compilation stores the compiled XLA programs to
+        disk. The first ``fitter.run()`` then skips XLA compilation by loading
+        the pre-compiled kernels.
 
-        **MCMC cache key**: The XLA program is keyed on ``logdensity_fn_2arg``
-        identity, ``n_warmup``, ``n_burnin``, ``n_mcmc_samples``, and
-        ``use_dense``.  Use the same values here as in ``fitter.run()`` to
-        guarantee a cache hit.  Changing galaxy data does **not** invalidate
-        the cache (``data_args`` is traced, not static).
+        **MCMC cache**: Use the same ``n_warmup``, ``n_burnin``,
+        ``n_mcmc_samples`` and ``use_dense`` values here as in ``fitter.run()``
+        to guarantee a cache hit.  Changing galaxy data does **not** invalidate
+        the cache.
 
         **JIT-compatible**: yes, internally calls JIT-compiled JAX functions.
 
         Example
         -------
         >>> fitter = Fitter(forward, data, noise)
-        >>> fitter.compile()  # ~3s for default VI modes
-        >>> fitter.compile(mcmc_methods=["nuts"])  # ~23s, then instant restarts
-        >>> fitter.compile(nss=True)  # ~12s, then instant restarts
-        >>> result = fitter.run("mcmc_nuts")  # instant after compile
-        >>> result = fitter.run("nss")  # instant after compile
+        >>> fitter.compile()
+        >>> fitter.compile(mcmc_methods=["nuts"])
+        >>> fitter.compile(nss=True)
+        >>> result = fitter.run("mcmc_nuts")
+        >>> result = fitter.run("nss")
         """
         dummy_pos = self._initialize_unbounded(jax.random.PRNGKey(0))
         if self._jit_sampler is None:
@@ -4242,10 +4267,10 @@ class Fitter:
         adaptation, only the actual sampling work remains.
 
         Concretely: runs the smallest meaningful inference (a few
-        warmup steps + a handful of samples) to (1) compile every
-        JIT'd kernel in the loss / sampler stack against the current
-        data shape, and (2) write step size + mass matrix (or
-        equivalent) into the per-model adaptation cache. The
+        warmup steps + a handful of samples) to (1) compile the
+        kernels against the current data shape, and (2) write step
+        size + mass matrix (or equivalent) into the per-model
+        adaptation cache. The
         persistent XLA cache (``~/.cache/tengri_jax_cache``) also
         captures the compile, so a fresh Python process sees a warm
         XLA cache too.
@@ -4257,8 +4282,7 @@ class Fitter:
             :meth:`run`.
         n_chains : int or None
             If set and greater than 1, also pre-compile the multichain
-            ``jax.vmap`` path for ``n_chains`` so the second multichain
-            call has zero compile latency. Only meaningful for backends
+            path for ``n_chains``. Only meaningful for backends
             that support ``n_chains`` (NUTS / HMC / dHMC / GHMC / MCLMC /
             adjusted MCLMC / raytrace).
         key : jax.random.PRNGKey or None
@@ -4267,20 +4291,14 @@ class Fitter:
             subsequent real fit.
         **kwargs
             Forwarded to the throwaway :meth:`run`, so the pre-warm can be
-            matched to the fit it is warming. **This matters more than it
-            looks.** A pre-warm only removes compile from a later fit if it
-            compiles the *same program*, and for NUTS the program is keyed on
-            the budget: ``adapt_chain`` takes ``n_warmup`` as a static
-            argument (it is the ``lax.scan`` length) and ``sample_chain``
-            traces against a ``chain_keys`` array of length
-            ``n_burnin + n_samples``. So a default pre-warm (``n_samples=10``,
-            ``n_warmup=300``) and a fit at ``n_warmup=600, n_samples=600``
-            compile four modules where the fit alone would compile two.
-            Structural knobs are cheaper to match than budget ones:
-            ``max_num_doublings``, ``dense_mass_matrix`` and ``precondition``
-            change the program without changing how much of it runs, whereas
-            matching ``n_warmup`` / ``n_samples`` means the pre-warm does the
-            fit's own sampling work.
+            matched to the fit it is warming. A pre-warm only removes compile
+            from a later fit if it compiles the *same program*, and for NUTS
+            the program depends on the budget (``n_warmup``, ``n_burnin`` and
+            ``n_samples``). Structural knobs are cheaper to match than budget
+            ones: ``max_num_doublings``, ``dense_mass_matrix`` and
+            ``precondition`` change the program without changing how much of
+            it runs, whereas matching ``n_warmup`` / ``n_samples`` means the
+            pre-warm does the fit's own sampling work.
 
         Returns
         -------
@@ -4297,8 +4315,7 @@ class Fitter:
         -----
         Pre-warming is **soft**: any exception raised during the throwaway
         call is swallowed so the real ``run()`` surfaces the genuine error
-        with a richer traceback. Calling ``prewarm`` redundantly is cheap
-        both caches are short-circuited.
+        with a richer traceback. Calling ``prewarm`` redundantly is cheap.
         """
         import jax as _jax
 
@@ -4392,16 +4409,12 @@ class Fitter:
         Reload in a fresh Python process with :meth:`load_cache` to skip
         sampler warmup on the next :meth:`run` call. Useful when the same
         model+data is fit repeatedly across notebook restarts or batch
-        jobs, warmup window adaptation typically dominates first-call
-        wall time on a warm XLA cache.
+        jobs.
 
-        Stored payload:
-
-        - ``adaptation`` : dict keyed by ``(engine_key, method_key)``, the
-          contents of the model's cache namespace under ``"adaptation"``.
-        - ``spec_fingerprint`` : a content hash of the free-parameter names
-          and prior shape, used by :meth:`load_cache` to refuse to load a
-          cache that was written for a different model.
+        Stored payload: the sampler adaptation, and a ``spec_fingerprint``, a
+        content hash of the free-parameter names and prior shape, used by
+        :meth:`load_cache` to refuse to load a cache that was written for a
+        different model.
 
         Parameters
         ----------
@@ -4532,17 +4545,17 @@ class Fitter:
         Parameters
         ----------
         method : str, optional
-            Inference method (case-sensitive). Default ``"mcmc_nuts_fast"``.
+            Inference method (case-sensitive). Default ``"mcmc_nuts"``.
 
             **Variational Inference (VI)**
 
             - ``"vi"``: geoVI via NIFTy (nonlinear, default for D>20)
             - ``"vi_nonlinear"``: geoVI via NIFTy (alias of ``vi``)
             - ``"vi_linear"``: MGVI via NIFTy (linearized Gaussian)
-            - ``"vi_nonlinear_fast"``: geoVI fast path (~35% faster, no logging)
-            - ``"vi_linear_fast"``: MGVI fast path (~35% faster, no logging)
+            - ``"vi_nonlinear_fast"``: geoVI fast path (no logging)
+            - ``"vi_linear_fast"``: MGVI fast path (no logging)
             - ``"native_vi_nonlinear"``: Native JAX geoVI (**broken**: segfaults
-              on DPL/dense_basis photometry mocks, issue #231)
+              on DPL/dense_basis photometry mocks)
             - ``"native_vi_linear"``: Native JAX MGVI (**broken**: same segfault)
 
             **MCMC Sampling**
@@ -4553,15 +4566,12 @@ class Fitter:
             - ``"mcmc_hmc"``: Standard HMC (fixed trajectory length)
             - ``"mcmc_dynamic_hmc"``: Dynamic HMC (adaptive trajectory)
             - ``"mcmc_chees"``: ChEES-HMC, one trajectory length learned from
-              cross-chain statistics so the chains stay lock-step (experimental;
-              measured in ``bench/reports/2026-08-30_chees_hmc.md``)
+              cross-chain statistics so the chains stay lock-step (experimental)
             - ``"mcmc_smc"``: Tempered Sequential Monte Carlo -- a particle
               population annealed from the exact standardized ``N(0, I)`` prior
-              to the posterior, so it never starts at the MAP (experimental;
-              measured in ``bench/reports/2026-08-31_smc_evaluation.md``)
+              to the posterior, so it never starts at the MAP (experimental)
             - ``"mcmc_ghmc"``: Generalized HMC (**broken**: R-hat ~ 2.5-3.1,
-              ESS ~ 1 on D=6-8 mocks; MEADS adaptation did not fix it, see
-              ``bench/reports/2026-08-30_ghmc_meads_adaptation.md``)
+              ESS ~ 1 on D=6-8 mocks)
             - ``"mcmc_mclmc"``: MCLMC (**broken**: R-hat ~ 1.7, ESS ~ 1)
             - ``"mcmc_adjusted_mclmc"``: MCLMC + Metropolis correction
             - ``"mcmc_ess"``: Elliptical Slice Sampling (gradient-free)
@@ -4594,25 +4604,32 @@ class Fitter:
             wrong answers or crashes in its own registry entry. Default
             ``False``, which raises :class:`~tengri.BackendError` naming the
             specific failure. Intended for benchmarking and backend
-            development, not for science (#1287).
+            development, not for science.
 
         prewarm : bool, optional
             JIT-compile the loss/gradient before the fit loop, populating the
             persistent cache so the fit runs warm. Default ``True``; pass
-            ``False`` for the previous lazy compile-on-first-call behavior. (The
+            ``False`` to compile lazily on first call. (The
             fit-time approximation policy is set with ``approx=`` on the
             :class:`Fitter` constructor / :meth:`ForwardModel.fit`, not here.)
 
         **kwargs
             Method-specific keyword arguments passed to the underlying backend:
 
-            - **VI methods**: ``n_samples``, ``n_kl_iter``, ``tol_kl``, ``sample_mode``,
-              ``verbose``, ``mirror_samples``.
-            - **MCMC methods**: ``n_steps``, ``n_warmup``, ``thin``, ``step_size``,
-              ``mass_matrix``, ``adapt_step_size``, ``verbose``.
-            - **MAP/Laplace**: ``n_steps``, ``step_size``, ``lr``, ``verbose``.
-            - **Pathfinder**: ``n_steps``, ``n_init``, ``step_size``, ``verbose``.
-            - **NSS**: ``n_live``, ``n_batch``, ``slice_width``, ``verbose``.
+            - **VI (NIFTy)**: ``n_iterations``, ``n_samples``, ``n_posterior_samples``,
+              ``sample_mode``, ``vi_config``, ``verbose``.
+            - **MCMC** (``mcmc_nuts``, ``mcmc_hmc``, ...): ``n_warmup``, ``n_burnin``,
+              ``n_samples``, ``n_chains``, ``target_accept_rate``,
+              ``dense_mass_matrix``, ``verbose``; ``mcmc_hmc`` also takes
+              ``n_leapfrog_steps``.
+            - **mcmc_raytrace**: ``n_steps``, ``n_burnin``, ``n_chains``,
+              ``n_leapfrog_steps``, ``step_size``, ``verbose``.
+            - **MAP**: ``n_steps``, ``learning_rate``, ``optimizer``, ``n_restarts``,
+              ``verbose``.
+            - **Laplace**: ``n_map_steps``, ``verbose``.
+            - **Pathfinder**: ``precondition``, ``verbose``.
+            - **NSS**: ``preset``, ``n_live``, ``num_inner_steps``,
+              ``n_posterior_samples``, ``verbose``.
 
             See backend docstrings for full option documentation.
 
@@ -4626,7 +4643,7 @@ class Fitter:
             - ``method`` : str, Method used.
             - ``diagnostics`` : dict, Convergence/quality metrics.
             - ``log_evidence`` : float or None, ln Z [nats] of the exact data density,
-              Gaussian normalization included (NSS and Laplace; #3427).
+              Gaussian normalization included (NSS and Laplace).
             - ``wall_time_s`` : float, Total runtime.
 
             The Posterior also has derived quantity methods:
@@ -4645,7 +4662,7 @@ class Fitter:
         -----
         **Method selection strategy:**
 
-        - **Default** (``"mcmc_nuts_fast"``): four NUTS chains on the mass-profiled
+        - **Default** (``"mcmc_nuts"``): four NUTS chains on the mass-profiled
           posterior; the fast photometry recipe for single galaxies.
         - **Variational** (``"vi"``): geoVI is recommended for high-dimensional problems
           (D>50) and population fitting. Captures non-Gaussian posterior geometry.
@@ -4657,14 +4674,6 @@ class Fitter:
           comparing competing physical models (e.g., different dust laws).
 
         **Important gotchas:**
-
-        - **VI posterior equivalence**: ``"vi"`` (NIFTy geoVI) and ``"vi_native"``
-          (pure JAX geoVI) target the same objective but are NOT posterior-equivalent.
-          The native version is ~19× faster but produces different posterior shapes
-          on some problems (e.g., PSD timescale can differ by order of magnitude).
-          Validate before swapping methods. See
-          ``bench/reports/2026-04-17_native_vs_nifty.md`` in the repository
-          (outside the docs tree, so it is not a linkable document).
 
         - **VIConfig.n_samples doubling**: In geoVI, when ``mirror_samples=True``
           (default), ``n_samples=3`` produces 6 effective samples (3 + 3 mirrors).
@@ -4694,17 +4703,13 @@ class Fitter:
         Pass ``key=jax.random.PRNGKey(seed)`` to control randomness across runs.
         ``key=None`` defaults to ``PRNGKey(42)`` for reproducibility.
 
-        **Compile-cache behavior (smart lean, 2026-05):**
+        **Compile-cache behavior:**
 
         ``run`` accepts a ``lean`` kwarg (default inferred from
         ``tengri.lean()`` / ``tengri.persistent()`` context). With
-        ``lean=True`` (the default), the inference-body cache is
-        cleared of *stale* entries, every entry whose
-        ``(compile_signature, method)`` differs from the current call
-        is dropped, but the entry that matches the current call (if it
-        exists from a prior identical run) is kept. Forward-model,
-        log-density, loss, and gradient compiles survive unconditionally.
-        Implications:
+        ``lean=True`` (the default), compiled inference bodies for other
+        models or methods are dropped before the run, while the one that
+        matches the current call is kept. Implications:
 
         - Multi-phase notebooks (MAP → HMC → posterior-predictive)
           peak at one inference scan body in RAM, not several.
@@ -4743,14 +4748,16 @@ class Fitter:
 
         **Example 2: Exact posterior with NUTS (small-D)**
 
-        >>> result = fitter.run("mcmc_nuts", n_warmup=500, n_steps=2000)
+        >>> result = fitter.run("mcmc_nuts", n_warmup=500, n_samples=2000)
         >>> samples = result.samples["stellar_mass"]
         >>> print(f"M_star = {jnp.median(samples):.2e} Msun")
 
         **Example 3: Warm-start MCMC from MAP**
 
         >>> result_map = fitter.run("map", n_steps=1500)
-        >>> result_mcmc = fitter.run("mcmc_nuts", init_from=result_map, n_warmup=300, n_steps=1000)
+        >>> result_mcmc = fitter.run(
+        ...     "mcmc_nuts", init_from=result_map, n_warmup=300, n_samples=1000
+        ... )
 
         **Example 4: Nested sampling for Bayesian model comparison**
 
@@ -5108,12 +5115,10 @@ class Fitter:
 
         # Available methods
         lines.append("")
-        lines.append(
-            "  Methods:     vi, vi_linear, vi_nonlinear_fast, vi_linear_fast, "
-            "vi_native, vi_native_linear, mcmc, mcmc_raytrace, mcmc_nuts, "
-            "mcmc_hmc, mcmc_dynamic_hmc, mcmc_chees, mcmc_ghmc, mcmc_mclmc, "
-            "mcmc_adjusted_mclmc, mcmc_ess, map, laplace, pathfinder, nss, auto"
-        )
+        from tengri.inference._backend_registry import _BACKENDS
+
+        runnable = sorted(n for n, e in _BACKENDS.items() if e.tier != "broken")
+        lines.append("  Methods:     " + ", ".join([*runnable, "auto"]))
 
         lines.append(sep)
         return "\n".join(lines)
@@ -5155,12 +5160,19 @@ class Fitter:
         method : str
             "jit" (default), JIT-compiled CG solve, ~0.2ms/sample.
             "blackjax", BlackJAX NUTS (independent MCMC, not geoVI).
-            "nifty", NIFTy draw_linear_residual (slow, ~540ms/sample).
+            "nifty", NIFTy draw_linear_residual (slow, ~540ms/sample);
+            "linear" is an alias.
         posterior_chunk_size : int, optional
             If set, process CG draws in chunks of this size, peak memory
             becomes O(chunk · D) instead of O(n_samples · D). JIT cache
             hits across chunks, so wall-time overhead is negligible.
+
+        Raises
+        ------
+        ParameterError
+            If ``method`` is not one of the values above.
         """
+        check_posterior_method(method, "Fitter._draw_posterior_samples")
         if method == "jit":
             return self._draw_jit_samples(
                 pos_dict,
@@ -5425,906 +5437,19 @@ class Fitter:
         converged_pos = jft.Vector(pos_dict)
         draw_keys = jax.random.split(key, n_samples)
         for sub_key in draw_keys:
-            try:
-                residual, _ = jft.draw_linear_residual(
-                    likelihood,
-                    converged_pos,
-                    sub_key,
-                    cg_kwargs={"absdelta": 1e-4, "maxiter": 30},
-                )
-                sample_tree = residual.tree if hasattr(residual, "tree") else dict(residual)
-                pos_tree = (
-                    converged_pos.tree if hasattr(converged_pos, "tree") else dict(converged_pos)
-                )
-                combined = {k: pos_tree[k] + sample_tree[k] for k in pos_tree}
-                existing_samples.append(combined)
-            except (TypeError, ValueError, AttributeError, KeyError, RuntimeError):
-                # TypeError: NIFTy API mismatch or dict() conversion failed
-                # ValueError: invalid cg_kwargs configuration
-                # AttributeError: missing .tree attribute
-                # KeyError: position/sample tree key mismatch
-                # RuntimeError: linear solver failed to converge
-                # Stop generating warmup samples and return what we have
-                break
+            residual, _ = jft.draw_linear_residual(
+                likelihood,
+                converged_pos,
+                sub_key,
+                cg_kwargs={"absdelta": 1e-4, "maxiter": 30},
+            )
+            sample_tree = residual.tree if hasattr(residual, "tree") else dict(residual)
+            pos_tree = (
+                converged_pos.tree if hasattr(converged_pos, "tree") else dict(converged_pos)
+            )
+            existing_samples.append({k: pos_tree[k] + sample_tree[k] for k in pos_tree})
 
         return existing_samples
-
-    # ── Batch ─────────────────────────────────────────────────────────
-
-    def fit_batch(
-        self,
-        batch,
-        *,
-        method=DEFAULT_METHOD,
-        key=None,
-        verbose=True,
-        **kwargs,
-    ):
-        """Fit a batch of galaxies efficiently.
-
-        Creates a Fitter per galaxy, sharing the XLA compilation cache.
-        The first galaxy pays compile cost; subsequent galaxies load
-        from the persistent XLA cache (milliseconds each).
-
-        Works with any inference method, vi (default) gives
-        the best speed. Also usable for hierarchical individual fits.
-
-        Parameters
-        ----------
-        batch : list of dict
-            Each dict has "flux_obs" and "noise" arrays.
-        method : str
-            Default ``"mcmc_nuts_fast"``. Any method from run().
-        key : PRNGKey, optional
-            Random seed for sampling methods. Default: ``jax.random.PRNGKey(42)``.
-        verbose : bool
-            Print progress. Default: ``True``.
-        **kwargs
-            Passed to run() (n_iterations, n_samples, n_seeds, etc).
-
-        Returns
-        -------
-        list of Posterior
-            Inference results for each galaxy, in order.
-
-        Notes
-        -----
-        **Parallelization strategy**:
-
-        - For ``method="map"`` with precomputed photometry: uses ``jax.vmap``
-          to fit all galaxies in a single JIT call (1-2s total).
-        - For MCMC methods with fixed SFH: uses ``jax.vmap`` + shared adaptation.
-        - Otherwise: sequential Fitter per galaxy (load from XLA cache).
-
-        **Compilation caching**: All Fitters share the same Model instance,
-        enabling persistent XLA cache. After first galaxy, subsequent fits
-        are 10-100× faster depending on method.
-
-        **Native VI tuning**: When ``method`` contains ``"native"`` and
-        ``n_seeds`` is not explicitly passed, automatically sets ``n_seeds=5``
-        for better convergence.
-
-        Examples
-        --------
-        Batch fit 100 galaxies:
-
-        >>> batch = [{"flux_obs": f, "noise": n} for f, n in zip(fluxes, noises)]
-        >>> results = fitter.fit_batch(batch, method="vi")
-        >>> # First: ~2s compile. Rest: ~2ms each. Total: ~0.2s per galaxy.
-
-        Warm-start from MAP:
-
-        >>> results_map = fitter.fit_batch(batch, method="map", n_steps=500)
-        >>> results_vi = fitter.fit_batch(batch, method="vi", init_from=results_map)
-        """
-        if key is None:
-            key = jax.random.PRNGKey(42)
-
-        if "native" in method and "n_seeds" not in kwargs:
-            kwargs["n_seeds"] = 5
-
-        n_gal = len(batch)
-        if verbose:
-            logger.info("fit_batch: %d galaxies, method=%s", n_gal, method)
-
-        # vmap batch MAP: vectorize optimization over all galaxies in one JIT call.
-        # Enabled when: method="map", precomp is set (same model for all galaxies),
-        # and all galaxies have the same data shape.
-        _same_shape = n_gal > 1 and all(
-            jnp.asarray(g["flux_obs"]).shape == jnp.asarray(batch[0]["flux_obs"]).shape
-            for g in batch
-        )
-        _use_vmap_map = (
-            method == "map" and self.model.has_fixedz_photometry_precompute and _same_shape
-        )
-
-        if _use_vmap_map:
-            return self._fit_batch_vmap_map(batch, key=key, verbose=verbose, **kwargs)
-
-        # vmap batch MCMC: vectorize sampling over all galaxies in one JIT call.
-        _mcmc_methods = {
-            "mcmc_nuts",
-            "mcmc_hmc",
-            "mcmc_dynamic_hmc",
-            "mcmc_ghmc",
-        }
-        _use_vmap_mcmc = (
-            method in _mcmc_methods
-            and self.model.has_fixedz_photometry_precompute
-            and _same_shape
-            and not self.spec.stochastic
-        )
-
-        if _use_vmap_mcmc:
-            return self._fit_batch_vmap_mcmc(
-                batch,
-                key=key,
-                method=method,
-                verbose=verbose,
-                **kwargs,
-            )
-
-        results = []
-        t0 = time.time()
-
-        for i, gal in enumerate(batch):
-            gal_key = jax.random.fold_in(key, i)
-            t_gal = time.time()
-
-            fitter_i = Fitter(
-                self.model,
-                gal["flux_obs"],
-                gal["noise"],
-                data_type=self.data_type,
-            )
-            result_i = fitter_i.run(method, key=gal_key, verbose=False, **kwargs)
-            results.append(result_i)
-
-            dt = time.time() - t_gal
-            if verbose and (i < 3 or (i + 1) % max(1, n_gal // 10) == 0 or i == n_gal - 1):
-                chi2 = result_i.diagnostics.get("chi2_dof", "?")
-                chi2_str = f"{chi2:.2f}" if isinstance(chi2, float) else str(chi2)
-                logger.info("  Galaxy %d/%d: chi2/dof=%s, %.1fs", i + 1, n_gal, chi2_str, dt)
-
-        t_total = time.time() - t0
-        if verbose:
-            logger.info(
-                "  Done: %d galaxies in %.1fs (%.1fs/galaxy)",
-                n_gal,
-                t_total,
-                t_total / n_gal,
-            )
-
-        return results
-
-    def _fit_batch_vmap_mcmc(
-        self,
-        batch,
-        *,
-        key,
-        method="mcmc_nuts",
-        verbose=True,
-        **kwargs,
-    ):
-        """Vectorized MCMC sampling over a batch using jax.vmap.
-
-        All galaxies share the same compiled XLA kernel, adaptation
-        parameters are computed on the first galaxy and reused for all.
-        A single ``jax.jit(jax.vmap(...))`` call runs sampling for all
-        galaxies in parallel.
-
-        Requirements: same model structure, same data shape, parametric SFH.
-        """
-        from jax.flatten_util import ravel_pytree
-
-        from tengri.inference.backends.mcmc._shared import (
-            DEFAULT_MAX_NUM_DOUBLINGS,
-            _check_blackjax_floor,
-            _get_flat_logdensity,
-            _get_hmc_kernel,
-            _get_nuts_kernel,
-            _stabilize_dense_mass_step,
-        )
-
-        _check_blackjax_floor()
-        import blackjax
-
-        from tengri.inference.posterior import Posterior
-
-        n_warmup = kwargs.get("n_warmup", 300)
-        n_burnin = kwargs.get("n_burnin", 100)
-        n_samples = kwargs.get("n_samples", 1000)
-        target_accept_rate = kwargs.get("target_accept_rate", 0.85)
-        max_num_doublings = kwargs.get("max_num_doublings", DEFAULT_MAX_NUM_DOUBLINGS)
-        dense_mass_matrix = kwargs.get("dense_mass_matrix", True)
-        n_leapfrog_steps = kwargs.get("n_leapfrog_steps", 10)
-        alpha = kwargs.get("alpha", 0.8)
-        delta = kwargs.get("delta", 0.1)
-
-        n_gal = len(batch)
-        t0 = time.time()
-
-        # All galaxies must have the same band count, vmap requires uniform shapes.
-        n_obs_set = {len(g["flux_obs"]) for g in batch}
-        if len(n_obs_set) != 1:
-            raise ValueError(
-                f"_fit_batch_vmap_mcmc requires all galaxies to have the same number of "
-                f"observations, but got sizes: {sorted(n_obs_set)}. "
-                "Use fit_batch with vmap=False to handle heterogeneous data."
-            )
-
-        # Stack galaxy data into batch arrays (n_gal, n_obs)
-        flux_batch = jnp.stack([jnp.asarray(g["flux_obs"]) for g in batch])
-        noise_batch = jnp.stack([jnp.asarray(g["noise"]) for g in batch])
-        batch_data_args = {
-            "data": flux_batch,
-            "noise": noise_batch,
-            "sqrt_noise_inv": inv_noise_std(noise_batch),
-        }
-
-        # Get shared logdensity (cached on Model, stable identity)
-        init_params = self._initialize_unbounded(jax.random.PRNGKey(0))
-        logdensity_flat_2arg, unravel_fn, _, _ = _get_flat_logdensity(self, init_params)
-
-        # Initialize params per galaxy
-        init_keys = jax.random.split(key, n_gal + 2)
-        key = init_keys[0]
-        adapt_key = init_keys[1]
-        init_params_list = [self._initialize_unbounded(init_keys[2 + i]) for i in range(n_gal)]
-        init_flats = jnp.stack([ravel_pytree(p)[0] for p in init_params_list])
-
-        n_dim = init_flats.shape[1]
-        from tengri.inference.backends.mcmc.nuts import resolve_dense_mass_gate
-
-        # One adaptation is shared across the whole batch here, so a mass
-        # matrix silently downgraded on this seam is downgraded for every
-        # galaxy at once. Forward the spec: without it the auto-policy's
-        # dense_basis exception cannot fire, and a dense_basis spec at
-        # n_dim <= 12 would be GRANTED the dense mass the policy exists to
-        # refuse (the 22.78 GB shape of #319) — on this seam, for every
-        # galaxy in the batch at once.
-        use_dense = resolve_dense_mass_gate(
-            dense_mass_matrix,
-            n_dim,
-            method="fit_batch",
-            verbose=verbose,
-            spec=getattr(self, "spec", None),
-        )
-
-        # Adaptation on the first galaxy, shared across the batch. Wrapped in a
-        # memoized jax.jit that takes the galaxy data as a *traced* argument so the
-        # compiled warmup is reused across fit_batch calls. The eager form built a
-        # fresh ``window_adaptation`` (with a fresh log-density closure) every call
-        # a fresh function identity that JAX's in-memory compile cache never
-        # reused, so it retained one warmup executable per call (~20 MB/call leak on
-        # a long-lived Fitter). Data enters traced, so the adaptation still runs on
-        # the current galaxy each call and the numbers are unchanged; this mirrors
-        # the single-galaxy path's module-level ``run_chain`` jit.
-        first_data_args = jax.tree.map(lambda x: x[0], batch_data_args)
-
-        if method == "mcmc_hmc":
-            _adapt_algo, _adapt_kwargs = blackjax.hmc, {"num_integration_steps": n_leapfrog_steps}
-        elif method == "mcmc_dynamic_hmc":
-            _adapt_algo, _adapt_kwargs = blackjax.hmc, {"num_integration_steps": 10}
-        else:  # mcmc_nuts, mcmc_ghmc, both tune with the NUTS window
-            # ``max_num_doublings`` must reach the *adaptation* kernel, not only the
-            # sampling one below. ``window_adaptation`` runs its own NUTS and
-            # forwards ``**extra_parameters`` into it, so leaving it out ran warmup
-            # at BlackJAX's default of 10 -- up to 1023 leapfrogs per step -- for
-            # every caller who asked for a cap. That is the expensive half: during
-            # warmup the step size has not converged, so trees are at their deepest.
-            # ``bench/reports/2026-08-31_catalog_batched_samplers.md`` Finding 2
-            # measured the same omission on the single-galaxy path at 54.88 s -> 2.14 s
-            # for one 50 + 50 cell, and fixed it there; this entry point was missed.
-            _adapt_algo, _adapt_kwargs = blackjax.nuts, {"max_num_doublings": max_num_doublings}
-
-        def _run_window_adaptation(adapt_key, init_flat, data_args_first):
-            """Window-adapt step size / mass matrix on the first galaxy.
-
-            ``data_args_first`` is a *traced* argument, so this compiles once and
-            is reused across ``fit_batch`` calls (memoized below). Not public API.
-            """
-
-            def _ld(pos):
-                """Single-galaxy log-density closing over the traced data."""
-                return logdensity_flat_2arg(pos, data_args_first)
-
-            warmup = blackjax.window_adaptation(
-                _adapt_algo,
-                _ld,
-                is_mass_matrix_diagonal=not use_dense,
-                target_acceptance_rate=target_accept_rate,
-                **_adapt_kwargs,
-            )
-            (_, adapt_params), _ = warmup.run(adapt_key, init_flat, num_steps=n_warmup)
-            return adapt_params["step_size"], adapt_params["inverse_mass_matrix"]
-
-        _adapt_kernel_key = (
-            "vmap_mcmc_adapt",
-            self.compile_signature(),
-            method,
-            int(n_warmup),
-            bool(use_dense),
-            float(target_accept_rate),
-            int(n_leapfrog_steps),
-            # In the key because it now reaches the warmup kernel: a step size
-            # dual-averaged under one cap is not the one another cap would find,
-            # so a cached adaptation reused across caps would sample at the wrong
-            # step size and nothing would say so.
-            int(max_num_doublings),
-            int(n_dim),
-        )
-        _run_adapt = self._memo_batch_kernel(
-            "_batch_adapt_kernel_cache",
-            _adapt_kernel_key,
-            lambda: jax.jit(_run_window_adaptation),
-        )
-        step_size, inv_mass_matrix = _run_adapt(adapt_key, init_flats[0], first_data_args)
-
-        # Post-adaptation step size stability probe for dense mass matrix (#2157).
-        # GHMC is excluded: _stabilize_dense_mass_step drives an HMC/NUTS-shaped
-        # kernel, and the GHMC kernel takes an extra positional (delta) the
-        # probe does not pass — calling it would TypeError. The single-galaxy
-        # GHMC path carries no probe either; its persistent-momentum step
-        # dynamics are not the #1999 divergence mode the probe exists for.
-        if use_dense and method != "mcmc_ghmc":
-            import blackjax
-
-            initial_state = blackjax.nuts.init(
-                init_flats[0], lambda p: logdensity_flat_2arg(p, first_data_args)
-            )
-            if method == "mcmc_nuts":
-                kernel = _get_nuts_kernel()
-                max_doublings = max_num_doublings
-            elif method == "mcmc_hmc":
-                kernel = _get_hmc_kernel()
-                max_doublings = n_leapfrog_steps
-            else:  # mcmc_dynamic_hmc
-                kernel = _get_hmc_kernel()
-                max_doublings = 10  # match _DHMC_WARMUP_LEAPFROG_STEPS
-
-            step_size, backoff_count = _stabilize_dense_mass_step(
-                kernel,
-                initial_state,
-                logdensity_flat_2arg,
-                first_data_args,
-                float(step_size),
-                inv_mass_matrix,
-                max_doublings,
-                sampler_name=method.upper().replace("_", "-"),
-            )
-            step_size = jnp.asarray(step_size)
-            if verbose and backoff_count > 0:
-                logger.info(
-                    f"  Dense-mass probe: step size backoff applied ({backoff_count} halving(s))"
-                )
-
-        if verbose:
-            logger.info(
-                "  vmap %s: %d galaxies × %d samples (D=%d, step_size=%.4f)",
-                method,
-                n_gal,
-                n_samples,
-                n_dim,
-                float(step_size),
-            )
-
-        # One sampling scan for every family: the registry's chain program supplies the
-        # kernel, the step and the collected draw, so the scan body is written once.
-        from tengri.inference._backend_registry import get_backend
-        from tengri.inference.backends.mcmc.chain_program import (
-            GHMCConfig,
-            HMCConfig,
-            NUTSSamplerConfig,
-            bind_logdensity,
-        )
-
-        program = get_backend(method).chain_program
-        if method == "mcmc_nuts":
-            sample_cfg = NUTSSamplerConfig(max_doublings=max_num_doublings)
-        elif method == "mcmc_hmc":
-            sample_cfg = HMCConfig(
-                n_leapfrog=n_leapfrog_steps,
-                use_dense=bool(use_dense),
-                target_accept_rate=target_accept_rate,
-            )
-        elif method == "mcmc_ghmc":
-            sample_cfg = GHMCConfig(
-                alpha=alpha, delta=delta, target_accept_rate=target_accept_rate
-            )
-        else:
-            sample_cfg = None
-        kernel = program.kernel(sample_cfg)
-
-        def _sampler_params(step_size, inv_mass_matrix):
-            """Return the ``params`` tuple the family's chain step reads.
-
-            GHMC's step takes the momentum scale, the square root of the inverse mass
-            matrix; the other families take the inverse mass matrix as it is.
-            """
-            if method != "mcmc_ghmc":
-                return (step_size, inv_mass_matrix)
-            if inv_mass_matrix.ndim == 2:
-                return (step_size, jnp.sqrt(jnp.diag(inv_mass_matrix)))
-            return (step_size, jnp.sqrt(inv_mass_matrix))
-
-        def _sample_scan(state, keys, data_args_i, step_size, inv_mass_matrix):
-            """Scan the chain program over ``keys`` for one galaxy, from ``state``.
-
-            ``step_size`` / ``inv_mass_matrix`` are threaded in (not closed over) so the
-            compiled kernel is independent of the adapted values, see
-            :meth:`_fit_batch_vmap_mcmc`. Not part of public API.
-            """
-            ld = bind_logdensity(logdensity_flat_2arg, data_args_i)
-            params = _sampler_params(step_size, inv_mass_matrix)
-
-            def _step(s, k):
-                """Advance one step and keep the position and divergence flag."""
-                s, info = program.step(kernel, s, k, ld, params, sample_cfg)
-                draw = program.collect(s, info)
-                return s, (draw.position, draw.divergent)
-
-            return jax.lax.scan(_step, state, keys)
-
-        # Single-galaxy function to vmap
-        def single_galaxy(gal_key, init_flat_i, data_args_i, step_size, inv_mass_matrix):
-            """Run inference (warmup + sampling) for a single galaxy.
-
-            Parameters
-            ----------
-            gal_key : jax.random.PRNGKey
-                Random seed for this galaxy.
-            init_flat_i : ndarray, shape (n_dim,)
-                Initial flattened unbounded parameters.
-            data_args_i : dict
-                Data arguments (fluxes, noise) for this galaxy.
-
-            Returns
-            -------
-            tuple of (ndarray, ndarray)
-                Posterior samples and (optionally) divergence indicators.
-
-            Notes
-            -----
-            Designed for use with ``jax.vmap`` in batch MCMC. Captures
-            ``program``, ``kernel`` and ``_sample_scan`` from outer scope; the adapted
-            ``step_size`` / ``inv_mass_matrix`` are passed as arguments
-            (broadcast via the vmap ``in_axes``) so the compiled kernel is
-            reusable across ``fit_batch`` calls. Not part of public API.
-            """
-            init_key, burn_key, sample_key = jax.random.split(gal_key, 3)
-            ld = bind_logdensity(logdensity_flat_2arg, data_args_i)
-            state = program.init(init_flat_i, ld, init_key, sample_cfg)
-
-            # Burn-in (discarded)
-            if n_burnin > 0:
-                burnin_keys = jax.random.split(burn_key, n_burnin)
-                state, _ = _sample_scan(
-                    state, burnin_keys, data_args_i, step_size, inv_mass_matrix
-                )
-
-            # Sampling
-            sample_keys = jax.random.split(sample_key, n_samples)
-            _, (positions, divergent) = _sample_scan(
-                state, sample_keys, data_args_i, step_size, inv_mass_matrix
-            )
-            return positions, divergent
-
-        # vmap + jit: one XLA kernel for all galaxies. The adapted step_size /
-        # inv_mass_matrix are broadcast (in_axes None) so they enter as
-        # Parameter ops, not baked Constants, which lets the memo below reuse
-        # the compiled sampler across repeated same-config fit_batch calls
-        # (a fresh closure would otherwise miss jax.jit's cache and recompile).
-        gal_keys = jax.random.split(key, n_gal)
-        _mcmc_kernel_key = (
-            "vmap_mcmc",
-            self.compile_signature(),
-            method,
-            int(n_burnin),
-            int(n_samples),
-            int(max_num_doublings),
-            int(n_leapfrog_steps),
-            float(alpha),
-            float(delta),
-            bool(use_dense),
-            int(n_dim),
-        )
-        _run_batch = self._memo_batch_mcmc_kernel(
-            _mcmc_kernel_key,
-            lambda: jax.jit(jax.vmap(single_galaxy, in_axes=(0, 0, 0, None, None))),
-        )
-        all_positions, all_divergent = _run_batch(
-            gal_keys,
-            init_flats,
-            batch_data_args,
-            step_size,
-            inv_mass_matrix,
-        )
-
-        t_sample = time.time() - t0
-
-        if verbose:
-            total_div = int(jnp.sum(all_divergent))
-            logger.info(
-                "  Done: %d galaxies in %.1fs (%.2fs/galaxy, %d divergences)",
-                n_gal,
-                t_sample,
-                t_sample / n_gal,
-                total_div,
-            )
-
-        # Post-process: unravel flat positions to physical params
-        results = []
-        for g_idx in range(n_gal):
-            positions_i = all_positions[g_idx]
-            divergent_i = all_divergent[g_idx]
-            samples_phys = _vmap_samples_to_physical(positions_i, unravel_fn, self._to_physical)
-            best_params = _mean_params(samples_phys)
-            n_div = int(jnp.sum(divergent_i))
-            result_i = Posterior(
-                samples=samples_phys,
-                params=best_params,
-                method=f"{method} (vmap)",
-                wall_time_s=t_sample / n_gal,
-                diagnostics={
-                    "n_warmup": n_warmup,
-                    "n_burnin": n_burnin,
-                    "n_samples": n_samples,
-                    "n_chains": 1,
-                    "n_divergent": n_div,
-                    "step_size": float(step_size),
-                    "batch_size": n_gal,
-                },
-                _model=self.model,
-            )
-            # See ``_fit_batch_vmap_map`` for why this batch path must
-            # reinsert the profiled mass itself (#2296): it never goes
-            # through ``Fitter.run()``'s ``finalize_profile_mass`` call, so
-            # under ``profile_mass`` the working spec's placeholder-pinned
-            # mass would otherwise never reach ``samples_phys``/``best_params``
-            # at all (free-only ``_to_physical``, #2296's own point). One call
-            # per galaxy, with that galaxy's own flux/noise -- ``self.data``/
-            # ``self.noise`` are whichever galaxy this batch Fitter happens to
-            # have been built with, not the one being finalized here.
-            if self._profile_mass:
-                from tengri.inference.mass_profile import reinsert_profiled_mass
-
-                reinsert_profiled_mass(
-                    self,
-                    result_i,
-                    data=flux_batch[g_idx],
-                    noise=noise_batch[g_idx],
-                    presence=None,
-                    line_obs=None,
-                    line_err=None,
-                    key=gal_keys[g_idx],
-                )
-            results.append(result_i)
-
-        return results
-
-    def _memo_batch_map_kernel(self, key, builder):
-        """Cache a ``jax.jit(jax.vmap(...))`` batch-MAP kernel on this Fitter.
-
-        The vmapped optimizer kernel is a *fresh* closure on every
-        :meth:`fit_batch` call, and a fresh function object misses
-        ``jax.jit``'s compilation cache, so a catalog processed in repeated
-        same-shape ``fit_batch("map")`` calls recompiles the (expensive)
-        vmapped loss each time. Memoizing the wrapper object under a key that
-        fully determines the closure lets ``jax.jit`` reuse the compiled
-        executable across calls.
-
-        Safety: the observed data threads through as a *traced argument*
-        (never the closure), and ``loss_fn`` is already structurally cached
-        (:meth:`_get_or_build_loss_fn`), so the only closure-defining state is
-        the optimizer configuration carried in ``key``. The cache lives on the
-        Fitter instance, whose model structure is fixed at construction, so a
-        cached kernel is only ever reused for the same model structure and the
-        same optimizer config, per-galaxy data still flows in fresh through the
-        traced ``batch_data_args``. ``key=None`` (e.g. a caller-supplied custom
-        optimizer we cannot fingerprint) disables the memo, always build fresh
-        rather than risk a stale kernel.
-
-        Parameters
-        ----------
-        key : hashable or None
-            Signature that fully determines the built kernel, or ``None`` to
-            skip caching.
-        builder : callable
-            Zero-arg factory returning the ``jax.jit(jax.vmap(...))`` wrapper.
-
-        Returns
-        -------
-        callable
-            The (possibly cached) compiled batch kernel.
-        """
-        return self._memo_batch_kernel("_batch_map_kernel_cache", key, builder)
-
-    def _memo_batch_mcmc_kernel(self, key, builder):
-        """Cache the ``jax.jit(jax.vmap(single_galaxy))`` batch-MCMC sampler.
-
-        Sibling of :meth:`_memo_batch_map_kernel` for the vmapped MCMC path
-        (:meth:`_fit_batch_vmap_mcmc`). Same rationale and safety argument: the
-        per-galaxy data AND the adapted ``step_size`` / ``inv_mass_matrix`` are
-        threaded as arguments (the latter via ``jax.vmap(..., in_axes=(0, 0, 0,
-        None, None))``), so the compiled sampler does not depend on their values
-        and the memo key need only carry the structural sampler configuration
-        (method, burn-in / sample counts, tree/leapfrog limits, GHMC α/δ, mass-
-        matrix shape). ``key=None`` disables the memo.
-        """
-        return self._memo_batch_kernel("_batch_mcmc_kernel_cache", key, builder)
-
-    #: Max compiled batch kernels retained per cache. A cached kernel can bake the
-    #: SSP grid (~tens of MB), so an unbounded cache on a long-lived Fitter that
-    #: sees many distinct configs would pin them all. The common case (one config,
-    #: reused across a same-shape catalog) stays well under this.
-    _BATCH_KERNEL_CACHE_MAX = 16
-
-    def _memo_batch_kernel(self, cache_attr, key, builder):
-        """Instance-scoped LRU memo for a compiled batch kernel (shared MAP/MCMC core).
-
-        Returns ``builder()`` uncached when ``key`` is ``None``; otherwise caches
-        the built wrapper in ``self.__dict__[cache_attr]`` keyed by ``key`` so
-        ``jax.jit`` can reuse the compiled executable across ``fit_batch`` calls.
-        The cache is bounded at :attr:`_BATCH_KERNEL_CACHE_MAX` (LRU eviction) so
-        varying-config workloads cannot grow retention without limit.
-        """
-        if key is None:
-            return builder()
-        cache = self.__dict__.setdefault(cache_attr, {})
-        fn = cache.get(key)
-        if fn is None:
-            fn = builder()
-            cache[key] = fn
-            if len(cache) > self._BATCH_KERNEL_CACHE_MAX:
-                # dicts preserve insertion order, drop the oldest (least recent).
-                cache.pop(next(iter(cache)))
-        else:
-            # LRU touch: reinsert so a hit becomes the most-recently-used entry.
-            del cache[key]
-            cache[key] = fn
-        return fn
-
-    def _fit_batch_vmap_map(self, batch, *, key, verbose=True, **kwargs):
-        """Vectorized MAP optimization over a batch using jax.vmap.
-
-        All galaxies share the same compiled XLA kernel, parameters and
-        optimizer states are batched across the first axis. A single
-        ``jax.jit(jax.vmap(step))`` call optimizes all galaxies in parallel.
-
-        Requirements: same model (precomp set), same data shape per galaxy.
-        """
-        from tengri.inference.backends.map_dispatch import _SCIPY_OPTIMIZERS
-        from tengri.inference.posterior import Posterior
-
-        n_steps = kwargs.get("n_steps", 1000)
-        learning_rate = kwargs.get("learning_rate", 0.02)
-        optimizer = kwargs.get("optimizer", "lbfgs")
-        print_every = kwargs.get("print_every", 200)
-
-        n_gal = len(batch)
-        t0 = time.time()
-
-        # Stack galaxy data into batch arrays (n_gal, n_obs)
-        flux_batch = jnp.stack([jnp.asarray(g["flux_obs"]) for g in batch])
-        noise_batch = jnp.stack([jnp.asarray(g["noise"]) for g in batch])
-        batch_data_args = {
-            "data": flux_batch,
-            "noise": noise_batch,
-            "sqrt_noise_inv": inv_noise_std(noise_batch),
-        }
-
-        # Initialize params for each galaxy independently
-        init_keys = jax.random.split(key, n_gal)
-        init_params_list = [self._initialize_unbounded(k) for k in init_keys]
-        params_batch = jax.tree.map(lambda *xs: jnp.stack(xs), *init_params_list)
-
-        loss_fn = self._get_or_build_loss_fn()
-
-        # ── quasi-Newton path: JAX BFGS, vmapped over galaxies ──
-        # scipy's L-BFGS-B (the single-galaxy default, see run_map) is not
-        # JAX-traceable and so cannot be vmapped across a batch; jax.scipy.optimize's
-        # BFGS is pure JAX and fills that role here, on the flattened parameter
-        # vector (jaxopt.LBFGS would also vmap, but needs an optional dependency
-        # this default must not require -- jax.scipy ships with jax itself).
-        if isinstance(optimizer, str) and optimizer in _SCIPY_OPTIMIZERS:
-            from jax.flatten_util import ravel_pytree
-            from jax.scipy.optimize import minimize as jax_minimize
-
-            tol = kwargs.get("tol", 1e-5)
-            opt_name = "L-BFGS"
-
-            flat0_template, unravel_fn = ravel_pytree(jax.tree.map(lambda x: x[0], params_batch))
-            n_dim = flat0_template.shape[0]
-            flat_batch = jax.vmap(lambda p: ravel_pytree(p)[0])(params_batch)
-
-            def _optimize_one(flat0, data_args_i):
-                def fun(flat):
-                    return loss_fn(unravel_fn(flat), data_args_i)
-
-                return jax_minimize(
-                    fun, flat0, method="BFGS", tol=tol, options={"maxiter": n_steps}
-                )
-
-            if verbose:
-                logger.info(
-                    "  vmap MAP (%s): %d galaxies × %d max iter (single JIT kernel)",
-                    opt_name,
-                    n_gal,
-                    n_steps,
-                )
-
-            run_kernel = self._memo_batch_map_kernel(
-                ("jax_bfgs", optimizer, int(n_steps), float(tol), int(n_dim)),
-                lambda: jax.jit(jax.vmap(_optimize_one)),
-            )
-            batch_result = run_kernel(flat_batch, batch_data_args)
-
-            t_total = time.time() - t0
-            if verbose:
-                logger.info(
-                    "  Done: %d galaxies in %.1fs (%.2fs/galaxy)",
-                    n_gal,
-                    t_total,
-                    t_total / n_gal,
-                )
-
-            results = []
-            for g_idx in range(n_gal):
-                params_i = unravel_fn(batch_result.x[g_idx])
-                bounded_i = self._to_physical(params_i)
-                result_i = Posterior(
-                    samples=None,
-                    params=bounded_i,
-                    method=f"map ({opt_name})",
-                    wall_time_s=t_total,
-                    diagnostics={
-                        "loss": float(batch_result.fun[g_idx]),
-                        "n_steps": int(batch_result.nit[g_idx]),
-                        "optimizer": opt_name,
-                        "backend": "jax_bfgs_vmap",
-                        "converged": bool(batch_result.success[g_idx]),
-                    },
-                    _model=self.model,
-                    _fitter=self,
-                )
-                # ``self._to_physical`` is free-only w.r.t. the WORKING spec
-                # (#2296): under ``profile_mass`` that spec pinned the mass
-                # parameter to an analytic placeholder, so it never reaches
-                # ``bounded_i`` at all, let alone at its real value. The
-                # single-fit path closes this through ``finalize_profile_mass``
-                # (called once from ``Fitter.run()``); this vmap batch path
-                # bypasses ``run()`` entirely, so it must call the same
-                # reinsertion itself -- once per galaxy, with THAT galaxy's own
-                # data/noise (``self.data``/``self.noise`` are whichever galaxy
-                # this batch Fitter happens to have been built with, not the
-                # one being finalized here).
-                if self._profile_mass:
-                    from tengri.inference.mass_profile import reinsert_profiled_mass
-
-                    reinsert_profiled_mass(
-                        self,
-                        result_i,
-                        data=flux_batch[g_idx],
-                        noise=noise_batch[g_idx],
-                        presence=None,
-                        line_obs=None,
-                        line_err=None,
-                        key=init_keys[g_idx],
-                    )
-                results.append(result_i)
-
-            return results
-
-        # ── optax iterative path (adam / adamw / sgd / custom) ──
-        try:
-            import optax
-        except ImportError:
-            raise ImportError("optax required for MAP: pip install optax") from None
-
-        if isinstance(optimizer, str):
-            _opt_builders = {
-                "adam": lambda: optax.adam(learning_rate),
-                "adamw": lambda: optax.adamw(learning_rate),
-                "sgd": lambda: optax.sgd(learning_rate, momentum=0.9),
-            }
-            opt = _opt_builders[optimizer]()
-        else:
-            opt = optimizer
-
-        opt_states_batch = jax.vmap(opt.init)(params_batch)
-
-        def single_step(params, opt_state, data_args_i):
-            """Perform one optimization step for a single galaxy.
-
-            Parameters
-            ----------
-            params : ndarray, shape (n_dim,)
-                Flattened unbounded parameters for this galaxy.
-            opt_state : optax.OptState
-                Optimizer state (e.g., Adam momentum buffers).
-            data_args_i : dict
-                Data arguments (fluxes, noise) for this galaxy.
-
-            Returns
-            -------
-            tuple of (ndarray, optax.OptState, float)
-                Updated parameters, optimizer state, and loss scalar.
-
-            Notes
-            -----
-            Designed for use with ``jax.vmap`` in batch MAP. Captures
-            ``loss_fn``, ``opt`` from outer scope. Not part of public API.
-            """
-            loss, grads = jax.value_and_grad(lambda p: loss_fn(p, data_args_i))(params)
-            updates, new_opt_state = opt.update(grads, opt_state, params)
-            new_params = optax.apply_updates(params, updates)
-            return new_params, new_opt_state, loss
-
-        # Memoize the vmapped step so repeated same-config fit_batch("map")
-        # calls reuse the compiled kernel (a fresh closure would miss jax.jit's
-        # cache). Only string optimizers are fingerprintable; a caller-supplied
-        # custom optax object disables the memo (build fresh).
-        _opt_memo_key = (
-            ("optax", optimizer, float(learning_rate)) if isinstance(optimizer, str) else None
-        )
-        batch_step = self._memo_batch_map_kernel(
-            _opt_memo_key, lambda: jax.jit(jax.vmap(single_step))
-        )
-
-        params = params_batch
-        opt_states = opt_states_batch
-
-        if verbose:
-            logger.info("  vmap MAP: %d galaxies × %d steps (single JIT kernel)", n_gal, n_steps)
-
-        for i in range(n_steps):
-            params, opt_states, losses = batch_step(params, opt_states, batch_data_args)
-            if verbose and (i % print_every == 0 or i == n_steps - 1):
-                mean_loss = float(losses.mean())
-                logger.info("  Step %5d/%d: mean loss = %.4f", i, n_steps, mean_loss)
-
-        t_total = time.time() - t0
-        if verbose:
-            logger.info(
-                "  Done: %d galaxies in %.1fs (%.2fs/galaxy)",
-                n_gal,
-                t_total,
-                t_total / n_gal,
-            )
-
-        results = []
-        for g_idx in range(n_gal):
-            params_i = jax.tree.map(lambda x, idx=g_idx: x[idx], params)
-            bounded_i = self._to_physical(params_i)
-            result_i = Posterior(
-                samples=None,
-                params=bounded_i,
-                method="map",
-                wall_time_s=t_total,
-                diagnostics={"loss": float(losses[g_idx]), "n_steps": n_steps},
-                _model=self.model,
-                _fitter=self,
-            )
-            # See the scipy/L-BFGS branch above for why this batch path must
-            # reinsert the profiled mass itself (#2296): it never goes through
-            # ``Fitter.run()``'s ``finalize_profile_mass`` call.
-            if self._profile_mass:
-                from tengri.inference.mass_profile import reinsert_profiled_mass
-
-                reinsert_profiled_mass(
-                    self,
-                    result_i,
-                    data=flux_batch[g_idx],
-                    noise=noise_batch[g_idx],
-                    presence=None,
-                    line_obs=None,
-                    line_err=None,
-                    key=init_keys[g_idx],
-                )
-            results.append(result_i)
-
-        return results
 
 
 # ── Backend Registry Initialization ──────────────────────────────────────────

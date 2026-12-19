@@ -76,12 +76,10 @@ def list_filter_conventions():
 
     Returns
     -------
-    _RegistryTable
+    list of dict
         One row per convention: ``{"name": ..., "kind": "filter_convention",
-        "short_doc": ...}``. Renders as a table in a notebook.
-
-        This used to return ``dict[str, str]``, one of only two ``list_*``
-        that did (#1285). Use ``.to_dict()`` for the old mapping.
+        "short_doc": ...}``. Renders as a table in a notebook. Use ``.to_dict()``
+        for a ``{name: description}`` mapping.
 
     Examples
     --------

@@ -28,11 +28,8 @@ Population
 SED model
 ---------
 
-The ``predict_*`` methods that once returned individual observables are
-superseded by the single cached :meth:`~tengri.SEDModel.predict` pass — see
-:doc:`predicting-properties`. They still work and still warn, but they are
-omitted here rather than presented as current API; the migration table in
-``docs/dev/api_migration_v0.x.md`` maps each one to its replacement.
+Individual observables are read from the single cached
+:meth:`~tengri.SEDModel.predict` pass; see :doc:`predicting-properties`.
 
 .. autoclass:: tengri.SEDModel
    :members:

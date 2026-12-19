@@ -712,8 +712,18 @@ def _cic_integrand(ssp_ages_yr, sfh_fn, sfh_kwargs, sfh_spec_fn, tab_lbt_yr, t_o
     # binned SFHs are represented sharply. A tabulated SFH's own nodes ARE its
     # exact knots. Parametric families have no bin edges (None).
     edges_yr = tab_lbt_yr if tab_lbt_yr is not None else _sfh_bin_edges_yr(sfh_spec_fn, sfh_kwargs)
-    if edges_yr is not None:
-        fine_age_yr = _inject_edge_knots(fine_age_yr, edges_yr, ssp_ages_yr[0], hi_yr)
+    if tab_lbt_yr is not None:
+        # Table nodes younger than the youngest SSP age keep their place: clamped up to
+        # it, a history that lies wholly below it formed no mass (#3661).
+        _age0_yr = fine_age_yr[0]
+        _epsilon_yr = jnp.maximum(_age0_yr * 1e-6, 1e-3)
+        fine_age_yr = _inject_edge_knots(fine_age_yr, edges_yr, _epsilon_yr, hi_yr)
+    else:
+        if edges_yr is not None:
+            fine_age_yr = _inject_edge_knots(fine_age_yr, edges_yr, ssp_ages_yr[0], hi_yr)
+        # Read after the edges: a bin edge at the youngest SSP age moves the first node.
+        _age0_yr = fine_age_yr[0]
+        _epsilon_yr = jnp.maximum(_age0_yr * 1e-6, 1e-3)
     # #2635: the [0, age0] sliver (``age0 = ssp_ages_yr[0]``, this grid's own
     # minimum per :func:`_refine_sfh_table_ages`) is never sampled by the grid
     # above; :func:`_cic_parcels`'s own lookback-0 prepend holds the grid's
@@ -728,18 +738,14 @@ def _cic_integrand(ssp_ages_yr, sfh_fn, sfh_kwargs, sfh_spec_fn, tab_lbt_yr, t_o
     # the sliver were the entire declared history (wildly wrong). Extending
     # the grid keeps the renormalization over the family's one true domain
     # while giving :func:`_cic_parcels`'s trapezoid real samples to integrate
-    # in the sliver instead of a single held-constant point. Parametric and
-    # non-parametric families only: a tabulated history already gets an
-    # exact representation near lookback 0 from its own injected knots
-    # (``edges_yr`` above, #765).
-    if tab_lbt_yr is None:
-        _age0_yr = fine_age_yr[0]
-        _epsilon_yr = jnp.maximum(_age0_yr * 1e-6, 1e-3)
-        _sliver_ages_yr = (
-            10.0
-            ** jnp.linspace(jnp.log10(_epsilon_yr), jnp.log10(_age0_yr), _SLIVER_N_SAMPLES)[:-1]
-        )
-        fine_age_yr = jnp.concatenate([_sliver_ages_yr, fine_age_yr])
+    # in the sliver instead of a single held-constant point. A table's knots can
+    # lie inside the sliver, so only that path sorts.
+    _sliver_ages_yr = (
+        10.0 ** jnp.linspace(jnp.log10(_epsilon_yr), jnp.log10(_age0_yr), _SLIVER_N_SAMPLES)[:-1]
+    )
+    fine_age_yr = jnp.concatenate([_sliver_ages_yr, fine_age_yr])
+    if tab_lbt_yr is not None:
+        fine_age_yr = jnp.sort(fine_age_yr)
     sfr = sfh_fn(fine_age_yr, **sfh_kwargs)
     _warn_if_history_exceeds_ssp_grid(fine_age_yr, sfr, ssp_ages_yr, tab_lbt_yr)
     return fine_age_yr, sfr
@@ -922,7 +928,7 @@ def _publish_igm_nodes(derived_overrides, phi, num):
     the sub-band, and a dusty model at z = 7 read sdss_z 8.7 % off the exact
     path with the bare node. Where the IGM leaves no weight the bare node is
     kept, finite for the same reason as there (#1397). No-op without the exact
-    fold's nodes (node fold, patchy IGM).
+    fold's nodes (node fold). The patchy and DLA factors read this node too (#4051).
 
     Parameters
     ----------
@@ -2221,6 +2227,11 @@ def _subband_live_floor() -> float:
 _HI_LIMIT_AA: float = LYMAN_LIMIT_AA
 
 
+def _static_n_ion_bins(ssp_wave) -> int:
+    """Count of grid bins below 2 * Lyman limit, from a concrete wavelength grid."""
+    return int(np.count_nonzero(np.asarray(ssp_wave) < 2.0 * _HI_LIMIT_AA))
+
+
 def _integrate_nion_log10(
     sed_lnu: jnp.ndarray, wave: jnp.ndarray, log10_scale: float = 0.0
 ) -> jnp.ndarray:
@@ -2723,7 +2734,8 @@ class _CompositePopulation(NamedTuple):
 
 # Free-z table fields, shaped (n_z, n_met, n_alpha, n_age, ...): the alpha axis is at 2.
 #: Log the spectrum table's size at build above this many megabytes.
-_SPECTRUM_TABLE_LOG_MB = 300.0
+#: The accepted MILES case builds a 334 MB table and must not warn (owner R32, 2026-12-19).
+_SPECTRUM_TABLE_LOG_MB = 400.0
 
 
 def _alpha_fe_at_ages(params, ssp, *, evolving: bool, t_universe_gyr):
@@ -3073,6 +3085,25 @@ class StellarSEDComponent:
 
         return decls
 
+    def _n_ion_bins_static(self, wave=None) -> int | None:
+        """Static ionizing-bin count from the precompute state or the SSP grid.
+
+        ``wave`` is the call-time wavelength grid. When the count comes from ``self.ssp_data``
+        and ``wave`` is given, its static length must match the build-time grid, so a call-time
+        SSP on another grid is refused rather than sliced with a stale count.
+        """
+        if self._state is not None and self._state.n_ion_bins is not None:
+            return self._state.n_ion_bins
+        if self.ssp_data is not None:
+            n_build = self.ssp_data.ssp_wave.shape[0]
+            if wave is not None and wave.shape[0] != n_build:
+                raise ValueError(
+                    f"ssp_data passed at call time has {wave.shape[0]} wavelength points "
+                    f"but the component was built with {n_build}; pass the same SSP grid"
+                )
+            return _static_n_ion_bins(self.ssp_data.ssp_wave)
+        return None
+
     def outputs(self) -> tuple[DerivedKey, ...]:
         """Cross-component derived keys this stellar component publishes.
 
@@ -3263,7 +3294,7 @@ class StellarSEDComponent:
                 "once, before any parameter value is known. Use the exact path "
                 "(approx=None, the default) instead -- approx='auto' already "
                 "resolves to it for this model. Fix agb_dust_weight (e.g. "
-                "agb_dust={'weight': Fixed(1.0)}) to use a precompute LUT."
+                "agb_dust={'type': 'fsps_shell', 'weight': Fixed(1.0)}) to use a precompute LUT."
             )
 
         # Static ionizing-bin count from the concrete build-time SSP grid, so
@@ -3271,10 +3302,7 @@ class StellarSEDComponent:
         # docstring). The grid is ascending, so lambda < 2*911.76 A is a prefix.
         _ssp_for_nion = ssp_data if ssp_data is not None else self.ssp_data
         if _ssp_for_nion is not None:
-            import numpy as _np
-
-            _wave = _np.asarray(_ssp_for_nion.ssp_wave)
-            n_ion = int(_np.count_nonzero(_wave < 2.0 * _HI_LIMIT_AA))
+            n_ion = _static_n_ion_bins(_ssp_for_nion.ssp_wave)
             state = _replace_state(state, n_ion_bins=n_ion)
 
         # SpectrumPrecomp: the SSP templates on the spectrum lattice, built alongside
@@ -4829,7 +4857,8 @@ class StellarSEDComponent:
         # otherwise dragged into the graph solely to publish Q_H for the nebular
         # backend (#950). Bit-exact: sed_ion == sed_intrinsic[:n_ion]. Falls
         # back to the full integral when the static bound was not precomputed.
-        _n_ion = self._state.n_ion_bins if self._state is not None else None
+        # Static count from the concrete grid, never the traced ssp_data argument.
+        _n_ion = self._n_ion_bins_static(wave)
         if _n_ion is not None and _n_ion > 0:
             # ONE contraction over the (n_met, n_age, n_ion) cube, not two.
             # Per-age ionizing LUMINOSITY (LyC credit, #2539) -- NOT the Q_H
@@ -4909,8 +4938,15 @@ class StellarSEDComponent:
             # Per-Msun form (ssp_flux_at_age, not lnu_age) to keep the SAME
             # "needs log10_mass_scale added" contract as the sliced branch
             # above -- a consumer must not need to know which branch ran.
-            lnu_age_ion_pub = ssp_flux_at_age
-            ssp_wave_ion_pub = wave
+            # The published cube is the ionizing prefix ONLY (lambda below
+            # 2 x the Lyman limit, a prefix of the ascending grid), as in the
+            # sliced branch: publishing the full-wavelength cube here made
+            # every consumer that expects (n_age, n_ion) -- Cue above all --
+            # reject or misread it when no precompute state was built.
+            # This branch runs only when no concrete SSP grid exists (self.ssp_data is
+            # None), so the ionizing slice cannot be published.
+            lnu_age_ion_pub = None
+            ssp_wave_ion_pub = None
         nion = pow10(log_nion)  # linear transition surface; exp(-inf) == 0.0
 
         # ── 11b. Project to pipeline wavelength grid ────────────────
@@ -5194,9 +5230,9 @@ class StellarSEDComponent:
             met_z=_met_z,
         )
         wave = ssp.ssp_wave
-        if self._state is not None and self._state.n_ion_bins is not None:
-            n_ion = self._state.n_ion_bins
-        else:
+        n_ion = self._n_ion_bins_static(wave)
+        if n_ion is None:
+            # No concrete SSP grid: eager-only fallback to the traced wave.
             n_ion = int(jnp.sum(wave < (2.0 * _HI_LIMIT_AA)))
         if n_ion == 0:
             return jnp.full((joint_weights.shape[1],), -jnp.inf)
@@ -5397,11 +5433,12 @@ class StellarSEDComponent:
         # (the fast nebular line path differentiates through this), whereas a
         # static-length slice compiles cleanly. Prefer the build-time static bound
         # (``_state.n_ion_bins``): it is jit-safe even when ``wave`` is a traced
-        # jit input; ``int(jnp.sum(...))`` only works when ``wave`` is concrete
-        # (eager) and is the fallback for a component with no precompute state.
-        if self._state is not None and self._state.n_ion_bins is not None:
-            n_ion = self._state.n_ion_bins
-        else:
+        # jit input. When there is no precompute state, use the component's
+        # concrete SSP grid (baked at construction) to avoid ConcretizationTypeError
+        # when ssp_data is a traced JIT input.
+        n_ion = self._n_ion_bins_static(wave)
+        if n_ion is None:
+            # No concrete SSP grid: eager-only fallback to the traced wave.
             n_ion = int(jnp.sum(wave < (2.0 * _HI_LIMIT_AA)))
 
         if n_ion == 0:

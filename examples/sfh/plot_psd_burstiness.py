@@ -5,9 +5,9 @@ PSD parameter space: amplitude σ and timescale τ control burstiness
 A 3×3 grid showing five stochastic-SFH realizations for each combination of
 amplitude σ (vertical axis) and damping timescale τ (horizontal axis). Larger σ
 produces more dramatic bursts; longer τ sustains those bursts. Each panel shows
-the mean smooth SFH (dashed) and colored realizations. Bottom panels show
-representative SEDs for σ alone (left) and τ alone (right), illustrating how
-each parameter independently shapes the UV continuum and optical colors.
+the mean smooth SFH (dashed) and colored realizations. Bottom panels show the
+SED for each σ alone (left) and each τ alone (right), with the mean SFH fixed.
+Each curve is one model, so the spread across curves comes only from the parameter.
 """
 
 import os
@@ -73,9 +73,8 @@ for i, sigma in enumerate(sigmas):
 
         ax.set_xlim(0, 14)
         ax.set_yscale("log")
-        # Mean peaks at ~5 Msun/yr; sigma=1.2 bursts reach ~30. Give breathing
-        # room above and below so the trend reads clearly.
-        ax.set_ylim(1e-1, 2e2)
+        # The mean is ~1.4 Msun/yr; sigma=1.2 bursts reach ~10.
+        ax.set_ylim(3e-2, 3e1)
 
         # Column titles only on the top row, row labels only on the left column.
         if j == 0:
@@ -83,6 +82,8 @@ for i, sigma in enumerate(sigmas):
                 rf"$\sigma = {sigma}$" "\n" r"SFR [M$_\odot$/yr]",
                 fontsize=11,
             )
+        if i == 0:
+            ax.set_title(rf"$\tau = {tau:g}$ Myr", fontsize=11)
         if i == 2:
             ax.set_xlabel("Lookback time [Gyr]")
 
@@ -95,15 +96,16 @@ ssp = tengri.load_ssp()
 # Panel σ sweep (fixed τ)
 model_sigma = tengri.SEDModel.build(
     ssp,
-    sfh=[
-        {"type": "const", "all_params": tengri.Fixed(tengri.DEFAULT), "log_total_mass": 10.5},
-        {
-            "type": "field",
+    sfh={
+        "type": "const",
+        "all_params": tengri.Fixed(tengri.DEFAULT),
+        "log_total_mass": 10.5,
+        "field": {
             "all_params": tengri.Fixed(tengri.DEFAULT),
             "psd_sigma": tengri.Uniform(0.1, 3.5),
             "psd_tau_myr": 100.0,
         },
-    ],
+    },
     dust_attenuation={
         "law": "power_law",
         "type": "two_component",
@@ -123,19 +125,15 @@ fig_bottom = plt.figure(figsize=(14, 4.5))
 ax_sigma = fig_bottom.add_subplot(121)
 ax_tau = fig_bottom.add_subplot(122)
 
-key_base_sigma = jax.random.PRNGKey(0)
-for i, sigma in enumerate(sigma_values):
-    for k in range(3):
-        params = {**baseline_sigma, "sfh_field_psd_sigma": jnp.float64(sigma)}
-        key = jax.random.fold_in(key_base_sigma, i * 10 + k)
-        out = model_sigma.predict(params)
-        wave = np.asarray(model_sigma.wavelengths)
-        nu = C_AA_PER_S / wave
-        nu_l_nu = nu * np.asarray(out.rest_sed())
-        ax_sigma.loglog(wave, nu_l_nu, color=cmap(norm_sigma(sigma)), lw=0.8, alpha=0.6)
+wave_sed = np.asarray(model_sigma.wavelengths)
+for sigma in sigma_values:
+    params = {**baseline_sigma, "sfh_field_psd_sigma": jnp.float64(sigma)}
+    out = model_sigma.predict(params)
+    nu_l_nu = C_AA_PER_S / wave_sed * np.asarray(out.rest_sed())
+    ax_sigma.loglog(wave_sed, nu_l_nu, color=cmap(norm_sigma(sigma)), lw=1.4)
 
 ax_sigma.set_xlim(800, 3e4)
-ax_sigma.set_ylim(1e40, 5e43)
+ax_sigma.set_ylim(1e40, 1e46)
 ax_sigma.set_xlabel(r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]")
 ax_sigma.set_ylabel(r"$\nu L_\nu$  [erg s$^{-1}$]")
 cbar_sigma = fig_bottom.colorbar(
@@ -146,15 +144,16 @@ cbar_sigma.set_label(r"PSD amplitude $\sigma$")
 # Panel τ sweep (fixed σ)
 model_tau = tengri.SEDModel.build(
     ssp,
-    sfh=[
-        {"type": "const", "all_params": tengri.Fixed(tengri.DEFAULT), "log_total_mass": 10.5},
-        {
-            "type": "field",
+    sfh={
+        "type": "const",
+        "all_params": tengri.Fixed(tengri.DEFAULT),
+        "log_total_mass": 10.5,
+        "field": {
             "all_params": tengri.Fixed(tengri.DEFAULT),
             "psd_sigma": 1.0,
             "psd_tau_myr": tengri.Uniform(30, 3000),
         },
-    ],
+    },
     dust_attenuation={
         "law": "power_law",
         "type": "two_component",
@@ -169,19 +168,15 @@ baseline_tau = dict(model_tau.spec.sample(jax.random.PRNGKey(0)))
 tau_values = np.array([30, 100, 300, 1000, 3000])
 norm_tau = mpl.colors.Normalize(vmin=tau_values.min(), vmax=tau_values.max())
 
-key_base_tau = jax.random.PRNGKey(42)
-for i, tau in enumerate(tau_values):
-    for k in range(3):
-        params = {**baseline_tau, "sfh_field_psd_tau_myr": jnp.float64(tau)}
-        key = jax.random.fold_in(key_base_tau, i * 10 + k)
-        out = model_tau.predict(params)
-        wave = np.asarray(model_tau.wavelengths)
-        nu = C_AA_PER_S / wave
-        nu_l_nu = nu * np.asarray(out.rest_sed())
-        ax_tau.loglog(wave, nu_l_nu, color=cmap(norm_tau(tau)), lw=0.8, alpha=0.6)
+wave_tau = np.asarray(model_tau.wavelengths)
+for tau in tau_values:
+    params = {**baseline_tau, "sfh_field_psd_tau_myr": jnp.float64(tau)}
+    out = model_tau.predict(params)
+    nu_l_nu = C_AA_PER_S / wave_tau * np.asarray(out.rest_sed())
+    ax_tau.loglog(wave_tau, nu_l_nu, color=cmap(norm_tau(tau)), lw=1.4)
 
 ax_tau.set_xlim(800, 3e4)
-ax_tau.set_ylim(1e40, 5e43)
+ax_tau.set_ylim(1e40, 1e46)
 ax_tau.set_xlabel(r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]")
 ax_tau.set_ylabel(r"$\nu L_\nu$  [erg s$^{-1}$]")
 cbar_tau = fig_bottom.colorbar(

@@ -16,10 +16,10 @@ dust screen exactly like the rest of the intrinsic SED.
 Normalization (two knobs, selected by the static ``norm`` config)
 -----------------------------------------------------------------
 
-* ``norm="frac"`` (**default**) is *relative*: the shock Hα luminosity is a
-  fraction ``shock_frac`` of the galaxy's approximate Hα
-  (``L(Hα) ~ 1e-3 L_bol`` of the SED accumulated so far). Intuitive "how
-  much of the line budget is shock-driven".
+* ``norm="frac"`` (**default**) is *relative*: ``shock_frac`` is the shock's
+  share of the galaxy's total Hβ, the photoionized part being the case-B Hβ of
+  the stellar ionizing photon rate ``log_nion`` (no LyC escape). The same anchor
+  holds on every path and for every ``neb`` backend.
 * ``norm="lhalpha"``: *absolute*: the shock Hα luminosity is set directly by
   ``shock_log_lhalpha`` (``log10(L_Hα / [erg/s])``), decoupled from the star
   formation rate. Preferred for AGN narrow-line-region / outflow / SN-remnant
@@ -38,21 +38,38 @@ from typing import Any, ClassVar
 import jax.numpy as jnp
 import numpy as np
 
+from tengri.components.nebular._params import DEFAULT_SHOCK_LOGZ_GAS
 from tengri.components.nebular._shared import line_kinematics_for
 from tengri.components.nebular.shock import (
     SHOCK_LHA_LOG_REF,
-    _grids_for,
+    _shock_grid,
     _shock_line_arrays,
     compute_shock_sed,
-    factored_l_bol,
-    shock_log10_halpha_anchor,
+    shock_line_ratios,
 )
 from tengri.components.sed_model_component import SEDModelComponent
+from tengri.forward.line_catalog import line_match_tolerance
 from tengri.protocols.component import SEDComponentConfig
-from tengri.utils.physics_constants import C_AA
+from tengri.utils.physics_constants import LOG10_CASE_B_HBETA_PER_IONIZING_PHOTON
 from tengri.utils.scale import apply_log10_scale, pow10 as _pow10
 
+#: Floor on the wavelength separation [Å] at which a shock line is added to a nebular
+#: catalog line; the actual match window is ``max(this, 1e-4 * catalog
+#: wavelength)``, the same 30 km/s relative rule every line match uses (#3998). Both are
+#: vacuum; the MAPPINGS wavelengths come from rounded labels and sit a few tenths of an Å
+#: from the catalog's, well inside this, while the closest doublet in the catalog
+#: ([O II] 3727/3730) is 2.8 Å apart.
+_CATALOG_MATCH_TOL_AA = 1.0
+_LN10 = float(np.log(10.0))
+
 _SHOCK_LHA_LOG_REF: float = SHOCK_LHA_LOG_REF
+
+
+def _safe_log10(x):
+    """log10 of a non-negative ratio, 0 where it is 0 (the lines are then all zero)."""
+    pos = x > 0.0
+    return jnp.where(pos, jnp.log10(jnp.where(pos, x, 1.0)), 0.0)
+
 
 __all__ = ["ShockNebular", "ShockNebularConfig"]
 
@@ -77,12 +94,17 @@ class ShockNebularConfig(SEDComponentConfig):
         Emission component: ``"shock"`` (post-shock only) | ``"precursor"``
         (pre-shock photoionization) | ``"combined"`` (sum). Default
         ``"combined"``.
+    model : str
+        Shock library: ``"mappings"`` (MAPPINGS V, 3MdBs) | ``"flury2025"``
+        (Flury et al. 2025, which ignores ``abundance`` and reads
+        ``shock_logZ_gas``). Default ``"mappings"``.
     """
 
     name: str = "shock"
     norm: str = "frac"
     abundance: str = "solar"
     component: str = "combined"
+    model: str = "mappings"
 
 
 class ShockNebular(SEDModelComponent):
@@ -151,7 +173,10 @@ class ShockNebular(SEDModelComponent):
     observation: Any | None = None
 
     # Params are supplied by the ``shock_*`` bucket, not auto-declared here.
-    inputs: ClassVar[dict[str, str]] = {}
+    #: The stellar ionizing photon rate: the ``norm="frac"`` anchor is a share of its
+    #: case-B Hβ. Required, not optional: a missing optional input reads as 0.0, one
+    #: photon per second, which would silently zero the shock.
+    inputs: ClassVar[dict[str, str]] = {"log_nion": "dex"}
     outputs: ClassVar[dict[str, str]] = {"sed_shock": "erg/s/Hz"}
 
     #: The MAPPINGS V ratio cubes thread as a JIT argument rather than baking
@@ -160,7 +185,7 @@ class ShockNebular(SEDModelComponent):
     accepts_threaded_templates: ClassVar[bool] = True
 
     def load(self, wave: jnp.ndarray | None = None) -> Any | None:
-        """Load the MAPPINGS V ratio cubes at build time.
+        """Load the ratio cubes of the configured shock library at build time.
 
         Parameters
         ----------
@@ -177,7 +202,7 @@ class ShockNebular(SEDModelComponent):
         Raises
         ------
         FileNotFoundError
-            If ``data/mappings_templates.h5`` is absent (#3626).
+            If the shock grid file is absent (#3626).
 
         Notes
         -----
@@ -185,7 +210,13 @@ class ShockNebular(SEDModelComponent):
         """
         from tengri.components.nebular.shock import load_shock_template_grid
 
-        return load_shock_template_grid(self.config.abundance)
+        return load_shock_template_grid(self.config.abundance, shock_model=self.config.model)
+
+    def _logZ_gas(self, p):
+        """Gas metallicity log10(Z/Zsun) the library is read at; only ``flury2025`` uses it."""
+        if self.config.model != "flury2025":
+            return DEFAULT_SHOCK_LOGZ_GAS
+        return p.get("logZ_gas", DEFAULT_SHOCK_LOGZ_GAS)
 
     def slice_params(self, params):
         """The ``shock_`` parameters without their prefix, plus the line-kinematic ones whole."""
@@ -194,11 +225,11 @@ class ShockNebular(SEDModelComponent):
 
     def _line_kinematics(self, p):
         """Per-line width and offset: the observation's groups matched on the MAPPINGS V lines."""
-        grids = _grids_for(self.config.abundance)
-        catalog = None if grids is None else np.asarray(grids["mappings5"]["line_wavelengths_aa"])
+        g = _shock_grid(self.config.model, self.config.abundance)
+        catalog = None if g is None else np.asarray(g["line_wavelengths_aa"])
         return line_kinematics_for(p, self.observation, catalog)
 
-    def _band_table_bands(self, p, sed_in, wave, coeff, templates):
+    def _band_table_bands(self, p, sed_in, log_nion, coeff, templates):
         """Observed and rest shock bands from the per-line band coefficients.
 
         Uses the same H-alpha anchor and the same line luminosities as
@@ -207,7 +238,7 @@ class ShockNebular(SEDModelComponent):
         integral of the shock SED. Under float32 the bands carry the same
         reference-scale offset as the SED.
         """
-        l_shock_halpha, _f32 = self._halpha_anchor(p, sed_in, wave)
+        l_shock_halpha, _f32 = self._halpha_anchor(p, sed_in, log_nion, templates)
         _, lums = _shock_line_arrays(
             p["velocity"],
             l_shock_halpha,
@@ -216,22 +247,137 @@ class ShockNebular(SEDModelComponent):
             shock_abundance=self.config.abundance,
             shock_component=self.config.component,
             templates=templates,
+            shock_model=self.config.model,
+            shock_logZ_gas=self._logZ_gas(p),
         )
         band = jnp.einsum("i,icf->cf", lums, jnp.asarray(coeff))
         if _f32:
             band = apply_log10_scale(band, _SHOCK_LHA_LOG_REF)
         return {"shock_phot_lnu_precomp": band[0], "shock_restband_lnu_precomp": band[1]}
 
-    def _halpha_anchor(self, p: dict[str, Any], sed_in: jnp.ndarray, wave: jnp.ndarray):
+    def _log_line_lums(self, p, sed_in, log_nion, templates):
+        """Shock line wavelengths [Å, vacuum] and log10 luminosities [dex, erg/s].
+
+        Same anchor and line ratios as :meth:`predict`. A line with zero
+        luminosity is ``-inf``; the log never sees a zero, so its gradient is finite.
+        """
+        l_shock_halpha, _f32 = self._halpha_anchor(p, sed_in, log_nion, templates)
+        waves, lums = _shock_line_arrays(
+            p["velocity"],
+            l_shock_halpha,
+            shock_log_density=p["log_density"],
+            shock_b_over_sqrt_n=p["b_over_sqrt_n"],
+            shock_abundance=self.config.abundance,
+            shock_component=self.config.component,
+            templates=templates,
+            shock_model=self.config.model,
+            shock_logZ_gas=self._logZ_gas(p),
+        )
+        lit = lums > 0.0
+        log_lums = jnp.where(lit, jnp.log10(jnp.where(lit, lums, 1.0)), -jnp.inf)
+        if _f32:
+            log_lums = log_lums + SHOCK_LHA_LOG_REF
+        return jnp.asarray(waves), log_lums
+
+    def _add_catalog_lines(self, state_in, state_out, params, template_data):
+        """Add the shock line luminosities to the published nebular line catalog.
+
+        Each shock line is added to its nearest catalog line, within
+        ``line_match_tolerance(catalog wavelength, _CATALOG_MATCH_TOL_AA)``; shock
+        lines that share a catalog line are summed
+        (the Flury grid lists pairs closer than 1 Å, such as H I 3889 and He I 3889).
+        Shock lines with no catalog counterpart stay in the SED (``sed_shock``) only: the
+        catalog's line list is the nebular backend's.
+
+        Publishes ``log_shock_line_lums`` (the shock part, aligned with
+        ``line_waves``) and ``log_line_lums_nebular`` (the photoionized part), and
+        replaces ``log_line_lums`` / ``line_lums`` by their sum. Dust components that
+        redden the shock through its own screen read the two parts separately.
+        Without a published catalog (a backend with no discrete lines, or the
+        nebular grid path) nothing is added.
+
+        Parameters
+        ----------
+        state_in, state_out : ForwardState
+            The state before and after the shock SED was added. The anchor reads
+            ``state_in``, as :meth:`predict` does.
+        params : mapping
+            Full parameter dict.
+        template_data : dict or None
+            Threaded templates (see :meth:`threaded_templates`).
+
+        Returns
+        -------
+        ForwardState
+            ``state_out`` with the catalog keys updated.
+        """
+        derived = state_out.derived
+        cat_waves = derived.get("line_waves")
+        log_neb = derived.get("log_line_lums")
+        if cat_waves is None or log_neb is None:
+            return state_out
+        p = self.slice_params(params)
+        sed_in = (
+            state_in.sed_intrinsic
+            if state_in.sed_intrinsic is not None
+            else jnp.zeros_like(state_in.wave)
+        )
+        shock_waves, log_shock_lines = self._log_line_lums(
+            p, sed_in, state_in.derived["log_nion"], self.threaded_templates(template_data)
+        )
+        cat_waves = jnp.asarray(cat_waves)
+        log_neb = jnp.asarray(log_neb)
+        dist = jnp.abs(cat_waves[:, None] - shock_waves[None, :])
+        # Each shock line goes to its nearest catalog line, within the tolerance, and
+        # counts once. Shock lines that share a catalog line add in linear luminosity
+        # at the float32-safe reference scale. The window widens with the catalog
+        # wavelength (30 km/s), so infrared lines match the way every other line does.
+        nearest = jnp.argmin(dist, axis=0)
+        tol = line_match_tolerance(cat_waves, _CATALOG_MATCH_TOL_AA)[nearest]
+        take = (nearest[None, :] == jnp.arange(cat_waves.shape[0])[:, None]) & (
+            jnp.min(dist, axis=0) <= tol[None, :]
+        )
+        take = take & jnp.isfinite(log_shock_lines)[None, :]
+        n_taken = jnp.sum(take, axis=1)
+        has_shock = n_taken > 0
+        masked = jnp.where(take, log_shock_lines[None, :], -jnp.inf)
+        weight = jnp.where(
+            take, _pow10(jnp.where(take, log_shock_lines[None, :], 0.0) - _SHOCK_LHA_LOG_REF), 0.0
+        )
+        summed = jnp.sum(weight, axis=1)
+        log_sum = jnp.log10(jnp.where(summed > 0.0, summed, 1.0)) + _SHOCK_LHA_LOG_REF
+        # One line is passed through unchanged, so a one-to-one match is exact.
+        log_shock = jnp.where(n_taken > 1, log_sum, jnp.max(masked, axis=1))
+        log_shock = jnp.where(has_shock, log_shock, -jnp.inf)
+        safe_shock = jnp.where(has_shock, log_shock, 0.0)
+        total = jnp.where(
+            has_shock,
+            jnp.logaddexp(log_neb * _LN10, safe_shock * _LN10) / _LN10,
+            log_neb,
+        )
+        updates = {
+            "log_shock_line_lums": log_shock,
+            "log_line_lums_nebular": log_neb,
+            "log_line_lums": total,
+        }
+        # The linear catalog is the combined log catalog, not the old linear one plus
+        # the shock: ``line_lums`` [erg/s] is past the float32 range, so it is never read
+        # back (test_no_raw_erg_s_derived_read). The nebular component publishes the two
+        # together, so a 1-D log catalog means the linear one is published as well.
+        if jnp.ndim(log_neb) == 1:
+            updates["line_lums"] = _pow10(total)
+        return state_out.with_(derived=state_out.derived.with_(**updates))
+
+    def _halpha_anchor(self, p: dict[str, Any], sed_in: jnp.ndarray, log_nion, templates):
         """Shock H-alpha luminosity anchor, and whether the float32 path is active.
 
         Returns ``(l_shock_halpha, _f32)``. The anchor is the one :meth:`predict`
-        scales the shock template by; the photometry band table reuses it so the
-        two paths share one normalization. Under float32 the anchor is carried at
-        the reference ``_SHOCK_LHA_LOG_REF`` (see the notes in the body).
+        scales the shock template by; the photometry band table and the line catalog
+        reuse it so every path shares one normalization. Under float32 the anchor is
+        carried at the reference ``_SHOCK_LHA_LOG_REF`` (see the notes in the body).
+        ``log_nion`` is log10 of the stellar ionizing photon rate [photons/s];
+        ``templates`` are the threaded MAPPINGS V cubes (see :meth:`predict`).
         """
-        nu = C_AA / wave
-
         # Float32 (#1206): the shock Hα luminosity is ~1e41 erg/s, ``inf`` in
         # float32 (max 3.4e38): so ``l_shock_halpha * <line profile>`` becomes
         # ``inf * 0 = nan`` even though the resulting SED (~1e26 erg/s/Hz) is
@@ -263,21 +409,30 @@ class ShockNebular(SEDModelComponent):
                 else jnp.power(10.0, p["log_lhalpha"])
             )
         else:
-            # Relative: fraction of the galaxy's approximate Hα. Same
-            # order-of-magnitude proxy (L(Hα) ~ 1e-3 L_bol).
-            # ``l_bol`` ~1e44 erg/s overflows float32, so both branches take it in
-            # the same peak-factored form (#3149). Float32 carries the anchor in
-            # log10 (#1436); float64 restores the linear value, exact because the
-            # factor is a power of two.
-            _hat_l_bol, _exponent = factored_l_bol(sed_in, nu)
+            # Relative (#3975): ``frac`` is the shock's share of the total Hβ,
+            # f = Hβ_shock / (Hβ_shock + Hβ_B), with Hβ_B the case-B Hβ of the
+            # stellar ionizing photons. Solving for the shock Hα:
+            #   L_Hα,shock = f / (1 - f) * Hβ_B * (Hα/Hβ)_shock.
+            # Hβ_B ~1e40 erg/s is carried in log10 (float32 cannot hold it, #1206);
+            # ``frac`` stays linear, so the gradient at frac = 0 is finite.
+            ratios = shock_line_ratios(
+                p["velocity"],
+                shock_log_density=p["log_density"],
+                shock_b_over_sqrt_n=p["b_over_sqrt_n"],
+                shock_abundance=self.config.abundance,
+                shock_component=self.config.component,
+                templates=templates,
+                shock_model=self.config.model,
+                shock_logZ_gas=self._logZ_gas(p),
+            )
+            log_ha_per_hb = _safe_log10(ratios["HA_6563A"]) - _safe_log10(ratios["Hb_4861A"])
+            log_scale = (
+                jnp.asarray(log_nion) + LOG10_CASE_B_HBETA_PER_IONIZING_PHOTON + log_ha_per_hb
+            )
             if _f32:
-                _log_l_shock_halpha = shock_log10_halpha_anchor(_hat_l_bol, _exponent, p["frac"])
-                l_shock_halpha = _pow10(_log_l_shock_halpha - _SHOCK_LHA_LOG_REF)
-            else:
-                l_bol = jnp.ldexp(_hat_l_bol, _exponent)
-                l_halpha_approx = jnp.maximum(l_bol * 1e-3, 1e-30)
-                l_shock_halpha = p["frac"] * l_halpha_approx
-                _log_l_shock_halpha = None
+                log_scale = log_scale - _SHOCK_LHA_LOG_REF
+            frac = p["frac"]
+            l_shock_halpha = frac / (1.0 - frac) * _pow10(log_scale)
 
         return l_shock_halpha, _f32
 
@@ -287,6 +442,8 @@ class ShockNebular(SEDModelComponent):
         sed_in: jnp.ndarray,
         wave: jnp.ndarray,
         templates: Any | None = None,
+        *,
+        log_nion: jnp.ndarray,
     ) -> tuple[jnp.ndarray, dict[str, jnp.ndarray]]:
         r"""Add MAPPINGS V shock emission to the running SED.
 
@@ -297,8 +454,8 @@ class ShockNebular(SEDModelComponent):
             ``log_lhalpha``, ``velocity`` [km/s], ``log_density`` [dex cm^-3],
             ``b_over_sqrt_n`` [μG].
         sed_in : ndarray, shape (n_wave,)
-            SED accumulated so far [erg/s/Hz]. Used for the ``norm="frac"``
-            Hα normalization only.
+            SED accumulated so far [erg/s/Hz]. Its dtype selects the float32
+            path; its values do not enter the shock.
         wave : ndarray, shape (n_wave,)
             Rest-frame wavelength grid [Angstrom].
         templates : ShockTemplateGrid, optional
@@ -306,6 +463,9 @@ class ShockNebular(SEDModelComponent):
             ``template_data`` so they arrive as a JIT argument rather than a
             baked constant (#1694). ``None`` falls back to the module-level
             cache: correct, but 3.73 MB per compile.
+        log_nion : ndarray, scalar
+            log10 of the stellar hydrogen-ionizing photon rate [dex, photons/s],
+            the ``norm="frac"`` anchor. Supplied from ``state.derived``.
 
         Returns
         -------
@@ -321,17 +481,39 @@ class ShockNebular(SEDModelComponent):
 
             L_{\mathrm{H}\alpha}^{\mathrm{shock}} =
             \begin{cases}
-              f_{\rm shock}\,\max(10^{-3} L_{\rm bol},\ \epsilon)
+              \dfrac{f}{1-f}\, \epsilon_{\mathrm{H}\beta}\, Q_H\,
+                \left(\dfrac{\mathrm{H}\alpha}{\mathrm{H}\beta}\right)_{\rm shock}
                 & \text{norm=frac}\\
               10^{\,\log L_{\mathrm{H}\alpha}} & \text{norm=lhalpha}
             \end{cases}
 
-        with :math:`L_{\rm bol} = -\int S_\nu\,d\nu` over ``sed_in`` [erg/s]
-        and :math:`\epsilon = 10^{-30}` guarding the log. The shock template is
-        then scaled to this Hα anchor by
-        :func:`tengri.components.nebular.shock.compute_shock_sed`.
+        with :math:`f` = ``shock_frac`` [dimensionless, < 1], the shock's share of
+        the total Hβ, :math:`f = L_{\mathrm{H}\beta}^{\rm shock} /
+        (L_{\mathrm{H}\beta}^{\rm shock} + \epsilon_{\mathrm{H}\beta} Q_H)`;
+        :math:`Q_H = 10^{\rm log\_nion}` [photons/s];
+        :math:`\epsilon_{\mathrm{H}\beta} = 4.778\times10^{-13}` erg, the case-B
+        Hβ energy per ionizing photon at T = 1e4 K, n_e = 100 cm^-3 (Storey & Hummer
+        1995 [1]_); and the shock Hα/Hβ from the MAPPINGS V ratios at the shock's
+        velocity, density and field. The shock template is then scaled to this Hα
+        anchor by :func:`tengri.components.nebular.shock.compute_shock_sed`.
+
+        *Approximation*: the photoionized Hβ is case B with no LyC escape. A
+        backend's own Hβ agrees with it to 0.6-1.7 % for Cue at ``neb_fesc = 0``
+        (logU -3.5 to -1.5, log(Z/Zsun) -1 to 0); at ``neb_fesc > 0`` the backend's
+        Hβ is lower (0.59x at ``neb_fesc = 0.3`` for Cue), and ``shock_frac`` stays
+        a share of the escape-free case-B Hβ.
+
+        **JIT-compatible**: yes; differentiable in every parameter, with a finite
+        gradient at ``shock_frac = 0``.
+
+        References
+        ----------
+        .. [1] Storey, P. J. & Hummer, D. G. 1995, "Recombination line intensities
+           for hydrogenic ions - IV. Total recombination coefficients and
+           machine-readable tables for Z = 1 to 8", MNRAS 272, 41.
+           doi:10.1093/mnras/272.1.41
         """
-        l_shock_halpha, _f32 = self._halpha_anchor(p, sed_in, wave)
+        l_shock_halpha, _f32 = self._halpha_anchor(p, sed_in, log_nion, templates)
         shock_sed = compute_shock_sed(
             wave,
             p["velocity"],
@@ -342,6 +524,8 @@ class ShockNebular(SEDModelComponent):
             shock_component=self.config.component,
             line_sigma_kms=self._line_kinematics(p),
             templates=templates,
+            shock_model=self.config.model,
+            shock_logZ_gas=self._logZ_gas(p),
         )
         if _f32:
             shock_sed = apply_log10_scale(shock_sed, _SHOCK_LHA_LOG_REF)
@@ -355,30 +539,41 @@ class ShockNebular(SEDModelComponent):
         template_data: Any | None = None,
         ztable_data: Any | None = None,
     ) -> Any:
+        """Add shock emission to the SED and its lines to the nebular line catalog.
+
+        :meth:`_apply_sed` adds the shock SED (and, under WavePrecomp, its band
+        table). :meth:`_add_catalog_lines` then adds the shock line luminosities
+        to the discrete line catalog the nebular component published, so every
+        line surface (``pred.lines``, ``predict_line_fluxes``, line-flux fits)
+        sees the shock as the SED does (#3924). Both read the SED as it was
+        before the shock was added, the anchor :meth:`predict` uses.
+        """
+        out = self._apply_sed(
+            state, params, ssp_data=ssp_data, template_data=template_data, ztable_data=ztable_data
+        )
+        return self._add_catalog_lines(state, out, params, template_data)
+
+    def _apply_sed(
+        self,
+        state: Any,
+        params: Any,
+        ssp_data: Any | None = None,
+        template_data: Any | None = None,
+        ztable_data: Any | None = None,
+    ) -> Any:
         """Add shock emission, publishing a filter-integrated LUT under WavePrecomp.
 
         Delegates to the inherited orchestration on the exact path, so
         ``approx=None`` behavior is unchanged by construction. Under
         ``approx=WavePrecomp()`` it takes over, because the inherited LUT is
-        wrong for this component in two independent ways (#1375):
+        wrong for this component (#1375): it evaluates :meth:`predict` at a
+        handful of filter *effective wavelengths*, and shock emission is
+        line-dominated, so that samples the continuum between lines instead of
+        integrating the lines through the filter response.
 
-        1. **The normalization collapses.** The inherited
-           :meth:`~tengri.components.sed_model_component.SEDModelComponent.predict_precomp`
-           calls :meth:`predict` with a dummy SED of *zeros*. Under
-           ``norm="frac"`` the shock Hα anchor is
-           ``frac * max(1e-3 * L_bol, 1e-30)`` with ``L_bol`` the frequency
-           integral of that SED, so ``L_bol = 0``, the ``1e-30`` epsilon guard
-           fires, and the LUT lands near 1e-44 erg/s/Hz against a true ~1e29.
-           It sums into the photometry as an exact no-op.
-        2. **The sampling misses the lines.** Shock emission is line-dominated.
-           Evaluating it at a handful of filter *effective wavelengths* samples
-           the continuum between lines instead of integrating the lines through
-           the filter response: wrong under ``norm="lhalpha"`` too, where the
-           absolute normalization makes defect 1 inapplicable.
-
-        Both are fixed the same way the photoionized backends handle
+        It is fixed the same way the photoionized backends handle
         ``nebular_phot_lnu_precomp``: evaluate the shock SED on the full
-        wavelength grid (correct normalization *and* correct line sampling),
+        wavelength grid (correct line sampling),
         then integrate it through the filter curves with
         :func:`~tengri.observation.photometry.lnu_filter_integral_batch`.
 
@@ -434,8 +629,13 @@ class ShockNebular(SEDModelComponent):
         # this branch is what an inference run actually compiles. Threading only
         # in ``super().apply`` would have fixed the forward path and left the
         # 3.73 MB constant in place everywhere it is paid most (#1694).
+        log_nion = state.derived["log_nion"]
         sed_out, published = self.predict(
-            p, sed_in, state.wave, templates=self.threaded_templates(template_data)
+            p,
+            sed_in,
+            state.wave,
+            templates=self.threaded_templates(template_data),
+            log_nion=log_nion,
         )
 
         fw = state.derived.get("phot_filter_waves_padded")
@@ -463,7 +663,7 @@ class ShockNebular(SEDModelComponent):
                 published = {
                     **published,
                     **self._band_table_bands(
-                        p, sed_in, state.wave, band_coeff, self.threaded_templates(template_data)
+                        p, sed_in, log_nion, band_coeff, self.threaded_templates(template_data)
                     ),
                 }
             else:

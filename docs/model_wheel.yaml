@@ -401,6 +401,10 @@ modules:
       src:
       - list_shock_models:mappings
       short: MAPPINGS shocks
+    - label: Flury+2025 MAPPINGS V shock + precursor
+      src:
+      - list_shock_models:flury2025
+      short: Flury+25 shocks
 - id: dust_attenuation
   label: Dust attenuation
   short: Attenuation
@@ -492,6 +496,9 @@ modules:
     - label: SMC bar (Gordon+03)
       src:
       - list_dust_laws:gordon03_smcbar
+    - label: Gordon+23 (MW)
+      src:
+      - list_dust_laws:gordon23
   - id: grain_models
     label: Grain models
     short: Grains
@@ -907,7 +914,7 @@ modules:
       - list_inference_methods:mcmc_nuts
     - label: NUTS fast
       src:
-      - list_inference_methods:mcmc_nuts_fast
+      - list_inference_methods:mcmc_nuts
     - label: Dynamic HMC
       src:
       - list_inference_methods:mcmc_dynamic_hmc

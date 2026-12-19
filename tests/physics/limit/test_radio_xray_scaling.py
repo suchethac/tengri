@@ -157,13 +157,25 @@ def test_radio_off_without_ir_and_on_with_it(name):
     assert _radio_sed(name, L_ir=_L_IR).max() > 0.0
 
 
+def _bc_b_hopkins(l_bol):
+    """Hopkins+2007 B-band bolometric correction L_bol / L_B for L_bol in erg/s."""
+    x = l_bol / (1e10 * 3.9e33)
+    return 6.25 * x**-0.37 + 9.00 * x**-0.012
+
+
 @pytest.mark.parametrize("name", _RADIO_NAMES)
 def test_radio_agn_term_linear_in_bolometric_luminosity(name):
-    """The AGN radio term doubles when L_AGN,bol doubles (radio_agn: L_B proportional to L_bol)."""
+    """The AGN radio term scales as L_bol / BC_B(L_bol) (no disc anchor, Hopkins+2007 B band).
+
+    The B-band correction is luminosity dependent, so doubling L_bol multiplies the term by
+    2 * BC_B(L) / BC_B(2L), not by 2. ``_bc_b_hopkins`` is the Hopkins+2007 Eq. (bolcorr)
+    coefficients for L_band = L_B; L_sun = 3.9e33 erg/s.
+    """
     base = _radio_sed(name, L_agn=_L_AGN)
     assert base.max() > 0.0
+    expected_ratio = 2.0 * _bc_b_hopkins(_L_AGN) / _bc_b_hopkins(2.0 * _L_AGN)
     np.testing.assert_allclose(
-        _radio_sed(name, L_agn=2.0 * _L_AGN), 2.0 * base, rtol=_RTOL, atol=0.0
+        _radio_sed(name, L_agn=2.0 * _L_AGN), expected_ratio * base, rtol=_RTOL, atol=0.0
     )
 
 

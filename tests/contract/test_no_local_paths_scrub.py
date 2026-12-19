@@ -199,3 +199,38 @@ def test_both_write_paths_scrub() -> None:
                 "the kernel-failure branch writes a tracked notebook without "
                 "calling strip_local_paths first"
             )
+
+
+def test_rewrites_the_checkout_tengri_is_imported_from() -> None:
+    """A kernel importing another clone's ``src/`` leaks that clone's root otherwise.
+
+    Rendering from one checkout with a venv bound to a second clone left
+    ``~/<second-clone>/src/tengri/...`` in 47 warning lines across 11 published
+    renders: the home rewrite hid the user but kept the clone's name.
+    """
+    other = f"{_HOME}/second-clone"
+    nb = _notebook({"text": f"{other}/src/tengri/forward/sed_model.py:14775: SomeWarning"})
+    strip_local_paths(nb, imported_root=other)
+    expected = "src/tengri/forward/sed_model.py:14775: SomeWarning"
+    assert nb.cells[0]["outputs"][0]["text"] == expected
+
+
+def test_the_imported_checkout_defaults_to_the_executing_tengri() -> None:
+    """With no argument, the root is found from where ``tengri`` is importable."""
+    from _repro_render_shared import _imported_tengri_checkout
+
+    found = _imported_tengri_checkout()
+    import importlib.util
+
+    origin = importlib.util.find_spec("tengri").origin
+    assert found is not None, f"src layout expected for {origin}"
+    assert Path(origin).resolve() == found / "src" / "tengri" / "__init__.py"
+
+
+def test_an_already_scrubbed_checkout_path_becomes_repo_relative() -> None:
+    """Renders committed before the fix hold ``~/<clone>/src/tengri/``; a re-scrub cleans them."""
+    nb = _notebook({"text": "~/second-clone/src/tengri/forward/sed_model.py:1: W\n~/data/grid.h5"})
+    strip_local_paths(nb, imported_root="/nonexistent")
+    assert (
+        nb.cells[0]["outputs"][0]["text"] == "src/tengri/forward/sed_model.py:1: W\n~/data/grid.h5"
+    )

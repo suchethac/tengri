@@ -234,6 +234,7 @@ SIGNATURE_POLICY: KeyPolicy = {
     "_xray_alpha_ox_mode": content("which alpha_ox declaration the yang20 corona reads (#2661)"),
     "_uses_shock": content("whether shock nebular emission is attached"),
     "_shock_norm": content("shock normalization mode changes the emitted SED"),
+    "_shock_model": content("shock grid library changes the emitted SED"),
     "_shock_abundance": content("shock abundance set changes the emitted SED"),
     "_shock_component": content("shock component selector changes the emitted SED"),
     # ── Instrument / spectroscopy-adjacent scalars ─────────────────────
@@ -266,6 +267,10 @@ SIGNATURE_POLICY: KeyPolicy = {
     # x64 tail passed to derive_key(), not through any instance attribute.
     # ── The memo, and true no-ops ──────────────────────────────────────
     "_signature_memo": exclude("the memo itself: compile_signature() reads/writes this"),
+    "_pdr_lines_declared": exclude(
+        "names of the PDR lines already warned about at build (#3995); changes only which "
+        "advisory warning fires, never a compiled output"
+    ),
     "_draw_kernels": exclude(
         "owner-cached plot kernels (draw_maps.map_draws), keyed BY compile_signature(); "
         "keying the signature on them would be circular"

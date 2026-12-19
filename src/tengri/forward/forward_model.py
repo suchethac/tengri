@@ -24,12 +24,14 @@ from typing import Any
 import jax.numpy as jnp
 import numpy as np
 
+from tengri.forward._model_runtime import _ModelRuntime
 from tengri.forward.population import Population
 from tengri.inference._backend_registry import DEFAULT_METHOD
 from tengri.observation.noise import DETECTED as _DETECTED
 from tengri.parameters.resolve import merge_fixed_params
 from tengri.protocols.component import ForwardState
 from tengri.protocols.derived_state import DerivedState
+from tengri.protocols.observation import accepted_predict_kwargs
 
 __all__ = ["ForwardModel"]
 
@@ -99,7 +101,7 @@ def _resolve_sed_approx(sed, approx, observation):
 
 
 @dataclass(frozen=True)
-class ForwardModel:
+class ForwardModel(_ModelRuntime):
     """The outer shell of the forward model, and the surface inference consumes.
 
     Holds one or more populations plus an observation, and exposes
@@ -109,8 +111,7 @@ class ForwardModel:
     joint, and hierarchical fits without branching.
 
     Build the SED chain, wrap it, fit it. :meth:`fit` is the canonical entry
-    point for inference (issue #211); it is exactly
-    ``Fitter(self, data, noise).run(method)``.
+    point for inference; it is exactly ``Fitter(self, data, noise).run(method)``.
 
     Parameters
     ----------
@@ -132,7 +133,7 @@ class ForwardModel:
     (``sfh_dpl_alpha``, ``dust_tau_v``). Multi-population decompositions
     namespace by population, ``<population>.<component_prefix>_<param>``,
     ``disc.sfh_dpl_alpha``, ``bulge.dust_tau_v``, so three stellar components
-    in three populations no longer collide (ADR-0012).
+    in three populations do not collide.
 
     **JIT.** ``predict`` and the channel-specific ``predict_photometry`` /
     ``predict_spectrum`` are traced by the inference backends under
@@ -188,16 +189,12 @@ class ForwardModel:
         Delegates to ``self.populations[0].sed.spec``. For single-
         galaxy fits, that's the :class:`SEDModel`'s scalar spec; for
         hierarchical fits (PopulationSEDModel), it's the batched
-        :class:`PopulationSpecView` (see PR #241). The Fitter sees
-        the same Protocol surface either way and doesn't need to
-        know which.
+        :class:`PopulationSpecView`.
 
         Notes
         -----
-        For multi-population galaxy decompositions (ADR-0012), this
-        returns the *first* population's spec, those fits use
-        namespaced parameter names and have their own conventions
-        handled elsewhere in the pipeline.
+        For multi-population galaxy decompositions, this returns the *first*
+        population's spec; those fits use namespaced parameter names.
         """
         return self.populations[0].sed.spec
 
@@ -218,14 +215,13 @@ class ForwardModel:
 
         Delegates to the first population's inner SED, single-population
         and hierarchical fits share one spectroscopy grid across the
-        channel. Migration 2 step 1 promotes this from the legacy
-        ``__getattr__`` fall-through to a first-class property.
+        channel.
         """
         return getattr(self._inner_sed_for_delegation(), "wave_obs", None)
 
     @property
     def has_fixedz_photometry_precompute(self) -> bool:
-        """Fast-path eligibility, delegated from the inner SED (#620)."""
+        """Fast-path eligibility, delegated from the inner SED."""
         return bool(
             getattr(self._inner_sed_for_delegation(), "has_fixedz_photometry_precompute", False)
         )
@@ -297,7 +293,7 @@ class ForwardModel:
 
     @property
     def available_properties(self):
-        """Derived-property catalog of the inner SED. Delegated (#1300)."""
+        """Derived-property catalog of the inner SED."""
         return self._single_inner_sed("available_properties").available_properties
 
     def _supports_jit_threading(self) -> bool:
@@ -331,23 +327,15 @@ class ForwardModel:
 
     @property
     def ssp_data(self):
-        """SSP grid of the inner SED. Delegated.
-
-        A **property**, not one of the auto-installed method delegations: callers
-        read ``model.ssp_data`` as an attribute, so installing it via
-        :func:`_install_inner_sed_delegations` would hand them a bound method and
-        thread that instead of the grid.
-
-        Load-bearing for JIT data threading. ``Fitter._build_data_args`` reads this
-        to populate ``data_args["_jit_inputs"]``, and did so inside a
-        ``contextlib.suppress(AttributeError, TypeError)``. While this property was
-        missing, that read raised, the suppress swallowed it, and the whole
-        ``_jit_inputs`` assignment was skipped, so the SSP grid closure-captured
-        into every compiled loss on the *canonical* inference surface. On a real
-        grid (15x93x5994 float64) it inlined twice as hex, 267.6 MB of a 274.6 MB
-        program, and XLA compilation was OOM-killed. Guarded by
-        ``tests/contract/test_loss_ssp_threading.py``.
-        """
+        """SSP grid of the inner SED."""
+        # A property, not one of the auto-installed method delegations: callers read
+        # ``model.ssp_data`` as an attribute, and a bound method would be threaded in
+        # place of the grid. Load-bearing for JIT data threading:
+        # ``Fitter._build_data_args`` reads it to fill ``data_args["_jit_inputs"]``.
+        # While it was missing, that read failed silently, the SSP grid was
+        # closure-captured into every compiled loss, inlined twice as hex (267.6 MB of
+        # a 274.6 MB program on a 15x93x5994 float64 grid), and XLA compilation was
+        # OOM-killed. Guarded by tests/contract/test_loss_ssp_threading.py.
         return self._single_inner_sed("ssp_data").ssp_data
 
     @property
@@ -391,22 +379,15 @@ class ForwardModel:
     ):
         """Channel-specific prediction: ``spec_fnu`` extracted from :meth:`predict_observables`.
 
-        Symmetric with :meth:`predict_photometry`. Routing the default
-        (no explicit ``wave_obs``/``wave_chunk_size``) spectrum call through
-        :meth:`predict_observables` keeps the **standardized forward seam**:
-        single-galaxy fits return shape ``(n_pix,)`` and hierarchical fits
-        (:class:`PopulationSEDModel`) return ``(N_gal, n_pix)``, the per-galaxy
-        batching and the spectrum projection are vmapped *below* this method
-        (see :func:`_predict_observation`). The previous delegation to the inner
-        *scalar* SED bypassed the population vmap, so stacked per-galaxy SFH
-        params collided with the age grid (suchethac/tengri#711, Gap 2).
+        Symmetric with :meth:`predict_photometry`. Single-galaxy fits return
+        shape ``(n_pix,)`` and hierarchical fits (:class:`PopulationSEDModel`)
+        return ``(N_gal, n_pix)``.
 
         An explicit ``wave_obs``/``wave_chunk_size`` (interactive plotting on a
-        custom grid) still delegates to the inner SED, which evaluates the SED
-        on the requested grid (suchethac/tengri#707).
+        custom grid) evaluates the SED on the requested grid.
 
         ``ssp_data``/``template_data`` are the JIT-threading channel, see
-        :meth:`SEDModel.predict_photometry` (#1753).
+        :meth:`SEDModel.predict_photometry`.
         """
         if wave_obs is None and wave_chunk_size is None:
             pred = self.predict_observables(params, ssp_data=ssp_data, template_data=template_data)
@@ -436,19 +417,14 @@ class ForwardModel:
     def predict_line_fluxes(self, params, target_wavelengths=None, **kwargs):
         """Delegate to :meth:`SEDModel.predict_line_fluxes` on the inner SED.
 
-        Forwards ``**kwargs`` (``tolerance_aa``, the shared-forward ``state=``)
-        so the joint-loss fast path works on the ForwardModel path.
+        Forwards ``**kwargs`` (``tolerance_aa``, ``state=``) unchanged.
         """
         return self._inner_sed_for_delegation().predict_line_fluxes(
             params, target_wavelengths=target_wavelengths, **kwargs
         )
 
     def line_model_sigma_frac(self, target_wavelengths, **kwargs):
-        """Delegate to :meth:`SEDModel.line_model_sigma_frac` on the inner SED.
-
-        Without this, a Fitter built on a ForwardModel would find no model error
-        and silently score line fluxes as if the nebular model were exact (#2941).
-        """
+        """Delegate to :meth:`SEDModel.line_model_sigma_frac` on the inner SED."""
         return self._inner_sed_for_delegation().line_model_sigma_frac(target_wavelengths, **kwargs)
 
     def predict_line_ratios(self, params, line_ratio_data, **kwargs):
@@ -474,19 +450,10 @@ class ForwardModel:
     ):
         """Delegate to :meth:`SEDModel.predict_state` on the inner SED.
 
-        The three optional positional arguments are the **JIT-threading**
-        channel: when the loss builder has them, it passes the SSP grid and
-        template arrays in rather than letting the forward close over them,
-        which keeps them out of the compiled program as constants.
-        ``observables_only`` is the publication-shortcut opt-in; see
-        :meth:`SEDModel.predict_state`. Defaulting it to ``False`` here means a
-        delegated call cannot lose a published SED by omission (#1673).
-
-        This signature must track :meth:`SEDModel.predict_state`. It previously took
-        ``params`` only, so the threaded feature-channel call raised ``TypeError``
-        here, invisible, because the caller only reached this branch when
-        ``_jit_inputs`` was populated, and a missing ``ssp_data`` delegation meant it
-        never was. Two omissions masking each other.
+        ``ssp_data`` and ``template_data`` are the **JIT-threading** channel: when
+        given, the SSP grid and template arrays are passed in rather than closed
+        over by the forward. ``observables_only`` is the publication-shortcut
+        opt-in; see :meth:`SEDModel.predict_state`.
         """
         return self._inner_sed_for_delegation().predict_state(
             params,
@@ -525,9 +492,6 @@ class ForwardModel:
 
         Single-galaxy fits return shape ``(n_filters,)``; hierarchical
         fits (PopulationSEDModel) return shape ``(N_gal, n_filters)``.
-        The Fitter's legacy loss_fn calls this directly; providing it
-        on ForwardModel ensures the batched output flows through rather
-        than reaching for the inner scalar SED.
 
         Parameters
         ----------
@@ -574,11 +538,9 @@ class ForwardModel:
           The PopulationSEDModel holds the SED template, the per-galaxy
           data, the names of shared parameters, and their priors.
           Inference goes through the standard
-          ``Fitter(forward, ...).run('vi')`` path; the Fitter routes
-          to the hierarchical machinery when it detects a
-          PopulationSEDModel.
+          ``Fitter(forward, ...).run('vi')`` path.
         - **Multi-population explicit:** pass ``populations=[...]``
-          for galaxy decompositions (AGN + bulge + disc, ADR-0012).
+          for galaxy decompositions (AGN + bulge + disc).
           Names must be unique and must not contain ``.``.
 
         Parameters
@@ -592,21 +554,18 @@ class ForwardModel:
         population : PopulationSEDModel or SubModel, optional
             Hierarchical-population shortcut. Mutually exclusive with
             ``sed`` and ``populations``. The PopulationSEDModel is held
-            inside ``Population(name="default", sed=population)``;
-            the outer-shell signature stays uniform.
+            inside ``Population(name="default", sed=population)``.
         populations : iterable of Population, optional
             Explicit population list for galaxy decompositions.
             Mutually exclusive with ``sed`` and ``population``.
         observation : object, optional
             Observation model. Inherited from ``sed`` when omitted.
         approx : WavePrecomp or SpectrumPrecomp or FeaturePrecomp or tuple, optional
-            LUT policy, built against the **authoritative** observation
-            (spec §5, #1367). Same grammar as ``SEDModel.build(approx=...)``.
-            Reuse-on-match: a sed already carrying exactly this LUT against
-            the same filters is used as-is; a different-filter LUT is rebuilt
-            (superseding the mismatch guard below, the rebuild is the
-            guard's own suggested remedy); no LUT → built. Only valid with
-            the ``sed=`` form; ``None`` (default) leaves the sed untouched.
+            LUT policy, built against ``observation``. Same grammar as
+            ``SEDModel.build(approx=...)``. A sed already carrying exactly this
+            LUT against the same filters is used as-is; a different-filter LUT is
+            rebuilt; with no LUT, one is built. Only valid with the ``sed=``
+            form; ``None`` (default) leaves the sed untouched.
 
         Returns
         -------
@@ -736,10 +695,8 @@ class ForwardModel:
         ``.ionizing``, ``.photometry()``, ``.spectrum()``, ``.magnitudes()``)
         are available directly on a ``ForwardModel``.
 
-        For the JIT-safe channel dict consumed by the inference path
-        (loss functions, ``Observation.predict_summed``,
-        ``fiber_spectroscopy``), use :meth:`predict_observables`
-        instead, that's the path the Fitter dispatches into.
+        For the JIT-safe channel dict consumed by the inference path, use
+        :meth:`predict_observables` instead.
 
         Parameters
         ----------
@@ -794,14 +751,14 @@ class ForwardModel:
     ) -> Mapping[str, jnp.ndarray]:
         """Predicted observables for the given parameters.
 
-        Per-population orchestration (architecture spec §9.1):
+        Per-population orchestration:
 
         1. For each population, slice ``params`` by namespace
            (``"<name>.<key>"`` → ``"<key>"``; bare names like
            ``redshift`` pass through to all populations).
         2. Merge the population's fixed-parameter values.
-        3. Run ``pop.sed.run(state, full_params)`` then
-           ``pop.spatial.run(state, full_params)`` if present.
+        3. Run the population's SED sub-model, then its spatial sub-model if
+           present.
         4. Hand all per-population states to the observation.
 
         For a single-population fit, the observation receives the one
@@ -927,13 +884,19 @@ class ForwardModel:
             (only_pop,) = self.populations
             return _predict_observation(self.observation, only_pop.sed, only_state, only_params)
 
+        reference = _resample_reference(pop.sed for pop in self.populations)
         if hasattr(self.observation, "predict_summed"):
-            return self.observation.predict_summed(per_pop_states, per_pop_params_full)
+            return self.observation.predict_summed(
+                per_pop_states,
+                per_pop_params_full,
+                **accepted_predict_kwargs(self.observation.predict_summed, reference),
+            )
 
         # Fallback: synthesize predict_summed by summing per-population
         # observation.predict outputs in linear flux, key-by-key.
+        kwargs = accepted_predict_kwargs(self.observation.predict, reference)
         per_pop_pred = {
-            name: self.observation.predict(state, per_pop_params_full[name])
+            name: self.observation.predict(state, per_pop_params_full[name], **kwargs)
             for name, state in per_pop_states.items()
         }
         return _linear_flux_sum(per_pop_pred)
@@ -943,11 +906,10 @@ class ForwardModel:
         """The effective approximation state of the wrapped SED.
 
         Delegates to :attr:`SEDModel.approx`, so the question "is a LUT live?"
-        has one spelling and one answer whether it is asked of a
+        has the same answer whether it is asked of a
         :class:`~tengri.forward.sed_model.SEDModel` or of the
-        :class:`ForwardModel` wrapping it. Reaching past this for an inner
-        attribute (``model._approx``) reads a detail the wrapper does not carry
-        and silently reports "exact".
+        :class:`ForwardModel` wrapping it. Reaching past this for an inner attribute
+        (``model._approx``) reads a detail the wrapper does not carry and silently reports "exact".
 
         Returns
         -------
@@ -964,10 +926,9 @@ class ForwardModel:
     def approx_configs(self) -> tuple:
         """The wrapped SED's active precompute **configs**, in ``approx=`` form.
 
-        Delegates to :attr:`SEDModel.approx_configs` for the same reason
-        :attr:`approx` does: one spelling, one answer, whether asked of the SED
-        or of the wrapper. Lets a caller add a LUT family without discarding
-        another's settings.
+        Delegates to :attr:`SEDModel.approx_configs`, so the answer is the same
+        whether asked of the SED or of the wrapper. Lets a caller add a LUT family
+        without discarding another's settings.
 
         Returns
         -------
@@ -984,17 +945,19 @@ class ForwardModel:
         return self._inner_sed_for_delegation()._band_tables
 
     def record_decline(self, name: str, slot: str, reason: str):
-        """Record a table gate's refusal on the wrapped SED's one memo.
+        """Record a table gate's refusal on the wrapped SED.
 
-        Delegates to :meth:`SEDModel.record_decline`; ``approx='auto'`` records the
-        ``FeaturePrecomp`` refusal through here when the model it was handed is a
-        :class:`ForwardModel`.
+        Delegates to :meth:`SEDModel.record_decline`.
         """
         return self._inner_sed_for_delegation().record_decline(name, slot, reason)
 
     def band_table_decline(self, name: str, slot: str):
         """The wrapped SED's recorded refusal of one slot, or ``None``."""
         return self._inner_sed_for_delegation().band_table_decline(name, slot)
+
+    def _resample_z_ref(self) -> float:
+        """Redshift at which the wrapped SED decides ``resample="auto"`` (#3701)."""
+        return self._inner_sed_for_delegation()._resample_z_ref()
 
     def _has_modern_approx(self) -> bool:
         """Whether the wrapped SED carries a build-time ``approx=`` LUT."""
@@ -1042,8 +1005,7 @@ class ForwardModel:
         """Return a copy of this forward model built at a different Fixed redshift.
 
         Rebuilds the SED of **every** population via
-        :meth:`SEDModel.with_fixed_redshift` (which rebuilds each
-        redshift-dependent table) and re-wraps them with the same population
+        :meth:`SEDModel.with_fixed_redshift` and re-wraps them with the same population
         names, spatial submodels, observation and mode. A bare ``redshift`` is
         the galaxy's redshift and flows to every population (see
         :meth:`predict_observables`), so the rebuild pins all of them.
@@ -1084,12 +1046,12 @@ class ForwardModel:
         return dataclasses.replace(self, populations=new_pops)
 
     def with_runtime_redshift(self, z_range=None):
-        """Return a copy whose populations all read redshift at call time (#3505).
+        """Return a copy whose populations all read redshift at call time.
 
         Promotes the SED of **every** population via
         :meth:`SEDModel.with_runtime_redshift` and re-wraps them as
         :meth:`with_fixed_redshift` does, so a bare ``redshift`` in ``params`` (or
-        the fitter's per-galaxy value) reaches every population through one path.
+        the fitter's per-galaxy value) reaches every population.
 
         Parameters
         ----------
@@ -1105,8 +1067,7 @@ class ForwardModel:
 
         Notes
         -----
-        Costs one model construction per population. **JIT-compatible** after
-        construction.
+        **JIT-compatible** after construction.
         """
         import dataclasses
 
@@ -1151,7 +1112,7 @@ class ForwardModel:
             new_inner,
             sub.galaxies,
             shared=sub.shared,
-            priors=sub.priors,
+            priors=sub.priors or None,
             data_type=sub.data_type,
         )
         return dataclasses.replace(pop, sed=new_sub)
@@ -1170,9 +1131,7 @@ class ForwardModel:
         """Run inference. Canonical convenience entry point.
 
         Equivalent to ``Fitter(self, data, noise, approx=approx).run(method,
-        **kwargs)``, wires the standard inference pipeline through the
-        :class:`ForwardModel` exactly as the architecture spec prescribes
-        ('inference is always through ForwardModel', issue #211).
+        **kwargs)``.
 
         Parameters
         ----------
@@ -1183,7 +1142,7 @@ class ForwardModel:
         noise : array, optional
             1-sigma uncertainties matching ``data``. Must be ``None`` if
             ``data`` is a :class:`Data` record.
-        method : str, default ``"mcmc_nuts_fast"``
+        method : str, default ``"mcmc_nuts"``
             Inference method. Any value accepted by
             :meth:`Fitter.run` (``"vi"``, ``"mcmc_nuts"``, ``"map"``,
             …).
@@ -1394,17 +1353,14 @@ class ForwardModel:
 
         After this returns, a subsequent :meth:`fit` call with the same
         ``method`` skips XLA compilation. It still runs its own sampler warmup
-        adaptation on the real data: the dummy (zeros) data used here would give a
-        meaningless step size / mass matrix, so that adaptation is discarded and
-        only the value-independent compile is kept.
+        adaptation on the real data.
 
         Parameters
         ----------
         data_shape : tuple of int or None, optional
             Shape of the data to pre-warm against. If ``None``, uses the
             observation's photometry shape. Dummy data (zeros) of this shape
-            are created internally, pre-warm is value-independent and only
-            needs the compile signature (shape, filters, wavelengths, etc.).
+            are created internally.
         method : str, default ``"mcmc_nuts"``
             Inference method to pre-warm. Any name accepted by
             :meth:`fit`.
@@ -1418,8 +1374,8 @@ class ForwardModel:
 
         Notes
         -----
-        Pre-warm is idempotent, a second call with the same method is a
-        fast no-op, reusing the compiled kernels from the first call.
+        Pre-warm is idempotent: a second call with the same method is a
+        no-op, reusing the compiled kernels from the first call.
         The persistent XLA cache (``~/.cache/tengri_jax_cache``) also
         captures the compile, so a fresh Python process sees a warm
         XLA cache too.
@@ -1504,6 +1460,27 @@ class ForwardModel:
         return sliced
 
 
+def _resample_reference(sub_models: Iterable[Any]) -> dict[str, float]:
+    """The redshift at which ``resample="auto"`` is decided for these sub-models (#3701).
+
+    Each :class:`SEDModel` gives its fixed redshift, or the lower end of its
+    redshift prior (:meth:`SEDModel._resample_z_ref`). Several populations share
+    one observation, so the lowest reference (the coarsest rest-frame pixels)
+    decides for all of them.
+
+    Returns
+    -------
+    dict
+        ``{"resample_z_ref": z}``, or ``{}`` when no sub-model has a reference.
+    """
+    refs = [
+        sed._resample_z_ref()
+        for sed in (getattr(m, "sed", m) for m in sub_models)
+        if hasattr(sed, "_resample_z_ref")
+    ]
+    return {"resample_z_ref": min(refs)} if refs else {}
+
+
 def _predict_observation(
     observation: Any,
     sub_model: Any,
@@ -1538,24 +1515,38 @@ def _predict_observation(
     """
     import jax
 
+    reference = _resample_reference([sub_model])
     batched_axes = getattr(sub_model, "batched_axes", {}) or {}
     if not batched_axes:
-        return observation.predict(state, params)
+        return observation.predict(
+            state, params, **accepted_predict_kwargs(observation.predict, reference)
+        )
 
     # The pixel-integral decision needs the concrete model grid, which is a
-    # tracer inside the vmap below: make it here, once (#2530).
+    # tracer inside the vmap below: make it here, once (#2530), at the
+    # sub-model's reference redshift (#3701).
     conserving = None
     if getattr(observation, "can_do_spectroscopy", False):
-        sed = getattr(sub_model, "sed", sub_model)
-        z_ref = sed._resample_z_ref() if hasattr(sed, "_resample_z_ref") else 0.0
+        spectroscopy = observation.spectroscopy
+        if "resample_z_ref" not in reference and spectroscopy.resample == "auto":
+            from tengri.config.exceptions import ParameterError
+
+            raise ParameterError(
+                "resample='auto' is decided at a reference redshift, but the sub-model "
+                f"{type(sub_model).__name__} has no _resample_z_ref. Give it one, or set "
+                "resample='point' or 'conserving'."
+            )
         wave = np.asarray(state.wave)
-        conserving = observation.spectroscopy.resolve_conserving(
-            wave.reshape(-1, wave.shape[-1])[0], z_ref
+        conserving = spectroscopy.resolve_conserving(
+            wave.reshape(-1, wave.shape[-1])[0], reference.get("resample_z_ref", 0.0)
         )
 
     # Vmap once per batched axis. ``params`` axes are inferred from
     # the SubModel's parameter_axes when available; otherwise broadcast.
-    predict_fn = functools.partial(observation.predict, conserving=conserving)
+    predict_fn = functools.partial(
+        observation.predict,
+        **accepted_predict_kwargs(observation.predict, {"conserving": conserving}),
+    )
     if hasattr(sub_model, "parameter_axes"):
         params_axes = sub_model.parameter_axes(params)
     else:
@@ -1602,10 +1593,8 @@ def _install_inner_sed_delegations() -> None:
         _delegated.__name__ = name
         _delegated.__qualname__ = f"ForwardModel.{name}"
         _delegated.__doc__ = (
-            f"Delegated to the inner SEDModel's ``{name}`` (#1300).\n\n"
-            "The inference stack calls this on ``fitter.model``, which is a\n"
-            "ForwardModel on the canonical path. Raises for multi-population\n"
-            "forwards rather than answering for an arbitrary population."
+            f"Same as ``SEDModel.{name}`` on the model this ForwardModel wraps.\n\n"
+            "Raises for a multi-population ForwardModel."
         )
         return _delegated
 

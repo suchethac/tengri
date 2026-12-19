@@ -76,8 +76,7 @@ sed_cue = np.asarray(out_cue.rest_sed())
 # so interpolate it onto the Cue grid to share the wavelength masks below.
 sed_none = np.asarray(out_none.rest_sed(wave))
 
-fig, axes = plt.subplots(1, 2, figsize=(11, 4.2), sharey=False)
-
+fig, axes = plt.subplots(1, 2, figsize=(11, 4.6), sharey=False)
 for ax, (lo, hi, lines) in zip(
     axes,
     [
@@ -88,12 +87,22 @@ for ax, (lo, hi, lines) in zip(
     m = (wave > lo) & (wave < hi)
     ax.semilogy(wave[m], sed_none[m], color="0.55", lw=1.4, label="neb = none")
     ax.semilogy(wave[m], sed_cue[m], color="C3", lw=1.4, label="neb = cue")
+    ax.set_ylim(None, 1.15 * max(sed_cue[m].max(), sed_none[m].max()))
     for lam, lbl in lines:
         ax.axvline(lam, ls=":", color="0.7", lw=0.8)
-        ax.text(lam, ax.get_ylim()[1] * 0.65, " " + lbl, fontsize=8, color="0.4")
+        ax.text(
+            lam,
+            ax.get_ylim()[0],
+            lbl,
+            fontsize=8,
+            color="0.3",
+            rotation=90,
+            ha="right",
+            va="bottom",
+        )
     ax.set_xlabel(r"Rest $\lambda$ [$\mathrm{\AA}$]")
     ax.set_ylabel(r"$L_\nu$ [erg s$^{-1}$ Hz$^{-1}$]")
-    ax.legend(frameon=False, fontsize=9, loc="upper left")
-
-fig.tight_layout()
+handles, labels = axes[0].get_legend_handles_labels()
+fig.legend(handles, labels, loc="upper center", ncol=2, frameon=False, fontsize=9)
+fig.tight_layout(rect=(0, 0, 1, 0.92))
 plt.savefig("plot_swap_nebular_backend.png", dpi=150, bbox_inches="tight")

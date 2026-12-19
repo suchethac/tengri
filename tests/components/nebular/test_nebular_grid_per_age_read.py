@@ -195,11 +195,27 @@ def test_young_old_declines_with_a_recorded_reason():
     assert reason is not None and "young_old" in reason
 
 
-def test_free_redshift_declines_with_the_bytes_in_the_reason():
+def test_free_redshift_declines_before_the_chain_is_built(monkeypatch):
+    """The refusal reads the model's settings; it must not pay for the component chain first."""
     _require()
     model = _cue_model(load_ssp_data(_BARE), redshift=Uniform(0.05, 0.3))
+    from tengri.components.nebular import nebular_grid_per_age
+    from tengri.config.exceptions import PrecomputeRefusal
+
+    setups = []
+    monkeypatch.setattr(
+        nebular_grid_per_age, "make_per_age_setup", lambda *a, **k: setups.append(1)
+    )
+    chains = []
+    build_chain = type(model)._build_component_chain
+    monkeypatch.setattr(
+        type(model), "_build_component_chain", lambda m: chains.append(1) or build_chain(m)
+    )
+    with pytest.raises(PrecomputeRefusal, match="free redshift"):
+        model.enable_fast_nebular([6564.6])
+    assert chains == [] and setups == []
     reason = _recorded_top_up(model)
-    assert reason is not None and "free redshift" in reason and "bytes" in reason
+    assert reason is not None and "free redshift" in reason
 
 
 def test_engaged_per_age_grid_records_its_bytes(pairs):
@@ -299,6 +315,29 @@ def test_centroid_ratio_derivative_matches_the_quotient_rule_in_float64():
     ref = jax.grad(lambda s: jnp.sum(jnp.where(s > 0, 2.0 / s, 5.0)))(sub)
     got = jax.grad(lambda s: jnp.sum(centroid_ratio(jnp.full(3, 2.0), s, fallback)))(sub)
     np.testing.assert_allclose(got, ref, rtol=1e-12)
+
+
+def test_centroid_ratio_dead_xray_chunk_uses_fallback_not_zero():
+    """An X-ray chunk with no nebular flux keeps a positive node wavelength.
+
+    The X-ray bands sit below the nebular SED grid, so their exact sub-band
+    flux and wavelength moment are both zero; the per-age reconstruction can
+    leave positive noise in the flux with the moment at zero. The node must
+    fall back to the band centroid, not ``0 / noise = 0`` Angstrom (which the
+    dust screen then evaluates at lambda=0). The live chunk is untouched.
+    """
+    import jax.numpy as jnp
+
+    from tengri.utils.scale import centroid_ratio
+
+    # Live optical chunk, then the dead xray_soft / xray_hard chunks (rest-frame
+    # fallback centroids 12.19 A and 2.80 A).
+    prod = jnp.array([5.5e3 * 1.0e-13, 0.0, 0.0])
+    sub = jnp.array([1.0e-13, 4.0e-20, 3.0e-20])
+    fallback = jnp.array([5500.0, 12.19, 2.80])
+    nodes = np.asarray(centroid_ratio(prod, sub, fallback))
+    assert np.all(np.isfinite(nodes)) and np.all(nodes > 0.0)
+    np.testing.assert_allclose(nodes, [5500.0, 12.19, 2.80])
 
 
 def test_subnormal_subband_gives_a_finite_float32_gradient_matching_float64():

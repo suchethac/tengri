@@ -33,8 +33,12 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Physics",
 ]
 dependencies = [
-    "jax>=0.4.20",
-    "jaxlib>=0.4.20",
+    # jaxlib 0.11.2 on Linux CPU segfaults compiling the multi-device NUTS block (#3880), so
+    # off macOS the floor is CI's pin. macOS keeps the 0.11 series that jax-mps needs.
+    "jax>=0.12.1; sys_platform != 'darwin'",
+    "jaxlib>=0.12.1; sys_platform != 'darwin'",
+    "jax>=0.4.20; sys_platform == 'darwin'",
+    "jaxlib>=0.4.20; sys_platform == 'darwin'",
     "numpy>=1.24",
     "matplotlib>=3.7",
     "dsps>=0.4.6,<0.4.8",  # Lower bound: 0.4.6 is the first version with CosmoParams in flat_wcdm. Upper bound re-pinned 2026-06-22: the dsps 0.4.8 PyPI sdist breaks setuptools-scm version detection at install time (CI build step dies with LookupError); 0.4.7 is the last good release. The 0.4.8.dev git build works (has version metadata) — only the published 0.4.8 sdist is affected.
@@ -47,6 +51,10 @@ dependencies = [
     # this is required for that default to work. jax_cache.py still checks at
     # runtime and degrades to unbounded rather than broken if it is absent.
     "filelock>=3.0",
+    # Build-time host loops (per-age nebular table, Cue ionizing fits) run small NumPy
+    # linear algebra thousands of times; multi-threaded BLAS made the notebook-10 table
+    # build ~200x slower on a busy CPU (#3888). utils/blas_threads.py pins one thread.
+    "threadpoolctl>=3.1",
 ]
 
 [project.urls]
@@ -84,8 +92,8 @@ filters = ["astroquery>=0.4"]
 # jax-mps (MLX-backed) is float32 only and becomes the default JAX device in the
 # environment it is installed in; 0.11.0 is the first release that is correct with
 # MLX fusion on and that targets JAX 0.11. Apple's jax-metal is not viable here.
-gpu = ["jax[cuda12]>=0.4.20"]
-mps = ["jax-mps>=0.11.0"]
+gpu = ["jax[cuda12]>=0.12.1"]
+mps = ["jax-mps>=0.11.0; sys_platform == 'darwin'"]
 all = [
     "blackjax>=1.6",
     "optax>=0.2",
@@ -169,6 +177,7 @@ tengri = ["defaults.toml", "observation/data/filters_registry.json"]
 "tengri.data.agn_bbb" = ["*.dat", "PROVENANCE.md"]
 "tengri.data.agn_ext" = ["*.dat", "PROVENANCE.md"]
 "tengri.data.agn_fe2" = ["*.txt", "PROVENANCE.md"]
+"tengri.data.h2_levels" = ["*.h5", "PROVENANCE.md"]
 "tengri.data.filters_7dt" = ["*.dat", "PROVENANCE.md"]
 "tengri.data.ssp_library_resolution" = ["*.dat", "PROVENANCE.md"]
 "tengri.data.ssp_mass_remaining" = ["*.h5", "PROVENANCE.md"]
@@ -251,7 +260,7 @@ pythonpath = ["src"]
 # The default run is the PR-gating fast tier, in parallel. The heavy trees
 # (tests/inference, tests/integration) are auto-marked `slow` in conftest and
 # deselected here, matching the CI split where they run as a separate,
-# schedule/label-gated job. To run them: `-m 'not crossval'` (all) or `-m slow`.
+# schedule/label-gated job. To run non-VI tests: `-m 'not crossval and not vi'` (all) or `-m 'slow and not vi'`.
 #
 # `--dist=loadfile` (not the default `load`): the SSP grids are session-scoped
 # fixtures, so keeping a whole file on one worker pays that load once per
@@ -268,7 +277,7 @@ pythonpath = ["src"]
 # `physics` (1) were all unregistered, so `-m unit` had always matched zero
 # tests while 157 files declared it. Registered below; the flag keeps the class
 # from recurring.
-addopts = "--tb=short --strict-markers -m 'not crossval and not slow and not benchmark and not population_fit' -n auto --dist=loadfile"
+addopts = "--tb=short --strict-markers -m 'not crossval and not slow and not benchmark and not population_fit and not vi' -n auto --dist=loadfile"
 # `xfail_strict` is the `--strict-markers` argument one level down. Pytest's
 # default is False, which means a test marked `xfail` that *starts passing*
 # reports XPASS -- and XPASS counts as a pass. The run stays green and nobody
@@ -304,7 +313,13 @@ markers = [
     "owner_blocked: marked xfail pending owner physics adjudication (#1728)",
     "oom: test allocates more memory than CI runners have; excluded from CI, run manually",
     "population_fit: runs a population (hierarchical) fit; excluded from every automated run, run by hand with -m population_fit",
+    "vi: fits or samples with variational inference; excluded from every automated run until after publication (owner, 2026-12-16), run by hand with -m vi",
 ]
 
 [tool.jupytext]
 formats = "ipynb,py:percent"
+
+[tool.uv]
+# jax-mps caps jaxlib<0.12 while CI pins 0.12.1 (.github/ci-constraints.txt); declaring the two
+# accelerator extras as conflicting lets the lock resolve each separately (#3880).
+conflicts = [[{ extra = "mps" }, { extra = "gpu" }]]

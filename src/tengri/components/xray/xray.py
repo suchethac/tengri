@@ -36,7 +36,6 @@ from tengri.utils.physics_constants import (
     H_PLANCK as _H_PLANCK,
     KEV_TO_ERG as _KEV_TO_ERG,
     KEV_TO_HZ as _KEV_TO_HZ,
-    L_SUN as _L_SUN,
     Z_SUN as _Z_SUN,
 )
 from tengri.utils.scale import (
@@ -641,7 +640,8 @@ def _band_wavelengths_and_frequencies(E_lo: float, E_hi: float, n_grid: int = 20
     return lam, _C_AA / lam
 
 
-#: Hopkins+2007 bolometric correction to 2500 A and the frequency of 2500 A [Hz].
+#: Bolometric correction at 3000 A from Shen et al. (2008) [1]_, applied at 2500 A as an
+#: approximation: no paper gives a 2500 A value. Used with the frequency of 2500 A [Hz].
 _BC_2500 = 5.15
 _NU_2500_HZ = 1.199e15
 _LOG10_BC_NU_2500 = float(np.log10(_BC_2500 * _NU_2500_HZ))
@@ -652,7 +652,8 @@ def l_2500_from_bolometric(log_l_bol: Any) -> jnp.ndarray:
 
     The last-resort anchor of the AGN corona when no disc :math:`L_{2500}` is published:
     :math:`L_{2500} = L_{\rm bol} / (\mathrm{BC}_{2500}\,\nu_{2500})` with
-    :math:`\mathrm{BC}_{2500} = 5.15` (Hopkins et al. 2007 [1]_) and
+    :math:`\mathrm{BC}_{2500} = 5.15` (Shen et al. 2008 [1]_, the 3000 A value, applied at
+    2500 A as an approximation) and
     :math:`\nu_{2500} = 1.199\times10^{15}` Hz. Formed as
     ``pow10(log_l_bol - log10(BC * nu))``, so the ~1e44 erg/s bolometric luminosity is never
     written (it is ``inf`` in float32); the result, ~1e28 erg/s/Hz, is representable.
@@ -673,8 +674,10 @@ def l_2500_from_bolometric(log_l_bol: Any) -> jnp.ndarray:
 
     References
     ----------
-    .. [1] P. F. Hopkins, G. T. Richards and L. Hernquist, "An Observational Determination of
-       the Bolometric Quasar Luminosity Function," ApJ, 654, 731 (2007). arXiv:astro-ph/0605678.
+    .. [1] Y. Shen, J. E. Greene, M. A. Strauss, G. T. Richards and D. P. Schneider,
+       "Biases in Virial Black Hole Masses: An SDSS Perspective," ApJ, 680, 169 (2008).
+       arXiv:0709.3098. The 5.15 is the 3000 A bolometric correction of the Richards et al.
+       (2006) composite SED.
     """
     return _pow10(jnp.asarray(log_l_bol) - _LOG10_BC_NU_2500)
 
@@ -1209,26 +1212,33 @@ def xray_xrb(
 ALPHA_OX_RELATIONS: tuple[str, ...] = (
     "just2007",
     "lusso_risaliti_2016",
-    "lusso_risaliti_2017",
 )
 """Available empirical α_OX(L_2500) correlations.
 
-* ``"just2007"``: Just et al. 2007, ApJ 665, 1004 Eq. 3. CIGALE default
-  (yang20.py:227). Derived from optically-bright AGN at low–intermediate
-  luminosity.
-* ``"lusso_risaliti_2016"``: Lusso & Risaliti 2016, ApJ 819, 154 Eq. 3.
-  Refit on 2685 SDSS+XMM quasars, extends to higher L_2500.
-* ``"lusso_risaliti_2017"``: Lusso & Risaliti 2017, A&A 602, A79 Eq. 2.
-  High-z quasar sample, used by AGNfitter-rx.
+* ``"just2007"``: Steffen et al. 2006 (AJ 131, 2826) relation, as quoted by Just et al.
+  2007, ApJ 665, 1004, Eq. 2. CIGALE default (yang20.py:227). Derived from
+  optically-bright AGN at low–intermediate luminosity.
+* ``"lusso_risaliti_2016"``: derived from the L_2keV-L_2500 fit of Lusso & Risaliti
+  2016, ApJ 819, 154 (743 quasars with E(B-V) <= 0.1, S/N > 5 and
+  1.9 <= Gamma_X <= 2.8); the paper prints the gamma-beta fit, not an alpha_ox relation.
 """
+
+# alpha_ox = log10(L_2keV / L_2500) / log10(nu_2keV / nu_2500) = 0.3838 log10(L_2keV / L_2500)
+_ALPHA_OX_FACTOR = 0.3838
+# Lusso & Risaliti 2016, ApJ 819, 154, table of the gamma-beta fits, sample with
+# E(B-V) <= 0.1, S/N > 5, 1.9 <= Gamma_X <= 2.8 (743 quasars):
+# log10 L_2keV = _LR16_GAMMA log10 L_2500 + _LR16_BETA.
+_LR16_GAMMA = 0.642
+_LR16_BETA = 6.965
+_LR16_SLOPE = _ALPHA_OX_FACTOR * (_LR16_GAMMA - 1.0)
+_LR16_INTERCEPT = _ALPHA_OX_FACTOR * _LR16_BETA
 
 _ALPHA_OX_CALIB_RANGE: dict[str, tuple[float, float]] = {
     # Fitted log10(L_2500 / erg s^-1 Hz^-1) range for each α_OX correlation.
     # α_OX is clamped to these bounds (#861) so the anti-correlation is never
     # extrapolated into the unphysical regime where α_OX > 0 (L_2keV > L_2500).
     "just2007": (28.0, 33.0),  # Just+2007 optically-bright AGN
-    "lusso_risaliti_2016": (27.0, 32.0),  # 2685 SDSS+XMM quasars
-    "lusso_risaliti_2017": (27.0, 32.0),  # high-z quasar sample
+    "lusso_risaliti_2016": (27.0, 32.0),  # 743-quasar sample of the gamma-beta fit
 }
 """Calibration ranges of the α_OX(L_2500) relations, log10(erg/s/Hz) (#861)."""
 
@@ -1243,10 +1253,9 @@ def alpha_ox_from_l2500(
     ----------
     l_2500_erg_hz : float
         Monochromatic luminosity density at rest-frame 2500 A. [erg/s/Hz]
-    relation : {"just2007", "lusso_risaliti_2016", "lusso_risaliti_2017"}
+    relation : {"just2007", "lusso_risaliti_2016"}
         Which empirical α_OX(L_2500) correlation to use. Default
-        ``"just2007"`` matches X-CIGALE (yang20.py:227). The Lusso–Risaliti
-        variants are used by AGNfitter-rx.
+        ``"just2007"`` matches X-CIGALE (yang20.py:227).
 
     Returns
     -------
@@ -1260,31 +1269,34 @@ def alpha_ox_from_l2500(
     **JIT-compatible**: yes, pure JAX function. The string ``relation``
     argument is a Python-level dispatch (not traced); pass it statically.
 
-    **Just+2007 [1]_ (Eq. 3):** derived from optically-bright AGN; valid for
+    **Steffen+2006, as quoted by Just+2007 [1]_ (Eq. 2):** derived from optically-bright
+    AGN; valid for
     :math:`28 \lesssim \log_{10}(L_{2500}) \lesssim 33`.
 
     .. math::
 
         \alpha_{\mathrm{ox}} = -0.137 \, \log_{10}(L_{2500}) + 2.638
 
-    **Lusso–Risaliti 2016 [2]_ (Eq. 3):** refit on 2685 SDSS+XMM quasars,
-    extends usefully to high L_2500.
+    **Lusso–Risaliti 2016 [2]_:** derived from the paper's own fit of the
+    L_2keV-L_2500 relation for the sample with E(B-V) <= 0.1, S/N > 5 and
+    1.9 <= :math:`\Gamma_X` <= 2.8 (743 quasars),
+    :math:`\log_{10} L_{2\,\mathrm{keV}} = \gamma \log_{10} L_{2500} + \beta` with
+    :math:`\gamma = 0.642` and :math:`\beta = 6.965`. The paper prints this
+    :math:`\gamma`-:math:`\beta` fit and no :math:`\alpha_{\mathrm{ox}}` relation.
+    With :math:`\alpha_{\mathrm{ox}} = 0.3838 \log_{10}(L_{2\,\mathrm{keV}}/L_{2500})`:
 
     .. math::
 
-        \alpha_{\mathrm{ox}} = -0.137 \, \log_{10}(L_{2500}) + 2.594
-
-    **Lusso–Risaliti 2017 [3]_ (Eq. 2):** high-z quasar sample, used by
-    AGNfitter-rx.
-
-    .. math::
-
-        \alpha_{\mathrm{ox}} = -0.159 \, \log_{10}(L_{2500}) + 3.32
+        \alpha_{\mathrm{ox}} = 0.3838\,(\gamma - 1)\,\log_{10}(L_{2500})
+            + 0.3838\,\beta
+            = -0.1374 \, \log_{10}(L_{2500}) + 2.6732
 
     More luminous AGN are X-ray weaker (steeper, more negative
-    :math:`\alpha_{\mathrm{ox}}`). All three correlations agree to within
-    ~0.05 at the median quasar L_2500 ≈ 10^30 erg/s/Hz and diverge by up
-    to ~0.15 at the extremes.
+    :math:`\alpha_{\mathrm{ox}}`). The two correlations differ by 0.023 in
+    :math:`\alpha_{\mathrm{ox}}` at :math:`L_{2500} = 10^{30}` erg/s/Hz.
+
+    ``"lusso_risaliti_2017"`` was removed (#3877): its coefficients have no
+    published source, and passing it raises :class:`ValueError`.
 
     **Calibration-range clamp (#861).** The relations are anti-correlations, so
     :math:`\alpha_{\mathrm{ox}}` rises without bound as :math:`L_{2500}` falls
@@ -1300,18 +1312,22 @@ def alpha_ox_from_l2500(
 
     References
     ----------
-    .. [1] Just, D. W. et al., 2007, ApJ, 665, 1004, Eq. 3.
-    .. [2] Lusso, E. & Risaliti, G., 2016, ApJ, 819, 154, Eq. 3.
-    .. [3] Lusso, E. & Risaliti, G., 2017, A&A, 602, A79, Eq. 2.
+    .. [1] Just, D. W. et al., 2007, ApJ, 665, 1004, Eq. 2, quoting Steffen et al. 2006,
+       AJ, 131, 2826.
+    .. [2] Lusso, E. & Risaliti, G., 2016, ApJ, 819, 154, table of the
+       :math:`\gamma`-:math:`\beta` fits.
     """
     lo, hi = _ALPHA_OX_CALIB_RANGE.get(relation, (28.0, 33.0))
     log_l = jnp.clip(jnp.log10(l_2500_erg_hz), lo, hi)
     if relation == "just2007":
         return -0.137 * log_l + 2.638
     if relation == "lusso_risaliti_2016":
-        return -0.137 * log_l + 2.594
+        return _LR16_SLOPE * log_l + _LR16_INTERCEPT
     if relation == "lusso_risaliti_2017":
-        return -0.159 * log_l + 3.32
+        raise ValueError(
+            "alpha_ox relation 'lusso_risaliti_2017' was removed because its coefficients "
+            f"have no published source (#3877). Choose from {ALPHA_OX_RELATIONS}."
+        )
     raise ValueError(f"Unknown alpha_ox relation {relation!r}. Choose from {ALPHA_OX_RELATIONS}.")
 
 
@@ -1503,7 +1519,7 @@ def xray_agn_corona_from_disc(
     """Self-consistent AGN corona emission derived from disc UV luminosity.
 
     Computes alpha_ox from L_2500 via an empirical correlation (Just+2007
-    by default; Lusso–Risaliti 2016/2017 selectable), derives L_2keV, builds
+    by default; Lusso–Risaliti 2016 selectable), derives L_2keV, builds
     the X-ray power-law spectrum, and optionally applies viewing-angle
     anisotropy (Yang+2022).
 
@@ -1649,7 +1665,8 @@ def xray_agn_corona(
 
     **Physical basis** (Yang et al. 2020, MNRAS 491, 740, §2.2.1):
     The α_OX parameter (defined as the SED slope between 2500 Å and 2 keV)
-    is an observationally-calibrated relation from Just et al. (2007):
+    is the observationally-calibrated relation of Steffen et al. (2006), as quoted by
+    Just et al. (2007, Eq. 2):
 
     .. math::
 
@@ -1679,9 +1696,9 @@ def xray_agn_corona(
 
     References
     ----------
-    .. [1] D. W. Just et al., "The X-ray luminosity and morphology
-       dependence of narrow emission-line regions in nearby active galactic
-       nuclei," ApJ, 665, 1004 (2007).
+    .. [1] D. W. Just et al., "The X-ray Properties of the Most-Luminous
+       Quasars from the SDSS," ApJ, 665, 1004 (2007). The relation is the
+       Steffen et al. (2006, AJ, 131, 2826) fit, quoted as Eq. 2.
        https://doi.org/10.1086/519990
     .. [2] G. Yang et al., "X-CIGALE: fitting AGN/galaxy SEDs from X-ray
        to infrared," MNRAS, 491, 740 (2020).
@@ -1714,13 +1731,14 @@ def _xray_agn_corona_bolometric(
     alpha_ox: float = -1.4,
     log_nh: float = 20.0,
     scattered_frac: float = 0.01,
+    log_L_agn_bol: float | None = None,
 ) -> jnp.ndarray:
     r"""**DEPRECATED**: AGN corona from bolometric luminosity (with N_H absorption).
 
     Use :func:`xray_agn_corona_from_disc` (which takes ``L_2500_30deg``
     directly) instead; that is the X-CIGALE-faithful path (Yang+2020
     yang20.py:227). This function converts from ``L_bol`` via the
-    Hopkins+2007 bolometric correction (BC_2500 ≈ 5.15), which is
+    Shen+2008 bolometric correction (BC_2500 ≈ 5.15, the 3000 A value applied at 2500 A), which is
     ambiguous and inconsistent with the disc UV model.
 
     The N_H absorption + scattered-flux machinery from PR #325 is
@@ -1773,8 +1791,11 @@ def _xray_agn_corona_bolometric(
 
     # Monochromatic luminosity density at 2500 A in erg/s/Hz.
     # L_bol = BC_2500 * nu_2500 * L_nu(2500) => L_nu = L_bol / (BC * nu)
-    # BC_2500 ~ 5.15 (Hopkins+2007), nu_2500 = c / 2500 A = 1.199e15 Hz
-    L_2500 = L_agn_bol / (_BC_2500 * _NU_2500_HZ)  # erg/s/Hz
+    # BC_2500 ~ 5.15 (Shen+2008 at 3000 A, applied at 2500 A), nu_2500 = c / 2500 A = 1.199e15 Hz
+    if log_L_agn_bol is None:
+        L_2500 = L_agn_bol / (_BC_2500 * _NU_2500_HZ)
+    else:
+        L_2500 = _pow10(log_L_agn_bol - jnp.log10(_BC_2500 * _NU_2500_HZ))
 
     # alpha_ox = 0.3838 * log10(L_2keV / L_2500A)
     # => L_2keV = L_2500 * 10^(alpha_ox / 0.3838)
@@ -1878,7 +1899,7 @@ def xray_total_terms(
         Default: 20.0. Range: 20.0–26.0.
     alpha_ox_relation : str
         Empirical α_OX relation. Default: "just2007". Options: "just2007",
-        "lusso_risaliti_2016", "lusso_risaliti_2017".
+        "lusso_risaliti_2016".
     pexrav_R : float
         Cold-disc Compton reflection covering fraction. Default: 0.0 (disabled).
         [dimensionless]
@@ -2027,7 +2048,7 @@ def xray_total(
         Default: 20.0. Range: 20.0–26.0.
     alpha_ox_relation : str
         Empirical α_OX relation. Default: "just2007". Options: "just2007",
-        "lusso_risaliti_2016", "lusso_risaliti_2017".
+        "lusso_risaliti_2016".
     pexrav_R : float
         Cold-disc Compton reflection covering fraction. Default: 0.0 (disabled).
         [dimensionless]
@@ -2087,63 +2108,6 @@ def xray_total(
 
 
 # ── Lopez+2024 IRX-based X-ray (for low-luminosity AGN) ─────────
-
-
-def xray_bolometric_correction_duras(l_bol_erg: float) -> float:
-    r"""X-ray bolometric correction k_X (Duras et al. 2020, Eq. 2).
-
-    Returns the bolometric correction k_X = L_bol / L_X(2-10 keV) of the
-    general (type 1 + type 2) relation, Eq. 2 of Duras et al. (2020).
-
-    Parameters
-    ----------
-    l_bol_erg : float
-        AGN bolometric luminosity. [erg/s]
-
-    Returns
-    -------
-    float
-        Bolometric correction factor k_X = L_bol / L_X. [dimensionless]
-
-    Notes
-    -----
-    **JIT-compatible**: yes, uses ``jnp`` primitives. Differentiable in float32:
-    the power is applied to the clamped argument, so the unselected branch is
-    never a NaN.
-
-    The fit, Eq. 2 of Duras et al. (2020) with the "General" row of their Table 1,
-    is written in the solar-luminosity log:
-
-    .. math::
-
-        k_X(L_{\rm bol}) = a \left[1 + \left(
-            \frac{\log_{10}(L_{\rm bol}/L_\odot)}{b}\right)^c\right]
-
-    with a = 10.96 +/- 0.06, b = 11.93 +/- 0.01, c = 17.79 +/- 0.10 and an
-    intrinsic spread of 0.27 dex. Here L_bol is in erg/s and L_odot = 3.828e33 erg/s
-    (``utils.physics_constants.L_SUN``).
-
-    **Approximation (clamp).** The argument is clamped at
-    log10(L_bol/L_odot) = 7.5, the lower edge of the calibrated range. The paper
-    reports a constant correction for 7.5 < log10(L_bol/L_odot) < 11, so the
-    clamp is the paper's own plateau extended flat below 7.5. Without it the base
-    is negative for L_bol < L_odot and the power c = 17.79 is undefined. Validity:
-    the fit is calibrated over 7.5 <~ log10(L_bol/L_odot) <~ 14 (the paper's sample;
-    it rises by about an order of magnitude toward log10 ~ 14.5). Below 7.5 the
-    clamp value is an extrapolation, not a measurement; above the sample the fit
-    is an extrapolation of Eq. 2.
-
-    References
-    ----------
-    .. [1] K. Duras et al., "Universal bolometric corrections for active
-       galactic nuclei over seven luminosity decades," A&A, 636, A73 (2020).
-       arXiv:2001.09984. https://doi.org/10.1051/0004-6361/201936817
-    """
-    a, b, c = 10.96, 11.93, 17.79
-    log_lsun_min = 7.5
-    log_l_lsun = jnp.log10(jnp.maximum(l_bol_erg, representable_floor(1e-100)) / _L_SUN)
-    log_l_clamped = jnp.maximum(log_l_lsun, log_lsun_min)
-    return a * (1.0 + (log_l_clamped / b) ** c)
 
 
 def xray_agn_corona_lopez24(

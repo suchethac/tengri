@@ -312,93 +312,30 @@
    "name": "Artist.set_ylim"
   }
  ],
- "ax_inset": [
+ "ax_lyc": [
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1.parasite_axes",
-   "module_short": "mpl_toolkits.axes_grid1.parasite_axes",
-   "name": "AxesHostAxes"
+   "module": "matplotlib.axes._axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes"
   },
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1",
-   "module_short": "mpl_toolkits.axes_grid1",
-   "name": "AxesHostAxes"
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes"
   },
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "mpl_toolkits",
-   "module_short": "mpl_toolkits",
-   "name": "AxesHostAxes"
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Axes"
   }
  ],
- "ax_inset.axvline": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1.parasite_axes",
-   "module_short": "mpl_toolkits.axes_grid1.parasite_axes",
-   "name": "AxesHostAxes.axvline"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1",
-   "module_short": "mpl_toolkits.axes_grid1",
-   "name": "AxesHostAxes.axvline"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "mpl_toolkits",
-   "module_short": "mpl_toolkits",
-   "name": "AxesHostAxes.axvline"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1.parasite_axes",
-   "module_short": "mpl_toolkits.axes_grid1.parasite_axes",
-   "name": "HostAxesBase.axvline"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1",
-   "module_short": "mpl_toolkits.axes_grid1",
-   "name": "HostAxesBase.axvline"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "mpl_toolkits",
-   "module_short": "mpl_toolkits",
-   "name": "HostAxesBase.axvline"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1.mpl_axes",
-   "module_short": "mpl_toolkits.axes_grid1.mpl_axes",
-   "name": "Axes.axvline"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1",
-   "module_short": "mpl_toolkits.axes_grid1",
-   "name": "Axes.axvline"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "mpl_toolkits",
-   "module_short": "mpl_toolkits",
-   "name": "Axes.axvline"
-  },
+ "ax_lyc.axvline": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -456,70 +393,7 @@
    "name": "Artist.axvline"
   }
  ],
- "ax_inset.grid": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1.parasite_axes",
-   "module_short": "mpl_toolkits.axes_grid1.parasite_axes",
-   "name": "AxesHostAxes.grid"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1",
-   "module_short": "mpl_toolkits.axes_grid1",
-   "name": "AxesHostAxes.grid"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "mpl_toolkits",
-   "module_short": "mpl_toolkits",
-   "name": "AxesHostAxes.grid"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1.parasite_axes",
-   "module_short": "mpl_toolkits.axes_grid1.parasite_axes",
-   "name": "HostAxesBase.grid"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1",
-   "module_short": "mpl_toolkits.axes_grid1",
-   "name": "HostAxesBase.grid"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "mpl_toolkits",
-   "module_short": "mpl_toolkits",
-   "name": "HostAxesBase.grid"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1.mpl_axes",
-   "module_short": "mpl_toolkits.axes_grid1.mpl_axes",
-   "name": "Axes.grid"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1",
-   "module_short": "mpl_toolkits.axes_grid1",
-   "name": "Axes.grid"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "mpl_toolkits",
-   "module_short": "mpl_toolkits",
-   "name": "Axes.grid"
-  },
+ "ax_lyc.grid": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -577,70 +451,65 @@
    "name": "Artist.grid"
   }
  ],
- "ax_inset.loglog": [
+ "ax_lyc.legend": [
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1.parasite_axes",
-   "module_short": "mpl_toolkits.axes_grid1.parasite_axes",
-   "name": "AxesHostAxes.loglog"
+   "module": "matplotlib.axes._axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.legend"
   },
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1",
-   "module_short": "mpl_toolkits.axes_grid1",
-   "name": "AxesHostAxes.loglog"
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.legend"
   },
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "mpl_toolkits",
-   "module_short": "mpl_toolkits",
-   "name": "AxesHostAxes.loglog"
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Axes.legend"
   },
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1.parasite_axes",
-   "module_short": "mpl_toolkits.axes_grid1.parasite_axes",
-   "name": "HostAxesBase.loglog"
+   "module": "matplotlib.axes._base",
+   "module_short": "matplotlib.axes._base",
+   "name": "_AxesBase.legend"
   },
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1",
-   "module_short": "mpl_toolkits.axes_grid1",
-   "name": "HostAxesBase.loglog"
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "_AxesBase.legend"
   },
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "mpl_toolkits",
-   "module_short": "mpl_toolkits",
-   "name": "HostAxesBase.loglog"
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "_AxesBase.legend"
   },
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1.mpl_axes",
-   "module_short": "mpl_toolkits.axes_grid1.mpl_axes",
-   "name": "Axes.loglog"
+   "module": "matplotlib.artist",
+   "module_short": "matplotlib.artist",
+   "name": "Artist.legend"
   },
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1",
-   "module_short": "mpl_toolkits.axes_grid1",
-   "name": "Axes.loglog"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "mpl_toolkits",
-   "module_short": "mpl_toolkits",
-   "name": "Axes.loglog"
-  },
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Artist.legend"
+  }
+ ],
+ "ax_lyc.loglog": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -698,70 +567,65 @@
    "name": "Artist.loglog"
   }
  ],
- "ax_inset.set_xlabel": [
+ "ax_lyc.minorticks_off": [
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1.parasite_axes",
-   "module_short": "mpl_toolkits.axes_grid1.parasite_axes",
-   "name": "AxesHostAxes.set_xlabel"
+   "module": "matplotlib.axes._axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.minorticks_off"
   },
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1",
-   "module_short": "mpl_toolkits.axes_grid1",
-   "name": "AxesHostAxes.set_xlabel"
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.minorticks_off"
   },
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "mpl_toolkits",
-   "module_short": "mpl_toolkits",
-   "name": "AxesHostAxes.set_xlabel"
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Axes.minorticks_off"
   },
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1.parasite_axes",
-   "module_short": "mpl_toolkits.axes_grid1.parasite_axes",
-   "name": "HostAxesBase.set_xlabel"
+   "module": "matplotlib.axes._base",
+   "module_short": "matplotlib.axes._base",
+   "name": "_AxesBase.minorticks_off"
   },
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1",
-   "module_short": "mpl_toolkits.axes_grid1",
-   "name": "HostAxesBase.set_xlabel"
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "_AxesBase.minorticks_off"
   },
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "mpl_toolkits",
-   "module_short": "mpl_toolkits",
-   "name": "HostAxesBase.set_xlabel"
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "_AxesBase.minorticks_off"
   },
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1.mpl_axes",
-   "module_short": "mpl_toolkits.axes_grid1.mpl_axes",
-   "name": "Axes.set_xlabel"
+   "module": "matplotlib.artist",
+   "module_short": "matplotlib.artist",
+   "name": "Artist.minorticks_off"
   },
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1",
-   "module_short": "mpl_toolkits.axes_grid1",
-   "name": "Axes.set_xlabel"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "mpl_toolkits",
-   "module_short": "mpl_toolkits",
-   "name": "Axes.set_xlabel"
-  },
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Artist.minorticks_off"
+  }
+ ],
+ "ax_lyc.set_xlabel": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -819,70 +683,7 @@
    "name": "Artist.set_xlabel"
   }
  ],
- "ax_inset.set_xlim": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1.parasite_axes",
-   "module_short": "mpl_toolkits.axes_grid1.parasite_axes",
-   "name": "AxesHostAxes.set_xlim"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1",
-   "module_short": "mpl_toolkits.axes_grid1",
-   "name": "AxesHostAxes.set_xlim"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "mpl_toolkits",
-   "module_short": "mpl_toolkits",
-   "name": "AxesHostAxes.set_xlim"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1.parasite_axes",
-   "module_short": "mpl_toolkits.axes_grid1.parasite_axes",
-   "name": "HostAxesBase.set_xlim"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1",
-   "module_short": "mpl_toolkits.axes_grid1",
-   "name": "HostAxesBase.set_xlim"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "mpl_toolkits",
-   "module_short": "mpl_toolkits",
-   "name": "HostAxesBase.set_xlim"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1.mpl_axes",
-   "module_short": "mpl_toolkits.axes_grid1.mpl_axes",
-   "name": "Axes.set_xlim"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1",
-   "module_short": "mpl_toolkits.axes_grid1",
-   "name": "Axes.set_xlim"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "mpl_toolkits",
-   "module_short": "mpl_toolkits",
-   "name": "Axes.set_xlim"
-  },
+ "ax_lyc.set_xlim": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -940,70 +741,123 @@
    "name": "Artist.set_xlim"
   }
  ],
- "ax_inset.set_ylabel": [
+ "ax_lyc.set_xticklabels": [
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1.parasite_axes",
-   "module_short": "mpl_toolkits.axes_grid1.parasite_axes",
-   "name": "AxesHostAxes.set_ylabel"
+   "module": "matplotlib.axes._axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.set_xticklabels"
   },
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1",
-   "module_short": "mpl_toolkits.axes_grid1",
-   "name": "AxesHostAxes.set_ylabel"
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.set_xticklabels"
   },
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "mpl_toolkits",
-   "module_short": "mpl_toolkits",
-   "name": "AxesHostAxes.set_ylabel"
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Axes.set_xticklabels"
   },
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1.parasite_axes",
-   "module_short": "mpl_toolkits.axes_grid1.parasite_axes",
-   "name": "HostAxesBase.set_ylabel"
+   "module": "matplotlib.axes._base",
+   "module_short": "matplotlib.axes._base",
+   "name": "_AxesBase.set_xticklabels"
   },
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1",
-   "module_short": "mpl_toolkits.axes_grid1",
-   "name": "HostAxesBase.set_ylabel"
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "_AxesBase.set_xticklabels"
   },
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "mpl_toolkits",
-   "module_short": "mpl_toolkits",
-   "name": "HostAxesBase.set_ylabel"
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "_AxesBase.set_xticklabels"
   },
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1.mpl_axes",
-   "module_short": "mpl_toolkits.axes_grid1.mpl_axes",
-   "name": "Axes.set_ylabel"
+   "module": "matplotlib.artist",
+   "module_short": "matplotlib.artist",
+   "name": "Artist.set_xticklabels"
   },
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1",
-   "module_short": "mpl_toolkits.axes_grid1",
-   "name": "Axes.set_ylabel"
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Artist.set_xticklabels"
+  }
+ ],
+ "ax_lyc.set_xticks": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes._axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.set_xticks"
   },
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "mpl_toolkits",
-   "module_short": "mpl_toolkits",
-   "name": "Axes.set_ylabel"
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.set_xticks"
   },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Axes.set_xticks"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes._base",
+   "module_short": "matplotlib.axes._base",
+   "name": "_AxesBase.set_xticks"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "_AxesBase.set_xticks"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "_AxesBase.set_xticks"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.artist",
+   "module_short": "matplotlib.artist",
+   "name": "Artist.set_xticks"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Artist.set_xticks"
+  }
+ ],
+ "ax_lyc.set_ylabel": [
   {
    "is_class": false,
    "is_explicit": false,
@@ -1061,125 +915,62 @@
    "name": "Artist.set_ylabel"
   }
  ],
- "ax_inset.tick_params": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1.parasite_axes",
-   "module_short": "mpl_toolkits.axes_grid1.parasite_axes",
-   "name": "AxesHostAxes.tick_params"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1",
-   "module_short": "mpl_toolkits.axes_grid1",
-   "name": "AxesHostAxes.tick_params"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "mpl_toolkits",
-   "module_short": "mpl_toolkits",
-   "name": "AxesHostAxes.tick_params"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1.parasite_axes",
-   "module_short": "mpl_toolkits.axes_grid1.parasite_axes",
-   "name": "HostAxesBase.tick_params"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1",
-   "module_short": "mpl_toolkits.axes_grid1",
-   "name": "HostAxesBase.tick_params"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "mpl_toolkits",
-   "module_short": "mpl_toolkits",
-   "name": "HostAxesBase.tick_params"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1.mpl_axes",
-   "module_short": "mpl_toolkits.axes_grid1.mpl_axes",
-   "name": "Axes.tick_params"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1",
-   "module_short": "mpl_toolkits.axes_grid1",
-   "name": "Axes.tick_params"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "mpl_toolkits",
-   "module_short": "mpl_toolkits",
-   "name": "Axes.tick_params"
-  },
+ "ax_lyc.set_ylim": [
   {
    "is_class": false,
    "is_explicit": false,
    "module": "matplotlib.axes._axes",
    "module_short": "matplotlib.axes",
-   "name": "Axes.tick_params"
+   "name": "Axes.set_ylim"
   },
   {
    "is_class": false,
    "is_explicit": false,
    "module": "matplotlib.axes",
    "module_short": "matplotlib.axes",
-   "name": "Axes.tick_params"
+   "name": "Axes.set_ylim"
   },
   {
    "is_class": false,
    "is_explicit": false,
    "module": "matplotlib",
    "module_short": "matplotlib",
-   "name": "Axes.tick_params"
+   "name": "Axes.set_ylim"
   },
   {
    "is_class": false,
    "is_explicit": false,
    "module": "matplotlib.axes._base",
    "module_short": "matplotlib.axes._base",
-   "name": "_AxesBase.tick_params"
+   "name": "_AxesBase.set_ylim"
   },
   {
    "is_class": false,
    "is_explicit": false,
    "module": "matplotlib.axes",
    "module_short": "matplotlib.axes",
-   "name": "_AxesBase.tick_params"
+   "name": "_AxesBase.set_ylim"
   },
   {
    "is_class": false,
    "is_explicit": false,
    "module": "matplotlib",
    "module_short": "matplotlib",
-   "name": "_AxesBase.tick_params"
+   "name": "_AxesBase.set_ylim"
   },
   {
    "is_class": false,
    "is_explicit": false,
    "module": "matplotlib.artist",
    "module_short": "matplotlib.artist",
-   "name": "Artist.tick_params"
+   "name": "Artist.set_ylim"
   },
   {
    "is_class": false,
    "is_explicit": false,
    "module": "matplotlib",
    "module_short": "matplotlib",
-   "name": "Artist.tick_params"
+   "name": "Artist.set_ylim"
   }
  ],
  "baseline": [
@@ -1335,66 +1126,6 @@
    "name": "Artist.colorbar"
   }
  ],
- "fig.tight_layout": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.figure",
-   "module_short": "matplotlib.figure",
-   "name": "Figure.tight_layout"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "Figure.tight_layout"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.figure",
-   "module_short": "matplotlib.figure",
-   "name": "FigureBase.tight_layout"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "FigureBase.tight_layout"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib.artist",
-   "module_short": "matplotlib.artist",
-   "name": "Artist.tight_layout"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "matplotlib",
-   "module_short": "matplotlib",
-   "name": "Artist.tight_layout"
-  }
- ],
- "inset_axes": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "function"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "mpl_toolkits.axes_grid1.inset_locator",
-   "module_short": "mpl_toolkits.axes_grid1.inset_locator",
-   "name": "inset_axes"
-  }
- ],
  "jax.random.PRNGKey": [
   {
    "is_class": false,
@@ -1432,15 +1163,6 @@
    "module": "jax.numpy",
    "module_short": "jax.numpy",
    "name": "float64"
-  }
- ],
- "label": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "str"
   }
  ],
  "mask": [
@@ -1602,22 +1324,6 @@
    "module": "matplotlib",
    "module_short": "matplotlib",
    "name": "Normalize"
-  }
- ],
- "np.any": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "_ArrayFunctionDispatcher"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "any"
   }
  ],
  "np.asarray": [

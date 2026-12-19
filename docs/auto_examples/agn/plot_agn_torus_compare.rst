@@ -35,7 +35,7 @@ Silva) vs phenomenological graybodies.
 this panel isolates the smooth-vs-clumpy silicate-feature behavior
 near 9.7 and 18 μm.
 
-.. GENERATED FROM PYTHON SOURCE LINES 19-103
+.. GENERATED FROM PYTHON SOURCE LINES 19-101
 
 
 
@@ -45,8 +45,23 @@ near 9.7 and 18 μm.
    :class: sphx-glr-single-img
 
 
+.. rst-class:: sphx-glr-script-out
+
+ .. code-block:: none
+
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
+    /tengri/src/tengri/parameters/parameters.py:1010: RecipeWarning: Composable AGN: the energy ledger does not close on the accretion power: the 'grahsp' torus is a self-contained quasar template on its own scale, not debited from the accretion power. The published log_L_agn_* pieces are each this recipe's own emission, and agn_ledger_closed is 0 (NAMING_CONTRACT 4c, 'Composable runner'). Choose agn_norm='conserving' with a disc and torus that are debited from agn_log_lbol for a closed ledger.
+      validate_block_recipe(
+    /tengri/src/tengri/parameters/parameters.py:1010: RecipeWarning: Composable AGN: the energy ledger does not close on the accretion power: the 'qsogen' torus is a self-contained quasar template on its own scale, not debited from the accretion power. The published log_L_agn_* pieces are each this recipe's own emission, and agn_ledger_closed is 0 (NAMING_CONTRACT 4c, 'Composable runner'). Choose agn_norm='conserving' with a disc and torus that are debited from agn_log_lbol for a closed ledger.
+      validate_block_recipe(
 
 
+
+
+
+
+|
 
 .. code-block:: Python
 
@@ -95,10 +110,8 @@ near 9.7 and 18 μm.
     ssp = tengri.load_ssp()
     fig, ax = plt.subplots(figsize=(7.2, 4.6))
 
-    # `simple` and `two_temperature` are phenomenological graybodies, and tengri
-    # deprecates them for science fits (use SKIRTOR or Silva+04 for that). They are
-    # on this panel to show what a graybody gives up against a real radiative-transfer
-    # torus. The DeprecationWarning is expected here only.
+    # simple and two_temperature are phenomenological graybodies, shown for comparison.
+    # Use SKIRTOR or Silva+04 for fits.
     warnings.filterwarnings("ignore", message=".*is a toy AGN torus model.*")
 
     for (torus, label), color in zip(TORI, COLORS):
@@ -138,7 +151,7 @@ near 9.7 and 18 μm.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 4.591 seconds)
+   **Total running time of the script:** (0 minutes 9.515 seconds)
 
 
 .. _sphx_glr_download_auto_examples_agn_plot_agn_torus_compare.py:

@@ -663,7 +663,9 @@ def fd_grad(f, x: float, eps: float = 1e-4) -> float:
 
 #: Trees whose tests are sampler-driven end-to-end fits. They are auto-marked
 #: `slow` so the default run is the PR-gating fast tier; CI runs them as a
-#: separate schedule/label-gated job.
+#: separate schedule/label-gated job. VI fits/samples are independently marked
+#: `vi` at their test or module and excluded from every automated run; run by
+#: hand with `-m vi` until after publication (owner, 2026-12-16).
 _SLOW_TREES = ("inference", "integration")
 
 
@@ -682,6 +684,23 @@ def pytest_collection_modifyitems(config, items):
             continue
         if tree in _SLOW_TREES:
             item.add_marker(pytest.mark.slow)
+
+
+_LAST_MODULE: str | None = None
+
+
+def pytest_runtest_setup(item):
+    """Drop JAX's compiled programs when a worker enters a new test module.
+
+    JAX keeps every compiled program for the life of the process, so a worker's memory only
+    grows: ``tests/physics`` passed 19 GB in one process and the 16 GB CI runner was killed
+    (#3927). Per module, not per test: ``--dist=loadfile`` keeps a file on one worker.
+    """
+    global _LAST_MODULE
+    module = item.location[0]
+    if _LAST_MODULE is not None and module != _LAST_MODULE:
+        jax.clear_caches()
+    _LAST_MODULE = module
 
 
 @pytest.fixture(autouse=True)

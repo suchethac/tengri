@@ -100,6 +100,8 @@ from reproduction.agnfitter._drivers.helpers import (
     val_at,
 )
 
+from tengri.components.agn.blocks.runner import RecipeWarning
+
 import tengri
 from tengri import DEFAULT, Fixed, SEDModel, builders, load_ssp_data
 
@@ -111,6 +113,13 @@ except NameError:
 
 warnings.filterwarnings("ignore")
 warnings.filterwarnings("default", module=r"tengri(\.|$)")
+# AGNfitter keeps each AGN piece on its own luminosity scale: the energy-balance check
+# does not apply to this comparison, so its message is silenced.
+warnings.filterwarnings(
+    "ignore",
+    message="Composable AGN: the energy ledger does not close",
+    category=RecipeWarning,
+)
 tengri.plot.setup_style()
 
 # ``_figs/`` and the data sit next to this file (the working directory when run from a kernel).
@@ -1490,7 +1499,7 @@ from tengri.xray import alpha_ox_from_l2500
 l2500 = np.geomspace(1e28, 1e32, 200)
 aox_ref = np.array([A.alpha_ox(float(x)) for x in l2500])
 fig, (ax, axr) = plt.subplots(2, 1, figsize=(8, 5.5), sharex=True, gridspec_kw={"height_ratios": [3, 1]})
-for rel, c in [("just2007", "C1"), ("lusso_risaliti_2016", "C2"), ("lusso_risaliti_2017", "C3")]:
+for rel, c in [("just2007", "C1"), ("lusso_risaliti_2016", "C2")]:
     aox = np.array([float(alpha_ox_from_l2500(x, relation=rel)) for x in l2500])
     ax.plot(np.log10(l2500), aox, c, lw=1.6, label=f"tengri  {rel}")
     if rel == "just2007":

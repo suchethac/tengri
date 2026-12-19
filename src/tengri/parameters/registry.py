@@ -448,14 +448,10 @@ def list_parameters(prefix: str | None = None):
 
     Returns
     -------
-    _RegistryTable
+    registry table
         One row per parameter, sorted by name, with keys ``name``,
         ``description``, ``units``, ``owner`` and ``group``. Renders as a
-        table in a notebook.
-
-        This used to return ``list[str]``, the only ``list_*`` that did
-        (#1285). Use ``.names()`` for the old shape: and note the bare names
-        were throwing away the description and units the registry stores.
+        table in a notebook. Use ``.names()`` for the list of names.
 
     Examples
     --------
@@ -494,8 +490,7 @@ def describe_parameter(name: str) -> ParameterRecord:
     KeyError
         If ``name`` is not in the registry. The message lists the
         Levenshtein-closest known parameter as a "Did you mean: ..."
-        hint, matching the style used by
-        :func:`tengri.forward.orchestrator.validate_pipeline`.
+        hint.
 
     Examples
     --------
@@ -553,9 +548,8 @@ def recipe_parameters(recipe_dict: dict, free_only: bool = True) -> list[Paramet
     Notes
     -----
     **Does not require SSP data.** Unlike :meth:`~tengri.SEDModel.build`,
-    which needs SSP data to build the full model, this function only translates
-    the recipe structure to a :class:`~tengri.Parameters` object and introspects
-    its parameter names; the heaviest operation is a pure-Python dict traversal.
+    which needs SSP data to build the full model, this function only reads the
+    parameter names the recipe activates.
 
     **Resolves sentinels/tokens.** ``FREE`` is expanded to its registry default
     prior, and ``Fixed(DEFAULT)`` is expanded to its registry default value;

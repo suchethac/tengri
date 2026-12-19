@@ -94,14 +94,14 @@ dependence of PAH features on starlight hardness.
     sm.set_array([])
     cbar = fig.colorbar(sm, ax=ax, ticks=range(len(starlights)), pad=0.01)
     cbar.ax.set_yticklabels(list(starlights), fontsize=7)
-    cbar.set_label("Starlight spectrum (softer → harder)", fontsize=9)
+    cbar.set_label("Starlight spectrum (library order)", fontsize=9)
     fig.tight_layout()
     plt.savefig("plot_pahspec_starlight_sweep.png", dpi=150, bbox_inches="tight")
 
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 3.534 seconds)
+   **Total running time of the script:** (0 minutes 2.747 seconds)
 
 
 .. _sphx_glr_download_auto_examples_dust_emission_plot_pahspec_starlight_sweep.py:

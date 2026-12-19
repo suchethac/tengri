@@ -12,11 +12,10 @@ like ``neb_dno``; the default ``'absolute'`` leaves Cue untouched.
 
 The model-level check compares [N II] 6584 / H-beta from a Cue model and a
 shipped CloudyGrid model at the same SFH (hence Q_H) and log U = -2. The
-agreement budget, a factor 1.25 either way, covers the measured Cue/grid
-[N II]/H-alpha scatter (0.89-1.47 across log Z/Z_sun from -1 to 0; 1.06 in
-[N II]/H-beta at Z_sun) and rejects the 2.25 of the default. At 0.1 Z_sun
-Cue/grid is 0.78 in [N II]/[O II] but 3.7 in [N II]/H-beta: that residual is
-[O II]/H-alpha (Cue 0.361, grid 0.0724), not nitrogen.
+agreement budget, a factor 1.5 either way (owner ruling 2026-12-18), covers the
+measured Cue/grid [N II]/H-beta scatter on the corrected MIST grid (#3368): 1.18,
+1.43, 1.41, 1.11, 1.06 at log Z/Z_sun = -1, -0.7, -0.52, -0.3, 0. It rejects the
+default ``'absolute'`` mode, 3.59 at 0.3 Z_sun and 5.59 at 0.1 Z_sun.
 """
 
 from __future__ import annotations
@@ -35,7 +34,7 @@ from tengri.observation.line_flux_data import LineFluxData
 pytestmark = pytest.mark.regression_bug
 
 _GRID = os.path.join(os.environ.get("TENGRI_DATA_DIR", "data"), "cloudy_grid_mist.h5")
-_SCATTER_FACTOR = 1.25
+_SCATTER_FACTOR = 1.5
 
 
 def _build(neb_type: str, log_z_rel: float, **neb_extra):
@@ -99,7 +98,7 @@ def test_cue_nii_matches_grid_at_subsolar_metallicity(ratios):
     z = math.log10(0.3)
     r = ratios[("cue", z)] / ratios[("cloudy", z)]
     assert 1 / _SCATTER_FACTOR < r < _SCATTER_FACTOR, (
-        f"Cue/grid [N II]/Hbeta at 0.3 Zsun = {r:.3f} (default 'absolute': 2.25)"
+        f"Cue/grid [N II]/Hbeta at 0.3 Zsun = {r:.3f} (default 'absolute': 3.59)"
     )
 
 

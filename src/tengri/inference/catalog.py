@@ -218,7 +218,7 @@ def _warn_gas_left_at_default(fwd, hist, params):
         f"not follow the stars, so nebular emission here is computed for gas "
         f"that never enriched with the population that ionizes it. Pass "
         f"met_gas= (the same units as met=) to tie them together, or set "
-        f"neb={{'logZ_gas': ...}} deliberately to keep them apart (#1677).",
+        f"neb={{'type': ..., 'logZ_gas': ...}} deliberately to keep them apart (#1677).",
         GasStellarMetallicityWarning,
         gas_logzsol=gas,
         stellar_present_day_min=float(present_day.min()),
@@ -285,9 +285,8 @@ def _ssp_top_z(fwd):
 class Catalog:
     """Astronomer-facing catalog inference interface.
 
-    Wraps the existing per-galaxy :class:`CatalogFitter` engine with
-    table-in/table-out access, ingestion and validation at construction time
-    (fail fast, before any compile), and `.fit()` / `.predict()` verbs.
+    Provides table-in/table-out access, ingestion and validation at construction
+    time (fail fast), and `.fit()` / `.predict()` verbs.
 
     Parameters
     ----------
@@ -302,9 +301,9 @@ class Catalog:
         [erg/s/cm²/Hz], ``"mJy"``, ``"uJy"``, ``"maggies"``, ``"ab_mag"``.
     redshift_col : str, optional
         Column name for per-galaxy redshifts. If given, the model must have a
-        ``Fixed`` redshift; the fit promotes it once to a runtime-redshift model whose
-        table (if tabulated) spans the redshifts in the table, so the catalog is one
-        compile. A model that declares a ``catalog_z_range`` keeps it, and the table
+        ``Fixed`` redshift; the fit promotes it to a runtime-redshift model whose
+        table (if tabulated) spans the redshifts in the table. A model that declares
+        a ``catalog_z_range`` keeps it, and the table
         must lie inside it. If not given, the model must have a free redshift
         parameter. Exactly one of the two conditions is required.
     flux_cols : list[str], optional
@@ -361,7 +360,7 @@ class Catalog:
     ------
     ValueError
         If a required column is missing, flux/error counts mismatch, redshift
-        mechanism validation fails (spec §6.2), or a NaN is present with
+        mechanism validation fails, or a NaN is present with
         ``missing="error"``.
     TypeError
         If ``flux_unit`` is not provided.
@@ -524,11 +523,10 @@ class Catalog:
         key : jax.random.PRNGKey
             Base random key; per-galaxy keys are derived via ``jax.random.split``.
         forward_chunk_size : int or "auto", default "auto"
-            K galaxies evaluated in parallel per ``lax.map`` step (native methods only).
+            K galaxies evaluated in parallel (native methods only).
             ``"auto"`` derives K from the memory budget; an explicit int is honored.
         n_pad : int, "auto", or None
-            Pad the catalog up to this many galaxies before running. Allows
-            different catalog sizes to share XLA cache entries. ``None``
+            Pad the catalog up to this many galaxies before running. ``None``
             (default) pads only to the next multiple of K.
         approx : "auto", None or precompute config, default "auto"
             Fit-time approximation policy, as for :class:`~tengri.Fitter`: ``"auto"``
@@ -555,17 +553,14 @@ class Catalog:
             Derived properties to include in the summary block alongside the
             sampled parameters. ``None`` (default) includes every property the
             model provides, so ``post.percentiles["stellar_mass"]`` works;
-            ``()`` includes none (parameters only, cheapest); an explicit
-            tuple narrows it, which is the knob to reach for on a large
-            catalog since each name costs one property evaluation per galaxy.
+            ``()`` includes none (parameters only); an explicit
+            tuple narrows it.
         **kwargs
             Forwarded to the inference method (e.g., ``n_warmup``, ``n_samples``
-            for MCMC). Also reaches
-            ``_CatalogFitterOriginal.run``
-            itself, which is how ``fallback="mcmc_chees"`` -- the experimental,
-            opt-in second sampler for galaxies the first one froze on -- is
-            spelled from here. A name the chosen method does not accept raises
-            ``TypeError`` that names the method and lists the accepted names (#1469).
+            for MCMC). ``fallback="mcmc_chees"``, the opt-in second sampler for
+            galaxies the first one froze on, is spelled the same way. A name the
+            chosen method does not accept raises ``TypeError`` that names the
+            method and lists the accepted names.
 
         Returns
         -------
@@ -650,7 +645,7 @@ class Catalog:
         params=None,
         flux_unit="cgs_fnu",
     ):
-        """Build a mock catalog from tabulated SFH / metallicity histories (#1396).
+        """Build a mock catalog from tabulated SFH / metallicity histories.
 
         The simulation-catalog entry point: a hydro sim, semi-analytic model or
         UniverseMachine-style run supplies SFH(t) and optionally Z(t) per galaxy,
@@ -693,7 +688,7 @@ class Catalog:
             declared default is a fixed 0.5 Zsun that does **not** follow the
             stellar history, so a tabulated ``met=`` alongside it emits
             :class:`~tengri.config.exceptions.GasStellarMetallicityWarning`
-            rather than quietly enriching the stars but not the gas (#1677).
+            rather than quietly enriching the stars but not the gas.
             Requires an active nebular backend; without one there is nothing to
             consume it and it is refused.
         met_unit : {"logzsol", "log_z_abs", "z_mass_fraction"}, default "logzsol"
@@ -703,7 +698,7 @@ class Catalog:
             mass fraction :math:`Z`, which is what a simulation snapshot stores.
             Declaring it matters: ``Z = 2e-4`` is a perfectly legal ``logzsol``
             value, so a mass fraction read as log10(Z/Zsun) is a silent factor
-            of ~70 in metallicity (#1677). Leaving it at the default on a
+            of ~70 in metallicity. Leaving it at the default on a
             history that reads like a mass fraction emits
             :class:`~tengri.config.exceptions.MetallicityUnitWarning`, the
             SSP-grid check cannot catch that case, because those values are
@@ -712,13 +707,12 @@ class Catalog:
             What to do when a metallicity node falls outside the SSP's grid,
             where the lookup silently clips to the edge. ``"warn"`` emits
             :class:`~tengri.config.exceptions.OutOfSSPGridWarning` carrying the
-            share of stellar mass affected; ``"ignore"`` restores the pre-#1677
-            silence. Simulations reach primordial metallicities at early times
+            share of stellar mass affected; ``"ignore"`` stays
+            silent. Simulations reach primordial metallicities at early times
             routinely, so this fires on real data, clip the history, load a
             wider SSP, or downgrade the policy deliberately.
         redshift : array_like, shape (N,), optional
-            Per-galaxy redshift. The fit promotes the model once to read redshift at
-            call time, so the catalog stays one compile (#1316).
+            Per-galaxy redshift.
         params : dict, optional
             Per-galaxy scalars, ``{name: (N,)}``, every free parameter of the
             model that is not supplied by the histories.
@@ -733,9 +727,7 @@ class Catalog:
             argument, and ``.fit()`` raises. A catalog built from histories
             carries no observed fluxes to fit *to*, and the data-table
             constructor has no channel to attach histories, so "fit dust at a
-            known simulation SFH" is not reachable through this class today.
-            (This said ``.fit()`` was "still meaningful" until #1677 measured
-            it raising ``No table provided at construction``.)
+            known simulation SFH" is not reachable through this class.
 
         Raises
         ------
@@ -768,9 +760,6 @@ class Catalog:
         Notes
         -----
         **JIT-compatible**: no, eager validation at construction, by design.
-        The forward model clips metallicity onto the SSP grid inside JIT, where
-        no Python exception can be raised, so ingest is the only place a bad
-        history can still be refused.
 
         Examples
         --------
@@ -901,7 +890,7 @@ class Catalog:
         noise=None,
         key=None,
     ):
-        """Simulate mock observables for the whole catalog (#1396 §8.1).
+        """Simulate mock observables for the whole catalog.
 
         One verb, several channels: photometry always, plus emission lines and
         derived properties on request. Intended for a catalog built by
@@ -912,22 +901,19 @@ class Catalog:
         lines : sequence of str, optional
             Emission line names to measure, from
             :data:`~tengri.observation.line_measurement.DESI_LINES` (e.g.
-            ``("Halpha", "OIII_5007")``). Measured through the window-LUT fast
-            path, which since #1396 serves tabulated histories.
+            ``("Halpha", "OIII_5007")``).
         properties : sequence of str, optional
             Derived quantities to evaluate, e.g. ``("stellar_mass",)``.
         chunk_size : int, default 32
-            Galaxies per vmapped batch. Chunks are padded to a uniform width,
-            so each channel costs one compile for the whole catalog.
+            Galaxies per vmapped batch.
         n_pad : int, optional
-            Pad the catalog to at least this many galaxies, so catalogs of
-            different sizes share one XLA cache entry per channel.
+            Pad the catalog to at least this many galaxies.
         noise : optional
-            **Not implemented**, noise draws are #1312. Refused rather than
+            **Not implemented.** Refused rather than
             ignored, so a caller asking for a noisy mock never silently receives
             a noiseless one.
         key : optional
-            Reserved for the noise draw (#1312); refused for the same reason.
+            Reserved for the noise draw; refused for the same reason.
 
         Returns
         -------
@@ -972,13 +958,14 @@ class Catalog:
         if lines:
             line_defs = self._resolve_line_defs(tuple(lines))
 
-            def _measure(params):
-                return self.fwd.measure_line_fluxes(params, line_defs, approx=True)
+            approx_lines = not self.fwd._has_line_catalog()
 
-            # approx=True's window-LUT path merges Fixed values in internally
-            # (SEDModel.measure_line_fluxes, #2296) before it reaches
-            # compute_joint_weights -- so this call site hands it the SAME
-            # free-only columns as every other consumer.
+            def _measure(params):
+                return self.fwd.measure_line_fluxes(params, line_defs, approx=approx_lines)
+
+            # The window LUT excludes additive backends: their line catalog is
+            # evaluated by the exact spectrum path. Both paths accept these
+            # free-only columns and merge Fixed values internally (#2296).
             # The tag carries the line set: a different set is a different
             # program, and reusing one cache entry across them would be wrong.
             measured = self._map_chunks(
@@ -1226,19 +1213,16 @@ class Catalog:
             does not recognize are reported by the forward model's own
             unknown-parameter check, so a typo cannot pass silently. A column
             named for a parameter the spec declared ``Fixed`` is refused with
-            ``ParameterError`` (#2296) rather than overriding it — rebuild the
+            ``ParameterError`` rather than overriding it; rebuild the
             model with that parameter ``FREE`` instead. Omit ``param_table``
             entirely on a catalog built by :meth:`from_histories`, which
             already carries its columns.
         chunk_size : int, default 32
-            Galaxies evaluated per vmapped batch. Larger batches are faster
-            but use more memory. Chunks are padded to a uniform width, so the
-            whole catalog costs **one** compile regardless of how it divides.
+            Galaxies evaluated per vmapped batch. Larger batches use more memory.
         n_pad : int, optional
-            Pad the catalog to at least this many galaxies before chunking, so
-            catalogs of *different* sizes share one XLA cache entry (the same
-            meaning :meth:`fit` gives it). Padding rows are discarded from the
-            result.
+            Pad the catalog to at least this many galaxies before chunking (the
+            same meaning :meth:`fit` gives it). Padding rows are discarded from
+            the result.
 
         Returns
         -------
@@ -1248,9 +1232,8 @@ class Catalog:
         Notes
         -----
         Columns are **not** restricted to ``spec.free_params``. A tabulated SFH
-        declares zero free parameters (the table *is* the SFH) so extracting
-        only free parameters dropped the history arrays entirely and the forward
-        then refused with the #996 runtime check (#1396).
+        declares zero free parameters (the table *is* the SFH), so history arrays
+        are accepted as columns.
 
         Examples
         --------

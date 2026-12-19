@@ -305,9 +305,8 @@ def test_free_redshift_refuses_per_age(model_and_setup):
     )
     chain = m._build_component_chain()
     assert any(isinstance(c, NebularSEDComponent) for c in chain)
-    with pytest.raises(PrecomputeRefusal, match="free redshift") as info:
+    with pytest.raises(PrecomputeRefusal, match="free redshift"):
         precompute_nebular_grid(m, _WL, n_grid=2, dust_component=None, n_subbands=None)
-    assert "bytes" in str(info.value)
 
 
 _READ_NODES = 3
@@ -418,8 +417,10 @@ def test_per_age_table_carries_no_build_history_lines(read_table):
     assert read_table.cue_clamped_qh_share is None
     assert read_table.eb_tau_a_grid is not None and read_table.eb_tau_b_grid is not None
     assert isinstance(read_table.lyc_in_energy_balance, bool)
-    lines = reconstruct_nebular_line_log_lums(0.0, _point(read_table, 1.0), read_table)
-    assert lines.shape == (0,)
+    # A raw (composite) read of a per-age table is refused by name, rather than returning
+    # an empty line array a caller could index silently (#4037).
+    with pytest.raises(ValueError, match="grid_reader"):
+        reconstruct_nebular_line_log_lums(0.0, _point(read_table, 1.0), read_table)
 
 
 def test_bound_judges_a_tiny_column_against_its_group_scale():

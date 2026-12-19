@@ -64,9 +64,7 @@ class Instrument:
     Frozen dataclass, safe to share across processes / treat as immutable.
 
     Premade instruments live on the class itself as ``@classmethod`` factories
-    (``Instrument.JWST_NIRCam()``, ``Instrument.SDSS()``, ...). They lazily
-    construct their underlying :class:`Photometry` so import is cheap; the
-    actual filter curves only load on first call.
+    (``Instrument.JWST_NIRCam()``, ``Instrument.SDSS()``, ...).
     """
 
     name: str
@@ -137,7 +135,7 @@ class Instrument:
 
     @classmethod
     def SPITZER_IRAC(cls) -> Instrument:
-        """Spitzer IRAC four-channel photometry (3.6, 4.5, 5.8, 8.0 µm)."""
+        """Spitzer IRAC four-channel photometry (3.6, 4.5, 5.8, 8.0 μm)."""
         return cls(
             name="Spitzer_IRAC",
             photometry=Photometry.from_names(
@@ -148,7 +146,7 @@ class Instrument:
 
     @classmethod
     def HERSCHEL(cls) -> Instrument:
-        """Herschel PACS+SPIRE far-infrared photometry (100–500 µm)."""
+        """Herschel PACS+SPIRE far-infrared photometry (100–500 μm)."""
         return cls(
             name="Herschel",
             photometry=Photometry.from_names(
@@ -194,7 +192,7 @@ class Instrument:
 
     @classmethod
     def JWST_NIRCam(cls) -> Instrument:
-        """JWST NIRCam wide-band photometry (8 broad bands, 0.7–4.4 µm)."""
+        """JWST NIRCam wide-band photometry (8 broad bands, 0.7–4.4 μm)."""
         return cls(
             name="JWST_NIRCam",
             photometry=Photometry.from_names(
@@ -219,18 +217,9 @@ class Instrument:
 
         Returns
         -------
-        _RegistryTable
+        table
             One row per premade instrument, with columns ``name``,
-            ``n_bands`` and ``description``. Returned a plain
-            ``list[dict]`` before #1574; every discovery verb returns a
-            table (#1285).
-
-        Notes
-        -----
-        Rows are built once per process and copied out, because this menu is
-        swept by ``describe()`` and ``search()`` on *every* lookup. Building
-        each instrument once per column instead of once per row cost 160.6 ms
-        for nine rows, 99% of a 161.7 ms sweep.
+            ``n_bands`` and ``description``.
         """
         return _RegistryTable([dict(row) for row in _premade_rows()])
 

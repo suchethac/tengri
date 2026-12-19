@@ -54,12 +54,16 @@ class _StubFitter:
     """Minimal surface ``_maybe_map_init`` touches, counting its MAP runs."""
 
     def __init__(self, model, data, noise):
-        self.model = model
+        self._model_store = model  # where Fitter keeps it; ``model`` is a property there too
         self.data = jnp.asarray(data)
         self.noise = jnp.asarray(noise)
         self.spec = None
         self._free_names = ()
         self.n_map_runs = 0
+
+    @property
+    def model(self):
+        return self._model_store
 
     def _run_map(self, *, key, n_steps, n_restarts, verbose):
         self.n_map_runs += 1

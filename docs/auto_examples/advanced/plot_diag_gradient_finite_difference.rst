@@ -27,7 +27,7 @@ This diagnostic builds a star-forming model with several free parameters,
 defines a chi-squared loss, and compares autodiff vs FD gradients for each
 parameter. A mismatch (>1e-3) indicates a non-differentiable operation.
 
-.. GENERATED FROM PYTHON SOURCE LINES 11-113
+.. GENERATED FROM PYTHON SOURCE LINES 11-114
 
 
 
@@ -41,10 +41,12 @@ parameter. A mismatch (>1e-3) indicates a non-differentiable operation.
 
  .. code-block:: none
 
-    /tengri/src/tengri/forward/sed_model.py:10607: WildcardPartialFreeWarning: 'all_params: FREE' freed 2 of 3 parameters in group 'dust_attenuation'. These have no declared prior, only Fixed defaults, so they stay pinned:
+    /tengri/src/tengri/forward/sed_model.py:14763: WildcardPartialFreeWarning: 'all_params: FREE' freed 2 of 3 parameters in group 'dust_attenuation'. These have no declared prior, only Fixed defaults, so they stay pinned:
       dust_f_obscuration
     The fit will run with that physics held constant. Pass explicit priors for the ones you meant to vary, e.g. dust_attenuation={'dust_f_obscuration': Uniform(lo, hi)}, or filter WildcardPartialFreeWarning if this is deliberate.
-      spec = parse_groups(**groups)
+      spec = parse_groups(ssp_data=ssp_data, **groups)
+    /tengri/src/tengri/forward/sed_model.py:14775: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.787 Gyr old at redshift 0. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.787 Gyr (e.g. MIST) to remove the approximation.
+      return cls(
 
 
 
@@ -70,10 +72,7 @@ parameter. A mismatch (>1e-3) indicates a non-differentiable operation.
     warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
     jax.config.update("jax_enable_x64", True)
 
-    # Build model with multiple free parameters (DPL SFH, two-component dust) at a
-    # free redshift. Nebular is held fixed: every Cue parameter carries a Fixed
-    # registry default, so the ``FREE`` this line used to request never freed any of
-    # them — the gradient check has always run with nebular pinned, and now says so.
+    # Star-forming model (DPL SFH, two-component dust) at a free redshift; nebular emission fixed.
     ssp = tengri.load_ssp("fsps_prsc_miles_chabrier")
     obs = tengri.Observation(
         photometry=tengri.Photometry.from_names(["sdss_u", "sdss_g", "sdss_r", "sdss_i"]),
@@ -90,24 +89,24 @@ parameter. A mismatch (>1e-3) indicates a non-differentiable operation.
         },
         dust_emission={"type": "dale2014", "all_params": tengri.Fixed(tengri.DEFAULT)},
         neb={"type": "cue", "all_params": tengri.Fixed(tengri.DEFAULT)},
-        # ``met_logzsol`` is perturbed below (line ~60) to build an off-target
-        # ``p_ref``, so it must be free (#2296): a params-dict key the spec
-        # declared Fixed is refused, and an omitted ``met=`` group defaults
-        # every metallicity parameter to ``Fixed(DEFAULT)``. Bounds match the
-        # clip range the perturbation already uses.
+        # met_logzsol is free so the off-target reference point can perturb it.
         met={"logzsol": tengri.Uniform(-2.0, 0.2)},
         redshift=tengri.FREE,
     )
 
-    # Generate synthetic observed photometry
+    # Generate synthetic observed photometry. The redshift is pinned to a value at which
+    # the SDSS bands see stars: a prior draw can land beyond z ~ 10, where the Universe is
+    # too young for the SFH and every band is zero, so the chi-squared and its gradient vanish.
     key = jax.random.PRNGKey(42)
-    p_true = dict(model.spec.sample(key))
+    p_true = {**model.spec.sample(key), "redshift": 0.1}
     photometry_true = model.predict_photometry(p_true)
+    if not np.all(np.asarray(photometry_true) > 0):
+        raise RuntimeError("synthetic photometry is zero in some band: the test would be vacuous")
     noise = jnp.ones_like(photometry_true) * 0.05 * photometry_true
     photometry_obs = photometry_true + jax.random.normal(key, photometry_true.shape) * noise
 
     # Use off-target parameters to create non-vanishing gradients
-    p_ref = dict(model.spec.sample(jax.random.PRNGKey(99)))
+    p_ref = {**model.spec.sample(jax.random.PRNGKey(99)), "redshift": 0.15}
     p_ref["sfh_dpl_log_total_mass"] += 2.0
     p_ref["dust_tau_bc"] = jnp.clip(p_ref["dust_tau_bc"] + 1.5, 0, 2.0)
     p_ref["met_logzsol"] = jnp.clip(p_ref["met_logzsol"] - 1.0, -2.0, 0.2)
@@ -116,13 +115,17 @@ parameter. A mismatch (>1e-3) indicates a non-differentiable operation.
     # Objective: reduced chi-squared
     def objective(params_dict):
         model_phot = model.predict_photometry(params_dict)
-        residual = (model_phot - photometry_obs) / (noise + 1e-12)
+        # Photometry is a flux density of order 1e-27, so the residual is scaled by the
+        # noise directly (no absolute offset, which would swamp the noise at this scale).
+        residual = (model_phot - photometry_obs) / noise
         return jnp.sum(residual**2) / len(residual)
 
 
     # Compute autodiff gradients
     grad_autodiff = jax.grad(objective)(p_ref)
     free_param_names = sorted(model.spec.free_params)
+    if not any(abs(float(grad_autodiff[k])) > 0 for k in free_param_names):
+        raise RuntimeError("all autodiff gradients are zero: the check cannot fail")
 
     # Central finite-difference: eps ~ 1e-3 for float64 (avoids round-off)
     eps = 1e-3
@@ -138,7 +141,7 @@ parameter. A mismatch (>1e-3) indicates a non-differentiable operation.
     worst_param, worst_error = None, 0.0
     for param_name in free_param_names:
         g_auto, g_fd = float(grad_autodiff[param_name]), grad_fd_dict[param_name]
-        rel_err = abs(g_auto - g_fd) / (abs(g_fd) + 1e-12)
+        rel_err = abs(g_auto - g_fd) / max(abs(g_fd), abs(g_auto), 1e-300)
         rel_errors[param_name] = rel_err
         if rel_err > worst_error:
             worst_error, worst_param = rel_err, param_name
@@ -161,7 +164,7 @@ parameter. A mismatch (>1e-3) indicates a non-differentiable operation.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 6.561 seconds)
+   **Total running time of the script:** (0 minutes 8.176 seconds)
 
 
 .. _sphx_glr_download_auto_examples_advanced_plot_diag_gradient_finite_difference.py:

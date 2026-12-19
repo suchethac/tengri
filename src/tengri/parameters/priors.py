@@ -1099,11 +1099,17 @@ class LogNormal(Distribution):
     for θ ∈ [lo, hi]. When truncated, the density is renormalized over the
     interval.
 
-    **Standardization**: Maps ξ ~ N(0,1) to θ via:
+    **Standardization**: Maps ξ ~ N(0,1) to θ. Unbounded, θ = exp(μ + σξ).
+    With finite bounds it applies the truncated-normal inverse CDF in log space,
+    a smooth bijection onto (lo, hi), not a clip:
 
     .. math::
 
-        \\theta = \\text{clip}(\\exp(\\mu + \\sigma \\cdot \\xi), lo, hi)
+        \\theta = \\exp\\left(\\mu + \\sigma\\,\\Phi^{-1}\\left[
+          \\Phi_{lo} + \\Phi(\\xi)\\,(\\Phi_{hi} - \\Phi_{lo})\\right]\\right)
+
+    where :math:`\\Phi_{lo}` and :math:`\\Phi_{hi}` are the standard normal CDF at
+    :math:`(\\ln lo - \\mu)/\\sigma` and :math:`(\\ln hi - \\mu)/\\sigma`.
 
     Examples
     --------
@@ -1874,11 +1880,11 @@ class Laplace(Distribution):
 
     .. math::
 
-        p(x) = \\frac{1}{2b}\\exp\\!\\left(-\\frac{|x-\\mu|}{b}\\right).
+        p(x) = \frac{1}{2b}\exp\!\left(-\frac{|x-\mu|}{b}\right).
 
     **Standardization**: exact inverse-CDF pushforward
-    :math:`\\theta = \\mu - b\\,\\mathrm{sgn}(p-\\tfrac12)\\,
-    \\ln(1-2|p-\\tfrac12|)` with :math:`p = \\Phi(\\xi)` mapped through the
+    :math:`\theta = \mu - b\,\mathrm{sgn}(p-\tfrac12)\,
+    \ln(1-2|p-\tfrac12|)` with :math:`p = \Phi(\xi)` mapped through the
     truncation bounds in CDF space (Knollmüller & Enßlin 2019 [1]_,
     Eqs. 18-25). The quantile is closed-form, so no interpolation table is
     needed.

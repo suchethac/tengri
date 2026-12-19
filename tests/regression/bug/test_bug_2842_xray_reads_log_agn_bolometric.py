@@ -2,7 +2,8 @@
 """The X-ray corona anchors on ``log_L_agn_bol``, not the erg/s ``L_agn_bol`` (#2842).
 
 The last-resort anchor of the corona is ``L_2500 = L_bol / (BC_2500 nu_2500)`` with the
-Hopkins et al. (2007) bolometric correction ``BC_2500 = 5.15`` and ``nu_2500 = 1.199e15`` Hz.
+Shen et al. (2008) bolometric correction ``BC_2500 = 5.15`` (the 3000 A value, applied
+at 2500 A) and ``nu_2500 = 1.199e15`` Hz.
 Reading the erg/s ``L_agn_bol`` (1e44 erg/s for ``log_l5100 = 44``) gives ``inf`` in pure
 float32 (max 3.4e38) before that division, so the whole X-ray SED was ``inf``/NaN beside an
 AGN that publishes a finite ``log_L_agn_bol``. The anchor is now

@@ -72,8 +72,8 @@ class Photometry:
     -----
     A frozen dataclass that encapsulates filter metadata and transmission
     curves. Provides factory methods (from_names, from_filter_set) for
-    convenient construction. Precomputes derived fields (filter_waves,
-    filter_trans, n_filters) at initialization for efficient SED projection.
+    convenient construction. The derived fields (filter_waves,
+    filter_trans, n_filters) are set at initialization.
 
     Examples
     --------
@@ -206,10 +206,7 @@ class Photometry:
         cache_dir : str or None, optional
             Directory for cached SVO filter files. ``None`` (default) resolves
             through :func:`tengri.observation.filters.default_filter_cache_dir`,
-            which is independent of the working directory. The former default,
-            the literal ``"data/filters"``, was relative to wherever the process
-            started: from any other directory it silently missed the populated
-            cache and re-fetched every curve from SVO (#1486).
+            which is independent of the working directory.
         convention : FilterConvention or str, optional
             Filter-convolution convention: ``"bessell"`` (default,
             photon-counting 1/lambda; DSPS/FSPS) or ``"energy"`` (1/lambda^2;
@@ -307,8 +304,8 @@ class Photometry:
 
         Notes
         -----
-        Derived fields (filter_waves, filter_trans, n_filters, _fw_padded,
-        _ft_padded, _n_valid) are excluded as they are computed from filters.
+        Derived fields (filter_waves, filter_trans, n_filters) are excluded as
+        they are computed from filters.
         """
         return derive_key(self, _PHOTOMETRY_CACHE_KEY_POLICY)
 

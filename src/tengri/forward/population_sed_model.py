@@ -70,6 +70,8 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 
+from tengri.config.exceptions import ParameterError
+from tengri.forward._model_runtime import _ModelRuntime
 from tengri.protocols.component import ForwardState, ParamDeclaration
 from tengri.utils.batching import GALAXY_CHUNK_SIZE, _check_chunk_size
 
@@ -80,10 +82,6 @@ _DEFAULT_SHARED: tuple[str, ...] = (
     "sfh_field_psd_sigma",
     "sfh_field_psd_tau_myr",
 )
-_DEFAULT_PRIORS: dict[str, tuple[float, float]] = {
-    "sfh_field_psd_sigma": (0.1, 4.0),
-    "sfh_field_psd_tau_myr": (1.0, 300.0),
-}
 
 
 def _validate_homogeneous_galaxies(galaxies: Sequence[Mapping[str, Any]]) -> None:
@@ -123,7 +121,7 @@ def _validate_homogeneous_galaxies(galaxies: Sequence[Mapping[str, Any]]) -> Non
 
 
 @dataclass(frozen=True)
-class PopulationSEDModel:
+class PopulationSEDModel(_ModelRuntime):
     """SubModel for a hierarchical galaxy population with shared parameters.
 
     Parameters
@@ -137,10 +135,9 @@ class PopulationSEDModel:
     shared : sequence of str, optional
         Parameter names tied across the population. Default is the
         two canonical PSD hyperparameters.
-    priors : mapping of str -> (lo, hi), optional
-        Uniform prior bounds for the shared parameters. Must contain
-        an entry for every name in ``shared``. Defaults to
-        PSD-typical ranges.
+    priors : mapping of str to (lo, hi) or None, optional
+        Uniform prior overrides for shared free parameters. A mapping must
+        cover every name in ``shared``. ``None`` keeps the template's priors.
     data_type : str, default ``"photometry"``
         Inference channel; passed to the underlying
         :class:`tengri.PopulationFitter`.
@@ -149,24 +146,24 @@ class PopulationSEDModel:
     ----------
     name : str
         The :class:`tengri.protocols.SubModel` identifier,
-        ``"population_sed_model"``. Read-only, the protocol calls it a
-        *stable* identifier, and this constructor has never accepted it.
+        ``"population_sed_model"``. Read-only and not a constructor argument.
+
+    Raises
+    ------
+    ParameterError
+        If a prior mapping does not match the shared free parameters of the
+        template or a lower bound is not strictly below its upper bound.
 
     Notes
     -----
-    Satisfies the :class:`tengri.protocols.SubModel` Protocol. The
-    forward-time ``.run`` path is a stub today, the batched-vmap
-    implementation lands when ``ForwardModel.predict_observables`` learns the
-    PopulationSEDModel case (issue #211). Inference is routed at the
-    :class:`tengri.Fitter` layer.
+    Satisfies the :class:`tengri.protocols.SubModel` Protocol. Inference is
+    routed at the :class:`tengri.Fitter` layer.
     """
 
     sed: Any
     galaxies: tuple[Mapping[str, Any], ...]
     shared: tuple[str, ...] = field(default_factory=lambda: _DEFAULT_SHARED)
-    priors: Mapping[str, tuple[float, float]] = field(
-        default_factory=lambda: dict(_DEFAULT_PRIORS)
-    )
+    priors: Mapping[str, tuple[float, float]] = field(default_factory=dict)
     data_type: str = "photometry"
     #: The :class:`SubModel` identifier. ``init=False`` because the protocol
     #: calls it a *stable* identifier: this constructor never accepted it, and
@@ -184,35 +181,50 @@ class PopulationSEDModel:
     ) -> None:
         if not galaxies:
             raise ValueError("PopulationSEDModel needs at least one galaxy.")
-        if priors is None:
-            priors = dict(_DEFAULT_PRIORS)
-        missing = [n for n in shared if n not in priors]
-        if missing:
-            raise ValueError(
-                f"PopulationSEDModel.priors is missing entries for shared parameters: {missing}. "
-                f"Pass priors={{name: (lo, hi), ...}} covering every shared name."
-            )
+        if priors is not None:
+            missing = [n for n in shared if n not in priors]
+            if missing:
+                raise ParameterError(
+                    "PopulationSEDModel.priors is missing entries for shared parameters: "
+                    f"{missing}. Pass priors={{name: (lo, hi), ...}} covering every shared name."
+                )
+            spec = getattr(sed, "spec", None)
+            for name, (low, high) in priors.items():
+                if spec is not None and name not in spec.all_params:
+                    raise ParameterError(
+                        f"PopulationSEDModel.priors: unknown parameter {name!r}; "
+                        f"the template's free parameters are {spec.free_params}."
+                    )
+                if not low < high:
+                    raise ParameterError(
+                        f"PopulationSEDModel.priors[{name!r}] requires low < high; "
+                        f"got ({low}, {high})."
+                    )
+                if name not in shared:
+                    raise ParameterError(
+                        f"PopulationSEDModel.priors: {name!r} is not in shared={tuple(shared)!r}."
+                    )
+                if spec is not None and name not in spec.free_params:
+                    raise ParameterError(
+                        f"PopulationSEDModel.priors: {name!r} is Fixed on the template; "
+                        "declare it free on the template before overriding its prior."
+                    )
         _validate_homogeneous_galaxies(galaxies)
         object.__setattr__(self, "sed", sed)
         object.__setattr__(self, "galaxies", tuple(galaxies))
         object.__setattr__(self, "shared", tuple(shared))
-        object.__setattr__(self, "priors", dict(priors))
+        object.__setattr__(self, "priors", dict(priors or {}))
         object.__setattr__(self, "data_type", data_type)
 
     def __hash__(self) -> int:
         """Identity-based hash.
 
         Frozen-dataclass auto-generated ``__hash__`` would hash the
-        field tuple, but ``galaxies`` is a tuple of ``Mapping``s
-        whose contents are JAX arrays / dicts, unhashable. The cache
-        machinery (:class:`weakref.WeakKeyDictionary` in
-        ``tengri.inference._model_cache``) uses object identity
-        anyway, so identity-hash is functionally equivalent and
-        sidesteps the unhashable-field problem.
+        field tuple, but ``galaxies`` contains unhashable arrays and
+        mappings. Identity hashing avoids hashing those fields.
 
-        Equality semantics retained: two PopulationSEDModel instances
-        with identical contents are still ``__eq__``, but they hash
-        differently. This matches the spirit of weak-keyed caches.
+        Equality semantics are unchanged: two PopulationSEDModel instances
+        with identical contents can compare equal but hash differently.
         """
         return id(self)
 
@@ -227,17 +239,14 @@ class PopulationSEDModel:
         Returns a :class:`PopulationSpecView` wrapping the SED
         template's scalar spec. Implements the same implicit Protocol
         :class:`Fitter` consumes (``free_params``, ``get_fixed_values``,
-        ``sample(key)``, ``_distributions``, …), but :meth:`sample`
-        returns per-galaxy free parameters with shape ``(N_galaxies,)``,
-        keeping shared parameters scalar.
-
-        Fitter has zero special-case code for hierarchical fits: it
-        just consumes whatever shapes the spec returns.
+        ``sample(key)``, …), but :meth:`sample` returns per-galaxy free
+        parameters with shape ``(N_galaxies,)``, keeping shared parameters
+        scalar.
 
         Notes
         -----
-        Construction is cheap (no JAX work). Use ``self.sed.spec`` to
-        access the underlying scalar spec when you need it directly.
+        Use ``self.sed.spec`` to access the underlying scalar spec when you
+        need it directly.
         """
         from tengri.parameters._population_view import PopulationSpecView
 
@@ -245,6 +254,7 @@ class PopulationSEDModel:
             template=self.sed.spec,
             n_galaxies=self.n_galaxies,
             shared=self.shared,
+            priors=self.priors,
         )
 
     def batched_data(self) -> tuple[jnp.ndarray, jnp.ndarray]:
@@ -287,7 +297,7 @@ class PopulationSEDModel:
         return [
             ParamDeclaration(
                 name=name,
-                prior=None,  # bounds live in self.priors; expanded by inference
+                prior=None,  # Inference reads the population spec.
                 description=f"Shared {name} (population-level)",
                 units="",
             )
@@ -359,10 +369,7 @@ class PopulationSEDModel:
 
         Notes
         -----
-        Pure JAX. JIT/grad/vmap/pmap-compatible. Forwarding to
-        ``self.sed.run`` is a no-op layer that exists so external
-        callers can compose their own batching without nesting
-        :meth:`run`'s internal vmap.
+        Pure JAX. JIT/grad/vmap/pmap-compatible.
         """
         return self.sed.run(state, params_one)
 
@@ -416,14 +423,8 @@ class PopulationSEDModel:
         has a leading ``N_galaxies`` axis on every array leaf
         (``sed_intrinsic``, ``sed_observed``, ``sed_attenuated``, ...).
 
-        The population is evaluated ``chunk_size`` galaxies at a time: the
-        per-galaxy axis is padded to a whole number of chunks, reshaped to
-        ``(n_chunks, chunk_size)`` and looped with :func:`jax.lax.map`, each
-        chunk a ``vmap`` of :meth:`predict_one`. The padding is trimmed
-        before return.
-
-        See ``docs/internal/plans/2026-05-22-population-sed-batched-forward.md``
-        for the design rationale.
+        The population is evaluated ``chunk_size`` galaxies at a time, each
+        chunk a ``vmap`` of :meth:`predict_one`.
 
         Parameters
         ----------
@@ -456,15 +457,11 @@ class PopulationSEDModel:
 
         Notes
         -----
-        JIT/grad/vmap-compatible: the chunk loop is one ``lax.map``, so
-        the traced program holds one chunk body whatever N is, and
-        ``run`` may sit inside an outer ``jit``, ``grad`` or ``vmap``
-        with no unrolling. The template's ``run`` must be traceable (the
-        same requirement as the unchunked ``vmap``).
+        JIT/grad/vmap-compatible: ``run`` may sit inside an outer ``jit``,
+        ``grad`` or ``vmap``. The template's ``run`` must be traceable.
 
-        Chunking is not bit-neutral: XLA compiles a different kernel for
-        each chunk shape, so changing ``chunk_size`` can move the last
-        bit (about 1 ULP). Pin ``chunk_size`` when bit-for-bit
+        Chunking is not bit-neutral: changing ``chunk_size`` can move the
+        last bit (about 1 ULP). Pin ``chunk_size`` when bit-for-bit
         reproducibility matters.
 
         Notes (composability)

@@ -513,11 +513,9 @@ class PopulationFitter:
     approx : "auto" or None or precompute config, optional
         Fit-time precompute policy, mirroring :class:`Fitter`. ``"auto"``
         (default) routes every factory-built photometry model through the
-        ``WavePrecomp`` LUT, a hierarchical sampler evaluates the forward
-        model thousands of times, and the exact path costs a measured ~2-6x
-        more per evaluation. A joint fit's photometry takes the same LUT; a
-        spectrum channel takes the spectrum LUT only where that LUT serves the
-        pixels exactly and is exact otherwise. ``None`` forces the exact
+        ``WavePrecomp`` LUT. A joint fit's photometry takes the same LUT; a spectrum channel takes
+        the spectrum LUT only where that LUT serves the pixels exactly and is exact otherwise.
+        ``None`` forces the exact
         wave-grid path; an explicit config is used verbatim. A factory whose
         models already carry the LUT is respected untouched.
 
@@ -642,7 +640,6 @@ class PopulationFitter:
           ``tengri.inference._backend_registry.DEFAULT_METHOD`` that every
           other fit surface unified on (#1289). The message left out the single
           most correct answer.
-        * It omitted ``"evi_nifty"``, which the branch directly above accepts.
         * It advertised ``native_vi_linear`` and ``native_vi_nonlinear``, both
           ``tier="broken"``, and ``refuse_if_broken`` three lines earlier had
           already refused them. The message recommended what its own caller
@@ -681,9 +678,7 @@ class PopulationFitter:
         from tengri.inference._backend_registry import lookup_backend
 
         default = inspect.signature(cls.run).parameters["method"].default
-        reachable = set(method_map) | set(flat_method_map()) | {"evi_nifty"}
-        # A name absent from the registry (evi_nifty) is dispatched anyway, so
-        # keep it, the same fail-open that refuse_if_broken applies.
+        reachable = set(method_map) | set(flat_method_map())
         supported = sorted(
             m for m in reachable if (entry := lookup_backend(m)) is None or entry.tier != "broken"
         )
@@ -704,48 +699,34 @@ class PopulationFitter:
             **NIFTy-backed (CorrelatedFieldMaker, native PSD learning)**
 
             - ``"vi"``: the canonical name, shared with every other fit
-              surface (``tengri.inference._backend_registry.DEFAULT_METHOD``,
-              #1289). Same geoVI runner as ``"vi_nonlinear_fast"``.
+              surface. Same geoVI runner as ``"vi_nonlinear_fast"``.
             - ``"vi_nonlinear_fast"``: geoVI via NIFTy ``optimize_kl``
               (default).
-            - ``"vi_nonlinear"``: geoVI; same runner as fast, kept for API symmetry.
+            - ``"vi_nonlinear"``: geoVI; same runner as fast.
             - ``"vi_linear_fast"``: MGVI via NIFTy ``optimize_kl``.
-            - ``"vi_linear"``: MGVI; same runner as fast, kept for API symmetry.
-            - ``"evi_nifty"``: expansion-point VI via ``_run_geovi_cfm``
-              (``sample_mode="evi"``). Dispatched by name, with no registry
-              entry of its own.
+            - ``"vi_linear"``: MGVI; same runner as fast.
 
             **Pure-JAX (lax.while_loop, no NIFTy), tier="broken"**
 
             - ``"native_vi_linear"``: MGVI inside ``lax.while_loop``.
-              3–4× faster than NIFTy MGVI on CPU; O(1) memory in N.
+              O(1) memory in N.
             - ``"native_vi_nonlinear"``: geoVI inside ``lax.while_loop``.
-              Comparable speed to NIFTy geoVI; prefers lower N (≤20).
+              Prefers lower N (≤20).
 
-            Both native backends are registered ``tier="broken"``, they
-            segfault on DPL/dense_basis photometry mocks (#231). They are
-            substantially faster when they run, so they are kept and remain
+            Both native backends are registered ``tier="broken"``: they
+            segfault on DPL/dense_basis photometry mocks. They remain
             reachable via ``allow_unvalidated=True``, but validate per-problem
             before relying on one. They are also **not posterior-equivalent**
             to the NIFTy path: the fitted PSD timescale
             ``sfh_field_psd_tau_myr`` has been measured to differ by an order
-            of magnitude between them (82 vs 6 Myr), which is why reaching
-            them has to be a deliberate act rather than a default.
-
-            .. note::
-               ``native_vi_linear`` was the default from ``b7c4fa1e2`` until
-               2026-07. It was chosen for speed *before* the segfault was
-               validated (#231, 2026-05-22), and the tier change never
-               propagated back to the signature, this method's own
-               ``ValueError`` for an unknown method went on naming
-               ``vi_nonlinear_fast`` "(default)" the whole time.
+            of magnitude between them (82 vs 6 Myr).
 
             **MCMC and MAP (through the flat seam)**
 
             - ``"mcmc_raytrace"``: Ray Tracing on the flat vector. At
               hierarchical D the chain is typically degenerate, and the run
               raises :class:`DegenerateChainError` rather than returning
-              MAP-echo draws (#1530).
+              MAP-echo draws.
             - ``"mcmc"``: pinned to NUTS, deliberately diverging from the
               single-galaxy auto-pick (raytrace above D~20): hierarchical D
               grows with the catalog, so that auto-pick would select the
@@ -753,10 +734,8 @@ class PopulationFitter:
             - ``"mcmc_nuts"``, ``"mcmc_hmc"``, ``"mcmc_dynamic_hmc"``, NUTS /
               static-leapfrog HMC / dynamic trajectory-length HMC on the flat
               vector.
-            - ``"mcmc_ess"``: elliptical slice sampling, gradient-free. The
-              flat parameterization's prior is exactly the iid N(0,1) the ESS
-              ellipse assumes, so its one structural requirement holds by
-              construction; no step size or warmup exists to tune.
+            - ``"mcmc_ess"``: elliptical slice sampling, gradient-free; no
+              step size or warmup exists to tune.
             - ``"mcmc_adjusted_mclmc"``: Metropolis-adjusted microcanonical
               Langevin MC, tuned by blackjax's own (L, step size) adaptation.
             - ``"mcmc_mclmc"``: unadjusted MCLMC; tier="broken" ([POOR
@@ -770,10 +749,10 @@ class PopulationFitter:
             - ``"laplace"``: the same MAP ascent plus a Gaussian covariance
               from the negative Hessian at a GRADIENT-VERIFIED mode: an
               unconverged ascent or non-negative-definite curvature raises
-              rather than returning error bars measured off a mode (#1537).
+              rather than returning error bars measured off a mode.
             - ``"pathfinder"``: tier="broken" (OOM-killed the process on a
               measured 2-galaxy problem); requires ``allow_unvalidated=True``.
-            - ``"nss"``: the in-tree Nested Slice Sampler (Yallup+2026) on
+            - ``"nss"``: the Nested Slice Sampler (Yallup+2026) on
               the flat vector, with live points drawn from the exact iid
               N(0,1) prior; the only driver that also returns
               ``log_evidence`` (hierarchical model comparison). Requires
@@ -805,9 +784,7 @@ class PopulationFitter:
         parameter is not meaningful in the hierarchical context.
 
         Automatic initialization: all methods initialize per-galaxy parameters
-        via MAP estimation before starting the hierarchical inference. First call
-        may be slow due to JIT compilation. Subsequent calls are fast.
-        Approximate runtime: ~30 seconds for 10 galaxies on CPU (method-dependent).
+        via MAP estimation before starting the hierarchical inference.
 
         Compile-cost amortization across catalog sizes
         ----------------------------------------------
@@ -820,8 +797,7 @@ class PopulationFitter:
         compile cost across notebook restarts, slurm tasks, or sweeps
         over different catalog sizes, rely on the persistent
         compilation cache instead, see
-        :func:`tengri.enable_persistent_cache` and
-        ``docs/performance/compilation.md``.
+        :func:`tengri.enable_persistent_cache`.
         """
         if key is None:
             key = jax.random.PRNGKey(0)
@@ -859,8 +835,6 @@ class PopulationFitter:
         from tengri.inference._backend_registry import refuse_if_broken
 
         refuse_if_broken(method, allow_unvalidated=allow_unvalidated)
-        if method not in flat_method_map():
-            self._refuse_flat_only_channels(method)
 
         # 6 canonical VI methods for PopulationFitter (no CFM in this table):
         #   vi_nonlinear / vi_nonlinear_fast → _run_geovi (standard NIFTy optimize_kl)
@@ -869,7 +843,7 @@ class PopulationFitter:
         #   native_vi_nonlinear              → _run_native_vi_nonlinear (pure-JAX geoVI)
         # vi_nonlinear_fast / vi_linear_fast use the same runner as their non-fast counterparts
         # because CFM is a different model (different parameter space) and must not be used as
-        # a speed variant.  _run_geovi_cfm stays as a private method callable via "evi_nifty".
+        # a speed variant.  _run_geovi_cfm stays; its "evi_nifty" branch is unreachable (#4058).
         _method_map = {
             "vi": ("geovi", None),
             "vi_nonlinear": ("geovi", None),
@@ -881,7 +855,15 @@ class PopulationFitter:
             "mcmc_raytrace": ("raytrace", None),
         }
 
+        # Kwargs first: an unknown name is the caller's error and must be reported as
+        # such, before anything reads instance state (#3702).
+        if method in _method_map:
+            self._refuse_unknown_kwargs(method, _method_map[method][0], kwargs)
+        if method not in flat_method_map():
+            self._refuse_flat_only_channels(method)
+
         if method not in _method_map:
+            # Unreachable since 60418bd7f (2026-04-10): resolve_method refuses the name (#4058).
             if method == "evi_nifty":
                 return self._run_geovi_cfm(key=key, sample_mode="evi", **kwargs)
             # Everything the flat seam can drive. The hierarchical posterior is
@@ -902,7 +884,6 @@ class PopulationFitter:
             raise ValueError(self._unknown_method_message(method, _method_map))
 
         cfm_method, sample_mode = _method_map[method]
-        self._refuse_unknown_kwargs(method, cfm_method, kwargs)
         if cfm_method == "geovi":
             extra = {"sample_mode": sample_mode} if sample_mode is not None else {}
             return self._run_geovi(key=key, **extra, **kwargs)

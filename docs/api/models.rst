@@ -40,11 +40,6 @@ SFH registry
 
 .. autofunction:: tengri.resolve_sfh
 
-.. Both are re-exported as ``tengri.SFH_REGISTRY`` / ``tengri.FIELD_MODEL_REGISTRY``.
-   Document them at the defining module: autodoc resolves a ``#:`` doc-comment
-   against the module named in the directive, and ``tengri/__init__.py`` only
-   imports them. Pointed at ``tengri`` these rendered Python's builtin
-   ``dict.__doc__`` ("dict() -> new empty dictionary ...") instead.
 
 .. autodata:: tengri.components.stellar.sfh.registry.SFH_REGISTRY
 
@@ -159,8 +154,7 @@ ties, mid-IR/UV/X-ray consistency). Reachable as ``tengri.agn.priors``
 AGN template-library grid reductions (AGNfitter-rX)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Additional AGNfitter-rX torus/disc grid reductions, vendored at native
-resolution and validated against the upstream library.
+Torus and disc grid reductions from the AGNfitter-rX libraries, at their native resolution.
 
 .. automodule:: tengri.components.agn.kd18_agnfitter
    :members: kd18_agnfitter_sed, kd18_agnfitter_warmindex_sed,
@@ -187,12 +181,12 @@ resolution and validated against the upstream library.
    :members: cat3d_wind_lowfwd_sed, create_cat3d_wind_lowfwd_from_grid
    :noindex:
 
-Legacy AGN template-library modules
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Alternative AGN template-library modules
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Torus/disc template libraries and their ``SEDModelComponent`` adapters that
-predate the AGNfitter-rX parity branch (opt-in alternatives to the default
-``AGNSEDComponent`` registry entries above). Each adapter class names its own
+Torus and disc template libraries and their ``SEDModelComponent`` adapters.
+They are opt-in alternatives to the default ``AGNSEDComponent`` registry entries
+above. Each adapter class names its own
 loader module under "See Also" in its docstring.
 
 .. automodule:: tengri.components.agn.skirtor

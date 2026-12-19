@@ -8,7 +8,7 @@ model with synthetic SSP data.
 
 import pytest
 
-pytestmark = pytest.mark.contract
+pytestmark = [pytest.mark.contract, pytest.mark.vi]
 
 import jax
 import jax.numpy as jnp

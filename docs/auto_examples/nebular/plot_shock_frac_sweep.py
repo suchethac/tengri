@@ -8,6 +8,10 @@ Here we show how increasing shock contamination (shock_frac) moves a
 star-forming galaxy from the SF locus toward the LI(N)ER/shock region of
 the BPT diagnostic plane.
 
+shock_frac is the shock's share of the galaxy's total Hβ: the photoionized part
+is the case-B Hβ of the stars' ionizing photons, so shock_frac = 0.5 means the
+shock and the HII regions each supply half of the Hβ.
+
 Panel 1 sweeps shock_frac from 0 → 0.5 at fixed ionization and metallicity,
 overlaying Kewley/Kauffmann demarcations. Panel 2 shows the rest-frame
 optical spectrum at three shock_frac values, revealing how emission lines
@@ -44,7 +48,7 @@ setup_style()
 warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
 warnings.filterwarnings("ignore", message=".*deprecated.*")
 
-# --- Load bare-stellar SSP (required for Cue) ---
+# --- Load bare-stellar SSP ---
 ssp = tengri.load_ssp("fsps_prsc_miles_chabrier")
 
 # --- BPT demarcation lines ---

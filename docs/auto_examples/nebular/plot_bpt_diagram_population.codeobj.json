@@ -809,6 +809,15 @@
    "name": "str"
   }
  ],
+ "label_offsets": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "list"
+  }
+ ],
  "lines": [
   {
    "is_class": false,
@@ -1251,6 +1260,15 @@
    "name": "log10"
   }
  ],
+ "offset": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "tuple"
+  }
+ ],
  "oiii": [
   {
    "is_class": false,
@@ -1399,6 +1417,15 @@
    "module": "numpy",
    "module_short": "numpy",
    "name": "ndarray"
+  }
+ ],
+ "sf_log_nii_ha.size": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "int"
   }
  ],
  "sf_log_oiii_hb": [

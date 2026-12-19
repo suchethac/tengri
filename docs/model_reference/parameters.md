@@ -8,10 +8,6 @@ Table {ref}`1 <tab-params>` lists all configurable parameters in tengri, groupe
 
 | Parameter | Symbol | Prior | Range | Units | Description |
 |:---|:---|:---|:---|:---|:---|
-| *Table {ref}`1 <tab-params>` continued* |  |  |  |  |  |
-| Parameter | Symbol | Prior | Range | Units | Description |
-| *Continued on next page* |  |  |  |  |  |
-|  |  |  |  |  |  |
 | `sfh_tsnorm_log_peak_sfr` | $\log \dot{M}_\star^{\rm peak}$ | Uniform | $[-1, 3]$ | $\log(M_\odot\,{\rm yr}^{-1})$ | Peak SFR |
 | `sfh_tsnorm_peak_lbt_frac` | $t_{\rm peak}/t_{\rm age}$ | Uniform | $[0.036, 0.870]$ | --- | Lookback time of peak, as a fraction of the age of the universe at $z$ |
 | `sfh_tsnorm_width_gyr` | $w$ | Uniform | $[0.1, 8]$ | Gyr | Width of SFH kernel |
@@ -21,14 +17,10 @@ Table {ref}`1 <tab-params>` lists all configurable parameters in tengri, groupe
 | `sfh_field_psd_sigma` | $\sigma_{\rm PS}$ | Uniform | $[0.01, 2.0]$ | dex | PSD amplitude |
 | `sfh_field_psd_tau_myr` | $\tau_{\rm PS}$ | Uniform | $[1, 1000]$ | Myr | PSD timescale |
 | `sfh_field_xi_*` | $\xi_n$ | Fixed(0) | $[-4, 4]$ | --- | Latent field (128--256 dims) |
-| *Burst component (optional)* |  |  |  |  |  |
-| `sfh_burst_frac` | $f_b$ | Uniform | $[0, 0.5]$ | --- | Burst mass fraction |
-| `sfh_burst_age_myr` | $t_b$ | Uniform | $[1, 100]$ | Myr | Burst age |
-| `sfh_burst_width_dex` | $\Delta_b$ | Uniform | $[0.1, 1.0]$ | dex | Burst width in log-age |
 | *Metallicity* |  |  |  |  |  |
 | `met_logzsol` | $\log(Z/Z_\odot)$ | Gaussian | $[-2.0, 0.2]$ | dex | Log solar metallicity |
-| *Alpha-Element Enhancement (acts only on a grid with an [α/Fe] axis; no shipped grid has one, so leave at default)* |  |  |  |  |  |
-| `met_alpha_fe` | $[\alpha/\mathrm{Fe}]$ | Fixed(0) | grid nodes | dex | Alpha-to-iron ratio (uniform mode). Fixed at 0 by default on every grid; free only through an explicit prior on a grid with an [alpha/Fe] axis, checked against the grid's nodes |
+| *Alpha-Element Enhancement (acts only on a grid with an [α/Fe] axis)* |  |  |  |  |  |
+| `met_alpha_fe` | $[\alpha/\mathrm{Fe}]$ | Fixed(0) | grid nodes | dex | Alpha-to-iron ratio (uniform mode). Fixed at 0 by default. Free only on a grid with an [alpha/Fe] axis, with its prior inside the grid's nodes |
 | `met_alpha_fe_old` | $[\alpha/\mathrm{Fe}]_{\rm old}$ | Uniform | $[0.0, 0.6]$ | dex | Alpha enhancement at old ages (time-evolving mode) |
 | `met_alpha_fe_young` | $[\alpha/\mathrm{Fe}]_{\rm young}$ | Fixed(0) | $[-0.2, 0.4]$ | dex | Alpha enhancement at young ages (typically fixed at 0) |
 | *Dust Attenuation* |  |  |  |  |  |
@@ -60,14 +52,15 @@ Table {ref}`1 <tab-params>` lists all configurable parameters in tengri, groupe
 | `agn_oa_skirtor` | $\theta_{\rm oa}$ | Fixed(40) | $[20, 60]$ | deg | SKIRTOR half-opening angle |
 | `agn_cos_inc` | $\cos i$ | Fixed(0.5) | $[0, 1]$ | --- | Cosine of inclination (the disc scales as $2\cos i$) |
 | *Nebular Emission (CloudyGrid / Cue)* |  |  |  |  |  |
-| `neb_gas_logz` | $\log Z_{\rm gas}$ | Uniform | $[-2, 0.5]$ | --- | Gas metallicity |
-| `neb_gas_logu` | $\log U$ | Uniform | $[-4, -1]$ | --- | Ionization parameter |
+| `neb_logZ_gas` | $\log Z_{\rm gas}$ | Uniform | $[-2, 0.5]$ | --- | Gas metallicity |
+| `neb_logU` | $\log U$ | Uniform | $[-4, -1]$ | --- | Ionization parameter |
 | `neb_dig_frac` | $f_{\rm DIG}$ | Uniform | $[0, 0.6]$ | --- | DIG mixing fraction |
 | *Shock Emission (MAPPINGS V / 3MdBs)* |  |  |  |  |  |
-| `shock_frac` | $f_{\rm shock}$ | Fixed(0) | $[0, 1]$ | --- | Shock fraction of nebular H$\alpha$ |
-| `shock_velocity` | $v_s$ | Fixed(300) | $[100, 1000]$ | km s$^{-1}$ | Shock velocity |
+| `shock_frac` | $f_{\rm shock}$ | Fixed(0) | $[0, 1)$ | --- | Shock share of the total H$\beta$ |
+| `shock_velocity` | $v_s$ | Fixed(300) | $[50, 1000]$ | km s$^{-1}$ | Shock velocity ($[100, 1000]$ for `mappings`) |
 | `shock_log_density` | $\log n$ | Fixed(0) | $[-2, 3]$ | cm$^{-3}$ | Log pre-shock density (snapped) |
 | `shock_b_over_sqrt_n` | $B$ | Fixed(1) | --- | $\mu$G | Magnetic field strength (snapped) |
+| `shock_logZ_gas` | $\log Z_{\rm gas}$ | Fixed(0) | $[-1.30, 0.30]$ | dex | Gas metallicity $\log_{10}(Z/Z_\odot)$, `flury2025` only |
 | `shock_abundance` | --- | Fixed(`solar`) | --- | --- | Abundance set (categorical) |
 | `shock_component` | --- | Fixed(`combined`) | --- | --- | Emission component (categorical) |
 | *Dust Emission* |  |  |  |  |  |
@@ -82,16 +75,11 @@ Table {ref}`1 <tab-params>` lists all configurable parameters in tengri, groupe
 | `dust_T_cold` | $T_C$ | Uniform | $[15, 25]$ | K | Cold ISM temperature (MAGPHYS) |
 | `dust_qhac` | $q_{\rm hac}$ | Uniform | $[0, 0.4]$ | --- | Small a-C(:H) fraction (THEMIS) |
 | `dust_log_ssfr` | $\log\,\mathrm{sSFR}$ | Fixed | --- | $\log\,{\rm yr}^{-1}$ | sSFR for BOSA templates |
-| *IGM (optional extensions)* |  |  |  |  |  |
-| `igm_x_hi` | $\bar{x}_{\rm HI}$ | Uniform | $[0, 1]$ | --- | Neutral fraction (patchy) |
-| `igm_r_bubble` | $R_b$ | Uniform | $[0.1, 50]$ | pMpc | Ionized bubble radius |
 | *Chemical Evolution (optional)* |  |  |  |  |  |
 | `met_logzsol_final` | $\log(Z_f/Z_\odot)$ | Gaussian | $[-2, 0.5]$ | dex | Present-day gas metallicity |
-| `met_eta_outflow` | $\eta_{\rm out}$ | Uniform | $[0, 10]$ | --- | Mass-loading factor |
 | *Observation* |  |  |  |  |  |
 | `redshift` | $z$ | Fixed | --- | --- | Redshift |
-| `velocity_dispersion` | $\sigma_v$ | Fixed | $[50, 400]$ | km s$^{-1}$ | Velocity dispersion |
-| `noise_calibration` | $f_{\rm cal}$ | Uniform | $[0, 0.1]$ | --- | Calibration noise floor |
-| `noise_dof` | $\nu$ | Fixed($\infty$) | $2, \infty)$ | --- | Student-$t$ degrees of freedom |
+| `sigma_v_kms` | $\sigma_v$ | Fixed(0) | $[0, 2000]$ | km s$^{-1}$ | Stellar velocity dispersion |
+| `noise_dof` | $\nu$ | Fixed(0) | $[0, \infty)$ | --- | Student-$t$ degrees of freedom (0 selects the Gaussian likelihood) |
 
-: Complete parameter reference for [tengri. "Prior" indicates the recommended distribution type. Ranges are indicative defaults; users may adjust them via `Parameters`.
+: Complete parameter reference for tengri. "Prior" indicates the recommended distribution type. Ranges are indicative defaults; users may adjust them via `Parameters`.

@@ -267,15 +267,40 @@ def gc() -> None:
 
 from tengri.utils.jax_cache import (
     cache_size_bytes,
-    clear_cache,
+    clear_cache as _jax_clear_cache,
     enable_persistent_cache,
     is_cache_enabled,
 )
+from tengri.utils.precomp_cache import clear_precomp_cache, enable_precomp_cache
 
 try:
     enable_persistent_cache()
 except Exception as _cache_err:  # never break import
     _logging.getLogger(__name__).warning("Failed to enable persistent JAX cache: %s", _cache_err)
+
+try:
+    enable_precomp_cache()
+except (OSError, ValueError) as _precomp_err:  # an unwritable dir or a bad cap: warn
+    _logging.getLogger(__name__).warning("Failed to trim precompute cache: %s", _precomp_err)
+
+
+def clear_cache() -> int:
+    """Remove all entries from both persistent caches.
+
+    The JAX compiled-kernel cache (``~/.cache/tengri_jax_cache``) and the
+    precompute cache (``~/.cache/tengri_precomp``). The directories themselves
+    are preserved (the caches stay enabled). Use after ``pip install -U jax``
+    to evict stale-key artifacts, or periodically for general housekeeping.
+
+    Returns
+    -------
+    int
+        Total bytes reclaimed across both caches.
+    """
+    freed = _jax_clear_cache()
+    freed += clear_precomp_cache()
+    return freed
+
 
 # Test/dev escape hatch: disable JIT globally so each test pays trace-only cost
 # instead of full compile cost. Useful when running large pytest suites where
@@ -695,8 +720,9 @@ from tengri.registry import (
 # Cache / JIT machinery (gc, lean, persistent, clear_shared_caches,
 # cache_size_bytes, enable_persistent_cache, is_cache_enabled) is
 # intentionally NOT advertised. The one entry point at the top level is
-# ``tengri.clear_cache()``; the rest live in ``tengri.utils.jax_cache``
-# and ``tengri.inference.jit_engine`` for callers who need them.
+# ``tengri.clear_cache()``; the rest live in ``tengri.utils.jax_cache``,
+# ``tengri.utils.precomp_cache`` and ``tengri.inference.jit_engine`` for
+# callers who need them.
 # RUF022 (alphabetical __all__) is disabled on purpose: the list is grouped into
 # the tiers documented in the module docstring, and sorting it would destroy the
 # map. tests/contract/test_public_api_tiers.py enforces that the tiers partition
@@ -1175,3 +1201,34 @@ def _reassert_x64_preference() -> None:
 # through to the real jax.config.update, then restore the flag (#1880, #1840).
 _remove_x64_guard()
 _reassert_x64_preference()
+
+
+def _check_host_devices_honored() -> None:
+    """Raise when ``TENGRI_HOST_DEVICES`` was requested but the backend was already up.
+
+    The device count is fixed when JAX initializes its backend. A JAX operation, or
+    ``import blackjax``, before ``import tengri`` starts the backend before the
+    ``--xla_force_host_platform_device_count`` flag set above can take effect, and the
+    request would otherwise be dropped silently: multi-chain sampling then runs every
+    chain on one device. Nothing is checked when no host devices were requested, and the
+    check never initializes the backend itself.
+    """
+    requested = _os.environ.get("TENGRI_HOST_DEVICES")
+    if not requested:
+        return
+    from jax._src import xla_bridge as _xb
+
+    if not getattr(_xb, "backends_are_initialized", lambda: False)():
+        return  # the flag set at the top of this module takes effect at backend start
+    n_cpu = len(jax.devices("cpu"))
+    if n_cpu < int(requested):
+        raise TengriError(
+            f"TENGRI_HOST_DEVICES={requested} was requested, but JAX's backend was already "
+            f"initialized with {n_cpu} CPU device(s) when tengri was imported, so the request "
+            "cannot take effect. Import tengri before blackjax or any JAX operation, or set "
+            f"XLA_FLAGS=--xla_force_host_platform_device_count={int(requested)} in the "
+            "environment before Python starts."
+        )
+
+
+_check_host_devices_honored()

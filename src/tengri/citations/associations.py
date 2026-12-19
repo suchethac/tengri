@@ -76,6 +76,7 @@ DUST_LAW_CITATIONS: dict[str, list[str]] = {
     "power_law": [],
     "kriek_conroy": ["kriek_conroy2013"],
     "smc": ["gordon2003_smc"],
+    "gordon23": ["gordon2023_g23"],
     "cardelli": ["cardelli1989"],
     "mw": ["cardelli1989"],
     "salim": ["salim2018"],  # Salim+2018 modified-Calzetti (ADS-verified)
@@ -301,9 +302,10 @@ XRAY_CITATIONS: dict[str, list[str]] = {
 #: IR-radio SFR calibration (Bell 2003). Triggered whenever radio is active.
 RADIO_CITATIONS: list[str] = ["condon1992", "bell2003"]
 
-#: Shock model name → citation keys. MAPPINGS V shock/precursor grids.
+#: Shock model name → citation keys. MAPPINGS shock/precursor grids (3MdBs, Flury+2025).
 SHOCK_CITATIONS: dict[str, list[str]] = {
     "mappings": ["mappings"],
+    "flury2025": ["flury2025"],
     None: [],
 }
 

@@ -2536,7 +2536,8 @@ def _precompute_averages_curve(model_name: str) -> tuple[np.ndarray, np.ndarray]
     Parameters
     ----------
     model_name : str
-        Name of the averages model (e.g., "G03_SMCBar" for Gordon+2003).
+        Name of the averages model: ``"G03_SMCBar"`` (Gordon+2003) or ``"G23"``
+        (Gordon+2023, R(V) = 3.1).
 
     Returns
     -------
@@ -2550,22 +2551,39 @@ def _precompute_averages_curve(model_name: str) -> tuple[np.ndarray, np.ndarray]
     **JIT-compatible**: no, uses astropy units at call time.
     Call at module level (import time), not inside JIT.
 
-    The model is evaluated on a fine grid of 4001 points spanning its x_range
-    (wavenumber domain). The fine grid provides continuous interpolation with
-    minimal truncation error.
+    ``"G03_SMCBar"`` is evaluated on a fine grid of 4001 points spanning its x_range
+    (wavenumber domain). ``"G23"`` is evaluated on 4001 points uniform in log
+    wavelength over its x_range, plus 2001 points uniform in wavelength from 8 to
+    13 um and a node at 5500 A, so the 9.7 um silicate feature is resolved and
+    k(5500 A) = 1 holds exactly.
     """
     import astropy.units as u
-    from dust_extinction.averages import G03_SMCBar
 
     if model_name == "G03_SMCBar":
+        from dust_extinction.averages import G03_SMCBar
+
         m = G03_SMCBar()
+        # x_range is in [1/micron]; evaluate on 4001 points for smooth interpolation
+        x_min, x_max = m.x_range
+        x_fine = np.linspace(x_min, x_max, 4001)
+    elif model_name == "G23":
+        from dust_extinction.parameter_averages import G23
+
+        m = G23(Rv=3.1)
+        x_min, x_max = m.x_range
+        # Log spacing: a grid uniform in wavenumber is 1.0 % off at 9.665 um.
+        x_fine = np.unique(
+            np.concatenate(
+                [
+                    np.geomspace(x_min, x_max, 4001),
+                    1e4 / np.linspace(8e4, 13e4, 2001),
+                    [1e4 / V_BAND_ANGSTROM],
+                ]
+            )
+        )
     else:
         raise ValueError(f"Unknown averages model: {model_name}")
 
-    # Evaluate the model on a fine grid spanning its native wavenumber range
-    # x_range is in [1/micron]; evaluate on 4001 points for smooth interpolation
-    x_min, x_max = m.x_range
-    x_fine = np.linspace(x_min, x_max, 4001)
     # Apply model: evaluate at each wavenumber with astropy units
     k_fine = np.asarray(m(x_fine / u.micron), dtype=np.float64)
 
@@ -2588,6 +2606,16 @@ try:
     _AVERAGES_MODELS_AVAILABLE = True
 except ImportError:
     _AVERAGES_MODELS_AVAILABLE = False
+
+# Gordon+2023 Milky Way curve, R(V) = 3.1. Separate guard: older dust_extinction
+# releases have no G23 and must keep the SMC-bar law.
+try:
+    from dust_extinction.parameter_averages import G23  # noqa: F401 (ensures G23 present)
+
+    _G23_RV31 = _precompute_averages_curve("G23")
+    _G23_AVAILABLE = True
+except ImportError:
+    _G23_AVAILABLE = False
 
 
 def _grain_law_unavailable(wavelength: jnp.ndarray) -> jnp.ndarray:
@@ -2841,3 +2869,59 @@ def gordon03_smcbar(wavelength: jnp.ndarray) -> jnp.ndarray:
             "Install with: pip install dust-extinction"
         )
     return _make_grain_law(*_G03_SMCBAR)(wavelength)
+
+
+@register_dust_law(
+    "gordon23",
+    citation="Gordon et al. 2023 (ApJ 950, 86)",
+    short_doc="Gordon+2023 Milky Way extinction curve, R(V) = 3.1, 0.0912-32 um",
+)
+def gordon23(wavelength: jnp.ndarray) -> jnp.ndarray:
+    r"""Gordon et al. (2023) Milky Way extinction curve at R(V) = 3.1.
+
+    The R(V)-dependent Milky Way extinction relationship measured spectroscopically
+    from the far-ultraviolet to the mid-infrared, including the 2175 Å bump and the
+    10 and 20 µm silicate features. tengri registers the R(V) = 3.1 curve.
+
+    Parameters
+    ----------
+    wavelength : array_like, shape (n_wave,)
+        Wavelength grid [Å].
+
+    Returns
+    -------
+    ndarray, shape (n_wave,)
+        Normalized attenuation curve k(λ), k(5500 Å) = 1 [dimensionless].
+
+    Notes
+    -----
+    **JIT-compatible**: yes, uses ``jnp.interp`` on precomputed curve.
+
+    Precomputed from ``dust_extinction.parameter_averages.G23(Rv=3.1)`` at module
+    import time on 6003 nodes: 4001 uniform in log wavelength over the model's range
+    (912 Å to 32 µm), 2001 uniform in wavelength from 8 to 13 µm, and one at 5500 Å.
+    The extra nodes resolve the 9.7 µm silicate feature, where a grid uniform in
+    wavenumber is 1.0 % off at 9.665 µm. Outside 912 Å to 32 µm the end value is
+    held on purpose: the source defines no curve there. Blueward of
+    912 Å the curve holds 6.3632; redward of 32 µm it holds 0.028208.
+
+    The package applies the normalization 0.9854 of Gordon et al. (2023) that
+    corrects the offset between ground-based photometry and Hubble STIS
+    spectroscopy; the curve returned here is divided by its own value at 5500 Å.
+
+    Repackaged from the dust_extinction package (astropy-affiliated).
+
+    References
+    ----------
+    .. [1] K. D. Gordon, G. C. Clayton, M. Decleir, E. L. Fitzpatrick, D. Massa,
+       K. A. Misselt, and E. J. Tollerud, "One Relation for All Wavelengths: The
+       Far-ultraviolet to Mid-infrared Milky Way Spectroscopic R(V)-dependent Dust
+       Extinction Relationship," ApJ, 950, 86 (2023).
+       https://doi.org/10.3847/1538-4357/accb59
+    """
+    if not _G23_AVAILABLE:
+        raise ImportError(
+            "dust-extinction package with parameter_averages.G23 required for the "
+            "gordon23 dust law. Install with: pip install dust-extinction"
+        )
+    return _make_grain_law(*_G23_RV31)(wavelength)

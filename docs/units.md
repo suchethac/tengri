@@ -221,7 +221,7 @@ equivalently the AB zero point enters as `AB₀ = 1.13492×10⁻¹³ L_⊙/Hz`
 
 The two agree exactly for a flat-`F_ν` source (the AB reference) and diverge by 5–40 mmag (band- and SED-slope-dependent) for real SEDs. Pick the convention the observed catalog's fluxes were synthesized with: optical/NIR broadband uses `bessell`, while CIGALE-reduced products use `energy`.
 
-> **History / correctness note:** Through 2026-05, tengri weighted `F_ν` by `λ` (not `1/λ`), an f_λ→f_ν units transplant that matched neither convention and biased colors. It is fixed now, with `bessell` bit-identical to DSPS (pinned by `tests/crossval/test_filter_convention_parity.py`).
+`bessell` is bit-identical to DSPS (pinned by `tests/crossval/test_filter_convention_parity.py`).
 
 ### Choosing and introspecting
 
@@ -235,7 +235,7 @@ tengri.list_filter_conventions()
 # [2 results — filter_convention]
 ```
 
-Like every other `list_*` verb it returns a `_RegistryTable` (unified across the `list_*` verbs), not a dict. Index it by position or go through its helpers: `.names()` for the bare names, or `.to_dict("name")` if you want the mapping this page used to show.
+Like every other `list_*` verb it returns a `_RegistryTable` (unified across the `list_*` verbs), not a dict. Index it by position or go through its helpers: `.names()` for the bare names, or `.to_dict("name")` for a dict-style mapping.
 
 The convention is chosen once, on the observation (`Photometry(..., convention=...)`).
 Every band integral reads it from one `tengri.utils.band_projection.BandSpec`, which carries the

@@ -17,7 +17,7 @@ Line luminosities assume Case B recombination at $T_e = 10^4$ K, with $\alpha_B 
 
 The escape parameter `neb_fesc` multiplies the line and continuum amplitudes by one common factor, $k = (1 - f_{\rm esc} - f_{\rm dust})\,/\,[1 + 0.597\,(f_{\rm esc} + f_{\rm dust})]$, where $f_{\rm dust}$ is `neb_fdust_frac` $\times\,(1 - f_{\rm esc})$. Because the factor is shared, `neb_fesc` leaves line ratios unchanged. A Balmer decrement that is not Case B, as expected for density-bounded gas, therefore cannot be produced by `neb_fesc`; the data's decrement is absorbed by dust reddening. If you suspect density-bounded gas, treat `dust_tau_bc` as covariant with the nebular escape parameters when you interpret the fit.
 
-The stellar metallicity `met` and the gas-phase metallicity `neb={'logZ_gas': ...}` are independent. `met` selects the stellar templates; `logZ_gas` alone sets the metallicity of the emitting gas, so set both when they differ.
+The stellar metallicity `met` and the gas-phase metallicity `neb={'type': ..., 'logZ_gas': ...}` are independent. `met` selects the stellar templates; `logZ_gas` alone sets the metallicity of the emitting gas, so set both when they differ.
 
 ## BakedIn Backend
 
@@ -33,7 +33,7 @@ The grid has dimensions $(n_{\rm met}, n_{\rm age}, n_{\log U})$ for both emissi
 
 The CLOUDY grids (Byler et al. 2017) and the Cue emulator's continuum tables both end at 1e8 Å (1 cm). Beyond this wavelength, the continuum is analytically extended as optically thin thermal free-free: $L_\nu \propto \nu^{-0.1}$, anchored at the last tabulated node (index constant `NEBULAR_FREEFREE_TAIL_ALPHA_NU = -0.1` in `tengri.components.nebular._constants`). This is an analytic extension, not an emulator or table prediction. Optically thin bremsstrahlung has this index; pcigale's tabulated nebular continuum, which runs to 1 m, measures $\nu^{-0.096}$ over 1 cm to 1 m, and bagpipes tabulates to 3.6 cm.
 
-A model with `Cue` nebular emission and no radio block declares wavelength nodes to 1 m: `native_wave_nebular("cue")` appends 40 logarithmically spaced nodes (20 per decade) from 1e8 to 1e10 Å (`NEBULAR_CONTINUUM_WAVE_MAX = 1e10` Å in `tengri.utils.wavelength`). With a radio block, the tail continues to the radio grid end (3e11 Å). The `CloudyGrid` backend declares no native wavelength grid; the free-free tail is carried by components that supply nodes (a dust emission template or the radio wing). This analytic extension via `interp_continuum_with_freefree_tail` is in `tengri.components.nebular._shared`.
+A model with `Cue` nebular emission and no radio block declares wavelength nodes to 1 m: `native_wave_nebular("cue")` appends 40 logarithmically spaced nodes (20 per decade) from 1e8 to 1e10 Å (`NEBULAR_CONTINUUM_WAVE_MAX = 1e10` Å in `tengri.utils.wavelength`). With a radio block, the tail continues to the radio grid end (3e11 Å). The `CloudyGrid` backend declares no native wavelength grid; the free-free tail is carried by components that supply nodes (a dust emission template or the radio wing).
 
 For a given CSP with mass weights $w_j$ at SSP ages $t_j$: $$\begin{aligned}
 L_{\rm line} = {} & (1 - f_{\rm esc}) \sum_{j} w_j \, Q_{\rm H}(Z, t_j) \nonumber \\
@@ -149,7 +149,9 @@ The `DIG` backend mixes HII-region emission at ionization parameter $\log U_{\rm
 
 The `Shock` backend adds emission lines from radiative shocks using the MAPPINGS V 3MdBs grid (Sutherland and Dopita 2017; Alarie and Morisset 2019). Shock emission is relevant for galaxies with AGN-driven outflows, post-starburst superwinds, and mergers, where fast shocks ($v_s \gtrsim 150$ km s$^{-1}$) produce extreme optical line ratios above the maximum-starburst demarcation on BPT diagrams (Kewley et al. 2001; Kewley et al. 2019).
 
-The 3MdBs grid spans $v_s \in [100, 1000]$ km s$^{-1}$, eight magnetic field strengths, five abundance patterns, and six pre-shock densities (Allen et al. 2008; Alarie and Morisset 2019). Shock velocity is interpolated continuously (differentiable); discrete parameters are snapped to the nearest grid point. The absolute scale is set by the shock fraction of total H$\alpha$; all other line luminosities follow from the MAPPINGS V ratios.
+The 3MdBs grid spans $v_s \in [100, 1000]$ km s$^{-1}$, eight magnetic field strengths, five abundance patterns, and six pre-shock densities (Allen et al. 2008; Alarie and Morisset 2019). Shock velocity is interpolated continuously (differentiable); discrete parameters are snapped to the nearest grid point. Under `norm='frac'` the absolute scale is set by the shock's share of the total H$\beta$, $f = L_{\rm H\beta}^{\rm shock}/(L_{\rm H\beta}^{\rm shock} + \epsilon_{\rm H\beta} Q_H)$, where $Q_H$ is the ionizing photon rate of the stellar population and $\epsilon_{\rm H\beta} = 4.778\times10^{-13}$ erg is the case-B H$\beta$ energy per ionizing photon at $T = 10^4$ K and $n_e = 100$ cm$^{-3}$ (Storey and Hummer 1995). This photoionized H$\beta$ assumes no Lyman-continuum escape: with `neb_fesc` above zero the backend's own H$\beta$ is lower, and $f$ remains a share of the escape-free value. All other line luminosities follow from the MAPPINGS V ratios.
+
+`shock={'type': 'flury2025'}` selects the MAPPINGS V v5.2.1 shock and precursor grid of Flury et al. (2025) instead. It spans eight gas metallicities $Z/Z_\odot \in [0.05, 2]$ (`shock_logZ_gas` $= \log_{10}(Z/Z_\odot) \in [-1.30, 0.30]$), nine shock velocities $v_s \in [50, 1000]$ km s$^{-1}$, six pre-shock densities $\log_{10}(n/\mathrm{cm}^{-3}) \in [0, 5]$ and four magnetic fields $B \in \{10^{-4}, 0.1, 1, 10\}$ $\mu$G, with 218 emission lines for each of the shock, precursor and combined components. The grid is complete, so every parameter is interpolated continuously and differentiably, and a `Fixed` value outside an axis is refused at build time. `shock_b_over_sqrt_n` is the absolute field $B$ in $\mu$G for both libraries. The Flury grid has a metallicity axis in place of abundance sets, so `abundance` is refused with `type='flury2025'`, and `shock_logZ_gas` is read only by this library. The normalization (`norm`), the `component` choice and the dust screen work as for the 3MdBs grid.
 
 Shock emission is attenuated by whichever of the two-component dust screens the `dust_attenuation` group's `shock_screen` selector names, mirroring the equivalent choice for the nebular continuum and line catalog (`nebular_screen`). The selector accepts three values:
 
@@ -166,10 +168,11 @@ Table {ref}`1 <tab-shock-params>` lists the registered parameters.
 
 | Parameter | Default | Range | Description |
 |:---|:---|:---|:---|
-| `shock_frac` | 0.0 | $[0, 1]$ | Fraction of total H$\alpha$ from shocks |
-| `shock_velocity` | 300 km s$^{-1}$ | \[100, 1000\] km s$^{-1}$ | Shock velocity |
-| `shock_log_density` | 0.0 | $[-2, 3]$ | $\log_{10}(n/\mathrm{cm}^{-3})$ |
-| `shock_b_over_sqrt_n` | 1.0 | grid values | $B/\sqrt{n}$ ($\mu$G cm$^{3/2}$) |
+| `shock_frac` | 0.0 | $[0, 1)$ | Shock share of the total H$\beta$ (photoionized part: case-B H$\beta$ of the stellar ionizing photons) |
+| `shock_velocity` | 300 km s$^{-1}$ | \[50, 1000\] km s$^{-1}$ (\[100, 1000\] for `mappings`) | Shock velocity |
+| `shock_log_density` | 0.0 | $[-2, 3]$ ($[0, 5]$ for `flury2025`) | $\log_{10}(n/\mathrm{cm}^{-3})$ |
+| `shock_b_over_sqrt_n` | 1.0 | grid values | Magnetic field $B$ ($\mu$G) |
+| `shock_logZ_gas` | 0.0 | $[-1.30, 0.30]$ | $\log_{10}(Z/Z_\odot)$; `flury2025` only |
 | `shock_abundance` | `solar` | 5 choices | Pre-shock abundance pattern |
 | `shock_component` | `combined` | 3 choices | `shock`, `precursor`, or `combined` |
 
@@ -246,6 +249,8 @@ Byler, Nell, Julianne J. Dalcanton, Charlie Conroy, and Benjamin D. Johnson. 201
 
 Feltre, A., S. Charlot, and J. Gutkin. 2016. "Nuclear activity versus star formation: emission-line diagnostics at ultraviolet and optical wavelengths." 456 (3): 3354--74. <https://doi.org/10.1093/mnras/stv2794>.
 
+Flury, Sophia R., Karla Z. Arellano-Córdova, Edward C. Moran, and Alaina Einsig. 2025. "New ionization models and the shocking nitrogen excess at $z > 5$." *Monthly Notices of the Royal Astronomical Society* 543 (4): 3367--81. <https://doi.org/10.1093/mnras/staf1615>. Grids repackaged from Zenodo record 24088993 (CC-BY-4.0).
+
 Flury, Sophia R. et al. 2024. "MAPPINGS V photoionization grids for stellar and AGN-ionized nebular emission."
 
 Gutkin, Julia, Stéphane Charlot, and Gustavo Bruzual. 2016. "Modelling the nebular emission from primeval to present-day star-forming galaxies." 462 (2): 1757--74. <https://doi.org/10.1093/mnras/stw1716>.
@@ -261,6 +266,8 @@ Li, Yongda, Joel Leja, Benjamin D. Johnson, and Sandro Tacchella. 2025. "Cue: A 
 Nicholls, David C., Ralph S. Sutherland, Michael A. Dopita, Lisa J. Kewley, and Brent A. Groves. 2017. "Abundance scaling in stars, nebulae and galaxies." 466: 4403--22. <https://doi.org/10.1093/mnras/stw3235>.
 
 Osterbrock, Donald E., and Gary J. Ferland. 2006. *Astrophysics of gaseous nebulae and active galactic nuclei*. 2nd ed. University Science Books.
+
+Storey, P. J., and D. G. Hummer. 1995. "Recombination line intensities for hydrogenic ions - IV. Total recombination coefficients and machine-readable tables for Z = 1 to 8." 272: 41--48. <https://doi.org/10.1093/mnras/272.1.41>.
 
 Sutherland, Ralph S., and Michael A. Dopita. 2017. "Effects of Preionization in Radiative Shocks. I. Self-consistent Models." 229 (2): 34. <https://doi.org/10.3847/1538-4365/aa6541>.
 

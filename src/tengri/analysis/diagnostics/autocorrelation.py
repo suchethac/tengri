@@ -166,8 +166,8 @@ def autocorrelation_time(
 
         τ = 1 + 2 Σ ρ(k)
 
-    with adaptive truncation at k > 5τ and skip-size doubling for
-    efficiency on long chains.
+    with adaptive truncation at k > 5τ and skip-size doubling on
+    long chains.
 
     Parameters
     ----------

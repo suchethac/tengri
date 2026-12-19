@@ -280,11 +280,8 @@ class NebularSEDComponent(TemplateThreading):
     #: makes the Cue forward dead for the photometry channel (XLA prunes it).
     #: Typed loosely to avoid an import cycle; it is a ``NebularGridTable``.
     grid_table: Any | None = None
-    #: ``True`` when the continuum must be computed rather than zeroed, which
-    #: forbids the grid's photometry shortcut: serving photometry from the grid
-    #: requires zeroing the continuum, and the dust energy balance needs it to
-    #: size the absorbed budget. Set from the assembled chain by
-    #: :meth:`SEDModel.enable_fast_nebular`: derived, never asserted.
+    #: ``True`` when a full SED consumer rules out the grid's band shortcut.
+    #: Set from the assembled chain by :meth:`SEDModel.enable_fast_nebular`.
     #:
     #: Named for what the component must *do*, not for the one key that drives
     #: it today: ``sed_shock`` has the same exposure and would share this gate.
@@ -303,6 +300,8 @@ class NebularSEDComponent(TemplateThreading):
     #: The model's observation, whose kinematic groups give each rendered line its width
     #: and offset (``line_kinematics_at``); ``None`` is a photometry-only model.
     observation: Any | None = field(default=None, repr=False, compare=False)
+    #: Keep the grid's bands and lines, but materialize the SED for dust heating.
+    exact_nebular_energy_balance: bool = False
 
     def __post_init__(self) -> None:
         """Resolve the backend class from the config string once; the component keeps it."""
@@ -317,9 +316,8 @@ class NebularSEDComponent(TemplateThreading):
         """Variant that computes the nebular continuum instead of zeroing it.
 
         The publication hook :func:`~tengri.forward.orchestrator.materialized_chain`
-        asks for. Serving photometry from the per-Q_H grid requires zeroing
-        ``sed_nebular``, so any caller that reads the forward state itself needs
-        this variant rather than the one the observables kernel runs (#1673).
+        asks for. Readers of the full forward state need the exact SED and
+        its projections rather than grid channels (#1673).
 
         Returns
         -------
@@ -334,7 +332,7 @@ class NebularSEDComponent(TemplateThreading):
         """
         if self.must_materialize_sed:
             return self
-        return replace(self, must_materialize_sed=True)
+        return replace(self, must_materialize_sed=True, exact_nebular_energy_balance=False)
 
     def citations(self) -> tuple[str, ...]:
         """Nebular-backend citations (Cue / Cloudy / baked-in) are
@@ -785,45 +783,20 @@ class NebularSEDComponent(TemplateThreading):
         _dig_frac = params.get("neb_dig_frac", DEFAULT_NEB_DIG_FRAC)
         _dig_delta_logU = params.get("neb_dig_delta_logU", DEFAULT_NEB_DIG_DELTA_LOGU)
 
-        # FAST path (#950): with a per-Q_H grid attached, the nebular photometry
-        # (this apply) and the emission lines (predict_line_fluxes) reconstruct
-        # from the grid, so the expensive Cue continuum + line-catalog forwards
-        # are not needed. Skipping them zeroes ``nebular_sed``, and the Cue NN
-        # forward is genuinely gone (not merely pruned), which is where the
-        # ~1.2 ms/eval saving comes from.
-        #
-        # That trade is only available when nothing downstream reads the
-        # continuum. It used to be taken unconditionally, on the stated grounds
-        # that the only live consumers were the exact spectrum / dust-continuum
-        # paths: but the dust energy balance reads ``sed_nebular`` to size the
-        # absorbed budget, so a model with dust emission re-emitted the stellar
-        # half alone: 11 % low in the far-IR, gradient up to 380 % wrong, in
-        # float64 and silently. ``must_materialize_sed`` is derived from the
-        # assembled chain, so a future consumer disables the shortcut by
-        # declaring the input, with nothing to keep in sync here: for
-        # consumers that go through the contract. A reader that takes the
-        # published key without declaring it stays invisible here (#1673).
-        #
-        # The rest-band channel is part of the condition, not an extra: a table
-        # that cannot serve BOTH publishes must not take the fast path at all.
-        # Grids built before #1665 therefore fall back to the exact path:
-        # slower, correct: instead of silently dropping the nebular
-        # contribution from every rest-frame band.
-        #
-        # ONE flag, read by every fast-path branch below (the zeroed continuum,
-        # the skipped line catalog, and the publish block): two checks of the
-        # same condition are free to drift apart, and #1665 and #1673 are each
-        # what that costs. The conditions compose: every one of them must hold.
+        # Both band frames must be served (#1665). Dust heating can use the SED
+        # without forcing the bands or the separate line catalog off the grid.
         use_grid = (
             self.grid_table is not None
             and self.grid_table.serves_bands
             and not self.must_materialize_sed
         )
 
-        # The photoionization calls share one keyword dict; the grid path makes none.
-        call = None if use_grid else self.backend.call_kwargs(state, params, common_kwargs)
+        need_sed = not use_grid or self.exact_nebular_energy_balance
+        call = self.backend.call_kwargs(state, params, common_kwargs) if need_sed else None
+        if use_grid and self.exact_nebular_energy_balance:
+            call["_fixed_line_cells"] = self.grid_table._heating_line_cells
         line_frac = None
-        if use_grid:
+        if not need_sed:
             nebular_sed = zeros
         elif self._backend_cls.line_fraction_policy and self.config.publish_line_fraction:
             # Continuum + rendered lines, the arithmetic of CueBackend.predict_nebular_sed
@@ -831,11 +804,12 @@ class NebularSEDComponent(TemplateThreading):
             # share can be published for the spectrum-only line removal.
             split_kwargs = dict(call)
             line_sigma_kms = split_kwargs.pop("line_sigma_kms", 0.0)
+            cells = split_kwargs.pop("_fixed_line_cells", None)
             cont_lsun, line_wav, line_lum = self.backend.predict_nebular_split(
                 **split_kwargs, template_data=template_data
             )
             lines_lsun = render_nebular_lines(
-                line_wav, line_lum, split_kwargs["ssp_wave"], line_sigma_kms
+                line_wav, line_lum, split_kwargs["ssp_wave"], line_sigma_kms, _fixed_cells=cells
             )
             total_lsun = cont_lsun + lines_lsun
             if jnp.ndim(total_lsun) > 1:
@@ -957,10 +931,6 @@ class NebularSEDComponent(TemplateThreading):
             self.backend.extra_derived(common_kwargs, params, state, clamped_share=grid_share)
         )
         grid = self.grid_table
-        # ``use_grid``, not a second re-derivation of it: when a downstream
-        # consumer forces the exact continuum above, photometry must come from
-        # the filter integration below, or the nebular light would be counted
-        # once in ``sed_nebular`` and again from the grid.
         if use_grid:
             # FAST path (#950): reconstruct the intrinsic nebular photometry from
             # the per-Q_H grid, ``L_nu = 10^{log_nion + interp(grid)}``, instead of the
@@ -968,9 +938,7 @@ class NebularSEDComponent(TemplateThreading):
             # identical: ``predict_via_precomp`` applies the young-limit dust
             # screen (at the filter level) and the cosmology dimming to this same
             # ``nebular_phot_lnu_precomp`` key, so only the intrinsic-L_nu source
-            # changes. ``nebular_sed`` (the Cue continuum) is now unread by the
-            # photometry channel, so XLA prunes the Cue forward from
-            # ``predict_photometry``. log10(Q_H) is the stellar-published ``log_nion``.
+            # changes. log10(Q_H) is the stellar-published ``log_nion``.
             from tengri.components.nebular.nebular_grid_per_age_read import (
                 CHANNELS,
                 grid_at,
@@ -1079,8 +1047,8 @@ class NebularSEDComponent(TemplateThreading):
                 neb_dig_delta_logU=_dig_delta_logU,
                 dig_active=self.config.dig_active,
             )
-            # Dust-screen channels: published only when the grid serves a dust screen.
-            if grid.serves_dust:
+            grid_serves_dust = grid.serves_dust
+            if grid_serves_dust or self.exact_nebular_energy_balance:
                 # Per-subband nebular photometry (observed and rest frames). A split
                 # table published the observed chunks above at the evaluation
                 # redshift; its ``log_phot_subband_per_qh`` channel is the reference
@@ -1123,7 +1091,7 @@ class NebularSEDComponent(TemplateThreading):
                         rest=True,
                     )
                 )
-                # Energy balance: linear per unit Q_H, mixed linearly
+            if grid_serves_dust:
                 derived_overrides["nebular_eb_absorbed_per_qh_grid_precomp"] = (
                     reconstruction_escape_factor(params)
                     * mix_dig_grid_reconstruction(
@@ -1223,12 +1191,15 @@ class NebularSEDComponent(TemplateThreading):
         # Cue/CloudyGrid nebular emission was silently dropped from
         # ``predict_spectrum`` under ``approx=SpectrumPrecomp()`` (lines
         # vanished). BakedIn nebular is carried by ``stellar_spec_lnu_precomp``.
+        # Build mode (Cue keep_age_axis): the spectrum family and the stellar total take the
+        # age sum, so they keep their (n_wave,) shape; only ``sed_nebular`` keeps the per-age axis.
+        neb_total = nebular_sed.sum(axis=0) if jnp.ndim(nebular_sed) > 1 else nebular_sed
         spec_eff = state.derived.get("spec_eff_waves")
         if spec_eff is not None:
             from tengri.observation.spectrum import lattice_cell_lnu
 
             derived_overrides["nebular_spec_lnu_precomp"] = lattice_cell_lnu(
-                spec_eff, state.wave, nebular_sed
+                spec_eff, state.wave, neb_total
             )
 
         # Issue #301: ``neb_fesc`` is the fraction of LyC photons that
@@ -1444,9 +1415,6 @@ class NebularSEDComponent(TemplateThreading):
             # bracket-cell conventions.
             derived_overrides["log_L_lyc"] = log_L_lyc
 
-        # Build mode (Cue keep_age_axis): the stellar total takes the age sum, so it keeps
-        # its (n_wave,) shape; only ``sed_nebular`` above keeps the per-age axis.
-        neb_total = nebular_sed.sum(axis=0) if jnp.ndim(nebular_sed) > 1 else nebular_sed
         return state.with_(
             sed_intrinsic=(sed_intrinsic + neb_total) if sed_intrinsic is not None else neb_total,
             derived=state.derived.with_(**derived_overrides),
@@ -1748,7 +1716,7 @@ _LINES_PROPERTIES = {
         doc=(
             "CIV 1549 line luminosity, NaN with a warning on cue's legacy "
             "128-line subset (full_catalog=false), where no catalog line "
-            "falls within tolerance of this wavelength (#2239)"
+            "falls within tolerance of this wavelength"
         ),
         fn=_civ_1549_fn,
     ),

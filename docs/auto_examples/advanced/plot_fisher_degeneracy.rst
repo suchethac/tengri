@@ -21,10 +21,13 @@
 Age-Dust-Metallicity Degeneracy: Fisher Analysis
 =================================================
 
-The Cramér-Rao bound from the Fisher Information Matrix shows that SDSS
-5-band photometry alone cannot separately constrain age, dust, and
-metallicity. Adding NIR or MIR bands breaks the degeneracy by factors of
-2–5×, quantifying the information gain from multiwavelength coverage.
+The Cramér-Rao bound from the Fisher Information Matrix shows what SDSS
+5-band photometry alone can and cannot constrain in metallicity and dust.
+With 5% photometric errors, adding the 2MASS NIR bands tightens the bound on
+log(Z/Z⊙) and on τ_diff by about 7–8×. It does not tighten the bound on τ_bc,
+which stays at about 0.7 (in units of τ_bc) in all three filter sets. Adding the
+WISE MIR bands changes little further. This quantifies the information gain
+from multiwavelength coverage, and where it stops.
 
 Fisher Information Matrix is computed directly via JAX differentiation on the
 public prediction surface: F = J^T C^{-1} J, where J is the Jacobian of model
@@ -33,7 +36,7 @@ predictions w.r.t. parameters and C^{-1} is the inverse noise covariance.
 Reference: Fisher Information Matrix in parameter estimation; see
 Conroy 2013 (ARA&A, 51, 393) for SED fitting context.
 
-.. GENERATED FROM PYTHON SOURCE LINES 17-188
+.. GENERATED FROM PYTHON SOURCE LINES 20-169
 
 
 
@@ -43,8 +46,22 @@ Conroy 2013 (ARA&A, 51, 393) for SED fitting context.
    :class: sphx-glr-single-img
 
 
+.. rst-class:: sphx-glr-script-out
+
+ .. code-block:: none
+
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
+    [SDSS (5)] 1-sigma bounds: {'met_logzsol': np.float64(1.557), 'dust_tau_bc': np.float64(0.681), 'dust_tau_diff': np.float64(0.601)}
+    [+ NIR (8)] 1-sigma bounds: {'met_logzsol': np.float64(0.213), 'dust_tau_bc': np.float64(0.649), 'dust_tau_diff': np.float64(0.072)}
+    [+ MIR (10)] 1-sigma bounds: {'met_logzsol': np.float64(0.166), 'dust_tau_bc': np.float64(0.643), 'dust_tau_diff': np.float64(0.057)}
 
 
+
+
+
+
+|
 
 .. code-block:: Python
 
@@ -68,12 +85,6 @@ Conroy 2013 (ARA&A, 51, 393) for SED fitting context.
 
     ssp = tengri.load_ssp()
 
-    # No cache_dir: tengri resolves each curve across its own data directories, so
-    # an example works from any working directory. This used to guess with a
-    # four-deep relative walk ending in a bare "data/filters" -- the literal #1486
-    # removed from the library for creating a stray cache beside whatever directory
-    # the caller started in. Its first candidate also selected the ten-curve copy
-    # that #1857 deleted, in preference to the 249 in data/filters/.
     FILTER_SETS = {
         "SDSS (5)": ["sdss_u", "sdss_g", "sdss_r", "sdss_i", "sdss_z"],
         "+ NIR (8)": [
@@ -120,7 +131,6 @@ Conroy 2013 (ARA&A, 51, 393) for SED fitting context.
     }
 
     sigmas = {}
-    first_failure: Exception | None = None
     for fname, filters in FILTER_SETS.items():
         try:
             obs = tengri.Observation(photometry=tengri.Photometry.from_names(filters))
@@ -179,31 +189,16 @@ Conroy 2013 (ARA&A, 51, 393) for SED fitting context.
             # Fisher = J^T C^{-1} J
             fim = jnp.dot(jac.T, jac * c_inv_diag[:, jnp.newaxis])  # (n_params, n_params)
 
-            # Cramér-Rao bound: sqrt(diag(F^{-1}))
-            try:
-                fim_inv = jnp.linalg.inv(fim)
-                errs = np.array(np.sqrt(np.maximum(np.diag(fim_inv), 0)))
-            except np.linalg.LinAlgError:
-                # Singular matrix; use pseudoinverse as fallback.
-                fim_inv = jnp.linalg.pinv(fim)
-                errs = np.array(np.sqrt(np.maximum(np.diag(fim_inv), 0)))
-
-            errs = np.where(np.isfinite(errs) & (errs > 0), errs, 5.0)
-            sigmas[fname] = np.minimum(errs, 5.0)
+            # Cramér-Rao bound: sqrt(diag(F^{-1})). A singular or non-positive
+            # Fisher matrix is an error here, not a bound to be replaced.
+            fim_inv = jnp.linalg.inv(fim)
+            errs = np.sqrt(np.diag(np.asarray(fim_inv)))
+            if not np.all(np.isfinite(errs)) or np.any(errs <= 0):
+                raise RuntimeError(f"[{fname}] Fisher matrix is not invertible: sigmas={errs}")
+            sigmas[fname] = errs
+            print(f"[{fname}] 1-sigma bounds: {dict(zip(fisher_params, np.round(errs, 3)))}")
         except Exception as e:
-            if first_failure is None:
-                first_failure = e
-            print(f"[{fname}] skipped: {e}")
-
-    # This guard was already here and is the pattern the other examples now follow.
-    # It only gains the cause: "check filter availability" was a guess at why, and
-    # when the reason was something else (a dust-law KeyError, say) it sent the
-    # reader looking in the wrong place.
-    if not sigmas:
-        raise RuntimeError(
-            f"Fisher computation failed for every filter set. First failure: "
-            f"{type(first_failure).__name__}: {first_failure}"
-        ) from first_failure
+            raise RuntimeError(f"[{fname}] Fisher computation failed") from e
 
     x = np.arange(len(fisher_params))
     width = 0.22
@@ -215,7 +210,7 @@ Conroy 2013 (ARA&A, 51, 393) for SED fitting context.
     ax.set_ylim(1e-3, 1e1)
     ax.set_xticks(x)
     ax.set_xticklabels(PARAM_LABELS, fontsize=10)
-    ax.set_ylabel(r"Cramér-Rao $1\sigma$ bound (log scale)")
+    ax.set_ylabel(r"Cramér-Rao $1\sigma$ bound")
     ax.legend(fontsize=10, frameon=False)
     fig.tight_layout()
     plt.savefig("plot_fisher_degeneracy.png", dpi=150, bbox_inches="tight")
@@ -223,7 +218,7 @@ Conroy 2013 (ARA&A, 51, 393) for SED fitting context.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 26.984 seconds)
+   **Total running time of the script:** (0 minutes 4.299 seconds)
 
 
 .. _sphx_glr_download_auto_examples_advanced_plot_fisher_degeneracy.py:

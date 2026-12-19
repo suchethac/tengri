@@ -23,9 +23,9 @@
 # are already in them. Photometry arrives as counts in ADU with a per-band AB
 # zeropoint.
 #
-# This page covers registration, prediction, and fitting. The 23 bands ship as `7dt_*`; the first
-# half registers them from files anyway, which is the path for any instrument
-# that tengri does not carry.
+# This page covers registration, prediction and fitting. The first sections register a demonstration
+# curve by three routes, which is the path for any instrument tengri does not carry. The 23 shipped
+# `7dt_*` bands are used from the band-set section on.
 
 # %%
 from _setup import effective_wavelengths_um, quiet
@@ -133,9 +133,9 @@ print(f"by stem: {load_filter('m400_dir').wave.max():.0f} AA")
 # converts on registration.
 #
 # When `wave_unit` is omitted, a range check warns when a curve lies entirely between 100 Å and
-# 1340 Å (which the interstellar medium opacity leaves empty of bandpasses). The check does not
-# interpret microns: an optical curve in microns lands at 0.5–0.7 Å, where real X-ray
-# bands are, and it stays silent past 1340 nm.
+# 1340 Å, a span the interstellar medium blocks, so no real bandpass sits there. The check cannot
+# recognize microns: an optical curve given in microns is read as values below 1 Å, and the check
+# does not fire for those beyond 1340 nm. Pass `wave_unit` whenever the units are known.
 
 # %%
 with warnings.catch_warnings(record=True) as caught:
@@ -164,19 +164,38 @@ BANDS_BROAD = ["7dt_g", "7dt_r", "7dt_i"]
 FILTERS = BANDS_MEDIUM + BANDS_BROAD
 
 fig, ax = plt.subplots(figsize=(9.0, 3.2))
-for name in BANDS_MEDIUM:
+for i, name in enumerate(BANDS_MEDIUM):
     curve = load_filter(name)
-    ax.plot(np.asarray(curve.wave) / 1e4, np.asarray(curve.trans), lw=1.0, color=C_MODEL)
+    ax.plot(
+        np.asarray(curve.wave) / 1e4,
+        np.asarray(curve.trans),
+        lw=1.0,
+        color=C_MODEL,
+        label="medium bands (25 nm grid)" if i == 0 else None,
+    )
 for name, ls in zip(BANDS_BROAD, ["-", "--", ":"], strict=True):
     curve = load_filter(name)
-    ax.plot(np.asarray(curve.wave) / 1e4, np.asarray(curve.trans), lw=1.4, ls=ls, color=C_DATA)
+    ax.plot(
+        np.asarray(curve.wave) / 1e4,
+        np.asarray(curve.trans),
+        lw=1.4,
+        ls=ls,
+        color=C_DATA,
+        label=f"{name.removeprefix('7dt_')} band",
+    )
 ax.set(xlabel=r"$\lambda_{\rm obs}$ [$\mu$m]", ylabel="transmission", xlim=(0.32, 0.98))
+ax.legend(frameon=False, fontsize=9, loc="upper right")
 fig.tight_layout()
 
+peaks = {name: float(np.max(load_filter(name).trans)) for name in (BANDS_MEDIUM[0], BANDS_MEDIUM[-1])}
+print(f"peak transmission: {peaks[BANDS_MEDIUM[0]]:.2f} at {BANDS_MEDIUM[0]}, "
+      f"{peaks[BANDS_MEDIUM[-1]]:.2f} at {BANDS_MEDIUM[-1]}")
+
 # %% [markdown]
-# Peak transmission runs 0.34 at `m400` to 0.66 near 500 nm to 0.07 at `m875`.
-# This envelope is the quantum efficiency, which cancels in AB photometry (where only the shape of
-# $T$ enters). It would matter for absolute count rates.
+# The peak transmission falls steadily from the blue end of the set to the red end (printed above).
+# The overall level of each curve follows the total system response, quantum efficiency and optics
+# included. The shape of $T$ sets the AB magnitude of a source; the level matters for absolute count
+# rates, and the zeropoint is the calibration that carries it into magnitudes.
 
 # %% [markdown]
 # ## Prediction
@@ -290,4 +309,4 @@ for pname in sed_model.spec.free_params:
     print(f"{pname:<20}{true_val:>12.3f}{p16:>12.3f}{p50:>12.3f}{p84:>12.3f}")
 
 # %% [markdown]
-# The stellar mass returns to within 0.07 dex; the shape of the star-formation history, the metallicity and the dust optical depth stay broad. Twenty-three optical bands with no ultraviolet or infrared coverage cannot separate them. For many sources, fit them as a `Catalog` (notebook 11).
+# The stellar mass is recovered: its true value lies inside the 16 to 84 percent interval. The shape of the star-formation history, the metallicity and the dust optical depth stay broad. Twenty-three optical bands with no ultraviolet or infrared coverage cannot separate them. For many sources, fit them as a `Catalog` (notebook 11).

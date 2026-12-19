@@ -586,22 +586,26 @@ class TestRadioDPLExact:
         """L_nu at 5 GHz must equal L_B * 10^R (radio-loudness definition)."""
         from tengri.components.radio import radio_agn_dpl
 
-        # 5 GHz → λ = c/ν = 3e10/5e9 = 6 cm = 6e8 A
-        wave = jnp.array([6e8])
+        # 5 GHz exactly: λ = c/ν = 2.99792458e18 A/s / 5e9 Hz = 5.996e8 A (6e8 A is off the
+        # node by 7e-4, which the spectral slope turns into a 2e-4 flux error).
+        wave = jnp.array([2.99792458e18 / 5e9])
         R = 1.5
         L_agn_bol = 1e44
 
         l_nu = radio_agn_dpl(wave, L_agn_bol=L_agn_bol, radio_loudness=R)
 
-        # Expected: L_B = L_bol / (BC_B * nu_B), L_5GHz = L_B * 10^R
-        _NU_B = 6.818e14
-        _BC_B = 5.15
-        L_B = L_agn_bol * LSUN / (_BC_B * _NU_B) / LSUN
-        L_5GHz_expected = L_B * 10.0**R
+        # Expected: L_B = L_bol / (BC_B * nu_B), L_5GHz = L_B * 10^R, with the B-band
+        # correction of Hopkins, Richards & Hernquist 2007 (ApJ 654, 731), Eq. 2 and
+        # Table 1: BC_B = 6.25 x^-0.37 + 9.00 x^-0.012, x = L_bol / (1e10 x 3.9e33 erg/s)
+        # (their L_sun), and nu_B = c / 4400 A.
+        x = L_agn_bol / (1e10 * 3.9e33)
+        bc_b = 6.25 * x**-0.37 + 9.00 * x**-0.012
+        nu_b = 2.99792458e18 / 4400.0
+        L_5GHz_expected = L_agn_bol / (bc_b * nu_b) * 10.0**R
 
         np.testing.assert_allclose(
             float(l_nu[0]),
             L_5GHz_expected,
-            rtol=0.05,
+            rtol=1e-9,
             err_msg=f"L(5GHz) = {float(l_nu[0]):.3e}, expected {L_5GHz_expected:.3e}",
         )

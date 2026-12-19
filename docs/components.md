@@ -1,6 +1,6 @@
 # Component reference
 
-Every model registered in tengri, as the package itself reports it. The tables below are generated from the live registries at build time, so they cannot drift from what `SEDModel.build` will accept.
+Every model registered in tengri, as the package itself reports it. The tables below list the models that `SEDModel.build` accepts.
 
 Read the **status** column before choosing a model:
 
@@ -13,7 +13,7 @@ Read the **status** column before choosing a model:
 
 The **use** column is the exact call. Copy it.
 
-Anything here can also be reached from Python. `tengri.list_all()` returns every registry at once, and `tengri.describe("calzetti")` explains one entry including its parameters. {doc}`spine/03_discovering_the_menu` walks through that interactively, with this page providing the same information for reading rather than running.
+Anything here can also be reached from Python. `tengri.list_all()` returns every registry at once, and `tengri.describe("calzetti")` explains one entry including its parameters. The AGN menu is `tengri.list_agn_models()` for the monolithic models and `tengri.list_agn_blocks(category="torus")` for the composable blocks (`tengri.list_radio_blocks(category="sf")` for radio); {doc}`spine/03_discovering_the_menu` walks through that interactively, with this page providing the same information for reading rather than running.
 
 ```{eval-rst}
 .. include:: _generated/component_tables.rst

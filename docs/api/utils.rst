@@ -38,9 +38,9 @@ white noise plus a Gaussian-process kernel, for use with a
 Bundled data and caches
 -----------------------
 
-tengri persists compiled JAX kernels and precomputed photometry tables
-between sessions, and resolves bundled data files by walking parent
-directories for a ``data/`` folder.
+Bundled data files are found by walking up parent directories for a ``data/``
+folder. ``clear_cache`` empties the compiled kernels and precomputed tables that
+tengri keeps between sessions.
 
 .. autofunction:: tengri.data_path
 
@@ -56,8 +56,6 @@ Parameter introspection
 
 Read-only walker over every declared free parameter — per-component
 ``_params.py`` modules plus the shared ``parameters/_shared.py`` declarations.
-See ``docs/adr/0008-parameter-registry-introspection.md`` for the
-design rationale.
 
 list_parameters
 ~~~~~~~~~~~~~~~

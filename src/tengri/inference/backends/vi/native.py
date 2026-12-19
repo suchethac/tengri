@@ -18,7 +18,7 @@ from tengri.inference._censoring import (
     detected_chi2_dof,
     refuse_unsupported_censoring,
 )
-from tengri.inference._sample_utils import _mean_params
+from tengri.inference._sample_utils import _mean_params, check_posterior_method
 from tengri.inference.likelihoods.gaussian import (
     inv_noise_std,
     standardized_residual,
@@ -470,6 +470,10 @@ def run_native_vi(
         Samples per iteration (doubled by mirror_samples).
     n_posterior_samples : int
         Posterior samples drawn after convergence.
+    posterior_method : str
+        ``"jit"`` (default) and ``"nonlinear"`` draw with the JIT sampler, nonlinear
+        for the geoVI ``sample_mode`` values and linear otherwise. ``"blackjax"``
+        draws independent NUTS samples.
     kl_rtol : float
         Relative KL tolerance for early stopping. Set to 0 to
         disable and run all ``n_iterations``.
@@ -485,12 +489,18 @@ def run_native_vi(
         Set explicitly to override.
     verbose : bool
         Print progress.
+
+    Raises
+    ------
+    ParameterError
+        If ``posterior_method`` is not one of the values above.
     """
     import warnings
 
     from tengri.inference.context import InferenceContext
     from tengri.inference.posterior import Posterior
 
+    check_posterior_method(posterior_method, "run_native_vi")
     context = InferenceContext.from_target(context)
     # Native VI carries the JIT sampler cache + native_vi engine on
     # the Fitter (long-lived across ``run()`` calls). Reach through

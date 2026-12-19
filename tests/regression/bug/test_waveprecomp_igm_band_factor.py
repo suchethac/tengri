@@ -30,6 +30,7 @@ import pytest
 
 from tengri import DEFAULT, Fixed, Observation, SEDModel, WavePrecomp
 from tengri.observation.photometry_config import Photometry
+from tengri.profiling import compiled_flops
 
 FILTERS = ["sdss_u", "sdss_g", "sdss_r", "sdss_i", "sdss_z"]
 
@@ -96,10 +97,7 @@ def _params(model):
 
 
 def _compiled_flops(model, params):
-    cost = jax.jit(model.predict_photometry).lower(params).compile().cost_analysis()
-    if isinstance(cost, list):
-        cost = cost[0]
-    return cost["flops"]
+    return compiled_flops(model.predict_photometry, params)
 
 
 @pytest.mark.regression_bug
@@ -204,18 +202,19 @@ def test_spectrum_lut_does_not_evaluate_the_igm_on_the_full_grid():
     """
 
     def flops(m):
-        c = jax.jit(m.predict_spectrum).lower(_params(m)).compile().cost_analysis()
-        return (c[0] if isinstance(c, list) else c)["flops"]
+        return compiled_flops(m.predict_spectrum, _params(m))
 
     on_model, off_model = _spectrum_pair()
     on, off = flops(on_model), flops(off_model)
-    # Applying the factor costs one multiply per pixel and nothing more; the
-    # regressed path cost 6.65M FLOPs extra (a 5994-point Inoue+2014 evaluation).
-    n_pix = 2000
-    assert on - off < 10 * n_pix, (
+    # The factor is applied on the spectrum lattice (#3670): a few ops per cell and nothing
+    # more (owner, 2026-12-16). The regressed path cost 6.65M FLOPs extra (a 5994-point
+    # Inoue+2014 evaluation).
+    wave_obs = np.asarray(on_model.observation.spectroscopy.wave_obs)
+    n_cells = on_model._lattice_window_static(wave_obs)[1]
+    assert on - off < 10 * n_cells, (
         f"spectrum LUT with IGM compiles {on - off:,.0f} FLOPs more than without it "
-        f"(budget {10 * n_pix:,} = a few ops per pixel) — the full-grid transmission "
-        "is still being evaluated at runtime."
+        f"(budget {10 * n_cells:,} = a few ops per lattice cell) — the full-grid "
+        "transmission is still being evaluated at runtime."
     )
 
 

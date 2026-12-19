@@ -583,8 +583,8 @@ class DustSEDComponent(TemplateThreading):
     #: re-emission at the filter effective wavelength rather than integrating the
     #: dense template through each bandpass: much cheaper, slightly approximate.
     fast_emission: bool = False
-    #: Structural flag: when True, this component reads the nebular continuum from
-    #: the per-Q_H grid channels instead of declaring sed_nebular as an input.
+    #: Whether the per-Q_H grid supplies the nebular bands and, unless heating is exact,
+    #: the absorbed energy.
     nebular_from_grid: bool = False
     #: Optical-depth nodes ``(tau_a, tau_b)`` of the grid's energy-balance channel,
     #: as tuples of floats; set with ``nebular_from_grid``.
@@ -594,6 +594,7 @@ class DustSEDComponent(TemplateThreading):
     #: ionizing-luminosity mixture of the young and old screens, so the table bakes the
     #: two pure screens and the runtime mixes them.
     nebular_weight_channels: tuple = ((1.0, 0.0), (0.0, 1.0))
+    exact_nebular_energy_balance: bool = False
 
     def materialized(self) -> DustSEDComponent:
         """Return a copy with nebular_from_grid reset to False for full-state exact path.
@@ -604,7 +605,12 @@ class DustSEDComponent(TemplateThreading):
         the exact path even when the fast path has set this flag.
         """
         return (
-            replace(self, nebular_from_grid=False, nebular_eb_tau_grids=None)
+            replace(
+                self,
+                nebular_from_grid=False,
+                nebular_eb_tau_grids=None,
+                exact_nebular_energy_balance=False,
+            )
             if self.nebular_from_grid
             else self
         )
@@ -740,6 +746,11 @@ class DustSEDComponent(TemplateThreading):
                 "invisible to topological_sort and can silently return None, defeating the fix.",
             ),
         ]
+        sed_nebular = DerivedKey(
+            "sed_nebular",
+            "erg/s/Hz",
+            "Nebular continuum to attenuate (Cue/CloudyGrid); zeros for BakedIn",
+        )
         if self.nebular_from_grid:
             keys = [
                 DerivedKey(
@@ -763,7 +774,9 @@ class DustSEDComponent(TemplateThreading):
                     "Angstrom",
                     "Rest-frame twin of the chunk wavelengths",
                 ),
-                DerivedKey(
+                sed_nebular
+                if self.exact_nebular_energy_balance
+                else DerivedKey(
                     "nebular_eb_absorbed_per_qh_grid_precomp",
                     "erg/s per (photon/s)",
                     "Absorbed nebular luminosity per unit Q_H on the energy-balance tau "
@@ -772,14 +785,7 @@ class DustSEDComponent(TemplateThreading):
                 *keys,
             ]
         else:
-            keys = [
-                DerivedKey(
-                    "sed_nebular",
-                    "erg/s/Hz",
-                    "Nebular continuum to attenuate (Cue/CloudyGrid); zeros for BakedIn",
-                ),
-                *keys,
-            ]
+            keys = [sed_nebular, *keys]
         # AGN SED: declare as optional input only when screened, so AGN runs
         # before dust when a screen is active. When agn_screen == "none" this
         # is omitted, and AGN runs after dust (pre-PR-D2 behavior).
@@ -1031,8 +1037,14 @@ class DustSEDComponent(TemplateThreading):
         neb_bc_params: Mapping[str, jnp.ndarray],
         diff_law_kw: Mapping[str, jnp.ndarray],
         neb_weights: jnp.ndarray,
+        source: str = "nebular",
     ) -> jnp.ndarray:
         r"""``self.config.nebular_screen`` transmission at discrete line wavelengths.
+
+        ``source="shock"`` gives the ``self.config.shock_screen`` transmission
+        instead, evaluated exactly as the shock SED's (no ionizing-luminosity
+        weights, no own nebular depth), so shock lines and ``sed_shock`` sit behind
+        the same screen (#3924).
 
         Pure evaluation from already-resolved law-kwarg dicts: no second
         ``resolve_bc_diff_law_params`` call. :meth:`apply` (§2c) and
@@ -1090,15 +1102,68 @@ class DustSEDComponent(TemplateThreading):
             self.config.lyman_cutoff_aa,
         )
         tau_bc, tau_diff = self._screen_depths(params)
+        f_obsc = jnp.asarray(params.get("dust_f_obscuration", DEFAULT_DUST_F_OBSCURATION))
+        if source == "shock":
+            return _screen_transmission(
+                self.config.shock_screen,
+                k_bc=k_bc,
+                k_diff=k_diff,
+                tau_bc=tau_bc,
+                tau_diff=tau_diff,
+                f_obsc=f_obsc,
+            )
         return _screen_transmission(
             self.config.nebular_screen,
             k_bc=k_bc,
             k_diff=k_diff,
             tau_bc=tau_bc,
             tau_diff=tau_diff,
-            f_obsc=jnp.asarray(params.get("dust_f_obscuration", DEFAULT_DUST_F_OBSCURATION)),
+            f_obsc=f_obsc,
             neb_weights=neb_weights,
             tau_neb=_own_tau_neb(self.config.nebular_screen, params),
+        )
+
+    @staticmethod
+    def _add_shock_lines_through_shock_screen(
+        derived, log_attenuated, nebular_transmission, shock_transmission
+    ):
+        """Redden the shock part of the line catalog through ``shock_screen`` (#3924).
+
+        ``ShockNebular`` adds its lines into ``log_line_lums`` and publishes the two
+        parts (``log_line_lums_nebular``, ``log_shock_line_lums``). The nebular
+        screen alone is right only for the photoionized part; this recombines
+        ``nebular * T_neb + shock * T_shock``. Without a published shock part it
+        returns ``log_attenuated`` unchanged.
+
+        Parameters
+        ----------
+        derived : DerivedState
+            The state's derived keys.
+        log_attenuated : ndarray, shape (n_lines,)
+            ``log_line_lums`` reddened by the nebular screen [dex, erg/s].
+        nebular_transmission : ndarray, shape (n_lines,)
+            The nebular-screen transmission at the line wavelengths.
+        shock_transmission : callable
+            Returns the shock-screen transmission at the line wavelengths.
+
+        Returns
+        -------
+        ndarray, shape (n_lines,)
+            Attenuated line luminosities [dex, erg/s].
+        """
+        log_shock = derived.get("log_shock_line_lums")
+        log_neb = derived.get("log_line_lums_nebular")
+        if log_shock is None or log_neb is None:
+            return log_attenuated
+        log_shock = jnp.asarray(log_shock)
+        has_shock = jnp.isfinite(log_shock)
+        neb_part = jnp.asarray(log_neb) + log10_magnitude(nebular_transmission)
+        shock_part = jnp.where(has_shock, log_shock, 0.0) + log10_magnitude(shock_transmission())
+        ln10 = jnp.log(10.0)
+        return jnp.where(
+            has_shock,
+            jnp.logaddexp(neb_part * ln10, shock_part * ln10) / ln10,
+            log_attenuated,
         )
 
     def nebular_screen_transmission(
@@ -1651,6 +1716,20 @@ class DustSEDComponent(TemplateThreading):
             log_line_lums_attenuated = jnp.asarray(_log_line_lums) + log10_magnitude(
                 line_transmission
             )
+            log_line_lums_attenuated = self._add_shock_lines_through_shock_screen(
+                state.derived,
+                log_line_lums_attenuated,
+                line_transmission,
+                lambda: self._line_transmission(
+                    params,
+                    line_wave,
+                    neb_law,
+                    neb_bc_params,
+                    diff_law_kw,
+                    neb_weights,
+                    source="shock",
+                ),
+            )
 
         # ── 2d. Shock SED attenuation (#851, #1434) ────────────────────────
         # Computed here, BEFORE the energy-balance integral (§3), so the
@@ -1810,7 +1889,7 @@ class DustSEDComponent(TemplateThreading):
             # multiple log10_add terms) so no intermediate sign has to be
             # invented for a partial sum: bolometric_absorbed_log10 already
             # returns the sign of ITS integral, exactly like the stellar term does.
-            if self.nebular_from_grid:
+            if self.nebular_from_grid and not self.exact_nebular_energy_balance:
                 # The nebular half comes from the per-Q_H grid: absorbed power
                 # per unit Q_H on the stellar LUT's (tau_bc, tau_diff) grid,
                 # contracted with the same two-node brackets, then scaled by
@@ -1857,7 +1936,7 @@ class DustSEDComponent(TemplateThreading):
                 wave=wave,
                 lyman_cutoff_aa=_eb_cutoff,
             )
-            if self.nebular_from_grid:
+            if self.nebular_from_grid and not self.exact_nebular_energy_balance:
                 # ``sed_nebular`` is all zeros here; its absorbed share comes from the grid.
                 from tengri.utils.scale import log10_add
 
@@ -2146,8 +2225,7 @@ class DustSEDComponent(TemplateThreading):
             # whose emission is already inside the stellar LUT.
             _neb_phot = state.derived.get("nebular_phot_lnu_precomp")
             if self.nebular_from_grid:
-                # The nebular continuum is not materialized: the per-Q_H grid
-                # supplies the intrinsic band integral of each sub-band chunk and
+                # The per-Q_H grid supplies the intrinsic band integral of each sub-band chunk and
                 # the chunk's flux-weighted rest wavelength, and the screen is
                 # applied at those nodes, ``sum_k Phi_k T(lambda_k)``, the same
                 # K-point form the stellar continuum uses (#1122).

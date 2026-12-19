@@ -25,7 +25,7 @@ the metadata is not:
 - **Paper III**: Cooray (2026), application to deep JWST surveys.
   Registry key `tengri_paper3`, BibTeX key `Cooray_2026b`.
 
-DOIs, volumes, and ADS bibcodes are backfilled on acceptance. See
+ See
 [CITATION.bib](https://github.com/suchethac/tengri/blob/main/CITATION.bib)
 for the entries as shipped, or call `tengri.paper_citation()`.
 
@@ -124,7 +124,7 @@ the forward model, and listed oldest first within each group.
 - PARSEC: stellar evolution isochrones. Bressan et al. (2012),
   [arXiv:1208.4498](https://arxiv.org/abs/1208.4498).
 - [python-fsps](https://github.com/dfm/python-fsps): the Python interface
-  used to generate the SSP grids. Foreman-Mackey et al. (2014),
+  generating the SSP grids. Foreman-Mackey et al. (2014),
   [doi:10.5281/zenodo.12157](https://doi.org/10.5281/zenodo.12157).
 - Circumstellar AGB dust-shell SEDs in FSPS (`add_agb_dust_model`).
   Villaume et al. (2015),
@@ -170,6 +170,9 @@ the forward model, and listed oldest first within each group.
   [doi:10.3847/1538-4357/aa5ffe](https://doi.org/10.3847/1538-4357/aa5ffe).
 - Non-parametric SFH priors: Dirichlet, continuity, and bursty continuity.
   Leja et al. (2019), [arXiv:1811.03637](https://arxiv.org/abs/1811.03637).
+- Redshift-dependent nonparametric SFH bin edges (the Prospector-beta scheme,
+  `make_agebins_from_zred`). Wang et al. (2024),
+  [doi:10.3847/1538-4365/ad0846](https://doi.org/10.3847/1538-4365/ad0846).
 - Stochastic SFH power-spectral-density model for main-sequence scatter.
   Caplar & Tacchella (2019),
   [arXiv:1901.07556](https://arxiv.org/abs/1901.07556).
@@ -186,6 +189,9 @@ the forward model, and listed oldest first within each group.
 
 - MAPPINGS III: radiative shock and nebular models. Allen et al. (2008),
   [arXiv:0805.0204](https://arxiv.org/abs/0805.0204).
+- MAPPINGS V radiative shock and precursor grids with a gas-metallicity axis
+  (`shock={'type': 'flury2025'}`). Flury et al. (2025),
+  [arXiv:2412.06763](https://arxiv.org/abs/2412.06763).
 - [CLOUDY](https://gitlab.nublado.org/cloudy/cloudy): the photoionization
   code behind the nebular grids. Ferland et al. (2017),
   [arXiv:1705.10877](https://arxiv.org/abs/1705.10877).
@@ -204,6 +210,27 @@ the forward model, and listed oldest first within each group.
   [doi:10.33232/001c.145766](https://doi.org/10.33232/001c.145766); and the
   software paper, Roper et al. (2026),
   [doi:10.21105/joss.09436](https://doi.org/10.21105/joss.09436).
+
+### Molecular hydrogen
+
+- H2-H2 collision rates. Wan et al. (2018),
+  [doi:10.3847/1538-4357/aaccf8](https://doi.org/10.3847/1538-4357/aaccf8); or
+  Flower & Roueff (1998),
+  [doi:10.1088/0953-4075/31/13/012](https://doi.org/10.1088/0953-4075/31/13/012), and
+  Flower & Roueff (1999),
+  [doi:10.1088/0953-4075/32/14/310](https://doi.org/10.1088/0953-4075/32/14/310).
+- H2-He collision rates. Flower et al. (1998),
+  [doi:10.1088/0953-4075/31/5/017](https://doi.org/10.1088/0953-4075/31/5/017).
+- H2-H collision rates. Lique (2015),
+  [doi:10.1093/mnras/stv1683](https://doi.org/10.1093/mnras/stv1683).
+- H2 level energies. Dabrowski (1984),
+  [doi:10.1139/p84-210](https://doi.org/10.1139/p84-210).
+- H2 Einstein A values. Wolniewicz et al. (1998),
+  [doi:10.1086/313091](https://doi.org/10.1086/313091).
+- H2 rotational line model. Togi & Smith (2016),
+  [doi:10.3847/0004-637x/830/1/18](https://doi.org/10.3847/0004-637x/830/1/18).
+- H2 rotational line observations. Neufeld et al. (2009),
+  [doi:10.1088/0004-637x/706/1/170](https://doi.org/10.1088/0004-637x/706/1/170).
 
 ### Dust attenuation
 
@@ -225,6 +252,8 @@ the forward model, and listed oldest first within each group.
   [doi:10.1086/316293](https://doi.org/10.1086/316293).
 - SMC, LMC, and MW extinction curves. Gordon et al. (2003),
   [arXiv:astro-ph/0305257](https://arxiv.org/abs/astro-ph/0305257).
+- Milky Way extinction curve from the far ultraviolet to the mid-infrared, tengri's `gordon23` law (R(V) = 3.1). Gordon et al. (2023),
+  [doi:10.3847/1538-4357/accb59](https://doi.org/10.3847/1538-4357/accb59).
 - Four-coefficient analytical extinction curve, tengri's `li08` law. Li et
   al. (2008), [arXiv:0808.4115](https://arxiv.org/abs/0808.4115).
 - Modified Calzetti with variable UV slope and bump, the CIGALE form. Noll
@@ -358,6 +387,9 @@ the forward model, and listed oldest first within each group.
   (2013), [arXiv:1306.1405](https://arxiv.org/abs/1306.1405).
 - X-ray AGN corona, the X-CIGALE alpha-ox relation. Yang et al. (2020),
   [doi:10.1093/mnras/stz3001](https://doi.org/10.1093/mnras/stz3001).
+- X-ray AGN bolometric correction (5.15 at 3000 A, applied at 2500 A as an approximation)
+  from the Richards et al. (2006) composite SED. Shen et al. (2008),
+  [arXiv:0709.3098](https://arxiv.org/abs/0709.3098).
 
 ### IGM and the Galactic foreground
 
@@ -394,6 +426,8 @@ the forward model, and listed oldest first within each group.
 - D4000 and Lick indices, and the BPT star-forming/AGN selection. Kauffmann
   et al. (2003),
   [arXiv:astro-ph/0205070](https://arxiv.org/abs/astro-ph/0205070).
+- Line luminosity in K km/s pc^2, used to read CO measurements. Solomon & Vanden Bout (2005),
+  [doi:10.1146/annurev.astro.43.051804.102221](https://doi.org/10.1146/annurev.astro.43.051804.102221).
 
 ### Comparison and reproduction
 

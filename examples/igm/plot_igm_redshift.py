@@ -9,7 +9,8 @@ at higher z, enabling photometric redshift estimation via the dropout
 technique. We vary redshift z ∈ {0.5, 1, 2, 3, 4, 6, 8} across the Inoue
 et al. (2014) transmission model to show how IGM opacity increases with z.
 
-Reference: Inoue et al. 2014, MNRAS, 442, 1805 (IGM transmission model).
+Dotted lines mark the observed-frame Lyman limit 912 (1 + z) Å of each
+redshift. Reference: Inoue et al. 2014, MNRAS, 442, 1805 (IGM transmission model).
 """
 
 import os
@@ -41,9 +42,9 @@ for z in redshifts:
     trans = igm_transmission(wave_obs, z)
     ax.plot(np.array(wave_obs), np.array(trans), color=cmap(norm(z)), lw=1.4)
 
-# Mark Lyman break at 912 Å rest-frame for reference
-ax.axvline(912.0 * 3.0, color="0.5", lw=0.8, ls="--", alpha=0.4)
-ax.axvline(912.0 * 6.0, color="0.5", lw=0.8, ls="--", alpha=0.4)
+# Mark the Lyman limit (912 Å rest-frame) at each redshift, in that redshift's color
+for z in redshifts:
+    ax.axvline(912.0 * (1.0 + z), color=cmap(norm(z)), lw=0.8, ls=":", alpha=0.8)
 
 ax.set_xlim(500, 30000)
 ax.set_xscale("log")

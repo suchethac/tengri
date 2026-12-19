@@ -68,7 +68,7 @@ nu_l_nu = nu * np.asarray(sed.rest_sed())
 # LEFT: text rendering of summary (monospace, annotated)
 # RIGHT: the predicted SED
 fig, (ax_text, ax_sed) = plt.subplots(
-    1, 2, figsize=(13.5, 5.0), gridspec_kw={"width_ratios": [1.3, 1]}
+    1, 2, figsize=(13.5, 9.0), gridspec_kw={"width_ratios": [1.0, 1.0]}
 )
 
 # LEFT panel: render the summary text in monospace
@@ -77,24 +77,23 @@ ax_text.set_xlim(0, 1)
 ax_text.set_ylim(0, 1)
 
 # Render the summary in monospace font, aligned top-left
-y_pos = 0.98
 lines = summary_out.split("\n")
-for line in lines:
+line_step = 0.97 / len(lines)
+for row, line in enumerate(lines):
     ax_text.text(
-        0.02,
-        y_pos,
+        0.01,
+        0.985 - row * line_step,
         line,
         fontfamily="monospace",
-        fontsize=8,
+        fontsize=6.2,
         verticalalignment="top",
         transform=ax_text.transAxes,
     )
-    y_pos -= 0.035
 
 # RIGHT panel: rest-frame SED
 ax_sed.loglog(wave, nu_l_nu, lw=1.8, color="C0")
 ax_sed.set_xlim(800, 3e4)
-ax_sed.set_ylim(1e40, 5e43)
+ax_sed.set_ylim(bottom=1e40)
 ax_sed.set_xlabel(r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]")
 ax_sed.set_ylabel(r"$\nu L_\nu$  [erg s$^{-1}$]")
 ax_sed.grid(True, alpha=0.2, which="both")

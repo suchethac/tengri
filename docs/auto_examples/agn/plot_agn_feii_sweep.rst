@@ -44,7 +44,7 @@ References
    in active galactic nuclei," ApJ 641, 689–709 (2006).
    arXiv:astro-ph/0601042.
 
-.. GENERATED FROM PYTHON SOURCE LINES 28-157
+.. GENERATED FROM PYTHON SOURCE LINES 28-171
 
 
 
@@ -54,8 +54,19 @@ References
    :class: sphx-glr-single-img
 
 
+.. rst-class:: sphx-glr-script-out
+
+ .. code-block:: none
+
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+      return load_ssp_data(
 
 
+
+
+
+
+|
 
 .. code-block:: Python
 
@@ -106,12 +117,7 @@ References
                 "all_params": tengri.Fixed(tengri.DEFAULT),
             },
             "blr": {"type": "analytic", "all_params": tengri.Fixed(tengri.DEFAULT), "agn_blr_cf": 0.1},
-            # ``agn_fe2_strength`` is owned by the ``feii`` sub-block, not
-            # ``blr`` (see parameters/agn_ownership.py), and is undeclared
-            # anywhere else in this build -- an undeclared feii block falls
-            # through to ``Fixed(DEFAULT)``. It is swept below (#2296: a
-            # params-dict key the spec declared Fixed is refused), so it must
-            # be free; bounds pad the 0-1.5 sweep.
+            # agn_fe2_strength is swept below, so it is declared free. Bounds pad the 0-1.5 sweep.
             "feii": {
                 "type": "boroson_green",
                 "all_params": tengri.Fixed(tengri.DEFAULT),
@@ -180,9 +186,28 @@ References
     ax_excess.set_xlabel(r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]")
     ax_excess.set_ylabel(r"$\nu\,\Delta L_\nu$ over Fe II $=0$  [erg s$^{-1}$]")
     ax_excess.set_title("Fe II excess", fontsize=10)
-    ax_excess.annotate("UV\nFe II", (2600, 0), color="red", fontsize=8, ha="center", weight="bold")
-    ax_excess.annotate(
-        "optical\nFe II", (4550, 0), color="red", fontsize=8, ha="center", weight="bold"
+    ax_excess.axhline(0.0, color="0.6", lw=0.6)
+    ax_excess.text(
+        2600,
+        0.03,
+        "UV Fe II",
+        transform=ax_excess.get_xaxis_transform(),
+        color="red",
+        fontsize=8,
+        ha="center",
+        va="bottom",
+        weight="bold",
+    )
+    ax_excess.text(
+        4550,
+        0.03,
+        "optical Fe II",
+        transform=ax_excess.get_xaxis_transform(),
+        color="red",
+        fontsize=8,
+        ha="center",
+        va="bottom",
+        weight="bold",
     )
     ax_excess.legend(title="Fe II strength", frameon=False, fontsize=8, loc="upper right")
 
@@ -192,7 +217,7 @@ References
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 26.451 seconds)
+   **Total running time of the script:** (0 minutes 2.479 seconds)
 
 
 .. _sphx_glr_download_auto_examples_agn_plot_agn_feii_sweep.py:

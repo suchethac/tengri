@@ -33,9 +33,7 @@ Shows three scenarios:
 - Young burst only: starburst 300 Myr ago
 - Both bursts: superposition reveals UV dominance of youth
 
-Uses rest-frame SED modeling with public API only (no hand-rolled photometry).
-
-.. GENERATED FROM PYTHON SOURCE LINES 19-272
+.. GENERATED FROM PYTHON SOURCE LINES 18-270
 
 
 
@@ -45,18 +43,8 @@ Uses rest-frame SED modeling with public API only (no hand-rolled photometry).
    :class: sphx-glr-single-img
 
 
-.. rst-class:: sphx-glr-script-out
-
- .. code-block:: none
-
-    Saved: plot_two_burst_observability.png
 
 
-
-
-
-
-|
 
 .. code-block:: Python
 
@@ -77,8 +65,9 @@ Uses rest-frame SED modeling with public API only (no hand-rolled photometry).
     setup_style()
     warnings.filterwarnings("ignore", message=".*BakedInBackend.*")
 
-    # Load SSP data (bare-stellar required for Cue nebular backend)
+    # Load the bare-stellar SSP
     ssp = tengri.load_ssp("fsps_prsc_miles_chabrier")
+    C_AA_PER_S = 2.998e18
 
     # Redshift for observer-frame calculation
     z = 0.05
@@ -158,10 +147,8 @@ Uses rest-frame SED modeling with public API only (no hand-rolled photometry).
     # ────────────────────────────────────────────────────────────────────────────
     # Scenario C: Both bursts (1:1 mass ratio by adjusting SFR peaks)
     # ────────────────────────────────────────────────────────────────────────────
-    # To achieve 1:1 mass ratio, scale the ancient peak to be ~1.0 - log10(timescale_ratio)
-    # Rough: ancient width 0.5 Gyr vs young width 0.1 Gyr → 5x longer
-    # Adjust ancient peak to lower value to equalize integrated mass
-    # log_total_mass_ancient ≈ 0.3 achieves approximate 1:1
+    # Both components carry log_total_mass = 10, so the combined history has equal
+    # stellar mass in each burst. The two SEDs are built separately and their L_nu add.
     sfh_ancient_component = tengri.tsnorm(
         t_lookback=t_yr,
         log_total_mass=10.0,
@@ -183,8 +170,7 @@ Uses rest-frame SED modeling with public API only (no hand-rolled photometry).
     # Combined SFH is sum of two components
     sfh_combined = sfh_ancient_component + sfh_young_component
 
-    # Note: tengri does not currently support multi-component tsnorm in the builder.
-    # Build as two separate models and sum the SEDs externally after pred.rest_sed().
+    # Build two models and sum their rest-frame SEDs.
     model_combined_ancient = tengri.SEDModel.build(
         ssp_data=ssp,
         sfh={
@@ -293,9 +279,9 @@ Uses rest-frame SED modeling with public API only (no hand-rolled photometry).
 
     # Convert L_nu to nu*L_nu for visualization (more instructive than raw L_nu)
     # Rest-frame observer sees this in redshifted bands
-    nu_rest_a = 3e14 / (wave_rest_a * 1e-10)  # 3e8 m/s / wavelength in meters
-    nu_rest_b = 3e14 / (wave_rest_b * 1e-10)
-    nu_rest_c = 3e14 / (wave_rest_c * 1e-10)
+    nu_rest_a = C_AA_PER_S / wave_rest_a  # Hz, with c in Angstrom/s
+    nu_rest_b = C_AA_PER_S / wave_rest_b
+    nu_rest_c = C_AA_PER_S / wave_rest_c
 
     nu_Lnu_a = nu_rest_a * sed_a
     nu_Lnu_b = nu_rest_b * sed_b
@@ -305,14 +291,20 @@ Uses rest-frame SED modeling with public API only (no hand-rolled photometry).
     ax_sed.loglog(wave_rest_b, nu_Lnu_b, color="#ff7f0e", lw=1.5, label="Young only")
     ax_sed.loglog(wave_rest_c, nu_Lnu_c, color="#2ca02c", lw=1.8, ls="--", label="Both (combined)")
 
-    ax_sed.set_xlabel(r"Wavelength [Å]", fontsize=11)
+    ax_sed.set_xlabel(r"Rest-frame wavelength [Å]", fontsize=11)
     ax_sed.set_ylabel(r"$\nu L_\nu$ [erg s$^{-1}$]", fontsize=11)
     ax_sed.legend(loc="upper right", fontsize=10, framealpha=0.95)
+    ax_sed.set_xlim(800, 3e6)
+    ax_sed.set_ylim(1e38, 1e46)
     ax_sed.grid(True, which="both", alpha=0.2, ls=":")
 
     fig.tight_layout()
     plt.savefig("plot_two_burst_observability.png", dpi=150, bbox_inches="tight")
-    print("Saved: plot_two_burst_observability.png")
+
+
+.. rst-class:: sphx-glr-timing
+
+   **Total running time of the script:** (0 minutes 5.437 seconds)
 
 
 .. _sphx_glr_download_auto_examples_sfh_plot_two_burst_observability.py:

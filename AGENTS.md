@@ -233,7 +233,10 @@ Running named files reliably:
 - `pyproject.toml` bakes `-n auto` and a marker filter into `addopts`, and a `-n`
   on the command line does not override it. The `-o addopts=…` form above runs the
   named files serially. Do not use it on the whole tree: it drops the marker
-  filter and pulls in the slow and cross-validation trees.
+  filter and pulls in the slow and cross-validation trees. The `vi` marker means
+  a test fits or samples with variational inference; it is excluded from every
+  automated run until after publication (owner, 2026-12-16), run by hand with
+  `-m vi`.
 - Compare the collected count with `--collect-only` when a run looks short. An
   `INTERNALERROR` or an out-of-memory kill truncates a run and still prints a
   plausible summary.

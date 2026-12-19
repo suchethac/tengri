@@ -21,7 +21,7 @@
 Understanding model structure through parameter provenance tags
 ===============================================================
 
-.. GENERATED FROM PYTHON SOURCE LINES 5-104
+.. GENERATED FROM PYTHON SOURCE LINES 5-103
 
 
 
@@ -35,7 +35,7 @@ Understanding model structure through parameter provenance tags
 
  .. code-block:: none
 
-    /tengri/src/tengri/forward/sed_model.py:13777: WildcardPartialFreeWarning: sfh={'all_params': FREE} no longer frees metallicity parameters when there is no explicit met block. Before this change, met_logzsol (and other met_* params) were freed by the sfh wildcard.
+    /tengri/src/tengri/forward/sed_model.py:14509: WildcardPartialFreeWarning: sfh={'all_params': FREE} no longer frees metallicity parameters when there is no explicit met block. Before this change, met_logzsol (and other met_* params) were freed by the sfh wildcard.
 
     To free metallicity parameters explicitly, pass either:
       met={'all_params': FREE}
@@ -44,28 +44,16 @@ Understanding model structure through parameter provenance tags
 
     Issue #1796
       spec = parse_groups(ssp_data=ssp_data, **groups)
-    /tengri/src/tengri/forward/sed_model.py:13777: WildcardPartialFreeWarning: 'all_params: FREE' freed 5 of 6 parameters in group 'sfh'. These have no declared prior, only Fixed defaults, so they stay pinned:
-      sfh_tsnorm_peak_lbt_gyr
-    The fit will run with that physics held constant. Pass explicit priors for the ones you meant to vary, e.g. sfh={'tsnorm_peak_lbt_gyr': Uniform(lo, hi)}, or filter WildcardPartialFreeWarning if this is deliberate.
-      spec = parse_groups(ssp_data=ssp_data, **groups)
-    /tengri/examples/quickstart/plot_model_summary_walkthrough.py:31: DefaultFixedParametersWarning: Group 'neb' states no 'all_params' disposition, so its remaining 8 parameters were fixed at declared defaults:
+    /tengri/examples/quickstart/plot_model_summary_walkthrough.py:31: DefaultFixedParametersWarning: Group 'neb' states no 'all_params' disposition, so its remaining 7 parameters were fixed at declared defaults:
       neb_dig_delta_logU=-1, neb_dig_frac=0, neb_fdust_frac=0, neb_fesc=0, neb_fesc_lya=1, neb_logU=-3, neb_logZ_gas=-0.3
 
     To fit them, pass 'all_params': FREE:
-      neb={'all_params': FREE, ...}
+      neb={'type': 'cue', 'all_params': FREE, ...}
     To keep them fixed and silence this warning, say so explicitly:
-      neb={'all_params': Fixed(DEFAULT), ...}
+      neb={'type': 'cue', 'all_params': Fixed(DEFAULT), ...}
       model = tengri.SEDModel.build(
-    /tengri/src/tengri/forward/sed_model.py:13787: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.090 Gyr old at redshift 0.05. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.090 Gyr (e.g. MIST) to remove the approximation.
+    /tengri/src/tengri/forward/sed_model.py:14521: SFHBeyondOldestTemplateWarning: The SSP grid's oldest template is 12.589 Gyr but the universe is 13.090 Gyr old at redshift 0.05. Stars formed in that gap are older than every template, so both age kernels assign them to the oldest one: the formed mass is conserved, and those stars carry the colors of a 12.589 Gyr population. Use a grid whose oldest template reaches 13.090 Gyr (e.g. MIST) to remove the approximation.
       return cls(
-    /tengri/src/tengri/components/nebular/ionizing_spectrum.py:350: RuntimeWarning: invalid value encountered in scalar divide
-      log_Q_pred = b - _LOG_H + np.log10(np.abs((x_max_alpha - x_min_alpha) / alpha))
-    /tengri/src/tengri/components/nebular/ionizing_spectrum.py:362: RuntimeWarning: invalid value encountered in scalar divide
-      term_Q = b + np.log10(np.abs(denom / alpha)) - log_Q - _LOG_H
-    /tengri/src/tengri/components/nebular/ionizing_spectrum.py:364: RuntimeWarning: divide by zero encountered in scalar divide
-      d_logQ_dα = (x_max_alpha * ln_xmax - x_min_alpha * ln_xmin) / denom - 1.0 / alpha
-    /tengri/src/tengri/components/nebular/ionizing_spectrum.py:364: RuntimeWarning: invalid value encountered in scalar subtract
-      d_logQ_dα = (x_max_alpha * ln_xmax - x_min_alpha * ln_xmin) / denom - 1.0 / alpha
 
 
 
@@ -142,7 +130,7 @@ Understanding model structure through parameter provenance tags
     # LEFT: text rendering of summary (monospace, annotated)
     # RIGHT: the predicted SED
     fig, (ax_text, ax_sed) = plt.subplots(
-        1, 2, figsize=(13.5, 5.0), gridspec_kw={"width_ratios": [1.3, 1]}
+        1, 2, figsize=(13.5, 9.0), gridspec_kw={"width_ratios": [1.0, 1.0]}
     )
 
     # LEFT panel: render the summary text in monospace
@@ -151,24 +139,23 @@ Understanding model structure through parameter provenance tags
     ax_text.set_ylim(0, 1)
 
     # Render the summary in monospace font, aligned top-left
-    y_pos = 0.98
     lines = summary_out.split("\n")
-    for line in lines:
+    line_step = 0.97 / len(lines)
+    for row, line in enumerate(lines):
         ax_text.text(
-            0.02,
-            y_pos,
+            0.01,
+            0.985 - row * line_step,
             line,
             fontfamily="monospace",
-            fontsize=8,
+            fontsize=6.2,
             verticalalignment="top",
             transform=ax_text.transAxes,
         )
-        y_pos -= 0.035
 
     # RIGHT panel: rest-frame SED
     ax_sed.loglog(wave, nu_l_nu, lw=1.8, color="C0")
     ax_sed.set_xlim(800, 3e4)
-    ax_sed.set_ylim(1e40, 5e43)
+    ax_sed.set_ylim(bottom=1e40)
     ax_sed.set_xlabel(r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]")
     ax_sed.set_ylabel(r"$\nu L_\nu$  [erg s$^{-1}$]")
     ax_sed.grid(True, alpha=0.2, which="both")
@@ -179,7 +166,7 @@ Understanding model structure through parameter provenance tags
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 48.859 seconds)
+   **Total running time of the script:** (0 minutes 8.788 seconds)
 
 
 .. _sphx_glr_download_auto_examples_quickstart_plot_model_summary_walkthrough.py:

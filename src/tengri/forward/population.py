@@ -28,7 +28,7 @@ class Population:
     ----------
     name : str
         Population namespace. Used as the outer prefix in parameter
-        names: ``{name}.{prefix}_{param}`` (ADR-0012). Must be
+        names: ``{name}.{prefix}_{param}``. Must be
         non-empty and must not contain ``.`` (the namespace separator).
         Convention: use ``"default"`` for single-population fits;
         ``"agn"``, ``"bulge"``, ``"disc"`` for galaxy decompositions.

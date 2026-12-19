@@ -7,7 +7,7 @@ constants/point_estimates masks, and block schedule configuration.
 
 import pytest
 
-pytestmark = pytest.mark.contract
+pytestmark = [pytest.mark.contract, pytest.mark.vi]
 
 import jax
 import jax.numpy as jnp

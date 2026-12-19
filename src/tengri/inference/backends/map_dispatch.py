@@ -205,9 +205,10 @@ def _build_optax_optimizer(optimizer, learning_rate):
 def _build_jaxopt_solver(optimizer, loss_fn, *, maxiter, tol):
     """Build a jaxopt solver from a string name.
 
-    Used by ``_fit_batch_vmap_map`` for batched ``jax.vmap(solver.run)``
-    optimization.  For single-galaxy optimization, use ``_run_map_scipy``
-    which avoids all JAX compilation for the optimizer.
+    A ``jax.vmap``-able jaxopt solver for batched optimization (its batch caller, the
+    removed ``Fitter.fit_batch``, is gone; kept with its tests in
+    ``tests/inference/test_map_jaxopt_optimizers.py``). For single-galaxy optimization,
+    use ``_run_map_scipy``, which avoids all JAX compilation for the optimizer.
 
     Parameters
     ----------
@@ -687,28 +688,12 @@ def _certify_map_point(flat_loss, x, *, scipy_success, n_steps, gtol, data=None)
         return x, nlp, grad_norm, None, True, 1, None
     stat = stationarity(flat_loss, x, data)
     attempts = 1
-    if scipy_success and stat.stationary:
+    if stat.stationary:
         return x, stat.nlp, stat.grad_norm, stat.decrement, True, attempts, None
     dtype = jnp.asarray(x).dtype
     if not _bar_reachable(dtype):
-        # The continuation rounds could only replay round-off here, so scipy's stop is the
-        # answer. A genuinely stationary point is converged whatever scipy reported; a
-        # non-finite Hessian keeps its own reason.
-        if not stat.hessian_finite:
-            reason = "hessian_not_finite"
-        elif stat.stationary:
-            reason = None
-        else:
-            reason = "precision_limit"
-        return (
-            x,
-            stat.nlp,
-            stat.grad_norm,
-            stat.decrement,
-            stat.stationary,
-            attempts,
-            reason,
-        )
+        reason = "precision_limit" if stat.hessian_finite else "hessian_not_finite"
+        return x, stat.nlp, stat.grad_norm, stat.decrement, False, attempts, reason
     best_x, best = x, stat
     for _ in range(_MAP_CONTINUATION_ROUNDS):
         if not best.hessian_finite:

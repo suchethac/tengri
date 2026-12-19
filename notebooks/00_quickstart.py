@@ -205,7 +205,7 @@ print(f"  ∇log-likelihood  warm:       {time.perf_counter() - t:8.4f} s")
 # %% [markdown]
 # ## Fit
 #
-# The default sampler (`mcmc_nuts_fast`) runs four no-U-turn sampler (NUTS) chains in parallel and marginalizes the stellar mass analytically. The posterior shown below took about 9 seconds on this machine. First we fit a throwaway prior draw so the compiled kernel is cached to disk; subsequent timed fits then pay only the inference cost.
+# The default sampler (`mcmc_nuts`) runs four no-U-turn sampler (NUTS) chains in parallel and marginalizes the stellar mass analytically. The posterior shown below took about 9 seconds on this machine. First we fit a throwaway prior draw so the compiled kernel is cached to disk; subsequent timed fits then pay only the inference cost.
 
 # %%
 map_kwargs = dict(method="map", n_restarts=8, n_steps=500)

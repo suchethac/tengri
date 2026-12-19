@@ -332,6 +332,9 @@ _CANONICAL_UNITS: dict[str, str] = {
     # luminosities are ~1e40-1e43 erg/s and the linear array is already ``inf``
     # in float32 (#1534/#1837).
     "log_line_lums_attenuated": "dex",
+    # The shock and photoionized parts of ``log_line_lums`` (#3924).
+    "log_shock_line_lums": "dex",
+    "log_line_lums_nebular": "dex",
     # Nebular, photometry LUT (only non-BakedIn backends
     # publish, when ``approx=WavePrecomp()`` is set).
     "nebular_phot_lnu_precomp": "erg/s/Hz",
@@ -367,6 +370,11 @@ _CANONICAL_UNITS: dict[str, str] = {
     "nebular_phot_lnu_subband_screened_precomp": "erg/s/Hz",
     "sed_shock_attenuated_precomp": "erg/s/Hz",
     "sed_agn_attenuated_precomp": "erg/s/Hz",
+    # Line contributors (#3997): the shared domain, summed over the contributors.
+    "sed_line_contrib": "erg/s/Hz",
+    "line_contrib_phot_lnu_precomp": "erg/s/Hz",
+    "line_contrib_restband_lnu_precomp": "erg/s/Hz",
+    "line_contrib_spec_lnu_precomp": "erg/s/Hz",
     # Spectrum LUT (published when approx=SpectrumPrecomp() is set).
     # Per-pixel rest-frame Lν at spectrum pixel centers.
     "spec_eff_waves": "Angstrom",
@@ -428,22 +436,19 @@ def _did_you_mean(missing: str, known: Iterable[str]) -> str:
 def validate_pipeline(components: Iterable[SEDComponent]) -> None:
     r"""Check that every component's inputs are produced by upstream components.
 
-    Runs at :class:`tengri.SEDModel` construction time, once per model.
-    Zero hot-path / JIT cost, all checks are pure-Python over the
-    metadata returned by :meth:`SEDComponent.outputs` and
+    Runs at :class:`tengri.SEDModel` construction time, once per model, over
+    the metadata returned by :meth:`SEDComponent.outputs` and
     :meth:`SEDComponent.inputs`.
 
     The five checks
     ---------------
-    1. **Duplicate output.** Two components publish the same key, unless
-       they are listed in :data:`_ALTERNATE_PUBLISHERS` as alternate
-       implementations of the same role (e.g. one-component vs two-component
-       dust).
+    1. **Duplicate output.** Two components publish the same key, unless they
+       are listed in :data:`_ALTERNATE_PUBLISHERS` as alternate implementations
+       of the same role (e.g. one-component vs two-component dust).
     2. **Missing producer.** A key declared in :meth:`inputs` has no
        upstream :meth:`outputs`. The error message includes a
        ``Did you mean: ...`` suggestion when a published key is within edit
-       distance 2; this is what catches the silent-rename hazard
-       (``L_ir`` → ``L_dust_total`` produces a suggestion).
+       distance 2.
     3. **Out-of-order producer.** A required key is published by a
        component that appears *after* the consumer in the pipeline list.
     4. **Unit mismatch (publisher vs consumer).** Consumer's
@@ -452,10 +457,8 @@ def validate_pipeline(components: Iterable[SEDComponent]) -> None:
        the publisher's or consumer's responsibility, at their own
        boundary, made explicit.
     5. **Canonical-units mismatch.** Either side declares a units string
-       that differs from :data:`_CANONICAL_UNITS` for that key (where the
-       table has an entry). Catches the case where a *new* component
-       independently invents a units convention, the contract pins the
-       project-wide answer.
+       that differs from the project-wide canonical units for that key
+       (where one is defined).
 
     Parameters
     ----------
@@ -596,51 +599,40 @@ def topological_sort(components: Iterable[SEDComponent]) -> list[SEDComponent]:
     This is the inverse of :func:`validate_pipeline`'s "out-of-order
     publisher" check, instead of refusing pipelines whose hand-coded
     order violates declared dependencies, it *derives* the order from
-    the declarations. See ADR-0006.
+    the declarations.
 
     Parameters
     ----------
     components : iterable of SEDComponent
         The unordered (or arbitrarily-ordered) component list. Typically
-        passed straight from :func:`tengri.forward.build_components`
-        which appends in domain-grouped order; the sort tightens that
-        into the dependency-respecting order before downstream consumers
-        observe it.
+        passed straight from :func:`tengri.forward.build_components`.
 
     Returns
     -------
     list of SEDComponent
         Topologically ordered. For the canonical pipeline (stellar,
         nebular, shock, dust, AGN, radio, X-ray, IGM), this reproduces the
-        hand-coded order byte-for-byte, the snapshot test in
-        :mod:`tests.integration.test_derived_contract_snapshots` is the
-        regression guarantee.
+        hand-coded order exactly.
 
     Raises
     ------
     ComponentIOError
         If the dependency graph contains a cycle. The error message
-        names every component still pending when the algorithm stalls
-        typically the cycle's participants.
+        names every component still pending, typically the cycle's
+        participants.
 
     Notes
     -----
-    **Algorithm.** Kahn's algorithm with stable tie-breaking: at each
-    step, the lowest-input-index component whose dependencies are all
-    already emitted is picked next. With deterministic-order producer
-    resolution (first publisher wins on duplicates, see
-    :data:`_ALTERNATE_PUBLISHERS`), the sort is fully deterministic.
+    **Ordering.** Ties are broken by input index, and the first publisher
+    wins on duplicates, so the sort is fully deterministic.
 
     **Why both ``inputs`` and ``optional_inputs``.** A hard
     requirement establishes ordering by definition. An optional
     requirement *also* establishes ordering when the publisher is
     present: the consumer reads from ``state.derived`` with a fallback,
     so it can only read meaningful data if the publisher has already
-    written. The validator enforces strict-before for both flavors
-    (ADR-0004 Phase B); the sort must too, else
-    :func:`validate_pipeline` would reject sort output.
-
-    **Zero JIT cost.** Runs once at :func:`build_components` time.
+    written. The validator enforces strict-before for both flavors, so
+    the sort does too.
     """
     component_list = list(components)
     n = len(component_list)
@@ -741,12 +733,10 @@ def merge_declared_parameters(
     1. Every declared name starts with the owning component's
        :attr:`SEDComponent.parameter_prefix` *or* is in
        :data:`BARE_NAME_ALLOWLIST`.
-    2. No two components declare the same parameter name (a collision
-       would make the orchestrator's prefix-slicing ambiguous).
+    2. No two components declare the same parameter name.
 
     The output maps each parameter name to its prior, suitable for
-    spreading into :class:`tengri.Parameters` once the component-driven
-    builder in :mod:`tengri.parameters.parameters` lands.
+    spreading into :class:`tengri.Parameters`.
 
     Parameters
     ----------
@@ -1105,8 +1095,7 @@ def run_components(
     ztable_data : Any | None, optional
         Precomputed photometric redshift table for stellar component.
         When provided, is passed to each component's ``apply()`` method
-        as a JIT runtime parameter instead of closure capture,
-        preventing XLA from materializing it as a constant. Default
+        as a JIT runtime parameter. Default
         ``None`` means components rely on their internal z-table.
 
     Returns
@@ -1120,14 +1109,10 @@ def run_components(
         If, after every component has applied, the final
         ``state.derived._extras`` is non-empty, i.e. some component's
         ``apply()`` slipped data through the ``DerivedState``'s opt-in
-        spillover instead of using ``state.derived.with_(X=value)``
-        (ADR-0007 Phase 3). The snapshot test
-        (:mod:`tests.integration.test_derived_contract_snapshots`)
-        catches this for the 3 snapshotted recipes; the runtime check
-        here broadens the guard to every hand-rolled component list.
+        spillover instead of using ``state.derived.with_(X=value)``.
 
         Bypass with the env var ``TENGRI_ALLOW_DERIVED_EXTRAS=1``,
-        useful during in-flight migrations or when external user code
+        useful when external user code
         explicitly attaches non-canonical keys via
         ``DerivedState.from_dict(..., allow_extras=True)``. Not for
         production code.

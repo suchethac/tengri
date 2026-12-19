@@ -96,20 +96,20 @@ To activate an optional group, provide its dict with a `'type'`:
 
 ```python
 # IGM is OFF (not provided)
-model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={...}, redshift=Fixed(0.1))
+model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={'type': 'dpl'}, redshift=Fixed(0.1))
 
 # IGM is ON (type given)
-model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={...}, igm={'type': 'inoue'}, redshift=Fixed(0.1))
+model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={'type': 'dpl'}, igm={'type': 'inoue'}, redshift=Fixed(0.1))
 
 # Explicit OFF (same as omitting it)
-model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={...}, igm={'type': 'none'}, redshift=Fixed(0.1))
+model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={'type': 'dpl'}, igm={'type': 'none'}, redshift=Fixed(0.1))
 ```
 
 An optional group with no `'type'` but with other keys raises `ParameterError` with the required syntax.
 
 ### Wildcard rules and no-op detection
 
-`'all_params': FREE` on a group whose parameters default to `Fixed(DEFAULT)` is valid and cascades. However, when a wildcard cannot actually free anything, `'all_params': FREE` **raises `ParameterError`** instead of silently building a model with that physics pinned (#2187). Two shapes both raise:
+`'all_params': FREE` on a group whose parameters default to `Fixed(DEFAULT)` is valid and cascades. However, when a wildcard cannot actually free anything, `'all_params': FREE` **raises `ParameterError`** instead of silently building a model with that physics pinned. Two shapes both raise:
 
 **The group declares no parameters at all** under the selected configuration (e.g. `radio` with every sub-model disabled):
 
@@ -131,7 +131,7 @@ model = SEDModel.build(
 #  parameter your chosen configuration actually declares)."
 ```
 
-**The group declares parameters, but every one of them is `Fixed`-only** (no declared `free_prior`), so the wildcard would free zero of them. The guard raises for this shape, and the message names the parameters it would have freed. The `met` table type is refused at build (#2425), so the shape is not reproduced here.
+**The group declares parameters, but every one of them is `Fixed`-only** (no declared `free_prior`), so the wildcard would free zero of them. The guard raises for this shape, and the message names the parameters it would have freed. The `met` table type is refused at build, so the shape is not reproduced here.
 
 ```python
 # The remedy depends on the parameter -- it is not always "add a prior".
@@ -188,11 +188,11 @@ To vary [alpha/Fe], pass an alpha-enhanced 4-D grid (a name containing `_afe`, l
 `redshift` is the worked example of the opposite outcome: a parameter **with** a declared default free prior. It declares `free_prior=Uniform(0.0, 20.0)`, an interval chosen to span and exceed every shipped recipe's redshift prior (photoz `Uniform(0.01, 6.0)`, high_z `Uniform(3.5, 10.0)`, stochastic/JWST `Uniform(0.01, 12.0)`), so `redshift=FREE` frees it over that range rather than raising:
 
 ```python
-model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={...}, redshift=FREE)
+model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={'type': 'dpl'}, redshift=FREE)
 # Builds. model.spec.get_distribution('redshift') == Uniform(0.0, 20.0)
 
 # Narrow it with an explicit prior for a survey-specific photo-z fit
-model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={...}, redshift=Uniform(0.01, 6.0))
+model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={'type': 'dpl'}, redshift=Uniform(0.01, 6.0))
 ```
 
 An emission-line fit with a free redshift is a local optimization. Aliased redshifts, where a line is matched to a different transition at another redshift, are real minima, and the optimizer settles in whichever basin it starts from. Do not rely on a free-redshift line fit to find the right solution unaided. Either fix the redshift when it is known, or seed the fit near the true value: pass `init_from=` a `Posterior` whose redshift sits at a photometric or catalog estimate, for example a photometric-only fit, so the emission-line fit starts in the correct basin.
@@ -227,7 +227,7 @@ The torus parameter `agn_delta` is a different quantity, and no composable torus
 
 Each physics block follows the universal grammar. This section lists the structural keys and one minimal working example for each.
 
-```{include} _generated/parameter_tables.rst
+```{include} _generated/parameter_tables.md
 ```
 
 Generated per-domain parameter references are shown above. For per-type parameter defaults, units, and descriptions, see [Components Reference](components.md).
@@ -238,7 +238,7 @@ Generated per-domain parameter references are shown above. For per-type paramete
 **Structural keys:**
 - `'type'`: SFH model (`'dpl'`, `'delayed_tau'`, `'lognorm'`, `'field'`, etc.). Menu: `tengri.list_sfh_models()`.
 - `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Exact synonym: `'other_params'` (reads best written last, after explicit per-param entries). Not `'*'` (retired).
-- `'age_kernel'`: `'cic'` (default, cloud-in-cell) or `'dsps'`, which names the same integration (#2683).
+- `'age_kernel'`: `'cic'` (default, cloud-in-cell) or `'dsps'`, which names the same integration.
 - `'bin_edges_gyr'`: Non-parametric bin edges (Gyr). Only for `type='histogram'` or similar.
 - `'field_centering'`: Field draw centering ('none' or 'mean'). Only for `type='field'`.
 - `'type': ['delayed', 'recent']` and `['delayed', 'recent_ssfr']` build a current star-formation episode of constant rate over the last `timescale_myr` on top of the smooth `delayed` history, with `log_sfr` (or the specific rate `log_ssfr`) as the episode parameter; `recent_ssfr` is refused at build if its priors reach the sSFR pole. See `docs/model_reference/sfh.md`.
@@ -250,8 +250,8 @@ sfh={'type': 'dpl', 'all_params': FREE, 'beta': Uniform(1, 3), 'age_kernel': 'ci
 ```
 
 **Gotchas:**
-- `'age_kernel': 'dsps'` gives the same weights as `'cic'` (identical to round-off, #2683). DSPS's own histogram assigns each parcel wholly to one SSP node, which mis-places structure narrower than the node spacing (a 30 Myr burst at z = 2.5: 14-19 % in the FUV) and cannot see an onset or step edge between table rows (a zero `psb_flex` `tflex` gradient); first-order sharing of the exact integrand is the exact answer, so the zeroth-order definition is not offered. It is not a speed knob.
-- A field SFH accepts both names (#2684): the draw is the linear interpolation of its own lookback nodes, integrated with the nodes as knots. Without an explicit `age_kernel` a field SFH uses `'cic'`.
+- `'age_kernel': 'dsps'` gives the same weights as `'cic'` (identical to round-off). DSPS's own histogram assigns each parcel wholly to one SSP node, which mis-places structure narrower than the node spacing (a 30 Myr burst at z = 2.5: 14-19 % in the FUV) and cannot see an onset or step edge between table rows (a zero `psb_flex` `tflex` gradient); first-order sharing of the exact integrand is the exact answer, so the zeroth-order definition is not offered. It is not a speed knob.
+- A field SFH accepts both names: the draw is the linear interpolation of its own lookback nodes, integrated with the nodes as knots. Without an explicit `age_kernel` a field SFH uses `'cic'`.
 - Default `age_kernel` is `'cic'` for every SFH type.
 
 
@@ -272,7 +272,7 @@ met={'alpha_fe_evolving': True, 'alpha_fe_old': Uniform(0.0, 0.6), 'alpha_fe_you
 ```
 
 **Gotchas:**
-- Metallicity is **separate from star formation**. `met=` selects SSP templates; `neb={'logZ_gas': ...}` drives nebular emission independently.
+- Metallicity is **separate from star formation**. `met=` selects SSP templates; `neb={'type': ..., 'logZ_gas': ...}` drives nebular emission independently.
 - Default `met_logzsol = 0.0` (solar). The SSP grid uses absolute `log10(Z)` internally, with a Zsun offset (Asplund 2009).
 - A tabulated (per-SSP-age) `met=` beside a non-tabulated `sfh` warns but does not raise.
 
@@ -333,14 +333,14 @@ agb_dust={'type': 'fsps_shell', 'weight': Fixed(2.0)}  # fixed at a non-default 
 - `'lyc_reprocessed_by'`: Which stellar population's ionizing photons are absorbed by `neb_fesc`: `'young'` (birth-cloud only; the default for every nebular backend except Cue) or `'all'` (FSPS/CIGALE style; the default when `neb` is `'cue'` and counts every age). Two-component only. Cue counts the ionizing photons of every stellar age (`neb` `'lyc_max_age_yr'`), so the stellar SED must give up the LyC of every age too; with `'young'` the older ages' LyC would stay in the SED and be re-emitted by Cue as well. With a finite `neb` `'lyc_max_age_yr'` the default is `'young'`. `'young'` with Cue counting ages above `t_birth_yr` is an error (`ConfigError`): use `'all'` with every age counted, or set `lyc_max_age_yr` <= `t_birth_yr`. `'all'` with a finite `lyc_max_age_yr` is also an error: it would remove the LyC of the ages Cue does not count from the SED and re-emit none of it. The one exception is the former 100 Myr cut (`lyc_max_age_yr=1e8`) with `'young'`: it is accepted with a one-time warning, because ages between `t_birth_yr` and 100 Myr then keep their LyC in the SED while Cue re-emits it (a small energy gap, 10-100 Myr stars only). `model.spec.summary()` prints the resolved value as `[default: 'all' for cue]`, `[default: 'young' for cue with a finite lyc_max_age_yr]` or `[user]`.
 - `'lyc_in_energy_balance'`: Include ionizing luminosity in the dust energy-balance integral (FSPS/Prospector parity). Default false.
   (See also `'diffuse_screen'` under `dust_emission` below: an analogous opt-in single-pass toggle, applied to the *escaping* re-emitted IR through this group's diffuse screen rather than to the absorbed budget.)
-- `'screens'`: `type='age_binned'` only (#2528). A list of `{'law': <law name>, 'window_log_yr': (lo, hi)}` dicts, one per screen; `lo`/`hi` are `log10(age/yr)` edges, either or both `None` for unbounded. N independent screens generalize the birth-cloud/diffuse pair to any N; windows need not partition the age axis. Optical depths add over every screen whose window contains a star's age: nested windows (each `(None, hi_i)` with increasing `hi_i`, the last unbounded) cascade as the birth cloud and diffuse medium do in `'two_component'`, and `tau_i` is the depth screen `i` adds; windows that tile the age axis give each age a single screen, and `tau_i` is the total depth of that age bin. Per-screen parameters are indexed from the screen count: `'tau_0'`, `'tau_1'`, ... (full name `dust_tau_i`), plus one `'<lawparam>_i'` for every shape parameter that screen's own law declares (e.g. `'slope_0'`, `'Rv_2'`), defaulting to that law's own published value. `screens = [{'law': law_bc, 'window_log_yr': (None, log10(t_birth))}, {'law': law_diff, 'window_log_yr': (None, None)}]` reproduces `'two_component'` bit-identically. Not supported under `approx=WavePrecomp()`/`SpectrumPrecomp()` (raises at construction; a fit's `approx="auto"` resolves to the exact path instead). Nebular continuum and the line catalog are attenuated only by screens whose window is unbounded below (the `t -> 0` limit, the same convention `'two_component'` applies to lines); a finite lower edge must sit at least five transition widths above the loaded SSP grid's youngest node or the build raises `ConfigError`, naming the screen, the edge, the grid's youngest node, and the two fixes.
+- `'screens'`: `type='age_binned'` only. A list of `{'law': <law name>, 'window_log_yr': (lo, hi)}` dicts, one per screen; `lo`/`hi` are `log10(age/yr)` edges, either or both `None` for unbounded. N independent screens generalize the birth-cloud/diffuse pair to any N; windows need not partition the age axis. Optical depths add over every screen whose window contains a star's age: nested windows (each `(None, hi_i)` with increasing `hi_i`, the last unbounded) cascade as the birth cloud and diffuse medium do in `'two_component'`, and `tau_i` is the depth screen `i` adds; windows that tile the age axis give each age a single screen, and `tau_i` is the total depth of that age bin. Per-screen parameters are indexed from the screen count: `'tau_0'`, `'tau_1'`, ... (full name `dust_tau_i`), plus one `'<lawparam>_i'` for every shape parameter that screen's own law declares (e.g. `'slope_0'`, `'Rv_2'`), defaulting to that law's own published value. `screens = [{'law': law_bc, 'window_log_yr': (None, log10(t_birth))}, {'law': law_diff, 'window_log_yr': (None, None)}]` reproduces `'two_component'` bit-identically. Not supported under `approx=WavePrecomp()`/`SpectrumPrecomp()` (raises at construction; a fit's `approx="auto"` resolves to the exact path instead). Nebular continuum and the line catalog are attenuated only by screens whose window is unbounded below (the `t -> 0` limit, the same convention `'two_component'` applies to lines); a finite lower edge must sit at least five transition widths above the loaded SSP grid's youngest node or the build raises `ConfigError`, naming the screen, the edge, the grid's youngest node, and the two fixes.
 - `'age_mixture'`: How the two-component mixture of young and old transmissions is evaluated; the model is the same either way. `'grouped'` (default) takes the sum in this order, `T_young·L_young + T_old·L_old` with `L_young = Σ_a y(a)·L(a)` and `L_old = Σ_a (1 − y(a))·L(a)` formed by the stellar component: two attenuated spectra instead of `n_age`, equal to floating-point reassociation (soft boundary and Lyman-continuum branch included), with much less memory under `vmap(value_and_grad)`. `'per_node'` attenuates every SSP age node, `Σ_a L(a)·[y(a)·T_young + (1 − y(a))·T_old]`, and stays selectable. Two-component only. Static: the two choices compile separately.
 - `'lyc_escape_geometry'`: Whether the escaping fraction (`neb_fesc`) bypasses the birth-cloud screen through a geometric hole, instead of only skipping nebular reprocessing. `'screened'` (default): the escaping fraction never touches the dust screen, only the nebular budget — unchanged from every model built without this key. `'birth_cloud_holes'`: a covering fraction `neb_fesc` of the young population's light bypasses the birth-cloud screen but still crosses the diffuse ISM (FSPS `frac_obrun`-style: an OB star outside its birth cloud still sees the general dust). `'clear'`: that same fraction sees no dust at all (Synthesizer `fesc`-style: a fully clear sightline). Applies at every wavelength, not only below the Lyman limit — a hole in a birth cloud is geometric, not wavelength-selective. Two-component only (an attenuator needs a birth-cloud screen distinct from the diffuse screen for a hole to be in); incompatible with `'lyc_reprocessed_by': 'all'` (both would reduce the young population's escaping light from the same `neb_fesc`, double-counting it).
 
 Each of the 12 per-screen keys above (`'slope_bc'`, `'bump_strength_bc'`,
 `'Rv_bc'`, `'delta_bc'`, and their `'_diff'`/`'_neb'` siblings) takes
 **either** a plain number (as before) **or** `Fixed(...)`/a prior
-distribution (#2428). A plain number is a build-time config override, baked
+distribution. A plain number is a build-time config override, baked
 into the compiled model exactly as it always was. `Fixed(...)`/`Uniform(...)`/
 etc. instead declares a real, free-able parameter named
 `dust_<stem>_<screen>` (e.g. `dust_slope_bc`, `dust_Rv_neb`). It appears in
@@ -372,7 +372,7 @@ dust_attenuation={'type': 'two_component', 'parameterization': 'tauv_mu', 'law_b
 # WG00 screen with structural selectors
 dust_attenuation={'type': 'wg00', 'dust_curve': 'mw_rv31', 'geometry': 'slab', 'structure': 'clumpy'}
 
-# Age-binned, nested windows (#2528): a cascade; young stars see all three screens,
+# Age-binned, nested windows: a cascade; young stars see all three screens,
 # and each tau_i is the depth that screen adds
 dust_attenuation={
     'type': 'age_binned',
@@ -415,7 +415,7 @@ dust_attenuation={
 - `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Exact synonym: `'other_params'` (reads best written last, after explicit per-param entries). Not `'*'` (retired).
 - `'spinning_dust'`: Include small spinning dust grains (default: auto from type).
 - `'f_cnm'`: Cold neutral medium fraction (parametrization-dependent).
-- `'eta_balance'`: Energy-balance coupling: `Fixed(1.0)` (default, strict balance where `L_IR = eta * L_absorbed`). `FREE` selects the default free prior, `Gaussian(1.0, 0.2)` truncated at 0. Pass an explicit `Uniform(...)` or any other prior to override it. The `all_params` wildcard reaches it on **every** emission engine, since it scales the budget every template normalizes to, so it remains live regardless of the selected engine (#2286).
+- `'eta_balance'`: Energy-balance coupling: `Fixed(1.0)` (default, strict balance where `L_IR = eta * L_absorbed`). `FREE` selects the default free prior, `Gaussian(1.0, 0.2)` truncated at 0. Pass an explicit `Uniform(...)` or any other prior to override it. The `all_params` wildcard reaches it on **every** emission engine, since it scales the budget every template normalizes to, so it remains live regardless of the selected engine.
 - `'log_L_ir'`: Total dust IR budget override, `log10(L_IR/L_sun)`. Declaring it (with `Fixed(...)` or any prior) **replaces** the energy-balance budget outright. Leaving it undeclared keeps energy balance. Because it renders `eta_balance` inert, declaring both (with `eta_balance` free or fixed not equal to 1) raises at build. Radio's FIRRC amplitudes follow this budget, so it is not a dust-only knob. Never reached by the `all_params` wildcard. An explicit `FREE` on it is refused; declare a real prior instead.
 - `'diffuse_screen'`: Opt-in single-pass attenuation of the re-emitted IR dust emission by the diffuse dust screen's transmission `T(λ)` (the `dust_diff_transmission` derived key, published by every `dust_attenuation` type). The escaping SED is `sed_dust_ir * T`: the IR energy absorbed on the way out is REMOVED, not re-emitted or iterated back into the budget (unlike FSPS, which iterates the IR to convergence; CIGALE never attenuates its re-emitted IR at all — this is a deliberate single pass). `log_L_ir_emergent` reports the escaping (post-screen) IR luminosity; `L_ir`/`L_absorbed` (and radio's FIRRC amplitudes, which read `L_ir`) keep the pre-screen absorbed budget unchanged. For single-screen attenuators (`dust_attenuation={'type': 'single_component', ...}`) and for `type='wg00'`, "diffuse" means the *single* screen — there is no separate birth-cloud/diffuse split to choose between. Default false (off, bit-identical to a build without this key). Requires an active, non-`'none'` `dust_attenuation` and a real `dust_emission` type; raises a clear `ValueError` at parse time otherwise.
 - `'cmb'`: Opt-in CMB heating and contrast of a tabulated emission model (da Cunha et al. 2013, Eqs. 12 and 18). `True` applies the contrast factor `1 - B_nu(T_CMB(z))/B_nu(T_d(z))` to every tabulated type (`schreiber2016`, `schreiber2018`, `draine_li2007`, `draine_li2014`, `dale2014`, `themis`, `astrodust`, `dh02_ce01`, `bosa`) and, for the single-temperature `schreiber2016` / `schreiber2018` libraries, also heats the dust temperature (Eq. 12) and scales the luminosity by the heated-to-intrinsic temperature ratio to the power 4 + beta, beta = 1.8. The radiation-field libraries get the contrast only, at a dust temperature read off the template (an approximation, see the dust reference). Default false (off, bit-identical to a build without the key). Reads the model's redshift. Raises a `ValueError` for `modified_blackbody`, `graybody` and `casey2012`, which always apply both effects, and without a `dust_emission` type.
@@ -434,15 +434,15 @@ dust_emission={'type': 'dale2014', 'eta_balance': Fixed(1.0), 'other_params': Fi
 ### Nebular emission: `neb`
 
 **Structural keys:**
-- `'type'`: Backend: `'cue'` (Cue, default), `'cloudy'` (CLOUDY, slower, higher fidelity), `'cb19'` (Charlot & Bruzual 2019), `'gutkin16'` (Gutkin+2016 NEOGAL H II line tables), `'mappings'` or `'mappings_agn'` (MAPPINGS V stellar and AGN; **both backends are registered as experimental; both refuse loudly pending data rehabilitation** (#2082): stellar grid is 51.2% NaN, AGN backend lacks protocol surface), or `'none'` (off). Menu: `tengri.list_nebular_backends()`.
+- `'type'`: Backend: `'cue'` (Cue, default), `'cloudy'` (CLOUDY, slower, higher fidelity), `'cb19'` (Charlot & Bruzual 2019), `'gutkin16'` (Gutkin+2016 NEOGAL H II line tables), `'mappings'` or `'mappings_agn'` (MAPPINGS V stellar and AGN; **both backends are registered as experimental; both refuse loudly pending data rehabilitation**: stellar grid is 51.2% NaN, AGN backend lacks protocol surface), or `'none'` (off). Menu: `tengri.list_nebular_backends()`.
 - `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Exact synonym: `'other_params'` (reads best written last, after explicit per-param entries). Not `'*'` (retired).
-- `'full_catalog'`: `cue` only: bool, default `True` (#2239). Publishes the full ~138-line Cue-trained catalog. Set to `False` to narrow to the legacy 128-line CLOUDY/FSPS-matched subset, kept for cross-code comparisons. No-op on other backends.
-- `'nitrogen'`: `cue` only: `'absolute'` (default) or a relation name (`'nicholls17'`) (#2693). Selects the meaning of `gas_logno`; see the nebular notes below. Raises on other backends.
+- `'full_catalog'`: `cue` only: bool, default `True`. Publishes the full ~138-line Cue-trained catalog. Set to `False` to narrow to the legacy 128-line CLOUDY/FSPS-matched subset, kept for cross-code comparisons. No-op on other backends.
+- `'nitrogen'`: `cue` only: `'absolute'` (default) or a relation name (`'nicholls17'`). Selects the meaning of `gas_logno`; see the nebular notes below. Raises on other backends.
 - `'ionizing_combine'`: `cue` only: how the stellar ages are grouped into Cue calls, `'per_age'` (default), `'composite'` or `'young_old'`. `'per_age'` runs one Cue call per SSP age bin, each with that age's own ionizing shape and its own share of Q_H, and sums the line luminosities. `'composite'` runs one call on the summed ionizing spectrum, so every counted age shares one shape (faster). `'young_old'` runs two calls, one for ages below 1e7 yr and one for ages at or above it, each with the shape of its group. `'per_age'` and `'composite'` are both served by the fast nebular table: `'per_age'` at a fixed redshift, `'composite'` at any redshift. `'young_old'` uses the exact path. Raises on other backends.
 - `'balmer_series_n_max'`: `cue` only: `50` (default), an integer from 10 to 50, or `None`. Appends the hydrogen Balmer lines H11 to H`n_max` above Cue's last native line (H10) to the full catalog, each at its Case-B emissivity ratio to H-beta (Storey & Hummer 1995) at 10^4 K and 10^2 cm^-3. `None` (or 10) publishes Cue's own lines only. The ratios are fixed at that temperature and density and change by up to 6.7% for H24 and below, and 27% at H50, over 5000-20000 K and 10^2-10^3 cm^-3; each added line carries that change in its model sigma. The legacy 128-line subset (`full_catalog: False`) is never extended. Raises on other backends.
 - `'lyc_max_age_yr'`: `cue` only: `'all'` (default) or the oldest stellar age [yr] whose ionizing photons Cue counts. By default Q_H and the ionizing-spectrum shape come from every age bin of the SSP, so a quiescent galaxy has the Hα luminosity its old (post-AGB) Lyman continuum implies. `1e8` gives the former 100 Myr cut: Q_H, the shape and the nebular lines and continuum are bit-identical to it, and with a finite value `dust_attenuation['lyc_reprocessed_by']` defaults to `'young'`, so the stellar SED below 912 Å keeps the LyC of the ages Cue does not count, as before. `'all'` together with a finite value raises (see `lyc_reprocessed_by`). With a birth-cloud dust type (`two_component`, `age_binned`) the supported pairings are: `lyc_max_age_yr='all'` with `lyc_reprocessed_by='all'` (the default); `lyc_max_age_yr` <= `t_birth_yr` with `'young'`; and `t_birth_yr` < `lyc_max_age_yr` <= `1e8` with `'young'` (one warning about the 10-100 Myr gap). A finite value above `1e8` has no supported pairing and raises, because energy is created under `'young'` (LyC of ages between `t_birth_yr` and the cutoff stays in the SED while Cue re-emits it) and lost under `'all'` (LyC of ages beyond the cutoff is removed and never re-emitted). `single_component` and `wg00` have no young/old split, so this pairing check does not apply to them. Raises on other backends.
 - `'publish_line_fraction'`: `cue` only: bool, default `False`. Publishes `derived['nebular_line_frac']`, the line share of the nebular SED, lines / (continuum + lines), with `sed_nebular` and every observable unchanged. Required by `Spectroscopy(nebular_lines=False)`, which removes Cue's lines from the spectrum only, so the photometry keeps them while the caller fits the spectrum's lines with its own free amplitudes. Raises with DIG active.
-- `'grid'`: Path to the backend's own HDF5 grid file. Accepted only for `'cloudy'`, `'cb19'`, `'gutkin16'`, `'mappings'`, and `'mappings_agn'`; `None` (the default) resolves each backend's own packaged grid (#2220).
+- `'grid'`: Path to the backend's own HDF5 grid file. Accepted only for `'cloudy'`, `'cb19'`, `'gutkin16'`, `'mappings'`, and `'mappings_agn'`; `None` (the default) resolves each backend's own packaged grid.
 - `'mup'`: `gutkin16` only: upper stellar mass cutoff [M⊙], `100` (default) or `300`, the two m_up slices of the table. Other values raise.
 - `'continuum'`: `gutkin16` only: `'analytic'` (default; free-free plus two-photon continuum) or `'none'`. Other values raise.
 - `'model'`: MAPPINGS V stellar model (`'mappings'` type only): `'sb99'` (Starburst99) or `'bpass'` (BPASS v2.2).
@@ -469,7 +469,7 @@ neb={'type': 'cloudy', 'grid': {'logz': [-2, -1, 0], 'logU': [-3, -2, -1]}}
 
 ```python
 model = SEDModel.build(
-    ssp_data=ssp, observation=obs, sfh={...}, redshift=Fixed(0.1),
+    ssp_data=ssp, observation=obs, sfh={'type': 'dpl'}, redshift=Fixed(0.1),
     neb={'type': 'gutkin16', 'mup': 300, 'logU': Uniform(-4.0, -1.0), 'other_params': Fixed(DEFAULT)},
 )
 ```
@@ -483,7 +483,7 @@ model = SEDModel.build(
 - `'gutkin16'`: an explicit prior on `neb_logU` or `neb_log_nH` wider than the table (−4 to −1, 2 to 3) is refused at build, with the range to narrow to. Use `FREE` to take the table extent, or a prior inside it as in the example above.
 - `'gutkin16'`: at Z = 0.040 the public table's m_up = 300 rows are identical to its m_up = 100 rows. The table is used as published.
 - `'gutkin16'`: With `approx=FeaturePrecomp()` and a free `neb_logU`, the fast nebular table reproduces the exact gutkin16 line fluxes to 8e-4 per band at the default 16 nodes and to 5e-5 with `FeaturePrecomp(n_grid={'neb_logU': 32})`; the exact path interpolates the table's seven logU nodes with PCHIP and the fast table re-samples it.
-- Cue's `gas_logno` is its absolute [N/O] input by default; `neb={'type': 'cue', 'nitrogen': 'nicholls17'}` makes it the offset from the Nicholls+2017 N/O--O/H relation at `neb_logZ_gas`, the convention of `neb_dno` in the grid backends (which embody their own, unrecorded, relation; the two agree at the N/[O II] level, Cue/grid 0.78-0.99 over `neb_logZ_gas` -1 to 0). The [N/O] Cue is actually fed is the `log_no` property in both modes (#2693).
+- Cue's `gas_logno` is its absolute [N/O] input by default; `neb={'type': 'cue', 'nitrogen': 'nicholls17'}` makes it the offset from the Nicholls+2017 N/O--O/H relation at `neb_logZ_gas`, the convention of `neb_dno` in the grid backends (which embody their own, unrecorded, relation; the two agree at the N/[O II] level, Cue/grid 0.78-0.99 over `neb_logZ_gas` -1 to 0). The [N/O] Cue is actually fed is the `log_no` property in both modes.
 
 
 ### Shock emission: `shock`
@@ -491,13 +491,13 @@ model = SEDModel.build(
 **Structural keys:**
 - `'type'`: Shock backend: `'mappings'` (MAPPINGS V, default) or `'none'` (off).
 - `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Exact synonym: `'other_params'` (reads best written last, after explicit per-param entries). Not `'*'` (retired).
-- `'norm'`: Normalization: `'frac'` (scales the galaxy Hα), `'lhalpha'` (absolute Hα luminosity, decoupled from SFR), or `'component'` (explicit component label).
+- `'norm'`: Normalization: `'frac'` (`shock_frac` is the shock's share of the total Hβ, in [0, 1); the photoionized Hβ is the case-B value of the stellar ionizing photons), `'lhalpha'` (absolute Hα luminosity, decoupled from SFR), or `'component'` (explicit component label).
 - `'abundance'`: Abundance mode: `'solar'`, `'lmc'`, etc.
 - `'component'`: Component label for compartmentalization (advanced).
 
 **Minimal example:**
 ```python
-shock={'type': 'mappings', 'norm': 'frac', 'frac': Uniform(0, 1)}
+shock={'type': 'mappings', 'norm': 'frac', 'frac': Uniform(0, 0.9)}
 shock={'type': 'mappings', 'norm': 'lhalpha', 'lhalpha': 10**42}  # erg/s
 ```
 
@@ -512,20 +512,20 @@ shock={'type': 'mappings', 'norm': 'lhalpha', 'lhalpha': 10**42}  # erg/s
 **Structural keys:**
 - `'type'`: IGM model: `'inoue'` (Inoue+2014, default), `'madau'` (Madau+1995), `'meiksin06'` (Meiksin 2006), `'none'` (off).
 - `'all_params'`: Wildcard: sets every parameter in the group to `FREE` or `Fixed(DEFAULT)`. Exact synonym: `'other_params'` (reads best written last, after explicit per-param entries). Not `'*'` (retired).
-- `'patchy'`: Picket-fence vs smooth IGM: bool, model-dependent default.
+- `'patchy'`: Patchy reionization: bool, default `False`. Adds the damping wing and Gunn-Peterson absorption of a partly neutral IGM outside an ionized bubble on top of the Inoue+2014 mean IGM, with parameters `x_HI` (volume-averaged neutral fraction) and `bubble_mpc` (bubble radius [proper Mpc]). At `x_HI = 0` it equals the mean IGM.
 - `'dla'`: Damped Lyman alpha: omit for no DLA, or provide `{'type': ...}` for DLA models (e.g., `{'type': 'dla_lookback'}` to evolve DLA properties with redshift).
 
 **Minimal example:**
 ```python
 igm={'type': 'inoue'}  # Smooth IGM
-igm={'type': 'inoue', 'patchy': True}  # Picket-fence
+igm={'type': 'inoue', 'patchy': True, 'x_HI': Uniform(0, 1)}  # Patchy reionization
 igm={'type': 'inoue', 'dla': {'type': 'dla_lookback'}}  # With evolving DLA
 ```
 
 **Gotchas:**
 - IGM is applied **only to observed-frame wavelengths** (after redshifting). It affects photometry and spectroscopy, not rest-frame predictions.
 - IGM models are applied to **observer-frame** wavelengths, so redshift must be specified for IGM to have an effect.
-- `'patchy'` has minimal effect on Inoue (mostly Rayleigh scattering); larger on Madau.
+- `'patchy'` matters only where the IGM is partly neutral (reionization, z above about 5.5); it builds on Inoue+2014 whatever `'type'` names.
 
 
 ### Radio emission: `radio`
@@ -601,7 +601,7 @@ agn={'type': 'skirtor_stalevski', 'all_params': Fixed(DEFAULT)}
 **Gotchas:**
 - On `'composable'`, all six sub-blocks are **optional**. Omitting one deactivates it (e.g., no `'disc'` means no direct accretion disk emission).
 - Each sub-block follows the same grammar (type, all_params, parameters) as a top-level group.
-- `'norm': 'cigale_joint'` ties disc/torus/polar normalization to a single AGN-power reference; `'norm': 'independent'` lets each float freely. 
+- `'norm': 'cigale_joint'` ties disc/torus/polar normalization to a single AGN-power reference; `'norm': 'independent'` lets each float freely.
 - AGN sub-block names (`'disc'`, `'torus'`, etc.) are **single**, not plural. `'discs'` raises.
 
 
@@ -706,25 +706,17 @@ model.spec  # the Parameters object
 
 ### Export to YAML / JSON
 
-Round-trip serialization (planned for #75) will support:
+Round-trip serialization:
 
 ```python
-# Export to YAML
+# Export: to_yaml/to_json write the file when given a path and return the text
 model.to_yaml("config.yaml")
 model.to_json("config.json")
 
-# Load from file
-model = SEDModel.from_yaml("config.yaml", ssp_data=ssp, observation=obs)
+# Load: from_yaml takes the YAML text; from_dict takes a config dict
+with open("config.yaml") as f:
+    model = SEDModel.from_yaml(f.read(), ssp_data=ssp, observation=obs)
 model = SEDModel.from_dict(config_dict, ssp_data=ssp, observation=obs)
-```
-
-For now, use:
-
-```python
-import yaml
-config = model.spec.to_groups()
-with open("config.yaml", "w") as f:
-    yaml.dump(config, f)
 ```
 
 ### Round-trip semantics
@@ -894,3 +886,9 @@ model = SEDModel.build(ssp_data=ssp, observation=obs, sfh={'type': 'dpl'}, igm={
 - [Model grammar philosophy](model_grammar_design.md): design decisions behind the grammar
 - [Per-component parameter reference](components.md): every free/default parameter by component
 - [Configuration philosophy](model_grammar_design.md): why the grammar is structured this way
+
+```{toctree}
+:hidden:
+
+model_grammar_design
+```

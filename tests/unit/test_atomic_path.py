@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import os
+import threading
 from pathlib import Path
 
 import pytest
@@ -59,3 +61,42 @@ def test_h5py_file_round_trips_through_helper(tmp_path):
     with h5py.File(final, "r") as f:
         assert f.attrs["method"] == "nuts"
         assert list(f["params"][:]) == [1.0, 2.0]
+
+
+def test_two_threads_writing_one_path_get_separate_temp_files(tmp_path):
+    final = tmp_path / "shared.bin"
+    barrier = threading.Barrier(2, timeout=10)
+    temps: dict[int, str] = {}
+    errors: list[BaseException] = []
+
+    def writer(k: int) -> None:
+        payload = bytes([k]) * 4096
+        try:
+            with atomic_path(final) as tmp:
+                temps[k] = tmp
+                Path(tmp).write_bytes(payload)
+                barrier.wait()  # both temp files exist and are written before either publishes
+        except BaseException as exc:
+            errors.append(exc)
+
+    threads = [threading.Thread(target=writer, args=(k,)) for k in (1, 2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=20)
+
+    assert errors == []
+    assert temps[1] != temps[2]
+    assert final.read_bytes() in (bytes([1]) * 4096, bytes([2]) * 4096)
+    assert [p.name for p in tmp_path.iterdir()] == ["shared.bin"]
+
+
+def test_leftover_temp_file_is_not_listed_as_a_filter(monkeypatch):
+    """A writer killed mid-write leaves ``.name.dat.tmp-*.dat``; it is not a filter (#3609)."""
+    import tengri
+
+    names = ["SLOAN_SDSS_r.dat", ".SLOAN_SDSS_r.dat.tmp-123-456.dat"]
+    monkeypatch.setattr(os, "listdir", lambda _path: names)
+    listed = tengri.list_filters().names()
+    assert "SLOAN_SDSS_r" in listed
+    assert [name for name in listed if name.startswith(".")] == []

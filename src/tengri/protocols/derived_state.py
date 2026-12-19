@@ -40,9 +40,9 @@ _MISSING = object()  # sentinel for .get(name) without default; match dict.get
 class DerivedState:
     r"""Typed container for cross-component derived data.
 
-    Fields mirror ``tengri.forward.orchestrator._CANONICAL_UNITS``
-    one-for-one; every canonical derived key has a field with the same
-    name. ``None`` means "not populated by any upstream component".
+    Fields mirror the canonical derived keys one-for-one; every canonical
+    derived key has a field with the same name. ``None`` means "not populated
+    by any upstream component".
 
     Mutation via :meth:`with_` (the same pattern
     :class:`tengri.protocols.ForwardState` uses); never assign in place
@@ -69,10 +69,9 @@ class DerivedState:
     Registered with :func:`jax.tree_util.register_dataclass` so the
     bundle can ride through ``jax.lax.scan`` / ``jax.tree_map`` along
     with the rest of :class:`ForwardState`. Every field is a *data*
-    field: JAX traces each one. ``None`` defaults are static at trace
-    time; switching which fields are populated invalidates the JIT
-    cache, which is acceptable because a given :class:`tengri.SEDModel`
-    pins its component list at construction and never reshuffles.
+    field: JAX traces each one. ``None`` defaults are static at trace time; switching which fields
+    are populated invalidates the JIT cache, which is acceptable because a given
+    :class:`tengri.SEDModel` pins its component list at construction.
     """
 
     # Stellar: formed/surviving mass + SFR variants
@@ -606,6 +605,15 @@ class DerivedState:
     #: nothing read. A typed field is greppable and checkable; an untyped extra
     #: would reproduce the failure mode.
     log_line_lums_attenuated: jnp.ndarray | None = None
+    #: Shock (MAPPINGS V) part of ``log_line_lums``, aligned with ``line_waves``:
+    #: log10 [dex, erg/s], ``-inf`` on catalog lines with no shock counterpart.
+    #: Published by ``ShockNebular`` (#3924), which also adds it into
+    #: ``log_line_lums``. A dust component that reddens shock and photoionized
+    #: light through different screens reads it with ``log_line_lums_nebular``.
+    log_shock_line_lums: jnp.ndarray | None = None
+    #: Photoionized part of ``log_line_lums`` [dex, erg/s] when a shock is present
+    #: (``log_line_lums`` is then the sum of this and ``log_shock_line_lums``).
+    log_line_lums_nebular: jnp.ndarray | None = None
     # Stellar Lyman-continuum survival fraction where(λ<LYMAN_LIMIT_AA, neb_fesc, 1),
     # published by photoionized backends so two-component dust can honor the
     # fesc absorption on the per-age lnu_age path (#824).
@@ -736,6 +744,16 @@ class DerivedState:
     sed_shock_attenuated_precomp: jnp.ndarray | None = None
     sed_agn_attenuated_precomp: jnp.ndarray | None = None
 
+    # Line contributors (components that own emission lines, #3997): one shared domain,
+    # summed over the contributors in the chain. ``sed_line_contrib`` is the rest-frame
+    # line SED after each contributor's own screen [erg/s/Hz]; the instrument alone
+    # broadens it. The band tables are intrinsic to the contributor and unscreened by the
+    # stellar dust: observed band, rest band and spectrum pixels, rest-frame L_nu [erg/s/Hz].
+    sed_line_contrib: jnp.ndarray | None = None
+    line_contrib_phot_lnu_precomp: jnp.ndarray | None = None
+    line_contrib_restband_lnu_precomp: jnp.ndarray | None = None
+    line_contrib_spec_lnu_precomp: jnp.ndarray | None = None
+
     # Spectrum LUT (published only when approx=SpectrumPrecomp()
     # is set). Per-pixel rest-frame Lν contributions from each component
     # at spectrum pixel centers (effective wavelengths).
@@ -854,15 +872,14 @@ class DerivedState:
 
     @classmethod
     def field_names(cls) -> tuple[str, ...]:
-        """Tuple of every typed-field name (excludes ``_extras``)."""
+        """Tuple of every typed-field name."""
         return tuple(f.name for f in fields(cls) if f.name != "_extras")
 
     def with_(self, **overrides: Any) -> DerivedState:
         """Return a copy with selected fields replaced.
 
-        Unknown keys raise :class:`TypeError` (the dataclass-frozen
-        default) with a Levenshtein-2 ``Did you mean: ...`` hint if
-        the typo is close to a known field.
+        Unknown keys raise :class:`TypeError` with a ``Did you mean: ...``
+        hint if the typo is within edit distance 2 of a known field.
         """
         from dataclasses import replace
 
@@ -910,7 +927,7 @@ class DerivedState:
         return name in self._extras
 
     def keys(self) -> list[str]:
-        """Names of fields with non-None values + any keys in _extras."""
+        """Names of fields with non-None values, plus any extra keys."""
         live = [n for n in self.field_names() if getattr(self, n) is not None]
         live.extend(self._extras.keys())
         return live
@@ -947,14 +964,11 @@ class DerivedState:
         """Build a bundle from a plain dict.
 
         Strict by default: when ``allow_extras=False``, keys outside
-        the typed set raise :class:`TypeError` with a Levenshtein-2
-        "Did you mean: ..." hint. Production write paths
-        (:meth:`ForwardState.__post_init__`, :meth:`ForwardState.with_`)
-        rely on this strictness to catch typos at trace time.
+        the typed set raise :class:`TypeError` with a ``Did you mean: ...``
+        hint (edit distance 2).
 
-        Pass ``allow_extras=True`` to spill unknown keys into
-        ``_extras`` (still readable via mapping syntax). Used by the
-        legacy-compat tests; not used by production code.
+        Pass ``allow_extras=True`` to keep unknown keys as extras (still
+        readable via mapping syntax).
         """
         known = set(cls.field_names())
         typed = {k: v for k, v in d.items() if k in known}
@@ -979,8 +993,8 @@ class DerivedState:
     def to_dict(self) -> dict[str, Any]:
         """Return a plain dict; the inverse of :meth:`from_dict`.
 
-        Non-None typed fields are included; ``_extras`` is merged in.
-        Useful for serialization, debugging, and gradual migration.
+        Non-None typed fields are included; extras are merged in.
+        Useful for serialization and debugging.
         """
         out: dict[str, Any] = {
             n: getattr(self, n) for n in self.field_names() if getattr(self, n) is not None

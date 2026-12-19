@@ -1456,7 +1456,7 @@ class SpectralIndexData:
 
     Notes
     -----
-    **Velocity-dispersion convention (#3466)**: ``values`` are the indices as
+    **Velocity-dispersion convention**: ``values`` are the indices as
     measured on the observed spectrum, at its own velocity dispersion. They are
     not corrected to :math:`\\sigma = 0`. The model index that
     :meth:`~tengri.SEDModel.predict_spectral_indices` returns is measured on the
@@ -1514,12 +1514,6 @@ class SpectralIndexData:
         -------
         tuple
             Cache key derived from index definitions and array shapes.
-
-        Notes
-        -----
-        Index definitions are keyed by content as they define the likelihood function.
-        Value and error arrays are keyed by shape only (array values don't affect
-        the program, only the per-galaxy data does).
         """
         return derive_key(self, _SPECTRAL_INDEX_DATA_CACHE_KEY_POLICY)
 

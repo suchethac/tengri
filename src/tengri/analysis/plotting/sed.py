@@ -459,8 +459,6 @@ def sfh_sed_comparison(
 ) -> "plt.Figure":
     """Two-panel figure: SFH realizations (left) + corresponding SEDs (right).
 
-    Essential for the SFH gallery and burstiness story.
-
     Parameters
     ----------
     model : tengri.SEDModel

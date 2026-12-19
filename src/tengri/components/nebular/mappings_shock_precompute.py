@@ -13,14 +13,15 @@ curves via a precomputed ``(n_lines, n_filt)`` weight matrix.
 
 References
 ----------
-.. [1] D. A. Allen et al., "The Distance and Metallicity of the Galaxy M33,"
-       ApJS, 178, 20 (2008). https://doi.org/10.1086/589652
-.. [2] R. J. R. Sutherland and M. A. Dopita, "Spectral Synthesis Modeling
-       of AGN Heating in Starburst and Post-Starburst Galaxies," ApJS, 229,
-       34 (2017). https://doi.org/10.3847/1538-4365/aa6541
-.. [3] D. Alarie and C. Morisset, "Synthetic Narrow-Line Emission from a
-       Large Grid of CLOUDY Models," Rev. Mex. Astron. Astrofis., 55, 279
-       (2019). https://doi.org/10.22201/ia.01851101p.2019.55.02.14
+.. [1] M. G. Allen, B. A. Groves, M. A. Dopita, R. S. Sutherland and L. J. Kewley,
+       "The MAPPINGS III Library of Fast Radiative Shock Models," ApJS, 178, 20 (2008).
+       https://doi.org/10.1086/589652
+.. [2] R. S. Sutherland and M. A. Dopita, "Effects of Preionization in Radiative
+       Shocks. I. Self-consistent Models," ApJS, 229, 34 (2017).
+       https://doi.org/10.3847/1538-4365/aa6541
+.. [3] A. Alarie and C. Morisset, "Extensive Online Shock Model Database,"
+       Rev. Mex. Astron. Astrofis., 55, 377 (2019).
+       https://doi.org/10.22201/ia.01851101p.2019.55.02.21
 
 """
 
@@ -36,9 +37,9 @@ from tengri.components.nebular._constants import (
     _LSUN_ERG,
 )
 from tengri.components.nebular.shock import (
-    _grids_for,
     _load_mappings_grids,
     _resolve_abundance,
+    _shock_grid,
 )
 from tengri.utils.band_projection import delta_line_matrix
 from tengri.utils.filter_convention import FilterConvention
@@ -64,6 +65,7 @@ def precompute(
     *,
     shock_abundance: str = "solar",
     shock_component: str = "combined",
+    shock_model: str = "mappings",
     convention: FilterConvention,
 ) -> dict:
     """Build preintegrated MAPPINGS shock grid, auto-collapsing Fixed axes.
@@ -87,6 +89,9 @@ def precompute(
     shock_component : str, keyword-only
         Component: ``"shock"``, ``"precursor"``, or ``"combined"``.
         Default: ``"combined"``.
+    shock_model : str, keyword-only
+        Only ``"mappings"`` is supported: the Flury grid has a fourth axis
+        (metallicity) that this 3-axis table does not carry.
 
     Returns
     -------
@@ -94,6 +99,7 @@ def precompute(
         Keys:
 
         - ``line_wavelengths``: (n_lines,) array [Angstrom].
+        - ``ha_index``: index of the Halpha line in the line list.
         - ``grid_axes``: tuple of full grid axes (jax arrays).
         - ``axes``: tuple of remaining (non-collapsed) grid axes.
         - ``line_ratios_grid``: grid of line-to-Hβ ratios.
@@ -101,11 +107,10 @@ def precompute(
 
     References
     ----------
-    .. [1] D. A. Allen et al., "The Distance and Metallicity of the Galaxy M33,"
-           ApJS, 178, 20 (2008).
-    .. [3] D. Alarie and C. Morisset, "Synthetic Narrow-Line Emission from a
-           Large Grid of CLOUDY Models," Rev. Mex. Astron. Astrofis., 55, 279
-           (2019).
+    .. [1] M. G. Allen, B. A. Groves, M. A. Dopita, R. S. Sutherland and L. J. Kewley,
+           "The MAPPINGS III Library of Fast Radiative Shock Models," ApJS, 178, 20 (2008).
+    .. [3] A. Alarie and C. Morisset, "Extensive Online Shock Model Database,"
+           Rev. Mex. Astron. Astrofis., 55, 377 (2019).
 
     Notes
     -----
@@ -116,6 +121,11 @@ def precompute(
     interpolation at runtime.
 
     """
+    if shock_model != "mappings":
+        raise ValueError(
+            f"The shock precompute table supports shock_model='mappings' only, got "
+            f"{shock_model!r}: the Flury grid has a metallicity axis it does not carry."
+        )
     grids = _load_mappings_grids()
 
     if grids is None or "mappings5" not in grids:
@@ -173,6 +183,7 @@ def precompute(
 
     return {
         "line_wavelengths": jnp.asarray(line_waves),
+        "ha_index": list(g["line_names"]).index("HA_6563A"),
         "line_weight_matrix": jnp.asarray(line_weight_matrix),
         "line_ratios_grid": jnp.asarray(grid_vbn),
         "grid_axes": axes_jax,
@@ -209,6 +220,8 @@ def build_lookup(preint: dict, **kwargs: Any) -> dict:
     line_ratios_grid = preint["line_ratios_grid"]
     grid_axes = preint["grid_axes"]
     collapsed_axes = preint.get("_collapsed_axes", {})
+    # A hand-built table without the index anchors on its last line.
+    ha_index = preint.get("ha_index", -1)
 
     @jax.jit
     def predict_lines(l_shock_halpha, *free_axis_vals):
@@ -245,9 +258,8 @@ def build_lookup(preint: dict, **kwargs: Any) -> dict:
         ratios_interp = library_lookup(line_ratios_grid, grid_axes, full_point)
         # ratios_interp: shape (n_lines,)
 
-        # Normalize to unity Hα ratio: Hα is typically the last line
-        # Use Hα ratio as the denominator
-        r_ha = ratios_interp[-1]  # Hα is typically last
+        # Normalize to unity H-alpha ratio, found by name
+        r_ha = ratios_interp[ha_index]
         r_ha_safe = jnp.where(r_ha > 0.0, r_ha, jnp.ones_like(r_ha))
 
         # L_line = (ratio / r_ha) * l_shock_halpha
@@ -270,6 +282,7 @@ def shock_band_coefficients(
     line_delta_v_kms: object,
     *,
     convention: FilterConvention,
+    shock_model: str = "mappings",
 ) -> object:
     """Band of one unit-luminosity shock line through each filter, both frames.
 
@@ -290,13 +303,16 @@ def shock_band_coefficients(
     line_sigma_kms, line_delta_v_kms : array_like, shape (n_lines,)
         Width and offset of each MAPPINGS V line [km/s], from the observation's kinematic
         groups (``line_kinematics_at``).
+    shock_model : str, keyword-only
+        The shock library whose line list the coefficients follow: ``"mappings"``
+        or ``"flury2025"``.
 
     Returns
     -------
     ndarray, shape (n_lines, 2, n_filt) or None
         Observed (index 0, at ``redshift``) and rest (index 1, at 0) band of a
         unit-luminosity line [erg/s/Hz per erg/s]; ``n_lines`` follows the
-        MAPPINGS V line list the backend uses. None when the grid is absent,
+        line list of the ``shock_model`` grid. None when the grid is absent,
         since the backend then runs on a different line list.
 
     Notes
@@ -309,10 +325,10 @@ def shock_band_coefficients(
     from tengri.components.nebular._shared import render_nebular_lines
     from tengri.observation.photometry import lnu_filter_integral_batch
 
-    grids = _load_mappings_grids()
-    if grids is None or "mappings5" not in grids:
+    grid = _shock_grid(shock_model)
+    if grid is None:
         return None
-    line_waves = jnp.asarray(grids["mappings5"]["line_wavelengths_aa"])
+    line_waves = jnp.asarray(grid["line_wavelengths_aa"])
     wave = jnp.asarray(wave)
     n_lines = int(line_waves.shape[0])
 
@@ -354,7 +370,7 @@ def band_table(ctx, *, component: str, slot: str):
     """Build the shock line-band coefficients, or the refusal that says why they are absent.
 
     The coefficients are built at the model's one fixed redshift on the chain's photometry
-    filter cache, and the line list is the MAPPINGS V grid's.
+    filter cache, and the line list is that of the shock component's own grid.
     """
     from tengri.components.nebular._shared import free_line_kinematics, rendered_line_kinematics
     from tengri.components.nebular.shock_model import ShockNebular
@@ -365,12 +381,12 @@ def band_table(ctx, *, component: str, slot: str):
     reason = _band_table_refusal(ctx, shock, stellar)
     if reason is not None:
         return Decline(reason)
-    grids = _grids_for(shock.config.abundance)
-    if grids is None:
+    grid = _shock_grid(shock.config.model, shock.config.abundance)
+    if grid is None:
         return Decline(
             "abundance='allen2008' runs on the hardcoded table, so the line list is not fixed"
         )
-    waves = grids["mappings5"]["line_wavelengths_aa"]
+    waves = grid["line_wavelengths_aa"]
     free = free_line_kinematics(ctx, waves)
     if free:
         return Decline(
@@ -386,7 +402,8 @@ def band_table(ctx, *, component: str, slot: str):
         sigma_kms,
         delta_v_kms,
         convention=ctx.bands.convention,
+        shock_model=shock.config.model,
     )
     if coeff is None:
-        return Decline("the MAPPINGS V line grid is absent, so the line list is not fixed")
+        return Decline("the shock line grid is absent, so the line list is not fixed")
     return BandTable(coeff)

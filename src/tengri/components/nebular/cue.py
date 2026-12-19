@@ -122,6 +122,7 @@ from tengri.components.nebular._constants import _LOG10_ZSUN
 from tengri.components.nebular._default_nitrogen import NITROGEN_MODES, relation_offset
 from tengri.components.nebular._line_ingest import (
     cloudy_labels_to_vacuum,
+    cue_lab_wavelength_correction,
 )
 from tengri.components.nebular._params import (
     CUE_GAS_EXTRA_PARAMS,
@@ -626,13 +627,20 @@ def _load_cue_weights_eager(npz_path: str) -> CueWeights:
     # blend labels go to the line list's vacuum blend centers (#3113). The
     # conversion is monotonic, so the sort order below is unchanged.
     nn_line_wav = cloudy_labels_to_vacuum(npz["nn_line_wavelength"])
+    # Seven of Cue's far-infrared fine-structure lines are off from the laboratory
+    # values after the Cloudy air-to-vacuum conversion. Correct them once, at
+    # load, keyed by matching each Cue line to its laboratory line within
+    # 1.5e-3 relative. Every other line stays bit-identical.
+    nn_line_wav = cue_lab_wavelength_correction(nn_line_wav)
 
     return CueWeights(
         line_nets=tuple(line_nets),
         cont_net=cont_net,
         line_names=_LINE_NAMES,
         line_wav_selections=tuple(line_wav_sels),
-        sorted_line_wav=cloudy_labels_to_vacuum(npz["sorted_line_wavelength"]),
+        sorted_line_wav=cue_lab_wavelength_correction(
+            cloudy_labels_to_vacuum(npz["sorted_line_wavelength"])
+        ),
         nn_line_wav=nn_line_wav,
         line_old_idx=np.asarray(npz["line_old_idx"]),
         cont_wav=np.asarray(npz["cont_wavelength"]),
@@ -2675,6 +2683,8 @@ class CueBackend(NebularBackendDefaults):
         neb_fdust_frac: float = DEFAULT_NEB_FDUST_FRAC,
         line_sigma_kms: float = 0.0,
         template_data: Any | None = None,
+        *,
+        _fixed_line_cells=None,
         **neb_params,
     ) -> jnp.ndarray:
         """Predict total nebular emission on an arbitrary wavelength grid.
@@ -2765,7 +2775,9 @@ class CueBackend(NebularBackendDefaults):
 
         # Add emission lines via the shared renderer: Gaussians of the
         # lines' velocity widths integrated over the grid cells (a width of 0 is a delta).
-        neb_sed = cont_lsun + render_nebular_lines(line_wav, line_lum, ssp_wave, line_sigma_kms)
+        neb_sed = cont_lsun + render_nebular_lines(
+            line_wav, line_lum, ssp_wave, line_sigma_kms, _fixed_cells=_fixed_line_cells
+        )
 
         # Convert from internal Lsun/Hz to erg/s/Hz
         return neb_sed * _LSUN_ERG

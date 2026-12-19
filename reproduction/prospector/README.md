@@ -66,7 +66,7 @@ Without `SPS_HOME` the notebook stops at Setup with a message. The
 notebook needs an FSPS compiled with **MIST isochrones + MILES spectral
 library**; `sp.libraries` reports the combination your build uses, and a
 matching build prints `['mist', 'miles', ...]` with 5994 wavelengths over 12
-metallicities. (MILES was python-fsps's default once; it is not any more.)
+metallicities.
 
 tengri downloads the matching grid automatically (next section). If your FSPS
 uses a different isochrone or library, swap the catalog name in the "Common
@@ -130,8 +130,8 @@ The nebular block is the deliberate exception — FSPS's Byler+2017
 Cloudy grid and tengri's Cue emulator use different photoionization
 inputs, so the Hα ratio is reported rather than forced to agree.
 
-Two *default conventions* differ and are switchable (#961): tengri's
-energy balance excludes the Lyman continuum from dust heating (#922),
+Two *default conventions* differ and are switchable: tengri's
+energy balance excludes the Lyman continuum from dust heating,
 so its 30–1000 μm far-IR sits 0.4 % below FSPS at the star-forming fiducial
 (ratio 0.996). `dust_attenuation={'lyc_in_energy_balance': True}` opts into the FSPS
 convention (0.998; §6 prints both ratios). And tengri defaults the IGM **on** (Inoue+2014)

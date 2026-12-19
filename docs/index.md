@@ -9,7 +9,7 @@
 
 Tengri is a panchromatic galaxy SED inference library in JAX. One forward model covers stellar populations, dust, nebular emission, AGN, and IGM, from X-rays to radio. Inference backends plug in as registrations: optimizers from `optax`, samplers from `BlackJAX`, variational inference from `NIFTy.re`. Gradients are exact.
 
-Pre-1.0, developed as a community effort, with the public API still moving in places. The repository will move to the `tengri-project` GitHub organization shortly.
+Pre-1.0: the public API is still moving in places.
 
 ---
 
@@ -24,9 +24,9 @@ originates from; no religious claim or appropriation is intended.*
 
 ## At a glance
 
-One object manages everything: all components (stellar, dust, nebular, AGN, IGM, radio, X-ray) register into a single SED chain. Pure JAX means JIT, `vmap`, and autodiff work from SSP grid to log-likelihood, with one code path serving both grid exploration and Bayesian inference.
+Every component (stellar, dust, nebular, AGN, IGM, radio, X-ray) registers into a single SED chain. Because the forward model is pure JAX, JIT, `vmap`, and autodiff work from the SSP grid to the log-likelihood, and the same model serves grid exploration and Bayesian inference.
 
-Build via recipe: `SEDModel.build(sfh={...}, dust_attenuation={...}, neb={...})`. The `tengri.recipes` module covers standard cases.
+Build a model with `SEDModel.build(sfh={...}, dust_attenuation={...}, neb={...})`, or start from a curated entry in `tengri.recipes`.
 
 ```python
 import jax
@@ -42,8 +42,7 @@ obs = Observation(photometry=Photometry.from_names(
     ["sdss_u", "sdss_g", "sdss_r", "sdss_i", "sdss_z"]
 ))
 
-# Known-z mock: fixing redshift builds a single-z photometry table in
-# seconds (leave the recipe's free z for real catalogs).
+# Known-z mock: fix the redshift here; leave the recipe's free z for real catalogs.
 config  = recipes.star_forming_photometry()
 config["redshift"] = Fixed(0.05)
 sed     = SEDModel.build(ssp_data=ssp, observation=obs, **config)
@@ -69,11 +68,11 @@ tengri.search("torus")      # full-text across the registry
 tengri.doctor()             # install + JAX backend + SSP files
 ```
 
-Available from the CLI: `python -m tengri summary`. Nothing updates by hand: a model registered through `@register_agn_model` shows up in the registries without a documentation edit.
+Available from the CLI: `python -m tengri summary`.
 
 ## Citation
 
-Component-level citation: every model, SSP grid, and backend carries its own cite.
+Every model, SSP grid, and backend carries its own citation.
 
 ```python
 tengri.print_components_bibtex(result)   # BibTeX for components that ran
@@ -85,15 +84,11 @@ While Paper I is in preparation, cite tengri as:
 > High-Dimensional Bayesian Inference from Galaxy Spectral Energy
 > Distributions*, in prep. (2026).
 
-## How this was built
-
-Built in close collaboration between a human author and AI agents. Components are verified against established codes; the development trail is kept open in the repository.
-
 ## Get involved
 
 Contributors at every level are welcome. If a science case you care about is not yet supported (a new emission mechanism, an observation mode, a sampler from a paper you read last week), that is the conversation we want to have.
 
-Contribute via the issue tracker at [github.com/suchethac/tengri](https://github.com/suchethac/tengri), or write [astro.tengri@gmail.com](mailto:astro.tengri@gmail.com) for anything that does not fit in an issue (collaborations, the org move, joining the project).
+Contribute via the issue tracker at [github.com/suchethac/tengri](https://github.com/suchethac/tengri), or write to [astro.tengri@gmail.com](mailto:astro.tengri@gmail.com) for anything that does not fit in an issue (collaborations, joining the project).
 
 ## License
 
@@ -110,6 +105,7 @@ and [NOTICE](https://github.com/suchethac/tengri/blob/main/NOTICE).
    installation
    spine/00_quickstart
    spine/model_catalog
+   known_limitations
    citation
 
 .. toctree::
@@ -121,19 +117,23 @@ and [NOTICE](https://github.com/suchethac/tengri/blob/main/NOTICE).
    spine/02_sed_anatomy
    spine/03_discovering_the_menu
    spine/04_building_models
-   model_grammar_design
+   forward_model
+   spine/08_emission_lines
+   spine/12_simulation_populations
 
 .. toctree::
    :caption: Fitting workflows
    :maxdepth: 1
    :hidden:
 
+   method_selection
+   spine/05_fitting_photometry
    spine/06_fitting_spectroscopy
    spine/07_joint_photo_spec
    spine/10_fastspecfit_joint_fit
    spine/11_catalog_fits
    batched_spectroscopy
-   spine/12_simulation_populations
+   performance/index
 
 .. toctree::
    :caption: Example gallery
@@ -155,17 +155,10 @@ and [NOTICE](https://github.com/suchethac/tengri/blob/main/NOTICE).
    :maxdepth: 1
    :hidden:
 
-   api/index
-   forward_model
-   model_configuration
-   components
    model_reference/index
+   model_configuration
    units
-   method_selection
-   performance/index
-   performance/memory
-   performance/compilation
-   known_limitations
+   api/index
 
 .. toctree::
    :caption: Experimental
