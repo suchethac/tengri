@@ -1400,9 +1400,9 @@ def xray_hotgas(
     .. [2] G. Yang et al., "Fitting AGN/galaxy X-ray-to-radio SEDs with
        CIGALE and improvement of the code," ApJ, 927, 192 (2022).
        https://doi.org/10.3847/1538-4357/ac4971
-    .. [3] S. Mineo et al., "The hot and energetic universe: The X-ray binary
-       populations in normal galaxies," ApJ, 745, 181 (2012).
-       https://doi.org/10.1088/0004-637X/745/2/181
+    .. [3] S. Mineo et al., "X-ray emission from star-forming galaxies - I. High-mass X-ray
+       binaries," MNRAS, 419, 2095 (2012).
+       https://doi.org/10.1111/j.1365-2966.2011.19862.x
     """
     nu = _C_AA / wavelength
     E_keV = _H_PLANCK * nu / _KEV_TO_ERG
