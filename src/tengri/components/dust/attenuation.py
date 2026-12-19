@@ -899,10 +899,9 @@ def prevot_smc(
     ----------
     .. [1] M. Prevot et al., "The Ultraviolet Extinction Curve in the Small
        Magellanic Cloud from 1200 Å to 3200 Å," A&A, 132, 389 (1984).
-    .. [2] J. Calistro Rivera et al., "AGNfitter: A Bayesian MCMC approach to
-       fitting spectral energy distributions of Active Galactic Nuclei,"
-       ApJ, 863, 56 (2018). arXiv:1808.04989.
-       https://doi.org/10.3847/1538-4357/aad235
+    .. [2] G. Calistro Rivera et al., "AGNfitter: A Bayesian MCMC Approach to Fitting
+       Spectral Energy Distributions of AGNs," ApJ, 833, 98 (2016).
+       https://doi.org/10.3847/1538-4357/833/1/98
     """
     # Convert wavelength from Å to μm
     wavelength_um = wavelength / 1e4
@@ -2311,11 +2310,11 @@ def wg00_cloudy(
     References
     ----------
     .. [1] A. Natta and N. Panagia, "Extinction in inhomogeneous clouds," ApJ, 287, 228 (1984).
-       https://doi.org/10.1086/162686
+       https://doi.org/10.1086/162681
 
     .. [2] D. Calzetti, A. L. Kinney, and T. Storchi-Bergmann, "Dust Extinction of the Stellar
        Continua in Starburst Galaxies: The Ultraviolet and Optical Extinction Law,"
-       ApJ, 429, 582 (1994). https://doi.org/10.1086/174348
+       ApJ, 429, 582 (1994). https://doi.org/10.1086/174346
 
     .. [3] A. N. Witt and K. D. Gordon, "Multiple Scattering in Clumpy Media. II. Galactic
        Environments," ApJ, 528, 799 (2000). Section 3.2, "homogeneous" model.
@@ -2398,7 +2397,7 @@ def wg00_dusty(
     References
     ----------
     .. [1] A. Natta and N. Panagia, "Extinction in Inhomogeneous Clouds,"
-       ApJ, 287, 228 (1984). https://doi.org/10.1086/162686
+       ApJ, 287, 228 (1984). https://doi.org/10.1086/162681
 
     .. [2] M. P. Hobson and L. Padman, "A Probabilistic Approach to Extinction
        in Irregular Media," MNRAS, 264, 161 (1993).

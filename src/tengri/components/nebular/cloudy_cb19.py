@@ -1420,9 +1420,9 @@ class CB19Backend(NebularBackendDefaults):
 
         References
         ----------
-        .. [1] M. Martinez-Paredes et al., "The 3MdB stellar and AGN library of
-           CLOUDY models," MNRAS, 527, 11698 (2024). arXiv:2308.05604.
-           https://doi.org/10.1093/mnras/stad3891
+        .. [1] M. Martinez-Paredes et al., "On the origin of optical and IR emission lines
+           in star-forming galaxies," MNRAS, 525, 2916 (2023). arXiv:2308.05604.
+           https://doi.org/10.1093/mnras/stad2447
 
         Notes
         -----
@@ -1519,9 +1519,9 @@ class CB19Backend(NebularBackendDefaults):
 
         References
         ----------
-        .. [1] M. Martinez-Paredes et al., "The 3MdB stellar and AGN library of
-           CLOUDY models," MNRAS, 527, 11698 (2024). arXiv:2308.05604.
-           https://doi.org/10.1093/mnras/stad3891
+        .. [1] M. Martinez-Paredes et al., "On the origin of optical and IR emission lines
+           in star-forming galaxies," MNRAS, 525, 2916 (2023). arXiv:2308.05604.
+           https://doi.org/10.1093/mnras/stad2447
         .. [2] D. E. Osterbrock and G. J. Ferland, "Astrophysics of Gaseous Nebulae
            and Active Galactic Nuclei," 2nd edn. (University Science Books, 2006).
            Table 4.4: Case B recombination coefficients.

@@ -6752,7 +6752,12 @@ _STRUCTURAL_ROUNDTRIP: dict[str, tuple[_Structural, ...]] = {
             "birth_cloud",
             only_types=("two_component", "age_binned"),
         ),
-        _Structural("shock_screen", "dust_shock_screen", "diffuse", only_types=("two_component",)),
+        _Structural(
+            "shock_screen",
+            "dust_shock_screen",
+            "diffuse",
+            only_types=("two_component", "age_binned"),
+        ),
         _Structural("agn_screen", "dust_agn_screen", "none", only_types=("two_component",)),
         _Structural("age_mixture", "dust_age_mixture", "grouped", only_types=("two_component",)),
         _Structural(
