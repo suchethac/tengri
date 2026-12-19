@@ -77,7 +77,7 @@ Fresh scouts every 5 iterations. Deterministic refinement in between. This gives
 
 ```python
 # Just works. Uses the optimal schedule internally.
-# vi (NIFTy geoVI); the Fitter.run default is mcmc_nuts_fast.
+# vi (NIFTy geoVI); the Fitter.run default is mcmc_nuts.
 result = fitter.run("vi", n_iterations=15)
 ```
 
