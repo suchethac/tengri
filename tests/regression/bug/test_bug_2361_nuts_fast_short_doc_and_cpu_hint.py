@@ -88,15 +88,17 @@ def test_pmap_error_message_cpu_platform():
     from tengri.inference.backends.mcmc._shared import _resolve_chain_parallel
 
     try:
-        _resolve_chain_parallel("pmap", n_chains=4)
+        _resolve_chain_parallel(
+            "pmap", n_chains=jax.device_count() + 1
+        )  # more chains than devices
         pytest.fail("Should raise ValueError for pmap with insufficient devices")
     except ValueError as e:
         error_msg = str(e)
         assert "TENGRI_HOST_DEVICES" not in error_msg, (
             f"Error message should not mention TENGRI_HOST_DEVICES on CPU; got: {error_msg}"
         )
-        assert "vmap is faster than pmap" in error_msg, (
-            f"Error message should mention vmap is faster on CPU; got: {error_msg}"
+        assert "sequential" in error_msg, (
+            f"Error message should point CPU users at sequential; got: {error_msg}"
         )
 
 
