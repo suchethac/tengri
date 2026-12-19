@@ -22,6 +22,12 @@ from tengri import DEFAULT, Fixed, SEDModel
 
 pytestmark = pytest.mark.contract
 
+
+def _formed(sfr, t):
+    """Formed mass from lookback 0: trapezoid plus the first cell held flat (#3228)."""
+    return np.trapezoid(sfr, t) + sfr[0] * t[0]
+
+
 _W = Fixed(DEFAULT)
 _Z = Fixed(0.05)
 _CONST = {
@@ -128,8 +134,8 @@ def test_burst_mixture_is_applied(ssp_data_fsps):
 
     # And it carries exactly f of the formed mass, which is itself unchanged.
     assert abs(float(s_mix.derived["log_mstar_formed"]) - 10.0) < 1e-6
-    m_total = np.trapezoid(sfr_mix, lbt)
-    m_burst = np.trapezoid(sfr_mix - (1.0 - f) * sfr_const, lbt)
+    m_total = _formed(sfr_mix, lbt)
+    m_burst = _formed(sfr_mix - (1.0 - f) * sfr_const, lbt)
     assert abs(m_burst / m_total - f) < 1e-6, (
         f"burst carries {m_burst / m_total:.6f} of the mass, not {f:.6f}"
     )

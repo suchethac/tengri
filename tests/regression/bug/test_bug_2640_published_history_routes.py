@@ -116,7 +116,10 @@ def test_published_histories_are_bounded_rescaled_and_agree(synthetic_ssp_wide, 
     out = model.predict_sfh(extra, grid="native")
     np.testing.assert_allclose(np.asarray(out["t_gyr"]) * 1e9, lbt, rtol=1e-12)
     np.testing.assert_allclose(np.asarray(out["sfr_full"]), sfr, rtol=1e-10, atol=0.0)
-    np.testing.assert_allclose(np.trapezoid(np.asarray(out["sfr_mean"]), lbt), formed, rtol=1e-8)
+    sfr_mean = np.asarray(out["sfr_mean"])
+    np.testing.assert_allclose(
+        np.trapezoid(sfr_mean, lbt) + sfr_mean[0] * lbt[0], formed, rtol=1e-8
+    )
 
 
 @pytest.mark.parametrize(("sfh", "extra"), [c for c in _cases() if "table" not in c.id])

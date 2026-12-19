@@ -84,7 +84,8 @@ def _params(model, xi, sigma=PSD_SIGMA):
 def _table_integral(t_obs_gyr):
     """Trapezoid of the table over its lookback support: the target of the field mean."""
     lbt_yr = (t_obs_gyr - T_NODES_GYR[::-1]) * 1e9
-    return float(np.trapezoid(SFR_NODES[::-1], lbt_yr))
+    sfr = SFR_NODES[::-1]
+    return float(np.trapezoid(sfr, lbt_yr) + sfr[0] * lbt_yr[0])  # first cell, #3228
 
 
 def _table_on(lbt_yr):

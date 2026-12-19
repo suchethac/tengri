@@ -10797,7 +10797,7 @@ class SEDModel(_ModelRuntime):
         # values someone happened to test; the rest kept the divergent path. Now
         # there is no path to diverge.
         state_orch = self.predict_state(params)
-        _, sfr = self._publish_history(sfr, params, state_orch)
+        t_pub, sfr = self._publish_history(sfr, params, state_orch)
         weights = jnp.asarray(state_orch.derived["age_weights"])
         mass_formed = jnp.sum(weights)
 
@@ -10806,21 +10806,12 @@ class SEDModel(_ModelRuntime):
         # published value to avoid duplicating the computation (#2613).
         mass_surviving = 10.0 ** jnp.asarray(state_orch.derived["log_mstar_surviving"])
 
-        # SFR averages, time-weighted mean over a lookback-time window.
-        # <SFR>_T = sum(SFR_i * dt_i) / sum(dt_i)  for all age_i <= T.
-        # Use jnp.gradient for symmetric bin widths; avoids the trapezoid boundary
-        # artifact where zeroing SFR outside the window but keeping the full age
-        # axis creates a phantom half-bin contribution at the window edge.
-        dt = jnp.gradient(self.age_yr)
-        mask_100 = self.age_yr <= 1e8
-        numerator_100 = jnp.sum(jnp.where(mask_100, sfr * dt, 0.0))
-        denom_100 = jnp.maximum(jnp.sum(jnp.where(mask_100, dt, 0.0)), 1.0)
-        sfr_100myr = jnp.where(jnp.sum(mask_100) > 1, numerator_100 / denom_100, sfr[0])
+        # SFR averages: the one estimator the stellar component publishes, the
+        # mass formed in the window over its length (#3228).
+        from tengri.components.stellar.sfh.sfr_window import time_weighted_sfr
 
-        mask_10 = self.age_yr <= 1e7
-        numerator_10 = jnp.sum(jnp.where(mask_10, sfr * dt, 0.0))
-        denom_10 = jnp.maximum(jnp.sum(jnp.where(mask_10, dt, 0.0)), 1.0)
-        sfr_10myr = jnp.where(jnp.sum(mask_10) > 1, numerator_10 / denom_10, sfr[0])
+        sfr_100myr = time_weighted_sfr(sfr, t_pub, 1e8)
+        sfr_10myr = time_weighted_sfr(sfr, t_pub, 1e7)
 
         # sSFR
         mass_for_ssfr = jnp.where(jnp.isnan(mass_surviving), mass_formed, mass_surviving)
