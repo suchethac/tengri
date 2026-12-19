@@ -1,0 +1,936 @@
+{
+ "agn_panchromatic": {
+  "agn": {
+   "all_params": [
+    "SENTINEL",
+    "FREE"
+   ],
+   "disc": {
+    "all_params": [
+     "SENTINEL",
+     "FREE"
+    ],
+    "type": "multicolor"
+   },
+   "nlr": {
+    "all_params": [
+     "SENTINEL",
+     "FREE"
+    ],
+    "type": "analytic"
+   },
+   "torus": {
+    "all_params": [
+     "SENTINEL",
+     "FREE"
+    ],
+    "type": "skirtor"
+   },
+   "type": "composable"
+  },
+  "approx": [
+   "WavePrecomp",
+   {
+    "band_integration": "quadrature",
+    "catalog_z_range": null,
+    "fast_dust_emission": false,
+    "igm_fold": "auto",
+    "n_subbands": 5,
+    "n_z": 250,
+    "taylor_correction": false,
+    "z_max": null,
+    "z_min": null
+   }
+  ],
+  "dust_attenuation": {
+   "law": "calzetti",
+   "other_params": [
+    "Fixed",
+    {
+     "_value": [
+      "SENTINEL",
+      "DEFAULT"
+     ],
+     "description": "",
+     "units": ""
+    }
+   ],
+   "tau_bc": [
+    "SENTINEL",
+    "FREE"
+   ],
+   "tau_diff": [
+    "SENTINEL",
+    "FREE"
+   ],
+   "type": "two_component"
+  },
+  "dust_emission": {
+   "all_params": [
+    "Fixed",
+    {
+     "_value": [
+      "SENTINEL",
+      "DEFAULT"
+     ],
+     "description": "",
+     "units": ""
+    }
+   ],
+   "type": "dale2014_cigale"
+  },
+  "met": {
+   "logzsol": [
+    "SENTINEL",
+    "FREE"
+   ]
+  },
+  "neb": {
+   "all_params": [
+    "Fixed",
+    {
+     "_value": [
+      "SENTINEL",
+      "DEFAULT"
+     ],
+     "description": "",
+     "units": ""
+    }
+   ],
+   "type": "cue"
+  },
+  "radio": {
+   "agn": {
+    "type": "powerlaw"
+   },
+   "all_params": [
+    "Fixed",
+    {
+     "_value": [
+      "SENTINEL",
+      "DEFAULT"
+     ],
+     "description": "",
+     "units": ""
+    }
+   ],
+   "sf": {
+    "type": "bell2003"
+   }
+  },
+  "redshift": [
+   "Uniform",
+   0.01,
+   6.0
+  ],
+  "sfh": {
+   "all_params": [
+    "SENTINEL",
+    "FREE"
+   ],
+   "type": "dpl"
+  },
+  "xray": {
+   "all_params": [
+    "Fixed",
+    {
+     "_value": [
+      "SENTINEL",
+      "DEFAULT"
+     ],
+     "description": "",
+     "units": ""
+    }
+   ],
+   "type": "simple"
+  }
+ },
+ "composable_agn": {
+  "agn": {
+   "atten": {
+    "type": "polar_dust"
+   },
+   "blr": {
+    "type": "analytic"
+   },
+   "disc": {
+    "type": "multicolor"
+   },
+   "feii": {
+    "type": "boroson_green"
+   },
+   "ir_frac": [
+    "Uniform",
+    0.01,
+    0.99
+   ],
+   "nlr": {
+    "type": "analytic"
+   },
+   "norm": "cigale_joint",
+   "other_params": [
+    "SENTINEL",
+    "FREE"
+   ],
+   "torus": {
+    "type": "skirtor"
+   },
+   "type": "composable"
+  },
+  "approx": [
+   "WavePrecomp",
+   {
+    "band_integration": "quadrature",
+    "catalog_z_range": null,
+    "fast_dust_emission": false,
+    "igm_fold": "auto",
+    "n_subbands": 5,
+    "n_z": 250,
+    "taylor_correction": false,
+    "z_max": null,
+    "z_min": null
+   }
+  ],
+  "dust_attenuation": {
+   "law": "calzetti",
+   "other_params": [
+    "Fixed",
+    {
+     "_value": [
+      "SENTINEL",
+      "DEFAULT"
+     ],
+     "description": "",
+     "units": ""
+    }
+   ],
+   "tau_bc": [
+    "SENTINEL",
+    "FREE"
+   ],
+   "tau_diff": [
+    "SENTINEL",
+    "FREE"
+   ],
+   "type": "two_component"
+  },
+  "dust_emission": {
+   "all_params": [
+    "Fixed",
+    {
+     "_value": [
+      "SENTINEL",
+      "DEFAULT"
+     ],
+     "description": "",
+     "units": ""
+    }
+   ],
+   "type": "dale2014_cigale"
+  },
+  "met": {
+   "logzsol": [
+    "SENTINEL",
+    "FREE"
+   ]
+  },
+  "neb": {
+   "all_params": [
+    "Fixed",
+    {
+     "_value": [
+      "SENTINEL",
+      "DEFAULT"
+     ],
+     "description": "",
+     "units": ""
+    }
+   ],
+   "type": "cue"
+  },
+  "radio": {
+   "agn": {
+    "type": "powerlaw"
+   },
+   "all_params": [
+    "Fixed",
+    {
+     "_value": [
+      "SENTINEL",
+      "DEFAULT"
+     ],
+     "description": "",
+     "units": ""
+    }
+   ],
+   "sf": {
+    "type": "bell2003"
+   }
+  },
+  "redshift": [
+   "Uniform",
+   0.01,
+   6.0
+  ],
+  "sfh": {
+   "all_params": [
+    "SENTINEL",
+    "FREE"
+   ],
+   "type": "dpl"
+  },
+  "xray": {
+   "all_params": [
+    "Fixed",
+    {
+     "_value": [
+      "SENTINEL",
+      "DEFAULT"
+     ],
+     "description": "",
+     "units": ""
+    }
+   ],
+   "type": "simple"
+  }
+ },
+ "dust_demo": {
+  "dust_attenuation": {
+   "law": "calzetti",
+   "other_params": [
+    "Fixed",
+    {
+     "_value": [
+      "SENTINEL",
+      "DEFAULT"
+     ],
+     "description": "",
+     "units": ""
+    }
+   ],
+   "tau_bc": 0.5,
+   "tau_diff": 0.3,
+   "type": "two_component"
+  },
+  "neb": {
+   "type": "ssp"
+  },
+  "redshift": [
+   "Fixed",
+   {
+    "_value": 0.1,
+    "description": "",
+    "units": ""
+   }
+  ],
+  "sfh": {
+   "log_total_mass": 10.0,
+   "other_params": [
+    "Fixed",
+    {
+     "_value": [
+      "SENTINEL",
+      "DEFAULT"
+     ],
+     "description": "",
+     "units": ""
+    }
+   ],
+   "peak_lbt_gyr": 2.0,
+   "skew": 0.2,
+   "trunc": 3.0,
+   "type": "tsnorm",
+   "width_gyr": 1.5
+  }
+ },
+ "high_z": {
+  "dust_attenuation": {
+   "law_bc": "calzetti",
+   "law_diff": "power_law",
+   "other_params": [
+    "Fixed",
+    {
+     "_value": [
+      "SENTINEL",
+      "DEFAULT"
+     ],
+     "description": "",
+     "units": ""
+    }
+   ],
+   "slope": [
+    "Fixed",
+    {
+     "_value": -0.7,
+     "description": "",
+     "units": ""
+    }
+   ],
+   "tau_bc": [
+    "Uniform",
+    0.1,
+    1.5
+   ],
+   "tau_diff": [
+    "Uniform",
+    0.0,
+    0.8
+   ],
+   "type": "two_component"
+  },
+  "igm": {
+   "type": "inoue"
+  },
+  "neb": {
+   "type": "ssp"
+  },
+  "redshift": [
+   "Uniform",
+   3.5,
+   10.0
+  ],
+  "sfh": {
+   "log_total_mass": [
+    "Uniform",
+    8.0,
+    12.0
+   ],
+   "met_logzsol": [
+    "Uniform",
+    -1.0,
+    0.2
+   ],
+   "other_params": [
+    "Fixed",
+    {
+     "_value": [
+      "SENTINEL",
+      "DEFAULT"
+     ],
+     "description": "",
+     "units": ""
+    }
+   ],
+   "peak_lbt_frac": [
+    "Uniform",
+    0.00725327,
+    0.108799
+   ],
+   "skew": [
+    "Uniform",
+    -1.0,
+    1.0
+   ],
+   "trunc": [
+    "Uniform",
+    1.0,
+    10.0
+   ],
+   "type": "tsnorm",
+   "width_gyr": [
+    "Uniform",
+    0.05,
+    1.0
+   ]
+  }
+ },
+ "mock_recovery_minimal": {
+  "approx": [
+   "WavePrecomp",
+   {
+    "band_integration": "quadrature",
+    "catalog_z_range": null,
+    "fast_dust_emission": false,
+    "igm_fold": "auto",
+    "n_subbands": 5,
+    "n_z": 250,
+    "taylor_correction": false,
+    "z_max": null,
+    "z_min": null
+   }
+  ],
+  "dust_attenuation": {
+   "law": "calzetti",
+   "other_params": [
+    "Fixed",
+    {
+     "_value": [
+      "SENTINEL",
+      "DEFAULT"
+     ],
+     "description": "",
+     "units": ""
+    }
+   ],
+   "tau_bc": [
+    "Uniform",
+    0.0,
+    1.0
+   ],
+   "type": "two_component"
+  },
+  "met": {
+   "logzsol": [
+    "SENTINEL",
+    "FREE"
+   ],
+   "other_params": [
+    "Fixed",
+    {
+     "_value": [
+      "SENTINEL",
+      "DEFAULT"
+     ],
+     "description": "",
+     "units": ""
+    }
+   ]
+  },
+  "neb": {
+   "all_params": [
+    "Fixed",
+    {
+     "_value": [
+      "SENTINEL",
+      "DEFAULT"
+     ],
+     "description": "",
+     "units": ""
+    }
+   ],
+   "type": "none"
+  },
+  "redshift": [
+   "Fixed",
+   {
+    "_value": 0.05,
+    "description": "",
+    "units": ""
+   }
+  ],
+  "sfh": {
+   "all_params": [
+    "SENTINEL",
+    "FREE"
+   ],
+   "type": "tsnorm"
+  }
+ },
+ "photoz": {
+  "dust_attenuation": {
+   "law_bc": "calzetti",
+   "law_diff": "power_law",
+   "other_params": [
+    "Fixed",
+    {
+     "_value": [
+      "SENTINEL",
+      "DEFAULT"
+     ],
+     "description": "",
+     "units": ""
+    }
+   ],
+   "slope": [
+    "Fixed",
+    {
+     "_value": -0.7,
+     "description": "",
+     "units": ""
+    }
+   ],
+   "tau_bc": [
+    "Uniform",
+    0.0,
+    3.0
+   ],
+   "tau_diff": [
+    "Uniform",
+    0.0,
+    2.0
+   ],
+   "type": "two_component"
+  },
+  "igm": {
+   "type": "inoue"
+  },
+  "neb": {
+   "type": "none"
+  },
+  "redshift": [
+   "Uniform",
+   0.01,
+   12.0
+  ],
+  "sfh": {
+   "alpha": [
+    "Uniform",
+    0.5,
+    3.0
+   ],
+   "beta": [
+    "Uniform",
+    0.3,
+    2.0
+   ],
+   "log_total_mass": [
+    "Uniform",
+    8.0,
+    13.0
+   ],
+   "met_logzsol": [
+    "Uniform",
+    -1.0,
+    0.5
+   ],
+   "other_params": [
+    "Fixed",
+    {
+     "_value": [
+      "SENTINEL",
+      "DEFAULT"
+     ],
+     "description": "",
+     "units": ""
+    }
+   ],
+   "tau_gyr": [
+    "Uniform",
+    0.5,
+    13.0
+   ],
+   "type": "dpl"
+  }
+ },
+ "quiescent_z0": {
+  "approx": [
+   "WavePrecomp",
+   {
+    "band_integration": "quadrature",
+    "catalog_z_range": null,
+    "fast_dust_emission": false,
+    "igm_fold": "auto",
+    "n_subbands": 5,
+    "n_z": 250,
+    "taylor_correction": false,
+    "z_max": null,
+    "z_min": null
+   }
+  ],
+  "dust_attenuation": {
+   "law": "calzetti",
+   "other_params": [
+    "Fixed",
+    {
+     "_value": [
+      "SENTINEL",
+      "DEFAULT"
+     ],
+     "description": "",
+     "units": ""
+    }
+   ],
+   "tau_bc": [
+    "Uniform",
+    0.0,
+    0.5
+   ],
+   "tau_diff": [
+    "Uniform",
+    0.0,
+    0.3
+   ],
+   "type": "two_component"
+  },
+  "met": {
+   "logzsol": [
+    "SENTINEL",
+    "FREE"
+   ]
+  },
+  "neb": {
+   "all_params": [
+    "Fixed",
+    {
+     "_value": [
+      "SENTINEL",
+      "DEFAULT"
+     ],
+     "description": "",
+     "units": ""
+    }
+   ],
+   "type": "cue"
+  },
+  "redshift": [
+   "Fixed",
+   {
+    "_value": 0.05,
+    "description": "",
+    "units": ""
+   }
+  ],
+  "sfh": {
+   "all_params": [
+    "SENTINEL",
+    "FREE"
+   ],
+   "type": "dexp"
+  }
+ },
+ "star_forming_photometry": {
+  "approx": [
+   "WavePrecomp",
+   {
+    "band_integration": "quadrature",
+    "catalog_z_range": null,
+    "fast_dust_emission": false,
+    "igm_fold": "auto",
+    "n_subbands": 5,
+    "n_z": 250,
+    "taylor_correction": false,
+    "z_max": null,
+    "z_min": null
+   }
+  ],
+  "dust_attenuation": {
+   "law": "calzetti",
+   "other_params": [
+    "Fixed",
+    {
+     "_value": [
+      "SENTINEL",
+      "DEFAULT"
+     ],
+     "description": "",
+     "units": ""
+    }
+   ],
+   "tau_bc": [
+    "SENTINEL",
+    "FREE"
+   ],
+   "tau_diff": [
+    "SENTINEL",
+    "FREE"
+   ],
+   "type": "two_component"
+  },
+  "dust_emission": {
+   "all_params": [
+    "Fixed",
+    {
+     "_value": [
+      "SENTINEL",
+      "DEFAULT"
+     ],
+     "description": "",
+     "units": ""
+    }
+   ],
+   "type": "dale2014"
+  },
+  "igm": {
+   "type": "inoue"
+  },
+  "met": {
+   "logzsol": [
+    "SENTINEL",
+    "FREE"
+   ]
+  },
+  "neb": {
+   "all_params": [
+    "Fixed",
+    {
+     "_value": [
+      "SENTINEL",
+      "DEFAULT"
+     ],
+     "description": "",
+     "units": ""
+    }
+   ],
+   "type": "cue"
+  },
+  "redshift": [
+   "Uniform",
+   0.01,
+   6.0
+  ],
+  "sfh": {
+   "all_params": [
+    "SENTINEL",
+    "FREE"
+   ],
+   "type": "dpl"
+  }
+ },
+ "stochastic_sfh_jwst": {
+  "approx": [
+   "WavePrecomp",
+   {
+    "band_integration": "quadrature",
+    "catalog_z_range": null,
+    "fast_dust_emission": false,
+    "igm_fold": "auto",
+    "n_subbands": 5,
+    "n_z": 250,
+    "taylor_correction": false,
+    "z_max": null,
+    "z_min": null
+   }
+  ],
+  "dust_attenuation": {
+   "law": "calzetti",
+   "other_params": [
+    "Fixed",
+    {
+     "_value": [
+      "SENTINEL",
+      "DEFAULT"
+     ],
+     "description": "",
+     "units": ""
+    }
+   ],
+   "tau_bc": [
+    "SENTINEL",
+    "FREE"
+   ],
+   "tau_diff": [
+    "SENTINEL",
+    "FREE"
+   ],
+   "type": "two_component"
+  },
+  "dust_emission": {
+   "all_params": [
+    "Fixed",
+    {
+     "_value": [
+      "SENTINEL",
+      "DEFAULT"
+     ],
+     "description": "",
+     "units": ""
+    }
+   ],
+   "type": "dale2014"
+  },
+  "igm": {
+   "type": "inoue"
+  },
+  "met": {
+   "logzsol": [
+    "SENTINEL",
+    "FREE"
+   ]
+  },
+  "neb": {
+   "all_params": [
+    "Fixed",
+    {
+     "_value": [
+      "SENTINEL",
+      "DEFAULT"
+     ],
+     "description": "",
+     "units": ""
+    }
+   ],
+   "type": "cue"
+  },
+  "redshift": [
+   "Uniform",
+   0.5,
+   12.0
+  ],
+  "sfh": {
+   "all_params": [
+    "SENTINEL",
+    "FREE"
+   ],
+   "type": [
+    "dpl",
+    "field"
+   ]
+  }
+ },
+ "unified_agn": {
+  "agn": {
+   "blr": {
+    "type": "synthesizer_spectra"
+   },
+   "disc": {
+    "type": "kubota_done"
+   },
+   "ir_frac": [
+    "Fixed",
+    {
+     "_value": 0.0,
+     "description": "",
+     "units": ""
+    }
+   ],
+   "lum_ratio": [
+    "Fixed",
+    {
+     "_value": 1.0,
+     "description": "",
+     "units": ""
+    }
+   ],
+   "nlr": {
+    "type": "synthesizer_spectra"
+   },
+   "other_params": [
+    "SENTINEL",
+    "FREE"
+   ],
+   "torus": {
+    "type": "simple"
+   },
+   "type": "composable"
+  },
+  "dust_attenuation": {
+   "law": "power_law",
+   "other_params": [
+    "Fixed",
+    {
+     "_value": [
+      "SENTINEL",
+      "DEFAULT"
+     ],
+     "description": "",
+     "units": ""
+    }
+   ],
+   "tau_bc": 0.0,
+   "tau_diff": 0.0,
+   "type": "two_component"
+  },
+  "redshift": [
+   "Fixed",
+   {
+    "_value": 0.0,
+    "description": "",
+    "units": ""
+   }
+  ],
+  "sfh": {
+   "all_params": [
+    "Fixed",
+    {
+     "_value": [
+      "SENTINEL",
+      "DEFAULT"
+     ],
+     "description": "",
+     "units": ""
+    }
+   ],
+   "type": "delayed"
+  }
+ }
+}

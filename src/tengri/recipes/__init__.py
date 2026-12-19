@@ -26,6 +26,8 @@ Fit a quiescent galaxy at z~0.05::
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import tengri.builders as builders
 from tengri._completion import curated_dir
 from tengri.components.stellar.sfh.registry import LOG_TOTAL_MASS_PRIOR_RANGE
@@ -46,7 +48,30 @@ __all__ = [
     "unified_agn",
 ]
 
+#: Name -> recipe builder, filled by :func:`_register`. ``recipe(name)`` reads it.
+RECIPES: dict[str, Callable[[], dict]] = {}
 
+
+def _register(name: str) -> Callable[[Callable[[], dict]], Callable[[], dict]]:
+    """Register a recipe builder under ``name``; the function itself is returned unchanged."""
+
+    def decorator(func: Callable[[], dict]) -> Callable[[], dict]:
+        RECIPES[name] = func
+        return func
+
+    return decorator
+
+
+def recipe(name: str) -> dict:
+    """Return a fresh copy of the recipe ``name``; unknown names raise ``KeyError``."""
+    try:
+        builder = RECIPES[name]
+    except KeyError:
+        raise KeyError(f"unknown recipe {name!r}; known: {sorted(RECIPES)}") from None
+    return builder()
+
+
+@_register("star_forming_photometry")
 def star_forming_photometry() -> dict:
     """Recipe for star-forming galaxies with broadband photometry (0 < z < 6).
 
@@ -112,6 +137,7 @@ def star_forming_photometry() -> dict:
     )
 
 
+@_register("quiescent_z0")
 def quiescent_z0() -> dict:
     """Recipe for quiescent galaxies at low redshift (z ~ 0.05).
 
@@ -176,6 +202,7 @@ def quiescent_z0() -> dict:
     )
 
 
+@_register("high_z")
 def high_z() -> dict:
     """Recipe for high-redshift galaxies (z > 3.5, young starburst).
 
@@ -245,6 +272,7 @@ def high_z() -> dict:
     )
 
 
+@_register("photoz")
 def photoz() -> dict:
     """Recipe for photometric-redshift fits (redshift-unconstrained surveys).
 
@@ -319,6 +347,7 @@ def photoz() -> dict:
     )
 
 
+@_register("agn_panchromatic")
 def agn_panchromatic() -> dict:
     """Recipe for AGN-dominated galaxies with multi-wavelength data.
 
@@ -417,6 +446,7 @@ def agn_panchromatic() -> dict:
     )
 
 
+@_register("composable_agn")
 def composable_agn() -> dict:
     """Fully composable AGN: all slots switchable on committed data.
 
@@ -520,6 +550,7 @@ def composable_agn() -> dict:
     )
 
 
+@_register("stochastic_sfh_jwst")
 def stochastic_sfh_jwst() -> dict:
     """Recipe for JWST high-redshift galaxies with stochastic SFH.
 
@@ -585,6 +616,7 @@ def stochastic_sfh_jwst() -> dict:
     )
 
 
+@_register("mock_recovery_minimal")
 def mock_recovery_minimal() -> dict:
     """Recipe for mock data recovery and benchmarking (minimal model).
 
@@ -636,6 +668,7 @@ def mock_recovery_minimal() -> dict:
     )
 
 
+@_register("dust_demo")
 def dust_demo() -> dict:
     """Recipe for forward-only dust attenuation gallery sweeps.
 
@@ -706,6 +739,7 @@ def dust_demo() -> dict:
     )
 
 
+@_register("unified_agn")
 def unified_agn() -> dict:
     """Synthesizer UnifiedAGN reproduction (disc + NLR/BLR grids).
 
