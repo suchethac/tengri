@@ -7,7 +7,6 @@ import chex
 import numpy as np
 import pytest
 
-from tengri.preprocessing.error_floor import add_systematic_floor
 from tengri.preprocessing.upper_limits import (
     detect_upper_limits,
     sigma_upper_limit_from_flux,
@@ -223,62 +222,28 @@ class TestApplyZeropoints:
             apply_zeropoints(flux, err, entries)
 
 
-class TestSystematicFloor:
-    """Tests for add_systematic_floor function."""
+class TestAddSystematicFloorRemoved:
+    """D8 B2: the pre-fit floor utility is retired; the name raises, no alias."""
 
-    def test_systematic_floor_in_quadrature(self):
-        """Verify systematic floor is added in quadrature."""
-        flux = np.array([100.0])
-        err = np.array([5.0])
-        fractional = 0.02
+    def test_attribute_access_raises_naming_the_replacement(self):
+        """tengri.preprocessing.add_systematic_floor raises, naming NoiseModel."""
+        from tengri import preprocessing
 
-        err_total = add_systematic_floor(flux, err, fractional=fractional)
+        with pytest.raises(AttributeError) as excinfo:
+            _ = preprocessing.add_systematic_floor
+        msg = str(excinfo.value)
+        assert "NoiseModel(calibration_floor=f, scale='observed')" in msg
 
-        expected = np.sqrt(5.0**2 + (0.02 * 100.0) ** 2)
-        np.testing.assert_almost_equal(err_total[0], expected)
+    def test_error_floor_module_is_gone(self):
+        """The old import path no longer resolves."""
+        with pytest.raises(ModuleNotFoundError):
+            import tengri.preprocessing.error_floor  # noqa: F401
 
-    def test_systematic_floor_zero_floor(self):
-        """Verify zero floor leaves error unchanged."""
-        flux = np.array([100.0])
-        err = np.array([5.0])
+    def test_star_import_does_not_bind_the_name(self):
+        """The name is out of ``__all__``, so a star import never binds it."""
+        from tengri import preprocessing
 
-        err_total = add_systematic_floor(flux, err, fractional=0.0)
-
-        np.testing.assert_array_almost_equal(err_total, err)
-
-    def test_systematic_floor_negative_flux(self):
-        """Verify absolute value is used for negative flux."""
-        flux = np.array([-100.0, 100.0])
-        err = np.array([5.0, 5.0])
-
-        err_total = add_systematic_floor(flux, err, fractional=0.02)
-
-        # Both should have the same error (absolute value)
-        expected = np.sqrt(5.0**2 + (0.02 * 100.0) ** 2)
-        np.testing.assert_array_almost_equal(err_total, [expected, expected])
-
-    def test_systematic_floor_default_fractional(self):
-        """Verify default fractional value is 0.02."""
-        flux = np.array([100.0])
-        err = np.array([5.0])
-
-        err_total = add_systematic_floor(flux, err)
-
-        expected = np.sqrt(5.0**2 + (0.02 * 100.0) ** 2)
-        np.testing.assert_almost_equal(err_total[0], expected)
-
-    def test_systematic_floor_array_shapes(self):
-        """Verify function works with various array shapes."""
-        # 1D
-        flux_1d = np.array([100.0, 50.0])
-        err_1d = np.array([5.0, 3.0])
-        err_1d_total = add_systematic_floor(flux_1d, err_1d, fractional=0.02)
-        chex.assert_equal_shape([err_1d_total, err_1d])
-        # 2D
-        flux_2d = np.array([[100.0, 50.0], [200.0, 75.0]])
-        err_2d = np.array([[5.0, 3.0], [10.0, 4.0]])
-        err_2d_total = add_systematic_floor(flux_2d, err_2d, fractional=0.02)
-        chex.assert_equal_shape([err_2d_total, err_2d])
+        assert "add_systematic_floor" not in preprocessing.__all__
 
 
 class TestDetectUpperLimits:

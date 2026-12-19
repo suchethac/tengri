@@ -1,0 +1,2 @@
+Breaking
+- **The three observed-flux calibration floors are deleted; the one home is `NoiseModel(calibration_floor=f, scale='observed')` scored inside the likelihood.** `Catalog(observed_relative_error=)`, `tengri.preprocessing.add_systematic_floor` and `tengri.observation.apply_zp_floor` are gone: passing the retired keyword raises `TypeError` and accessing the retired names raises `AttributeError`, each naming `NoiseModel(calibration_floor=..., scale='observed')` on the model's `Observation`. No aliases.
