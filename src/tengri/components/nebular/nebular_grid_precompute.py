@@ -2361,6 +2361,13 @@ def reconstruct_nebular_line_lums(nion, params, table) -> jnp.ndarray:
     return pow10(reconstruct_nebular_line_log_lums(jnp.log10(jnp.asarray(nion)), params, table))
 
 
+def _refuse_raw_per_age(table):
+    if table.per_age_columns is not None:
+        raise ValueError(
+            "NebularGridTable is a per-age grid; use grid_reader with per_age_log_shares."
+        )
+
+
 def reconstruct_nebular_line_log_lums(log_nion, params, table) -> jnp.ndarray:
     r"""log10 intrinsic line luminosities from the grid — the float32-safe form.
 
@@ -2402,6 +2409,7 @@ def reconstruct_nebular_line_log_lums(log_nion, params, table) -> jnp.ndarray:
     **JIT-compatible / gradient-safe**: yes, node-exact PCHIP interpolation plus
     a scalar add.
     """
+    _refuse_raw_per_age(table)
     if not table.axis_names:
         log_lpq = table.log_line_per_qh
     else:
@@ -2489,6 +2497,7 @@ def reconstruct_nebular_phot(
     followed the evaluation redshift) serves ``log_phot_per_qh`` as it always did:
     correct at the redshift it was built at.
     """
+    _refuse_raw_per_age(table)
     if not table.serves_split_bands:
         if packed:
             raise ValueError("NebularGridTable has no split (lines + continuum) band channels.")
@@ -2665,6 +2674,7 @@ def _reconstruct_band_channel(log_nion, params, table, field, label) -> jnp.ndar
     -----
     **JIT-compatible / gradient-safe**: yes, node-exact PCHIP + log-domain add.
     """
+    _refuse_raw_per_age(table)
     log_channel = getattr(table, field, None)
     if log_channel is None:
         raise ValueError(
@@ -2801,6 +2811,7 @@ def _reconstruct_band_channel_subband(log_nion, params, table, field, label) -> 
     -----
     **JIT-compatible / gradient-safe**: yes, node-exact PCHIP + log-domain add.
     """
+    _refuse_raw_per_age(table)
     log_channel = getattr(table, field, None)
     if log_channel is None:
         raise ValueError(
@@ -2836,6 +2847,7 @@ def reconstruct_nebular_subband_waves(params, table, *, rest: bool) -> jnp.ndarr
     -----
     **JIT-compatible / gradient-safe**: yes, linear interpolation.
     """
+    _refuse_raw_per_age(table)
     field = "restband_subband_waves_rest" if rest else "phot_subband_waves_rest"
     waves = getattr(table, field, None)
     if waves is None:
@@ -2874,6 +2886,7 @@ def reconstruct_nebular_eb_absorbed_per_qh(params, table) -> jnp.ndarray:
     -----
     **JIT-compatible / gradient-safe**: yes, node-exact interpolation.
     """
+    _refuse_raw_per_age(table)
     eb_arr = getattr(table, "eb_absorbed_per_qh", None)
     if eb_arr is None:
         raise ValueError(
