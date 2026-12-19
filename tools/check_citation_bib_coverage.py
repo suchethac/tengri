@@ -150,7 +150,6 @@ UNCURATED_DOIS = frozenset(
         "10.1051/0004-6361/201323152",  # _shared.py
         "10.1051/0004-6361/201628997",  # themis.py
         "10.1051/0004-6361/201731036",  # mean_sfh.py
-        "10.1051/0004-6361/202450510",  # disc.py +2
         "10.1051/0004-6361:20042363",  # disc.py +1
         "10.1051/0004-6361:20078829",  # mean_sfh.py
         "10.1086/130714",  # _recombination_coeffs.py
@@ -158,7 +157,6 @@ UNCURATED_DOIS = frozenset(
         "10.1086/161102",  # xray.py
         "10.1086/162480",  # _polar_smc_opacity.py
         "10.1086/162686",  # attenuation.py
-        "10.1086/171637",  # attenuation.py
         "10.1086/174330",  # spectral.py
         "10.1086/174348",  # attenuation.py
         "10.1086/307523",  # properties.py
@@ -174,7 +172,6 @@ UNCURATED_DOIS = frozenset(
         "10.1086/510378",  # drude_profiles.py +4
         "10.1086/519990",  # xray.py
         "10.1086/651008",  # desi.py +1
-        "10.1088/0004-637x/708/1/58",  # attenuation.py
         "10.1088/0004-637x/737/2/67",  # unified.py +2
         "10.1088/0004-637x/745/2/181",  # xray.py
         "10.1088/0004-637x/770/1/57",  # mean_sfh.py

@@ -51,7 +51,7 @@ References
 - Calzetti et al. 2000, ApJ, 533, 682
 - Cardelli et al. 1989, ApJ, 345, 245
 - Charlot & Fall 2000, ApJ, 539, 718
-- Conroy, White & Gunn 2010, ApJ, 708, 58
+- Conroy, Schiminovich & Blanton 2010, ApJ, 718, 184
 - Gordon et al. 2003, ApJ, 594, 279
 - Haskell et al. 2024, arXiv:2401.11007
 - Hobson & Padman 1993, MNRAS, 264, 161
@@ -693,7 +693,7 @@ def _pei92_curve(
 
     References
     ----------
-    .. [1] P. G. Pei, "Interstellar Dust from the Ultraviolet to the Infrared,"
+    .. [1] Y. C. Pei, "Interstellar Dust from the Milky Way to the Magellanic Clouds,"
        ApJ, 395, 130 (1992).
        https://doi.org/10.1086/171637
     """
@@ -769,7 +769,7 @@ def smc(
 
     References
     ----------
-    P. G. Pei, "Interstellar Dust from the Ultraviolet to the Infrared,"
+    Y. C. Pei, "Interstellar Dust from the Milky Way to the Magellanic Clouds,"
     ApJ, 395, 130 (1992).
     """
     return _pei92_curve(
@@ -812,7 +812,7 @@ def lmc(
 
     References
     ----------
-    P. G. Pei, "Interstellar Dust from the Ultraviolet to the Infrared,"
+    Y. C. Pei, "Interstellar Dust from the Milky Way to the Magellanic Clouds,"
     ApJ, 395, 130 (1992).
     """
     return _pei92_curve(
@@ -1949,7 +1949,7 @@ narayanan_z.redshift_breakpoints = tuple(float(z) for z in _NARAYANAN_Z_NODES)
 
 @register_dust_law(
     "conroy2010",
-    citation="Conroy et al. 2010 (ApJ 708, 58)",
+    citation="Conroy, Schiminovich & Blanton 2010 (ApJ 718, 184)",
     short_doc="Conroy+10 CCM89 with scalable 2175 Å bump (FSPS dust_type=1)",
 )
 def conroy2010(
@@ -2041,9 +2041,10 @@ def conroy2010(
        between Infrared, Optical, and Ultraviolet Extinction," ApJ, 345, 245 (1989).
        https://doi.org/10.1086/167900
 
-    .. [2] C. Conroy, R. H. White, and J. S. Gunn, "Recovering the Intergalactic
-       Dust from Galaxies with z < 1," ApJ, 708, 58 (2010).
-       https://doi.org/10.1088/0004-637X/708/1/58
+    .. [2] C. Conroy, D. Schiminovich, and M. R. Blanton, "Dust Attenuation in
+       Disk-dominated Galaxies: Evidence for the 2175 Å Dust Feature," ApJ, 718,
+       184 (2010). arXiv:1003.2202.
+       https://doi.org/10.1088/0004-637X/718/1/184
     """
     wave_um = wavelength / 1e4
     x = 1.0 / wave_um
