@@ -61,6 +61,7 @@ from tengri.components.stellar.sfh.mean_sfh import (
     dpl,
     dpl_lookback,
     exponential,
+    formed_mass,
     gaussian_burst,
     lnorm,
     norm,
@@ -3327,8 +3328,8 @@ def _mix_burst_mass_fraction(t_lookback, smooth, burst_shape, f):
     safe-divide guard: a NaN in the unused branch would still poison the
     gradient.
     """
-    m_smooth = jnp.trapezoid(smooth, t_lookback)
-    s_burst = jnp.trapezoid(burst_shape, t_lookback)
+    m_smooth = formed_mass(smooth, t_lookback)
+    s_burst = formed_mass(burst_shape, t_lookback)
     live = jnp.abs(s_burst) > 0.0
     safe = jnp.where(live, s_burst, 1.0)
     f_eff = jnp.where(live, f, 0.0)
@@ -3345,7 +3346,7 @@ def _member_formed_mass(kw_i, sfr, t_lookback):
     """
     if "log_total_mass" in kw_i:
         return 10.0 ** kw_i["log_total_mass"]
-    return jnp.trapezoid(sfr, t_lookback)
+    return formed_mass(sfr, t_lookback)
 
 
 #: Spellings of the retired per-family age-of-universe setting. The age is a

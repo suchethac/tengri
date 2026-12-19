@@ -1158,9 +1158,9 @@ def support_mass(sfr_pub, t_pub):
     jnp.ndarray
         Formed mass [Msun].
     """
-    sfr_pub = jnp.asarray(sfr_pub)
-    t_pub = jnp.asarray(t_pub)
-    return jnp.trapezoid(sfr_pub, t_pub) + sfr_pub[0] * t_pub[0]
+    from tengri.components.stellar.sfh.mean_sfh import formed_mass
+
+    return formed_mass(sfr_pub, t_pub)
 
 
 def history_rescale_factor(sfr, lbt_grid_yr, t_obs_gyr, target_mass):

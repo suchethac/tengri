@@ -64,6 +64,37 @@ _INV_SQRT2 = host_array(1.0 / math.sqrt(2.0))  # 0-d, see #2271
 # ── Shared helpers ────────────────────────────────────────────────
 
 
+def formed_mass(sfr: jnp.ndarray, t_lookback: jnp.ndarray) -> jnp.ndarray:
+    r"""Mass formed by an SFR history on its lookback grid, from lookback 0 [Msun].
+
+    The trapezoid over the grid plus the first cell held flat back to lookback 0.
+    The grid starts at its first node (1 Myr on the default grid), and the mass
+    formed since then is real: without it a 10 Myr constant burst would be
+    normalized to an SFR 11 % high (#3228).
+
+    .. math::
+
+        M = \int_{t_0}^{t_{\rm end}} \mathrm{SFR}\,dt + \mathrm{SFR}(t_0)\,t_0
+
+    with :math:`t_0` the first lookback node [yr] and SFR in [Msun/yr].
+
+    Parameters
+    ----------
+    sfr : array_like, shape (n_age,)
+        SFR on the lookback grid [Msun/yr].
+    t_lookback : array_like, shape (n_age,)
+        Ascending lookback grid [yr].
+
+    Returns
+    -------
+    jnp.ndarray
+        Formed mass [Msun].
+    """
+    sfr = jnp.asarray(sfr)
+    t_lookback = jnp.asarray(t_lookback)
+    return jnp.trapezoid(sfr, t_lookback) + sfr[0] * t_lookback[0]
+
+
 def _renormalize_to_mass(
     shape: jnp.ndarray, t_lookback: jnp.ndarray, log_total_mass: float
 ) -> jnp.ndarray:
@@ -71,7 +102,7 @@ def _renormalize_to_mass(
 
     Implements the Bagpipes / Prospector convention: every parametric SFH
     returns a dimensionless shape that is rescaled so that
-    ``trapezoid(sfr, t_lookback) = 10**log_total_mass`` exactly.
+    ``formed_mass(sfr, t_lookback) = 10**log_total_mass`` exactly.
 
     Parameters
     ----------
@@ -85,18 +116,19 @@ def _renormalize_to_mass(
     Returns
     -------
     ndarray, shape (n_age,)
-        SFR [Msun/yr] such that ``trapezoid(out, t_lookback) = 10**log_total_mass``.
+        SFR [Msun/yr] such that ``formed_mass(out, t_lookback) = 10**log_total_mass``.
 
     Notes
     -----
     **JIT-compatible**: yes, uses ``jnp.trapezoid`` and elementwise ops.
 
-    The mass integral uses :func:`jax.numpy.trapezoid` over ``t_lookback`` so
-    the rescaling is exact at the resolution of the input grid. A 1e-30 floor
+    The mass integral is :func:`formed_mass` (the trapezoid plus the first
+    cell back to lookback 0, #3228), so the rescaling is exact at the
+    resolution of the input grid. A 1e-30 floor
     on ``mass_norm`` prevents division-by-zero for degenerate (all-zero)
     shapes without changing the answer when the shape is non-trivial.
     """
-    mass_norm = jnp.trapezoid(shape, t_lookback)
+    mass_norm = formed_mass(shape, t_lookback)
     return (
         shape * (10.0**log_total_mass) / jnp.maximum(mass_norm, representable_denominator(1e-30))
     )
@@ -260,7 +292,7 @@ def truncated_skewnormal(
         Lookback time [yr].
     log_total_mass : float
         log10 of total stellar mass formed [Msun]. The shape is rescaled so
-        that ``trapezoid(sfr, t_lookback) = 10**log_total_mass`` exactly.
+        that ``formed_mass(sfr, t_lookback) = 10**log_total_mass`` exactly.
     peak_lbt : float
         Peak lookback time [yr].
     width : float
@@ -372,7 +404,7 @@ def skewnormal(
         Lookback time [yr].
     log_total_mass : float
         log10 of total stellar mass formed [Msun]. The shape is rescaled so
-        that ``trapezoid(sfr, t_lookback) = 10**log_total_mass`` exactly.
+        that ``formed_mass(sfr, t_lookback) = 10**log_total_mass`` exactly.
     peak_lbt : float
         Peak lookback time [yr].
     width : float
@@ -422,7 +454,7 @@ def gaussian(
         Lookback time [yr].
     log_total_mass : float
         log10 of total stellar mass formed [Msun]. The shape is rescaled so
-        that ``trapezoid(sfr, t_lookback) = 10**log_total_mass`` exactly.
+        that ``formed_mass(sfr, t_lookback) = 10**log_total_mass`` exactly.
     peak_lbt : float
         Peak lookback time [yr].
     width : float
@@ -492,7 +524,7 @@ def lognormal(
         Lookback time [yr].
     log_total_mass : float
         log10 of total stellar mass formed [Msun]. The shape is rescaled so
-        that ``trapezoid(sfr, t_lookback) = 10**log_total_mass`` exactly.
+        that ``formed_mass(sfr, t_lookback) = 10**log_total_mass`` exactly.
     peak : float
         Peak location (mode) in cosmic time since formation [yr].
     width : float
@@ -749,7 +781,7 @@ def dpl(
         SFR is zero before formation (``t_lookback > age``).
     log_total_mass : float
         log10 of total stellar mass formed [Msun]. The shape is rescaled
-        so that ``trapezoid(sfr, t_lookback) = 10**log_total_mass``.
+        so that ``formed_mass(sfr, t_lookback) = 10**log_total_mass``.
 
     Returns
     -------
@@ -831,7 +863,7 @@ def dpl_lookback(
         observation.
     log_total_mass : float
         log10 of total stellar mass formed [Msun]. The shape is rescaled so that
-        ``trapezoid(sfr, t_lookback) = 10**log_total_mass``.
+        ``formed_mass(sfr, t_lookback) = 10**log_total_mass``.
 
     Returns
     -------
@@ -1105,7 +1137,7 @@ def sfhdelayed(
     -------
     ndarray, shape (n_age,)
         SFR at each lookback time [Msun/yr]. Mass-conserving:
-        ``trapezoid(out, t_lookback) == 10**log_total_mass`` to
+        ``formed_mass(out, t_lookback) == 10**log_total_mass`` to
         floating-point precision.
 
     Notes
@@ -1681,7 +1713,7 @@ def delayed_bq(
         Lookback time [yr].
     log_total_mass : float
         log10 of total stellar mass formed [Msun]. The shape is rescaled so
-        that ``trapezoid(sfr, t_lookback) = 10**log_total_mass`` exactly.
+        that ``formed_mass(sfr, t_lookback) = 10**log_total_mass`` exactly.
     tau_main_yr : float
         e-folding timescale of main component [yr]. Peak occurs at cosmic
         time T = ``tau_main_yr`` after formation.
@@ -1791,7 +1823,7 @@ def periodic(
         Lookback time [yr].
     log_total_mass : float
         log10 of total stellar mass formed [Msun]. The shape is rescaled so
-        that ``trapezoid(sfr, t_lookback) = 10**log_total_mass`` exactly.
+        that ``formed_mass(sfr, t_lookback) = 10**log_total_mass`` exactly.
     delta_bursts_yr : float
         Elapsed time between the beginning of each burst [yr].
     tau_bursts_yr : float
@@ -1948,7 +1980,7 @@ def sfh2exp(
     -------
     ndarray, shape (n_age,)
         SFR at each lookback time [Msun/yr], non-negative, with
-        ``trapezoid(out, t_lookback) = 10**log_total_mass``.
+        ``formed_mass(out, t_lookback) = 10**log_total_mass``.
 
     Notes
     -----
@@ -2025,8 +2057,8 @@ def sfh2exp(
 
     # Normalize each component to unit mass over the grid, then weight so the
     # burst holds exactly f_burst of the total stellar mass (CIGALE convention).
-    m_main = jnp.trapezoid(main, t_lookback)
-    m_burst = jnp.trapezoid(burst, t_lookback)
+    m_main = formed_mass(main, t_lookback)
+    m_burst = formed_mass(burst, t_lookback)
     main_unit = main / jnp.maximum(jnp.abs(m_main), representable_denominator(1e-300))
     burst_unit = burst / jnp.maximum(jnp.abs(m_burst), representable_denominator(1e-300))
     shape = (1.0 - f_burst) * main_unit + f_burst * burst_unit
@@ -2068,7 +2100,7 @@ def buat08(
         Lookback time [yr].
     log_total_mass : float
         log10 of total stellar mass formed [Msun]. The shape is rescaled so
-        that ``trapezoid(sfr, t_lookback) = 10**log_total_mass`` exactly.
+        that ``formed_mass(sfr, t_lookback) = 10**log_total_mass`` exactly.
     velocity_km_s : float
         Rotational velocity of the galaxy [km/s]. Must be between 40 and 360.
         Will be clipped to this range if necessary.
@@ -2687,9 +2719,9 @@ def splice_current_episode(
        with BEAGLE", doi:10.1093/mnras/stw1756, arXiv:1603.03037.
     """
     w = window_weight(t_lookback, 0.0, timescale_yr)
-    m_smooth = jnp.trapezoid(smooth_sfr, t_lookback)
+    m_smooth = formed_mass(smooth_sfr, t_lookback)
     outside = smooth_sfr * (1.0 - w)
-    norm = jnp.trapezoid(outside, t_lookback)
+    norm = formed_mass(outside, t_lookback)
     scale = m_smooth / norm
     return psi * w + outside * scale
 
