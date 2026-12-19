@@ -36,7 +36,9 @@ Never enable both simultaneously; raises
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from tengri.inference.context import InferenceContext
@@ -94,6 +96,8 @@ def build_base_likelihood(context: InferenceContext):
         uses_student_t,
     )
 
+    floor = _floor_kwargs(FloorQuery.from_context(context))
+
     # ── Censored mask (photometry): wraps full data with CensoredLikelihood
     if context.data_mask is not None and context.data_type == "photometry":
         dof = get_noise_dof(context.spec) if uses_student_t(context.spec) else None
@@ -107,6 +111,7 @@ def build_base_likelihood(context: InferenceContext):
             obs_key="data",
             err_key="noise",
             mask_key="data_mask",
+            **floor,
         )
     # Censored mask on spec / joint isn't covered by a single-channel
     # adapter (the mask spans the concatenated data array). Defer to
@@ -127,7 +132,7 @@ def build_base_likelihood(context: InferenceContext):
     # matches the legacy `variable_noise_hamiltonian` semantics.
     floor_param = None
     marginal_dof = None
-    if has_noise_model(context.spec) or uses_student_t(context.spec):
+    if has_noise_model(context.spec) or uses_student_t(context.spec) or "f_cal_array" in floor:
         dof = get_noise_dof(context.spec) if uses_student_t(context.spec) else None
         if context.has_spectroscopy:
             _validate_variable_noise(context, dof)
@@ -156,6 +161,7 @@ def build_base_likelihood(context: InferenceContext):
                     channel="phot_fnu",
                     obs_key="data",
                     err_key="noise",
+                    **floor,
                 )
             if context.data_type == "spectroscopy":
                 return StudentTLikelihood(
@@ -180,6 +186,7 @@ def build_base_likelihood(context: InferenceContext):
                         obs_key="data",
                         err_key="noise",
                         data_slice=(0, n_phot),
+                        **floor,
                     ),
                     StudentTLikelihood(
                         obs=context.data[n_phot:],
@@ -755,13 +762,109 @@ def _calibration_segment_kwargs(context: InferenceContext, wavelength) -> dict:
     }
 
 
+@dataclass(frozen=True)
+class FloorQuery:
+    """What :func:`_floor_kwargs` reads to decide the floor a data term can score.
+
+    Built from an :class:`InferenceContext` (:meth:`from_context`) on the likelihood path,
+    and from the data-term options on the censored path, which has no context.
+    """
+
+    model: Any
+    spec: Any
+    data: Any
+    data_type: str
+    data_mask: Any
+    data_args: Mapping[str, Any]
+    has_spectroscopy: bool
+    calibration_marginalize: bool
+    eline_marginalize: bool
+    eline_fitted: bool
+
+    @classmethod
+    def from_context(cls, context: InferenceContext) -> FloorQuery:
+        """The query an inference context poses."""
+        return cls(
+            model=context.model,
+            spec=context.spec,
+            data=context.data,
+            data_type=context.data_type,
+            data_mask=context.data_mask,
+            data_args=context.data_args,
+            has_spectroscopy=context.has_spectroscopy,
+            calibration_marginalize=context.calibration_marginalize,
+            eline_marginalize=context.eline_marginalize,
+            eline_fitted=context.eline_fitted,
+        )
+
+
+def _floor_kwargs(context: FloorQuery) -> dict:
+    """The per-band floor and scale the photometry adapters take, refusing what they cannot score.
+
+    Returns ``{}`` for the default scalar, model-scaled floor, which keeps the scalar path as
+    it was. Refuses by name: an array with a fitted ``noise_frac_cal`` (one floor per fit), an
+    array on a spectrum-only fit or a mask outside photometry, and either an array or
+    ``scale='observed'`` on a marginal, fitted-line or pixel-covariance spectrum term.
+    """
+    from tengri.config.exceptions import ParameterError
+    from tengri.observation.noise import has_noise_model
+    from tengri.observation.noise_model import observation_noise
+
+    noise = observation_noise(context.model)
+    if noise is None:
+        return {}
+    array = noise.per_band_floor
+    if array is None and noise.scale == "model":
+        return {}
+    what = "the per-band calibration_floor array" if array is not None else "scale='observed'"
+    if array is not None and has_noise_model(context.spec):
+        msg = (
+            "a per-band calibration_floor array cannot be combined with a free or fitted "
+            "noise_frac_cal parameter; a fit has one calibration floor"
+        )
+        raise ParameterError(msg)
+    correlated = context.has_spectroscopy and any(
+        key in context.data_args for key in ("spec_chol_data", "spec_cov_inv")
+    )
+    marginal = (
+        context.eline_marginalize
+        or context.eline_fitted
+        or (context.has_spectroscopy and context.calibration_marginalize)
+    )
+    if correlated or marginal:
+        msg = (
+            f"{what} is not wired into a marginalized calibration or line term, a fitted "
+            "line, or a pixel covariance yet; use a scalar model-scaled floor there"
+        )
+        raise ParameterError(msg)
+    if context.data_mask is not None and context.data_type != "photometry":
+        raise ParameterError(f"{what} is wired only for photometry, not {context.data_type}")
+    if array is None:
+        return {"floor_scale": noise.scale}
+    if context.data_type == "spectroscopy":
+        raise ParameterError("a per-band calibration_floor array needs photometric bands")
+    n_bands = (
+        _n_phot_of_model(context.model) if context.data_type == "joint" else len(context.data)
+    )
+    noise.validate_array_length(n_bands)
+    return {"f_cal_array": array, "floor_scale": noise.scale}
+
+
 def _n_phot_split(context: InferenceContext) -> int:
     """Number of photometric data points in joint (phot+spec) data.
 
     Raises ``ValueError`` if ``model.observation.n_data_phot`` is missing,
     joint data cannot be split without it.
     """
-    obs = getattr(context.model, "observation", None)
+    return _n_phot_of_model(context.model)
+
+
+def _n_phot_of_model(model) -> int:
+    """Number of photometric data points of ``model``'s joint observation.
+
+    See :func:`_n_phot_split`.
+    """
+    obs = getattr(model, "observation", None)
     n_phot = getattr(obs, "n_data_phot", None)
     if n_phot is None:
         raise ValueError(
