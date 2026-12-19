@@ -14,8 +14,8 @@ regress silently:
 1. the default is ``"auto"`` (#2445 step 2), with ``"node"`` kept as an explicit
    choice. A further change moves every WavePrecomp photometry near the Lyman
    break without any diagnostic, so it is pinned;
-2. the refusals fire, rather than quietly returning the node answer, when the
-   exact fold cannot be built;
+2. ``"auto"`` falls back to the node fold where the exact fold cannot be built
+   (no templates or no filters), and patchy/DLA configs use the exact fold;
 3. **the exact fold actually is more accurate**, measured against
    ``approx=None`` -- the dense wavelength-grid integrator -- in a band that
    straddles the break.
@@ -253,17 +253,10 @@ def test_the_exact_fold_is_free_in_a_band_with_no_structure(ssp, observation):
 # ---------------------------------------------------------------------------
 # "auto": the exact fold wherever it can be built, the node fold where it cannot.
 #
-# The exact fold raises for a free redshift and for a transmission carrying free
-# parameters, so `"exact"` can never be proposed as the default while it is the
-# only way to ask for the exact fold -- a blanket flip would break every free-z
-# fit at once. `"auto"` is the mode that could be: it asks for the exact fold
-# and accepts the node fold where the exact one is unavailable.
-#
-# The promise is one-sided and that is the whole risk. `"auto"` must never
-# raise where `"node"` would have worked, which means the fall-back has to know
-# every precondition the exact fold refuses on. A second, drifting copy of that
-# list breaks the promise at run time and only for the configuration that
-# happens to trigger it, so both read one predicate.
+# `"auto"` asks for the exact fold and accepts the node fold where the exact
+# one has no templates or filters to build from. Patchy reionization and DLAs
+# are no longer refused: the build-time fold carries their mean transmission and
+# only the parameter-dependent factor is multiplied in per call.
 
 
 def test_auto_is_an_accepted_value():
@@ -326,7 +319,7 @@ def test_auto_resolves_to_exact_for_a_free_redshift(ssp, observation):
     )
 
 
-def _patchy_model(ssp, observation, fold):
+def _patchy_model(ssp, observation, fold, x_HI=0.0):
     return SEDModel.build(
         ssp_data=ssp,
         observation=observation,
@@ -339,55 +332,32 @@ def _patchy_model(ssp, observation, fold):
             "met_logzsol": Fixed(0.0),
         },
         redshift=Fixed(PROBE_Z),
-        igm={"type": "inoue", "patchy": True},
+        igm={"type": "inoue", "patchy": True, "x_HI": Fixed(x_HI)},
         approx=WavePrecomp(igm_fold=fold),
     )
 
 
-def test_a_free_transmission_refuses_the_exact_fold(ssp, observation):
-    """The other precondition, pinned as a refusal before it is paired."""
-    with pytest.raises(ValueError) as excinfo:
-        _patchy_model(ssp, observation, "exact").predict_photometry({})
-    assert "node" in str(excinfo.value)
+def test_a_patchy_model_builds_the_exact_fold(ssp, observation):
+    """Patchy reionization is no longer refused: its mean part folds exactly."""
+    flux = _photometry(_patchy_model(ssp, observation, "exact", x_HI=0.5))
+    assert np.all(np.isfinite(flux))
+    assert np.all(flux > 0.0)
 
 
-def test_auto_falls_back_to_the_node_fold_for_a_free_transmission(ssp, observation):
-    """Paired with the refusal above: same configuration, no raise."""
-    auto = _photometry(_patchy_model(ssp, observation, "auto"))
-    node = _photometry(_patchy_model(ssp, observation, "node"))
-    np.testing.assert_array_equal(auto, node)
+def test_auto_equals_exact_for_a_patchy_model(ssp, observation):
+    auto = _photometry(_patchy_model(ssp, observation, "auto", x_HI=0.5))
+    exact = _photometry(_patchy_model(ssp, observation, "exact", x_HI=0.5))
+    np.testing.assert_array_equal(auto, exact)
 
 
-def test_the_refusals_and_the_fall_back_read_one_list_of_preconditions():
-    """A third refusal must not make "auto" raise.
-
-    ``"auto"`` promises to fall back wherever the exact fold cannot be built.
-    That promise is only as good as the fall-back's knowledge of what the
-    exact fold refuses on, and a refusal added to the exact fold alone would
-    break it silently -- for one configuration, at run time, with no
-    diagnostic. Both sides call ``_exact_fold_blocker``, so there is one list
-    rather than two that can drift.
-    """
-    import ast
-    import inspect
-    import textwrap
-
-    from tengri.forward import sed_model
-
-    exact_src = inspect.getsource(sed_model._fold_igm_exact_into_subbands)
-    resolver_src = inspect.getsource(sed_model._resolve_igm_fold)
-
-    assert "_exact_fold_blocker(" in exact_src, "the exact fold does not consult the predicate"
-    assert "_exact_fold_blocker(" in resolver_src, "the resolver does not consult the predicate"
-
-    raises = [
-        n for n in ast.walk(ast.parse(textwrap.dedent(exact_src))) if isinstance(n, ast.Raise)
-    ]
-    assert len(raises) == 1, (
-        f"the exact fold raises from {len(raises)} sites, but only the one "
-        "driven by _exact_fold_blocker is mirrored by the auto fall-back; the "
-        f"others are at lines {[n.lineno for n in raises]} of the function"
+def test_patchy_at_zero_neutral_fraction_equals_the_mean_igm_photometry(ssp, observation):
+    """At x_HI = 0 the patchy parametric factor is exactly one, so the folded
+    photometry must equal the mean-IGM model's for the same fold."""
+    patchy = _photometry(_patchy_model(ssp, observation, "auto", x_HI=0.0))
+    mean = _photometry(
+        _bare_stellar(ssp, observation, WavePrecomp(igm_fold="auto"), igm={"type": "inoue"})
     )
+    np.testing.assert_allclose(patchy, mean, rtol=1e-12, atol=0.0)
 
 
 _BANDS = BandSpec(
