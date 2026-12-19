@@ -46,7 +46,7 @@ __all__ = [
     "registered_instruments",
 ]
 
-#: Names removed in D5; each raises naming ``read_spectrum`` and ``Spectroscopy``.
+#: Removed reader names; each raises naming ``read_spectrum`` and ``Spectroscopy``.
 _REMOVED_NAMES = frozenset(
     {
         "SpectrumTuple",

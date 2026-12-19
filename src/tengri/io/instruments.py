@@ -224,7 +224,7 @@ def get_instrument(instrument: InstrumentDefinition | str) -> InstrumentDefiniti
 def retired_name_message(old: str) -> str:
     """Error text for a removed spectrum reader or factory."""
     return (
-        f"{old} was removed in D5. Use tengri.io.read_spectrum(path, instrument=...) "
+        f"{old} was removed. Use tengri.io.read_spectrum(path, instrument=...) "
         "plus Spectroscopy(instrument=...); the instruments are the registered "
         f"definitions {registered_instruments()}."
     )
