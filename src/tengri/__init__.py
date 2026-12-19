@@ -438,6 +438,7 @@ from tengri.config.exceptions import (
     TengriError,
     TengriIOError,
 )
+from tengri.data import list_remote_ssps
 from tengri.facade import Galaxy, doctor
 from tengri.observation.spectral_indices import (
     STANDARD_COMPOSITE_INDICES,
@@ -800,6 +801,7 @@ __all__ = [  # noqa: RUF022
     "download_ssp",
     "list_available_ssps",
     "list_known_ssps",
+    "list_remote_ssps",
     "load_ssp_data",
     "data_path",
     # Components & physics
@@ -1015,6 +1017,7 @@ _CURATED_DIR = (
     "download_ssp",
     "list_known_ssps",
     "list_available_ssps",
+    "list_remote_ssps",
     "SSPData",
     "Parameters",
     "parse_groups",
