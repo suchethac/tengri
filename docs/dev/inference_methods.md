@@ -1920,17 +1920,27 @@ the sampling phase's chain dispatch is parallelized this way. The resolved choic
 
 JAX exposes exactly one CPU "device" by default; `jax.pmap` across chains needs
 `n_chains` of them, which normally requires setting
-`XLA_FLAGS=--xla_force_host_platform_device_count=N` **before the first `import
-jax`** (device count is fixed at backend initialization and cannot change
-afterwards). `import tengri` reads the `TENGRI_HOST_DEVICES=<n>` environment
-variable at the top of `tengri/__init__.py` -- before its own `import jax` -- and
-appends the XLA flag for you if `XLA_FLAGS` does not already request a host device
-count (an explicit `XLA_FLAGS` wins):
+`XLA_FLAGS=--xla_force_host_platform_device_count=N` **before JAX initializes its
+backend** (the device count is fixed then and cannot change afterwards). A plain
+`import jax` does not initialize it; the first JAX operation does, and so does
+`import blackjax`. `import tengri` reads the `TENGRI_HOST_DEVICES=<n>` environment
+variable at the top of `tengri/__init__.py` and appends the XLA flag for you if
+`XLA_FLAGS` does not already request a host device count (an explicit `XLA_FLAGS`
+wins). If the backend is already up when tengri is imported, the request cannot take
+effect, and `import tengri` raises `TengriError` naming the fix (import tengri before
+blackjax or any JAX operation, or set `XLA_FLAGS` before Python starts) instead of
+running every chain on one device. Without a request nothing is checked, so a
+notebook that touched JAX before `import tengri` is unaffected:
 
 ```bash
 TENGRI_HOST_DEVICES=4 python -c "import tengri, jax; print(jax.devices())"
 # [CpuDevice(id=0), CpuDevice(id=1), CpuDevice(id=2), CpuDevice(id=3)]
 ```
+
+**On a GPU** the default backend is the accelerator, so multi-chain sampling maps
+over GPU devices: with one GPU, `chain_parallel="auto"` vmaps the chains on it, and
+`TENGRI_HOST_DEVICES` (CPU devices) does not change that. To pmap chains over CPU
+cores on a machine with a GPU, set `JAX_PLATFORMS=cpu` as well.
 
 See also the JAX section of `CLAUDE.md` (next to `TENGRI_JAX_CACHE_DIR` and the
 other JAX-related env vars).
