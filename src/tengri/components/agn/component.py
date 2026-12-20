@@ -83,6 +83,7 @@ from tengri.components.agn._ir_frac_window import (
 )
 from tengri.components.agn._lbol_reference import (
     _LOG10_L_SUN,
+    needs_rescale,
     reference_evaluation,
     rescale,
 )
@@ -133,7 +134,7 @@ from tengri.protocols.component import (
     declared_default,
 )
 from tengri.utils.band_projection import BandSpec
-from tengri.utils.scale import log10_add, log10_magnitude
+from tengri.utils.scale import add_sed_unit, log10_add, log10_magnitude
 
 __all__ = [
     "AGNSEDComponent",
@@ -1193,7 +1194,8 @@ class AGNSEDComponent(TemplateThreading):
             # polar dust of the runner's rescaled components (erg/s/Hz ~1e30,
             # representable in float32); the nu multiply is added in log space.
         else:
-            lbol_eval, use_ref, offset = reference_evaluation(agn_log_lbol, wave)
+            _unit = state.sed_unit_log10
+            lbol_eval, use_ref, offset = reference_evaluation(agn_log_lbol, wave, unit=_unit)
             if use_ref:
                 # Disc shape can depend on L_bol (temperature), so evaluating a
                 # monolithic model wholly at the reference L_bol would give the
@@ -1212,8 +1214,11 @@ class AGNSEDComponent(TemplateThreading):
             else:
                 L_agn_unit = agn_fn(wave, agn_log_lbol=lbol_eval, **agn_kwargs)
                 lines_unit = jnp.zeros_like(L_agn_unit)
-            L_agn = rescale(L_agn_unit, offset) if use_ref else L_agn_unit
-            agn_lines_monolithic = rescale(lines_unit, offset) if use_ref else lines_unit
+            L_agn = rescale(L_agn_unit, offset) if needs_rescale(use_ref, _unit) else L_agn_unit
+            # #1388 stage 3: monolithic AGN converts at source (hat = L_nu / U)
+            agn_lines_monolithic = (
+                rescale(lines_unit, offset) if needs_rescale(use_ref, _unit) else lines_unit
+            )
             L_2500_intrinsic = jnp.asarray(0.0)
             L_4400_intrinsic = jnp.asarray(0.0)
             agn_components = None
@@ -1525,6 +1530,7 @@ def _ir_frac_bundle(state, params, model, template_data) -> dict:
         log_agn = _log10_window(
             state.wave, state.derived["sed_agn"], window[0] * 1.0e4, window[1] * 1.0e4
         )
+        log_agn = add_sed_unit(log_agn, state.sed_unit_log10)
         log_rest = state.derived["log_agn_ir_frac_window_host"]
     else:
         log_rest = state.derived.get("log_L_absorbed")
