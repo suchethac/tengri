@@ -7,7 +7,8 @@ units: the ``sed_ir / 2.0**100`` and ``_hat_published`` pair in each of its two 
 WavePrecomp branch (``_component_base.py`` ~608, the ``approx=WavePrecomp()`` recipe default, the
 "precomp" row) and the per-pixel exact branch (~663, the ``approx=None`` "exact" row).
 Each row builds ``recipes.star_forming_photometry()`` with the template swapped in,
-runs plain float64 and with the unit forced, and demands the forced outputs reproduce the unit-0 outputs to 1e-9 of scale. A
+runs plain float64 and with the unit forced, and demands the forced outputs reproduce the
+unit-0 outputs to 1e-9 of scale. A
 template that leaves a physical L_nu unconverted is off by 30 dex.
 
 Mutation-checked per row: dropping ``sed_ir / 2.0**100`` in one branch fails only that row.
