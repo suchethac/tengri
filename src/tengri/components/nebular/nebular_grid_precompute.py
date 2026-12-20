@@ -770,7 +770,11 @@ def nebular_z_request(model) -> tuple[float, float, int] | None:
     cfg_zmax = getattr(cfg, "z_max", None)
     z_min = float(cfg_zmin) if cfg_zmin is not None else max(0.001, float(z_lo) - pad)
     z_max = float(cfg_zmax) if cfg_zmax is not None else float(z_hi) + pad
-    return z_min, z_max, int(getattr(cfg, "n_z", _DEFAULT_N_Z))
+    if getattr(cfg, "n_z", None) is None and not hasattr(cfg, "catalog_z_range"):
+        return z_min, z_max, int(_DEFAULT_N_Z)
+    from tengri.forward.sed_model import resolve_n_z
+
+    return z_min, z_max, int(resolve_n_z(cfg, z_min, z_max))
 
 
 def _nebular_component(model):

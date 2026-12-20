@@ -1,0 +1,90 @@
+# SPDX-License-Identifier: BSD-3-Clause
+"""Contract: ``WavePrecomp`` sizes its redshift table from ``catalog_z_range``.
+
+With no explicit ``n_z`` the table defaults to 250 nodes, or, when a
+``catalog_z_range`` is set, to one node per 0.004 in ln(1+z), floored at 25 and
+capped at 250. That keeps the redshift interpolation error at or below 25
+percent of the lookup table's own error against exact (4e-4 against 1.56e-3,
+#3153).
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+
+import numpy as np
+import pytest
+
+pytestmark = pytest.mark.contract
+
+from tengri import DEFAULT, Fixed, Observation, Photometry, SEDModel, WavePrecomp, load_ssp_data
+from tengri.forward.sed_model import resolve_n_z
+
+_SSP = "data/ssp_prsc_miles_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5"
+_BANDS = ["sdss_g", "sdss_r", "sdss_i"]
+_Z_RANGE = (0.5, 0.61)
+_ZS = np.linspace(_Z_RANGE[0], _Z_RANGE[1], 20)
+
+
+@lru_cache(maxsize=1)
+def _ssp():
+    return load_ssp_data(_SSP)
+
+
+@lru_cache(maxsize=1)
+def _obs():
+    return Observation(photometry=Photometry.from_names(_BANDS))
+
+
+def _build(n_z):
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return SEDModel.build(
+            ssp_data=_ssp(),
+            observation=_obs(),
+            sfh={"type": "dpl", "all_params": Fixed(DEFAULT)},
+            dust_attenuation={"type": "single_component", "law": "calzetti", "tau_v": Fixed(0.3)},
+            redshift=Fixed(0.55),
+            approx=WavePrecomp(catalog_z_range=_Z_RANGE, n_z=n_z),
+        )
+
+
+def test_resolve_n_z_no_range_is_default():
+    assert resolve_n_z(WavePrecomp(), 0.0, 3.0) == 250
+
+
+def test_resolve_n_z_from_range_is_floored_and_capped():
+    # The width rule only applies when catalog_z_range is set; z_min/z_max are
+    # the resolved bounds, equal to the range.
+    # ln(2.11) - ln(2.0) = 0.0535 -> ceil(0.0535/0.004) + 1 = 15, floored to 25.
+    assert resolve_n_z(WavePrecomp(catalog_z_range=(1.00, 1.11)), 1.00, 1.11) == 25
+    # ln(4) - ln(1) = 1.386 -> ceil(1.386/0.004) + 1 = 348, capped at 250.
+    assert resolve_n_z(WavePrecomp(catalog_z_range=(0.0, 3.0)), 0.0, 3.0) == 250
+    # ln(1.5) - ln(1.05) = 0.357 -> ceil(0.357/0.004) + 1 = 91.
+    assert resolve_n_z(WavePrecomp(catalog_z_range=(0.05, 0.5)), 0.05, 0.5) == 91
+
+
+def test_resolve_n_z_honors_explicit_n_z():
+    cfg = WavePrecomp(n_z=100)
+    assert resolve_n_z(cfg, 1.00, 1.11) == 100
+    assert resolve_n_z(cfg, 0.0, 3.0) == 100
+
+
+def test_default_n_z_matches_explicit_250_within_bound():
+    """A narrow catalog range builds 25 nodes by default and 250 explicitly;
+
+    the interpolation error between them stays at or below 4e-4 relative.
+    """
+    default_model = _build(None).with_runtime_redshift(_Z_RANGE)
+    converged_model = _build(250).with_runtime_redshift(_Z_RANGE)
+
+    worst = 0.0
+    for z in _ZS:
+        params = {"redshift": float(z)}
+        got = np.asarray(default_model.predict_photometry(params))
+        ref = np.asarray(converged_model.predict_photometry(params))
+        rel = np.abs(got - ref) / np.maximum(np.abs(ref), 1e-10)
+        worst = max(worst, float(rel.max()))
+    assert worst <= 4e-4, f"worst relative difference {worst:g} > 4e-4"

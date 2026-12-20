@@ -354,6 +354,39 @@ __all__ = [
 ]
 
 
+# Redshift-table sizing for ``WavePrecomp`` (#3153).
+# When the user does not choose ``n_z`` and a ``catalog_z_range`` is set, the
+# table has one node per _LN1PZ_NODE_SPACING in ln(1+z): the largest spacing
+# that keeps the redshift interpolation error <= 25 percent of the lookup
+# table's own error against exact (4e-4 against 1.56e-3, measured on #3153).
+_N_Z_DEFAULT = 250
+_N_Z_FLOOR = 25
+_LN1PZ_NODE_SPACING = 4.0e-3
+
+
+def resolve_n_z(cfg, z_min: float, z_max: float) -> int:
+    """Resolve the number of redshift-table nodes for one ``WavePrecomp``.
+
+    Returns ``cfg.n_z`` when it was chosen explicitly. Otherwise
+    ``_N_Z_DEFAULT`` (250), or, when ``cfg.catalog_z_range`` is set, the
+    width-based count: one node per _LN1PZ_NODE_SPACING in ln(1+z), floored at
+    _N_Z_FLOOR and capped at _N_Z_DEFAULT.
+
+    Notes
+    -----
+    The width-based count keeps the interpolation error at or below 25 percent
+    of the LUT's own error against exact (4e-4 against 1.56e-3, measured on
+    #3153): a node spacing of 0.0953 / 24 = 3.97e-3 in ln(1+z) for the
+    measured (1.00, 1.11) range, which the 4.0e-3 spacing just clears.
+    """
+    if cfg.n_z is not None:
+        return int(cfg.n_z)
+    if cfg.catalog_z_range is None:
+        return _N_Z_DEFAULT
+    span = math.log1p(float(z_max)) - math.log1p(float(z_min))
+    return min(_N_Z_DEFAULT, max(_N_Z_FLOOR, math.ceil(span / _LN1PZ_NODE_SPACING) + 1))
+
+
 @dataclasses.dataclass(frozen=True)
 class WavePrecomp:
     """Configuration for the ``wave_precomp`` approximation method.
@@ -366,10 +399,15 @@ class WavePrecomp:
 
     Parameters
     ----------
-    n_z : int, default 250
-        Number of grid points in the ztable. Higher → finer redshift
-        interpolation. Default 250 holds the ztable's *own* contribution
-        below 1 % across all bands over z ∈ [0, 1.5].
+    n_z : int or None, default None
+        Number of grid points in the ztable. ``None`` (the default) means 250,
+        or, when ``catalog_z_range`` is set and no explicit ``n_z`` is given,
+        the width-based count from :func:`resolve_n_z`: one node per 4e-3 in
+        ln(1+z), floored at 25 and capped at 250, so a narrow range builds a
+        smaller table while keeping the interpolation error at or below 25
+        percent of the lookup table's own error against exact. Higher → finer
+        redshift interpolation. Default 250 holds the ztable's *own*
+        contribution below 1 % across all bands over z ∈ [0, 1.5].
 
         That is a bound on the redshift interpolation alone, **not** on the
         LUT's total error, and the two are not close. Measured on a 12-band
@@ -456,7 +494,7 @@ class WavePrecomp:
     ~1-sigma posterior shift on a 50-pixel, 5 %-noise fixture.
     """
 
-    n_z: int = 250
+    n_z: int | None = None
     z_min: float | None = None
     z_max: float | None = None
     catalog_z_range: tuple[float, float] | None = None
@@ -13078,7 +13116,7 @@ class SEDModel(_ModelRuntime):
         cfg = self._approx_config_wave or WavePrecomp()
         bounds = getattr(dist, "bounds", None)
         z_min, z_max = _z_table_range(cfg, bounds, self._catalog_z_range)
-        nodes = ln1pz_nodes(z_min, z_max, cfg.n_z, dtype)
+        nodes = ln1pz_nodes(z_min, z_max, resolve_n_z(cfg, z_min, z_max), dtype)
         prior = self._catalog_z_range if self._catalog_z_range is not None else bounds
         if prior is not None and len(prior) >= 2:
             from tengri.components._z_response import warn_if_z_table_narrower_than_prior
@@ -13795,7 +13833,7 @@ class SEDModel(_ModelRuntime):
                         "mode": "free",
                         "z_min": z_min,
                         "z_max": z_max,
-                        "n_z": cfg.n_z,
+                        "n_z": resolve_n_z(cfg, z_min, z_max),
                     }
                     prior = (
                         self._catalog_z_range if self._catalog_z_range is not None else z_bounds
@@ -13807,7 +13845,7 @@ class SEDModel(_ModelRuntime):
                         )
 
                         warn_if_z_table_narrower_than_prior(
-                            ln1pz_nodes(z_min, z_max, cfg.n_z),
+                            ln1pz_nodes(z_min, z_max, resolve_n_z(cfg, z_min, z_max)),
                             (float(prior[0]), float(prior[1])),
                         )
 
