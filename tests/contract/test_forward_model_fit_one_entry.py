@@ -161,3 +161,64 @@ class TestPaths:
         )
         self._same(via_sed, via_fwd)
         assert model.fitter_ is via_sed._fitter
+
+
+def _joint_case():
+    """Small joint photometry + spectrum model and wiggled mock data (as test_joint_presence)."""
+    from tengri import Observation, Parameters, Photometry, SEDModel, Uniform
+    from tengri.observation.spectroscopy import Spectroscopy
+    from tests.contract.test_inference_cache_keys import _small_ssp
+
+    wave = np.linspace(4000.0, 8000.0, 50)
+    model = SEDModel(
+        Parameters(redshift=0.1, sfh_dpl_alpha=Uniform(0.5, 4.0), sfh_dpl_beta=Uniform(0.3, 3.0)),
+        _small_ssp(),
+        observation=Observation(
+            photometry=Photometry.from_names(["sdss_u", "sdss_g", "sdss_r", "sdss_i"]),
+            spectroscopy=Spectroscopy(wave_obs=wave),
+        ),
+    )
+    point = dict(model.spec.sample(jax.random.PRNGKey(0)))
+    wiggle = lambda a: a * (1.0 + 0.05 * np.sin(np.arange(a.size)))  # noqa: E731
+    phot = wiggle(np.asarray(model.predict_photometry(point)))
+    spec = wiggle(np.asarray(model.predict_spectrum(point)))
+    return model, (phot, 0.1 * np.abs(phot)), (spec, 0.1 * np.abs(spec))
+
+
+@pytest.mark.parametrize(("approx", "rtol"), [(None, 1e-12), ("auto", 1e-5)])
+def test_joint_fit_end_to_end_equals_the_hand_built_joint_fitter(approx, rtol):
+    """photometry= + spectrum= through ``ForwardModel.fit`` is the joint Fitter on the
+    photometry-first concatenation (the path ``fit_model`` used on SEDModel).
+
+    The exact route (``approx=None``) agrees to 1e-12. Under ``approx="auto"`` the
+    SEDModel-built and ForwardModel-built Fitters resolve the spectrum LUT differently
+    and the MAP mass differs by 7e-7 relative (measured: 12.719369 vs 12.719378, while
+    the photometry-only fits are array_equal); that is why the auto row is 1e-5.
+    """
+    from tengri.forward.forward_model import ForwardModel
+    from tengri.inference.fitter import Fitter
+
+    model, phot, spec = _joint_case()
+    got = ForwardModel.build(sed=model).fit(
+        photometry=phot, spectrum=spec, method="map", approx=approx
+    )
+    ref = Fitter(
+        model,
+        jnp.concatenate([jnp.asarray(phot[0]), jnp.asarray(spec[0])]),
+        jnp.concatenate([jnp.asarray(phot[1]), jnp.asarray(spec[1])]),
+        data_type="joint",
+        approx=approx,
+    ).run("map")
+    assert got.params.keys() == ref.params.keys() and got.params
+    for k in ref.params:
+        np.testing.assert_allclose(
+            np.asarray(got.params[k]), np.asarray(ref.params[k]), rtol=rtol, err_msg=k
+        )
+    # Order matters: a different photometry block is a different vector, so the fit differs.
+    swapped = ForwardModel.build(sed=model).fit(
+        photometry=(spec[0][:4], spec[1][:4]), spectrum=spec, method="map", approx=approx
+    )
+    assert any(
+        not np.allclose(np.asarray(swapped.params[k]), np.asarray(ref.params[k]), rtol=1e-3)
+        for k in ref.params
+    )
