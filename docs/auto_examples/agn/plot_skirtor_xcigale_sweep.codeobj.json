@@ -26,24 +26,6 @@
    "name": "ndarray"
   }
  ],
- "COS_INC_VALUES.max": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "builtin_function_or_method"
-  }
- ],
- "COS_INC_VALUES.min": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "builtins",
-   "module_short": "builtins",
-   "name": "builtin_function_or_method"
-  }
- ],
  "C_AA": [
   {
    "is_class": false,
@@ -76,6 +58,42 @@
    "module": "builtins",
    "module_short": "builtins",
    "name": "dict"
+  }
+ ],
+ "INC_DEG_REF": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
+  }
+ ],
+ "INC_DEG_VALUES": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
+ "INC_DEG_VALUES.max": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "builtin_function_or_method"
+  }
+ ],
+ "INC_DEG_VALUES.min": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "builtin_function_or_method"
   }
  ],
  "OA_REF": [
@@ -620,15 +638,6 @@
    "name": "ListedColormap"
   }
  ],
- "cos_inc": [
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "numpy",
-   "module_short": "numpy",
-   "name": "float64"
-  }
- ],
  "fig": [
   {
    "is_class": false,
@@ -777,6 +786,15 @@
    "name": "Artist.tight_layout"
   }
  ],
+ "inc_deg": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "float64"
+  }
+ ],
  "jax.random.PRNGKey": [
   {
    "is_class": false,
@@ -906,6 +924,22 @@
    "name": "Normalize"
   }
  ],
+ "np.arccos": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ufunc"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "arccos"
+  }
+ ],
  "np.asarray": [
   {
    "is_class": false,
@@ -936,6 +970,22 @@
    "module": "numpy",
    "module_short": "numpy",
    "name": "clip"
+  }
+ ],
+ "np.degrees": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ufunc"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "degrees"
   }
  ],
  "np.interp": [
@@ -1255,6 +1305,27 @@
    "module": "tengri",
    "module_short": "tengri",
    "name": "SEDModel.build"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "tengri.forward._model_runtime",
+   "module_short": "tengri.forward._model_runtime",
+   "name": "_ModelRuntime.build"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "tengri.forward",
+   "module_short": "tengri.forward",
+   "name": "_ModelRuntime.build"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "tengri",
+   "module_short": "tengri",
+   "name": "_ModelRuntime.build"
   },
   {
    "is_class": false,

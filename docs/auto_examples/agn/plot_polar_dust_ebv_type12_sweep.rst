@@ -36,12 +36,12 @@ References
    MNRAS, 491, 740 (2020). arXiv:1909.09632.
    https://doi.org/10.1093/mnras/stz3001
 
-.. GENERATED FROM PYTHON SOURCE LINES 20-157
+.. GENERATED FROM PYTHON SOURCE LINES 20-158
 
 
 
 .. image-sg:: /auto_examples/agn/images/sphx_glr_plot_polar_dust_ebv_type12_sweep_001.png
-   :alt: Type 1 (face-on, cos θ = 1.0), Type 2 (edge-on, cos θ = 0.0)
+   :alt: Type 1 (face-on, i = 0°), Type 2 (edge-on, i = 90°)
    :srcset: /auto_examples/agn/images/sphx_glr_plot_polar_dust_ebv_type12_sweep_001.png
    :class: sphx-glr-single-img
 
@@ -50,10 +50,10 @@ References
 
  .. code-block:: none
 
-    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:545: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
       return load_ssp_data(
-    Building shared AGN model (polar_ebv and cos_inc FREE)...
-    /tengri/src/tengri/components/stellar/component.py:4652: ZeroSFHWarning: Star formation history forms no stellar mass inside the support [0, age(z)] for this parameter draw: a declared 10**log_total_mass cannot be rescaled onto a history that is identically zero. Bound the offending parameter relation (e.g. for delayed_bq, keep age_bq_gyr at or below age_main_gyr) or the redshift.
+    Building shared AGN model (polar_ebv and inc_deg FREE)...
+    /tengri/src/tengri/components/stellar/component.py:4659: ZeroSFHWarning: Star formation history forms no stellar mass inside the support [0, age(z)] for this parameter draw: a declared 10**log_total_mass cannot be rescaled onto a history that is identically zero. Bound the offending parameter relation (e.g. for delayed_bq, keep age_bq_gyr at or below age_main_gyr) or the redshift.
       w = self._csp_weights(b, params, ssp)
     Saved: plot_polar_dust_ebv_type12_sweep.png
 
@@ -102,7 +102,7 @@ References
     )
 
     # AGN: multicolor disc + SKIRTOR torus + polar-dust attenuation.
-    # Make agn_polar_ebv and agn_cos_inc FREE so we can sweep them at predict time.
+    # Make agn_polar_ebv and agn_inc_deg FREE so we can sweep them at predict time.
     AGN = {
         "disc": {"type": "multicolor", "all_params": tengri.Fixed(tengri.DEFAULT)},
         "torus": {
@@ -111,9 +111,9 @@ References
             "tau_skirtor": 7.0,
             # A per-param entry overrides the wildcard: a Distribution sets your
             # own prior; FREE frees the parameter with its registry default prior.
-            # Sub-block params nest under their owner: cos_inc is a torus parameter,
-            # polar_ebv an attenuation one. A flat key for either raises an error.
-            "cos_inc": tengri.Uniform(0.0, 1.0),
+            # Sub-block params nest under their owner: polar_ebv is an attenuation
+            # parameter. The viewing angle inc_deg is shared by the whole AGN, so it
+            # sits at the top level.
         },
         "nlr": {"type": "none", "all_params": tengri.Fixed(tengri.DEFAULT)},
         "blr": {"type": "none", "all_params": tengri.Fixed(tengri.DEFAULT)},
@@ -123,11 +123,12 @@ References
             "polar_ebv": tengri.Uniform(0.0, 0.5),
         },
         "all_params": tengri.Fixed(tengri.DEFAULT),
+        "inc_deg": tengri.FREE,
         "log_lbol": 12.0,
         "lum_ratio": 1.0,  # without this the AGN is multiplied by 0 (default)
     }
 
-    print("Building shared AGN model (polar_ebv and cos_inc FREE)...")
+    print("Building shared AGN model (polar_ebv and inc_deg FREE)...")
     model = tengri.SEDModel.build(ssp, agn=AGN, **COMMON)
     params_base = dict(model.spec.sample(jax.random.PRNGKey(42)))
 
@@ -142,10 +143,10 @@ References
         (C_AA_PER_S / np.asarray(model.wavelengths))
         * np.asarray(
             model.predict(
-                {**params_base, "agn_polar_ebv": jnp.float64(0.0), "agn_cos_inc": jnp.float64(ci)}
+                {**params_base, "agn_polar_ebv": jnp.float64(0.0), "agn_inc_deg": jnp.float64(inc)}
             ).rest_sed()
         )
-        for ci in (1.0, 0.0)
+        for inc in (0.0, 90.0)
     ]
     Y_HIGH = 3.0 * max(np.max(a) for a in _top_probe)
     Y_LOW = Y_HIGH * 1.0e-6
@@ -153,12 +154,12 @@ References
     # Create side-by-side comparison
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.0, 4.5), sharey=True, constrained_layout=True)
 
-    # Type 1 sweep (cos_inc = 1.0, polar dust attenuates observed disc)
+    # Type 1 sweep (inc_deg = 0, face-on; polar dust attenuates observed disc)
     for ebv in ebv_values:
         params_t1 = {
             **params_base,
             "agn_polar_ebv": jnp.float64(ebv),
-            "agn_cos_inc": jnp.float64(1.0),
+            "agn_inc_deg": jnp.float64(0.0),
         }
         out_t1 = model.predict(params_t1)
         wave_t1 = np.asarray(model.wavelengths)
@@ -171,16 +172,16 @@ References
     ax1.set_ylim(Y_LOW, Y_HIGH)
     ax1.set_xlabel(r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]", fontsize=11)
     ax1.set_ylabel(r"$\nu L_\nu$  [erg s$^{-1}$]", fontsize=11)
-    ax1.set_title("Type 1 (face-on, cos θ = 1.0)", fontsize=12, fontweight="bold")
+    ax1.set_title("Type 1 (face-on, i = 0°)", fontsize=12, fontweight="bold")
     ax1.grid(True, alpha=0.2, which="both")
 
-    # Type 2 sweep (cos_inc = 0.0). Disc-attenuation gated off, but polar-dust
+    # Type 2 sweep (inc_deg = 90, edge-on). Disc-attenuation gated off, but polar-dust
     # re-emission is bi-conical and isotropic → still grows with E(B-V).
     for ebv in ebv_values:
         params_t2 = {
             **params_base,
             "agn_polar_ebv": jnp.float64(ebv),
-            "agn_cos_inc": jnp.float64(0.0),
+            "agn_inc_deg": jnp.float64(90.0),
         }
         out_t2 = model.predict(params_t2)
         wave_t2 = np.asarray(model.wavelengths)
@@ -192,7 +193,7 @@ References
     ax2.set_xlim(100, 1e6)
     ax2.set_ylim(Y_LOW, Y_HIGH)
     ax2.set_xlabel(r"Rest-frame wavelength $\lambda$ [$\mathrm{\AA}$]", fontsize=11)
-    ax2.set_title("Type 2 (edge-on, cos θ = 0.0)", fontsize=12, fontweight="bold")
+    ax2.set_title("Type 2 (edge-on, i = 90°)", fontsize=12, fontweight="bold")
     ax2.grid(True, alpha=0.2, which="both")
 
     # Colorbar
@@ -207,7 +208,7 @@ References
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 14.470 seconds)
+   **Total running time of the script:** (1 minutes 1.063 seconds)
 
 
 .. _sphx_glr_download_auto_examples_agn_plot_polar_dust_ebv_type12_sweep.py:
