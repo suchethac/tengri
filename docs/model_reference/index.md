@@ -17,8 +17,8 @@ sps
 metallicity
 sfh
 dust
-nebular
 molecular
+nebular
 agn
 xray_radio
 igm

@@ -203,7 +203,9 @@ def register_properties(component_name: str, props: dict[str, Property]) -> None
 #: scale from their own source tables
 #: (``log10 M = log10 L_IR - log10 P0 - log10(U)``: astrodust from the file's
 #: per-H tables; Draine & Li 2007/2014 from ``_dl07_mass_scale`` /
-#: ``_dl14_mass_scale``, P0 interpolated in q_PAH). Registered at module load,
+#: ``_dl14_mass_scale``, P0 interpolated in q_PAH; THEMIS from its DustEM
+#: per-H tables, the dust-to-H mass ratio chosen by ``md_over_mh``).
+#: Registered at module load,
 #: the same house way radio and X-ray register theirs. It lives here, not in
 #: ``_component_base``: that module is imported early
 #: (parameters.groups -> components.dust), and importing this module from there
