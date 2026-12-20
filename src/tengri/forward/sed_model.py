@@ -116,7 +116,11 @@ from tengri.observation.photometry import (
     ab_mag_from_flux,
     filter_coverage_fraction,
 )
-from tengri.parameters.resolve import merge_fixed_params, refuse_fixed_overrides
+from tengri.parameters.resolve import (
+    merge_fixed_internal,
+    merge_fixed_params,
+    refuse_fixed_overrides,
+)
 from tengri.parameters.timing import alias_gyr_timings
 from tengri.parameters.translate import (
     _CUE_GAS_IDENTITY_PARAMS,
@@ -8446,7 +8450,7 @@ class SEDModel(_ModelRuntime):
         stellar = next(c for c in chain if c.name == "stellar")
         # A caller may hand free-only or already-merged params; fill the Fixed
         # values in underneath either (the stellar methods read redshift, Z, ...).
-        full = {**dict(self.spec.get_fixed_values()), **dict(params)}
+        full = merge_fixed_internal(self.spec, params)
         return ionizing_interval_weights(
             interval_fractions(stellar.compute_age_boundary_fractions(full)),
             stellar.compute_log_L_lyc_age(full),
