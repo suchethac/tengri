@@ -180,8 +180,8 @@ def test_halpha_sfr_coefficient_follows_the_ionizing_yield(young_cue_model):
 
     For constant star formation over 10 Myr, ``sfr_10myr`` must equal the
     declared SFR (mass / 10 Myr; #3228 left out the 0-1 Myr cell, which read
-    11 % high), the coefficient must not depend on the SFR, and it must equal
-    SFR / (Q_H x 1.37e-12) up to the Case B factor tested above.
+    11 % high) and the coefficient must not depend on the SFR. With the Case B
+    test above, this ties SFR / L(Halpha) to SFR / (Q_H x 1.37e-12).
 
     Not gated: the ratio to Kennicutt (1998) Eq. 2 rescaled to Chabrier,
     4.97e-42 (Msun/yr)/(erg/s). This grid gives 4.00e-42 (0.81 of it), because
@@ -190,10 +190,9 @@ def test_halpha_sfr_coefficient_follows_the_ionizing_yield(young_cue_model):
     """
     coeffs = []
     for log_sfr in (-1.0, 0.5, 2.0):
-        sfr, l_halpha, q_h = _halpha_chain(young_cue_model, log_sfr + 7.0)
-        np.testing.assert_allclose(sfr, 10.0**log_sfr, rtol=1e-2)
+        sfr, l_halpha, _ = _halpha_chain(young_cue_model, log_sfr + 7.0)
+        np.testing.assert_allclose(sfr, 10.0**log_sfr, rtol=7e-3)  # measured 5.9e-3
         coeff = sfr / l_halpha
-        np.testing.assert_allclose(coeff, sfr / (q_h * CASE_B_HALPHA_ERG_PER_PHOTON), rtol=0.05)
         coeffs.append(coeff)
     np.testing.assert_allclose(coeffs, coeffs[0], rtol=1e-6)
 

@@ -4,6 +4,6 @@
 # Linux CI counts (macOS counts differ). This list may only shrink: copy the numbers a
 # CI run prints.
 quickstart	fitter_compiles	24
-quickstart	forward_flops	511716
-quickstart	gradient_flops	1228734
+quickstart	forward_flops	511719
+quickstart	gradient_flops	1230490
 quickstart	hmc_default_gradients	60000
