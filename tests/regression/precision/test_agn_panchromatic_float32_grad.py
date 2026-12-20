@@ -72,4 +72,5 @@ def test_agn_panchromatic_ir_frac_gradient_matches_float64():
     g32 = _grad_in(model, params, False, _log_total_flux, "agn_ir_frac")
     g64 = _grad_in(model, params, True, _log_total_flux, "agn_ir_frac")
     assert np.isfinite(g32)
+    assert g32 != 0
     np.testing.assert_allclose(g32, g64, rtol=1e-3)
