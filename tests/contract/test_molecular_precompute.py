@@ -179,3 +179,60 @@ def test_every_mol_h2_parameter_has_a_finite_nonzero_gradient_on_the_lut_path(mo
         g = float(np.asarray(grad[name]))
         assert np.isfinite(g), name
         assert g != 0.0, name
+
+
+@pytest.mark.parametrize("mode", ["wave", "spectrum"])
+def test_apply_renders_the_h2_lines_once_per_traced_call(mode, monkeypatch):
+    """The precompute tables reuse the line SED ``predict`` already rendered.
+
+    ``apply`` used to call ``_line_sed`` a second time on the same ``state.wave`` for the
+    band or spectrum table, rendering the same eight lines twice per call. Count the
+    renderer during one traced ``apply`` under ``WavePrecomp`` and the equivalent
+    ``spec_eff_waves`` state: exactly one render.
+    """
+    import tengri.components.molecular.h2_model as h2_model
+    from tengri.components.molecular import H2SEDComponent
+    from tengri.protocols.component import ForwardState
+    from tengri.utils.band_projection import BandSpec
+    from tengri.utils.filter_convention import FilterConvention
+
+    component = H2SEDComponent()
+    component.precompute()
+    wave = jnp.linspace(1.0e4, 4.0e5, 500)
+    params = {
+        "mol_h2_log_mass": 8.0,
+        "mol_h2_slope": 4.0,
+        "mol_h2_log_density": 5.0,
+        "mol_h2_log_h_ratio": -1.0,
+        "mol_h2_opr_frac": 0.5,
+        "mol_h2_tau_si": 1.0,
+        "redshift": 0.0,
+    }
+    fw_host = [np.array([1.1e5, 1.3e5, 1.5e5]), np.array([1.5e5, 1.7e5, 1.9e5])]
+    ft_host = [np.array([0.5, 0.9, 0.4]), np.array([0.3, 1.0, 0.2])]
+    if mode == "wave":
+        derived = {
+            "filter_eff_waves": jnp.array([1.3e5, 1.7e5]),
+            "phot_filter_waves_padded": jnp.asarray(fw_host),
+            "phot_filter_trans_padded": jnp.asarray(ft_host),
+            "phot_band_spec": BandSpec(
+                filters=(fw_host, ft_host),
+                convention=FilterConvention.BESSELL,
+                n_subbands=0,
+                lyc_gate=False,
+            ),
+        }
+    else:
+        derived = {"spec_eff_waves": jnp.linspace(1.0e5, 3.0e5, 200)}
+
+    calls = []
+
+    def counting(*args, **kwargs):
+        calls.append(1)
+        return real(*args, **kwargs)
+
+    real = h2_model.render_nebular_lines
+    monkeypatch.setattr(h2_model, "render_nebular_lines", counting)
+    state = ForwardState(wave=wave, sed_intrinsic=jnp.ones_like(wave), derived=derived)
+    jax.jit(lambda p: component.apply(state, p))(params)
+    assert len(calls) == 1, f"{mode}: rendered the H2 lines {len(calls)} times, expected 1"

@@ -41,12 +41,35 @@ BARE_SSP = "fsps_prsc_miles_chabrier"
 RTOL = 1e-9
 
 
-def _evaluate(recipe):
+#: Converted components that no shipped recipe carries without an unconverted one (radio sits
+#: beside AGN in both AGN recipes): each is added to a converted recipe here (#1388 stage 3).
+#: SF radio takes casey2012 dust emission, which carries no radio of its own (the recipe's
+#: dale2014 embeds an SF radio continuum, and the build refuses the double count).
+_NO_RADIO_IR = {"dust_emission": {"type": "casey2012"}}
+COMPONENT_CASES = {
+    "radio_bell2003": (
+        "star_forming_photometry",
+        {**_NO_RADIO_IR, "radio": {"sf": {"type": "bell2003"}}},
+    ),
+    "radio_delvecchio2021": (
+        "star_forming_photometry",
+        {**_NO_RADIO_IR, "radio": {"sf": {"type": "delvecchio2021"}}},
+    ),
+    # X-ray binaries and hot gas scale with the SFR and the stellar mass; no AGN corona here.
+    "xray_simple": ("star_forming_photometry", {"xray": {"type": "simple"}}),
+    "radio_mccheyne2022": (
+        "star_forming_photometry",
+        {**_NO_RADIO_IR, "radio": {"sf": {"type": "mccheyne2022"}}},
+    ),
+}
+
+
+def _evaluate(recipe, extra=None):
     """Build the recipe fresh and return (unit seen by the chain, physical outputs)."""
     model = SEDModel.build(
         ssp_data=tengri.load_ssp(BARE_SSP),
         observation=Observation(photometry=Photometry.from_names(BANDS)),
-        **getattr(recipes, recipe)(),
+        **{**getattr(recipes, recipe)(), **(extra or {})},
     )
     params = {
         k: jnp.asarray(float(v))
@@ -64,22 +87,32 @@ def _evaluate(recipe):
     return state.sed_unit_log10, out
 
 
-@pytest.mark.parametrize("recipe", CONVERTED)
-def test_forced_unit_reproduces_the_unit_zero_outputs(recipe):
+def _check_forced_matches_plain(label, recipe, extra=None):
     jax.clear_caches()
-    unit0, plain = _evaluate(recipe)
+    unit0, plain = _evaluate(recipe, extra)
     assert unit0 == 0.0
     jax.clear_caches()
     with force_sed_unit_log10(SED_UNIT_LOG10_F32):
-        unit, forced = _evaluate(recipe)
+        unit, forced = _evaluate(recipe, extra)
     # Not vacuous: the chain really ran in hat units.
     assert unit == SED_UNIT_LOG10_F32
     assert set(plain) == set(forced)
     for key in plain:
         scale = np.max(np.abs(plain[key])) or 1.0
         np.testing.assert_allclose(
-            forced[key], plain[key], rtol=0, atol=RTOL * scale, err_msg=f"{recipe}:{key}"
+            forced[key], plain[key], rtol=0, atol=RTOL * scale, err_msg=f"{label}:{key}"
         )
+
+
+@pytest.mark.parametrize("recipe", CONVERTED)
+def test_forced_unit_reproduces_the_unit_zero_outputs(recipe):
+    _check_forced_matches_plain(recipe, recipe)
+
+
+@pytest.mark.parametrize("case", sorted(COMPONENT_CASES))
+def test_forced_unit_reproduces_the_unit_zero_outputs_with_the_component(case):
+    recipe, extra = COMPONENT_CASES[case]
+    _check_forced_matches_plain(case, recipe, extra)
 
 
 @pytest.mark.parametrize("recipe", UNCONVERTED)
