@@ -88,6 +88,10 @@ from tengri.components.agn._phys import (
     wavelength_to_nu as _wavelength_to_nu,
 )
 from tengri.components.agn._template_grid import scale_to_torus_power_native
+from tengri.utils.blackbody import (
+    _T_MIN as _BB_T_MIN,
+    _X_MIN as _BB_X_MIN,
+)
 from tengri.utils.grid_interp import library_lookup, loglog_integral, resample_template
 from tengri.utils.host_array import device_table, host_array
 from tengri.utils.physics_constants import (
@@ -102,6 +106,7 @@ from tengri.utils.physics_constants import (
 )
 from tengri.utils.scale import (
     apply_log10_scale,
+    exp_floor,
     is_float32_arithmetic,
     pow10 as _pow10,
     representable_denominator as _representable_denominator,
@@ -990,8 +995,38 @@ def multicolor_disc(
         b_nu = _planck_lnu(nu, t_ring)
         return b_nu * _ring_area(r_cm, dr_ring, agn_cos_inc)
 
-    ring_contributions = jax.vmap(_ring_lnu)(r_grid, t_profile, dr)  # (n_radii, n_wave)
-    l_nu_wien = jnp.sum(ring_contributions, axis=0)  # (n_wave,) [erg s^-1 Hz^-1]
+    if is_float32_arithmetic(wavelength):
+        # Log-space ring sum (#4162): the linear per-ring B_nu * area flushes to zero in the Wien
+        # tail (exp(-h nu / kT) underflow and products below float32's subnormal range), while the
+        # log-domain sum stays representable until ``exp_floor`` restores the tiny value.
+        # Spelled exactly like ``tengri.utils.blackbody.planck_bnu_nu`` (same constant names,
+        # same (h/k)·ν/T grouping, same clamps), then logged before anything underflows.
+        x = jnp.clip(
+            (_H_PLANCK / _K_BOLTZ) * nu[None, :] / jnp.maximum(t_profile, _BB_T_MIN)[:, None],
+            _BB_X_MIN,
+            500.0,
+        )  # (n_radii, n_wave)
+        # Double-where so neither branch's ``inf`` can reach the reverse pass.
+        _log_xm1 = jnp.where(
+            x < 1.0,
+            jnp.log(jnp.expm1(jnp.where(x < 1.0, x, 1.0))),
+            jnp.where(x < 1.0, 1.0, x) + jnp.log1p(-jnp.exp(-jnp.where(x < 1.0, 1.0, x))),
+        )
+        # log(2h/c^2) ~ -107.8, but 2h/c^2 itself is ~2.9e-47, subnormal in float32: take the
+        # log of the factors in Python instead of in the trace.
+        _log_2h_over_c2 = math.log(2.0 * _H_PLANCK) - 2.0 * math.log(_C_LIGHT)
+        _log_b_nu = _log_2h_over_c2 + 3.0 * jnp.log(nu)[None, :] - _log_xm1
+        # _ring_area(r, dr, cos_inc) = _ring_area(1, 1, cos_inc) * r * dr (bilinear), so the log
+        # ring area is a per-ring constant plus the log of each radius and width.
+        _log_area = (jnp.log(_ring_area(1.0, 1.0, agn_cos_inc)) + jnp.log(r_grid) + jnp.log(dr))[
+            :, None
+        ]
+        _log_l_wien = jax.scipy.special.logsumexp(_log_b_nu + _log_area, axis=0)
+        _wien_positive = jnp.isfinite(_log_l_wien)
+        l_nu_wien = exp_floor(_log_l_wien)  # (n_wave,) [erg s^-1 Hz^-1]
+    else:
+        ring_contributions = jax.vmap(_ring_lnu)(r_grid, t_profile, dr)  # (n_radii, n_wave)
+        l_nu_wien = jnp.sum(ring_contributions, axis=0)  # (n_wave,) [erg s^-1 Hz^-1]
 
     # Bolometric content of the Wien disc, closed form: each ring radiates
     # int B_nu dnu * area = (sigma_Planck T^4 / pi) * area. Folded in L_sun so the ~1e44 erg/s
@@ -1111,7 +1146,12 @@ def multicolor_disc(
         # ``(l/p) * s`` back into ``l * (s/p)``, which reinstates the ~1e64
         # inner product this factorization exists to avoid (the same reason the
         # stellar component's barriers are load-bearing, #1436).
-        return jax.lax.optimization_barrier(_l_hat) * _scale_hat * agn_lum_ratio
+        _out = jax.lax.optimization_barrier(_l_hat) * _scale_hat * agn_lum_ratio
+        # The tail the ring sum kept positive can still flush in the peak and L1 normalization
+        # and the scale above (the array is at the reference luminosity, ~1e-18 at its largest
+        # tail nodes): keep it at float32's smallest normal where float64 is positive (#4162).
+        _tiny = float(jnp.finfo(jnp.float32).tiny)
+        return jnp.where((_out == 0.0) & _wien_positive & (agn_lum_ratio > 0.0), _tiny, _out)
 
     # Unit-ratio normalization, then the ratio multiplies linearly (same design as kubota_done).
     l_bol_unit = 10.0**agn_log_lbol * _LSUN_ERG

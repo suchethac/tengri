@@ -495,6 +495,57 @@ def pow10(x):
     return jnp.exp(x * LN10)
 
 
+def exp_floor(log_y):
+    """``exp(log_y)`` that, in float32, never flushes a positive value to zero.
+
+    Parameters
+    ----------
+    log_y : array_like
+        Logarithm of the result [dimensionless]. ``-inf`` marks a genuine
+        cutoff and stays exactly 0.
+
+    Returns
+    -------
+    ndarray
+        ``exp(log_y)``, floored at float32's smallest normal where the formula
+        is positive. float64 is ``exp(log_y)`` exactly (the floor is applied
+        only to float32 arrays).
+
+    Notes
+    -----
+    JIT/grad/vmap-safe. ``log_y = -inf`` stays exactly 0 (callers pass -inf for
+    masked entries); a NaN stays NaN. The gradient at a floored entry is 0, as
+    for a flushed value today.
+    """
+    y = jnp.exp(log_y)
+    if y.dtype != jnp.float32:
+        return y
+    tiny = float(jnp.finfo(jnp.float32).tiny)
+    return jnp.where(log_y > -jnp.inf, jnp.maximum(y, tiny), 0.0)
+
+
+def pow10_floor(log10_y):
+    """``10**log10_y`` with the floor rule of :func:`exp_floor`.
+
+    Parameters
+    ----------
+    log10_y : array_like
+        Base-10 logarithm of the result [dimensionless]. ``-inf`` marks a
+        genuine cutoff and stays exactly 0.
+
+    Returns
+    -------
+    ndarray
+        ``10**log10_y`` in the dtype of ``log10_y``, floored at float32's
+        smallest normal where the formula is positive (see :func:`exp_floor`).
+
+    Notes
+    -----
+    JIT/grad/vmap-safe; same floor semantics as :func:`exp_floor`.
+    """
+    return exp_floor(log10_y * math.log(10.0))
+
+
 def log10_four_pi_dl2(dl_cm):
     r"""``log10(4 pi d_L^2)`` [dex]; the luminosity-to-flux divisor, in log space.
 
