@@ -642,6 +642,10 @@ def _unknown_param_keys(params, param_map):
 #: live model, so it reaches :func:`_unknown_param_msg`, where a did-you-mean guess would
 #: name an unrelated parameter.
 _RETIRED_PARAM_HINTS: dict[str, str] = {
+    "dust_tea_scatter": (
+        "retired: the TEA law (Faucher & Blanton 2024, Eq. 3) reads 'dust_tea_slope' "
+        "(the power-law slope p) and 'dust_tea_bump' (b_UV / A_V); set both."
+    ),
     "agn_incl_skirtor": (
         "retired (#3085): the AGN has one inclination, 'agn_cos_inc' "
         "= cos(radians(agn_incl_skirtor)), which the SKIRTOR-AGNfitter tori, the disc "

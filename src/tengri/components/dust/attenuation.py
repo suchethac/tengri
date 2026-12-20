@@ -32,7 +32,7 @@ Available Attenuation Curves
 - **cardelli**: Cardelli et al. (1989) MW curve with free R_V
 - **li08**: Li et al. (2008) Eq. (1) four-coefficient curve (continuum + FUV rise + 2175 Å bump)
 - **salim**: Salim et al. (2018) modified Calzetti (= DSPS default)
-- **tea**: Haskell et al. (2024) TEA 3-param empirical (NIHAO-SKIRT bump-slope correlation)
+- **tea**: Faucher & Blanton (2024) THEMIS Effective Attenuation, Eq. 3 (power law + skewed UV bump)
 - **narayanan_z**: Narayanan et al. (2018) redshift-dependent Kriek-Conroy (MUFASA RT)
 - **conroy2010**: Conroy+2010 CCM89 with scalable 2175 Å bump (FSPS dust_type=1)
 - **vw07_bc**: Wild+2007 birth cloud power-law (n=-1.3)
@@ -51,9 +51,9 @@ References
 - Calzetti et al. 2000, ApJ, 533, 682
 - Cardelli et al. 1989, ApJ, 345, 245
 - Charlot & Fall 2000, ApJ, 539, 718
-- Conroy, White & Gunn 2010, ApJ, 708, 58
+- Conroy, Schiminovich & Blanton 2010, ApJ, 718, 184
 - Gordon et al. 2003, ApJ, 594, 279
-- Haskell et al. 2024, arXiv:2401.11007
+- Faucher & Blanton 2024, ApJ, 977, 164 (arXiv:2401.11007)
 - Hobson & Padman 1993, MNRAS, 264, 161
 - Kriek & Conroy 2013, ApJL, 775, L16
 - Leitherer et al. 2002, ApJS, 140, 303
@@ -71,6 +71,7 @@ References
 
 import jax.numpy as jnp
 import numpy as np
+from jax.scipy.special import erf as _erf
 
 from tengri._deprecated import renamed_kwarg as renamed_kwarg
 from tengri.components.dust._params import (
@@ -86,26 +87,38 @@ from tengri.components.dust._params import (
     DEFAULT_DUST_RV,
     DEFAULT_DUST_SLOPE,
     DEFAULT_DUST_TAU_V,
-    DEFAULT_DUST_TEA_SCATTER,
     KRIEK_CONROY_BUMP_STRENGTH_DEFAULT,
-    TEA_DELTA_DEFAULT,
 )
 from tengri.components.dust.laws._registry import (
-    _HEADLINE_LAWS as _HEADLINE_LAWS,
     DUST_LAWS as DUST_LAWS,
     DustLawRegistryEntry as DustLawRegistryEntry,
     _calzetti_kprime_unnormalized as _calzetti_kprime_unnormalized,
     _calzetti_l02_kprime as _calzetti_l02_kprime,
     _drude_profile as _drude_profile,
     law_kwarg_names as law_kwarg_names,
-    list_laws as list_laws,
     register_dust_law as register_dust_law,
     reject_unread_law_kwargs as reject_unread_law_kwargs,
     resolve_dust_law as resolve_dust_law,
     select_law_kwargs as select_law_kwargs,
 )
+from tengri.config.exceptions import RemovedNameError
 from tengri.utils.host_array import device_table, host_array
 from tengri.utils.physics_constants import V_BAND_ANGSTROM
+
+#: ``list_laws`` was the headline dust-law lister; :func:`tengri.list_dust_laws`
+#: is the one lister for this catalog and its ``fn`` column holds the callables.
+_REMOVED_NAMES = frozenset({"list_laws"})
+
+
+def __getattr__(name: str):
+    if name in _REMOVED_NAMES:
+        raise RemovedNameError(
+            f"tengri.components.dust.attenuation.{name} was removed in tengri #3547. Use "
+            "tengri.list_dust_laws() instead: its 'fn' column holds each law's callable, "
+            "so tengri.list_dust_laws().to_dict('fn') is the mapping list_laws() returned."
+        )
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 # ── Attenuation curves ────────────────────────────────────────────
 
@@ -693,7 +706,7 @@ def _pei92_curve(
 
     References
     ----------
-    .. [1] P. G. Pei, "Interstellar Dust from the Ultraviolet to the Infrared,"
+    .. [1] Y. C. Pei, "Interstellar Dust from the Milky Way to the Magellanic Clouds,"
        ApJ, 395, 130 (1992).
        https://doi.org/10.1086/171637
     """
@@ -769,7 +782,7 @@ def smc(
 
     References
     ----------
-    P. G. Pei, "Interstellar Dust from the Ultraviolet to the Infrared,"
+    Y. C. Pei, "Interstellar Dust from the Milky Way to the Magellanic Clouds,"
     ApJ, 395, 130 (1992).
     """
     return _pei92_curve(
@@ -812,7 +825,7 @@ def lmc(
 
     References
     ----------
-    P. G. Pei, "Interstellar Dust from the Ultraviolet to the Infrared,"
+    Y. C. Pei, "Interstellar Dust from the Milky Way to the Magellanic Clouds,"
     ApJ, 395, 130 (1992).
     """
     return _pei92_curve(
@@ -885,10 +898,9 @@ def prevot_smc(
     ----------
     .. [1] M. Prevot et al., "The Ultraviolet Extinction Curve in the Small
        Magellanic Cloud from 1200 Å to 3200 Å," A&A, 132, 389 (1984).
-    .. [2] J. Calistro Rivera et al., "AGNfitter: A Bayesian MCMC approach to
-       fitting spectral energy distributions of Active Galactic Nuclei,"
-       ApJ, 863, 56 (2018). arXiv:1808.04989.
-       https://doi.org/10.3847/1538-4357/aad235
+    .. [2] G. Calistro Rivera et al., "AGNfitter: A Bayesian MCMC Approach to Fitting
+       Spectral Energy Distributions of AGNs," ApJ, 833, 98 (2016).
+       https://doi.org/10.3847/1538-4357/833/1/98
     """
     # Convert wavelength from Å to μm
     wavelength_um = wavelength / 1e4
@@ -1548,9 +1560,9 @@ def noll09(
 
     References
     ----------
-    .. [1] S. Noll, S. Pierini, B. Coles, et al., "On the link between
-       galaxy morphology and supermassive black holes in the nearby Universe,"
-       A&A, 507, 1793 (2009).
+    .. [1] S. Noll, D. Burgarella, E. Giovannoli, et al., "Analysis of galaxy
+       spectral energy distributions from far-UV to far-IR with CIGALE: studying
+       a SINGS test sample," A&A, 507, 1793 (2009).
        https://doi.org/10.1051/0004-6361/200912497
     """
     wave_um = wavelength / 1e4
@@ -1745,59 +1757,82 @@ def salim_sbl18(
     return jnp.clip(k_prime / k_prime_5500, 0.0)
 
 
+#: TEA bump-skewness constant :math:`s_{\rm UV}` (Faucher & Blanton 2024, Eq. 3).
+_TEA_S_UV = 6.95
+
+
 @register_dust_law(
     "tea",
-    citation="Haskell et al. 2024 (arXiv:2401.11007)",
-    short_doc="TEA empirical attenuation from NIHAO-SKIRT simulations",
+    citation="Faucher & Blanton 2024 (ApJ 977, 164), Eq. 3",
+    short_doc="THEMIS Effective Attenuation: power law plus skewed UV bump (NIHAO-SKIRT)",
 )
 def tea(
     wavelength: jnp.ndarray,
-    dust_delta: float = TEA_DELTA_DEFAULT,
-    dust_tea_scatter: float = DEFAULT_DUST_TEA_SCATTER,
+    *,
+    dust_tea_slope: float,
+    dust_tea_bump: float,
 ) -> jnp.ndarray:
-    r"""TEA attenuation curve (Haskell+2024, NIHAO-SKIRT).
+    r"""THEMIS Effective Attenuation (TEA) curve of Faucher & Blanton (2024).
 
-    Three-parameter empirical attenuation with physically motivated
-    bump-slope correlation from radiative transfer simulations. The
-    functional form is identical to Kriek & Conroy (2013), but E_b is
-    derived from delta via a tight relation calibrated on NIHAO-SKIRT.
+    Eq. 3 of the paper divided by :math:`A_V`, which is the overall scale (the
+    attenuation optical depth the dust model multiplies this curve by). Both
+    parameters are required: TEA has no default curve.
 
     Parameters
     ----------
     wavelength : array_like, shape (n_wave,)
         Wavelength grid. [Å]
-    dust_delta : float
-        Power-law slope modification. [dimensionless] Default: -0.2.
-        Steeper (more negative) = weaker bump.
-    dust_tea_scatter : float
-        Scatter in E_b around the median relation. [dex] Default: 0.0 (median).
+    dust_tea_slope : float
+        Power-law slope :math:`p` (the paper's prior is :math:`[-5, 0]`).
+        [dimensionless]
+    dust_tea_bump : float
+        UV-bump strength in units of the overall scale, :math:`b_{\rm UV}/A_V`.
+        [dimensionless]
 
     Returns
     -------
     ndarray, shape (n_wave,)
-        Attenuation curve k(λ), normalized to k(5500 Å) = 1. [dimensionless]
+        :math:`k(\lambda) = A_\lambda / A_V`. [dimensionless]
 
     Notes
     -----
     **JIT-compatible**: yes, all operations are ``jnp`` primitives.
 
-    The bump amplitude is derived from the slope via:
+    Implements Eq. 3 of Faucher & Blanton (2024) [1]_:
 
     .. math::
 
-        E_b = 2.5 \times \exp(3.5 \times \delta) \times 10^{\text{scatter}}
+        \frac{A_\lambda}{A_V} = \left(\frac{\lambda}{5500\,{\rm \AA}}\right)^{p}
+        + \frac{b_{\rm UV}}{A_V}\left\{\left[1 + {\rm erf}(s_{\rm UV} f_1)\right]
+        \left(1 + (6 f_1)^2\right)^{-3/2}
+        - \frac{1}{4}\left(\frac{f_2^5}{f_2^4 + 1} - f_2\right)\right\},
 
-    then uses Kriek & Conroy (2013) functional form with the derived E_b.
+    with :math:`f_1 = \log_{10}\lambda - 3.312`, :math:`f_2 = 16(\log_{10}\lambda - 3.285)`,
+    :math:`\lambda` in Å and :math:`s_{\rm UV} = 6.95`. :math:`A_V` is the V-band
+    attenuation of the power-law term alone, so :math:`k(5500\,{\rm \AA}) = 1` only
+    when the bump is off; the bump term extends redward of 5500 Å.
+
+    The last term is written with :math:`-f_2`. The equation as typeset in
+    arXiv:2401.11007v1 has :math:`+f_2`, which makes the term grow without bound
+    (negative attenuation redward of the bump). The paper's description of that term
+    (attenuation added to the bump and removed just blueward of it) and its figure of
+    TEA curves (A_V = 1, p = -0.8, b_UV = 1: peak 3.40 near log10(lambda) = 3.335,
+    0.65 at 10^4 Å, all curves meeting at 10^3 Å) are reproduced only by
+    :math:`-f_2`, which this implements.
 
     References
     ----------
-    .. [1] A. Haskell, C. L. Steinhardt, C. Conselice, et al., "The Evolution
-       of the Dust Attenuation Curve with Redshift from SIMULATIONS,"
-       arXiv:2401.11007 (2024).
-       https://arxiv.org/abs/2401.11007
+    .. [1] N. Faucher and M. R. Blanton, "A Dust Attenuation Model Inspired by the
+       NIHAO-SKIRT-Catalog," ApJ, 977, 164 (2024). arXiv:2401.11007.
+       https://doi.org/10.3847/1538-4357/ad9334
     """
-    eb = 2.5 * jnp.exp(3.5 * dust_delta) * 10.0**dust_tea_scatter
-    return kriek_conroy(wavelength, dust_delta=dust_delta, dust_bump_strength=eb)
+    log_lam = jnp.log10(wavelength)
+    f1 = log_lam - 3.312
+    f2 = 16.0 * (log_lam - 3.285)
+    bump = (1.0 + _erf(_TEA_S_UV * f1)) * (1.0 + (6.0 * f1) ** 2) ** -1.5 - 0.25 * (
+        f2**5 / (f2**4 + 1.0) - f2
+    )
+    return (wavelength / 5500.0) ** dust_tea_slope + dust_tea_bump * bump
 
 
 # The three tables below are the output of
@@ -1949,7 +1984,7 @@ narayanan_z.redshift_breakpoints = tuple(float(z) for z in _NARAYANAN_Z_NODES)
 
 @register_dust_law(
     "conroy2010",
-    citation="Conroy et al. 2010 (ApJ 708, 58)",
+    citation="Conroy, Schiminovich & Blanton 2010 (ApJ 718, 184)",
     short_doc="Conroy+10 CCM89 with scalable 2175 Å bump (FSPS dust_type=1)",
 )
 def conroy2010(
@@ -2041,9 +2076,10 @@ def conroy2010(
        between Infrared, Optical, and Ultraviolet Extinction," ApJ, 345, 245 (1989).
        https://doi.org/10.1086/167900
 
-    .. [2] C. Conroy, R. H. White, and J. S. Gunn, "Recovering the Intergalactic
-       Dust from Galaxies with z < 1," ApJ, 708, 58 (2010).
-       https://doi.org/10.1088/0004-637X/708/1/58
+    .. [2] C. Conroy, D. Schiminovich, and M. R. Blanton, "Dust Attenuation in
+       Disk-dominated Galaxies: Evidence for the 2175 Å Dust Feature," ApJ, 718,
+       184 (2010). arXiv:1003.2202.
+       https://doi.org/10.1088/0004-637X/718/1/184
     """
     wave_um = wavelength / 1e4
     x = 1.0 / wave_um
@@ -2226,7 +2262,7 @@ def wg00_shell(
     References
     ----------
     .. [1] A. N. Witt and K. D. Gordon, "Multiple Scattering in Clumpy Media.
-       I. Point Source Embedded in a Clumpy Medium," ApJ, 528, 799 (2000).
+       II. Galactic Environments," ApJ, 528, 799 (2000).
        https://doi.org/10.1086/308197
     """
     reject_unread_law_kwargs(law_params, (law,), "wg00_shell")
@@ -2297,11 +2333,11 @@ def wg00_cloudy(
     References
     ----------
     .. [1] A. Natta and N. Panagia, "Extinction in inhomogeneous clouds," ApJ, 287, 228 (1984).
-       https://doi.org/10.1086/162686
+       https://doi.org/10.1086/162681
 
     .. [2] D. Calzetti, A. L. Kinney, and T. Storchi-Bergmann, "Dust Extinction of the Stellar
        Continua in Starburst Galaxies: The Ultraviolet and Optical Extinction Law,"
-       ApJ, 429, 582 (1994). https://doi.org/10.1086/174348
+       ApJ, 429, 582 (1994). https://doi.org/10.1086/174346
 
     .. [3] A. N. Witt and K. D. Gordon, "Multiple Scattering in Clumpy Media. II. Galactic
        Environments," ApJ, 528, 799 (2000). Section 3.2, "homogeneous" model.
@@ -2384,14 +2420,14 @@ def wg00_dusty(
     References
     ----------
     .. [1] A. Natta and N. Panagia, "Extinction in Inhomogeneous Clouds,"
-       ApJ, 287, 228 (1984). https://doi.org/10.1086/162686
+       ApJ, 287, 228 (1984). https://doi.org/10.1086/162681
 
-    .. [2] M. P. Hobson and L. Padman, "A Probabilistic Approach to Extinction
-       in Irregular Media," MNRAS, 264, 161 (1993).
+    .. [2] M. P. Hobson and L. Padman, "Radiative transfer in a clumpy medium - II. The mega-grains
+       approximation for two-phase models," MNRAS, 264, 161 (1993).
        https://doi.org/10.1093/mnras/264.1.161
 
     .. [3] A. N. Witt and K. D. Gordon, "Multiple Scattering in Clumpy Media.
-       I. Point Source Embedded in a Clumpy Medium," ApJ, 528, 799 (2000).
+       II. Galactic Environments," ApJ, 528, 799 (2000).
        https://doi.org/10.1086/308197
     """
     reject_unread_law_kwargs(law_params, (law,), "wg00_dusty")
@@ -2434,9 +2470,8 @@ def dust_to_gas_scaling_remy_ruyer(logzsol: float) -> float:
 
     References
     ----------
-    .. [1] S. Rémy-Ruyer, I. Miville-Deschênes, T. Siebel, et al.,
-       "Dust and Gas Relationship in Nearby Galaxies,"
-       A&A, 563, A31 (2014).
+    .. [1] A. Rémy-Ruyer, S. C. Madden, F. Galliano, et al., "Gas-to-dust mass ratios in local
+       galaxies over a 2 dex metallicity range," A&A, 563, A31 (2014).
        https://doi.org/10.1051/0004-6361/201322803
     """
     z_ratio = 10.0**logzsol
@@ -2795,7 +2830,8 @@ def hd23_mwrv31(wavelength: jnp.ndarray) -> jnp.ndarray:
     References
     ----------
     .. [1] B. S. Hensley & B. T. Draine, "The Astrodust+PAH Model: A Unified
-       Description of the Dust of the Diffuse Milky Way," ApJ, 948, 55 (2023).
+       Description of the Extinction, Emission, and Polarization from Dust in the
+       Diffuse Interstellar Medium," ApJ, 948, 55 (2023).
        arXiv:2208.12365. https://doi.org/10.3847/1538-4357/acc4c2
     .. [2] C. C. Lovell et al. 2025, Open J. Astrophys. 8,
        "Synthesizer: a Software Package for Synthetic Astronomical Observables,"

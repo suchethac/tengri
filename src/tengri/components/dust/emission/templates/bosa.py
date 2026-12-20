@@ -50,9 +50,8 @@ class BosaIRSEDComponent(EmissionComponent):
 
     References
     ----------
-    .. [1] Boquien, M. & Salim, S., 2021, "A new approach to estimate
-       dust temperatures, masses, and emissivities from far-infrared SED",
-       A&A, 653, A149. https://doi.org/10.1051/0004-6361/202140810
+    .. [1] Boquien, M. & Salim, S., 2021, "New-generation dust emission templates
+       for star-forming galaxies", A&A, 653, A149. https://doi.org/10.1051/0004-6361/202140992
 
     """
 

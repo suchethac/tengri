@@ -3,7 +3,9 @@
 
 With the switch off, every output is byte-equal to the values at commit 76eff6afe, stored in
 ``tests/fixtures/cue_keep_age_axis_default.npz`` (captured from that commit's ``src``; its
-``source_commit`` entry records the commit). With the switch on under ``per_age``, the kept
+``source_commit`` entry records the commit), except seven far-infrared line wavelengths
+that #3998 moved to lab vacuum values (its ``update_3998`` entry; the luminosities did not
+change). With the switch on under ``per_age``, the kept
 leading axis (one row per SSP age) summed at the end equals the default output, float64,
 rtol 1e-12, for lines, the continuum, the nebular SED and band integrals of the SED.
 

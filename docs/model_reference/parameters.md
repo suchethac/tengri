@@ -57,9 +57,10 @@ Table {ref}`1 <tab-params>` lists all configurable parameters in tengri, groupe
 | `neb_dig_frac` | $f_{\rm DIG}$ | Uniform | $[0, 0.6]$ | --- | DIG mixing fraction |
 | *Shock Emission (MAPPINGS V / 3MdBs)* |  |  |  |  |  |
 | `shock_frac` | $f_{\rm shock}$ | Fixed(0) | $[0, 1)$ | --- | Shock share of the total H$\beta$ |
-| `shock_velocity` | $v_s$ | Fixed(300) | $[100, 1000]$ | km s$^{-1}$ | Shock velocity |
-| `shock_log_density` | $\log n$ | Fixed(0) | $[-2, 3]$ | cm$^{-3}$ | Log pre-shock density (snapped) |
-| `shock_b_over_sqrt_n` | $B$ | Fixed(1) | --- | $\mu$G | Magnetic field strength (snapped) |
+| `shock_velocity` | $v_s$ | Fixed(300) | $[50, 1000]$ | km s$^{-1}$ | Shock velocity ($[100, 1000]$ for `mappings`) |
+| `shock_log_density` | $\log n$ | Fixed(0) | $[-2, 3]$ | dex | Log pre-shock density $\log_{10}(n/\mathrm{cm}^{-3})$ |
+| `shock_b_over_sqrt_n` | $B$ | Fixed(1) | --- | $\mu$G | Magnetic field strength |
+| `shock_logZ_gas` | $\log Z_{\rm gas}$ | Fixed(0) | $[-1.30, 0.30]$ | dex | Gas metallicity $\log_{10}(Z/Z_\odot)$, `flury2025` only |
 | `shock_abundance` | --- | Fixed(`solar`) | --- | --- | Abundance set (categorical) |
 | `shock_component` | --- | Fixed(`combined`) | --- | --- | Emission component (categorical) |
 | *Dust Emission* |  |  |  |  |  |

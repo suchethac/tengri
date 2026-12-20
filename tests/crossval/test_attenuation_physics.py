@@ -19,12 +19,15 @@ References
 - Witt & Gordon 2000, ApJ, 528, 799
 """
 
+import functools
+
 import chex
 import jax.numpy as jnp
 import numpy as np
 import pytest
 
 from tests._bounds import assert_non_negative
+from tests._law_required import unit_at_v_kwargs
 
 pytestmark = pytest.mark.crossval
 
@@ -59,7 +62,10 @@ class TestAllCurvesUniversalPhysics:
     def curve(self, request):
         from tengri.components.dust.attenuation import resolve_dust_law
 
-        return request.param, resolve_dust_law(request.param)
+        return (
+            request.param,
+            functools.partial(resolve_dust_law(request.param), **unit_at_v_kwargs(request.param)),
+        )
 
     def test_k_at_5500_equals_one(self, curve):
         """k(5500A) = 1.0 for all curves (normalization convention)."""

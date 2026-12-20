@@ -512,9 +512,9 @@ CASE_B_ALPHA_B_T4: float = 2.585e-13
 Storey & Hummer (1995) [SH95]_, read through pyNeb 1.1.32 (``h_i_rec_SH95``).
 The nebular continuum normalization and the case-B Hβ yield below share it.
 
-.. [SH95] Storey, P. J. & Hummer, D. G. 1995, "Recombination line intensities for
-   hydrogenic ions - IV. Total recombination coefficients and machine-readable tables
-   for Z = 1 to 8", MNRAS 272, 41. doi:10.1093/mnras/272.1.41
+.. [SH95] Storey, P. J. & Hummer, D. G. 1995, "Recombination line intensities for hydrogenic
+   ions-IV. Total recombination coefficients and machine-readable tables for Z=1 to 8", MNRAS 272,
+   41. doi:10.1093/mnras/272.1.41
 """
 
 CASE_B_HBETA_EMISSIVITY_T4: float = 1.235e-25

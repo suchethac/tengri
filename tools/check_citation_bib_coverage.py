@@ -143,88 +143,6 @@ _SPELLING = (
 #: curated instead. Removing one is the goal.
 UNCURATED_DOIS = frozenset(
     {
-        "10.1046/j.1365-8711.2003.06224.x",  # xray.py +1
-        "10.1051/0004-6361/200811368",  # xray.py
-        "10.1051/0004-6361/200913298",  # xray_precompute.py
-        "10.1051/0004-6361/201322803",  # attenuation.py
-        "10.1051/0004-6361/201323152",  # _shared.py
-        "10.1051/0004-6361/201628997",  # themis.py
-        "10.1051/0004-6361/201731036",  # mean_sfh.py
-        "10.1051/0004-6361/202450510",  # disc.py +2
-        "10.1051/0004-6361:20042363",  # disc.py +1
-        "10.1051/0004-6361:20078829",  # mean_sfh.py
-        "10.1086/130714",  # _recombination_coeffs.py
-        "10.1086/151796",  # disc.py +1
-        "10.1086/161102",  # xray.py
-        "10.1086/162480",  # _polar_smc_opacity.py
-        "10.1086/162686",  # attenuation.py
-        "10.1086/171637",  # attenuation.py
-        "10.1086/174330",  # spectral.py
-        "10.1086/174348",  # attenuation.py
-        "10.1086/307523",  # properties.py
-        "10.1086/308056",  # spectral.py
-        "10.1086/311810",  # disc.py
-        "10.1086/318651",  # attenuation.py
-        "10.1086/320357",  # blr_precompute.py
-        "10.1086/323147",  # _polar_smc_opacity.py
-        "10.1086/320360",  # blr.py
-        "10.1086/342486",  # attenuation.py +1
-        "10.1086/423885",  # polar_dust.py
-        "10.1086/506270",  # blr.py
-        "10.1086/509629",  # radio_precompute.py
-        "10.1086/510378",  # drude_profiles.py +4
-        "10.1086/519990",  # xray.py
-        "10.1086/651008",  # desi.py +1
-        "10.1088/0004-637x/708/1/58",  # attenuation.py
-        "10.1088/0004-637x/737/2/67",  # unified.py +2
-        "10.1088/0004-637x/745/2/181",  # xray.py
-        "10.1088/0004-637x/770/1/57",  # mean_sfh.py
-        "10.1088/0067-0049/189/1/15",  # blr.py
-        "10.1088/0067-0049/206/1/4",  # _phys.py +1
-        "10.1093/mnras/238.3.897",  # disc.py +1
-        "10.1093/mnras/264.1.161",  # attenuation.py
-        "10.1093/mnras/272.1.41",  # _shared.py
-        "10.1093/mnras/273.3.837",  # xray.py
-        "10.1093/mnras/283.1.193",  # _nthcomp.py
-        "10.1093/mnras/staa1838",  # registry.py
-        "10.1093/mnras/stac818",  # dig.py
-        "10.1093/mnras/stad1859",  # cb19_precompute.py
-        "10.1093/mnras/stad3891",  # cloudy_cb19.py
-        "10.1093/mnras/stt2056",  # nlr.py +1
-        "10.1093/mnras/stv1950",  # xray.py
-        "10.1093/mnras/stv2794",  # nlr_cloudy.py +2
-        "10.1103/revmodphys.81.969",  # dig.py
-        "10.1111/j.1365-2966.2004.07473.x",  # xray.py +1
-        "10.1111/j.1365-2966.2006.09866.x",  # fritz.py
-        "10.1111/j.1365-2966.2007.12256.x",  # attenuation.py (Wild+2007; DOI corrected in #2185)
-        "10.1111/j.1365-2966.2008.13535.x",  # _closures.py
-        "10.1111/j.1365-2966.2011.18906.x",  # _recombination_coeffs.py
-        "10.1111/j.1365-2966.2011.19779.x",  # disc.py
-        "10.1111/j.1365-2966.2012.21699.x",  # slone_netzer.py
-        "10.1137/0717021",  # dense_basis.py +2
-        "10.1146/annurev-astro-081811-125610",  # sfr_window.py
-        "10.1146/annurev.astro.41.011802.094840",  # attenuation.py
-        "10.1146/annurev.astro.46.060407.145222",  # physics_constants.py
-        "10.1214/088342307000000014",  # gp_sfh.py
-        "10.22201/ia.01851101p.2019.55.02.21",  # shock_model.py
-        "10.3390/e23070853",  # native.py +1
-        "10.3847/1538-3881/acb212",  # desi.py +1
-        "10.3847/1538-4357/833/1/98",  # agn_priors.py
-        "10.3847/1538-4357/aab0a7",  # sed_model.py
-        "10.3847/1538-4357/aad235",  # attenuation.py
-        "10.3847/1538-4357/aae8e0",  # psd_models.py
-        "10.3847/1538-4357/aaf563",  # dense_basis.py
-        "10.3847/1538-4357/ab2052",  # dense_basis.py
-        "10.3847/1538-4357/ac062c",  # nonparametric.py
-        "10.3847/1538-4357/ac1aa7",  # _closures.py
-        "10.3847/1538-4357/ac3aca",  # nonparametric.py
-        "10.3847/1538-4357/ac4971",  # xray.py +1
-        "10.3847/1538-4357/ac6959",  # _apply.py
-        "10.3847/1538-4365/aa6541",  # mappings_photo.py +3
-        "10.3847/1538-4365/aa96ad",  # unified.py
-        "10.48550/arxiv.1008.4686",  # noise.py
-        "10.5281/zenodo.14140949",  # mappings_photo.py
-        "10.7910/dvn/3b6e6s",  # astrodust_hd23.py +1
     }
 )
 
@@ -241,13 +159,7 @@ UNCURATED_DOIS = frozenset(
 #: ``KNOWN_TITLE_DRIFT`` in ``check_citation_consistency``.
 BIB_TITLE_DRIFT = frozenset(
     {
-        "10.1051/0004-6361/200912497",  # bib: Analysis of galaxy spectral energy distributi
-        "10.1086/308197",  # bib: Multiple Scattering in Clumpy Media. II. Galactic Environm
         "10.1086/511055",  # bib: Infrared Emission from Interstellar Dust. IV. The Silicate
-        "10.1111/j.1365-2966.2012.21455.x",  # bib: Far-infrared spectral energy distributio
-        "10.3847/1538-4357/ab133c",  # bib: How to Measure Galaxy Star Formation Histories.
-        "10.3847/1538-4357/acc4c2",  # bib: The Astrodust+PAH Model: A Unified Description o
-        "10.3847/1538-4365/abef67",  # bib: Stellar Population Inference with Prospector
         "10.3847/2041-8213/adc388",  # bib: Improving Photometric Redshifts of Epoch of Reio
     }
 )

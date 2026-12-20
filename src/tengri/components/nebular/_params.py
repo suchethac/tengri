@@ -80,9 +80,15 @@ References
 
 from __future__ import annotations
 
+import math
+
 from tengri.parameters.priors import Fixed, Uniform
 from tengri.protocols.component import ParamDeclaration, declared_default
 from tengri.utils.physics_constants import LOG10_ZSUN
+
+#: Gas-metallicity hull of the Flury et al. (2025) shock grid, log10(Z/Zsun):
+#: the 0.05 and 2.0 Zsun end nodes.
+SHOCK_LOGZ_GAS_HULL = (math.log10(0.05), math.log10(2.0))
 
 PARAMS: tuple[ParamDeclaration, ...] = (
     ParamDeclaration(
@@ -494,9 +500,9 @@ SHOCK_PARAMS: tuple[ParamDeclaration, ...] = (
     ParamDeclaration(
         "shock_velocity",
         Fixed(300.0),
-        "Shock velocity in km/s (100-1000 for MAPPINGS III; 200-1000 for MAPPINGS V)",
-        lambda lo, hi: lo >= 100 and hi <= 1000,
-        "must be in [100, 1000]",
+        "Shock velocity in km/s (50-1000 for Flury+2025; 100-1000 for MAPPINGS III)",
+        lambda lo, hi: lo >= 50 and hi <= 1000,
+        "must be in [50, 1000]",
         # MAPPINGS III tabulation spans 100-1000 km/s; V starts at 200. Use the
         # union bound so the prior is valid for either backend.
         free_prior=Uniform(100.0, 1000.0, "Shock velocity", units="km/s", default=300.0),
@@ -563,6 +569,17 @@ SHOCK_PARAMS: tuple[ParamDeclaration, ...] = (
         "B/sqrt(n) in uG cm^(3/2) (MAPPINGS III) or absolute B in uG "
         "(MAPPINGS V); continuously interpolated (triweight kernel, #2066)",
     ),
+    ParamDeclaration(
+        "shock_logZ_gas",
+        Fixed(0.0),
+        "Gas metallicity log10(Z/Zsun); applies to the flury2025 shock model only",
+        lambda lo, hi: lo >= SHOCK_LOGZ_GAS_HULL[0] and hi <= SHOCK_LOGZ_GAS_HULL[1],
+        f"must be in [{SHOCK_LOGZ_GAS_HULL[0]:.5f}, {SHOCK_LOGZ_GAS_HULL[1]:.5f}]",
+        free_prior=Uniform(
+            *SHOCK_LOGZ_GAS_HULL, "Shock gas metallicity", units="dex", default=0.0
+        ),
+        units="dex",
+    ),
     # NOTE: the categorical ``shock_abundance`` / ``shock_component`` knobs are
     # NOT free parameters: they are static structural config on Parameters
     # (``shock_abundance`` / ``shock_component``, like ``radio_sfr_mode``),
@@ -588,6 +605,7 @@ DEFAULT_NEB_LOG_NH = declared_default(CB19_PARAMS, "neb_log_nH")
 DEFAULT_NEB_LOGU = declared_default(PARAMS, "neb_logU")
 DEFAULT_SHOCK_B_OVER_SQRT_N = declared_default(SHOCK_PARAMS, "shock_b_over_sqrt_n")
 DEFAULT_SHOCK_LOG_DENSITY = declared_default(SHOCK_PARAMS, "shock_log_density")
+DEFAULT_SHOCK_LOGZ_GAS = declared_default(SHOCK_PARAMS, "shock_logZ_gas")
 
 __all__ = [
     "CB19_PARAMS",
@@ -607,11 +625,13 @@ __all__ = [
     "DEFAULT_NEB_LOGU",
     "DEFAULT_NEB_LOG_NH",
     "DEFAULT_SHOCK_B_OVER_SQRT_N",
+    "DEFAULT_SHOCK_LOGZ_GAS",
     "DEFAULT_SHOCK_LOG_DENSITY",
     "ELINE_GROUP_SIGMA_MAX_KMS",
     "ELINE_PARAMS",
     "GUTKIN16_PARAMS",
     "PARAMS",
+    "SHOCK_LOGZ_GAS_HULL",
     "SHOCK_PARAMS",
     "eline_group_params",
 ]

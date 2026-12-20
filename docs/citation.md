@@ -94,6 +94,16 @@ the forward model, and listed oldest first within each group.
 - Nested sampling: evidence and its uncertainty sqrt(H / n_eff),
   with n_eff = n_live for single-point deletion.
   Skilling (2006), [doi:10.1214/06-BA127](https://doi.org/10.1214/06-BA127).
+- General framework for the parametrization of hierarchical models. Papaspiliopoulos et al. (2007),
+  [doi:10.1214/088342307000000014](https://doi.org/10.1214/088342307000000014).
+- Monotone piecewise cubic interpolation. Fritsch & Carlson (1980),
+  [doi:10.1137/0717021](https://doi.org/10.1137/0717021).
+- Geometric variational inference. Frank et al. (2021),
+  [doi:10.3390/e23070853](https://doi.org/10.3390/e23070853).
+- Outlier-robust Student-t likelihood. Hogg et al. (2010),
+  [doi:10.48550/arxiv.1008.4686](https://doi.org/10.48550/arxiv.1008.4686).
+- Optimal extraction of optical fiber spectra. Bolton & Schlegel (2010),
+  [doi:10.1086/651008](https://doi.org/10.1086/651008).
 
 ### Stellar populations, isochrones, and spectral libraries
 
@@ -145,6 +155,8 @@ the forward model, and listed oldest first within each group.
 - APOGEE Milky Way disk metallicity distribution functions: the measured
   MDF widths sourcing the `met_logzsol_scatter` prior interval. Hayden et
   al. (2015), [arXiv:1503.02110](https://arxiv.org/abs/1503.02110).
+- Solar metallicity reference. Asplund et al. (2009),
+  [doi:10.1146/annurev.astro.46.060407.145222](https://doi.org/10.1146/annurev.astro.46.060407.145222).
 
 ### Cosmology
 
@@ -184,11 +196,32 @@ the forward model, and listed oldest first within each group.
 - Current-episode star formation (constant rate over the last Delta t, spliced
   over a smooth history; `recent`, `recent_ssfr`). Chevallard & Charlot (2016),
   [doi:10.1093/mnras/stw1756](https://doi.org/10.1093/mnras/stw1756).
+- Average star formation histories of galaxies in dark matter halos. Behroozi et al. (2013),
+  [doi:10.1088/0004-637x/770/1/57](https://doi.org/10.1088/0004-637x/770/1/57).
+- Star formation in the Milky Way and nearby galaxies. Kennicutt & Evans (2012),
+  [doi:10.1146/annurev-astro-081811-125610](https://doi.org/10.1146/annurev-astro-081811-125610).
+- Redshift-independent efficiency model for star formation and stellar masses in dark matter halos. Tacchella et al. (2018),
+  [doi:10.3847/1538-4357/aae8e0](https://doi.org/10.3847/1538-4357/aae8e0).
+- Quenching massive galaxies at $z\sim0.8$. Tacchella et al. (2022),
+  [doi:10.3847/1538-4357/ac449b](https://doi.org/10.3847/1538-4357/ac449b).
+- Archetypal star-formation history and analytical models. Ciesla et al. (2017),
+  [doi:10.1051/0004-6361/201731036](https://doi.org/10.1051/0004-6361/201731036).
+- Star-formation variability from molecular clouds and gas inflow. Tacchella et al. (2020),
+  [doi:10.1093/mnras/staa1838](https://doi.org/10.1093/mnras/staa1838).
+- Nonparametric star formation history reconstruction with Gaussian processes. Iyer et al. (2019),
+  [doi:10.3847/1538-4357/ab2052](https://doi.org/10.3847/1538-4357/ab2052).
+- Star formation history modeling. Buat et al. (2008),
+  [doi:10.1051/0004-6361:20078263](https://doi.org/10.1051/0004-6361:20078263).
+- Post-starburst nonparametric star formation history. Suess et al. (2019),
+  [doi:10.3847/1538-4357/ab1bda](https://doi.org/10.3847/1538-4357/ab1bda).
 
 ### Nebular emission
 
 - MAPPINGS III: radiative shock and nebular models. Allen et al. (2008),
   [arXiv:0805.0204](https://arxiv.org/abs/0805.0204).
+- MAPPINGS V radiative shock and precursor grids with a gas-metallicity axis
+  (`shock={'type': 'flury2025'}`). Flury et al. (2025),
+  [arXiv:2412.06763](https://arxiv.org/abs/2412.06763).
 - [CLOUDY](https://gitlab.nublado.org/cloudy/cloudy): the photoionization
   code behind the nebular grids. Ferland et al. (2017),
   [arXiv:1705.10877](https://arxiv.org/abs/1705.10877).
@@ -207,6 +240,26 @@ the forward model, and listed oldest first within each group.
   [doi:10.33232/001c.145766](https://doi.org/10.33232/001c.145766); and the
   software paper, Roper et al. (2026),
   [doi:10.21105/joss.09436](https://doi.org/10.21105/joss.09436).
+- H\alpha emission in local galaxies: star formation, time variability, and the diffuse ionized gas. Tacchella et al. (2022),
+  [doi:10.1093/mnras/stac818](https://doi.org/10.1093/mnras/stac818).
+- Effects of preionization in radiative shocks. Sutherland & Dopita (2017),
+  [doi:10.3847/1538-4365/aa6541](https://doi.org/10.3847/1538-4365/aa6541).
+- MAPPINGS V ionization models. Flury (2024),
+  [doi:10.5281/zenodo.14140949](https://doi.org/10.5281/zenodo.14140949).
+- Hydrogen and helium recombination. Ferland (1980),
+  [doi:10.1086/130718](https://doi.org/10.1086/130718).
+- Recombination line intensities and coefficients. Storey & Hummer (1995),
+  [doi:10.1093/mnras/272.1.41](https://doi.org/10.1093/mnras/272.1.41).
+- Warm ionized medium behind the diffuse ionized gas fractions. Haffner et al. (2009),
+  [doi:10.1103/revmodphys.81.969](https://doi.org/10.1103/revmodphys.81.969).
+- CLOUDY comparison for optical and IR emission lines in star-forming galaxies. Martínez-Paredes et al. (2023),
+  [doi:10.1093/mnras/stad2447](https://doi.org/10.1093/mnras/stad2447).
+- Recombination coefficients for metal-poor nebular emission. Inoue (2011),
+  [doi:10.1111/j.1365-2966.2011.18906.x](https://doi.org/10.1111/j.1365-2966.2011.18906.x).
+- Source of shock model line emission mappings. Alarie & Morisset (2019),
+  [doi:10.22201/ia.01851101p.2019.55.02.21](https://doi.org/10.22201/ia.01851101p.2019.55.02.21).
+- Analyzes hydrogen emission-line and recombination coefficients. Luridiana et al. (2015),
+  [doi:10.1051/0004-6361/201323152](https://doi.org/10.1051/0004-6361/201323152).
 
 ### Molecular hydrogen
 
@@ -249,6 +302,10 @@ the forward model, and listed oldest first within each group.
   [doi:10.1086/316293](https://doi.org/10.1086/316293).
 - SMC, LMC, and MW extinction curves. Gordon et al. (2003),
   [arXiv:astro-ph/0305257](https://arxiv.org/abs/astro-ph/0305257).
+- THEMIS Effective Attenuation (TEA) curve, tengri's `tea` law (Eq. 3). Faucher &
+  Blanton (2024), [doi:10.3847/1538-4357/ad9334](https://doi.org/10.3847/1538-4357/ad9334).
+- SMC Bar and LMC extinction curves. Pei (1992),
+  [doi:10.1086/171637](https://doi.org/10.1086/171637).
 - Milky Way extinction curve from the far ultraviolet to the mid-infrared, tengri's `gordon23` law (R(V) = 3.1). Gordon et al. (2023),
   [doi:10.3847/1538-4357/accb59](https://doi.org/10.3847/1538-4357/accb59).
 - Four-coefficient analytical extinction curve, tengri's `li08` law. Li et
@@ -261,9 +318,33 @@ the forward model, and listed oldest first within each group.
   [arXiv:1504.02782](https://arxiv.org/abs/1504.02782).
 - Modified-Calzetti attenuation with variable slope, the DSPS default.
   Salim et al. (2018), [arXiv:1804.05850](https://arxiv.org/abs/1804.05850).
+- CCM89 attenuation with a scalable 2175 A bump, tengri's `conroy2010` law.
+  Conroy, Schiminovich & Blanton (2010),
+  [arXiv:1003.2202](https://arxiv.org/abs/1003.2202),
+  [doi:10.1088/0004-637X/718/1/184](https://doi.org/10.1088/0004-637X/718/1/184).
 - Redshift-dependent median attenuation curves from MUFASA radiative
   transfer, tengri's `narayanan_z` law. Narayanan et al. (2018),
   [arXiv:1805.06905](https://arxiv.org/abs/1805.06905).
+- Gas-to-dust mass ratios in local galaxies. Rémy-Ruyer et al. (2014),
+  [doi:10.1051/0004-6361/201322803](https://doi.org/10.1051/0004-6361/201322803).
+- Extinction in inhomogeneous clouds. Natta & Panagia (1984),
+  [doi:10.1086/162681](https://doi.org/10.1086/162681).
+- Dust absorption and ultraviolet luminosity density calibration. Meurer et al. (1999),
+  [doi:10.1086/307523](https://doi.org/10.1086/307523).
+- Dust grain-size distributions and extinction. Weingartner & Draine (2001),
+  [doi:10.1086/318651](https://doi.org/10.1086/318651).
+- Global far-ultraviolet properties of star-forming galaxies. Leitherer et al. (2002),
+  [doi:10.1086/342486](https://doi.org/10.1086/342486).
+- Bursty stellar populations and obscured active galactic nuclei in galaxy bulges. Wild et al. (2007),
+  [doi:10.1111/j.1365-2966.2007.12256.x](https://doi.org/10.1111/j.1365-2966.2007.12256.x).
+- Impact of assumed star-dust geometry on attenuation curve measurements. Lower et al. (2022),
+  [doi:10.3847/1538-4357/ac6959](https://doi.org/10.3847/1538-4357/ac6959).
+- Applies the Calzetti starburst attenuation curve. Calzetti et al. (1994),
+  [doi:10.1086/174346](https://doi.org/10.1086/174346).
+- Models extinction through irregular clumpy media. Hobson & Padman (1993),
+  [doi:10.1093/mnras/264.1.161](https://doi.org/10.1093/mnras/264.1.161).
+- Interstellar dust grain attenuation properties. Draine (2003),
+  [doi:10.1146/annurev.astro.41.011802.094840](https://doi.org/10.1146/annurev.astro.41.011802.094840).
 
 ### Dust emission
 
@@ -304,6 +385,12 @@ the forward model, and listed oldest first within each group.
   [doi:10.3847/1538-4357/abff51](https://doi.org/10.3847/1538-4357/abff51).
 - Astrodust plus PAH unified grain model. Hensley & Draine (2023),
   [arXiv:2208.12365](https://arxiv.org/abs/2208.12365).
+- Energy-balance model linking the ultraviolet, optical and infrared emission of galaxies. da Cunha et al. (2008),
+  [doi:10.1111/j.1365-2966.2008.13535.x](https://doi.org/10.1111/j.1365-2966.2008.13535.x).
+- Dust grain optical properties and SMC abundances for polar dust opacity. Li & Draine (2001),
+  [doi:10.1086/323147](https://doi.org/10.1086/323147).
+- Astrodust dust emission model data. Hensley (2022),
+  [doi:10.7910/dvn/3b6e6s](https://doi.org/10.7910/dvn/3b6e6s).
 
 ### AGN
 
@@ -347,12 +434,50 @@ the forward model, and listed oldest first within each group.
   Hagen & Done (2023), [arXiv:2304.01253](https://arxiv.org/abs/2304.01253).
 - GRAHSP: composable AGN and host SED model. Buchner et al. (2024),
   [arXiv:2405.19297](https://arxiv.org/abs/2405.19297).
+- AGN accretion-mode disc blend and X-ray corona for low-luminosity AGN
+  (CIGALE ``skirtor2016`` / ``lopez24``). López (2024),
+  [arXiv:2404.16938](https://arxiv.org/abs/2404.16938),
+  [doi:10.1051/0004-6361/202450510](https://doi.org/10.1051/0004-6361/202450510).
 - CAT3D-Wind clumpy-disc-plus-polar-wind torus model. Hönig & Kishimoto
   (2017), [doi:10.3847/2041-8213/aa6838](https://doi.org/10.3847/2041-8213/aa6838).
 - Type-1 quasar SED template. Richards et al. (2006),
   [doi:10.1086/506525](https://doi.org/10.1086/506525).
 - Smooth torus SED model. Silva, Maiolino & Granato (2004),
   [doi:10.1111/j.1365-2966.2004.08380.x](https://doi.org/10.1111/j.1365-2966.2004.08380.x).
+- Physical model of dust tori in active galactic nuclei. Schartmann et al. (2005),
+  [doi:10.1051/0004-6361:20042363](https://doi.org/10.1051/0004-6361:20042363).
+- Rotating black holes: frames, energy extraction, and scalar synchrotron radiation. Bardeen et al. (1972),
+  [doi:10.1086/151796](https://doi.org/10.1086/151796).
+- Empirical ultraviolet template for iron emission in quasars. Vestergaard & Wilkes (2001),
+  [doi:10.1086/320357](https://doi.org/10.1086/320357).
+- Nuclear reddening curve for active galactic nuclei. Gaskell et al. (2004),
+  [doi:10.1086/423885](https://doi.org/10.1086/423885).
+- Massive thin accretion disc spectra calculations. Laor & Netzer (1989),
+  [doi:10.1093/mnras/238.3.897](https://doi.org/10.1093/mnras/238.3.897).
+- Graphite and silicate optical properties behind the SMC-bar polar-dust opacity. Draine & Lee (1984),
+  [doi:10.1086/162480](https://doi.org/10.1086/162480).
+- Mean spectral energy distributions and bolometric corrections for luminous quasars. Krawczyk et al. (2013),
+  [doi:10.1088/0067-0049/206/1/4](https://doi.org/10.1088/0067-0049/206/1/4).
+- AGN emission-line ionization sequence; Table 3 column a42. Richardson et al. (2014),
+  [doi:10.1093/mnras/stt2056](https://doi.org/10.1093/mnras/stt2056).
+- Intrinsic disc emission and the soft X-ray excess in active galactic nuclei. Done et al. (2012),
+  [doi:10.1111/j.1365-2966.2011.19779.x](https://doi.org/10.1111/j.1365-2966.2011.19779.x).
+- Mid-infrared to X-ray luminosity relation behind the alpha_IRX corona normalization. Gandhi et al. (2009),
+  [doi:10.1051/0004-6361/200811368](https://doi.org/10.1051/0004-6361/200811368).
+- Optical Fe II emission template for the broad-line region model. Kovačević et al. (2010),
+  [doi:10.1088/0067-0049/189/1/15](https://doi.org/10.1088/0067-0049/189/1/15).
+- Ultraviolet Fe II template decomposition. Tsuzuki et al. (2006),
+  [doi:10.1086/506376](https://doi.org/10.1086/506376).
+- Provides AGN narrow-line emission diagnostics. Feltre et al. (2016),
+  [doi:10.1093/mnras/stv2794](https://doi.org/10.1093/mnras/stv2794).
+- Models optical and ultraviolet emission lines from disc winds. Slone & Netzer (2012),
+  [doi:10.1111/j.1365-2966.2012.21699.x](https://doi.org/10.1111/j.1365-2966.2012.21699.x).
+- Informs prior distributions for AGN parameters. Calistro Rivera et al. (2016),
+  [doi:10.3847/1538-4357/833/1/98](https://doi.org/10.3847/1538-4357/833/1/98).
+- Agn disc x-ray spectrum model. Beloborodov (1999),
+  [doi:10.1086/311810](https://doi.org/10.1086/311810).
+- Agn torus infrared emission model. Fritz et al. (2006),
+  [doi:10.1111/j.1365-2966.2006.09866.x](https://doi.org/10.1111/j.1365-2966.2006.09866.x).
 
 ### Radio and X-ray
 
@@ -387,6 +512,32 @@ the forward model, and listed oldest first within each group.
 - X-ray AGN bolometric correction (5.15 at 3000 A, applied at 2500 A as an approximation)
   from the Richards et al. (2006) composite SED. Shen et al. (2008),
   [arXiv:0709.3098](https://arxiv.org/abs/0709.3098).
+- High-mass X-ray binaries as a star formation rate indicator. Grimm et al. (2003),
+  [doi:10.1046/j.1365-8711.2003.06224.x](https://doi.org/10.1046/j.1365-8711.2003.06224.x).
+- X-ray properties of the most luminous quasars from the SDSS. Just et al. (2007),
+  [doi:10.1086/519990](https://doi.org/10.1086/519990).
+- Angle-dependent Compton reflection of X-rays and gamma-rays. Magdziarz & Zdziarski (1995),
+  [doi:10.1093/mnras/273.3.837](https://doi.org/10.1093/mnras/273.3.837).
+- Mid-infrared--X-ray correlation of local active galactic nuclei. Asmus et al. (2015),
+  [doi:10.1093/mnras/stv1950](https://doi.org/10.1093/mnras/stv1950).
+- Low-mass X-ray binaries as a stellar mass indicator. Gilfanov (2004),
+  [doi:10.1111/j.1365-2966.2004.07473.x](https://doi.org/10.1111/j.1365-2966.2004.07473.x).
+- X-ray emission from star-forming galaxies -- high-mass X-ray binaries. Mineo et al. (2012),
+  [doi:10.1111/j.1365-2966.2011.19862.x](https://doi.org/10.1111/j.1365-2966.2011.19862.x).
+- X-ray to optical-UV luminosity ratio of type 1 AGN. Lusso et al. (2010),
+  [doi:10.1051/0004-6361/200913298](https://doi.org/10.1051/0004-6361/200913298).
+- Bolometric quasar luminosity function. Hopkins et al. (2007),
+  [doi:10.1086/509629](https://doi.org/10.1086/509629).
+- 33 GHz free-free star formation rate calibration. Murphy et al. (2011),
+  [doi:10.1088/0004-637x/737/2/67](https://doi.org/10.1088/0004-637x/737/2/67).
+- Photoelectric absorption cross sections from Table 2 of the paper. Morrison & McCammon (1983),
+  [doi:10.1086/161102](https://doi.org/10.1086/161102).
+- CIGALE X-ray module for AGN and galaxy X-ray emission. Yang et al. (2022),
+  [doi:10.3847/1538-4357/ac4971](https://doi.org/10.3847/1538-4357/ac4971).
+- Provides an X-ray-selected AGN sample. Ricci et al. (2017),
+  [doi:10.3847/1538-4365/aa96ad](https://doi.org/10.3847/1538-4365/aa96ad).
+- Agn x-ray continuum spectral model. Zdziarski et al. (1996),
+  [doi:10.1093/mnras/283.1.193](https://doi.org/10.1093/mnras/283.1.193).
 
 ### IGM and the Galactic foreground
 
@@ -405,6 +556,8 @@ the forward model, and listed oldest first within each group.
 - 3D Galactic dust map used for Milky-Way extinction preprocessing.
   Edenhofer et al. (2024),
   [arXiv:2308.01295](https://arxiv.org/abs/2308.01295).
+- Bayesian inference of the IGM neutral fraction using Lyα emission. Mason et al. (2018),
+  [doi:10.3847/1538-4357/aab0a7](https://doi.org/10.3847/1538-4357/aab0a7).
 
 ### Photometry and spectral indices
 
@@ -425,6 +578,8 @@ the forward model, and listed oldest first within each group.
   [arXiv:astro-ph/0205070](https://arxiv.org/abs/astro-ph/0205070).
 - Line luminosity in K km/s pc^2, used to read CO measurements. Solomon & Vanden Bout (2005),
   [doi:10.1146/annurev.astro.43.051804.102221](https://doi.org/10.1146/annurev.astro.43.051804.102221).
+- Narrow-band Dn4000 index definition. Balogh et al. (1999),
+  [doi:10.1086/308056](https://doi.org/10.1086/308056).
 
 ### Comparison and reproduction
 
@@ -449,6 +604,8 @@ residual differences are expected.
   [Reproduction → Prospector](reproduction/prospector).
 - AGNfitter-rx: radio-to-X-ray AGN SED fitting. Martínez-Ramírez et al.
   (2024), [arXiv:2405.12111](https://arxiv.org/abs/2405.12111).
+- Spectroscopic data processing pipeline for the Dark Energy Spectroscopic Instrument. Guy et al. (2023),
+  [doi:10.3847/1538-3881/acb212](https://doi.org/10.3847/1538-3881/acb212).
 
 ## Inheriting credit automatically
 

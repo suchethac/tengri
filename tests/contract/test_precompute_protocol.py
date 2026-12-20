@@ -3,7 +3,7 @@
 
 Covers:
 - Every entry in ``_REGISTRY`` imports cleanly.
-- Every registered module exposes ``AXIS_PARAMS``, ``precompute``, ``build_lookup``.
+- Every registered module exposes ``AXIS_PARAMS``, the only Protocol member (#3648).
 - ``resolve()`` returns None for unknown component names.
 - The Protocol type check works via ``isinstance`` (runtime_checkable).
 """
@@ -14,6 +14,7 @@ import types
 
 import pytest
 
+from tengri.forward.precompute.protocol import PrecomputeModule
 from tengri.forward.precompute.registry import (
     _REGISTRY,
     registered_components,
@@ -52,8 +53,16 @@ class TestRegistry:
         # Guards the test above from going vacuous: if the validator ever
         # stopped raising, every parametrization would pass on anything.
         bogus = types.ModuleType("not_a_precompute_module")
-        with pytest.raises(AttributeError, match="build_lookup"):
+        with pytest.raises(AttributeError, match="AXIS_PARAMS"):
             validate_precompute_module("bogus", bogus)
+
+    def test_the_validator_accepts_a_module_with_only_axis_params(self):
+        # The relaxed contract (#3648): a band-table provider module needs
+        # AXIS_PARAMS and nothing else from the Protocol. Restoring a
+        # precompute/build_lookup requirement fails this test.
+        mod = types.ModuleType("band_table_only_adapter")
+        mod.AXIS_PARAMS = ()
+        validate_precompute_module("band_table_only_adapter", mod)
 
 
 class TestAxisParamsShape:
@@ -130,14 +139,6 @@ class TestRegistryCompleteness:
             # path (threaded as template_data), not a registry-routed kernel
             # adapter. See ``components/dust/energy_balance_precompute.py``.
             "tengri.components.dust.energy_balance_precompute",
-            # line_precompute: the #950 metallicity-indexed L_line/Q_H table. A
-            # VALIDATED PHYSICS RECORD, deliberately NOT wired (post-#949 the Cue
-            # line forward is ~0.5 ms, so reconstructing from the table is not a
-            # win — see the module ``.. warning::``). It is not a kernel adapter
-            # (no AXIS_PARAMS / build_lookup); the live FeaturePrecomp fast path is
-            # the window-LUT (measure_line_fluxes / predict_spectral_indices
-            # approx=True), cached on the model. See ``nebular/line_precompute.py``.
-            "tengri.components.nebular.line_precompute",
             # nebular_grid_precompute: the #950 adaptive-axis per-Q_H nebular grid
             # (photometry + lines, variable logU/gas-Z). LIVE, but consumed directly
             # via ``SEDModel.enable_fast_nebular`` → attached to the nebular
@@ -146,10 +147,6 @@ class TestRegistryCompleteness:
             # AXIS_PARAMS / build_lookup). See ``nebular/nebular_grid_precompute.py``
             # and ``SEDModel.enable_fast_nebular``.
             "tengri.components.nebular.nebular_grid_precompute",
-            # mappings_photo_precompute: intentionally unregistered; the adapter
-            # passes str metadata (sfh_labels) into the JIT and AGN grid has 5 axes
-            # against 4-axis Stellar. Pending full implementation after #2082.
-            "tengri.components.nebular.mappings_photo_precompute",
         }
     )
 
@@ -172,12 +169,19 @@ class TestRegistryCompleteness:
 class TestProtocolIsInstance:
     """runtime_checkable Protocol permits structural isinstance checks."""
 
-    def test_registered_modules_satisfy_protocol(self):
-        # At least one registered module should pass the structural check
-        # (we use the dust adapter since it has the full surface)
-        from tengri.components.dust import dust_emission_precompute as mod
+    @pytest.mark.parametrize("name", list(_REGISTRY.keys()))
+    def test_registered_modules_satisfy_protocol(self, name):
+        # runtime_checkable Protocols only check attribute presence, not types.
+        assert isinstance(resolve(name), PrecomputeModule)
 
-        # runtime_checkable Protocols only check attribute presence, not types
-        assert hasattr(mod, "AXIS_PARAMS")
-        assert hasattr(mod, "precompute")
-        assert hasattr(mod, "build_lookup")
+    def test_band_table_adapters_without_precompute_satisfy_protocol(self):
+        # The relaxed contract (#3648): the radio and X-ray adapters ship no
+        # precompute/build_lookup and still satisfy the Protocol. Restoring a
+        # precompute/build_lookup requirement fails this test.
+        from tengri.components.radio import radio_precompute
+        from tengri.components.xray import xray_precompute
+
+        for mod in (radio_precompute, xray_precompute):
+            assert not hasattr(mod, "precompute")
+            assert not hasattr(mod, "build_lookup")
+            assert isinstance(mod, PrecomputeModule)

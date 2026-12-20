@@ -37,6 +37,12 @@ closed-box models — which §2b examines directly.
 
 ## Prerequisites
 
+The stored page was rendered with R 4.1.2, ProSpect 1.15.1 (commit `f7a93798083f6b9575ec7b1720bf5db317b09d79`
+of `asgr/ProSpect`) with ProSpectData 1.1.2 (commit `5eb9b27bd87fa19b71bbad3918abdab84b526ec1` of
+`asgr/ProSpectData`), and rpy2 3.5.16. The installed packages carry no commit hash. The hashes were matched by
+comparing the git blob hash of every file in the installed source tarballs with the GitHub tree at each commit:
+265 of 265 ProSpect files and 32 of 32 ProSpectData files match.
+
 ProSpect and its data package are installed from GitHub inside R:
 
 ```r
@@ -48,7 +54,7 @@ remotes::install_github("asgr/ProSpect")
 and the Python bridge plus notebook tooling:
 
 ```bash
-pip install rpy2 jupytext jupyter
+pip install 'rpy2<3.6' jupytext jupyter   # rpy2 3.6 needs R >= 4.5; on an older R pin < 3.6
 ```
 
 `rpy2` builds against the R installation found on `PATH`; make sure `R` and

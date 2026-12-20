@@ -15,6 +15,7 @@ Each `components/<component>/<name>_precompute.py` file defines:
 - ``AXIS_PARAMS``: an ordered tuple (or dict keyed by model variant) naming the
   user-facing parameter for each grid axis. Empty tuple means no grid axes
   (scalar template, e.g. a fixed-shape IR template scaled by L_absorbed only).
+  This is the only member the Protocol requires (#3648).
 
   Each entry must be a name the component actually declares, the *full*
   prefixed parameter (``agn_cos_inc``, not ``cat3d_cos_inc`` and not the bare
@@ -25,27 +26,32 @@ Each `components/<component>/<name>_precompute.py` file defines:
   entry ``i`` must be axis ``i`` of the grid, since the position *is* the axis
   index passed to the collapse.
 
-- ``precompute(filter_waves, filter_trans, redshift, parameters, **kwargs)``:
-  build the preintegrated grid.  The function is responsible for:
+A module whose runtime path tabulates a grid (the dust emission, dust analytic
+and composable AGN adapters) additionally exposes
+``precompute(filter_waves, filter_trans, redshift, parameters, **kwargs)`` to
+build the preintegrated grid and a table/lookup builder to read it. These are
+conventions of those modules, not Protocol requirements: no runtime code calls
+``build_lookup`` on any registered module, and the radio, X-ray, nebular and
+shock adapters are consumed through the sibling
+:class:`~tengri.forward.precompute.band_table.BandTableProvider` contract
+instead (#3648 removed their grid machinery).
 
-    1. Loading templates (disk / memory).
-    2. Building grid axes.
-    3. Calling
-       :func:`tengri.forward.precompute.grid.preintegrate_grid` (or the
-       component-specific equivalent, K&D has its own dataclass).
-    4. Auto-collapsing axes whose corresponding parameter in ``parameters`` is
-       :class:`~tengri.parameters.priors.Fixed`, by calling
-       :func:`tengri.forward.precompute.templates.collapse_fixed_axes`. Do not
-       hand-roll this step: it was copied into eleven modules, which is how six
-       of them came to declare axis names that could never match and how two
-       shipped declarations that disagree with their own grid, with no error in
-       either case (#1738). The shared helper carries both checks.
-    5. Returning a precompute result (``PreintegratedGrid`` or a component
-       dataclass).
+A module-level ``precompute`` that builds a grid is responsible for:
 
-- ``build_lookup(preint, **kwargs)``: return a JIT-compiled callable that takes
-  (scale, *free_params) → filter photometry. The free_params list matches
-  AXIS_PARAMS entries whose prior is NOT Fixed.
+1. Loading templates (disk / memory).
+2. Building grid axes.
+3. Calling
+   :func:`tengri.forward.precompute.grid.preintegrate_grid` (or the
+   component-specific equivalent, K&D has its own dataclass).
+4. Auto-collapsing axes whose corresponding parameter in ``parameters`` is
+   :class:`~tengri.parameters.priors.Fixed`, by calling
+   :func:`tengri.forward.precompute.templates.collapse_fixed_axes`. Do not
+   hand-roll this step: it was copied into eleven modules, which is how six
+   of them came to declare axis names that could never match and how two
+   shipped declarations that disagree with their own grid, with no error in
+   either case (#1738). The shared helper carries both checks.
+5. Returning a precompute result (``PreintegratedGrid`` or a component
+   dataclass).
 
 AGN adapters: convention for the leading argument
 --------------------------------------------------
@@ -62,7 +68,6 @@ Auto-collapse is a first-class feature, not an afterthought. A user who fixes
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import Any, Protocol, runtime_checkable
 
 
@@ -84,8 +89,9 @@ class PreintegratedResult(Protocol):
     1. The object is hashable (frozen dataclass or immutable wrapper).
     2. It has a ``.data`` attribute or is itself array-like with a ``.shape``
        attribute (for shape introspection in registration validation).
-    3. It is compatible with downstream :meth:`PrecomputeModule.build_lookup`
-       calls that read model-specific attributes (e.g., ``.phot``, ``.axes``).
+    3. It is compatible with the module's downstream table/lookup builder
+       (e.g., ``table_arrays`` / ``lookup_from_table``), which read
+       model-specific attributes (e.g., ``.phot``, ``.axes``).
 
     Implementations SHOULD document any grid-indexing metadata (axis names,
     units, whether axes are sorted, etc.) that runtime lookup code expects.
@@ -122,80 +128,14 @@ class PrecomputeModule(Protocol):
 
     Notes
     -----
+    ``AXIS_PARAMS`` is the only required member (#3648). Modules whose runtime
+    path tabulates a grid also expose ``precompute`` and a table/lookup builder;
+    band-table providers (radio, X-ray, nebular, shock, AGN term slots) implement
+    :class:`~tengri.forward.precompute.band_table.BandTableProvider` instead and
+    need neither.
+
     Implementations live in ``components/<component>/<component>_precompute.py``
     and are auto-discovered via :mod:`~tengri.forward.precompute.registry`.
     """
 
     AXIS_PARAMS: Any  # tuple[str, ...] or dict[str, tuple[str, ...]] for multi-variant components
-
-    def precompute(
-        self,
-        filter_waves: list,
-        filter_trans: list,
-        redshift: float,
-        parameters: Any,
-        **kwargs: Any,
-    ) -> PreintegratedResult:
-        """Build preintegrated grid through filters with auto-collapse of fixed axes.
-
-        Parameters
-        ----------
-        filter_waves : list of array_like
-            Per-filter wavelength arrays. [Angstrom]
-        filter_trans : list of array_like
-            Per-filter transmission curves (normalized). [dimensionless]
-        redshift : float
-            Source redshift. [dimensionless]
-        parameters : Any
-            Free and fixed parameter specification.
-        **kwargs : Any
-            Component-specific options.
-
-        Returns
-        -------
-        PreintegratedResult
-            Preintegrated result satisfying the result shape contract.
-            Typically :class:`~tengri.utils.grid_interp.PreintegratedGrid`
-            or a component-specific frozen dataclass.
-
-        Notes
-        -----
-        **JIT-compatible**: no, factory function, runs at model-init time outside JIT.
-
-        Implementations must auto-collapse grid axes whose parameters are Fixed
-        in ``parameters``, reducing dimensionality and lookup cost, by calling
-        :func:`tengri.forward.precompute.templates.collapse_fixed_axes` rather
-        than reimplementing the step (#1738).
-        """
-        ...
-
-    def build_lookup(self, preint: PreintegratedResult, **kwargs: Any) -> Callable:
-        """Build JIT-compiled lookup function from preintegrated grid.
-
-        Parameters
-        ----------
-        preint : PreintegratedResult
-            Output of :meth:`precompute`.
-        **kwargs : Any
-            Component-specific options.
-
-        Returns
-        -------
-        Callable
-            JIT-compiled function: ``(scale, *free_params) -> photometry_array``,
-            where ``photometry_array`` has shape matching the filter set passed
-            to precompute. [erg/s/cm^2/Hz]
-
-            The callable signature is component-specific (e.g., K&D takes
-            different arguments than dust models), but all return filter photometry
-            broadband fluxes with units matching the precomputed grid.
-
-        Notes
-        -----
-        **JIT-compatible**: yes, returned function must be decorated with
-        ``@jax.jit`` and use only ``jnp`` primitives for gradient-safe
-        interpolation.
-
-        **Gradient-safe**: yes, differentiable w.r.t. all free parameters.
-        """
-        ...

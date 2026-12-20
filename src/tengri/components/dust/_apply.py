@@ -238,7 +238,7 @@ def resolve_bc_diff_law_params(
                 target[law_kw] = overrides[law_kw]
             elif requested:
                 target[law_kw] = shared
-    # Process law-specific parameters (dust_c1-c4, dust_bump_x0/gamma, dust_tea_scatter)
+    # Process law-specific parameters (dust_c1-c4, dust_bump_x0/gamma, dust_tea_slope/bump)
     # that live_shape_params may include but _TWO_COMPONENT_LAW_PARAMS does not (#2542).
     # These parameters do NOT support per-screen spelling (only shared); a tabled
     # parameter's own per-screen spelling (dust_slope_bc, ...) is excluded here --
@@ -328,7 +328,7 @@ def merge_neb_screen_live_overrides(
         live_key = f"{flat_name}_neb"
         if live_key in params and live_key in live_shape_params:
             result[law_kw] = params[live_key]
-    # Process law-specific parameters (dust_c1-c4, dust_bump_x0/gamma, dust_tea_scatter) (#2542).
+    # Process law-specific parameters (dust_c1-c4, dust_bump_x0/gamma, dust_tea_slope/bump) (#2542).
     # These parameters do NOT support per-screen spelling (only shared); a tabled
     # parameter's own per-screen spelling (dust_slope_neb, ...) is excluded here --
     # the loop above already resolved it onto the correct bare-stem law kwarg.
@@ -539,10 +539,9 @@ def two_component_dust(
        Dust in Galaxies," ApJ, 539, 718 (2000).
        https://doi.org/10.1086/309250
 
-    .. [2] S. Lower et al., "How Well Can We Measure Galaxy Dust Attenuation Curves?
-       The Impact of the Assumed Star-dust Geometry Model in SED Fitting,"
-       ApJ, 931, 14 (2022). arXiv:2203.00074.
-       https://doi.org/10.3847/1538-4357/ac6959
+    .. [2] S. Lower et al., "How Well Can We Measure Galaxy Dust Attenuation Curves? The Impact of
+       the Assumed Star-dust Geometry Model in Spectral Energy Distribution Fitting," ApJ, 931, 14
+       (2022). arXiv:2203.00074. https://doi.org/10.3847/1538-4357/ac6959
 
     Examples
     --------
@@ -869,10 +868,9 @@ def single_component_dust(
 
     References
     ----------
-    .. [1] S. Lower et al., "How Well Can We Measure Galaxy Dust Attenuation Curves?
-       The Impact of the Assumed Star-dust Geometry Model in SED Fitting,"
-       ApJ, 931, 14 (2022). arXiv:2203.00074.
-       https://doi.org/10.3847/1538-4357/ac6959
+    .. [1] S. Lower et al., "How Well Can We Measure Galaxy Dust Attenuation Curves? The Impact of
+       the Assumed Star-dust Geometry Model in Spectral Energy Distribution Fitting," ApJ, 931, 14
+       (2022). arXiv:2203.00074. https://doi.org/10.3847/1538-4357/ac6959
     """
     reject_unread_law_kwargs(law_params, (law,), "single_component_dust")
     k = resolve_dust_law(law)(wavelength, **select_law_kwargs(law, law_params))

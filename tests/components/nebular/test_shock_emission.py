@@ -329,4 +329,12 @@ class TestShockParamSpec:
         assert "shock_velocity" in spec.free_params
 
         with pytest.raises(ValueError):
-            Parameters(shock=True, shock_velocity=(50.0, 1000.0))
+            Parameters(shock=True, shock_velocity=(40.0, 1000.0))
+
+    def test_mappings_grid_support_refuses_velocity_below_its_grid(self):
+        from tengri import Fixed
+        from tengri.config.exceptions import ParameterError
+        from tengri.parameters.parameters import Parameters
+
+        with pytest.raises(ParameterError, match="grid extent"):
+            Parameters(shock=True, shock_velocity=Fixed(75.0))
