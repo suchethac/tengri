@@ -68,9 +68,30 @@ def build_or_skip(groups):
         pytest.skip(f"a data grid is not on disk: {str(exc).splitlines()[0]}")
 
 
-def _evaluate(recipe):
+#: Converted components that no shipped recipe carries without an unconverted one (radio sits
+#: beside AGN in both AGN recipes): each is added to a converted recipe here (#1388 stage 3).
+#: SF radio takes casey2012 dust emission, which carries no radio of its own (the recipe's
+#: dale2014 embeds an SF radio continuum, and the build refuses the double count).
+_NO_RADIO_IR = {"dust_emission": {"type": "casey2012"}}
+COMPONENT_CASES = {
+    "radio_bell2003": (
+        "star_forming_photometry",
+        {**_NO_RADIO_IR, "radio": {"sf": {"type": "bell2003"}}},
+    ),
+    "radio_delvecchio2021": (
+        "star_forming_photometry",
+        {**_NO_RADIO_IR, "radio": {"sf": {"type": "delvecchio2021"}}},
+    ),
+    "radio_mccheyne2022": (
+        "star_forming_photometry",
+        {**_NO_RADIO_IR, "radio": {"sf": {"type": "mccheyne2022"}}},
+    ),
+}
+
+
+def _evaluate(recipe, extra=None):
     """Build the recipe fresh and return (unit seen by the chain, physical outputs)."""
-    model = build_or_skip(getattr(recipes, recipe)())
+    model = build_or_skip({**getattr(recipes, recipe)(), **(extra or {})})
     params = {
         k: jnp.asarray(float(v))
         for k, v in dict(model.spec.sample(jax.random.PRNGKey(0))).items()
@@ -107,22 +128,32 @@ def test_only_a_missing_grid_skips(exc, missing, monkeypatch):
         build_or_skip({})
 
 
-@pytest.mark.parametrize("recipe", CONVERTED)
-def test_forced_unit_reproduces_the_unit_zero_outputs(recipe):
+def _check_forced_matches_plain(label, recipe, extra=None):
     jax.clear_caches()
-    unit0, plain = _evaluate(recipe)
+    unit0, plain = _evaluate(recipe, extra)
     assert unit0 == 0.0
     jax.clear_caches()
     with force_sed_unit_log10(SED_UNIT_LOG10_F32):
-        unit, forced = _evaluate(recipe)
+        unit, forced = _evaluate(recipe, extra)
     # Not vacuous: the chain really ran in hat units.
     assert unit == SED_UNIT_LOG10_F32
     assert set(plain) == set(forced)
     for key in plain:
         scale = np.max(np.abs(plain[key])) or 1.0
         np.testing.assert_allclose(
-            forced[key], plain[key], rtol=0, atol=RTOL * scale, err_msg=f"{recipe}:{key}"
+            forced[key], plain[key], rtol=0, atol=RTOL * scale, err_msg=f"{label}:{key}"
         )
+
+
+@pytest.mark.parametrize("recipe", CONVERTED)
+def test_forced_unit_reproduces_the_unit_zero_outputs(recipe):
+    _check_forced_matches_plain(recipe, recipe)
+
+
+@pytest.mark.parametrize("case", sorted(COMPONENT_CASES))
+def test_forced_unit_reproduces_the_unit_zero_outputs_with_the_component(case):
+    recipe, extra = COMPONENT_CASES[case]
+    _check_forced_matches_plain(case, recipe, extra)
 
 
 @pytest.mark.parametrize("recipe", UNCONVERTED)
