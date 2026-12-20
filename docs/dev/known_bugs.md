@@ -103,7 +103,7 @@ Most already had working code; the gap was parameter registry wiring and physics
 | BOSA (Boquien & Salim 2021) | ✓ | ✓ (dust_log_ssfr registered) | ✓ (CMB correction added) | ✓ limit tests |
 | MAGPHYS (da Cunha+2008) | ✓ | ✓ (6 params registered) | ✓ (17 PAH features from Smith+2007 Table 2; T_hot=250K) | ✓ Smith+2007 parity |
 | Patchy IGM (Miralda-Escudé 1998) | ✓ | ✓ (igm_x_HI, igm_bubble_mpc; dispatcher updated) | ✓ (constants verified) | ✓ M-E 1998 limits |
-| TEA attenuation (Haskell+2024) | ✓ | ✓ (already done) | ✓ | — |
+| TEA attenuation (Faucher & Blanton 2024) | ✓ | ✓ (already done) | ✓ | — |
 | Chemical evolution Z(t) (Bellstedt+2020) | ✓ | ✓ (already done) | ✓ | — |
 | ADAF disc (Mahadevan 1997) | ✓ | ✓ (already done) | ✓ | — |
 | MAPPINGS V shocks (Allen+2008) | ✓ | ✓ (already done) | ✓ | — |
