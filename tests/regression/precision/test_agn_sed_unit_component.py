@@ -15,7 +15,15 @@ import numpy as np
 import pytest
 
 import tengri
-from tengri import DEFAULT, Fixed, Observation, Photometry, SEDModel, recipes
+from tengri import (
+    DEFAULT,
+    Fixed,
+    Observation,
+    Photometry,
+    SEDModel,
+    Spectroscopy,
+    recipes,
+)
 from tengri.utils.scale import SED_UNIT_LOG10_F32, force_sed_unit_log10
 
 pytestmark = [pytest.mark.regression_bug, pytest.mark.slow]
@@ -24,6 +32,13 @@ BANDS = ["sdss_g", "sdss_r", "sdss_i", "wise_w1", "wise_w2"]
 BARE_SSP = "fsps_prsc_miles_chabrier"
 RTOL = 1e-9
 _HAT_KEYS = ("agn_phot_lnu_precomp", "agn_restband_lnu_precomp", "agn_spec_lnu_precomp")
+
+
+def _observation(kind):
+    """No filters for ``composable_nophot``: the 6 and 12 um logs then come from the SED itself."""
+    if kind == "composable_nophot":
+        return Observation(spectroscopy=Spectroscopy(wave_obs=np.linspace(4000.0, 9000.0, 120)))
+    return Observation(photometry=Photometry.from_names(BANDS))
 
 
 def _config(kind):
@@ -38,7 +53,7 @@ def _state(kind, forced):
     jax.clear_caches()
     model = SEDModel.build(
         ssp_data=tengri.load_ssp(BARE_SSP),
-        observation=Observation(photometry=Photometry.from_names(BANDS)),
+        observation=_observation(kind),
         **_config(kind),
     )
     params = {
@@ -52,13 +67,13 @@ def _state(kind, forced):
         return model.predict_state(params)
 
 
-@pytest.mark.parametrize("kind", ["monolithic"])
+@pytest.mark.parametrize("kind", ["monolithic", "composable", "composable_nophot"])
 def test_agn_forced_unit_reproduces_the_unit_zero_outputs(monkeypatch, kind):
     plain = _state(kind, forced=False)
     assert plain.sed_unit_log10 == 0.0
     model = SEDModel.build(
         ssp_data=tengri.load_ssp(BARE_SSP),
-        observation=Observation(photometry=Photometry.from_names(BANDS)),
+        observation=_observation(kind),
         **_config(kind),
     )
     for component in model._full_state_chain():
@@ -80,6 +95,15 @@ def test_agn_forced_unit_reproduces_the_unit_zero_outputs(monkeypatch, kind):
         got = np.asarray(forced.derived[key], dtype=float) * 2.0**100
         scale = np.max(np.abs(want)) or 1.0
         np.testing.assert_allclose(got, want, rtol=0, atol=RTOL * scale, err_msg=key)
+
+    for key in ("L_2500_intrinsic", "L_4400_intrinsic"):
+        np.testing.assert_allclose(
+            np.asarray(forced.derived[key], dtype=float),
+            np.asarray(plain.derived[key], dtype=float),
+            rtol=0,
+            atol=RTOL * (np.max(np.abs(np.asarray(plain.derived[key], dtype=float))) or 1.0),
+            err_msg=key,
+        )
 
     log_keys = [
         k

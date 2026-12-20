@@ -134,7 +134,7 @@ from tengri.protocols.component import (
     declared_default,
 )
 from tengri.utils.band_projection import BandSpec
-from tengri.utils.scale import add_sed_unit, log10_add, log10_magnitude
+from tengri.utils.scale import add_sed_unit, apply_log10_scale, log10_add, log10_magnitude
 
 __all__ = [
     "AGNSEDComponent",
@@ -1032,6 +1032,7 @@ class AGNSEDComponent(TemplateThreading):
             _log_L_absorbed = jnp.log10(
                 jnp.maximum(jnp.asarray(state.derived["L_absorbed"]), 1e-30)
             )
+        _unit = state.sed_unit_log10
         _log_window_host = None
         if _log_L_absorbed is None:
             # No dust screen published an absorbed luminosity. Construction
@@ -1073,7 +1074,7 @@ class AGNSEDComponent(TemplateThreading):
 
             _lam_min, _lam_max = ir_frac_window[0] * 1.0e4, ir_frac_window[1] * 1.0e4
             # The host light in the window, for the realized fraction served on request.
-            _log_window_host = _log10_window(wave, _host, _lam_min, _lam_max)
+            _log_window_host = add_sed_unit(_log10_window(wave, _host, _lam_min, _lam_max), _unit)
             if _conserving:
                 # Under 'conserving' the disc keeps (1 - t) of the accretion power, so the AGN
                 # window light is affine in t, not proportional to it: two passes fix the line.
@@ -1158,6 +1159,9 @@ class AGNSEDComponent(TemplateThreading):
         # in components/agn/_lbol_reference.py and is called by the composable
         # runner and the monolithic branch here.
         if self.config.model == "composable":
+            # #1388 stage 3: composable AGN arrays use the chain SED unit.
+            if _unit != 0.0:
+                agn_kwargs = {**agn_kwargs, "sed_unit_log10": _unit}
             # The composable runner (compose_l_nu) performs the reference
             # factoring AND the ``agn_log_lbol_shape`` hand-off itself;
             # injecting the kwarg here as well would duplicate its hand-off.
@@ -1188,13 +1192,14 @@ class AGNSEDComponent(TemplateThreading):
             mir_lnu = jnp.take(
                 comps_ext["disc"] + comps_ext["torus"] + comps_ext["polar"], to_diag, axis=-1
             )
-            mir_logs = _mir_logs(jnp.asarray(_MIR_DIAGNOSTIC_AA, dtype=wave.dtype), mir_lnu, 0.0)
+            mir_logs = _mir_logs(
+                jnp.asarray(_MIR_DIAGNOSTIC_AA, dtype=wave.dtype), mir_lnu, _unit
+            )  # #1388 stage 3
             agn_lines_for_kernel = agn_components["lines"]
             # nu L_nu at 12 and 6 um of the AGN's own emission: disc + torus +
             # polar dust of the runner's rescaled components (erg/s/Hz ~1e30,
             # representable in float32); the nu multiply is added in log space.
         else:
-            _unit = state.sed_unit_log10
             lbol_eval, use_ref, offset = reference_evaluation(agn_log_lbol, wave, unit=_unit)
             if use_ref:
                 # Disc shape can depend on L_bol (temperature), so evaluating a
@@ -1375,11 +1380,18 @@ class AGNSEDComponent(TemplateThreading):
                 agn_phot_lnu_precomp, agn_restband_lnu_precomp = self._band_table_phot(
                     params, band_table
                 )
+                # #1388 stage 3: table fluxes are physical; publish in hat units.
+                if _unit != 0.0:
+                    agn_phot_lnu_precomp = apply_log10_scale(agn_phot_lnu_precomp, -_unit)
+                    agn_restband_lnu_precomp = apply_log10_scale(agn_restband_lnu_precomp, -_unit)
             else:
                 if term_phot is not None:
                     # Rank-1 fast path (#1118): every sub-block is a fixed shape times its
                     # amplitude, so the filter integral is sum_k A_k R_kf with R_kf built once.
                     agn_phot_lnu_precomp = term_phot[0]
+                    # #1388 stage 3: rank-1 fluxes are physical; publish in hat units.
+                    if _unit != 0.0:
+                        agn_phot_lnu_precomp = apply_log10_scale(agn_phot_lnu_precomp, -_unit)
                 else:
                     agn_phot_lnu_precomp = jnp.asarray(
                         [
