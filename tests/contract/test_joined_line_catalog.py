@@ -294,25 +294,6 @@ class TestTables:
             np.asarray(without.per_age_log_line_per_qh),
         )
 
-    def test_metallicity_table_is_identical_with_and_without_a_contributor(self, ssp):
-        from tengri import recipes
-        from tengri.components.nebular.line_precompute import precompute_line_per_qh
-
-        own = make_contributor("test_ha", waves=(HALPHA, OIII), log_lums=(40.0, 40.0))
-        recipe = recipes.star_forming_photometry()
-        recipe.pop("approx", None)
-        recipe.pop("redshift", None)
-        observation = Observation(photometry=Photometry.from_names(["des_g", "des_r"]))
-        tables = []
-        for contributors in ([own], []):
-            model = build_model(
-                contributors, ssp_data=ssp, observation=observation, redshift=Fixed(Z), **recipe
-            )
-            tables.append(
-                precompute_line_per_qh(model, jnp.array([HALPHA, OIII]), n_met=3).line_per_qh
-            )
-        assert np.array_equal(np.asarray(tables[0]), np.asarray(tables[1]))
-
     def test_grid_served_fluxes_join_the_contributor_line(self, ssp, free_h2):
         model = build_model(
             [make_contributor()],

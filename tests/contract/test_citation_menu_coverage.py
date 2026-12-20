@@ -262,18 +262,34 @@ def test_every_menu_is_either_walked_or_documented() -> None:
     assert not stale, f"{sorted(stale)} no longer exist in _menu_listers()"
 
 
-def test_shock_menu_still_has_exactly_one_selectable_model() -> None:
-    """The shock walk assumes the gate implies MAPPINGS V.
+def test_every_shock_model_cites_its_own_entry() -> None:
+    """Each enabled shock model cites its own entry, never the other's.
 
-    The spec records only ``shock: bool`` plus physics parameters -- there
-    is no ``shock_model`` attribute -- so ``cite_components`` maps an
-    enabled gate onto the single selectable entry. If a second shock model
-    is ever registered that inference stops being sound and a real selector
-    has to be threaded through, so fail loudly here rather than cite the
-    wrong paper.
+    ``cite_components`` now resolves the shock entry from the spec's
+    ``shock_model`` attribute rather than inferring MAPPINGS V from the
+    boolean gate alone, so an enabled shock component must be credited to
+    the model actually selected: its own name and its own citation.
     """
-    selectable = sorted(e["name"] for e in list_shock_models() if e["name"] != "none")
-    assert selectable == ["mappings"], (
-        f"shock menu now offers {selectable}; cite_components can no longer "
-        "infer the model from the boolean gate alone"
-    )
+    by_name = {e["name"]: e for e in list_shock_models()}
+    selectable = [name for name in sorted(by_name) if name != "none"]
+    assert selectable, "shock menu has no selectable model"
+    for name in selectable:
+        spec = parse_groups(sfh={"type": "dpl"}, shock={"type": name}, redshift=Fixed(0.1))
+        rows = [row for row in _cited(spec) if row["component"] == "shock"]
+        assert len(rows) == 1, (
+            f"shock={name}: expected exactly one shock citation row, got {rows!r}"
+        )
+        row = rows[0]
+        assert row["name"] == name, (
+            f"shock={name}: cite_components credited {row['name']!r}, not {name!r}"
+        )
+        own = by_name[name].get("citation", "")
+        assert own, f"shock={name}: the menu row itself cites nothing"
+        assert own in row["citation"], (
+            f"shock={name}: cited {row['citation']!r}, not its own entry {own!r}"
+        )
+        for other in sorted(n for n in by_name if n not in ("none", name)):
+            other_cite = by_name[other].get("citation", "")
+            assert other_cite not in row["citation"], (
+                f"shock={name}: cites the other model {other!r} ({row['citation']!r})"
+            )

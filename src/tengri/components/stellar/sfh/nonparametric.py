@@ -379,9 +379,9 @@ def bursty_continuity_prior_logp(
 
     References
     ----------
-    .. [1] S. Tacchella et al., "Star Formation Histories from SEDs and Spectra,"
+    .. [1] S. Tacchella et al., "Fast, Slow, Early, Late: Quenching Massive Galaxies at z ~ 0.8,"
        ApJ, 926, 134 (2022). arXiv:2102.11954.
-       https://doi.org/10.3847/1538-4357/ac3aca
+       https://doi.org/10.3847/1538-4357/ac449b
     .. [2] J. Leja et al., "How to Measure Galaxy Star Formation Histories.
        II. Nonparametric Models," ApJ, 876, 3 (2019). arXiv:1811.03637.
        https://doi.org/10.3847/1538-4357/ab133c
@@ -763,8 +763,8 @@ def psb_continuity(
     .. [1] B. D. Johnson et al., "Stellar Population Inference," ApJS, 254,
        22 (2021). arXiv:2012.01426. https://doi.org/10.3847/1538-4365/abef67
     .. [2] K. A. Suess et al., "Half-mass Radii for ~7000 Galaxies," ApJ,
-       915, 87 (2021). arXiv:2101.03177.
-       https://doi.org/10.3847/1538-4357/ac062c
+       877, 103 (2019).
+       https://doi.org/10.3847/1538-4357/ab1bda
 
     Examples
     --------

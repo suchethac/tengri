@@ -928,7 +928,7 @@ def _publish_igm_nodes(derived_overrides, phi, num):
     the sub-band, and a dusty model at z = 7 read sdss_z 8.7 % off the exact
     path with the bare node. Where the IGM leaves no weight the bare node is
     kept, finite for the same reason as there (#1397). No-op without the exact
-    fold's nodes (node fold, patchy IGM).
+    fold's nodes (node fold). The patchy and DLA factors read this node too (#4051).
 
     Parameters
     ----------
@@ -2734,7 +2734,8 @@ class _CompositePopulation(NamedTuple):
 
 # Free-z table fields, shaped (n_z, n_met, n_alpha, n_age, ...): the alpha axis is at 2.
 #: Log the spectrum table's size at build above this many megabytes.
-_SPECTRUM_TABLE_LOG_MB = 300.0
+#: The accepted MILES case builds a 334 MB table and must not warn (owner R32, 2026-12-19).
+_SPECTRUM_TABLE_LOG_MB = 400.0
 
 
 def _alpha_fe_at_ages(params, ssp, *, evolving: bool, t_universe_gyr):

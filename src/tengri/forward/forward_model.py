@@ -1142,7 +1142,7 @@ class ForwardModel(_ModelRuntime):
         noise : array, optional
             1-sigma uncertainties matching ``data``. Must be ``None`` if
             ``data`` is a :class:`Data` record.
-        method : str, default ``"mcmc_nuts_fast"``
+        method : str, default ``"mcmc_nuts"``
             Inference method. Any value accepted by
             :meth:`Fitter.run` (``"vi"``, ``"mcmc_nuts"``, ``"map"``,
             …).

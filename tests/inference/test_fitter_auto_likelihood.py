@@ -441,7 +441,7 @@ def test_cal_marg_plus_eline_fitted_raises_not_implemented():
 @pytest.mark.unit
 def test_spectroscopy_with_variable_noise_auto_builds_student_t():
     """Spec + variable_noise → StudentTLikelihood pinned to spec_fnu."""
-    from tengri.inference.likelihoods import StudentTLikelihood
+    from tengri.inference.likelihoods.protocol import StudentTLikelihood
 
     fitter = _make_proxy(
         data=[1.0, 2.0, 3.0],
@@ -464,7 +464,7 @@ def test_joint_with_variable_noise_auto_builds_composite_of_student_t():
     legacy fall-through pre-II-2.3."""
     from unittest.mock import patch
 
-    from tengri.inference.likelihoods import StudentTLikelihood
+    from tengri.inference.likelihoods.protocol import StudentTLikelihood
 
     fitter = _make_proxy(
         data=[1.0, 2.0, 3.0, 4.0, 5.0],
