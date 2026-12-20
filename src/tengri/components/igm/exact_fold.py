@@ -328,8 +328,9 @@ def subband_fold_table(ssp_data, bands, z_grid, *, igm_model) -> SubbandFold:
 
     wave_rest, templates_T, filter_arrays = _host_inputs(ssp_data, filters)
     transmissions = _transmission_table(igm_model, wave_rest, z_grid)
-    folds = [
-        subband_fold(
+    table = None
+    for i, (z, transmission_z) in enumerate(zip(z_grid, transmissions)):
+        fold = subband_fold(
             ssp_data,
             bands,
             float(z),
@@ -339,10 +340,14 @@ def subband_fold_table(ssp_data, bands, z_grid, *, igm_model) -> SubbandFold:
             templates_T=templates_T,
             filter_arrays=filter_arrays,
         )
-        for z, transmission_z in zip(z_grid, transmissions)
-    ]
+        if table is None:
+            table = np.empty(
+                (len(SubbandFold._fields), z_grid.size, *fold.ratio.shape), dtype=np.float64
+            )
+        for k, name in enumerate(SubbandFold._fields):
+            table[k, i] = getattr(fold, name)
+        del fold
     # One array on disk: (4, n_z, ...) = (ratio, nodes, phi, num_rest).
-    table = np.stack([np.stack([getattr(f, name) for f in folds]) for name in SubbandFold._fields])
     _subband_cache.memo_put(key, table)
     _subband_cache.store(key, table, prefix=_subband_cache.EXACT_FOLD_PREFIX)
     return SubbandFold(*table)
