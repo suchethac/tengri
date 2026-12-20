@@ -16,11 +16,11 @@ with a break in the ortho-to-para ratio (OPR) at the temperature $T_{\rm eq}$. B
 
 The intrinsic line luminosity for transition $J \to J-2$ (S(J-2)) is:
 
-$$L_{J\to J-2} = M_{\rm H_2} \,
+$$L_{J\to J-2} = \frac{M_{\rm H_2}}{m_{\rm H_2}} \,
 \frac{A_{J\to J-2} h c}{\lambda} \,
-\frac{N_J}{g_J N_{\rm tot}},$$
+\frac{N_J}{N_{\rm tot}},$$
 
-where $N_J/(g_J N_{\rm tot})$ is the population fraction of the upper level obtained by integrating the steady-state level populations over the power-law temperature distribution. The level populations are the steady state of the J ≤ 15 levels of the v = 0 ladder, with H₂-H₂ collision rates from Wan et al. (2018, default) or Flower & Roueff (1998, 1999), H₂-He rates from Flower et al. (1998) and H₂-H rates from Lique (2015). Helium is 0.1 per hydrogen nucleus.
+where $m_{\rm H_2} = 2(m_p + m_e)$, so $M_{\rm H_2}/m_{\rm H_2}$ is the number of molecules, and $N_J/N_{\rm tot}$ is the population fraction of the upper level obtained by integrating the steady-state level populations over the power-law temperature distribution. The level populations are the steady state of the J ≤ 15 levels of the v = 0 ladder, with H₂-H₂ collision rates from Wan et al. (2018, default) or Flower & Roueff (1998, 1999), H₂-He rates from Flower et al. (1998) and H₂-H rates from Lique (2015). Helium is 0.1 per hydrogen nucleus.
 
 ### Free Parameters
 
