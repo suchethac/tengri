@@ -9,14 +9,11 @@ For a photometric equivalent using the Galaxy facade, see [SDSS photometry](sdss
 ## Extract spectrum from FITS
 
 ```python
-from tengri.io import from_spectrum1d
-from specutils import Spectrum1D
+from tengri.io import JWST_NIRSPEC_PRISM, read_spectrum
 
-# Read JWST x1d FITS
-sp = Spectrum1D.read("my_jwst_x1d.fits", format="JWST x1d")
-
-# Extract arrays
-wave, flux, err, meta = from_spectrum1d(sp)
+# Read a JWST x1d FITS file as F_nu (erg/s/cm^2/Hz) on a vacuum Angstrom grid
+rec = read_spectrum("my_jwst_x1d.fits", JWST_NIRSPEC_PRISM)
+wave, flux, err = rec.wave, rec.flux, rec.sigma
 
 print(f"Wave range: {wave.min():.1f} to {wave.max():.1f} Angstrom")
 print(f"Flux shape: {flux.shape}, Signal-to-noise: {(flux / err).mean():.1f}")
