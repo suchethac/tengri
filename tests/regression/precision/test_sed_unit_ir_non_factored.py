@@ -12,8 +12,8 @@ unit-0 outputs to 1e-9 of scale. A
 template that leaves a physical L_nu unconverted is off by 30 dex.
 
 Mutation-checked per row: dropping ``sed_ir / 2.0**100`` in one branch fails only that row.
-Not covered: the ``_hat_published`` conversion of the *published* families (they live in
-``state.derived`` in hat units, which this comparison does not read).
+The published "/Hz" families are compared as ``forced == plain / 2**100``, so dropping the
+``_hat_published`` calls fails too.
 """
 
 import jax
@@ -30,6 +30,17 @@ from .test_sed_unit_forced_consistency import BANDS, BARE_SSP, RTOL
 pytestmark = [pytest.mark.regression_bug, pytest.mark.slow]
 
 TEMPLATES = ["bosa", "dh02_ce01", "energy_balance_split"]
+
+
+def _hz_published(model):
+    """Names of the L_nu-valued ("/Hz") families the dust-IR component publishes."""
+    from tengri.components.dust.emission._component_base import EmissionComponent
+
+    names = set()
+    for comp in model._full_state_chain():
+        if isinstance(comp, EmissionComponent):
+            names |= {k for k, u in comp._published_units().items() if "/Hz" in u}
+    return names
 
 
 def _evaluate(template, approx_kind):
@@ -55,7 +66,13 @@ def _evaluate(template, approx_kind):
     for key, value in state.derived.items():
         if key.startswith("log_") and np.ndim(value) == 0 and np.isfinite(float(value)):
             out[key] = np.asarray(float(value))
-    return state.sed_unit_log10, out
+    hz = _hz_published(model)
+    published = {
+        f"derived:{k}": np.asarray(v, dtype=float)
+        for k, v in state.derived.items()
+        if k in hz and np.ndim(v) > 0
+    }
+    return state.sed_unit_log10, out, published
 
 
 @pytest.mark.parametrize("approx_kind", ["precomp", "exact"])
@@ -66,11 +83,11 @@ def test_forced_unit_reproduces_the_unit_zero_outputs(template, approx_kind):
     except FileNotFoundError as exc:
         pytest.skip(f"bare SSP {BARE_SSP!r} not on disk: {exc}")
     jax.clear_caches()
-    unit0, plain = _evaluate(template, approx_kind)
+    unit0, plain, pub0 = _evaluate(template, approx_kind)
     assert unit0 == 0.0
     jax.clear_caches()
     with force_sed_unit_log10(SED_UNIT_LOG10_F32):
-        unit, forced = _evaluate(template, approx_kind)
+        unit, forced, pub = _evaluate(template, approx_kind)
     # Not vacuous: the chain really ran in hat units.
     assert unit == SED_UNIT_LOG10_F32
     assert set(plain) == set(forced)
@@ -81,5 +98,17 @@ def test_forced_unit_reproduces_the_unit_zero_outputs(template, approx_kind):
             plain[key],
             rtol=0,
             atol=RTOL * scale,
+            err_msg=f"{template}/{approx_kind}:{key}",
+        )
+    # The published "/Hz" families sit in state.derived in hat units: forced == plain / 2**100.
+    # Dropping the ``_hat_published`` calls leaves them physical and fails here.
+    assert pub0.keys() == pub.keys()
+    assert pub, f"{template}/{approx_kind}: no published /Hz family was compared (vacuous)"
+    for key in pub0:
+        np.testing.assert_allclose(
+            pub[key],
+            pub0[key] / 2.0**100,
+            rtol=1e-9,
+            atol=0.0,
             err_msg=f"{template}/{approx_kind}:{key}",
         )
