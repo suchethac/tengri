@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
-from typing import Any
+from typing import Any, ClassVar
 
 import jax.numpy as jnp
 
@@ -166,6 +166,9 @@ class DustAttenuationSEDComponent(TemplateThreading):
     Two-component (Charlot & Fall 2000) attenuation will be a separate
     adapter once the stellar component publishes per-age luminosities.
     """
+
+    #: The component carries its SED as hat = L_nu / U in float32 (#1388).
+    supports_sed_unit: ClassVar[bool] = True
 
     config: DustAttenuationSEDComponentConfig = field(
         default_factory=DustAttenuationSEDComponentConfig
@@ -692,6 +695,7 @@ class DustAttenuationSEDComponent(TemplateThreading):
                     nu,
                     wave=state.wave,
                     lyman_cutoff_aa=_eb_cutoff,
+                    sed_unit_log10=state.sed_unit_log10,
                 )
                 log_l_absorbed = log10_add(
                     log_stellar, log_neb, sign_a=sign_stellar, sign_b=sign_neb
@@ -706,6 +710,7 @@ class DustAttenuationSEDComponent(TemplateThreading):
                 nu,
                 wave=state.wave,
                 lyman_cutoff_aa=_eb_cutoff,
+                sed_unit_log10=state.sed_unit_log10,
             )
             if self.nebular_from_grid and not self.exact_nebular_energy_balance:
                 # ``sed_nebular`` is all zeros here; its absorbed share comes from the grid.
