@@ -17,6 +17,7 @@
 | `L_agn_torus_los_lsun` | Lsun | agn | agn | log_L_agn_torus_los in solar luminosities |
 | `L_agn_torus_lsun` | Lsun | agn | agn | log_L_agn_torus in solar luminosities |
 | `L_agn_torus_unemitted_lsun` | Lsun | agn | agn | log_L_agn_torus_unemitted in solar luminosities |
+| `L_ir_emission` | erg/s | dust_emission | dust_emission | IR luminosity re-emitted by the dust template [erg/s] |
 | `agn_adaf_mdot` | — | agn | agn | ADAF accretion rate in Eddington units, mdot = Mdot / Mdot_Edd (Mahadevan 1997, Eq. 4); composable with the 'adaf' disc only |
 | `agn_ir_frac_realized` | — | agn | agn | AGN fraction agn_ir_frac measures, from what the model emitted: the AGN dust power over AGN dust plus the host's absorbed power (total dust), or the AGN share of the light in ir_frac_window. Equals agn_ir_frac where agn_ir_frac_saturated is 0 and agn_ledger_closed is 1; composable AGN only |
 | `agn_ir_frac_saturated` | — | agn | agn | 1.0 when agn_norm='conserving' cannot reach the requested agn_ir_frac: the covering factor it asks for sits at a bound of [0, 1] (or at the line bound 1 - E_lines/E_disc), so agn_ir_frac_realized differs from agn_ir_frac; else 0.0. Composable AGN only |
@@ -28,6 +29,7 @@
 | `bpt_sii` | dex | lines | nebular | BPT-SII diagnostic: log10(([SII]6717+6731) / Hα) |
 | `civ_1549` | Lsun | lines | nebular | CIV 1549 line luminosity, NaN with a warning on cue's legacy 128-line subset (full_catalog=false), where no catalog line falls within tolerance of this wavelength |
 | `dn4000` | — | sed | stellar | D n4000 break diagnostic |
+| `dust_umean` | — | dust_emission | dust_emission | mean starlight intensity <U> heating the dust, in units of the local ISRF [dimensionless] |
 | `fuv_flux` | erg/s/Hz | sed | stellar | FUV flux (1000–1700 Å) |
 | `fuv_flux_intrinsic` | erg/s/Hz | sed | stellar | Intrinsic FUV flux before dust attenuation |
 | `halpha` | Lsun | lines | nebular | Hα line luminosity |
@@ -43,6 +45,8 @@
 | `l_x_agn` | Lsun | xray | xray | X-ray luminosity from AGN. `l_x_agn = 10**(log_l_x_agn - log10(L_sun))` |
 | `l_x_total` | Lsun | xray | xray | Total X-ray luminosity (XRB + AGN). `l_x_total = 10**(log_l_x_total - log10(L_sun))` |
 | `l_x_xrb` | Lsun | xray | xray | X-ray luminosity from X-ray binaries. `l_x_xrb = 10**(log_l_x_xrb - log10(L_sun))` |
+| `log_L_12um` | dex | agn | agn | log10 nu L_nu at 12 um of the AGN SED [dex re erg/s] |
+| `log_L_6um` | dex | agn | agn | log10 nu L_nu at 6 um of the AGN SED [dex re erg/s] |
 | `log_L_agn_adaf_accretion` | dex | agn | agn | log10 of the ADAF accretion power eta_eff Mdot c^2 [dex re erg/s], eta_eff = 0.1; composable with the 'adaf' disc only |
 | `log_L_agn_bol` | dex | agn | agn | log10(L_agn_bol / (erg/s)), float32-safe |
 | `log_L_agn_direct_los` | dex | agn | agn | log10 of the line-of-sight isotropic-equivalent direct AGN luminosity [dex re erg/s]; composable only |
@@ -59,6 +63,7 @@
 | `log_L_agn_torus` | dex | agn | agn | log10 power [dex re erg/s] of the torus dust as emitted, integrated over all directions (sphere mean over cos i); composable AGN only |
 | `log_L_agn_torus_los` | dex | agn | agn | log10 power [dex re erg/s] of the torus dust as emitted along agn_cos_inc, the integral of that piece of the SED; composable AGN only |
 | `log_L_agn_torus_unemitted` | dex | agn | agn | log10 power [dex re erg/s] carried by the torus dust but removed before it leaves the AGN (torus screen, polar dust, attenuation block, disc reddening), integrated over all directions; composable AGN only |
+| `log_L_ir_emergent` | dex | dust_emission | dust_emission | log10 of the IR luminosity escaping the diffuse dust screen [dex re erg/s] |
 | `log_civ_1549` | dex | lines | nebular | log10 of civ 1549 line luminosity, nan with a warning on cue's legacy 128-line subset (full_catalog=false), where no catalog line falls within tolerance of this wavelength [dex re erg/s]; float32-safe form of `civ_1549`. `log_civ_1549 = log10(civ_1549) + log10(L_sun)`. |
 | `log_dust_mass` | dex | sed | dust_emission | log10 dust mass [dex re Msun] from the model's own tables; astrodust, draine_li2007 and draine_li2014 publish one, other dust models raise. |
 | `log_halpha` | dex | lines | nebular | log10 of hα line luminosity [dex re erg/s]; float32-safe form of `halpha`. `log_halpha = log10(halpha) + log10(L_sun)`. |

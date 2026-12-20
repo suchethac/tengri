@@ -3568,9 +3568,9 @@ def load_draine2021_pahspec_templates(filepath: str) -> Draine2021PAHTemplates:
     References
     ----------
     .. [1] Draine, B.T., Li, A., Hensley, B.S., Hunt, L.K.,
-       Sandstrom, K., Smith, J.-D.T., 2021, "Excitation of PAH
-       Emission: Dependence on Size Distribution, Ionization, and
-       Starlight Spectrum and Intensity", ApJ, 917, 3,
+       Sandstrom, K., Smith, J.-D.T., 2021, "Excitation of
+       Polycyclic Aromatic Hydrocarbon Emission: Dependence on Size Distribution,
+       Ionization, and Starlight Spectrum and Intensity", ApJ, 917, 3,
        arXiv:2011.07046.
     """
     import h5py

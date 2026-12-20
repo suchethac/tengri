@@ -5554,6 +5554,21 @@ def _translate_dust_emission(dust_emis_dict: dict, result: dict) -> None:
                 )
         result["dust_ir_cmb"] = cmb
 
+    # THEMIS dust-to-H mass ratio (owner, 2026-12-19): changes only log_dust_mass.
+    if "md_over_mh" in dust_emis_dict:
+        from tengri.components.dust.emission.templates.themis import MD_OVER_MH_CHOICES
+
+        md_val = dust_emis_dict["md_over_mh"]
+        if emission_type != "themis":
+            raise ValueError(
+                f"dust_emission md_over_mh only valid for THEMIS, got {emission_type!r}."
+            )
+        if md_val not in MD_OVER_MH_CHOICES:
+            raise ValueError(
+                f"dust_emission md_over_mh must be one of {MD_OVER_MH_CHOICES}, got {md_val!r}."
+            )
+        result["dust_ir_md_over_mh"] = md_val
+
     # Last, so the cmb refusal above keeps its specific message; diffuse_screen=True
     # without a type is refused after translation, with its own message.
     if dust_emis_dict.get("diffuse_screen") is not True:
@@ -6562,6 +6577,7 @@ _GROUP_STRUCTURAL_KEYS: dict[str, frozenset[str]] = {
             # (da Cunha et al. 2013, #2766). Applied inside the emission
             # component's predict() when cmb=True.
             "cmb",
+            "md_over_mh",
         }
     ),
     # "grid" is NOT here (#2220 follow-up): it is legal only for the neb
@@ -6788,6 +6804,7 @@ _STRUCTURAL_ROUNDTRIP: dict[str, tuple[_Structural, ...]] = {
         # model (#2766). Plain boolean; the parser refuses it for a type that
         # does not declare ``cmb_supported``, so a default comparison suffices.
         _Structural("cmb", "dust_ir_cmb", False),
+        _Structural("md_over_mh", "dust_ir_md_over_mh", "jones2017"),
         # eta_balance is a PARAMETER (dust_eta_balance), not a settings attribute,
         # so it has no attribute for this table to target; it is covered by the
         # test's hand_written allowlist instead. log_L_ir (dust_log_L_ir) is the

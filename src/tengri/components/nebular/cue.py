@@ -538,7 +538,7 @@ def load_cue_weights(npz_path: str) -> CueWeights:
         ApJ, 986, 9 (2025). arXiv:2405.04598.
         https://doi.org/10.3847/1538-4357/adcab4
     .. [2] Charlot & Fall 2000, "A simple model for the absorption of starlight
-        by dust grains and its application to metal-rich galaxies", ApJ 539, 718
+        by dust in galaxies", ApJ 539, 718
 
     """
     with jax.ensure_compile_time_eval():

@@ -233,9 +233,8 @@ def wabs_transmission(E_keV: jnp.ndarray, log_nh: float) -> jnp.ndarray:
 
     References
     ----------
-    .. [1] R. Morrison and D. McCammon, "Interstellar photoelectric
-       absorption cross-sections, 0.03–10 keV," ApJ, 270, 119 (1983),
-       Table 2. https://doi.org/10.1086/161102
+    .. [1] R. Morrison and D. McCammon, "Interstellar photoelectric absorption cross sections,
+       0.03-10 keV," ApJ, 270, 119 (1983), Table 2. https://doi.org/10.1086/161102
     .. [2] J. Wilms, A. Allen and R. McCray, "On the absorption of X-rays
        in the interstellar medium," ApJ, 542, 914 (2000). arXiv:astro-ph/0008425.
     """
@@ -276,9 +275,8 @@ def _wabs_sigma_1e22(E_keV: jnp.ndarray) -> jnp.ndarray:
 
     References
     ----------
-    .. [1] R. Morrison and D. McCammon, "Interstellar photoelectric absorption
-       cross-sections, 0.03–10 keV," ApJ, 270, 119 (1983), Table 2.
-       https://doi.org/10.1086/161102
+    .. [1] R. Morrison and D. McCammon, "Interstellar photoelectric absorption cross sections,
+       0.03-10 keV," ApJ, 270, 119 (1983), Table 2. https://doi.org/10.1086/161102
     """
     E = jnp.asarray(E_keV)
     in_range = E >= 0.030
@@ -1696,10 +1694,9 @@ def xray_agn_corona(
 
     References
     ----------
-    .. [1] D. W. Just et al., "The X-ray Properties of the Most-Luminous
-       Quasars from the SDSS," ApJ, 665, 1004 (2007). The relation is the
-       Steffen et al. (2006, AJ, 131, 2826) fit, quoted as Eq. 2.
-       https://doi.org/10.1086/519990
+    .. [1] D. W. Just et al., "The X-Ray Properties of the Most Luminous Quasars from the Sloan
+       Digital Sky Survey," ApJ, 665, 1004 (2007). The relation is the Steffen et al. (2006, AJ,
+       131, 2826) fit, quoted as Eq. 2. https://doi.org/10.1086/519990
     .. [2] G. Yang et al., "X-CIGALE: fitting AGN/galaxy SEDs from X-ray
        to infrared," MNRAS, 491, 740 (2020).
        https://doi.org/10.1093/mnras/stz3001
@@ -2204,8 +2201,8 @@ def xray_agn_corona_lopez24(
     .. [2] P. Gandhi et al., "Resolving the mid-infrared cores of local
        Seyferts," A&A, 502, 457 (2009). arXiv:0905.2577.
        https://doi.org/10.1051/0004-6361/200811368
-    .. [3] D. Asmus et al., "Local AGN survey (LASr): I. Galaxy sample,
-       infrared and X-ray data," MNRAS, 454, 766 (2015).
+    .. [3] D. Asmus et al., "The subarcsecond mid-infrared view of local active galactic nuclei --
+       II. The mid-infrared--X-ray correlation," MNRAS, 454, 766 (2015).
        https://doi.org/10.1093/mnras/stv1950
     .. [4] G. Yang et al., "Fitting AGN/galaxy X-ray-to-radio SEDs with
        CIGALE and improvement of the code," ApJ, 927, 192 (2022).

@@ -539,10 +539,9 @@ def two_component_dust(
        Dust in Galaxies," ApJ, 539, 718 (2000).
        https://doi.org/10.1086/309250
 
-    .. [2] S. Lower et al., "How Well Can We Measure Galaxy Dust Attenuation Curves?
-       The Impact of the Assumed Star-dust Geometry Model in SED Fitting,"
-       ApJ, 931, 14 (2022). arXiv:2203.00074.
-       https://doi.org/10.3847/1538-4357/ac6959
+    .. [2] S. Lower et al., "How Well Can We Measure Galaxy Dust Attenuation Curves? The Impact of
+       the Assumed Star-dust Geometry Model in Spectral Energy Distribution Fitting," ApJ, 931, 14
+       (2022). arXiv:2203.00074. https://doi.org/10.3847/1538-4357/ac6959
 
     Examples
     --------
@@ -869,10 +868,9 @@ def single_component_dust(
 
     References
     ----------
-    .. [1] S. Lower et al., "How Well Can We Measure Galaxy Dust Attenuation Curves?
-       The Impact of the Assumed Star-dust Geometry Model in SED Fitting,"
-       ApJ, 931, 14 (2022). arXiv:2203.00074.
-       https://doi.org/10.3847/1538-4357/ac6959
+    .. [1] S. Lower et al., "How Well Can We Measure Galaxy Dust Attenuation Curves? The Impact of
+       the Assumed Star-dust Geometry Model in Spectral Energy Distribution Fitting," ApJ, 931, 14
+       (2022). arXiv:2203.00074. https://doi.org/10.3847/1538-4357/ac6959
     """
     reject_unread_law_kwargs(law_params, (law,), "single_component_dust")
     k = resolve_dust_law(law)(wavelength, **select_law_kwargs(law, law_params))
