@@ -97,7 +97,7 @@ def _agn_model(ssp, xray_type="yang20", **xray):
         "torus": {"type": "skirtor", "agn_torus_frac": Fixed(1.0), "all_params": Fixed(DEFAULT)},
         "atten": {"type": "none"},
         "agn_log_lbol": Fixed(12.0),
-        "agn_cos_inc": Fixed(COS_30),
+        "agn_inc_deg": Fixed(30.0),
         "all_params": Fixed(DEFAULT),
     }
     return SEDModel.build(

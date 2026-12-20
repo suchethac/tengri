@@ -1659,6 +1659,16 @@ _PUBLISHED_OUTPUT_PROPERTIES = {
         "log_L_agn_adaf_accretion in solar luminosities; composable with the 'adaf' disc only",
         _is_adaf_composable,
     ),
+    "log_L_6um": (
+        "dex",
+        "log10 nu L_nu at 6 um of the AGN SED [dex re erg/s]",
+        None,
+    ),
+    "log_L_12um": (
+        "dex",
+        "log10 nu L_nu at 12 um of the AGN SED [dex re erg/s]",
+        None,
+    ),
 }
 
 

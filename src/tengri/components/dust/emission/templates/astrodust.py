@@ -34,8 +34,11 @@ from typing import Any, ClassVar
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 from tengri.components.dust.astrodust_hd23 import (
+    AstrodustHD23Templates,
+    _resolve_astrodust_path,
     load_astrodust_hd23_or_raise,
     resample_lnu_on_aa_grid,
 )
@@ -43,6 +46,7 @@ from tengri.components.dust.emission._component_base import EmissionComponent
 from tengri.components.dust.emission._physics import integrate_lnu_over_nu
 from tengri.parameters.priors import Uniform
 from tengri.protocols.component import SEDComponentConfig
+from tengri.utils.physics_constants import M_PROTON, M_SUN
 from tengri.utils.scale import safe_ratio
 
 __all__ = ["AstrodustIRConfig", "AstrodustIRSEDComponent"]
@@ -65,6 +69,39 @@ def _cached_astrodust_grid(template_path: str | None):
     intermediate.
     """
     return load_astrodust_hd23_or_raise(template_path)
+
+
+def _log_p0_msun_from_templates(templates: AstrodustHD23Templates) -> float:
+    r"""log10(P0 [erg/s per Msun]): power per unit dust mass at U = 1.
+
+    The frequency integral of the tabulated total (astrodust + PAH) per-H
+    spectrum at lgU = 0 over the template's full wavelength range
+    (0.1-30 000 um -- the same wavelength range tengri integrates the
+    emitted SED over for L_IR), divided by the dust mass per H atom,
+    (M_Ad + M_PAH)/M_H x m_H, converted to solar masses.  The Astrodust
+    grid is linear in U (the tabulated power scales as P propto U), so this
+    single reference value with an explicit -log10(U) term gives the power
+    per unit dust mass at every U.
+    """
+    lgU = np.asarray(templates.lgU)
+    i0 = int(jnp.argmin(jnp.abs(lgU - 0.0)))  # lgU == 0 is a grid node
+    wave_aa = np.asarray(templates.wavelength_um) * 1.0e4
+    power_per_h = float(
+        integrate_lnu_over_nu(jnp.asarray(templates.L_nu_total)[i0], jnp.asarray(wave_aa))
+    )
+    mass_per_h = (float(templates.M_Ad_over_M_H) + float(templates.M_PAH_over_M_H)) * float(
+        M_PROTON
+    )  # g per H atom
+    power_per_msun = power_per_h / mass_per_h * float(M_SUN)  # erg/s per Msun of dust
+    return float(jnp.log10(power_per_msun))
+
+
+@functools.cache
+def _cached_log_p0_msun(template_path: str) -> float:
+    """Return the concrete table-derived mass-power scale for a resolved path."""
+    with jax.ensure_compile_time_eval():
+        templates = load_astrodust_hd23_or_raise(template_path)
+        return _log_p0_msun_from_templates(templates)
 
 
 @dataclass(frozen=True)
@@ -156,6 +193,19 @@ class AstrodustIRSEDComponent(EmissionComponent):
     resolves_templates_at_trace_time: ClassVar[bool] = True
 
     cmb_supported: ClassVar[bool] = True
+
+    #: Cross-component outputs: the re-emitted IR SED, the post-screen
+    #: luminosity, and the dust-mass scale.
+    outputs: ClassVar[dict[str, str]] = {
+        "sed_dust_ir": "erg/s/Hz",
+        "log_L_ir_emergent": "dex",
+        "log_dust_mass": "dex",
+    }
+
+    #: Optional inputs: ``L_ir`` (erg/s) and its float32-safe log form
+    #: (dex). The mass uses the log form so the out-of-range linear
+    #: luminosity (~1e43 erg/s) is never materialized (#1206).
+    optional_inputs: ClassVar[dict[str, str]] = {"L_ir": "erg/s", "log_L_ir": "dex"}
 
     # Free parameter (user-facing name, prefix-stripped): starlight intensity.
     lgU = Uniform(
@@ -266,6 +316,13 @@ class AstrodustIRSEDComponent(EmissionComponent):
             carries no analytic fallback: the published templates are
             required for physically meaningful predictions.
         """
+        # Missing grid raises loudly (no silent zeros: analytic fallbacks are
+        # not suitable for science). The raw grid is process-cached (concrete).
+        templates = _cached_astrodust_grid(self.config.template_path)
+        # Resolve the table-derived scale as a concrete compile-time constant.
+        path = str(_resolve_astrodust_path(self.config.template_path))
+        log_p0_msun = _cached_log_p0_msun(path)
+
         if wave is None:
             warnings.warn(
                 f"AstrodustIR component {self.name!r}: wave_grid is None. Component will skip.",
@@ -273,10 +330,6 @@ class AstrodustIRSEDComponent(EmissionComponent):
                 stacklevel=2,
             )
             return None
-
-        # Missing grid raises loudly (no silent zeros: analytic fallbacks are
-        # not suitable for science). The raw grid is process-cached (concrete).
-        templates = _cached_astrodust_grid(self.config.template_path)
 
         out_dtype = jnp.result_type(float)
         # float64 intermediates: the grid holds 1e-45..1e-31 erg/s/Hz, which float32
@@ -309,6 +362,7 @@ class AstrodustIRSEDComponent(EmissionComponent):
             "lgU_grid": jnp.asarray(templates.lgU, dtype=out_dtype),
             "lnu_template": lnu_template,
             "lnu_spinning": spd_aa,
+            "log_p0_msun": jnp.asarray(log_p0_msun),
         }
 
     def predict(
@@ -366,6 +420,15 @@ class AstrodustIRSEDComponent(EmissionComponent):
         if data is None:
             return sed_in, {}
 
+        # Dust mass: log10(M_dust / Msun) = log10(L_IR) - log10(P0) - log10(U),
+        # with U = 10**dust_lgU. P0 came with the loaded tables (concrete
+        # arrays, never traced): keeping it a local avoids mutating the
+        # component during a jit trace (#1738).
+        log_p0 = jnp.asarray(data["log_p0_msun"])
+        log_L_ir_input = inputs.get("log_L_ir")
+        log_L_ir = jnp.asarray(log_L_ir_input) if log_L_ir_input is not None else jnp.log10(L_ir)
+        log_dust_mass = jnp.asarray(log_L_ir) - log_p0 - jnp.asarray(p["lgU"])
+
         lgU_grid = data["lgU_grid"]
         lnu_template = data["lnu_template"]  # (n_lgU, n_wave)
         lnu_spinning = data["lnu_spinning"]
@@ -386,4 +449,4 @@ class AstrodustIRSEDComponent(EmissionComponent):
         norm = safe_ratio(L_ir, t_integral)
 
         sed_emission = norm * combined_spectrum
-        return sed_in + sed_emission, {"sed_dust_ir": sed_emission}
+        return sed_in + sed_emission, {"sed_dust_ir": sed_emission, "log_dust_mass": log_dust_mass}

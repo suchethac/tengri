@@ -38,25 +38,24 @@ benefit from precompute; expensive tabulated physics does.
 
 ## The `PrecomputeModule` Protocol
 
-Every precompute file in the tree implements the same contract
-([`src/tengri/forward/precompute/protocol.py`](../../src/tengri/forward/precompute/protocol.py)):
+The precompute contract
+([`src/tengri/forward/precompute/protocol.py`](../../src/tengri/forward/precompute/protocol.py))
+requires one member (#3648):
 
 ```python
 class PrecomputeModule(Protocol):
     AXIS_PARAMS: tuple[str, ...]
     """Ordered parameter names for grid axes (empty for scalars)."""
-
-    def precompute(filter_waves, filter_trans, redshift, parameters, **kwargs) -> dict:
-        """Build a preintegrated grid; auto-collapse Fixed axes."""
-
-    def build_lookup(preint, **kwargs) -> Callable:
-        """Return a JIT-compiled (scale, *axis_values) -> photometry callable."""
 ```
 
-`precompute()` runs at fit setup time (not JIT'd; can do file I/O). It returns
-a dict whose `_preint` field holds the triweight grid plus shared edges.
-`build_lookup()` wraps the grid in a JIT-compiled lookup whose call cost is
-independent of grid size.
+A module whose runtime path tabulates a grid (the dust emission, dust analytic
+and composable AGN adapters) also exposes
+`precompute(filter_waves, filter_trans, redshift, parameters, **kwargs)`,
+which runs at fit setup time (not JIT'd; can do file I/O) and returns a dict
+whose `_preint` field holds the triweight grid plus shared edges, plus a
+table/lookup builder whose read cost is independent of grid size. The radio,
+X-ray, nebular and shock adapters implement the sibling `BandTableProvider`
+contract instead and carry no grid machinery.
 
 The shared helpers
 [`precompute_template_photometry`](../../src/tengri/forward/precompute/templates.py)

@@ -276,6 +276,7 @@ _CANONICAL_UNITS: dict[str, str] = {
     "sed_dust_attenuated": "erg/s/Hz",
     "sed_dust_ir": "erg/s/Hz",
     "L_ir_emission": "erg/s",
+    "log_dust_mass": "dex",
     # AGN outputs
     "L_agn_bol": "erg/s",
     # Standalone AGN components publish their luminosities as log10 [dex re erg/s]: the erg/s

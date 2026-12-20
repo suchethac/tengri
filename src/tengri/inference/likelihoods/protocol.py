@@ -296,11 +296,8 @@ class StudentTLikelihood:
 
     References
     ----------
-    .. [1] Hogg, D. W., Bovy, J., & Lang, D. (2010).
-           "Data analysis recipes. I. Fitting a model to data."
-           arXiv:1008.4686
-           ADS: 2010arXiv1008.4686H
-           https://doi.org/10.48550/arXiv.1008.4686
+    .. [1] Hogg, D. W., Bovy, J., & Lang, D. (2010). "Data analysis recipes: Fitting a model to
+           data" arXiv:1008.4686 ADS: 2010arXiv1008.4686H https://doi.org/10.48550/arXiv.1008.4686
     """
 
     obs: jnp.ndarray

@@ -23,7 +23,7 @@ import pytest
 from tests._radio_band import band_l_ir
 
 from tengri import DEFAULT, FREE, Fixed, SEDModel
-from tengri.components.radio import radio as R, radio_precompute as RP
+from tengri.components.radio import radio as R
 
 pytestmark = pytest.mark.regression_bug
 
@@ -136,13 +136,6 @@ def test_matches_pcigale_radio_module_below_1mm():
             )[0]
         )
         assert mine / ref == pytest.approx(1.0, abs=2e-5)
-
-
-def test_precompute_grid_covers_100_um_and_keeps_old_nodes():
-    wave = np.asarray(RP._WAVE_REST)
-    assert wave.min() <= 1.0e6
-    old = np.logspace(7, 13, 1024, dtype=np.float64)
-    assert np.all(np.isin(old, wave))
 
 
 def _build(ssp, obs, with_radio=True, sf_extra=None, neb=None):

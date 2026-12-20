@@ -227,7 +227,7 @@ def gp_interpolate(
     References
     ----------
     .. [1] K. G. Iyer et al., "Nonparametric Star Formation History
-       Reconstruction with Gaussian Processes I: Counting Major Episodes of
+       Reconstruction with Gaussian Processes. I. Counting Major Episodes of
        Star Formation," ApJ, 879, 116 (2019). arXiv:1901.02877.
        https://doi.org/10.3847/1538-4357/ab2052
     """

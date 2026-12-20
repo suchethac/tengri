@@ -9,6 +9,7 @@ than a numeral; this file checks the names themselves.
 from __future__ import annotations
 
 import ast
+import math
 from pathlib import Path
 
 import pytest
@@ -49,6 +50,10 @@ def _constant_declarations() -> dict[str, str | None]:
 
 _DECLARATIONS = _constant_declarations()
 
+#: Constants defined as a function of their declared default rather than equal to it:
+#: the internal cos i is the cosine of the public viewing angle agn_inc_deg (D16).
+_DERIVED = {"DEFAULT_AGN_COS_INC": lambda deg: math.cos(math.radians(deg))}
+
 
 def test_every_exported_default_constant_is_declared_by_declared_default():
     exported = {name for name in _params.__all__ if name.startswith("DEFAULT_")}
@@ -59,4 +64,5 @@ def test_every_exported_default_constant_is_declared_by_declared_default():
 def test_default_constant_equals_its_declaration(constant):
     declared_name = _DECLARATIONS[constant]
     assert declared_name is not None, f"{constant} is not a declared_default(...) read"
-    assert getattr(_params, constant) == declared_default(_params.PARAMS, declared_name)
+    derive = _DERIVED.get(constant, lambda value: value)
+    assert getattr(_params, constant) == derive(declared_default(_params.PARAMS, declared_name))

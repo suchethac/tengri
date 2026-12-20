@@ -13,8 +13,8 @@ fidelity target (see issue #614, #592, and #633 for motivation).
 
 References
 ----------
-.. [1] M. Stalevski et al., "3D radiative transfer modeling of the dusty
-   torus around AGN, the influence of clumping," MNRAS, 420, 2756 (2012).
+.. [1] M. Stalevski et al., "3D radiative transfer modelling of the dusty
+   tori around active galactic nuclei as a clumpy two-phase medium," MNRAS, 420, 2756 (2012).
    arXiv:1109.1286. https://doi.org/10.1111/j.1365-2966.2011.19775.x
 .. [2] M. Stalevski, C. Ricci, Y. Ueda, P. Lira, J. Fritz, and M. Baes,
    "The dust covering factor in active galactic nuclei," MNRAS, 458,

@@ -154,7 +154,13 @@ from tengri.parameters.agn_ownership import (  # noqa: F401
     cigale_spelling_hint,
 )
 from tengri.parameters.parameters import CUE_FULL_CATALOG_DEFAULT, Parameters
-from tengri.parameters.priors import Distribution, Fixed, Uniform, _is_default_fixed
+from tengri.parameters.priors import (
+    Distribution,
+    Fixed,
+    IsotropicInclination,
+    Uniform,
+    _is_default_fixed,
+)
 from tengri.parameters.sentinels import (
     DEFAULT,
     FREE,
@@ -1980,8 +1986,10 @@ def _narrow_free_priors_to_grid(
     -----
     **JIT-compatible**: not applicable; composition-time only.
 
-    - Only :class:`~tengri.parameters.priors.Uniform` declarations are resolved.
-      A non-Uniform declaration keeps its prior and falls through to the
+    - Only :class:`~tengri.parameters.priors.Uniform` and
+      :class:`~tengri.parameters.priors.IsotropicInclination` declarations are
+      resolved, each keeping its shape on the narrowed range. Any other
+      declaration keeps its prior and falls through to the
       warning in ``Parameters._warn_on_grid_overhang``.
     - The **declaration is never edited** in the registry. ``dust_lgU`` is
       shared with ``draine2021_pah_ir``, whose grid need not match
@@ -2000,7 +2008,7 @@ def _narrow_free_priors_to_grid(
             if provenance.get(pname) not in _DECLARATION_SOURCED_FREE:
                 continue
             dist = resolved.get(pname)
-            if not isinstance(dist, Uniform):
+            if not isinstance(dist, (Uniform, IsotropicInclination)):
                 continue
             # An offset parameter (gas_logno, #2693) is bounded through its shift.
             s_lo, s_hi = support_shift(
@@ -2030,7 +2038,9 @@ def _narrow_free_priors_to_grid(
             default = dist.default
             if default is not None:
                 default = min(max(default, new_lo), new_hi)
-            resolved[pname] = Uniform(
+            # The resolved prior keeps the declaration's shape on the narrowed range:
+            # an isotropic inclination stays uniform in cos i (D16).
+            resolved[pname] = type(dist)(
                 new_lo,
                 new_hi,
                 dist.description,
@@ -5589,6 +5599,21 @@ def _translate_dust_emission(dust_emis_dict: dict, result: dict) -> None:
                 )
         result["dust_ir_cmb"] = cmb
 
+    # THEMIS dust-to-H mass ratio (owner, 2026-12-19): changes only log_dust_mass.
+    if "md_over_mh" in dust_emis_dict:
+        from tengri.components.dust.emission.templates.themis import MD_OVER_MH_CHOICES
+
+        md_val = dust_emis_dict["md_over_mh"]
+        if emission_type != "themis":
+            raise ValueError(
+                f"dust_emission md_over_mh only valid for THEMIS, got {emission_type!r}."
+            )
+        if md_val not in MD_OVER_MH_CHOICES:
+            raise ValueError(
+                f"dust_emission md_over_mh must be one of {MD_OVER_MH_CHOICES}, got {md_val!r}."
+            )
+        result["dust_ir_md_over_mh"] = md_val
+
     # Last, so the cmb refusal above keeps its specific message; diffuse_screen=True
     # without a type is refused after translation, with its own message.
     if dust_emis_dict.get("diffuse_screen") is not True:
@@ -6597,6 +6622,7 @@ _GROUP_STRUCTURAL_KEYS: dict[str, frozenset[str]] = {
             # (da Cunha et al. 2013, #2766). Applied inside the emission
             # component's predict() when cmb=True.
             "cmb",
+            "md_over_mh",
         }
     ),
     # "grid" is NOT here (#2220 follow-up): it is legal only for the neb
@@ -6823,6 +6849,7 @@ _STRUCTURAL_ROUNDTRIP: dict[str, tuple[_Structural, ...]] = {
         # model (#2766). Plain boolean; the parser refuses it for a type that
         # does not declare ``cmb_supported``, so a default comparison suffices.
         _Structural("cmb", "dust_ir_cmb", False),
+        _Structural("md_over_mh", "dust_ir_md_over_mh", "jones2017"),
         # eta_balance is a PARAMETER (dust_eta_balance), not a settings attribute,
         # so it has no attribute for this table to target; it is covered by the
         # test's hand_written allowlist instead. log_L_ir (dust_log_L_ir) is the
