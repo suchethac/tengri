@@ -318,3 +318,37 @@ def test_torus_without_opening_angle_message_names_the_self_contained_model():
     """The refusal lists the self-contained model that takes agn_oa_deg beside the tori."""
     with pytest.raises(ValueError, match="skirtor_stalevski"):
         _agn_spec("silva04", oa_deg=Fixed(30.0))
+
+
+def _flat_preset_sed(ssp, **agn):
+    """Rest SED of a flat spec naming the ``skirtor`` preset (no ``agn_torus_block``)."""
+    import warnings
+
+    from tengri.parameters.parameters import Parameters
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        spec = Parameters(
+            mean_sfh_type="const",
+            sfh_const_log_total_mass=Fixed(-10.0),
+            sfh_const_start_frac=Fixed(1.0),
+            met_logzsol=Fixed(0.0),
+            dust_tau_bc=Fixed(0.0),
+            dust_tau_diff=Fixed(0.0),
+            redshift=Fixed(0.0),
+            agn_model="skirtor",
+            agn_log_lbol=Fixed(12.0),
+            agn_ir_frac=Fixed(0.0),
+            **agn,
+        )
+        model = tengri.SEDModel(spec, ssp)
+        return _rest_sed(model, {})
+
+
+def test_preset_name_on_a_flat_spec_reads_agn_oa_deg(ssp_data_wne):
+    """``agn_model='skirtor'`` on a flat spec takes agn_oa_deg, and the angle moves the SED."""
+    default = _flat_preset_sed(ssp_data_wne)
+    explicit = _flat_preset_sed(ssp_data_wne, agn_oa_deg=Fixed(40.0))
+    np.testing.assert_allclose(default, explicit, rtol=1e-12, atol=0.0)
+    other = _flat_preset_sed(ssp_data_wne, agn_oa_deg=Fixed(70.0))
+    assert float(np.max(np.abs(other - default)) / np.max(np.abs(default))) > 1e-3

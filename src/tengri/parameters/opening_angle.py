@@ -99,14 +99,23 @@ def opening_owner(agn_model: str | None, torus: str | None) -> str | None:
     agn_model : str or None
         The AGN model of the build (``'composable'``, a self-contained model name, ...).
     torus : str or None
-        The selected torus block (``'none'`` for a self-contained model).
+        The selected torus block (``'none'`` for a self-contained model, and on a flat spec
+        that names a preset model).
 
     Returns
     -------
     str or None
         ``agn_model`` when it reads its own opening angle, otherwise ``torus``.
     """
-    return agn_model if agn_model in SELF_CONTAINED_OPENING_ANGLE else torus
+    if agn_model in SELF_CONTAINED_OPENING_ANGLE:
+        return agn_model
+    if torus in (None, "none") and isinstance(agn_model, str):
+        # A preset name (``agn_model='skirtor'``) fixes its torus block without setting
+        # ``agn_torus_block`` on a flat spec; read the block off the preset.
+        from tengri.components.agn.unified import _AGN_PRESETS
+
+        return _AGN_PRESETS.get(agn_model, {}).get("agn_torus_block") or torus
+    return torus
 
 
 def _spec_of(owner: str | None) -> OpeningAngle | None:

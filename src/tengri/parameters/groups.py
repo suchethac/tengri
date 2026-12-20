@@ -2745,6 +2745,19 @@ def _empty_scope_reason(group: str, structural_params: Parameters | None) -> str
             f"With no AGN in the model, the X-ray model {structural_params.xray_model!r} "
             "reads none of its parameters, because its only term is the AGN corona."
         )
+    if group == "agn.torus":
+        torus = getattr(structural_params, "agn_torus_block", None)
+        declared = _agn_subblock_declared_params("torus", torus) or frozenset()
+        if declared == {"agn_torus_frac"}:
+            # The scope was emptied by the #2189 narrowing: the only declared parameter is
+            # the torus fraction, which an active fracAGN overrides.
+            return (
+                f"The {torus!r} torus declares only agn_torus_frac, and the active fracAGN "
+                f"(agn_ir_frac > 0) overrides it with the value it derives from the "
+                f"dust-absorbed stellar luminosity, so the torus has nothing left to free. "
+                f"Free agn_ir_frac at the agn level instead, or fix agn_ir_frac to 0 to fit "
+                f"agn_torus_frac."
+            )
     return ""
 
 

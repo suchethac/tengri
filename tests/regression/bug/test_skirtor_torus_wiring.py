@@ -71,6 +71,7 @@ from tengri.components.agn.skirtor import (
 )
 from tengri.components.agn.skirtor_model import SKIRTORTorus, SKIRTORTorusConfig
 from tengri.config.exceptions import ParameterError
+from tengri.parameters.opening_angle import opening_prior
 from tengri.protocols.component import declared_prior
 
 pytestmark = pytest.mark.regression_bug
@@ -285,11 +286,14 @@ def test_skirtor_torus_all_declared_params_match_canonical():
             continue
         # agn_cos_inc is the internal cosine of the one public inclination agn_inc_deg:
         # its canonical declaration is the cosine of that declaration (cos_inc_prior).
-        canonical = (
-            cos_inc_prior(_AGN_PARAMS)
-            if name == "agn_cos_inc"
-            else declared_prior(_AGN_PARAMS, name)
-        )
+        # agn_oa_skirtor is SKIRTOR's internal name for the one public agn_oa_deg: its
+        # canonical declaration is agn_oa_deg narrowed to the SKIRTOR library range.
+        if name == "agn_cos_inc":
+            canonical = cos_inc_prior(_AGN_PARAMS)
+        elif name == "agn_oa_skirtor":
+            canonical = opening_prior("skirtor", declared_prior(_AGN_PARAMS, "agn_oa_deg"))
+        else:
+            canonical = declared_prior(_AGN_PARAMS, name)
         class_prior = decl.prior
         if class_prior.lo != canonical.lo:
             mismatches.append(f"{name}.lo: class={class_prior.lo} canonical={canonical.lo}")

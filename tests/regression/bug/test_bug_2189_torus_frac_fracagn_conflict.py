@@ -51,6 +51,16 @@ pytestmark = [pytest.mark.regression_bug, pytest.mark.contract]
 #: Torus types measured; F1's own probe covered these five.
 _TORUS_TYPES = ("fritz", "cat3d_wind", "nenkova", "nenkova_agnfitter", "simple", "skirtor")
 
+
+def _declares_only_torus_frac(torus_type: str) -> bool:
+    """True for a torus whose only declared parameter is the one fracAGN overrides."""
+    from tengri.parameters.groups import _agn_subblock_declared_params
+
+    return (_agn_subblock_declared_params("torus", torus_type) or frozenset()) == {
+        "agn_torus_frac"
+    }
+
+
 #: Measured (this branch) max relative photometry diff for agn_torus_frac
 #: 0.05 -> 0.95, fracAGN inactive, norm='independent' explicit. Every value
 #: is well above the _LIVE_FLOOR the regression test asserts, with margin.
@@ -164,7 +174,9 @@ def test_explicit_torus_frac_is_live_when_fracagn_inactive(ssp, obs, torus_type)
     )
 
 
-@pytest.mark.parametrize("torus_type", _TORUS_TYPES)
+@pytest.mark.parametrize(
+    "torus_type", [t for t in _TORUS_TYPES if not _declares_only_torus_frac(t)]
+)
 def test_wildcard_never_frees_torus_frac_when_fracagn_active(ssp, obs, torus_type):
     """Guard 2: agn.torus={'all_params': FREE} must NOT free agn_torus_frac
     when fracAGN is explicitly active -- it silently narrows (no error,
@@ -344,52 +356,49 @@ def test_wildcard_narrows_for_every_fracagn_placement(ssp, obs, location, key):
     )
 
 
-def test_the_narrowing_never_manufactures_an_empty_scope():
-    """R32, re-measured: no registered torus type is left with nothing.
+def test_an_emptied_torus_scope_is_refused_naming_fracagn():
+    """A torus whose only parameter is agn_torus_frac is emptied by the narrowing.
 
-    The review found ``torus='nenkova_agnfitter'`` emptied by this narrowing
-    -- its declared set was ``{'agn_torus_frac'}`` alone -- which would make
-    the post-#2207 refusal read *"covers no parameters"* to a user whose real
-    problem is fracAGN. That premise no longer holds: R34's partition gave
-    ``agn_theta_torus`` (the gray Type-1/2 mask's own opening angle, which this
-    block reads) its torus owner, so the scope narrows to ``{agn_theta_torus}``
-    rather than to nothing.
-
-    This is the guard rather than the message, because a message for a
-    configuration nothing can reach is dead code. If a torus type ever does
-    declare ``agn_torus_frac`` and nothing else, this fires and the question
-    of what to say comes back with it.
+    Every registered torus type whose declared set is ``{'agn_torus_frac'}`` alone (the
+    AGNfitter NK08 and SKIRTOR-mean tori, which read no public opening angle) is left with
+    nothing under an active fracAGN. The refusal must name fracAGN as the cause, not the
+    bare "covers no parameters".
     """
     from tengri.components.agn.blocks._protocol import AGN_BLOCKS
-    from tengri.parameters.groups import _agn_subblock_declared_params
+    from tengri.config.exceptions import ParameterError
+    from tengri.parameters.groups import parse_groups
 
-    emptied = []
-    for torus_type in sorted(AGN_BLOCKS["torus"]):
-        if torus_type == "none":
-            continue
-        declared = _agn_subblock_declared_params("torus", torus_type) or frozenset()
-        if declared and not (declared - {"agn_torus_frac"}):
-            emptied.append(torus_type)
-    assert not emptied, (
-        f"the #2189 narrowing empties the whole agn.torus wildcard scope for "
-        f"{emptied}: those builds need a message naming fracAGN as the cause, "
-        f"not a bare 'covers no parameters'"
-    )
+    emptied = [t for t in sorted(AGN_BLOCKS["torus"]) if _declares_only_torus_frac(t)]
+    assert emptied, "no torus declares agn_torus_frac alone: this guard measures nothing"
+    for torus_type in emptied:
+        with pytest.raises(ParameterError, match=r"(?s)covers no parameters.*active fracAGN"):
+            parse_groups(
+                sfh={"type": "const", "all_params": Fixed(DEFAULT)},
+                agn={
+                    "type": "composable",
+                    "all_params": Fixed(DEFAULT),
+                    "norm": "cigale_joint",
+                    "ir_frac": Fixed(0.5),
+                    "disc": {"type": "skirtor", "all_params": Fixed(DEFAULT)},
+                    "torus": {"type": torus_type, "all_params": FREE},
+                },
+                redshift=Fixed(0.1),
+            )
 
 
-def test_nenkova_agnfitter_keeps_a_nonempty_scope_under_active_fracagn(ssp, obs):
-    """The measured half of the guard above, end to end."""
-    model = _build_with_placement(
-        ssp,
-        obs,
-        location="<top>",
-        key="ir_frac",
-        torus_wildcard=FREE,
-        torus_type="nenkova_agnfitter",
-    )
-    free = {p for p in model.spec.free_params if p.startswith("agn_")}
-    assert "agn_torus_frac" not in free, sorted(free)
-    assert "agn_theta_torus" in free, sorted(free)
+def test_nenkova_agnfitter_wildcard_under_active_fracagn_names_the_cause(ssp, obs):
+    """The end-to-end half of the guard above: the build refuses and names fracAGN."""
+    from tengri.config.exceptions import ParameterError
+
+    with pytest.raises(ParameterError, match="active fracAGN"):
+        _build_with_placement(
+            ssp,
+            obs,
+            location="<top>",
+            key="ir_frac",
+            torus_wildcard=FREE,
+            torus_type="nenkova_agnfitter",
+        )
 
 
 # ──────────────────────────────────────────────────────────────────────────

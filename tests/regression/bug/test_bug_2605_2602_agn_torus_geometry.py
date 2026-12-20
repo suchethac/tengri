@@ -407,7 +407,7 @@ def test_explicit_agn_fritz_psy_is_refused(_model_inputs):
 
 
 def test_fritz_model_builds_on_the_one_inclination(_model_inputs):
-    model = _fritz_model(_model_inputs, agn_fritz_oa=Fixed(40.0))
+    model = _fritz_model(_model_inputs, agn_oa_deg=Fixed(50.0))  # Fritz theta_c = 40
     assert "agn_fritz_psy" not in model.spec.free_params
     state = model.predict_state({})
     assert np.all(np.isfinite(np.asarray(state.derived["sed_agn_torus"])))
@@ -422,9 +422,12 @@ def _grid_axis(name):
 
 
 def test_fritz_oa_outside_the_grid_is_refused_at_build(_model_inputs):
-    for bad in (70.0, 80.0, 100.0, 140.0, 10.0):
-        with pytest.raises(ValueError, match="Fritz2006 grid extent"):
-            _fritz_model(_model_inputs, agn_fritz_oa=Fixed(bad))
+    # agn_oa_deg = 90 - theta_c: the old out-of-grid theta_c (70, 80, 100, 140, 10).
+    for bad in (20.0, 10.0, -10.0, -50.0, 80.0):
+        with pytest.raises(
+            ValueError, match=r"outside the library range \[30, 70\] deg of torus 'fritz'"
+        ):
+            _fritz_model(_model_inputs, agn_oa_deg=Fixed(bad))
 
 
 def test_fritz_sed_oa_outside_the_grid_is_refused():
