@@ -2121,7 +2121,7 @@ class Prediction:
             return
         # Free-only: both calls self-merge Fixed values from the spec (#2296).
         p = self._model._get_internal_params(self._free_params)
-        state = self._model.predict_state(self._free_params)
+        state = self._model.predict_state(self._free_params, physical_sed=True)
         derived = state.derived
         # The stellar block integrates the SFH on
         # ``spec.n_grid`` (default 64) regardless of whether the model
@@ -2167,7 +2167,9 @@ class Prediction:
         self._ensure_sfh()
         state = self._cache["_state"]
         self._cache["sed_total"] = (
-            state.sed_intrinsic * 2.0**100 if state.sed_unit_log10 != 0.0 else state.sed_intrinsic
+            state.sed_intrinsic * 2.0**100
+            if getattr(state, "sed_unit_log10", 0.0) != 0.0
+            else state.sed_intrinsic
         )
 
     def _append_line_contributors(self):
@@ -2735,7 +2737,7 @@ class Prediction:
         # Same census as predict_spectrum / predict_spectral_indices.
         state = self._ensure_state()
         sed = state.sed_intrinsic
-        if state.sed_unit_log10 != 0.0:
+        if getattr(state, "sed_unit_log10", 0.0) != 0.0:
             sed = sed * 2.0**100
         if wave is None:
             return sed

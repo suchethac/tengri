@@ -965,7 +965,7 @@ def _log10_line_per_qh(kernel, p, wavelengths):
 
 def _probe_line_per_qh(model, p, wavelengths):
     """Traced body of :func:`_log10_line_per_qh`: ``(log10 Q_H, line fluxes)``."""
-    state = model.predict_state(p, fixed_values={})
+    state = model.predict_state(p, fixed_values={}, physical_sed=True)
     flux = model.predict_line_fluxes(
         p,
         target_wavelengths=wavelengths,
@@ -1912,7 +1912,7 @@ def precompute_nebular_grid(
             # (line luminosities with ``redden=False``, the nebular photometry
             # channels) depends on them.
             p.update({k: jnp.zeros(()) for k in _DUST_TAU_NAMES if k in p})
-        state = model.predict_state(p, fixed_values={})
+        state = model.predict_state(p, fixed_values={}, physical_sed=True)
         # Q_H is ~1e53 photons/s, so the LINEAR ``nion`` is ``inf`` in float32 and
         # ``inv_qh`` is then exactly 0. The reciprocal is only ever used as a
         # divisor, so take it as a log offset instead and it never materializes
@@ -2125,7 +2125,7 @@ def precompute_nebular_grid(
         convention=convention,
     )
 
-    ref_share = model.predict_state(ref_params, fixed_values={}).derived.get(
+    ref_share = model.predict_state(ref_params, fixed_values={}, physical_sed=True).derived.get(
         "cue_clamped_qh_share"
     )
     return NebularGridTable(

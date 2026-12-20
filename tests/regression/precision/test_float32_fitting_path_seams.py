@@ -1386,8 +1386,7 @@ def test_the_boosted_unweighted_observable_gradient_is_nonzero_in_float32(unweig
     )
 
 
-@pytest.mark.parametrize("unweighted", _UNWEIGHTED_SEAMS, indirect=True)
-@pytest.mark.xfail(
+_BARE_UNWEIGHTED_STILL_ZERO = pytest.mark.xfail(
     strict=True,
     reason=(
         "The bare (unboosted) unweighted observable gradient is identically zero in "
@@ -1399,6 +1398,16 @@ def test_the_boosted_unweighted_observable_gradient_is_nonzero_in_float32(unweig
         "fix. XPASS therefore means the underflow was genuinely repaired — re-take "
         "bench/reports/2026-09-05_float32_spectroscopy_lines.md."
     ),
+)
+
+
+@pytest.mark.parametrize(
+    "unweighted",
+    [
+        pytest.param(seam, marks=[] if seam == "spec/exact" else [_BARE_UNWEIGHTED_STILL_ZERO])
+        for seam in _UNWEIGHTED_SEAMS
+    ],
+    indirect=True,
 )
 def test_the_bare_unweighted_observable_gradient_is_nonzero_in_float32(unweighted):
     """The defect itself, pinned so that fixing it is visible.
@@ -1427,8 +1436,11 @@ def test_the_bare_unweighted_observable_gradient_is_nonzero_in_float32(unweighte
         f"#2100 underflow being fixed, it is a different defect. "
         f"approx={out['f32']['approx_state']} ({_where()})"
     )
-    assert np.any(g32 != 0.0), (
-        f"unweighted float32 gradient is IDENTICALLY ZERO on {seam} ({g32}) — this is "
+    # EVERY component, not any one: #1388 stage 2 repaired the dust-optical-depth component on the
+    # stellar+dust seam (it matches float64), but d flux / d log_total_mass stays exactly 0.0:
+    # its per-pixel terms, ~1e-40, are below float32's normal range under any SED unit.
+    assert np.all(g32 != 0.0), (
+        f"unweighted float32 gradient has a ZERO component on {seam} ({g32}) — this is "
         f"the #2100 defect, and a finite-only guard cannot see it. "
         f"approx={out['f32']['approx_state']} ({_where()})"
     )

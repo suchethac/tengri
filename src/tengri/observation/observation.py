@@ -693,7 +693,7 @@ def project_spectrum_kernel_split(
            Redshift z ~ 3: Survey Description and Full Data Set."
            ApJ, 592, 728. arXiv:astro-ph/0305378.
     """
-    if state.sed_unit_log10 != 0.0:
+    if getattr(state, "sed_unit_log10", 0.0) != 0.0:
         # #1388: ``sed_rest`` is hat = L_nu / U, so the 1/(4 pi d_L^2) flux scale needs U more,
         # which is d_L / 2**50 (a power of two, exact) in the shared kernels below.
         dl_cm = dl_cm / 2.0**50
@@ -2555,7 +2555,9 @@ class Observation:
         z = jnp.asarray(require_redshift(params, "observation.observation.predict_via_precomp"))
         dl_cm = jnp.asarray(luminosity_distance(z)).reshape(())
         log10_cos = log10_flux_scale(z, dl_cm)
-        phot_fnu = apply_log10_scale(total_lnu, add_sed_unit(log10_cos, state.sed_unit_log10))
+        phot_fnu = apply_log10_scale(
+            total_lnu, add_sed_unit(log10_cos, getattr(state, "sed_unit_log10", 0.0))
+        )
 
         # phot_rest_fnu: the SED reprojected at z=0, d_L=10 pc, the galaxy as it is.
         from tengri.utils.physics_constants import TEN_PC_CM
@@ -2564,7 +2566,7 @@ class Observation:
         # log10 offset (#3361), never as a standalone linear factor.
         phot_rest_fnu = apply_log10_scale(
             _restband_lnu(state),
-            add_sed_unit(log10_flux_scale(0.0, TEN_PC_CM), state.sed_unit_log10),
+            add_sed_unit(log10_flux_scale(0.0, TEN_PC_CM), getattr(state, "sed_unit_log10", 0.0)),
         )
 
         # IGM / DLA attenuation. The IGM component publishes its full
@@ -2675,13 +2677,13 @@ class Observation:
                 other_lnu = total_lnu - stellar_attenuated
                 phot_fnu = apply_log10_scale(
                     other_lnu * igm_factor + correction + stellar_attenuated_igm,
-                    add_sed_unit(log10_cos, state.sed_unit_log10),
+                    add_sed_unit(log10_cos, getattr(state, "sed_unit_log10", 0.0)),
                 )
             else:
                 phot_fnu = phot_fnu * igm_factor
                 if rest_t is not None and reach is not None:
                     phot_fnu = phot_fnu + apply_log10_scale(
-                        correction, add_sed_unit(log10_cos, state.sed_unit_log10)
+                        correction, add_sed_unit(log10_cos, getattr(state, "sed_unit_log10", 0.0))
                     )
 
         out = {"phot_fnu": phot_fnu, "phot_rest_fnu": phot_rest_fnu}
@@ -2869,7 +2871,7 @@ class Observation:
         # Log10 offset for the same reason as phot_rest_fnu (#3361).
         spec_rest_fnu = apply_log10_scale(
             _at_pixels(total_spec_lnu),
-            add_sed_unit(log10_flux_scale(0.0, TEN_PC_CM), state.sed_unit_log10),
+            add_sed_unit(log10_flux_scale(0.0, TEN_PC_CM), getattr(state, "sed_unit_log10", 0.0)),
         )
 
         # IGM / DLA attenuation of the observed-frame flux, as the mean over each cell.
@@ -2904,7 +2906,9 @@ class Observation:
                 or contrib_phi is not None
             ):
                 pixel_lnu = pixel_lnu + _at_pixels(nebular_dust, resolution=resolution)
-        spec_fnu = lnu_to_fnu(pixel_lnu, dl_cm, z)
+        # #1388: the cell SEDs are hat = L_nu / U; d_L / 2**50 (exact) carries the extra U.
+        dl_cm_eff = dl_cm / 2.0**50 if getattr(state, "sed_unit_log10", 0.0) != 0.0 else dl_cm
+        spec_fnu = lnu_to_fnu(pixel_lnu, dl_cm_eff, z)
 
         # Flux calibration, the same Chebyshev polynomial the exact path applies
         # inside ``project_spectrum`` (#1046).

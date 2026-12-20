@@ -1249,7 +1249,7 @@ def state_to_sed_quantities(state: Any):
     )
 
     sed = state.sed_intrinsic
-    if state.sed_unit_log10 != 0.0:
+    if getattr(state, "sed_unit_log10", 0.0) != 0.0:
         sed = sed * 2.0**100
     wave = state.wave
 
@@ -1305,7 +1305,7 @@ def state_to_sed_quantities(state: Any):
     nan_scalar = jnp.asarray(jnp.nan)
     if "lnu_age" in derived:
         sed_stellar_intrinsic = jnp.sum(jnp.asarray(derived["lnu_age"]), axis=0)
-        if state.sed_unit_log10 != 0.0:
+        if getattr(state, "sed_unit_log10", 0.0) != 0.0:
             sed_stellar_intrinsic = sed_stellar_intrinsic * 2.0**100
         fuv_intrinsic = compute_fuv_flux(sed_stellar_intrinsic, wave)
         nuv_intrinsic = compute_nuv_flux(sed_stellar_intrinsic, wave)
@@ -1577,7 +1577,7 @@ def state_to_sed_components(state: Any) -> dict:
         "sed_radio": jnp.asarray(derived.get("sed_radio", zeros)),
         "sed_xray": jnp.asarray(derived.get("sed_xray", zeros)),
     }
-    if state.sed_unit_log10 != 0.0:
+    if getattr(state, "sed_unit_log10", 0.0) != 0.0:
         result = {
             key: value if key == "wavelength" else value * 2.0**100
             for key, value in result.items()

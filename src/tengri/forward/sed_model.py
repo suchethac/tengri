@@ -3029,9 +3029,9 @@ def feature_lut_serves_line_channel(model) -> bool:
 def _physical_rest_sed(state, sed):
     """``sed`` in erg/s/Hz: undo the float32 hat unit U = 2**100 at a public surface (#1388).
 
-    A no-op (the same array) when ``state.sed_unit_log10`` is 0.0, so float64 is untouched.
+    A no-op (the same array) when the state carries no unit or 0.0, so float64 is untouched.
     """
-    return sed * 2.0**100 if state.sed_unit_log10 != 0.0 else sed
+    return sed * 2.0**100 if getattr(state, "sed_unit_log10", 0.0) != 0.0 else sed
 
 
 class SEDModel(_ModelRuntime):
@@ -11492,6 +11492,7 @@ class SEDModel(_ModelRuntime):
         ztable_data=None,
         *,
         observables_only=False,
+        physical_sed=False,
     ):
         """Forward pass via the SEDComponent orchestrator.
 
@@ -11547,6 +11548,10 @@ class SEDModel(_ModelRuntime):
             components as JIT runtime inputs instead of closure capture.
             Defaults to ``None``, which causes components to use their
             internal z-table.
+        physical_sed : bool, keyword-only, optional
+            Keep every SED array in physical erg/s/Hz even in float32 (#1388): the build-time
+            probes that tabulate arrays for later reuse (the nebular fast grid) need this.
+            Default False: the float32 hat unit applies when the whole chain supports it.
         observables_only : bool, keyword-only, optional
             Declare that the caller reads only the *projected observables*
             (photometry and spectra off the LUT) and never the SED arrays or
@@ -11629,7 +11634,7 @@ class SEDModel(_ModelRuntime):
         # It stays 0.0 while any component of the chain still creates a physical L_nu (AGN, radio,
         # X-ray, shock: stage 3 of #1388 flips each one's ``supports_sed_unit``), so those
         # models keep the exact pre-#1388 arithmetic.
-        _hat = all(getattr(c, "supports_sed_unit", False) for c in chain)
+        _hat = not physical_sed and all(getattr(c, "supports_sed_unit", False) for c in chain)
         state0 = ForwardState(
             wave=wave,
             sed_observed=jnp.ones_like(wave),
