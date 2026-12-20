@@ -46,7 +46,10 @@ ESS_BAR = 400
 IMPORTANCE_ESS_BAR = 400
 MAX_DIVERGENCE_FRACTION = 0.01
 EDGE_WIDTH = 0.05
-CHILD_ENV_KEYS = ("PATH", "HOME", "USER", "LANG", "TMPDIR", "TENGRI_DATA_DIR")
+CHILD_ENV_KEYS = (
+    "PATH", "HOME", "USER", "LANG", "TMPDIR", "TENGRI_DATA_DIR",
+    "JAX_PLATFORMS", "XLA_FLAGS", "CUDA_VISIBLE_DEVICES",
+)  # fmt: skip
 
 
 def case_named(name: str) -> UseCase:
@@ -547,9 +550,8 @@ def _record(
     }
 
 
-def _attempt(case: UseCase, truth_shift: float, seeds: tuple[int, ...]) -> dict:
-    """One child process with an empty JAX cache; return its record."""
-    cache = tempfile.mkdtemp(prefix="tengri-usecase-jax-")
+def _child_env(cache: str) -> dict[str, str]:
+    """The environment for one use-case child process, with an empty JAX cache."""
     env = {k: os.environ[k] for k in CHILD_ENV_KEYS if k in os.environ}
     env |= {
         "PYTHONPATH": str(REPO / "src"),
@@ -557,6 +559,13 @@ def _attempt(case: UseCase, truth_shift: float, seeds: tuple[int, ...]) -> dict:
         "TENGRI_DISABLE_PRECOMP_CACHE": "1",
         "JAX_ENABLE_X64": "1",
     }
+    return env
+
+
+def _attempt(case: UseCase, truth_shift: float, seeds: tuple[int, ...]) -> dict:
+    """One child process with an empty JAX cache; return its record."""
+    cache = tempfile.mkdtemp(prefix="tengri-usecase-jax-")
+    env = _child_env(cache)
     cmd = [
         sys.executable, "-m", "tests.integration.use_cases.run", "--child", case.name,
         "--seeds", ",".join(map(str, seeds)), "--truth-shift", repr(truth_shift),

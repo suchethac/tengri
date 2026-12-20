@@ -238,7 +238,7 @@ def resolve_bc_diff_law_params(
                 target[law_kw] = overrides[law_kw]
             elif requested:
                 target[law_kw] = shared
-    # Process law-specific parameters (dust_c1-c4, dust_bump_x0/gamma, dust_tea_scatter)
+    # Process law-specific parameters (dust_c1-c4, dust_bump_x0/gamma, dust_tea_slope/bump)
     # that live_shape_params may include but _TWO_COMPONENT_LAW_PARAMS does not (#2542).
     # These parameters do NOT support per-screen spelling (only shared); a tabled
     # parameter's own per-screen spelling (dust_slope_bc, ...) is excluded here --
@@ -328,7 +328,7 @@ def merge_neb_screen_live_overrides(
         live_key = f"{flat_name}_neb"
         if live_key in params and live_key in live_shape_params:
             result[law_kw] = params[live_key]
-    # Process law-specific parameters (dust_c1-c4, dust_bump_x0/gamma, dust_tea_scatter) (#2542).
+    # Process law-specific parameters (dust_c1-c4, dust_bump_x0/gamma, dust_tea_slope/bump) (#2542).
     # These parameters do NOT support per-screen spelling (only shared); a tabled
     # parameter's own per-screen spelling (dust_slope_neb, ...) is excluded here --
     # the loop above already resolved it onto the correct bare-stem law kwarg.

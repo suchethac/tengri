@@ -16,8 +16,8 @@ full Astrodust grid, 0.1-30 000 um -- the same wavelength range tengri
 integrates the emitted SED over for ``L_IR``) divided by the dust mass per
 H atom, and ``U = 10**dust_lgU`` the model's radiation-field parameter
 (Hensley & Draine 2023's sole continuous axis, ``log10(U)`` in local-ISRF
-units). THEMIS (Jones et al. 2017) ships no mass scale in
-``data/themis_templates.h5`` and raises when asked.
+units). THEMIS (Jones et al. 2017) takes its scale from the power per H
+recorded in ``data/themis_templates.h5`` and the ``md_over_mh`` ratio.
 """
 
 from __future__ import annotations
