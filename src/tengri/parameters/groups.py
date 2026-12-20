@@ -315,10 +315,20 @@ def _eline_group_free_prior(param_name: str) -> Distribution | None:
 
 
 def _torus_has_opening_angle(structural_params) -> bool:
-    """Whether the build's selected torus takes ``agn_oa_deg`` (its table entry exists)."""
-    from tengri.parameters.opening_angle import OPENING_ANGLE
+    """Whether the build's torus, or its self-contained AGN model, takes ``agn_oa_deg``."""
+    from tengri.parameters.opening_angle import opening_default
 
-    return getattr(structural_params, "agn_torus_block", "none") in OPENING_ANGLE
+    return opening_default(_opening_owner_of(structural_params)) is not None
+
+
+def _opening_owner_of(structural_params) -> str | None:
+    """The torus block, or the self-contained AGN model, whose opening angle the build reads."""
+    from tengri.parameters.opening_angle import opening_owner
+
+    return opening_owner(
+        getattr(structural_params, "agn_model", None),
+        getattr(structural_params, "agn_torus_block", "none"),
+    )
 
 
 def _default_fixed_value(param_name: str, registry_default: Distribution) -> float:
@@ -1611,7 +1621,7 @@ def parse_groups(**kwargs) -> Parameters:
             if tag.startswith("user_"):
                 from tengri.parameters.opening_angle import no_opening_angle_message
 
-                raise ValueError(no_opening_angle_message(structural_params.agn_torus_block))
+                raise ValueError(no_opening_angle_message(_opening_owner_of(structural_params)))
         elif group_dict or group == "_toplevel" or is_agn:
             resolved_kwargs[param_name] = final_dist
             provenance[param_name] = tag

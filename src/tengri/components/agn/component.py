@@ -123,6 +123,7 @@ from tengri.components.agn.unified import (
 )
 from tengri.components.template_threading import TemplateThreading
 from tengri.components.xray.xray import COS_INC_REF_30DEG as _XRAY_COS_INC_REF_30DEG
+from tengri.parameters.opening_angle import internal_opening, opening_owner
 from tengri.parameters.resolve import require_redshift
 from tengri.protocols.component import (
     DerivedKey,
@@ -862,7 +863,9 @@ class AGNSEDComponent(TemplateThreading):
         master_wave = getattr(self._state, "torus_master_wave", None)
         if self.config.model == "composable" and below_index is not None and wave is master_wave:
             agn_kwargs["torus_below_index"] = below_index
-        return agn_kwargs
+        # A self-contained model reads its opening angle by its internal name; the composable
+        # runner converts its torus's angle itself.
+        return internal_opening(agn_kwargs, opening_owner(self.config.model, "none"))
 
     def energy_ledger(self, state, params, template_data=None) -> dict:
         """The composable runner's energy ledger, evaluated on request.

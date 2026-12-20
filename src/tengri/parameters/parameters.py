@@ -943,6 +943,10 @@ class Parameters:
             )
         self._distributions: dict[str, Distribution] = {}
         self._user_provided: frozenset[str] = frozenset()
+        from tengri.parameters.opening_angle import opening_owner
+
+        # The torus block, or the self-contained AGN model that reads its own opening angle.
+        self._opening_owner = opening_owner(self.agn_model, self.agn_torus_block)
         user_names = set()
         for name in sorted(self._valid_param_names):
             if name in resolved_kwargs:
@@ -950,13 +954,13 @@ class Parameters:
                 user_names.add(name)
             else:
                 self._distributions[name] = _torus_default(
-                    name, self._defaults[name], self.agn_torus_block
+                    name, self._defaults[name], self._opening_owner
                 )
         self._user_provided = frozenset(user_names)
         if "agn_oa_deg" in user_names:
             from tengri.parameters.opening_angle import check_opening_prior
 
-            check_opening_prior(self.agn_torus_block, self._distributions["agn_oa_deg"])
+            check_opening_prior(self._opening_owner, self._distributions["agn_oa_deg"])
         # Timescale bounds are checked once, here, on the declared bounds (#2162).
         check_timescales(self._distributions)
 

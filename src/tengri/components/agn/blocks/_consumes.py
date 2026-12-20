@@ -46,7 +46,11 @@ rationale -- also stale (measured, this checkout).
 from __future__ import annotations
 
 from tengri.components.agn._params import PARAMS
-from tengri.parameters.opening_angle import OPENING_ANGLE, PUBLIC_OPENING_ANGLE
+from tengri.parameters.opening_angle import (
+    OPENING_ANGLE,
+    PUBLIC_OPENING_ANGLE,
+    SELF_CONTAINED_OPENING_ANGLE,
+)
 
 #: All declared AGN parameter names (the full superset).
 ALL_AGN_PARAMS: frozenset[str] = frozenset(pd.name for pd in PARAMS)
@@ -610,6 +614,9 @@ def monolithic_agn_declared_params(model: str) -> frozenset[str]:
         signature_names = {
             name for name in inspect.signature(fn).parameters if name.startswith("agn_")
         } & ALL_AGN_PARAMS
+        # A model that reads its own opening angle declares it by its public name.
+        if model in SELF_CONTAINED_OPENING_ANGLE:
+            signature_names.add(PUBLIC_OPENING_ANGLE)
         return frozenset(AGN_SHARED_PARAMS | signature_names)
 
     preset = _AGN_PRESETS.get(model)

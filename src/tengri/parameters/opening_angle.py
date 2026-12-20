@@ -74,6 +74,10 @@ OPENING_ANGLE: dict[str, OpeningAngle] = {
     "two_temperature": _GRAY_OA,
 }
 
+#: Self-contained AGN models (``agn={'type': ...}`` with no torus block) that read an opening
+#: angle of their own, keyed by model name. ``skirtor_stalevski`` reads the SKIRTOR library.
+SELF_CONTAINED_OPENING_ANGLE: dict[str, OpeningAngle] = {"skirtor_stalevski": _SKIRTOR_OA}
+
 #: Retired public spellings -> the conversion the error names. Retired in every group.
 RETIRED_OPENING_ANGLE: dict[str, str] = {
     "agn_oa_skirtor": "agn_oa_deg = agn_oa_skirtor (the same degrees; SKIRTOR family)",
@@ -85,6 +89,29 @@ RETIRED_OPENING_ANGLE: dict[str, str] = {
     "agn_theta_torus": "agn_oa_deg = agn_theta_torus (the same degrees; gray Type-1/2 tori)",
     "theta_torus": "agn_oa_deg = theta_torus (the same degrees; gray Type-1/2 tori)",
 }
+
+
+def opening_owner(agn_model: str | None, torus: str | None) -> str | None:
+    """The key whose opening angle a build reads: a self-contained model, else its torus.
+
+    Parameters
+    ----------
+    agn_model : str or None
+        The AGN model of the build (``'composable'``, a self-contained model name, ...).
+    torus : str or None
+        The selected torus block (``'none'`` for a self-contained model).
+
+    Returns
+    -------
+    str or None
+        ``agn_model`` when it reads its own opening angle, otherwise ``torus``.
+    """
+    return agn_model if agn_model in SELF_CONTAINED_OPENING_ANGLE else torus
+
+
+def _spec_of(owner: str | None) -> OpeningAngle | None:
+    """The opening-angle entry of a torus block or a self-contained model, or None."""
+    return OPENING_ANGLE.get(owner) or SELF_CONTAINED_OPENING_ANGLE.get(owner)
 
 
 def opening_default(torus: str | None) -> float | None:
@@ -100,7 +127,7 @@ def opening_default(torus: str | None) -> float | None:
     float or None
         The per-block default; None for a torus without an opening axis.
     """
-    spec = OPENING_ANGLE.get(torus)
+    spec = _spec_of(torus)
     return None if spec is None else spec.default
 
 
@@ -123,7 +150,7 @@ def internal_opening(params: dict, torus: str | None) -> dict:
         ``params`` plus the torus's internal opening name; unchanged for a torus with
         no opening axis.
     """
-    spec = OPENING_ANGLE.get(torus)
+    spec = _spec_of(torus)
     if spec is None:
         # The build pins agn_oa_deg for a torus without an axis (opening_prior), and an
         # explicit value for one is refused at build (Parameters), so nothing to convert.
@@ -146,12 +173,24 @@ def tori_with_opening_angle() -> tuple[str, ...]:
     return tuple(sorted(OPENING_ANGLE))
 
 
+def models_with_opening_angle() -> tuple[str, ...]:
+    """The self-contained AGN models that take ``agn_oa_deg``, sorted by name.
+
+    Returns
+    -------
+    tuple of str
+        The keys of :data:`SELF_CONTAINED_OPENING_ANGLE`.
+    """
+    return tuple(sorted(SELF_CONTAINED_OPENING_ANGLE))
+
+
 def no_opening_angle_message(torus) -> str:
     """The error text for ``agn_oa_deg`` given to a torus without an opening angle."""
     return (
         f"'agn_oa_deg' (the torus opening angle) is not defined for torus {torus!r}: that "
         f"torus has no opening angle. Tori that take one: "
-        f"{', '.join(tori_with_opening_angle())}. Remove 'oa_deg' from this torus."
+        f"{', '.join(tori_with_opening_angle())}; self-contained models: "
+        f"{', '.join(models_with_opening_angle())}. Remove 'oa_deg' from this torus."
     )
 
 
@@ -176,7 +215,7 @@ def opening_prior(torus, registry_default):
     """
     from tengri.parameters.priors import Fixed, Uniform
 
-    spec = OPENING_ANGLE.get(torus)
+    spec = _spec_of(torus)
     if spec is None:
         # Inert for this torus: pinned, so no free fit or wildcard sees it.
         return Fixed(float(registry_default.default))
@@ -205,7 +244,7 @@ def check_opening_prior(torus, dist) -> None:
         If the torus has no opening angle, or a value or the support of a prior lies outside
         the torus's library range.
     """
-    spec = OPENING_ANGLE.get(torus)
+    spec = _spec_of(torus)
     if spec is None:
         raise ValueError(no_opening_angle_message(torus))
     if dist.is_fixed:

@@ -268,3 +268,53 @@ def test_flat_parameters_refuses_opening_angle_on_a_torus_without_one():
             agn_attenuation_block="none",
             agn_oa_deg=Fixed(30.0),
         )
+
+
+def _stalevski(ssp, **agn_keys):
+    """The self-contained raw-SKIRTOR AGN model, with no torus block of its own."""
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        return tengri.SEDModel.build(
+            ssp,
+            sfh=_SFH,
+            dust_attenuation=_DUST,
+            agn={
+                "type": "skirtor_stalevski",
+                "log_lbol": 12.0,
+                "all_params": Fixed(tengri.DEFAULT),
+                **agn_keys,
+            },
+            redshift=Fixed(0.0),
+        )
+
+
+@pytest.mark.parametrize("oa", [20.0, 60.0])
+def test_self_contained_skirtor_reads_agn_oa_deg(ssp_data_wne, oa):
+    """``skirtor_stalevski`` evaluated at agn_oa_deg equals its kernel at agn_oa_skirtor."""
+    from tengri.components.agn.unified import skirtor_stalevski_agn
+
+    model = _stalevski(ssp_data_wne, agn_oa_deg=Uniform(10.0, 80.0, default=40.0))
+    state = model.predict_state({"agn_oa_deg": oa})
+    wave = jnp.asarray(state.wave)
+    kernel = skirtor_stalevski_agn(
+        wave, agn_log_lbol=12.0, agn_oa_skirtor=oa, agn_cos_inc=float(np.cos(np.radians(30.0)))
+    )
+    np.testing.assert_allclose(
+        np.asarray(state.derived["sed_agn"]), np.asarray(kernel), rtol=1e-10, atol=0.0
+    )
+
+
+def test_self_contained_skirtor_takes_the_skirtor_default_and_range(ssp_data_wne):
+    """``skirtor_stalevski`` pins agn_oa_deg at SKIRTOR's 40 deg and refuses a prior off 10-80."""
+    model = _stalevski(ssp_data_wne)
+    assert float(model.spec.get_distribution("agn_oa_deg").value) == 40.0
+    with pytest.raises(ValueError, match="library range"):
+        _stalevski(ssp_data_wne, agn_oa_deg=Uniform(0.0, 50.0))
+
+
+def test_torus_without_opening_angle_message_names_the_self_contained_model():
+    """The refusal lists the self-contained model that takes agn_oa_deg beside the tori."""
+    with pytest.raises(ValueError, match="skirtor_stalevski"):
+        _agn_spec("silva04", oa_deg=Fixed(30.0))
