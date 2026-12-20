@@ -19,9 +19,24 @@ from typing import NamedTuple
 PUBLIC_OPENING_ANGLE = "agn_oa_deg"
 
 #: The generic gray Type-1/2 mask default [deg] for tori that read no opening axis of
-#: their own. Used as the internal mask angle of the SKIRTOR-AGNfitter and NK08 tori too
-#: (``agn_theta_torus``), which keep it hidden: no public spelling sets it.
+#: their own (``agn_theta_torus``).
 HIDDEN_MASK_THETA_DEFAULT = 30.0
+
+#: Torus blocks that read an AGNfitter-rX torus library. The library is already evaluated
+#: along the sightline, so these tori take no gray Type-1/2 visibility mask; as in
+#: AGNfitter-rX, which applies none, the disc is obscured only by its own reddening,
+#: ``agn_ebv_disc`` (the EBVbbb analog), which a build leaves free unless the caller sets
+#: it (owner ruling on #4129, 2026-12-21).
+LIBRARY_GEOMETRY_TORI: frozenset[str] = frozenset(
+    {
+        "skirtor_agnfitter",
+        "skirtor_agnfitter_1p",
+        "skirtor_agnfitter_2p",
+        "nenkova_agnfitter",
+        "nenkova_agnfitter_2p",
+        "nenkova_agnfitter_3p",
+    }
+)
 
 
 def _identity(oa):
