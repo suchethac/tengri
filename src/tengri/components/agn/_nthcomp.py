@@ -397,9 +397,9 @@ def _nthcomp_interp(
        of AGN and its implications for the UV/X relation and optical variability,"
        MNRAS, 480, 1247 (2018). arXiv:1804.00171.
        https://doi.org/10.1093/mnras/sty1890
-    .. [2] A. A. Zdziarski, G. M. Johnson, and M. Magdziarz, "Inverse Compton
-       dominance in the torus emission," MNRAS, 283, 193 (1996).
-       https://doi.org/10.1093/mnras/283.1.193
+    .. [2] A. A. Zdziarski, G. M. Johnson, and M. Magdziarz, "Broad-band γ-ray and X-ray spectra of
+       NGC 4151 and their implications for physical processes and geometry," MNRAS, 283, 193
+       (1996). https://doi.org/10.1093/mnras/283.1.193
     """
     return _nthcomp_lnu_interp_impl(nu, gamma, kTe_keV, kTbb_keV, table) / unit
 

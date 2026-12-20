@@ -353,6 +353,52 @@ def test_data_values_do_not_move_the_engine_key_but_do_move_the_fingerprint():
     )
 
 
+def test_line_flux_override_values_move_the_fingerprint():
+    """Same photometry + same line-flux schema: identical values fingerprint alike,
+    different flux values fingerprint apart (#4138)."""
+    ssp = _small_ssp()
+    line_fluxes = LineFluxData(
+        names=("Halpha", "Hbeta"),
+        fluxes=jnp.array([1e-16, 2e-16]),
+        errors=jnp.array([1e-17, 2e-17]),
+        wavelengths=jnp.array([6564.61, 4862.68]),
+    )
+    obs = Observation(
+        photometry=Photometry.from_names(["sdss_g", "sdss_r", "sdss_i"]),
+        line_fluxes=line_fluxes,
+    )
+    model = SEDModel(_base_spec(), ssp, observation=obs)
+    data = jnp.ones(3)
+    noise = jnp.ones(3) * 0.1
+    shared = LineFluxData(
+        names=("Halpha", "Hbeta"),
+        fluxes=jnp.array([1e-16, 2e-16]),
+        errors=jnp.array([1e-17, 2e-17]),
+        wavelengths=jnp.array([6564.61, 4862.68]),
+    )
+    fa = Fitter(model, data, noise, data_type="photometry", line_flux_data=shared)
+    equal_copy = LineFluxData(
+        names=("Halpha", "Hbeta"),
+        fluxes=jnp.array([1e-16, 2e-16]),
+        errors=jnp.array([1e-17, 2e-17]),
+        wavelengths=jnp.array([6564.61, 4862.68]),
+    )
+    fb = Fitter(model, data, noise, data_type="photometry", line_flux_data=equal_copy)
+    different = LineFluxData(
+        names=("Halpha", "Hbeta"),
+        fluxes=jnp.array([9e-16, 2e-16]),
+        errors=jnp.array([1e-17, 2e-17]),
+        wavelengths=jnp.array([6564.61, 4862.68]),
+    )
+    fc = Fitter(model, data, noise, data_type="photometry", line_flux_data=different)
+    assert _data_fingerprint(fa) == _data_fingerprint(fb), (
+        "identical line-flux values must fingerprint alike"
+    )
+    assert _data_fingerprint(fa) != _data_fingerprint(fc), (
+        "different line-flux flux values must move the fingerprint (#4138)"
+    )
+
+
 def test_data_length_does_move_the_engine_key():
     """Two Fitters differing in data LENGTH get different engine keys (shape row)."""
     ssp = _small_ssp()
