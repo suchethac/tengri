@@ -249,6 +249,21 @@ class TestLines:
         assert np.array_equal(flux[0.0][:8], flux[3.0][:8])
         assert flux[3.0][8] < 0.5 * flux[0.0][8], "the nebular line must feel the dust"
 
+    def test_s3_in_the_silicate_feature_follows_a_screen_of_the_published_curve(self, h2):
+        # Independent of silicate.py: k(lambda)/k(9.7 um) of the Gordon et al. (2023) Milky
+        # Way curve (dust_extinction 1.7, G23(Rv=3.1)) at H2 S(3), 9.6649 um, is 0.9928314
+        # (computed 2026-12-20). A screen of tau(9.7) = 2 transmits exp(-2 k) of S(3).
+        k_s3 = 0.9928314
+        flux = {
+            tau: np.asarray(
+                h2.predict_line_fluxes(
+                    {**_PARAMS, "mol_h2_tau_si": tau}, target_wavelengths=H2_WAVES
+                )
+            )[3]
+            for tau in (0.0, 2.0)
+        }
+        np.testing.assert_allclose(flux[2.0] / flux[0.0], np.exp(-2.0 * k_s3), rtol=1e-6)
+
     def test_silicate_depth_changes_the_lines_by_the_transmission(self, h2):
         flux = {
             tau: np.asarray(
@@ -317,7 +332,11 @@ class TestLines:
 
 
 class TestLineWidth:
-    """The width and offset are the observation's kinematic groups, as for nebular lines."""
+    """``predict`` renders each line with the ``eline_`` width it is given.
+
+    The keys are passed to a bare component here; that a built model's observation
+    supplies them through ``slice_params`` is not exercised.
+    """
 
     @staticmethod
     def _peak(p):

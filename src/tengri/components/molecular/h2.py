@@ -207,12 +207,13 @@ def h2_log_lums(
 
     .. math::
 
-        L_{J\\to J-2} = M_{\\mathrm{H}_2} \\,
+        L_{J\\to J-2} = \\frac{M_{\\mathrm{H}_2}}{m_{\\mathrm{H}_2}} \\,
         \\frac{A_{J\\to J-2} h c}{\\lambda} \\,
-        \\frac{N_J}{g_J N_{\\mathrm{tot}}}
+        \\frac{N_J}{N_{\\mathrm{tot}}}
 
-    where :math:`N_J/(g_J N_{\\mathrm{tot}})` is the population fraction of the upper
-    level obtained by integrating the level populations over the power-law
+    with :math:`m_{\\mathrm{H}_2} = 2 (m_p + m_e)`, so :math:`M_{\\mathrm{H}_2}/m_{\\mathrm{H}_2}`
+    is the number of molecules, and :math:`N_J/N_{\\mathrm{tot}}` is the population fraction
+    of the upper level obtained by integrating the level populations over the power-law
     temperature distribution. The ortho-to-para ratio fraction ``opr_frac``
     multiplies the ortho ladder only at temperatures below ``t_eq``.
 
