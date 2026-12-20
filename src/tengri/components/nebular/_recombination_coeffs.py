@@ -9,8 +9,8 @@ nebular treatment with Ferland (1980) recombination coefficients.
 
 References
 ----------
-.. [1] Ferland, G. J. 1980, "Atomic data for hydrogen and helium
-    recombination", PASP, 92, 596. https://doi.org/10.1086/130718
+.. [1] Ferland, G. J. 1980, "Hydrogenic emission and recombination coefficients
+    for a wide range of temperature and wavelength", PASP, 92, 596. https://doi.org/10.1086/130718
 .. [2] Inoue, A. K. 2011, "Rest-frame ultraviolet-to-optical spectral
     characteristics of extremely metal-poor and metal-free galaxies",
     MNRAS, 415, 2920. https://doi.org/10.1111/j.1365-2966.2011.18906.x

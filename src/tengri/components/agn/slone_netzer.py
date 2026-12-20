@@ -22,9 +22,8 @@ shape-only and renormalized to ``agn_log_lbol`` at runtime.
 
 References
 ----------
-.. [1] O. Slone and H. Netzer, "The effect of disc winds on the optical and
-   ultraviolet emission lines of active galactic nuclei," MNRAS, 426, 656
-   (2012). doi:10.1111/j.1365-2966.2012.21699.x.
+.. [1] O. Slone and H. Netzer, "The effects of disc winds on the spectrum and black hole growth
+   rate of active galactic nuclei," MNRAS, 426, 656 (2012). doi:10.1111/j.1365-2966.2012.21699.x.
 .. [2] L. N. Martinez-Ramirez, et al., "AGNFITTER-RX: Modeling the
    radio-to-X-ray spectral energy distributions of AGNs," A&A, 688, A46
    (2024). doi:10.1051/0004-6361/202449329. arXiv:2405.12111.

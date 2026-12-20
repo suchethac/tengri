@@ -1561,9 +1561,9 @@ def noll09(
 
     References
     ----------
-    .. [1] S. Noll, S. Pierini, B. Coles, et al., "On the link between
-       galaxy morphology and supermassive black holes in the nearby Universe,"
-       A&A, 507, 1793 (2009).
+    .. [1] S. Noll, D. Burgarella, E. Giovannoli, et al., "Analysis of galaxy
+       spectral energy distributions from far-UV to far-IR with CIGALE: studying
+       a SINGS test sample," A&A, 507, 1793 (2009).
        https://doi.org/10.1051/0004-6361/200912497
     """
     wave_um = wavelength / 1e4
@@ -2400,8 +2400,8 @@ def wg00_dusty(
     .. [1] A. Natta and N. Panagia, "Extinction in Inhomogeneous Clouds,"
        ApJ, 287, 228 (1984). https://doi.org/10.1086/162681
 
-    .. [2] M. P. Hobson and L. Padman, "A Probabilistic Approach to Extinction
-       in Irregular Media," MNRAS, 264, 161 (1993).
+    .. [2] M. P. Hobson and L. Padman, "Radiative transfer in a clumpy medium - II. The mega-grains
+       approximation for two-phase models," MNRAS, 264, 161 (1993).
        https://doi.org/10.1093/mnras/264.1.161
 
     .. [3] A. N. Witt and K. D. Gordon, "Multiple Scattering in Clumpy Media.
@@ -2448,9 +2448,8 @@ def dust_to_gas_scaling_remy_ruyer(logzsol: float) -> float:
 
     References
     ----------
-    .. [1] S. Rémy-Ruyer, I. Miville-Deschênes, T. Siebel, et al.,
-       "Dust and Gas Relationship in Nearby Galaxies,"
-       A&A, 563, A31 (2014).
+    .. [1] A. Rémy-Ruyer, S. C. Madden, F. Galliano, et al., "Gas-to-dust mass ratios in local
+       galaxies over a 2 dex metallicity range," A&A, 563, A31 (2014).
        https://doi.org/10.1051/0004-6361/201322803
     """
     z_ratio = 10.0**logzsol
