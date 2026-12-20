@@ -258,46 +258,48 @@ def test_field_draw_forms_the_declared_mass(built, cell):
 @pytest.mark.parametrize("field", [False, True], ids=["nofield", "field"])
 def test_prior_curves_equal_the_registry_sfr(sfh, field):
     """sample_sfh_prior evaluates the registry SFR at the same draws, row by row."""
-    grid_yr = jnp.asarray(10.0 ** make_log_age_grid(256))
-    family = list(sfh) if isinstance(sfh, tuple) else [sfh]
-    fam = [*family, "field"] if field else family
-    key = jax.random.PRNGKey(3)
-    n = 3
-    _age, curves = sample_sfh_prior(fam, key, n=n, age_grid_yr=grid_yr, redshift=Z_OBS)
-    draws = _prior_draws(fam, key, n, {}, n_grid=256)
-    composite = len(family) > 1
-    composed, _, _, _ = resolve_sfh(
-        family if composite else family[0], bin_edges_gyr=_bin_edges_for(family, Z_OBS)
-    )
-    for i in range(n):
-        row = {k: v[i] for k, v in draws.items()}
-        kwargs: dict = {}
-        fracs: dict = {}
-        param_map: dict = {}
-        for name in family:
-            spec = SFH_REGISTRY[name]
-            for public, (internal, scale, offset) in spec.internal_param_map.items():
-                param_map[public] = (internal, scale, offset)
-                if public not in row:
-                    continue
-                value = row[public] * scale + offset
-                kwargs[internal] = value
-                if composite:
-                    kwargs[public] = value
-                if spec.params[public].gyr_twin is not None:
-                    fracs[public] = row[public]
-        resolve_timing_fracs(kwargs, fracs, param_map, redshift=Z_OBS)
-        reference = composed(
-            grid_yr, **kwargs, **age_universe_kwargs(family if composite else family[0], Z_OBS)
+    # route-agreement test: CPU explicitly, CUDA float64 differs from CPU by up to 1e-8 (#4144)
+    with jax.default_device(jax.devices("cpu")[0]):
+        grid_yr = jnp.asarray(10.0 ** make_log_age_grid(256))
+        family = list(sfh) if isinstance(sfh, tuple) else [sfh]
+        fam = [*family, "field"] if field else family
+        key = jax.random.PRNGKey(3)
+        n = 3
+        _age, curves = sample_sfh_prior(fam, key, n=n, age_grid_yr=grid_yr, redshift=Z_OBS)
+        draws = _prior_draws(fam, key, n, {}, n_grid=256)
+        composite = len(family) > 1
+        composed, _, _, _ = resolve_sfh(
+            family if composite else family[0], bin_edges_gyr=_bin_edges_for(family, Z_OBS)
         )
-        if field:
-            reference = C._apply_gp_field(reference, row, 256, make_log_age_grid(256), "drw")
-        ref = np.asarray(reference)
-        # Scale-relative: the far-past endpoint is 0 against ~1e-193 roundoff, which a
-        # purely relative bound cannot absorb. The bound is 1e-12 of the curve's peak.
-        np.testing.assert_allclose(
-            np.asarray(curves[i]), ref, rtol=1e-12, atol=1e-12 * float(np.max(np.abs(ref)))
-        )
+        for i in range(n):
+            row = {k: v[i] for k, v in draws.items()}
+            kwargs: dict = {}
+            fracs: dict = {}
+            param_map: dict = {}
+            for name in family:
+                spec = SFH_REGISTRY[name]
+                for public, (internal, scale, offset) in spec.internal_param_map.items():
+                    param_map[public] = (internal, scale, offset)
+                    if public not in row:
+                        continue
+                    value = row[public] * scale + offset
+                    kwargs[internal] = value
+                    if composite:
+                        kwargs[public] = value
+                    if spec.params[public].gyr_twin is not None:
+                        fracs[public] = row[public]
+            resolve_timing_fracs(kwargs, fracs, param_map, redshift=Z_OBS)
+            reference = composed(
+                grid_yr, **kwargs, **age_universe_kwargs(family if composite else family[0], Z_OBS)
+            )
+            if field:
+                reference = C._apply_gp_field(reference, row, 256, make_log_age_grid(256), "drw")
+            ref = np.asarray(reference)
+            # Scale-relative: the far-past endpoint is 0 against ~1e-193 roundoff, which a
+            # purely relative bound cannot absorb. The bound is 1e-12 of the curve's peak.
+            np.testing.assert_allclose(
+                np.asarray(curves[i]), ref, rtol=1e-12, atol=1e-12 * float(np.max(np.abs(ref)))
+            )
 
 
 def test_exclusions_name_their_reason():
