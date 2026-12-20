@@ -82,6 +82,8 @@ COMPONENT_CASES = {
         "star_forming_photometry",
         {**_NO_RADIO_IR, "radio": {"sf": {"type": "delvecchio2021"}}},
     ),
+    # X-ray binaries and hot gas scale with the SFR and the stellar mass; no AGN corona here.
+    "xray_simple": ("star_forming_photometry", {"xray": {"type": "simple"}}),
     "radio_mccheyne2022": (
         "star_forming_photometry",
         {**_NO_RADIO_IR, "radio": {"sf": {"type": "mccheyne2022"}}},
