@@ -9,11 +9,10 @@ parameters, because the table *is* the SFH, so no prior can produce
 before the builder gets its first row.
 
 The fix is not to teach the sampler about tables. It is that these builders do
-not need the caller's SFH at all: they only need *an* ionizing spectrum. Both
-nebular tables store luminosity **per ionizing photon** and divide Q_H back out,
-which ``line_precompute`` states outright: the table is "a property of the gas,
-independent of the reference SFH". Q_H itself is recomputed at every evaluation
-from whatever SFH is live then.
+not need the caller's SFH at all: they only need *an* ionizing spectrum. The
+nebular table stores luminosity **per ionizing photon** and divides Q_H back
+out: it is a property of the gas, independent of the reference SFH. Q_H itself
+is recomputed at every evaluation from whatever SFH is live then.
 
 Measured on the PRSC/MILES grid with Cue, at fixed
 ``met_logzsol=-0.3, logU=-2.5, logZ_gas=-0.2``, across delayed-exponential SFHs

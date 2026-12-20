@@ -10,6 +10,7 @@ able to say which quadrature it used: ``observed_facts["igm_fold"]`` carries the
 declared mode beside the resolved one (``None`` when no fold was built).
 """
 
+import numpy as np
 import pytest
 
 import tengri
@@ -63,16 +64,17 @@ def test_explicit_exact_where_servable_is_reported_as_exact(ssp):
     assert fact == {"declared": "exact", "resolved": "exact"}
 
 
-def test_patchy_transmission_falls_back_to_node_under_auto_but_exact_raises(ssp):
-    """Free-parameter transmission cannot be folded exactly at build time.
+def test_patchy_transmission_folds_its_mean_exactly_under_auto_and_exact(ssp):
+    """A patchy transmission is the mean IGM times a parameter-dependent factor (#3704).
 
-    ``"auto"`` takes the node fold and says so; naming ``"exact"`` still raises.
+    The mean part is folded exactly at build time and the factor is applied per call,
+    so ``"auto"`` resolves to the exact fold and naming ``"exact"`` builds.
     """
     patchy = {"type": "inoue14", "patchy": True}
     fact, _ = _fold_facts(ssp, igm=patchy)
-    assert fact == {"declared": "auto", "resolved": "node"}
-    with pytest.raises(ValueError, match="fixed function of"):
-        _model(ssp, igm=patchy, igm_fold="exact").predict_photometry({})
+    assert fact == {"declared": "auto", "resolved": "exact"}
+    photometry = np.asarray(_model(ssp, igm=patchy, igm_fold="exact").predict_photometry({}))
+    assert np.all(np.isfinite(photometry))
 
 
 def test_no_igm_component_reports_no_fold_with_the_declared_mode(ssp):

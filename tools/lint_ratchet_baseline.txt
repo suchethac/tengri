@@ -26,7 +26,7 @@ BLE001	src/tengri/results.py	1
 BLE001	src/tengri/utils/compile_log.py	2
 BLE001	src/tengri/utils/interpolation.py	2
 ERA001	src/tengri/components/agn/blocks/_consumes.py	1
-ERA001	src/tengri/components/agn/blr_precompute.py	1
+
 ERA001	src/tengri/components/agn/component.py	1
 ERA001	src/tengri/components/agn/disc.py	1
 ERA001	src/tengri/components/agn/grahsp/lines.py	1
@@ -40,7 +40,7 @@ ERA001	src/tengri/components/dust/emission/_physics.py	2
 ERA001	src/tengri/components/igm/igm.py	1
 ERA001	src/tengri/components/igm/meiksin06.py	2
 ERA001	src/tengri/components/nebular/agn_nebular.py	1
-ERA001	src/tengri/components/nebular/cb19_precompute.py	3
+
 ERA001	src/tengri/components/nebular/ionizing_spectrum.py	1
 ERA001	src/tengri/components/nebular/mappings_shock_precompute.py	3
 ERA001	src/tengri/components/nebular/shock.py	2

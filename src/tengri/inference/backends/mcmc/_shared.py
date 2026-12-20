@@ -236,16 +236,17 @@ def _check_blackjax_floor():
 def _pmap_hint_applies() -> bool:
     """Decide whether the pmap hint should be emitted on this platform.
 
-    The TENGRI_HOST_DEVICES hint is counterproductive on CPU: vmap on a single
-    device that owns all cores beats pmapping across starved logical devices.
-    Same seed, same chain, same box: 418.3 s (vmap) vs 451.5 s (pmap) for a
-    600-iteration warmup (issue #2361). Hint only on platforms where pmap is
-    expected to help (GPU/TPU, not CPU).
+    Used to pick the error message of an unsatisfiable ``chain_parallel="pmap"``.
+    On CPU the message points at ``"sequential"``: NUTS, 4 chains, warm, measured
+    2026-12-19 -- quickstart pmap 0.084 vs sequential 0.31 vs vmap 0.50 ms per
+    chain-gradient; uv_to_mir pmap 3.02, sequential 2.91, vmap 4.2. The hint names
+    the accelerator device count only on GPU/TPU, where chains map over accelerator
+    devices and never CPU ones.
 
     Returns
     -------
     bool
-        True if TENGRI_HOST_DEVICES hint should be emitted; False on CPU.
+        True on an accelerator platform (the hint names its device count); False on CPU.
     """
     return jax.devices()[0].platform != "cpu"
 
@@ -2422,26 +2423,26 @@ def _evict_cached_adaptation(fitter, method_key):
     cache.pop(_adaptation_cache_key(fitter, method_key), None)
 
 
-def _resolve_chain_parallel(chain_parallel: str, n_chains: int) -> bool:
-    """Resolve ``chain_parallel`` into a pmap (``True``) / vmap (``False``) choice.
+def _resolve_chain_parallel(chain_parallel: str, n_chains: int) -> str:
+    """Resolve ``chain_parallel`` into the executor layout for ``n_chains`` chains.
 
-    ``"vmap"`` and ``"pmap"`` are explicit; ``"auto"`` picks ``pmap`` when at
-    least ``n_chains`` devices of the platform in use are visible and
-    ``n_chains > 1``, otherwise ``vmap``. See :func:`_vmap_chains`, which
-    calls this to dispatch, and :func:`_parallel_chains` for the pmap body.
+    ``"vmap"``, ``"pmap"`` and ``"sequential"`` are explicit and returned as given.
+    ``"auto"`` picks ``"pmap"`` when at least ``n_chains`` devices are visible and
+    ``n_chains > 1``. Otherwise it picks ``"sequential"`` on a CPU default backend
+    and ``"vmap"`` on an accelerator. See :func:`_vmap_chains`, which dispatches on
+    the result, and :func:`_parallel_chains` for the pmap body.
 
     Parameters
     ----------
-    chain_parallel : {"auto", "vmap", "pmap"}
+    chain_parallel : {"auto", "vmap", "pmap", "sequential"}
         The caller's request.
     n_chains : int
         Number of chains that will be dispatched.
 
     Returns
     -------
-    bool
-        ``True`` to run via :func:`_parallel_chains` (``jax.pmap``),
-        ``False`` for :func:`_vmap_chains`'s own ``jax.vmap`` body.
+    str
+        ``"pmap"``, ``"vmap"`` or ``"sequential"``.
 
     Raises
     ------
@@ -2450,38 +2451,47 @@ def _resolve_chain_parallel(chain_parallel: str, n_chains: int) -> bool:
         visible, or an unrecognized ``chain_parallel`` value.
     """
     n_dev = jax.device_count()
-    if chain_parallel == "vmap":
-        return False
+    if chain_parallel in ("vmap", "sequential"):
+        return chain_parallel
     if chain_parallel == "pmap":
         if n_dev < n_chains:
             if _pmap_hint_applies():
-                # GPU/TPU platform: suggest TENGRI_HOST_DEVICES
+                # GPU/TPU platform: chains map over accelerator devices, never CPU ones
                 error_msg = (
-                    f"chain_parallel='pmap' needs at least n_chains={n_chains} JAX "
-                    f"devices, found {n_dev}. Set the TENGRI_HOST_DEVICES environment "
-                    f"variable to {n_chains} (or more) before the first `import jax` "
-                    "-- tengri reads it at import time and appends "
-                    "--xla_force_host_platform_device_count to XLA_FLAGS for you -- "
-                    "or pass chain_parallel='vmap' / 'auto'."
+                    f"chain_parallel='pmap' needs at least n_chains={n_chains} "
+                    f"{jax.devices()[0].platform.upper()} devices, found {n_dev}. "
+                    "TENGRI_HOST_DEVICES adds CPU devices only, which pmap does not use "
+                    "while the default backend is an accelerator; to pmap the chains "
+                    "over CPU cores set JAX_PLATFORMS=cpu and TENGRI_HOST_DEVICES="
+                    f"{n_chains} before importing tengri, or pass "
+                    "chain_parallel='vmap' / 'auto'."
                 )
             else:
-                # CPU platform: vmap is faster
+                # CPU platform: pmap needs one host device per chain; no such device here
                 error_msg = (
                     f"chain_parallel='pmap' needs at least n_chains={n_chains} JAX "
-                    f"devices, found {n_dev}. On CPU, vmap is faster than pmap "
-                    "(issue #2361); pass chain_parallel='auto' or 'vmap' instead."
+                    f"devices, found {n_dev}. On CPU, pass chain_parallel='auto' or "
+                    "'sequential' instead: sequential beats vmap for NUTS "
+                    "(2026-12-19 A/B, 4 chains)."
                 )
             raise ValueError(error_msg)
-        return True
+        return "pmap"
     if chain_parallel == "auto":
-        return n_chains > 1 and n_dev >= n_chains
-    raise ValueError(f"chain_parallel must be 'auto', 'vmap', or 'pmap', got {chain_parallel!r}")
+        if n_chains > 1 and n_dev >= n_chains:
+            return "pmap"
+        if n_chains > 1 and jax.default_backend() == "cpu":
+            return "sequential"
+        return "vmap"
+    raise ValueError(
+        f"chain_parallel must be 'auto', 'vmap', 'pmap', or 'sequential', got {chain_parallel!r}"
+    )
 
 
 def _chain_inputs(init_flat, chain_key, n_chains, n_iter, jitter_scale):
     """Split ``chain_key`` into the jittered starts, the init keys and the per-chain step keys.
 
-    Both the vmap and pmap routes call this, so they draw the same keys in the same order.
+    The vmap, pmap and sequential routes all call this, so they draw the same keys in the
+    same order and every layout sees the same per-chain draws.
     """
     keys = jax.random.split(chain_key, n_chains + 2)
     new_chain_key, jitter_key, init_key_seed = keys[0], keys[1], keys[2]
@@ -2495,8 +2505,22 @@ def _chain_inputs(init_flat, chain_key, n_chains, n_iter, jitter_scale):
     )
 
 
+def _sequential_map(f):
+    """Return a ``jax.vmap``-shaped mapper that runs ``f`` one chain at a time.
+
+    ``jax.lax.map`` scans ``f`` over the leading chain axis: one compiled single-chain
+    body, executed chain after chain, so peak memory is one chain's. The outputs carry
+    the same leading chain axis that ``jax.vmap`` gives.
+    """
+
+    def mapped(*xs):
+        return jax.lax.map(lambda x: f(*x), xs)
+
+    return mapped
+
+
 def _init_chains(init_state_fn, mapper, init_flat_batch, per_chain_init_keys):
-    """Build every chain's initial state through ``mapper`` (``jax.vmap`` or ``jax.pmap``)."""
+    """Build every chain's initial state through ``mapper`` (vmap, pmap or sequential)."""
     import inspect as _inspect
 
     arity = len(_inspect.signature(init_state_fn).parameters)
@@ -2533,6 +2557,12 @@ def _mapped_block(chain_block_fn, mode, devices, n_broadcast, masked):
     axes = ((0, 0, None) if masked else (0, 0)) + (None,) * n_broadcast
     if mode == "pmap":
         return jax.pmap(chain_block_fn, devices=devices, in_axes=axes)
+    if mode == "sequential":
+        # Same call convention as the vmap form; the broadcast arguments are not mapped.
+        def run(states, keys, *broadcast):
+            return jax.lax.map(lambda sk: chain_block_fn(sk[0], sk[1], *broadcast), (states, keys))
+
+        return jax.jit(run)
     return jax.jit(jax.vmap(chain_block_fn, in_axes=axes))
 
 
@@ -2626,23 +2656,24 @@ def _vmap_chains(
     block_args=(),
     on_first_block=None,
 ) -> Any:
-    """Run ``n_chains`` independent MCMC chains, in parallel via ``jax.vmap`` or ``jax.pmap``.
+    """Run ``n_chains`` independent MCMC chains via ``jax.vmap``, ``jax.pmap`` or sequentially.
 
     Shared multi-chain plumbing used by HMC / NUTS / dHMC / GHMC / MCLMC.
     Each chain starts from ``init_flat + jitter`` and shares the same
     cached adaptation. The default ``chain_parallel="vmap"`` keeps every
     existing caller's behavior unchanged -- SIMD-batched onto one device.
-    Passing ``chain_parallel="pmap"`` (or ``"auto"``, which resolves to
-    ``"pmap"`` when at least ``n_chains`` JAX devices are visible) dispatches
-    to :func:`_parallel_chains` instead, mapping one chain per device via
-    ``jax.pmap``. Measured on ``ctl-dpl`` (D=8, 4 chains) with 4 forced host
-    CPU devices (``TENGRI_HOST_DEVICES=4``): the sampling phase drops
-    19.5s -> 3.5s versus the ``vmap`` path; warmup (always single-chain) is
-    unaffected. ``run_nuts`` and ``run_dynamic_hmc`` resolve their own
-    ``chain_parallel="auto"`` default before calling this function and pass
-    the concrete ``"vmap"``/``"pmap"`` choice through, so this function's own
-    default only matters to callers (GHMC, MCLMC, HMC's ``chain_method``)
-    that do not pass ``chain_parallel`` at all.
+    ``"pmap"`` maps one chain per device via :func:`_parallel_chains`.
+    ``"sequential"`` runs the chains one at a time with ``jax.lax.map`` over
+    the chain axis, reusing one compiled single-chain program, and returns the
+    same layout as ``"vmap"``. ``"auto"`` resolves via :func:`_resolve_chain_parallel`.
+
+    Measured 2026-12-19 on NUTS, default budget, 4 chains, warm, per chain-gradient:
+    quickstart pmap 0.084 ms, sequential 0.31, vmap 0.50; uv_to_mir pmap 3.02,
+    sequential 2.91, vmap 4.2. Vmap is slower for NUTS because each vmapped step
+    waits for the deepest tree in the batch. ``run_nuts`` and ``run_dynamic_hmc``
+    resolve ``"auto"`` themselves and pass the concrete layout through, so this
+    function's own default only matters to callers (GHMC, MCLMC, HMC's
+    ``chain_method``) that do not pass ``chain_parallel`` at all.
     Per-chain burnin is discarded before the ``(n_chains, n_iter, ...)`` →
     flattened reshape so ``n_burnin`` correctly applies to *each* chain.
 
@@ -2669,10 +2700,11 @@ def _vmap_chains(
         Per-chain burn-in to discard before flatten.
     jitter_scale : float, default 1e-3
         Gaussian jitter scale applied to ``init_flat`` for each chain.
-    chain_parallel : {"auto", "vmap", "pmap"}, default "vmap"
+    chain_parallel : {"auto", "vmap", "pmap", "sequential"}, default "vmap"
         Executor choice, resolved via :func:`_resolve_chain_parallel`.
         ``"pmap"`` raises ``ValueError`` when fewer than ``n_chains`` JAX
-        devices are visible; ``"auto"`` falls back to ``"vmap"`` instead.
+        devices are visible; ``"auto"`` picks ``"pmap"`` when enough devices
+        are visible, else ``"sequential"`` on CPU and ``"vmap"`` otherwise.
     chain_block_fn : callable(state, block_keys, n_valid, *block_args), optional
         Returns ``(state, outputs)``. A fixed-width block form of the chain scan,
         used instead of ``chain_scan_fn``.
@@ -2693,7 +2725,8 @@ def _vmap_chains(
     ``(n_chains, n_iter)`` dimensions burnin-discarded and flattened to
     ``(n_chains * (n_iter - n_burnin),)``.
     """
-    if _resolve_chain_parallel(chain_parallel, n_chains):
+    layout = _resolve_chain_parallel(chain_parallel, n_chains)
+    if layout == "pmap":
         return _parallel_chains(
             init_state_fn,
             chain_scan_fn,
@@ -2712,7 +2745,8 @@ def _vmap_chains(
     init_flat_batch, per_chain_init_keys, per_chain_keys = _chain_inputs(
         init_flat, chain_key, n_chains, n_iter, jitter_scale
     )
-    states = _init_chains(init_state_fn, jax.vmap, init_flat_batch, per_chain_init_keys)
+    mapper = _sequential_map if layout == "sequential" else jax.vmap
+    states = _init_chains(init_state_fn, mapper, init_flat_batch, per_chain_init_keys)
     if chain_block_fn is not None:
         return _sample_block_chains(
             chain_block_fn,
@@ -2720,12 +2754,12 @@ def _vmap_chains(
             states,
             per_chain_keys,
             n_burnin=n_burnin,
-            mode="vmap",
+            mode=layout,
             devices=(),
             block_args=block_args,
             on_first_block=on_first_block,
         )
-    out = jax.vmap(chain_scan_fn)(states, per_chain_keys)
+    out = mapper(chain_scan_fn)(states, per_chain_keys)
     return _trim_and_flatten_chains(out, n_burnin)
 
 

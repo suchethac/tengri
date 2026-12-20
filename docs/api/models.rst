@@ -345,6 +345,8 @@ sequence is to see what exists, fetch one, then load it.
 
 .. autofunction:: tengri.list_known_ssps
 
+.. autofunction:: tengri.list_remote_ssps
+
 .. autofunction:: tengri.list_available_ssps
 
 .. autofunction:: tengri.download_ssp

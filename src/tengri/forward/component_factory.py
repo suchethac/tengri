@@ -387,6 +387,7 @@ def build_components(
     # (``"lhalpha"``) Halpha normalization; the categorical knobs are static.
     use_shock: bool = False,
     shock_norm: str = "frac",
+    shock_model: str = "mappings",
     shock_abundance: str = "solar",
     shock_component: str = "combined",
     # AGN
@@ -659,6 +660,7 @@ def build_components(
             atten_type = "age_binned"
             atten_config = AgeBinnedDustComponentConfig(
                 screens=tuple(dust_screens),
+                shock_screen=dust_shock_screen,
                 nebular_screen=age_binned_nebular_mode(dust_nebular_screen),
                 law_neb=dust_law_neb if dust_nebular_screen == "own" else None,
                 transition_width_dex=dust_transition_width_dex,
@@ -828,6 +830,7 @@ def build_components(
         shock_component_obj.observation = observation
         shock_component_obj.config = ShockNebularConfig(
             norm=shock_norm,
+            model=shock_model,
             abundance=shock_abundance,
             component=shock_component,
         )
