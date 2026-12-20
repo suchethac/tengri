@@ -93,8 +93,7 @@ def test_single_screen_republishes_attenuated_nebular(model):
 
     np.testing.assert_allclose(
         np.asarray(st.derived["sed_nebular"]),
-        np.asarray(st0.derived["sed_nebular"])
-        * np.asarray(st.derived["dust_attenuation_factor"]),
+        np.asarray(st0.derived["sed_nebular"]) * np.asarray(st.derived["dust_attenuation_factor"]),
         rtol=1e-9,
     )
     assert np.max(np.asarray(st0.derived["sed_nebular"])) > 0
