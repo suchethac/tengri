@@ -3937,16 +3937,31 @@ class SEDModel(_ModelRuntime):
                     "path for this dust type, so a fit still runs without naming "
                     "approx= explicitly."
                 )
-            if getattr(spec, "molecular_h2", False) and any(
-                isinstance(c, FeaturePrecomp) for c in configs
-            ):
-                raise PrecomputeRefusal(
-                    "molecular is supported on the exact path, the WavePrecomp photometry "
-                    "path and the SpectrumPrecomp spectrum path, but not FeaturePrecomp: "
-                    "build without approx=, or with WavePrecomp() or SpectrumPrecomp() "
-                    "alone. A Fitter's approx='auto' policy already resolves to the "
-                    "exact path for this model."
-                )
+            # molecular_h2 (#4000 B2c): supported on FeaturePrecomp when it has line
+            # targets to tabulate -- the nebular lines go on the per-Q_H grid and the
+            # H2 lines join at the call through the contributor mechanism. A config
+            # that resolves to NO targets tabulates nothing for this model's line
+            # channel (an empty grid is a no-op attachment), so it is refused rather
+            # than silently attached.
+            if getattr(spec, "molecular_h2", False):
+                for feat in feat_cfgs:
+                    feat_lines = feat.lines
+                    if feat_lines is None and observation is not None:
+                        line_fluxes = getattr(observation, "line_fluxes", None)
+                        if line_fluxes is not None:
+                            feat_lines = line_fluxes.wavelengths
+                    if feat_lines is None or len(feat_lines) == 0:
+                        raise PrecomputeRefusal(
+                            "molecular is supported on FeaturePrecomp only when it "
+                            "tabulates emission lines: give FeaturePrecomp(lines=...) "
+                            "or an Observation carrying line_fluxes (the H2 lines "
+                            "themselves join at the call and need not be named). A "
+                            "FeaturePrecomp with no line targets tabulates nothing "
+                            "for this model's line channel. Otherwise build without "
+                            "approx=, or with WavePrecomp() or SpectrumPrecomp() "
+                            "alone. A Fitter's approx='auto' policy already resolves "
+                            "to the exact path for this model."
+                        )
             known = (WavePrecomp, SpectrumPrecomp, FeaturePrecomp)
             unknown = [c for c in configs if not isinstance(c, known)]
             if (

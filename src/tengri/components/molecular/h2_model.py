@@ -98,8 +98,9 @@ class H2SEDComponent(LineContributor, SEDModelComponent):
     Notes
     -----
     **JIT-compatible**: yes. **Gradient-safe**: yes. The exact path, the WavePrecomp
-    photometry path and the SpectrumPrecomp spectrum path are supported; the
-    FeaturePrecomp table refuses a model that carries it.
+    photometry path, the SpectrumPrecomp spectrum path and the FeaturePrecomp line
+    path (when it tabulates lines; the H2 lines themselves join at the call) are
+    supported.
 
     The line width and offset are those of the observation's kinematic groups, the same
     source the shock and nebular lines use.
