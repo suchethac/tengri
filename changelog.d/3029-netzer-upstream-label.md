@@ -1,0 +1,2 @@
+Fixed
+- **The GRAHSP Netzer disc differs from upstream GRAHSP at the same labeled node because upstream mislabels it, not because tengri's template is wrong (#3029).** Upstream's disc labeled (log M, a, Mdot) = (8, 0, 0.3) equals tengri's (8, 0, 0.03) template to 1e-15 over 91 nm to 10 um; at the labeled node the two differ by up to 0.39 dex. The `netzer_disc` docstring states this and a regression test pins it. No tengri output changes.

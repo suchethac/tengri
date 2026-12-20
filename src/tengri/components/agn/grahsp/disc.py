@@ -112,6 +112,13 @@ def netzer_disc(
     inconsistent with the power-law disc, torus, lines and FeII that use the
     same ``l5100``. tengri deliberately does not reproduce this; the spectral
     shape is the upstream template's.
+
+    Upstream's importer also labels the table's columns in its own enumeration order, not the
+    order of the table's header. The disc it labels (log M, a, Mdot) = (8, 0, 0.3) is the
+    header column for (8, 0, 0.03), and tengri follows the header. Compared at the labeled
+    node, the two discs differ by up to 0.39 dex (a factor 15.9 at 30 nm, 0.15 at 10 um,
+    unit ``l5100``); against the header-decoded node (8, 0, 0.03) they agree to 1e-15
+    over 91 nm to 10 um.
     """
     wave = jnp.asarray(wave_nm)
     disc_wave = device_table(disc_wave_nm)
