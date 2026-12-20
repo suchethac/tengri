@@ -156,7 +156,13 @@ from tengri.components.stellar.sps.met_pchip import (
 )
 from tengri.parameters.translate import LOG10_ZSUN
 from tengri.protocols.component import declared_default
-from tengri.utils.scale import _not_computable, log10_magnitude, pow10, representable_denominator
+from tengri.utils.scale import (
+    _not_computable,
+    add_sed_unit,
+    log10_magnitude,
+    pow10,
+    representable_denominator,
+)
 
 # Default time bins for ``metallicity_model="bins"`` /
 # ``"bins_continuity"``: log-spaced from 1 Myr to 13.7 Gyr,
@@ -4828,9 +4834,10 @@ class StellarSEDComponent:
         log_L_age = jnp.where(
             _not_computable(_log_per_msun),
             jnp.inf,
-            _log_per_msun
-            + jnp.log10(total_mass.astype(jnp.result_type(float)))
-            + state.sed_unit_log10,
+            add_sed_unit(
+                _log_per_msun + jnp.log10(total_mass.astype(jnp.result_type(float))),
+                state.sed_unit_log10,
+            ),
         )
 
         # ── 11. Ionizing photon production rate (λ < 911.76 Å) ──────────

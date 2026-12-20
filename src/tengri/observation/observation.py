@@ -28,7 +28,7 @@ from tengri.observation.spectral_indices import SpectralIndexData
 from tengri.observation.spectroscopy import Spectroscopy, static_redshift
 from tengri.parameters.priors import Distribution
 from tengri.parameters.resolve import require_redshift
-from tengri.utils.scale import apply_log10_scale, log10_flux_scale
+from tengri.utils.scale import add_sed_unit, apply_log10_scale, log10_flux_scale
 
 _OBSERVATION_DEPRECATION_WARNED = False
 
@@ -2555,7 +2555,7 @@ class Observation:
         z = jnp.asarray(require_redshift(params, "observation.observation.predict_via_precomp"))
         dl_cm = jnp.asarray(luminosity_distance(z)).reshape(())
         log10_cos = log10_flux_scale(z, dl_cm)
-        phot_fnu = apply_log10_scale(total_lnu, log10_cos + state.sed_unit_log10)
+        phot_fnu = apply_log10_scale(total_lnu, add_sed_unit(log10_cos, state.sed_unit_log10))
 
         # phot_rest_fnu: the SED reprojected at z=0, d_L=10 pc, the galaxy as it is.
         from tengri.utils.physics_constants import TEN_PC_CM
@@ -2563,7 +2563,8 @@ class Observation:
         # 1/(4 pi (10 pc)^2) ~ 8e-41 is subnormal in float32, so it is applied as a
         # log10 offset (#3361), never as a standalone linear factor.
         phot_rest_fnu = apply_log10_scale(
-            _restband_lnu(state), log10_flux_scale(0.0, TEN_PC_CM) + state.sed_unit_log10
+            _restband_lnu(state),
+            add_sed_unit(log10_flux_scale(0.0, TEN_PC_CM), state.sed_unit_log10),
         )
 
         # IGM / DLA attenuation. The IGM component publishes its full
@@ -2674,13 +2675,13 @@ class Observation:
                 other_lnu = total_lnu - stellar_attenuated
                 phot_fnu = apply_log10_scale(
                     other_lnu * igm_factor + correction + stellar_attenuated_igm,
-                    log10_cos + state.sed_unit_log10,
+                    add_sed_unit(log10_cos, state.sed_unit_log10),
                 )
             else:
                 phot_fnu = phot_fnu * igm_factor
                 if rest_t is not None and reach is not None:
                     phot_fnu = phot_fnu + apply_log10_scale(
-                        correction, log10_cos + state.sed_unit_log10
+                        correction, add_sed_unit(log10_cos, state.sed_unit_log10)
                     )
 
         out = {"phot_fnu": phot_fnu, "phot_rest_fnu": phot_rest_fnu}
@@ -2867,7 +2868,8 @@ class Observation:
         # spec_rest_fnu: the same sum at z = 0 and 10 pc, with no IGM and no instrument.
         # Log10 offset for the same reason as phot_rest_fnu (#3361).
         spec_rest_fnu = apply_log10_scale(
-            _at_pixels(total_spec_lnu), log10_flux_scale(0.0, TEN_PC_CM) + state.sed_unit_log10
+            _at_pixels(total_spec_lnu),
+            add_sed_unit(log10_flux_scale(0.0, TEN_PC_CM), state.sed_unit_log10),
         )
 
         # IGM / DLA attenuation of the observed-frame flux, as the mean over each cell.
