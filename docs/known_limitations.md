@@ -80,11 +80,13 @@ for a slope of -2.5, versus 0.090 % at the default for a slope of -1.0.
 
 A slope of -1.0 is already converged at the default. For steeper curves in UV
 bands use ``WavePrecomp(n_subbands = 32)`` (or ``approx=None`` for the exact
-path). The default is kept for speed. A fit that resolves the LUT itself checks
-it once at the steepest attenuation its prior allows (every optical depth at its
-upper edge, the slope at its steep edge) and warns when a band that keeps more
-than 1e-6 of its dust-free flux is off the exact path by more than 0.1 %,
-naming the band and the corner.
+path). The default is kept for speed. A fit that resolves the LUT itself also
+evaluates it at the steepest attenuation its prior allows (every optical depth at
+its upper edge, the slope at its steep edge) and expresses the difference from
+the exact path in units of the data's noise. The `PrecompBiasWarning` advisory
+warns when that error is large enough to move the posterior, and names the band
+and the corner. A galaxy whose data resemble a steep, dusty corner gets the
+warning; a fit whose prior merely reaches that corner does not.
 
 ## Inference backends
 

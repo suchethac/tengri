@@ -524,10 +524,10 @@ class WavePrecomp:
     1.04 % at K = 16, 0.39 % at K = 32 and 0.19 % at K = 64 for a slope of
     -2.5, versus 0.090 % at the default for a slope of -1.0. For steep curves
     in UV bands use ``WavePrecomp(n_subbands=32)`` (or ``approx=None``). A fit
-    on a LUT it resolved compares the LUT with the exact path once at the
-    steepest attenuation its prior allows and warns (``PrecompBiasWarning``)
-    when a band keeping more than 1e-6 of its dust-free flux is off by more
-    than 1e-3. Runtime is
+    on a LUT it resolved also prices the LUT at the steepest attenuation its
+    prior allows, in units of the data's noise, and the ``PrecompBiasWarning``
+    advisory names that corner when it is where the LUT's error matters most.
+    Runtime is
     *cheaper* than the Taylor form it replaces (0.93× its gradient at K=5), because
     that form carries a second tensor and a ``pow`` with a traced exponent.
 
