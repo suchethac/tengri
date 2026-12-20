@@ -3900,6 +3900,15 @@ class SEDModel(_ModelRuntime):
                     "path for this dust type, so a fit still runs without naming "
                     "approx= explicitly."
                 )
+            if getattr(spec, "molecular_h2", False) and any(
+                isinstance(c, (WavePrecomp, SpectrumPrecomp, FeaturePrecomp)) for c in configs
+            ):
+                raise PrecomputeRefusal(
+                    "molecular is supported on the exact path only for now; build without "
+                    "approx=. The WavePrecomp, SpectrumPrecomp and FeaturePrecomp tables "
+                    "carry no H2 lines. A Fitter's approx='auto' policy already resolves to "
+                    "the exact path for this model."
+                )
             known = (WavePrecomp, SpectrumPrecomp, FeaturePrecomp)
             unknown = [c for c in configs if not isinstance(c, known)]
             if (
@@ -5965,6 +5974,9 @@ class SEDModel(_ModelRuntime):
         self._shock_model = getattr(spec, "shock_model", "mappings")
         self._shock_abundance = getattr(spec, "shock_abundance", "solar")
         self._shock_component = getattr(spec, "shock_component", "combined")
+
+        # Molecular (H2) component
+        self._uses_molecular = getattr(spec, "molecular_h2", False)
 
         return delta
 
@@ -13693,6 +13705,12 @@ class SEDModel(_ModelRuntime):
             shock_model=getattr(self, "_shock_model", "mappings"),
             shock_abundance=getattr(self, "_shock_abundance", "solar"),
             shock_component=getattr(self, "_shock_component", "combined"),
+            molecular_h2=bool(getattr(self.spec, "molecular_h2", False)),
+            h2_t_low=float(getattr(self.spec, "h2_t_low", 100.0)),
+            h2_t_eq=float(getattr(self.spec, "h2_t_eq", 1000.0)),
+            h2_t_high=float(getattr(self.spec, "h2_t_high", 2000.0)),
+            h2_geometry=getattr(self.spec, "h2_geometry", "screen"),
+            h2_rates=getattr(self.spec, "h2_rates", "wan2018"),
         )
         return chain
 

@@ -493,6 +493,14 @@ _EXCUSED: dict[str, str] = {
     ),
     "igm.dla": "measured: frees nothing, as igm — no superset to over-free.",
     "radio.sf": "measured: frees nothing under bell2003 — no superset to over-free.",
+    "molecular": (
+        "a tracer-sub-block container with no parameters of its own (see molecular.h2)."
+    ),
+    "molecular.h2": (
+        "owned by tests/contract/test_molecular_component.py: the group is on, so its wildcard "
+        "frees all six mol_h2_ parameters (no variant selects a subset), and the fit "
+        "objective's gradient is finite and non-zero in each of them."
+    ),
 }
 
 

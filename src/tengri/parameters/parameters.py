@@ -753,6 +753,14 @@ class Parameters:
         self.agb_dust = kwargs.pop("agb_dust", False)
         self.agb_dust_model = kwargs.pop("agb_dust_model", "fsps_shell")
 
+        # Molecular (H2) component
+        self.molecular_h2 = kwargs.pop("molecular_h2", False)
+        self.h2_t_low = kwargs.pop("h2_t_low", 100.0)
+        self.h2_t_eq = kwargs.pop("h2_t_eq", 1000.0)
+        self.h2_t_high = kwargs.pop("h2_t_high", 2000.0)
+        self.h2_geometry = kwargs.pop("h2_geometry", "screen")
+        self.h2_rates = kwargs.pop("h2_rates", "wan2018")
+
         # ── Metallicity ───────────────────────────────────────────
         self._init_metallicity_config(kwargs)
 
@@ -821,6 +829,7 @@ class Parameters:
             dust_law_neb=self.dust_law_neb,
             dust_parameterization=self.dust_parameterization,
             dust_emission=self.dust_emission,
+            molecular_h2=self.molecular_h2,
             agn_model=self.agn_model,
             radio=self.radio,
             xray=self.xray,
@@ -3484,6 +3493,12 @@ _PARAMETERS_CACHE_KEY_POLICY: KeyPolicy = {
     "shock_abundance": content("shock abundance setting determines parameters"),
     "shock_component": content("shock component type determines parameters"),
     "shock_norm": content("shock normalization determines parameters"),
+    "molecular_h2": content("molecular H2 component flag determines parameters"),
+    "h2_t_low": content("lower temperature limit of the H2 gas changes the emitted lines"),
+    "h2_t_eq": content("OPR-break temperature of the H2 gas changes the emitted lines"),
+    "h2_t_high": content("upper temperature limit of the H2 gas changes the emitted lines"),
+    "h2_geometry": content("silicate screen geometry changes the emitted H2 lines"),
+    "h2_rates": content("H2-H2 collision rate set changes the emitted H2 lines"),
     "xray": content("X-ray component flag determines parameters"),
     "xray_model": content("X-ray model determines parameters"),
     "xray_alpha_ox_mode": content("which alpha_ox declaration the corona reads"),
