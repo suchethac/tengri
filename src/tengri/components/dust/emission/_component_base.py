@@ -195,6 +195,9 @@ class EmissionComponent(SEDModelComponent):
     **JIT-compatible**: yes, all orchestration is pure JAX.
     """
 
+    #: The component carries its SED as hat = L_nu / U in float32 (#1388).
+    supports_sed_unit: ClassVar[bool] = True
+
     # Shared class attributes for all emission components
     parameter_prefix: str = "dust_"
 
@@ -381,7 +384,7 @@ class EmissionComponent(SEDModelComponent):
         return {key.name: key.units for key in self.outputs()} | _PRECOMP_UNITS
 
     def _rescale_published(
-        self, published: Mapping[str, Any], offset: jnp.ndarray | None
+        self, published: Mapping[str, Any], offset: jnp.ndarray | None, unit: float = 0.0
     ) -> dict[str, Any]:
         """Re-apply the factored-out luminosity scale to published quantities.
 
@@ -404,24 +407,47 @@ class EmissionComponent(SEDModelComponent):
                 "Add them to `outputs()` (full-grid families) or to `_PRECOMP_UNITS` "
                 "(LUT families) in components/dust/emission/_component_base.py."
             )
+        # #1388: an L_nu-valued family ("erg/s/Hz") is carried as hat = L_nu / U, so its offset
+        # drops the unit; a luminosity ("erg/s") stays physical.
         return {
-            name: (apply_log10_scale(value, offset) if "erg/s" in units[name] else value)
+            name: (
+                apply_log10_scale(value, offset - unit if "/Hz" in units[name] else offset)
+                if "erg/s" in units[name]
+                else value
+            )
+            for name, value in published.items()
+        }
+
+    def _hat_published(self, published: Mapping[str, Any]) -> dict[str, Any]:
+        """Convert the L_nu-valued published families of a physical result to hat units (#1388).
+
+        # #1388 stage 3: the non-factored emission models (bosa, energy_balance_split) create a
+        physical L_nu; they convert here, once, until each is rewritten to produce hat directly.
+        """
+        units = self._published_units()
+        return {
+            name: (value / 2.0**100 if "/Hz" in units.get(name, "") else value)
             for name, value in published.items()
         }
 
     def _restore_l_ir_scale(
-        self, sed: jnp.ndarray, published: Mapping[str, Any], offset: jnp.ndarray | None
+        self,
+        sed: jnp.ndarray,
+        published: Mapping[str, Any],
+        offset: jnp.ndarray | None,
+        unit: float = 0.0,
     ) -> tuple[jnp.ndarray, dict[str, Any]]:
         """Re-apply the factored-out luminosity scale to a unit-``L_ir`` result.
 
         ``offset`` of ``-inf`` (nothing absorbed) maps to exactly zero emission.
         """
-        rescaled = self._rescale_published(published, offset)
+        rescaled = self._rescale_published(published, offset, unit)
         if offset is None:
             return sed, rescaled
         from tengri.utils.scale import apply_log10_scale
 
-        return apply_log10_scale(sed, offset), rescaled
+        # ``unit`` is log10 of the float32 SED unit (#1388): the restored SED is carried as hat.
+        return apply_log10_scale(sed, offset - unit), rescaled
 
     def apply(
         self,
@@ -569,10 +595,16 @@ class EmissionComponent(SEDModelComponent):
             # keys happen to be L_nu-valued today, but nothing said so, and an
             # unconditional rescale would silently corrupt the first
             # dimensionless precomp family anyone adds.
-            published = self._rescale_published(published, log_l_ir_offset)
+            published = self._rescale_published(published, log_l_ir_offset, state.sed_unit_log10)
             sed_ir, published_full = self._restore_l_ir_scale(
-                sed_ir, published_full, log_l_ir_offset
+                sed_ir, published_full, log_l_ir_offset, state.sed_unit_log10
             )
+            if log_l_ir_offset is None and state.sed_unit_log10 != 0.0:
+                # #1388 stage 3: this model is not L_ir-factored and creates a physical L_nu;
+                # it converts at source once its template is rewritten.
+                sed_ir = sed_ir / 2.0**100
+                published = self._hat_published(published)
+                published_full = self._hat_published(published_full)
 
             # ...and STILL add to sed_intrinsic. This used to return without touching it,
             # which left the panchromatic model SED of every WavePrecomp model with NO
@@ -606,7 +638,7 @@ class EmissionComponent(SEDModelComponent):
             # (sed_in would otherwise be scaled with it), so pass zeros and add
             # the upstream SED back after rescaling. When diffuse_screen is True,
             # always evaluate with zeros so the screen applies only to the emission.
-            if self.diffuse_screen or log_l_ir_offset is not None:
+            if self.diffuse_screen or log_l_ir_offset is not None or state.sed_unit_log10 != 0.0:
                 sed_ir, published = self.predict(
                     p_sliced, jnp.zeros_like(state.wave), state.wave, **predict_kwargs
                 )
@@ -620,7 +652,13 @@ class EmissionComponent(SEDModelComponent):
                         state.wave,
                         state.derived.get("log_L_ir"),
                     )
-                sed_ir, published = self._restore_l_ir_scale(sed_ir, published, log_l_ir_offset)
+                sed_ir, published = self._restore_l_ir_scale(
+                    sed_ir, published, log_l_ir_offset, state.sed_unit_log10
+                )
+                if log_l_ir_offset is None and state.sed_unit_log10 != 0.0:
+                    # #1388 stage 3: not L_ir-factored, creates a physical L_nu; converts here.
+                    sed_ir = sed_ir / 2.0**100
+                    published = self._hat_published(published)
                 sed_out = sed_in + sed_ir
             else:
                 sed_out, published = self.predict(p_sliced, sed_in, state.wave, **predict_kwargs)

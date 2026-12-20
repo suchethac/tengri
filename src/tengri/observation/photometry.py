@@ -894,6 +894,10 @@ def project_photometry(state, params, photometry, *, dl_cm=None) -> jnp.ndarray:
         dl_cm = jnp.asarray(luminosity_distance(z)).reshape(())
     else:
         dl_cm = jnp.asarray(dl_cm)
+    if state.sed_unit_log10 != 0.0:
+        # #1388: the SED is hat = L_nu / U, so the 1/(4 pi d_L^2) flux scale needs U more, which is
+        # d_L / 2**50 (a power of two, exact) in the shared kernel.
+        dl_cm = dl_cm / 2.0**50
 
     sed_rest = state.sed_intrinsic
     wave_rest = state.wave

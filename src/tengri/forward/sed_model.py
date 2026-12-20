@@ -136,7 +136,7 @@ from tengri.utils.grid import (
     make_log_age_grid,
 )
 from tengri.utils.host_array import device_table
-from tengri.utils.scale import apply_log10_scale, log10_four_pi_dl2
+from tengri.utils.scale import apply_log10_scale, log10_four_pi_dl2, sed_unit_log10
 
 #: Gaussian-stencil quadrature for :meth:`SEDModel._line_igm_transmission`
 #: (#2520): a line is not a delta function in observed wavelength, so the
@@ -3026,6 +3026,14 @@ def feature_lut_serves_line_channel(model) -> bool:
     return not (callable(has_catalog) and has_catalog())
 
 
+def _physical_rest_sed(state, sed):
+    """``sed`` in erg/s/Hz: undo the float32 hat unit U = 2**100 at a public surface (#1388).
+
+    A no-op (the same array) when ``state.sed_unit_log10`` is 0.0, so float64 is untouched.
+    """
+    return sed * 2.0**100 if state.sed_unit_log10 != 0.0 else sed
+
+
 class SEDModel(_ModelRuntime):
     """Differentiable SED forward model with modular physics and clean API.
 
@@ -5673,8 +5681,12 @@ class SEDModel(_ModelRuntime):
         # AGN config inherits the verdict.
         state_lo = self.predict_state(params_lo, fixed_values=fixed_values)
         state_hi = self.predict_state(params_hi, fixed_values=fixed_values)
-        sed_lo = SEDResult(wavelength=state_lo.wave, sed=state_lo.sed_intrinsic)
-        sed_hi = SEDResult(wavelength=state_hi.wave, sed=state_hi.sed_intrinsic)
+        sed_lo = SEDResult(
+            wavelength=state_lo.wave, sed=_physical_rest_sed(state_lo, state_lo.sed_intrinsic)
+        )
+        sed_hi = SEDResult(
+            wavelength=state_hi.wave, sed=_physical_rest_sed(state_hi, state_hi.sed_intrinsic)
+        )
 
         # F1: Check for non-finite values (NaN, Inf). If either SED contains non-finite
         # values, the measurement cannot be made and the model must be fixed.
@@ -7404,14 +7416,18 @@ class SEDModel(_ModelRuntime):
             # but the orchestrator hasn't been wired to that extension
             # yet). Mismatched shapes would otherwise break boolean
             # masking on (wavelength, sed) pairs in test_panchromatic_*.
-            return SEDResult(wavelength=state.wave, sed=state.sed_intrinsic)
+            return SEDResult(
+                wavelength=state.wave, sed=_physical_rest_sed(state, state.sed_intrinsic)
+            )
         # Custom rest-frame wavelength grid: interpolate the orchestrator's
         # SED onto it. Pure post-processing, keeps the orchestrator's
         # internal grid contract (state.wave / state.derived[...]) clean,
         # at the same accuracy a user gets from
         # ``np.interp(custom_wave, ssp_wave, sed)``.
         wave_target = jnp.asarray(wave)
-        sed_interp = jnp.interp(wave_target, state.wave, state.sed_intrinsic)
+        sed_interp = jnp.interp(
+            wave_target, state.wave, _physical_rest_sed(state, state.sed_intrinsic)
+        )
         return SEDResult(wavelength=wave_target, sed=sed_interp)
 
     def predict_obs_sed(self, params, wave=None):
@@ -9700,7 +9716,9 @@ class SEDModel(_ModelRuntime):
         if state is None:
             rest = self._predict_rest_sed(params, fixed_values=fixed_values)
         else:
-            rest = SEDResult(wavelength=state.wave, sed=state.sed_intrinsic)
+            rest = SEDResult(
+                wavelength=state.wave, sed=_physical_rest_sed(state, state.sed_intrinsic)
+            )
         wave_rest, flux_rest = rest.wavelength, rest.sed
         if broaden:
             flux_rest = broaden_index_sed(wave_rest, flux_rest, sigma_v_kms)
@@ -10274,7 +10292,9 @@ class SEDModel(_ModelRuntime):
             # as the ``_feature_fast_indices`` slope-index gap).
             rest = self._predict_rest_sed(params, fixed_values=fixed_values)
         else:
-            rest = SEDResult(wavelength=state.wave, sed=state.sed_intrinsic)
+            rest = SEDResult(
+                wavelength=state.wave, sed=_physical_rest_sed(state, state.sed_intrinsic)
+            )
         fluxes = jnp.stack(
             [
                 measure_line_flux_jax(rest.wavelength, rest.sed, ld, log10_4pi_dl2)
@@ -11605,7 +11625,16 @@ class SEDModel(_ModelRuntime):
         # chain runs on the SSP grid only (typically 91–100000 Å) and
         # the multiwavelength contributions are confined to that range.
         wave = self._rest_wavelength
-        state0 = ForwardState(wave=wave, sed_observed=jnp.ones_like(wave))
+        # #1388: the SED arrays are carried in the float32 unit U = 2**100 (0.0 in float64).
+        # It stays 0.0 while any component of the chain still creates a physical L_nu (AGN, radio,
+        # X-ray, shock: stage 3 of #1388 flips each one's ``supports_sed_unit``), so those
+        # models keep the exact pre-#1388 arithmetic.
+        _hat = all(getattr(c, "supports_sed_unit", False) for c in chain)
+        state0 = ForwardState(
+            wave=wave,
+            sed_observed=jnp.ones_like(wave),
+            sed_unit_log10=sed_unit_log10(wave) if _hat else 0.0,
+        )
         del build_components  # silence unused-import warning; used in helper
 
         # Inject Fixed values from spec for parameters absent from

@@ -22,7 +22,7 @@ from __future__ import annotations
 import inspect
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, ClassVar
 
 import jax.numpy as jnp
 
@@ -422,6 +422,9 @@ class AgeBinnedDustComponent(TemplateThreading):
        Starlight by Dust in Galaxies," ApJ, 539, 718 (2000).
        https://doi.org/10.1086/309250
     """
+
+    #: The component carries its SED as hat = L_nu / U in float32 (#1388).
+    supports_sed_unit: ClassVar[bool] = True
 
     config: AgeBinnedDustComponentConfig = field(default_factory=AgeBinnedDustComponentConfig)
     name: str = "dust"
@@ -894,6 +897,7 @@ class AgeBinnedDustComponent(TemplateThreading):
             nu,
             wave=wave,
             lyman_cutoff_aa=_eb_cutoff,
+            sed_unit_log10=state.sed_unit_log10,
         )
         # HII-region dust-heating credit: the same helper, population and gate
         # as two_component (the credited LyC is that of the population the
