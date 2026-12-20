@@ -38,6 +38,8 @@ from tengri.utils.physics_constants import LYMAN_LIMIT_AA
 
 __all__ = ["SubbandFold", "subband_fold", "subband_fold_table"]
 
+TABLE_FIELDS = ("phi", "num_rest")
+
 
 class SubbandFold(NamedTuple):
     """The exact fold of one sub-band tensor.
@@ -65,6 +67,8 @@ class SubbandFold(NamedTuple):
     nodes_rest: np.ndarray
     phi: np.ndarray
     num_rest: np.ndarray
+
+    # Table-backed folds omit ratio and nodes_rest; per-z folds retain all four.
 
 
 def _transmission(igm_model, wave_rest, z):
@@ -295,12 +299,14 @@ def subband_fold_table(ssp_data, bands, z_grid, *, igm_model) -> SubbandFold:
     ssp_data, bands, igm_model
         As :func:`subband_fold`.
     z_grid : array_like, shape (n_z,)
-        Redshift nodes of the z-table the ratio multiplies.
+        Redshift nodes of the z-table the folded integrals use.
 
     Returns
     -------
     SubbandFold
-        Arrays of shape ``(n_z, n_met, n_age, n_filters, n_chunks)``.
+        ``ratio`` and ``nodes_rest`` are ``None``; ``phi`` and ``num_rest`` have
+        shape ``(n_z, n_met, n_age, n_filters, n_chunks)``. The per-z
+        :func:`subband_fold` keeps all four fields.
     """
     from tengri.components.igm import _subband_cache
 
@@ -311,12 +317,12 @@ def subband_fold_table(ssp_data, bands, z_grid, *, igm_model) -> SubbandFold:
     key = _subband_cache.exact_fold_key(ssp_data, bands, z_grid, igm_model=igm_model)
     cached = _subband_cache.memo_get(key)
     if cached is None:
-        # (ratio, nodes) stacked on axis 0, then (n_z, n_met, n_age, n_filters, n_chunks).
+        # TABLE_FIELDS stacked on axis 0, then (n_z, n_met, n_age, n_filters, n_chunks).
         cached = _subband_cache.load(
             key,
             prefix=_subband_cache.EXACT_FOLD_PREFIX,
             expected_shape=(
-                len(SubbandFold._fields),
+                len(TABLE_FIELDS),
                 z_grid.size,
                 *np.shape(ssp_data.ssp_flux)[:-1],  # (n_met[, n_alpha], n_age)
                 len(filters),
@@ -326,7 +332,8 @@ def subband_fold_table(ssp_data, bands, z_grid, *, igm_model) -> SubbandFold:
         if cached is not None:
             _subband_cache.memo_put(key, cached)
     if cached is not None:
-        return SubbandFold(*np.asarray(cached))
+        cached = np.asarray(cached)
+        return SubbandFold(None, None, cached[0], cached[1])
 
     wave_rest, templates_T, filter_arrays = _host_inputs(ssp_data, filters)
     transmissions = _transmission_table(igm_model, wave_rest, z_grid)
@@ -343,13 +350,11 @@ def subband_fold_table(ssp_data, bands, z_grid, *, igm_model) -> SubbandFold:
             filter_arrays=filter_arrays,
         )
         if table is None:
-            table = np.empty(
-                (len(SubbandFold._fields), z_grid.size, *fold.ratio.shape), dtype=np.float64
-            )
-        for k, name in enumerate(SubbandFold._fields):
+            table = np.empty((len(TABLE_FIELDS), z_grid.size, *fold.phi.shape), dtype=np.float64)
+        for k, name in enumerate(TABLE_FIELDS):
             table[k, i] = getattr(fold, name)
         del fold
-    # One array on disk: (4, n_z, ...) = (ratio, nodes, phi, num_rest).
+    # One array on disk: (2, n_z, ...) = (phi, num_rest).
     _subband_cache.memo_put(key, table)
     _subband_cache.store(key, table, prefix=_subband_cache.EXACT_FOLD_PREFIX)
-    return SubbandFold(*table)
+    return SubbandFold(None, None, table[0], table[1])
