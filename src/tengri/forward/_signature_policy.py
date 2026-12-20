@@ -85,20 +85,6 @@ SIGNATURE_POLICY: KeyPolicy = {
     "d_log_age": content("log-age grid spacing"),
     "ssp_ages_yr": content("SSP age nodes in years"),
     "ssp_log_ages_yr": content("SSP log10(age/yr) nodes"),
-    "_csp_age_dt": exclude(
-        "deterministic function of ssp_ages_yr (content-keyed above) AND the "
-        "deprecated, no-effect csp_integration knob (#1500, excluded below): "
-        "csp_age_dt(ssp_ages_yr, csp_integration) reads the knob directly, so "
-        "keying this row transitively re-admits csp_integration's dead variation "
-        "and reopens exactly the bug _csp_integration's own exclusion closed --"
-        "measured: four of the five csp_integration values produced four distinct "
-        "signatures via this row alone before it was excluded here"
-    ),
-    "_csp_matrix": exclude(
-        "same hazard as _csp_age_dt immediately above: None for four of the five "
-        "deprecated csp_integration values and, on the fifth ('log_interp'), a "
-        "deterministic function of the already-keyed ssp_ages_yr"
-    ),
     "_dl_cm_fixed": content("fixed luminosity distance, derived from _z_fixed"),
     # ── SSP-derived scalars ──────────────────────────────────────────
     "_n_grid": content("stochastic-SFH grid resolution changes the graph shape"),
@@ -291,7 +277,6 @@ SIGNATURE_POLICY: KeyPolicy = {
     "_index_window_lut_cache": exclude("memo cache computed from keyed structure"),
     "_line_window_lut_cache": exclude("memo cache computed from keyed structure"),
     "_property_catalog": exclude("memo cache computed from keyed structure"),
-    "_state": exclude("runtime state container rebuilt from keyed structure"),
     "_csp_integration": exclude(
         "deliberately NOT part of the signature. Every value produces an "
         "identical program (#1500); including it split the compile cache five "
