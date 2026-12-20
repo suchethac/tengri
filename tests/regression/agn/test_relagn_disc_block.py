@@ -78,11 +78,11 @@ class TestRelagnDiscBlockRegistration:
         -----
         **Marker:** contract
 
-        Parameters consumed: agn_log_mbh, agn_log_mdot, agn_astar, agn_cos_inc.
+        Parameters consumed: agn_log_mbh, agn_log_mdot, agn_astar, agn_inc_deg.
         """
         from tengri.components.agn.blocks._consumes import AGN_BLOCK_CONSUMES
 
-        expected = frozenset({"agn_log_mbh", "agn_log_mdot", "agn_astar", "agn_cos_inc"})
+        expected = frozenset({"agn_log_mbh", "agn_log_mdot", "agn_astar", "agn_inc_deg"})
         actual = AGN_BLOCK_CONSUMES.get(("disc", "relagn"))
 
         assert actual is not None, "relagn disc block not in AGN_BLOCK_CONSUMES"

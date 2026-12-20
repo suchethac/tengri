@@ -154,7 +154,13 @@ from tengri.parameters.agn_ownership import (  # noqa: F401
     cigale_spelling_hint,
 )
 from tengri.parameters.parameters import CUE_FULL_CATALOG_DEFAULT, Parameters
-from tengri.parameters.priors import Distribution, Fixed, Uniform, _is_default_fixed
+from tengri.parameters.priors import (
+    Distribution,
+    Fixed,
+    IsotropicInclination,
+    Uniform,
+    _is_default_fixed,
+)
 from tengri.parameters.sentinels import (
     DEFAULT,
     FREE,
@@ -1956,8 +1962,10 @@ def _narrow_free_priors_to_grid(
     -----
     **JIT-compatible**: not applicable; composition-time only.
 
-    - Only :class:`~tengri.parameters.priors.Uniform` declarations are resolved.
-      A non-Uniform declaration keeps its prior and falls through to the
+    - Only :class:`~tengri.parameters.priors.Uniform` and
+      :class:`~tengri.parameters.priors.IsotropicInclination` declarations are
+      resolved, each keeping its shape on the narrowed range. Any other
+      declaration keeps its prior and falls through to the
       warning in ``Parameters._warn_on_grid_overhang``.
     - The **declaration is never edited** in the registry. ``dust_lgU`` is
       shared with ``draine2021_pah_ir``, whose grid need not match
@@ -1976,7 +1984,7 @@ def _narrow_free_priors_to_grid(
             if provenance.get(pname) not in _DECLARATION_SOURCED_FREE:
                 continue
             dist = resolved.get(pname)
-            if not isinstance(dist, Uniform):
+            if not isinstance(dist, (Uniform, IsotropicInclination)):
                 continue
             # An offset parameter (gas_logno, #2693) is bounded through its shift.
             s_lo, s_hi = support_shift(
@@ -2006,7 +2014,9 @@ def _narrow_free_priors_to_grid(
             default = dist.default
             if default is not None:
                 default = min(max(default, new_lo), new_hi)
-            resolved[pname] = Uniform(
+            # The resolved prior keeps the declaration's shape on the narrowed range:
+            # an isotropic inclination stays uniform in cos i (D16).
+            resolved[pname] = type(dist)(
                 new_lo,
                 new_hi,
                 dist.description,

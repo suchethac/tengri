@@ -46,7 +46,7 @@ def _composable_agn():
         "torus": {"type": "skirtor", "agn_torus_frac": Fixed(1.0), "all_params": Fixed(DEFAULT)},
         "atten": {"type": "none"},
         "agn_log_lbol": Fixed(11.0),
-        "agn_cos_inc": Fixed(float(np.cos(np.radians(30.0)))),
+        "agn_inc_deg": Fixed(30.0),
         "all_params": Fixed(DEFAULT),
     }
 
