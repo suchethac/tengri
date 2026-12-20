@@ -191,6 +191,18 @@ def test_themis_md_over_mh_round_trips_and_refuses_bad_values(synthetic_ssp_wide
         )
 
 
+def test_themis_file_with_power_but_no_ratios_is_refused(tmp_path):
+    import h5py
+
+    from tengri.components.dust.emission.templates.themis import _mass_scale
+
+    path = tmp_path / "themis_no_ratios.h5"
+    with h5py.File(path, "w") as f:
+        f["power_per_h_u1"] = np.ones(11)
+    with pytest.raises(ConfigError, match="md_over_mh_jones2017"):
+        _mass_scale(str(path))
+
+
 def test_a_model_without_a_mass_scale_raises_the_named_error(synthetic_ssp_wide):
     # Dale 2014 has no mass scale: asking for log_dust_mass raises and names the
     # models that publish one; THEMIS is now among them.

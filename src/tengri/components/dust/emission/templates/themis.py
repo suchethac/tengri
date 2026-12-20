@@ -241,6 +241,14 @@ def _mass_scale(path: str) -> dict:
     with h5py.File(path, "r") as f:
         if "power_per_h_u1" not in f:
             return {}
+        missing = [
+            f"md_over_mh_{n}" for n in MD_OVER_MH_CHOICES if f"md_over_mh_{n}" not in f.attrs
+        ]
+        if missing:
+            raise ConfigError(
+                f"{path} has power_per_h_u1 but no {', '.join(missing)} attribute; rebuild it "
+                "with scripts/add_themis_mass_scale.py."
+            )
         return {
             "p_h_u1": jnp.asarray(f["power_per_h_u1"][()]),
             **{
