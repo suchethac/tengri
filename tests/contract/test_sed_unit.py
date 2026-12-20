@@ -71,3 +71,14 @@ def test_forward_state_carries_the_unit_as_static_metadata():
     out = jax.jit(lambda s: s.with_(sed_intrinsic=s.sed_intrinsic * 2.0))(carried)
     assert out.sed_unit_log10 == 30.103
     assert isinstance(out.sed_unit_log10, float)
+
+
+@pytest.mark.contract
+def test_force_sed_unit_overrides_the_dtype_choice_and_restores():
+    from tengri.utils.scale import force_sed_unit_log10
+
+    grid = jnp.asarray(np.linspace(1, 2, 5), dtype=jnp.float64)
+    assert sed_unit_log10(grid) == 0.0
+    with force_sed_unit_log10(SED_UNIT_LOG10_F32):
+        assert sed_unit_log10(grid) == SED_UNIT_LOG10_F32
+    assert sed_unit_log10(grid) == 0.0
