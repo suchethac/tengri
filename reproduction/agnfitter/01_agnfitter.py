@@ -2002,7 +2002,7 @@ _MAP = [
      "agn_torus_frac = P_TO / (10^agn_log_lbol L_sun) with P_TO = 10^TO x (integral of the unit template T_TO at the "
      "fitted inclination, nu in Hz), so the inclination dependence of the template integral enters through P_TO "
      f"(CAT3D: x{_cat_up_lo:.2f} to x{_cat_up_hi:.2f} over inclination, section 3); agn_inc_deg = incl_AF [deg] "
-     "(tengri takes a cosine, upstream degrees); agn_a_cat3d, agn_fwd_cat3d direct. "
+     "(both in degrees); agn_a_cat3d, agn_fwd_cat3d direct. "
      f"Measured on this model: torus power / (10^lbol L_sun) = {_frac_meas:.4f}"),
     ("scatter on alpha_ox, Gamma, N_H", ["xray_delta_alpha_ox", "xray_gamma_agn", "xray_log_nh"],
      "direct, with xray_log_nh = 0 for the unabsorbed upstream corona. The corona anisotropy follows agn_inc_deg "
