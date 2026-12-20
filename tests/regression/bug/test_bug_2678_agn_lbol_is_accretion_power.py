@@ -255,7 +255,9 @@ def _build_model(ssp, i_deg):
             "torus": {"type": "none"},
             "atten": {"type": "none"},
             "agn_log_lbol": Fixed(_LOG_LBOL),
-            "agn_cos_inc": Fixed(_COS[i_deg]),
+            # The public spelling is degrees from the polar axis; the literal reproduces
+            # cos i to round-off (the seam recomputes cos(radians(inc_deg))).
+            "inc_deg": Fixed(float(np.degrees(np.arccos(_COS[i_deg])))),
             "all_params": Fixed(DEFAULT),
         },
         redshift=Fixed(0.0),

@@ -50,12 +50,12 @@ References
 .. [3] M. Boquien et al., "CIGALE: a python Code Investigating GALaxy Emission,"
    A&A 622, A103 (2019). arXiv:1811.03094.
 
-.. GENERATED FROM PYTHON SOURCE LINES 34-148
+.. GENERATED FROM PYTHON SOURCE LINES 34-152
 
 
 
 .. image-sg:: /auto_examples/agn/images/sphx_glr_plot_skirtor_xcigale_sweep_001.png
-   :alt: SKIRTOR torus (full X-CIGALE grid): optical depth and inclination, Optical-depth sweep  ($\cos i = 0.85$), Inclination sweep  ($\tau = 7$)
+   :alt: SKIRTOR torus (full X-CIGALE grid): optical depth and inclination, Optical-depth sweep  ($i = 31.8\degree$), Inclination sweep  ($\tau = 7$)
    :srcset: /auto_examples/agn/images/sphx_glr_plot_skirtor_xcigale_sweep_001.png
    :class: sphx-glr-single-img
 
@@ -64,7 +64,7 @@ References
 
  .. code-block:: none
 
-    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:551: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
+    /tengri/src/tengri/components/stellar/sps/dsps_wrapper.py:545: UserWarning: 'ssp_mist_c3k_hr_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5' is a wNE (with-Nebular-Emission) SSP: nebular continuum and lines are already baked into the templates at fixed logU/logZ_gas. Pair it with the default baked-in nebular backend only: adding neb={'type': 'cue'} or a CLOUDY grid on top double-counts nebular emission.
       return load_ssp_data(
 
 
@@ -110,8 +110,10 @@ References
     # SKIRTOR grid (CIGALE subset): tau 3-11, oa 10-80, cos i in (0, 1].
     TAU_VALUES = np.linspace(3.0, 11.0, 7)
     COS_INC_VALUES = np.linspace(0.1, 0.95, 7)
+    INC_DEG_VALUES = np.degrees(np.arccos(COS_INC_VALUES))  # the viewing angle, agn_inc_deg
     OA_REF = 40.0
     COS_INC_REF = 0.85
+    INC_DEG_REF = float(np.degrees(np.arccos(COS_INC_REF)))
     TAU_REF = 7.0
 
     BASE_AGN = {
@@ -122,10 +124,12 @@ References
     }
 
 
-    def _build_sed(torus: dict | None) -> tuple[np.ndarray, np.ndarray]:
+    def _build_sed(torus: dict | None, inc_deg: float | None = None) -> tuple[np.ndarray, np.ndarray]:
         agn = dict(BASE_AGN)
         if torus is not None:
             agn["torus"] = torus
+        if inc_deg is not None:
+            agn["inc_deg"] = inc_deg
         model = tengri.SEDModel.build(
             ssp, sfh=SFH, dust_attenuation=DUST, agn=agn, redshift=tengri.Fixed(0.05)
         )
@@ -137,16 +141,16 @@ References
     WAVE, DISC_ONLY = _build_sed(None)
 
 
-    def torus_sed(oa: float, cos_inc: float, tau: float) -> tuple[np.ndarray, np.ndarray]:
+    def torus_sed(oa: float, inc_deg: float, tau: float) -> tuple[np.ndarray, np.ndarray]:
         """Return (wavelength [AA], nu*L_nu [erg/s]) for the SKIRTOR torus alone."""
         wave, total = _build_sed(
             {
                 "type": "skirtor",
                 "all_params": tengri.Fixed(tengri.DEFAULT),
                 "oa_skirtor": oa,
-                "cos_inc": cos_inc,
                 "tau_skirtor": tau,
-            }
+            },
+            inc_deg=inc_deg,
         )
         disc = np.interp(wave, WAVE, DISC_ONLY)
         return wave, C_AA / wave * np.clip(total - disc, 0.0, None)
@@ -159,20 +163,20 @@ References
     norm_t = mpl.colors.Normalize(vmin=TAU_VALUES.min(), vmax=TAU_VALUES.max())
     cmap_t = plt.get_cmap("viridis")
     for tau in TAU_VALUES:
-        wave, nu_l_nu = torus_sed(OA_REF, COS_INC_REF, tau)
+        wave, nu_l_nu = torus_sed(OA_REF, INC_DEG_REF, tau)
         ax.loglog(wave, nu_l_nu, color=cmap_t(norm_t(tau)), lw=1.6)
-    ax.set_title(rf"Optical-depth sweep  ($\cos i = {COS_INC_REF}$)", fontsize=10)
+    ax.set_title(rf"Optical-depth sweep  ($i = {INC_DEG_REF:.1f}\degree$)", fontsize=10)
     ax.set_ylabel(r"$\nu L_\nu$  [erg s$^{-1}$]")
     sm_t = mpl.cm.ScalarMappable(norm=norm_t, cmap=cmap_t)
     fig.colorbar(sm_t, ax=ax, pad=0.01).set_label(r"equatorial optical depth  $\tau$", fontsize=9)
 
     # ── Panel 2: inclination sweep ──────────────────────────────────────────
     ax = axes[1]
-    norm_i = mpl.colors.Normalize(vmin=COS_INC_VALUES.min(), vmax=COS_INC_VALUES.max())
+    norm_i = mpl.colors.Normalize(vmin=INC_DEG_VALUES.min(), vmax=INC_DEG_VALUES.max())
     cmap_i = plt.get_cmap("cividis")
-    for cos_inc in COS_INC_VALUES:
-        wave, nu_l_nu = torus_sed(OA_REF, cos_inc, TAU_REF)
-        ax.loglog(wave, nu_l_nu, color=cmap_i(norm_i(cos_inc)), lw=1.6)
+    for inc_deg in INC_DEG_VALUES:
+        wave, nu_l_nu = torus_sed(OA_REF, inc_deg, TAU_REF)
+        ax.loglog(wave, nu_l_nu, color=cmap_i(norm_i(inc_deg)), lw=1.6)
     ax.set_title(rf"Inclination sweep  ($\tau = {TAU_REF:.0f}$)", fontsize=10)
     sm_i = mpl.cm.ScalarMappable(norm=norm_i, cmap=cmap_i)
     fig.colorbar(sm_i, ax=ax, pad=0.01).set_label(r"$\cos i$  (1 = face-on)", fontsize=9)
@@ -194,7 +198,7 @@ References
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 13.633 seconds)
+   **Total running time of the script:** (0 minutes 27.486 seconds)
 
 
 .. _sphx_glr_download_auto_examples_agn_plot_skirtor_xcigale_sweep.py:

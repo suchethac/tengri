@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 r"""One inclination and one opening angle: torus screen, Fritz library and polar cone.
 
-``agn_cos_inc`` is the single inclination of every torus (:math:`i` from the polar axis). The
+``agn_inc_deg`` is the single inclination of every torus (:math:`i` from the polar axis). The
 dust-free polar cone of a torus has half-angle :math:`\theta_c`: :math:`90^\circ - {\rm oa}` for
 SKIRTOR (``agn_oa_skirtor`` is the elevation from the equatorial plane, Stalevski et al. 2016
 [1]_), and ``agn_fritz_oa`` itself for the Fritz et al. (2006) library [2]_ (full opening
@@ -9,7 +9,8 @@ SKIRTOR (``agn_oa_skirtor`` is the elevation from the equatorial plane, Stalevsk
 is :math:`\cos i > \cos\theta_c`, for the disc screen and the polar-dust mask alike, and both
 weights are the same logistic in :math:`\cos i` of width 0.025 about :math:`\cos\theta_c`, so
 they sum to one. The Fritz library's own elevation :math:`\psi = 90^\circ - i` is derived from
-the inclination, and an explicit ``agn_fritz_psy`` is refused.
+the inclination, and an explicit ``agn_fritz_psy`` is refused (the public angle is
+``agn_inc_deg``).
 
 The polar cone's solid-angle share is :math:`g(\Phi) = 7/18 - \sin^2\Phi/6 - 2\sin^3\Phi/9`
 (SKIRTOR; :math:`f_{\rm cone} = 18 g/7` against the bolometric disc) with
@@ -398,8 +399,10 @@ def _fritz_model(inputs, **torus):
 
 
 def test_explicit_agn_fritz_psy_is_refused(_model_inputs):
-    """``agn_fritz_psy`` is retired; the message names ``agn_cos_inc`` and the mapping."""
-    with pytest.raises(ValueError, match=r"agn_cos_inc.*psy = 90 deg - i"):
+    """``agn_fritz_psy`` is retired; the message names ``agn_inc_deg`` and the mapping."""
+    with pytest.raises(
+        ValueError, match=r"agn_fritz_psy(.|\n)*retired(.|\n)*agn_inc_deg = 90 - agn_fritz_psy"
+    ):
         _fritz_model(_model_inputs, agn_fritz_psy=Fixed(50.1))
 
 
@@ -800,7 +803,7 @@ def _agn_builder_model(inputs, **agn_extra):
             **atten_extra,
         },
         "agn_log_lbol": Fixed(11.0),
-        "agn_cos_inc": Fixed(1.0),
+        "inc_deg": Fixed(0.0),  # was agn_cos_inc=Fixed(1.0): face-on
         "all_params": Fixed(DEFAULT),
         **agn_extra,
     }
