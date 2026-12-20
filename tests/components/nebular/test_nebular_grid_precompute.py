@@ -367,7 +367,7 @@ def test_met_axis_snaps_to_ssp_nodes_and_interpolates_linearly():
     t = precompute_nebular_grid(m, _LW, n_grid=4)
 
     assert t.axis_names[0] == "met_logzsol"
-    assert t.axis_kinds == ("linear", "pchip"), t.axis_kinds
+    assert t.axis_kinds == ("pchip", "pchip"), t.axis_kinds
 
     axis = np.asarray(t.axes[0])
     nodes = _ssp_met_nodes(m)
@@ -456,14 +456,12 @@ def test_snapped_met_axis_beats_uniform_on_a_dense_sweep():
         f"snapped met axis ({worst['snapped']:.2%}) must beat uniform "
         f"({worst['uniform']:.2%}) at equal size"
     )
-    # Bar measured 2026-11-15 on main f37a20741 (121-point sweep, FSPS/MILES, 23-point axis):
-    # snapped 1.12 % (at logzsol 0.055, the widest near-solar node cell), uniform 2.35 %.
-    # Before #3434 (in #3462) the forward interpolated metallicity linearly across the SSP
-    # nodes, so knots on the nodes reproduced it (0.40 %). The forward is now node-exact
-    # cubic Hermite, which curves inside each node cell; a linear table cannot follow that
-    # curvature, and a denser snapped axis does not remove it (36 points: still 1.12 %).
-    # Matching the table's met interpolation to the forward's is tracked separately.
-    assert worst["snapped"] < 0.015, f"[OIII] worst-case {worst['snapped']:.2%} exceeds 1.5 %"
+    # Measured 2026-12-21 on main 7ce8ed95d (121-point sweep, FSPS/MILES, 23-point axis):
+    # snapped + PCHIP 0.40 % (34 points 0.44 %, 64 points 0.10 %); uniform + PCHIP 1.21 %;
+    # snapped + linear, the read before #3516, 0.95 % (0.82 %, 0.21 %). The forward reads
+    # metallicity by a C1 monotone PCHIP, which curves inside each node cell, so the table
+    # reads it by PCHIP on knots that include the nodes, and the bar is the 1 % of #3516.
+    assert worst["snapped"] < 0.01, f"[OIII] worst-case {worst['snapped']:.2%} exceeds 1 %"
 
 
 # ── DIG mixing on the grid (#2222) ──────────────────────────────────────────
