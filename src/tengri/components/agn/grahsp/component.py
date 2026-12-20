@@ -523,7 +523,8 @@ class GRAHSPSEDComponent(PublishedLuminosities):
         # L_lambda [erg/s/nm] -> L_nu [erg/s/Hz]: L_nu = L_lambda * lambda^2 / c
         L_nu = (bbb_total + torus_total) * wave_nm**2 / _C_NM_PER_S
         if use_ref or _unit != 0.0:
-from tengri.utils.scale import apply_log10_scale, log10_magnitude, pow10, sub_sed_unit
+            # #1388 stage 3: GRAHSP converts at source (hat = L_nu / U); log10 powers stay physical
+            L_nu = apply_log10_scale(L_nu, sub_sed_unit(offset, _unit))
         powers = self._published_luminosities(eval_params, templates_state)
         log_bol = log10_magnitude(powers["L_agn_bol"]) + offset
         published = {
