@@ -1052,6 +1052,8 @@ class Parameters:
         # silent no-op. Gated on _user_provided; agn_log_ledd is no longer in
         # those blocks' AGN_BLOCK_CONSUMES, so a scoped '*': FREE will not free
         # it: only an explicit override triggers this.
+        # Only when no active block reads it: the Synthesizer NLR/BLR line grids read
+        # agn_log_ledd as their log_eddington axis (#3750).
         if (
             self.agn_model == "composable"
             and getattr(self, "agn_disc_block", "none") in ("multicolor", "kubota_done")
@@ -1062,17 +1064,31 @@ class Parameters:
                 not _ledd_dist.is_fixed or abs(float(_ledd_dist.value) - (-1.0)) > 1e-9
             )
             if _ledd_active:
-                import warnings
+                from tengri.components.agn.blocks._consumes import agn_active_param_set
 
-                warnings.warn(
-                    f"agn_log_ledd has no effect on the "
-                    f"'{self.agn_disc_block}' disc: the Eddington ratio is now "
-                    "derived from agn_log_lbol and agn_log_mbh "
-                    "(lambda_Edd = L_bol / L_Edd, #846). Set the AGN luminosity "
-                    "via agn_log_lbol and remove agn_log_ledd.",
-                    UserWarning,
-                    stacklevel=2,
-                )
+                structural_kwargs = {
+                    "agn_model": self.agn_model,
+                    "agn_disc_block": self.agn_disc_block,
+                    "agn_nlr_block": self.agn_nlr_block,
+                    "agn_blr_block": self.agn_blr_block,
+                    "agn_feii_block": self.agn_feii_block,
+                    "agn_torus_block": self.agn_torus_block,
+                    "agn_attenuation_block": self.agn_attenuation_block,
+                }
+                active_params = agn_active_param_set(structural_kwargs)
+
+                if "agn_log_ledd" not in active_params:
+                    import warnings
+
+                    warnings.warn(
+                        f"agn_log_ledd has no effect on the "
+                        f"'{self.agn_disc_block}' disc: the Eddington ratio is now "
+                        "derived from agn_log_lbol and agn_log_mbh "
+                        "(lambda_Edd = L_bol / L_Edd, #846). Set the AGN luminosity "
+                        "via agn_log_lbol and remove agn_log_ledd.",
+                        UserWarning,
+                        stacklevel=2,
+                    )
 
         # --- Validate physical bounds ---
         self._validate_bounds()
