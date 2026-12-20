@@ -3,7 +3,7 @@
 
 This module ports four physics validations from removed gallery scripts (#1958):
 - DL07 Wien-law dust temperature proxy
-- Kennicutt (1998) Halpha→SFR coefficient with Chabrier correction
+- Halpha per ionizing photon (Case B) and the Halpha/SFR chain
 - Madau (1995) published-table IGM transmission
 - SED additivity (stellar + nebular + dust decomposition)
 
@@ -24,7 +24,7 @@ pytestmark = [pytest.mark.physics]
 
 
 # ============================================================================
-# FIXTURE: Module-scoped SSP for Kennicutt test (Chabrier, bare stellar)
+# FIXTURE: Module-scoped SSP for the Halpha tests (Chabrier, bare stellar)
 # ============================================================================
 
 
@@ -107,34 +107,24 @@ def test_dl07_wien_law_temperature_proxy():
 
 
 # ============================================================================
-# TEST 2: Kennicutt (1998) Halpha→SFR Coefficient (Chabrier IMF)
+# TEST 2: Halpha per ionizing photon and the Halpha/SFR chain (#4106)
 # ============================================================================
 
+# Case B Halpha energy per hydrogen-ionizing photon at 10^4 K [erg]
+# (Osterbrock & Ferland 2006, Table 4.2; the per-photon factor behind
+# Kennicutt 1998, Eq. 2).
+CASE_B_HALPHA_ERG_PER_PHOTON = 1.37e-12
 
-@pytest.mark.regression_paper
-def test_kennicutt_1998_halpha_sfr_chabrier(ssp_fsps_chabrier):
-    """Halpha-to-SFR coefficient matches Kennicutt (1998) with Chabrier IMF.
 
-    Reference: Kennicutt (1998), ApJ 498, 541, Eq. 2 (with Chabrier
-    IMF correction).
-    Regression: SFR / [M☉/yr] = 4.97e-42 × L(Hα) / [erg/s]
-
-    The test builds a young, dust-free model with constant SFR over ~10 Myr
-    (the timescale Hα traces), sweeps SFR values, and checks that the
-    implied Hα→SFR coefficient agrees with the canonical value.
-
-    Tolerance: 3% (calibration uncertainty in photon-to-SFR mapping and
-    finite ionizing photon tracking).
-    """
-    KENNICUTT_CHABRIER_COEFF = 4.97e-42  # SFR / L_Ha [Msun/yr / erg/s]
-
-    # Build young, dust-free, nebular model
-    model = tengri.SEDModel.build(
+@pytest.fixture(scope="module")
+def young_cue_model(ssp_fsps_chabrier):
+    """Dust-free Cue model with constant SFR over the last 10 Myr, z = 0."""
+    return tengri.SEDModel.build(
         ssp_fsps_chabrier,
         sfh={
             "type": "const",
             "all_params": tengri.Fixed(tengri.DEFAULT),
-            "start_gyr": 0.01,  # constant SFR over last 10 Myr (what Hα traces)
+            "start_gyr": 0.01,
             "end_gyr": 0.0,
             "log_total_mass": tengri.FREE,
         },
@@ -155,44 +145,57 @@ def test_kennicutt_1998_halpha_sfr_chabrier(ssp_fsps_chabrier):
         redshift=tengri.Fixed(0.0),
     )
 
-    # Baseline sample
-    baseline = dict(model.spec.sample(jax.random.PRNGKey(0)))
 
-    # Sweep SFR over [0.1, 100] M☉/yr
-    log_sfr_vals = np.linspace(-1.0, 2.0, 6)  # Representative subset
-    implied_coeff_vals = []
-
-    for log_sfr in log_sfr_vals:
-        log_total_mass = log_sfr + 7.0  # Over 10 Myr window
-        params = {**baseline, "sfh_const_log_total_mass": jnp.float64(log_total_mass)}
-
-        # Get 10 Myr SFR (what Hα traces)
-        sfh_q = model.predict_properties(params, names=("sfr_10myr",))
-        sfr_10myr = float(sfh_q["sfr_10myr"])
-
-        # Get Hα luminosity [erg/s] from nebular component: the linear ``halpha``
-        # property is in Lsun (#1206 §A), the coefficient is per erg/s, so read
-        # the log companion, which stays in dex re erg/s.
-        halpha_lum = 10.0 ** float(model.predict(params).log_halpha)
-
-        # Implied coefficient
-        if halpha_lum > 0:
-            implied_coeff = sfr_10myr / halpha_lum
-            implied_coeff_vals.append(implied_coeff)
-
-    implied_coeff_vals = np.array(implied_coeff_vals)
-
-    # Assert: mean implied coefficient within 10% of canonical value
-    # Tolerance accounts for photon-tracking calibration uncertainty and
-    # ionizing photon mapping approximations in the nebular emulator
-    mean_coeff = np.mean(implied_coeff_vals)
-    rel_error = np.abs(mean_coeff - KENNICUTT_CHABRIER_COEFF) / KENNICUTT_CHABRIER_COEFF
-
-    assert rel_error < 0.10, (
-        f"Kennicutt coefficient mismatch: "
-        f"measured {mean_coeff:.3e}, expected {KENNICUTT_CHABRIER_COEFF:.3e}, "
-        f"error {rel_error * 100:.1f}%"
+def _halpha_chain(model, log_total_mass):
+    """Return (sfr_10myr [Msun/yr], L(Halpha) [erg/s], Q_H [1/s]) at one mass."""
+    params = {
+        **dict(model.spec.sample(jax.random.PRNGKey(0))),
+        "sfh_const_log_total_mass": jnp.float64(log_total_mass),
+    }
+    props = model.predict_properties(params, names=("sfr_10myr", "log_q_h", "log_halpha"))
+    return (
+        float(props["sfr_10myr"]),
+        10.0 ** float(props["log_halpha"]),
+        10.0 ** float(props["log_q_h"]),
     )
+
+
+@pytest.mark.regression_paper
+def test_cue_halpha_per_ionizing_photon_is_case_b(young_cue_model):
+    """Cue's L(Halpha)/Q_H is within 5 % of Case B with no LyC escape.
+
+    Reference: Osterbrock & Ferland (2006), Table 4.2: Case B at 10^4 K gives
+    1.37e-12 erg of Halpha per hydrogen-ionizing photon. Measured 0.977 of it at
+    logU = -2.5 (0.966-0.982 over logU -3.5..-1, #4106). The 5 % allows for the
+    emulator's temperature and density dependence.
+    """
+    _, l_halpha, q_h = _halpha_chain(young_cue_model, 8.0)
+    ratio = l_halpha / (q_h * CASE_B_HALPHA_ERG_PER_PHOTON)
+    assert abs(ratio - 1.0) < 0.05, f"L(Halpha)/Q_H = {ratio:.4f} of Case B"
+
+
+@pytest.mark.conservation
+def test_halpha_sfr_coefficient_follows_the_ionizing_yield(young_cue_model):
+    """sfr_10myr / L(Halpha) is set by the model's own Q_H per unit SFR.
+
+    For constant star formation over 10 Myr, ``sfr_10myr`` must equal the
+    declared SFR (mass / 10 Myr; #3228 left out the 0-1 Myr cell, which read
+    11 % high), the coefficient must not depend on the SFR, and it must equal
+    SFR / (Q_H x 1.37e-12) up to the Case B factor tested above.
+
+    Not gated: the ratio to Kennicutt (1998) Eq. 2 rescaled to Chabrier,
+    4.97e-42 (Msun/yr)/(erg/s). This grid gives 4.00e-42 (0.81 of it), because
+    its ionizing yield per unit SFR is ~1.27x the yield behind that calibration
+    (owner ruling 2026-12-20, #4106).
+    """
+    coeffs = []
+    for log_sfr in (-1.0, 0.5, 2.0):
+        sfr, l_halpha, q_h = _halpha_chain(young_cue_model, log_sfr + 7.0)
+        np.testing.assert_allclose(sfr, 10.0**log_sfr, rtol=1e-2)
+        coeff = sfr / l_halpha
+        np.testing.assert_allclose(coeff, sfr / (q_h * CASE_B_HALPHA_ERG_PER_PHOTON), rtol=0.05)
+        coeffs.append(coeff)
+    np.testing.assert_allclose(coeffs, coeffs[0], rtol=1e-6)
 
 
 # ============================================================================
