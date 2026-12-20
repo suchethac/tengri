@@ -29,6 +29,7 @@ from tengri.components.nebular._shared import line_kinematics_for, render_nebula
 from tengri.components.sed_model_component import SEDModelComponent
 from tengri.config.exceptions import ConfigError
 from tengri.forward.line_catalog import LineContributor
+from tengri.observation.photometry import lnu_filter_integral_batch
 from tengri.parameters.priors import Uniform
 from tengri.protocols.component import SEDComponentConfig
 from tengri.utils.scale import pow10
@@ -94,8 +95,9 @@ class H2SEDComponent(LineContributor, SEDModelComponent):
 
     Notes
     -----
-    **JIT-compatible**: yes. **Gradient-safe**: yes. Exact path only; the precompute
-    tables refuse a model that carries it.
+    **JIT-compatible**: yes. **Gradient-safe**: yes. The exact path and the WavePrecomp
+    photometry path are supported; the SpectrumPrecomp and FeaturePrecomp tables refuse a
+    model that carries it.
 
     The line width and offset are those of the observation's kinematic groups, the same
     source the shock and nebular lines use.
@@ -260,13 +262,7 @@ class H2SEDComponent(LineContributor, SEDModelComponent):
             The keys listed in the class docstring.
         """
         intrinsic, attenuated = self._log_lums(p)
-        waves = self.line_catalog_waves()
-        line_sed = render_nebular_lines(
-            jnp.asarray(waves),
-            pow10(attenuated),
-            wave,
-            line_kinematics_for(p, self.observation, waves),
-        )
+        line_sed = self._line_sed(p, wave)
         published = {
             "sed_molecular": line_sed,
             "sed_line_contrib": line_sed,
@@ -277,3 +273,42 @@ class H2SEDComponent(LineContributor, SEDModelComponent):
             "L_H2": jnp.log10(jnp.sum(pow10(attenuated))),
         }
         return sed_in + line_sed, published
+
+    def _line_sed(self, p, wave):
+        """The rendered H2 line SED on ``wave`` [Angstrom], after the silicate screen."""
+        _, attenuated = self._log_lums(p)
+        waves = self.line_catalog_waves()
+        return render_nebular_lines(
+            jnp.asarray(waves),
+            pow10(attenuated),
+            wave,
+            line_kinematics_for(p, self.observation, waves),
+        )
+
+    def apply(self, state, params, ssp_data=None, template_data=None, ztable_data=None):
+        """Full-grid predict plus, under WavePrecomp, the band-integrated line tables.
+
+        The base ``apply`` would sample this component at the filter effective wavelengths;
+        the H2 lines are narrower than any bandpass, so the band tables integrate the
+        rendered line SED through each filter, the way the reference line contributor does.
+        """
+        # The base class would integrate a line at the filter's effective wavelength;
+        # the band tables here integrate the line SED through each filter.
+        eff = state.derived.get("filter_eff_waves")
+        bare = state.with_(derived=state.derived.with_(filter_eff_waves=None))
+        out = super().apply(bare, params, ssp_data, template_data, ztable_data)
+        sed = self._line_sed(self.slice_params(params), state.wave)
+        published = {}
+        fw = state.derived.get("phot_filter_waves_padded")
+        if eff is not None and fw is not None:
+            ft = state.derived["phot_filter_trans_padded"]
+            convention = state.derived["phot_band_spec"].convention
+            z = self.slice_params(params)["redshift"]
+            published["line_contrib_phot_lnu_precomp"] = lnu_filter_integral_batch(
+                sed, state.wave, fw, ft, z, convention=convention
+            )
+            published["line_contrib_restband_lnu_precomp"] = lnu_filter_integral_batch(
+                sed, state.wave, fw, ft, 0.0, convention=convention
+            )
+        derived = self._merge_published(out.derived, published)
+        return out.with_(derived=derived.with_(filter_eff_waves=eff))

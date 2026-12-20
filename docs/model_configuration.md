@@ -589,7 +589,7 @@ molecular={'h2': {'type': 'powerlaw', 'tau_si': Fixed(0.0), 'rates': 'flower_rou
 - The parameters (`mol_h2_log_mass`, `slope`, `log_density`, `log_h_ratio`, `opr_frac`, `tau_si`) are **free by default** once the block is on.
 - A flat `molecular={'type': 'powerlaw'}` raises and shows the sub-block form.
 - The lines sit behind their own silicate screen; the stellar dust screen never touches them.
-- Exact path only for now: `WavePrecomp`, `SpectrumPrecomp` and `FeaturePrecomp` refuse a model with the group, and `Fitter(approx='auto')` takes the exact path.
+- The exact path and `WavePrecomp` (photometry) carry the lines; `SpectrumPrecomp` and `FeaturePrecomp` refuse a model with the group, and `Fitter(approx='auto')` takes the exact path.
 - See the molecular model reference for the physics.
 
 
