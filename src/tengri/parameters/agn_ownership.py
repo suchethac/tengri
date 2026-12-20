@@ -284,6 +284,44 @@ _AGN_CONSUMES_CATEGORY: dict[str, str] = {
 }
 
 
+def refuse_eddington_ratio_override(agn_model: str | None, disc_block: str | None) -> None:
+    """Raise ``ConfigError`` for ``agn_log_ledd`` on a build whose disc derives the ratio.
+
+    One Eddington ratio per model (#3750): the ``kubota_done`` and ``multicolor`` discs derive
+    ``log10(L_bol / L_Edd)`` from ``agn_log_lbol`` and ``agn_log_mbh``, and the runner hands
+    that value to the NLR/BLR line grids too, so ``agn_log_ledd`` is not a parameter there.
+    Callers decide whether the user named it (the grammar by provenance, the flat constructor
+    by the keywords it was given) and call this only then.
+
+    Parameters
+    ----------
+    agn_model : str or None
+        The build's ``agn_model``; only ``"composable"`` selects blocks.
+    disc_block : str or None
+        The build's selected disc type.
+
+    Raises
+    ------
+    ConfigError
+        When the disc derives the ratio.
+
+    Notes
+    -----
+    **JIT-compatible**: no, pure-Python builder-time check.
+    """
+    from tengri.components.agn.blocks._consumes import EDDINGTON_DERIVING_DISCS
+    from tengri.config.exceptions import ConfigError
+
+    if agn_model == "composable" and disc_block in EDDINGTON_DERIVING_DISCS:
+        raise ConfigError(
+            f"agn_log_ledd is not a parameter of the '{disc_block}' disc: the Eddington "
+            "ratio is the disc-derived log10(L_bol / L_Edd) = agn_log_lbol + log10(L_sun) "
+            "- log10(L_Edd(agn_log_mbh)), and the NLR/BLR line grids read that same ratio "
+            "(one Eddington ratio per model, #3750). Set agn_log_lbol and/or agn_log_mbh "
+            "instead, and remove agn_log_ledd."
+        )
+
+
 def _agn_subblock_declared_params(
     category: str,
     block_type: str | None,
@@ -574,7 +612,7 @@ def _first_unowned_reader(name: str, category: str, selection: Mapping[str, str]
     bool
         Whether ``category`` is the first selected reader of ``name`` (excluding its owner).
     """
-    from tengri.components.agn.blocks._consumes import AGN_BLOCK_CONSUMES
+    from tengri.components.agn.blocks._consumes import block_consumes
 
     owner = _agn_param_group(name)[len("agn.") :]
     for cat in _AGN_CONSUMES_CATEGORY:
@@ -584,7 +622,9 @@ def _first_unowned_reader(name: str, category: str, selection: Mapping[str, str]
         if not block_type or block_type == "none":
             continue
         consumes_cat = _AGN_CONSUMES_CATEGORY.get(cat, cat)
-        if name in AGN_BLOCK_CONSUMES.get((consumes_cat, block_type), frozenset()):
+        if name in (
+            block_consumes(consumes_cat, block_type, (selection or {}).get("disc")) or frozenset()
+        ):
             return cat == category
     return False
 
@@ -626,7 +666,7 @@ def _agn_subblock_companion_params(
     frozenset of str
         Companion names this block's own wildcard may free.
     """
-    from tengri.components.agn.blocks._consumes import AGN_BLOCK_CONSUMES
+    from tengri.components.agn.blocks._consumes import block_consumes
 
     selection = dict(selection or {})
     out = _agn_own_side_companion_params(category, block_type, selection)
@@ -647,7 +687,7 @@ def _agn_subblock_companion_params(
     # reaches what the disc reads.
     owning_group = f"agn.{category}"
     consumes_cat = _AGN_CONSUMES_CATEGORY.get(category, category)
-    for name in AGN_BLOCK_CONSUMES.get((consumes_cat, block_type), frozenset()):
+    for name in block_consumes(consumes_cat, block_type, selection.get("disc")) or frozenset():
         if not is_cross_category_companion(name, owning_group):
             continue
         owner_category = _agn_param_group(name)[len("agn.") :]
@@ -662,7 +702,9 @@ def _agn_subblock_companion_params(
         # feii and read by the analytic BLR block, and R33 gives it to the feii
         # wildcard on exactly that build. Without this second half both blocks
         # declared it, so which disposition won depended on resolution order.
-        if name in AGN_BLOCK_CONSUMES.get((owner_consumes_cat, owner_type), frozenset()):
+        if name in (
+            block_consumes(owner_consumes_cat, owner_type, selection.get("disc")) or frozenset()
+        ):
             continue
         if name in _agn_own_side_companion_params(owner_category, owner_type, selection):
             continue

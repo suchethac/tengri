@@ -477,6 +477,11 @@ AGN_MODEL_CONSUMES: dict[str, frozenset[str]] = {
     ),
 }
 
+#: Disc blocks that DERIVE the Eddington ratio from ``agn_log_lbol`` and ``agn_log_mbh``
+#: (#846, #3750). On these discs ``agn_log_ledd`` is not a parameter: the runner hands every
+#: line block the derived ratio, and setting ``agn_log_ledd`` is a ``ConfigError``.
+EDDINGTON_DERIVING_DISCS: frozenset[str] = frozenset({"multicolor", "kubota_done"})
+
 _BLOCK_SELECTOR_KWARGS: tuple[tuple[str, str], ...] = (
     ("disc", "agn_disc_block"),
     ("nlr", "agn_nlr_block"),
@@ -491,9 +496,45 @@ __all__ = [
     "AGN_MODEL_CONSUMES",
     "AGN_SHARED_PARAMS",
     "ALL_AGN_PARAMS",
+    "EDDINGTON_DERIVING_DISCS",
     "agn_active_param_set",
+    "block_consumes",
     "monolithic_agn_declared_params",
 ]
+
+
+def block_consumes(
+    category: str, block_type: str, disc_block: str | None = None
+) -> frozenset[str] | None:
+    """Declared reads of one ``(category, block_type)`` on a build whose disc is ``disc_block``.
+
+    The table entry, less ``agn_log_ledd`` when the selected disc derives the Eddington ratio
+    (:data:`EDDINGTON_DERIVING_DISCS`): the runner then hands the line blocks the derived
+    value, so on that build the declared name is read by nothing (#3750). Every grammar-side
+    reader of the table goes through this one function.
+
+    Parameters
+    ----------
+    category : str
+        Consumes category (``"disc"``, ``"nlr"``, ``"blr"``, ...).
+    block_type : str
+        Registered type within the category.
+    disc_block : str, optional
+        The build's selected disc type; ``None`` or ``"none"`` when unknown or absent.
+
+    Returns
+    -------
+    frozenset of str or None
+        The parameters read, or ``None`` when the table has no entry.
+
+    Notes
+    -----
+    **JIT-compatible**: no, pure-Python builder-time helper.
+    """
+    consumed = AGN_BLOCK_CONSUMES.get((category, block_type))
+    if consumed is not None and disc_block in EDDINGTON_DERIVING_DISCS:
+        return consumed - {"agn_log_ledd"}
+    return consumed
 
 
 def agn_active_param_set(structural_kwargs: dict) -> frozenset[str]:
@@ -534,7 +575,7 @@ def agn_active_param_set(structural_kwargs: dict) -> frozenset[str]:
         block_type = structural_kwargs.get(kwarg, "none")
         if not block_type or block_type == "none":
             continue
-        consumed = AGN_BLOCK_CONSUMES.get((category, block_type))
+        consumed = block_consumes(category, block_type, structural_kwargs.get("agn_disc_block"))
         if consumed is None:
             return ALL_AGN_PARAMS  # unknown/grid-gated block: safe over-free
         active |= consumed

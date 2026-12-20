@@ -353,6 +353,38 @@ def _log10_eddington_luminosity(log_mbh: float) -> float:
     return _LOG10_L_EDD_1MSUN + log_mbh
 
 
+def derived_log_eddington_ratio(agn_log_lbol: float, agn_log_mbh: float) -> float:
+    r"""Eddington ratio the disc derives, :math:`\log_{10}(L_{\rm bol}/L_{\rm Edd})`.
+
+    The one definition every consumer of the model's Eddington ratio reads: the
+    ``kubota_done`` and ``multicolor`` discs (inside their own shape) and the
+    Synthesizer NLR/BLR line grids (through ``compose_l_nu``). Unclipped; each
+    consumer clips to its own axis.
+
+    .. math::
+
+        \log_{10}\lambda_{\rm Edd} = \log_{10}L_{\rm bol}
+        - \log_{10}L_{\rm Edd}(M_{\rm BH}),
+
+    Parameters
+    ----------
+    agn_log_lbol : float
+        Bolometric luminosity [log10(L_sun)].
+    agn_log_mbh : float
+        Black hole mass [log10(M_sun)].
+
+    Returns
+    -------
+    float
+        :math:`\log_{10}\lambda_{\rm Edd}` [dimensionless].
+
+    Notes
+    -----
+    **JIT/grad/vmap-safe**: yes; log-space arithmetic only (#2210).
+    """
+    return agn_log_lbol + _LOG10_LSUN_ERG - _log10_eddington_luminosity(agn_log_mbh)
+
+
 def _gravitational_radius(log_mbh: float) -> float:
     r"""Gravitational radius :math:`R_g = GM/c^2` [cm].
 
@@ -1661,7 +1693,7 @@ def kubota_done_unemitted_fraction(
     .. [1] A. Kubota and C. Done, MNRAS, 480, 1247 (2018), arXiv:1804.00171.
     """
     l_edd_ratio = jnp.clip(
-        _pow10(agn_log_lbol + _LOG10_LSUN_ERG - _log10_eddington_luminosity(agn_log_mbh)),
+        _pow10(derived_log_eddington_ratio(agn_log_lbol, agn_log_mbh)),
         1e-10,
         1.0,
     )

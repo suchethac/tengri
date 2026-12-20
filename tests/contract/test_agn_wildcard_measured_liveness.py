@@ -43,7 +43,7 @@ pytestmark = pytest.mark.contract
 from tengri import DEFAULT, FREE, Fixed, SEDModel
 from tengri.components.agn._params import PARAMS
 from tengri.components.stellar.sps.dsps_wrapper import SSPData
-from tengri.config.exceptions import ParameterError, TengriIOError
+from tengri.config.exceptions import ConfigError, ParameterError, TengriIOError
 from tengri.parameters.groups import _AGN_PARTITION
 
 from .test_agn_subblock_wildcard_scoping import (
@@ -283,6 +283,12 @@ def _assert_owned_and_live_are_freed(ssp, obs, category, block_type):
                 ssp, obs, category, block_type, all_params=FREE, extra=priors
             )
             break
+        except ConfigError as exc:
+            # A disc that derives the Eddington ratio refuses agn_log_ledd by name (#3750).
+            if "agn_log_ledd" not in offered or "disc-derived" not in str(exc):
+                raise
+            unread.add("agn_log_ledd")
+            offered = sorted(set(offered) - {"agn_log_ledd"})
         except ParameterError as exc:
             refused = _refused_names(exc)
             if not refused or not refused <= set(offered):

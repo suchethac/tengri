@@ -74,6 +74,7 @@ from tengri.components.agn._params import (
 from tengri.components.agn._phys import COS_INC_ISOTROPIC_REFERENCE
 from tengri.components.agn._publication import log10_emitted_bolometric
 from tengri.components.agn._skirtor_agnfitter_sightline import resolve_retired_incl_skirtor
+from tengri.components.agn.blocks._consumes import EDDINGTON_DERIVING_DISCS
 from tengri.components.agn.blocks._grahsp_recipe import (
     GRAHSP_DISC_BLOCKS,
     grahsp_disc_share,
@@ -121,7 +122,10 @@ from tengri.components.agn.blocks.torus_screen import (
     torus_screen_geometry,
     torus_screen_transmission,
 )
-from tengri.components.agn.disc import kubota_done_unemitted_fraction
+from tengri.components.agn.disc import (
+    derived_log_eddington_ratio,
+    kubota_done_unemitted_fraction,
+)
 from tengri.components.agn.fritz import (
     FritzGrid,
     fritz_disc_dust_ratio,
@@ -879,6 +883,18 @@ agn_torus_block, agn_attenuation_block : str
     # blocks (power-law, template-based tori) ignore the kwarg.
     if _use_ref:
         params = {**params, "agn_log_lbol_shape": agn_log_lbol}
+
+    # One Eddington ratio per model (#3750): a disc that derives its ratio from the luminosity
+    # and the mass hands the same value to every line block. agn_log_ledd is not a parameter
+    # of these configurations (Parameters refuses it), so this replaces the declared default
+    # the line grids would otherwise read. The TRUE luminosity, not the float32 reference one.
+    if agn_disc_block in EDDINGTON_DERIVING_DISCS:
+        params = {
+            **params,
+            "agn_log_ledd": derived_log_eddington_ratio(
+                agn_log_lbol, params.get("agn_log_mbh", DEFAULT_AGN_LOG_MBH)
+            ),
+        }
 
     # Pre-loaded template libraries are forwarded to each stage under a stable
     # kwarg name blocks recognize (``templates``). The lookup is PER STAGE:

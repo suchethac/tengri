@@ -1668,6 +1668,14 @@ def parse_groups(**kwargs) -> Parameters:
             structural_params=structural_params,
         )
 
+    # One Eddington ratio per model (#3750): naming agn_log_ledd where the disc derives it.
+    if provenance.get("agn_log_ledd") in ("user_fixed", "user_prior", "user_free"):
+        from tengri.parameters.agn_ownership import refuse_eddington_ratio_override
+
+        refuse_eddington_ratio_override(
+            structural_kwargs.get("agn_model"), structural_kwargs.get("agn_disc_block")
+        )
+
     # ── Construct final Parameters ────────────────────────────────────
 
     timing_dropped = _settle_timing_pairs_for_build(resolved_kwargs, provenance)
@@ -7495,14 +7503,14 @@ def _agn_names_read_by_other_blocks(selection: Mapping[str, str], *, skip: str) 
     frozenset of str
         Full parameter names read by the other selected blocks.
     """
-    from tengri.components.agn.blocks._consumes import AGN_BLOCK_CONSUMES
+    from tengri.components.agn.blocks._consumes import block_consumes
 
     names: set[str] = set()
     for cat, block_type in selection.items():
         if cat == skip or block_type in (None, "none"):
             continue
         consumes_cat = _AGN_CONSUMES_CATEGORY.get(cat, cat)
-        names |= AGN_BLOCK_CONSUMES.get((consumes_cat, block_type), frozenset())
+        names |= block_consumes(consumes_cat, block_type, selection.get("disc")) or frozenset()
     return frozenset(names)
 
 
@@ -7556,6 +7564,12 @@ def _reject_inert_agn_subblock_keys(
         for spelling in _name_spellings([name]):
             if spelling in registered:
                 spelling_to_full.setdefault(spelling, name)
+    # A disc that derives the Eddington ratio has no agn_log_ledd to set (#3750): refuse it by
+    # name rather than as an inert key, so the message says what to set instead.
+    if category == "disc" and any(spelling_to_full.get(key) == "agn_log_ledd" for key in sub):
+        from tengri.parameters.agn_ownership import refuse_eddington_ratio_override
+
+        refuse_eddington_ratio_override("composable", block_type)
     declared = _agn_subblock_declared_params(category, block_type, selection=selection)
     if declared is None:
         return

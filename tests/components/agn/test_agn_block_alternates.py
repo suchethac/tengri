@@ -296,7 +296,6 @@ def test_parameters_clean_composable_recipe_constructs():
         agn_attenuation_block="none",
         agn_log_lbol=Uniform(9.42, 13.42),
         agn_log_mbh=Fixed(8.0),
-        agn_log_ledd=Fixed(-1.0),
         agn_tau_skirtor=Fixed(7.0),
     )
     assert p.agn_model == "composable"

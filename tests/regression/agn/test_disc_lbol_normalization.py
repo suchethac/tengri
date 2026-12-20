@@ -139,12 +139,16 @@ def test_disc_peak_blueshifts_with_lbol_at_fixed_mass():
     )
 
 
-def test_agn_log_ledd_warns_when_set_on_composable():
-    """Setting agn_log_ledd on a composable multicolor/kubota model warns at
-    construction (jit-safe, Parameters.__init__)."""
-    from tengri import Fixed, Parameters
+def test_agn_log_ledd_is_refused_when_set_on_composable():
+    """Setting agn_log_ledd on a composable multicolor/kubota model raises at construction.
 
-    with pytest.warns(UserWarning, match="agn_log_ledd has no effect"):
+    #846 warned that the parameter had no effect; #3750 (one Eddington ratio per model)
+    makes it an error, because the line grids read the disc-derived ratio too.
+    """
+    from tengri import Fixed, Parameters
+    from tengri.config.exceptions import ConfigError
+
+    with pytest.raises(ConfigError, match="disc-derived"):
         Parameters(
             agn_model="composable",
             agn_disc_block="multicolor",
