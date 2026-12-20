@@ -58,7 +58,7 @@ _PRECOMP_UNITS: dict[str, str] = {
 #: source recorded on the component. A model whose dust-emission backend is
 #: not in this set raises :exc:`~tengri.config.exceptions.ConfigError` when
 #: ``log_dust_mass`` is requested; the error names the entries below.
-DUST_MODELS_WITH_MASS: frozenset[str] = frozenset({"astrodust"})
+DUST_MODELS_WITH_MASS: frozenset[str] = frozenset({"astrodust", "themis"})
 
 
 def _log_dust_mass_fn(state, params):

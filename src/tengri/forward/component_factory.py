@@ -434,6 +434,7 @@ def build_components(
     dust_parameterization: str = "tau_bc_diff",
     dust_ir_diffuse_screen: bool = False,
     dust_ir_cmb: bool = False,
+    dust_ir_md_over_mh: str = "jones2017",
     dust_emission_model: str = "modified_blackbody",
     astrodust_spinning_dust: bool = False,
     astrodust_f_cnm: float = 0.28,
@@ -792,6 +793,8 @@ def build_components(
                     "unconditionally (or has no CMB option); refusing to apply it twice."
                 )
             emission_component.cmb = dust_ir_cmb
+            if hasattr(emission_component, "md_over_mh"):
+                emission_component.md_over_mh = dust_ir_md_over_mh
             components.append(emission_component)
 
     # 3. Nebular (optional)
