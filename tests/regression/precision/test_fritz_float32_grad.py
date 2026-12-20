@@ -62,7 +62,12 @@ _FACE_ON_EDGE_REASON = (
     [
         c
         if c < 1.0
-        else pytest.param(c, marks=pytest.mark.xfail(strict=True, reason=_FACE_ON_EDGE_REASON))
+        else pytest.param(
+            c,
+            marks=pytest.mark.xfail(
+                strict=True, raises=AssertionError, reason=_FACE_ON_EDGE_REASON
+            ),
+        )
         for c in COS_INCS
     ],
 )
@@ -74,6 +79,7 @@ def test_fritz_float32_grad_matches_float64_at_lbol6(cos_inc):
 
 @pytest.mark.xfail(
     strict=True,
+    raises=AssertionError,
     reason="#1388: the torus Jacobian 10**s exceeds float32 above s ~ 38.5 dex",
 )
 @pytest.mark.parametrize("agn_log_lbol", (11.0, 14.0))
