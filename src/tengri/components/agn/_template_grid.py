@@ -397,7 +397,14 @@ def _float32_torus_power(linear, sed, integral, agn_log_lbol, agn_torus_frac):
     low = jnp.where(use_offset, switch, log_lbol)
     high = jnp.where(use_offset, log_lbol, switch)
     below = linear(10.0**low * _LSUN_ERG * agn_torus_frac)
-    above = apply_log10_scale(agn_torus_frac * sed, high - jnp.log10(integral)) * _LSUN_ERG
+    # f and L_sun go into the log10 offset, not a multiply after the scale: a product after
+    # the scale puts L_sun * 10**s (3.8e38 at lbol 6) in the reverse pass, past float32's
+    # max, where the single offset stays 1.1e38 (#3182).
+    frac_positive = agn_torus_frac > 0.0
+    log_frac = jnp.where(
+        frac_positive, jnp.log10(jnp.where(frac_positive, agn_torus_frac, 1.0)), -jnp.inf
+    )
+    above = apply_log10_scale(sed, high - jnp.log10(integral) + jnp.log10(_LSUN_ERG) + log_frac)
     return jnp.where(use_offset, above, below)
 
 
