@@ -15,6 +15,7 @@ from typing import Any, ClassVar
 
 import jax.numpy as jnp
 import numpy as np
+from jax.scipy.special import logsumexp
 
 from tengri.components.molecular.h2 import (
     LINE_INDICES,
@@ -31,6 +32,7 @@ from tengri.config.exceptions import ConfigError
 from tengri.forward.line_catalog import LineContributor
 from tengri.parameters.priors import Uniform
 from tengri.protocols.component import SEDComponentConfig
+from tengri.utils.physics_constants import L_SUN
 from tengri.utils.scale import pow10
 
 __all__ = ["H2SEDComponent", "H2SEDComponentConfig"]
@@ -261,11 +263,14 @@ class H2SEDComponent(LineContributor, SEDModelComponent):
         """
         intrinsic, attenuated = self._log_lums(p)
         waves = self.line_catalog_waves()
-        line_sed = render_nebular_lines(
-            jnp.asarray(waves),
-            pow10(attenuated),
-            wave,
-            line_kinematics_for(p, self.observation, waves),
+        line_sed = (
+            render_nebular_lines(
+                jnp.asarray(waves),
+                pow10(attenuated - jnp.log10(L_SUN)),  # in Lsun: erg/s overflows float32
+                wave,
+                line_kinematics_for(p, self.observation, waves),
+            )
+            * L_SUN
         )
         published = {
             "sed_molecular": line_sed,
@@ -274,6 +279,6 @@ class H2SEDComponent(LineContributor, SEDModelComponent):
             "log_line_lums_molecular_attenuated": attenuated,
             "log_warm_h2_mass": jnp.asarray(p["log_mass"]),
             "h2_opr": h2_mean_opr(p["slope"], p["opr_frac"], self._static()),
-            "L_H2": jnp.log10(jnp.sum(pow10(attenuated))),
+            "L_H2": logsumexp(attenuated * jnp.log(10.0)) / jnp.log(10.0),
         }
         return sed_in + line_sed, published
