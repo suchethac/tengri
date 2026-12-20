@@ -36,13 +36,16 @@ def project_license() -> str:
     Hardcoding the expected identifier here would mean a relicence has to be
     made in two places and silently passes if it is made in one.
     """
-    text = (Path(__file__).resolve().parent.parent / "pyproject.toml").read_text(
-        encoding="utf-8"
-    )
-    match = re.search(r"^license\s*=\s*\{\s*text\s*=\s*\"([^\"]+)\"", text, re.M)
-    if match is None:
-        raise SystemExit("pyproject.toml declares no license = {text = ...}; cannot check")
-    return match.group(1)
+    import tomllib
+
+    pyproject = Path(__file__).resolve().parent.parent / "pyproject.toml"
+    declared = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"].get("license")
+    # PEP 639 SPDX string, or the older {text = ...} table.
+    if isinstance(declared, dict):
+        declared = declared.get("text")
+    if not isinstance(declared, str) or not declared:
+        raise SystemExit("pyproject.toml declares no [project] license; cannot check")
+    return declared
 
 
 EXPECTED_LICENSE = project_license()
