@@ -11,8 +11,6 @@ Model selection (see :class:`StellarSEDComponentConfig`):
   ``bins``, ``table``, …); validated at construction.
 - ``field=True`` adds the stochastic GP-field parameters on top of the
   chosen mean SFH.
-- ``sps_backend="dsps"`` (DSPS native CSP integration) is the only
-  backend.
 
 The component publishes derived quantities (stellar mass, SFR history, etc.)
 in ``state.derived`` that downstream components (dust, nebular, radio, X-ray)
@@ -26,7 +24,6 @@ not an output of a separate precompute step.
 from __future__ import annotations
 
 import logging
-import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple
@@ -40,7 +37,7 @@ from tengri.components.stellar.age_boundary import (
     age_boundary_younger_fraction_cic,
     validate_age_boundaries,
 )
-from tengri.config.exceptions import warn_measured
+from tengri.config.exceptions import reject_removed_kwargs, warn_measured
 from tengri.parameters.resolve import require_redshift
 from tengri.parameters.timing import (
     published_timing_gyr,
@@ -2347,6 +2344,15 @@ METALLICITY_TABLE_SOURCE_MESSAGE = (
 RUNTIME_SFH_BIN_EDGES_KEY = "sfh_bin_edges_gyr"
 
 
+@reject_removed_kwargs(
+    {
+        "sps_backend": "the stellar component integrates with age_kernel ('cic' or 'dsps'); "
+        "set age_kernel instead",
+        "use_alpha_grid": "set alpha_fe_evolving (per-age alpha/Fe ramp) or the met_alpha_fe "
+        "parameter",
+        "met_n_bins": "the bin count is len(met_bin_edges_log_yr) - 1; set met_bin_edges_log_yr",
+    }
+)
 @dataclass(frozen=True)
 class StellarSEDComponentConfig(SEDComponentConfig):
     """Frozen knobs for :class:`StellarSEDComponent`.
@@ -2373,10 +2379,6 @@ class StellarSEDComponentConfig(SEDComponentConfig):
         ``"ramp"`` (linear Z(t)), ``"two_step"`` (step function), ``"bins"``
         (piecewise-constant per age bin), ``"table"`` (user-provided), and
         ``"chem_evol"`` (closed-box chemical evolution).
-    sps_backend : str
-        **Deprecated** (issue #1470). This field is inert and has no effect on
-        the code path. Use ``age_kernel`` to select between ``"cic"`` and ``"dsps"``
-        integration kernels (see below). Will be removed in tengri v1.0.
     age_kernel : str or None
         How the SFH is integrated onto the SSP age grid: ``"cic"``, ``"dsps"``,
         or ``None`` (default) to auto-select: :data:`DEFAULT_AGE_KERNEL` on the
@@ -2414,8 +2416,6 @@ class StellarSEDComponentConfig(SEDComponentConfig):
         quadrature the age-weight total-variation error is 0.001 (delayed
         field) to 0.03 (dpl field). The integrand resolves structure down to
         ~30 Myr; a 10 Myr burst is not converged (TV 0.015).
-    use_alpha_grid : bool
-        Whether the SSP grid carries an α/Fe axis. Currently ``False``.
     lgmet_scatter : float
         Gaussian scatter in log10(Z) (dex) for the lognormal metallicity kernel.
         Used only when ``lgmet_scatter_declared`` is True; the default is 0.1 dex,
@@ -2447,24 +2447,16 @@ class StellarSEDComponentConfig(SEDComponentConfig):
     field: bool = False
     n_grid: int = 256
     metallicity_model: str = "delta"
-    sps_backend: str = "dsps"
     age_kernel: str | None = None
     field_centering: float = 1.0
     #: GP-field kernel name (``sfh_field_model``); the same kernel ``predict_sfh`` uses (#3790).
     field_model: str = "drw"
-    use_alpha_grid: bool = False
     #: True when [alpha/Fe] is a per-age ramp (``met_alpha_fe_old`` to ``met_alpha_fe_young``,
     #: #2250, #1767) instead of the scalar ``met_alpha_fe``. Set by the model; on a 4D grid it
     #: makes every alpha bracket per-age.
     alpha_fe_evolving: bool = False
     lgmet_scatter: float = 0.1
     lgmet_scatter_declared: bool = False
-    # Maximum number of declared ``met_bin_<i>`` parameters (the
-    # largest ladder the grammar accepts). The physics derives the
-    # bin count from ``met_bin_edges_log_yr`` (n_bins = len(edges) − 1),
-    # not from this field. Defaults to 6 to match ``MET_REGISTRY``'s
-    # ``_N_MET_BINS_DEFAULT``.
-    met_n_bins: int = 6
     # Bin edges in ``log10(age/yr)``, sorted ascending. Used by the
     # ``"bins"`` and ``"bins_continuity"`` metallicity modes.
     # ``None`` falls back to :data:`_DEFAULT_MET_BIN_EDGES_LOG_YR`
@@ -2512,7 +2504,7 @@ class StellarSEDComponentConfig(SEDComponentConfig):
         return qualname, items
 
     def __post_init__(self):
-        """Emit deprecation warning for sps_backend and advisory for field=True."""
+        """Validate bin edges, age boundaries and the table metallicity source."""
         self._validate_bin_edges()
         object.__setattr__(
             self,
@@ -2526,16 +2518,6 @@ class StellarSEDComponentConfig(SEDComponentConfig):
             )
 
         self._validate_table_metallicity_source()
-
-        if self.sps_backend != "dsps":
-            warnings.warn(
-                f"StellarSEDComponentConfig.sps_backend={self.sps_backend!r} is "
-                "deprecated and will be removed in tengri v1.0. This field has no "
-                "effect on the code path; use age_kernel to select between 'cic' and "
-                "'dsps' integration kernels instead.",
-                DeprecationWarning,
-                stacklevel=3,
-            )
 
     def bin_edges_sfh_kwarg(self, params: Mapping | None = None) -> dict:
         """``{'bin_edges_gyr': ...}`` when the SFH takes it, else ``{}``.

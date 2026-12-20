@@ -118,37 +118,39 @@ class TestComputeGridWindowOnOutOfGridParameter:
         assert jnp.all(jnp.isnan(w)), "Expected all-NaN window for out-of-grid query"
 
 
-class TestSpsBackendDeprecation:
-    """Test sps_backend deprecation (issue #1470)."""
+class TestSpsBackendRemoved:
+    """sps_backend / use_alpha_grid / met_n_bins are removed fields (issue #1470)."""
 
-    def test_sps_backend_default_no_warning(self):
-        """Default sps_backend='dsps' does not emit warning."""
+    @pytest.mark.parametrize(
+        ("name", "value", "replacement"),
+        [
+            ("sps_backend", "dsps", "age_kernel"),
+            ("sps_backend", "custom", "age_kernel"),
+            ("use_alpha_grid", True, "alpha_fe_evolving"),
+            ("met_n_bins", 6, "met_bin_edges_log_yr"),
+        ],
+    )
+    def test_removed_kwarg_raises_type_error_naming_replacement(self, name, value, replacement):
+        """A removed keyword raises TypeError naming it and its replacement."""
         from tengri.components.stellar.component import StellarSEDComponentConfig
 
-        with warnings.catch_warnings(record=True) as w:
-            warnings.simplefilter("always")
-            _ = StellarSEDComponentConfig()  # default sps_backend="dsps"
-            # Filter to only DeprecationWarning about sps_backend
-            sps_warnings = [warning for warning in w if "sps_backend" in str(warning.message)]
-            assert len(sps_warnings) == 0, "No warning for default sps_backend"
+        with pytest.raises(TypeError) as excinfo:
+            StellarSEDComponentConfig(**{name: value})
+        message = str(excinfo.value)
+        assert name in message
+        assert replacement in message
 
-    def test_sps_backend_nondefault_emits_warning(self):
-        """Non-default sps_backend emits DeprecationWarning."""
+    def test_default_config_constructs_without_warnings(self):
+        """The default config still builds, emitting nothing."""
         from tengri.components.stellar.component import StellarSEDComponentConfig
 
-        with warnings.catch_warnings(record=True) as w:
-            warnings.simplefilter("always")
-            _ = StellarSEDComponentConfig(sps_backend="custom")
-            sps_warnings = [
-                warning
-                for warning in w
-                if "sps_backend" in str(warning.message)
-                and issubclass(warning.category, DeprecationWarning)
-            ]
-            assert len(sps_warnings) == 1, "Expected one deprecation warning"
-            msg = str(sps_warnings[0].message)
-            assert "deprecated" in msg.lower()
-            assert "age_kernel" in msg
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            config = StellarSEDComponentConfig()
+        assert config.age_kernel is None
+        assert not hasattr(config, "sps_backend")
+        assert not hasattr(config, "use_alpha_grid")
+        assert not hasattr(config, "met_n_bins")
 
 
 # These are regression tests; the taxonomy marker is applied via pytestmark
