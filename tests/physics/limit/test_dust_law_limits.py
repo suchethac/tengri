@@ -15,6 +15,7 @@ import numpy as np
 import pytest
 
 from tengri.components.dust.attenuation import single_component_dust
+from tengri.forward.sed_model import _law_probe_kwargs
 from tests._dust_laws import every_dust_law
 from tests._grad_parity import assert_grad_matches_fd
 
@@ -31,7 +32,9 @@ def test_zero_tau_transmits_everything(law_name):
 
     Analytic limit: exp(-0 * k(lambda)) = 1 for any finite k.
     """
-    trans = single_component_dust(_wavelengths(), tau_v=0.0, law=law_name)
+    trans = single_component_dust(
+        _wavelengths(), tau_v=0.0, law=law_name, **_law_probe_kwargs(law_name)
+    )
     np.testing.assert_array_equal(np.asarray(trans), 1.0)
 
 
@@ -44,9 +47,15 @@ def test_more_dust_never_brightens(law_name):
     cannot raise the emergent flux at any wavelength.
     """
     wave = _wavelengths()
-    t_small = np.asarray(single_component_dust(wave, tau_v=0.3, law=law_name))
-    t_mid = np.asarray(single_component_dust(wave, tau_v=1.0, law=law_name))
-    t_large = np.asarray(single_component_dust(wave, tau_v=3.0, law=law_name))
+    t_small = np.asarray(
+        single_component_dust(wave, tau_v=0.3, law=law_name, **_law_probe_kwargs(law_name))
+    )
+    t_mid = np.asarray(
+        single_component_dust(wave, tau_v=1.0, law=law_name, **_law_probe_kwargs(law_name))
+    )
+    t_large = np.asarray(
+        single_component_dust(wave, tau_v=3.0, law=law_name, **_law_probe_kwargs(law_name))
+    )
     assert np.all(t_mid <= t_small), f"{law_name}: T rises from tau_V=0.3 to 1"
     assert np.all(t_large <= t_mid), f"{law_name}: T rises from tau_V=1 to 3"
 
@@ -63,7 +72,7 @@ def test_transmission_gradient_wrt_tau_v_is_nonpositive(law_name):
     wave = _wavelengths()
 
     def transmission(tau):
-        return single_component_dust(wave, tau_v=tau, law=law_name)
+        return single_component_dust(wave, tau_v=tau, law=law_name, **_law_probe_kwargs(law_name))
 
     assert_grad_matches_fd(lambda tau: jnp.sum(transmission(tau)), 1.0)
     jac = np.asarray(jax.jacfwd(transmission)(jnp.asarray(1.0)))

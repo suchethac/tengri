@@ -459,11 +459,16 @@ def _usage_hint(name: str, kind: str) -> str:
                 f"SEDModel.build(..., dust_attenuation={{'type': 'two_component', "
                 f"'law_bc': 'calzetti', 'law_diff': '{name}'}})"
             )
+        from tengri.components.dust._params import ATTENUATION_PARAMS
         from tengri.components.dust.laws._registry import law_required_kwargs
 
-        # A law with no default curve (tea) builds only with its parameters set.
+        # A law with no default curve (tea) builds only with its parameters set. The
+        # hint pins each at the start value its declared free prior names, so the line
+        # builds as copied; a fit frees them with FREE or a prior.
+        declared = {d.name: d for d in ATTENUATION_PARAMS}
         required = "".join(
-            f", '{kw.removeprefix('dust_')}': FREE" for kw in sorted(law_required_kwargs(name))
+            f", '{kw.removeprefix('dust_')}': {float(declared[kw].free_prior.default)!r}"
+            for kw in sorted(law_required_kwargs(name))
         )
         return (
             f"SEDModel.build(..., dust_attenuation={{'type': 'single_component', "
