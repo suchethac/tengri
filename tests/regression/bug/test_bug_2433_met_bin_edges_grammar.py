@@ -20,6 +20,8 @@ https://github.com/suchethac/tengri/issues/2433
 
 from __future__ import annotations
 
+import dataclasses
+
 import jax
 import numpy as np
 import pytest
@@ -84,10 +86,34 @@ class TestMetBinEdgesGrammarStructuralKey:
 
         # route-agreement test: CPU explicitly, CUDA float64 differs from CPU by up to 1e-8 (#4144)
         with jax.default_device(jax.devices("cpu")[0]):
+            cpu = jax.devices("cpu")[0]
+            # #4144 review: fixture arrays are moved to the CPU device inside the pin
+            ssp = jax.device_put(tracked_ssp, cpu)
+            filters = tuple(
+                dataclasses.replace(
+                    f,
+                    wave=jax.device_put(f.wave, cpu),
+                    trans=jax.device_put(f.trans, cpu),
+                )
+                for f in obs.photometry.filters
+            )
+            cpu_obs = dataclasses.replace(
+                obs, photometry=dataclasses.replace(obs.photometry, filters=filters)
+            )
+            assert all(
+                d.platform == "cpu"
+                for leaf in jax.tree_util.tree_leaves(ssp)
+                if hasattr(leaf, "devices")
+                for d in leaf.devices()
+            )
+            for filt in cpu_obs.photometry.filters:
+                assert filt.wave.devices() == {cpu}
+                assert filt.trans.devices() == {cpu}
+
             # Build model with implicit default
             model_implicit = SEDModel.build(
-                ssp_data=tracked_ssp,
-                observation=obs,
+                ssp_data=ssp,
+                observation=cpu_obs,
                 sfh={"type": "tsnorm", "all_params": Fixed(DEFAULT), "log_total_mass": 10.0},
                 met={"type": "bins", "all_params": Fixed(DEFAULT), "met_bin_0": -0.3},
                 redshift=Fixed(0.1),
@@ -95,8 +121,8 @@ class TestMetBinEdgesGrammarStructuralKey:
 
             # Build model with explicit default ladder
             model_explicit = SEDModel.build(
-                ssp_data=tracked_ssp,
-                observation=obs,
+                ssp_data=ssp,
+                observation=cpu_obs,
                 sfh={"type": "tsnorm", "all_params": Fixed(DEFAULT), "log_total_mass": 10.0},
                 met={
                     "type": "bins",
@@ -115,6 +141,8 @@ class TestMetBinEdgesGrammarStructuralKey:
             # Rest SEDs should be bit-identical
             sed_implicit = pred_implicit.rest_sed()
             sed_explicit = pred_explicit.rest_sed()
+            assert sed_implicit.devices() == {cpu}
+            assert sed_explicit.devices() == {cpu}
             np.testing.assert_array_equal(
                 sed_implicit,
                 sed_explicit,
@@ -124,6 +152,8 @@ class TestMetBinEdgesGrammarStructuralKey:
             # Photometry should also be bit-identical
             phot_implicit = pred_implicit.photometry()
             phot_explicit = pred_explicit.photometry()
+            assert phot_implicit.devices() == {cpu}
+            assert phot_explicit.devices() == {cpu}
             np.testing.assert_array_equal(
                 phot_implicit,
                 phot_explicit,

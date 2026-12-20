@@ -260,12 +260,15 @@ def test_prior_curves_equal_the_registry_sfr(sfh, field):
     """sample_sfh_prior evaluates the registry SFR at the same draws, row by row."""
     # route-agreement test: CPU explicitly, CUDA float64 differs from CPU by up to 1e-8 (#4144)
     with jax.default_device(jax.devices("cpu")[0]):
-        grid_yr = jnp.asarray(10.0 ** make_log_age_grid(256))
+        cpu = jax.devices("cpu")[0]
+        # #4144 review: fixture arrays are moved to the CPU device inside the pin
+        grid_yr = jax.device_put(jnp.asarray(10.0 ** make_log_age_grid(256)), cpu)
         family = list(sfh) if isinstance(sfh, tuple) else [sfh]
         fam = [*family, "field"] if field else family
         key = jax.random.PRNGKey(3)
         n = 3
         _age, curves = sample_sfh_prior(fam, key, n=n, age_grid_yr=grid_yr, redshift=Z_OBS)
+        assert all(curve.devices() == {cpu} for curve in curves)
         draws = _prior_draws(fam, key, n, {}, n_grid=256)
         composite = len(family) > 1
         composed, _, _, _ = resolve_sfh(
@@ -294,6 +297,7 @@ def test_prior_curves_equal_the_registry_sfr(sfh, field):
             )
             if field:
                 reference = C._apply_gp_field(reference, row, 256, make_log_age_grid(256), "drw")
+            assert reference.devices() == {cpu}
             ref = np.asarray(reference)
             # Scale-relative: the far-past endpoint is 0 against ~1e-193 roundoff, which a
             # purely relative bound cannot absorb. The bound is 1e-12 of the curve's peak.
