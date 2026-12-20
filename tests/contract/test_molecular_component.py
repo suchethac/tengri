@@ -461,3 +461,42 @@ class TestFit:
         for name in _MOL:
             g = np.asarray(grad[name])
             assert np.all(np.isfinite(g)) and np.all(g != 0.0), name
+
+
+class TestFloat32:
+    """No erg/s-scale linear intermediate: a 1e9 Msun warm-H2 mass works in float32."""
+
+    @staticmethod
+    def _run(dtype):
+        component = H2SEDComponent()
+        component.precompute()
+        wave = jnp.geomspace(5.0e4, 3.0e5, 4000).astype(dtype)
+        base = {k.removeprefix("mol_h2_"): v for k, v in _MOL.items()}
+        base["log_mass"] = 9.0  # lines of ~1e41-1e43 erg/s, above float32's 3.4e38
+
+        def outputs(tau_si, slope):
+            p = {k: jnp.asarray(v, dtype) for k, v in base.items()}
+            p.update(tau_si=tau_si, slope=slope)
+            sed, pub = component.predict(p, jnp.zeros_like(wave), wave)
+            return pub["L_H2"], sed
+
+        def l_h2(tau_si, slope):
+            return outputs(tau_si, slope)[0]
+
+        tau, slope = jnp.asarray(base["tau_si"], dtype), jnp.asarray(base["slope"], dtype)
+        l_value, sed = outputs(tau, slope)
+        grads = jax.grad(l_h2, argnums=(0, 1))(tau, slope)
+        return float(l_value), np.asarray(sed, dtype=np.float64), [float(g) for g in grads]
+
+    def test_float32_is_finite_and_matches_float64(self):
+        with jax.enable_x64(False):
+            l32, sed32, g32 = self._run(jnp.float32)
+        l64, sed64, g64 = self._run(jnp.float64)
+        assert np.isfinite(l32) and np.all(np.isfinite(sed32))
+        assert all(np.isfinite(g) and g != 0.0 for g in g32), g32
+        np.testing.assert_allclose(l32, l64, rtol=1e-6)
+        peak = sed64.max()
+        # Measured 7.2e-4 of the peak: float32 rounding of the wavelength grid moves the
+        # steep wings of the narrow lines; L_H2 agrees to 6e-8, the gradients to 2e-6.
+        np.testing.assert_allclose(sed32, sed64, rtol=0, atol=2e-3 * peak)
+        np.testing.assert_allclose(g32, g64, rtol=1e-4)
