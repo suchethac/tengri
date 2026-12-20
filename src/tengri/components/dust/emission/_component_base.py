@@ -37,7 +37,7 @@ from tengri.components.sed_model_component import SEDModelComponent
 from tengri.parameters.resolve import require_redshift
 from tengri.protocols.component import BARE_NAME_ALLOWLIST, ForwardState
 from tengri.utils.band_projection import project_bands
-from tengri.utils.scale import representable_floor
+from tengri.utils.scale import representable_floor, sub_sed_unit
 
 __all__ = ["EmissionComponent"]
 
@@ -411,7 +411,9 @@ class EmissionComponent(SEDModelComponent):
         # drops the unit; a luminosity ("erg/s") stays physical.
         return {
             name: (
-                apply_log10_scale(value, offset - unit if "/Hz" in units[name] else offset)
+                apply_log10_scale(
+                    value, sub_sed_unit(offset, unit) if "/Hz" in units[name] else offset
+                )
                 if "erg/s" in units[name]
                 else value
             )
@@ -447,7 +449,7 @@ class EmissionComponent(SEDModelComponent):
         from tengri.utils.scale import apply_log10_scale
 
         # ``unit`` is log10 of the float32 SED unit (#1388): the restored SED is carried as hat.
-        return apply_log10_scale(sed, offset - unit), rescaled
+        return apply_log10_scale(sed, sub_sed_unit(offset, unit)), rescaled
 
     def apply(
         self,

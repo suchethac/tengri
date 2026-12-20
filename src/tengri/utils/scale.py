@@ -511,6 +511,45 @@ def sed_unit_log10(grid) -> float:
     return SED_UNIT_LOG10_F32 if is_float32_arithmetic(grid) else 0.0
 
 
+def add_sed_unit(log_value, unit):
+    """``log_value + unit``, skipping the add entirely when ``unit`` is 0.0 (#1388).
+
+    The static test keeps float64 graphs free of a ``+ 0.0`` equation: XLA may fuse the graph
+    differently around it, which moves results by an ulp even though the add itself is exact.
+
+    Parameters
+    ----------
+    log_value : array_like
+        A log10 quantity [dex].
+    unit : float
+        log10 of the SED unit, the static ``ForwardState.sed_unit_log10`` [dex].
+
+    Returns
+    -------
+    array_like
+        ``log_value`` unchanged when ``unit == 0.0``, else ``log_value + unit``.
+    """
+    return log_value if unit == 0.0 else log_value + unit
+
+
+def sub_sed_unit(log_value, unit):
+    """``log_value - unit``, skipping the subtraction when ``unit`` is 0.0 (#1388).
+
+    Parameters
+    ----------
+    log_value : array_like
+        A log10 quantity [dex].
+    unit : float
+        log10 of the SED unit [dex].
+
+    Returns
+    -------
+    array_like
+        ``log_value`` unchanged when ``unit == 0.0``, else ``log_value - unit``.
+    """
+    return log_value if unit == 0.0 else log_value - unit
+
+
 #: Test hook (#1388): when not None, :func:`sed_unit_log10` returns it whatever the dtype.
 _SED_UNIT_OVERRIDE: float | None = None
 
