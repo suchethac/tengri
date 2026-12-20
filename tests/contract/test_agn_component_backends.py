@@ -24,6 +24,24 @@ from tengri.components.sed_model_component import SEDModelComponent
 pytestmark = pytest.mark.contract
 
 
+def _canonical_prior(torus: str, name: str):
+    """The canonical prior a component attribute derives from.
+
+    ``agn_cos_inc`` is the internal cosine of the public ``agn_inc_deg`` and an internal
+    opening angle (``agn_oa_skirtor``, ...) is the public ``agn_oa_deg`` narrowed to the
+    torus's library range; every other name is its own declaration.
+    """
+    from tengri.components.agn._params import PARAMS, cos_inc_prior
+    from tengri.parameters.opening_angle import OPENING_ANGLE, opening_prior
+    from tengri.protocols.component import declared_prior
+
+    if name == "agn_cos_inc":
+        return cos_inc_prior(PARAMS)
+    if name in {spec.internal for spec in OPENING_ANGLE.values()}:
+        return opening_prior(torus, declared_prior(PARAMS, "agn_oa_deg"))
+    return declared_prior(PARAMS, name)
+
+
 class TestKD18DiscContract:
     """KD18 disc component contract validation."""
 
@@ -105,8 +123,6 @@ class TestKD18DiscContract:
         ``0.5`` vs canonical ``0.0``. Fails if the class ever restates one
         of them as a literal again.
         """
-        from tengri.components.agn._params import PARAMS, cos_inc_prior
-        from tengri.protocols.component import declared_prior
 
         component = KD18Disc()
         for attr, canonical_name in (
@@ -123,11 +139,7 @@ class TestKD18DiscContract:
             ("r_warm_ratio", "agn_r_warm_ratio"),
             ("lum_ratio", "agn_lum_ratio"),
         ):
-            canonical = (
-                cos_inc_prior(PARAMS)
-                if canonical_name == "agn_cos_inc"
-                else declared_prior(PARAMS, canonical_name)
-            )
+            canonical = _canonical_prior("kd18", canonical_name)
             prior = getattr(component, attr)
             assert prior.lo == canonical.lo, attr
             assert prior.hi == canonical.hi, attr
@@ -368,8 +380,6 @@ class TestCAT3DTorusContract:
         ``default=11.0`` (vs canonical ``10.0``) and stale ``torus_frac``
         bounds/default respectively.
         """
-        from tengri.components.agn._params import PARAMS, cos_inc_prior
-        from tengri.protocols.component import declared_prior
 
         component = CAT3DTorus()
         for attr, canonical_name in (
@@ -379,11 +389,7 @@ class TestCAT3DTorusContract:
             ("log_lbol", "agn_log_lbol"),
             ("torus_frac", "agn_torus_frac"),
         ):
-            canonical = (
-                cos_inc_prior(PARAMS)
-                if canonical_name == "agn_cos_inc"
-                else declared_prior(PARAMS, canonical_name)
-            )
+            canonical = _canonical_prior("cat3d_wind", canonical_name)
             prior = getattr(component, attr)
             assert prior.lo == canonical.lo, attr
             assert prior.hi == canonical.hi, attr
@@ -450,8 +456,6 @@ class TestSKIRTORAgnfitterTorusContract:
         ``log_lbol``/``torus_frac``, which were genuine drifts (``log_lbol``
         default ``11.0`` vs canonical ``10.0``), not merely unprotected.
         """
-        from tengri.components.agn._params import PARAMS, cos_inc_prior
-        from tengri.protocols.component import declared_prior
 
         component = SKIRTORAgnfitterTorus()
         for attr, canonical_name in (
@@ -461,11 +465,7 @@ class TestSKIRTORAgnfitterTorusContract:
             ("log_lbol", "agn_log_lbol"),
             ("torus_frac", "agn_torus_frac"),
         ):
-            canonical = (
-                cos_inc_prior(PARAMS)
-                if canonical_name == "agn_cos_inc"
-                else declared_prior(PARAMS, canonical_name)
-            )
+            canonical = _canonical_prior("skirtor_agnfitter", canonical_name)
             prior = getattr(component, attr)
             assert prior.lo == canonical.lo, attr
             assert prior.hi == canonical.hi, attr
@@ -494,8 +494,6 @@ class TestSKIRTORTorusContract:
         (``data/skirtor_templates_v3.h5``, ``grid/opening_angle`` = [10, 80])
         moved to ``(10.0, 80.0)``.
         """
-        from tengri.components.agn._params import PARAMS, cos_inc_prior
-        from tengri.protocols.component import declared_prior
 
         component = SKIRTORTorus()
         for attr, canonical_name in (
@@ -505,11 +503,7 @@ class TestSKIRTORTorusContract:
             ("q_skirtor", "agn_q_skirtor"),
             ("cos_inc", "agn_cos_inc"),
         ):
-            canonical = (
-                cos_inc_prior(PARAMS)
-                if canonical_name == "agn_cos_inc"
-                else declared_prior(PARAMS, canonical_name)
-            )
+            canonical = _canonical_prior("skirtor", canonical_name)
             prior = getattr(component, attr)
             assert prior.lo == canonical.lo, attr
             assert prior.hi == canonical.hi, attr

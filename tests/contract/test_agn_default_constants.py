@@ -20,6 +20,10 @@ from tengri.protocols.component import declared_default
 pytestmark = pytest.mark.contract
 
 
+#: Marks a constant read off the opening-angle table rather than a declaration.
+_OPENING_PREFIX = "opening-angle table:"
+
+
 def _constant_declarations() -> dict[str, str | None]:
     """Every module-level ``DEFAULT_*`` assignment -> the declared name it reads, or ``None``.
 
@@ -36,6 +40,17 @@ def _constant_declarations() -> dict[str, str | None]:
             continue
         found[target.id] = None
         for sub in ast.walk(node.value):
+            # An opening-angle default is owned by the opening-angle table (D16).
+            if isinstance(sub, ast.Name) and sub.id == "HIDDEN_MASK_THETA_DEFAULT":
+                found[target.id] = f"{_OPENING_PREFIX}hidden"
+                break
+            if (
+                isinstance(sub, ast.Subscript)
+                and getattr(sub.value, "id", None) == "OPENING_ANGLE"
+                and isinstance(sub.slice, ast.Constant)
+            ):
+                found[target.id] = f"{_OPENING_PREFIX}{sub.slice.value}"
+                break
             if (
                 isinstance(sub, ast.Call)
                 and getattr(sub.func, "id", None) == "declared_default"
@@ -60,9 +75,23 @@ def test_every_exported_default_constant_is_declared_by_declared_default():
     assert exported == set(_DECLARATIONS)
 
 
+def _opening_table_default(source: str) -> float:
+    """The internal default the opening-angle table gives one torus (or the hidden mask)."""
+    from tengri.parameters.opening_angle import HIDDEN_MASK_THETA_DEFAULT, OPENING_ANGLE
+
+    key = source.removeprefix(_OPENING_PREFIX)
+    if key == "hidden":
+        return HIDDEN_MASK_THETA_DEFAULT
+    spec = OPENING_ANGLE[key]
+    return spec.to_internal(spec.default)
+
+
 @pytest.mark.parametrize("constant", sorted(_DECLARATIONS))
 def test_default_constant_equals_its_declaration(constant):
     declared_name = _DECLARATIONS[constant]
     assert declared_name is not None, f"{constant} is not a declared_default(...) read"
+    if declared_name.startswith(_OPENING_PREFIX):
+        assert getattr(_params, constant) == _opening_table_default(declared_name)
+        return
     derive = _DERIVED.get(constant, lambda value: value)
     assert getattr(_params, constant) == derive(declared_default(_params.PARAMS, declared_name))
