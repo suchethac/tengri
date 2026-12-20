@@ -128,7 +128,10 @@ _CI_LINUX_SPEC_JAX = "0.12.1"
 #: the previous pin: #3529 (exact velocity line profiles) by 1.68e-5 of peak on 67 of 1500
 #: pixels, and #3528 (monotone PCHIP read of the SSP tables) by 8.2e-5 of peak on every pixel.
 #: Previous digest 9fbf05710951089e9ccb0e862c6de925c04a5fa706d00d8ea76da274246e2289.
-_CI_LINUX_SPEC_SHA256 = "2aa9a60f5264733117107c1dbd2e21239189289e05824576a909ca0074a54fbe"
+#: Re-pinned 2026-12-21 for #3694 (two-node line deposit): spectrum moved 9.2e-3 of peak,
+#: gradient 9.1e-3, NLL 2.5e-6 relative; float32 is 2.7e-4 of peak from float64.
+#: Previous digest 2aa9a60f5264733117107c1dbd2e21239189289e05824576a909ca0074a54fbe.
+_CI_LINUX_SPEC_SHA256 = "9a111f80ffa29565fd51a6fda358807955421ea3a862bbf2a4677983f66a2114"
 
 
 def _build(ssp, *, neb: str = "cue"):

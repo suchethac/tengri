@@ -38,6 +38,10 @@ pytestmark = pytest.mark.contract
 
 _LINES = ["Hbeta", "OIII_4959", "OIII_5007", "Halpha"]
 _R = 300.0  # FWHM = lambda/R is 17.8 A at Hbeta (z=0.1): 3.2 px on the 600-pixel grid
+# The model renders lines on its 100-node rest grid (70 A, 4200 km/s at [OIII]). The centroid-exact
+# renderer (#3694) cannot show a width below that spacing (the old cell-edge split smeared 120 km/s
+# over two cells), so the width-wiring test pins 3000 km/s (0.26 of peak away from a delta).
+_WIDE_SIGMA_KMS = 3000.0
 _SIGMA_KMS = 120.0  # pinned on the template through Parameters.with_fixed_value
 _PRIOR_SIGMA = 1.0e-15  # eline_prior_sigma [F_nu]; the synthetic continuum median is 1.3e-15
 # Line amplitudes are F_nu times Angstrom: the design columns are unit-area Gaussians.
@@ -747,19 +751,21 @@ def test_per_galaxy_builder_reads_a_fixed_default_width(synthetic_ssp):
     The per-galaxy design builder took the default group's width from the sampled
     parameters alone, so a width fixed at build time drew the lines at the instrument
     resolution; it now reads it through ``line_kinematics``, sampled or Fixed, as the
-    batched path does. The template pins ``eline_sigma_kms`` at 120 km/s.
+    batched path does. The template pins ``eline_sigma_kms`` at 3000 km/s.
     """
     from tengri.inference.likelihood import _build_eline_G_eff
 
     wave = _grid(160, 4000.0, 7500.0)
     z = 0.1
-    template = _template(synthetic_ssp, wave)
+    template = _with_width(_template(synthetic_ssp, wave), _WIDE_SIGMA_KMS)
     fixed = dict(template.spec.get_fixed_values())
-    assert fixed["eline_sigma_kms"] == _SIGMA_KMS
+    assert fixed["eline_sigma_kms"] == _WIDE_SIGMA_KMS
     catalog = template.observation.line_treatment.effective_catalog
     got = _build_eline_G_eff(
         {"redshift": z}, fixed, template, catalog.wavelengths, catalog.build_constraint_matrix()
     )
-    np.testing.assert_allclose(got, _line_design(template, wave, z), rtol=1e-12, atol=1e-30)
+    np.testing.assert_allclose(
+        got, _line_design(template, wave, z, sigma_kms=_WIDE_SIGMA_KMS), rtol=1e-12, atol=1e-30
+    )
     unresolved = _line_design(template, wave, z, sigma_kms=0.0)
     assert float(jnp.max(jnp.abs(got - unresolved))) > 1e-3 * float(jnp.max(got))
