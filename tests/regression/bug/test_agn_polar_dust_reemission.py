@@ -177,7 +177,7 @@ class TestPolarDustCoveringFactor:
             law="smc",
         )
         idx_w = jnp.argsort(_WAVE)
-        l_absorbed_raw = jnp.trapezoid(l_absorbed_per_bin[idx_w], _WAVE[idx_w])
+        l_absorbed_raw = loglog_integral(_WAVE[idx_w], l_absorbed_per_bin[idx_w])
         cone_absorbed = polar_cone_covering_fraction(oa) * l_absorbed_raw
 
         assert float(cone_absorbed) != 0.0, (
@@ -286,7 +286,7 @@ class TestPolarDustCoveringFactorFaceOnReference:
             self._L_LAMBDA_DISC, _WAVE, cos_inc=1.0, opening_angle_deg=oa, ebv=self._EBV
         )
         idx = jnp.argsort(_WAVE)
-        absorbed = jnp.trapezoid(absorbed_per_bin[idx], _WAVE[idx])
+        absorbed = loglog_integral(_WAVE[idx], absorbed_per_bin[idx])
         cone_absorbed = polar_cone_covering_factor(oa, reference="face_on") * absorbed
         assert float(cone_absorbed) != 0.0
         rel = abs(_integrate_lnu_bolometric(reemitted) - float(cone_absorbed)) / float(
@@ -566,7 +566,7 @@ class TestPolarReemissionFollowsTheDiscsActualFrame:
             ebv=_JOINT_BASE["agn_polar_ebv"],
             law="smc",
         )
-        absorbed_over_power = float(jnp.trapezoid(absorbed_per_bin[idx], ref_wave[idx]))
+        absorbed_over_power = float(loglog_integral(ref_wave[idx], absorbed_per_bin[idx]))
         expected = (
             float(polar_cone_covering_factor(_JOINT_BASE["agn_polar_oa"], reference="face_on"))
             * absorbed_over_power
@@ -819,3 +819,30 @@ class TestPolarReemissionIsIsotropic:
             f"{float(jnp.min(f2)):.4f}, so it is still reddening a sightline that does "
             "not pass through the near cone (R63: the LOS screen is Type-1 only)"
         )
+
+
+def _absorbed_total(n_wave):
+    """Absorbed polar-dust power [erg/s] of a lambda^-1.5 disc on ``n_wave`` log points."""
+    wave = jnp.logspace(jnp.log10(500.0), jnp.log10(1e9), n_wave)
+    l_lambda = 1e10 * (wave / 5000.0) ** (-1.5)
+    _, absorbed = polar_dust_reemission_lnu(
+        wave,
+        l_lambda,
+        return_absorbed=True,
+        agn_polar_ebv=0.3,
+        agn_cos_inc=0.5,
+        agn_polar_oa=45.0,
+    )
+    return float(absorbed)
+
+
+def test_absorbed_power_is_converged_on_a_coarse_grid():
+    """#2881: the absorbed power is the converged log-log integral, not a trapezoid.
+
+    On 500 log-spaced points the log-log rule is 2.95e-5 from the 400,000-point value
+    and the trapezoid it replaced is 3.4e-4 off, so 1e-4 separates the two rules. The
+    20,000-point grid of the conservation tests above cannot: there they differ by 2e-7.
+    """
+    coarse = _absorbed_total(500)
+    converged = _absorbed_total(400_000)
+    assert coarse == pytest.approx(converged, rel=1e-4, abs=0.0)
