@@ -25,7 +25,6 @@ _SITES = (
     ("agn_tau_torus", "agn_tau_torus", 3.0),
     ("agn_T_hot", "agn_T_hot", 1500.0),
     ("agn_frac_hot", "agn_frac_hot", 0.5),
-    ("agn_cos_inc", "agn_cos_inc", 0.5),
     ("agn_polar_oa", "agn_polar_oa", 40.0),
 )
 
@@ -61,3 +60,17 @@ def test_synthesizer_block_metallicity_default_is_the_declared_one(module, funct
     )
     assert default == declared_default(PARAMS, argument)
     assert default != -2.0
+
+
+def test_inclination_fallback_is_the_declared_public_default():
+    """The absent ``agn_cos_inc`` fallback is the cosine of the declared ``agn_inc_deg``.
+
+    The public viewing angle is ``agn_inc_deg`` [deg]; the kwargs carry the internal cosine,
+    so the fallback must equal cos(declared default), not the old literal 0.5.
+    """
+    import math
+
+    declared_cos = math.cos(math.radians(declared_default(PARAMS, "agn_inc_deg")))
+    absent = float(numeric_agn_kwargs({}, 0.5)["agn_cos_inc"])
+    assert absent == declared_cos
+    assert absent != 0.5

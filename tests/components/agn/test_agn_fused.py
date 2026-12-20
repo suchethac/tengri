@@ -18,6 +18,7 @@ from pathlib import Path
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 from tengri import Fixed, Parameters, SEDModel, Uniform
 
@@ -434,7 +435,7 @@ class TestSKIRTORPreintegration:
             agn_p_skirtor=Fixed(1.0),
             agn_q_skirtor=Fixed(1.0),
             agn_oa_skirtor=Fixed(40.0),
-            agn_cos_inc=Fixed(0.7),
+            agn_inc_deg=Fixed(float(np.degrees(np.arccos(0.7)))),
             agn_torus_frac=Fixed(0.5),
             agn_alpha=Fixed(-1.0),
             agn_polar_ebv=Fixed(0.0),

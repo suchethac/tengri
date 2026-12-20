@@ -78,18 +78,18 @@ def test_agn_with_fixed_shape_takes_the_rank1_path():
 def test_agn_band_response_is_exact_against_the_dense_filter_integral():
     """The rank-1 photometry equals the dense per-call integral to 1e-10 relative.
 
-    The reference is the same model with ``agn_cos_inc`` freed: that makes the gate refuse
+    The reference is the same model with ``agn_inc_deg`` freed: that makes the gate refuse
     the response, so the AGN integrates its full SED through the filters on every call.
     The freed value is pinned back to the fixed one, so the two are the same physics.
     """
     fast = _model()
     dense = _model(
         agn=_agn(
-            torus={"type": "skirtor", "all_params": Fixed(DEFAULT), "cos_inc": Uniform(0.0, 1.0)}
+            torus={"type": "skirtor", "all_params": Fixed(DEFAULT), "inc_deg": Uniform(0.0, 90.0)}
         )
     )
     p_dense = _params(dense)
-    p_dense["agn_cos_inc"] = jnp.asarray(float(fast.spec.get_fixed_values()["agn_cos_inc"]))
+    p_dense["agn_inc_deg"] = jnp.asarray(float(fast.spec.get_fixed_values()["agn_inc_deg"]))
 
     f_fast = np.asarray(fast.predict_photometry(_params(fast)))
     f_dense = np.asarray(dense.predict_photometry(p_dense))
@@ -106,13 +106,13 @@ def test_a_free_shape_parameter_declines_the_agn_path_with_a_reason():
     """A free inclination changes the torus shape, so the response must be refused."""
     m = _model(
         agn=_agn(
-            torus={"type": "skirtor", "all_params": Fixed(DEFAULT), "cos_inc": Uniform(0.0, 1.0)}
+            torus={"type": "skirtor", "all_params": Fixed(DEFAULT), "inc_deg": Uniform(0.0, 90.0)}
         )
     )
     m.predict_photometry(_params(m))
     state = _agn_state(m)
     assert state.state == "declined", state
-    assert "agn_cos_inc" in (state.reason or ""), state
+    assert "agn_inc_deg" in (state.reason or ""), state
 
 
 def test_a_free_luminosity_is_an_amplitude_and_keeps_the_agn_path():
