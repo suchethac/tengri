@@ -886,6 +886,86 @@ def sample_chain(program, state, chain_keys, ld2, data_args, params, cfg) -> Dra
     return _sample_blocks(program, state, chain_keys, ld2, data_args, params, cfg)
 
 
+def _dense_probe_plan(program, cfg):
+    """Return ``(probe_program, probe_cfg)`` of the dense-mass stability probe, or None.
+
+    The probe is the one :func:`_shared._probe_divergence_fraction` runs: NUTS at the
+    family's ``max_doublings``; plain HMC, unjittered, at the family's ``n_leapfrog`` for
+    HMC and for dynamic HMC (whose statics carry its tuning trajectory length). Families
+    without a dense metric, or with a diagonal one, are not probed.
+    """
+    if not getattr(cfg, "use_dense", False):
+        return None
+    if program is NUTS:
+        return NUTS, NUTSSamplerConfig(max_doublings=cfg.max_doublings)
+    if program is HMC or program is DYNAMIC_HMC:
+        return HMC, HMCConfig(
+            n_leapfrog=cfg.n_leapfrog, use_dense=True, target_accept_rate=0.0, step_jitter=0.0
+        )
+    return None
+
+
+def stabilize_dense_step_traced(program, init_flat, ld2, data_args, params, cfg):
+    """Halve a dense-metric step size until the stability probe passes; traced-safe.
+
+    The traced form of :func:`_shared._stabilize_dense_mass_step` (#1999, #2157): the
+    same probe (``STABILITY_PROBE_LENGTH`` fixed-key trajectories from a fresh state at
+    ``init_flat``), the same majority threshold and the same cap of
+    ``STABILITY_PROBE_MAX_BACKOFFS`` halvings, in a ``lax.while_loop`` so it runs inside
+    :func:`run_chain`'s one jit.
+
+    Parameters
+    ----------
+    program : ChainProgram
+        Sampler family; only NUTS, HMC and dynamic HMC with ``cfg.use_dense`` are probed.
+    init_flat : ndarray, shape (D,)
+        Start position the probe trajectories leave from.
+    ld2 : callable
+        ``log_p(position, data_args)``.
+    data_args : pytree
+        Observed data, traced.
+    params : tuple
+        ``(step_size, inverse_mass_matrix)`` from the adaptation.
+    cfg : NUTSConfig or HMCConfig
+        Family statics.
+
+    Returns
+    -------
+    params : tuple
+        ``(step_size, inverse_mass_matrix)`` with the step halved ``n_backoffs`` times.
+    n_backoffs : Array, int32 scalar
+        Halvings applied, 0 when the adapted step is stable or the family is not probed.
+    """
+    plan = _dense_probe_plan(program, cfg)
+    if plan is None:
+        return params, jnp.asarray(0, dtype=jnp.int32)
+    probe_program, probe_cfg = plan
+    step_size, inv_mass = params
+    ld = bind_logdensity(ld2, data_args, wall=probe_program.wall)
+    state = probe_program.init(init_flat, ld, None, probe_cfg)
+    keys = jax.random.split(jax.random.PRNGKey(0), _shared.STABILITY_PROBE_LENGTH)
+
+    def divergence_fraction(step):
+        draws = _sample_body(probe_program, state, keys, ld, (step, inv_mass), probe_cfg)[1]
+        return jnp.mean(draws.divergent.astype(jnp.float32))
+
+    def keep_probing(carry):
+        _, n_backoffs, stable = carry
+        return jnp.logical_and(~stable, n_backoffs < _shared.STABILITY_PROBE_MAX_BACKOFFS)
+
+    def probe_once(carry):
+        step, n_backoffs, _ = carry
+        stable = divergence_fraction(step) < _shared.STABILITY_PROBE_DIVERGENCE_THRESHOLD
+        step = jnp.where(stable, step, step / 2.0)
+        return step, n_backoffs + jnp.where(stable, 0, 1).astype(jnp.int32), stable
+
+    step0 = jnp.asarray(step_size)
+    step, n_backoffs, _ = jax.lax.while_loop(
+        keep_probing, probe_once, (step0, jnp.asarray(0, dtype=jnp.int32), jnp.asarray(False))
+    )
+    return (step, inv_mass), n_backoffs
+
+
 @functools.partial(jax.jit, static_argnums=(0, 1, 6, 8, 9))
 def run_chain(
     program,
@@ -948,6 +1028,9 @@ def run_chain(
     state, params, _ = _adapt_body(
         program, adaptation, init_flat, warmup_key, ld2, data_args, n_warmup, cfg, False
     )
+    # A dense metric's adapted step can sit above the stability limit (#1999); the
+    # eager entry points probe it, and this is the same probe for the fused path (#2157).
+    params, _ = stabilize_dense_step_traced(program, init_flat, ld2, data_args, params, cfg)
     if adaptation.ensemble:
         n_chains = chain_keys.shape[0]
         states = jax.tree.map(lambda leaf: leaf[:n_chains], state)
