@@ -8,7 +8,7 @@ operator stored as a ``(n_diag, n_pix)`` band array (Bolton & Schlegel 2010
 them into one sorted grid interleaves pixels whose line-spread functions differ
 and destroys the per-pixel correspondence the resolution operator requires.
 This module therefore keeps the cameras separate
-(:func:`read_desi_cameras`) and concatenates them in *camera order*; never
+(:func:`tengri.io.read_spectrum`) and concatenates them in *camera order*; never
 sorted: so a block-diagonal operator
 (:func:`~tengri.observation.banded.block_diagonal_bands`) describes the result
 exactly.
@@ -30,7 +30,6 @@ from typing import Any, NamedTuple
 
 import numpy as np
 
-from tengri.io.arrays import SpectrumTuple
 from tengri.utils.wave_unit import convert_spectral_flux
 
 #: DESI camera names, in the order their grids are concatenated.
@@ -74,7 +73,7 @@ def _import_fits():
     try:
         from astropy.io import fits
     except ImportError:
-        raise ImportError("read_desi requires astropy: pip install astropy") from None
+        raise ImportError("DESI spectra require astropy: pip install astropy") from None
     return fits
 
 
@@ -165,10 +164,28 @@ def _hdu_array(hdul, names: list[str], key: str) -> np.ndarray | None:
     return None if data is None else np.asarray(data)
 
 
-def _read_camera(hdul, names: list[str], cam: str, row: int) -> DesiCamera | None:
-    """Read one camera's wavelength/flux/ivar/mask/resolution for one target."""
+def _flux_scale(unit, wave: np.ndarray, source: str) -> np.ndarray:
+    """Per-pixel factor taking a flux column in ``unit`` to erg/s/cm^2/A.
+
+    Raises
+    ------
+    ValueError
+        If the file declares no unit and the definition gives no fallback.
+    """
     import astropy.units as u
 
+    if not unit:
+        raise ValueError(
+            f"DESI flux declares no unit ({source} missing) and the instrument "
+            "definition gives no fallback flux_unit"
+        )
+    return convert_spectral_flux(np.ones_like(wave), unit, wave, u.erg / u.s / u.cm**2 / u.AA)
+
+
+def _read_camera(
+    hdul, names: list[str], cam: str, row: int, *, default_unit: str | None = None
+) -> DesiCamera | None:
+    """Read one camera's wavelength/flux/ivar/mask/resolution for one target."""
     fits = _import_fits()
     wave_key = f"{cam}_WAVELENGTH"
     if wave_key not in names:
@@ -187,19 +204,14 @@ def _read_camera(hdul, names: list[str], cam: str, row: int) -> DesiCamera | Non
         ivar = (
             _row_of(wave_hdu.data[iname], row, n_pix).astype(np.float64) if iname in cols else None
         )
-        scale = 1.0
+        scale = _flux_scale(wave_hdu.columns[fname].unit or default_unit, wave, f"{fname} TUNIT")
         mask = resolution = None
     else:
         wave = np.asarray(wave_hdu.data, dtype=np.float64).ravel()
         n_pix = wave.shape[0]
         flux_hdu = hdul[names.index(f"{cam}_FLUX")]
         flux = _row_of(flux_hdu.data, row, n_pix).astype(np.float64)
-        bunit = flux_hdu.header.get("BUNIT")
-        scale = (
-            convert_spectral_flux(np.ones_like(wave), bunit, wave, u.erg / u.s / u.cm**2 / u.AA)
-            if bunit
-            else 1.0
-        )
+        scale = _flux_scale(flux_hdu.header.get("BUNIT") or default_unit, wave, "BUNIT")
         raw_ivar = _hdu_array(hdul, names, f"{cam}_IVAR")
         ivar = None if raw_ivar is None else _row_of(raw_ivar, row, n_pix).astype(np.float64)
         raw_mask = _hdu_array(hdul, names, f"{cam}_MASK")
@@ -222,14 +234,19 @@ def _read_camera(hdul, names: list[str], cam: str, row: int) -> DesiCamera | Non
     return DesiCamera(cam, wave, flux, flux_err, ivar, mask, resolution)
 
 
-def read_desi_cameras(
+def _read_cameras(
     path: str,
     *,
     targetid: int | None = None,
     row: int = 0,
     cameras: tuple[str, ...] = DESI_CAMERAS,
-) -> tuple[DesiCamera, ...]:
+    default_unit: str | None = None,
+) -> tuple[tuple[DesiCamera, ...], object]:
     """Read a DESI coadd's per-camera spectra for one target.
+
+    Internal: the public entry point is :func:`tengri.io.read_spectrum` with the
+    ``"desi"`` definition.
+
 
     Each camera is returned on its own wavelength grid with its own resolution
     band array, because the b/r/z grids overlap and a merged grid admits no
@@ -266,29 +283,31 @@ def read_desi_cameras(
 
     Fluxes are scaled by the ``BUNIT`` the FLUX HDU declares (DESI ships
     ``10**-17 erg/(s cm2 Angstrom)``), so the returned arrays are in
-    erg/s/cm^2/A. A file that declares no ``BUNIT`` is passed through unscaled.
+    erg/s/cm^2/A. A file that declares no ``BUNIT`` is refused unless a fallback unit is given.
 
     References
     ----------
     .. [2] Guy, J. et al. 2023, AJ, 165, 144, arXiv:2209.14482.
 
-    Examples
-    --------
-    >>> cams = read_desi_cameras("coadd-sv1-bright-1234.fits", targetid=39627)
-    >>> [(c.name, c.wave.shape, c.resolution.shape) for c in cams]
+    Notes on the example: use ``read_spectrum(path, "desi", targetid=...)``; this
+    private helper returns the per-camera records it is built from.
     """
     fits = _import_fits()
     with fits.open(path) as hdul:
         names = [hdu.name.upper() if hdu.name else f"HDU{i}" for i, hdu in enumerate(hdul)]
         index = _resolve_row(hdul, targetid, row)
-        out = [_read_camera(hdul, names, cam.upper(), index) for cam in cameras]
+        primary_header = hdul[0].header
+        out = [
+            _read_camera(hdul, names, cam.upper(), index, default_unit=default_unit)
+            for cam in cameras
+        ]
     found = tuple(cam for cam in out if cam is not None)
     if not found:
         raise ValueError(
             f"No per-camera wavelength HDUs among {[f'{c}_WAVELENGTH' for c in cameras]}. "
             f"Available HDUs: {names}"
         )
-    return found
+    return found, primary_header
 
 
 def desi_resolution_matrix(cameras: tuple[DesiCamera, ...]):
@@ -335,146 +354,12 @@ def desi_resolution_matrix(cameras: tuple[DesiCamera, ...]):
     return block_diagonal_bands(blocks)
 
 
-def desi_spectroscopy(cameras: tuple[DesiCamera, ...], **kwargs):
-    """Build a :class:`~tengri.observation.spectroscopy.Spectroscopy` from cameras.
-
-    The wavelength grid is the camera grids concatenated **in camera order**
-    (never sorted), and the instrument response is the block-diagonal resolution
-    operator over that grid; which replaces the Gaussian ``apply_lsf`` in
-    projection (#1163).
-
-    Parameters
-    ----------
-    cameras : tuple of DesiCamera
-        As returned by :func:`read_desi_cameras`.
-    **kwargs
-        Forwarded to :class:`~tengri.observation.spectroscopy.Spectroscopy`.
-
-    Returns
-    -------
-    Spectroscopy
-        Instrument model on the concatenated grid.
-
-    Raises
-    ------
-    ValueError
-        If a flux-conserving ``resample`` mode is requested on a grid whose
-        cameras overlap; the bin-integral resampler needs a strictly
-        increasing grid, and the overlap makes it decrease at the seams.
-
-    Notes
-    -----
-    Build-time helper. The matching flux/error vectors are the same
-    concatenation, which :func:`read_desi` returns.
-    """
-    from tengri.observation.spectroscopy import Spectroscopy
-
-    wave = np.concatenate([np.asarray(cam.wave) for cam in cameras])
-    resample = kwargs.get("resample", "auto")
-    if resample == "conserving" and np.any(np.diff(wave) <= 0.0):
-        seams = [cam.name for cam in cameras]
-        raise ValueError(
-            f"resample={resample!r} needs a strictly increasing grid, but the "
-            f"concatenated {'/'.join(seams)} grid decreases where the cameras overlap. "
-            "Use resample='point' (the DESI resolution matrix already encodes the LSF "
-            "at pixel resolution), or read a single camera with "
-            "read_desi_cameras(..., cameras=('B',))."
-        )
-    # Compute segment sizes for per-segment monotonicity validation
-    segment_sizes = tuple(int(cam.wave.shape[0]) for cam in cameras)
-    return Spectroscopy(
-        wave_obs=wave,
-        resolution_matrix=desi_resolution_matrix(cameras),
-        wave_obs_segment_sizes=segment_sizes,
-        **kwargs,
-    )
+_RETIRED_NAMES = frozenset({"read_desi", "read_desi_cameras", "desi_spectroscopy"})
 
 
-def read_desi(
-    path: str,
-    *,
-    targetid: int | None = None,
-    row: int = 0,
-) -> SpectrumTuple:
-    """Read a DESI coadd or healpix spectrum for one target.
+def __getattr__(name: str):
+    if name in _RETIRED_NAMES:
+        from tengri.io.instruments import retired_name_message
 
-    Reads the BRZ-combined HDU when present, otherwise the per-camera (b/r/z)
-    HDUs concatenated **in camera order**. The grid is not re-sorted: DESI's
-    cameras overlap, and sorting interleaves pixels from cameras with different
-    line-spread functions, leaving a grid no resolution operator describes.
-
-    Parameters
-    ----------
-    path : str
-        Path to a DESI FITS file (e.g. ``coadd-*.fits``).
-    targetid : int, optional
-        Select the target by ``FIBERMAP`` TARGETID.
-    row : int, optional
-        Zero-based spectrum index when ``targetid`` is not given. Default 0.
-
-    Returns
-    -------
-    SpectrumTuple
-        ``(wave, flux, flux_err, meta)`` in erg/s/cm^2/A on the camera-order
-        grid. ``meta`` carries ``instrument`` (``"DESI"``), ``redshift`` (if the
-        primary header has ``Z``), ``header_keys``, ``cameras`` (the camera
-        names read), ``n_pix_per_camera``, and ``resolution`` (per-camera
-        ``(n_diag, n_pix)`` band arrays, or ``None`` when the file ships none).
-
-    Raises
-    ------
-    ImportError
-        If astropy is not installed.
-    ValueError
-        If neither combined nor per-camera HDUs are found.
-
-    Notes
-    -----
-    **JIT-compatible**: no; file I/O and astropy required.
-
-    Fluxes are scaled by the declared ``BUNIT`` (DESI: ``10**-17 erg/(s cm2
-    Angstrom)``). Files that declare no ``BUNIT`` pass through unscaled.
-
-    Pair with :func:`desi_spectroscopy` to obtain the matching instrument model
-    with the block-diagonal resolution operator on this same grid.
-
-    Examples
-    --------
-    >>> wave, flux, err, meta = read_desi("coadd-123-45.fits", targetid=39627)
-    >>> meta["cameras"]
-    ('B', 'R', 'Z')
-    """
-    fits = _import_fits()
-
-    with fits.open(path) as hdul:
-        names = [hdu.name.upper() if hdu.name else f"HDU{i}" for i, hdu in enumerate(hdul)]
-        primary_header = hdul[0].header
-        index = _resolve_row(hdul, targetid, row)
-
-        if "BRZ_WAVELENGTH" in names:
-            cameras = (_read_camera(hdul, names, "BRZ", index),)
-            if cameras[0] is None:  # pragma: no cover - guarded by the name check
-                raise ValueError(f"BRZ_WAVELENGTH present but unreadable. HDUs: {names}")
-        else:
-            cameras = tuple(
-                cam
-                for cam in (_read_camera(hdul, names, c, index) for c in DESI_CAMERAS)
-                if cam is not None
-            )
-
-    if not cameras:
-        raise ValueError(f"Could not find BRZ or per-camera wavelength HDUs. Available: {names}")
-
-    wave = np.concatenate([cam.wave for cam in cameras])
-    flux = np.concatenate([cam.flux for cam in cameras])
-    flux_err = np.concatenate([cam.flux_err for cam in cameras])
-
-    meta = {
-        "instrument": "DESI",
-        "redshift": primary_header.get("Z", None),
-        "header_keys": dict(primary_header),
-        "cameras": tuple(cam.name for cam in cameras),
-        "n_pix_per_camera": tuple(int(cam.wave.shape[0]) for cam in cameras),
-        "resolution": tuple(cam.resolution for cam in cameras),
-    }
-    return SpectrumTuple(wave, flux, flux_err, meta)
+        raise AttributeError(retired_name_message(f"tengri.io.desi.{name}"))
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

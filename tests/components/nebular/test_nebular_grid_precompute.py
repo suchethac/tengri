@@ -33,7 +33,6 @@ from tengri import (
     load_ssp_data,
 )
 from tengri.components.nebular.dig import mix_dig_grid_reconstruction
-from tengri.components.nebular.line_precompute import _log10_four_pi_dl2
 from tengri.components.nebular.nebular_grid_per_age import PER_AGE_BOUND
 from tengri.components.nebular.nebular_grid_per_age_read import (
     LINES,
@@ -41,6 +40,7 @@ from tengri.components.nebular.nebular_grid_per_age_read import (
     per_age_log_shares,
 )
 from tengri.components.nebular.nebular_grid_precompute import (
+    _log10_four_pi_dl2,
     precompute_nebular_grid,
     reconstruct_nebular_line_log_lums,
     reconstruct_nebular_line_lums,
