@@ -303,7 +303,9 @@ class H2SEDComponent(LineContributor, SEDModelComponent):
         eff = state.derived.get("filter_eff_waves")
         bare = state.with_(derived=state.derived.with_(filter_eff_waves=None))
         out = super().apply(bare, params, ssp_data, template_data, ztable_data)
-        sed = self._line_sed(self.slice_params(params), state.wave)
+        # predict rendered the line SED on state.wave and published it; the band and
+        # spectrum tables integrate that same array instead of rendering it again.
+        sed = out.derived["sed_molecular"]
         published = {}
         fw = state.derived.get("phot_filter_waves_padded")
         if eff is not None and fw is not None:
