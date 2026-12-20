@@ -2,7 +2,6 @@
 # counts per file, one RULE<TAB>path<TAB>count line each. This list may only
 # shrink: fix a site, then rerun with --write-baseline and commit the smaller file.
 BLE001	src/tengri/__init__.py	2
-BLE001	src/tengri/_data_setup.py	1
 BLE001	src/tengri/_tutorials.py	2
 BLE001	src/tengri/analysis/plotting/convergence.py	1
 BLE001	src/tengri/analysis/plotting/posterior_1d.py	1

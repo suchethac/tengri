@@ -46,7 +46,9 @@ def ir_wavelength():
     return jnp.linspace(8000.0, 30000.0, 100)
 
 
-# ── TEA model (Haskell+2024) ──────────────────────────────────────
+# ── TEA model (Faucher & Blanton 2024, Eq. 3) ─────────────────────
+# The curve itself is pinned against Eq. 3 by hand in
+# tests/regression/paper/test_tea_faucher_blanton_2024.py.
 class TestTEA:
     """Tests for the TEA attenuation curve."""
 
@@ -54,58 +56,33 @@ class TestTEA:
         """TEA is registered in the dust law registry."""
         assert "tea" in DUST_LAWS
 
-    def test_eb_at_delta_zero(self):
-        """At delta=0, scatter=0: E_b = 2.5 * exp(0) = 2.5."""
-        eb = 2.5 * jnp.exp(3.5 * 0.0) * 10.0**0.0
-        assert_allclose(float(eb), 2.5, rtol=1e-10)
+    def test_unit_at_vband_without_bump(self):
+        """A_V scales the power-law term, so k(5500 A) = 1 when the bump is off."""
+        k = tea(jnp.array([5500.0]), dust_tea_slope=-1.7, dust_tea_bump=0.0)
+        assert_allclose(float(k[0]), 1.0, rtol=1e-12)
 
-    def test_eb_decreases_with_steeper_delta(self):
-        """Steeper (more negative) delta gives weaker bump."""
-        eb_flat = 2.5 * jnp.exp(3.5 * 0.0)
-        eb_steep = 2.5 * jnp.exp(3.5 * (-0.5))
-        assert float(eb_steep) < float(eb_flat)
-
-    def test_eb_increases_with_shallower_delta(self):
-        """Shallower (more positive) delta gives stronger bump."""
-        eb_default = 2.5 * jnp.exp(3.5 * (-0.2))
-        eb_shallow = 2.5 * jnp.exp(3.5 * 0.3)
-        assert float(eb_shallow) > float(eb_default)
-
-    def test_matches_kriek_conroy(self, wavelength):
-        """TEA with scatter=0 matches Kriek-Conroy with derived E_b."""
-        delta = -0.3
-        eb = 2.5 * jnp.exp(3.5 * delta)
-        k_tea = tea(wavelength, dust_delta=delta, dust_tea_scatter=0.0)
-        k_kc = kriek_conroy(wavelength, dust_delta=delta, dust_bump_strength=eb)
-        assert_allclose(k_tea, k_kc, rtol=1e-12)
-
-    def test_scatter_shifts_eb(self, wavelength):
-        """Non-zero scatter shifts E_b by a factor of 10^scatter."""
-        delta = -0.2
-        k_zero = tea(wavelength, dust_delta=delta, dust_tea_scatter=0.0)
-        k_pos = tea(wavelength, dust_delta=delta, dust_tea_scatter=0.3)
-        # Positive scatter -> stronger bump -> different curve
-        assert not jnp.allclose(k_zero, k_pos)
-
-    def test_normalized_at_vband(self, wavelength):
-        """k(5500 A) should be close to 1."""
-        k = tea(jnp.array([5500.0]), dust_delta=-0.2)
-        assert_allclose(float(k[0]), 1.0, atol=0.15)
+    def test_bump_adds_attenuation_at_2175(self):
+        k0 = tea(jnp.array([2175.0]), dust_tea_slope=-1.0, dust_tea_bump=0.0)
+        k1 = tea(jnp.array([2175.0]), dust_tea_slope=-1.0, dust_tea_bump=1.0)
+        assert float(k1[0]) > float(k0[0]) + 0.5
 
     def test_jit_compatible(self, wavelength):
         """TEA curve is JIT-compilable."""
-        k_eager = tea(wavelength, dust_delta=-0.2)
-        k_jit = jax.jit(tea)(wavelength, dust_delta=-0.2)
+        k_eager = tea(wavelength, dust_tea_slope=-1.0, dust_tea_bump=0.5)
+        k_jit = jax.jit(tea)(wavelength, dust_tea_slope=-1.0, dust_tea_bump=0.5)
         assert_allclose(k_eager, k_jit, rtol=1e-12)
 
-    def test_gradient_compatible(self, wavelength):
-        """TEA curve supports JAX gradients."""
+    @pytest.mark.parametrize("name", ["dust_tea_slope", "dust_tea_bump"])
+    def test_gradient_compatible(self, wavelength, name):
+        """TEA curve supports JAX gradients in both parameters."""
+        base = {"dust_tea_slope": -1.0, "dust_tea_bump": 0.5}
 
-        def loss(delta):
-            return jnp.sum(tea(wavelength, dust_delta=delta))
+        def loss(x):
+            return jnp.sum(tea(wavelength, **{**base, name: x}))
 
-        grad_jax = float(jax.grad(loss)(-0.2))
-        grad_fd = fd_grad(loss, -0.2)
+        grad_jax = float(jax.grad(loss)(base[name]))
+        grad_fd = fd_grad(loss, base[name])
+        assert np.isfinite(grad_jax) and grad_jax != 0.0
         np.testing.assert_allclose(
             grad_jax, grad_fd, rtol=1e-3, err_msg=f"autodiff={grad_jax:.4e}, FD={grad_fd:.4e}"
         )

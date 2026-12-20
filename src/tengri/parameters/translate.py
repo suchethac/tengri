@@ -684,19 +684,25 @@ def _unknown_param_keys(params, param_map):
 #: live model, so it reaches :func:`_unknown_param_msg`, where a did-you-mean guess would
 #: name an unrelated parameter.
 _RETIRED_PARAM_HINTS: dict[str, str] = {
-    name: (
-        f"retired: the viewing angle is 'agn_inc_deg' (degrees from the polar axis, "
-        f"0 = face-on, 90 = edge-on), converted once to the internal cos i. Write "
-        f"'inc_deg' in the agn group; {conversion}."
-    )
-    for name, conversion in (
-        ("agn_cos_inc", "agn_inc_deg = degrees(arccos(agn_cos_inc))"),
-        ("cos_inc", "agn_inc_deg = degrees(arccos(cos_inc))"),
-        ("agn_incl_skirtor", "agn_inc_deg = agn_incl_skirtor"),
-        ("incl_skirtor", "agn_inc_deg = incl_skirtor"),
-        ("agn_fritz_psy", "agn_inc_deg = 90 - agn_fritz_psy"),
-        ("fritz_psy", "agn_inc_deg = 90 - fritz_psy"),
-    )
+    **{
+        name: (
+            f"retired: the viewing angle is 'agn_inc_deg' (degrees from the polar axis, "
+            f"0 = face-on, 90 = edge-on), converted once to the internal cos i. Write "
+            f"'inc_deg' in the agn group; {conversion}."
+        )
+        for name, conversion in (
+            ("agn_cos_inc", "agn_inc_deg = degrees(arccos(agn_cos_inc))"),
+            ("cos_inc", "agn_inc_deg = degrees(arccos(cos_inc))"),
+            ("agn_incl_skirtor", "agn_inc_deg = agn_incl_skirtor"),
+            ("incl_skirtor", "agn_inc_deg = incl_skirtor"),
+            ("agn_fritz_psy", "agn_inc_deg = 90 - agn_fritz_psy"),
+            ("fritz_psy", "agn_inc_deg = 90 - fritz_psy"),
+        )
+    },
+    "dust_tea_scatter": (
+        "retired: the TEA law (Faucher & Blanton 2024, Eq. 3) reads 'dust_tea_slope' "
+        "(the power-law slope p) and 'dust_tea_bump' (b_UV / A_V); set both."
+    ),
 }
 
 

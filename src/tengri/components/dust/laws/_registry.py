@@ -249,6 +249,7 @@ def register_dust_law(
         )
         DUST_LAWS[name] = entry
         law_kwarg_names.cache_clear()
+        law_required_kwargs.cache_clear()
         return fn
 
     return decorator
@@ -339,6 +340,41 @@ def law_kwarg_names(law: str | Callable) -> frozenset[str]:
         p.name
         for p in sig.parameters.values()
         if p.kind not in (p.VAR_KEYWORD, p.VAR_POSITIONAL) and p.name != "wavelength"
+    )
+
+
+@cache
+def law_required_kwargs(law: str | Callable) -> frozenset[str]:
+    """Keyword arguments the attenuation law declares without a default.
+
+    Parameters
+    ----------
+    law : str or callable
+        Registry key or the law function itself.
+
+    Returns
+    -------
+    frozenset of str
+        Law-function keyword names a caller must supply. Empty for every law that
+        has a default curve; a law without one (``tea``) names both of its shape
+        parameters here, and :meth:`SEDModel.build` refuses a model that selects it
+        without setting them.
+
+    Notes
+    -----
+    **JIT-compatible**: no; signature introspection, cached like
+    :func:`law_kwarg_names` and cleared with it.
+    """
+    try:
+        sig = inspect.signature(_law_callable(law))
+    except (TypeError, ValueError):  # pragma: no cover - builtins have no signature
+        return frozenset()
+    return frozenset(
+        p.name
+        for p in sig.parameters.values()
+        if p.kind not in (p.VAR_KEYWORD, p.VAR_POSITIONAL)
+        and p.name != "wavelength"
+        and p.default is inspect.Parameter.empty
     )
 
 

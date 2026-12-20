@@ -2,7 +2,6 @@
 # src/tengri that drop the exception, one path<TAB>qualname<TAB>count line each.
 # This list may only shrink: narrow a handler, rerun with --write-baseline, commit.
 src/tengri/__init__.py	<module>	2
-src/tengri/_data_setup.py	_download_file	1
 src/tengri/_tutorials.py	examples	2
 src/tengri/analysis/plotting/convergence.py	convergence_check	1
 src/tengri/analysis/plotting/posterior_1d.py	plot_1d_posterior	1

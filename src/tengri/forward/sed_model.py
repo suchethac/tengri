@@ -1156,6 +1156,23 @@ _SERVED_PREFIX = "served, not exact: "
 _LYMAN_ALPHA_AA = 1215.67
 
 
+def _law_probe_kwargs(law: str) -> dict[str, float]:
+    """Values for an attenuation law's default-less parameters when its curve is probed.
+
+    A law with no default curve (``tea``) is evaluated at the ``default`` its declared
+    free prior names (the starting value a ``FREE`` parameter takes); every other law
+    needs nothing.
+    """
+    from tengri.components.dust._params import ATTENUATION_PARAMS
+    from tengri.components.dust.laws._registry import law_required_kwargs
+
+    declared = {d.name: d for d in ATTENUATION_PARAMS}
+    probe = {}
+    for name in law_required_kwargs(law):
+        probe[name] = float(declared[name].free_prior.default)
+    return probe
+
+
 def _redshift_ends(spec, catalog_z_range=None) -> list[float]:
     """The redshifts a model can take, as the ends of their range (#3487, #3436).
 
@@ -3461,7 +3478,8 @@ class SEDModel(_ModelRuntime):
         rest = np.arange(wave_obs[0] / (1.0 + max(ends)), wave_obs[-1] / (1.0 + min(ends)), 0.05)
         largest = 0.0
         for law in {self.spec.dust_law_bc, self.spec.dust_law_diff}:
-            change = np.abs(np.diff(np.asarray(resolve_dust_law(law)(jnp.asarray(rest)))))
+            curve = resolve_dust_law(law)(jnp.asarray(rest), **_law_probe_kwargs(law))
+            change = np.abs(np.diff(np.asarray(curve)))
             neighbors = np.maximum(change[:-2], change[2:])
             steps = change[1:-1][change[1:-1] > 20.0 * neighbors]
             largest = max(largest, float(steps.max()) if steps.size else 0.0)
@@ -13272,6 +13290,47 @@ class SEDModel(_ModelRuntime):
     #: published default must stand rather than the shared spec default.
     _REQUESTED_PROVENANCE = frozenset({"user_prior", "user_fixed", "user_free", "wildcard_free"})
 
+    def _require_law_shape_params(self, requested: frozenset[str]) -> None:
+        """Refuse a model whose attenuation law has no default and was given no values.
+
+        A law that declares a shape parameter without a default (``tea``, owner ruling
+        2026-12-20: "No default; user sets both") has no curve until the caller sets it.
+        The spec still carries the declaration's inert ``Fixed`` value for every other
+        law, so "set" means requested, by provenance: a value, a prior or ``FREE``.
+
+        Parameters
+        ----------
+        requested : frozenset of str
+            The flat names :meth:`_requested_law_shape_params` found requested.
+
+        Raises
+        ------
+        ParameterError
+            If a selected law has a default-less parameter that was not requested.
+        """
+        from tengri.components.dust.laws._registry import law_required_kwargs
+        from tengri.config.exceptions import ParameterError
+
+        _dust_model = getattr(self, "_dust_model", "two_component")
+        if _dust_model == "single_component":
+            diffuse = getattr(self, "_dust_law_diff", None)
+            laws = {diffuse or getattr(self.spec, "dust_law_diff", None)}
+        else:
+            laws = {
+                getattr(self, "_dust_law_bc", None),
+                getattr(self, "_dust_law_diff", None),
+                getattr(self, "_dust_law_neb", None),
+            }
+        for law in sorted(law for law in laws if law):
+            missing = sorted(law_required_kwargs(law) - requested)
+            if missing:
+                shorts = ", ".join(repr(name.removeprefix("dust_")) for name in missing)
+                raise ParameterError(
+                    f"Attenuation law {law!r} has no default curve: set {shorts} in "
+                    f"dust_attenuation (a value, a prior, or FREE). Missing: "
+                    f"{', '.join(missing)}."
+                )
+
     def _requested_law_shape_params(self, *laws: str | None) -> frozenset[str]:
         """Shape parameters of the selected attenuation law(s) a caller asked for.
 
@@ -13546,6 +13605,7 @@ class SEDModel(_ModelRuntime):
                 getattr(self, "_dust_law_diff", None),
                 getattr(self, "_dust_law_neb", None),
             )
+        self._require_law_shape_params(dust_live_shape_params)
 
         # AGB dust-shell (#2534): a FREE weight cannot be baked into
         # ssp_data at __init__ time (the value is only known per sample), so
