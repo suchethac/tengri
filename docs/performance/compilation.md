@@ -88,7 +88,7 @@ gradients = (n_warmup + n_samples) * n_leapfrog_steps
 
 For example, `fit_interim(n_warmup=300, n_samples=1000, n_leapfrog_steps=100)` takes 130,000 gradients per galaxy. If a fit takes longer than you expect, compute this product first.
 
-`n_z` sets the accuracy of the redshift interpolation. The default of 250 gives less than 1% error over the full range; with a `catalog_z_range` and no explicit `n_z`, the table has one node per 0.004 in ln(1+z), at least 25 and at most 250, so a narrow range builds a smaller table (the interpolation error stays below 4e-4 against a 1.6e-3 error of the lookup table itself). Lowering it saves build time and memory. It does not speed up gradients.
+`n_z` sets the accuracy of the redshift interpolation. The default of 250 gives less than 1% error over the full range; with a `catalog_z_range` and no explicit `n_z`, the table has one node per 0.0018 in ln(1+z), at least 25 and at most 250, so a narrow range builds a smaller table (the interpolation error stays below 4e-4 against a 1.6e-3 error of the lookup table itself; a range wider than 0.45 in ln(1+z) keeps the 250 cap). Lowering it saves build time and memory. It does not speed up gradients.
 
 ## The redshift must be stated
 

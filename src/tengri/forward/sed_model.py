@@ -356,12 +356,14 @@ __all__ = [
 
 # Redshift-table sizing for ``WavePrecomp`` (#3153).
 # When the user does not choose ``n_z`` and a ``catalog_z_range`` is set, the
-# table has one node per _LN1PZ_NODE_SPACING in ln(1+z): the largest spacing
+# table has one node per _LN1PZ_NODE_SPACING in ln(1+z): about the largest spacing
 # that keeps the redshift interpolation error <= 25 percent of the lookup
-# table's own error against exact (4e-4 against 1.56e-3, measured on #3153).
+# table's own error against exact (4e-4 against 1.56e-3). Measured against a
+# 250-node table on the 13-band reference model (#3153), range (0.5, 0.7): 1.7e-3
+# at a spacing of 3.9e-3, 5.5e-4 at 2.2e-3, 3.4e-4 at 1.8e-3.
 _N_Z_DEFAULT = 250
 _N_Z_FLOOR = 25
-_LN1PZ_NODE_SPACING = 4.0e-3
+_LN1PZ_NODE_SPACING = 1.8e-3
 
 
 def resolve_n_z(cfg, z_min: float, z_max: float) -> int:
@@ -375,9 +377,11 @@ def resolve_n_z(cfg, z_min: float, z_max: float) -> int:
     Notes
     -----
     The width-based count keeps the interpolation error at or below 25 percent
-    of the LUT's own error against exact (4e-4 against 1.56e-3, measured on
-    #3153): a node spacing of 0.0953 / 24 = 3.97e-3 in ln(1+z) for the
-    measured (1.00, 1.11) range, which the 4.0e-3 spacing just clears.
+    of the LUT's own error against exact (4e-4 against 1.56e-3): measured against a
+    250-node table, 3.4e-4 at the 1.8e-3 spacing used here, against 5.5e-4 at 2.2e-3
+    and 1.7e-3 at 3.9e-3. A range wider than 0.45 in ln(1+z) is capped at 250 nodes
+    (spacing above the criterion; 9e-4 against a 400-node table on (0.2, 1.6)), as it
+    was before this rule.
     """
     if cfg.n_z is not None:
         return int(cfg.n_z)
@@ -402,7 +406,7 @@ class WavePrecomp:
     n_z : int or None, default None
         Number of grid points in the ztable. ``None`` (the default) means 250,
         or, when ``catalog_z_range`` is set and no explicit ``n_z`` is given,
-        the width-based count from :func:`resolve_n_z`: one node per 4e-3 in
+        the width-based count from :func:`resolve_n_z`: one node per 1.8e-3 in
         ln(1+z), floored at 25 and capped at 250, so a narrow range builds a
         smaller table while keeping the interpolation error at or below 25
         percent of the lookup table's own error against exact. Higher → finer

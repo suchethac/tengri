@@ -2,7 +2,7 @@
 """Contract: ``WavePrecomp`` sizes its redshift table from ``catalog_z_range``.
 
 With no explicit ``n_z`` the table defaults to 250 nodes, or, when a
-``catalog_z_range`` is set, to one node per 0.004 in ln(1+z), floored at 25 and
+``catalog_z_range`` is set, to one node per 0.0018 in ln(1+z), floored at 25 and
 capped at 250. That keeps the redshift interpolation error at or below 25
 percent of the lookup table's own error against exact (4e-4 against 1.56e-3,
 #3153).
@@ -22,7 +22,7 @@ from tengri.forward.sed_model import resolve_n_z
 
 _SSP = "data/ssp_prsc_miles_chabrier_wNE_logGasU-3.0_logGasZ0.0.h5"
 _BANDS = ["sdss_g", "sdss_r", "sdss_i"]
-_Z_RANGE = (0.5, 0.61)
+_Z_RANGE = (0.5, 0.7)
 _ZS = np.linspace(_Z_RANGE[0], _Z_RANGE[1], 20)
 
 
@@ -58,12 +58,14 @@ def test_resolve_n_z_no_range_is_default():
 def test_resolve_n_z_from_range_is_floored_and_capped():
     # The width rule only applies when catalog_z_range is set; z_min/z_max are
     # the resolved bounds, equal to the range.
-    # ln(2.11) - ln(2.0) = 0.0535 -> ceil(0.0535/0.004) + 1 = 15, floored to 25.
-    assert resolve_n_z(WavePrecomp(catalog_z_range=(1.00, 1.11)), 1.00, 1.11) == 25
-    # ln(4) - ln(1) = 1.386 -> ceil(1.386/0.004) + 1 = 348, capped at 250.
+    # ln(2.11) - ln(2.0) = 0.0535 -> ceil(0.0535/0.0018) + 1 = 31.
+    assert resolve_n_z(WavePrecomp(catalog_z_range=(1.00, 1.11)), 1.00, 1.11) == 31
+    # ln(1.01) - ln(1.0) = 0.00995 -> 7, floored to 25.
+    assert resolve_n_z(WavePrecomp(catalog_z_range=(0.0, 0.01)), 0.0, 0.01) == 25
+    # ln(4) - ln(1) = 1.386 -> ceil(1.386/0.0018) + 1 = 771, capped at 250.
     assert resolve_n_z(WavePrecomp(catalog_z_range=(0.0, 3.0)), 0.0, 3.0) == 250
-    # ln(1.5) - ln(1.05) = 0.357 -> ceil(0.357/0.004) + 1 = 91.
-    assert resolve_n_z(WavePrecomp(catalog_z_range=(0.05, 0.5)), 0.05, 0.5) == 91
+    # ln(1.5) - ln(1.05) = 0.357 -> ceil(0.357/0.0018) + 1 = 200.
+    assert resolve_n_z(WavePrecomp(catalog_z_range=(0.05, 0.5)), 0.05, 0.5) == 200
 
 
 def test_resolve_n_z_honors_explicit_n_z():
@@ -72,13 +74,22 @@ def test_resolve_n_z_honors_explicit_n_z():
     assert resolve_n_z(cfg, 0.0, 3.0) == 100
 
 
-def test_default_n_z_matches_explicit_250_within_bound():
-    """A narrow catalog range builds 25 nodes by default and 250 explicitly;
+def _node_count(model) -> int:
+    return len(np.asarray(model._response_z_nodes()))
 
-    the interpolation error between them stays at or below 4e-4 relative.
+
+def test_default_table_follows_the_range_width_and_stays_within_the_bound():
+    """Range (0.5, 0.7) is 0.1252 wide in ln(1+z): 71 nodes by default, 250 when asked.
+
+    The default table's interpolation error against the 250-node table stays at or below
+    4e-4 (measured 3.4e-4 on the 13-band reference model; the g, r, i model here is less
+    demanding). The node count is asserted first, so a rule that returned 250 or the floor
+    of 25 fails before the accuracy is looked at.
     """
     default_model = _build(None).with_runtime_redshift(_Z_RANGE)
     converged_model = _build(250).with_runtime_redshift(_Z_RANGE)
+    assert _node_count(default_model) == 71
+    assert _node_count(converged_model) == 250
 
     worst = 0.0
     for z in _ZS:
